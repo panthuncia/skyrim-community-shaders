@@ -245,14 +245,13 @@ namespace SceneRenderer::Draws
 		/** @brief Render thread, since the passes declare them in a graph build. */
 		void AddShadowViewSlots(ShadowResources& a_state, std::uint32_t a_slots, std::uint32_t a_draws, std::uint32_t a_words)
 		{
-			const std::uint32_t draws = a_draws;
 			for (auto s = static_cast<std::uint32_t>(a_state.drawArgs.size()); s < a_slots; ++s) {
 				// Every slot holds the scene's casting bound and an interior can use 32, so they grow a quarter past it, not to a power of two.
 				static_assert(kShadowDrawBytes * 3 / 2 <= kShadowDrawUnitBytes && kShadowDrawUnitBytes % 4 == 0);
 				if (s < a_state.drawArgsOwner.size() && a_state.drawArgsOwner[s] < s)
 					a_state.drawArgs.push_back(a_state.drawArgs[a_state.drawArgsOwner[s]]);
 				else
-					a_state.drawArgs.push_back(MakeVersioned(CreateWords(std::uint64_t(draws) * kShadowDrawUnitBytes / 4, true,
+					a_state.drawArgs.push_back(MakeVersioned(CreateWords(std::uint64_t(a_draws) * kShadowDrawUnitBytes / 4, true,
 																 fmt::format("cs.dclf.shadow.draw-args{}", s).c_str()),
 						{ .extent = { 0, kShadowDrawUnitBytes, 4 }, .policy = org::services::GrowthPolicy::Headroom(25, 64) }));
 				a_state.count.push_back(CreateWords(kCountWords, true, fmt::format("cs.dclf.shadow.draw-count{}", s).c_str()));
@@ -496,7 +495,7 @@ namespace SceneRenderer
 			return false;
 		}
 		state->scene = scene;
-		if (!CreateMainBuffers(*state, *host, device))
+		if (!CreateMainBuffers(*state, device))
 			return false;
 
 		state->width = target.Width;
@@ -618,12 +617,12 @@ namespace SceneRenderer
 		logger::info("[DCLF] main resources for {}x{}: adopted with a scene made for them (were {}x{})", width, height, previous->width, previous->height);
 	}
 
-	bool IndirectDraws::Impl::CreateMainBuffers(Resources& a_state, [[maybe_unused]] org::GraphHost& a_host, rhi::Device a_device)
+	bool IndirectDraws::Impl::CreateMainBuffers(Resources& a_state, rhi::Device a_device)
 	{
-		auto buildDraws = kBuildDraws.Get();
-		auto clearPortalQueries = kClearPortalQueries.Get();
-		auto preparePortalQueries = kPreparePortalQueries.Get();
-		auto forwardSort = kForwardSort.Get();
+		a_state.buildDraws = kBuildDraws.Get();
+		a_state.clearPortalQueries = kClearPortalQueries.Get();
+		a_state.preparePortalQueries = kPreparePortalQueries.Get();
+		a_state.forwardSort = kForwardSort.Get();
 		// RequireMain grows them to the scene's draw bound.
 		const MainLayout firstLayout = InitialMainLayout();
 		a_state.sequences = MakeVersioned(CreateWords(SequenceSlots(firstLayout.sequenceDraws, firstLayout.sequenceDecals, firstLayout.decalRanges) * sizeof(DrawSequence) / 4,
@@ -638,13 +637,9 @@ namespace SceneRenderer
 		a_state.retests = MakeVersioned(CreateWords(objects, true, "cs.dclf.retests"), { .extent = { 0, 4, 4 } });
 		a_state.retestDispatch = CreateWords(4, true, "cs.dclf.retest-dispatch");
 		CreatePassStats(a_state, a_device);
-		a_state.buildDraws = std::move(buildDraws);
-		a_state.clearPortalQueries = std::move(clearPortalQueries);
-		a_state.preparePortalQueries = std::move(preparePortalQueries);
 		a_state.portalQuerySignature = CreateDispatchSignature(a_device, a_state.preparePortalQueries->layout->GetHandle());
 		if (!a_state.portalQuerySignature)
 			return NotReady(7, "the main member portal query signature could not be created");
-		a_state.forwardSort = std::move(forwardSort);
 		a_state.dispatchSignature = CreateDispatchSignature(a_device, a_state.buildDraws->layout->GetHandle());
 		if (!a_state.dispatchSignature)
 			return NotReady(7, "the BuildDraws dispatch signature could not be created");
@@ -661,9 +656,7 @@ namespace SceneRenderer
 			return false;
 		}
 		a_state.frameBlocks = FrameBlockViews::Create(a_device, a_state.frameConstants);
-		if (!a_state.frameBlocks)
-			return false;
-		return true;
+		return a_state.frameBlocks != nullptr;
 	}
 
 	bool IndirectDraws::Impl::ImportMainTargets(Resources& a_state, const Capture& a_capture, const D3D11_TEXTURE2D_DESC& a_target,
@@ -722,7 +715,6 @@ namespace SceneRenderer
 		auto& s = producer.drawBound;
 		const std::size_t count = a_tables.objects.size();
 		const bool ranged = a_tables.drawnRanges.size() >= count;
-		const std::uint32_t generation = a_generation;
 		constexpr auto kNoPipeline = DrawBoundStore::kNoPipeline;
 		auto set = [&](std::size_t a_slot) {
 			const auto [produced, pipeline] = DrawShareOf(a_tables, a_slot, ranged);
@@ -748,7 +740,7 @@ namespace SceneRenderer
 		};
 		++s.updates;
 		// The ranges column coming or going is not logged.
-		if (!s.cursor.Continues(a_tables.changeLog, generation) || s.produced.size() > count || s.ranged != ranged) {
+		if (!s.cursor.Continues(a_tables.changeLog, a_generation) || s.produced.size() > count || s.ranged != ranged) {
 			s.produced.assign(count, 0u);
 			s.pipeline.assign(count, kNoPipeline);
 			s.perPipeline.clear();
@@ -760,7 +752,7 @@ namespace SceneRenderer
 			s.ranged = ranged;
 			for (std::size_t o = 0; o < count; ++o)
 				set(o);
-			s.cursor.Restart(generation);
+			s.cursor.Restart(a_generation);
 			++s.resyncs;
 			++s.shadowVersion;
 		} else {
@@ -847,29 +839,19 @@ namespace SceneRenderer
 	{
 		auto& latches = producer.latches;
 		auto& layout = latches.main;
-		if (!latches.mainLaidOut || (a_cascades <= layout.cascades && a_shadowVolumes <= layout.shadowVolumes && a_buckets <= layout.buckets &&
-										a_plainMapWords <= layout.plainMapWords))
+		if (!latches.mainLaidOut)
 			return;
-		if (a_plainMapWords > layout.plainMapWords) {
-			const std::uint32_t grown = org::services::GrowthPolicy::Doubling(256).NextAs(layout.plainMapWords, a_plainMapWords);
-			logger::info("[DCLF] words in the main latch's bucket map: {} grown to {}", layout.plainMapWords, grown);
-			layout.plainMapWords = grown;
-		}
-		if (a_buckets > layout.buckets) {
-			const std::uint32_t grown = org::services::GrowthPolicy::Doubling(64).NextAs(layout.buckets, a_buckets);
-			logger::info("[DCLF] Z-prepass buckets in the main latch: {} grown to {}", layout.buckets, grown);
-			layout.buckets = grown;
-		}
-		if (a_cascades > layout.cascades) {
-			const std::uint32_t grown = org::services::GrowthPolicy::Doubling().NextAs(layout.cascades, a_cascades);
-			logger::info("[DCLF] sun cascades in the main latch: {} grown to {}", layout.cascades, grown);
-			layout.cascades = grown;
-		}
-		if (a_shadowVolumes > layout.shadowVolumes) {
-			const std::uint32_t grown = org::services::GrowthPolicy::Doubling().NextAs(layout.shadowVolumes, a_shadowVolumes);
-			logger::info("[DCLF] local shadow light volumes in the main latch: {} grown to {}", layout.shadowVolumes, grown);
-			layout.shadowVolumes = grown;
-		}
+		const auto grow = [](std::uint32_t& a_held, std::uint32_t a_wanted, std::uint32_t a_least, const char* a_what) {
+			if (a_wanted <= a_held)
+				return;
+			const std::uint32_t grown = org::services::GrowthPolicy::Doubling(a_least).NextAs(a_held, a_wanted);
+			logger::info("[DCLF] {}: {} grown to {}", a_what, a_held, grown);
+			a_held = grown;
+		};
+		grow(layout.plainMapWords, a_plainMapWords, 256, "words in the main latch's bucket map");
+		grow(layout.buckets, a_buckets, 64, "Z-prepass buckets in the main latch");
+		grow(layout.cascades, a_cascades, 1, "sun cascades in the main latch");
+		grow(layout.shadowVolumes, a_shadowVolumes, 1, "local shadow light volumes in the main latch");
 	}
 
 	void ShareDrawArgs(ShadowResources& a_state, std::span<const ShadowViewLayout> a_placements)
@@ -902,51 +884,43 @@ namespace SceneRenderer
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host)
 			return ShadowNotReady(ShadowWait::Graph, "no render graph");
+		const auto fail = [&](ShadowWait a_reason, const char* a_what) {
+			shadowSetupFailed = true;
+			return ShadowNotReady(a_reason, a_what);
+		};
 		auto device = host->Device();
-		auto assignCasterRows = kShadowCasterRows.Get();
-		auto buildDraws = kShadowViews.Get();
 		auto state = std::make_shared<ShadowResources>();
+		state->assignCasterRows = kShadowCasterRows.Get();
+		state->buildDraws = kShadowViews.Get();
 		state->constants = FrameDeviceBuffer(kShadowConstantBytes, "cs.dclf.shadow.constants");
 		// Known before any graph declares the pass.
 		state->latchedTargets.store(std::make_shared<const std::vector<const void*>>(1, state->constants.get()), std::memory_order_release);
 		auto scene = shadowHost.ShadowSceneBuffers(device);
-		if (!scene) {
-			shadowSetupFailed = true;
-			return ShadowNotReady(ShadowWait::Addresses, "no device address for the face positions");
-		}
+		if (!scene)
+			return fail(ShadowWait::Addresses, "no device address for the face positions");
 		state->scene = std::move(scene);
 		const auto firstLayout = InitialShadowLatchLayout();
 		AddShadowViewSlots(*state, firstLayout.viewSlots, 64u, 64u);
 		if (!state->viewBlocks.Create(static_cast<std::uint32_t>(kShadowViewSlotBytes), firstLayout.viewSlots, "cs.dclf.shadow.view-blocks",
-				org::services::GrowthPolicy::Headroom(0))) {
-			shadowSetupFailed = true;
-			return ShadowNotReady(ShadowWait::Addresses, "no device address for the shadow view blocks");
-		}
+				org::services::GrowthPolicy::Headroom(0)))
+			return fail(ShadowWait::Addresses, "no device address for the shadow view blocks");
 		const std::uint32_t objects = kInitialObjects;
 		state->visibility = MakeVersioned(CreateWords(objects, true, "cs.dclf.shadow.visibility"), { .extent = { 0, 4, 4 } });
 		state->casterRows = MakeVersioned(CreateWords(64u * sizeof(DrawSequence) / 4, true, "cs.dclf.shadow.caster-rows"),
 			{ .extent = { 0, sizeof(DrawSequence), 4 }, .policy = org::services::GrowthPolicy::Headroom(25, 64) });
 		state->casterFirsts = MakeVersioned(CreateWords(objects, true, "cs.dclf.shadow.caster-firsts"), { .extent = { 0, 4, 4 } });
 		state->casterRowsUsed = CreateWords(4u, true, "cs.dclf.shadow.caster-rows-used");
-		state->assignCasterRows = std::move(assignCasterRows);
 		state->rowsDispatchSignature = CreateDispatchSignature(device, state->assignCasterRows->layout->GetHandle());
-		if (!state->rowsDispatchSignature) {
-			shadowSetupFailed = true;
-			return ShadowNotReady(ShadowWait::Signatures, "the caster rows' dispatch signature could not be created");
-		}
-		state->buildDraws = std::move(buildDraws);
+		if (!state->rowsDispatchSignature)
+			return fail(ShadowWait::Signatures, "the caster rows' dispatch signature could not be created");
 		state->dispatchSignature = CreateDispatchSignature(device, state->buildDraws->layout->GetHandle());
-		if (!state->dispatchSignature) {
-			shadowSetupFailed = true;
-			return ShadowNotReady(ShadowWait::Signatures, "the BuildDraws dispatch signature could not be created");
-		}
+		if (!state->dispatchSignature)
+			return fail(ShadowWait::Signatures, "the BuildDraws dispatch signature could not be created");
 		state->pool = EnsureIndexPool(*state->scene, device);
 		state->constantsAddress = AddressOf(device, *state->constants);
 		state->constantsRef = RenderGraph::DeclaredRefOf(device, *state->constants);
-		if (!state->constantsAddress || !state->constantsRef) {
-			shadowSetupFailed = true;
-			return ShadowNotReady(ShadowWait::Addresses, "no device address or buffer view ref for the shadow buffers");
-		}
+		if (!state->constantsAddress || !state->constantsRef)
+			return fail(ShadowWait::Addresses, "no device address or buffer view ref for the shadow buffers");
 		// D3D12 reads these through constant buffer views, which cover whole 256-byte rows, at most 64 KiB.
 		if (::RenderGraph::Backend::IsD3D12()) {
 			const auto arena = ShadowArenaBlocksOf();
@@ -957,10 +931,8 @@ namespace SceneRenderer
 				{ arena.featureData, rows(arena.featureBytes ? arena.featureBytes : static_cast<std::uint32_t>(kShadowZeroBlockBytes)) },
 				{ kShadowFrameRecordOffset, rows(sizeof(DrawBindings)) } } };
 			state->blockViews = FrameBlockViews::CreateFor(device, state->constants, blocks, "shadow block");
-			if (!state->blockViews) {
-				shadowSetupFailed = true;
-				return ShadowNotReady(ShadowWait::Signatures, "the shadow views' SharedData, FeatureData and frame record views could not be made");
-			}
+			if (!state->blockViews)
+				return fail(ShadowWait::Signatures, "the shadow views' SharedData, FeatureData and frame record views could not be made");
 			state->blockViewIndices = { state->blockViews->indices[0], state->blockViews->indices[1], state->blockViews->indices[2] };
 		}
 		shadow = state;
@@ -1002,11 +974,10 @@ namespace SceneRenderer
 			NoteDropped("views", a_what, traits.name);
 			return false;
 		};
-		auto buildDraws = kViewFaces.Get();
 		auto state = std::make_shared<ViewResources>();
 		state->traits = &traits;
 		state->main = resources;
-		state->buildDraws = std::move(buildDraws);
+		state->buildDraws = kViewFaces.Get();
 		state->dispatchSignature = CreateDispatchSignature(device, state->buildDraws->layout->GetHandle());
 		if (!state->dispatchSignature)
 			return fail("BuildDraws dispatch signature could not be created");
