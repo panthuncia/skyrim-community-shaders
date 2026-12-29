@@ -119,10 +119,8 @@ namespace DCLF::Features::TreeLod
 		 * A new mesh that cannot be leased draws nothing, and its shapes' rows name a mesh slot with no indices.
 		 */
 		void TakeChanges(std::vector<std::uint32_t>& a_slots, std::vector<std::uint32_t>& a_meshes);
-		/** @brief A shape slot's row (count 0 when free) and records. */
-		const TreeInstances::ShapeRow& SlotRow(std::uint32_t a_slot) const;
-		const std::vector<TreeInstances::Instance>* SlotInstances(std::uint32_t a_slot) const;
-		const TreeInstances::MeshRow& MeshSlotRow(std::uint32_t a_slot) const;
+		/** @brief The slot's group, or null when it is free. */
+		const Group* GroupIn(std::uint32_t a_slot) const;
 		/** @brief The slot's mesh, or null when it is free. */
 		const Mesh* MeshIn(std::uint32_t a_slot) const;
 		/** @brief The largest index count of the meshes, the draw's vertices per instance. */

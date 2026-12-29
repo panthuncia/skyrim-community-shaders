@@ -86,19 +86,6 @@ namespace DCLF::Features::TreeLod
 		static_assert(kProgram.descriptors.colour == 0x10100 && kProgram.descriptors.depth == 0x10001 && kProgram.descriptors.forward == 0x10000,
 			"tree LOD's descriptors are not the engine's (Deferred | AlphaTest, Depth | AlphaTest, AlphaTest)");
 
-		/** @brief Records tree LOD's draw. Arguments come from the visible list's header. */
-		void RecordTreeLodDraw(rhi::CommandList& a_commands, const FamilyPipelines& a_pipelines, bool a_colour, bool a_phaseTwo, RenderGraph::BufferRef a_draw,
-			rhi::ResourceHandle a_visible)
-		{
-			using TreeInstances::VisibleHeader;
-			std::uint32_t words[kDrawPushWords]{ a_draw.viewSlot, a_draw.byteOffset, a_phaseTwo ? 1u : 0u };
-			const std::uint64_t arguments = a_colour ? offsetof(VisibleHeader, colour) : a_phaseTwo ? offsetof(VisibleHeader, phaseTwo) :
-			                                                                                          offsetof(VisibleHeader, phaseOne);
-			a_commands.BindPipeline(a_colour ? a_pipelines.colour : a_pipelines.depth);
-			a_commands.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, 0, kDrawPushWords, words);
-			a_commands.ExecuteIndirect(a_pipelines.drawSignature, a_visible, arguments, {}, 0, 1);
-		}
-
 		void MainDeclare(Api::DrawFamilyDeclare& a_declare)
 		{
 			const auto* tables = TablesOf(a_declare.scene);
@@ -133,10 +120,19 @@ namespace DCLF::Features::TreeLod
 			a_out.push_back(reinterpret_cast<std::uintptr_t>(a_revision.pipelines.get()));
 		}
 
+		// The arguments come from the visible list's header.
 		void MainRecord(const Api::DrawFamilyRecord& a_record)
 		{
-			RecordTreeLodDraw(a_record.commands, a_record.Drawn<FamilyPipelines>(), a_record.pass == Api::DrawFamilyPass::Colour,
-				a_record.pass == Api::DrawFamilyPass::DepthPhaseTwo, a_record.row, a_record.arguments);
+			using TreeInstances::VisibleHeader;
+			const auto& pipelines = a_record.Drawn<FamilyPipelines>();
+			const bool colour = a_record.pass == Api::DrawFamilyPass::Colour, phaseTwo = a_record.pass == Api::DrawFamilyPass::DepthPhaseTwo;
+			std::uint32_t words[kDrawPushWords]{ a_record.row.viewSlot, a_record.row.byteOffset, phaseTwo ? 1u : 0u };
+			const std::uint64_t arguments = colour ? offsetof(VisibleHeader, colour) : phaseTwo ? offsetof(VisibleHeader, phaseTwo) :
+			                                                                                      offsetof(VisibleHeader, phaseOne);
+			auto& commands = a_record.commands;
+			commands.BindPipeline(colour ? pipelines.colour : pipelines.depth);
+			commands.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, 0, kDrawPushWords, words);
+			commands.ExecuteIndirect(pipelines.drawSignature, a_record.arguments, arguments, {}, 0, 1);
 		}
 	}
 

@@ -58,16 +58,12 @@ namespace DCLF::Features::TreeLod
 				CullLine(*counts, a_text);
 		}
 
-		/** @brief The mirror's line (newline-terminated) and its counters' reset. */
-		std::string MirrorLine(Mirror& a_mirror)
-		{
-			const auto s = a_mirror.TakeStats();
-			return fmt::format("[DCLF] tree LOD mirror: {} shapes, {} instances; {} adds, {} removes ({} off the render thread); {} groups drawn by the rule where the engine keeps hidden records\n",
-				a_mirror.Size(), a_mirror.InstanceCount(), s.adds, s.removes, TakeOffThread(), s.intended);
-		}
 		void MirrorText(std::string& a_text)
 		{
-			a_text += MirrorLine(RenderMirror());
+			auto& mirror = RenderMirror();
+			const auto s = mirror.TakeStats();
+			a_text += fmt::format("[DCLF] tree LOD mirror: {} shapes, {} instances; {} adds, {} removes ({} off the render thread); {} groups drawn by the rule where the engine keeps hidden records\n",
+				mirror.Size(), mirror.InstanceCount(), s.adds, s.removes, TakeOffThread(), s.intended);
 		}
 	}
 
