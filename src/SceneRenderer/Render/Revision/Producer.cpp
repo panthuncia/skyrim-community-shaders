@@ -93,6 +93,17 @@ namespace SceneRenderer
 				return !Extensions::FamilyRules(flags).deferredRanges && (!RasterForward(flags) || RasterDecalGroup(flags));
 			}
 
+			/** @brief A section of the plain bucket map: its bucket count at a_header, then each set's bucket and each bucket's range. */
+			void AppendMapSection(std::vector<std::uint32_t>& a_map, std::uint32_t a_header, const std::vector<std::uint32_t>& a_bucketOf, const auto& a_buckets)
+			{
+				a_map[a_header] = static_cast<std::uint32_t>(a_buckets.size());
+				a_map.insert(a_map.end(), a_bucketOf.begin(), a_bucketOf.end());
+				for (const auto& bucket : a_buckets) {
+					a_map.push_back(bucket.first);
+					a_map.push_back(bucket.capacity);
+				}
+			}
+
 			void LayOutPlainBuckets(const MainLayout& a_layout, const IndirectState& a_indirect, std::span<const std::uint32_t> a_mainSets,
 				std::span<const std::uint32_t> a_terrainSets, std::span<const std::uint32_t> a_terrainGroups, std::span<const std::uint32_t> a_decalGroups,
 				std::span<const std::uint64_t> a_decalPasses, PlainBucketPlan& a_plan)
@@ -100,14 +111,6 @@ namespace SceneRenderer
 				const std::size_t sets = a_indirect.plainColour.size();
 				a_plan.map.assign(kPlainMapHeaderWords, 0u);
 				a_plan.map[0] = static_cast<std::uint32_t>(sets);
-				const auto section = [&](std::uint32_t a_header, const std::vector<std::uint32_t>& a_bucketOf, const std::vector<PlainBucketPlan::PlainBucket>& a_buckets) {
-					a_plan.map[a_header] = static_cast<std::uint32_t>(a_buckets.size());
-					a_plan.map.insert(a_plan.map.end(), a_bucketOf.begin(), a_bucketOf.end());
-					for (const auto& bucket : a_buckets) {
-						a_plan.map.push_back(bucket.first);
-						a_plan.map.push_back(bucket.capacity);
-					}
-				};
 				const auto plan = [&](std::span<const std::uint32_t> a_sets, std::span<const std::uint32_t> a_groups, std::span<std::uint32_t> a_firsts,
 									  std::vector<PlainBucketPlan::PlainBucket>& a_buckets, std::uint32_t a_header) {
 					a_buckets.clear();
@@ -123,7 +126,7 @@ namespace SceneRenderer
 							a_buckets.push_back({ set, a_firsts[g], a_sets[set], group });
 							a_firsts[g] += a_sets[set];
 						}
-					section(a_header, bucketOf, a_buckets);
+					AppendMapSection(a_plan.map, a_header, bucketOf, a_buckets);
 				};
 				std::array<std::uint32_t, 1> mainFirst{ 0u };
 				std::array<std::uint32_t, kTerrainGroups> terrainFirsts{ a_layout.sequenceDraws, a_layout.sequenceDraws + a_layout.terrainCapacity[0] };
@@ -152,7 +155,7 @@ namespace SceneRenderer
 							a_layout.sequenceDecals, a_decalGroups[set] });
 						a_plan.decalRanges += 2;
 					}
-					section(3, bucketOf, a_plan.decals);
+					AppendMapSection(a_plan.map, 3, bucketOf, a_plan.decals);
 				}
 			}
 
@@ -205,12 +208,7 @@ namespace SceneRenderer
 					std::vector<std::uint32_t> bucketOf(sets, kNoBucket);
 					for (std::size_t b = 0; b < buckets.size(); ++b)
 						bucketOf[buckets[b].set] = static_cast<std::uint32_t>(b);
-					a_plan.map[DeferredMapHeaderWord(r)] = static_cast<std::uint32_t>(buckets.size());
-					a_plan.map.insert(a_plan.map.end(), bucketOf.begin(), bucketOf.end());
-					for (const auto& bucket : buckets) {
-						a_plan.map.push_back(bucket.first);
-						a_plan.map.push_back(bucket.capacity);
-					}
+					AppendMapSection(a_plan.map, DeferredMapHeaderWord(r), bucketOf, buckets);
 				}
 				static std::atomic<std::uint64_t> lastMissing{ ~0ull };
 				const std::uint64_t outcome = missing == kNoBucket ? ~0ull : (std::uint64_t(missingRange) << 32) | missing;
