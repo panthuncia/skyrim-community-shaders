@@ -48,7 +48,6 @@ namespace
 	using AtmosphereCpu = ViewAtmosphere::Settings;
 	using AtmosphereGpu = ViewAtmosphere::GpuSettings;
 
-	// Every GPU field comes from the setting of the same name.
 	using AtmosphereGpuBlock = CS::GpuBlock<AtmosphereGpu,
 		CS::GpuField<&AtmosphereCpu::enabled, &AtmosphereGpu::enabled>,
 		CS::GpuField<&AtmosphereCpu::nearPixelSize, &AtmosphereGpu::nearPixelSize>,
@@ -135,7 +134,6 @@ void ViewAtmosphere::DrawSettings()
 		settings.middlePixelSize = std::max(settings.middlePixelSize.Get(), settings.nearPixelSize.Get());
 		settings.distantPixelSize = std::max(settings.distantPixelSize.Get(), settings.nearPixelSize.Get());
 	}
-	// The later grids are never finer than the near grid.
 	const uint32_t nearPixels = settings.nearPixelSize;
 	Util::SliderInt(T(TKEY("near_slices"), "Near Grid Depth Slices"), settings.nearSlices, minSlices, maxSlices, "%d", ImGuiSliderFlags_AlwaysClamp);
 	Util::SliderInt(T(TKEY("middle_pixels"), "Middle Grid Pixel Size"), settings.middlePixelSize, static_cast<int>(nearPixels), maxPixels, "%d", ImGuiSliderFlags_AlwaysClamp);

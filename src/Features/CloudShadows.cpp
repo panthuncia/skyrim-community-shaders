@@ -23,7 +23,7 @@ void CloudShadows::DrawSettings()
 	const Util::LockedSection enbLock(managedByEffects11,
 		T("common.settings_managed_by_enb", "This setting is managed by Effects 11."));
 	Util::DefaultsWhileActive<Settings> shownSettings(settings, managedByEffects11);
-	auto& settings = shownSettings.Shown();  // hides the member, which the page must not touch while it is managed
+	auto& settings = shownSettings.Shown();  // hides the member
 
 	ImGui::SliderFloat(T(TKEY("opacity"), "Opacity"), &settings.Opacity, 0.0f, 4.0f, "%.1f");
 	if (auto _tt = Util::HoverTooltipWrapper()) {
@@ -130,7 +130,7 @@ void CloudShadows::NoteGraphCloudLayer(int side, int layer)
 {
 	if (side < 0 || side >= 6 || layer < 0 || layer >= kMaxCloudLayers)
 		return;
-	// The graph draws the face's earlier layers into it again. The clears run in this face's SkyReflections run, before its draws.
+	// The graph draws the face's earlier layers again. The clears run before its draws.
 	CheckResourcesSide(side);
 	ClearLayerFace(layer, side, FrameAnchors::Anchor::SkyReflections);
 	renderedLayersMask[side] |= (1u << layer);
@@ -199,7 +199,7 @@ void CloudShadows::ReflectionsPrepass()
 			occlusionClearedWithoutClouds = false;
 		}
 
-		// The next ReflectionsPrepass run copies the last layer into the occlusion cubemap, which nothing reads while the window is not current.
+		// Nothing reads the occlusion cubemap while the window is not current.
 		if (occlusionChanged && captureWindow.IsCurrent(CaptureFrame())) {
 			CloudShadowsPasses::Get().QueueOcclusionCopy();
 			captureWindow.Copied();
@@ -210,7 +210,7 @@ void CloudShadows::ReflectionsPrepass()
 
 uint32_t CloudShadows::CaptureFrame()
 {
-	// A game update's faces are drawn once, and its repeated renders draw none.
+	// The faces are drawn once a game update. Repeated renders draw none.
 	const auto& render = Snapshot::Render();
 	if (std::exchange(captureFrameRender, render.frame) != render.frame && !render.repeat)
 		++captureFrame;
@@ -224,7 +224,7 @@ void CloudShadows::PostPostLoad()
 
 void CloudShadows::EarlyPrepass()
 {
-	// These run at the next EarlyPrepass. The faces' own stage would run them before the first face's clouds are drawn.
+	// The faces' own stage would run these before the first face's clouds are drawn.
 	for (int side = 0; side < 6; ++side)
 		if (drawnSides & (1u << side))
 			PropagateToCompletion(side);

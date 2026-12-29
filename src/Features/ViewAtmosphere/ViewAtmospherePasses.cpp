@@ -55,11 +55,11 @@ namespace
 	constexpr std::int32_t kPrepassOrder = 400;
 	constexpr std::int32_t kVolumeOrder = 410;
 
-	// ViewAtmosphere::Parameters' size. All zero means no medium: Enabled() and ReflectionEnabled() read flags.x as 0.
+	// All zero means no medium.
 	constexpr std::uint32_t kParametersBytes = 256;
 	static_assert(sizeof(ViewAtmosphere::Parameters) == kParametersBytes);
 
-	// Composite.cs.hlsl's push block: the shared constants, then one handle per entry (twelve of its own, five of Physical Sky's).
+	// Composite.cs.hlsl: the shared constants, then twelve handles of its own and five of Physical Sky's.
 	constexpr std::uint32_t kCompositeWords = 4 + 12 + 5;
 
 	D3D11_TEXTURE3D_DESC VolumeDesc(UINT a_bind)
@@ -67,7 +67,6 @@ namespace
 		return CD3D11_TEXTURE3D_DESC(DXGI_FORMAT_R16G16B16A16_FLOAT, 1, 1, 1, 1, a_bind);
 	}
 
-	/** @brief The medium client's key: the shared volume's inputs while it is on. */
 	struct MediumKey
 	{
 		std::optional<ViewAtmosphereVolume::Inputs> volume;
@@ -75,19 +74,17 @@ namespace
 		bool operator==(const MediumKey&) const = default;
 	};
 
-	/** @brief What the composite reads besides its own resources. */
 	struct CompositeInputs
 	{
-		bool fog = false;  // the fog's published volumes, else the no-fog volume
+		bool fog = false;  // the fog's volumes, else the no-fog volume
 		bool ibl = false;
 		bool cubemap = false;
-		bool skyLut = false;  // Physical Sky's transmittance LUT, read with Physical Sky loaded
-		bool clouds = false;  // the clouds' filtered targets, cloud depth and lightning channels, once a cloud run wrote them
+		bool skyLut = false;  // Physical Sky's transmittance LUT
+		bool clouds = false;  // a cloud run wrote the clouds' targets
 
 		bool operator==(const CompositeInputs&) const = default;
 	};
 
-	/** @brief What a composite registration is made from: the key of its declared client. A new one registers it again. */
 	struct CompositeKey
 	{
 		std::shared_ptr<const ComputeProgram> program;
@@ -97,16 +94,16 @@ namespace
 		bool operator==(const CompositeKey&) const = default;
 	};
 
-	/** @brief What the last Prepass found that is no variable yet. The engine targets are stable slots, so the key adds them. */
+	/** @brief What the last Prepass found that is no variable yet. */
 	struct CompositeSeen
 	{
-		std::optional<CompositeInputs> inputs;  // empty without the fog and Physical Sky, which the composite is for
-		bool sky = false;                       // Physical Sky would render if it were on
+		std::optional<CompositeInputs> inputs;  // empty without the fog and Physical Sky
+		bool sky = false;                       // it would render if its toggle were on
 
 		bool operator==(const CompositeSeen&) const = default;
 	};
 
-	/** @brief What the composite's program is built from: the reload count and its description. Equal when the counts are. */
+	/** @brief Equal when the reload counts are. */
 	struct CompositeProgramKey
 	{
 		std::uint32_t reloads = 0;
@@ -118,7 +115,6 @@ namespace
 
 struct ViewAtmospherePasses::Impl
 {
-	// The composite's program. A shader reload raises the count, which is its key, so it is built again.
 	RenderGraph::Frame::Observed<std::uint32_t> programReloads{ "ViewAtmosphere.CompositeProgram" };
 	std::uint32_t reloads = 0;
 	RenderGraph::Frame::DeclaredProgram<ComputeProgram> program;
@@ -127,38 +123,30 @@ struct ViewAtmospherePasses::Impl
 	std::shared_ptr<org::LatchBlock> latch;
 	std::shared_ptr<RenderGraph::RunGate> gate;
 
-	// Declared or made at Setup and kept for the session. The atlas follows the size settings and the display size. Each
-	// version is born as no medium: nothing scattered, everything transmitted. The no-fog volume is born as a fog that is off.
+	// Each version is born as no medium: nothing scattered, everything transmitted. The no-fog volume is born as a fog that is off.
 	RenderGraph::Frame::DeclaredTexture3D luminance, transmittance, noFog;
 	std::unique_ptr<GraphResources::StructuredBuffer> parameters;
-	// Each registration keeps its key, so the commit finds the volume inputs of the one the run executes.
 	RenderGraph::Frame::DeclaredClientOf<const MediumKey> medium;
-	// The shared volume's passes, part of the medium client while the shared volume is on.
 	ViewAtmosphereVolume volume;
-	// Each registration keeps its key. The frame composes while the adopted revision holds one (Adopted()).
 	RenderGraph::Frame::DeclaredClientOf<const CompositeKey> composite;
-	// The composite's stand-in for the clouds' transmittance while it reads no clouds: no cloud, as their neutral clear.
+	// Stands in for the clouds' transmittance while the composite reads no clouds.
 	RenderGraph::Frame::DeclaredTexture2D noCloud;
-	// For the clouds' other inputs while they are not read.
 	DCLF::NullTextures nulls{ ViewAtmospherePasses::kName };
 
-	// What the last Prepass found the composite can read, and whether Physical Sky would render if it were on.
-	// The composite's key reads it, the sky flag with Physical Sky's toggle.
 	RenderGraph::Frame::Observed<CompositeSeen> observed{ "ViewAtmosphere.Composite" };
-	std::optional<std::array<std::uint32_t, 2>> pendingGroups;  // the hook's, for the commit of the same run
-	std::uint64_t compositeFrame = UINT64_MAX;  // the render frame (FrameClock) the composite last ran in
-	// The parameters Prepass staged. The commit clears what the registration the run executes does not bind.
+	std::optional<std::array<std::uint32_t, 2>> pendingGroups;  // for the commit of the same run
+	std::uint64_t compositeFrame = UINT64_MAX;                  // the composite last ran in
+	// Staged by Prepass. The commit clears what the executed registration does not bind.
 	ViewAtmosphere::Parameters frameParameters{};
-	// What the medium's last commit wrote. The composite runs later in the frame, in another run with a latch region of its own.
+	// For the composite, which runs later in the frame with a latch of its own.
 	ViewAtmosphere::Parameters committedParameters{};
 	std::shared_ptr<org::LatchBlock> compositeLatch;
 
-	/** @brief The atlas for a revision's values, while it exists (MakeMedium's existence rule). */
 	static D3D11_TEXTURE3D_DESC AtlasDesc(const RenderGraph::Frame::Inputs& a_in)
 	{
 		auto desc = VolumeDesc(D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 		const auto& s = globals::features::viewAtmosphere.settings;
-		// Sized for the display. The shaders map the dynamic-resolution region.
+		// For the display. The shaders map the dynamic-resolution region.
 		const auto display = a_in.Get(RenderGraph::Frame::Vars::DisplaySize());
 		const auto layout = ViewAtmosphere::LayoutFor(float2{ static_cast<float>(display.width), static_cast<float>(display.height) }, a_in.Get(s.nearPixelSize),
 			a_in.Get(s.middlePixelSize), a_in.Get(s.distantPixelSize), a_in.Get(s.nearSlices), a_in.Get(s.middleSlices), a_in.Get(s.distantSlices));
@@ -174,15 +162,13 @@ struct ViewAtmospherePasses::Impl
 		const auto& s = globals::features::viewAtmosphere.settings;
 		const auto dependencies = DependsOn(Vars::DisplaySize(), s.nearPixelSize, s.nearSlices, s.middlePixelSize, s.middleSlices, s.distantPixelSize,
 			s.distantSlices);
-		// One texel while the shared volume is off (the existence rule), so it switches with the revision that switches the volume.
+		// One texel while the shared volume is off, so it switches with the revision that switches the volume.
 		const auto exists = [&] { return ExistsWhen(SharedVolumeDependencies(), [this](const Inputs& a_in) { return SharedVolumeAt(a_in); }); };
-		// DCLF reads the published ids.
 		const auto published = [](std::array<float, 4> a_birth) {
 			return GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .versioned = true, .birth = Birth::Value(a_birth) };
 		};
 		luminance = DeclareTexture3D(std::string(kLuminanceId), dependencies, AtlasDesc, published({ 0.0f, 0.0f, 0.0f, 0.0f }), exists());
 		transmittance = DeclareTexture3D(std::string(kTransmittanceId), dependencies, AtlasDesc, published({ 1.0f, 1.0f, 1.0f, 1.0f }), exists());
-		// The no-fog volume matches ImageSpace's, for a fog that is off. A declaration with no dependencies, for its birth.
 		noFog = DeclareTexture3D(
 			"ViewAtmosphere::NoFog", Dependencies{}, [](const Inputs&) { return VolumeDesc(D3D11_BIND_SHADER_RESOURCE); },
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Value({ 0.0f, 0.0f, 0.0f, 1.0f }) });
@@ -191,15 +177,13 @@ struct ViewAtmospherePasses::Impl
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 		if (!*parameters)
 			Fatal("the medium's textures could not be made");
-		// The shared volume's source pair has the atlas's shape and existence.
 		volume.Setup({ dependencies, AtlasDesc, exists() });
-		// Published once, for the session. Readers follow the versions.
+		// For the session. Readers follow the versions.
 		PublishedResources::Publish(*luminance);
 		PublishedResources::Publish(*transmittance);
 		PublishedResources::Publish(*parameters);
 	}
 
-	/** @brief The medium's registration for a key: the parameters copy (the zeros of no medium on a run without one), and the shared volume's passes while it is on. */
 	void MakeMediumClient(const MediumKey& a_key, FrameAnchors::ClientDesc& a_client)
 	{
 		RenderGraph::AnchorPasses::Builder builder(Anchor::Prepass, kMediumClientId, kPrepassOrder);
@@ -223,8 +207,7 @@ struct ViewAtmospherePasses::Impl
 			parameters->Register(a_graph);
 			volume.RegisterResources(a_graph, depthPyramid.get());
 		};
-		// No active callback, so the commit runs every run. The newest registration's commit also runs for an older one the
-		// schedule still holds, so it reads the held registration's key.
+		// The newest registration's commit also runs for an older one that the schedule still holds, so it reads the held one's key.
 		a_client.commit = [this](const FrameAnchors::Point&) {
 			const auto held = medium.Held(Anchor::Prepass);
 			const auto* inputs = held && held->volume ? &*held->volume : nullptr;
@@ -244,7 +227,6 @@ struct ViewAtmospherePasses::Impl
 			logger::info("[ORG] Atmosphere and Fog: the medium without the shared volume for the next revision (Exponential Height Fog's volumes are the fog)");
 	}
 
-	/** @brief What the shared volume's switch reads: the toggles and what the composite's key reads. */
 	RenderGraph::Frame::Dependencies SharedVolumeDependencies() const
 	{
 		auto dependencies = RenderGraph::Frame::DependsOn(globals::features::viewAtmosphere.settings.enabled, globals::features::physicalSky.settings.enabled);
@@ -253,10 +235,7 @@ struct ViewAtmospherePasses::Impl
 		return dependencies;
 	}
 
-	/**
-	* @brief Whether the shared volume runs for a revision's values. As ViewAtmosphere::Prepare: the toggle, Physical Sky rendering,
-	* and the post-water composite on, since only the composite applies the medium to what was drawn before it.
-	*/
+	/** @brief Needs the composite, since only that applies the medium to what was drawn before it. */
 	bool SharedVolumeAt(const RenderGraph::Frame::Inputs& a_in)
 	{
 		const auto& sky = globals::features::physicalSky;
@@ -268,7 +247,6 @@ struct ViewAtmospherePasses::Impl
 		return CompositeKeyAt(a_in).has_value();
 	}
 
-	/** @brief What the composite can read this frame, for its key. */
 	static CompositeSeen SeenNow()
 	{
 		const auto& sky = globals::features::physicalSky;
@@ -300,10 +278,6 @@ struct ViewAtmospherePasses::Impl
 		return { .source = kCompositeShader, .constantWords = kCompositeWords, .defines = RenderGraph::AnchorPasses::Defines(defines) };
 	}
 
-	/**
-	* @brief Setup. The composite's program, built on the programs lane before the revision that needs it starts. Its description
-	* is made on the render thread, when a revision starts. A failed build is fatal.
-	*/
 	void DeclareCompositeProgram()
 	{
 		using namespace RenderGraph::Frame;
@@ -318,7 +292,6 @@ struct ViewAtmospherePasses::Impl
 			[](const CompositeProgramKey& a_key) { return RenderGraph::Programs::Load(a_key.desc); });
 	}
 
-	/** @brief The composite's registration for a key, when a revision starts. */
 	void MakeComposite(const CompositeKey& a_key, FrameAnchors::ClientDesc& a_client)
 	{
 		const auto fogVolume = [&](std::string_view a_id) { return a_key.inputs.fog ? Bind::Published(a_id) : Bind::Srv(*noFog); };
@@ -333,7 +306,7 @@ struct ViewAtmospherePasses::Impl
 				Bind::Constants(0), fogVolume(ExponentialHeightFogPasses::kNearIntegratedId),
 				fogVolume(ExponentialHeightFogPasses::kFarIntegratedId), inputs.ibl ? Bind::Published(IBLPasses::kEnvId) : Bind::Unused(),
 				inputs.ibl ? Bind::Published(IBLPasses::kSkyId) : Bind::Unused(), inputs.cubemap ? Bind::Published(DynamicCubemapsPasses::kEnvBC6HId) : Bind::Unused(),
-				// Physical Sky's, the filtered cloud targets, not the reprojected ones.
+				// Physical Sky's: the filtered cloud targets, not the reprojected ones.
 				cloud(VolumetricCloudsPasses::kVolAuxId), inputs.skyLut ? Bind::Published(PhysicalSkyPasses::kTransmittanceLutId) : null,
 				inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kVolTrId) : Bind::Srv(*noCloud), cloud(VolumetricCloudsPasses::kVolLumId),
 				cloud(VolumetricCloudsPasses::kLightningChannelsId) },
@@ -350,13 +323,11 @@ struct ViewAtmospherePasses::Impl
 		a_client.active = [this] { return pendingGroups.has_value(); };
 		a_client.gates = { gate };
 		a_client.registerResources = [this](org::RenderGraph& a_graph) { noCloud->Register(a_graph); };
-		// Every registration keeps the gate and commits the same run, so a registration for new inputs lets the older one
-		// compose until the revision that holds the new one is adopted (it taps by id). No frame goes without it.
+		// Every registration commits the same run, so the older one composes until the revision with the new one is adopted.
 		logger::info("[ORG] Atmosphere and Fog: a post-water composite for the next revision (fog {}, IBL {}, cubemap {}, Physical Sky {}, clouds {})",
 			inputs.fog, inputs.ibl, inputs.cubemap, inputs.skyLut, inputs.clouds);
 	}
 
-	/** @brief Setup. The composite's no-cloud texture: one texel, transmittance one, as the clouds' neutral clear. */
 	void MakeCompositeResources()
 	{
 		using namespace RenderGraph::Frame;
@@ -366,7 +337,6 @@ struct ViewAtmospherePasses::Impl
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Value({ 1.0f, 1.0f, 1.0f, 1.0f }) });
 	}
 
-	/** @brief What the composite's key reads. Physical Sky's toggles are there, so the composite switches with the sky's clients. */
 	RenderGraph::Frame::Dependencies CompositeDependencies() const
 	{
 		using namespace RenderGraph::Frame;
@@ -375,9 +345,7 @@ struct ViewAtmospherePasses::Impl
 		return DependsOn(fog.enabled, sky.enabled, sky.enableVolumetricClouds, observed.Var(), programReloads.Var());
 	}
 
-	/**
-	* @brief The composite's key for a revision. On while the fog is on or Physical Sky renders, and the last Prepass found what the composite reads.
-	*/
+	/** @brief On while the fog is on or Physical Sky renders. */
 	std::optional<CompositeKey> CompositeKeyAt(const RenderGraph::Frame::Inputs& a_in)
 	{
 		const auto& fog = globals::features::exponentialHeightFog;
@@ -400,11 +368,10 @@ struct ViewAtmospherePasses::Impl
 		return key;
 	}
 
-	/** @brief The two clients, declared on the settings their keys read. */
 	void DeclareClients()
 	{
 		using namespace RenderGraph::Frame;
-		// The medium follows the shared volume's switch and inputs. Every registration has the parameters copy.
+		// Registered without the shared volume too, for the parameters copy.
 		auto mediumDependencies = SharedVolumeDependencies();
 		for (const auto& dependency : volume.Dependencies())
 			mediumDependencies.push_back(dependency);
@@ -420,7 +387,6 @@ struct ViewAtmospherePasses::Impl
 				MakeMediumClient(a_key, a_client);
 				return std::make_shared<const MediumKey>(a_key);
 			});
-		// On while the adopted revision has the fog on or Physical Sky rendering (CompositeKeyAt).
 		composite = RenderGraph::Frame::DeclareClient<CompositeKey, const CompositeKey>(
 			kCompositeClientId, CompositeDependencies(), [this](const Inputs& a_in) { return CompositeKeyAt(a_in); },
 			[this](const CompositeKey& a_key, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const CompositeKey> {
@@ -442,16 +408,15 @@ void ViewAtmospherePasses::Setup()
 	if (!BeginSetup())
 		return;
 	auto state = std::make_unique<Impl>();
-	// ViewAtmosphere's linear clamp sampler.
 	state->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 	state->latch = RenderGraph::MakeLatch("cs.view-atmosphere.latch", kParametersBytes);
 	state->compositeLatch = RenderGraph::MakeLatch("cs.view-atmosphere.composite.latch", kParametersBytes);
 	state->gate = RenderGraph::RunGate::Create("cs.view-atmosphere.composite.gate", 1);
 	if (!state->sampler)
 		Fatal("the sampler could not be made");
-	// Before the first frame, since DCLF's draws read the exports from their first frame on.
+	// DCLF's draws read the published ids from their first frame on.
 	state->MakeMedium();
-	// The program and both clients follow the frame revisions from the first one on. The composite needs the fog or Physical Sky.
+	// The composite needs the fog or Physical Sky.
 	if (globals::features::exponentialHeightFog.loaded || globals::features::physicalSky.loaded) {
 		state->MakeCompositeResources();
 		state->DeclareCompositeProgram();
@@ -464,19 +429,15 @@ void ViewAtmospherePasses::Prepass()
 {
 	if (!impl)
 		return;
-	// The shared volume's inputs are noted every frame, so the registration that switches it on binds them. Its parameters are
-	// staged while the adopted revision runs it; otherwise the frame has no medium.
+	// Noted every frame, so the registration that switches the shared volume on binds its inputs.
 	impl->volume.Observe();
 	impl->frameParameters = SharedVolumeActive() ? impl->volume.Stage() : ViewAtmosphere::Parameters{};
-	// What the composite reads is not a revision variable, so a change is an event: the next revision makes its key again.
-	// Physical Sky's checks but its toggle (worldspace, interior, shaders), which the toggle joins in the key.
 	impl->observed.Observe(Impl::SeenNow());
 }
 
 bool ViewAtmospherePasses::CompositeActive() const
 {
-	// The registration the adopted revision holds. A new one switches in with its revision, so PostWaterComposite and the
-	// composite agree in every frame. A removed one stops at once: its gate closes, and the shaders do their own fog again.
+	// A new registration switches in with its revision, so PostWaterComposite and the composite agree in every frame.
 	return impl && impl->composite.Adopted();
 }
 
@@ -484,13 +445,12 @@ void ViewAtmospherePasses::CompositeAfterWater()
 {
 	if (!CompositeActive() || !globals::state->inWorld)
 		return;
-	// Not for the reflection faces, and once a frame.
+	// Not for the reflection faces.
 	const auto frame = RenderGraph::FrameClock::BeginFrame();
 	if ((globals::state->permutationData.ExtraShaderDescriptor & static_cast<uint32_t>(State::ExtraShaderDescriptors::IsReflections)) != 0 ||
 		impl->compositeFrame == frame)
 		return;
 	impl->compositeFrame = frame;
-	// kMAIN's adopted description, from CS's target set.
 	const D3D11_TEXTURE2D_DESC desc = RenderGraph::Engine::Targets::Desc(RenderGraph::Engine::Targets::Colour(RE::RENDER_TARGETS::kMAIN));
 	if (!desc.Width || !desc.Height)
 		return;
@@ -500,7 +460,7 @@ void ViewAtmospherePasses::CompositeAfterWater()
 	impl->pendingGroups = std::array{ (width + 7u) / 8u, (height + 7u) / 8u };
 	const auto result = FrameAnchors::Run(Anchor::EngineDraws);
 	impl->pendingGroups.reset();
-	// PostWaterComposite is on for this frame, so the frame has no fog where this did not run.
+	// The frame has no fog where this did not run.
 	if (!result) {
 		static Util::ReasonLog s_missed("[ORG] Atmosphere and Fog: the post-water composite did not run this frame, though PostWaterComposite is on");
 		s_missed.Report(result.status == FrameAnchors::RunStatus::Idle    ? "idle (the schedule does not hold it)" :
@@ -534,7 +494,7 @@ bool ViewAtmospherePasses::MediumPublished() const
 
 void ViewAtmospherePasses::ClearShaderCache()
 {
-	// A new key builds the program again. The registered composite keeps composing until the new one is built and adopted.
+	// The registered composite keeps composing until the new program is built and adopted.
 	if (impl)
 		impl->programReloads.Observe(++impl->reloads);
 }
