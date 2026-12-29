@@ -452,17 +452,6 @@ namespace
 		float amplitude = 0.0f;
 	};
 
-	/** @brief Taken when the frame is made, because a reload may reset the runtime's effects while an older shape still runs. */
-	struct EffectValues
-	{
-		EffectBase* owner = nullptr;
-		std::shared_ptr<FxServices::Values> compiled;  // kept, so a shape planned before a reload still reads the values it was planned for
-		std::vector<FxServices::ValueRegion> regions;  // each constant buffer's place in a pass's region
-		std::uint32_t valuesSize = 0;
-		std::int32_t screenSize = -1;
-		std::uint32_t screenSizeBytes = 0;
-	};
-
 	struct Frame
 	{
 		std::vector<Step> steps;
@@ -470,18 +459,15 @@ namespace
 		std::vector<RegionWrite> writes;
 		std::shared_ptr<org::LatchBlock> latch;
 		std::uint32_t latchBytes = 0;
-		std::array<bool, kEffects> runs{};
-		std::array<EffectValues, kEffects> effects{};
+		// The effects that run, null for the others. A reload resets the runtime's, but an older plan still reads what it was planned for.
+		std::array<std::shared_ptr<const FxEffect>, kEffects> effects{};
 		Res input;
 		Res output;
 		std::uint32_t width = 0;  // the display size planned for
 		std::uint32_t height = 0;
-		// Every kept texture the steps use, by kTextures row. They are born zero on the revision lane.
-		std::vector<std::pair<std::uint32_t, GraphResources::Texture2D*>> textures;
+		std::vector<GraphResources::Texture2D*> textures;  // every kept texture the steps use
 		// The Transient rows the steps use, by kTextures row: this plan's own, aliased in its builds' pool.
 		std::vector<std::pair<std::uint32_t, std::shared_ptr<GraphResources::Texture2D>>> transients;
-		// The ResourceName textures the steps read, kept past a reload that drops their effect.
-		std::vector<std::shared_ptr<const GraphResources::Resource>> files;
 		// ImageSpace's adapted pair when the plan publishes the adaptation into it. Declared, so alive for the session.
 		std::array<const GraphResources::Resource*, 2> adapted{};
 		std::uint32_t fxPasses = 0;
@@ -736,55 +722,25 @@ namespace
 		return "unknown error";
 	}
 
-	EffectBase* EffectOf(Fx a_fx)
+	EffectBase& EffectOf(Fx a_fx)
 	{
-		auto& manager = EffectManager::GetSingleton();
-		switch (a_fx) {
-		case Fx::DepthOfField:
-			return &manager.enbDepthOfField;
-		case Fx::Bloom:
-			return &manager.enbBloom;
-		case Fx::Lens:
-			return &manager.enbLens;
-		case Fx::Adaptation:
-			return &manager.enbAdaptation;
-		case Fx::Effect:
-			return &manager.enbEffect;
-		case Fx::PostPass:
-			return &manager.enbEffectPostPass;
-		default:
-			return nullptr;
-		}
+		// AllEffects is in Fx's order.
+		return *EffectManager::GetSingleton().AllEffects()[static_cast<std::size_t>(a_fx)];
 	}
 
 	bool Runs(Fx a_fx)
 	{
 		auto& manager = EffectManager::GetSingleton();
-		switch (a_fx) {
-		case Fx::DepthOfField:
-			return manager.WillEffectRun(manager.enbDepthOfField, manager.ids.useDepthOfField);
-		case Fx::Bloom:
-			return manager.WillEffectRun(manager.enbBloom, manager.ids.useBloom);
-		case Fx::Lens:
-			return manager.WillEffectRun(manager.enbLens, manager.ids.useLens);
-		case Fx::Adaptation:
-			return manager.WillEffectRun(manager.enbAdaptation, manager.ids.useAdaptation);
-		case Fx::Effect:
-			return manager.WillEffectRun(manager.enbEffect, 0xFFFFFFFF);
-		case Fx::PostPass:
-			return manager.WillEffectRun(manager.enbEffectPostPass, manager.ids.usePostPass);
-		default:
-			return false;
-		}
+		const auto& ids = manager.ids;
+		// In Fx's order. enbeffect.fx has no switch.
+		const std::array<std::uint32_t, kEffects> switches{ ids.useDepthOfField, ids.useBloom, ids.useLens, ids.useAdaptation, 0xFFFFFFFF, ids.usePostPass };
+		return manager.WillEffectRun(EffectOf(a_fx), switches[static_cast<std::size_t>(a_fx)]);
 	}
 
 	/** @brief The selected technique, or DoF's fallback when it has none. */
 	std::string ChainOf(Fx a_fx)
 	{
-		if (a_fx == Fx::DepthOfField)
-			return EffectManager::GetSingleton().enbDepthOfField.GetChainTechnique();
-		auto* effect = EffectOf(a_fx);
-		return effect ? effect->GetSelectedTechnique() : std::string();
+		return a_fx == Fx::DepthOfField ? EffectManager::GetSingleton().enbDepthOfField.GetChainTechnique() : EffectOf(a_fx).GetSelectedTechnique();
 	}
 
 	/** @brief One effect of the chain's shape. A null source does not run. */
@@ -1054,49 +1010,39 @@ namespace
 	class ProgramStore
 	{
 	public:
-		using Raster = std::shared_ptr<const RasterProgram>;
-		using Compute = std::shared_ptr<const ComputeProgram>;
+		/** @brief One member is set, or none for a key without an entry. */
+		struct Entry
+		{
+			std::shared_ptr<const RasterProgram> raster;
+			std::shared_ptr<const ComputeProgram> compute;
+			std::string failure;
+		};
 
 		void Reset(std::uint64_t a_generation)
 		{
 			const std::lock_guard lock(mutex);
 			generation = a_generation;
-			raster.clear();
-			compute.clear();
-			failed.clear();
+			entries.clear();
 		}
 
-		Raster FindRaster(std::uint64_t a_generation, const std::string& a_key) { return Find(raster, a_generation, a_key); }
-		Compute FindCompute(std::uint64_t a_generation, const std::string& a_key) { return Find(compute, a_generation, a_key); }
-		/** @brief Empty when the pass did not fail. */
-		std::string FindFailure(std::uint64_t a_generation, const std::string& a_key) { return Find(failed, a_generation, a_key); }
-
-		void Keep(std::uint64_t a_generation, const std::string& a_key, Raster a_program) { Keep(raster, a_generation, a_key, std::move(a_program)); }
-		void Keep(std::uint64_t a_generation, const std::string& a_key, Compute a_program) { Keep(compute, a_generation, a_key, std::move(a_program)); }
-		void KeepFailure(std::uint64_t a_generation, const std::string& a_key, std::string a_reason) { Keep(failed, a_generation, a_key, std::move(a_reason)); }
-
-	private:
-		template <class T>
-		T Find(const std::unordered_map<std::string, T>& a_from, std::uint64_t a_generation, const std::string& a_key)
+		Entry Find(std::uint64_t a_generation, const std::string& a_key)
 		{
 			const std::lock_guard lock(mutex);
-			const auto found = a_generation == generation ? a_from.find(a_key) : a_from.end();
-			return found == a_from.end() ? T{} : found->second;
+			const auto found = entries.find(a_key);
+			return a_generation == generation && found != entries.end() ? found->second : Entry{};
 		}
 
-		template <class T>
-		void Keep(std::unordered_map<std::string, T>& a_in, std::uint64_t a_generation, const std::string& a_key, T a_value)
+		void Keep(std::uint64_t a_generation, const std::string& a_key, Entry a_entry)
 		{
 			const std::lock_guard lock(mutex);
 			if (a_generation == generation)
-				a_in.insert_or_assign(a_key, std::move(a_value));
+				entries.insert_or_assign(a_key, std::move(a_entry));
 		}
 
+	private:
 		std::mutex mutex;
 		std::uint64_t generation = 0;
-		std::unordered_map<std::string, Raster> raster;
-		std::unordered_map<std::string, Compute> compute;
-		std::unordered_map<std::string, std::string> failed;
+		std::unordered_map<std::string, Entry> entries;
 	};
 
 	/** @brief The client's key: the plan its programs were built with, and the revision's textures and size it is assembled for. */
@@ -1602,50 +1548,44 @@ namespace
 	{
 		const auto generation = a_key.shape.generation;
 		for (const auto& planned : a_programs) {
-			if (const auto* compute = std::get_if<ComputeProgram::Desc>(&planned.what)) {
-				auto program = a_store.FindCompute(generation, planned.key);
-				if (!program) {
+			auto entry = a_store.Find(generation, planned.key);
+			if (!entry.raster && !entry.compute) {
+				if (const auto* pass = std::get_if<FxPassProgram>(&planned.what)) {
+					if (entry.failure.empty()) {
+						entry.raster = BuildFxPass(a_device, a_key.shape, *pass, entry.failure);
+						if (!entry.raster)
+							a_store.Keep(generation, planned.key, entry);
+					}
+					if (!entry.raster) {
+						if (std::ranges::none_of(a_failed, [&](const SkippedFile& a_file) { return a_file.effect == pass->effect; }))
+							a_failed.push_back({ pass->effect, a_key.shape.effects[static_cast<std::size_t>(pass->effect)].source->name, std::move(entry.failure) });
+						continue;
+					}
+				} else if (const auto* compute = std::get_if<ComputeProgram::Desc>(&planned.what)) {
 					auto desc = *compute;
 					a_key.common->Apply(desc);
-					program = ComputeProgram::Load(a_device, desc);
-					if (!program) {
+					entry.compute = ComputeProgram::Load(a_device, desc);
+					if (!entry.compute) {
 						logger::critical("[ORG] Effects11: {} ({}) did not build on the programs lane", desc.source, planned.key);
 						return false;
-					}
-					++a_compiled;
-					a_store.Keep(generation, planned.key, program);
-				}
-				a_plan.compute.emplace(planned.key, std::move(program));
-				continue;
-			}
-			auto program = a_store.FindRaster(generation, planned.key);
-			if (!program) {
-				if (const auto* pass = std::get_if<FxPassProgram>(&planned.what)) {
-					auto reason = a_store.FindFailure(generation, planned.key);
-					if (reason.empty()) {
-						program = BuildFxPass(a_device, a_key.shape, *pass, reason);
-						if (!program)
-							a_store.KeepFailure(generation, planned.key, reason);
-					}
-					if (!program) {
-						if (std::ranges::none_of(a_failed, [&](const SkippedFile& a_file) { return a_file.effect == pass->effect; }))
-							a_failed.push_back({ pass->effect, a_key.shape.effects[static_cast<std::size_t>(pass->effect)].source->name, std::move(reason) });
-						continue;
 					}
 				} else {
 					auto desc = std::get<RasterProgram::Desc>(planned.what);
 					a_key.common->Apply(desc);
-					program = RasterProgram::Load(a_device, desc);
-					if (!program) {
+					entry.raster = RasterProgram::Load(a_device, desc);
+					if (!entry.raster) {
 						logger::critical("[ORG] Effects11: {} ({}) did not build on the programs lane (the [ORG] error above gives DXC's messages or the pipeline's failure)",
 							desc.pixelSource, planned.key);
 						return false;
 					}
 				}
 				++a_compiled;
-				a_store.Keep(generation, planned.key, program);
+				a_store.Keep(generation, planned.key, entry);
 			}
-			a_plan.raster.emplace(planned.key, std::move(program));
+			if (entry.compute)
+				a_plan.compute.emplace(planned.key, std::move(entry.compute));
+			else
+				a_plan.raster.emplace(planned.key, std::move(entry.raster));
 		}
 		return true;
 	}
@@ -1712,12 +1652,8 @@ struct FxRuntime::Impl
 	std::uint32_t ranFrame = UINT32_MAX;
 	Res frameInput;
 	Res frameOutput;
-	std::vector<std::vector<std::uint8_t>> images = std::vector<std::vector<std::uint8_t>>(kEffects);
-	std::array<std::uint32_t, kEffects> updatedFrame = [] {
-		std::array<std::uint32_t, kEffects> frames{};
-		frames.fill(UINT32_MAX);
-		return frames;
-	}();
+	std::array<std::vector<std::uint8_t>, kEffects> images;
+	std::array<std::optional<std::uint32_t>, kEffects> updatedFrame;
 
 	/** @brief A ResourceName picture or volume as a graph texture. Null when it is 1D or has no format the graph can use. */
 	static std::shared_ptr<const GraphResources::Resource> FileTexture(const DirectX::ScratchImage& a_image, std::string a_name)
@@ -1738,20 +1674,26 @@ struct FxRuntime::Impl
 		return make(converted);
 	}
 
-	/** @brief Render thread. A loaded effect's source and bindings. With a reason, logged, and no source when the graph cannot run it. */
+	/** @brief An effect the graph cannot run, with the reason, which is logged. */
+	static std::shared_ptr<const FxEffect> SkippedEffect(Fx a_fx, std::string a_reason)
+	{
+		auto effect = std::make_shared<FxEffect>();
+		effect->name = EffectOf(a_fx).GetName();
+		effect->reason = std::move(a_reason);
+		LogSkipped(a_fx, effect->name, effect->reason);
+		return effect;
+	}
+
+	/** @brief Render thread. A loaded effect's source and bindings, or a SkippedEffect. */
 	static std::shared_ptr<const FxEffect> LoadEffect(Fx a_fx)
 	{
 		auto effect = std::make_shared<FxEffect>();
 		auto& e = *effect;
-		e.owner = EffectOf(a_fx);
-		e.name = e.owner ? e.owner->GetName() : std::string("?");
-		auto fail = [&](std::string a_reason) {
-			LogSkipped(a_fx, e.name, a_reason);
-			e.reason = std::move(a_reason);
-			return effect;
-		};
-		auto* owner = e.owner;
-		if (!owner || !owner->IsCompiled() || !owner->desc || !owner->values)
+		auto* owner = &EffectOf(a_fx);
+		e.owner = owner;
+		e.name = owner->GetName();
+		auto fail = [&](std::string a_reason) { return SkippedEffect(a_fx, std::move(a_reason)); };
+		if (!owner->IsCompiled() || !owner->desc || !owner->values)
 			return fail("it did not load");
 		auto source = std::make_shared<FxSource>();
 		source->name = e.name;
@@ -1856,9 +1798,8 @@ struct FxRuntime::Impl
 				auto* texture = textures.Get(spec);
 				if (!texture)
 					break;
-				const std::pair<std::uint32_t, GraphResources::Texture2D*> used{ a_image.index, texture };
-				if (std::ranges::find(a_frame.textures, used) == a_frame.textures.end())
-					a_frame.textures.push_back(used);
+				if (std::ranges::find(a_frame.textures, texture) == a_frame.textures.end())
+					a_frame.textures.push_back(texture);
 				// Passes declare the slot, so a new version needs no build.
 				return AP::TextureOf(*texture);
 			}
@@ -1881,11 +1822,7 @@ struct FxRuntime::Impl
 				return AP::TextureOf(*a_frame.adapted[a_image.index]);
 			break;
 		case PlanImage::Kind::File:
-			{
-				const auto& e = *a_key.observed.loaded[static_cast<std::size_t>(a_image.effect)];
-				a_frame.files.push_back(e.files[a_image.index]);
-				return AP::TextureOf(*a_frame.files.back());
-			}
+			return AP::TextureOf(*a_key.observed.loaded[static_cast<std::size_t>(a_image.effect)]->files[a_image.index]);
 		case PlanImage::Kind::Null:  // a descriptor, not a texture (Assemble)
 		case PlanImage::Kind::None:
 			break;
@@ -1901,18 +1838,14 @@ struct FxRuntime::Impl
 		auto frame = std::make_shared<Frame>();
 		frame->width = a_key.display.width;
 		frame->height = a_key.display.height;
-		frame->runs = plan.runs;
 		frame->input = a_key.observed.input;
 		frame->output = a_key.observed.output;
 		frame->fxPasses = plan.fxPasses;
 		frame->latchBytes = plan.latchBytes;
 		frame->latch = RenderGraph::MakeLatch("cs.effects11.latch", (std::max)(plan.latchBytes, kRegionAlignment));
-		for (std::size_t i = 0; i < kEffects; ++i) {
-			if (!plan.runs[i])
-				continue;
-			const auto& e = *a_key.observed.loaded[i];
-			frame->effects[i] = { e.owner, e.compiled, e.source->lowered.regions, e.source->lowered.valuesSize, e.screenSize, e.screenSizeBytes };
-		}
+		for (std::size_t i = 0; i < kEffects; ++i)
+			if (plan.runs[i])
+				frame->effects[i] = a_key.observed.loaded[i];
 		const auto width = [&](std::uint32_t a_size) { return a_size == kDisplaySize ? frame->width : a_size; };
 		const auto height = [&](std::uint32_t a_size) { return a_size == kDisplaySize ? frame->height : a_size; };
 		const auto texture = [&](const PlanImage& a_image) { return TextureFor(a_image, a_key, *frame); };
@@ -2021,7 +1954,7 @@ struct FxRuntime::Impl
 		}
 		desc.passes = builder.Take();
 		desc.registerResources = [a_frame](org::RenderGraph& a_graph) {
-			for (const auto& [row, texture] : a_frame->textures)
+			for (auto* texture : a_frame->textures)
 				texture->Register(a_graph);
 			std::vector<const GraphResources::Resource*> transients;
 			for (const auto& [row, texture] : a_frame->transients)
@@ -2045,7 +1978,7 @@ struct FxRuntime::Impl
 		// The newest registration's commit runs for the one the schedule holds (it taps by id), so it writes the held plan.
 		desc.commit = [](const FrameAnchors::Point&) {
 			if (auto& self = FxRuntime::Get(); self.impl && self.impl->heldFrame)
-				self.impl->SafeCommit(*self.impl->heldFrame);
+				self.impl->Commit(*self.impl->heldFrame);
 		};
 		// A schedule that still holds an older plan taps as it, and that plan is committed, so a new plan never drops a frame to the game's tonemap.
 		a_client = std::move(desc);
@@ -2117,15 +2050,15 @@ struct FxRuntime::Impl
 			if (MakeClient(frame, a_client, failure)) {
 				std::string effectsList;
 				for (std::size_t i = 0; i < kEffects; ++i)
-					if (frame->runs[i])
-						effectsList += fmt::format("{}{}", effectsList.empty() ? "" : ", ", a_key.observed.loaded[i]->name);
+					if (frame->effects[i])
+						effectsList += fmt::format("{}{}", effectsList.empty() ? "" : ", ", frame->effects[i]->name);
 				const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
 				logger::info("[ORG] Effects11: FX chain built for the next revision: {} passes ({} from .fx: {}), {} programs, {} latch bytes, {}x{}, in {:.0f} ms{}",
 					frame->steps.size(), frame->fxPasses, effectsList, a_key.plan->raster.size() + a_key.plan->compute.size(),
 					frame->latchBytes, frame->width, frame->height, ms,
-					!frame->adapted[0]                                    ? "" :
-					frame->runs[static_cast<std::size_t>(Fx::Adaptation)] ? "; its adaptation goes into ImageSpace's adapted pair" :
-																			"; ImageSpace's adapted pair gets a neutral 1.0");
+					!frame->adapted[0]                                       ? "" :
+					frame->effects[static_cast<std::size_t>(Fx::Adaptation)] ? "; its adaptation goes into ImageSpace's adapted pair" :
+																			   "; ImageSpace's adapted pair gets a neutral 1.0");
 				return frame;
 			}
 		} catch (const std::exception& e) {
@@ -2158,12 +2091,7 @@ struct FxRuntime::Impl
 				try {
 					effect = LoadEffect(fx);
 				} catch (const std::exception& error) {
-					auto skipped = std::make_shared<FxEffect>();
-					skipped->owner = EffectOf(fx);
-					skipped->name = skipped->owner ? skipped->owner->GetName() : std::string("?");
-					skipped->reason = fmt::format("loading it failed, {}", error.what());
-					LogSkipped(fx, skipped->name, skipped->reason);
-					effect = std::move(skipped);
+					effect = SkippedEffect(fx, fmt::format("loading it failed, {}", error.what()));
 				}
 			}
 			if (!effect->source)
@@ -2203,22 +2131,14 @@ struct FxRuntime::Impl
 	/** @brief Prepare catches what it throws. */
 	void PrepareFrame(const RenderGraph::Engine::TonemapTargets& a_targets);
 
-	/** @brief Keeps what Commit throws inside the epoch's callback. It is fatal. */
-	void SafeCommit(Frame& a_frame)
+	/** @brief The run's values for a_frame, the plan the run's graph holds. Nothing may escape the epoch's callback. */
+	void Commit(const Frame& a_frame)
 	{
 		try {
-			Commit(a_frame);
+			Write(a_frame);
 		} catch (const std::exception& e) {
 			Fatal(fmt::format("the commit failed: {}", e.what()));
 		}
-	}
-
-	/** @brief The run's values for a_frame, the plan the run's graph holds. */
-	void Commit(Frame& a_frame)
-	{
-		if (!a_frame.latch)
-			return;
-		Write(a_frame);
 		// Only a plan for this frame's targets replaces the game's tonemap.
 		if (a_frame.input == frameInput && a_frame.output == frameOutput)
 			ranFrame = globals::state->frameCount;
@@ -2229,14 +2149,12 @@ struct FxRuntime::Impl
 	{
 		auto& manager = EffectManager::GetSingleton();
 		for (std::size_t i = 0; i < kEffects; ++i) {
-			if (!a_shape.runs[i])
+			if (!a_shape.effects[i])
 				continue;
-			const auto& e = a_shape.effects[i];
-			if (!e.compiled)
-				Fatal("a plan runs an effect it holds no values for");
+			const auto& e = *a_shape.effects[i];
 			// The effect reloaded after the plan. The plan keeps the values it was planned for, so until the next plan is adopted the
 			// run writes the values that effect last had.
-			const bool reloaded = !e.owner || e.owner->values != e.compiled;
+			const bool reloaded = e.owner->values != e.compiled;
 			// Once a run, whichever shapes it writes.
 			if (!reloaded && updatedFrame[i] != globals::state->frameCount) {
 				manager.UpdateEffectValues(*e.owner);
@@ -2249,8 +2167,8 @@ struct FxRuntime::Impl
 					manager.enbAdaptation.MarkHistoryValid(has("Draw"));
 			}
 			auto& image = images[i];
-			image.assign(e.valuesSize, 0);
-			for (const auto& region : e.regions) {
+			image.assign(e.source->lowered.valuesSize, 0);
+			for (const auto& region : e.source->lowered.regions) {
 				const auto bytes = e.compiled->Bytes(region.cbuffer);
 				// LoadEffect refuses a buffer smaller than its region, and valuesSize holds every region.
 				std::memcpy(image.data() + region.offset, bytes.data(), region.size);
@@ -2265,7 +2183,7 @@ struct FxRuntime::Impl
 				{
 					const auto index = static_cast<std::size_t>(write.effect);
 					auto& image = images[index];
-					const auto& e = a_shape.effects[index];
+					const auto& e = *a_shape.effects[index];
 					if (e.screenSize >= 0 && static_cast<std::size_t>(e.screenSize) + e.screenSizeBytes <= image.size())
 						std::memcpy(image.data() + e.screenSize, write.screenSize, e.screenSizeBytes);
 					latch.Write(run, write.offset, std::as_bytes(std::span<const std::uint8_t>(image)));
