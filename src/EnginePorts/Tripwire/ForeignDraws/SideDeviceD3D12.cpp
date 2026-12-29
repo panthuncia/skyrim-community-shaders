@@ -52,8 +52,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 			/** @brief Makes a texture that rests in a_rest, wraps it for D3D11On12 and imports it. Null on failure (logged). */
 			std::shared_ptr<RingTexture> MakeTexture(const char* a_name, const D3D12_RESOURCE_DESC& a_desc, const D3D11_RESOURCE_FLAGS& a_flags, D3D12_RESOURCE_STATES a_rest)
 			{
-				D3D12_HEAP_PROPERTIES heap{};
-				heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+				const D3D12_HEAP_PROPERTIES heap{ .Type = D3D12_HEAP_TYPE_DEFAULT };
 				auto made = std::make_shared<D3D12RingTexture>();
 				if (const HRESULT result = d3d12->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &a_desc, a_rest, nullptr, IID_PPV_ARGS(made->resource.put()));
 					FAILED(result)) {
@@ -86,10 +85,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 				desc.MipLevels = 1;
 				desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 				desc.SampleDesc.Count = 1;
-				desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 				desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
-				D3D11_RESOURCE_FLAGS flags{};
-				flags.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+				const D3D11_RESOURCE_FLAGS flags{ .BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE };
 				return MakeTexture(a_name, desc, flags, D3D12_RESOURCE_STATE_COMMON);
 			}
 

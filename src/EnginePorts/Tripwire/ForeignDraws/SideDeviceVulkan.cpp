@@ -63,15 +63,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 
 			std::shared_ptr<RingTexture> MakeRingTexture(const char* a_name, UINT a_width, UINT a_height) override
 			{
-				D3D11_TEXTURE2D_DESC desc{};
-				desc.Width = a_width;
-				desc.Height = a_height;
-				desc.MipLevels = 1;
-				desc.ArraySize = 1;
-				desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-				desc.SampleDesc.Count = 1;
-				desc.Usage = D3D11_USAGE_DEFAULT;
-				desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+				const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, a_width, a_height, 1, 1, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
 				DxvkOrgInteropResourceInfo info{};
 				const auto ring = MakeTexture(a_name, desc, info);
 				if (!ring)

@@ -381,15 +381,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 					a_list.Barriers({ { &before, 1 }, {}, {} });
 				for (UINT layer = 0; layer < copy.mirror->layers; ++layer)
 					for (UINT mip = 0; mip < copy.mirror->mips; ++mip) {
-						rhi::TextureCopyRegion to{};
-						to.texture = target;
-						to.mip = mip;
-						to.arraySlice = layer;
-						rhi::TextureCopyRegion from{};
-						from.texture = source;
-						from.mip = mip;
-						from.arraySlice = layer;
-						a_list.CopyTextureRegion(to, from);
+												const rhi::TextureCopyRegion to{ .texture = target, .mip = mip, .arraySlice = layer };
+												const rhi::TextureCopyRegion from{ .texture = source, .mip = mip, .arraySlice = layer };
+												a_list.CopyTextureRegion(to, from);
 					}
 				rhi::TextureBarrier after = before;
 				after.beforeLayout = rhi::ResourceLayout::CopyDest;
