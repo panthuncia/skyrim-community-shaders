@@ -40,25 +40,8 @@ namespace SceneRenderer::Scene
 	Api::EngineChannelId FadeSnapsChannelId();
 	Api::EngineChannelId FadeAmountsChannelId();
 
-	// Api::TableFamily callbacks.
-	std::shared_ptr<void> MakeFadeRoots();
-	void AssignFadeRoots(void* a_to, const void* a_from);
-	void AssignFadeRootRow(void* a_to, const void* a_from, std::uint32_t a_row);
-	void ClearFadeRoots(void* a_columns);
-	void RecycleFadeRoot(void* a_columns, std::uint32_t a_row);
-	std::uint32_t FadeRootRows(const void* a_columns);
 	void ViewFadeRoots(const void* a_columns, Api::RootListView& a_out);
-
-	/** @brief Must be registered last of the coordinator components. */
-	Api::CoordinatorComponent FadeRootComponent();
 
 	/** @brief Owned roots. */
 	std::size_t OwnedFadeRoots();
-
-	void OwnerLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text);
-
-	/** @brief Diagnostic capture. */
-	void FadeRootsCensus(const Api::CoordinatorComponentContext& a_context, std::string& a_text);
-	/** @brief Diagnostic capture. */
-	void FadeRootsGrowth(const Api::CoordinatorComponentContext& a_context, std::string& a_text);
 }

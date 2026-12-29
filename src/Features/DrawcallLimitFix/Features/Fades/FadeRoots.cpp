@@ -80,18 +80,9 @@ namespace SceneRenderer::Scene
 		};
 		std::string_view FadeRootWriterName(FadeRootWriter a_writer)
 		{
-			switch (a_writer) {
-			case FadeRootWriter::Listed:
-				return "listed";
-			case FadeRootWriter::EngineEvent:
-				return "engine event";
-			case FadeRootWriter::Reseed:
-				return "reseed";
-			case FadeRootWriter::WriteBack:
-				return "write-back";
-			default:
-				return "none";
-			}
+			constexpr std::string_view kNames[] = { "none", "listed", "engine event", "reseed", "write-back" };
+			static_assert(std::size(kNames) == static_cast<std::size_t>(FadeRootWriter::WriteBack) + 1);
+			return kNames[static_cast<std::size_t>(a_writer)];
 		}
 
 		struct FadeRootState
@@ -441,10 +432,7 @@ namespace SceneRenderer::Scene
 			state.members.Clear();
 			state.treeSwitch.clear();
 		}
-	}
 
-	namespace
-	{
 		// Install; read-only after.
 		Api::TableFamilyId fadeRootFamily;
 		Api::CoordinatorComponentId fadeRootComponent;
@@ -464,74 +452,12 @@ namespace SceneRenderer::Scene
 		return fadeRootComponent;
 	}
 
-	std::shared_ptr<void> MakeFadeRoots()
-	{
-		return std::make_shared<FadeRootTables>();
-	}
-
-	void AssignFadeRoots(void* a_to, const void* a_from)
-	{
-		*static_cast<FadeRootTables*>(a_to) = *static_cast<const FadeRootTables*>(a_from);
-	}
-
-	void AssignFadeRootRow(void* a_to, const void* a_from, std::uint32_t a_row)
-	{
-		// Only the row column is copied per row. The other columns change under NoteWrite, which copies the whole family.
-		auto& to = *static_cast<FadeRootTables*>(a_to);
-		const auto& from = *static_cast<const FadeRootTables*>(a_from);
-		if (a_row < to.fadeRoots.size() && a_row < from.fadeRoots.size())
-			to.fadeRoots[a_row] = from.fadeRoots[a_row];
-		to.fadeRootGenerations = from.fadeRootGenerations;
-	}
-
-	void ClearFadeRoots(void* a_columns)
-	{
-		// Generations keep counting, because seeds are told apart by generation.
-		auto& roots = *static_cast<FadeRootTables*>(a_columns);
-		roots.fadeRoots.clear();
-		roots.fadeRootRefs.clear();
-		roots.fadeRootFree.clear();
-		roots.fadeRootNode.clear();
-		roots.fadeRootIndex.clear();
-		roots.fadeRootSwitch.clear();
-	}
-
-	void RecycleFadeRoot(void* a_columns, std::uint32_t a_row)
-	{
-		static_cast<FadeRootTables*>(a_columns)->fadeRootFree.push_back(a_row);
-	}
-
-	std::uint32_t FadeRootRows(const void* a_columns)
-	{
-		return static_cast<std::uint32_t>(static_cast<const FadeRootTables*>(a_columns)->fadeRoots.size());
-	}
-
 	void ViewFadeRoots(const void* a_columns, Api::RootListView& a_out)
 	{
 		const auto& roots = *static_cast<const FadeRootTables*>(a_columns);
 		a_out.rows = roots.fadeRoots;
 		a_out.nodes = roots.fadeRootNode;
 		a_out.index = &roots.fadeRootIndex;
-	}
-
-	Api::CoordinatorComponent FadeRootComponent()
-	{
-		return { .name = "fade roots",
-			.make = &MakeComponent,
-			.slots = { .written = &ListFadeRoot, .released = &UnlistFadeRoot },
-			.retirement = { .reset = &Reset },
-			.events = { .keys = &ApplyFadeKeys, .switched = &RefreshFadeRootSwitch, .admitted = &ApplyAdmitted } };
-	}
-
-	void OwnerLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text)
-	{
-		// Nodes that only these owners keep alive.
-		DCLF::Diagnostics::SoleHolds owners;
-		for (const auto& owner : a_context.State<FadeRootState>().owners)
-			owners.Add(owner.get());
-		const auto& roots = LiveRootsOf(a_context).roots;
-		a_text += fmt::format("[DCLF] fade roots: {}; {} listed by node, {} rows ({} free)", owners.Text("owners"), roots.fadeRootIndex.size(), roots.fadeRoots.size(),
-			roots.fadeRootFree.size());
 	}
 
 	std::size_t OwnedFadeRoots()
@@ -541,6 +467,59 @@ namespace SceneRenderer::Scene
 
 	namespace
 	{
+		std::shared_ptr<void> MakeFadeRoots()
+		{
+			return std::make_shared<FadeRootTables>();
+		}
+
+		void AssignFadeRoots(void* a_to, const void* a_from)
+		{
+			*static_cast<FadeRootTables*>(a_to) = *static_cast<const FadeRootTables*>(a_from);
+		}
+
+		void AssignFadeRootRow(void* a_to, const void* a_from, std::uint32_t a_row)
+		{
+			// Only the row column is copied per row. The other columns change under NoteWrite, which copies the whole family.
+			auto& to = *static_cast<FadeRootTables*>(a_to);
+			const auto& from = *static_cast<const FadeRootTables*>(a_from);
+			if (a_row < to.fadeRoots.size() && a_row < from.fadeRoots.size())
+				to.fadeRoots[a_row] = from.fadeRoots[a_row];
+			to.fadeRootGenerations = from.fadeRootGenerations;
+		}
+
+		void ClearFadeRoots(void* a_columns)
+		{
+			// Generations keep counting, because seeds are told apart by generation.
+			auto& roots = *static_cast<FadeRootTables*>(a_columns);
+			roots.fadeRoots.clear();
+			roots.fadeRootRefs.clear();
+			roots.fadeRootFree.clear();
+			roots.fadeRootNode.clear();
+			roots.fadeRootIndex.clear();
+			roots.fadeRootSwitch.clear();
+		}
+
+		void RecycleFadeRoot(void* a_columns, std::uint32_t a_row)
+		{
+			static_cast<FadeRootTables*>(a_columns)->fadeRootFree.push_back(a_row);
+		}
+
+		std::uint32_t FadeRootRows(const void* a_columns)
+		{
+			return static_cast<std::uint32_t>(static_cast<const FadeRootTables*>(a_columns)->fadeRoots.size());
+		}
+
+		void OwnerLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text)
+		{
+			// Nodes that only these owners keep alive.
+			DCLF::Diagnostics::SoleHolds owners;
+			for (const auto& owner : a_context.State<FadeRootState>().owners)
+				owners.Add(owner.get());
+			const auto& roots = LiveRootsOf(a_context).roots;
+			a_text += fmt::format("[DCLF] fade roots: {}; {} listed by node, {} rows ({} free)", owners.Text("owners"), roots.fadeRootIndex.size(), roots.fadeRoots.size(),
+				roots.fadeRootFree.size());
+		}
+
 		/** @brief The reference whose 3D a root is. formId 0 for a detached node, whose reference may be gone. */
 		struct ReferenceIdentity
 		{
@@ -565,25 +544,23 @@ namespace SceneRenderer::Scene
 
 		std::string_view PlanName(std::uint32_t a_bits)
 		{
-			switch (a_bits & kFadeRootPlanMask) {
-			case kFadeRootFade:
-				return "fade";
-			case kFadeRootLeaf:
-				return "leaf";
-			case kFadeRootTree:
-				return "tree";
-			default:
-				return "other";
-			}
+			constexpr std::string_view kPlans[] = { "fade", "leaf", "tree", "other" };
+			static_assert(kFadeRootFade == 0 && kFadeRootLeaf == 1 && kFadeRootTree == 2 && kFadeRootPlanMask == 3);
+			return kPlans[a_bits & kFadeRootPlanMask];
 		}
 
-		json BitNames(std::uint32_t a_bits)
+		using BitName = std::pair<std::uint32_t, const char*>;
+		constexpr BitName kRootBitNames[] = { { kFadeRootEntryOwned, "EntryOwned" }, { kFadeRootSeedOdd, "SeedOdd" }, { kFadeRootTreeLod, "TreeLod" },
+			{ kFadeRootMapHidden, "MapHidden" }, { kFadeRootAlwaysDraw, "AlwaysDraw" } };
+		constexpr BitName kRootWordNames[] = { { Direct::kRootListed, "Listed" }, { Direct::kRootFading, "Fading" },
+			{ Direct::kRootFadedOutOfOcclusion, "FadedOutOfOcclusion" }, { Direct::kRootServiced, "Serviced" }, { Direct::kRootDrawn, "Drawn" },
+			{ Direct::kRootInView, "InView" }, { Direct::kRootUpdated, "Updated" }, { Direct::kRootLodCopy, "LodCopy" } };
+
+		json FadeBitNames(std::uint32_t a_word, std::span<const BitName> a_names)
 		{
 			json names = json::array();
-			constexpr std::pair<std::uint32_t, const char*> kBits[] = { { kFadeRootEntryOwned, "EntryOwned" },
-				{ kFadeRootSeedOdd, "SeedOdd" }, { kFadeRootTreeLod, "TreeLod" }, { kFadeRootMapHidden, "MapHidden" }, { kFadeRootAlwaysDraw, "AlwaysDraw" } };
-			for (const auto& [bit, name] : kBits)
-				if (a_bits & bit)
+			for (const auto& [bit, name] : a_names)
+				if (a_word & bit)
 					names.push_back(name);
 			return names;
 		}
@@ -591,18 +568,6 @@ namespace SceneRenderer::Scene
 		json FloatOrNull(bool a_has, float a_value)
 		{
 			return a_has && std::isfinite(a_value) ? json(a_value) : json(nullptr);
-		}
-
-		json RootWordNames(std::uint32_t a_word)
-		{
-			json names = json::array();
-			constexpr std::pair<std::uint32_t, const char*> kBits[] = { { Direct::kRootListed, "Listed" }, { Direct::kRootFading, "Fading" },
-				{ Direct::kRootFadedOutOfOcclusion, "FadedOutOfOcclusion" }, { Direct::kRootServiced, "Serviced" }, { Direct::kRootDrawn, "Drawn" },
-				{ Direct::kRootInView, "InView" }, { Direct::kRootUpdated, "Updated" }, { Direct::kRootLodCopy, "LodCopy" } };
-			for (const auto& [bit, name] : kBits)
-				if (a_word & bit)
-					names.push_back(name);
-			return names;
 		}
 
 		/**
@@ -617,7 +582,7 @@ namespace SceneRenderer::Scene
 			json cpu = json::object();
 			cpu["sceneFrame"] = a_frame->sceneFrame;
 			if (a_root < a_frame->rootWords.size())
-				cpu["word"] = RootWordNames(a_frame->rootWords[a_root]);
+				cpu["word"] = FadeBitNames(a_frame->rootWords[a_root], kRootWordNames);
 			if (a_root < a_frame->rootGenerations.size())
 				cpu["generation"] = a_frame->rootGenerations[a_root];
 			if (a_root < a_frame->rootStates.size()) {
@@ -632,131 +597,127 @@ namespace SceneRenderer::Scene
 			}
 			return cpu;
 		}
-	}
 
-	void FadeRootsCensus(const Api::CoordinatorComponentContext& a_context, std::string& a_text)
-	{
-		constexpr std::size_t kMaxRoots = 2000;
-		const auto& state = a_context.State<FadeRootState>();
-		const auto list = Extensions::RootListOf(a_context.tables);
-		const auto& mirror = a_context.Mirror();
-		namespace Field = DCLF::Features::Fades::FadeNodeField;
-		const auto writeBack = DCLF::Features::Fades::PeekWriteBackCensus(true);
-		const auto cullFrame = Direct::LatestCullFrame();
-		RE::NiPoint3 player{};
-		bool havePlayer = false;
-		if (auto* character = CS_ENGINE_READ(Player, RecordTime, RE::PlayerCharacter::GetSingleton())) {
-			player = character->GetPosition();
-			havePlayer = true;
-		}
-		// Roots that are fading or whose copies disagree. Actors first, then by distance.
-		struct Candidate
+		void FadeRootsCensus(const Api::CoordinatorComponentContext& a_context, std::string& a_text)
 		{
-			std::uint32_t root = 0;
-			float distance = 0.0f;
-			ReferenceIdentity identity;
-		};
-		std::vector<Candidate> candidates;
-		std::size_t listed = 0;
-		for (std::uint32_t r = 0; r < list.rows.size() && r < list.nodes.size(); ++r) {
-			const auto* node = static_cast<const RE::NiAVObject*>(list.nodes[r]);
-			if (!node)
-				continue;
-			++listed;
-			const auto& row = list.rows[r];
-			// Listed nodes are held, so the read is safe. The values may be mid-write.
-			const float nodeAmount = Engine::At<float>(node, Field::kFadeAmount);
-			const float current = Engine::At<float>(node, Field::kCurrentFade);
-			const auto* record = mirror.Node(node);
-			const bool differs = row.fadeAmount != nodeAmount || (record && record->fadeAmount != nodeAmount);
-			if (!(nodeAmount < 1.0f || current < 1.0f || differs))
-				continue;
-			const float distance = havePlayer ? node->world.translate.GetDistance(player) : -1.0f;
-			candidates.push_back({ r, distance, ReadReferenceIdentity(*node) });
+			constexpr std::size_t kMaxRoots = 2000;
+			const auto& state = a_context.State<FadeRootState>();
+			const auto list = Extensions::RootListOf(a_context.tables);
+			const auto& mirror = a_context.Mirror();
+			namespace Field = DCLF::Features::Fades::FadeNodeField;
+			const auto writeBack = DCLF::Features::Fades::PeekWriteBackCensus(true);
+			const auto cullFrame = Direct::LatestCullFrame();
+			RE::NiPoint3 player{};
+			bool havePlayer = false;
+			if (auto* character = CS_ENGINE_READ(Player, RecordTime, RE::PlayerCharacter::GetSingleton())) {
+				player = character->GetPosition();
+				havePlayer = true;
+			}
+			// Roots that are fading or whose copies disagree. Actors first, then by distance.
+			struct Candidate
+			{
+				std::uint32_t root = 0;
+				float distance = 0.0f;
+				ReferenceIdentity identity;
+			};
+			std::vector<Candidate> candidates;
+			std::size_t listed = 0;
+			for (std::uint32_t r = 0; r < list.rows.size() && r < list.nodes.size(); ++r) {
+				const auto* node = static_cast<const RE::NiAVObject*>(list.nodes[r]);
+				if (!node)
+					continue;
+				++listed;
+				const auto& row = list.rows[r];
+				// Listed nodes are held, so the read is safe. The values may be mid-write.
+				const float nodeAmount = Engine::At<float>(node, Field::kFadeAmount);
+				const float current = Engine::At<float>(node, Field::kCurrentFade);
+				const auto* record = mirror.Node(node);
+				const bool differs = row.fadeAmount != nodeAmount || (record && record->fadeAmount != nodeAmount);
+				if (!(nodeAmount < 1.0f || current < 1.0f || differs))
+					continue;
+				const float distance = havePlayer ? node->world.translate.GetDistance(player) : -1.0f;
+				candidates.push_back({ r, distance, ReadReferenceIdentity(*node) });
+			}
+			std::ranges::sort(candidates, [](const Candidate& a, const Candidate& b) {
+				if (a.identity.actor != b.identity.actor)
+					return a.identity.actor;
+				return a.distance < b.distance;
+			});
+			json roots = json::array();
+			for (std::size_t i = 0; i < candidates.size() && i < kMaxRoots; ++i) {
+				const auto& candidate = candidates[i];
+				const std::uint32_t r = candidate.root;
+				const auto* node = static_cast<const RE::NiAVObject*>(list.nodes[r]);
+				const auto& row = list.rows[r];
+				const auto* record = mirror.Node(node);
+				const auto sceneWriter = r < state.lastWriter.size() ? static_cast<FadeRootWriter>(state.lastWriter[r]) : FadeRootWriter::None;
+				const std::uint32_t sceneFrame = r < state.lastWriteFrame.size() ? state.lastWriteFrame[r] : 0u;
+				const std::uint32_t appliedFrame = r < writeBack.appliedFrame.size() ? writeBack.appliedFrame[r] : 0u;
+				const bool writeBackLast = appliedFrame && appliedFrame >= sceneFrame;
+				const auto& identity = candidate.identity;
+				json entry = json::object();
+				entry["root"] = r;
+				entry["formId"] = identity.formId ? fmt::format("{:08X}", identity.formId) : std::string();
+				entry["name"] = identity.name ? std::string(identity.name) : std::string();
+				entry["actor"] = identity.actor;
+				entry["attached"] = node->parent != nullptr;
+				entry["has3D"] = identity.has3D;
+				entry["distance"] = candidate.distance;
+				entry["node"] = { { "fadeAmount", FloatOrNull(true, Engine::At<float>(node, Field::kFadeAmount)) }, { "currentFade", FloatOrNull(true, Engine::At<float>(node, Field::kCurrentFade)) },
+					{ "amountFade", FloatOrNull(true, Engine::At<float>(node, Field::kAmountFade)) } };
+				entry["mirrorFadeAmount"] = FloatOrNull(record != nullptr, record ? record->fadeAmount : 0.0f);
+				entry["row"] = { { "fadeAmount", FloatOrNull(true, row.fadeAmount) }, { "seedCurrentFade", FloatOrNull(true, row.initial.currentFade) },
+					{ "generation", row.generation }, { "object", row.object }, { "plan", PlanName(row.bits) }, { "bits", FadeBitNames(row.bits, kRootBitNames) } };
+				entry["lastWriter"] = writeBackLast ? FadeRootWriterName(FadeRootWriter::WriteBack) : FadeRootWriterName(sceneWriter);
+				entry["sceneWriter"] = FadeRootWriterName(sceneWriter);
+				entry["sceneWriteFrame"] = sceneFrame;
+				entry["appliedFrame"] = appliedFrame;
+				entry["cpu"] = CullFrameRoot(cullFrame.get(), r);
+				roots.push_back(std::move(entry));
+			}
+			const auto writers = DCLF::Features::Fades::PeekFadeWriterCounts();
+			json totals = json::object();
+			totals["rootsListed"] = listed;
+			totals["rootsFading"] = candidates.size();
+			totals["truncated"] = candidates.size() > kMaxRoots ? candidates.size() - kMaxRoots : 0;
+			totals["entryOwned"] = OwnedFadeRoots();
+			totals["amountEvents"] = { { "all", state.amountEvents }, { "notListed", state.amountNotListed }, { "refreshNoMirror", state.amountNoMirror },
+				{ "unchanged", state.amountUnchanged }, { "changed", state.amountChanged } };
+			totals["reseeds"] = state.reseeds;
+			totals["writers"] = { { "gateSkipped", writers.gateSkipped }, { "onVisibleSkipped", writers.onVisibleSkipped }, { "roots", writers.roots }, { "sinceLastReport", true } };
+			totals["seeds"] = { { "unsent", DCLF::Features::Fades::UnsentSeeds() } };
+			// The engine's fade switches. With fadesOn clear, OnVisible goes into a root's children without stepping its fade, so a root
+			// listed at 0 draws at 0 and a cut-out loses its alpha test. enableFrames counts the world frames since lodUpdates was cleared;
+			// past 20 both switches come back on.
+			totals["engine"] = { { "fadesOn", Engine::Global<std::uint8_t>(Engine::Address::kFadesOn) },
+				{ "lodUpdates", Engine::Global<std::uint8_t>(Engine::Address::kFadeLodUpdates) },
+				{ "enableFrames", *REL::Relocation<const std::int32_t*>(REL::RelocationID(527629, 414558)).get() } };
+			if (writeBack.present)
+				totals["writeBack"] = { { "applied", writeBack.applied }, { "stale", writeBack.stale }, { "busy", writeBack.busy }, { "notWritten", writeBack.notWritten },
+					{ "dropped", writeBack.dropped }, { "harvested", writeBack.harvested }, { "harvestedWithEvents", writeBack.harvestedWithEvents }, { "events", writeBack.events },
+					{ "overflowed", writeBack.overflowed }, { "missed", writeBack.missed }, { "setsAdded", writeBack.setsAdded }, { "pendingBatches", writeBack.pendingBatches },
+					{ "readyStores", writeBack.readyStores }, { "sinceLastReport", true } };
+			else
+				totals["writeBack"] = nullptr;
+			json census = json::object();
+			census["roots"] = std::move(roots);
+			census["totals"] = std::move(totals);
+			a_text += census.dump();
 		}
-		std::ranges::sort(candidates, [](const Candidate& a, const Candidate& b) {
-			if (a.identity.actor != b.identity.actor)
-				return a.identity.actor;
-			return a.distance < b.distance;
-		});
-		json roots = json::array();
-		for (std::size_t i = 0; i < candidates.size() && i < kMaxRoots; ++i) {
-			const auto& candidate = candidates[i];
-			const std::uint32_t r = candidate.root;
-			const auto* node = static_cast<const RE::NiAVObject*>(list.nodes[r]);
-			const auto& row = list.rows[r];
-			const auto* record = mirror.Node(node);
-			const auto sceneWriter = r < state.lastWriter.size() ? static_cast<FadeRootWriter>(state.lastWriter[r]) : FadeRootWriter::None;
-			const std::uint32_t sceneFrame = r < state.lastWriteFrame.size() ? state.lastWriteFrame[r] : 0u;
-			const std::uint32_t appliedFrame = r < writeBack.appliedFrame.size() ? writeBack.appliedFrame[r] : 0u;
-			const bool writeBackLast = appliedFrame && appliedFrame >= sceneFrame;
-			const auto& identity = candidate.identity;
-			json entry = json::object();
-			entry["root"] = r;
-			entry["formId"] = identity.formId ? fmt::format("{:08X}", identity.formId) : std::string();
-			entry["name"] = identity.name ? std::string(identity.name) : std::string();
-			entry["actor"] = identity.actor;
-			entry["attached"] = node->parent != nullptr;
-			entry["has3D"] = identity.has3D;
-			entry["distance"] = candidate.distance;
-			entry["node"] = { { "fadeAmount", FloatOrNull(true, Engine::At<float>(node, Field::kFadeAmount)) }, { "currentFade", FloatOrNull(true, Engine::At<float>(node, Field::kCurrentFade)) },
-				{ "amountFade", FloatOrNull(true, Engine::At<float>(node, Field::kAmountFade)) } };
-			entry["mirrorFadeAmount"] = FloatOrNull(record != nullptr, record ? record->fadeAmount : 0.0f);
-			entry["row"] = { { "fadeAmount", FloatOrNull(true, row.fadeAmount) }, { "seedCurrentFade", FloatOrNull(true, row.initial.currentFade) },
-				{ "generation", row.generation }, { "object", row.object }, { "plan", PlanName(row.bits) }, { "bits", BitNames(row.bits) } };
-			entry["lastWriter"] = writeBackLast ? FadeRootWriterName(FadeRootWriter::WriteBack) : FadeRootWriterName(sceneWriter);
-			entry["sceneWriter"] = FadeRootWriterName(sceneWriter);
-			entry["sceneWriteFrame"] = sceneFrame;
-			entry["appliedFrame"] = appliedFrame;
-			entry["cpu"] = CullFrameRoot(cullFrame.get(), r);
-			roots.push_back(std::move(entry));
-		}
-		const auto writers = DCLF::Features::Fades::PeekFadeWriterCounts();
-		json totals = json::object();
-		totals["rootsListed"] = listed;
-		totals["rootsFading"] = candidates.size();
-		totals["truncated"] = candidates.size() > kMaxRoots ? candidates.size() - kMaxRoots : 0;
-		totals["entryOwned"] = OwnedFadeRoots();
-		totals["amountEvents"] = { { "all", state.amountEvents }, { "notListed", state.amountNotListed }, { "refreshNoMirror", state.amountNoMirror },
-			{ "unchanged", state.amountUnchanged }, { "changed", state.amountChanged } };
-		totals["reseeds"] = state.reseeds;
-		totals["writers"] = { { "gateSkipped", writers.gateSkipped }, { "onVisibleSkipped", writers.onVisibleSkipped }, { "roots", writers.roots }, { "sinceLastReport", true } };
-		totals["seeds"] = { { "unsent", DCLF::Features::Fades::UnsentSeeds() } };
-		// The engine's fade switches. With fadesOn clear, OnVisible goes into a root's children without stepping its fade, so a root
-		// listed at 0 draws at 0 and a cut-out loses its alpha test. enableFrames counts the world frames since lodUpdates was cleared;
-		// past 20 both switches come back on.
-		totals["engine"] = { { "fadesOn", Engine::Global<std::uint8_t>(Engine::Address::kFadesOn) },
-			{ "lodUpdates", Engine::Global<std::uint8_t>(Engine::Address::kFadeLodUpdates) },
-			{ "enableFrames", *REL::Relocation<const std::int32_t*>(REL::RelocationID(527629, 414558)).get() } };
-		if (writeBack.present)
-			totals["writeBack"] = { { "applied", writeBack.applied }, { "stale", writeBack.stale }, { "busy", writeBack.busy }, { "notWritten", writeBack.notWritten },
-				{ "dropped", writeBack.dropped }, { "harvested", writeBack.harvested }, { "harvestedWithEvents", writeBack.harvestedWithEvents }, { "events", writeBack.events },
-				{ "overflowed", writeBack.overflowed }, { "missed", writeBack.missed }, { "setsAdded", writeBack.setsAdded }, { "pendingBatches", writeBack.pendingBatches },
-				{ "readyStores", writeBack.readyStores }, { "sinceLastReport", true } };
-		else
-			totals["writeBack"] = nullptr;
-		json census = json::object();
-		census["roots"] = std::move(roots);
-		census["totals"] = std::move(totals);
-		a_text += census.dump();
-	}
 
-	void FadeRootsGrowth(const Api::CoordinatorComponentContext& a_context, std::string& a_text)
-	{
-		const auto& state = a_context.State<FadeRootState>();
-		const auto list = Extensions::RootListOf(a_context.tables);
-		std::size_t owners = 0;
-		for (const auto& owner : state.owners)
-			owners += owner ? 1u : 0u;
-		std::size_t memberLists = 0;
-		for (const auto& members : state.members.lists)
-			memberLists += members.empty() ? 0u : 1u;
-		a_text += fmt::format("fade roots rows {}\n", list.rows.size());
-		a_text += fmt::format("fade roots listed {}\n", list.index ? list.index->size() : 0u);
-		a_text += fmt::format("fade roots owned {}\n", state.owned.size());
-		a_text += fmt::format("fade roots owners {} (slots {})\n", owners, state.owners.size());
-		a_text += fmt::format("fade roots member lists {} (capacity {})\n", memberLists, state.members.lists.size());
-		a_text += fmt::format("fade roots writer tags {}\n", state.lastWriter.size());
+		void FadeRootsGrowth(const Api::CoordinatorComponentContext& a_context, std::string& a_text)
+		{
+			const auto& state = a_context.State<FadeRootState>();
+			const auto list = Extensions::RootListOf(a_context.tables);
+			const auto owners = std::ranges::count_if(state.owners, [](const auto& a_owner) { return a_owner != nullptr; });
+			const auto memberLists = std::ranges::count_if(state.members.lists, [](const auto& a_members) { return !a_members.empty(); });
+			a_text += fmt::format("fade roots rows {}\n", list.rows.size());
+			a_text += fmt::format("fade roots listed {}\n", list.index ? list.index->size() : 0u);
+			a_text += fmt::format("fade roots owned {}\n", state.owned.size());
+			a_text += fmt::format("fade roots owners {} (slots {})\n", owners, state.owners.size());
+			a_text += fmt::format("fade roots member lists {} (capacity {})\n", memberLists, state.members.lists.size());
+			a_text += fmt::format("fade roots writer tags {}\n", state.lastWriter.size());
+		}
 	}
 }
 
@@ -778,7 +739,11 @@ namespace DCLF::Features::Fades
 			.journaled = true,
 			.rows = &Scene::FadeRootRows });
 		// Must be the last component, so its reset hands owners back after every other reset.
-		Scene::fadeRootComponent = a_context.RegisterCoordinatorComponent(Scene::FadeRootComponent());
+		Scene::fadeRootComponent = a_context.RegisterCoordinatorComponent({ .name = "fade roots",
+			.make = &Scene::MakeComponent,
+			.slots = { .written = &Scene::ListFadeRoot, .released = &Scene::UnlistFadeRoot },
+			.retirement = { .reset = &Scene::Reset },
+			.events = { .keys = &Scene::ApplyFadeKeys, .switched = &Scene::RefreshFadeRootSwitch, .admitted = &Scene::ApplyAdmitted } });
 		a_context.RegisterReportLines({ .name = "fade root owners", .point = Api::ReportPoint::SceneCoordinatorLastPass, .component = Scene::fadeRootComponent, .componentText = &Scene::OwnerLines });
 		a_context.RegisterReportLines({ .name = "fade roots", .point = Api::ReportPoint::CaptureCensus, .component = Scene::fadeRootComponent, .componentText = &Scene::FadeRootsCensus });
 		a_context.RegisterReportLines({ .name = "fade roots", .point = Api::ReportPoint::CaptureGrowth, .component = Scene::fadeRootComponent, .componentText = &Scene::FadeRootsGrowth });
