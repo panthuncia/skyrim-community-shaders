@@ -99,17 +99,10 @@ namespace
 	};
 	using StepPtr = std::shared_ptr<const StepDesc>;
 
-	bool SameBind(const Bind& a_left, const Bind& a_right)
-	{
-		return a_left.kind == a_right.kind && a_left.resource == a_right.resource && a_left.value == a_right.value && a_left.mip == a_right.mip &&
-		       a_left.id == a_right.id && a_left.variant == a_right.variant && a_left.slot == a_right.slot;
-	}
-
 	bool SameStep(const StepDesc& a_left, const StepDesc& a_right)
 	{
 		return a_left.name == a_right.name && a_left.order == a_right.order && a_left.mips == a_right.mips && a_left.program == a_right.program &&
-		       a_left.latchBytes == a_right.latchBytes && a_left.mipsTexture == a_right.mipsTexture &&
-		       std::ranges::equal(a_left.bindings, a_right.bindings, SameBind);
+		       a_left.latchBytes == a_right.latchBytes && a_left.mipsTexture == a_right.mipsTexture && a_left.bindings == a_right.bindings;
 	}
 
 	/** @brief One registration of the client: its steps' gate entries and latch regions. */
@@ -311,11 +304,6 @@ namespace
 		return held;
 	}
 
-	UINT FullChain(UINT a_width, UINT a_height, UINT a_depth = 1)
-	{
-		return static_cast<UINT>(std::bit_width((std::max)({ a_width, a_height, a_depth, 1u })));
-	}
-
 	/**
 	* @brief A file texture as a graph handle, imported once. Empty, logged, when it cannot be: a preset can name any file, so one the
 	* graph can't take must not end the game.
@@ -332,8 +320,7 @@ namespace
 		auto entry = std::make_shared<Import>();
 		entry->srv.copy_from(a_srv);
 		const auto name = std::format("PhysicalSky::CloudFile{}", imports.size());
-		const bool plain2D = view.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2D;
-		if (plain2D) {
+		if (view.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2D) {
 			auto texture = resource.try_as<ID3D11Texture2D>();
 			entry->texture = texture ? FrameAnchors::ImportTexture("cs.d3d11." + name, { .texture = texture.get(), .srv = a_srv, .immutable = true }) : FrameAnchors::Texture{};
 		} else {
@@ -385,36 +372,33 @@ namespace
 	}
 }
 
+namespace
+{
+	template <class Texture, class Desc>
+	std::shared_ptr<const Texture> MakeMap(Desc a_desc, UINT a_depth, const char* a_name, bool a_array = false)
+	{
+		a_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		a_desc.MiscFlags = a_desc.CPUAccessFlags = 0;
+		a_desc.Usage = D3D11_USAGE_DEFAULT;
+		if (!a_desc.MipLevels)
+			a_desc.MipLevels = static_cast<UINT>(std::bit_width((std::max)({ a_desc.Width, a_desc.Height, a_depth, 1u })));
+		const auto name = UniqueName(a_name);
+		auto twin = std::make_shared<Texture>(a_desc, name,
+			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV, .array = a_array });
+		if (!twin->D3D11())
+			RenderGraph::Fatal(CloudMaps::kName, fmt::format("{} could not be made on the render graph", name));
+		return Remember(std::move(twin));
+	}
+}
+
 CloudMap2D CloudMaps::MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, bool a_array)
 {
-	D3D11_TEXTURE2D_DESC desc = a_desc;
-	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-	desc.MiscFlags = desc.CPUAccessFlags = 0;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	if (!desc.MipLevels)
-		desc.MipLevels = FullChain(desc.Width, desc.Height);
-	const auto name = UniqueName(a_name);
-	auto twin = std::make_shared<GraphResources::Texture2D>(desc, name,
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV, .array = a_array });
-	if (!twin->D3D11())
-		Fatal(fmt::format("{} could not be made on the render graph", name));
-	return Remember(std::move(twin));
+	return MakeMap<GraphResources::Texture2D>(a_desc, 1, a_name, a_array);
 }
 
 CloudMap3D CloudMaps::MakeTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, const char* a_name)
 {
-	D3D11_TEXTURE3D_DESC desc = a_desc;
-	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-	desc.MiscFlags = desc.CPUAccessFlags = 0;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	if (!desc.MipLevels)
-		desc.MipLevels = FullChain(desc.Width, desc.Height, desc.Depth);
-	const auto name = UniqueName(a_name);
-	auto twin = std::make_shared<GraphResources::Texture3D>(desc, name,
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV });
-	if (!twin->D3D11())
-		Fatal(fmt::format("{} could not be made on the render graph", name));
-	return Remember(std::move(twin));
+	return MakeMap<GraphResources::Texture3D>(a_desc, a_desc.Depth, a_name);
 }
 
 void CloudMaps::Setup(const PhysicalSky& a_feature)
@@ -475,15 +459,12 @@ void CloudMaps::Setup(const PhysicalSky& a_feature)
 					.gate = placed.entry });
 			}
 		}
-		if (builder.Failed())
-			Fatal(builder.Failure());
 		std::vector<std::shared_ptr<GraphResources::Resource>> resources;
 		for (const auto& twin : a_set.twins)
 			resources.push_back(twin->resource);
 
-		a_client = {};
 		a_client.id = kClientId;
-		a_client.passes = builder.Take();
+		a_client.passes = builder.TakeOrFatal(kName);
 		a_client.gates = { registration->gate };
 		a_client.registerResources = [resources = std::move(resources)](org::RenderGraph& a_graph) {
 			for (const auto& resource : resources)
@@ -590,10 +571,7 @@ void CloudMaps::Submit(Work a_work)
 			}
 		}
 		needed.push_back(std::move(step));
-		PendingStep pending;
-		pending.constants = std::move(dispatch.constants);
-		pending.groups = dispatch.groups;
-		work.push_back(std::move(pending));
+		work.push_back({ {}, std::move(dispatch.constants), dispatch.groups });
 	}
 	for (const auto& mips : a_work.mips) {
 		StepDesc step{ .name = mips.step, .order = mips.order, .mips = true };
