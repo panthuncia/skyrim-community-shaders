@@ -212,8 +212,7 @@ void LightLimitFix::DrawDebugSection()
 
 void LightLimitFix::Reset()
 {
-	// The visualisation adds its own define next to the user's Shader Defines, so the user's setting is never changed.
-	// Done here rather than in the menu so the define also follows presets, loaded settings and test steps.
+	// Here and not in the menu, so the define also follows presets, loaded settings and test steps.
 	if (lightsVisualisationDefine == static_cast<bool>(settings.EnableLightsVisualisation))
 		return;
 	lightsVisualisationDefine = settings.EnableLightsVisualisation;
@@ -237,7 +236,6 @@ LightLimitFix::PerFrame LightLimitFix::GetCommonBufferData()
 	PerFrame perFrame{};
 	perFrame.EnableLightsVisualisation = settings.EnableLightsVisualisation;
 	perFrame.LightsVisualisationMode = settings.LightsVisualisationMode;
-	// The grid of the buffers the frame binds, as the culling takes it.
 	const auto grid = LightCulling::Get().ClusterGrid();
 	std::copy(grid.begin(), grid.end(), perFrame.ClusterSize);
 	if (!IsLocalShadowCacheActive())
@@ -264,7 +262,6 @@ void LightLimitFix::SetupResources()
 	const auto* graphicsState = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState);
 	LightCulling::Get().Setup({ ((uint)graphicsState->screenWidth + 63) / 64, ((uint)graphicsState->screenHeight + 63) / 64, 32 }, MAX_LIGHTS, sizeof(LightData), CLUSTER_MAX_LIGHTS);
 
-	// The local shadow cache is declared once and follows its settings through the frame revisions.
 	if (localShadowsAtStartup)
 		LocalShadowsPasses::Get().Setup();
 }
@@ -354,8 +351,7 @@ RE::NiPointLight* LightLimitFix::CreatePointLight::thunk(RE::TESObjectLIGH* ligh
 
 	if (ligh && root && niLight)
 		SetExtLightData(niLight, ligh);
-	// GenDynamic writes the light's fade and attenuation after it queued the light, and the extension data above: the scene family's
-	// record of it is read again here, on the creating thread.
+	// The light was queued before its fade, attenuation and the extension data above were written, so its record is read again.
 	if (niLight)
 		SceneRenderer::ScenePublish::NoteLightWritten(niLight);
 
@@ -478,25 +474,23 @@ void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<Captured
 		auto* niLight = bsLight ? bsLight->light.get() : nullptr;
 		if (!niLight)
 			return;
-		// A light the simulation's step writes takes its values from the scene family's record at the last seal. The main thread's lights
-		// (the player's, projectiles') are read here on it.
+		// The lights the simulation's step writes have a scene record. The main thread's own (the player's, projectiles') are read here.
 		SceneRenderer::ScenePublish::LightRecord record{};
 		const bool published = SceneRenderer::ScenePublish::ReadLight(*bsLight, record);
 		if (published ? record.hidden : !IsValidLight(bsLight))
 			return;
 		auto& light = a_out.emplace_back();
 		light.light = bsLight;
-		// The record holds the engine's values, not the light editor's.
 		const bool edited = LightEditor::ApplyOverrides(niLight);
 		const PublishedLightValues values{ { record.diffuse[0], record.diffuse[1], record.diffuse[2] }, record.radius, record.fade };
 		light.data = ProcessLight(bsLight, niLight, published && !edited ? &values : nullptr);
 		light.position = published ? RE::NiPoint3{ record.position[0], record.position[1], record.position[2] } : niLight->world.translate;
-		// The LOD dimmer is the main thread's (BSLight::CullAndFade, once a drawn frame), read here on it.
+		// Written on this thread, by BSLight::CullAndFade.
 		light.lodDimmer = bsLight->lodDimmer;
 		// Not the record's: ProcessLight computes an inverse-square light's radius.
 		light.lightRadius = published ? light.data.radius : niLight->GetLightRuntimeData().radius.x;
 		light.clock = static_cast<std::uint8_t>(published ? Simulation::Publication::Clock::Lane : Simulation::Publication::Clock::Main);
-		// The presentation measurement: a light the player or the watched NPC carries (its first reference up the tree).
+		// The stall probe follows the lights that the player or the watched NPC carries.
 		if (StallProbe::On())
 			for (const RE::NiAVObject* at = niLight; at; at = at->parent)
 				if (const auto* reference = at->GetUserData()) {
@@ -508,8 +502,7 @@ void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<Captured
 		light.lodFade = bsLight->lodFade;
 		light.affectWater = bsLight->affectWater;
 		if (contactShadows) {
-			// A light the player carries would shadow everything it lights with the player's body. The player's lights are the main
-			// thread's, never the simulation step's.
+			// A light the player carries would shadow everything with the player's body. It never has a scene record.
 			bool playerAttached = false;
 			if (!published)
 				for (const RE::NiAVObject* parent = niLight->parent; parent && !playerAttached; parent = parent->parent)
@@ -568,7 +561,6 @@ void LightLimitFix::ReadContactLight(CapturedLight& a_out, RE::BSLight& a_light,
 
 namespace
 {
-	/** @brief The engine's fPoissonRadiusScale setting, which no code changes after the ini files are read. */
 	const RE::Setting* PoissonRadiusScale()
 	{
 		static constexpr const char* kName = "fPoissonRadiusScale:Display";
@@ -584,7 +576,6 @@ std::shared_ptr<const LightLimitFixLights> LightLimitFix::CaptureLights(const Sn
 {
 	const Snapshot::EngineReads::CaptureScope scope;
 	auto captured = std::make_shared<LightLimitFixLights>();
-	// A light's scene record is the newest step's (ScenePublish::ReadLight), the step this snapshot took.
 	captured->id = a_snapshot.id;
 	captured->times[static_cast<std::size_t>(Simulation::Publication::Clock::Main)] = Snapshot::PresentationClock::MainTime(a_snapshot);
 	if (a_snapshot.sim)
@@ -637,9 +628,8 @@ void LightLimitFix::ReadCasterInputs(RE::ShadowSceneNode* a_node, std::vector<Ca
 namespace
 {
 	/**
-	* @brief Native with Motion Interpolation on: the captured lights' positions and the caster tracking's actors, blended to the render's
-	* presentation time on their capture's clocks. A light on an actor then moves with the
-	* body DCLF draws, which blends on the same clocks and pairs. Render owner.
+	* @brief With Motion Interpolation on: the captured lights and actors, blended to the render's presentation time on the same
+	* clocks as the drawn bodies, so that a light moves with its bearer. Render owner.
 	*/
 	Snapshot::PresentationTrack& LightLimitTrack()
 	{
@@ -650,7 +640,7 @@ namespace
 	// Actors are keyed apart from lights (BSLight pointers).
 	constexpr std::uint64_t kActorKey = 1ull << 63;
 
-	// A light's rest position, which it jitters around, has a track of its own: blending the light's would bring its jitter along.
+	// A light's rest position has a track of its own: the light's would bring its jitter along.
 	constexpr std::uint64_t kRestKey = 1ull << 62;
 
 	std::uint64_t LightKey(const RE::BSLight* a_light)
@@ -668,7 +658,6 @@ namespace
 		(void)Snapshot::FrameCamera::View();
 		auto& track = LightLimitTrack();
 		track.BeginRender(Snapshot::PresentationClock::Current());
-		// The adopted snapshot has Motion Interpolation off: the lights as captured.
 		if (!Snapshot::PresentationClock::Current().enabled) {
 			Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Lights, 0);
 			return false;
@@ -713,8 +702,7 @@ void LightLimitFix::UpdateLights()
 	const bool blendLights = SyncLightTrack(*prepared.pointLights);
 	lightFadeStart = prepared.pointLights->lightFadeStart;
 	lightFadeEnd = prepared.pointLights->lightFadeEnd;
-	// The shadow lights this render picked from the game half's candidates: their channels are the render's, and a candidate it did not
-	// pick has no shadow map.
+	// The shadow lights this render picked, whose channels are the render's. A light it did not pick has no shadow map.
 	const auto* pickedSet = DCLF::Features::Shadows::Native::RenderSet();
 
 	{
@@ -733,7 +721,7 @@ void LightLimitFix::UpdateLights()
 
 	nextRoomNodes.clear();
 
-	// The rooms each kept light reaches, by its index in lightsData. Their bits are set once every room has its number (below).
+	// By index in lightsData. The rooms' bits are set below, once every room has its number.
 	static eastl::vector<std::pair<uint32_t, RE::NiNode*>> lightRooms;
 	static eastl::vector<RE::NiNode*> currentLightRooms;
 	lightRooms.clear();
@@ -748,7 +736,6 @@ void LightLimitFix::UpdateLights()
 	auto addLight = [&](const CapturedLight& a_captured) {
 		currentLightRooms.clear();
 		auto light = a_captured.data;
-		// Native: at the presentation time, as the body or object it rides on is drawn.
 		const RE::NiPoint3 position = blendLights ? BlendedPosition(LightKey(a_captured.light), a_captured.position) : a_captured.position;
 		if (a_captured.probe) {
 			const bool player = a_captured.probe == 1;
@@ -1001,14 +988,12 @@ void LightLimitFix::AddParticleLightsToBuffer(eastl::vector<LightData>& a_lights
 	particleLightCount = 0;
 	if (!settings.EnableParticleLights.Adopted())
 		return;
-	// The newest complete block. A render that repeats a snapshot finds the same one and blends on; one that comes after several
-	// updates finds the last of them.
 	const auto* source = spriteSource.load(std::memory_order_acquire);
 	const auto block = source ? source->newest() : nullptr;
 	if (!block)
 		return;
 
-	// The sprites' positions, blended to the render's presentation time as the scene's lights are (SyncLightTrack).
+	// Blended to the presentation time like the scene's lights.
 	static Snapshot::PresentationTrack track;
 	const auto keyOf = [](const LLFSprites::Light& a_light) { return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(a_light.geometry)); };
 	const auto& view = Snapshot::FrameCamera::View();
@@ -1053,7 +1038,7 @@ void LightLimitFix::AddParticleLightsToBuffer(eastl::vector<LightData>& a_lights
 		}
 		pl.position = { place[0], place[1], place[2] };
 
-		// A light whose sphere is out of the drawn view lights nothing in it, and would only take a place from one that does.
+		// A light out of view would take the place of one in it.
 		const float centre[3]{ place[0], place[1], place[2] };
 		if (planes.mask && !DCLF::ShadowCameras::SphereInside(centre, pl.radius * 0.5f, planes))
 			continue;
@@ -1217,13 +1202,11 @@ bool LightLimitFix::TrackLocalShadowCasters()
 	if (!IsLocalShadowCacheActive())
 		return false;
 
-	// The inputs the game half took, with the render frame's camera: the snapshot's, turned by late look.
 	const auto& prepared = RenderGraph::Engine::Native::Scene::Current();
 	if (!prepared.valid || !prepared.pointLights || !prepared.pointLights->casterInputs)
 		return false;
-	// The lights and actors where they are drawn this render, so the caster selection follows the drawn scene.
+	// Where the lights and actors are drawn, so the caster selection follows the drawn scene.
 	const bool blendInputs = SyncLightTrack(*prepared.pointLights);
-	// A repeated snapshot keeps the actors' last steps.
 	const bool stepped = Snapshot::Advanced(localShadowActorTick);
 	if (stepped) {
 		localShadowStep++;
@@ -1500,8 +1483,6 @@ bool LightLimitFix::PickDCLFLocalShadowLights(std::span<const RE::BSShadowLight*
 	static eastl::vector<uint32_t> order;
 	NoteStarvedLocalShadowCasters(ScoreLocalShadowCasters(order));
 
-	// The required lights draw first. Of the rest, only the game half's candidates that the drawn camera sees can draw; the game
-	// half chose them from the rotation's last order.
 	a_out.assign(a_required.begin(), a_required.begin() + std::min<size_t>(a_required.size(), a_room));
 	eastl::erase_if(order, [&](uint32_t a_index) {
 		const RE::BSShadowLight* light = localShadowCasters[a_index].light;
@@ -1520,9 +1501,8 @@ void LightLimitFix::PublishLocalShadowRotation()
 {
 	std::shared_ptr<std::vector<const RE::BSShadowLight*>> rotation;
 	if (IsLocalShadowCacheActive()) {
-		// The order the next pick would take, now that this frame's copies are counted: the game half keeps its candidates in it.
-		// The candidates are picked as the render picks its lights, so a static light starved of renders is among them when only
-		// actor-lit lights would lead, and the render's pick can swap it in.
+		// The order the next pick would take, picked the same way, so a static light starved of renders stays among the game half's
+		// candidates and the render's pick can swap it in.
 		static eastl::vector<uint32_t> order;
 		ScoreLocalShadowCasters(order);
 		const size_t lead = PickLocalShadowCasters(order, LocalShadowCandidates::kMax - 1);
@@ -1690,7 +1670,7 @@ void LightLimitFix::CopyLocalShadowMaps()
 
 	const uint32_t engineSliceCount = std::min(ENGINE_SHADOW_MAP_SLICES, localShadowEngineSlices);
 
-	// A capture's local-shadows.csv: every light looked at below, with what became of its copy.
+	// For a capture's local-shadows.csv: what became of every light looked at.
 	namespace History = DCLF::Features::Portals::History;
 	const bool recording = History::Active();
 	static std::vector<History::LocalShadowRow> notes;
@@ -1714,7 +1694,7 @@ void LightLimitFix::CopyLocalShadowMaps()
 		}
 		if (a_caster) {
 			row.cacheSlice = a_caster->slice;
-			// The values the cache's data holds for the light, from its last copy: what a lookup reads.
+			// What a lookup reads for the light, from its last copy.
 			row.lookupRadius = a_caster->lastRenderedFrame != 0 ? a_caster->shadowParams.y : 0.0f;
 			row.trackedRadius = a_caster->radius;
 			if (a_caster->lastRenderedFrame != 0)
@@ -1744,7 +1724,6 @@ void LightLimitFix::CopyLocalShadowMaps()
 			continue;
 		}
 
-		// The projection and bias are the light's own. The target and slice are the ones its view was drawn into.
 		LocalShadowRenderInfo info{};
 		const auto* captured = lightSet->Find(light);
 		if (!captured || !ReadLocalShadowRenderInfo(*captured, info)) {
@@ -1867,7 +1846,7 @@ std::array<LightLimitFix::LocalShadowData, LightLimitFix::SHADOW_MASK_CHANNEL_CO
 	const auto engine = RenderGraph::Frame::Revision::Adopted().Get(RenderGraph::Frame::Vars::EngineShadowMap());
 	const float texel = 1.0f / static_cast<float>(std::max(engine.size.width, 1u));
 	const auto& eye = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
-	// Only drawn views: another light's slice holds no depth of its own. The render's pick gave each light a channel and a slice of its own.
+	// Only drawn views: another light's slice holds no depth of its own.
 	static std::vector<DCLF::Integrations::LightLimitFix::LocalShadowView> views;
 	static std::vector<const RE::BSShadowLight*> dropped;
 	DCLF::Integrations::LightLimitFix::DrawnLocalShadowViews(views, dropped);
@@ -1893,7 +1872,6 @@ bool LightLimitFix::LocalShadowsOnGraph() const
 
 void LightLimitFix::EarlyPrepass()
 {
-	// The cache follows the adopted revision, which turns it off by itself.
 	if (!localShadowsAtStartup)
 		return;
 
@@ -1906,7 +1884,6 @@ void LightLimitFix::EarlyPrepass()
 void LightLimitFix::FollowDCLFShadowViews()
 {
 	localShadowDrawnViews.clear();
-	// The render pick started the cache's frame (PickDCLFLocalShadowLights) unless this render picked no lights.
 	const bool picked = std::exchange(localShadowTrackedForPick, false);
 	if (!picked)
 		localShadowAllowed.clear();

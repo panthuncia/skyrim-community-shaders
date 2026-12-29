@@ -82,10 +82,7 @@ namespace
 		std::vector<std::byte> stagedLights;
 	};
 
-	/**
-	* @brief The grid of a render size, 64 pixels a cluster: the clusters cover what the world draws, which is the render size
-	* under an upscaler. Setup's grid while the size is zero.
-	*/
+	/** @brief The grid of a render size: 64 pixels a cluster. Setup's grid while the size is zero. */
 	Grid GridFor(const Grid& a_setupGrid, const Frame::Vars::Extent2D& a_render)
 	{
 		if (!a_render.width || !a_render.height)
@@ -93,10 +90,7 @@ namespace
 		return { (a_render.width + 63) / 64, (a_render.height + 63) / 64, a_setupGrid[2] };
 	}
 
-	/**
-	* @brief The grid the bound buffers hold. Render thread. A version is made from the render size its revision carries, so after
-	* an adoption it is the adopted render size's grid. Before the first adoption the buffers hold their first versions.
-	*/
+	/** @brief The grid the bound buffers hold: the adopted render size's, or before the first adoption the first versions'. Render thread. */
 	Grid BoundGrid(const Resources& a_resources)
 	{
 		const auto& adopted = Frame::Revision::Adopted();
@@ -110,7 +104,7 @@ namespace
 		return grid;
 	}
 
-	/** @brief The light copy, cluster build and cull at the Prepass anchor, first among its passes, since its readers there follow it. */
+	/** @brief First among the Prepass anchor's passes, since its readers there follow it. */
 	void MakeCullingClient(const std::shared_ptr<Resources>& a_resources, FrameAnchors::ClientDesc& a_client)
 	{
 		using namespace RenderGraph::AnchorPasses;
@@ -121,7 +115,6 @@ namespace
 		builder.Add("latch-lights", FrameAnchors::PassKind::Copy, [a_resources] {
 			return MakeLatchCopy({ { a_resources->lights->Graph(), kLatchLightsOffset, a_resources->lightBytes } }, a_resources->latch);
 		});
-		// Also resets the counter.
 		builder.Add(Dispatch{ .name = "build-clusters",
 			.program = resources.build.Get(),
 			.bindings = { Bind::Uav(*resources.clusters), Bind::Unused(), Bind::Uav(*resources.lightIndexCounter), Bind::Unused(), Bind::Unused(), Bind::Latch(0),
@@ -133,7 +126,7 @@ namespace
 				Bind::Uav(*resources.lightGrid), Bind::Latch(0), Bind::Handle(offsetof(LLFLatch, cameraView)) },
 			.gate = kCullEntry });
 		a_client.passes = builder.TakeOrFatal(LightCulling::kName);
-		// The published three are registered here too, so the graph has them whatever order the clients register in.
+		// Registered here too, so the graph has them whatever order the clients register in.
 		a_client.registerResources = [a_resources](org::RenderGraph& a_graph) {
 			a_resources->lights->Register(a_graph);
 			a_resources->clusters->Register(a_graph);
@@ -141,12 +134,11 @@ namespace
 			a_resources->lightIndexList->Register(a_graph);
 			a_resources->lightGrid->Register(a_graph);
 		};
-		// Every run writes the latch, since the light copy is not gated and moves the whole capacity.
+		// Every run writes the latch, since the light copy is not gated.
 		a_client.commit = [a_resources](const FrameAnchors::Point&) {
 			const auto& resources = *a_resources;
 			const org::RunRef run = RenderGraph::RunGate::Current();
-			// The grid is the bound buffers' now, not at the last SetFrame: a frame that reaches the commit without SetFrame after the
-			// buffers shrank would otherwise write past them.
+			// The bound buffers' grid now, not at the last SetFrame: after they shrank, the older grid would write past them.
 			LLFLatch latch = resources.staged;
 			const Grid grid = BoundGrid(resources);
 			std::copy(grid.begin(), grid.end(), latch.clusterSize);
@@ -223,7 +215,6 @@ void LightCulling::Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint3
 
 	auto state = std::make_unique<Impl>();
 	state->resources = resources;
-	// One registration for the session, held by the pre-main stage from the first revision on.
 	state->client = Frame::DeclareClient<std::monostate>(
 		kClientId, Frame::DependsOn(), [](const Frame::Inputs&) -> std::optional<std::monostate> { return std::monostate{}; },
 		[resources](const std::monostate&, FrameAnchors::ClientDesc& a_client) {

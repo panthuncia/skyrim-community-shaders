@@ -38,7 +38,7 @@ namespace
 	constexpr std::uint32_t kSlots = LightLimitFix::MAX_LOCAL_SHADOW_SLOTS;
 	constexpr std::uint32_t kDataStride = sizeof(LightLimitFix::LocalShadowData);
 
-	// LocalShadowCopyCS's, one per copy in the latch's first kMaxCopies rows. The gate entry of the same index says whether it runs.
+	// LocalShadowCopyCS's. The gate entry of the same index says whether the copy runs.
 	struct CopyConstants
 	{
 		std::uint32_t sourceSlice;
@@ -48,7 +48,6 @@ namespace
 	};
 	static_assert(sizeof(CopyConstants) == 16);
 
-	// The copies, then the slots' data.
 	constexpr std::uint32_t kDataOffset = LocalShadowsPasses::kMaxCopies * sizeof(CopyConstants);
 
 	// LOCAL_SHADOW_COPY_RESOURCES
@@ -64,19 +63,19 @@ namespace
 		std::uint32_t count = 0;
 	};
 
-	/** @brief Made once at Setup and kept for the session, whatever the cache's shape. */
+	/** @brief Made once at Setup and kept for the session. */
 	struct LocalShadowShared
 	{
 		RenderGraph::Programs::Fixed<ComputeProgram> program;
 		// Its slot count and resolution follow the settings by versions.
 		RenderGraph::Frame::DeclaredTexture2D cache;
-		// The latch's copies again, for WholeSliceCopyPass.
+		// For WholeSliceCopyPass.
 		std::shared_ptr<const org::RunSlots<RunCopies>> runCopies = std::make_shared<const org::RunSlots<RunCopies>>();
 		// Every slot the setting allows, so a new slot count changes nothing here.
 		std::unique_ptr<GraphResources::StructuredBuffer> data;
 		std::shared_ptr<org::LatchBlock> latch;
 		std::shared_ptr<RenderGraph::RunGate> gate;
-		// Written into the latch at the commit. fresh means SetFrame ran since the last commit.
+		// fresh: SetFrame ran since the last commit.
 		RunCopies staged;
 		std::uint32_t groups = 0;
 		std::array<std::byte, std::size_t{ kSlots } * kDataStride> slotData{};
@@ -96,7 +95,6 @@ namespace
 		return globals::features::lightLimitFix.settings;
 	}
 
-	/** @brief Whether the cache is on for one revision's values: the setting, and an engine shadow map array to copy from. */
 	template <class Values>
 	bool LocalShadowCacheOn(const Values& a_values)
 	{
@@ -104,7 +102,6 @@ namespace
 		return a_values.Get(LocalShadowSettings().EnableLocalShadows) && engine.size.width != 0 && engine.slices > 1;
 	}
 
-	/** @brief The cache's resolution for one revision's values, while it is on (the declaration's existence rule). */
 	template <class Values>
 	std::uint32_t LocalShadowCacheResolution(const Values& a_values)
 	{
@@ -136,7 +133,7 @@ namespace
 	{
 		using namespace RenderGraph::Frame;
 		const auto& settings = LocalShadowSettings();
-		// The engine's shadow maps exist by now, and neither their format nor a declared texture's changes in a session.
+		// Neither the shadow maps' format nor a declared texture's changes in a session.
 		const auto engine = Inputs(nullptr).Get(Vars::EngineShadowMap());
 		if (!engine.format)
 			RenderGraph::Fatal(LocalShadowsPasses::kName, "the engine's shadow maps have no format yet");
@@ -165,8 +162,8 @@ namespace
 	};
 
 	/**
-	* @brief Copies the run's slices with the hardware's copy, for a cache with the engine map's resolution. A copy command names its
-	* slices, so the pass is recorded at execution. Its list is kept while the slices stay the same.
+	* @brief Hardware copies, for a cache with the engine map's resolution. A copy command names its slices, so the pass is recorded
+	* at execution. Its list is kept while the slices stay the same.
 	*/
 	class WholeSliceCopyPass final : public org::TypedRenderGraphPass<WholeSliceCopyPass, WholeSliceFrame, WholeSliceBindings>
 	{
@@ -187,7 +184,7 @@ namespace
 		static constexpr bool kRecordKeyedBySkip = true;
 		static constexpr bool kRecordOnWorker = true;
 
-		// Every run starts with the gate closed, so a run without copies never repeats an earlier submission's.
+		// A run without copies must not repeat an earlier submission's.
 		static bool SkipsAtExecution(const WholeSliceBindings&, const WholeSliceFrame& a_frame, const org::PassRecordContext& a_recording)
 		{
 			return !a_frame.gate->IsOpen(a_recording.Run(), 0);
@@ -251,7 +248,7 @@ namespace
 		};
 		a_client.commit = [a_shared](const FrameAnchors::Point&) {
 			const org::RunRef run = RenderGraph::RunGate::Current();
-			// A frame that staged nothing opens no copy, since the engine's slices are not this frame's. The data stays as last staged.
+			// A frame that staged nothing opens no copy, and the data stays as last staged.
 			if (std::exchange(a_shared->fresh, false)) {
 				// For both kinds of pass: the newest registration's commit also serves an older one the schedule still holds.
 				a_shared->latch->WriteValue(run, 0, a_shared->staged.copies);
@@ -271,9 +268,9 @@ struct LocalShadowsPasses::Impl
 {
 	std::shared_ptr<LocalShadowShared> shared;
 	RenderGraph::Frame::DeclaredClient client;
-	// The key of the registration that switched in. Before the first, the frame has no cache.
+	// The key of the registration that switched in.
 	std::optional<LocalShadowClientKey> adopted;
-	// Adopted() once per frame.
+	// Adopted(), once per frame.
 	mutable std::uint64_t shapeFrame = UINT64_MAX;
 	mutable Shape shape;
 };
@@ -302,7 +299,6 @@ void LocalShadowsPasses::Setup()
 	const auto& settings = LocalShadowSettings();
 	auto made = std::make_unique<Impl>();
 	made->shared = shared;
-	// Neither the formats nor the device change in a session.
 	const bool canCopyWhole = CanCopyWholeSlices(static_cast<DXGI_FORMAT>(Inputs(nullptr).Get(Vars::EngineShadowMap()).format), shared->cache->Desc().Format);
 	made->client = DeclareClient<LocalShadowClientKey>(
 		kClientId, DependsOn(settings.EnableLocalShadows, settings.LocalShadowResolution, Vars::EngineShadowMap()),
@@ -338,7 +334,6 @@ LocalShadowsPasses::Shape LocalShadowsPasses::Adopted() const
 		return {};
 	const auto& cache = impl->shared->cache;
 	const auto engine = adopted.Get(RenderGraph::Frame::Vars::EngineShadowMap());
-	// The bound version's, which the copies write: its resolution, and its slice count as the slots.
 	const auto extent = adopted.Extent(cache);
 	const Shape shape{ .slots = extent[2], .resolution = extent[0], .format = cache->Desc().Format, .engineResolution = engine.size.width, .engineSlices = engine.slices };
 	// The copy tree-reduces the engine's texels, so the ratio must be a power of two. A cache made for newer values waits for them.

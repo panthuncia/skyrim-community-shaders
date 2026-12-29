@@ -1,13 +1,8 @@
 #ifndef __LLF_ORG_BINDLESS_DEPENDENCY_HLSL__
 #define __LLF_ORG_BINDLESS_DEPENDENCY_HLSL__
 
-// Resource and constant bindings for the OpenRenderGraph (Vulkan, bindless) build of
-// the cluster shaders. Buffers are fetched from the descriptor heap by index. The push
-// data holds only the indices; the camera, the depth range, the light count and the
-// cluster grid are the execution's, read from its region of the latch
-// block (org::LatchBlock), which the host writes just before submission - so the recorded
-// dispatch never changes with the frame or the display size. Layouts must match
-// ClusterConstants and LLFLatch in LightCulling.cpp.
+// The cluster shaders' bindings for the render graph. The frame's values come from the latch block, so the recorded
+// dispatches never change. Must match the dispatches' push words and LLFLatch in LightCulling.cpp.
 
 cbuffer LLFOrgConstants : register(b0)
 {

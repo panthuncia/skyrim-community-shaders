@@ -10,29 +10,19 @@
 #include <string_view>
 
 /**
-* @brief Light Limit Fix's local shadow cache at EarlyPrepass, on the render graph.
+* @brief Light Limit Fix's local shadow cache, at EarlyPrepass: copies the slices Light Limit Fix names out of the frame's shadow
+* maps, and its data for every slot. A cache of the engine map's resolution takes whole slices by a hardware copy where the device
+* can copy depth into a colour texture. Otherwise a compute shader copies, keeping the minimum of the texels it joins.
 *
-* Right after the shadow maps are drawn, one pass copies the fresh slices into the cache and another moves the slot data into its
-* buffer. A cache with the engine map's resolution takes whole slices through the hardware's copy, where the device can copy depth
-* into a colour texture. Otherwise a compute shader copies, taking the minimum of the texels under each of a smaller cache's. The
-* slices are the ones its shadow epoch drew for the local lights' views, and Light Limit Fix names them
-* (LightLimitFix::FollowDCLFShadowViews). Both are Persistent, published for DCLF (t102 and t103) and the fog.
-* The shader's per-frame values go through the latch and each possible copy is gated, so its recordings stay the same. The whole
-* copies are recorded at execution.
-*
-* The cache follows the frame revisions. It is declared once at setup on EnableLocalShadows,
-* LocalShadowResolution, LocalShadowSlots and the engine's shadow map (EngineShadowMap), and is one texel per slot while it is
-* off. A new resolution or slot count is a new version, adopted with its revision, and a new kind of copy is a new registration. A
-* slot count's revision also waits for graphs built for the new count. The data buffer holds every slot the setting allows, so it
-* never changes.
-* Render thread only.
+* The cache follows the settings and the engine's shadow map through the frame revisions, one texel per slot while it is off. The
+* data buffer holds every slot the setting allows, so it never changes. A failure is fatal. Render thread only.
 */
 class LocalShadowsPasses : public RenderGraph::Port<LocalShadowsPasses>
 {
 public:
 	static constexpr std::string_view kName = "LLF local shadows";
 
-	/** @brief The published ids of the slot data (t102) and the cache (t103). */
+	/** @brief The published ids at t102 and t103. */
 	static constexpr std::string_view kDataId = "LightLimitFix::LocalShadowData";
 	static constexpr std::string_view kCacheId = "LightLimitFix::LocalShadowCache";
 
@@ -57,19 +47,13 @@ public:
 		friend bool operator==(const Shape&, const Shape&) = default;
 	};
 
-	/**
-	* @brief Render thread, once at SetupResources. Declares the cache, its client and the data buffer, which follow Light Limit
-	* Fix's settings from then on. A failure is fatal.
-	*/
+	/** @brief Once, at SetupResources. */
 	void Setup();
 
-	/** @brief Render thread. The adopted revision's cache. Empty when inactive, off, or before its client switched in. */
+	/** @brief The frame's cache. Empty when inactive, off, or before its client switched in. */
 	Shape Adopted() const;
 
-	/**
-	* @brief Written into the latch when the anchor runs, for the adopted cache: at most kMaxCopies, and at most the setting's most
-	* slots of data. Without a call nothing is copied and the slot data stays.
-	*/
+	/** @brief The next EarlyPrepass's copies and slot data. Without a call nothing is copied and the slot data stays. */
 	void SetFrame(std::span<const Copy> a_copies, std::span<const std::byte> a_data);
 
 	~LocalShadowsPasses();

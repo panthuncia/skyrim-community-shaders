@@ -10,19 +10,15 @@
 #include <string_view>
 
 /**
-* @brief Light Limit Fix's clustered light culling as OpenRenderGraph passes.
-*
-* Writes the light lists that Lighting, Effect and Water draws read at t35-t37, as Persistent buffers published by id.
-* The cluster buffers are declared on the render size (Frame::DeclareBuffer), so a new render size is a new version of each.
-* The culling is a declared client at the Prepass anchor (the pre-main stage's Prepass step), so it is a member of the frame
-* revisions: the first frame of a revision with a new render size binds the new versions. A failed setup or tap is fatal.
+* @brief Light Limit Fix's clustered light culling, at the Prepass anchor: the light lists that Lighting, Effect and Water draws
+* read. The cluster buffers follow the render size, a new version for each. A failure is fatal.
 */
 class LightCulling : public RenderGraph::Port<LightCulling>
 {
 public:
 	static constexpr std::string_view kName = "Light culling";
 
-	/** @brief The published ids of the lights (t35), the light index list (t36) and the light grid (t37). */
+	/** @brief The published ids at t35, t36 and t37. */
 	static constexpr std::string_view kLightsId = "LightLimitFix::Lights";
 	static constexpr std::string_view kLightIndexListId = "LightLimitFix::LightIndexList";
 	static constexpr std::string_view kLightGridId = "LightLimitFix::LightGrid";
@@ -37,22 +33,13 @@ public:
 		std::array<float, 16> cameraView{};         // row-major, as in FrameBuffer
 	};
 
-	/**
-	* @brief a_clusterCapacity is the screen's grid at setup, used while the render size variable is zero. The buffers hold the
-	* adopted render size's grid, and each run culls it. A failure is fatal.
-	*/
+	/** @brief a_clusterCapacity is the grid used while the render size is still zero. */
 	void Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint32_t a_maxLights, uint32_t a_lightStride, uint32_t a_maxLightsPerCluster);
 
-	/**
-	* @brief Render thread, in Light Limit Fix's Prepass, before the Prepass anchor runs. Copies the frame's lights and camera.
-	* The anchor's commit writes them into its run, so the culling runs at that tap.
-	*/
+	/** @brief Render thread, before the Prepass anchor runs: copies the frame's lights and camera for its commit. */
 	void SetFrame(const FrameInputs& a_inputs);
 
-	/**
-	* @brief Render thread. The adopted revision's cluster grid, which its buffers hold: 64 pixels of the render size a cluster.
-	* The culling and every reader of the frame use it. Zeros when inactive.
-	*/
+	/** @brief Render thread. The cluster grid the frame's buffers hold, 64 pixels of the render size a cluster. Zeros when inactive. */
 	std::array<uint32_t, 3> ClusterGrid() const;
 
 	~LightCulling();

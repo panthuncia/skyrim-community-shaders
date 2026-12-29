@@ -60,10 +60,7 @@ namespace
 
 	using Defines = std::vector<std::pair<std::wstring, std::wstring>>;
 
-	/**
-	* @brief Render thread, at setup. Every sample count's defines, SAMPLE_COUNT's value set per build. They
-	* are marked to take the common defines at each build.
-	*/
+	/** @brief Render thread, at setup. Every sample count's defines, which take the common defines at each build. */
 	Defines ResolveDefines()
 	{
 		Defines defines{ { L"SAMPLE_COUNT", L"0" } };
@@ -98,13 +95,12 @@ namespace
 			float2{ static_cast<float>(render.width), static_cast<float>(render.height) });
 	}
 
-	/** @brief The z-prepass copy's slot, stable for the session. */
 	FrameAnchors::Texture PrepassCopy()
 	{
 		return FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY));
 	}
 
-	/** @brief What the client is made for. A disabled feature keeps the clear, since readers Load t45 by pixel. */
+	/** @brief A disabled feature keeps the clear, since readers Load t45 by pixel. */
 	struct Shape
 	{
 		std::shared_ptr<const Program> program;  // null while disabled: no raymarch
@@ -164,7 +160,6 @@ namespace ScreenSpaceShadowsDetail
 {
 	DepthSource DepthFor(const RenderGraph::Frame::Inputs& a_in)
 	{
-		// Terrain Blending publishes its blended depth at setup, for the session.
 		if (TerrainBlendingPasses::BlendsDepthIn(a_in))
 			return { nullptr, TerrainBlendingPasses::kBlendedDepthId };
 		return { PrepassCopy(), {} };
@@ -178,7 +173,6 @@ namespace ScreenSpaceShadowsDetail
 
 struct ScreenSpaceShadowsPasses::Impl
 {
-	// Declared at Setup and kept. A new sample count is a program built off the render thread, a new shape a new client.
 	RenderGraph::Frame::DeclaredProgram<Program> program;
 	RenderGraph::Frame::DeclaredClient client;
 };
@@ -197,18 +191,15 @@ void ScreenSpaceShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 	auto fixed = std::make_shared<Fixed>();
 	// Point, border white, since beyond the screen is far depth with no shadow.
 	fixed->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::PointBorderWhite);
-	// Published, so never aliased. Declared on the render size: readers Load it by pixel, and Bend's dispatches write only inside the render size. A new size is a new version, adopted with a frame
-	// revision, with no graph build.
+	// Published, so never aliased. Readers Load it by pixel, and Bend's dispatches write only inside the render size.
 	fixed->output = DeclareTexture2D(std::string(kShadowTextureId), RenderSized(a_desc),
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 	fixed->latch = RenderGraph::MakeLatch("cs.screen-space-shadows.latch", static_cast<std::uint32_t>(sizeof(RaymarchLatchData)));
-	// One entry per dispatch of Bend's list, plus the clear.
 	fixed->gate = RenderGraph::RunGate::Create("cs.screen-space-shadows.dispatches", kMaxDispatches + 1);
 	if (!PrepassCopy())
 		Fatal("the z-prepass copy has no slot");
 	auto made = std::make_unique<Impl>();
-	// The sample count follows the multiplier and the render size. Its programs are built on the programs lane, before the
-	// revision that needs them starts.
+	// Built on the programs lane, before the revision that needs them starts.
 	made->program = DeclareProgram("ScreenSpaceShadows::Raymarch", DependsOn(Vars::RenderSize(), bend.SampleCount), [](const Inputs& a_in) { return SampleCountFor(a_in); }, [device = org::host::Device(*host), defines = ResolveDefines()](const std::uint32_t& a_sampleCount) { return LoadProgram(device, a_sampleCount, defines); });
 	made->client = DeclareClient<Shape>(
 		kClientId, DependsOn(bend.Enable, bend.SampleCount, Vars::RenderSize(), terrainEnabled, TerrainBlendingPasses::PagesVar()),
@@ -220,7 +211,6 @@ void ScreenSpaceShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 			return shape;
 		},
 		[fixed](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) { return MakeClient(fixed, a_shape, a_client); });
-	// DCLF's colour passes read it by name, ordered after the raymarch. Published once: readers follow its versions.
 	PublishedResources::Publish(*fixed->output);
 	impl = std::move(made);
 	logger::info(

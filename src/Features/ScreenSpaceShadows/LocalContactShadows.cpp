@@ -30,7 +30,6 @@ namespace
 {
 	constexpr const char* kClientId = "cs.screen-space-shadows.local-contact";
 	constexpr const char* kShader = "ScreenSpaceShadows/LocalContactCS.hlsl";
-	// After the sun's raymarch, and so after the light culling and Terrain Blending's depth.
 	constexpr std::int32_t kOrder = 110;
 
 	enum Entry : std::uint32_t
@@ -103,7 +102,7 @@ namespace
 		const auto size = Util::RenderSize();
 		const std::uint32_t halfWidth = (static_cast<std::uint32_t>(size.x) + 1) / 2, halfHeight = (static_cast<std::uint32_t>(size.y) + 1) / 2;
 
-		// Without a light in view the passes still write, so the result reads as unoccluded.
+		// Without a light the passes still write, so the result reads as unoccluded.
 		auto& shadows = globals::features::screenSpaceShadows;
 		ScreenSpaceShadows::LocalContactCB constants{};
 		shadows.GatherContactLights(constants);
