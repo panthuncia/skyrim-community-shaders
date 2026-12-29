@@ -199,52 +199,40 @@ namespace GraphResources
 		}
 		static_assert(kMaxDepthSlices == 8, "WhyNotGraphTexture names the slice limit");
 
-		/** @brief The exported texture's whole-texture views, false when D3D11 refuses one. A typeless depth texture cannot default to its
-		*  views' formats. */
-		bool CreateTextureViews(ID3D11Resource* a_texture, Export a_export, winrt::com_ptr<ID3D11ShaderResourceView>& a_srv,
-			winrt::com_ptr<ID3D11UnorderedAccessView>& a_uav, winrt::com_ptr<ID3D11RenderTargetView>& a_rtv, winrt::com_ptr<ID3D11DepthStencilView>& a_dsv,
-			const Formats* a_depth = nullptr)
+		/** @brief Views of the whole exported texture, false when D3D11 refuses one. */
+		bool CreateTextureViews(const TextureShape& a_shape, Export a_views, PreparedExport& a_exported)
 		{
 			auto* device = globals::d3d::device;
-			if (a_depth) {
-				winrt::com_ptr<ID3D11Texture2D> texture;
-				if (FAILED(a_texture->QueryInterface(IID_PPV_ARGS(texture.put()))) || !texture)
-					return false;
-				D3D11_TEXTURE2D_DESC textureDesc{};
-				texture->GetDesc(&textureDesc);
-				const UINT slices = (std::max)(textureDesc.ArraySize, 1u);
-				D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-				srvDesc.Format = a_depth->srv;
-				D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
-				dsvDesc.Format = a_depth->dsv;
+			auto* texture = a_exported.d3d11.get();
+			const bool depth = a_shape.IsDepth();
+			// A typeless depth texture cannot default to its views' formats.
+			D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
+			D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
+			if (depth) {
+				const auto formats = FormatsOf(a_shape);
+				const UINT slices = a_shape.Slices();
+				srvDesc.Format = formats.srv;
+				dsvDesc.Format = formats.dsv;
 				if (slices > 1) {
 					srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
-					srvDesc.Texture2DArray.MostDetailedMip = 0;
-					srvDesc.Texture2DArray.MipLevels = static_cast<UINT>(-1);
-					srvDesc.Texture2DArray.FirstArraySlice = 0;
-					srvDesc.Texture2DArray.ArraySize = slices;
+					srvDesc.Texture2DArray = { .MipLevels = static_cast<UINT>(-1), .ArraySize = slices };
 					dsvDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DARRAY;
-					dsvDesc.Texture2DArray.MipSlice = 0;
-					dsvDesc.Texture2DArray.FirstArraySlice = 0;
-					dsvDesc.Texture2DArray.ArraySize = slices;
+					dsvDesc.Texture2DArray = { .ArraySize = slices };
 				} else {
 					srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
 					srvDesc.Texture2D.MipLevels = static_cast<UINT>(-1);
 					dsvDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
 				}
-				if (Has(a_export, Export::SRV) && FAILED(device->CreateShaderResourceView(a_texture, &srvDesc, a_srv.put())))
-					return false;
-				return !Has(a_export, Export::DSV) || SUCCEEDED(device->CreateDepthStencilView(a_texture, &dsvDesc, a_dsv.put()));
 			}
-			if (Has(a_export, Export::DSV))
+			if (Has(a_views, Export::SRV) && FAILED(device->CreateShaderResourceView(texture, depth ? &srvDesc : nullptr, a_exported.srv.put())))
 				return false;
-			if (Has(a_export, Export::SRV) && FAILED(device->CreateShaderResourceView(a_texture, nullptr, a_srv.put())))
+			if (depth)
+				return !Has(a_views, Export::DSV) || SUCCEEDED(device->CreateDepthStencilView(texture, &dsvDesc, a_exported.dsv.put()));
+			if (Has(a_views, Export::DSV))
 				return false;
-			if (Has(a_export, Export::UAV) && FAILED(device->CreateUnorderedAccessView(a_texture, nullptr, a_uav.put())))
+			if (Has(a_views, Export::UAV) && FAILED(device->CreateUnorderedAccessView(texture, nullptr, a_exported.uav.put())))
 				return false;
-			if (Has(a_export, Export::RTV) && FAILED(device->CreateRenderTargetView(a_texture, nullptr, a_rtv.put())))
-				return false;
-			return true;
+			return !Has(a_views, Export::RTV) || SUCCEEDED(device->CreateRenderTargetView(texture, nullptr, a_exported.rtv.put()));
 		}
 
 		void PlaceBuffer(org::Buffer& a_buffer, const std::string& a_name, bool a_aliasable)
@@ -426,6 +414,11 @@ namespace GraphResources
 				auto image = MakeExportImage(a_recipe.lifetime, a_shape, a_name, a_recipe.uploaderWrites);
 				const rhi::Resource native = image.image.Get();
 				std::shared_ptr<org::ExternalTextureResource> texture;
+				const auto wrap = [&] {
+					exported->d3d11 = RenderGraphRuntime::Get().WrapTexture(native, exported->wrap, wrapped, a_name.c_str(), nullptr, flags);
+					if (!exported->d3d11)
+						throw std::runtime_error("D3D11 did not wrap its image");
+				};
 				if (a_recipe.layout) {
 					// The graph texture first, so that a failure after the wrap frees nothing early.
 					NativeImageInfo info{};
@@ -435,14 +428,10 @@ namespace GraphResources
 					texture = MakeExportGraph(image.image, info, image.graphDesc, a_name);
 					if (!texture)
 						throw std::runtime_error(fmt::format("the graph could not take it in layout {}", *a_recipe.layout));
-					exported->d3d11 = RenderGraphRuntime::Get().WrapTexture(native, exported->wrap, wrapped, a_name.c_str(), nullptr, flags);
-					if (!exported->d3d11)
-						throw std::runtime_error("D3D11 did not wrap its image");
+					wrap();
 				} else {
 					// The wrap names the layout every version of the shape class rests in.
-					exported->d3d11 = RenderGraphRuntime::Get().WrapTexture(native, exported->wrap, wrapped, a_name.c_str(), nullptr, flags);
-					if (!exported->d3d11)
-						throw std::runtime_error("D3D11 did not wrap its image");
+					wrap();
 					exported->vkImage = reinterpret_cast<std::uint64_t>(wrapped.image.image);
 					texture = MakeExportGraph(image.image, wrapped.image, image.graphDesc, a_name);
 					if (!texture) {
@@ -465,11 +454,9 @@ namespace GraphResources
 			// D3D11 rests every image of a shape class alike.
 			if (a_recipe.layout && exported->layout != *a_recipe.layout)
 				throw std::runtime_error(fmt::format("it was wrapped in layout {}, but the twin rests in layout {}", exported->layout, *a_recipe.layout));
-			const auto formats = FormatsOf(a_shape);
 			const bool typed = a_shape.Is3D() ? static_cast<bool>(exported->d3d11.try_as<ID3D11Texture3D>()) :
 			                                    static_cast<bool>(exported->d3d11.try_as<ID3D11Texture2D>());
-			if (!typed || !CreateTextureViews(exported->d3d11.get(), a_views, exported->srv, exported->uav, exported->rtv, exported->dsv,
-							  a_shape.IsDepth() ? &formats : nullptr))
+			if (!typed || !CreateTextureViews(a_shape, a_views, *exported))
 				throw std::runtime_error("D3D11 refused a view of the exported texture");
 			made.exported = std::move(exported);
 			return made;
@@ -1034,11 +1021,7 @@ namespace GraphResources
 					options.contentAcrossRuns);
 				return;
 			}
-			ExportRecipe recipe;
-			recipe.lifetime = options.lifetime;
-			recipe.nativeOwned = nativeOwned;
-			recipe.framePlaced = FramePlacedExport();
-			auto made = MakeExport(a_shape, name, options.d3d11, recipe);
+			auto made = MakeExport(a_shape, name, options.d3d11, { .lifetime = options.lifetime, .nativeOwned = nativeOwned, .framePlaced = FramePlacedExport() });
 			const auto& exported = *made.exported;
 			graph = std::move(made.graph);
 			TakeExport(exported);
@@ -1181,9 +1164,9 @@ namespace GraphResources
 			auto buffer = org::Buffer::CreateUnmaterializedStructuredBuffer(ContentLifetimeOf(options.lifetime), a_count, a_desc.StructureByteStride, unordered);
 			PlaceBuffer(*buffer, name, Aliasable());
 			if (Exported()) {
-				winrt::com_ptr<ID3D11Resource> wrapped;
-				const bool viewed = Export(*buffer, a_count, wrapped, srv, uav);
-				d3d11 = std::move(wrapped);
+				PreparedExport exported;
+				const bool viewed = Export(*buffer, a_count, exported);
+				TakeExport(exported);
 				graph = buffer;
 				if (!d3d11 || !viewed)
 					Refuse(name, !d3d11 ? "D3D11 did not wrap the buffer" : "D3D11 refused a view of the exported buffer");
@@ -1198,8 +1181,7 @@ namespace GraphResources
 		}
 	}
 
-	bool StructuredBuffer::Export(org::Resource& a_buffer, UINT a_count, winrt::com_ptr<ID3D11Resource>& a_d3d11, winrt::com_ptr<ID3D11ShaderResourceView>& a_srv,
-		winrt::com_ptr<ID3D11UnorderedAccessView>& a_uav) const
+	bool StructuredBuffer::Export(org::Resource& a_buffer, UINT a_count, PreparedExport& a_exported) const
 	{
 		D3D11_BUFFER_DESC wrapDesc{};
 		wrapDesc.ByteWidth = a_count * stride;
@@ -1208,7 +1190,7 @@ namespace GraphResources
 		wrapDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
 		wrapDesc.StructureByteStride = stride;
 		auto wrapped = RenderGraphRuntime::Get().WrapBuffer(a_buffer, wrapDesc);
-		a_d3d11.copy_from(wrapped.get());
+		a_exported.d3d11.copy_from(wrapped.get());
 		if (!wrapped)
 			return false;
 		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
@@ -1220,9 +1202,9 @@ namespace GraphResources
 		uavDesc.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
 		uavDesc.Buffer.NumElements = a_count;
 		auto* device = globals::d3d::device;
-		if (Has(options.d3d11, Export::SRV) && FAILED(device->CreateShaderResourceView(wrapped.get(), &srvDesc, a_srv.put())))
+		if (Has(options.d3d11, Export::SRV) && FAILED(device->CreateShaderResourceView(wrapped.get(), &srvDesc, a_exported.srv.put())))
 			return false;
-		if (Has(options.d3d11, Export::UAV) && FAILED(device->CreateUnorderedAccessView(wrapped.get(), &uavDesc, a_uav.put())))
+		if (Has(options.d3d11, Export::UAV) && FAILED(device->CreateUnorderedAccessView(wrapped.get(), &uavDesc, a_exported.uav.put())))
 			return false;
 		return true;
 	}
@@ -1237,20 +1219,14 @@ namespace GraphResources
 			fail("it has no slot, or the version no buffer");
 		if (bufferSlot->Current() != a_version)
 			fail("its slot has not adopted the version");
-		winrt::com_ptr<ID3D11Resource> nextD3D11;
-		winrt::com_ptr<ID3D11ShaderResourceView> nextSrv;
-		winrt::com_ptr<ID3D11UnorderedAccessView> nextUav;
-		if (Exported() && !Export(*a_version->buffer, a_count, nextD3D11, nextSrv, nextUav))
+		PreparedExport next;
+		if (Exported() && !Export(*a_version->buffer, a_count, next))
 			fail("D3D11 did not wrap it or refused a view");
-		srv = nullptr;
-		uav = nullptr;
-		d3d11 = nullptr;
+		TakeExport({});
 		if (Exported() && graph)
 			RenderGraphRuntime::Get().ReleaseAfterGpu(std::move(graph));
 		graph = a_version->buffer;
-		d3d11 = std::move(nextD3D11);
-		srv = std::move(nextSrv);
-		uav = std::move(nextUav);
+		TakeExport(next);
 		count = a_count;
 		if (Exported())
 			NameViews();
