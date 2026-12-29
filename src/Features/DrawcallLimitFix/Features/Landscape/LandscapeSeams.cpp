@@ -268,14 +268,11 @@ namespace DCLF::Features::Landscape
 				superseded |= previous.views[t] && GpuTextures::Superseded(binding.owner.get());
 			}
 			const bool sourceChanged = previous.source != source, viewsChanged = previous.views != views;
-			const bool changed = inserted || sourceChanged || viewsChanged || a_forced || invalid || superseded;
-			if (changed) {
-				std::size_t r = 0;
-				for (const bool why : { inserted, sourceChanged, viewsChanged, a_forced, invalid, superseded })
-					reasons[r++] += why ? 1u : 0u;
-			}
-			if (!changed)
+			const std::array why{ inserted, sourceChanged, viewsChanged, a_forced, invalid, superseded };
+			if (!std::ranges::contains(why, true))
 				return true;
+			for (std::size_t r = 0; r < why.size(); ++r)
+				reasons[r] += why[r] ? 1u : 0u;
 			std::array<GpuTextures::Binding, kViews> bindings{};
 			bool valid = true;
 			// Never written after they are made, so the graph does not track them.
@@ -360,19 +357,7 @@ namespace DCLF::Features::Landscape
 			reasons = {};
 			heldSources = 0;
 			invalidSlots = {};
-			// Called where the capture ends.
 			const char* pass = "dirty";
-			std::size_t dirtyCount = 0;
-			const auto report = [&] {
-				if (!TracyIsConnected)
-					return;
-				char text[320];
-				[[maybe_unused]] const auto written = fmt::format_to_n(text, sizeof(text),
-					"{}: quads {} dirty {} changed {}; recaptured new {} source {} views {} forced {} invalid {} superseded {}; held {}; invalid by slot {}",
-					pass, candidates.size(), dirtyCount, a_capture.changedObjects.size(), reasons[0], reasons[1], reasons[2], reasons[3], reasons[4], reasons[5],
-					heldSources, fmt::join(invalidSlots, "/"));
-				ZoneText(text, std::min<std::size_t>(written.size, sizeof(text)));
-			};
 			auto& textures = GpuTextures::Get();
 			// Read before any quad, so a later change is seen at the next capture.
 			const std::uint64_t changes = LandscapeSeamsFix::GetInstance().ResourceChanges();
@@ -399,8 +384,7 @@ namespace DCLF::Features::Landscape
 				       seamsChanged         ? "full (seams)" :
 				                              "full (texture loaded)";
 			const std::unordered_set<std::uint32_t> reset(a_capture.changedObjects.begin(), a_capture.changedObjects.end());
-			for (const auto slot : a_capture.changedObjects)
-				candidates.insert(slot);
+			candidates.insert(a_capture.changedObjects.begin(), a_capture.changedObjects.end());
 			for (const auto slot : a_capture.freedObjects)
 				if (candidates.erase(slot) && captured.contains(slot))
 					CaptureSlot(a_capture, slot, false);
@@ -411,28 +395,29 @@ namespace DCLF::Features::Landscape
 					else
 						it = candidates.erase(it);
 				}
-				ReportDrawn();
-				report();
-				return;
+			} else {
+				dirty.assign(a_capture.changedObjects.begin(), a_capture.changedObjects.end());
+				if (!changedViews.empty())
+					for (const auto& [slot, previous] : captured)
+						if (std::ranges::any_of(previous.wanted, [](auto* a_view) { return a_view && std::ranges::binary_search(changedViews, a_view); }))
+							dirty.push_back(slot);
+				std::sort(dirty.begin(), dirty.end());
+				dirty.erase(std::unique(dirty.begin(), dirty.end()), dirty.end());
+				for (const auto slot : dirty)
+					if (!CaptureSlot(a_capture, slot, reset.contains(slot)))
+						candidates.erase(slot);
 			}
-			dirty.assign(a_capture.changedObjects.begin(), a_capture.changedObjects.end());
-			if (!changedViews.empty())
-				for (const auto& [slot, previous] : captured)
-					if (std::ranges::any_of(previous.wanted, [](auto* a_view) { return a_view && std::ranges::binary_search(changedViews, a_view); }))
-						dirty.push_back(slot);
-			std::sort(dirty.begin(), dirty.end());
-			dirty.erase(std::unique(dirty.begin(), dirty.end()), dirty.end());
-			dirtyCount = dirty.size();
-			for (const auto slot : dirty)
-				if (!CaptureSlot(a_capture, slot, reset.contains(slot)))
-					candidates.erase(slot);
 			ReportDrawn();
-			report();
+			if (!TracyIsConnected)
+				return;
+			char text[320];
+			[[maybe_unused]] const auto written = fmt::format_to_n(text, sizeof(text),
+				"{}: quads {} dirty {} changed {}; recaptured new {} source {} views {} forced {} invalid {} superseded {}; held {}; invalid by slot {}",
+				pass, candidates.size(), full ? 0 : dirty.size(), a_capture.changedObjects.size(), reasons[0], reasons[1], reasons[2], reasons[3], reasons[4], reasons[5],
+				heldSources, fmt::join(invalidSlots, "/"));
+			ZoneText(text, std::min<std::size_t>(written.size, sizeof(text)));
 		}
-	}
 
-	namespace
-	{
 		Api::FrameRowSetId quadPool;  // install
 
 		struct QuadTableInput
@@ -480,10 +465,7 @@ namespace DCLF::Features::Landscape
 				}
 		}
 
-		void SendQuads(Api::FrameRowSetProducer& a_producer)
-		{
-			a_producer.Send(producedQuads);
-		}
+		void SendQuads(Api::FrameRowSetProducer& a_producer) { a_producer.Send(producedQuads); }
 
 		void SelectQuadTable(Api::FrameBindingSelect& a_select)
 		{
