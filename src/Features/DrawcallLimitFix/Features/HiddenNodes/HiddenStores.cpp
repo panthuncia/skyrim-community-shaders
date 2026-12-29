@@ -75,22 +75,29 @@ namespace DCLF::Features::HiddenNodes
 			const auto& event = *reinterpret_cast<const SWF_ShowFilterEvent*>(a_event);
 			return showVeto->open->load(std::memory_order_relaxed) != 0 && showVeto->vetoes(event.object) ? 1 : 0;
 		}
+
+		/** @brief Subscribes to SWF's hidden stores and registers the show filter. Main thread, at PostPostLoad. */
+		void InstallStores()
+		{
+			// The cells must be set before the first event, because the filter reads them.
+			showVeto = &Extensions::RegisteredShowVeto();
+			writeSite = SceneWriter::Api()->SiteCount(SWF_EVENT_HIDDEN);
+			// One site more, for what the sweep finds.
+			Extensions::NoteHiddenSourceSites(writeSite + 2);
+			HiddenSweep::Install(writeSite + 1);
+			SceneWriter::AddFilter(SWF_FILTER_SHOW, &VetoShow);
+			SceneWriter::Follow(SWF_EVENT_HIDDEN, &OnHidden);
+			SceneWriter::Follow(SWF_EVENT_SCENE_WRITE, &OnSceneWrite);
+			SceneWriter::Follow(SWF_EVENT_WRITTEN, &OnWritten);
+			storesInstalled = true;
+			logger::info("[DCLF] hidden events: {} SceneWriterFramework stores", writeSite);
+		}
 	}
 
-	void InstallStores()
+	Api::Feature Feature()
 	{
-		// The cells must be set before the first event, because the filter reads them.
-		showVeto = &Extensions::RegisteredShowVeto();
-		writeSite = SceneWriter::Api()->SiteCount(SWF_EVENT_HIDDEN);
-		// One site more, for what the sweep finds.
-		Extensions::NoteHiddenSourceSites(writeSite + 2);
-		HiddenSweep::Install(writeSite + 1);
-		SceneWriter::AddFilter(SWF_FILTER_SHOW, &VetoShow);
-		SceneWriter::Follow(SWF_EVENT_HIDDEN, &OnHidden);
-		SceneWriter::Follow(SWF_EVENT_SCENE_WRITE, &OnSceneWrite);
-		SceneWriter::Follow(SWF_EVENT_WRITTEN, &OnWritten);
-		storesInstalled = true;
-		logger::info("[DCLF] hidden events: {} SceneWriterFramework stores", writeSite);
+		// Early hooks, because the LOD gates follow the hidden events.
+		return { "hidden-nodes", [](Api::InstallContext&) {}, &InstallStores };
 	}
 
 	void InstallHairVisibility()

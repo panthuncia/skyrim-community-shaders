@@ -39,6 +39,16 @@ namespace DCLF::Features::OcclusionMaps
 				technique.set(TreeAnim);
 			return technique.underlying();
 		}
+
+		void FromValues(const Snapshot::PrecipitationOcclusion::MapCamera& a_values, Api::OcclusionCamera& a_camera)
+		{
+			if (!a_values.valid)
+				return;
+			a_camera.valid = true;
+			a_camera.world = a_values.world;
+			a_camera.frustum = a_values.frustum;
+			a_camera.port = a_values.port;
+		}
 	}
 
 	std::uint32_t SkylightingTechnique(const Api::OccluderLeaf& a_leaf)
@@ -79,19 +89,6 @@ namespace DCLF::Features::OcclusionMaps
 											   kEyeReflect, kTreeAnim, kDecal, kDynamicDecal, kAnisotropicLighting))
 			return 0;
 		return DepthTechnique(a_leaf);
-	}
-
-	namespace
-	{
-		void FromValues(const Snapshot::PrecipitationOcclusion::MapCamera& a_values, Api::OcclusionCamera& a_camera)
-		{
-			if (!a_values.valid)
-				return;
-			a_camera.valid = true;
-			a_camera.world = a_values.world;
-			a_camera.frustum = a_values.frustum;
-			a_camera.port = a_values.port;
-		}
 	}
 
 	void PrecipitationCamera(Api::OcclusionCamera& a_camera)
