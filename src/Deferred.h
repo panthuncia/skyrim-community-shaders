@@ -121,7 +121,7 @@ public:
 	bool deferredPass = false;
 
 	/// Set once DeferredPasses copies the finished opaque depth, cleared at frame start.
-	/// Util::GetCurrentSceneDepthSRV returns that final depth while set.
+	/// SceneDepth::Id names that final depth while set.
 	bool sceneDepthFinal = false;
 
 private:

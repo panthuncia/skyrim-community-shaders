@@ -48,6 +48,7 @@
 #include "Presets/UnifiedPresetCatalog.h"
 #include "RenderGraph/Port.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "SceneDepth.h"
 #include "ShaderCache.h"
 #include "Testing/RayProbe.h"
 #include "TruePBR.h"
@@ -55,7 +56,6 @@
 #include "Utils/SettingsCatalog.h"
 #include "Utils/SphericalHarmonics.h"
 #include "Utils/Switches.h"
-#include "VanillaBinding.h"
 #include "Wind.h"
 
 #ifdef TRACY_ENABLE
@@ -1524,7 +1524,7 @@ void State::UpdateSharedData(bool a_inWorld)
 		lastFeatureData.assign(data.begin(), data.end());
 	}
 
-	VanillaBinding::NoteSceneDepth();
+	SceneDepth::Note();
 }
 
 void State::ClearDisabledFeatures()

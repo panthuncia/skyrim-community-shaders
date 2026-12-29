@@ -1,10 +1,6 @@
 #include "D3D.h"
-#include "Snapshot/EngineReads.h"
 
-#include "Deferred.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Feature.h"
-#include "Features/TerrainBlending.h"
 #include "State.h"
 #include "Utils/FileRename.h"
 #include "Utils/FileSystem.h"
@@ -18,24 +14,6 @@ namespace Util
 	static_assert(MipChainLength(8, 8, 5) == 4);
 	static_assert(MipChainLength(1920, 1080, 5) == 5);
 	static_assert(MipChainLength(0, 0, 5) == 1);
-
-	ID3D11ShaderResourceView* GetCurrentSceneDepthSRV(bool prefer16bit)
-	{
-		auto renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-		if (!renderer)
-			return nullptr;
-		// The field can be a tripwire handle. Callers get the view it wraps.
-		auto* zPrepassCopy = RenderGraph::Engine::Tripwire::Unwrap(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV);
-		if (globals::deferred && globals::deferred->sceneDepthFinal)
-			return zPrepassCopy;
-
-		auto& tb = globals::features::terrainBlending;
-		if (tb.loaded && tb.BlendsDepth()) {
-			if (auto* srv = tb.GetBlendedDepthSRV(prefer16bit))
-				return srv;
-		}
-		return zPrepassCopy;
-	}
 
 	std::string FormatName(DXGI_FORMAT a_format)
 	{

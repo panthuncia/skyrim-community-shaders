@@ -84,9 +84,9 @@ void TerrainBlending::SetupResources()
 	TerrainBlendingPasses::Get().Setup(texDesc);
 }
 
-ID3D11ShaderResourceView* TerrainBlending::GetBlendedDepthSRV(bool a_16bit) const
+ID3D11ShaderResourceView* TerrainBlending::GetBlendedDepthSRV() const
 {
-	return TerrainBlendingPasses::Get().BlendedDepthSRV(a_16bit);
+	return TerrainBlendingPasses::Get().BlendedDepthSRV();
 }
 
 void TerrainBlending::PostPostLoad()

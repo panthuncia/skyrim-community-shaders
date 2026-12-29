@@ -1,6 +1,5 @@
 #include "ExponentialHeightFogPasses.h"
 #include "Snapshot/CoreFrame.h"
-#include "Snapshot/EngineReads.h"
 
 #include <winrt/base.h>
 
@@ -8,7 +7,6 @@
 #include "RenderGraph/FrameClock.h"
 
 #include "Deferred.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/ExponentialHeightFog.h"
@@ -22,7 +20,6 @@
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
 #include "Features/Skylighting.h"
 #include "Features/Skylighting/SkylightingPasses.h"
-#include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Features/TerrainShadows.h"
 #include "Features/TerrainShadows/TerrainShadowsPasses.h"
 #include "Features/ViewAtmosphere.h"
@@ -41,6 +38,7 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
+#include "SceneDepth.h"
 #include "State.h"
 #include "Utils/D3D.h"
 #include "Utils/Game.h"
@@ -261,29 +259,16 @@ namespace
 		const VolumeTextures& textures;
 	};
 
-	/** @brief By published id while a_view is that id's export, so the read is ordered after the producer. Empty otherwise. */
-	Source Published(std::string_view a_id, ID3D11ShaderResourceView* a_view)
-	{
-		if (PublishedResources::IsExportOf(a_view, a_id))
-			return NamedSource(a_id);
-		return {};
-	}
-
 	Source ShadowMap(ID3D11ShaderResourceView* a_view, const char* a_id)
 	{
 		return { RenderGraph::DepthViewSource::Of(a_view).Resolve(a_id), {}, true };
 	}
 
-	/** @brief As Util::GetCurrentSceneDepthSRV(true). */
-	Source SceneDepth(ID3D11ShaderResourceView* a_view)
+	Source CurrentSceneDepth()
 	{
-		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-		if (!a_view || !renderer)
-			return {};
-		using RenderGraph::Engine::Tripwire::Unwrap;
-		if (Unwrap(a_view) == Unwrap(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV))
-			return { FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY)), {} };
-		return Published(TerrainBlendingPasses::kBlendedDepth16Id, a_view);
+		if (const auto id = SceneDepth::Id(); id != SceneDepth::kDepthCopyId)
+			return NamedSource(id);
+		return { FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY)), {} };
 	}
 
 	/** @brief The client's inputs before a Prepass saw any, so a world frame with the volumes on always has a client. */
@@ -696,7 +681,7 @@ bool ExponentialHeightFogPasses::Prepass()
 	inputs.sizes.nearSize = impl->volumes[0].Size();
 	inputs.sizes.farSize = impl->volumes[1].Size();
 
-	seen.inputs[kDepth] = SceneDepth(Util::GetCurrentSceneDepthSRV(true));
+	seen.inputs[kDepth] = CurrentSceneDepth();
 	if (!seen.inputs[kDepth])
 		Fatal("the scene depth is missing or is not the graph's");
 

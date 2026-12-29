@@ -223,7 +223,6 @@ namespace DCLF::Features::Sky::SkyDraws
 				SkyBlock block{};
 				block.shared = SharedConstants::Index(a_recording, a_bindings.shared);
 				block.depth = part == Part::FaceClouds                     ? a_recording.Index(a_bindings.sceneDepth) :
-				              run.sceneDepthNull                           ? c.null2D :
 				              run.sceneDepthIndex != GpuTextures::kInvalid ? run.sceneDepthIndex :
 				              part == Part::FaceSky                        ? c.null2D :
 				                                                             a_recording.Index(a_bindings.sceneDepth);
@@ -610,7 +609,6 @@ namespace DCLF::Features::Sky
 		hash.Mix(face);
 		hash.Mix(draws.size());
 		hash.Mix(sceneDepthIndex);
-		hash.Mix(sceneDepthNull);
 		for (const auto index : headerIndices)
 			hash.Mix(index);
 		for (const auto& draw : draws) {

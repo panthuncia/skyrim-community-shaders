@@ -5,18 +5,15 @@
 #include "Features/DrawcallLimitFix/Features/Sky/SkyNative.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
-#include "Snapshot/EngineReads.h"
 #include "Utils/Zones.h"
 
 #include "Deferred.h"
 #include "EnginePorts/Queries/OcclusionQueries.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/CloudShadows.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/PublishedResources.h"
-#include "Utils/D3D.h"
+#include "SceneDepth.h"
 
 #include <algorithm>
 #include <format>
@@ -26,8 +23,6 @@ namespace DCLF::Features::Sky
 {
 	namespace
 	{
-		using ::RenderGraph::Engine::Tripwire::Unwrap;
-
 		const char* NameOf(View a_view) { return a_view == View::Main ? "main" : a_view == View::Face ? "face" :
 		                                                                     a_view == View::Glare    ? "sun glare" :
 		                                                                                                "sun occlusion"; }
@@ -44,16 +39,6 @@ namespace DCLF::Features::Sky
 		{
 			static Family::RefusalLog log("[DCLF] sky: the sky is not drawn");
 			return log;
-		}
-
-		/** @brief The engine depth target a_view reads, or -1. */
-		std::int32_t DepthOfView(ID3D11ShaderResourceView* a_view)
-		{
-			const auto& depths = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils;
-			for (std::int32_t d = 0; d < static_cast<std::int32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kTOTAL); ++d)
-				if (a_view && Unwrap(depths[d].depthSRV) == a_view)
-					return d;
-			return -1;
 		}
 
 		struct PublishedInputIds
@@ -103,24 +88,9 @@ namespace DCLF::Features::Sky
 				Refusals().Report("a main batch with a target that has no format");
 				return false;
 			}
-			// t17 may be the prepass copy, the depth target or a published texture (Terrain Blending's).
-			auto* sceneDepth = Util::GetCurrentSceneDepthSRV(true);
-			const auto engineDepth = DepthOfView(sceneDepth);
-			if (engineDepth == static_cast<std::int32_t>(kSceneDepth))
-				return true;
-			if (!sceneDepth || engineDepth == world.depth) {
-				a_run.sceneDepthNull = true;
-				return true;
-			}
-			if (engineDepth >= 0) {
-				Refusals().Report(std::format("a main batch whose scene depth (t17) is engine depth {}", engineDepth), "the client imports the Z-prepass copy");
-				return false;
-			}
-			a_published.sceneDepth = PublishedResources::ExportedId(sceneDepth);
-			if (a_published.sceneDepth.empty()) {
-				Refusals().Report("a main batch whose scene depth (t17) is not published", GpuTextures::DescribeFailure(sceneDepth, 17, { .why = "it has no published id" }));
-				return false;
-			}
+			// t17. The client imports the depth copy.
+			if (const auto id = SceneDepth::Id(); id != SceneDepth::kDepthCopyId)
+				a_published.sceneDepth = id;
 			return true;
 		}
 

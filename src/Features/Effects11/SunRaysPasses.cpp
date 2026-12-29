@@ -20,11 +20,11 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
+#include "SceneDepth.h"
 #include "State.h"
 #include "Utils/D3D.h"
 #include "Utils/Game.h"
 #include "Utils/Logging.h"
-#include "VanillaBinding.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
@@ -701,7 +701,7 @@ struct SunRaysPasses::Impl
 		RaysSeen now;
 		if (!FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMAIN)))
 			Fatal("an input is missing: kMAIN has no slot");
-		now.depth = VanillaBinding::LastSceneDepthId();
+		now.depth = SceneDepth::NotedId();
 		if (now.depth.empty())
 			Fatal("an input is missing: the scene depth at t17 is missing or not published");
 		auto& terrainShadows = globals::features::terrainShadows;
