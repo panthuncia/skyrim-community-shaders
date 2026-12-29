@@ -1,12 +1,6 @@
-// The rain and snow (Precipitation.h). The game half takes the sky's precipitation geometries (Precipitation::currentPrecip
-// and lastPrecip, under the scene's "Weather" node) into the frame ticket (TicketPart::Precipitation): the geometry, held, its cube
-// emitter's values and its property's texture and depth flags. The render half computes each pass's constants as
-// BSParticleShaderProperty::GetRenderPasses, BSParticleShader::SetupTechnique and SetupGeometry make them for the ENVCUBE techniques,
-// and draws them through the family's client at the main pass's blended draw point, after the forward epoch, where the engine's
-// grouped alphas draw them. It reads only the ticket, the snapshot's occlusion block, CS's state and the renderer's targets.
-//
-// The engine functions this follows (AE 1.6.1170): GetRenderPasses (AE 107044), SetupTechnique (AE 108346),
-// SetupGeometry (AE 108347).
+// The game half takes the sky's precipitation geometries into the frame ticket (TicketPart::Precipitation). The render half computes each
+// layer's constants as the engine's GetRenderPasses (AE 107044), SetupTechnique (AE 108346) and SetupGeometry (AE 108347) do for the
+// ENVCUBE techniques, and draws at the main pass's blended draw point, after the forward epoch, where the engine's grouped alphas draw it.
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Precipitation/Precipitation.h"
@@ -55,23 +49,21 @@ namespace DCLF::Features::Precipitation
 
 		namespace Address
 		{
-			// SetupTechnique's ScaleAdjust: the render target manager's screen width and height, and a BSShaderManager::State scale.
+			// SetupTechnique's ScaleAdjust: the render target manager's screen size, and a BSShaderManager::State scale.
 			inline constexpr Engine::Offset kScreenWidth{ { 411453 }, { 524972 } };
 			inline constexpr Engine::Offset kScreenHeight{ { 411454 }, { 524973 } };
 			inline constexpr Engine::Offset kParticleScale{ { 391777 }, { 513786 } };
 			// SetupGeometry's ColorScale (BSShaderManager::State VParams).
 			inline constexpr Engine::Offset kVParams{ { 390973 }, { 513233 } };
-			// The BSParticleShader singleton.
 			inline constexpr Engine::Offset kParticleShader{ { 415316 }, { 528370 } };
 		}
 
 		// BSParticleShaderProperty's source texture (NiSourceTexture*).
 		constexpr std::size_t kSourceTexture = 0x140;
-		// BSShaderProperty flags SetupGeometry reads: depth test (kZBufferTest) and depth write (kZBufferWrite).
 		constexpr std::uint64_t kZBufferTest = 1ull << 31, kZBufferWrite = 1ull << 32;
-		// The cube emitter's instance offsets, one per pass: a property draws at most this many layers.
+		// A cube emitter has this many instance offsets, one per pass.
 		constexpr std::uint32_t kMaxLayers = 10;
-		// SetupGeometry's PS TextureSize.x: the occlusion map's size, a constant (0x44000000).
+		// A constant in SetupGeometry (0x44000000).
 		constexpr float kOcclusionMapSize = 512.0f;
 		// Under water (the shader state 391008 is 2) SetupGeometry draws the precipitation only where the stencil is 0xFF.
 		constexpr std::uint32_t kUnderwaterStencilMode = 0x27, kUnderwaterStencilRef = 0xFF;
@@ -80,23 +72,20 @@ namespace DCLF::Features::Precipitation
 		constexpr std::uint32_t kWriteMode = 1, kBlendExtra = 1, kDepthBias = 0;
 		// SetupGeometry: blend mode 2 (additive), no cull, alpha test with reference 0.
 		constexpr std::uint32_t kBlendMode = 2, kCull = 0;
-		// SetupGeometry's sampler modes (address, filter): t0 the source texture, t2 the occlusion map (read with Load), t3 the underwater
-		// mask. t1 is not read.
+		// SetupGeometry's sampler modes (address, filter). The shader reads t0, t2 (with Load) and t3.
 		constexpr std::array<std::array<std::uint32_t, 2>, kMaterialSlots> kSamplers{ { { 0, 2 }, { 0, 0 }, { 0, 0 }, { 0, 0 } } };
 
-		// Particle.hlsl's VS PerGeometry rows (ENVCUBE): WorldViewProj 0, PrecipitationOcclusionWorldViewProj 8, fVars0 12, fVars1 13,
-		// fVars2 14, Velocity 20.
+		// Particle.hlsl's VS PerGeometry rows (ENVCUBE).
 		constexpr std::uint32_t kRowViewProj = 0, kRowOcclusion = 8, kRowVars0 = 12, kRowVars1 = 13, kRowVars2 = 14, kRowVelocity = 20;
 
-		/** @brief One precipitation geometry as the game half took it: what its passes read. */
 		struct Fall
 		{
 			RE::NiPointer<RE::BSGeometry> geometry;  // held: its buffers are read after the capture
 			const Family::TriShape* shape = nullptr;
 			std::uint32_t triangles = 0;
 			std::uint32_t technique = 0;  // EnvCubeSnow 4 (a snow emitter) or EnvCubeRain 5
-			std::uint32_t layers = 0;     // GetRenderPasses' passes: the density rounded up
-			std::uint32_t depthMode = 0;  // SetupGeometry's: test, and write with kZBufferWrite; none without kZBufferTest
+			std::uint32_t layers = 0;     // the density rounded up
+			std::uint32_t depthMode = 0;  // 1 test, 3 test and write
 			winrt::com_ptr<ID3D11ShaderResourceView> source;
 			// BSParticleShaderCubeEmitter's values, as Precipitation::Update left them.
 			std::array<float, 16> occlusionProjection{};
@@ -106,23 +95,20 @@ namespace DCLF::Features::Precipitation
 			std::array<RE::NiPoint3, kMaxLayers> instanceOffsets{};
 		};
 
-		/** @brief A frame's precipitation, taken once per game update (TicketPart::Precipitation). */
 		struct Captured
 		{
 			std::vector<Fall> falls;
 			float scaleAdjust[2]{};  // SetupTechnique's VS b0 x and y
 			float vParams = 0.0f;
-			const RE::BSShader* shader = nullptr;  // the engine's particle shader, whose type the programs take their defines from
+			const RE::BSShader* shader = nullptr;  // the programs take their defines from its type
 		};
 
-		/** @brief Why a precipitation draw is not drawn. */
 		Family::RefusalLog& NativeRefusals()
 		{
 			static Family::RefusalLog log("[DCLF] precipitation: a rain or snow draw is not drawn");
 			return log;
 		}
 
-		/** @brief Whether a_object is attached and it and every ancestor are shown. */
 		bool Shown(const RE::NiAVObject* a_object)
 		{
 			if (!a_object || !a_object->parent)
@@ -133,10 +119,7 @@ namespace DCLF::Features::Precipitation
 			return true;
 		}
 
-		/**
-		 * @brief The passes GetRenderPasses makes for a cube emitter's density: its ceiling (the engine rounds a fraction up), held to the
-		 * emitter's instance offsets.
-		 */
+		/** @brief GetRenderPasses' layers: the density rounded up, at most the emitter's instance offsets. */
 		std::uint32_t LayersOf(float a_density)
 		{
 			if (!(a_density > 0.0f))
@@ -150,7 +133,7 @@ namespace DCLF::Features::Precipitation
 			return static_cast<std::uint32_t>(layers);
 		}
 
-		/** @brief Takes a precipitation geometry. False when the engine would make no pass for it. Reads the engine. */
+		/** @brief False when the engine would make no pass for it. */
 		bool TakeFall(const RE::BSGeometry& a_geometry, Fall& a_out)
 		{
 			if (a_geometry.GetType().get() != RE::BSGeometry::Type::kTriShape)
@@ -188,7 +171,6 @@ namespace DCLF::Features::Precipitation
 			return true;
 		}
 
-		/** @brief SetupTechnique's ScaleAdjust and SetupGeometry's ColorScale. Reads the engine. */
 		void TakeGlobals(float* a_scaleAdjust, float& a_vParams)
 		{
 			CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
@@ -200,7 +182,6 @@ namespace DCLF::Features::Precipitation
 			a_vParams = Engine::Global<float>(Address::kVParams);
 		}
 
-		/** @brief The game half (TicketPart::Precipitation). */
 		std::shared_ptr<const void> Capture()
 		{
 			auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
@@ -209,7 +190,7 @@ namespace DCLF::Features::Precipitation
 				return nullptr;
 			CS_ENGINE_READ_MARK(Scene, CapturePoint);
 			auto out = std::make_shared<Captured>();
-			// The one going out first, then the one coming in. Both blend additively, so the order shows only in the TAA mask.
+			// Both blend additively, so their order shows only in the TAA mask.
 			for (const auto* geometry : { Snapshot::PrecipitationOcclusion::FadingFall(*precip), precip->currentPrecip.get() }) {
 				if (!geometry || !Shown(geometry))
 					continue;
@@ -230,12 +211,11 @@ namespace DCLF::Features::Precipitation
 			return out;
 		}
 
-		/** @brief The frame values every pass reads alike. */
 		struct Frame
 		{
 			std::array<std::uint32_t, kTargets.size()> colourFormats{};
 			std::uint32_t depthFormat = 0;
-			float viewProj[16]{};               // the drawn camera's unjittered view-projection, in the engine's constant rows
+			float viewProj[16]{};               // unjittered, as the engine's constant rows
 			std::array<float, 16> occlusion{};  // the occlusion projection from the drawn eye, or none (Fall::occlusionProjection)
 			bool occlusionValid = false;
 			float inverseWidth = 0.0f, inverseHeight = 0.0f;  // kMAIN's
@@ -249,10 +229,7 @@ namespace DCLF::Features::Precipitation
 			double behind = 0.0;   // game seconds the drawn frame is behind the ticket
 		};
 
-		/**
-		 * @brief Places a_fall's volume for the drawn frame, as Precipitation::Update does for the game's camera: the drift at the
-		 * presented time, the drawn eye, and the volume half a cube ahead of it.
-		 */
+		/** @brief Moves the volume as Precipitation::Update does, but for the presented time and the drawn eye: half a cube ahead of it. */
 		void PlaceFall(Fall& a_fall, const Frame& a_frame)
 		{
 			const auto& view = Snapshot::FrameCamera::View();
@@ -266,7 +243,6 @@ namespace DCLF::Features::Precipitation
 			a_fall.cameraOffset = RE::NiPoint3{ r[0][0], r[1][0], r[2][0] } * (cube * 0.5f);
 		}
 
-		/** @brief Real Rain's values for the frame's rain draws. */
 		void ReadRain(Frame& a_frame)
 		{
 			const auto& realRain = globals::features::realRain;
@@ -294,7 +270,7 @@ namespace DCLF::Features::Precipitation
 			rain.enable = 1;
 		}
 
-		/** @brief The raindrop texture's index into a_frame, a null view while Real Rain is off. False, logged, when it cannot be read. */
+		/** @brief A null view while Real Rain is off. False, logged, when it cannot be read. */
 		bool ResolveRaindrops(Frame& a_frame, Family::Owners& a_owners)
 		{
 			auto* view = a_frame.rain.enable ? globals::features::realRain.GetRaindropSRV() : nullptr;
@@ -309,16 +285,13 @@ namespace DCLF::Features::Precipitation
 			return true;
 		}
 
-		/** @brief SetupGeometry's constants for layer a_layer of a_fall, with a_scaleAdjust and a_vParams the ticket's globals. */
 		void ComputeRows(const Fall& a_fall, std::uint32_t a_layer, const float* a_scaleAdjust, float a_vParams, const Frame& a_frame, DrawConstants& a_out)
 		{
-			// SetupTechnique: VS b0 ScaleAdjust.
 			a_out.vsTechnique[0][0] = a_scaleAdjust[0];
 			a_out.vsTechnique[0][1] = a_scaleAdjust[1];
 			a_out.vsTechnique[0][2] = 1.0f;
 			a_out.vsTechnique[0][3] = 1.0f;
-			// SetupGeometry's ENVCUBE branch: the camera's unjittered view-projection with no world (the cube is camera-relative), the emitter's
-			// occlusion projection, then fVars0-2 and the rain's Velocity. The rows it leaves are zero.
+			// The view-projection has no world, since the cube is camera-relative. The rows not set here are zero.
 			auto& g = a_out.vsGeometry;
 			std::memset(g, 0, sizeof(g));
 			std::memcpy(&g[kRowViewProj][0], a_frame.viewProj, sizeof(a_frame.viewProj));
@@ -331,7 +304,7 @@ namespace DCLF::Features::Precipitation
 			g[kRowVars1][0] = a_fall.cameraOffset.x;
 			g[kRowVars1][1] = a_fall.cameraOffset.y;
 			g[kRowVars1][2] = a_fall.cameraOffset.z;
-			// The layer's alpha: the density past the layers below it, at most 1.
+			// The density past the layers below, at most 1.
 			g[kRowVars1][3] = (std::min)((std::max)(a_fall.density - static_cast<float>(a_layer), 0.0f), 1.0f);
 			g[kRowVars2][0] = a_fall.cubeSize;
 			if (a_fall.technique == kRainTechnique) {
@@ -339,7 +312,7 @@ namespace DCLF::Features::Precipitation
 				g[kRowVelocity][1] = a_fall.frameVelocity.y;
 				g[kRowVelocity][2] = a_fall.frameVelocity.z;
 			}
-			// PS b2: ColorScale, and TextureSize (the occlusion map's size, then the inverse of the colour target's).
+			// PS b2: ColorScale and TextureSize.
 			std::memset(a_out.psGeometry, 0, sizeof(a_out.psGeometry));
 			a_out.psGeometry[0][0] = a_vParams;
 			a_out.psGeometry[1][0] = kOcclusionMapSize;
@@ -347,7 +320,7 @@ namespace DCLF::Features::Precipitation
 			a_out.psGeometry[1][2] = a_frame.inverseHeight;
 		}
 
-		/** @brief kMAIN's size in the adopted revision, inverted, as SetupGeometry's TextureSize takes the bound colour target's. */
+		/** @brief kMAIN's, as SetupGeometry's TextureSize takes the bound colour target's. */
 		void MainInverseSize(Frame& a_frame)
 		{
 			namespace Vars = ::RenderGraph::Frame::Vars;
@@ -357,7 +330,7 @@ namespace DCLF::Features::Precipitation
 			a_frame.inverseHeight = shape.height ? 1.0f / static_cast<float>(shape.height) : 0.0f;
 		}
 
-		/** @brief Reads the frame's targets, camera and CS state. Null when read, else why the draws stay undrawn. Render owner. */
+		/** @brief Null when read, else why the draws stay undrawn. Render owner. */
 		const char* ReadFrame(Frame& a_frame)
 		{
 			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
@@ -372,10 +345,9 @@ namespace DCLF::Features::Precipitation
 				return "no depth format";
 			a_frame.occlusionMap = Unwrap(depths[RE::RENDER_TARGETS_DEPTHSTENCIL::kPRECIPITATION_OCCLUSION_MAP].depthSRV);
 			a_frame.underwaterMask = Unwrap(renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGET::kUNDERWATER_MASK].SRV);
-			// The per-frame block holds its matrices as the engine's constant rows (transposed), as SetupGeometry writes them.
 			const auto& frame = Snapshot::FrameCamera::Main().data;
 			std::memcpy(a_frame.viewProj, &frame.CameraViewProjUnjittered, sizeof(a_frame.viewProj));
-			// The emitter's projection is the capture's, from the game camera's eye; the cube is drawn around the drawn eye.
+			// The emitter's projection is from the game camera's eye, but the cube is drawn around the drawn eye.
 			if (const auto* occlusion = Snapshot::PrecipitationOcclusion::Current(); occlusion && occlusion->rainEmitter && occlusion->mask.valid) {
 				a_frame.occlusion = Snapshot::PrecipitationOcclusion::DrawnProjection(*occlusion);
 				a_frame.occlusionValid = true;
@@ -393,10 +365,7 @@ namespace DCLF::Features::Precipitation
 			return nullptr;
 		}
 
-		/**
-		 * @brief Layer a_layer of a captured fall as a Draw, or why not (a_why). The run's headers are
-		 * resolved already. a_copies: how many times the draw repeats the volume, for Real Rain's drop density.
-		 */
+		/** @brief a_copies: how many times the draw repeats the volume, for Real Rain's drop density. */
 		Family::PassResult BuildDraw(const Fall& a_fall, std::uint32_t a_layer, std::uint32_t a_copies, const Captured& a_captured, const Frame& a_frame, Draw& a_draw,
 			Family::Owners& a_owners, std::string& a_why)
 		{
@@ -441,7 +410,6 @@ namespace DCLF::Features::Precipitation
 				return building ? LeftOut : Failed;
 			}
 
-			// The vertex stage reads every attribute the precipitation geometry has (position, the two texture coordinates).
 			Family::Geometry geometry;
 			std::string detail;
 			if (const auto result = Family::LatchGeometry(a_fall.shape, 0, a_fall.triangles, Family::kEveryAttribute, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, geometry, a_owners, &detail);
@@ -459,8 +427,7 @@ namespace DCLF::Features::Precipitation
 			if (rain)
 				c.rain.copyIndexCount = geometry.indexCount;
 
-			// t0 the source texture, t2 the occlusion map, t3 the underwater mask; t1 is not read. A graph-written target is read by its
-			// published id, so the graph orders its write before the draw.
+			// t1 is not read. A graph-written target is read by its published id, so the graph orders its write before the draw.
 			const std::array<ID3D11ShaderResourceView*, kMaterialSlots> views{ a_fall.source.get(), nullptr, a_frame.occlusionMap, a_frame.underwaterMask };
 			for (std::uint32_t t = 0; t < kMaterialSlots; ++t) {
 				auto* view = SlotRead(t) ? views[t] : nullptr;
@@ -483,8 +450,6 @@ namespace DCLF::Features::Precipitation
 				}
 			}
 
-			// The driver's RenderWorld writes no shadow state: the viewport is the world pass's, from CS's frame (the render size and the
-			// post-resolve's depth shift window).
 			a_draw.viewport = Family::FrameViewport(static_cast<std::int32_t>(kTargets[0]), static_cast<std::int32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN), kDepthBias, WorldPass::InShiftWindow());
 			return Drawn;
 		}
@@ -527,15 +492,13 @@ namespace DCLF::Features::Precipitation
 			PrecipitationDraws::Keep(std::move(run->owners));
 			return;
 		}
-		// The drop copies belong to one volume: the denser rain's, while one weather's rain gives way to another's.
+		// The drop copies belong to the denser rain's volume while one weather's rain gives way to another's.
 		const Fall* densest = nullptr;
 		for (const auto& fall : captured->falls)
 			if (fall.technique == kRainTechnique && (!densest || fall.density > densest->density))
 				densest = &fall;
 		bool rainDrawn = false;
-		// GetRenderPasses' order: each geometry's layers, from the first.
 		for (const auto& taken : captured->falls) {
-			// The shared wind's gusts and shifts.
 			Fall fall = taken;
 			PlaceFall(fall, frame);
 			if (auto& wind = globals::features::wind; wind.DriftsPrecipitation())
@@ -565,7 +528,6 @@ namespace DCLF::Features::Precipitation
 		if (!std::exchange(logged, true))
 			logger::info("[DCLF] precipitation: the first precipitation run ({} draws, from the frame ticket)", run->draws.size());
 		const bool drawn = PrecipitationDraws::Submit(std::move(run));
-		// The rain beyond the engine's volume goes over its drops.
 		if (drawn && rainDrawn && frame.rain.enable)
 			RealRainPasses::Get().Draw({ .occlusion = frame.occlusionValid ? frame.occlusion : densest->occlusionProjection, .occlusionSize = kOcclusionMapSize, .cubeSize = densest->cubeSize });
 	}

@@ -1,5 +1,3 @@
-// Particle snapshots: update-slot thunks capture each followed system, and the renders expand the snapshots into their
-// palettes on DCLF's pool. The expansion is the engine's (AE 77463) on CS's copy.
 
 #include "Features/DrawcallLimitFix/Features/Particles/ParticleSnapshots.h"
 #include "Snapshot/Holders.h"
@@ -30,14 +28,14 @@ namespace DCLF::Features::Particles
 
 	namespace
 	{
-		// NiParticleSystem's vtable slots UpdateDownwardPass and UpdateSelectedDownwardPass, and what they hold (AE 74501, AE 74502).
+		// NiParticleSystem's slots, and what they hold (AE 74501, AE 74502).
 		constexpr std::size_t kUpdateDownwardSlot = 0x2C;
 		constexpr std::size_t kUpdateSelectedSlot = 0x2D;
 		constexpr Engine::Offset kUpdateDownward{ { 74501 }, { 72801 } };
 		constexpr Engine::Offset kUpdateSelected{ { 74502 }, { 72802 } };
 		// NiParticles +0x160: four distances (ushort) of the draw's per-particle fade by the camera's distance (AE 71101).
 		constexpr std::size_t kParticlesFadeDistances = 0x160;
-		// The expansion's constants: rotated particles with faded alpha at or under this get no size, and the vertex colour scale.
+		// AE 77463: rotated particles with faded alpha at or under this get no size.
 		constexpr float kRotatedAlphaCut = 0.05f;
 		constexpr float kColourScale = 255.0f;
 		// SetupGeometry's IndexedTexCoord block holds 0x80 rows, zero past the data's offsets.
@@ -45,7 +43,7 @@ namespace DCLF::Features::Particles
 
 		Api::MoveWriterId moveWriter;
 
-		// The particle's alpha factor by its distance from the camera (a_distances: kParticlesFadeDistances).
+		// a_distances: kParticlesFadeDistances.
 		float DistanceFade(const float (&a_distances)[4], const float (&a_eye)[3], const float (&a_position)[3])
 		{
 			const float farStart = a_distances[1];
@@ -62,7 +60,7 @@ namespace DCLF::Features::Particles
 			return 0.0f;
 		}
 
-		// The vertex colour: each channel times 255, truncated toward zero, its low byte. Red is lowest.
+		// Each channel times 255, truncated, its low byte. Red is lowest.
 		std::uint32_t PackColour(const float (&a_colour)[4], float a_fade)
 		{
 			const auto channel = [](float a_value) { return static_cast<std::uint32_t>(static_cast<std::int64_t>(a_value * kColourScale)); };
@@ -70,7 +68,7 @@ namespace DCLF::Features::Particles
 			       (channel(a_colour[0]) & 0xFF);
 		}
 
-		// Farthest first. The order of particles at equal depth is the engine's (AE 71490), which decides how they blend, so not std::sort.
+		// Farthest first. The engine's order at equal depth (AE 71490) decides how particles blend, so not std::sort.
 		void SortByDepth(std::uint16_t* a_order, const float* a_depth, int a_first, int a_last)
 		{
 			while (true) {
@@ -97,18 +95,18 @@ namespace DCLF::Features::Particles
 		}
 	}
 
-	/** @brief A followed system's snapshots: a triple buffer with one writer at a time and the producer as reader. */
+	/** @brief A triple buffer with one writer at a time and the producer as reader. */
 	class ParticleSnapshots::Record
 	{
 	public:
 		struct Particle
 		{
 			float position[3];
-			float size;         // radius * size, the draw's
+			float size;
 			float colour[4];    // white without a colour array
 			float angle;        // the rotation angle, with a rotation array
-			float rect[4];      // its subtexture rect (IndexedTexCoord[textureIndex]), the identity without subtextures
-			float velocity[3];  // NiPSysData's particle info (+0x90, NiParticleInfo::velocity) for aligned quads, zero otherwise
+			float rect[4];      // IndexedTexCoord[textureIndex], the identity without subtextures
+			float velocity[3];  // NiParticleInfo::velocity for aligned quads, else zero
 		};
 		struct Slot
 		{
@@ -128,24 +126,23 @@ namespace DCLF::Features::Particles
 		};
 
 		std::array<Slot, 3> slots;
-		::RenderGraph::Frame::TripleSlots handover;  // the reader is the producer
+		::RenderGraph::Frame::TripleSlots handover;
 		std::atomic<bool> writing{ false };
-		std::uint64_t written = 0;  // the writer's sequence
+		std::uint64_t written = 0;
 		// The engine passes a system twice a frame, so an update pass with no system update and no movement copies nothing.
 		float capturedTime = -1.0f;
 		RE::NiTransform capturedWorld;
 		bool captured = false;
-		// How many runs in a row the same snapshot was held. A system the engine stopped updating draws from its last state.
+		// Runs in a row that held the same snapshot. A system the engine stopped updating draws from its last state.
 		std::uint64_t expandedSequence = 0;
 		std::uint32_t sameRuns = 0;
-		// Hold's copy of the snapshot with this sequence, handed out again while the snapshot is unchanged.
 		std::shared_ptr<const Slot> held;
 		bool heldBlends = false;  // Hold's a_blends for it
 	};
 
 	namespace
 	{
-		// A direction in 32 bits: its octahedral map, two snorm16.
+		// Its octahedral map, two snorm16.
 		std::uint32_t PackDirection(const float (&a_direction)[3])
 		{
 			const float sum = std::abs(a_direction[0]) + std::abs(a_direction[1]) + std::abs(a_direction[2]);
@@ -161,7 +158,6 @@ namespace DCLF::Features::Particles
 			return snorm(x) | std::uint32_t(snorm(y)) << 16;
 		}
 
-		// The texture rect the TexCoordIndex vertex stage applies to a particle: IndexedTexCoord[index], the identity without subtextures.
 		void RectOf(const RE::NiParticlesData& a_data, std::uint32_t a_particle, float (&a_rect)[4])
 		{
 			const auto& p = a_data.GetParticlesRuntimeData();
@@ -183,10 +179,7 @@ namespace DCLF::Features::Particles
 			}
 		}
 
-		/**
-		 * @brief The engine's strip expansion (AE 77464): each particle's ring of points from its oldest, a strip of fewer than two drawing nothing.
-		 * Returns false when the strips past kMaxStripPoints were left out.
-		 */
+		/** @brief AE 77464: each particle's ring of points from its oldest. False when strips past kMaxStripPoints were left out. */
 		bool FillStrips(const RE::NiParticlesData& a_data, std::vector<float>& a_rows)
 		{
 			const auto* strips = At<const RE::StripData*>(&a_data, Engine::kStripDataStrips);
@@ -216,7 +209,7 @@ namespace DCLF::Features::Particles
 					const float colour[4]{ point.pointColor.red, point.pointColor.green, point.pointColor.blue, point.pointColor.alpha };
 					row[3] = std::bit_cast<float>(PackColour(p.color ? colour : white, 1.0f));
 					row[7] = rect[1] * u + rect[0];
-					// The vertex stage expands the normal as it does a mesh's unorm one, so the direction it shades with is the expanded one's.
+					// The vertex stage expands the normal as a mesh's unorm one, so it is packed for the expanded direction.
 					for (int ribbon = 0; ribbon < 2; ++ribbon) {
 						const auto& side = point.tangentSideVectors[ribbon];
 						row[11 + ribbon * 4] = std::bit_cast<float>(PackDirection({ side.x * 2.0f - 1.0f, side.y * 2.0f - 1.0f, side.z * 2.0f - 1.0f }));
@@ -233,13 +226,12 @@ namespace DCLF::Features::Particles
 			return true;
 		}
 
-		/** @brief Notes a system whose snapshot leaves particles out, so that part of it is not drawn. */
+		/** @brief Part of the system is not drawn. */
 		void NoteCut(const RE::NiParticleSystem& a_system, std::string_view a_reason)
 		{
 			NoteDropped("particles", a_reason, a_system.name.c_str() ? a_system.name.c_str() : "");
 		}
 
-		/** @brief A system's state as a snapshot slot holds it, read now. */
 		void FillSlot(const RE::NiParticleSystem& a_system, ParticleSnapshots::Record::Slot& a_slot)
 		{
 			const auto& system = static_cast<const RE::NiParticles&>(a_system);
@@ -342,7 +334,6 @@ namespace DCLF::Features::Particles
 		if (std::exchange(installed, true))
 			return;
 		moveWriter = a_context.ReserveMoveWriter("particle update");
-		// The thunks call what the slots held first, so another plugin's hook there is chained.
 		const auto note = [](const char* a_class, const REL::VariantID& a_vtable) {
 			const auto* slots = reinterpret_cast<const std::uintptr_t*>(a_vtable.address());
 			if (slots[kUpdateDownwardSlot] != REL::Offset(kUpdateDownward).address())
@@ -353,7 +344,6 @@ namespace DCLF::Features::Particles
 		note("NiParticleSystem", RE::VTABLE_NiParticleSystem[0]);
 		stl::write_vfunc<kUpdateDownwardSlot, UpdateHook<kUpdateDownwardSlot, false>>(RE::VTABLE_NiParticleSystem[0]);
 		stl::write_vfunc<kUpdateSelectedSlot, UpdateHook<kUpdateSelectedSlot, false>>(RE::VTABLE_NiParticleSystem[0]);
-		// BSStripParticleSystem inherits both updates in a vtable of its own.
 		note("BSStripParticleSystem", RE::VTABLE_BSStripParticleSystem[0]);
 		stl::write_vfunc<kUpdateDownwardSlot, UpdateHook<kUpdateDownwardSlot, true>>(RE::VTABLE_BSStripParticleSystem[0]);
 		stl::write_vfunc<kUpdateSelectedSlot, UpdateHook<kUpdateSelectedSlot, true>>(RE::VTABLE_BSStripParticleSystem[0]);
@@ -365,7 +355,7 @@ namespace DCLF::Features::Particles
 		const FollowedRecords<Record>::Lookup lookup(records, &a_system);
 		if (Record* record = lookup.record) {
 			if (record->writing.exchange(true, std::memory_order_acquire)) {
-				// Another thread is writing it because the engine updated it twice at once. That capture stands.
+				// The engine updated it twice at once. The other capture stands.
 				contended.fetch_add(1, std::memory_order_relaxed);
 			} else if (const float time = a_system.GetParticleSystemRuntimeData().lastUpdate;
 				record->captured && time == record->capturedTime && std::memcmp(&a_system.world, &record->capturedWorld, sizeof(RE::NiTransform)) == 0) {
@@ -382,11 +372,11 @@ namespace DCLF::Features::Particles
 				record->handover.Publish();
 				record->writing.store(false, std::memory_order_release);
 				captures.fetch_add(1, std::memory_order_relaxed);
-				// The move event lets the scene pass's light path take the system only when it moves.
+				// So the scene pass's light path takes the system only when it moves.
 				if (Extensions::GeometryTypeOn(static_cast<std::uint8_t>(a_system.GetType().get()))) {
 					Extensions::PushReservedMove(moveWriter, &a_system, Api::MoveReach::ScenePass);
 				}
-				// The update moves the nearest BSOrderedNode's bound, which the blended leaves beside it sort by. Fires and waterfalls rely on this.
+				// The update moves the nearest BSOrderedNode's bound, by which the blended leaves beside it sort. Fires and waterfalls rely on this.
 				static const REL::Relocation<const RE::NiRTTI*> orderedRtti{ RE::BSOrderedNode::Ni_RTTI };
 				for (const auto* node = a_system.parent; node; node = node->parent)
 					if (node->GetRTTI() == orderedRtti.get()) {
@@ -395,8 +385,7 @@ namespace DCLF::Features::Particles
 					}
 			}
 		}
-		// The simulation publication's scene family: the bounds above the system. Also of one that nobody follows: it isn't drawn yet, or not
-		// in view, and the bound this update wrote decides whether it is.
+		// Also for one nobody follows: it may not be drawn or in view yet, and the bound this update wrote decides whether it is.
 		ScenePublish::NoteParticleSystem(&a_system);
 	}
 
@@ -410,10 +399,7 @@ namespace DCLF::Features::Particles
 		using Slot = ParticleSnapshots::Record::Slot;
 		using Particle = ParticleSnapshots::Record::Particle;
 
-		/**
-		 * @brief The camera in a system's model space and its quads' axes.
-		 * For aligned quads the axes and aspect carry over from one particle to the next, in draw order.
-		 */
+		/** @brief For aligned quads the axes and aspect carry over from one particle to the next, in draw order. */
 		struct QuadFrame
 		{
 			float up[3], right[3];
@@ -522,7 +508,7 @@ namespace DCLF::Features::Particles
 			}
 		}
 
-		// Corners are relative to the model bound's centre, which the placement's translation carries. The packed colour is w's bits.
+		// Corners are relative to the model bound's centre, which the placement carries.
 		void WriteQuad(const Slot& a_slot, const Particle& a_particle, const float (&a_x)[3], const float (&a_y)[3], float a_colour, float* a_out)
 		{
 			const auto& p = a_particle.position;
@@ -536,7 +522,7 @@ namespace DCLF::Features::Particles
 			std::copy_n(a_particle.rect, 4, a_out + 16);
 		}
 
-		// The model bound's centre is folded into the translation, as BSEffectShader::SetupGeometry does for particles (AE 107527).
+		// The bound's centre goes into the translation, as BSEffectShader::SetupGeometry does for particles (AE 107527).
 		void PlacementOf(const Slot& a_slot, ParticleSnapshots::Expanded& a_out)
 		{
 			const auto& r = a_slot.world.rotate.entry;
@@ -553,7 +539,7 @@ namespace DCLF::Features::Particles
 			a_out.worldSpace = a_slot.worldSpace;
 		}
 
-		/** @brief Expands a_slot faced to a_camera into a_rows, back to front. True for aligned quads. */
+		/** @brief True for aligned quads. */
 		bool ExpandSlot(const Slot& a_slot, std::vector<std::uint16_t>& a_order, std::vector<float>& a_depth, const ParticleSnapshots::Camera& a_camera,
 			std::uint32_t a_quads, float* a_rows, ParticleSnapshots::Expanded& a_out)
 		{
@@ -642,10 +628,9 @@ namespace DCLF::Features::Particles
 			std::fill_n(a_rows, std::size_t(live) * kRowsPerParticle * 4, 0.0f);
 			return 0;
 		}
-		// The order and depth scratch are the expanding thread's: renders expand on DCLF's pool.
 		thread_local std::vector<std::uint16_t> order;
 		thread_local std::vector<float> depth;
-		// ExpandSlot zeroes the quads from the snapshot's count up to the count it is given: only those that held quads before.
+		// Zeroes only the quads that held some before.
 		const std::uint32_t count = std::min<std::uint32_t>(static_cast<std::uint32_t>(slot->particles.size()), a_quads);
 		Expanded out;
 		const bool alignedQuads = ExpandSlot(*slot, order, depth, a_camera, std::max(count, live), a_rows, out);

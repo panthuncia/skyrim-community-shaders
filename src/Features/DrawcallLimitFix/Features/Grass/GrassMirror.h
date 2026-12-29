@@ -1,8 +1,7 @@
 #pragma once
 
-// The render thread's mirror of the engine's grass shapes. The capture sink pushes events from any thread, the frame drains them,
-// and the depth commit uploads what changed into the GPU tables (GrassTables.cpp).
-// Shapes live in slots, their instances in ranges of one flat table.
+// The capture sink pushes events from any thread, the render thread drains them, and the depth commit uploads what changed into the GPU
+// tables (GrassTables.cpp). Shapes live in slots, their instances in ranges of one flat table.
 
 #include <array>
 #include <atomic>
@@ -24,7 +23,6 @@ struct ID3D11Buffer;
 
 namespace DCLF::Features::Grass
 {
-	/** @brief A grass shape's renderer mesh, or a Grass Optimizations LOD mesh. */
 	struct MeshSource
 	{
 		const void* key = nullptr;                               // the BSGraphics::TriShape, or the LOD mesh entry
@@ -36,7 +34,7 @@ namespace DCLF::Features::Grass
 		bool pinBase = true;
 	};
 
-	/** @brief Everything that must match for shapes to share one bucket. Wind direction matches Grass Optimizations' draw key. */
+	/** @brief Shapes with equal keys share a bucket. */
 	struct BucketKey
 	{
 		const void* mesh = nullptr;
@@ -58,7 +56,7 @@ namespace DCLF::Features::Grass
 		std::uint64_t operator()(const BucketKey& a_key) const noexcept;
 	};
 
-	/** @brief A bucket's material, of its full mesh. The textures stay referenced while the bucket lives. */
+	/** @brief The textures stay referenced while the bucket lives. */
 	struct BucketSource
 	{
 		RE::NiPointer<RE::NiSourceTexture> diffuse, normal, rmaos, features0, features1, emissive, displacement;
@@ -72,16 +70,14 @@ namespace DCLF::Features::Grass
 		float displacementScale = 0.0f;
 	};
 
-	/** @brief The textures a tier's mesh is drawn with. The bucket's source holds them, or its LOD record (Bucket::lodMesh). Null for a map there is none of. */
+	/** @brief Null for a missing map. The bucket's source or its LOD record (Bucket::lodMesh) holds them. */
 	struct TierTextures
 	{
 		const RE::NiSourceTexture *diffuse = nullptr, *normal = nullptr, *rmaos = nullptr, *features0 = nullptr, *features1 = nullptr, *emissive = nullptr,
 								  *displacement = nullptr;
 	};
 
-	/**
-	 * @brief One capture event. Remove fires for every BSMultiStreamInstanceTriShape destroyed, grass or not.
-	 */
+	/** @brief Remove fires for every BSMultiStreamInstanceTriShape destroyed, grass or not. */
 	struct Event
 	{
 		enum class Kind : std::uint8_t
@@ -91,7 +87,7 @@ namespace DCLF::Features::Grass
 			Remove
 		};
 		Kind kind = Kind::Add;
-		const void* shape = nullptr;  // a key only, never dereferenced. The shape may be dead.
+		const void* shape = nullptr;  // a key only: the shape may be dead
 		std::uint32_t group = 0;      // unused by Remove
 		void* lodMesh = nullptr;      // GrassMeshLibrary::RegisteredMesh, null until LoadGrassType names it
 		std::vector<GrassInstances::Instance> instances;
@@ -101,22 +97,20 @@ namespace DCLF::Features::Grass
 		MeshSource mesh;
 	};
 
-	/** @brief Pushed from any thread by GrassShared's capture sink, drained on the render thread. */
 	inline RenderGraph::Frame::EventQueue<Event> events;
 
-	/** @brief One group of a shape, which takes one shape slot. The engine adds and removes groups per cell. */
+	/** @brief One group of a shape. The engine adds and removes groups per cell. */
 	struct Group
 	{
 		std::vector<GrassInstances::Instance> instances;
-		std::uint32_t bucket = 0;  // bucket slot
-		std::uint32_t first = 0;   // start of its range in the instance table
+		std::uint32_t bucket = 0;
+		std::uint32_t first = 0;  // in the instance table
 		GrassInstances::ShapeRow row;
 	};
 
-	/** @brief A mirrored shape's groups: the shape slot by the engine's group index. */
+	/** @brief The shape slot by the engine's group index. */
 	using Shape = ankerl::unordered_dense::map<std::uint32_t, std::uint32_t>;
 
-	/** @brief A mesh shared by buckets. */
 	struct Mesh
 	{
 		std::uint32_t slot = 0;
@@ -128,7 +122,6 @@ namespace DCLF::Features::Grass
 		bool resolved = false, failed = false;
 	};
 
-	/** @brief A bucket of shapes drawn alike. The depth commit resolves its texture and sampler bindings into the rows. */
 	struct Bucket
 	{
 		BucketKey key;
@@ -141,12 +134,12 @@ namespace DCLF::Features::Grass
 		{
 			TierTextures textures;
 			OwnedRow<GrassInstances::TextureRow> row;
-			bool drawable = false;  // the row was bound once, and names textures it holds
+			bool drawable = false;  // was bound once, so the row names textures it holds
 			bool bound = false;     // the row names the textures' current windows
 			bool reported = false;  // a texture it cannot have was reported
 		};
 		std::array<Tier, GrassInstances::kTiers> tiers;
-		// Shared with Grass Optimizations. The bucket holds the record's activeBuckets while it lives.
+		// The bucket holds the record's activeBuckets while it lives.
 		void* lodMesh = nullptr;
 		bool lodPending = false;
 		OwnedRow<GrassInstances::BucketRow> row;
@@ -159,26 +152,19 @@ namespace DCLF::Features::Grass
 		std::uint64_t adds = 0, removes = 0, groupRemoves = 0;
 	};
 
-	/**
-	 * @brief The render thread's mirror of every captured grass shape, laid out in slots for the GPU tables.
-	 *
-	 * The capture pushes under one lock, so the events come in the order of the shapes' lives.
-	 *
-	 * When any bucket's instance total changes, every bucket's visible bases are laid out again and every bucket row is resent.
-	 */
+	/** @brief When any bucket's instance total changes, every bucket's visible bases are laid out again and every bucket row is resent. */
 	class Mirror
 	{
 	public:
 		using Shapes = ankerl::unordered_dense::map<const void*, Shape>;
-		using Buckets = std::vector<Bucket>;  // by bucket slot
+		using Buckets = std::vector<Bucket>;  // by slot
 
-		/** @brief Applies the queued events. a_fadeClock is the frame's spawn fade clock (TakenFadeClock), which new spawns start at. */
+		/** @brief a_fadeClock is the frame's spawn fade clock (TakenFadeClock), which new spawns start at. */
 		void Drain(float a_fadeClock);
 		std::size_t Size() const { return shapes.size(); }
 		std::uint64_t InstanceCount() const { return instanceCount; }
 		std::size_t BucketCount() const { return bucketIndex.size(); }
 		std::size_t MeshCount() const { return meshes.size(); }
-		/** @brief Summed engine frame time for the spawn fade, like Grass Optimizations' timeAccum. */
 		float FadeClock() const { return fadeClock; }
 		Stats TakeStats() { return std::exchange(stats, {}); }
 		struct Readiness
@@ -187,21 +173,18 @@ namespace DCLF::Features::Grass
 		};
 		Readiness ReadinessOf() const;
 
-		/** @brief High-water marks, which the GPU tables must hold. */
+		/** @brief High-water marks. */
 		std::uint32_t InstanceSlots() const { return instanceSlots; }
 		std::uint32_t ShapeSlots() const { return static_cast<std::uint32_t>(slotShapes.size()); }
 		std::uint32_t BucketSlots() const { return static_cast<std::uint32_t>(buckets.size()); }
 		/** @brief Any thread. Whether the last drain left bucket slots. */
 		bool HasBuckets() const { return hasBuckets.load(std::memory_order_acquire); }
 		std::uint32_t MeshSlots() const { return static_cast<std::uint32_t>(meshSlots.size()); }
-		/**
-		 * @brief The index arena's used length in indices, the length that would also hold the meshes waiting for room in it, and their
-		 * count. A waiting mesh is drawn by no tier until the arena has grown.
-		 */
+		/** @brief The length that would also hold the meshes waiting for room in the arena, and their count. No tier draws a waiting mesh. */
 		std::uint32_t IndexArenaEnd() const { return indexEnd; }
 		std::uint32_t IndexArenaWanted() const;
 		std::uint32_t IndexArenaMisses() const { return static_cast<std::uint32_t>(arenaWaiting.size()); }
-		/** @brief Resend everything, for a new table backing. */
+		/** @brief For a new table backing. */
 		void MarkAllChanged();
 
 		struct Changes
@@ -210,28 +193,21 @@ namespace DCLF::Features::Grass
 			std::vector<std::pair<std::uint32_t, std::uint32_t>> freedRanges;  // instance ranges whose owners become ~0u
 		};
 		/**
-		 * @brief Leases new meshes first and gives them their index ranges. A mesh without either draws nothing, and its tier names
-		 * kNoMesh. One that only lacks room in the index arena, which holds a_arenaIndices, is tried again when the arena has grown
-		 * (IndexArenaWanted) or another mesh gives its range back.
+		 * @brief A mesh without a lease or an index range draws nothing, and its tier names kNoMesh. One that only lacks room is tried again when
+		 * the arena has grown or another mesh gives its range back.
 		 */
 		void TakeChanges(Changes& a_changes, std::uint32_t a_arenaIndices);
 		const GrassInstances::ShapeRow& SlotRow(std::uint32_t a_slot) const;
 		const std::vector<GrassInstances::Instance>* SlotInstances(std::uint32_t a_slot) const;
 		const GrassInstances::MeshRow& MeshSlotRow(std::uint32_t a_slot) const;
-		/** @brief The slot's mesh, or null when it is free. */
-		const Mesh* MeshIn(std::uint32_t a_slot) const;
 		/** @brief Null when the slot is free. */
+		const Mesh* MeshIn(std::uint32_t a_slot) const;
 		Bucket* SlotBucket(std::uint32_t a_slot);
-		/** @brief Resend a bucket row at the next commit. */
 		void MarkBucket(std::uint32_t a_slot);
 		/** @brief Leases no table names any more. The next execution holds them until it retires. */
 		std::vector<std::shared_ptr<const void>> TakeRetired() { return std::exchange(retired, {}); }
-		/** @brief The leases waiting for TakeRetired, for the holder table. */
 		std::size_t RetiredCount() const { return retired.size(); }
-		/**
-		 * @brief Leases meshes whose buffers moved again and marks their rows changed. Once per commit, before TakeRetired and
-		 * TakeChanges, also when the tables do not fit, since the registry's log of moves does not wait.
-		 */
+		/** @brief Marks the rows of meshes whose buffers moved. Before TakeRetired and TakeChanges at every commit: the log of moves does not wait. */
 		void FollowMoves();
 
 	private:
@@ -250,10 +226,9 @@ namespace DCLF::Features::Grass
 		const void* AddMeshUser(MeshSource&& a_source);
 		void RemoveMeshUser(const void* a_key);
 		void LayOutVisible();
-		/** @brief Whether the mesh is settled now: it draws, or never will. Otherwise it waits, in a_pending or for the index arena. */
+		/** @brief False while it waits, in a_pending or for the index arena. */
 		bool ResolveMesh(std::uint32_t a_slot, Mesh& a_mesh, std::vector<std::uint32_t>& a_pending);
 		void ReturnIndices(Mesh& a_mesh);
-		/** @brief The next TakeChanges tries every mesh that waits for room again. */
 		void RetryArenaWaiting();
 
 		Shapes shapes;
@@ -269,12 +244,12 @@ namespace DCLF::Features::Grass
 		ankerl::unordered_dense::map<const void*, Mesh> meshes;
 		std::vector<const void*> meshSlots;
 		std::vector<std::uint32_t> freeMeshSlots, changedMeshes;
-		// The index arena. A mesh's range stays where it is while the mesh lives, and is free again with its slot. GrassIndicesCS
-		// writes every mesh's range again each frame before the draws, so a range can change owners between two commits.
+		// A mesh's range stays where it is while the mesh lives. GrassIndicesCS writes every range again each frame before the draws, so a range
+		// can change owners between two commits.
 		std::map<std::uint32_t, std::uint32_t> freeIndices;  // first to count, coalesced
 		std::uint32_t indexEnd = 0;
 		std::uint32_t arenaIndices = 0;           // what the arena of the last TakeChanges held
-		std::vector<std::uint32_t> arenaWaiting;  // slots of meshes that found no room
+		std::vector<std::uint32_t> arenaWaiting;  // slots
 		std::uint32_t instanceSlots = 0;
 		std::uint64_t instanceCount = 0;
 		std::map<std::uint32_t, std::uint32_t> freeRanges;  // first to count, coalesced
@@ -287,6 +262,6 @@ namespace DCLF::Features::Grass
 		Stats stats;
 	};
 
-	/** @brief Drained every frame, whether grass is DCLF's or not. */
+	/** @brief Drained every frame, also while grass isn't drawn. */
 	Mirror& RenderMirror();
 }
