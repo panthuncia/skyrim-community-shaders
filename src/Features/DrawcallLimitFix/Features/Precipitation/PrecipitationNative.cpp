@@ -292,10 +292,9 @@ namespace DCLF::Features::Precipitation
 			a_out.vsTechnique[0][3] = 1.0f;
 			// The view-projection has no world, since the cube is camera-relative. The rows not set here are zero.
 			auto& g = a_out.vsGeometry;
-			std::memset(g, 0, sizeof(g));
 			std::memcpy(&g[kRowViewProj][0], a_frame.viewProj, sizeof(a_frame.viewProj));
 			std::memcpy(&g[kRowOcclusion][0], a_frame.occlusionValid ? a_frame.occlusion.data() : a_fall.occlusionProjection.data(), 16 * sizeof(float));
-			const auto& offset = a_fall.instanceOffsets[(std::min)(a_layer, kMaxLayers - 1)];
+			const auto& offset = a_fall.instanceOffsets[a_layer];
 			g[kRowVars0][0] = (a_fall.compositeOffset.x - a_fall.cameraOffset.x) + offset.x;
 			g[kRowVars0][1] = (a_fall.compositeOffset.y - a_fall.cameraOffset.y) + offset.y;
 			g[kRowVars0][2] = (a_fall.compositeOffset.z - a_fall.cameraOffset.z) + offset.z;
@@ -312,7 +311,6 @@ namespace DCLF::Features::Precipitation
 				g[kRowVelocity][2] = a_fall.frameVelocity.z;
 			}
 			// PS b2: ColorScale and TextureSize.
-			std::memset(a_out.psGeometry, 0, sizeof(a_out.psGeometry));
 			a_out.psGeometry[0][0] = a_vParams;
 			a_out.psGeometry[1][0] = kOcclusionMapSize;
 			a_out.psGeometry[1][1] = a_frame.inverseWidth;
@@ -333,8 +331,8 @@ namespace DCLF::Features::Precipitation
 		const char* ReadFrame(Frame& a_frame)
 		{
 			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			if (!renderer || !globals::state)
-				return "no renderer or CS state";
+			if (!renderer)
+				return "no renderer";
 			for (std::size_t i = 0; i < kTargets.size(); ++i)
 				if (!(a_frame.colourFormats[i] = Family::ColourFormat(kTargets[i])))
 					return "a colour target with no format";
@@ -358,8 +356,7 @@ namespace DCLF::Features::Precipitation
 			a_frame.underwater = WorldPass::Underwater() == kUnderwaterCamera;
 			if (globals::features::lightLimitFix.loaded)
 				std::memcpy(a_frame.strictLights.data(), &globals::features::lightLimitFix.strictLightData, a_frame.strictLights.size());
-			if (globals::deferred)
-				globals::deferred->GetDirectionalShadowLightData(a_frame.directionalShadow);
+			globals::deferred->GetDirectionalShadowLightData(a_frame.directionalShadow);
 			static_assert(sizeof(a_frame.directionalShadow) == Family::LitHeaders::kDirectionalShadowBytes, "t98's record");
 			return nullptr;
 		}
@@ -447,21 +444,21 @@ namespace DCLF::Features::Precipitation
 			return;
 		}
 		auto run = std::make_shared<Run>();
-		if (!ResolveRunHeaders(*run)) {
-			PrecipitationDraws::Keep(std::move(run->owners));
-			return;
-		}
 		const auto readPhysSky = [](std::string_view a_id, std::uint32_t& a_index, std::string& a_why) {
 			const auto result = PrecipitationDraws::ReadPublished(a_id, a_index);
 			a_why = Family::ReasonOf(result);
 			return result == Family::InputResult::Graph;
 		};
-		if (std::string why; !Integrations::PhysicalSky::ResolveLatchedHandles(frame.physSky, run->owners, readPhysSky, why, false, true)) {
-			NativeRefusals().Report("a run's Physical Sky resources", why);
-			PrecipitationDraws::Keep(std::move(run->owners));
-			return;
-		}
-		if (!ResolveRaindrops(frame, run->owners)) {
+		const auto resolve = [&] {
+			if (!ResolveRunHeaders(*run))
+				return false;
+			if (std::string why; !Integrations::PhysicalSky::ResolveLatchedHandles(frame.physSky, run->owners, readPhysSky, why, false, true)) {
+				NativeRefusals().Report("a run's Physical Sky resources", why);
+				return false;
+			}
+			return ResolveRaindrops(frame, run->owners);
+		};
+		if (!resolve()) {
 			PrecipitationDraws::Keep(std::move(run->owners));
 			return;
 		}
@@ -479,16 +476,11 @@ namespace DCLF::Features::Precipitation
 			for (std::uint32_t layer = 0; layer < fall.layers; ++layer) {
 				const std::uint32_t copies = &taken == densest && layer == 0 && frame.rain.enable ? globals::features::realRain.GetDropCopies() : 1u;
 				Draw draw{};
-				Family::Owners owners;
 				std::string why;
-				if (const auto built = BuildDraw(fall, layer, copies, *captured, frame, draw, owners, why); built != Family::PassResult::Drawn) {
+				if (const auto built = BuildDraw(fall, layer, copies, *captured, frame, draw, run->owners, why); built != Family::PassResult::Drawn) {
 					NativeRefusals().Report(built, std::format("technique {}", fall.technique), why);
-					PrecipitationDraws::Keep(std::move(owners));
 					continue;
 				}
-				for (auto& owner : owners)
-					if (owner)
-						run->owners.push_back(std::move(owner));
 				run->draws.push_back(std::move(draw));
 				rainDrawn |= &taken == densest;
 			}
