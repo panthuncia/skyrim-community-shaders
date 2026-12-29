@@ -56,43 +56,29 @@ namespace
 		}
 	}
 
-	struct Technique
-	{
-		Flag flag;
-		Layout reads;
-	};
-
 	/**
 	 * @brief The flag that selects a technique and what BSLightingShader::SetupMaterial reads for it behind the base class.
 	 *
 	 * Landscape techniques are the game's own to set. The snow sparkle also reads past a Default material, but only numbers:
 	 * the game's glaciers are made that way, and without the flags they would lose their snow.
 	 */
-	std::optional<Technique> TechniqueOf(std::uint32_t a_technique)
+	struct Technique
 	{
-		switch (static_cast<Feature>(a_technique)) {
-		case Feature::kEnvironmentMap:
-			return Technique{ Flag::kEnvMap, { 0xb4, kA0 | kA8 } };
-		case Feature::kGlowMap:
-			return Technique{ Flag::kGlowMap, { 0xa8, kA0 } };
-		case Feature::kParallax:
-			return Technique{ Flag::kParallax, { 0xa8, kA0 } };
-		case Feature::kFaceGen:
-			return Technique{ Flag::kFace, { 0xb8, kA0 | kA8 | kB0 } };
-		case Feature::kFaceGenRGBTint:
-			return Technique{ Flag::kFaceGenRGBTint, { 0xac, 0 } };
-		case Feature::kHairTint:
-			return Technique{ Flag::kHairTint, { 0xac, 0 } };
-		case Feature::kParallaxOcc:
-			return Technique{ Flag::kParallaxOcclusion, { 0xb0, kA0 } };
-		case Feature::kMultilayerParallax:
-			return Technique{ Flag::kMultiLayerParallax, { 0xcc, kA0 | kA8 | kB0 } };
-		case Feature::kEye:
-			return Technique{ Flag::kEyeReflect, { 0xcc, kA0 | kA8 } };
-		default:
-			return std::nullopt;
-		}
-	}
+		Feature feature;
+		Flag flag;
+		Layout reads;
+	};
+	constexpr Technique kTechniques[]{
+		{ Feature::kEnvironmentMap, Flag::kEnvMap, { 0xb4, kA0 | kA8 } },
+		{ Feature::kGlowMap, Flag::kGlowMap, { 0xa8, kA0 } },
+		{ Feature::kParallax, Flag::kParallax, { 0xa8, kA0 } },
+		{ Feature::kFaceGen, Flag::kFace, { 0xb8, kA0 | kA8 | kB0 } },
+		{ Feature::kFaceGenRGBTint, Flag::kFaceGenRGBTint, { 0xac, 0 } },
+		{ Feature::kHairTint, Flag::kHairTint, { 0xac, 0 } },
+		{ Feature::kParallaxOcc, Flag::kParallaxOcclusion, { 0xb0, kA0 } },
+		{ Feature::kMultilayerParallax, Flag::kMultiLayerParallax, { 0xcc, kA0 | kA8 | kB0 } },
+		{ Feature::kEye, Flag::kEyeReflect, { 0xcc, kA0 | kA8 } },
+	};
 
 	/** @brief Logs a mesh once, however often it is loaded. */
 	void Report(const RE::BSLightingShaderProperty& a_property, const RE::NiStream& a_stream, Flag a_flag)
@@ -129,8 +115,10 @@ void ShaderTypeFlagFix::BSLightingShaderProperty_LinkObject::thunk(RE::BSLightin
 		return;
 
 	// Clearing one flag can uncover the next technique in the engine's order.
-	while (const auto technique = TechniqueOf(DrawcallLimitFix::SelectLightingTechnique(a_property->flags.underlying()))) {
-		if (layout->Holds(technique->reads))
+	while (true) {
+		const auto selected = static_cast<Feature>(DrawcallLimitFix::SelectLightingTechnique(a_property->flags.underlying()));
+		const auto* technique = std::ranges::find(kTechniques, selected, &Technique::feature);
+		if (technique == std::end(kTechniques) || layout->Holds(technique->reads))
 			break;
 		a_property->flags.reset(technique->flag);
 		Report(*a_property, a_stream, technique->flag);
