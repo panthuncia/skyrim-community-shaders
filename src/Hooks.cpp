@@ -157,10 +157,8 @@ struct BSShader_LoadShaders
 
 		auto state = globals::state;
 		auto shaderCache = globals::shaderCache;
-		// The engine draw families' ORG stages for every descriptor the engine loaded, in CS's lookup form, whatever CS's own precompile
-		// below does (with background compilation it compiles nothing here): the sky, water, screen blood and shadow mask programs exist
-		// before their first draw (DrawcallLimitFix::PrecompileFamilyStages).
-		// DCLF's Lighting and Utility stages too, when CS's own precompile below makes no compile task to hand them over.
+		// The sky, water, screen blood and shadow mask programs must exist before their first draw, also with background compilation.
+		// DCLF's Lighting and Utility stages are queued here only when the precompile below makes no compile tasks for them.
 		const bool csPrecompiles = shaderCache->IsDiskCache() && !shaderCache->backgroundCompilation;
 		for (const auto& entry : shader->vertexShaders) {
 			auto vertexDescriptor = entry->id;
@@ -182,7 +180,7 @@ struct BSShader_LoadShaders
 					DrawcallLimitFix::QueueProgramStages(*shader, true, pixelDescriptor);
 			}
 		}
-		// The shadow, occlusion and refraction techniques DCLF composes, which the engine never loads (ShaderPrograms::PrecompileDerivedStages).
+		// The shadow, occlusion and refraction techniques DCLF composes, which the engine never loads.
 		if (shader->shaderType.get() == RE::BSShader::Type::Utility)
 			DrawcallLimitFix::PrecompileDerivedStages(*shader);
 		if (csPrecompiles || shaderCache->IsDump()) {
@@ -362,15 +360,10 @@ struct IDXGISwapChain_Present
 		return retval;
 	}
 
-	/**
-	* @brief The render side's frame end: the UI stage, DCLF's frame end, the present, the seal, pacing, metrics, the features' Reset,
-	* the test runner's shots and exit. It reads only the adopted snapshot, CS's frame and render-owned state (the live-read
-	* detector's Half::FrameEnd scope), so the render thread can call it. On the thread that presents.
-	*/
+	/** @brief The render side's frame end, on the thread that presents. It reads only the adopted snapshot, CS's frame and render-owned state. */
 	static HRESULT RenderFrameEnd(IDXGISwapChain* This, UINT SyncInterval, UINT Flags)
 	{
-		// The engine lock's 1/61 s, held here from one Present to the next while bLockFramerate is CS's to hold (no Reflex), so the
-		// work below counts toward the interval. The engine's own wait ended where this one sits.
+		// The engine lock's 1/61 s, while bLockFramerate is CS's to hold (no Reflex). Waiting here counts the work below toward the interval.
 		if (const auto waited = ExternalLimits::WaitAtPresent(); waited.count() > 0)
 			FrameTiming::AddWaitMs(std::chrono::duration<double, std::milli>(waited).count());
 		RenderGraph::Engine::Native::RenderThread::NotePresentEntered();
@@ -383,8 +376,7 @@ struct IDXGISwapChain_Present
 		const Snapshot::EngineReads::RenderHalfScope half(Snapshot::EngineReads::Half::FrameEnd);
 #ifdef TRACY_ENABLE
 		{
-			// Instrumentation: the render thread's CPU time over the last Present-to-Present period (its thread cycles at the TSC's
-			// rate against the wall clock), plotted for Tracy. Less than the period means the thread slept or waited in it.
+			// The render thread's CPU time since the last Present, for Tracy. Less than the period means the thread slept or waited.
 			static ULONG64 lastCycles = 0;
 			static std::uint64_t lastTsc = 0;
 			static LARGE_INTEGER lastQpc{};
@@ -431,9 +423,7 @@ struct IDXGISwapChain_Present
 
 		FrameAnchors::Run(FrameAnchors::Anchor::Present);
 
-		// The frame's end, once a frame, after the UI stage's commit (in the present below; after the chain when it did not present): what
-		// DCLF does before the present (its features' Reset, EndFrame, runs after it), then the render graph's service point
-		// (RenderGraphRuntime::ServiceFrameEnd).
+		// Once a frame, after the UI stage's commit: in the present below, or after the chain when it did not present.
 		auto& presenter = FrameGen::NativePresenter::Get();
 		bool frameEndQueued = false;
 		const auto queueFrameEnd = [&] {
@@ -448,26 +438,20 @@ struct IDXGISwapChain_Present
 		// The frame's end, then a_present. HDR Display's deferred composite runs it at its own present, after HDR output.
 		const auto frameEnd = [&](IDXGISwapChain* sc, UINT si, UINT f, const PresentFn& a_present) -> HRESULT {
 			ZoneScopedN("CS.Present.NativeWait");
-			// The UI stage's commit point: just before the present. The capture point comes first, so a screenshot is a pass of the
-			// stage (its Capture step, after the overlay).
+			// Before the UI stage commits, so a screenshot is a pass of the stage, after the overlay.
 			globals::features::screenshotFeature.ProcessCaptureRequest();
 			(void)FrameAnchors::TapPoint(RenderGraph::Frame::SegmentId::Ui);
-			// The UI stage commits before the present (BeforeGpuWork).
 			FrameAnchors::BeforeGpuWork("the present");
 			queueFrameEnd();
-			// The frame's epochs still on the submission thread reach the queue before the present. A loading screen's thread
-			// presenting without owning rendering drains too: it copies what the owner's epochs draw.
-			// The render owner's present is an entry on the submission thread's queue, after the frame's epochs, so it does not drain
-			// (Native's QueuePresent).
+			// The frame's epochs must reach the queue before the present. The render owner's present is itself queued on the submission
+			// thread, after them. A loading screen's thread that presents without owning rendering drains: it copies what they draw.
 			const bool holdsPresent = globals::features::drawcallLimitFix.loaded && DrawcallLimitFix::PresentsHeld() &&
 			                          !globals::features::upscaling.IsFrameGenerationActive();
-			// The present stays queued with frame generation on: the swap chain's layer presents on the submission thread.
 			const bool queuedPresent = !holdsPresent && RenderGraphRuntime::Get().QueuesPresent();
 			if (!queuedPresent)
 				RenderGraphRuntime::Get().DrainSubmissions("the present", true);
-			// A load without a loading menu (or a re-entry), held until Drawcall Limit Fix draws its objects: the previous frame
-			// stays on screen. The frame's work is sent on as a present would send it. Not with frame generation, which presents
-			// itself.
+			// A load without a loading menu: the previous frame stays on screen until Drawcall Limit Fix draws the new objects.
+			// Not with frame generation, which presents itself.
 			if (holdsPresent) {
 				presenter.HoldPresent();
 				// Other plugins go on drawing into their own textures.
@@ -476,11 +460,9 @@ struct IDXGISwapChain_Present
 				RenderGraph::Engine::Native::FreeSlice::AfterPresent(!RenderGraph::Engine::Native::RenderThread::InRoutedRender());
 				return S_OK;
 			}
-			// Other plugins' overlays (ImGui menus drawn on the engine's context), composed into a texture that CS's ImGui frame draws from
-			// the next frame on.
+			// Other plugins' overlays, composed into a texture that CS's ImGui frame draws from the next frame on.
 			RenderGraph::Engine::Tripwire::ForeignDraws::ComposeNative();
 			RenderGraph::Engine::Tripwire::ForeignDraws::ServePresentedShot();
-			// The present is queued: the submission thread makes and stamps it (FrameTiming).
 			const auto presented = a_present(sc, si, f);
 			// Queued driver frees. A present the render thread did not make (a menu's, a loading screen's) frees some here.
 			RenderGraph::Engine::Native::FreeSlice::AfterPresent(!RenderGraph::Engine::Native::RenderThread::InRoutedRender());
@@ -526,9 +508,7 @@ struct IDXGISwapChain_Present
 		RenderGraph::Engine::Constants::EndFrame();
 		RenderGraph::Engine::Buffers::EndFrame();
 
-		// Collect the overlay's frame metrics here rather than from its draw path, so hiding the
-		// overlay does not stop measurement and then feed the whole hidden interval back as a
-		// single frame. Cheap, and self-limiting to once per game frame.
+		// Not in the overlay's draw path: hiding the overlay would later count the whole hidden time as one frame.
 		{
 			ZoneScopedN("CS.Present.Metrics");
 			globals::features::performanceOverlay.UpdateMetrics();
@@ -540,8 +520,6 @@ struct IDXGISwapChain_Present
 			FrameTiming::RegisterThread(FrameTiming::Thread::Render);
 			globals::state->Reset();
 		}
-		// The test runner's render side: the render frame count, the live-image shots, the exit. Not a feature's: it runs with every
-		// feature off.
 		Testing::OnFrameEnd();
 		StallProbe::OnPresent();
 
@@ -753,11 +731,8 @@ static bool HasMouseWheelEvent(const RE::InputEvent* a_event)
 }
 
 /**
- * @brief The engine's buffered DirectInput read (SE 67376, AE 68678): Acquire, Poll, then GetDeviceData into the device's record
- * buffer, with the record count in and out. When GetDeviceData fails, DirectInput leaves the count as it came in: a device that
- * lost its acquisition after Acquire returned (the window losing the foreground between the two, DIERR_NOTACQUIRED or
- * DIERR_INPUTLOST) hands back the full buffer size. The device polls (the keyboard's is AE 68782) then read that many records from
- * a buffer holding old or never-written bytes, and index their key arrays with the garbage scan codes. A failed read reads nothing.
+ * @brief The engine's buffered DirectInput read. When GetDeviceData fails, as when the window loses the foreground after Acquire, the
+ * count stays at the full buffer size, and the device polls index their key arrays with garbage scan codes. A failed read reads nothing.
  */
 struct DirectInput_ReadBuffered
 {
@@ -779,13 +754,12 @@ struct BSInputDeviceManager_PollInputDevices
 			auto& upscaling = globals::features::upscaling;
 			const auto pacing = upscaling.PublishedPacing();
 			const bool wantReflex = pacing.reflex;
-			// One limiter: the cap the engine's lock or SSE Display Tweaks would apply after the record is Reflex's too, in
-			// rendered frames. DLSS-G's limit is on the presented cadence (GetRenderedFrameRateLimit), so it is multiplied there.
+			// One limiter: Reflex also takes the cap of the engine's lock or SSE Display Tweaks. It is in rendered frames, and DLSS-G's
+			// limit is on presented ones, so it is multiplied there.
 			const double externalFpsLimit = ExternalLimits::RenderedFrameRateLimit() * pacing.externalLimitFactor;
 			const double renderedFpsLimit = ExternalLimits::Tighter(pacing.renderedLimit, externalFpsLimit);
-			// Reflex takes the cap even when its low-latency mode is off. The frame limiter is independent of the mode
-			// (sl_reflex.h: "it can even be used with mode == ReflexMode::eOff"), and it sleeps in the render loop before
-			// simulation. A limiter that waits after the present paces nothing, and a second one beside it causes spikes.
+			// Reflex limits the frame rate even with its low-latency mode off (sl_reflex.h). It sleeps before simulation; a limiter
+			// that waits after the present paces nothing, and a second one beside it causes spikes.
 			const uint32_t reflexLimitUs = renderedFpsLimit > 0.0 ?
 			                                   static_cast<uint32_t>(std::lround(1000000.0 / renderedFpsLimit)) :
 			                                   0u;
@@ -796,7 +770,6 @@ struct BSInputDeviceManager_PollInputDevices
 
 		FrameTiming::RegisterThread(FrameTiming::Thread::Main);
 
-		// The stall probe's latency chain: the devices were just read.
 		StallProbe::OnInputPoll();
 		Testing::PollInput testInput;
 
@@ -862,7 +835,6 @@ namespace Hooks
 
 			func();
 
-			// The engine's fields hold the native handles (a startup error names any that does not).
 			RenderGraph::Engine::Native::AfterInitD3D();
 
 			logger::info("Accessing render device information");
@@ -908,7 +880,7 @@ namespace Hooks
 			if (HardwareCursor::HandleMessage(a_hwnd, a_msg, a_wParam, a_lParam))
 				return TRUE;
 			auto menu = globals::menu;
-			// The display timeout does not count a controller as input: the screen stays on while the game has focus.
+			// Windows does not count a controller as input, so keep the screen on while the game has focus.
 			if (a_msg == WM_ACTIVATEAPP) {
 				(void)SetThreadExecutionState(a_wParam ? ES_CONTINUOUS | ES_DISPLAY_REQUIRED : ES_CONTINUOUS);
 				static const auto displayNotification = [&] {
@@ -979,9 +951,8 @@ namespace Hooks
 	};
 
 	/**
-	 * @brief The engine's WindowProc asking the renderer for a new client size (WM_SIZE, WM_WINDOWPOSCHANGED, WM_DPICHANGED; SE 35635
-	 * +0xA1, AE 36649 +0xA5). The engine's resize never runs. The game thread takes the window's client size and
-	 * writes what game code reads of it; the render side resizes CS's resources from the snapshot's event (RenderThread).
+	 * @brief The engine's WindowProc asking the renderer for a new client size. The engine's resize never runs: the game thread writes
+	 * the new size for game code, and the render side resizes CS's resources from the snapshot's event.
 	 */
 	struct WindowProc_RequestWindowResize
 	{
@@ -1018,8 +989,7 @@ namespace Hooks
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	// The engine makes kSNOW_SWAP with 8 bits. The SAO composite reads the scene from it, a copy of kMAIN, so it needs the range of a
-	// float format.
+	// The SAO composite reads the scene from kSNOW_SWAP, a copy of kMAIN. The engine makes it with 8 bits.
 	struct CreateRenderTarget_SnowSwap
 	{
 		static void thunk(RE::BSGraphics::Renderer* This, RE::RENDER_TARGETS::RENDER_TARGET a_target, RE::BSGraphics::RenderTargetProperties* a_properties)
@@ -1205,7 +1175,6 @@ namespace Hooks
 		stl::detour_thunk<BSShader_LoadShaders>(REL::RelocationID(101339, 108326));
 		NativeHooks::Reached<BSShader_LoadShaders>();
 
-		// The engine-on-graph subsystems' game hooks.
 		RenderGraph::Engine::InstallGameHooks();
 
 		logger::info("Hooking BSGraphics::Renderer::InitD3D");
@@ -1213,7 +1182,6 @@ namespace Hooks
 
 		logger::info("Hooking WndProcHandler");
 		stl::write_thunk_call<RegisterClassA_Hook, 6>(REL::VariantID(75591, 77226, 0xDC4B90).address() + REL::VariantOffset(0x8E, 0x15C, 0x99).offset());
-		// The call is at +0xA5 on AE 1.6.1170 and 1.7.104 (where the function it calls has a new Address Library id, 524254).
 		logger::info("Hooking WindowProc's window resize request (a snapshot event)");
 		stl::write_thunk_call<WindowProc_RequestWindowResize>(REL::RelocationID(35635, 36649).address() + REL::Relocate(0xA1, 0xA5));
 
@@ -1240,18 +1208,15 @@ namespace Hooks
 
 		stl::write_thunk_call<Main_Update>(REL::RelocationID(35551, 36544).address() + REL::Relocate(0x11F, 0x160));
 
-		// The frame snapshot's publication point (and the cadence test mode): Main::Update's call of Main::DrawFrame.
 		Snapshot::InstallHooks();
-		// Other plugins' draws on the engine's context: the main thread's list ends at the update's end.
 		RenderGraph::Engine::Tripwire::ForeignDraws::Install();
 		// The features first: Scene Manager writes its waiting save before the CS Editor looks for unsaved changes.
 		Util::FormReload::Install(&Simulation::Lane::JoinTail);
 		Util::FormReload::Register({ .name = "features",
 			.drop = [] { Feature::ForEachLoadedFeature("FormsUnloading", [](Feature* feature) { feature->FormsUnloading(); }); },
 			.reload = [] { Feature::ForEachLoadedFeature("FormsReloaded", [](Feature* feature) { feature->FormsReloaded(); }); } });
-		// The queue the UI's engine and game writes go through, then the game view the menus read (scene settings use it without
-		// the CS Editor too).
 		GameThread::Install();
+		// The game view the menus read. Scene settings use it without the CS Editor too.
 		EditorWindow::InstallGameTick();
 
 		LegacyGraphicsCompatibility::Install();
@@ -1278,8 +1243,7 @@ namespace Hooks
 		// Before the game makes its window, which takes the focus and confines the cursor as it opens.
 		Input::CursorGate::Install();
 
-		// Aftermath installs itself into the driver at device creation, so it has to be armed
-		// before the device is made. Arming it later collects nothing, silently.
+		// Has to come before device creation: armed later, Aftermath silently collects nothing.
 		Aftermath::Enable();
 
 		RenderGraph::Engine::Native::CheckStartup();

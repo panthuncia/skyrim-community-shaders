@@ -59,38 +59,27 @@
 #include "Wind.h"
 
 #ifdef TRACY_ENABLE
-// The thread's open perf events. Empty for one that began with no Tracy client connected, so that its end stays paired if a client
-// connects or leaves in between.
+// The thread's open perf events. One that began with no Tracy client connected is empty, so ends stay paired if a client comes or goes.
 static thread_local std::vector<std::optional<TracyCZoneCtx>> s_perfEventZones;
 #endif
 
 namespace
 {
-	/**
-	 * @brief Whether CS_DISABLE_FEATURES (a comma-separated list of short names, for test runs) names a_featureName. Such a feature is
-	 * disabled at boot for this run only: the saved "Disable at Boot" settings are not changed. Read from the environment alone (a
-	 * run's own setting: the switches file outlives the run).
-	 */
+	/** @brief Whether CS_DISABLE_FEATURES (short names, for test runs) disables this feature at boot, for this run only. */
 	bool DisabledByEnvironment(const std::string& a_featureName)
 	{
 		static const std::vector<std::string> names = Switches::List("CS_DISABLE_FEATURES");
 		return std::ranges::find(names, a_featureName) != names.end();
 	}
 
-	/**
-	 * @brief Whether CS_ENABLE_FEATURES (short names, for test runs) names a_featureName. Such a feature loads at boot for this run
-	 * even when the saved "Disable at Boot" settings disable it, and the settings stay as they are.
-	 */
+	/** @brief The same for CS_ENABLE_FEATURES, which loads a feature that the saved settings disable at boot. */
 	bool EnabledByEnvironment(const std::string& a_featureName)
 	{
 		static const std::vector<std::string> names = Switches::List("CS_ENABLE_FEATURES");
 		return std::ranges::find(names, a_featureName) != names.end();
 	}
 
-	/**
-	 * @brief Shaders compile on demand when a run turns a feature with shader defines on or off, because its startup precompile of a
-	 * cold cache would hold the main menu far longer than a test run. A feature without defines keeps the precompile.
-	 */
+	/** @brief Precompiling a cold cache would hold the main menu far longer than a test run, so a change of shader defines compiles on demand. */
 	void CompileOnDemandForRunFeatureSet(Feature* a_feature, const char* a_switch)
 	{
 		const bool changesDefines = !a_feature->GetShaderDefineName().empty() || !a_feature->GetCommonShaderDefines().empty();
@@ -138,7 +127,6 @@ void State::OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap)
 
 State::TonemapOwner State::GetTonemapOwner()
 {
-	// The owner belongs to the render frame whose menus it was resolved with (AdoptMenus).
 	const auto frame = Snapshot::Render().Tick();
 	if (tonemapOwner && tonemapOwnerFrame == frame)
 		return *tonemapOwner;
@@ -183,18 +171,12 @@ State::TonemapOwner State::PeekTonemapOwner() const
 	return TonemapOwnerFor(IsMainOrLoadingMenuOpen());
 }
 
-/**
- * @brief The render frame's end: resets per-frame state and publishes the render frame counter to off-thread readers.
- *
- * Ends the current profiler frame, resets all loaded features, and increments and atomically publishes the frame count.
- */
 void State::Reset()
 {
 	globals::profiler->EndFrame();
 	DevBenchBridge::RunRenderJobs();
 
-	// Scene settings resolve here, from the adopted snapshot's context (SceneSettingsManager::Capture), before the features' Reset
-	// reads them.
+	// Before the features' Reset, which reads the scene settings.
 	if (globals::features::sceneManager.loaded)
 		globals::features::sceneManager.Update();
 	Diagnostics::Sections::OnPresent();
@@ -215,10 +197,8 @@ void State::WriteCsEngineState()
 	LandscapeSeamsFix::GetInstance().Reset();
 	// Reflections are applied to water only: the console's ToggleAR is the engine's only writer of ApplyReflections' flag.
 	if (auto* manager = CS_ENGINE_READ(ImageSpace, Other, RE::ImageSpaceManager::GetSingleton())) {
-		// CommonLib types the field as the effect itself, but the engine keeps a 16-byte struct there: the effect and its flag.
-		// The handler of the ToggleAR console command flips the byte at +8 of the object
-		// ImageSpaceManager +0x168 points to, so that byte is the flag. Writing the effect's own `active` (+0x98) through the
-		// pointer would land in the next heap block.
+		// CommonLib types this field as the effect, but the engine keeps a 16-byte struct there. The effect's own `active` (+0x98)
+		// would land in the next heap block.
 		struct ApplyReflectionsParams
 		{
 			RE::ImageSpaceEffect* effect;  // 00
@@ -258,11 +238,10 @@ void State::Setup()
 	globals::features::truePBR.SetupResources();
 	SetupResources();
 
-	// The programs' builds read them.
 	PublishCommonDefines();
-	// The render graph starts before features create resources, since they make theirs through it.
+	// Features make their resources through the graph.
 	RenderGraphRuntime::Get().Initialize();
-	// Effects11's preset decides CS's common defines (Effects11::SetupPreset), which the programs set up from here on compile with.
+	// Effects11's preset decides common defines, which the programs set up from here on compile with.
 	if (auto& effects11 = globals::features::effects11; effects11.loaded) {
 		effects11.SetupPreset();
 		PublishCommonDefines();
@@ -275,7 +254,6 @@ void State::Setup()
 	Feature::ForEachLoadedFeature("PostSetupResources", [](Feature* feature) { feature->PostSetupResources(); });
 	featuresSetUp = true;
 	Testing::RayProbe::Setup();
-	// The engine subsystems that read features' resources, then the setup's graph build: the primary-path clients join here.
 	RenderGraph::Engine::PostSetup();
 	PostProcessingMode::ApplyPending();
 	tonemapOwner.reset();
@@ -356,8 +334,8 @@ void State::Load(bool a_allowReload)
 	} else {
 		logger::info("No usable user config at: {}", userConfigFilePath.string());
 	}
-	// A file that is there but can't be read (a stray comma, a file cut short) may hold all of the user's settings. The next save replaces
-	// it, so keep a copy, and don't let this start be the one that saves.
+	// A file that can't be parsed (a stray comma) may hold all of the user's settings. The next save replaces it, so keep a copy, and
+	// don't save during this start.
 	std::error_code fileError;
 	const bool unreadable = userSettings.empty() && std::filesystem::file_size(userConfigFilePath, fileError) > 2 && !fileError;
 	if (unreadable) {
