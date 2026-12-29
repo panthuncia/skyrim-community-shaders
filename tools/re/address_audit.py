@@ -50,7 +50,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cpp_code import strip_code  # noqa: E402
+from cpp_code import matching, sources as files_of, split_top, strip_code  # noqa: E402
 
 RUNTIMES = ("se", "ae", "ae17", "gog")
 RUNTIME_NAMES = {"se": "SE 1.5.97", "ae": "AE 1.6.1170", "ae17": "AE 1.7.104", "gog": "AE 1.6.1179 GOG"}
@@ -67,7 +67,6 @@ REPO = Path(__file__).resolve().parents[2]
 SOURCE_DIRS = ("src", "include")
 SWF_TABLES = "extern/SceneWriterFramework/src/tables"
 COMMONLIB = "extern/CommonLibSSE-NG"
-SOURCE_SUFFIXES = (".cpp", ".h", ".hpp", ".inl")
 
 AE_BOTH = ("ae", "ae17")
 
@@ -115,10 +114,8 @@ TABLES = (
     Table("src/EnginePorts/DrawCensus/DrawCensus.cpp", "kDrawFunctions", {0: ("se",), 1: AE_BOTH}, ()),
 )
 
-# Non-literal id lookups that are not a helper passing its parameters on and not a table's read: Engine::Offset's resolve.
-OTHER_READS = {
-    ("src/SceneRenderer/EngineAccess/EngineAccess.h", "REL::ID(a_id)"): "Engine::Offset (read from its initializers)",
-}
+# Engine::Offset's resolve, whose ids are read from its initializers.
+OTHER_READS = {("src/SceneRenderer/EngineAccess/EngineAccess.h", "REL::ID(a_id)")}
 
 
 @dataclasses.dataclass
@@ -157,49 +154,23 @@ def load_library(path):
     count = read("<i")
     ids = {}
     previous_id = previous_offset = 0
+
+    def number(kind, previous):
+        """An id or an offset: 1 to 5 state it by its difference to the one before."""
+        if kind == 1:
+            return previous + 1
+        value = read({0: "<Q", 2: "<B", 3: "<B", 4: "<H", 5: "<H", 6: "<H", 7: "<I"}[kind])
+        return previous + value if kind in (2, 4) else previous - value if kind in (3, 5) else value
+
     for _ in range(count):
         tag = read("<B")
-        low, high = tag & 0xF, tag >> 4
-        if low == 0:
-            id_ = read("<Q")
-        elif low == 1:
-            id_ = previous_id + 1
-        elif low == 2:
-            id_ = previous_id + read("<B")
-        elif low == 3:
-            id_ = previous_id - read("<B")
-        elif low == 4:
-            id_ = previous_id + read("<H")
-        elif low == 5:
-            id_ = previous_id - read("<H")
-        elif low == 6:
-            id_ = read("<H")
-        elif low == 7:
-            id_ = read("<I")
-        else:
-            raise ValueError(f"{path}: bad id encoding {low}")
-        base = previous_offset // pointer_size if high & 8 else previous_offset
-        kind = high & 7
-        if kind == 0:
-            offset = read("<Q")
-        elif kind == 1:
-            offset = base + 1
-        elif kind == 2:
-            offset = base + read("<B")
-        elif kind == 3:
-            offset = base - read("<B")
-        elif kind == 4:
-            offset = base + read("<H")
-        elif kind == 5:
-            offset = base - read("<H")
-        elif kind == 6:
-            offset = read("<H")
-        else:
-            offset = read("<I")
-        if high & 8:
-            offset *= pointer_size
-        ids[id_] = offset
-        previous_id, previous_offset = id_, offset
+        if tag & 0xF > 7:
+            raise ValueError(f"{path}: bad id encoding {tag & 0xF}")
+        previous_id = number(tag & 0xF, previous_id)
+        # The high bit: the offset counts pointers.
+        unit = pointer_size if tag & 0x80 else 1
+        previous_offset = number(tag >> 4 & 7, previous_offset // unit) * unit
+        ids[previous_id] = previous_offset
     return version, ids
 
 
@@ -212,9 +183,7 @@ def find_libraries(args):
             if not Path(given).is_file():
                 raise SystemExit(f"address_audit: --{runtime} {given}: no such file")
             found[runtime] = Path(given)
-    dirs = list(args.library_dir or [])
-    dirs += [d for d in os.environ.get(ENV_LIBRARIES, "").split(os.pathsep) if d]
-    for directory in dirs:
+    for directory in (args.library_dir or []) + [d for d in os.environ.get(ENV_LIBRARIES, "").split(os.pathsep) if d]:
         for runtime in RUNTIMES:
             candidate = Path(directory) / LIBRARY_FILES[runtime]
             if runtime not in found and candidate.is_file():
@@ -223,46 +192,13 @@ def find_libraries(args):
 
 
 class Source:
-    def __init__(self, root, path):
-        self.path = path
-        self.rel = path.relative_to(root).as_posix()
-        self.raw = path.read_text(encoding="utf-8", errors="replace")
-        self.code = strip_code(self.raw)
-        self.starts = [0] + [m.end() for m in re.finditer("\n", self.raw)]
+    def __init__(self, rel, text):
+        self.rel = rel
+        self.code = strip_code(text)
+        self.starts = [0] + [m.end() for m in re.finditer("\n", text)]
 
     def line(self, offset):
         return bisect.bisect_right(self.starts, offset)
-
-
-def matching(code, open_at):
-    """The index just past the bracket closing the one at open_at."""
-    pairs = {"(": ")", "{": "}", "[": "]", "<": ">"}
-    opener = code[open_at]
-    closer = pairs[opener]
-    depth = 0
-    for i in range(open_at, len(code)):
-        if code[i] == opener:
-            depth += 1
-        elif code[i] == closer:
-            depth -= 1
-            if depth == 0:
-                return i + 1
-    return len(code)
-
-
-def split_top(text):
-    """text split at the commas outside any brackets."""
-    parts, depth, start = [], 0, 0
-    for i, c in enumerate(text):
-        if c in "({[":
-            depth += 1
-        elif c in ")}]":
-            depth -= 1
-        elif c == "," and depth == 0:
-            parts.append(text[start:i])
-            start = i + 1
-    parts.append(text[start:])
-    return [p.strip() for p in parts]
 
 
 INT = re.compile(r"^(0[xX][0-9a-fA-F']+|\d[\d']*)[uUlL]*$")
@@ -280,11 +216,8 @@ def id_value(text):
     if value is not None:
         return value
     m = re.match(r"^AE_CHECK\s*\((.*)\)$", text.strip(), re.S)
-    if m:
-        parts = split_top(m.group(1))
-        if len(parts) == 3:
-            return literal(parts[2])
-    return None
+    parts = split_top(m.group(1)) if m else []
+    return literal(parts[2]) if len(parts) == 3 else None
 
 
 # A call, a temporary or a named object: RelocationID(se, ae), RelocationID{ se, ae }, RelocationID name(se, ae).
@@ -296,33 +229,31 @@ def relocation_uses(source, unread, helper_params):
     """REL::RelocationID / RELOCATION_ID / REL::VariantID and bare REL::ID calls."""
     uses = []
     code = source.code
+
+    def call(m):
+        """A call's arguments and its text."""
+        end = matching(code, m.end() - 1)
+        return split_top(code[m.end() : end - 1]), " ".join(code[m.start() : end].split())
+
+    def not_read(m, args, expression):
+        if not passes_parameters(args, helper_params) and not acknowledged(source.rel, expression):
+            unread.append((source.rel, source.line(m.start()), expression))
+
     for m in CALL_FORMS.finditer(code):
-        open_at = m.end() - 1
-        end = matching(code, open_at)
-        args = split_top(code[open_at + 1 : end - 1])
-        expression = " ".join(code[m.start() : end].split())
+        args, expression = call(m)
         if len(args) < 2 or not args[0]:
             continue  # a declaration (RelocationID a_id) or a default construction
         se, ae = id_value(args[0]), id_value(args[1])
         if se is None or ae is None:
-            if not passes_parameters(args[:2], helper_params) and not acknowledged(source.rel, expression):
-                unread.append((source.rel, source.line(m.start()), expression))
+            not_read(m, args[:2], expression)
             continue
-        ids = {}
-        if se:
-            ids["se"] = se
-        if ae:
-            ids["ae"] = ids["ae17"] = ae
+        ids = {runtime: value for runtime, value in (("se", se), ("ae", ae), ("ae17", ae)) if value}
         uses.append(Use(source.rel, source.line(m.start()), m.group(1), ids))
     for m in BARE_ID.finditer(code):
-        open_at = m.end() - 1
-        end = matching(code, open_at)
-        args = split_top(code[open_at + 1 : end - 1])
-        expression = " ".join(code[m.start() : end].split())
+        args, expression = call(m)
         value = literal(args[0]) if len(args) == 1 else None
         if value is None:
-            if not passes_parameters(args, helper_params) and not acknowledged(source.rel, expression):
-                unread.append((source.rel, source.line(m.start()), expression))
+            not_read(m, args, expression)
             continue
         runtimes = BARE_IDS.get((source.rel, value))
         if runtimes is None:
@@ -333,9 +264,7 @@ def relocation_uses(source, unread, helper_params):
 
 
 def acknowledged(rel, expression):
-    if (rel, expression) in OTHER_READS:
-        return True
-    return any(t.file == rel and expression in t.reads for t in TABLES)
+    return (rel, expression) in OTHER_READS or any(t.file == rel and expression in t.reads for t in TABLES)
 
 
 def passes_parameters(args, helper_params):
@@ -349,20 +278,17 @@ OFFSET_DECLARATOR = re.compile(r"\s*>?\s*(?:,\s*\d+\s*>)?\s*(?:\w+)?\s*(?:\[\s*\
 
 def group_children(code, start, end):
     """The children of the brace group code[start:end] (start at '{'): ('group', s, e) or ('text', str)."""
-    children, i, text_start = [], start + 1, start + 1
-    inner_end = end - 1
-    while i < inner_end:
-        c = code[i]
-        if c == "{":
-            j = matching(code, i)
-            if code[text_start:i].strip(" \t\r\n,"):
-                children.append(("text", code[text_start:i].strip(" \t\r\n,")))
-            children.append(("group", i, j))
-            i = text_start = j
-        else:
-            i += 1
-    if code[text_start:inner_end].strip(" \t\r\n,"):
-        children.append(("text", code[text_start:inner_end].strip(" \t\r\n,")))
+    children, at = [], start + 1
+
+    def text(stop):
+        if found := code[at:stop].strip(" \t\r\n,"):
+            children.append(("text", found))
+
+    while (group := code.find("{", at, end - 1)) >= 0:
+        text(group)
+        at = matching(code, group)
+        children.append(("group", group, at))
+    text(end - 1)
     return children
 
 
@@ -386,21 +312,19 @@ def offset_groups(code, start, end, named, out):
     literal nor one of the file's constants gives None."""
     children = group_children(code, start, end)
     groups = [c for c in children if c[0] == "group"]
-    texts = [c for c in children if c[0] == "text"]
-    if groups and not texts and len(groups) <= 3:
+    if groups and groups == children and len(groups) <= 3:
         slots = []
         for _, s, e in groups:
-            inner = code[s + 1 : e - 1].strip()
-            parts = [p for p in split_top(inner) if p] if inner else []
+            inner = code[s + 1 : e - 1]
+            parts = [p for p in split_top(inner) if p]
             if "{" in inner or len(parts) > 2:
-                slots = None
                 break
             if not parts:
                 slots.append(0)
                 continue
             value = literal(parts[0])
             slots.append(value if value is not None else named.get(parts[0]))
-        if slots is not None:
+        else:
             out.append((start, slots))
             return
     for _, s, e in groups:
@@ -434,14 +358,7 @@ def offset_uses(source, unread):
                 unread.append((source.rel, source.line(at), f"Engine::Offset {expression}: an id that is not a literal or a constant"))
                 continue
             ae, se, ae17 = (slots + [0, 0, 0])[:3]
-            ids = {}
-            if se:
-                ids["se"] = se
-            if ae:
-                ids["ae"] = ae
-            if ae17 or ae:
-                ids["ae17"] = ae17 or ae
-            if ids:
+            if ids := {runtime: value for runtime, value in (("se", se), ("ae", ae), ("ae17", ae17 or ae)) if value}:
                 uses.append(Use(source.rel, source.line(at), "Engine::Offset", ids))
     return uses
 
@@ -472,15 +389,8 @@ def parameter_runtimes(names):
         if m:
             kinds[index] = m.group(1).lower()
     has_ae17 = any(k in ("ae17", "ae1799") for k in kinds.values())
-    out = {}
-    for index, kind in kinds.items():
-        if kind == "se":
-            out[index] = ("se",)
-        elif kind == "ae":
-            out[index] = ("ae",) if has_ae17 else AE_BOTH
-        else:
-            out[index] = ("ae17",)
-    return out
+    runtimes = {"se": ("se",), "ae": ("ae",) if has_ae17 else AE_BOTH, "ae17": ("ae17",), "ae1799": ("ae17",)}
+    return {index: runtimes[kind] for index, kind in kinds.items()}
 
 
 def split_parameter(text):
@@ -495,20 +405,22 @@ def candidate_helpers(source):
     """(name, template, parameters, positions, body) for every function or function template with id-named integer parameters."""
     code = source.code
     out = []
+
+    def id_parameters(text):
+        parts = [split_parameter(p) for p in split_top(text)]
+        return parts, {i: r for i, r in parameter_runtimes([n for _, n, _ in parts]).items() if INTEGER_TYPE.search(parts[i][0])}
+
     for m in TEMPLATE_HEAD.finditer(code):
-        parts = [split_parameter(p) for p in split_top(m.group("tparams"))]
-        positions = {i: r for i, r in parameter_runtimes([n for _, n, _ in parts]).items() if INTEGER_TYPE.search(parts[i][0])}
+        parts, positions = id_parameters(m.group("tparams"))
         if not positions:
             continue
-        close = matching(code, m.end() - 1)
-        body = re.compile(r"[^;{]*\{").match(code, close)
+        body = re.compile(r"[^;{]*\{").match(code, matching(code, m.end() - 1))
         if body:
             out.append((m.group("name"), True, parts, positions, code[body.end() - 1 : matching(code, body.end() - 1)]))
     for m in FUNCTION_HEAD.finditer(code):
         if m.group("name") in ("if", "for", "while", "switch", "catch", "return"):
             continue
-        parts = [split_parameter(p) for p in split_top(m.group("params"))] if m.group("params").strip() else []
-        positions = {i: r for i, r in parameter_runtimes([n for _, n, _ in parts]).items() if INTEGER_TYPE.search(parts[i][0])}
+        parts, positions = id_parameters(m.group("params"))
         if positions:
             out.append((m.group("name"), False, parts, positions, code[m.end() - 1 : matching(code, m.end() - 1)]))
     return out
@@ -684,7 +596,7 @@ def swf_uses(root):
         if not path.is_file():
             problems.append((f"{SWF_TABLES}/{name}", 0, "SWF hook table not found"))
             continue
-        sources[runtime] = Source(root, path)
+        sources[runtime] = Source(f"{SWF_TABLES}/{name}", path.read_text(encoding="utf-8", errors="replace"))
     for runtime in ("se", "ae"):
         if runtime in sources:
             for line, value, _ in swf_ids(sources[runtime]):
@@ -703,15 +615,7 @@ def swf_uses(root):
 
 
 def read_sources(root, dirs):
-    sources = []
-    for directory in dirs:
-        base = root / directory
-        if not base.is_dir():
-            continue
-        for path in sorted(base.rglob("*")):
-            if path.suffix in SOURCE_SUFFIXES and path.is_file():
-                sources.append(Source(root, path))
-    return sources
+    return [Source(rel, text) for directory in dirs for rel, text in files_of(root, directory)]
 
 
 def collect(root, commonlib=False):
