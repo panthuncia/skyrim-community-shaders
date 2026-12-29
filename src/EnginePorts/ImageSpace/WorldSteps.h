@@ -29,7 +29,7 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief Part 0 is the scopes' client, part 1 the water blend's, whose rows follow the scopes'. */
 	struct WorldBuild : StepBuild<WorldKey, 2>
 	{
-		std::uint32_t saoLevels = 0, contrastLevel = 0;
+		std::uint32_t contrastLevel = 0;
 	};
 
 	struct WorldSteps

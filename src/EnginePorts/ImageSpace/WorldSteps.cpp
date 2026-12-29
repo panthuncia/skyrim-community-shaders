@@ -43,9 +43,8 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief The first level whose source is at most 16 high (RenderSSAO, SE 100520), or 0. */
 		std::uint32_t ContrastLevel(std::uint32_t a_levels, const Engine::Targets::Shape& a_main)
 		{
-			const auto height = a_main.height;
 			for (std::uint32_t level = 1; level < a_levels; ++level)
-				if ((height >> (level - 1)) <= 16)
+				if ((a_main.height >> (level - 1)) <= 16)
 					return level;
 			return 0;
 		}
@@ -126,10 +125,8 @@ namespace RenderGraph::Engine::ImageSpace
 					a_rows[row / 64] |= 1ull << (row % 64);
 		}
 
-		/** @brief A step, and whether it is the water blend client's. */
 		struct WorldStep
 		{
-			bool water = false;
 			StepKey key;
 			StepDesc desc;
 		};
@@ -160,26 +157,22 @@ namespace RenderGraph::Engine::ImageSpace
 					d.permutation = key.ssr ? kSsrPermutation : 0u;
 					Add(WorldScope::Reflections, E::ISReflectionsRayTracing, v == 2 ? Variant::kRayMarchMask : Variant::Parity(v), std::move(d));
 				}
-				{
-					StepDesc h{ .name = "ssr.blur.h", .output = Engine(T::kSSR_BLURRED0) };
-					h.inputs[0] = Engine(T::kSSR_RAW);
-					Add(WorldScope::Reflections, E::ISReflectionBlurHCS, 0, std::move(h));
-					StepDesc v{ .name = "ssr.blur.v", .output = Engine(T::kSSR) };
-					v.inputs[0] = Engine(T::kSSR_BLURRED0);
-					Add(WorldScope::Reflections, E::ISReflectionBlurVCS, 0, std::move(v));
-				}
+				StepDesc h{ .name = "ssr.blur.h", .output = Engine(T::kSSR_BLURRED0) };
+				h.inputs[0] = Engine(T::kSSR_RAW);
+				Add(WorldScope::Reflections, E::ISReflectionBlurHCS, 0, std::move(h));
+				StepDesc v{ .name = "ssr.blur.v", .output = Engine(T::kSSR) };
+				v.inputs[0] = Engine(T::kSSR_BLURRED0);
+				Add(WorldScope::Reflections, E::ISReflectionBlurVCS, 0, std::move(v));
 			}
 
 			void AddSao()
 			{
 				// kSAO_CAMERAZ stays an engine target because Upscaling's depth upscale writes it too. Levels are point filtered up to level 4 and
 				// linear after, as in RenderSSAO.
-				{
-					StepDesc d{ .name = "sao.cameraz", .output = Engine(T::kSAO_CAMERAZ, 0), .area = StepArea::Render };
-					d.inputs[0] = depthCopy;
-					Add(WorldScope::Ssao, E::ISSAOCameraZ, 0, std::move(d));
-				}
-				for (std::uint32_t level = 1; level < build.saoLevels && level <= kMaxMip; ++level) {
+				StepDesc camera{ .name = "sao.cameraz", .output = Engine(T::kSAO_CAMERAZ, 0), .area = StepArea::Render };
+				camera.inputs[0] = depthCopy;
+				Add(WorldScope::Ssao, E::ISSAOCameraZ, 0, std::move(camera));
+				for (std::uint32_t level = 1; level < key.saoLevels && level <= kMaxMip; ++level)
 					for (const bool contrast : { false, true }) {
 						if (contrast && level != build.contrastLevel)
 							continue;
@@ -187,7 +180,6 @@ namespace RenderGraph::Engine::ImageSpace
 						d.Read(0, Engine(T::kSAO_CAMERAZ, level - 1), { 0, static_cast<std::uint8_t>(level > 4 ? 1 : 0) });
 						Add(WorldScope::Ssao, contrast ? E::ISMinifyContrast : E::ISMinify, static_cast<std::uint16_t>(level), std::move(d));
 					}
-				}
 				// The depth of field's focus distance (WorldSteps::focus), with or without SAO.
 				if (key.focus) {
 					StepDesc d{ .name = "sao.focus", .output = Owned(world.focus) };
@@ -216,11 +208,9 @@ namespace RenderGraph::Engine::ImageSpace
 					d.Read(0, Owned(world.saoHistory[h]), { 0, 3 });
 					Add(WorldScope::Ssao, E::ISSAOBlurH, Variant::SaoBlurH(h), std::move(d));
 				}
-				{
-					StepDesc d{ .name = "sao.blur.v", .output = Owned(world.sao), .area = StepArea::Render };
-					d.Read(0, Owned(world.saoTemp), { 0, 3 });
-					Add(WorldScope::Ssao, E::ISSAOBlurV, 0, std::move(d));
-				}
+				StepDesc blur{ .name = "sao.blur.v", .output = Owned(world.sao), .area = StepArea::Render };
+				blur.Read(0, Owned(world.saoTemp), { 0, 3 });
+				Add(WorldScope::Ssao, E::ISSAOBlurV, 0, std::move(blur));
 			}
 
 			void AddSnow()
@@ -285,7 +275,7 @@ namespace RenderGraph::Engine::ImageSpace
 			void Add(WorldScope a_scope, E::ImageSpaceEffectEnum a_effect, std::uint16_t a_variant, StepDesc a_desc)
 			{
 				a_desc.effect = a_effect;
-				steps.push_back({ a_scope == WorldScope::WaterBlend, { a_scope, a_effect, a_variant }, std::move(a_desc) });
+				steps.push_back({ { a_scope, a_effect, a_variant }, std::move(a_desc) });
 			}
 
 			const WorldSteps& world;
@@ -296,16 +286,14 @@ namespace RenderGraph::Engine::ImageSpace
 			const StepTexture reflections = StepTexture::Engine(kCubeInput | 0);  // CS binds it with its own sampler
 		};
 
-		/** @brief Sets a_build's SAO levels, contrast level and textures. */
+		/** @brief Sets a_build's contrast level and textures. */
 		void MakeWorldTargets(WorldBuild& a_build)
 		{
 			auto& world = World();
-			const auto& a_key = a_build.key;
-			a_build.saoLevels = a_key.saoLevels;
 			// NativeCameraZExtent sizes the camera depth.
-			a_build.contrastLevel = ContrastLevel(a_build.saoLevels, RevisionShapeOf(*ProgramInputs(), RE::RENDER_TARGET::kSAO_CAMERAZ));
+			a_build.contrastLevel = ContrastLevel(a_build.key.saoLevels, RevisionShapeOf(*ProgramInputs(), RE::RENDER_TARGET::kSAO_CAMERAZ));
 			MakeTransient(world.ssrMask, RE::RENDER_TARGET::kNORMAL_TAAMASK_SSRMASK_DOWNSAMPLED, "ImageSpace::SSRMaskDownsampled");
-			if (a_key.sao)
+			if (a_build.key.sao)
 				MakeTransient(world.saoTemp, RE::RENDER_TARGET::kSAO_TEMP_BLUR, "ImageSpace::SAOBlurTemp");
 			KeptExtentLike(world.sao, RE::RENDER_TARGET::kSAO);
 			for (auto& history : world.saoHistory)
@@ -315,20 +303,18 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief Registers the water blend client (a_water) or the scopes client. */
 		void RegisterWorldPart(WorldBuild& a_build, bool a_water, const std::vector<WorldStep>& a_steps)
 		{
-			auto& state = IS();
 			const auto& table = a_build.table;
-			const bool water = a_water;
-			const auto p = static_cast<std::uint8_t>(water ? 1 : 0);
-			const auto partIndex = static_cast<std::size_t>(water ? PostPart::WorldWater : PostPart::WorldScopes);
-			auto& client = state.post[partIndex];
+			const auto p = static_cast<std::uint8_t>(a_water ? 1 : 0);
+			const auto partIndex = static_cast<std::size_t>(a_water ? PostPart::WorldWater : PostPart::WorldScopes);
+			auto& client = IS().post[partIndex];
 			client.batch.clear();
 			auto& part = table->parts[p];
 			// The water client's rows follow the scopes'.
-			if (water)
+			if (a_water)
 				part.rowBase = table->parts[0].count;
 			std::vector<FrameAnchors::PassDesc> passes;
 			for (const auto& step : a_steps) {
-				if (step.water != water)
+				if ((step.key.scope == WorldScope::WaterBlend) != a_water)
 					continue;
 				std::string error;
 				auto spec = MakeStepSpec(step.desc, part.count, error);
@@ -340,17 +326,16 @@ namespace RenderGraph::Engine::ImageSpace
 				passes.push_back(StepPassDesc(table, p, entry, client, spec));
 			}
 			auto desc = PartClientDesc(partIndex, std::move(passes));
-			desc.registerResources = [water](org::RenderGraph& a_graph) {
-				if (water)
-					return;
-				const auto& current = World();
-				for (const auto* target : { &current.sao, &current.saoHistory[0], &current.saoHistory[1] })
-					if (*target)
-						target->texture->Register(a_graph);
-			};
+			if (!a_water)
+				desc.registerResources = [](org::RenderGraph& a_graph) {
+					const auto& current = World();
+					for (const auto* target : { &current.sao, &current.saoHistory[0], &current.saoHistory[1] })
+						if (*target)
+							target->texture->Register(a_graph);
+				};
 			// The registration's own table, never a newer one's.
 			const std::shared_ptr<const StepTable<2>> rows = table;
-			if (water)
+			if (a_water)
 				// Both history parities. The hook opens the frame's.
 				desc.rows = [rows](std::array<std::uint64_t, 4>& a_rows) { AllRows(rows->parts[1], a_rows); };
 			else
@@ -376,7 +361,7 @@ namespace RenderGraph::Engine::ImageSpace
 			logger::info(
 				"[ORG] ImageSpace: the RenderWorld scopes are CS passes: {} scope passes ({} SAO levels, contrast level {}), {} water blend passes "
 				"(render-size viewports latched per draw), built for the revision starting now",
-				table->parts[0].count, a_build.saoLevels, a_build.contrastLevel, table->parts[1].count);
+				table->parts[0].count, a_build.key.saoLevels, a_build.contrastLevel, table->parts[1].count);
 		}
 	}
 
@@ -545,7 +530,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 	bool StageWorldKey(const StepKey& a_key, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups)
 	{
-		auto& state = IS();
 		auto& world = World();
 		const auto parity = static_cast<std::uint16_t>(Frame::Driver::Current().parity);
 		const auto what = [&] { return fmt::format("world step {} (variant {:#x})", kEffects[a_effect].effectName, a_key.variant); };
@@ -554,14 +538,13 @@ namespace RenderGraph::Engine::ImageSpace
 			return false;
 		const auto entry = find.at.entry;
 		const auto& part = find.Part();
-		const bool water = a_key.scope == WorldScope::WaterBlend;
-		auto& client = state.post[static_cast<std::size_t>(world.group.PartOf(find.at.part))];
+		auto& client = IS().post[static_cast<std::size_t>(world.group.PartOf(find.at.part))];
 		// Under water the water blend is in the sun stage.
 		const auto segment = StageOf(client.id, Frame::SegmentId::Deferred);
 		if (!RowOn(segment, part.RowOf(entry))) {
 			// The description at Begin has it on, so the build was made for a key without it: lag. So is a step turned on after Begin (the first
 			// world frame sets the composite's state late). Else a mismatch.
-			if (water || WorldStepOn(a_key, world.described, parity, false) || WorldStepOn(a_key, Frame::PostChain::ReadWorld(), parity, false))
+			if (a_key.scope == WorldScope::WaterBlend || WorldStepOn(a_key, world.described, parity, false) || WorldStepOn(a_key, Frame::PostChain::ReadWorld(), parity, false))
 				Frame::Driver::NoteStepLag(segment, client.id, what());
 			else
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NotInDescription, segment,
