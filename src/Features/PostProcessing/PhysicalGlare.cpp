@@ -1,5 +1,4 @@
 #include "PhysicalGlare.h"
-#include "Snapshot/Publication.h"
 
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
 
