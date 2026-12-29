@@ -163,11 +163,6 @@ namespace RenderGraph::Engine::Native
 			logger::info("[ORG native] the engine target set adopted kFRAMEBUFFER's slot; it makes the slot's versions from now on");
 		}
 
-		void NativeState::WaitPresents()
-		{
-			(void)presenter->WaitPresents();
-		}
-
 		HRESULT NativeState::Resize(uint32_t a_count, uint32_t a_width, uint32_t a_height, DXGI_FORMAT a_format, ResizeRequest& a_request)
 		{
 			if (!a_width || !a_height) {
@@ -215,14 +210,9 @@ namespace RenderGraph::Engine::Native
 				std::lock_guard guard(presentLock);
 				if (resizesAsked.load(std::memory_order_acquire) != a_request.serial)
 					return;
-				ResizeSwapchain(a_request.count, a_request.width, a_request.height);
+				NotePresenterOutcome(presenter->Resize(a_request.count, a_request.width, a_request.height));
 				resizesDone.store(a_request.serial, std::memory_order_release);
 			});
-		}
-
-		void NativeState::ResizeSwapchain(uint32_t a_count, uint32_t a_width, uint32_t a_height)
-		{
-			NotePresenterOutcome(presenter->Resize(a_count, a_width, a_height));
 		}
 
 		void NativeState::NotePresenterOutcome(org::services::Presenter::Outcome a_outcome)
@@ -270,8 +260,7 @@ namespace RenderGraph::Engine::Native
 			const uint64_t waiting = waitingPresent.load(std::memory_order_relaxed);
 			if (!waiting)
 				return;
-			leftWaitingNs[(waiting - 1) % kPacedPresents].store(
-				Util::ClockNs(), std::memory_order_relaxed);
+			leftWaitingNs[(waiting - 1) % kPacedPresents].store(Util::ClockNs(), std::memory_order_relaxed);
 			waitingPresent.store(0, std::memory_order_release);
 		}
 
@@ -284,11 +273,13 @@ namespace RenderGraph::Engine::Native
 			const bool layer = swapchain->Caps().presentationLayer;
 			ReadHdr10Support();
 			std::lock_guard guard(presentationLock);
-			adoptedPresentation.serial = a_serial;
-			adoptedPresentation.format = static_cast<std::uint32_t>(hdr10 ? rhi::Format::R10G10B10A2_UNorm : swapchainFormat);
-			adoptedPresentation.hdr10 = hdr10;
-			adoptedPresentation.presentationLayer = layer;
-			adoptedPresentation.vsync = a_vsync;
+			adoptedPresentation = {
+				.serial = a_serial,
+				.format = static_cast<std::uint32_t>(hdr10 ? rhi::Format::R10G10B10A2_UNorm : swapchainFormat),
+				.hdr10 = hdr10,
+				.presentationLayer = layer,
+				.vsync = a_vsync
+			};
 		}
 
 		void NativeState::ReplacePresentation(const FrameGen::PresentationConfig& a_config, uint64_t a_serial)
@@ -302,7 +293,7 @@ namespace RenderGraph::Engine::Native
 				return;
 			waitingReplacement.reset();
 			const auto start = std::chrono::steady_clock::now();
-			WaitPresents();
+			(void)presenter->WaitPresents();
 			if (Lost())
 				return;
 			// HDR10 needs an output that takes it (it may have changed since HDR Display asked) and a 10-bit kFRAMEBUFFER, else this presents SDR.
@@ -373,7 +364,8 @@ namespace RenderGraph::Engine::Native
 			for (const auto& wait : RenderGraphRuntime::Get().TakePresentWaits())
 				wait();
 			std::lock_guard guard(presentLock);
-			return PresentLocked(a_syncInterval, CurrentSource());
+			PresentLocked(a_syncInterval, CurrentSource());
+			return S_OK;
 		}
 
 		bool NativeState::SetSwapchainLatency()
@@ -387,19 +379,12 @@ namespace RenderGraph::Engine::Native
 			const uint64_t queued = queuedPresents.load(std::memory_order_relaxed);
 			if (donePresents.load(std::memory_order_acquire) < queued) {
 				// The wait frees queued driver memory until the submission thread starts the present's copy, which a free would delay.
-				const bool slice = a_freeSlice;
-				if (slice) {
+				if (a_freeSlice) {
 					FreeSlice::Begin(FreeSlice::Window::PresentWait);
-					struct Ready
-					{
-						NativeState* state;
-						uint64_t queued;
-					} ready{ this, queued };
-					FreeSlice::Run([](void* a_ctx) {
-						const auto& r = *static_cast<Ready*>(a_ctx);
-						return r.state->donePresents.load(std::memory_order_acquire) >= r.queued || r.state->waitingPresent.load(std::memory_order_acquire) != r.queued;
+					FreeSlice::Run([this, queued] {
+						return donePresents.load(std::memory_order_acquire) >= queued || waitingPresent.load(std::memory_order_acquire) != queued;
 					},
-						&ready, true);
+						true);
 				}
 				{
 					ZoneScopedN("CS.Native.PresentPace");
@@ -409,7 +394,7 @@ namespace RenderGraph::Engine::Native
 					if (began)
 						StallProbe::OnQueuedPresentWait(Util::ClockNs() - began);
 				}
-				if (slice)
+				if (a_freeSlice)
 					FreeSlice::End(leftWaitingNs[(queued - 1) % kPacedPresents].load(std::memory_order_acquire));
 			} else if (a_freeSlice) {
 				FreeSlice::NoWait(FreeSlice::Window::PresentWait);
@@ -424,16 +409,7 @@ namespace RenderGraph::Engine::Native
 				const bool slice = a_freeSlice && copy && presentTimeline;
 				if (slice) {
 					FreeSlice::Begin(FreeSlice::Window::Pace);
-					struct Ready
-					{
-						rhi::Timeline* timeline;
-						uint64_t copy;
-					} ready{ &presentTimeline.Get(), copy };
-					FreeSlice::Run([](void* a_ctx) {
-						const auto& r = *static_cast<Ready*>(a_ctx);
-						return r.timeline->GetCompletedValue() >= r.copy;
-					},
-						&ready);
+					FreeSlice::Run([&presentTimeline, copy] { return presentTimeline->GetCompletedValue() >= copy; });
 				}
 				if (copy && presentTimeline && presentTimeline->GetCompletedValue() < copy) {
 					ZoneScopedN("CS.Native.FrameLatencyWait");
@@ -482,7 +458,7 @@ namespace RenderGraph::Engine::Native
 					// Reflex and DLSS-G read the present's frame from PresentStart.
 					if (markerFrame)
 						Streamline::GetSingleton()->SetPCLMarkerForFrame(Streamline::PclMarker::PresentStart, markerFrame);
-					(void)PresentLocked(a_syncInterval, source);
+					PresentLocked(a_syncInterval, source);
 					if (markerFrame)
 						Streamline::GetSingleton()->SetPCLMarkerForFrame(Streamline::PclMarker::PresentEnd, markerFrame);
 					presentTaskStats.Add(std::chrono::steady_clock::now() - start);
@@ -512,7 +488,7 @@ namespace RenderGraph::Engine::Native
 				static_cast<double>(count) / seconds, presentCallStats.Take(), task, lag);
 		}
 
-		HRESULT NativeState::PresentLocked(UINT a_syncInterval, const PresentSource& a_source)
+		void NativeState::PresentLocked(UINT a_syncInterval, const PresentSource& a_source)
 		{
 			if (waitingReplacement && presenter->WindowDrawable()) {
 				// A copy, since ReplacePresentation clears it. A newer request is queued behind this present.
@@ -526,13 +502,11 @@ namespace RenderGraph::Engine::Native
 			auto& shown = presenter->Swapchain();
 			const bool agrees = shown && (shown->ColorSpace() == rhi::SwapchainColorSpace::Hdr10St2084) == a_source.hdr10;
 			// A lost device is already reported, and the game's frame still ends.
-			const auto outcome = presenter->Present(backBuffer && agrees ? a_source.graph.get() : nullptr, a_source.graph, a_source.width, a_source.height,
-				a_syncInterval > 0);
-			NotePresenterOutcome(outcome);
+			NotePresenterOutcome(presenter->Present(backBuffer && agrees ? a_source.graph.get() : nullptr, a_source.graph, a_source.width, a_source.height,
+				a_syncInterval > 0));
 			// The layer makes and shows frames of its own, on its own queues.
 			if (auto&& chain = presenter->Swapchain(); chain && chain->Caps().presentationLayer)
 				org::capture::NoteOpaque("frame generation", {});
-			return S_OK;
 		}
 
 		void NativeState::FillDesc(DXGI_SWAP_CHAIN_DESC& a_out) const
@@ -672,9 +646,8 @@ namespace RenderGraph::Engine::Native
 
 	void AdoptBackBufferSlot(const std::shared_ptr<org::VersionedTexture>& a_slot, winrt::com_ptr<ID3D11Texture2D> a_field)
 	{
-		if (!g_device)
-			return;
-		g_device->AdoptBackBufferSlot(a_slot, std::move(a_field));
+		if (g_device)
+			g_device->AdoptBackBufferSlot(a_slot, std::move(a_field));
 	}
 
 	DXGI_FORMAT DeclaredBackBufferFormat()
@@ -706,10 +679,7 @@ namespace RenderGraph::Engine::Native
 		if (!g_device)
 			return false;
 		const std::string label = a_label ? a_label : "CS native commands";
-		Immediate::Work work;
-		work.waits = { a_waits, a_waitCount };
-		work.signals = { a_signals, a_signalCount };
-		work.bindHeaps = false;
+		const Immediate::Work work{ .waits = { a_waits, a_waitCount }, .signals = { a_signals, a_signalCount }, .bindHeaps = false };
 		const auto record = [&](rhi::CommandList& a_list, const Immediate::Descriptors&) {
 			auto full = rhi::FullMemoryBarrier();
 			rhi::BarrierBatch barriers{};

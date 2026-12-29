@@ -260,16 +260,13 @@ namespace RenderGraph::Engine::Native
 
 			bool Init(rhi::Device a_device)
 			{
-				const auto heapOf = [&](rhi::DescriptorHeapType a_type, uint32_t a_capacity, bool a_shaderVisible, const char* a_name, rhi::DescriptorHeapPtr& a_out) {
+				const auto heap = [&](rhi::DescriptorHeapType a_type, uint32_t a_capacity, bool a_shaderVisible, const char* a_name, rhi::DescriptorHeapPtr& a_out) {
 					return a_device.CreateDescriptorHeap(rhi::DescriptorHeapDesc{ a_type, a_capacity, a_shaderVisible, a_name }, a_out) == rhi::Result::Ok && a_out;
 				};
-				const auto heap = [&](rhi::DescriptorHeapType a_type, bool a_shaderVisible, const char* a_name, rhi::DescriptorHeapPtr& a_out) {
-					return heapOf(a_type, kSlots, a_shaderVisible, a_name, a_out);
-				};
-				const bool ok = heap(rhi::DescriptorHeapType::RTV, false, "CS native immediate RTVs", rtvHeap) &&
-				                heap(rhi::DescriptorHeapType::DSV, false, "CS native immediate DSVs", dsvHeap) &&
-				                heapOf(rhi::DescriptorHeapType::CbvSrvUav, kSlots * kUavsPerSlot, true, "CS native immediate UAVs", uavHeap) &&
-				                heapOf(rhi::DescriptorHeapType::CbvSrvUav, kSlots * kUavsPerSlot, false, "CS native immediate UAVs (CPU)", uavCpuHeap);
+				const bool ok = heap(rhi::DescriptorHeapType::RTV, kSlots, false, "CS native immediate RTVs", rtvHeap) &&
+				                heap(rhi::DescriptorHeapType::DSV, kSlots, false, "CS native immediate DSVs", dsvHeap) &&
+				                heap(rhi::DescriptorHeapType::CbvSrvUav, kSlots * kUavsPerSlot, true, "CS native immediate UAVs", uavHeap) &&
+				                heap(rhi::DescriptorHeapType::CbvSrvUav, kSlots * kUavsPerSlot, false, "CS native immediate UAVs (CPU)", uavCpuHeap);
 				return ok && a_device.CreateTimeline(timeline, 0, "CS native immediate context") == rhi::Result::Ok && timeline;
 			}
 
@@ -295,7 +292,7 @@ namespace RenderGraph::Engine::Native
 							AnnotateUpload(a_list, a_label);
 						BeginLabel(a_list, a_label);
 						if (a_work.bindHeaps)
-							BindHeaps(a_list);
+							a_list.SetDescriptorHeaps(uavHeap->GetHandle(), std::nullopt);
 						LeaveShaderRead(a_list, a_work.untracked, false);
 						a_record(a_list, descriptors);
 						LeaveShaderRead(a_list, a_work.untracked, true);
@@ -316,10 +313,7 @@ namespace RenderGraph::Engine::Native
 			uint64_t RunUntracked(const std::string& a_label, const std::function<void(rhi::CommandList&, const Descriptors&)>& a_record,
 				std::vector<std::shared_ptr<const void>> a_keep, std::span<NativeResource* const> a_used)
 			{
-				Work work;
-				work.untracked = a_used;
-				work.used = a_used;
-				return Run(a_label, work, a_record, std::move(a_keep));
+				return Run(a_label, { .untracked = a_used, .used = a_used }, a_record, std::move(a_keep));
 			}
 
 			bool Done(uint64_t a_value) { return !a_value || timeline->GetCompletedValue() >= a_value; }
@@ -351,8 +345,6 @@ namespace RenderGraph::Engine::Native
 			/** @brief Call with the lock. */
 			void ReleaseDoneLocked()
 			{
-				if (!timeline)
-					return;
 				const uint64_t completed = timeline->GetCompletedValue();
 				std::vector<std::shared_ptr<const void>> done;
 				for (auto& slot : slots)
@@ -381,20 +373,10 @@ namespace RenderGraph::Engine::Native
 
 			Descriptors DescriptorsOf(uint32_t a_index) const
 			{
-				Descriptors descriptors{};
-				if (rtvHeap) {
-					descriptors.rtv = { rtvHeap->GetHandle(), a_index };
-					descriptors.dsv = { dsvHeap->GetHandle(), a_index };
-					descriptors.uavShaderVisible = { uavHeap->GetHandle(), a_index * kUavsPerSlot };
-					descriptors.uavCpu = { uavCpuHeap->GetHandle(), a_index * kUavsPerSlot };
-				}
-				return descriptors;
-			}
-
-			void BindHeaps(rhi::CommandList& a_list) const
-			{
-				if (uavHeap)
-					a_list.SetDescriptorHeaps(uavHeap->GetHandle(), std::nullopt);
+				return { .rtv = { rtvHeap->GetHandle(), a_index },
+					.dsv = { dsvHeap->GetHandle(), a_index },
+					.uavShaderVisible = { uavHeap->GetHandle(), a_index * kUavsPerSlot },
+					.uavCpu = { uavCpuHeap->GetHandle(), a_index * kUavsPerSlot } };
 			}
 
 			/** @brief Moves exempt images from shader-read to Common, or back. */
@@ -743,9 +725,6 @@ namespace RenderGraph::Engine::Native
 			/** @brief GetBuffer answers a_field from now on. Render thread, at Engine::Setup, before the first frame that draws into it. */
 			void AdoptBackBufferSlot(const std::shared_ptr<org::VersionedTexture>& a_slot, winrt::com_ptr<ID3D11Texture2D> a_field);
 
-			/** @brief Waits for every queued copy before the swap chain images change. A failed wait is a lost device. */
-			void WaitPresents();
-
 			struct ResizeRequest
 			{
 				uint32_t count = 0, width = 0, height = 0;
@@ -758,11 +737,11 @@ namespace RenderGraph::Engine::Native
 			 */
 			HRESULT Resize(uint32_t a_count, uint32_t a_width, uint32_t a_height, DXGI_FORMAT a_format, ResizeRequest& a_request);
 
-			/** @brief Render owner, outside presentLock. Resizes after the presents queued so far; a newer request supersedes it. */
+			/**
+			 * @brief Render owner, outside presentLock. Resizes after the presents queued so far; a newer request supersedes it. Put off while
+			 * the window is minimized; a failure is fatal.
+			 */
 			void QueueSwapchainResize(const ResizeRequest& a_request);
-
-			/** @brief Submission thread, under presentLock. Put off while the window is minimized; a failure is fatal. */
-			void ResizeSwapchain(uint32_t a_count, uint32_t a_width, uint32_t a_height);
 
 			/** @brief Submission thread, under presentLock, after a call of the presenter. */
 			void NotePresenterOutcome(org::services::Presenter::Outcome a_outcome);
@@ -803,7 +782,7 @@ namespace RenderGraph::Engine::Native
 			 * @brief Copies a_source into the swap chain image and presents. Under presentLock. A swap chain that has to be remade takes the
 			 * window's client size, which can be ahead of the engine's own resize.
 			 */
-			HRESULT PresentLocked(UINT a_syncInterval, const PresentSource& a_source);
+			void PresentLocked(UINT a_syncInterval, const PresentSource& a_source);
 
 			void FillDesc(DXGI_SWAP_CHAIN_DESC& a_out) const;
 		};
