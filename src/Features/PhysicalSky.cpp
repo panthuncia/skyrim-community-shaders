@@ -1754,14 +1754,14 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 		block.screenWidth = graphicsState->screenWidth;
 		block.screenHeight = graphicsState->screenHeight;
 	}
-	if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky); sky && sky->root) {
-		const auto& viewer = sky->root->world.translate;
-		block.skyRoot = true;
-		block.sunTan = sky->sun ? Util::GetBillboardHalfTan(sky->sun->sunBase.get(), viewer, 0.f) : 0.f;
-		block.masserTan = sky->masser ? Util::GetBillboardHalfTan(sky->masser->moonMesh.get(), viewer, 0.f) : 0.f;
-		block.secundaTan = sky->secunda ? Util::GetBillboardHalfTan(sky->secunda->moonMesh.get(), viewer, 0.f) : 0.f;
-	}
 	if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky)) {
+		if (sky->root) {
+			const auto& viewer = sky->root->world.translate;
+			block.skyRoot = true;
+			block.sunTan = sky->sun ? Util::GetBillboardHalfTan(sky->sun->sunBase.get(), viewer, 0.f) : 0.f;
+			block.masserTan = sky->masser ? Util::GetBillboardHalfTan(sky->masser->moonMesh.get(), viewer, 0.f) : 0.f;
+			block.secundaTan = sky->secunda ? Util::GetBillboardHalfTan(sky->secunda->moonMesh.get(), viewer, 0.f) : 0.f;
+		}
 		std::tie(block.moonBoundTexture[0], block.moonFullTexture[0]) = MoonTextures(sky->masser);
 		std::tie(block.moonBoundTexture[1], block.moonFullTexture[1]) = MoonTextures(sky->secunda);
 	}
@@ -1882,7 +1882,7 @@ void PhysicalSky::Reset()
 
 	const bool linearLightingActive = linearLighting.IsLinearLightingActive();
 	for (std::size_t moon = 0; moon < moonPhotometry.size(); ++moon)
-		UpdateMoonPhotometry(moonPhotometry[moon], frame ? frame->moonBoundTexture[moon] : std::string{}, frame ? frame->moonFullTexture[moon] : std::string{}, linearLightingActive);
+		UpdateMoonPhotometry(moonPhotometry[moon], frame->moonBoundTexture[moon], frame->moonFullTexture[moon], linearLightingActive);
 	// Moonlight never drops below Sky Sync's New Moon Intensity, as the vanilla moonlight it replaces does.
 	// A moon with no direction this frame (hidden) lights nothing.
 	const float newMoonIntensity = skySync.settings.NewMoonIntensity.Adopted();
