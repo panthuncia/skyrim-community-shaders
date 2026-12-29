@@ -126,11 +126,7 @@ namespace DCLF::Features::RayScene
 			auto tables = TreeLod::SharedTablesOf(a_setup.scene);
 			if (!resources || !tables || !tables->drawRef)
 				return nullptr;
-			auto state = std::make_shared<State>();
-			state->resources = std::move(resources);
-			state->tables = std::move(tables);
-			state->program = kProgram.Get();
-			return state;
+			return std::make_shared<State>(State{ std::move(resources), std::move(tables), kProgram.Get() });
 		}
 
 		std::shared_ptr<org::RenderPass> Make(const Api::PassContext& a_context)

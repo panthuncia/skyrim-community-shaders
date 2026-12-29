@@ -139,14 +139,6 @@ namespace DCLF::Features::Grass
 			return static_cast<float>(presented) * (1.0f / 600.0f) * 6.28318f;
 		}
 
-		void SampleWind(float (&a_wind)[4])
-		{
-			a_wind[0] = 0.0f;
-			a_wind[1] = 0.0f;
-			a_wind[2] = Taken(kWindStrength);
-			a_wind[3] = 0.0f;
-		}
-
 		void WriteWind(const GrassTables& a_tables, DrawRow& a_row)
 		{
 			a_row.wind.engineStrength = a_row.windVector[2];
@@ -705,12 +697,9 @@ namespace DCLF::Features::Grass
 				return false;
 			BindCollisionMask(a_row);
 			static auto* shadowsOnGrass = CS_ENGINE_READ(Ini, RecordTime, RE::GetINISetting("bShadowsOnGrass:Display"));
-			ID3D11ShaderResourceView* mask = DefaultView(Placeholder::White);
-			bool engineMask = false;
-			if ((!shadowsOnGrass || shadowsOnGrass->GetBool()) && CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)) {
-				mask = reinterpret_cast<ID3D11ShaderResourceView*>(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kSHADOW_MASK].SRV);
-				engineMask = true;
-			}
+			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			const bool engineMask = renderer && (!shadowsOnGrass || shadowsOnGrass->GetBool());
+			auto* mask = engineMask ? reinterpret_cast<ID3D11ShaderResourceView*>(renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kSHADOW_MASK].SRV) : DefaultView(Placeholder::White);
 			std::uint32_t maskIndex = 0;
 			if (engineMask && Extensions::EngineTargetTextureIndex(Extensions::GraphTextureReader::Grass, 1, "grass shadow mask", mask,
 								  Extensions::ShadowMaskGraphTextureIds(), maskIndex)) {
@@ -743,7 +732,7 @@ namespace DCLF::Features::Grass
 			row.light = a_tables.lightRef;
 			row.feedback = TextureFeedback::Ref();
 			row.indexArena = DCLF::RefOf(a_sealed.Of(*a_tables.indexArena));
-			SampleWind(row.windVector);
+			row.windVector[2] = Taken(kWindStrength);
 			// The previous time is what the last render drew. New tables start without motion.
 			if (const auto last = std::exchange(a_tables.timeFrame, a_frame); last != a_frame) {
 				const float now = WindTimeBase();

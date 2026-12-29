@@ -88,7 +88,7 @@ namespace DCLF::Features::RayScene
 	};
 	static_assert(sizeof(SlotRow) == 20);
 	inline constexpr std::uint32_t kRowGeometryMask = 0x000FFFFFu;
-	inline constexpr std::uint32_t kRowSurfaceShift = 20, kRowSurfaceMask = 7u << kRowSurfaceShift;  // Surface
+	inline constexpr std::uint32_t kRowSurfaceShift = 20;                                            // Surface
 	inline constexpr std::uint32_t kRowEffect = 1u << 23;                                            // its material row is laid out as an effect's
 	inline constexpr std::uint32_t kRowSeeThrough = 1u << 24;                                        // blended
 	inline constexpr std::uint32_t kRowAdds = 1u << 25;                                              // blended, and it only adds light

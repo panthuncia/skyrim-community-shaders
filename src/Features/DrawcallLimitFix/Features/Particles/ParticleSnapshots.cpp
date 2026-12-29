@@ -372,9 +372,8 @@ namespace DCLF::Features::Particles
 				record->writing.store(false, std::memory_order_release);
 				captures.fetch_add(1, std::memory_order_relaxed);
 				// So the scene pass's light path takes the system only when it moves.
-				if (Extensions::GeometryTypeOn(static_cast<std::uint8_t>(a_system.GetType().get()))) {
+				if (Extensions::GeometryTypeOn(static_cast<std::uint8_t>(a_system.GetType().get())))
 					Extensions::PushReservedMove(moveWriter, &a_system, Api::MoveReach::ScenePass);
-				}
 				// The update moves the nearest BSOrderedNode's bound, by which the blended leaves beside it sort. Fires and waterfalls rely on this.
 				static const REL::Relocation<const RE::NiRTTI*> orderedRtti{ RE::BSOrderedNode::Ni_RTTI };
 				for (const auto* node = a_system.parent; node; node = node->parent)
@@ -450,9 +449,9 @@ namespace DCLF::Features::Particles
 			auto& axisB = a_frame.axisB;
 			const auto& normal = a_frame.normal;
 			const auto& v = a_particle.velocity;
+			const float onB = v[0] * axisB[0] + v[1] * axisB[1] + v[2] * axisB[2];
+			const float onA = v[0] * axisA[0] + v[1] * axisA[1] + v[2] * axisA[2];
 			if (a_slot.speedAspect) {
-				const float onB = v[0] * axisB[0] + v[1] * axisB[1] + v[2] * axisB[2];
-				const float onA = v[0] * axisA[0] + v[1] * axisA[1] + v[2] * axisA[2];
 				const float p0 = onA * axisA[0] + onB * axisB[0], p1 = onA * axisA[1] + onB * axisB[1], p2 = onA * axisA[2] + onB * axisB[2];
 				const float speed = std::sqrt(p0 * p0 + p2 * p2 + p1 * p1);
 				float clamped = a_slot.aspect[3];
@@ -465,17 +464,13 @@ namespace DCLF::Features::Particles
 			}
 			if (a_slot.alignVelocity) {
 				// A along the projected velocity (zero for a zero one), B = A x E. Both carry to the next particle.
-				const float onB = v[0] * axisB[0] + v[1] * axisB[1] + v[2] * axisB[2];
-				const float onA = v[0] * axisA[0] + v[1] * axisA[1] + v[2] * axisA[2];
 				float a[3]{ axisA[0] * onA + onB * axisB[0], axisA[1] * onA + onB * axisB[1], axisA[2] * onA + onB * axisB[2] };
 				const float lengthSq = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
 				const float length = std::sqrt(lengthSq);
 				for (int j = 0; j < 3; ++j)
 					a[j] = lengthSq == std::numeric_limits<float>::infinity() ? std::numeric_limits<float>::quiet_NaN() : length != 0.0f ? a[j] / length :
 					                                                                                                                       0.0f;
-				axisA[0] = a[0];
-				axisA[1] = a[1];
-				axisA[2] = a[2];
+				std::copy_n(a, 3, axisA);
 				axisB[0] = normal[2] * a[1] - a[2] * normal[1];
 				axisB[1] = normal[0] * a[2] - a[0] * normal[2];
 				axisB[2] = normal[1] * a[0] - a[1] * normal[0];

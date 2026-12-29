@@ -28,7 +28,6 @@ namespace DCLF::Features::Effects
 	inline constexpr std::uint32_t kEffectVSSoftMaterialParams = 8;
 	inline constexpr std::uint32_t kEffectVSTexcoordOffset = 9;  // first PerMaterial VS variable
 	inline constexpr std::uint32_t kEffectVSTexcoordOffsetMembrane = 10;
-	inline constexpr std::uint32_t kEffectVSSubTexOffset = 11;
 	inline constexpr std::uint32_t kEffectVSPosAdjust = 12;
 	inline constexpr std::uint32_t kEffectVSMatProj = 13;
 	inline constexpr std::uint32_t kEffectProjectedNoiseSlot = 2;
