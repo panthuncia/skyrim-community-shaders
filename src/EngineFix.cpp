@@ -1,6 +1,7 @@
 ﻿#include "EngineFix.h"
 
 #include "EngineFixes/AutoDynamicResolutionFix.h"
+#include "EngineFixes/BipedCopySkinFix.h"
 #include "EngineFixes/BipedRootLifetimeFix.h"
 #include "EngineFixes/CellFreeDeferFix.h"
 #include "EngineFixes/CullQueueOverflowFix.h"
@@ -26,6 +27,7 @@
 const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 {
 	static AutoDynamicResolutionFix autoDynamicResolutionFix;
+	static BipedCopySkinFix bipedCopySkinFix;
 	static BipedRootLifetimeFix bipedRootLifetimeFix;
 	static CellFreeDeferFix cellFreeDeferFix;
 	static CullQueueOverflowFix cullQueueOverflowFix;
@@ -49,6 +51,7 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 
 	static std::vector<EngineFix*> fixes = {
 		&autoDynamicResolutionFix,
+		&bipedCopySkinFix,
 		&bipedRootLifetimeFix,
 		&cellFreeDeferFix,
 		&cullQueueOverflowFix,

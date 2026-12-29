@@ -25,6 +25,7 @@
 
 #	include "CSEditor/EditorWindow.h"
 #	include "Diagnostics/Capture/Capture.h"
+#	include "Diagnostics/Memory/AddressSpace.h"
 #	include "Features/CSEditor.h"
 #	include "Feature.h"
 #	include "Features/Effects11.h"
@@ -42,6 +43,7 @@
 #	include "EnginePorts/Targets/EngineTargetSet.h"
 #	include "EnginePorts/Tripwire/EngineDevice.h"
 #	include "EnginePorts/Tripwire/ForeignDraws.h"
+#	include "RenderGraph/Async/Lanes.h"
 #	include "RenderGraph/Frame/Recipe.h"
 #	include "SaveManager.h"
 #	include "Scheduling/EngineJobs.h"
@@ -1106,6 +1108,7 @@ namespace Testing
 			RegisterCommand("cast", Cast::Start);
 			RegisterCommand("attack", Cast::StartAttack);
 			RegisterPlayerInputCommands();
+			RegisterBipedCopiesCommand();
 			RegisterIedProbeCommands();
 			RegisterUnreportedWritesCommand();
 			RegisterCkMarkersCommand();
@@ -1124,6 +1127,10 @@ namespace Testing
 				StallProbe::Mark(a_arg);
 				Simulation::Physics::Mark(a_arg);
 				return true;
+			});
+			RegisterCommand("memory-json", [](const std::string&, std::string&) {
+				return RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "MemoryOwners",
+					[] { logger::info("[TEST] memory owners written to {}", Diagnostics::Memory::WriteFiles()); });
 			});
 			RegisterCommand("vram-json", [](const std::string&, std::string&) {
 				const auto path = Vram::WriteJson(logger::log_directory().value_or(std::filesystem::path{}));

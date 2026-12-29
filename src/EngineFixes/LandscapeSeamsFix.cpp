@@ -1,4 +1,5 @@
 #include "LandscapeSeamsFix.h"
+#include "Diagnostics/Capture/Helpers.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
 #include "Snapshot/Retire.h"
@@ -775,6 +776,97 @@ void LandscapeSeamsFix::Reset()
 	}
 }
 
+std::string LandscapeSeamsFix::DescribeQuads()
+{
+	// A quad's weights at one vertex, by texture: its blend's, or its own without one.
+	using Mix = std::vector<std::pair<const RE::TESLandTexture*, float>>;
+	const auto mixAt = [](const Quad& a_quad, uint32_t a_vertex) {
+		Mix mix;
+		float total = 0.0f;
+		for (uint32_t layer = 0; layer < MaxLayers; ++layer) {
+			if (!a_quad.resources && layer >= EngineLayers)
+				break;
+			const auto* texture = layer < EngineLayers ? a_quad.slots[layer] : a_quad.extras[layer - EngineLayers];
+			const float weight = a_quad.resources ? static_cast<float>((a_quad.resources->weights[a_vertex][layer / 4] >> (layer % 4 * 8)) & 0xFFu) :
+			                                        static_cast<float>((*a_quad.grid)[layer][a_vertex]);
+			if (!texture || weight == 0.0f)
+				continue;
+			mix.emplace_back(texture, weight);
+			total += weight;
+		}
+		for (auto& [texture, weight] : mix)
+			weight /= total;
+		return mix;
+	};
+	const auto difference = [](const Mix& a_left, const Mix& a_right) {
+		const auto weightOf = [](const Mix& a_mix, const RE::TESLandTexture* a_texture) {
+			float sum = 0.0f;
+			for (const auto& [texture, weight] : a_mix)
+				sum += texture == a_texture ? weight : 0.0f;
+			return sum;
+		};
+		// The part of the ground that is another texture on the other side.
+		float shared = 0.0f;
+		for (const auto& [texture, weight] : a_left)
+			shared += std::min(weight, weightOf(a_right, texture));
+		return 1.0f - shared;
+	};
+	const auto nameOf = [](const RE::TESLandTexture* a_texture) {
+		const char* path = a_texture->textureSet ? a_texture->textureSet->GetTexturePath(DiffuseTexture) : nullptr;
+		return fmt::format("{:08X} {}", a_texture->GetFormID(), path ? path : "");
+	};
+
+	std::unordered_set<uint64_t> drawnQuads;
+	const auto placeOf = [](int32_t a_x, int32_t a_y) { return (uint64_t{ static_cast<uint32_t>(a_x) } << 32) | static_cast<uint32_t>(a_y); };
+	if (drawn)
+		for (const auto& quad : drawn->quads)
+			drawnQuads.insert(placeOf(quad.x, quad.y));
+
+	json list = json::array();
+	const std::shared_lock lock(mutex);
+	for (const auto& [key, quad] : quads) {
+		if (!quad.geometry || !quad.grid)
+			continue;
+		json entry;
+		entry["cell"] = { key.x >> 1, key.y >> 1 };
+		entry["quad"] = (key.x & 1) | ((key.y & 1) << 1);
+		entry["pbr"] = quad.pbr;
+		// A blend that is made and not drawn is the scene renderer's to explain.
+		entry["blend"] = quad.resources != nullptr;
+		entry["drawn"] = drawnQuads.contains(placeOf(key.x, key.y));
+		json textures = json::array();
+		for (const auto* texture : quad.slots)
+			textures.push_back(texture ? json(nameOf(texture)) : json(nullptr));
+		entry["textures"] = std::move(textures);
+		json borrowed = json::array();
+		for (const auto* texture : quad.extras)
+			if (quad.extrasValid && texture)
+				borrowed.push_back(nameOf(texture));
+		entry["borrowed"] = std::move(borrowed);
+		json borders = json::object();
+		for (const auto& [name, dx, dy] : { std::tuple{ "west", -1, 0 }, std::tuple{ "east", 1, 0 }, std::tuple{ "south", 0, -1 }, std::tuple{ "north", 0, 1 } }) {
+			const auto it = quads.find(QuadKey{ key.worldSpace, key.x + dx, key.y + dy });
+			if (it == quads.end() || !it->second.geometry || !it->second.grid)
+				continue;
+			float most = 0.0f, sum = 0.0f;
+			for (uint32_t i = 0; i < GridSize; ++i) {
+				const uint32_t x = dx < 0 ? 0 : dx > 0 ? GridSize - 1 :
+				                                         i,
+							   y = dy < 0 ? 0 : dy > 0 ? GridSize - 1 :
+							                             i;
+				const uint32_t otherX = dx ? GridSize - 1 - x : x, otherY = dy ? GridSize - 1 - y : y;
+				const float apart = difference(mixAt(quad, y * GridSize + x), mixAt(it->second, otherY * GridSize + otherX));
+				most = std::max(most, apart);
+				sum += apart;
+			}
+			borders[name] = { { "most", most }, { "mean", sum / GridSize } };
+		}
+		entry["borderDifference"] = std::move(borders);
+		list.push_back(std::move(entry));
+	}
+	return json{ { "quads", std::move(list) } }.dump(1);
+}
+
 struct LandscapeSeamsFix::Hooks
 {
 	struct TESObjectLAND_SetupMaterial
@@ -825,6 +917,8 @@ EngineFix::Result LandscapeSeamsFix::Install()
 		return Refuse("the land material's setup or release could not be hooked");
 	// After as well: the game may have set up land that was still loading before it freed the forms.
 	const auto forget = [] { GetInstance().Forget(); };
+	Diagnostics::Capture::RegisterSnapshot("landscape-seams.json", Diagnostics::Capture::Thread::Game, Diagnostics::Capture::Moment::StartAndEnd,
+		[](std::string_view) { return GetInstance().DescribeQuads(); });
 	Util::FormReload::Register({ .name = "landscape seams", .drop = forget, .reload = forget });
 	return Result::Applied;
 }

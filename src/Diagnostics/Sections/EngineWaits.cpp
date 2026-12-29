@@ -4,6 +4,7 @@
 #include "EngineNames.h"
 #include "SectionsInternal.h"
 
+#include "HangWatchdog.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "Scheduling/EngineJobs.h"
 #include "Scheduling/EngineTimeline.h"
@@ -244,8 +245,8 @@ namespace Diagnostics::Sections
 		class Report
 		{
 		public:
-			Report(EngineTrace::Recording a_rows, ImportWaits::Report a_imports, std::int64_t a_zero) :
-				rows(std::move(a_rows)), imports(std::move(a_imports)), zero(a_zero)
+			Report(EngineTrace::Recording a_rows, ImportWaits::Report a_imports, std::vector<HangWatchdog::SlowSample> a_slow, std::int64_t a_zero) :
+				rows(std::move(a_rows)), imports(std::move(a_imports)), slow(std::move(a_slow)), zero(a_zero)
 			{
 				LARGE_INTEGER frequency;
 				::QueryPerformanceFrequency(&frequency);
@@ -271,6 +272,7 @@ namespace Diagnostics::Sections
 				files.push_back({ "engine/list-waits.csv", ListWaits() });
 				files.push_back({ "engine/entries.csv", Entries() });
 				files.push_back({ "engine/waits.csv", Waits() });
+				files.push_back({ "engine/slow-stacks.csv", SlowStacks() });
 				files.push_back({ "engine/threads.csv", Threads() });
 				// Last, since the entries gave the functions their numbers.
 				files.push_back({ "engine/functions.csv", Functions() });
@@ -396,6 +398,34 @@ namespace Diagnostics::Sections
 					if (const auto& place = names.Code(a_wait.stack[i]); !PassesOn(place.module))
 						return place;
 				return names.Code(a_wait.stack[0]);
+			}
+
+			/**
+			* @brief Whose code a sample is in: the first frame that is not the runtime's, the game's, SKSE's or a hook's trampoline. The game
+			* and SKSE run what plugins gave them. When the work is the game's own, that is CS, whose hook in Main::Update called it: the
+			* plugins that hook Main::Update further out come after it in every stack.
+			*/
+			const Names::Place& Owner(const HangWatchdog::SlowSample& a_sample)
+			{
+				for (std::size_t i = 0; i < a_sample.count; ++i) {
+					const auto& place = names.Code(a_sample.frames[i]);
+					const auto module = Util::ToLower(place.module);
+					if (!PassesOn(module) && module != "?" && module != "skyrimse.exe" && !module.starts_with("skse64"))
+						return place;
+				}
+				return names.Code(a_sample.frames[0]);
+			}
+
+			std::string SlowStacks()
+			{
+				std::string out = "update,start_ms,since_draw_ms,owner,stack\n";
+				for (const auto& sample : slow) {
+					std::string stack;
+					for (std::size_t i = 0; i < sample.count; ++i)
+						stack += (i ? " < " : "") + names.Code(sample.frames[i]).text;
+					fmt::format_to(std::back_inserter(out), "{},{:.3f},{},{},{}\n", UpdateAt(sample.at), At(sample.at), sample.sinceBeatMs, Util::CsvField(Owner(sample).module), Util::CsvField(stack));
+				}
+				return out;
 			}
 
 			std::string State() const
@@ -658,23 +688,23 @@ namespace Diagnostics::Sections
 				Describe(out, "Longest", *order.back());
 
 				// The slowest tenth against the rest shows which part makes an update long.
-				const auto slow = std::max<std::size_t>(1, order.size() / 10);
-				fmt::format_to(to, "\nms per update                       mean  median     p95 longest | slowest {:>3}  others\n", slow);
+				const auto slowestCount = std::max<std::size_t>(1, order.size() / 10);
+				fmt::format_to(to, "\nms per update                       mean  median     p95 longest | slowest {:>3}  others\n", slowestCount);
 				const auto line = [&](std::string_view a_name, const std::function<double(const Update&)>& a_value) {
 					std::vector<double> values;
 					double sum = 0.0, slowSum = 0.0;
 					for (std::size_t i = 0; i < order.size(); ++i) {
 						values.push_back(a_value(*order[i]));
 						sum += values.back();
-						if (i + slow >= order.size())
+						if (i + slowestCount >= order.size())
 							slowSum += values.back();
 					}
 					std::ranges::sort(values);
 					if (values.back() < 0.01)
 						return;
-					const auto others = order.size() - slow;
+					const auto others = order.size() - slowestCount;
 					fmt::format_to(to, "{:<32}{:8.2f}{:8.2f}{:8.2f}{:8.2f} |{:12.2f}{:8.2f}\n", a_name, sum / count, values[EngineTimeline::Rank(values.size(), 0.5)],
-						values[EngineTimeline::Rank(values.size(), 0.95)], values.back(), slowSum / static_cast<double>(slow), others ? (sum - slowSum) / static_cast<double>(others) : 0.0);
+						values[EngineTimeline::Rank(values.size(), 0.95)], values.back(), slowSum / static_cast<double>(slowestCount), others ? (sum - slowSum) / static_cast<double>(others) : 0.0);
 				};
 				line("interval", length);
 				line("on a CPU", [&](const Update& a_update) { return CpuMs(a_update.cycles); });
@@ -692,6 +722,15 @@ namespace Diagnostics::Sections
 				out += "\nWhat the main thread's waits for jobs were held by, ms per update (the job that ended last, then the one before it, and so on)\n";
 				for (const auto& [name, ticks] : Largest(held, 12))
 					fmt::format_to(to, "  {:<48}{:8.3f}\n", name, Ms(ticks) / count);
+
+				if (!slow.empty()) {
+					std::map<std::string, std::int64_t> owners;
+					for (const auto& sample : slow)
+						++owners[Owner(sample).module];
+					fmt::format_to(to, "\nWhose code the main thread was in, {} ms and more into an update: samples of {} (slow-stacks.csv has the stacks)\n", HangWatchdog::kSlowUpdateMs, slow.size());
+					for (const auto& [name, samples] : Largest(owners, 8))
+						fmt::format_to(to, "  {:<48}{:5}\n", name, samples);
+				}
 
 				Waiters(out, "\nWaits on the main thread, beside the columns that are waits", Role::Main, count);
 				Waiters(out, "\nWaits inside the jobs", Role::Job, count);
@@ -735,6 +774,7 @@ namespace Diagnostics::Sections
 
 			EngineTrace::Recording rows;
 			const ImportWaits::Report imports;
+			const std::vector<HangWatchdog::SlowSample> slow;
 			const std::int64_t zero;  // the window's start
 			double perMs = 1.0;
 			std::vector<EngineTimeline::Run> runs;  // the entries, in the same order
@@ -778,10 +818,12 @@ namespace Diagnostics::Sections
 					.render = ::GetCurrentThreadId(),
 					.submit = FrameTiming::ThreadId(FrameTiming::Thread::Submit),
 				});
+				slowSession = HangWatchdog::BeginSlowSamples();
 			}
 			void End(Capture::Context& a_context) override
 			{
 				EngineTrace::Stop();
+				HangWatchdog::EndSlowSamples();
 				g_wanted.store(0, std::memory_order_release);
 				a_context.RunOn(Capture::Thread::Worker, "engine", [](Capture::Answer&) { Reconcile(); });
 				// The job holds the folder itself.
@@ -790,6 +832,7 @@ namespace Diagnostics::Sections
 			void Cancel() override
 			{
 				EngineTrace::Stop();
+				HangWatchdog::EndSlowSamples();
 				g_wanted.store(0, std::memory_order_release);
 				// The folder is held until the imports are back.
 				g_pending.fetch_add(1, std::memory_order_acq_rel);
@@ -819,7 +862,10 @@ namespace Diagnostics::Sections
 					rows = EngineTrace::Take();
 					g_prepared.store(0, std::memory_order_release);
 				}
-				Capture::WriteFiles(a_writer, Report(std::move(rows), ImportWaits::LastReport(), a_writer.Start().qpc).Files());
+				std::vector<HangWatchdog::SlowSample> slow;
+				if (const auto taken = HangWatchdog::TakenSlowSamples(); taken && slowSession && taken->session == slowSession)
+					slow = taken->rows;
+				Capture::WriteFiles(a_writer, Report(std::move(rows), ImportWaits::LastReport(), std::move(slow), a_writer.Start().qpc).Files());
 			}
 
 		private:
@@ -833,6 +879,7 @@ namespace Diagnostics::Sections
 			}
 
 			std::uint32_t captures = 0, id = 0;
+			std::uint32_t slowSession = 0;  // the watchdog's number for this capture's stack samples
 			bool started = false;
 			std::shared_ptr<const void> folder;
 		};

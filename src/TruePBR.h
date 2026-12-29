@@ -269,6 +269,8 @@ public:
 	 * @return True if PBR data exists for this material object.
 	 */
 	bool IsPBRMaterialObject(const RE::TESForm* materialObject);
+	/** @brief Whether a property draws with a PBR material, a landscape's included. Its textures hold linear colours. */
+	static bool IsPBRShaderProperty(const RE::BSShaderProperty* property);
 
 	std::unordered_map<std::string, PBRMaterialObjectData> pbrMaterialObjects;
 	std::string selectedPbrMaterialObjectName;

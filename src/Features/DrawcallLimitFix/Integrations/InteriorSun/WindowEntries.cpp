@@ -56,11 +56,16 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		constexpr std::string_view kOwner = "Interior Sun";
 		constexpr std::string_view kVarWriter = "interior sun windows";
 
-		// The maps' format and the cascade texels a side to one of theirs (Common/WindowShadow.hlsli packs and reads them).
+		// The maps' format (Common/WindowShadow.hlsli packs and reads them).
 		constexpr DXGI_FORMAT kEntryFormat = DXGI_FORMAT_R16_UNORM;
 		constexpr std::uint32_t kEntryBytes = 2;
-		constexpr std::uint32_t kEntryStep = 2;
-		constexpr std::uint32_t EntrySize(std::uint32_t a_cascade) { return std::max((a_cascade + kEntryStep - 1) / kEntryStep, 1u); }
+		// Up to this size a map is as large as its cascade. The bars of a window are a few texels of such a cascade, and half its size
+		// would blur them into one patch of light.
+		constexpr std::uint32_t kFullSizeCascade = 2048;
+
+		/** @brief The cascade texels a side to one of its map's, for a cascade slice of a_width by a_height. */
+		constexpr std::uint32_t EntryStep(std::uint32_t a_width, std::uint32_t a_height) { return std::max(a_width, a_height) > kFullSizeCascade ? 2u : 1u; }
+		constexpr std::uint32_t EntrySize(std::uint32_t a_cascade, std::uint32_t a_step) { return std::max((a_cascade + a_step - 1) / a_step, 1u); }
 
 		/** @brief Must match WindowPane in WindowEntriesOrg.hlsl. */
 		struct PaneBlock
@@ -85,7 +90,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		struct InitBlock
 		{
 			std::uint32_t entries = 0;
-			std::uint32_t padding[3]{};
+			std::uint32_t step = 1;  // EntryStep
+			std::uint32_t padding[2]{};
 		};
 
 		/** @brief Must match WindowEntryClose in WindowEntriesOrg.hlsl. */
@@ -93,7 +99,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		{
 			std::uint32_t shadowMaps = 0;
 			std::uint32_t slice = 0;
-			std::uint32_t padding[2]{};
+			std::uint32_t step = 1;  // EntryStep
+			std::uint32_t padding = 0;
 		};
 
 		struct Pane
@@ -117,6 +124,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			std::vector<Openings::Draw> openings;
 			bool detected = false;  // the cell detects openings, whether it has any
 			std::array<Cascade, kCascades> cascades{};
+			std::uint32_t step = 1;  // EntryStep
 			// The maps' size.
 			std::uint32_t width = 0;
 			std::uint32_t height = 0;
@@ -165,9 +173,10 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			Vars::Set(Vars::InteriorSunWindows(), a_on, kVarWriter);
 			if (a_on) {
 				const auto shape = Vars::Adopted(Vars::ShadowCascades());
-				const auto size = shape.size;
-				logger::info("[DCLF] interior sun: window entry maps made for this cell, {} of {}x{}, {:.1f} MB", MapsOf(shape), EntrySize(size.width), EntrySize(size.height),
-					static_cast<double>(MapsOf(shape)) * EntrySize(size.width) * EntrySize(size.height) * kEntryBytes / (1024.0 * 1024.0));
+				const std::uint32_t step = EntryStep(shape.size.width, shape.size.height);
+				const std::uint32_t width = EntrySize(shape.size.width, step), height = EntrySize(shape.size.height, step);
+				logger::info("[DCLF] interior sun: window entry maps made for this cell, {} of {}x{}, {:.1f} MB", MapsOf(shape), width, height,
+					static_cast<double>(MapsOf(shape)) * width * height * kEntryBytes / (1024.0 * 1024.0));
 			} else {
 				logger::info("[DCLF] interior sun: window entry maps released");
 			}
@@ -270,8 +279,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			for (const auto& view : *a_commit.shadowViews) {
 				if (!view.sunView || view.casterClass || view.focus || !view.hasViewProj || view.targetIndex != 0)
 					continue;
-				// An orthographic view's depth grows along its light.
-				a_out = { view.viewProj[2], view.viewProj[6], view.viewProj[10] };
+				// The matrix is stored by rows. An orthographic view's depth, its third row, grows along its light.
+				a_out = { view.viewProj[8], view.viewProj[9], view.viewProj[10] };
 				const float length = std::sqrt(a_out[0] * a_out[0] + a_out[1] * a_out[1] + a_out[2] * a_out[2]);
 				return length > 0.0f && std::isfinite(length);
 			}
@@ -337,8 +346,9 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			}
 			data->detected = openings.ready;
 			data->openings = std::move(openings.draws);
-			data->width = EntrySize(shape.size.width);
-			data->height = EntrySize(shape.size.height);
+			data->step = EntryStep(shape.size.width, shape.size.height);
+			data->width = EntrySize(shape.size.width, data->step);
+			data->height = EntrySize(shape.size.height, data->step);
 			data->frame = a_commit.frame;
 			const std::uint32_t placements = FrameValues::Get().PlacementsIndex();
 			data->panes.reserve(panes);
@@ -379,11 +389,11 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			// Each sun cascade's window-clip casters discard where they lie sunward of a pane in the cascade's own map.
 			for (std::uint32_t c = 0; c < kCascades; ++c)
 				if (std::uint32_t index = 0; !data->panes.empty() && data->cascades[c].valid && Extensions::PublishedIndex(kEntryIds[c], index)) {
-					constexpr float kEntriesPerTexel = 1.0f / static_cast<float>(kEntryStep);
-					Extensions::SetSunCasterClipTexture(data->cascades[c].slot, { index, kEntriesPerTexel });
+					const float entriesPerTexel = 1.0f / static_cast<float>(data->step);
+					Extensions::SetSunCasterClipTexture(data->cascades[c].slot, { index, entriesPerTexel });
 					for (const auto& view : *a_commit.shadowViews)
 						if (IsCopyOf(view, c) && SameFrame(view, c))
-							Extensions::SetSunCasterClipTexture(view.slot, { index, kEntriesPerTexel * static_cast<float>(data->cascades[c].width) / static_cast<float>(view.width) });
+							Extensions::SetSunCasterClipTexture(view.slot, { index, entriesPerTexel * static_cast<float>(data->cascades[c].width) / static_cast<float>(view.width) });
 				}
 			resources->runs.Store(org::host::CurrentRun(*host), std::move(data));
 			entriesThisFrame = true;
@@ -412,9 +422,9 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		}
 
 		/** @brief The part of an entry map that a_cascade's viewport covers. */
-		RasterProgram::Viewport EntryViewport(const Cascade& a_cascade)
+		RasterProgram::Viewport EntryViewport(const Cascade& a_cascade, std::uint32_t a_step)
 		{
-			return { .x = a_cascade.x / kEntryStep, .y = a_cascade.y / kEntryStep, .width = EntrySize(a_cascade.width), .height = EntrySize(a_cascade.height) };
+			return { .x = a_cascade.x / a_step, .y = a_cascade.y / a_step, .width = EntrySize(a_cascade.width, a_step), .height = EntrySize(a_cascade.height, a_step) };
 		}
 
 		/**
@@ -485,7 +495,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 											  .debugName = "WindowEntries clear" });
 					if (!cascade.valid || !viewBlocks)
 						continue;
-					const RasterProgram::Viewport viewport = EntryViewport(cascade);
+					const RasterProgram::Viewport viewport = EntryViewport(cascade, run->step);
 					const RenderGraph::BufferRef frame = viewBlocks + std::uint64_t(cascade.slot) * SceneRenderer::Draws::kShadowViewSlotBytes +
 					                                     SceneRenderer::Draws::kShadowPerFrameOffset;
 					const RasterProgram::Colour target{ .view = &a_bindings.targets[c], .load = rhi::LoadOp::Load };
@@ -573,7 +583,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 					const auto program = a_frame.resources->depth.Get();
 					if (!program)
 						continue;
-					const InitBlock block{ .entries = a_recording.Index(a_bindings.entries[c]) };
+					const InitBlock block{ .entries = a_recording.Index(a_bindings.entries[c]), .step = run->step };
 					const RasterProgram::Depth depth{ .view = &a_bindings.slices[cascade.slice], .readOnly = false };
 					program->Draw(passes, { .depth = &depth,
 											  .viewport = { .x = cascade.x, .y = cascade.y, .width = cascade.width, .height = cascade.height },
@@ -636,10 +646,10 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 					const auto& cascade = run->cascades[c];
 					if (!cascade.valid || a_frame.maps[c].width != run->width || a_frame.maps[c].height != run->height)
 						continue;
-					const CloseBlock block{ .shadowMaps = a_recording.Index(a_bindings.cascades), .slice = cascade.slice };
+					const CloseBlock block{ .shadowMaps = a_recording.Index(a_bindings.cascades), .slice = cascade.slice, .step = run->step };
 					const RasterProgram::Colour target{ .view = &a_bindings.targets[c], .load = rhi::LoadOp::Load };
 					program->Draw(passes, { .colours = std::span(&target, 1),
-											  .viewport = EntryViewport(cascade),
+											  .viewport = EntryViewport(cascade, run->step),
 											  .constants = ShaderBindings::Data(block),
 											  .debugName = "WindowEntries close" });
 				}
@@ -699,7 +709,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		namespace H = ::Snapshot::Holders;
 		// The entry maps exist while the cell is a windowed interior: leaving the world sets the variable off, and the next
 		// revision makes them one texel again.
-		[[maybe_unused]] const bool g_entryHolders = H::Register({ .name = "InteriorSun.WindowEntries", .bound = H::Bound::World, .side = H::Side::Render, .count = [] { return H::Count{ .items = windowsSet ? kCascades : 0u }; }, .holds = "the sun cascades' window entry maps (R16_UNORM, half the cascade's size each)", .end = [] { SetWindows(false); Extensions::SetSunWindowClip(false); Extensions::SetSunWindowMapsPending(false); }, .endSide = H::Side::Render });
+		[[maybe_unused]] const bool g_entryHolders = H::Register({ .name = "InteriorSun.WindowEntries", .bound = H::Bound::World, .side = H::Side::Render, .count = [] { return H::Count{ .items = windowsSet ? kCascades : 0u }; }, .holds = "the sun cascades' window entry maps (R16_UNORM, at most the cascade's size each)", .end = [] { SetWindows(false); Extensions::SetSunWindowClip(false); Extensions::SetSunWindowMapsPending(false); }, .endSide = H::Side::Render });
 	}
 
 	void Setup()
@@ -711,7 +721,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		const auto descOf = [](const Inputs& a_in, std::uint32_t a_map) {
 			const auto shape = a_in.Get(Vars::ShadowCascades());
 			const bool used = a_map < MapsOf(shape);
-			CD3D11_TEXTURE2D_DESC d(kEntryFormat, used ? EntrySize(shape.size.width) : 1u, used ? EntrySize(shape.size.height) : 1u, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
+			const std::uint32_t step = EntryStep(shape.size.width, shape.size.height);
+			CD3D11_TEXTURE2D_DESC d(kEntryFormat, used ? EntrySize(shape.size.width, step) : 1u, used ? EntrySize(shape.size.height, step) : 1u, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
 			return d;
 		};
 		// Only graph readers: DCLF's colour commit, the sun's mask and the sun's window-clip casters read the published ids. The shadow

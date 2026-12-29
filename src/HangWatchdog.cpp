@@ -5,15 +5,18 @@
 #include "Utils/Switches.h"
 
 #include "CrashDump.h"
+#include "Diagnostics/History/MemoryHistory.h"
 #include "Globals.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "ShaderCache.h"
 #include "Testing/Testing.h"
 #include <OpenRenderGraph/Host/GraphHostClass.h>
+#include <Psapi.h>
 #include <rhi_interop.h>
 #include <rhi_interop_vulkan.h>
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <thread>
@@ -295,6 +298,98 @@ namespace HangWatchdog
 			return frames;
 		}
 
+		/**
+		* @brief The watchdog's own thread, once a second: logs when the memory Windows can still promise falls past a step. When it runs out,
+		* allocations fail in every program and Windows can stop for as long as it takes to grow the page file. The lines show whether
+		* this process or another one took it, and when.
+		*/
+		class MemoryWatch
+		{
+		public:
+			void Check()
+			{
+				MEMORYSTATUSEX status{ .dwLength = sizeof(MEMORYSTATUSEX) };
+				if (!GlobalMemoryStatusEx(&status))
+					return;
+				std::size_t passed = 0;
+				while (passed < kSteps.size() && status.ullAvailPageFile < kSteps[passed])
+					++passed;
+				if (passed > lowest) {
+					lowest = passed;
+					logger::warn("[Memory] Windows is running out: {}", Describe());
+				}
+			}
+
+			/** @brief What is left of RAM and of RAM with the page file, and what this process holds. */
+			static std::string Describe()
+			{
+				constexpr auto mib = [](std::uint64_t a_bytes) { return a_bytes >> 20; };
+				std::string text = "the system's memory is unknown";
+				if (MEMORYSTATUSEX status{ .dwLength = sizeof(MEMORYSTATUSEX) }; GlobalMemoryStatusEx(&status))
+					text = fmt::format("{} of {} MiB of RAM free, {} of {} MiB left with the page file", mib(status.ullAvailPhys), mib(status.ullTotalPhys),
+						mib(status.ullAvailPageFile), mib(status.ullTotalPageFile));
+				if (PROCESS_MEMORY_COUNTERS counters{ .cb = sizeof(PROCESS_MEMORY_COUNTERS) }; ::K32GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters)))
+					text += fmt::format("; the game holds {} MiB (at most {}), {} of it in RAM", mib(counters.PagefileUsage), mib(counters.PeakPagefileUsage),
+						mib(counters.WorkingSetSize));
+				return text;
+			}
+
+		private:
+			static constexpr std::array<std::uint64_t, 5> kSteps{ 8ull << 30, 4ull << 30, 2ull << 30, 1ull << 30, 512ull << 20 };
+			std::size_t lowest = 0;  // the steps already logged
+		};
+
+		HANDLE wakeUp = nullptr;                      // set when a sampling session begins; made before the watchdog's thread
+		std::atomic<std::uint32_t> slowSession{ 0 };  // the session that samples now, 0 for none
+		std::atomic<std::uint32_t> slowSessions{ 0 };
+		std::atomic<std::shared_ptr<const SlowSamples>> slowSamples;
+
+		/** @brief The watchdog's own thread: the stacks of long updates. Every sample is published as a new list, so a reader takes no lock. */
+		class SlowUpdateWatch
+		{
+		public:
+			/** @brief Waits a second, and samples meanwhile while a session is on. */
+			void WaitASecond()
+			{
+				const auto end = AwakeMs() + 1000;
+				for (auto now = AwakeMs(); now < end; now = AwakeMs()) {
+					const auto session = slowSession.load(std::memory_order_acquire);
+					if (!session) {
+						(void)WaitForSingleObject(wakeUp, static_cast<DWORD>(end - now));
+						continue;
+					}
+					Sample(session);
+					std::this_thread::sleep_for(std::chrono::milliseconds(5));
+				}
+			}
+
+		private:
+			void Sample(std::uint32_t a_session)
+			{
+				constexpr std::size_t kMostSamples = 2000;
+				if (taken.session != a_session)
+					taken = { .session = a_session };
+				const auto update = lastMainUpdate.load(std::memory_order_acquire);
+				const auto now = AwakeMs();
+				if (!update || now < update + kSlowUpdateMs || taken.rows.size() >= kMostSamples || IsDebuggerPresent())
+					return;
+				LARGE_INTEGER at;
+				QueryPerformanceCounter(&at);
+				std::string error;
+				const auto frames = SampleMainThread(error);
+				if (frames.empty())
+					return;
+				auto& row = taken.rows.emplace_back();
+				row.at = at.QuadPart;
+				row.sinceBeatMs = now - update;
+				row.count = (std::min)(frames.size(), row.frames.size());
+				std::copy_n(frames.begin(), row.count, row.frames.begin());
+				slowSamples.store(std::make_shared<const SlowSamples>(taken), std::memory_order_release);
+			}
+
+			SlowSamples taken;
+		};
+
 		/** @brief The watchdog's own thread, once a second: logs the main thread's stack once per stop, and the stop's end. */
 		class MainThreadWatch
 		{
@@ -325,6 +420,7 @@ namespace HangWatchdog
 					stack += fmt::format("\n    {}", Util::ModuleOffset(frame));
 				logger::warn("[HANG] the game has not updated for {:.1f} s; the main thread (thread {}) is at:{}", (a_now - update) / 1000.0,
 					mainThread, frames.empty() ? " unknown, " + error : stack);
+				logger::warn("[HANG] {}", MemoryWatch::Describe());
 				spdlog::default_logger()->flush();
 			}
 
@@ -343,8 +439,12 @@ namespace HangWatchdog
 			std::uint64_t lastMinuteLogged = 0;
 			std::uint64_t lastProgress = Progress(), lastProgressTick = 0, lastExcusedTick = 0;
 			MainThreadWatch mainWatch;
+			MemoryWatch memoryWatch;
+			SlowUpdateWatch slowWatch;
 			for (;;) {
-				std::this_thread::sleep_for(std::chrono::seconds(1));
+				slowWatch.WaitASecond();
+				memoryWatch.Check();
+				Diagnostics::History::Memory::Tick();
 				// Shader compiles and loading progress count as beats: a cold shader cache or a long load is not a hang. A load that
 				// makes no progress and does not present still is.
 				if (const auto progress = Progress(); progress != lastProgress) {
@@ -394,6 +494,7 @@ namespace HangWatchdog
 					continue;
 				}
 				++reports;
+				logger::critical("[HANG] {}", MemoryWatch::Describe());
 				const auto thread = renderThread.load(std::memory_order_relaxed);
 				WriteFiles(fmt::format("the render thread (thread {}) has not presented for {:.1f} s", thread, stalledMs / 1000.0), thread);
 				// A test run ends here with the outcome hang.
@@ -429,6 +530,7 @@ namespace HangWatchdog
 		if (testMainHangAt)
 			logger::warn("[HANG] CS_TEST_MAIN_HANG: the main thread stalls for {} s, {} s after its first update", kMainStopMs / 1000 + 4, testMainHangAt);
 #endif
+		wakeUp = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 		std::thread(Watch).detach();
 		watching.store(true, std::memory_order_release);
 	}
@@ -488,6 +590,20 @@ namespace HangWatchdog
 		}
 #endif
 	}
+
+	std::uint32_t BeginSlowSamples()
+	{
+		if (!watching.load(std::memory_order_acquire))
+			return 0;
+		const auto session = slowSessions.fetch_add(1, std::memory_order_relaxed) + 1;
+		slowSession.store(session, std::memory_order_release);
+		SetEvent(wakeUp);
+		return session;
+	}
+
+	void EndSlowSamples() noexcept { slowSession.store(0, std::memory_order_release); }
+
+	std::shared_ptr<const SlowSamples> TakenSlowSamples() { return slowSamples.load(std::memory_order_acquire); }
 
 	void WriteReport(std::string_view a_why, std::uint32_t a_thread)
 	{

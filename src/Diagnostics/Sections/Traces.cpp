@@ -28,12 +28,19 @@ namespace Diagnostics::Sections
 		public:
 			void Begin(Capture::Context& a_context) override
 			{
+				on = globals::features::screenshotFeature.loaded;
+				if (!on) {
+					a_context.Note("screenshot.png", "skipped: the Screenshot feature is off");
+					return;
+				}
 				file = a_context.Folder() / "screenshot.png";
 				globals::features::screenshotFeature.RequestCapture(file, 0, -1, a_context.Hold());
 			}
-			bool Poll(Capture::Context& a_context) override { return a_context.LastPoll() || !globals::features::screenshotFeature.ScriptedCapturesPending(); }
+			bool Poll(Capture::Context& a_context) override { return !on || a_context.LastPoll() || !globals::features::screenshotFeature.ScriptedCapturesPending(); }
 			void Write(Capture::Writer& a_writer) override
 			{
+				if (!on)
+					return;
 				// Its extension follows the player's screenshot format.
 				for (const auto* extension : { ".png", ".avif", ".bmp" })
 					if (std::filesystem::exists(std::filesystem::path(file).replace_extension(extension)))
@@ -43,6 +50,7 @@ namespace Diagnostics::Sections
 
 		private:
 			std::filesystem::path file;
+			bool on = false;
 		};
 
 		/** @brief start/ and end/late-look.txt, and late-look/: a row for each render, look application and snapshot of the window. */

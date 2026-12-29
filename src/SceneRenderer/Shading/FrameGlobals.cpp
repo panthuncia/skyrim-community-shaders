@@ -17,6 +17,7 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
 #include "SceneRenderer/Observe/Hooks.h"
@@ -310,6 +311,7 @@ namespace SceneRenderer
 			g->accumulatorDeferredShadow = accumulator[kAccumulatorDeferredShadow];
 		}
 		g->noSunShadowDir = Global<std::uint8_t>(Engine::Address::kNoSunShadowDir);
+		g->sunlitInterior = g->noSunShadowDir && Extensions::SunlitInterior();
 		g->screenDoorFades = Global<std::uint8_t>(Engine::Address::kScreenDoorFades);
 		g->fadesOn = Global<std::uint8_t>(Engine::Address::kFadesOn);
 		g->fadeLodUpdates = Global<std::uint8_t>(Engine::Address::kFadeLodUpdates);

@@ -10,6 +10,7 @@
 #include "Features/InteriorSun.h"
 #include "Features/InteriorSunWindows.h"
 #include "Globals.h"
+#include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 
 #include <cstdint>
@@ -89,10 +90,18 @@ namespace DCLF::Integrations::InteriorSun
 			return { .ready = sunlit, .unculled = sunlit && block->unculledCasters };
 		}
 
+		bool SunlitInterior()
+		{
+			const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
+			return tes && ::InteriorSun::CellHasSun(tes->interiorCell);
+		}
+
 		void Install(Api::InstallContext& a_context)
 		{
-			if (globals::features::interiorSun.loaded)
+			if (globals::features::interiorSun.loaded) {
 				Extensions::SetCasterCullingRule(&CullCasters);
+				Extensions::SetSunlitInteriorRule(&SunlitInterior);
+			}
 			WindowEntries::RegisterPasses(a_context);
 			if (!InteriorSunWindows::Wanted())
 				return;

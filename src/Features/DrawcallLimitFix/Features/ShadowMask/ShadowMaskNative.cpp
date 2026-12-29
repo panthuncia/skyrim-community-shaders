@@ -568,7 +568,7 @@ namespace DCLF::Features::ShadowMask::Native
 		if (a_light.kind == LightKind::Directional || !Integrations::LightLimitFix::LitFromCache(a_light.light))
 			return false;
 		const auto& globals = SceneRenderer::FrameGlobals::Current();
-		return a_light.maskIndex != 0 || (globals.interior && globals.noSunShadowDir);
+		return a_light.maskIndex != 0 || (globals.interior && globals.noSunShadowDir && !globals.sunlitInterior);
 	}
 
 	bool Build(View a_view, Run& a_run, std::span<const Light> a_lights, const Shadows::Native::MaskSettings& a_settings, const Shadows::Native::SunSplits& a_sun,

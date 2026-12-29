@@ -1,5 +1,5 @@
 // The capture's memory and device sections: memory.json (the process's, the machine's and the GPU's memory, from the kernel and
-// from every allocator that reports), address-space.csv (a walk of the process's virtual memory), vram.json, the streamed textures, the
+// from every allocator that reports), memory-owners.json and address-space.csv (who holds the process's memory, Memory/AddressSpace.h), vram.json, the streamed textures, the
 // holder table, the driver files (BasicRHI's driver objects, the driver's memory report and the live memory CSVs) and environment.json's
 // device section.
 // volk must precede every Vulkan header in this translation unit.
@@ -7,6 +7,8 @@
 
 #include "SectionsInternal.h"
 
+#include "Diagnostics/Memory/AddressSpace.h"
+#include "Diagnostics/Memory/HeapProfile.h"
 #include "Globals.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/Native/Native.h"
@@ -15,7 +17,6 @@
 #include "TextureStreaming/Streamer.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
-#include "Utils/Modules.h"
 #include "Utils/SystemInfo.h"
 #include "Vram/GraphMemory.h"
 #include "Vram/Target.h"
@@ -27,9 +28,7 @@
 #include <dxgi1_6.h>
 
 #include <algorithm>
-#include <map>
 #include <optional>
-#include <unordered_map>
 
 namespace Diagnostics::Sections
 {
@@ -60,61 +59,6 @@ namespace Diagnostics::Sections
 						ledger.push_back({ { "site", kSites[site] }, { "kind", kKinds[kind] }, { "allocations", a_live.allocations[site][kind] },
 							{ "bytes", a_live.bytes[site][kind] } });
 			return ledger;
-		}
-
-		std::string ProtectText(DWORD a_protect)
-		{
-			std::string text;
-			switch (a_protect & 0xFF) {
-			case PAGE_NOACCESS:
-				text = "NOACCESS";
-				break;
-			case PAGE_READONLY:
-				text = "R";
-				break;
-			case PAGE_READWRITE:
-				text = "RW";
-				break;
-			case PAGE_WRITECOPY:
-				text = "WC";
-				break;
-			case PAGE_EXECUTE:
-				text = "X";
-				break;
-			case PAGE_EXECUTE_READ:
-				text = "RX";
-				break;
-			case PAGE_EXECUTE_READWRITE:
-				text = "RWX";
-				break;
-			case PAGE_EXECUTE_WRITECOPY:
-				text = "WCX";
-				break;
-			default:
-				text = fmt::format("{:#x}", a_protect & 0xFF);
-				break;
-			}
-			if (a_protect & PAGE_GUARD)
-				text += "+GUARD";
-			if (a_protect & PAGE_NOCACHE)
-				text += "+NOCACHE";
-			if (a_protect & PAGE_WRITECOMBINE)
-				text += "+WRITECOMBINE";
-			return text;
-		}
-
-		const char* RegionType(DWORD a_type)
-		{
-			switch (a_type) {
-			case MEM_PRIVATE:
-				return "private";
-			case MEM_MAPPED:
-				return "mapped";
-			case MEM_IMAGE:
-				return "image";
-			default:
-				return "other";
-			}
 		}
 
 		/** @brief The process's, the machine's and the GPU's memory now, from the kernel and every allocator that reports. Any thread. */
@@ -159,96 +103,6 @@ namespace Diagnostics::Sections
 					j["basicRhiLedger"] = LedgerJson(live);
 			}
 			return Capture::JsonText(j);
-		}
-
-		/**
-		 * @brief The process's committed virtual memory by type and protection, images by module, and the largest private and mapped
-		 * allocations. Any thread; a walk of every region, so a worker's.
-		 */
-		std::string AddressSpaceCsv()
-		{
-			struct Group
-			{
-				std::uint64_t regions = 0, committed = 0;
-			};
-			struct Allocation
-			{
-				const void* base = nullptr;
-				DWORD type = 0;
-				DWORD protect = 0;
-				std::uint64_t regions = 0, committed = 0;
-			};
-			std::map<std::pair<DWORD, std::string>, Group> byType;
-			std::unordered_map<const void*, Allocation> byBase;
-			std::uint64_t reserved = 0, committedTotal = 0, regionsTotal = 0;
-			SYSTEM_INFO info{};
-			::GetSystemInfo(&info);
-			auto* address = static_cast<const std::byte*>(info.lpMinimumApplicationAddress);
-			const auto* end = static_cast<const std::byte*>(info.lpMaximumApplicationAddress);
-			MEMORY_BASIC_INFORMATION region{};
-			while (address < end && ::VirtualQuery(address, &region, sizeof(region)) == sizeof(region)) {
-				const auto size = static_cast<std::uint64_t>(region.RegionSize);
-				if (region.State == MEM_RESERVE)
-					reserved += size;
-				else if (region.State == MEM_COMMIT) {
-					++regionsTotal;
-					committedTotal += size;
-					auto& group = byType[{ region.Type, ProtectText(region.Protect) }];
-					++group.regions;
-					group.committed += size;
-					auto& allocation = byBase[region.AllocationBase];
-					if (!allocation.regions) {
-						allocation.base = region.AllocationBase;
-						allocation.type = region.Type;
-						allocation.protect = region.Protect;
-					}
-					++allocation.regions;
-					allocation.committed += size;
-				}
-				const auto* next = static_cast<const std::byte*>(region.BaseAddress) + region.RegionSize;
-				if (next <= address)
-					break;
-				address = next;
-			}
-
-			std::string out = "section,name,type,protect,regions,committed_bytes,base\n";
-			out += fmt::format("total,committed,,,{},{},\n", regionsTotal, committedTotal);
-			out += fmt::format("total,reserved,,,,{},\n", reserved);
-			for (const auto& [key, group] : byType)
-				out += fmt::format("type,,{},{},{},{},\n", RegionType(key.first), key.second, group.regions, group.committed);
-
-			// Images by module; private and mapped allocations by size, each named by the module at its base when there is one.
-			std::map<std::string, Group> byModule;
-			std::vector<Allocation> allocations;
-			allocations.reserve(byBase.size());
-			for (const auto& [base, allocation] : byBase) {
-				if (allocation.type == MEM_IMAGE) {
-					auto& group = byModule[Util::ModuleFileName(Util::ModuleAt(base))];
-					group.regions += allocation.regions;
-					group.committed += allocation.committed;
-				} else
-					allocations.push_back(allocation);
-			}
-			std::vector<std::pair<std::string, Group>> modules(byModule.begin(), byModule.end());
-			std::ranges::sort(modules, [](const auto& a, const auto& b) { return a.second.committed > b.second.committed; });
-			for (const auto& [name, group] : modules)
-				out += fmt::format("module,{},image,,{},{},\n", Util::CsvField(name.empty() ? std::string("(unknown)") : name), group.regions, group.committed);
-			std::ranges::sort(allocations, [](const Allocation& a, const Allocation& b) { return a.committed > b.committed; });
-			constexpr std::size_t kTopAllocations = 200;
-			for (std::size_t i = 0; i < allocations.size() && i < kTopAllocations; ++i) {
-				const auto& allocation = allocations[i];
-				out += fmt::format("allocation,{},{},{},{},{},{:#x}\n", Util::CsvField(Util::ModuleFileName(Util::ModuleAt(allocation.base))), RegionType(allocation.type),
-					ProtectText(allocation.protect), allocation.regions, allocation.committed, reinterpret_cast<std::uintptr_t>(allocation.base));
-			}
-			if (allocations.size() > kTopAllocations) {
-				Group rest;
-				for (std::size_t i = kTopAllocations; i < allocations.size(); ++i) {
-					rest.regions += allocations[i].regions;
-					rest.committed += allocations[i].committed;
-				}
-				out += fmt::format("allocation,(the {} smaller private and mapped allocations),,,{},{},\n", allocations.size() - kTopAllocations, rest.regions, rest.committed);
-			}
-			return out;
 		}
 
 		/** @brief The budget, the target and what the streaming controller made of them at its last tick. Any thread. */
@@ -321,7 +175,7 @@ namespace Diagnostics::Sections
 				a_context.Note("end/live-memory.csv", "failed: BasicRHI could not write the files");
 		}
 
-		/** @brief memory.json and address-space.csv, at the window's start and end. */
+		/** @brief memory.json at the window's start and end, and address-space.csv at its start. OwnedMemory writes the one of the end. */
 		class ProcessMemory final : public Capture::Contributor
 		{
 		public:
@@ -333,8 +187,28 @@ namespace Diagnostics::Sections
 			{
 				a_context.RunOn(Capture::Thread::Worker, a_label + "/memory.json",
 					[a_label, adapter = GameAdapter()](Capture::Answer& a_answer) { a_answer.File(a_label + "/memory.json", MemoryJson(adapter)); });
-				a_context.RunOn(Capture::Thread::Worker, a_label + "/address-space.csv",
-					[a_label](Capture::Answer& a_answer) { a_answer.File(a_label + "/address-space.csv", AddressSpaceCsv()); });
+				if (a_label == "start")
+					a_context.RunOn(Capture::Thread::Worker, "start/address-space.csv",
+						[](Capture::Answer& a_answer) { a_answer.File("start/address-space.csv", Memory::AddressSpaceCsv(Memory::WalkAddressSpace(false))); });
+			}
+		};
+
+		/**
+		 * @brief end/memory-owners.json, end/address-space.csv and, with its switch, end/memory-profile.tsv: who holds the process's memory. After
+		 * the window, since summing Windows' heaps holds up the threads that allocate.
+		 */
+		class OwnedMemory final : public Capture::Contributor
+		{
+		public:
+			void Begin(Capture::Context& a_context) override
+			{
+				a_context.RunOn(Capture::Thread::Worker, "end/memory-owners.json", [](Capture::Answer& a_answer) {
+					const auto space = Memory::WalkAddressSpace(true);
+					a_answer.File("end/memory-owners.json", Memory::OwnersJson(space, Memory::SumHeaps()));
+					a_answer.File("end/address-space.csv", Memory::AddressSpaceCsv(space));
+					if (Memory::Profile::On())
+						a_answer.File("end/memory-profile.tsv", Memory::Profile::Tsv());
+				});
 			}
 		};
 
@@ -419,6 +293,7 @@ namespace Diagnostics::Sections
 	void RegisterMemory()
 	{
 		Capture::Register({ .name = "memory" }, std::make_unique<ProcessMemory>());
+		Capture::Register({ .name = "memory owners", .stage = Capture::Stage::Finish }, std::make_unique<OwnedMemory>());
 		Capture::Register({ .name = "texture-streaming" }, std::make_unique<StreamedTextures>());
 		Capture::Register({ .name = "vram" }, std::make_unique<VideoMemory>());
 		Capture::Register({ .name = "holders" }, std::make_unique<HolderTable>());

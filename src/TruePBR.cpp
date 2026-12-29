@@ -763,7 +763,7 @@ struct BSLightingShaderProperty_LoadBinary
 	static inline REL::Relocation<decltype(thunk)> func;
 };
 
-static bool IsPBRShaderProperty(const RE::BSShaderProperty* property)
+bool TruePBR::IsPBRShaderProperty(const RE::BSShaderProperty* property)
 {
 	// A plugin can swap a PBR property's material for a vanilla one with the same feature and leave the flag set.
 	const auto* material = property->material;
@@ -793,7 +793,7 @@ struct BSLightingShaderProperty_PostLinkObject
 	static void thunk(RE::BSLightingShaderProperty* property, RE::NiStream& stream)
 	{
 		func(property, stream);
-		if (!IsPBRShaderProperty(property)) {
+		if (!TruePBR::IsPBRShaderProperty(property)) {
 			return;
 		}
 
@@ -1243,7 +1243,7 @@ struct TESBoundObject_Clone3D
 								targetExt.materialObjectData = pbrData;
 								targetExt.lastOwnerRefFormID = ref->GetFormID();
 							}
-						} else if (shaderProperty->GetMaterialType() == RE::BSShaderMaterial::Type::kLighting && !IsPBRShaderProperty(shaderProperty)) {
+						} else if (shaderProperty->GetMaterialType() == RE::BSShaderMaterial::Type::kLighting && !TruePBR::IsPBRShaderProperty(shaderProperty)) {
 							// Vanilla materials can be shared by unrelated statics. Tag only the geometry in this clone.
 							const auto& key = truePBR->GetMaterialObjectKey();
 							if (!tag)

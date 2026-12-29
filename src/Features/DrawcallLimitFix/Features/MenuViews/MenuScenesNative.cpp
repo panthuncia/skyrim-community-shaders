@@ -1391,6 +1391,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (fade * static_cast<const RE::BSLightingShaderMaterialBase*>(property->material)->materialAlpha < 1.0f)
 				return false;
 			technique = UtilityShaderDecl(flags) | (testing ? 0x80u : 0u) | static_cast<std::uint32_t>(SIE::ShaderCache::UtilityShaderFlags::RenderBaseTexture);
+			// The map is in gamma space and a PBR base texture is linear, so the shader converts it.
+			if (TruePBR::IsPBRShaderProperty(property))
+				technique |= static_cast<std::uint32_t>(SIE::ShaderCache::UtilityShaderFlags::TruePbr);
 		} else if (a_view.view == View::LocalMapFog) {
 			// The same function in render mode 0x13 (the fog of war): every property, no alpha test bit.
 			technique = UtilityShaderDecl(flags) | static_cast<std::uint32_t>(SIE::ShaderCache::UtilityShaderFlags::LocalMapFogOfWar);
@@ -2456,16 +2459,17 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		};
 		using UF = SIE::ShaderCache::UtilityShaderFlags;
 		// The base texture passes: GetRenderPasses_LocalMap's technique for the property flags it reads (model space normals, vertex colours,
-		// tree animation), with and without the alpha test, both culling modes.
+		// tree animation), with and without the alpha test and True PBR, both culling modes.
 		for (const std::uint64_t normals : { 0ull, 0x1000ull })
 			for (const std::uint64_t colours : { 0ull, 0x20'0000'0000ull })
 				for (const std::uint64_t tree : { 0ull, 0x2000'0000'0000'0000ull })
 					for (const std::uint32_t test : { 0u, 0x80u })
-						for (const std::uint32_t cull : { 0u, 1u }) {
-							const auto technique = UtilityShaderDecl(normals | colours | tree) | test | static_cast<std::uint32_t>(UF::RenderBaseTexture);
-							queue(View::LocalMap, Shader::Utility, ShadowMask::Native::VertexDescriptorOf(technique), Family::DefineStage::Vertex, 0,
-								DrawState{ .write = 1, .depth = 3, .cull = cull, .stencil = 0 });
-						}
+						for (const std::uint32_t pbr : { 0u, static_cast<std::uint32_t>(UF::TruePbr) })
+							for (const std::uint32_t cull : { 0u, 1u }) {
+								const auto technique = UtilityShaderDecl(normals | colours | tree) | test | pbr | static_cast<std::uint32_t>(UF::RenderBaseTexture);
+								queue(View::LocalMap, Shader::Utility, ShadowMask::Native::VertexDescriptorOf(technique), Family::DefineStage::Vertex, 0,
+									DrawState{ .write = 1, .depth = 3, .cull = cull, .stencil = 0 });
+							}
 		// The fog of war's overlay (model space normals and vertex colours).
 		queue(View::LocalMapFog, Shader::Utility, ShadowMask::Native::VertexDescriptorOf(UtilityShaderDecl(0x1000ull | 0x20'0000'0000ull) | static_cast<std::uint32_t>(UF::LocalMapFogOfWar)),
 			Family::DefineStage::Vertex, 0, DrawState{ .write = 8, .depth = 0, .cull = 0, .stencil = 0 });

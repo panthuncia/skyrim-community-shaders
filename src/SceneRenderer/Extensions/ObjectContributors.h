@@ -406,6 +406,13 @@ namespace SceneRenderer::Extensions
 	bool HasCasterCullingRule();
 	/** @brief Render thread. The rule's answer for this frame, or the engine's culling without one. */
 	CasterCulling FrameCasterCulling();
+	/**
+	 * @brief At install. a_rule tells whether the sun lights the interior the frame shows. It is asked once a frame on the game thread,
+	 * while the frame's globals are captured.
+	 */
+	void SetSunlitInteriorRule(bool (*a_rule)());
+	/** @brief Game thread. The rule's answer, or false without one. */
+	bool SunlitInterior();
 	/** @brief The clip texture index a view block carries when its view has none this frame. */
 	inline constexpr std::uint32_t kNoCasterClipTexture = ~0u;
 	/** @brief A view's caster clip texture: its heap index and its texels per pixel of the view. */

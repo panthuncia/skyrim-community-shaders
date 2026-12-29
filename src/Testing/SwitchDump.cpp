@@ -80,6 +80,7 @@ namespace Testing
 			{ .name = "CS_INTEL_GPU_CAPTURE", .type = Bool },
 			{ .name = "CS_LIGHTING_DXC_ARGS", .key = "" },
 			{ .name = "CS_LOD_COVERAGE", .key = "cs.lod_coverage", .type = Bool, .defaultValue = "0" },
+			{ .name = "CS_MEMORY_PROFILE", .key = "cs.memory_profile", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_MOTION_INTERP", .key = "cs.motion_interp", .type = Bool, .defaultValue = "1" },
 			{ .name = "CS_NATIVE_MOVE_END_WAIT", .type = Bool, .defaultValue = "1" },
 			{ .name = "CS_NATIVE_PRESENT_HOOKS", .type = Bool, .defaultValue = "1" },

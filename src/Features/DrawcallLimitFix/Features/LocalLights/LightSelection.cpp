@@ -301,6 +301,14 @@ namespace DCLF
 		return shares;
 	}
 
+	std::span<const void* const> LightSelection::StrictRooms(const RE::BSLight* a_light) const
+	{
+		const auto kept = std::ranges::find_if(frame.locals, [&](const Selected& a_selected) { return a_selected.light == a_light; });
+		if (kept == frame.locals.end() || kept->portalWalk != PortalViews::kLightWalked)
+			return {};
+		return lightRooms.at(kept->light).rooms;
+	}
+
 	const LightSelection::Frame* LightSelection::Current(std::uint32_t a_sceneFrame) const
 	{
 		if (const auto* boards = Features::Shadows::Native::AdoptedBoards())

@@ -1,7 +1,10 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <memory>
 #include <string_view>
+#include <vector>
 
 // The render thread's watchdog. Every Present beats it. A thread of its own checks once a second, and when the render thread has not
 // presented for CS_HANG_WATCHDOG seconds (15 by default, 0 turns it off) it asks the crash dump helper (CrashDump.h) for every
@@ -45,6 +48,32 @@ namespace HangWatchdog
 
 	/** @brief Main thread, every Main::Update: the game's beat. */
 	void OnMainUpdate();
+
+	/** @brief The main thread's stack at one moment of a long update. */
+	struct SlowSample
+	{
+		std::int64_t at = 0;            // QueryPerformanceCounter
+		std::uint64_t sinceBeatMs = 0;  // since the last Main::DrawFrame
+		std::size_t count = 0;
+		std::array<std::uintptr_t, 48> frames{};  // count of them, innermost first
+	};
+	struct SlowSamples
+	{
+		std::uint32_t session = 0;  // the number BeginSlowSamples gave
+		std::vector<SlowSample> rows;
+	};
+	/** @brief An update is long when Main::DrawFrame has not come for this long: twice the 60 Hz step. */
+	inline constexpr std::uint64_t kSlowUpdateMs = 35;
+
+	/**
+	 * @brief Any thread, while a capture records: from now on the watchdog's thread samples the main thread's stack every few
+	 * milliseconds of a long update. It stops the main thread only while it copies the stack. Returns the session's number, 0 when the
+	 * watchdog does not run.
+	 */
+	std::uint32_t BeginSlowSamples();
+	void EndSlowSamples() noexcept;
+	/** @brief Any thread: the newest samples, complete up to the last one taken. Their session can be an older one. May be null. */
+	std::shared_ptr<const SlowSamples> TakenSlowSamples();
 
 	/**
 	 * @brief Any thread: writes a hang report now, for a stall found elsewhere (a lane that stopped while frames go on). Logs a_why and

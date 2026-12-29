@@ -86,6 +86,8 @@ namespace SceneRenderer
 		return static_cast<const RE::BSMultiIndexTriShape&>(a_geometry).GetMultiIndexTrishapeMaterialData().additionalShaderProperty.get();
 	}
 
+	std::uint32_t SunlitInteriorBits() { return FrameGlobals::Current().sunlitInterior ? kShadowDirBit : 0u; }
+
 	std::uint32_t StaticShadowBits(const SceneCapture::LeafView& a_leaf, bool a_settled, const SceneCapture::PropertyRecord* a_property)
 	{
 		const auto& g = FrameGlobals::Current();
@@ -501,8 +503,9 @@ namespace SceneRenderer
 		std::uint32_t d = derived;
 		if (a_accumulated) {
 			// A registered pass gives only kRegisteredPassBits. The rest is the derivation's, and the shadow bits StaticShadowBits'.
-			// A layer's pass has no shadow bits, because the registrations write light masks on the main property alone (AE 106567).
-			d = (derived & ~kRegisteredPassBits) | (a_accumulated->technique & kRegisteredPassBits) | (a_layer ? 0u : StaticShadowBits(a_leaf, false, &a_property));
+			// A layer's pass has none of those, because the registrations write light masks on the main property alone (AE 106567).
+			d = (derived & ~kRegisteredPassBits) | (a_accumulated->technique & kRegisteredPassBits) | (a_layer ? 0u : StaticShadowBits(a_leaf, false, &a_property)) |
+			    SunlitInteriorBits();
 			// Screen-door fade: Lighting.hlsl discards against a 4x4 pattern, so the object stays opaque and the Z-prepass dithers identically.
 		}
 

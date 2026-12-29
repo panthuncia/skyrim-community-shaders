@@ -13,6 +13,7 @@
     python tools/capture/capture.py diff <zip> <zip>        the passes and work commands two frames do not share
     python tools/capture/capture.py diff <zip>              the same for the capture's own two frames: as played, and the anchor
     python tools/capture/capture.py engine <zip> [zip2]     what the game's updates took and waited for, or two captures side by side
+    python tools/capture/capture.py memory <zip>            who holds the game's system memory, and how it grew over the session
 
 A name is a whole name, a pattern with * or ?, or a part of one. summary and diff end with 1 when they have findings, trace and pixel
 when they find where a NaN starts, and any command with 2 when it cannot read the capture. Needs Python 3.10 or later and nothing else.
@@ -24,6 +25,7 @@ import sys
 import checks
 import contents as texels
 import enginewaits
+import memory as system_memory
 import mesh as meshes
 import report
 from frame import Capture, CaptureError
@@ -71,6 +73,7 @@ def main(argv=None):
     sub.add_argument("--known", metavar="FILE", help="patterns of passes to leave out, one a line, # for comments")
     sub = command("engine", "what the game's updates took and waited for", engine)
     sub.add_argument("other", metavar="zip2", nargs="?", help="compare the first capture with this one")
+    command("memory", "who holds the system memory, and how it grew", memory)
     args = parser.parse_args(argv)
     try:
         return args.run(args)
@@ -149,6 +152,11 @@ def diff(args):
 def engine(args):
     first = Capture.open(args.capture)
     print("\n".join(enginewaits.compare(first, Capture.open(args.other)) if args.other else enginewaits.summary(first)))
+    return 0
+
+
+def memory(args):
+    print("\n".join(system_memory.summary(Capture.open(args.capture))))
     return 0
 
 

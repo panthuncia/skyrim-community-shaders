@@ -198,6 +198,9 @@ namespace DCLF
 			bool visibleUnbound = true;      // +0x130
 			std::vector<const void*> rooms;  // multiBoundRoomAccumList (+0x18)
 			std::uint32_t walk = 0;          // how the last call left it: LightWalk
+			// The largest radius the light has had, which a strict light's walk uses. A flickering radius would otherwise cross a portal
+			// again and again, and the room behind it would leave the light's shadow map and come back.
+			float reach = 0.0f;
 			Portals::ContextHold context;
 		};
 		enum LightWalk : std::uint32_t

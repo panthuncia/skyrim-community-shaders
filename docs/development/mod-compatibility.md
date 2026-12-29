@@ -126,6 +126,10 @@ A hook on a **call** that `RenderPlayerView` makes still runs. CS calls the call
 - A plugin that calls the engine's `LocalMapRenderer::Render`, or submits a local map scene as a minimap does, gets its map in `kLOCAL_MAP` in a later
   frame, not when the call returns (`MenuViews/PluginMapScenes.h`). Any other scene that a plugin submits is not drawn, and the log names the plugin
   (`[ORG] scene views: ... fell through to the engine`).
+- `Inventory3DManager::Render` and `UI3DSceneManager::Render` draw only on the thread that renders, inside a menu's `PostDisplay`. A plugin that
+  calls them from the game thread, as from a hook at `Renderer::End` to capture an item preview, gets nothing drawn: the render thread may be drawing
+  a frame then, and the back buffer cannot be read back in the same frame. The log names the plugin
+  (`UI3DSceneManager::Render: off the render thread`).
 
 **Where CS hooks matters too.** .NET Script Framework overwrites `Main::Update`'s first call with a jump, whether a script uses it or not. A CS hook
 on that call would find no call there, so CS detours the function it calls (SE 68163, AE 69510) instead. `Main::Update` is its only caller, so the
@@ -175,6 +179,9 @@ Rules:
 
 - **Report after the stores, and before you release what they replaced.** DCLF knows a mesh by its `TriShape`'s address. Once the old one is freed, another
   shape can get the address, and one of the two is then drawn with the other's mesh.
+- **A new bound needs the engine's update.** CS and the game cull with a shape's `worldBound`, never with its `modelBound`. A mesh that
+  reaches outside the old bound needs its `modelBound` stored and then `NiAVObject::Update` on the shape, which makes the new
+  `worldBound` and is seen by itself.
 - **Objects that are not in the world yet need no report.** DCLF captures an object whole when it is attached. Finish an object first, then attach it.
 - **Use the engine's setters where they exist.** `SetMaterial`, `SetFlags` and `SetMaterialAlpha` are hooked. What you store into a Lighting or
   effect material or property right after `SetMaterial` or `SetFlags`, in the same update, is seen too. A store in a later update needs a
@@ -206,9 +213,19 @@ Some mods are followed without their help, because so many load orders have them
 - **Improved Camera** hides the player's body or arms by storing 0 into the root's `fadeAmount`. The main thread reads that amount of the
   player's two roots at each frame's start. With the arms' root at 0 the first-person view is not drawn.
 - **Faster HDT-SMP** writes bones after the actor's world pass. The capture compares actors' bones with their records and publishes the changed actors
-  again (`WriterPublish.cpp`).
+  again (`WriterPublish.cpp`). A plugin can have it move placed objects too, such as banners. The skins of placed models that name a physics
+  file (extra data `HDT Skinned Mesh Physics Object`) are read at the same
+  point (`ValueLane::PublishPhysicsSkins`).
 - **XPMF** stores a new mesh into a shape and then releases the old one through the game. `MeshReleaseWatch` takes the release as the event. A plugin
   that swaps meshes in another way has to report the store (`SWF_FIELD_MESH`).
+
+Some mods have to report before DCLF can follow them:
+
+- **SmoothTerrain** stores a finer mesh into a land quad, or its own mesh back, and does the same to decals. It calls no engine function and keeps the
+  old mesh, so nothing tells DCLF, and the ground is drawn with the mesh it had. A
+  `NotifyWritten(&shape, SWF_FIELD_MESH)` at the end of its `TerrainSubdivision::setMesh` covers every swap: all its stores are made by then, and
+  the old mesh is released later. Its swaps run on the main thread, as the report has to. The `modelBound` it stores with the mesh
+  differs from the game's by a few units, so its land needs no update for it.
 
 ## Buffers and textures a plugin makes
 
@@ -255,6 +272,35 @@ pass waits (`LaneWindows.cpp`):
 The log line `[Lane] read windows:` names them. The windows cost main thread waits when many NPCs are loaded. Reporting the writes through SWF doesn't
 replace them: a report says what changed, not when it is safe to write.
 
+## ReShade
+
+ReShade's installer puts one of two things on a PC, and which one works depends on the graphics mode:
+
+| Install                                                                | DirectX 12 mode                      | Vulkan mode                                         |
+| ---------------------------------------------------------------------- | ------------------------------------ | --------------------------------------------------- |
+| "DirectX 10/11/12": its DLL as `dxgi.dll` or `d3d*.dll` beside the exe | works, with depth and its own menu   | kept idle, or the game stops with a message (below) |
+| "Vulkan": a layer in the registry and a `ReShade.ini` beside the exe   | does nothing                         | works, with depth and its own menu                  |
+
+A DirectX ReShade beside the exe also keeps the layer out: a second copy refuses to load into a process that has one.
+
+ReShade wraps the devices that `D3D12CreateDevice` makes, and draws nothing on others. Where Windows' own D3D12 is too old, CS makes its device with
+the factory of the Agility SDK it ships. With a DirectX ReShade in the process it calls `D3D12CreateDevice` instead, which then uses the same SDK
+(`Native/D3D12Device.cpp`).
+
+**Why the DirectX install can't stay in Vulkan mode.** NVIDIA's driver presents Vulkan through a D3D12 device and a DXGI swap chain of its own, and
+ReShade hooks both for the whole process. As `dxgi.dll` it stops watching Windows' `dxgi.dll` at the game's first DXGI call. The driver then
+makes its swap chain with a factory ReShade doesn't know and a command queue that is ReShade's wrapper, and the first presents crash in
+`D3D12Core.dll` or `nvwgf2umx.dll`, on the driver's thread. It needs neither CS nor an overlay: a small Vulkan program that calls `CreateDXGIFactory1`
+first crashes the same way.
+
+`Compat/ReShade.cpp` looks for the export `ReShadeVersion` at plugin load, since other tools use the name `dxgi.dll` too. In Vulkan mode it:
+
+1. loads Windows' `dxgi.dll` by its path before the game's first DXGI call, so ReShade watches it, and checks that ReShade wraps a factory made there;
+2. sets `RESHADE_DISABLE_EFFECT_RUNTIME`, which ReShade 6.9 and later read at every swap chain, so it makes no effects and no menu;
+3. shows a warning over the game and on the menu's home page.
+
+If ReShade is older than 6.9 or doesn't watch Windows' `dxgi.dll`, the game stops with a message that says what to do.
+
 ## Known issues that come from other mods
 
 Look here before you hunt one of these. They happen without CS too.
@@ -267,3 +313,4 @@ Look here before you hunt one of these. They happen without CS too.
   `TESObjectREFR::InitItemImpl` reads through a null player base. The crash log lists 0 plugins. Answer No, or install the master.
 - **Cloaks and hair blow further at a low update rate.** HDT-SMP's wind depends on the length of its step. The game shows the same when it is limited
   to that rate.
+

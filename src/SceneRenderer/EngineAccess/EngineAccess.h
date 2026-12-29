@@ -152,6 +152,7 @@ namespace SceneRenderer::Engine
 		inline constexpr Offset kMetricScale{ { 252903 }, { 302862 } };             // float: the fade metric scale
 		inline constexpr Offset kScreenDoorFades{ { 391102 }, { 513330 } };         // byte: screen-door fades are on
 		inline constexpr Offset kNoSunShadowDir{ { 390962 }, { 513222 } };          // byte: GetRenderPasses gives no pass ShadowDir
+		inline constexpr Offset kTreeRtti{ { 414565 }, { 527636 } };                // NiRTTI of BSTreeNode
 		inline constexpr Offset kTreeOnVisible{ { 105604 }, { 98953 } };            // BSTreeNode::OnVisible (the height test, BSLeafAnimNode's, the LOD fix-up)
 		inline constexpr Offset kFadeUpdate{ { 105486 }, { 98849 } };               // (node, fadeAmount, camera): BSFadeNode's fade state machine
 		inline constexpr Offset kLodLevelUpdate{ { 105487 }, { 98850 } };           // (node, float distance): the leaf and tree LOD transition (+0x152)
@@ -226,14 +227,16 @@ namespace SceneRenderer::Engine
 	constexpr std::size_t kStripDataStrips = 0xA8;     // StripData*: one per particle
 	constexpr std::size_t kStripDataMaxPoints = 0xBC;  // std::uint16_t: the most points a strip holds
 
-	// NiAVObject's OnVisible vtable slot, which tells the fade node classes apart.
-	constexpr std::size_t kOnVisibleSlot = 0x34;
+	/** @brief Whether the node is a BSTreeNode. By class, because a plugin may replace a class's vtable slots. */
+	inline bool IsTreeNode(const RE::NiAVObject& a_node)
+	{
+		return a_node.GetRTTI() == reinterpret_cast<const RE::NiRTTI*>(REL::Module::get().base() + Address::kTreeRtti);
+	}
 
-	/** @brief A BSTreeNode's LOD switch (+0x180), or null for a node whose OnVisible is not BSTreeNode's. */
+	/** @brief A BSTreeNode's LOD switch (+0x180), or null for a node of another class. */
 	inline const RE::NiAVObject* TreeLodSwitch(const RE::NiAVObject& a_node)
 	{
-		const auto onVisible = (*reinterpret_cast<const std::uintptr_t* const*>(&a_node))[kOnVisibleSlot];
-		if (onVisible != REL::Module::get().base() + Address::kTreeOnVisible)
+		if (!IsTreeNode(a_node))
 			return nullptr;
 		return At<const RE::NiAVObject*>(&a_node, 0x180);
 	}

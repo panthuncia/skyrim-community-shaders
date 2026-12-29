@@ -82,6 +82,12 @@ public:
 	bool IsBuildRunning() const { return async.running.load(); }
 	/** @brief Returns whether the last asynchronous cache build failed. */
 	bool HasBuildFailed() const { return async.failed.load(); }
+
+	/**
+	 * @brief Main thread, at the game's start, after the build ended: gives the plugin files the build read ordinary buffers. The engine
+	 * keeps a copy of a file for each thread that read it, with a buffer as large as the file, until it unloads its data.
+	 */
+	void ShrinkPluginCopies();
 	/** @brief Returns a thread-safe snapshot of the current build progress. */
 	BuildProgressSnapshot GetBuildProgressSnapshot() const { return buildProgress.Snapshot(); }
 
@@ -212,6 +218,9 @@ private:
 	std::string currentWorldSpace;
 
 	AsyncBuild async;
+	// The jobs' threads' copies of the plugins. Each job adds its own at its end.
+	std::mutex pluginCopiesMutex;
+	ankerl::unordered_dense::set<RE::TESFile*> pluginCopies;
 
 	/** @brief Same as SetCurrentWorldSpace, but assumes currentCacheMutex is already held. */
 	bool SetCurrentWorldSpaceLocked(const RE::TESWorldSpace* worldSpace);
@@ -220,6 +229,7 @@ private:
 	/** @brief A build job ended (or the dispatch did): the last one loads the caches and ends the build. */
 	void FinishBuildJob();
 
+	using PluginCopies = ankerl::unordered_dense::set<RE::TESFile*>;
 	static void BuildPreCache(RE::TESWorldSpace* worldSpace, PreCache& cache);
 	bool BuildDiskCache(RE::TESWorldSpace* worldSpace, DiskCache& diskCache);
 	static void GenerateInstructions(int32_t lodLevel, DiskCache& diskCache, const std::vector<CellData>& cellData, int32_t& instructionCount);
@@ -227,7 +237,7 @@ private:
 	static std::vector<RE::TESWorldSpace*> GetValidWorldSpaces();
 	static void GetLODCoords(int32_t lodLevel, int32_t x, int32_t y, int32_t& outX, int32_t& outY);
 
-	static bool TryGetCellData(RE::TESWorldSpace* worldSpace, RE::TESFileArray* files, int32_t x, int32_t y, RE::FormID& outFormID, float& outWaterHeight, float& outLandHeight, bool resolveFormID);
+	static bool TryGetCellData(RE::TESWorldSpace* worldSpace, RE::TESFileArray* files, int32_t x, int32_t y, RE::FormID& outFormID, float& outWaterHeight, float& outLandHeight, bool resolveFormID, PluginCopies& copies);
 	static void ReadWaterData(RE::TESFile* file, float& waterHeight, RE::FormID& formID);
 	static void ReadMinLandHeightData(RE::TESFile* file, float& minHeight);
 
