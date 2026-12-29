@@ -12,7 +12,6 @@ bool ScreenshotPasses::Crop(const Pixels& a_pixels, std::uint32_t a_x, std::uint
 	if (bytesPerPixel == 0 || a_width == 0 || a_height == 0 || a_x + a_width > a_pixels.width || a_y + a_height > a_pixels.height)
 		return false;
 	const std::size_t rowBytes = static_cast<std::size_t>(a_width) * bytesPerPixel;
-	// The last row's end must be inside the readback.
 	const std::size_t lastRowEnd = static_cast<std::size_t>(a_y + a_height - 1) * a_pixels.rowPitch +
 	                               static_cast<std::size_t>(a_x) * bytesPerPixel + rowBytes;
 	if (lastRowEnd > a_pixels.data.size())
@@ -69,36 +68,32 @@ void ScreenshotPasses::Pixels::Own()
 namespace
 {
 	constexpr const char* kClientId = "cs.screenshot";
-	// The clean scene's copy, at the UI stage's FrameGeneration step (RecipeTable.h).
 	constexpr const char* kCleanClientId = "cs.screenshot.clean";
-	// How long a capture may wait for its copy and readback before it is reported lost: both this many capture points and this
-	// much time. At a few hundred frames a second the points alone pass in two seconds, shorter than a revision that brings
-	// the copy's registration can take while programs still compile on a cold shader store.
+	// How long a capture may wait before it is reported lost: this many capture points and this much time. At a high frame rate the points
+	// pass faster than a revision can bring the copy's registration while programs still compile.
 	constexpr std::uint64_t kPatience = 600;
 	constexpr std::chrono::seconds kPatienceTime{ 30 };
-	// Readback buffers for single captures. A burst asks for more (SetRing), since a readback takes about eight capture points.
+	// A burst asks for more (SetRing), since a readback takes about eight capture points.
 	constexpr std::size_t kBuffers = 2;
 	constexpr std::size_t kNoBuffer = ~std::size_t(0);
 
-	/** @brief Armed at a capture point, copied by the run that took it, read back once that run's work is done. */
 	struct Request
 	{
 		std::uint64_t id = 0;
-		std::uint64_t armedAt = 0;  // the capture point's number
+		std::uint64_t armedAt = 0;  // Shared::points
 		std::chrono::steady_clock::time_point armedTime;
 		ScreenshotPasses::OnPixels onPixels;
 		std::size_t buffer = kNoBuffer;
 		std::uint32_t width = 0, height = 0, rowPitch = 0;
-		std::uint32_t arraySlice = 0;   // the source's array slice: a cube face's
-		ScreenshotPasses::Frame frame;  // the render frame whose run copied it, set by the commit
-		bool taken = false;             // a run committed it, so the copy is in that run's recording
+		std::uint32_t arraySlice = 0;   // a cube's face
+		ScreenshotPasses::Frame frame;  // set by the commit
+		bool taken = false;             // a run's commit took it
 		std::uint64_t takenAt = 0;
 		bool lost = false;       // its source was gone when a run came to copy it
 		bool submitted = false;  // that run was submitted, so point is set
 		org::GpuPoint point;
 	};
 
-	/** @brief What the capture copy's registration depends on: the source SetSource last set. */
 	struct CaptureKey
 	{
 		std::uint64_t source = 0;
@@ -107,46 +102,41 @@ namespace
 
 	struct Shared
 	{
-		// Render thread. A change rebuilds the client.
+		// Render thread, all but runs. A change of source rebuilds the client.
 		FrameAnchors::Texture source;
 		std::uint32_t width = 0, height = 0, texelBytes = 0, rowPitch = 0;
 		std::vector<std::shared_ptr<org::Buffer>> buffers;
-		// Stored by the commit for the pass recorded at execution.
+		// The commit stores a run's request for the pass recorded at execution.
 		RenderGraph::RunSlots<Request> runs;
-		// Render thread.
 		std::shared_ptr<Request> armed;
-		// Render thread: the capture points so far.
+		// The capture points so far.
 		std::uint64_t points = 0;
-		// Render thread. The source's twin when the graph owns it (the clean scene), for the client's graph.
+		// The source's texture when the graph owns it (the clean scene).
 		const GraphResources::Texture2D* own = nullptr;
-		// Render thread. SetSource raises wanted for a new source. Each registration keeps the key it was made for.
+		// SetSource raises it for a new source. The client's key reads it, and each registration keeps its key.
 		std::uint64_t wanted = 0;
-		// SetSource observes wanted. The client's key reads it, so a new source is an event.
 		RenderGraph::Frame::Observed<std::uint64_t> wantedSeen{ "Screenshot.Source" };
-		// The capture copy, declared on the source SetSource observes.
 		RenderGraph::Frame::DeclaredClientOf<const CaptureKey> client;
 	};
 
 	namespace Vars = RenderGraph::Frame::Vars;
 
-	/** @brief What the clean copy's registration depends on. */
 	struct CleanKey
 	{
-		Vars::Extent2D display{};      // the copy's size
-		FrameAnchors::Texture source;  // kFRAMEBUFFER's slot (Engine::UiTargets), stable for the session
+		Vars::Extent2D display{};
+		FrameAnchors::Texture source;  // kFRAMEBUFFER's slot, stable for the session
 		bool operator==(const CleanKey&) const = default;
 	};
 
-	/** @brief The clean scene: its texture, its client and the copy's state, shared with the client's callbacks. Render thread. */
+	/** @brief Render thread. */
 	struct CleanScene
 	{
 		RenderGraph::Frame::DeclaredTexture2D texture;
-		// Each registration keeps its key. The copy reads the adopted one's (Adopted()), cleared with the client.
 		RenderGraph::Frame::DeclaredClientOf<const CleanKey> client;
 		std::shared_ptr<RenderGraph::RunGate> gate;
-		bool armed = false;          // SnapshotCleanScene is running the anchor for it
-		std::uint32_t copied = ~0u;  // the frame whose run's commit opened the copy
-		// Whether a capture or the crop preview wants the scene (WantCleanScene). The texture exists only then.
+		bool armed = false;          // SnapshotCleanScene is running the anchor
+		std::uint32_t copied = ~0u;  // the frame that copied it
+		// WantCleanScene. The texture exists only then.
 		RenderGraph::Frame::Observed<bool> wanted{ "Screenshot.CleanSceneWanted" };
 	};
 
@@ -160,7 +150,7 @@ namespace
 		std::shared_ptr<Shared> shared;
 	};
 
-	/** @brief Recorded at execution from the capture the commit stored. A run without one skips. The buffers are declared at build, so nothing is re-prepared per capture. */
+	/** @brief Recorded at execution from the run's request, so nothing is prepared again for a capture. */
 	class CapturePass final : public org::TypedRenderGraphPass<CapturePass, CaptureFrame, CaptureBindings>
 	{
 	public:
@@ -182,7 +172,7 @@ namespace
 
 		CaptureFrame Prepare(const CaptureBindings&, const org::PassPrepareContext&) const { return { shared }; }
 
-		// A late recording worker may record it: Record reads only its run's request and the buffers fixed at build.
+		// Record reads only its run's request and the buffers fixed at build.
 		static constexpr bool kRecordOnWorker = true;
 
 		static bool SkipsAtExecution(const CaptureBindings&, const CaptureFrame& a_frame, const org::PassRecordContext& a_recording)
@@ -217,12 +207,10 @@ struct ScreenshotPasses::Impl
 {
 	std::shared_ptr<Shared> shared = std::make_shared<Shared>();
 	std::uint64_t nextId = 0;
-	std::vector<std::shared_ptr<Request>> outstanding;  // taken, not read back yet
-	std::size_t ring = kBuffers;                        // readback buffers SetSource makes (SetRing)
-	// Buffers whose mapped bytes a capture's pixels still show (Pixels::hold). The render thread unmaps one once nobody else holds it.
+	std::vector<std::shared_ptr<Request>> outstanding;  // not read back yet
+	std::size_t ring = kBuffers;                        // SetRing
+	// Mapped buffers a capture's pixels still show. The render thread unmaps one once nobody else holds it.
 	std::vector<std::shared_ptr<const std::shared_ptr<org::Buffer>>> lent;
-
-	// The pre-UI clean scene: kFRAMEBUFFER's copy at the FrameGeneration anchor.
 	std::shared_ptr<CleanScene> clean;
 };
 
@@ -231,21 +219,13 @@ ScreenshotPasses::~ScreenshotPasses() = default;
 
 namespace
 {
-	/**
-	* @brief Whether the run copies with the current registration. Without the stages the anchor runs whatever graph it built,
-	* so a capture taken before the new build switches in would read back an unwritten, black buffer. A source set since the
-	* last registration waits for the registration the next revision makes.
-	*/
+	/** @brief Whether the frame's build holds the copy of the source set last. With an older one a capture would read an unwritten buffer. */
 	bool CopyBuilt(const Shared& a_shared)
 	{
 		const auto held = a_shared.client.Held(FrameAnchors::Anchor::Capture);
 		return held && held->source == a_shared.wanted;
 	}
 
-	/**
-	* @brief The capture copy's registration for the current source, made when a revision starts. With the UI
-	* stage the Capture anchor is its step after the overlay. Otherwise it runs its own epoch.
-	*/
 	void MakeClient(const std::shared_ptr<Shared>& a_shared, FrameAnchors::ClientDesc& a_client)
 	{
 		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::Capture, kClientId, 100);
@@ -256,12 +236,11 @@ namespace
 		a_client.passes = builder.TakeOrFatal("Screenshot");
 		for (auto& pass : a_client.passes)
 			pass.atExecution = true;
-		// Work only while a capture waits for a run.
+		// Work only while a capture waits.
 		a_client.active = [weak = std::weak_ptr<Shared>(a_shared)] {
 			const auto owner = weak.lock();
 			return owner && owner->armed != nullptr;
 		};
-		// A graph-owned source is registered with the graph by name.
 		a_client.registerResources = [own = a_shared->own](org::RenderGraph& a_graph) {
 			if (own)
 				own->Register(a_graph);
@@ -271,8 +250,7 @@ namespace
 			if (!owner || !owner->armed || !CopyBuilt(*owner))
 				return;
 			auto request = std::exchange(owner->armed, nullptr);
-			// The source's version in this run can be smaller than the size the capture was armed at (a resize or a change of HDR
-			// adopted since), and the copy must stay inside it. The buffer holds the armed size, so a smaller copy fits.
+			// A resize or a change of HDR adopted since can have made the source smaller than the armed size.
 			const auto width = owner->source.Width(), height = owner->source.Height();
 			// One texel stands for a texture that does not exist in this state of HDR.
 			if (width <= 1 && height <= 1) {
@@ -291,10 +269,8 @@ namespace
 				.repeat = render.repeat };
 			owner->runs.Store(RenderGraph::RunGate::Current(), request);
 		};
-		// No executed callback: the next capture point takes the GPU point, which covers the run.
 	}
 
-	/** @brief Setup. The capture copy follows the source SetSource sets. */
 	RenderGraph::Frame::DeclaredClientOf<const CaptureKey> DeclareCaptureClient(const std::shared_ptr<Shared>& a_shared)
 	{
 		const std::weak_ptr<Shared> weak = a_shared;
@@ -304,7 +280,7 @@ namespace
 				const auto owner = weak.lock();
 				if (!owner)
 					return std::nullopt;
-				// Null before the first SetSource: no source yet.
+				// Null before the first SetSource.
 				const auto* wanted = owner->wantedSeen.Get(a_in);
 				return CaptureKey{ wanted ? *wanted : 0 };
 			},
@@ -317,7 +293,6 @@ namespace
 			});
 	}
 
-	/** @brief Defined with the clean scene's copy, below. */
 	std::shared_ptr<CleanScene> DeclareCleanScene();
 }
 
@@ -326,7 +301,6 @@ void ScreenshotPasses::Setup()
 	if (!BeginSetup())
 		return;
 	auto state = std::make_unique<Impl>();
-	// No pass until the first capture names a source. The client registers at the first revision.
 	state->shared->client = DeclareCaptureClient(state->shared);
 	state->clean = DeclareCleanScene();
 	impl = std::move(state);
@@ -346,10 +320,10 @@ bool ScreenshotPasses::SetSource(const Source& a_source)
 	if (source == shared.source && shared.width == width && shared.height == height && shared.texelBytes == bytes &&
 		shared.buffers.size() == state.ring)
 		return true;
-	// The copy pass of the running build may still write the old buffers.
+	// The running build may still write the old buffers.
 	if (!state.outstanding.empty() || shared.armed)
 		return false;
-	// Making a buffer throws when the device refuses it. The source counts as set only once all of them are made.
+	// Making a buffer throws when the device refuses it, so the source is set only after them.
 	std::vector<std::shared_ptr<org::Buffer>> buffers(state.ring);
 	for (std::size_t i = 0; i < buffers.size(); ++i) {
 		buffers[i] = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, rhi::HeapType::Readback, std::uint64_t(rowPitch) * height);
@@ -362,7 +336,6 @@ bool ScreenshotPasses::SetSource(const Source& a_source)
 	shared.texelBytes = bytes;
 	shared.rowPitch = rowPitch;
 	shared.buffers = std::move(buffers);
-	// A capture waits for the registration the next revision makes, and for its build.
 	shared.wantedSeen.Observe(++shared.wanted);
 	logger::info("[ORG] Screenshot: the copy now reads {} ({}x{}, {} bytes a texel) into {} buffers; its registration and build switch in before the next capture copies",
 		a_source.description, width, height, bytes, state.ring);
@@ -382,14 +355,13 @@ namespace
 		return kNoBuffer;
 	}
 
-	/** @brief Taps when a tap now commits, with the UI stage open or the anchor's own epoch. */
 	void TryTake(Shared& a_shared)
 	{
 		if (!a_shared.armed)
 			return;
 		if (!CopyBuilt(a_shared))
 			return;
-		// In the UI stage, a tap commits only while its window is open with a build that holds the copy.
+		// A tap commits only while the UI stage's build holds the copy.
 		if (!FrameAnchors::Place(kClientId).built)
 			return;
 		(void)FrameAnchors::Run(FrameAnchors::Anchor::Capture);
@@ -417,7 +389,6 @@ ScreenshotPasses::Taken ScreenshotPasses::Capture(const Source& a_source, OnPixe
 		return Taken::Unsupported;
 	auto& state = *impl;
 	auto& shared = *state.shared;
-	// Every capture in flight ends, read back or lost, so a busy graph takes this one later.
 	const bool inFlight = shared.armed || !state.outstanding.empty();
 	if (!SetSource(a_source))
 		return inFlight ? Taken::Busy : Taken::Unsupported;
@@ -438,7 +409,7 @@ ScreenshotPasses::Taken ScreenshotPasses::Capture(const Source& a_source, OnPixe
 	request->arraySlice = a_source.cubeFace >= 0 ? static_cast<std::uint32_t>(a_source.cubeFace) : 0u;
 	shared.armed = request;
 	state.outstanding.push_back(request);
-	// Otherwise taken at a later capture point.
+	// If it can't copy now, a later capture point takes it.
 	TryTake(shared);
 	if (!a_burst)
 		logger::info("[ORG] Screenshot: capture {} {}", request->id, request->taken ? "copied on the render graph" : "waits for a run that holds its copy");
@@ -451,7 +422,7 @@ void ScreenshotPasses::Poll()
 		return;
 	auto& state = *impl;
 	auto& shared = *state.shared;
-	// Captures committed from here on get this number.
+	// Captures committed from here on get the next number.
 	const struct Next
 	{
 		Shared& shared;
@@ -478,7 +449,7 @@ void ScreenshotPasses::Poll()
 	}
 	if (state.outstanding.empty())
 		return;
-	// Its run was submitted since, so the point submitted by now covers its copy.
+	// Its run was submitted since, so the newest submitted point covers its copy.
 	if (auto* host = RenderGraphRuntime::Get().Host())
 		for (const auto& request : state.outstanding)
 			if (request->taken && !request->submitted && request->takenAt < shared.points) {
@@ -527,7 +498,7 @@ void ScreenshotPasses::Poll()
 
 namespace
 {
-	/** @brief The clean copy's registration for a_key: one gated copy, opened only by a commit SnapshotCleanScene armed. */
+	/** @brief One gated copy, opened only by a commit SnapshotCleanScene armed. */
 	void MakeCleanClient(const std::shared_ptr<CleanScene>& a_clean, const CleanKey& a_key, FrameAnchors::ClientDesc& a_client)
 	{
 		auto& clean = *a_clean;
@@ -551,19 +522,12 @@ namespace
 			current->gate->OpenDraw(0);
 			current->copied = globals::state->frameCount;
 		};
-		// The UI stage's frame generation step also takes the hudless copy's tap in the same frame.
+		// The hudless copy's tap uses the same step in the frame.
 		a_client.repeats = true;
-		// Every registration shares the gate and the commit. A registration for a new key taps as the one the frame's build holds
-		// (by id). SnapshotCleanScene copies only while that one fits the source.
 		logger::info("[ORG] Screenshot: the clean scene's copy is made for the next revision ({}x{})", a_key.display.width, a_key.display.height);
 	}
 
-	/**
-	* @brief Declares the clean scene's texture and client, once, at setup. Fatal when it cannot.
-	* kFRAMEBUFFER is the back buffer here. Its format is fixed when the swap chain is made (R10G10B10A2 with HDR Display
-	* loaded), so only its size follows a variable. The clean scene is read only in SDR, so with HDR on the texture is one
-	* texel and there is no client.
-	*/
+	/** @brief kFRAMEBUFFER's format is fixed when the swap chain is made. The scene is read only in SDR, so with HDR on there is no client. */
 	std::shared_ptr<CleanScene> DeclareCleanScene()
 	{
 		using namespace RenderGraph::Frame;
@@ -578,7 +542,6 @@ namespace
 		auto clean = std::make_shared<CleanScene>();
 		clean->gate = RenderGraph::RunGate::Create("cs.screenshot.clean.gate");
 		const std::weak_ptr<CleanScene> weak = clean;
-		// The display size while something wants it in SDR, else one texel (the existence rule).
 		clean->texture = DeclareTexture2D("Screenshot::CleanScene", DisplaySized(desc), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent },
 			ExistsWhen(DependsOn(Vars::HdrEnabled(), clean->wanted.Var()), [weak](const Inputs& a_in) {
 				const auto current = weak.lock();
@@ -594,10 +557,8 @@ namespace
 				const auto current = weak.lock();
 				if (!current)
 					return std::nullopt;
-				// No client, so none is adopted from here on.
 				if (a_in.Get(Vars::HdrEnabled()))
 					return std::nullopt;
-				// kFRAMEBUFFER's slot never changes, so a new display size is only a new version of it.
 				auto source = RenderGraph::Engine::UiTargets::Current(a_in).backBuffer;
 				if (!source)
 					RenderGraph::Fatal(ScreenshotPasses::kName, "kFRAMEBUFFER has no graph slot for the clean scene's copy");
@@ -636,7 +597,6 @@ bool ScreenshotPasses::CleanSceneReady() const
 
 void ScreenshotPasses::SnapshotCleanScene()
 {
-	// The frame's build holds the adopted registration, whose copy needs both textures at one size.
 	if (!CleanSceneReady())
 		return;
 	auto& clean = *impl->clean;

@@ -1,5 +1,4 @@
-// The Screenshot feature's bursts and flicker watches (BurstTaker.h). ScreenshotFeature.cpp includes it at its end: it takes and saves
-// its frames with that file's own helpers (SelectCaptureSource, SaveScreenshotToDisk).
+// ScreenshotFeature.cpp includes this at its end, since it uses that file's own helpers.
 
 #include "Features/Screenshot/BurstTaker.h"
 
@@ -21,7 +20,7 @@ namespace ScreenshotBurst
 {
 	namespace
 	{
-		// Render thread only: the burst taking captures, and the last Presents' times (for its frame time before it started).
+		// Render thread. The last Presents' times give the frame time before a burst.
 		std::shared_ptr<Burst> s_active;
 		std::array<double, 32> s_presentMs{};
 		std::uint32_t s_presentsTimed = 0;
@@ -67,13 +66,12 @@ namespace ScreenshotBurst
 			return false;
 		if (!s_active->watch)
 			return true;
-		// A watch never ends, so a burst behind it would wait (and hold the steps that wait for it) until the game exits: it is dropped.
+		// A watch never ends, so a burst behind it is dropped.
 		while (!queue.empty() && queue.front().burst) {
 			logger::error("[TEST] burst {}: dropped, a flicker watch holds the Presents for good", queue.front().burst->directory.filename().string());
 			queue.pop();
 			a_feature.scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
 		}
-		// A single capture takes its Present from the watch (a shot step), which skips that one.
 		return queue.empty();
 	}
 
@@ -81,7 +79,7 @@ namespace ScreenshotBurst
 	{
 		if (a_feature.captureWaiting || a_feature.captureOutputPath.empty())
 			return;
-		// The eye the frame drew with, to compare with the player's place the shot step logged, and what DCLF still withholds.
+		// The eye to compare with the player's place the shot step logged, and what DCLF still withholds.
 		const auto& camera = Snapshot::FrameCamera::Main();
 		const auto& eye = camera.GetCameraPosAdjust();
 		const auto& view = camera.GetCameraView();
@@ -94,8 +92,7 @@ namespace ScreenshotBurst
 	bool Taker::Take(ScreenshotFeature& a_feature, const std::shared_ptr<Burst>& a_burst, std::string& a_why)
 	{
 		const auto src = SelectCaptureSource(a_burst->engineTarget);
-		// A burst keeps the source of its first frame: a frame from another (with or without the HUD) is skipped. A watch follows the
-		// source and starts its window again.
+		// A burst keeps the source of its first frame. A watch follows the source and starts its window again.
 		if (a_burst->source != src.description) {
 			if (!a_burst->watch) {
 				a_why = fmt::format("source {}", src.description);
@@ -123,7 +120,7 @@ namespace ScreenshotBurst
 			// A lost capture: the burst gives its frame up by itself.
 			if (a_pixels.data.empty())
 				return;
-			// The frame the render graph's commit copied, which may be a later one than this Present's.
+			// The frame the graph copied, which may be a later one than this Present's.
 			shared->burst->frame.frame = a_pixels.frame;
 			++shared->burst->burst->handed;
 			shared->readback = std::move(a_pixels);
@@ -145,7 +142,6 @@ namespace ScreenshotBurst
 	void Taker::Step(ScreenshotFeature& a_feature, bool a_shotTaken)
 	{
 		const std::uint32_t present = globals::state->frameCount;
-		// Once a Present: a frame may pass here twice.
 		if (present != s_lastTimedPresent) {
 			s_lastTimedPresent = present;
 			s_presentMs[s_presentsTimed++ % s_presentMs.size()] = NowMs();
@@ -156,11 +152,10 @@ namespace ScreenshotBurst
 		if (burst.lastPresent == present)
 			return;
 		burst.lastPresent = present;
-		// A frame whose present a load hold keeps back is never on screen, so a burst does not take it (Hooks.cpp's frameEnd).
+		// A frame a load hold keeps back is never on screen (Hooks.cpp's frameEnd).
 		if (DrawcallLimitFix::PresentsHeld() && !globals::features::upscaling.IsFrameGenerationActive())
 			return;
-		// Every capture asked (a frame skipped for each that could not be taken, at most as many as the count): once each is handed to
-		// the lane, the lane writes the files after them. A capture the render graph lost is given up after 600 frames.
+		// Every capture is asked: once each is handed to the lane, the lane writes the files after them. A lost one is given up after 600 frames.
 		if (!burst.watch && (burst.asked == burst.count || burst.attempts >= 2 * burst.count)) {
 			if (burst.handed < burst.asked && ++burst.idle < 600)
 				return;
@@ -180,7 +175,7 @@ namespace ScreenshotBurst
 			if (Snapshot::CurrentId() < burst.minSnapshot)
 				return;
 			const auto src = SelectCaptureSource(burst.engineTarget);
-			// The render graph's ring must be built before the first capture, or the first frames would be skipped.
+			// Until the ring is built, the first frames would be skipped.
 			if (ScreenshotPasses::Get().IsActive()) {
 				ScreenshotPasses::Get().SetRing(kRing);
 				if (!ScreenshotPasses::Get().Ready(src)) {
@@ -191,7 +186,6 @@ namespace ScreenshotBurst
 			burst.started = true;
 			burst.source = src.description;
 			burst.startMs = NowMs();
-			// The median frame time of the Presents before this one.
 			std::vector<double> intervals;
 			const auto timed = std::min<std::uint32_t>(s_presentsTimed, static_cast<std::uint32_t>(s_presentMs.size()));
 			for (std::uint32_t i = 1; i < timed; ++i)
@@ -211,7 +205,6 @@ namespace ScreenshotBurst
 		++burst.attempts;
 		std::string why;
 		if (burst.watch && a_shotTaken) {
-			// A single capture takes this Present (ProcessCaptureRequest).
 			++burst.skippedTotal;
 			if (burst.skipped.size() < 1000)
 				burst.skipped.push_back({ present, "a shot took this Present" });
@@ -221,7 +214,6 @@ namespace ScreenshotBurst
 			++burst.asked;
 		} else {
 			++burst.skippedTotal;
-			// A watch lists its first skips only; it runs for as long as the game does.
 			if (!burst.watch || burst.skipped.size() < 1000)
 				burst.skipped.push_back({ present, std::move(why) });
 		}
