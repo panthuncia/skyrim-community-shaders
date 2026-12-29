@@ -21,11 +21,11 @@ private:
 
 public:
 	/**
-	* @brief Physical Sky's light colours for the sun, Masser and Secunda; none leaves the weather's sunlight. Render thread. Changed
-	* colours reach the sun light at the next main tick, as a paused game runs no Sky::Update to apply them.
+	* @brief Physical Sky's light colours for the sun, Masser and Secunda; none leaves the weather's sunlight. Render thread.
+	* The next main tick applies them to the sun light, as a paused game runs no Sky::Update.
 	*/
 	void PublishWorkingLightColors(const std::optional<std::array<RE::NiColor, 3>>& a_colors);
-	/** @brief The last published light colours. Any thread. */
+	/** @brief Any thread. */
 	std::optional<std::array<RE::NiColor, 3>> WorkingLightColors() const;
 
 	friend struct PhysicalSky;
@@ -48,8 +48,7 @@ public:
 				T("feature.sky_sync.key_feature_6", "Fixes the sun appearing higher on the horizon when the player gains altitude") } };
 	};
 
-	// The scalars are bound: Sky Sync's work runs on the game thread (Sky::Update) and reads them adopted. The worldspace list
-	// reaches the game side through the game-thread queue (PublishDisabledWorldspaces).
+	// Sky Sync runs on the game thread and reads the scalars adopted. PublishDisabledWorldspaces hands over the list.
 	struct Settings
 	{
 		CS::Setting<bool> Enabled = true;
@@ -161,23 +160,19 @@ public:
 	/** @brief Blend of the bodies the directional light comes from, for discs and transmittance that should follow the light rather than the shadow direction. */
 	DirectionalLightBlend GetDirectionalLightBlend(const RE::Sky* sky) const;
 
-	/**
-	* @brief Sky Sync's snapshot block: what its game-side update computed, for the frame. Sky Sync runs in Sky::Update on the
-	* game thread; record code reads this instead of the feature's members.
-	*/
+	/** @brief Sky Sync's snapshot block, which record code reads instead of the feature's members. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::SkySync;
 
-		std::array<RE::NiPoint3, 3> rawDirections{};  // world space, as GetComputedDirection gives them: sun, Masser, Secunda; zero when not computed
-		std::array<RE::NiPoint3, 3> directions{};     // world-space, as GetCelestialDirection gives them: sun, Masser, Secunda
-		DirectionalLightBlend blend{};                // GetDirectionalLightBlend
+		std::array<RE::NiPoint3, 3> rawDirections{};  // world space, by Caster; zero when not computed
+		std::array<RE::NiPoint3, 3> directions{};     // world space, by Caster; as the light uses them
+		DirectionalLightBlend blend{};
 		bool active = false;                          // the last Update steered the light
 
-		/** @brief What only the Debug section shows. */
 		struct Debug
 		{
-			/** @brief A moon's light colour and phase; no phase while its texture is not known. */
+			/** @brief No phase while the texture is not known. */
 			struct MoonLight
 			{
 				float4 color{};
@@ -190,17 +185,17 @@ public:
 			RE::NiPoint3 shadowDirection{ 0.0f, 0.0f, 1.0f };
 			float transitionIntensity = 1.0f;
 			float casterFade = 1.0f;
-			std::optional<float> transition;  // the caster swap's progress, 0 to 1; none while no swap runs
+			std::optional<float> transition;  // the caster swap's progress, 0 to 1
 			bool operator==(const Debug&) const = default;
 		} debug;
 
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief What the feature decided and from what, for a diagnostic capture. Game thread. */
+	/** @brief For a diagnostic capture. Game thread. */
 	std::string DescribeState() const;
 
-	/** @brief Fills the block from Sky Sync's last update and the sky. Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
+	/** @brief Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 private:
@@ -280,8 +275,7 @@ private:
 	inline static RE::BSVolumetricLightingRenderData* gVolumetricLighting = nullptr;
 	inline static RE::Setting* gSunAlphaTransTime = nullptr;
 	inline static RE::Setting* gWeatherFlashDirectional = nullptr;
-	// The fVolumetricLighting*:Display INI settings (GetDefaultVolumetricLighting), resolved at DataLoaded and read live by the
-	// game-side colour hooks, as the console can change them.
+	// The fVolumetricLighting*:Display INI settings, resolved at DataLoaded and read live, as the console can change them.
 	inline static std::array<RE::Setting*, 9> gDefaultVolumetricLighting{};
 
 	RE::TESObjectCELL* currentCell = nullptr;
@@ -290,7 +284,7 @@ private:
 	bool worldspaceDisabled = false;                         // currentCellWorldspace is in DisabledWorldspaces
 	std::atomic<bool> interiorCelestialsRequested{ false };  // Physical Sky renders this interior, so Update prepares sun and moon directions without steering the light
 	bool active = false;                                     // the last Update steered the light, so the colour hooks may apply its state
-	std::vector<std::string> gameDisabledWorldspaces;        // the game thread's copy of settings.DisabledWorldspaces
+	std::vector<std::string> gameDisabledWorldspaces;        // the game thread's copy
 	float currentSkyRotation = D3D11_FLOAT32_MAX;
 	float cellNorthRotation = 0.0f;
 	bool skyRotationApplied = false;  // survives the game-load cache reset until the root is restored
@@ -300,8 +294,7 @@ private:
 	float4 colors[BodyCount] = {};
 	RE::NiPoint3 rawDirections[BodyCount] = {};  // sky-local, before shadow elevation locking; zero when not computed this frame
 	float currentDim = 1.0f;
-	// Physical Sky's light colours for the sun and the moons, null for none: its per-frame Reset (the render side) publishes them and
-	// the game side's Sky::Update reads them.
+	// For the sun and the moons, null for none. Physical Sky's Reset publishes them, and Sky::Update reads them.
 	org::async::PublishedValue<const std::array<RE::NiColor, 3>> workingLightColors;
 	float moonlightFade = 0.0f;
 	float twilightCap = 0.0f;
@@ -354,22 +347,21 @@ private:
 	/** @brief Sky-local sun direction for the active path at any hour, with the night arc below the horizon. */
 	RE::NiPoint3 GetSunDirectionAtHour(const RE::TESClimate::Timing& timing, float hour) const;
 
-	/** @brief The alternate path's tilt in degrees, from the adopted sun path settings. */
+	/** @brief The alternate path's tilt in degrees. */
 	float GetSunAngle() const;
 
 	/** @brief Game thread. Keeps the cell's north and turns the sky to it. */
 	void SetSkyRotation(const RE::Sky* sky, RE::TESObjectCELL* cell);
-	/** @brief Game thread. Turns the sky to cellNorthRotation, or to the chosen north. */
+	/** @brief Game thread. Turns the sky to cellNorthRotation or the chosen north. */
 	void ApplySkyRotation(const RE::Sky* sky);
 	void ResetSkyRotation(const RE::Sky* sky);
 
-	/** @brief Whether the worldspace's editor ID is in a_list. */
 	static bool IsWorldspaceDisabled(const std::vector<std::string>& a_list, const RE::TESWorldSpace* worldspace);
 
-	/** @brief Game thread. Re-evaluates worldspaceDisabled; call whenever the current worldspace or the disabled list changes. */
+	/** @brief Game thread. Call when the current worldspace or the disabled list changes. */
 	void UpdateWorldspaceDisabled() { worldspaceDisabled = IsWorldspaceDisabled(gameDisabledWorldspaces, currentCellWorldspace); }
 
-	/** @brief Any thread. Hands a copy of settings.DisabledWorldspaces to the game thread, through the game-thread queue. */
+	/** @brief Any thread. */
 	void PublishDisabledWorldspaces();
 
 	/** @brief Hours at which the active sun path crosses the horizon, as { sunrise, sunset }. */

@@ -240,7 +240,6 @@ namespace
 
 	constexpr DXGI_FORMAT kHistoryRadianceFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
-	/** @brief Creates a single-mip 2D texture, published under a_id when given. */
 	const GraphResources::Texture2D* CreateCloudTexture(uint32_t a_width, uint32_t a_height, DXGI_FORMAT a_format, const char* a_name, std::string_view a_id = {})
 	{
 		D3D11_TEXTURE2D_DESC tex_desc = {
@@ -351,15 +350,14 @@ void PhysicalSky::AdoptCloudTextures()
 	cloudCrossSectionDirty = true;
 }
 
-/** @brief Full-resolution cloud targets. */
 static constexpr struct
 {
 	const GraphResources::Texture2D* PhysicalSky::* texture;
 	DXGI_FORMAT format;
 	const char* name;
-	std::string_view id = {};    // the published id (VolumetricCloudsPasses)
-	bool transmittance = false;  // neutral is kClearTransmittance, else kClearLuminance
-	bool lightning = false;      // it has memory only around strikes (MemoryDemand::Use::Lightning)
+	std::string_view id = {};
+	bool transmittance = false;  // else neutral is kClearLuminance
+	bool lightning = false;      // has memory only around strikes
 } kScreenTargets[] = {
 	{ &PhysicalSky::texLightningMask, DXGI_FORMAT_R16G16_FLOAT, "PhysicalSky::LightningMask", {}, false, true },
 	{ &PhysicalSky::texLightningHistory, DXGI_FORMAT_R16G16_FLOAT, "PhysicalSky::LightningHistory", {}, false, true },
@@ -377,10 +375,7 @@ static constexpr struct
 
 namespace
 {
-	/**
-	* @brief The full-resolution cloud targets that hold memory. A target of one texel (while the clouds are off or idle)
-	* holds none.
-	*/
+	/** @brief The cloud targets that hold memory, which one-texel targets do not. */
 	::Snapshot::Holders::Count CloudScreenTargetCount()
 	{
 		::Snapshot::Holders::Count count;
@@ -434,7 +429,7 @@ void PhysicalSky::SetupVolumetricResources()
 	texVolCloudAmbientSH = CreateCloudTexture(6, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::VolumetricCloudAmbientSH");
 	texCloudAmbientPartial = CreateCloudTexture(8, 8, DXGI_FORMAT_R32G32B32A32_FLOAT, "PhysicalSky::CloudAmbientPartial");
 
-	// A trace target, or one texel per a_tile x a_tile tile of it. It follows the render size.
+	// One texel per a_tile x a_tile tile of a trace target.
 	const auto createTrace = [&](DXGI_FORMAT a_format, const char* a_name, uint32_t a_tile = 1, const float (&a_neutral)[4] = kClearLuminance,
 								 UINT a_output = D3D11_BIND_UNORDERED_ACCESS) {
 		const D3D11_TEXTURE2D_DESC desc{ .MipLevels = 1,
@@ -517,7 +512,6 @@ void PhysicalSky::SetupVolumetricResources()
 	const auto createShadowVolume = [&](const char* name, std::string_view id = {}) {
 		return createVolume(kShadowVolW, kShadowVolH, kShadowVolD, DXGI_FORMAT_R16_FLOAT, name, id);
 	};
-	// The published volume is copied into the history each frame.
 	texShadowVolume = createShadowVolume("PhysicalSky::VolumetricCloudShadowVolume", VolumetricCloudsPasses::kShadowVolumeId);
 	texShadowVolumeHistory = createShadowVolume("PhysicalSky::VolumetricCloudShadowVolumeHistory");
 	texShadowVolumeRaw = createShadowVolume("PhysicalSky::CloudShadowIntegration");
@@ -533,8 +527,7 @@ void PhysicalSky::SetupVolumetricResources()
 	midCloudMapManager.SetupResources();
 	cloudNoiseGenerator.SetupResources();
 
-	// The full-resolution targets are one texel while the clouds are off, so their ids are published before any reader declares
-	// them. They are declared on the render size and the toggles, born neutral.
+	// They have one texel while the clouds are off, so their ids are published before any reader declares them.
 	for (const auto& target : kScreenTargets) {
 		const D3D11_TEXTURE2D_DESC desc{ .MipLevels = 1,
 			.ArraySize = 1,
@@ -546,7 +539,6 @@ void PhysicalSky::SetupVolumetricResources()
 		this->*target.texture = VolumetricCloudsPasses::MakeScreenTarget(desc, target.name, target.id, { neutral[0], neutral[1], neutral[2], neutral[3] }, target.lightning);
 	}
 
-	// The ambient transport.
 	texCloudAmbientLighting = CreateCloudTexture(512, 7, DXGI_FORMAT_R32G32B32A32_FLOAT, "PhysicalSky::CloudAmbientLighting");
 	texCloudAmbientBoundary = CreateCloudTexture(26, 15, DXGI_FORMAT_R32G32B32A32_FLOAT, "PhysicalSky::CloudAmbientBoundary");
 	for (uint32_t i = 0; i < texCloudAmbientLayout.size(); ++i)
@@ -615,7 +607,6 @@ void CloudStormManager::UpdateLighting(float dropletDiameter)
 
 void PhysicalSky::UpdateCloudWind()
 {
-	// The game time the render moved by (Reset): 0 while paused.
 	const double elapsed = frameGameDelta;
 	if (!std::isfinite(elapsed) || elapsed <= 0.0)
 		return;
@@ -654,7 +645,7 @@ std::array<float, 12> PhysicalSky::DiskPhaseParameters() const
 
 namespace
 {
-	/** @brief The direction the clouds are lit from: the scene's directional light, as the capture found it, or the sun. */
+	/** @brief The captured directional light's, or the sun's. */
 	float3 CloudLightDirection(const float3& a_sunDir, bool a_useSun)
 	{
 		// Ground shadow directions may be elevation-clamped or switched to a moon
@@ -723,8 +714,7 @@ void PhysicalSky::RenderVolumetricClouds()
 	volumetricNeutralCleared = false;
 
 	const float3 cloudLightDir = CloudLightDirection(cbData.sunDir, cbData.volCloudUseSun != 0);
-	// textureDim: the screen targets' size, which the passes address their pixels against; frameDim: the render area in it. The
-	// world's targets are the render size and it draws into all of them, so the two are the same.
+	// The world's targets are the render size, so textureDim and frameDim are the same.
 	const auto render = Util::RenderSize();
 	const float2 textureDim(std::round(render.x), std::round(render.y));
 	const float2 frameDim = { std::max(textureDim.x, 1.0f), std::max(textureDim.y, 1.0f) };
@@ -886,7 +876,7 @@ void PhysicalSky::RenderVolumetricClouds()
 		.cloudCascadeShadows = settings.cloudCascadeShadows ? 1u : 0u,
 	};
 	cloudStormManager.UpdateLighting(lighting.dropletDiameter);
-	// The storms kept for older maps move too, so they do not stand still while they are the ones drawn.
+	// The storms kept for older maps move too, as they may be the ones drawn.
 	const auto moveStorms = [&](auto& a_storms) {
 		a_storms.UpdateMotion(volWind.stormTime, previousWind.stormTime,
 			CloudVelocity(settings.cloudLayer.wind.lowVelocity), CloudVelocity(settings.cloudLayer.wind.highVelocity),

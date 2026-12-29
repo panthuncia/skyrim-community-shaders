@@ -35,14 +35,14 @@ Util::FileLane& PhysicalSkyFiles()
 
 namespace
 {
-	/** @brief Worker. Whether the file is an uncompressed texture with one mip, which gets a whole chain. */
+	/** @brief Whether an uncompressed texture has one mip and needs a chain. */
 	bool WantsMips(const DirectX::TexMetadata& a_metadata)
 	{
 		return a_metadata.mipLevels == 1 && (a_metadata.width > 1 || a_metadata.height > 1) && a_metadata.dimension == DirectX::TEX_DIMENSION_TEXTURE2D &&
 		       !DirectX::IsCompressed(a_metadata.format) && !DirectX::IsTypeless(a_metadata.format);
 	}
 
-	/** @brief Worker. */
+	/** @brief On a worker. */
 	TextureManager::Loaded ReadCloudTexture(const std::filesystem::path& a_path)
 	{
 		TextureManager::Loaded loaded;
@@ -503,7 +503,7 @@ bool NdfManager::UpdateNdf(const NdfSettings& settings, TextureManager& textures
 	}
 	for (const auto& path : paths)
 		textures.EnsureLoaded(path);
-	// The last maps stay until every texture the settings name was read.
+	// The last maps stay until every named texture was read.
 	if (std::ranges::any_of(paths, [&](const auto& path) { return textures.Waiting(path); }))
 		return false;
 	sourcePaths = std::move(paths);
@@ -730,7 +730,7 @@ float2 MidCloudSettings::GetAltitudeRange() const
 	return { base - lift, base + span + lift };
 }
 
-/// One weather state's step: the middle and the cirrus generator read the same inputs.
+/// One weather state's step for the middle or the cirrus generator.
 template <class Constants>
 static void AddWeatherStep(CloudMaps::Work& work, CloudMaps::Program program, std::string step, std::int32_t order, const Constants& data,
 	const std::array<CloudTexture, 4>& noise, ID3D11ShaderResourceView* local, const CloudTexture& previous, const CloudMap2D& target)
@@ -759,8 +759,7 @@ bool MidCloudMapManager::Update(const MidCloudSettings& settings, TextureManager
 		valid = false;
 		return false;
 	}
-	// Compared with the last map's copies before the weather is parsed: an unchanged map parsed it, and asked for its
-	// textures, when it was made.
+	// An unchanged map needs no parsing of the weather.
 	if (valid && key.Matches(settings.weather, settings.heightPower, settings.bands.displacement) && textureRevision == textures.revision &&
 		noiseRevision == ndf.GetWeatherNoiseRevision())
 		return false;
@@ -777,13 +776,12 @@ bool MidCloudMapManager::Update(const MidCloudSettings& settings, TextureManager
 			states.emplace_back(std::move(state), weight);
 		} catch (const nlohmann::json::exception&) {}
 	}
-	// The last map stays until the textures of the new states were read.
 	if (valid && waiting)
 		return false;
 	CloudMaps::Work work;
 	const auto& noise = ndf.GetNoiseInputs();
 	CloudTexture previous;
-	// The last state always writes maps[0], so the cloud renderer reads one texture whatever the count.
+	// The last state always writes maps[0], the one the cloud renderer reads.
 	uint32_t target = static_cast<uint32_t>(states.size() + 1u) & 1u;
 	std::int32_t index = 0;
 	for (const auto& [state, weight] : states) {
@@ -843,8 +841,6 @@ bool CirrusMapManager::Update(const CirrusSettings& settings, TextureManager& te
 	const float uvSize = settings.GetUvSize();
 	const auto weatherWind = ndf.GetWeatherOffset();
 	const float2 wind = { weatherWind.x / uvSize, weatherWind.y / uvSize };
-	// Compared with the last maps' copies before the weather is parsed: unchanged maps parsed it, and asked for its
-	// textures, when they were made.
 	if (generatedValid && generatedKey.Matches(settings.weather, uvSize) && generatedRevision == textures.revision &&
 		noiseRevision == ndf.GetRevision() && generatedWind.x == wind.x && generatedWind.y == wind.y)
 		return false;
@@ -864,7 +860,6 @@ bool CirrusMapManager::Update(const CirrusSettings& settings, TextureManager& te
 		} catch (const nlohmann::json::exception&) {
 		}
 	}
-	// The last maps stay until the textures of the new states were read.
 	if (generatedValid && waiting)
 		return false;
 	const bool hadOutputs = bool(outputs);
@@ -881,7 +876,7 @@ bool CirrusMapManager::Update(const CirrusSettings& settings, TextureManager& te
 	CloudMaps::Work work;
 	const auto& noise = ndf.GetNoiseInputs();
 	CloudTexture previous;
-	// The last state always writes texWeather[0], which takes the mips and is the output whatever the count.
+	// The last state always writes texWeather[0], which takes the mips.
 	uint32_t target = static_cast<uint32_t>(states.size() + 1u) & 1u;
 	for (size_t i = 0; i < states.size(); ++i) {
 		const auto& state = states[i];
@@ -909,7 +904,6 @@ bool CirrusMapManager::Update(const CirrusSettings& settings, TextureManager& te
 		previous = texWeather[target];
 		target ^= 1u;
 	}
-	// A zero weight with no previous map writes zeros.
 	if (!previous)
 		AddWeatherStep(work, CloudMaps::Program::Cirrus, "cirrus.empty", 100, GenerationParameters{ .weight = 0.f }, noise, nullptr, nullptr, texWeather[0]);
 	work.mips.push_back({ .step = "cirrus.mips", .order = CloudMaps::kWeatherOrder + 190, .map = texWeather[0] });

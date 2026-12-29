@@ -226,7 +226,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 
 namespace
 {
-	// The capture's reads. The frame and the settings page read PhysicalSky::Block.
+	// For the capture. Others read PhysicalSky::Block.
 	RE::TESWorldSpace* GetCurrentWorldspace()
 	{
 		auto* tes = CS_ENGINE_READ(TES, Other, globals::game::tes);
@@ -251,7 +251,6 @@ namespace
 		return worldspace->GetFormEditorID();
 	}
 
-	/** @brief The adopted snapshot's worldspace editor ID, empty for none. */
 	std::string CurrentWorldspace()
 	{
 		const auto* frame = Snapshot::CurrentBlock<PhysicalSky::Block>();
@@ -319,7 +318,7 @@ namespace
 		return color.x * 0.2125f + color.y * 0.7154f + color.z * 0.0721f;
 	}
 
-	/** @brief The texture a moon's mesh has bound, and its full-moon texture. Game thread, in the capture. Empty for none. */
+	/** @brief The bound and the full-moon texture, empty for none. Game thread. */
 	std::pair<std::string, std::string> MoonTextures(const RE::Moon* moon)
 	{
 		// The bound texture rather than the phase's: the engine only swaps it while the moon is faded out
@@ -332,8 +331,7 @@ namespace
 
 	/**
 	* @brief Re-measures a moon when its bound texture changes; fullMean stays zero when it or the full-moon texture is unreadable.
-	* The textures measure on a job. Until both are ready the moon keeps what it had, or, before its first measurement, phase 1 with
-	* the vanilla disc.
+	* Until both are measured the moon keeps what it had, or at first phase 1 with the vanilla disc.
 	*/
 	void UpdateMoonPhotometry(PhysicalSky::MoonPhotometry& photometry, const std::string& boundPath, const std::string& fullPath, bool linearLighting)
 	{
@@ -606,7 +604,7 @@ void PhysicalSky::FormsUnloading()
 
 void PhysicalSky::FormsReloaded()
 {
-	// A capture of the loading screen may have looked them up among the forms loaded by then.
+	// A capture during the loading screen may have looked them up too early.
 	FormsUnloading();
 }
 
@@ -1709,7 +1707,6 @@ void PhysicalSky::SetupResources()
 	SetupVolumetricResources();
 
 	PhysicalSkyPasses::Get().Setup();
-	// After the managers made their maps.
 	CloudMaps::Get().Setup(*this);
 }
 
@@ -1740,7 +1737,7 @@ void PhysicalSky::ResolveSkyReplacement()
 void PhysicalSky::PublishReplacement(std::shared_ptr<const CloudStormManager::Replacement> a_replacement)
 {
 	skyReplacement.Publish(std::move(a_replacement));
-	// After the publish: the scene reads the value when it takes the event.
+	// After the publish, as the scene then reads the value.
 	DCLF::Integrations::PhysicalSky::StormReplacement::Changed();
 }
 
@@ -1748,7 +1745,6 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 {
 	if (!globals::features::physicalSky.loaded)
 		return;
-	// The sky's capture and the scene's next pass take the replacement Reset published.
 	globals::features::physicalSky.ResolveSkyReplacement();
 	Block block{};
 	block.worldspace = GetCurrentWorldspaceEditorID();
@@ -1782,8 +1778,7 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 void PhysicalSky::Reset()
 {
 	ThreadSide::ExpectRender("Physical Sky's frame state");
-	// The adopted snapshot is Reset's only game input. Lightning and the cloud wind step by the render's game time, so they move
-	// between two game updates as the camera does, and a dropped snapshot loses no time.
+	// Lightning and the cloud wind step by the render's game time, as the camera does, and a dropped snapshot loses no time.
 	const auto& snapshot = Snapshot::Current();
 	const Block* frame = Snapshot::CurrentBlock<Block>();
 	frameGameDelta = snapshot ? Snapshot::PresentationClock::StepGameTime(gameClock, *snapshot) : 0.0;
@@ -1805,9 +1800,8 @@ void PhysicalSky::Reset()
 		localNdfManager.Update(settings.cloudMap, ndfTexManager, worldspaceID);
 	BindCloudPlacement();
 	auto& skySync = globals::features::skySync;
-	// The light colours are published once, at the end, never cleared in between: the game side's Sky::Update reads them while this
-	// runs on the render thread, and a cleared value there lit one snapshot with the weather's sunlight.
-	// The storm replacement is published at the end the same way.
+	// Published once, at the end, and never cleared in between: the game's Sky::Update reads the light colours while this runs. The
+	// same holds for the storm replacement.
 	std::optional<std::array<RE::NiColor, 3>> lightColors;
 	struct Publish
 	{
@@ -1823,13 +1817,10 @@ void PhysicalSky::Reset()
 
 	auto& linearLighting = globals::features::linearLighting;
 
-	// Sky Sync's results for this snapshot (its update runs game-side, in Sky::Update).
 	const auto* skyFrame = Snapshot::CurrentBlock<SkySync::Block>();
 	const SkySync::Block skyBlock = skyFrame ? *skyFrame : SkySync::Block{};
-	// World-space directions, as Sky Sync's capture computed them.
 	const auto sunDir = skyBlock.rawDirections[static_cast<int>(SkySync::Caster::Sun)];
-	// What the sky needs besides its toggle, for Atmosphere and Fog's composite (RendersWhenEnabled). Outside Post Processing mode
-	// IsActive is false and the shaders get an all-zero sky, so the shared volume must not run either.
+	// Everything but the toggle. Outside Post Processing mode the shaders get an all-zero sky, so the shared volume must not run.
 	const bool usable = loaded && PostProcessingMode::Get() == PostProcessingMode::Mode::PostProcessing &&
 	                    !globals::features::effects11.OwnsFeature(E11Handoff::Feature::PhysicalSky) && CloudInputsReady() && skySync.loaded &&
 	                    skySync.settings.Enabled;
@@ -1838,7 +1829,7 @@ void PhysicalSky::Reset()
 	// check worldspace
 	bool worldspaceEnabled = false;
 	bool inInterior = false;
-	// No sky before the first snapshot, as in the main and loading menus and on a flat world map.
+	// No sky before the first snapshot or on a flat world map.
 	bool menuArtOpen = !frame || snapshot->menus.main || snapshot->menus.loading || (snapshot->menus.map && globals::state->flatWorldMapLoaded);
 
 	std::map<std::string, WorldspaceInfo>::const_iterator worldspaceIt = settings.worldspaceWhitelist.end();
@@ -1852,7 +1843,7 @@ void PhysicalSky::Reset()
 	}
 	const bool here = (inInterior ? static_cast<bool>(settings.forceEnableAllInteriorCells) : worldspaceEnabled || settings.enableAllExteriorCells) && !menuArtOpen;
 	allGood &= here;
-	// Read by Sky Sync's next update: a vanilla interior has no sun direction until it is asked for.
+	// A vanilla interior has no sun direction until Sky Sync's next update is asked for one.
 	skySync.interiorCelestialsRequested.store(allGood && inInterior, std::memory_order_relaxed);
 	const bool hasSun = sunDir.SqrLength() != 0.0f;
 	rendersWhenEnabled = usable && here && hasSun;
@@ -1866,10 +1857,9 @@ void PhysicalSky::Reset()
 		return;
 	}
 
-	// texDim is the size of the screen targets the passes address their pixels against, frameDim the render area in them. The
-	// world's targets are the render size, so the two are the same.
+	// The world's targets are the render size, so texDim and frameDim are the same.
 	float2 res = Util::RenderSize();
-	// Before the first render size is adopted, the whole screen.
+	// Before the first render size is adopted.
 	if (!res.x || !res.y)
 		res = float2{ static_cast<float>(frame->screenWidth), static_cast<float>(frame->screenHeight) };
 
@@ -1891,7 +1881,6 @@ void PhysicalSky::Reset()
 	};
 
 	const bool linearLightingActive = linearLighting.IsLinearLightingActive();
-	// The moons' textures from the snapshot: the capture reads the sky, the measurement runs here.
 	for (std::size_t moon = 0; moon < moonPhotometry.size(); ++moon)
 		UpdateMoonPhotometry(moonPhotometry[moon], frame ? frame->moonBoundTexture[moon] : std::string{}, frame ? frame->moonFullTexture[moon] : std::string{}, linearLightingActive);
 	// Moonlight never drops below Sky Sync's New Moon Intensity, as the vanilla moonlight it replaces does.
@@ -1975,7 +1964,7 @@ void PhysicalSky::Reset()
 		};
 	}
 
-	// The drawn eye's altitude: the sky is drawn from it, and late look's third-person orbit moves it off the game camera's.
+	// Late look's third-person orbit moves the drawn eye off the game camera's.
 	cbData.zCameraPlanet = Snapshot::FrameCamera::DrawnEye().z - cbData.zBottom + cbData.rPlanet;
 	// Keep the astronomical sun as the cloud source until it is below the
 	// horizon everywhere in the traced cloud region, not just at the camera.
@@ -2054,7 +2043,6 @@ void PhysicalSky::PostPostLoad()
 
 void PhysicalSky::EarlyPrepass()
 {
-	// The adopted revision may have switched the sky or its clouds since Reset.
 	PhysicalSkyPasses::Get().BeginFrame(*this);
 	if (!cbData.enabled)
 		return;
@@ -2069,7 +2057,6 @@ void PhysicalSky::ReflectionsPrepass()
 void PhysicalSky::Prepass()
 {
 	PhysicalSkyPasses::Get().BeginFrame(*this);
-	// A camera cut or a load in the snapshots since the last render restarts the cloud history.
 	if (Snapshot::HistoryBreak())
 		volMainHistoryValid = false;
 	if (IsActive() && VolumetricCloudsEnabled() && cloudProfileLutSrv && importedAdjustmentLutSrv) {
@@ -2100,7 +2087,6 @@ void PhysicalSky::Prepass()
 			if (cameraDx * cameraDx + cameraDy * cameraDy > 32.f * 32.f)
 				cloudCrossSectionDirty = true;
 
-			// Compared member by member with the last frame's copies: nothing is built or serialized unless a value changed.
 			const auto& map = settings.cloudMap;
 			cloudWeatherChanged = volCloudSettingsKey.Update(map.type, map.texture, map.procedural, map.localTexelSize,
 				settings.cloudNoise.skipShapeNoise, settings.cloudNoise.useVoxelNoise, settings.cloudLayer.low, settings.cloudLayer.middle,
@@ -2135,18 +2121,16 @@ void PhysicalSky::Prepass()
 			}
 			if (cloudCrossSectionDirty)
 				RenderCloudCrossSection();
-			// The NDF clouds' voxel noise is a file texture the cloud renderer reads (CloudInputs::Gather).
 			if (settings.cloudNoise.useVoxelNoise)
 				voxelCloudManager.Noise();
-			// The managers' work this frame is queued; a new step registers the cloud maps client again.
 			CloudMaps::Get().EndFrame();
 			RenderVolumetricClouds();
 		} else if (VolumetricCloudsEnabled()) {
-			// The cloud noise generates before the renderer is ready, and its work waits for the cloud maps client.
+			// The cloud noise generates before the renderer is ready.
 			CloudMaps::Get().EndFrame();
 		}
 
-		// The composite of Atmosphere and Fog reads the sky tail. Its medium replaces the aerial perspective.
+		// Atmosphere and Fog's composite reads the sky tail, and its medium replaces the aerial perspective.
 		const auto& viewAtmosphere = globals::features::viewAtmosphere;
 		if (viewAtmosphere.settings.enabled && viewAtmosphere.CompositeEnabled())
 			PhysicalSkyPasses::Get().GenerateSkyTail(*this);
@@ -2163,7 +2147,7 @@ void PhysicalSky::Prepass()
 			cloudAmbientValid = false;
 		}
 	} else if (IsActive() && VolumetricCloudsEnabled()) {
-		// The sky waits for the cloud noise (CloudInputsReady), so the noise's steps must reach the render graph while it is off.
+		// The sky waits for the cloud noise (CloudInputsReady), so its steps must run while the sky is off.
 		CloudMaps::Get().EndFrame();
 	}
 }
