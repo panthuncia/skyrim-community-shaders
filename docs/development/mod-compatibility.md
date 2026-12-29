@@ -313,4 +313,9 @@ Look here before you hunt one of these. They happen without CS too.
   `TESObjectREFR::InitItemImpl` reads through a null player base. The crash log lists 0 plugins. Answer No, or install the master.
 - **Cloaks and hair blow further at a low update rate.** HDT-SMP's wind depends on the length of its step. The game shows the same when it is limited
   to that rate.
+- **A blue or grey sheet sweeps through a hall and hides its far end, like missing walls with the sky behind.** It lasts some seconds and starts
+  about 15 seconds after you arrive. The game blends the fog of two weathers value by value, and Helios.esp's weathers have a fog of near 0, power 0
+  and maximum 0. Blending to one from a weather with fog, the power falls towards 0 while there is still some fog. The fog is then nothing before the
+  near distance and at its maximum right behind it, and the near distance moves to the eye. Two weathers of Helios blend without it. Interiors that
+  take their fog from the weather show it.
 
