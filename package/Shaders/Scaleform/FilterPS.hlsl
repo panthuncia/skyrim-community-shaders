@@ -93,45 +93,26 @@
 
 #include "Scaleform/Filter.hlsli"
 
-#if FILTER_CB == CB_A
 struct ScaleformFilterConstants
 {
 	float4 cxadd;
+#if FILTER_CB == CB_D
+	float4 cxmulRows[4];  // the column-major float4x4's memory rows
+#else
 	float4 cxmul;
 	float4 fsize;
+#	if FILTER_CB == CB_A || FILTER_CB == CB_B
 	float2 offset;
 	float2 offsetPadding;  // the cbuffer's gap before scolor
 	float4 scolor;
+#	endif
+#	if FILTER_CB == CB_A
 	float4 scolor2;
 	float2 srctexscale;
+#	endif
 	float2 texscale;
-};
-#elif FILTER_CB == CB_B
-struct ScaleformFilterConstants
-{
-	float4 cxadd;
-	float4 cxmul;
-	float4 fsize;
-	float2 offset;
-	float2 offsetPadding;
-	float4 scolor;
-	float2 texscale;
-};
-#elif FILTER_CB == CB_C
-struct ScaleformFilterConstants
-{
-	float4 cxadd;
-	float4 cxmul;
-	float4 fsize;
-	float2 texscale;
-};
-#else
-struct ScaleformFilterConstants
-{
-	float4 cxadd;
-	float4 cxmulRows[4];  // the column-major float4x4's memory rows
-};
 #endif
+};
 static ScaleformFilterConstants FilterConstants = FilterGeometry.Load<ScaleformFilterConstants>(FilterConstantsOffset);
 static float4 cxadd = FilterConstants.cxadd;
 #if FILTER_CB == CB_D
