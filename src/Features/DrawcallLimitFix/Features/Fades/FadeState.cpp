@@ -27,10 +27,8 @@ namespace DCLF::FadeState
 		using Engine::At;
 		using Engine::Global;
 
-		constexpr Engine::Offset kTreeRtti{ { 414565 }, { 527636 } };  // NiRTTI of BSTreeNode
-		constexpr Engine::Offset kLogf{ { 109730 }, { 102274 } };      // the engine's CRT logf (its jmp [IAT] thunk)
-		constexpr Engine::Offset kPowf{ { 109717 }, { 102262 } };      // ... and powf
-		using Engine::kOnVisibleSlot;
+		constexpr Engine::Offset kLogf{ { 109730 }, { 102274 } };  // the engine's CRT logf (its jmp [IAT] thunk)
+		constexpr Engine::Offset kPowf{ { 109717 }, { 102262 } };  // ... and powf
 		// The world scene graph's main camera. The camera setup in Main::Draw takes the tree height base from it.
 		constexpr std::size_t kSceneGraphCamera = 0x128;
 		constexpr std::size_t kCameraLodAdjust = 0x184;
@@ -212,12 +210,13 @@ namespace DCLF::FadeState
 
 	std::uint32_t PlanOf(const RE::NiAVObject& a_node)
 	{
-		const auto base = REL::Module::get().base();
-		const auto onVisible = (*reinterpret_cast<const std::uintptr_t* const*>(&a_node))[kOnVisibleSlot];
-		return onVisible == base + Features::Fades::Address::kFadeOnVisible ? kFadeRootFade :
-		       onVisible == base + Features::Fades::Address::kLeafOnVisible ? kFadeRootLeaf :
-		       onVisible == base + Engine::Address::kTreeOnVisible          ? kFadeRootTree :
-		                                                                      kFadeRootOther;
+		static const auto* fade = REL::Relocation<const RE::NiRTTI*>{ RE::NiRTTI_BSFadeNode }.get();
+		static const auto* leaf = REL::Relocation<const RE::NiRTTI*>{ RE::NiRTTI_BSLeafAnimNode }.get();
+		const auto* rtti = a_node.GetRTTI();
+		return rtti == fade               ? kFadeRootFade :
+		       rtti == leaf               ? kFadeRootLeaf :
+		       Engine::IsTreeNode(a_node) ? kFadeRootTree :
+		                                    kFadeRootOther;
 	}
 
 	namespace
@@ -243,7 +242,7 @@ namespace DCLF::FadeState
 		row.farDistance = At<float>(&a_node, Features::Fades::FadeNodeField::kFarDistance);
 		row.object = 0;
 		const std::uint8_t flags109 = At<std::uint8_t>(&a_node, 0x109);
-		const bool tree = a_node.GetRTTI() == reinterpret_cast<const RE::NiRTTI*>(base + kTreeRtti);
+		const bool tree = Engine::IsTreeNode(a_node);
 		row.bits = PlanOf(a_node) | (std::uint32_t(flags109) << kFadeRootBitsShift) | (TreeLodSelected(a_node) ? kFadeRootTreeLod : 0u) |
 		           (tree ? kFadeRootTreeThresholds : 0u);
 		const std::uint32_t objectFlags = At<std::uint32_t>(&a_node, SceneRenderer::Engine::kObjectFlags);
