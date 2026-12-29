@@ -24,10 +24,8 @@ namespace RenderGraph::Engine::MainTick
 
 		struct Ticks
 		{
-			std::vector<Callback> callbacks;  // added at plugin load only, so a callback's nested frame may walk it again
-			std::size_t firstCount = 0;       // the AddFirst callbacks at the front
-			bool installed = false;
-			bool failed = false;
+			std::vector<Callback> callbacks;                   // added at plugin load only, so a callback's nested frame may walk it again
+			std::size_t firstCount = 0;                        // the AddFirst callbacks at the front
 			bool ranAtPassStart = false;                       // RunIdle ran in this update
 			std::chrono::steady_clock::time_point lastIdle{};  // the last tick that ran the idle callbacks
 		};
@@ -52,6 +50,13 @@ namespace RenderGraph::Engine::MainTick
 		{
 			static Ticks s_ticks;
 			return s_ticks;
+		}
+
+		void Run(const Callback& a_callback)
+		{
+			const StallProbe::SlowScope slow(a_callback.name.c_str());
+			const Trace::Scope traced(Trace::Part::Tick, a_callback.name.c_str());
+			a_callback.run();
 		}
 
 		/** @brief Called only by Main::Update, on the main thread. */
@@ -81,9 +86,7 @@ namespace RenderGraph::Engine::MainTick
 						if (!*idle)
 							continue;
 					}
-					const StallProbe::SlowScope slow(callback.name.c_str());
-					const Trace::Scope traced(Trace::Part::Tick, callback.name.c_str());
-					callback.run();
+					Run(callback);
 				}
 				ticks.ranAtPassStart = false;
 				if (!--depth)
@@ -91,21 +94,18 @@ namespace RenderGraph::Engine::MainTick
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-	}
 
-	namespace
-	{
 		bool Insert(std::string_view a_name, std::function<void()> a_callback, bool a_first, bool a_idle = false)
 		{
 			auto& ticks = Get();
-			if (!ticks.installed && !ticks.failed) {
+			static const bool installed = [] {
 				stl::detour_thunk<WaitForFrameJobs>(REL::RelocationID(34554, 35409));
-				ticks.installed = WaitForFrameJobs::func.address() != 0;
-				ticks.failed = !ticks.installed;
-				if (ticks.installed)
-					logger::info("[Main tick] hooked the frame-job wait (Main::Update), the main thread's point after the frame's jobs");
-			}
-			if (!ticks.installed) {
+				if (!WaitForFrameJobs::func.address())
+					return false;
+				logger::info("[Main tick] hooked the frame-job wait (Main::Update), the main thread's point after the frame's jobs");
+				return true;
+			}();
+			if (!installed) {
 				logger::error("[Main tick] the frame-job wait is not hooked; {} does not run", a_name);
 				return false;
 			}
@@ -142,18 +142,12 @@ namespace RenderGraph::Engine::MainTick
 	void RunIdle()
 	{
 		auto& ticks = Get();
-		if (!ticks.installed)
-			return;
 		const StallProbe::Scope probe(StallProbe::CsPart::MainTick);
 		ticks.lastIdle = std::chrono::steady_clock::now();
 		ticks.ranAtPassStart = true;
-		for (const auto& callback : ticks.callbacks) {
-			if (!callback.idle)
-				continue;
-			const StallProbe::SlowScope slow(callback.name.c_str());
-			const Trace::Scope traced(Trace::Part::Tick, callback.name.c_str());
-			callback.run();
-		}
+		for (const auto& callback : ticks.callbacks)
+			if (callback.idle)
+				Run(callback);
 	}
 
 	void WaitForFrameJobsOriginal()
