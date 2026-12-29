@@ -124,10 +124,7 @@ namespace SceneRenderer
 		}
 		bool ClassMemberChangesPending() const
 		{
-			for (const auto& members : classMembers)
-				if (!members.changes.empty())
-					return true;
-			return false;
+			return std::ranges::any_of(classMembers, [](const ClassMembers& a_members) { return !a_members.changes.empty(); });
 		}
 		// kRangeChain and kRangeLod bits, 0 for the whole mesh.
 		std::vector<std::uint16_t> drawnRanges;  // parallel to objects
@@ -218,15 +215,14 @@ namespace SceneRenderer
 		void NoteExtrasBlock(std::uint32_t a_offset) { extrasBlockLog.Push(a_offset); }
 		std::uint32_t AllocateExtras()
 		{
-			if (!extraFree.empty()) {
-				const std::uint32_t offset = extraFree.back();
+			auto offset = static_cast<std::uint32_t>(extraRows.size() / 4);
+			if (extraFree.empty()) {
+				extraRows.resize(extraRows.size() + std::size_t(kExtraRows) * 4, 0.0f);
+			} else {
+				offset = extraFree.back();
 				extraFree.pop_back();
 				std::fill_n(extraRows.begin() + std::ptrdiff_t(offset) * 4, std::size_t(kExtraRows) * 4, 0.0f);
-				NoteExtrasBlock(offset);
-				return offset;
 			}
-			const auto offset = static_cast<std::uint32_t>(extraRows.size() / 4);
-			extraRows.resize(extraRows.size() + std::size_t(kExtraRows) * 4, 0.0f);
 			NoteExtrasBlock(offset);
 			return offset;
 		}
