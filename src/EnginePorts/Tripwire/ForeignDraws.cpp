@@ -280,11 +280,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		thread_local const void* t_outerCaller = nullptr;
 		thread_local UiScope t_uiScope;
 
-		const void* EffectiveCaller(const void* a_caller)
-		{
-			return t_outerCaller && IsOwnCode(a_caller) ? t_outerCaller : a_caller;
-		}
-
 		/** @brief The D3D11 device for other plugins, made on first use. Null when it cannot be made. Any thread. */
 		SideDevice::Backend* Side()
 		{
@@ -341,11 +336,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			}
 			Util::SetResourceName(staging.get(), "ForeignDraws::SideTextureReadback");
 			return staging;
-		}
-
-		bool Readable(const D3D11_TEXTURE2D_DESC& a_desc)
-		{
-			return a_desc.ArraySize == 1 && a_desc.SampleDesc.Count == 1 && a_desc.MipLevels != 0;
 		}
 
 		struct SideWatch
@@ -562,15 +552,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 				return true;
 			if (!a_width || !a_height)
 				return false;
-			D3D11_TEXTURE2D_DESC desc{};
-			desc.Width = a_width;
-			desc.Height = a_height;
-			desc.MipLevels = 1;
-			desc.ArraySize = 1;
-			desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-			desc.SampleDesc.Count = 1;
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+			const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, a_width, a_height, 1, 1, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
 			winrt::com_ptr<ID3D11Texture2D> texture;
 			winrt::com_ptr<ID3D11RenderTargetView> rtv;
 			winrt::com_ptr<ID3D11ShaderResourceView> srv;
@@ -925,18 +907,9 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 				return false;
 			}
 			auto* device = SideDeviceOrNull();
-			D3D11_DEPTH_STENCIL_DESC depth{};
-			depth.DepthEnable = FALSE;
-			depth.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
-			depth.DepthFunc = D3D11_COMPARISON_ALWAYS;
-			D3D11_RASTERIZER_DESC raster{};
-			raster.FillMode = D3D11_FILL_SOLID;
-			raster.CullMode = D3D11_CULL_NONE;
-			raster.DepthClipEnable = TRUE;
-			D3D11_BUFFER_DESC constants{};
-			constants.ByteWidth = 16;
-			constants.Usage = D3D11_USAGE_DEFAULT;
-			constants.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+			const D3D11_DEPTH_STENCIL_DESC depth{ .DepthEnable = FALSE, .DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO, .DepthFunc = D3D11_COMPARISON_ALWAYS };
+			const D3D11_RASTERIZER_DESC raster{ .FillMode = D3D11_FILL_SOLID, .CullMode = D3D11_CULL_NONE, .DepthClipEnable = TRUE };
+			const CD3D11_BUFFER_DESC constants(16, D3D11_BIND_CONSTANT_BUFFER);
 			if (FAILED(device->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, a_composer.vs.put())) ||
 				FAILED(device->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, a_composer.ps.put())) ||
 				FAILED(device->CreateDepthStencilState(&depth, a_composer.depth.put())) ||
@@ -965,11 +938,11 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	OuterCaller::~OuterCaller() { t_outerCaller = previous; }
 
-	const void* JudgedCaller(const void* a_caller) { return EffectiveCaller(a_caller); }
+	const void* JudgedCaller(const void* a_caller) { return t_outerCaller && IsOwnCode(a_caller) ? t_outerCaller : a_caller; }
 
 	bool IsForeign(const void* a_caller)
 	{
-		a_caller = EffectiveCaller(a_caller);
+		a_caller = JudgedCaller(a_caller);
 		return !IsGameCode(a_caller) && !IsOwnCode(a_caller) && Enabled();
 	}
 
@@ -978,7 +951,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		/** @brief The calling thread's record when the call is another plugin's, else null. */
 		ThreadRecord* RecordFor(const void* a_caller)
 		{
-			a_caller = EffectiveCaller(a_caller);
+			a_caller = JudgedCaller(a_caller);
 			if (IsGameCode(a_caller) || IsOwnCode(a_caller) || !Enabled())
 				return nullptr;
 			auto* record = Record();
@@ -1344,7 +1317,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 	bool Map(const void* a_caller, ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out,
 		HRESULT& a_result)
 	{
-		a_caller = EffectiveCaller(a_caller);
+		a_caller = JudgedCaller(a_caller);
 		if (IsGameCode(a_caller) || IsOwnCode(a_caller) || !Enabled())
 			return false;
 		if (a_type == D3D11_MAP_READ) {
@@ -1488,10 +1461,9 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		}
 		record->poisoned = false;
 		// Kept for a list without a draw too: it may copy from one.
-		auto mirrors = std::exchange(record->mirrors, {});
 		Piece last;
 		last.list = std::move(list);
-		last.mirrors = std::move(mirrors);
+		last.mirrors = std::exchange(record->mirrors, {});
 		TakeOpen(*record, last);
 		record->writes.clear();
 		auto pieces = std::exchange(record->pieces, {});
@@ -1850,7 +1822,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		if (owner.get() != side->device.get())
 			return false;
 		a_texture->GetDesc(&a_desc);
-		return Readable(a_desc);
+		// Read level by level.
+		return a_desc.ArraySize == 1 && a_desc.SampleDesc.Count == 1 && a_desc.MipLevels != 0;
 	}
 
 	std::uint64_t WatchSideTexture(ID3D11Texture2D* a_texture, SideMappedCallback a_onMapped)
