@@ -11,8 +11,6 @@
 #include "Utils/VersionedRelocation.h"
 
 #include <algorithm>
-#include <array>
-#include <atomic>
 #include <bit>
 #include <cstring>
 #include <utility>
@@ -32,24 +30,6 @@ namespace DCLF::Features::TreeLod
 
 		// The group the refill on this thread is packing, for AddGroup.
 		thread_local const RE::BGSDistantTreeBlock::TreeGroup* refilling = nullptr;
-
-		/*
-		 * What the last block update's event of a group was packed from, by the shape's hash: the game updates the player's block again and again
-		 * with nothing changed. A slot holds one group's key, so two groups that share one only pack more often. 0 matches nothing.
-		 */
-		constexpr std::size_t kPackedSlots = 4096;
-		std::array<std::atomic<std::uint64_t>, kPackedSlots> packedFrom{};
-
-		constexpr std::uint64_t Mix(std::uint64_t a_hash, std::uint64_t a_value)
-		{
-			a_hash = (a_hash ^ a_value) * 0x9E3779B97F4A7C15ull;
-			return a_hash ^ (a_hash >> 32);
-		}
-
-		std::atomic<std::uint64_t>& PackedFrom(const void* a_shape)
-		{
-			return packedFrom[Mix(0, reinterpret_cast<std::uintptr_t>(a_shape)) % kPackedSlots];
-		}
 
 		// Refills nest, so PRE saves the outer refill's group in scratch and POST restores it.
 		void OnRefill(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
@@ -72,7 +52,6 @@ namespace DCLF::Features::TreeLod
 			// The engine has set the shape's world bound to a radius of 1.
 			ScenePublish::PublishBounds(shape);
 			if (refilling && shorts == Layout::kInstanceShorts) {
-				PackedFrom(shape).store(0, std::memory_order_relaxed);
 				Event event{ shape, std::vector<Layout::Instance>(count), Event::Kind::Add };
 				if (count)
 					std::memcpy(event.instances.data(), data, count * sizeof(Layout::Instance));
@@ -99,16 +78,14 @@ namespace DCLF::Features::TreeLod
 		void OnRemoveGroup(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			auto* shape = SceneWriter::Arg<RE::BSMultiStreamInstanceTriShape*>(a_event, 0);
-			if (Layout::IsEngineShape(shape)) {
-				PackedFrom(shape).store(0, std::memory_order_relaxed);
+			if (Layout::IsEngineShape(shape))
 				Push(Event{ shape, {}, Event::Kind::Remove });
-			}
 		}
 
 		/*
 		 * The block update's one call.
 		 * The engine refills only groups whose shaderPropertyUpToDate is clear, so hidden instances stay at scale 0 after allVisible.
-		 * DCLF repacks each changed group with the block's allVisible on this thread, and the drain applies only what differs.
+		 * DCLF repacks every group with the block's allVisible on this thread, and the drain applies only what differs.
 		 */
 		struct BlockUpdate
 		{
@@ -121,15 +98,9 @@ namespace DCLF::Features::TreeLod
 						continue;
 					const auto count = std::min<std::uint32_t>(group->instances.size(), Layout::kMaxGroupInstances);
 					bool hidden = false;
-					auto from = Mix(reinterpret_cast<std::uintptr_t>(group->geometry.get()), count << 1 | (a_block->allVisible ? 1u : 0u));
-					for (std::uint32_t i = 0; i < count; ++i) {
-						const auto& data = group->instances[i];
-						const auto bit = reinterpret_cast<const std::uint8_t&>(data.hidden) & 1u;
-						hidden |= bit != 0;
-						from = Mix(from, std::uint64_t{ data.x } | std::uint64_t{ data.y } << 16 | std::uint64_t{ data.z } << 32 | std::uint64_t{ data.rotZ } << 48);
-						from = Mix(from, std::uint64_t{ data.scale } | std::uint64_t{ data.alpha } << 16 | std::uint64_t{ bit } << 32);
-					}
-					if (!hidden || PackedFrom(group->geometry.get()).exchange(from, std::memory_order_relaxed) == from)
+					for (std::uint32_t i = 0; i < count && !hidden; ++i)
+						hidden = (reinterpret_cast<const std::uint8_t&>(group->instances[i].hidden) & 1) != 0;
+					if (!hidden)
 						continue;
 					Event event{ group->geometry.get(), {}, Event::Kind::Add, true };
 					PackGroup(a_block->allVisible, *group, event.instances);
