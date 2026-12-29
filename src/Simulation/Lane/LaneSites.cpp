@@ -85,22 +85,12 @@ namespace Simulation::Lane
 
 	namespace
 	{
-		/** @brief A call may go to another plugin's hook, which the thunk calls through. A jump's thunk takes whatever target it holds. */
-		void Opcode(std::uintptr_t a_site, std::uint8_t a_op, const char* a_name)
-		{
-			if (a_op == 0xE8)
-				RenderGraph::Engine::CodeCheck::RequireChainedCall("simulation lane", a_name, a_site);
-			else
-				RenderGraph::Engine::CodeCheck::RequireOpcode("simulation lane", a_name, a_site, a_op);
-		}
-
 		/** @brief For a pass that runs no Poll controls job. Camera Latency Fix's early poll replaces it. Main thread. */
 		void PollInput()
 		{
 			if (CameraLatency::UpdateChain::Installed())
 				return;
-			using Poll = void (*)(RE::BSInputDeviceManager*, float);
-			static const auto poll = Fn<Poll>(67315, 68617);
+			static const auto poll = Fn<void (*)(RE::BSInputDeviceManager*, float)>(67315, 68617);
 			if (auto* manager = RE::BSInputDeviceManager::GetSingleton())
 				poll(manager, *g_realDelta);
 		}
@@ -218,9 +208,7 @@ namespace Simulation::Lane
 		{
 			static bool thunk(void* a_ui, void* a_name)
 			{
-				if (g_mainOnly)
-					return true;
-				return func(a_ui, a_name);
+				return g_mainOnly || func(a_ui, a_name);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -245,9 +233,8 @@ namespace Simulation::Lane
 		{
 			static void thunk(std::uint32_t a_set, std::uint32_t a_event)
 			{
-				if (t_inline3D)
-					return;
-				func(a_set, a_event);
+				if (!t_inline3D)
+					func(a_set, a_event);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -353,51 +340,51 @@ namespace Simulation::Lane
 		struct Site
 		{
 			std::uintptr_t at;
-			std::uint8_t op;
 			const char* name;
 		};
 		const bool ae = REL::Module::IsAE();
-		const auto mu = [](std::ptrdiff_t a_se, std::ptrdiff_t a_ae, std::ptrdiff_t a_ae17) { return InMainUpdate(a_se, a_ae, a_ae17); };
-		const Site clear{ mu(0x281, 0x29A, 0x29A), 0xE8, "the dynamic lists' clear" };
-		const Site start{ mu(0x286, 0x29F, 0x29F), 0xE8, "StartFrameJobs" };
-		const Site player{ mu(0x28E, 0x2A7, 0x2A7), 0xE8, "Main::UpdatePlayer" };
-		const Site trees{ mu(0x2BB, 0x2D6, 0x2E9), 0xE8, "BSTreeManager" };
-		const Site w1{ mu(0x2CC, 0x2E7, 0x2FA), 0xE8, "WaitForJobTask(0, 0x18)" };
-		const Site projectiles{ mu(0x2D8, 0x2F3, 0x306), 0xE8, "the projectile update" };
-		const Site hazards{ mu(0x2E4, 0x2FF, 0x312), 0xE8, "the hazards' update" };
-		const Site casters{ mu(0x2F0, 0x30B, 0x31E), 0xE8, "the magic casters' update" };
-		const Site imageSpace{ mu(0x31A, 0x325, 0x338), 0xE8, "the ImageSpace block" };
-		const Site splatter{ mu(0x3EF, 0x72D, 0x73F), 0xE8, "the screen splatter" };
-		const Site interfaceEffects{ mu(0x403, 0x741, 0x753), 0xE8, "the interface effects" };
-		const Site grid{ mu(0x47B, 0x825, 0x837), 0xE8, "the grid update" };
-		const Site tempEffects{ mu(0x53C, 0x8E6, 0x8F8), 0xE8, "the temp effects" };
-		const Site finishProjectiles{ mu(0x548, 0x8F2, 0x904), 0xE8, "the pending projectiles" };
-		const Site tempNodes{ mu(0x554, 0x8FE, 0x910), 0xE8, "the temp-node root update" };
-		const Site timeManager{ mu(0x5E3, 0xAA8, 0xABA), 0xE8, "UpdateTimeManager" };
+		const Site clear{ InMainUpdate(0x281, 0x29A, 0x29A), "the dynamic lists' clear" };
+		const Site start{ InMainUpdate(0x286, 0x29F, 0x29F), "StartFrameJobs" };
+		const Site player{ InMainUpdate(0x28E, 0x2A7, 0x2A7), "Main::UpdatePlayer" };
+		const Site trees{ InMainUpdate(0x2BB, 0x2D6, 0x2E9), "BSTreeManager" };
+		const Site w1{ InMainUpdate(0x2CC, 0x2E7, 0x2FA), "WaitForJobTask(0, 0x18)" };
+		const Site projectiles{ InMainUpdate(0x2D8, 0x2F3, 0x306), "the projectile update" };
+		const Site hazards{ InMainUpdate(0x2E4, 0x2FF, 0x312), "the hazards' update" };
+		const Site casters{ InMainUpdate(0x2F0, 0x30B, 0x31E), "the magic casters' update" };
+		const Site imageSpace{ InMainUpdate(0x31A, 0x325, 0x338), "the ImageSpace block" };
+		const Site splatter{ InMainUpdate(0x3EF, 0x72D, 0x73F), "the screen splatter" };
+		const Site interfaceEffects{ InMainUpdate(0x403, 0x741, 0x753), "the interface effects" };
+		const Site grid{ InMainUpdate(0x47B, 0x825, 0x837), "the grid update" };
+		const Site tempEffects{ InMainUpdate(0x53C, 0x8E6, 0x8F8), "the temp effects" };
+		const Site finishProjectiles{ InMainUpdate(0x548, 0x8F2, 0x904), "the pending projectiles" };
+		const Site tempNodes{ InMainUpdate(0x554, 0x8FE, 0x910), "the temp-node root update" };
+		const Site timeManager{ InMainUpdate(0x5E3, 0xAA8, 0xABA), "UpdateTimeManager" };
 		// One call on SE (35569), six on AE.
 		const std::array<Site, 6> lists{ {
-			{ ae ? mu(0, 0x7B2, 0x7C4) : mu(0x446, 0, 0), 0xE8, "the process-list group" },
-			{ ae ? mu(0, 0x7BE, 0x7D0) : 0, 0xE8, "ProcessQueuedLevelChecks" },
-			{ ae ? mu(0, 0x7CA, 0x7DC) : 0, 0xE8, "the process lists' move queue" },
-			{ ae ? mu(0, 0x7D6, 0x7E8) : 0, 0xE8, "the package locations queue" },
-			{ ae ? mu(0, 0x7E2, 0x7F4) : 0, 0xE8, "the anim position queue" },
-			{ ae ? mu(0, 0x7EE, 0x800) : 0, 0xE8, "the sync position queue" },
+			{ InMainUpdate(0x446, 0x7B2, 0x7C4), "the process-list group" },
+			{ ae ? InMainUpdate(0, 0x7BE, 0x7D0) : 0, "ProcessQueuedLevelChecks" },
+			{ ae ? InMainUpdate(0, 0x7CA, 0x7DC) : 0, "the process lists' move queue" },
+			{ ae ? InMainUpdate(0, 0x7D6, 0x7E8) : 0, "the package locations queue" },
+			{ ae ? InMainUpdate(0, 0x7E2, 0x7F4) : 0, "the anim position queue" },
+			{ ae ? InMainUpdate(0, 0x7EE, 0x800) : 0, "the sync position queue" },
 		} };
-		const Site playerAnim{ At(38099, 0x1B, 39055, 0x1B), 0xE9, "the Player animation job's tail call" };
-		const Site footIkClear{ At(38099, 0xB, 39055, 0xB), 0xE8, "the Player animation job's foot IK clear" };
-		const Site playerMove{ At(40296, 0x185, 41306, 0x189), 0xE8, "the player's movement job queue" };
-		const Site player3D{ At(38133, 0x183, 39089, 0x19B), 0xE8, "Non render-safe AI's player 3D update" };
-		const Site playerEquips{ At(38133, 0x196, 39089, 0x1AE), 0xE8, "Non render-safe AI's player equips" };
-		const Site player3DWait{ At(39446, 0xA1, 40522, 0xA1), 0xE8, "the player 3D update's stage wait" };
+		const Site playerAnim{ At(38099, 0x1B, 39055, 0x1B), "the Player animation job's tail call" };
+		const Site footIkClear{ At(38099, 0xB, 39055, 0xB), "the Player animation job's foot IK clear" };
+		const Site playerMove{ At(40296, 0x185, 41306, 0x189), "the player's movement job queue" };
+		const Site player3D{ At(38133, 0x183, 39089, 0x19B), "Non render-safe AI's player 3D update" };
+		const Site playerEquips{ At(38133, 0x196, 39089, 0x1AE), "Non render-safe AI's player equips" };
+		const Site player3DWait{ At(39446, 0xA1, 40522, 0xA1), "the player 3D update's stage wait" };
 
+		// A call may go to another plugin's hook, which the thunk calls through. The jump's thunk takes whatever target it holds.
+		namespace Check = RenderGraph::Engine::CodeCheck;
 		for (const auto& site : { clear, start, player, trees, w1, projectiles, hazards, casters, imageSpace, splatter, interfaceEffects, grid, tempEffects, finishProjectiles,
-				 tempNodes, timeManager, playerAnim, footIkClear, playerMove, player3D, playerEquips, player3DWait })
-			Opcode(site.at, site.op, site.name);
+				 tempNodes, timeManager, footIkClear, playerMove, player3D, playerEquips, player3DWait })
+			Check::RequireChainedCall("simulation lane", site.name, site.at);
+		Check::RequireOpcode("simulation lane", playerAnim.name, playerAnim.at, 0xE9);
 		for (const auto& site : lists)
 			if (site.at)
-				Opcode(site.at, site.op, site.name);
+				Check::RequireChainedCall("simulation lane", site.name, site.at);
 		// A plugin that loaded before CS and hooked a site CS skips is inside the thunk's call, so it is skipped too.
-		namespace Check = RenderGraph::Engine::CodeCheck;
 		for (const auto& site : { clear, start, trees, w1, projectiles, hazards, casters, imageSpace, splatter, interfaceEffects, grid, tempEffects, finishProjectiles, tempNodes })
 			Check::NoteSkippedHook("simulation lane", site.name, site.at, "on main-only passes", "runs at the simulation rate rather than every pass");
 		for (const auto& site : lists)

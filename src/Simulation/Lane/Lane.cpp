@@ -144,11 +144,11 @@ namespace Simulation::Lane
 			Tail::g_laneReal = real;
 			// For the tail's reads, since main-only passes write their own deltas while it runs.
 			if (g_overlapPass) {
-				Tail::g_cave.copies[Tail::kDeltaCopy] = game;
-				Tail::g_cave.copies[Tail::kAnimCopy] = game;
-				Tail::g_cave.copies[Tail::kHavokCopy] = g_havokFrameDelta ? *g_havokFrameDelta : game;
-				Tail::g_cave.copies[Tail::kStepCopy] = g_havokFrameDelta ? g_havokFrameDelta[-1] : game;
-				Tail::g_cave.copies[Tail::kStepSizeCopy] = g_havokFrameDelta ? g_havokFrameDelta[1] : game;
+				auto& copies = Tail::g_cave.copies;
+				copies[Tail::kDeltaCopy] = copies[Tail::kAnimCopy] = game;
+				copies[Tail::kHavokCopy] = *g_havokFrameDelta;
+				copies[Tail::kStepCopy] = g_havokFrameDelta[-1];
+				copies[Tail::kStepSizeCopy] = g_havokFrameDelta[1];
 				Tail::g_cave.laneOn = 1;
 				auto* player = RE::PlayerCharacter::GetSingleton();
 				Tail::g_playerHandle = player ? player->GetHandle().native_handle() : 0;
