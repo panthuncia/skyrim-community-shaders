@@ -1,5 +1,4 @@
-// The view engine. Core's calls for features that take an engine view: the slot's setup at frame start, its epochs' inputs and
-// submission, its coverage and its slot readiness. Render thread, except ViewDrawable and ViewSlotReady, which run in the scene
+// Core's calls for features that take an engine view. Render thread, except ViewDrawable and ViewSlotReady, which run in the scene
 // lane's commit, and ViewCovered.
 
 #include "SceneRenderer/Render/Direct/Cull.h"
@@ -57,7 +56,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/** @brief Whether the view leaves out the pass descriptor's lighting technique. Any thread. */
+		/** @brief Any thread. The view leaves out the pass's lighting technique. */
 		bool LeftOut(const ViewEpochState& a_state, std::uint32_t a_passDescriptor)
 		{
 			return (a_state.techniquesLeftOut.load(std::memory_order_relaxed) >> ((a_passDescriptor >> 24) & 0x3f)) & 1;
@@ -70,7 +69,7 @@ namespace SceneRenderer
 		auto& state = impl->View(a_view);
 		auto& drawPipelines = DrawPipelines::Get();
 		const std::uint64_t leftOut = state.techniquesLeftOut.load(std::memory_order_relaxed);
-		// The keys come from the tables' pipelines and the rest from the catalog, so while neither moved the last answer stands.
+		// Nothing else feeds the answer.
 		const std::uint32_t generation = Scene::FrameView::Get().GetTablesGeneration();
 		const std::uint64_t revision = a_catalog ? a_catalog->revision : 0;
 		if (const auto& last = state.resolved; last && last->tablesGeneration == generation && last->pipelinesStamp == a_tables.pipelinesStamp &&
@@ -84,7 +83,7 @@ namespace SceneRenderer
 				continue;
 			++counts.slots;
 			drawPipelines.RequestForward(key);
-			// With a_programs, also count built programs and pipelines still to come, which the frame waits on.
+			// The frame waits on built programs whose pipelines are still to come.
 			const auto* entry = a_programs && a_catalog ? a_catalog->FindForward(key) : nullptr;
 			counts.programs += entry && entry->program ? 1u : 0u;
 			if (ForwardPipelineOf(a_catalog, key, state.targets).valid())
@@ -106,7 +105,7 @@ namespace SceneRenderer
 	{
 		if (!impl)
 			return false;
-		// A DepthTarget view imports kPOST_ZPREPASS_COPY. Otherwise it is the engine's colour target with DCLF's own depth.
+		// kPOST_ZPREPASS_COPY, or the engine's colour target with DCLF's own depth.
 		if (Extensions::ViewEntryOf(a_view).targetImport == Api::ViewTargetImport::DepthTarget)
 			return impl->ImportViewDepthTarget(a_view);
 		if (Extensions::ViewEntryOf(a_view).targetImport == Api::ViewTargetImport::Owned)
@@ -145,14 +144,13 @@ namespace SceneRenderer
 		if (a_seen.rows && same(a_seen.draws, draws) && same(a_seen.map, map))
 			return nullptr;
 		auto rows = FrameValues::Get().SharedRowsIfDone();
-		// Without placements a second capture of the same scene says nothing new.
 		if (!rows && same(a_seen.draws, draws) && same(a_seen.map, map))
 			return nullptr;
 		a_seen = { draws, map, static_cast<bool>(rows) };
 		// A scene ends on the builder, wherever the capture is dropped.
 		auto* owner = impl.get();
 		return { new ViewDrawsCapture{ scene, map, std::move(rows), TraitsOf(a_view).viewBits }, [owner](const ViewDrawsCapture* a_capture) {
-					// The capture goes first: the builder may drop what it is given at once, and must hold the last reference then.
+					// First, since the builder may drop what it is given at once, and must hold the last reference then.
 					auto held = a_capture->scene;
 					delete a_capture;
 					owner->retiredSnapshots.Push(held.Take());
@@ -179,7 +177,7 @@ namespace SceneRenderer
 		const auto visit = [&](const DrawInput& a_input) {
 			if ((a_input.flags & flags) != flags || !(a_input.view.mask & a_draws.viewBits) || a_input.objectIndex >= tables.objects.size())
 				return;
-			// The map is by the tables' pipeline slot. The input's own index is the main set's.
+			// By the tables' pipeline slot. The input's own index is the main set's.
 			const auto& object = tables.objects[a_input.objectIndex];
 			if (object.pipelineIndex >= map.size() || map[object.pipelineIndex] == kNoBucket)
 				return;
@@ -221,7 +219,7 @@ namespace SceneRenderer
 			a_listed.ownerCount = 1;
 			return ViewInputsTaken::Taken;
 		}
-		// The inputs are stale unless this frame's depth commit ran on the adopted set.
+		// Stale unless this frame's depth commit ran on the adopted set.
 		const auto main = impl->resources;
 		const auto& depthCommit = main ? main->depthCommitted : Resources::Committed{};
 		if (!main || !impl->scene || depthCommit.frame != frameNumber || depthCommit.adoptedSerial != impl->Adopted().Serial())
@@ -230,9 +228,9 @@ namespace SceneRenderer
 		const MainPayload* listed = impl->InstalledPayload() && draws ? draws->payloads[kAsyncZPrepass].get() : nullptr;
 		if (!listed)
 			return ViewInputsTaken::Stale;
-		// Only the main part of the scene list. The shadow frame inputs after it are not main inputs.
+		// Without the shadow frame inputs after the main part.
 		a_listed.inputs = static_cast<std::uint32_t>(listed->resident.Count() + listed->body->inputList.size());
-		// A DepthThisFrame view imports its target at frame start. A DepthThisFrameTargetAfter view imports it after taking its inputs.
+		// A DepthThisFrameTargetAfter view imports its target only after taking its inputs.
 		const auto& resources = impl->View(a_view).resources;
 		if (a_from == ViewInputsFrom::DepthThisFrame && (!resources || !resources->target))
 			return ViewInputsTaken::NoTarget;
@@ -244,9 +242,8 @@ namespace SceneRenderer
 	namespace
 	{
 		/**
-		 * @brief A view's frame textures, t16 and up, from this frame's sources only. What stands from an earlier frame, or belongs to the
-		 * main camera (Light Limit Fix's clusters), reads null.
-		 * A published texture is read by its graph id, because an import of its export would not be ordered after the producer.
+		 * @brief A view's frame textures, t16 and up, from this frame's sources only. What is older or belongs to the main camera (Light Limit
+		 * Fix's clusters) reads null. A published texture is read by its graph id, which orders the read after its producer.
 		 */
 		void ResolveViewFrameTextures(ViewEpochState& a_state, std::vector<std::shared_ptr<const void>>& a_owners)
 		{
@@ -256,7 +253,7 @@ namespace SceneRenderer
 			for (std::uint32_t t = kPixelTextureSlots; t < kTextureRegisters; ++t) {
 				const auto at = frameTextureAt[t];
 				const auto* const texture = at != Extensions::kNoFrameTexture && at < frameTextures.size() ? &frameTextures[at] : nullptr;
-				// A per-epoch view: the faces read their own published ids here, bound by their graphs, never the main view's texture.
+				// The faces read their own published ids, never the main view's texture.
 				if (texture && texture->FacesOwnIds()) {
 					std::uint32_t own = 0;
 					if (Extensions::DeclaredTextureIndex(Extensions::GraphTextureReader::Faces, t, texture->name, texture->facesGraphResources, own)) {
@@ -267,12 +264,12 @@ namespace SceneRenderer
 					}
 					continue;
 				}
-				// A registration that isn't for the faces reads null: their graphs do not declare it.
+				// The faces' graphs do not declare another view's registration.
 				auto* const view = texture && texture->view ? static_cast<ID3D11ShaderResourceView*>(texture->view()) : nullptr;
 				std::uint32_t graphIndex = 0;
 				const auto reader = Extensions::GraphTextureReader::Faces;
 				if (texture && texture->faces && Extensions::FrameTextureIndex(reader, t, *texture, view, graphIndex)) {
-					// The graph owns the published texture, so there is no import to hold.
+					// The graph owns the texture, so there is no import to hold.
 					HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, a_owners);
 					a_state.frameTextures[t] = graphIndex;
 					continue;
@@ -286,7 +283,7 @@ namespace SceneRenderer
 			}
 		}
 
-		/** @brief Owners for a view with its own frame constants: its payloads' bindings and the adopted snapshot. */
+		/** @brief For a view with its own frame constants. */
 		ExecutionOwners OwnFrameOwners(std::span<const MainPayload* const> a_payloads, const std::shared_ptr<const void>& a_snapshot)
 		{
 			auto owners = ExecutionOwners::Make();
@@ -305,17 +302,16 @@ namespace SceneRenderer
 	{
 		using R = SceneRevisions;
 		auto& commit = hostedCommit;
-		// Only valid inside the host's commit, before the host's recording is submitted.
+		// Only inside the host's commit, before its recording is submitted.
 		if (commit.host == kNoEpoch || commit.host != EpochTraitsOf(a_epoch).hostedBy || !commit.owners)
 			return ViewSubmit::NoRevision;
-		// Trust the selected revision's shape, because coverage was decided before the engine drew.
+		// Coverage was decided before the engine drew.
 		const auto fragment = revisions.active ? revisions.active->Fragment(R::kShapeSlot + a_epoch) : nullptr;
 		if (!EpochCovered(a_epoch) || !fragment)
 			return ViewSubmit::NoRevision;
 		if (a_faces.empty())
-			return ViewSubmit::Submitted;  // the host's recording variant without this epoch's work
+			return ViewSubmit::Submitted;  // the host has a recording variant without this epoch
 		const auto shape = fragment->Value<ViewFrame>();
-		// Everything the view reads is held with the host's owners until the host's execution retires.
 		auto& owners = *commit.owners;
 		{
 			DCLF_ZONE("CS.DCLF.HostedView.Owners");
@@ -354,18 +350,17 @@ namespace SceneRenderer
 			return;
 		const auto shape = fragment->Value<ViewFrame>();
 		const auto& traits = TraitsOf(a_view);
-		// Only a set the CPU pipeline draws can be posted to its sites.
 		if (!Extensions::ViewInCpuPipeline(a_view))
 			return;
 		const auto type = Direct::ViewTypeOfSet(a_view);
-		// Build each drawn face's cull from the same values CommitView latches.
+		// From the same values CommitView latches.
 		std::vector<Direct::CullView> faces;
 		const std::uint32_t frameNumber = Scene::FrameView::Get().SceneStep();
 		auto keep = std::make_shared<std::vector<std::shared_ptr<const void>>>();
 		std::shared_ptr<const std::vector<GpuShadowVolume>> volumes;
 		std::shared_ptr<const Direct::StrictGates> strict;
 		if (TakesShadowVolumes(traits)) {
-			// Copied, because the culls read them after the next commit has sampled its own.
+			// Copied, since the culls read them after the next commit has sampled its own.
 			volumes = std::make_shared<const std::vector<GpuShadowVolume>>(viewShadowVolumes);
 			keep->push_back(volumes);
 			if (scene && (strict = Direct::FrameStrictGates(*scene, frameNumber)))
@@ -412,7 +407,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/** @brief Runs a_view's own work at a point of its epoch (EpochBefore, EpochCommit). */
+		/** @brief At EpochBefore or EpochCommit. */
 		void RunEpochWork(Api::ViewSetId a_view, Api::ViewPoint a_point, std::vector<std::shared_ptr<const void>>* a_owners = nullptr)
 		{
 			const auto& work = Extensions::ViewEntryOf(a_view).work[static_cast<std::size_t>(a_point)];
@@ -453,18 +448,16 @@ namespace SceneRenderer
 	{
 		const auto& epochs = ViewEpochsOf(a_view);
 		const std::uint32_t epoch = epochs.epochs[a_epoch];
-		// A hosted epoch commits from inside its host's commit, and the host's recording carries its passes.
-		// In CPU mode the view is also posted for the depth site, which draws it.
+		// The host's recording carries a hosted epoch's passes. In CPU mode the depth site draws the view.
 		if (EpochTraitsOf(epoch).hostedBy != kNoEpoch) {
 			const auto submitted = impl->CommitHostedView(a_view, epoch, a_listed, a_faces, a_drawn, a_nullTextures);
-			// A GPU-driven frame posts only a set with a forward part (first person's), which the CPU draws.
+			// A GPU-driven frame posts only first person, whose forward part the CPU draws.
 			const bool posted = Direct::CpuFrame() || TraitsOf(a_view).forwardPart;
 			if (!posted || submitted != ViewSubmit::Submitted || a_faces.empty())
 				return submitted;
 			impl->PostHostedView(a_view, epoch, a_faces);
 			return submitted;
 		}
-		// Only hosted epochs may commit inside another epoch's commit.
 		if (impl->hostedCommit.host != kNoEpoch) {
 			static bool logged = false;
 			if (!std::exchange(logged, true))
@@ -472,10 +465,10 @@ namespace SceneRenderer
 					EpochTraitsOf(impl->hostedCommit.host).name);
 			return ViewSubmit::Failed;
 		}
-		// In CPU mode the only epoch of its own is first person's colour, which draws what the first-person depth pass culled.
+		// Only first person's colour, which draws what its depth pass culled.
 		if (Direct::CpuFrame())
 			return impl->SubmitDirectViewEpoch(a_view, epoch, epochs.segments[a_epoch], a_listed, a_faces);
-		// Trust the selected revision, because coverage was decided before the engine drew.
+		// Coverage was decided before the engine drew.
 		const auto revision = impl->RevisionOf(epoch);
 		if (!revision)
 			return ViewSubmit::NoRevision;
@@ -495,7 +488,7 @@ namespace SceneRenderer
 		if (trees)
 			rows = impl->ViewFaceRows(a_view, *shape, owners.List());
 		std::uint32_t drawn = 0;
-		// First person's forward part is drawn by the CPU, and its run is handed to the epoch's late pass ahead of execution.
+		// The CPU draws first person's forward part. Its run is handed to the epoch's late pass ahead of execution.
 		const bool handedOff = a_faces.empty() && TraitsOf(a_view).forwardPart && Direct::FirstPersonColourReached();
 		RunEpochWork(a_view, Api::ViewPoint::EpochBefore, &owners.List());
 		const bool ok = RenderGraphRuntime::Get().ExecuteEpoch(epochs.segments[a_epoch], [&](org::RenderGraph&) {
@@ -503,8 +496,7 @@ namespace SceneRenderer
 			if (!a_faces.empty())
 				drawn = impl->CommitView(*shape, a_faces, a_listed.inputs, trees ? &rows : nullptr);
 			else if (const auto frame = revision.shape->Value<ViewFrame>(); frame && frame->latch) {
-				// No faces, so nothing commits the view's latch. Its block keeps unwritten values, so the run's region is
-				// zeroed: a pass that reads it gets zeros, not an earlier submission's values. Zero writes only what was written.
+				// Without faces nothing commits the view's latch, and a pass that reads it must not get an earlier submission's values.
 				frame->latch->Zero(org::host::CurrentRun(*RenderGraphRuntime::Get().Host()));
 			}
 			impl->SubmitRevisionRecording(epoch, *revision.recordings, 0);
@@ -528,20 +520,19 @@ namespace SceneRenderer
 
 	bool IndirectDraws::ViewDrawable(Api::ViewSetId a_view) const
 	{
-		// A capability, not a per-frame state. It reads the published targets, never the render thread's own copy.
-		// Each member still waits for its own pipelines.
+		// A capability, not a per-frame state: each member still waits for its own pipelines.
 		return impl && Extensions::ViewRegistered(a_view) && impl->View(a_view).LaneTargets().colour != DXGI_FORMAT_UNKNOWN;
 	}
 
 	bool IndirectDraws::ViewSlotReady(Api::ViewSetId a_view, const SceneTables& a_tables, const Lookups& a_lookups, const PipelineCatalog* a_catalog, std::uint32_t a_slot) const
 	{
 		if (Extensions::ViewEntryOf(a_view).membership == Api::ViewMembership::LodTechniques) {
-			// Resolve from a_catalog, as the revision shapes do, never from the render thread's per-frame pipeline list.
+			// From a_catalog, as the revision shapes do, never from the render thread's per-frame pipeline list.
 			const ForwardTargets targets = impl->View(a_view).LaneTargets();  // the published copy, not the render thread's
 			if (!a_catalog || targets.colour == DXGI_FORMAT_UNKNOWN || a_slot >= a_tables.objects.size())
 				return false;
 			const std::uint32_t p = a_tables.objects[a_slot].pipelineIndex;
-			// A slot of a technique the view leaves out draws nothing there, so nothing waits on it.
+			// The view does not draw it, so nothing waits on it.
 			if (p < a_tables.pipelines.size() && LeftOut(impl->View(a_view), a_tables.pipelines[p].passDescriptor))
 				return true;
 			ForwardPipelineKey key;
@@ -562,7 +553,7 @@ namespace SceneRenderer
 			return false;
 		if (!ForwardPipelineOf(a_catalog, key, targets).valid())
 			return false;
-		// Read in place, because building the indirect state per slot copied every pipeline's handles.
+		// Building the indirect state per slot would copy every pipeline's handles.
 		const auto setIndex = p < a_lookups.pipelines.size() ? a_lookups.pipelines[p].setIndex : Lookups::kNone;
 		return setIndex != Lookups::kNone && ZGroupPipelineReady(*a_catalog, setIndex);
 	}

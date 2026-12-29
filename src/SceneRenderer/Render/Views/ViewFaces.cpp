@@ -1,5 +1,4 @@
-// The draw families a trees view draws per face, such as tree LOD. Resolves their pipelines, ownership and rows.
-// Render thread.
+// The draw families a trees view draws per face, such as tree LOD. Render thread.
 
 #include "SceneRenderer/Render/Internal.h"
 
@@ -18,7 +17,7 @@ namespace SceneRenderer
 			auto& faces = state.faces[d];
 			faces.pipeline = {};
 			bool building = false, failed = false;
-			// A family without faces, such as grass, has no forward pipeline.
+			// Grass has no faces and so no forward pipeline.
 			if (a_on && Extensions::DrawFamilyHasFaces(family) && Extensions::DrawFamilyOn(family)) {
 				auto& drawPipelines = DrawPipelines::Get();
 				const ForwardPipelineKey key{ 0, 0, FamilySlotOf(family).forwardFlags };
@@ -42,7 +41,7 @@ namespace SceneRenderer
 	{
 		if (!TraitsOf(a_view).trees)
 			return;
-		// DCLF owns a family's faces only while it owns the main view's family and the faces' row is ready to draw.
+		// Only while DCLF owns the main view's family and the faces' row is ready to draw.
 		auto& state = impl->View(a_view);
 		const auto* scene = impl->scene.get();
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
@@ -71,7 +70,7 @@ namespace SceneRenderer
 
 	ViewFamilyRows IndirectDraws::Impl::ViewFaceRows(ViewKind a_kind, const ViewFrame& a_shape, std::vector<std::shared_ptr<const void>>& a_owners)
 	{
-		// Each family's row is drawn only when the shape has its pipeline and DCLF owns the family. Zero without the scene.
+		// Zero without the scene, the shape's pipeline or the family.
 		ViewFamilyRows rows{};
 		auto& state = View(a_kind);
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
