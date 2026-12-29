@@ -105,8 +105,7 @@ namespace Permutation
 	}
 
 #if defined(ORG_LATCHED_PERMUTATION)
-	// An engine draw family's ORG build (Lighting.hlsl): the block is the draw's, latched with it. ORG_LATCHED_PERMUTATION names the
-	// latch, which the shader declares before it includes this.
+	// The block is latched with the draw. ORG_LATCHED_PERMUTATION names the latch, which the shader declares before it includes this.
 	static uint VertexShaderDescriptor = ORG_LATCHED_PERMUTATION.Descriptors.x;
 	static uint PixelShaderDescriptor = ORG_LATCHED_PERMUTATION.Descriptors.y;
 	static uint ExtraShaderDescriptor = ORG_LATCHED_PERMUTATION.Descriptors.z;
@@ -115,9 +114,7 @@ namespace Permutation
 	static uint BaseTextureIsWorking = ORG_LATCHED_PERMUTATION.BaseTextureIsWorking;
 	static uint RenderToUI = ORG_LATCHED_PERMUTATION.RenderToUI;
 #elif defined(DCLF_PULLED_ROWS)
-	// Drawcall Limit Fix's pulled Lighting stages (DCLF_PULLED_ROWS): the block is the draw's pipeline row's, which a plain draw
-	// cannot bind per draw, so the stage's main assigns these from the row (Lighting.hlsl, DCLFPermutationStatics) before
-	// anything reads them.
+	// DCLF's pulled stages: main assigns these from the draw's pipeline row before anything reads them.
 	static uint VertexShaderDescriptor;
 	static uint PixelShaderDescriptor;
 	static uint ExtraShaderDescriptor;
@@ -138,7 +135,7 @@ namespace Permutation
 #endif  // DCLF_PULLED_ROWS
 
 #if !defined(ORG_LATCHED_PERMUTATION)
-	// Only a latched draw has these: the menus' models set them. A world draw's texture is not in working space, and it is not the UI.
+	// Only the menus' models, which are latched draws, set these.
 	static const uint BaseTextureIsWorking = 0;
 	static const uint RenderToUI = 0;
 #endif

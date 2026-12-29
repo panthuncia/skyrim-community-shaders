@@ -41,11 +41,7 @@ namespace FrameBuffer
 	ORG_SHARED_ALIAS(FrameBuffer, FrameBuffer, float4, DynamicResolutionParams1)
 	ORG_SHARED_ALIAS(FrameBuffer, FrameBuffer, float4, DynamicResolutionParams2)
 
-	/**
-	 * @brief Clamps screen UVs to the frame, short of its right edge by fDRClampOffset.
-	 *
-	 * What is drawn always fills its target, so there is no scale to apply.
-	 */
+	/** @brief Clamps screen UVs to the frame, short of its right edge by fDRClampOffset. What is drawn always fills its target. */
 	float2 ClampDynamicResolutionAdjustedScreenPosition(float2 screenPosition)
 	{
 		float2 minValue = 0;
@@ -62,7 +58,6 @@ namespace FrameBuffer
 		return positionCS.z / positionCS.w;
 	}
 
-	/** @brief The UVs the engine's screen passes sample at: ClampDynamicResolutionAdjustedScreenPosition under its other name. */
 	float2 GetDynamicResolutionAdjustedScreenPosition(float2 screenPosition)
 	{
 		return ClampDynamicResolutionAdjustedScreenPosition(screenPosition);
@@ -97,7 +92,6 @@ namespace FrameBuffer
 		return (uv.xy / uv.w) * float2(0.5f, -0.5f) + 0.5f;
 	}
 
-	/** @brief True if the UV coordinates are outside the frame, the range [0,1]. */
 	bool IsOutsideFrame(float2 uv)
 	{
 		return any(uv < float2(0, 0)) || any(uv > float2(1, 1));

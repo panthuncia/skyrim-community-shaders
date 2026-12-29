@@ -1,5 +1,4 @@
 // The ray scene's probe (Testing/RayProbe.cpp): a camera ray through the centre pixel of every 8x8 tile, and a count of those that hit.
-//
 
 #include "Common/RayScene.hlsli"
 

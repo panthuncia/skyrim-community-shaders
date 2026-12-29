@@ -11,8 +11,8 @@ struct OrgSceneFrameRows
 	float4 Rows[45];
 };
 
-// The draw's palettes (Common/Skinned.hlsli): each row of the previous frame's, then the same row of this frame's. As many as the skin
-// has, read by row, so this names only the first.
+// The draw's palettes: each row of the previous frame's, then the same row of this frame's. OrgBoneRow reads as many as the skin has, so this
+// names only the first.
 struct OrgSceneBones
 {
 	float4 Rows[2];

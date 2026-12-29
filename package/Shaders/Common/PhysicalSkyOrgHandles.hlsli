@@ -2,8 +2,7 @@
 #define __PHYSICAL_SKY_ORG_HANDLES_DEPENDENCY_HLSL__
 
 // Physical Sky's pixel-stage resources for DCLF's sky and water draws. They are too many for the push block, so the draw's latch holds their
-// heap indices, in the order of DCLF::Integrations::PhysicalSky's kLatchedTextureRegisters (PhysicalSky.h).
-// In core, so a build without Physical Sky installed still finds it.
+// heap indices, in the order of kLatchedTextureRegisters (DCLF's PhysicalSky.h).
 struct PhysSkyOrgHandles
 {
 	uint4 Textures[4];  // t61, t62, t63, t64, t66, t67, t69, t106, t109, t110, t111, t112, t113, t114, t115, unused

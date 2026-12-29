@@ -1,29 +1,18 @@
 #ifndef __ORG_ENGINE_CONSTANTS_DEPENDENCY_HLSL__
 #define __ORG_ENGINE_CONSTANTS_DEPENDENCY_HLSL__
 
-// An engine constant buffer read on ORG: the bytes the engine wrote for one draw, which the engine-constants capture copied into its
-// per-frame ring (src/EnginePorts/Constants). The ring's chunk and offset change every frame, so the pass's latch holds them (an
-// OrgEngineConstantsAt, written at commit).
+// An engine constant buffer read on ORG: the bytes the engine wrote for one draw, in the per-frame ring of the engine-constants capture
+// (src/EnginePorts/Constants). Their place changes every frame, so the pass's latch holds it: a LATCH entry of type OrgEngineConstantsAt.
 //
-//   X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 2)              // in the resource list
-//   static float4 Flags = OrgEngineRow(PerGeometryAt, 0);          // c0, the names the body reads
-//   float4 GetOffset(uint i) { return OrgEngineRow(PerGeometryAt, 1 + i); }  // c1 to c16
-//
-// A row a loop picks is read through a function, as GetOffset does: an array indexed at run time goes to scratch memory for every pixel on
-// AMD. ORG_ENGINE_ROWS16 is for an array whose indices are all constants.
-//
-// A row past the bound buffer reads 0, as in D3D11: the ring holds other draws' bytes after a copy.
+// Read a row that a loop picks through a function of the index: an array indexed at run time goes to scratch memory for every pixel on AMD.
+// ORG_ENGINE_ROWS16 is for an array whose indices are all constants.
 //
 // With ORG_SHARED_FRAMEBUFFER_AT defined as the latch's name before Common/FrameBuffer.hlsli is included, FrameBuffer is the PerFrame the
 // draw had bound, not CS's shared snapshot.
 
 #if defined(CS_ORG_BINDLESS)
 
-/**
- * The ring chunk's SRV index, and the byte offset and bound size of the draw's PerGeometry (PS b2) and PerFrame (PS b12).
- * Source is a texture the engine binds anew each time (the water flow copies' loaded textures), by heap index, or ORG_ENGINE_NO_SOURCE.
- * Mirrors ConstantsAt in src/EnginePorts/ImageSpace/Core.h.
- */
+/** The draw's PerGeometry (PS b2) and PerFrame (PS b12). Mirrors ConstantsAt in src/EnginePorts/ImageSpace/Core.h. */
 struct OrgEngineConstantsAt
 {
 	uint Srv;
@@ -32,21 +21,20 @@ struct OrgEngineConstantsAt
 	uint FrameOffset;
 	uint Size;
 	uint FrameSize;
-	uint Source;
+	uint Source;  // the heap index of a texture the engine binds anew each time, or ORG_ENGINE_NO_SOURCE
 	uint Padding;
 	// A render-size step's viewport in its render area: scale xy, then offset xy, as fractions (RenderGraph/FullscreenLatchViewportVS.hlsl).
 	float4 Viewport;
 	// The same bytes as constant buffer views, for the D3D12 build.
 	uint RowsView;
 	uint FrameView;
-	// The frame's jitter in UV of its render-size textures; 0 when the frame is not upscaled. A display-size step takes it off the UV it reads
-	// them at.
+	// The frame's jitter in UV, 0 when it is not upscaled. A display-size step takes it off the UV it reads render-size textures at.
 	float2 JitterUv;
 };
 
 #	define ORG_ENGINE_NO_SOURCE 0xFFFFFFFF
 
-/** The heap indices of t0 to t15, for textures the engine binds anew each time (ISAlphaBlend's tint masks). An empty slot holds the null texture's. */
+/** The heap indices of t0 to t15, for textures the engine binds anew each time. An empty slot holds the null texture's. */
 struct OrgEngineSourcesAt
 {
 	uint4 Index[4];
@@ -67,7 +55,7 @@ struct OrgEngineRows
 };
 #	endif
 
-/** 0 past its bound size. */
+/** 0 past the bound size, as in D3D11: the ring holds other draws' bytes there. */
 float4 OrgEngineRow(OrgEngineConstantsAt a_at, uint a_row)
 {
 #	if defined(ORG_ENGINE_CONSTANT_VIEWS)

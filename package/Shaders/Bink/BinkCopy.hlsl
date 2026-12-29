@@ -1,15 +1,5 @@
-// Bink's tile copy: one textured quad per 256x256 tile of a decoded video frame.
-//
-// The engine's own pair (vertex and pixel: SE 512659 and 512660, AE 390230 and 390231, the same bytes)
-// has no HLSL in the executable. This is that pair written out. Each stage does what the engine's does:
-// - VS: position.xyz with w = 1, TEXCOORD passed through.
-// - PS: TexBase sampled at TEXCOORD, with red and blue swapped. The CPU decoder writes each pixel in BGRA order into an
-//   R8G8B8A8_UNORM texture, and this swap puts the channels back.
-//
-// The pass (src/EnginePorts/Bink/BinkGraph.cpp) has no vertex buffer. The vertex stage makes the engine's quad from the tile's
-// rectangle in the push block. Its corners are top left, bottom left, bottom right, top right, as BSMovie::CreateTileQuad
-// (SE 87910) builds them, drawn as triangles 0-1-2 and 0-2-3. Every tile is one region of a single movie texture there, so
-// the push block also gives the tile's texture coordinates in it, and the pixel stage clamps to that region.
+// Bink's tile copy: one textured quad per 256x256 tile of a decoded video frame, as the engine's own pair draws it (SE 512659 and 512660,
+// AE 390230 and 390231). The vertex stage makes the quad of BSMovie::CreateTileQuad (SE 87910) from the push block.
 
 #include "Common/OrgResources.hlsli"
 
@@ -46,11 +36,11 @@ VS_OUTPUT VSMain(uint vertexID : SV_VertexID)
 
 float4 PSMain(VS_OUTPUT input) : SV_Target0
 {
-	// Each engine tile is a texture of its own, sampled clamped. Here the tile is a region of the movie texture, so the coordinate
-	// is clamped to the region's edge texels: filtering at the tile's edge reads the tile alone, as the engine's does.
+	// The engine samples a texture per tile, clamped. Here a tile is a region of the movie texture.
 	float2 size;
 	TexBase.GetDimensions(size.x, size.y);
 	const float2 inset = 0.5 / size;
 	const float2 texCoord = clamp(input.TexCoord, Quad.UV.xy + inset, Quad.UV.zw - inset);
+	// The decoder writes BGRA into an R8G8B8A8 texture.
 	return TexBase.Sample(SampBase, texCoord).zyxw;
 }

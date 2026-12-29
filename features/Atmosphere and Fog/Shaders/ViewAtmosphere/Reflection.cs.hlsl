@@ -7,7 +7,6 @@
 #define PS_CLOUD_TRANSPORT_EXTERN
 #include "Common/OrgResources.hlsli"
 
-// The medium reads the sky SH (t77) as IBL's and as the cloud diffuse transport (t70). The sky SH pass reads neither.
 // ViewAtmosphereData is the reflection parameters. ViewAtmosphereLuminance and ViewAtmosphereTransmittance are the medium's last output.
 #define VIEW_ATMOSPHERE_REFLECTION_RESOURCES(X) \
 	X(SHARED, ConstantBuffer, Shared, 0)        \

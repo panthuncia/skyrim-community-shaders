@@ -7,7 +7,7 @@ struct VS_OUTPUT
 #ifdef PSHADER
 #	include "Common/OrgResources.hlsli"
 
-// SAMPLED_COPY: a filtered copy into a target of another size, for the display pair when nothing upscaled the frame.
+// SAMPLED_COPY: a filtered copy into a target of another size.
 #	if defined(SAMPLED_COPY)
 #		define COPY_HUDLESS_RESOURCES(X)            \
 			X(SRV, Texture2D<float4>, ColorInput, 0) \

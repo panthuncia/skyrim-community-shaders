@@ -1,4 +1,4 @@
-// ViewAtmospherePasses.cpp writes the push block: the shared constants, then one heap handle per entry, in every permutation.
+// ViewAtmospherePasses.cpp writes the push block, the same in every permutation.
 #define COMPUTESHADER
 #define PS_SKY_SAMPLERS
 #define MEDIUM_COMPOSITE

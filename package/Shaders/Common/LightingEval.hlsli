@@ -21,7 +21,7 @@ DirectContext CreateDirectLightingContext(float3 unitWorldNormal, float3 unitCoa
 DirectContext CreateDirectLightingContext(float3 unitWorldNormal, float3 unitVertexNormal, float3 unitViewDir, float3 lightDir, float3 lightColor, float detailedShadow, float softShadow)
 #endif
 {
-	// The normals and the view directions are unit vectors. Normalizing them again would make second copies for the light loop to hold.
+	// Normalizing the unit vectors again would make second copies for the light loop to hold.
 	DirectContext context = (DirectContext)0;
 	context.worldNormal = unitWorldNormal;
 	context.vertexNormal = unitVertexNormal;
@@ -147,10 +147,8 @@ float3 EvaluateSoftLighting(DirectContext context, MaterialProperties material, 
 #if defined(LIGHTING) && !defined(TRUE_PBR) && !defined(CS_HAIR_SHADING) && !defined(CS_SKIN_SHADING) && !defined(ANISO_LIGHTING) && !defined(SPARKLE) && !defined(PBR_MATO)
 #	define SKIPS_LIGHTS_BEHIND
 /**
- * @brief Whether a point light behind the surface adds nothing, so its shadows need not be read.
- *
- * EvaluateLighting has no diffuse light there, but its specular lobe can still reach the pixel. The lobe must be too weak to change a
- * half float of a lit scene. Must match EvaluateLighting.
+ * @brief Whether a point light behind the surface adds nothing, so its shadows need not be read. Must match EvaluateLighting, whose specular
+ * lobe can still reach the pixel there: it must be too weak to change a half float of a lit scene.
  */
 bool IsBehindSurface(MaterialProperties material, float3 worldNormal, float3 viewDir, float3 lightDir, float3 lightColor)
 {
