@@ -30,11 +30,7 @@ namespace RenderGraph::Frame
 {
 	namespace
 	{
-		/**
-		* @brief The one thread check of the declarations: they are made and evaluated on the thread that owns rendering
-		* (FrameAnchors::IsRenderOwner), at setup and at the adoption point, which runs there. The registry has no
-		* lock. Fatal elsewhere.
-		*/
+		/** @brief Declarations are made and evaluated on the thread that owns rendering, so the registry has no lock. */
 		void RequireRenderOwner(std::string_view a_what)
 		{
 			if (!FrameAnchors::IsRenderOwner())
@@ -47,7 +43,6 @@ namespace RenderGraph::Frame
 			return static_cast<const org::services::VariableSnapshot*>(a_snapshot);
 		}
 
-		/** @brief A dependency resolved to its variable's index in the frame variables. */
 		std::uint32_t IndexOfDependency(const Dependency& a_dependency, std::string_view a_owner)
 		{
 			if (!a_dependency.frameVariable.empty()) {
@@ -67,7 +62,6 @@ namespace RenderGraph::Frame
 			return Vars::Lane::SettingIndex(a_dependency.setting, CS::SettingRegistry::Name(a_dependency.setting), bytes.data(), bytes.size());
 		}
 
-		/** @brief What every declaration keeps to tell whether its dependencies changed. */
 		struct DependencyState
 		{
 			std::vector<std::uint32_t> indices;
@@ -80,12 +74,12 @@ namespace RenderGraph::Frame
 				serials.assign(indices.size(), 0);
 			}
 
-			/** @brief Whether a_values changed a dependency since the last call, and remembers a_values' serials. */
+			/** @brief Whether a_values changed a dependency since the last call. */
 			bool Changed(const org::services::VariableSnapshot& a_values)
 			{
 				bool changed = false;
 				for (std::size_t i = 0; i < indices.size(); ++i) {
-					// A variable declared after the snapshot was taken is in the next one.
+					// A variable declared after the snapshot was taken comes with the next one.
 					if (indices[i] >= a_values.Size()) {
 						changed |= serials[i] == 0;
 						continue;
@@ -97,7 +91,7 @@ namespace RenderGraph::Frame
 				return changed;
 			}
 
-			/** @brief The dependencies' serials in a_values, without remembering them. Zero for a variable not in it yet. */
+			/** @brief Zero for a variable that is not in a_values yet. */
 			std::vector<std::uint64_t> SerialsIn(const org::services::VariableSnapshot& a_values) const
 			{
 				std::vector<std::uint64_t> out(indices.size(), 0);
@@ -107,16 +101,13 @@ namespace RenderGraph::Frame
 				return out;
 			}
 
-			/** @brief a_snapshot's values for the functions of the declaration a_owner, which may read only these dependencies. */
+			/** @brief For the declaration a_owner's functions, which may read only these dependencies. */
 			Inputs ValuesOf(const void* a_snapshot, std::string_view a_owner) const { return Inputs(a_snapshot, indices, a_owner); }
 		};
 
 		using DeclaredExtent = std::array<unsigned int, 3>;
 
-		/**
-		* @brief Fatal when a size depends on a constants-only variable (the shader generation). Render-size content is sized by
-		* Vars::RenderSize, which changes only with a setting or the display.
-		*/
+		/** @brief Fatal when a size depends on a variable that holds constants only, such as the shader generation. */
 		void RequireSizes(const Dependencies& a_dependencies, const DependencyState& a_state, std::string_view a_owner)
 		{
 			for (std::size_t i = 0; i < a_state.indices.size() && i < a_dependencies.size(); ++i)
@@ -139,10 +130,9 @@ namespace RenderGraph::Frame
 			std::shared_ptr<GraphResources::Resource> twin;
 			DeclaredExtent asked{};     // the extent of the last version asked for
 			std::uint64_t renewed = 0;  // the renew count of the last version asked for
-			// The first version is made again on the lane at the first evaluation, so it is born as the declaration says.
+			// The first version is made again on the lane, so it is born as declared.
 			bool bornPending = false;
-			// For Written. The version a submitted run wrote (NoteWritten), compared with the bound one. Weak, since a later version may
-			// be made at a freed one's address.
+			// The version a submitted run wrote (NoteWritten). Weak, since a later version may be made at a freed one's address.
 			std::weak_ptr<const void> writtenVersion;
 		};
 
@@ -154,12 +144,12 @@ namespace RenderGraph::Frame
 			D3D11_BUFFER_DESC shape{};  // the first description: only ByteWidth may change
 			std::shared_ptr<GraphResources::StructuredBuffer> twin;
 			std::uint32_t asked = 0;                   // the element count of the last version asked for
-			bool zero = false;                         // born Zero: every version is uploaded as zeros on the lane
-			bool bornPending = false;                  // the first version is made again on the lane at the first evaluation
-			std::weak_ptr<const void> writtenVersion;  // for Written, as a texture's
+			bool zero = false;                         // every version is uploaded as zeros on the lane
+			bool bornPending = false;                  // as a texture's
+			std::weak_ptr<const void> writtenVersion;  // as a texture's
 		};
 
-		/** @brief One registration's state, kept while a schedule or a build may still run that registration. */
+		/** @brief Kept while a schedule or a build may still run the registration. */
 		struct RegistrationState
 		{
 			std::uint64_t generation = 0;
@@ -174,23 +164,22 @@ namespace RenderGraph::Frame
 			ClientFunctions functions;
 			ErasedKey key;  // the registered client's, null while none is registered
 			bool registered = false;
-			bool invalid = true;                 // evaluated at the next revision: a new declaration
+			bool invalid = true;                 // a new declaration, evaluated at the next revision
 			bool adoptPending = false;           // the registration's adopted call has not run yet
 			std::uint64_t registeredSerial = 0;  // the change serial of the values the registration was made for
 			std::uint64_t generation = 0;        // the newest registration's
-			// A client with a state (makeState). Its registrations' states, oldest first, and the adopted registration's.
+			// Of a client with makeState: its registrations' states, oldest first, and the adopted one's.
 			std::deque<RegistrationState> states;
 			ErasedState adoptedState;
 		};
 
-		/** @brief One build of a program for a key: a slot on the programs queue (ProgramService.h). */
 		struct ProgramBuild
 		{
 			ErasedKey key;
 			std::shared_ptr<Programs::Detail::Slot> slot;
 		};
 
-		/** @brief A key the key function gave, and the dependencies' serials it was given for. */
+		/** @brief A key and the dependencies' serials it was given for. */
 		struct ProgramKeyAt
 		{
 			std::vector<std::uint64_t> serials;
@@ -206,14 +195,13 @@ namespace RenderGraph::Frame
 			std::vector<std::pair<ErasedKey, ErasedProgram>> built;
 			std::vector<ProgramBuild> building;
 			ErasedKey wanted;     // the key of the newest values checked
-			bool invalid = true;  // evaluate at the next revision start: a new declaration
-			// The newest keys the key function gave, newest last. For() and the adoption look keys up here.
+			bool invalid = true;  // a new declaration, evaluated at the next revision start
 			std::deque<ProgramKeyAt> keys;
-			// The adopted values' key, kept past the remembered keys. Frames keep the adopted revision while a build runs, and the
-			// key function reads state outside the values, so the key it gives again can be one that is not built.
+			// Kept apart: frames keep the adopted revision while a build runs, and the key function reads state outside the values, so asking
+			// it again could give a key that is not built.
 			std::optional<ProgramKeyAt> adoptedKey;
 			ErasedProgram adopted;
-			std::shared_ptr<const void> adoptedValues;  // the snapshot adopted was looked up for
+			std::shared_ptr<const void> adoptedValues;  // the snapshot of adopted
 		};
 	}
 
@@ -231,18 +219,17 @@ namespace RenderGraph::Frame
 				std::string name;
 				DependencyState dependencies;
 				std::function<bool(const Inputs&)> ready;
-				bool passed = false;  // for the newest values it saw
+				bool passed = false;  // for the newest values
 			};
 			std::vector<StartCheck> startChecks;
 			bool dirty = false;
-			// The values the last Evaluate saw: their change serial and count. Set once an evaluation ran.
+			// The change serial and count of the values the last Evaluate saw.
 			std::optional<std::pair<std::uint64_t, std::size_t>> evaluated;
 		};
 
-		/** @brief How many keys a program declaration remembers. The revision being prepared needs the newest; the adopted values' key is kept apart. */
+		// The revision being prepared needs only the newest.
 		constexpr std::size_t kRememberedKeys = 8;
 
-		/** @brief Remembers the key a_values gave. Render thread. */
 		void RememberKey(Detail::ProgramDeclaration& a_program, const org::services::VariableSnapshot& a_values, Detail::ErasedKey a_key)
 		{
 			a_program.keys.push_back({ a_program.dependencies.SerialsIn(a_values), std::move(a_key) });
@@ -250,10 +237,7 @@ namespace RenderGraph::Frame
 				a_program.keys.pop_front();
 		}
 
-		/**
-		* @brief The key for a_values: the newest one the key function gave for the same dependency serials. Calls the key function
-		* only for values no revision start evaluated, such as the newest written ones. Render thread.
-		*/
+		/** @brief The newest key given for the same serials. Asks the key function only for values no revision start evaluated. */
 		Detail::ErasedKey KeyAt(const Detail::ProgramDeclaration& a_program, const Inputs& a_values)
 		{
 			if (const auto* values = DeclaredSnapshotOf(a_values.Snapshot())) {
@@ -267,7 +251,7 @@ namespace RenderGraph::Frame
 			return a_program.functions.key(a_program.dependencies.ValuesOf(a_values.Snapshot(), a_program.name));
 		}
 
-		/** @brief The build of a_key, or null when it is not built. Render thread. */
+		/** @brief Null when a_key is not built. */
 		const Detail::ErasedProgram* FindProgram(const Detail::ProgramDeclaration& a_program, const Detail::ErasedKey& a_key)
 		{
 			for (const auto& [key, program] : a_program.built)
@@ -276,7 +260,7 @@ namespace RenderGraph::Frame
 			return nullptr;
 		}
 
-		/** @brief Moves the builds Programs::Collect collected into the built set. It is fatal there when one failed. Render thread. */
+		/** @brief Takes the builds Programs::Collect collected, which is fatal there when one failed. */
 		void CollectProgramBuilds(Detail::ProgramDeclaration& a_program)
 		{
 			std::erase_if(a_program.building, [&](const Detail::ProgramBuild& a_build) {
@@ -288,7 +272,7 @@ namespace RenderGraph::Frame
 			});
 		}
 
-		/** @brief Queues a build of a_key unless one is queued. It gates the next revision start. Render thread. */
+		/** @brief The build gates the next revision start. */
 		void StartProgramBuild(Detail::ProgramDeclaration& a_program, const Detail::ErasedKey& a_key)
 		{
 			for (const auto& running : a_program.building)
@@ -316,7 +300,7 @@ namespace RenderGraph::Frame
 				return { a_desc.Width, a_desc.Height, a_desc.ArraySize };
 		}
 
-		/** @brief Whether two descriptions differ in more than their extent. A 2D texture's slice count is part of its extent. */
+		/** @brief Whether they differ in more than their extent. A 2D texture's slice count is part of its extent. */
 		template <class Desc>
 		bool ShapeDiffers(Desc a_left, Desc a_right)
 		{
@@ -341,10 +325,8 @@ namespace RenderGraph::Frame
 			RequireSizes(a_dependencies, declaration->dependencies, a_name);
 			// Versions are what a revision changes.
 			a_options.versioned = true;
-			// A Transient declared texture holds its contents within one frame, so the frame placement may share its bytes
-			// (ORG_FRAME_PLACEMENT). Otherwise each version has memory of its own. Its first writer in each frame writes it, so
-			// no birth writes a version. An export has a user outside the graphs, so it is placed only when its versions are
-			// ORG textures (Options::nativeOwned): the native handle follows the placed image.
+			// A Transient's memory may be shared within a frame, so its first writer of each frame fills it, and no birth may. An export has a
+			// user outside the graphs, whose handle follows the placed image only when the versions are ORG textures (nativeOwned).
 			if (a_options.lifetime == GraphResources::Lifetime::Transient &&
 				((a_options.d3d11 != GraphResources::Export::None && !a_options.nativeOwned) || a_options.birth.Writes()))
 				RenderGraph::Fatal("frame declaration", fmt::format("{} is declared Transient with a D3D11 export or a birth that writes it; a Transient "
@@ -356,7 +338,6 @@ namespace RenderGraph::Frame
 			auto twin = std::make_shared<Twin>(desc, a_name, a_options);
 			if (!*twin)
 				RenderGraph::Fatal("frame declaration", fmt::format("{} could not be made", a_name));
-			// Every version is born on the lane, so the first one is made there too when the birth writes it.
 			if (const auto why = twin->WhyUnborn())
 				RenderGraph::Fatal("frame declaration", fmt::format("{} cannot be born as declared: {}", a_name, *why));
 			declaration->bornPending = twin->BirthOf().Writes();
@@ -376,7 +357,7 @@ namespace RenderGraph::Frame
 			return { std::move(declaration), typed };
 		}
 
-		/** @brief A texture's description at a_values. Fatal on a change other than the extent. */
+		/** @brief Fatal on a change other than the extent. */
 		DeclaredExtent EvaluateTexture(Detail::TextureDeclaration& a_texture, const Inputs& a_values)
 		{
 			if (a_texture.desc3D) {
@@ -393,7 +374,7 @@ namespace RenderGraph::Frame
 			return ExtentOfDesc(desc);
 		}
 
-		/** @brief A buffer description's element count. Fatal on a change other than ByteWidth, or a part of an element. */
+		/** @brief The description's element count. */
 		std::uint32_t BufferElements(const Detail::BufferDeclaration& a_buffer, const D3D11_BUFFER_DESC& a_desc)
 		{
 			auto shape = a_desc;
@@ -405,13 +386,13 @@ namespace RenderGraph::Frame
 			return a_desc.ByteWidth / a_desc.StructureByteStride;
 		}
 
-		/** @brief The smallest extent a texture of a_mips fixed mips has: one texel at its last mip. */
+		/** @brief One texel at the last mip. */
 		std::uint32_t DeclaredSmallestExtent(std::uint32_t a_mips)
 		{
 			return 1u << ((std::max)(a_mips, 1u) - 1u);
 		}
 
-		/** @brief a_desc, or its smallest extent while a_exists says the texture does not exist. */
+		/** @brief a_desc, or the smallest extent while a_exists says the texture does not exist. */
 		template <class Desc, class DescFn>
 		std::function<Desc(const Inputs&)> ExistingDesc(std::string_view a_name, DescFn a_desc, Existence a_exists)
 		{
@@ -432,7 +413,6 @@ namespace RenderGraph::Frame
 			};
 		}
 
-		/** @brief a_dependencies and the existence rule's, in one list. */
 		Dependencies WithExistence(Dependencies a_dependencies, const Existence& a_exists)
 		{
 			for (const auto& dependency : a_exists.dependencies)
@@ -440,7 +420,7 @@ namespace RenderGraph::Frame
 			return a_dependencies;
 		}
 
-		/** @brief Registers, registers again or removes a client for a new key. The need is empty when nothing changed. */
+		/** @brief Registers, registers again or removes a client for a new key. Null when nothing changed. */
 		std::optional<FrameAnchors::StageBuildNeed> EvaluateClient(Detail::ClientDeclaration& a_client, const Inputs& a_values)
 		{
 			auto key = a_client.functions.key(a_values);
@@ -465,8 +445,7 @@ namespace RenderGraph::Frame
 			if (!made)
 				RenderGraph::Fatal("frame declaration", fmt::format("client {} could not be made for its new key", a_client.id));
 			desc.id = a_client.id;
-			// The generation names the registration: a schedule that still holds the old one keeps running it until the new build is
-			// in, and Held finds that one's state.
+			// A schedule that still holds the old registration keeps running it until the new build is in. Held finds its state by the generation.
 			desc.generation = ++a_client.generation;
 			if (state) {
 				auto registration = std::make_shared<const std::uint64_t>(desc.generation);
@@ -491,7 +470,7 @@ namespace RenderGraph::Frame
 #ifndef CS_RELEASE_PROFILE
 		if (!declared || std::ranges::contains(*declared, a_index))
 			return;
-		// Declarations are evaluated on the render owner only.
+		// Render owner only.
 		static std::set<std::pair<std::string, std::string>> s_logged;
 		if (s_logged.emplace(reader, a_variable).second)
 			logger::error("[ORG] frame declaration: {} reads {}, which it does not declare: a change of it leaves the old result in place", reader, a_variable);
@@ -501,7 +480,7 @@ namespace RenderGraph::Frame
 	template <class T>
 	T Inputs::Get(Vars::Var<T> a_variable) const
 	{
-		// A row's table index is its variable's index. Only a derived variable is found by its name.
+		// Only a derived variable has no table index.
 		const auto index = a_variable.index != Vars::kNoTableIndex ? a_variable.index : Vars::Lane::IndexOf(a_variable.name);
 		if (index == UINT32_MAX)
 			RenderGraph::Fatal("frame declaration", fmt::format("{} is no frame variable", a_variable.name));
@@ -509,7 +488,6 @@ namespace RenderGraph::Frame
 		const org::services::Variable<T> variable{ index };
 		if (const auto* values = DeclaredSnapshotOf(snapshot); values && index < values->Size())
 			return values->Get(variable);
-		// A row of the table: its newest written value, which for a derived row is derived from the newest writes.
 		if (a_variable.index != Vars::kNoTableIndex)
 			return Vars::Written(a_variable);
 		return Vars::Lane::Set().Get(variable);
@@ -540,7 +518,7 @@ namespace RenderGraph::Frame
 			std::memcpy(a_out, value.bytes.data(), a_size);
 			return;
 		}
-		// Not in a revision yet: the value it was last raised with.
+		// Not in a revision yet.
 		if (!CS::SettingRegistry::RaisedBytes(a_id, a_out, a_size))
 			RenderGraph::Fatal("frame declaration", fmt::format("the setting {} is not bound at {} bytes", CS::SettingRegistry::Name(a_id), a_size));
 	}
@@ -614,16 +592,15 @@ namespace RenderGraph::Frame
 			DependencyState resolved;
 			Texture2DDescFn desc2D;
 			Texture3DDescFn desc3D;
-			// The description at declaration. Make changes only its extent.
+			// Make changes only the extent.
 			D3D11_TEXTURE2D_DESC base2D{};
 			D3D11_TEXTURE3D_DESC base3D{};
-			GraphResources::Options options{ .lifetime = GraphResources::Lifetime::Transient };  // MakeTransientDeclaration sets it
+			GraphResources::Options options{ .lifetime = GraphResources::Lifetime::Transient };
 		};
 	}
 
 	namespace
 	{
-		/** @brief Fatal unless a_options make an aliasable transient, or a History one kept apart. */
 		void RequireTransientOptions(std::string_view a_name, const GraphResources::Options& a_options)
 		{
 			if (a_options.lifetime == GraphResources::Lifetime::Persistent || a_options.versioned || a_options.d3d11 != GraphResources::Export::None ||
@@ -638,7 +615,7 @@ namespace RenderGraph::Frame
 		{
 			RequireRenderOwner(fmt::format("the declaration of {}", a_name));
 			RequireTransientOptions(a_name, a_options);
-			// Resolved once, so a dependency that is no variable is fatal here.
+			// A dependency that is no variable is fatal here.
 			DependencyState state;
 			state.Resolve(a_dependencies, a_name);
 			RequireSizes(a_dependencies, state, a_name);
@@ -650,7 +627,6 @@ namespace RenderGraph::Frame
 			return declaration;
 		}
 
-		/** @brief a_desc with a_extent's size. */
 		template <class Desc>
 		Desc WithExtent(Desc a_desc, const DeclaredExtent& a_extent)
 		{
@@ -663,7 +639,7 @@ namespace RenderGraph::Frame
 			return a_desc;
 		}
 
-		/** @brief The declared transients this thread registered for the graph being built, with their extents. */
+		/** @brief What this thread registered for the graph being built. */
 		thread_local std::vector<std::string> t_buildTransients;
 	}
 
@@ -775,7 +751,6 @@ namespace RenderGraph::Frame
 			RenderGraph::Fatal("frame declaration", fmt::format("{} is no structured buffer", a_name));
 		declaration->shape = desc;
 		const auto elements = BufferElements(*declaration, desc);
-		// Versions are what a revision changes.
 		auto options = a_options;
 		options.versioned = true;
 		auto twin = std::make_shared<GraphResources::StructuredBuffer>(desc, elements, a_name, options);
@@ -812,7 +787,6 @@ namespace RenderGraph::Frame
 			return out;
 		}
 		out.placement = FrameAnchors::Place(a_client->id, a_anchor);
-		// A client without a state has only its placement.
 		if (!out.placement.draws || !a_client->functions.makeState)
 			return out;
 		const auto generation = out.placement.generation;
@@ -860,8 +834,7 @@ namespace RenderGraph::Frame
 		declaration->name = std::move(a_name);
 		declaration->dependencies.Resolve(a_dependencies, declaration->name);
 		declaration->functions = std::move(a_functions);
-		// Nothing is built here. The next revision start evaluates the key and builds it on the programs lane, and that
-		// revision starts once it is built.
+		// The next revision start evaluates the key and queues the build.
 		auto& registry = DeclarationsOf();
 		registry.programs.push_back(declaration);
 		registry.dirty = true;
@@ -885,7 +858,7 @@ namespace RenderGraph::Frame
 
 	Vars::Var<std::uint32_t> Detail::DeriveFromSetting(std::string_view a_name, const Dependency& a_setting, std::function<std::uint32_t(const void*)> a_fn)
 	{
-		// A Var holds a view of its name, so the names live for the process. Render thread, at setup.
+		// A Var holds a view of its name, so the names live for the process.
 		static std::deque<std::string> s_names;
 		const auto name = fmt::format("Derived.{}", a_name);
 		for (const auto& known : s_names)
@@ -896,7 +869,6 @@ namespace RenderGraph::Frame
 		const auto setting = IndexOfDependency(a_setting, name);
 		const auto size = a_setting.settingSize;
 		const auto& stored = s_names.emplace_back(name);
-		// Runs where the lane takes its values. It reads the setting's bytes from the snapshot being built.
 		Vars::Lane::DeriveUint(stored, setting, [fn = std::move(a_fn), setting, size, label = std::string_view(stored)](const org::services::VariableSnapshot& a_values) {
 			const auto& value = a_values.Get(org::services::Variable<Vars::Lane::SettingValue>{ setting });
 			if (value.size != size)
@@ -965,8 +937,7 @@ namespace RenderGraph::Frame
 		{
 			RequireRenderOwner("the evaluation of the declarations");
 			auto& registry = DeclarationsOf();
-			// The same values as the last evaluation, with no declaration made since: every dependency saw them already, so nothing
-			// changes. Revisions start this every frame.
+			// Revisions start this every frame. The same values and declarations change nothing.
 			const std::pair<std::uint64_t, std::size_t> values{ a_values.Serial(), a_values.Size() };
 			if (!registry.dirty && registry.evaluated == values)
 				return {};
@@ -976,13 +947,11 @@ namespace RenderGraph::Frame
 			for (const auto& weak : registry.textures) {
 				const auto texture = weak.lock();
 				const bool changed = texture->dependencies.Changed(a_values);
-				// The first version is made again on the lane, so it is born as declared.
 				const bool born = std::exchange(texture->bornPending, false);
 				if (!changed && !born)
 					continue;
 				const auto inputs = texture->dependencies.ValuesOf(&a_values, texture->name);
 				const auto extent = EvaluateTexture(*texture, inputs);
-				// A new renew count asks for a new version at the same extent.
 				const auto renewed = texture->renew ? texture->renew(inputs) : texture->renewed;
 				const bool renew = renewed != texture->renewed || born;
 				if (extent == texture->asked && !renew)
@@ -1022,20 +991,20 @@ namespace RenderGraph::Frame
 		{
 			auto& registry = DeclarationsOf();
 			std::erase_if(registry.programs, [](const auto& a_weak) { return a_weak.expired(); });
-			// The service's gating builds too: fixed programs queued after setup. DCLF's engine draw programs gate nothing.
+			// Fixed programs queued after setup gate too.
 			bool ready = Programs::Collect();
 			for (const auto& weak : registry.programs) {
 				const auto program = weak.lock();
 				CollectProgramBuilds(*program);
 				const bool changed = program->dependencies.Changed(a_values);
-				// The key function runs only here, and only for a change. For() and the adoption reuse the key.
+				// The one place the key function runs. For() and the adoption reuse the key.
 				if (changed || std::exchange(program->invalid, false)) {
 					program->wanted = program->functions.key(program->dependencies.ValuesOf(&a_values, program->name));
 					RememberKey(*program, a_values, program->wanted);
 				}
 				if (FindProgram(*program, program->wanted))
 					continue;
-				// Latest wins: a build for older values keeps running and is kept, and this one is queued behind it.
+				// A build for older values keeps running and is kept.
 				StartProgramBuild(*program, program->wanted);
 				ready = false;
 			}
@@ -1058,7 +1027,6 @@ namespace RenderGraph::Frame
 			RequireRenderOwner("the setup build of the declared programs");
 			if (ProgramsReady(a_values))
 				return;
-			// A setup wait, before any frame. The declared builds are slots of the programs queue, so its setup join waits for them.
 			Programs::JoinSetup("the setup build of the declared programs");
 			if (!ProgramsReady(a_values))
 				RenderGraph::Fatal("frame declaration", "a declared program has no build for the setup values after the setup wait");
@@ -1087,7 +1055,7 @@ namespace RenderGraph::Frame
 		void NoteBegin()
 		{
 			auto& registry = DeclarationsOf();
-			// The programs follow the adopted values. Their builds were done before the revision that carries them started.
+			// Their builds were done before the revision that carries these values started.
 			const auto& adopted = Vars::Lane::Adopted();
 			if (!adopted)
 				return;
@@ -1095,21 +1063,19 @@ namespace RenderGraph::Frame
 			for (const auto& weak : registry.programs)
 				if (const auto program = weak.lock(); program && program->adoptedValues.get() != adopted.get()) {
 					program->adoptedValues = adopted;
-					// A program declared after the adopted revision started may have no build of its values yet. It keeps the last.
+					// A program declared after the adopted revision started may have no build yet, and keeps the last.
 					auto key = KeyAt(*program, inputs);
 					if (const auto* found = FindProgram(*program, key)) {
 						program->adopted = *found;
 						program->adoptedKey = Detail::ProgramKeyAt{ program->dependencies.SerialsIn(*DeclaredSnapshotOf(adopted.get())), std::move(key) };
 					}
 				}
-			// A registration is the frame's once the adopted values give its key: the revision that carried them waited for its builds.
-			// The key is asked only of values as new as the registration's. Older ones cannot give it, and their programs may never have
-			// been built for the key function's state now: a program declared after them, or a plan that skips a file that did not build.
-			// Copied, since an adopted call may declare.
+			// A registration is the frame's once the adopted values give its key. Only values as new as the registration's are asked: the
+			// programs of older ones may never have been built for the state the key function reads now. Copied, since an adopted call may declare.
 			const auto clients = registry.clients;
 			for (const auto& weak : clients) {
 				const auto client = weak.lock();
-				// Nothing can run a registration again once its last build and schedule are gone, so its state goes too.
+				// Nothing can run a registration again once its last build and schedule are gone.
 				if (client)
 					std::erase_if(client->states, [](const Detail::RegistrationState& a_state) { return a_state.registration.expired(); });
 				if (!client || !client->adoptPending || !client->registered || adopted->Serial() < client->registeredSerial)
@@ -1118,7 +1084,7 @@ namespace RenderGraph::Frame
 				if (!key || !client->functions.equal(key.get(), client->key.get()))
 					continue;
 				client->adoptPending = false;
-				// The newest registration is the registered key's.
+				// The newest registration has the registered key.
 				if (!client->states.empty())
 					client->adoptedState = client->states.back().state;
 				if (client->functions.adopted)
@@ -1131,7 +1097,7 @@ namespace RenderGraph::Frame
 	{
 		const Frame::AdoptedRevision& Adopted()
 		{
-			// What it answers changes at the render thread's adoption. A pass recorded on a late recording worker reads its run instead.
+			// A pass recorded on a late recording worker reads its run instead.
 			if (org::runtime::OnLateRecordingWorker()) [[unlikely]]
 				org::runtime::NoteOnLateRecordingWorker("Revision::Adopted()");
 			static const Frame::AdoptedRevision s_adopted;
