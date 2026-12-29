@@ -21,8 +21,11 @@
 
 #include <intrin.h>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
+#include <span>
 #include <string>
 
 namespace DCLF::Features::MenuViews
@@ -30,7 +33,23 @@ namespace DCLF::Features::MenuViews
 	namespace
 	{
 		/**
-		 * @brief UI3DSceneManager::Render (SE 51855, AE 52727). CS draws it; the engine's function is not entered.
+		 * @brief The plugin whose call of an engine function led to the calling detour, or null when the game's own code did: the code
+		 * that called into the game's innermost frames.
+		 */
+		const void* PluginBehindEngineCall()
+		{
+			namespace Tripwire = RenderGraph::Engine::Tripwire;
+			std::array<void*, 32> frames{};
+			const std::span stack(frames.data(), ::RtlCaptureStackBackTrace(0, static_cast<DWORD>(frames.size()), frames.data(), nullptr));
+			const auto engine = std::ranges::find_if_not(stack, &Tripwire::IsOwnCode);
+			const auto caller = std::find_if_not(engine, stack.end(), &Tripwire::IsGameCode);
+			return caller == stack.end() || Tripwire::IsOwnCode(*caller) ? nullptr : *caller;
+		}
+
+		/**
+		 * @brief UI3DSceneManager::Render (SE 51855, AE 52727). CS draws it; the engine's function is not entered. The menus' calls come
+		 * from the UI stage, on the thread that renders. A plugin's call from the game thread (Inventory3DManager::Render for an item
+		 * preview of its own) has no place in the frame, which another thread may be drawing, so it draws nothing.
 		 */
 		struct Menu3DRender
 		{
@@ -39,6 +58,14 @@ namespace DCLF::Features::MenuViews
 				NativeHooks::Fired<Menu3DRender>();
 				if (!RenderGraph::Engine::Scaleform::BeginMenuScene())
 					return 0;
+				if (!::FrameAnchors::IsRenderOwner()) {
+					static std::atomic_flag s_logged;
+					if (const void* const plugin = PluginBehindEngineCall())
+						RenderGraph::Engine::Tripwire::PluginGaps::Note(plugin, "UI3DSceneManager", "Render", "off the render thread, so the 3D scene is not drawn");
+					else if (!s_logged.test_and_set())
+						logger::warn("[DCLF] menu scenes: a menu's 3D scene was asked for off the render thread; it is not drawn");
+					return 0;
+				}
 				return a_manager ? Scenes::Native::Render(a_manager, a_scheme, a_camera, a_arg4) : 0;
 			}
 			static inline REL::Relocation<decltype(thunk)> func;

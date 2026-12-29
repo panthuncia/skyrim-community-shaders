@@ -6154,7 +6154,7 @@
     "ui.constraint.title": "Setting Constrained",
     "ui.copy": "Copy",
     "ui.copy_address_tooltip": "Copy {name} Address to Clipboard",
-    "ui.crash.nvidia_present": "The cause is not known. If Skyrim closed here, these are worth trying, one at a time:\n- If the game folder has a dxgi.dll (ReShade and similar tools add one), rename it.\n- Turn off overlays, such as those of Steam, Discord and RivaTuner.\n- In the NVIDIA Control Panel, set \"Vulkan/OpenGL present method\" to \"Prefer native\".",
+    "ui.crash.nvidia_present": "Crashes like this were seen with ReShade in the game folder while the Steam overlay was on. If Skyrim closed here, these are worth trying, one at a time:\n- If the game folder has a dxgi.dll (ReShade and similar tools add one), rename it.\n- Turn off overlays, such as those of Steam, Discord and RivaTuner.\n- In the NVIDIA Control Panel, set \"Vulkan/OpenGL present method\" to \"Prefer native\".\n- Use DirectX 12: in Data\\Shaders\\Features\\GraphicsAPI.ini, remove the semicolon before \"Mode = d3d12\".",
     "ui.dll_table.name": "DLL Name",
     "ui.dll_table.version": "Version",
     "ui.dont_ask_again": "Don't ask me again",

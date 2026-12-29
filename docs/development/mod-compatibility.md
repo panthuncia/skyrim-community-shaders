@@ -125,6 +125,10 @@ A hook on a **call** that `RenderPlayerView` makes still runs. CS calls the call
 - A plugin that calls the engine's `LocalMapRenderer::Render`, or submits a local map scene as a minimap does, gets its map in `kLOCAL_MAP` in a later
   frame, not when the call returns (`MenuViews/PluginMapScenes.h`). Any other scene that a plugin submits is not drawn, and the log names the plugin
   (`[ORG] scene views: ... fell through to the engine`).
+- `Inventory3DManager::Render` and `UI3DSceneManager::Render` draw only on the thread that renders, inside a menu's `PostDisplay`. A plugin that
+  calls them from the game thread, as from a hook at `Renderer::End` to capture an item preview, gets nothing drawn: the render thread may be drawing
+  a frame then, and the back buffer cannot be read back in the same frame. The log names the plugin
+  (`UI3DSceneManager::Render: off the render thread`).
 
 **Where CS hooks matters too.** .NET Script Framework overwrites `Main::Update`'s first call with a jump, whether a script uses it or not. A CS hook
 on that call would find no call there, so CS detours the function it calls (SE 68163, AE 69510) instead. `Main::Update` is its only caller, so the
@@ -268,3 +272,7 @@ Look here before you hunt one of these. They happen without CS too.
   `TESObjectREFR::InitItemImpl` reads through a null player base. The crash log lists 0 plugins. Answer No, or install the master.
 - **Cloaks and hair blow further at a low update rate.** HDT-SMP's wind depends on the length of its step. The game shows the same when it is limited
   to that rate.
+- **ReShade as `dxgi.dll` with the Steam overlay, Vulkan mode, NVIDIA.** The game can close with an access violation in `nvwgf2umx.dll` or
+  `D3D12Core.dll` within a second of the first present. NVIDIA's driver presents Vulkan through a D3D12 swap chain of its own, on its own thread, and
+  both programs hook D3D12 and DXGI there. No CS code is on that stack, but only the Vulkan mode presents this way. Which hook breaks it is not known.
+  Rename ReShade's `dxgi.dll`, turn the overlay off, or use DirectX 12 (`CrashDump.cpp`, `LogPresentAdvice`).
