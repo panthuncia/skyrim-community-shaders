@@ -9,25 +9,6 @@
 
 namespace RenderGraph::Frame::Revision
 {
-	namespace detail
-	{
-		std::vector<const org::IVersionedResource*> ChangedSlots(const PreparedRevision& a_revision, std::vector<std::shared_ptr<org::VersionedBuffer>>& a_held)
-		{
-			std::vector<const org::IVersionedResource*> slots;
-			for (const auto& version : a_revision.versions)
-				slots.push_back(version.slot.get());
-			for (const auto& texture : a_revision.published)
-				slots.push_back(texture.get());
-			if (a_revision.buffers)
-				for (const auto& entry : a_revision.buffers->buffers)
-					if (auto buffer = entry.buffer.lock()) {
-						slots.push_back(buffer.get());
-						a_held.push_back(std::move(buffer));
-					}
-			return slots;
-		}
-	}
-
 	namespace
 	{
 		/**
@@ -164,52 +145,19 @@ namespace RenderGraph::Frame::Revision
 			static auto& lane = MakeLane({ "CS frame revision", Executor::Preparation, org::async::TaskDispatch::Controlled }, [] { DrainRevisionLane(); });
 			return lane;
 		}
-	}
 
-	namespace detail
-	{
-		/** @brief Misses before a new input are not starvation. */
-		void NoteNewInput(Coordinator& a_coordinator)
+		void AddPlan(PreparedRevision& a_job, std::shared_ptr<const GraphResources::PreparePlan> a_plan, GraphResources::Resource& a_twin, const Extent& a_to,
+			std::uint64_t a_renew)
 		{
-			a_coordinator.revisionWatch.NoteInput();
-			if (a_coordinator.source)
-				a_coordinator.source->watch.NoteInput();
+			a_job.plans.push_back(std::move(a_plan));
+			a_job.twins.push_back(&a_twin);
+			a_job.alive.push_back(a_twin.Alive());
+			a_job.names.push_back(a_twin.Name());
+			a_job.from.push_back(a_twin.CurrentExtent());
+			a_job.to.push_back(a_to);
+			a_job.renews.push_back(a_renew);
 		}
 
-		/** @brief a_renew asks for a new version even at the current extent. */
-		void OnExtent(GraphResources::Resource& a_twin, const Extent& a_extent, bool a_renew)
-		{
-			auto& coordinator = GetCoordinator();
-			++coordinator.extentSerial;
-			NoteNewInput(coordinator);
-			// Another shape class is a declaration error.
-			if (const auto why = a_twin.WhyNotPreparable(a_extent))
-				RenderGraph::Fatal("frame revision", fmt::format("{} has no version at {}: {}", a_twin.Name(), ExtentText(a_extent), *why));
-			const auto frame = FrameClock::BeginFrame();
-			auto& input = coordinator.extents[&a_twin];
-			const bool standing = input.twin == &a_twin && !input.alive.expired();
-			// A renew that no revision served yet stands through a later extent.
-			const std::uint64_t renew = a_renew ? ++coordinator.renewSerial : (standing ? input.renew : 0);
-			input = { a_twin.Alive(), &a_twin, a_extent, standing ? input.frame : frame, renew };
-		}
-
-		/** @brief Latest wins. A buffer born Zero is uploaded as zeros, so its version is ready only once they are written. */
-		void OnBufferElements(Coordinator& a_coordinator, GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero,
-			std::uint64_t a_frame)
-		{
-			const auto& slot = a_buffer.BufferVersions();
-			if (!slot)
-				RenderGraph::Fatal("frame revision", fmt::format("{} has a new element count but no versions", a_buffer.Name()));
-			auto zeros = a_zero ? std::make_shared<std::vector<std::byte>>(static_cast<std::size_t>(a_elements) * a_buffer.Stride()) : nullptr;
-			const std::lock_guard lock(a_coordinator.bufferMutex);
-			if (a_coordinator.bufferRequests.empty())
-				a_coordinator.bufferFirstInput = a_frame;
-			a_coordinator.bufferRequests[slot->Key()] = { slot, a_elements, std::move(zeros), nullptr, a_buffer.Alive(), &a_buffer };
-		}
-	}
-
-	namespace
-	{
 		/** @brief Makes a_job the revision that adopts a frame placement: a new version of each texture it moves, and builds of each epoch it
 		*  changes. */
 		void PlanLayout(PreparedRevision& a_job, org::GraphHost& a_host, std::shared_ptr<const org::FramePlacementVersion> a_layout)
@@ -225,13 +173,7 @@ namespace RenderGraph::Frame::Revision
 						logger::info("[ORG] frame placement {}: {} has no twin that could make its version at its place", a_layout->Id(), changed.name);
 					continue;
 				}
-				a_job.plans.push_back(std::move(plan));
-				a_job.twins.push_back(twin);
-				a_job.alive.push_back(twin->Alive());
-				a_job.names.push_back(twin->Name());
-				a_job.from.push_back(extent);
-				a_job.to.push_back(extent);
-				a_job.renews.push_back(0);
+				AddPlan(a_job, std::move(plan), *twin, extent, 0);
 			}
 			a_job.reshapeEpochs = a_host.BuildForPlacement(a_layout, fmt::format("frame placement {}", a_layout->Id()));
 			logger::info("[ORG] frame placement {}: a frame revision makes {} textures at their new places and builds the graphs of epochs [{}] for it{}",
@@ -281,6 +223,61 @@ namespace RenderGraph::Frame::Revision
 
 	namespace detail
 	{
+		std::vector<const org::IVersionedResource*> ChangedSlots(const PreparedRevision& a_revision, std::vector<std::shared_ptr<org::VersionedBuffer>>& a_held)
+		{
+			std::vector<const org::IVersionedResource*> slots;
+			for (const auto& version : a_revision.versions)
+				slots.push_back(version.slot.get());
+			for (const auto& texture : a_revision.published)
+				slots.push_back(texture.get());
+			if (a_revision.buffers)
+				for (const auto& entry : a_revision.buffers->buffers)
+					if (auto buffer = entry.buffer.lock()) {
+						slots.push_back(buffer.get());
+						a_held.push_back(std::move(buffer));
+					}
+			return slots;
+		}
+
+		/** @brief Misses before a new input are not starvation. */
+		void NoteNewInput(Coordinator& a_coordinator)
+		{
+			a_coordinator.revisionWatch.NoteInput();
+			if (a_coordinator.source)
+				a_coordinator.source->watch.NoteInput();
+		}
+
+		/** @brief a_renew asks for a new version even at the current extent. */
+		void OnExtent(GraphResources::Resource& a_twin, const Extent& a_extent, bool a_renew)
+		{
+			auto& coordinator = GetCoordinator();
+			++coordinator.extentSerial;
+			NoteNewInput(coordinator);
+			// Another shape class is a declaration error.
+			if (const auto why = a_twin.WhyNotPreparable(a_extent))
+				RenderGraph::Fatal("frame revision", fmt::format("{} has no version at {}: {}", a_twin.Name(), ExtentText(a_extent), *why));
+			const auto frame = FrameClock::BeginFrame();
+			auto& input = coordinator.extents[&a_twin];
+			const bool standing = input.twin == &a_twin && !input.alive.expired();
+			// A renew that no revision served yet stands through a later extent.
+			const std::uint64_t renew = a_renew ? ++coordinator.renewSerial : (standing ? input.renew : 0);
+			input = { a_twin.Alive(), &a_twin, a_extent, standing ? input.frame : frame, renew };
+		}
+
+		/** @brief Latest wins. A buffer born Zero is uploaded as zeros, so its version is ready only once they are written. */
+		void OnBufferElements(Coordinator& a_coordinator, GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero,
+			std::uint64_t a_frame)
+		{
+			const auto& slot = a_buffer.BufferVersions();
+			if (!slot)
+				RenderGraph::Fatal("frame revision", fmt::format("{} has a new element count but no versions", a_buffer.Name()));
+			auto zeros = a_zero ? std::make_shared<std::vector<std::byte>>(static_cast<std::size_t>(a_elements) * a_buffer.Stride()) : nullptr;
+			const std::lock_guard lock(a_coordinator.bufferMutex);
+			if (a_coordinator.bufferRequests.empty())
+				a_coordinator.bufferFirstInput = a_frame;
+			a_coordinator.bufferRequests[slot->Key()] = { slot, a_elements, std::move(zeros), nullptr, a_buffer.Alive(), &a_buffer };
+		}
+
 		/**
 		* @brief How long the world draws before its first layout is adopted. Nothing tells that every graph the world runs has reported its use,
 		* since some never run. Any value draws the same picture: too short costs one more revision, too long saves the memory later.
@@ -354,13 +351,7 @@ namespace RenderGraph::Frame::Revision
 					if (!plan)
 						RenderGraph::Fatal("frame revision", fmt::format("{} has no version at {}: {}", twin->Name(), ExtentText(input.extent),
 																 twin->WhyNotPreparable(input.extent).value_or("the plan could not be made")));
-					job->plans.push_back(std::move(plan));
-					job->twins.push_back(twin);
-					job->alive.push_back(input.alive);
-					job->names.push_back(twin->Name());
-					job->from.push_back(twin->CurrentExtent());
-					job->to.push_back(input.extent);
-					job->renews.push_back(input.renew);
+					AddPlan(*job, std::move(plan), *twin, input.extent, input.renew);
 					job->firstInput = (std::min)(job->firstInput, input.frame);
 					++it;
 				}

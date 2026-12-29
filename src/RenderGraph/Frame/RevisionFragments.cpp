@@ -12,35 +12,7 @@ namespace RenderGraph::Frame::Revision
 		{
 			return a_coordinator.source && std::ranges::contains(a_coordinator.source->source.segments, a_segment);
 		}
-	}
 
-	namespace detail
-	{
-		/** @brief For an epoch that is not a CS stage. */
-		std::string EpochText(std::uint32_t a_epoch)
-		{
-			using Segment = RenderGraphRuntime::Segment;
-			const auto& coordinator = GetCoordinator();
-			for (std::uint32_t s = 0; s < static_cast<std::uint32_t>(Segment::Count); ++s)
-				if (RenderGraphRuntime::EpochOf(static_cast<Segment>(s)) == a_epoch)
-					return IsSourceSegment(coordinator, s) ? fmt::format("{} epoch {} (segment {})", coordinator.source->source.name, a_epoch, s) :
-					                                         fmt::format("epoch {} (segment {})", a_epoch, s);
-			return fmt::format("epoch {}", a_epoch);
-		}
-
-		/** @brief A revision with one of the source's epochs in its closure has the source as a member. */
-		void NoteSourceMember(const Coordinator& a_coordinator, PreparedRevision& a_revision)
-		{
-			if (!a_coordinator.source)
-				return;
-			for (const auto segment : a_coordinator.source->source.segments)
-				if (std::ranges::contains(a_revision.others, RenderGraphRuntime::EpochOf(static_cast<RenderGraphRuntime::Segment>(segment))))
-					a_revision.sourceMember = true;
-		}
-	}
-
-	namespace
-	{
 		/** @brief Fragments with builds, reshapes and staged builds exist only while the graph runs. a_what names the caller. */
 		org::GraphHost& RequireHost(std::string_view a_what)
 		{
@@ -49,21 +21,7 @@ namespace RenderGraph::Frame::Revision
 				RenderGraph::Fatal("frame revision", fmt::format("{}: the graph host is gone", a_what));
 			return *host;
 		}
-	}
 
-	namespace detail
-	{
-		RenderGraph::BuildManager& RequireBuilds(std::string_view a_what)
-		{
-			auto* manager = RenderGraphRuntime::Get().Builds();
-			if (!manager)
-				RenderGraph::Fatal("frame revision", fmt::format("{}: the build manager is gone", a_what));
-			return *manager;
-		}
-	}
-
-	namespace
-	{
 		/** @brief Hands a fragment that is not adopted back to its source. */
 		void DropFragment(Coordinator& a_coordinator, Fragment a_fragment, FragmentDrop a_why, std::string_view a_text,
 			std::span<const std::uint32_t> a_epochs = {})
@@ -75,10 +33,7 @@ namespace RenderGraph::Frame::Revision
 			}
 			a_coordinator.source->source.drop(a_fragment.value, a_why, a_text, a_epochs);
 		}
-	}
 
-	namespace
-	{
 		/** @brief Hands a_fragment to the source's stale path when its stamp is no longer the source's. Returns whether it did. */
 		bool HandStale(const FragmentSource& a_source, std::optional<Fragment>& a_fragment)
 		{
@@ -90,38 +45,7 @@ namespace RenderGraph::Frame::Revision
 				a_source.stale(std::move(stale));
 			return true;
 		}
-	}
 
-	namespace detail
-	{
-		/** @brief Holds a fragment recorded against the revision in preparation for its adoption. Any other is returned, to be adopted alone
-		*  or dropped. */
-		std::optional<Fragment> TakePosted(Coordinator& a_coordinator, std::optional<Fragment> a_fragment)
-		{
-			auto& state = *a_coordinator.source;
-			auto fragment = std::move(a_fragment);
-			if (!fragment || HandStale(state.source, fragment))
-				return std::nullopt;
-			if (state.source.taken)
-				state.source.taken(fragment->value);
-			const auto* preparing = a_coordinator.preparing.get();
-			const bool member = preparing && preparing->sourceMember;
-			if (fragment->frameVersions == kAnyFrameVersions || !member || fragment->frameVersions != preparing->serial) {
-				// It is on other versions while a revision waits for this source.
-				if (fragment->frameVersions != kAnyFrameVersions && member)
-					state.watch.NoteMiss(fmt::format("fragment {} names the versions of revision {}, and revision {} waits", fragment->serial,
-						fragment->frameVersions, preparing->serial));
-				return fragment;
-			}
-			if (state.held)
-				DropFragment(a_coordinator, std::move(*state.held), FragmentDrop::Superseded, "a newer fragment was recorded for the same revision");
-			state.held = std::move(fragment);
-			return std::nullopt;
-		}
-	}
-
-	namespace
-	{
 		/**
 		* @brief Whether every build the fragment was recorded on is attached or staged. a_staged gets the staged ones, which attach with it. An
 		* outdated staged build (GraphHost::StagedOutdated) goes to a_outdated, and its replacement is still to come.
@@ -154,25 +78,7 @@ namespace RenderGraph::Frame::Revision
 			}
 			return true;
 		}
-	}
 
-	namespace detail
-	{
-		/** @brief The epochs whose graphs declare a slot that gets a new slice count. */
-		std::vector<std::uint32_t> ReshapeClosure(const PreparedRevision& a_revision)
-		{
-			if (a_revision.reshapes.empty())
-				return {};
-			auto* host = &RequireHost("a revision's reshapes");
-			std::vector<const org::IVersionedResource*> slots;
-			for (const auto& [slot, slices] : a_revision.reshapes)
-				slots.push_back(slot.get());
-			return host->EpochsDeclaring(slots);
-		}
-	}
-
-	namespace
-	{
 		/** @brief Whether the fragment would attach a staged build made for a_revision's slice counts or layout, which attaches only with
 		*  that revision. */
 		bool TouchesReshape(const PreparedRevision& a_revision, const Fragment& a_fragment)
@@ -190,6 +96,73 @@ namespace RenderGraph::Frame::Revision
 
 	namespace detail
 	{
+		/** @brief For an epoch that is not a CS stage. */
+		std::string EpochText(std::uint32_t a_epoch)
+		{
+			using Segment = RenderGraphRuntime::Segment;
+			const auto& coordinator = GetCoordinator();
+			for (std::uint32_t s = 0; s < static_cast<std::uint32_t>(Segment::Count); ++s)
+				if (RenderGraphRuntime::EpochOf(static_cast<Segment>(s)) == a_epoch)
+					return IsSourceSegment(coordinator, s) ? fmt::format("{} epoch {} (segment {})", coordinator.source->source.name, a_epoch, s) :
+					                                         fmt::format("epoch {} (segment {})", a_epoch, s);
+			return fmt::format("epoch {}", a_epoch);
+		}
+
+		/** @brief A revision with one of the source's epochs in its closure has the source as a member. */
+		void NoteSourceMember(const Coordinator& a_coordinator, PreparedRevision& a_revision)
+		{
+			if (!a_coordinator.source)
+				return;
+			for (const auto segment : a_coordinator.source->source.segments)
+				if (std::ranges::contains(a_revision.others, RenderGraphRuntime::EpochOf(static_cast<RenderGraphRuntime::Segment>(segment))))
+					a_revision.sourceMember = true;
+		}
+
+		RenderGraph::BuildManager& RequireBuilds(std::string_view a_what)
+		{
+			auto* manager = RenderGraphRuntime::Get().Builds();
+			if (!manager)
+				RenderGraph::Fatal("frame revision", fmt::format("{}: the build manager is gone", a_what));
+			return *manager;
+		}
+
+		/** @brief Holds a fragment recorded against the revision in preparation for its adoption. Any other is returned, to be adopted alone
+		*  or dropped. */
+		std::optional<Fragment> TakePosted(Coordinator& a_coordinator, std::optional<Fragment> a_fragment)
+		{
+			auto& state = *a_coordinator.source;
+			auto fragment = std::move(a_fragment);
+			if (!fragment || HandStale(state.source, fragment))
+				return std::nullopt;
+			if (state.source.taken)
+				state.source.taken(fragment->value);
+			const auto* preparing = a_coordinator.preparing.get();
+			const bool member = preparing && preparing->sourceMember;
+			if (fragment->frameVersions == kAnyFrameVersions || !member || fragment->frameVersions != preparing->serial) {
+				// It is on other versions while a revision waits for this source.
+				if (fragment->frameVersions != kAnyFrameVersions && member)
+					state.watch.NoteMiss(fmt::format("fragment {} names the versions of revision {}, and revision {} waits", fragment->serial,
+						fragment->frameVersions, preparing->serial));
+				return fragment;
+			}
+			if (state.held)
+				DropFragment(a_coordinator, std::move(*state.held), FragmentDrop::Superseded, "a newer fragment was recorded for the same revision");
+			state.held = std::move(fragment);
+			return std::nullopt;
+		}
+
+		/** @brief The epochs whose graphs declare a slot that gets a new slice count. */
+		std::vector<std::uint32_t> ReshapeClosure(const PreparedRevision& a_revision)
+		{
+			if (a_revision.reshapes.empty())
+				return {};
+			auto* host = &RequireHost("a revision's reshapes");
+			std::vector<const org::IVersionedResource*> slots;
+			for (const auto& [slot, slices] : a_revision.reshapes)
+				slots.push_back(slot.get());
+			return host->EpochsDeclaring(slots);
+		}
+
 		/** @brief Whether the fragment is on the staged builds of a_revision's reshape epochs, where one is staged. */
 		bool FragmentOnReshapeBuilds(const PreparedRevision& a_revision, const Fragment& a_fragment)
 		{
