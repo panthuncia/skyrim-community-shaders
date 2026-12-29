@@ -279,8 +279,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			for (const auto& view : *a_commit.shadowViews) {
 				if (!view.sunView || view.casterClass || view.focus || !view.hasViewProj || view.targetIndex != 0)
 					continue;
-				// An orthographic view's depth grows along its light.
-				a_out = { view.viewProj[2], view.viewProj[6], view.viewProj[10] };
+				// The matrix is stored by rows. An orthographic view's depth, its third row, grows along its light.
+				a_out = { view.viewProj[8], view.viewProj[9], view.viewProj[10] };
 				const float length = std::sqrt(a_out[0] * a_out[0] + a_out[1] * a_out[1] + a_out[2] * a_out[2]);
 				return length > 0.0f && std::isfinite(length);
 			}
