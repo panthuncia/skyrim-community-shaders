@@ -96,8 +96,7 @@ namespace ViewMedium
 		float3 luminance = medium.luminance;
 #if defined(PHYSICAL_SKY) && defined(MEDIUM_COMPOSITE)
 		if (SharedData::physSkyData.lightningColorIntensity.w > 0.0) {
-			const float2 uv = FrameBuffer::GetDynamicResolutionAdjustedScreenPosition(screenUV);
-			const float4 channel = PhysSky::TexLightningChannels.SampleLevel(samplerState, uv, 0);
+			const float4 channel = PhysSky::TexLightningChannels.SampleLevel(samplerState, FrameBuffer::GetDynamicResolutionAdjustedScreenPosition(screenUV), 0);
 			const float distance = channel.a * 1000.0 / GAME_UNIT_TO_M;
 			if (distance > 0.0 && (fullCloudRay || distance < length(position)))
 				luminance += channel.rgb * SampleHeightMedium(normalize(position) * distance, screenUV, samplerState).transmittance;

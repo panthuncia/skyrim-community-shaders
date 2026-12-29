@@ -91,16 +91,6 @@ namespace LandscapeSeams
 	}
 #endif
 
-#if !defined(DCLF_BINDLESS_DRAW)
-	Texture2D<float4> Color0 : register(t119);
-	Texture2D<float4> Normal0 : register(t120);
-	Texture2D<float4> Rmaos0 : register(t121);
-
-	Texture2D<float4> Color1 : register(t122);
-	Texture2D<float4> Normal1 : register(t123);
-	Texture2D<float4> Rmaos1 : register(t124);
-#endif
-
 	static QuadData Data;
 	static float2 ExtraWeights = 0;
 
@@ -208,9 +198,7 @@ namespace LandscapeSeams
 		LANDSCAPE_SEAMS_BLEND_EXTRA(0, LandscapeSeams::Borrowed(0, 0), LandscapeSeams::Borrowed(0, 1), LandscapeSeams::Borrowed(0, 2), LandscapeSeams::ExtraWeights.x) \
 		LANDSCAPE_SEAMS_BLEND_EXTRA(1, LandscapeSeams::Borrowed(1, 0), LandscapeSeams::Borrowed(1, 1), LandscapeSeams::Borrowed(1, 2), LandscapeSeams::ExtraWeights.y)
 #else
-#	define LANDSCAPE_SEAMS_BLEND_EXTRAS                                                                                                        \
-		LANDSCAPE_SEAMS_BLEND_EXTRA(0, LandscapeSeams::Color0, LandscapeSeams::Normal0, LandscapeSeams::Rmaos0, LandscapeSeams::ExtraWeights.x) \
-		LANDSCAPE_SEAMS_BLEND_EXTRA(1, LandscapeSeams::Color1, LandscapeSeams::Normal1, LandscapeSeams::Rmaos1, LandscapeSeams::ExtraWeights.y)
+#	define LANDSCAPE_SEAMS_BLEND_EXTRAS
 #endif
 
 #endif
