@@ -1030,6 +1030,8 @@ namespace SceneRenderer
 		/** @brief The rows a_buffer's version lacks, as scatter pieces. a_overrides are sorted, disjoint ranges sent instead of the rows there. */
 		template <class T>
 		void Gather(const Job& a_job, FrameValueBuffer a_buffer, const KeptWholeArray<T>& a_rows, std::span<const org::StreamingUploadRange> a_overrides = {});
+		/** @brief Queues gatherRanges as a buffer's scatter pieces. */
+		void QueueGathered(const Job& a_job, std::size_t a_buffer, Sent& a_sent, std::uint64_t a_contentEpoch);
 		std::uint64_t gathered = 0;  // chain: buffers, by bit
 		/** @brief Copies the pieces into the staging and makes the sends pending. False, writing nothing, when they do not fit. */
 		bool WriteScatter(const Job& a_job);
@@ -1056,6 +1058,16 @@ namespace SceneRenderer
 		static void BeginSampledBuild(KeptWholeArray<T>& a_rows)
 		{
 			a_rows.BeginBuild(a_rows.ContentEpoch());
+		}
+		/** @brief The new rows are zeroed and marked. */
+		template <class T>
+		static void GrowTo(KeptWholeArray<T>& a_rows, std::size_t a_count)
+		{
+			if (a_rows.Size() >= a_count)
+				return;
+			const std::size_t first = a_rows.Size();
+			a_rows.Mutable().resize(a_count, T{});
+			a_rows.MarkRange(first, a_count - first);
 		}
 	};
 

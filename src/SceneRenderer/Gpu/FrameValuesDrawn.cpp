@@ -20,17 +20,6 @@ namespace SceneRenderer
 			});
 		}
 
-		/** @brief The new rows are zeroed and marked. */
-		template <class T>
-		void GrowTo(KeptWholeArray<T>& a_rows, std::size_t a_count)
-		{
-			if (a_rows.Size() >= a_count)
-				return;
-			const std::size_t first = a_rows.Size();
-			a_rows.Mutable().resize(a_count, T{});
-			a_rows.MarkRange(first, a_count - first);
-		}
-
 		template <class T>
 		void CopyRuns(KeptWholeArray<T>& a_rows, const std::vector<std::pair<std::uint32_t, std::uint32_t>>& a_runs, const Blend::PlainBuffer<T>& a_data)
 		{

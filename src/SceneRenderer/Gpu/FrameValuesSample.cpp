@@ -277,19 +277,10 @@ namespace SceneRenderer
 		TracyCZoneN(sBegin, "CS.DCLF.FV.S.BeginBuild", true);
 		BeginSampledBuild(rows);
 		BeginSampledBuild(palettes);
+		GrowTo(rows, work.slots);
+		GrowTo(palettes, 2ull * work.boneCapacity);  // current and previous
 		auto& out = rows.Mutable();
-		if (out.size() < work.slots) {
-			const std::size_t first = out.size();
-			out.resize(work.slots, BindlessPlacement{});
-			rows.MarkRange(first, work.slots - first);
-		}
-		// Current and previous.
 		auto& paletteOut = palettes.Mutable();
-		if (const std::size_t paletteRows = 2ull * work.boneCapacity; paletteOut.size() < paletteRows) {
-			const std::size_t first = paletteOut.size();
-			paletteOut.resize(paletteRows, PaletteRow{});
-			palettes.MarkRange(first, paletteRows - first);
-		}
 		if (rowPrevious.size() < out.size())
 			rowPrevious.resize(out.size(), kKeepPrevious);
 		if (rowClock.size() < out.size())
@@ -496,25 +487,20 @@ namespace SceneRenderer
 		DCLF_ZONE("CS.DCLF.FrameValues.ForwardRows");
 		if (target->rows.size() < a_out.size())
 			target->rows.resize(a_out.size());
-		const BindlessPlacement* source = a_out.data();
-		const std::size_t sourceRows = a_out.size();
-		Direct::ForwardSortRow* sortRows = target->rows.data();
-		for (const Direct::ViewType type : { Direct::ViewType::Forward, Direct::ViewType::Refraction })
-			for (const auto& batch : set->List(type)) {
-				const auto* objects = batch.object;
+		const auto store = [&](Direct::ViewType a_type, bool a_forwardLanes) {
+			for (const auto& batch : set->List(a_type))
 				for (std::uint32_t lane = 0; lane < batch.count; ++lane)
-					if (const std::uint32_t object = objects[lane]; object < sourceRows)
-						sortRows[object] = Direct::ForwardSortRowOf(source[object]);
-			}
+					if (const std::uint32_t object = batch.object[lane];
+						object < a_out.size() && (!a_forwardLanes || !batch.flags || (batch.flags[lane] & Direct::kLaneForward)))
+						target->rows[object] = Direct::ForwardSortRowOf(a_out[object]);
+		};
+		store(Direct::ViewType::Forward, false);
+		store(Direct::ViewType::Refraction, false);
 		// First person lists its forward part among its other lanes.
 		for (std::uint32_t v = 0; v < Extensions::ViewSetCount(); ++v) {
 			const auto view = Api::ViewSetAt(v);
-			if (!Extensions::ViewEntryOf(view).shape.forwardPart)
-				continue;
-			for (const auto& batch : set->List(Direct::ViewTypeOfSet(view)))
-				for (std::uint32_t lane = 0; lane < batch.count; ++lane)
-					if (const std::uint32_t object = batch.object[lane]; (!batch.flags || (batch.flags[lane] & Direct::kLaneForward)) && object < sourceRows)
-						sortRows[object] = Direct::ForwardSortRowOf(source[object]);
+			if (Extensions::ViewEntryOf(view).shape.forwardPart)
+				store(Direct::ViewTypeOfSet(view), true);
 		}
 		target->filled.store(true, std::memory_order_release);
 	}
@@ -660,24 +646,20 @@ namespace SceneRenderer
 			const auto mode = claim.continued ? kDrawnPrevious : kSampledPrevious;
 			// The first-person skeleton steps with the main passes and blends in the first-person camera's space.
 			constexpr std::uint8_t clock = kMainClock | kFirstPersonRow;
-			const RowTurn turn(sample.turn, sample.boneOffset, sample.boneRows), layerTurn(sample.turn, 0, 0);
+			const auto write = [&](std::uint32_t a_slot, const BindlessPlacement& a_row, const RowTurn& a_turn) {
+				if (claim.own && std::memcmp(&out[a_slot], &a_row, sizeof(a_row)) == 0 && a_out.rowTurn[a_slot] == a_turn)
+					return;
+				a_out.rowTurn[a_slot] = a_turn;
+				out[a_slot] = a_row;
+				a_out.rowPrevious[a_slot] = mode;
+				a_out.rowClock[a_slot] = clock;
+				rows.Mark(a_slot);
+				++a_marked;
+			};
 			// A new owner's row is staged even when equal, so the drawn rows start anew.
-			if (!claim.own || std::memcmp(&out[sample.slot], &row, sizeof(row)) != 0 || a_out.rowTurn[sample.slot] != turn) {
-				a_out.rowTurn[sample.slot] = turn;
-				out[sample.slot] = row;
-				a_out.rowPrevious[sample.slot] = mode;
-				a_out.rowClock[sample.slot] = clock;
-				rows.Mark(sample.slot);
-				++a_marked;
-			}
-			if (hasLayer && (!claim.own || std::memcmp(&out[sample.layerSlot], &layer, sizeof(layer)) != 0 || a_out.rowTurn[sample.layerSlot] != layerTurn)) {
-				a_out.rowTurn[sample.layerSlot] = layerTurn;
-				out[sample.layerSlot] = layer;
-				a_out.rowPrevious[sample.layerSlot] = mode;
-				a_out.rowClock[sample.layerSlot] = clock;
-				rows.Mark(sample.layerSlot);
-				++a_marked;
-			}
+			write(sample.slot, row, RowTurn(sample.turn, sample.boneOffset, sample.boneRows));
+			if (hasLayer)
+				write(sample.layerSlot, layer, RowTurn(sample.turn, 0, 0));
 			if (!sample.boneRows)
 				continue;
 			const auto at = PaletteRowsOf(sample.boneOffset, sample.boneRows);
@@ -1242,12 +1224,8 @@ namespace SceneRenderer
 	{
 		DCLF_ZONE("CS.DCLF.FrameValues.Shading");
 		BeginSampledBuild(shading);
+		GrowTo(shading, a_slots);
 		auto& out = shading.Mutable();
-		if (out.size() < a_slots) {
-			const std::size_t first = out.size();
-			out.resize(a_slots, BindlessShading{});
-			shading.MarkRange(first, a_slots - first);
-		}
 		// Each slot once, by its newest item, since the slot may have been reused.
 		auto& items = shadingItemsScratch;
 		items.clear();

@@ -241,16 +241,20 @@ namespace SceneRenderer
 			DCLF_ZONE("CS.DCLF.FrameValues.Send.Emit");
 			a_emit(a_view, from, sendTarget, sink);
 		}
-		auto& pool = registered[a_pool].sent;
-		for (const auto& range : ranges) {
-			scatterPieces.push_back({ static_cast<std::uint32_t>(b), range.data, range.size, range.dstOffset });
-			pool.bytes += range.size;
+		QueueGathered(a_job, b, registered[a_pool].sent, a_contentEpoch);
+	}
+
+	void FrameValues::Impl::QueueGathered(const Job& a_job, std::size_t a_buffer, Sent& a_sent, std::uint64_t a_contentEpoch)
+	{
+		for (const auto& range : gatherRanges) {
+			scatterPieces.push_back({ static_cast<std::uint32_t>(a_buffer), range.data, range.size, range.dstOffset });
+			a_sent.bytes += range.size;
 			bytes += range.size;
 		}
-		pool.runs += ranges.size();
-		runs += ranges.size();
-		pending[b] = { target.serial, a_contentEpoch, false };
-		gathered |= std::uint64_t(1) << b;
+		a_sent.runs += gatherRanges.size();
+		runs += gatherRanges.size();
+		pending[a_buffer] = { a_job.targets[a_buffer].serial, a_contentEpoch, false };
+		gathered |= std::uint64_t(1) << a_buffer;
 	}
 
 	// Emitted from the rows themselves. No producer writes them until the scatter's staging holds them.
@@ -270,16 +274,7 @@ namespace SceneRenderer
 		a_rows.Emit(from, [&](const void* a_data, std::size_t a_bytes, std::size_t a_offset) { ranges.push_back({ a_data, a_bytes, a_offset }); }, static_cast<std::size_t>(target.units));
 		if (!a_overrides.empty())
 			SpliceOverrides(ranges, a_overrides, splicedRanges);
-		auto& pool = builtInSent[b % kBuiltInPools];
-		for (const auto& range : ranges) {
-			scatterPieces.push_back({ static_cast<std::uint32_t>(b), range.data, range.size, range.dstOffset });
-			pool.bytes += range.size;
-			bytes += range.size;
-		}
-		pool.runs += ranges.size();
-		runs += ranges.size();
-		pending[b] = { target.serial, a_rows.ContentEpoch(), false };
-		gathered |= std::uint64_t(1) << b;
+		QueueGathered(a_job, b, builtInSent[b % kBuiltInPools], a_rows.ContentEpoch());
 	}
 
 	std::array<std::optional<std::uint64_t>, FrameValues::kBuiltInPools> FrameValues::Impl::DrawnFloors(const Job& a_job, bool a_lateCounted) const
