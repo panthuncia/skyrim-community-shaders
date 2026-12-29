@@ -61,8 +61,8 @@ namespace FrameAnchors
 	/** @brief Whether a CS stage has a staged build, which only a frame revision attaches. */
 	bool StagedStages();
 
-	/** @brief Adds the CS stages of a_epochs that are not members yet. Returns how many. */
-	std::uint32_t AddRevisionMembers(RevisionRecordings& a_revision, std::span<const std::uint32_t> a_epochs, std::vector<std::uint32_t>& a_others);
+	/** @brief Adds the CS stages of a_epochs that are not members yet. */
+	void AddRevisionMembers(RevisionRecordings& a_revision, std::span<const std::uint32_t> a_epochs, std::vector<std::uint32_t>& a_others);
 
 	/**
 	* @brief Asks for what is missing and says whether the revision can be adopted now. Every CS stage with a staged build joins and

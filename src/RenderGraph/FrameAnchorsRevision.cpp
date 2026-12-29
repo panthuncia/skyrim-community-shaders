@@ -38,6 +38,15 @@ namespace FrameAnchors
 		std::vector<StageBuildNeed> needs;
 	};
 
+	namespace
+	{
+		void JoinRevision(RevisionRecordings& a_revision, std::uint32_t a_declared)
+		{
+			if (!std::ranges::contains(a_revision.members, a_declared, &RevisionRecordings::Member::declared))
+				a_revision.members.push_back({ a_declared });
+		}
+	}
+
 	std::shared_ptr<RevisionRecordings> MakeRevisionRecordings(std::span<const std::uint32_t> a_epochs, std::shared_ptr<const org::IResourceVersions> a_versions,
 		std::uint64_t a_serial, std::vector<std::uint32_t>& a_others)
 	{
@@ -83,22 +92,14 @@ namespace FrameAnchors
 		return false;
 	}
 
-	std::uint32_t AddRevisionMembers(RevisionRecordings& a_revision, std::span<const std::uint32_t> a_epochs, std::vector<std::uint32_t>& a_others)
+	void AddRevisionMembers(RevisionRecordings& a_revision, std::span<const std::uint32_t> a_epochs, std::vector<std::uint32_t>& a_others)
 	{
-		std::uint32_t added = 0;
 		for (const auto epoch : a_epochs) {
-			const auto declared = DeclaredOfEpoch(epoch);
-			if (declared == kDeclared) {
-				if (std::ranges::find(a_others, epoch) == a_others.end())
-					a_others.push_back(epoch);
-				continue;
-			}
-			if (std::ranges::any_of(a_revision.members, [&](const RevisionRecordings::Member& a_member) { return a_member.declared == declared; }))
-				continue;
-			a_revision.members.push_back({ declared });
-			++added;
+			if (const auto declared = DeclaredOfEpoch(epoch); declared != kDeclared)
+				JoinRevision(a_revision, declared);
+			else if (!std::ranges::contains(a_others, epoch))
+				a_others.push_back(epoch);
 		}
-		return added;
 	}
 
 	RevisionProgress AdvanceRevisionRecordings(RevisionRecordings& a_revision, std::uint64_t a_frame)
@@ -113,23 +114,21 @@ namespace FrameAnchors
 		const auto note = [](std::string& a_line, std::string_view a_what) {
 			a_line += fmt::format("{}{}", a_line.empty() ? "" : ", ", a_what);
 		};
-		const auto missing = [&](std::uint32_t a_declared, std::uint32_t a_slot) {
+		const auto waitFor = [&](std::uint32_t a_declared, std::string_view a_what) {
 			if (progress.ready)
 				progress.missing = a_declared;
 			progress.ready = false;
-			note(progress.waiting, fmt::format("{} slot {}", declaredInfo[a_declared].names.label, a_slot));
+			note(progress.waiting, a_what);
 		};
 		// Every staged build joins: its attached graph takes no new recording until the build is attached.
 		for (std::uint32_t d = 0; d < kDeclared; ++d)
-			if (state.declaredEpochs[d] && host.StagedGeneration(EpochOfDeclared(d)) && state.stagedSnapshots[d].load(std::memory_order_acquire) &&
-				std::ranges::none_of(a_revision.members, [&](const RevisionRecordings::Member& a_member) { return a_member.declared == d; }))
-				a_revision.members.push_back({ d });
+			if (state.declaredEpochs[d] && host.StagedGeneration(EpochOfDeclared(d)) && state.stagedSnapshots[d].load(std::memory_order_acquire))
+				JoinRevision(a_revision, d);
 		// So does every stage a needed build lands in, staged yet or not.
 		for (const auto& need : a_revision.needs)
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
-				if ((need.segments >> d & 1u) && state.declaredEpochs[d] &&
-					std::ranges::none_of(a_revision.members, [&](const RevisionRecordings::Member& a_member) { return a_member.declared == d; }))
-					a_revision.members.push_back({ d });
+				if ((need.segments >> d & 1u) && state.declaredEpochs[d])
+					JoinRevision(a_revision, d);
 		// The need a member still waits for: the build it installs must hold it.
 		const auto lacking = [&](const RevisionRecordings::Member& a_member) -> const StageBuildNeed* {
 			const auto built = a_member.staged ? a_member.stagedBuilt : state.declaredSnapshots[a_member.declared].load(std::memory_order_acquire);
@@ -166,10 +165,7 @@ namespace FrameAnchors
 			// old size does
 			// not fit a smaller texture.
 			if (const auto* need = lacking(member)) {
-				if (progress.ready)
-					progress.missing = declared;
-				progress.ready = false;
-				note(progress.waiting, fmt::format("{} build holding {}", label, need->what));
+				waitFor(declared, fmt::format("{} build holding {}", label, need->what));
 				continue;
 			}
 			const auto usable = [&](const std::shared_ptr<const org::EpochRecording>& a_recording) {
@@ -194,10 +190,8 @@ namespace FrameAnchors
 				if (slot.entry && slot.fields == *wanted) {
 					const auto status = recordings.cache.Read(*slot.entry);
 					const auto recorded = status.Ready() ? status.recordings.front() : nullptr;
-					const bool dropped = status.dropped;
-					const auto& error = status.error;
 					if (!status.settled) {
-						missing(declared, s);
+						waitFor(declared, fmt::format("{} slot {}", label, s));
 						continue;
 					}
 					if (usable(recorded)) {
@@ -205,15 +199,15 @@ namespace FrameAnchors
 						continue;
 					}
 					// Fatal in every build: drawing the frame another way would hide the defect.
-					if (!recorded && !dropped)
+					if (!recorded && !status.dropped)
 						RenderGraph::Fatal("frame segments",
 							fmt::format("the {} could not be recorded, so the frame cannot be drawn. Description: graph build {}, clients on {:#x} of {}, "
 										"pass revisions {:#x}, frame slot {}. Cause: {}",
-								label, slot.fields.graph, slot.fields.clientsOn, slot.fields.clients, slot.fields.passes, s, error.empty() ? std::string("no recording") : error));
+								label, slot.fields.graph, slot.fields.clientsOn, slot.fields.clients, slot.fields.passes, s, status.error.empty() ? std::string("no recording") : status.error));
 					// Dropped by a build, or recorded on one replaced since.
 					++progress.askedAgain;
 					note(progress.dropReasons, fmt::format("{} slot {}{}: {}", label, s, member.staged ? " (staged build)" : "",
-												   recorded ? std::string("a build attached since it was recorded") : error));
+												   recorded ? std::string("a build attached since it was recorded") : status.error));
 				}
 				slot.fields = *wanted;
 				slot.entry = RequestDeclared(state, declared, slot.fields, s, a_frame, member.staged ? " (frame revision, staged build)" : " (frame revision)",
@@ -221,7 +215,7 @@ namespace FrameAnchors
 				if (usable(recordings.cache.RecordingOf(*slot.entry)))
 					++progress.recordings;
 				else
-					missing(declared, s);
+					waitFor(declared, fmt::format("{} slot {}", label, s));
 			}
 		}
 		return progress;
