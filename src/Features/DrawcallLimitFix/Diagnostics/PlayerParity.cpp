@@ -4,6 +4,7 @@
 #	include "SceneRenderer/EngineAccess/SceneClock.h"
 #	include "Snapshot/EngineReads.h"
 
+#	include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneObservers.h"
 #	include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #	include "I18n/I18n.h"
 #	include "Plugin.h"
@@ -60,26 +61,12 @@ namespace DCLF::Diagnostics::PlayerParity
 
 		const char* TypeName(std::uint8_t a_type)
 		{
-			return a_type < SceneMirror::kTypeNames.size() ? SceneMirror::kTypeNames[a_type] : a_type == kEvicted ? "subtree" :
-			                                                                                                        "?";
+			return a_type == kEvicted ? "subtree" : SceneMirror::kTypeNames[a_type];
 		}
 
 		std::string FieldNames(std::uint8_t a_type, std::uint32_t a_fields)
 		{
-			switch (a_type) {
-			case 0:
-				return SceneMirror::Fields<SceneCapture::NodeRecord>(a_fields);
-			case 1:
-				return SceneMirror::Fields<SceneCapture::GeometryRecord>(a_fields);
-			case 2:
-				return SceneMirror::Fields<SceneCapture::PropertyRecord>(a_fields);
-			case 3:
-				return SceneMirror::Fields<SceneCapture::AlphaRecord>(a_fields);
-			case kEvicted:
-				return "left the world with no detach DCLF sees";
-			default:
-				return fmt::format("{:#x}", a_fields);
-			}
+			return a_type == kEvicted ? "left the world with no detach DCLF sees" : MirrorFieldNames(a_type, a_fields);
 		}
 
 		/** @brief By the form ID's load order index, so it works for a reference that is no longer loaded. */
@@ -152,6 +139,7 @@ namespace DCLF::Diagnostics::PlayerParity
 
 	void NoteMissed(const void* a_object, std::uint32_t a_form, std::uint8_t a_type, std::uint32_t a_fields, std::string_view a_example)
 	{
+		table.dirty = true;
 		const auto frame = SceneRenderer::SceneClock::Step();
 		// A write to a shared property or alpha shows on every reference whose mesh shares it, so it is one offender.
 		const bool shared = a_type == 2 || a_type == 3 || a_type == kEvicted;
@@ -165,23 +153,15 @@ namespace DCLF::Diagnostics::PlayerParity
 				references.push_back(a_form);
 				offender.references = static_cast<std::uint32_t>(references.size());
 			}
-			table.dirty = true;
 			return;
 		}
 		if (table.offenders.entries.size() >= kMaxOffenders) {
 			++table.offenders.overflow;
-			table.dirty = true;
 			return;
 		}
 		table.index.emplace(key, table.offenders.entries.size());
 		table.referencesOf.push_back({ a_form });
-		auto& offender = table.offenders.entries.emplace_back();
-		offender.form = a_form;
-		offender.type = a_type;
-		offender.fields = a_fields;
-		offender.count = 1;
-		offender.firstFrame = offender.lastFrame = frame;
-		offender.example = a_example.substr(0, kExampleChars);
+		auto& offender = table.offenders.entries.emplace_back(Offender{ .form = a_form, .type = a_type, .fields = a_fields, .count = 1, .firstFrame = frame, .lastFrame = frame, .example = std::string(a_example.substr(0, kExampleChars)) });
 		if (a_form) {
 			offender.name.plugin = PluginOfId(a_form);
 			offender.name.reference = fmt::format("{:08X}", a_form);
@@ -190,7 +170,6 @@ namespace DCLF::Diagnostics::PlayerParity
 			offender.name.plugin = "(none)";
 			offender.name.reference = "an object above any reference (a cell's or the world's node)";
 		}
-		table.dirty = true;
 		if (a_type == kEvicted)
 			logger::warn("[DCLF] compatibility monitor: a {} {}: {}{} <- OFFENDER", TypeName(a_type), FieldNames(a_type, a_fields), a_example,
 				a_form ? fmt::format(", reference {:08X} ({})", a_form, offender.name.plugin) : "");
@@ -222,15 +201,8 @@ namespace DCLF::Diagnostics::PlayerParity
 		published.store(std::make_shared<const Offenders>(table.offenders), std::memory_order_release);
 	}
 
-	std::shared_ptr<const Offenders> Current()
-	{
-		return published.load(std::memory_order_acquire);
-	}
-
-	void Clear()
-	{
-		clearPending.store(true, std::memory_order_release);
-	}
+	std::shared_ptr<const Offenders> Current() { return published.load(std::memory_order_acquire); }
+	void Clear() { clearPending.store(true, std::memory_order_release); }
 
 	std::string WriteReport(const std::filesystem::path& a_path)
 	{
@@ -264,7 +236,6 @@ namespace DCLF::Diagnostics::PlayerParity
 		for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::current_path(ec) / "Data" / "SKSE" / "Plugins", ec))
 			if (entry.path().extension() == ".dll")
 				out << "  " << Util::PathHelpers::ToUtf8(entry.path().filename()) << "\n";
-		out.close();
 		logger::info("[DCLF] compatibility monitor: report written to {}", Util::PathHelpers::ToUtf8(a_path));
 		return Util::PathHelpers::ToUtf8(a_path);
 	}
