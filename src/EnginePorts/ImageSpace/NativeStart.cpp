@@ -204,31 +204,29 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 	}
 
-	namespace NativeStart
+	void StageNativeWater(const Native::WaterEffects::Work& a_work, Native::WaterEffects::Simulation& a_simulation)
 	{
-		void Stage(const Native::WaterEffects::Work& a_work, Native::WaterEffects::Simulation& a_simulation)
-		{
-			ZoneScopedN("CS.PostNative.Water");
-			auto& waiting = a_simulation.waiting;
-			BoundWaiting(waiting.steps);
-			if (!Usable() || !IS().on || !Start().group.Registered() || !FrameAnchors::IsRenderOwner()) {
-				static Util::ReasonLog log("[ORG native] water effects: the water work is not staged");
-				log.Report(!IS().on ? "the ImageSpace steps are off" : !Start().group.Registered() ? "the start steps are not registered" :
-																									 "not the render owner");
-				return;
-			}
-			// A change of the pair, the flow map or the timer in the shape is an event.
-			const auto raised = RaisedShape();
-			auto water = raised;
-			WaterShapeNow(water);
-			if (!(water == raised))
-				RaiseShape("ImageSpace: the water update's textures or timer changed");
-			if (waiting.clear || !waiting.steps.empty())
-				StageDisplacement(a_simulation);
-			if (!a_simulation.copies.empty())
-				StageFlowCopies(a_simulation.copies);
-			if (a_work.mask && a_work.mask->quad)
-				StageUnderwaterMask(*a_work.mask);
+		using namespace NativeStart;
+		ZoneScopedN("CS.PostNative.Water");
+		auto& waiting = a_simulation.waiting;
+		BoundWaiting(waiting.steps);
+		if (!Usable() || !IS().on || !Start().group.Registered() || !FrameAnchors::IsRenderOwner()) {
+			static Util::ReasonLog log("[ORG native] water effects: the water work is not staged");
+			log.Report(!IS().on ? "the ImageSpace steps are off" : !Start().group.Registered() ? "the start steps are not registered" :
+																								 "not the render owner");
+			return;
 		}
+		// A change of the pair, the flow map or the timer in the shape is an event.
+		const auto raised = RaisedShape();
+		auto water = raised;
+		WaterShapeNow(water);
+		if (!(water == raised))
+			RaiseShape("ImageSpace: the water update's textures or timer changed");
+		if (waiting.clear || !waiting.steps.empty())
+			StageDisplacement(a_simulation);
+		if (!a_simulation.copies.empty())
+			StageFlowCopies(a_simulation.copies);
+		if (a_work.mask && a_work.mask->quad)
+			StageUnderwaterMask(*a_work.mask);
 	}
 }

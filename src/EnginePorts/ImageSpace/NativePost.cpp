@@ -731,6 +731,13 @@ namespace RenderGraph::Engine::ImageSpace
 				return HdrSteps({ .menu = true, .source = a_source, .final = a_final }, frame, a_state, a_levels);
 			}
 
+			void StageMenu(const NativeStep& a_step)
+			{
+				StepSource::SetRows(a_step.rows);
+				const ArmedStep armed(a_step.effect, ShaderOf(a_step.effect));
+				StageMenuKey(a_step.key, true, a_step.effect);
+			}
+
 			/** @brief Manager +0x60, which the slots ping-pong with. */
 			std::int32_t SpareTarget()
 			{
@@ -972,12 +979,6 @@ namespace RenderGraph::Engine::ImageSpace
 			f.readB = true;
 		}
 
-		void ReadEndOfFrame()
-		{
-			auto& f = R().frame;
-			f.taa = Util::GetTemporal();
-		}
-
 		NativeSteps::Rows RowsOf(std::size_t a_effect)
 		{
 			NativeSteps::Rows rows;
@@ -1127,60 +1128,6 @@ namespace RenderGraph::Engine::ImageSpace
 			KeepTargets(a_output);
 		}
 
-		bool RunMenuHdr(std::int32_t a_source, std::int32_t a_final, const MenuOverride& a_override)
-		{
-			ZoneScopedN("CS.PostNative.MenuHdr");
-			auto& r = R();
-			auto f = r.frame;
-			if (!f.read)
-				return false;
-			MenuData(a_override, f);
-			const auto held = Menu().group.Held(0);
-			if (!Menu().group.Registered())
-				return true;
-			if (!held || !held->levels) {
-				Frame::Driver::NoteStepLag(Frame::SegmentId::Ui, IS().post[static_cast<std::size_t>(Menu().group.PartOf(0))].id, "a menu's HDR effect");
-				return true;
-			}
-			EnterScope();
-			if (RenderGraph::Engine::TonemapCallSite(static_cast<std::uint32_t>(a_source), static_cast<std::uint32_t>(a_final))) {
-				for (const auto& step : MenuHdrSteps(f, r.menuState, a_source, a_final, held->levels)) {
-					StepSource::SetRows(step.rows);
-					{
-						const ArmedStep armed(step.effect, ShaderOf(step.effect));
-						StageMenuKey(step.key, true, step.effect);
-					}
-				}
-			}
-			LeaveScope();
-			KeepTargets(a_final);
-			return true;
-		}
-
-		bool RunLocalMap(const LocalMapForm& a_form)
-		{
-			ZoneScopedN("CS.PostNative.LocalMap");
-			using T = RE::RENDER_TARGET;
-			auto step = Step(WorldScope::MenuCopy, Effects::ISLocalMap, Variant::InOut(T::kLOCAL_MAP_SWAP, T::kLOCAL_MAP), 0);
-			// CS's shader has three more rows than the engine's: the map's form, then Local Map Enhanced's look in two.
-			step.rows = ExplicitRows(4);
-			SetId(step.rows, 0, a_form.texel[0], a_form.texel[1]);
-			SetId(step.rows, 1, a_form.look.colour ? 1.0f : 0.0f, a_form.look.round ? 1.0f : 0.0f, a_form.fogOfWar ? 0.0f : 1.0f, a_form.look.minOpacity);
-			SetId(step.rows, 2, a_form.look.enhanced ? 1.0f : 0.0f, a_form.look.brightness, a_form.look.saturation, a_form.look.warmth);
-			SetId(step.rows, 3, a_form.look.paper, a_form.look.outline);
-			// One effect scope, whose end runs the step at the ImageSpace anchor.
-			EnterScope();
-			if (IS().scopeDepth == 0)
-				return false;
-			StepSource::SetRows(step.rows);
-			{
-				const ArmedStep armed(step.effect, ShaderOf(step.effect));
-				StageMenuKey(step.key, true, step.effect);
-			}
-			LeaveScope();
-			return true;
-		}
-
 		bool HasFrame(std::string_view a_what)
 		{
 			const auto& f = R().frame;
@@ -1191,65 +1138,6 @@ namespace RenderGraph::Engine::ImageSpace
 			if (why)
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::Ui, fmt::format("{}: {}; nothing is drawn", a_what, why));
 			return !why;
-		}
-
-		void RunEndOfFrame(std::int32_t a_source, std::int32_t a_final)
-		{
-			ZoneScopedN("CS.PostNative.EndOfFrame");
-			auto& r = R();
-			auto& f = r.frame;
-			for (std::uint32_t slot = 0; slot < Slot::kCount; ++slot)
-				if (const char* why = (f.slots >> slot & 1u) ? SlotGap(f, slot) : nullptr) {
-					Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::Ui, fmt::format("end-of-frame slot {} is not drawn: {}", slot, why));
-					f.slots &= static_cast<std::uint8_t>(~(1u << slot));
-				}
-			const auto route = RouteOf(f, a_source, a_final, SpareTarget());
-			EnterScope();
-			for (const auto slot : route.pre)
-				RunSlot(slot, false);
-			LeaveScope();
-			if (f.hdr) {
-				ZoneScopedN("CS.PostNative.TonemapCallSite");
-				if (RenderGraph::Engine::TonemapCallSite(static_cast<std::uint32_t>(route.hdrSource), static_cast<std::uint32_t>(route.hdrOut)))
-					RunHdr(route.hdrOut);
-			} else {
-				EnterScope();
-				Stage(Step(WorldScope::HdrCopy, Effects::ISCopy, 0, ChainGroup::kHdrCopy));
-				LeaveScope();
-			}
-			EnterScope();
-			const auto tail = EofTailSteps(f, route);
-			SaveShot().Expect();
-			for (const auto& step : tail) {
-				if (step.key.scope == WorldScope::Screenshot)
-					SaveShot().Offer();
-				const bool queued = Stage(step);
-				if (step.key.scope != WorldScope::Taa)
-					continue;
-				// The game asks for TAA some frames before a build with its pass runs. Those frames write no history.
-				if (!queued) {
-					r.taaHistory.Stale();
-				} else if (step.reset) {
-					step.reset->Served();
-					static std::uint32_t s_logged = 0;
-					if (s_logged < 64) {
-						++s_logged;
-						logger::info("[ORG] TAA: frame {} starts the history again", Frame::Driver::Current().frame);
-					}
-				}
-			}
-			for (const auto slot : route.ldr)
-				RunSlot(slot, true);
-			// The underwater mask is drawn over the last one, and rain and snow leave out what it marks. The game clears it only after its own depth
-			// of field (AE 107385), which most frames at the waterline don't draw.
-			if (std::exchange(Start().maskDrawn, false)) {
-				constexpr float kZero[4]{};
-				Native::Access::MustTake(Skeleton::ClearColour(RE::RENDER_TARGET::kUNDERWATER_MASK, kZero), "the underwater mask's clear");
-			}
-			LeaveScope();
-			if (f.screenshot)
-				globals::game::renderer->UpdateViewPort(0, 0, false);
-			KeepTargets(a_final);
 		}
 
 		/** @brief The engine's indirect lighting and image-based lens flares have no steps: either one on is an error. */
@@ -1291,5 +1179,119 @@ namespace RenderGraph::Engine::ImageSpace
 				globals::features::screenshotFeature.SnapshotCleanSceneOnGraph();
 			}
 		}
+	}
+
+	bool MenuSceneHdr(std::int32_t a_source, std::int32_t a_final, const MenuOverride& a_override)
+	{
+		using namespace NativePost;
+		ZoneScopedN("CS.PostNative.MenuHdr");
+		auto& r = R();
+		auto f = r.frame;
+		if (!IS().on || !f.read)
+			return false;
+		MenuData(a_override, f);
+		const auto held = Menu().group.Held(0);
+		if (!Menu().group.Registered())
+			return true;
+		if (!held || !held->levels) {
+			Frame::Driver::NoteStepLag(Frame::SegmentId::Ui, IS().post[static_cast<std::size_t>(Menu().group.PartOf(0))].id, "a menu's HDR effect");
+			return true;
+		}
+		EnterScope();
+		if (RenderGraph::Engine::TonemapCallSite(static_cast<std::uint32_t>(a_source), static_cast<std::uint32_t>(a_final)))
+			for (const auto& step : MenuHdrSteps(f, r.menuState, a_source, a_final, held->levels))
+				StageMenu(step);
+		LeaveScope();
+		KeepTargets(a_final);
+		return true;
+	}
+
+	/** @brief LocalMapRenderer::Render's RenderEffect(0x62), AE 16335. Row 0 is 1 / size, rows 1 to 3 the form. */
+	bool LocalMapEffect(const LocalMapForm& a_form)
+	{
+		using namespace NativePost;
+		if (!IS().on)
+			return false;
+		ZoneScopedN("CS.PostNative.LocalMap");
+		using T = RE::RENDER_TARGET;
+		auto step = Step(WorldScope::MenuCopy, Effects::ISLocalMap, Variant::InOut(T::kLOCAL_MAP_SWAP, T::kLOCAL_MAP), 0);
+		// CS's shader has three more rows than the engine's: the map's form, then Local Map Enhanced's look in two.
+		step.rows = ExplicitRows(4);
+		SetId(step.rows, 0, a_form.texel[0], a_form.texel[1]);
+		SetId(step.rows, 1, a_form.look.colour ? 1.0f : 0.0f, a_form.look.round ? 1.0f : 0.0f, a_form.fogOfWar ? 0.0f : 1.0f, a_form.look.minOpacity);
+		SetId(step.rows, 2, a_form.look.enhanced ? 1.0f : 0.0f, a_form.look.brightness, a_form.look.saturation, a_form.look.warmth);
+		SetId(step.rows, 3, a_form.look.paper, a_form.look.outline);
+		// One effect scope, whose end runs the step at the ImageSpace anchor.
+		EnterScope();
+		if (IS().scopeDepth == 0)
+			return false;
+		StageMenu(step);
+		LeaveScope();
+		return true;
+	}
+
+	/** @brief The end-of-frame effects (AE 105674). A slot CS has no steps for is an error, and the image goes past it. */
+	void WorldEndOfFrame(std::int32_t a_source, std::int32_t a_final)
+	{
+		using namespace NativePost;
+		ZoneScopedN("CS.PostNative.EndOfFrame");
+		auto& r = R();
+		auto& f = r.frame;
+		// Upscaling's call-site hook has set the TAA state.
+		f.taa = Util::GetTemporal();
+		if (!HasFrame("the end-of-frame effects"))
+			return;
+		for (std::uint32_t slot = 0; slot < Slot::kCount; ++slot)
+			if (const char* why = (f.slots >> slot & 1u) ? SlotGap(f, slot) : nullptr) {
+				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::Ui, fmt::format("end-of-frame slot {} is not drawn: {}", slot, why));
+				f.slots &= static_cast<std::uint8_t>(~(1u << slot));
+			}
+		const auto route = RouteOf(f, a_source, a_final, SpareTarget());
+		EnterScope();
+		for (const auto slot : route.pre)
+			RunSlot(slot, false);
+		LeaveScope();
+		if (f.hdr) {
+			ZoneScopedN("CS.PostNative.TonemapCallSite");
+			if (RenderGraph::Engine::TonemapCallSite(static_cast<std::uint32_t>(route.hdrSource), static_cast<std::uint32_t>(route.hdrOut)))
+				RunHdr(route.hdrOut);
+		} else {
+			EnterScope();
+			Stage(Step(WorldScope::HdrCopy, Effects::ISCopy, 0, ChainGroup::kHdrCopy));
+			LeaveScope();
+		}
+		EnterScope();
+		const auto tail = EofTailSteps(f, route);
+		SaveShot().Expect();
+		for (const auto& step : tail) {
+			if (step.key.scope == WorldScope::Screenshot)
+				SaveShot().Offer();
+			const bool queued = Stage(step);
+			if (step.key.scope != WorldScope::Taa)
+				continue;
+			// The game asks for TAA some frames before a build with its pass runs. Those frames write no history.
+			if (!queued) {
+				r.taaHistory.Stale();
+			} else if (step.reset) {
+				step.reset->Served();
+				static std::uint32_t s_logged = 0;
+				if (s_logged < 64) {
+					++s_logged;
+					logger::info("[ORG] TAA: frame {} starts the history again", Frame::Driver::Current().frame);
+				}
+			}
+		}
+		for (const auto slot : route.ldr)
+			RunSlot(slot, true);
+		// The underwater mask is drawn over the last one, and rain and snow leave out what it marks. The game clears it only after its own depth
+		// of field (AE 107385), which most frames at the waterline don't draw.
+		if (std::exchange(Start().maskDrawn, false)) {
+			constexpr float kZero[4]{};
+			Native::Access::MustTake(Skeleton::ClearColour(RE::RENDER_TARGET::kUNDERWATER_MASK, kZero), "the underwater mask's clear");
+		}
+		LeaveScope();
+		if (f.screenshot)
+			globals::game::renderer->UpdateViewPort(0, 0, false);
+		KeepTargets(a_final);
 	}
 }

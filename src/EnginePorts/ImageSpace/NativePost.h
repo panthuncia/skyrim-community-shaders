@@ -183,9 +183,6 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief At RenderWorldPostProcess's entry. Render owner. */
 		void ReadB();
 
-		/** @brief After Upscaling's call-site hook has set the TAA state. */
-		void ReadEndOfFrame();
-
 		/** @brief Whether the frame has the game's inputs and the registered steps. Without them a_what is an error and draws nothing. */
 		bool HasFrame(std::string_view a_what);
 
@@ -228,19 +225,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/** @brief The world's HDR effect, in its own scope. */
 		void RunHdr(std::int32_t a_output);
-
-		/** @brief ImageSpace::MenuSceneHdr. */
-		bool RunMenuHdr(std::int32_t a_source, std::int32_t a_final, const MenuOverride& a_override);
-
-		/** @brief ImageSpace::LocalMapEffect (LocalMapRenderer::Render's RenderEffect(0x62), AE 16335). Row 0 is 1 / size, rows 1 to 3 the form. */
-		bool RunLocalMap(const LocalMapForm& a_form);
-	}
-
-	namespace NativePost
-	{
-		/** @brief The end-of-frame effects (AE 105674). A slot CS has no steps for is an error, and the image goes past it. */
-		void RunEndOfFrame(std::int32_t a_source, std::int32_t a_final);
-
 		/**
 		* @brief RenderPostProcess (SE 100430, AE 107148) in the engine's order: VL's apply and blur, the lens flares, the pre-tonemap composites,
 		* the upscaler and the end-of-frame effects. Render owner.
@@ -324,8 +308,6 @@ namespace RenderGraph::Engine::ImageSpace
 		*/
 		void CaptureFirstFrames(Snapshot::Builder& a_builder);
 
-		bool TaaResetDue();
-
 		/** @brief As the engine copies an int into its float rows. */
 		void SetBits(NativeSteps::Rows& a_rows, std::uint32_t a_row, std::uint32_t a_column, std::uint32_t a_bits);
 
@@ -340,17 +322,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 		void StageScope(const std::vector<NativeStep>& a_steps);
 
-		void RunReflections();
-
 		/** @brief RenderSSAO's first call, or with a_composite its second. */
 		void RunSsao(bool a_composite);
-
-		/** @brief The clear request, then the blend. Nothing when the blend is off. */
-		void RunWaterBlend();
-	}
-
-	namespace NativeStart
-	{
-		void Stage(const Native::WaterEffects::Work& a_work, Native::WaterEffects::Simulation& a_simulation);
 	}
 }

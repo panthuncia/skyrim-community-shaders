@@ -150,18 +150,6 @@ namespace RenderGraph::Engine::ImageSpace
 		return values;
 	}
 
-	bool MenuSceneHdr(std::int32_t a_source, std::int32_t a_final, const MenuOverride& a_override)
-	{
-		if (!IS().on)
-			return false;
-		return NativePost::RunMenuHdr(a_source, a_final, a_override);
-	}
-
-	bool LocalMapEffect(const LocalMapForm& a_form)
-	{
-		return IS().on && NativePost::RunLocalMap(a_form);
-	}
-
 	Compat::LocalMapLook MapMenuLook()
 	{
 		const auto* block = NativePost::NativeBlock();
@@ -223,35 +211,6 @@ namespace RenderGraph::Engine::ImageSpace
 		VolumetricLightingPasses::Get().RenderNative();
 		NativePost::ReadB();
 		NativePost::RunNativeBody(a_target);
-	}
-
-	void NativeReflections()
-	{
-		if (NativePost::HasWorld("the reflections pass"))
-			NativePost::RunReflections();
-	}
-
-	void NativeWaterBlend()
-	{
-		if (NativePost::ManagerBase() && NativePost::HasWorld("the water blend"))
-			NativePost::RunWaterBlend();
-	}
-
-	void StageNativeWater(const Native::WaterEffects::Work& a_work, Native::WaterEffects::Simulation& a_simulation)
-	{
-		NativeStart::Stage(a_work, a_simulation);
-	}
-
-	void WorldEndOfFrame(std::int32_t a_source, std::int32_t a_final)
-	{
-		NativePost::ReadEndOfFrame();
-		if (NativePost::HasFrame("the end-of-frame effects"))
-			NativePost::RunEndOfFrame(a_source, a_final);
-	}
-
-	bool TaaResetDue()
-	{
-		return NativePost::TaaResetDue();
 	}
 
 	const GameInputs* SnapshotInputs()

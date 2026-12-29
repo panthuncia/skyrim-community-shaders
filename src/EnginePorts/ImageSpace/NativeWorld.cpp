@@ -548,26 +548,6 @@ namespace RenderGraph::Engine::ImageSpace
 			a_builder.Set(block);
 		}
 
-		bool TaaResetDue()
-		{
-			auto& r = R();
-			const auto frame = Snapshot::Render().frame;
-			if (r.taaResetFrame == frame)
-				return r.taaResetNow;
-			r.taaResetFrame = frame;
-			r.taaResetNow = false;
-			const auto* block = NativeBlock();
-			const auto& snapshot = Snapshot::Current();
-			if (!block || !snapshot || snapshot->kind != Snapshot::FrameKind::World || block->taaResets == r.taaResets)
-				return false;
-			r.taaResets = block->taaResets;
-			r.taaResetNow = true;
-			if (++r.taaResetsApplied <= 16)
-				logger::info("[ORG] post chain: TAA history reset from the game's request (count {}, snapshot {}, render frame {})", r.taaResets,
-					snapshot->id, frame);
-			return true;
-		}
-
 		void SetBits(NativeSteps::Rows& a_rows, std::uint32_t a_row, std::uint32_t a_column, std::uint32_t a_bits)
 		{
 			std::memcpy(a_rows.bytes.data() + (a_rows.offsets[a_row] + a_column) * 4u, &a_bits, 4);
@@ -602,15 +582,6 @@ namespace RenderGraph::Engine::ImageSpace
 			LeaveScope();
 		}
 
-		void RunReflections()
-		{
-			ZoneScopedN("CS.PostNative.Reflections");
-			if (!WorldSettingsNow().ssrOn)
-				return;
-			// No render state is written back here or below: nothing later reads the camera data or targets that the engine's passes leave.
-			StageScope(ReflectionSteps(ReadReflections()));
-		}
-
 		void RunSsao(bool a_composite)
 		{
 			ZoneScopedN("CS.PostNative.Ssao");
@@ -620,27 +591,64 @@ namespace RenderGraph::Engine::ImageSpace
 				StageScope(SsaoSteps(ReadSsao()));
 		}
 
-		void RunWaterBlend()
-		{
-			ZoneScopedN("CS.PostNative.WaterBlend");
-			if (!WorldSettingsNow().waterBlend)
-				return;
-			// Odd parity writes kWATER_2 and reads kWATER_1, as WaterBlendStep.
-			const bool odd = Frame::Driver::Current().parity != 0;
-			const auto output = odd ? RE::RENDER_TARGET::kWATER_2 : RE::RENDER_TARGET::kWATER_1;
-			const auto previous = odd ? RE::RENDER_TARGET::kWATER_1 : RE::RENDER_TARGET::kWATER_2;
-			const auto shapes = Frame::Vars::Adopted(Frame::Vars::EngineTargetShapes());
-			const auto& shape = shapes.colours[previous];
-			const auto* block = NativeBlock();
-			const Frame::TemporalHistory::Key key{ shape.width, shape.height, block ? block->waterClears : 0u };
-			auto& history = R().waterHistory;
-			// The blend discards the pixels without water, which would keep older water for the next render to blend with.
-			ClearWaterHistory(output);
-			// The game's request clears kRAW_WATER too, but that already holds the water this frame drew.
-			if (!history.Valid(key))
-				ClearWaterHistory(previous);
-			StageScope({ WaterBlendStep() });
-			history.Written(key);
-		}
+	}
+
+	bool TaaResetDue()
+	{
+		using namespace NativePost;
+		auto& r = R();
+		const auto frame = Snapshot::Render().frame;
+		if (r.taaResetFrame == frame)
+			return r.taaResetNow;
+		r.taaResetFrame = frame;
+		r.taaResetNow = false;
+		const auto* block = NativeBlock();
+		const auto& snapshot = Snapshot::Current();
+		if (!block || !snapshot || snapshot->kind != Snapshot::FrameKind::World || block->taaResets == r.taaResets)
+			return false;
+		r.taaResets = block->taaResets;
+		r.taaResetNow = true;
+		if (++r.taaResetsApplied <= 16)
+			logger::info("[ORG] post chain: TAA history reset from the game's request (count {}, snapshot {}, render frame {})", r.taaResets,
+				snapshot->id, frame);
+		return true;
+	}
+
+	void NativeReflections()
+	{
+		using namespace NativePost;
+		if (!HasWorld("the reflections pass"))
+			return;
+		ZoneScopedN("CS.PostNative.Reflections");
+		if (!WorldSettingsNow().ssrOn)
+			return;
+		// No render state is written back here or below: nothing later reads the camera data or targets that the engine's passes leave.
+		StageScope(ReflectionSteps(ReadReflections()));
+	}
+
+	void NativeWaterBlend()
+	{
+		using namespace NativePost;
+		if (!ManagerBase() || !HasWorld("the water blend"))
+			return;
+		ZoneScopedN("CS.PostNative.WaterBlend");
+		if (!WorldSettingsNow().waterBlend)
+			return;
+		// Odd parity writes kWATER_2 and reads kWATER_1, as WaterBlendStep.
+		const bool odd = Frame::Driver::Current().parity != 0;
+		const auto output = odd ? RE::RENDER_TARGET::kWATER_2 : RE::RENDER_TARGET::kWATER_1;
+		const auto previous = odd ? RE::RENDER_TARGET::kWATER_1 : RE::RENDER_TARGET::kWATER_2;
+		const auto shapes = Frame::Vars::Adopted(Frame::Vars::EngineTargetShapes());
+		const auto& shape = shapes.colours[previous];
+		const auto* block = NativeBlock();
+		const Frame::TemporalHistory::Key key{ shape.width, shape.height, block ? block->waterClears : 0u };
+		auto& history = R().waterHistory;
+		// The blend discards the pixels without water, which would keep older water for the next render to blend with.
+		ClearWaterHistory(output);
+		// The game's request clears kRAW_WATER too, but that already holds the water this frame drew.
+		if (!history.Valid(key))
+			ClearWaterHistory(previous);
+		StageScope({ WaterBlendStep() });
+		history.Written(key);
 	}
 }
