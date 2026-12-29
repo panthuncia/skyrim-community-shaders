@@ -1,5 +1,3 @@
-// What the game runs with: environment.json, features.json, settings.json, the loaded DLLs, the load order and the player's place.
-
 #include "SectionsInternal.h"
 
 #include "Feature.h"
@@ -46,7 +44,6 @@ namespace Diagnostics::Sections
 			return Capture::JsonText(j);
 		}
 
-		/** @brief Every feature, loaded or not. */
 		std::string Features()
 		{
 			json list = json::array();
@@ -86,7 +83,7 @@ namespace Diagnostics::Sections
 			return fmt::format("{}.{}.{}.{}", HIWORD(info->dwFileVersionMS), LOWORD(info->dwFileVersionMS), HIWORD(info->dwFileVersionLS), LOWORD(info->dwFileVersionLS));
 		}
 
-		/** @brief The loaded DLLs, with game-folder paths shown relative. */
+		/** @brief The game folder's DLLs are shown relative to it. */
 		std::string Modules()
 		{
 			std::vector<HMODULE> modules(1024);
@@ -144,7 +141,7 @@ namespace Diagnostics::Sections
 					j["worldspace"] = { { "formId", fmt::format("{:08X}", world->GetFormID()) }, { "editorId", world->GetFormEditorID() ? world->GetFormEditorID() : "" },
 						{ "flags", fmt::format("{:02X}", world->flags.underlying()) } };
 			}
-			// Whether the place shows a sky. CS takes interior cells and worldspaces flagged 0x20 or 0x40 as having none (Util::IsInterior).
+			// CS takes interior cells and worldspaces flagged 0x20 or 0x40 as having no sky (Util::IsInterior).
 			if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky))
 				j["sky"] = { { "mode", sky->mode.underlying() }, { "hideSky", sky->flags.any(RE::Sky::Flags::kHideSky) },
 					{ "rootCulled", sky->root && sky->root->GetAppCulled() } };

@@ -1,6 +1,6 @@
 #pragma once
 
-// What frame/ and frame/b/ share: the request for one frame's submissions, and its files.
+// Shared by frame/ and frame/b/.
 
 #include "SectionsInternal.h"
 
@@ -16,9 +16,8 @@ namespace Diagnostics::Sections
 	/** @brief Cancels the running one, which ReleaseFrameCapture then ends. Render thread. */
 	void DropFrameCapture();
 
-	/** @brief An epoch's name for a reader. Any thread. */
+	/** @brief Any thread. */
 	std::string EpochName(std::uint32_t a_epoch);
-	/** @brief The request for one frame's submissions, with Community Shaders' keys. */
 	org::capture::Request FrameRequest(const Capture::Keys& a_keys, std::uint64_t a_renderFrame);
 	/** @brief The manifest's line for a taken frame. */
 	std::string FrameNote(const org::capture::FrameRecord& a_record);

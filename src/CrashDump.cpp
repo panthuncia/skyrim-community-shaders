@@ -8,10 +8,9 @@
 #include "Utils/Modules.h"
 #include "Utils/Switches.h"
 
-// The dumps are written out of process, by CommunityShadersCrashDump.exe beside this DLL (tools/crash-dump-helper). MiniDumpWriteDump
-// suspends every other thread and then allocates from the process heap and takes loader locks: called in here, a thread suspended
-// while holding the heap's lock would hang the game in the dump. The crash handler writes the faulting thread and its exception
-// pointers into a shared section (CrashDumpShared.h), signals the helper and waits for it.
+// The dumps are written out of process: MiniDumpWriteDump suspends every other thread, then allocates and takes loader locks. In here
+// a thread suspended with the heap's lock would hang the game in the dump. The crash handler puts the faulting thread and its exception
+// pointers into a shared section (CrashDumpShared.h), signals the helper and waits.
 
 #include <array>
 #include <csignal>
@@ -34,18 +33,17 @@ namespace CrashDump
 		};
 		Helper helper;
 
-		// A hang request in flight: the crash path waits for it before it uses the section. Each side sets its own flag before it reads the
-		// other's (dumpingThread), all in one order, so at least one of them sees the other.
+		// A hang request in flight. The crash path sets dumpingThread before it reads this, and the hang path the other way around, all in one
+		// order, so at least one of them sees the other.
 		std::atomic<bool> hangBusy{ false };
 		std::mutex hangMutex;
 
-		// How long the faulting thread waits for the helper's dump before the exception goes on.
 		constexpr DWORD kCrashDumpWaitMs = 120000;
 
-		// First-chance faults logged per session; a game or driver that probes memory in a loop would flood the log otherwise.
+		// A game or driver that probes memory in a loop would flood the log.
 		constexpr std::uint32_t kFirstChanceLogLimit = 16;
 
-		// The thread whose unhandled exception is being handled, 0 for none, and how long another thread's waits for it.
+		// The thread whose unhandled exception is being handled, 0 for none. Another thread's waits for it.
 		std::atomic<DWORD> crashingThread{ 0 };
 		constexpr DWORD kOtherCrashWaitMs = 60000;
 
@@ -60,10 +58,8 @@ namespace CrashDump
 		// The thread whose crash dump is being written, 0 for none: another's waits for it.
 		std::atomic<DWORD> dumpingThread{ 0 };
 
-		// The SIGABRT handler that was installed before ours.
 		void(__cdecl* previousAbort)(int) = SIG_DFL;
 
-		// The unhandled exception filter that was installed before ours; ours calls it after the dump.
 		LPTOP_LEVEL_EXCEPTION_FILTER previousFilter = nullptr;
 
 		// The filter that had replaced ours by KeepFilter. It may chain to ours, which then goes on to previousFilter.
@@ -76,11 +72,10 @@ namespace CrashDump
 		}
 
 		/**
-		 * @brief Whether a fault at this address is dumped at first chance: one in the DLLs of other plugins' D3D11 device (DXVK), in ntdll, in
-		 * Engine Fixes or in its tbbmalloc.dll. We know of none with a __try that expects it; a wrong guess costs a pause and a dump nobody
-		 * needed. A fault in ntdll is almost always a corrupt heap, which
-		 * ends the process by fail-fast with no unhandled filter. Engine Fixes routes the game's heap to its tbbmalloc, so a fault there is a corrupt game heap; a crash logger's filter
-		 * that runs first then often faults or hangs on that heap while it symbolizes, and the unhandled filter never comes.
+		 * @brief Whether a fault at this address is dumped at first chance, since the unhandled filter often never comes for it. In ntdll it is
+		 * almost always a corrupt heap, which ends in a fail-fast. Engine Fixes routes the game's heap to its tbbmalloc, where a crash logger's
+		 * filter then often faults or hangs itself. DXVK is another plugin's. We know of none with a __try that expects the fault; a wrong guess
+		 * costs a pause and a dump.
 		 */
 		bool DumpsAtFirstChance(const void* a_address)
 		{
@@ -92,7 +87,7 @@ namespace CrashDump
 			       module == GetModuleHandleA("EngineFixes.dll") || module == GetModuleHandleA("tbbmalloc.dll");
 		}
 
-		/** @brief Walks a faulting thread's stack for functions of both NVIDIA's Vulkan driver and DXGI. Nothing here has a destructor: a fault ends it. */
+		/** @brief Whether the stack has functions of both NVIDIA's Vulkan driver and DXGI. Called in GuardedWalk. */
 		__declspec(noinline) bool WalkPresentStack(const CONTEXT& a_context)
 		{
 			CONTEXT walk = a_context;
@@ -122,7 +117,7 @@ namespace CrashDump
 			return driver && dxgi;
 		}
 
-		// This thread is in GuardedWalk: a fault in it is the walk's own, and OnFirstChance leaves it alone.
+		// This thread is in GuardedWalk: OnFirstChance leaves its faults alone.
 		thread_local bool t_walking = false;
 
 		/** @brief Whether the fault is in a present that NVIDIA's Vulkan driver makes through DXGI. A broken stack counts as no. */
@@ -141,7 +136,7 @@ namespace CrashDump
 			return whole && walk.found;
 		}
 
-		// The stacks logged for faults in this DLL, and what one takes at most.
+		// For faults in this DLL.
 		constexpr std::uint32_t kStackLimit = 8;
 		constexpr std::size_t kStackFrames = 24;
 
@@ -158,7 +153,7 @@ namespace CrashDump
 			std::size_t count = 0;
 		};
 
-		/** @brief The base of the image a_address is in, or 0. It asks the system and not the loader, whose lock another thread may hold. */
+		/** @brief The base of the image a_address is in, or 0. Not from the loader, whose lock another thread may hold. */
 		std::uintptr_t ImageOf(std::uintptr_t a_address)
 		{
 			MEMORY_BASIC_INFORMATION info{};
@@ -167,7 +162,7 @@ namespace CrashDump
 			return reinterpret_cast<std::uintptr_t>(info.AllocationBase);
 		}
 
-		/** @brief An image's name from its own export table, empty for one with none. */
+		/** @brief An image's name from its own export table, if it has one. */
 		void NameImage(std::uintptr_t a_base, char (&a_out)[32])
 		{
 			const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(a_base);
@@ -180,7 +175,7 @@ namespace CrashDump
 				a_out[at] = name[at];
 		}
 
-		/** @brief GuardedWalk's: the faulting thread's frames, the fault's own first. No allocation and no loader call. What it has when a fault ends it stays. */
+		/** @brief Called in GuardedWalk: the faulting thread's frames, the fault's own first. No allocation and no loader call. */
 		void WalkFaultStack(void* a_data)
 		{
 			auto& stack = *static_cast<FaultStack*>(a_data);
@@ -204,10 +199,7 @@ namespace CrashDump
 			}
 		}
 
-		/**
-		 * @brief The callers of a fault in this DLL, as module+offset, so a report names the hook and the plugin that led to it. The text is made on
-		 * the stack, in lines short enough for the logger's own buffer. Called after the fault's own line, so the logger is known to work here.
-		 */
+		/** @brief The callers of a fault in this DLL as module+offset. Allocates nothing: the lines fit the logger's own buffer. */
 		void LogFaultStack(const EXCEPTION_POINTERS& a_exception)
 		{
 			const auto self = reinterpret_cast<std::uintptr_t>(&__ImageBase);
@@ -238,8 +230,8 @@ namespace CrashDump
 		}
 
 		/**
-		 * @brief Logs what a player can try when a fault is in the driver's present, where other programs hook in. It runs at first chance
-		 * because the first presents come before KeepFilter: a crash logger's filter may take such a crash without calling OnUnhandled.
+		 * @brief What a player can try when the driver's present faults, where other programs hook in. At first chance, because the first
+		 * presents come before KeepFilter: a crash logger's filter may take such a crash without calling OnUnhandled.
 		 */
 		void LogPresentAdvice(const EXCEPTION_POINTERS& a_exception)
 		{
@@ -255,7 +247,6 @@ namespace CrashDump
 					"- Use DirectX 12: in Data\\Shaders\\Features\\GraphicsAPI.ini, remove the semicolon before \"Mode = d3d12\"."));
 		}
 
-		/** @brief The faulting code as module+offset, and an access violation's kind and address, for the log. */
 		std::string Describe(const EXCEPTION_RECORD& a_record)
 		{
 			const auto* address = a_record.ExceptionAddress;
@@ -274,7 +265,7 @@ namespace CrashDump
 				GetCurrentThreadId());
 		}
 
-		/** @brief For a C++ exception, its type and message, which its code and address don't tell. Empty for another one. */
+		/** @brief A C++ exception's type and message. Empty for any other. */
 		std::string DescribeCpp(const EXCEPTION_RECORD& a_record)
 		{
 			if (a_record.ExceptionCode != Util::CppException::kCode)
@@ -296,23 +287,17 @@ namespace CrashDump
 
 		void WriteCrashDump(EXCEPTION_POINTERS* a_exception);
 
-		/**
-		 * @brief First chance: a vectored handler runs before the frame handlers of the code that raised the exception, so a handler
-		 * further down may still catch it (a driver's probe, a __try). It logs, and dumps only a fault that DumpsAtFirstChance
-		 * names. The fault that ends the process is dumped by OnUnhandled, over the dump of a fault that was caught.
-		 */
+		/** @brief Runs before the frame handlers of the code that raised the exception, which may still catch it (a driver's probe, a __try). */
 		LONG CALLBACK OnFirstChance(EXCEPTION_POINTERS* a_exception)
 		{
 			if (!a_exception || !a_exception->ExceptionRecord || t_walking)
 				return EXCEPTION_CONTINUE_SEARCH;
 			const DWORD code = a_exception->ExceptionRecord->ExceptionCode;
-			// Ignore the benign codes the game raises constantly (C++ EH, debugger notifications). A stack overflow has no stack
-			// left to format a line on; the unhandled path dumps it.
+			// A stack overflow has no stack left to format a line on; the unhandled path dumps it.
 			if (!IsFault(code) || code == EXCEPTION_STACK_OVERFLOW)
 				return EXCEPTION_CONTINUE_SEARCH;
 
-			// The process can end by fail-fast after such a fault, which skips the unhandled filter, so the dump is written now. It comes
-			// before any line: the heap may be corrupt, and a line allocates.
+			// The dump comes before any line: a line allocates, and the heap may be corrupt.
 			if (helper.shared && !firstChanceDumped.load(std::memory_order_acquire) && !unhandledReported.load(std::memory_order_acquire) &&
 				DumpsAtFirstChance(a_exception->ExceptionRecord->ExceptionAddress) && !firstChanceDumped.exchange(true)) {
 				firstChanceAddress.store(a_exception->ExceptionRecord->ExceptionAddress, std::memory_order_relaxed);
@@ -333,10 +318,7 @@ namespace CrashDump
 			return EXCEPTION_CONTINUE_SEARCH;
 		}
 
-		/**
-		 * @brief Signals the request the section holds and waits for its answer, or for the helper's end (a program may have closed it). An
-		 * answer to an earlier request, given up on, is passed over.
-		 */
+		/** @brief Signals the section's request and waits for its answer or the helper's end. A late answer to an earlier request is passed over. */
 		bool Ask(DWORD a_timeoutMs)
 		{
 			const auto number = ++helper.shared->request;
@@ -354,10 +336,10 @@ namespace CrashDump
 			return false;
 		}
 
-		/** @brief Asks the helper for the crash dump and waits for it. Calls nothing that needs much stack before the request. */
+		/** @brief Calls nothing that needs much stack before the request. */
 		void WriteCrashDump(EXCEPTION_POINTERS* a_exception)
 		{
-			// Another thread's crash dump being written holds the section, and so does a hang dump. The helper answers them first.
+			// Another thread's crash dump may hold the section, or a hang dump.
 			const DWORD self = GetCurrentThreadId();
 			DWORD none = 0;
 			for (DWORD waited = 0; !dumpingThread.compare_exchange_strong(none, self) && none != self && waited < kCrashDumpWaitMs; waited += 50) {
@@ -385,10 +367,7 @@ namespace CrashDump
 			spdlog::default_logger()->flush();
 		}
 
-		/**
-		 * @brief Last chance: no frame handler took the exception, so the process is ending. Writes the session's crash dump for this
-		 * fault, then hands the exception to the filter installed before this one (a crash logger, the CRT's).
-		 */
+		/** @brief No frame handler took the exception, so the process is ending. */
 		LONG WINAPI OnUnhandled(EXCEPTION_POINTERS* a_exception)
 		{
 			// A corrupt heap often faults two threads close together. Going on would end the process under the first one's dump and crash log.
@@ -406,8 +385,8 @@ namespace CrashDump
 				// A test run's status first (best effort): the dump can take a while, and the harness may end the process.
 				if (!overflow)
 					Testing::ReportCrash(static_cast<std::uint32_t>(record.ExceptionCode), record.ExceptionAddress);
-				// The dump before any line: a line allocates, and the heap may be corrupt or the stack used up. A fault dumped at first
-				// chance has its dump, unless that one was caught and this is another.
+				// The dump before any line: the heap may be corrupt or the stack used up. A fault dumped at first chance has its dump, unless that one
+				// was caught and this is another.
 				const bool dumped = firstChanceThread.load(std::memory_order_acquire) == self && firstChanceAddress.load(std::memory_order_relaxed) == record.ExceptionAddress;
 				if (helper.shared && !dumped)
 					WriteCrashDump(a_exception);
@@ -429,10 +408,7 @@ namespace CrashDump
 			return result;
 		}
 
-		/**
-		 * @brief abort, which std::terminate and a pure virtual call end in, closes the process by fail-fast with no unhandled filter.
-		 * It is reported like an unhandled exception, of this thread as it stands.
-		 */
+		/** @brief abort, std::terminate and a pure virtual call end by fail-fast, with no unhandled filter. */
 		void __cdecl OnAbort(int a_signal)
 		{
 			CONTEXT context{};
@@ -476,7 +452,7 @@ namespace CrashDump
 				return;
 			}
 
-			// The helper inherits these four handles only, not every inheritable handle of the game.
+			// The helper inherits only these, not every inheritable handle of the game.
 			HANDLE inherited[4]{ process.get(), request.get(), done.get(), section.get() };
 			SIZE_T attributeBytes = 0;
 			InitializeProcThreadAttributeList(nullptr, 1, 0, &attributeBytes);
@@ -509,7 +485,7 @@ namespace CrashDump
 		}
 
 #if !defined(CS_RELEASE_PROFILE)
-		/** @brief A read of a bad address inside ntdll that is caught, as another plugin's might be. */
+		/** @brief A caught fault inside ntdll, as another plugin's might be. */
 		__declspec(noinline) void TestCaughtFault()
 		{
 			using Compare = SIZE_T(NTAPI*)(const void*, const void*, SIZE_T);
@@ -523,13 +499,11 @@ namespace CrashDump
 		}
 #endif
 
-		/** @brief Any thread, after CommunityShaders.env was read. */
 		void StartTestCrash()
 		{
 #if !defined(CS_RELEASE_PROFILE)
-			// CS_TEST_CRASH=<seconds> (a development switch, not in Release builds): a worker thread faults that long after load, to
-			// exercise the handler and the helper end to end. "<seconds> abort" ends through abort instead, and "<seconds> caught" catches
-			// a fault in ntdll first.
+			// CS_TEST_CRASH=<seconds>: a worker thread faults that long after load. "<seconds> abort" ends through abort instead, and
+			// "<seconds> caught" catches a fault in ntdll first.
 			if (const auto test = Switches::Value("CS_TEST_CRASH"); !test.empty()) {
 				const int seconds = std::max(1, std::atoi(test.c_str()));
 				const bool aborts = test.find("abort") != std::string::npos, caught = test.find("caught") != std::string::npos;
@@ -557,7 +531,6 @@ namespace CrashDump
 	{
 		StartHelper();
 		AddVectoredExceptionHandler(1, &OnFirstChance);
-		// A filter installed later (a crash logger) runs instead of this one unless it chains to it, as this one chains.
 		previousFilter = SetUnhandledExceptionFilter(&OnUnhandled);
 		previousAbort = std::signal(SIGABRT, &OnAbort);
 	}

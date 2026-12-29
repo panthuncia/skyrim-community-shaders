@@ -1,4 +1,4 @@
-// The screenshot, and the traces code outside the scene renderer keeps while a capture records: late look, motion and the UI.
+// The screenshot, and the traces that late look, motion and the UI keep while a capture records.
 
 #include "SectionsInternal.h"
 
@@ -22,7 +22,7 @@ namespace Diagnostics::Sections
 			return a_dropped ? fmt::format("ok, {} rows past capacity left out", a_dropped) : std::string("ok");
 		}
 
-		/** @brief screenshot.png: the frame as the player saw it. The sections that disturb the frame wait for its file. */
+		/** @brief The sections that disturb the frame wait for its file. */
 		class Screenshot final : public Capture::Contributor
 		{
 		public:
@@ -53,7 +53,6 @@ namespace Diagnostics::Sections
 			bool on = false;
 		};
 
-		/** @brief start/ and end/late-look.txt, and late-look/: a row for each render, look application and snapshot of the window. */
 		class LateLookTrace final : public Capture::Contributor
 		{
 		public:
@@ -94,7 +93,7 @@ namespace Diagnostics::Sections
 			Capture::Files files;
 		};
 
-		/** @brief ui/: every UI draw of the window's first Presents, what its textures resolved to, and dumps of them. */
+		/** @brief ui/: every UI draw of the window's first Presents. */
 		class UiDraws final : public Capture::Contributor
 		{
 		public:
@@ -144,7 +143,6 @@ namespace Diagnostics::Sections
 	void RegisterTraces()
 	{
 		Capture::Register({ .name = "screenshot.png", .stage = Capture::Stage::AsPlayed }, std::make_unique<Screenshot>());
-		// Each update's and each render's timing, with both presentation clocks.
 		Capture::RegisterRecorder({ .name = "motion" },
 			{ .unavailable = [] { return Snapshot::MotionTrace::kBuilt ? std::string{} : "this build leaves the motion record out"; },
 				.begin = [](Capture::Context&) { Snapshot::MotionTrace::Begin(); },

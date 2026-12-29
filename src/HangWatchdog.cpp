@@ -34,12 +34,12 @@ namespace HangWatchdog
 	{
 		constexpr std::uint64_t kDefaultSeconds = 15;
 		constexpr int kMaxReports = 3;
-		constexpr std::uint64_t kMainStopMs = 5000;         // a main thread without an update for this long has its stack logged
-		constexpr std::uint64_t kProbeMs = 3000;            // a stall this long has its queues described, well before the report
-		constexpr std::size_t kKeptReports = 6;             // older CommunityShaders-Hang-* pairs are deleted when a new one is written
+		constexpr std::uint64_t kMainStopMs = 5000;         // the main thread's stack is logged
+		constexpr std::uint64_t kProbeMs = 3000;            // the queues are described, well before the report
+		constexpr std::size_t kKeptReports = 6;             // files on disk
 		constexpr std::uint32_t kHelperTimeoutMs = 180000;  // a dump of a large process can take a while
 
-		std::atomic<bool> started{ false };            // Start ran
+		std::atomic<bool> started{ false };
 		std::atomic<bool> ignored{ false };            // Ignore ran: the process is ending
 		std::atomic<bool> watching{ false };           // its settings are read: the beats count
 		std::atomic<int> playerWaits{ 0 };             // the live PlayerWaitScopes
@@ -52,7 +52,6 @@ namespace HangWatchdog
 		std::uintptr_t mainStackLow = 0, mainStackHigh = 0;
 		std::atomic<std::uint64_t> progressEvents{ 0 };  // loading progress: cells attached
 
-		/** @brief Cells attaching while a load runs: progress, even when nothing presents. */
 		class CellAttachSink final : public RE::BSTEventSink<RE::TESCellAttachDetachEvent>
 		{
 		public:
@@ -63,7 +62,7 @@ namespace HangWatchdog
 			}
 		};
 
-		/** @brief The progress count: shaders compiled and loading events. A change is a beat. */
+		/** @brief Shaders compiled and cells attached. A change is a beat. */
 		std::uint64_t Progress()
 		{
 			auto* cache = globals::shaderCache;
@@ -71,25 +70,19 @@ namespace HangWatchdog
 		}
 
 #if !defined(CS_RELEASE_PROFILE)
-		// CS_TEST_HANG=<seconds> (a development switch, not in Release builds): the render thread sleeps past the threshold once, that
-		// long after the watch starts, to exercise the watchdog and the helper end to end.
+		// CS_TEST_HANG=<seconds>: the render thread sleeps past the threshold once, that long after the watch starts.
 		std::uint64_t testHangAt = 0;
-		// CS_TEST_MAIN_HANG=<seconds> (likewise): the main thread sleeps once, that long after the watch starts, to exercise its sample.
+		// CS_TEST_MAIN_HANG=<seconds>: the same for the main thread.
 		std::uint64_t testMainHangAt = 0;
 #endif
 
-		/**
-		 * @brief Main::SetActive(false), which a lost foreground causes unless bAlwaysActive is on: the engine's message loop then
-		 * sleeps instead of updating and drawing. The foreground alone does not tell: the game draws without it under bAlwaysActive,
-		 * and a loading screen draws on the serving thread either way.
-		 */
+		/** @brief The engine's message loop sleeps then instead of updating and drawing. The foreground does not tell, under bAlwaysActive. */
 		bool EngineDeactivated()
 		{
 			const auto* main = RE::Main::GetSingleton();
 			return main && !main->GetRuntimeData().gameActive;
 		}
 
-		/** @brief Deletes all but the newest kKeptReports hang reports beside the log. */
 		void PruneReports(const std::filesystem::path& a_dir)
 		{
 			std::vector<std::filesystem::directory_entry> reports;
@@ -103,7 +96,7 @@ namespace HangWatchdog
 				std::filesystem::remove(reports[i].path(), error);
 		}
 
-		/** @brief A thread's name and whether it still runs, for a report. Windows reuses ids, so a dead owner's id can name another thread. */
+		/** @brief A thread's name and whether it still runs. Windows reuses ids, so a dead owner's id can name another thread. */
 		std::string DescribeThread(std::uint32_t a_thread)
 		{
 			const HANDLE thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, a_thread);
@@ -123,8 +116,8 @@ namespace HangWatchdog
 		}
 
 		/**
-		 * @brief Logs who holds the engine's global spin locks that cell changes and activation take. The minidump leaves out the game's
-		 * globals, and a waiter's stack shows only that it waits. An owner whose stack is in none of the lock's functions left it locked.
+		 * @brief Who holds the engine's global spin locks, which the minidump leaves out. An owner whose stack is in none of the lock's
+		 * functions left it locked.
 		 */
 		void LogEngineLocks()
 		{
@@ -133,8 +126,7 @@ namespace HangWatchdog
 				const char* name;
 				REL::RelocationID id;
 			};
-			// The names are ours, after the functions that take the lock. An entry is right while its owner names the thread that is inside such
-			// a function: check that after a game update.
+			// Named by us after the functions that take them. After a game update check that an owner is inside such a function.
 			const EngineLock locks[] = {
 				{ "queued level checks", REL::RelocationID(517924, 404440) },
 				{ "ActivateRef", REL::RelocationID(514940, 401080) },
@@ -151,7 +143,6 @@ namespace HangWatchdog
 			}
 		}
 
-		/** @brief The report itself: the state logs, then every thread's stack and a minidump. a_thread (0 for none) is written first. */
 		void WriteFiles(std::string_view a_why, std::uint32_t a_thread)
 		{
 			const auto dir = logger::log_directory();
@@ -161,17 +152,14 @@ namespace HangWatchdog
 			const auto text = std::filesystem::path(base).concat(".txt"), dump = std::filesystem::path(base).concat(".dmp");
 			logger::critical("[HANG] {}; writing every thread's stack to {}", a_why, text.filename().string());
 			LogEngineLocks();
-			// The render graph host's runs in flight and what each waits for (read racily): a stall waiting on the GPU names its points.
+			// The runs in flight and what each waits for, read racily.
 			if (auto* host = RenderGraphRuntime::Get().Host())
 				logger::critical("[HANG] render graph host state: {}", host->DescribeAsyncState());
-			// BasicRHI's crash markers (DXVK_DEBUG=hang): each command
-			// list's last begun and finished marker. A begun marker is written at the top of the pipe, so a list "in flight" at a
-			// pass's begin can still be draining the pass before it (Radeon GPU Detective tells the two apart). No lines on D3D12
-			// (its timeline dump below logs them) or with the markers off.
+			// Each command list's last begun and finished marker (DXVK_DEBUG=hang, Vulkan only). A begun marker is written at the top of the pipe,
+			// so a list "in flight" at a pass's begin can still be draining the pass before it.
 			if (auto* host = RenderGraphRuntime::Get().Host()) {
 				const auto lines = rhi::vulkan::DumpCrashDiagnostics(host->Device(), false);
 				logger::critical("[HANG] render graph crash markers: {} lines logged above", lines);
-				// D3D12: each timeline's recent signals and waits. A queue stuck on a GPU wait shows a wait past its timeline's completed value.
 				if (const auto timelines = rhi::dx12::DumpTimelineHistories(host->Device()))
 					logger::critical("[HANG] D3D12 timelines: {} logged above (a wait whose value is past its timeline's completed one blocks its queue)", timelines);
 			}
@@ -201,9 +189,8 @@ namespace HangWatchdog
 		}
 
 		/**
-		 * @brief Early in a stall, before the report: each D3D12 queue's first unfinished submission and the fences it waits for. A
-		 * queue held although every fence it waits for has passed its value is held by something outside these fences, or lost its
-		 * wake-up. The swap chain's present counts are logged beside them: counts that stay frozen while presents are queued mean presentation holds the frames.
+		 * @brief Each D3D12 queue's first unfinished submission and the fences it waits for. A queue held although they all passed lost its
+		 * wake-up or is held by something else. Present counts that stay frozen while presents are queued mean presentation holds the frames.
 		 */
 		void ProbeQueues()
 		{
@@ -217,7 +204,7 @@ namespace HangWatchdog
 			logger::warn("[HANG] presentation: {}", RenderGraph::Engine::Native::DescribePresentation());
 		}
 
-		/** @brief A copy of the main thread's stack, and the return addresses found in it. */
+		/** @brief A copy of the main thread's stack, and the return addresses in it. */
 		struct StackCopy
 		{
 			CONTEXT context;
@@ -227,7 +214,7 @@ namespace HangWatchdog
 			std::size_t count = 0;
 		};
 
-		/** @brief Unwinds a StackCopy. Nothing here has a destructor: a fault ends it. */
+		/** @brief Unwinds a StackCopy, in GuardedWalk. */
 		__declspec(noinline) void WalkCopy(void* a_copy)
 		{
 			auto& walk = *static_cast<StackCopy*>(a_copy);
@@ -256,9 +243,8 @@ namespace HangWatchdog
 		}
 
 		/**
-		 * @brief The main thread's return addresses, innermost first. The thread is suspended only while its registers are read and the
-		 * used part of its stack is copied. The walk runs on the copy after it was resumed: a walk takes loader locks, which the
-		 * suspended thread could hold. a_error says why there are none.
+		 * @brief The main thread's return addresses, innermost first, or a_error. The thread is suspended only while its stack is copied: a walk
+		 * takes loader locks, which it could hold.
 		 */
 		std::vector<std::uintptr_t> SampleMainThread(std::string& a_error)
 		{
@@ -298,11 +284,7 @@ namespace HangWatchdog
 			return frames;
 		}
 
-		/**
-		* @brief The watchdog's own thread, once a second: logs when the memory Windows can still promise falls past a step. When it runs out,
-		* allocations fail in every program and Windows can stop for as long as it takes to grow the page file. The lines show whether
-		* this process or another one took it, and when.
-		*/
+		/** @brief Logs each time the memory Windows can still promise falls past a step, and whether this process took it. The watchdog's thread. */
 		class MemoryWatch
 		{
 		public:
@@ -320,7 +302,6 @@ namespace HangWatchdog
 				}
 			}
 
-			/** @brief What is left of RAM and of RAM with the page file, and what this process holds. */
 			static std::string Describe()
 			{
 				constexpr auto mib = [](std::uint64_t a_bytes) { return a_bytes >> 20; };
@@ -336,7 +317,7 @@ namespace HangWatchdog
 
 		private:
 			static constexpr std::array<std::uint64_t, 5> kSteps{ 8ull << 30, 4ull << 30, 2ull << 30, 1ull << 30, 512ull << 20 };
-			std::size_t lowest = 0;  // the steps already logged
+			std::size_t lowest = 0;  // steps already logged
 		};
 
 		HANDLE wakeUp = nullptr;                      // set when a sampling session begins; made before the watchdog's thread
@@ -344,11 +325,10 @@ namespace HangWatchdog
 		std::atomic<std::uint32_t> slowSessions{ 0 };
 		std::atomic<std::shared_ptr<const SlowSamples>> slowSamples;
 
-		/** @brief The watchdog's own thread: the stacks of long updates. Every sample is published as a new list, so a reader takes no lock. */
+		/** @brief The stacks of long updates. Every sample is published as a new list, so a reader takes no lock. The watchdog's thread. */
 		class SlowUpdateWatch
 		{
 		public:
-			/** @brief Waits a second, and samples meanwhile while a session is on. */
 			void WaitASecond()
 			{
 				const auto end = AwakeMs() + 1000;
@@ -390,7 +370,7 @@ namespace HangWatchdog
 			SlowSamples taken;
 		};
 
-		/** @brief The watchdog's own thread, once a second: logs the main thread's stack once per stop, and the stop's end. */
+		/** @brief Logs the main thread's stack once a stop, and the stop's end. The watchdog's thread. */
 		class MainThreadWatch
 		{
 		public:
@@ -445,15 +425,12 @@ namespace HangWatchdog
 				slowWatch.WaitASecond();
 				memoryWatch.Check();
 				Diagnostics::History::Memory::Tick();
-				// Shader compiles and loading progress count as beats: a cold shader cache or a long load is not a hang. A load that
-				// makes no progress and does not present still is.
 				if (const auto progress = Progress(); progress != lastProgress) {
 					lastProgress = progress;
 					lastProgressTick = AwakeMs();
 				}
-				// A deactivated game is not expected to present, and its first frames back can be slow: the stall counts from when
-				// it is active again. A dialog holds the thread that draws, and the game thread too once it has to draw a frame itself.
-				// A thread that waits for its crash dump can hold up both, and may go on after it.
+				// None of these presents, and the first frames after them can be slow, so the stall counts from their end. A dialog holds the drawing
+				// thread, and the game thread once that has to draw. A thread that waits for its crash dump can hold up both.
 				if (EngineDeactivated() || CrashDump::Writing() || playerWaits.load(std::memory_order_acquire) > 0)
 					lastExcusedTick = AwakeMs();
 				mainWatch.Check(AwakeMs(), (std::max)(lastProgressTick, lastExcusedTick));
@@ -478,7 +455,6 @@ namespace HangWatchdog
 				if (IsDebuggerPresent() || ignored.load(std::memory_order_relaxed))
 					continue;
 				if (stalled) {
-					// Still stuck: one line a minute, so the log shows how long.
 					if (const auto minute = stalledMs / 60000; minute != lastMinuteLogged) {
 						lastMinuteLogged = minute;
 						logger::warn("[HANG] the render thread has still not presented after {} s", stalledMs / 1000);
@@ -497,7 +473,6 @@ namespace HangWatchdog
 				logger::critical("[HANG] {}", MemoryWatch::Describe());
 				const auto thread = renderThread.load(std::memory_order_relaxed);
 				WriteFiles(fmt::format("the render thread (thread {}) has not presented for {:.1f} s", thread, stalledMs / 1000.0), thread);
-				// A test run ends here with the outcome hang.
 				Testing::ReportHang(stalledMs / 1000.0);
 			}
 		}
@@ -553,7 +528,7 @@ namespace HangWatchdog
 		if (lastBeat.load(std::memory_order_relaxed) == 0 && testHangAt)
 			testHangAt = now + testHangAt * 1000;
 #endif
-		// Every beat: a loading screen presents from one of the engine's job threads, the game from its main thread.
+		// A loading screen presents from one of the engine's job threads, the game from its main thread.
 		renderThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
 		lastBeat.store(now, std::memory_order_release);
 #if !defined(CS_RELEASE_PROFILE)

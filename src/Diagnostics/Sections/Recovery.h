@@ -2,10 +2,9 @@
 
 // What a session that did not end well left behind, offered at the next start as a capture.
 //
-// Nothing runs inside a crash handler for it. Each session writes a note at its start (CommunityShaders.session, beside the log) and deletes
-// it at its end. A start that finds one keeps that session's logs, which it would overwrite, and looks for the files the session's faults
-// wrote: the crash dump, a crash logger's report, hang reports, the GPU's fault files and the memory ledger's. A capture's folder without
-// its zip was cut off while it was packaged, or before.
+// Each session writes a note at its start (CommunityShaders.session, beside the log) and deletes it at its end, so nothing runs inside a
+// crash handler. A start that finds one keeps that session's logs and looks for what its faults wrote: crash dumps and reports, hang
+// reports, the GPU's fault files. A capture's folder without its zip was cut off.
 
 #include <cstdint>
 #include <optional>
@@ -13,7 +12,7 @@
 
 namespace Diagnostics::Sections::Recovery
 {
-	/** @brief How the session ended, by what it left. The first that fits. */
+	/** @brief By what the session left. The first that fits. */
 	enum class End : std::uint8_t
 	{
 		DeviceLost,  // its own note, or the GPU's fault files
@@ -26,13 +25,12 @@ namespace Diagnostics::Sections::Recovery
 	/** @brief Before this session's log is opened, which overwrites the last one's. */
 	void AtLoad();
 
-	/** @brief Logs what AtLoad found. */
 	void LogFound();
 
-	/** @brief The player closes the game: from now on an end without a fault is a good one. */
+	/** @brief The player closes the game: an end without a fault is a good one now. */
 	void Closing();
 
-	/** @brief The process is about to end because the graphics device was lost. Most drivers leave no file that says so. Any thread. */
+	/** @brief The process is about to end. Most drivers leave no file that says so. Any thread. */
 	void NoteDeviceLost();
 
 	/** @brief The process is ended on purpose, without the exit handlers. */
@@ -41,10 +39,7 @@ namespace Diagnostics::Sections::Recovery
 	/** @brief What the menu offers, until its zip is whole or it is discarded. Render thread. */
 	std::optional<End> Offered();
 
-	/**
-	 * @brief Packages it as a capture. What the zip holds is discarded once the zip is whole; after a cancel or a failure it is still
-	 * offered. False when a capture runs. Render thread.
-	 */
+	/** @brief Packages it as a capture, and discards it once the zip is whole. False when a capture runs. Render thread. */
 	bool Package();
 
 	/** @brief Forgets it and deletes the kept logs and the cut-off captures. The fault files stay. Render thread. */

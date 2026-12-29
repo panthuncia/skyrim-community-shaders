@@ -1,7 +1,7 @@
 #pragma once
 
-// What changed about the frame while no capture ran: the last graph builds and attaches, runs that were skipped, size and mode changes and
-// long frames, always kept in rings of a fixed size. A capture takes them as history/, so it reaches back to before its button was pressed.
+// The last graph builds, skipped runs, size changes and long frames, always kept in rings, so that a capture (history/) reaches back to
+// before its button was pressed.
 
 #include <cstdint>
 #include <string>
@@ -10,7 +10,7 @@
 
 namespace Diagnostics::History
 {
-	/** @brief Each has a ring of its own, so that a frequent one does not push a rare one out. */
+	/** @brief Each has its own ring, so that a frequent one does not push a rare one out. */
 	enum class Kind : std::uint8_t
 	{
 		Build,      // a graph build asked for, attached, refused or failed
@@ -20,7 +20,7 @@ namespace Diagnostics::History
 		Count
 	};
 
-	/** @brief Any thread, no lock. What does not fit in the ring's row is cut off. */
+	/** @brief Any thread, no lock. Long texts are cut off. */
 	void Note(Kind a_kind, std::string_view a_what, std::string_view a_detail);
 
 	struct Noted

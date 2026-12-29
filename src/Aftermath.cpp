@@ -39,8 +39,7 @@ namespace
 	std::array<GraphMarker, kGraphMarkerCapacity> g_graphMarkers{};
 	std::atomic<std::uint32_t> g_lostGraphMarkers{ 0 };
 
-	// One timestamp per incident, shared by the dump and by every shader debug file belonging to
-	// it, so an incident's files group together in a directory that also holds the game's logs.
+	// One timestamp per incident, so that the names of its dump and its shader files sort together.
 	std::string g_incidentStamp;
 
 	// Callers hold g_mutex.
@@ -54,10 +53,8 @@ namespace
 		return g_incidentStamp;
 	}
 
-	// The SDK runtime lives beside DXVK's, in CommunityShaders/bin, which the loader does not
-	// search. Bring it in by full path before touching a delay-loaded symbol; if it is not there,
-	// every Aftermath entry point below must stay untouched or the delay-load helper terminates
-	// the process for a missing diagnostic aid.
+	// The SDK's DLL is in CommunityShaders/bin, which the loader does not search, so it is loaded by its path. Without it no Aftermath
+	// function may be called: the delay-load helper would end the process.
 	bool LoadRuntime()
 	{
 		static const bool s_loaded = [] {
@@ -74,9 +71,7 @@ namespace
 		return s_loaded;
 	}
 
-	// Beside CommunityShaders.log in the SKSE log folder, which is where CrashLoggerSSE writes and
-	// therefore the first place anyone asked for "your logs" already looks. A dump nobody can find
-	// is a dump nobody sends.
+	// Beside CommunityShaders.log, where players look for logs.
 	std::filesystem::path ResolveDumpDirectory()
 	{
 		const auto dir = logger::log_directory();
@@ -121,23 +116,19 @@ namespace
 		if (g_dumpDir.empty())
 			return;
 
-		// The identifier is what the decoder matches a faulting shader against, so the file has to
-		// be named for it rather than for the order it arrived in.
 		GFSDK_Aftermath_ShaderDebugInfoIdentifier identifier{};
 		if (GFSDK_Aftermath_GetShaderDebugInfoIdentifier(GFSDK_Aftermath_Version_API,
 				a_info, a_size, &identifier) != GFSDK_Aftermath_Result_Success)
 			return;
 
-		// The identifier stays in the name: the decoder matches a faulting shader by it.
+		// The decoder finds a faulting shader's file by the identifier in its name.
 		const auto name = std::format("gpu-crash-{}-shader-{:016x}{:016x}.nvdbg",
 			IncidentStamp(), identifier.id[0], identifier.id[1]);
 		if (!WriteFile(g_dumpDir / name, a_info, a_size))
 			logger::error("[Aftermath] failed to write shader debug info {}", name);
 	}
 
-	// Describes the build to whoever opens the dump. Keep this to facts that identify the binary:
-	// the decoder shows them next to the fault, and a dump that cannot be tied to a build is
-	// nearly useless.
+	// Shown by the decoder: which build the dump is of.
 	void OnDescription(PFN_GFSDK_Aftermath_AddGpuCrashDumpDescription a_add)
 	{
 		a_add(GFSDK_Aftermath_GpuCrashDumpDescriptionKey_ApplicationName, Plugin::NAME.data());
@@ -146,8 +137,7 @@ namespace
 
 	void OnResolveMarker(const void* a_marker, uint32_t a_markerSize, PFN_GFSDK_Aftermath_ResolveMarker a_resolve)
 	{
-		// ORG's Vulkan checkpoints are tagged indexes, not string pointers. Resolved here, the dump records draw and dispatch
-		// labels instead of opaque "Library Pointer" values.
+		// ORG's Vulkan checkpoints are tagged indexes, not string pointers.
 		if (a_markerSize || !a_resolve)
 			return;
 		const auto id = reinterpret_cast<std::uintptr_t>(a_marker);
@@ -196,9 +186,7 @@ bool Aftermath::Enable()
 		return false;
 	}
 
-	// DeferDebugInfoCallbacks keeps shader debug info in memory and hands it over only when a dump
-	// is actually produced. Without it every shader compilation calls back and writes a file, which
-	// on a modlist with thousands of shader permutations is a lot of disk for data no one reads.
+	// DeferDebugInfoCallbacks hands the shaders' debug info over only with a dump. Without it every shader compile would write a file.
 	const GFSDK_Aftermath_Result result = GFSDK_Aftermath_EnableGpuCrashDumps(
 		GFSDK_Aftermath_Version_API,
 		GFSDK_Aftermath_GpuCrashDumpWatchedApiFlags_Vulkan,
@@ -210,9 +198,7 @@ bool Aftermath::Enable()
 		nullptr);
 
 	if (!GFSDK_Aftermath_SUCCEED(result)) {
-		// Not fatal, and not worth failing startup over: the driver refuses on non-NVIDIA hardware
-		// and when a Nsight GPU crash dump monitor already owns the process, both of which are
-		// ordinary. Say which, and carry on without dumps.
+		// Ordinary on other vendors' cards, and when Nsight's own crash dump monitor has the process.
 		logger::warn("[Aftermath] GPU crash dumps unavailable (result {:#x}); continuing without them",
 			static_cast<uint32_t>(result));
 		g_dumpDir.clear();
@@ -235,8 +221,7 @@ const void* Aftermath::RegisterGraphCheckpoint(void*, const char* a_name) noexce
 		return nullptr;
 	const char* source = a_name ? a_name : "ORG unnamed";
 	const auto length = std::min(std::strlen(source), sizeof(GraphMarker::text) - 1);
-	// One slot a name, found by its hash: every recording registers its labels again, and lists recorded hours ago are still submitted,
-	// so a slot is never given to another name.
+	// One slot a name, found by its hash. It is never given to another name: lists recorded hours ago are still submitted.
 	std::uint64_t hash = 14695981039346656037ull;
 	for (std::size_t i = 0; i < length; ++i)
 		hash = (hash ^ static_cast<unsigned char>(source[i])) * 1099511628211ull;
@@ -263,7 +248,7 @@ void Aftermath::WaitForDump()
 {
 	if (!g_enabled.load(std::memory_order_acquire))
 		return;
-	// The SDK asks for this after a loss: its driver thread collects the dump and calls back while the process still runs.
+	// The driver's thread collects the dump and calls back while the process still runs.
 	const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
 	GFSDK_Aftermath_CrashDump_Status status = GFSDK_Aftermath_CrashDump_Status_Unknown;
 	while (GFSDK_Aftermath_SUCCEED(GFSDK_Aftermath_GetCrashDumpStatus(&status)) && status != GFSDK_Aftermath_CrashDump_Status_Finished &&

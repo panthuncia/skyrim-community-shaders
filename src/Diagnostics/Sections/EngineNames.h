@@ -6,8 +6,7 @@
 #include <cstdint>
 #include <unordered_map>
 
-// The engine functions the capture's job and wait rows name: the serving lists' jobs, the jobs run for each actor, and what Main::Update calls.
-// Any other function is shown as its module and offset.
+// The engine functions that the capture's job and wait rows name. Any other is shown as its module and offset.
 
 namespace Diagnostics::Sections::EngineNames
 {

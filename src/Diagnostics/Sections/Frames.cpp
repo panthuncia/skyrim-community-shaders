@@ -1,5 +1,4 @@
-// frames.csv, a row for each Present of the window, and the GPU's times: gpu-passes.csv and gpu-summary.txt. The render graph times every
-// pass of every epoch.
+// frames.csv, a row for each Present of the window, and the GPU's times of every pass: gpu-passes.csv and gpu-summary.txt.
 
 #include "SectionsInternal.h"
 
@@ -26,12 +25,11 @@ namespace Diagnostics::Sections
 		constexpr std::size_t kMaxEpochs = std::size_t(1) << 17;
 		// The kernel's and the driver's figures cost calls into them: every so many Presents, carried between.
 		constexpr std::uint32_t kSlowEvery = 10;
-		// How long the window waits for the GPU's first timed frame. Past it the window starts without, and the manifest says so.
+		// For the GPU's first timed frame. Past it the window starts without one.
 		constexpr auto kReadyPatience = std::chrono::seconds(10);
-		// How long the zip waits for the window's last frames.
+		// For the window's last frames.
 		constexpr auto kLastPatience = std::chrono::seconds(3);
 
-		/** @brief The GPU's times. The timing section fills them, and the worker writes them with frames.csv. */
 		struct GpuTimes
 		{
 			bool timed = false;                                     // whether the capture asked for them
@@ -40,10 +38,7 @@ namespace Diagnostics::Sections
 		};
 		GpuTimes g_times;
 
-		/**
-		 * @brief Times the GPU from before the window to its last frame. The switch makes the graph record its kept passes again, so the
-		 * window waits for the first epoch that was timed after it.
-		 */
+		/** @brief Timing makes the graph record its kept passes again, so the window waits for the first epoch that was timed after it. */
 		class GpuTiming final : public Capture::Contributor
 		{
 		public:
@@ -62,7 +57,7 @@ namespace Diagnostics::Sections
 					return true;
 				if (a_context.Ended())
 					return Finish(a_context);
-				// Frames from before the window are not the capture's.
+				// These are from before the window.
 				auto& runtime = RenderGraphRuntime::Get();
 				(void)runtime.TakeCapturedEpochs();
 				// The main opaque epoch when the scene renderer draws: its kept recording is the one the switch must have rebuilt.
@@ -96,7 +91,6 @@ namespace Diagnostics::Sections
 					RenderGraphRuntime::Get().EndCaptureTiming();
 			}
 
-			/** @brief Takes what the GPU finished since the last call, of the window's frames. */
 			void Take(Capture::Context& a_context)
 			{
 				const auto inWindow = [&](std::uint64_t a_frame) {
@@ -132,7 +126,6 @@ namespace Diagnostics::Sections
 			std::optional<std::chrono::steady_clock::time_point> lastDeadline;
 		};
 
-		/** @brief The figures that come from the driver and the kernel. */
 		struct SlowFigures
 		{
 			std::uint64_t vram = 0;  // device-local usage as the driver reports it
@@ -141,11 +134,10 @@ namespace Diagnostics::Sections
 			basic_telemetry::process_memory::GpuClocks clocks;
 		};
 
-		/** @brief Reads SlowFigures on a worker, one read at a time: the driver can take a millisecond to answer. */
+		/** @brief Reads SlowFigures on a worker, one read at a time: the driver can take a millisecond. The render thread calls it. */
 		class SlowReader
 		{
 		public:
-			/** @brief Render thread. */
 			void Ask(Luid a_adapter)
 			{
 				auto idle = State::Idle;
@@ -160,7 +152,6 @@ namespace Diagnostics::Sections
 				if (!posted)
 					state.store(State::Idle, std::memory_order_release);
 			}
-			/** @brief Takes a finished read. Render thread. */
 			void Take(SlowFigures& a_figures)
 			{
 				if (state.load(std::memory_order_acquire) != State::Ready)
@@ -168,7 +159,7 @@ namespace Diagnostics::Sections
 				a_figures = figures;
 				state.store(State::Idle, std::memory_order_release);
 			}
-			/** @brief Lets go of a finished read: it is of the time before now. Render thread. */
+			/** @brief Lets go of a finished read, which is from before now. */
 			void Drop()
 			{
 				SlowFigures old;
@@ -186,7 +177,7 @@ namespace Diagnostics::Sections
 			SlowFigures figures;
 		};
 
-		/** @brief What the columns carry from one Present to the next. Render thread. */
+		/** @brief What the columns carry from one Present to the next. */
 		struct Carried
 		{
 			Capture::Keys keys;
@@ -238,7 +229,6 @@ namespace Diagnostics::Sections
 											   for (const auto value : { clocks.powerPercent, clocks.temperatureC })
 												   value > 0.0f ? a_row.Real(value, 1) : a_row.Empty();
 										   } });
-			// The GPU epochs submitted under it are this row's.
 			Capture::RegisterFrameColumns({ 70, { "render_frame" }, [](Row& a_row) { a_row.Whole(g_carried.keys.renderFrame); } });
 		}
 
@@ -251,7 +241,7 @@ namespace Diagnostics::Sections
 			{ Segment::Reflection, "reflection" }, { Segment::Forward, "forward" }, { Segment::FirstPersonDepth, "first_person_depth" },
 			{ Segment::FirstPerson, "first_person" }, { Segment::TerrainBake, "terrain_bake" } };
 		constexpr std::size_t kSegmentCount = std::size(kSegments);
-		// frames.csv's main opaque pass and sub-range columns: the largest by time over the window.
+		// frames.csv's main opaque passes and sub-ranges with a column: the largest over the window.
 		constexpr std::size_t kTopPasses = 8;
 		constexpr std::size_t kTopSubRanges = 8;
 
@@ -269,7 +259,6 @@ namespace Diagnostics::Sections
 			}
 		}
 
-		/** @brief a_name as a CSV column name: lower case, letters and digits, the rest '_'. */
 		std::string ColumnName(std::string_view a_name)
 		{
 			std::string out;
@@ -278,7 +267,7 @@ namespace Diagnostics::Sections
 			return out;
 		}
 
-		/** @brief Each render frame's GPU times, joined to frames.csv's rows by render frame. */
+		/** @brief A render frame's GPU times. */
 		struct FrameGpu
 		{
 			std::array<double, kSegmentCount> spans{};
@@ -294,7 +283,6 @@ namespace Diagnostics::Sections
 			std::unordered_map<std::uint64_t, FrameGpu> byFrame;
 		};
 
-		/** @brief The names that take a_count columns: the largest a_totals, largest first. */
 		std::vector<std::string> Largest(const std::unordered_map<std::string, double>& a_totals, std::size_t a_count)
 		{
 			std::vector<std::pair<std::string, double>> sorted(a_totals.begin(), a_totals.end());
@@ -343,10 +331,7 @@ namespace Diagnostics::Sections
 			return tables;
 		}
 
-		/**
-		 * @brief The table with the GPU's columns. They are the epochs submitted under the row's render frame, empty where none was timed
-		 * (before the GPU caught up).
-		 */
+		/** @brief The GPU's columns are the epochs submitted under the row's render frame, empty where none was timed. */
 		std::string FramesCsv(const Capture::FrameTable& a_table, const GpuTimes& a_times)
 		{
 			const auto gpu = BuildGpuTables(a_times);
@@ -379,7 +364,7 @@ namespace Diagnostics::Sections
 			});
 		}
 
-		/** @brief Every timed range of every epoch in the window, one row each. Ranges under a microsecond (passes with nothing to do) are left out. */
+		/** @brief A row for each timed range. Those under a microsecond, passes with nothing to do, are left out. */
 		std::string GpuPassesCsv(const GpuTimes& a_times)
 		{
 			std::string out = "render_frame,segment,epoch,kind,pass,inclusive_ms,exclusive_ms,begin_ms\n";
@@ -398,7 +383,7 @@ namespace Diagnostics::Sections
 			return out;
 		}
 
-		/** @brief The p-th percentile of a_values (sorted here). */
+		/** @brief Sorts a_values. */
 		double Percentile(std::vector<double>& a_values, std::size_t a_percent)
 		{
 			if (a_values.empty())
@@ -407,7 +392,6 @@ namespace Diagnostics::Sections
 			return a_values[(std::min)(a_values.size() - 1, a_values.size() * a_percent / 100)];
 		}
 
-		/** @brief Where the window's frame time went: whether the render thread waited, and the GPU's clocks. */
 		std::string FrameTimeSummary(const Capture::FrameTable& a_table)
 		{
 			const auto rows = a_table.Rows();
@@ -442,7 +426,6 @@ namespace Diagnostics::Sections
 							 power > 0.0 ? fmt::format("{:.1f}% of its limit", power / clocked) : std::string("not reported"), sum("gpu_temperature_c") / clocked);
 		}
 
-		/** @brief The window's GPU time per epoch kind and per pass: per frame means over the window's render frames. */
 		std::string GpuSummary(const GpuTimes& a_times, std::uint64_t a_start, std::uint64_t a_end)
 		{
 			const std::uint64_t frames = a_end >= a_start ? a_end - a_start + 1 : 1;
@@ -512,7 +495,6 @@ namespace Diagnostics::Sections
 			return out;
 		}
 
-		/** @brief frames.csv, and the GPU's files, which it shares its frames with. */
 		class Frames final : public Capture::Contributor
 		{
 		public:

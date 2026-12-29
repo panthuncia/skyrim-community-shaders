@@ -70,7 +70,7 @@ namespace Diagnostics::History
 		/** @brief Seconds before the capture's window started, below 0, or after it. */
 		double Since(std::int64_t a_at, const Capture::Keys& a_start)
 		{
-			// steady_clock and the keys' counter tick together: both are read now.
+			// steady_clock and the keys' counter tick together.
 			return static_cast<double>(a_at - Util::ClockNs()) * 1e-9 + Util::TicksToMs(Util::ClockTicks() - a_start.qpc) * 1e-3;
 		}
 

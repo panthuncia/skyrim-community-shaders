@@ -9,7 +9,7 @@ namespace Diagnostics::History::MenuTimes
 {
 	/** @brief The game thread, from the menu's open and close event. a_load: a main or loading menu, which ends what is timed. */
 	void NoteMenu(std::string_view a_name, bool a_opening, bool a_load);
-	/** @brief The thread that takes over rendering. */
+	/** @brief Called by the thread that takes over rendering. */
 	void NoteRenderingMoved();
 	/** @brief The render owner, as it starts to draw a frame of UI that GFx began at a_begun (Util::ClockNs). */
 	void NoteUiDrawn(std::int64_t a_begun);
