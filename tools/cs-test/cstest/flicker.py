@@ -85,13 +85,6 @@ def _spikes(before, held, after):
     return out
 
 
-def _spike1(b, s, a):
-    d1, d2 = s - b, s - a
-    if d1 * d2 <= 0:
-        return 0.0
-    return max(0.0, min(abs(d1), abs(d2)) - abs(a - b))
-
-
 def _median(values):
     return statistics.median(values) if values else 0.0
 
@@ -132,8 +125,7 @@ def analyse(burst_dir):
         return {"x": [x0, x1], "y": [y0, y1]}
 
     def frame_label(i):
-        f = frames[i]
-        return {"index": f["index"], "present": f["present"], "render_frame": f["render_frame"], "snapshot": f["snapshot"], "repeat": f["repeat"]}
+        return {key: frames[i][key] for key in ("index", "present", "render_frame", "snapshot", "repeat")}
 
     # Change: per tile, the mean over frame pairs of its cells' mean absolute change.
     tiles = tiles_x * tiles_y
@@ -168,7 +160,7 @@ def analyse(burst_dir):
     worst_tile = max(range(tiles), key=lambda t: peak[t])
     # The frame mean's own spike: the whole frame pumping.
     means = [sum(g) / len(g) for g in grids]
-    global_spike = max([_spike1(means[f - 1], means[f], means[f + 1]) for f in range(1, n - 1)] or [0.0])
+    global_spike = max(_spikes(means, means[1:], means[2:]))
     order = sorted(range(tiles), key=lambda t: -peak[t])[:WORST]
     # Unsettled: each frame against the last one, from frame 1 on.
     last = _tile_means(grids[-1], index, counts)
@@ -196,14 +188,8 @@ def analyse(burst_dir):
 
 def _map(peak, events, tiles_x, tiles_y):
     """A text map of the tiles: '.' quiet, '+' one event, '#' flickering (two or more), 'o' spike over half the threshold."""
-    rows = []
-    for ty in range(tiles_y):
-        line = ""
-        for tx in range(tiles_x):
-            t = ty * tiles_x + tx
-            line += "#" if len(events[t]) >= 2 else "+" if events[t] else "o" if peak[t] > SPIKE / 2 else "."
-        rows.append(line)
-    return rows
+    marks = "".join("#" if len(e) >= 2 else "+" if e else "o" if p > SPIKE / 2 else "." for p, e in zip(peak, events))
+    return [marks[ty * tiles_x:(ty + 1) * tiles_x] for ty in range(tiles_y)]
 
 
 def prune_pngs(burst_dir, found, keep_worst=3):
@@ -339,17 +325,22 @@ def watches_in(run_dir):
     return sorted(p.name for p in folder.iterdir() if p.is_dir() and not (p / "burst.json").exists())
 
 
-def watch_summary(watch_dir, worst=12):
-    """A watch's events (events.jsonl): how many, how many with PNGs, and the worst ones, strongest first."""
-    events = []
-    path = Path(watch_dir) / "events.jsonl"
-    if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
+def read_jsonl(path):
+    """A file's JSON lines, [] without the file. A line that is no JSON, such as the last one of a game that died, is left out."""
+    out = []
+    if Path(path).exists():
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
             if line.strip():
                 try:
-                    events.append(json.loads(line))
+                    out.append(json.loads(line))
                 except ValueError:
                     continue
+    return out
+
+
+def watch_summary(watch_dir, worst=12):
+    """A watch's events (events.jsonl): how many, how many with PNGs, and the worst ones, strongest first."""
+    events = read_jsonl(Path(watch_dir) / "events.jsonl")
     order = sorted(events, key=lambda e: -e.get("spike", 0.0))
     return {"events": len(events), "saved": sum(1 for e in events if e.get("saved")), "worst": order[:worst]}
 

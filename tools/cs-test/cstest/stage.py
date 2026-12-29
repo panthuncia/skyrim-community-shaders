@@ -66,14 +66,9 @@ def mirror_map(files, dest, exclude=()):
     """Makes dest hold exactly files (relative path -> source path). Files matching exclude are neither copied nor deleted.
     Returns (copied, deleted)."""
     dest = Path(dest)
-    copied = deleted = 0
+    deleted = 0
     wanted = {Path(rel).as_posix().lower(): (Path(rel), Path(src)) for rel, src in files.items()}
-    for key, (rel, src) in wanted.items():
-        target = dest / rel
-        if not same(src, target):
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, target)
-            copied += 1
+    copied = copy_map(dict(wanted.values()), dest)
     if dest.exists():
         for root, dirs, names in os.walk(dest, topdown=False):
             for name in names:
@@ -105,31 +100,27 @@ def tree(folder, exclude=()):
     return out
 
 
+def feature_dirs(worktree):
+    return sorted(p for p in (Path(worktree) / "features").glob("*") if p.is_dir())
+
+
 def shader_files(worktree, log=print):
     """package/Shaders, then each features/<Name>/Shaders over it, as relative path -> source."""
     worktree = Path(worktree)
     files = tree(worktree / "package" / "Shaders")
     if not (worktree / "package" / "Shaders" / "ORGModuleServices").exists():
         log("warning: package/Shaders/ORGModuleServices is missing (CMake copies it at configure time); the GenerateMips and resolve shaders will be missing")
-    features = worktree / "features"
-    if features.exists():
-        for feature in sorted(p for p in features.iterdir() if p.is_dir()):
-            for rel, src in tree(feature / "Shaders").items():
-                if rel in files and not same(files[rel], src) and files[rel].read_bytes() != src.read_bytes():
-                    log(f"warning: {rel} differs between {files[rel]} and {src}; the feature's copy wins")
-                files[rel] = src
+    for feature in feature_dirs(worktree):
+        for rel, src in tree(feature / "Shaders").items():
+            if rel in files and not same(files[rel], src) and files[rel].read_bytes() != src.read_bytes():
+                log(f"warning: {rel} differs between {files[rel]} and {src}; the feature's copy wins")
+            files[rel] = src
     return files
 
 
 def feature_skse_files(worktree):
     """Each features/<Name>/SKSE (the default presets the AIO ships), as relative path under the mod -> source."""
-    files = {}
-    features = Path(worktree) / "features"
-    if features.exists():
-        for feature in sorted(p for p in features.iterdir() if p.is_dir()):
-            for rel, src in tree(feature / "SKSE").items():
-                files["SKSE/" + rel] = src
-    return files
+    return {"SKSE/" + rel: src for feature in feature_dirs(worktree) for rel, src in tree(feature / "SKSE").items()}
 
 
 def stage_cache_lists(worktree, mod):

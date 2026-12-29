@@ -17,7 +17,8 @@ import re
 from pathlib import Path
 
 from .flickerdiff import fingerprints
-from .flickerscope import _jsonl, scopes_in
+from .flicker import read_jsonl
+from .flickerscope import scopes_in
 
 FLY_LINE = re.compile(r"\[Testing\] fly: (\d+) points at ([\d.]+) units a second, ([\d.]+) above the ground, from \((-?[\d.]+), (-?[\d.]+)\):(.*)")
 POINT = re.compile(r"\((-?[\d.]+), (-?[\d.]+)\)")
@@ -109,7 +110,7 @@ def annotate(run_dir, instance=None, segment_s=DEFAULT_SEGMENT_S):
     scope = run_dir / "flickerscope" / (instance or names[0])
     times = frame_times(flight, fingerprints(scope))
     serials = sorted(times)
-    events = _jsonl(scope / "events.jsonl")
+    events = read_jsonl(scope / "events.jsonl")
     for e in events:
         serial = e.get("test_serial")
         if serial in times:

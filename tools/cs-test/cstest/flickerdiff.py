@@ -14,7 +14,8 @@ import math
 import struct
 from pathlib import Path
 
-from .flickerscope import _jsonl, _overlap, _touches, scopes_in
+from .flicker import read_jsonl
+from .flickerscope import _overlap, _touches, scopes_in
 
 FRAME_SLACK = 2
 EYE_MOVING = 200.0  # game units the camera must travel over the run for the eye alignment
@@ -105,7 +106,7 @@ def _scope_dir(path, instance):
 
 def diff(scope_a, scope_b):
     """{deterministic: [(a, b)], a_only: [a], b_only: [b], mode}."""
-    events_a, events_b = _jsonl(Path(scope_a) / "events.jsonl"), _jsonl(Path(scope_b) / "events.jsonl")
+    events_a, events_b = read_jsonl(Path(scope_a) / "events.jsonl"), read_jsonl(Path(scope_b) / "events.jsonl")
     mapper = Mapper(fingerprints(scope_a), fingerprints(scope_b))
     candidates = []
     for i, a in enumerate(events_a):
