@@ -3,7 +3,6 @@
 #include "RenderGraph/DeviceFeatures.h"
 #include "RenderGraph/Frame/RevisionRecordings.h"
 #include "RenderGraphRuntimeInternal.h"
-#include "ScheduleWindow.h"
 #include "StallProbe.h"
 #include "Vram/BlockTrim.h"
 #include "Vram/Target.h"
@@ -218,7 +217,6 @@ void RenderGraphRuntime::SealPresented()
 		SealHost(*impl->host);
 		// Holders of moved buffers' addresses follow before anything is made for the next frame.
 		RenderGraph::Relocation::FollowBufferMoves();
-		RenderGraphSchedule::Service();
 	}
 	if (impl && impl->host && FrameAnchors::IsRenderOwner()) {
 		RenderGraph::Engine::Native::FollowRelocations();

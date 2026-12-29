@@ -44,7 +44,7 @@ The "Graphics API" settings choose the mode for the next start. The switches ove
 | Something flashes for a frame or two                     | [Flicker](#flicker)                                                                                                 |
 | Something is missing or wrongly placed in DCLF's drawing | `CS_DCLF_PARITY=1` and a [diagnostic capture](./diagnostic-capture.md)                                              |
 | Wrong values on the GPU                                  | [Looking at GPU data](#looking-at-gpu-data)                                                                         |
-| Wrong order, barriers or waits in the graph              | The [schedule window](./render-graph-schedule.md)                                                                   |
+| Wrong order, barriers or waits in the graph              | The [graph's schedule](./render-graph-schedule.md)                                                                  |
 | Vulkan or D3D12 misuse suspected                         | `CS_ORG_NATIVE_VALIDATION=1`; [validation](./dclf-validation.md#the-vulkan-validation-layer)                        |
 | Stutter, low frame rate                                  | [Performance](#performance)                                                                                         |
 | Growing or high memory                                   | [Memory](#memory)                                                                                                   |
@@ -83,8 +83,8 @@ From the least effort to the most:
 
 1. **Existing reports.** `CS_DCLF_STATS=1` logs DCLF's counts every 300 frames, and `CS_DCLF_PARITY=1` compares what it
    draws with what it should ([switches](./dclf-validation.md#switches)).
-2. **The schedule.** `CS_ORG_GRAPH_RESOURCES_FRAME=<n>` writes every epoch's passes, barriers and cross-queue waits at frame n, and
-   the [schedule window](./render-graph-schedule.md) shows them in the running game.
+2. **The [schedule](./render-graph-schedule.md).** `CS_ORG_GRAPH_RESOURCES_FRAME=<n>` writes every epoch's passes, barriers and cross-queue waits at
+   frame n.
 3. **A diagnostic capture,** from the menu button. It times every pass, has a picture of what each one wrote, and audits the
    placement rows, palettes and textures the frame draws with.
 4. **A readback of your own,** for a value no report has. Write the value to a small buffer in the shader and copy it out with

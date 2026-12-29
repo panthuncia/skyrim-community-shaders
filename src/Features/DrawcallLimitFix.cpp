@@ -66,7 +66,6 @@
 
 #include "RenderGraph/MemoryWindow.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "RenderGraph/ScheduleWindow.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
@@ -650,13 +649,6 @@ void DrawcallLimitFix::DrawSettings()
 			"Builds every live render graph pipeline (DCLF's graphics pipelines, every compute program) again from Data/Shaders as it is now. The "
 			"current pipelines draw until every graph is built again with the new ones; one that fails to compile keeps its previous "
 			"pipeline (the log names the error)."));
-	ImGui::SameLine();
-	if (Util::Button(T("feature.dclf.tools.schedule", "Render graph schedule")))
-		RenderGraphSchedule::OpenWindow();
-	if (auto _tt = Util::HoverTooltipWrapper())
-		ImGui::TextUnformatted(T("feature.dclf.tools.schedule_tooltip",
-			"Opens the persistent schedule inspector: each executable's batches per queue, their passes, the barriers before each pass and "
-			"every cross-queue wait with its cause. The graph traces its schedule while the window is open."));
 	ImGui::SameLine();
 	if (Util::Button(T("feature.dclf.tools.vram", "VRAM attribution")))
 		RenderGraphMemory::OpenWindow();

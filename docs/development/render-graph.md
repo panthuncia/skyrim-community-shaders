@@ -227,7 +227,7 @@ The graph's own timestamp queries are the only GPU timers. The profiler (the men
 `<stage> / <pass>`. `CS_GPU_EVENT_TIMERS=<frames>` logs them every that many frames in development builds, as `[GpuEvents]` lines. Kept recordings are
 timed as a whole unless `CS_ORG_RECORDING_TIMESTAMPS=1`. Upload lists are not in any pass's time.
 
-To see what the graph executes (passes, barriers, waits between queues), use the [schedule inspector](./render-graph-schedule.md).
+To see what the graph executes (passes, barriers, waits between queues), read its [schedule](./render-graph-schedule.md).
 
 ## The device, startup and the present
 

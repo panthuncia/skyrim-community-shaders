@@ -41,7 +41,7 @@
 
 - **[Writing ORG passes](./org-passes.md)** - How to write and schedule a pass, with examples
 - **[The render graph](./render-graph.md)** - How the graph runs inside the game: anchors, epochs, resources, switches
-- **[Render graph schedule](./render-graph-schedule.md)** - The schedule inspector: batches, barriers and waits
+- **[Render graph schedule](./render-graph-schedule.md)** - The order of the passes, their barriers and waits, and where to read them
 - **[Porting a feature](./porting-features.md)** - From D3D11 to the graph: what changes, and what usually goes wrong
 
 **The scene renderer (Drawcall Limit Fix, DCLF)**

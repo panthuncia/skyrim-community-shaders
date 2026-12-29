@@ -36,7 +36,6 @@
 #	include "RenderGraph/Async/EventQueue.h"
 #	include "RenderGraph/PipelineVersions.h"
 #	include "RenderGraph/RenderGraphRuntime.h"
-#	include "RenderGraph/ScheduleWindow.h"
 #	include <ORGModuleServices/PipelineRegistry.h>
 
 #	include <DevBenchAPI.h>
@@ -891,48 +890,6 @@ namespace
 	}
 
 	/**
-	 * @brief The render graph's persistent schedule (docs/development/render-graph-schedule.md). The graph traces it only while this
-	 * tool or the menu's schedule window wants it.
-	 */
-	json BuildScheduleResult(const json& a_args)
-	{
-		const std::string action = a_args.value("action", std::string{});
-		if (action == "enable" || action == "disable") {
-			RenderGraphSchedule::SetTracing(RenderGraphSchedule::Requester::DevBench, action == "enable");
-			return json{ { "action", action }, { "tracing", RenderGraphSchedule::TracingEnabled() }, { "enqueued_at_frame", EnqueuedFrame() } };
-		}
-		if (action == "json" || action == "text") {
-			const auto snapshot = RenderGraphSchedule::Snapshot();
-			if (!snapshot)
-				return json{ { "error", "no schedule snapshot (tracing off, no render graph, or no frame traced yet): run action=enable and wait a frame" },
-					{ "tracing", RenderGraphSchedule::TracingEnabled() } };
-			if (action == "json")
-				return json::parse(org::ScheduleTraceToJson(*snapshot));
-			const std::string label = a_args.value("label", std::string{});
-			std::string text;
-			json labels = json::array();
-			for (const auto& executable : snapshot->executables) {
-				if (!executable)
-					continue;
-				labels.push_back(executable->label);
-				if (label.empty() || executable->label == label) {
-					text += org::ScheduleTraceToText(*executable);
-					text += '\n';
-				}
-			}
-			if (text.empty())
-				return json{ { "error", "no executable with that label" }, { "label", label }, { "labels", labels } };
-			return json{ { "labels", labels }, { "text", text } };
-		}
-		return json{ { "error", "unknown action (enable|disable|json|text)" }, { "action", action } };
-	}
-
-	void ScheduleToolHandler(void*, const char* a_argsJson, void* a_sink, DevBenchAPI::WriteFn a_write)
-	{
-		RunHandler("communityshaders.schedule", &BuildScheduleResult, a_argsJson, a_sink, a_write);
-	}
-
-	/**
 	 * @brief Builds a JSON response for global settings operations.
 	 *
 	 * Enqueues a render thread job to perform the specified action on the global Community Shaders
@@ -1135,10 +1092,6 @@ namespace DevBenchBridge
 		static constexpr const char* pipelinesDesc =
 			R"({"description":"Render graph pipeline hot reload (one registry for every ORG/DCLF pipeline: compute programs, DCLF's draw pipelines, Light Limit Fix's). reload: rebuild every live pipeline from the shader files as they are now (file: only those built from it, e.g. Lighting.hlsl; force: publish even unchanged ones) as new versions; every graph is rebuilt off the render thread and a frame revision adopts them -> {queued,reloadSerialBefore,generationBefore}. status -> {generation (moves when a reload publishes new versions),adoptedGeneration (moves when the frames bind them),sourcesGeneration,entries,lastReload:{serial,entries,rebuilt,failed,unchanged,generation,seconds,errors}}. Wait for lastReload.serial > reloadSerialBefore, then adoptedGeneration >= lastReload.generation (when rebuilt > 0) before measuring.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["reload","status"]},"file":{"type":"string"},"force":{"type":"boolean"}},"required":["action"]}})";
 		dvb->RegisterTool("communityshaders.pipelines", pipelinesDesc, &PipelinesToolHandler, nullptr);
-
-		static constexpr const char* scheduleDesc =
-			R"({"description":"The render graph's persistent schedule, explained (docs/development/render-graph-schedule.md): every executable (the whole frame and each epoch) with its batches per queue, passes, each pass's accesses and the barriers before it, and every cross-queue wait with its causes, plus the last frame's submission waits. Action-dispatched. enable: start tracing (the graph traces while this tool or the menu's Render graph schedule window wants it) -> {tracing}; wait a frame before reading. disable: stop this tool's request -> {tracing}. json -> the snapshot as ScheduleTraceToJson writes it ({executables,lastSubmission}). text: optional label (an executable's, e.g. frame or epoch 3; default every executable concatenated) -> {labels,text}. json/text fail with an error while nothing is traced.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["enable","disable","json","text"]},"label":{"type":"string"}},"required":["action"]}})";
-		dvb->RegisterTool("communityshaders.schedule", scheduleDesc, &ScheduleToolHandler, nullptr);
 	}
 
 	void NoteRequest(const char* a_tool)
