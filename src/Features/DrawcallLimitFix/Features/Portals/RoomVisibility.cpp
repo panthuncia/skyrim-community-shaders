@@ -45,8 +45,6 @@ namespace DCLF::RoomVisibility
 
 	void Install()
 	{
-		if (installed)
-			return;
 		// Preflight checked the calls before any hook was written.
 		const auto base = REL::Module::get().base();
 		PortalViews::Get().PublishVisibleSets();

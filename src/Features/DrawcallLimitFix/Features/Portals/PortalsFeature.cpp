@@ -150,32 +150,18 @@ namespace DCLF::Features::Portals
 				}
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
-			using AddRoom = RoomWrite<0>;
-			using RemoveRoom = RoomWrite<1>;
 
 			void OnGraphEvent(const SWF_EventHeader*, std::uintptr_t*, void*) { PortalViews::Get().NoteGraphLists(); }
 			void OnGraphDestroyed(const SWF_EventHeader*, std::uintptr_t*, void*) { PortalViews::Get().NoteGraphEnded(); }
 
 			void Install()
 			{
-				stl::detour_thunk<AddRoom>(REL::RelocationID(74405, 76129));
-				stl::detour_thunk<RemoveRoom>(REL::RelocationID(74406, 76130));
+				stl::detour_thunk<RoomWrite<0>>(REL::RelocationID(74405, 76129));  // AddRoom
+				stl::detour_thunk<RoomWrite<1>>(REL::RelocationID(74406, 76130));  // RemoveRoom
 				SceneWriter::Follow(SWF_EVENT_ALWAYS_RENDER, &OnGraphEvent);
 				// A new graph may have the address of one that went.
 				SceneWriter::FollowCall(SWF_HOOK_PORTAL_GRAPH_DESTROY, &OnGraphDestroyed, SWF_PHASE_POST);
 			}
-		}
-
-		/** @brief The game half's main portal context, for its ticket. */
-		std::shared_ptr<const void> TakeTicketPart()
-		{
-			return PortalViews::Get().MainContext();
-		}
-
-		/** @brief The frame's programs, for the CPU pipeline's culls and set parity (PortalViews::FramePrograms). */
-		std::span<const std::uint32_t> ProgramWords()
-		{
-			return PortalViews::Get().FramePrograms();
 		}
 
 		/** @brief Main::Update's portal walk (AE 13408). DCLF's walk follows it with the same camera, before the list build. */
@@ -184,12 +170,11 @@ namespace DCLF::Features::Portals
 			static void thunk(void* a_tes, void* a_process)
 			{
 				// Decided once, before the first walk runs.
-				static const bool decided = [] {
-					const bool skip = EngineWalk::Decide(REL::Module::get().base() + kPortalWalk);
-					EngineWalk::skip.store(skip, std::memory_order_relaxed);
-					return true;
+				static const bool skip = [] {
+					const bool decided = EngineWalk::Decide(REL::Module::get().base() + kPortalWalk);
+					EngineWalk::skip.store(decided, std::memory_order_relaxed);
+					return decided;
 				}();
-				(void)decided;
 				const auto start = Util::SteadyNowNs();
 				func(a_tes, a_process);
 				EngineWalk::walkNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
@@ -197,7 +182,7 @@ namespace DCLF::Features::Portals
 				// Only with the entry ownership installed (written once at PostPostLoad), which needs this thunk.
 				if (Extensions::EntryOwnershipInstalled())
 					PortalViews::Get().Build();
-				if (EngineWalk::skip.load(std::memory_order_relaxed))
+				if (skip)
 					EngineWalk::WriteCameraRoom(a_process);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -224,15 +209,10 @@ namespace DCLF::Features::Portals
 			RoomVisibility::Preflight();
 		}
 
-		std::uint64_t ProgramsVersion()
-		{
-			return PortalViews::Get().ProgramsVersion();
-		}
-
 		/** @brief Each asked root's program: its room's (ProgramsOf, from the scene family's records), in Core's order. */
 		void Judge(Api::RootProgramsJudge& a_roots)
 		{
-			const auto& portals = PortalViews::Get();
+			auto& portals = PortalViews::Get();
 			const std::size_t count = a_roots.Count();
 			thread_local std::vector<const void*> nodes;
 			thread_local std::vector<std::uint32_t> programs;
@@ -243,7 +223,7 @@ namespace DCLF::Features::Portals
 			portals.ProgramsOf(nodes, programs);
 			for (std::size_t i = 0; i < count; ++i)
 				a_roots.Put(i, programs[i]);
-			PortalViews::Get().DumpJudgedRoots(a_roots);
+			portals.DumpJudgedRoots(a_roots);
 		}
 
 		void Install(Api::InstallContext& a_context)
@@ -252,11 +232,11 @@ namespace DCLF::Features::Portals
 			a_context.RegisterSwitch({ .name = "CS_DCLF_PORTAL_DUMP", .kind = Api::SwitchKind::Diagnostic, .description = "1: log the main camera's portal walk every 300 walks: start rooms, portals, occluders, programs; 2: also one line per root with its room, and one line per room placement of a reference in an interior with rooms. A diagnostic capture writes one dump with every root to its portals.txt whatever this is set to" });
 			a_context.RegisterMainCullInput({ .name = "portals",
 				.noProgram = kPortalNoProgram,
-				.programsVersion = &ProgramsVersion,
+				.programsVersion = [] { return PortalViews::Get().ProgramsVersion(); },
 				.judge = &Judge,
 				.test = &PortalViews::Visible,
-				.programWords = &ProgramWords });
-			RegisterTicketPart(TicketPart::Portals, &TakeTicketPart);
+				.programWords = [] { return PortalViews::Get().FramePrograms(); } });
+			RegisterTicketPart(TicketPart::Portals, []() -> std::shared_ptr<const void> { return PortalViews::Get().MainContext(); });
 			RegisterPrograms(a_context);
 			a_context.RegisterOwnedRootsObserver({ .updateEntry = &RoomVisibility::SetLive });
 			RoomVisibility::Install();
