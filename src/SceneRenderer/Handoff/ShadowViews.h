@@ -113,21 +113,11 @@ namespace SceneRenderer
 		std::uint32_t focusCount = 0;  // at most 4
 		bool valid = false;
 
-		void Invalidate()
-		{
-			valid = false;
-			slots = {};
-			focusHosts = {};
-			focusCount = 0;
-		}
+		void Invalidate() { *this = {}; }
 		void Publish(std::uint32_t a_sceneFrame, std::span<const RE::BSShadowLight* const> a_slots, std::span<const RE::BSShadowLight* const> a_focusHosts,
 			std::uint32_t a_focusCount)
 		{
-			sceneFrame = a_sceneFrame;
-			slots = a_slots;
-			focusHosts = a_focusHosts;
-			focusCount = a_focusCount;
-			valid = true;
+			*this = { a_sceneFrame, a_slots, a_focusHosts, a_focusCount, true };
 		}
 		/** @brief This frame's slots, or null before the selection has run this frame. */
 		const LightSlotFrame* Current(std::uint32_t a_sceneFrame) const { return valid && sceneFrame == a_sceneFrame ? this : nullptr; }
