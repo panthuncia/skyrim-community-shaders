@@ -62,38 +62,27 @@ void ScreenSpaceGI::RestoreDefaultSettings()
 
 void ScreenSpaceGI::ApplyPreset(Preset a_preset)
 {
+	struct Values
+	{
+		uint slices, steps;
+		std::optional<int> resolutionMode;  // none keeps the player's
+		bool gi;
+	};
+	// In Preset's order.
+	static constexpr Values kValues[]{
+		{ 1, 6, std::nullopt, false },
+		{ 10, 12, 2, true },
+		{ 4, 8, 1, true },
+		{ 4, 8, 0, true },
+		{ 8, 10, 0, true },
+	};
+	const auto& values = kValues[static_cast<std::size_t>(a_preset)];
 	settings.EnableBlur = true;
-	switch (a_preset) {
-	case Preset::AOOnly:
-		settings.NumSlices = 1;
-		settings.NumSteps = 6;
-		settings.EnableGI = false;
-		break;
-	case Preset::Low:
-		settings.NumSlices = 10;
-		settings.NumSteps = 12;
-		settings.ResolutionMode = 2;
-		settings.EnableGI = true;
-		break;
-	case Preset::Standard:
-		settings.NumSlices = 4;
-		settings.NumSteps = 8;
-		settings.ResolutionMode = 1;
-		settings.EnableGI = true;
-		break;
-	case Preset::Extreme:
-		settings.NumSlices = 4;
-		settings.NumSteps = 8;
-		settings.ResolutionMode = 0;
-		settings.EnableGI = true;
-		break;
-	case Preset::Reference:
-		settings.NumSlices = 8;
-		settings.NumSteps = 10;
-		settings.ResolutionMode = 0;
-		settings.EnableGI = true;
-		break;
-	}
+	settings.NumSlices = values.slices;
+	settings.NumSteps = values.steps;
+	if (values.resolutionMode)
+		settings.ResolutionMode = *values.resolutionMode;
+	settings.EnableGI = values.gi;
 }
 
 bool ScreenSpaceGI::FrameSpecularGI() const
