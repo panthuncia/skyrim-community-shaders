@@ -50,14 +50,9 @@ option(
     OFF
 )
 option(
-    CS_SHADER_CHECK
-    "Check every SPIR-V module for code that is risky for a GPU driver's compiler, and stop the game on an error (tools/shader-check). The Dev-Fast preset turns it on, also for optimized builds made from it. Debug builds always have it. Never for users' builds."
-    OFF
-)
-option(
     CS_STOP_ON_MISMATCH
     "Stop the game when a frame does not match its declaration (a tap error, a sealed write, a wrong recipe), so a developer sees it at once. Without it the frame's work is left out, logged, and named in the menu. The Dev-Fast preset turns it on, also for optimized builds made from it. Debug builds always have it. Never for users' builds: ALL, PR and Release ship."
-    ${CS_SHADER_CHECK}
+    OFF
 )
 option(
     CS_DCLF_DIAGNOSTICS
@@ -303,8 +298,6 @@ target_compile_definitions(
     # Dev-Fast and Debug builds may compile shader stages with debug info (RenderGraph::ShaderDebugInfo). Release builds never do.
     PRIVATE
         "$<$<OR:$<BOOL:${SC_DEVFAST_OPTS}>,$<CONFIG:Debug>>:CS_SHADER_DEBUG_BUILD>"
-    PRIVATE
-        "$<$<OR:$<BOOL:${CS_SHADER_CHECK}>,$<CONFIG:Debug>>:CS_SHADER_CHECK>"
     PRIVATE
         "$<$<OR:$<BOOL:${CS_STOP_ON_MISMATCH}>,$<CONFIG:Debug>>:CS_STOP_ON_MISMATCH>"
     PRIVATE "$<$<BOOL:${ENABLE_ENB_EXTENDER}>:ENABLE_ENB_EXTENDER>"

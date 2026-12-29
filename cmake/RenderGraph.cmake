@@ -116,48 +116,9 @@ target_link_libraries(
         ORGModuleServices::Fx
         ORGModuleServices::FlickerScope
 )
-# The shader hazard check (src/RenderGraph/ShaderHazards.cpp), in the builds with CS_SHADER_CHECK only. Its version is its
-# source's hash, so results of another version are not reused.
-add_subdirectory(
-    "${CMAKE_SOURCE_DIR}/tools/shader-check"
-    "${CMAKE_BINARY_DIR}/tools/shader-check"
-    EXCLUDE_FROM_ALL
-)
-set(_shader_check_sources
-    "${CMAKE_SOURCE_DIR}/tools/shader-check/ShaderCheck.cpp"
-    "${CMAKE_SOURCE_DIR}/tools/shader-check/ShaderCheck.h"
-)
-set_property(
-    DIRECTORY "${CMAKE_SOURCE_DIR}"
-    APPEND
-    PROPERTY CMAKE_CONFIGURE_DEPENDS ${_shader_check_sources}
-)
-set(_shader_check_version "")
-foreach(_source IN LISTS _shader_check_sources)
-    file(SHA256 "${_source}" _source_hash)
-    string(APPEND _shader_check_version "${_source_hash}")
-endforeach()
-string(SHA256 _shader_check_version "${_shader_check_version}")
-string(SUBSTRING "${_shader_check_version}" 0 16 _shader_check_version)
-# A header of its own, so a changed checker rebuilds only the file that reads it.
-file(
-    CONFIGURE
-    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cmake/ShaderCheckVersion.h"
-    CONTENT
-        "#pragma once\n#define CS_SHADER_CHECK_VERSION \"${_shader_check_version}\"\n"
-)
-set_source_files_properties(
-    "${CMAKE_SOURCE_DIR}/src/RenderGraph/ShaderHazards.cpp"
-    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
-)
-set(_shader_check_build "$<OR:$<BOOL:${CS_SHADER_CHECK}>,$<CONFIG:Debug>>")
-target_link_libraries(
-    ${PROJECT_NAME}
-    PRIVATE "$<${_shader_check_build}:ShaderCheck>"
-)
-# Optimized in Dev-Fast too, since it runs on every shader compile.
+# Optimized in Dev-Fast too, since BasicRHI's lowering runs it on every SPIR-V module.
 if(SC_DEVFAST_OPTS)
-    foreach(_target IN ITEMS ShaderCheck SPIRV-Tools-opt SPIRV-Tools-static)
+    foreach(_target IN ITEMS SPIRV-Tools-opt SPIRV-Tools-static)
         target_compile_options(${_target} PRIVATE /O2 /Ob2)
     endforeach()
 endif()

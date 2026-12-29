@@ -17,7 +17,6 @@
 #include "RenderGraph/GraphSwitches.h"
 #include "RenderGraph/MemoryWait.h"
 #include "RenderGraph/PassCapture.h"
-#include "RenderGraph/ShaderHazards.h"
 #include "RenderGraphRuntimeInternal.h"
 #include "Scheduling/EngineJobs.h"
 #include "Utils/CompiledShaders.h"
@@ -401,16 +400,8 @@ void RenderGraphRuntime::StartShaderCompiler()
 	impl->shaderCompiler->Configure([](org::services::ServiceTask a_task) {
 		return RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Background, "ORG shader compile", std::move(a_task));
 	});
-	{
-		org::services::ShaderCompiler::Inspector check;
-#	if defined(CS_SHADER_CHECK)
-		check = RenderGraph::MakeShaderHazardCheck(*impl->shaderCompiler);
-#	endif
-		check = RenderGraph::PassCapture::Inspect(std::move(check));
-		check = Util::CompiledShaders::Inspect(std::move(check));
-		if (check)
-			impl->shaderCompiler->Inspect(std::move(check));
-	}
+	if (auto inspector = Util::CompiledShaders::Inspect(RenderGraph::PassCapture::Inspect({})))
+		impl->shaderCompiler->Inspect(std::move(inspector));
 	// Files may have changed after a reload. This also runs after a publish, which changes none.
 	PipelineRegistry()->AddListener([sourcesGeneration = PipelineRegistry()->SourcesGeneration()]() mutable {
 		const auto current = PipelineRegistry()->SourcesGeneration();
