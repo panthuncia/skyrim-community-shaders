@@ -16,6 +16,7 @@
 
 namespace RE
 {
+	class BSLight;
 	class BSShadowLight;
 }
 
@@ -119,6 +120,12 @@ namespace DCLF
 		const Frame* Current(std::uint32_t a_sceneFrame) const;
 		/** @brief At the light set: a copy of the selection's frame for the render side, or null. */
 		std::shared_ptr<const Frame> CopyFrame() const { return frame.valid ? std::make_shared<const Frame>(frame) : nullptr; }
+
+		/**
+		 * @brief Game thread, after Select: the rooms the walk of a kept portal-strict light reached. Empty for any other light.
+		 * They can be more than the engine's list (BSLight::rooms), which follows the light's radius of the moment.
+		 */
+		std::span<const void* const> StrictRooms(const RE::BSLight* a_light) const;
 
 	private:
 		LightSelection() = default;

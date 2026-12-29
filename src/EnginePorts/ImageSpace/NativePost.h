@@ -252,7 +252,7 @@ namespace RenderGraph::Engine::ImageSpace
 		bool RunMenuHdr(std::int32_t a_source, std::int32_t a_final, const MenuOverride& a_override);
 
 		/**
-		* @brief Native: the local map's ISLocalMap (LocalMapRenderer::Render's RenderEffect(0x62) from kLOCAL_MAP_SWAP into kLOCAL_MAP, AE
+		* @brief Native: the local map's ISLocalMap (LocalMapRenderer::Render's RenderEffect(0x62) from kLOCAL_MAP_SWAP into kLOCAL_MAP,
 		* AE 16335), staged with CS's rows into its menu composite step: row 0 = (1 / width, 1 / height) of the local map's size, rows 1 to 3 = its form.
 		*/
 		bool RunLocalMap(const LocalMapForm& a_form);

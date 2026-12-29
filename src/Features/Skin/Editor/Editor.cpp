@@ -101,16 +101,25 @@ void Skin::DrawTextureTools()
 
 		ImGui::Spacing();
 		{
-			Util::DisableGuard disabled(resource.empty());
+			Util::DisableGuard disabled(resource.empty() || editor.building);
 			if (Util::Button(T("feature.skin.build_and_save_dds", "Build and save DDS"), ImVec2(-FLT_MIN, 0))) {
-				PublishResource(root, resource, editor.tools.detail ? PackDetail(editor.tools) : PackControls(editor.tools));
-				editor.thumbnailKey.clear();
-				editor.generatedDDS = resource;
-				editor.generatedDetail = editor.tools.detail;
-				Invalidate(true);
-				Notify(T("feature.skin.dds_saved_as_resource", "DDS saved with linear channels, alpha and mipmaps."));
+				editor.building = true;
+				RunJob([root, resource, tools = editor.tools]() -> EditorResult {
+					PublishResource(root, resource, tools.detail ? PackDetail(tools) : PackControls(tools));
+					return [resource, detail = tools.detail](Skin& a_skin) {
+						auto& editor = a_skin.editor;
+						editor.building = false;
+						editor.thumbnailKey.clear();
+						editor.generatedDDS = resource;
+						editor.generatedDetail = detail;
+						a_skin.ReloadFiles(true);
+						a_skin.Notify(T("feature.skin.dds_saved_as_resource", "DDS saved with linear channels, alpha and mipmaps."));
+					}; },
+					true, [](Skin& a_skin) { a_skin.editor.building = false; });
 			}
 		}
+		if (editor.building)
+			Util::Text::Disabled("%s", T("feature.skin.building_dds", "Building the DDS..."));
 
 		if (!editor.generatedDDS.empty()) {
 			ImGui::Spacing();
@@ -124,7 +133,7 @@ void Skin::DrawTextureTools()
 					PushUndo({ editor.material, editor.character });
 					LayerChanges(editor.layer, true)->textures[editor.generatedDetail ? 2 : 0] = { TextureMode::Resource, editor.generatedDDS };
 					editor.section = 0;
-					Invalidate(true);
+					Invalidate();
 					Notify(T("feature.skin.texture_assigned_to_draft", "Texture assigned to the draft. Preview and save the material to finish."));
 				}
 			}

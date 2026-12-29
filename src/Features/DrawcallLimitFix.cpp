@@ -387,16 +387,17 @@ void DrawcallLimitFix::WatchScenePump()
 	// for long means the pump stopped, so the builder would never publish again. That is fatal. The lag is measured from the newest
 	// posted step, not the render's: a repeated render (while the game is paused or unfocused) takes a scene step of its own but
 	// posts nothing, so it owes no pass. The bound is time, not frames, and leaves room for a slow pass at a load.
-	constexpr auto kLagTime = std::chrono::seconds(30);
+	// The clock leaves out the time the PC slept, which would otherwise count as lag when a pass was owed at the suspend.
+	constexpr std::uint64_t kLagMs = 30'000;
 	const auto frame = SceneRenderer::Scene::FrameView::Get().PostedStep();
 	const auto done = SceneRenderer::IndirectDraws::Get().ScenePassDoneFrame();
 	std::string reason;
 	if (frame > done) {
-		const auto now = std::chrono::steady_clock::now();
+		const auto now = HangWatchdog::AwakeMs();
 		if (!std::exchange(pumpLagging, true) || std::exchange(pumpLagDone, done) != done)
 			pumpLagSince = now;
-		else if (now - pumpLagSince > kLagTime)
-			reason = fmt::format("no scene pass has ended for {:.0f} s (the last for frame {}, inputs posted for frame {})", std::chrono::duration<double>(now - pumpLagSince).count(), done, frame);
+		else if (now - pumpLagSince > kLagMs)
+			reason = fmt::format("no scene pass has ended for {:.0f} s (the last for frame {}, inputs posted for frame {})", static_cast<double>(now - pumpLagSince) / 1000.0, done, frame);
 	} else
 		pumpLagging = false;
 	if (reason.empty())

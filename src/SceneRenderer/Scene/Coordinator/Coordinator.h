@@ -332,7 +332,7 @@ namespace SceneRenderer
 			NoPhase,   // it takes part in no phase
 			NotBound,  // the joins dropped its binding
 			Waiting,   // it waits (WaitReason)
-			Other,     // its layer partner, or a phase of the whole object
+			Other,     // a phase of the whole object
 			Count
 		};
 		struct SetStats
@@ -764,6 +764,7 @@ namespace SceneRenderer
 		void UpdateSharedBindings();
 		void FollowRelocatedSharedTextures(const RelocatedTextures& a_relocated);
 		std::uint32_t DrainSharedReplies();
+		/** @brief Takes the null and sampler bindings if new ones were published. Both binding updates call it, after their answers. */
 		void TakeFixedBindings();
 		void ResolveMaskBindings(const RelocatedTextures& a_relocated);
 		void ApplyShadowTextureChanges(const std::vector<std::pair<ID3D11ShaderResourceView*, bool>>& a_changes);

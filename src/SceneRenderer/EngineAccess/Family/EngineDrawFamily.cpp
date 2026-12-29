@@ -1,6 +1,5 @@
 // The engine draw families' shared pieces.
 
-// volk must precede every Vulkan header in this translation unit.
 #include "Snapshot/Holders.h"
 
 #include "EnginePorts/Targets/EngineTargetSet.h"
@@ -201,7 +200,7 @@ namespace SceneRenderer::Family
 		viewport.rect = { 0, 0, static_cast<std::uint32_t>(shape.width), static_cast<std::uint32_t>(shape.height) };
 		const auto range = ::RenderGraph::Engine::Native::WorldPass::DepthRange(a_shifted);
 		viewport.depthRange[0] = range[0];
-		viewport.depthRange[1] = range[1] - kBiasViewportOffsets[(std::min)(a_depthBias, 11u)];
+		viewport.depthRange[1] = range[1] - DepthBiasViewportOffset(a_depthBias);
 		return viewport;
 	}
 

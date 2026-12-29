@@ -247,32 +247,44 @@ float CirrusSettings::GetUvSize() const
 	return std::isfinite(uvSize) ? std::clamp(uvSize, 0.1f, 32.f) : 1.f;
 }
 
+namespace
+{
+	constexpr const char* kShapeNoisePath = "Data/Textures/PhysicalSky/NubisCloudShapeNoise.dds";
+	constexpr const char* kProfileLutPath = "Data/Textures/PhysicalSky/NubisVerticalProfile.dds";
+	constexpr const char* kAdjustmentLutPath = "Data/Textures/PhysicalSky/NubisVerticalAdjustment.dds";
+}
+
 void PhysicalSky::LoadCloudTextures()
 {
+	ndfTexManager.EnsureLoaded(kShapeNoisePath, settings.cloudNoise.procedural);
+	ndfTexManager.EnsureLoaded(kProfileLutPath);
+	ndfTexManager.EnsureLoaded(kAdjustmentLutPath);
+}
+
+bool PhysicalSky::CloudTexturesWaiting() const
+{
+	return ndfTexManager.Waiting(kProfileLutPath) || ndfTexManager.Waiting(kAdjustmentLutPath);
+}
+
+void PhysicalSky::AdoptCloudTextures()
+{
+	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 3> loaded;
+	loaded[0].copy_from(ndfTexManager.Query(kShapeNoisePath));
+	loaded[1].copy_from(ndfTexManager.Query(kProfileLutPath));
+	loaded[2].copy_from(ndfTexManager.Query(kAdjustmentLutPath));
+	if (loaded == adoptedCloudTextures)
+		return;
+	adoptedCloudTextures = loaded;
 	volMainHistoryValid = false;
 	cloudAmbientValid = false;
-	auto loadDDS = [&](const wchar_t* path, winrt::com_ptr<ID3D11ShaderResourceView>& srv, bool required = false) {
-		srv = nullptr;
-		const auto key = NdfTextureManager::Key(path);
-		std::error_code error;
-		if (!std::filesystem::exists(path, error) && !error && !required) {
-			if (ndfTexManager.texList.erase(key))
-				++ndfTexManager.revision;
-			ndfTexManager.loadResults.erase(key);
-			return;
-		}
-		ndfTexManager.EnsureLoaded(key);
-		srv.copy_from(ndfTexManager.Query(key));
-	};
 
-	loadDDS(L"Data\\Textures\\PhysicalSky\\NubisCloudShapeNoise.dds", importedShapeNoiseSrv, !settings.cloudNoise.procedural);
+	importedShapeNoiseSrv = loaded[0];
+	cloudProfileLutSrv = loaded[1];
+	importedAdjustmentLutSrv = loaded[2];
 	if (importedShapeNoiseSrv && !IsVolumeTexture(importedShapeNoiseSrv.get())) {
 		logger::warn("Ignoring Nubis noise composite because it is not a linear RGBA 3D texture.");
 		importedShapeNoiseSrv = nullptr;
 	}
-
-	loadDDS(L"Data\\Textures\\PhysicalSky\\NubisVerticalProfile.dds", cloudProfileLutSrv, true);
-	loadDDS(L"Data\\Textures\\PhysicalSky\\NubisVerticalAdjustment.dds", importedAdjustmentLutSrv, true);
 	if (cloudProfileLutSrv && !NdfManager::IsTextureNdf(cloudProfileLutSrv.get(), 2)) {
 		logger::warn("Cloud profile DDS must be a linear 2D texture with at least RG channels.");
 		cloudProfileLutSrv = nullptr;

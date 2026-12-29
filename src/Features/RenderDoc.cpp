@@ -28,6 +28,7 @@
 #include <dxgi.h>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <thread>
 #include <vector>
 #include <windows.h>
@@ -37,6 +38,34 @@ namespace
 	bool IsCaptureFile(const std::filesystem::directory_entry& a_entry)
 	{
 		return a_entry.is_regular_file() && _wcsicmp(a_entry.path().extension().c_str(), L".rdc") == 0;
+	}
+
+	/** @brief Any thread. The capture files in a_folder, newest first. */
+	std::vector<CaptureFileInfo> ScanCaptureFiles(const std::filesystem::path& a_folder)
+	{
+		std::vector<CaptureFileInfo> files;
+		try {
+			std::error_code ec;
+			for (const auto& entry : std::filesystem::directory_iterator(a_folder, ec)) {
+				if (!IsCaptureFile(entry))
+					continue;
+
+				CaptureFileInfo info;
+				info.fullPath = entry.path();
+				info.filename = entry.path().filename().string();
+				info.fileSize = entry.file_size(ec);
+				if (ec)
+					continue;
+
+				info.sizeStr = Util::FormatFileSize(info.fileSize);
+				info.lastWriteTime = entry.last_write_time(ec);
+				files.push_back(std::move(info));
+			}
+		} catch (const std::exception& e) {
+			logger::warn("[RenderDoc] Failed to list the capture files: {}", e.what());
+		}
+		std::ranges::sort(files, std::greater{}, &CaptureFileInfo::lastWriteTime);
+		return files;
 	}
 }
 
@@ -364,7 +393,9 @@ void RenderDoc::DrawSettings()
 				}
 
 				if (captureFiles.empty()) {
-					ImGui::TextDisabled("%s", T(TKEY("no_files"), "No capture files found."));
+					// Nothing to say before the folder was read.
+					if (cacheValid)
+						ImGui::TextDisabled("%s", T(TKEY("no_files"), "No capture files found."));
 				} else {
 					// Display custom table with double-click and hover support
 					if (ImGui::BeginTable("##RenderDocCaptures", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate)) {
@@ -633,62 +664,35 @@ void RenderDoc::RestoreDefaultSettings()
 
 void RenderDoc::RefreshCaptureFileCache()
 {
-	cachedCaptureFiles.clear();
-	cacheValid = false;
-
-	try {
-		auto capturesPath = GetCapturesPath();
-		std::error_code ec;
-		for (const auto& entry : std::filesystem::directory_iterator(capturesPath, ec)) {
-			if (ec || !IsCaptureFile(entry))
-				continue;
-
-			CaptureFileInfo info;
-			info.fullPath = entry.path();
-			info.filename = entry.path().filename().string();
-			info.fileSize = entry.file_size(ec);
-			if (ec)
-				continue;
-
-			info.sizeStr = Util::FormatFileSize(info.fileSize);
-
-			info.lastWriteTime = entry.last_write_time(ec);
-
-			// Check if this file previously failed to delete
-			auto failedIt = failedDeletions.find(info.fullPath);
-			if (failedIt != failedDeletions.end()) {
-				info.deletionFailed = true;
-				info.deletionErrorMessage = failedIt->second;
-			}
-
-			cachedCaptureFiles.push_back(info);
-		}
-
-		// Sort by modification time (newest first)
-		std::sort(cachedCaptureFiles.begin(), cachedCaptureFiles.end(),
-			[](const CaptureFileInfo& a, const CaptureFileInfo& b) {
-				return a.lastWriteTime > b.lastWriteTime;
-			});
-
-		cacheLastUpdate = std::chrono::steady_clock::now();
-		cacheValid = true;
-
-		// Apply automatic comments to any new captures
-		ApplyAutomaticCommentsToNewCaptures();
-	} catch (const std::exception& e) {
-		logger::warn("[RenderDoc] Failed to refresh capture file cache: {}", e.what());
-		cacheValid = false;
-	}
+	captureFileRead.Start(Util::MenuFiles(), [folder = GetCapturesPath()] { return ScanCaptureFiles(folder); });
 }
 
 const std::vector<CaptureFileInfo>& RenderDoc::GetCachedCaptureFiles()
 {
+	if (captureFilesChanged.exchange(false, std::memory_order_acq_rel)) {
+		// A list being read may miss what changed.
+		captureFileRead.Cancel();
+		cacheValid = false;
+	}
+	if (auto files = captureFileRead.Take()) {
+		cachedCaptureFiles = std::move(*files);
+		for (auto& info : cachedCaptureFiles) {
+			if (const auto failed = failedDeletions.find(info.fullPath); failed != failedDeletions.end()) {
+				info.deletionFailed = true;
+				info.deletionErrorMessage = failed->second;
+			}
+		}
+		cacheLastUpdate = std::chrono::steady_clock::now();
+		cacheValid = true;
+		ApplyAutomaticCommentsToNewCaptures();
+	}
+
 	// Check if cache needs refresh (invalidate after 5 seconds or if not valid)
 	auto now = std::chrono::steady_clock::now();
 	auto cacheAge = now - cacheLastUpdate;
 	auto maxAge = std::chrono::seconds(kCacheRefreshIntervalSeconds);
 
-	if (!cacheValid || cacheAge > maxAge) {
+	if (!captureFileRead.Pending() && (!cacheValid || cacheAge > maxAge)) {
 		RefreshCaptureFileCache();
 	}
 
@@ -697,8 +701,7 @@ const std::vector<CaptureFileInfo>& RenderDoc::GetCachedCaptureFiles()
 
 void RenderDoc::InvalidateCaptureCache()
 {
-	cacheValid = false;
-	cacheLastUpdate = std::chrono::steady_clock::time_point::min();
+	captureFilesChanged.store(true, std::memory_order_release);
 }
 
 void RenderDoc::TriggerCapture()

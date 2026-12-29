@@ -12,6 +12,7 @@
                                                             the passes that wrote a texel, back to what they read, with the values
     python tools/capture/capture.py diff <zip> <zip>        the passes and work commands two frames do not share
     python tools/capture/capture.py diff <zip>              the same for the capture's own two frames: as played, and the anchor
+    python tools/capture/capture.py memory <zip>            who holds the game's system memory, and how it grew over the session
 
 A name is a whole name, a pattern with * or ?, or a part of one. summary and diff end with 1 when they have findings, trace and pixel
 when they find where a NaN starts, and any command with 2 when it cannot read the capture. Needs Python 3.10 or later and nothing else.
@@ -22,6 +23,7 @@ import sys
 
 import checks
 import contents as texels
+import memory as system_memory
 import mesh as meshes
 import report
 from frame import Capture, CaptureError
@@ -67,6 +69,7 @@ def main(argv=None):
     sub.add_argument("other", metavar="zip2", nargs="?", help="without it: the capture's frame as played against its anchor frame")
     sub.add_argument("--state", action="store_true", help="also compare areas, viewports, scissors and pipelines")
     sub.add_argument("--known", metavar="FILE", help="patterns of passes to leave out, one a line, # for comments")
+    command("memory", "who holds the system memory, and how it grew", memory)
     args = parser.parse_args(argv)
     try:
         return args.run(args)
@@ -140,6 +143,11 @@ def diff(args):
     different, lines = report.diff(first.need_frame(), second, args.state, [k for k in known if k])
     print("\n".join(lines))
     return 1 if different else 0
+
+
+def memory(args):
+    print("\n".join(system_memory.summary(Capture.open(args.capture))))
+    return 0
 
 
 if __name__ == "__main__":

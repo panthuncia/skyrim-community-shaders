@@ -1,4 +1,5 @@
 #include "LightLimitFix.h"
+#include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "RenderGraph/Native/RenderScene.h"
 #include "Snapshot/CoreFrame.h"
@@ -524,6 +525,12 @@ void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<Captured
 			for (const auto& portalPtr : bsLight->portals)
 				if (auto* node = portalPtr->portalSharedNode.get())
 					light.rooms.push_back(node);
+			// The rooms its shadow map draws. The light must not leave a room while its casters stay.
+			for (const auto* room : DCLF::LightSelection::Get().StrictRooms(bsLight)) {
+				auto* node = static_cast<RE::NiNode*>(const_cast<void*>(room));
+				if (std::ranges::find(light.rooms, node) == light.rooms.end())
+					light.rooms.push_back(node);
+			}
 		}
 		if (bsLight->IsShadowLight()) {
 			auto* shadowLight = static_cast<RE::BSShadowLight*>(bsLight);

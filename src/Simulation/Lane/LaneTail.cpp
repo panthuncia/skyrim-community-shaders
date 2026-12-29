@@ -420,9 +420,8 @@ namespace Simulation::Lane
 					// What waited from list 4, in its order: the collision damage drain (Cell animations' end), the player's Ragdoll post
 					// physics, VM render-safe, IO.
 					Physics::AtJoin();
-					if (g_playerRagdollPending.exchange(false, std::memory_order_acq_rel)) {
+					if (g_playerRagdollPending.exchange(false, std::memory_order_acq_rel))
 						RagdollActor::func(g_playerHandle, 0, 0, 0);
-					}
 					if (const auto call = g_afterRagdolls.exchange(nullptr, std::memory_order_acq_rel))
 						call(g_afterRagdollsArg.load(std::memory_order_relaxed));
 					for (auto n = g_deferred[kVmRenderSafe].exchange(0); n; --n)

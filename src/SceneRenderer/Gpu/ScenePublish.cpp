@@ -987,6 +987,8 @@ namespace SceneRenderer::ScenePublish
 		LightLane::Refresh(a_node);
 	}
 
+	void PublishPhysicsSkins() { ValueLane::PublishPhysicsSkins(); }
+
 	void SetPlacementSampler(PlacementSampler a_sample) { ValueLane::SetSampler(a_sample); }
 
 	ChainState OnChainOf(const void* a_geometry, const void* a_node, bool& a_under)

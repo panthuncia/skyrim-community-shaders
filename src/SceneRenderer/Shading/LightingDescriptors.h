@@ -2,7 +2,9 @@
 
 // Ports of the engine's pass and shader-descriptor selection: why an object is not drawn, the Lighting descriptors DCLF draws it with,
 // LOD fades and particle acceptance. Pure functions of the capture records, run on the scene-work thread and its pool.
-// The render thread samples the LOD fade inputs.
+// Not pure: LayerPropertyOf and LodFadeNodeOf read the engine's objects as they are now. Call them only where those may be read: in a
+// hook or a capture on the game thread, in a sampling job of the values (SceneValueLane.cpp), or for a menu's objects. The render
+// thread samples the LOD fade inputs.
 
 #include <array>
 #include <cstdint>
@@ -130,6 +132,13 @@ namespace SceneRenderer
 	 * which makes the technique bind the shadow mask. BuildDrawsCS decides per frame. a_property is a layer's property, or null.
 	 */
 	std::uint32_t StaticShadowBits(const SceneCapture::LeafView& a_leaf, bool a_settled, const SceneCapture::PropertyRecord* a_property = nullptr);
+	inline constexpr std::uint32_t kShadowDirBit = 0x2000u;
+	/**
+	 * @brief The sun's bit for every Lighting pass of a sunlit interior, else 0. The engine's light selection leaves the sun's shadow out
+	 * there, whatever the pass, and a pass without the bit takes the sun through walls. DefShadow stays StaticShadowBits', since it also
+	 * lets a pass have local shadow lights.
+	 */
+	std::uint32_t SunlitInteriorBits();
 	/** @brief The accumulation hint of a multi-index shape's layer passes (AE 106570, read by AE 107637). */
 	inline constexpr std::uint32_t kLayerHint = 12;
 	/** @brief A BSMultiIndexTriShape's additional property, as AE 106570 takes it. Null otherwise or without a second index list. */
@@ -192,8 +201,9 @@ namespace SceneRenderer
 	constexpr std::uint32_t LightingTechniqueOf(std::uint32_t a_passDescriptor) { return (a_passDescriptor >> 24) & 0x3f; }
 	inline std::string_view LightingTechniqueName(std::uint32_t a_technique)
 	{
-		return a_technique == 63 ? std::string_view("refraction") : a_technique < kLightingTechniqueNames.size() ? kLightingTechniqueNames[a_technique] :
-		                                                                                                           std::string_view("?");
+		if (a_technique == kRefractionReject)
+			return "refraction";
+		return a_technique < kLightingTechniqueNames.size() ? kLightingTechniqueNames[a_technique] : "?";
 	}
 
 	/** @brief A member's main pass built from the object alone: what GetRenderPasses would register. */

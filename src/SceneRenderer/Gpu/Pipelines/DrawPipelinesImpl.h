@@ -2,9 +2,9 @@
 
 #pragma once
 
-// volk must precede every Vulkan header in a translation unit.
 #include <memory>
 #include <mutex>
+// volk must precede every Vulkan header in a translation unit.
 #include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/Async/EventQueue.h"
@@ -353,10 +353,9 @@ namespace SceneRenderer
 			{
 				Current,
 				Published,
-				Waiting,  // every other version is still held, so admissions wait
 			};
 
-			/** @brief Brings an unreferenced version up to a_admitted and publishes it. */
+			/** @brief Brings a version nobody holds, or a new one when all are held, up to a_admitted and publishes it. */
 			template <class Apply>
 			PublishResult Publish(std::uint32_t a_admitted, Apply&& a_apply)
 			{
@@ -371,22 +370,20 @@ namespace SceneRenderer
 				});
 				if (free == owned.end())
 					free = owned.insert(owned.end(), nullptr);
-				{
-					auto& version = *free;
-					// Every other owner has let go, so whatever a recording did with it happened before this.
-					std::atomic_thread_fence(std::memory_order_acquire);
-					if (!version)
-						version = std::make_shared<Version>();
-					a_apply(*version);
-					version->applied = a_admitted;
-					published.Publish(version);
-					// A version nobody holds lets go of its pipelines until it is used again, so a released pipeline does not outlive
-					// every recording that drew with it. Its reuse assigns them anew.
-					for (auto& other : owned)
-						if (other && other != version && Util::SoleOwner(other))
-							other->pipelines = {};
-					return PublishResult::Published;
-				}
+				auto& version = *free;
+				// Every other owner has let go, so whatever a recording did with it happened before this.
+				std::atomic_thread_fence(std::memory_order_acquire);
+				if (!version)
+					version = std::make_shared<Version>();
+				a_apply(*version);
+				version->applied = a_admitted;
+				published.Publish(version);
+				// A version nobody holds lets go of its pipelines until it is used again, so a released pipeline does not outlive
+				// every recording that drew with it. Its reuse assigns them anew.
+				for (auto& other : owned)
+					if (other && other != version && Util::SoleOwner(other))
+						other->pipelines = {};
+				return PublishResult::Published;
 			}
 		};
 
@@ -740,7 +737,7 @@ namespace SceneRenderer
 
 		struct FamilyCounters
 		{
-			std::atomic<std::uint32_t> requested{ 0 }, ready{ 0 }, failed{ 0 }, setPublishes{ 0 }, setWaits{ 0 }, zPipelines{ 0 }, zDepthOnly{ 0 };
+			std::atomic<std::uint32_t> requested{ 0 }, ready{ 0 }, failed{ 0 }, setPublishes{ 0 }, zPipelines{ 0 }, zDepthOnly{ 0 };
 		};
 		/** @brief A forward pipeline: built, queued, or failed for good. */
 		struct ForwardEntry
@@ -1164,9 +1161,7 @@ namespace SceneRenderer
 			const auto result = a_versions.Publish(a_admitted, a_publish);
 			if (result == Result::Published)
 				a_family.counters.setPublishes.fetch_add(1, std::memory_order_relaxed);
-			if (result == Result::Waiting)
-				a_family.counters.setWaits.fetch_add(1, std::memory_order_relaxed);
-			if ((result == Result::Current || result == Result::Published) && a_versions.handedOut != a_admitted) {
+			if (a_versions.handedOut != a_admitted) {
 				a_versions.handedOut = a_admitted;
 				for (auto& [key, entry] : a_family.entries)
 					if (entry.index == kNotReady && entry.slot != kNotReady) {
@@ -1251,9 +1246,9 @@ namespace SceneRenderer
 		/** @brief The layouts of the foliage's compute stages, on D3D12 from the main layout's ranges. False when one could not be made. */
 		bool CreateFoliageLayouts(std::span<const rhi::LayoutBindingRange> a_d3d12);
 
-		/** @brief A pipeline description with no vertex input, for a triangle list unless Lines says otherwise. Create throws on failure. */
 		// The build thread's code request, while it repeats a build for one: Create adds each colour pipeline's code.
 		static inline thread_local std::vector<PipelineCodeRequest::Code>* t_codes = nullptr;
+		/** @brief A pipeline description with no vertex input, for a triangle list unless Lines says otherwise. Create throws on failure. */
 		struct PipelineDesc
 		{
 			PipelineDesc(rhi::PipelineLayoutHandle a_layout, std::span<const std::byte> a_vertex, std::span<const std::byte> a_pixel, DXGI_FORMAT a_depthFormat) :

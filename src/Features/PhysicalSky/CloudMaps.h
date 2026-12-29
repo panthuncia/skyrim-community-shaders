@@ -152,6 +152,9 @@ public:
 	*/
 	std::uint64_t Committed(std::string_view a_owner) const;
 
+	/** @brief Render thread. Whether runs have committed all of a manager's submitted updates, so its maps hold what it asked for. */
+	bool Idle(std::string_view a_owner) const;
+
 	/** @brief The order bands of the managers' steps. */
 	static constexpr std::int32_t kNoiseOrder = 0;
 	static constexpr std::int32_t kNdfOrder = 1000;

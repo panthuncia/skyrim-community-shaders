@@ -55,6 +55,12 @@ public:
 	/** @brief True from SetHeightmap until a full refresh ran in a graph holding that heightmap's client. */
 	bool NeedsRefresh() const;
 
+	/**
+	* @brief At EarlyPrepass, before Submit. Whether this frame must submit a full refresh: NeedsRefresh, or the stage that held the last
+	* one, as after a time jump, was dropped.
+	*/
+	bool RefreshDue() const;
+
 	/** @brief Whether a heightmap was set, so kShadowHeightId is that heightmap's from the revision that carries it on. */
 	bool HasHeightmap() const;
 	~TerrainShadowsPasses();

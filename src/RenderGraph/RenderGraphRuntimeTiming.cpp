@@ -190,7 +190,6 @@ const char* RenderGraphRuntime::FeatureOf(std::string_view a_name)
 		{ "cs.water", "DrawcallLimitFix" },
 		{ "cs.precipitation", "DrawcallLimitFix" },
 		{ "cs.real-rain", "RealRain" },
-		{ "cs.decals", "DrawcallLimitFix" },
 		{ "cs.blood-splatter", "DrawcallLimitFix" },
 		{ "cs.shadow-mask", "DrawcallLimitFix" },
 		{ "cs.sky", "DrawcallLimitFix" },

@@ -1,7 +1,6 @@
 // What the material features read of a menu model's Lighting draw (LIGHTING_ORG_FEATURES): the frame textures that keep their last
 // world frame's content, Advanced Skin's per-geometry material and True PBR's material object.
 
-// volk must precede every Vulkan header in this translation unit.
 #include <DirectXTex.h>
 
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"

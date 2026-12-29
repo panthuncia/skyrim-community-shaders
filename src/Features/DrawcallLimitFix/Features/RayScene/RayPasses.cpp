@@ -2,7 +2,6 @@
 // frame's rows, the top level structure, and the copy of what the batch reports. All are recorded at execution from the run's value,
 // and skip a run that has none.
 
-// Main/Resources.h first, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Main/Resources.h"
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayPoses.h"

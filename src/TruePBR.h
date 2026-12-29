@@ -79,11 +79,9 @@ public:
 	virtual void SetupResources() override;
 	/** @brief Once the render graph is up: sets up the glint noise's gated fill at EarlyPrepass. */
 	virtual void PostSetupResources() override;
-	/** @brief Replaces the default land texture set once it exists (SetupDefaultPBRLandTextureSet). */
-	virtual void Prepass() override;
 	/** @brief Installs the hooks for PBR materials, land, decals and material objects. */
 	virtual void PostPostLoad() override;
-	/** @brief Looks up the default PBR land texture set by editor ID after data files are loaded. */
+	/** @brief Finds the default PBR land texture set by its editor ID and puts it in (SetupDefaultPBRLandTextureSet). */
 	virtual void DataLoaded() override;
 	/** @brief Gives the default land texture its own texture set back: the game keeps that texture when it frees its forms. */
 	virtual void FormsUnloading() override;
@@ -210,7 +208,7 @@ public:
 	/**
 	 * @brief Replaces the default land texture set with a PBR variant if one named "DefaultPBRLand" exists.
 	 *
-	 * Only performs the replacement once per load of the game's data; subsequent calls are no-ops.
+	 * Game thread, once per load of the game's data.
 	 */
 	void SetupDefaultPBRLandTextureSet();
 
@@ -271,6 +269,8 @@ public:
 	 * @return True if PBR data exists for this material object.
 	 */
 	bool IsPBRMaterialObject(const RE::TESForm* materialObject);
+	/** @brief Whether a property draws with a PBR material, a landscape's included. Its textures hold linear colours. */
+	static bool IsPBRShaderProperty(const RE::BSShaderProperty* property);
 
 	std::unordered_map<std::string, PBRMaterialObjectData> pbrMaterialObjects;
 	std::string selectedPbrMaterialObjectName;

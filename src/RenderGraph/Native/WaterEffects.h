@@ -28,8 +28,8 @@ namespace RE
 *   resets, TESWaterSystem::Update (game logic), the flow-map ring
 *   and, when the update recorded no face, CS's exterior reflection (Water Reflection Cubemap Fix). Inside the update, TESWaterReflections::Update runs
 *   with its face render recorded instead of drawn, TESWaterSystem::RenderDisplacement is ported (its CPU part and the displacement
-*   effect's), the underwater mask's quad is made and recorded instead of drawn, and the water visibility test is a frustum test against
-*   the snapshot camera (no engine cull).
+*   effect's), the underwater mask's quad is made and recorded instead of drawn, and water counts as visible within the snapshot
+*   camera's far distance of its eye, in any direction (WaterVisible, no engine cull).
 * - What the game half asks to draw (the reflection faces, the displacement steps, the flow copies, the underwater mask) is queued with the snapshot id, like
 *   the UI uploads: the render side applies every queued item up to the snapshot it adopted, once, at CS's point. A
 *   repeated snapshot, and a menu's frozen background, draw none of it again but the underwater mask, which the post chain clears after its use; a replaced one's

@@ -1,6 +1,5 @@
 // Tree LOD in the ray scene: a structure per mesh, and the pass that makes an instance of each tree.
 
-// Main/Resources.h first, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Main/Resources.h"
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayTreeLod.h"

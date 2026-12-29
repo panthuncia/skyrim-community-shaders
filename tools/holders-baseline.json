@@ -15,7 +15,7 @@
   "src/Features/DrawcallLimitFix/Features/TreeWind/TreeWindTables.cpp": 1,
   "src/Features/ExtendedHorizon/WaterSkirt.cpp": 2,
   "src/Features/GrassCollision.cpp": 2,
-  "src/Features/Skin.h": 3,
+  "src/Features/Skin.h": 2,
   "src/Features/UnifiedWater.h": 2,
   "src/Features/UnifiedWater/Flowmap.h": 1,
   "src/SceneRenderer/EngineAccess/Capture/SceneCapture.h": 1,

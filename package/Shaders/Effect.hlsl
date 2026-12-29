@@ -1492,6 +1492,12 @@ PS_OUTPUT main(PS_INPUT input)
 		return psout;
 	}
 #			endif
+#		elif defined(DCLF_BINDLESS_DRAW)
+	// An opaque effect or decal. The engine's shader has no alpha test here, because its depth is laid down before it with the test. This
+	// draw's depth pass runs this same shader, so the test is here. The reference is 0 without one.
+	if (alpha - AlphaTestRefRS < 0) {
+		discard;
+	}
 #		endif
 
 	float3 viewPosition = mul(FrameBuffer::CameraView, float4(input.WorldPosition.xyz, 1)).xyz;

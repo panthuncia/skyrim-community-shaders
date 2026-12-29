@@ -43,7 +43,10 @@ namespace DCLF
 		float MetricNow(const RE::NiAVObject& a_node);
 
 		FadeNodeState ReadNode(const RE::NiAVObject& a_node);
-		/** @brief The plan, chosen by which OnVisible the node's vtable points at. */
+		/**
+		 * @brief The plan, chosen by the node's class. The class's vtable can't tell: a plugin may have put its own OnVisible in the slot,
+		 * and the root would then draw at whatever fade it was listed with.
+		 */
 		std::uint32_t PlanOf(const RE::NiAVObject& a_node);
 		/** @brief The node's row. Generation and object are left 0. */
 		FadeRootStatic StaticOf(const RE::NiAVObject& a_node);

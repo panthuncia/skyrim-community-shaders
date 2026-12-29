@@ -99,14 +99,14 @@ void Skin::CaptureWetness(Snapshot::Builder& a_builder)
 	const std::uint32_t capture = ++wetnessCaptures;
 	// The fade is game time: once per update, by the update's game delta (0 while paused). NPCs are read once a lane step, so their
 	// fade is the time since their last read.
-	const float fadeTime = std::max(settings.WetFadeTime, 0.001f);
+	const float fadeTime = std::max(inputs->settings.WetFadeTime, 0.001f);
 	float fadeStep = a_builder.Built().gameDelta / fadeTime;
 	wetnessNpcFadeSeconds += a_builder.Built().gameDelta;
 	const auto npcGeneration = Simulation::NpcGeneration();
 	const bool readNpcs = std::exchange(wetnessNpcGeneration, npcGeneration) != npcGeneration;
 	// The two sliders are independent, so order them before building the ramp.
-	const float sweatStart = std::max(settings.StartSweat, settings.FullSweat);
-	const float sweatFull = std::min(settings.StartSweat, settings.FullSweat);
+	const float sweatStart = std::max(inputs->settings.StartSweat, inputs->settings.FullSweat);
+	const float sweatFull = std::min(inputs->settings.StartSweat, inputs->settings.FullSweat);
 	const float sweatRange = sweatStart - sweatFull;
 
 	// Drop actors not seen since the last NPC read; clearing everything would reset the wetness fade of actors still loaded.

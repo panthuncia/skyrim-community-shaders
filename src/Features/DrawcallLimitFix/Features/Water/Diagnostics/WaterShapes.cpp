@@ -53,7 +53,7 @@ namespace DCLF::Features::Water::Shapes
 			std::string name, parent, reference, chain, hidden;
 			Sample last;  // its name pointers cleared
 			std::uint64_t lastWalk = 0;
-			std::uint32_t walks = 0, hiddenWalks = 0, heldWalks = 0, gatedWalks = 0;
+			std::uint32_t walks = 0, hiddenWalks = 0, heldWalks = 0;
 		};
 
 		struct State
@@ -326,7 +326,6 @@ namespace DCLF::Features::Water::Shapes
 			++record.walks;
 			record.hiddenWalks += record.hidden.empty() ? 0u : 1u;
 			record.heldWalks += record.last.veto == Api::kVetoHold ? 1u : 0u;
-			record.gatedWalks += record.last.gate ? 1u : 0u;
 		}
 	}
 

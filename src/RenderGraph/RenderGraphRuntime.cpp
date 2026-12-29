@@ -1,6 +1,6 @@
 // RenderGraphRuntime's setup: Initialize and its steps (the device, the graph host, its epochs and build manager, the shader compiler), and
 // the runtime's state accessors.
-// volk must precede every Vulkan header in this translation unit.
+
 #include <OpenRenderGraph/Host/EpochBuilds.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <OpenRenderGraph/Host/HostFramePlacement.h>
@@ -10,6 +10,7 @@
 #include <Render/RenderGraph/LateRecording.h>
 #include <Render/RenderGraph/RenderGraphTypes.h>
 #include <Render/Runtime/WaitOrder.h>
+// volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 #include <rhi_memcheck.h>
 

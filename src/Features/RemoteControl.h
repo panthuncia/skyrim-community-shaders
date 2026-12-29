@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Utils/FileLane.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -84,7 +86,9 @@ private:
 		// Traces (GpuCountersTrace.h).
 		std::string traceTemplate = "dclf-passes";
 		std::string traceLabel;
-		std::string traceBaseline;  // a saved report's label, empty: none
+		std::string traceBaseline;              // a saved report's label, empty: none
+		std::vector<std::string> savedReports;  // newest first, as of the last time the baseline list opened
+		Util::FileRead<std::vector<std::string>> savedReportsRead;
 		std::string traceError;
 		int traceRows = 40;
 	} nvperfPanel;

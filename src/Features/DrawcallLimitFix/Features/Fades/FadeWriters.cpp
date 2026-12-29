@@ -241,7 +241,7 @@ namespace DCLF::Features::Fades
 		{
 			const auto base = REL::Module::get().base();
 			stl::write_thunk_call<AnimatedFade>(base + kAnimatedFadeCallSite);
-			// Detours rather than vtable patches, so subclass vtables and FadeState::PlanOf still see the engine's addresses.
+			// Detours rather than vtable patches, so they also run for subclasses and for calls a plugin's own hook passes on.
 			stl::detour_thunk<FadeOnVisible>(base + Address::kFadeOnVisible);
 			stl::detour_thunk<LeafOnVisible>(base + Address::kLeafOnVisible);
 			stl::detour_thunk<TreeOnVisible>(base + Engine::Address::kTreeOnVisible);

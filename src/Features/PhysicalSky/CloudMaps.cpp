@@ -175,7 +175,7 @@ struct CloudMaps::Impl
 	};
 	// The work waiting for a commit, by manager, oldest first. Work whose steps a registration does not hold yet waits for the
 	// one that does. Each commit runs at most one update per manager, so one update's steps never mix with another's in a run.
-	std::map<std::string, std::deque<Queued>> queues;
+	std::map<std::string, std::deque<Queued>, std::less<>> queues;
 	// Each manager's updates committed to a run so far.
 	std::map<std::string, std::uint64_t, std::less<>> committed;
 
@@ -635,6 +635,14 @@ std::uint64_t CloudMaps::Committed(std::string_view a_owner) const
 	return found == impl->committed.end() ? 0 : found->second;
 }
 
+bool CloudMaps::Idle(std::string_view a_owner) const
+{
+	if (!impl)
+		return true;
+	const auto found = impl->queues.find(a_owner);
+	return found == impl->queues.end() || found->second.empty();
+}
+
 void CloudMaps::EndFrame()
 {
 	if (!IsActive() || (!impl->dirty && !s_twinsChanged))
@@ -695,12 +703,11 @@ bool CloudInputs::Gather(const PhysicalSky& a_feature, Inputs& a_out)
 	if (!maps.IsActive())
 		return fail("the cloud maps are not on the render graph");
 	bool ok = true;
-	auto& feature = const_cast<PhysicalSky&>(a_feature);  // GetNdf only queries the loaded textures
 	const auto& settings = a_feature.settings;
 	a_out.shapeNoise = HandleOf(a_feature.baseShapeNoise, ok);
 	a_out.profileLut = HandleOf(a_feature.cloudProfileLutSrv.get(), ok);
 	a_out.adjustmentLut = HandleOf(a_feature.cloudAdjustmentLut, ok);
-	const auto ndf = feature.ndfManager.GetNdf(settings.cloudMap, feature.ndfTexManager);
+	const auto ndf = a_feature.ndfManager.GetNdf();
 	if (!ndf)
 		return fail("the cloud map is not generated yet");
 	a_out.ndfHeight = HandleOf(ndf.height, ok);

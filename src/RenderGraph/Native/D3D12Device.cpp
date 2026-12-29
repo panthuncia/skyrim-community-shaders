@@ -1,5 +1,6 @@
 #include "RenderGraph/Native/D3D12Device.h"
 
+#include "Compat/ReShade.h"
 #include "DxvkLoader.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/GraphSwitches.h"
@@ -38,6 +39,8 @@ namespace RenderGraph::Engine
 		{
 			// The Agility SDK's device factory, or null for the system runtime.
 			winrt::com_ptr<::IUnknown> factory;
+			// The factory's runtime is also the one D3D12CreateDevice uses.
+			bool factoryIsGlobal = false;
 			// Set when DirectX 12 cannot run here: why, in plain words.
 			std::string error;
 			// Which runtime and why, for the device's log line (the choice is made before SKSE's log starts).
@@ -98,7 +101,7 @@ namespace RenderGraph::Engine
 
 		/**
 		 * @brief Whether the system runtime's devices have ID3D12Device10 and enhanced barriers. The runtime of Windows 11 22H2 has the
-		 * interface, but reports the barriers as missing with every driver. True when no device can be made to tell.
+		 * interface, but reports the barriers as missing with every driver. True when no device can be made to tell, with a_reason saying so.
 		 */
 		bool SystemHasEnhancedBarriers(std::string& a_reason)
 		{
@@ -117,7 +120,7 @@ namespace RenderGraph::Engine
 			const auto make = [&](IDXGIAdapter1* a_adapter, void** a_out) { return create(a_adapter, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device), a_out); };
 			auto device = create ? DeviceToCheck(make, result, AnyDevice) : nullptr;
 			if (!device) {
-				logger::info("[ORG] D3D12: no feature level 12_0 device on any adapter to check the system runtime with; the device creation decides");
+				a_reason = "no adapter made a feature level 12_0 device to check it with";
 				return true;
 			}
 			if (!device.try_as<ID3D12Device10>()) {
@@ -220,14 +223,18 @@ namespace RenderGraph::Engine
 					return choice;
 				}
 				const auto global = ApplyToGlobalState(choice.factory.get());
+				choice.factoryIsGlobal = global.empty();
 				std::error_code error;
 				choice.description = fmt::format("the Agility SDK {} from {} (CS_ORG_D3D12_SDK={}){}", version,
 					stl::utf16_to_utf8(std::filesystem::absolute(directory, error).wstring()).value_or("?"), value, global);
 				return choice;
 			}
 			std::string systemReason;
-			if (SystemHasEnhancedBarriers(systemReason))
+			if (SystemHasEnhancedBarriers(systemReason)) {
+				if (!systemReason.empty())
+					choice.description = fmt::format("the system runtime, unchecked ({})", systemReason);
 				return choice;
+			}
 			if (!kShippedSdkVersion) {
 				choice.error = systemReason + ", and this build ships no Agility SDK";
 				return choice;
@@ -242,6 +249,7 @@ namespace RenderGraph::Engine
 				return choice;
 			}
 			const auto global = ApplyToGlobalState(choice.factory.get());
+			choice.factoryIsGlobal = global.empty();
 			std::error_code error;
 			choice.description = fmt::format("the Agility SDK {} from {}, because {}{}", kShippedSdkVersion,
 				stl::utf16_to_utf8(std::filesystem::absolute(directory, error).wstring()).value_or("?"), systemReason, global);
@@ -324,7 +332,8 @@ namespace RenderGraph::Engine
 		ci.enableDebug = a_options.debug;
 		ci.enableCrashMarkers = a_options.crashMarkers;
 		ci.enableDebugLabels = a_options.debugLabels;
-		ci.d3d12DeviceFactory = factory.get();
+		// ReShade wraps the devices of D3D12CreateDevice, not a factory's, and draws nothing on a device it didn't wrap.
+		ci.d3d12DeviceFactory = runtime.factoryIsGlobal && Compat::ReShade::WrapsD3D12() ? nullptr : factory.get();
 		ci.streamlineHost = static_cast<const rhi::DeviceCreateInfo::StreamlineHost*>(a_options.streamlineHost);
 		const auto pipelineCache = PipelineCache::PathFor(rhi::Backend::D3D12);
 		ci.pipelineCachePath = pipelineCache.empty() ? nullptr : pipelineCache.c_str();
@@ -337,8 +346,8 @@ namespace RenderGraph::Engine
 		InstallGraphSwitches();
 		a_device = std::make_shared<rhi::DevicePtr>();
 		if (rhi::CreateD3D12Device(ci, *a_device, false) != rhi::Result::Ok || !*a_device)
-			return fail(factory ? "rhi::CreateD3D12Device failed with the Agility SDK device factory (see BasicRHI's log lines above)" :
-								  "rhi::CreateD3D12Device failed on the system's D3D12 runtime (see BasicRHI's log lines above; CS_ORG_D3D12_SDK=1 loads the shipped Agility SDK)");
+			return fail(fmt::format("rhi::CreateD3D12Device failed on {} (see BasicRHI's log lines above{})", runtime.description,
+				factory ? "" : "; CS_ORG_D3D12_SDK=1 loads the shipped Agility SDK"));
 		if (!DescribeDevice(a_device->Get()))
 			return fail("BasicRHI could not read the device's features");
 		logger::info("[ORG] D3D12 device created: debug layer {}, DRED {}, {} frames in flight, on {}", a_options.debug ? "on" : "off",

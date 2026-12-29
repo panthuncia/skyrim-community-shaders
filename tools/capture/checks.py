@@ -3,6 +3,7 @@
 import re
 import struct
 
+import memory
 from frame import Extent, shape
 
 # How often a size may be halved, and the texels a group may cover.
@@ -201,6 +202,7 @@ def summary(capture):
     if skipped:
         notes.append((f"{len(skipped)} parts were skipped:", grouped(skipped, 40)))
 
+    findings += [(problem, []) for problem in memory.problems(capture)]
     history(capture, notes)
     if recovered:
         return summary_text(about, findings, notes)

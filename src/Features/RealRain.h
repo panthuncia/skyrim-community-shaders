@@ -2,6 +2,7 @@
 
 #include "RealRain/TextureFootprint.h"
 #include "Snapshot/FrameSnapshot.h"
+#include "Utils/FileLane.h"
 
 #include <winrt/base.h>
 
@@ -272,6 +273,7 @@ struct RealRain : Feature
 
 	RaindropTexture defaultRaindrops;  ///< Bundled with the feature
 	RaindropTexture presetRaindrops;   ///< enbraindrops.png from the Effects 11 preset
+	Util::FileRead<RaindropTexture> presetRaindropsRead;
 
 	virtual void RestoreDefaultSettings() override;
 	virtual void LoadSettings(json& o_json) override;
@@ -303,7 +305,10 @@ struct RealRain : Feature
 	bool IsManagedByENB() const;
 	/** @brief The preset's raindrop texture under Effects 11 if loaded, else the bundled one; null if neither loaded. */
 	ID3D11ShaderResourceView* GetRaindropSRV() const;
-	/** @brief Loads enbraindrops.png from the Effects 11 preset folder; called whenever a preset is applied. */
+	/**
+	 * @brief Reads enbraindrops.png from the Effects 11 preset folder on a worker; called whenever a preset is applied. The last
+	 * preset's texture stays until GetCommonBufferData takes the new one.
+	 */
 	void LoadPresetRaindrops(const std::filesystem::path& a_presetPath);
 
 	/**

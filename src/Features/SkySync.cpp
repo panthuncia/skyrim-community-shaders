@@ -267,6 +267,19 @@ std::string SkySync::DescribeState() const
 	return j.dump(1);
 }
 
+namespace
+{
+	/** @brief The phase a_moon's texture shows. None without a texture. */
+	std::optional<RE::Moon::Phases::Phase> TexturePhase(const RE::Moon* a_moon)
+	{
+		if (!a_moon || !a_moon->moonMesh)
+			return std::nullopt;
+		const auto prop = skyrim_cast<RE::BSSkyShaderProperty*>(a_moon->moonMesh->GetGeometryRuntimeData().shaderProperty.get());
+		const auto texture = prop ? prop->GetBaseTexture() : nullptr;
+		return texture ? std::optional(Util::Moon::GetPhaseFromTexture(texture->name.c_str())) : std::nullopt;
+	}
+}
+
 void SkySync::Capture(Snapshot::Builder& a_builder)
 {
 	auto& skySync = globals::features::skySync;
@@ -280,6 +293,17 @@ void SkySync::Capture(Snapshot::Builder& a_builder)
 	}
 	block.blend = skySync.GetDirectionalLightBlend(sky);
 	block.active = skySync.active;
+	const auto& fader = skySync.shadowFader;
+	block.debug = {
+		.masser = { skySync.colors[static_cast<std::size_t>(Caster::Masser)], TexturePhase(sky ? sky->masser : nullptr) },
+		.secunda = { skySync.colors[static_cast<std::size_t>(Caster::Secunda)], TexturePhase(sky ? sky->secunda : nullptr) },
+		.horizonDim = skySync.currentDim,
+		.shadowTarget = fader.target,
+		.shadowDirection = fader.currentDir,
+		.transitionIntensity = fader.intensityFactor,
+		.casterFade = fader.casterFade,
+		.transition = fader.transitioning ? std::optional(fader.Progress(skySync.settings.ShadowTransitionDuration.Adopted())) : std::nullopt,
+	};
 	a_builder.Set(block);
 }
 

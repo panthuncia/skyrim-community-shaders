@@ -1,6 +1,5 @@
 // Reflection: DCLF draws the water reflection's cube map faces as a view of the one scene.
 
-// ReflectionView.h first, because volk must precede every Vulkan header.
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionView.h"
 

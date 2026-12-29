@@ -340,7 +340,7 @@ namespace FrameAnchors
 			std::array<std::uint64_t, kDeclared> endedFrame{};
 			// The frame whose world steps (DeclaredInfo::worldSteps) ended at EndWorldSteps. Render owner.
 			std::array<std::uint64_t, kDeclared> worldEndedFrame{};
-			// Taps so far of each step in the held run. Reset when the frame's first tap takes the ticket.
+			// Taps so far of each step in the held run. Reset when the frame's inputs open (OpenInputs).
 			std::array<std::array<std::uint32_t, kMaxSteps>, kDeclared> stepTaps{};
 			std::uint32_t tapInstance = 0;          // the instance the commits running now write (TapInstance)
 			std::atomic<bool> stagesOpen{ false };  // a stage holds uncommitted values. Lets BeforeGpuWork check without the mutex

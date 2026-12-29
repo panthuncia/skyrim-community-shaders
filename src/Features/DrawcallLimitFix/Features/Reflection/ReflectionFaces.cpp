@@ -1,6 +1,5 @@
 // The water reflection's update and add-root hooks (game half) and its faces' draws (render half).
 
-// ReflectionView.h first, because volk must precede every Vulkan header.
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionView.h"
 #include "Features/DrawcallLimitFix/Features/Sky/Sky.h"

@@ -1,6 +1,6 @@
 #pragma once
 
-// Lane, half, ticket, cut and chain: docs/development/dclf-architecture.md, "Glossary".
+// Lane, half, ticket, cut and chain: docs/development/glossary.md.
 
 #include "SceneRenderer/Api/LightRecords.h"
 #include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"
@@ -330,6 +330,9 @@ namespace SceneRenderer::ScenePublish
 	* placements under a_node are taken now, whatever key they answer to.
 	*/
 	void PublishPlacementsUnder(const void* a_node);
+
+	/** @brief Main thread, at the capture, with HDT-SMP: the skins that no actor owns are read again (ValueLane::PublishPhysicsSkins). */
+	void PublishPhysicsSkins();
 
 	/** @brief Sets the transform half's sampler (FrameValues' SampleTransformPublished), once at its construction. */
 	using PlacementSampler = PlacementRows::Turn (*)(const RE::BSGeometry&, BindlessPlacement& a_row, bool& a_moving, bool& a_drawnIsWorld);

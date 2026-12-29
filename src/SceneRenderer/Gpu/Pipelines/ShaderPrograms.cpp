@@ -42,6 +42,7 @@
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "ShaderCache.h"
+#include "Utils/HeldBytes.h"
 #include "Utils/SharedShaderStore.h"
 #include <ORGModuleServices/PipelineRegistry.h>
 
@@ -152,6 +153,12 @@ namespace SceneRenderer
 		};
 		using StageKeyHash = BytesHash<StageKey>;
 
+		Util::HeldBytes& StageBinaryBytes()
+		{
+			static Util::HeldBytes held("compiled shader stages, for pipelines still to come");
+			return held;
+		}
+
 		/** @brief One stage's compile. Kept for the process, as the programs are. */
 		struct Stage
 		{
@@ -161,6 +168,12 @@ namespace SceneRenderer
 			// A pulled vertex stage's attributes, written before the stage is shared. 0 otherwise.
 			std::uint32_t vertexAttributes = 0;
 			std::uint64_t sourcesGeneration = 0;
+
+			~Stage()
+			{
+				if (artifact)
+					StageBinaryBytes().Remove(artifact->binary.size());
+			}
 		};
 		using StagePtr = std::shared_ptr<Stage>;
 
@@ -661,6 +674,7 @@ namespace SceneRenderer
 			// The future is not kept. The stage holds the artifact.
 			CompileStage(a_compiler, std::move(a_request), [a_stage](const org::services::ShaderArtifact& a_artifact) {
 				a_stage->artifact = std::make_shared<const org::services::ShaderArtifact>(a_artifact);
+				StageBinaryBytes().Add(a_artifact.binary.size());
 				a_stage->done.store(true, std::memory_order_release);
 				a_stage->done.notify_all();
 				stagesFinished.fetch_add(1, std::memory_order_release);

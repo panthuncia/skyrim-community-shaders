@@ -11,6 +11,7 @@
 #include <unordered_set>
 
 #include "CSEditor/EditorWindow.h"
+#include "Compat/ReShade.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "Feature.h"
 #include "Features/Effects11/Editor/Effects11Editor.h"
@@ -269,6 +270,23 @@ namespace
 			ImGui::TextColored(themeSettings.StatusPalette.Error, "  %s", line.c_str());
 	}
 
+	/** @brief The note about a ReShade that stays idle is up for this long after the overlay's first frame. The home page keeps it. */
+	bool ShowIdleReShade()
+	{
+		static constexpr auto kShownFor = std::chrono::seconds(15);
+		static const auto since = std::chrono::steady_clock::now();
+		return !Compat::ReShade::IdleFile().empty() && std::chrono::steady_clock::now() - since < kShownFor;
+	}
+
+	void DrawIdleReShade(const Menu::ThemeSettings& themeSettings)
+	{
+		ImGui::TextColored(themeSettings.StatusPalette.Warning, "%s",
+			I18n::GetSingleton()->Format("overlay.reshade_idle", { { "file", Compat::ReShade::IdleFile() } },
+									"WARNING: ReShade does nothing: it is installed for DirectX ({file}), and the game is drawn with Vulkan")
+				.c_str());
+		ImGui::TextUnformatted(T("overlay.reshade_idle_advice", "  Remove that file and install ReShade for Vulkan, or choose DirectX 12 under Graphics API in this mod's menu."));
+	}
+
 	bool IsVisibleRootWindow(ImGuiWindow* win)
 	{
 		if (!win || !win->WasActive || win->Hidden)
@@ -483,6 +501,7 @@ bool OverlayRenderer::ShouldSkipRendering()
 			 Effects11Editor::GetSingleton().IsOpen() ||
 			 abTestingManager->IsEnabled() ||
 			 effectFailed ||
+			 ShowIdleReShade() ||
 			 globals::features::performanceOverlay.IsOverlayVisible() ||
 			 globals::features::performanceOverlay.settings.ShowWeatherPicker ||
 			 renderDoc->ShouldShowOverlay() ||
@@ -562,11 +581,14 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 	const auto playPipelines = globals::features::drawcallLimitFix.GetPlayPipelineProgress();
 	const bool showPlayPipelines = !pipelines.pending && ShowPlayPipelines(playPipelines);
 	const bool showFeatureShaders = ShowFeatureShaders();
-	if (!compiling && !pipelines.pending && !showPlayPipelines && !showFeatureShaders && !effectFailed)
+	const bool showIdleReShade = ShowIdleReShade();
+	if (!compiling && !pipelines.pending && !showPlayPipelines && !showFeatureShaders && !effectFailed && !showIdleReShade)
 		return;
 
-	// Card accent: errors win, else plain progress
-	const ImVec4 accent = effectFailed ? themeSettings.StatusPalette.Error : themeSettings.StatusPalette.InfoColor;
+	// Card accent: errors win, then warnings, else plain progress
+	const ImVec4 accent = effectFailed    ? themeSettings.StatusPalette.Error :
+	                      showIdleReShade ? themeSettings.StatusPalette.Warning :
+	                                        themeSettings.StatusPalette.InfoColor;
 
 	if (!BeginOverlayCard(ImVec2(pos, pos))) {
 		EndOverlayCard(accent);
@@ -652,6 +674,8 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 
 	if (effectFailed)
 		DrawEffects11Errors(themeSettings);
+	if (showIdleReShade)
+		DrawIdleReShade(themeSettings);
 
 	EndOverlayCard(accent);
 }

@@ -12,7 +12,6 @@
 //   frame's wind. Then the shapes' bend data. The commit that adopts a publication first sends what it lists and the version lacks.
 // The shapes never cast, so only the Lighting stages sway them.
 
-// TreeWindScene.h first, because volk must precede every Vulkan header.
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeLodWind.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

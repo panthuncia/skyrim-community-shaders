@@ -1,6 +1,5 @@
 // The terrain virtual texture's bake view and its frame textures. Render thread, except the join rules and DrawsLand.
 
-// ViewEpoch.h first, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Epochs/ViewEpoch.h"
 
 #include "Features/DrawcallLimitFix/Integrations/ExtendedMaterials/ExtendedMaterials.h"

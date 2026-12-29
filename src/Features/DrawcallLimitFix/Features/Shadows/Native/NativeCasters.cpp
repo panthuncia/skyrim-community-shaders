@@ -48,14 +48,14 @@ namespace DCLF::Features::Shadows::Native
 
 		using ::RenderGraph::Engine::Native::Access::Global;
 
-		// The selection's globals (AE address).
+		// The selection's globals.
 		std::uint32_t& LightCount() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowLightCount); }
-		std::uint32_t& MaskCounter() { return Global<std::uint32_t>(528092, 415037); }  // AE 415037: the next mask index
+		std::uint32_t& MaskCounter() { return Global<std::uint32_t>(528092, 415037); }  // the next mask index
 		std::uint32_t& InsideMask() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowInsideMask); }
 		std::uint8_t& FocusFound() { return Global<std::uint8_t>(528096, 415041); }
-		std::uint32_t& KeptLights() { return Global<std::uint32_t>(528090, 415035); }  // AE 415035: gLastFrameEnabledShadowCasterLightCount
+		std::uint32_t& KeptLights() { return Global<std::uint32_t>(528090, 415035); }  // gLastFrameEnabledShadowCasterLightCount
 		RE::BSShadowLight*& LastFocusHost() { return Global<RE::BSShadowLight*>(528315, 415267); }
-		std::uint8_t& LensFlaresOn() { return Global<std::uint8_t>(513349, 391128); }  // AE 391128: lens flares are on
+		std::uint8_t& LensFlaresOn() { return Global<std::uint8_t>(513349, 391128); }  // lens flares are on
 		RE::ShadowSceneNode* SceneNode() { return SceneRenderer::Engine::Global<RE::ShadowSceneNode*>(SceneRenderer::Engine::Address::kShadowSceneNode); }
 
 		constexpr std::uint32_t kMemoryContext = 0x1D;  // the TLS memory context the shadow lights' Render runs under

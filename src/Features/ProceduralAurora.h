@@ -2,6 +2,7 @@
 
 #include "Buffer.h"
 #include "Snapshot/FrameSnapshot.h"
+#include "Utils/Setting.h"
 
 #include <atomic>
 #include <chrono>
@@ -9,6 +10,9 @@
 struct ProceduralAurora : Feature
 {
 public:
+	/** @brief Binds the settings the game thread reads. */
+	ProceduralAurora();
+
 	virtual inline std::string GetName() override { return "Procedural Aurora"; }
 	virtual std::string GetDisplayName() override { return T("feature.procedural_aurora.name", "Procedural Aurora"); }
 	virtual inline std::string GetShortName() override { return "ProceduralAurora"; }
@@ -34,7 +38,7 @@ public:
 
 	struct Settings
 	{
-		bool Enabled = true;
+		CS::Setting<bool> Enabled = true;  // the game thread reads it adopted
 		float Brightness = 0.92f;
 		float Speed = 0.3f;  // real auroras drift slowly; storms speed up on their own
 		float RayStrength = 0.3f;
@@ -99,7 +103,7 @@ public:
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::ProceduralAurora;
 
 		float vanillaVisibility = 0.0f;  // the ribbons' material alpha, 0 to 1
-		bool inOtherRealm = false;       // the player's worldspace is in DisabledWorldspaces
+		bool inOtherRealm = false;       // the player's worldspace is in DisabledWorldspaces, or the weather brings its own aurora
 		bool operator==(const Block&) const = default;
 	};
 

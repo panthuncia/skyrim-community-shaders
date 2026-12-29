@@ -350,6 +350,7 @@ void UnifiedWater::DataLoaded()
 	};
 	while (updateBuildProgress())
 		std::this_thread::sleep_for(100ms);
+	loadedWaterCache->ShrinkPluginCopies();
 	if (!cachesStarted || loadedWaterCache->HasBuildFailed()) {
 		fail("Water cache initialization failed");
 		return;

@@ -245,7 +245,10 @@ float3 FoliageWeights(float3 a_edges)
 	DCLF_PULLED_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace) DCLF_PULLED_SEMANTIC {
 #		if defined(DCLF_KEYED_DRAWS)
 		DCLF_PULLED_OUTPUT psout = (DCLF_PULLED_OUTPUT)0;
-		[loop] for (uint pass = 0; pass < 64; ++pass)
+		// Not DCLF_FOR_EACH_DRAW: on its last pass each lane takes its own draw, so a compiler may treat the draw as one that differs
+		// between lanes. This build marks the draw's rows and textures as uniform, and it exists to have them read once a wave. So
+		// drawInstance is the first lane's on every pass, and a lane that no pass served would write zero.
+		[loop] for (uint pass = 0; pass < DCLF_MAX_WAVE_LANES; ++pass)
 		{
 			const uint drawInstance = WaveReadLaneFirst(input.DCLFDrawInstance);
 			[branch] if (drawInstance == input.DCLFDrawInstance)

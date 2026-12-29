@@ -12,6 +12,9 @@
 
 namespace
 {
+	// The generator's name in CloudMaps' queues.
+	constexpr const char* kNoiseOwner = "noise";
+
 	float FiniteClamp(float value, float low, float high, float fallback)
 	{
 		return std::isfinite(value) ? std::clamp(value, low, high) : fallback;
@@ -101,16 +104,35 @@ bool CloudNoiseGenerator::Update(const CloudNoiseSettings& settings, ID3D11Shade
 		}
 	}
 
-	return Submit(data, source, width, height, mipCount);
+	if (nextSlice < kShapeSize) {
+		Submit(data, source, width, height, mipCount);
+		return false;
+	}
+	// Submitted work can run frames later. The clouds keep the old pair until every slice and mip of the new one is in a run.
+	if (!CloudMaps::Get().Idle(kNoiseOwner))
+		return false;
+	Publish();
+	return true;
 }
 
-bool CloudNoiseGenerator::Submit(Parameters data, ID3D11ShaderResourceView* source, uint32_t width, uint32_t height, uint32_t mipCount)
+void CloudNoiseGenerator::Publish()
+{
+	// Moved, not swapped: the clouds can read the old pair until their next registration is adopted, so the next tile gets maps of its own.
+	shape = std::move(pendingShape);
+	adjustment = std::move(pendingAdjustment);
+	generated = requested;
+	generatedSource = pendingSource;
+	valid = true;
+	pending = false;
+}
+
+void CloudNoiseGenerator::Submit(Parameters data, ID3D11ShaderResourceView* source, uint32_t width, uint32_t height, uint32_t mipCount)
 {
 	using Input = CloudMaps::Input;
 	using Program = CloudMaps::Program;
 	const auto& shapeTexture = pendingShape;
 	const auto& adjustmentTexture = pendingAdjustment;
-	// Step names follow the map: the shape and its pending copy swap, so each has its own steps.
+	// Step names follow the map: each tile is generated into maps of its own, so each has its own steps.
 	const auto shapeId = reinterpret_cast<uintptr_t>(shapeTexture.get());
 	const auto adjustmentId = reinterpret_cast<uintptr_t>(adjustmentTexture.get());
 	CloudMaps::Work work;
@@ -144,19 +166,10 @@ bool CloudNoiseGenerator::Submit(Parameters data, ID3D11ShaderResourceView* sour
 		}
 	}
 	// Each slice must run, in order.
-	work.owner = "noise";
+	work.owner = kNoiseOwner;
 	work.sequential = true;
 	CloudMaps::Get().Submit(std::move(work));
 	nextSlice += kSlicesPerFrame;
-	if (complete) {
-		shape.swap(pendingShape);
-		adjustment.swap(pendingAdjustment);
-		generated = requested;
-		generatedSource = pendingSource;
-		valid = true;
-		pending = false;
-	}
-	return complete;
 }
 
 #define I18N_KEY_PREFIX "feature.physical_sky."

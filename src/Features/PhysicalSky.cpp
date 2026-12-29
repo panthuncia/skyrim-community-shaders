@@ -348,8 +348,6 @@ PhysicalSky::PhysicalSky()
 
 void PhysicalSky::DataLoaded()
 {
-	cloudStormManager.LoadInstances();
-	voxelCloudManager.LoadInstances();
 	if (!globals::features::skySync.loaded) {
 		failedLoadedMessage = T("feature.physical_sky.sky_sync_required", "Sky Sync is required for Physical Sky to function.");
 		loaded = false;
@@ -525,6 +523,8 @@ void PhysicalSky::Reset()
 		cloudAmbientValid = false;
 		cloudAmbientWorldspace = worldspaceID;
 	}
+	ndfTexManager.TakeLoaded();
+	AdoptCloudTextures();
 	UpdateCloudWind();
 	UpdateCloudStorm(worldspaceID);
 	const bool volumetricCloudsActive = IsActive() && VolumetricCloudsEnabled();
@@ -892,5 +892,8 @@ void PhysicalSky::Prepass()
 			volHistoryFrameDim = float2{};
 			cloudAmbientValid = false;
 		}
+	} else if (IsActive() && VolumetricCloudsEnabled()) {
+		// The sky waits for the cloud noise (CloudInputsReady), so the noise's steps must reach the render graph while it is off.
+		CloudMaps::Get().EndFrame();
 	}
 }

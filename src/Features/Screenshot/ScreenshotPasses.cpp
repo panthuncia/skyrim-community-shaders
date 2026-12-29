@@ -331,19 +331,19 @@ bool ScreenshotPasses::SetSource(const Source& a_source)
 	// The copy pass of the running build may still write the old buffers.
 	if (!state.outstanding.empty() || shared.armed)
 		return false;
+	// Making a buffer throws when the device refuses it. The source counts as set only once all of them are made.
+	std::vector<std::shared_ptr<org::Buffer>> buffers(kBuffers);
+	for (std::size_t i = 0; i < buffers.size(); ++i) {
+		buffers[i] = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, rhi::HeapType::Readback, std::uint64_t(rowPitch) * height);
+		buffers[i]->SetName(fmt::format("cs.screenshot.readback{}", i));
+	}
 	shared.source = source;
 	shared.own = source == CleanSceneTexture() ? state.clean->texture.Get() : nullptr;
 	shared.width = width;
 	shared.height = height;
 	shared.texelBytes = bytes;
 	shared.rowPitch = rowPitch;
-	shared.buffers.assign(kBuffers, nullptr);
-	for (std::size_t i = 0; i < kBuffers; ++i) {
-		shared.buffers[i] = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, rhi::HeapType::Readback, std::uint64_t(rowPitch) * height);
-		if (!shared.buffers[i])
-			return false;
-		shared.buffers[i]->SetName(fmt::format("cs.screenshot.readback{}", i));
-	}
+	shared.buffers = std::move(buffers);
 	// A capture waits for the registration the next revision makes, and for its build.
 	shared.wantedSeen.Observe(++shared.wanted);
 	logger::info("[ORG] Screenshot: the copy now reads {} ({}x{}, {} bytes a texel) into {} buffers; its registration and build switch in before the next capture copies",

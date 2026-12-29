@@ -992,6 +992,19 @@ namespace
 		return it != kKinds.end() ? std::optional(it->second) : std::nullopt;
 	}
 
+	/** @brief A file's texture as NullKindOf names a declared type. None for a flat 2D texture. */
+	std::optional<org::runtime::NullViewKind> FileKindOf(const GraphResources::Resource& a_texture)
+	{
+		using Kind = org::runtime::NullViewKind;
+		const auto* flat = dynamic_cast<const GraphResources::Texture2D*>(&a_texture);
+		if (!flat)
+			return Kind::Texture3D;
+		const auto& desc = flat->Desc();
+		if (desc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE)
+			return desc.ArraySize > 6 ? Kind::TextureCubeArray : Kind::TextureCube;
+		return desc.ArraySize > 1 ? std::optional(Kind::Texture2DArray) : std::nullopt;
+	}
+
 	constexpr std::uint32_t kDisplaySize = 0;  // as TextureSpec::size
 
 	/** @brief One .fx pass. */
@@ -1861,10 +1874,14 @@ struct FxRuntime::Impl
 				if (!texture->second)
 					logger::error("[EFFECTS11] {}: texture file '{}' is 1D or has a format the graph cannot make, so it reads as black", e.name, file);
 			}
-			// A view of another dimension than the shader's reads anything on Vulkan. D3D11 read zero.
-			const bool volume = dynamic_cast<const GraphResources::Texture3D*>(texture->second.get()) != nullptr;
-			if (!texture->second || volume != (desc.variables[slot.variable].type.name == "Texture3D"))
+			if (!texture->second)
 				continue;
+			// A view of another dimension than the shader's reads anything on Vulkan. D3D11 read zero.
+			const auto& type = desc.variables[slot.variable].type.name;
+			if (FileKindOf(*texture->second) != NullKindOf(type)) {
+				logger::warn("[EFFECTS11] {}: texture file '{}' is not a {}, as '{}' declares it, so it reads as black", e.name, file, type, slot.name);
+				continue;
+			}
 			e.files[i] = texture->second;
 			source->files[i] = true;
 		}

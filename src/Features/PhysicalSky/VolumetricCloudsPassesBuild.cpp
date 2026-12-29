@@ -2,7 +2,6 @@
 // in the order the graph runs them (pass order follows declaration order).
 // They are kept apart from VolumetricCloudsPasses.cpp, which stages each frame's work, because they are long.
 
-// volk must precede every Vulkan header in this translation unit.
 #include <Resources/GloballyIndexedResource.h>
 
 #include "Features/PhysicalSky/VolumetricCloudsPassesInternal.h"
@@ -227,6 +226,8 @@ void CloudPassBuilder::ImportTargets()
 	lightningCubeLum = CLOUD_TEX(texLightningCubeLum);
 	cubeStormMotion = CLOUD_TEX(texVolCubeStormMotion);
 #undef CLOUD_TEX
+	// The clouds are drawn at the Prepass anchor, when only the Z-prepass's depth is complete. Water and whatever else is drawn later
+	// does not end the march.
 	depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY));
 	groundReflection = FrameAnchors::EngineTexture(FrameAnchors::Cubemap(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS));
 	if (!depth || !groundReflection)

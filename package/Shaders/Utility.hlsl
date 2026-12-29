@@ -575,19 +575,7 @@ VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_ST
 {
 	DCLF_ADD_START_INSTANCE(a_instance);
 	VS_OUTPUT vsout = (VS_OUTPUT)0;
-	// At most a wave's lanes of passes: on the last, every lane still waiting takes its own draw, unkeyed, rather than loop until
-	// the device is lost (a miscompiled exit). One call site: a second inlined copy of the stage makes the pass many times slower
-	// on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2 (docs/development/shader-rules.md).
-	[loop] for (uint pass = 0; pass < 64; ++pass)
-	{
-		const uint drawInstance = WaveReadLaneFirst(a_instance);
-		[branch] if (min(drawInstance ^ a_instance, 63u - pass) == 0u)
-		{
-			const bool last = pass == 63u;
-			vsout = DCLFShadowVertex(index, last ? a_instance : drawInstance);
-			break;
-		}
-	}
+	DCLF_FOR_EACH_DRAW(a_instance, vsout = DCLFShadowVertex(index, drawInstance));
 	return vsout;
 }
 #	elif defined(DCLF_REFRACTION)
@@ -716,19 +704,7 @@ VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_ST
 {
 	DCLF_ADD_START_INSTANCE(a_instance);
 	VS_OUTPUT vsout = (VS_OUTPUT)0;
-	// At most a wave's lanes of passes: on the last, every lane still waiting takes its own draw, unkeyed, rather than loop until
-	// the device is lost (a miscompiled exit). One call site: a second inlined copy of the stage makes the pass many times slower
-	// on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2 (docs/development/shader-rules.md).
-	[loop] for (uint pass = 0; pass < 64; ++pass)
-	{
-		const uint drawInstance = WaveReadLaneFirst(a_instance);
-		[branch] if (min(drawInstance ^ a_instance, 63u - pass) == 0u)
-		{
-			const bool last = pass == 63u;
-			vsout = DCLFRefractionVertex(index, last ? a_instance : drawInstance);
-			break;
-		}
-	}
+	DCLF_FOR_EACH_DRAW(a_instance, vsout = DCLFRefractionVertex(index, drawInstance));
 	return vsout;
 }
 #	endif

@@ -10,18 +10,48 @@
 #include "Utils/ThreadSide.h"
 
 #include <cmath>
+#include <utility>
 
 using namespace SkinMaterials;
 
-void Skin::Invalidate(bool a_resources)
+void Skin::Invalidate()
 {
-	++revision;
-	if (a_resources) {
-		textures.clear();
-		library.clear();
-		for (auto& [geometry, entry] : geometries)
-			entry.textures = {};
+	auto next = std::make_unique<Inputs>();
+	next->settings = postedSettings = settings;
+	next->revision = ++revision;
+	next->materialFiles = materialFiles;
+	next->textureFiles = textureFiles;
+	next->editorOpen = editor.open;
+	next->draftKey = editor.draftKey;
+	next->material = editor.material;
+	next->draftTarget = editor.draftTarget.key;
+	next->character = editor.character;
+	next->previewWetness = editor.previewWetness;
+	postedInputs.Post(std::move(next));
+}
+
+void Skin::ReloadFiles(bool a_textures)
+{
+	++materialFiles;
+	editorLibrary.Reload();
+	if (a_textures) {
+		++textureFiles;
+		debugTextures.Reload();
 	}
+	Invalidate();
+}
+
+void Skin::TakeInputs()
+{
+	if (auto next = postedInputs.Take()) {
+		if (next->materialFiles != inputs->materialFiles)
+			library.Reload();
+		if (next->textureFiles != inputs->textureFiles)
+			textures.Reload();
+		inputs = std::move(next);
+	}
+	characters = SkinCharacters::Get();
+	finishedLoads = SkinFiles::FinishedLoads();
 }
 
 D3D11_SAMPLER_DESC Skin::DetailSamplerDesc()
@@ -37,39 +67,41 @@ D3D11_SAMPLER_DESC Skin::DetailSamplerDesc()
 
 void Skin::DataLoaded()
 {
-	std::lock_guard lock(mutex);
-	SkinCharacters::Reload();
-	Invalidate(true);
+	SkinFiles::Post(&SkinCharacters::Reload);
 }
 
 void Skin::ReloadResources()
 {
-	std::lock_guard lock(mutex);
-	SkinCharacters::Reload();
-	Invalidate(true);
+	ReloadFiles(true);
 	editor.thumbnailKey.clear();
 	// Files may have been edited outside the game. Drafts without unsaved changes follow the files.
-	if (!editor.draftKey.empty() && !MaterialDirty())
+	if (!editor.draftKey.empty() && editor.draftKey == editor.key && !MaterialDirty())
 		LoadMaterialDraft(editor.draftKey, false);
-	if (editor.draftTarget && !CharacterDirty()) {
-		const auto* saved = SkinCharacters::Find(*SkinCharacters::Get(), editor.draftTarget.key);
-		editor.character = editor.characterBaseline = saved ? saved->customization : SkinCharacters::Customization{};
-		for (auto& draft : editor.undo)
-			draft.character = editor.character;
-		for (auto& draft : editor.redo)
-			draft.character = editor.character;
-	}
+	RunJob([]() -> EditorResult {
+		SkinCharacters::Reload();
+		return [](Skin& a_skin) {
+			auto& editor = a_skin.editor;
+			if (!editor.draftTarget || a_skin.CharacterDirty())
+				return;
+			const auto characters = SkinCharacters::Get();
+			const auto* saved = SkinCharacters::Find(*characters, editor.draftTarget.key);
+			editor.character = editor.characterBaseline = saved ? saved->customization : SkinCharacters::Customization{};
+			for (auto& draft : editor.undo)
+				draft.character = editor.character;
+			for (auto& draft : editor.redo)
+				draft.character = editor.character;
+			a_skin.Invalidate();
+		};
+	});
 }
 
 void Skin::GameReset()
 {
-	std::lock_guard lock(mutex);
 	// References and their 3D are about to be replaced. Materials, character files and drafts do not depend on the save.
 	geometries.clear();
+	geometryCount.store(0, std::memory_order_relaxed);
 	actorWetnessMap.clear();
-	editor.surfaces.clear();
-	editor.actor = {};
-	Invalidate();
+	worldsEnded.fetch_add(1, std::memory_order_release);
 }
 
 void Skin::PostPostLoad()
@@ -82,7 +114,7 @@ void Skin::Capture(Snapshot::Builder& a_builder)
 	auto& skin = globals::features::skin;
 	if (!skin.loaded)
 		return;
-	std::lock_guard lock(skin.mutex);
+	skin.TakeInputs();
 	skin.CaptureWetness(a_builder);
 	// The owners are checked and the old entries pruned here, on the game side, once per update: the engine's jobs change the scene
 	// graph beside the render.
@@ -93,9 +125,7 @@ void Skin::Capture(Snapshot::Builder& a_builder)
 bool Skin::RegisterHolders()
 {
 	Snapshot::Holders::Register({ .name = "Skin.Geometries", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Any, .count = [] {
-									 auto* skin = GetSingleton();
-									 const std::scoped_lock lock(skin->mutex);
-									 return Snapshot::Holders::Count{ .items = skin->geometries.size() };
+									 return Snapshot::Holders::Count{ .items = GetSingleton()->geometryCount.load(std::memory_order_relaxed) };
 								 },
 		.holds = "a skin surface Skin resolved a material for: its geometry and property references",
 		.end = &Skin::LeaveWorld,
@@ -106,10 +136,8 @@ bool Skin::RegisterHolders()
 void Skin::LeaveWorld()
 {
 	auto* skin = GetSingleton();
-	const std::scoped_lock lock(skin->mutex);
-	std::erase_if(skin->geometries, [skin](const auto& item) {
-		return std::none_of(skin->editor.surfaces.begin(), skin->editor.surfaces.end(), [&](const auto& surface) { return surface.geometry.get() == item.first; });
-	});
+	skin->geometries.clear();
+	skin->geometryCount.store(0, std::memory_order_relaxed);
 }
 
 namespace
@@ -125,30 +153,29 @@ void Skin::PruneGeometries()
 	if (frame - lastPrune < 120)
 		return;
 	lastPrune = frame;
-	std::erase_if(geometries, [frame, this](const auto& item) {
-		return frame - item.second.frame > 600 &&
-		       std::none_of(editor.surfaces.begin(), editor.surfaces.end(), [&](const auto& surface) { return surface.geometry.get() == item.first; });
-	});
+	std::erase_if(geometries, [frame](const auto& item) { return frame - item.second.frame > 600; });
+	geometryCount.store(geometries.size(), std::memory_order_relaxed);
+	textures.Prune();
 }
 
 void Skin::RevalidateOwners(const Snapshot::FrameSnapshot* a_snapshot)
 {
 	using SceneRenderer::WriterPublish::ActorReader;
 	using SceneRenderer::WriterPublish::ReaderCheck;
-	std::lock_guard lock(mutex);
 	// A recorded geometry's owner and compatibility come from its surface record. One without a record is asked itself: its actor hasn't
 	// published since the geometry was keyed, or DCLF draws nothing of it.
 	const auto* records = a_snapshot ? SceneRenderer::WriterPublish::ReadActors(a_snapshot->sim.get()) : nullptr;
 	std::uint64_t fromRecord = 0, noRecord = 0;
+	const auto mark = [this](GeometryEntry& a_entry, bool a_stale) { staleRevision += std::exchange(a_entry.stale, a_stale) != a_stale; };
 	for (auto& [geometry, entry] : geometries) {
 		const auto* published = records ? records->Find(geometry) : nullptr;
 		if (const auto* surface = published ? static_cast<const SurfaceInputs*>(published->surface.get()) : nullptr) {
-			entry.stale = (entry.actor && surface->owner != entry.actor) || !surface->compatible;
+			mark(entry, (entry.actor && surface->owner != entry.actor) || !surface->compatible);
 			++fromRecord;
 			continue;
 		}
 		++noRecord;
-		entry.stale = IsStale(geometry, entry);
+		mark(entry, IsStale(geometry, entry));
 	}
 	SceneRenderer::WriterPublish::NoteReader(ActorReader::SkinOwners, ReaderCheck::FromRecord, fromRecord);
 	SceneRenderer::WriterPublish::NoteReader(ActorReader::SkinOwners, ReaderCheck::NoRecord, noRecord);
@@ -215,45 +242,34 @@ Skin::SurfaceInputs Skin::ReadSurface(RE::BSGeometry* a_geometry)
 	return inputs;
 }
 
-std::shared_ptr<Skin::TextureEntry> Skin::RequestTexture(const std::string& a_path)
+SkinLibrary::Pointer Skin::Materials::Find(const std::string& a_key)
 {
-	if (a_path.empty())
-		return {};
-	auto& entry = textures[a_path];
-	if (!entry)
-		entry = std::make_shared<TextureEntry>();
-	return entry;
-}
-
-SkinLibrary::Pointer Skin::FindMaterial(const std::string& a_key)
-{
+	static const auto none = std::make_shared<const SkinLibrary::Entry>();
 	if (a_key.empty())
-		return std::make_shared<const SkinLibrary::Entry>();
-	auto& entry = library[a_key];
-	if (!entry)
-		entry = std::make_shared<const SkinLibrary::Entry>(SkinLibrary::Read(a_key));
-	return entry;
+		return none;
+	auto entry = files.Find(a_key, waiting);
+	return entry ? entry : none;
 }
 
-SkinMaterials::Material Skin::BaseMaterial(const std::string& a_key)
+SkinMaterials::Material Skin::Materials::Base(const std::string& a_key)
 {
-	if (editor.open && !a_key.empty() && a_key == editor.draftKey)
-		return Apply({}, editor.material);
-	const auto entry = FindMaterial(a_key);
+	if (editorOpen && !a_key.empty() && a_key == draftKey)
+		return Apply({}, draft);
+	const auto entry = Find(a_key);
 	return entry->definition.status == Status::Valid ? entry->definition.material : SkinMaterials::Material{};
 }
 
-bool Skin::HasMaterialOverride(const std::string& a_key)
+bool Skin::Materials::HasMaterialOverride(const std::string& a_key)
 {
 	if (a_key.empty())
 		return false;
-	if (editor.open && a_key == editor.draftKey)
-		return !editor.material.Empty();
-	const auto entry = FindMaterial(a_key);
+	if (editorOpen && a_key == draftKey)
+		return !draft.Empty();
+	const auto entry = Find(a_key);
 	return entry->definition.status == Status::Valid && !entry->definition.material.Empty();
 }
 
-bool Skin::HasOverride(const std::string& a_key, const SkinCharacters::Customization* a_customization)
+bool Skin::Materials::HasOverride(const std::string& a_key, const SkinCharacters::Customization* a_customization)
 {
 	if (HasMaterialOverride(a_key))
 		return true;
@@ -263,7 +279,7 @@ bool Skin::HasOverride(const std::string& a_key, const SkinCharacters::Customiza
 	return found != a_customization->materials.end() && !found->second.Empty();
 }
 
-std::string Skin::ResolveActiveKey(const std::string& a_diffuseKey, const std::string& a_normalKey, const SkinCharacters::Customization* a_customization)
+std::string Skin::Materials::ActiveKey(const std::string& a_diffuseKey, const std::string& a_normalKey, const SkinCharacters::Customization* a_customization)
 {
 	if (!a_normalKey.empty() && HasOverride(a_normalKey, a_customization))
 		return a_normalKey;
@@ -272,37 +288,26 @@ std::string Skin::ResolveActiveKey(const std::string& a_diffuseKey, const std::s
 	return !a_diffuseKey.empty() ? a_diffuseKey : a_normalKey;
 }
 
+SkinMaterials::Material Skin::Materials::Compose(const std::string& a_key, const SkinCharacters::Customization* a_customization)
+{
+	auto material = Base(a_key);
+	if (!a_customization)
+		return material;
+	material = Apply(material, ScalarsOnly(a_customization->all));
+	if (const auto found = a_customization->materials.find(a_key); found != a_customization->materials.end())
+		material = Apply(material, found->second);
+	return material;
+}
+
 const SkinCharacters::Customization* Skin::EditorCustomization() const
 {
 	return editor.draftTarget ? &editor.character : nullptr;
 }
 
-const SkinCharacters::Customization* Skin::FindCustomization(const std::string& a_target, const SkinCharacters::State& a_state) const
-{
-	if (a_target.empty())
-		return nullptr;
-	if (editor.open && a_target == editor.draftTarget.key)
-		return &editor.character;
-	const auto* character = SkinCharacters::Find(a_state, a_target);
-	return character ? &character->customization : nullptr;
-}
-
-SkinMaterials::Material Skin::Compose(const std::string& a_key, const SkinCharacters::Customization* a_customization, Layer a_upTo)
-{
-	auto material = BaseMaterial(a_key);
-	if (!a_customization || a_upTo == Layer::Material)
-		return material;
-	material = Apply(material, ScalarsOnly(a_customization->all));
-	if (a_upTo == Layer::CharacterMaterial)
-		if (const auto found = a_customization->materials.find(a_key); found != a_customization->materials.end())
-			material = Apply(material, found->second);
-	return material;
-}
-
 Skin::GeometryEntry& Skin::Observe(RE::BSGeometry* a_geometry, const SurfaceInputs& a_inputs)
 {
 	auto& entry = geometries[a_geometry];
-	entry.frame = globals::state->frameCount;
+	entry.frame = globals::state->frameCountAtomic.load(std::memory_order_relaxed);
 	// The same test as the live Observe, on the record's keys. The record holds no property, so the entry holds none either.
 	if (!entry.geometry || entry.propertyKey != a_inputs.property || entry.materialPointer != a_inputs.material || entry.textureSet != a_inputs.textureSet ||
 		entry.diffuse != a_inputs.diffuse || entry.normal != a_inputs.normal || entry.actor != a_inputs.owner || entry.parent != a_inputs.parent) {
@@ -331,7 +336,7 @@ Skin::GeometryEntry& Skin::Observe(RE::BSGeometry* a_geometry, const SurfaceInpu
 Skin::GeometryEntry& Skin::Observe(RE::BSGeometry* a_geometry, RE::BSShaderProperty* a_property)
 {
 	auto& entry = geometries[a_geometry];
-	entry.frame = globals::state->frameCount;
+	entry.frame = globals::state->frameCountAtomic.load(std::memory_order_relaxed);
 	auto* material = static_cast<RE::BSLightingShaderMaterialBase*>(a_property->material);
 	auto* actor = SkinSurfaces::Owner(a_geometry);
 	const auto actorHandle = actor ? actor->GetHandle() : RE::ActorHandle{};
@@ -361,48 +366,44 @@ Skin::GeometryEntry& Skin::Observe(RE::BSGeometry* a_geometry, RE::BSShaderPrope
 	return entry;
 }
 
-void Skin::Prepare(GeometryEntry& a_entry, const SkinCharacters::State& a_state)
+void Skin::Prepare(GeometryEntry& a_entry)
 {
-	a_entry.diagnostic.clear();
 	a_entry.textures = {};
+	a_entry.waiting = false;
+	const auto texture = [&](const std::string& a_path) { return a_path.empty() ? TextureCache::Pointer{} : textures.Find(a_path, a_entry.waiting); };
 	try {
-		const auto* customization = FindCustomization(a_entry.target, a_state);
-		a_entry.activeKey = ResolveActiveKey(a_entry.diffuseKey, a_entry.normalKey, customization);
-		for (const auto& candidate : { a_entry.normalKey, a_entry.diffuseKey }) {
-			if (candidate.empty())
-				continue;
-			const auto source = FindMaterial(candidate);
-			if (source->definition.status == Status::Invalid)
-				a_entry.diagnostic += source->path + ": " + source->definition.diagnostic + " ";
-			if (candidate == a_entry.diffuseKey && a_entry.diffuseKey == a_entry.normalKey)
-				break;
+		Materials materials{ library, inputs->editorOpen, inputs->draftKey, inputs->material };
+		const SkinCharacters::Customization* customization = nullptr;
+		if (!a_entry.target.empty()) {
+			if (inputs->editorOpen && a_entry.target == inputs->draftTarget)
+				customization = &inputs->character;
+			else if (const auto* character = SkinCharacters::Find(*characters, a_entry.target))
+				customization = &character->customization;
 		}
-		a_entry.effective = Resolve(Compose(a_entry.activeKey, customization, Layer::CharacterMaterial), settings.DefaultProfile);
+		a_entry.activeKey = materials.ActiveKey(a_entry.diffuseKey, a_entry.normalKey, customization);
+		a_entry.effective = Resolve(materials.Compose(a_entry.activeKey, customization), inputs->settings.DefaultProfile);
+		a_entry.waiting = materials.waiting;
 		for (size_t i = 0; i < a_entry.textures.size(); ++i) {
 			try {
-				a_entry.textures[i] = RequestTexture(NormalizeTexturePath(a_entry.effective.textures[i]));
-			} catch (const std::exception& error) {
-				a_entry.diagnostic += std::string(TextureLabels()[i]) + ": " + error.what() + " ";
+				a_entry.textures[i] = texture(NormalizeTexturePath(a_entry.effective.textures[i]));
+			} catch (const std::exception&) {
+				// A path that is no texture path counts as no texture.
 			}
 		}
-		for (size_t i = 0; i < 2; ++i)
-			if (a_entry.textures[i] && a_entry.textures[i]->prepared && a_entry.textures[i]->resource.reconstructNormal)
-				a_entry.diagnostic += T("feature.skin.bc5_unorm_is_only_supported_for_detail_normals_without_a", "BC5 UNORM is only supported for detail normals without a mask.");
 		if (a_entry.effective.textures[2].empty())
-			a_entry.textures[2] = RequestTexture(settings.DetailTexture);
-	} catch (const std::exception& e) {
-		a_entry.effective = Resolve({}, settings.DefaultProfile);
-		a_entry.diagnostic = e.what();
+			a_entry.textures[2] = texture(inputs->settings.DetailTexture);
+	} catch (const std::exception&) {
+		a_entry.effective = Resolve({}, inputs->settings.DefaultProfile);
 	}
-	a_entry.revision = revision;
-	a_entry.characterRevision = a_state.revision;
+	a_entry.revision = inputs->revision;
+	a_entry.characterRevision = characters->revision;
+	a_entry.finishedLoads = finishedLoads;
 	a_entry.ready = true;
 }
 
 void Skin::Prepass()
 {
-	std::lock_guard lock(mutex);
-	const auto characters = SkinCharacters::Get();
+	TakeEditorResults();
 	const bool open = EditorWindow::GetSingleton()->open;
 	if (editor.open != open) {
 		// Drafts preview only while the editor is open.
@@ -410,35 +411,13 @@ void Skin::Prepass()
 		if (!open)
 			editor.previewWetness = -1;
 		Invalidate();
-	}
-	characterRevision = characters->revision;
-	for (auto& [geometry, entry] : geometries) {
-		// The capture checked the owners (RevalidateOwners).
-		if (entry.stale) {
-			preparedRevision += entry.ready;
-			entry.ready = false;
-			continue;
-		}
-		if (!entry.ready || entry.revision != revision || entry.characterRevision != characters->revision) {
-			Prepare(entry, *characters);
-			++preparedRevision;
-		}
-	}
-	for (auto& [path, entry] : textures) {
-		if (!entry->prepared) {
-			entry->resource = SkinTextures::Load(path);
-			entry->prepared = true;
-			++preparedRevision;
-		}
-	}
-	const auto frame = globals::state->frameCount;
-	if (frame - lastTexturePrune >= 120) {
-		lastTexturePrune = frame;
-		std::erase_if(textures, [](const auto& item) { return item.second.use_count() == 1; });
+	} else if (settings != postedSettings) {
+		// Something other than this feature's own page changed them.
+		Invalidate();
 	}
 }
 
-Skin::SkinData Skin::MakeData(const SkinMaterials::Material& a_material, bool a_head) const
+Skin::SkinData Skin::MakeData(const Settings& a_settings, const SkinMaterials::Material& a_material, bool a_head)
 {
 	auto p = a_material.parameters;
 	const auto fields = ParameterTable();
@@ -448,28 +427,26 @@ Skin::SkinData Skin::MakeData(const SkinMaterials::Material& a_material, bool a_
 		value = std::isfinite(value) ? std::clamp(value, field.minimum, field.maximum) : field.initial;
 	}
 	SkinData data{};
-	data.skinParams = float4{ p[Parameter::Roughness], p[Parameter::SecondaryRoughness], p[Parameter::SpecularTextureMultiplier], float(settings.EnableSkin) };
-	data.skinParams2 = float4{ p[Parameter::SecondarySpecularStrength], settings.ExtraSkinWetness, p[Parameter::Reflectance], p[Parameter::BaseColorMultiplier] };
+	data.skinParams = float4{ p[Parameter::Roughness], p[Parameter::SecondaryRoughness], p[Parameter::SpecularTextureMultiplier], float(a_settings.EnableSkin) };
+	data.skinParams2 = float4{ p[Parameter::SecondarySpecularStrength], a_settings.ExtraSkinWetness, p[Parameter::Reflectance], p[Parameter::BaseColorMultiplier] };
 	const float bodyTiling = a_head ? 1.0f : p[Parameter::BodyTilingMultiplier];
 	data.skinDetailParams = float4{ p[Parameter::DetailTiling] * bodyTiling, bodyTiling, p[Parameter::DetailStrength], float(p[Parameter::DetailEnabled] != 0) };
 	data.sssParams = float4{ p[Parameter::Transmission], p[Parameter::TransmissionDepth], p[Parameter::SSSAmount], p[Parameter::TransmissionEnabled] };
 	data.fuzzParams = float4{ p[Parameter::Fuzz], p[Parameter::FuzzRoughness], p[Parameter::FuzzF0], p[Parameter::ExtraEdgeRoughness] };
 	data.physicalParams = float4{ p[Parameter::PhysicalMainRoughnessMultiplier], p[Parameter::PhysicalSecondRoughnessMultiplier], p[Parameter::PhysicalSpecularStrength], p[Parameter::WetResponse] };
-	data.wetParams = settings.WetParams;
+	data.wetParams = a_settings.WetParams;
 	return data;
 }
 
 Skin::SkinData Skin::GetCommonBufferData()
 {
-	std::lock_guard lock(mutex);
-	return MakeData(Resolve({}, settings.DefaultProfile), false);
+	return MakeData(settings, Resolve({}, settings.DefaultProfile), false);
 }
 
 Skin::GeometryMaterial Skin::ResolveGeometryMaterial(RE::BSGeometry* a_geometry, RE::BSShaderProperty* a_property)
 {
-	std::lock_guard lock(mutex);
 	GeometryMaterial result;
-	result.profile = MakeData(Resolve({}, settings.DefaultProfile), false);
+	result.profile = MakeData(inputs->settings, Resolve({}, inputs->settings.DefaultProfile), false);
 	result.profile.skinParams.w = 0;
 	if (!a_geometry || SkinSurfaces::IsRaceMenuOverlay(a_geometry, a_property) || !SkinMaterials::IsCompatible(a_property))
 		return result;
@@ -478,9 +455,8 @@ Skin::GeometryMaterial Skin::ResolveGeometryMaterial(RE::BSGeometry* a_geometry,
 
 Skin::GeometryMaterial Skin::ResolveGeometryMaterial(RE::BSGeometry* a_geometry, const SurfaceInputs& a_inputs)
 {
-	std::lock_guard lock(mutex);
 	GeometryMaterial result;
-	result.profile = MakeData(Resolve({}, settings.DefaultProfile), false);
+	result.profile = MakeData(inputs->settings, Resolve({}, inputs->settings.DefaultProfile), false);
 	result.profile.skinParams.w = 0;
 	if (!a_geometry || a_inputs.overlay || !a_inputs.compatible)
 		return result;
@@ -489,34 +465,33 @@ Skin::GeometryMaterial Skin::ResolveGeometryMaterial(RE::BSGeometry* a_geometry,
 
 Skin::GeometryMaterial Skin::MaterialOf(GeometryEntry& entry, GeometryMaterial result)
 {
-	result.profile = MakeData(Resolve({}, settings.DefaultProfile), entry.head);
+	ThreadSide::ExpectGame("Advanced Skin's materials");
+	result.profile = MakeData(inputs->settings, Resolve({}, inputs->settings.DefaultProfile), entry.head);
 	result.profile.skinDetailParams.w = 0;
-	if (!entry.ready || entry.revision != revision || entry.characterRevision != characterRevision)
+	// The capture checked the owners (RevalidateOwners).
+	if (entry.stale)
 		return result;
-	result.profile = MakeData(entry.effective, entry.head);
+	if (!entry.ready || entry.revision != inputs->revision || entry.characterRevision != characters->revision ||
+		(entry.waiting && entry.finishedLoads != finishedLoads))
+		Prepare(entry);
+	result.profile = MakeData(inputs->settings, entry.effective, entry.head);
 	for (size_t i = 0; i < result.views.size(); ++i) {
-		if (entry.textures[i] && (i == 2 || !entry.textures[i]->resource.reconstructNormal))
-			result.views[i] = entry.textures[i]->resource.view;
+		if (entry.textures[i] && (i == 2 || !entry.textures[i]->reconstructNormal))
+			result.views[i] = entry.textures[i]->view;
 	}
 	result.materialFlags = float4{ float(bool(result.views[0])), float(bool(result.views[1])),
-		float(entry.textures[2] && entry.textures[2]->resource.reconstructNormal), float(entry.thickness) };
+		float(entry.textures[2] && entry.textures[2]->reconstructNormal), float(entry.thickness) };
 	if (!result.views[2])
 		result.profile.skinDetailParams.w = 0;
-	if (editor.open && editor.previewWetness >= 0 &&
-		((!editor.draftKey.empty() && (entry.activeKey == editor.draftKey || entry.diffuseKey == editor.draftKey || entry.normalKey == editor.draftKey)) ||
-			(!entry.target.empty() && entry.target == editor.draftTarget.key)))
-		result.previewWetness = editor.previewWetness;
+	if (inputs->editorOpen && inputs->previewWetness >= 0 &&
+		((!inputs->draftKey.empty() && (entry.activeKey == inputs->draftKey || entry.diffuseKey == inputs->draftKey || entry.normalKey == inputs->draftKey)) ||
+			(!entry.target.empty() && entry.target == inputs->draftTarget)))
+		result.previewWetness = inputs->previewWetness;
 	return result;
 }
 
-uint64_t Skin::MaterialRevision()
+uint64_t Skin::MaterialRevision() const
 {
-	std::lock_guard lock(mutex);
-	MaterialInputs inputs{ revision, characterRevision, preparedRevision, settings.EnableSkin, settings.DefaultProfile, settings.ExtraSkinWetness, settings.WetParams,
-		editor.open, editor.previewWetness, editor.draftKey, editor.draftTarget.key };
-	if (inputs != materialInputs) {
-		materialInputs = std::move(inputs);
-		++materialRevision;
-	}
-	return materialRevision;
+	// Each part only grows, so the sum changes with any of them.
+	return inputs->revision + characters->revision + staleRevision + finishedLoads;
 }

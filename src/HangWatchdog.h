@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstdint>
+#include <string_view>
+
 // The render thread's watchdog. Every Present beats it. A thread of its own checks once a second, and when the render thread has not
 // presented for CS_HANG_WATCHDOG seconds (15 by default, 0 turns it off) it asks the crash dump helper (CrashDump.h) for every
 // thread's stack, the render thread's first, as text, plus a minidump. Both go beside the log as CommunityShaders-Hang-<time>.txt
@@ -20,6 +23,9 @@ namespace HangWatchdog
 {
 	/** @brief kDataLoaded: starts the watchdog thread. It watches from the next Present on. */
 	void Start();
+
+	/** @brief Any thread: milliseconds since Windows started, without the time it slept, so a sleep of the PC is not a stall. */
+	std::uint64_t AwakeMs();
 
 	/** @brief Any thread: no more reports, for an error box that holds the render thread until the player closes the game. */
 	void Ignore();

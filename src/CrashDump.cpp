@@ -245,10 +245,11 @@ namespace CrashDump
 				return;
 			logger::warn("[CRASH] the fault is in a present of NVIDIA's driver, which goes through DXGI. {}",
 				T("ui.crash.nvidia_present",
-					"The cause is not known. If Skyrim closed here, these are worth trying, one at a time:\n"
-					"- If the game folder has a dxgi.dll (ReShade and similar tools add one), rename it.\n"
+					"Crashes like this come from other programs that hook DirectX. If Skyrim closed here, these are worth trying, one at a time:\n"
+					"- If the game folder has a dxgi.dll (frame generation mods and similar tools add one), rename it.\n"
 					"- Turn off overlays, such as those of Steam, Discord and RivaTuner.\n"
-					"- In the NVIDIA Control Panel, set \"Vulkan/OpenGL present method\" to \"Prefer native\"."));
+					"- In the NVIDIA Control Panel, set \"Vulkan/OpenGL present method\" to \"Prefer native\".\n"
+					"- Use DirectX 12: in Data\\Shaders\\Features\\GraphicsAPI.ini, remove the semicolon before \"Mode = d3d12\"."));
 		}
 
 		/** @brief The faulting code as module+offset, and an access violation's kind and address, for the log. */

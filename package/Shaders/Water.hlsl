@@ -258,11 +258,11 @@ static const uint kDCLFWaterFramePosAdjust = 2;         // Mirrors FrameRowEntry
 static const uint kDCLFWaterFrameCameraData = 3;        // Mirrors FrameRowEntry::CameraData
 static const uint kDCLFWaterFrameSunDir = 4;            // Mirrors FrameRowEntry::SunDir
 static const uint kDCLFWaterFrameSunColor = 5;          // Mirrors FrameRowEntry::SunColor
-static const uint kDCLFWaterFrameEye = 6;               // Mirrors FrameRowEntry::Eye. W the reflection timer at the render's game time
+static const uint kDCLFWaterFrameEye = 6;               // Mirrors FrameRowEntry::Eye. w is the reflection timer at the render's game time
 static const uint kDCLFWaterFrameFlowmap = 7;           // Mirrors FrameRowEntry::Flowmap
 static const uint kDCLFWaterFrameUnifiedWaterFlow = 8;  // Mirrors FrameRowEntry::UnifiedWaterFlow
-static const uint kDCLFWaterFrameFlags = 9;             // Mirrors FrameRowEntry::Flags. Y 1 in an interior, else 0
-static const uint kDCLFWaterFramePresentation = 10;     // Mirrors FrameRowEntry::Presentation. X the game seconds from the material rows' capture to the render's game time
+static const uint kDCLFWaterFrameFlags = 9;             // Mirrors FrameRowEntry::Flags. y is 1 in an interior, else 0
+static const uint kDCLFWaterFramePresentation = 10;     // Mirrors FrameRowEntry::Presentation. x is the game seconds from the material rows' capture to the render's game time
 // The water flags and descriptor bits ObjectUV and CellTexCoordOffset depend on (Port::EvaluateObject).
 static const uint kDCLFWaterFlagVertexColors = 0x100;  // Mirrors Port::kWaterFlagVertexColors
 static const uint kDCLFWaterFlagFlowmap = 0x8000;      // Mirrors Port::kWaterFlagFlowmap

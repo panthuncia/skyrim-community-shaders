@@ -2,8 +2,10 @@
 #include "Compat/ImprovedCamera.h"
 #include "Compat/LocalMapEnhanced.h"
 #include "Compat/LocalMapUpgrade.h"
+#include "Compat/ReShade.h"
 #include "CrashDump.h"
 #include "Deferred.h"
+#include "Diagnostics/Memory/HeapProfile.h"
 #include "Diagnostics/Sections/IntelPanel.h"
 #include "Diagnostics/Sections/RadeonPanel.h"
 #include "Diagnostics/Sections/Recovery.h"
@@ -111,6 +113,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	InitializeLog();
 	// SKSE loads plugins on the game's main thread.
 	FrameAnchors::LatchMainThread();
+	Diagnostics::Memory::Profile::Install();
 	CrashDump::Start();
 	logger::info("Loaded {} {} (build {})", Plugin::NAME, Plugin::VERSION.string(), Plugin::BUILD_DESCRIBE);
 	UsePixelSizes();
@@ -153,6 +156,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	// SKSE::Init replaced the log with CommonLib's; its sinks go behind the fan-out sink, so a diagnostic capture can copy the lines
 	// it logs (Utils/LogTee.h).
 	Util::LogTee::Install();
+	Compat::ReShade::CheckAtLoad();
 	RenderGraph::Engine::Native::DeviceLoss::Install();
 	GraphicsAPI::LogBoot();
 	logger::info("Community Shaders {} | branch: {} | describe: {} | hash: {}{}",
@@ -214,6 +218,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 		}
 	case SKSE::MessagingInterface::kPostPostLoad:
 		{
+			Diagnostics::Memory::Profile::InstallGame();
 			if (errors.empty()) {
 				// Tripwire handles: the report only (CS_ORG_TRIPWIRE_LOG); no engine hooks.
 				RenderGraph::Engine::Tripwire::Start();

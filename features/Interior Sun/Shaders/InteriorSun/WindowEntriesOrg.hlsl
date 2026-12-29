@@ -1,5 +1,5 @@
 // Drawcall Limit Fix's window entry maps (DCLF::Integrations::InteriorSun, WindowEntries.cpp). Each cascade's entry map is drawn with that cascade's own shadow
-// view: its VS_PerFrame copy in the view block gives the camera, so an entry lines up with 2x2 texels of the cascade.
+// view: its VS_PerFrame copy in the view block gives the camera, so an entry lines up with Step x Step texels of the cascade.
 // - PaneVS/PanePS: one pane, its vertices pulled from the geometry's buffers, its transform from the frame's placements.
 //   With WINDOW_ENTRY_ERASE it writes no entry instead, where a pane covers detected openings (OpeningsOrg.hlsl).
 // - InitializeDepthPS: the cascade's depth before its casters, from the finished entry map: the far plane where a window is open,
@@ -28,14 +28,16 @@ struct WindowPane
 struct WindowEntryInit
 {
 	uint Entries;  // the entry map's heap index
-	uint3 Padding;
+	uint Step;     // the cascade's texels a side to one entry
+	uint2 Padding;
 };
 
 struct WindowEntryClose
 {
 	uint ShadowMaps;  // the cascades' heap index, an array
 	uint Slice;       // the cascade's
-	uint2 Padding;
+	uint Step;        // the cascade's texels a side to one entry
+	uint Padding;
 };
 
 #if defined(WINDOW_ENTRY_INIT)
@@ -61,7 +63,7 @@ static const float ClearOpeningNear = 65533.5 / 65535.0;
 float InitializeDepthPS(float4 a_position : SV_Position) : SV_Depth
 {
 	Texture2D<float> entries = ResourceDescriptorHeap[Init.Entries];
-	const float entry = entries.Load(int3(int2(a_position.xy) >> 1, 0));
+	const float entry = entries.Load(int3(int2(a_position.xy) / int(Init.Step), 0));
 	if (WindowShadow::IsOpening(entry))
 		return ClearOpeningDepth;
 	return WindowShadow::Open(entry) ? 1.0 : 0.0;
@@ -72,10 +74,11 @@ float InitializeDepthPS(float4 a_position : SV_Position) : SV_Depth
 float CloseClearPS(float4 a_position : SV_Position) : SV_Target0
 {
 	Texture2DArray<float> shadowMaps = ResourceDescriptorHeap[Close.ShadowMaps];
-	const int2 first = int2(a_position.xy) * 2;
+	const int step = int(Close.Step);
+	const int2 first = int2(a_position.xy) * step;
 	bool clear = true;
-	for (int y = 0; y < 2; ++y)
-		for (int x = 0; x < 2; ++x) {
+	for (int y = 0; y < step; ++y)
+		for (int x = 0; x < step; ++x) {
 			const float depth = shadowMaps.Load(int4(first + int2(x, y), Close.Slice, 0));
 			clear = clear && depth >= ClearOpeningNear && depth < 1.0;
 		}

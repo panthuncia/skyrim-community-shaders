@@ -51,7 +51,8 @@ and `.txt` beside the log.
 
 How to read a report:
 
-- **A row** is a range's time per frame. Groups sum their rows.
+- **A row** is a range's time per frame. Groups sum their rows. With timestamps, the parts inside a pass have rows of their own. The total leaves them
+  out, and so does a group that holds whole passes.
 - **A difference marked `*`** is larger than both confidence intervals together. Ignore one without it.
 - **Hitches are dropped and counted**: frames far from the median.
 - **Ranges overlap.** A range starts when the queue reaches the pass and ends when its work is done, so a barrier's range holds the tail of the pass

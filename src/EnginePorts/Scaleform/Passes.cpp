@@ -305,7 +305,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			std::uint32_t largestSegment = 0;
 			// The schedule draws a display only once it holds a registration with the current surfaces (ClientState::surfaces).
 			std::uint64_t surfacesGeneration = 0;
-			std::uint32_t peakTaps = 0;  // logged at each new peak
 			// Made at Setup. A draw whose pipeline the adopted revision does not have holds its segment back until one does.
 			std::unique_ptr<::RenderGraph::Frame::ProgramSet<ProgramKey, RasterProgram>> programs;
 			std::shared_ptr<RunGate> gate;

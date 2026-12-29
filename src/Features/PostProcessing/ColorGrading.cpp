@@ -104,6 +104,38 @@ namespace
 		return path;
 	}
 
+	/** @brief Any thread. The LUT files in the LUTs folders and in a_packRoots, relative to their folder and sorted. */
+	std::vector<std::string> ScanLuts(const std::vector<std::filesystem::path>& a_packRoots)
+	{
+		std::set<std::string> uniquePaths;
+		auto scanRoot = [&](const std::filesystem::path& root) {
+			std::error_code ec;
+			if (!std::filesystem::is_directory(root, ec))
+				return;
+			std::filesystem::recursive_directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, ec);
+			const std::filesystem::recursive_directory_iterator end;
+			for (; !ec && it != end; it.increment(ec)) {
+				const auto& entry = *it;
+				std::error_code fileEc;
+				if (!entry.is_regular_file(fileEc) || !IsSupportedLutExtension(entry.path()))
+					continue;
+				const auto rel = entry.path().lexically_relative(root);
+				const auto utf8 = NormalizeRelativeLutPath(Util::PathHelpers::ToGenericUtf8(rel));
+				if (!utf8.empty())
+					uniquePaths.insert(utf8);
+			}
+		};
+		try {
+			for (const auto& root : Util::PathHelpers::GetCommunityShaderScanRoots(Util::PathHelpers::kLutsSubdir))
+				scanRoot(root);
+			for (const auto& root : a_packRoots)
+				scanRoot(root);
+		} catch (const std::exception& e) {
+			logger::warn("ColorGrading could not list every LUT: {}", e.what());
+		}
+		return { uniquePaths.begin(), uniquePaths.end() };
+	}
+
 	/** @brief Any thread. A LUT's file: in the LUTs folders, then in the given packs. The LUTs folder's path when there is none. */
 	std::filesystem::path ResolveLutFilePath(const std::string& relativePath, const std::string& activePackId, const std::vector<std::string>& scenePackIds)
 	{
@@ -1351,36 +1383,13 @@ void ColorGrading::CollectPresetFiles(const json& a_settings, std::map<std::stri
 
 void ColorGrading::RefreshDiscoveredLuts()
 {
-	discoveredLutPaths.clear();
 	lutListDirty = false;
 	++lutCheck;
 
-	std::set<std::string> uniquePaths;
-	auto scanRoot = [&](const std::filesystem::path& root) {
-		std::error_code ec;
-		if (!std::filesystem::is_directory(root, ec))
-			return;
-		std::filesystem::recursive_directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, ec);
-		const std::filesystem::recursive_directory_iterator end;
-		for (; !ec && it != end; it.increment(ec)) {
-			const auto& entry = *it;
-			std::error_code fileEc;
-			if (!entry.is_regular_file(fileEc) || !IsSupportedLutExtension(entry.path()))
-				continue;
-			const auto rel = entry.path().lexically_relative(root);
-			const auto utf8 = NormalizeRelativeLutPath(Util::PathHelpers::ToGenericUtf8(rel));
-			if (!utf8.empty())
-				uniquePaths.insert(utf8);
-		}
-	};
-
-	for (const auto& root : Util::PathHelpers::GetCommunityShaderScanRoots(Util::PathHelpers::kLutsSubdir))
-		scanRoot(root);
-	const auto& catalog = UnifiedPresetCatalog::GetSingleton();
-	for (const auto& packRoot : catalog.GetActivePackRoots())
-		scanRoot(packRoot / Util::PathHelpers::kLutsSubdir);
-
-	discoveredLutPaths.assign(uniquePaths.begin(), uniquePaths.end());
+	std::vector<std::filesystem::path> packRoots;
+	for (const auto& packRoot : UnifiedPresetCatalog::GetSingleton().GetActivePackRoots())
+		packRoots.push_back(packRoot / Util::PathHelpers::kLutsSubdir);
+	lutListRead.Start(Util::MenuFiles(), [packRoots = std::move(packRoots)] { return ScanLuts(packRoots); });
 }
 
 const ColorGrading::CachedLutTexture* ColorGrading::EnsureLutLoaded(const std::string& relativePath)
@@ -1644,6 +1653,8 @@ bool ColorGrading::DrawLutFilePicker(const char* popupId, std::string& path, std
 	if (ImGui::BeginCombo("##LutCombo", displayLabel.c_str(), ImGuiComboFlags_HeightLarge)) {
 		if (lutListDirty)
 			RefreshDiscoveredLuts();
+		if (auto found = lutListRead.Take())
+			discoveredLutPaths = std::move(*found);
 
 		const float refreshBtnW = Util::IconButtonSize();
 		ImGui::SetNextItemWidth(std::max(ImGui::GetFontSize() * 8.0f, ImGui::GetContentRegionAvail().x - refreshBtnW - spacing));
@@ -1677,7 +1688,8 @@ bool ColorGrading::DrawLutFilePicker(const char* popupId, std::string& path, std
 				ImGui::SetItemDefaultFocus();
 		}
 
-		if (!anyMatch) {
+		// An empty list says nothing about the folder until the first scan is done.
+		if (!anyMatch && !(discoveredLutPaths.empty() && lutListRead.Pending())) {
 			ImGui::TextDisabled("%s",
 				discoveredLutPaths.empty() ?
 					T(TKEY("lut_folder_empty"), "No LUT files found in LUTs folder.") :

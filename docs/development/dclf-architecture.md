@@ -14,16 +14,6 @@ This page explains how it works: what exists, who owns which data, on which thre
 Paths are relative to `src/`, or to `src/Features/DrawcallLimitFix/` when they start with `Features/`, `Integrations/` or `Schedule/`.
 `ORGModuleServices` (OMS) is the library of render services that DCLF shares with other ORG programs.
 
-## Glossary
-
-- **Lane:** a queue whose jobs run one at a time, on any executor thread. It is not a thread. It owns its data, so that needs no lock.
-- **Game half, render half:** the parts of a frame on the game thread and on the render thread.
-- **Ticket:** the immutable values that the game half of a frame hands to a render. A repeated render reads the same ticket.
-- **Publication:** the tables and claims of one scene pass, immutable once published.
-- **Cut:** the scene's values as of one point in the order of the writes.
-- **Chain:** the frame values' jobs in the order they were kicked. Each builds on the rows that the one before left.
-- **Copy group:** the worker jobs of one game update (`Snapshot/CopyGroup.h`). They read what the update published, and nothing waits for them.
-
 ## Overview
 
 The game draws each object with a draw call of its own, after culling it on the CPU. DCLF replaces that with one persistent scene:
@@ -1106,7 +1096,9 @@ A shadow light reaches rooms through portals too. `WalkLight` ports the engine's
 
 - **Not walked**: a hidden or dark light, or a light on an object. It keeps the rooms it had. Without rooms, the light reaches unbound space.
 - **Not portal-strict**: unbound space and every room whose bound meets the light's sphere.
-- **Portal-strict**: only what the walk reaches from the light's own room.
+- **Portal-strict**: only what the walk reaches from the light's own room. The walk uses the largest radius the light has had, where the engine uses the
+  radius of the moment. A flickering light would otherwise lose and regain the casters behind a portal at the edge of its reach, and its light would leak
+  through them each time. Light Limit Fix lights the same rooms (`LightSelection::StrictRooms`).
 
 ## The CPU-driven pipeline
 

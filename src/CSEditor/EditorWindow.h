@@ -17,6 +17,7 @@
 #include "WeatherUtils.h"
 #include "Widget.h"
 
+#include <filesystem>
 #include <optional>
 #include <unordered_map>
 
@@ -210,6 +211,9 @@ public:
 
 	/** @brief Reloads every built widget whose form is in @p keys from its resolved file, then refreshes the JSON markers. */
 	void ReloadFormEdits(const FormEditSources::FormKeySet& keys);
+
+	/** @brief The editor's own settings file. */
+	static std::filesystem::path GetSettingsPath();
 
 	/** @brief Top-level draw entry point called once per frame when the editor is open. */
 	void Draw();
@@ -541,7 +545,6 @@ private:
 	void ShowSettingsWindow();
 	void Load();
 	json j;
-	std::string settingsFilename = "EditorSettings";
 	bool showSettingsWindow = false;
 	std::string settingsSelectedCategory = "Flags";
 

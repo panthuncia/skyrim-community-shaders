@@ -469,9 +469,8 @@ namespace RenderGraph::Engine::Native::WaterEffects
 					RenderGraph::Fatal("native water effects", "the underwater mask render ran outside the capture's water update");
 				if (!a_effect || !*reinterpret_cast<const bool*>(a_effect + 1))
 					return a_pass;
-				// The rows: four corners at a 0x10 stride (SE 528137, AE 415082).
-				const auto* rows = REL::Module::IsAE() ? reinterpret_cast<const float*>(REL::ID(415082).address()) :
-				                                         reinterpret_cast<const float*>(REL::Offset(0x3233590).address());
+				// The rows: four corners at a 0x10 stride.
+				const auto* rows = reinterpret_cast<const float*>(REL::RelocationID(528137, 415082).address());
 				std::array<float, 12> corners{};
 				for (std::uint32_t i = 0; i < 4; ++i)
 					std::memcpy(&corners[i * 3], rows + i * 4, sizeof(float) * 3);

@@ -2,7 +2,6 @@
 // The draw row also carries the engine's per-frame grass values (wind, sun, fade, the camera), which DCLF's frame start takes on the
 // game side into the frame's globals; the commit reads them from there.
 
-// Helpers.h first. volk must precede every Vulkan header in the translation unit.
 #include "Features/DrawcallLimitFix/Features/Grass/GrassTables.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/Textures/TextureFeedback.h"

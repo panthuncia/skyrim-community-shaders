@@ -21,7 +21,7 @@ cbuffer PixelRowsConstants : register(b0)
 // frameRowsRef, two words, and frameRowsCount.
 static const uint kLatchFrameRows = 356;                     // Mirrors offsetof(BuildDrawsLatch, frameRowsRef)
 static const uint kPixelObjectRowBytes = 48;                 // Mirrors kPixelObjectRowBytes: sizeof(DCLFPixelObjectRow)
-static const uint kPixelRowsGroups = 64;                     // Mirrors kPixelRowsGroups  // Mirrors kPixelRowsGroups
+static const uint kPixelRowsGroups = 64;                     // Mirrors kPixelRowsGroups
 static const uint kDispatchThreads = 64 * kPixelRowsGroups;  // numthreads times the groups
 
 // A texture register's descriptor in the frame record.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -82,7 +83,8 @@ public:
 	/** @brief Folder that currently holds the active enbseries.ini + enbseries/ (library, pack, or Legacy). */
 	std::filesystem::path GetActivePresetRoot() const;
 
-	/** @brief Whether the active selection has a valid ENBSeries layout that can be exported. */
+	/** @brief Whether the active selection has a valid ENBSeries layout that can be exported. Looks at the files once per discovery and
+	 *  selection, as the menus ask every frame. */
 	bool CanExportActivePreset() const;
 
 	/**
@@ -114,5 +116,12 @@ private:
 
 	std::vector<PresetInfo> presets;
 	std::string activePresetId = kLegacyPresetId;
+	/** @brief CanExportActivePreset's answer for a preset. Empty until asked. */
+	struct ExportCheck
+	{
+		std::string presetId;
+		bool canExport = false;
+	};
+	mutable std::optional<ExportCheck> exportCheck;
 	bool discovered = false;
 };

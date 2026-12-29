@@ -1800,10 +1800,9 @@ void EditorWindow::ShowSettingsWindow()
 	ImGui::End();
 }
 
-/** @brief Path of the editor's own settings file in the CommunityShaders folder. */
-static std::filesystem::path GetEditorSettingsPath(const std::string& settingsFilename)
+std::filesystem::path EditorWindow::GetSettingsPath()
 {
-	return Util::PathHelpers::GetCommunityShaderPath() / (settingsFilename + ".json");
+	return Util::PathHelpers::GetCommunityShaderPath() / "EditorSettings.json";
 }
 
 void EditorWindow::Save()
@@ -1811,25 +1810,24 @@ void EditorWindow::Save()
 	// Favourites and status markers change through here; the browser rebuilds its rows from them.
 	m_formList.Invalidate();
 	SaveSettings();
-	const auto file = GetEditorSettingsPath(settingsFilename);
+	const auto file = GetSettingsPath();
 
 	logger::info("Saving settings file: {}", file.string());
 
 	if (!Util::FileHelpers::WriteJsonAtomically(file, j, 1, "editor settings"))
 		logger::warn("Failed to write settings file: {}", file.string());
+	FormEditSources::NoteEditorSettingsSaved();
 }
 
 void EditorWindow::Load()
 {
-	const auto path = GetEditorSettingsPath(settingsFilename);
+	auto [path, loaded, error] = FormEditSources::ReadEditorSettings();
 	// No settings file yet: keep the defaults untouched.
-	if (!std::filesystem::exists(path))
+	if (path.empty())
 		return;
 
-	std::string error;
-	auto loaded = Util::FileHelpers::ReadJsonFile(path, "editor settings", 0, &error);
 	if (!loaded && error.empty()) {
-		logger::warn("Failed to open settings file: {}", path.string());
+		logger::warn("Failed to open settings file: {}", path);
 		return;
 	}
 	if (loaded)
@@ -2875,11 +2873,7 @@ void EditorWindow::RefreshJsonAttachmentCache(const std::vector<Widget*>& widget
 		if (jsonAttachmentCache.contains(widget)) {
 			continue;
 		}
-		// A failed check is left uncached so the next list rebuild asks again;
-		// until then the widget reads as having no saved file.
-		if (const auto saved = widget->CheckSavedFile()) {
-			jsonAttachmentCache.emplace(widget, *saved);
-		}
+		jsonAttachmentCache.emplace(widget, widget->HasSavedFile());
 	}
 }
 

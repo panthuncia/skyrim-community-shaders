@@ -5,6 +5,7 @@
 
 #include "LoadWatchdog.h"
 #include "RenderGraph/Async/Lanes.h"
+#include "Utils/GameThread.h"
 #include "Utils/WinApi.h"
 
 namespace
@@ -376,6 +377,7 @@ void WaterCache::BuildPreCache(RE::TESWorldSpace* worldSpace, PreCache& cache)
 	const auto& hdr = cache.header;
 	const auto& [minX, minY, maxX, maxY] = hdr.bounds;
 	auto& heights = cache.heights;
+	PluginCopies copies;
 
 	const auto files = worldSpace->sourceFiles.array;
 
@@ -385,7 +387,7 @@ void WaterCache::BuildPreCache(RE::TESWorldSpace* worldSpace, PreCache& cache)
 			RE::FormID rawFormID;
 			float landHeight, waterHeight;
 
-			TryGetCellData(worldSpace, files, x, y, rawFormID, waterHeight, landHeight, false);
+			TryGetCellData(worldSpace, files, x, y, rawFormID, waterHeight, landHeight, false, copies);
 			heights[idx] = { landHeight, waterHeight };
 		}
 	}
@@ -447,6 +449,11 @@ bool WaterCache::BuildDiskCache(RE::TESWorldSpace* worldSpace, DiskCache& diskCa
 	logger::info("[Unified Water] [Cache] {}: Building disk cache...", editorID.c_str());
 
 	const auto files = worldSpace->sourceFiles.array;
+	PluginCopies copies;
+	const SKSE::stl::scope_exit keepCopies([&]() noexcept {
+		std::scoped_lock lock(pluginCopiesMutex);
+		pluginCopies.insert(copies.begin(), copies.end());
+	});
 
 	auto cellData = std::vector<CellData>(hdr.width * hdr.height);
 
@@ -469,7 +476,7 @@ bool WaterCache::BuildDiskCache(RE::TESWorldSpace* worldSpace, DiskCache& diskCa
 			float landHeight = FLT_MAX;
 			float waterHeight = FLT_MAX;
 
-			if (!TryGetCellData(worldSpace, files, x, y, formID, waterHeight, landHeight, true)) {
+			if (!TryGetCellData(worldSpace, files, x, y, formID, waterHeight, landHeight, true, copies)) {
 				if (!hasPrecache) {
 					skippedMissingCellDataCount++;
 					cellData[idx] = {};
@@ -811,8 +818,42 @@ void WaterCache::GetLODCoords(const int32_t lodLevel, const int32_t x, const int
 	outY = y >= 0 ? y / lodLevel : (y - (lodLevel - 1)) / lodLevel;
 }
 
-bool WaterCache::TryGetCellData(RE::TESWorldSpace* worldSpace, RE::TESFileArray* files, const int32_t x, const int32_t y, RE::FormID& outFormID, float& outWaterHeight, float& outLandHeight, bool resolveFormID)
+void WaterCache::ShrinkPluginCopies()
 {
+	PluginCopies copies;
+	{
+		std::scoped_lock lock(pluginCopiesMutex);
+		copies.swap(pluginCopies);
+	}
+	if (copies.empty())
+		return;
+	GameThread::Write(GameWrite::kPluginCopyBuffers, [copies = std::move(copies)] {
+		constexpr std::uint32_t kBufferBytes = 0x10000;  // the engine's own, for a file opened without a size
+		std::uint64_t freed = 0;
+		for (auto* copy : copies) {
+			// The copy of a file the engine holds in memory as a whole reads that memory and has no file of its own.
+			if (!copy->file || copy->bufferAllocSize <= kBufferBytes)
+				continue;
+			freed += copy->bufferAllocSize - kBufferBytes;
+			copy->CloseTES(true);
+			copy->bufferAllocSize = kBufferBytes;
+			// Engine code on the copy's thread expects it open.
+			if (!copy->OpenTES(RE::NiFile::OpenMode::kReadOnly, false))
+				logger::error("[Unified Water] [Cache] Could not open {} again", copy->fileName);
+		}
+		logger::info("[Unified Water] [Cache] Freed {} MiB of buffers of {} plugin file copies", freed >> 20, copies.size());
+	});
+}
+
+bool WaterCache::TryGetCellData(RE::TESWorldSpace* worldSpace, RE::TESFileArray* files, const int32_t x, const int32_t y, RE::FormID& outFormID, float& outWaterHeight, float& outLandHeight, bool resolveFormID, PluginCopies& copies)
+{
+	const auto open = [&](RE::TESFile* a_file) {
+		auto* copy = a_file->Duplicate();
+		// The game's loading thread gets the file itself, which stays as the engine opened it.
+		if (copy && copy != a_file)
+			copies.insert(copy);
+		return copy;
+	};
 	outFormID = 0;
 	outWaterHeight = FLT_MAX;
 	outLandHeight = FLT_MAX;
@@ -821,7 +862,7 @@ bool WaterCache::TryGetCellData(RE::TESWorldSpace* worldSpace, RE::TESFileArray*
 	const auto arrayData = files->data();
 
 	int32_t fileIndex = size - 1;
-	RE::TESFile* file = arrayData[fileIndex]->Duplicate();
+	RE::TESFile* file = open(arrayData[fileIndex]);
 	bool foundWaterData = false;
 	bool foundLandData = false;
 
@@ -832,7 +873,7 @@ bool WaterCache::TryGetCellData(RE::TESWorldSpace* worldSpace, RE::TESFileArray*
 			foundWaterData = true;
 			break;
 		}
-		file = --fileIndex >= 0 ? arrayData[fileIndex]->Duplicate() : nullptr;
+		file = --fileIndex >= 0 ? open(arrayData[fileIndex]) : nullptr;
 	} while (fileIndex >= 0);
 
 	if (resolveFormID && outFormID)
@@ -845,7 +886,7 @@ bool WaterCache::TryGetCellData(RE::TESWorldSpace* worldSpace, RE::TESFileArray*
 			foundLandData = true;
 			break;
 		}
-		file = --fileIndex >= 0 ? arrayData[fileIndex]->Duplicate() : nullptr;
+		file = --fileIndex >= 0 ? open(arrayData[fileIndex]) : nullptr;
 	} while (fileIndex >= 0);
 
 	if (!foundWaterData || !foundLandData) {

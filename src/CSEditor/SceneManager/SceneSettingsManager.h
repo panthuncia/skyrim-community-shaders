@@ -24,8 +24,10 @@ using json = nlohmann::json;
 #include "Globals.h"
 #include "Presets/UnifiedPresetCatalog.h"
 #include "RenderGraph/Async/LatestSlot.h"
+#include "SceneOverwriteFiles.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameSnapshot.h"
+#include "Utils/FileLane.h"
 #include "Utils/Form.h"
 #include "Utils/Logging.h"
 
@@ -339,11 +341,11 @@ public:
 	/** @brief Replaces one scene type's overwrite entries with those found in the active pack. */
 	void DiscoverOverwrites(SceneType type);
 
-	/// Re-reads every overwrite file from disk, replacing the mod layer. User entries are untouched.
+	/// Has a worker read every overwrite file again. The mod layer is replaced once it is done, and user entries are untouched.
 	/// Picks up files an export just wrote, and drops entries whose file is gone.
 	void ReloadOverwrites();
 
-	/// Discover weather-specific overwrite files from Weather/{SPID}/ folders.
+	/// Makes the weathers' entries from the Weather/{SPID}/ folders that were read.
 	void DiscoverWeatherOverwrites();
 
 	/// Load non-weather scene types (overwrites + user settings). Called early from Setup().
@@ -1054,6 +1056,9 @@ private:
 	bool locationUserSettingsModified = false;
 	bool locationTransitionModified = false;
 	std::optional<PresetMetadata> activePresetMetadata;
+	std::shared_ptr<const SceneOverwriteFiles> overwriteFiles;  // held until the entries that need the game's forms are made
+	Util::FileRead<std::shared_ptr<const SceneOverwriteFiles>> overwriteRead;
+	bool overwriteReloadPending = false;
 	TransitionControlValues userTransitionControls;
 	std::array<float, kTransitionControlCount> transitionControls = GetDefaultTransitionControls();
 	bool dataLoaded = false;
@@ -1487,6 +1492,18 @@ private:
 	/// Raw user-document keys that resolve to one target: a form can be spelled several ways in the file.
 	static std::vector<std::string> MatchingRawLocationKeys(const json& section, LocationTargetType type,
 		std::string_view formKey);
+	/** @brief The active packs' scene folders. */
+	static std::vector<std::filesystem::path> GetOverwriteRoots();
+	/** @brief Has a worker read the active packs' scene files. */
+	void RequestOverwriteFiles();
+	/** @brief Once a frame: takes over the files a worker read, and replaces the mod layer when ReloadOverwrites asked for them. */
+	void TakeOverwriteFiles();
+	/** @brief Whether the files are held. Asks for them otherwise. */
+	bool HoldOverwriteFiles();
+	/** @brief Lets the files go once every layer has its entries. */
+	void ReleaseOverwriteFiles();
+	/** @brief Replaces the mod layer with what the held files say. */
+	void ApplyOverwriteReload();
 	/** @brief Loads the active pack's location overwrites, one folder per target. */
 	void DiscoverLocationOverwrites();
 	/** @brief Loads one target folder, taking the target type from the form its name resolves to. */
