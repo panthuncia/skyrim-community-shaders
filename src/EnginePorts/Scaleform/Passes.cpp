@@ -1188,6 +1188,20 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			return depth >= 0 ? AfterUpscale(FrameAnchors::Depth(static_cast<std::uint32_t>(depth))) : FrameAnchors::Texture{};
 		}
 
+		/** @brief Takes the size a_surface's draws can cover. Its depth may be the smaller one: main depth stands for the display-sized one. */
+		D3D11_TEXTURE2D_DESC TakeSize(Surface& a_surface)
+		{
+			D3D11_TEXTURE2D_DESC desc{};
+			a_surface.colourTexture->GetDesc(&desc);
+			a_surface.width = desc.Width;
+			a_surface.height = desc.Height;
+			if (a_surface.depthTexture && a_surface.depth) {
+				a_surface.width = std::min(a_surface.width, a_surface.depth.Width());
+				a_surface.height = std::min(a_surface.height, a_surface.depth.Height());
+			}
+			return desc;
+		}
+
 		/** @brief Makes the role's surface. It has no passes when the target can't be imported. */
 		std::shared_ptr<Surface> MakeSurface(Role a_role, ID3D11Texture2D* a_colour, DXGI_FORMAT a_format, ID3D11Texture2D* a_depth)
 		{
@@ -1195,21 +1209,12 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			surface->role = a_role;
 			surface->colourTexture.copy_from(a_colour);
 			surface->depthTexture.copy_from(a_depth);
-			D3D11_TEXTURE2D_DESC colourDesc{};
-			a_colour->GetDesc(&colourDesc);
-			surface->width = colourDesc.Width;
-			surface->height = colourDesc.Height;
 			surface->colourFormat = rhi::helpers::ToRHI(a_format);
 			surface->colour = ColourOf(a_role, a_colour, a_format, surface->ownId);
-			if (a_depth) {
-				surface->depth = DepthTextureOf(a_depth);
-				if (surface->depth) {
-					// The graph texture's size: after the upscale main depth stands for the display-sized DisplayDepth.
-					surface->width = std::min(surface->width, surface->depth.Width());
-					surface->height = std::min(surface->height, surface->depth.Height());
-					surface->depthFormat = surface->depth.Format();
-				}
-			}
+			surface->depth = DepthTextureOf(a_depth);
+			if (surface->depth)
+				surface->depthFormat = surface->depth.Format();
+			const auto colourDesc = TakeSize(*surface);
 			logger::info("[ORG] Scaleform: the {} surface: {} ({}x{}, DXGI format {}), depth {}", RoleName(a_role),
 				!surface->ownId.empty() ? surface->ownId : (surface->colour.Id().empty() ? std::string("an engine target") : surface->colour.Id()), colourDesc.Width, colourDesc.Height, static_cast<int>(a_format),
 				surface->depth ? "an engine depth-stencil" : (a_depth ? "not importable" : "none"));
@@ -1248,6 +1253,15 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			return nullptr;
 		}
 
+		/** @brief The role's surface now, or null. */
+		Surface* RoleSurface(const PathState& a_state, Role a_role)
+		{
+			for (const auto& surface : a_state.surfaces)
+				if (surface->scratch < 0 && surface->role == a_role)
+					return surface.get();
+			return nullptr;
+		}
+
 		/** @brief Replaces the role's surface with one made from its current texture. False when the role has none. */
 		bool DeclareSurface(PathState& a_state, Role a_role)
 		{
@@ -1272,33 +1286,22 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		/** @brief Keeps a role's surface when its remade texture is the same graph texture, so nothing is rebuilt. Null when it isn't. */
 		Surface* RefreshSurface(PathState& a_state, Role a_role, const ColourTarget& a_target)
 		{
-			const auto found = std::ranges::find_if(a_state.surfaces, [&](const auto& a_surface) { return a_surface->scratch < 0 && a_surface->role == a_role; });
-			if (found == a_state.surfaces.end() || !(*found)->Drawable())
-				return nullptr;
-			Surface& surface = **found;
-			if (surface.colourFormat != rhi::helpers::ToRHI(a_target.format))
+			auto* surface = RoleSurface(a_state, a_role);
+			if (!surface || !surface->Drawable() || surface->colourFormat != rhi::helpers::ToRHI(a_target.format))
 				return nullptr;
 			std::string ownId;
 			const auto colour = ColourOf(a_role, a_target.texture, a_target.format, ownId);
-			if (!colour || !(colour == surface.colour) || ownId != surface.ownId)
+			if (!colour || !(colour == surface->colour) || ownId != surface->ownId)
 				return nullptr;
 			auto* depthTexture = RoleDepth(a_role);
-			const auto depth = DepthTextureOf(depthTexture);
-			if (!(depth == surface.depth))
+			if (!(DepthTextureOf(depthTexture) == surface->depth))
 				return nullptr;
-			surface.colourTexture.copy_from(a_target.texture);
-			surface.depthTexture.copy_from(depthTexture);
-			D3D11_TEXTURE2D_DESC desc{};
-			a_target.texture->GetDesc(&desc);
-			surface.width = desc.Width;
-			surface.height = desc.Height;
-			if (depthTexture && surface.depth) {
-				surface.width = std::min(surface.width, surface.depth.Width());
-				surface.height = std::min(surface.height, surface.depth.Height());
-			}
+			surface->colourTexture.copy_from(a_target.texture);
+			surface->depthTexture.copy_from(depthTexture);
+			const auto desc = TakeSize(*surface);
 			logger::info("[ORG] Scaleform: the {} texture was made again ({}x{}); its surface draws it as the slot's next version, nothing is built",
 				RoleName(a_role), desc.Width, desc.Height);
-			return &surface;
+			return surface;
 		}
 
 		/**
@@ -1315,10 +1318,9 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				const auto texture = RoleTexture(role, format);
 				if (!texture)
 					continue;
-				const auto found = std::ranges::find_if(a_state.surfaces, [&](const auto& a_surface) { return a_surface->scratch < 0 && a_surface->role == role; });
-				if (found != a_state.surfaces.end() && (*found)->colourTexture.get() == texture.get() && (*found)->depthTexture.get() == RoleDepth(role))
-					continue;
-				(void)RefreshSurface(a_state, role, { texture.get(), format });
+				const auto* surface = RoleSurface(a_state, role);
+				if (!surface || surface->colourTexture.get() != texture.get() || surface->depthTexture.get() != RoleDepth(role))
+					(void)RefreshSurface(a_state, role, { texture.get(), format });
 			}
 		}
 
@@ -1354,7 +1356,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				DXGI_FORMAT format{};
 				if (RoleTexture(role, format).get() != a_target.texture)
 					continue;
-				if (auto* refreshed = RefreshSurface(a_state, role, a_target); refreshed)
+				if (auto* refreshed = RefreshSurface(a_state, role, a_target))
 					return refreshed;
 				logger::info("[ORG] Scaleform: the {} texture was made again as another graph resource; the Interface graph is built again with it",
 					RoleName(role));
