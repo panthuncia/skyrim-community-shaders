@@ -55,6 +55,12 @@ namespace DCLF::TextureFeedback
 		{
 			return globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0u;
 		}
+
+		std::shared_ptr<org::RunReadback> Readback()
+		{
+			std::scoped_lock lock(makeLock);
+			return readback;
+		}
 	}
 
 	void Ensure()
@@ -117,11 +123,7 @@ namespace DCLF::TextureFeedback
 
 	void NoteColourCommit()
 	{
-		std::shared_ptr<org::RunReadback> into;
-		{
-			std::scoped_lock lock(makeLock);
-			into = readback;
-		}
+		const auto into = Readback();
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!into || !host)
 			return;
@@ -140,15 +142,8 @@ namespace DCLF::TextureFeedback
 		const std::uint64_t copy = newest.load(std::memory_order_acquire);
 		if (!copy || copy == taken)
 			return false;
-		std::shared_ptr<org::RunReadback> from;
-		{
-			std::scoped_lock lock(makeLock);
-			from = readback;
-		}
-		if (!from)
-			return false;
 		taken = copy;
-		from->ReadRegion(static_cast<std::uint32_t>(copy & 0xFF), [&](const std::byte* a_bytes) {
+		Readback()->ReadRegion(static_cast<std::uint32_t>(copy & 0xFF), [&](const std::byte* a_bytes) {
 			a_read(reinterpret_cast<const std::uint32_t*>(a_bytes), static_cast<std::uint32_t>(copy >> 32));
 		});
 		const std::uint32_t age = FrameNow() - static_cast<std::uint32_t>(copy >> 32);
