@@ -8,6 +8,7 @@
 #	include "EnginePorts/Tripwire/ForeignDraws/EngineMirrors.h"
 #	include "EnginePorts/Tripwire/Tripwire.h"
 #	include "Testing/ForeignCall.h"
+#	include "Testing/Testing.h"
 
 #	include <algorithm>
 #	include <array>

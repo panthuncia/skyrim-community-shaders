@@ -6,6 +6,7 @@
 #	include "Globals.h"
 #	include "RenderGraph/Native/Native.h"
 #	include "RenderGraph/Native/PluginPresents.h"
+#	include "Testing/Testing.h"
 
 #	include <array>
 #	include <charconv>

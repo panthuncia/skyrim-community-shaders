@@ -4,6 +4,7 @@
 #if !defined(CS_RELEASE_PROFILE)
 
 #	include "Testing/ForeignCall.h"
+#	include "Testing/Testing.h"
 
 #	include <RE/B/BSCullingJob.h>
 #	include <RE/B/BSShaderAccumulator.h>

@@ -6,6 +6,7 @@
 #	include "EnginePorts/Tripwire/Tripwire.h"
 #	include "Globals.h"
 #	include "Testing/ForeignCall.h"
+#	include "Testing/Testing.h"
 
 #	include <array>
 #	include <string_view>
