@@ -334,9 +334,106 @@ namespace Simulation::Lane::detail::Tail
 			g_headDone.notify_all();
 		}
 
-		void RunOwedFaceGen();
-		void RunOwedBatchEnds();
-		void RunOwedWaterCollisions();
+		// Main::UpdateHousekeeping runs one of seven cases per update, by this counter (AE 403534, SE 517026).
+		std::int32_t* g_housekeepingCase = nullptr;
+		constexpr std::int32_t kFaceGenCase = 2;
+		bool g_faceGenOwed = false;  // main thread
+
+		/**
+			 * @brief The housekeeping round robin. Its FaceGen case (BSFaceGenManager, AE 26826) races the tail's BSFaceGenNiNode updates (SE 26417,
+			 * AE 26998), so beside a tail it waits for the join and this update runs no case.
+			 */
+		struct Housekeeping
+		{
+			static void thunk(RE::Main* a_main)
+			{
+				if (*g_housekeepingCase == kFaceGenCase && g_outstanding.load(std::memory_order_acquire) && OnMainThread()) {
+					g_faceGenOwed = true;
+					*g_housekeepingCase = kFaceGenCase + 1;
+					g_stats.faceGenDeferred.fetch_add(1, std::memory_order_relaxed);
+					return;
+				}
+				func(a_main);
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+
+		void RunOwedFaceGen()
+		{
+			if (!std::exchange(g_faceGenOwed, false))
+				return;
+			const auto next = *g_housekeepingCase;
+			*g_housekeepingCase = kFaceGenCase;
+			Housekeeping::func(RE::Main::GetSingleton());
+			*g_housekeepingCase = next;
+			g_stats.faceGenAtJoin.fetch_add(1, std::memory_order_relaxed);
+		}
+
+		std::uint32_t g_batchEndsOwed = 0;  // main thread
+		void* g_batchWorld = nullptr;       // main thread: the world those batches were begun on
+
+		/**
+			 * @brief Main::Update's add and remove batch end at its entry (bhkWorld SE 76072, AE 77906). It flushes the world's queued adds and removes
+			 * under the world's write lock, but Cell animations reads bodies and the water phantoms' overlap lists outside that lock. So a pass beside
+			 * the tail leaves the batch open and the join ends it. Meanwhile the tail's step flushes the queued removes at its own start (AE 77851
+			 * +0x97), before Cell animations goes on. InstallBatchQueues keeps those flushes from dropping the constraints and actions that wait for the
+			 * join.
+			 */
+		struct EntryBatchEnd
+		{
+			static void thunk(void* a_world, bool a_flag)
+			{
+				if (a_world && !a_flag && g_outstanding.load(std::memory_order_acquire) && OnMainThread() && (!g_batchWorld || g_batchWorld == a_world)) {
+					g_batchWorld = a_world;
+					++g_batchEndsOwed;
+					g_stats.batchEndsDeferred.fetch_add(1, std::memory_order_relaxed);
+					return;
+				}
+				func(a_world, a_flag);
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+
+		void RunOwedBatchEnds()
+		{
+			if (!g_batchEndsOwed)
+				return;
+			g_stats.batchEndsAtJoin.fetch_add(1, std::memory_order_relaxed);
+			for (; g_batchEndsOwed; --g_batchEndsOwed)
+				EntryBatchEnd::func(g_batchWorld, false);
+			g_batchWorld = nullptr;
+		}
+
+		/**
+			 * @brief The water collision update at the end of Cell animations. It walks the water phantoms and reads their current zones
+			 * (ExtraWaterData) and the bodies in them outside the world's lock, while the main thread adds and removes phantoms and bodies and frees the
+			 * zones of a detached cell. So the tail leaves it to the join. Lists 5-7 then see the water state of the step before.
+			 */
+		struct WaterCollisions
+		{
+			static void thunk(float a_delta)
+			{
+				if (g_step.load(std::memory_order_acquire) && !OnMainThread() && g_outstanding.load(std::memory_order_acquire)) {
+					g_waterDelta.store(a_delta, std::memory_order_relaxed);
+					g_waterOwed.store(true, std::memory_order_release);
+					g_stats.waterDeferred.fetch_add(1, std::memory_order_relaxed);
+					return;
+				}
+				func(a_delta);
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+			static inline std::atomic<float> g_waterDelta{ 0.0f };
+			static inline std::atomic<bool> g_waterOwed{ false };
+		};
+
+		void RunOwedWaterCollisions()
+		{
+			if (!WaterCollisions::g_waterOwed.exchange(false, std::memory_order_acq_rel))
+				return;
+			const LaneTimeScope laneTime;
+			WaterCollisions::func(WaterCollisions::g_waterDelta.load(std::memory_order_relaxed));
+			g_stats.waterAtJoin.fetch_add(1, std::memory_order_relaxed);
+		}
 	}
 
 	/** @brief Main thread: waits for the tail, runs the deferred jobs in the lists' order with the step's time, then the sync point. */
@@ -416,7 +513,6 @@ namespace Simulation::Lane::detail::Tail
 				run("Main::PostAIJobUpdate", [] { NrsPostAi::func(RE::Main::GetSingleton()); });
 			for (auto n = g_deferred[kPostProcess].exchange(0); n; --n)
 				run("Post process", [] { JobStub<kPostProcess>::func(nullptr); });
-			g_deferred[kPollControls].store(0);
 			for (auto n = g_deferred[kFaceMorphing].exchange(0); n; --n)
 				run("Face morphing", [] { JobStub<kFaceMorphing>::func(nullptr); });
 		}
@@ -549,107 +645,6 @@ namespace Simulation::Lane::detail::Tail
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-
-		// Main::UpdateHousekeeping runs one of seven cases per update, by this counter (AE 403534, SE 517026).
-		std::int32_t* g_housekeepingCase = nullptr;
-		constexpr std::int32_t kFaceGenCase = 2;
-		bool g_faceGenOwed = false;  // main thread
-
-		/**
-			 * @brief The housekeeping round robin. Its FaceGen case (BSFaceGenManager, AE 26826) races the tail's BSFaceGenNiNode updates (SE 26417,
-			 * AE 26998), so beside a tail it waits for the join and this update runs no case.
-			 */
-		struct Housekeeping
-		{
-			static void thunk(RE::Main* a_main)
-			{
-				if (*g_housekeepingCase == kFaceGenCase && g_outstanding.load(std::memory_order_acquire) && OnMainThread()) {
-					g_faceGenOwed = true;
-					*g_housekeepingCase = kFaceGenCase + 1;
-					g_stats.faceGenDeferred.fetch_add(1, std::memory_order_relaxed);
-					return;
-				}
-				func(a_main);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		void RunOwedFaceGen()
-		{
-			if (!std::exchange(g_faceGenOwed, false))
-				return;
-			const auto next = *g_housekeepingCase;
-			*g_housekeepingCase = kFaceGenCase;
-			Housekeeping::func(RE::Main::GetSingleton());
-			*g_housekeepingCase = next;
-			g_stats.faceGenAtJoin.fetch_add(1, std::memory_order_relaxed);
-		}
-
-		std::uint32_t g_batchEndsOwed = 0;  // main thread
-		void* g_batchWorld = nullptr;       // main thread: the world those batches were begun on
-
-		/**
-			 * @brief Main::Update's add and remove batch end at its entry (bhkWorld SE 76072, AE 77906). It flushes the world's queued adds and removes
-			 * under the world's write lock, but Cell animations reads bodies and the water phantoms' overlap lists outside that lock. So a pass beside
-			 * the tail leaves the batch open and the join ends it. Meanwhile the tail's step flushes the queued removes at its own start (AE 77851
-			 * +0x97), before Cell animations goes on. InstallBatchQueues keeps those flushes from dropping the constraints and actions that wait for the
-			 * join.
-			 */
-		struct EntryBatchEnd
-		{
-			static void thunk(void* a_world, bool a_flag)
-			{
-				if (a_world && !a_flag && g_outstanding.load(std::memory_order_acquire) && OnMainThread() && (!g_batchWorld || g_batchWorld == a_world)) {
-					g_batchWorld = a_world;
-					++g_batchEndsOwed;
-					g_stats.batchEndsDeferred.fetch_add(1, std::memory_order_relaxed);
-					return;
-				}
-				func(a_world, a_flag);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		void RunOwedBatchEnds()
-		{
-			if (!g_batchEndsOwed)
-				return;
-			g_stats.batchEndsAtJoin.fetch_add(1, std::memory_order_relaxed);
-			for (; g_batchEndsOwed; --g_batchEndsOwed)
-				EntryBatchEnd::func(g_batchWorld, false);
-			g_batchWorld = nullptr;
-		}
-
-		/**
-			 * @brief The water collision update at the end of Cell animations. It walks the water phantoms and reads their current zones
-			 * (ExtraWaterData) and the bodies in them outside the world's lock, while the main thread adds and removes phantoms and bodies and frees the
-			 * zones of a detached cell. So the tail leaves it to the join. Lists 5-7 then see the water state of the step before.
-			 */
-		struct WaterCollisions
-		{
-			static void thunk(float a_delta)
-			{
-				if (g_step.load(std::memory_order_acquire) && !OnMainThread() && g_outstanding.load(std::memory_order_acquire)) {
-					g_waterDelta.store(a_delta, std::memory_order_relaxed);
-					g_waterOwed.store(true, std::memory_order_release);
-					g_stats.waterDeferred.fetch_add(1, std::memory_order_relaxed);
-					return;
-				}
-				func(a_delta);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-			static inline std::atomic<float> g_waterDelta{ 0.0f };
-			static inline std::atomic<bool> g_waterOwed{ false };
-		};
-
-		void RunOwedWaterCollisions()
-		{
-			if (!WaterCollisions::g_waterOwed.exchange(false, std::memory_order_acq_rel))
-				return;
-			const LaneTimeScope laneTime;
-			WaterCollisions::func(WaterCollisions::g_waterDelta.load(std::memory_order_relaxed));
-			g_stats.waterAtJoin.fetch_add(1, std::memory_order_relaxed);
-		}
 
 		/** @brief From the round robin's switch (`mov eax, [rip+d]; cmp eax, 6`), or null. */
 		std::int32_t* FindHousekeepingCase(std::uintptr_t a_roundRobin)
