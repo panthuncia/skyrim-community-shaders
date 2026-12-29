@@ -120,26 +120,20 @@ namespace DCLF::Integrations::AdvancedSkin
 		}
 
 		/** @brief KeyOf from a surface record: the same fields and the owner, no engine read. */
-		SurfaceKey KeyOf(RE::BSGeometry* a_geometry, const Skin::SurfaceInputs& a_inputs, bool a_active)
+		SurfaceKey KeyOf(RE::BSGeometry* a_geometry, const Skin::SurfaceInputs& a_inputs)
 		{
-			SurfaceKey key{ .geometry = a_geometry, .active = a_active };
-			if (!a_active || !a_geometry)
-				return key;
-			key.parent = a_inputs.parent;
-			key.property = a_inputs.property;
-			key.alpha = a_inputs.alpha;
-			key.blending = a_inputs.blending;
-			if (!a_inputs.property)
-				return key;
-			key.flags = a_inputs.flags;
-			key.material = a_inputs.material;
-			if (a_inputs.compatible) {
-				key.textureSet = a_inputs.textureSet;
-				key.diffuse = a_inputs.diffuse;
-				key.normal = a_inputs.normal;
-				key.owner = a_inputs.owner;
-			}
-			return key;
+			return { .geometry = a_geometry,
+				.property = a_inputs.property,
+				.material = a_inputs.material,
+				.textureSet = a_inputs.textureSet,
+				.diffuse = a_inputs.diffuse,
+				.normal = a_inputs.normal,
+				.parent = a_inputs.parent,
+				.alpha = a_inputs.alpha,
+				.flags = a_inputs.flags,
+				.owner = a_inputs.owner,
+				.blending = a_inputs.blending,
+				.active = true };
 		}
 
 		/** @brief A geometry's surface record, made with its actor's. The previous one stays while its keys and owner hold. */
@@ -188,9 +182,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			std::unordered_map<MaterialRow, std::uint32_t, MaterialRowHash, MaterialRowEqual> rowIndex;
 			std::vector<MaterialSlotState> slots;
 			std::vector<std::uint32_t> members;
-			// Rows no kick handed over yet, and the most rows named. The table never shrinks.
-			std::vector<std::pair<std::uint32_t, MaterialRow>> unsent;
-			std::uint32_t rows = 1;
+			std::vector<std::pair<std::uint32_t, MaterialRow>> unsent;  // rows no kick handed over yet
 			// What makes the capture walk the slots again. Between lane steps only the player changes, and its new surfaces join.
 			Snapshot::LaneStep npcGeneration;
 			std::uint64_t walkedRevision = ~0ull;
@@ -374,7 +366,6 @@ namespace DCLF::Integrations::AdvancedSkin
 			entry.owners = GpuTextures::Get().Seal(std::move(a_owners));
 			a_state.rowIndex.emplace(a_row, index);
 			a_state.unsent.emplace_back(index, a_row);
-			a_state.rows = std::max(a_state.rows, index + 1);
 			return index;
 		}
 
@@ -470,7 +461,7 @@ namespace DCLF::Integrations::AdvancedSkin
 					recorded = published ? static_cast<const Skin::SurfaceInputs*>(published->surface.get()) : nullptr;
 					++(recorded ? fromRecord : noRecord);
 				}
-				const auto key = recorded ? KeyOf(mesh, *recorded, active) : KeyOf(mesh, active);
+				const auto key = recorded ? KeyOf(mesh, *recorded) : KeyOf(mesh, active);
 				const bool refresh = state.captures - slot.resolvedAt >= kSkinRefreshCaptures;
 				if (slot.kept && slot.complete && !slot.force && !resolveAll && !refresh && slot.revision == revision && slot.key == key)
 					continue;
@@ -518,11 +509,12 @@ namespace DCLF::Integrations::AdvancedSkin
 		{
 			DCLF_ZONE("CS.DCLF.FV.Kick.SkinMaterials");
 			auto& state = SkinMaterialState();
-			materialRows.store(static_cast<std::uint32_t>(state.rows), std::memory_order_release);
+			const auto count = static_cast<std::uint32_t>(state.table.size());
+			materialRows.store(count, std::memory_order_release);
 			if (!state.unsent.empty())
-				return { std::make_shared<const MaterialTableInput>(MaterialTableInput{ std::exchange(state.unsent, {}), state.rows }) };
-			if (!idleTable || idleTable->count != state.rows)
-				idleTable = std::make_shared<const MaterialTableInput>(MaterialTableInput{ {}, state.rows });
+				return { std::make_shared<const MaterialTableInput>(MaterialTableInput{ std::exchange(state.unsent, {}), count }) };
+			if (!idleTable || idleTable->count != count)
+				idleTable = std::make_shared<const MaterialTableInput>(MaterialTableInput{ {}, count });
 			return { idleTable };
 		}
 
@@ -531,25 +523,19 @@ namespace DCLF::Integrations::AdvancedSkin
 			a_producer.BeginBuild(producedRows);
 			auto& rows = producedRows.Mutable();
 			const auto* input = a_producer.Input<MaterialTableInput>();
-			const std::uint32_t count = input ? input->count : 0u;
-			if (rows.size() < count) {
-				const std::size_t first = rows.size();
-				rows.resize(count, MaterialRow{});
-				producedRows.MarkRange(first, count - first);
+			if (!input)
+				return;
+			if (const std::size_t first = rows.size(); first < input->count) {
+				rows.resize(input->count, MaterialRow{});
+				producedRows.MarkRange(first, input->count - first);
 			}
-			if (input)
-				for (const auto& [at, row] : input->rows) {
-					if (at >= rows.size())
-						continue;
-					rows[at] = row;
-					producedRows.Mark(at);
-				}
+			for (const auto& [at, row] : input->rows) {
+				rows[at] = row;
+				producedRows.Mark(at);
+			}
 		}
 
-		void SendMaterials(Api::FrameRowSetProducer& a_producer)
-		{
-			a_producer.Send(producedRows);
-		}
+		void SendMaterials(Api::FrameRowSetProducer& a_producer) { a_producer.Send(producedRows); }
 
 		void SelectMaterialTable(Api::FrameBindingSelect& a_select)
 		{
@@ -583,11 +569,8 @@ namespace DCLF::Integrations::AdvancedSkin
 			.bound = Snapshot::Holders::Bound::Record,
 			.side = Snapshot::Holders::Side::Game,
 			.count = [] {
-				const auto& state = SkinMaterialState();
-				std::size_t keyed = 0;
-				for (const auto& slot : state.slots)
-					keyed += slot.keyed ? 1 : 0;
-				return Snapshot::Holders::Count{ .items = keyed };
+				const auto keyed = std::ranges::count_if(SkinMaterialState().slots, [](const MaterialSlotState& a_slot) { return a_slot.keyed != nullptr; });
+				return Snapshot::Holders::Count{ .items = static_cast<std::size_t>(keyed) };
 			},
 			.holds = "an actor-owned surface's material slot keyed under its actor: it holds the slot's geometry" });
 	}
