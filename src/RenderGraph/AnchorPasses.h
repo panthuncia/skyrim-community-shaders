@@ -76,7 +76,8 @@ namespace RenderGraph::AnchorPasses
 		std::uint32_t variant = UINT32_MAX;
 		// A versioned twin's slot, in place of resource.
 		std::shared_ptr<org::VersionedTexture> slot;
-		std::shared_ptr<org::VersionedBuffer> buffer;  // Srv: the same for a buffer
+		std::shared_ptr<org::VersionedBuffer> buffer;  // the same for a buffer
+		std::uint32_t stride = 0;                      // Latch and Constants: added to the offset for each of Dispatch::steps
 
 		static Bind Srv(const FrameAnchors::Texture& a_texture, std::uint32_t a_mip = kAllMips) { return Of(Kind::Srv, a_texture, a_mip); }
 		/** @brief The whole-array view, for a shader that declares Texture2DArray. */
@@ -100,12 +101,12 @@ namespace RenderGraph::AnchorPasses
 		static Bind ConstantBuffer(std::shared_ptr<org::Resource> a_buffer) { return { Kind::ConstantBuffer, std::move(a_buffer) }; }
 		static Bind Handle(std::uint32_t a_index) { return { Kind::Handle, nullptr, a_index }; }
 		static Bind Unused() { return Handle(0); }
-		static Bind Latch(std::uint32_t a_offset) { return { Kind::Latch, nullptr, a_offset }; }
+		static Bind Latch(std::uint32_t a_offset, std::uint32_t a_stride = 0) { return Stepped(Kind::Latch, a_offset, a_stride); }
 		/**
-		* @brief A struct at a_offset (a multiple of 256) of the latch, for a CBUFFER entry. Reads cost less than a Latch entry's. Check the
+		* @brief A struct at a_offset (as a_stride, a multiple of 256) of the latch, for a CBUFFER entry. Reads cost less than a Latch entry's. Check the
 		* struct with CS_ASSERT_CONSTANT_LAYOUT.
 		*/
-		static Bind Constants(std::uint32_t a_offset) { return { Kind::Constants, nullptr, a_offset }; }
+		static Bind Constants(std::uint32_t a_offset, std::uint32_t a_stride = 0) { return Stepped(Kind::Constants, a_offset, a_stride); }
 		static Bind Shared() { return { Kind::Shared, nullptr, 0 }; }
 		/** @brief The pass's handle table (Dispatch::table), as a LATCH entry (two words). */
 		static Bind Table() { return { Kind::Table, nullptr, 0 }; }
@@ -119,6 +120,13 @@ namespace RenderGraph::AnchorPasses
 		{
 			Bind bind{ a_kind, a_texture.Plain(), 0, a_mip };
 			bind.slot = a_texture.Slot();
+			return bind;
+		}
+
+		static Bind Stepped(Kind a_kind, std::uint32_t a_offset, std::uint32_t a_stride)
+		{
+			Bind bind{ a_kind, nullptr, a_offset };
+			bind.stride = a_stride;
 			return bind;
 		}
 	};

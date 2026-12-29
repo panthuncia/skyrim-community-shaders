@@ -85,14 +85,14 @@ namespace RenderGraph::AnchorPasses
 		{
 			if (a_bind.kind == Bind::Kind::ConstantBuffer)
 				return a_builder.ConstantBuffer(a_bind.resource).View();
-			if (a_bind.buffer)
-				return a_builder.ShaderResource(*a_bind.buffer).View();
 			const bool whole = a_bind.mip == kAllMips;
 			const std::uint32_t mip = whole ? 0u : a_bind.mip;
 			const auto view = [&](const auto& a_resource) {
 				return a_bind.kind == Bind::Kind::Uav ? a_builder.UnorderedAccess(a_resource, org::UavView{ .variant = a_bind.variant, .mip = mip }).View() :
 				                                        a_builder.ShaderResource(a_resource, org::SrvView{ .variant = a_bind.variant, .mip = mip }).View();
 			};
+			if (a_bind.buffer)
+				return view(org::ResourceResolverAndRange(*a_bind.buffer));
 			if (a_bind.kind == Bind::Kind::Published)
 				return view(org::ResourceIdentifier(a_bind.id));
 			if (a_bind.kind != Bind::Kind::Srv && a_bind.kind != Bind::Kind::Uav)
@@ -161,13 +161,13 @@ namespace RenderGraph::AnchorPasses
 				case Bind::Kind::Latch:
 					{
 						// Builder::Check refuses these entries without a latch, and a Table entry without a table.
-						const auto latch = ShaderBindings::LatchOf(*a_latch, a_recording.Run(), bind.value);
+						const auto latch = ShaderBindings::LatchOf(*a_latch, a_recording.Run(), bind.value + a_step * bind.stride);
 						words.data[words.count++] = latch.handle;
 						words.data[words.count++] = latch.offset;
 						break;
 					}
 				case Bind::Kind::Constants:
-					words.data[words.count++] = ShaderBindings::ConstantsOf(*a_latch, a_recording.Run(), bind.value);
+					words.data[words.count++] = ShaderBindings::ConstantsOf(*a_latch, a_recording.Run(), bind.value + a_step * bind.stride);
 					break;
 				case Bind::Kind::Shared:
 					{
@@ -676,15 +676,17 @@ namespace RenderGraph::AnchorPasses
 
 	Bind Bind::Srv(const GraphResources::Resource& a_twin, std::uint32_t a_mip)
 	{
-		Bind bind = Srv(a_twin.Versioned() ? std::shared_ptr<org::Resource>() : a_twin.Graph(), a_mip);
+		const bool versioned = a_twin.Versioned() || a_twin.BufferVersions();
+		Bind bind = Srv(versioned ? std::shared_ptr<org::Resource>() : a_twin.Graph(), a_mip);
 		bind.slot = a_twin.Versioned();
+		bind.buffer = a_twin.BufferVersions();
 		return bind;
 	}
 
 	Bind Bind::Uav(const GraphResources::Resource& a_twin, std::uint32_t a_mip)
 	{
-		Bind bind = Uav(a_twin.Versioned() ? std::shared_ptr<org::Resource>() : a_twin.Graph(), a_mip);
-		bind.slot = a_twin.Versioned();
+		Bind bind = Srv(a_twin, a_mip);
+		bind.kind = Kind::Uav;
 		return bind;
 	}
 
