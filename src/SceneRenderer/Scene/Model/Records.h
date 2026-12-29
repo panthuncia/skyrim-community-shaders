@@ -1,7 +1,6 @@
 #pragma once
 
-// The scene's record types and their GPU layouts. The coordinator writes them into SceneTables, and the render thread's builds and
-// the shaders read them. The HLSL layouts must match these.
+// The scene's records, written by the coordinator and read by the render thread's builds and the shaders, whose HLSL layouts must match.
 
 #include "RenderGraph/BufferRef.h"
 #include <algorithm>
@@ -15,10 +14,10 @@ struct ID3D11Buffer;
 
 namespace SceneRenderer
 {
-	/** @brief The object table's GPU layout, uploaded as is. 16-byte aligned with no implicit padding. */
+	/** @brief GPU layout, 16-byte aligned with no implicit padding. */
 	struct ObjectRecord
 	{
-		// The placement is not in the record. FrameValues samples it into the frame's rows.
+		// FrameValues samples the placement into the frame's rows.
 		std::uint32_t geometryIndex;
 		std::uint32_t materialIndex;
 		std::uint32_t pipelineIndex;
@@ -28,66 +27,61 @@ namespace SceneRenderer
 
 	enum ObjectFlags : std::uint32_t
 	{
-		kObjectAlphaTest = 1u << 0,                  // alpha test on, reference = threshold / 255 (as the native draw's AlphaTestRef)
-		kObjectTwoSided = 1u << 1,                   // no culling (the native main pass culls back faces otherwise)
-		kObjectSuppressExternalEmittance = 1u << 2,  // ExtraShaderDescriptors::SuppressExternalEmittance in the permutation buffer
-		// 1u << 3 belongs to a feature. See kFeatureObjectFlags.
-		// Rows at BindlessObject::boneOffset / previousBoneOffset, for a skin's bone palette or a particle member's quads.
-		// The shaders call it kObjectSkinned.
+		kObjectAlphaTest = 1u << 0,  // reference = threshold / 255
+		kObjectTwoSided = 1u << 1,
+		kObjectSuppressExternalEmittance = 1u << 2,  // ExtraShaderDescriptors::SuppressExternalEmittance
+		// 1u << 3 and 1u << 6 belong to features (kFeatureObjectFlags).
+		// Rows at boneOffset and previousBoneOffset: a skin's palette or a particle member's quads. kObjectSkinned in the shaders.
 		kObjectPaletteBlock = 1u << 4,
-		// A culling candidate only. materialIndex and pipelineIndex mean nothing, and even index 0 is unsafe because the tables may be empty.
+		// A culling candidate only. Its materialIndex and pipelineIndex must not be read, since the tables may be empty.
 		kObjectNoBindings = 1u << 5,
-		// 1u << 6 belongs to a feature. See kFeatureObjectFlags.
-		// Never an occluder. Drawn in the colour segment's second pass after the opaque draws, in its group's order (bits 20-21).
+		// Never an occluder. Drawn after the opaque draws in its group's order (bits 20-21).
 		kObjectDecal = 1u << 7,
 		kObjectAlphaThresholdShift = 8,
 		// Alpha-tested and blended. The depth pass uses its own alpha reference.
 		kObjectAlphaBlended = 1u << 17,
-		// Extra PerGeometry rows at BindlessObject::extraOffset, for ProjectedUV and MTLand.
+		// Has extra rows at BindlessObject::extraOffset, for ProjectedUV and MTLand.
 		kObjectProjectedUV = 1u << 18,
 		kObjectLandBlend = 1u << 19,
 		kObjectDecalGroupShift = 20,
-		// Without kObjectDecal, these bits are a terrain group while Terrain Blending holds the terrain. 1 is a landscape block,
-		// 2 is a no-transparency mesh drawn after it with depth EQUAL.
+		// Without kObjectDecal, a terrain group while Terrain Blending holds the terrain: 1 is a landscape block, 2 a no-transparency mesh
+		// drawn after it with depth EQUAL.
 		kObjectTerrainGroupShift = kObjectDecalGroupShift,
-		// The engine draws no shadow-map pass for it, so no shadow view may accept it.
+		// The engine draws no shadow pass for it, so no shadow view may take it.
 		kObjectNoShadow = 1u << 22,
-		// Under a node the world map hides. A view skips it while the map hides the world (kCullMapHides).
+		// Under a node the world map hides (kCullMapHides).
 		kObjectMapHidden = 1u << 23,
-		// A record for the shadow epochs alone. Always with kObjectNoBindings.
+		// For the shadow epochs alone. Always with kObjectNoBindings.
 		kObjectShadowOnly = 1u << 24,
 		// A free slot. Always with kObjectNoBindings and kObjectNoShadow, so loops that skip those skip it too.
 		kObjectFree = 1u << 25,
-		// The colour BuildDraws tests its bound against the cascades and sets kObjectSunMiss on a miss, as GetRenderPasses would.
+		// BuildDraws tests its bound against the cascades and sets kObjectSunMiss on a miss, as GetRenderPasses would.
 		kObjectSunTest = 1u << 26,
-		// Dropped for good where BSFadeNode::OnVisible would snap its fade to 0.
+		// Not drawn where BSFadeNode::OnVisible would snap its fade to 0.
 		kObjectFadeTest = 1u << 27,
-		// Dropped for good where BSTreeNode::OnVisible's height test would drop it.
+		// Not drawn where BSTreeNode::OnVisible's height test would drop it.
 		kObjectHeightTest = 1u << 28,
 		// Gets only the local shadow lights that take landscape (BSShadowLight +0x61).
 		kObjectLandscapeLights = 1u << 29,
-		// Bound by scene membership. Every record with bindings has it.
+		// Bound by scene membership, as every record with bindings is.
 		kObjectMember = 1u << 30,
-		// A blended Lighting object. Never an occluder. Sorted back to front and shaded at the engine's blended point (AE 106585).
+		// A blended Lighting object, never an occluder. Sorted back to front at the engine's blended point (AE 106585).
 		kObjectForward = 1u << 31,
 	};
 
-	/**
-	 * @brief The object flag bits that features own. Features/Manifest.cpp checks them against Core's and each other's.
-	 * Bits 27 and 28, the root test's, are declared in Core's enum.
-	 */
+	/** @brief Checked in Features/Manifest.cpp. Bits 27 and 28, the root test's, are named in the enum above. */
 	inline constexpr std::uint32_t kFeatureObjectFlags = (1u << 3) | (1u << 6) | (1u << 27) | (1u << 28);
 
-	/** @brief The high bit of a draw's object-index word, set when the draw misses every sun cascade. */
+	/** @brief In a draw's object-index word: the draw misses every sun cascade. */
 	inline constexpr std::uint32_t kObjectSunMiss = 1u << 31;
-	// The draw's local shadow lights in the object word, as Light Limit Fix's ShadowBitMask. The object index sits below them.
+	// The draw's local shadow lights in the same word, above the index, as Light Limit Fix's ShadowBitMask.
 	inline constexpr std::uint32_t kObjectLocalShadowShift = 26;
 	inline constexpr std::uint32_t kObjectIndexMask = (1u << kObjectLocalShadowShift) - 1;
 
-	/** @brief A stream row's float4 per vertex is bound as the second vertex stream, where the engine puts BSDynamicTriShape::dynamicData. */
+	/** @brief A stream row holds a float4 per vertex for the second vertex stream, as BSDynamicTriShape::dynamicData. */
 	inline constexpr std::uint32_t kNoStreamRow = ~0u;
 
-	/** @brief Rows of per-object extras in the row buffer: LandBlendParams, TextureProj x3, ProjectedUVParams x3. */
+	/** @brief LandBlendParams, TextureProj x3, ProjectedUVParams x3. */
 	inline constexpr std::uint32_t kExtraRows = 7;
 	inline constexpr std::uint32_t kExtraRowLandBlend = 0;
 	inline constexpr std::uint32_t kExtraRowTextureProj = 1;
@@ -95,8 +89,8 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kNoExtraRows = ~0u;
 
 	/**
-	 * @brief A shadow-only record that also has kObjectDecal, which no other shadow-only record does. It is an actor's hidden part,
-	 * such as the player's body in first person. Only focus views draw it, since the engine registers the focus subtree whole.
+	 * @brief An actor's hidden part, such as the player's body in first person. Only focus views draw it, since the engine registers the
+	 * focus subtree whole. No other shadow-only record has kObjectDecal.
 	 */
 	inline constexpr std::uint32_t kObjectFocusOnly = kObjectShadowOnly | kObjectDecal;
 	inline constexpr bool ObjectFocusOnly(std::uint32_t a_flags) { return (a_flags & kObjectFocusOnly) == kObjectFocusOnly; }
@@ -104,32 +98,28 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t ObjectDecalGroup(std::uint32_t a_flags) { return (a_flags & kObjectDecal) ? (a_flags >> kObjectDecalGroupShift) & 3u : 0u; }
 	inline constexpr std::uint32_t ObjectTerrainGroup(std::uint32_t a_flags) { return (a_flags & kObjectDecal) ? 0u : (a_flags >> kObjectTerrainGroupShift) & 3u; }
 
-	/** @brief The last range of a chain, or a mesh that is no chain's. */
 	inline constexpr std::uint32_t kNoNextRange = ~0u;
-	// What an object draws of its geometry slot (Tables::drawnRanges). BuildDrawsCS.hlsl reads the same bits. 0: the whole mesh.
-	/** @brief The geometry slots linked from the first by nextRange (object LOD's shown segments), counted in the low bits. 0 of them: nothing. */
+	// What an object draws of its geometry slot (Tables::drawnRanges), as BuildDrawsCS.hlsl reads it. 0 is the whole mesh.
+	/** @brief The low bits count the slots linked by nextRange (object LOD's shown segments). None of them draws nothing. */
 	inline constexpr std::uint32_t kRangeChain = 1u << 15;
-	/**
-	 * @brief A LOD skin: level n of its fade root draws the first GeometryBuffers::lodEnds of the mesh. Low bit n is set when level n+1
-	 * draws more than level n does.
-	 */
+	/** @brief A LOD skin: fade level n draws the first lodEnds of the mesh. Low bit n is set when level n+1 draws more than level n. */
 	inline constexpr std::uint32_t kRangeLod = 1u << 14;
 	inline constexpr std::uint32_t kRangeChainCount = kRangeLod - 1;
-	/** @brief The slots a decal takes, which BuildDrawsCS writes every frame. */
+	/** @brief The slots a decal takes. */
 	inline constexpr std::uint32_t RangeSlots(std::uint32_t a_ranges) { return a_ranges & kRangeChain ? std::max(a_ranges & kRangeChainCount, 1u) : 1u; }
-	/** @brief The most draws a view makes of it. A LOD skin that crosses levels in a main view also draws the cross-fade copy. */
+	/** @brief The most draws a view makes of it. A LOD skin that crosses levels also draws the cross-fade copy. */
 	inline constexpr std::uint32_t RangeDraws(std::uint32_t a_ranges)
 	{
 		return a_ranges & kRangeChain ? a_ranges & kRangeChainCount : a_ranges & kRangeLod ? 2u :
 		                                                                                     1u;
 	}
 
-	/** @brief Shared by every object that uses the same BSGraphics::TriShape. The buffers are the game's. */
+	/** @brief By BSGraphics::TriShape. The buffers are the game's. */
 	struct GeometryBuffers
 	{
 		ID3D11Buffer* vertexBuffer = nullptr;
 		ID3D11Buffer* indexBuffer = nullptr;
-		std::uint64_t vertexDesc = 0;  // BSGraphics::VertexDesc (stride, attribute offsets, flags)
+		std::uint64_t vertexDesc = 0;
 		std::uint32_t vertexStride = 0;
 		std::uint32_t vertexCount = 0;
 		std::uint32_t indexCount = 0;
@@ -141,39 +131,35 @@ namespace SceneRenderer
 		RenderGraph::BufferRef indexRef;
 		std::uint64_t vertexBytes = 0;
 		std::uint64_t indexBytes = 0;
-		std::uint64_t indexContents = 0;         // the index lease's contents: no other buffer's, even at the same address, kept over a move and new after a write. 0 without one
-		std::array<std::uint32_t, 2> lodEnds{};  // a skin's index counts at LOD levels 1 and 2. Level 3 draws them all
-		// For a ranged shape (object LOD), the next shown range's slot.
+		std::uint64_t indexContents = 0;         // the lease's contents: unique per buffer, kept over a move, new after a write, 0 without a lease
+		std::array<std::uint32_t, 2> lodEnds{};  // index counts at LOD levels 1 and 2. Level 3 draws them all
+		// The next shown range's slot (object LOD).
 		std::uint32_t nextRange = kNoNextRange;
 	};
 
-	/** @brief Light Limit Fix's room index, the record's word 0. -1 until a join takes it. */
+	/** @brief Light Limit Fix's room index, or -1. */
 	struct ObjectAncestorValue
 	{
 		std::int32_t value = -1;
 	};
 
-	/**
-	 * @brief Community Shaders' permutation buffer (b4) as BeginTechnique and the SetupGeometry hooks leave it.
-	 * Per-object bits go on top of extraShaderDescriptor.
-	 */
+	/** @brief The permutation buffer (b4) as BeginTechnique and the SetupGeometry hooks leave it, without the per-object bits. */
 	struct PipelinePermutation
 	{
-		std::uint32_t vertexShaderDescriptor = 0;  // descriptor BeginTechnique receives
-		std::uint32_t pixelShaderDescriptor = 0;   // received pixel descriptor bits the shader lookup dropped
+		std::uint32_t vertexShaderDescriptor = 0;  // as BeginTechnique receives it
+		std::uint32_t pixelShaderDescriptor = 0;   // the bits the shader lookup dropped
 		std::uint32_t extraShaderDescriptor = 0;
 		std::uint32_t extraFeatureDescriptor = 0;
 	};
 
 	struct PipelineKey
 	{
-		std::uint32_t vertexDescriptor = 0;  // after State::ModifyShaderLookup, as the native draw uses
+		std::uint32_t vertexDescriptor = 0;  // after State::ModifyShaderLookup
 		std::uint32_t pixelDescriptor = 0;
 		std::uint32_t rasterFlags = 0;     // PipelineRasterFlags
-		std::uint32_t passDescriptor = 0;  // raw technique the Setup* functions read (selects the per-frame constants)
-		std::uint64_t vertexLayout = 0;    // geometry's BSGraphics::VertexDesc without the stride (VertexInput.h)
-		// The permutation block's runtime descriptors (PipelinePermutation's first two words). They follow from the pass and pixel
-		// descriptors, and the pulled stages are compiled for them (ShaderPrograms::ProgramDescriptorsOf).
+		std::uint32_t passDescriptor = 0;  // the raw technique the Setup* functions read
+		std::uint64_t vertexLayout = 0;    // BSGraphics::VertexDesc without the stride
+		// PipelinePermutation's first two words. The pulled stages are compiled for them (ShaderPrograms::ProgramDescriptorsOf).
 		std::uint32_t runtimeVertex = 0;
 		std::uint32_t runtimePixel = 0;
 
@@ -181,22 +167,22 @@ namespace SceneRenderer
 	};
 	static_assert(std::has_unique_object_representations_v<PipelineKey>);
 
-	/** @brief A separate key space, because a caster's Utility technique does not follow its Lighting descriptors. */
+	/** @brief A key space of its own: a caster's Utility technique does not follow its Lighting descriptors. */
 	struct ShadowPipelineKey
 	{
-		std::uint32_t technique = 0;     // Utility technique, mode bits included
+		std::uint32_t technique = 0;     // mode bits included
 		std::uint32_t rasterFlags = 0;   // kRasterTwoSided
-		std::uint64_t vertexLayout = 0;  // as PipelineKey::vertexLayout
-		std::uint32_t viewState = 0;     // the view's rasterizer state id; 0 for a caster's base key (a key slot)
-		std::uint32_t reserved = 0;      // hashed as bytes: no padding
+		std::uint64_t vertexLayout = 0;
+		std::uint32_t viewState = 0;  // the view's rasterizer state id, 0 for a caster's base key
+		std::uint32_t reserved = 0;   // hashed as bytes: no padding
 
 		bool operator==(const ShadowPipelineKey&) const = default;
 	};
 	static_assert(std::has_unique_object_representations_v<ShadowPipelineKey>);
 
 	/**
-	 * @brief Reduces a shadow Utility technique to the bits its depth-only output depends on, so more casters share a pipeline.
-	 * Must match package/Shaders/Utility.hlsl. Occlusion map techniques are kept whole.
+	 * @brief Keeps the bits a depth-only output depends on, so more casters share a pipeline. Must match package/Shaders/Utility.hlsl.
+	 * Occlusion map techniques stay whole.
 	 */
 	inline std::uint32_t CanonicalShadowTechnique(std::uint32_t a_technique)
 	{
@@ -219,12 +205,12 @@ namespace SceneRenderer
 	}
 
 	/**
-	 * @brief A bit of a caster's shadow technique, set where a view that draws its casters unculled (Extensions::CasterCulling) still
-	 * culls this one. Only a key slot's technique carries it, never a pipeline's. It is Utility's fog of war bit, which no caster has.
+	 * @brief A caster that views without culling (Extensions::CasterCulling) still cull. Only in a key slot's technique, never a pipeline's.
+	 * It is Utility's fog of war bit, which no caster has.
 	 */
 	inline constexpr std::uint32_t kShadowKeepsCulling = 1u << 28;
 
-	/** @brief A map hash over a key's bytes, for keys without padding. */
+	/** @brief Hashes a key's bytes, so the key must have no padding. */
 	template <class Key>
 	struct BytesHash
 	{
@@ -239,13 +225,12 @@ namespace SceneRenderer
 	using ShadowPipelineKeyHash = BytesHash<ShadowPipelineKey>;
 
 	/**
-	 * @brief What a geometry slot is found by: the engine's TriShape and its buffers. The address alone is not enough. The scene holds the
-	 * buffers it draws, but not the TriShape, so a TriShape swapped out by a plugin can be freed while an object still draws its
-	 * buffers, and another shape's TriShape can then be made at its address.
+	 * @brief The buffers belong in the key because the scene holds them but not the TriShape: one that a plugin swaps out can be freed while
+	 * an object still draws its buffers, and another shape's TriShape made at its address.
 	 */
 	struct GeometryKey
 	{
-		const void* shape = nullptr;  // a TriShape, or the key of a range, a second index list or a palette
+		const void* shape = nullptr;  // or the key of a range, a second index list or a palette
 		const void* vertexBuffer = nullptr;
 		const void* indexBuffer = nullptr;
 		bool operator==(const GeometryKey&) const = default;
@@ -256,10 +241,8 @@ namespace SceneRenderer
 	using PipelineKeyHash = BytesHash<PipelineKey>;
 
 	/**
-	 * @brief Fixed-function state of a pipeline, packed.
-	 *
-	 * An opaque object sets at most bit 0. Decal, terrain and forward keys carry indices of the engine's state objects,
-	 * which DrawPipelines reads back from the engine's tables (EngineStates.h) rather than re-deriving them.
+	 * @brief Decal, terrain and forward keys carry indices of the engine's state objects, which DrawPipelines reads back from the engine's
+	 * tables (EngineStates.h).
 	 *
 	 * A key is hashed and written to the pack's manifest as words, so its bits have fixed places. Some mean different things by key
 	 * family, and the Raster* functions below read those by the family:
@@ -270,49 +253,45 @@ namespace SceneRenderer
 	 *       claimant
 	 * 30    kRasterWireframe        kRasterWireframe         kRasterRefractionFalloff
 	 * 31    kRasterLines            kRasterLines             kRasterRefractionClamp
+	 *
+	 * RasterStateBits leaves out the bits that are no engine state index: the nudge, the shader families, wireframe and lines.
 	 */
 	enum PipelineRasterFlags : std::uint32_t
 	{
 		kRasterTwoSided = 1u << 0,
 		kRasterDecalGroupShift = 1,  // 2 bits: ObjectDecalGroup
-		// Moves the decal toward the eye and draws its depth bias. Not an engine state index, so RasterStateBits leaves it out.
+		// Moves the decal toward the eye and draws its depth bias.
 		kRasterDecalNudge = 1u << 3,
-		// 4 bits of rasterStateDepthBiasMode. Only a kRasterDecalNudge key draws the bias.
+		// 4 bits: rasterStateDepthBiasMode, for a kRasterDecalNudge key.
 		kRasterDepthBiasShift = 4,
 		kRasterBlendModeShift = 8,  // 3 bits: alphaBlendMode (0-6)
 		kRasterAlphaToCoverage = 1u << 11,
 		kRasterWriteModeShift = 12,  // 4 bits: alphaBlendWriteMode (0-12)
 		kRasterBlendExtra = 1u << 16,
-		// An Effect shader key. Not an engine state index, so RasterStateBits leaves it out.
 		kRasterEffect = 1u << 17,
-		// A Water shader key (ProgramFamily::Water). Not an engine state index, so RasterStateBits leaves it out.
 		kRasterWater = 1u << 18,
-		// A particle shader key (ProgramFamily::ParticleShader). Not an engine state index, so RasterStateBits leaves it out.
 		kRasterParticleShader = 1u << 19,
-		// An Effect or particle shader key whose alpha Linear Lighting decodes (State::ExtraShaderDescriptors::SourceAlphaBlend). The
-		// blend mode cannot tell it: several blend functions share one. Not an engine state index, so RasterStateBits leaves it out.
+		// Linear Lighting decodes its alpha (State::ExtraShaderDescriptors::SourceAlphaBlend). Several blend functions share a blend mode,
+		// so the mode cannot tell it.
 		kRasterSourceAlphaBlend = 1u << 20,
-		// On Lighting keys: hair whose normal map also holds the flow (State::ExtraShaderDescriptors::HairNormalFlow). Nothing reads it. It
-		// only keeps the two kinds of hair's keys apart.
+		// The hair's normal map also holds the flow (State::ExtraShaderDescriptors::HairNormalFlow). It only keeps the keys apart.
 		kRasterHairNormalFlow = kRasterSourceAlphaBlend,
-		// Three bits.
+		// 3 bits.
 		kRasterLightingSpareShift = 21,
-		// Group 1 blends with depth LESS_EQUAL and writes. Group 2 does not blend and tests EQUAL. No depth bias.
+		// 2 bits. Group 1 blends with depth LESS_EQUAL and writes. Group 2 does not blend and tests EQUAL.
 		kRasterTerrainGroupShift = 24,
 		// Drawn after the deferred composite onto the main target and the TAA mask, with the engine's blend and write modes.
 		kRasterForward = 1u << 26,
 		kRasterForwardDepthTest = 1u << 27,
 		kRasterForwardDepthWrite = 1u << 28,
-		// Always with kRasterForward. Draws Utility RENDER_NORMAL into the refraction normals instead of its Lighting pipeline.
+		// Always with kRasterForward. Draws Utility RENDER_NORMAL into the refraction normals.
 		kRasterRefraction = 1u << 29,
 		kRasterRefractionFalloff = 1u << 30,
 		kRasterRefractionClamp = 1u << 31,
-		// On a key without kRasterRefraction: the triangles' edges alone. Not an engine state index, so RasterStateBits
-		// leaves it out.
+		// The triangles' edges alone.
 		kRasterWireframe = kRasterRefractionFalloff,
-		// Likewise: the index list holds lines, not triangles.
+		// The index list holds lines.
 		kRasterLines = kRasterRefractionClamp,
-		// The same for a key with kRasterRefraction.
 		kRasterRefractionLines = kRasterSourceAlphaBlend,
 	};
 	inline constexpr std::uint32_t kRasterLightingSpareMask = 7u << kRasterLightingSpareShift;
@@ -351,9 +330,9 @@ namespace SceneRenderer
 
 	inline constexpr bool RasterForward(std::uint32_t a_flags) { return (a_flags & kRasterForward) != 0; }
 	inline constexpr bool RasterRefraction(std::uint32_t a_flags) { return (a_flags & kRasterRefraction) != 0; }
-	/** @brief The write mode of a block-out host's forward key: every target, as an opaque draw. The blended keys have another. */
+	/** @brief Every target, as an opaque draw. The blended keys have another mode. */
 	inline constexpr std::uint32_t kBlockOutHostWriteMode = 1;
-	/** @brief An opaque forward key: the host of a membrane with a block-out texture, drawn after the texture's holes and before the blended draws. */
+	/** @brief The host of a membrane with a block-out texture, drawn after the texture's holes and before the blended draws. */
 	inline constexpr bool RasterBlockOutHost(std::uint32_t a_flags)
 	{
 		return RasterForward(a_flags) && !RasterRefraction(a_flags) && RasterWriteMode(a_flags) == kBlockOutHostWriteMode;
@@ -370,48 +349,42 @@ namespace SceneRenderer
 		       (a_depthTest ? kRasterForwardDepthTest : 0u) | (a_depthWrite ? kRasterForwardDepthWrite : 0u);
 	}
 
-	/** @brief Per-object PerGeometry pixel constants. Components the engine does not write for this object hold kUnwrittenBits. */
+	/** @brief PerGeometry pixel constants. Components the engine does not write for the object hold kUnwrittenBits. */
 	struct ObjectShading
 	{
-		float materialData[4];  // MaterialData: envmap LOD fade, specular LOD fade, alpha
-		float emitColor[3];     // EmitColor: emissive colour * emissive multiplier
-		float ssrSpecular;      // SSRParams.w: specular LOD fade (0 when the pass disables it)
+		float materialData[4];  // envmap LOD fade, specular LOD fade, alpha
+		float emitColor[3];     // emissive colour * emissive multiplier
+		float ssrSpecular;      // SSRParams.w: specular LOD fade, 0 when the pass disables it
 	};
 	static_assert(sizeof(ObjectShading) == 32);
 
-	/**
-	 * @brief The occlusion maps DCLF draws from its tables instead of the engine's scene list cull: Skylighting's sky map and the
-	 * precipitation mask. Both are views of the precipitation accumulator (render mode 0x1C).
-	 */
+	/** @brief Skylighting's sky map and the precipitation mask, both views of the precipitation accumulator (render mode 0x1C). */
 	inline constexpr std::uint32_t kOcclusionViews = 2;
 	inline constexpr std::uint32_t kOcclusionSky = 0;
 	inline constexpr std::uint32_t kOcclusionPrecipitation = 1;
 
-	/**
-	 * @brief GPU fade state for a fade root, mirroring BSFadeNode's own fields (offsets below). FadeStateCS runs the node's OnVisible
-	 * for the main camera. The C++ port is Features/Fades/FadeUpdate.h.
-	 */
+	/** @brief BSFadeNode's own fields. FadeStateCS runs the node's OnVisible for the main camera. The C++ port is FadeUpdate.h. */
 	struct FadeNodeState
 	{
 		std::uint32_t flags = 0;       // +0xF4, only kFadeFlag* (bits 14, 15, 27)
 		float currentFade = 1.0f;      // +0x130
 		float snapRadius = 0.0f;       // +0x134: the bound radius at the placement snap (AE 105493)
 		std::int32_t lastVisible = 0;  // +0x13C: the fade frame counter it was last in view
-		float amountFade = 1.0f;       // +0x140: the last fadeAmount-driven fade
-		float metric = 0.0f;           // +0x144: the LOD metric (GetRenderPasses' LOD fades)
+		float amountFade = 1.0f;       // +0x140: the last fade driven by fadeAmount
+		float metric = 0.0f;           // +0x144: the LOD metric
 		float previousMetric = 0.0f;   // +0x148
 		float blend = 0.0f;            // +0x14C: the LOD cross-fade
-		std::uint32_t levels = 0;      // +0x152 (levels: current, previous) | +0x153 (LOD type, transition) << 8
-		std::uint32_t generation = 0;  // the static row's it was seeded from
-		std::uint32_t verdict = 0;     // kFadeVerdict*: what its last update saw and decided
+		std::uint32_t levels = 0;      // +0x152 (current and previous level) | +0x153 (LOD type, transition) << 8
+		std::uint32_t generation = 0;  // of the static row it was seeded from
+		std::uint32_t verdict = 0;     // kFadeVerdict* of its last update
 		std::uint32_t frame = 0;       // the scene frame of its last update
 	};
 	static_assert(sizeof(FadeNodeState) == 48);
-	inline constexpr std::uint32_t kFadeFlagFadedIn = 1u << 14;      // the fade's target: faded in
+	inline constexpr std::uint32_t kFadeFlagFadedIn = 1u << 14;      // fading in
 	inline constexpr std::uint32_t kFadeFlagSettled = 1u << 15;      // OnVisible skips the update while fully faded in
-	inline constexpr std::uint32_t kFadeFlagLodInUpdate = 1u << 27;  // the fade update runs the LOD step first
+	inline constexpr std::uint32_t kFadeFlagLodInUpdate = 1u << 27;  // the update runs the LOD step first
 	inline constexpr std::uint32_t kFadeFlagMask = kFadeFlagFadedIn | kFadeFlagSettled | kFadeFlagLodInUpdate;
-	// The node's byte +0x153 (FadeNodeState::levels bits 8-15): its LOD type, and where the cross-fade between two LOD levels stands.
+	// +0x153 (FadeNodeState::levels bits 8-15): the LOD type, and where the cross-fade between two levels stands.
 	inline constexpr std::uint32_t kFadeLodTypeMask = 0xFu;
 	inline constexpr std::uint32_t kFadeTransitionMask = 0x70u;
 	inline constexpr std::uint32_t kFadeTransitionDownNext = 0x00u;  // to a lower level, from the next step on
@@ -421,28 +394,25 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kFadeTransitionUpNext = 0x40u;     // to a higher level, from the next step on
 	inline constexpr std::uint32_t kFadeTransitionMoved = 0x80u;      // the last step began or ended a cross-fade
 	inline constexpr std::uint32_t kFadeVerdictInView = 1u << 0;      // the bound was in the frustum
-	inline constexpr std::uint32_t kFadeVerdictAboveLimit = 1u << 1;  // a tree above the height limit: no update
+	inline constexpr std::uint32_t kFadeVerdictAboveLimit = 1u << 1;  // a tree above the height limit
 	inline constexpr std::uint32_t kFadeVerdictServiced = 1u << 2;    // OnVisible ran
-	inline constexpr std::uint32_t kFadeVerdictDrawn = 1u << 3;       // OnVisible went on into the children
-	inline constexpr std::uint32_t kFadeVerdictAnimated = 1u << 4;    // the animation job's update ran first (FadeFrame anim*)
+	inline constexpr std::uint32_t kFadeVerdictDrawn = 1u << 3;       // it went on into the children
+	inline constexpr std::uint32_t kFadeVerdictAnimated = 1u << 4;    // the animation job's update ran first
 
 	struct FadeRootStatic
 	{
-		FadeNodeState initial;         // the node as listed
-		float radius = 0.0f;           // +0xF0 at the seed, for lodScale. The root test reads FadeRootBound instead.
+		FadeNodeState initial;
+		float radius = 0.0f;           // +0xF0 at the seed, for lodScale. The root test reads FadeRootBound
 		float fadeAmount = 1.0f;       // NiAVObject +0x100
 		float nearDistance = 0.0f;     // +0x128
 		float farDistance = 0.0f;      // +0x12C
-		std::uint32_t object = ~0u;    // one member's object slot. Marks the row listed; the census names it.
+		std::uint32_t object = ~0u;    // a member's object slot, set for a listed row
 		std::uint32_t bits = 0;        // kFadeRoot*, and +0x109 in bits 8-15
-		float lodScale = 1.0f;         // the LOD step's distance scale: powf(e44, logf(+0xF0 / e40) * e54) with +0x109 bit 1
-		std::uint32_t generation = 0;  // new for every listing (and every input refresh): the state row is seeded again
+		float lodScale = 1.0f;         // powf(e44, logf(+0xF0 / e40) * e54) with +0x109 bit 1
+		std::uint32_t generation = 0;  // new for every listing and input refresh, so the state row is seeded again
 	};
 	static_assert(sizeof(FadeRootStatic) == 80);
-	/**
-	 * @brief A root node's world bound, sampled every frame by the "fade-root-bounds" pool. The root test and the fade distance
-	 * read it, as BSFadeNode::OnVisible reads the node's own bound. The row counts only when its generation is the root row's.
-	 */
+	/** @brief The node's world bound, sampled every frame, as BSFadeNode::OnVisible reads it. Valid only with the root row's generation. */
 	struct FadeRootBound
 	{
 		float centre[3] = {};
@@ -457,32 +427,31 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kFadeRootTree = 2;                   // BSTreeNode's: the height test, BSLeafAnimNode's, the LOD fix-up
 	inline constexpr std::uint32_t kFadeRootOther = 3;                  // another class's: not serviced
 	inline constexpr std::uint32_t kFadeRootBitsShift = 8;              // +0x109
-	inline constexpr std::uint32_t kFadeRootTreeLod = 1u << 16;         // a tree whose LOD switch selects past child 0 (+0x180's +0x12C)
-	inline constexpr std::uint32_t kFadeRootTreeThresholds = 1u << 17;  // a BSTreeNode: a type-4 node takes the tree LOD thresholds
-	// Flags BSCullingProcess::Process1 (AE 76553) reads before OnVisible. kAlwaysDraw and kPreProcessedNode skip the bound tests.
+	inline constexpr std::uint32_t kFadeRootTreeLod = 1u << 16;         // its LOD switch selects past child 0 (+0x180's +0x12C)
+	inline constexpr std::uint32_t kFadeRootTreeThresholds = 1u << 17;  // a type-4 BSTreeNode takes the tree LOD thresholds
+	// BSCullingProcess::Process1 (AE 76553) reads them before OnVisible. The first two skip the bound tests.
 	inline constexpr std::uint32_t kFadeRootAlwaysDraw = 1u << 20;
 	inline constexpr std::uint32_t kFadeRootPreprocessed = 1u << 21;
 	inline constexpr std::uint32_t kFadeRootPreprocessHidden = 1u << 22;
-	// A root whose every part DCLF draws (EntryOwnership). FadeStateCS alone owns its state, and the fade write-back gives the
-	// node the GPU's result.
+	// DCLF draws its every part (EntryOwnership). FadeStateCS alone owns its state, and the write-back gives the node the GPU's result.
 	inline constexpr std::uint32_t kFadeRootEntryOwned = 1u << 19;
-	// Its members are under a node the world map hides (kObjectMapHidden). The main view doesn't visit it while FadeFrame::mapHides is 1.
+	// Under a node the world map hides. The main view skips it while FadeFrame::mapHides is 1.
 	inline constexpr std::uint32_t kFadeRootMapHiddenShift = 18;
 	inline constexpr std::uint32_t kFadeRootMapHidden = 1u << kFadeRootMapHiddenShift;
 	inline constexpr std::uint32_t kNoFadeRoot = ~0u;
-	// Which of the slot's two seed rows holds the current generation. Toggling it keeps a new seed off the row the installed tables still read.
+	// Which of the slot's two seed rows is current, so a new seed stays off the row the installed tables still read.
 	inline constexpr std::uint32_t kFadeRootSeedOdd = 1u << 23;
-	// A LOD type (+0x153 & 0xF) stored after the seed was read, such as the one a disable with a fade sets. It replaces the state's.
+	// A LOD type (+0x153 & 0xF) stored after the seed was read, as by a disable with a fade. It replaces the state's.
 	inline constexpr std::uint32_t kFadeRootTypeShift = 24;
 	inline constexpr std::uint32_t kFadeRootTypeMask = 0xFu << kFadeRootTypeShift;
 	inline constexpr std::uint32_t kFadeRootTyped = 1u << 28;
-	// Bits from the node's seed, and bits from the coordinator's row.
+	// From the node's seed, and from the coordinator's row.
 	inline constexpr std::uint32_t kFadeRootNodeBits = kFadeRootPlanMask | (0xFFu << kFadeRootBitsShift) | kFadeRootTreeThresholds | kFadeRootAlwaysDraw |
 	                                                   kFadeRootPreprocessed | kFadeRootPreprocessHidden;
 	inline constexpr std::uint32_t kFadeRootCoordinatorBits = kFadeRootTreeLod | kFadeRootMapHidden | kFadeRootEntryOwned | kFadeRootSeedOdd |
 	                                                          kFadeRootTypeMask | kFadeRootTyped;
 	inline constexpr std::size_t FadeSeedRow(std::uint32_t a_slot, std::uint32_t a_bits) { return 2ull * a_slot + ((a_bits & kFadeRootSeedOdd) ? 1u : 0u); }
-	/** @brief False while no seed of the row's generation is there. Must match FadeStateCS.hlsl's MergeSeed. */
+	/** @brief False without a seed of the row's generation. Must match FadeStateCS.hlsl's MergeSeed. */
 	inline bool MergeFadeSeed(const FadeRootStatic& a_root, const FadeRootStatic* a_seeds, std::size_t a_seedCount, std::uint32_t a_slot, FadeRootStatic& a_out)
 	{
 		const std::size_t at = FadeSeedRow(a_slot, a_root.bits);
@@ -499,8 +468,8 @@ namespace SceneRenderer
 	}
 
 	/**
-	 * @brief The state of a root without a seed. A row at fade 1 with neither the faded-in nor the settled flag is a node no fade update
-	 * has reached, and reads as faded out. Must match BuildDrawsCS.hlsl's SeedState.
+	 * @brief A row at fade 1 with neither flag is a node no fade update has reached, and reads as faded out. Must match BuildDrawsCS.hlsl's
+	 * SeedState.
 	 */
 	inline FadeNodeState UnseededFadeState(const FadeRootStatic& a_root)
 	{
@@ -510,14 +479,14 @@ namespace SceneRenderer
 		return state;
 	}
 
-	/** @brief The main camera and the engine's fade globals, by their Address Library ids. */
+	/** @brief The main camera, and the engine's fade globals by their Address Library ids. */
 	struct FadeFrame
 	{
 		float eye[3]{};                 // the main camera's world position
-		float lodAdjust = 0.0f;         // its +0x184; 0: no camera this frame, nothing is updated
+		float lodAdjust = 0.0f;         // its +0x184. 0 without a camera, which updates nothing
 		std::int32_t counter = 0;       // the fade frame counter (AE 390886)
 		float deltaTime = 0.0f;         // AE 390954
-		std::uint32_t fadesOn = 0;      // AE 390866: OnVisible updates fades
+		std::uint32_t fadesOn = 0;      // OnVisible updates fades (AE 390866)
 		std::uint32_t lodUpdates = 0;   // AE 390865
 		float fadeInTime = 0.0f;        // AE 390877
 		float fadeOutTime = 0.0f;       // AE 390878
@@ -530,7 +499,7 @@ namespace SceneRenderer
 		float metricScale = 0.0f;       // AE 252903
 		float defaultScale = 0.0f;      // AE 470010
 		float metricOverride = 0.0f;    // AE 414551
-		std::uint32_t overridden = 0;   // kFadeSpecialA differs from kFadeSpecialB (also selects OnVisible's type-6 branch when clear)
+		std::uint32_t overridden = 0;   // kFadeSpecialA differs from kFadeSpecialB. When clear it also selects OnVisible's type-6 branch
 		float lodFar = 0.0f;            // AE 414546
 		float lodNear = 0.0f;           // AE 414553
 		float treeLodFar = 0.0f;        // AE 414547
@@ -542,23 +511,22 @@ namespace SceneRenderer
 		float snapRadiusLimit = 0.0f;   // AE 470092
 		float treeHeightBase = 0.0f;    // BSTreeNode::OnVisible's height test: AE 414568
 		float treeHeightLimit = 0.0f;   // AE 390927, +infinity while the test is off
-		// The game updates this render stands for, 1 at least. The counter rises once in each, so a root the last render drew was last
-		// visible this many counts ago.
+		// The game updates this render stands for, at least 1. The counter rises once in each.
 		std::uint32_t updates = 1;
 		float divisors[16]{};  // AE 390867, per LOD type
-		// Per-frame values, since the invocation is prepared ahead of the commit. outSlot is the published states this render writes
-		// (FrameView::RenderSerial's parity). carryIndex is the SRV of the states FadeStateCS last published while the step states
-		// are a version it has not stepped (a growth's, undefined), so roots keep their state across it. 0 for none.
+		// Per frame, since the invocation is prepared ahead of the commit. outSlot is the published states this render writes
+		// (FrameView::RenderSerial's parity). carryIndex is the SRV of the last published states while the step states are a version
+		// FadeStateCS has not stepped, as after a growth, else 0.
 		std::uint32_t rootCount = 0, sceneFrame = 0, outSlot = 0, carryIndex = 0;
-		// Inputs for the animation job's fade update (AE 19384) on a root its last cull missed.
+		// For the animation job's fade update (AE 19384) on a root its last cull missed.
 		float animEye[3]{};
 		float animLodAdjust = 0.0f;
 		std::int32_t animCounter = 0;
 		float animDeltaTime = 0.0f;
-		float animStepMax = 0.0f;    // stepMax for one update: the job's updates step one at a time
-		std::uint32_t mapHides = 0;  // 1 while the world map hides the world (FrameView::MapHidesWorld)
+		float animStepMax = 0.0f;    // for one update, since the job steps one at a time
+		std::uint32_t mapHides = 0;  // FrameView::MapHidesWorld
 	};
-	// Per root, the scene frame of the batch that updated it and how many updates it made. The job can update a node more than once between culls.
+	// Per root, the scene frame of the batch that updated it and how many times. The job can update a node more than once between culls.
 	inline constexpr std::uint32_t kFadeAnimatedCountBits = 4;
 	inline constexpr std::uint32_t kFadeAnimatedCountMask = (1u << kFadeAnimatedCountBits) - 1;
 	inline constexpr std::uint32_t FadeAnimatedWord(std::uint32_t a_frame, std::uint32_t a_count)
@@ -568,27 +536,26 @@ namespace SceneRenderer
 	static_assert(sizeof(FadeFrame) == 240);
 
 	/**
-	 * @brief One indirect draw in the command signature's argument order. BasicRHI packs arguments like D3D12, 4-byte aligned.
+	 * @brief One indirect draw in the command signature's argument order, 4-byte aligned as BasicRHI packs arguments.
 	 *
-	 * Rows and blocks are device addresses, while the vertex buffer views hold refs because only vertex stages read them.
-	 * No DCLF pipeline has input assembly. The vertex stages pull attributes through the views, and no draw reads their sizes.
+	 * Rows and blocks are device addresses. The vertex buffers are view refs, since only vertex stages read them: no DCLF pipeline has input
+	 * assembly, and no draw reads the views' sizes.
 	 */
 #pragma pack(push, 4)
 	struct DrawSequence
 	{
-		std::uint32_t pipelineIndex;  // a template's pipeline table index; BuildDraws writes 0
-		// The next 24 words are one Constant indirect argument, the per-draw push data. Keep them together and in order.
-		// DCLFObjects.hlsli's DCLFPushData must match.
+		std::uint32_t pipelineIndex;  // a template's pipeline table index. BuildDraws writes 0
+		// The next 24 words are one Constant argument, the per-draw push data, in the order of DCLFObjects.hlsli's DCLFPushData.
 		std::uint64_t pipelineRowAddress;
 		std::uint64_t materialRowAddress;
 		std::uint32_t objectIndex;
-		RenderGraph::BufferRef vertexBufferRef;  // GeometryBuffers::vertexRef (null without the render graph)
-		std::uint32_t vertexBufferSize;          // written; no draw reads it
+		RenderGraph::BufferRef vertexBufferRef;  // null without the render graph
+		std::uint32_t vertexBufferSize;          // no draw reads it
 		std::uint32_t vertexStride;
 		RenderGraph::BufferRef streamBufferRef;  // slot 1: a face shape's positions, else the slot 0 view again
-		std::uint32_t streamBufferSize;          // written; no draw reads it
+		std::uint32_t streamBufferSize;          // no draw reads it
 		std::uint32_t streamStride;
-		std::uint32_t blockPad;            // 0: the block addresses after it start at an even push word (BasicRHI: pushed addresses 8-aligned)
+		std::uint32_t blockPad;            // 0. BasicRHI aligns pushed addresses to 8 bytes
 		std::uint64_t psTechniqueAddress;  // PS b0: pipeline row + kPipelineRowTechniquePS
 		std::uint64_t vsGeometryAddress;   // VS b2: pipeline row + kPipelineRowGeometryVS
 		std::uint64_t psGeometryAddress;   // PS b2: pipeline row + kPipelineRowGeometryPS

@@ -1,7 +1,5 @@
 #pragma once
 
-// The scene's records: engine values the scene work reads, captured by hooks or frame requests and carried into the coordinator's mirror.
-
 #include <ankerl/unordered_dense.h>
 
 #include <algorithm>
@@ -24,11 +22,11 @@ struct ID3D11Buffer;
 namespace SceneRenderer::SceneCapture
 {
 	/**
-	 * @brief Engine scene values as the scene work reads them. The scene work reads no engine memory. The hook that changed a value
-	 * captures it on the writer's thread and the event applies it to the mirror in order. The mirror parity uses the same capture
-	 * functions, so a field differing with no event names a missed writer.
-	 * Only what holds still between writer events is a record. Per-frame values belong to FrameValues. Records hold no reference to a scene object: its
-	 * address is a key. They do hold the buffers and textures they name, a skin's mesh and the name, which the engine may let go of while a
+	 * @brief The engine values the scene work reads instead of engine memory. The hook that changed a value captures it on the writer's
+	 * thread, and the event applies it to the mirror in order. The mirror parity captures with the same functions, so a field that differs
+	 * without an event names a missed writer. Only what holds still between writer events is a record. FrameValues has the per-frame values.
+	 *
+	 * An object's address is only a key. Records do hold the buffers, textures, skin mesh and name, which the engine may let go of while a
 	 * frame still draws them.
 	 */
 
@@ -40,7 +38,7 @@ namespace SceneRenderer::SceneCapture
 			kRtti = 1u << 1,
 			kKind = 1u << 2,
 			kHidden = 1u << 3,
-			kFlags = 1u << 4,  // the still flag bits the scene work reads
+			kFlags = 1u << 4,  // the still bits
 			kUserData = 1u << 5,
 			kControllers = 1u << 6,
 			kBody = 1u << 7,  // a rigid body whose motion is not fixed
@@ -64,16 +62,16 @@ namespace SceneRenderer::SceneCapture
 			"body", "children", "switch", "fade near", "fade far", "fade +0x109", "fade type", "tree LOD switch", "name", "extra", "current fade", "LOD level",
 			"screen door", "fade amount", "decals" };
 
-		// Besides kHidden only a geometry's kMeshLOD (12) and kFixedBound (13), set by its loader, are recorded. Bits the culls and updates write each frame
-		// (14, 15, 22, 26, 27, and 11, 12, 20 on a fade root) are not.
+		// Besides kHidden only a geometry's kMeshLOD (12) and kFixedBound (13), which its loader sets. The culls and updates write bits 14, 15,
+		// 22, 26 and 27, and on a fade root 11, 12 and 20, every frame.
 		static constexpr std::uint32_t RecordFlags(std::uint16_t a_kind) { return (a_kind & kKindGeometry) ? (1u << 12) | (1u << 13) : 0u; }
 
 		const void* key = nullptr;
 		const void* parent = nullptr;
 		const void* rtti = nullptr;
-		std::uintptr_t onVisible = 0;  // the class's OnVisible (vtable slot 0x34), taken with rtti
+		std::uintptr_t onVisible = 0;  // vtable slot 0x34, taken with rtti
 		std::uint16_t kind = 0;
-		std::uint8_t gate = 0;  // the portal culls' node by its exact class: 0 for none, else 1 + ScenePublish::GateNode::Kind. Goes with kind.
+		std::uint8_t gate = 0;  // by exact class, taken with kind: 0 for none, else 1 + ScenePublish::GateNode::Kind
 		std::uint32_t flags = 0;
 		const void* userData = nullptr;
 		std::uint8_t formType = 0;
@@ -81,7 +79,7 @@ namespace SceneRenderer::SceneCapture
 		bool actor = false;
 		bool controllers = false;
 		bool body = false;
-		// Children by engine slot, null slots kept: what OnVisible visits, in order.
+		// By engine slot, null slots kept, in the order OnVisible visits them.
 		std::vector<const void*> children;
 		std::int32_t switchIndex = -1;
 		std::uint16_t switchFlags = 0;
@@ -89,35 +87,31 @@ namespace SceneRenderer::SceneCapture
 		const void* switchChild = nullptr;  // children[switchIndex]
 		// What OnVisible visits in the children's place, in the contribution's order.
 		std::vector<const void*> captured;
-		// bsx is -1 for none. facts holds a bit per Api::ReferenceFactId.
+		// -1 for none. facts has a bit per Api::ReferenceFactId.
 		std::int32_t bsx = -1;
 		bool emittance = false;
 		std::uint32_t facts = ~0u;
 		float currentFade = 1.0f;
-		// The fade bits of the flags (+0xF4: 14 faded in, 15 settled), taken and copied with currentFade. Not compared: the engine's
-		// culls write them on the nodes it updates itself.
+		// +0xF4 bits 14 (faded in) and 15 (settled), taken with currentFade. Not compared, since the engine's culls write them.
 		std::uint32_t fadeFlags = 0;
 		std::uint8_t fadeLevel = 0, fadeDoor = 0;
 		float fadeAmount = 1.0f;
 		float fadeNear = 0.0f, fadeFar = 0.0f;
 		std::uint8_t fade109 = 0, fadeType = 0;
 		const void* treeLodSwitch = nullptr;
-		// Held: the lanes read it after the object may have been renamed or freed.
+		// Held, since the object may be renamed or freed.
 		RE::BSFixedString name;
-		// Diagnostics, not compared.
 		std::uint32_t capturedFrame = 0, updatedFrame = 0, thread = 0;
 
-		// NextSequence at the capture's start. Not compared.
+		// Not compared: NextSequence at the capture's start, and in the mirror the newest number of a kHidden write after it.
 		std::uint64_t sequence = 0;
-		// The mirror's: the newest number of a write of kHidden after that capture. Not compared. The hidden sweep's reads are older or newer than it.
 		std::uint64_t hiddenSequence = 0;
 
 		std::uint32_t Differ(const NodeRecord& a_other) const;
-		/** @brief Copies a_fields of a_from into this record. */
 		void Assign(const NodeRecord& a_from, std::uint32_t a_fields);
 	};
 
-	// The integer extra datas features may have the geometry record keep (Api::InstallContext::DeclareGeometryExtra).
+	// See Api::InstallContext::DeclareGeometryExtra.
 	inline constexpr std::size_t kGeometryExtraSlots = 3;
 
 	struct GeometryRecord
@@ -144,59 +138,56 @@ namespace SceneRenderer::SceneCapture
 		const void* rendererData = nullptr;
 		ID3D11Buffer* vertexBuffer = nullptr;
 		ID3D11Buffer* indexBuffer = nullptr;
-		// Held before handing their addresses to the scene worker, because a dynamic shape can replace its renderer data while the worker
-		// still resolves the previous capture.
+		// A dynamic shape can replace its renderer data while the scene lane still resolves this capture.
 		std::array<winrt::com_ptr<ID3D11Buffer>, 2> buffersHeld;
 		std::uint64_t vertexDesc = 0;
-		// The geometry's own VertexDesc (+0x148). A skinned shape's renderer data is another TriShape or none.
+		// +0x148. A skinned shape's renderer data is another TriShape, or none.
 		std::uint64_t shapeVertexDesc = 0;
 		std::uint32_t vertexCount = 0, triangleCount = 0;  // for a line list, its lines
-		// Where the first two levels of a shape with its own levels end, in triangles, for each index list (LevelGeometryType).
+		// For each index list, the triangles where its first two levels end (LevelGeometryType).
 		std::array<std::array<std::uint32_t, 2>, 2> levelEnds{};
 		const void* skin = nullptr;
 		const void* skinRtti = nullptr;
 		const void* skinPartition = nullptr;
 		const void* skinData = nullptr;
 		std::uint32_t boneCount = 0;
-		std::shared_ptr<const SkinMesh> mesh;  // skinPartition's, one for every geometry on it
-		std::vector<std::uint8_t> shown;       // a dismember skin's partitions' visible
-		// A skinned decal: it draws its own renderer data with its target's skin, so it has no mesh and no shown flags (kType).
+		std::shared_ptr<const SkinMesh> mesh;  // shared by every geometry on the skinPartition
+		std::vector<std::uint8_t> shown;       // a dismember skin's visible partitions
+		// A skinned decal draws its own renderer data with its target's skin, so it has no mesh and no shown flags.
 		bool ownBuffers = false;
 		const void* property = nullptr;
 		const void* alpha = nullptr;
 		const void* layerProperty = nullptr;
-		const void* altIndexList = nullptr;  // its first qword is the buffer, the layer's slot key
+		const void* altIndexList = nullptr;  // its first qword is the buffer. The layer's slot key
 		ID3D11Buffer* altIndexBuffer = nullptr;
 		winrt::com_ptr<ID3D11Buffer> altIndexHeld;
 		std::uint32_t altPrimCount = 0;
 		static constexpr std::int64_t kNoExtra = -1, kWrongExtra = -2;
-		std::array<std::int64_t, kGeometryExtraSlots> extraValues = { kNoExtra, kNoExtra, kNoExtra };  // by GeometryExtraId::index
+		std::array<std::int64_t, kGeometryExtraSlots> extraValues = { kNoExtra, kNoExtra, kNoExtra };
 		// materialProjection (16), materialParams (4), materialScale, normalDampener.
 		std::array<float, 22> multiParams{};
-		// Compared by triangles, since object LOD's rebuild moves run starts but not triangles.
+		// Compared by triangles, since object LOD's rebuild moves the runs' starts.
 		std::vector<Api::EntryRange> ranges;
-		std::shared_ptr<const Api::GeometryCopy> copy;  // the type's feature's, of the renderer data (kRenderer)
-		bool copyTaken = true;                          // false: a capture that skipped the copy, so copy is not compared
-		/** @brief A particle geometry's inputs to PaletteItemClassOf. */
+		std::shared_ptr<const Api::GeometryCopy> copy;  // made by the type's feature
+		bool copyTaken = true;                          // false when the capture skipped it, so it is not compared
 		struct Particles
 		{
 			bool system = false;  // NiParticleSystem or BSStripParticleSystem itself, not NiMeshParticleSystem
 			bool worldSpace = false;
 			bool data = false;
-			// Whether the geometry draws from a palette block: a particle system, or a type whose contribution gives it units.
+			// Draws from a palette block: a particle system, or a type whose contribution gives it units.
 			bool palette = false;
-			std::uint32_t capacity = 0;  // the block's units: a particle system's most particles (strip points, for strips), or the contribution's units
+			std::uint32_t capacity = 0;  // the block's units: a system's most particles or strip points, or the contribution's units
 			std::uint32_t subtextures = 0;
 			bool operator==(const Particles&) const = default;
 		};
 		Particles particles;
 
-		// NextSequence at the capture's start. Not compared.
 		std::uint64_t sequence = 0;
 
 		std::uint32_t Differ(const GeometryRecord& a_other) const;
 		void Assign(const GeometryRecord& a_from, std::uint32_t a_fields);
-		/** @brief The layer the engine draws: the additional property, if there are triangles for it: a skin's own, else an alt index buffer and count. */
+		/** @brief The additional property the engine draws, which needs triangles: a skin's own, or an alt index buffer and count. */
 		const void* Layer() const { return mesh || (altIndexBuffer && altPrimCount) ? layerProperty : nullptr; }
 	};
 
@@ -225,7 +216,7 @@ namespace SceneRenderer::SceneCapture
 		const void* key = nullptr;
 		const void* rtti = nullptr;
 		bool lighting = false;
-		// A material port's kind, 0 for none.
+		// Its kind, 0 for none.
 		std::uint8_t port = 0;
 		std::uint64_t flags = 0;
 		const void* material = nullptr;
@@ -234,7 +225,7 @@ namespace SceneRenderer::SceneCapture
 		std::uint16_t contributorBits = 0;
 		bool emptyOverlay = false;  // ShowsEmptyOverlay. Compared as material other
 		const void* diffuseView = nullptr;
-		// Held because a texture swap may free the view before the scene work binds it. Not compared.
+		// A texture swap may free the view before the scene work binds it.
 		winrt::com_ptr<ID3D11ShaderResourceView> diffuseHeld;
 		const void* fadeNode = nullptr;
 		const void* emissive = nullptr;
@@ -243,12 +234,10 @@ namespace SceneRenderer::SceneCapture
 		std::array<float, 8> projected{};  // a Lighting property's projected UV, or a material port's own values
 		std::array<float, 4> landBlend{};
 		bool shadowPasses = false;
-		bool effectData = false;  // a Lighting property has effect data, which adds a membrane pass (EffectDataShapes.h)
-		bool blockOut = false;    // that data has a block-out texture, whose holes the shape's own draw leaves (DeriveForward). Compared as effect data
+		bool effectData = false;  // adds a membrane pass (EffectDataShapes.h)
+		bool blockOut = false;    // its block-out texture's holes stay out of the shape's own draw (DeriveForward)
 
-		// NextSequence at the capture's start. Not compared.
 		std::uint64_t sequence = 0;
-		// Diagnostics, not compared.
 		std::uint32_t capturedFrame = 0, thread = 0, writtenFrame = 0;
 		std::uint8_t writer = 0;
 
@@ -274,29 +263,28 @@ namespace SceneRenderer::SceneCapture
 		const void* rtti = nullptr;
 		bool controllers = false;
 
-		// NextSequence at the capture's start. Not compared.
 		std::uint64_t sequence = 0;
 
 		std::uint32_t Differ(const AlphaRecord& a_other) const;
 		void Assign(const AlphaRecord& a_from, std::uint32_t a_fields);
 	};
 
-	/** @brief What one capture took: nodes, geometries and the properties they name, each object once. */
+	/** @brief What one capture took, each object once. */
 	struct Records
 	{
 		std::vector<NodeRecord> nodes;
 		std::vector<GeometryRecord> geometries;
 		std::vector<PropertyRecord> properties;
 		std::vector<AlphaRecord> alphas;
-		// An update numbered after this may have written after the capture read the object.
+		// Any update numbered after this may be newer than the capture.
 		std::uint64_t sequence = 0;
-		// An attach's capture holds every object it recorded, taken while the engine's attach holds them. The scene work's references
-		// come only from these, never from a key. Released with the batch on the main thread.
+		// Every object of an attach's capture is held, taken while the engine's attach holds it. The scene work's references come only from
+		// these, never from a key.
 		bool pinning = false;
 		std::vector<RE::NiPointer<RE::NiRefObject>> pins;
 	};
 
-	/** @brief A geometry's records, from the mirror or a live capture. Null where none. */
+	/** @brief A geometry's records from the mirror or a live capture. Null where none. */
 	struct LeafView
 	{
 		const NodeRecord* node = nullptr;
@@ -308,35 +296,31 @@ namespace SceneRenderer::SceneCapture
 		const NodeRecord* fadeNode = nullptr;
 		const NodeRecord* layerFadeNode = nullptr;
 		explicit operator bool() const { return node && geometry; }
-		/** @brief The fade node record of the leaf's property or layer. */
+		/** @brief Of the leaf's property or layer. */
 		const NodeRecord* FadeNodeOf(const PropertyRecord* a_property) const { return a_property == property ? fadeNode : a_property == layer ? layerFadeNode :
 		                                                                                                                                        nullptr; }
 		std::uint8_t Type() const { return geometry ? geometry->type : 0; }
 		bool Skinned() const { return geometry && geometry->skin; }
 		/**
-		 * @brief Whether the drawn mesh has vertex colours. The property's kVertexColors alone does not say so: a plugin can set it with a
-		 * mesh swap nobody reported, and a pipeline that loads colours is refused for a mesh without them.
+		 * @brief The property's kVertexColors alone does not say so: a plugin can set it with an unreported mesh swap, and a pipeline that loads
+		 * colours is refused for a mesh without them.
 		 */
 		bool VertexColors() const
 		{
 			if (!geometry)
 				return false;
 			const auto& g = *geometry;
-			constexpr std::uint32_t kColor = 1u << 5;  // BSGraphics::Vertex::VA_COLOR
+			constexpr std::uint32_t kColor = 1u << 5;  // VA_COLOR
 			return VertexLayoutAttributes(g.mesh ? g.mesh->VertexDesc() : g.vertexDesc) & kColor;
 		}
-		// NiAlphaProperty::GetAlphaBlending, GetAlphaTesting.
 		bool AlphaBlending() const { return alpha && (alpha->flags & 1u); }
 		bool AlphaTesting() const { return alpha && (alpha->flags & (1u << 9)); }
-		/** @brief The alpha's flags and threshold in one word, 0 without one. */
+		/** @brief The flags and threshold in one word, 0 without an alpha property. */
 		std::uint32_t AlphaState() const { return alpha ? (static_cast<std::uint32_t>(alpha->flags) << 8) | alpha->threshold : 0u; }
-		/** @brief a_property if a BSLightingShaderProperty, else null. */
 		static const PropertyRecord* Lighting(const PropertyRecord* a_property) { return a_property && a_property->lighting ? a_property : nullptr; }
-		/** @brief a_property if a material port's, else null. */
 		static const PropertyRecord* Port(const PropertyRecord* a_property) { return a_property && a_property->port ? a_property : nullptr; }
 	};
 
-	/** @brief A geometry's records captured live, and held while this lives. */
 	struct LiveLeaf
 	{
 		explicit LiveLeaf(const RE::BSGeometry& a_geometry);
@@ -346,35 +330,34 @@ namespace SceneRenderer::SceneCapture
 		LeafView view;
 	};
 
-	/** @brief A hook's values after the write, applied in push order to the mirror's record when one exists. */
+	/** @brief A hook's values after the write, applied to the mirror's record in push order. */
 	struct Update
 	{
 		std::uint32_t fields = 0;
-		// The dismember setter knows only the skin, so an update may name a geometry by its skin alone.
+		// An update may name a geometry by its skin, which is all the dismember setter knows.
 		std::variant<NodeRecord, PropertyRecord, AlphaRecord, GeometryRecord> record;
-		// A property or alpha swap carries the whole leaf, applied as a capture.
+		// A property or alpha swap carries the whole leaf.
 		std::shared_ptr<const Records> leaf;
-		// NextSequence after the write and before the values were read. An update numbered before a capture's start is in it.
+		// Taken after the write and before the values were read, so a capture that started later has this update in it.
 		std::uint64_t sequence = 0;
-		// A hidden store's site index, else ~0u.
 		std::uint32_t hiddenSite = ~0u;
-		// With kChildren, the child an attach put into childSlot of the node's list. Null when the record carries the whole list.
+		// With kChildren, the child an attach put into childSlot. Null when the record has the whole list.
 		const void* child = nullptr;
 		std::uint32_t childSlot = 0;
-		// A mesh another plugin released, a key. The update then has no fields and no record (MeshReleaseWatch).
+		// The key of a mesh another plugin released, with no fields or record (MeshReleaseWatch).
 		const void* releasedMesh = nullptr;
 	};
 
 	/**
-	 * @brief Orders captures and updates. A loader-thread capture can take milliseconds while another writer pushes first. The mirror
-	 * applies a capture, then the updates numbered after its start, and skips updates numbered before it.
+	 * @brief Orders captures and updates, since a loader thread's capture can take milliseconds while another writer pushes first. The mirror
+	 * applies a capture and then the updates numbered after its start, and skips earlier ones.
 	 */
 	std::uint64_t NextSequence();
 
 	/**
-	 * @brief Open from before a hook takes its numbers (a capture, a material's capture) until after it pushes its event, so
-	 * SequenceFloor stays at or below every number the hook takes. Nests on a thread. A body that reads engine memory goes through
-	 * HoldSequence: a hold that a caught fault leaves open keeps SequenceFloor down for good. A local is for a body that can't fault.
+	 * @brief Open from before a hook takes its numbers until after it pushes its event, which keeps SequenceFloor at or below them. Nests on
+	 * a thread. A body that reads engine memory goes through HoldSequence instead: a hold that a caught fault leaves open keeps the
+	 * floor down for good.
 	 */
 	class SequenceHold
 	{
@@ -386,24 +369,20 @@ namespace SceneRenderer::SceneCapture
 	};
 
 	/**
-	 * @brief Every capture or event numbered below it was pushed before this call: no SequenceHold open then held a lower number. A
-	 * reader that collects after the call has every such event, but for a detach that waits for its attach (SceneTracker::PushDetached):
-	 * it only takes out records older than its number, however late it comes. Any thread.
+	 * @brief Any thread. Every capture or event numbered below it was pushed before this call, except a detach that waits for its attach
+	 * (SceneTracker::PushDetached), which only takes out records older than its own number.
 	 */
 	std::uint64_t SequenceFloor();
-	/** @brief The lowest number a SequenceHold keeps open, 0 for none, and its thread's id. For reports only. */
+	/** @brief For reports: the lowest number held open, 0 for none, and its thread. */
 	struct OpenHold
 	{
 		std::uint64_t number = 0;
 		std::uint32_t thread = 0;
 	};
 	OpenHold LowestHold();
-	/**
-	 * @brief After an exception ended a held body and its hold is closed: an error line with a_what, a_object's name if it can be read, and
-	 * the thread. Only the outermost hold's, whose object the hook was for. a_object may be null or freed.
-	 */
+	/** @brief Logs the outermost body that an exception ended, once its hold is closed. a_object may be null or freed. */
 	void NoteAbandoned(const char* a_what, const RE::NiAVObject* a_object);
-	/** @brief a_body() inside a SequenceHold, which closes on every way out, a structured exception's too. The exception goes on. */
+	/** @brief Closes the hold on every way out, a structured exception's too. The exception goes on. */
 	template <class Body>
 	void HoldSequence(const char* a_what, const RE::NiAVObject* a_object, Body&& a_body)
 	{
@@ -411,29 +390,29 @@ namespace SceneRenderer::SceneCapture
 	}
 
 	NodeRecord CaptureNode(const RE::NiAVObject& a_object);
-	/** @brief Only a_fields of a node, for a hook's update. A fade field needs a BSFadeNode. */
+	/** @brief A fade field needs a BSFadeNode. */
 	NodeRecord CaptureNodeFields(const RE::NiAVObject& a_object, std::uint32_t a_fields);
 	GeometryRecord CaptureGeometry(const RE::BSGeometry& a_geometry, bool a_copy = true);
 	/**
-	 * @brief Whether a Lighting material's diffuse is the transparent texture RaceMenu gives an unused overlay layer. It compares the texture
-	 * set's path, since a loaded texture may have no name. A capture point.
+	 * @brief Whether the diffuse is the transparent texture RaceMenu gives an unused overlay layer. Compares the texture set's path, since a
+	 * loaded texture may have no name.
 	 */
 	bool ShowsEmptyOverlay(const RE::BSLightingShaderMaterialBase& a_material);
 	PropertyRecord CaptureProperty(const RE::BSShaderProperty& a_property);
 	/**
-	 * @brief The property's record with a_material as its material, which the caller keeps alive (MaterialPort::TakeMaterial). With
-	 * a_readMaterial false the material is recorded as a key and never read, for a material no reference was taken on.
+	 * @brief The caller keeps a_material alive (MaterialPort::TakeMaterial). Without a_readMaterial it is only a key, for a material no
+	 * reference was taken on.
 	 */
 	PropertyRecord CaptureProperty(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material, bool a_readMaterial = true);
 	/**
-	 * @brief An update of a_fields, for a hook's push. Another thread may swap the property's material and free the old one meanwhile, so
-	 * the material is read under a reference, and only for the fields that come from it. An update without them takes no lock.
+	 * @brief For a hook's push. Another thread may swap and free the property's material meanwhile, so the fields that come from it are read
+	 * under a reference. An update without them takes no lock.
 	 */
 	Update CapturePropertyFields(const RE::BSShaderProperty& a_property, std::uint32_t a_fields);
 	AlphaRecord CaptureAlpha(const RE::NiAlphaProperty& a_alpha);
 	/**
-	 * @brief What one capture has taken of the objects its leaves share: copies of a model share properties, and properties share materials.
-	 * Each is read, pinned and copied once. One thread, and inside one SequenceHold: the materials' captures are pushed at its end.
+	 * @brief The objects a capture's leaves share, each read, pinned and copied once. One thread, inside one SequenceHold: the materials'
+	 * captures are pushed at its end.
 	 */
 	class SharedLeaves
 	{
@@ -442,15 +421,13 @@ namespace SceneRenderer::SceneCapture
 		~SharedLeaves();
 		SharedLeaves(const SharedLeaves&) = delete;
 		SharedLeaves& operator=(const SharedLeaves&) = delete;
-		/** @brief Whether a_object, a property, an alpha property or a fade node, is new to this capture. */
 		bool First(const void* a_object) { return objects.Insert(a_object); }
-		/** @brief Whether this capture holds a reference on a_material, so it may be read. */
 		bool Holds(const void* a_material) const { return a_material && held.Contains(a_material); }
-		/** @brief Takes the caller's reference on a_material. */
+		/** @brief Takes over the caller's reference. */
 		void Hold(RE::BSShaderMaterial* a_material);
 
 	private:
-		/** @brief Most captures have a leaf or two, so the first keys need no allocation and are compared one by one. Only a larger set is hashed. */
+		/** @brief Most captures have a leaf or two, so the first keys need no allocation and no hash. */
 		class Keys
 		{
 		public:
@@ -466,50 +443,41 @@ namespace SceneRenderer::SceneCapture
 			}
 
 		private:
-			std::array<const void*, 16> listed;  // the first `count` are set
+			std::array<const void*, 16> listed;
 			std::size_t count = 0;
 			std::unique_ptr<ankerl::unordered_dense::set<const void*>> hashed;
 		};
 		Keys objects;
-		Keys held;  // one reference each
+		Keys held;
 	};
 	/**
-	 * @brief The geometry's records into a_out. With a_pins its properties are held there. With a_shared, an object an earlier leaf of the
-	 * same capture took is not taken again. Without a_copy the geometry's type copies nothing (an object LOD shape's is every vertex).
+	 * @brief a_pins holds the properties. a_shared skips objects an earlier leaf took. Without a_copy the type's feature copies nothing,
+	 * which for an object LOD shape is every vertex.
 	 */
 	void CaptureLeaf(const RE::BSGeometry& a_geometry, Records& a_out, std::vector<RE::NiPointer<RE::NiRefObject>>* a_pins = nullptr,
 		SharedLeaves* a_shared = nullptr, bool a_copy = true);
 
-	/**
-	 * @brief Main::WorldRootNode, null until there is one. Any thread. The engine makes it once, at its start (Main::InitSceneGraph), and lets it go with Main: a load or
-	 * a new game changes what is under it.
-	 */
+	/** @brief Main::WorldRootNode, which lives from the engine's start to its end. Null before. Any thread. */
 	const RE::NiAVObject* WorldRoot();
-	/** @brief Whether a_object reaches Main::WorldRootNode by its parent chain, or its top is in a portal graph's always-render list. */
+	/** @brief Under Main::WorldRootNode, or under a root in a portal graph's always-render list. */
 	bool InWorld(const RE::NiAVObject* a_object);
-	/**
-	 * @brief The parentless roots InWorld also counts as in the world. Written on the game thread and read lock-free by the hooks
-	 * inside a SceneTracker::SetRead.
-	 */
+	/** @brief The parentless roots InWorld also counts. Written on the game thread, read lock-free inside a SceneTracker::SetRead. */
 	void SetDrawnRoots(std::vector<const void*> a_roots);
 	/**
-	 * @brief An attach's capture of a_root's subtree. Its ancestors are held but not recorded: the mirror has them, and CaptureChildEdit
-	 * says where the subtree hangs. Null when a_root is not in the world yet.
-	 * With a_loaded the subtree's capture from its load is taken over when it holds (LoadedCapture::TakeOver).
+	 * @brief An attach's capture. The ancestors are held but not recorded: the mirror has them, and CaptureChildEdit says where the subtree
+	 * hangs. Null outside the world. a_loaded takes over the subtree's capture from its load when that holds (LoadedCapture::TakeOver).
 	 */
 	std::unique_ptr<Records> CaptureAttached(const RE::NiAVObject& a_root, bool a_loaded = false);
-	/** @brief An attach's write of its parent: a_child in its slot of a_parent's list, and the fields that follow from that list. */
+	/** @brief a_child in its slot of a_parent's list, and the fields that follow from the list. */
 	Update CaptureChildEdit(const RE::NiNode& a_parent, const RE::NiAVObject& a_child, std::uint64_t a_sequence);
 
-	/** @brief Capture counters since the last call. */
 	struct Counters
 	{
 		std::uint64_t attaches = 0, records = 0, ns = 0, mainThread = 0, mainThreadNs = 0, outOfWorld = 0;
-		// Pinning captures whose property named a material with no reference taken: freed (vtable outside every module), or count zero.
+		// Pinning captures of a material that was freed (vtable outside every module) or had a count of zero.
 		std::uint64_t materialsFreed = 0, materialsUncounted = 0;
 	};
 	Counters TakeCounters();
 	void NoteCapture(std::uint64_t a_records, std::uint64_t a_ns);
-	/** @brief The game thread, recorded in the game half, for the counters. */
 	void SetMainThread(std::uint32_t a_thread);
 }

@@ -1,8 +1,7 @@
 #pragma once
 
-// SceneTables holds the scene's object, geometry, pipeline and material slots and every column parallel to them, plus the change
-// logs and the retirement list. The coordinator writes the live copy on the scene lane. A publication carries an immutable copy
-// that the render thread and the builds read.
+// The scene's object, geometry, pipeline and material slots with every column parallel to them, the change logs and the retirement
+// list. The coordinator writes the live copy on the scene lane. A publication carries an immutable one for the frame and the builds.
 
 #include <array>
 #include <atomic>
@@ -31,29 +30,28 @@ namespace SceneRenderer
 {
 	inline constexpr std::uint32_t kNoObjectSlot = ~0u;
 
-	/** @brief What a change-log entry changed, grouped by the columns its consumers read. */
+	/** @brief Grouped by the columns the consumers read. */
 	enum ChangeCause : std::uint32_t
 	{
-		kChangeBindings = 1u << 0,       // flags, material, pipeline (the draw's too), the fade distance, whether it has a fade node
-		kChangeAncestorValue = 1u << 1,  // the ancestor value (Light Limit Fix's room index)
+		kChangeBindings = 1u << 0,  // flags, material, pipeline, the fade distance, whether it has a fade node
+		kChangeAncestorValue = 1u << 1,
 		kChangeSkin = 1u << 2,           // drawn ranges, palette block (offset and rows)
-		kChangeExtras = 1u << 3,         // the extras block and its rows
+		kChangeExtras = 1u << 3,
 		kChangeShadow = 1u << 4,         // shadow technique and reason, sky technique, shadow material and diffuse
 		kChangeGeometry = 1u << 5,       // geometry slot, the draw's geometry half, face stream, the object's geometry
 		kChangeMembership = 1u << 6,     // residency
 	};
-	// Placement, palette and shading are FrameValues' rows, never a column.
+	// Placement, palette and shading are FrameValues' rows, not columns.
 	inline constexpr std::uint32_t kChangeCauseCount = 7;
-	// A caster's bound and sun entry come from its record, so placement is not a shadow input.
+	// Not placement: a caster's bound and sun entry come from its record.
 	inline constexpr std::uint32_t kShadowChangeCauses = kChangeShadow | kChangeBindings | kChangeGeometry | kChangeSkin | kChangeMembership;
 	inline constexpr std::array<const char*, kChangeCauseCount> kChangeCauseNames{ "bindings", "lights", "skin", "extras", "shadow", "geometry",
 		"membership" };
 	inline constexpr std::uint32_t kChangeAll = (1u << kChangeCauseCount) - 1;
 
-	/** @brief The flags the accumulate patch keeps from the scene phase. It owns the rest. */
+	/** @brief The flags the accumulate patch keeps. It owns the rest. */
 	inline constexpr std::uint32_t kSceneKeptFlags = kObjectPaletteBlock | kObjectNoShadow | kObjectShadowOnly | kObjectMapHidden;
 
-	/** @brief The coordinator writes its own copy. The frame and the draws read a publication's immutable copy. */
 	struct SceneTables
 	{
 		std::vector<ObjectRecord> objects;
@@ -64,18 +62,16 @@ namespace SceneRenderer
 			std::uint64_t vertexGeneration = 0, indexGeneration = 0;
 			std::shared_ptr<const void> vertexOwner, indexOwner;
 		};
-		// Import leases are independent of GpuResources' age-based cache.
 		std::vector<GeometryImport> geometryImports;  // parallel to geometries
 		std::vector<PipelineKey> pipelines;
 		std::vector<MaterialRecord> materials;
-		// Session-unique, new whenever the record is evaluated again but not when only its frame floats change.
-		// Consumers compare this instead of the 2.3 KB record.
+		// New whenever the record is evaluated again, but not when only its frame floats change. Compared instead of the 2.3 KB record.
 		std::vector<std::uint32_t> materialVersion;
-		// New whenever only the record's frame floats are written.
+		// New when only the record's frame floats are written.
 		std::vector<std::uint32_t> materialFrameVersion;
-		// What MainBuild's kept bindings key on. New whenever a pipeline's PerGeometry floats or what its pairs read of it change.
+		// MainBuild's kept bindings key on it. New when a pipeline's PerGeometry floats, or what its pairs read of it, change.
 		std::vector<std::uint32_t> pipelineBindingVersion;  // parallel to pipelines
-		// Bumped by every write of the pipeline family, so the publication copies the family only when it moved.
+		// Moved by every write of the pipeline family, so the publication copies it only then.
 		std::uint64_t pipelinesStamp = 0;
 		void NotePipelinesWrite() { ++pipelinesStamp; }
 		template <class T, class F>
@@ -88,26 +84,24 @@ namespace SceneRenderer
 		}
 		std::uint32_t versionCounter = 0;
 		std::uint32_t NextVersion() { return ++versionCounter; }
-		// Shading values are not here. They are FrameValues' rows, sampled at frame start for the slots the walk names.
 		std::vector<ObjectAncestorValue> ancestorValue;  // parallel to objects
-		// The features' table families. A family is copied into a publication only when its stamp moved.
 		Extensions::TableFamilies families;
-		// Members of the published entry classes, whose shading fields belong to their owner. The values themselves are FrameValues'.
+		// Members of the published entry classes, whose shading fields belong to their owner.
 		struct ClassMembers
 		{
-			std::vector<std::uint32_t> objects;  // sorted by object index (the walk sorts it)
-			// By slot, the owner's group (0 when not a member) and identity.
+			std::vector<std::uint32_t> objects;  // sorted by the walk
+			// By slot. The group is 0 for a non-member.
 			struct Owner
 			{
 				std::uint64_t group = 0, identity = 0;
 			};
 			std::vector<Owner> owners;
-			// Moved onto the publication log for the game half's fields.
+			// Go onto the publication log for the game half's fields.
 			std::vector<Api::ClassMemberChange> changes;
 		};
-		// Write only through SetClassMembers / ClearClassMembers.
+		// Written only by SetClassMembers and ClearClassMembers.
 		std::array<ClassMembers, Extensions::kPublishedEntryClasses> classMembers;
-		/** @brief Sets a_slot's membership in a_class and clears it in every other published class. */
+		/** @brief Also clears a_slot in every other published class. */
 		void SetClassMembers(std::uint32_t a_slot, Api::EntryClass a_class, std::uint64_t a_group, std::uint64_t a_identity)
 		{
 			for (const auto c : Extensions::PublishedEntryClasses()) {
@@ -135,31 +129,31 @@ namespace SceneRenderer
 					return true;
 			return false;
 		}
-		// What each object draws of its geometry slot (kRangeChain, kRangeLod), 0 for the whole mesh.
+		// kRangeChain and kRangeLod bits, 0 for the whole mesh.
 		std::vector<std::uint16_t> drawnRanges;  // parallel to objects
-		// One row per TechniqueKey, shared by its pipelines. Never freed, there are only a few dozen.
+		// Shared by the pipelines of a technique. Never freed: there are a few dozen.
 		std::vector<std::uint32_t> techniqueKeys;
-		ankerl::unordered_dense::map<std::uint32_t, std::uint32_t> techniqueRow;  // TechniqueKey -> row
-		std::vector<std::uint32_t> pipelineTechnique;                             // parallel to pipelines: its row
-		// The constants packed into pipeline rows. Without them a pipeline is not drawable.
+		ankerl::unordered_dense::map<std::uint32_t, std::uint32_t> techniqueRow;
+		std::vector<std::uint32_t> pipelineTechnique;  // parallel to pipelines
+		// Packed into pipeline rows. A pipeline without them is not drawable.
 		struct PipelineConstantsRow
 		{
 			GeometryConstants constants{};
-			PipelineKey key{};  // what it was evaluated for, with the slot's binding version
+			PipelineKey key{};  // what it was evaluated for
 			std::uint32_t binding = 0;
-			std::uint32_t version = 0;  // NextVersion, whenever it is written
+			std::uint32_t version = 0;  // NextVersion
 			bool valid = false;
 		};
 		std::vector<PipelineConstantsRow> pipelineConstants;  // parallel to pipelines
 		struct TechniqueConstantsRow
 		{
 			TechniqueConstants value{};
-			std::uint32_t constantsVersion = 0, bindingVersion = 0;  // the floats', the bindings' (filter modes, the shadow mask)
-			std::uint32_t passDescriptor = 0;                        // a pass descriptor of the row's key (the first): what it is evaluated again for
+			std::uint32_t constantsVersion = 0, bindingVersion = 0;  // of the floats, and of the bindings (filter modes, the shadow mask)
+			std::uint32_t passDescriptor = 0;                        // the first of the row's key, to evaluate it again with
 			bool valid = false;
 		};
 		std::vector<TechniqueConstantsRow> techniqueConstants;  // parallel to techniqueKeys
-		// The publication copies the constants only when this moved. The set's readiness reads it too.
+		// Moves with the constants. The publication copies them, and the set's readiness checks again, only then.
 		std::uint64_t constantsStamp = 0;
 		void NoteConstantsWrite() { ++constantsStamp; }
 		bool PipelineConstantsCurrent(std::size_t a_pipeline) const
@@ -177,51 +171,49 @@ namespace SceneRenderer
 		const TechniqueConstantsRow& TechniqueOf(std::size_t a_pipeline) const { return techniqueConstants[pipelineTechnique[a_pipeline]]; }
 		bool TechniqueShadowMask(std::size_t a_pipeline) const { return (techniqueKeys[pipelineTechnique[a_pipeline]] & 1u) != 0; }
 		std::vector<PipelinePermutation> permutations;  // parallel to pipelines
-		std::vector<DrawSequence> draws;                // one per object (templates: pipelineIndex is the table index)
-		// Each object's fixed slot in its main range, in the order the range's feature gives, or ~0u. The colour epoch writes a draw
-		// or a zero-count one to that slot so overlapping objects keep their order, which an atomic append would not.
-		std::vector<std::uint32_t> rangeOrdinal;  // parallel to objects (sized by the writer: Features/Decals' OrderDecals)
+		std::vector<DrawSequence> draws;                // parallel to objects
+		// Each object's fixed slot in its main range, in the order the range's feature gives, or ~0u. The colour epoch writes its draw or a
+		// zero-count one there, so overlapping objects keep their order.
+		std::vector<std::uint32_t> rangeOrdinal;  // parallel to objects, sized by Features/Decals' OrderDecals
 		std::array<std::uint32_t, Api::kFixedMainRanges> rangeCount{};
-		// Each skinned object's block in FrameValues' palettes, three float4 rows a bone. Capacity grows in kBoneGrowRows steps and moves no block.
+		// Each skinned object's block in FrameValues' palettes, three float4 rows a bone. Growing moves no block.
 		static constexpr std::uint32_t kBoneGrowRows = 4096;
 		std::vector<std::uint32_t> boneOffset;  // parallel to objects, in rows
 		std::vector<std::uint32_t> boneRows;    // parallel to objects
-		// Free rows below boneTop, coalesced as first row -> rows. Blocks of any size take the first run that fits, so skins and particle
-		// systems reuse each other's rows instead of raising boneTop.
+		// Free rows below boneTop, first row -> rows, merged with their neighbours. Skins and particle systems share them.
 		std::map<std::uint32_t, std::uint32_t> boneFree;
-		/** @brief Merges with its neighbours and lowers boneTop past a free top. */
+		/** @brief Lowers boneTop past a free top. */
 		void ReturnBones(std::uint32_t a_offset, std::uint32_t a_rows);
-		std::uint32_t boneTop = 0;       // rows handed out (past the last block in use)
-		std::uint32_t boneCapacity = 0;  // rows the blocks span (FrameValues' palettes hold twice as many)
+		std::uint32_t boneTop = 0;       // past the last block in use
+		std::uint32_t boneCapacity = 0;  // FrameValues' palettes hold twice as many
 		std::uint32_t BoneCapacity() const { return boneCapacity; }
-		/** @brief Keeps the slot's own block when the size is the same. Returns its first row. */
+		/** @brief Keeps a block of the same size. Returns the first row. */
 		std::uint32_t PlaceBones(std::uint32_t a_slot, std::uint32_t a_rows);
 		void FreeBones(std::uint32_t a_slot);
-		/** @brief a_slot reads a_owner's block, or none when that has none. The block stays a_owner's: it has no generation here. */
+		/** @brief a_slot reads a_owner's block, or none. */
 		void BorrowBones(std::uint32_t a_slot, std::uint32_t a_owner);
-		// Owner generations. A slot's is new at every ResetObject and for a new slot, so each occupant of a slot has its own. A palette
-		// block's is new at every PlaceBones that places a block, and 0 at a slot that borrows one. FrameValues keys row and block continuity on them, so a recycled slot
-		// or block never continues its last owner's rows. They come from ownerSerial, which no Clear resets, so none repeats. The
-		// coordinator's alone: a publication's stay empty.
+		// Owner generations from ownerSerial, which no Clear resets: a new one for each occupant of a slot and each placed block, 0 for a
+		// borrowed block. FrameValues keys row and block continuity on them, so a recycled one never continues its last owner's rows. Empty
+		// in a publication.
 		std::vector<std::uint64_t> slotGeneration;  // parallel to objects
 		std::vector<std::uint64_t> boneGeneration;  // parallel to objects: its block's, 0 without one
 		std::uint64_t ownerSerial = 0;
 		std::uint64_t SlotGeneration(std::uint32_t a_slot) const { return a_slot < slotGeneration.size() ? slotGeneration[a_slot] : 0; }
 		std::uint64_t BoneGeneration(std::uint32_t a_slot) const { return a_slot < boneGeneration.size() ? boneGeneration[a_slot] : 0; }
-		/** @brief An owner a release ended: a slot (ResetObject) or a palette block (FreeBones), with its generation. */
+		/** @brief A slot (ResetObject) or palette block (FreeBones) that was released. */
 		struct ReleasedOwner
 		{
 			std::uint32_t at = 0;    // the slot, or the block's first row
-			std::uint32_t rows = 0;  // a block's rows, 0 for a slot
+			std::uint32_t rows = 0;  // 0 for a slot
 			std::uint64_t generation = 0;
 		};
-		// Released since the coordinator's last placement plan, which carries them to FrameValues and clears them.
+		// Since the last placement plan, which takes them to FrameValues.
 		std::vector<ReleasedOwner> releasedSlots, releasedBlocks;
-		// Per-object extras, filled at Prepass and sent to the extras buffer (t126). A block persists while the object's patch holds it.
+		// Per-object extras for the extras buffer (t126). A block lives as long as the object's patch holds it.
 		std::vector<float> extraRows;
 		std::vector<std::uint32_t> extraOffset;  // parallel to objects
 		std::vector<std::uint32_t> extraFree;    // freed blocks' row offsets
-		// Every block written, allocated or freed, for the published tables to replay.
+		// Every block written, allocated or freed, for the publication's replay.
 		SharedEventLog<std::uint32_t> extrasBlockLog;
 		void NoteExtrasBlock(std::uint32_t a_offset) { extrasBlockLog.Push(a_offset); }
 		std::uint32_t AllocateExtras()
@@ -246,32 +238,30 @@ namespace SceneRenderer
 				extraOffset[a_slot] = kNoExtraRows;
 			}
 		}
-		// The Utility technique each object casts with, and why the engine would not draw it into a shadow map. Decided by the scene
-		// phase, because every shadow view is drawn before the accumulate phase.
+		// The caster's Utility technique, or why the engine would not draw it into a shadow map. The scene phase decides it, because the shadow
+		// views are drawn before the accumulate phase.
 		std::vector<std::uint32_t> shadowTechnique;  // parallel to objects
 		std::vector<std::uint8_t> shadowReject;      // parallel to objects (ShadowReject)
-		// Per occlusion view, the Utility technique the map draws each object with, or 0.
+		// Per view, the Utility technique the map draws each object with, or 0.
 		std::array<std::vector<std::uint32_t>, kOcclusionViews> occlusionTechnique;
-		// The object's entry in the sun's full-frustum cull objectArray. Null when never tested, as for actors.
+		// Its entry in the sun's full-frustum cull objectArray. Null when never tested, as for actors.
 		std::vector<const RE::NiAVObject*> listedRoot;  // parallel to objects
 		std::vector<std::uint8_t> hasFadeNode;          // parallel to objects
-		// Meaningless without kObjectFadeTest. Positive values scale with the camera's LOD factor, negative ones do not.
+		// Only with kObjectFadeTest. Positive values scale with the camera's LOD factor.
 		std::vector<float> fadeDistance;  // parallel to objects
-		// Features' own per-object bits (Api::FeatureObjectBit), written by the Lighting join beside the object flags, whose bits are
-		// all taken. The install checks the owners.
+		// Api::FeatureObjectBit, written by the Lighting join, since the object flags' bits are all taken.
 		std::vector<std::uint32_t> featureBits;  // parallel to objects
 		std::vector<std::uint8_t> residentSlot;  // parallel to objects
-		// Written by CommitSet alone, and every build selects by it. kObjectMember is the main phase's copy for the GPU.
+		// Written only by CommitSet, and every build selects by it. kObjectMember is the main phase's copy for the GPU.
 		std::vector<std::uint8_t> setPhases;  // parallel to objects
-		// Each write that changes a slot's columns appends the slot and causes. A consumer one behind the trim, or on a new tables
-		// generation, rereads everything. Published snapshots share these logs' chunks.
+		// One entry per write that changes a slot's columns. A consumer behind the trim, or on a new tables generation, rereads everything.
 		struct Change
 		{
 			std::uint32_t slot = 0;
-			std::uint32_t causes = 0;  // ChangeCause bits
+			std::uint32_t causes = 0;
 		};
 		SharedEventLog<Change> changeLog;
-		std::array<std::uint64_t, kChangeCauseCount> changeCounts{};  // notes by cause, for the report
+		std::array<std::uint64_t, kChangeCauseCount> changeCounts{};  // for the report
 		void NoteChange(std::uint32_t a_slot, std::uint32_t a_causes)
 		{
 			if (!a_causes)
@@ -281,18 +271,18 @@ namespace SceneRenderer
 				++changeCounts[std::countr_zero(bits)];
 		}
 		SharedEventLog<std::uint32_t> geometryLog;
-		// Changes with every noted write but a move, so whoever only sizes or plans from the records need not look again after one.
+		// Moves with every noted write but a move, so whoever only sizes or plans from the records can skip the rest.
 		std::uint64_t geometryShapes = 0;
 		void NoteGeometry(std::uint32_t a_slot)
 		{
 			geometryLog.Push(a_slot);
 			++geometryShapes;
 		}
-		/** @brief Only the buffers' place or bytes changed, and in the record only what names them. */
+		/** @brief Only the place or bytes of the buffers changed. */
 		void NoteGeometryMoved(std::uint32_t a_slot) { geometryLog.Push(a_slot); }
 		SharedEventLog<std::uint32_t> materialLog;
 		void NoteMaterial(std::uint32_t a_slot) { materialLog.Push(a_slot); }
-		// Object slots whose published columns changed with no change-log note. Only the publication's replay reads it.
+		// Slots whose published columns changed without a change-log note, for the publication's replay.
 		SharedEventLog<std::uint32_t> publicationLog;
 		void NotePublished(std::uint32_t a_slot) { publicationLog.Push(a_slot); }
 		void InvalidateChangeLog()
@@ -302,7 +292,7 @@ namespace SceneRenderer
 			extrasBlockLog.Invalidate();
 			publicationLog.Invalidate();
 		}
-		/** @brief Everything a persistent consumer builds from, for writers to compare against. */
+		/** @brief What a persistent consumer builds from, for writers to compare against. */
 		struct Columns
 		{
 			ObjectRecord object{};
@@ -326,19 +316,19 @@ namespace SceneRenderer
 		Columns ColumnsOf(std::uint32_t a_slot) const;
 		static std::uint32_t CausesBetween(const Columns& a_before, const Columns& a_after);
 		void NoteWrite(std::uint32_t a_slot, const Columns& a_before) { NoteChange(a_slot, CausesBetween(a_before, ColumnsOf(a_slot))); }
-		// The vertex stream rows, written in place by the component that follows the stream's entry class.
+		// Written in place by the component that follows the stream's entry class.
 		std::vector<Api::VertexStreamRow> streamRows;
-		// Raised with each such write. Nothing else says that a row has new positions, and the scene is published only when something moved.
+		// Moves with each such write, which nothing else reports.
 		std::uint64_t streamStamp = 0;
-		std::vector<std::uint32_t> streamRow;  // parallel to objects: index in streamRows, or kNoStreamRow
+		std::vector<std::uint32_t> streamRow;  // parallel to objects: its streamRows index, or kNoStreamRow
 		std::vector<std::uint32_t> streamRowFree;
 		std::vector<std::pair<const void*, std::uint32_t>> streamRowsReleased;
 		void SetStreamRow(std::uint32_t a_slot, Api::VertexStreamRow a_row);
 		void ClearStreamRow(std::uint32_t a_slot);
-		// An alpha-tested caster's diffuse view and material. The material is the key of its texcoord records (WriterPublish::TexcoordsAt).
+		// Of an alpha-tested caster. The material is the key of its texcoord records (WriterPublish::TexcoordsAt).
 		std::vector<ID3D11ShaderResourceView*> shadowDiffuse;     // parallel to objects
 		std::vector<const RE::BSShaderMaterial*> shadowMaterial;  // parallel to objects
-		// Distinct views, so lookups refresh per view rather than per caster.
+		// Distinct views, so lookups refresh per view, not per caster.
 		std::vector<ID3D11ShaderResourceView*> shadowTextureSet;
 		ankerl::unordered_dense::set<ID3D11ShaderResourceView*> shadowTextureSeen;
 		std::vector<std::pair<ID3D11ShaderResourceView*, bool>> shadowTextureChanges;
@@ -348,20 +338,18 @@ namespace SceneRenderer
 			a_out.swap(shadowTextureChanges);
 		}
 		std::vector<ShadowPipelineKey> shadowKeysUsed;
-		// Occluders use complete techniques, RenderDepth included.
-		std::array<std::vector<ShadowPipelineKey>, kOcclusionViews> occlusionKeysUsed;  // per occlusion view
+		// Per view. Occluders use complete techniques, RenderDepth included.
+		std::array<std::vector<ShadowPipelineKey>, kOcclusionViews> occlusionKeysUsed;
 
 		/**
-		 * @brief The three shared tables keep their slots across frames.
-		 *
-		 * A slot lives while objects reference it. The drain runs before the loop, so no object of the frame points at a reused slot.
-		 * Being in a used set certifies a slot's raw engine pointers for evaluation. CheckObjectSlots holds every bound record to it.
+		 * @brief The three shared tables keep their slots across frames. A slot lives while objects reference it, and the drain runs before the
+		 * loop, so no object of the frame points at a reused one. Only a slot in a used set has engine pointers that are safe to evaluate.
 		 */
-		static constexpr std::uint32_t kSlotFree = ~0u;  // a geometryLastUsed never written; ResolveGeometrySlot's "no slot"
+		static constexpr std::uint32_t kSlotFree = ~0u;  // also "no slot"
 		org::async::SlotTable geometrySlots, pipelineSlots, materialSlots;
-		std::vector<std::uint32_t> geometryLastUsed;  // parallel to geometries: the walk's last write (PassStamp)
+		std::vector<std::uint32_t> geometryLastUsed;  // the walk's last write (PassStamp)
 		std::vector<GeometryKey> geometrySlotKey;
-		// A layer's geometry key is the shape's second index list, never read as a TriShape.
+		// Its key is a layer's second index list, not a TriShape.
 		std::vector<std::uint8_t> geometryLayerKey;  // parallel to geometries
 		std::vector<std::pair<const RE::BSShaderMaterial*, std::uint32_t>> materialSlotKey;
 		std::vector<std::uint64_t> usedMaterialBits, usedPipelineBits;
@@ -374,7 +362,7 @@ namespace SceneRenderer
 					a_function(static_cast<std::uint32_t>(word * 64 + std::countr_zero(remaining)));
 		}
 		bool MaterialUsed(std::size_t a_slot) const { return BitSet(usedMaterialBits, a_slot); }
-		/** @brief The used pipeline set cut to a_slots (pipelineSlots.TrimTop): no bit past the table. */
+		/** @brief After pipelineSlots.TrimTop: no bit past the table. */
 		void TrimPipelineUsed(std::uint32_t a_slots)
 		{
 			usedPipelineBits.resize(std::min<std::size_t>(usedPipelineBits.size(), (std::size_t(a_slots) + 63) / 64));
@@ -386,7 +374,7 @@ namespace SceneRenderer
 			std::fill(usedMaterialBits.begin(), usedMaterialBits.end(), 0);
 			std::fill(usedPipelineBits.begin(), usedPipelineBits.end(), 0);
 		}
-		/** @brief Clearing a bit past the end does nothing. */
+		/** @brief Ignores a clear past the end. */
 		static void SetBit(std::vector<std::uint64_t>& a_bits, std::uint32_t a_slot, bool a_on)
 		{
 			if (a_bits.size() <= a_slot / 64) {
@@ -400,7 +388,7 @@ namespace SceneRenderer
 		void SetMaterialUsed(std::uint32_t a_slot, bool a_used) { SetBit(usedMaterialBits, a_slot, a_used); }
 		void SetPipelineUsed(std::uint32_t a_slot, bool a_used) { SetBit(usedPipelineBits, a_slot, a_used); }
 		bool PipelineUsed(std::size_t a_slot) const { return BitSet(usedPipelineBits, a_slot); }
-		// Each table's columns. a_column(vector, initial value...) runs for every vector parallel to it.
+		// Runs a_column(vector, initial value...) for every vector parallel to the table.
 		template <class F>
 		void GeometryColumns(F&& a_column)
 		{
@@ -428,47 +416,44 @@ namespace SceneRenderer
 			a_column(materialSlotKey);
 		}
 
-		// Object slots persist while the object has a record. A walk sweeps the slots it did not write.
-		// objectSeen is the coordinator's alone and holds zeros in a publication.
+		// A walk sweeps the slots it did not write. The coordinator's alone: zeros in a publication.
 		std::vector<std::uint32_t> objectSeen;
-		// New on every tracked insertion, including detach and reattach and pointer reuse.
-		std::vector<std::uint64_t> objectIdentity;  // parallel to objects; zero for a free slot
-		std::vector<std::uint64_t> objectGroup;     // actor siblings share this ID
-		// The flags as the scene phase wrote them. The delta walk restores each patched slot's scene half from here.
+		// New on every tracked insertion, after a reattach or pointer reuse too.
+		std::vector<std::uint64_t> objectIdentity;  // 0 for a free slot
+		std::vector<std::uint64_t> objectGroup;     // shared by an actor's shapes
+		// As the scene phase wrote them. The delta walk restores each patched slot's scene half from here.
 		std::vector<std::uint32_t> sceneFlags;
-		// A multi-index shape's layer is an object of its own. layerBase maps layer to base and layerOf base to layer, else kNoObjectSlot.
-		// The publication replays both ends of a link when either end has a change-log note.
+		// The layer of a multi-index shape is an object of its own. layerBase maps it to its base and layerOf the other way, else
+		// kNoObjectSlot. The publication replays both ends when either has a change-log note.
 		std::vector<std::uint32_t> layerBase;
 		std::vector<std::uint32_t> layerOf;
 		bool IsLayer(std::uint32_t a_slot) const { return a_slot < layerBase.size() && layerBase[a_slot] != kNoObjectSlot; }
 		std::vector<std::uint32_t> objectFree;
 		std::uint32_t liveObjects = 0;
-		/**
-		 * @brief Freed slots wait here until no published version can name them. PublishTables moves them into the retirement chain.
-		 */
+		/** @brief Freed slots wait until no published version can name them. PublishTables moves them into the retirement chain. */
 		enum RetiredKind : std::uint8_t
 		{
 			kRetiredObject,
-			kRetiredFamilyRow,       // a table family's row (families); extra: the family's index
+			kRetiredFamilyRow,       // extra: the family's index
 			kRetiredExtras,          // slot: the block's row offset
 			kRetiredBones,           // slot: the block's offset, extra: its rows
-			kRetiredStreamRow,       // a vertex stream row (streamRows)
+			kRetiredStreamRow,
 			kRetiredMaterialLookup,  // a material slot's bindings to drop (Coordinator::RetireMaterialBinding)
 			kRetiredPipelineLookup,  // a pipeline slot's lookups to drop (its mask binding: Coordinator::RetireMaskBinding)
-			kRetiredGeometrySlot,    // a SlotTable's slot; extra: its generation when freed
+			kRetiredGeometrySlot,    // a SlotTable's slot, with its generation when freed in extra
 			kRetiredMaterialSlot,
 			kRetiredPipelineSlot,
-			kRetiredComponentRange,  // a coordinator component's range (RetireRange; owner: the component), slot: its first unit, extra: its units
+			kRetiredComponentRange,  // RetireRange. slot: its first unit, extra: its units
 		};
 		struct RetiredSlot
 		{
 			RetiredKind kind = kRetiredObject;
-			std::uint8_t owner = 0;  // kRetiredComponentRange's component (Api::CoordinatorComponentId::index)
+			std::uint8_t owner = 0;  // kRetiredComponentRange's component
 			std::uint32_t slot = 0, extra = 0;
 			std::uint32_t epoch = 0;  // slotEpoch when retired: a clear since drops it
 		};
 		std::vector<RetiredSlot> retiring;
-		std::uint32_t objectsRetiring = 0;  // object slots among them, and in the chain (neither live nor free)
+		std::uint32_t objectsRetiring = 0;  // neither live nor free
 		std::uint32_t slotEpoch = 0;        // moves on when every slot is cleared
 		void Retire(RetiredKind a_kind, std::uint32_t a_slot, std::uint32_t a_extra = 0, std::uint8_t a_owner = 0)
 		{
@@ -481,11 +466,11 @@ namespace SceneRenderer
 			++objectsRetiring;
 		}
 		std::uint32_t CountLive() const { return static_cast<std::uint32_t>(objects.size() - objectFree.size() - objectsRetiring); }
-		// The retirement chain node is held by publications, not tables. A reader that keeps only tables keeps no slot from reuse.
-		::Snapshot::VersionHolds::Record* holds = nullptr;  // the version's holders, set as it is published
-		std::uint64_t publishedSequence = 0;                // the scene publication it was published with (the retirement report's held snapshots)
+		// Publications hold the retirement chain node, not the tables: a reader that keeps only these keeps no slot from reuse.
+		::Snapshot::VersionHolds::Record* holds = nullptr;  // set as it is published
+		std::uint64_t publishedSequence = 0;                // for the retirement report
 		void GrowObjects(std::size_t a_count);
-		/** @brief Returns a slot to the free state, but not to the free list. Releases its owner and its block's. */
+		/** @brief Not to the free list. Releases its owner and its block's. */
 		void ResetObject(std::uint32_t a_slot);
 
 		void ClearFrame();
