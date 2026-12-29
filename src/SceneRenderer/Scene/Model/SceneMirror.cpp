@@ -707,9 +707,6 @@ namespace SceneRenderer
 		return sharers ? sharers->geometries : std::vector<const void*>{};
 	}
 
-
-
-
 	std::vector<const void*> SceneMirror::PropertiesOfMaterial(const void* a_material) const
 	{
 		const auto* keys = EntryOf(propertiesByMaterial, a_material);
@@ -787,7 +784,6 @@ namespace SceneRenderer
 				keys.push_back(a_property);
 		}
 	}
-
 
 	SceneCapture::LeafView SceneMirror::Leaf(const void* a_key) const
 	{

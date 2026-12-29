@@ -1759,7 +1759,6 @@ namespace SceneRenderer::Scene
 	void Coordinator::FinishDeltaWalk(PartTimer& a_timer)
 	{
 		// Writing the kept objects that draw a stale geometry slot again resolves it.
-		const std::size_t second = order.size();
 		std::optional<ScenePartScope> scanScope(std::in_place, stats.scenePartMs[static_cast<std::size_t>(ScenePart::GeometryScan)],
 			stats.scenePartFrameMs[static_cast<std::size_t>(ScenePart::GeometryScan)]);
 		TracyCZoneN(scanZone, "CS.DCLF.Scene.GeometryScan", true);

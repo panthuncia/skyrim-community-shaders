@@ -574,7 +574,6 @@ namespace SceneRenderer
 		retiredSets.Collect([](std::unique_ptr<const std::vector<const void*>>&&) {});
 	}
 
-
 	void SceneTracker::WatchUnheldOwner(const RE::NiAVObject* a_owner)
 	{
 		unheldOwner.store(a_owner, std::memory_order_release);
