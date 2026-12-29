@@ -290,10 +290,10 @@ namespace
 		const float c[3]{ 0, 0, 0 };
 		encode(4, true);
 		CHECK(Visible(words, 1, c, 1.0f, 0).visible == 0);
-		CHECK(Visible(words, 1, c, 1.0f, Portals::kPortalNodeAlwaysDraw).visible == 1);  // always-draw
-		CHECK(Visible(words, 1, c, 0.0f, 0).reason == Reason::kZeroRadius);  // zero radius
+		CHECK(Visible(words, 1, c, 1.0f, Portals::kPortalNodeAlwaysDraw).visible == 1);    // always-draw
+		CHECK(Visible(words, 1, c, 0.0f, 0).reason == Reason::kZeroRadius);                // zero radius
 		CHECK(Visible(words, 1, c, 1.0f, Portals::kPortalNodePreprocessed).visible == 0);  // preprocessed ignored in mode 4
-		CHECK(Visible(words, 2, c, 1.0f, 0).visible == -1);                  // past the programs
+		CHECK(Visible(words, 2, c, 1.0f, 0).visible == -1);                                // past the programs
 		CHECK(Visible(words, kPortalNoProgram, c, 1.0f, 0).visible == -1);
 		encode(1, true);
 		CHECK(Visible(words, 1, c, 1.0f, 0).visible == 1);  // cull mode 1: untested

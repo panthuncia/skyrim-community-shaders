@@ -43,5 +43,4 @@ int main()
 	Require(!window.IsCopyCurrent(frame), "the readers' copy is still the old one");
 	DrawReflection(window, frame);
 	Require(window.IsCopyCurrent(frame), "the copy of the new cube is current");
-
 }

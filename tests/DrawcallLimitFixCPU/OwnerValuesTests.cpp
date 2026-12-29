@@ -20,7 +20,7 @@ namespace
 		auto stats = index.Update(sample, apply);
 		CHECK(sampled == 1 && stats.actors == 1 && stats.visited == 2 && rows[0] == rows[1]);
 		stats = index.Update(sample, apply);
-		CHECK(stats.visited == 0 && stats.changed == 0);  // No per-mesh iteration for unchanged actors.
+		CHECK(stats.visited == 0 && stats.changed == 0);   // No per-mesh iteration for unchanged actors.
 		index.Set(2, 100, 3);                              // Equipment join without output change.
 		stats = index.Update(sample, apply);
 		CHECK(stats.visited == 1 && rows[2] == current);
@@ -35,7 +35,7 @@ namespace
 		CHECK(stats.actors == 2 && stats.visited == 1);
 		index.Set(1, 0, 0);
 		index.Set(3, 0, 0);
-		CHECK(index.Update(sample, apply).actors == 1);  // Last member retires the group immediately.
+		CHECK(index.Update(sample, apply).actors == 1);   // Last member retires the group immediately.
 		index.Set(1, 200, 6);                             // Two meshes of one actor. The first was just detached, so it can't be asked.
 		(void)index.Update(sample, apply);
 		current[0] = 0.25f;
