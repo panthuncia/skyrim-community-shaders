@@ -103,10 +103,8 @@ float4 filterInf(float4 v) { return float4(filterInf(v.x), filterInf(v.y), filte
 #endif
 
 /**
-* The last texel every internal-size pass writes. OUT_FRAME_DIM ends mid-texel when the render size is odd, and the blur
-* writes only the texels below it. Past this texel a texture holds an earlier frame's values, or on the render graph
-* another pass's data where the memory is shared, so reads clamp to it. A UV of 1.0, or one that rounds to it, lands
-* on the texel past the frame.
+* The last texel every internal-size pass writes. OUT_FRAME_DIM ends mid-texel when the render size is odd. Past this texel a
+* texture holds an earlier frame's values, or another pass's data where the memory is shared, so reads clamp to it.
 */
 uint2 OutFrameLastTexel()
 {
@@ -114,11 +112,9 @@ uint2 OutFrameLastTexel()
 }
 
 /*
-* The size of the textures that hold the chain's internal-size content: the radiance and normal mip chains, the radiance and
-* accumulation scratch, the history and the blur's inputs, and at full resolution the outputs and the scratch too. It
-* is the render size (FrameDim, which C++ sets to the exact render size) shifted down by RES_MIP, as ScreenSpaceGIPasses'
-* InternalSize makes them. INTERNAL_FRAME_SCALE maps a UV over the internal frame to a UV of these textures, as
-* OUT_FRAME_SCALE does for render-size ones. The inputs and the working depth are render size.
+* The size of the chain's internal-size textures, as InternalSize in ScreenSpaceGIPasses.cpp. INTERNAL_FRAME_SCALE maps a UV over the
+* internal frame to a UV of these textures, as OUT_FRAME_SCALE does for render-size ones. The inputs and the working depth are render
+* size.
 */
 #define INTERNAL_TEX_DIM float2(max(uint2(SsgiFrame.FrameDim) >> RES_MIP, 1))
 #define RCP_INTERNAL_TEX_DIM (1.0 / INTERNAL_TEX_DIM)

@@ -38,13 +38,12 @@ namespace
 	constexpr const char* kClientId = "cs.skylighting";
 	constexpr const char* kShader = "Skylighting/UpdateProbesCS.hlsl";
 	constexpr auto kVolumes = static_cast<std::size_t>(SkylightingPasses::Volume::Count);
-	// The probe update and the zenith capture's copy. A reset is a new version of the volumes, born
-	// in the reset state on the revision lane, so it has no pass.
+	// The run gate's entries.
 	constexpr std::uint32_t kUpdateEntry = 0;
 	constexpr std::uint32_t kZenithEntry = 1;
 	constexpr std::uint32_t kGateEntries = 2;
 
-	/** @brief The probe update's imports: the client's key. Another texture registers the client again with the next revision. */
+	/** @brief The probe update's imports: the client's key. */
 	struct Imports
 	{
 		FrameAnchors::Texture occlusion, shadowCascades, esramShadows;
@@ -95,13 +94,11 @@ namespace
 
 	constexpr std::uint32_t kGroupX = 8, kGroupY = 8;
 
-	/** @brief Made at Setup and kept. The pass copies what it uses when it is made. */
 	struct Resources
 	{
 		std::uint32_t groups[3]{};
 		RenderGraph::Programs::Fixed<ComputeProgram> program;
 		org::OwnedDescriptorBinding sampler;
-		// Declared on the reset count: a reset is a new version of each, adopted with its revision.
 		std::array<RenderGraph::Frame::DeclaredTexture3D, kVolumes> volumes;
 		std::shared_ptr<org::LatchBlock> latch;
 		std::shared_ptr<RenderGraph::RunGate> gate;
@@ -110,10 +107,9 @@ namespace
 		rhi::Format clearFormat = rhi::Format::Unknown;  // the occlusion map's depth format
 	};
 
-	/** @brief This frame's shadow data, on a frame that updates. */
 	struct ClientState
 	{
-		std::optional<Shadows> pending;
+		std::optional<Shadows> pending;  // on a frame that updates
 		// A run that clears the map is due.
 		bool clearOcclusion = false;
 		// This frame's map is the zenith capture, so the next run copies it before the update.
@@ -139,8 +135,7 @@ namespace
 	};
 
 	/**
-	* @brief Clears the map to 1.0 in every run, after the update read it, so DCLF's next shadow epoch draws into an empty map. The
-	* map is Skylighting's alone.
+	* @brief Clears the map to 1.0 in every run, after the update read it, so DCLF's next shadow epoch draws into an empty map.
 	*/
 	class OcclusionClearPass final : public org::TypedRenderGraphPass<OcclusionClearPass, ClearFrame, ClearBindings>
 	{
@@ -209,7 +204,7 @@ struct SkylightingPasses::Impl
 	std::shared_ptr<ClientState> state;
 	RenderGraph::Frame::DeclaredClient client;
 
-	/** @brief The imports, once the engine made its shadow maps. Empty fields when one is missing. */
+	/** @brief Fields are empty until the engine made its shadow maps. */
 	Imports ImportsNow() const
 	{
 		return Imports{ RenderGraph::AnchorPasses::TextureOf(*resources->occlusion),
@@ -217,21 +212,15 @@ struct SkylightingPasses::Impl
 			FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM)) };
 	}
 
-	/**
-	* @brief The registration for a_imports: the zenith copy, the gated probe update and the occlusion map's clear. False, logged,
-	* when a step cannot be made, which the declaration makes fatal.
-	*/
 	bool MakeClient(const Imports& a_imports, FrameAnchors::ClientDesc& a_client) const
 	{
 		namespace AnchorPasses = RenderGraph::AnchorPasses;
 		// The zenith copy, then the update at -1, before IBL. The clear at 0 touches nothing IBL uses.
 		AnchorPasses::Builder builder(FrameAnchors::Anchor::Prepass, kClientId, -2, resources->latch, resources->gate);
-		// The zenith frame's map, copied before the update reads it and before the clear empties it. A gate, not a revision.
 		const auto& map = *resources->occlusion;
 		auto zenithCopy = AnchorPasses::CopyOf("copy-zenith", map, *resources->zenith, map.Desc().Width, map.Desc().Height);
 		zenithCopy.gate = kZenithEntry;
 		builder.Add(std::move(zenithCopy));
-		// The commit opens it on frames that update. The volumes are declared through their slots, so a new version needs no build.
 		// The shader reads the cascades as one Texture2DArray, so they take the whole-array view.
 		using AnchorPasses::Bind;
 		std::vector<Bind> probeBindings{ Bind::Shared(), Bind::Srv(a_imports.occlusion), Bind::SrvArray(a_imports.shadowCascades),
@@ -252,7 +241,6 @@ struct SkylightingPasses::Impl
 			for (const auto& volume : resources->volumes)
 				volume->Register(a_graph);
 		};
-		// Every run closes the gate first, so other frames update and copy nothing.
 		a_client.active = [state = state] { return state->pending.has_value() || state->clearOcclusion || state->copyZenith; };
 		a_client.commit = [state = state, resources = resources](const FrameAnchors::Point&) {
 			// The map holds the zenith capture this frame only. A clear stays due until it is submitted.
@@ -322,8 +310,8 @@ void SkylightingPasses::Setup(const Skylighting& a_feature, const D3D11_TEXTURE2
 	if (dsvDesc.Format != a_dsvFormat)
 		Fatal(fmt::format("the sky occlusion map's depth view is in format {}, the target's is {}", static_cast<int>(dsvDesc.Format), static_cast<int>(a_dsvFormat)));
 	resources->clearFormat = rhi::helpers::ToRHI(a_dsvFormat);
-	// Every version of the volumes, the first and each reset's, is born in the reset state on the revision lane: unit SH (fully
-	// unoccluded), no accumulated frames, all 32 history bits lit so a reset does not fade in, full visibility, unknown coverage.
+	// The reset state every version of the volumes is born in: unit SH (fully unoccluded), no accumulated frames, all 32 history bits
+	// lit so a reset does not fade in, full visibility, unknown coverage.
 	namespace RF = RenderGraph::Frame;
 	const float unitSH = std::sqrt(4.0f * std::numbers::pi_v<float>);
 	const RF::Birth allBitsLit = RF::Birth::Fill([](std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t a_rows, std::uint32_t a_depth,
@@ -345,8 +333,7 @@ void SkylightingPasses::Setup(const Skylighting& a_feature, const D3D11_TEXTURE2
 		{ DXGI_FORMAT_R8_UNORM, kShadowVisibilityId },
 		{ DXGI_FORMAT_R8_UINT, kCoverageId },
 	};
-	// Declared on the reset count (Skylighting::resets): each reset is a new version of every volume, adopted with its revision. No shader
-	// reads or writes them in an interior cell, so there each is one texel, and leaving it makes new ones in the reset state.
+	// No shader reads or writes them in an interior cell, so there each is one texel, and leaving it makes new ones in the reset state.
 	const auto& resets = a_feature.resets;
 	const std::array<std::uint32_t, 3> extent{ dims[0], dims[1], dims[2] };
 	for (std::size_t i = 0; i < kVolumes; ++i) {
@@ -366,7 +353,6 @@ void SkylightingPasses::Setup(const Skylighting& a_feature, const D3D11_TEXTURE2
 	}
 	next->resources = resources;
 
-	// Readers take them by id, ordered after the update. Published once, for the session: readers follow the versions.
 	PublishedResources::Publish(*resources->occlusion);
 	PublishedResources::Publish(*resources->zenith);
 	PublishedResources::Publish(*resources->volumes[static_cast<std::size_t>(Volume::ProbeArray)]);
@@ -412,10 +398,8 @@ void SkylightingPasses::Update(const Skylighting& a_feature)
 	if (!IsActive())
 		return;
 	auto& state = *impl->state;
-	// A reset is a new version of the volumes, adopted with the reset count (QueueReset) and born in the reset state.
-	// Until a run with the clear has executed, the map holds unwritten memory, so the update waits.
-	// Before the first sun shadows the gate stays closed and the volumes hold this frame. Outside, the volumes come with a later revision than the
-	// frame that left the interior, and there is nothing to update before it.
+	// Until a run with the clear has executed, the map holds unwritten memory, so the update waits. Outside, the volumes come with a later
+	// revision than the frame that left the interior.
 	if (a_feature.sunMaskDrawn && state.mapCleared && VolumesExist())
 		state.pending = MakeShadows(a_feature);
 	// ZenithReady held when this frame's capture was taken, so the map holds it.

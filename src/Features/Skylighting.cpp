@@ -50,12 +50,12 @@ void Skylighting::RestoreDefaultSettings()
 void Skylighting::ResetSkylighting()
 {
 	zenith.valid = false;
-	// The volumes of before the reset stand until the new ones are adopted.
+	// The old volumes stand until the new ones are adopted.
 	probesStale = true;
 	// Taken first: a load's end (the game thread's menu event) during this reset queues another.
 	queuedResetSkylighting.store(false);
 	SkylightingPasses::Get().QueueReset(*this);
-	// The grid's bottom is stale until the next in-world buffer update, so this frame culls no occluder below it.
+	// Stale until the next in-world buffer update, so this frame culls no occluder below it.
 	probeGridBottomZ = -FLT_MAX;
 }
 
@@ -115,9 +115,8 @@ Skylighting::SkylightingCB Skylighting::GetCommonBufferData(bool a_inWorld)
 	auto cellOrigin = cellID * cellSize;
 	probeGridBottomZ = ProbeGridBottomZ(eyePos.z);
 	gridCell = cellID;
-	// Probes that came into the grid since the last update hold another place's data. The margin marks them as invalid by how far the
-	// grid moved, which works only below the grid's size: after a longer jump no probe is valid, as a margin of the whole grid says.
-	// The same after a stay without a sky, where the probes are not updated: the grid may come back near where it was, in another world.
+	// The margin marks the probes that came into the grid since the last update as invalid. After a jump past the grid's size no probe is
+	// valid, nor after a stay without a sky: the grid may come back near where it was, in another world.
 	const float3 moved = updatedGridCell - cellID;
 	const std::array<int, 3> dims{ static_cast<int>(probeArrayDims[0]), static_cast<int>(probeArrayDims[1]), static_cast<int>(probeArrayDims[2]) };
 	const bool left = probesStale || std::abs(moved.x) >= dims[0] || std::abs(moved.y) >= dims[1] || std::abs(moved.z) >= dims[2];
@@ -153,8 +152,7 @@ void Skylighting::Prepass()
 	if (globals::state->isMapMenuOpen)
 		return;
 
-	// Without a sky every reader takes unit SH and full visibility (SharedData::InInterior), though an interior cell that shows its
-	// sky has a full one. The probes keep the place outside until the next update there.
+	// Without a sky every reader takes unit SH and full visibility (SharedData::InInterior), and the probes keep the place outside.
 	if (Util::IsInterior())
 		probesStale = true;
 
@@ -206,7 +204,6 @@ void Skylighting::BeginOcclusionFrame()
 		ResetSkylighting();
 
 	frameCount++;
-	// Every ZENITH_INTERVAL-th capture looks straight down instead, once the graph can copy it (ZenithReady).
 	zenithDue = frameCount % ZENITH_INTERVAL == 0;
 	zenithFrame = false;
 	skyMapDrawn = false;
@@ -247,7 +244,6 @@ bool Skylighting::UpdatesThisFrame() const
 Skylighting::SkyMapSample Skylighting::BeginSkyMap(bool a_zenithReady)
 {
 	zenithFrame = zenithDue && a_zenithReady;
-	// Straight down for the zenith capture, else the frame's sky direction, whichever point sets up the map.
 	return { zenithFrame ? float3{ 0.0f, 0.0f, -1.0f } : occlusionDirection, zenithFrame ? ZENITH_OCCLUSION_EXTENT : occlusionDistance };
 }
 
@@ -267,7 +263,6 @@ void Skylighting::KeepSkyProjection(const REX::W32::XMFLOAT4X4& a_projection)
 void Skylighting::PlaceSkyOcclusionMap()
 {
 	ZoneScopedN("Skylighting - Setup Projection");
-	// The zenith capture goes into the same map, and the graph copies it.
 	const auto sample = BeginSkyMap(SkylightingPasses::Get().ZenithReady());
 	const auto* block = Snapshot::PrecipitationOcclusion::Current();
 	const auto& drawn = Snapshot::FrameCamera::View();
@@ -300,7 +295,7 @@ void Skylighting::RenderOcclusionAtShadowMaps()
 	ZoneScoped;
 
 	BeginOcclusionFrame();
-	// The maps DCLF draws in this frame's shadow epoch. The capture placed the mask's camera, so only DCLF's view of it is left.
+	// The capture placed the mask's camera, so only DCLF's view of it is left.
 	const bool precipitationMask = block->object && dclf.OcclusionReady(DrawcallLimitFix::kPrecipitationOcclusion);
 	const bool skyMap = dclf.OcclusionReady(DrawcallLimitFix::kSkyOcclusion);
 	if (precipitationMask)
@@ -314,8 +309,7 @@ void Skylighting::RenderOcclusion()
 	ZoneScopedS(8);
 	auto& dclf = globals::features::drawcallLimitFix;
 
-	// Drawcall Limit Fix drew the maps in its shadow epoch (RenderOcclusionAtShadowMaps). Without the
-	// sky map the probes keep what they hold, and only DCLF's view of the map is placed.
+	// Without the sky map the probes keep what they hold, and only DCLF's view of the map is placed.
 	const auto* block = Snapshot::PrecipitationOcclusion::Current();
 	if (!block || !block->precipitation || Util::IsInterior())
 		return;

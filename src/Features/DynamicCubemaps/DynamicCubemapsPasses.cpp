@@ -104,7 +104,7 @@ namespace
 	static_assert(ShaderBindings::Words<CaptureBlock>() == 12 && ShaderBindings::Words<InferBlock>() == 9 &&
 				  ShaderBindings::Words<IrradianceBlock>() == 9 && ShaderBindings::Words<EncodeBlock>() == 8 && ShaderBindings::Words<PublishBlock>() == 2);
 
-	/** @brief The capture constants, then the group counts of every indirect dispatch. The commit writes this frame's step and leaves the rest zero. */
+	/** @brief The capture constants, then the group counts of every indirect dispatch. */
 	struct FrameLatch
 	{
 		DynamicCubemaps::UpdateCubemapCB capture;
@@ -121,7 +121,6 @@ namespace
 
 	constexpr std::uint32_t GroupsOffset(std::size_t a_fieldOffset, std::uint32_t a_index) { return static_cast<std::uint32_t>(a_fieldOffset) + a_index * sizeof(Groups); }
 
-	/** @brief Owns its indirect dispatch signature. */
 	using Program = RenderGraph::Programs::Fixed<ComputeProgram>;
 
 	struct Programs
@@ -141,7 +140,6 @@ namespace
 		return RenderGraph::Programs::Queue("DynamicCubemaps", std::move(desc));
 	}
 
-	/** @brief The chain's programs, plus OMS's GenerateMips for arrays and cubes. Queued at setup. */
 	std::shared_ptr<const Programs> QueuePrograms()
 	{
 		auto programs = std::make_shared<Programs>();
@@ -201,7 +199,6 @@ namespace
 		std::uint32_t groups = 0;
 		bool barrier = false;
 
-		/** @brief The push words the block takes. */
 		std::uint32_t Words() const
 		{
 			std::uint32_t count = 0;
@@ -217,12 +214,7 @@ namespace
 		}
 	};
 
-	/**
-	 * @brief Fixed from the build on, so its recording is the same every frame.
-	 *
-	 * The state machine spreads one update over several frames. Every dispatch is recorded once and takes its group count from the
-	 * latch, zero when it is not due. So the words of its block are data, resolved to heap indices when the pass records.
-	 */
+	/** @brief A pass's dispatches as data. The words of their blocks are resolved to heap indices when the pass records. */
 	struct Plan
 	{
 		std::shared_ptr<const Programs> programs;  // keeps the dispatches' programs
@@ -243,7 +235,6 @@ namespace
 		std::shared_ptr<const Plan> plan;
 	};
 
-	/** @brief Group counts come from the latch. The commit zeroes those not needed this frame, so the recording stays the same. */
 	class GatedComputePass final : public org::TypedRenderGraphPass<GatedComputePass, GatedFrame, GatedBindings>
 	{
 	public:
@@ -279,7 +270,6 @@ namespace
 			return bindings;
 		}
 
-		// Everything the recording depends on is fixed with the plan. The frame's work is in the latch.
 		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, plan.get()); }
 
 		GatedFrame Prepare(const GatedBindings&, const org::PassPrepareContext&) const { return { plan }; }
@@ -366,7 +356,7 @@ namespace
 		std::shared_ptr<CopyDirty> dirty;
 	};
 
-	/** @brief Copies in the runs after their source changed. Only for copies whose result stays the same between the frames that need them. */
+	/** @brief Copies in the runs after its source changed. */
 	class CopyPass final : public org::TypedRenderGraphPass<CopyPass, CopyFrame, CopyBindings>
 	{
 	public:
@@ -394,7 +384,6 @@ namespace
 		// A late recording worker may record it: Record reads only its run, bindings and frame data.
 		static constexpr bool kRecordOnWorker = true;
 
-		// A run that left the gate entry closed records only barriers.
 		static bool SkipsAtExecution(const CopyBindings&, const CopyFrame& a_frame, const org::PassRecordContext& a_recording)
 		{
 			return a_frame.gate && !a_frame.gate->IsOpen(a_recording.Run(), a_frame.entry);
@@ -429,7 +418,6 @@ namespace
 		explicit operator bool() const { return depth && main && reflections && defaultCubemap; }
 	};
 
-	/** @brief What a registration is made for: the reflection cubemap's edge, and the imports the last update found. */
 	struct ClientKey
 	{
 		std::uint32_t size = 0;
@@ -438,7 +426,7 @@ namespace
 		bool operator==(const ClientKey&) const = default;
 	};
 
-	/** @brief a_main is the capture's colour source: the forward pass's main target. */
+	/** @brief a_main is the capture's colour source. */
 	Imports Import(std::uint32_t a_main, const FrameAnchors::Texture& a_default)
 	{
 		Imports imports;
@@ -459,7 +447,6 @@ namespace
 struct DynamicCubemapsPasses::Impl
 {
 	UINT size = 0;  // mip 0, the engine's reflections cubemap's size
-	// Built at setup. A shader reload swaps their pipelines (ComputeProgram's live slot).
 	std::shared_ptr<const Programs> programs;
 	org::OwnedDescriptorBinding sampler;
 	std::shared_ptr<org::LatchBlock> latch;
@@ -471,11 +458,10 @@ struct DynamicCubemapsPasses::Impl
 			(*dirty)[entry].store(entry == kFilteredMipZeroEntry);
 		return dirty;
 	}();
-	// The capture's colour source, as the last update found it: Deferred's forward target, which the engine binds. Not a frame
-	// variable. The key reads it and imports it, so no import is made mid-frame. kMAIN until the first update.
+	// The capture's colour source, as the last update found it: Deferred's forward target.
 	RenderGraph::Frame::Observed<std::uint32_t> captureMain{ "DynamicCubemaps.CaptureMain" };
 
-	/** @brief The capture's colour source a revision carries. */
+	/** @brief kMAIN until the first update. */
 	std::uint32_t CaptureMain(const RenderGraph::Frame::Inputs& a_in) const
 	{
 		const auto* main = captureMain.Get(a_in);
@@ -489,7 +475,7 @@ struct DynamicCubemapsPasses::Impl
 	std::unique_ptr<GraphResources::Texture2D> inferred, filtered;
 	// What the inference takes where neither the capture nor the engine's cubemap has anything. Loaded from its file at setup.
 	std::unique_ptr<GraphResources::Texture2D> defaultCubemap;
-	// Kept for the copy that follows every frame.
+	// The encoder's output, copied to the BC6H textures, which can't have a UAV.
 	std::array<std::array<std::unique_ptr<GraphResources::Texture2D>, kMips>, 2> scratch;
 	// Uploaded as zeros, so they are black until the first publish.
 	std::array<std::unique_ptr<GraphResources::Texture2D>, 2> env, bc6h;
@@ -497,7 +483,6 @@ struct DynamicCubemapsPasses::Impl
 	// The last commit's step, until its stage is submitted.
 	std::optional<DynamicCubemaps::UpdateStep> committed;
 
-	/** @brief The registration for a new key, when a revision starts. A nested class, so it reads a_self's impl. */
 	static bool MakeClient(DynamicCubemapsPasses* a_self, const ClientKey& a_key, FrameAnchors::ClientDesc& a_client);
 
 	FrameAnchors::Texture Default() const { return RenderGraph::AnchorPasses::TextureOf(*defaultCubemap); }
@@ -530,7 +515,6 @@ struct DynamicCubemapsPasses::Impl
 		filtered->Register(a_graph);
 	}
 
-	/** @brief Each cubemap runs only on its capture frames. */
 	std::shared_ptr<const Plan> CapturePlan(const Imports& a_imports) const
 	{
 		auto plan = std::make_shared<Plan>();
@@ -577,7 +561,7 @@ struct DynamicCubemapsPasses::Impl
 		return plan;
 	}
 
-	/** @brief Mips 1 to 8, spread over frames by the state machine. */
+	/** @brief Mips 1 to 8. */
 	std::shared_ptr<const Plan> IrradiancePlan() const
 	{
 		auto plan = std::make_shared<Plan>();
@@ -640,7 +624,6 @@ struct DynamicCubemapsPasses::Impl
 		return plan;
 	}
 
-	/** @brief After an inference. The result is the same between inference frames. */
 	std::shared_ptr<const CopyPlan> FilteredMipZeroPlan() const
 	{
 		auto plan = std::make_shared<CopyPlan>();
@@ -651,7 +634,6 @@ struct DynamicCubemapsPasses::Impl
 		return plan;
 	}
 
-	/** @brief After a publish. The result is the same between publish frames. */
 	std::shared_ptr<const CopyPlan> BC6HPlan(std::uint32_t a_cubemap) const
 	{
 		auto plan = std::make_shared<CopyPlan>();
@@ -664,7 +646,7 @@ struct DynamicCubemapsPasses::Impl
 		return plan;
 	}
 
-	/** @brief Writes the group counts and capture constants of the state machine's next step. Executed advances past it: a stage that is dropped leaves the step due. */
+	/** @brief Writes the state machine's next step. The executed callback advances past it, so a stage that is dropped leaves the step due. */
 	void Commit()
 	{
 		auto& feature = globals::features::dynamicCubemaps;
@@ -712,7 +694,6 @@ DynamicCubemapsPasses::~DynamicCubemapsPasses() = default;
 
 void DynamicCubemapsPasses::Setup()
 {
-	// Once a session. The cubemaps are published, so they are never torn down.
 	if (!BeginSetup())
 		return;
 	try {
@@ -767,14 +748,11 @@ void DynamicCubemapsPasses::Setup()
 		}
 		state->defaultCubemap = RenderGraph::PublishFileTexture("Data\\Shaders\\DynamicCubemaps\\defaultcubemap.dds", kDefaultCubemapId);
 		// The engine made its targets just before CS's setup.
-		// Deferred has not chosen the forward targets yet; the first update moves the import to its main target.
 		if (const auto imports = Import(RE::RENDER_TARGETS::kMAIN, state->Default()); !imports)
 			Fatal(fmt::format("its inputs cannot be imported (depth {}, main {}, reflections {}, default cubemap {})", imports.depth != nullptr,
 				imports.main != nullptr, imports.reflections != nullptr, imports.defaultCubemap != nullptr));
 		state->copyGate = RenderGraph::RunGate::Create("cs.dyncubemaps.copies", kGateEntries);
 		impl = std::move(state);
-		// Declared on the reflection cubemap. Its first registration is at the first revision after this; the anchors then hold
-		// it until the shared constants exist.
 		auto* self = this;
 		impl->client = RenderGraph::Frame::DeclareClient<ClientKey>(
 			kClientId, RenderGraph::Frame::DependsOn(RenderGraph::Frame::Vars::ReflectionCubemap(), impl->captureMain.Var()),
@@ -784,7 +762,6 @@ void DynamicCubemapsPasses::Setup()
 					return std::nullopt;
 				// Zero until EngineTargets raised it: the cubemap the textures were made for.
 				const auto cubemap = a_in.Get(RenderGraph::Frame::Vars::ReflectionCubemap());
-				// Imported here, when the revision starts, so a new texture joins the revision.
 				const auto main = current->CaptureMain(a_in);
 				auto imports = Import(main, current->Default());
 				if (!imports)
@@ -834,7 +811,6 @@ bool DynamicCubemapsPasses::Impl::MakeClient(DynamicCubemapsPasses* a_self, cons
 				{ current->latch, offset });
 		};
 	};
-	// In the graph from the start. Its entry opens only after an encode wrote the scratch.
 	const auto bc6hCopy = [self](std::uint32_t a_cubemap) {
 		return [self, a_cubemap]() -> std::shared_ptr<org::RenderPass> {
 			const auto& current = self->impl;
@@ -844,7 +820,6 @@ bool DynamicCubemapsPasses::Impl::MakeClient(DynamicCubemapsPasses* a_self, cons
 	a_client.id = kClientId;
 	a_client.sharedConstants = true;
 	a_client.gates = { made->copyGate };
-	// Gated so the anchor can run in a frame phase. Dispatch counts are zero in runs the commit did not write, and copies skip at execution.
 	const auto pass = [&a_client](const char* a_name, std::int32_t a_order, FrameAnchors::PassKind a_kind, std::function<std::shared_ptr<org::RenderPass>()> a_make) {
 		a_client.passes.push_back({ .name = a_name,
 			.anchor = FrameAnchors::Anchor::DeferredPasses,
@@ -871,7 +846,6 @@ bool DynamicCubemapsPasses::Impl::MakeClient(DynamicCubemapsPasses* a_self, cons
 		if (self->impl)
 			self->impl->Register(a_graph);
 	};
-	// No active callback, so the commit runs every run.
 	a_client.commit = [self](const FrameAnchors::Point&) {
 		if (self->impl)
 			self->impl->Commit();
@@ -890,15 +864,11 @@ void DynamicCubemapsPasses::AfterUpdate()
 {
 	if (!impl)
 		return;
-	// The first update moves the capture's colour source to Deferred's forward target. The next revision carries it and makes
-	// the client for it. Old imports stay alive with the builds that hold them.
 	impl->captureMain.Observe(static_cast<std::uint32_t>(globals::deferred->forwardRenderTargets[0]));
 }
 
 void DynamicCubemapsPasses::ClearShaderCache()
 {
-	// The programs reload with every live pipeline (RenderGraphRuntime::RequestShaderReload). No cubemap counts as valid until
-	// its next encode.
 	if (impl)
 		impl->committed.reset();
 }

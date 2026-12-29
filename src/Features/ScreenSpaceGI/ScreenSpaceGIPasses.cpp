@@ -96,7 +96,6 @@ namespace
 		bool operator==(const Config&) const = default;
 
 		bool FullRes() const { return resolutionMode == 0; }
-		/** @brief From a revision's values (or the newest written ones, with Inputs(nullptr)). */
 		static Config For(const Frame::Inputs& a_in)
 		{
 			const auto& settings = globals::features::screenSpaceGI.settings;
@@ -119,7 +118,6 @@ namespace
 		static ProgramConfig Of(const Config& a_config) { return { a_config.resolutionMode, a_config.temporal, a_config.gi, a_config.specular }; }
 	};
 
-	/** @brief A step's own defines. The common defines are added at setup (ResolveDefines). */
 	std::vector<std::pair<std::string, std::string>> StepDefines(Step a_step, const ProgramConfig& a_config)
 	{
 		std::vector<std::pair<std::string, std::string>> defines;
@@ -189,7 +187,7 @@ namespace
 		std::array<std::shared_ptr<const ComputeProgram>, kSteps> steps;
 	};
 
-	/** @brief The programs lane. Null, logged, on failure. */
+	/** @brief On the programs lane. Null, logged, on failure. */
 	std::shared_ptr<const ChainPrograms> LoadPrograms(rhi::Device a_device, const DefineTable& a_defines, const ProgramConfig& a_config)
 	{
 		auto programs = std::make_shared<ChainPrograms>();
@@ -215,7 +213,7 @@ namespace
 		return programs;
 	}
 
-	/** @brief What the chain reads: the engine's slots, stable for the session, and the noise texture. */
+	/** @brief What the chain reads. */
 	struct EngineInputs
 	{
 		FrameAnchors::Texture depth, main, normalRoughness, motionVectors, noise;
@@ -224,7 +222,7 @@ namespace
 		explicit operator bool() const { return depth && main && normalRoughness && motionVectors && noise; }
 	};
 
-	/** @brief The engine's slots with a_noise, and Deferred's forward colour target a_main. */
+	/** @brief a_main is Deferred's forward colour target. */
 	EngineInputs InputsWith(const FrameAnchors::Texture& a_noise, std::uint32_t a_main)
 	{
 		EngineInputs inputs;
@@ -250,11 +248,7 @@ namespace
 		return { (std::max)(size.width, 1u), (std::max)(size.height, 1u) };
 	}
 
-	/**
-	* @brief The size of the textures that hold the chain's internal-size content: the render size shifted down by the
-	* resolution mode, as INTERNAL_TEX_DIM in common.hlsli. At full resolution it is the render size, which the outputs
-	* and the full-resolution scratch have too.
-	*/
+	/** @brief The render size shifted down by the resolution mode, as INTERNAL_TEX_DIM in common.hlsli. */
 	Vars::Extent2D InternalSize(const Vars::Extent2D& a_render, int a_resolutionMode)
 	{
 		const auto shift = static_cast<std::uint32_t>(a_resolutionMode);
@@ -315,18 +309,14 @@ namespace
 	} };
 
 	/**
-	* @brief Declared at setup and kept. The textures the next frame reads are declared on the render size and the settings
-	* that make them exist; each is one texel while that is off (the existence rule), so no slot ever goes away.
-	* Each composite input has one published slot. At full resolution it is also the history, except AO: its history is linear
-	* and its output is resolved, so the AO partner is the history at every resolution and GI writes the resolved output. The
-	* chain reprojects into a scratch at full resolution, which the disocclusion pass writes and GI reads in the same run, so it
-	* is a declared transient: the frame placement may share its bytes. Below full resolution the partner is the history and the
-	* upsample writes the output. The other partners exist only below full resolution and each scratch only at it, so a mode
-	* change is a new version of each. The history (the accumulation, the previous geometry and the partners) holds the chain's
-	* internal-size content, so it is InternalSize; the outputs and the scratch are render size. The composite reads the
-	* outputs by pixel, so their size needs nothing from it.
-	* The radiance and the blur's inputs are declared transients too, of InternalSize. As transients of the registration they
-	* would get new descriptor slots with each size, which NVIDIA's D3D12 driver does not follow (OpenRenderGraph/DriverWorkarounds.h).
+	* @brief Declared at setup and kept. A texture whose settings are off is one texel.
+	*
+	* At full resolution each published output is also the history, and the chain reprojects into a scratch, which the disocclusion pass
+	* writes and GI reads. Below it the partner is the history and the upsample writes the output. AO's history is linear and its output is
+	* resolved, so its partner is the history at every resolution, and GI writes the resolved output. The accumulation, the previous
+	* geometry and the partners are InternalSize, the outputs and the scratch render size.
+	* The radiance and the blur's inputs are declared too, since transients of the registration would get new descriptor slots with each
+	* size, which NVIDIA's D3D12 driver does not follow (OpenRenderGraph/DriverWorkarounds.h).
 	*/
 	struct Fixed
 	{
@@ -377,7 +367,6 @@ namespace
 		// targets for the prefilter writes past them, made only when that is under kMips.
 		std::uint32_t depthMips = kMips, internalMips = kMips;
 		Texture workingDepthPad, normalPad, radiancePad;
-		// Declared transients, written and read in one run.
 		const GraphResources::Texture2D *radianceTemp = nullptr, *radiance = nullptr, *yBlurInput = nullptr, *coCgBlurInput = nullptr;
 		// Read by the next frame's disocclusion pass.
 		const GraphResources::Texture2D *accum = nullptr, *prevGeo = nullptr, *ao = nullptr, *y = nullptr, *coCg = nullptr, *spec = nullptr;
@@ -395,7 +384,6 @@ namespace
 	/** @brief Handle 0 for an input the permutation does not touch. */
 	Bind Srv(const FrameAnchors::Texture& a_texture) { return a_texture ? Bind::Srv(a_texture) : Bind::Unused(); }
 
-	/** @brief Uses the slot when versioned, so a new size is a new version. Handle 0 for a texture the permutation lacks. */
 	Bind Srv(const GraphResources::Texture2D* a_texture) { return a_texture ? Bind::Srv(*a_texture) : Bind::Unused(); }
 	Bind Uav(const GraphResources::Texture2D* a_texture) { return a_texture ? Bind::Uav(*a_texture) : Bind::Unused(); }
 
@@ -463,13 +451,11 @@ namespace
 		return binds;
 	}
 
-	/** @brief An aliasable transient of a_size. Made at each registration. */
 	Texture MakeTransient(DXGI_FORMAT a_format, UINT a_mips, const char* a_name, const Vars::Extent2D& a_size)
 	{
 		return std::make_shared<GraphResources::Texture2D>(TextureDesc(a_format, a_mips, a_size), a_name, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 	}
 
-	/** @brief Registered with each build of the anchor's graph: the declared textures, then this registration's transients. */
 	std::function<void(org::RenderGraph&)> Registrar(std::shared_ptr<const GiState> a_state)
 	{
 		return [a_state](org::RenderGraph& a_graph) {
@@ -486,23 +472,19 @@ namespace
 struct ScreenSpaceGIPasses::Impl
 {
 	std::shared_ptr<const Fixed> fixed;
-	// Declared at setup and kept. New define settings are programs built off the render thread, a new shape a new client.
 	Frame::DeclaredProgram<ChainPrograms> programs;
 	Frame::DeclaredClient client;
-	// Loaded from its file at setup.
 	std::unique_ptr<GraphResources::Texture2D> noiseTexture;
 	FrameAnchors::Texture noise;
-	// Deferred's forward colour target, once a world frame's StartDeferred captured it. The key reads it.
+	// Deferred's forward colour target, once a world frame's StartDeferred captured it.
 	Frame::Observed<std::uint32_t> forwardMain{ "ScreenSpaceGI.ForwardMain" };
 	// The snapshot's map menu is open over a flat world map. SSGI is off while it is.
 	Frame::Observed<bool> flatWorldMap{ "ScreenSpaceGI.FlatWorldMap" };
-	// The last frame's result, which the next one blends with. A run with a gap, a cut or a reset before it has none.
 	Frame::TemporalHistory history;
 	std::optional<Frame::TemporalHistory::Key> committedHistory;  // the last commit's, until its stage is submitted
 	// Set by the first Prepass.
 	bool frameReady = false;
 
-	/** @brief The client's key for a revision's values. */
 	std::optional<Shape> KeyFor(const Frame::Inputs& a_in) const
 	{
 		Shape shape;
@@ -523,7 +505,6 @@ struct ScreenSpaceGIPasses::Impl
 		return shape;
 	}
 
-	/** @brief The registration for a new shape, when a revision starts. */
 	bool MakeClient(const Shape& a_shape, FrameAnchors::ClientDesc& a_client)
 	{
 		auto state = std::make_shared<GiState>();
@@ -531,8 +512,6 @@ struct ScreenSpaceGIPasses::Impl
 		state->fixed = fixed;
 		const auto& config = a_shape.config;
 
-		// At full resolution the published outputs are the history; below it the upsample writes them. AO's history is
-		// always its partner, and at full resolution GI writes the resolved AO into the output.
 		const auto& history = config.FullRes() ? fixed->outputs : fixed->partners;
 		const auto& scratch = config.FullRes() ? fixed->scratch : fixed->outputs;
 		state->accum = fixed->accum.Get();
@@ -599,7 +578,7 @@ struct ScreenSpaceGIPasses::Impl
 				binds.push_back(std::move(bind));
 			builder.Add(AnchorPasses::Dispatch{ .name = kStepInfo[step].name, .program = program, .bindings = std::move(binds), .gate = step });
 		}
-		// Without the blur, the next frame reads counts the disocclusion pass cannot write in place. The size is the revision's.
+		// Without the blur, the next frame reads counts the disocclusion pass cannot write in place.
 		if (!config.blur)
 			builder.Add(AnchorPasses::CopyOf("keep-accumulation", *state->accumScratch, *state->accum, internal.width, internal.height));
 		a_client.id = kClientId;
@@ -618,19 +597,14 @@ struct ScreenSpaceGIPasses::Impl
 		return true;
 	}
 
-	/**
-	* @brief Each run: this frame's constants and group counts. A frame whose history does not fit (TemporalHistory) accumulates nothing.
-	* A new configuration or size is a new version of the textures, born zero, and so is a loading screen or shader reload (Prepass).
-	*/
+	/** @brief This frame's constants and group counts. A frame whose history does not fit accumulates nothing. */
 	void Commit(const GiState& a_state)
 	{
 		const auto& adopted = Frame::Revision::Adopted();
 		auto& feature = globals::features::screenSpaceGI;
 		committedHistory.reset();
 
-		// TexDim is the world's engine targets' size this registration was made for, which the inputs and the
-		// working depth have. FrameDim is the render size, which the Y output has: the shaders size the internal textures
-		// from it (INTERNAL_TEX_DIM), so it must be exactly the size they were made at.
+		// The shaders size the internal textures from FrameDim (INTERNAL_TEX_DIM), so it must be exactly the size they were made at.
 		const auto& shape = a_state.shape;
 		const float2 texDim{ static_cast<float>(shape.size.width), static_cast<float>(shape.size.height) };
 		const auto extent = adopted.Extent(fixed->outputs[kY]);
@@ -639,7 +613,6 @@ struct ScreenSpaceGIPasses::Impl
 		const auto constants = feature.BuildConstants(texDim, float2{ static_cast<float>(full[0]), static_cast<float>(full[1]) }, history.Valid(historyKey));
 		committedHistory = historyKey;
 		fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, constants);
-		// The registration's resolution mode, which its programs were made for.
 		const auto shift = static_cast<uint>(a_state.shape.config.resolutionMode);
 		const std::array<uint, 2> internal{ full[0] >> shift, full[1] >> shift };
 		const auto open = [&](Step a_step, const std::array<uint, 2>& a_size, uint a_tile) {
@@ -661,7 +634,6 @@ ScreenSpaceGIPasses::~ScreenSpaceGIPasses() = default;
 
 void ScreenSpaceGIPasses::Setup()
 {
-	// Once a session. The composite's inputs are published, so they are never torn down.
 	auto* host = BeginSetup();
 	if (!host)
 		return;
@@ -674,9 +646,6 @@ void ScreenSpaceGIPasses::Setup()
 		fixed->latch = RenderGraph::MakeLatch("cs.ssgi.latch", static_cast<std::uint32_t>(sizeof(ScreenSpaceGI::SSGICB)));
 		fixed->gate = RenderGraph::RunGate::Create("cs.ssgi.gate", kSteps);
 
-		// History, declared on the render size, the resolution mode and the settings that make each exist (one texel while it
-		// does not). Every version is born zero on the lane. A new configuration or a reset (historyResets) is a new version, so
-		// the history never carries over a change, and no pass clears it.
 		const auto& feature = globals::features::screenSpaceGI;
 		// A partner exists only below full resolution, where it is the history. AO's partner always exists.
 		// a_internal: the texture holds the chain's internal-size content (InternalSize). Otherwise it is render size.
@@ -707,8 +676,7 @@ void ScreenSpaceGIPasses::Setup()
 					return key;
 				});
 		};
-		// The full-resolution scratch: graph-only and Transient, so each version is born undefined and only the frame placement
-		// places it (ORG_FRAME_PLACEMENT). Otherwise each version has memory of its own. One texel below full resolution.
+		// The full-resolution scratch.
 		const auto declareScratch = [&](const char* a_name, DXGI_FORMAT a_format, bool a_specular) {
 			return Frame::DeclareTexture2D(
 				a_name, DependsOn(Vars::RenderSize(), s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.ResolutionMode, s.EnableTemporalDenoiser, s.EnableBlur),
@@ -719,8 +687,7 @@ void ScreenSpaceGIPasses::Setup()
 				},
 				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 		};
-		// The internal-size transients: the radiance GI reads, and what it writes for the blur. Versioned and Transient like the
-		// scratch, so they keep their descriptor slots over a size change where the driver needs that.
+		// The internal-size transients: the radiance GI reads, and what it writes for the blur.
 		const auto declareInternal = [&](const char* a_name, DXGI_FORMAT a_format, bool a_blur) {
 			return Frame::DeclareTexture2D(
 				a_name, DependsOn(Vars::RenderSize(), s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.ResolutionMode, s.EnableTemporalDenoiser, s.EnableBlur),
@@ -760,14 +727,11 @@ void ScreenSpaceGIPasses::Setup()
 		next->fixed = fixed;
 		next->noiseTexture = RenderGraph::PublishFileTexture("Data\\Shaders\\ScreenSpaceGI\\fast_2uges.dds", kNoiseId);
 		next->noise = AnchorPasses::TextureOf(*next->noiseTexture);
-		// The define settings choose the programs. The first is built here, the others on the programs lane, before the
-		// revision that needs them starts.
 		next->programs = Frame::DeclareProgram("ScreenSpaceGI::Chain", DependsOn(s.ResolutionMode, s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.EnableTemporalDenoiser, s.EnableBlur), [](const Frame::Inputs& a_in) { return ProgramConfig::Of(Config::For(a_in)); }, [device = org::host::Device(*host), defines = ResolveDefines()](const ProgramConfig& a_config) { return LoadPrograms(device, *defines, a_config); });
 		if (!next->programs)
 			Fatal("its programs could not be built");
 		auto* self = next.get();
 		next->client = Frame::DeclareClient<Shape>(kClientId, DependsOn(Vars::DisplaySize(), Vars::RenderSize(), s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.ResolutionMode, s.EnableTemporalDenoiser, s.EnableBlur, next->forwardMain.Var(), next->flatWorldMap.Var()), [self](const Frame::Inputs& a_in) { return self->KeyFor(a_in); }, [self](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) { return self->MakeClient(a_shape, a_client); });
-		// The composite reads them by id, ordered after the chain. Published once: readers follow their versions.
 		for (std::uint32_t i = 0; i < kOutputs; ++i)
 			PublishedResources::Publish(kOutputInfo[i].id, *fixed->outputs[i]);
 		impl = std::move(next);
@@ -799,7 +763,6 @@ void ScreenSpaceGIPasses::Prepass()
 		impl->history.Clear();
 		feature.historyResets = feature.historyResets.Get() + 1u;
 	}
-	// The engine's slots and the noise texture are stable for the session.
 	// Deferred names its forward target in StartDeferred; kFRAMEBUFFER (0) means no world frame captured one yet.
 	const auto main = globals::deferred ? static_cast<std::uint32_t>(globals::deferred->forwardRenderTargets[0]) : 0u;
 	if (!InputsWith(impl->noise, main ? main : static_cast<std::uint32_t>(RE::RENDER_TARGET::kMAIN)))

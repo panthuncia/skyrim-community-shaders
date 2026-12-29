@@ -198,7 +198,6 @@ void ScreenSpaceGI::DrawSettings()
 
 		if (ImGui::BeginTable("Less Work", 3, ImGuiTableFlags_SizingStretchSame)) {
 			ImGui::TableNextColumn();
-			// A click writes the setting, so it raises its event.
 			Util::RadioButton(T(TKEY("full_res"), "Full Res"), settings.ResolutionMode, 0);
 			ImGui::TableNextColumn();
 			Util::RadioButton(T(TKEY("half_res"), "Half Res"), settings.ResolutionMode, 1);

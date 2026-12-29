@@ -1,7 +1,5 @@
-// Copies one mip of the filtered environment, every face, into a published cubemap: Dynamic Cubemaps
-// (src/Features/DynamicCubemaps/DynamicCubemapsPasses.cpp). The copy is a dispatch, so
-// it can run only on the frames that publish (an indirect dispatch whose group counts the frame's
-// latch region holds) while the recording is kept.
+// Copies one mip of the filtered environment, every face, into a published cubemap. As an indirect dispatch the copy can run only on
+// the frames that publish while the recording is kept.
 
 #include "Common/OrgResources.hlsli"
 

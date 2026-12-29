@@ -42,7 +42,7 @@ namespace
 		ShaderBindings::Handle envTexture, iblTexture, linearSampler;
 	};
 
-	// The environment's projection or clear, then the sky's. Every commit opens both.
+	// The environment's projection or clear, then the sky's.
 	constexpr std::uint32_t kEnvEntry = 0;
 	constexpr std::uint32_t kSkyEntry = 1;
 
@@ -56,7 +56,6 @@ namespace
 		bool operator==(const Source&) const = default;
 	};
 
-	/** @brief The client's key. A change registers the client again with the next revision. */
 	struct ClientKey
 	{
 		bool sky = false;           // the engine made its reflection cubemap
@@ -76,18 +75,15 @@ struct IBLPasses::Impl
 	std::shared_ptr<RenderGraph::RunGate> gate;  // opened by every commit
 	RenderGraph::Frame::DeclaredClient client;
 
-	/** @brief The registration for a_key. The passes take their sources from it when they are made. */
 	bool MakeClient(const ClientKey& a_key, FrameAnchors::ClientDesc& a_client) const
 	{
 		const Source skySource{ a_key.sky ? FrameAnchors::EngineTexture(FrameAnchors::Cubemap(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS)) : FrameAnchors::Texture{}, {} };
-		// Only the published twin is read, since an import is not ordered after its producer. Without it the SH is zero.
+		// Only the published twin is read, since an import is not ordered after its producer.
 		const Source envSource{ {}, a_key.envPublished ? DynamicCubemapsPasses::kEnvId : std::string_view{} };
 		if (a_key.sky && !skySource.resource)
 			logger::warn("[ORG] IBL: the engine's reflection cubemap cannot be imported; the sky SH is zero");
 		a_client.id = kClientId;
-		// Each projects a cubemap into a 4x1 SH texture, one 16x16 group through its entry, or clears it without a source (recorded
-		// at execution, skipping a closed run). The environment is projected only while the DALC mode reads it, and
-		// the last values stay otherwise.
+		// The environment is projected only while the DALC mode reads it, and the last values stay otherwise.
 		using namespace RenderGraph::AnchorPasses;
 		Builder builder(FrameAnchors::Anchor::Prepass, kClientId, a_key.environment ? 0 : 1, {}, gate);
 		const auto add = [&](const char* a_name, std::uint32_t a_entry, const Source& a_source, const GraphResources::Texture2D& a_target) {
@@ -116,7 +112,6 @@ struct IBLPasses::Impl
 			envTarget->Register(a_graph);
 			skyTarget->Register(a_graph);
 		};
-		// Nothing is projected while the scene disables IBL. The passes stay in the graph and their gate stays shut.
 		a_client.active = [] { return !globals::features::ibl.IsDisabledForCurrentScene(); };
 		logger::info("[ORG] IBL: a client for the next revision (sky SH from {}, environment SH {})", skySource ? "the reflection cubemap" : "nothing",
 			!a_key.environment ? "not projected" : (envSource ? "from Dynamic Cubemaps' published cubemap" : "zero (Dynamic Cubemaps' cubemap is not published)"));
@@ -126,7 +121,6 @@ struct IBLPasses::Impl
 
 void IBLPasses::Setup()
 {
-	// Once a session. The SH textures are published, so they are never torn down.
 	if (!BeginSetup())
 		return;
 	auto state = std::make_unique<Impl>();
@@ -135,7 +129,6 @@ void IBLPasses::Setup()
 		desc.defines.push_back({ L"DYNAMIC_CUBEMAPS", L"" });
 	state->program = RenderGraph::Programs::Queue("IBL", std::move(desc));
 	state->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-	// Read in the next frame.
 	const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::History };
 	state->env = std::make_unique<GraphResources::Texture2D>(ShTextureDesc(), std::string(kEnvId), options);
 	state->sky = std::make_unique<GraphResources::Texture2D>(ShTextureDesc(), std::string(kSkyId), options);
@@ -145,11 +138,9 @@ void IBLPasses::Setup()
 	// The draws read them before the first projection, and the environment's for as long as the DALC mode skips it.
 	state->env->UploadZeros();
 	state->sky->UploadZeros();
-	// DCLF's colour passes read them by name, ordered after the projection. Published once, for the session.
 	PublishedResources::Publish(*state->env);
 	PublishedResources::Publish(*state->sky);
-	// The client follows the reflection cubemap and the DALC mode from the first revision. Dynamic Cubemaps publishes its
-	// cubemap at its own setup, before the first revision starts, for the session, so its being loaded says the id exists.
+	// Dynamic Cubemaps publishes its cubemap at its own setup, before the first revision, so its being loaded says the id exists.
 	using namespace RenderGraph::Frame;
 	auto* made = state.get();
 	state->client = DeclareClient<ClientKey>(

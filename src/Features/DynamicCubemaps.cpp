@@ -276,7 +276,6 @@ void DynamicCubemaps::Reset()
 		return;
 	activeReflections = globals::state->activeReflections;
 
-	// The adopted snapshot's sky: the game state after the update this frame rendered, as the live sky was here.
 	fakeReflections = activeReflections && Snapshot::Core().hideSky;
 
 	if (!activeReflections && !Util::IsInterior()) {
