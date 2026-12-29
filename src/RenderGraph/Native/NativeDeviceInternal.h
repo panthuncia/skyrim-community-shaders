@@ -609,6 +609,13 @@ namespace RenderGraph::Engine::Native
 				}
 			};
 
+			// Under presentLock: what the present in progress measured, for PresentTrace. presentedNs is 0 when nothing was shown.
+			struct LastPresent
+			{
+				int64_t presentedNs = 0;
+				double acquireMs = 0.0, callMs = 0.0;
+			} lastPresent;
+
 			// Submission thread, under presentLock: the swap chain's Present call, the whole queued present, and its wait in the thread's queue.
 			PresentStepStats presentCallStats, presentTaskStats, presentLagStats;
 

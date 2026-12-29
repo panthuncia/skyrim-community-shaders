@@ -19,6 +19,7 @@
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/ParkGate.h"
 #include "RenderGraph/Native/PluginPresents.h"
+#include "RenderGraph/Native/PresentTrace.h"
 #include "RenderGraph/Native/SceneClient.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Scheduling/EngineTrace.h"
@@ -325,6 +326,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 				}
 				Util::SleepUntil(until);
 				FrameTiming::AddWaitMs(sleepMs);
+				PresentTrace::Current().movedSleepMs = static_cast<float>(sleepMs);
 			}
 
 			void Entered()
@@ -557,7 +559,9 @@ namespace RenderGraph::Engine::Native::RenderThread
 			const StallProbe::RenderScope probe(StallProbe::RenderPart::Pace);
 			const auto paceStart = std::chrono::steady_clock::now();
 			Native::PacePresent();
-			FrameTiming::AddWaitMs(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - paceStart).count());
+			const double waitedMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - paceStart).count();
+			FrameTiming::AddWaitMs(waitedMs);
+			PresentTrace::Current().gpuWaitMs = static_cast<float>(waitedMs);
 		}
 		// Reflex's sleep comes before the adoption too. Other limiters' waits, moved here from End, come first: Reflex marks the frame's start
 		// after its sleep.
@@ -570,7 +574,9 @@ namespace RenderGraph::Engine::Native::RenderThread
 				FreeSlice::Begin(FreeSlice::Window::Reflex);
 				FreeSlice::Run();
 			}
+			const auto reflexStart = std::chrono::steady_clock::now();
 			Streamline::GetSingleton()->ReflexSleepRender();
+			PresentTrace::Current().reflexSleepMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - reflexStart).count();
 			if (slice)
 				FreeSlice::End();
 		}
@@ -595,6 +601,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 					::Sleep(static_cast<DWORD>(rest));
 			}
 		}
+		PresentTrace::Current().startNs = Util::ClockNs();
 		using End = void (*)(RE::BSGraphics::Renderer*);
 		static REL::Relocation<End> end{ REL::RelocationID(75461, 77246) };
 		// No lock is needed: other producers park the render thread before they begin a frame.
@@ -835,6 +842,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		const auto entered = std::exchange(EndWait::g_entered, {});
 		const double waitMs = std::chrono::duration<double, std::milli>(EndWait::Clock::now() - entered).count();
 		TracyPlot("CS.Native.EndWaitMs", waitMs);
+		PresentTrace::Current().endWaitMs = static_cast<float>(waitMs);
 		if (EndWait::On())
 			EndWait::g_mover.OnFrame(waitMs);
 	}

@@ -31,8 +31,9 @@ FIXED = {
     # game.data_files: folders under tools/cs-test/data copied into the slot's Data for the run.
     # game.god_mode: see god_mode_steps. game.survival_prompt: whether Survival Mode may ask to be enabled (lab.skip_survival_prompt).
     # game.mods_on: MO2 mods the profile leaves disabled, put on top of the enabled ones for the run.
+    # game.frame_limit: SSE Display Tweaks' limit for the run, with its vsync off; game.uncapped is the same without a limit.
     # game.autoload_save: the save "autoload" loads (empty: the lab character's newest).
-    "game": {"save": str, "cell": str, "mods_off": list, "mods_on": list, "autoload_mod": str, "autoload_save": str, "uncapped": bool,
+    "game": {"save": str, "cell": str, "mods_off": list, "mods_on": list, "autoload_mod": str, "autoload_save": str, "uncapped": bool, "frame_limit": int,
              "data_files": list, "god_mode": bool, "survival_prompt": bool},
     "timeouts": {"launch": int, "compile": int, "load": int, "step_wait": int},
     # expect.shot_refs: the shots compared with their kept references after a passed run (shotref.py).
@@ -453,6 +454,7 @@ def flatten(merged, schema, name):
         "mods_off": mods_off,
         "mods_on": list(game.get("mods_on", [])),
         "uncapped": uncapped,
+        "frame_limit": 0 if uncapped else game.get("frame_limit", 0),
         "data_files": list(game.get("data_files", [])),
         "survival_prompt": bool(game.get("survival_prompt", False)),
         # An uncapped run is exclusive too: other games would take GPU and CPU time from it.

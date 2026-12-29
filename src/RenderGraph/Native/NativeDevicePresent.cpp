@@ -4,6 +4,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/FreeSlice.h"
 #include "RenderGraph/Native/NativeDeviceInternal.h"
+#include "RenderGraph/Native/PresentTrace.h"
 #include "StallProbe.h"
 #include "Utils/Clocks.h"
 #include "Utils/SystemInfo.h"
@@ -107,6 +108,8 @@ namespace RenderGraph::Engine::Native
 			hooks.waitsDone = [this] { LeaveWaiting(); };
 			hooks.afterPresent = [this](const org::services::Presenter::Presented& a_presented) {
 				presentCallStats.Add(a_presented.call);
+				const auto ms = [](std::chrono::steady_clock::duration a_time) { return std::chrono::duration<double, std::milli>(a_time).count(); };
+				lastPresent = { Util::ClockNs(), ms(a_presented.acquire), ms(a_presented.call) };
 				// The overlay's present interval and the submission thread's CPU time.
 				FrameTiming::RegisterThread(FrameTiming::Thread::Submit);
 				FrameTiming::OnPresented();
@@ -443,7 +446,7 @@ namespace RenderGraph::Engine::Native
 			if (!source.graph)
 				return S_OK;
 			queuedPresents.store(queued + 1, std::memory_order_relaxed);
-			RenderGraphRuntime::Get().QueueOnSubmitThread([this, source = std::move(source), a_syncInterval, queued, waits = std::move(waits),
+			RenderGraphRuntime::Get().QueueOnSubmitThread([this, source = std::move(source), a_syncInterval, queued, waits = std::move(waits), frame = PresentTrace::Take(),
 															  asked = std::chrono::steady_clock::now(),
 															  markerFrame = Streamline::PresentMarkersOnSubmit() ? Streamline::GetSingleton()->MarkerFrameId() : 0u] {
 				ZoneScopedN("CS.Native.QueuedPresent");
@@ -458,12 +461,15 @@ namespace RenderGraph::Engine::Native
 					// Reflex and DLSS-G read the present's frame from PresentStart.
 					if (markerFrame)
 						Streamline::GetSingleton()->SetPCLMarkerForFrame(Streamline::PclMarker::PresentStart, markerFrame);
+					lastPresent = {};
 					PresentLocked(a_syncInterval, source);
 					if (markerFrame)
 						Streamline::GetSingleton()->SetPCLMarkerForFrame(Streamline::PclMarker::PresentEnd, markerFrame);
 					presentTaskStats.Add(std::chrono::steady_clock::now() - start);
-					LogPresentStats();
 					const uint64_t after = presenter->PresentValue();
+					if (lastPresent.presentedNs)
+						PresentTrace::OnPresent(frame, lastPresent.presentedNs, lastPresent.acquireMs, lastPresent.callMs, presenter->Timeline().Get(), after);
+					LogPresentStats();
 					pacedCopies[queued % kPacedPresents].store(after != before ? after : 0, std::memory_order_release);
 				}
 				LeaveWaiting();
@@ -484,8 +490,8 @@ namespace RenderGraph::Engine::Native
 			const auto count = presentTaskStats.count;
 			const auto lag = presentLagStats.Take();
 			const auto task = presentTaskStats.Take();
-			logger::info("[ORG native] queued presents: {:.1f}/s; swap chain Present {}, the whole present {}, queued to run {}",
-				static_cast<double>(count) / seconds, presentCallStats.Take(), task, lag);
+			logger::info("[ORG native] queued presents: {:.1f}/s; swap chain Present {}, the whole present {}, queued to run {}; {}",
+				static_cast<double>(count) / seconds, presentCallStats.Take(), task, lag, PresentTrace::TakeSummary());
 		}
 
 		void NativeState::PresentLocked(UINT a_syncInterval, const PresentSource& a_source)

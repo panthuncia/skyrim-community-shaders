@@ -17,9 +17,9 @@ from .paths import CONFIG_DIR, DXVK_LOG_FILES, LOG_FILE, STATUS_FILE, TEST_FILE
 from .schema import ConfigError, load_schema, switch_text
 from .stage import load_manifest
 
-# SSE Display Tweaks reads this file after its own ini; game.uncapped writes it into the slot for one run.
+# SSE Display Tweaks reads this file after its own ini; game.uncapped and game.frame_limit write it into the slot for one run.
 DISPLAY_TWEAKS_FILE = "SSEDisplayTweaks_custom.ini"
-DISPLAY_TWEAKS_UNCAPPED = "[Render]\nEnableVSync=false\nEnableTearing=true\nFramerateLimit=0\n"
+DISPLAY_TWEAKS_RENDER = "[Render]\nEnableVSync=false\nEnableTearing=true\nFramerateLimit={}\n"
 START_ON_SAVE_FILE = "po3_StartOnSave.ini"
 START_ON_SAVE_LOG = "po3_StartOnSave.log"
 START_ON_SAVE_SKIP_KEYS = ("Skip AutoLoad Hotkey", "iSkipAutoLoadHotkey")   # the setting's name now, and in older versions
@@ -383,11 +383,11 @@ def prepare_slot(paths, lab, slot, stage, stage_mod, contract, harness, command,
         lab.refresh_mirrors(all_mods, log=log)
         with lab.lock(f"stage-{stage}", command).holding(900, log=log, poll_s=0.5):
             lab_mod.build_slot(lab, slot, mods, stage_mod, log=log, plugins_only=bool(harness.get("cs_off")))
-    if harness["uncapped"]:
+    if harness["uncapped"] or harness["frame_limit"]:
         tweaks = slot.data / "SKSE" / "Plugins" / DISPLAY_TWEAKS_FILE
         tweaks.unlink(missing_ok=True)
-        tweaks.write_text(DISPLAY_TWEAKS_UNCAPPED, encoding="utf-8")
-        log("Uncapped: SSE Display Tweaks' vsync and limiter off for this run")
+        tweaks.write_text(DISPLAY_TWEAKS_RENDER.format(harness["frame_limit"]), encoding="utf-8")
+        log(f"SSE Display Tweaks for this run: vsync off, limiter {harness['frame_limit'] or 'off'}")
     ignore_skip_key(slot, log)
     if not harness.get("survival_prompt"):
         lab_mod.skip_survival_prompt(slot, log)

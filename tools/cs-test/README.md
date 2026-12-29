@@ -134,6 +134,7 @@ pausing a new game, in Release builds too.
   profile's. A missing master stops the run. Other plugins' logs are then kept in `<run>\skse\`.
 - `game.save` names a save, and turns the mod `game.autoload_mod` off. `"none"` loads none: start from the main menu with a `coc`.
 - `game.uncapped = true` removes SSE Display Tweaks' limit and makes the run exclusive.
+- `game.frame_limit = 60` sets its limit instead, with vsync off.
 
 All of it is the slot's own, and the next run in the slot starts clean.
 

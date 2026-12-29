@@ -8,6 +8,7 @@
 #	include "EnginePorts/Buffers/GeometryHistory.h"
 #	include "EnginePorts/Textures/GpuTextures.h"
 #	include "Features/CameraLatencyFix/LateLook.h"
+#	include "RenderGraph/Native/PresentTrace.h"
 #	include "RenderGraph/RenderGraphRuntime.h"
 #	include <Resources/RangePool.h>
 #	include "Snapshot/Holders.h"
@@ -1119,6 +1120,7 @@ namespace Testing
 			RegisterCommand("mark", [](const std::string& a_arg, std::string&) {
 				MemProbe::Mark(a_arg, Run().frame);
 				StallProbe::Mark(a_arg);
+				RenderGraph::Engine::Native::PresentTrace::Mark(a_arg);
 				Simulation::Physics::Mark(a_arg);
 				return true;
 			});
