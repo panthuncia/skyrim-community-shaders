@@ -10,7 +10,7 @@ namespace DxvkLoader
 {
 	namespace
 	{
-		/** @brief DXVK's foreign object resolver: the DXVK object a Tripwire handle wraps, null for a native one. Any thread. */
+		/** @brief The DXVK object a Tripwire handle wraps, null for a native one. Any thread. */
 		IUnknown* __stdcall ResolveForeignObject(IUnknown* a_object)
 		{
 			return RenderGraph::Engine::Tripwire::UnwrapObject(a_object);
@@ -28,14 +28,11 @@ namespace DxvkLoader
 		}
 
 		/**
-		 * @brief An export's address read from the module's own export table, not through GetProcAddress.
+		 * @brief An export's address from the module's own export table.
 		 *
-		 * Capture tools that hook D3D11 (RenderDoc, loaded in-process by the RenderDoc feature) hook
-		 * GetProcAddress too, and match the libraries they hook by name substring: `dxvk_d3d11.dll` counts
-		 * as `d3d11.dll` and `dxvk_dxgi.dll` as `dxgi.dll`. GetProcAddress on the DXVK DLLs then returns the
-		 * tool's own entry point, which forwards to the *system* runtime, and the call fails later on whatever
-		 * only DXVK supports. The export table is data in the mapped image and cannot be redirected. A mismatch with GetProcAddress
-		 * is logged with the module that answered, so an interposer is named in the log instead of guessed.
+		 * Capture tools that hook D3D11 (RenderDoc) hook GetProcAddress too, and match the libraries by name substring, so `dxvk_d3d11.dll`
+		 * counts as `d3d11.dll`. GetProcAddress then returns the tool's own entry point, which forwards to the system's runtime. The log names
+		 * the module that answered.
 		 */
 		FARPROC ResolveExport(HMODULE a_module, const char* a_name)
 		{
@@ -71,7 +68,7 @@ namespace DxvkLoader
 		}
 	}
 
-	// Resolve relative to the plugin for mod-manager VFS compatibility.
+	// Relative to the plugin, for the mod managers' virtual file systems.
 	std::filesystem::path GetRuntimeDir()
 	{
 		HMODULE self = nullptr;
@@ -113,7 +110,7 @@ namespace DxvkLoader
 				logger::error("[DXVK] other plugins' device: dxvk_d3d11.dll did not load from '{}' (error {})", dirText, ::GetLastError());
 				return nullptr;
 			}
-			// A plugin that passes an engine handle to the device's contexts gets null in its place (a native handle wraps nothing).
+			// A plugin that passes an engine handle to the device's contexts gets null in its place.
 			if (const auto resolver = reinterpret_cast<void(__stdcall*)(IUnknown * (__stdcall*)(IUnknown*))>(ResolveExport(module, "dxvkSetForeignObjectResolver")))
 				resolver(&ResolveForeignObject);
 			else
