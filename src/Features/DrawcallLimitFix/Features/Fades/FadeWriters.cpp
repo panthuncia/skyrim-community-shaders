@@ -83,6 +83,13 @@ namespace DCLF::Features::Fades
 			return static_cast<const SceneTables*>(a_tables)->families.Columns<Scene::FadeRootTables>(Scene::FadeRootFamilyId());
 		}
 
+		/** @brief The published tables' roots, or null. */
+		const Scene::FadeRootTables* WriterRoots()
+		{
+			const auto* tables = fadeWriterTables.load(std::memory_order_acquire);
+			return tables ? RootsOf(tables) : nullptr;
+		}
+
 		/** @brief Main thread, at Main::Update's entry. No tail starts before this returns: tails start in the lane step, later in the update. */
 		void PublishWriterTables()
 		{
@@ -106,12 +113,10 @@ namespace DCLF::Features::Fades
 		{
 			// An unlisted node is left to the engine. If it is listed later, its seed already includes this update.
 			bool written = false;
-			if (const auto* tables = fadeWriterTables.load(std::memory_order_acquire)) {
-				if (const auto* roots = RootsOf(tables)) {
-					if (const auto it = roots->fadeRootIndex.find(a_node); it != roots->fadeRootIndex.end() && it->second < roots->fadeRoots.size()) {
-						written = true;
-						animatedNodes.Push({ a_node, it->second, roots->fadeRoots[it->second].generation });
-					}
+			if (const auto* roots = WriterRoots()) {
+				if (const auto it = roots->fadeRootIndex.find(a_node); it != roots->fadeRootIndex.end() && it->second < roots->fadeRoots.size()) {
+					written = true;
+					animatedNodes.Push({ a_node, it->second, roots->fadeRoots[it->second].generation });
 				}
 			}
 			// a_camera is the world root camera's position and lodAdjust.
@@ -180,8 +185,14 @@ namespace DCLF::Features::Fades
 				children(a_node, a_process, a_arg);
 		}
 
-		/** @brief One hook per a_site, each with its own original. */
-		template <int a_site>
+		enum class VisibleNode
+		{
+			Fade,
+			Leaf,  // BSLeafAnimNode's (AE 105588): skips the leaf LOD step and the +0x13C store
+			Tree   // BSTreeNode's (AE 105604): keeps the height test and skips the LOD stores at +0x153 and +0x14C
+		};
+		/** @brief One hook per a_kind, each with its own original. */
+		template <VisibleNode a_kind>
 		struct NodeOnVisible
 		{
 			static void thunk(void* a_node, RE::NiCullingProcess* a_process, std::int32_t a_arg)
@@ -191,31 +202,17 @@ namespace DCLF::Features::Fades
 					return;
 				}
 				onVisibleFadeSkipped.fetch_add(1, std::memory_order_relaxed);
+				if constexpr (a_kind == VisibleNode::Tree)
+					if (At<std::uint8_t>(a_process, Address::kProcessTreeHeightTest) && Global<std::uint8_t>(Address::kTreeHeightTestOn) &&
+						At<float>(a_node, kNodeBoundZ) - Global<float>(Address::kTreeHeightBase) > Global<float>(Address::kTreeHeightLimit))
+						return;
 				WrittenFadeOnVisible(a_node, a_process, a_arg);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-		using FadeOnVisible = NodeOnVisible<0>;
-		/** @brief BSLeafAnimNode::OnVisible (AE 105588). Skips the leaf LOD step and the +0x13C store. */
-		using LeafOnVisible = NodeOnVisible<1>;
-
-		/** @brief BSTreeNode::OnVisible (AE 105604). Keeps the height test and skips the LOD stores at +0x153 and +0x14C. */
-		struct TreeOnVisible
-		{
-			static void thunk(void* a_node, RE::NiCullingProcess* a_process, std::int32_t a_arg)
-			{
-				if (!FadeWrittenByDclf(a_node)) {
-					func(a_node, a_process, a_arg);
-					return;
-				}
-				onVisibleFadeSkipped.fetch_add(1, std::memory_order_relaxed);
-				if (At<std::uint8_t>(a_process, Address::kProcessTreeHeightTest) && Global<std::uint8_t>(Address::kTreeHeightTestOn) &&
-					At<float>(a_node, kNodeBoundZ) - Global<float>(Address::kTreeHeightBase) > Global<float>(Address::kTreeHeightLimit))
-					return;
-				WrittenFadeOnVisible(a_node, a_process, a_arg);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
+		using FadeOnVisible = NodeOnVisible<VisibleNode::Fade>;
+		using LeafOnVisible = NodeOnVisible<VisibleNode::Leaf>;
+		using TreeOnVisible = NodeOnVisible<VisibleNode::Tree>;
 
 		/**
 		 * @brief BSPSysLODModifier::Update scales a particle system's emission and sizes by its fade node's LOD metric, which the engine's
@@ -259,8 +256,9 @@ namespace DCLF::Features::Fades
 		// Each hook calls on for roots DCLF does not write, so another plugin's hook is skipped only for DCLF-written roots.
 		constexpr std::string_view kWritten = "for roots DCLF writes";
 		HookSites::RequireSkippingCall("the animation job's fade update", base + kAnimatedFadeCallSite, kWritten, base + Engine::Address::kFadeUpdate);
-		HookSites::RequireKnown("the fade OnVisibles", Address::kFadeOnVisible.Known() && Address::kLeafOnVisible.Known() && Engine::Address::kTreeOnVisible.Known());
-		if (Address::kFadeOnVisible.Known() && Address::kLeafOnVisible.Known() && Engine::Address::kTreeOnVisible.Known()) {
+		const bool known = Address::kFadeOnVisible.Known() && Address::kLeafOnVisible.Known() && Engine::Address::kTreeOnVisible.Known();
+		HookSites::RequireKnown("the fade OnVisibles", known);
+		if (known) {
 			HookSites::RequireSkippingEntry("BSFadeNode::OnVisible", base + Address::kFadeOnVisible, kWritten);
 			HookSites::RequireSkippingEntry("BSLeafAnimNode::OnVisible", base + Address::kLeafOnVisible, kWritten);
 			HookSites::RequireSkippingEntry("BSTreeNode::OnVisible", base + Engine::Address::kTreeOnVisible, kWritten);
@@ -276,8 +274,7 @@ namespace DCLF::Features::Fades
 
 	bool FadeWrittenByDclf(const void* a_node)
 	{
-		const auto* tables = fadeWriterTables.load(std::memory_order_acquire);
-		const auto* roots = tables ? RootsOf(tables) : nullptr;
+		const auto* roots = WriterRoots();
 		return roots && roots->fadeRootIndex.contains(a_node);
 	}
 
@@ -288,20 +285,16 @@ namespace DCLF::Features::Fades
 
 	FadeWriterCounts TakeFadeWriterCounts()
 	{
-		FadeWriterCounts c;
-		c.onVisibleSkipped = onVisibleFadeSkipped.exchange(0, std::memory_order_relaxed);
-		c.gateSkipped = gateFadeSkipped.exchange(0, std::memory_order_relaxed);
-		c.roots = writerRoots.load(std::memory_order_relaxed);
-		return c;
+		return { .gateSkipped = gateFadeSkipped.exchange(0, std::memory_order_relaxed),
+			.onVisibleSkipped = onVisibleFadeSkipped.exchange(0, std::memory_order_relaxed),
+			.roots = writerRoots.load(std::memory_order_relaxed) };
 	}
 
 	FadeWriterCounts PeekFadeWriterCounts()
 	{
-		FadeWriterCounts c;
-		c.onVisibleSkipped = onVisibleFadeSkipped.load(std::memory_order_relaxed);
-		c.gateSkipped = gateFadeSkipped.load(std::memory_order_relaxed);
-		c.roots = writerRoots.load(std::memory_order_relaxed);
-		return c;
+		return { .gateSkipped = gateFadeSkipped.load(std::memory_order_relaxed),
+			.onVisibleSkipped = onVisibleFadeSkipped.load(std::memory_order_relaxed),
+			.roots = writerRoots.load(std::memory_order_relaxed) };
 	}
 
 	namespace
