@@ -554,7 +554,7 @@ public:
 	}
 	void RequestApply() override
 	{
-		GameThread::Write(GameWrite::kEditorApplyWidget, [this, edits = settings] { ApplyChanges(edits); });
+		GameThread::Write(GameWrite::kEditorApplyWidget, [this, edits = settings]() mutable { ApplyChanges(edits); });
 	}
 	bool HasUnsavedChanges() const override { return !(settings == originalSettings); }
 	UndoHistory::SnapshotPtr CaptureEdits() const override { return UndoHistory::Capture(settings); }
@@ -565,8 +565,8 @@ public:
 	}
 
 protected:
-	/** @brief Game thread. Writes edits to the live game form. The menu may be changing settings meanwhile: read only edits. */
-	virtual void ApplyChanges(const Settings& edits) = 0;
+	/** @brief Game thread. Writes a copy of the settings to the live game form. The parameter hides the member, which the menu may be changing. */
+	virtual void ApplyChanges(Settings& settings) = 0;
 
 	/** @brief Records the form's current settings as both its vanilla and its saved state. Call once the
 	 *  constructor has read them from the game. */

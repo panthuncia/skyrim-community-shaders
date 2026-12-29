@@ -44,7 +44,7 @@ public:
 	/** @brief Serializes current lens flare settings to the JSON blob. */
 	void SaveSettings() override;
 
-	void ApplyChanges(const Settings& edits) override;
+	void ApplyChanges(Settings& settings) override;
 
 	/** @brief Collects all searchable lens flare settings for the search dropdown. */
 	std::vector<SearchResult> CollectSearchableSettings() const override;

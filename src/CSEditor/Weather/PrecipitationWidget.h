@@ -64,7 +64,7 @@ public:
 	void SaveSettings() override;
 
 	/** @brief Also reloads the live texture. */
-	void ApplyChanges(const Settings& edits) override;
+	void ApplyChanges(Settings& settings) override;
 
 	/** @brief Puts the vanilla values back and applies them. */
 	void RevertChanges() override;

@@ -124,7 +124,7 @@ public:
 	/** @brief Whether the editor lets weathers inherit and this one has a parent to inherit from. */
 	bool InheritsFromParent() const;
 
-	void ApplyChanges(const Settings& edits) override;
+	void ApplyChanges(Settings& settings) override;
 
 	/** @brief Reads the game's TESWeather data into the widget settings. */
 	void LoadWeatherValues();

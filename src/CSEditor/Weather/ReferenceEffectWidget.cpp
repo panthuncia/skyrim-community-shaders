@@ -116,22 +116,22 @@ void ReferenceEffectWidget::SaveSettings()
 	originalSettings = settings;
 }
 
-void ReferenceEffectWidget::ApplyChanges(const Settings& edits)
+void ReferenceEffectWidget::ApplyChanges(Settings& settings)
 {
 	if (!referenceEffect)
 		return;
 
 	auto& data = referenceEffect->data;
 	const auto previous = data;
-	data.artObject = edits.artObject;
-	data.effectShader = edits.effectShader;
+	data.artObject = settings.artObject;
+	data.effectShader = settings.effectShader;
 
 	data.flags.reset();
-	if (edits.faceTarget)
+	if (settings.faceTarget)
 		data.flags.set(RE::BGSReferenceEffect::Flag::kFaceTarget);
-	if (edits.attachToCamera)
+	if (settings.attachToCamera)
 		data.flags.set(RE::BGSReferenceEffect::Flag::kAttachToCamera);
-	if (edits.inheritRotation)
+	if (settings.inheritRotation)
 		data.flags.set(RE::BGSReferenceEffect::Flag::kInheritRotation);
 
 	RestartStaleSkyEffect(previous.artObject != data.artObject || previous.effectShader != data.effectShader ||

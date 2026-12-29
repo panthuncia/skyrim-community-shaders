@@ -168,7 +168,7 @@ void ImageSpaceWidget::SaveSettings()
 	originalSettings = settings;
 }
 
-void ImageSpaceWidget::ApplyChanges(const Settings& edits)
+void ImageSpaceWidget::ApplyChanges(Settings& settings)
 {
 	if (!imageSpace)
 		return;
@@ -176,30 +176,30 @@ void ImageSpaceWidget::ApplyChanges(const Settings& edits)
 	auto& data = imageSpace->data;
 
 	// HDR
-	data.hdr.eyeAdaptSpeed = edits.hdrEyeAdaptSpeed;
-	data.hdr.eyeAdaptStrength = edits.hdrEyeAdaptStrength;
-	data.hdr.bloomBlurRadius = edits.hdrBloomBlurRadius;
-	data.hdr.bloomThreshold = edits.hdrBloomThreshold;
-	data.hdr.bloomScale = edits.hdrBloomScale;
-	data.hdr.white = edits.hdrWhite;
-	data.hdr.sunlightScale = edits.hdrSunlightScale;
-	data.hdr.skyScale = edits.hdrSkyScale;
+	data.hdr.eyeAdaptSpeed = settings.hdrEyeAdaptSpeed;
+	data.hdr.eyeAdaptStrength = settings.hdrEyeAdaptStrength;
+	data.hdr.bloomBlurRadius = settings.hdrBloomBlurRadius;
+	data.hdr.bloomThreshold = settings.hdrBloomThreshold;
+	data.hdr.bloomScale = settings.hdrBloomScale;
+	data.hdr.white = settings.hdrWhite;
+	data.hdr.sunlightScale = settings.hdrSunlightScale;
+	data.hdr.skyScale = settings.hdrSkyScale;
 
 	// Cinematic
-	data.cinematic.saturation = edits.cinematicSaturation;
-	data.cinematic.brightness = edits.cinematicBrightness;
-	data.cinematic.contrast = edits.cinematicContrast;
+	data.cinematic.saturation = settings.cinematicSaturation;
+	data.cinematic.brightness = settings.cinematicBrightness;
+	data.cinematic.contrast = settings.cinematicContrast;
 
 	// Tint
-	data.tint.color.red = edits.tintColor.x;
-	data.tint.color.green = edits.tintColor.y;
-	data.tint.color.blue = edits.tintColor.z;
-	data.tint.amount = edits.tintAmount;
+	data.tint.color.red = settings.tintColor.x;
+	data.tint.color.green = settings.tintColor.y;
+	data.tint.color.blue = settings.tintColor.z;
+	data.tint.amount = settings.tintAmount;
 
 	// Depth of Field
-	data.depthOfField.strength = edits.dofStrength;
-	data.depthOfField.distance = edits.dofDistance;
-	data.depthOfField.range = edits.dofRange;
+	data.depthOfField.strength = settings.dofStrength;
+	data.depthOfField.distance = settings.dofDistance;
+	data.depthOfField.range = settings.dofRange;
 }
 
 void ImageSpaceWidget::LoadImageSpaceValues()

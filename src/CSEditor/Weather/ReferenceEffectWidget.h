@@ -51,7 +51,7 @@ public:
 	void SaveSettings() override;
 
 	/** @brief Also refreshes the live sky effect. */
-	void ApplyChanges(const Settings& edits) override;
+	void ApplyChanges(Settings& settings) override;
 
 	/** @brief Collects all searchable reference effect settings for the search dropdown. */
 	std::vector<SearchResult> CollectSearchableSettings() const override;
