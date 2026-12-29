@@ -1,5 +1,4 @@
-// Frame anchors: the recipe table's stages as the anchors read them, client registration, the anchors' shared state,
-// and the graph extension that puts each stage's passes into its builds.
+// The frame anchors' clients and shared state, and the graph extension that puts each stage's passes into its builds.
 
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameAnchorsInternal.h"
@@ -29,7 +28,7 @@ namespace FrameAnchors
 	{
 		constexpr const char* kExtensionId = "cs.org.frame-anchors";
 
-		// The recipe table's epochs in frame order. AddToFrame puts each stage's epoch just before the next one in this order.
+		// AddToFrame puts each stage's epoch just before the next one in this order.
 		constexpr auto kTimeline = Table::Timeline();
 
 		std::uint32_t RankOf(std::uint32_t a_segment)
@@ -45,7 +44,6 @@ namespace FrameAnchors
 			return std::ranges::any_of(a_client.passes, [&](const PassDesc& a_pass) { return a_pass.anchor == a_anchor; });
 		}
 
-		/** @brief The steps of a declared segment that hold a client, a bit per step. */
 		StepMask StepMaskOf(std::uint32_t a_declared, const ClientDesc& a_client)
 		{
 			StepMask mask = 0;
@@ -55,7 +53,7 @@ namespace FrameAnchors
 			return mask;
 		}
 
-		/** @brief Whether a key has a pass present. A null key has every pass. a_row is -1 for none. */
+		/** @brief Whether a key has a pass. A null key has every pass. a_row is -1 for none. */
 		bool KeyHas(const BuildKey* a_key, const ClientDesc& a_client, std::int32_t a_row)
 		{
 			if (!a_key || a_key->all)
@@ -68,14 +66,13 @@ namespace FrameAnchors
 			return a_row < 0 || a_row >= 256 || (client->rows[static_cast<std::size_t>(a_row) / 64] >> (static_cast<std::uint32_t>(a_row) % 64) & 1u) != 0;
 		}
 
-		/** @brief The snapshot a stage's attached graph was built from, by serial. 0 while it has none. */
+		/** @brief 0 while the stage has no graph. */
 		std::uint64_t BuiltSerial(const State& a_state, std::uint32_t a_declared)
 		{
 			const auto built = a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire);
 			return built ? built->serial : 0;
 		}
 
-		/** @brief Whether the graph of every stage in a_stages that is in the frame was built from snapshot a_serial or a later one. */
 		bool StagesBuiltSince(const State& a_state, StageMask a_stages, std::uint64_t a_serial)
 		{
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
@@ -93,7 +90,7 @@ namespace FrameAnchors
 			return mask;
 		}
 
-		/** @brief A stage's graph failed to build. Stops the game, naming the clients of the build that are still registered. Render thread. */
+		/** @brief Stops the game, naming the clients of the build that are still registered. */
 		[[noreturn]] void FailBuild(std::uint32_t a_declared, const Snapshot& a_failed, const std::string& a_error)
 		{
 			auto lock = Guard();
@@ -106,9 +103,8 @@ namespace FrameAnchors
 		}
 
 		/**
-		* @brief The part of a snapshot that one declared segment's graph is built from: its clients, their passes and the imports.
-		* A graph keeps what it was built from until it is replaced, and a stage that doesn't rebuild must not keep another stage's
-		* replaced clients, or the resources their descriptions own, alive.
+		* @brief What one stage's graph is built from. A graph keeps it until it is replaced, so it must not hold other stages' clients or the
+		* resources their descriptions own.
 		*/
 		std::shared_ptr<const Snapshot> SegmentSnapshot(const Snapshot& a_full, std::uint32_t a_declared)
 		{
@@ -145,11 +141,8 @@ namespace FrameAnchors
 					return;
 				}
 				snapshot = SegmentSnapshot(*snapshot, declared);
-				// Record what this graph was built from when it is installed. That is at attach for a managed build, which may be dropped,
-				// or at once for a build the host makes on the owner thread.
-				// The passes this build makes. Their revisions are part of the segment's description.
+				// Stored when the graph is installed: at attach for a managed build, which may be dropped, or at once for the host's own.
 				declaredPasses = std::make_shared<std::vector<std::weak_ptr<org::RenderPass>>>();
-				// The stage's key as the build starts.
 				key = Anchors().nextKeys[declared].load(std::memory_order_acquire);
 				const auto commit = [declared, built = snapshot, passes = declaredPasses, built_key = key] {
 					auto& anchors = Anchors();
@@ -160,7 +153,7 @@ namespace FrameAnchors
 				const auto onFailed = [declared, built = snapshot](const std::string& a_error) {
 					FailBuild(declared, *built, a_error);
 				};
-				// A staged build: its snapshot and passes describe the frames it is recorded for before its attach.
+				// A staged build is recorded for frames before its attach.
 				(void)RenderGraph::Builds::DeferStaged([declared, built = snapshot, passes = declaredPasses, built_key = key] {
 					auto& anchors = Anchors();
 					anchors.stagedSnapshots[declared].store(built, std::memory_order_release);
@@ -169,14 +162,13 @@ namespace FrameAnchors
 				});
 				if (!RenderGraph::Builds::Defer(commit, onFailed))
 					commit();
-				// Each import's slot is the id's resolver, so a declaration by id follows its versions too.
+				// A declaration by id follows the import's versions too.
 				for (const auto& [id, slot] : snapshot->imports)
 					if (const org::ResourceIdentifier identifier(id); !a_graph._resolverMap.contains(identifier))
 						a_graph.RegisterResolver(identifier, slot);
 				for (const auto& client : snapshot->clients)
 					if (client->registerResources)
 						client->registerResources(a_graph);
-				// One line per build: the declared transients its clients registered.
 				::RenderGraph::Frame::Detail::LogBuildTransients(declaredInfo[declared].names.label);
 			}
 
@@ -190,10 +182,7 @@ namespace FrameAnchors
 			}
 
 		private:
-			/**
-			* @brief A declared segment's graph, with its steps' passes in order and one shared-constants upload ahead of them.
-			* atExecution passes record late, inline at the segment's submission, unless their draws are GPU-gated.
-			*/
+			/** @brief A stage's passes in step order, after one shared-constants upload. An atExecution pass records at the stage's submission. */
 			void GatherDeclared(org::RenderGraph& a_graph, std::uint32_t a_declared, std::uint32_t a_epoch, std::vector<org::ExternalPassDesc>& a_out) const
 			{
 				const auto& clients = SegmentClients(*snapshot, a_declared);
@@ -202,10 +191,9 @@ namespace FrameAnchors
 					if (declaredPasses && a_pass)
 						declaredPasses->push_back(a_pass);
 				};
-				// A pass the build's key leaves out is not handed to ORG at all.
 				const BuildKey* const buildKey = key.get();
 				const auto firstPass = a_out.size();
-				// Logs the stage's pass count once per build, to check a frame kind's stage carries only its own passes.
+				// One line per build, to check that a frame kind's stage carries only its own passes.
 				struct CountLine
 				{
 					const std::vector<org::ExternalPassDesc>& out;
@@ -245,7 +233,6 @@ namespace FrameAnchors
 							const auto* data = a_data ? a_data->Get<SegmentHostData>() : nullptr;
 							if (!data || data->segment != a_declared)
 								return false;
-							// A row the description did not select records only its barriers.
 							if (row >= 0 && row < 256 && !(data->fields.rows[static_cast<std::size_t>(row) / 64] >> (static_cast<std::uint32_t>(row) % 64) & 1u))
 								return true;
 							// A client past the described ones is always on.
@@ -255,7 +242,7 @@ namespace FrameAnchors
 								return true;
 							return instanced && instance >= data->fields.instances[bit];
 						});
-						// Such a pass reads its run's gate answers when it records, so it records at execution.
+						// It reads its run's gate answers when it records.
 						const bool live = pass.atExecution && pass.queue == PassQueue::Default && a_graph.PassEpochRecordsAtExecution();
 						if (!live)
 							note(made);
@@ -275,11 +262,11 @@ namespace FrameAnchors
 					for (const auto& scheduled : snapshot->passes) {
 						if (scheduled.pass->anchor != step.anchor || !StepHolds(step, *scheduled.client))
 							continue;
-						// A client with instances gets one pass per instance. Instance k is off when the description declares k or fewer.
+						// One pass per instance. Instance k is off when the description declares k or fewer.
 						const bool instanced = scheduled.client->maxInstances > 1 && scheduled.pass->makeInstance;
 						const auto [first, count] = instanced ? StepInstances(step, *scheduled.client) : std::pair<std::uint32_t, std::uint32_t>{ 0, 1 };
 						if (instanced && scheduled.client->instanceMajor) {
-							// Instance-major order, every pass of the first instance and then the next. This matches the taps' order.
+							// Every pass of the first instance, then of the next: the taps' order.
 							if (std::ranges::find(major, scheduled.client.get()) != major.end())
 								continue;
 							major.push_back(scheduled.client.get());
@@ -295,13 +282,11 @@ namespace FrameAnchors
 				}
 			}
 
-			// The passes and key a declared segment's build was made with.
 			std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>> declaredPasses;
 			std::shared_ptr<const BuildKey> key;
 			std::shared_ptr<const Snapshot> snapshot;
 		};
 
-		/** @brief Whether the recipe table names client a_id at a_anchor. */
 		bool TableNames(std::string_view a_id, Anchor a_anchor)
 		{
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
@@ -316,10 +301,9 @@ namespace FrameAnchors
 	{
 		std::uint32_t IndexOf(Anchor a_anchor) { return static_cast<std::uint32_t>(a_anchor); }
 
-		/** @brief The steps of each declared segment whose table entry names a client id, a bit per step. Zeros for an id no step names. */
+		/** @brief Per declared segment, a bit for each step whose table entry names the client. */
 		const std::array<StepMask, kDeclared>& NamedSteps(std::string_view a_id)
 		{
-			// The table is constant, so the map is made once.
 			static const auto byId = [] {
 				std::unordered_map<std::string_view, std::array<StepMask, kDeclared>> map;
 				for (std::uint32_t d = 0; d < kDeclared; ++d)
@@ -334,7 +318,6 @@ namespace FrameAnchors
 			return found != byId.end() ? found->second : kNone;
 		}
 
-		/** @brief The anchors a declared segment holds wholly, a bit each. */
 		std::uint32_t WholeAnchorsOf(std::uint32_t a_declared)
 		{
 			std::uint32_t mask = 0;
@@ -344,7 +327,7 @@ namespace FrameAnchors
 			return mask;
 		}
 
-		/** @brief The step of a declared segment at an anchor (the first one), or kMaxSteps. */
+		/** @brief The first step at an anchor, or kMaxSteps. */
 		std::uint32_t StepAt(std::uint32_t a_declared, Anchor a_anchor)
 		{
 			for (std::uint32_t k = 0; k < declaredInfo[a_declared].stepCount; ++k)
@@ -353,7 +336,6 @@ namespace FrameAnchors
 			return kMaxSteps;
 		}
 
-		/** @brief Whether a step holds a client. */
 		bool StepHolds(const Step& a_step, const ClientDesc& a_client)
 		{
 			if (a_step.anchor == Anchor::Count || !HasPassesAt(a_client, a_step.anchor))
@@ -361,11 +343,8 @@ namespace FrameAnchors
 			return Table::Has(a_step.clients, a_client.id);
 		}
 
-		/**
-		* @brief The stages whose graphs hold a client's passes, a bit each: those with a step that holds it. An anchor can have steps in
-		* several stages, and a client there is only in the stages that name it. A change of the client rebuilds these stages, and what
-		* waits for that change (a client to join, its departed gates) waits for the same ones.
-		*/
+		/** @brief The stages whose graphs hold a client's passes: a change of the client rebuilds these, and whatever waits for it waits for
+		*  these. */
 		StageMask StagesHolding(const ClientDesc& a_client)
 		{
 			StageMask stages = 0;
@@ -375,7 +354,6 @@ namespace FrameAnchors
 			return stages;
 		}
 
-		/** @brief The range of a_client's instances this step makes. */
 		std::pair<std::uint32_t, std::uint32_t> StepInstances(const Step& a_step, const ClientDesc& a_client)
 		{
 			const std::uint32_t max = std::min<std::uint32_t>(a_client.maxInstances, 255);
@@ -384,18 +362,18 @@ namespace FrameAnchors
 			return { first, count };
 		}
 
-		/** @brief Whether a built client is a_desc's registration: the same desc, or by id for a client with a generation. */
+		/** @brief The same description, or for a client with a generation the same id. */
 		bool SameClient(const std::shared_ptr<const ClientDesc>& a_built, const std::shared_ptr<const ClientDesc>& a_desc)
 		{
 			return a_built == a_desc || (a_built && a_desc && a_built->generation != 0 && a_built->id == a_desc->id);
 		}
 
-		/** @brief Whether a declared segment ends at a point (its last step is no anchor's hook). */
+		/** @brief Whether its last step is no anchor's hook. */
 		bool PointEnded(std::uint32_t a_declared) { return declaredInfo[a_declared].steps[declaredInfo[a_declared].stepCount - 1].point; }
 
 		std::uint32_t EpochOfDeclared(std::uint32_t a_declared) { return RenderGraphRuntime::EpochOf(declaredInfo[a_declared].segment); }
 
-		/** @brief Text listing what one key has that the other lacks. Empty when equal. */
+		/** @brief Empty when equal. */
 		std::string DiffKeys(const BuildKey* a_before, const BuildKey* a_after, const std::vector<std::shared_ptr<const ClientDesc>>& a_clients)
 		{
 			std::string added, dropped;
@@ -432,10 +410,8 @@ namespace FrameAnchors
 		}
 
 		/**
-		* @brief Guards the anchors' state against a feature registering or importing on another thread during a load.
-		* The render owner takes it for each tap. It is held for long only where builds are waited for, at setup. A change of the render
-		* owner drains the last owner's epochs before it takes it. Recursive since run callbacks may register. Never take Renderer::Lock
-		* under it. The host's thread never takes it.
+		* @brief Guards the anchors against a feature that registers or imports on another thread during a load. The render owner takes it at each
+		* tap. Recursive since run callbacks may register. Never take Renderer::Lock under it. The host's thread never takes it.
 		*/
 		std::unique_lock<std::recursive_mutex> Guard()
 		{
@@ -452,7 +428,7 @@ namespace FrameAnchors
 			return client.desc->id == a_id ? &client : nullptr;
 		}
 
-		/** @brief The declared segment of a segment epoch's graph, or kDeclared. */
+		/** @brief kDeclared for any other epoch. */
 		std::uint32_t DeclaredOfEpoch(std::uint32_t a_epoch)
 		{
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
@@ -461,7 +437,7 @@ namespace FrameAnchors
 			return kDeclared;
 		}
 
-		/** @brief The stage that holds the anchor wholly, or kDeclared for a shared anchor. */
+		/** @brief kDeclared for an anchor that stages share. */
 		std::uint32_t DeclaredOfAnchor(const State& a_state, std::uint32_t a_index)
 		{
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
@@ -470,7 +446,7 @@ namespace FrameAnchors
 			return kDeclared;
 		}
 
-		/** @brief Publishes the clients and imports as they are now, for the next builds. */
+		/** @brief For the next builds. */
 		void Publish(State& a_state)
 		{
 			auto snapshot = std::make_shared<Snapshot>();
@@ -480,7 +456,6 @@ namespace FrameAnchors
 				for (const auto& pass : client.desc->passes)
 					snapshot->passes.push_back({ client.desc, &pass });
 			}
-			// Stable: equal keys keep the registration order, and each client's own.
 			std::ranges::stable_sort(snapshot->passes, [](const ScheduledPass& a, const ScheduledPass& b) {
 				if (a.pass->anchor != b.pass->anchor)
 					return a.pass->anchor < b.pass->anchor;
@@ -496,7 +471,7 @@ namespace FrameAnchors
 						if (client->sharedConstants)
 							snapshot->sharedConstantSteps[d] |= steps;
 					}
-			// A description has a bit per client of a stage. A client past them would replay every frame and never commit.
+			// A client past the description's bits would replay every frame and never commit.
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
 				if (snapshot->segmentClients[d].size() > RenderGraph::Frame::kSegmentClients)
 					RenderGraph::Fatal("frame anchors", fmt::format("the {} holds {} clients and a frame's description has room for {}; {} does not fit (raise kSegmentClients)",
@@ -507,7 +482,7 @@ namespace FrameAnchors
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
 				for (std::uint32_t i = 0; i < snapshot->segmentClients[d].size(); ++i)
 					snapshot->segmentById[d].emplace(snapshot->segmentClients[d][i]->id, i);
-			// What lookups by id and taps read of each client, made once here instead of at every lookup and tap.
+			// What lookups and taps read of each client.
 			a_state.clientIndex.clear();
 			for (auto& list : a_state.anchorClients)
 				list.clear();
@@ -523,10 +498,7 @@ namespace FrameAnchors
 			a_state.snapshot.store(std::move(snapshot), std::memory_order_release);
 		}
 
-		/**
-		* @brief Asks for the epochs of the stages in a_stages to be built again at the next adoption point (Builds::Ask). a_reason is logged.
-		* a_structural marks a resource identity change that no version covers, such as a replaced import.
-		*/
+		/** @brief Builds the stages again at the next adoption point. a_structural marks a change of a resource's identity that no version covers. */
 		void Rebuild(State& a_state, StageMask a_stages, std::string_view a_reason, bool a_structural)
 		{
 			if (!a_state.host)
@@ -539,7 +511,7 @@ namespace FrameAnchors
 				RenderGraph::Builds::Ask({ .epochs = std::move(epochs), .structural = a_structural }, fmt::format("frame anchors: {}", a_reason));
 		}
 
-		/** @brief StagesHolding, cached per registration. Render thread. */
+		/** @brief StagesHolding, cached per registration. */
 		StageMask HeldStages(Client& a_client)
 		{
 			if (a_client.heldOf != a_client.desc.get()) {
@@ -549,13 +521,12 @@ namespace FrameAnchors
 			return a_client.held;
 		}
 
-		/** @brief Whether the client waits for one of its stages' graphs to be built with its registration. */
 		bool WaitsToJoin(const State& a_state, Client& a_client)
 		{
 			return !StagesBuiltSince(a_state, HeldStages(a_client), a_client.serial);
 		}
 
-		/** @brief The ids of a_clients, comma separated, for a failure's message. */
+		/** @brief For a failure's message. */
 		std::string IdsOf(const std::vector<std::shared_ptr<const ClientDesc>>& a_clients)
 		{
 			std::string ids;
@@ -564,19 +535,17 @@ namespace FrameAnchors
 			return ids.empty() ? std::string("none still registered") : ids;
 		}
 
-		/** @brief A declared segment's clients in registration order, which is the order of the clientsOn bits. */
+		/** @brief In registration order, which is the order of the clientsOn bits. */
 		const std::vector<std::shared_ptr<const ClientDesc>>& SegmentClients(const Snapshot& a_snapshot, std::uint32_t a_declared)
 		{
 			return a_snapshot.segmentClients[a_declared];
 		}
 
-		/** @brief Whether a stage holds the client. Render thread. */
 		bool ClientHolds(Client& a_client, std::uint32_t a_declared)
 		{
 			return (HeldStages(a_client) >> a_declared & 1u) != 0;
 		}
 
-		/** @brief Whether a step's clients read CS's shared constants, so the segment uploads them for that step. */
 		bool StepUsesSharedConstants(const Snapshot& a_snapshot, std::uint32_t a_declared, std::uint32_t a_step)
 		{
 			return (a_snapshot.sharedConstantSteps[a_declared] >> a_step & 1u) != 0;
@@ -620,8 +589,7 @@ namespace FrameAnchors
 			logger::warn("[ORG] frame anchors: {} not registered, the render graph is not active", a_client.id);
 			return false;
 		}
-		// Every pass must be at an anchor where the recipe table names the client.
-		// A mismatch is fatal in development builds, and refused with one log line in release.
+		// The recipe table must name the client at each of its passes' anchors.
 		for (const auto& pass : a_client.passes) {
 			if (IndexOf(pass.anchor) >= kAnchors || TableNames(a_client.id, pass.anchor))
 				continue;
@@ -651,7 +619,7 @@ namespace FrameAnchors
 			}
 			names.push_back(pass.name);
 		}
-		// The shared constants are made at setup (Engine::Setup), before any client registers. No client waits for them.
+		// Made at setup (Engine::Setup), before any client registers.
 		if (a_client.sharedConstants && !SharedConstants::Ready())
 			RenderGraph::Fatal("frame anchors", fmt::format("the client '{}' reads the shared constants, which were not made at setup", a_client.id));
 		a_client.passRows = {};
@@ -671,13 +639,13 @@ namespace FrameAnchors
 			existing = &state.clients.emplace_back(std::move(client));
 		}
 		Publish(state);
-		existing->serial = state.serial;  // its passes and resources, as of the snapshot just published
+		existing->serial = state.serial;  // as of the snapshot just published
 		{
 			const RenderGraph::Frame::Boundary::Change change(existing->desc->id, replaced ? "register again" : "register", a_where);
 			Rebuild(state, stages, fmt::format("client '{}' registered{}", existing->desc->id, replaced ? " again" : ""));
 		}
 		logger::info("[ORG] frame anchors: {} registered ({} passes)", existing->desc->id, existing->desc->passes.size());
-		// A client registered again every frame never gets a build that switches in, so its stages stay without it.
+		// A client registered again every frame never gets a build that switches in.
 		if (replaced) {
 			struct Streak
 			{
@@ -728,7 +696,7 @@ namespace FrameAnchors
 		const auto waiting = [&] { return std::ranges::count_if(state.clients, [&](Client& a_client) { return WaitsToJoin(state, a_client); }); };
 		if (waiting() == 0)
 			return true;
-		// Before the first present the graphs are built here. After it they build off the render thread and clients join at attach.
+		// Before the first present the graphs are built here, later off the render thread.
 		const bool builtNow = runtime.BuildSetupGraphs(a_caller);
 		const auto left = waiting();
 		if (left == 0)
@@ -744,7 +712,7 @@ namespace FrameAnchors
 	{
 		auto& state = Anchors();
 		state.frozen = true;
-		// Every CS stage gets an epoch, before the first epoch that runs after it in the frame. Every anchor is a stage's.
+		// Each stage's epoch goes before the first one that runs after it in the frame.
 		for (std::uint32_t d = 0; d < kDeclared; ++d) {
 			state.declaredEpochs[d] = true;
 			const auto segment = static_cast<std::uint32_t>(declaredInfo[d].segment);
@@ -761,7 +729,6 @@ namespace FrameAnchors
 		auto& state = Anchors();
 		state.host = &a_host;
 		Publish(state);
-		// Made at every graph build from the snapshot published then; with no graph built yet, adding it rebuilds nothing.
 		a_host.AddExtension(kExtensionId, [&state]() -> std::unique_ptr<org::IRenderGraphExtension> {
 			return std::make_unique<AnchorExtension>(state.snapshot.load(std::memory_order_acquire));
 		});
