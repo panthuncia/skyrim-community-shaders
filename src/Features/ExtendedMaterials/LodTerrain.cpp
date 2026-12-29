@@ -11,6 +11,7 @@
 #include "TruePBR.h"
 #include "Util.h"
 #include "Utils/FormReload.h"
+#include "Utils/HeldBytes.h"
 
 namespace
 {
@@ -552,6 +553,15 @@ void LodTerrain::Run(Request& a_request)
 		a_request);
 }
 
+namespace
+{
+	Util::HeldBytes& PluginCopyBytes()
+	{
+		static Util::HeldBytes held("LOD terrain's open plugin files");
+		return held;
+	}
+}
+
 void LodTerrain::ForgetOldForms()
 {
 	const auto generation = Util::FormReload::Generation();
@@ -566,6 +576,7 @@ void LodTerrain::ForgetOldForms()
 	for (const auto& [file, duplicate] : duplicates)
 		if (duplicate)
 			duplicate->CloseTES(true);
+	PluginCopyBytes().Remove(std::exchange(duplicateBytes, 0));
 	duplicates.clear();
 }
 
@@ -583,10 +594,15 @@ bool LodTerrain::ReadLand(RE::TESWorldSpace* space, int32_t x, int32_t y, LandRe
 		if (added) {
 			// Kept open until the game loads its data again: a private handle, never the engine's own.
 			auto* duplicate = file->Duplicate();
-			if (duplicate && duplicate->OpenTES(RE::NiFile::OpenMode::kReadOnly, false))
+			if (duplicate && duplicate->OpenTES(RE::NiFile::OpenMode::kReadOnly, false)) {
 				entry->second = duplicate;
-			else
+				// Without a file of its own the copy reads the memory the engine holds the plugin in.
+				const uint64_t bytes = duplicate->file ? duplicate->bufferAllocSize : 0;
+				duplicateBytes += bytes;
+				PluginCopyBytes().Add(bytes);
+			} else {
 				logger::warn("[Extended Materials] LOD terrain cannot open {}; its landscape edits are skipped", file->fileName);
+			}
 		}
 		auto* duplicate = entry->second;
 		if (!duplicate || !duplicate->SeekCell(space, x, y) || !duplicate->SeekLandscapeForCurrentCell())

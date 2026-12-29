@@ -5,6 +5,7 @@
 #include "Utils/Switches.h"
 
 #include "CrashDump.h"
+#include "Diagnostics/History/MemoryHistory.h"
 #include "Globals.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -444,6 +445,7 @@ namespace HangWatchdog
 			for (;;) {
 				slowWatch.WaitASecond();
 				memoryWatch.Check();
+				Diagnostics::History::Memory::Tick();
 				// Shader compiles and loading progress count as beats: a cold shader cache or a long load is not a hang. A load that
 				// makes no progress and does not present still is.
 				if (const auto progress = Progress(); progress != lastProgress) {

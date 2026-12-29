@@ -1,6 +1,7 @@
 #include "Diagnostics/History/MenuTimes.h"
 
 #include "Diagnostics/History/History.h"
+#include "Diagnostics/History/MemoryHistory.h"
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/Clocks.h"
@@ -134,6 +135,8 @@ namespace Diagnostics::History::MenuTimes
 
 	void NoteMenu(std::string_view a_name, bool a_opening, bool a_load)
 	{
+		if (a_load)
+			Memory::NoteMenu(a_name, a_opening);
 		if (!a_load)
 			Push(a_opening ? Change::What::Opened : Change::What::Closed, a_name);
 		else if (a_opening)

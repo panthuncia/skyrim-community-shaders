@@ -120,5 +120,5 @@ namespace DCLF::Diagnostics::MeshHistory
 	std::vector<PoolEvent> PoolEvents(std::uint64_t& a_lost) { return Pool().Read(a_lost); }
 	std::vector<RangeEvent> RangeEvents(std::uint64_t& a_lost) { return Ranges().Read(a_lost); }
 
-	std::uint64_t MemoryBytes() { return PoolRing::Bytes() + RangeRing::Bytes() + ShapeRing::Bytes(); }
+	std::uint64_t MemoryBytes() { return Pool().Bytes() + Ranges().Bytes() + Shapes().Bytes(); }
 }

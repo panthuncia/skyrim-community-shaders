@@ -31,6 +31,7 @@ python tools/capture/capture.py trace <zip> <name> <x> <y>
                                                        the passes that wrote a texel, back to what they read
 python tools/capture/capture.py diff <zip> [zip]       what two frames do not share (one zip: its own two frames)
 python tools/capture/capture.py engine <zip> [zip]     what the game's updates took and waited for
+python tools/capture/capture.py memory <zip>           who holds the system memory, and how it grew over the session
 ```
 
 | Problem                            | Look at                                                                                                                                                                                                                                                                              |
@@ -38,7 +39,7 @@ python tools/capture/capture.py engine <zip> [zip]     what the game's updates t
 | Slow frames                        | `gpu-summary.txt` first: with no render thread wait, the CPU limits the frame. `telemetry/capture.threads.csv` then has the time per thread and zone, `telemetry/capture.stalls.csv` the long zones. A growing `scene_lag_frames` in `frames.csv` means that scene work falls behind |
 | Slow GPU passes                    | `gpu-summary.txt` per epoch and pass, `pass-stats.csv` for geometry and pixels. Timing every pass costs time, so compare frame rates outside the captures                                                                                                                            |
 | Late game updates, uneven input    | `engine/summary.txt`, `motion/`, `late-look/`                                                                                                                                                                                                                                        |
-| Memory                             | `end/memory.json`, `summary`: `vramMB` at the budget with a large `sharedGpuMB` means the driver moved video memory to system memory, and passes that read it are slow. `vram.json` says who holds it. A large `privateMB` is the process's own memory: `address-space.csv`          |
+| Memory                             | `end/memory.json`, `summary`: `vramMB` at the budget with a large `sharedGpuMB` means the driver moved video memory to system memory, and passes that read it are slow. `vram.json` says who holds it. A large `privateMB` is [system memory](#system-memory): `capture.py memory`      |
 | A straight edge in the lighting    | `screen/summary.txt` names the pass or buffer that kept an earlier render size                                                                                                                                                                                                       |
 | A wrong pixel                      | `capture.py pixel`. It follows a NaN to the pass it starts in. A wrong value has no mark: compare the listed values with what each pass should give                                                                                                                                  |
 | Water still or missing             | `water/summary.txt` and `water/shapes.txt`, the findings first                                                                                                                                                                                                                       |
@@ -234,10 +235,44 @@ The parts in `updates.csv` (each name ends in `_ms`):
 The waits come from the import tables of the game, the plugins and the C++ runtime (`src/Scheduling/ImportWaits.h`). So calls through
 `GetProcAddress`, waits inside Windows or a driver, spin locks and page faults are not in them.
 
+## System memory
+
+`capture.py memory` answers three questions about the process's own memory:
+
+- **How much?** `end/memory.json`. `privateMB` is what the game has promised to it, in RAM or in the page file ("commit"). When Windows has none left to
+  promise (`commitAvailableMB`), allocations fail in every program. `workingSetMB` is what is in RAM. Video memory counts as commit too, since Windows
+  must be able to move it out of the card, but it takes no RAM while it is there.
+- **Since when?** `history/memory.csv` has the whole session: a row every few seconds and at each load, at most 720 rows, thinned out as the session
+  grows. The log has a `[Memory]` line at each load's end and every ten minutes, so a crash's zip tells it too.
+- **Who?** `end/memory-owners.json`, from a walk of the address space after the window. `address-space.csv` lists the allocations.
+  `countedBySystems` is what systems of CS count themselves, a part of the owners' figures. A system that keeps much memory adds itself with a
+  static `Util::HeldBytes` (`src/Utils/HeldBytes.h`).
+
+| Owner                                           | What it is                                                                                                                            |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `video memory`                                  | Write-combined memory of the driver: the commit behind video memory, and upload buffers. `vram.json` and `live-memory.csv` split it  |
+| `TBB allocator`                                 | The game's own allocations, when Engine Fixes replaces its allocator. It keeps freed memory                                           |
+| `process heap`                                  | `malloc` and `new` of CS and of nearly every plugin and driver. `heaps` says how much of it is freed blocks                           |
+| `arenas of <module>`                            | What an allocator inside that module took from Windows, such as a graphics driver's                                                  |
+| `large heap blocks`, `other Windows heaps`      | Blocks of half a megabyte and more, and heaps that a module made for itself                                                           |
+| `modules`, `mapped files`, `shared memory`, `thread stacks` | Little of a module or a file is private. Windows drops the rest from RAM when it needs to                                 |
+| `unknown`                                       | What no rule names. It is never left out, and always the last row                                                                     |
+
+**The process heap can't be split afterwards**, since nothing marks whose a block is. For that, set `CS_MEMORY_PROFILE=1` in `CommunityShaders.env`
+beside the log and start the game again. About one allocation in 256 KB is then kept with its call stack (`src/Diagnostics/Memory/HeapProfile.h`), and
+the capture gets `end/memory-profile.tsv`. The game is slower with it, and nothing is hooked without it.
+
+```
+python tools/capture/memory.py profile <tsv> [tsv] --symbols <build folder>    functions by what they hold, or what the second file has more of
+python tools/capture/memory.py owners <json> [json]...                        owners side by side
+```
+
+A test run writes the same files with a `memory-json` step, and developer mode has a button for them (Advanced, Testing).
+
 ## The capture's history folder
 
 Rings of a fixed size, always on (`src/Diagnostics/History/`), with times in seconds from the window's start: `events.tsv` (the last 1,024 of each kind: graph
-builds, size and upscaler changes, skipped epochs, long frames), `frames.csv` (the last 8,192 presents, with the render thread's wait) and `submissions.csv`.
+builds, size and upscaler changes, skipped epochs, long frames), `frames.csv` (the last 8,192 presents, with the render thread's wait), `submissions.csv` and `memory.csv` (the whole session, [system memory](#system-memory)).
 
 ## After a crash, a hang or a lost device
 
