@@ -17,9 +17,11 @@
 
 #include "CursorWatch.h"
 
+// Windows.h first: the others need its types.
+#include <Windows.h>
+
 #include <KnownFolders.h>
 #include <ShlObj.h>
-#include <Windows.h>
 #include <detours/detours.h>
 
 #include <intrin.h>

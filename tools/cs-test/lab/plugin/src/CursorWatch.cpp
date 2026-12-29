@@ -5,8 +5,10 @@
 #include <dinput.h>
 #include <intrin.h>
 
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cwchar>
 #include <map>
 #include <mutex>
 
@@ -23,6 +25,7 @@ namespace CursorWatch
 		decltype(&SetCapture) g_setCapture = nullptr;
 		decltype(&ShowCursor) g_showCursor = nullptr;
 		decltype(&SetCursor) g_setCursor = nullptr;
+		decltype(&GetForegroundWindow) g_getForegroundWindow = nullptr;
 		decltype(&SetForegroundWindow) g_setForegroundWindow = nullptr;
 		decltype(&SetActiveWindow) g_setActiveWindow = nullptr;
 		decltype(&SetFocus) g_setFocus = nullptr;
@@ -176,6 +179,46 @@ namespace CursorWatch
 			return result;
 		}
 
+		/** @brief The game's window of this process, or null before there is one. */
+		HWND GameWindow()
+		{
+			static std::atomic<HWND> s_window{ nullptr };
+			if (const HWND window = s_window.load(); window && IsWindow(window))
+				return window;
+			EnumWindows([](HWND a_window, LPARAM) -> BOOL {
+				DWORD process = 0;
+				GetWindowThreadProcessId(a_window, &process);
+				wchar_t name[64]{};
+				GetClassNameW(a_window, name, 64);
+				if (process != GetCurrentProcessId() || !IsWindowVisible(a_window) || std::wcscmp(name, L"Skyrim Special Edition") != 0)
+					return TRUE;
+				s_window.store(a_window);
+				return FALSE;
+			}, 0);
+			return s_window.load();
+		}
+
+		/**
+		* @brief CS_TEST_CLAIM_FOCUS names a plugin (its DLL's file name) that stops without the focus. It is told that the game has it, so its
+		* run needs no window in front. Everyone else gets the true answer.
+		*/
+		HWND WINAPI GetForegroundWindowHook()
+		{
+			static const std::wstring s_plugin = [] {
+				wchar_t name[MAX_PATH]{};
+				GetEnvironmentVariableW(L"CS_TEST_CLAIM_FOCUS", name, MAX_PATH);
+				return std::wstring(name);
+			}();
+			const HWND real = g_getForegroundWindow();
+			if (s_plugin.empty())
+				return real;
+			const HMODULE plugin = GetModuleHandleW(s_plugin.c_str());
+			HMODULE caller = nullptr;
+			GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(_ReturnAddress()), &caller);
+			const HWND window = plugin && caller == plugin ? GameWindow() : nullptr;
+			return window ? window : real;
+		}
+
 		BOOL WINAPI SetForegroundWindowHook(HWND a_window)
 		{
 			return Window("SetForegroundWindow", _ReturnAddress(), a_window, "", [&] { return g_setForegroundWindow(a_window); });
@@ -295,6 +338,8 @@ namespace CursorWatch
 		user(g_setCapture, &SetCaptureHook, "SetCapture");
 		user(g_showCursor, &ShowCursorHook, "ShowCursor");
 		user(g_setCursor, &SetCursorHook, "SetCursor");
+		if (GetEnvironmentVariableW(L"CS_TEST_CLAIM_FOCUS", nullptr, 0))
+			user(g_getForegroundWindow, &GetForegroundWindowHook, "GetForegroundWindow");
 		user(g_setForegroundWindow, &SetForegroundWindowHook, "SetForegroundWindow");
 		user(g_setActiveWindow, &SetActiveWindowHook, "SetActiveWindow");
 		user(g_setFocus, &SetFocusHook, "SetFocus");
