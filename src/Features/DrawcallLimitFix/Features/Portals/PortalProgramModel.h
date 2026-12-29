@@ -85,11 +85,17 @@ namespace DCLF::PortalModel
 		a_program.skipView = a_program.finalized = false;
 	}
 
+	/** @brief Room for a_count tokens and the three Finalize appends. */
+	inline void FitOps(Program& a_program, std::size_t a_count)
+	{
+		if (a_program.ops.size() < a_count + 4)
+			a_program.ops.resize(a_count + 16);
+	}
+
 	/** @brief AE 76826 (AND: leaves finalized), AE 76827 (OR), AE 76828 (close): both clear it. */
 	inline void Emit(Program& a_program, std::uint32_t a_word)
 	{
-		if (a_program.ops.size() < a_program.freeOp + 4)
-			a_program.ops.resize(a_program.freeOp + 16);
+		FitOps(a_program, a_program.freeOp);
 		a_program.ops[a_program.freeOp++].word = a_word;
 		if (a_word != kAnd)
 			a_program.finalized = false;
@@ -97,8 +103,7 @@ namespace DCLF::PortalModel
 
 	inline void EmitTest(Program& a_program, std::uint32_t a_type, std::uint32_t a_set)
 	{
-		if (a_program.ops.size() < a_program.freeOp + 5)
-			a_program.ops.resize(a_program.freeOp + 16);
+		FitOps(a_program, a_program.freeOp + 1);
 		a_program.ops[a_program.freeOp++].word = a_type;
 		a_program.ops[a_program.freeOp++].word = a_set;
 	}
@@ -119,8 +124,7 @@ namespace DCLF::PortalModel
 			return;
 		}
 		const std::uint32_t n = p.freeOp;
-		if (p.ops.size() < n + 4)
-			p.ops.resize(n + 16);
+		FitOps(p, n);
 		auto& ops = p.ops;
 		ops[n].word = 1;
 		ops[n + 1].word = 2;
@@ -148,9 +152,25 @@ namespace DCLF::PortalModel
 			}
 		}
 		// Pass 2: the branch targets.
-		std::vector<std::uint32_t> typeStack{ 0 }, idStack{ 0 };
+		struct Group
+		{
+			std::uint32_t type = 0, id = 0;
+		};
+		std::vector<Group> groups(1);
 		nextId = 1;
 		bool found = false;
+		// To the next record or the group's close, by the group's operator. At the top level both ways go to a_top.
+		const auto branch = [&](Op& a_op, std::uint32_t a_next, std::uint32_t a_top) {
+			const auto [type, id] = groups.back();
+			a_op.yes = a_op.no = a_top;
+			if (type == kAnd) {
+				a_op.yes = a_next;
+				a_op.no = closeIndex[id];
+			} else if (type == kOr) {
+				a_op.yes = closeIndex[id];
+				a_op.no = a_next;
+			}
+		};
 		for (std::uint32_t i = 0; i <= n; ++i) {
 			auto& op = ops[i];
 			const std::uint32_t w = op.word;
@@ -158,39 +178,18 @@ namespace DCLF::PortalModel
 				op.yes = n + 1;
 				op.no = n + 2;
 			} else if (IsOpen(w)) {
-				typeStack.push_back(w);
-				idStack.push_back(nextId++);
+				groups.push_back({ w, nextId++ });
 				op.yes = op.no = i + 1;
 			} else if (w == kClose) {
-				if (typeStack.size() > 1) {
-					typeStack.pop_back();
-					idStack.pop_back();
-				}
-				const std::uint32_t type = typeStack.back(), id = idStack.back();
-				if (type == kAnd) {
-					op.yes = i + 1;
-					op.no = closeIndex[id];
-				} else if (type == kOr) {
-					op.yes = closeIndex[id];
-					op.no = i + 1;
-				} else {
-					op.yes = op.no = i + 1;
-				}
+				if (groups.size() > 1)
+					groups.pop_back();
+				branch(op, i + 1, i + 1);
 			} else if (IsTest(w)) {
 				if (!found) {
 					p.firstOp = i;
 					found = true;
 				}
-				const std::uint32_t type = typeStack.back(), id = idStack.back();
-				if (type == kAnd) {
-					op.yes = i + 2;
-					op.no = closeIndex[id];
-				} else if (type == kOr) {
-					op.yes = closeIndex[id];
-					op.no = i + 2;
-				} else {
-					op.yes = op.no = n;
-				}
+				branch(op, i + 2, n);
 				++i;
 			}
 		}
@@ -220,29 +219,21 @@ namespace DCLF::PortalModel
 	inline void ReopenAsOr(Program& a_program)
 	{
 		auto& p = a_program;
-		bool wrap = true;
 		if (p.freeOp > 0 && p.ops[0].word == kOr) {
 			std::int32_t depth = 1;
 			std::uint32_t i = 1;
-			do {
-				if (i >= p.freeOp)
-					break;
-				const std::uint32_t w = p.ops[i].word;
-				if (w > 3 && w < 6)
+			for (; depth > 0 && i < p.freeOp; ++i) {
+				if (IsOpen(p.ops[i].word))
 					++depth;
-				else if (w == kClose)
+				else if (p.ops[i].word == kClose)
 					--depth;
-				++i;
-			} while (depth > 0);
-			if (i == p.freeOp && depth == 0)
-				wrap = false;
+			}
+			if (i == p.freeOp && depth == 0) {
+				--p.freeOp;
+				return;
+			}
 		}
-		if (!wrap) {
-			--p.freeOp;
-			return;
-		}
-		if (p.ops.size() < p.freeOp + 4)
-			p.ops.resize(p.freeOp + 16);
+		FitOps(p, p.freeOp);
 		for (std::uint32_t i = p.freeOp; i > 0; --i)
 			p.ops[i].word = p.ops[i - 1].word;
 		++p.freeOp;
@@ -256,8 +247,7 @@ namespace DCLF::PortalModel
 		const std::uint32_t original = p.freeOp;
 		if (original == 0)
 			return;
-		if (p.ops.size() < original + 4)
-			p.ops.resize(original + 16);
+		FitOps(p, original);
 		const auto word = [&](std::uint32_t a_index) { return a_index < p.ops.size() ? p.ops[a_index].word : 0u; };
 		std::uint32_t i = 0, k = 0, current = original;
 		do {
@@ -286,20 +276,16 @@ namespace DCLF::PortalModel
 	{
 		auto& d = a_destination;
 		d.finalized = false;
-		if (d.ops.size() < d.freeOp + a_source.freeOp + 4)
-			d.ops.resize(d.freeOp + a_source.freeOp + 16);
+		FitOps(d, d.freeOp + a_source.freeOp);
 		if (d.sets.size() < d.freePlane + a_source.freePlane + 1)
 			d.sets.resize(d.freePlane + a_source.freePlane + 4);
 		for (std::uint32_t i = 0; i < a_source.freeOp; ++i)
 			d.ops[d.freeOp + i].word = a_source.ops[i].word;
 		for (std::uint32_t j = 0; j < a_source.freePlane; ++j)
 			d.sets[d.freePlane + j] = a_source.sets[j];
-		if (d.freePlane != 0)
-			for (std::uint32_t i = d.freeOp; i < d.freeOp + a_source.freeOp; ++i)
-				if (IsTest(d.ops[i].word)) {
-					d.ops[i + 1].word += d.freePlane;
-					++i;
-				}
+		for (std::uint32_t i = d.freeOp; i < d.freeOp + a_source.freeOp; ++i)
+			if (IsTest(d.ops[i].word))
+				d.ops[++i].word += d.freePlane;
 		d.freeOp += a_source.freeOp;
 		d.freePlane += a_source.freePlane;
 	}
@@ -309,11 +295,9 @@ namespace DCLF::PortalModel
 	void CopyMasked(Program& a_out, const Program& a_parent, TurnOff&& a_turnOff)
 	{
 		auto& t = a_out;
-		t.freePlane = t.freeOp = t.firstOp = 0;
-		t.skipView = t.finalized = false;
+		Reset(t, t.eye);
 		const std::uint32_t n = a_parent.freeOp;
-		if (t.ops.size() < n + 4)
-			t.ops.resize(n + 16);
+		FitOps(t, n);
 		if (t.sets.size() < a_parent.freePlane + 1)
 			t.sets.resize(a_parent.freePlane + 4);
 		for (std::uint32_t i = 0; i < n; ++i) {
@@ -322,13 +306,12 @@ namespace DCLF::PortalModel
 			if (IsTest(w) && i + 1 < n) {
 				const std::uint32_t s = a_parent.ops[i + 1].word;
 				const PlaneSet& set = s < a_parent.sets.size() ? a_parent.sets[s] : PlaneSet{};
-				const bool off = a_turnOff(set);
 				// In a builder's stream the tests' sets ascend, so the kept index is also the running count.
 				t.ops[i + 1].word = t.freePlane;
 				Grow(t, std::max(s, t.freePlane));
 				t.sets[s] = set;
 				++t.freePlane;
-				if (off)
+				if (a_turnOff(set))
 					t.sets[s].mask = 0;
 				++i;
 			}
@@ -360,7 +343,7 @@ namespace DCLF::PortalModel
 		const auto use = [&](const SharedSide& a_side) {
 			if (!a_side.program)
 				return false;
-			return a_side.unbound ? a_side.program->freeOp == 0 : in(a_side) && a_side.program->freeOp != 0;
+			return a_side.unbound == (a_side.program->freeOp == 0);
 		};
 		const bool useEntrance = use(a_entrance), useExit = use(a_exit);
 		Reset(a_out, a_eye);
@@ -410,6 +393,7 @@ namespace DCLF::PortalModel
 		a_words.resize(directory + std::size_t(count) * (kPortalDirectoryBytes / 4), 0u);
 		std::uint32_t records = 0, sets = 0;
 		std::vector<PortalBytecode::Compiled> compiled(count);
+		std::vector<std::uint32_t> setWords;
 		for (std::uint32_t p = 0; p < count; ++p) {
 			const auto& source = a_entries[p];
 			const Program* program = source.program;
@@ -430,30 +414,20 @@ namespace DCLF::PortalModel
 				}
 			}
 			entry[1] = static_cast<std::uint32_t>(compiled[p].instructions.size());
-			entry[2] = planes;
-			entry[3] = 0;
+			entry[2] = planes;  // entry[3], the first record, is 0
 			entry[4] = records;
 			entry[5] = sets;
 			entry[7] = compiled[p].maxSteps;
 			records += entry[1];
 			sets += planes;
+			const auto* words = reinterpret_cast<const std::uint32_t*>(program->sets.data());
+			setWords.insert(setWords.end(), words, words + std::size_t(planes) * (kPortalSetBytes / 4));
 		}
 		a_words[header + 1] = records;
 		a_words[header + 2] = sets;
-		std::vector<std::uint32_t> setWords;
-		for (std::uint32_t p = 0; p < count; ++p) {
-			const std::uint32_t ops = a_words[directory + std::size_t(p) * (kPortalDirectoryBytes / 4) + 1];
-			const std::uint32_t planes = a_words[directory + std::size_t(p) * (kPortalDirectoryBytes / 4) + 2];
-			if (!ops)
-				continue;
-			const Program& program = *a_entries[p].program;
-			for (const auto& op : compiled[p].instructions)
+		for (const auto& program : compiled)
+			for (const auto& op : program.instructions)
 				a_words.insert(a_words.end(), { op.kind, op.set, op.yes, op.no });
-			for (std::uint32_t s = 0; s < planes; ++s) {
-				const auto* words = reinterpret_cast<const std::uint32_t*>(&program.sets[s]);
-				setWords.insert(setWords.end(), words, words + kPortalSetBytes / 4);
-			}
-		}
 		a_words.insert(a_words.end(), setWords.begin(), setWords.end());
 	}
 
@@ -510,7 +484,7 @@ namespace DCLF::PortalModel
 			return { 1, Reason::kAlways };
 		if (preprocessed && cullMode != 4)
 			return { hidden ? 0 : 1, Reason::kPreprocessed };
-		const auto distance = [&](const std::array<float, 4>& p) { return ((p[1] * a_centre[1] + p[0] * a_centre[0]) + a_centre[2] * p[2]) - p[3]; };
+		const auto distance = [&](const std::array<float, 4>& p) { return Dist(p, a_centre[0], a_centre[1], a_centre[2]); };
 		Verdict viewVerdict{ 1, Reason::kView };
 		const std::uint32_t viewMask = word(24);
 		for (std::uint32_t p = 0; p < 6; ++p)
@@ -518,24 +492,23 @@ namespace DCLF::PortalModel
 				viewVerdict = { 0, Reason::kViewPlane, p };
 				break;
 			}
-		if (cullMode == 3 || ops == 0)
+		if (cullMode == 3 || ops == 0 || (!(flags & kPortalSkipView) && !viewVerdict.visible))
 			return viewVerdict;
-		if (!(flags & kPortalSkipView) && !viewVerdict.visible)
-			return viewVerdict;
-		const std::size_t records = kDirectory + std::size_t(count) * kEntry + std::size_t(firstRecord) * kOp;
-		const std::size_t setsBase = kDirectory + std::size_t(count) * kEntry + std::size_t(word(kHeader + 1)) * kOp + std::size_t(firstSet) * kSet;
+		const std::size_t recordsBase = kDirectory + std::size_t(count) * kEntry, records = recordsBase + std::size_t(firstRecord) * kOp;
+		const std::size_t setsBase = recordsBase + std::size_t(word(kHeader + 1)) * kOp + std::size_t(firstSet) * kSet;
 		std::uint32_t op = firstOp;
 		for (std::uint32_t step = 0; step < word(entry + 7); ++step) {
 			if (op >= ops)
 				throw std::logic_error("portal bytecode: invalid instruction");
-			const std::uint32_t type = word(records + std::size_t(op) * kOp), yes = word(records + std::size_t(op) * kOp + 2), no = word(records + std::size_t(op) * kOp + 3);
+			const std::size_t record = records + std::size_t(op) * kOp;
+			const std::uint32_t type = word(record);
 			if (type == 2)
 				return { 1, Reason::kAccepted, op };
 			if (type == 3)
 				return { 0, Reason::kRejected, op };
 			bool result = false;
 			if (type == 7 || type == 8) {
-				const std::uint32_t set = word(records + std::size_t(op) * kOp + 1);
+				const std::uint32_t set = word(record + 1);
 				if (set >= sets)
 					throw std::logic_error("portal bytecode: invalid plane set");
 				const std::size_t base = setsBase + std::size_t(set) * kSet;
@@ -548,15 +521,13 @@ namespace DCLF::PortalModel
 						if (!((mask >> p) & 1))
 							continue;
 						const float d = distance(plane(base + std::size_t(p) * 4));
-						if (d <= -a_radius)
-							break;
-						if (type == 8 && d < a_radius)
+						if (d <= -a_radius || (type == 8 && d < a_radius))
 							break;
 					}
 					result = type == 7 ? p == 6 : p != 6;
 				}
 			}
-			op = result ? yes : no;
+			op = word(record + (result ? 2 : 3));
 		}
 		throw std::logic_error("portal bytecode: validated path did not terminate");
 	}
