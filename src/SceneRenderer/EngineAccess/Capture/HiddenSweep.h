@@ -50,7 +50,7 @@ namespace SceneRenderer::HiddenSweep
 	/** @brief Main thread, at load, after the hidden stores' sites are known. a_site is the hidden events' site for what the sweep finds. */
 	void Install(std::uint32_t a_site);
 
-	// ---- The scene lane ----
+	// The scene lane's.
 
 	std::uint32_t Site();
 	/** @brief The oldest batch numbered below a_floor, or null. Every event numbered before it was taken by now. Give it back with Return. */

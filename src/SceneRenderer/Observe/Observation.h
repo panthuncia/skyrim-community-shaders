@@ -22,7 +22,6 @@ namespace DCLF::Diagnostics
 		bool lifetimeCheck = false;  // CS_DCLF_LIFETIME_CHECK, freed addresses remembered for Engine::Lifetime's refusals
 	};
 
-	/** @brief The run's observation, read from the switches on first use. */
 	const Observation& Observe();
 
 	/** @brief Parity checks run every 60 frames or passes. */

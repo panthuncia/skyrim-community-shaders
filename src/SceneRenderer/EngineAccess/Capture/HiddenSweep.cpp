@@ -49,7 +49,7 @@ namespace SceneRenderer::HiddenSweep
 		// The lane's: taken and not judged yet, oldest first.
 		Batch* g_waiting = nullptr;
 
-		// ---- The main thread's ----
+		// The main thread's.
 
 		/** @brief One round over a list of trees: which one it is at. */
 		struct Round

@@ -13,7 +13,6 @@ namespace SceneRenderer
 {
 	/**
 	 * @brief The DCLF set: the objects DCLF draws, by phase.
-	 *
 	 * An object is in a phase when it is eligible, takes part in the phase and everything the phase draws it with is ready.
 	 * CommitSet decides it once a scene pass, and SetSnapshot is the copy other threads read.
 	 */
@@ -34,11 +33,7 @@ namespace SceneRenderer
 		return a_mode < 2 ? kSetCaster : kSetCasterPoint;
 	}
 
-	/**
-	 * @brief The set for one frame, by geometry. Immutable once published.
-	 *
-	 * pending holds objects waiting to join. Nothing draws them yet.
-	 */
+	/** @brief The set for one frame, by geometry. Immutable once published. pending holds objects waiting to join, which nothing draws yet. */
 	struct SetSnapshot
 	{
 		ankerl::unordered_dense::map<const RE::BSGeometry*, std::uint8_t> phases;

@@ -9,7 +9,7 @@
 
 namespace DCLF::Diagnostics
 {
-	// ---- The main epochs (render thread).
+	// The main epochs, on the render thread.
 
 	/** @brief depth is the frame's Z-prepass payload, for the colour epoch only. */
 	struct MainEpochDone
@@ -65,7 +65,7 @@ namespace DCLF::Diagnostics
 		const Draws::NamedVersions& sealed;
 	};
 
-	// ---- Stores the builds keep, on the builder's thread or the render thread while the builder is idle.
+	// Stores the builds keep, on the builder's thread or the render thread while the builder is idle.
 
 	/** @brief About to be built from `previous`, or written whole when that is 0. An observer may supply the mirror the delta is copied into. */
 	struct ExtrasSending
