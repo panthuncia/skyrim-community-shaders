@@ -99,7 +99,7 @@ namespace
 		}
 	};
 
-	Source Named(std::string_view a_id, bool a_wholeArray = false) { return { nullptr, std::string(a_id), a_wholeArray }; }
+	Source NamedSource(std::string_view a_id, bool a_wholeArray = false) { return { nullptr, std::string(a_id), a_wholeArray }; }
 
 	enum Input : std::uint32_t
 	{
@@ -206,7 +206,7 @@ namespace
 		const void* depthHistory = nullptr;
 	};
 
-	std::array<std::uint32_t, 3> Groups(const DirectX::XMUINT4& a_size, Step a_step, bool a_groupReduce)
+	std::array<std::uint32_t, 3> FogGroups(const DirectX::XMUINT4& a_size, Step a_step, bool a_groupReduce)
 	{
 		const std::uint32_t groupsX = (a_size.x + 7) / 8;
 		const std::uint32_t groupsY = (a_size.y + 7) / 8;
@@ -265,7 +265,7 @@ namespace
 	Source Published(std::string_view a_id, ID3D11ShaderResourceView* a_view)
 	{
 		if (PublishedResources::IsExportOf(a_view, a_id))
-			return Named(a_id);
+			return NamedSource(a_id);
 		return {};
 	}
 
@@ -297,7 +297,7 @@ namespace
 		return first;
 	}
 
-	constexpr UINT kViews = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+	constexpr UINT kVolumeViews = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 
 	RenderGraph::Programs::Fixed<ComputeProgram> QueueProgram(const char* a_source, const std::vector<std::string>& a_defines, std::uint32_t a_words)
 	{
@@ -347,7 +347,7 @@ struct ExponentialHeightFogPasses::Impl
 	std::optional<LatchData> pending;
 	std::array<RenderGraph::Frame::TemporalHistory, 2> histories;
 	bool ranLastFrame = false;
-	const Shape* reportedUnbound = nullptr;  // the last state Commit turned flags off for, logged once each
+	const Shape* reportedUnbound = nullptr;  // the last shape Commit turned flags off for, logged once each
 	// By volume. DCLF's draws get a volume only once a run wrote its bound version.
 	std::optional<std::array<FogWrites, 2>> committedWrites;
 
@@ -423,7 +423,7 @@ struct ExponentialHeightFogPasses::Impl
 				return DeclareTexture3D(
 					a_name, dependencies, [sizeOf, isFar, a_format](const Inputs& a_in) {
 						const auto size = sizeOf(a_in, isFar);
-						return CD3D11_TEXTURE3D_DESC(a_format, size.x, size.y, size.z, 1, kViews);
+						return CD3D11_TEXTURE3D_DESC(a_format, size.x, size.y, size.z, 1, kVolumeViews);
 					},
 					a_options, exists);
 			};
@@ -431,7 +431,7 @@ struct ExponentialHeightFogPasses::Impl
 				return DeclareTexture2D(
 					a_name, dependencies, [sizeOf, isFar](const Inputs& a_in) {
 						const auto size = sizeOf(a_in, isFar);
-						return CD3D11_TEXTURE2D_DESC(DXGI_FORMAT_R32_FLOAT, size.x, size.y, 1, 1, kViews);
+						return CD3D11_TEXTURE2D_DESC(DXGI_FORMAT_R32_FLOAT, size.x, size.y, 1, 1, kVolumeViews);
 					},
 					a_options, exists);
 			};
@@ -475,17 +475,17 @@ struct ExponentialHeightFogPasses::Impl
 				// stays.
 				const auto& ibl = globals::features::ibl;
 				if (ibl.loaded && a_in.Get(ibl.settings.EnableIBL) != 0) {
-					key.observed.inputs[kEnvIBL] = Named(IBLPasses::kEnvId);
-					key.observed.inputs[kSkyIBL] = Named(IBLPasses::kSkyId);
+					key.observed.inputs[kEnvIBL] = NamedSource(IBLPasses::kEnvId);
+					key.observed.inputs[kSkyIBL] = NamedSource(IBLPasses::kSkyId);
 				}
 				if (globals::features::skylighting.loaded)
-					key.observed.inputs[kProbes] = Named(SkylightingPasses::kProbeArrayId);
+					key.observed.inputs[kProbes] = NamedSource(SkylightingPasses::kProbeArrayId);
 				if (globals::features::physicalSky.loaded)
-					key.observed.inputs[kPhysSkyTransmittance] = Named(PhysicalSkyPasses::kTransmittanceLutId);
+					key.observed.inputs[kPhysSkyTransmittance] = NamedSource(PhysicalSkyPasses::kTransmittanceLutId);
 				if (globals::features::lightLimitFix.loaded) {
-					key.observed.inputs[kLights] = Named(LightCulling::kLightsId);
-					key.observed.inputs[kLightList] = Named(LightCulling::kLightIndexListId);
-					key.observed.inputs[kLightGrid] = Named(LightCulling::kLightGridId);
+					key.observed.inputs[kLights] = NamedSource(LightCulling::kLightsId);
+					key.observed.inputs[kLightList] = NamedSource(LightCulling::kLightIndexListId);
+					key.observed.inputs[kLightGrid] = NamedSource(LightCulling::kLightGridId);
 				}
 				return key;
 			},
@@ -533,7 +533,7 @@ struct ExponentialHeightFogPasses::Impl
 			const bool runs = !isFar || a_shape.observed.farEnabled;
 			if (runs) {
 				for (const Step step : { Step::Depth, Step::Material, Step::Scattering, Step::Integration }) {
-					const auto groups = Groups(v.Size(), step, isFar ? a_shape.farGroupReduce : a_shape.nearGroupReduce);
+					const auto groups = FogGroups(v.Size(), step, isFar ? a_shape.farGroupReduce : a_shape.nearGroupReduce);
 					fixed->gate->OpenDispatch(GateEntry(isFar, step), groups[0], groups[1], groups[2]);
 				}
 			}
@@ -717,13 +717,13 @@ bool ExponentialHeightFogPasses::Prepass()
 	auto& terrainShadows = globals::features::terrainShadows;
 	// Not before the first heightmap.
 	if (terrainShadows.loaded && !skyless && TerrainShadowsPasses::Get().HasHeightmap()) {
-		seen.inputs[kShadowHeights] = Named(TerrainShadowsPasses::kShadowHeightId);
+		seen.inputs[kShadowHeights] = NamedSource(TerrainShadowsPasses::kShadowHeightId);
 		inputs.terrainShadows = true;
 	}
 
 	auto& cloudShadows = globals::features::cloudShadows;
 	if (cloudShadows.loaded && !skyless) {
-		seen.inputs[kCloudShadows] = Named(CloudShadowsPasses::kOcclusionId);
+		seen.inputs[kCloudShadows] = NamedSource(CloudShadowsPasses::kOcclusionId);
 		// The binding stays while the occlusion holds another sky's clouds. Only the flag goes, so the client doesn't change.
 		inputs.cloudShadows = cloudShadows.OcclusionCurrent();
 	}
@@ -733,8 +733,8 @@ bool ExponentialHeightFogPasses::Prepass()
 		inputs.physSkyTransmittance = true;
 		// Not before a cloud run wrote them.
 		if (physicalSky.VolumetricCloudsEnabled() && VolumetricCloudsPasses::OutputsWritten()) {
-			seen.inputs[kPhysSkyShadowVolume] = Named(VolumetricCloudsPasses::kShadowVolumeId);
-			seen.inputs[kPhysSkyShadowMean] = Named(VolumetricCloudsPasses::kCloudShadowMeanId);
+			seen.inputs[kPhysSkyShadowVolume] = NamedSource(VolumetricCloudsPasses::kShadowVolumeId);
+			seen.inputs[kPhysSkyShadowMean] = NamedSource(VolumetricCloudsPasses::kCloudShadowMeanId);
 			inputs.physSkyShadowVolume = true;
 		}
 	}
@@ -743,8 +743,8 @@ bool ExponentialHeightFogPasses::Prepass()
 	if (lightLimitFix.loaded) {
 		inputs.localLights = true;
 		if (lightLimitFix.IsLocalShadowCacheActive() && lightLimitFix.LocalShadowsOnGraph()) {
-			seen.inputs[kLocalShadows] = Named(LocalShadowsPasses::kDataId);
-			seen.inputs[kLocalShadowMaps] = Named(LocalShadowsPasses::kCacheId, true);
+			seen.inputs[kLocalShadows] = NamedSource(LocalShadowsPasses::kDataId);
+			seen.inputs[kLocalShadowMaps] = NamedSource(LocalShadowsPasses::kCacheId, true);
 			inputs.localShadows = true;
 		}
 		if (auto* view = ExponentialHeightFog::EngineLocalShadowMaps()) {
