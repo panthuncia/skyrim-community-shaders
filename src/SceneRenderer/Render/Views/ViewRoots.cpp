@@ -5,7 +5,6 @@
 
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/Views.h"
-#include "SceneRenderer/Settings/Toggles.h"
 
 namespace SceneRenderer
 {

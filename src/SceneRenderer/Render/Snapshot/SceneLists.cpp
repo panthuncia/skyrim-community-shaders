@@ -2,7 +2,6 @@
 // set. Persistent sequences live in an append-only store.
 
 #include "SceneRenderer/Render/Snapshot/ViewBatchesInternal.h"
-#include "Utils/Hash.h"
 #include "Utils/Zones.h"
 
 #include "SceneRenderer/Settings/Toggles.h"

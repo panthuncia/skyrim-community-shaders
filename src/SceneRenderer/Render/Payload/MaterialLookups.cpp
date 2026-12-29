@@ -1,6 +1,5 @@
 // Resolves the pipelines a publication's tables use from the pipeline lane's catalog, on the scene lane.
 
-#include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Shading/EngineShaders.h"

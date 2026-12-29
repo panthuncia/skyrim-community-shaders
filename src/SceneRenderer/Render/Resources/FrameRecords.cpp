@@ -1,11 +1,8 @@
 // Render thread.
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
-#include "EnginePorts/DrawCensus/DrawCensus.h"
 #include "RenderGraph/BufferRefs.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Settings/Switches.h"
-#include "Snapshot/EngineReads.h"
 #include "Utils/Zones.h"
 
 #include "SceneRenderer/Extensions/Commits.h"

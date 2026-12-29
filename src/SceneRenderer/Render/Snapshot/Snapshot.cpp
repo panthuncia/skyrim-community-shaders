@@ -2,7 +2,6 @@
 // revision, and posts a snapshot as the frame revision's scene fragment. A Begin adopts it, without ever waiting for one.
 
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/BuildManager.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/FrameDriver.h"

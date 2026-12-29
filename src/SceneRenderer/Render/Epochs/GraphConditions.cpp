@@ -1,7 +1,6 @@
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BuildManager.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"

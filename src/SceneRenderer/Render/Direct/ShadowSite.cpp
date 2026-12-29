@@ -12,7 +12,6 @@
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
-#include "SceneRenderer/Settings/Toggles.h"
 #include "Utils/Zones.h"
 
 #include <Resources/Buffers/Buffer.h>
