@@ -1,9 +1,7 @@
 #pragma once
 
-// The main cull input: what the main camera's cull reads besides the frustum, from a walk a feature makes after Main::Update's own.
-// Features/Portals provides it. Without it DCLF owns no scene entry (SceneRenderer/Handoff/EntryOwnership).
-// Each fade root gets a program index into the feature's programs. Core never decodes it; the GPU cull shaders do.
-// Cull bindings: the buffers Core's cull reads at fixed descriptor words, each one supplied by a feature.
+// What the main camera's cull reads besides the frustum, from a walk a feature (Features/Portals) makes after Main::Update's own.
+// Each fade root gets an index into the feature's programs, which only the GPU cull shaders decode.
 
 #include <cstdint>
 #include <span>
@@ -12,18 +10,16 @@
 
 namespace SceneRenderer::Api
 {
-	// Defined in SceneRenderer/Extensions/CullInputs.h.
 	class RootProgramsJudge;
 	class CullBindingSelect;
 
 	/**
-	 * @brief The main camera's cull input. One registration only. No callback runs per object.
+	 * @brief The main camera's cull input. One registration only: without it DCLF owns no scene entry (Handoff/EntryOwnership).
 	 *
 	 * - noProgram: the program for a root culled by the frustum alone, and for a root without a node.
 	 * - programsVersion: render thread, per depth commit. Changes whenever judge's answers may have.
 	 * - judge: render thread. Assigns every root's program in one batch.
-	 * - test: parity only. The GPU's test run on the CPU. Returns 1 in view, 0 culled, -1 no program.
-	 * - programWords: parity only. The program words as the walk encoded them now.
+	 * - test, programWords: parity only. The GPU's test run on the CPU (1 in view, 0 culled, -1 no program), and the words as encoded now.
 	 */
 	struct MainCullInputContribution
 	{
@@ -41,10 +37,8 @@ namespace SceneRenderer::Api
 	 *
 	 * - RootStates: the published states a frame's cull reads. May alternate by frame.
 	 * - RootStepStates: the root state step's own rows for this frame, read by the visibility events.
-	 * - RootBounds: each root node's world bound this frame, which the root test reads.
 	 * - LightContexts: the frame's portal context atlas for the camera and the strict lights.
-	 * - StrictGates: each strict-light gate's verdict per atlas context.
-	 * - ObjectGates: each object's strict-light gate.
+	 * - StrictGates: each strict-light gate's verdict per atlas context. ObjectGates has each object's gate.
 	 */
 	enum class CullBindingSlot : std::uint8_t
 	{
@@ -64,11 +58,7 @@ namespace SceneRenderer::Api
 		Count
 	};
 
-	/**
-	 * @brief Supplies one cull binding slot's buffer.
-	 * select runs on the render thread per pass or commit. With no answer the slot is unbound.
-	 * It must read only handles made at scene setup, its pool and the frame.
-	 */
+	/** @brief select runs on the render thread per pass or commit, and reads only handles made at scene setup, its pool and the frame. */
 	struct CullBinding
 	{
 		CullBindingSlot slot = CullBindingSlot::Count;

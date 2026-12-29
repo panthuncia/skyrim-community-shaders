@@ -1,9 +1,6 @@
 #pragma once
 
-// Per-frame resources that every DCLF draw reads at a fixed register, named by the frame record because they change each frame.
-// Frame bindings are a feature's versioned buffers. Frame textures are render targets or CS features' per-frame textures.
-// Frame graph buffers are other CS features' render graph buffers. Frame data is a structured buffer filled from the CPU. Per-draw buffers are other features' constant buffers bound per draw.
-// Registers are compile-time constants. The install checks them for clashes.
+// Resources that every DCLF draw reads at a fixed register. The install checks the registers for clashes.
 
 #include <array>
 #include <cstddef>
@@ -18,16 +15,12 @@ namespace org::runtime
 
 namespace SceneRenderer::Api
 {
-	// Defined in SceneRenderer/Extensions/FrameBindings.h.
 	class FrameBindingSelect;
 
-	/**
-	 * @brief A feature buffer every DCLF draw reads at a texture register, with the version chosen per frame.
-	 * select must read only handles made at scene setup. A null answer leaves the register as the record set it.
-	 */
+	/** @brief A versioned feature buffer. select reads only handles made at scene setup. No answer leaves the register as the record set it. */
 	struct FrameBinding
 	{
-		std::string_view name;  // names the binding in registration errors
+		std::string_view name;
 		std::uint32_t textureRegister = ~0u;
 		void (*select)(FrameBindingSelect& a_select) = nullptr;
 	};
@@ -36,29 +29,20 @@ namespace SceneRenderer::Api
 	inline constexpr std::size_t kFrameTextureGraphIds = 3;
 
 	/**
-	 * @brief A view every DCLF colour draw reads at a texture register, such as a render target or a CS feature's per-frame texture.
-	 *
-	 * A draw reads only what is registered here. A register that a program reads and nobody registers is fatal. A resource the game
-	 * owns is registered like any other, by its engine target's id ("Engine::...").
+	 * @brief A view every DCLF colour draw reads at a texture register. A register that a program reads and nobody registers is fatal.
 	 *
 	 * - view: render thread, per colour commit and per epoch of a view with its own frame constants. Null means the null texture.
-	 *   A texture that graphId names needs no view.
-	 * - faces: the reflection faces read the texture too. True with a view.
-	 * - graphResources: ids a producer ported to ORG publishes the texture under. See dclf-architecture.md, "Frame graph textures".
-	 *   A commit reads the graph resource when the resolved view is that id's export, and imports the view otherwise.
-	 * - facesGraphResources: per-epoch views. Ids the reflection faces' epochs read at this register in place of the main view's
-	 *   texture, such as a reflection medium. Bound: the faces' graphs declare them and the faces read the first one published by
-	 *   id, with no view callback, so the faces' view changes only with a frame revision. Until one is on the graph the faces read
-	 *   the null texture. Empty: the faces read what the main view reads.
-	 * - graphId: render thread, per colour commit. The id of graphResources the producer reads this commit, or empty for none.
-	 *   With it the commit reads that published id and does not match the view against the id's export, so the producer needs
-	 *   no D3D11 export for DCLF. The reflection faces read it too with faces, and view's texture (a null view of the
-	 *   register's kind) when it is empty. Dynamic Cubemaps lists two ids at one register and picks one per commit. Without it, the
-	 *   commit matches the view as above.
-	 * - standingGraphId: what the main view reads when graphId is empty: what the feature left from an earlier frame. The faces don't read it.
-	 * - depth: the main layouts' vertex stages map it, and the Z-prepass draws read it too, by graphId, for vertices placed from it. The producer writes
-	 *   it before the depth pass and not again before the colour pass, or the two passes place the same vertex differently.
-	 * - declared: what the shaders declare the register as (Texture2D by default). The null it reads has that dimension.
+	 *   Not needed for a texture that graphId names.
+	 * - faces: the reflection faces read the texture too.
+	 * - graphResources: ids a producer ported to ORG publishes the texture under (dclf-architecture.md, "Frame graph textures"). A commit
+	 *   reads the graph resource when the view is that id's export, and imports the view otherwise.
+	 * - facesGraphResources: ids the reflection faces read in place of the main view's texture. They read the first one published, and the
+	 *   null texture until one is. Empty: they read what the main view reads.
+	 * - graphId: render thread, per colour commit. Picks one of graphResources without matching a view, or returns empty for none.
+	 * - standingGraphId: what the main view reads when graphId is empty, left from an earlier frame. The faces don't read it.
+	 * - depth: the vertex stages and the Z-prepass read it too, by graphId. The producer writes it before the depth pass and not again
+	 *   before the colour pass, or the two place the same vertex differently.
+	 * - declared: how the shaders declare the register, which gives the null's dimension. Texture2D by default.
 	 */
 	struct FrameTexture
 	{
@@ -75,11 +59,8 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief Another CS feature's render graph buffers, read at consecutive texture registers from firstRegister.
-	 *
-	 * - resources: one id per register. Only the leading non-empty ones count.
-	 * - indices: render thread. Writes each resource's bindless index and returns whether they are all on the graph.
-	 *   On false the registers read null.
+	 * @brief Another feature's graph buffers, one per register from firstRegister up to the first empty id.
+	 * indices runs on the render thread and writes their bindless indices. When it returns false the registers read null.
 	 */
 	struct FrameGraphBuffers
 	{
@@ -90,12 +71,8 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief A small structured buffer whose contents the CPU gives every frame, read by every DCLF colour draw at a texture register.
-	 * Core keeps a graph buffer for each view that has its own frame constants and latches the contents into it.
-	 *
-	 * - stride, elements: its shape, fixed for the process.
-	 * - contents: render thread, per colour commit and per epoch of such a view. Exactly stride * elements bytes of the
-	 *   feature's own storage, which Core copies at once.
+	 * @brief A small structured buffer whose contents the CPU gives every frame, read by every DCLF colour draw. contents runs on the render
+	 * thread, per colour commit and per epoch of a view with its own frame constants, and returns stride * elements bytes, copied at once.
 	 */
 	struct FrameData
 	{
@@ -106,17 +83,13 @@ namespace SceneRenderer::Api
 		std::span<const std::byte> (*contents)() = nullptr;
 	};
 
-	/** @brief A shader stage a per-draw buffer is bound to. */
 	enum class ShaderStage : std::uint8_t
 	{
 		Vertex,
 		Pixel,
 	};
 
-	/**
-	 * @brief A constant buffer another CS feature binds per draw. What the main pass has bound there belongs to the last drawn object.
-	 * So frame blocks never mirror it. Declaration only, nothing is called.
-	 */
+	/** @brief A constant buffer another feature binds per draw. What is bound there belongs to the last drawn object, so frame blocks skip it. */
 	struct PerDrawBuffer
 	{
 		std::string_view name;

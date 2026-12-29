@@ -15,10 +15,9 @@
 
 namespace SceneRenderer::Api
 {
-	// Defined in SceneRenderer/Extensions/ShadingFields.h.
 	class ShadingFieldCapture;
 
-	/** @brief A shading row field filled from an owner's value. Core owns the byte layout. */
+	/** @brief Core owns the fields' byte layout. */
 	enum class ShadingRowField : std::uint8_t
 	{
 		SkinPerGeometry,  // Advanced Skin's SkinPerGeometry (PS b7), a float4
@@ -28,10 +27,7 @@ namespace SceneRenderer::Api
 		Count,
 	};
 
-	/**
-	 * @brief One membership change for a slot of a published entry class. A group of 0 means the slot is not a member.
-	 * clear drops all members.
-	 */
+	/** @brief A slot's move to another group of a published entry class. Group 0 means the slot is not a member. clear drops all members. */
 	struct ClassMemberChange
 	{
 		std::uint32_t slot = 0;
@@ -39,16 +35,13 @@ namespace SceneRenderer::Api
 		bool clear = false;
 	};
 
-	/** @brief One publication's membership changes, in order. */
 	struct ShadingFieldMembership
 	{
 		std::span<const ClassMemberChange> changes;
 	};
 
-	/** @brief Most floats a captured field value holds. */
 	inline constexpr std::size_t kShadingFieldValueFloats = 8;
 
-	/** @brief One member slot's captured value. */
 	struct ShadingFieldValue
 	{
 		std::uint32_t slot = ~0u;
@@ -61,10 +54,10 @@ namespace SceneRenderer::Api
 	 * @brief A shading field and the entry class whose members carry it.
 	 *
 	 * - members: None means the capture tracks geometry itself and clears its own retired slots.
-	 * - membership: game thread, in the game half, once per publication with changes, in publication order.
-	 * - capture: game thread, in the game half. A value stays until the next put, or until the slot leaves the class.
-	 * - rowsOf: the row set whose row the value names, as a uint in float rowWord of the value. The GPU does not check that row, so
-	 *   a value waits, and the slot keeps its earlier value, until the frame's version of the row set holds the row.
+	 * - membership: the game half, once per publication with changes, in publication order.
+	 * - capture: the game half. A value stays until the next put, or until the slot leaves the class.
+	 * - rowsOf: the row set whose row the value names, as a uint in float rowWord. The GPU does not check that row, so the slot keeps its
+	 *   earlier value until the frame's version of the row set holds it.
 	 */
 	struct ShadingFieldContribution
 	{

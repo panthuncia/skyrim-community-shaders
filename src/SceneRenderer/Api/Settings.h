@@ -1,14 +1,11 @@
 #pragma once
 
-// A feature's own CS_* switches, registered beside Core's.
-
 #include <cstdint>
 #include <functional>
 #include <string_view>
 
 namespace SceneRenderer::Api
 {
-	/** @brief What a switch is for. The startup summary groups switches by this. */
 	enum class SwitchKind : std::uint8_t
 	{
 		Feature,
@@ -18,7 +15,7 @@ namespace SceneRenderer::Api
 		Other,
 	};
 
-	/** @brief Which values of a feature switch count as a reduced featureset in the startup log. */
+	/** @brief Which values of a switch count as a reduced featureset in the startup log. */
 	enum class SwitchReduced : std::uint8_t
 	{
 		Never,      // not a feature
@@ -26,14 +23,12 @@ namespace SceneRenderer::Api
 		Zero,       // off only with "0"
 	};
 
-	/** @brief A registered switch. */
 	struct SwitchId
 	{
 		std::uint32_t index = ~0u;
 		explicit operator bool() const { return index != ~0u; }
 	};
 
-	/** @brief A switch, read once from the environment or the switches file when registered. */
 	struct FeatureSwitch
 	{
 		std::string_view name;  // CS_DCLF_...
@@ -42,12 +37,8 @@ namespace SceneRenderer::Api
 		std::string_view description;
 	};
 
-	/**
-	 * @brief Every switch the features registered, in registration order. Core's are rows of the switch table.
-	 * a_row gets the name, the lower-case kind, whether it is on by default (a feature that only "0" turns off) and the description.
-	 */
+	/** @brief The features' switches: name, lower-case kind, whether it is on by default (a feature that only "0" turns off), description. */
 	void ForEachFeatureSwitch(const std::function<void(std::string_view, std::string_view, bool, std::string_view)>& a_row);
 
-	/** @brief Whether the registry is complete. */
 	bool FeatureSwitchesRegistered();
 }

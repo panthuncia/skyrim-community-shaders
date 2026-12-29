@@ -1,8 +1,7 @@
 #pragma once
 
 // The second vertex stream: per-frame float4 positions for objects whose engine draws read BSDynamicTriShape::dynamicData.
-// Core keeps one row per stream object in the scene tables and binds the feature's buffer as a vertex buffer.
-// Objects of the entry class wait until they have a row. Core's draws have a single second-stream slot, so only one stream exists.
+// Core's draws have a single second-stream slot, so only one stream exists. Objects of its entry class wait until they have a row.
 
 #include "SceneRenderer/Api/ObjectContributors.h"
 #include "SceneRenderer/Api/SceneResources.h"
@@ -14,11 +13,9 @@
 
 namespace SceneRenderer::Api
 {
-	// Defined in SceneRenderer/Extensions/VertexStreams.h.
 	class VertexStreamSelect;
 	class VertexStreamUpload;
 
-	/** @brief One object's vertices in the stream and their range of the stream's buffer. */
 	struct VertexStreamRow
 	{
 		static constexpr std::uint32_t kNoObject = ~0u;
@@ -29,14 +26,12 @@ namespace SceneRenderer::Api
 		std::uint64_t generation = 0;     // a new value triggers an upload
 		const float* vertices = nullptr;  // float4 per vertex, valid while owner is held
 		std::shared_ptr<const std::vector<float>> owner;
-		// The entry's BSGeometry, as a key for the row's release.
-		const void* source = nullptr;
+		const void* source = nullptr;  // the entry's BSGeometry, a key for the row's release
 	};
 
 	/**
-	 * @brief The vertex stream. Callbacks run at scene setup and in commits, never per object.
+	 * @brief The vertex stream. Without the resources' state the scene's tables are retried next frame.
 	 *
-	 * - resources: set up first, because every stream draw binds this buffer. Without state the scene's tables are retried next frame.
 	 * - select: render thread, once after setup. Picks the versioned buffer holding the rows.
 	 * - upload: render thread, first in each commit. Returns how many rows it sent.
 	 */

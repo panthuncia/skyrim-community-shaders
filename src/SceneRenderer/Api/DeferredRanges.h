@@ -1,19 +1,10 @@
 #pragma once
 
-// Deferred ranges: objects the colour segment culls once and a CS stage's pass draws later, bucket by bucket, each bucket with its own
-// stencil reference. Water is the first user: its mask and its surface. The slots are Core's, and a registration names them.
-//
-// - Which objects: every object whose pipeline key belongs to a program family built as ProgramBuild::DeferredRanges. Such an object
-//   gets view bit kViewWater alone, so it is never a depth segment input and never writes the HZB.
-// - The cull: the colour segment's BuildDraws, frustum then the HZB the depth epoch built, once per object.
-// - The draws: plain indexed indirect draws from the index pool, one per bucket of (set index, stencil reference), in the Z-prepass
-//   layout and the plain draw signature. The stencil reference is part of the bucket, since it cannot change within an indirect draw.
-// - Who draws: the owner takes the range at its batch with Draws::TakeGpuRange (Draws::TakeCpuRange in a CPU-driven frame) and its pass
-//   records it with Draws::RecordGpuRange. The schedule has no epoch for it.
-// - Targets that change by frame: a range may have several target sets, and each frame draws the set the range's variant picks at the batch.
-// - Programs that change by frame: a key's descriptors never depend on the frame, so a frame input that changes the technique (the
-//   camera under water) picks between two pipelines of the key instead: its own and its alternate. Both are built before the key is
-//   usable, so a frame that switches waits for nothing.
+// Deferred ranges: objects the colour segment culls once and a CS stage's pass draws later. Water uses them for its mask and surface.
+// The owner takes a range at its batch with Draws::TakeGpuRange (TakeCpuRange in a CPU-driven frame) and its pass records it with
+// Draws::RecordGpuRange, so the schedule has no epoch for it. A bucket holds one stencil reference, which cannot change within an
+// indirect draw. A frame input that changes the technique, such as the camera under water, picks between two pipelines of a key. Both
+// are built before the key is usable, so a switch waits for nothing.
 
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/Api/DrawFamilies.h"
@@ -24,7 +15,7 @@
 
 namespace SceneRenderer::Api
 {
-	/** @brief Core's fixed slot per deferred range. Its count words and sequence range are Core's. */
+	/** @brief Core's fixed slot per deferred range, with its count words and sequence range. */
 	enum class DeferredRangeSlot : std::uint8_t
 	{
 		Range0,
@@ -32,12 +23,10 @@ namespace SceneRenderer::Api
 		Count,
 	};
 	inline constexpr std::size_t kDeferredRanges = static_cast<std::size_t>(DeferredRangeSlot::Count);
-	/** @brief The most colour targets a deferred range's pass binds. */
 	inline constexpr std::uint32_t kDeferredRangeTargets = 4;
-	/** @brief The most target sets a deferred range chooses between by frame. */
 	inline constexpr std::uint32_t kDeferredRangeVariants = 2;
 
-	/** @brief A pipeline key as a deferred range sees it. The same fields as Core's PipelineKey. */
+	/** @brief The fields of Core's PipelineKey. */
 	struct DeferredKey
 	{
 		std::uint32_t vertexDescriptor = 0;
@@ -48,42 +37,33 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief A range pipeline's fixed-function state, as indices into the engine's state tables. Core reads the engine's state objects
-	 * on the render thread. A range draws after the deferred pass, so its blend state is the engine's own table entry, not Community
-	 * Shaders' deferred variant.
+	 * @brief A range pipeline's state, as indices into the engine's state tables. Ranges draw after the deferred pass, so they blend with
+	 * the engine's own table entry and not Community Shaders' deferred variant.
 	 */
 	struct DeferredRangeState
 	{
 		std::uint8_t blendMode = 0, alphaToCoverage = 0, writeMode = 0, blendExtra = 0;  // the blend table, [7][2][13][2]
 		std::uint8_t depthMode = 0, stencilMode = 0;                                     // the depth-stencil table
-		// The stencil write mask the engine's state at these indices must have. With another mask the key is not drawn, so a wrong mode
-		// index is caught at the state read. 0 skips the check.
+		// The stencil write mask the engine's state must have, which catches a wrong mode index: such a key is not drawn. 0 skips the check.
 		std::uint8_t stencilWriteMask = 0;
 		bool twoSided = true;
 		bool operator==(const DeferredRangeState&) const = default;
 	};
 
 	/**
-	 * @brief A deferred range.
+	 * @brief A deferred range. "Pipeline lane" callbacks are pure. variant and alternate run on the render thread at the epoch's submission.
 	 *
-	 * - family: the program family whose keys the range draws. Its build must be ProgramBuild::DeferredRanges.
-	 * - name: the nvperf range "cs.dclf.deferred.<name>" and the report name.
-	 * - draws: snapshot builder, once per key slot per plan. Whether a key draws in this range, and its stencil reference there.
-	 *   A pure function of the key. Core groups the range's draws into buckets by set index, ordered by stencil reference.
-	 * - target: render thread, at the graph's build and when the pipelines read the targets' formats. Target set a_variant's colour
-	 *   target a_index, or a null texture past the last one. The pass loads and stores them. Depth and stencil are the main depth, loaded
-	 *   and stored. Every set must have set 0's formats, since the pipelines are built for set 0.
-	 * - variants: the target sets, 1 to kDeferredRangeVariants. Past 1, each set is a pass of its own recorded at execution.
-	 * - variant: render thread, inside the epoch's trigger, at its submission. This frame's target set. Null always picks set 0.
-	 * - programKey: the pipeline lane, pure. The key whose program draws this range, such as another technique of the same shape.
-	 *   Null draws the key's own program.
-	 * - alternateKey: the pipeline lane, pure. The key whose program draws this range in the frames alternate picks, with the same state.
-	 *   A key it returns unchanged has one pipeline for every frame. Null for a range whose program never depends on the frame.
-	 * - alternate: render thread, inside the epoch's trigger, at its submission. Whether this frame draws the alternate programs. Set
-	 *   exactly when alternateKey is.
-	 * - state: the pipeline lane, pure. The range pipeline's state for a key. A key it returns false for is not drawn.
-	 * - hostReady: render thread, at the frame's coverage, while a CS stage's pass draws the range. Whether that pass is in this frame's
-	 *   graphs. False keeps the frame from claiming draws, since nothing would draw the range's members. Null is always ready.
+	 * - family: built as ProgramBuild::DeferredRanges.
+	 * - name: used for the nvperf range "cs.dclf.deferred.<name>" and in the report.
+	 * - draws: snapshot builder, once per key slot per plan, pure. Whether a key draws in this range, and its stencil reference there.
+	 * - target: render thread. Colour target a_index of set a_variant, or null past the last one. The pass loads and stores them with the main
+	 *   depth and stencil. Every set must have set 0's formats, which the pipelines are built for.
+	 * - variants: the number of target sets. Past 1, each is a pass of its own recorded at execution. variant picks this frame's.
+	 * - programKey: pipeline lane. The key whose program draws this range. Null draws the key's own program.
+	 * - alternateKey: pipeline lane. The key whose program draws in the frames alternate picks. An unchanged key has one pipeline.
+	 * - state: pipeline lane. Returns false for a key that is not drawn.
+	 * - hostReady: render thread, at the frame's coverage. Whether the pass that draws the range is in this frame's graphs. False keeps the
+	 *   frame from claiming the draws. Null is always ready.
 	 */
 	struct DeferredRangeContribution
 	{

@@ -1,7 +1,7 @@
 #pragma once
 
-// Draw families: a feature's instanced draws inside Core's main passes and a trees view's faces, at a fixed Core slot.
-// Program families: a material port's keys drawn by the main pipeline set, also at a fixed Core slot.
+// Draw families: a feature's instanced draws inside Core's main passes and a trees view's faces.
+// Program families: a material port's keys, drawn by the main pipeline set.
 
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/Api/ObjectContributors.h"
@@ -19,7 +19,6 @@ namespace SceneRenderer::Draws
 
 namespace SceneRenderer::Api
 {
-	// Defined in SceneRenderer/Extensions/DrawFamilies.h.
 	class DrawFamilyFrame;
 	class DrawFamilyDeclare;
 	class DrawFamilyDirect;
@@ -29,33 +28,28 @@ namespace SceneRenderer::Api
 	class DrawFamilyLists;
 	class DrawFamilyFaceWrite;
 
-	/** @brief Core's fixed slot per draw family. Core owns the slot's pipelines, signature and pass points, whichever feature takes it. */
+	/** @brief Core's fixed slot per draw family, with its pipelines, signature and pass points. */
 	enum class DrawFamily : std::uint8_t
 	{
-		// Tree LOD instances, as one instanced draw of a culled list.
 		TreeInstances,
-		// Grass instance shapes, as arrays of instanced draws with a GPU count, one per bucket and LOD tier. No faces.
+		// Arrays of instanced draws with a GPU count, one per bucket and LOD tier. No faces.
 		Grass,
 		Count,
 	};
 
-	/** @brief How a family's main pipelines are built from its program. */
 	enum class DrawFamilyBuild : std::uint8_t
 	{
-		// A depth pipeline with LESS and depth write, then colour pipelines with EQUAL and no depth write. Culling is off.
-		// The colour pipelines blend as the program's engine write mode says.
+		// Depth with LESS and depth write, then colour with EQUAL and no depth write. Culling is off.
 		DepthThenEqualColour,
-		// A depth pipeline that also writes an ID target (main.target, kFamilyIdFormat), drawn in a raster pass of its own. The colour
-		// pipelines are fullscreen draws without depth, which the feature's own pass records. main.record is not called for colour.
+		// The depth pipeline also writes an ID target (main.target, kFamilyIdFormat). The colour pipelines are fullscreen draws that the
+		// feature's own pass records, so main.record is not called for colour.
 		VisibilityThenResolve,
 	};
-	/** @brief The draw signature a family's draws execute with. */
 	enum class DrawFamilySignature : std::uint8_t
 	{
-		// Plain non-indexed draw arguments, one draw or an array with a GPU count.
-		// SV_InstanceID counts from the first instance only on Vulkan, so stages that read it must not use a first instance.
+		// Non-indexed draws. SV_InstanceID counts from the first instance only on Vulkan, so stages that read it must not use one.
 		DrawInstanced,
-		// Indexed arguments after a word holding the first instance, 24 bytes per draw. The family binds its own R16 index buffer in main.record.
+		// Indexed arguments after a word holding the first instance, 24 bytes per draw. The family binds its own R16 index buffer.
 		// D3D12's SV_InstanceID ignores the first instance. Below Shader Model 6.8 the word goes to kDrawPushInstance for the stage to
 		// add. With 6.8 the stage adds SV_StartInstanceLocation (DCLF_START_INSTANCE_INPUT), and the draw starts past the word, as on Vulkan.
 		InstanceWordDrawIndexedInstanced,
@@ -65,7 +59,6 @@ namespace SceneRenderer::Api
 	 * @brief What Core builds a draw family's pipelines from.
 	 *
 	 * - shaderType: the engine shader whose defines the programs use. It must not be Lighting or another family's.
-	 * - name, label, keyName: names for logs, reports and recipes.
 	 * - descriptors.forward is 0 without faces. colour2 is used only when colours is 2.
 	 * - writeMode: the engine alphaBlendWriteMode (0-12) whose blend state the colour pipelines use.
 	 */
@@ -84,14 +77,12 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief A draw family's per-frame decisions and its part of each pass. A family no feature takes adds no passes.
+	 * @brief A draw family's per-frame decisions and its part of each pass.
 	 *
-	 * - frame.serve: render thread, at each render's start, before the family's passes.
-	 * - frame.decide: game thread, in the game half, once per frame. Skipped while the family is off or not set up.
-	 *   Returns whether DCLF draws the family this frame.
-	 * - frame.owned: called every frame right after the decision, even when decide was skipped.
-	 *   Anything that needs the frame's ownership should listen here, not in decide.
-	 * - main.record: only called once the slot's pipelines are published.
+	 * - frame.serve: render thread, at each render's start.
+	 * - frame.decide: once per game half, unless the family is off or not set up. Returns whether DCLF draws the family this frame.
+	 * - frame.owned: every frame after the decision, even when decide was skipped. Listen here for the frame's ownership.
+	 * - main.record: only once the slot's pipelines are published.
 	 * - faces: the callbacks and data come all together or not at all. The faces' cull is the feature's own pass.
 	 */
 	struct DrawFamilyContribution
@@ -112,9 +103,9 @@ namespace SceneRenderer::Api
 			void (*declare)(DrawFamilyDeclare& a_declare) = nullptr;
 			void (*revision)(const DrawFamilyRevision& a_revision, std::vector<std::uint64_t>& a_out) = nullptr;
 			void (*record)(const DrawFamilyRecord& a_record) = nullptr;
-			// Optional main draw for the CPU-driven pipeline. Without it CPU frames leave the family out.
+			// Without it CPU-driven frames leave the family out.
 			bool (*direct)(DrawFamilyDirect& a_direct) = nullptr;
-			// VisibilityThenResolve only: the graph texture the depth draws write their IDs into, at the main depth's size.
+			// VisibilityThenResolve only: the texture the depth draws write their IDs into, at the main depth's size.
 			FrameAnchors::Texture (*target)(const Draws::SceneBuffers& a_scene) = nullptr;
 		} main;
 		struct Faces
@@ -127,31 +118,29 @@ namespace SceneRenderer::Api
 			std::uint32_t rowBytes = 0, headerBytes = 0, unitWords = 0, cullGroup = 0;
 			ViewRoot root = ViewRoot::Count;
 			void (*face)(DrawFamilyFaceWrite& a_face) = nullptr;
-			// Optional: the family's tables are too small for its content and a larger set is on its way, so its faces draw nothing yet.
+			// The family's tables are too small and a larger set is on its way, so its faces draw nothing yet.
 			bool (*growing)(const Draws::SceneBuffers& a_scene) = nullptr;
 		} faces;
 		DrawFamilyProgram program;
 	};
 
-	/** @brief Core's fixed slot per program family, with its own key bits beside Lighting's keys. */
+	/** @brief Core's fixed slot per program family, with key bits beside Lighting's. */
 	enum class ProgramFamily : std::uint8_t
 	{
-		// The Effect port's keys: key bit 17, spare bits 21-23, stage-key bit 37, program-id bit 63.
+		// Key bit 17, spare bits 21-23, stage-key bit 37, program-id bit 63.
 		Effect,
-		// The water port's keys: key bit 18, spare bits 21-23, stage-key bit 39, program-id bit 62. Drawn by the deferred ranges.
+		// Key bit 18, spare bits 21-23, stage-key bit 39, program-id bit 62.
 		Water,
-		// The particle shader port's keys: key bit 19, spare bits 21-23, stage-key bit 49, program-id bit 61. Drawn by the forward epoch.
+		// Key bit 19, spare bits 21-23, stage-key bit 49, program-id bit 61. Drawn by the forward epoch.
 		ParticleShader,
 		Count,
 	};
 
-	/** @brief How a family's pipelines are built from its program. */
 	enum class ProgramBuild : std::uint8_t
 	{
-		// Forward keys and decal groups. Decals use the DEFERRED pixel stage. Never part of the Z-prepass, and the Z key is never shared.
+		// Decals use the DEFERRED pixel stage. Never part of the Z-prepass, and the Z key is never shared.
 		ForwardOrDecal,
-		// Keys drawn only by the deferred ranges (Api/DeferredRanges.h), each range by its own plain pipeline. No Z-prepass, no main
-		// range and no unpulled pipeline. Each key's object gets kViewWater alone.
+		// Drawn only by the deferred ranges (Api/DeferredRanges.h), each with a pipeline of its own. The objects get kViewWater alone.
 		DeferredRanges,
 	};
 
