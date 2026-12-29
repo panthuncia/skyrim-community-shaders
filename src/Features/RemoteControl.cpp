@@ -15,6 +15,7 @@
 #include "Features/RemoteControl/GpuCounters.h"
 #include "Features/RemoteControl/GpuCountersHost.h"
 #include "Features/RemoteControl/GpuCountersTrace.h"
+#include "Features/RemoteControl/TraceStatistics.h"
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
@@ -347,10 +348,7 @@ void RemoteControl::DrawNvPerfPanel()
 	DrawNvPerfTraces(true);
 	if (!ImGui::TreeNode(T(TKEY("manual"), "Single capture")))
 		return;
-	struct TreeClose
-	{
-		~TreeClose() { ImGui::TreePop(); }
-	} treeClose;
+	const SKSE::stl::scope_exit treePop([]() noexcept { ImGui::TreePop(); });
 
 	const auto defaults = GpuCounters::DefaultMetrics();
 	if (panel.defaultMetricEnabled.size() != defaults.size())
@@ -472,10 +470,7 @@ void RemoteControl::DrawNvPerfTraces(bool a_counters)
 	auto& panel = nvperfPanel;
 	if (!ImGui::TreeNodeEx(T(TKEY("traces"), "Traces"), ImGuiTreeNodeFlags_DefaultOpen))
 		return;
-	struct TreeClose
-	{
-		~TreeClose() { ImGui::TreePop(); }
-	} treeClose;
+	const SKSE::stl::scope_exit treePop([]() noexcept { ImGui::TreePop(); });
 
 	auto templates = GpuCounters::Trace::Templates();
 	if (!a_counters)
@@ -592,8 +587,7 @@ void RemoteControl::DrawNvPerfTraces(bool a_counters)
 	const auto* baseline = report->baseline.get();
 	// A delta's colour: worse or better only when the means differ by more than their intervals combined.
 	const auto deltaColor = [&](double a_delta, const GpuCounters::Trace::SeriesStats& a_stats, const GpuCounters::Trace::SeriesStats* a_base) {
-		const bool significant = a_base && std::isfinite(a_stats.ciUs) && std::isfinite(a_base->ciUs) &&
-		                         std::abs(a_stats.meanUs - a_base->meanUs) > std::sqrt(a_stats.ciUs * a_stats.ciUs + a_base->ciUs * a_base->ciUs);
+		const bool significant = a_base && GpuCounters::Trace::Statistics::Significant(a_stats.meanUs, a_stats.ciUs, a_base->meanUs, a_base->ciUs);
 		if (!significant && a_base && std::isfinite(a_stats.ciUs))
 			return ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
 		return a_delta > 0.0 ? theme.Warning : theme.SuccessColor;

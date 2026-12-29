@@ -5,8 +5,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 /**
@@ -58,6 +61,7 @@ namespace GpuCounters::detail
 		bool finished = false;
 		std::string error;
 	};
+	inline Step Finished(std::string a_error) { return { .finished = true, .error = std::move(a_error) }; }
 
 	class Backend
 	{
@@ -80,16 +84,34 @@ namespace GpuCounters::detail
 		virtual void End(Capture& a_capture) = 0;
 
 		/// The passes seen on other queues since the last call, for the result's otherQueueRanges.
-		virtual std::vector<std::string> TakeOtherQueueRanges() { return {}; }
+		std::vector<std::string> TakeOtherQueueRanges()
+		{
+			std::lock_guard lock(otherQueueMutex);
+			const auto taken = std::exchange(otherQueueRanges, {});
+			return { taken.begin(), taken.end() };
+		}
 
 		virtual bool CommandBufferRangesActive() const noexcept { return false; }
 		virtual bool PushCommandBufferRange(void*, const char*) { return false; }
 		virtual void PopCommandBufferRange(void*, bool) {}
+
+	protected:
+		/// Any thread: a pass began on a queue that is not measured.
+		void NoteOtherQueue(const char* a_pass)
+		{
+			std::lock_guard lock(otherQueueMutex);
+			otherQueueRanges.emplace(a_pass);
+		}
+
+	private:
+		std::mutex otherQueueMutex;
+		std::set<std::string> otherQueueRanges;
 	};
 
 	/// Null without NVPERF_ENABLED.
 	std::unique_ptr<Backend> MakeNvPerfVulkanBackend(const NativeVulkanDeviceInfo& a_info, org::GraphHost& a_host);
 	std::unique_ptr<Backend> MakeIntelVulkanBackend(const NativeVulkanDeviceInfo& a_info, org::GraphHost& a_host);
-	/// The physical device's PCI vendor (0: unknown).
+	/// The physical device's name (empty: unknown) and PCI vendor (0: unknown).
+	std::string VulkanDeviceName(const NativeVulkanDeviceInfo& a_info);
 	std::uint32_t VulkanVendor(const NativeVulkanDeviceInfo& a_info);
 }

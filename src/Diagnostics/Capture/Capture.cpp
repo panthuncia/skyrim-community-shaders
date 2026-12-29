@@ -33,19 +33,8 @@ namespace Diagnostics::Capture
 		std::filesystem::path lastResult;
 		std::string lastError;
 
-		const char* ThreadName(Thread a_thread)
-		{
-			switch (a_thread) {
-			case Thread::Render:
-				return "render thread";
-			case Thread::Game:
-				return "game thread";
-			case Thread::SceneLane:
-				return "scene lane";
-			default:
-				return "worker";
-			}
-		}
+		// By Thread.
+		constexpr std::array<const char*, static_cast<std::size_t>(Thread::Count)> kThreadNames{ "render thread", "game thread", "scene lane", "worker" };
 
 		std::string Stamp(std::chrono::system_clock::time_point a_time)
 		{
@@ -122,23 +111,18 @@ namespace Diagnostics::Capture
 			if (a_section.state != Running::State::Begun)
 				return true;
 			const bool late = Clock::now() > a_section.deadline;
-			const auto poll = [&](bool a_last) {
-				return Guarded(a_section, "Poll", false, [&](Contributor& a_contributor) {
-					Context context(*session, a_section, a_last);
-					return a_contributor.Poll(context);
-				});
-			};
-			const bool answered = !a_answers || Session::Answered(a_section);
-			if (!late && !answered)
+			if (!late && a_answers && !Session::Answered(a_section))
 				return false;
-			const bool done = poll(late);
+			const bool done = Guarded(a_section, "Poll", false, [&](Contributor& a_contributor) {
+				Context context(*session, a_section, late);
+				return a_contributor.Poll(context);
+			});
 			if (a_section.state == Running::State::Dropped)
 				return true;
-			if (!done && !late)
-				return false;
 			if (!done) {
-				Drop(a_section, std::format("timed out: not done after {} ms", a_section.entry->section.deadline.count()));
-				return true;
+				if (late)
+					Drop(a_section, std::format("timed out: not done after {} ms", a_section.entry->section.deadline.count()));
+				return late;
 			}
 			if (a_answers)
 				session->NoteLate(a_section);
@@ -430,7 +414,7 @@ namespace Diagnostics::Capture
 			answer->Done();
 		});
 		if (!posted) {
-			answer->Note(a_name, std::format("failed: the {} refused the work", ThreadName(a_thread)));
+			answer->Note(a_name, std::format("failed: the {} refused the work", kThreadNames[static_cast<std::size_t>(a_thread)]));
 			answer->Done();
 		}
 	}

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -36,5 +37,9 @@ namespace GpuCounters::Trace::Statistics
 	/// Confidence in (0, 1), 2 <= minSamples <= maxSamples, half-widths >= 0.
 	Config ClampConfig(Config a_config);
 	/// Whether two means differ by more than their confidence intervals combined (sqrt(a^2 + b^2) of the half-widths).
-	bool Significant(double a_mean, double a_halfWidth, double a_baseMean, double a_baseHalfWidth);
+	inline bool Significant(double a_mean, double a_halfWidth, double a_baseMean, double a_baseHalfWidth)
+	{
+		return std::isfinite(a_halfWidth) && std::isfinite(a_baseHalfWidth) &&
+		       std::abs(a_mean - a_baseMean) > std::sqrt(a_halfWidth * a_halfWidth + a_baseHalfWidth * a_baseHalfWidth);
+	}
 }

@@ -50,13 +50,6 @@ namespace GpuCounters::Trace::Statistics
 		out.converged = summary.converged;
 		return out;
 	}
-
-	bool Significant(double a_mean, double a_halfWidth, double a_baseMean, double a_baseHalfWidth)
-	{
-		if (!std::isfinite(a_halfWidth) || !std::isfinite(a_baseHalfWidth))
-			return false;
-		return std::abs(a_mean - a_baseMean) > std::sqrt(a_halfWidth * a_halfWidth + a_baseHalfWidth * a_baseHalfWidth);
-	}
 }
 
 #endif

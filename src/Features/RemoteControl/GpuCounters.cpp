@@ -25,6 +25,7 @@
 #	include <map>
 #	include <mutex>
 #	include <optional>
+#	include <ranges>
 #	include <sstream>
 #	include <utility>
 #	include <vector>
@@ -68,30 +69,16 @@ namespace GpuCounters
 
 	std::vector<MetricRequest> detail::NvPerfDefaultMetrics()
 	{
-		const auto metric = [](const char* a_name, std::string_view a_kind) {
-			MetricRequest request;
-			const std::string text = std::format("{}:{}", a_name, a_kind);
-			std::string error;
-			ParseMetric(text, request, error);
-			return request;
-		};
-		return {
-			metric("gpu__time_duration", "counter"),
-			metric("sm__throughput", "throughput"),
-			metric("l1tex__throughput", "throughput"),
-			metric("lts__throughput", "throughput"),
-			metric("dram__throughput", "throughput"),
-			metric("smsp__inst_executed", "counter"),
-			metric("sm__warps_active", "active"),
-			metric("smsp__warp_issue_stalled_long_scoreboard_per_warp_active", "ratio"),
-			metric("smsp__warp_issue_stalled_short_scoreboard_per_warp_active", "ratio"),
-			metric("smsp__warp_issue_stalled_tex_throttle_per_warp_active", "ratio"),
-			metric("smsp__warp_issue_stalled_math_pipe_throttle_per_warp_active", "ratio"),
-			metric("smsp__warp_issue_stalled_mio_throttle_per_warp_active", "ratio"),
-			metric("smsp__warp_issue_stalled_lg_throttle_per_warp_active", "ratio"),
-			metric("smsp__warp_issue_stalled_wait_per_warp_active", "ratio"),
-			metric("smsp__warp_issue_stalled_no_instruction_per_warp_active", "ratio"),
-		};
+		std::vector<MetricRequest> metrics;
+		std::string error;
+		for (const char* text : { "gpu__time_duration:counter", "sm__throughput:throughput", "l1tex__throughput:throughput", "lts__throughput:throughput",
+				 "dram__throughput:throughput", "smsp__inst_executed:counter", "sm__warps_active:active",
+				 "smsp__warp_issue_stalled_long_scoreboard_per_warp_active:ratio", "smsp__warp_issue_stalled_short_scoreboard_per_warp_active:ratio",
+				 "smsp__warp_issue_stalled_tex_throttle_per_warp_active:ratio", "smsp__warp_issue_stalled_math_pipe_throttle_per_warp_active:ratio",
+				 "smsp__warp_issue_stalled_mio_throttle_per_warp_active:ratio", "smsp__warp_issue_stalled_lg_throttle_per_warp_active:ratio",
+				 "smsp__warp_issue_stalled_wait_per_warp_active:ratio", "smsp__warp_issue_stalled_no_instruction_per_warp_active:ratio" })
+			ParseMetric(text, metrics.emplace_back(), error);
+		return metrics;
 	}
 
 	bool ParseMetric(std::string_view a_text, MetricRequest& a_metric, std::string& a_error)
@@ -255,12 +242,7 @@ namespace GpuCounters
 				entry.perSample.resize(metrics.size());
 				for (std::size_t m = 0; m < metrics.size(); ++m) {
 					const bool summed = IsSummed(metrics[m]);
-					if (!totals.weights[m])
-						entry.values.push_back(std::nan(""));
-					else if (summed)
-						entry.values.push_back(totals.values[m] / samples);
-					else
-						entry.values.push_back(totals.values[m] / totals.weights[m]);
+					entry.values.push_back(totals.weights[m] ? totals.values[m] / (summed ? samples : totals.weights[m]) : std::nan(""));
 					auto& series = entry.perSample[m];
 					series.resize(sampleCount);
 					for (std::size_t s = 0; s < sampleCount; ++s) {
@@ -285,12 +267,9 @@ namespace GpuCounters
 			logger::info("[GpuCounters] capture {} (frames {}-{}, {} samples x {} passes, chip {}): {} ranges{}", a_result.id, a_result.startFrame,
 				a_result.endFrame, a_result.samples, a_result.passesPerSample, a_result.chipName, a_result.rangeResults.size(),
 				a_result.success ? "" : std::format(" ({})", a_result.error));
-			if (!a_result.otherQueueRanges.empty()) {
-				std::string names;
-				for (const auto& name : a_result.otherQueueRanges)
-					names += std::format("{}{}", names.empty() ? "" : ", ", name);
-				logger::warn("[GpuCounters]   {} selected passes ran on another queue and were not measured: {}", a_result.otherQueueRanges.size(), names);
-			}
+			if (const auto& names = a_result.otherQueueRanges; !names.empty())
+				logger::warn("[GpuCounters]   {} selected passes ran on another queue and were not measured: {}", names.size(),
+					names | std::views::join_with(std::string_view(", ")) | std::ranges::to<std::string>());
 			for (const auto& entry : a_result.summary) {
 				std::string text;
 				for (std::size_t m = 0; m < a_result.metrics.size() && m < entry.values.size(); ++m)

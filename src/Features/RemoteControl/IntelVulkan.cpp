@@ -20,8 +20,6 @@
 #	include <limits>
 #	include <map>
 #	include <memory>
-#	include <mutex>
-#	include <set>
 #	include <string>
 #	include <string_view>
 #	include <vector>
@@ -143,14 +141,6 @@ namespace GpuCounters::detail
 		// The passes and pushed ranges open on this recording thread, innermost last.
 		thread_local std::vector<OpenRange> t_passes, t_ranges;
 
-		std::mutex g_otherQueueMutex;
-		std::set<std::string> g_otherQueueRanges;
-
-		Step Finished(std::string a_error)
-		{
-			return Step{ .finished = true, .error = std::move(a_error) };
-		}
-
 		bool Summed(const VkPerformanceCounterKHR& a_counter)
 		{
 			switch (a_counter.unit) {
@@ -200,15 +190,9 @@ namespace GpuCounters::detail
 			void Register(const NativeVulkanDeviceInfo& a_info, org::GraphHost& a_host)
 			{
 				const auto instanceProc = [&]<class T>(T& a_out, const char* a_name) { a_out = reinterpret_cast<T>(a_info.getInstanceProcAddr(a_info.instance, a_name)); };
-				PFN_vkGetPhysicalDeviceProperties getProperties = nullptr;
 				PFN_vkGetDeviceProcAddr getDeviceProc = nullptr;
-				instanceProc(getProperties, "vkGetPhysicalDeviceProperties");
 				instanceProc(getDeviceProc, "vkGetDeviceProcAddr");
-				if (getProperties) {
-					VkPhysicalDeviceProperties properties{};
-					getProperties(a_info.physicalDevice, &properties);
-					deviceName = properties.deviceName;
-				}
+				deviceName = VulkanDeviceName(a_info);
 				if (!getDeviceProc) {
 					unavailable = "the Vulkan loader has no vkGetDeviceProcAddr";
 					return;
@@ -245,10 +229,9 @@ namespace GpuCounters::detail
 					[](rhi::CommandList a_commandList, rhi::Queue, const char* a_queueName, const char* a_passName) {
 						OpenRange range{};
 						if (auto* group = g_recording.load(std::memory_order_acquire); group && a_passName && RangeSelected(g_filters, a_passName)) {
-							if (a_queueName && std::strcmp(a_queueName, kQueueName) != 0) {
-								std::lock_guard lock(g_otherQueueMutex);
-								g_otherQueueRanges.emplace(a_passName);
-							} else
+							if (a_queueName && std::strcmp(a_queueName, kQueueName) != 0)
+								g_backend->NoteOtherQueue(a_passName);
+							else
 								range = g_backend->Open(*group, rhi::vulkan::get_cmd_list(a_commandList), a_passName);
 						}
 						t_passes.push_back(range);
@@ -373,14 +356,6 @@ namespace GpuCounters::detail
 					Disarm();
 				if (phase == Phase::Idle)
 					Release();
-			}
-
-			std::vector<std::string> TakeOtherQueueRanges() override
-			{
-				std::lock_guard lock(g_otherQueueMutex);
-				std::vector<std::string> taken(g_otherQueueRanges.begin(), g_otherQueueRanges.end());
-				g_otherQueueRanges.clear();
-				return taken;
 			}
 
 			bool CommandBufferRangesActive() const noexcept override { return g_recording.load(std::memory_order_relaxed) != nullptr; }
@@ -706,15 +681,16 @@ namespace GpuCounters::detail
 		};
 	}
 
-	std::uint32_t VulkanVendor(const NativeVulkanDeviceInfo& a_info)
+	static VkPhysicalDeviceProperties VulkanProperties(const NativeVulkanDeviceInfo& a_info)
 	{
-		const auto getProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(a_info.getInstanceProcAddr(a_info.instance, "vkGetPhysicalDeviceProperties"));
-		if (!getProperties)
-			return 0;
 		VkPhysicalDeviceProperties properties{};
-		getProperties(a_info.physicalDevice, &properties);
-		return properties.vendorID;
+		if (const auto get = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(a_info.getInstanceProcAddr(a_info.instance, "vkGetPhysicalDeviceProperties")))
+			get(a_info.physicalDevice, &properties);
+		return properties;
 	}
+
+	std::string VulkanDeviceName(const NativeVulkanDeviceInfo& a_info) { return VulkanProperties(a_info).deviceName; }
+	std::uint32_t VulkanVendor(const NativeVulkanDeviceInfo& a_info) { return VulkanProperties(a_info).vendorID; }
 
 	std::unique_ptr<Backend> MakeIntelVulkanBackend(const NativeVulkanDeviceInfo& a_info, org::GraphHost& a_host)
 	{

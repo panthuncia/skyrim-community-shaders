@@ -20,6 +20,7 @@
 #	include <limits>
 #	include <mutex>
 #	include <optional>
+#	include <ranges>
 #	include <set>
 #	include <sstream>
 #	include <type_traits>
@@ -196,19 +197,19 @@ namespace GpuCounters::Trace
 			return out;
 		}
 
-		// The rows furthest from converging, for a warning.
-		std::string Unconverged(const Report& a_report, std::size_t& a_count)
+		// The warning of a report that did not converge, with the rows furthest from it. a_after: "3 rounds".
+		std::string Unconverged(const Report& a_report, const Template& a_t, std::string_view a_after)
 		{
 			std::vector<std::pair<double, const Row*>> open;
 			for (const auto& row : a_report.rows)
 				if (!row.stats.converged)
 					open.emplace_back(RelativeHalfWidth(row.stats), &row);
 			std::ranges::sort(open, std::greater<>{}, &std::pair<double, const Row*>::first);
-			a_count = open.size();
-			std::string out;
+			std::string rows;
 			for (std::size_t i = 0; i < open.size() && i < 6; ++i)
-				out += std::format("{}{} ({:.1f} +/- {:.1f} us)", out.empty() ? "" : ", ", open[i].second->name, open[i].second->stats.meanUs, open[i].second->stats.ciUs);
-			return out;
+				rows += std::format("{}{} ({:.1f} +/- {:.1f} us)", rows.empty() ? "" : ", ", open[i].second->name, open[i].second->stats.meanUs, open[i].second->stats.ciUs);
+			return std::format("not converged after {} ({} rows open, +/-{:.1f}% at {:.0f}% confidence asked): {}{}", a_after, open.size(),
+				100.0 * a_t.relativeHalfWidth, 100.0 * a_t.confidence, rows.empty() ? "only groups" : rows, open.size() > 6 ? ", ..." : "");
 		}
 
 		std::vector<std::string> Strings(const json& a_value, std::string_view a_key, std::string& a_error)
@@ -268,13 +269,15 @@ namespace GpuCounters::Trace
 				a_out.metricGroups = { { "time", kTimeMetrics } };
 			}
 			a_out.name = name;
-			const auto number = [&](const char* a_key, auto& a_field) {
-				if (a_value.contains(a_key)) {
-					if (!a_value[a_key].is_number_unsigned())
-						a_error = std::format("'{}' must be a whole number", a_key);
-					else
-						a_field = a_value[a_key].get<std::remove_reference_t<decltype(a_field)>>();
-				}
+			const auto number = [&]<class T>(const char* a_key, T& a_field) {
+				constexpr bool real = std::is_floating_point_v<T>;
+				const auto found = a_value.find(a_key);
+				if (found == a_value.end())
+					return;
+				if (real ? found->is_number() : found->is_number_unsigned())
+					a_field = found->template get<T>();
+				else
+					a_error = std::format("'{}' must be a {}", a_key, real ? "number" : "whole number");
 			};
 			if (a_value.contains("description") && a_value["description"].is_string())
 				a_out.description = a_value["description"].get<std::string>();
@@ -310,14 +313,6 @@ namespace GpuCounters::Trace
 				auto added = Groups(a_value["addGroups"], "addGroups", a_error);
 				a_out.groups.insert(a_out.groups.begin(), added.begin(), added.end());
 			}
-			const auto real = [&](const char* a_key, double& a_field) {
-				if (a_value.contains(a_key)) {
-					if (!a_value[a_key].is_number())
-						a_error = std::format("'{}' must be a number", a_key);
-					else
-						a_field = a_value[a_key].get<double>();
-				}
-			};
 			if (a_value.contains("source")) {
 				const auto text = a_value["source"].is_string() ? a_value["source"].get<std::string>() : std::string{};
 				if (text == "nvperf")
@@ -330,9 +325,9 @@ namespace GpuCounters::Trace
 			number("samples", a_out.samples);
 			number("repeats", a_out.repeats);
 			number("startFrame", a_out.startFrame);
-			real("confidence", a_out.confidence);
-			real("relativeHalfWidth", a_out.relativeHalfWidth);
-			real("absoluteHalfWidthUs", a_out.absoluteHalfWidthUs);
+			number("confidence", a_out.confidence);
+			number("relativeHalfWidth", a_out.relativeHalfWidth);
+			number("absoluteHalfWidthUs", a_out.absoluteHalfWidthUs);
 			number("minSamples", a_out.minSamples);
 			number("maxSamples", a_out.maxSamples);
 			number("maxRepeats", a_out.maxRepeats);
@@ -788,28 +783,22 @@ namespace GpuCounters::Trace
 			}
 			std::ranges::sort(report.rows, [](const Row& a, const Row& b) { return a.timeUs > b.timeUs; });
 
-			for (const auto& group : t.groups) {
-				GroupRow entry{ group.name };
+			const auto addGroup = [&](const std::string& a_name, std::string_view a_rowsGroup) {
+				GroupRow entry{ a_name };
 				for (const auto& row : report.rows)
-					if (row.group == group.name) {
+					if (row.group == a_rowsGroup) {
 						entry.timeUs += row.timeUs;
 						++entry.ranges;
 					}
-				entry.stats = Summarize(groupTimes[group.name], t);
-				if (entry.ranges)
-					report.groups.push_back(std::move(entry));
-			}
-			if (!t.groups.empty()) {
-				GroupRow other{ "other" };
-				for (const auto& row : report.rows)
-					if (row.group.empty()) {
-						other.timeUs += row.timeUs;
-						++other.ranges;
-					}
-				other.stats = Summarize(groupTimes["other"], t);
-				if (other.ranges)
-					report.groups.push_back(std::move(other));
-			}
+				if (!entry.ranges)
+					return;
+				entry.stats = Summarize(groupTimes[a_name], t);
+				report.groups.push_back(std::move(entry));
+			};
+			for (const auto& group : t.groups)
+				addGroup(group.name, group.name);
+			if (!t.groups.empty())
+				addGroup("other", {});
 			// The report states a target only when the trace captured until it.
 			report.timingSource = TimingSource::NvPerf;
 			if (t.maxRepeats > t.repeats) {
@@ -818,13 +807,9 @@ namespace GpuCounters::Trace
 			}
 			report.converged = CheckConvergence(report).All();
 
-			if (!otherQueue.empty()) {
-				std::string names;
-				for (const auto& name : otherQueue)
-					names += std::format("{}{}", names.empty() ? "" : ", ", name);
-				report.warnings.push_back(std::format("{} selected passes ran on the compute or copy queue and are not measured: {}",
-					otherQueue.size(), names));
-			}
+			if (!otherQueue.empty())
+				report.warnings.push_back(std::format("{} selected passes ran on the compute or copy queue and are not measured: {}", otherQueue.size(),
+					otherQueue | std::views::join_with(std::string_view(", ")) | std::ranges::to<std::string>()));
 			for (const auto& metric : unsupported)
 				report.warnings.push_back(std::format("unavailable on this GPU: {}", metric));
 			for (const auto& filter : t.ranges)
@@ -842,12 +827,8 @@ namespace GpuCounters::Trace
 					unstable += std::format("{}{} ({:.0f}-{:.0f} us)", unstable.empty() ? "" : ", ", row.name, row.timeMinUs, row.timeMaxUs);
 			if (unstableCount)
 				report.warnings.push_back(std::format("{} rows vary by more than half their median across samples: {}{}", unstableCount, unstable, unstableCount > 6 ? ", ..." : ""));
-			if (t.maxRepeats > t.repeats && !report.converged) {
-				std::size_t open = 0;
-				const auto rows = Unconverged(report, open);
-				report.warnings.push_back(std::format("not converged after {} rounds ({} rows open, +/-{:.1f}% at {:.0f}% confidence asked): {}{}", a_runner.rounds, open,
-					100.0 * t.relativeHalfWidth, 100.0 * t.confidence, rows.empty() ? "only groups" : rows, open > 6 ? ", ..." : ""));
-			}
+			if (t.maxRepeats > t.repeats && !report.converged)
+				report.warnings.push_back(Unconverged(report, t, std::format("{} rounds", a_runner.rounds)));
 			report.success = !report.rows.empty();
 			if (!report.success)
 				report.error = a_runner.results.empty() ? "every capture failed" : "no range was measured";
@@ -1026,7 +1007,7 @@ namespace GpuCounters::Trace
 				}
 			}
 
-			auto groupNames = std::vector<std::string>{};
+			std::vector<std::string> groupNames;
 			for (const auto& group : t.groups)
 				groupNames.push_back(group.name);
 			if (!t.groups.empty())
@@ -1060,12 +1041,8 @@ namespace GpuCounters::Trace
 				report.warnings.push_back(std::format("{} frames dropped: their epochs did not all come back", run.dropped));
 			if (run.untimed)
 				report.warnings.push_back(std::format("{} frames carried no timestamps and were skipped", run.untimed));
-			if (!report.converged) {
-				std::size_t open = 0;
-				const auto rows = Unconverged(report, open);
-				report.warnings.push_back(std::format("not converged after {} frames ({} rows open, +/-{:.1f}% at {:.0f}% confidence asked): {}{}", run.frames, open,
-					100.0 * t.relativeHalfWidth, 100.0 * t.confidence, rows.empty() ? "only groups" : rows, open > 6 ? ", ..." : ""));
-			}
+			if (!report.converged)
+				report.warnings.push_back(Unconverged(report, t, std::format("{} frames", run.frames)));
 			report.success = !report.rows.empty();
 			if (!report.success)
 				report.error = run.frames ? "no selected range was timestamped" : "no frame was sampled";

@@ -14,10 +14,8 @@
 
 #	include <atomic>
 #	include <format>
-#	include <mutex>
-#	include <string>
 #	include <cstring>
-#	include <set>
+#	include <string>
 #	include <vector>
 
 /*
@@ -52,27 +50,13 @@ namespace GpuCounters::detail
 		thread_local std::uint64_t t_passRangeBits = 0;
 		thread_local std::uint32_t t_passRangeDepth = 0;
 
-		// Passes on another queue while armed: only the graphics queue is measured (CaptureResult::otherQueueRanges).
-		std::mutex g_otherQueueMutex;
-		std::set<std::string> g_otherQueueRanges;
-
 		// Frames to wait after arming for recordings with ranges.
 		constexpr std::uint64_t kArmTimeoutFrames = 600;
 		constexpr std::uint64_t kNoPass = ~std::uint64_t(0);
 
-		Step Finished(std::string a_error)
-		{
-			return Step{ .finished = true, .error = std::move(a_error) };
-		}
-
 		MetricRequest FromCapture(const gpu_capture::MetricRequest& a_metric)
 		{
-			MetricRequest metric;
-			metric.name = a_metric.name;
-			metric.metricType = a_metric.metricType;
-			metric.rollupOp = a_metric.rollupOp;
-			metric.submetric = a_metric.submetric;
-			return metric;
+			return { a_metric.name, a_metric.metricType, a_metric.rollupOp, a_metric.submetric };
 		}
 
 		class VulkanBackend final : public Backend
@@ -92,11 +76,7 @@ namespace GpuCounters::detail
 				target.getInstanceProcAddr = reinterpret_cast<void*>(a_info.getInstanceProcAddr);
 				target.getDeviceProcAddr = reinterpret_cast<void*>(a_info.getInstanceProcAddr(a_info.instance, "vkGetDeviceProcAddr"));
 				target.name = kQueueName;
-				if (const auto getProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(a_info.getInstanceProcAddr(a_info.instance, "vkGetPhysicalDeviceProperties"))) {
-					VkPhysicalDeviceProperties properties{};
-					getProperties(a_info.physicalDevice, &properties);
-					deviceName = properties.deviceName;
-				}
+				deviceName = VulkanDeviceName(a_info);
 				lead = a_host.FramesInFlight() + 1;
 				host = &a_host;
 
@@ -106,10 +86,8 @@ namespace GpuCounters::detail
 				a_host.SetGpuPassRangeCallbacks(
 					[](rhi::CommandList a_commandList, rhi::Queue, const char* a_queueName, const char* a_passName) {
 						const bool recording = g_recording.load(std::memory_order_acquire);
-						if (recording && a_queueName && a_passName && std::strcmp(a_queueName, kQueueName) != 0) {
-							std::lock_guard lock(g_otherQueueMutex);
-							g_otherQueueRanges.emplace(a_passName);
-						}
+						if (recording && a_queueName && a_passName && std::strcmp(a_queueName, kQueueName) != 0)
+							g_backend->NoteOtherQueue(a_passName);
 						const bool pushed = recording && nvperf::PushRange(g_backend->target, rhi::vulkan::get_cmd_list(a_commandList), a_queueName, a_passName);
 						t_passRangeBits = (t_passRangeBits << 1) | (pushed ? 1u : 0u);
 						++t_passRangeDepth;
@@ -255,14 +233,6 @@ namespace GpuCounters::detail
 					draining = true;
 			}
 
-			std::vector<std::string> TakeOtherQueueRanges() override
-			{
-				std::lock_guard lock(g_otherQueueMutex);
-				std::vector<std::string> taken(g_otherQueueRanges.begin(), g_otherQueueRanges.end());
-				g_otherQueueRanges.clear();
-				return taken;
-			}
-
 			bool CommandBufferRangesActive() const noexcept override
 			{
 				return g_recording.load(std::memory_order_relaxed);
@@ -318,14 +288,8 @@ namespace GpuCounters::detail
 					a_capture.passesPerSample = a_result.scheduledPasses;
 				result.droppedRanges += a_result.droppedRanges;
 				result.droppedTraceBytes += a_result.droppedTraceBytes;
-				for (const auto& range : a_result.ranges) {
-					RangeResult entry;
-					entry.sample = a_capture.sample;
-					entry.name = range.passName;
-					entry.occurrence = range.occurrence;
-					entry.values = range.values;
-					result.rangeResults.push_back(std::move(entry));
-				}
+				for (const auto& range : a_result.ranges)
+					result.rangeResults.push_back({ a_capture.sample, range.passName, range.occurrence, range.values });
 			}
 
 			nvperf::QueueTarget target;
