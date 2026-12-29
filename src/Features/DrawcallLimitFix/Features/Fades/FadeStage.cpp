@@ -1,8 +1,6 @@
-// Fade passes in the depth epoch. FadeStateCS computes the roots' states for the next frame's cull on the compute queue,
-// alongside the depth raster work. Then the write-back events are copied to the host.
+// FadeStateCS runs in the depth epoch, beside the raster work, and makes the root states for the next frame's cull.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -44,11 +42,10 @@ namespace SceneRenderer::Draws
 		bool events = false;
 	};
 
-	/** @brief Runs each root's main-camera OnVisible once a frame, before the depth culling. */
 	class FadeStatePass final : public org::TypedRenderGraphPass<FadeStatePass, FadeStatePrepared, FadeStateBindings>
 	{
 	public:
-		FadeStatePass(std::shared_ptr<Resources> a_resources, RenderGraphRuntime::Segment a_segment, bool a_queries = false) :
+		FadeStatePass(std::shared_ptr<Resources> a_resources, RenderGraphRuntime::Segment a_segment, bool a_queries) :
 			resources(std::move(a_resources)), fades(DCLF::Features::Fades::SharedSceneOf(*resources->scene)), segment(a_segment), queryStage(a_queries) {}
 
 		FadeStateBindings Declare(org::PassBuilder& a_builder)
@@ -65,7 +62,7 @@ namespace SceneRenderer::Draws
 			for (std::uint32_t h = 0; h < 2; ++h)
 				bindings.published[h] = a_builder.UnorderedAccess(*scene.fadeStatesOut[h]).View();
 			bindings.frame = a_builder.ShaderResource(scene.fadeFrameBuffer).View();
-			// The programs are a per-frame publication filled by an upload in the same execution, so the late-bound buffer must be declared.
+			// An upload in the same execution fills the programs, so the late-bound buffer must be declared.
 			if (queryStage)
 				Extensions::DeclareCullBindingPublications(a_builder, *resources->scene, { Api::CullBindingSlot::Programs });
 			bindings.rootPrograms = a_builder.ShaderResource(*scene.fadeRootPrograms).View();
@@ -78,7 +75,7 @@ namespace SceneRenderer::Draws
 			return bindings;
 		}
 
-		// Counts live in the uploaded FadeFrame row, so they do not need to be part of the revision.
+		// Counts are in the uploaded FadeFrame, not in the revision.
 		void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(queryStage); }
 
 		FadeStatePrepared Prepare(const FadeStateBindings&, const org::PassPrepareContext& a_preparation) const
@@ -86,25 +83,23 @@ namespace SceneRenderer::Draws
 			FadeStatePrepared prepared{};
 			const auto& scene = *fades;
 			const auto frame = CurrentFrame(a_preparation, segment);
-			// The smallest root capacity among the per-root buffers.
 			std::uint64_t roots = ~0ull;
 			for (const auto* buffer : { &scene.fadeRoots, &scene.fadeStates, &scene.fadeStatesOut[0], &scene.fadeStatesOut[1], &scene.fadeRootPrograms, &scene.fadeAnimated })
 				roots = std::min(roots, NamedUnitsOf(a_preparation, *buffer));
 			if (scene.fadeReported)
 				roots = std::min(roots, NamedUnitsOf(a_preparation, scene.fadeReported));
-			if (!scene.fadeState || !roots || !frame || !frame->latch)
+			if (!roots || !frame || !frame->latch)
 				return prepared;
 			prepared.program = queryStage ? scene.portalQueries : scene.fadeState;
 			prepared.latch = frame->latch;
 			auto& constants = prepared.constants;
 			prepared.queries = queryStage;
-			// Bind events only when a staging set can hold the whole list.
+			// Only when a staging set can hold the whole list.
 			if (const auto events = static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, scene.fadeEvents));
 				scene.fadeEvents && scene.fadeWriteBack && scene.fadeWriteBack->list->SetFor(events)) {
 				prepared.events = true;
 				constants.eventCapacity = events;
 			}
-			// Full capacity; the shader stops at the count.
 			prepared.groups = static_cast<std::uint32_t>((roots + kFadeStateGroup - 1) / kFadeStateGroup);
 			return prepared;
 		}
@@ -150,30 +145,23 @@ namespace DCLF::Features::Fades
 {
 	namespace
 	{
-		// Null keeps the pass out of the graph.
-		std::shared_ptr<const void> SetUpFadeState(const Api::PassSetup& a_setup)
-		{
-			auto fades = SharedSceneOf(a_setup.scene);
-			if (!fades || !fades->fadeState || !fades->fadeRoots)
-				return nullptr;
-			return fades;
-		}
+		std::shared_ptr<const void> SetUpFadeState(const Api::PassSetup& a_setup) { return SharedSceneOf(a_setup.scene); }
 
+		template <bool a_queries>
 		std::shared_ptr<org::RenderPass> MakeFadeStateStage(const Api::PassContext& a_context)
 		{
-			return std::make_shared<Draws::FadeStatePass>(a_context.Main(), a_context.segment);
+			return std::make_shared<Draws::FadeStatePass>(a_context.Main(), a_context.segment, a_queries);
 		}
-		std::shared_ptr<org::RenderPass> MakeFadeQueryStage(const Api::PassContext& a_context)
+
+		std::shared_ptr<org::RenderPass> MakePortalBatchStage(const Api::PassContext& a_context)
 		{
-			return std::make_shared<Draws::FadeStatePass>(a_context.Main(), a_context.segment, true);
+			return Portals::MakeBatchPass(a_context.Main(), a_context.State<FadeScene>()->portalBatch, a_context.segment);
 		}
 
 		std::shared_ptr<const void> SetUpFadeEvents(const Api::PassSetup& a_setup)
 		{
 			auto fades = SharedSceneOf(a_setup.scene);
-			if (!fades || !fades->fadeState || !fades->fadeRoots || !fades->fadeEvents || !fades->fadeWriteBack)
-				return nullptr;
-			return fades;
+			return fades && fades->fadeEvents && fades->fadeWriteBack ? fades : nullptr;
 		}
 
 		std::shared_ptr<org::RenderPass> MakeFadeEventsStage(const Api::PassContext& a_context)
@@ -185,9 +173,9 @@ namespace DCLF::Features::Fades
 
 	void RegisterPasses(Api::InstallContext& a_context)
 	{
-		RegisterPortalBatchPasses(a_context);
-		a_context.RegisterPass({ .key = "fades.portal-queries", .passName = "cs.dclf.z.fade-portal-queries", .queue = Api::PassQueue::Compute, .make = &MakeFadeQueryStage, .setup = &SetUpFadeState });
-		a_context.RegisterPass({ .key = "fades.state", .passName = "cs.dclf.z.fade-state", .queue = Api::PassQueue::Compute, .make = &MakeFadeStateStage, .setup = &SetUpFadeState });
+		a_context.RegisterPass({ .key = "fades.portal-evaluate", .passName = "cs.dclf.z.fade-portal-evaluate", .queue = Api::PassQueue::Compute, .make = &MakePortalBatchStage, .setup = &SetUpFadeState });
+		a_context.RegisterPass({ .key = "fades.portal-queries", .passName = "cs.dclf.z.fade-portal-queries", .queue = Api::PassQueue::Compute, .make = &MakeFadeStateStage<true>, .setup = &SetUpFadeState });
+		a_context.RegisterPass({ .key = "fades.state", .passName = "cs.dclf.z.fade-state", .queue = Api::PassQueue::Compute, .make = &MakeFadeStateStage<false>, .setup = &SetUpFadeState });
 		a_context.RegisterPass({ .key = "fades.events", .passName = "cs.dclf.z.fade-events", .kind = Api::PassKind::Copy, .make = &MakeFadeEventsStage, .setup = &SetUpFadeEvents });
 	}
 }

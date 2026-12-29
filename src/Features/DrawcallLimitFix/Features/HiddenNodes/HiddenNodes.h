@@ -1,7 +1,7 @@
 #pragma once
 
-// Hidden nodes: turns every engine store to NiAVObject's kHidden bit into an event, via SceneWriterFramework patches.
-// Core owns the channel, the dependency tracking and the Hidden verdict. See dclf-architecture.md, "Hidden bits by event".
+// Turns every engine store to NiAVObject's kHidden bit into an event, via SceneWriterFramework patches. See dclf-architecture.md,
+// "Hidden bits by event".
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
@@ -10,12 +10,6 @@ namespace DCLF::Features::HiddenNodes
 {
 	Api::Feature Feature();
 
-	/** @brief Subscribes to SWF's hidden stores and registers the show filter. Main thread, at PostPostLoad. */
-	void InstallStores();
-
-	/**
-	* @brief Detours the hair visibility function (SE 24220, AE 24724) after every plugin's kDataLoaded hooks, if InstallStores ran.
-	* Main thread, at kDataLoaded.
-	*/
+	/** @brief Detours the hair visibility function (SE 24220, AE 24724) after every plugin's kDataLoaded hooks. Main thread, at kDataLoaded. */
 	void InstallHairVisibility();
 }

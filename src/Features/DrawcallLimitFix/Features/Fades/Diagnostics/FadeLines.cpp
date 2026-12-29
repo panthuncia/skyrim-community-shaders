@@ -1,5 +1,3 @@
-// Fades' CS_DCLF_STATS report lines: the fade roots, the write-back and the fade writers.
-
 #include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
@@ -24,7 +22,6 @@ namespace DCLF::Features::Fades
 				Scene::OwnedFadeRoots(), lodSkins);
 		}
 
-		/** @brief The write-back's readback and stores since the last report. */
 		void WriteBackText(std::string& a_text)
 		{
 			const auto* scene = IndirectDraws::Get().Scene();
@@ -36,7 +33,6 @@ namespace DCLF::Features::Fades
 				const auto list = writeBack.list->Stats(true);
 				const auto overflowed = list.overflowed, missed = list.missed, setsAdded = list.setsAdded;
 				const std::uint32_t sets = list.sets, listEvents = list.largest;
-				// The readback is harvested on re-arm, so replayed frames are read too.
 				if (applied || stale || busy || harvested || missed)
 					a_text += fmt::format(
 						"[DCLF] fade write-back: {} milestones written onto owned roots' nodes by the main thread at Main::Update's entry "
@@ -48,7 +44,6 @@ namespace DCLF::Features::Fades
 			}
 		}
 
-		/** @brief Prints only when a writer was skipped. */
 		void WritersText(std::string& a_text)
 		{
 			const auto c = TakeFadeWriterCounts();

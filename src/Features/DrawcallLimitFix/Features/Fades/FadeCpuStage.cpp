@@ -1,10 +1,6 @@
-// The CPU version of FadeStateCS, run as the "fade-states-cpu" frame row set.
-// The kick gathers the frame's inputs on the render thread. The producer steps every root as FadeStateCS does,
-// reports milestones to the write-back, and publishes the frame's CullFrame. The send uploads the states.
-//
-// Unlike FadeStateCS, which lags a frame, these states are the current frame's because the stage runs before the culls.
-// Roots without a portal program use the engine's camera culling planes, not FadeStateCS's view-projection planes.
-// The two agree except for rounding at the planes.
+// FadeStateCS on the CPU, as the "fade-states-cpu" frame row set. The kick gathers the frame's inputs. The producer steps every root,
+// reports milestones to the write-back and publishes the frame's CullFrame. It runs before the culls, so its states are the current
+// frame's, where FadeStateCS's are one frame old.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"
@@ -53,7 +49,7 @@ namespace DCLF::Features::Fades
 		Api::FrameRowSetId cpuStatesPool;
 		constexpr std::uint32_t kNoObject = ~0u;  // matches FadeStateCS's kNoObject
 
-		/** @brief What a frame's kick hands its producer. It holds no engine references. */
+		/** @brief Holds no engine references. */
 		struct CpuStageInput
 		{
 			std::shared_ptr<const Direct::ViewBatchSet> set;
@@ -73,13 +69,13 @@ namespace DCLF::Features::Fades
 			std::shared_ptr<const AnimatedBatch> animated;                   // the animation job's fade updates to step, or null
 			std::shared_ptr<const std::vector<std::uint32_t>> rootPrograms;  // by root slot
 			std::vector<std::uint32_t> programs;
-			// Set on GPU-driven frames. The stage then only reads and steps routedRoots. FadeStateCS stays in charge of fades.
+			// Set on GPU-driven frames: the stage only reads and steps routedRoots, and FadeStateCS stays in charge.
 			bool observer = false;
 			// Made by the producer from set (RoutedRoots), off the render thread.
 			mutable std::shared_ptr<const std::vector<std::uint32_t>> routedRoots;
 		};
 
-		// Render thread. Frames and the depth commit share the vector, so it is replaced, never edited.
+		// Render thread. Frames share the vector, so it is replaced, never edited.
 		struct ProgramsMirror
 		{
 			std::shared_ptr<const std::vector<std::uint32_t>> programs = std::make_shared<std::vector<std::uint32_t>>();
@@ -110,8 +106,8 @@ namespace DCLF::Features::Fades
 		FrameStorage* takenStorage = nullptr;  // producer only: taken from freeStorage and not used yet
 
 		/**
-		 * @brief Producer only. Takes the whole free list in one exchange and hands it out from takenStorage. Popping a single entry would
-		 * read its next pointer while another thread may take the entry and give it back.
+		 * @brief Producer only. Takes the whole free list at once: popping one entry would read its next pointer while another thread may take the
+		 * entry and give it back.
 		 */
 		FrameStorage* TakeStorage()
 		{
@@ -126,69 +122,20 @@ namespace DCLF::Features::Fades
 			while (!freeStorage.compare_exchange_weak(a_storage->next, a_storage, std::memory_order_release, std::memory_order_relaxed)) {}
 		}
 
-		// ---- Kick (render thread) ----
-
-		/** @brief Roots to judge again. Incrementally, those written since the last judging plus new ones. Otherwise all. */
-		void CollectRoots(const SceneTables& a_tables, bool a_incremental, std::size_t a_before, std::size_t a_count, std::vector<std::uint32_t>& a_roots)
+		/** @brief Roots to judge again: of the first a_before those written since the last judging, and all after them. */
+		void CollectRoots(const SceneTables& a_tables, std::size_t a_before, std::size_t a_count, std::vector<std::uint32_t>& a_roots)
 		{
 			a_roots.clear();
-			if (a_incremental) {
-				if (const auto* family = Draws::RootFamilyOf(a_tables))
-					family->Journal().Take().ForEachRun(programsMirror.rootsEpoch, a_before, [&](std::uint64_t a_first, std::uint64_t a_runs) {
-						for (std::uint64_t r = a_first; r < a_first + a_runs && r < a_before; ++r)
-							a_roots.push_back(static_cast<std::uint32_t>(r));
-					});
-				for (std::size_t r = a_before; r < a_count; ++r)
-					a_roots.push_back(static_cast<std::uint32_t>(r));
-				return;
-			}
-			for (std::size_t r = 0; r < a_count; ++r)
+			if (const auto* family = a_before ? Draws::RootFamilyOf(a_tables) : nullptr)
+				family->Journal().Take().ForEachRun(programsMirror.rootsEpoch, a_before, [&](std::uint64_t a_first, std::uint64_t a_runs) {
+					for (std::uint64_t r = a_first; r < a_first + a_runs && r < a_before; ++r)
+						a_roots.push_back(static_cast<std::uint32_t>(r));
+				});
+			for (std::size_t r = a_before; r < a_count; ++r)
 				a_roots.push_back(static_cast<std::uint32_t>(r));
 		}
 
-		/** @brief Each root's portal program. Rejudges only roots that can have changed. The judge reads the scene family's records, not the engine. */
-		std::shared_ptr<const std::vector<std::uint32_t>> RootPrograms(const SceneTables& a_tables)
-		{
-			auto& m = programsMirror;
-			const auto* input = Extensions::MainCullInput();
-			if (!input || !input->judge || !input->programsVersion)
-				return m.programs;
-			const auto list = Extensions::RootListOf(a_tables);
-			const std::uint64_t inputVersion = input->programsVersion();
-			const std::uint64_t key = list.contentEpoch * 0x9E3779B97F4A7C15ull ^ inputVersion;
-			if (m.judged && m.key == key)
-				return m.programs;
-			DCLF_ZONE("CS.DCLF.Fade.JudgeRoots");
-			const std::size_t count = list.nodes.size();
-			auto programs = std::make_shared<std::vector<std::uint32_t>>(*m.programs);
-			const bool incremental = m.judged && m.inputVersion == inputVersion && programs->size() <= count;
-			if (!incremental)
-				programs->clear();
-			CollectRoots(a_tables, incremental, programs->size(), count, m.roots);
-			m.asked.clear();
-			m.answers.assign(m.roots.size(), input->noProgram);
-			for (std::size_t k = 0; k < m.roots.size(); ++k)
-				if (list.nodes[m.roots[k]])
-					m.asked.push_back(static_cast<std::uint32_t>(k));
-			if (!m.asked.empty()) {
-				Api::RootProgramsJudge judge{ list.nodes, m.roots, m.asked, m.answers };
-				input->judge(judge);
-			}
-			programs->resize(count, input->noProgram);
-			for (std::size_t k = 0; k < m.roots.size(); ++k)
-				(*programs)[m.roots[k]] = m.answers[k];
-			m.programs = std::move(programs);
-			m.key = key;
-			m.rootsEpoch = list.contentEpoch;
-			m.inputVersion = inputVersion;
-			m.judged = true;
-			return m.programs;
-		}
-
-		/**
-		 * @brief Render thread. An observer steps the batch FadeStateCS's commit kept last frame. Otherwise the stage takes the ticket's
-		 * batch, which its producer reads in place.
-		 */
+		/** @brief Render thread. An observer steps the batch FadeStateCS's commit kept last frame, otherwise it is the ticket's. */
 		void TakeAnimated(CpuStageInput& a_input)
 		{
 			auto observed = TakeObserverAnimatedBatch();
@@ -198,12 +145,11 @@ namespace DCLF::Features::Fades
 			a_input.frame.animLodAdjust = anim.lodAdjust;
 			a_input.frame.animCounter = anim.counter;
 			a_input.frame.animDeltaTime = anim.deltaTime;
-			// An invalid batch means no updates.
 			if (!anim.valid)
 				a_input.animated = nullptr;
 		}
 
-		/** @brief Sorted root slots the set's lanes name, cached per set. */
+		/** @brief The sorted root slots the set's lanes name, kept for the set. */
 		std::shared_ptr<const std::vector<std::uint32_t>> RoutedRoots(const std::shared_ptr<const Direct::ViewBatchSet>& a_set)
 		{
 			static std::weak_ptr<const Direct::ViewBatchSet> madeFor;
@@ -238,14 +184,13 @@ namespace DCLF::Features::Fades
 			input->observer = arm.observer;
 			input->set = std::move(arm.set);
 			input->sceneFrame = arm.sceneFrame;
-			// An observer's culls stamp nothing; the GPU's depth commit stamps its frame.
 			if (!arm.observer)
 				input->previousStamp = Direct::MainStampBefore(arm.sceneFrame);
 			input->candidates = view.GetEntryCandidates();
 			input->publication = view.InstalledSequence();
 			input->retirement = view.InstalledRetirement();
 			input->scene = SharedSceneOf(*scene);
-			// The same inputs the depth commit samples for FadeStateCS.
+			// The inputs the depth commit samples for FadeStateCS.
 			TracyCZoneN(fadeSample, "CS.DCLF.FV.Kick.Fade.SampleFrame", true);
 			input->frame = FadeState::SampleFrame();
 			TracyCZoneEnd(fadeSample);
@@ -255,7 +200,7 @@ namespace DCLF::Features::Fades
 			input->decalFade = SampleDecalFadeFrame();
 			(void)::DCLF::Portals::DrawnPlanes(input->camera);
 			TakeAnimated(*input);
-			input->rootPrograms = RootPrograms(*tables);
+			input->rootPrograms = JudgedRootPrograms(*tables);
 			if (const auto* cull = Extensions::MainCullInput(); cull && cull->programWords) {
 				DCLF_ZONE("CS.DCLF.FV.Kick.Fade.ProgramWords");
 				const auto words = cull->programWords();
@@ -265,21 +210,15 @@ namespace DCLF::Features::Fades
 				::DCLF::Portals::UseDrawnPrograms(input->programs);
 			}
 			input->tables = std::move(tables);
-			// CpuStatesSample publishes this input's CullFrame.
 			Direct::OfferCullFrame(input->sceneFrame, input->set);
 			return { std::move(input) };
 		}
 
-		// ---- Sample (the producer) ----
-
-		// Producer only. animatedSlots lists the counts to clear next time.
+		// Producer only. animatedSlots are the counts to clear next time.
 		std::vector<std::uint8_t> animatedCounts;
 		std::vector<std::uint32_t> animatedSlots;
 
-		/**
-		 * @brief Counts animated updates per root slot, as SampleFadeInputs does. Skips roots the tables no longer list.
-		 * Order does not matter, so the batch is never sorted.
-		 */
+		/** @brief Animated updates by root slot. Leaves out roots the tables no longer list. */
 		std::span<const std::uint8_t> CountAnimated(const CpuStageInput& a_input, const Api::RootListView& a_list)
 		{
 			for (const std::uint32_t slot : animatedSlots)
@@ -300,10 +239,7 @@ namespace DCLF::Features::Fades
 			return std::span<const std::uint8_t>(animatedCounts.data(), a_list.rows.size());
 		}
 
-		/**
-		 * @brief Matches FadeStateCS's FadeMilestone. A root that is not owned keeps the engine's fade fields,
-		 * so while it fades each of 32 fade steps also counts as a milestone.
-		 */
+		/** @brief FadeStateCS's FadeMilestone. The engine still fades a root that is not owned, so each of 32 fade steps is a milestone there. */
 		std::uint32_t Milestone(const FadeNodeState& a_state, std::uint32_t a_rootBits)
 		{
 			const std::uint32_t fade = a_state.currentFade <= 0.0f ? 0u : (a_state.currentFade >= 1.0f ? 2u : 1u);
@@ -312,6 +248,11 @@ namespace DCLF::Features::Fades
 		}
 		// Milestone never returns this, so the next milestone always differs.
 		constexpr std::uint32_t kNoMilestone = ~0u;
+
+		std::uint32_t ProgramCount(const CpuStageInput& a_input)
+		{
+			return a_input.programs.size() > kPortalSetBytes / 4 ? a_input.programs[kPortalSetBytes / 4] : 0u;
+		}
 
 		bool CameraInView(const CpuStageInput& a_input, std::uint32_t a_bits, const float a_centre[3], float a_radius)
 		{
@@ -328,24 +269,23 @@ namespace DCLF::Features::Fades
 			return true;
 		}
 
-		/** @brief Mirrors the GPU fade query's choice between the frustum test and the portal program. */
+		/** @brief The GPU fade query's choice between the frustum test and the portal program. */
 		bool RootInView(const CpuStageInput& a_input, std::uint32_t a_program, const FadeRootStatic& a_root, const float a_centre[3], float a_radius)
 		{
 			// The world map hides it: the main view doesn't visit it, and its fade stands still.
 			if (((a_root.bits >> kFadeRootMapHiddenShift) & a_input.frame.mapHides) != 0u)
 				return false;
-			// Both tests use absolute planes, so a margin keeps rounding from culling. A zero radius stays zero so the portal test culls it.
+			// The planes are absolute, so a margin keeps rounding from culling. A zero radius stays zero, for the portal test to cull.
 			const float margin = ::SceneRenderer::Draws::CullPlaneMargin(a_input.fadeEye[0], a_input.fadeEye[1], a_input.fadeEye[2]);
 			const float radius = a_radius > 0.0f ? a_radius + margin : a_radius;
-			const std::uint32_t count = a_input.programs.size() > kPortalSetBytes / 4 ? a_input.programs[kPortalSetBytes / 4] : 0u;
-			if (a_program >= count || (a_root.bits & kFadeRootPreprocessed))
+			if (a_program >= ProgramCount(a_input) || (a_root.bits & kFadeRootPreprocessed))
 				return CameraInView(a_input, a_root.bits, a_centre, radius);
-			const std::uint32_t flags = ((a_root.bits & kFadeRootAlwaysDraw) ? ::DCLF::Portals::kPortalNodeAlwaysDraw : 0u) | ((a_root.bits & kFadeRootPreprocessed) ? ::DCLF::Portals::kPortalNodePreprocessed : 0u) |
+			const std::uint32_t flags = ((a_root.bits & kFadeRootAlwaysDraw) ? ::DCLF::Portals::kPortalNodeAlwaysDraw : 0u) |
 			                            ((a_root.bits & kFadeRootPreprocessHidden) ? ::DCLF::Portals::kPortalNodeNotVisible : 0u);
 			return ::DCLF::Portals::PortalTestCpu(a_input.programs, a_program, a_centre, radius, flags) == 1;
 		}
 
-		/** @brief The verdict word the culls of the root's members read. */
+		/** @brief What the culls read for the root's members. */
 		std::uint32_t RootWordOf(const FadeNodeState& a_effective, const FadeNodeState& a_state, const FadeRootStatic& a_row, std::uint32_t a_sceneFrame)
 		{
 			std::uint32_t word = Direct::kRootListed;
@@ -361,8 +301,7 @@ namespace DCLF::Features::Fades
 				word |= (a_state.verdict & kFadeVerdictInView) ? Direct::kRootInView : 0u;
 				word |= a_state.frame == a_sceneFrame ? Direct::kRootUpdated : 0u;
 			}
-			// A root no update has decided on: its seed's verdict, or nothing drawn at fade 0 or fadeAmount 0. Same rule as BuildDrawsCS's
-			// RootDecides.
+			// A root no update has decided on: its seed's verdict, or nothing drawn at fade or fadeAmount 0. As BuildDrawsCS's RootDecides.
 			if (!(word & Direct::kRootServiced)) {
 				const bool takesAmount = (a_row.bits & kFadeRootPlanMask) != kFadeRootOther && ((a_effective.levels >> 8) & 0xFu) != 6u;
 				if (a_effective.verdict & kFadeVerdictServiced)
@@ -377,7 +316,7 @@ namespace DCLF::Features::Fades
 			return word;
 		}
 
-		/** @brief Per-chunk context for StepRoot. events and marked belong to the chunk alone. */
+		/** @brief events and marked belong to the chunk alone. */
 		struct StepContext
 		{
 			const CpuStageInput& input;
@@ -393,26 +332,23 @@ namespace DCLF::Features::Fades
 			std::vector<std::uint8_t>& open;        // by root: ShadowEvents::OnRoots'
 		};
 
-		/** @brief Matches FadeStateCS's ReportMilestone. Unlike the GPU list, this one never overflows. */
+		/** @brief FadeStateCS's ReportMilestone. */
 		void Report(StepContext& a_context, std::uint32_t a_root, const FadeRootStatic& a_row, const FadeNodeState& a_state)
 		{
 			auto& last = reported[a_root];
-			// A new listing always writes its first update. The engine may still step the node after the seed was copied from it.
+			// A new listing always writes its first update, since the engine may have stepped the node after the seed was read.
 			if (last.first != a_row.generation)
 				last = { a_row.generation, kNoMilestone };
 			const std::uint32_t milestone = Milestone(a_state, a_row.bits);
-			if (last.second != milestone) {
-				FadeEvent event;
-				event.root = a_root;
-				event.generation = a_row.generation;
-				event.flags = a_state.flags;
-				event.currentFade = a_state.currentFade;
-				event.levels = a_state.levels;
-				event.blend = a_state.blend;
-				event.amountFade = a_state.amountFade;
-				a_context.events.push_back(event);
-			}
-			last = { a_row.generation, milestone };
+			if (last.second != milestone)
+				a_context.events.push_back({ .root = a_root,
+					.generation = a_row.generation,
+					.flags = a_state.flags,
+					.currentFade = a_state.currentFade,
+					.levels = a_state.levels,
+					.blend = a_state.blend,
+					.amountFade = a_state.amountFade });
+			last.second = milestone;
 		}
 
 		/** @brief FadeStateCS's main for one root slot. */
@@ -426,6 +362,8 @@ namespace DCLF::Features::Fades
 			const bool listed = row.object != kNoObject && row.generation != 0;
 			FadeRootStatic root = row;
 			const bool merged = listed && MergeFadeSeed(row, a_context.seeds.data(), a_context.seeds.size(), a_slot, root);
+			// A root waits for its first sampled bound like its seed.
+			const FadeRootBound* bound = merged && a_slot < a_context.bounds.size() && a_context.bounds[a_slot].generation == root.generation ? &a_context.bounds[a_slot] : nullptr;
 			if (merged) {
 				if (state.generation != root.generation) {
 					state = root.initial;
@@ -435,8 +373,6 @@ namespace DCLF::Features::Fades
 				}
 				if (root.bits & kFadeRootTyped)
 					state.levels = (state.levels & ~0xF00u) | (((root.bits & kFadeRootTypeMask) >> kFadeRootTypeShift) << 8);
-				// The root node's own bound this frame, as OnVisible tests it. A root waits for its first sampled bound like its seed.
-				const FadeRootBound* bound = a_slot < a_context.bounds.size() && a_context.bounds[a_slot].generation == root.generation ? &a_context.bounds[a_slot] : nullptr;
 				if (state.frame != input.sceneFrame && input.frame.lodAdjust != 0.0f && bound) {
 					const float* centre = bound->centre;
 					const float radius = bound->radius;
@@ -456,12 +392,11 @@ namespace DCLF::Features::Fades
 					}
 				}
 			}
-			// Same rule as BuildDrawsCS's RootState. Prefer the root's own state, then its seed's, then its row's.
+			// As BuildDrawsCS's RootState: the root's own state, then its seed's, then its row's.
 			const FadeNodeState effective = state.generation == row.generation ? state : (merged ? root.initial : UnseededFadeState(row));
 			if (listed && a_slot < a_context.casters.size() && a_context.casters[a_slot]) {
-				// A root that waits for its seed or its bound changes once it has them.
-				const bool known = merged && a_slot < a_context.bounds.size() && a_context.bounds[a_slot].generation == root.generation;
-				a_context.open[a_slot] = !known || (input.frame.lodAdjust != 0.0f && FadeState::MayChange(state, root, a_context.bounds[a_slot].centre, input.frame,
+				// Without its seed or bound the root changes once it has them.
+				a_context.open[a_slot] = !bound || (input.frame.lodAdjust != 0.0f && FadeState::MayChange(state, root, bound->centre, input.frame,
 																						 ShadowEvents::kFadeReach, (a_context.casters[a_slot] & ShadowEvents::kLodSkin) != 0));
 			}
 			if (!input.observer)
@@ -469,7 +404,7 @@ namespace DCLF::Features::Fades
 			storage.rootWords[a_slot] = listed ? RootWordOf(effective, state, row, input.sceneFrame) : 0u;
 		}
 
-		/** @brief Copies the rows the culls read, because the next producer rewrites the source. */
+		/** @brief The next producer rewrites the source while culls read the copy. */
 		void CopyRows(std::span<const BindlessPlacement> a_rows, FrameStorage& a_storage)
 		{
 			a_storage.sunEntry.resize(a_rows.size());
@@ -480,7 +415,7 @@ namespace DCLF::Features::Fades
 			}
 		}
 
-		/** @brief The CullFrame owns a_storage and returns it to the free stack when the last cull lets go. */
+		/** @brief The CullFrame owns a_storage and gives it back when the last cull lets go. */
 		std::shared_ptr<Direct::CullFrame> MakeCullFrame(const CpuStageInput& a_input, std::uint64_t a_seq, FrameStorage* a_storage)
 		{
 			auto frame = std::make_shared<Direct::CullFrame>();
@@ -521,7 +456,7 @@ namespace DCLF::Features::Fades
 		{
 			const auto* input = a_producer.Input<CpuStageInput>();
 			if (!input || !input->set || !input->tables) {
-				// Nothing draws from the last frame any more, so release what it holds.
+				// Nothing draws from the last frame any more.
 				if (!Direct::CpuFrame())
 					Direct::DropCullFrame();
 				return;
@@ -545,9 +480,8 @@ namespace DCLF::Features::Fades
 			auto* storage = TakeStorage();
 			const auto rows = Direct::SampledRows(a_producer.seq);
 			storage->rootWords.assign(roots, 0u);
-			// 0 for a root the stage does not step, so a reader can tell that its word is no answer.
+			// 0 for a root the stage does not step, which has no answer.
 			storage->rootGenerations.assign(roots, 0u);
-			// An observer's frame is only read for its root words.
 			if (observer) {
 				storage->sunEntry.clear();
 				storage->fadeNode.clear();
@@ -561,15 +495,15 @@ namespace DCLF::Features::Fades
 					CopyRows(rows, *storage);
 				}
 				storage->rootStates.assign(roots, FadeNodeState{});
-				// A program index past this frame's count falls back to the frustum test.
-				const std::uint32_t count = input->programs.size() > kPortalSetBytes / 4 ? input->programs[kPortalSetBytes / 4] : 0u;
+				// A program past the frame's count falls back to the frustum test.
+				const std::uint32_t count = ProgramCount(*input);
 				storage->rootPrograms.assign(roots, kPortalNoProgram);
 				for (std::size_t r = 0; r < roots && r < input->rootPrograms->size(); ++r)
 					if ((*input->rootPrograms)[r] < count)
 						storage->rootPrograms[r] = (*input->rootPrograms)[r];
 				storage->programs = input->programs;
 			}
-			// Every root, or for an observer the routed roots still listed. Producer only (RoutedRoots' cache).
+			// Every root, or an observer's routed roots that are still listed.
 			if (observer && !input->routedRoots) {
 				DCLF_ZONE("CS.DCLF.FadeCpuStage.RoutedRoots");
 				input->routedRoots = RoutedRoots(input->set);
@@ -577,8 +511,7 @@ namespace DCLF::Features::Fades
 			const std::uint32_t* routed = observer ? input->routedRoots->data() : nullptr;
 			const std::size_t steps = observer ? static_cast<std::size_t>(std::lower_bound(input->routedRoots->begin(), input->routedRoots->end(), roots) - input->routedRoots->begin()) : roots;
 			const auto slotAt = [&](std::size_t a_step) { return routed ? routed[a_step] : static_cast<std::uint32_t>(a_step); };
-			// A root's step touches only its own slot, so chunks run in parallel.
-			// Each chunk keeps its own events and marks, merged afterwards in root order.
+			// A step touches only its own slot. Events and marks are kept per chunk and merged in root order.
 			constexpr std::size_t kRootGrain = 256;
 			const std::size_t chunks = (steps + kRootGrain - 1) / kRootGrain;
 			std::vector<std::vector<FadeEvent>> chunkEvents(chunks);
@@ -610,7 +543,7 @@ namespace DCLF::Features::Fades
 						cpuStates.Mark(slot);
 				}
 				if (input->scene && input->scene->fadeWriteBack)
-					PostCpuFadeEvents(*input->scene->fadeWriteBack, input->sceneFrame, std::move(events));
+					input->scene->fadeWriteBack->Post(input->sceneFrame, std::move(events));
 			}
 			if (tells)
 				ShadowEvents::OnRoots(a_producer.seq, storage->rootWords, openRoots, storage->rootBounds);
@@ -625,14 +558,44 @@ namespace DCLF::Features::Fades
 
 	std::shared_ptr<const std::vector<std::uint32_t>> JudgedRootPrograms(const SceneTables& a_tables)
 	{
-		return RootPrograms(a_tables);
+		auto& m = programsMirror;
+		const auto* input = Extensions::MainCullInput();
+		if (!input || !input->judge || !input->programsVersion)
+			return m.programs;
+		const auto list = Extensions::RootListOf(a_tables);
+		const std::uint64_t inputVersion = input->programsVersion();
+		const std::uint64_t key = list.contentEpoch * 0x9E3779B97F4A7C15ull ^ inputVersion;
+		if (m.judged && m.key == key)
+			return m.programs;
+		DCLF_ZONE("CS.DCLF.Fade.JudgeRoots");
+		const std::size_t count = list.nodes.size();
+		auto programs = std::make_shared<std::vector<std::uint32_t>>(*m.programs);
+		if (!m.judged || m.inputVersion != inputVersion || programs->size() > count)
+			programs->clear();
+		CollectRoots(a_tables, programs->size(), count, m.roots);
+		m.asked.clear();
+		m.answers.assign(m.roots.size(), input->noProgram);
+		for (std::size_t k = 0; k < m.roots.size(); ++k)
+			if (list.nodes[m.roots[k]])
+				m.asked.push_back(static_cast<std::uint32_t>(k));
+		if (!m.asked.empty()) {
+			Api::RootProgramsJudge judge{ list.nodes, m.roots, m.asked, m.answers };
+			input->judge(judge);
+		}
+		programs->resize(count, input->noProgram);
+		for (std::size_t k = 0; k < m.roots.size(); ++k)
+			(*programs)[m.roots[k]] = m.answers[k];
+		m.programs = std::move(programs);
+		m.key = key;
+		m.rootsEpoch = list.contentEpoch;
+		m.inputVersion = inputVersion;
+		m.judged = true;
+		return m.programs;
 	}
 
 	void RegisterCpuStage(Api::InstallContext& a_context)
 	{
-		// Must register after the seeds' pool, because its sample reads this producer's seeds.
-		// Per render: it steps the render's view batches against its placement rows.
-		// A state per listed root.
+		// After the seeds and bounds, which its sample reads. Per render, since it steps the render's view batches.
 		cpuStatesPool = a_context.RegisterFrameRowSet({ .name = "fade-states-cpu", .stride = sizeof(FadeNodeState), .perRender = true, .startsCulls = true, .kick = &CpuStatesKick, .sample = &CpuStatesSample, .send = &CpuStatesSend, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return Extensions::RootListOf(a_requirements.tables).Size(); } });
 	}
 

@@ -1,10 +1,8 @@
 #pragma once
 
-// Portals: DCLF's port of the main camera's portal and occluder walk (PortalViews), Main::IsRoomVisible answered from it
-// (RoomVisibility). The feature is the main cull input. Its programs buffer is uploaded with the depth commit and
-// read by FadeStateCS and BuildDraws' phase 1.
-// Its early hooks thunk Main::Update's call of AE 13408. The entry ownership requires this, so without this feature DCLF owns no scene entry.
-// Features/LocalLights calls PortalViews directly for per-light walks. Included by the feature's sources only.
+// The main camera's portal and occluder walk (PortalViews), the main cull input made from it, and Main::IsRoomVisible answered from it
+// (RoomVisibility). The early hooks thunk Main::Update's call of AE 13408, which the entry ownership requires, so without this
+// feature DCLF owns no scene entry.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
@@ -19,8 +17,8 @@ namespace DCLF::Features::Portals
 	void RoomVisibilityLines();
 
 	/**
-	 * @brief At install, when SceneWriterFramework grants cell-placement-calls: keeps the last room placements in interiors with
-	 * rooms for the diagnostic capture, and with CS_DCLF_PORTAL_DUMP=2 logs each one (Diagnostics/RoomPlacementTrace.cpp).
+	 * @brief With SceneWriterFramework's cell-placement-calls: keeps the last room placements in interiors with rooms for the capture, and with
+	 * CS_DCLF_PORTAL_DUMP=2 logs each one (Diagnostics/RoomPlacementTrace.cpp).
 	 */
 	void InstallRoomPlacementTrace();
 

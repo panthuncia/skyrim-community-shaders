@@ -1,6 +1,4 @@
-// Turns SceneWriterFramework's kHidden stores into mirror updates, pushed on the storing thread when the bit changes, and plugins'
-// reports of hidden stores they made themselves (NotifyWritten with SWF_FIELD_HIDDEN). Hair's stores are also read back after their function.
-// The LOD show stores go through the show veto as SWF's show filter.
+// The stores become mirror updates on the storing thread, when the bit changes.
 
 #include "Features/DrawcallLimitFix/Features/HiddenNodes/HiddenNodes.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -15,7 +13,7 @@ namespace DCLF::Features::HiddenNodes
 {
 	namespace
 	{
-		// Fixed for the session. Set before any event arrives.
+		// Set before any event arrives.
 		const Api::ShowVeto* showVeto = nullptr;
 		// The site id for plugins' writes through SWF. It comes right after SWF's own stores.
 		std::uint32_t writeSite = 0;
@@ -35,8 +33,7 @@ namespace DCLF::Features::HiddenNodes
 				Scene::PushHiddenUpdate(write.object, writeSite);
 		}
 
-		// A plugin's report of a hidden store it already made (NotifyWritten with SWF_FIELD_HIDDEN). Write fires nothing for a bit
-		// the object already holds, so a store made first is reported this way.
+		// A plugin's report of a hidden store it made itself. Write fires nothing for a bit the object already holds.
 		void OnWritten(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			const auto& written = *reinterpret_cast<const SWF_WrittenEvent*>(a_event);
@@ -45,11 +42,10 @@ namespace DCLF::Features::HiddenNodes
 		}
 
 		/**
-		 * @brief SE 24220 / AE 24724 (BipedAnim*, TESObjectREFR*, face node or null for the reference's own): shows or hides an actor's
-		 * hair for the worn headgear's slots. Hair Suppression Fix replaces the code around its two kHidden stores and writes the hair
-		 * and its extra parts itself, so SWF's events for those stores never come. Dynamic Helmet Hair shows the hair again with a plain
-		 * store after this function hid it. The next call then finds the bit already clear and stores nothing new, while the mirror
-		 * still has the hair hidden. So every part's bit is reported here, changed or not, whichever code wrote it.
+		 * @brief SE 24220 / AE 24724 (BipedAnim*, TESObjectREFR*, face node or null for the reference's own): shows or hides an actor's hair for
+		 * the worn headgear. Every part's bit is reported after it, changed or not, for two mods. Hair Suppression Fix replaces the code
+		 * around its two kHidden stores, so SWF's events for them never come. Dynamic Helmet Hair shows the hair again with a plain store,
+		 * so the next call finds the bit clear and stores nothing, while the mirror still has the hair hidden.
 		 */
 		struct HairVisibility
 		{
@@ -68,29 +64,34 @@ namespace DCLF::Features::HiddenNodes
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		// A vetoed store does not run and sends no event, so the object stays hidden.
-		// The open word keeps the common case to a single load.
+		// A vetoed store does not run and sends no event. The open word keeps the common case to a single load.
 		std::int32_t VetoShow(const SWF_EventHeader* a_event, void*)
 		{
 			const auto& event = *reinterpret_cast<const SWF_ShowFilterEvent*>(a_event);
 			return showVeto->open->load(std::memory_order_relaxed) != 0 && showVeto->vetoes(event.object) ? 1 : 0;
 		}
+
+		/** @brief Subscribes to SWF's hidden stores and registers the show filter. Main thread, at PostPostLoad. */
+		void InstallStores()
+		{
+			showVeto = &Extensions::RegisteredShowVeto();
+			writeSite = SceneWriter::Api()->SiteCount(SWF_EVENT_HIDDEN);
+			// One site more, for what the sweep finds.
+			Extensions::NoteHiddenSourceSites(writeSite + 2);
+			HiddenSweep::Install(writeSite + 1);
+			SceneWriter::AddFilter(SWF_FILTER_SHOW, &VetoShow);
+			SceneWriter::Follow(SWF_EVENT_HIDDEN, &OnHidden);
+			SceneWriter::Follow(SWF_EVENT_SCENE_WRITE, &OnSceneWrite);
+			SceneWriter::Follow(SWF_EVENT_WRITTEN, &OnWritten);
+			storesInstalled = true;
+			logger::info("[DCLF] hidden events: {} SceneWriterFramework stores", writeSite);
+		}
 	}
 
-	void InstallStores()
+	Api::Feature Feature()
 	{
-		// The cells must be set before the first event, because the filter reads them.
-		showVeto = &Extensions::RegisteredShowVeto();
-		writeSite = SceneWriter::Api()->SiteCount(SWF_EVENT_HIDDEN);
-		// One site more, for what the sweep finds.
-		Extensions::NoteHiddenSourceSites(writeSite + 2);
-		HiddenSweep::Install(writeSite + 1);
-		SceneWriter::AddFilter(SWF_FILTER_SHOW, &VetoShow);
-		SceneWriter::Follow(SWF_EVENT_HIDDEN, &OnHidden);
-		SceneWriter::Follow(SWF_EVENT_SCENE_WRITE, &OnSceneWrite);
-		SceneWriter::Follow(SWF_EVENT_WRITTEN, &OnWritten);
-		storesInstalled = true;
-		logger::info("[DCLF] hidden events: {} SceneWriterFramework stores", writeSite);
+		// Early hooks, because the LOD gates follow the hidden events.
+		return { "hidden-nodes", [](Api::InstallContext&) {}, &InstallStores };
 	}
 
 	void InstallHairVisibility()
@@ -102,9 +103,9 @@ namespace DCLF::Features::HiddenNodes
 			logger::warn("[DCLF] hidden events: no SKSE task interface, so hair hidden by Hair Suppression Fix is not reported");
 			return;
 		}
-		// Other plugins hook this function's prologue at kDataLoaded too, and some copy its first bytes into their own trampoline
-		// as they are (po3's FEC copies 8). A rel32 jump copied that way leads nowhere, so CS's detour must come after theirs:
-		// SKSE runs this task on the main thread once every plugin has handled kDataLoaded. Detours relocates a jump it finds there.
+		// Other plugins hook this prologue at kDataLoaded too, and some copy its first bytes into their own trampoline as they are (po3's FEC
+		// copies 8). A rel32 jump copied that way leads nowhere, so CS's detour must come after theirs. SKSE runs this task once every
+		// plugin has handled kDataLoaded, and Detours relocates a jump it finds there.
 		tasks->AddTask([] {
 			stl::detour_thunk<HairVisibility>(REL::RelocationID(24220, 24724));
 			if (HairVisibility::func.address())

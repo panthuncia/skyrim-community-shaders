@@ -34,7 +34,7 @@ namespace DCLF::Portals
 			return ((a_w.Float(a_plane + 1) * a_c[1] + a_w.Float(a_plane) * a_c[0]) + a_c[2] * a_w.Float(a_plane + 2)) - a_w.Float(a_plane + 3);
 		}
 
-		/** @brief PortalViewTest: outside when the bound is wholly behind an active view plane. */
+		/** @brief PortalViewTest. */
 		bool ViewTest(const Words& a_w, std::size_t a_base, const float a_c[3], float a_r)
 		{
 			const std::uint32_t mask = a_w[a_base + kMaskWord];
@@ -44,10 +44,7 @@ namespace DCLF::Portals
 			return true;
 		}
 
-		/**
-		 * @brief PortalPlaneSetTest. The verdict is an OR over the active planes, so stopping at the first deciding plane gives the
-		 * same answer as the shader's fixed six-plane calculation.
-		 */
+		/** @brief PortalPlaneSetTest, which decides by an OR over the active planes, so stopping at the first deciding one gives the same answer. */
 		bool PlaneSetTest(const Words& a_w, std::size_t a_set, std::uint32_t a_kind, const float a_c[3], float a_r)
 		{
 			const std::uint32_t mask = a_w[a_set + kMaskWord];
@@ -59,30 +56,9 @@ namespace DCLF::Portals
 			return a_kind == kPortal;
 		}
 
-		/** @brief PortalProgramRun's default (short-circuit) walk: a producer invariant failure never accepts a bound. */
-		bool ProgramRun(const Words& a_w, std::size_t a_entry, std::size_t a_recordsBase, std::size_t a_setsBase, const float a_c[3], float a_r)
-		{
-			const std::uint32_t ops = a_w[a_entry + 1], sets = a_w[a_entry + 2];
-			const std::size_t records = a_recordsBase + std::size_t(a_w[a_entry + 4]) * kOpWords;
-			const std::size_t setBase = a_setsBase + std::size_t(a_w[a_entry + 5]) * kSetWords;
-			std::uint32_t op = a_w[a_entry + 3];
-			const std::uint32_t steps = a_w[a_entry + 7];
-			for (std::uint32_t step = 0; step < steps; ++step) {
-				if (op >= ops)
-					return false;
-				const std::size_t record = records + std::size_t(op) * kOpWords;
-				const std::uint32_t kind = a_w[record];
-				if (kind == kAccept || kind == kReject)
-					return kind == kAccept;
-				const std::uint32_t set = a_w[record + 1];
-				if ((kind != kPortal && kind != kOccluder) || set >= sets)
-					return false;
-				op = PlaneSetTest(a_w, setBase + std::size_t(set) * kSetWords, kind, a_c, a_r) ? a_w[record + 2] : a_w[record + 3];
-			}
-			return false;
-		}
 	}
 
+	// PortalProgramRun's default (short-circuit) walk: a producer invariant failure never accepts a bound.
 	bool PortalProgramWalk(std::span<const std::uint32_t> a_words, std::size_t a_base, std::uint32_t a_program, const float a_centre[3], float a_radius)
 	{
 		const Words w{ a_words };
@@ -90,7 +66,24 @@ namespace DCLF::Portals
 		const std::size_t entry = a_base + kHeaderWords + std::size_t(a_program) * kEntryWords;
 		const std::size_t recordsBase = a_base + kHeaderWords + std::size_t(count) * kEntryWords;
 		const std::size_t setsBase = recordsBase + std::size_t(w[a_base + kSetWords + 1]) * kOpWords;
-		return ProgramRun(w, entry, recordsBase, setsBase, a_centre, a_radius);
+		const std::uint32_t ops = w[entry + 1], sets = w[entry + 2];
+		const std::size_t records = recordsBase + std::size_t(w[entry + 4]) * kOpWords;
+		const std::size_t setBase = setsBase + std::size_t(w[entry + 5]) * kSetWords;
+		std::uint32_t op = w[entry + 3];
+		const std::uint32_t steps = w[entry + 7];
+		for (std::uint32_t step = 0; step < steps; ++step) {
+			if (op >= ops)
+				return false;
+			const std::size_t record = records + std::size_t(op) * kOpWords;
+			const std::uint32_t kind = w[record];
+			if (kind == kAccept || kind == kReject)
+				return kind == kAccept;
+			const std::uint32_t set = w[record + 1];
+			if ((kind != kPortal && kind != kOccluder) || set >= sets)
+				return false;
+			op = PlaneSetTest(w, setBase + std::size_t(set) * kSetWords, kind, a_centre, a_radius) ? w[record + 2] : w[record + 3];
+		}
+		return false;
 	}
 
 	int PortalTestCpu(std::span<const std::uint32_t> a_programs, std::uint32_t a_program, const float a_centre[3], float a_radius, std::uint32_t a_nodeFlags)
@@ -104,7 +97,6 @@ namespace DCLF::Portals
 		const bool alwaysDraw = a_nodeFlags & kPortalNodeAlwaysDraw, preprocessed = a_nodeFlags & kPortalNodePreprocessed, hidden = a_nodeFlags & kPortalNodeNotVisible;
 		if (a_radius == 0.0f && !alwaysDraw)
 			return 0;
-		// A room the walk did not reach is not culled into.
 		if (a_program != 0u && !(flags & kPortalReached))
 			return 0;
 		if (cullMode == 2u)
@@ -118,20 +110,15 @@ namespace DCLF::Portals
 			return view ? 1 : 0;
 		if (!(flags & kPortalSkipView) && !view)
 			return 0;
-		const std::size_t recordsBase = kHeaderWords + std::size_t(count) * kEntryWords;
-		const std::size_t setsBase = recordsBase + std::size_t(w[kSetWords + 1]) * kOpWords;
-		return ProgramRun(w, entry, recordsBase, setsBase, a_centre, a_radius) ? 1 : 0;
+		return PortalProgramWalk(a_programs, 0, a_program, a_centre, a_radius) ? 1 : 0;
 	}
 
 	namespace
 	{
-		// The most bounds PlaneGroupSse carries.
+		// The bounds PlaneGroupSse carries.
 		constexpr std::uint32_t kGroup = 32;
 
-		/**
-		 * @brief PortalPrograms' plane set test in SSE over up to 32 bounds, as a mask of a_lanes: eight vectors of four, a vector only
-		 * while a bound of a_lanes is in it. Stops once every bound is decided. Keeps PortalDistance's order.
-		 */
+		/** @brief PlaneSetTest in SSE over the bounds of a_lanes, as a mask. Stops once every bound is decided. */
 		std::uint32_t PlaneGroupSse(const std::uint32_t* a_set, std::uint32_t a_kind, const float* a_x, const float* a_y, const float* a_z, const float* a_r,
 			std::uint32_t a_lanes)
 		{
@@ -153,11 +140,11 @@ namespace DCLF::Portals
 				if (((a_kind == kPortal ? outside : notContained) & a_lanes) == a_lanes)
 					break;
 			}
-			// A portal passes the bounds not outside, an occluder those not contained (no active plane: none outside, none not contained).
+			// A portal passes the bounds not outside, an occluder those not contained.
 			return (a_kind == kPortal ? ~outside : notContained) & a_lanes;
 		}
 
-		/** @brief Simd::PlaneChunksFn in SSE: each chunk's PlaneGroupSse. */
+		/** @brief Simd::PlaneChunksFn in SSE. */
 		void PlaneChunksSse(const std::uint32_t* a_set, std::uint32_t a_kind, const float* a_x, const float* a_y, const float* a_z, const float* a_r,
 			const std::uint16_t* a_lanes, std::uint16_t* a_pass, std::uint32_t a_chunks)
 		{
@@ -172,7 +159,7 @@ namespace DCLF::Portals
 			                                                &PlaneChunksSse;
 		}
 
-		/** @brief The batch test walked once over all a_count bounds, each operator over the 16-bound chunks routed to it. */
+		/** @brief Each operator once, over the 16-bound chunks routed to it. */
 		void WalkOpMajor(const std::uint32_t* a_w, const std::uint32_t* a_records, const std::uint32_t* a_programSets, std::uint32_t a_sets, std::uint32_t a_ops,
 			std::uint32_t a_first, std::uint32_t a_flags, bool a_viewOnly, Direct::Simd::PlaneChunksFn a_chunksTest, const float* a_x, const float* a_y, const float* a_z,
 			const float* a_r, const std::uint16_t* a_lanes, std::uint32_t a_count, std::uint8_t* a_rejected)
@@ -192,7 +179,7 @@ namespace DCLF::Portals
 			if (a_viewOnly) {
 				inView.assign(pass.begin(), pass.end());
 			} else if (a_first < a_ops) {
-				// Zero between calls, because the walk clears each operator's masks as it takes them.
+				// Zero between calls: the walk clears each operator's masks as it takes them.
 				if (routes.size() < std::size_t(a_ops) * chunks)
 					routes.resize(std::size_t(a_ops) * chunks, 0u);
 				std::uint16_t* firstRoute = routes.data() + std::size_t(a_first) * chunks;
@@ -250,22 +237,16 @@ namespace DCLF::Portals
 		const std::uint32_t sets = w[entry + 2], first = w[entry + 3];
 		const std::uint32_t* records = w + recordsBase + std::size_t(w[entry + 4]) * kOpWords;
 		const std::uint32_t* programSets = w + setsBase + std::size_t(w[entry + 5]) * kSetWords;
-		int whole = -1;
-		if (a_program != 0u && !(flags & kPortalReached))
-			whole = 0;
-		else if (cullMode == 2u)
-			whole = 0;
-		else if (cullMode == 1u)
-			whole = 1;
+		const bool culled = (a_program != 0u && !(flags & kPortalReached)) || cullMode == 2u;
 		const bool viewOnly = cullMode == 3u || ops == 0u;
-		if (whole < 0) {
+		if (!culled && cullMode != 1u) {
 			WalkOpMajor(w, records, programSets, sets, ops, first, flags, viewOnly, PlaneChunksOf(Direct::Simd::Supported()), a_x, a_y, a_z, a_r, a_lanes, a_count, a_rejected);
 			return;
 		}
 		// The room decides every bound. A zero radius is culled.
 		for (std::uint32_t k = 0; k < a_count; ++k) {
 			const std::uint16_t i = a_lanes[k];
-			a_rejected[i] = whole == 1 && a_r[i] != 0.0f ? 0u : 1u;
+			a_rejected[i] = !culled && a_r[i] != 0.0f ? 0u : 1u;
 		}
 	}
 }
