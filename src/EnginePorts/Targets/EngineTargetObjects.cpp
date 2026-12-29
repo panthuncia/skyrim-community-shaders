@@ -463,7 +463,6 @@ namespace RenderGraph::Engine::Targets
 			MakeUnbacked(record.texture, Desc3D(a_shape));
 			MakeView(record.srv, nullptr, VolumeSrvDesc(a_shape.format), name + " SRV");
 			MakeView(record.uav, nullptr, VolumeUavDesc(a_shape.format, a_shape.depthOrSlices), name + " UAV");
-			MakeHandle(record.texture, name, nullptr);
 			VolumeHandles(a_index);
 			record.known = true;
 		}

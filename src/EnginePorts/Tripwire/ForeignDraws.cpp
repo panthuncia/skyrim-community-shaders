@@ -2040,7 +2040,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		PieceRunner run(*side);
 		const auto taken = RunUnshown(run);
 
-		// All rings stay locked for the whole compose, so no reader sees a texture half made. No plugin's code runs under the locks.
+		// All rings stay locked for the whole compose, so no reader sees a texture half made. No plugin's code runs under the locks, and what takes
+		// one elsewhere holds no lock of the side device.
 		struct Job
 		{
 			NativeRing* ring;
