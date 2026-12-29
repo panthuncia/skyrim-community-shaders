@@ -8,19 +8,6 @@
 
 namespace DCLF::Features::Shadows::Local
 {
-	std::uint32_t EngineFocusTargetCount()
-	{
-		return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount);
-	}
-
-	const RE::NiAVObject* EngineFocusTarget(std::uint32_t a_index)
-	{
-		const auto* targets = SceneRenderer::Engine::Global<const std::byte*>(SceneRenderer::Engine::Address::kFocusTargets);
-		if (!targets || a_index >= EngineFocusTargetCount())
-			return nullptr;
-		return SceneRenderer::Engine::At<const RE::NiAVObject*>(targets, std::size_t(a_index) * 16 + 8);
-	}
-
 	FocusFrame& FocusBoard()
 	{
 		static FocusFrame frame;
@@ -30,8 +17,8 @@ namespace DCLF::Features::Shadows::Local
 	void FocusCamera(Api::ShadowSourceCamera& a_camera)
 	{
 		const auto* boards = Native::AdoptedBoards();
-		const auto& board = boards && boards->focus ? *boards->focus : FocusBoard();
-		const std::uint32_t frame = boards && boards->focus ? board.sceneFrame : a_camera.sceneFrame;
+		const auto& board = boards ? *boards->focus : FocusBoard();
+		const std::uint32_t frame = boards ? board.sceneFrame : a_camera.sceneFrame;
 		a_camera.camera = board.CascadeOf(a_camera.light, a_camera.descriptor, frame);
 		a_camera.focusTarget = board.TargetOf(a_camera.descriptor, frame);
 	}
@@ -39,9 +26,8 @@ namespace DCLF::Features::Shadows::Local
 	void FocusTargets(Api::ShadowFocusTargets& a_targets)
 	{
 		const auto* boards = Native::AdoptedBoards();
-		const bool adopted = boards && boards->focus;
-		const auto& board = adopted ? *boards->focus : FocusBoard();
-		if (!adopted && board.sceneFrame != a_targets.sceneFrame)
+		const auto& board = boards ? *boards->focus : FocusBoard();
+		if (!boards && board.sceneFrame != a_targets.sceneFrame)
 			return;
 		a_targets.count = (std::min)(board.targetCount, Api::ShadowFocusTargets::kMax);
 		for (std::uint32_t i = 0; i < a_targets.count; ++i)
@@ -57,18 +43,14 @@ namespace DCLF::Features::Shadows::Local
 			hosts.clear();
 			board.sceneFrame = frame;
 		}
-		constexpr std::uint32_t kMaxFocus = FocusFrame::kMaxFocus;
-		const std::uint32_t targetCount = board.targetCount = std::min(EngineFocusTargetCount(), kMaxFocus);
-		for (std::uint32_t i = 0; i < kMaxFocus; ++i)
-			board.targets[i] = i < targetCount ? EngineFocusTarget(i) : nullptr;
-		FocusFrame::Host* host = nullptr;
-		for (auto& existing : hosts)
-			if (existing.light == a_light)
-				host = &existing;
-		if (!host) {
-			host = &hosts.emplace_back();
-			host->light = a_light;
-		}
+		namespace Address = SceneRenderer::Engine::Address;
+		const std::uint32_t targetCount = board.targetCount = std::min(SceneRenderer::Engine::Global<std::uint32_t>(Address::kFocusTargetCount), FocusFrame::kMaxFocus);
+		const auto* targets = SceneRenderer::Engine::Global<const std::byte*>(Address::kFocusTargets);
+		for (std::uint32_t i = 0; i < FocusFrame::kMaxFocus; ++i)
+			board.targets[i] = targets && i < targetCount ? SceneRenderer::Engine::At<const RE::NiAVObject*>(targets, std::size_t(i) * 16 + 8) : nullptr;
+		auto host = std::ranges::find(hosts, a_light, &FocusFrame::Host::light);
+		if (host == hosts.end())
+			host = hosts.insert(host, FocusFrame::Host{ .light = a_light });
 		auto& data = const_cast<RE::BSShadowLight*>(a_light)->GetRuntimeData();
 		host->views.assign(targetCount, ShadowCameras::Camera{});
 		for (std::uint32_t d = 0; d < targetCount; ++d) {

@@ -107,37 +107,26 @@ namespace DCLF::Features::Shadows::Engine
 			}
 		}
 
-		void TargetOf(const Descriptor& a_descriptor, std::uint32_t& a_width, std::uint32_t& a_height, std::array<std::int32_t, 4>& a_port)
+		/** @brief The descriptor's light transform, once its target is set. */
+		std::array<float, 16> TransformOf(RE::BSShadowLight& a_light, const Descriptor& a_descriptor)
 		{
-			a_width = a_height = 0;
+			std::uint32_t width = 0, height = 0;
 			const auto target = static_cast<std::uint32_t>(a_descriptor.renderTarget);
 			if (auto* texture = target < DepthTarget::kTOTAL ? REX::W32::AsReal(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[target].texture) : nullptr) {
 				D3D11_TEXTURE2D_DESC desc{};
 				texture->GetDesc(&desc);
-				a_width = desc.Width;
-				a_height = desc.Height;
+				width = desc.Width;
+				height = desc.Height;
 			}
-			static_assert(sizeof(a_descriptor.port) == sizeof(a_port));
-			std::memcpy(a_port.data(), &a_descriptor.port, sizeof(a_port));
-		}
-
-		/** @brief The descriptor's light transform, once its target is set. */
-		std::array<float, 16> TransformOf(RE::BSShadowLight& a_light, const Descriptor& a_descriptor)
-		{
-			std::uint32_t width, height;
 			std::array<std::int32_t, 4> port;
-			TargetOf(a_descriptor, width, height, port);
+			static_assert(sizeof(a_descriptor.port) == sizeof(port));
+			std::memcpy(port.data(), &a_descriptor.port, sizeof(port));
 			return DCLF::ShadowCameras::LightTransform(*a_descriptor.camera, port, a_light.GetIsParabolicLight(), width, height);
 		}
 
 		/** @brief RenderShadowmap's bookkeeping for one draw. With a_record the slice's clear is recorded for the render side instead of made. */
-		void Shadowmap(RE::BSShadowLight& a_light, const Draw& a_draw, bool& a_released, Native::MapDraw* a_record)
+		void Shadowmap(RE::BSShadowLight& a_light, Descriptor& descriptor, Native::MapDraw* a_record)
 		{
-			if (!a_released) {
-				a_light.GetRuntimeData().sceneAccumArray.clear();
-				a_released = true;
-			}
-			auto& descriptor = *a_draw.descriptor;
 			if (static_cast<std::int32_t>(descriptor.renderTarget) == -1) {
 				descriptor.renderTarget = static_cast<RE::RENDER_TARGET_DEPTHSTENCIL>(DepthTarget::kSHADOWMAPS);
 				auto& freeMask = Global<std::uint32_t>(Address::kShadowFreeMask);
@@ -164,7 +153,8 @@ namespace DCLF::Features::Shadows::Engine
 		{
 			auto& data = a_light.GetRuntimeData();
 			auto* descriptors = data.shadowmapDescriptors.data();
-			bool released = false;
+			if (!a_draws.empty())
+				data.sceneAccumArray.clear();
 			const std::uint32_t focusBase = Global<std::uint32_t>(Address::kFocusTargetBase);
 			for (const auto& draw : a_draws) {
 				auto& descriptor = *draw.descriptor;
@@ -194,7 +184,7 @@ namespace DCLF::Features::Shadows::Engine
 				}
 				if (draw.counts)
 					++a_index;
-				Shadowmap(a_light, draw, released, record);
+				Shadowmap(a_light, descriptor, record);
 			}
 			// A spot light's focus descriptors without an accumulator still get target 4.
 			if (a_kind == Kind::Frustum && data.drawFocusShadows)
@@ -261,7 +251,6 @@ namespace DCLF::Features::Shadows::Engine
 		thread_local std::vector<Draw> draws;
 		draws.clear();
 		ListDraws(a_light, kind, draws);
-		if (!draws.empty())
-			Render(a_light, kind, draws, a_index, nullptr);
+		Render(a_light, kind, draws, a_index, nullptr);
 	}
 }

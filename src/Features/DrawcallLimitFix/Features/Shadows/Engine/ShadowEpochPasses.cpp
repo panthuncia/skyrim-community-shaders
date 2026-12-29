@@ -250,11 +250,7 @@ namespace SceneRenderer::Draws
 	struct ShadowPrepared
 	{
 		std::shared_ptr<const ShadowFrame> frame;
-		struct View
-		{
-			std::uint32_t index = 0;  // into frame->views (its target's slice: the bindings' depth view)
-		};
-		std::vector<View> views;
+		std::vector<std::uint32_t> views;           // indices into frame->views
 		std::array<std::uint32_t, 3> blockViews{};  // SharedData, FeatureData, the frame record
 		bool blockViewsMade = false;
 	};
@@ -283,10 +279,7 @@ namespace SceneRenderer::Draws
 			}
 			bindings.casterRows = a_builder.ShaderResource(*resources->casterRows, noViews).Resource();
 			for (std::size_t s = 0; s < slots->drawArgs.size(); ++s) {
-				if (slots->OwnsDrawArgs(s))
-					bindings.drawArgs.push_back(a_builder.IndirectArguments(*slots->drawArgs[s]).Resource());
-				else
-					bindings.drawArgs.push_back(bindings.drawArgs[slots->drawArgsOwner[s]]);
+				bindings.drawArgs.push_back(slots->OwnsDrawArgs(s) ? a_builder.IndirectArguments(*slots->drawArgs[s]).Resource() : bindings.drawArgs[slots->drawArgsOwner[s]]);
 				bindings.bucketCounts.push_back(a_builder.IndirectArguments(*slots->bucketCounts[s]).Resource());
 			}
 			bindings.constants = a_builder.ShaderResource(resources->constants, noViews).Resource();
@@ -319,7 +312,7 @@ namespace SceneRenderer::Draws
 				// Use the declared slices. A target grown since has slices these bindings cannot name.
 				if (view.slice >= slots->depthLayers[view.target] || view.slice >= a_bindings.depthViews[view.target].size())
 					continue;
-				prepared.views.push_back({ i });
+				prepared.views.push_back(i);
 			}
 			if (!prepared.views.empty())
 				prepared.frame = std::move(frame);
@@ -338,8 +331,7 @@ namespace SceneRenderer::Draws
 			std::vector<rhi::DepthAttachment> depths(a_prepared.views.size());
 			std::vector<rhi::PassBeginInfo> begins(a_prepared.views.size());
 			for (std::size_t i = 0; i < a_prepared.views.size(); ++i) {
-				const auto& prepared = a_prepared.views[i];
-				const auto& view = frame.views[prepared.index];
+				const auto& view = frame.views[a_prepared.views[i]];
 				auto& begin = begins[i];
 				begin.x = view.x;
 				begin.y = view.y;
@@ -403,7 +395,7 @@ namespace SceneRenderer::Draws
 			static constexpr const char* kViewRanges[] = { "cs.dclf.shadow.view-0", "cs.dclf.shadow.view-1", "cs.dclf.shadow.view-2", "cs.dclf.shadow.view-3",
 				"cs.dclf.shadow.view-4", "cs.dclf.shadow.view-5", "cs.dclf.shadow.view-6", "cs.dclf.shadow.view-7+" };
 			for (std::size_t i = 0; i < a_prepared.views.size(); ++i) {
-				const auto& view = frame.views[a_prepared.views[i].index];
+				const auto& view = frame.views[a_prepared.views[i]];
 				const char* range = IsOcclusionTarget(view.target) ? "cs.dclf.shadow.occlusion-map" : kViewRanges[std::min<std::size_t>(i, std::size(kViewRanges) - 1)];
 				const bool viewRange = nvCommands && GpuCounters::PushCommandBufferRange(nvCommands, range);
 				commands.BeginPass(begins[i]);
@@ -437,7 +429,7 @@ namespace SceneRenderer::Draws
 			if (DCLF::Diagnostics::Observe().stats)
 				logger::info("[DCLF] shadow views recorded: {} views, {} indirect draws ({:.1f} a view), view slot {}", a_prepared.views.size(), recordedDraws,
 					a_prepared.views.empty() ? 0.0 : double(recordedDraws) / double(a_prepared.views.size()),
-					a_prepared.views.empty() ? 0u : frame.views[a_prepared.views[0].index].slot);
+					a_prepared.views.empty() ? 0u : frame.views[a_prepared.views[0]].slot);
 		}
 
 	private:

@@ -16,7 +16,7 @@ namespace DCLF::Features::Shadows::Local
 
 	void LightCamera(Api::ShadowSourceCamera& a_camera)
 	{
-		if (const auto* boards = Native::AdoptedBoards(); boards && boards->lights)
+		if (const auto* boards = Native::AdoptedBoards())
 			a_camera.camera = boards->lights->CascadeOf(a_camera.light, a_camera.descriptor, boards->lights->sceneFrame);
 		else
 			a_camera.camera = LightsBoard().CascadeOf(a_camera.light, a_camera.descriptor, a_camera.sceneFrame);

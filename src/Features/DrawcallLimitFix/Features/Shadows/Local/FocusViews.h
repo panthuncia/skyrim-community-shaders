@@ -57,10 +57,6 @@ namespace DCLF::Features::Shadows::Local
 	/** @brief Records a_light's focus views from the cameras Native::UpdateFocusCameras just aimed. Game half. */
 	void RecordFocusViews(const RE::BSShadowLight* a_light);
 
-	/** @brief The node, or null past the count. */
-	const RE::NiAVObject* EngineFocusTarget(std::uint32_t a_index);
-	std::uint32_t EngineFocusTargetCount();
-
 	void FocusCamera(Api::ShadowSourceCamera& a_camera);
 	/** @brief The Focus source's targets, when the board holds a_targets' frame. Render thread. */
 	void FocusTargets(Api::ShadowFocusTargets& a_targets);

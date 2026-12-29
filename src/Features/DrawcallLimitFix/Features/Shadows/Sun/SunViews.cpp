@@ -62,7 +62,8 @@ namespace DCLF::Features::Shadows::Sun
 
 	void RecordViews(const void* a_light, const RE::NiCamera& a_view)
 	{
-		auto* node = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState) ? CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState)->shadowSceneNode[0] : nullptr;
+		const auto* state = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+		auto* node = state ? state->shadowSceneNode[0] : nullptr;
 		const auto* sun = node ? node->GetRuntimeData().sunShadowDirLight : nullptr;
 		// The caster list holds a second directional light whose descriptors are never drawn.
 		if (!sun || a_light != sun)
@@ -104,7 +105,7 @@ namespace DCLF::Features::Shadows::Sun
 		/** @brief The board for the calling thread. The render side's copy has its own step, which replaces a_frame. */
 		const SunFrame& ReadBoard(std::uint32_t& a_frame)
 		{
-			if (const auto* boards = Native::AdoptedBoards(); boards && boards->sun) {
+			if (const auto* boards = Native::AdoptedBoards()) {
 				a_frame = boards->sun->sceneFrame;
 				return *boards->sun;
 			}
