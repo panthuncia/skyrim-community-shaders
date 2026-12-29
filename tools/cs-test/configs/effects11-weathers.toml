@@ -1,0 +1,44 @@
+# An Effects11 preset with weather files (data/fx-weathers): sunlight is red in clear weather, green in cloudy weather, and blue in a
+# weather the list doesn't name or with multiple weathers off. "turning-1" to "turning-3" are on the way from clear to cloudy.
+# Compose it: native-vulkan+effects11-weathers, native-d3d12+effects11-weathers.
+extends = ["base"]
+steps = """
+world-ready      pin SkyrimClear 13
++300             shot clear
++1               e11 WEATHER.EnableMultipleWeathers=false
++120             shot weathers-off
++1               e11 WEATHER.EnableMultipleWeathers=true
++120             shot clear-again
++1               console set timescale to 60
++1               weather blend:SkyrimCloudy
++150             shot turning-1
++300             shot turning-2
++600             shot turning-3
++1               console set timescale to 0
++1               weather SkyrimCloudy
++240             shot cloudy
++1               weather SkyrimFog
++240             shot unlisted
++10              exit
+"""
+
+[run]
+timeout_s = 300
+
+[game]
+data_files = ["fx-weathers"]
+
+[features]
+Effects11 = true
+
+# The chain runs only in Effects11 mode, so [saved_settings] sets it for the run.
+[saved_settings.General]
+"Post Processing Mode" = "Effects11"
+
+[expect]
+reach = "world-ready"
+shots = ["clear", "weathers-off", "clear-again", "turning-1", "turning-2", "turning-3", "cloudy", "unlisted"]
+no_log = ["fatal: Effects11:", "the FX chain could not be built", "does not parse for the render graph"]
+
+[expect.graph_frames]
+min = { "cs.effects11" = 60 }
