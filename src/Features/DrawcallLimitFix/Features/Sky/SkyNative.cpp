@@ -32,7 +32,6 @@
 #include "Features/LinearLighting.h"
 #include "Features/PhysicalSky.h"
 #include "Globals.h"
-#include "RenderGraph/PublishedResources.h"
 #include "State.h"
 #include "Utils/Logging.h"
 
@@ -536,17 +535,9 @@ namespace DCLF::Features::Sky::Native
 				*a_cloudLayers = cloud.layer;
 			}
 
-			// Geometry: the TriShape's buffers and its whole index range, as the dispatcher draws it.
-			Family::Geometry latched;
-			std::string detail;
-			if (const auto result = Family::LatchGeometry(a_object.shape, 0, a_object.triangles, Family::VertexDescOf(shader, a_technique), D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
-					latched, a_owners, &detail);
-				result != Family::GeometryResult::Ok) {
-				a_why = std::format("geometry: {} {}", Family::ReasonOf(result), detail);
-				return PassResult::Failed;
-			}
-
 			auto& c = a_draw.constants;
+			if (Family::LatchTriangles(a_object.shape, a_object.triangles, Family::VertexDescOf(shader, a_technique), a_draw, c, a_owners, a_why) != Family::GeometryResult::Ok)
+				return PassResult::Failed;
 			auto world = a_object.world;
 			auto previousWorld = a_object.previousWorld;
 			if (a_frame.anchored) {
@@ -594,13 +585,6 @@ namespace DCLF::Features::Sky::Native
 			}
 			// The MoonAndStarsMask and SunOcclude pixel shaders declare no PParams, and Sky.hlsl does not read it there.
 			c.pParams[1] = type == 6 || type == 1 || a_technique == Technique::kMoonAndStarsMask || a_technique == Technique::kSunOcclude ? 0.0f : a_frame.skyScale;
-			c.vertexRef = latched.vertexRef;
-			c.indexRef = latched.indexRef;
-			c.vertexLayout[0] = static_cast<std::uint32_t>(latched.layout);
-			c.vertexLayout[1] = static_cast<std::uint32_t>(latched.layout >> 32);
-			c.vertexStride = latched.stride;
-			c.firstIndex = latched.firstIndex;
-			a_draw.indexCount = latched.indexCount;
 
 			const auto& sky = a_frame.sky;
 			const auto baseOr = [&](ID3D11ShaderResourceView* a_fallback) { return a_object.hasBase ? a_object.baseView.get() : a_fallback; };
@@ -1311,21 +1295,9 @@ namespace DCLF::Features::Sky::Native
 			}
 
 			auto c = result.constants;
-			Family::Geometry latched;
-			std::string detail;
 			const Family::TriShape shape{ effect.shape.vertexBuffer.get(), effect.shape.indexBuffer.get(), effect.shape.vertexDesc };
-			if (const auto latchResult = Family::LatchGeometry(&shape, 0, effect.shape.triangles, Family::kEveryAttribute, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, latched, a_owners, &detail);
-				latchResult != Family::GeometryResult::Ok) {
-				a_why = std::format("geometry: {} {}", Family::ReasonOf(latchResult), detail);
+			if (Family::LatchTriangles(&shape, effect.shape.triangles, Family::kEveryAttribute, a_draw, c, a_owners, a_why) != Family::GeometryResult::Ok)
 				return PassResult::Failed;
-			}
-			c.vertexRef = latched.vertexRef;
-			c.indexRef = latched.indexRef;
-			c.vertexLayout[0] = static_cast<std::uint32_t>(latched.layout);
-			c.vertexLayout[1] = static_cast<std::uint32_t>(latched.layout >> 32);
-			c.vertexStride = latched.stride;
-			c.firstIndex = latched.firstIndex;
-			a_draw.indexCount = latched.indexCount;
 
 			// CS's permutation block as its hooks set it inside the world's render.
 			using Extra = State::ExtraShaderDescriptors;
@@ -1353,28 +1325,15 @@ namespace DCLF::Features::Sky::Native
 			c.nullTexture = null.index;
 			if (null.owner)
 				a_owners.push_back(std::move(null.owner));
+			// A soft effect samples a depth copy, which a graph pass writes.
+			const auto read = [&](std::string_view a_id, std::uint32_t& a_index) { return SkyDraws::ReadPublished(inputs.view, a_id, a_index); };
 			for (std::uint32_t t = 0; t < Scenes::kEffectSlots; ++t) {
 				const bool written = t < Scenes::kEffectSlotsRead && ((result.record.textureWritten >> t) & 1);
-				auto* view = written ? Unwrap(result.record.textures[t]) : nullptr;
-				Util::Outcome failure;
-				const auto slot = Family::SlotTexture(view, GpuTextures::ViewKind::Texture2D, GpuTextures::Tag(GpuTextures::Source::FrameSlot, t), c.textures[t], a_owners, &failure);
-				if (slot == Family::SlotResult::Published) {
-					// A target a graph pass writes, such as the depth copy a soft effect samples.
-					const auto id = PublishedResources::ExportedId(view);
-					if (SkyDraws::ReadPublished(inputs.view, id, c.textures[t]) != Family::InputResult::Graph) {
-						a_why = std::format("t{} holds '{}', which its client cannot read", t, id);
-						return PassResult::Failed;
-					}
-				} else if (slot != Family::SlotResult::Ok) {
-					a_why = std::format("t{}: {}", t, GpuTextures::DescribeFailure(view, t, failure));
-					return Family::ResultOf(failure);
-				}
 				const std::uint32_t filter = result.record.filterModes[t] == kUnwrittenFilterMode ? 0u : result.record.filterModes[t];
-				c.samplers[t] = Family::SlotSampler(written ? result.record.addressModes[t] : 0u, written ? filter : 0u, a_owners);
-				if (c.samplers[t] == GpuTextures::kInvalid) {
-					a_why = "a sampler with no graph sampler";
-					return PassResult::Failed;
-				}
+				const auto bound = Family::BindSlot(written ? Unwrap(result.record.textures[t]) : nullptr, GpuTextures::ViewKind::Texture2D, t, written ? result.record.addressModes[t] : 0u,
+					written ? filter : 0u, read, c, a_owners, a_why);
+				if (bound != PassResult::Drawn)
+					return bound;
 			}
 
 			// FrameBuffer (b12).

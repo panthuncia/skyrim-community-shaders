@@ -4,10 +4,14 @@
 // the bound test of the engine's culls.
 
 #include "EnginePorts/Targets/TargetRef.h"
+#include "RenderGraph/PublishedResources.h"
+#include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "Snapshot/ShadowCameras.h"
 
 #include <array>
 #include <cstdint>
+#include <format>
+#include <string>
 
 namespace SceneRenderer::Family
 {
@@ -27,6 +31,56 @@ namespace SceneRenderer::Family
 	{
 		namespace Targets = ::RenderGraph::Engine::Targets;
 		return TargetFormat(Targets::Depth(a_target, Targets::View::Dsv));
+	}
+
+	/** @brief Latches a triangle list's geometry (LatchGeometry) into a draw and the constants its vertex stage pulls it with. */
+	template <class Draw, class Constants>
+	GeometryResult LatchTriangles(const TriShape* a_shape, std::uint32_t a_triangles, std::uint64_t a_shaderVertexDesc, Draw& a_draw, Constants& a_out, Owners& a_owners,
+		std::string& a_detail)
+	{
+		Geometry geometry;
+		const auto result = LatchGeometry(a_shape, 0, a_triangles, a_shaderVertexDesc, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, geometry, a_owners, &a_detail);
+		if (result != GeometryResult::Ok) {
+			a_detail = std::format("geometry: {} {}", ReasonOf(result), a_detail);
+			return result;
+		}
+		a_out.vertexRef = geometry.vertexRef;
+		a_out.indexRef = geometry.indexRef;
+		a_out.vertexLayout[0] = static_cast<std::uint32_t>(geometry.layout);
+		a_out.vertexLayout[1] = static_cast<std::uint32_t>(geometry.layout >> 32);
+		a_out.vertexStride = geometry.stride;
+		a_out.firstIndex = geometry.firstIndex;
+		a_draw.indexCount = geometry.indexCount;
+		return result;
+	}
+
+	/**
+	 * @brief Puts slot a_slot's texture and sampler (address and filter modes) into a draw's constants. A target the graph writes is read by its
+	 * published id through a_read, the client's ReadPublished, so the graph orders the write before the draw.
+	 */
+	template <class Constants, class Read>
+	PassResult BindSlot(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_slot, std::uint32_t a_address, std::uint32_t a_filter,
+		const Read& a_read, Constants& a_out, Owners& a_owners, std::string& a_why)
+	{
+		namespace GpuTextures = DCLF::GpuTextures;
+		Util::Outcome failure;
+		const auto slot = SlotTexture(a_view, a_kind, GpuTextures::Tag(GpuTextures::Source::FrameSlot, a_slot), a_out.textures[a_slot], a_owners, &failure);
+		if (slot == SlotResult::Published) {
+			const auto id = PublishedResources::ExportedId(a_view);
+			if (const auto read = a_read(id, a_out.textures[a_slot]); read != InputResult::Graph) {
+				a_why = std::format("t{} holds '{}': {}", a_slot, id, ReasonOf(read));
+				return PassResult::Failed;
+			}
+		} else if (slot != SlotResult::Ok) {
+			a_why = std::format("t{}: {}", a_slot, GpuTextures::DescribeFailure(a_view, a_slot, failure));
+			return ResultOf(failure);
+		}
+		a_out.samplers[a_slot] = SlotSampler(a_address, a_filter, a_owners);
+		if (a_out.samplers[a_slot] == GpuTextures::kInvalid) {
+			a_why = "its sampler modes have no graph sampler";
+			return PassResult::Failed;
+		}
+		return PassResult::Drawn;
 	}
 
 	/**

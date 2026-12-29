@@ -26,7 +26,6 @@
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/WorldPass.h"
-#include "RenderGraph/PublishedResources.h"
 #include "State.h"
 #include "Utils/Logging.h"
 
@@ -410,45 +409,19 @@ namespace DCLF::Features::Precipitation
 				return building ? LeftOut : Failed;
 			}
 
-			Family::Geometry geometry;
-			std::string detail;
-			if (const auto result = Family::LatchGeometry(a_fall.shape, 0, a_fall.triangles, Family::kEveryAttribute, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, geometry, a_owners, &detail);
-				result != Family::GeometryResult::Ok) {
-				a_why = std::format("geometry: {} {}", Family::ReasonOf(result), detail);
+			if (Family::LatchTriangles(a_fall.shape, a_fall.triangles, Family::kEveryAttribute, a_draw, c, a_owners, a_why) != Family::GeometryResult::Ok)
 				return Failed;
-			}
-			c.vertexRef = geometry.vertexRef;
-			c.indexRef = geometry.indexRef;
-			c.vertexLayout[0] = static_cast<std::uint32_t>(geometry.layout);
-			c.vertexLayout[1] = static_cast<std::uint32_t>(geometry.layout >> 32);
-			c.vertexStride = geometry.stride;
-			c.firstIndex = geometry.firstIndex;
-			a_draw.indexCount = geometry.indexCount * a_copies;
 			if (rain)
-				c.rain.copyIndexCount = geometry.indexCount;
+				c.rain.copyIndexCount = a_draw.indexCount;
+			a_draw.indexCount *= a_copies;
 
-			// t1 is not read. A graph-written target is read by its published id, so the graph orders its write before the draw.
+			// t1 is not read.
 			const std::array<ID3D11ShaderResourceView*, kMaterialSlots> views{ a_fall.source.get(), nullptr, a_frame.occlusionMap, a_frame.underwaterMask };
-			for (std::uint32_t t = 0; t < kMaterialSlots; ++t) {
-				auto* view = SlotRead(t) ? views[t] : nullptr;
-				Util::Outcome failure;
-				const auto slot = Family::SlotTexture(view, Kind::Texture2D, GpuTextures::Tag(GpuTextures::Source::FrameSlot, t), c.textures[t], a_owners, &failure);
-				if (slot == Family::SlotResult::Published) {
-					const auto id = PublishedResources::ExportedId(view);
-					if (PrecipitationDraws::ReadPublished(id, c.textures[t]) != Family::InputResult::Graph) {
-						a_why = std::format("t{} holds '{}', which its client cannot read", t, id);
-						return Failed;
-					}
-				} else if (slot != Family::SlotResult::Ok) {
-					a_why = std::format("t{}: {}", t, GpuTextures::DescribeFailure(view, t, failure));
-					return Family::ResultOf(failure);
-				}
-				c.samplers[t] = Family::SlotSampler(kSamplers[t][0], kSamplers[t][1], a_owners);
-				if (c.samplers[t] == GpuTextures::kInvalid) {
-					a_why = "its sampler modes have no graph sampler";
-					return Failed;
-				}
-			}
+			for (std::uint32_t t = 0; t < kMaterialSlots; ++t)
+				if (const auto bound = Family::BindSlot(SlotRead(t) ? views[t] : nullptr, Kind::Texture2D, t, kSamplers[t][0], kSamplers[t][1], &PrecipitationDraws::ReadPublished, c,
+						a_owners, a_why);
+					bound != Drawn)
+					return bound;
 
 			a_draw.viewport = Family::FrameViewport(static_cast<std::int32_t>(kTargets[0]), static_cast<std::int32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN), kDepthBias, WorldPass::InShiftWindow());
 			return Drawn;

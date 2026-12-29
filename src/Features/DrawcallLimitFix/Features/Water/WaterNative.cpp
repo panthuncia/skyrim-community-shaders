@@ -31,7 +31,6 @@
 #include "Features/LightLimitFix.h"
 #include "Features/LinearLighting.h"
 #include "Globals.h"
-#include "RenderGraph/PublishedResources.h"
 #include "ShaderCache.h"
 #include "State.h"
 #include "Utils/Logging.h"
@@ -401,46 +400,17 @@ namespace DCLF::Features::Water::Native
 			c.descriptors[3] = permutation.ExtraFeatureDescriptor;
 			c.physSky = a_frame.inputs.physSky;
 
-			Family::Geometry latched;
-			std::string detail;
-			if (const auto result = Family::LatchGeometry(a_object.shape, 0, a_object.triangles, Family::kEveryAttribute, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, latched, a_owners, &detail);
-				result != Family::GeometryResult::Ok) {
-				a_why = std::format("geometry: {} {}", Family::ReasonOf(result), detail);
+			if (Family::LatchTriangles(a_object.shape, a_object.triangles, Family::kEveryAttribute, a_draw, c, a_owners, a_why) != Family::GeometryResult::Ok)
 				return Failed;
-			}
-			c.vertexRef = latched.vertexRef;
-			c.indexRef = latched.indexRef;
-			c.vertexLayout[0] = static_cast<std::uint32_t>(latched.layout);
-			c.vertexLayout[1] = static_cast<std::uint32_t>(latched.layout >> 32);
-			c.vertexStride = latched.stride;
-			c.firstIndex = latched.firstIndex;
-			a_draw.indexCount = latched.indexCount;
 
 			// An unbound slot reads zero, with the first sampler.
 			std::array<Slot, kMaterialSlots> slots;
 			if (!SlotsOf(a_frame, descriptor, a_object.material->data(), slots, a_why))
 				return Failed;
-			for (std::uint32_t t = 0; t < kMaterialSlots; ++t) {
-				const auto& slot = slots[t];
-				Util::Outcome failure;
-				const auto result = Family::SlotTexture(slot.view, MaterialKind(t), GpuTextures::Tag(GpuTextures::Source::FrameSlot, t), c.textures[t], a_owners, &failure);
-				if (result == Family::SlotResult::Published) {
-					// Read by published id, so the graph orders the write before the water.
-					const auto id = PublishedResources::ExportedId(slot.view);
-					if (const auto read = WaterDraws::ReadPublished(a_frame.inputs.view, id, c.textures[t]); read != Family::InputResult::Graph) {
-						a_why = std::format("t{} holds '{}': {}", t, id, Family::ReasonOf(read));
-						return Failed;
-					}
-				} else if (result != Family::SlotResult::Ok) {
-					a_why = std::format("t{}: {}", t, GpuTextures::DescribeFailure(slot.view, t, failure));
-					return Family::ResultOf(failure);
-				}
-				c.samplers[t] = Family::SlotSampler(slot.address, slot.filter, a_owners);
-				if (c.samplers[t] == GpuTextures::kInvalid) {
-					a_why = "its sampler modes have no graph sampler";
-					return Failed;
-				}
-			}
+			const auto read = [&](std::string_view a_id, std::uint32_t& a_index) { return WaterDraws::ReadPublished(a_frame.inputs.view, a_id, a_index); };
+			for (std::uint32_t t = 0; t < kMaterialSlots; ++t)
+				if (const auto bound = Family::BindSlot(slots[t].view, MaterialKind(t), t, slots[t].address, slots[t].filter, read, c, a_owners, a_why); bound != Drawn)
+					return bound;
 			a_draw.viewport = Family::LatchViewport(a_modes.depthBias);
 			return Drawn;
 		}

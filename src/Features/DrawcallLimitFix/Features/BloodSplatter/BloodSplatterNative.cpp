@@ -295,12 +295,9 @@ namespace DCLF::Features::BloodSplatter
 				Draw draw{};
 				draw.key = prepared.key;
 				draw.program = prepared.program;
-				Family::Geometry geometry;
 				std::string detail;
-				if (const auto result = Family::LatchGeometry(input.shape, 0, input.triangles, Family::VertexDescOf(*shader, technique), D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
-						geometry, owners, &detail);
-					result != Family::GeometryResult::Ok) {
-					Refusals().Report(std::format("geometry: {}", Family::ReasonOf(result)), detail);
+				if (Family::LatchTriangles(input.shape, input.triangles, Family::VertexDescOf(*shader, technique), draw, draw.constants, owners, detail) != Family::GeometryResult::Ok) {
+					Refusals().Report("a splatter's geometry", detail);
 					continue;
 				}
 				auto& c = draw.constants;
@@ -308,13 +305,6 @@ namespace DCLF::Features::BloodSplatter
 				std::memcpy(c.lightLoc, input.lightLoc, sizeof(c.lightLoc));
 				c.ctrl[0] = input.ctrl;
 				c.alpha[0] = input.alpha;
-				c.vertexRef = geometry.vertexRef;
-				c.indexRef = geometry.indexRef;
-				c.vertexLayout[0] = static_cast<std::uint32_t>(geometry.layout);
-				c.vertexLayout[1] = static_cast<std::uint32_t>(geometry.layout >> 32);
-				c.vertexStride = geometry.stride;
-				c.firstIndex = geometry.firstIndex;
-				draw.indexCount = geometry.indexCount;
 				bool texturesOk = true;
 				for (std::uint32_t t = 0; t < 4 && texturesOk; ++t) {
 					c.samplers[t] = sampler;
