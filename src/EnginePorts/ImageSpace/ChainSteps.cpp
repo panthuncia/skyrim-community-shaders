@@ -293,20 +293,18 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				// SE 100274, before the composites. The visibility pass writes a texel per light. One sprite pass draws all the frame's sprites
 				// additively into kMAIN, each from its own latch record (StageLensFlareSprite).
-				{
-					// The visibility pass writes one channel of kLENSFLAREVIS a frame, in turn (write mode 5 + c). The sprites weigh the channels by
-					// how many frames in a row their flare was seen.
-					for (std::uint16_t c = 0; c < 4; ++c) {
-						StepDesc v{ .name = fmt::format("lensflare.visibility.c{}", c), .output = Engine(T::kLENSFLAREVIS), .blend = PackBlend(0, 0, 5u + c, 0) };
-						v.Read(0, mainDepth, kPoint);
-						Add(0, ChainGroup::kLensFlare, WorldScope::LensFlare, E::ISLensFlareVisibility, c, std::move(v));
-					}
-					// The sprite texture is clamped and trilinear (BSLensFlare's constructor). t1 is read by Load.
-					StepDesc s{ .name = "lensflare.sprites", .output = Engine(T::kMAIN), .blend = PackBlend(5, 0, 2, 0), .latched = 0b01 };
-					s.inputs[1] = Engine(T::kLENSFLAREVIS);
-					s.samplers[0] = { 0, 2 };
-					Add(0, ChainGroup::kLensFlare, WorldScope::LensFlare, E::ISLensFlare, 0, std::move(s));
+				// The visibility pass writes one channel of kLENSFLAREVIS a frame, in turn (write mode 5 + c). The sprites weigh the channels by
+				// how many frames in a row their flare was seen.
+				for (std::uint16_t c = 0; c < 4; ++c) {
+					StepDesc v{ .name = fmt::format("lensflare.visibility.c{}", c), .output = Engine(T::kLENSFLAREVIS), .blend = PackBlend(0, 0, 5u + c, 0) };
+					v.Read(0, mainDepth, kPoint);
+					Add(0, ChainGroup::kLensFlare, WorldScope::LensFlare, E::ISLensFlareVisibility, c, std::move(v));
 				}
+				// The sprite texture is clamped and trilinear (BSLensFlare's constructor). t1 is read by Load.
+				StepDesc s{ .name = "lensflare.sprites", .output = Engine(T::kMAIN), .blend = PackBlend(5, 0, 2, 0), .latched = 0b01 };
+				s.inputs[1] = Engine(T::kLENSFLAREVIS);
+				s.samplers[0] = { 0, 2 };
+				Add(0, ChainGroup::kLensFlare, WorldScope::LensFlare, E::ISLensFlare, 0, std::move(s));
 			}
 
 			/** @brief Part 0. */
@@ -323,48 +321,43 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief Part 1. */
 			void AddPreTonemapSlots()
 			{
-				Single(1, Slot::kWorldMap, false, E::ISWorldMap, "worldmap", kLinear, displayDepth, kPoint, StepArea::Render);
-				Single(1, Slot::kWorldMap, false, E::ISWorldMapNoSkyBlur, "worldmap.nosky", kLinear, displayDepth, kPoint, StepArea::Render);
-				SlotCopy(1, Slot::kWorldMap, false, "worldmap");
-				Single(1, Slot::kRefraction, false, E::ISRefraction, "refraction", kLinear, Engine(T::kREFRACTION_NORMALS), kPoint, StepArea::Render);
-				SlotCopy(1, Slot::kRefraction, false, "refraction");
+				Single(Slot::kWorldMap, false, E::ISWorldMap, "worldmap", kLinear, displayDepth, kPoint, StepArea::Render);
+				Single(Slot::kWorldMap, false, E::ISWorldMapNoSkyBlur, "worldmap.nosky", kLinear, displayDepth, kPoint, StepArea::Render);
+				SlotCopy(Slot::kWorldMap, false, "worldmap");
+				Single(Slot::kRefraction, false, E::ISRefraction, "refraction", kLinear, Engine(T::kREFRACTION_NORMALS), kPoint, StepArea::Render);
+				SlotCopy(Slot::kRefraction, false, "refraction");
 				if (key.refractionDirect) {
 					// Refraction writes every texel, so from kMAIN it needs no scratch target.
 					StepDesc d{ .name = "refraction.direct", .output = displayMain, .area = StepArea::Render };
 					d.Read(0, Engine(T::kMAIN), kLinear);
 					d.Read(1, Engine(T::kREFRACTION_NORMALS), kPoint);
-					Add(1, SlotGroup(Slot::kRefraction, false), WorldScope::PreSlot, E::ISRefraction, Variant::kRefractionDirect, std::move(d));
+					AddSlot(Slot::kRefraction, false, E::ISRefraction, Variant::kRefractionDirect, std::move(d));
 				}
-				Single(1, Slot::kFxaa, false, E::ISFXAA, "fxaa", kLinear);
-				SlotCopy(1, Slot::kFxaa, false, "fxaa");
-				Dof(1, false);
-				Radial(1, false);
-				FullBlur(1, false);
-				GetHit(1, false);
+				Single(Slot::kFxaa, false, E::ISFXAA, "fxaa", kLinear);
+				SlotCopy(Slot::kFxaa, false, "fxaa");
+				Dof(false);
+				Radial(false);
+				FullBlur(false);
+				GetHit(false);
 			}
 
 			/** @brief Part 1. */
 			void AddHdrCopy()
 			{
 				// For the HDR switch 513463 / 391301 off.
-				{
-					StepDesc d{ .name = "hdr.copy", .output = Engine(kFinal), .area = StepArea::Render };
-					d.inputs[0] = displayMain;
-					Add(1, ChainGroup::kHdrCopy, WorldScope::HdrCopy, E::ISCopy, 0, std::move(d));
-				}
+				StepDesc d{ .name = "hdr.copy", .output = Engine(kFinal), .area = StepArea::Render };
+				d.inputs[0] = displayMain;
+				Add(1, ChainGroup::kHdrCopy, WorldScope::HdrCopy, E::ISCopy, 0, std::move(d));
 			}
 
 			/** @brief Part 1. */
 			void AddHdr()
 			{
 				// The luminance targets stay the engine's because DCLF's character light reads them.
-				{
-					StepDesc d{ .name = "hdr.downsample", .output = Engine(T::kHDR_DOWNSAMPLE0) };
-					d.Read(0, displayMain, kLinear);
-					Add(1, ChainGroup::kHdr, WorldScope::Hdr, E::ISHDRDownSample4, 0, std::move(d));
-				}
-				const auto levels = key.levels;
-				AddHdrSteps({}, levels, { .adapted = { Owned(chain.adapt[0]), Owned(chain.adapt[1]) }, .bloomSwap = Owned(chain.bloomSwap), .bloom = Owned(chain.bloom) },
+				StepDesc d{ .name = "hdr.downsample", .output = Engine(T::kHDR_DOWNSAMPLE0) };
+				d.Read(0, displayMain, kLinear);
+				Add(1, ChainGroup::kHdr, WorldScope::Hdr, E::ISHDRDownSample4, 0, std::move(d));
+				AddHdrSteps({}, key.levels, { .adapted = { Owned(chain.adapt[0]), Owned(chain.adapt[1]) }, .bloomSwap = Owned(chain.bloomSwap), .bloom = Owned(chain.bloom) },
 					[&](const HdrStep& a_step, StepDesc a_desc) { Add(1, a_step.group, a_step.key.scope, a_step.key.effect, a_step.key.variant, std::move(a_desc)); });
 			}
 
@@ -396,7 +389,8 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				if (key.taa)
 					AddTaaSteps();
-				AddTaaThrough();
+				// For a routed frame where nothing read the scratch into the final target.
+				steps.push_back({ .part = 2, .group = ChainGroup::kTonemap, .key = { WorldScope::None, E::ISCopy, 2 }, .desc = { .name = "taa.through" }, .copy = true, .ldr = true, .through = true, .route = ChainRoute::kRouted });
 			}
 
 			void AddTaaSteps()
@@ -435,44 +429,28 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 			}
 
-			/** @brief Part 2. For a routed frame where nothing read the scratch into the final target. */
-			void AddTaaThrough()
-			{
-				{
-					ChainStep pending{ .part = 2, .group = ChainGroup::kTonemap, .key = { WorldScope::None, E::ISCopy, 2 }, .copy = true, .ldr = true, .through = true, .route = ChainRoute::kRouted };
-					pending.desc.name = "taa.through";
-					steps.push_back(std::move(pending));
-				}
-			}
-
 			/** @brief Part 2. */
 			void AddScreenshot()
 			{
 				// As the engine does, copies the final target after TAA and before the post-tonemap slots.
-				{
-					StepDesc d{ .name = "screenshot", .output = Engine(T::kSAVE_GAME_SCREENSHOT) };
-					d.inputs[0] = Engine(kFinal);
-					Add(2, ChainGroup::kScreenshot, WorldScope::Screenshot, E::ISCopy, 0, std::move(d));
-				}
+				StepDesc d{ .name = "screenshot", .output = Engine(T::kSAVE_GAME_SCREENSHOT) };
+				d.inputs[0] = Engine(kFinal);
+				Add(2, ChainGroup::kScreenshot, WorldScope::Screenshot, E::ISCopy, 0, std::move(d));
 			}
 
 			/** @brief Part 2 (usesLDR). */
 			void AddPostTonemapSlots()
 			{
-				Dof(2, true);
-				Radial(2, true);
-				FullBlur(2, true);
-				GetHit(2, true);
+				Dof(true);
+				Radial(true);
+				FullBlur(true);
+				GetHit(true);
 			}
 
 			/** @brief Last in part 2, where the image is final. */
 			void AddCapture()
 			{
-				{
-					ChainStep pending{ .part = 2, .group = ChainGroup::kCapture, .key = { WorldScope::None, E::ISCopy, 1 }, .capture = true };
-					pending.desc.name = "capture.menubg";
-					steps.push_back(std::move(pending));
-				}
+				steps.push_back({ .part = 2, .group = ChainGroup::kCapture, .key = { WorldScope::None, E::ISCopy, 1 }, .desc = { .name = "capture.menubg" }, .capture = true });
 			}
 
 			std::vector<ChainStep> steps;
@@ -502,38 +480,42 @@ namespace RenderGraph::Engine::ImageSpace
 				steps.push_back({ .part = a_part, .group = a_group, .key = { a_scope, a_effect, a_variant }, .desc = std::move(a_desc), .final = a_final });
 			}
 
+			/** @brief The client of the slots before or after the tonemap. */
+			static std::uint8_t SlotPart(bool a_ldr) { return a_ldr ? 2 : 1; }
+
+			void AddSlot(std::uint32_t a_slot, bool a_ldr, E::ImageSpaceEffectEnum a_effect, std::uint16_t a_variant, StepDesc a_desc, bool a_final = false)
+			{
+				const auto scope = a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot;
+				Add(SlotPart(a_ldr), SlotGroup(a_slot, a_ldr), scope, a_effect, a_variant, std::move(a_desc), a_final);
+			}
+
 			/** @brief Goes after the group's writers. */
 			void CopyBack(std::uint8_t a_part, std::uint8_t a_group, bool a_ldr, std::string a_name)
 			{
-				ChainStep step{ .part = a_part, .group = a_group, .key = { WorldScope::None, E::ISCopy, 0 }, .copy = true, .ldr = a_ldr };
-				step.desc.name = std::move(a_name);
-				steps.push_back(std::move(step));
+				steps.push_back({ .part = a_part, .group = a_group, .key = { WorldScope::None, E::ISCopy, 0 }, .desc = { .name = std::move(a_name) }, .copy = true, .ldr = a_ldr });
 			}
 
-			void Single(std::uint8_t a_part, std::uint32_t a_slot, bool a_ldr, E::ImageSpaceEffectEnum a_effect, const char* a_name, StepSampler a_sampler,
+			void Single(std::uint32_t a_slot, bool a_ldr, E::ImageSpaceEffectEnum a_effect, const char* a_name, StepSampler a_sampler,
 				StepTexture a_second = {}, StepSampler a_secondSampler = {}, StepArea a_area = StepArea::Full)
 			{
 				StepDesc d{ .name = a_name, .output = Scratch(a_ldr), .area = a_area };
 				d.Read(0, Image(a_ldr), a_sampler);
-				if (a_second) {
+				if (a_second)
 					d.Read(1, a_second, a_secondSampler);
-				}
-				Add(a_part, SlotGroup(a_slot, a_ldr), a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot, a_effect, 0, std::move(d), true);
+				AddSlot(a_slot, a_ldr, a_effect, 0, std::move(d), true);
 			}
-			void SlotCopy(std::uint8_t a_part, std::uint32_t a_slot, bool a_ldr, const char* a_name)
+			void SlotCopy(std::uint32_t a_slot, bool a_ldr, const char* a_name)
 			{
-				CopyBack(a_part, SlotGroup(a_slot, a_ldr), a_ldr, fmt::format("{}.copyback", a_name));
+				CopyBack(SlotPart(a_ldr), SlotGroup(a_slot, a_ldr), a_ldr, fmt::format("{}.copyback", a_name));
 			}
 			// The masked composites (under water) read the underwater mask at t4. The raster blur has no CS pass.
-			void Dof(std::uint8_t a_part, bool a_ldr)
+			void Dof(bool a_ldr)
 			{
-				const auto scope = a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot;
-				const auto group = SlotGroup(Slot::kDepthOfField, a_ldr);
 				// After the tonemap the routed form comes first (ChainRoute): a frame's later composites are direct.
 				constexpr std::array<bool, 2> kRoutedFirst{ true, false };
 				const auto forms = std::span(kRoutedFirst).subspan(a_ldr ? 0 : 1);
 				const auto addForm = [&](E::ImageSpaceEffectEnum a_effect, bool a_routed, StepDesc a_desc, bool a_final) {
-					Add(a_part, group, scope, a_effect, a_routed ? Variant::kDofRouted : std::uint16_t{ 0 }, std::move(a_desc), a_final);
+					AddSlot(Slot::kDepthOfField, a_ldr, a_effect, a_routed ? Variant::kDofRouted : std::uint16_t{ 0 }, std::move(a_desc), a_final);
 					if (a_routed)
 						steps.back().route = ChainRoute::kDofRouted;
 				};
@@ -546,11 +528,11 @@ namespace RenderGraph::Engine::ImageSpace
 					StepDesc h{ .name = "dof.blur.h", .output = Owned(chain.dofSwap) };
 					h.inputs[0] = Owned(chain.dofDown);
 					h.inputs[1] = displayDepth;
-					Add(a_part, group, scope, E::ISDepthOfFieldBlurHCS, 0, std::move(h));
+					AddSlot(Slot::kDepthOfField, a_ldr, E::ISDepthOfFieldBlurHCS, 0, std::move(h));
 					StepDesc v{ .name = "dof.blur.v", .output = Owned(chain.dofDown) };
 					v.inputs[0] = Owned(chain.dofSwap);
 					v.inputs[1] = displayDepth;
-					Add(a_part, group, scope, E::ISDepthOfFieldBlurVCS, 0, std::move(v));
+					AddSlot(Slot::kDepthOfField, a_ldr, E::ISDepthOfFieldBlurVCS, 0, std::move(v));
 				}
 				constexpr std::array<E::ImageSpaceEffectEnum, 4> kComposites{ E::ISDepthOfField, E::ISDepthOfFieldFogged, E::ISDistantBlur, E::ISDistantBlurFogged };
 				// t3 is kSAO_CAMERAZ_MIP_LEVEL_10 in the engine, whose first texel is the dynamic depth of field's focus distance. CS computes it
@@ -565,9 +547,8 @@ namespace RenderGraph::Engine::ImageSpace
 					d.Read(1, Owned(chain.dofDown), kLinear);
 					d.inputs[2] = displayDepth;
 					d.inputs[3] = farDepth;
-					if (a_masked) {
+					if (a_masked)
 						d.Read(4, Engine(T::kUNDERWATER_MASK), kLinear);
-					}
 					addForm(a_effect, a_routed, std::move(d), !a_routed);
 				};
 				for (const bool routed : forms) {
@@ -576,28 +557,27 @@ namespace RenderGraph::Engine::ImageSpace
 					for (const auto effect : kMaskedComposites)
 						composite(effect, true, routed);
 				}
-				CopyBack(a_part, group, a_ldr, "dof.copyback");
+				SlotCopy(Slot::kDepthOfField, a_ldr, "dof");
 			}
-			void Radial(std::uint8_t a_part, bool a_ldr)
+			void Radial(bool a_ldr)
 			{
-				Single(a_part, Slot::kRadialBlur, a_ldr, E::ISRadialBlur, "radialblur", kPoint, {}, {}, StepArea::Render);
-				Single(a_part, Slot::kRadialBlur, a_ldr, E::ISRadialBlurMedium, "radialblur.medium", kPoint, {}, {}, StepArea::Render);
-				Single(a_part, Slot::kRadialBlur, a_ldr, E::ISRadialBlurHigh, "radialblur.high", kPoint, {}, {}, StepArea::Render);
-				SlotCopy(a_part, Slot::kRadialBlur, a_ldr, "radialblur");
+				constexpr std::array<std::pair<E::ImageSpaceEffectEnum, const char*>, 3> kForms{ { { E::ISRadialBlur, "radialblur" },
+					{ E::ISRadialBlurMedium, "radialblur.medium" }, { E::ISRadialBlurHigh, "radialblur.high" } } };
+				for (const auto& [effect, name] : kForms)
+					Single(Slot::kRadialBlur, a_ldr, effect, name, kPoint, {}, {}, StepArea::Render);
+				SlotCopy(Slot::kRadialBlur, a_ldr, "radialblur");
 			}
-			void Inner(std::uint8_t a_part, std::uint32_t a_slot, bool a_ldr, E::ImageSpaceEffectEnum a_effect, std::uint32_t a_occurrence, bool a_blended,
+			void Inner(std::uint32_t a_slot, bool a_ldr, E::ImageSpaceEffectEnum a_effect, std::uint32_t a_occurrence, bool a_blended,
 				StepDesc a_desc, bool a_final = false)
 			{
-				const auto variant = Variant::Inner(a_slot, a_occurrence, a_blended);
-				Add(a_part, SlotGroup(a_slot, a_ldr), a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot, a_effect, variant, std::move(a_desc),
-					a_final);
+				AddSlot(a_slot, a_ldr, a_effect, Variant::Inner(a_slot, a_occurrence, a_blended), std::move(a_desc), a_final);
 			}
-			void GetHit(std::uint8_t a_part, bool a_ldr)
+			void GetHit(bool a_ldr)
 			{
 				{
 					StepDesc d{ .name = "gethit.copy", .output = Owned(chain.getHitA) };
 					d.inputs[0] = Image(a_ldr);
-					Inner(a_part, Slot::kGetHit, a_ldr, E::ISCopy, 0, false, std::move(d));
+					Inner(Slot::kGetHit, a_ldr, E::ISCopy, 0, false, std::move(d));
 				}
 				const auto blur = SlotBlurOf(1);
 				const std::array<std::pair<const OwnedTarget*, const OwnedTarget*>, 4> kBlurs{ { { &chain.getHitA, &chain.getHitB }, { &chain.getHitB, &chain.getHitSwap },
@@ -605,37 +585,35 @@ namespace RenderGraph::Engine::ImageSpace
 				for (std::uint32_t k = 0; k < kBlurs.size(); ++k) {
 					StepDesc d{ .name = fmt::format("gethit.blur{}", k), .output = Owned(*kBlurs[k].second) };
 					d.inputs[0] = Owned(*kBlurs[k].first);
-					Inner(a_part, Slot::kGetHit, a_ldr, blur, k, false, std::move(d));
+					Inner(Slot::kGetHit, a_ldr, blur, k, false, std::move(d));
 				}
 				{
 					StepDesc d{ .name = "gethit.doublevision", .output = Scratch(a_ldr), .area = StepArea::Render };
 					d.inputs[0] = Image(a_ldr);
 					d.inputs[1] = Owned(chain.getHitA);
-					Inner(a_part, Slot::kGetHit, a_ldr, E::ISDoubleVision, 0, false, std::move(d), true);
+					Inner(Slot::kGetHit, a_ldr, E::ISDoubleVision, 0, false, std::move(d), true);
 				}
-				SlotCopy(a_part, Slot::kGetHit, a_ldr, "gethit");
+				SlotCopy(Slot::kGetHit, a_ldr, "gethit");
 			}
 			// In place, so the engine's copy of the input before the blend has no pass.
-			void FullBlur(std::uint8_t a_part, bool a_ldr)
+			void FullBlur(bool a_ldr)
 			{
-				{
-					StepDesc d{ .name = "fullblur.down", .output = Owned(chain.fullBlurDown) };
-					d.Read(0, Image(a_ldr), kLinear);
-					Inner(a_part, Slot::kFullScreenBlur, a_ldr, E::ISHDRDownSample4, 0, false, std::move(d));
-				}
+				StepDesc down{ .name = "fullblur.down", .output = Owned(chain.fullBlurDown) };
+				down.Read(0, Image(a_ldr), kLinear);
+				Inner(Slot::kFullScreenBlur, a_ldr, E::ISHDRDownSample4, 0, false, std::move(down));
 				for (std::uint32_t r = 0; r < 7; ++r) {
 					StepDesc h{ .name = fmt::format("fullblur.blur{}.h", r), .output = Owned(chain.fullBlurSwap) };
 					h.inputs[0] = Owned(chain.fullBlurDown);
-					Inner(a_part, Slot::kFullScreenBlur, a_ldr, SlotBlurOf(r), 0, false, std::move(h));
+					Inner(Slot::kFullScreenBlur, a_ldr, SlotBlurOf(r), 0, false, std::move(h));
 					StepDesc v{ .name = fmt::format("fullblur.blur{}.v", r), .output = Owned(chain.fullBlurDown) };
 					v.inputs[0] = Owned(chain.fullBlurSwap);
-					Inner(a_part, Slot::kFullScreenBlur, a_ldr, SlotBlurOf(r), 1, false, std::move(v));
+					Inner(Slot::kFullScreenBlur, a_ldr, SlotBlurOf(r), 1, false, std::move(v));
 				}
 				for (const bool blended : { false, true }) {
 					// Below radius 1 the engine alpha blends (mode 1).
 					StepDesc d{ .name = fmt::format("fullblur.up{}", blended ? ".blend" : ""), .output = Image(a_ldr), .blend = PackBlend(blended ? 1 : 0, 0, 2, 0) };
 					d.Read(0, Owned(chain.fullBlurDown), kLinear);
-					Inner(a_part, Slot::kFullScreenBlur, a_ldr, E::ISHDRDownSample4, 1, blended, std::move(d));
+					Inner(Slot::kFullScreenBlur, a_ldr, E::ISHDRDownSample4, 1, blended, std::move(d));
 				}
 			}
 
