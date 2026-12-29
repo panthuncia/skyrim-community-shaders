@@ -141,11 +141,7 @@ struct NdfNoiseTopology
 
 	bool operator==(const std::array<NdfNoiseInput, 4>& a_inputs) const
 	{
-		for (size_t i = 0; i < inputs.size(); ++i) {
-			if (!(inputs[i] == a_inputs[i]))
-				return false;
-		}
-		return true;
+		return std::equal(inputs.begin(), inputs.end(), a_inputs.begin());
 	}
 };
 
@@ -481,9 +477,6 @@ private:
 		float4 shape;
 	};
 	static_assert(sizeof(Parameters) == 192);
-	/** @brief Hands the weather states to CloudMaps as steps. */
-	void Submit(const MidCloudSettings& settings, TextureManager& textures, const NdfManager& ndf,
-		const std::vector<std::pair<MidCloudWeatherState, float>>& states);
 	std::array<CloudMap2D, 2> maps;
 	CloudTexture output;
 	Util::ChangeKey<SceneBlend, float, float> key;  // weather, heightPower, bands.displacement
@@ -528,9 +521,6 @@ private:
 		float padding = 0.f;
 	};
 	static_assert(sizeof(GenerationParameters) == 96);
-	/** @brief Hands the weather states to CloudMaps as steps, then the mips. */
-	void Submit(const std::vector<CirrusWeatherState>& states, const std::vector<float>& weights, float2 wind, TextureManager& textures,
-		const NdfManager& ndf);
 	std::array<CloudMap2D, 2> texWeather;
 	Util::ChangeKey<SceneBlend, float> generatedKey;  // weather, uv size
 	float2 generatedWind = {};

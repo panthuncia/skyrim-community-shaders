@@ -511,8 +511,6 @@ bool NdfManager::UpdateNdf(const NdfSettings& settings, TextureManager& textures
 		return false;
 	using Input = CloudMaps::Input;
 	CloudMaps::Work work;
-	// The noise regenerations, applied once the cloud maps take the work.
-	std::array<std::optional<NdfNoiseParameters>, 4> regenerated;
 	std::array<CloudTexture, 7> sources;
 	const auto& procedural = settings.procedural;
 	for (uint32_t i = 0; i < 4; ++i) {
@@ -542,7 +540,12 @@ bool NdfManager::UpdateNdf(const NdfSettings& settings, TextureManager& textures
 			noise.Constants(data);
 			work.dispatches.push_back(std::move(noise));
 			work.mips.push_back({ .step = std::format("ndf.noise{}.mips", i), .order = CloudMaps::kNdfOrder + 10 + static_cast<std::int32_t>(i), .map = texture });
-			regenerated[i] = data;
+			++weatherNoiseRevision;
+			if (i == 2u)
+				++noiseRevision;
+			generatedNoise[i] = data;
+			noiseValid[i] = true;
+			generatedValid = false;
 		}
 		sources[i] = noiseTextures[i];
 	}
@@ -608,9 +611,7 @@ bool NdfManager::UpdateNdf(const NdfSettings& settings, TextureManager& textures
 	data.padding = float3{};
 	auto previousData = generatedData;
 	previousData.preview = data.preview;
-	// A regenerated noise input changes the maps.
-	const bool noiseRegenerated = std::ranges::any_of(regenerated, [](const auto& a_noise) { return a_noise.has_value(); });
-	const bool changed = !generatedValid || noiseRegenerated || sources != generatedSources || textureRevision != textures.revision || std::memcmp(&previousData, &data, sizeof(data)) != 0;
+	const bool changed = !generatedValid || sources != generatedSources || textureRevision != textures.revision || std::memcmp(&previousData, &data, sizeof(data)) != 0;
 	if (!changed && generatedData.preview == data.preview)
 		return false;
 	CloudMaps::Dispatch generate{ .step = "ndf.generate",
@@ -624,15 +625,6 @@ bool NdfManager::UpdateNdf(const NdfSettings& settings, TextureManager& textures
 	work.dispatches.push_back(std::move(generate));
 	work.owner = "ndf";
 	CloudMaps::Get().Submit(std::move(work));
-	for (uint32_t i = 0; i < regenerated.size(); ++i) {
-		if (!regenerated[i])
-			continue;
-		++weatherNoiseRevision;
-		if (i == 2u)
-			++noiseRevision;
-		generatedNoise[i] = *regenerated[i];
-		noiseValid[i] = true;
-	}
 	generatedData = data;
 	generatedSources = sources;
 	textureRevision = textures.revision;
@@ -738,6 +730,22 @@ float2 MidCloudSettings::GetAltitudeRange() const
 	return { base - lift, base + span + lift };
 }
 
+/// One weather state's step: the middle and the cirrus generator read the same inputs.
+template <class Constants>
+static void AddWeatherStep(CloudMaps::Work& work, CloudMaps::Program program, std::string step, std::int32_t order, const Constants& data,
+	const std::array<CloudTexture, 4>& noise, ID3D11ShaderResourceView* local, const CloudTexture& previous, const CloudMap2D& target)
+{
+	using Input = CloudMaps::Input;
+	CloudMaps::Dispatch dispatch{ .step = std::move(step),
+		.order = CloudMaps::kWeatherOrder + order,
+		.program = program,
+		.inputs = { Input::Srv(noise[0]), Input::Srv(noise[1]), Input::Srv(noise[2]), Input::Srv(noise[3]), Input::Srv(local), Input::Srv(previous),
+			Input::Uav(target, 0), Input::SamplerOf(CloudMaps::Sampler::WrapLinear), Input::Latch() },
+		.groups = { (target->Desc().Width + 7u) >> 3, (target->Desc().Height + 7u) >> 3, 1 } };
+	dispatch.Constants(data);
+	work.dispatches.push_back(std::move(dispatch));
+}
+
 void MidCloudMapManager::SetupResources()
 {
 	for (auto& map : maps)
@@ -772,36 +780,13 @@ bool MidCloudMapManager::Update(const MidCloudSettings& settings, TextureManager
 	// The last map stays until the textures of the new states were read.
 	if (valid && waiting)
 		return false;
-	Submit(settings, textures, ndf, states);
-	key.Set(settings.weather, settings.heightPower, settings.bands.displacement);
-	textureRevision = textures.revision;
-	noiseRevision = ndf.GetWeatherNoiseRevision();
-	valid = true;
-	return true;
-}
-
-void MidCloudMapManager::Submit(const MidCloudSettings& settings, TextureManager& textures, const NdfManager& ndf,
-	const std::vector<std::pair<MidCloudWeatherState, float>>& states)
-{
-	using Input = CloudMaps::Input;
 	CloudMaps::Work work;
 	const auto& noise = ndf.GetNoiseInputs();
-	const auto count = static_cast<uint32_t>(states.size());
+	CloudTexture previous;
 	// The last state always writes maps[0], so the cloud renderer reads one texture whatever the count.
-	const auto targetOf = [&](uint32_t a_index) { return (count - 1u - a_index) & 1u; };
-	const auto add = [&](std::string a_step, std::int32_t a_order, const Parameters& a_data, ID3D11ShaderResourceView* a_local, uint32_t a_target,
-						 const CloudTexture& a_previous) {
-		CloudMaps::Dispatch step{ .step = std::move(a_step),
-			.order = a_order,
-			.program = CloudMaps::Program::MidCloud,
-			.inputs = { Input::Srv(noise[0]), Input::Srv(noise[1]), Input::Srv(noise[2]), Input::Srv(noise[3]), Input::Srv(a_local), Input::Srv(a_previous),
-				Input::Uav(maps[a_target], 0), Input::SamplerOf(CloudMaps::Sampler::WrapLinear), Input::Latch() },
-			.groups = { 64, 64, 1 } };
-		step.Constants(a_data);
-		work.dispatches.push_back(std::move(step));
-	};
-	for (uint32_t i = 0; i < count; ++i) {
-		const auto& [state, weight] = states[i];
+	uint32_t target = static_cast<uint32_t>(states.size() + 1u) & 1u;
+	std::int32_t index = 0;
+	for (const auto& [state, weight] : states) {
 		auto* local = textures.Query(state.localMap);
 		if (!NdfManager::IsTextureNdf(local, 3))
 			local = nullptr;
@@ -810,7 +795,7 @@ void MidCloudMapManager::Submit(const MidCloudSettings& settings, TextureManager
 			.localWeight = local ? FiniteClamp(state.localWeight, 0.f, 1.f, 0.f) : 0.f,
 			.localBlendMode = std::min(state.localBlendMode, 1u),
 			.weight = std::clamp(weight, 0.f, 1.f),
-			.hasPrevious = i ? 1u : 0u,
+			.hasPrevious = previous ? 1u : 0u,
 			.shape = { FiniteClamp(settings.heightPower, 0.25f, 4.f, 1.f), FiniteClamp(settings.bands.displacement, 0.f, .5f, 0.f), 0.f, 0.f }
 		};
 		for (auto& layer : data.weather) {
@@ -820,75 +805,28 @@ void MidCloudMapManager::Submit(const MidCloudSettings& settings, TextureManager
 			layer.offset.y = FiniteClamp(layer.offset.y, -10000.f, 10000.f, 0.f);
 			SanitizeRange(layer.range, false);
 		}
-		const uint32_t target = targetOf(i);
-		add(std::format("middle.{}.{}", i, target), CloudMaps::kWeatherOrder + static_cast<std::int32_t>(i), data, local, target,
-			i ? maps[target ^ 1u] : nullptr);
+		AddWeatherStep(work, CloudMaps::Program::MidCloud, std::format("middle.{}.{}", index, target), index, data, noise, local, previous, maps[target]);
+		previous = maps[target];
+		target ^= 1u;
+		++index;
 	}
-	// No state: a zero weight with no previous map writes zeros.
-	if (!count)
-		add("middle.empty", CloudMaps::kWeatherOrder, Parameters{ .weight = 0.f, .shape = { 1.f, 0.f, 0.f, 0.f } }, nullptr, 0, nullptr);
+	// A zero weight with no previous map writes zeros.
+	if (!previous)
+		AddWeatherStep(work, CloudMaps::Program::MidCloud, "middle.empty", 0, Parameters{ .weight = 0.f, .shape = { 1.f, 0.f, 0.f, 0.f } }, noise, nullptr, nullptr, maps[0]);
 	work.owner = "middle";
 	CloudMaps::Get().Submit(std::move(work));
 	output = maps[0];
+	key.Set(settings.weather, settings.heightPower, settings.bands.displacement);
+	textureRevision = textures.revision;
+	noiseRevision = ndf.GetWeatherNoiseRevision();
+	valid = true;
+	return true;
 }
 
 void CirrusMapManager::SetupResources()
 {
 	for (auto& texture : texWeather)
 		texture = CreateNdfTexture(kDimension, DXGI_FORMAT_R16G16_FLOAT, "PhysicalSky::CirrusWeather", true);
-}
-
-void CirrusMapManager::Submit(const std::vector<CirrusWeatherState>& states, const std::vector<float>& weights, float2 wind, TextureManager& textures,
-	const NdfManager& ndf)
-{
-	using Input = CloudMaps::Input;
-	CloudMaps::Work work;
-	const auto& noise = ndf.GetNoiseInputs();
-	const auto count = static_cast<uint32_t>(states.size());
-	// The last state always writes texWeather[0], which takes the mips and is the output whatever the count.
-	const auto targetOf = [&](uint32_t a_index) { return (count - 1u - a_index) & 1u; };
-	const auto add = [&](std::string a_step, std::int32_t a_order, const GenerationParameters& a_data, ID3D11ShaderResourceView* a_local, uint32_t a_target,
-						 const CloudTexture& a_previous) {
-		CloudMaps::Dispatch step{ .step = std::move(a_step),
-			.order = a_order,
-			.program = CloudMaps::Program::Cirrus,
-			.inputs = { Input::Srv(noise[0]), Input::Srv(noise[1]), Input::Srv(noise[2]), Input::Srv(noise[3]), Input::Srv(a_local), Input::Srv(a_previous),
-				Input::Uav(texWeather[a_target], 0), Input::SamplerOf(CloudMaps::Sampler::WrapLinear), Input::Latch() },
-			.groups = { (kDimension + 7u) >> 3, (kDimension + 7u) >> 3, 1 } };
-		step.Constants(a_data);
-		work.dispatches.push_back(std::move(step));
-	};
-	for (uint32_t i = 0; i < count; ++i) {
-		const auto& state = states[i];
-		auto* local = textures.Query(state.localMap);
-		if (!NdfManager::IsTextureNdf(local, 3))
-			local = nullptr;
-		GenerationParameters data{
-			.weather = state.layers,
-			.windOffset = wind,
-			.localWeight = local ? FiniteClamp(state.localWeight, 0.f, 1.f, 0.f) : 0.f,
-			.localWindScale = FiniteClamp(state.localWindScale, 0.f, 16.f, 1.f),
-			.localBlendMode = std::min(state.localBlendMode, 1u),
-			.weight = weights[i],
-			.hasPrevious = i ? 1u : 0u
-		};
-		for (auto& layer : data.weather) {
-			layer.noise = std::min(layer.noise, 4u);
-			layer.frequency = FiniteClamp(layer.frequency, 0.f, 64.f, 1.f);
-			layer.offset.x = FiniteClamp(layer.offset.x, -10000.f, 10000.f, 0.f);
-			layer.offset.y = FiniteClamp(layer.offset.y, -10000.f, 10000.f, 0.f);
-			SanitizeRange(layer.range);
-		}
-		const uint32_t target = targetOf(i);
-		add(std::format("cirrus.{}.{}", i, target), CloudMaps::kWeatherOrder + 100 + static_cast<std::int32_t>(i), data, local, target,
-			i ? texWeather[target ^ 1u] : nullptr);
-	}
-	// No state: a zero weight with no previous map writes zeros.
-	if (!count)
-		add("cirrus.empty", CloudMaps::kWeatherOrder + 100, GenerationParameters{ .weight = 0.f }, nullptr, 0, nullptr);
-	work.mips.push_back({ .step = "cirrus.mips", .order = CloudMaps::kWeatherOrder + 190, .map = texWeather[0] });
-	work.owner = "cirrus";
-	CloudMaps::Get().Submit(std::move(work));
 }
 
 CirrusTextureSet CirrusMapManager::GetTextures() const
@@ -940,7 +878,43 @@ bool CirrusMapManager::Update(const CirrusSettings& settings, TextureManager& te
 		generatedValid = false;
 		return hadOutputs;
 	}
-	Submit(states, weights, wind, textures, ndf);
+	CloudMaps::Work work;
+	const auto& noise = ndf.GetNoiseInputs();
+	CloudTexture previous;
+	// The last state always writes texWeather[0], which takes the mips and is the output whatever the count.
+	uint32_t target = static_cast<uint32_t>(states.size() + 1u) & 1u;
+	for (size_t i = 0; i < states.size(); ++i) {
+		const auto& state = states[i];
+		auto* local = textures.Query(state.localMap);
+		if (!NdfManager::IsTextureNdf(local, 3))
+			local = nullptr;
+		GenerationParameters data{
+			.weather = state.layers,
+			.windOffset = wind,
+			.localWeight = local ? FiniteClamp(state.localWeight, 0.f, 1.f, 0.f) : 0.f,
+			.localWindScale = FiniteClamp(state.localWindScale, 0.f, 16.f, 1.f),
+			.localBlendMode = std::min(state.localBlendMode, 1u),
+			.weight = weights[i],
+			.hasPrevious = previous ? 1u : 0u
+		};
+		for (auto& layer : data.weather) {
+			layer.noise = std::min(layer.noise, 4u);
+			layer.frequency = FiniteClamp(layer.frequency, 0.f, 64.f, 1.f);
+			layer.offset.x = FiniteClamp(layer.offset.x, -10000.f, 10000.f, 0.f);
+			layer.offset.y = FiniteClamp(layer.offset.y, -10000.f, 10000.f, 0.f);
+			SanitizeRange(layer.range);
+		}
+		AddWeatherStep(work, CloudMaps::Program::Cirrus, std::format("cirrus.{}.{}", i, target), 100 + static_cast<std::int32_t>(i), data, noise, local, previous,
+			texWeather[target]);
+		previous = texWeather[target];
+		target ^= 1u;
+	}
+	// A zero weight with no previous map writes zeros.
+	if (!previous)
+		AddWeatherStep(work, CloudMaps::Program::Cirrus, "cirrus.empty", 100, GenerationParameters{ .weight = 0.f }, noise, nullptr, nullptr, texWeather[0]);
+	work.mips.push_back({ .step = "cirrus.mips", .order = CloudMaps::kWeatherOrder + 190, .map = texWeather[0] });
+	work.owner = "cirrus";
+	CloudMaps::Get().Submit(std::move(work));
 	outputs = { texWeather[0], patterns };
 	generatedKey.Set(settings.weather, uvSize);
 	generatedWind = wind;
