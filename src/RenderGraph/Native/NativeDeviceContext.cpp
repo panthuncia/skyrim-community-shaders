@@ -1728,11 +1728,10 @@ namespace RenderGraph::Engine::Native
 			desc.texture.sampleCount = 1;
 			if (org::memory::CreateCommittedResource(Rhi(), desc, record->resource) != rhi::Result::Ok || !record->resource)
 				return nullptr;
-			const rhi::TextureSubresourceRange all{ 0, shape.mips, 0, shape.layers, 0, 1 };
 			const auto handle = record->resource->GetHandle();
 			NativeResource* const used[] = { record.get() };
 			const auto initialize = [&](rhi::CommandList& a_list, const Immediate::Descriptors&) {
-				RecordInitialize(a_list, handle, all, {}, {}, rhi::ResourceLayout::Common, rhi::ResourceAccessType::Common);
+				RecordInitialize(a_list, handle, { .all = { 0, shape.mips, 0, shape.layers, 0, 1 } }, rhi::ResourceLayout::Common, rhi::ResourceAccessType::Common);
 			};
 			return immediate.RunUntracked("mip scratch " + a_image.name, initialize, {}, used) ? record : nullptr;
 		}

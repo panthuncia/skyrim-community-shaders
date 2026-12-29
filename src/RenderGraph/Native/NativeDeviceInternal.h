@@ -617,19 +617,18 @@ namespace RenderGraph::Engine::Native
 			/** @brief Exempt textures rest in shader-read, tracked ones are ORG textures once the graph is up, others are BasicRHI images in Common. */
 			HRESULT MakeTexture(const TextureRequest& a_request, std::shared_ptr<NativeResource>& a_out);
 
-			/** @brief Makes a tracked texture as a persistent PixelBuffer. False when ORG can't make it as asked; the caller falls back to BasicRHI. */
-			bool MakeGraphOwned(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format, rhi::Format a_viewFormat, const rhi::FormatSupport& a_support,
-				bool a_typelessDepth, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth, std::shared_ptr<NativeResource>& a_out);
+			/** @brief Makes a tracked texture as a persistent PixelBuffer. Null when ORG can't make it as asked; the caller falls back to BasicRHI. */
+			std::shared_ptr<NativeResource> MakeGraphOwned(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format, rhi::Format a_viewFormat,
+				const rhi::FormatSupport& a_support, bool a_typelessDepth);
 
-			/** @brief Finishes MakeGraphOwned once the PixelBuffer has memory. */
-			bool FinishGraphOwned(const std::shared_ptr<NativeResource>& a_record, const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format,
-				rhi::Format a_viewFormat, const rhi::FormatSupport& a_support, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth);
+			/** @brief A DYNAMIC texture's upload side. Nothing for the others. */
+			HRESULT MakeUploadSide(NativeResource& a_record, const TextureRequest& a_request);
 
-			/** @brief Fills the description that importers read. a_resting is the layout the image rests in. */
+			/** @brief Fills the shape and the description that importers read. a_resting is the layout the image rests in. */
 			static bool FillImage(NativeResource& a_record, const rhi::Resource& a_resource, const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format,
-				const rhi::FormatSupport& a_support, uint32_t mips, uint32_t layers, uint32_t depth, VkImageLayout a_resting);
+				const rhi::FormatSupport& a_support, VkImageLayout a_resting);
 
-			static Shape ShapeOf(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth);
+			static Shape ShapeOf(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format);
 
 			/** @brief A STAGING texture or DYNAMIC upload side, as a buffer with 512-byte subresource offsets and 256-byte rows. */
 			HRESULT MakeStaging(const TextureRequest& a_request, bool a_upload, std::shared_ptr<NativeResource>& a_out);
@@ -660,29 +659,27 @@ namespace RenderGraph::Engine::Native
 			/** @brief An upload buffer for one operation. */
 			std::shared_ptr<NativeResource> MakeUpload(uint64_t a_size);
 
-			/** @brief One subresource of the initial data, in D3D11's mip-then-slice order. */
-			struct InitialCopy
+			struct InitialData
 			{
-				uint32_t mip, slice;
-				rhi::CopyableFootprint footprint;
+				rhi::TextureSubresourceRange all;
+				std::shared_ptr<rhi::ResourcePtr> upload;               // null without data
+				std::vector<rhi::BufferTextureCopyFootprint> copies{};  // one per subresource, in D3D11's mip-then-slice order
 			};
 
-			/** @brief a_upload stays null without data. False when the data cannot be staged. */
-			bool StageInitialData(rhi::ResourceHandle a_texture, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers,
-				uint32_t a_depth, std::shared_ptr<rhi::ResourcePtr>& a_upload, std::vector<InitialCopy>& a_copies, rhi::TextureSubresourceRange& a_all);
+			/** @brief Nothing when the data cannot be staged. */
+			std::optional<InitialData> StageInitialData(rhi::ResourceHandle a_texture, const Shape& a_shape, const D3D11_SUBRESOURCE_DATA* a_data);
 
-			static void RecordInitialize(rhi::CommandList& a_list, rhi::ResourceHandle a_texture, const rhi::TextureSubresourceRange& a_all,
-				const rhi::ResourcePtr& a_upload, const std::vector<InitialCopy>& a_copies, rhi::ResourceLayout a_layout, rhi::ResourceAccessType a_access);
+			static void RecordInitialize(rhi::CommandList& a_list, rhi::ResourceHandle a_texture, const InitialData& a_data, rhi::ResourceLayout a_layout,
+				rhi::ResourceAccessType a_access);
 
 			/** @brief Writes the initial data and moves the image into Common, where the graphs and the context expect it. Sets readyValue. */
-			bool Initialize(NativeResource& a_record, const rhi::Resource& a_texture, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips,
-				uint32_t a_layers, uint32_t a_depth);
+			bool Initialize(NativeResource& a_record, const rhi::Resource& a_texture, const TextureRequest& a_request);
 
 			/**
 			 * @brief A tracked texture's first contents. The render thread's data go through the graphs' upload service, ahead of the next
 			 * work that can use the texture. Other threads copy at once. Without data the texture is zeroed.
 			 */
-			bool InitializeTracked(NativeResource& a_record, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth);
+			bool InitializeTracked(NativeResource& a_record, const TextureRequest& a_request);
 
 			/** @brief A larger subresource is copied in bands of rows. */
 			static constexpr uint64_t kZeroBytes = uint64_t{ 4 } << 20;
@@ -696,14 +693,13 @@ namespace RenderGraph::Engine::Native
 			void NoteZeroed(const ZeroWork& a_work);
 
 			/** @brief Through the graphs' upload service. False when it cannot take them. */
-			bool UploadTracked(NativeResource& a_record, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth);
+			bool UploadTracked(NativeResource& a_record, const TextureRequest& a_request);
 
 			/** @brief In a submission of its own, so work the calling thread makes next follows it. */
-			bool CopyTracked(NativeResource& a_record, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth);
+			bool CopyTracked(NativeResource& a_record, const TextureRequest& a_request);
 
 			/** @brief Returns the Creations value it is ready at, or 0. ImmutableTextureOf waits for it before a graph gets the texture. */
-			uint64_t InitializeShaderRead(NativeResource& a_record, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers,
-				uint32_t a_depth);
+			uint64_t InitializeShaderRead(NativeResource& a_record, const TextureRequest& a_request);
 
 			/** @brief Device-local without CPU access or contents, else in upload memory. */
 			HRESULT MakeBuffer(const D3D11_BUFFER_DESC& a_desc, const D3D11_SUBRESOURCE_DATA* a_data, std::shared_ptr<NativeResource>& a_out);

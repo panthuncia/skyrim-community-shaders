@@ -104,7 +104,6 @@ namespace RenderGraph::Engine::Native
 		struct Wrapped
 		{
 			TextureRequest request;
-			rhi::Format format = rhi::Format::Unknown;
 			std::shared_ptr<NativeResource> record;
 		};
 
@@ -121,14 +120,13 @@ namespace RenderGraph::Engine::Native
 			const auto& request = wrapped.request;
 			NoteRequest(*wrapped.record, request);
 			const DXGI_FORMAT dxgiFormat = ResolveTypeless(request.format, request.bindFlags);
-			wrapped.format = rhi::helpers::ToRHI(dxgiFormat);
+			const rhi::Format format = rhi::helpers::ToRHI(dxgiFormat);
 			rhi::FormatSupport support{};
-			if (g_device->Rhi().QueryFormatSupport(wrapped.format, support) != rhi::Result::Ok) {
+			if (g_device->Rhi().QueryFormatSupport(format, support) != rhi::Result::Ok) {
 				LogOnce(loggedFormat[a_graph], request.name, fmt::format("BasicRHI does not know the format of {} to wrap", what));
 				return std::nullopt;
 			}
-			if (!NativeState::FillImage(*wrapped.record, a_image, request, dxgiFormat, wrapped.format, support, request.mips, request.Slices(), request.Depth(),
-					VK_IMAGE_LAYOUT_GENERAL)) {
+			if (!NativeState::FillImage(*wrapped.record, a_image, request, dxgiFormat, format, support, VK_IMAGE_LAYOUT_GENERAL)) {
 				LogOnce(loggedDescribe[a_graph], request.name, fmt::format("BasicRHI did not describe {} to wrap", what));
 				return std::nullopt;
 			}
@@ -477,9 +475,9 @@ namespace RenderGraph::Engine::Native
 		const auto wrapped = DescribeWrapped(a_image, a_wrap, a_data, a_name, false);
 		if (!wrapped)
 			return nullptr;
-		const auto& [request, format, record] = *wrapped;
+		const auto& [request, record] = *wrapped;
 		// Zeroed without data, as D3D11 does. A deferred wrap leaves it to the graph.
-		if (!deferred && !g_device->Initialize(*record, a_image, request, format, request.mips, request.Slices(), request.Depth())) {
+		if (!deferred && !g_device->Initialize(*record, a_image, request)) {
 			static std::atomic<bool> loggedInitialize = false;
 			LogOnce(loggedInitialize, request.name, "the image to wrap could not be moved into GENERAL or given its contents");
 			return nullptr;
@@ -521,7 +519,7 @@ namespace RenderGraph::Engine::Native
 		const auto wrapped = DescribeWrapped(a_texture->GetAPIResource(), a_wrap, nullptr, a_name, true);
 		if (!wrapped)
 			return nullptr;
-		const auto& [request, format, record] = *wrapped;
+		const auto& [request, record] = *wrapped;
 		static std::atomic<bool> loggedImport = false, loggedInitialize = false;
 		// For work outside the ledgers, which name their own handle.
 		record->resource = ::RenderGraph::ImportRawImage(g_device->Rhi(), record->image, request.name.c_str());
@@ -535,7 +533,7 @@ namespace RenderGraph::Engine::Native
 		if (!deferred) {
 			// Registered so the first contents go through the ledger. The caller registers it again with its slot.
 			NoteOwnedImage(*record);
-			if (!g_device->InitializeTracked(*record, request, format, request.mips, request.Slices(), request.Depth())) {
+			if (!g_device->InitializeTracked(*record, request)) {
 				LogOnce(loggedInitialize, request.name, "the ORG texture's first layout could not be written");
 				return nullptr;
 			}
