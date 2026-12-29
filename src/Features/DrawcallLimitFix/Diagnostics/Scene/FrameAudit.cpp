@@ -1,5 +1,3 @@
-// The frame audit: what the frame draws with, checked for values no engine transform has, and the object slots by name.
-// Diagnostics only, for captures.
 #include "FrameAudit.h"
 
 #include "EnginePorts/Textures/GpuTextures.h"
@@ -23,7 +21,7 @@ namespace DCLF::Diagnostics
 {
 	namespace
 	{
-		// What a 3x4 row-major transform can be wrong with. Engine transforms are a rotation, a uniform scale and a translation.
+		// A 3x4 row-major transform. The engine's are a rotation, a uniform scale and a translation.
 		enum class Shape : std::uint8_t
 		{
 			Fine,
@@ -75,12 +73,12 @@ namespace DCLF::Diagnostics
 			return Shape::Fine;
 		}
 
-		/** @brief A slot by its owner, from the mirror's chain facts (CS's copy, no engine read). */
+		/** @brief From the mirror's chain facts, which are CS's copy. */
 		std::string Who(const Scene::FrameView::Tables& a_tables, std::uint32_t a_slot)
 		{
 			ScenePublish::ChainFacts facts;
 			const auto state = ScenePublish::ChainFactsOf(a_tables.objectGeometry[a_slot], facts);
-			// The flags and set phases say whether and where it draws (no set phase and no kObjectMember: not drawn this frame).
+			// With no set phase and no kObjectMember it is not drawn this frame.
 			const std::string drawn = fmt::format("flags {:#x}, set {:#x}", a_tables.objects[a_slot].flags,
 				a_slot < a_tables.setPhases.size() ? a_tables.setPhases[a_slot] : 0u);
 			if (state == ScenePublish::ChainState::Unknown || !facts.ownerID)
@@ -89,7 +87,6 @@ namespace DCLF::Diagnostics
 				state == ScenePublish::ChainState::OutOfWorld ? ", out of the world" : "", drawn);
 		}
 
-		/** @brief Counts by shape, with the first few named. */
 		struct ShapeTally
 		{
 			std::array<std::uint32_t, static_cast<std::size_t>(Shape::Count)> counts{};
@@ -130,7 +127,6 @@ namespace DCLF::Diagnostics
 		};
 		std::string text = fmt::format("DCLF drawn values audit, scene frame {}, {} object slots\n", Scene::FrameView::Get().SceneStep(), slots);
 
-		// Placement rows: the world each object draws at, and its previous world (motion vectors).
 		ShapeTally world, previous;
 		std::uint32_t hidden = 0, badBound = 0, brokenInSet = 0;
 		if (rows) {
@@ -153,7 +149,6 @@ namespace DCLF::Diagnostics
 		} else
 			text += "\n[placement rows] not ready this frame\n";
 
-		// Palettes: each skin's bones (current and previous half), the spread from its bound, and the blocks' layout.
 		if (palettes) {
 			const auto& materials = tables.materials;
 			ShapeTally bones, previousBones;
@@ -227,7 +222,6 @@ namespace DCLF::Diagnostics
 		} else
 			text += "\n[palettes] not ready this frame\n";
 
-		// Materials: what each drawn object's material binds against its imports. CS's records only: the engine's texture set is not read.
 		{
 			const auto& lookups = Scene::FrameView::Get().GetLookups();
 			std::uint32_t checked = 0, otherKey = 0, textures = 0, unresolved = 0, nothing = 0, nullBound = 0, indexDiffers = 0, superseded = 0, staleWindow = 0, named = 0;

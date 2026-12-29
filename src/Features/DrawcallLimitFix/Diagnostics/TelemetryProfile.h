@@ -8,10 +8,10 @@
 namespace DCLF::Diagnostics
 {
 	/**
-	 * @brief Ends the running phase, writes its files, and starts a phase named a_label. "off" starts none. The new phase writes its files
-	 * to a_directory, or to <log directory>/dclf-telemetry when it is empty. Present's thread.
+	 * @brief Ends the running phase, writes its files, and starts one named a_label, or none for "off". The default directory is
+	 * <log directory>/dclf-telemetry. Present's thread.
 	 */
 	void TelemetryPhase(std::string_view a_label, const std::filesystem::path& a_directory = {});
-	/** @brief One Present to the next is one telemetry frame. Does nothing without a running phase. Present's thread. */
+	/** @brief At each Present. */
 	void TelemetryFrame();
 }

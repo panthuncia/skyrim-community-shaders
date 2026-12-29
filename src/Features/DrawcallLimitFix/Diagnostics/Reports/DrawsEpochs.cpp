@@ -6,8 +6,6 @@
 
 #include <fmt/ranges.h>
 
-// View epoch report lines. The shared epochs' point, the accumulated visibility and the shadow capability.
-
 namespace SceneRenderer
 {
 	std::string IndirectDraws::SharedEpochReport()
@@ -22,7 +20,6 @@ namespace SceneRenderer
 		}
 		if (!due)
 			return {};
-		// The forward and refraction lines, then the forward epoch's features' lines.
 		std::string text;
 		Extensions::ReportTextAt(Api::ReportPoint::AsyncWorkForward, text);
 		return text;
@@ -45,7 +42,6 @@ namespace SceneRenderer
 			return {};
 		auto& r = *impl->scene->visibilityReadback;
 		const auto take = [](std::atomic<std::uint64_t>& a_counter) { return a_counter.exchange(0, std::memory_order_relaxed); };
-		// The writes, on the normal path.
 		std::string text = fmt::format(
 			"[DCLF] accumulated writes: {} write lists made at Main::Update's entry ({} full), {} set, {} cleared, {} already so, "
 			"{} clears held by a camera cut ({} cuts, {} roots set by them), {} of a released publication (oldest list {} frames); {:.1f} us on the main thread; "

@@ -8,8 +8,6 @@
 #include <cmath>
 #include <iterator>
 
-// The pictures: the check for a straight edge at an earlier render size, and the image files.
-
 namespace DCLF::Screen
 {
 	namespace
@@ -23,7 +21,7 @@ namespace DCLF::Screen
 			return (half & 0x7C00) == 0x7C00 ? 0.0f : DirectX::PackedVector::XMConvertHalfToFloat(half);
 		}
 
-		/** @brief The value a_share of the way up a_values, which it reorders. */
+		/** @brief Reorders a_values. */
 		float Quantile(std::vector<float>& a_values, double a_share)
 		{
 			if (a_values.empty())
@@ -107,7 +105,7 @@ namespace DCLF::Screen
 		if (!a_display)
 			return edges;
 		std::vector<Edge> wanted;
-		// Outside the present size a texture holds old frames, which end at old sizes by right.
+		// Outside the present size a texture rightly holds old frames, which end at old sizes.
 		for (const auto size : a_earlier)
 			if (size.width < a_render.width && size.height < a_render.height)
 				wanted.push_back({ .size = size });

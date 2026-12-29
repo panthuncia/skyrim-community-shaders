@@ -17,15 +17,13 @@
 #include <ranges>
 #include <sstream>
 
-// The coordinator's report lines, composed in its scene pass. With CS_DCLF_STATS they include the walk's statistics and observer lines.
-
 namespace DCLF::Reports
 {
 	namespace
 	{
 		using V = Diagnostics::SceneView;
 
-		/** @brief Each table family's kept count and how many publications replayed marked rows instead of copying whole. */
+		/** @brief A replayed publication wrote the marked rows alone instead of copying whole. */
 		std::string FamiliesKept(const std::array<std::uint64_t, Extensions::kTableFamilySlots>& a_kept)
 		{
 			std::string line;
@@ -35,7 +33,6 @@ namespace DCLF::Reports
 			return line;
 		}
 
-		/** @brief The counts by why an object waits to join the set. */
 		std::string ReasonsText(const std::array<std::uint64_t, SceneRenderer::kSetWaitReasons>& a_counts)
 		{
 			std::string text;
@@ -55,7 +52,6 @@ namespace DCLF::Reports
 				"light-path entries written in full at the merge {}; join rounds {} ({} on the pool), joins {}",
 				::RenderGraph::Frame::SharedExecutor().Workers(), f.rounds, f.parallelRounds, f.entries, f.parallelEntries, f.chunks, f.lightMissed, f.joinRounds,
 				f.joinParallelRounds, f.joinEntries);
-			// AddSubtrees' prepares and merges, and their times in modes 1 and 2.
 			line += fmt::format("; subtree rounds {} ({} on the pool), roots {} ({} on the pool), geometries {}, prepare {:.2f} ms, merge {:.2f} ms", f.subtreeRounds,
 				f.subtreeParallelRounds, f.subtreeRoots, f.subtreeParallelRoots, f.subtreeGeometries, f.subtreePrepareMs, f.subtreeMergeMs);
 			f = {};
@@ -64,7 +60,6 @@ namespace DCLF::Reports
 
 		std::string ParallelForLine()
 		{
-			// The executor's counts are cumulative, so report differences since the last report.
 			static std::unordered_map<std::string, ::RenderGraph::Frame::Executor::ParallelForStatistics> last;
 			// A flush ends a window early, so the renders since the last report divide the time.
 			static std::uint64_t lastRender = 0;
@@ -172,7 +167,6 @@ namespace DCLF::Reports
 			auto& delta = V::delta(s);
 			auto& reportedChangeCounts = V::reportedChangeCounts(s);
 			std::string text;
-			// Change log notes per frame by cause, and its completeness check.
 			if (const double n = delta.walks) {
 				std::uint64_t total = 0;
 				std::string causes;
@@ -203,7 +197,7 @@ namespace DCLF::Reports
 					"let go unused, {} held; {} records made by the scene work, {} uncovered, {} joined with none{}\n",
 					ms.captured, ms.replaced, ms.stale, ms.aged, V::materialSnapshots(s).size(), ms.made, ms.uncovered, ms.missing, ms.uncovered ? " <- MATERIAL PORT" : "");
 				if (ms.fieldsMoved) {
-					// The most-moved words as offset and count. The reference count at +0x8 is set aside.
+					// The most-moved words, without the reference count at +0x8.
 					std::vector<std::pair<std::uint32_t, std::uint32_t>> words;
 					for (std::uint32_t w = 0; w < ms.wordMoved.size(); ++w)
 						if (ms.wordMoved[w] && w != 2)
@@ -240,7 +234,6 @@ namespace DCLF::Reports
 			}
 			if (auto& sb = V::sharedBindings(s); sb.stats.fixedPublished || sb.stats.projectedCaptures || sb.stats.shadowAdded || sb.stats.shadowRemoved ||
 												 sb.stats.writtenShared || sb.stats.writtenMasks || sb.stats.writtenShadow || !sb.inFlight.empty()) {
-				// What is still waiting, by kind per view in flight, and the projected textures and masks waiting, by entry.
 				std::array<std::size_t, SharedBindings::kKinds> waitingByKind{};
 				for (const auto& waitingView : sb.inFlight)
 					for (std::uint32_t kind = 0; kind < SharedBindings::kKinds; ++kind)
@@ -274,7 +267,6 @@ namespace DCLF::Reports
 					"{} tracked geometries' properties held anew, {} with no pin; {} record pins{}{}\n",
 					r.pins, r.pinned, r.refused, r.properties, r.propertiesRefused, r.recordPins,
 					r.propertiesRefused ? " <- UNPINNED PROPERTY; first: " : "", r.firstPropertyRefused);
-				// The fade nodes the tree and fade-root owners are copied from.
 				if (r.fadeNodes || r.fadeNodesRefused || r.fadeRootsUnowned)
 					text += fmt::format(
 						"[DCLF] fade node references: {} held anew from pins, {} with no pin ({} copied from a root owner, {} off the geometry's "
@@ -300,7 +292,6 @@ namespace DCLF::Reports
 					"world left to their world attach; materials not read: {} freed{}, {} with count zero\n",
 					c.attaches, c.records, static_cast<double>(c.ns) / 1000.0, c.mainThread, static_cast<double>(c.mainThreadNs) / 1000.0, c.outOfWorld, c.materialsFreed,
 					c.materialsFreed ? " <- FREED MATERIAL" : "", c.materialsUncounted);
-			// The coordinator's half of the frame capture line.
 			if (auto &subtreesUnmirrored = V::subtreesUnmirrored(s), &geometriesUnmirrored = V::geometriesUnmirrored(s), &categoryChildrenMissing = V::categoryChildrenMissing(s);
 				subtreesUnmirrored || geometriesUnmirrored || categoryChildrenMissing) {
 				text += fmt::format(
@@ -311,7 +302,6 @@ namespace DCLF::Reports
 			}
 			if (auto& t = delta; t.walks) {
 				const double n = t.walks;
-				// Catch-ups are the game half's.
 				t.switchCatchUps = Scene::Channels::Get().catchUps.exchange(0, std::memory_order_relaxed);
 				const double catchUpUs = static_cast<double>(Scene::Channels::Get().catchUpNs.exchange(0, std::memory_order_relaxed)) / 1000.0 / n;
 				text += fmt::format(
@@ -333,7 +323,6 @@ namespace DCLF::Reports
 
 		void Coordinator(Scene::Coordinator& s, std::uint32_t a_sceneFrame)
 		{
-			// The coordinator's own lines, composed from its own state as its frame crosses the report window.
 			// A frame in these lines means a walk.
 			auto& ps = V::pumpStats(s);
 			auto& stats = V::stats(s);
@@ -347,8 +336,7 @@ namespace DCLF::Reports
 					ps.passes, span, span ? double(ps.passes) / double(span) : 0.0, ps.maxPassesInFrame, span > ps.framesWithPass ? span - ps.framesWithPass : 0u,
 					ps.passes - ps.eventsOnly, ps.perFrameWalks, ps.eventWalks, ps.eventsOnly, ps.loading, Spread(ps.passMs),
 					Percentiles(ps.passEvents), ps.published, ps.unchanged, Percentiles(ps.publishMs), Percentiles(ps.publishFrames));
-				// Passes woken by each source and how many changed nothing. A pass counts under every source it took.
-				// "none" means a burst's continuation.
+				// A pass counts under every source it took. "none" is a burst's continuation.
 				std::string bySource;
 				for (std::size_t source = 0; source <= static_cast<std::size_t>(SceneWake::Count); ++source)
 					if (ps.bySource[source])
@@ -364,16 +352,12 @@ namespace DCLF::Reports
 					deferred.empty() ? "-" : deferred);
 				if (const auto fanout = FanoutLine(s); !fanout.empty())
 					logger::info("{}", fanout);
-				// The attach burst's mirror prepares, subtree geometries and category index.
 				if (const auto attach = V::attachLine(s); !attach.empty())
 					logger::info("{}", attach);
-				// How long ParallelFor callers waited for chunks a helper had claimed.
 				if (const auto parallel = ParallelForLine(); !parallel.empty())
 					logger::info("{}", parallel);
-				// Engine releases on DCLF's threads. Any is a defect.
 				if (const auto releases = ReleaseGuardLine(); !releases.empty())
 					logger::info("{}", releases);
-				// Stale engine pointers the lifetime accessors refused.
 				if (const auto lifetimes = LifetimeLine(); !lifetimes.empty())
 					logger::info("{}", lifetimes);
 				V::componentsReportLines(s, Api::ReportPoint::SceneCoordinatorGates, a_sceneFrame);
@@ -382,7 +366,6 @@ namespace DCLF::Reports
 			const double fullPasses = std::max<double>(1.0, static_cast<double>(wholePasses));
 			const double fullMs = ps.fullMs, fullMaxMs = ps.fullMaxMs;
 			ps = {};
-			// The set, and the claims its passes took back.
 			{
 				const auto set = s.TakeSetStats();
 				const double commits = std::max<double>(static_cast<double>(set.commits), 1.0);
@@ -392,14 +375,13 @@ namespace DCLF::Reports
 					set.members / commits, set.waiting / commits, set.partial / commits, set.commits, set.joined, set.left, set.evaluated, set.readinessEvents, set.waitingRequeued, set.fitRequeued, set.resyncs, set.rebinding,
 					set.publications, ReasonsText(set.waitingBy), set.firstWaiting.empty() ? "" : "; first: ", set.firstWaiting, set.patchedMember, set.patchedMember ? " <- SET PATCHED" : "", set.leftAfterCommit);
 				V::componentsReportLines(s, Api::ReportPoint::SceneCoordinatorSet, a_sceneFrame);
-				// Why members left, once each, by their commit's verdict.
 				using Leave = Scene::Coordinator::LeaveCause;
 				logger::info(
 					"[DCLF] set leaves by cause: {} left; scene not built {}, no phase to take part in (freed, ineligible, phases off) {}, not bound (the joins "
 					"dropped its membership) {}, waiting {} ({}), its layer partner or a phase of the whole object {}",
 					set.left, set.LeftBy(Leave::NotBuilt), set.LeftBy(Leave::NoPhase), set.LeftBy(Leave::NotBound), set.LeftBy(Leave::Waiting), ReasonsText(set.leftWaiting),
 					set.LeftBy(Leave::Other));
-				// A claim the publication cannot draw is a defect. Claims are never taken back from a publication.
+				// Claims are never taken back from a publication, so one it cannot draw is a defect.
 				if (const auto [undrawn, first] = s.TakeUndrawnClaims(); undrawn)
 					logger::warn("[DCLF] claims published that their records do not draw: {} (first: {}) <- UNDRAWN CLAIM", undrawn, first);
 			}
@@ -418,7 +400,7 @@ namespace DCLF::Reports
 			for (std::size_t i = 1; i < stats.ineligible.size(); ++i)
 				if (stats.ineligible[i])
 					ineligibleText += fmt::format(" {}={}", kIneligibleNames[i], stats.ineligible[i]);
-			// The geometry types DCLF does not draw, by type byte: 5 BSMeshLODTriShape, 6 BSLODMultiIndexTriShape, 9-13 the others.
+			// By type byte: 5 BSMeshLODTriShape, 6 BSLODMultiIndexTriShape, 9-13 the others.
 			std::string byType;
 			for (std::size_t t = 0; t < stats.notTriShapeByType.size(); ++t)
 				if (stats.notTriShapeByType[t])
@@ -427,7 +409,6 @@ namespace DCLF::Reports
 				ineligibleText += fmt::format(" (not a tri-shape by type: {})", byType);
 			if (const auto& u = stats.unstableCauses; u[0] || u[1] || u[2])
 				ineligibleText += fmt::format(" (unstable: {} mappable, {} refused, {} no source)", u[0], u[1], u[2]);
-			// The per-part breakdown is measured only under CS_DCLF_PROFILE=1.
 			std::string partText;
 			if (Diagnostics::Observe().profile) {
 				for (std::size_t i = 0; i < stats.partMs.size(); ++i)
@@ -559,7 +540,7 @@ namespace DCLF::Reports
 
 	void ScenePassEnd(Scene::Coordinator& a_store, std::uint32_t a_sceneFrame)
 	{
-		// When its frame crossed the window. Passes run one at a time, so the clock needs no lock.
+		// Passes run one at a time, so the clock needs no lock.
 		static Crossing crossing;
 		if (crossing.Due(a_sceneFrame))
 			Coordinator(a_store, a_sceneFrame);

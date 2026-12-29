@@ -8,8 +8,6 @@
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 
-// The engine area's report lines.
-
 namespace DCLF::Reports
 {
 	std::string ReleaseGuardLine()
@@ -31,8 +29,7 @@ namespace DCLF::Reports
 		if (!check && !c.offChainFadeNodes && !c.unreadableSkins)
 			return {};
 		const auto freed = [&](std::uint64_t a_freed) { return check ? fmt::format(" ({} named freed objects)", a_freed) : std::string(); };
-		// A freed object refused is a read the accessors stopped, normal for a frame or two after the engine releases a 3D. One refused for
-		// 10 s or more means DCLF keeps the stale object.
+		// Refusing a freed object is normal for a frame or two after the engine releases a 3D. After 10 s DCLF is keeping the stale object.
 		const char* verdict = c.persistent                     ? " <- STALE ENGINE POINTERS KEPT (refused 10 s or more); first: " :
 		                      c.freedFadeNodes || c.freedSkins ? " <- freed objects refused, not read; first: " :
 		                                                         " <- OK";

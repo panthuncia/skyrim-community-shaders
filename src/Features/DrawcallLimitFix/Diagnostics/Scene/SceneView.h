@@ -6,10 +6,7 @@
 
 namespace DCLF::Diagnostics
 {
-	/**
-	 * @brief Read access to Coordinator's private state for the scene observers and reports. Const for observers.
-	 * The only write is reports taking and resetting their counters.
-	 */
+	/** @brief The private state that observers and reports may see. Reports take and reset their counters, and nothing else is written. */
 	struct SceneView
 	{
 		using Store = Scene::Coordinator;
@@ -22,7 +19,6 @@ namespace DCLF::Diagnostics
 		static auto& mirror(Store& s) { return s.mirror; }
 		static std::uint32_t sceneFrame(const Store& s) { return s.sceneFrame; }
 
-		// The render thread's FrameView.
 		using Frame = Scene::FrameView;
 		static auto& geometryStats() { return Frame::Get().geometryStats; }
 		static auto& pipelinesPosted() { return Frame::Get().pipelinesPosted; }
@@ -35,7 +31,6 @@ namespace DCLF::Diagnostics
 		static auto& categoryMirrorRecords() { return Frame::Get().categoryMirrorRecords; }
 		static const auto& categoryCapturesHeld() { return Frame::Get().categoryCapturesHeld; }
 
-		// Report counters, taken by the reports.
 		static auto& pumpStats(Store& s) { return s.pumpStats; }
 		static auto& stats(Store& s) { return s.stats; }
 		static auto& residentStats(Store& s) { return s.residentStats; }
@@ -72,7 +67,6 @@ namespace DCLF::Diagnostics
 		static const auto& mirrorGeometries(const SceneMirror& m) { return m.geometries; }
 		static const auto& mirrorProperties(const SceneMirror& m) { return m.properties; }
 		static const auto& mirrorAlphas(const SceneMirror& m) { return m.alphas; }
-		/** @brief Whether the mirror holds a node, property or alpha record of a_key. */
 		static bool mirrorHolds(const SceneMirror& m, const void* a_key) { return m.nodes.contains(a_key) || m.properties.contains(a_key) || m.alphas.contains(a_key); }
 		static auto& mirrorApplied(SceneMirror& m) { return m.applied; }
 		static auto& mirrorDetached(SceneMirror& m) { return m.detached; }

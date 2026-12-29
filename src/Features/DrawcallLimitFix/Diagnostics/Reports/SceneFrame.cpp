@@ -12,15 +12,12 @@
 
 #include <sstream>
 
-// The render thread's scene lines, and the game half's lines at the gate releases' point.
-
 namespace DCLF::Reports
 {
 	using V = Diagnostics::SceneView;
 
 	std::string SceneFrameLines()
 	{
-		// Only what the render thread keeps. Nothing of the coordinator's.
 		std::string text;
 		if (auto& g = V::geometryStats(); g.frames) {
 			text += fmt::format("[DCLF] pipeline constants: {:.2f} full geometry evaluations and {:.2f} frame samples a frame, {:.1f} pipelines changed, frame lighting changed {:.2f}\n",
@@ -42,7 +39,6 @@ namespace DCLF::Reports
 
 	namespace
 	{
-		/** @brief What the game half keeps of its captures, newline-terminated. */
 		std::string CaptureLines()
 		{
 			std::string text;
@@ -81,7 +77,6 @@ namespace DCLF::Reports
 
 	void GateReleases(std::uint32_t a_frame)
 	{
-		// Once a report window. The game half sees each frame number once.
 		static Crossing crossing;
 		if (!crossing.Due(a_frame))
 			return;

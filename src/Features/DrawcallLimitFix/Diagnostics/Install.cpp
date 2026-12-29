@@ -1,4 +1,3 @@
-// Runs the areas' installs once at PostPostLoad, before DCLF's threads start.
 #include "Install.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

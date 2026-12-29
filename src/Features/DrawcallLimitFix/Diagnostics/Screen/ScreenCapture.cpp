@@ -1,6 +1,3 @@
-// What the screen/ folder's report is made from, read out of the capture's own records: the played frame's commands and values, and the
-// copies of what the anchor frame's passes wrote. Packaging worker.
-
 #include "Features/DrawcallLimitFix/Diagnostics/Screen/ScreenCapture.h"
 
 #include "Features/DrawcallLimitFix/Diagnostics/Screen/ScreenRecording.h"
@@ -42,8 +39,6 @@ namespace DCLF::Screen
 				at = end + 1;
 			}
 		}
-
-		// ---- The played frame. ----
 
 		void ReadCommands(const json& a_commands, Note& a_note)
 		{
@@ -160,8 +155,6 @@ namespace DCLF::Screen
 				});
 		}
 
-		// ---- The copies of the anchor frame. ----
-
 		using Rgba = std::array<float, 4>;
 
 		template <class T>
@@ -178,7 +171,7 @@ namespace DCLF::Screen
 			Rgba (*read)(const char*) = nullptr;
 		};
 
-		/** @brief How a full copy's texels are read, by the format's meaning. Nothing for one no picture is made of. */
+		/** @brief Nothing for a format no picture is made of. */
 		Reader ReaderOf(rhi::Format a_format)
 		{
 			using namespace DirectX;
@@ -286,7 +279,6 @@ namespace DCLF::Screen
 				return { .texture = a_copy.name, .pass = a_copy.pass, .before = a_copy.input, .shape = { a_copy.width, a_copy.height, {} } };
 			}
 
-			/** @brief The reduced picture on the pictures' grid. */
 			std::optional<Picture> Reduced(const Contents::Copy& a_copy) const
 			{
 				if (a_copy.integer || a_copy.depth > 1 || !a_copy.gridWidth || !a_copy.gridHeight || a_copy.bytes < std::uint64_t(a_copy.gridWidth) * a_copy.gridHeight * 8)
@@ -351,7 +343,6 @@ namespace DCLF::Screen
 				a_set.push_back(std::move(*a_picture));
 			};
 
-			// The last copy of each texture, and those around the composite.
 			std::map<std::string_view, const Contents::Copy*> lastReduced, lastFull, latest;
 			for (const auto& copy : a_contents.index) {
 				if (copy.input || copy.what == What::Buffer || !screen(copy))
@@ -372,7 +363,7 @@ namespace DCLF::Screen
 					if (copy.columns == copy.width && copy.rows == copy.height) {
 						add(a_r.used, copies.Full(copy, kWidth, kHeight, whole));
 					} else if (const auto writer = latest.find(copy.name); writer != latest.end()) {
-						// The copy has the middle alone. What the last pass left there is what the composite reads.
+						// The copy has only the middle, but what the last pass left is what the composite reads.
 						auto picture = copies.Reduced(*writer->second);
 						if (picture) {
 							picture->pass = copy.pass;
@@ -404,7 +395,6 @@ namespace DCLF::Screen
 			if (!composite)
 				a_r.left.push_back("detail and surface: the deferred composite did not run");
 
-			// Why a texture has none.
 			Lines(a_contents.files, "contents.jsonl", [&](const json& a_line) {
 				if (a_line.value("kind", "") != "pass" || !a_line.contains("left"))
 					return;

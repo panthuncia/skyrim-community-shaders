@@ -3,8 +3,6 @@
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsState.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
-// The draws' build lines for the render thread's report.
-
 namespace DCLF::Reports
 {
 	void PassStatsLine(const std::array<std::array<std::uint64_t, 4>, 4>& a_totals, const std::array<std::uint32_t, 4>& a_samples)

@@ -1,4 +1,3 @@
-// DCLF's test commands ("dclf:<name>=<arg>") and waits, registered with the test runner when DCLF installs.
 #include "TestHarness.h"
 #include "EnginePorts/Bink/Bink.h"
 #include "SceneRenderer/Settings/Toggles.h"
@@ -136,8 +135,8 @@ namespace DCLF
 						Diagnostics::PlayerParity::WriteReport(*directory / fmt::format("CommunityShaders-DCLF-Compat-{}.txt", Util::FileStamp())));
 				return true;
 			}
-			// "dclf:foreign-write=<n>" fakes a foreign plugin's write for the monitor to find. It stores the alpha threshold of up to n
-			// nearby alpha-tested geometries straight into the property on the main thread, where no hook sees it.
+			// "dclf:foreign-write=<n>" fakes another plugin's write for the monitor to find: it stores the alpha threshold of up to n nearby
+			// geometries straight into the property, where no hook sees it.
 			if (command.rfind("dclf:foreign-write=", 0) == 0) {
 				const auto wanted = static_cast<std::uint32_t>(std::strtoul(command.c_str() + 19, nullptr, 10));
 				if (auto* tasks = SKSE::GetTaskInterface())
@@ -167,9 +166,8 @@ namespace DCLF
 					});
 				return true;
 			}
-			// "dclf:reset3d=<n>" rebuilds the 3D of the n nearest loaded actors other than the player (Actor::DoReset3D), so their old
-			// skeletons, skins and worn weapons are released while DCLF may still keep geometry from them. The lifetime-churn config
-			// uses it with CS_DCLF_LIFETIME_CHECK. On the main thread.
+			// "dclf:reset3d=<n>" rebuilds the 3D of n nearby actors, so their old skeletons, skins and worn weapons are released while
+			// DCLF may still keep geometry from them. For CS_DCLF_LIFETIME_CHECK.
 			if (command.rfind("dclf:reset3d=", 0) == 0) {
 				const auto wanted = static_cast<std::uint32_t>(std::strtoul(command.c_str() + 13, nullptr, 10));
 				if (auto* tasks = SKSE::GetTaskInterface())
@@ -191,8 +189,7 @@ namespace DCLF
 					});
 				return true;
 			}
-			// "dclf:actor-alpha=<alpha>:<n>" calls Actor::SetAlpha on the n nearest loaded actors other than the player, as a script's
-			// SetAlpha does. On the main thread.
+			// "dclf:actor-alpha=<alpha>:<n>" sets the alpha of n nearby actors, as a script's SetAlpha does.
 			if (command.rfind("dclf:actor-alpha=", 0) == 0) {
 				char* end = nullptr;
 				const float alpha = std::strtof(command.c_str() + 17, &end);
@@ -218,7 +215,7 @@ namespace DCLF
 			}
 			// "dclf:script-fade=disable:<n>" disables the n nearest static references with a fade node through Papyrus Disable's
 			// implementation with a fade (SE 56037 / AE 56491); "dclf:script-fade=enable" enables them through Papyrus Enable's
-			// (SE 56038 / AE 56492), which resets the 3D's LOD type of 9 inline, and logs each root's type after it. On the main thread.
+			// (SE 56038 / AE 56492), which resets the 3D's LOD type of 9 inline, and logs each root's type after it.
 			if (command.rfind("dclf:script-fade=", 0) == 0) {
 				const std::string what = command.substr(17);
 				const bool disable = what.rfind("disable:", 0) == 0;
@@ -267,8 +264,7 @@ namespace DCLF
 					});
 				return true;
 			}
-			// "dclf:player-dump=<label>" logs every geometry of the player's third-person 3D: its property's flags, its material's kind and
-			// diffuse, and its phases in the frame's DCLF set (member or waiting). On the main thread.
+			// "dclf:player-dump=<label>" logs every geometry of the player's third-person 3D, with its material and its phases in the DCLF set.
 			if (command.rfind("dclf:player-dump=", 0) == 0) {
 				if (auto* tasks = SKSE::GetTaskInterface())
 					tasks->AddTask([label = command.substr(17)] {
@@ -357,14 +353,13 @@ namespace DCLF
 	void RegisterTestCommands()
 	{
 		Testing::RegisterCommandPrefix("dclf:", [](const std::string& a_name, const std::string& a_arg, std::string& a_error) {
-			// A toggle command edits a copy of the requested set. Committing writes the toggles' setting, so it takes effect with its
-			// revision. Other commands leave the set as it was, which is no event.
+			// Committing an unchanged set is no event, so commands that are no toggle do nothing here.
 			auto toggles = SceneRenderer::Toggles::Get().Requested();
 			const bool ran = RunDclfCommand(a_arg.empty() ? a_name : a_name + "=" + a_arg, toggles, a_error);
 			SceneRenderer::Toggles::Get().Commit(toggles, "cs-test");
 			return ran;
 		});
-		// "settled" waits until frames draw under the requested toggles. Immediate with the feature off.
+		// Until frames draw under the requested toggles.
 		Testing::RegisterWait("settled", [] {
 			if (globals::state->IsFeatureDisabled("DrawcallLimitFix"))
 				return true;

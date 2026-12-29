@@ -1,8 +1,5 @@
 #pragma once
 
-// Scene diagnostics state kept between hook points and reports. Each struct names its owner thread.
-// What crosses between the coordinator and the game half goes through a queue, a slot or an atomic.
-
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneView.h"
 
@@ -13,7 +10,7 @@
 
 namespace DCLF::Diagnostics
 {
-	/** @brief A mirror probe slice, sent to the game half, which drops the held geometries. */
+	/** @brief A slice for the game half to capture. It drops the held geometries. */
 	struct MirrorProbeRequest
 	{
 		std::vector<RE::NiPointer<RE::BSGeometry>> geometries;
@@ -24,27 +21,24 @@ namespace DCLF::Diagnostics
 	{
 		SceneCapture::Records records;
 		ankerl::unordered_dense::map<const void*, std::uint32_t> owners;
-		// The engine hides and shows cull-hidden nodes around views within a frame, so a slice can catch one in between.
-		// Their hidden bit is not compared. Sorted.
+		// Sorted. The engine hides and shows these nodes around views within a frame, so their hidden bit is not compared.
 		std::vector<const void*> frameLocalHidden;
 		std::size_t left = 0;  // the slice's geometries the time budget left out
 	};
 
-	/** @brief Mirror record parity, also used by the compatibility monitor. */
+	/** @brief The coordinator's, but for what passes to and from the game half. */
 	struct MirrorParityState
 	{
-		// Coordinator thread. The next slice's position, the frame it was asked in, and what events named: the
-		// pass's, and all since the last check.
+		// The next slice's position and the frame it was asked in, then what events named: in this pass, and since the last check.
 		std::size_t probeCursor = 0;
 		std::uint32_t probeFrame = ~0u;
 		std::unique_ptr<MirrorProbe> batchProbe, probe;
 		SceneMirror::KeySet passKeys, eventKeys;
 		SceneMirror::FieldMap eventFields;
-		// Coordinator to game half, one slice at a time, and the records back.
+		// To the game half, one slice at a time, and back.
 		RenderGraph::Frame::EventQueue<std::shared_ptr<MirrorProbeRequest>, 16> probeRequests;
 		::RenderGraph::Frame::LatestSlot<MirrorProbe, ::RenderGraph::Frame::WholeValue> probePosted;
 		std::atomic<bool> probeAsked{ false };
-		// The check by record type and field.
 		struct Pending
 		{
 			std::uint8_t type = 0;
@@ -53,8 +47,7 @@ namespace DCLF::Diagnostics
 			std::uint32_t flagBits = 0;  // for a node, the flag bits that differ
 			std::uint32_t owner = 0;     // MirrorProbe::owners
 		};
-		// A geometry's node and geometry records share its key.
-		ankerl::unordered_dense::map<std::uintptr_t, Pending> pending;
+		ankerl::unordered_dense::map<std::uintptr_t, Pending> pending;  // by SceneMirror::Key
 		// Objects an event named since their last capture. A field differing on one of them has a hook.
 		SceneMirror::KeySet named;
 		struct Tally
@@ -68,7 +61,6 @@ namespace DCLF::Diagnostics
 		} tally;
 	};
 
-	/** @brief Scene diagnostics state. */
 	struct SceneState
 	{
 		MirrorParityState mirror;
