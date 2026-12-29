@@ -116,7 +116,7 @@ namespace SceneRenderer
 		void BuildSnapshotDraws(const NamedVersions* a_sealed, const MainLayout* a_layout);
 		/**
 		 * @brief Builder. Makes and posts the payload for its draws once every part is GPU ready, one source at a time. It is published only
-		 * for a snapshot the frame will adopt, so it can wait for the frame's take and the scene pass's end.
+		 * for a snapshot the frame will adopt, so it can wait for the frame's take.
 		 */
 		void PublishPayload();
 		/** @brief Builder. True when its draws have something to draw and so need a payload. */

@@ -519,6 +519,10 @@ namespace SceneRenderer
 			publicationGated.store(false, std::memory_order_relaxed);
 		};
 		const auto waitsFor = [&](const char* a_what) { builderWaitsFor.store(a_what, std::memory_order_relaxed); };
+		const auto waitsForWork = [&](const char* a_none) {
+			waitsFor(!b.held ? a_none : HeldBetweenWorlds() ? "the next world's first publication" :
+															  "its publication gate, to take a held publication");
+		};
 		++b.passes;
 		try {
 			for (;;) {
@@ -554,7 +558,7 @@ namespace SceneRenderer
 				if (auto next = WorkToBuild())
 					takeWork(std::move(next));
 				if (!b.work || !b.work->publication) {
-					waitsFor(b.held ? "its publication gate, to take a held publication" : "a publication");
+					waitsForWork("a publication");
 					++b.idlePasses;
 					return;
 				}
@@ -577,7 +581,7 @@ namespace SceneRenderer
 				if (b.stage == Stage::Idle) {
 					// The move listener only wakes the builder.
 					if (!snapshotInputsMoved.exchange(false, std::memory_order_acq_rel) && !Draws::SceneBufferSet::Get().AddressesMoved()) {
-						waitsFor(b.held ? "its publication gate, to take a held publication" : "a publication or new inputs");
+						waitsForWork("a publication or new inputs");
 						++b.idlePasses;
 						return;
 					}
