@@ -314,6 +314,7 @@ ORG and BasicRHI; never assume a fixed heap layout in a shader.
 
 **Rule.** A shader reads only texels and bytes that some pass wrote this frame, or that the resource promises.
 
+- A pass writes every texel it declares as written, or clears it first.
 - A dispatch rounded up to its group size has lanes past the frame. Clamp reads to the frame and drop stores outside it.
 - A shader that relies on D3D's out-of-bounds rules uses `ORG_LOAD_OR_ZERO` and `ORG_STORE_INSIDE`
   (`package/Shaders/Common/OrgTexelBounds.hlsli`).
