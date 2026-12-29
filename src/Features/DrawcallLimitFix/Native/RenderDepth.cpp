@@ -20,21 +20,6 @@ namespace RenderGraph::Engine::Native
 {
 	namespace
 	{
-		void DrawDepthPass(bool a_firstPerson, bool a_controlDriven);
-	}
-
-	void RenderDepth(bool a_firstPerson, bool a_controlDriven)
-	{
-		// Terrain Blending's hook on the same call site never runs, because DCLF's hook does not call on. Without its work around the pass,
-		// its blended depth, which features read as the scene's depth, would keep an old frame.
-		if (globals::features::terrainBlending.loaded)
-			globals::features::terrainBlending.AroundDepthPass(&DrawDepthPass, a_firstPerson, a_controlDriven);
-		else
-			DrawDepthPass(a_firstPerson, a_controlDriven);
-	}
-
-	namespace
-	{
 		void DrawDepthPass(bool a_firstPerson, bool a_controlDriven)
 		{
 			ZoneScopedN("CS.Native.RenderDepth");
@@ -52,6 +37,16 @@ namespace RenderGraph::Engine::Native
 			// The shadow state RenderDepth leaves is not written, since nothing after reads it.
 			globals::state->EndPerfEvent();
 		}
+	}
+
+	void RenderDepth(bool a_firstPerson, bool a_controlDriven)
+	{
+		// Terrain Blending's hook on the same call site never runs, because DCLF's hook does not call on. Without its work around the pass,
+		// its blended depth, which features read as the scene's depth, would keep an old frame.
+		if (globals::features::terrainBlending.loaded)
+			globals::features::terrainBlending.AroundDepthPass(&DrawDepthPass, a_firstPerson, a_controlDriven);
+		else
+			DrawDepthPass(a_firstPerson, a_controlDriven);
 	}
 
 	void RenderShadowMasks()

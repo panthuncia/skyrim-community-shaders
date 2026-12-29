@@ -601,29 +601,6 @@ namespace
 void DrawcallLimitFix::DrawSettings()
 {
 	DrawViolationWarning();
-	const auto drawTools = [] {
-		if (Util::Button(T("feature.dclf.tools.reload_shaders", "Reload shaders")))
-			RenderGraphRuntime::RequestShaderReload();
-		if (auto _tt = Util::HoverTooltipWrapper())
-			ImGui::TextUnformatted(T("feature.dclf.tools.reload_shaders_tooltip",
-				"Builds every live render graph pipeline (DCLF's graphics pipelines, every compute program) again from Data/Shaders as it is now. The "
-				"current pipelines draw until every graph is built again with the new ones; one that fails to compile keeps its previous "
-				"pipeline (the log names the error)."));
-		ImGui::SameLine();
-		if (Util::Button(T("feature.dclf.tools.schedule", "Render graph schedule")))
-			RenderGraphSchedule::OpenWindow();
-		if (auto _tt = Util::HoverTooltipWrapper())
-			ImGui::TextUnformatted(T("feature.dclf.tools.schedule_tooltip",
-				"Opens the persistent schedule inspector: each executable's batches per queue, their passes, the barriers before each pass and "
-				"every cross-queue wait with its cause. The graph traces its schedule while the window is open."));
-		ImGui::SameLine();
-		if (Util::Button(T("feature.dclf.tools.vram", "VRAM attribution")))
-			RenderGraphMemory::OpenWindow();
-		if (auto _tt = Util::HoverTooltipWrapper())
-			ImGui::TextUnformatted(T("feature.dclf.tools.vram_tooltip",
-				"Opens VRAM attribution: every render graph resource (DCLF's tables, pools and targets among them) "
-				"with its owner and the size of its allocation, reconciled against the driver's heap usage."));
-	};
 	// First, because a problem report needs it.
 	CaptureControls::DrawLink();
 	DCLF::Diagnostics::PlayerParity::DrawPanel();
@@ -666,7 +643,27 @@ void DrawcallLimitFix::DrawSettings()
 	}
 	if (!ImGui::TreeNodeEx(T("feature.dclf.advanced", "Advanced")))
 		return;
-	drawTools();
+	if (Util::Button(T("feature.dclf.tools.reload_shaders", "Reload shaders")))
+		RenderGraphRuntime::RequestShaderReload();
+	if (auto _tt = Util::HoverTooltipWrapper())
+		ImGui::TextUnformatted(T("feature.dclf.tools.reload_shaders_tooltip",
+			"Builds every live render graph pipeline (DCLF's graphics pipelines, every compute program) again from Data/Shaders as it is now. The "
+			"current pipelines draw until every graph is built again with the new ones; one that fails to compile keeps its previous "
+			"pipeline (the log names the error)."));
+	ImGui::SameLine();
+	if (Util::Button(T("feature.dclf.tools.schedule", "Render graph schedule")))
+		RenderGraphSchedule::OpenWindow();
+	if (auto _tt = Util::HoverTooltipWrapper())
+		ImGui::TextUnformatted(T("feature.dclf.tools.schedule_tooltip",
+			"Opens the persistent schedule inspector: each executable's batches per queue, their passes, the barriers before each pass and "
+			"every cross-queue wait with its cause. The graph traces its schedule while the window is open."));
+	ImGui::SameLine();
+	if (Util::Button(T("feature.dclf.tools.vram", "VRAM attribution")))
+		RenderGraphMemory::OpenWindow();
+	if (auto _tt = Util::HoverTooltipWrapper())
+		ImGui::TextUnformatted(T("feature.dclf.tools.vram_tooltip",
+			"Opens VRAM attribution: every render graph resource (DCLF's tables, pools and targets among them) "
+			"with its owner and the size of its allocation, reconciled against the driver's heap usage."));
 	if (ImGui::TreeNodeEx(T("feature.dclf.this_frame", "This frame"), ImGuiTreeNodeFlags_DefaultOpen)) {
 		// The first line, the active toggles, is long.
 		const auto lines = DCLF::Reports::FrameSummary();

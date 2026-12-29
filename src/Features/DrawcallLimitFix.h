@@ -239,6 +239,6 @@ private:
 	};
 
 	bool installed = false;
-	json savedSettings;              // applied once the toggles are seeded, and again at each load
+	json savedSettings;  // applied once the toggles are seeded, and again at each load
 	void ApplySavedSettings();
 };
