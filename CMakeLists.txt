@@ -950,7 +950,7 @@ foreach(
     file(SHA256 "${_FFX_PINNED_DIR}/${_pinned}" _expected)
     file(
         SHA256
-        "${CMAKE_SOURCE_DIR}/package/SKSE/Plugins/CommunityShaders/bin/${_runtime}"
+            "${CMAKE_SOURCE_DIR}/package/SKSE/Plugins/CommunityShaders/bin/${_runtime}"
         _actual
     )
     if(NOT _actual STREQUAL _expected)
