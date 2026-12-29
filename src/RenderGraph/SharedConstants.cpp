@@ -52,15 +52,10 @@ namespace SharedConstants
 			std::array<std::shared_ptr<org::LatchBlock>, kUploadPoints> latches;  // per upload point; a run allocates its region on request
 		};
 
-		struct Store
+		std::shared_ptr<const Buffers>& Shared()
 		{
-			std::shared_ptr<const Buffers> buffers;
-		};
-
-		Store& Shared()
-		{
-			static Store s_state;
-			return s_state;
+			static std::shared_ptr<const Buffers> s_buffers;
+			return s_buffers;
 		}
 
 		/** @brief The drawn frame's own camera. The engine's block holds whatever view it set last. Passes with another camera use their own
@@ -68,18 +63,9 @@ namespace SharedConstants
 		const globals::FrameBuffer& FrameOf(RenderGraph::Frame::SegmentId a_segment)
 		{
 			using RenderGraph::Frame::SegmentId;
-			switch (a_segment) {
-			case SegmentId::PreDepth:
-			case SegmentId::PreMain:
-			case SegmentId::Deferred:
-				return Snapshot::FrameCamera::Main().data;
-			case SegmentId::Sun:  // the engine sets the main camera unjittered for the sun's query, and for the post chain
-			case SegmentId::Ui:
-				return Snapshot::FrameCamera::Post().data;
-			case SegmentId::Count:
-				break;
-			}
-			return Snapshot::FrameCamera::Main().data;
+			// The engine sets the main camera unjittered for the sun's query and for the post chain.
+			const bool post = a_segment == SegmentId::Sun || a_segment == SegmentId::Ui;
+			return post ? Snapshot::FrameCamera::Post().data : Snapshot::FrameCamera::Main().data;
 		}
 
 		/** @brief The bytes of each block now, empty where CS has not uploaded one yet. */
@@ -159,7 +145,7 @@ namespace SharedConstants
 		const auto tag = a_builder.HostTag();
 		if (!tag)
 			throw std::logic_error("shared constants declared by a pass outside a stage's steps");
-		const auto& buffers = Shared().buffers->points.at((tag - 1) / kUploadPoints).at((tag - 1) % kUploadPoints);
+		const auto& buffers = Shared()->points.at((tag - 1) / kUploadPoints).at((tag - 1) % kUploadPoints);
 		return {
 			a_builder.ConstantBuffer(buffers[kFrameBuffer]).View(),
 			a_builder.ConstantBuffer(buffers[kSharedData]).View(),
@@ -176,8 +162,7 @@ namespace SharedConstants
 
 	void Make()
 	{
-		auto& state = Shared();
-		if (state.buffers)
+		if (Shared())
 			RenderGraph::Fatal("shared constants", "made twice");
 		auto* cs = globals::state;
 		if (!RenderGraphRuntime::Get().Host() || !RenderGraphRuntime::Get().IsActive())
@@ -212,10 +197,10 @@ namespace SharedConstants
 				}
 			for (std::uint32_t point = 0; point < kUploadPoints; ++point)
 				buffers->latches[point] = std::make_shared<org::LatchBlock>(point ? fmt::format("cs.shared.latch.{}", point) : std::string("cs.shared.latch"), regionBytes);
-			state.buffers = std::move(buffers);
-			logger::info("[ORG] Shared constants for graph passes: FrameBuffer {} B, SharedData {} B, FeatureData {} B, Permutation {} B",
-				state.buffers->bytes[kFrameBuffer], state.buffers->bytes[kSharedData], state.buffers->bytes[kFeatureData],
-				state.buffers->bytes[kPermutation]);
+			const auto& bytes = buffers->bytes;
+			logger::info("[ORG] Shared constants for graph passes: FrameBuffer {} B, SharedData {} B, FeatureData {} B, Permutation {} B", bytes[kFrameBuffer],
+				bytes[kSharedData], bytes[kFeatureData], bytes[kPermutation]);
+			Shared() = std::move(buffers);
 		} catch (const std::exception& e) {
 			RenderGraph::Fatal("shared constants", fmt::format("the buffers could not be made: {}", e.what()));
 		}
@@ -223,7 +208,7 @@ namespace SharedConstants
 
 	bool Ready()
 	{
-		return static_cast<bool>(Shared().buffers);
+		return Shared() != nullptr;
 	}
 
 	std::uint64_t TagOf(RenderGraph::Frame::SegmentId a_segment, std::uint32_t a_point)
@@ -233,13 +218,12 @@ namespace SharedConstants
 
 	std::shared_ptr<org::RenderPass> MakeUploadPass(RenderGraph::Frame::SegmentId a_segment, std::uint64_t a_points)
 	{
-		return std::static_pointer_cast<org::RenderPass>(std::make_shared<UploadPass>(Shared().buffers, static_cast<std::uint32_t>(a_segment), a_points));
+		return std::make_shared<UploadPass>(Shared(), static_cast<std::uint32_t>(a_segment), a_points);
 	}
 
 	void Commit(RenderGraph::Frame::SegmentId a_segment, std::uint32_t a_point)
 	{
-		auto& state = Shared();
-		const auto& buffers = *state.buffers;
+		const auto& buffers = *Shared();
 		const auto run = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
 		const auto sources = Sources(a_segment);
 		for (std::uint32_t i = 0; i < kBlocks; ++i) {
