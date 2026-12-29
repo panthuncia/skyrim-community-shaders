@@ -277,7 +277,6 @@ struct LightLimitFix : OverlayFeature
 		float actorSpeed = 0.0f;
 		uint32_t lastRenderedStep = 0;  // localShadowStep at the last copy
 		float intervalEma = 1.0f;       // the snapshots from one copy to the next, averaged
-		bool pinned = false;            // a flickering light: position is the rest position it jitters around, which the shadow renders from
 		bool hidden = false;
 		bool dynamic = false;
 		float4x4 shadowProj{};
@@ -287,7 +286,6 @@ struct LightLimitFix : OverlayFeature
 
 	/** @brief Adds the lights of the sprites Drawcall Limit Fix draws or hides, placed for the drawn camera. */
 	void AddParticleLightsToBuffer(eastl::vector<LightData>& a_lightsData);
-	void AddParticleLight(const ResolvedParticleLight& a_light, eastl::vector<LightData>& a_lightsData);
 
 	struct alignas(16) PerFrame
 	{
@@ -496,7 +494,7 @@ struct LightLimitFix : OverlayFeature
 	 * @brief Any thread: the shadow lights in the rotation's last published order, best first, or null without a
 	 * cache. Lights are keys only.
 	 */
-	std::shared_ptr<const std::vector<const RE::BSShadowLight*>> LocalShadowRotation() const;
+	std::shared_ptr<const std::vector<const RE::BSShadowLight*>> LocalShadowRotation() const { return localShadowRotation.Load(); }
 	/**
 	 * @brief Starts the cache's frame: follows the graph's adopted cache, then tracks the scene's shadow lights, their actors and
 	 * their place on screen, and drops lights that left. False when there is no cache this frame.

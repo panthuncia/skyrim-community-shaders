@@ -463,7 +463,6 @@ void LightLimitFix::DataLoaded()
 
 void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<CapturedLight>& a_out)
 {
-	a_out.clear();
 	if (!a_node)
 		return;
 	const auto& shadows = globals::features::screenSpaceShadows;
@@ -489,22 +488,14 @@ void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<Captured
 		light.light = bsLight;
 		// The record holds the engine's values, not the light editor's.
 		const bool edited = LightEditor::ApplyOverrides(niLight);
-		if (published) {
-			const PublishedLightValues values{ { record.diffuse[0], record.diffuse[1], record.diffuse[2] }, record.radius, record.fade };
-			light.data = ProcessLight(bsLight, niLight, edited ? nullptr : &values);
-			light.position = { record.position[0], record.position[1], record.position[2] };
-			// The LOD dimmer is the main thread's (BSLight::CullAndFade, once a drawn frame), read here on it.
-			light.lodDimmer = bsLight->lodDimmer;
-			// Not the record's: ProcessLight computes an inverse-square light's radius.
-			light.lightRadius = light.data.radius;
-			light.clock = static_cast<std::uint8_t>(Simulation::Publication::Clock::Lane);
-		} else {
-			light.data = ProcessLight(bsLight, niLight);
-			light.position = niLight->world.translate;
-			light.lodDimmer = bsLight->lodDimmer;
-			light.lightRadius = niLight->GetLightRuntimeData().radius.x;
-			light.clock = static_cast<std::uint8_t>(Simulation::Publication::Clock::Main);
-		}
+		const PublishedLightValues values{ { record.diffuse[0], record.diffuse[1], record.diffuse[2] }, record.radius, record.fade };
+		light.data = ProcessLight(bsLight, niLight, published && !edited ? &values : nullptr);
+		light.position = published ? RE::NiPoint3{ record.position[0], record.position[1], record.position[2] } : niLight->world.translate;
+		// The LOD dimmer is the main thread's (BSLight::CullAndFade, once a drawn frame), read here on it.
+		light.lodDimmer = bsLight->lodDimmer;
+		// Not the record's: ProcessLight computes an inverse-square light's radius.
+		light.lightRadius = published ? light.data.radius : niLight->GetLightRuntimeData().radius.x;
+		light.clock = static_cast<std::uint8_t>(published ? Simulation::Publication::Clock::Lane : Simulation::Publication::Clock::Main);
 		// The presentation measurement: a light the player or the watched NPC carries (its first reference up the tree).
 		if (StallProbe::On())
 			for (const RE::NiAVObject* at = niLight; at; at = at->parent)
@@ -617,8 +608,6 @@ std::shared_ptr<const LightLimitFixLights> LightLimitFix::CaptureLights(const Sn
 
 void LightLimitFix::ReadCasterInputs(RE::ShadowSceneNode* a_node, std::vector<CapturedActor>& a_actors, std::vector<CapturedShadowLight>& a_lights)
 {
-	a_actors.clear();
-	a_lights.clear();
 	auto addActor = [&](RE::Actor* a_actor) {
 		if (a_actor && a_actor->Get3D())
 			a_actors.push_back({ a_actor->GetPosition(), a_actor->GetFormID(), a_actor->IsDead(), a_actor->IsPlayerRef() });
@@ -770,19 +759,13 @@ void LightLimitFix::UpdateLights()
 		light.lightFlags.reset(LightFlags::Shadow, LightFlags::ShadowCaster, LightFlags::LocalShadow, LightFlags::NoWater, LightFlags::ContactShadow);
 		if (!a_captured.affectWater)
 			light.lightFlags.set(LightFlags::NoWater);
-		// A shadow light's lodDimmer is zeroed past the shadow distance, which would drop demoted lights; use the light LOD fade instead.
-		if (a_captured.shadowLight && IsLocalShadowCacheActive()) {
+		if (a_captured.shadowLight && !IsLocalShadowCacheActive()) {
+			light.fade *= a_captured.lodDimmer;
+		} else if (a_captured.shadowLight || a_captured.lodFade) {
+			// A shadow light's lodDimmer is zeroed past the shadow distance, which would drop demoted lights; use the light LOD fade instead.
+			// A plain light's is written only in the game camera's frustum, so one that late look turns into view would keep a stale value.
 			const float radius = a_captured.lightRadius;
 			light.fade *= GetLightLODDimmer(position.GetSquaredDistance(eyePositionCached) - radius * radius);
-		} else if (!a_captured.shadowLight) {
-			// A plain light dims by its distance from the drawn eye. The engine's dimmer (BSLight::CullAndFade) is written
-			// only for lights in the game camera's frustum, so a light late look turns into view would keep a stale value.
-			// CullAndFade's dimmer without its view test: 1, or the LOD fade by the distance from the drawn eye.
-			const float radius = a_captured.lightRadius;
-			const float dimmer = a_captured.lodFade ? GetLightLODDimmer(position.GetSquaredDistance(eyePositionCached) - radius * radius) : 1.0f;
-			light.fade *= dimmer;
-		} else {
-			light.fade *= a_captured.lodDimmer;
 		}
 
 		auto& effects11 = globals::features::effects11;
@@ -1012,41 +995,6 @@ const LightLimitFix::ParticleLightConfig* LightLimitFix::ParticleLightConfigStor
 	return it != configs.end() ? &it->second : nullptr;
 }
 
-void LightLimitFix::AddParticleLight(const ResolvedParticleLight& a_light, eastl::vector<LightData>& a_lightsData)
-{
-	if (a_lightsData.size() >= MAX_LIGHTS)
-		return;
-
-	LightData light{};
-	constexpr float invPI = 1.f / std::numbers::pi_v<float>;
-	light.color.x = a_light.color.red;
-	light.color.y = a_light.color.green;
-	light.color.z = a_light.color.blue;
-
-	auto& effects11 = globals::features::effects11;
-	if (effects11.enableEffect)
-		effects11.OverridePointLightColor(light.color);
-
-	light.color *= invPI * a_light.color.alpha;
-
-	light.radius = a_light.radius * 0.5f;
-
-	light.lightFlags.set(LightFlags::Simple);
-	SetLightPosition(light, a_light.position);
-
-	float distance = (light.positionWS.data.x * light.positionWS.data.x) +
-	                 (light.positionWS.data.y * light.positionWS.data.y) +
-	                 (light.positionWS.data.z * light.positionWS.data.z) -
-	                 (light.radius * light.radius);
-
-	light.fade = GetLightLODDimmer(distance);
-	if ((light.color.x + light.color.y + light.color.z) * light.fade > 1e-4 && light.radius > 1e-4) {
-		light.invRadius = 1.f / light.radius;
-		a_lightsData.push_back(light);
-		particleLightCount++;
-	}
-}
-
 void LightLimitFix::AddParticleLightsToBuffer(eastl::vector<LightData>& a_lightsData)
 {
 	namespace Clocks = Snapshot::PresentationClock;
@@ -1086,23 +1034,28 @@ void LightLimitFix::AddParticleLightsToBuffer(eastl::vector<LightData>& a_lights
 
 	const auto& linearLighting = globals::features::linearLighting;
 	const bool linear = linearLighting.IsLinearLightingActive();
+	auto& effects11 = globals::features::effects11;
+
 	for (const auto& sprite : block->lights) {
+		if (a_lightsData.size() >= MAX_LIGHTS)
+			break;
+
 		std::array<float, 3> place = sprite.position;
 		if (std::array<float, 3> drawn{}; blend && track.Evaluate(keyOf(sprite), drawn))
 			place = drawn;
 
-		ResolvedParticleLight resolved;
-		resolved.radius = sprite.radius;
+		ResolvedParticleLight pl;
+		pl.radius = sprite.radius;
 		if (sprite.turn && view.valid) {
 			const auto turned = source->turned(sprite.turn, place, view.rotation, view.position);
 			place = { turned[0], turned[1], turned[2] };
-			resolved.radius = turned[3];
+			pl.radius = turned[3];
 		}
-		resolved.position = { place[0], place[1], place[2] };
+		pl.position = { place[0], place[1], place[2] };
 
 		// A light whose sphere is out of the drawn view lights nothing in it, and would only take a place from one that does.
 		const float centre[3]{ place[0], place[1], place[2] };
-		if (planes.mask && !DCLF::ShadowCameras::SphereInside(centre, resolved.radius * 0.5f, planes))
+		if (planes.mask && !DCLF::ShadowCameras::SphereInside(centre, pl.radius * 0.5f, planes))
 			continue;
 
 		auto tint = linear ? sprite.tint.linear : sprite.tint.encoded;
@@ -1110,13 +1063,40 @@ void LightLimitFix::AddParticleLightsToBuffer(eastl::vector<LightData>& a_lights
 			Util::ColorSpace::SRGBGamutToAP1(tint.data());
 		const auto base = linearLighting.SRGBToWorking(RE::NiColor{ sprite.baseColour[0], sprite.baseColour[1], sprite.baseColour[2] });
 		const auto emittance = linearLighting.SRGBToWorking(RE::NiColor{ sprite.emittance[0], sprite.emittance[1], sprite.emittance[2] });
-		resolved.color = {
+		pl.color = {
 			tint[0] * base.red * sprite.baseScale * emittance.red,
 			tint[1] * base.green * sprite.baseScale * emittance.green,
 			tint[2] * base.blue * sprite.baseScale * emittance.blue,
 			sprite.tint.alpha
 		};
-		AddParticleLight(resolved, a_lightsData);
+
+		LightData light{};
+		constexpr float invPI = 1.f / std::numbers::pi_v<float>;
+		light.color.x = pl.color.red;
+		light.color.y = pl.color.green;
+		light.color.z = pl.color.blue;
+
+		if (effects11.enableEffect)
+			effects11.OverridePointLightColor(light.color);
+
+		light.color *= invPI * pl.color.alpha;
+
+		light.radius = pl.radius * 0.5f;
+
+		light.lightFlags.set(LightFlags::Simple);
+		SetLightPosition(light, pl.position);
+
+		float distance = (light.positionWS.data.x * light.positionWS.data.x) +
+		                 (light.positionWS.data.y * light.positionWS.data.y) +
+		                 (light.positionWS.data.z * light.positionWS.data.z) -
+		                 (light.radius * light.radius);
+
+		light.fade = GetLightLODDimmer(distance);
+		if ((light.color.x + light.color.y + light.color.z) * light.fade > 1e-4 && light.radius > 1e-4) {
+			light.invRadius = 1.f / light.radius;
+			a_lightsData.push_back(light);
+			particleLightCount++;
+		}
 	}
 }
 
@@ -1250,13 +1230,7 @@ bool LightLimitFix::TrackLocalShadowCasters()
 		localShadowStepSeconds = std::clamp(Snapshot::GameStep(), 0.0f, LOCAL_SHADOW_MAX_FRAME_TIME);
 	}
 	const auto& view = Snapshot::FrameCamera::View();
-	const bool hasCamera = view.valid;
-	RE::NiTransform cameraWorld;
-	if (hasCamera) {
-		cameraWorld.rotate = view.rotation;
-		cameraWorld.translate = view.position;
-		cameraWorld.scale = 1.0f;
-	}
+	const auto* camera = view.valid ? &view : nullptr;
 
 	ZoneScoped;
 
@@ -1283,9 +1257,13 @@ bool LightLimitFix::TrackLocalShadowCasters()
 	std::swap(localShadowActorHistory, localShadowActorHistoryNext);
 
 	RE::NiFrustumPlanes viewFrustum{};
-	if (hasCamera) {
-		Util::ComputeFrustumPlanes(viewFrustum, view.frustum, cameraWorld);
-		localShadowCameraPosition = view.position;
+	if (camera) {
+		RE::NiTransform cameraWorld;
+		cameraWorld.rotate = camera->rotation;
+		cameraWorld.translate = camera->position;
+		cameraWorld.scale = 1.0f;
+		Util::ComputeFrustumPlanes(viewFrustum, camera->frustum, cameraWorld);
+		localShadowCameraPosition = camera->position;
 	}
 
 	for (const auto& entry : prepared.pointLights->shadowLights) {
@@ -1300,10 +1278,10 @@ bool LightLimitFix::TrackLocalShadowCasters()
 		}
 
 		// A pinned shadow stays at the light's rest position; the light's own key holds its flicker.
-		const RE::NiPoint3 position = blendInputs && !entry.pinned ? BlendedPosition(LightKey(light), entry.position) : entry.position;
+		const RE::NiPoint3 origin = blendInputs && !entry.pinned ? BlendedPosition(LightKey(light), entry.position) : entry.position;
 		const float teleportDistance = std::max(LOCAL_SHADOW_TELEPORT_DISTANCE, entry.radius * LOCAL_SHADOW_TELEPORT_RADIUS_FRACTION);
 		const bool teleported = caster->lastRenderedFrame != 0 &&
-		                        caster->renderedPosition.GetSquaredDistance(position) > teleportDistance * teleportDistance;
+		                        caster->renderedPosition.GetSquaredDistance(origin) > teleportDistance * teleportDistance;
 		if (caster->niLight != niLight || teleported) {
 			const int32_t slice = caster->slice;
 			*caster = LocalShadowCaster{};
@@ -1313,12 +1291,11 @@ bool LightLimitFix::TrackLocalShadowCasters()
 		caster->niLight = niLight;
 
 		caster->lastSeenFrame = frame;
-		caster->position = position;
-		caster->pinned = entry.pinned;
+		caster->position = origin;
 		caster->rotation = entry.rotation;
 		caster->radius = entry.radius;
 		caster->hidden = entry.hidden;
-		if (!hasCamera || Util::IsSphereInFrustum(viewFrustum, caster->position, caster->radius))
+		if (!camera || Util::IsSphereInFrustum(viewFrustum, caster->position, caster->radius))
 			caster->lastOnScreenFrame = frame;
 
 		caster->dynamic = false;
@@ -1516,34 +1493,26 @@ bool LightLimitFix::PickDCLFLocalShadowLights(std::span<const RE::BSShadowLight*
 	for (auto* light : a_refused)
 		if (auto* caster = FindLocalShadowCaster(const_cast<RE::BSShadowLight*>(light)))
 			caster->refusedFrame = frame;
-	for (auto& caster : localShadowCasters) {
-		if (caster.lastOnScreenFrame != frame || caster.refusedFrame == frame)
-			continue;
-		caster.lastEligibleFrame = frame;
-	}
+	for (auto& caster : localShadowCasters)
+		if (caster.lastOnScreenFrame == frame && caster.refusedFrame != frame)
+			caster.lastEligibleFrame = frame;
 
 	static eastl::vector<uint32_t> order;
 	NoteStarvedLocalShadowCasters(ScoreLocalShadowCasters(order));
 
 	// The required lights draw first. Of the rest, only the game half's candidates that the drawn camera sees can draw; the game
 	// half chose them from the rotation's last order.
-	const size_t required = std::min<size_t>(a_required.size(), a_room);
-	for (size_t i = 0; i < required; i++) {
-		localShadowAllowed.push_back(const_cast<RE::BSShadowLight*>(a_required[i]));
-		a_out.push_back(a_required[i]);
-	}
-	order.erase(std::remove_if(order.begin(), order.end(), [&](uint32_t a_index) {
-		const auto* light = localShadowCasters[a_index].light;
-		return std::find(a_candidates.begin(), a_candidates.end(), light) == a_candidates.end() ||
-		       std::find(a_required.begin(), a_required.end(), light) != a_required.end();
-	}),
-		order.end());
+	a_out.assign(a_required.begin(), a_required.begin() + std::min<size_t>(a_required.size(), a_room));
+	eastl::erase_if(order, [&](uint32_t a_index) {
+		const RE::BSShadowLight* light = localShadowCasters[a_index].light;
+		return std::ranges::find(a_candidates, light) == a_candidates.end() || std::ranges::find(a_required, light) != a_required.end();
+	});
 	localShadowDrawBudget = a_room;
-	const size_t allowedCount = PickLocalShadowCasters(order, a_room - required);
-	for (size_t i = 0; i < allowedCount; i++) {
-		localShadowAllowed.push_back(localShadowCasters[order[i]].light);
+	const size_t allowedCount = PickLocalShadowCasters(order, a_room - a_out.size());
+	for (size_t i = 0; i < allowedCount; i++)
 		a_out.push_back(localShadowCasters[order[i]].light);
-	}
+	for (const auto* light : a_out)
+		localShadowAllowed.push_back(const_cast<RE::BSShadowLight*>(light));
 	return true;
 }
 
@@ -1566,11 +1535,6 @@ void LightLimitFix::PublishLocalShadowRotation()
 			rotation->push_back(localShadowCasters[index].light);
 	}
 	localShadowRotation.Publish(std::move(rotation));
-}
-
-std::shared_ptr<const std::vector<const RE::BSShadowLight*>> LightLimitFix::LocalShadowRotation() const
-{
-	return localShadowRotation.Load();
 }
 
 float LightLimitFix::GetFlickerAmplitude(RE::NiLight* a_niLight)
@@ -1972,11 +1936,9 @@ void LightLimitFix::FollowDCLFShadowViews()
 	if (picked)
 		return;
 	// A light whose sphere is on screen counts as in range.
-	for (auto& caster : localShadowCasters) {
-		if (caster.lastOnScreenFrame != frame)
-			continue;
-		caster.lastEligibleFrame = frame;
-	}
+	for (auto& caster : localShadowCasters)
+		if (caster.lastOnScreenFrame == frame)
+			caster.lastEligibleFrame = frame;
 }
 
 #undef I18N_KEY_PREFIX
