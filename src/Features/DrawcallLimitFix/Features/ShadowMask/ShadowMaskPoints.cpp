@@ -27,6 +27,19 @@ namespace DCLF::Features::ShadowMask
 			}
 		}
 
+		/** @brief Clears kSHADOW_MASK for a batch of a_view and makes its run, or null when the batch is not taken. */
+		std::shared_ptr<Run> BeginMasks(View a_view, const float a_clear[4])
+		{
+			Family::BeginBatch();
+			if (!::RenderGraph::Engine::Skeleton::ClearColour(RE::RENDER_TARGET::kSHADOW_MASK, a_clear))
+				::RenderGraph::Fatal("shadow masks", std::format("kSHADOW_MASK's clear at the {} masks was not taken", NameOf(a_view)));
+			if (!ShadowMaskDraws::CanTake(a_view))
+				return nullptr;
+			auto run = std::make_shared<Run>();
+			run->view = a_view;
+			return run;
+		}
+
 		/** @brief Main::RenderPlayerView's call of Main::RenderShadowMasks (SE 100422, AE 107140). */
 		struct RenderShadowMasks
 		{
@@ -44,13 +57,9 @@ namespace DCLF::Features::ShadowMask
 	void DrawWorldMasks(const float a_clear[4])
 	{
 		DCLF_ZONE("CS.DCLF.ShadowMask.Native");
-		Family::BeginBatch();
-		if (!::RenderGraph::Engine::Skeleton::ClearColour(RE::RENDER_TARGET::kSHADOW_MASK, a_clear))
-			::RenderGraph::Fatal("shadow masks", "kSHADOW_MASK's clear at the world's masks was not taken");
-		if (!ShadowMaskDraws::CanTake(View::World))
+		auto run = BeginMasks(View::World, a_clear);
+		if (!run)
 			return;
-		auto run = std::make_shared<Run>();
-		run->view = View::World;
 		static const Shadows::Native::LightSet kNoSet;
 		const auto* set = Shadows::Native::RenderSet();
 		const auto& lights = set ? *set : kNoSet;
@@ -66,14 +75,10 @@ namespace DCLF::Features::ShadowMask
 	void DrawMenuMasks(const RE::NiPoint3& a_eye)
 	{
 		DCLF_ZONE("CS.DCLF.ShadowMask.Native");
-		Family::BeginBatch();
 		constexpr float kClear[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
-		if (!::RenderGraph::Engine::Skeleton::ClearColour(RE::RENDER_TARGET::kSHADOW_MASK, kClear))
-			::RenderGraph::Fatal("shadow masks", "kSHADOW_MASK's clear at a native menu scene render was not taken");
-		if (!ShadowMaskDraws::CanTake(View::Menu))
+		auto run = BeginMasks(View::Menu, kClear);
+		if (!run)
 			return;
-		auto run = std::make_shared<Run>();
-		run->view = View::Menu;
 		const auto* node = Native::MenuSceneNode();
 		const auto lights = Shadows::Native::ReadLights(node);
 		std::string why = node ? "" : "no shadow scene node";

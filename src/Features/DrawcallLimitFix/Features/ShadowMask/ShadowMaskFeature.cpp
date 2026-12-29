@@ -11,11 +11,6 @@ namespace DCLF::Features::ShadowMask
 			InstallHooks();
 			logger::info("[DCLF] shadow mask: the shadow masks are drawn at the EngineDraws anchor (world and menu scenes)");
 		}
-
-		std::string Status()
-		{
-			return ShadowMaskDraws::Status();
-		}
 	}
 
 	const char* NameOf(View a_view)
@@ -25,6 +20,6 @@ namespace DCLF::Features::ShadowMask
 
 	Api::Feature Feature()
 	{
-		return { .name = "shadow mask", .install = &Install, .preflight = &PreflightHooks, .status = &Status };
+		return { .name = "shadow mask", .install = &Install, .preflight = &PreflightHooks, .status = &ShadowMaskDraws::Status };
 	}
 }

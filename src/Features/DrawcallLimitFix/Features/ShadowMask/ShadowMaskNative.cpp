@@ -58,34 +58,19 @@ namespace DCLF::Features::ShadowMask::Native
 		// The main depth's stencil and the focus maps.
 		constexpr std::uint32_t kStencilSlot = 5, kFocusMapSlot = 6;
 
-		/** @brief The render state modes a mask draw depends on, as the engine sets them light by light. */
-		struct Modes
-		{
-			std::uint32_t fill = 0, cull = 0, depthBias = 0, scissor = 0;
-			std::uint32_t blend = 0, alphaToCoverage = 0, write = 0, blendExtra = 0;  // write: the loop's channel mask by light
-
-			/** @brief As RenderDepth leaves them: back-face culling and the write mode 1, the rest 0. */
-			static Modes Start()
-			{
-				Modes m;
-				m.cull = 1;
-				m.write = 1;
-				return m;
-			}
-		};
-
 		using Shadows::Native::LightKind;
 
+		/** @brief The light's raw Utility technique: the engine's less 0x2B. */
 		std::uint32_t TechniqueOf(View a_view, const Light& a_light, bool a_focusTargets)
 		{
 			if (a_view == View::World && a_light.kind == LightKind::Directional)
-				return ((a_focusTargets ? 0x2100u : 0x2000u) | 0x200002u) + 0x2B;
+				return (a_focusTargets ? 0x2100u : 0x2000u) | 0x200002u;
 			std::uint32_t bits = 0;
 			if (a_light.kind == LightKind::Frustum)
 				bits = a_view == View::World && a_light.drawFocusShadows ? 0x400100u : 0x400000u;
 			else
 				bits = a_light.omni ? 0x1000000u : 0x800000u;
-			return (bits | 0x2002u) + 0x2B;
+			return bits | 0x2002u;
 		}
 
 		/**
@@ -94,20 +79,10 @@ namespace DCLF::Features::ShadowMask::Native
 		 */
 		std::uint32_t PixelDescriptorOf(std::uint32_t a_raw, std::uint32_t a_filterBits)
 		{
-			const auto bits = a_filterBits;
-			std::uint32_t d = (a_raw & 0x1E00100u) | 0x2002u;
-			if (Util::Runtime::Running() == Util::Runtime::Game::Ae17104) {
-				if (bits - 1u < 4u)
-					d |= 0x20000u << (bits - 1u);
-				return d;
-			}
-			if (bits & 1)
-				d |= 0x20000u;
-			if (bits & 2)
-				d |= 0x40000u;
-			if (bits & 4)
-				d |= 0x80000u;
-			return d;
+			const std::uint32_t d = (a_raw & 0x1E00100u) | 0x2002u;
+			if (Util::Runtime::Running() == Util::Runtime::Game::Ae17104)
+				return a_filterBits - 1u < 4u ? d | (0x20000u << (a_filterBits - 1u)) : d;
+			return d | ((a_filterBits & 7u) << 17);
 		}
 
 		void Row(float (*a_rows)[4], std::uint32_t a_row, float a_x, float a_y, float a_z, float a_w)
@@ -198,15 +173,10 @@ namespace DCLF::Features::ShadowMask::Native
 			bool haveCamera = false;
 			float nearPlane = 0.0f, farPlane = 0.0f;  // the world camera's frustum: RenderShadowMasks' camera
 			const Shadows::Native::SunSplits* sun = nullptr;
-			std::uint32_t filterMode = 0, filterBits = 0;
-			bool sceneShadows = false;
-			float poisson = 0.0f, resolution = 1.0f, farParam = 0.0f, biasScale = 0.0f, sunBiasScale = 0.0f, secondBiasScale = 0.0f;
+			const Shadows::Native::MaskSettings* settings = nullptr;
 			float vposX = 0.0f, vposY = 0.0f;
 			std::uint32_t colourFormat = 0;
 			const std::uint32_t* writeTable = nullptr;
-			bool focusTargets = false;
-			std::uint32_t focusCount = 0;
-			std::array<float, 4> focusFade{};
 			Family::Viewport viewport;
 
 			bool Read(View a_view, const Shadows::Native::MaskSettings& a_settings, const Shadows::Native::SunSplits& a_sun, const RE::NiPoint3* a_menuEye,
@@ -220,13 +190,12 @@ namespace DCLF::Features::ShadowMask::Native
 				if (!screenQuad)
 					if (auto* ism = CS_ENGINE_READ(ImageSpace, Other, RE::ImageSpaceManager::GetSingleton()))
 						screenQuad = Engine::At<RE::BSGeometry*>(ism, 0x48);
-				auto* quadGeometry = screenQuad;
-				if (!state || !shader || !quadGeometry || quadGeometry->GetType().get() != RE::BSGeometry::Type::kTriShape) {
+				if (!state || !shader || !screenQuad || screenQuad->GetType().get() != RE::BSGeometry::Type::kTriShape) {
 					a_why = "no CS state, utility shader or screen quad";
 					return false;
 				}
-				quad = reinterpret_cast<const Family::TriShape*>(quadGeometry->GetGeometryRuntimeData().rendererData);
-				quadTriangles = static_cast<RE::BSTriShape*>(quadGeometry)->GetTrishapeRuntimeData().triangleCount;
+				quad = reinterpret_cast<const Family::TriShape*>(screenQuad->GetGeometryRuntimeData().rendererData);
+				quadTriangles = static_cast<RE::BSTriShape*>(screenQuad)->GetTrishapeRuntimeData().triangleCount;
 				if (a_menuEye) {
 					// A menu has no cascades, so the camera's planes are not read.
 					adjust = *a_menuEye;
@@ -242,15 +211,7 @@ namespace DCLF::Features::ShadowMask::Native
 					}
 				}
 				sun = a_sun.light ? &a_sun : nullptr;
-				filterMode = a_settings.filterMode;
-				filterBits = a_settings.filterBits;
-				sceneShadows = a_settings.sceneShadows;
-				poisson = a_settings.poisson;
-				resolution = a_settings.resolution;
-				farParam = a_settings.farParam;
-				biasScale = a_settings.biasScale;
-				sunBiasScale = a_settings.sunBiasScale;
-				secondBiasScale = a_settings.secondBiasScale;
+				settings = &a_settings;
 				// The adopted revision's target. The engine's own size runs ahead of it at a resize and does not know the render size.
 				const auto mask = ::RenderGraph::Frame::Vars::Adopted(::RenderGraph::Frame::Vars::EngineTargetShapes()).colours[kShadowMaskTarget];
 				if (!mask.width || !mask.height) {
@@ -265,9 +226,6 @@ namespace DCLF::Features::ShadowMask::Native
 					return false;
 				}
 				writeTable = reinterpret_cast<const std::uint32_t*>(REL::Offset(a_view == View::World ? Address::kWorldBlend : Address::kMenuBlend).address());
-				focusTargets = a_settings.focusTargets;
-				focusCount = a_settings.focusCount;
-				focusFade = a_settings.focusFade;
 				viewport = a_menuEye ? Family::MenuViewport(static_cast<std::int32_t>(kShadowMaskTarget), -1, 1) :
 				                       Family::FrameViewport(static_cast<std::int32_t>(kShadowMaskTarget), -1, 1);
 				return true;
@@ -278,19 +236,20 @@ namespace DCLF::Features::ShadowMask::Native
 		bool TechniqueRows(const Frame& a_frame, std::uint32_t a_technique, float a_slice, DrawConstants& a_c, std::string& a_why)
 		{
 			auto* rows = a_c.psTechnique;
+			const auto& settings = *a_frame.settings;
 			Row(rows, kVPOSOffset, a_frame.vposX, a_frame.vposY, 0.0f, 0.0f);
-			for (std::uint32_t i = 0; i < a_frame.focusCount; ++i)
-				rows[kFocusFade][i] = a_frame.focusFade[i];
+			for (std::uint32_t i = 0; i < settings.focusCount; ++i)
+				rows[kFocusFade][i] = settings.focusFade[i];
 			// AE 107759 takes the Poisson radius for filters 2 and 3, and on AE 1.7 for 4 as well.
-			const bool poisson = a_frame.filterMode - 2u < (Util::Runtime::Running() == Util::Runtime::Game::Ae17104 ? 3u : 2u);
+			const float sampleScale = settings.poisson / settings.resolution;
+			const bool poisson = settings.filterMode - 2u < (Util::Runtime::Running() == Util::Runtime::Game::Ae17104 ? 3u : 2u);
 			if (!(a_technique & 0x200000u)) {
 				rows[kEndSplits][0] = a_slice;
 				rows[kEndSplits][1] = kSplitCount;
 				rows[kStartSplits][3] = kSplitCount;
 				if (poisson) {
-					const float scale = a_frame.poisson / a_frame.resolution;
-					rows[kShadowSampleParam][2] = scale;
-					rows[kShadowSampleParam][3] = a_frame.poisson * scale;
+					rows[kShadowSampleParam][2] = sampleScale;
+					rows[kShadowSampleParam][3] = settings.poisson * sampleScale;
 				}
 				return true;
 			}
@@ -317,10 +276,8 @@ namespace DCLF::Features::ShadowMask::Native
 			rows[kEndSplits][2] = rows[kEndSplits][count - 1];
 			rows[kEndSplits][3] = static_cast<float>(count);
 			rows[kStartSplits][3] = kSplitCount;
-			if (poisson) {
-				rows[kShadowSampleParam][2] = a_frame.poisson / a_frame.resolution;
-				rows[kShadowSampleParam][3] = a_frame.poisson / a_frame.resolution;
-			}
+			if (poisson)
+				rows[kShadowSampleParam][2] = rows[kShadowSampleParam][3] = sampleScale;
 			return true;
 		}
 
@@ -341,74 +298,59 @@ namespace DCLF::Features::ShadowMask::Native
 			if (a_light.drawFocusShadows)
 				for (std::uint32_t i = 0; i < a_light.focus.size() && i < kFocusMaps; ++i)
 					Projection(a_light.focus[i].lightTransform.data(), a_frame.adjust, true, rows + kFocusShadowMapProj + i * 3, 3);
+			const auto& settings = *a_frame.settings;
 			const float bias = a_light.biasScale;
-			if (Engine::Running() == Engine::Runtime::Se1597) {
-				const float first = bias * kBiasFactor * (cascades ? a_frame.sunBiasScale : 1.0f);
-				const float second = bias * kBiasFactor * kThird * a_frame.secondBiasScale;
-				rows[kAlphaTestRef][1] = a_frame.biasScale * first;
-				rows[kAlphaTestRef][2] = a_frame.biasScale * second;
-			} else {
-				const float first = bias * kBiasFactor * (cascades ? a_frame.sunBiasScale : 1.0f);
-				const float second = bias * kSecondBiasAe * a_frame.secondBiasScale;
-				rows[kAlphaTestRef][1] = first * a_frame.biasScale;
-				rows[kAlphaTestRef][2] = second * a_frame.biasScale;
-			}
-			rows[kShadowLightParam][2] = a_light.farFlag ? a_frame.farParam : kNearParam;
+			const float secondBias = Engine::Running() == Engine::Runtime::Se1597 ? bias * kBiasFactor * kThird : bias * kSecondBiasAe;
+			rows[kAlphaTestRef][1] = bias * kBiasFactor * (cascades ? settings.sunBiasScale : 1.0f) * settings.biasScale;
+			rows[kAlphaTestRef][2] = secondBias * settings.secondBiasScale * settings.biasScale;
+			rows[kShadowLightParam][2] = a_light.farFlag ? settings.farParam : kNearParam;
 			if (a_technique & 0x1800000u)
 				rows[kShadowLightParam][0] = a_light.hasNiLight ? a_light.radius : 0.0f;
 			else if (a_technique & 0x400000u)
 				rows[kShadowLightParam][0] = a_light.spotFalloff;
 		}
 
-		PassResult BuildLight(const Frame& a_frame, const Light& a_light, Modes& a_modes, Run& a_run, Draw& a_draw, std::string& a_why)
+		PassResult BuildLight(const Frame& a_frame, const Light& a_light, Run& a_run, Draw& a_draw, std::string& a_why)
 		{
-			const auto raw = TechniqueOf(a_frame.view, a_light, a_frame.focusTargets);
-			const auto technique = raw - 0x2B;
-			if (a_light.descriptors.empty()) {
-				a_why = "a shadow light with no shadow map";
+			const auto fail = [&](std::string a_reason) {
+				a_why = std::move(a_reason);
 				return PassResult::Failed;
-			}
+			};
+			const auto technique = TechniqueOf(a_frame.view, a_light, a_frame.settings->focusTargets);
+			if (a_light.descriptors.empty())
+				return fail("a shadow light with no shadow map");
 			const auto mask = a_light.maskIndex;
 			static_assert(LightSelection::kMaxLights == 4);  // one light to each of the mask's channels
-			if (mask > 3) {
-				a_why = std::format("a shadow light on mask channel {}", mask);
-				return PassResult::Failed;
-			}
-			// The loop's write mode by channel, then SetupTechnique's depth bias and, for a local light, its scissor.
-			a_modes.write = a_frame.writeTable[mask];
-			a_modes.depthBias = 1;
-			if (!(technique & 0x200000u))
-				a_modes.scissor = 1;
+			if (mask > 3)
+				return fail(std::format("a shadow light on mask channel {}", mask));
 
 			auto& c = a_draw.constants;
-			c = {};
 			const float slice = static_cast<float>(static_cast<std::int32_t>(a_light.descriptors[0].slice));
 			if (!TechniqueRows(a_frame, technique, slice, c, a_why))
 				return PassResult::Failed;
 			GeometryRows(a_frame, a_light, technique, c);
-			c.alphaTestRef = 0.0f;
 
-			const ProgramInputs inputs{ .blend = Pipeline::EngineBlendState(a_modes.blend, a_modes.alphaToCoverage, a_modes.write, a_modes.blendExtra),
-				.raster = Pipeline::EngineRasterState(a_modes.fill, a_modes.cull, a_modes.depthBias, a_modes.scissor),
+			const auto& settings = *a_frame.settings;
+			// The engine's modes: the write mode of the light's channel, back faces culled, a depth bias and, for a local light, the scissor.
+			const ProgramInputs inputs{ .blend = Pipeline::EngineBlendState(0, 0, a_frame.writeTable[mask], 0),
+				.raster = Pipeline::EngineRasterState(0, 1, 1, (technique & 0x200000u) ? 0u : 1u),
 				.technique = technique,
-				.sceneShadows = a_frame.sceneShadows,
-				.filterBits = a_frame.filterBits,
+				.sceneShadows = settings.sceneShadows,
+				.filterBits = settings.filterBits,
 				.colourFormat = a_frame.colourFormat };
 			const auto* cached = s_programs.Find(ShadowMaskDraws::ProgramEpoch(), inputs);
 			if (!cached) {
 				CachedProgram entry{ .inputs = inputs };
-				const std::uint32_t vertexDescriptor = VertexDescriptorOf(technique, a_frame.sceneShadows);
-				std::uint32_t pixelDescriptor = PixelDescriptorOf(technique, a_frame.filterBits);
+				const std::uint32_t vertexDescriptor = VertexDescriptorOf(technique, settings.sceneShadows);
+				std::uint32_t pixelDescriptor = PixelDescriptorOf(technique, settings.filterBits);
 				if (LegacyGraphicsCompatibility::IsLegacyVersion())
 					pixelDescriptor = LegacyGraphicsCompatibility::NormalizeLegacyUtilityDescriptor(pixelDescriptor);
 				auto modifiedVertex = vertexDescriptor;
 				a_frame.state->ModifyShaderLookup(*a_frame.shader, modifiedVertex, pixelDescriptor);
 				entry.key.descriptor = pixelDescriptor;
 				entry.key.defineStage = Family::DefineStage::Pixel;
-				if (!Family::DescribeStates(entry.key, inputs.blend, nullptr, inputs.raster)) {
-					a_why = "a blend or rasterizer state with no description";
-					return PassResult::Failed;
-				}
+				if (!Family::DescribeStates(entry.key, inputs.blend, nullptr, inputs.raster))
+					return fail("a blend or rasterizer state with no description");
 				entry.key.colourFormats[0] = a_frame.colourFormat;
 				entry.vertexDesc = Family::VertexDescOf(*a_frame.shader, vertexDescriptor);
 				bool building = false;
@@ -427,10 +369,8 @@ namespace DCLF::Features::ShadowMask::Native
 			std::string detail;
 			if (const auto result = Family::LatchGeometry(a_frame.quad, 0, a_frame.quadTriangles, cached->vertexDesc,
 					D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, geometry, owners, &detail);
-				result != Family::GeometryResult::Ok) {
-				a_why = std::format("the screen quad: {} {}", Family::ReasonOf(result), detail);
-				return PassResult::Failed;
-			}
+				result != Family::GeometryResult::Ok)
+				return fail(std::format("the screen quad: {} {}", Family::ReasonOf(result), detail));
 			c.vertexRef = geometry.vertexRef;
 			c.indexRef = geometry.indexRef;
 			c.vertexLayout[0] = static_cast<std::uint32_t>(geometry.layout);
@@ -443,10 +383,8 @@ namespace DCLF::Features::ShadowMask::Native
 			// reads the map through t4's index either way. Other slots get a null view and the first sampler.
 			auto& depths = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils;
 			const auto target = static_cast<std::uint32_t>(a_light.descriptors[0].target);
-			if (target >= RE::RENDER_TARGETS_DEPTHSTENCIL::kTOTAL) {
-				a_why = std::format("a shadow map in depth target {}", target);
-				return PassResult::Failed;
-			}
+			if (target >= RE::RENDER_TARGETS_DEPTHSTENCIL::kTOTAL)
+				return fail(std::format("a shadow map in depth target {}", target));
 			std::array<ID3D11ShaderResourceView*, kSlots> views{};
 			views[2] = Unwrap(depths[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].depthSRV);
 			views[4] = Unwrap(depths[target].depthSRV);
@@ -454,34 +392,32 @@ namespace DCLF::Features::ShadowMask::Native
 			const bool focus = a_light.drawFocusShadows && (technique & 0x100u);
 			if (focus)
 				views[kFocusMapSlot] = Unwrap(depths[RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS].depthSRV);
+			std::string unread;
+			const auto readPublished = [&](std::uint32_t a_slot, std::string_view a_id) {
+				const auto result = ShadowMaskDraws::ReadPublished(a_frame.view, a_id, c.textures[a_slot]);
+				if (result != Family::InputResult::Graph)
+					unread = std::format("t{} holds '{}': {}", a_slot, a_id, Family::ReasonOf(result));
+				return result == Family::InputResult::Graph;
+			};
 			for (std::uint32_t t = 0; t < kSlots; ++t) {
 				auto* view = views[t];
 				Util::Outcome failure;
 				const auto slot = Family::SlotTexture(view, SlotKind(t), GpuTextures::Tag(GpuTextures::Source::FrameSlot, t), c.textures[t], owners, &failure);
 				if (slot == Family::SlotResult::Published) {
 					// A depth a graph pass writes is read by published id, so the graph orders the write before the masks.
-					const auto id = PublishedResources::ExportedId(view);
-					const auto result = ShadowMaskDraws::ReadPublished(a_frame.view, id, c.textures[t]);
-					if (result != Family::InputResult::Graph) {
-						a_why = std::format("t{} holds '{}': {}", t, id, Family::ReasonOf(result));
-						return PassResult::Failed;
-					}
+					if (!readPublished(t, PublishedResources::ExportedId(view)))
+						return fail(unread);
 				} else if (slot != Family::SlotResult::Ok) {
-					a_why = std::format("a texture it samples could not be imported: {}", GpuTextures::DescribeFailure(view, t, failure));
-					return PassResult::Failed;
+					return fail(std::format("a texture it samples could not be imported: {}", GpuTextures::DescribeFailure(view, t, failure)));
 				}
 			}
 			// t1, t3 and t7: Interior Sun's window entry maps of the three cascades, where the shadow epoch drew them this frame
 			// (Common/WindowShadow.hlsli, UTILITY_ORG). Their null views read as none.
 			if (a_light.kind == LightKind::Directional && Integrations::InteriorSun::WindowEntries::DrewThisFrame()) {
 				constexpr std::array<std::uint32_t, Integrations::InteriorSun::WindowEntries::kCascades> kEntrySlots{ 1, 3, 7 };
-				for (std::uint32_t e = 0; e < kEntrySlots.size(); ++e) {
-					const auto id = Integrations::InteriorSun::WindowEntries::kEntryIds[e];
-					if (const auto result = ShadowMaskDraws::ReadPublished(a_frame.view, id, c.textures[kEntrySlots[e]]); result != Family::InputResult::Graph) {
-						a_why = std::format("t{} holds '{}': {}", kEntrySlots[e], id, Family::ReasonOf(result));
-						return PassResult::Failed;
-					}
-				}
+				for (std::uint32_t e = 0; e < kEntrySlots.size(); ++e)
+					if (!readPublished(kEntrySlots[e], Integrations::InteriorSun::WindowEntries::kEntryIds[e]))
+						return fail(unread);
 			}
 			// t5: the main depth's stencil, which holds each focus target's index + 1 where its marks were drawn. It is read through the published
 			// main depth, since t2 may hold another depth (Terrain Blending's). Without it no pixel takes the focus maps.
@@ -495,29 +431,21 @@ namespace DCLF::Features::ShadowMask::Native
 			}
 			// s4 compares (filter 4) when the filter has bits. SetupGeometry then leaves s3 alone, which holds the default sampler (address 0,
 			// anisotropic) that the ORG build's filter-0 path reads. Without bits s3 is POINT.
-			const bool comparison = a_frame.filterBits != 0;
+			const bool comparison = settings.filterBits != 0;
 			for (std::uint32_t s = 0; s < kSlots; ++s) {
 				std::uint32_t filter = 0;
-				if (s == 4 && comparison)
-					filter = 4;
-				else if (s == kFocusMapSlot && focus)
+				if ((s == 4 && comparison) || (s == kFocusMapSlot && focus))
 					filter = 4;
 				else if (s == 3 && comparison)
 					filter = 3;
 				c.samplers[s] = Family::SlotSampler(0, filter, owners);
-				if (c.samplers[s] == GpuTextures::kInvalid) {
-					a_why = "its sampler modes have no graph sampler";
-					return PassResult::Failed;
-				}
+				if (c.samplers[s] == GpuTextures::kInvalid)
+					return fail("its sampler modes have no graph sampler");
 			}
 			a_draw.viewport = a_frame.viewport;
 			for (auto& owner : owners)
 				if (owner)
 					a_run.owners.push_back(std::move(owner));
-
-			// RestoreTechnique.
-			a_modes.depthBias = 0;
-			a_modes.scissor = 0;
 			return PassResult::Drawn;
 		}
 	}
@@ -552,19 +480,16 @@ namespace DCLF::Features::ShadowMask::Native
 		Frame frame;
 		if (!frame.Read(a_view, a_settings, a_sun, a_menuEye, a_why))
 			return false;
-		auto modes = Modes::Start();
 		for (const auto& light : a_lights) {
 			if (!light.maps) {
 				a_why = "a shadow light with no maps";
 				return false;
 			}
-			if (a_view == View::World && !Shadows::Native::DrewMaps(light.light))
-				continue;
-			if (a_view == View::World && MaskUnread(light))
+			if (a_view == View::World && (!Shadows::Native::DrewMaps(light.light) || MaskUnread(light)))
 				continue;
 			Draw draw{};
 			std::string why;
-			switch (BuildLight(frame, light, modes, a_run, draw, why)) {
+			switch (BuildLight(frame, light, a_run, draw, why)) {
 			case PassResult::Drawn:
 				a_run.draws.push_back(std::move(draw));
 				break;

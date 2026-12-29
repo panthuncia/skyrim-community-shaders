@@ -76,12 +76,6 @@ namespace DCLF::Features::ShadowMask
 		DrawConstants constants{};
 	};
 
-	struct Shape
-	{
-		View view = View::World;
-		bool operator==(const Shape&) const = default;
-	};
-
 	struct Run
 	{
 		View view = View::World;
@@ -144,8 +138,8 @@ namespace DCLF::Features::ShadowMask
 		std::uint64_t ProgramEpoch();
 		/** @brief Keeps a batch's imports and leases alive when it runs nothing, so the next batches find them. */
 		void Keep(Family::Owners&& a_owners);
-		/** @brief Runs a_run's view at the anchor. False means its draws were not drawn, and that is logged. */
-		bool Submit(std::shared_ptr<Run> a_run);
+		/** @brief Runs a_run's view at the anchor. A run that cannot be drawn is logged. */
+		void Submit(std::shared_ptr<Run> a_run);
 		std::string Status();
 	}
 }

@@ -60,7 +60,7 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 
 		struct Client : Family::ClientState<Run>
 		{
-			Shape shape;
+			View view = View::World;
 			std::string mainDepthId;
 			// Fixed at setup, so a new Publish needs no new client.
 			Family::PublishedInputs inputs;
@@ -125,13 +125,11 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 			/** @brief A run whose commit opened no draw records only the pass's barriers. */
 			static bool SkipsAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				return !a_frame.client || a_frame.client->draws.Skips(a_recording.Run());
+				return a_frame.client->draws.Skips(a_recording.Run());
 			}
 
 			static void Record(const Bindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
 			{
-				if (!a_frame.client)
-					return;
 				const org::RunRef latchRun = a_recording.Run();
 				const auto committed = a_frame.client->draws.Find(latchRun);
 				if (!committed)
@@ -208,13 +206,13 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 			a_inputs.Add(Family::RegisteredIdsAt(kSceneDepthRegister));
 		}
 
-		std::shared_ptr<Client> MakeClient(const Shape& a_shape)
+		std::shared_ptr<Client> MakeClient(View a_view)
 		{
 			auto client = std::make_shared<Client>();
-			client->shape = a_shape;
-			client->mainDepthId = MainDepthIdOf(a_shape.view);
-			client->id = std::string("cs.shadow-mask.") + NameOf(a_shape.view);
-			ListInputs(a_shape.view, client->inputs);
+			client->view = a_view;
+			client->mainDepthId = MainDepthIdOf(a_view);
+			client->id = std::string("cs.shadow-mask.") + NameOf(a_view);
+			ListInputs(a_view, client->inputs);
 			return client;
 		}
 
@@ -229,7 +227,7 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 			a_desc.sharedConstants = true;
 			a_desc.passes.push_back({ .name = a_client->id + ".draws",
 				.anchor = FrameAnchors::Anchor::EngineDraws,
-				.order = a_client->shape.view == View::World ? 3 : 4,
+				.order = a_client->view == View::World ? 3 : 4,
 				.kind = FrameAnchors::PassKind::Render,
 				.make = [client = a_client, target = a_target]() -> std::shared_ptr<org::RenderPass> {
 					return std::make_shared<ShadowMaskPass>(client, target);
@@ -265,7 +263,7 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 			::RenderGraph::Fatal("shadow masks", "kSHADOW_MASK cannot be imported");
 		namespace RF = ::RenderGraph::Frame;
 		for (const auto view : { View::World, View::Menu }) {
-			const auto client = MakeClient({ .view = view });
+			const auto client = MakeClient(view);
 			// The engine remakes kSHADOW_MASK with its other targets, which raises the display size, and the key then imports the new slot.
 			state.clients.Declare<TargetKey>(
 				static_cast<std::size_t>(view), client, RF::DependsOn(RF::Vars::DisplaySize()),
@@ -320,12 +318,10 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 		GetState().clients.Keep(std::move(a_owners));
 	}
 
-	bool Submit(std::shared_ptr<Run> a_run)
+	void Submit(std::shared_ptr<Run> a_run)
 	{
-		if (!a_run)
-			return false;
 		const auto view = static_cast<std::size_t>(a_run->view);
-		return GetState().clients.Submit(view, std::move(a_run));
+		GetState().clients.Submit(view, std::move(a_run));
 	}
 
 	std::string Status()
