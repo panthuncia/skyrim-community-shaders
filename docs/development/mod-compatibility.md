@@ -270,3 +270,7 @@ Look here before you hunt one of these. They happen without CS too.
   `TESObjectREFR::InitItemImpl` reads through a null player base. The crash log lists 0 plugins. Answer No, or install the master.
 - **Cloaks and hair blow further at a low update rate.** HDT-SMP's wind depends on the length of its step. The game shows the same when it is limited
   to that rate.
+- **ReShade as `dxgi.dll` with the Steam overlay, Vulkan mode, NVIDIA.** The game can close with an access violation in `nvwgf2umx.dll` or
+  `D3D12Core.dll` within a second of the first present. NVIDIA's driver presents Vulkan through a D3D12 swap chain of its own, on its own thread, and
+  both programs hook D3D12 and DXGI there. No CS code is on that stack, but only the Vulkan mode presents this way. Which hook breaks it is not known.
+  Rename ReShade's `dxgi.dll`, turn the overlay off, or use DirectX 12 (`CrashDump.cpp`, `LogPresentAdvice`).
