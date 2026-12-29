@@ -14,61 +14,16 @@ namespace RenderGraph::Engine::Pipeline
 	{
 		bool BlendFactorOf(D3D11_BLEND a_blend, rhi::BlendFactor& a_out)
 		{
-			switch (a_blend) {
-			case D3D11_BLEND_ZERO:
-				a_out = rhi::BlendFactor::Zero;
-				return true;
-			case D3D11_BLEND_ONE:
-				a_out = rhi::BlendFactor::One;
-				return true;
-			case D3D11_BLEND_SRC_COLOR:
-				a_out = rhi::BlendFactor::SrcColor;
-				return true;
-			case D3D11_BLEND_INV_SRC_COLOR:
-				a_out = rhi::BlendFactor::InvSrcColor;
-				return true;
-			case D3D11_BLEND_SRC_ALPHA:
-				a_out = rhi::BlendFactor::SrcAlpha;
-				return true;
-			case D3D11_BLEND_INV_SRC_ALPHA:
-				a_out = rhi::BlendFactor::InvSrcAlpha;
-				return true;
-			case D3D11_BLEND_DEST_ALPHA:
-				a_out = rhi::BlendFactor::DstAlpha;
-				return true;
-			case D3D11_BLEND_INV_DEST_ALPHA:
-				a_out = rhi::BlendFactor::InvDstAlpha;
-				return true;
-			case D3D11_BLEND_DEST_COLOR:
-				a_out = rhi::BlendFactor::DstColor;
-				return true;
-			case D3D11_BLEND_INV_DEST_COLOR:
-				a_out = rhi::BlendFactor::InvDstColor;
-				return true;
-			case D3D11_BLEND_SRC_ALPHA_SAT:
-				a_out = rhi::BlendFactor::SrcAlphaSat;
-				return true;
-			case D3D11_BLEND_BLEND_FACTOR:
-				a_out = rhi::BlendFactor::BlendFactor;
-				return true;
-			case D3D11_BLEND_INV_BLEND_FACTOR:
-				a_out = rhi::BlendFactor::InvBlendFactor;
-				return true;
-			case D3D11_BLEND_SRC1_COLOR:
-				a_out = rhi::BlendFactor::Src1Color;
-				return true;
-			case D3D11_BLEND_INV_SRC1_COLOR:
-				a_out = rhi::BlendFactor::InvSrc1Color;
-				return true;
-			case D3D11_BLEND_SRC1_ALPHA:
-				a_out = rhi::BlendFactor::Src1Alpha;
-				return true;
-			case D3D11_BLEND_INV_SRC1_ALPHA:
-				a_out = rhi::BlendFactor::InvSrc1Alpha;
-				return true;
-			default:
+			using F = rhi::BlendFactor;
+			// From D3D11_BLEND_ZERO on. D3D11 has no 12 and 13.
+			static constexpr F kFactors[]{ F::Zero, F::One, F::SrcColor, F::InvSrcColor, F::SrcAlpha, F::InvSrcAlpha, F::DstAlpha, F::InvDstAlpha,
+				F::DstColor, F::InvDstColor, F::SrcAlphaSat, F::Zero, F::Zero, F::BlendFactor, F::InvBlendFactor, F::Src1Color, F::InvSrc1Color,
+				F::Src1Alpha, F::InvSrc1Alpha };
+			static_assert(std::size(kFactors) == D3D11_BLEND_INV_SRC1_ALPHA);
+			if (a_blend < D3D11_BLEND_ZERO || a_blend > D3D11_BLEND_INV_SRC1_ALPHA || (a_blend > D3D11_BLEND_SRC_ALPHA_SAT && a_blend < D3D11_BLEND_BLEND_FACTOR))
 				return false;
-			}
+			a_out = kFactors[a_blend - D3D11_BLEND_ZERO];
+			return true;
 		}
 
 		bool BlendOpOf(D3D11_BLEND_OP a_op, rhi::BlendOp& a_out)
@@ -86,6 +41,10 @@ namespace RenderGraph::Engine::Pipeline
 
 		bool IsAddress(D3D11_TEXTURE_ADDRESS_MODE a_mode) { return a_mode >= D3D11_TEXTURE_ADDRESS_WRAP && a_mode <= D3D11_TEXTURE_ADDRESS_MIRROR_ONCE; }
 
+		bool IsFill(D3D11_FILL_MODE a_mode) { return a_mode == D3D11_FILL_WIREFRAME || a_mode == D3D11_FILL_SOLID; }
+
+		bool IsCull(D3D11_CULL_MODE a_mode) { return a_mode >= D3D11_CULL_NONE && a_mode <= D3D11_CULL_BACK; }
+
 		bool ValidFace(const D3D11_DEPTH_STENCILOP_DESC& a_face)
 		{
 			return IsStencilOp(a_face.StencilFailOp) && IsStencilOp(a_face.StencilDepthFailOp) && IsStencilOp(a_face.StencilPassOp) && IsCompare(a_face.StencilFunc);
@@ -94,6 +53,12 @@ namespace RenderGraph::Engine::Pipeline
 		[[noreturn]] void NotD3D11(std::string_view a_what, int a_value)
 		{
 			::RenderGraph::Fatal("D3D11 state conversion", std::format("{} {} is not a D3D11 value", a_what, a_value));
+		}
+
+		bool Refuse(std::string& a_error, std::string a_why)
+		{
+			a_error = std::move(a_why);
+			return false;
 		}
 
 		// D3D11 starts at 1 and rhi at 0, in the same order.
@@ -141,11 +106,9 @@ namespace RenderGraph::Engine::Pipeline
 			target.writeMask = static_cast<rhi::ColorWriteEnable>(source.RenderTargetWriteMask & 0xF);
 			if (!BlendFactorOf(source.SrcBlend, target.srcColor) || !BlendFactorOf(source.DestBlend, target.dstColor) ||
 				!BlendOpOf(source.BlendOp, target.colorOp) || !BlendFactorOf(source.SrcBlendAlpha, target.srcAlpha) ||
-				!BlendFactorOf(source.DestBlendAlpha, target.dstAlpha) || !BlendOpOf(source.BlendOpAlpha, target.alphaOp)) {
+				!BlendFactorOf(source.DestBlendAlpha, target.dstAlpha) || !BlendOpOf(source.BlendOpAlpha, target.alphaOp))
 				// D3D11 validates a disabled target's factors too, so a bad value is a real error.
-				a_error = std::format("target {} has a blend factor or op that is not a D3D11 value", i);
-				return false;
-			}
+				return Refuse(a_error, std::format("target {} has a blend factor or op that is not a D3D11 value", i));
 		}
 		return true;
 	}
@@ -169,52 +132,35 @@ namespace RenderGraph::Engine::Pipeline
 
 	bool ValidDepthStencil(const D3D11_DEPTH_STENCIL_DESC& a_desc, std::string& a_error)
 	{
-		if (a_desc.DepthEnable && (a_desc.DepthWriteMask != D3D11_DEPTH_WRITE_MASK_ZERO && a_desc.DepthWriteMask != D3D11_DEPTH_WRITE_MASK_ALL)) {
-			a_error = std::format("depth write mask {}", static_cast<int>(a_desc.DepthWriteMask));
-			return false;
-		}
-		if (a_desc.DepthEnable && !IsCompare(a_desc.DepthFunc)) {
-			a_error = std::format("depth function {}", static_cast<int>(a_desc.DepthFunc));
-			return false;
-		}
-		if (a_desc.StencilEnable && (!ValidFace(a_desc.FrontFace) || !ValidFace(a_desc.BackFace))) {
-			a_error = "a stencil face's op or function";
-			return false;
-		}
+		if (a_desc.DepthEnable && a_desc.DepthWriteMask != D3D11_DEPTH_WRITE_MASK_ZERO && a_desc.DepthWriteMask != D3D11_DEPTH_WRITE_MASK_ALL)
+			return Refuse(a_error, std::format("depth write mask {}", static_cast<int>(a_desc.DepthWriteMask)));
+		if (a_desc.DepthEnable && !IsCompare(a_desc.DepthFunc))
+			return Refuse(a_error, std::format("depth function {}", static_cast<int>(a_desc.DepthFunc)));
+		if (a_desc.StencilEnable && (!ValidFace(a_desc.FrontFace) || !ValidFace(a_desc.BackFace)))
+			return Refuse(a_error, "a stencil face's op or function");
 		return true;
 	}
 
 	bool ValidRasterizer(const D3D11_RASTERIZER_DESC& a_desc, std::string& a_error)
 	{
-		if (a_desc.FillMode != D3D11_FILL_WIREFRAME && a_desc.FillMode != D3D11_FILL_SOLID) {
-			a_error = std::format("fill mode {}", static_cast<int>(a_desc.FillMode));
-			return false;
-		}
-		if (a_desc.CullMode != D3D11_CULL_NONE && a_desc.CullMode != D3D11_CULL_FRONT && a_desc.CullMode != D3D11_CULL_BACK) {
-			a_error = std::format("cull mode {}", static_cast<int>(a_desc.CullMode));
-			return false;
-		}
+		if (!IsFill(a_desc.FillMode))
+			return Refuse(a_error, std::format("fill mode {}", static_cast<int>(a_desc.FillMode)));
+		if (!IsCull(a_desc.CullMode))
+			return Refuse(a_error, std::format("cull mode {}", static_cast<int>(a_desc.CullMode)));
 		return true;
 	}
 
 	bool ValidSampler(const D3D11_SAMPLER_DESC& a_desc, std::string& a_error)
 	{
-		for (const auto mode : { a_desc.AddressU, a_desc.AddressV, a_desc.AddressW }) {
-			if (!IsAddress(mode)) {
-				a_error = std::format("address mode {}", static_cast<int>(mode));
-				return false;
-			}
-		}
+		for (const auto mode : { a_desc.AddressU, a_desc.AddressV, a_desc.AddressW })
+			if (!IsAddress(mode))
+				return Refuse(a_error, std::format("address mode {}", static_cast<int>(mode)));
 		const auto filter = static_cast<std::uint32_t>(a_desc.Filter);
 		// D3D11_FILTER bits: anisotropic 0x40, comparison reduction 0x80.
-		if ((filter & 0x40) && a_desc.MaxAnisotropy > D3D11_REQ_MAXANISOTROPY) {
-			a_error = std::format("max anisotropy {}", a_desc.MaxAnisotropy);
-			return false;
-		}
-		if ((filter & 0x180) == 0x80 && !IsCompare(a_desc.ComparisonFunc)) {
-			a_error = std::format("comparison function {}", static_cast<int>(a_desc.ComparisonFunc));
-			return false;
-		}
+		if ((filter & 0x40) && a_desc.MaxAnisotropy > D3D11_REQ_MAXANISOTROPY)
+			return Refuse(a_error, std::format("max anisotropy {}", a_desc.MaxAnisotropy));
+		if ((filter & 0x180) == 0x80 && !IsCompare(a_desc.ComparisonFunc))
+			return Refuse(a_error, std::format("comparison function {}", static_cast<int>(a_desc.ComparisonFunc)));
 		return true;
 	}
 
@@ -237,30 +183,14 @@ namespace RenderGraph::Engine::Pipeline
 
 	rhi::RasterState RasterFromD3D11(const D3D11_RASTERIZER_DESC& a_desc)
 	{
-		rhi::RasterState out{};
-		switch (a_desc.FillMode) {
-		case D3D11_FILL_WIREFRAME:
-			out.fill = rhi::FillMode::Wireframe;
-			break;
-		case D3D11_FILL_SOLID:
-			out.fill = rhi::FillMode::Solid;
-			break;
-		default:
+		if (!IsFill(a_desc.FillMode))
 			NotD3D11("fill mode", a_desc.FillMode);
-		}
-		switch (a_desc.CullMode) {
-		case D3D11_CULL_NONE:
-			out.cull = rhi::CullMode::None;
-			break;
-		case D3D11_CULL_FRONT:
-			out.cull = rhi::CullMode::Front;
-			break;
-		case D3D11_CULL_BACK:
-			out.cull = rhi::CullMode::Back;
-			break;
-		default:
+		if (!IsCull(a_desc.CullMode))
 			NotD3D11("cull mode", a_desc.CullMode);
-		}
+		rhi::RasterState out{};
+		out.fill = a_desc.FillMode == D3D11_FILL_WIREFRAME ? rhi::FillMode::Wireframe : rhi::FillMode::Solid;
+		// D3D11 starts at 1 and rhi at 0, in the same order.
+		out.cull = static_cast<rhi::CullMode>(a_desc.CullMode - D3D11_CULL_NONE);
 		out.frontCCW = a_desc.FrontCounterClockwise != FALSE;
 		out.depthBias = static_cast<float>(a_desc.DepthBias);
 		out.depthBiasClamp = a_desc.DepthBiasClamp;
