@@ -12,7 +12,7 @@ namespace Snapshot
 {
 	struct GameCameraAccess
 	{
-		static const CameraView& Main(const FrameSnapshot& a_snapshot) { return a_snapshot.cameras.Current(ViewId::Main); }
+		static const CameraView& Main(const FrameSnapshot& a_snapshot) { return a_snapshot.mainCamera; }
 
 		/** @brief The main camera's sample, for the presentation blend. */
 		static const CameraSample& Sample(const FrameSnapshot& a_snapshot) { return a_snapshot.camera; }
@@ -21,7 +21,7 @@ namespace Snapshot
 		static const CameraSample& PreviousSample(const FrameSnapshot& a_snapshot) { return a_snapshot.previousCamera; }
 
 		/** @brief For the capture. Game thread, before the snapshot is published. */
-		static CameraView& MainForCapture(FrameSnapshot& a_snapshot) { return a_snapshot.cameras.current[static_cast<std::size_t>(ViewId::Main)]; }
+		static CameraView& MainForCapture(FrameSnapshot& a_snapshot) { return a_snapshot.mainCamera; }
 		static CameraSample& SampleForCapture(FrameSnapshot& a_snapshot) { return a_snapshot.camera; }
 		static CameraSample& PreviousSampleForCapture(FrameSnapshot& a_snapshot) { return a_snapshot.previousCamera; }
 

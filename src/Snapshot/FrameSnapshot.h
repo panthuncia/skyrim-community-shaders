@@ -68,13 +68,6 @@ namespace Snapshot
 		bool operator==(const MenuStates&) const = default;
 	};
 
-	/** @brief The views a snapshot carries cameras for. The capture fills Main. Cube faces and shadow views get rows when ported. */
-	enum class ViewId : std::uint8_t
-	{
-		Main,
-		Count
-	};
-
 	struct CameraView
 	{
 		bool valid = false;
@@ -85,14 +78,6 @@ namespace Snapshot
 		RE::NiRect<float> port{};
 		// As BSGraphics::State::SetCameraData makes them, row-major and unjittered.
 		std::array<float, 16> view{}, proj{}, viewProj{};
-	};
-
-	/** @brief The cameras by view. */
-	struct Cameras
-	{
-		std::array<CameraView, static_cast<std::size_t>(ViewId::Count)> current{};
-
-		const CameraView& Current(ViewId a_view) const { return current[static_cast<std::size_t>(a_view)]; }
 	};
 
 	/** @brief How the presentation blend places the main camera. */
@@ -216,7 +201,7 @@ namespace Snapshot
 		std::array<std::shared_ptr<const void>, kBlocks> blocks{};
 		// The camera the game updated with, not the one a render frame draws (FrameCamera::View()). Private so that render-side code cannot place
 		// things by the wrong eye. Snapshot/GameCamera.h reads it.
-		Cameras cameras{};
+		CameraView mainCamera{};
 		CameraSample camera{};
 		CameraSample previousCamera{};  // of the previous game update, invalid if the game did not run in it
 	};
@@ -238,34 +223,22 @@ namespace Snapshot
 		 * @brief The game's main camera, for captures that cull, select or sample around the player. Render frames draw from a different eye, so a
 		 * capture's output must stay absolute. The render side makes it relative to FrameCamera::DrawnEye().
 		 */
-		const CameraView& GameCamera() const { return snapshot.cameras.Current(ViewId::Main); }
-
-		template <FeatureBlock T>
-		void Set(const T& a_block)
-		{
-			constexpr auto index = static_cast<std::size_t>(T::kId);
-			if (previous)
-				if (const auto* before = previous->Block<T>(); before && *before == a_block) {
-					snapshot.blocks[index] = previous->blocks[index];
-					++shared;
-					return;
-				}
-			snapshot.blocks[index] = std::make_shared<const T>(a_block);
-			++made;
-		}
+		const CameraView& GameCamera() const { return snapshot.mainCamera; }
 
 		/** @brief Shares the previous snapshot's block when equal. */
-		template <FeatureBlock T>
+		template <class T>
+			requires FeatureBlock<std::remove_cvref_t<T>>
 		void Set(T&& a_block)
 		{
-			constexpr auto index = static_cast<std::size_t>(T::kId);
+			using Block = std::remove_cvref_t<T>;
+			constexpr auto index = static_cast<std::size_t>(Block::kId);
 			if (previous)
-				if (const auto* before = previous->Block<T>(); before && *before == a_block) {
+				if (const auto* before = previous->Block<Block>(); before && *before == a_block) {
 					snapshot.blocks[index] = previous->blocks[index];
 					++shared;
 					return;
 				}
-			snapshot.blocks[index] = std::make_shared<const T>(std::move(a_block));
+			snapshot.blocks[index] = std::make_shared<const Block>(std::forward<T>(a_block));
 			++made;
 		}
 
