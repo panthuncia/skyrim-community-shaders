@@ -457,8 +457,9 @@ public:
 	bool IsFullScreenMenuOpen() const { return IsMainOrLoadingMenuOpen() || isMapMenuOpen || isStatsMenuOpen; }
 
 	/**
-	 * @brief Fills the shared constant buffer. A function of the adopted snapshot's core block (Snapshot::CoreFrame), CS settings
-	 * and render state: it reads no engine object.
+	 * @brief Fills the shared constants. The first call of a render makes them whole; the later ones write only what changes within a
+	 * render (UpdateLateSharedData, and UpdateLateBlocks in FeatureBuffer.cpp). A function of the adopted snapshot's core block
+	 * (Snapshot::CoreFrame), CS settings and render state: it reads no engine object.
 	 * @param a_inWorld Whether the main world view renders (fills the water tiles and the post-water composite flag).
 	 */
 	void UpdateSharedData(bool a_inWorld);
@@ -586,7 +587,14 @@ private:
 
 	std::optional<TonemapOwner> tonemapOwner;
 	Snapshot::RenderTick tonemapOwnerFrame;  // the render frame tonemapOwner was resolved in
-	inline static SharedDataCB sharedData{};
+	/** @brief lastSharedData for a new render, but the late fields. */
+	void MakeSharedData();
+	/**
+	 * @brief The fields that differ between a render's points: the target size and what upscaling and TAA read (the upscale comes between
+	 * the world and the UI), and the water cells and the water composite, which only the world has.
+	 */
+	void UpdateLateSharedData(bool a_inWorld);
+	std::uint64_t sharedDataRender = UINT64_MAX;  // the FrameClock frame MakeSharedData last ran in
 	uint historyResetFrame = UINT_MAX;
 	uint historyBreakFrame = UINT_MAX;  // the frame historyBreaks last counted
 	std::uint32_t historyBreaks = 0;
