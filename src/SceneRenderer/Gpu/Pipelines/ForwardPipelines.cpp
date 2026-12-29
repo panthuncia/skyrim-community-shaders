@@ -90,7 +90,8 @@ namespace SceneRenderer
 		auto manifestIdentity = RefractionManifestIdentity(format, depthFormat, writeMask, frontCCW);
 		const std::string id = a_lines ? "dclf.refraction.lines" : "dclf.refraction";
 		const auto build = [device = device, layout = ShadowLayout(), format, depthFormat, writeMask, frontCCW, a_lines](const ShaderPrograms::ShadowProgram& a_program) {
-			return BuildRefraction(device, layout, &a_program, format, depthFormat, writeMask, frontCCW, a_lines);
+			const auto own = ProgramForBuild(a_program);
+			return BuildRefraction(device, layout, &own, format, depthFormat, writeMask, frontCCW, a_lines);
 		};
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->refractionUtility), *program, [utility = input->refractionUtility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) { ShaderPrograms::Get().RebuildShadow(kRefractionTechnique, *utility, std::move(a_done)); }, build);
 		r.requested = true;
@@ -150,7 +151,8 @@ namespace SceneRenderer
 											   a_key.runtimePixel);
 		const auto build = [device = device, zLayout = zLayout->GetHandle(), forwardTargets, cull, frontCCW = *input->frontCCW,
 							   lines = (a_key.flags & ForwardPipelineKey::kForwardLines) != 0](const ShaderPrograms::ForwardProgram& a_program) {
-			return BuildForward(device, zLayout, &a_program, forwardTargets, cull, frontCCW, lines);
+			const auto own = ProgramForBuild(a_program);
+			return BuildForward(device, zLayout, &own, forwardTargets, cull, frontCCW, lines);
 		};
 		const RE::BSShader* shader = source;
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *program, [family, familyKey, shader, descriptors](ShaderPrograms::Rebuilt<ShaderPrograms::ForwardProgram> a_done) {

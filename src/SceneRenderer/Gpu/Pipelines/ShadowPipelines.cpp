@@ -127,7 +127,8 @@ namespace SceneRenderer
 		}
 		const std::string id = fmt::format("dclf.shadow.{:08X}.{:X}.{:016X}.{}", a_key.technique, a_key.rasterFlags, a_key.vertexLayout, a_key.viewState);
 		const auto build = [device = device, layout = ShadowLayout(), key = a_key, rasterState](const ShaderPrograms::ShadowProgram& a_program) {
-			return BuildShadow(device, layout, key, &a_program, rasterState);
+			const auto own = ProgramForBuild(a_program);
+			return BuildShadow(device, layout, key, &own, rasterState);
 		};
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->utility), *program, [technique = programTechnique, utility = input->utility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) { ShaderPrograms::Get().RebuildShadow(technique, *utility, std::move(a_done)); }, build);
 		s.entries.try_emplace(a_key);

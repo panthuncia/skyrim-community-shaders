@@ -76,26 +76,52 @@ namespace SceneRenderer
 	static_assert(std::has_unique_object_representations_v<ProgramDescriptors>);
 	using ProgramDescriptorsHash = BytesHash<ProgramDescriptors>;
 
-	/** @brief A compiled stage's SPIR-V or DXIL, shared with the stage cache's artifact. */
+	class StageModule;
+
+	/**
+	 * @brief A compiled stage's binary (SPIR-V or DXIL), as programs hold it: its size and where its bytes are. Most stages wait long for
+	 * a pipeline or never get one, so the bytes stay in the shader store until a build reads them.
+	 *
+	 * A build makes its own copy of its program with ForBuild. The bytes of a stage are read when that copy first asks, and freed with
+	 * the last copy that has them.
+	 */
 	class StageBinary
 	{
 	public:
 		StageBinary() = default;
-		/** @brief a_bytes may alias the object that owns them. */
-		explicit StageBinary(std::shared_ptr<const std::vector<std::byte>> a_bytes) :
-			bytes(std::move(a_bytes)) {}
+		explicit StageBinary(std::shared_ptr<const StageModule> a_module) :
+			module(std::move(a_module)) {}
 
-		std::span<const std::byte> Bytes() const { return bytes ? std::span<const std::byte>(*bytes) : std::span<const std::byte>(); }
+		std::size_t size() const;
+		bool empty() const { return size() == 0; }
+		/** @brief The stage itself, the same for every copy. */
+		const StageModule* Module() const { return module.get(); }
+
+		/** @brief A copy that can give the bytes. One thread's, and not the render thread's: the first use reads a file. */
+		StageBinary ForBuild() const;
+		/** @brief A copy that holds no bytes. */
+		StageBinary WithoutBytes() const { return StageBinary(module); }
+		/** @brief The bytes, valid while this copy lives. Only a ForBuild copy has them. Throws when they can't be read. */
+		std::span<const std::byte> Bytes() const;
 		operator std::span<const std::byte>() const { return Bytes(); }
 		const std::byte* data() const { return Bytes().data(); }
-		std::size_t size() const { return bytes ? bytes->size() : 0; }
-		bool empty() const { return size() == 0; }
 
 	private:
-		std::shared_ptr<const std::vector<std::byte>> bytes;
+		std::shared_ptr<const StageModule> module;
+		bool forBuild = false;
+		mutable std::shared_ptr<const std::vector<std::byte>> bytes;
 	};
 
-	/** @brief Whether a program can never be made from the current sources, and why. */
+	/** @brief A build's own copy of a program, whose stages give their bytes (StageBinary::ForBuild). */
+	template <class P>
+	P ProgramForBuild(const P& a_program)
+	{
+		P copy = a_program;
+		copy.ForEachStage([](StageBinary& a_stage) { a_stage = a_stage.ForBuild(); });
+		return copy;
+	}
+
+	/** @brief Whether a program can never be made from the current sources, and what the compiler said. */
 	struct ProgramFailure
 	{
 		bool failed = false;
@@ -130,6 +156,12 @@ namespace SceneRenderer
 			StageBinary pulledDepthTexVertex;
 			// The foliage visibility path's, or empty.
 			StageBinary foliageIdVertex, foliageIdPixel, foliagePose, foliageLight;
+			void ForEachStage(auto&& a_visit)
+			{
+				for (auto* stage : { &vertex, &pixel, &depthPixel, &pulledVertex, &pulledDepthPixel, &pulledPixel, &pulledDepthVertex, &pulledDepthTexVertex, &foliageIdVertex,
+						 &foliageIdPixel, &foliagePose, &foliageLight })
+					a_visit(*stage);
+			}
 			// A key whose vertex layout lacks one fails.
 			std::uint32_t vertexAttributes = 0;
 			// The oldest stage's sources generation.
@@ -202,6 +234,12 @@ namespace SceneRenderer
 			StageBinary vertex;
 			StageBinary pixel;
 			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
+
+			void ForEachStage(auto&& a_visit)
+			{
+				a_visit(vertex);
+				a_visit(pixel);
+			}
 		};
 		/** @brief The pipeline lane. Null while they build. */
 		std::shared_ptr<const ShadowProgram> FindShadow(std::uint32_t a_technique, RE::BSShader& a_utility,
@@ -213,6 +251,12 @@ namespace SceneRenderer
 			StageBinary depthVertex, depthPixel;  // depth
 			StageBinary vertex2, pixel2;          // empty with one colour program
 			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
+
+			void ForEachStage(auto&& a_visit)
+			{
+				for (auto* stage : { &vertex, &pixel, &depthVertex, &depthPixel, &vertex2, &pixel2 })
+					a_visit(*stage);
+			}
 		};
 		std::shared_ptr<const DrawProgram> FindDrawFamily(Api::DrawFamily a_family, RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
 
@@ -221,6 +265,12 @@ namespace SceneRenderer
 		{
 			StageBinary vertex, pixel;
 			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
+
+			void ForEachStage(auto&& a_visit)
+			{
+				a_visit(vertex);
+				a_visit(pixel);
+			}
 		};
 		/** @brief The pipeline lane. Null until both stages are compiled. */
 		std::shared_ptr<const ForwardProgram> FindForward(const ProgramDescriptors& a_descriptors, RE::BSShader& a_lighting, ProgramFailure* a_failed = nullptr);

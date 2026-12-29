@@ -268,7 +268,8 @@ namespace SceneRenderer
 			a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.passDescriptor, a_key.rasterFlags, a_key.vertexLayout);
 		const auto build = [device = device, layout = layout->GetHandle(), zLayout = zLayout->GetHandle(), key = a_key, formats = inputTargets, state,
 							   frontCCW = *input->frontCCW](const ShaderPrograms::Program& a_program) {
-			return Build(device, layout, zLayout, key, &a_program, formats, state, frontCCW);
+			const auto own = ProgramForBuild(a_program);
+			return Build(device, layout, zLayout, key, &own, formats, state, frontCCW);
 		};
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *program, [family, member, key = a_key, shader](ShaderPrograms::Rebuilt<ShaderPrograms::Program> a_done) {
 			if (member)
@@ -701,7 +702,7 @@ namespace SceneRenderer
 			return held;
 		auto made = std::make_shared<ZPipelines>();
 		a_depth.Create(a_device, made->depth, fmt::format("{} pulled depth", a_name));
-		made->stage = a_stage;
+		made->stage = a_stage.WithoutBytes();
 		made->raster = a_depth.raster;
 		made->depthFormat = a_depthFormat;
 		// The focus marks redraw a focus target's members over the main depth and set the stencil to target index + 1, as Main::RenderDepth does for
@@ -1001,7 +1002,10 @@ namespace SceneRenderer
 			a_key.rasterFlags, a_key.vertexLayout);
 		const auto build = [device = device, zLayout = zLayout->GetHandle(), key = a_key, ranges, depth = input->targets.depth, frontCCW = *input->frontCCW, family,
 							   keyName](const DeferredPrograms& a_programs) {
-			return BuildDeferred(ProgramFamilySlotOf(family), keyName, device, zLayout, key, a_programs, ranges, depth, frontCCW);
+			DeferredPrograms own = a_programs;
+			for (auto& program : own.programs)
+				program = std::make_shared<const ShaderPrograms::Program>(ProgramForBuild(*program));
+			return BuildDeferred(ProgramFamilySlotOf(family), keyName, device, zLayout, key, own, ranges, depth, frontCCW);
 		};
 		const auto joined = JoinDeferredPrograms(std::move(programs));
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *joined, [family, keys = std::move(programKeys), shader](ShaderPrograms::Rebuilt<DeferredPrograms> a_done) { RebuildDeferredPrograms(family, keys, *shader, std::move(a_done)); }, build);
@@ -1235,7 +1239,7 @@ namespace SceneRenderer
 				return out;
 			const auto version = std::static_pointer_cast<const Impl::SetVersion>(a_catalog.setVersion);
 			out.version = version;
-			ankerl::unordered_dense::set<const std::byte*> stages;
+			ankerl::unordered_dense::set<const StageModule*> stages;
 			for (const auto first : version->zGroupFirst) {
 				if (first >= version->pipelines.size() || !version->pipelines[first])
 					continue;
@@ -1243,10 +1247,11 @@ namespace SceneRenderer
 				if (!built.z)
 					continue;
 				const auto& z = *built.z;
-				if (stages.insert(z.stage.data()).second)
+				if (stages.insert(z.stage.Module()).second)
 					out.stageBytes += z.stage.size();
 				try {
-					Impl::PipelineDesc desc(DrawPipelines::Get().impl->zLayout->GetHandle(), z.stage, a_pixel, z.depthFormat);
+					const auto stage = z.stage.ForBuild();
+					Impl::PipelineDesc desc(DrawPipelines::Get().impl->zLayout->GetHandle(), stage, a_pixel, z.depthFormat);
 					desc.raster = z.raster;
 					desc.depth.ds.depthEnable = true;
 					desc.depth.ds.depthWrite = false;
