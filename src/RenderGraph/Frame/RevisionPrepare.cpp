@@ -86,32 +86,8 @@ namespace RenderGraph::Frame::Revision
 				std::vector<org::services::TextureVersionRequest> requests;
 				requests.reserve(job->plans.size());
 				for (const auto& plan : job->plans) {
-					auto prepared = GraphResources::Resource::Prepare(*plan);
-					org::services::TextureVersionRequest request;
-					request.slot = prepared.slot;
-					request.image = prepared.resource;
-					request.extent = { prepared.extent[0], prepared.extent[1], prepared.extent[2] };
-					// Its birth (Frame/Birth.h).
-					switch (prepared.contents) {
-					case GraphResources::Contents::Zero:
-						request.contents = org::services::TextureContents::Zero;
-						break;
-					case GraphResources::Contents::Value:
-						request.contents = org::services::TextureContents::Value;
-						request.value = prepared.value;
-						request.valueFormat = rhi::helpers::ToRHI(prepared.valueFormat);
-						break;
-					case GraphResources::Contents::Fill:
-						request.contents = org::services::TextureContents::Fill;
-						request.fill = prepared.fill;
-						break;
-					default:
-						request.contents = org::services::TextureContents::Undefined;
-						break;
-					}
-					request.owner = prepared.exported;
-					requests.push_back(std::move(request));
-					job->versions.push_back(std::move(prepared));
+					job->versions.push_back(GraphResources::Resource::Prepare(*plan));
+					requests.push_back(job->versions.back());
 				}
 				// Their passes write them once adopted, so nothing fills them.
 				for (const auto& input : job->textureRequests) {

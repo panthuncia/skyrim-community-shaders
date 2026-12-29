@@ -32,6 +32,11 @@ namespace org
 	struct BufferVersion;
 }
 
+namespace org::services
+{
+	struct TextureVersionRequest;
+}
+
 /**
 * @brief The features' own textures and buffers, as render graph resources. Each twin owns an ORG resource named "Feature::Name", and can
 * export a D3D11 texture and views of the same memory for readers outside the graphs: a native handle that follows ORG's moves
@@ -108,39 +113,11 @@ namespace GraphResources
 	/** @brief A texture's width, height, and depth (3D) or slice count (2D). */
 	using Extent = std::array<UINT, 3>;
 
-	/** @brief What a new version holds before its first write. All but Undefined are written before the version is ready. */
-	enum class Contents : std::uint8_t
-	{
-		Undefined,  // to be written before any read
-		Zero,
-		Value,  // every texel is PreparedVersion::value, in valueFormat
-		Fill,   // PreparedVersion::fill wrote it
-	};
-
-	/** @brief Writes one subresource. Any thread. */
-	using TexelWriter = org::TextureFillWriter;
-
 	/** @brief What adoption needs of an exported twin's version. Opaque outside GraphResources.cpp. */
 	struct PreparedExport;
 
 	/** @brief What Prepare reads of a twin. Opaque outside GraphResources.cpp. */
 	struct PreparePlan;
-
-	/** @brief A twin's next version, not yet adopted. The slot adopts it at a frame boundary, and then Resource::AdoptPrepared takes it. */
-	struct PreparedVersion
-	{
-		std::shared_ptr<org::VersionedTexture> slot;
-		std::shared_ptr<org::GloballyIndexedResource> resource;  // its memory is made
-		Contents contents = Contents::Undefined;
-		TexelWriter fill;                               // Contents::Fill only
-		std::array<float, 4> value{};                   // Contents::Value only
-		DXGI_FORMAT valueFormat = DXGI_FORMAT_UNKNOWN;  // Contents::Value only
-		Extent extent{};
-		const void* twin = nullptr;                      // the Resource it was prepared for
-		std::shared_ptr<const PreparedExport> exported;  // null for a graph-only twin
-		bool placed = false;                             // made in memory it shares, at its place in a frame placement
-		explicit operator bool() const { return resource != nullptr; }
-	};
 
 	class Resource;
 
@@ -217,16 +194,17 @@ namespace GraphResources
 			bool a_keepSlots = false) const;
 
 		/**
-		* @brief Any thread. Makes the version with its memory, and an exported twin's wrap and views, so that adoption only moves pointers.
-		* Throws when something cannot be made. A colour export is zeroed even when its birth is Undefined.
+		* @brief Any thread. Makes the version with its memory, and an exported twin's handle and views, so that adoption only moves pointers.
+		* The request names the image, what it is to be filled with, and the PreparedExport as its owner. Throws when something cannot be
+		* made. A colour export is zeroed even when its birth is Undefined.
 		*/
-		static PreparedVersion Prepare(const PreparePlan& a_plan);
+		static org::services::TextureVersionRequest Prepare(const PreparePlan& a_plan);
 
 		/**
-		* @brief Render thread, at a frame boundary, after the slot adopted a_prepared's version. The old D3D11 side is released after
-		* its last use. A version prepared for another twin or slot is fatal.
+		* @brief Render thread, at a frame boundary, after the slot adopted a_request's version. The old D3D11 side is released after
+		* its last use. A version prepared for another slot is fatal.
 		*/
-		void AdoptPrepared(const PreparedVersion& a_prepared);
+		void AdoptPrepared(const org::services::TextureVersionRequest& a_request);
 
 	protected:
 		Resource(std::string a_name, Options a_options) :

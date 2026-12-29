@@ -170,7 +170,7 @@ namespace RenderGraph::Frame::Revision
 			// The adoption then waits for the GPU and writes the slots.
 			bool keepsSlots = false;
 			// Written on the lane before done.
-			std::vector<GraphResources::PreparedVersion> versions;
+			std::vector<org::services::TextureVersionRequest> versions;  // the twins'
 			std::shared_ptr<const org::services::TextureVersionsMade> made;
 			std::vector<std::shared_ptr<org::VersionedTexture>> published;  // the slots of textureRequests still alive
 			std::vector<std::string> publishedNames;

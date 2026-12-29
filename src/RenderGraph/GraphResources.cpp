@@ -18,6 +18,7 @@
 #include "Utils/D3D.h"
 
 #include <ORGModuleServices/TexelEncoding.h>
+#include <ORGModuleServices/VersionedTextureGrowth.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
 #include <OpenRenderGraph/Runtime.h>
@@ -577,7 +578,6 @@ namespace GraphResources
 		Lifetime lifetime = Lifetime::Transient;
 		RenderGraph::Frame::Birth birth;
 		Extent extent{};
-		const void* twin = nullptr;
 		bool framePlaced = false;
 		bool acrossRuns = false;
 		std::shared_ptr<const org::FramePlacementVersion> placement;
@@ -593,7 +593,7 @@ namespace GraphResources
 		}
 
 		/** @brief The writer of a Value or Fill birth. Null for another birth or a format with no encoding. */
-		TexelWriter BirthWriterOf(const RenderGraph::Frame::Birth& a_birth, const TextureShape& a_shape)
+		org::TextureFillWriter BirthWriterOf(const RenderGraph::Frame::Birth& a_birth, const TextureShape& a_shape)
 		{
 			using Kind = RenderGraph::Frame::Birth::Kind;
 			const rhi::Format format = rhi::helpers::ToRHI(a_shape.format);
@@ -664,7 +664,6 @@ namespace GraphResources
 		plan->lifetime = options.lifetime;
 		plan->birth = options.birth;
 		plan->extent = a_next;
-		plan->twin = this;
 		plan->framePlaced = FramePlacedExport();
 		plan->acrossRuns = ContentAcrossRuns();
 		plan->placement = std::move(a_placement);
@@ -673,15 +672,15 @@ namespace GraphResources
 		return plan;
 	}
 
-	PreparedVersion Resource::Prepare(const PreparePlan& a_plan)
+	org::services::TextureVersionRequest Resource::Prepare(const PreparePlan& a_plan)
 	{
 		ZoneScopedN("CS.Frame.Revision.Prepare");
 		const auto& name = a_plan.name;
 		const auto& a_next = a_plan.extent;
-		PreparedVersion prepared;
-		prepared.slot = a_plan.slot;
-		prepared.extent = a_next;
-		prepared.twin = a_plan.twin;
+		using org::services::TextureContents;
+		org::services::TextureVersionRequest request;
+		request.slot = a_plan.slot;
+		request.extent = { a_next[0], a_next[1], a_next[2] };
 		const auto failure = [&](std::string_view a_why) {
 			return std::runtime_error(fmt::format("{}: no version at {}x{}x{}: {}", name, a_next[0], a_next[1], a_next[2], a_why));
 		};
@@ -693,45 +692,39 @@ namespace GraphResources
 		const auto birth = a_plan.birth.Resolved(a_plan.lifetime == Lifetime::History, writable);
 		if (birth.Writes() && !writable)
 			throw failure("a depth or multisampled texture is born Undefined");
-		const bool filled = birth.GetKind() == BirthKind::Value || birth.GetKind() == BirthKind::Fill;
-		TexelWriter writer;
-		if (filled) {
-			writer = BirthWriterOf(birth, next);
-			if (!writer)
-				throw failure("its birth has no texel encoding in its format");
-		}
 		const bool uploaderWrites = a_plan.exported && writable;
-		if (!a_plan.exported || uploaderWrites)
-			prepared.contents = filled ? (birth.GetKind() == BirthKind::Value ? Contents::Value : Contents::Fill) :
-			                             (birth.Writes() || uploaderWrites ? Contents::Zero : Contents::Undefined);
-		if (prepared.contents == Contents::Value) {
-			prepared.value = birth.GetValue();
-			prepared.valueFormat = next.format;
+		const bool filled = birth.GetKind() == BirthKind::Value || birth.GetKind() == BirthKind::Fill;
+		if (filled) {
+			request.contents = birth.GetKind() == BirthKind::Value ? TextureContents::Value : TextureContents::Fill;
+			request.value = birth.GetValue();
+			request.valueFormat = rhi::helpers::ToRHI(next.format);
+			request.fill = BirthWriterOf(birth, next);
+			if (!request.fill)
+				throw failure("its birth has no texel encoding in its format");
+		} else if (birth.Writes() || uploaderWrites) {
+			request.contents = TextureContents::Zero;
 		}
-		if (prepared.contents == Contents::Fill)
-			prepared.fill = writer;
 		Place place{ a_plan.placement, a_plan.slot ? a_plan.slot->SlotID() : 0 };
 		// The driver workaround (OpenRenderGraph/DriverWorkarounds.h): the version's views get the slots of the one it replaces.
 		const auto replaced = a_plan.slotsOf.lock();
 		const org::ScopedSlotKeeping keeping(replaced.get());
 		// A version at a place shares its memory with what runs now. The frame writes it before any read, or it would not have been placed.
 		const auto notePlaced = [&] {
-			prepared.placed = place.placed;
 			if (place.placed)
-				prepared.contents = Contents::Undefined;
+				request.contents = TextureContents::Undefined;
 		};
 		if (!a_plan.exported) {
 			try {
-				prepared.resource = std::dynamic_pointer_cast<org::GloballyIndexedResource>(
-					CreateGraphTexture(a_plan.lifetime, next, name, a_plan.lifetime == Lifetime::Transient, prepared.contents != Contents::Undefined, true,
+				request.image = std::dynamic_pointer_cast<org::GloballyIndexedResource>(
+					CreateGraphTexture(a_plan.lifetime, next, name, a_plan.lifetime == Lifetime::Transient, request.contents != TextureContents::Undefined, true,
 						a_plan.acrossRuns, &place));
 				notePlaced();
 			} catch (const std::exception& e) {
 				throw failure(e.what());
 			}
-			if (!prepared.resource)
+			if (!request.image)
 				throw failure("the graph texture could not be made");
-			return prepared;
+			return request;
 		}
 		// On the lane, so adoption only moves pointers.
 		const auto wrapStart = std::chrono::steady_clock::now();
@@ -753,28 +746,29 @@ namespace GraphResources
 			wrapMs, place.placed ? "born undefined at its place" : uploaderWrites ? (filled ? "filled by the uploader" : "zeroed by the uploader") :
 																					"born undefined",
 			a_plan.framePlaced ? ", a frame placement candidate" : "");
-		prepared.resource = std::move(made.graph);
-		prepared.exported = std::move(made.exported);
-		return prepared;
+		request.image = std::move(made.graph);
+		request.owner = std::move(made.exported);
+		return request;
 	}
 
-	void Resource::AdoptPrepared(const PreparedVersion& a_prepared)
+	void Resource::AdoptPrepared(const org::services::TextureVersionRequest& a_request)
 	{
-		const auto& extent = a_prepared.extent;
+		const Extent extent{ a_request.extent.width, a_request.extent.height, a_request.extent.depth };
+		const auto exported = std::static_pointer_cast<const PreparedExport>(a_request.owner);
 		const auto fail = [&](std::string_view a_why) {
 			RenderGraph::Fatal(name, fmt::format("its version at {}x{}x{} could not be adopted: {}", extent[0], extent[1], extent[2], a_why));
 		};
-		if (a_prepared.twin != static_cast<const void*>(this) || !a_prepared.resource)
-			fail("it was prepared for another twin");
+		if (!a_request.image)
+			fail("it was not made");
 		std::unique_lock lock(RegisterMutex());
-		if (!slot || a_prepared.slot != slot)
-			fail("the twin has another slot since it was prepared");
-		if (slot->CurrentResource() != std::static_pointer_cast<org::Resource>(a_prepared.resource))
+		if (!slot || a_request.slot != slot)
+			fail("it was prepared for another twin, or the twin has another slot since");
+		if (slot->CurrentResource() != std::static_pointer_cast<org::Resource>(a_request.image))
 			fail("its slot has not adopted the version");
-		if (Exported() != (a_prepared.exported != nullptr))
+		if (Exported() != (exported != nullptr))
 			fail("it was prepared with another export");
-		if (a_prepared.exported) {
-			if (!a_prepared.exported->d3d11)
+		if (exported) {
+			if (!exported->d3d11)
 				fail("it was prepared without its D3D11 handle");
 			TextureShape shape{};
 			if (!ShapeAt(extent, shape))
@@ -782,10 +776,10 @@ namespace GraphResources
 		}
 		// The slot's old version keeps its graph texture while frames hold it.
 		ReleaseTexture();
-		graph = a_prepared.resource;
+		graph = a_request.image;
 		SetExtent(extent);
-		if (a_prepared.exported) {
-			TakeExport(*a_prepared.exported);
+		if (exported) {
+			TakeExport(*exported);
 			if (!RegisterExport(graph, slot, d3d11.get(), name))
 				fail("its native handle is not over its ORG texture");
 		}

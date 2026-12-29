@@ -102,7 +102,7 @@ namespace RenderGraph::Frame::Revision
 			std::vector<org::Resource*> made;
 			for (std::size_t i = 0; i < a_revision.versions.size(); ++i) {
 				replaced.push_back({ a_revision.versions[i].slot->CurrentResource(), &a_revision.names[i] });
-				made.push_back(a_revision.versions[i].resource.get());
+				made.push_back(a_revision.versions[i].image.get());
 			}
 			if (a_revision.buffers)
 				for (const auto& entry : a_revision.buffers->buffers)
