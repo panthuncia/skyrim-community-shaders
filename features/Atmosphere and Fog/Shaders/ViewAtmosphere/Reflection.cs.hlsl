@@ -8,6 +8,7 @@
 #include "Common/OrgResources.hlsli"
 
 // ViewAtmosphereData is the reflection parameters. ViewAtmosphereLuminance and ViewAtmosphereTransmittance are the medium's last output.
+// SkyIBLTexture (t77) and TexCloudDiffuseTransport (t70) are the same sky SH, read by the medium. The sky SH pass reads neither.
 #define VIEW_ATMOSPHERE_REFLECTION_RESOURCES(X) \
 	X(SHARED, ConstantBuffer, Shared, 0)        \
 	X(SAMPLER, SamplerState, LinearSampler, 0)  \

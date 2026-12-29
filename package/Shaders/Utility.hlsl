@@ -84,6 +84,7 @@ UTILITY_ORG_RESOURCES(ORG_RESOURCE)
 #	define DCLF_PARABOLA_CLIP
 #endif
 // Depth-only draws without an alpha test: the pixel stage is compiled empty, and the vertex stage passes it nothing.
+// Both stages are built from one technique, so they agree on this.
 #if defined(DCLF_PULLED) && (defined(RENDER_SHADOWMAP) || defined(RENDER_DEPTH)) && !defined(ALPHA_TEST) && !defined(ADDITIONAL_ALPHA_MASK) && \
 	!defined(RENDER_SHADOWMASK_ANY) && !defined(DEBUG_SHADOWSPLIT) && !defined(DEBUG_COLOR) && !defined(DEPTH_WRITE_DECALS) &&                 \
 	!defined(STENCIL_ABOVE_WATER) && !defined(RENDER_NORMAL) && !defined(INTERIOR_WINDOW_CASTER)
@@ -470,6 +471,7 @@ VS_OUTPUT DCLFShadowVertex(uint index, uint a_instance)
 
 	VS_OUTPUT vsout = DCLFShade(input);
 	// The view's own viewport depth range, under a [0, 1] viewport. The clip distances keep its clipping, z in [0, w] before the transform.
+	// That relies on the views' rasterizer states clipping depth, never clamping it (DrawPipelines::ShadowRasterStateId).
 	const float clipZ = vsout.PositionCS.z;
 #		if defined(DCLF_PARABOLA_CLIP)
 	vsout.DCLFClip = float3(clipZ, vsout.PositionCS.w - clipZ, vsout.TexCoord1.z);
