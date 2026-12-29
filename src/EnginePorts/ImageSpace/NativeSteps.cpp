@@ -34,10 +34,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return a_param && *static_cast<const std::uintptr_t*>(a_param) == vtable;
 			}
 		}
-	}
 
-	namespace NativeSteps
-	{
 		State& Get()
 		{
 			static State state;

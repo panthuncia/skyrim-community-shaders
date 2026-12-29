@@ -772,10 +772,7 @@ namespace RenderGraph::Engine::ImageSpace
 					Frame::PostChain::ClearRefractionDrawn();
 			}
 		}
-	}
 
-	namespace NativePost
-	{
 		const Globals& G()
 		{
 			static const Globals globals;

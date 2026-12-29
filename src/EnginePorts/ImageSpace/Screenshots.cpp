@@ -14,6 +14,7 @@
 #include "Features/ScreenshotFeature.h"
 #include "Globals.h"
 #include "Snapshot/Publication.h"
+#include "Utils/EngineCalls.h"
 #include "Utils/FileSystem.h"
 
 #include <algorithm>
@@ -62,9 +63,7 @@ namespace RenderGraph::Engine::ImageSpace
 					const auto call = REL::RelocationID(35556, 36555).address() + REL::Relocate(0x48E, 0x454);
 					if (*reinterpret_cast<const std::uint8_t*>(call) != 0xE8)
 						return nullptr;
-					std::int32_t displacement = 0;
-					std::memcpy(&displacement, reinterpret_cast<const void*>(call + 1), sizeof(displacement));
-					const auto target = call + 5 + displacement;
+					const auto target = Util::EngineCallTarget(call);
 					if (target == REL::RelocationID(35882, 36853).address())
 						return nullptr;
 					logger::warn("[ORG] ImageSpace: a plugin takes screenshots of its own (such as Photo Mode). It reads the picture before it is there, so its own file is black; the game's screenshot is saved as well");
@@ -78,17 +77,15 @@ namespace RenderGraph::Engine::ImageSpace
 			*/
 			struct SaveScreenshotTarget
 			{
-				static void thunk(void* a_renderer, std::uint32_t a_target, const char* a_file, std::int32_t a_format)
+				static void thunk(void*, std::uint32_t, const char* a_file, std::int32_t)
 				{
-					(void)a_renderer;
-					(void)a_target;
-					(void)a_format;
 					if (a_file && std::strcmp(a_file, kNoFile) == 0)
 						return;
+					const char* name = a_file ? a_file : "ScreenShot.png";
 					std::error_code error;
-					auto path = std::filesystem::absolute(a_file ? a_file : "ScreenShot.png", error);
+					auto path = std::filesystem::absolute(name, error);
 					if (error)
-						path = a_file ? a_file : "ScreenShot.png";
+						path = name;
 					auto& vanilla = Vanilla();
 					const std::lock_guard guard(vanilla.lock);
 					vanilla.files.push_back(std::move(path));
@@ -96,10 +93,7 @@ namespace RenderGraph::Engine::ImageSpace
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
 		}
-	}
 
-	namespace NativePost
-	{
 		void InstallScreenshots()
 		{
 			stl::write_thunk_call<SaveScreenshotTarget>(REL::RelocationID(35882, 36853).address() + REL::Relocate(0x73, 0x69));

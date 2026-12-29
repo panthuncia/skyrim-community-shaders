@@ -413,10 +413,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return blend && (std::exchange(Field<std::int32_t>(blend, 0x0c), 0) & 1);
 			}
 		}
-	}
 
-	namespace NativePost
-	{
 		const WorldGlobals& WG()
 		{
 			static const WorldGlobals globals;
