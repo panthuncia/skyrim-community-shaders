@@ -56,20 +56,13 @@ namespace Snapshot
 		static bool Discontinuous(float, float) { return false; }
 	};
 
-	/**
-	* @brief Up to N timed samples, oldest first, and the value the last render drew (the previous value of motion vectors). A Traits object is
-	* held, so traits can carry state (a width, a stride). Owned by one thread.
-	*/
+	/** @brief Up to N timed samples, oldest first. A Traits object is held, so traits can carry state (a width, a stride). Owned by one thread. */
 	template <class T, class Traits = LerpTraits<T>, std::size_t N = 3>
 	class Presented
 	{
 		static_assert(N >= 2);
 
 	public:
-		Presented() = default;
-		explicit Presented(Traits a_traits) :
-			traits(std::move(a_traits)) {}
-
 		/** @brief The same time again replaces the newest sample. A time before it, or a value discontinuous from it, starts again from this one. */
 		void Push(double a_time, const T& a_value)
 		{
@@ -119,27 +112,10 @@ namespace Snapshot
 				Drop(count - 1);
 		}
 
-		void Clear()
-		{
-			count = 0;
-			haveDrawn = false;
-		}
+		void Clear() { count = 0; }
 
 		std::size_t Count() const { return count; }
 		const T& Newest() const { return value[count - 1]; }
-		const T& Sample(std::size_t a_index) const { return value[a_index]; }
-		double Time(std::size_t a_index) const { return time[a_index]; }
-
-		/** @brief What motion vectors take as previous. */
-		const T& Drawn() const { return drawn; }
-		/** @brief Returns the previous drawn value (a_value itself the first time). */
-		T Draw(const T& a_value)
-		{
-			T previous = haveDrawn ? drawn : a_value;
-			drawn = a_value;
-			haveDrawn = true;
-			return previous;
-		}
 
 		Traits traits{};
 
@@ -158,7 +134,5 @@ namespace Snapshot
 		std::array<double, N> time{};
 		std::array<T, N> value{};
 		std::size_t count = 0;
-		T drawn{};
-		bool haveDrawn = false;
 	};
 }
