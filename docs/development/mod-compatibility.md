@@ -125,6 +125,10 @@ A hook on a **call** that `RenderPlayerView` makes still runs. CS calls the call
 - A plugin that calls the engine's `LocalMapRenderer::Render`, or submits a local map scene as a minimap does, gets its map in `kLOCAL_MAP` in a later
   frame, not when the call returns (`MenuViews/PluginMapScenes.h`). Any other scene that a plugin submits is not drawn, and the log names the plugin
   (`[ORG] scene views: ... fell through to the engine`).
+- `Inventory3DManager::Render` and `UI3DSceneManager::Render` draw only on the thread that renders, inside a menu's `PostDisplay`. A plugin that
+  calls them from the game thread, as from a hook at `Renderer::End` to capture an item preview, gets nothing drawn: the render thread may be drawing
+  a frame then, and the back buffer cannot be read back in the same frame. The log names the plugin
+  (`UI3DSceneManager::Render: off the render thread`).
 
 **Where CS hooks matters too.** .NET Script Framework overwrites `Main::Update`'s first call with a jump, whether a script uses it or not. A CS hook
 on that call would find no call there, so CS detours the function it calls (SE 68163, AE 69510) instead. `Main::Update` is its only caller, so the
