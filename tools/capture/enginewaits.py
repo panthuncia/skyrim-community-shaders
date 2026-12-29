@@ -9,8 +9,7 @@ NOT_PARTS = {"start_ms", "interval_ms", "cpu_ms", "pass_ms", "outside_pass_ms", 
 def need(capture):
     """Fails with the manifest's reason when the capture has no engine/."""
     if "engine/updates.csv" not in capture:
-        why = capture.manifest.get("sections", {}).get("engine", "it was written by a version without it")
-        raise CaptureError(f"{capture.path} has no engine/: {why}")
+        raise CaptureError(f"{capture.path} has no engine/: {capture.section('engine', 'it was written by a version without it')}")
 
 
 def updates(capture):

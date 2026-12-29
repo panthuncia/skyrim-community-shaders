@@ -57,8 +57,7 @@ def mesh_lines(capture, row):
 
 def head(capture):
     frame = need_mesh(capture)
-    lines = [f"frame {frame['renderFrame']}, picture of it: {frame['screenshot']['file']}"]
-    return lines
+    return [f"frame {frame['renderFrame']}, picture of it: {frame['screenshot']['file']}"]
 
 
 def suspects(capture):

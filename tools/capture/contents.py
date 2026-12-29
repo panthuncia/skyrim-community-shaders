@@ -8,7 +8,7 @@ import math
 import struct
 from dataclasses import dataclass, field
 
-from checks import nan_words_of
+from checks import nan_words_of, words_of
 from frame import WORK, CaptureError, matches, shape
 
 # Texture sizes of one shape are taken as pictures of the same screen.
@@ -72,7 +72,7 @@ def non_finite(row, data):
     """(NaN, infinite, all) texels of a copy, or None when it does not say: no float format, or one that cannot be read here.
     A buffer has no format: its words count that are NaN as the processor makes it, or infinite."""
     if row["what"] == "buffer":
-        words = struct.unpack(f"<{len(data) // 4}I", data[: len(data) // 4 * 4])
+        words = words_of(data)
         return len(nan_words_of(words)), sum(word & 0x7FFFFFFF == 0x7F800000 for word in words), len(words)
     if "nan" in row:
         return row["nan"], row.get("inf", 0), row["texels"]
@@ -195,9 +195,7 @@ class Contents:
     def __init__(self, capture):
         self.capture = capture
         self.frame = capture.need_frame(anchor=True)
-        self.rows = capture.lines("frame/contents.jsonl")
-        if not self.rows:
-            raise CaptureError(f"{capture.path} has no frame/contents ({no_contents(capture)})")
+        self.rows = capture.contents_rows()
         self.failed = {row["name"]: row["failed"] for row in self.rows if row["kind"] == "epoch" and row.get("failed")}
         self.steps = self._steps()
         self.writers = {}
@@ -269,8 +267,7 @@ class Contents:
 
     def written(self, step, handle, x, y):
         """The value a pass left at a texel: from a whole copy when there is one. None without a copy that has it."""
-        found = [copy for copy in step.copies if copy.resource == handle and copy.what != "buffer"]
-        for copy in sorted(found, key=lambda c: (c.what != "full", c.mip)):
+        for copy in sorted((c for c in step.copies if c.resource == handle and c.what != "buffer"), key=lambda c: (c.what != "full", c.mip)):
             if (value := copy.at(x, y)) is not None:
                 return value
         # What a later pass read of it is the same, until the next pass that writes it.
@@ -301,22 +298,15 @@ class Contents:
 
     def changed(self, step, handle, x, y):
         """Whether a pass changed a texel: False only when copies of one kind, before and after it, are the same there."""
-        pairs = []
         earlier = self.last_writer(handle, step.index)
-        sources = (earlier.copies if earlier else []) + step.inputs
-        for after in step.copies:
-            for old in sources:
-                if after.resource == old.resource == handle and after.what == old.what != "buffer" and after.mip == old.mip and after.slice == old.slice:
-                    pairs.append((after.at(x, y), old.at(x, y)))
+        pairs = [(after.at(x, y), old.at(x, y)) for after in step.copies for old in (earlier.copies if earlier else []) + step.inputs
+            if after.resource == old.resource == handle and after.what == old.what != "buffer" and after.mip == old.mip and after.slice == old.slice]
         return not any(a is not None and b is not None and struct.pack(f"<{len(a.channels)}d", *a.channels) == struct.pack(f"<{len(b.channels)}d", *b.channels)
             for a, b in pairs)
 
     def opaque(self, step):
         """The work of a pass that the capture has no commands of."""
-        names = []
-        for run in self._runs.get((step.ticket, step.name), ()):
-            names += shape(self.frame, run).opaque
-        return names
+        return [name for run in self._runs.get((step.ticket, step.name), ()) for name in shape(self.frame, run).opaque]
 
     @functools.cached_property
     def _runs(self):
@@ -336,7 +326,7 @@ class Contents:
                             return True
                 if command["op"] in ("clear-render-target", "clear-depth-stencil", "clear-uav") and command["resource"] == handle:
                     return True
-                if command["op"] in WORK and command["op"] not in ("opaque",):
+                if command["op"] in WORK and command["op"] != "opaque":
                     break
         return False
 
@@ -353,13 +343,8 @@ class Contents:
                 if command["op"] == "push":
                     found += [f"push constant word {command['offset'] + i}" for i in nan_words_of(command["words"])]
         for name, data in self.blocks(step).items():
-            words = struct.unpack(f"<{len(data) // 4}I", data[: len(data) // 4 * 4])
-            found += [f"{name} word {i}" for i in nan_words_of(words)]
+            found += [f"{name} word {i}" for i in nan_words_of(words_of(data))]
         return found
-
-
-def no_contents(capture):
-    return capture.manifest.get("sections", {}).get("frame/contents", "the capture is from a version without them, or CS_CAPTURE_CONTENTS turned them off")
 
 
 def find(contents, pattern):
@@ -516,7 +501,7 @@ def need_mesh(capture):
     """mesh/frame.json, or a failure with the manifest's reason."""
     frame = capture.json("mesh/frame.json", {})
     if not frame:
-        raise CaptureError(f"{capture.path} has no mesh/ ({capture.manifest.get('sections', {}).get('mesh/meshes.tsv', 'the capture is from a version without it')})")
+        raise CaptureError(f"{capture.path} has no mesh/ ({capture.section('mesh/meshes.tsv', 'the capture is from a version without it')})")
     return frame
 
 

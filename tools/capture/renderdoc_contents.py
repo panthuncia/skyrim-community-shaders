@@ -186,13 +186,13 @@ def check_range(row, data):
         return None
     wrong = []
     values = np.stack(channels, 1)
-    if int(np.isnan(values).any(1).sum()) != row["nan"]:
-        wrong.append(f"{int(np.isnan(values).any(1).sum())} texels with NaN, the capture says {row['nan']}")
-    infinite = (np.isinf(values).any(1) & ~np.isnan(values).any(1)).sum()
-    if int(infinite) != row["inf"] and int(np.isinf(values).any(1).sum()) != row["inf"]:
-        wrong.append(f"{int(infinite)} infinite texels, the capture says {row['inf']}")
-    for channel in range(len(channels)):
-        finite = channels[channel][np.isfinite(channels[channel])]
+    nan, inf = np.isnan(values).any(1), np.isinf(values).any(1)
+    if nan.sum() != row["nan"]:
+        wrong.append(f"{nan.sum()} texels with NaN, the capture says {row['nan']}")
+    if row["inf"] not in ((inf & ~nan).sum(), inf.sum()):
+        wrong.append(f"{(inf & ~nan).sum()} infinite texels, the capture says {row['inf']}")
+    for channel, texels in enumerate(channels):
+        finite = texels[np.isfinite(texels)]
         if not finite.size or row["min"] is None:
             continue
         for what, value, said in (("min", finite.min(), row["min"][channel]), ("max", finite.max(), row["max"][channel])):
@@ -213,8 +213,7 @@ def different_bytes(ours, theirs):
 def tight(row, data):
     """A full copy's rows without the padding between them."""
     texel = row["bytesPerTexel"]
-    line, starts = row["width"] * texel, (y * row["rowPitch"] for y in range(row["rows"]))
-    return b"".join(data[at:at + line] for at in starts)
+    return b"".join(data[at:at + row["width"] * texel] for at in range(0, row["rows"] * row["rowPitch"], row["rowPitch"]))
 
 
 def main():

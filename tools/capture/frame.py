@@ -9,6 +9,7 @@ import pathlib
 import re
 import struct
 import zipfile
+from collections import Counter
 from dataclasses import dataclass, field
 
 FORMAT_VERSION = 1
@@ -60,12 +61,8 @@ class Capture:
         self.path = path
         self._read = read
         # The zip has one folder, named as the capture.
-        roots = {n.split("/", 1)[0] for n in names if "/" in n}
-        self._root = ""
-        if "manifest.json" not in names:
-            root = [r for r in sorted(roots) if r + "/manifest.json" in names]
-            if root:
-                self._root = root[0] + "/"
+        roots = sorted(n.split("/", 1)[0] + "/" for n in names if n.count("/") == 1 and n.endswith("/manifest.json"))
+        self._root = roots[0] if roots and "manifest.json" not in names else ""
         self.names = {n[len(self._root):] for n in names if n.startswith(self._root)}
 
     @classmethod
@@ -128,6 +125,18 @@ class Capture:
             return []
         return list(csv.DictReader(io.StringIO(self.bytes(name).decode("utf-8"))))
 
+    def section(self, name, unknown):
+        """What the manifest says of a part, or unknown when it says nothing."""
+        return self.manifest.get("sections", {}).get(name, unknown)
+
+    def contents_rows(self):
+        """frame/contents.jsonl's rows, or a failure with the manifest's reason."""
+        rows = self.lines("frame/contents.jsonl")
+        if not rows:
+            why = self.section("frame/contents", "the capture is from a version without them, or CS_CAPTURE_CONTENTS turned them off")
+            raise CaptureError(f"{self.path} has no frame/contents ({why})")
+        return rows
+
     @functools.cached_property
     def manifest(self):
         return self.json("manifest.json", {})
@@ -145,7 +154,7 @@ class Capture:
     def need_frame(self, anchor=False):
         frame, root = (self.anchor, "frame/b/") if anchor else (self.frame, "frame/")
         if not frame:
-            why = self.manifest.get("sections", {}).get(root, "it is from a version without one, or was cut short")
+            why = self.section(root, "it is from a version without one, or was cut short")
             raise CaptureError(f"{self.path} has no {root} ({why})")
         return frame
 
@@ -228,9 +237,7 @@ class Frame:
 
     @functools.cached_property
     def _values(self):
-        blocks = {}
-        for block in self.capture.lines(self.root + "values.jsonl"):
-            blocks[block["ticket"], block["block"]] = block
+        blocks = {(block["ticket"], block["block"]): block for block in self.capture.lines(self.root + "values.jsonl")}
         data = self.capture.bytes(self.root + "values.bin") if self.root + "values.bin" in self.capture else b""
         return blocks, data
 
@@ -271,12 +278,12 @@ class Extent:
 class Shape:
     """What a run does, in short."""
 
-    counts: dict = field(default_factory=dict)  # work kind: number
+    counts: Counter = field(default_factory=Counter)  # work kind: number
     extents: list = field(default_factory=list)
     opaque: list = field(default_factory=list)
 
     def text(self):
-        work = [f"{count} {kind}{'s' if count > 1 and kind != 'dispatch' and kind != 'copy' else ''}" for kind, count in self.counts.items() if kind != "opaque"]
+        work = [f"{count} {kind}{'s' if count > 1 and kind != 'dispatch' and kind != 'copy' else ''}" for kind, count in self.counts.items()]
         work += [f"opaque: {name}" for name in self.opaque]
         return ", ".join(work) or "no work"
 
@@ -285,6 +292,7 @@ def shape(frame, run):
     out = Shape()
     seen = set()
     pending = None
+    unnamed = False
 
     def extent(*args):
         one = Extent(*args)
@@ -299,11 +307,11 @@ def shape(frame, run):
             # The list was handed out. The work's own name follows, when it has one.
             if command["what"]:
                 out.opaque.append(command["what"])
-            elif not out.opaque:
-                out.counts["opaque"] = out.counts.get("opaque", 0) + 1
+            else:
+                unnamed = True
             continue
         if kind:
-            out.counts[kind] = out.counts.get(kind, 0) + 1
+            out.counts[kind] += 1
         if op == "targets":
             extent("area", command["width"], command["height"], command["x"], command["y"])
         elif op == "viewports":
@@ -323,9 +331,7 @@ def shape(frame, run):
             if pending and not pending["draw"] and (words := frame.counts(run, pending)):
                 extent("groups", words[0], words[1])
             pending = None
-    if out.counts.get("opaque") and out.opaque:
-        del out.counts["opaque"]
-    if out.counts.get("opaque"):
+    if unnamed and not out.opaque:
         out.opaque.append("unnamed work")
     return out
 

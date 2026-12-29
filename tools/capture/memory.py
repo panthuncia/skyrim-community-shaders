@@ -31,11 +31,8 @@ def table(rows, head):
 
 def owners(files):
     """The owners of several memory-owners.json side by side: private MB, and RAM of the last."""
-    names = []
-    for file in files:
-        names += [o["name"] for o in file["owners"] if o["name"] not in names]
     of = [{o["name"]: o for o in file["owners"]} for file in files]
-    names.sort(key=lambda name: -of[-1].get(name, {}).get("privateMB", 0))
+    names = sorted(dict.fromkeys(name for each in of for name in each), key=lambda name: -of[-1].get(name, {}).get("privateMB", 0))
     rows = [[name, *(round(each.get(name, {}).get("privateMB", 0)) for each in of), round(of[-1].get(name, {}).get("residentMB", 0))] for name in names]
     rows = [row for row in rows if any(row[1:])]
     # Windows charges some memory to the process that has no address in it, such as page tables and what drivers allocate in the kernel.
@@ -143,7 +140,7 @@ class Symbols:
             frames = sorted(frames)
             # A return address belongs to the call before it.
             text = "".join(f"{offset - 1:#x}\n" for _, offset in frames)
-            run = subprocess.run([SYMBOLIZER, f"--obj={self.files[module]}", "--relative-address", "--output-style=JSON", "--no-inlines"], input=text, capture_output=True, text=True, check=True)
+            run = subprocess.run(["llvm-symbolizer", f"--obj={self.files[module]}", "--relative-address", "--output-style=JSON", "--no-inlines"], input=text, capture_output=True, text=True, check=True)
             for (frame, _), line in zip(frames, run.stdout.splitlines()):
                 symbol = (json.loads(line).get("Symbol") or [{}])[0]
                 if symbol.get("FunctionName"):
@@ -151,9 +148,6 @@ class Symbols:
 
     def __call__(self, frame):
         return self.names.get(frame, frame)
-
-
-SYMBOLIZER = "llvm-symbolizer"
 
 
 def profile(args):
@@ -199,11 +193,7 @@ def main(argv=None):
     sub.add_argument("--owner", metavar="DLL", help="only what this module allocated")
     sub.add_argument("--most", type=int, default=60, metavar="N")
     args = parser.parse_args(argv)
-    if args.command == "owners":
-        lines = owners([json.loads(pathlib.Path(name).read_text("utf-8")) for name in args.files])
-    else:
-        lines = profile(args)
-    print("\n".join(lines))
+    print("\n".join(profile(args) if args.command == "profile" else owners([json.loads(pathlib.Path(name).read_text("utf-8")) for name in args.files])))
     return 0
 
 
