@@ -117,9 +117,6 @@ struct PostProcessing : Feature
 	/** @brief Whether one of the chain's effects stands in for the game's own, when Post Processing owns the tonemap (a_active). */
 	bool Replaces(FeaturePipelineIndex a_index, bool a_active) const;
 
-	/** @brief Binds a sub-feature's on/off to its frame variable, "PostProcessing.<slot>.enabled". At each new instance. */
-	static void BindPipelineSettings(PostProcessFeature& a_feature, FeaturePipelineIndex a_index);
-
 	/** @brief Updates the auto-enabled sub-features. The chain starts with it. */
 	void UpdatePipeline();
 

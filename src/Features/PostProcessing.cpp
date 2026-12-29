@@ -423,18 +423,6 @@ void PostProcessing::ApplyContextualDefaults(json& a_defaults) const
 	}
 }
 
-void PostProcessing::BindPipelineSettings(PostProcessFeature& a_feature, FeaturePipelineIndex a_index)
-{
-	// One name per pipeline slot in FeaturePipelineIndex order. A new instance takes the same variable.
-	static constexpr std::array<std::string_view, static_cast<size_t>(FeaturePipelineIndex::COUNT)> kSlotNames = {
-		"DoF", "Vignette", "LocalExposure", "AutoExposure", "MotionBlur", "PhysicalGlare", "CODBloom", "LensFlare", "PhysicalLens", "Composite",
-		"ColorGrading", "Camera", "Border"
-	};
-	const auto slot = static_cast<size_t>(a_index);
-	if (slot < kSlotNames.size())
-		a_feature.enabled.Bind(CS::SettingRegistry::Declare(std::format("PostProcessing.{}.enabled", kSlotNames[slot])));
-}
-
 void PostProcessing::BuildPipeline()
 {
 	// Spelled out: the scene settings catalog generator discovers the sub-features from these assignments.
@@ -451,9 +439,13 @@ void PostProcessing::BuildPipeline()
 	pipeline[static_cast<size_t>(FeaturePipelineIndex::Vignette)] = std::make_unique<Vignette>();
 	pipeline[static_cast<size_t>(FeaturePipelineIndex::Camera)] = std::make_unique<Camera>();
 	pipeline[static_cast<size_t>(FeaturePipelineIndex::Border)] = std::make_unique<Border>();
+	// In FeaturePipelineIndex order. A new instance takes the same variable.
+	static constexpr std::array<std::string_view, static_cast<size_t>(FeaturePipelineIndex::COUNT)> kSlotNames = {
+		"DoF", "Vignette", "LocalExposure", "AutoExposure", "MotionBlur", "PhysicalGlare", "CODBloom", "LensFlare", "PhysicalLens", "Composite",
+		"ColorGrading", "Camera", "Border"
+	};
 	for (size_t index = 0; index < pipeline.size(); ++index)
-		if (pipeline[index])
-			BindPipelineSettings(*pipeline[index], static_cast<FeaturePipelineIndex>(index));
+		pipeline[index]->enabled.Bind(CS::SettingRegistry::Declare(std::format("PostProcessing.{}.enabled", kSlotNames[index])));
 	ApplyDefaultEnabledStates();
 }
 
