@@ -4,10 +4,6 @@
 
 #include "RenderGraph/Native/Native.h"
 
-#include <OpenRenderGraph/Runtime.h>
-
-#include <mutex>
-#include <set>
 // Members named like D3D11's would hide the locals that copy them.
 #pragma warning(disable: 4458)
 
@@ -18,7 +14,6 @@
 #include <rhi_memcheck.h>
 
 #include <d3d11_1.h>
-#include <functional>
 
 #include "Aftermath.h"
 #include "EnginePorts/Skeleton/SkeletonSites.h"
@@ -77,6 +72,7 @@
 #include <bit>
 #include <chrono>
 #include <cstring>
+#include <functional>
 #include <mutex>
 #include <set>
 #include <span>
@@ -517,7 +513,7 @@ namespace RenderGraph::Engine::Native
 			bool vsync = false;  // with a presentation layer, the vsync it was made for
 		};
 
-		struct NativeStateDevice
+		struct NativeState
 		{
 			std::shared_ptr<rhi::DevicePtr> device;
 			rhi::Queue graphics;
@@ -527,10 +523,7 @@ namespace RenderGraph::Engine::Native
 			std::shared_ptr<const ComputeProgram> mips2D, mipsArray;
 			// Made with the device for the external client. RenderGraphRuntime::Initialize takes it.
 			std::shared_ptr<org::Runtime> graphRuntime;
-		};
 
-		struct NativeStatePresentation
-		{
 			/** @brief The swap chain and its present slots, latency wait, mode changes and lost device. Every call under presentLock. */
 			std::unique_ptr<org::services::Presenter> presenter;
 			HWND window = nullptr;
@@ -592,19 +585,13 @@ namespace RenderGraph::Engine::Native
 			std::atomic<uint64_t> waitingPresent = 0;
 			// When each queued present left its waits, in steady_clock nanoseconds.
 			std::array<std::atomic<int64_t>, kPacedPresents> leftWaitingNs{};
-		};
 
-		struct NativeStateHandles
-		{
 			bool validation = false;
 
 			winrt::com_ptr<IDXGIAdapter> adapter;
 			ID3D11Device* deviceHandle = nullptr;  // the engine holds it for the process
 			winrt::com_ptr<IDXGIDevice1> dxgiDevice;
-		};
 
-		struct NativeStateResources
-		{
 			std::atomic<bool> loggedCpuAccess = false, loggedFormat = false, loggedCreate = false, loggedUpload = false, loggedMultisample = false;
 
 			std::mutex zeroLock;
@@ -614,10 +601,7 @@ namespace RenderGraph::Engine::Native
 				std::atomic<uint64_t> textures{ 0 }, bytes{ 0 }, copies{ 0 };
 				std::array<std::atomic<uint64_t>, 4> ways{};  // by ZeroWay
 			} zeroCounts;
-		};
 
-		struct NativeStatePresentStats
-		{
 			/** @brief Read and reset by LogPresentStats. */
 			struct PresentStepStats
 			{
@@ -640,10 +624,7 @@ namespace RenderGraph::Engine::Native
 
 			// Submission thread, under presentLock: the swap chain's Present call, the whole queued present, and its wait in the thread's queue.
 			PresentStepStats presentCallStats, presentTaskStats, presentLagStats;
-		};
 
-		struct NativeState : NativeStateDevice, NativeStatePresentation, NativeStateHandles, NativeStateResources, NativeStatePresentStats
-		{
 			rhi::Device Rhi() { return device->Get(); }
 
 			/** @brief Exempt textures rest in shader-read, tracked ones are ORG textures once the graph is up, others are BasicRHI images in Common. */
