@@ -18,7 +18,8 @@ namespace org
 namespace RenderGraph::Engine::Buffers
 {
 	/**
-	 * @brief The last Capacity events of one writer. A new event replaces the oldest, so the memory is fixed.
+	 * @brief The last Capacity events of one writer. A new event replaces the oldest, and memory is made as the first
+	 * events need it, so a short session holds little.
 	 * One thread writes. Read, on any thread, leaves out events the writer may be replacing meanwhile: it may copy a torn one, and then
 	 * drops it. That is a formal data race, accepted for a diagnostic.
 	 */
@@ -32,7 +33,11 @@ namespace RenderGraph::Engine::Buffers
 		void Push(const T& a_event)
 		{
 			const auto at = written.load(std::memory_order_relaxed);
-			(*events)[at & (Capacity - 1)] = a_event;
+			auto& chunk = chunks[(at & (Capacity - 1)) / kChunk];
+			if (!chunk)
+				chunk = std::make_unique_for_overwrite<Chunk>();
+			(*chunk)[at % kChunk] = a_event;
+			// A reader takes only what is written, so it sees the chunk.
 			written.store(at + 1, std::memory_order_release);
 		}
 
@@ -44,7 +49,7 @@ namespace RenderGraph::Engine::Buffers
 			std::vector<T> read;
 			read.reserve(static_cast<std::size_t>(end - first));
 			for (auto i = first; i < end; ++i)
-				read.push_back((*events)[i & (Capacity - 1)]);
+				read.push_back((*chunks[(i & (Capacity - 1)) / kChunk])[i % kChunk]);
 			const auto now = written.load(std::memory_order_acquire) + 1;
 			const auto safe = now > Capacity ? now - Capacity : 0;
 			if (safe > first) {
@@ -54,10 +59,17 @@ namespace RenderGraph::Engine::Buffers
 			a_lost = first;
 			return read;
 		}
-		static constexpr std::size_t Bytes() { return Capacity * sizeof(T); }
+		/** @brief The memory made so far. */
+		std::size_t Bytes() const
+		{
+			const auto used = std::min<std::uint64_t>(written.load(std::memory_order_acquire), Capacity);
+			return static_cast<std::size_t>((used + kChunk - 1) / kChunk) * sizeof(Chunk);
+		}
 
 	private:
-		std::unique_ptr<std::array<T, Capacity>> events = std::make_unique<std::array<T, Capacity>>();
+		static constexpr std::size_t kChunk = std::min<std::size_t>(Capacity, 4096);
+		using Chunk = std::array<T, kChunk>;
+		std::array<std::unique_ptr<Chunk>, Capacity / kChunk> chunks;
 		std::atomic<std::uint64_t> written{ 0 };
 	};
 

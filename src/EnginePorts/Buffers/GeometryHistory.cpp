@@ -197,7 +197,7 @@ namespace RenderGraph::Engine::Buffers::GeometryHistory
 		costs.createdBytes = createdBytes.load(std::memory_order_relaxed);
 		costs.checksumMs = checksumNanoseconds.load(std::memory_order_relaxed) / 1e6;
 		costs.records = ledger.records.size();
-		costs.memoryBytes = decltype(ledger.moves)::Bytes() + ledger.records.bucket_count() * 8 + ledger.records.values().capacity() * sizeof(std::pair<std::uint64_t, Record>) +
+		costs.memoryBytes = ledger.moves.Bytes() + ledger.records.bucket_count() * 8 + ledger.records.values().capacity() * sizeof(std::pair<std::uint64_t, Record>) +
 		                    4096 * (sizeof(New) + 8);
 		return costs;
 	}
