@@ -1235,18 +1235,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		}
 	}
 
-	void TranslatePushBlendMode(std::uint32_t a_mode)
-	{
-		auto& capture = Current();
-		BlendStackPush(capture.blendMode, capture.blendStack, a_mode);
-	}
-
-	void TranslatePopBlendMode()
-	{
-		auto& capture = Current();
-		BlendStackPop(capture.blendMode, capture.blendStack);
-	}
-
 	void TranslateDrawIndexedTriList(RendererState& a_state, std::int32_t a_base, std::int32_t a_start, std::int32_t a_triangles)
 	{
 		// The renderer's own early outs.

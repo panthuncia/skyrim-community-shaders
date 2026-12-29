@@ -304,12 +304,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	};
 	static_assert(sizeof(BlurParams) == 0x44);
 
-	/** @brief PushBlendMode inside a captured display (BlendStackPush). */
-	void TranslatePushBlendMode(std::uint32_t a_mode);
-
-	/** @brief PopBlendMode inside a captured display (BlendStackPop). */
-	void TranslatePopBlendMode();
-
 	void TranslateDrawIndexedTriList(RendererState& a_state, std::int32_t a_base, std::int32_t a_start, std::int32_t a_triangles);
 
 	void TranslateDrawLineStrip(RendererState& a_state, std::int32_t a_base, std::int32_t a_lines);

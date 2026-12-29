@@ -103,10 +103,10 @@ namespace RenderGraph::Engine::Scaleform
 				TranslateEndDisplay();
 				break;
 			case UiOp::PushBlendMode:
-				TranslatePushBlendMode(static_cast<std::uint32_t>(c.Get<UiOp::PushBlendMode>().mode));
+				BlendStackPush(Current().blendMode, Current().blendStack, static_cast<std::uint32_t>(c.Get<UiOp::PushBlendMode>().mode));
 				break;
 			case UiOp::PopBlendMode:
-				TranslatePopBlendMode();
+				BlendStackPop(Current().blendMode, Current().blendStack);
 				break;
 			case UiOp::SetVertexData:
 				state.Apply(a_stream, c);
@@ -386,11 +386,6 @@ namespace RenderGraph::Engine::Scaleform
 				a_stream.NoteTexture(a_style.textures[1].texture);
 		}
 
-		UiCommand& RecordPlain(UiOp a_op)
-		{
-			return Stream().Add(a_op);
-		}
-
 		// The vtable slots. Those of GFx's base class (frame and user-data no-ops, event handlers, MakeViewAndPersp3D) stay GFx's.
 
 		void BeginDisplay(void*, const std::uint32_t* a_background, const Viewport* a_viewport, float a_x0, float a_x1, float a_y0, float a_y1)
@@ -431,7 +426,7 @@ namespace RenderGraph::Engine::Scaleform
 					RunReplay(recorder.repeat, true);
 				return;
 			}
-			RecordPlain(UiOp::EndDisplay);
+			Stream().Add(UiOp::EndDisplay);
 			if (perDisplay)
 				RunReplay(recorder.stream);
 		}
@@ -494,7 +489,7 @@ namespace RenderGraph::Engine::Scaleform
 		void PopBlendMode(void*)
 		{
 			if (Recording())
-				RecordPlain(UiOp::PopBlendMode);
+				Stream().Add(UiOp::PopBlendMode);
 		}
 
 		void DrawIndexedTriList(void*, std::int32_t a_base, std::int32_t, std::int32_t, std::int32_t a_start, std::int32_t a_triangles)
@@ -545,13 +540,13 @@ namespace RenderGraph::Engine::Scaleform
 		void EndSubmitMask(void*)
 		{
 			if (Recording())
-				RecordPlain(UiOp::EndSubmitMask);
+				Stream().Add(UiOp::EndSubmitMask);
 		}
 
 		void DisableMask(void*)
 		{
 			if (Recording())
-				RecordPlain(UiOp::DisableMask);
+				Stream().Add(UiOp::DisableMask);
 		}
 
 		// The setters. The recorder's mirror follows GFx in repeated renders too.
@@ -592,7 +587,7 @@ namespace RenderGraph::Engine::Scaleform
 			if (a_world)
 				recorder.worldPending = true;
 			else if (Recording())
-				RecordPlain(UiOp::SetWorld3D);
+				Stream().Add(UiOp::SetWorld3D);
 		}
 
 		void SetVertexData(void*, const void* a_data, std::int32_t a_count, std::int32_t a_format, void*)
@@ -617,7 +612,7 @@ namespace RenderGraph::Engine::Scaleform
 				return;
 			Rec().mirror.LineStyleDisable();
 			if (Recording())
-				RecordPlain(UiOp::LineStyleDisable);
+				Stream().Add(UiOp::LineStyleDisable);
 		}
 
 		void LineStyleColor(void*, const std::uint32_t* a_color)
@@ -635,7 +630,7 @@ namespace RenderGraph::Engine::Scaleform
 				return;
 			Rec().mirror.FillStyleDisable();
 			if (Recording())
-				RecordPlain(UiOp::FillStyleDisable);
+				Stream().Add(UiOp::FillStyleDisable);
 		}
 
 		void FillStyleColor(void*, const std::uint32_t* a_color)
@@ -672,11 +667,6 @@ namespace RenderGraph::Engine::Scaleform
 				{ .type = a_type, .texture0 = a_texture0 != nullptr, .texture1 = a_texture1 != nullptr, .texture2 = a_texture2 != nullptr }, textures, sizeof(textures));
 		}
 
-		RE::GTexture* CreateTexture(void* a_renderer)
-		{
-			return UiResources::CreateTexture(a_renderer);
-		}
-
 		/** @brief CreateTextureYUV (SE 82833 / AE 84954): only GFx's video player asks, and Skyrim does not link it. */
 		RE::GTexture* CreateTextureYUV(void*)
 		{
@@ -684,11 +674,6 @@ namespace RenderGraph::Engine::Scaleform
 			if (!logged.test_and_set())
 				logger::warn("[ORG] Scaleform: GFx asked for a YUV texture, which CS does not make (the D3D1x renderer's is for GFx's video player)");
 			return nullptr;
-		}
-
-		void* CreateRenderTarget(void* a_renderer)
-		{
-			return UiResources::CreateRenderTarget(a_renderer);
 		}
 
 		void ReleaseTempRenderTargets(void*, std::uint32_t a_keepPixels)
@@ -754,16 +739,6 @@ namespace RenderGraph::Engine::Scaleform
 			return UiResources::VideoModeSet() ? 0u : 1u;
 		}
 
-		ID3D11Device* GetDevice(void*)
-		{
-			return UiResources::Device();
-		}
-
-		ID3D11DeviceContext* GetContext(void*)
-		{
-			return UiResources::Context();
-		}
-
 		/** @brief PushRenderTarget (SE 82887): makes the target current, with a camera for its frame and no world matrix. */
 		void PushRenderTarget(void* a_renderer, const float* a_frame, void* a_target)
 		{
@@ -821,7 +796,7 @@ namespace RenderGraph::Engine::Scaleform
 			targets.pushed.pop_back();
 			targets.current = frame.target;
 			if (Recording())
-				RecordPlain(UiOp::PopRenderTarget);
+				Stream().Add(UiOp::PopRenderTarget);
 			SetFloats<UiOp::SetView3D, 16>(a_renderer, frame.view);
 			SetFloats<UiOp::SetPerspective3D, 16>(a_renderer, frame.perspective);
 			SetWorld3D(a_renderer, frame.world);
@@ -1148,9 +1123,9 @@ namespace RenderGraph::Engine::Scaleform
 			set(kFillStyleGouraud, &FillStyleGouraud);
 			UiResources::Install();
 			set(kGetRenderCaps, &GetRenderCaps);
-			set(kCreateTexture, &CreateTexture);
+			set(kCreateTexture, &UiResources::CreateTexture);
 			set(kCreateTextureYUV, &CreateTextureYUV);
-			set(kCreateRenderTarget, &CreateRenderTarget);
+			set(kCreateRenderTarget, &UiResources::CreateRenderTarget);
 			set(kReleaseTempRenderTargets, &ReleaseTempRenderTargets);
 			set(kCheckFilterSupport, &CheckFilterSupport);
 			set(kGetRenderStats, &GetRenderStats);
@@ -1158,8 +1133,8 @@ namespace RenderGraph::Engine::Scaleform
 			set(kSetDependentVideoMode, &SetDependentVideoMode);
 			set(kResetVideoMode, &ResetVideoMode);
 			set(kGetDisplayStatus, &GetDisplayStatus);
-			set(kGetDevice, &GetDevice);
-			set(kGetContext, &GetContext);
+			set(kGetDevice, +[](void*) { return UiResources::Device(); });
+			set(kGetContext, +[](void*) { return UiResources::Context(); });
 			g_ownsRenderer.store(true, std::memory_order_release);
 			*static_cast<void***>(a_renderer) = g_vtable.data() + 1;
 			logger::info("[ORG] Scaleform: the renderer has CS's vtable; it records the UI stream, whose replay is drawn on the render graph");
