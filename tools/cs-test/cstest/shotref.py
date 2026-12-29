@@ -1,15 +1,12 @@
 """Reference shots: a run's shots compared with kept references, so a run whose pictures are grossly wrong fails.
 
-The comparison is coarse on purpose. Two runs of one build differ by 9-24 mean (8-bit) in busy scenes: NPC poses, a
-camera turned in a fight, wind, particles, eye adaptation. A wrong frame differs in structure: the world in a corner, a
-black or white frame, a missing world behind the UI, a large brightness change. So each shot becomes a grid of cells
-(CELLS_X x CELLS_Y, each the lightness of its pixels' mean luma), grouped into tiles (TILES_X x TILES_Y). Per tile the
-check compares the mean and the detail (the spread of its cells). A tile is wrong when its mean moved far, or its detail
-collapsed ("flat") or appeared ("busy"). A shot fails when too many tiles are wrong, or its mean lightness moved far.
+The comparison is coarse on purpose: two runs of one build differ in poses, wind, particles and eye adaptation. A wrong frame differs
+in structure: a black frame, the world in a corner, a large brightness change. So each shot becomes a grid of cells, grouped into
+tiles. A tile is wrong when its mean lightness moved far, or its detail (the spread of its cells) went ("flat") or appeared ("busy").
 
 References are PNGs in <root>/refs, named by their sha256. refs.json beside them (CS_TEST_REFS names another file) maps
-"<run name>/<shot>" to the sha256 and the run it came from. They depend on the machine's mods and saves, so none are in the repo. "cs_test.py ref accept <run>" adds or replaces them;
-nothing accepts a reference by itself.
+"<run name>/<shot>" to the sha256. They depend on the machine's mods and saves, so none are in the repo. Only "cs_test.py ref
+accept <run>" adds or replaces one.
 """
 
 import datetime
@@ -28,8 +25,8 @@ from .collect import shots_in
 CELLS_X, CELLS_Y = 96, 54  # 20x20 pixel cells at 1920x1080
 TILES_X, TILES_Y = 16, 9  # each tile is 6x6 cells
 
-# In lightness. Calibrated on pairs of good shots of one config (combat, camera turns, NPCs, eye adaptation), whose worst
-# pair has 22 wrong tiles, and on pairs of a good shot and a quarter-frame one, whose best has 45.
+# In lightness. The limits lie between the worst pair of good shots of one config (22 wrong tiles) and the best pair of a good shot and
+# a quarter-frame one (45).
 TILE_MEAN_OFF = 56.0  # a tile whose mean moved more than this is wrong ("dark" or "bright")
 DETAIL_MIN = 4.0  # detail below this is flat: wrong when the other side has DETAIL_RATIO times this and times its detail
 DETAIL_RATIO = 2.5
@@ -153,9 +150,8 @@ def save_manifest(paths, manifest):
 
 
 def ref_key(paths, name, shot):
-    """The manifest key of a config's shot. The AE instance's folder is named "MO2" and its keys are "<config>/<shot>"; another
-    instance, such as SE 1.5.97's "MO2 1.5.97 Dev", prefixes its folder name ("MO2 1.5.97 Dev:<config>/<shot>"), so its shots
-    never meet the AE references."""
+    """The manifest key of a config's shot: "<config>/<shot>" for the default MO2 instance, with "<MO2 folder name>:" before it for
+    another, so shots of two game versions never meet."""
     from .paths import DEFAULT_MO2
 
     name_of = Path(paths.mo2).name

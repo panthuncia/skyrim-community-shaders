@@ -1,12 +1,7 @@
-# The test harness's own features. Screen Space GI starts from injected saved settings, then: a call step
-# (org.rebuild), a setting step that writes several settings at once (an object), shots that wait for the revision holding
-# the change before them (await = "adopted"), an org: step (org:refresh) and the graph frame counts at the exit.
-# Expect in the log:
-# - "[TEST] step N: await 'adopted' held at frame F: variables V adopted by revision R" for each shot, R rising;
-# - "[TEST] settings ScreenSpaceGI = {...}" and "[ORG] graph frames at exit";
-# - in cs-test's output, "Saved settings: Screen Space GI written into ..."; SettingsUser.json is the same after the run.
-# result.json's graph_frames has no failures. --set 'expect.graph_frames={min={"cs.ssgi"=10000000}}' must fail the run with
-# "cs.ssgi ran on the graph in N frames, at least 10000000 expected". Compose it: native-vulkan+harness-selftest.
+# The test harness's own features: injected saved settings, a call step, a setting step that writes several settings, shots that wait for
+# the change before them (await), an org: step, and the graph frame counts at the exit. Look in the log for "await 'adopted' held" with a
+# rising revision for each shot. --set 'expect.graph_frames={min={"cs.ssgi"=10000000}}' must fail the run.
+# Compose it: native-vulkan+harness-selftest.
 extends = ["base"]
 steps = """
 world-ready+60  call org.rebuild

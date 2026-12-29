@@ -1,19 +1,12 @@
-// cs-test's lab helper (tools/cs-test/README.md, "Lab"). It lets several games run at once, each from its own lab slot.
+// cs-test's lab helper (tools/cs-test/README.md, "Lab"), which lets several games run at once, each from its own lab slot.
 //
-// - The game exits at start-up when a window of its class exists (1.6.1170 0x140640120). FindWindowA and FindWindowW
-//   answer "none" for that class.
-// - Every module asks the shell for Documents and local AppData through a few functions: the game and SKSE through
-//   SHGetFolderPathA, CommonLib (Community Shaders' log, status and test files) through SHGetKnownFolderPath. Those
-//   functions are detoured, so they answer with the slot's home (CS_TEST_LAB_HOME) for every module and thread.
-//   INIs, plugins.txt, saves and the plugins' logs then stay in the slot.
-// - Community Shaders keeps the display on while its window has focus, for players with a controller. Nobody watches a lab
-//   game, so SetThreadExecutionState drops the display part of every request. CS_TEST_KEEP_DISPLAY_ON=1 lets it through.
-// - It records what the process does to the mouse cursor and the window focus (CursorWatch.h), which cs-test checks after the run.
-// - It writes <home>\cs-test-lab.json when it has loaded, at kPostLoad and at kDataLoaded. cs-test starts the next game only
-//   after that, because CommonLib's shared Address Library table fails when two games fill it at once.
+// - The game exits at start-up when a window of its class exists (1.6.1170 0x140640120), so FindWindow finds none of that class.
+// - The shell answers for Documents and local AppData with the slot's home (CS_TEST_LAB_HOME), for the game and every plugin.
+// - Nobody watches a lab game, so its requests to keep the display on are dropped (CS_TEST_KEEP_DISPLAY_ON=1 lets them through).
+// - <home>\cs-test-lab.json says how far loading came. cs-test starts the next game only after that, because CommonLib's shared
+//   Address Library table fails when two games fill it at once.
 //
-// Plain Win32 and Detours, no CommonLib: it must not use the shared table itself, and it must load before every other
-// plugin ("!" sorts first; SKSE loads plugins in directory order).
+// Plain Win32 and Detours, no CommonLib: it must not use that table itself. It must load before every other plugin: "!" sorts first.
 
 #include "CursorWatch.h"
 
@@ -117,8 +110,8 @@ namespace
 		std::fclose(file);
 	}
 
-	// A lab game that cannot be pointed at its home must not run on: it would read the user's INIs and write into their
-	// saves. The reason goes into a file beside this plugin (the slot's own folder), where cs-test reads it.
+	// Ends the game: without its home it would read the user's INIs and write into their saves. cs-test reads the reason from a file
+	// beside this plugin.
 	[[noreturn]] void Fatal(const std::string& a_reason)
 	{
 		wchar_t self[MAX_PATH]{};
@@ -191,7 +184,7 @@ namespace
 		return nullptr;
 	}
 
-	// Which module asked, for the log: the first answers name their caller, so a run shows who reads the home.
+	// Logs the first answers with the module that asked, so a run shows who reads the home.
 	void Answered(const char* a_api, const std::wstring& a_folder, void* a_caller)
 	{
 		const long n = ++g_answered;
@@ -299,8 +292,7 @@ namespace
 		return g_setThreadExecutionState(a_state & ~ES_DISPLAY_REQUIRED);
 	}
 
-	// The function every caller reaches: GetProcAddress follows shell32's forwarders (to windows.storage.dll), as the
-	// loader does when it binds imports.
+	// The function every caller reaches: GetProcAddress follows shell32's forwarders, as the loader does.
 	template <class T>
 	T Resolve(const wchar_t* a_module, const char* a_name)
 	{

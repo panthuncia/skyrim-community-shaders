@@ -6,7 +6,6 @@ steps = """
 # (the CS weather lock, which holds it against the climate); game time runs from 13:00, since precipitation needs it.
 world-ready     console tgm
 +1              console tai
-# tai alone leaves combat AI running. tcai stops it.
 +1              console tcai
 +199            console set gamehour to 13
 +1              weather 000C8220

@@ -1,11 +1,6 @@
-# Effects11's ORG FX chain and its rays changed mid-session. Effects11 settings written as
-# its editor writes them (the e11 step): the volumetric and sun rays on (the rays' textures take half the display size and their
-# client registers), bloom and adaptation off and on (a new FX chain plan with each), a window resize (in native modes a new
-# display size: every display-size texture of the chain and the rays gets a new version), a shader cache clear (the rays' programs
-# are built again off the render thread, the preset's effects reload) and the rays off again. Each change switches in with a frame
-# revision.
-# It needs an Effects11 preset (game.data_files puts the plain fx-adapt preset in) and "Post Processing Mode": "Effects11" in the
-# saved settings for the run, and a save outdoors by day for the sun rays.
+# Effects11's FX chain and its rays changed mid-session, as its editor writes them (the e11 step): the rays on, bloom and adaptation off
+# and on, a window resize, a shader cache clear, and the rays off again. Each change switches in with a frame revision.
+# It needs an Effects11 preset (fx-adapt) and a save outdoors by day for the sun rays.
 # Compose it: native-vulkan+effects11, native-d3d12+effects11.
 extends = ["base"]
 steps = """

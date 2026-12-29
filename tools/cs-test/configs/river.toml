@@ -5,7 +5,6 @@ steps = """
 # God mode and AI off (NPCs wander), so the shots compare with references.
 world-ready     console tgm
 +1              console tai
-# tai alone leaves combat AI running. tcai stops it.
 +1              console tcai
 +199            console set timescale to 0
 +1              console set gamehour to 13
@@ -13,7 +12,6 @@ world-ready     console tgm
 +20             console coc Riverwood
 world-ready+60  moveto 19300 -45300 -80 look+8 12 0
 +390            shot river
-# Flicker: consecutive rendered frames of the same view (cstest/flicker.py).
 +1              burst river:60
 +10             console player.setangle z 90
 +290            shot river-east

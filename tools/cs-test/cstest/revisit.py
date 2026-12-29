@@ -1,9 +1,8 @@
 """Flicker under a moving camera, from a recording flicker watch (`flicker-watch` with `:record`).
 
-A frame-to-frame spike cannot tell flicker from motion once the camera moves a few pixels a frame, and a third-person camera
-orbiting the player moves its eye every frame. A scripted camera path that comes back to the same views (a sweep back and forth)
-gives another reference: each frame is compared with every other frame drawn from the same camera (eye and view rows within a
-tolerance). A region that is wrong on some visits and right on the rest stands out against their median, whatever the motion.
+A frame-to-frame spike cannot tell flicker from motion once the camera moves. On a scripted camera path that comes back to the same views,
+each frame is compared with every other frame drawn from the same camera (eye and view rows within a tolerance). A region that is
+wrong on some visits stands out against their median, whatever the motion.
 
 Reads <watch>/record/frames.jsonl (a header line, then a line a frame with its "grid" place and "camera") and grid.bin
 (240x135 cell lumas a frame, times 256). Tiles are 5x5 cells (40x40 pixels at 1080p), as in flicker.py.

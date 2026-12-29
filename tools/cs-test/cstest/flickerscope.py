@@ -1,16 +1,9 @@
 """FlickerScope: the game's flicker-scope instances (src/FlickerScope), read after a run.
 
 Each instance writes <run>/flickerscope/<name>/: events.jsonl (one line per event), summary.json (its counts, written when it
-stops), fingerprint.bin (a dHash, serial, snapshot and eye per frame, for flickerdiff.py), and with the injector on,
-injected.jsonl (the artifacts it wrote into its analysis copy). Here:
-
-- summary: events by kind, events a minute, readback bytes.
-- score: the injector's recall per artifact kind, precision and localisation IoU. An injected artifact is found by an event of
-  the matching kind (blank -> blank, flash -> flash, vanish/blip/shadow -> local or widespread) whose first held frame is within one
-  frame of the artifact's and, for a local artifact, whose rect overlaps it. A further local event touching a local artifact, whose
-  window starts within the artifact's frames, is a fragment of it. Events that match no artifact and are no fragment are false events.
-- expect.flicker_scope: max_events (all instances, or the kinds listed in kinds), min_recall (injector), deterministic_vs (a run
-  whose events this run must reproduce, flickerdiff.py).
+stops), fingerprint.bin (one record per frame, for flickerdiff.py), and with the injector on, injected.jsonl (the artifacts it wrote
+into its analysis copy). expect.flicker_scope sets limits on the events, the injector's score, and deterministic_vs, a run whose
+events this run must reproduce.
 """
 
 import json
@@ -62,7 +55,10 @@ def _touches(a, b, pad=0.01):
 
 
 def score(events, injected, slack=1):
-    """The injector's recall per kind, precision, IoU, and the events that matched nothing (false events)."""
+    """The injector's recall per kind, precision, IoU, and the events that matched nothing (false events).
+
+    An event finds an artifact when its kind matches, its first held frame is within slack of the artifact's and, for a local
+    artifact, its rect touches it."""
     used = set()
     per_kind = {k: {"injected": 0, "found": 0, "iou": []} for k in ARTIFACT_KINDS}
     misses = []

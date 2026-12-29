@@ -1,10 +1,7 @@
 """cs-test stage: a build into MO2 as the mod "CS AB <name>", mirrored (stale files deleted), with stage.json.
 
-From a worktree: build/<preset>/CommunityShaders.dll, .pdb and CommunityShadersCrashDump.exe into
-SKSE/Plugins, build/<preset>/D3D12Agility into SKSE/Plugins/CommunityShaders/D3D12, package/Shaders plus every features/*/Shaders into Shaders, and every features/*/SKSE (the
-default presets) into SKSE, and the cache lists package/ ships into the folder the build caches in. The rest of the mod (the AIO's meshes, interface files and so on) comes from a
-base AIO folder the first time.
-From an AIO folder: the whole folder (PDBs left out unless --pdb).
+From an AIO folder: the whole folder (PDBs left out unless --pdb). From a worktree: the built files, the shaders, the features' default
+presets and the shipped cache lists. The rest of the mod (meshes, interface files and so on) comes from a base AIO folder the first time.
 """
 
 import datetime
@@ -168,9 +165,8 @@ def pad(mod, count):
 
 
 def address_audit(paths, source, log=print):
-    """The worktree's Address Library audit (tools/re/address_audit.py) against the MO2 instance's libraries. An id a runtime's
-    library lacks stops the game at its lookup, so a miss refuses the stage. A worktree without the tool, or an instance without
-    the Address Library mod, is staged with a note."""
+    """The worktree's Address Library audit against the MO2 instance's libraries. A miss refuses the stage: the game would stop at
+    that lookup. Without the tool or the libraries the build is staged with a note."""
     tool = Path(source) / "tools" / "re" / "address_audit.py"
     libraries = paths.mods / ADDRESS_LIBRARY
     if not tool.exists():

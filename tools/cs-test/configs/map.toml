@@ -5,7 +5,6 @@ steps = """
 # God mode and AI off (Whiterun's NPCs wander), so the shots compare with references.
 world-ready      console tgm
 +1               console tai
-# tai alone leaves combat AI running. tcai stops it.
 +1               console tcai
 +199             console set timescale to 0
 +1               console set gamehour to 13

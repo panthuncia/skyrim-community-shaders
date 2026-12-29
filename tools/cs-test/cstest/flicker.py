@@ -1,23 +1,16 @@
 """Bursts: consecutive rendered frames (the game's `burst` step), scored for frame-to-frame change and flicker.
 
-The game reduces each frame of a burst to a grid of cell lumas (240x135 cells, 8x8 pixels at 1920x1080; burst.json and
-grid.bin in <run>/bursts/<name>). Here the cells are grouped into tiles (TILE_X x TILE_Y cells, 40x40 pixels at 1080p) and two
-measures are taken per tile, in 8-bit luma:
+The game reduces each frame to a grid of cell lumas (240x135 cells; burst.json and grid.bin in <run>/bursts/<name>). Cells are
+grouped into tiles (40x40 pixels at 1080p). The measures, in 8-bit luma:
 
 - change: the mean absolute change of the tile's cells from one frame to the next. Motion, noise and flicker all raise it.
-- flicker: a jump that comes back. For a cell, frames f..f+k-1 (k = 1 or 2, a one- or two-frame hold) against the frames
-  before (b) and after (a): when the held value s is above both or below both, the spike is the smaller of |s - b| and
-  |s - a|, less |a - b| (what did not come back). Motion and eye adaptation move one way, so they score 0; noise (TAA
-  jitter, water ripples) scores a little everywhere. A tile's spike at a frame is its cells' mean spike.
+- flicker: a jump that comes back. For a cell held at s for one or two frames, between b before and a after: when s is above
+  both or below both, the spike is the smaller of |s - b| and |s - a|, less |a - b|. Motion and eye adaptation move one way, so
+  they score 0; noise scores a little everywhere. A tile's spike is its cells' mean, and over SPIKE it is an event.
+- unsettled: the share of tiles whose mean luma is more than SETTLE off the burst's last frame. In a still scene it finds a wrong
+  state that holds for many frames, which is no flicker. Frame 0 is left out: it can be the last frame of a menu that closes.
 
-A tile has an event at each one-frame spike over SPIKE, and at each two-frame hold over it that is not made of one-frame spikes.
-The burst's numbers are the worst tile spike, the tiles with two or more events (repeated flicker), the median tile spike (the noise floor), the frame-mean
-spike (whole-frame pumping), and the frame times before and during the burst (what capturing cost).
-
-- unsettled: from frame 1 on, the share of tiles whose mean luma is more than SETTLE off the burst's last frame. A burst taken
-  as a menu closes, of a still scene, should look like its last frame from its first world frame on. A wrong state that holds
-  for many frames (the world drawn untextured for 20 frames) is no flicker, since it does not come back at once; this finds it.
-  Frame 0 is the menu's own last frame, so it is left out.
+`noise` is the median tile spike, `global_spike` the frame mean's own spike (the whole frame pumping).
 `expect.flicker` fails a run whose burst is over its limits (see check).
 """
 
@@ -262,7 +255,7 @@ def check_expect(expect):
 
 
 def limits_for(expect, name):
-    """The limits burst a_name is checked against: the shared ones with its own over them."""
+    """The limits the burst is checked against: the shared ones with its own over them."""
     limits = {k: v for k, v in expect.items() if k != "bursts"}
     limits.update((expect.get("bursts") or {}).get(name, {}))
     return limits

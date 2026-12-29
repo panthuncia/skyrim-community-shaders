@@ -1,18 +1,11 @@
-# Light Limit Fix's local light shadows in Dragonsreach, whose fires cast shadows.
-# They start on (saved_settings: their hooks install only at startup). Then mid-session the cache's resolution changes (a new
-# version), its slot count twice in a row (a new slice count is a version too, switched in with graphs built for it in a graph mode;
-# the second change supersedes or follows the first), the cache goes off and on again (one texel per slot while off), and every
-# setting goes back. A shot after each.
-# The cache follows Drawcall Limit Fix's shadow views: DCLF draws the shadow maps of the lights the rotation picks, and
-# the cache copies the slices of the local lights it drew.
+# Light Limit Fix's local light shadows in Dragonsreach, whose fires cast shadows. The cache's resolution and slot count change, it goes off
+# and on, and every setting goes back, with a shot after each. The slot count changes twice in a row, so the second build meets the first.
 # Compose it: native-vulkan+llf-local-shadows.
 extends = ["base"]
 steps = """
-# A pinned scene, so the shots compare with references: god mode, AI off, time
-# stopped at 13:00, the weather locked (SkyrimClear).
+# A pinned scene, so the shots compare with references.
 world-ready  console tgm
 +1           console tai
-# tai alone leaves combat AI running. tcai stops it.
 +1           console tcai
 +1           console set timescale to 0
 +1           console set gamehour to 13

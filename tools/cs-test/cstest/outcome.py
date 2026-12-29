@@ -11,12 +11,11 @@ from pathlib import Path
 from .config import MILESTONES
 
 GAME_OUTCOMES = ("passed", "failed", "config-error", "never-loaded", "device-lost", "crashed", "hang", "no-progress")
-# inconclusive: a recorder's limits broke in a way that says nothing about the build, such as while other processes saturated the CPUs.
+# inconclusive: a recorder's limits broke while other processes saturated the CPUs, which says nothing about the build.
 HARNESS_OUTCOMES = ("never-launched", "timeout", "crashed", "never-loaded", "hang", "config-error", "failed", "inconclusive")
 # The harness's phase checks wait this much longer than the game's own, so the game's outcome wins when it can report.
 GRACE_S = 20
-# How long the autoload mod's load may take from the main menu to the loading menu. A load that works takes under a second. The mod
-# asks again after 10 s and after 20 s, so a run that gets here is stuck.
+# From the main menu to the loading menu of the autoload mod's load. The mod asks again after 10 s and 20 s, so this run is stuck.
 LOAD_BEGIN_S = 35
 
 
