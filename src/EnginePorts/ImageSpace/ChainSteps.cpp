@@ -1,11 +1,6 @@
-// The world post chain as CS passes.
-//
-// CS declares a pass for each step of RenderWorldPostProcess (SE 100430 / AE 107148), in the engine's order.
-// NativePost.cpp stages them with CS's constants; the engine's chain is not entered.
-//
-// The chain works in place on two images: kMAIN before the tonemap and the final target after it. Every step reads and writes
-// fixed targets. An effect that cannot write the image it reads draws into a scratch target, and a copy puts the result back.
-// So a missing or skipped effect leaves the image as the step before it left it.
+// A pass for each step of RenderWorldPostProcess (SE 100430 / AE 107148), in the engine's order. NativePost.cpp stages them.
+// The chain works in place on two images: kMAIN before the tonemap and the final target after it. An effect that cannot write the image it reads
+// draws into a scratch target, and a copy puts the result back. So a missing effect leaves the image as the step before it left it.
 
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "Deferred.h"
@@ -65,9 +60,9 @@ namespace RenderGraph::Engine::ImageSpace
 	}
 
 	/**
-	* @brief TAA and the depth of field cannot write the image they read. Direct, they draw into the LDR scratch and a copy puts it back.
-	* Routed, the tonemap draws into the scratch and the first of them after it reads that into the final target. Each build holds one
-	* routing of the tonemap and TAA. The direct depth of field is in both: only the first composite of a frame can be routed.
+	* @brief TAA and the depth of field cannot write the image they read. Direct, they draw into the LDR scratch and a copy puts it back. Routed, the
+	* tonemap draws into the scratch, and the first of them reads that into the final target. A build holds one routing of the tonemap and TAA. The
+	* direct depth of field is in both, since only a frame's first composite can be routed.
 	*/
 	namespace ChainRoute
 	{
@@ -119,16 +114,14 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 		}
 
-		/** @brief Which of the chain's temporal steps can run at a revision's values. */
 		struct Temporal
 		{
 			bool taa = false, taaWater = false;
 		};
 
 		/**
-		* @brief The steps left out have histories of one texel, so no build may hold a pass that writes them. TAA runs only while the adopted
-		* revision's method is TAA (PostChain::Read), so its steps and histories switch in with it. Without Upscaling the game's setting decides,
-		* which nothing here follows.
+		* @brief The temporal steps that can run. The histories of the others are one texel, so no build may hold a pass that writes them. Without
+		* Upscaling the game's setting decides, which nothing here follows.
 		*/
 		template <class Values>
 		Temporal TemporalOf(const Values& a_values)
@@ -138,7 +131,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return { .taa = taa, .taaWater = taa && shape.taaWater };
 		}
 
-		/** @brief The chain's key at a revision's values, or none while the engine is not ready for it. */
+		/** @brief None while the engine is not ready. */
 		template <class Values>
 		std::optional<ChainKey> ChainKeyOf(const Values& a_values)
 		{
@@ -152,24 +145,23 @@ namespace RenderGraph::Engine::ImageSpace
 				PostProcessingPasses::PostsScene(a_values) };
 		}
 
-		/**
-		* @brief The engine target an owned texture is made like: a_target when the engine made it, else a_full. TAA's water targets
-		* exist only with bTAAWater at boot.
-		*/
+		/** @brief a_target when the engine made it, else a_full. TAA's water targets exist only with bTAAWater at boot. */
 		std::int32_t OwnedLike(std::int32_t a_target, std::int32_t a_full, const Frame::Inputs* a_in = ProgramInputs())
 		{
 			D3D11_TEXTURE2D_DESC desc{};
 			return OwnedDescLike(a_target, desc, a_in) ? a_target : a_full;
 		}
 
-		/** @brief The chain groups a description has on, from its post fields read at Begin. */
+		/**
+		* @brief The chain groups on for post fields read at Begin. Groups the engine can start later stay on. A group that is on but not drawn costs
+		* nothing, as its passes are gated.
+		*/
 		std::array<bool, ChainGroup::kCount> ChainGroupsOn(const Frame::PostFields& a_post)
 		{
 			const auto& post = a_post;
 			std::array<bool, ChainGroup::kCount> on{};
-			// The engine may start the VL composite after Begin read its fields. Gated, so frames without it skip it.
 			on[ChainGroup::kComposite] = true;
-			// The engine draws lens flares only for the lights it sees this frame, which Begin cannot know. Gated, so frames without them skip.
+			// On for the lights the frame sees, which Begin cannot know.
 			on[ChainGroup::kLensFlare] = true;
 			for (std::uint32_t slot = 0; slot < Slot::kCount; ++slot) {
 				if (!(post.slots >> slot & 1u))
@@ -181,16 +173,16 @@ namespace RenderGraph::Engine::ImageSpace
 			on[ChainGroup::kHdr] |= post.hdr;
 			on[ChainGroup::kBloom + (std::min)(post.bloom, std::uint8_t{ 6 })] |= post.hdr;
 			on[ChainGroup::kTaa] |= post.taa;
-			// A save asks for the screenshot with at most a frame of notice, after Begin may have read the flag. Gated, so idle frames skip it.
+			// A save can ask for it after Begin.
 			on[ChainGroup::kScreenshot] = true;
-			// The capture frame is only known at its own Begin, too late for a build. Gated, so every other frame skips it.
+			// The capture frame is only known at its own Begin, too late for a build.
 			on[ChainGroup::kCapture] = true;
-			// A background-freezing menu starts its radial blur in the capture frame itself, so its slot stays on. Gated.
+			// A background-freezing menu starts its radial blur in the capture frame itself.
 			on[SlotGroup(Slot::kRadialBlur, post.ldr)] = true;
-			// The engine turns refraction on mid-frame when it draws a refracting object. Gated.
+			// Refraction turns on when a refracting object is drawn.
 			on[SlotGroup(Slot::kRefraction, false)] = true;
-			// The engine picks the tonemap form and the last luminance form late, so both stay on and the unused one skips. Effects11
-			// owning the tonemap keeps the game's on too: a frame its chain lags draws the game's tonemap (Effects11::RenderTonemap).
+			// The tonemap form and the last luminance form are picked late, so both stay on. So does the game's tonemap while Effects11 owns it: a
+			// frame that Effects11's chain lags draws it (Effects11::RenderTonemap).
 			on[ChainGroup::kHdrLum] |= post.hdr;
 			on[ChainGroup::kHdrAdapt] |= post.hdr;
 			on[ChainGroup::kTonemap] |= post.hdr;
@@ -198,7 +190,10 @@ namespace RenderGraph::Engine::ImageSpace
 			return on;
 		}
 
-		/** @brief A key routes when the frame has TAA or a depth of field after the tonemap, the HDR effect and CS's tonemap. A frame uses the routing its build holds. */
+		/**
+		* @brief A key routes when the frame has TAA, or a depth of field after the tonemap, with the HDR effect and CS's tonemap. A frame uses the
+		* routing its build holds.
+		*/
 		bool ChainRouted(const StepPart& a_part, const Frame::PostFields& a_post, bool a_key)
 		{
 			const bool ldrDof = a_post.ldr && (a_post.slots >> 3 & 1u);
@@ -219,15 +214,14 @@ namespace RenderGraph::Engine::ImageSpace
 			return *routed && (wanted || !*direct);
 		}
 
-		/** @brief Variants the engine picks late, such as its parities, are all on. TAA only gets the history the described slot's parity selects. */
+		/** @brief Variants picked late, such as the parities, are all on. TAA only gets the history that the described slot's parity selects. */
 		void ChainRows(const StepPart& a_part, std::array<std::uint64_t, 4>& a_rows)
 		{
 			const auto& frame = Frame::Driver::Current();
 			const bool key = FrameAnchors::DescribingKey();
 			auto on = ChainGroupsOn(frame.post);
-			// The world map's passes and the full-screen blur stay in every build, so opening the map or a menu that blurs the world asks
-			// for none. Gated, so frames without them skip. The map's passes declare only textures the stage always has. The blur adds two
-			// that nothing else uses, which can take the place of textures other passes are done with.
+			// The world map's passes and the full-screen blur stay in every build, so opening the map or a menu that blurs the world asks for none.
+			// The map's passes only use textures the stage always has. The blur adds two of its own, which can share the memory of other transients.
 			if (key) {
 				on[SlotGroup(Slot::kWorldMap, false)] = true;
 				on[SlotGroup(Slot::kFullScreenBlur, frame.post.ldr)] = true;
@@ -241,7 +235,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto route = part.route[entry];
 				if (route == ChainRoute::kDofRouted ? !routed || frame.post.taa : route != ChainRoute::kAny && (route == ChainRoute::kRouted) != routed)
 					continue;
-				// TAA's history pair is CS's. A frame slot writes one history and reads the other.
+				// A frame slot writes one history and reads the other.
 				if (group == ChainGroup::kTaa && !key && !part.copy[entry] && Variant::HighParity(part.keys[entry].variant) != FrameAnchors::DescribedParity())
 					continue;
 				const auto row = part.rowBase + entry;
@@ -251,8 +245,8 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		/**
-		* @brief A registration's transient texture with the engine target's size in the build's revision and its RTV format, so a plain
-		* texel copy works. Also works for the final target, which has only a view. Fatal when it cannot be made.
+		* @brief A transient of the engine target's size in the build's revision and its RTV format, so a texel copy works. Fatal when it cannot be
+		* made.
 		*/
 		void MakeTransientLike(OwnedTarget& a_out, std::int32_t a_like, std::string_view a_name)
 		{
@@ -285,32 +279,32 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		/**
-		* @brief One texel load per pixel, built once per format on the programs lane. Null while the build's revision has none: the
-		* chain's build is then dropped, and the next revision makes it again (StepGroup::For). Render thread.
+		* @brief Render thread. Null while the build's revision has no program: the build is then dropped, and the next revision makes it again
+		* (StepGroup::For).
 		*/
 		std::shared_ptr<const RasterProgram> CaptureProgram(rhi::Format a_format)
 		{
 			return SpecProgram(CapturePrograms(), a_format);
 		}
 
-		/** @brief One post chain step before its pass is made: a drawn step, or a copy (desc.name only). */
+		/** @brief A drawn step, or a copy (desc.name only). */
 		struct ChainStep
 		{
 			std::uint8_t part = 0;
 			std::uint8_t group = 0;
 			StepKey key;
 			StepDesc desc;
-			bool final = false;    // it writes the scratch target: the next copy back of its group follows it
-			bool copy = false;     // a copy back of the scratch target into its image (desc.name only)
-			bool ldr = false;      // a copy back's side: the final target, else kMAIN
-			bool capture = false;  // the frozen background's copy: the final target into kMENUBG (desc.name only)
+			bool final = false;    // it writes the scratch target, which its group's next copy puts back
+			bool copy = false;     // a copy of the scratch target back into its image
+			bool ldr = false;      // a copy back into the final target, else kMAIN
+			bool capture = false;  // the frozen background's copy into kMENUBG
 			bool through = false;  // the pass-through copy of a routed build (ChainRoute)
 			std::uint8_t route = ChainRoute::kAny;
 		};
 
 		/**
-		* @brief The post chain's steps for a build, in the engine's order. Each Add appends one part of the chain to steps. Part 0 is the
-		* composites client's, part 1 the pre-tonemap client's and part 2 the final client's (kChainParts).
+		* @brief The post chain's steps for a build, in the engine's order. Each Add appends one part of the chain. Part 0 is the composites
+		* client's, part 1 the pre-tonemap client's and part 2 the final client's (kChainParts).
 		*/
 		class ChainStepList
 		{
@@ -318,21 +312,21 @@ namespace RenderGraph::Engine::ImageSpace
 			ChainStepList(const ChainSteps& a_chain, const ChainKey& a_key) :
 				chain(a_chain), key(a_key), kFinal(a_key.Final()) {}
 
-			/** @brief The lens flares' visibility and sprite passes. Part 0. */
+			/** @brief Part 0. */
 			void AddLensFlares()
 			{
-				// Lens flares (SE 100274), which RenderWorldPostProcess draws before the composites. The visibility pass writes a texel per
-				// light. One sprite pass draws all the frame's sprites additively into kMAIN, each from its own latch record (StageLensFlareSprite).
+				// SE 100274, before the composites. The visibility pass writes a texel per light. One sprite pass draws all the frame's sprites
+				// additively into kMAIN, each from its own latch record (StageLensFlareSprite).
 				{
-					// The visibility pass writes one channel of kLENSFLAREVIS a frame, in turn (the gather's write modes 5 to 8, variant c for mode
-					// 5 + c); the sprites weigh the channels by how many frames in a row their flare was seen. The sprites draw with write mode 2.
+					// The visibility pass writes one channel of kLENSFLAREVIS a frame, in turn (write mode 5 + c). The sprites weigh the channels by
+					// how many frames in a row their flare was seen.
 					for (std::uint16_t c = 0; c < 4; ++c) {
 						StepDesc v{ .name = fmt::format("lensflare.visibility.c{}", c), .output = Engine(T::kLENSFLAREVIS), .blend = PackBlend(0, 0, 5u + c, 0) };
 						v.inputs[0] = mainDepth;
 						v.samplers[0] = kPoint;
 						Add(0, ChainGroup::kLensFlare, WorldScope::LensFlare, E::ISLensFlareVisibility, c, std::move(v));
 					}
-					// The sprite texture is clamped and trilinear (BSLensFlare's constructor). t1 is read by Load, with no sampler.
+					// The sprite texture is clamped and trilinear (BSLensFlare's constructor). t1 is read by Load.
 					StepDesc s{ .name = "lensflare.sprites", .output = Engine(T::kMAIN), .blend = PackBlend(5, 0, 2, 0), .latched = 0b01 };
 					s.inputs[1] = Engine(T::kLENSFLAREVIS);
 					s.samplers[0] = { 0, 2 };
@@ -340,10 +334,10 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 			}
 
-			/** @brief The VL composite into kMAIN. Part 0. */
+			/** @brief Part 0. */
 			void AddComposites()
 			{
-				// The composite at the render size (AE 107213), additive into kMAIN: t0 the VL of the frame's parity.
+				// AE 107213, at the render size. t0 is the VL of the frame's parity.
 				for (std::uint16_t p = 0; p < 2; ++p) {
 					StepDesc d{ .name = fmt::format("composite.vl.p{}", p), .output = Engine(T::kMAIN), .blend = PackBlend(5, 0, 2, 0), .area = StepArea::Render };
 					d.inputs[0] = Engine(T::kIMAGESPACE_VOLUMETRIC_LIGHTING + p);
@@ -352,7 +346,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 			}
 
-			/** @brief The end-of-frame slots before the tonemap. Part 1. */
+			/** @brief Part 1. */
 			void AddPreTonemapSlots()
 			{
 				Single(1, Slot::kWorldMap, false, E::ISWorldMap, "worldmap", kLinear, displayDepth, kPoint, StepArea::Render);
@@ -361,7 +355,7 @@ namespace RenderGraph::Engine::ImageSpace
 				Single(1, Slot::kRefraction, false, E::ISRefraction, "refraction", kLinear, Engine(T::kREFRACTION_NORMALS), kPoint, StepArea::Render);
 				SlotCopy(1, Slot::kRefraction, false, "refraction");
 				if (key.refractionDirect) {
-					// Refraction writes every texel of its image and reads the scene around it. From kMAIN it needs no scratch target.
+					// Refraction writes every texel, so from kMAIN it needs no scratch target.
 					StepDesc d{ .name = "refraction.direct", .output = displayMain, .area = StepArea::Render };
 					d.inputs[0] = Engine(T::kMAIN);
 					d.samplers[0] = kLinear;
@@ -377,10 +371,10 @@ namespace RenderGraph::Engine::ImageSpace
 				GetHit(1, false);
 			}
 
-			/** @brief The copy in the HDR effect's place. Part 1. */
+			/** @brief Part 1. */
 			void AddHdrCopy()
 			{
-				// Used when the HDR switch 513463 / 391301 is off.
+				// For the HDR switch 513463 / 391301 off.
 				{
 					StepDesc d{ .name = "hdr.copy", .output = Engine(kFinal), .area = StepArea::Render };
 					d.inputs[0] = displayMain;
@@ -388,10 +382,9 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 			}
 
-			/** @brief The HDR effect. Part 1. */
+			/** @brief Part 1. */
 			void AddHdr()
 			{
-				// The HDR effect: downsample, luminance levels, last level, then the bloom of the frame's radius.
 				// The luminance targets stay the engine's because DCLF's character light reads them.
 				{
 					StepDesc d{ .name = "hdr.downsample", .output = Engine(T::kHDR_DOWNSAMPLE0) };
@@ -404,7 +397,7 @@ namespace RenderGraph::Engine::ImageSpace
 					[&](const HdrStep& a_step, StepDesc a_desc) { Add(1, a_step.group, a_step.key.scope, a_step.key.effect, a_step.key.variant, std::move(a_desc)); });
 			}
 
-			/** @brief The tonemap, direct and routed, of each form and parity. Part 2. */
+			/** @brief Part 2. */
 			void AddTonemaps()
 			{
 				// t0 bloom, t1 kMAIN or the scene Post Processing left in chain.posted, t2 adapted luminance of the frame's parity.
@@ -429,7 +422,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 			}
 
-			/** @brief TAA, direct with its copy back and routed, and the routed build's pass-through copy. Part 2. */
+			/** @brief Part 2. */
 			void AddTaa()
 			{
 				if (key.taa)
@@ -440,8 +433,7 @@ namespace RenderGraph::Engine::ImageSpace
 			void AddTaaSteps()
 			{
 				// CS's history pair replaces kTEMPORAL_AA_ACCUMULATION_1/2. t2 motion vectors, t3 depth, t4 TAA mask, t5 the frame's normals target.
-				// The water form (bTAAWater) draws in the world form's place. Its water history stands in for the engine's pair
-				// (taaWaterHistory): at the frame's history parity h it writes kTEMPORAL_AA_WATER_1 + h and reads the other at t6.
+				// The water form (bTAAWater) replaces the world form.
 				for (const bool routed : { false, true }) {
 					for (const bool water : { false, true }) {
 						if (water && !key.taaWater)
@@ -461,7 +453,7 @@ namespace RenderGraph::Engine::ImageSpace
 								d.samplers[4] = kWrapPoint;
 								d.samplers[5] = kWrapPoint;
 								if (water) {
-									// At history parity h the engine writes kTEMPORAL_AA_WATER_1 + h and reads the other, wrapped and linear (seen at the draw).
+									// At history parity h the engine writes kTEMPORAL_AA_WATER_1 + h and reads the other, wrapped and linear.
 									d.output2 = Owned(chain.taaWaterHistory[h]);
 									d.inputs[6] = Owned(chain.taaWaterHistory[1 - h]);
 									d.samplers[6] = { 3, 1 };
@@ -478,7 +470,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 			}
 
-			/** @brief The copy for a routed build's frame whose tonemap wrote the scratch and nothing read it into the final target. Part 2. */
+			/** @brief Part 2. For a routed frame where nothing read the scratch into the final target. */
 			void AddTaaThrough()
 			{
 				{
@@ -488,10 +480,10 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 			}
 
-			/** @brief The save screenshot's copy. Part 2. */
+			/** @brief Part 2. */
 			void AddScreenshot()
 			{
-				// Manager +0x211. Copies the final target as TAA left it, before the post-tonemap slots, as the engine does.
+				// As the engine does, copies the final target after TAA and before the post-tonemap slots.
 				{
 					StepDesc d{ .name = "screenshot", .output = Engine(T::kSAVE_GAME_SCREENSHOT) };
 					d.inputs[0] = Engine(kFinal);
@@ -499,7 +491,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 			}
 
-			/** @brief The end-of-frame slots after the tonemap (usesLDR). Part 2. */
+			/** @brief Part 2 (usesLDR). */
 			void AddPostTonemapSlots()
 			{
 				Dof(2, true);
@@ -508,10 +500,9 @@ namespace RenderGraph::Engine::ImageSpace
 				GetHit(2, true);
 			}
 
-			/** @brief The frozen background's copy, last in part 2. */
+			/** @brief Last in part 2, where the image is final. */
 			void AddCapture()
 			{
-				// Last, since the image is final here. Opened at RenderEndOfFrameEffects' return in a capture frame.
 				{
 					ChainStep pending{ .part = 2, .group = ChainGroup::kCapture, .key = { WorldScope::None, E::ISCopy, 1 }, .capture = true };
 					pending.desc.name = "capture.menubg";
@@ -533,10 +524,10 @@ namespace RenderGraph::Engine::ImageSpace
 
 			static StepTexture Owned(const OwnedTarget& a_target) { return StepTexture::Owned(a_target); }
 
-			/** @brief The image a slot works on: the final target after the tonemap, else kMAIN. */
+			/** @brief The image a slot works on. */
 			StepTexture Image(bool a_ldr) const { return a_ldr ? Engine(kFinal) : displayMain; }
 
-			/** @brief The scratch target an effect that cannot write its image draws into. */
+			/** @brief For an effect that cannot write its image. */
 			StepTexture Scratch(bool a_ldr) const { return Owned(a_ldr ? chain.ldrScratch : chain.hdrScratch); }
 
 			void Add(std::uint8_t a_part, std::uint8_t a_group, WorldScope a_scope, E::ImageSpaceEffectEnum a_effect, std::uint16_t a_variant, StepDesc a_desc,
@@ -546,7 +537,7 @@ namespace RenderGraph::Engine::ImageSpace
 				steps.push_back({ .part = a_part, .group = a_group, .key = { a_scope, a_effect, a_variant }, .desc = std::move(a_desc), .final = a_final });
 			}
 
-			/** @brief A copy of the scratch target back into its image, after the group's writers. */
+			/** @brief Goes after the group's writers. */
 			void CopyBack(std::uint8_t a_part, std::uint8_t a_group, bool a_ldr, std::string a_name)
 			{
 				ChainStep step{ .part = a_part, .group = a_group, .key = { WorldScope::None, E::ISCopy, 0 }, .copy = true, .ldr = a_ldr };
@@ -570,13 +561,12 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				CopyBack(a_part, SlotGroup(a_slot, a_ldr), a_ldr, fmt::format("{}.copyback", a_name));
 			}
-			// Depth of field with its compute blur. The masked composites (under water) read the underwater mask at t4, which the pre-depth stage's
-			// underwater mask step writes. The raster blur has no CS pass.
+			// The masked composites (under water) read the underwater mask at t4. The raster blur has no CS pass.
 			void Dof(std::uint8_t a_part, bool a_ldr)
 			{
 				const auto scope = a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot;
 				const auto group = SlotGroup(Slot::kDepthOfField, a_ldr);
-				// After the tonemap there is a routed form too (ChainRoute), which comes first: a frame's later composites are direct.
+				// After the tonemap the routed form comes first (ChainRoute): a frame's later composites are direct.
 				constexpr std::array<bool, 2> kRoutedFirst{ true, false };
 				const auto forms = std::span(kRoutedFirst).subspan(a_ldr ? 0 : 1);
 				const auto addForm = [&](E::ImageSpaceEffectEnum a_effect, bool a_routed, StepDesc a_desc, bool a_final) {
@@ -601,9 +591,8 @@ namespace RenderGraph::Engine::ImageSpace
 					Add(a_part, group, scope, E::ISDepthOfFieldBlurVCS, 0, std::move(v));
 				}
 				constexpr std::array<E::ImageSpaceEffectEnum, 4> kComposites{ E::ISDepthOfField, E::ISDepthOfFieldFogged, E::ISDistantBlur, E::ISDistantBlurFogged };
-				// t3 is the engine's view of kSAO_CAMERAZ_MIP_LEVEL_10, whose first texel the dynamic depth of field reads as its focus
-				// distance. CS computes that texel into the world's focus target (WorldSteps::focus). Below 1024 pixels wide the engine's
-				// camera depth has no mip 10 and no view. The slot is then empty and reads zero, and the engine's black texture stands in.
+				// t3 is kSAO_CAMERAZ_MIP_LEVEL_10 in the engine, whose first texel is the dynamic depth of field's focus distance. CS computes it
+				// into WorldSteps::focus. Below 1024 pixels wide there is no mip 10. The slot then reads zero, as the engine's black texture does.
 				const auto farDepth = EngineSaoLevels() > kFocusLevel ? Owned(World().focus) : StepTexture::Engine(kDefaultTextureInput | 0);
 				constexpr std::array<E::ImageSpaceEffectEnum, 2> kMaskedComposites{ E::ISDepthOfFieldMaskedFogged, E::ISDistantBlurMaskedFogged };
 				const auto composite = [&](E::ImageSpaceEffectEnum a_effect, bool a_masked, bool a_routed) {
@@ -666,7 +655,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 				SlotCopy(a_part, Slot::kGetHit, a_ldr, "gethit");
 			}
-			// In place. The engine's copy of the input before the blend is the image itself here, so no pass.
+			// In place, so the engine's copy of the input before the blend has no pass.
 			void FullBlur(std::uint8_t a_part, bool a_ldr)
 			{
 				{
@@ -684,7 +673,7 @@ namespace RenderGraph::Engine::ImageSpace
 					Inner(a_part, Slot::kFullScreenBlur, a_ldr, SlotBlurOf(r), 1, false, std::move(v));
 				}
 				for (const bool blended : { false, true }) {
-					// Below radius 1 the engine alpha blends (mode 1) over the copy.
+					// Below radius 1 the engine alpha blends (mode 1).
 					StepDesc d{ .name = fmt::format("fullblur.up{}", blended ? ".blend" : ""), .output = Image(a_ldr), .blend = PackBlend(blended ? 1 : 0, 0, 2, 0) };
 					d.inputs[0] = Owned(chain.fullBlurDown);
 					d.samplers[0] = kLinear;
@@ -696,15 +685,12 @@ namespace RenderGraph::Engine::ImageSpace
 			const ChainKey& key;
 			const std::int32_t kFinal;
 			const StepTexture mainDepth = StepTexture::Engine(kDepthInput | 0);
-			// The scene after the upscale, which parts 1 and 2 read: the display pair, or the main depth where it has the display's size.
+			// The scene after the upscale, or the main depth where it has the display's size.
 			const StepTexture displayMain = StepTexture::Engine(kDisplayMain);
 			const StepTexture displayDepth = key.world == key.display ? mainDepth : StepTexture::Engine(kDisplayMainDepth);
 		};
 
-		/**
-		* @brief The sizes and textures a chain build is made for: the revision's kMAIN and final target, the kept textures' extents in
-		* it and the registration's transient textures, and which slot blurs are HDR. False when the chain has no CS passes for its key.
-		*/
+		/** @brief Sets a_build's sizes, transient textures and blur forms. False when the chain has no passes for its key. */
 		bool MakeChainTargets(ChainBuild& a_build)
 		{
 			auto& chain = Chain();
@@ -715,7 +701,7 @@ namespace RenderGraph::Engine::ImageSpace
 			a_build.levels = a_key.levels;
 			using T = RE::RENDER_TARGET;
 			if (!HdrLevelsFit(a_key.levels)) {
-				// The kept pair is one texel then, and no step could write it.
+				// The pair is one texel then.
 				logger::error("[ORG] ImageSpace: the luminance chain has {} levels, which the adapted pair cannot follow; the post chain has no CS passes", a_key.levels);
 				return false;
 			}
@@ -739,7 +725,7 @@ namespace RenderGraph::Engine::ImageSpace
 			chain.posted.width = a_key.display.width;
 			chain.posted.height = a_key.display.height;
 
-			// The slot blurs draw ISBlurN with the HDR flag at +0x95, else ISNonHDRBlurN. None is a bright pass.
+			// ISBlurN with the HDR flag at +0x95, else ISNonHDRBlurN.
 			if (auto* manager = RE::ImageSpaceManager::GetSingleton())
 				for (std::uint32_t r = 0; r < 7; ++r) {
 					const auto index = Slot::kFirstBlur + r;
@@ -751,7 +737,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return true;
 		}
 
-		/** @brief One chain client's registration as its build makes it: its passes, and its part of the build's step table. */
 		struct ChainPartBuild
 		{
 			ChainBuild& build;
@@ -761,8 +746,8 @@ namespace RenderGraph::Engine::ImageSpace
 			std::vector<FrameAnchors::PassDesc> passes;
 
 			/**
-			* @brief A copy pass made here at the part's next entry, from a_op (an AnchorPasses::Copy or Draw for the entry): always made.
-			* The entry, or none after logging that a_step has no pass and a_without.
+			* @brief Adds a copy pass, from a_op (an AnchorPasses::Copy or Draw for the entry). Returns the entry, or none after logging that a_step
+			* has no pass and a_without.
 			*/
 			template <class Op>
 			std::optional<std::uint32_t> AddCopy(const ChainStep& a_step, Op a_op, std::string_view a_without)
@@ -790,10 +775,7 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 		};
 
-		/**
-		* @brief The frozen background's copy: a texel load per pixel of the final target into kMENUBG, since the formats may differ. None
-		* while the build's revision has no program for it: the build is then dropped and made again by the next revision (StepGroup::For).
-		*/
+		/** @brief A texel load per pixel of the final target into kMENUBG, since the formats may differ. */
 		void AddCaptureCopy(ChainPartBuild& a_part, const ChainStep& a_step, std::int32_t a_final)
 		{
 			using T = RE::RENDER_TARGET;
@@ -802,8 +784,8 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto program = source && target ? CaptureProgram(RtvFormatOf(T::kMENUBG, target)) : nullptr;
 			if (source && target && !program)
 				return;
-			// The build has no copy if the sizes differ in its revision. The imports still have the adopted one's, where HDR Display's scene texture
-			// is one texel until HDR is on.
+			// No copy if the sizes differ in the build's revision. The imports still have the adopted one's, where HDR Display's scene texture is one
+			// texel until HDR is on.
 			if (!program || StepOutputExtent(StepTexture::Engine(a_final), source) != StepOutputExtent(StepTexture::Engine(T::kMENUBG), target)) {
 				logger::error(
 					"[ORG] ImageSpace: the final target and kMENUBG differ in size, or the copy's program could not be built; a frozen "
@@ -817,10 +799,7 @@ namespace RenderGraph::Engine::ImageSpace
 				a_part.build.captureEntry = static_cast<std::uint16_t>(*added);
 		}
 
-		/**
-		* @brief Part a_p's client registration in a_build from a_steps: a pass per step of the part in order, with its rows from a_rowBase,
-		* which moves past them. A writer of the scratch target notes its group's next copy back.
-		*/
+		/** @brief Registers part a_p's client with a pass per step, in order. Its rows start at a_rowBase, which moves past them. */
 		void RegisterChainPart(ChainBuild& a_build, std::uint8_t a_p, const std::vector<ChainStep>& a_steps, std::uint32_t& a_rowBase)
 		{
 			auto& chain = Chain();
@@ -843,8 +822,8 @@ namespace RenderGraph::Engine::ImageSpace
 					continue;
 				}
 				if (step.copy) {
-					// The draw that writes the scratch opens this copy's gate entry. Sized at preparation: the smaller of the versions bound.
-					// On a resize the image's new version can be adopted while the scratch is still at the old size.
+					// The draw that writes the scratch opens this copy's gate entry. The size is the smaller of the versions bound: on a resize the
+					// image's new version can be adopted while the scratch still has the old size.
 					const auto& from = step.ldr ? chain.ldrScratch : chain.hdrScratch;
 					const auto added = build.AddCopy(step, AnchorPasses::Copy{ .source = AnchorPasses::TextureOf(*from.texture), .target = image(step.ldr) },
 						"the effects before it draw nothing");
@@ -876,8 +855,7 @@ namespace RenderGraph::Engine::ImageSpace
 			a_rowBase += part.count;
 			auto desc = PartClientDesc(partIndex, std::move(build.passes));
 			if (a_p == 1)
-				// The targets kept across frames are registered, and the posted scene in a build that reads it. A registered resource gets a
-				// backing in every graph that holds the client.
+				// A registered resource gets a backing in every graph that holds the client.
 				desc.registerResources = [posted = a_build.key.posted](org::RenderGraph& a_graph) {
 					const auto& current = Chain();
 					for (const auto* target : { &current.bloom, &current.taaHistory[0], &current.taaHistory[1], &current.adapt[0], &current.adapt[1] })
@@ -886,18 +864,13 @@ namespace RenderGraph::Engine::ImageSpace
 					if (posted)
 						current.posted.texture->Register(a_graph);
 				};
-			// Rows read the registration's own table, never a newer one's.
+			// The registration's own table, never a newer one's.
 			desc.rows = [rows = std::shared_ptr<const StepTable<3>>(table), a_p](std::array<std::uint64_t, 4>& a_rows) { ChainRows(rows->parts[a_p], a_rows); };
 			desc.repeats = true;
 			desc.segmentOnly = true;
-			// An empty client is no client. Its declaration then registers none.
 			if (!desc.passes.empty())
 				a_build.descs[a_p] = std::move(desc);
 		}
-		/**
-		* @brief The chain's three clients' registrations for a_build's key. The passes are a fixed list in the engine's order. Their
-		* declarations register them when the revision starts, and the revision switches their builds in. Render thread.
-		*/
 		void BuildChainSteps(ChainBuild& a_build)
 		{
 			if (!MakeChainTargets(a_build))
@@ -926,25 +899,24 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		/**
-		* @brief The lens flare sprites' records: latch entries of the composites client past its passes, one per sprite. The sprite pass reads
-		* them. Their gate entries stay closed.
+		* @brief Latch entries of the composites client past its passes, one per sprite, for the sprite pass to read. Their gate entries stay closed.
 		*/
 		constexpr std::uint32_t kLensFlareSprites = 128;
 		constexpr std::uint32_t kLensFlareRecordFirst = kGateEntries - kLensFlareSprites;
 
-		/** @brief Mirrors LensFlareSpritesAt in ISLensFlare.hlsl: the sprite pass's own latch region. */
+		/** @brief Mirrors LensFlareSpritesAt in ISLensFlare.hlsl. */
 		struct LensFlareSpritesAt
 		{
 			std::uint32_t recordOffset = 0;  // bytes from this region to the first sprite's record
 			std::uint32_t recordStride = kLatchStride;
 			std::uint32_t sprites = 0;
 			std::uint32_t verticesPerSprite = 0;
-			std::array<float, 4> viewport{ 1.0f, 1.0f, 0.0f, 0.0f };  // the draw's viewport in kMAIN as fractions: scale xy, offset xy
+			std::array<float, 4> viewport{ 1.0f, 1.0f, 0.0f, 0.0f };  // the viewport as fractions of kMAIN: scale xy, offset xy
 			std::array<std::uint32_t, 24> unused{};
 		};
 		static_assert(sizeof(LensFlareSpritesAt) == kLatchStride);
 
-		/** @brief Mirrors LensFlareSpriteRecord in ISLensFlare.hlsl: one sprite's captured constants, texture and geometry. */
+		/** @brief Mirrors LensFlareSpriteRecord in ISLensFlare.hlsl. */
 		struct LensFlareSpriteRecord
 		{
 			std::uint32_t pixelSrv = 0, pixelOffset = 0, pixelSize = 0, texture = 0;                         // PS b2, then t0's heap index
@@ -956,8 +928,8 @@ namespace RenderGraph::Engine::ImageSpace
 		static_assert(sizeof(LensFlareSpriteRecord) == kLatchStride);
 
 		/**
-		* @brief Stages one lens flare sprite: its record in the next record entry, and the sprite pass opened for every sprite so far.
-		* The batch stays open across the sprites' scopes (LeaveScope), so the pass opens once a run with all of them.
+		* @brief Stages a sprite's record, and opens the sprite pass for every sprite so far. The batch stays open across the sprites' scopes
+		* (LeaveScope), so the pass opens once a run with all of them.
 		*/
 		void StageLensFlareSprite(PostClient& a_client, std::uint32_t a_entry, std::uint32_t a_passes)
 		{
@@ -971,7 +943,7 @@ namespace RenderGraph::Engine::ImageSpace
 				chain.lensVerticesPerSprite = 0;
 			}
 			const auto isPass = [a_entry](const Pending& a_pending) { return a_pending.entry == a_entry && a_pending.open; };
-			// A sprite after the batch with this frame's sprite pass ran has no pass left to draw in.
+			// This frame's sprite pass has already run.
 			if (chain.lensSprites > 0 && std::ranges::none_of(a_client.batch, isPass)) {
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
 					fmt::format("lens flare sprite {} of the frame came after the batch with its sprite pass ran; it draws nothing", chain.lensSprites));
@@ -1002,19 +974,19 @@ namespace RenderGraph::Engine::ImageSpace
 					fmt::format("a lens flare sprite's quad could not be staged: {} ({}); it draws nothing", SceneRenderer::Family::ReasonOf(result), detail));
 				return;
 			}
-			// The vertex stage finds a vertex's sprite by dividing by one count, so every sprite must draw as many vertices.
+			// The vertex stage finds a vertex's sprite by dividing by one vertex count.
 			if (chain.lensVerticesPerSprite && geometry.indexCount != chain.lensVerticesPerSprite) {
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
 					fmt::format("lens flare sprite {} draws {} vertices, and the frame's first sprite drew {}; it draws nothing", sprite, geometry.indexCount,
 						chain.lensVerticesPerSprite));
 				return;
 			}
-			// The sprite's loaded texture by heap index. The engine binds none for a flare without one, and D3D11 then reads zero.
+			// The engine binds none for a flare without a texture, and D3D11 then reads zero.
 			auto& textures = ::DCLF::GpuTextures::Get();
 			const bool target = input >= 0;
 			::DCLF::GpuTextures::Binding binding;
 			const auto outcome = textures.OrNull(textures.ResolveBinding(target ? nullptr : view, kImageSpaceTag)).Take(binding);
-			// A sprite whose texture is still loading draws once it is there.
+			// A texture that is still loading.
 			if (outcome.Waits())
 				return;
 			if (!outcome.Ready())
@@ -1070,7 +1042,7 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		using T = RE::RENDER_TARGET;
 		auto& chain = Chain();
-		// Kept across frames so a frame whose bloom lags reads the last bloom, not an unwritten transient.
+		// Kept, so a frame whose bloom lags reads the last bloom.
 		DeclareKept(chain.bloom, T::kHDR_BLOOM, "ImageSpace::Bloom");
 		const auto temporalDependencies = Frame::DependsOn(Frame::Vars::DisplaySize(), Frame::Vars::EngineTargetShapes(), Frame::Vars::EngineImageSpace(), Frame::Vars::UpscaleMethod());
 		for (std::uint32_t i = 0; i < chain.taaHistory.size(); ++i)
@@ -1085,7 +1057,7 @@ namespace RenderGraph::Engine::ImageSpace
 					return HistoryDescLike(OwnedLike(like, T::kTEMPORAL_AA_ACCUMULATION_1, &a_in), TemporalOf(a_in).taaWater, a_desc, a_in);
 				});
 		}
-		// The pair follows the luminance chain's last level. One texel like the first level while the levels have no pair.
+		// The pair follows the luminance chain's last level. One texel while the levels have no pair.
 		for (std::uint32_t parity = 0; parity < 2; ++parity)
 			DeclareKept(chain.adapt[parity], kAdaptedIds[parity], Frame::DependsOn(Frame::Vars::DisplaySize(), Frame::Vars::EngineTargetShapes(), Frame::Vars::EngineImageSpace()),
 				[parity](const Frame::Inputs& a_in, D3D11_TEXTURE2D_DESC& a_desc) {
@@ -1097,7 +1069,7 @@ namespace RenderGraph::Engine::ImageSpace
 					a_desc.Width = a_desc.Height = 1;
 					return true;
 				});
-		// A frame that reads it writes it first (TonemapReadsPosted), so it is placed with the frame's other transients.
+		// A frame that reads it writes it first (TonemapReadsPosted), so it is transient.
 		if (globals::features::postProcessing.loaded) {
 			D3D11_TEXTURE2D_DESC desc{};
 			if (!OwnedDescLike(T::kMAIN, desc))
@@ -1113,11 +1085,11 @@ namespace RenderGraph::Engine::ImageSpace
 			if (!chain.posted)
 				RenderGraph::Fatal("ImageSpace", "the scene Post Processing leaves could not be declared");
 		}
-		// Published once, so DCLF's graphs read it by id. A new level count is a new version of each slot and publishes nothing.
+		// Published once: a new level count is a new version of each slot. DCLF's graphs read it by id.
 		for (const auto& target : chain.adapt)
 			PublishedResources::Publish(*target.texture);
-		// Most steps follow the display size, but those that write kMAIN before the upscale have the world's size, so the render size is a
-		// dependency too. The ratios are none: the VL composite's render-size viewport is latched at each draw.
+		// The steps that write kMAIN before the upscale have the render size. The ratios are no dependency: the VL composite's viewport is latched at
+		// each draw.
 		auto dependencies = Frame::DependsOn(Frame::Vars::DisplaySize(), Frame::Vars::RenderSize(), Frame::Vars::EngineTargetShapes(), Frame::Vars::HdrEnabled(), Frame::Vars::EngineImageSpace(), Frame::Vars::UpscaleMethod());
 		dependencies.push_back(PostProcessingPasses::PostsSceneDependency());
 		chain.group.Declare(kChainParts, dependencies, [](const Frame::Inputs& a_in) { return ChainKeyOf(a_in); }, [](ChainBuild& a_build) { BuildChainSteps(a_build); });
@@ -1175,11 +1147,10 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto& chain = Chain();
 		if (!IS().on || !chain.inEndOfFrame || !chain.group.Registered())
 			return false;
-		// The display colour keeps the captured frame while the world is frozen, and the menu's own steps can read it there. A menu scene
-		// with its own HDR effect over a live world is not known yet here: that effect would read the scene from before Post Processing.
+		// The display colour keeps the captured frame while the world is frozen, and the menu's own steps can read it there.
 		if (Frame::Driver::Current().kind == Frame::Kind::FrozenWorld)
 			return false;
-		// Both parities and the fade form are in a build together, in the route that build holds.
+		// A build holds both parities and the fade form, in one route.
 		for (const auto route : { std::uint16_t{ 0 }, Variant::kTonemapRouted }) {
 			const auto found = chain.group.Find({ WorldScope::Tonemap, Effects::ISHDRTonemapBlendCinematic,
 				static_cast<std::uint16_t>(Variant::Tonemap(0) | Variant::kTonemapPosted | route) });
@@ -1196,7 +1167,7 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto segment = Frame::SegmentId::Ui;
 		auto key = a_key;
 		const auto group = a_group;
-		// The tonemap, TAA and the depth of field after the tonemap have a routed form. The held build's schedule says which one runs.
+		// The held build's schedule says whether the routed form runs.
 		const auto heldOn = [&](const StepKey& a_key) {
 			const auto found = chain.group.Find(a_key);
 			return found.found == StepFound::Draw && RowOn(segment, found.Part().RowOf(found.at.entry));
@@ -1218,7 +1189,7 @@ namespace RenderGraph::Engine::ImageSpace
 		} else if (key.scope == WorldScope::Taa) {
 			auto routedKey = key;
 			routedKey.variant |= Variant::kTaaRouted;
-			// Without the routed tonemap's scratch this frame, draw no TAA.
+			// Without the routed tonemap's scratch, draw no TAA.
 			if (heldOn(routedKey)) {
 				if (!chain.scratchWritten) {
 					return false;
@@ -1229,8 +1200,8 @@ namespace RenderGraph::Engine::ImageSpace
 		} else if (key.scope == WorldScope::LdrSlot && !kEffects[a_effect].compute && chain.scratchWritten && !chain.scratchRead) {
 			auto routedKey = key;
 			routedKey.variant |= Variant::kDofRouted;
-			// The downsample only reads the scratch. The composite after it leaves the image in the final target. Any other effect reads
-			// the final target, so the image goes there first.
+			// The downsample only reads the scratch, and the composite after it writes the final target. Any other effect reads the final target, so
+			// the image goes there first.
 			if (a_group == SlotGroup(Slot::kDepthOfField, true) && heldOn(routedKey)) {
 				key = routedKey;
 				routedReader = key.effect != Effects::ISHDRDownSample4;
@@ -1240,14 +1211,14 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 		const auto what = [&] { return fmt::format("post step {} (variant {:#x}, {})", kEffects[a_effect].effectName, key.variant, ChainGroupName(group)); };
 		const auto find = chain.group.Find(key);
-		// Behind: the engine draws for variables the build the frame runs was not made for, such as new luminance levels.
+		// Behind: such as new luminance levels.
 		if (!chain.group.Draws(find, segment, what, "in the world post chain"))
 			return false;
 		const auto entry = find.at.entry;
 		const auto& part = find.Part();
 		auto& client = state.post[static_cast<std::size_t>(chain.group.PartOf(find.at.part))];
 		if (!RowOn(segment, part.RowOf(entry))) {
-			// The description at Begin has the group on, so the build the frame runs was made for a key without it: lag. Else a mismatch.
+			// The description at Begin has the group on, so the build was made for a key without it: lag. Else a mismatch.
 			if (ChainGroupsOn(Frame::Driver::Current().post)[group])
 				Frame::Driver::NoteStepLag(segment, client.id, what());
 			else
@@ -1256,12 +1227,10 @@ namespace RenderGraph::Engine::ImageSpace
 			return false;
 		}
 		if (!part.Made(entry)) {
-			// Its graph build left the pass out (MakePass says why).
 			Frame::Driver::NoteStepLag(segment, client.id, what());
 			return false;
 		}
-		// The save screenshot copies the final target. After a routed tonemap with no TAA, that has the image only once the
-		// pass-through copy ran.
+		// The save screenshot copies the final target, so a routed image has to go there first.
 		const bool saveShot = key.scope == WorldScope::Screenshot;
 		if (saveShot)
 			QueueThrough();
@@ -1287,13 +1256,13 @@ namespace RenderGraph::Engine::ImageSpace
 		const StepKey key{ WorldScope::LensFlare, id, id == Effects::ISLensFlareVisibility ? chain.lensVisibilityChannel : std::uint16_t{ 0 } };
 		const auto what = [&] { return fmt::format("lens flare step {}", kEffects[a_effect].effectName); };
 		const auto find = chain.group.Find(key);
-		// Behind: the engine draws for variables the build the frame runs was not made for, such as a new size.
+		// Behind: such as a new size.
 		if (!chain.group.Draws(find, segment, what, "in the world post chain"))
 			return;
 		const auto entry = find.at.entry;
 		const auto& part = find.Part();
 		auto& client = state.post[static_cast<std::size_t>(chain.group.PartOf(find.at.part))];
-		// The group is always on, so a row off is a build made without it, and a pass not made was left out by its graph build (MakePass).
+		// The group is always on: a build without its row or pass lags.
 		if (!RowOn(segment, part.RowOf(entry)) || !part.Made(entry) || !part.SpecOf(entry)) {
 			Frame::Driver::NoteStepLag(segment, client.id, what());
 			return;
@@ -1328,7 +1297,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return false;
 		constexpr std::size_t p = 2;
 		auto& client = IS().post[static_cast<std::size_t>(kChainParts[p])];
-		// The routed tonemap drew from the held build, so that build has the copy. A schedule without it is a mismatch.
+		// The routed tonemap drew from the held build, so that build has the copy.
 		const auto held = chain.group.Held(p);
 		const auto entry = held ? held->throughEntry : kNoCopy;
 		if (entry == kNoCopy || !RowOn(Frame::SegmentId::Ui, held->table->parts[p].RowOf(entry)) || !held->table->parts[p].Made(entry)) {

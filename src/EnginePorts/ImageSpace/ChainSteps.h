@@ -37,34 +37,31 @@ namespace RenderGraph::Engine::ImageSpace
 		inline constexpr std::uint8_t kCount = 31;
 	}
 
-	/**
-	* @brief What the chain's registration is a function of. Its three clients are declared on these variables (Frame/Declare.h), so
-	* a change registers them again when a revision starts, and the revision switches the new builds in.
-	*/
+	/** @brief What the chain's registration is a function of (StepGroup). */
 	struct ChainKey
 	{
 		Frame::Vars::Extent2D display{};
-		// kMAIN's size (Frame::Vars::WorldSize): the lens flare sprites and the VL composite draw into it before the upscale.
+		// kMAIN's size (Frame::Vars::WorldSize), for the draws before the upscale.
 		Frame::Vars::Extent2D world{};
 		bool hdr = false;  // HDR Display's scene texture is the final target
 		std::uint32_t levels = 0, effects = 0, states = 0;
 		// The steps whose histories the revision makes at full size (TemporalOf).
 		bool taa = false, taaWater = false;
-		// The world has the display's size and no SDK upscaler writes the display colour, so kMAIN is the scene that refraction reads.
+		// The world has the display's size and no SDK upscaler writes the display colour, so refraction reads kMAIN.
 		bool refractionDirect = false;
-		// Post Processing's chain writes PostedScene in this revision (PostProcessingPasses::PostsScene), so the tonemap has the steps that read it.
+		// PostProcessingPasses::PostsScene: the tonemap has the steps that read PostedScene.
 		bool posted = false;
 		friend bool operator==(const ChainKey&, const ChainKey&) = default;
 
-		/** @brief The final target of a build with this key: HDR Display's scene texture, else kFRAMEBUFFER. */
+		/** @brief HDR Display's scene texture, else kFRAMEBUFFER. */
 		std::int32_t Final() const { return hdr ? kHdrSceneOutput : static_cast<std::int32_t>(RE::RENDER_TARGET::kFRAMEBUFFER); }
 	};
 
-	/** @brief The chain's build for a key. Its three parts share the post stage's rows, in order. */
+	/** @brief The three parts share the post stage's rows, in order. */
 	struct ChainBuild : StepBuild<ChainKey, 3>
 	{
 		std::uint32_t levels = 0;
-		// Part 2's frozen background copy and the routed build's pass-through copy, or kNoCopy.
+		// Part 2's entries, or kNoCopy.
 		std::uint16_t captureEntry = kNoCopy;
 		std::uint16_t throughEntry = kNoCopy;
 	};
@@ -75,25 +72,24 @@ namespace RenderGraph::Engine::ImageSpace
 		OwnedTarget bloom, bloomSwap, dofDown, dofSwap;
 		std::array<OwnedTarget, 2> taaHistory;
 		OwnedTarget getHitA, getHitB, getHitSwap, fullBlurDown, fullBlurSwap;
-		// Each scratch matches its image's size and format, so the copy back is a plain texel copy.
+		// Each has its image's size and format, for a texel copy back.
 		OwnedTarget hdrScratch, ldrScratch;
-		// The display colour as Post Processing's chain leaves it (PostedScene). Without that feature it is not made.
+		// PostedScene. Only made with Post Processing.
 		OwnedTarget posted;
-		// The adapted luminance pair, published for DCLF's character light, which reads it in place of the engine's target.
+		// Published for DCLF's character light, which reads it in place of the engine's target.
 		std::array<OwnedTarget, 2> adapt;
-		// The TAA water form's history, standing in for kTEMPORAL_AA_WATER_1 and _2 ([0] and [1]). The engine makes those only when
-		// bTAAWater is on at boot, and the console (ttaaw) turns the form on at any time.
+		// Stand in for kTEMPORAL_AA_WATER_1 and _2, which the engine makes only with bTAAWater on at boot. The console (ttaaw) turns the form on at
+		// any time.
 		std::array<OwnedTarget, 2> taaWaterHistory;
-		// From ImageSpaceEffectBlur's HDR flag at +0x95. True for ISBlurN, false for ISNonHDRBlurN.
+		// True for ISBlurN, false for ISNonHDRBlurN.
 		std::array<bool, 7> blurHdr{};
 		bool inEndOfFrame = false, inHdr = false;
 		bool captureFrame = false;
-		bool scratchWritten = false, scratchRead = false;  // by the routed tonemap; into the final target by a routed TAA or depth of field
-		// The frame's lens flare sprites so far and the vertices each draws (StageLensFlareSprite). Render owner.
+		bool scratchWritten = false, scratchRead = false;  // by the routed tonemap; by a routed TAA or depth of field
+		// The frame's sprites so far and the vertices each draws (StageLensFlareSprite).
 		std::uint64_t lensFrame = UINT64_MAX;
 		std::uint32_t lensSprites = 0, lensVerticesPerSprite = 0;
-		// The kLENSFLAREVIS channel the visibility pass writes: native's gather sets it for its pass (LensFlares.cpp); the engine's draw
-		// takes channel 0.
+		// The kLENSFLAREVIS channel the visibility pass writes (LensFlares.cpp).
 		std::uint16_t lensVisibilityChannel = 0;
 	};
 
@@ -103,16 +99,16 @@ namespace RenderGraph::Engine::ImageSpace
 
 	inline constexpr std::array<std::string_view, 2> kAdaptedIds{ "ImageSpace::AdaptedLuminance0", "ImageSpace::AdaptedLuminance1" };
 
-	/** @brief Setup. The kept chain textures, the adapted pair published once, and the three clients declared on their variables. */
+	/** @brief Setup. */
 	void DeclareChainSteps();
 
-	/** @brief The bloom's bright passes and blurs by radius index (3 to 15 pixels). */
+	/** @brief By radius index (3 to 15 pixels). */
 	inline constexpr std::array<Effects::ImageSpaceEffectEnum, 7> kBrightPasses{ Effects::ISBrightPassBlur3, Effects::ISBrightPassBlur5, Effects::ISBrightPassBlur7,
 		Effects::ISBrightPassBlur9, Effects::ISBrightPassBlur11, Effects::ISBrightPassBlur13, Effects::ISBrightPassBlur15 };
 	inline constexpr std::array<Effects::ImageSpaceEffectEnum, 7> kBloomBlurs{ Effects::ISBlur3, Effects::ISBlur5, Effects::ISBlur7, Effects::ISBlur9, Effects::ISBlur11,
 		Effects::ISBlur13, Effects::ISBlur15 };
 
-	/** @brief The radius index of a bloom bright pass or blur, or -1. a_bright says which of the two it is. */
+	/** @brief The radius index, or -1. a_bright: a bright pass, not a blur. */
 	std::int32_t BloomRadiusOf(Effects::ImageSpaceEffectEnum a_effect, bool& a_bright);
 
 	/** @brief The engine's target for the last of a_levels luminance levels of a_parity. */
@@ -127,21 +123,20 @@ namespace RenderGraph::Engine::ImageSpace
 		return a_levels > 0 && HdrLastTarget(a_levels, 1) <= RE::RENDER_TARGET::kHDR_DOWNSAMPLE13;
 	}
 
-	/** @brief Where the HDR effect's steps after the downsample write: engine targets in a menu scene, CS's own in the world chain. */
+	/** @brief The engine's targets in a menu scene, CS's own in the world chain. */
 	struct HdrStepTargets
 	{
 		std::array<StepTexture, 2> adapted;  // the last level's adapted luminance of each parity
 		StepTexture bloomSwap, bloom;
 	};
 
-	/** @brief Where an HDR effect step is drawn: the world chain's HDR effect, or a menu scene's from source into final. */
+	/** @brief The world chain, or a menu scene from source into final. */
 	struct HdrPlace
 	{
 		bool menu = false;
 		std::int32_t source = -1, final = -1;
 	};
 
-	/** @brief An HDR effect step: its key, and its chain group in the world chain. */
 	struct HdrStep
 	{
 		StepKey key;
@@ -149,19 +144,14 @@ namespace RenderGraph::Engine::ImageSpace
 	};
 
 	/**
-	* @brief The key of an HDR effect step drawn at a_place: the downsample, luminance level a_level of a_levels or the last level's
-	* light adaptation, a bloom bright pass or blur, a tonemap. The last level, its adaptation, the bright passes and the tonemap carry
-	* the luminance parity a_parity. a_last says whether a luminance step is the last level (by default a_level + 1 == a_levels). The
-	* world chain keys the downsample by nothing and the tonemap by its parity; a menu scene keys both by its targets. Empty for an
-	* effect the HDR effect does not draw.
+	* @brief The key of an HDR effect step: the downsample, luminance level a_level of a_levels or its light adaptation, a bloom bright pass or blur,
+	* a tonemap. The last level, the bright passes and the tonemap carry a_parity. a_last overrides a_level + 1 == a_levels. The world chain keys the
+	* tonemap by its parity, a menu scene the downsample and tonemap by its targets. Empty for any other effect.
 	*/
 	std::optional<HdrStep> HdrStepOf(const HdrPlace& a_place, Effects::ImageSpaceEffectEnum a_effect, std::uint32_t a_parity, std::uint32_t a_level = 0,
 		std::uint32_t a_levels = 0, std::optional<bool> a_last = std::nullopt);
 
-	/**
-	* @brief The HDR effect's steps after its downsample, in the engine's order: the luminance levels, the last level and its light
-	* adaptation of each parity while HdrLevelsFit, then the bloom of each radius. a_add(step, desc) takes each, keyed for a_place.
-	*/
+	/** @brief The HDR effect's steps after its downsample, in the engine's order. a_add(step, desc) takes each, keyed for a_place. */
 	template <class Add>
 	void AddHdrSteps(const HdrPlace& a_place, std::uint32_t a_levels, const HdrStepTargets& a_targets, Add&& a_add)
 	{
@@ -209,29 +199,26 @@ namespace RenderGraph::Engine::ImageSpace
 	}
 
 	/**
-	* @brief Stages a chain step by its key in the build the frame runs (NativePost.cpp). The tonemap, TAA and the depth of field take their routed
-	* form when the held build has it. Returns whether the step's pass was queued: a step that lags draws nothing this frame.
+	* @brief Stages a chain step in the build the frame runs. The tonemap, TAA and the depth of field take their routed form when the held build has
+	* it. Returns whether the pass was queued: a step that lags draws nothing this frame.
 	*/
 	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups);
 
-	/**
-	* @brief Matches a lens flare draw to its pass in the build the frame runs. The visibility pass stages like any step. Each sprite
-	* stages a record for the one sprite pass.
-	*/
+	/** @brief The visibility pass stages like any step. Each sprite stages a record for the one sprite pass. */
 	void TakeLensFlareStep(std::size_t a_effect);
 
-	/** @brief The blur effect the full-screen blur and get hit draw for radius index a_radiusIndex (0 to 6). Render owner. */
+	/** @brief For radius index a_radiusIndex (0 to 6). Render owner. */
 	Effects::ImageSpaceEffectEnum SlotBlurOf(std::uint32_t a_radiusIndex);
 
 	/** @brief In a routed frame whose TAA and depth of field drew nothing, copies the scratch into the final target. Render owner. */
 	void OpenThrough();
 
-	/** @brief OpenThrough's draw without the flush, for a draw after it in the same batch. Returns whether it was needed. Render owner. */
+	/** @brief OpenThrough without the flush, for a draw after it in the same batch. Returns whether it was needed. Render owner. */
 	bool QueueThrough();
 
 	/**
-	* @brief Runs the frozen background copy last in the post stage. Without it in the schedule the request stays due
-	* (Frame::PostChain::MenuBackground), so the next frozen frame draws the world again. Render owner.
+	* @brief Runs the frozen background copy. Without it in the schedule the request stays due (Frame::PostChain::MenuBackground), so the next frozen
+	* frame draws the world again. Render owner.
 	*/
 	void OpenCapture();
 
@@ -250,6 +237,6 @@ namespace RenderGraph::Engine::ImageSpace
 		bool active = false;
 	};
 
-	/** @brief The adapted pair's twins, or nulls when CS does not own the pair. Render owner. */
+	/** @brief Nulls when CS does not own the pair. Render owner. */
 	std::array<const GraphResources::Resource*, 2> AdaptedPairOf();
 }

@@ -1,5 +1,3 @@
-// The step groups' shared machinery (Steps.h).
-
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
@@ -89,7 +87,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	namespace
 	{
-		/** @brief a_texture's adopted size at the mip a_name views. */
+		/** @brief The adopted size at the mip a_name views. */
 		Extent ExtentAt(const FrameAnchors::Texture& a_texture, std::int32_t a_name)
 		{
 			if (!a_texture)
@@ -113,7 +111,6 @@ namespace RenderGraph::Engine::ImageSpace
 #if !defined(CS_RELEASE_PROFILE)
 	namespace
 	{
-		/** @brief Which of a step's textures a row of sizes describes. */
 		enum class SizeOf : std::uint8_t
 		{
 			Input,  // t0
@@ -121,7 +118,7 @@ namespace RenderGraph::Engine::ImageSpace
 			Either,  // t0 or the output, by the draw
 		};
 
-		/** @brief Where an effect's constants hold a size: two floats at the start of a row, one over the size or the size itself. */
+		/** @brief Two floats at the start of a row: one over the size, or the size itself. */
 		struct SizeRow
 		{
 			Effects::ImageSpaceEffectEnum effect;
@@ -131,7 +128,7 @@ namespace RenderGraph::Engine::ImageSpace
 		};
 
 		constexpr auto kSizeRows = std::to_array<SizeRow>({
-			// The full-screen blur's upsample takes its target's texel, every other draw its source's.
+			// The full-screen blur's upsample takes its target's texel, other draws their source's.
 			{ Effects::ISHDRDownSample4, 1, SizeOf::Either },
 			{ Effects::ISHDRDownSample4RGB2Lum, 1, SizeOf::Input },
 			{ Effects::ISHDRDownSample16Lum, 1, SizeOf::Input },
@@ -155,7 +152,7 @@ namespace RenderGraph::Engine::ImageSpace
 			{ Effects::ISMinifyContrast, 0, SizeOf::Input, false },
 		});
 
-		/** @brief Development builds: an error, once per effect, when a step's rows hold another size than the texture it binds. */
+		/** @brief Development builds: an error, once per effect, when the rows hold another size than the bound texture's. */
 		void CheckSizeRows(const Spec& a_spec, std::size_t a_effect)
 		{
 			const auto& native = NativeSteps::Get();
@@ -215,7 +212,7 @@ namespace RenderGraph::Engine::ImageSpace
 			a_error = "its output could not be resolved";
 			return nullptr;
 		}
-		// The output may still have its last version's extent. The registration is for the extent the revision adopts with it.
+		// The output may still have its last version's extent.
 		std::tie(spec->width, spec->height) = StepOutputExtent(a_desc.output, spec->output);
 		if (a_desc.output1) {
 			spec->output1 = texture(a_desc.output1);

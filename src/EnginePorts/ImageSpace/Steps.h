@@ -1,11 +1,10 @@
 #pragma once
 
-// Step groups: what the world, post chain, start and menu steps share. A step is one engine ImageSpace effect draw as a CS pass,
-// held by a CS stage. CS computes its rows and stages them for the pass (StepSource.h).
-//
-// Who writes the state. Chain(), World(), Menu(), Start(), NativeSteps::Get() and NativePost::R() are the render owner's: the game thread
-// hands over its values in the snapshot's ImageSpace block and touches none of them. So is IS(), but for what Setup fills and the flow map's
-// two fields, which MakeFlowMap and PublishFlowMap set on the main thread. A StepGroup's builds are made on the render thread.
+// A step is one engine ImageSpace effect draw as a CS pass. CS computes its rows and stages them for the pass (StepSource.h). A StepGroup holds the
+// clients and builds of one kind of steps.
+// The state here and Chain(), World(), Menu(), Start(), NativeSteps::Get() and NativePost::R() are the render owner's: the game thread hands over its
+// values in the snapshot's ImageSpace block. So is IS(), but for what Setup, MakeFlowMap and PublishFlowMap set on the main thread. A StepGroup's
+// builds are made on the render thread.
 
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
@@ -39,10 +38,10 @@ namespace RenderGraph::Engine::ImageSpace
 	enum class StepArea : std::uint8_t
 	{
 		Full,
-		Render,  // the output too, by the vertex shader that reads its viewport from the latch (Spec::latchViewport)
+		Render,  // the output too (Spec::latchViewport)
 	};
 
-	/** @brief Engine mode numbers. Address 0 clamp, 3 wrap, 4 border, 5 mirror. Filter 0 point, 1 linear without mips, 2 trilinear. */
+	/** @brief Engine numbers. Address: 0 clamp, 3 wrap, 4 border, 5 mirror. Filter: 0 point, 1 linear without mips, 2 trilinear. */
 	struct StepSampler
 	{
 		std::uint8_t address = 0;
@@ -50,8 +49,8 @@ namespace RenderGraph::Engine::ImageSpace
 	};
 
 	/**
-	* @brief A CS texture the steps use instead of an engine target. A kept one is declared once (Frame/Declare.h), so a new size is
-	* a new version of its slot. A transient one is made for each registration.
+	* @brief A CS texture the steps use instead of an engine target. A kept one is declared once (Frame/Declare.h). A transient one is made for each
+	* registration.
 	*/
 	struct OwnedTarget
 	{
@@ -59,7 +58,7 @@ namespace RenderGraph::Engine::ImageSpace
 		Frame::DeclaredTexture2D declared;             // a kept texture's
 		std::shared_ptr<GraphResources::Texture2D> transient;
 		rhi::Format format = rhi::Format::Unknown;
-		// The extent of the registration being built, which the revision that switches the registration in binds.
+		// The extent in the registration being built.
 		std::uint32_t width = 0, height = 0;
 		explicit operator bool() const { return texture && *texture; }
 	};
@@ -75,7 +74,6 @@ namespace RenderGraph::Engine::ImageSpace
 		explicit operator bool() const { return engine >= 0 || owned; }
 	};
 
-	/** @brief One engine effect step as a CS pass. Its constants are the engine's blocks for this step, staged by the step's hook. */
 	struct StepDesc
 	{
 		std::string name;
@@ -96,32 +94,29 @@ namespace RenderGraph::Engine::ImageSpace
 
 	std::int32_t EffectIndexOf(Effects::ImageSpaceEffectEnum a_effect);
 
-	/** @brief An engine colour target's shape in a_in, a revision's values. Fatal when it has none. */
+	/** @brief The shape at a revision's values. Fatal when there is none. */
 	Engine::Targets::Shape RevisionShapeOf(const Frame::Inputs& a_in, std::uint32_t a_index);
 
 	/**
-	* @brief A step output's extent in the revision its build is for. An import's current version is the adopted one, which that
-	* revision may replace (a new display size), so engine targets take their shape and HDR Display's scene texture the display size
-	* from the revision's values. An owned target has its registration's extent. Outside a build, the current version's.
+	* @brief The extent in the revision that the build is for. An import's current version is the adopted one, which that revision may replace. An
+	* owned target has its registration's extent. Outside a build, the current version's.
 	*/
 	std::pair<std::uint32_t, std::uint32_t> StepOutputExtent(const StepTexture& a_output, const FrameAnchors::Texture& a_import);
 
-	/** @brief A bound texture's size in texels, as the constants take it. */
+	/** @brief In texels, as the constants take it. */
 	using Extent = std::pair<float, float>;
 
-	/** @brief The size of what a step reads at input a_slot: its texture's adopted version, at the mip it binds. 1 x 1 without one. */
+	/** @brief The size of input a_slot at the mip it binds, or 1 x 1. */
 	Extent InputExtentOf(const Spec& a_spec, std::uint32_t a_slot);
 
-	/** @brief The size of what a step writes, as InputExtentOf. */
 	Extent OutputExtentOf(const Spec& a_spec);
 
-	/** @brief Null with a_error when the engine has not made one of its targets, as with HDR or SSAO off. */
+	/** @brief Null with a_error when the engine has not made one of its targets. */
 	std::shared_ptr<const Spec> MakeStepSpec(const StepDesc& a_desc, std::uint32_t a_entry, std::string& a_error);
 
-	/** @brief No copy entry. */
 	inline constexpr std::uint16_t kNoCopy = 0xffff;
 
-	/** @brief Where a step's pass is in a group build: its client (the part) and its gate entry there. */
+	/** @brief Its client (the part) and its gate entry there. */
 	struct StepEntry
 	{
 		std::uint8_t part = 0;
@@ -132,15 +127,15 @@ namespace RenderGraph::Engine::ImageSpace
 	struct StepPart
 	{
 		std::uint32_t count = 0;
-		std::uint32_t rowBase = 0;  // the client's first row in its stage
+		std::uint32_t rowBase = 0;  // first row in its stage
 		std::array<StepKey, kGateEntries> keys{};
 		std::array<std::shared_ptr<const Spec>, kGateEntries> specs{};
-		// The post chain's (ChainSteps.cpp). Zero elsewhere.
+		// ChainGroup. Zero outside the post chain.
 		std::array<std::uint8_t, kGateEntries> group{};
 		std::array<std::uint8_t, kGateEntries> route{};
 		std::array<bool, kGateEntries> copy{};
 		std::array<std::uint16_t, kGateEntries> copyBack{};
-		// Set on the build thread when a graph build makes the pass. A pass MakePass left out stays false.
+		// Set on the build thread when a graph build makes the pass.
 		std::array<std::atomic<bool>, kGateEntries> made{};
 
 		StepPart()
@@ -153,19 +148,16 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t RowOf(std::uint32_t a_entry) const { return rowBase + a_entry; }
 	};
 
-	/**
-	* @brief A group build's step table: what its rows, its passes' make functions and the hooks read. It holds nothing of its
-	* registrations, so those may capture it.
-	*/
+	/** @brief What a build's rows, make functions and hooks read. It holds nothing of the registrations, so they may capture it. */
 	template <std::size_t Parts>
 	struct StepTable
 	{
 		std::array<StepPart, Parts> parts;
-		// Drawn steps only. Copies are reached through the steps that write their source.
+		// Drawn steps only.
 		std::map<StepKey, StepEntry> entries;
 	};
 
-	/** @brief One build of a step group for a key: its clients' registrations and its step table. The clients' state (Frame::Held). */
+	/** @brief A group's registrations for a key. The clients' state (Frame::Held). */
 	template <class Key, std::size_t Parts>
 	struct StepBuild
 	{
@@ -175,39 +167,39 @@ namespace RenderGraph::Engine::ImageSpace
 		std::shared_ptr<StepTable<Parts>> table = std::make_shared<StepTable<Parts>>();
 	};
 
-	/** @brief Turns on every row of a_part, for a client whose passes only work where their gate entry is open. */
+	/** @brief For a client whose passes only work where their gate entry is open. */
 	void AllRows(const StepPart& a_part, std::array<std::uint64_t, 4>& a_rows);
 
-	/** @brief Whether the frame's schedule of a_segment has a_row on. Render owner. */
+	/** @brief In the frame's schedule. Render owner. */
 	bool RowOn(Frame::SegmentId a_segment, std::uint32_t a_row);
 
-	/** @brief The open stage that holds client a_id now, or a_fallback when none does. Render owner. */
+	/** @brief The open stage that holds client a_id, or a_fallback. Render owner. */
 	Frame::SegmentId StageOf(std::string_view a_id, Frame::SegmentId a_fallback);
 
-	/** @brief How a hook's draw stands against the build the frame runs (StepGroup::Find). */
+	/** @brief A hook's draw against the build the frame runs. */
 	enum class StepFound : std::uint8_t
 	{
 		Draw,     // the held build has its pass
-		NotHeld,  // the frame holds no build of its client on now: the placement says why
-		Behind,   // the engine draws for newer variables than the held build's: lagged work
-		NoPass,   // the held build is for the newest variables and has no pass for it: a mismatch
+		NotHeld,  // no build of its client is on now: the placement says why
+		Behind,   // the engine draws for newer variables: lagged work
+		NoPass,   // the build is for the newest variables: a mismatch
 	};
 
 	template <class Build>
 	struct StepFind
 	{
 		StepFound found = StepFound::NoPass;
-		std::shared_ptr<Build> build;  // the held build, when found
+		std::shared_ptr<Build> build;
 		StepEntry at;
-		FrameAnchors::Placement place;  // where the held build was looked for
+		FrameAnchors::Placement place;  // where it was looked for
 
 		const StepPart& Part() const { return build->table->parts[at.part]; }
 	};
 
 	/**
-	* @brief A step group (WorldSteps, ChainSteps, StartSteps, MenuSteps): one CS client per part, all declared on one key and
-	* built together for it. Each registration's state is its build (Frame::DeclareClient<Key, State>), so a hook matches the
-	* engine's draw against the build the frame runs (Frame::Held), never the newest.
+	* @brief One CS client per part, all declared on one key and built together, so a new key registers them again with a revision. Each
+	* registration's state is its build (Frame::DeclareClient<Key, State>), so a hook matches the engine's draw against the build the frame runs
+	* (Frame::Held), never the newest. A part without passes for the key has no client.
 	*/
 	template <class Build>
 	class StepGroup
@@ -218,16 +210,13 @@ namespace RenderGraph::Engine::ImageSpace
 		using KeyFn = std::function<std::optional<Key>(const Frame::Inputs&)>;
 		using BuildFn = std::function<void(Build&)>;
 
-		/**
-		* @brief Setup. Declares a client per part on a_dependencies and the programs. A part's key is the group's while its build has
-		* passes for it, else it has no client.
-		*/
+		/** @brief Setup. Declares a client per part on a_dependencies and the programs. */
 		void Declare(const std::array<PostPart, kParts>& a_parts, const Frame::Dependencies& a_dependencies, KeyFn a_key, BuildFn a_build)
 		{
 			parts = a_parts;
 			keyOf = std::move(a_key);
 			build = std::move(a_build);
-			// A build that misses a program is made again once the program is built. No revision starts until then (DeclareStartCheck).
+			// A build that misses a program is made again once it is built. No revision starts until then (DeclareStartCheck).
 			auto dependencies = a_dependencies;
 			for (const auto& dependency : ProgramDependencies())
 				dependencies.push_back(dependency);
@@ -243,7 +232,7 @@ namespace RenderGraph::Engine::ImageSpace
 						if (!key)
 							return std::nullopt;
 						const auto made = For(*key, a_in);
-						// A program the revision has not built: the registration stays as it is until the next revision.
+						// The registration stays as it is until the next revision.
 						if (!made)
 							return clients[part].Registered() ? registered[part] : std::nullopt;
 						if (!made->descs[part])
@@ -251,7 +240,6 @@ namespace RenderGraph::Engine::ImageSpace
 						return key;
 					},
 					[this, part](const Key& a_key, FrameAnchors::ClientDesc& a_out) -> std::shared_ptr<Build> {
-						// The key function just made or found it.
 						const auto made = Kept(a_key);
 						if (!made || !made->descs[part])
 							return nullptr;
@@ -262,28 +250,21 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 		}
 
-		/** @brief The part's client id. */
 		const char* Id(std::size_t a_part) const { return IS().post[static_cast<std::size_t>(parts[a_part])].id; }
 
 		PostPart PartOf(std::size_t a_part) const { return parts[a_part]; }
 
-		/** @brief Whether a client of the group is registered. */
 		bool Registered() const
 		{
 			return std::ranges::any_of(clients, [](const Frame::DeclaredClientOf<Build>& a_client) { return a_client.Registered(); });
 		}
 
-		/**
-		* @brief The build a run of a_anchor uses now for the part's client. Render owner. With Anchor::Count, the build of any open stage
-		* that holds the client: a hook's draws run at the next tap of whichever stage that is.
-		*/
+		/** @brief Render owner. The build a run of a_anchor uses now. With Anchor::Count, the build of any open stage that holds the client. */
 		Frame::Held<Build> Held(std::size_t a_part, Anchor a_anchor = Anchor::Count) const { return clients[a_part].Held(a_anchor); }
 
 		/**
-		* @brief Whether the newest written variables, or the adopted revision's, give another key than a_key (null: any key). The
-		* frame then draws for values the build it runs was not made for, and a draw it has no pass for is lag. The adopted revision
-		* can be ahead of its build: a revision whose programs are not built yet keeps the earlier registration. The newest variables
-		* may have gone back to the build's own values by then.
+		* @brief Whether the newest written variables, or the adopted revision's, give another key than a_key (null: any key). A draw without a pass
+		* is then lag. The adopted revision can be ahead of its build: one whose programs are not built yet keeps the earlier registration.
 		*/
 		bool Ahead(const Key* a_key) const
 		{
@@ -294,13 +275,10 @@ namespace RenderGraph::Engine::ImageSpace
 			return differs(Frame::Inputs(nullptr)) || differs(Frame::Revision::Adopted().Values());
 		}
 
-		/** @brief Ahead of the newest build: a draw no build has a pass for is lag while the newest variables give a newer key. */
+		/** @brief For a draw that no build has a pass for. */
 		bool AheadOfNewest() const { return Ahead(builds.empty() ? nullptr : &builds.back()->key); }
 
-		/**
-		* @brief Render owner. The pass for a_key in the build the frame runs for its client. The part comes from the builds that have
-		* the key. A held build without the key is lag while the newest variables give a newer key, else a mismatch.
-		*/
+		/** @brief Render owner. The pass for a_key in the build the frame runs. */
 		StepFind<Build> Find(const StepKey& a_key, Anchor a_anchor = Anchor::Count) const
 		{
 			StepFind<Build> out;
@@ -331,10 +309,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return out;
 		}
 
-		/**
-		* @brief Render owner. The size of input a_slot of a_key's step in the build the frame runs, which is what the step's constants
-		* are computed from. 1 x 1 when that build has no such step: nothing draws it then.
-		*/
+		/** @brief Render owner. The size in the build the frame runs, for the step's constants. 1 x 1 when that build has no such step. */
 		Extent InputExtent(const StepKey& a_key, std::uint32_t a_slot) const
 		{
 			const auto find = Find(a_key);
@@ -342,7 +317,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return spec ? InputExtentOf(*spec, a_slot) : Extent{ 1.0f, 1.0f };
 		}
 
-		/** @brief Render owner. The size of a_key's step's output, as InputExtent. */
 		Extent OutputExtent(const StepKey& a_key) const
 		{
 			const auto find = Find(a_key);
@@ -350,10 +324,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return spec ? OutputExtentOf(*spec) : Extent{ 1.0f, 1.0f };
 		}
 
-		/**
-		* @brief Whether a_find has a pass to draw. Otherwise notes why not in a_segment: lag while the engine draws for newer variables
-		* or the frame holds no build of the client, a tap error when the held build has no pass. a_what names the draw, a_where its place.
-		*/
+		/** @brief Whether a_find has a pass to draw. Otherwise notes lag or a tap error in a_segment. a_what names the draw, a_where its place. */
 		template <class What>
 		bool Draws(const StepFind<Build>& a_find, Frame::SegmentId a_segment, const What& a_what, std::string_view a_where) const
 		{
@@ -373,10 +344,10 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 	private:
-		/** @brief Builds kept for their keys. A revision's adoption asks a client's key again, which then finds its build here. */
+		/** @brief A revision's adoption asks a client's key again, and finds its build here. */
 		static constexpr std::size_t kKeptBuilds = 4;
 
-		/** @brief Render thread. The kept build for a_key, or null. */
+		/** @brief Render thread. */
 		std::shared_ptr<Build> Kept(const Key& a_key) const
 		{
 			for (const auto& kept : builds)
@@ -385,10 +356,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return nullptr;
 		}
 
-		/**
-		* @brief Render thread. The build for a_key: a kept one, else one made now with a_in's programs. Null when a_in has no build of
-		* one of them: it is wanted (SpecProgram), and the start check makes the build again once it is built.
-		*/
+		/** @brief Render thread. A kept build, else a new one with a_in's programs. Null when a_in lacks one, which is then wanted (SpecProgram). */
 		std::shared_ptr<Build> For(const Key& a_key, const Frame::Inputs& a_in)
 		{
 			if (auto kept = Kept(a_key))
@@ -409,13 +377,13 @@ namespace RenderGraph::Engine::ImageSpace
 
 		std::array<PostPart, kParts> parts{};
 		std::array<Frame::DeclaredClientOf<Build>, kParts> clients;
-		std::array<std::optional<Key>, kParts> registered;  // each part's registered key, set by its make
+		std::array<std::optional<Key>, kParts> registered;  // by part
 		KeyFn keyOf;
 		BuildFn build;
 		std::vector<std::shared_ptr<Build>> builds;  // oldest first
 	};
 
-	/** @brief Adds a step's pass to a_table's part at its next entry, which it returns. The step lists are fixed, so a full part is fatal. */
+	/** @brief Returns the pass's entry. The step lists are fixed, so a full part is fatal. */
 	template <std::size_t Parts>
 	std::uint32_t AddStep(StepTable<Parts>& a_table, std::uint8_t a_part, const StepKey& a_key, std::shared_ptr<const Spec> a_spec, bool a_drawn = true)
 	{
@@ -431,10 +399,7 @@ namespace RenderGraph::Engine::ImageSpace
 		return entry;
 	}
 
-	/**
-	* @brief A step's pass made at a graph build on the render thread: MakePass, and its made flag in the table. Recorded at
-	* execution, so a step the engine did not draw skips and folds its barriers.
-	*/
+	/** @brief Made at a graph build on the render thread (MakePass). Recorded at execution, so an unused step skips and folds its barriers. */
 	template <std::size_t Parts>
 	FrameAnchors::PassDesc StepPassDesc(const std::shared_ptr<StepTable<Parts>>& a_table, std::uint8_t a_part, std::uint32_t a_entry, const PostClient& a_client,
 		const std::shared_ptr<const Spec>& a_spec)
@@ -455,14 +420,11 @@ namespace RenderGraph::Engine::ImageSpace
 	}
 
 	/**
-	* @brief Post part a_part's client with a_passes: its gate, the shared constants, and a commit that opens what its batch staged.
-	* The caller adds its rows, resources, repeats and stage flags.
+	* @brief Post part a_part's client: its gate, the shared constants, and a commit that opens what its batch staged. The caller adds rows,
+	* resources, repeats and stage flags.
 	*/
 	FrameAnchors::ClientDesc PartClientDesc(std::size_t a_part, std::vector<FrameAnchors::PassDesc> a_passes);
 
-	/**
-	* @brief Stages the armed step's constants for its pass.
-	* a_spec is the entry's spec in the build the frame runs, or null for a copy.
-	*/
+	/** @brief Stages the armed step's constants. a_spec is the entry's spec in the build the frame runs, or null for a copy. */
 	void StageStep(PostClient& a_client, std::uint32_t a_entry, const Spec* a_spec, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups);
 }

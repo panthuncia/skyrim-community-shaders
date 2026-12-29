@@ -11,20 +11,17 @@
 
 namespace RenderGraph::Engine::ImageSpace
 {
-	/**
-	* @brief ImageSpace steps without the engine's draw: a draw is staged from rows computed from the engine's param, and the engine's
-	* Render does not run.
-	*/
+	/** @brief A step's rows and sources. The engine's Render does not run. */
 	namespace NativeSteps
 	{
-		/** @brief The PerFrame bytes a step reads (FrameBuffer, c0-c44). */
+		/** @brief What a step reads of PerFrame (FrameBuffer, c0-c44). */
 		inline constexpr std::uint32_t kFrameBytes = static_cast<std::uint32_t>(sizeof(globals::FrameBuffer));
 
-		/** @brief A draw's PerGeometry (PS b2) as the engine's SetupGeometry would write it, and which rows it wrote. */
+		/** @brief PerGeometry (PS b2) as the engine's SetupGeometry writes it, and which rows it writes. */
 		struct Rows
 		{
 			std::array<std::byte, 1024> bytes{};
-			std::uint32_t size = 0;                  // 0: the engine writes no PerGeometry rows for it
+			std::uint32_t size = 0;                  // 0: no PerGeometry
 			std::array<std::uint8_t, 64> offsets{};  // each written row's offset in floats
 			std::uint32_t count = 0;
 		};
@@ -35,19 +32,18 @@ namespace RenderGraph::Engine::ImageSpace
 			const std::array<ID3D11ShaderResourceView*, kMaxSlots>* masks = nullptr;  // a face tint bake's mask views (StageFaceTint)
 			Rows rows;
 			const RE::BSImagespaceShader* shader = nullptr;  // the step's shader, while armed
-			// A lens flare sprite's draw: its vertex rows, its quad and the texture at slot 0.
 			struct Sprite
 			{
 				Rows vertex;
-				const void* shape = nullptr;  // BSGraphics::TriShape (the geometry's renderer data)
+				const void* shape = nullptr;  // BSGraphics::TriShape
 				std::uint32_t triangles = 0;
 				ID3D11ShaderResourceView* view = nullptr;  // a loaded texture, unwrapped
 				std::int32_t target = -1;                  // or an engine target
 			} sprite;
-			// The rows already in the ring, which the ripples' draw puts there itself. Null to upload rows.
+			// The rows where the ripples' draw already put them in the ring. Null to upload rows.
 			Constants::Location rowsAt;
 			std::size_t effect = 0;
-			// The PerFrame bytes uploaded last, reused while they do not change.
+			// Uploaded last, reused while they do not change.
 			std::array<std::byte, kFrameBytes> frame{};
 			Constants::Location frameAt;
 			std::uint64_t frameAtFrame = ~0ull;
@@ -56,41 +52,36 @@ namespace RenderGraph::Engine::ImageSpace
 		State& Get();
 
 		/**
-		* @brief What input slot a_slot of a draw reads, from its effect's texture list as the generic SetupGeometry binds it (texture
-		* a_slot + 1, AE 107486): an engine target in a_target, else a loaded texture's view (unwrapped) in a_view. False for a depth
-		* texture, which the list names by its own index. A loaded texture is checked first: the texture form of RenderEffect (99029 /
-		* 105680) leaves that index at 0.
+		* @brief An input from the effect's texture list, as the generic SetupGeometry binds it (texture a_slot + 1, AE 107486): an engine target in
+		* a_target, else a loaded texture (unwrapped) in a_view. False for a depth texture, which the list names by its own index. A loaded texture
+		* is checked first: RenderEffect's texture form (99029 / 105680) leaves that index at 0.
 		*/
 		bool SlotTexture(const RE::BSImagespaceShader& a_shader, std::uint32_t a_slot, std::int32_t& a_target, ID3D11ShaderResourceView*& a_view);
 
-		/** @brief The one pixel shader of an ImageSpace shader, or null. Its table places the param's rows. */
+		/** @brief Its table places the param's rows. */
 		const RE::BSGraphics::PixelShader* PixelShaderOf(const RE::BSImagespaceShader& a_shader);
 
-		/**
-		* @brief BuildRows from pixel constants CS holds itself (a_constants, a_rows float4 rows, the param's +0x40 group as SetupGeometry
-		* reads it), for a step CS computes without the engine's param. Any thread: it and BuildRows only write a_out.
-		*/
+		/** @brief BuildRows from the param's +0x40 group: a_rows float4 rows at a_constants. Any thread: it and BuildRows only write a_out. */
 		const char* BuildRowsFrom(const RE::BSImagespaceShader& a_shader, const float* a_constants, std::uint32_t a_rows, Rows& a_out);
 
 		/**
-		* @brief The rows the generic SetupGeometry (AE 107729) copies into PS b2: the param's pixel constants (+0x40), one float4 per
-		* name the shader lists (+0x160), each at its offset in the pixel shader's table. None when the shader's +0x1A0 is set.
+		* @brief The rows the generic SetupGeometry (AE 107729) copies into PS b2: the param's pixel constants (+0x40), one float4 per name the
+		* shader lists (+0x160), each at its offset in the shader's table. None when the shader's +0x1A0 is set.
 		*/
 		const char* BuildRows(const RE::BSImagespaceShader& a_shader, const void* a_param, Rows& a_out);
 
 		/**
-		* @brief A lens flare sprite's draw as the generic SetupGeometry (AE 107729) and RenderPassImmediately would make it into an
-		* output of a_output's size: VS b2 row table[0] = (0, 0, 0.5 / width, 0.5 / height), rows
-		* 1 to n - 1 (n at +0x148) from a_constants (a_rows float4 rows, what the engine keeps in the param's +0x30 group); the quad's whole
-		* index range; slot 0 from a_target, an engine target, else a_view, a loaded texture's raw view.
+		* @brief A lens flare sprite's draw as the generic SetupGeometry (AE 107729) makes it into an output of a_output's size: VS b2 row table[0] =
+		* (0, 0, 0.5 / width, 0.5 / height), then rows 1 to n - 1 (n at +0x148) from a_constants (a_rows float4 rows, the param's +0x30 group).
+		* a_view is slot 0's raw view.
 		*/
 		const char* BuildSpriteFrom(const RE::BSImagespaceShader& a_shader, const std::pair<float, float>& a_output, const float* a_constants, std::uint32_t a_rows,
 			const void* a_geometry, std::int32_t a_target, ID3D11ShaderResourceView* a_view, State::Sprite& a_out);
 
-		/** @brief A geometry step's shape (a wading ripple, a water shape the underwater mask draws): the TriShape's renderer data and its whole index range, as the dispatcher draws it. */
+		/** @brief The TriShape's renderer data and its whole index range. */
 		const char* BuildShape(const void* a_geometry, State::Sprite& a_out);
 
-		/** @brief The PerFrame bytes for a step: CS's FrameBuffer, uploaded again only when it changed. */
+		/** @brief CS's FrameBuffer, uploaded again only when it changed. */
 		Constants::Location FrameLocation();
 	}
 }

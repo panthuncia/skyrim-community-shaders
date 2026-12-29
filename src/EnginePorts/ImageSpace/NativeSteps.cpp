@@ -1,5 +1,4 @@
-// ImageSpace steps without the engine's draw: a covered draw is staged from rows computed from the engine's param, and the engine's
-// Render returns at once.
+// A step's rows, computed from the engine's param.
 
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/Constants/EngineConstants.h"
@@ -28,7 +27,7 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		namespace
 		{
-			/** @brief Whether a_param is an ImageSpaceShaderParam (its vtable), whose constant groups the generic SetupGeometry reads. */
+			/** @brief By its vtable. */
 			bool IsShaderParam(const void* a_param)
 			{
 				static const auto vtable = RE::VTABLE_ImageSpaceShaderParam[0].address();

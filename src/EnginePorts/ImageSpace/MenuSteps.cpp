@@ -1,5 +1,3 @@
-// The menu and loading screen composites as CS passes (MenuSteps.h).
-
 #include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
@@ -34,20 +32,19 @@ namespace RenderGraph::Engine::ImageSpace
 {
 	namespace
 	{
-		/** @brief The composites' clients, in their declarations' order. */
+		/** @brief In the order of MenuBuild's parts. */
 		constexpr std::array<PostPart, 5> kMenuParts{ PostPart::Menu, PostPart::Frozen, PostPart::FaceTint, PostPart::BookPages, PostPart::LocalMap };
 
-		/** @brief The parts of the frozen composite and of the face tint, one entry each. */
+		/** @brief Parts of one entry each. */
 		constexpr std::uint8_t kFrozenPart = 1;
 		constexpr std::uint8_t kTintPart = 2;
 
-		/** @brief The part of the book page copies, one entry per kBOOK_TEXT target. */
+		/** @brief One entry per kBOOK_TEXT target. */
 		constexpr std::uint8_t kBookPart = 3;
 
-		/** @brief The part of the local map's effect. */
 		constexpr std::uint8_t kLocalMapPart = 4;
 
-		/** @brief The composites' key at a revision's values, or none while the engine is not ready for them. */
+		/** @brief None while the engine is not ready. */
 		template <class Values>
 		std::optional<MenuKey> MenuKeyOf(const Values& a_values)
 		{
@@ -58,38 +55,33 @@ namespace RenderGraph::Engine::ImageSpace
 				Engine::UiTargets::With(a_values.Get(Frame::Vars::HdrEnabled())).hdr };
 		}
 
-		/** @brief Its own client, first in the UI stage. */
+		/** @brief First in the UI stage. */
 		constexpr StepKey FrozenKey()
 		{
 			return { WorldScope::MenuCopy, Effects::ISCopy, Variant::InOut(RE::RENDER_TARGET::kMENUBG, RE::RENDER_TARGET::kFRAMEBUFFER) };
 		}
 
-		/** @brief Its own client, a step of both the pre-depth stage and the UI stage. */
+		/** @brief A step of both the pre-depth stage and the UI stage. */
 		constexpr StepKey TintKey()
 		{
 			return { WorldScope::MenuCopy, Effects::ISAlphaBlend, 0 };
 		}
 
-		/** @brief The kBOOK_TEXT targets BookMenu::PreDisplay (AE 51052) draws pages into: kBOOK_TEXT_0 + page, for up to four pages. */
+		/** @brief BookMenu::PreDisplay (AE 51052) draws up to four pages, into kBOOK_TEXT_0 + page. */
 		constexpr std::uint32_t kBookPages = 4;
 
-		/** @brief Its own client's entry a_page: the page texture copied into kBOOK_TEXT_0 + a_page. */
 		constexpr StepKey BookKey(std::uint32_t a_page)
 		{
 			return { WorldScope::MenuCopy, Effects::ISCopy, Variant::InOut(kLoadedSource, RE::RENDER_TARGET::kBOOK_TEXT_0 + static_cast<std::int32_t>(a_page)) };
 		}
 
-		/** @brief One composite step, before its spec is made. */
 		struct MenuStep
 		{
 			StepKey key;
 			StepDesc desc;
 		};
 
-		/**
-		* @brief The composites' steps for a_levels luminance levels, in the engine's order. Empty before the engine made kMAIN.
-		* @param a_hdr The interface draws into HDR's UI texture (MenuKey::hdr).
-		*/
+		/** @brief In the engine's order. Empty before the engine made kMAIN. a_hdr as MenuKey::hdr. */
 		std::vector<MenuStep> MenuStepList(std::uint32_t a_levels, bool a_hdr)
 		{
 			std::vector<MenuStep> steps;
@@ -100,8 +92,7 @@ namespace RenderGraph::Engine::ImageSpace
 			using T = RE::RENDER_TARGET;
 			const auto engine = [](std::int32_t a_target) { return StepTexture::Engine(a_target); };
 			constexpr StepSampler kLinear{ 0, 1 };
-			// The engine call's source and destination, which key the steps. The steps read the scene from the display pair and write the
-			// interface's target.
+			// The engine call's source and destination, which only key the steps: they read the display pair and write the interface's target.
 			constexpr std::int32_t kSource = T::kMAIN, kFinal = T::kFRAMEBUFFER;
 			const auto interfaceTarget = engine(a_hdr ? kHdrUiOutput : kFinal);
 			const std::uint32_t permutation = a_hdr ? kHdrUiPermutation : 0u;
@@ -110,7 +101,7 @@ namespace RenderGraph::Engine::ImageSpace
 				a_desc.effect = a_effect;
 				steps.push_back({ { a_scope, a_effect, a_variant }, std::move(a_desc) });
 			};
-			// A menu scene's HDR effect on the engine's own targets, ending with the tonemap into the final target.
+			// A menu scene's HDR effect.
 			const auto levels = a_levels;
 			if (HdrLevelsFit(levels)) {
 				const HdrPlace kPlace{ .menu = true, .source = kSource, .final = kFinal };
@@ -136,13 +127,12 @@ namespace RenderGraph::Engine::ImageSpace
 						add(step.key.scope, step.key.effect, step.key.variant, std::move(d));
 					}
 			}
-			// kMAIN with every channel written, and kMENUBG with alpha write mode 1 (SE 100412).
+			// kMENUBG has alpha write mode 1 (SE 100412).
 			{
-				// The copy hides the whole scene. kMAIN's alpha is not that: a loading screen's model is drawn over a clear to alpha 0.
+				// The copy hides the whole scene. kMAIN's alpha does not say that: a loading screen's model is drawn over a clear to alpha 0.
 				StepDesc d{ .name = "copy.main", .output = interfaceTarget, .permutation = permutation };
 				d.inputs[0] = display;
 				add(WorldScope::MenuCopy, E::ISCopy, Variant::InOut(T::kMAIN, kFinal), std::move(d));
-				// With HDR on, the composite takes the frozen world from the scene texture (StageMenuKey).
 				if (!a_hdr) {
 					StepDesc f{ .name = "copy.frozen", .output = interfaceTarget, .blend = PackBlend(0, 0, 1, 0) };
 					f.inputs[0] = engine(T::kMENUBG);
@@ -150,16 +140,14 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 			}
 
-			// The local map (LocalMapRenderer::Render, AE 16335): ISLocalMap from kLOCAL_MAP_SWAP, which its batches drew, into kLOCAL_MAP, which
-			// the map menu's displays read. After the local map's batches in the UI stage, before the displays.
+			// LocalMapRenderer::Render (AE 16335), after the local map's batches in the UI stage and before the displays that read it.
 			if (targets[T::kLOCAL_MAP].texture && targets[T::kLOCAL_MAP_SWAP].texture) {
 				StepDesc d{ .name = "localmap", .output = engine(T::kLOCAL_MAP) };
 				d.inputs[0] = engine(T::kLOCAL_MAP_SWAP);
 				add(WorldScope::MenuCopy, E::ISLocalMap, Variant::InOut(T::kLOCAL_MAP_SWAP, T::kLOCAL_MAP), std::move(d));
 			}
 
-			// The book's page texture into each page's target (BookMenu::PreDisplay's RenderEffect texture form, effect 0x22). t0 is the loaded
-			// texture, read by heap index; point sampling and clamp, as the call's ImageSpaceTexture defaults.
+			// BookMenu::PreDisplay's RenderEffect texture form (effect 0x22). Point sampling and clamp are the call's ImageSpaceTexture defaults.
 			for (std::uint32_t page = 0; page < kBookPages; ++page) {
 				const auto target = T::kBOOK_TEXT_0 + static_cast<std::int32_t>(page);
 				if (!targets[target].texture)
@@ -169,7 +157,7 @@ namespace RenderGraph::Engine::ImageSpace
 				add(key.scope, key.effect, key.variant, std::move(d));
 			}
 
-			// Sixteen loaded tint masks blended over grey, each read by heap index.
+			// Sixteen loaded tint masks blended over grey.
 			if (targets[T::kPLAYER_FACEGEN_TINT].texture) {
 				StepDesc d{ .name = "facetint", .output = engine(T::kPLAYER_FACEGEN_TINT), .latched = 0xFFFF };
 				add(WorldScope::MenuCopy, E::ISAlphaBlend, 0, std::move(d));
@@ -177,10 +165,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return steps;
 		}
 
-		/**
-		* @brief The UI stage's composite clients' registrations for a_build's key, in the engine's order. Their declarations register them
-		* when the revision starts, and the revision switches their builds in. Render thread.
-		*/
 		void BuildMenuSteps(MenuBuild& a_build)
 		{
 			auto& state = IS();
@@ -195,8 +179,7 @@ namespace RenderGraph::Engine::ImageSpace
 				state.post[static_cast<std::size_t>(part)].batch.clear();
 			std::array<std::vector<FrameAnchors::PassDesc>, kMenuParts.size()> partPasses;
 			for (auto& step : steps) {
-				// The frozen composite, the face tint and the local map's effect are entry 0 of their own clients, the book pages entries of
-				// theirs. Other steps take the menu client's next entry.
+				// The menu client's steps take its next entry. The others have the entry their part says.
 				const bool book = step.key.scope == WorldScope::MenuCopy && step.key.effect == Effects::ISCopy && Variant::InOf(step.key.variant) == kLoadedSource;
 				const auto p = static_cast<std::uint8_t>(step.key == FrozenKey() ? kFrozenPart : step.key == TintKey()              ? kTintPart :
 																							 book                                   ? kBookPart :
@@ -213,21 +196,19 @@ namespace RenderGraph::Engine::ImageSpace
 					continue;
 				}
 				AddStep(*table, p, step.key, spec);
-				// Every UI stage hook runs before its commit, so a step the engine did not draw skips and folds its barriers.
+				// Every UI stage hook runs before its commit, so an unused step skips and folds its barriers.
 				auto pass = StepPassDesc(table, p, entry, owner, spec);
-				// The composites have no rows: every pass is on, and the engine opens the ones it draws.
+				// No rows: the engine opens the passes it draws.
 				pass.row = -1;
 				partPasses[p].push_back(std::move(pass));
 			}
 			const auto makeDesc = [](PostPart a_part, std::vector<FrameAnchors::PassDesc> a_passes) {
 				auto desc = PartClientDesc(static_cast<std::size_t>(a_part), std::move(a_passes));
-				// A frame's composites are several engine calls, each its own tap.
+				// Each engine call of a frame is its own tap.
 				desc.repeats = true;
-				// A composite outside the stage windows is a mismatch.
 				desc.segmentOnly = true;
 				return desc;
 			};
-			// An empty client is no client. Its declaration then registers none.
 			for (std::size_t part = 0; part < kMenuParts.size(); ++part)
 				if (!partPasses[part].empty())
 					a_build.descs[part] = makeDesc(kMenuParts[part], std::move(partPasses[part]));
@@ -239,7 +220,6 @@ namespace RenderGraph::Engine::ImageSpace
 				table->parts[0].count, a_build.levels);
 		}
 
-		/** @brief A step's loaded textures by heap index, and what keeps them. */
 		struct LoadedSources
 		{
 			SourcesAt sources{};
@@ -247,11 +227,9 @@ namespace RenderGraph::Engine::ImageSpace
 		};
 
 		/**
-		* @brief The loaded textures of a_slots by heap index, held with the run: the sixteen tint masks, or a book page copy's t0. An
-		* unset slot reads the null texture. A slot holding an engine render target reads the null texture, since the graph has no declared
-		* read of it. Logged once. A texture that can never be read reads the null texture too.
-		* @return False while a texture is still loading. These steps' results are kept (a baked face, a page of a book), so the step is not
-		* drawn with a texture missing: whoever asked for it asks again.
+		* @brief The loaded textures of a_slots, held with the run. An unset slot, one with an engine target (logged once, since the graph has no
+		* declared read of it) and one that can never be read get the null texture.
+		* @return False while a texture is still loading. These steps' results are kept (a baked face, a page of a book), so the caller asks again.
 		*/
 		bool ResolveLoadedSources(std::uint32_t a_slots, LoadedSources& a_out)
 		{
@@ -310,7 +288,7 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		if (!IS().on || a_shape.effects == 0)
 			return;
-		// For the HDR state the frames start with. The other state's are built before the revision that turns HDR on or off.
+		// For the HDR state the frames start with. The other state's are built before the revision that switches HDR.
 		const bool hdr = Engine::UiTargets::With(Frame::Vars::Written(Frame::Vars::HdrEnabled())).hdr;
 		std::size_t made = 0;
 		for (const auto& step : MenuStepList(a_shape.luminanceLevels, hdr)) {
@@ -332,7 +310,7 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		using E = Effects;
 		auto& menu = Menu();
-		// The first revision registers the group; a menu can draw before it, such as the first loading screen.
+		// A menu can draw before the first revision, such as the first loading screen.
 		if (!menu.group.Registered()) {
 			return;
 		}
@@ -356,15 +334,15 @@ namespace RenderGraph::Engine::ImageSpace
 		auto& menu = Menu();
 		const auto& key = a_key;
 		const bool known = a_known;
-		// In a capture frame the post stage already copied the final image into kMENUBG and left it in the final target. Nothing to draw.
+		// In a capture frame the post stage left the final image in the final target. Nothing to draw.
 		if (known && key == FrozenKey() && Frame::Driver::Current().kind == Frame::Kind::FrozenWorld && Frame::Driver::Current().capture)
 			return;
-		// With HDR on, the scene texture still holds the frozen world, and the HDR composite draws the interface over it.
+		// With HDR on, the scene texture still holds the frozen world, which the HDR composite reads.
 		if (known && key == FrozenKey() && Engine::UiTargets::DrawsIntoHdrUi())
 			return;
 		const auto find = known ? menu.group.Find(key, Anchor::ImageSpace) : StepFind<MenuBuild>{ .found = menu.group.AheadOfNewest() ? StepFound::Behind : StepFound::NoPass };
 		if (find.found == StepFound::Behind) {
-			// The engine may draw for new sizes before the revision with their registration is adopted.
+			// New sizes whose revision is not adopted yet.
 			return;
 		}
 		if (find.found == StepFound::NoPass) {
@@ -383,7 +361,7 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 		const auto entry = find.at.entry;
 		if (find.found == StepFound::NotHeld || !find.Part().Made(entry)) {
-			// The build runs off the render thread, so nothing is drawn until the schedule holds it.
+			// Nothing is drawn until the schedule holds the build.
 			if (menu.lagged++ == 0)
 				logger::info("[ORG] ImageSpace: {} waits for the build with the menu composites; it draws nothing until then (counted)", kEffects[a_effect].effectName);
 			return;
@@ -391,7 +369,6 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto* spec = find.Part().SpecOf(entry);
 		const auto latched = spec ? LatchedSlots(spec->key.effect, spec->permutation) : 0u;
 		LoadedSources loaded;
-		// Before the step is staged, so a step that has to wait is not counted as taken.
 		if (latched && !ResolveLoadedSources(latched, loaded))
 			return;
 		StageStep(client, entry, spec, a_effect, {});
