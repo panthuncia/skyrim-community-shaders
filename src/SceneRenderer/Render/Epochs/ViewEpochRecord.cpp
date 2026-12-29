@@ -142,10 +142,7 @@ namespace SceneRenderer
 				std::array<std::array<RenderGraph::BufferRef, kMaxViewFaces>, Extensions::kDrawFamilies> faceRows{};  // by draw family
 			};
 
-			/**
-			 * @brief A pass per face and a plain indirect draw per bucket. Faces load the cube slice, since the engine's sky is there. First person's
-			 * depth is kPOST_ZPREPASS_COPY, AE 107129's depth target 7, with its own depth range.
-			 */
+			/** @brief A render pass per face, with a plain indirect draw per bucket. */
 			class DrawPass final : public org::TypedRenderGraphPass<DrawPass, DrawPrepared, DrawBindings>
 			{
 			public:
@@ -367,8 +364,6 @@ namespace SceneRenderer
 				return std::make_shared<DrawPass>(ViewBuildOf(a_context), a_mode);
 			}
 
-			// The reflection has no depth stage and draws its faces in one epoch. First person draws its depth in the depth epoch after the HZB and
-			// both depth phases, then its colour in the colour epoch.
 			std::shared_ptr<org::RenderPass> FacesDraw(const Api::PassContext& a_context) { return StageDraw(a_context, "view.faces", DrawMode::Faces); }
 			std::shared_ptr<org::RenderPass> DepthDraw(const Api::PassContext& a_context) { return StageDraw(a_context, "view.depth", DrawMode::Depth); }
 			std::shared_ptr<org::RenderPass> ColourDraw(const Api::PassContext& a_context) { return StageDraw(a_context, "view.colour", DrawMode::Colour); }

@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Render/Internal.h"
 

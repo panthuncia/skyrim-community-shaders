@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
@@ -17,7 +16,6 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		// Address Library ids.
 		constexpr Engine::Offset kShadowFreeMask{ { 391715 }, { 513748 } };   // RenderShadowmap's free target slices
 		constexpr Engine::Offset kVolumetricCopy{ { 391108 }, { 513334 } };   // 2 when the cascades take a volumetric lighting copy
 		constexpr Engine::Offset kFocusTargetBase{ { 255253 }, { 305513 } };  // the focus views' first slice in target 4
@@ -38,8 +36,7 @@ namespace SceneRenderer
 
 	std::uint32_t UtilityShaderDecl(std::uint64_t a_flags)
 	{
-		// Port of BSLightingShaderProperty::DetermineUtilityShaderDecl (vtable 0x3D, AE 106515), which reads only the property's flags and is
-		// never 0.
+		// The engine's function reads only the property's flags too, and is never 0.
 		std::uint32_t decl = (a_flags & 0x1000) ? 0x2u : 0x1Au;
 		if (a_flags & 0x2)
 			decl |= 0x4;
@@ -74,7 +71,6 @@ namespace SceneRenderer
 		const bool decalLike = decal && (a_flags & Bit(18));
 		if (decal && !(decalLike && (a_flags & Bit(32)) && a_blended))
 			return decalLike ? ShadowReject::DecalNoZWrite : ShadowReject::DecalPointLight;
-		// The fade node's share is the GPU's.
 		if (a_materialAlpha < 1.0f)
 			return ShadowReject::Faded;
 		if (a_flags & 0x8004ull)

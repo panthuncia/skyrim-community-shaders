@@ -1,4 +1,3 @@
-
 #include "RenderGraph/BufferRefs.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Extensions/SceneResources.h"

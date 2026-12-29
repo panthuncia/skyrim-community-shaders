@@ -1,5 +1,4 @@
-// Hands what the colour segment culled into a deferred range to the CS stage whose pass draws it. Each bucket is a plain indexed indirect
-// draw with its own stencil reference.
+// Each bucket of a deferred range is a plain indexed indirect draw with its own stencil reference.
 
 #include "SceneRenderer/Render/Passes/DeferredRanges.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
@@ -129,7 +128,6 @@ namespace SceneRenderer::Draws
 		if (!host)
 			return;
 		const auto& frame = *a_range.frame;
-		// This pass declares none of DCLF's buffers, whose arguments and counts the colour epoch wrote.
 		const rhi::GlobalBarrier full = rhi::FullMemoryBarrier();
 		a_list.Barriers({ {}, {}, { &full, 1 } });
 		a_list.SetDescriptorHeaps(frame.resourceHeap, frame.samplerHeap);

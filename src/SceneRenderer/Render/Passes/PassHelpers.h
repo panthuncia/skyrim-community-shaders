@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/LinearDispatch.h"
 #include "SceneRenderer/Api/Passes.h"

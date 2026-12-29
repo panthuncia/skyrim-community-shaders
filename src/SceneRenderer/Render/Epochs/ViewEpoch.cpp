@@ -17,7 +17,6 @@
 
 namespace SceneRenderer
 {
-
 	namespace Draws
 	{
 		const ViewTraits& TraitsOf(ViewKind a_kind)
