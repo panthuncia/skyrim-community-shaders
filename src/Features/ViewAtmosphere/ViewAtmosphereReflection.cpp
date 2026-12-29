@@ -90,18 +90,6 @@ namespace
 
 		bool operator==(const ReflectionInputs&) const = default;
 	};
-
-	/** @brief The medium's flags, from what the registration binds and this frame's state. */
-	ViewAtmosphere::ReflectionFlags FlagsOf(const ReflectionInputs& a_inputs)
-	{
-		ViewAtmosphere::ReflectionFlags flags;
-		flags.fog = globals::features::exponentialHeightFog.IsActive();
-		flags.ibl = flags.fog && a_inputs.ibl && !globals::features::ibl.IsDisabledForCurrentScene();
-		flags.probes = a_inputs.probes;
-		flags.terrain = a_inputs.terrain && globals::features::terrainShadows.IsShadowMapReady();
-		flags.cloudLayer = !a_inputs.cloudLayer.empty();
-		return flags;
-	}
 }
 
 struct ViewAtmosphereReflection::Impl
@@ -199,7 +187,11 @@ struct ViewAtmosphereReflection::Impl
 		const auto held = client.Held(Anchor::ReflectionsPrepass);
 		Parameters words{};
 		if (held && RunsNow(*held)) {
-			words = ViewAtmosphere::ReflectionParameters(FlagsOf(*held));
+			const bool fog = globals::features::exponentialHeightFog.IsActive();
+			words = ViewAtmosphere::ReflectionParameters(fog, { .ibl = fog && held->ibl && !globals::features::ibl.IsDisabledForCurrentScene(),
+																  .probes = held->probes,
+																  .terrain = held->terrain && globals::features::terrainShadows.IsShadowMapReady(),
+																  .cloudLayer = !held->cloudLayer.empty() });
 			// The history holds only across consecutive updates' medium runs with the same flags.
 			RenderGraph::Frame::TemporalHistory::Key flags{};
 			std::copy_n(words.begin() + kFlagsWord, flags.size(), flags.begin());
@@ -378,5 +370,5 @@ void ViewAtmosphereReflection::Observe()
 
 bool ViewAtmosphereReflection::TransportPublished() const
 {
-	return impl && impl->skySH;
+	return impl != nullptr;
 }

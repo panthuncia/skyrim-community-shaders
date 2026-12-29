@@ -128,12 +128,8 @@ public:
 	/** @brief The flags.z bits whose change resets the history: the directional shadow, terrain and cloud layer. */
 	static constexpr std::uint32_t kShadowInputBits = 1u | 256u | 512u;
 
-	/**
-	* @brief The parameters: the grids and the atlas of a_layout, flags.x and flags.y (the fog),
-	* the history weights and the unjittered clip-to-world. flags.z is left zero. a_continuous says the history holds the previous
-	* frame of the same grids; without it the history weight is zero.
-	*/
-	Parameters ParametersFor(const AtlasLayout& a_layout, bool a_useFog, bool a_continuous) const;
+	/** @brief The parameters with the history of the previous frame allowed (its weight is history.x). flags.z is left zero. */
+	Parameters ParametersFor(const AtlasLayout& a_layout, bool a_useFog) const;
 
 	/** @brief Stages the medium's frame, before the features' Prepass: the fog and Physical Sky ask IsPrepared there. */
 	void Prepare();
@@ -145,17 +141,8 @@ public:
 	void CompositeAfterWater();
 	/** @brief Notes what ViewAtmosphereReflection's passes read, for the next revision. After the ReflectionsPrepass anchor. */
 	void ObserveReflection();
-	/** @brief What the reflection medium reads this frame, for its parameters' flags. */
-	struct ReflectionFlags
-	{
-		bool fog = false;         // Exponential Height Fog is active (flags.y)
-		bool ibl = false;         // IBL's environment SH is bound (flags.z 4)
-		bool probes = false;      // Skylighting's probes are bound (flags.z 8)
-		bool terrain = false;     // Terrain Shadows' heights are ready (flags.z 256)
-		bool cloudLayer = false;  // Cloud Shadows' last layer is bound (flags.z 512)
-	};
 	/** @brief The reflection medium's parameters (the 256 bytes Reflection.cs.hlsl reads), with flags.w = 1. */
-	static std::array<std::uint32_t, 64> ReflectionParameters(const ReflectionFlags& a_flags);
+	static std::array<std::uint32_t, 64> ReflectionParameters(bool a_useFog, const InputFlags& a_inputs);
 	/** @brief The composite's program builds again. */
 	void ClearShaderCache() override;
 	/** @brief Whether the shared volume replaces the fog's volumes and the AP shadow this frame: the adopted revision runs it. */

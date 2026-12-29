@@ -338,8 +338,8 @@ struct ViewAtmospherePasses::Impl
 				inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kVolTrId) : Bind::Srv(*noCloud), cloud(VolumetricCloudsPasses::kVolLumId),
 				cloud(VolumetricCloudsPasses::kLightningChannelsId) },
 			.gate = 0u });
-		const bool shared = builder.ReadsSharedConstants();
 		a_client.id = kCompositeClientId;
+		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal("Atmosphere and Fog");
 		a_client.commit = [this](const FrameAnchors::Point&) {
 			if (!pendingGroups)
@@ -348,7 +348,6 @@ struct ViewAtmospherePasses::Impl
 			compositeLatch->WriteValue(RenderGraph::RunGate::Current(), 0, committedParameters);
 		};
 		a_client.active = [this] { return pendingGroups.has_value(); };
-		a_client.sharedConstants = shared;
 		a_client.gates = { gate };
 		a_client.registerResources = [this](org::RenderGraph& a_graph) { noCloud->Register(a_graph); };
 		// Every registration keeps the gate and commits the same run, so a registration for new inputs lets the older one
@@ -530,7 +529,7 @@ bool ViewAtmospherePasses::SharedVolumeAt(const RenderGraph::Frame::Inputs& a_in
 
 bool ViewAtmospherePasses::MediumPublished() const
 {
-	return impl && impl->luminance && impl->transmittance && impl->parameters;
+	return impl != nullptr;
 }
 
 void ViewAtmospherePasses::ClearShaderCache()

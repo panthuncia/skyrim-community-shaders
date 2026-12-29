@@ -440,7 +440,7 @@ ViewAtmosphere::Parameters ViewAtmosphereVolume::Stage()
 	Staged staged;
 	// The run reads the texture the last committed run wrote. Until a submitted run wrote it, it holds its birth only.
 	staged.history = state.written;
-	auto parameters = atmosphere.ParametersFor(layout, useFog, false);
+	auto parameters = atmosphere.ParametersFor(layout, useFog);
 	const bool changed = std::memcmp(state.last.grids, parameters.grids, sizeof(parameters.grids)) != 0 ||
 	                     std::memcmp(&state.last.atlas, &parameters.atlas, sizeof(parameters.atlas)) != 0 || state.last.flags.y != parameters.flags.y;
 	const auto frame = RenderGraph::FrameClock::BeginFrame();
@@ -453,8 +453,8 @@ ViewAtmosphere::Parameters ViewAtmosphereVolume::Stage()
 	const bool travelled = !staged.map && std::exchange(state.heldAcrossMap, false) && globals::state->IsMainOrLoadingMenuOpen();
 	if (staged.map)
 		parameters.history = float4{};
-	else
-		parameters.history = atmosphere.ParametersFor(layout, useFog, consecutive && !changed && !travelled).history;
+	else if (!consecutive || changed || travelled)
+		parameters.history.x = 0.0f;
 
 	// flags.z. The commit clears what the registration it runs does not bind.
 	auto& lights = globals::features::lightLimitFix;
