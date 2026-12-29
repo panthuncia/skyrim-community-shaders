@@ -1,7 +1,5 @@
 #pragma once
 
-// Address Library ids that only Fades uses. Addresses shared with Core or other features stay in SceneRenderer/EngineAccess/EngineAccess.h.
-
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 

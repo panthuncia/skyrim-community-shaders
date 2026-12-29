@@ -1,6 +1,5 @@
-// Fade root bounds, the "fade-root-bounds" frame row set. Each frame the producer reads every listed root node's world bound.
-// BSFadeNode::OnVisible tests the node's own bound, so FadeStateCS and the CPU stage test and measure a root with these rows.
-// A member's placement row is no substitute: a member the walk does not sample, such as a head part under a helmet, has none.
+// Every listed root node's world bound, sampled each frame, which BSFadeNode::OnVisible tests. A member's placement row won't do: one
+// the walk does not sample, such as a head part under a helmet, has none.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -25,7 +24,7 @@ namespace DCLF::Features::Fades
 {
 	namespace
 	{
-		/** @brief The frame's tables. The retirement hold keeps every node they name alive, so the producer may read them in a copy group member. */
+		/** @brief The retirement hold keeps the nodes the tables name alive for the producer. */
 		struct BoundsInput
 		{
 			HeldTables<"root bounds' input"> tables;
@@ -69,7 +68,6 @@ namespace DCLF::Features::Fades
 			const std::size_t chunks = (roots + kGrain - 1) / kGrain;
 			if (boundChunkMarks.size() < chunks)
 				boundChunkMarks.resize(chunks);
-			// From the job's scene table, as the rows' sun entries.
 			const auto* scene = a_producer.scene;
 			::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.FrameValues.FadeRootBounds", roots, kGrain, [&](std::size_t a_begin, std::size_t a_end) {
 				auto& marks = boundChunkMarks[a_begin / kGrain];
@@ -79,7 +77,7 @@ namespace DCLF::Features::Fades
 					if (const auto* node = static_cast<const RE::NiAVObject*>(list.NodeOf(static_cast<std::uint32_t>(r)))) {
 						float bound[4];
 						const auto state = scene->BoundOf(node, bound);
-						// Without a record the row keeps its values: out of the world it draws nothing; otherwise the miss is counted.
+						// Without a record the row keeps its values. Out of the world it draws nothing, otherwise the miss is counted.
 						if (state != ScenePublish::ChainState::Known) {
 							if (state == ScenePublish::ChainState::Unknown)
 								Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::Bound, node,
@@ -109,7 +107,6 @@ namespace DCLF::Features::Fades
 
 	void RegisterRootBounds(Api::InstallContext& a_context)
 	{
-		// A bound per listed root.
 		boundsPool = a_context.RegisterFrameRowSet({ .name = "fade-root-bounds", .stride = sizeof(FadeRootBound), .kick = &BoundsKick, .sample = &BoundsSample, .send = &BoundsSend, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return Extensions::RootListOf(a_requirements.tables).Size(); } });
 	}
 

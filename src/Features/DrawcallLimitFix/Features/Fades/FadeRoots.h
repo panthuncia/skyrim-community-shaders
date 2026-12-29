@@ -1,7 +1,5 @@
 #pragma once
 
-// The fade-root table, a journaled table family, and the coordinator component that maintains its rows.
-
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Api/TableFamilies.h"
 #include "SceneRenderer/Scene/Model/Records.h"
@@ -20,10 +18,7 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Scene
 {
-	/**
-	 * @brief One row per fade node, refcounted by the member slots that draw under it.
-	 * A row's object is one of its members and is rechosen when membership changes.
-	 */
+	/** @brief One row per fade node, counted by the member slots that draw under it. A row's object is one of its members. */
 	struct FadeRootTables
 	{
 		std::vector<FadeRootStatic> fadeRoots;
@@ -42,6 +37,5 @@ namespace SceneRenderer::Scene
 
 	void ViewFadeRoots(const void* a_columns, Api::RootListView& a_out);
 
-	/** @brief Owned roots. */
 	std::size_t OwnedFadeRoots();
 }

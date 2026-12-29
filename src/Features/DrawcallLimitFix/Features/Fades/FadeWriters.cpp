@@ -1,6 +1,3 @@
-// Fade writer hooks. Threads involved: the main thread at Main::Update's entry and in the game half (the animated batch),
-// animation job threads, cull threads in the OnVisible detours, and the render side reading its ticket's batch.
-
 #include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeNodeFields.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
@@ -38,16 +35,15 @@ namespace DCLF::Features::Fades
 	{
 		using namespace Engine;
 
-		// Field offsets are the same on SE and AE. These are fields BSFadeNode::OnVisible (AE 105485) reads.
+		// Same on SE and AE.
 		constexpr SceneRenderer::Engine::Offset kAnimatedFadeCallSite{ { 19384, 0xe4 }, { 18972, 0xe4 } };  // AE 19384 (UpdateAnimationJob) -> AE 105486
 		constexpr SceneRenderer::Engine::Offset kNodeOnVisible{ { 70307 }, { 68956 } };                     // NiNode::OnVisible
 		constexpr std::size_t kNodeBoundZ = 0xEC;                                                           // NiAVObject::worldBound.center.z
 		constexpr std::size_t kProcessCameraUpdates = 0x11C;                                                // byte: NiCullingProcess::cameraRelatedUpdates
 
-		// Lock-free queue of the animation job's fade updates. The inputs are the same for every call in one animation update.
-		// The first caller claims and publishes them. Later callers compare and set animatedVaried if they differ.
-		// Only the game half drains it (TakeAnimatedPart), after the update's animation jobs. Nothing pushes from its frame start
-		// to the next Main::Update's jobs, apart from rare late updates during the list jobs, which the next ticket takes.
+		// The animation job's fade updates. All calls of one animation update have the same inputs: the first caller publishes them, and the
+		// others set animatedVaried if theirs differ. Only the game half drains the queue (TakeAnimatedPart), after the update's jobs. A
+		// late update of the list jobs goes to the next ticket.
 		RenderGraph::Frame::EventQueue<AnimatedFadeRoot> animatedNodes;
 		enum : std::uint32_t
 		{
@@ -61,12 +57,11 @@ namespace DCLF::Features::Fades
 		RenderGraph::Frame::EventQueue<AnimatedFadeInputs, 64> animatedUnpublished;  // inputs seen before the claimer published, compared at drain
 		std::uint64_t batchSerial = 0;                                               // game thread
 		std::atomic<std::uint64_t> takenSerial{ 0 };                                 // render side: the newest batch a render took
-		// Immutable tables published at Main::Update's entry. The main pass's readers (its cull and frame jobs) end before the next
-		// entry. The overlapped lane's tail (lists 5-7 on job threads) runs across it and may still read the tables it loaded, so
-		// tables replaced while a tail runs are kept until that tail is joined (retiredTables).
+		// Published at Main::Update's entry. The main pass's readers end before the next entry. The overlapped lane's tail (lists 5-7 on job
+		// threads) runs across it, so tables replaced meanwhile are kept until the tail is joined (retiredTables).
 		std::atomic<const void*> fadeWriterTables{ nullptr };
 		std::shared_ptr<const void> fadeWriterTablesHeld;  // main thread
-		/** @brief Replaced tables a running tail may still read. Freed once Simulation::Lane::TailJoins() moves past joins. */
+		/** @brief Freed once Simulation::Lane::TailJoins() moves past joins. */
 		struct RetiredTables
 		{
 			std::shared_ptr<const void> tables;
@@ -90,28 +85,27 @@ namespace DCLF::Features::Fades
 			return tables ? RootsOf(tables) : nullptr;
 		}
 
-		/** @brief Main thread, at Main::Update's entry. No tail starts before this returns: tails start in the lane step, later in the update. */
+		/** @brief Main thread, at Main::Update's entry. Tails start later in the update, with the new tables. */
 		void PublishWriterTables()
 		{
 			std::shared_ptr<const void> tables = Scene::FrameView::Get().AcceptedTables();
 			const auto* roots = tables ? RootsOf(tables.get()) : nullptr;
 			writerRoots.store(roots ? roots->fadeRootIndex.size() : 0, std::memory_order_relaxed);
-			// A tail that starts later in this update loads the new tables.
 			fadeWriterTables.store(tables.get(), std::memory_order_release);
 			const bool tail = Simulation::Lane::TailOutstanding();
 			const std::uint64_t joins = Simulation::Lane::TailJoins();
-			// A tail outstanding when an entry was retired has been joined once the count moved, or once no tail runs.
+			// The tail that ran when an entry was retired is joined once the count moved, or once no tail runs.
 			std::erase_if(retiredTables, [&](const RetiredTables& a_retired) { return !tail || a_retired.joins != joins; });
-			// The main pass's readers have ended. Only a running tail can still hold the old tables.
+			// Only a running tail can still hold the old tables.
 			if (tail && fadeWriterTablesHeld && fadeWriterTablesHeld != tables)
 				retiredTables.push_back({ std::move(fadeWriterTablesHeld), joins });
 			fadeWriterTablesHeld = std::move(tables);
 		}
 
-		/** @brief Queues the update and returns whether DCLF writes the root. */
+		/** @brief Returns whether DCLF writes the root. */
 		bool NoteAnimatedFade(const void* a_node, const float* a_camera)
 		{
-			// An unlisted node is left to the engine. If it is listed later, its seed already includes this update.
+			// An unlisted node is the engine's. If it is listed later, its seed has this update.
 			bool written = false;
 			if (const auto* roots = WriterRoots()) {
 				if (const auto it = roots->fadeRootIndex.find(a_node); it != roots->fadeRootIndex.end() && it->second < roots->fadeRoots.size()) {
@@ -134,15 +128,12 @@ namespace DCLF::Features::Fades
 					animatedVaried.store(1, std::memory_order_relaxed);
 				return written;
 			}
-			// Claimed but not yet published. Compare at drain time.
+			// Claimed but not published yet, so compared at the drain.
 			animatedUnpublished.Push(inputs);
 			return written;
 		}
 
-		/**
-		 * @brief AE 19384's call of AE 105486. The animation job updates the fade of animated nodes the cull did not reach.
-		 * FadeStateCS repeats it on the GPU, so the engine's store is skipped on DCLF-written roots.
-		 */
+		/** @brief AE 19384's call of AE 105486: the animation job updates the fade of animated nodes the cull did not reach. FadeStateCS repeats it. */
 		struct AnimatedFade
 		{
 			static void thunk(void* a_node, float a_amount, const float* a_camera)
@@ -157,8 +148,8 @@ namespace DCLF::Features::Fades
 		};
 
 		/**
-		 * @brief Whether BSFadeNode::OnVisible (AE 105485) goes on into a_node's children, from the node's fields as the write-back
-		 * left them. a_cameraUpdates: the process's cameraRelatedUpdates.
+		 * @brief Whether BSFadeNode::OnVisible (AE 105485) goes on into a_node's children, by the fields the write-back left. a_cameraUpdates is the
+		 * process's cameraRelatedUpdates.
 		 */
 		bool ShowsChildren(const void* a_node, bool a_cameraUpdates)
 		{
@@ -173,10 +164,7 @@ namespace DCLF::Features::Fades
 			return !(current <= 0.0f || amount == 0.0f);
 		}
 
-		/**
-		 * @brief BSFadeNode::OnVisible (AE 105485) with the same control flow but none of its stores.
-		 * The fade update, the type-6 step and the +0x13C store are skipped.
-		 */
+		/** @brief BSFadeNode::OnVisible (AE 105485) with the same control flow but none of its stores. */
 		void WrittenFadeOnVisible(void* a_node, RE::NiCullingProcess* a_process, std::int32_t a_arg)
 		{
 			using NodeOnVisible = void (*)(void*, RE::NiCullingProcess*, std::int32_t);
@@ -215,8 +203,8 @@ namespace DCLF::Features::Fades
 		using TreeOnVisible = NodeOnVisible<VisibleNode::Tree>;
 
 		/**
-		 * @brief BSPSysLODModifier::Update scales a particle system's emission and sizes by its fade node's LOD metric, which the engine's
-		 * cull writes. DCLF's writes go to the node only with a fade's events, so it is brought up to date here. Job threads.
+		 * @brief BSPSysLODModifier::Update scales emission and sizes by the fade node's LOD metric, which the engine's cull writes. DCLF writes the node
+		 * only at a fade's events, so the metric is brought up to date here. Job threads.
 		 */
 		struct ParticleLod
 		{
@@ -224,7 +212,7 @@ namespace DCLF::Features::Fades
 			{
 				if (const RE::NiParticles* system = a_modifier->target) {
 					const auto* property = system->GetGeometryRuntimeData().shaderProperty.get();
-					// Several systems under one node may store at once, all nearly the same value.
+					// Several systems under one node may store at once, nearly the same value.
 					if (auto* node = property ? Lifetime::FadeNodeOf(*system, property) : nullptr; node && !(FlagsOf(node) & kFlagFadeSettled))
 						std::atomic_ref<float>(At<float>(node, FadeNodeField::kLodMetric)).store(FadeState::MetricNow(*node), std::memory_order_relaxed);
 				}
@@ -233,12 +221,12 @@ namespace DCLF::Features::Fades
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief All or none. A root whose engine writer still ran would have two writers. */
+		/** @brief All or none, or a root would have two writers. */
 		void InstallWriterHooks()
 		{
 			const auto base = REL::Module::get().base();
 			stl::write_thunk_call<AnimatedFade>(base + kAnimatedFadeCallSite);
-			// Detours rather than vtable patches, so they also run for subclasses and for calls a plugin's own hook passes on.
+			// Detours also run for subclasses and for calls a plugin's own hook passes on.
 			stl::detour_thunk<FadeOnVisible>(base + Address::kFadeOnVisible);
 			stl::detour_thunk<LeafOnVisible>(base + Address::kLeafOnVisible);
 			stl::detour_thunk<TreeOnVisible>(base + Engine::Address::kTreeOnVisible);
@@ -253,7 +241,7 @@ namespace DCLF::Features::Fades
 	void PreflightWriters()
 	{
 		const auto base = REL::Module::get().base();
-		// Each hook calls on for roots DCLF does not write, so another plugin's hook is skipped only for DCLF-written roots.
+		// Each hook calls on for other roots, so another plugin's hook is skipped only for these.
 		constexpr std::string_view kWritten = "for roots DCLF writes";
 		HookSites::RequireSkippingCall("the animation job's fade update", base + kAnimatedFadeCallSite, kWritten, base + Engine::Address::kFadeUpdate);
 		const bool known = Address::kFadeOnVisible.Known() && Address::kLeafOnVisible.Known() && Engine::Address::kTreeOnVisible.Known();
@@ -267,7 +255,7 @@ namespace DCLF::Features::Fades
 
 	void WriteFadeWriters()
 	{
-		// Publish the writer set before writing, so the engine writers skip the same roots the write-back covers.
+		// First, so the engine's writers skip the roots the write-back covers.
 		PublishWriterTables();
 		WriteFadeStores();
 	}
@@ -302,7 +290,7 @@ namespace DCLF::Features::Fades
 		std::shared_ptr<const AnimatedBatch> observerBatch;  // render side
 		std::vector<std::uint32_t> stampScratch;             // render side, per slot, zero between counts
 
-		/** @brief Game half. Drains the queue into a_batch. The animation jobs ran before the frame start, so their updates are complete. */
+		/** @brief Game half. The animation jobs ran before the frame start, so their updates are complete. */
 		void DrainAnimatedFades(AnimatedBatch& a_batch)
 		{
 			animatedNodes.Drain([&](AnimatedFadeRoot&& a_root) { a_batch.roots.push_back(a_root); });
@@ -318,7 +306,7 @@ namespace DCLF::Features::Fades
 			animatedState.store(kAnimatedEmpty, std::memory_order_release);
 		}
 
-		/** @brief The game half's capture (TicketPart::AnimatedFades). Null when nothing was queued. */
+		/** @brief Null when nothing was queued. */
 		std::shared_ptr<const void> TakeAnimatedPart()
 		{
 			auto batch = std::make_shared<AnimatedBatch>();
@@ -330,9 +318,8 @@ namespace DCLF::Features::Fades
 		}
 
 		/**
-		 * @brief A ticket no render took hands its updates to the next one, as the main fade step counts every update the adopted
-		 * snapshot stands for. The older batch's inputs stand for all, as within one update. Each root is kept once with its update
-		 * count, so a long render stall folds into a batch no larger than the roots that animated.
+		 * @brief A ticket no render took hands its updates to the next one. The older batch's inputs stand for all, and each root is kept once with
+		 * its count, so a long render stall can't grow the batch past the roots that animated.
 		 */
 		std::shared_ptr<const void> FoldAnimatedParts(const std::shared_ptr<const void>& a_older, const std::shared_ptr<const void>& a_fresh)
 		{
@@ -379,7 +366,7 @@ namespace DCLF::Features::Fades
 		if (!part)
 			return nullptr;
 		auto batch = std::static_pointer_cast<const AnimatedBatch>(std::move(part));
-		// A repeat renders the same ticket: its updates were stepped once already.
+		// A repeat renders the same ticket, whose updates were stepped already.
 		if (batch->serial <= takenSerial.load(std::memory_order_relaxed))
 			return nullptr;
 		takenSerial.store(batch->serial, std::memory_order_relaxed);
@@ -426,13 +413,12 @@ namespace DCLF::Features::Fades
 
 	float FadeDistanceOf(const SceneCapture::NodeRecord& a_root)
 	{
-		// Reads captured globals, never live engine memory.
 		const auto& g = FrameGlobals::Current();
-		// The fade value has no distance term here (AE 105506 returns 1).
+		// AE 105506 returns 1.
 		if (!g.fadesOn || !g.fadeLodUpdates)
 			return 0.0f;
 		const std::uint32_t type = a_root.fadeType;
-		// Type 8 fades even out of view, and the type-6 branch never fades out. The engine draws both as soon as they come into view.
+		// Type 8 fades even out of view, and the type-6 branch never fades out. The engine draws both once they come into view.
 		if (type == 8 || (type == 6 && g.fadeSpecialA == g.fadeSpecialB))
 			return 0.0f;
 		const float mult = g.fadeDistanceMult;
@@ -440,7 +426,7 @@ namespace DCLF::Features::Fades
 		const float farDistance = mult * a_root.fadeFar;
 		if (!(farDistance > nearDistance))
 			return 0.0f;  // the fade value never falls below 1
-		// The fade value 1 - (x - near) / (far - near), x the scaled distance, reaches the threshold at x = limit.
+		// The fade value is 1 - (x - near) / (far - near), with x the scaled distance. It reaches the threshold at x = limit.
 		const float limit = nearDistance + (1.0f - g.fadeOutThreshold) * (farDistance - nearDistance);
 		const float divisor = g.fadeTypeDivisors[type];
 		// x = distance * lodFactor / divisor, or distance * the default scale when the divisor is not positive.
@@ -450,8 +436,7 @@ namespace DCLF::Features::Fades
 
 	void RegisterWriters(Api::InstallContext& a_context)
 	{
-		// Must be the last observer, so the writer tables publish after the other observers' updateEntry.
-		// Without the entry ownership no hooks go in.
+		// The last observer, so the tables publish after the others' updateEntry. Without the entry ownership no hooks go in.
 		if (!a_context.RegisterOwnedRootsObserver({ .updateEntry = &WriteFadeWriters }))
 			return;
 		InstallWriterHooks();

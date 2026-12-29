@@ -1,5 +1,4 @@
-// Fade seeds, the "fade-seeds" frame row set. A seed is a root's node as it was at the start of the frame.
-// The game half makes the row from the node, and the producer places it. FadeStateCS and the builds read the rows.
+// A seed is a root's node as it was at the start of the frame, for FadeStateCS and the builds.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
@@ -28,7 +27,7 @@ namespace DCLF::Features::Fades
 			FadeRootStatic root;
 		};
 
-		/** @brief Seeds taken since the last kick, in request order. */
+		/** @brief The seeds since the last kick, in request order. */
 		struct SeedInput
 		{
 			std::vector<Seed> values;
@@ -37,7 +36,7 @@ namespace DCLF::Features::Fades
 
 		Api::FrameRowSetId fadeSeedsPool;
 
-		// Game half. idleSeeds is reused while nothing is new, to avoid an allocation every frame.
+		// Game half. idleSeeds saves an allocation in frames without seeds.
 		std::vector<Seed> unsentSeeds;
 		std::uint32_t seedRows = 0;
 		std::shared_ptr<const SeedInput> idleSeeds;
@@ -45,28 +44,22 @@ namespace DCLF::Features::Fades
 		// Producer only, one at a time in frame order.
 		KeptWholeArray<FadeRootStatic> fadeSeeds;
 
-		// For the diagnostic capture.
 		std::atomic<std::size_t> unsentSeedCount{ 0 };
 
-		/**
-		 * Game half, before this frame's culls update the nodes. FadeStateCS's first update is this frame's. The fade state's write
-		 * point: the main thread's culls and fade updates write it, and none runs now, so the held nodes are read here.
-		 */
+		/** @brief Game half, before this frame's culls and fade updates write the nodes. */
 		void FadeSeedsFrameStart(const Api::FrameRowSetFrameStart& a_start)
 		{
 			const SceneRenderer::Engine::LiveReads::HookScope hook;
 			RecheckPlayerFades();
 			auto seeds = Scene::FrameView::Get().TakeComponentSeeds(Scene::FadeRootComponentId());
-			// A seed is drawn before FadeStateCS has stepped its generation, so it takes what the engine's OnVisible does before the
-			// node's first draw: a node last visible more than a frame ago goes straight to 1 or 0 by its fade value, and a tree or plant
-			// takes its first step. A fade of 0 would hide it for that render, when its LOD is already gone. FadeStateCS's first update,
-			// drawn by the next render, continues from the seed.
+			// A seed is drawn before FadeStateCS steps it, so it takes the engine's first OnVisible: a node last visible more than a frame ago
+			// goes straight to 1 or 0, and a tree or plant takes its first step. A fade of 0 would hide it when its LOD is already gone.
 			const FadeFrame frame = seeds.empty() ? FadeFrame{} : FadeState::FrameNow();
 			FrameGlobals::Scope globals(a_start.globals);  // for StaticOf's LOD scale
 			for (auto& seed : seeds) {
 				if (!seed.node)
 					continue;
-				// A detached node can outlive its reference: ReferenceOf gives it only while the node is attached.
+				// ReferenceOf gives none for a detached node, which can outlive its reference.
 				if (const auto* reference = SceneRenderer::Engine::Lifetime::ReferenceOf(*seed.node); reference && reference->IsActor())
 					RecheckFadeAmount(seed.node.get());
 				NoteFadeSeeded(seed.node.get(), seed.generation);
@@ -125,7 +118,6 @@ namespace DCLF::Features::Fades
 
 	void RegisterSeeds(Api::InstallContext& a_context)
 	{
-		// Two seed rows per listed root: a seed's row is 2 * root + odd.
 		fadeSeedsPool = a_context.RegisterFrameRowSet({ .name = "fade-seeds", .stride = sizeof(FadeRootStatic), .frameStart = &FadeSeedsFrameStart, .kick = &FadeSeedsKick, .sample = &FadeSeedsSample, .send = &FadeSeedsSend, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return 2ull * Extensions::RootListOf(a_requirements.tables).Size(); } });
 	}
 

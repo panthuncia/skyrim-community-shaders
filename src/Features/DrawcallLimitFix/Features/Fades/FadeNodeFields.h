@@ -1,7 +1,6 @@
 #pragma once
 
-// The fields of a BSFadeNode that DCLF reads and writes, by byte offset. They are the same on SE and AE.
-// NiAVObject's flags, which hold the fade bits, are Engine::kObjectFlags.
+// The fields of a BSFadeNode that DCLF reads and writes, the same on SE and AE. The fade bits are in Engine::kObjectFlags.
 
 #include <cstddef>
 

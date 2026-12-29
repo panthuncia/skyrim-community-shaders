@@ -1,5 +1,4 @@
-// Registers Fades' render side. The draws read root states at t120, root rows at t119 and fade seeds at t117.
-// The seeds are what DCLFAlphaFade falls back to. Core's cull reads the same data through the Root* cull bindings.
+// The draws read root states at t120, root rows at t119 and fade seeds, DCLFAlphaFade's fallback, at t117.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
@@ -14,8 +13,7 @@ namespace DCLF::Features::Fades
 {
 	namespace
 	{
-		// GPU frames read the previous render's published states, through the version FadeStateCS wrote while a growth's is unwritten.
-		// CPU frames read their CPU stage's pool by index.
+		// GPU frames read the previous render's states, CPU frames their own stage's.
 		void SelectStatesBinding(Api::FrameBindingSelect& a_select)
 		{
 			if (a_select.renderThread && Direct::CpuRootStatesFor(a_select.frame)) {
@@ -38,7 +36,6 @@ namespace DCLF::Features::Fades
 				a_select.buffer = &fades->fadeRoots;
 		}
 
-		// The seeds live in a frame value pool, so only an index is bound here.
 		void SelectSeedsBinding(Api::FrameBindingSelect& a_select)
 		{
 			if (a_select.renderThread && SceneOf(a_select.scene))
@@ -101,13 +98,13 @@ namespace DCLF::Features::Fades
 
 	void RegisterRender(Api::InstallContext& a_context)
 	{
-		// The order matters. The CPU stage's pool samples after the root bounds and seeds pools, because it reads both.
+		// The CPU stage samples after the bounds and seeds it reads.
 		RegisterRootBounds(a_context);
 		RegisterSeeds(a_context);
 		RegisterCpuStage(a_context);
-		// After every feature's scene resources, because the visibility readback reads these rows.
+		// After every feature's scene resources, since the visibility readback reads these rows.
 		RegisterResources(a_context);
-		// After every feature's commit hook, because the root programs include Portals' programs.
+		// After every feature's commit hook, since the root programs include Portals' programs.
 		RegisterCommit(a_context);
 		RegisterPasses(a_context);
 		RegisterPixelRows(a_context);

@@ -1,5 +1,4 @@
-// Fade passes in the depth epoch. FadeStateCS computes the roots' states for the next frame's cull on the compute queue,
-// alongside the depth raster work. Then the write-back events are copied to the host.
+// FadeStateCS runs in the depth epoch, beside the raster work, and makes the root states for the next frame's cull.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
@@ -43,7 +42,6 @@ namespace SceneRenderer::Draws
 		bool events = false;
 	};
 
-	/** @brief Runs each root's main-camera OnVisible once a frame, before the depth culling. */
 	class FadeStatePass final : public org::TypedRenderGraphPass<FadeStatePass, FadeStatePrepared, FadeStateBindings>
 	{
 	public:
@@ -64,7 +62,7 @@ namespace SceneRenderer::Draws
 			for (std::uint32_t h = 0; h < 2; ++h)
 				bindings.published[h] = a_builder.UnorderedAccess(*scene.fadeStatesOut[h]).View();
 			bindings.frame = a_builder.ShaderResource(scene.fadeFrameBuffer).View();
-			// The programs are a per-frame publication filled by an upload in the same execution, so the late-bound buffer must be declared.
+			// An upload in the same execution fills the programs, so the late-bound buffer must be declared.
 			if (queryStage)
 				Extensions::DeclareCullBindingPublications(a_builder, *resources->scene, { Api::CullBindingSlot::Programs });
 			bindings.rootPrograms = a_builder.ShaderResource(*scene.fadeRootPrograms).View();
@@ -77,7 +75,7 @@ namespace SceneRenderer::Draws
 			return bindings;
 		}
 
-		// Counts live in the uploaded FadeFrame row, so they do not need to be part of the revision.
+		// Counts are in the uploaded FadeFrame, not in the revision.
 		void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(queryStage); }
 
 		FadeStatePrepared Prepare(const FadeStateBindings&, const org::PassPrepareContext& a_preparation) const
@@ -85,7 +83,6 @@ namespace SceneRenderer::Draws
 			FadeStatePrepared prepared{};
 			const auto& scene = *fades;
 			const auto frame = CurrentFrame(a_preparation, segment);
-			// The smallest root capacity among the per-root buffers.
 			std::uint64_t roots = ~0ull;
 			for (const auto* buffer : { &scene.fadeRoots, &scene.fadeStates, &scene.fadeStatesOut[0], &scene.fadeStatesOut[1], &scene.fadeRootPrograms, &scene.fadeAnimated })
 				roots = std::min(roots, NamedUnitsOf(a_preparation, *buffer));
@@ -97,13 +94,12 @@ namespace SceneRenderer::Draws
 			prepared.latch = frame->latch;
 			auto& constants = prepared.constants;
 			prepared.queries = queryStage;
-			// Bind events only when a staging set can hold the whole list.
+			// Only when a staging set can hold the whole list.
 			if (const auto events = static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, scene.fadeEvents));
 				scene.fadeEvents && scene.fadeWriteBack && scene.fadeWriteBack->list->SetFor(events)) {
 				prepared.events = true;
 				constants.eventCapacity = events;
 			}
-			// Full capacity; the shader stops at the count.
 			prepared.groups = static_cast<std::uint32_t>((roots + kFadeStateGroup - 1) / kFadeStateGroup);
 			return prepared;
 		}
@@ -149,7 +145,6 @@ namespace DCLF::Features::Fades
 {
 	namespace
 	{
-		// Null keeps the pass out of the graph.
 		std::shared_ptr<const void> SetUpFadeState(const Api::PassSetup& a_setup) { return SharedSceneOf(a_setup.scene); }
 
 		template <bool a_queries>

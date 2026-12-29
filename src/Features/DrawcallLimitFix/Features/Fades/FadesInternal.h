@@ -1,7 +1,6 @@
 #pragma once
 
-// Fades' per-file registrations and settings, for the feature's own sources only.
-// The install calls the registrations in a fixed order, with the writers last.
+// The install calls these registrations in a fixed order.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
@@ -18,21 +17,21 @@ namespace DCLF::Features::Fades
 	void PreflightWriters();
 	void InstallEarlyHooks();
 	/**
-	 * @brief Main thread. Rereads a newly seeded actor root's fadeAmount, because the listing may have caught it mid-ramp after a cell load.
-	 * Without this the actor stays translucent until it is listed again.
+	 * @brief Main thread. Rereads a newly seeded actor root's fadeAmount. The listing may have caught it mid-fade after a cell load, and the actor
+	 * would stay translucent.
 	 */
 	void RecheckFadeAmount(RE::NiAVObject* a_node);
 	/**
-	 * @brief Main thread, at the frame start before the culls. Reads the fadeAmount of the player's two roots, and sends one that moved.
-	 * Camera mods hide the player's body or arms by storing 0 there themselves, at any point of the update and with no engine call.
+	 * @brief Main thread, at the frame start before the culls. Sends the fadeAmount of the player's two roots when it moved. Camera mods hide the
+	 * body or arms by storing 0 there, with no engine call to hook.
 	 */
 	void RecheckPlayerFades();
 	/**
-	 * @brief Main thread. Whether the node's fade was stored straight after a_generation of its state was seeded. The fade the GPU
-	 * reported for that generation must not go over the stored one, or the next seed would start from it.
+	 * @brief Main thread. Whether the fade was stored straight on the node after a_generation was seeded. That generation's reported fade must not
+	 * go over it, or the next seed would start from it.
 	 */
 	bool FadeStoredSince(const void* a_node, std::uint32_t a_generation);
-	/** @brief Main thread. a_generation's seed was read from the node, so that state starts from what was stored. */
+	/** @brief Main thread. a_generation was seeded from the node, with what was stored. */
 	void NoteFadeSeeded(const void* a_node, std::uint32_t a_generation);
 	void RegisterDiagnostics(Api::InstallContext& a_context);
 }

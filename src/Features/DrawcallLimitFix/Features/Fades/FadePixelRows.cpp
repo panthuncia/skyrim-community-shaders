@@ -1,6 +1,5 @@
-// Per-object pixel-stage values (DCLFPixelObjectRow), such as material fades, EmitColor and the alpha test reference.
-// They are constant per draw, so Lighting.hlsl reads them instead of computing them per pixel.
-// PixelRowsCS writes one row per object slot once a frame, first in the depth segment. Pixel shaders read them at t116.
+// PixelRowsCS writes one DCLFPixelObjectRow per object slot once a frame: material fades, EmitColor, the alpha test reference and other
+// values that are constant per draw, so Lighting.hlsl does not compute them per pixel (t116).
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 #include "SceneRenderer/Render/Main/Resources.h"
@@ -59,14 +58,13 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<const ComputeProgram> program;
 		std::shared_ptr<const org::LatchBlock> latch;
 		RenderGraph::BufferRef frameConstants;
-		// A CPU-pipeline epoch has its own barriers at entry and exit, so these are skipped there.
+		// A CPU-pipeline epoch has its own barriers at entry and exit.
 		bool outerBarriers = true;
 	};
 
 	/**
-	 * @brief Writes every pixel row before any draw of the frame reads it.
-	 * Full memory barriers on both sides keep the frames ordered, because the pool's backing is reused across frames.
-	 * Declaring the sequences as written keeps the pass before the depth build.
+	 * @brief Full memory barriers on both sides keep the frames ordered, because the pool's backing is reused across frames. Declaring the
+	 * sequences as written keeps the pass before the depth build.
 	 */
 	class PixelRowsPass final : public org::TypedRenderGraphPass<PixelRowsPass, PixelRowsPrepared, PixelRowsBindings>
 	{
@@ -134,7 +132,7 @@ namespace DCLF::Features::Fades
 		Api::FrameRowSetId pixelRowsPool;
 		std::uint32_t kickedRows = 0;  // render thread
 
-		// Nothing is sampled or sent, because only the GPU writes these rows.
+		// Only the GPU writes these rows.
 		Api::FrameValueInput PixelRowsKick(const Api::FrameRowSetKick& a_kick)
 		{
 			DCLF_ZONE("CS.DCLF.FV.Kick.PixelRows");
@@ -153,7 +151,7 @@ namespace DCLF::Features::Fades
 			const auto& values = FrameValues::Get();
 			const std::uint64_t address = values.RowSetAddress(pixelRowsPool);
 			const RenderGraph::BufferRef ref = values.RowSetRef(pixelRowsPool);
-			// The version holds at least the object slots the frame's tables have, which the rows the kick saw may pass.
+			// The kick may have seen more rows than the version holds.
 			return { address, ref, ref ? static_cast<std::uint32_t>(std::min<std::uint64_t>(kickedRows, values.RowSetRows(pixelRowsPool))) : 0u };
 		}
 

@@ -1,6 +1,3 @@
-// What the fade update takes from the engine: the frame's values, the nodes' fields and the root rows made from them.
-// Node reads are the game thread's, in the game half. The update itself is FadeUpdate.cpp.
-
 #include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeNodeFields.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadesAddresses.h"
@@ -29,11 +26,10 @@ namespace DCLF::FadeState
 
 		constexpr Engine::Offset kLogf{ { 109730 }, { 102274 } };  // the engine's CRT logf (its jmp [IAT] thunk)
 		constexpr Engine::Offset kPowf{ { 109717 }, { 102262 } };  // ... and powf
-		// The world scene graph's main camera. The camera setup in Main::Draw takes the tree height base from it.
+		// Main::Draw's camera setup takes the tree height base from this camera.
 		constexpr std::size_t kSceneGraphCamera = 0x128;
 		constexpr std::size_t kCameraLodAdjust = 0x184;
 
-		/** @brief The ticket's fade inputs (TicketPart::Fades), taken in the game half. */
 		struct TicketFades
 		{
 			std::array<float, 4> eye{};
@@ -41,23 +37,23 @@ namespace DCLF::FadeState
 			FadeFrame frame{};  // the engine's values, the step for one update; no camera, no tree height
 		};
 
-		// The newest TicketFades::eye. Its readers run beside the frame start, and one that mixes two frames' floats is as good as either.
+		// The newest TicketFades::eye. Readers run beside the frame start, and a mix of two frames' floats does no harm.
 		std::array<std::atomic<float>, 4> gameEye{};
 
-		/** @brief The rendered ticket's fade inputs, or null before the first ticket. */
+		/** @brief Null before the first ticket. */
 		const TicketFades* Ticketed()
 		{
 			return static_cast<const TicketFades*>(TicketPartOf(TicketPart::Fades));
 		}
 
-		/** @brief The world scene graph's main camera, read now. Null when there is none. */
+		/** @brief Read now. Null when there is none. */
 		const RE::NiCamera* MainCameraNow()
 		{
 			const auto* sceneGraph = Global<const std::byte*>(Engine::Address::kWorldSceneGraph);
 			return sceneGraph ? At<const RE::NiCamera*>(sceneGraph, kSceneGraphCamera) : nullptr;
 		}
 
-		/** @brief The engine's fade values, read now: the step for one update, no camera and no tree height. */
+		/** @brief Read now: the step for one update, no camera and no tree height. */
 		FadeFrame EngineFrame()
 		{
 			FadeFrame frame;
@@ -91,10 +87,10 @@ namespace DCLF::FadeState
 			return frame;
 		}
 
-		/** @brief The base and limit of BSTreeNode::OnVisible's height test, read now. The limit is infinite while the test is off. */
+		/** @brief BSTreeNode::OnVisible's height test, read now. The limit is infinite while the test is off. */
 		std::array<float, 2> TreeHeightNow()
 		{
-			// Match the list processes' height test. Their +0x121 byte is only written by constructors, so it is 0.
+			// As the list processes test it. Only constructors write their +0x121 byte.
 			const std::uint32_t count = Global<std::uint32_t>(Engine::Address::kSceneListCount);
 			auto** processes = Global<RE::NiCullingProcess**>(Engine::Address::kListProcesses);
 			const bool heightTest = processes && count && processes[0] && At<std::uint8_t>(processes[0], Features::Fades::Address::kProcessTreeHeightTest) &&
@@ -122,14 +118,14 @@ namespace DCLF::FadeState
 
 	FadeFrame SampleFrame()
 	{
-		// Only the ticket is read: before the first one a zero LOD factor updates nothing.
+		// Before the first ticket the LOD factor is 0, which updates nothing.
 		const auto* ticket = Ticketed();
 		FadeFrame frame = ticket ? ticket->frame : FadeFrame{};
 		const auto eye = FadeEye();
 		std::copy_n(eye.data(), 3, frame.eye);
 		frame.lodAdjust = eye[3];
-		// The engine steps a visible root's fade once per game update by that update's step. The render steps it once by the sum of
-		// the updates the adopted snapshot stands for, and not at all on a repeated render (the cadence test mode's drop and repeat).
+		// The engine steps a visible root's fade once per game update. The render steps it once by the sum of the updates its snapshot stands
+		// for, and not at all on a repeated render.
 		const auto& snapshot = Snapshot::Current();
 		const std::uint32_t covered = !snapshot ? 1u : Snapshot::Render().repeat ? 0u :
 		                                                                           snapshot->events.gameUpdates;
@@ -236,7 +232,7 @@ namespace DCLF::FadeState
 		const std::uint32_t objectFlags = At<std::uint32_t>(&a_node, SceneRenderer::Engine::kObjectFlags);
 		row.bits |= ((objectFlags & Portals::kPortalNodeAlwaysDraw) ? kFadeRootAlwaysDraw : 0u) | ((objectFlags & Portals::kPortalNodePreprocessed) ? kFadeRootPreprocessed : 0u) |
 		            ((objectFlags & Portals::kPortalNodeNotVisible) ? kFadeRootPreprocessHidden : 0u);
-		// The LOD step's scale. Uses the engine's own CRT logf and powf, in its order, to match bit for bit.
+		// The engine's own logf and powf, in its order, to match bit for bit.
 		row.lodScale = 1.0f;
 		if (flags109 & 2) {
 			const auto& g = FrameGlobals::Current();

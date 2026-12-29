@@ -1,8 +1,5 @@
 #pragma once
 
-// Fades' render side. FadeScene holds the per-scene GPU resources for fade roots.
-// FadeWriteBack carries fade events read back from the GPU to the main thread, which writes them into engine nodes.
-
 #include "Features/DrawcallLimitFix/Features/Fades/FadeLayout.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeRecords.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBatch.h"
@@ -36,13 +33,10 @@ namespace SceneRenderer
 
 namespace DCLF::Features::Fades
 {
-	/**
-	 * @brief Host side of the fade write-back. Event batches reach the write-back task through a lock-free stack.
-	 * A frame whose epoch did not run loses nothing, because FadeStateCS did not run either.
-	 */
+	/** @brief Carries the fade events of the GPU or the CPU stage to the main thread, which writes them onto the nodes. */
 	struct FadeWriteBack
 	{
-		// The event list's readback. Its regions are the armed slots.
+		// Its regions are the armed slots.
 		std::shared_ptr<org::RunReadback> list;
 		struct Batch
 		{
@@ -50,18 +44,15 @@ namespace DCLF::Features::Fades
 			std::uint32_t frame = 0;  // scene frame whose FadeStateCS appended these events
 			Batch* next = nullptr;
 		};
-		// Render thread only. By region, the scene frame its run stepped.
+		// Render thread. By region, the scene frame its run stepped.
 		Draws::ArmedRegions<std::uint32_t> armed;
 		org::runtime::IntrusiveStack<Batch, &Batch::next> batches;
-		// Per root slot, the scene frame of the last applied event, so a late older list cannot overwrite it. Only the write-back task
-		// writes it, and publishes a larger one when the roots outgrow it. A census reads it meanwhile.
+		// Per root slot, the scene frame of the last applied event, so a late older list can't overwrite it. Only the write-back task writes
+		// it, and publishes a larger one when the roots outgrow it.
 		using AppliedFrames = std::vector<std::atomic<std::uint32_t>>;
 		org::async::PublishedValue<AppliedFrames> appliedFrame;
 		std::atomic<bool> running{ false };
-		/**
-		 * @brief Stores a task judged, in event order, for the main thread to write. The task touches no engine memory.
-		 * The retirement handle keeps the nodes alive until WriteFadeStores runs.
-		 */
+		/** @brief What the task found to write, in event order. The retirement handle keeps the nodes alive until WriteFadeStores runs. */
 		struct Stores
 		{
 			struct Store
@@ -71,7 +62,7 @@ namespace DCLF::Features::Fades
 				std::uint32_t flags = 0;  // fade bits only (kFadeFlagMask)
 				float fade = 0.0f;
 				float amountFade = 1.0f;
-				// LOD state of a leaf or tree root at +0x152, +0x153, +0x14C. Plain fade roots keep their own levels.
+				// A leaf or tree root's LOD state too. Plain fade roots keep their own.
 				bool lod = false;
 				std::uint32_t levels = 0;
 				float blend = 0.0f;
@@ -81,20 +72,19 @@ namespace DCLF::Features::Fades
 			std::vector<Store> stores;
 		};
 		std::atomic<Stores*> ready{ nullptr };
-		// Counters since the last report. notWritten counts the stores of roots DCLF does not own.
+		// Since the last report. notWritten counts stores for roots DCLF does not own.
 		std::atomic<std::uint64_t> applied{ 0 }, stale{ 0 }, busy{ 0 }, storeNs{ 0 }, notWritten{ 0 }, dropped{ 0 };
 		std::atomic<std::uint64_t> harvested{ 0 }, harvestedWithEvents{ 0 }, events{ 0 };
 		std::atomic<std::uint64_t> pendingBatches{ 0 }, readyStores{ 0 };
 
-		/** @brief Render thread, once a region's run is done. Its events go to the write-back task. */
+		/** @brief Render thread, once a region's run is done. */
 		void Harvest(std::uint32_t a_frame, const org::RunReadback::ListRead& a_read);
-		/** @brief Any thread. Hands a frame's events, the GPU's or the CPU stage's, to the write-back task. */
+		/** @brief Any thread. Hands a frame's events to the write-back task. */
 		void Post(std::uint32_t a_frame, std::vector<FadeEvent> a_events);
 		~FadeWriteBack() { delete ready.exchange(nullptr); }
 		static std::uint64_t BytesFor(std::uint32_t a_events) { return (kFadeEventHeaderWords + std::uint64_t(a_events) * kFadeEventWords) * sizeof(std::uint32_t); }
 	};
 
-	/** @brief Fades' per-scene resources, made with the scene's tables when the fade state program loads. */
 	struct FadeScene
 	{
 		Draws::Versioned fadeRoots, fadeStates;
@@ -102,26 +92,26 @@ namespace DCLF::Features::Fades
 		Draws::Versioned fadeRootPrograms;
 		Draws::Versioned fadeAnimated;  // per root slot, the scene frame whose animation batch last updated it
 		org::services::FilledVersion fadeAnimatedFilled;
-		// CPU copies. Only runs that differ are uploaded.
+		// What was sent. Only runs that differ are uploaded.
 		std::vector<std::uint32_t> fadeAnimatedMirror;
 		// The programs the version holds (JudgedRootPrograms).
 		std::shared_ptr<const std::vector<std::uint32_t>> fadeRootProgramsSent;
 		org::services::FilledVersion fadeRootProgramsFilled;
-		// Indexed by render parity (FrameView::RenderSerial). Every version is zero-filled. A version FadeStateCS has not written yet
-		// is read through the version it last wrote for the parity (FadeStatesReadCarry), so a growth does not drop roots to their seed.
+		// By render parity (FrameView::RenderSerial), zero-filled. A version FadeStateCS has not written yet is read through the one it last
+		// wrote for the parity (FadeStatesReadCarry), so a growth does not drop roots to their seed.
 		std::array<Draws::Versioned, 2> fadeStatesOut;
 		/** @brief The states render a_render's builds read, which the render before wrote. */
 		const Draws::Versioned& FadeStatesRead(std::uint64_t a_render) const { return fadeStatesOut[(a_render + 1) & 1]; }
-		// Render thread. Per parity, the published version FadeStateCS last wrote, held until it writes the parity again.
+		// Render thread. By parity, the version FadeStateCS last wrote, held until it writes the parity again.
 		std::array<org::services::NamedEntry, 2> fadeStatesWritten;
 		std::uint32_t fadeStatesLastSlot = 0;  // the parity it wrote last
 		std::uint64_t fadeStatesStepped = 0;   // the serial of the step-state version it last stepped roots in
-		// Render thread. FadeFrame::carryIndex's published version, held for the render that reads it, and that render's serial.
+		// Render thread. FadeFrame::carryIndex's version, held for the render that reads it.
 		org::services::NamedEntry fadeStatesCarry;
 		std::uint64_t fadeStatesCarryRender = ~0ull;
 		/**
-		 * @brief Render thread. When a_adopted names a version of a_render's read states that FadeStateCS has not written (a growth's,
-		 * zero-filled), the SRV of the version it last wrote for that parity: the states the render before published. Otherwise 0.
+		 * @brief Render thread. The SRV to read a_render's states from when a_adopted names a version FadeStateCS has not written, as after a
+		 * growth. Otherwise 0.
 		 */
 		std::uint32_t FadeStatesReadCarry(const Draws::NamedVersions& a_adopted, std::uint64_t a_render) const
 		{
@@ -129,7 +119,7 @@ namespace DCLF::Features::Fades
 			return written.version && a_adopted.Of(FadeStatesRead(a_render)).serial != written.serial ? written.srvIndex : 0u;
 		}
 		org::services::FilledContents<> fadeRootsFilled;
-		/** @brief Content epoch of the fadeRoots version named in a_sealed, or ~0 if none. */
+		/** @brief ~0 if the named version holds none. */
 		std::uint64_t FadeRootsContentEpoch(const Draws::NamedVersions& a_sealed) const { return fadeRootsFilled.Since(a_sealed.Of(fadeRoots)).value_or(~0ull); }
 		std::uint32_t fadeRootCount = 0;
 		std::uint32_t fadeFrameNumber = 0;  // the scene frame of fadeFrame
@@ -137,12 +127,11 @@ namespace DCLF::Features::Fades
 		std::shared_ptr<const ComputeProgram> fadeState;
 		std::shared_ptr<const ComputeProgram> portalQueries;
 		std::shared_ptr<Portals::Batch> portalBatch;
-		// Every depth commit zeroes the event count. fadeReported is zero-filled, and a zero generation never appears in a listing.
+		// Every depth commit zeroes the event count. fadeReported is zero-filled, and no listing has generation 0.
 		Draws::Versioned fadeEvents, fadeReported;
 		std::shared_ptr<FadeWriteBack> fadeWriteBack;
 	};
 
-	/** @brief Write-back state for the diagnostic capture. Counters run since the last report. */
 	struct WriteBackCensus
 	{
 		bool present = false;  // false if no write-back was kicked yet or its scene went away
@@ -152,38 +141,33 @@ namespace DCLF::Features::Fades
 		std::size_t appliedFrameSize = 0;
 		std::vector<std::uint32_t> appliedFrame;  // filled only when asked
 	};
-	/** @brief Reads the last kicked write-back while it lives. Its task may be running, so the numbers are not all of one moment. Any thread. */
+	/** @brief Any thread, for the diagnostic capture. The task may be running, so the numbers are not all of one moment. */
 	WriteBackCensus PeekWriteBackCensus(bool a_frames);
 
-	/** @brief Seeds waiting for a kick, for the diagnostic capture. Any thread. */
+	/** @brief Any thread. Seeds waiting for a kick. */
 	std::size_t UnsentSeeds();
 
-	/** @brief Fades' resources in a_scene, or null if none were made. */
+	/** @brief Null if a_scene has none. */
 	FadeScene* SceneOf(const Draws::SceneBuffers& a_scene);
-	/** @brief Like SceneOf, but shares ownership so a pass can hold it. */
 	std::shared_ptr<FadeScene> SharedSceneOf(const Draws::SceneBuffers& a_scene);
 
 	/**
-	 * @brief Render thread. Descriptor of the fade seeds this frame reads, two rows per root slot, or 0 before the first frame.
-	 * A seed is the root's node as it was at the start of the frame.
+	 * @brief Render thread. Descriptor of the frame's fade seeds, two rows per root slot, or 0 before the first frame. A seed is the root's node
+	 * as it was at the start of the frame.
 	 */
 	std::uint32_t SeedsIndex();
-	/** @brief The seed rows this producer just made. Producer thread only. */
+	/** @brief Producer thread only: the rows it just made. */
 	const std::vector<FadeRootStatic>& ProducerSeeds();
-	/** @brief Render thread. Descriptor of this frame's root bounds, one row per root slot, or 0 before the first frame. */
+	/** @brief Render thread. Descriptor of the frame's root bounds, one row per root slot, or 0 before the first frame. */
 	std::uint32_t RootBoundsIndex();
-	/** @brief The root bound rows this producer just sampled. Producer thread only. */
 	const std::vector<FadeRootBound>& ProducerRootBounds();
 
 	/**
-	 * @brief Render thread, at the start of the frame. Hands fade events read back since the last kick to a task for WriteFadeStores.
-	 * Without it, engine readers such as tree LOD crossfade and the occlusion cull would see stale node fades.
+	 * @brief Render thread, at the start of the frame. Hands the events read back to a task for WriteFadeStores. Tree LOD hiding, the occlusion
+	 * cull and other engine readers need the nodes' fades to be current.
 	 */
 	void KickFadeWriteBack();
-	/**
-	 * @brief Main thread, at Main::Update's entry while no cull or animation job runs. Writes the task's stores to roots DCLF owns.
-	 * Roots DCLF no longer lists keep their fades.
-	 */
+	/** @brief Main thread, at Main::Update's entry, before the culls and animation jobs. Writes the task's stores onto the nodes. */
 	void WriteFadeStores();
 
 	// RegisterRender's parts, in the order FadeRender.cpp calls them.
@@ -193,13 +177,9 @@ namespace DCLF::Features::Fades
 	void RegisterResources(Api::InstallContext& a_context);
 	void RegisterCommit(Api::InstallContext& a_context);
 	void RegisterPasses(Api::InstallContext& a_context);
-	/** @brief The CPU pipeline's fade stage. It steps every root on the CPU in FadeStateCS's order. */
 	void RegisterCpuStage(Api::InstallContext& a_context);
-	/**
-	 * @brief Render thread. Each root's portal program, by root slot, judged once per root list and portal programs version; the CPU
-	 * stage and the depth commit both read it. Empty when no main cull input judges roots.
-	 */
+	/** @brief Render thread. Each root's portal program, by root slot. Empty when no main cull input judges roots. */
 	std::shared_ptr<const std::vector<std::uint32_t>> JudgedRootPrograms(const SceneTables& a_tables);
-	/** @brief Render thread. Descriptor of the CPU stage's states for this frame, or 0 if none. */
+	/** @brief Render thread. Descriptor of the CPU stage's states for this frame, or 0. */
 	std::uint32_t CpuStatesIndex();
 }

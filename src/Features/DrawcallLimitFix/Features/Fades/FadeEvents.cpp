@@ -1,5 +1,3 @@
-// Engine events that change fade roots: placement snaps, and fadeAmount and LOD type writes. Each feeds a key-only engine channel.
-
 #include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeNodeFields.h"
@@ -24,28 +22,23 @@ namespace DCLF::Features::Fades
 	namespace
 	{
 		/**
-		 * @brief Placement snaps. AE 105493, called from the cell attach, sets a fade node's fade, snap radius and last visible frame.
-		 * A root listed before its snap must be reseeded from the node.
+		 * @brief AE 105493, called from the cell attach, sets a node's fade, snap radius and last visible frame, so its root is seeded again. The
+		 * attach already wakes the pass.
 		 */
-		// No wake needed, because the snap's cell attach already wakes the pass.
 		RenderGraph::Frame::EventQueue<const void*> fadeSnapEvents;
 
-		/**
-		 * @brief Actor::SetAlpha (vfunc 0xE1) writes the actor root's fadeAmount at +0x100 every frame of an actor fade-in.
-		 * Without these events an actor listed mid-fade would keep that alpha.
-		 */
-		// No wake needed, because a fade writes every frame and the next pass takes them.
+		/** @brief Actor::SetAlpha (vfunc 0xE1) writes the actor root's fadeAmount every frame of a fade-in, so the next pass takes them without a wake. */
 		RenderGraph::Frame::EventQueue<const void*> fadeAmountEvents;
 
-		// Nodes whose fade was stored straight, by a reported write or a placement snap. The update that stores them runs on the
-		// simulation lane, before the main thread's next step begins with the write-back.
+		// Nodes whose fade was stored straight, by a reported write or a snap. The simulation lane pushes them before the main thread's next
+		// step begins with the write-back.
 		RenderGraph::Frame::EventQueue<const void*> storedFadeEvents;
-		// Main thread only: the generation seeded since, 0 for none yet. An entry goes with the first report of that state.
+		// Main thread. The generation seeded since, or 0. An entry goes with that state's first report.
 		ankerl::unordered_dense::map<const void*, std::uint32_t> storedFades;
 
 		void TakeStoredFades()
 		{
-			// Looked up here and not at the store, whose thread can be one that nothing keeps the writer tables for.
+			// Not at the store: nothing may keep the writer tables for its thread.
 			storedFadeEvents.Drain([](const void* a_node) {
 				if (FadeWrittenByDclf(a_node))
 					storedFades.insert_or_assign(a_node, 0u);
@@ -53,13 +46,13 @@ namespace DCLF::Features::Fades
 		}
 
 		/**
-		 * @brief A fade stored straight on the node and reported (NotifyWritten). The GPU's state would step on from its own value, so
-		 * the root is seeded from the node again, as after a placement snap.
+		 * @brief A fade stored on the node and reported (NotifyWritten). The root is seeded from the node again, or its state would step on from its
+		 * own value.
 		 */
 		void OnFadeWritten(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			const auto& written = *reinterpret_cast<const SWF_WrittenEvent*>(a_event);
-			// A material is no NiObject, and is reported without this field.
+			// A material is no NiObject, and comes without this field.
 			if (!written.object || !(written.fields & SWF_FIELD_FADE))
 				return;
 			auto* object = netimmerse_cast<RE::NiAVObject*>(static_cast<RE::NiObject*>(written.object));  // lifetime-ok: the writer reports it while it holds it
@@ -71,11 +64,11 @@ namespace DCLF::Features::Fades
 			Extensions::WakeChannel(Scene::FadeSnapsChannelId());
 		}
 
-		// The cell attach writes the fade statics before calling the snap, so this update carries them too.
+		// The attach writes the fade statics before the snap, so this update carries them too.
 		void OnFadeSnap(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			if (auto* node = SceneWriter::Arg<RE::NiAVObject*>(a_event, 0)) {
-				// A report from before the snap may still be on its way to the node, which the new seed is read from.
+				// A report from before the snap may still be on its way to the node.
 				storedFadeEvents.Push(node);
 				ChangeOrder::Push(
 					[&] {
@@ -98,8 +91,8 @@ namespace DCLF::Features::Fades
 		}
 
 		/**
-		 * @brief A LOD type stored on a node already placed. A disable with a fade sets type 9, whose divisor puts the node past any fade
-		 * distance, and the engine removes the reference's 3D once currentFade reaches 0.
+		 * @brief A LOD type stored on a placed node. A disable with a fade sets type 9, which is past any fade distance, and the engine removes the
+		 * 3D once currentFade reaches 0.
 		 */
 		void NoteFadeType(const RE::NiAVObject* a_node)
 		{
@@ -112,7 +105,7 @@ namespace DCLF::Features::Fades
 			NoteFadeType(SceneWriter::Arg<RE::NiAVObject*>(a_event, 0));
 		}
 
-		/** @brief Papyrus's and the console's Disable and Enable, which store the type inline. a_argument is the reference's place in the call. */
+		/** @brief Disable and Enable, by Papyrus and the console, store the type inline. a_argument is the reference's place in the call. */
 		template <std::uint32_t a_argument>
 		void OnReferenceFade(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
@@ -173,7 +166,7 @@ namespace DCLF::Features::Fades
 
 	void RegisterEngine(Api::InstallContext& a_context, Api::EngineChannelId& a_snaps, Api::EngineChannelId& a_amounts)
 	{
-		// Snaps register first so they apply before amounts.
+		// Snaps apply before amounts.
 		a_snaps = a_context.RegisterEngineChannel({ .name = "fade snaps",
 			.kind = Api::ChannelKind::Keys,
 			.apply = Api::ChannelApply::BeforeStructural,
