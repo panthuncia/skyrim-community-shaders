@@ -1,21 +1,15 @@
 """expect.holders: the holder table's census (the holders-json step, CommunityShaders-Holders-<n>.json) against a config's limits.
 
-The game writes one census per holders-json step: a row per holder of object lifetimes, with what its holds are bound to
-(Frame, Load, World, Record, Process), its items and bytes, counted on the holder's own thread side
-(docs/development/lifetimes.md). The checks read one census of the run, the last unless `at` names another:
+The game writes one census per holders-json step: a row per holder of object lifetimes, with what its holds are bound to (Frame,
+Load, World, Record, Process), its items and bytes (docs/development/lifetimes.md). Censuses are counted from 1.
 
 - world_zero: every World-bound row reads zero, as it must once a world ended (a run that quits to the main menu).
-- max_items, max_bytes: { "<row>" = n }. A row named here is held to its limit instead of to zero, so a config states what a
-  World row may keep at its menu, and why, in a comment beside it.
-- at: the census world_zero and the limits read, counting from 1 (default: the last), for a run that enters a world again after
-  its menu census.
-- steady: a Process-bound row's items and bytes may not grow between the second census and the last one: a cycle of loads
-  or resizes ends where it started. A row whose census names why it `varies` (an allocator's layout, a time window) is skipped.
-- menus, menu_growth: menus lists the censuses taken at the main menu after the same world, counting from 1; menu_growth is
-  { "<row>" = percent }. Each named row's items at a later menu census may exceed the first one's by at most that percent: what a
-  world left behind is let go before the next trip, instead of piling up a world a trip.
-
-A run that wrote no census fails when the config expects one.
+- max_items, max_bytes: { "<row>" = n }. A row named here is held to its limit instead of to zero.
+- at: the census world_zero and the limits read (default: the last).
+- steady: a Process-bound row's items and bytes may not grow between the second census and the last, over a cycle of loads or
+  resizes. A row whose census names why it `varies` (an allocator's layout, a time window) is skipped.
+- menus, menu_growth: menus lists the censuses taken at the main menu after the same world, and menu_growth is { "<row>" =
+  percent }: by how much a row's items at a later one may exceed the first one's, so no trip leaves a world behind.
 """
 
 import json

@@ -29,10 +29,8 @@ STEAM_EXE = "steam.exe"
 CRASH_DUMP_EXE = "CommunityShadersCrashDump.exe"
 
 POLL_S = 1.0
-# Log lines that fail every run, whatever its config: BasicRHI refusing a resource created without a content lifetime
-# (ResourceDesc::contentLifetime), and the holder table's checks (a hold past its scope, a record without its pin, a release
-# queue that stopped moving, a row past its limit), and the render thread waiting for a frame job (ThreadSide::ReportRenderWait).
-# The game goes on after each, so the run can otherwise look healthy.
+# Log lines that fail every run, whatever its config: BasicRHI refusing a resource without a content lifetime, the holder table's
+# checks, and the render thread waiting for a frame job. The game goes on after each, so the run can otherwise look healthy.
 ALWAYS_NO_LOG = ["was created without a content lifetime", "[HOLDERS] held past world end", "[HOLDERS] record mismatch",
                  "[HOLDERS] stuck release", "[HOLDERS] over limit", "[ThreadSide] the render thread waited for",
                  # BasicRHI's Vulkan backend clipped a pass whose render area is larger than its attachments.
@@ -229,9 +227,8 @@ def _watch_loop(slot, contract, harness, log, clock, sleep, watcher, status_path
 
 
 def check_expectations(contract, run_dir, status, final, results=(), cpus=0):
-    """The harness's own checks, after a passed run: the CPUs CS's scheduler sized itself for (cpus: the run's affinity, else
-    the machine's), shots on disk, forbidden and required log lines, the milestone reached, the graph frames, then what the
-    checks and recorders found ({"failures": [...]}; with "inconclusive" the run says nothing either way)."""
+    """The harness's own checks after a passed run, then what the checks and recorders found ({"failures": [...]}; with
+    "inconclusive" the run says nothing either way). cpus: the run's affinity, else the machine's CPUs."""
     if final.outcome != "passed":
         return final
     sized = collect.scheduler_cpus(Path(run_dir) / LOG_FILE)
@@ -364,8 +361,8 @@ def mods_for_run(lab, harness, log=print):
     """The enabled mods with the run's mods_on, those without its mods_off, the plugin files of the mods it turns off, and
     the plugins of its mods_on and data_files in load order.
 
-    A mods_on mod goes on top of the enabled ones. Its plugins, and those at the root of a data_files folder, go into the slot's plugins.txt after the profile's own, the
-    master-flagged ones first and each after its masters; a master that nothing in the run loads is an error."""
+    A mods_on mod goes on top of the enabled ones. Its plugins, and those at the root of a data_files folder, go into the slot's
+    plugins.txt after the profile's own; a master that nothing in the run loads is an error."""
     mods = lab.enabled_mods()
     on = []
     for mod in harness.get("mods_on", []):
@@ -577,16 +574,12 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
         contract["run_id"], contract["run_dir"] = run_id, str(run_dir)
         # Configs name folders under the lab root as <root>, so they hold no machine path.
         contract["env"] = {k: v.replace("<root>", str(paths.root)) if isinstance(v, str) else v for k, v in contract["env"].items()}
-        # Frame generation and HDR's composite stop while another process has the foreground (Upscaling::IsWindowUnusable). A
-        # background run never takes the foreground, so this switch keeps them. Configs that test the unfocused window set it to 0.
-        # A background run leaves the focus and the mouse to the person at the machine: the game's window opens behind the others and
-        # stays there until it is clicked. cursor.check_run fails a run that did otherwise.
+        # A background run leaves the focus and the mouse to the person at the machine: the game's window opens behind the others
+        # (cursor.check_run). CS_UPSCALE_UNFOCUSED keeps frame generation and HDR's composite, which stop without the foreground.
         if background:
             contract["env"].setdefault("CS_UPSCALE_UNFOCUSED", "1")
             contract["env"].setdefault("CS_WINDOW_BACKGROUND", "1")
-        # Lab runs check GPU memory use: ORG's ledger checks every use (level 2) and the run's result counts its findings. It is off
-        # by default, so timing runs do not pay for it, and only builds with CS_GPU_LEDGER have it. A config sets either; ORG_GPU_LEDGER_STRICT_CREATE=1 makes a resource
-        # created over bytes still in flight end the run.
+        # ORG's ledger checks every GPU memory use, and the run's result counts its findings. Timing runs do not pay for it.
         if not harness["timing"]:
             contract["env"].setdefault("ORG_GPU_LEDGER", "2")
         manifest = load_manifest(paths, stage)
@@ -639,9 +632,8 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
         for recorder in watch.recorders:
             recorder.finish()
         if launched:
-            # What a run compiled is kept however it ended, also when the harness stopped it in the middle of compiling: the cache
-            # files survive a stopped game (see lab.py). A stopped game reports its exit code while it is still torn down with its
-            # files open, so wait until it is gone. If it isn't, or the copy fails, the slot's next run puts the cache back.
+            # What a run compiled is kept however it ended (see lab.py), once its game is gone: one being torn down still has its
+            # files open. If it isn't gone, or the copy fails, the slot's next run puts the cache back.
             private = harness["shader_cache"] == "private"
             ending = procs.pids_of(slot.exe)
             if not private and ending and not procs.wait_gone(ending, 60):

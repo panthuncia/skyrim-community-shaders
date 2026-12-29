@@ -81,7 +81,7 @@ class Slot:
 
     @property
     def cache(self):
-        """The cache folder of the build the slot holds a cache for (cache_folder): a run's put-back needs it after the stage changed."""
+        """The cache folder of the build the slot holds a cache for: a run's put-back needs it after the stage changed."""
         return self.data / self.state().get("cache_folder", OLD_CACHE_FOLDER)
 
     def state(self):
@@ -116,9 +116,8 @@ def excluded(rel_lower):
 def scan(root, skip_top=(), exact=False):
     """Every file under root: lower-case relative path -> (relative path, full path, size, mtime in ns). Missing root: empty.
 
-    By default the size and time come from the folder listing, which is fast. Windows updates a file's listing entry only when
-    its last handle closes, so a file still open in another process lists its old size and time. exact reads them from each
-    file instead, which is right however the file was last written."""
+    By default the size and time come from the folder listing, which is fast. Windows updates a listing entry only when the file's
+    last handle closes, so a file another process has open lists old ones. exact reads them from each file instead."""
     out = {}
     root = Path(root)
     if not root.exists():
@@ -188,10 +187,9 @@ def mirror(src_root, dst_root, exclude=excluded, log=print, exact=False, on_chan
     """Makes dst_root hold copies of src_root's files (only changed ones are copied). Returns (copied, deleted). on_change is
     called once before the first change, if there is one.
 
-    A file counts as unchanged when its size and time match. exact reads them from each file (see scan), as the shader cache
-    needs: a pack a game appended to can keep its old listing entry, and comparing listings then left the appended pack
-    behind while the index that points into it was copied. exact also keeps dst_root readable if the copy is stopped halfway:
-    each file appears whole, the store's indexes come after the packs they point into, and old files go last."""
+    A file counts as unchanged when its size and time match. The shader cache needs exact: the listing of a pack a game appended to
+    can be old (see scan), and the pack would stay behind the index that points into it. exact also keeps dst_root readable if the
+    copy is stopped halfway: each file appears whole, the indexes come after their packs, and old files go last."""
     wanted = {k: v for k, v in scan(src_root, exact=exact).items() if not exclude(k)}
     have = scan(dst_root, exact=exact)
     old = [path for key, (_, path, _, _) in have.items() if key not in wanted]
@@ -288,8 +286,7 @@ class Lab:
                     continue
                 mode = "copy" if copied(key, kind) or not linkable else "link"
                 entries[key] = Entry(rel, path, size, mtime, mode)
-        # A run without Community Shaders still loads the AIO's TerrainHelper.esp: the profile's plugins.txt enables it and the
-        # lab saves depend on it, so without it the save never loads. Its plugin is data only; no CS code comes with it.
+        # The lab saves depend on the AIO's TerrainHelper.esp, so a run without Community Shaders needs it too. It is data only.
         if stage_mod and plugins_only:
             for plugin in plugins_of(self.paths.mods / stage_mod):
                 path = self.paths.mods / stage_mod / plugin
@@ -540,8 +537,8 @@ def empty_folder(folder, wait_s=30):
 
 
 def write_home(paths, slot, contract, prefs, plugins_off, set_ini_values, log=print, plugins_on=(), autoload_save="", game_ini=None):
-    """The slot's Documents and local AppData for one run: INIs (kept running unfocused), the one save it loads, plugins.txt and
-    the test file. The SKSE folder starts empty, so the run's logs are its own.
+    """The slot's Documents and local AppData for one run: INIs, the one save it loads, plugins.txt and the test file. The SKSE
+    folder starts empty, so the run's logs are its own.
 
     plugins.txt is the profile's without plugins_off, then plugins_on (already in load order) enabled after the profile's own."""
     for folder in (slot.skse, slot.saves):
@@ -599,29 +596,20 @@ def write_home(paths, slot, contract, prefs, plugins_off, set_ini_values, log=pr
     return save.stem if save else "(none)"
 
 
-# The shader cache. The store keeps one writer per folder (a named mutex from the folder's path), and every game rewrites its
-# pipeline cache whole, so two games never share a folder. Each slot has its own copy. Each stage has its own shared cache:
-# stages built from different sources compile different shaders, and one shared cache made their runs replace each other's
-# work. A stage's shared cache is the newest a run on that stage finished with: a run starts from it and puts its copy back when
-# no other run on the stage did so meanwhile. A new stage's cache starts as a copy of the stage cache a run put back last (stages
-# are mostly built from the newest sources, so it holds the newest shaders), else the first shared cache (ShaderCache), else
-# MO2's; only the new stage's own changes compile.
+# The shader cache. Every game rewrites its pipeline cache whole and the store takes one writer per folder, so each slot has its own
+# copy. Each stage has its own shared cache, since builds of different sources compile different shaders. A run starts from the
+# stage's shared cache and puts its copy back, however it ended, unless another run on the stage did so meanwhile.
 #
-# A run's copy is put back however the run ended, once its game is gone. A game stopped at any moment leaves a cache the next one
-# can read: the store appends shaders to packs, where each record has a hash and a start drops a torn last one; it saves its
-# index over the older of two copies, each with a hash; and the other caches are written to a .tmp file and renamed.
+# A game stopped at any moment leaves a cache the next one can read: the store drops a torn last record of a pack, keeps two
+# copies of its index, each with a hash, and writes the other caches to a .tmp file it renames.
 #
 # <stage>.json holds the generation and the run that put it there. slot.json's cache_pending names the run whose copy is still to
-# be put back. A run leaves it when its cs-test was killed too, and the slot's next run then puts that copy back first.
+# be put back. When its cs-test was killed too, the slot's next run puts that copy back first.
 #
-# Direct3D 12 runs have a cache of their own (<stage>@d3d12): a short Vulkan run would otherwise always put its cache back while a long
-# Direct3D 12 run on the same stage compiles, and that run's shaders would be thrown away each time.
-#
-# Both functions return what they decided and why, for the run folder's cache.json.
+# Direct3D 12 runs have a cache of their own (<stage>@d3d12). Else short Vulkan runs would put theirs back while a long Direct3D 12
+# run compiles, and that run's shaders would be thrown away each time.
 
-CACHE_RECORD = "cache.json"
-
-
+CACHE_RECORD = "cache.json"  # in the run folder: what prepare_cache and merge_cache decided, and why
 D3D12_CACHE = "@d3d12"  # after the stage in the name of its Direct3D 12 cache
 
 

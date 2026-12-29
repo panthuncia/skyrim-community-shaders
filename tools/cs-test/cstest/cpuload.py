@@ -1,8 +1,7 @@
 """The machine's CPU load while a run is in the world.
 
-Other processes that keep every CPU busy (a parallel build, another game compiling shaders) starve the game: its update rate falls
-to 2-4 a second in every mode. The run keeps rendering, so it shows as a collapse of
-the game updates. The harness counts those seconds and names the busy tools, so a slow run says why.
+Other processes that keep every CPU busy (a parallel build, another game compiling shaders) starve the game's updates while the run
+keeps rendering. The harness counts those seconds and names the busy tools, so a slow run says why.
 """
 
 import collections
