@@ -169,63 +169,38 @@ namespace DCLF::Features::Shadows::Native
 				}
 			}
 
-			void ProjectSphere(const RE::NiCamera& a_camera, const float (&a_sphere)[4], float (&a_min)[3], float (&a_max)[3], float a_epsilon)
+			void ProjectSphere(const RE::NiCamera& a_camera, const RE::NiPoint3& a_centre, float a_radius, float (&a_min)[3], float (&a_max)[3], float a_epsilon)
 			{
 				const auto& data = CameraData(a_camera);
 				const auto& f = data.viewFrustum;
 				const auto& r = a_camera.world.rotate.entry;
 				const auto& eye = a_camera.world.translate;
 				const auto& m = const_cast<RE::NiCamera&>(a_camera).GetRuntimeData().worldToCam;
-				const float px = a_sphere[0], py = a_sphere[1], pz = a_sphere[2], radius = a_sphere[3];
 				// The distance past the near plane over the depth range.
 				const float inverseRange = 1.0f / (f.fFar - f.fNear);
-				const float depth = (((py - eye.y) * r[1][0] + (px - eye.x) * r[0][0]) + (pz - eye.z) * r[2][0]) - f.fNear;
+				const RE::NiPoint3 offset = a_centre - eye;
+				const float depth = ((offset.y * r[1][0] + offset.x * r[0][0]) + offset.z * r[2][0]) - f.fNear;
 				if (!f.bOrtho) {
-					a_min[2] = (depth - radius) * inverseRange;
-					a_max[2] = (depth + radius) * inverseRange;
+					a_min[2] = (depth - a_radius) * inverseRange;
+					a_max[2] = (depth + a_radius) * inverseRange;
 				} else {
 					a_min[2] = 0.0f;
 					a_max[2] = 0.0f;
 				}
 				// x from the points a radius along the right axis (column 2), y along the up axis (column 1). A point behind the epsilon gives the whole
 				// range.
-				const auto w = [&](float a_x, float a_y, float a_z) { return ((a_y * m[3][1] + a_x * m[3][0]) + a_z * m[3][2]) + m[3][3]; };
-				const auto row = [&](std::uint32_t a_row, float a_x, float a_y, float a_z) {
-					return ((a_y * m[a_row][1] + a_x * m[a_row][0]) + a_z * m[a_row][2]) + m[a_row][3];
+				const auto project = [&](std::uint32_t a_row, std::uint32_t a_column, float a_reach, float& a_out) {
+					const float x = a_centre.x + a_reach * r[0][a_column];
+					const float y = a_centre.y + a_reach * r[1][a_column];
+					const float z = a_centre.z + a_reach * r[2][a_column];
+					const auto row = [&](std::uint32_t a_index) { return ((y * m[a_index][1] + x * m[a_index][0]) + z * m[a_index][2]) + m[a_index][3]; };
+					const float w = row(3);
+					if (w <= a_epsilon)
+						return false;
+					a_out = row(a_row) / w;
+					return true;
 				};
-				bool projected = false;
-				do {
-					const float rx = radius * r[0][2], ry = radius * r[1][2], rz = radius * r[2][2];
-					float ax = px - rx, ay = py - ry, az = pz - rz;
-					float wa = w(ax, ay, az);
-					if (wa <= a_epsilon)
-						break;
-					a_min[0] = row(0, ax, ay, az) / wa;
-					ax = px + rx;
-					ay = py + ry;
-					az = pz + rz;
-					wa = w(ax, ay, az);
-					if (wa <= a_epsilon)
-						break;
-					a_max[0] = row(0, ax, ay, az) / wa;
-					const float ux = radius * r[0][1], uy = radius * r[1][1], uz = radius * r[2][1];
-					ax = px - ux;
-					ay = py - uy;
-					az = pz - uz;
-					wa = w(ax, ay, az);
-					if (wa <= a_epsilon)
-						break;
-					a_min[1] = row(1, ax, ay, az) / wa;
-					ax = px + ux;
-					ay = py + uy;
-					az = pz + uz;
-					wa = w(ax, ay, az);
-					if (wa <= a_epsilon)
-						break;
-					a_max[1] = row(1, ax, ay, az) / wa;
-					projected = true;
-				} while (false);
-				if (projected) {
+				if (project(0, 2, -a_radius, a_min[0]) && project(0, 2, a_radius, a_max[0]) && project(1, 1, -a_radius, a_min[1]) && project(1, 1, a_radius, a_max[1])) {
 					ClampAxis(a_min[0], a_max[0], -1.0f);
 					ClampAxis(a_min[1], a_max[1], -1.0f);
 				} else {
@@ -350,12 +325,13 @@ namespace DCLF::Features::Shadows::Native
 		if (!count || data.shadowmapDescriptors.empty() || !data.shadowmapDescriptors[0].camera)
 			return;
 		// The engine does not bound the count by the four descriptors.
-		const std::uint32_t focusCount = count < std::size(data.focusShadowmapDescriptors) ? count : static_cast<std::uint32_t>(std::size(data.focusShadowmapDescriptors));
+		const std::uint32_t focusCount = std::min(count, static_cast<std::uint32_t>(std::size(data.focusShadowmapDescriptors)));
 		for (std::uint32_t i = 0; i < focusCount; ++i) {
 			// View direction (column 0) and up (column 1), read again for each target.
 			const auto& m = data.shadowmapDescriptors[0].camera->local.rotate.entry;
-			const float m00 = m[0][0], m10 = m[1][0], m20 = m[2][0];
-			const float m01 = m[0][1], m11 = m[1][1], m21 = m[2][1];
+			const RE::NiPoint3 view{ m[0][0], m[1][0], m[2][0] };
+			const RE::NiPoint3 up{ m[0][1], m[1][1], m[2][1] };
+			const RE::NiPoint3 right = view.Cross(up);
 			auto& descriptor = data.focusShadowmapDescriptors[i];
 			if (!descriptor.camera)
 				descriptor.camera.reset(EngineCameras::NewCamera());  // the engine sets no context around this one
@@ -364,23 +340,13 @@ namespace DCLF::Features::Shadows::Native
 			if (!camera || !target)
 				continue;
 			const float radius = At<float>(target, kWorldBoundRadius);
-			const float* boundCentre = &At<float>(target, kWorldBoundCentre);
-			camera->local.translate.x = boundCentre[0] - m00 * radius * 1.1f;
-			camera->local.translate.y = boundCentre[1] - m10 * radius * 1.1f;
-			camera->local.translate.z = boundCentre[2] - m20 * radius * 1.1f;
-			const float c0 = m21 * m10 - m11 * m20;
-			const float c1 = m20 * m01 - m00 * m21;
-			const float c2 = m11 * m00 - m01 * m10;
-			auto& r = camera->local.rotate.entry;
-			r[0][0] = m00;
-			r[0][1] = m01;
-			r[0][2] = c0;
-			r[1][0] = m10;
-			r[1][1] = m11;
-			r[1][2] = c1;
-			r[2][0] = m20;
-			r[2][1] = m21;
-			r[2][2] = c2;
+			camera->local.translate = At<RE::NiPoint3>(target, kWorldBoundCentre) - view * radius * 1.1f;
+			for (std::uint32_t row = 0; row < 3; ++row) {
+				auto& r = camera->local.rotate.entry[row];
+				r[0] = view[row];
+				r[1] = up[row];
+				r[2] = right[row];
+			}
 			RE::NiFrustum frustum = CameraData(*camera).viewFrustum;
 			frustum.bOrtho = true;
 			frustum.fNear = radius * 0.1f;
@@ -391,26 +357,19 @@ namespace DCLF::Features::Shadows::Native
 			frustum.fTop = radius;
 			EngineCameras::SetViewFrustum(*camera, frustum);
 			// The port shrinks with the target's distance from the world camera: 50 * 2^t texels, t falling from 4 to 0 over the falloff distance.
-			const auto& targetPosition = target->world.translate;
-			const float dx = targetPosition.x - a_worldCamera.world.translate.x;
-			const float dy = targetPosition.y - a_worldCamera.world.translate.y;
-			const float dz = targetPosition.z - a_worldCamera.world.translate.z;
+			const RE::NiPoint3 offset = target->world.translate - a_worldCamera.world.translate;
 			const float falloff = FocusDistance();
-			float t = (falloff * 4.0f - std::sqrt((dy * dy + dx * dx) + dz * dz)) / falloff;
+			float t = (falloff * 4.0f - std::sqrt((offset.y * offset.y + offset.x * offset.x) + offset.z * offset.z)) / falloff;
 			if (!(t >= 0.0f))
 				t = 0.0f;
 			const float texels = std::pow(2.0f, t) * 50.0f;
 			const std::uint32_t mapSize = FocusMapSize();
-			std::uint32_t size = static_cast<std::uint32_t>(static_cast<std::int64_t>(texels));
-			if (mapSize < size)
-				size = mapSize;
+			const std::uint32_t size = std::min(static_cast<std::uint32_t>(static_cast<std::int64_t>(texels)), mapSize);
 			At<std::uint32_t>(&descriptor, kDescriptorPortLeft) = 0;
 			At<std::uint32_t>(&descriptor, kDescriptorPortRight) = size;
 			At<std::uint32_t>(&descriptor, kDescriptorPortBottom) = 0;
 			At<std::uint32_t>(&descriptor, kDescriptorPortTop) = size;
-			float fraction = texels / static_cast<float>(mapSize);
-			if (fraction > 1.0f)
-				fraction = 1.0f;
+			const float fraction = std::min(texels / static_cast<float>(mapSize), 1.0f);
 			const float port[4] = { 0.0f, fraction, fraction, 0.0f };  // left, right, top, bottom
 			std::memcpy(&At<float>(camera, kCameraPort), port, sizeof(port));
 			UpdateNode(*camera);
@@ -425,16 +384,13 @@ namespace DCLF::Features::Shadows::Native
 			return;
 		const auto& position = niLight->world.translate;
 		const float radius = LightRadius(*niLight);
-		const float dx = position.x - a_worldCamera.world.translate.x;
-		const float dy = position.y - a_worldCamera.world.translate.y;
-		const float dz = position.z - a_worldCamera.world.translate.z;
-		const float distance = std::sqrt((dx * dx + dy * dy) + dz * dz);
+		const RE::NiPoint3 offset = position - a_worldCamera.world.translate;
+		const float distance = std::sqrt((offset.x * offset.x + offset.y * offset.y) + offset.z * offset.z);
 		float boundsMin[3]{}, boundsMax[3]{};
 		if (distance >= radius + CameraData(a_worldCamera).viewFrustum.fNear) {
 			// The sphere moved toward the camera by its radius, so its silhouette projects whole.
 			const float inverse = 1.0f / distance;
-			const float sphere[4] = { position.x - dx * radius * inverse, position.y - dy * radius * inverse, position.z - dz * radius * inverse, radius };
-			ProjectSphere(a_worldCamera, sphere, boundsMin, boundsMax, 1e-5f);
+			ProjectSphere(a_worldCamera, position - offset * radius * inverse, radius, boundsMin, boundsMax, 1e-5f);
 		} else {
 			// Inside the sphere: the whole screen.
 			CameraInsideMask() |= 1u << (a_shadowLightCount & 0x1F);
@@ -462,8 +418,7 @@ namespace DCLF::Features::Shadows::Native
 	{
 		using namespace LocalCamerasImpl;
 		auto& descriptors = a_light.GetRuntimeData().shadowmapDescriptors;
-		const std::uint32_t available = static_cast<std::uint32_t>(descriptors.size());
-		const std::uint32_t count = a_light.shadowMapCount < available ? a_light.shadowMapCount : available;
+		const std::uint32_t count = std::min<std::uint32_t>(a_light.shadowMapCount, descriptors.size());
 		const auto kind = KindOf(a_light);
 		// The paraboloid's back hemisphere shares the front's slice, and the cascades after the first have none from the free mask, so those only
 		// drop their target.

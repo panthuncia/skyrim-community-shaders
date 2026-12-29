@@ -37,20 +37,12 @@ namespace DCLF::Features::Shadows::Native::EngineCameras
 	inline void SetViewFrustum(RE::NiCamera& a_camera, const RE::NiFrustum& a_frustum)
 	{
 		auto& data = a_camera.GetRuntimeData2();
-		float nearPlane = a_frustum.fNear;
-		data.viewFrustum.fNear = nearPlane;
+		data.viewFrustum = a_frustum;
+		float& nearPlane = data.viewFrustum.fNear;
 		const float farLimit = a_frustum.fFar / data.maxFarNearRatio;
-		if (!(nearPlane >= farLimit)) {
-			data.viewFrustum.fNear = farLimit;
+		if (!(nearPlane >= farLimit))
 			nearPlane = farLimit;
-		}
 		if (!(nearPlane >= data.minNearPlaneDist))
-			data.viewFrustum.fNear = data.minNearPlaneDist;
-		data.viewFrustum.fLeft = a_frustum.fLeft;
-		data.viewFrustum.fRight = a_frustum.fRight;
-		data.viewFrustum.fTop = a_frustum.fTop;
-		data.viewFrustum.fBottom = a_frustum.fBottom;
-		data.viewFrustum.fFar = a_frustum.fFar;
-		data.viewFrustum.bOrtho = a_frustum.bOrtho;
+			nearPlane = data.minNearPlaneDist;
 	}
 }
