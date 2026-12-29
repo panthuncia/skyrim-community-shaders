@@ -102,46 +102,20 @@ namespace RenderGraph::Engine::Scaleform
 			case UiOp::EndDisplay:
 				TranslateEndDisplay();
 				break;
-			case UiOp::SetMatrix:
-				std::memcpy(state.matrix, a_stream.At(c), sizeof(state.matrix));
-				break;
-			case UiOp::SetUserMatrix:
-				std::memcpy(state.userMatrix, a_stream.At(c), sizeof(state.userMatrix));
-				break;
-			case UiOp::SetCxform:
-				std::memcpy(state.cxform, a_stream.At(c), sizeof(state.cxform));
-				break;
 			case UiOp::PushBlendMode:
 				TranslatePushBlendMode(static_cast<std::uint32_t>(c.Get<UiOp::PushBlendMode>().mode));
 				break;
 			case UiOp::PopBlendMode:
 				TranslatePopBlendMode();
 				break;
-			case UiOp::SetPerspective3D:
-				state.SetPerspective3D(PayloadAs<float[16]>(a_stream, c));
-				break;
-			case UiOp::SetView3D:
-				state.SetView3D(PayloadAs<float[16]>(a_stream, c));
-				break;
-			case UiOp::SetWorld3D:
-				state.world3D = c.size != 0;
-				if (state.world3D)
-					std::memcpy(state.worldMatrix, a_stream.At(c), sizeof(state.worldMatrix));
-				break;
 			case UiOp::SetVertexData:
-				{
-					const auto array = c.Get<UiOp::SetVertexData>();
-					state.SetVertexData(array.present ? a_stream.At(c) : nullptr, array.count, array.format);
-					a_replay.vertexAt = array.present ? std::optional<std::size_t>(c.payload) : std::nullopt;
-					break;
-				}
+				state.Apply(a_stream, c);
+				a_replay.vertexAt = c.Get<UiOp::SetVertexData>().present ? std::optional<std::size_t>(c.payload) : std::nullopt;
+				break;
 			case UiOp::SetIndexData:
-				{
-					const auto array = c.Get<UiOp::SetIndexData>();
-					state.SetIndexData(array.present ? a_stream.At(c) : nullptr, array.count, array.format);
-					a_replay.indexAt = array.present ? std::optional<std::size_t>(c.payload) : std::nullopt;
-					break;
-				}
+				state.Apply(a_stream, c);
+				a_replay.indexAt = c.Get<UiOp::SetIndexData>().present ? std::optional<std::size_t>(c.payload) : std::nullopt;
+				break;
 			case UiOp::DrawIndexedTriList:
 				if (Capturing()) {
 					const auto draw = c.Get<UiOp::DrawIndexedTriList>();
@@ -154,28 +128,6 @@ namespace RenderGraph::Engine::Scaleform
 					TranslateDrawLineStrip(state, draw.base, draw.lines);
 				}
 				break;
-			case UiOp::LineStyleDisable:
-				state.LineStyleDisable();
-				break;
-			case UiOp::LineStyleColor:
-				state.LineStyleColor(c.Get<UiOp::LineStyleColor>().colour);
-				break;
-			case UiOp::FillStyleDisable:
-				state.FillStyleDisable();
-				break;
-			case UiOp::FillStyleColor:
-				state.FillStyleColor(c.Get<UiOp::FillStyleColor>().colour);
-				break;
-			case UiOp::FillStyleBitmap:
-				state.FillStyleBitmap(PayloadAs<FillTexture>(a_stream, c));
-				break;
-			case UiOp::FillStyleGouraud:
-				{
-					const auto* textures = &PayloadAs<FillTexture>(a_stream, c);
-					const auto gouraud = c.Get<UiOp::FillStyleGouraud>();
-					state.FillStyleGouraud(gouraud.type, gouraud.texture0 ? &textures[0] : nullptr, gouraud.texture1 ? &textures[1] : nullptr, gouraud.texture2);
-					break;
-				}
 			case UiOp::DrawBitmaps:
 				if (Capturing()) {
 					const auto count = c.Get<UiOp::DrawBitmaps>().count;
@@ -231,6 +183,9 @@ namespace RenderGraph::Engine::Scaleform
 				break;
 			case UiOp::ForeignLayer:
 				QueueForeignLayer(Tripwire::ForeignDraws::UiLayerView(c.Get<UiOp::ForeignLayer>().layer));
+				break;
+			default:
+				state.Apply(a_stream, c);
 				break;
 			}
 		}

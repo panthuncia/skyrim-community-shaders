@@ -79,6 +79,8 @@ namespace RenderGraph::Engine::Scaleform
 		const UiStream* stream = nullptr;
 		const std::unordered_map<const RE::GTexture*, std::uint32_t>* textures = nullptr;
 
+		/** @brief Applies a_list's setter command. Other commands change nothing here. */
+		void Apply(const UiCommandList& a_list, const UiCommand& a_command);
 		void SetVertexData(const void* a_data, std::int32_t a_count, std::int32_t a_format);
 		void SetIndexData(const void* a_data, std::int32_t a_count, std::int32_t a_format);
 		void SetPerspective3D(const float (&a_matrix)[16]);

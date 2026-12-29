@@ -190,6 +190,69 @@ namespace RenderGraph::Engine::Scaleform
 		fill.mode = 3;
 	}
 
+	void RendererState::Apply(const UiCommandList& a_list, const UiCommand& a_command)
+	{
+		const std::byte* bytes = a_list.At(a_command);
+		switch (a_command.op) {
+		case UiOp::SetMatrix:
+			std::memcpy(matrix, bytes, sizeof(matrix));
+			break;
+		case UiOp::SetUserMatrix:
+			std::memcpy(userMatrix, bytes, sizeof(userMatrix));
+			break;
+		case UiOp::SetCxform:
+			std::memcpy(cxform, bytes, sizeof(cxform));
+			break;
+		case UiOp::SetPerspective3D:
+			SetPerspective3D(*reinterpret_cast<const float (*)[16]>(bytes));
+			break;
+		case UiOp::SetView3D:
+			SetView3D(*reinterpret_cast<const float (*)[16]>(bytes));
+			break;
+		case UiOp::SetWorld3D:
+			world3D = a_command.size != 0;
+			if (world3D)
+				std::memcpy(worldMatrix, bytes, sizeof(worldMatrix));
+			break;
+		case UiOp::SetVertexData:
+			{
+				const auto array = a_command.Get<UiOp::SetVertexData>();
+				SetVertexData(array.present ? bytes : nullptr, array.count, array.format);
+				break;
+			}
+		case UiOp::SetIndexData:
+			{
+				const auto array = a_command.Get<UiOp::SetIndexData>();
+				SetIndexData(array.present ? bytes : nullptr, array.count, array.format);
+				break;
+			}
+		case UiOp::LineStyleDisable:
+			LineStyleDisable();
+			break;
+		case UiOp::LineStyleColor:
+			LineStyleColor(a_command.Get<UiOp::LineStyleColor>().colour);
+			break;
+		case UiOp::FillStyleDisable:
+			FillStyleDisable();
+			break;
+		case UiOp::FillStyleColor:
+			FillStyleColor(a_command.Get<UiOp::FillStyleColor>().colour);
+			break;
+		case UiOp::FillStyleBitmap:
+			FillStyleBitmap(*reinterpret_cast<const Layout::FillTexture*>(bytes));
+			break;
+		case UiOp::FillStyleGouraud:
+			{
+				const auto* fills = reinterpret_cast<const Layout::FillTexture*>(bytes);
+				const auto gouraud = a_command.Get<UiOp::FillStyleGouraud>();
+				FillStyleGouraud(gouraud.type, gouraud.texture0 ? &fills[0] : nullptr, gouraud.texture1 ? &fills[1] : nullptr, gouraud.texture2);
+				break;
+			}
+		default:
+			break;
+		}
+	}
+
 	TextureInfo ReadTextureInfo(const RE::GTexture* a_texture)
 	{
 		TextureInfo info;
@@ -229,7 +292,6 @@ namespace RenderGraph::Engine::Scaleform
 		StreamHeader end = header;
 		auto& state = end.state;
 		bool inDisplay = false;
-		const auto floats = [&](const UiCommand& a_command) { return reinterpret_cast<const float*>(At(a_command)); };
 		for (const auto& c : commands) {
 			switch (c.op) {
 			case UiOp::BeginDisplay:
@@ -251,44 +313,12 @@ namespace RenderGraph::Engine::Scaleform
 			case UiOp::EndDisplay:
 				inDisplay = false;
 				break;
-			case UiOp::SetMatrix:
-				std::memcpy(state.matrix, floats(c), sizeof(state.matrix));
-				break;
-			case UiOp::SetUserMatrix:
-				std::memcpy(state.userMatrix, floats(c), sizeof(state.userMatrix));
-				break;
-			case UiOp::SetCxform:
-				std::memcpy(state.cxform, floats(c), sizeof(state.cxform));
-				break;
 			case UiOp::PushBlendMode:
 				BlendStackPush(end.blendMode, end.blendStack, static_cast<std::uint32_t>(c.Get<UiOp::PushBlendMode>().mode));
 				break;
 			case UiOp::PopBlendMode:
 				BlendStackPop(end.blendMode, end.blendStack);
 				break;
-			case UiOp::SetPerspective3D:
-				state.SetPerspective3D(*reinterpret_cast<const float (*)[16]>(At(c)));
-				break;
-			case UiOp::SetView3D:
-				state.SetView3D(*reinterpret_cast<const float (*)[16]>(At(c)));
-				break;
-			case UiOp::SetWorld3D:
-				state.world3D = c.size != 0;
-				if (state.world3D)
-					std::memcpy(state.worldMatrix, At(c), sizeof(state.worldMatrix));
-				break;
-			case UiOp::SetVertexData:
-				{
-					const auto array = c.Get<UiOp::SetVertexData>();
-					state.SetVertexData(nullptr, array.count, array.format);
-					break;
-				}
-			case UiOp::SetIndexData:
-				{
-					const auto array = c.Get<UiOp::SetIndexData>();
-					state.SetIndexData(nullptr, array.count, array.format);
-					break;
-				}
 			case UiOp::DrawIndexedTriList:
 			case UiOp::DrawLineStrip:
 			case UiOp::DrawBitmaps:
@@ -298,29 +328,8 @@ namespace RenderGraph::Engine::Scaleform
 				if (inDisplay && state.world3D)
 					RefreshViewPerspective(state);
 				break;
-			case UiOp::LineStyleDisable:
-				state.LineStyleDisable();
-				break;
-			case UiOp::LineStyleColor:
-				state.LineStyleColor(c.Get<UiOp::LineStyleColor>().colour);
-				break;
-			case UiOp::FillStyleDisable:
-				state.FillStyleDisable();
-				break;
-			case UiOp::FillStyleColor:
-				state.FillStyleColor(c.Get<UiOp::FillStyleColor>().colour);
-				break;
-			case UiOp::FillStyleBitmap:
-				state.FillStyleBitmap(*reinterpret_cast<const Layout::FillTexture*>(At(c)));
-				break;
-			case UiOp::FillStyleGouraud:
-				{
-					const auto* fills = reinterpret_cast<const Layout::FillTexture*>(At(c));
-					const auto gouraud = c.Get<UiOp::FillStyleGouraud>();
-					state.FillStyleGouraud(gouraud.type, gouraud.texture0 ? &fills[0] : nullptr, gouraud.texture1 ? &fills[1] : nullptr, gouraud.texture2);
-					break;
-				}
 			default:
+				state.Apply(*this, c);
 				break;
 			}
 		}
