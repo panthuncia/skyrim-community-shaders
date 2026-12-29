@@ -54,6 +54,7 @@ struct PhysicalSky final : public Feature
 	void FormsReloaded() override;
 	void RestoreDefaultSettings() override;
 	void LoadSettings(json& o_json) override;
+	void LoadChangedSettings(json& a_document, std::span<const std::string_view> a_changed) override;
 	void SaveSettings(json& o_json) override;
 	json GetSettingMapEntrySchemas() const override;
 
@@ -585,6 +586,8 @@ struct PhysicalSky final : public Feature
 	float2 CloudVolumeRangeKm() const;
 	void SetCloudAltitudes();
 	void RenderVolumetricClouds();
+	/** @brief Brings loaded settings into the ranges the shaders need. */
+	void SanitizeSettings();
 	/// Rebuilds the low-cloud slab preview used by DrawCloudLayerProfile().
 	void RenderCloudCrossSection();
 };

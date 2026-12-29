@@ -1162,6 +1162,7 @@ private:
 	RE::FormID lastResolvedWorldspaceId = 0;
 	RE::FormID lastResolvedRegionId = 0;
 	float lastResolvedHour = -1.0f;
+	std::array<float, kPeriodCount> lastResolvedTimeOfDayFactors{};
 	RE::FormID lastResolvedCurrentWeatherId = 0;
 	RE::FormID lastResolvedPreviousWeatherId = 0;
 	float lastResolvedWeatherLerp = -1.0f;
