@@ -120,8 +120,8 @@ namespace PostChain
 					psfVersions[i] = adopted.Version(persistent.psfSpectrum[i]);
 
 				const uint fftSize = regions.fftSize;
-				const bool remakeAperture = !persistent.madeValid || PhysicalGlare::ApertureStale(persistent.made, effective, fftSize);
-				const bool remakePsf = remakeAperture || PhysicalGlare::PSFStale(persistent.made, effective, fftSize, useAP1);
+				const bool remakeAperture = !persistent.madeValid || PhysicalGlare::NeedsApertureRegeneration(persistent.made, effective, fftSize);
+				const bool remakePsf = remakeAperture || PhysicalGlare::NeedsPSFRegeneration(persistent.made, effective, fftSize, useAP1);
 				if (remakePsf)
 					pending = PhysicalGlare::CapturePSFParams(effective, fftSize, useAP1);
 

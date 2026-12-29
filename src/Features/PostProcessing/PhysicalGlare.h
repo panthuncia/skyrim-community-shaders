@@ -241,15 +241,15 @@ struct PhysicalGlare : public PostProcessFeature
 	 */
 	[[nodiscard]] GlareCB BuildConstants(const Settings& a_effective, float a_deltaTime, uint a_resolution, float a_width, float a_height) const;
 
-	/** @brief What a PSF was generated from: a_effective at a_resolution, with a_useAP1 the working gamut. */
-	[[nodiscard]] static PSFParams CapturePSFParams(const Settings& a_effective, uint a_resolution, bool a_useAP1);
+	/** @brief What a PSF was generated from: a_effective at an FFT size, with a_useAP1 the working gamut. */
+	[[nodiscard]] static PSFParams CapturePSFParams(const Settings& a_effective, uint currentFFTResolution, bool a_useAP1);
 
 	/**
-	 * @brief Whether a PSF generated from a_cached differs from one for a_effective. Always true while an animated tear film
+	 * @brief Whether a PSF generated from cachedPSFParams differs from one for a_effective. Always true while an animated tear film
 	 * is on (pupil mode), which changes the PSF every frame.
 	 */
-	[[nodiscard]] static bool PSFStale(const PSFParams& a_cached, const Settings& a_effective, uint a_resolution, bool a_useAP1);
+	[[nodiscard]] static bool NeedsPSFRegeneration(const PSFParams& cachedPSFParams, const Settings& a_effective, uint currentFFTResolution, bool a_useAP1);
 
-	/** @brief Whether the static aperture response generated from a_cached differs from one for a_effective. */
-	[[nodiscard]] static bool ApertureStale(const PSFParams& a_cached, const Settings& a_effective, uint a_resolution);
+	/** @brief Whether the static aperture response generated from cachedPSFParams differs from one for a_effective. */
+	[[nodiscard]] static bool NeedsApertureRegeneration(const PSFParams& cachedPSFParams, const Settings& a_effective, uint currentFFTResolution);
 };

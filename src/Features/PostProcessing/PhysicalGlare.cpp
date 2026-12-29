@@ -388,86 +388,86 @@ uint PhysicalGlare::NormaliseFFTResolution(int a_resolution)
 	return std::bit_ceil(clamped);
 }
 
-bool PhysicalGlare::PSFStale(const PSFParams& a_cached, const Settings& a_effective, uint a_resolution, bool a_useAP1)
+bool PhysicalGlare::NeedsPSFRegeneration(const PSFParams& cachedPSFParams, const Settings& a_effective, uint currentFFTResolution, bool a_useAP1)
 {
 	const bool pupilMode = a_effective.ApertureMode == 1;
 	const bool lensMode = !pupilMode;
 
-	return a_cached.ApertureMode != a_effective.ApertureMode ||
-	       (lensMode && a_cached.ApertureBlades != a_effective.ApertureBlades) ||
-	       (lensMode && a_cached.ApertureRotation != a_effective.ApertureRotation) ||
-	       (pupilMode && a_cached.ScatterStrength != a_effective.ScatterStrength) ||
-	       a_cached.FFTResolution != static_cast<int>(a_resolution) ||
-	       (pupilMode && a_cached.EnableEyelashes != a_effective.EnableEyelashes) ||
-	       (pupilMode && a_effective.EnableEyelashes && a_cached.EyelashCount != a_effective.EyelashCount) ||
-	       (pupilMode && a_effective.EnableEyelashes && a_cached.EyelashLength != a_effective.EyelashLength) ||
-	       (pupilMode && a_effective.EnableEyelashes && a_cached.EyelashCurvature != a_effective.EyelashCurvature) ||
-	       a_cached.FresnelExponent != a_effective.FresnelExponent ||
-	       a_cached.ChromaticSpread != a_effective.ChromaticSpread ||
-	       a_cached.FStop != a_effective.FStop ||
-	       a_cached.PSFSharpness != a_effective.PSFSharpness ||
-	       a_cached.PSFNoiseFloor != a_effective.PSFNoiseFloor ||
-	       (pupilMode && a_cached.ParticleCount != a_effective.ParticleCount) ||
-	       (pupilMode && a_cached.ParticleSize != a_effective.ParticleSize) ||
-	       (pupilMode && a_cached.GratingCount != a_effective.GratingCount) ||
-	       (pupilMode && a_cached.GratingStrength != a_effective.GratingStrength) ||
-	       (pupilMode && a_cached.TearFilmStrength != a_effective.TearFilmStrength) ||
-	       (pupilMode && a_effective.TearFilmStrength > 0.f && a_cached.TearFilmSpeed != a_effective.TearFilmSpeed) ||
-	       (pupilMode && a_effective.TearFilmStrength > 0.f && a_cached.TearFilmComplexity != a_effective.TearFilmComplexity) ||
-	       (pupilMode && a_cached.SutureBranches != a_effective.SutureBranches) ||
-	       (pupilMode && a_effective.SutureBranches > 0 && a_cached.SutureStrength != a_effective.SutureStrength) ||
-	       (pupilMode && a_effective.SutureBranches > 0 && a_cached.SutureWidth != a_effective.SutureWidth) ||
-	       (pupilMode && a_cached.StarburstCount != a_effective.StarburstCount) ||
-	       (pupilMode && a_effective.StarburstCount > 0 && a_cached.StarburstStrength != a_effective.StarburstStrength) ||
-	       (pupilMode && a_effective.StarburstCount > 0 && a_cached.StarburstIrregularity != a_effective.StarburstIrregularity) ||
-	       (lensMode && a_cached.DustCount != a_effective.DustCount) ||
-	       (lensMode && a_effective.DustCount > 0 && a_cached.DustSize != a_effective.DustSize) ||
-	       (lensMode && a_cached.BladeRoughnessAmp != a_effective.BladeRoughnessAmp) ||
-	       (lensMode && a_effective.BladeRoughnessAmp > 0.f && a_cached.BladeRoughnessFreq != a_effective.BladeRoughnessFreq) ||
-	       (lensMode && a_cached.ScratchCount != a_effective.ScratchCount) ||
-	       (lensMode && a_effective.ScratchCount > 0 && a_cached.ScratchOpacity != a_effective.ScratchOpacity) ||
-	       (lensMode && a_effective.ScratchCount > 0 && a_cached.ScratchLength != a_effective.ScratchLength) ||
-	       (lensMode && a_effective.ScratchCount > 0 && a_cached.ScratchWidth != a_effective.ScratchWidth) ||
-	       a_cached.SphericalAberration != a_effective.SphericalAberration ||
-	       a_cached.KernelScale != a_effective.KernelScale ||
-	       a_cached.UseAP1 != a_useAP1 ||
+	return cachedPSFParams.ApertureMode != a_effective.ApertureMode ||
+	       (lensMode && cachedPSFParams.ApertureBlades != a_effective.ApertureBlades) ||
+	       (lensMode && cachedPSFParams.ApertureRotation != a_effective.ApertureRotation) ||
+	       (pupilMode && cachedPSFParams.ScatterStrength != a_effective.ScatterStrength) ||
+	       cachedPSFParams.FFTResolution != static_cast<int>(currentFFTResolution) ||
+	       (pupilMode && cachedPSFParams.EnableEyelashes != a_effective.EnableEyelashes) ||
+	       (pupilMode && a_effective.EnableEyelashes && cachedPSFParams.EyelashCount != a_effective.EyelashCount) ||
+	       (pupilMode && a_effective.EnableEyelashes && cachedPSFParams.EyelashLength != a_effective.EyelashLength) ||
+	       (pupilMode && a_effective.EnableEyelashes && cachedPSFParams.EyelashCurvature != a_effective.EyelashCurvature) ||
+	       cachedPSFParams.FresnelExponent != a_effective.FresnelExponent ||
+	       cachedPSFParams.ChromaticSpread != a_effective.ChromaticSpread ||
+	       cachedPSFParams.FStop != a_effective.FStop ||
+	       cachedPSFParams.PSFSharpness != a_effective.PSFSharpness ||
+	       cachedPSFParams.PSFNoiseFloor != a_effective.PSFNoiseFloor ||
+	       (pupilMode && cachedPSFParams.ParticleCount != a_effective.ParticleCount) ||
+	       (pupilMode && cachedPSFParams.ParticleSize != a_effective.ParticleSize) ||
+	       (pupilMode && cachedPSFParams.GratingCount != a_effective.GratingCount) ||
+	       (pupilMode && cachedPSFParams.GratingStrength != a_effective.GratingStrength) ||
+	       (pupilMode && cachedPSFParams.TearFilmStrength != a_effective.TearFilmStrength) ||
+	       (pupilMode && a_effective.TearFilmStrength > 0.f && cachedPSFParams.TearFilmSpeed != a_effective.TearFilmSpeed) ||
+	       (pupilMode && a_effective.TearFilmStrength > 0.f && cachedPSFParams.TearFilmComplexity != a_effective.TearFilmComplexity) ||
+	       (pupilMode && cachedPSFParams.SutureBranches != a_effective.SutureBranches) ||
+	       (pupilMode && a_effective.SutureBranches > 0 && cachedPSFParams.SutureStrength != a_effective.SutureStrength) ||
+	       (pupilMode && a_effective.SutureBranches > 0 && cachedPSFParams.SutureWidth != a_effective.SutureWidth) ||
+	       (pupilMode && cachedPSFParams.StarburstCount != a_effective.StarburstCount) ||
+	       (pupilMode && a_effective.StarburstCount > 0 && cachedPSFParams.StarburstStrength != a_effective.StarburstStrength) ||
+	       (pupilMode && a_effective.StarburstCount > 0 && cachedPSFParams.StarburstIrregularity != a_effective.StarburstIrregularity) ||
+	       (lensMode && cachedPSFParams.DustCount != a_effective.DustCount) ||
+	       (lensMode && a_effective.DustCount > 0 && cachedPSFParams.DustSize != a_effective.DustSize) ||
+	       (lensMode && cachedPSFParams.BladeRoughnessAmp != a_effective.BladeRoughnessAmp) ||
+	       (lensMode && a_effective.BladeRoughnessAmp > 0.f && cachedPSFParams.BladeRoughnessFreq != a_effective.BladeRoughnessFreq) ||
+	       (lensMode && cachedPSFParams.ScratchCount != a_effective.ScratchCount) ||
+	       (lensMode && a_effective.ScratchCount > 0 && cachedPSFParams.ScratchOpacity != a_effective.ScratchOpacity) ||
+	       (lensMode && a_effective.ScratchCount > 0 && cachedPSFParams.ScratchLength != a_effective.ScratchLength) ||
+	       (lensMode && a_effective.ScratchCount > 0 && cachedPSFParams.ScratchWidth != a_effective.ScratchWidth) ||
+	       cachedPSFParams.SphericalAberration != a_effective.SphericalAberration ||
+	       cachedPSFParams.KernelScale != a_effective.KernelScale ||
+	       cachedPSFParams.UseAP1 != a_useAP1 ||
 	       (pupilMode && a_effective.TearFilmStrength > 0.f);  // animated tear film changes the PSF every frame
 }
 
-bool PhysicalGlare::ApertureStale(const PSFParams& a_cached, const Settings& a_effective, uint a_resolution)
+bool PhysicalGlare::NeedsApertureRegeneration(const PSFParams& cachedPSFParams, const Settings& a_effective, uint currentFFTResolution)
 {
 	const bool pupilMode = a_effective.ApertureMode == 1;
 	const bool lensMode = !pupilMode;
 
-	return a_cached.ApertureMode != a_effective.ApertureMode ||
-	       (lensMode && a_cached.ApertureBlades != a_effective.ApertureBlades) ||
-	       (lensMode && a_cached.ApertureRotation != a_effective.ApertureRotation) ||
-	       (pupilMode && a_cached.ScatterStrength != a_effective.ScatterStrength) ||
-	       a_cached.FFTResolution != static_cast<int>(a_resolution) ||
-	       a_cached.FresnelExponent != a_effective.FresnelExponent ||
-	       a_cached.FStop != a_effective.FStop ||
-	       (pupilMode && a_cached.EnableEyelashes != a_effective.EnableEyelashes) ||
-	       (pupilMode && a_effective.EnableEyelashes && a_cached.EyelashCount != a_effective.EyelashCount) ||
-	       (pupilMode && a_effective.EnableEyelashes && a_cached.EyelashLength != a_effective.EyelashLength) ||
-	       (pupilMode && a_cached.ParticleCount != a_effective.ParticleCount) ||
-	       (pupilMode && a_cached.ParticleSize != a_effective.ParticleSize) ||
-	       (pupilMode && a_cached.GratingCount != a_effective.GratingCount) ||
-	       (pupilMode && a_cached.GratingStrength != a_effective.GratingStrength) ||
-	       (pupilMode && a_cached.SutureBranches != a_effective.SutureBranches) ||
-	       (pupilMode && a_effective.SutureBranches > 0 && a_cached.SutureStrength != a_effective.SutureStrength) ||
-	       (pupilMode && a_effective.SutureBranches > 0 && a_cached.SutureWidth != a_effective.SutureWidth) ||
-	       (pupilMode && a_cached.StarburstCount != a_effective.StarburstCount) ||
-	       (pupilMode && a_effective.StarburstCount > 0 && a_cached.StarburstStrength != a_effective.StarburstStrength) ||
-	       (pupilMode && a_effective.StarburstCount > 0 && a_cached.StarburstIrregularity != a_effective.StarburstIrregularity) ||
-	       (lensMode && a_cached.DustCount != a_effective.DustCount) ||
-	       (lensMode && a_effective.DustCount > 0 && a_cached.DustSize != a_effective.DustSize) ||
-	       (lensMode && a_cached.BladeRoughnessAmp != a_effective.BladeRoughnessAmp) ||
-	       (lensMode && a_effective.BladeRoughnessAmp > 0.f && a_cached.BladeRoughnessFreq != a_effective.BladeRoughnessFreq) ||
-	       (lensMode && a_cached.ScratchCount != a_effective.ScratchCount) ||
-	       (lensMode && a_effective.ScratchCount > 0 && a_cached.ScratchOpacity != a_effective.ScratchOpacity) ||
-	       (lensMode && a_effective.ScratchCount > 0 && a_cached.ScratchLength != a_effective.ScratchLength) ||
-	       (lensMode && a_effective.ScratchCount > 0 && a_cached.ScratchWidth != a_effective.ScratchWidth) ||
-	       a_cached.SphericalAberration != a_effective.SphericalAberration;
+	return cachedPSFParams.ApertureMode != a_effective.ApertureMode ||
+	       (lensMode && cachedPSFParams.ApertureBlades != a_effective.ApertureBlades) ||
+	       (lensMode && cachedPSFParams.ApertureRotation != a_effective.ApertureRotation) ||
+	       (pupilMode && cachedPSFParams.ScatterStrength != a_effective.ScatterStrength) ||
+	       cachedPSFParams.FFTResolution != static_cast<int>(currentFFTResolution) ||
+	       cachedPSFParams.FresnelExponent != a_effective.FresnelExponent ||
+	       cachedPSFParams.FStop != a_effective.FStop ||
+	       (pupilMode && cachedPSFParams.EnableEyelashes != a_effective.EnableEyelashes) ||
+	       (pupilMode && a_effective.EnableEyelashes && cachedPSFParams.EyelashCount != a_effective.EyelashCount) ||
+	       (pupilMode && a_effective.EnableEyelashes && cachedPSFParams.EyelashLength != a_effective.EyelashLength) ||
+	       (pupilMode && cachedPSFParams.ParticleCount != a_effective.ParticleCount) ||
+	       (pupilMode && cachedPSFParams.ParticleSize != a_effective.ParticleSize) ||
+	       (pupilMode && cachedPSFParams.GratingCount != a_effective.GratingCount) ||
+	       (pupilMode && cachedPSFParams.GratingStrength != a_effective.GratingStrength) ||
+	       (pupilMode && cachedPSFParams.SutureBranches != a_effective.SutureBranches) ||
+	       (pupilMode && a_effective.SutureBranches > 0 && cachedPSFParams.SutureStrength != a_effective.SutureStrength) ||
+	       (pupilMode && a_effective.SutureBranches > 0 && cachedPSFParams.SutureWidth != a_effective.SutureWidth) ||
+	       (pupilMode && cachedPSFParams.StarburstCount != a_effective.StarburstCount) ||
+	       (pupilMode && a_effective.StarburstCount > 0 && cachedPSFParams.StarburstStrength != a_effective.StarburstStrength) ||
+	       (pupilMode && a_effective.StarburstCount > 0 && cachedPSFParams.StarburstIrregularity != a_effective.StarburstIrregularity) ||
+	       (lensMode && cachedPSFParams.DustCount != a_effective.DustCount) ||
+	       (lensMode && a_effective.DustCount > 0 && cachedPSFParams.DustSize != a_effective.DustSize) ||
+	       (lensMode && cachedPSFParams.BladeRoughnessAmp != a_effective.BladeRoughnessAmp) ||
+	       (lensMode && a_effective.BladeRoughnessAmp > 0.f && cachedPSFParams.BladeRoughnessFreq != a_effective.BladeRoughnessFreq) ||
+	       (lensMode && cachedPSFParams.ScratchCount != a_effective.ScratchCount) ||
+	       (lensMode && a_effective.ScratchCount > 0 && cachedPSFParams.ScratchOpacity != a_effective.ScratchOpacity) ||
+	       (lensMode && a_effective.ScratchCount > 0 && cachedPSFParams.ScratchLength != a_effective.ScratchLength) ||
+	       (lensMode && a_effective.ScratchCount > 0 && cachedPSFParams.ScratchWidth != a_effective.ScratchWidth) ||
+	       cachedPSFParams.SphericalAberration != a_effective.SphericalAberration;
 }
 
 PhysicalGlare::GlareCB PhysicalGlare::BuildConstants(const Settings& a_effective, float a_deltaTime, uint a_resolution, float a_width, float a_height) const
@@ -525,46 +525,46 @@ PhysicalGlare::GlareCB PhysicalGlare::BuildConstants(const Settings& a_effective
 	};
 }
 
-PhysicalGlare::PSFParams PhysicalGlare::CapturePSFParams(const Settings& a_effective, uint a_resolution, bool a_useAP1)
+PhysicalGlare::PSFParams PhysicalGlare::CapturePSFParams(const Settings& a_effective, uint currentFFTResolution, bool a_useAP1)
 {
-	return {
-		.ApertureMode = a_effective.ApertureMode,
-		.ApertureBlades = a_effective.ApertureBlades,
-		.ApertureRotation = a_effective.ApertureRotation,
-		.ScatterStrength = a_effective.ScatterStrength,
-		.FFTResolution = static_cast<int>(a_resolution),
-		.FresnelExponent = a_effective.FresnelExponent,
-		.ChromaticSpread = a_effective.ChromaticSpread,
-		.FStop = a_effective.FStop,
-		.PSFSharpness = a_effective.PSFSharpness,
-		.PSFNoiseFloor = a_effective.PSFNoiseFloor,
-		.EnableEyelashes = a_effective.EnableEyelashes,
-		.EyelashCount = a_effective.EyelashCount,
-		.EyelashLength = a_effective.EyelashLength,
-		.EyelashCurvature = a_effective.EyelashCurvature,
-		.ParticleCount = a_effective.ParticleCount,
-		.ParticleSize = a_effective.ParticleSize,
-		.GratingCount = a_effective.GratingCount,
-		.GratingStrength = a_effective.GratingStrength,
-		.TearFilmStrength = a_effective.TearFilmStrength,
-		.TearFilmSpeed = a_effective.TearFilmSpeed,
-		.TearFilmComplexity = a_effective.TearFilmComplexity,
-		.SutureBranches = a_effective.SutureBranches,
-		.SutureStrength = a_effective.SutureStrength,
-		.SutureWidth = a_effective.SutureWidth,
-		.StarburstCount = a_effective.StarburstCount,
-		.StarburstStrength = a_effective.StarburstStrength,
-		.StarburstIrregularity = a_effective.StarburstIrregularity,
-		.DustCount = a_effective.DustCount,
-		.DustSize = a_effective.DustSize,
-		.BladeRoughnessFreq = a_effective.BladeRoughnessFreq,
-		.BladeRoughnessAmp = a_effective.BladeRoughnessAmp,
-		.ScratchCount = a_effective.ScratchCount,
-		.ScratchOpacity = a_effective.ScratchOpacity,
-		.ScratchLength = a_effective.ScratchLength,
-		.ScratchWidth = a_effective.ScratchWidth,
-		.SphericalAberration = a_effective.SphericalAberration,
-		.UseAP1 = a_useAP1,
-		.KernelScale = a_effective.KernelScale,
-	};
+	PSFParams cachedPSFParams;
+	cachedPSFParams.ApertureMode = a_effective.ApertureMode;
+	cachedPSFParams.ApertureBlades = a_effective.ApertureBlades;
+	cachedPSFParams.ApertureRotation = a_effective.ApertureRotation;
+	cachedPSFParams.ScatterStrength = a_effective.ScatterStrength;
+	cachedPSFParams.FFTResolution = static_cast<int>(currentFFTResolution);
+	cachedPSFParams.EnableEyelashes = a_effective.EnableEyelashes;
+	cachedPSFParams.EyelashCount = a_effective.EyelashCount;
+	cachedPSFParams.EyelashLength = a_effective.EyelashLength;
+	cachedPSFParams.EyelashCurvature = a_effective.EyelashCurvature;
+	cachedPSFParams.FresnelExponent = a_effective.FresnelExponent;
+	cachedPSFParams.ChromaticSpread = a_effective.ChromaticSpread;
+	cachedPSFParams.FStop = a_effective.FStop;
+	cachedPSFParams.ParticleCount = a_effective.ParticleCount;
+	cachedPSFParams.ParticleSize = a_effective.ParticleSize;
+	cachedPSFParams.GratingCount = a_effective.GratingCount;
+	cachedPSFParams.GratingStrength = a_effective.GratingStrength;
+	cachedPSFParams.TearFilmStrength = a_effective.TearFilmStrength;
+	cachedPSFParams.TearFilmSpeed = a_effective.TearFilmSpeed;
+	cachedPSFParams.TearFilmComplexity = a_effective.TearFilmComplexity;
+	cachedPSFParams.SutureBranches = a_effective.SutureBranches;
+	cachedPSFParams.SutureStrength = a_effective.SutureStrength;
+	cachedPSFParams.SutureWidth = a_effective.SutureWidth;
+	cachedPSFParams.StarburstCount = a_effective.StarburstCount;
+	cachedPSFParams.StarburstStrength = a_effective.StarburstStrength;
+	cachedPSFParams.StarburstIrregularity = a_effective.StarburstIrregularity;
+	cachedPSFParams.DustCount = a_effective.DustCount;
+	cachedPSFParams.DustSize = a_effective.DustSize;
+	cachedPSFParams.PSFSharpness = a_effective.PSFSharpness;
+	cachedPSFParams.PSFNoiseFloor = a_effective.PSFNoiseFloor;
+	cachedPSFParams.BladeRoughnessAmp = a_effective.BladeRoughnessAmp;
+	cachedPSFParams.BladeRoughnessFreq = a_effective.BladeRoughnessFreq;
+	cachedPSFParams.ScratchCount = a_effective.ScratchCount;
+	cachedPSFParams.ScratchOpacity = a_effective.ScratchOpacity;
+	cachedPSFParams.ScratchLength = a_effective.ScratchLength;
+	cachedPSFParams.ScratchWidth = a_effective.ScratchWidth;
+	cachedPSFParams.SphericalAberration = a_effective.SphericalAberration;
+	cachedPSFParams.KernelScale = a_effective.KernelScale;
+	cachedPSFParams.UseAP1 = a_useAP1;
+	return cachedPSFParams;
 }
