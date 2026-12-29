@@ -130,7 +130,7 @@ namespace DCLF::Features::Water::WaterScene
 					out.hidden = name;
 					out.hiddenDepth = depth;
 				}
-				if (const auto mark = a_context.MarkOf(at); !out.gate && mark && Lod::Gates::IsGateMark(mark)) {
+				if (const auto mark = a_context.MarkOf(at); !out.gate && mark && mark.component.index == Lod::Gates::component.index) {
 					out.gate = mark.token;
 					out.gateIncoming = mark.side == Lod::Gates::kGateIncoming;
 				}
