@@ -59,6 +59,29 @@ namespace SceneRenderer
 			a_values.erase(std::unique(a_values.begin(), a_values.end()), a_values.end());
 		}
 
+		/** @brief Runs a_function on each slot set in a_used but not in a_seen, which becomes a_used. */
+		template <class F>
+		void ForEachAddedBit(std::vector<std::uint64_t>& a_seen, const std::vector<std::uint64_t>& a_used, F&& a_function)
+		{
+			a_seen.resize(a_used.size(), 0);
+			for (std::size_t word = 0; word < a_used.size(); ++word) {
+				for (std::uint64_t added = a_used[word] & ~a_seen[word]; added; added &= added - 1)
+					a_function(static_cast<std::uint32_t>(word * 64 + std::countr_zero(added)));
+				a_seen[word] = a_used[word];
+			}
+		}
+
+		/** @brief Drops up to two entries of a_map that a_expired names, going on from a_at, so the clean-up is spread over the calls. */
+		template <class Map, class Expired>
+		void SweepExpired(Map& a_map, std::size_t& a_at, Expired&& a_expired)
+		{
+			for (std::uint32_t i = 0; i < 2 && !a_map.empty(); ++i) {
+				a_at = (a_at + 1) % a_map.size();
+				if (const auto swept = a_map.begin() + static_cast<std::ptrdiff_t>(a_at); a_expired(swept->second))
+					a_map.erase(swept);
+			}
+		}
+
 		inline ObjectRecord FreeObjectRecord()
 		{
 			ObjectRecord record{};
