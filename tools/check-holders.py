@@ -2,16 +2,14 @@
 """
 check-holders.py: every stored engine reference names the holder-table row that counts it.
 
-CS keeps engine objects alive through NiPointer and BSTSmartPointer. A reference stored in a class member or a
-static outlives the function that took it, so something must let it go at the end of its scope (a frame, a
-load, a world) or it holds the object for the whole process. The holder table (src/Snapshot/Holders.h) counts
-every such holder and checks that its World and Load rows read zero after the scope ends.
+A NiPointer or BSTSmartPointer in a class member or a static outlives the function that took it, so something must let it go at
+the end of its scope (a frame, a load, a world). The holder table (src/Snapshot/Holders.h) counts every such holder and checks
+that its World and Load rows read zero after the scope ends.
 
 This check finds members and statics (not locals or parameters) whose type stores NiPointer< or
 BSTSmartPointer<. Each must end its line with `// holder: <row name>`, and the name must be registered
-somewhere in src/ as `.name = "<row name>"`. Unannotated declarations are counted per file against
-tools/holders-baseline.json; the counts may only fall. When a file's count drops, run with --update to lower
-the baseline.
+somewhere in src/ as `.name = "<row name>"`. The declarations without one are counted per file against
+tools/holders-baseline.json; the counts may only fall.
 
 Usage:
     python tools/check-holders.py            # CI mode: exit 1 on a new unannotated holder or an unknown row

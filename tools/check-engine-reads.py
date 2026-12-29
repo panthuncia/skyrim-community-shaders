@@ -41,12 +41,7 @@ _spec.loader.exec_module(_game_writes)
 strip_code = _game_writes.strip_code
 
 # The files that define the ways in.
-SKIPPED = {
-    "src/Globals.cpp",
-    "src/Globals.h",
-    "src/Snapshot/EngineReads.cpp",
-    "src/Snapshot/EngineReads.h",
-}
+SKIPPED = {"src/Globals.cpp", "src/Globals.h", "src/Snapshot/EngineReads.cpp", "src/Snapshot/EngineReads.h"}
 
 SINGLETONS = (
     r"BGSGrassManager|BSGraphics::Renderer|BSGraphics::RendererShadowState|BSGraphics::State|BSShaderManager::State|Calendar|"

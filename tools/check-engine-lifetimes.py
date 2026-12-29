@@ -2,27 +2,16 @@
 """
 check-engine-lifetimes.py: keep DCLF's reads of unowned engine pointers behind Engine::Lifetime.
 
-DCLF keeps engine objects past the engine's own use of them. Some engine fields are raw pointers the engine
-never clears and does not hold: a shader property's fade node, a skin's bones, a lighting property's emissive
-colour, a node's user data. Following one from a kept object can read freed memory. The accessors in
-src/SceneRenderer/EngineAccess/Lifetime.h check what makes each read safe; Lifetime.h describes
-the rules.
+DCLF keeps engine objects past the engine's own use of them. Some of their fields are raw pointers that the engine neither
+clears nor holds, so following one can read freed memory. The accessors in src/SceneRenderer/EngineAccess/Lifetime.h check
+what makes each read safe.
 
-This check counts, per file, the lines that touch those fields directly, and the casts that turn a stored key
-(const void*) back into an engine pointer. The counts may not grow past tools/engine-lifetimes-baseline.json:
-- Read the field through Engine::Lifetime instead, or
-- end the line with `// lifetime-ok: <why the object is alive>` when the read is safe (for example inside the
-  engine hook that passed the object, or on a mirror record whose field has the same name).
-
-One more rule keeps the mirror-only rule (docs/development/engine-mirror.md) from eroding: a parent chain walk
-(`->parent`), which outside a write hook can reach a freed node. It is legitimate inside hooks.
+This check counts, per file, the lines that touch those fields directly, that walk a parent chain, or that cast a stored key
+back to an engine pointer. The counts may not grow past tools/engine-lifetimes-baseline.json, since the names also match DCLF's
+own records. Read the field through Engine::Lifetime, or end a safe line with `// lifetime-ok: <why the object is alive>`.
 
 A line that only uses the pointer's value is not counted: a null test, a comparison with == or !=, a subscript, or a cast
-passed straight to a find or contains. None of them reads the object.
-
-The names also match DCLF's own records (a mirror PropertyRecord has a fadeNode key too), which is why this
-is a ratchet over today's counts and not an outright ban. When a file's count drops, run with --update to
-lower the baseline, so the old allowance cannot be spent again.
+passed straight to a find or contains.
 
 Usage:
     python tools/check-engine-lifetimes.py            # CI mode: exit 1 when a count grew

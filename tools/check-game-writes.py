@@ -2,10 +2,8 @@
 """
 check-game-writes.py: keep CS's engine and game-state writes on GameThread::Write.
 
-CS writes engine and game state only through GameThread::Write (src/Utils/GameThread.h) with a write from the catalogue
-in src/Utils/GameWrites.h, which says when it lands. A direct call to an engine mutator elsewhere can run in the render
-half, the ImGui frame or on the render thread, beside the frame's jobs. This check fails on a call to one of the mutators
-below unless it is:
+CS writes engine and game state only through GameThread::Write (src/Utils/GameThread.h). A direct call to an engine mutator
+can run on the render thread, beside the frame's jobs. This check fails on a call to one of the mutators below unless it is:
 
   1. inside the arguments of a GameThread::Write(...) call (the task's lambda), or
   2. inside a block that calls GameThread::ExpectWritable(...) (a setter that checks its caller at run time), or
@@ -26,13 +24,9 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = ROOT / "src"
 
 # The files that implement the system itself.
-SKIPPED = {
-    "src/Utils/GameThread.cpp",
-    "src/Utils/GameThread.h",
-    "src/Utils/GameWrites.h",
-}
+SKIPPED = {"src/Utils/GameThread.cpp", "src/Utils/GameThread.h", "src/Utils/GameWrites.h"}
 
-# Engine mutators CS calls. Extend this list when CS starts writing another kind of engine state.
+# Extend this list when CS starts writing another kind of engine state.
 MUTATORS = [
     (re.compile(r"(?:->|\.)(?:ForceWeather|SetWeather|ResetWeather|ReleaseWeatherOverride)\s*\("), "a Sky weather mutator"),
     (re.compile(r"\bUtil::ForceWeather\s*\("), "Util::ForceWeather"),

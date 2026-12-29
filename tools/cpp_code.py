@@ -1,4 +1,4 @@
-"""The C++ text helper the source checkers share."""
+"""The C++ text helpers the source checkers share."""
 
 import re
 

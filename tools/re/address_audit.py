@@ -92,7 +92,6 @@ BARE_IDS = {
     ("src/Utils/Game.cpp", 25746): ("se",),  # the else of IsAE()
 }
 
-
 # AE ids the GOG build's library names otherwise, where the source picks the GOG id itself: (file, AE id) -> GOG id.
 GOG_RENAMED = {
     ("src/EngineZones.cpp", 453511): 510977,  # AeCallee: BSWin32SystemUtility::GetSingleton
@@ -128,9 +127,6 @@ class Use:
     line: int
     form: str
     ids: dict  # runtime -> id; a runtime absent from it does not look the use up
-
-
-# ---- Address Library files ----
 
 
 def load_library(path):
@@ -226,9 +222,6 @@ def find_libraries(args):
     return found
 
 
-# ---- source text ----
-
-
 class Source:
     def __init__(self, root, path):
         self.path = path
@@ -293,8 +286,6 @@ def id_value(text):
             return literal(parts[2])
     return None
 
-
-# ---- forms ----
 
 # A call, a temporary or a named object: RelocationID(se, ae), RelocationID{ se, ae }, RelocationID name(se, ae).
 CALL_FORMS = re.compile(r"\b(?:REL::)?(RelocationID|VariantID|RELOCATION_ID)(?:\s+\w+)?\s*[({]")
@@ -709,9 +700,6 @@ def swf_uses(root):
                 if key not in replaced:
                     uses.append(Use(sources["ae"].rel, line, "SWF hook table (1.7.104 keeps AE's)", {"ae17": value}))
     return uses, problems
-
-
-# ---- the audit ----
 
 
 def read_sources(root, dirs):
