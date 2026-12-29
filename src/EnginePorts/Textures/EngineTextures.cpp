@@ -63,12 +63,6 @@ namespace RenderGraph::Engine::Textures
 			a_texture = nullptr;
 		}
 
-		void LogOnce(std::atomic<bool>& a_logged, std::string_view a_name, std::string_view a_why)
-		{
-			if (!a_logged.exchange(true, std::memory_order_relaxed))
-				logger::warn("[ORG] engine textures: {} left to the engine: {} (logged once)", a_name, a_why);
-		}
-
 		RenderGraph::TextureViews ViewsOf(const CreateInfo& a_info, rhi::Format a_format, unsigned short a_channels)
 		{
 			RenderGraph::TextureViews views;
@@ -196,16 +190,16 @@ namespace RenderGraph::Engine::Textures
 		a_out = {};
 		auto& runtime = RenderGraphRuntime::Get();
 		auto* host = runtime.Host();
-		if (!Active() || !host) {
+		const auto leave = [&](std::atomic<bool>& a_logged, std::string_view a_why) {
 			g_left.fetch_add(1, std::memory_order_relaxed);
-			LogOnce(g_loggedInactive, a_info.name, "the render graph cannot wrap images with their contents yet");
+			if (!a_logged.exchange(true, std::memory_order_relaxed))
+				logger::warn("[ORG] engine textures: {} left to the engine: {} (logged once)", a_info.name, a_why);
 			return false;
-		}
-		if (const char* why = Unsupported(a_info)) {
-			g_left.fetch_add(1, std::memory_order_relaxed);
-			LogOnce(g_loggedUnsupported, a_info.name, why);
-			return false;
-		}
+		};
+		if (!Active() || !host)
+			return leave(g_loggedInactive, "the render graph cannot wrap images with their contents yet");
+		if (const char* why = Unsupported(a_info))
+			return leave(g_loggedUnsupported, why);
 		const auto fail = [&](std::atomic<bool>& a_logged, std::string_view a_why) {
 			g_failed.fetch_add(1, std::memory_order_relaxed);
 			if (!a_logged.exchange(true, std::memory_order_relaxed))
@@ -218,11 +212,8 @@ namespace RenderGraph::Engine::Textures
 		const auto format = rhi::helpers::ToRHI(a_info.format);
 		rhi::FormatSupport support{};
 		const std::uint32_t needed = rhi::FU_ShaderResource | ((a_info.bindFlags & D3D11_BIND_UNORDERED_ACCESS) ? rhi::FU_UnorderedAccess : rhi::FU_None);
-		if (org::host::Device(*host).QueryFormatSupport(format, support) != rhi::Result::Ok || (support.usage & needed) != needed) {
-			g_left.fetch_add(1, std::memory_order_relaxed);
-			LogOnce(g_loggedFormat, a_info.name, "the device cannot sample (or store to) its format");
-			return false;
-		}
+		if (org::host::Device(*host).QueryFormatSupport(format, support) != rhi::Result::Ok || (support.usage & needed) != needed)
+			return leave(g_loggedFormat, "the device cannot sample (or store to) its format");
 		if (std::string why; !Native::CanWrapGraphTexture(a_info.format, a_info.bindFlags, why)) {
 			g_left.fetch_add(1, std::memory_order_relaxed);
 			// Once per format.
@@ -339,13 +330,13 @@ namespace RenderGraph::Engine::Textures
 
 	Stats GetStats()
 	{
-		Stats stats;
-		stats.created = g_created.load(std::memory_order_relaxed);
-		stats.live = g_live.load(std::memory_order_relaxed);
-		stats.handles = g_handles.load(std::memory_order_relaxed);
-		stats.left = g_left.load(std::memory_order_relaxed);
-		stats.failed = g_failed.load(std::memory_order_relaxed);
-		return stats;
+		return {
+			.created = g_created.load(std::memory_order_relaxed),
+			.live = g_live.load(std::memory_order_relaxed),
+			.handles = g_handles.load(std::memory_order_relaxed),
+			.left = g_left.load(std::memory_order_relaxed),
+			.failed = g_failed.load(std::memory_order_relaxed),
+		};
 	}
 
 	std::vector<LiveTexture> Live()
@@ -363,16 +354,16 @@ namespace RenderGraph::Engine::Textures
 		std::vector<LiveTexture> out;
 		out.reserve(held.size());
 		for (const auto& texture : held) {
-			LiveTexture live;
-			live.name = texture->name;
-			live.resourceId = texture->graph ? texture->graph->GetGlobalResourceID() : 0;
-			live.bytes = texture->bytes;
-			live.ageSeconds = std::chrono::duration<double>(now - texture->created).count();
-			live.dimension = texture->dimension;
-			live.desc = texture->desc;
-			live.recordReferences = texture.use_count() - 1;  // without this list's own
-			live.graphReferences = texture->graph.use_count();
-			out.push_back(std::move(live));
+			out.push_back({
+				.name = texture->name,
+				.resourceId = texture->graph ? texture->graph->GetGlobalResourceID() : 0,
+				.bytes = texture->bytes,
+				.ageSeconds = std::chrono::duration<double>(now - texture->created).count(),
+				.dimension = texture->dimension,
+				.desc = texture->desc,
+				.recordReferences = texture.use_count() - 1,  // without this list's own
+				.graphReferences = texture->graph.use_count(),
+			});
 		}
 		return out;
 	}
