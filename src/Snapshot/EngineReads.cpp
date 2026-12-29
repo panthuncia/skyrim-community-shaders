@@ -164,15 +164,9 @@ namespace Snapshot::EngineReads
 		return total;
 	}
 
-	CaptureScope::CaptureScope() noexcept
-	{
-		++t_captureDepth;
-	}
+	CaptureScope::CaptureScope() noexcept { ++t_captureDepth; }
 
-	CaptureScope::~CaptureScope()
-	{
-		--t_captureDepth;
-	}
+	CaptureScope::~CaptureScope() { --t_captureDepth; }
 
 	RenderHalfScope::RenderHalfScope(Half a_half) noexcept :
 		outer(t_half)
@@ -180,40 +174,19 @@ namespace Snapshot::EngineReads
 		t_half = static_cast<std::uint8_t>(a_half);
 	}
 
-	RenderHalfScope::~RenderHalfScope()
-	{
-		t_half = outer;
-	}
+	RenderHalfScope::~RenderHalfScope() { t_half = outer; }
 
-	bool InCapture() noexcept
-	{
-		return t_captureDepth != 0;
-	}
+	bool InCapture() noexcept { return t_captureDepth != 0; }
 
-	FrameStartScope::FrameStartScope() noexcept
-	{
-		++t_frameStartDepth;
-	}
+	FrameStartScope::FrameStartScope() noexcept { ++t_frameStartDepth; }
 
-	FrameStartScope::~FrameStartScope()
-	{
-		--t_frameStartDepth;
-	}
+	FrameStartScope::~FrameStartScope() { --t_frameStartDepth; }
 
-	void EnterUiFrame() noexcept
-	{
-		++t_uiDepth;
-	}
+	void EnterUiFrame() noexcept { ++t_uiDepth; }
 
-	void LeaveUiFrame() noexcept
-	{
-		--t_uiDepth;
-	}
+	void LeaveUiFrame() noexcept { --t_uiDepth; }
 
-	bool InUiFrame() noexcept
-	{
-		return t_uiDepth != 0;
-	}
+	bool InUiFrame() noexcept { return t_uiDepth != 0; }
 
 	void BeginFrame(std::uint8_t a_kind) noexcept
 	{
@@ -224,15 +197,9 @@ namespace Snapshot::EngineReads
 			observer(previous, a_kind);
 	}
 
-	const std::atomic<std::uint8_t>* CurrentKindAddress() noexcept
-	{
-		return &g_kind;
-	}
+	const std::atomic<std::uint8_t>* CurrentKindAddress() noexcept { return &g_kind; }
 
-	std::uint32_t ThreadIndex() noexcept
-	{
-		return ::GetCurrentThreadId() == g_renderThread.load(std::memory_order_relaxed) ? 0u : 1u;
-	}
+	std::uint32_t ThreadIndex() noexcept { return ::GetCurrentThreadId() == g_renderThread.load(std::memory_order_relaxed) ? 0u : 1u; }
 
 	bool Logging()
 	{

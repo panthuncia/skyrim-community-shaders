@@ -80,10 +80,7 @@ namespace Input::CursorGate
 			return window ? GetForegroundWindow() == window : ProcessFocused();
 		}
 
-		bool OnWindowThread()
-		{
-			return Get().thread.load(std::memory_order_acquire) == GetCurrentThreadId();
-		}
+		bool OnWindowThread() { return Get().thread.load(std::memory_order_acquire) == GetCurrentThreadId(); }
 
 		/** @brief Logs each call once, with the first module that made it. */
 		void LogHeld(const char* a_call, void* a_caller)
@@ -458,15 +455,9 @@ namespace Input::CursorGate
 			g_clipCursor(nullptr);
 	}
 
-	bool Hidden()
-	{
-		return Get().hidden.load(std::memory_order_acquire);
-	}
+	bool Hidden() { return Get().hidden.load(std::memory_order_acquire); }
 
-	bool InWindowLoop()
-	{
-		return Get().sizing.load(std::memory_order_acquire) || Get().menu.load(std::memory_order_acquire);
-	}
+	bool InWindowLoop() { return Get().sizing.load(std::memory_order_acquire) || Get().menu.load(std::memory_order_acquire); }
 
 	bool TakeForeground()
 	{

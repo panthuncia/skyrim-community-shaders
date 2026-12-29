@@ -73,10 +73,7 @@ namespace Simulation::Publication
 		}
 	}
 
-	void RegisterFamily(Family a_family, const Hooks& a_hooks)
-	{
-		g_hooks[static_cast<std::size_t>(a_family)] = a_hooks;
-	}
+	void RegisterFamily(Family a_family, const Hooks& a_hooks) { g_hooks[static_cast<std::size_t>(a_family)] = a_hooks; }
 
 	void Seal(float a_game, float a_real)
 	{
@@ -102,20 +99,11 @@ namespace Simulation::Publication
 		return g_current;
 	}
 
-	std::uint64_t SealedStep() noexcept
-	{
-		return g_sealed.load(std::memory_order_acquire);
-	}
+	std::uint64_t SealedStep() noexcept { return g_sealed.load(std::memory_order_acquire); }
 
-	std::shared_ptr<const Step> Newest()
-	{
-		return g_newest.Load();
-	}
+	std::shared_ptr<const Step> Newest() { return g_newest.Load(); }
 
-	void SetBeforeCapture(void (*a_callback)())
-	{
-		g_beforeCapture = a_callback;
-	}
+	void SetBeforeCapture(void (*a_callback)()) { g_beforeCapture = a_callback; }
 
 	void CaptureBegins()
 	{

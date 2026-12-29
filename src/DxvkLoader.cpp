@@ -11,10 +11,7 @@ namespace DxvkLoader
 	namespace
 	{
 		/** @brief The DXVK object a Tripwire handle wraps, null for a native one. Any thread. */
-		IUnknown* __stdcall ResolveForeignObject(IUnknown* a_object)
-		{
-			return RenderGraph::Engine::Tripwire::UnwrapObject(a_object);
-		}
+		IUnknown* __stdcall ResolveForeignObject(IUnknown* a_object) { return RenderGraph::Engine::Tripwire::UnwrapObject(a_object); }
 
 		std::string ModuleNameAt(const void* a_address)
 		{

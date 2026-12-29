@@ -123,10 +123,7 @@ namespace Snapshot
 			return true;
 		}();
 
-		bool GpuDone(std::uint64_t a_frame)
-		{
-			return a_frame == 0 || RenderGraph::FrameClock::GpuCompleted() >= a_frame;
-		}
+		bool GpuDone(std::uint64_t a_frame) { return a_frame == 0 || RenderGraph::FrameClock::GpuCompleted() >= a_frame; }
 
 		/**
 		 * @brief Lets go of the entries whose GPU work is done, in push order. Past the budget (0: none) what is left waits for the next drain. a_timed:
@@ -346,10 +343,7 @@ namespace Snapshot
 				g_handover->plain.push_back(std::move(a_plain));
 		}
 
-		std::uint64_t NewestFrame()
-		{
-			return RenderGraph::FrameClock::BeginFrame();
-		}
+		std::uint64_t NewestFrame() { return RenderGraph::FrameClock::BeginFrame(); }
 
 		void ReleaseEngine(RE::NiRefObject* a_object)
 		{
@@ -475,10 +469,7 @@ namespace Snapshot
 		return *this;
 	}
 
-	EngineRef::~EngineRef()
-	{
-		Let();
-	}
+	EngineRef::~EngineRef() { Let(); }
 
 	void EngineRef::Let()
 	{

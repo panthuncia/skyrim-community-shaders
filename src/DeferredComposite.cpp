@@ -451,15 +451,9 @@ void DeferredComposite::SetFrame(const Frame& a_frame)
 	impl->frameReady = true;
 }
 
-bool DeferredComposite::Composited() const
-{
-	return impl && impl->composited;
-}
+bool DeferredComposite::Composited() const { return impl && impl->composited; }
 
-bool DeferredComposite::Lagged() const
-{
-	return impl && !impl->composited && impl->refusal.empty();
-}
+bool DeferredComposite::Lagged() const { return impl && !impl->composited && impl->refusal.empty(); }
 
 std::string_view DeferredComposite::Refusal() const
 {

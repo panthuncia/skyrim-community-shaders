@@ -46,10 +46,7 @@ namespace Compat::Precision
 		/** @brief The Ragdoll post physics job's hit jobs, then Precision's world work. */
 		struct HitJobsCall
 		{
-			static void Run(void* a_jobs)
-			{
-				func(a_jobs);
-			}
+			static void Run(void* a_jobs) { func(a_jobs); }
 
 			static void thunk(void* a_jobs)
 			{

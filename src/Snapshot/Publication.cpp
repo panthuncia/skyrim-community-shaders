@@ -594,20 +594,11 @@ namespace Snapshot
 		};
 	}
 
-	void RegisterCapture(CaptureFn a_capture)
-	{
-		Game().captures.push_back(a_capture);
-	}
+	void RegisterCapture(CaptureFn a_capture) { Game().captures.push_back(a_capture); }
 
-	void RegisterFirstFramesCapture(CaptureFn a_capture)
-	{
-		Game().firstFrames.push_back(a_capture);
-	}
+	void RegisterFirstFramesCapture(CaptureFn a_capture) { Game().firstFrames.push_back(a_capture); }
 
-	void RegisterUpdateEnd(UpdateEndFn a_fn)
-	{
-		Game().updateEnds.push_back(a_fn);
-	}
+	void RegisterUpdateEnd(UpdateEndFn a_fn) { Game().updateEnds.push_back(a_fn); }
 
 	void InstallHooks()
 	{
@@ -799,20 +790,11 @@ namespace Snapshot
 		return RenderSide().current;
 	}
 
-	std::uint64_t CurrentId()
-	{
-		return g_currentId.load(std::memory_order_acquire);
-	}
+	std::uint64_t CurrentId() { return g_currentId.load(std::memory_order_acquire); }
 
-	const std::shared_ptr<const FrameSnapshot>& Building()
-	{
-		return Game().building;
-	}
+	const std::shared_ptr<const FrameSnapshot>& Building() { return Game().building; }
 
-	const RenderIdentity& Render()
-	{
-		return RenderSide().render;
-	}
+	const RenderIdentity& Render() { return RenderSide().render; }
 
 	float VisualDelta()
 	{
@@ -820,10 +802,7 @@ namespace Snapshot
 		return side.current && !side.current->menus.paused ? side.render.delta : 0.0f;
 	}
 
-	bool InGameUpdate()
-	{
-		return t_inGameUpdate;
-	}
+	bool InGameUpdate() { return t_inGameUpdate; }
 
 	float GameStep()
 	{
@@ -860,10 +839,7 @@ namespace Snapshot
 		return true;
 	}
 
-	std::uint64_t LastGameId()
-	{
-		return g_lastGameId.load(std::memory_order_acquire);
-	}
+	std::uint64_t LastGameId() { return g_lastGameId.load(std::memory_order_acquire); }
 
 	void PaceGameUpdate()
 	{

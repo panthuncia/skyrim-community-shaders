@@ -140,10 +140,7 @@ namespace Simulation::Physics
 		// A guess, and too early is safe: a player phase and the step still take turns by the bits above.
 		constexpr std::uint64_t kIdleAfterTickNs = 500'000;
 
-		void WakeWorld() noexcept
-		{
-			::WakeByAddressAll(&g_world);
-		}
+		void WakeWorld() noexcept { ::WakeByAddressAll(&g_world); }
 
 		/** @brief Waits while a_mask is set in the word. True if it waited, for a_ns. Every clear of a bit wakes the word. */
 		bool WaitWhile(std::uint32_t a_mask, std::uint64_t& a_ns) noexcept
@@ -253,15 +250,9 @@ namespace Simulation::Physics
 		return waited;
 	}
 
-	bool InSegment() noexcept
-	{
-		return g_counting.load(std::memory_order_relaxed);
-	}
+	bool InSegment() noexcept { return g_counting.load(std::memory_order_relaxed); }
 
-	bool TailStepAllowed() noexcept
-	{
-		return g_tailStep.load(std::memory_order_relaxed);
-	}
+	bool TailStepAllowed() noexcept { return g_tailStep.load(std::memory_order_relaxed); }
 
 	void FrontBegin() noexcept
 	{
@@ -289,10 +280,7 @@ namespace Simulation::Physics
 		WakeWorld();
 	}
 
-	void JoinEnd() noexcept
-	{
-		g_world.fetch_and(~kWorldJoining, std::memory_order_acq_rel);
-	}
+	void JoinEnd() noexcept { g_world.fetch_and(~kWorldJoining, std::memory_order_acq_rel); }
 
 	void StepWindowOpen() noexcept
 	{
@@ -328,10 +316,7 @@ namespace Simulation::Physics
 			Tally(g_stats.gateIdle);
 	}
 
-	void StepWindowClose() noexcept
-	{
-		EndStepHold();
-	}
+	void StepWindowClose() noexcept { EndStepHold(); }
 
 	bool QuietBegin() noexcept
 	{

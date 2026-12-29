@@ -13,10 +13,7 @@ namespace RenderGraph::Engine::Targets
 																													   DXGI_FORMAT_R32_TYPELESS);
 		}
 		/** @brief Without sRGB. */
-		DXGI_FORMAT SwapChainFormat()
-		{
-			return Native::DeclaredBackBufferFormat();
-		}
+		DXGI_FORMAT SwapChainFormat() { return Native::DeclaredBackBufferFormat(); }
 
 		D3D11_TEXTURE2D_DESC Desc2D(const Shape& a_shape)
 		{

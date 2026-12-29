@@ -51,10 +51,7 @@ namespace DCLF::TextureFeedback
 		std::atomic<std::uint64_t> reads{ 0 }, ageFrames{ 0 };
 		std::atomic<std::uint32_t> maxAge{ 0 };
 
-		std::uint32_t FrameNow()
-		{
-			return globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0u;
-		}
+		std::uint32_t FrameNow() { return globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0u; }
 
 		std::shared_ptr<org::RunReadback> Readback()
 		{

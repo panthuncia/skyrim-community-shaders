@@ -91,15 +91,9 @@ void TextureStreamingFeature::LoadSettings(json& o_json)
 	Apply();
 }
 
-void TextureStreamingFeature::SaveSettings(json& o_json)
-{
-	o_json = settings;
-}
+void TextureStreamingFeature::SaveSettings(json& o_json) { o_json = settings; }
 
-void TextureStreamingFeature::Reset()
-{
-	TextureStreaming::GraphWindows::FrameTick();
-}
+void TextureStreamingFeature::Reset() { TextureStreaming::GraphWindows::FrameTick(); }
 
 void TextureStreamingFeature::RestoreDefaultSettings()
 {

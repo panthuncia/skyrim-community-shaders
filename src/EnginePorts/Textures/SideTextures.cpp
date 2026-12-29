@@ -187,10 +187,7 @@ namespace RenderGraph::Engine::SideTextures
 		}
 	}
 
-	bool Follow(ID3D11ShaderResourceView* a_view)
-	{
-		return CopyOf(a_view) != nullptr;
-	}
+	bool Follow(ID3D11ShaderResourceView* a_view) { return CopyOf(a_view) != nullptr; }
 
 	bool Waiting(ID3D11ShaderResourceView* a_view)
 	{

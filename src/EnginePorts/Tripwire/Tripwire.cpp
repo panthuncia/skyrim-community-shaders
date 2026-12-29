@@ -563,10 +563,7 @@ namespace RenderGraph::Engine::Tripwire
 		std::atomic<const MapHooks*> mapHooks{ nullptr };
 	}
 
-	void SetContextObserver(ContextObserver a_observer)
-	{
-		Detail::contextObserver.store(a_observer, std::memory_order_release);
-	}
+	void SetContextObserver(ContextObserver a_observer) { Detail::contextObserver.store(a_observer, std::memory_order_release); }
 
 	void SetMapHooks(const MapHooks& a_hooks)
 	{
@@ -587,10 +584,7 @@ namespace RenderGraph::Engine::Tripwire
 
 	namespace
 	{
-		bool NativeServicesInstalled()
-		{
-			return Detail::nativeServices.load(std::memory_order_acquire) != nullptr;
-		}
+		bool NativeServicesInstalled() { return Detail::nativeServices.load(std::memory_order_acquire) != nullptr; }
 	}
 
 	bool IsOwnCode(const void* a_address) { return OwnImage().Holds(a_address); }
@@ -875,10 +869,7 @@ namespace RenderGraph::Engine::Tripwire
 			return nullptr;
 		}
 
-		bool IsDebugName(REFGUID a_guid)
-		{
-			return a_guid == Util::WKPDID_D3DDebugObjectNameT;
-		}
+		bool IsDebugName(REFGUID a_guid) { return a_guid == Util::WKPDID_D3DDebugObjectNameT; }
 
 		HRESULT QueryInterface(HandleCore& a_core, IUnknown* a_self, std::span<const IID> a_iids, REFIID a_riid, void** a_out, void* a_caller)
 		{
@@ -1022,16 +1013,10 @@ namespace RenderGraph::Engine::Tripwire
 			sites.calls = sites.reportedCalls = 0;
 		}
 
-		void SetSelfTestRunning(bool a_running)
-		{
-			GetSites().selfTest = a_running;
-		}
+		void SetSelfTestRunning(bool a_running) { GetSites().selfTest = a_running; }
 	}
 
-	bool IsHandle(const void* a_object)
-	{
-		return Detail::CoreOf(a_object) != nullptr;
-	}
+	bool IsHandle(const void* a_object) { return Detail::CoreOf(a_object) != nullptr; }
 
 	void KeepEngineObject(IUnknown* a_handle)
 	{
@@ -1293,10 +1278,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		return DeviceContextHandle::Make(std::move(a_options), nullptr);
 	}
-	winrt::com_ptr<ID3D11Device> CreateDevice(Options a_options)
-	{
-		return DeviceHandle::Make(std::move(a_options), nullptr);
-	}
+	winrt::com_ptr<ID3D11Device> CreateDevice(Options a_options) { return DeviceHandle::Make(std::move(a_options), nullptr); }
 	winrt::com_ptr<IDXGISwapChain> CreateSwapChain(const DXGI_SWAP_CHAIN_DESC& a_desc, Options a_options)
 	{
 		return SwapChainHandle::Make(std::move(a_options), nullptr, a_desc);

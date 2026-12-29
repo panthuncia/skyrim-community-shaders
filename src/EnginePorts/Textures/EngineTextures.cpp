@@ -120,10 +120,7 @@ namespace RenderGraph::Engine::Textures
 			g_loggedInactive{ false };
 	}
 
-	bool Active()
-	{
-		return RenderGraphRuntime::Get().IsActive();
-	}
+	bool Active() { return RenderGraphRuntime::Get().IsActive(); }
 
 	namespace
 	{

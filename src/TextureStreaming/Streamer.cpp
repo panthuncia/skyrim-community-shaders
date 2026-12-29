@@ -1322,10 +1322,7 @@ namespace TextureStreaming
 		return enabled;
 	}
 
-	bool Active()
-	{
-		return Enabled() && HasRenderer();
-	}
+	bool Active() { return Enabled() && HasRenderer(); }
 
 	void SetSettings(const Settings& a_settings)
 	{
@@ -1526,10 +1523,7 @@ namespace TextureStreaming
 		g_feedbackFiner.fetch_add(a_finer, std::memory_order_relaxed);
 	}
 
-	std::uint64_t WorldChanges()
-	{
-		return g_worldChanges.load(std::memory_order_relaxed);
-	}
+	std::uint64_t WorldChanges() { return g_worldChanges.load(std::memory_order_relaxed); }
 
 	bool Describe(const ID3D11ShaderResourceView* a_view, std::string& a_path, std::uint32_t& a_residentTop, std::uint32_t& a_wantedTop)
 	{
@@ -1575,15 +1569,9 @@ namespace TextureStreaming
 		return true;
 	}
 
-	void ForceTop(int a_top)
-	{
-		g_forceTop.store(a_top, std::memory_order_relaxed);
-	}
+	void ForceTop(int a_top) { g_forceTop.store(a_top, std::memory_order_relaxed); }
 
-	std::uint64_t BaseWindowsBuilt()
-	{
-		return g_baseBuilds.load(std::memory_order_relaxed);
-	}
+	std::uint64_t BaseWindowsBuilt() { return g_baseBuilds.load(std::memory_order_relaxed); }
 
 	Stats GetStats()
 	{

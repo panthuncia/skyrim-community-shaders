@@ -30,16 +30,10 @@ namespace RenderGraph::Engine::Buffers
 		};
 	}
 
-	void SetPluginReleaseHandler(PluginReleaseHandler a_handler)
-	{
-		g_onPluginRelease.store(a_handler, std::memory_order_release);
-	}
+	void SetPluginReleaseHandler(PluginReleaseHandler a_handler) { g_onPluginRelease.store(a_handler, std::memory_order_release); }
 
 	namespace detail
 	{
-		void InstallTriShapeReleaseHook()
-		{
-			stl::detour_thunk<ReleaseTriShape>(REL::RelocationID(75480, 77267));
-		}
+		void InstallTriShapeReleaseHook() { stl::detour_thunk<ReleaseTriShape>(REL::RelocationID(75480, 77267)); }
 	}
 }

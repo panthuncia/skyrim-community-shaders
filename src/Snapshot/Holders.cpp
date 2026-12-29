@@ -131,15 +131,9 @@ namespace Snapshot::Holders
 		std::array<Watch, kMaxRows> g_watches{};
 		std::array<std::uint64_t, kSides> g_watchCalls{};
 
-		std::size_t Index(Side a_side)
-		{
-			return static_cast<std::size_t>(a_side);
-		}
+		std::size_t Index(Side a_side) { return static_cast<std::size_t>(a_side); }
 
-		std::size_t Index(Scope a_scope)
-		{
-			return static_cast<std::size_t>(a_scope);
-		}
+		std::size_t Index(Scope a_scope) { return static_cast<std::size_t>(a_scope); }
 
 		/** @brief A settle request counts only the rows bound to the world. */
 		void CountSide(Request& a_request, Side a_side)
@@ -441,15 +435,9 @@ namespace Snapshot::Holders
 		return false;
 	}
 
-	void SetWaker(Side a_side, void (*a_wake)())
-	{
-		g_wakers[Index(a_side)].store(a_wake, std::memory_order_release);
-	}
+	void SetWaker(Side a_side, void (*a_wake)()) { g_wakers[Index(a_side)].store(a_wake, std::memory_order_release); }
 
-	void SetRecordCheck(Side a_side, RecordCheck (*a_check)())
-	{
-		g_recordChecks[Index(a_side)].store(a_check, std::memory_order_release);
-	}
+	void SetRecordCheck(Side a_side, RecordCheck (*a_check)()) { g_recordChecks[Index(a_side)].store(a_check, std::memory_order_release); }
 
 	void RequestCensus(std::filesystem::path a_file, std::shared_ptr<const void> a_keep)
 	{
@@ -473,15 +461,9 @@ namespace Snapshot::Holders
 		return census.written.load(std::memory_order_acquire) == census.requested.load(std::memory_order_acquire);
 	}
 
-	std::uint64_t Epoch(Scope a_scope)
-	{
-		return g_epochs[Index(a_scope)].load(std::memory_order_acquire);
-	}
+	std::uint64_t Epoch(Scope a_scope) { return g_epochs[Index(a_scope)].load(std::memory_order_acquire); }
 
-	bool Open(Scope a_scope)
-	{
-		return Epoch(a_scope) & 1;
-	}
+	bool Open(Scope a_scope) { return Epoch(a_scope) & 1; }
 
 	void Begin(Scope a_scope)
 	{
@@ -502,10 +484,7 @@ namespace Snapshot::Holders
 		return epoch && !(epoch & 1);
 	}
 
-	std::uint64_t WorldStamp()
-	{
-		return Epoch(Scope::World);
-	}
+	std::uint64_t WorldStamp() { return Epoch(Scope::World); }
 
 	bool Current(std::uint64_t a_stamp)
 	{
@@ -555,10 +534,7 @@ namespace Snapshot::Holders
 		return newest && Ended(a_scope, a_side) < newest && (a_side == Side::Game || Ended(a_scope, Side::Game) >= newest);
 	}
 
-	std::uint64_t Ended(Scope a_scope, Side a_side)
-	{
-		return g_ended[Index(a_scope)][Index(a_side)].load(std::memory_order_acquire);
-	}
+	std::uint64_t Ended(Scope a_scope, Side a_side) { return g_ended[Index(a_scope)][Index(a_side)].load(std::memory_order_acquire); }
 
 	bool Settled(Scope a_scope)
 	{

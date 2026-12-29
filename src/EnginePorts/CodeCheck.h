@@ -18,10 +18,7 @@
 namespace RenderGraph::Engine::CodeCheck
 {
 	/** @brief Relative to the game module, for messages. */
-	inline std::uintptr_t Offset(std::uintptr_t a_site) noexcept
-	{
-		return a_site - REL::Module::get().base();
-	}
+	inline std::uintptr_t Offset(std::uintptr_t a_site) noexcept { return a_site - REL::Module::get().base(); }
 
 	/** @brief Where a rel32 call or jump at a_site goes. The caller has checked for E8 or E9. */
 	inline std::uintptr_t BranchTarget(std::uintptr_t a_site) noexcept
@@ -85,10 +82,7 @@ namespace RenderGraph::Engine::CodeCheck
 		return own;
 	}
 
-	inline bool InModule(std::uintptr_t a_address, HMODULE a_module) noexcept
-	{
-		return a_module && ModuleAt(a_address) == a_module;
-	}
+	inline bool InModule(std::uintptr_t a_address, HMODULE a_module) noexcept { return a_module && ModuleAt(a_address) == a_module; }
 
 	/** @brief The file name of the module a_address leads to, or the address when it is in no module. */
 	inline std::string ModuleName(std::uintptr_t a_address)

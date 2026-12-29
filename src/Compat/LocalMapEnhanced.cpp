@@ -47,8 +47,5 @@ namespace Compat::LocalMapEnhanced
 		g_look.brightness = value("Brightness", 1.15f, 0.5f, 2.0f);
 	}
 
-	const LocalMapLook& Read()
-	{
-		return g_look;
-	}
+	const LocalMapLook& Read() { return g_look; }
 }

@@ -96,10 +96,7 @@ namespace RenderGraph::Engine::Targets
 		bool UnbackedVolume(std::uint32_t a_index) { return a_index == RE::RENDER_TARGETS_3D::kVOLUMETRIC_LIGHTING_ACCUMULATION || a_index == RE::RENDER_TARGETS_3D::kVOLUMETRIC_LIGHTING_ACCUMULATION_COPY; }
 	}
 
-	bool SetDeclared()
-	{
-		return g_declared.load(std::memory_order_acquire);
-	}
+	bool SetDeclared() { return g_declared.load(std::memory_order_acquire); }
 
 	namespace
 	{
@@ -162,15 +159,9 @@ namespace RenderGraph::Engine::Targets
 		return {};
 	}
 
-	FrameAnchors::Texture FramebufferSlot()
-	{
-		return Slot(Colour(kFramebuffer));
-	}
+	FrameAnchors::Texture FramebufferSlot() { return Slot(Colour(kFramebuffer)); }
 
-	DXGI_FORMAT FramebufferFormat()
-	{
-		return static_cast<DXGI_FORMAT>(g_framebufferFormat.load(std::memory_order_acquire));
-	}
+	DXGI_FORMAT FramebufferFormat() { return static_cast<DXGI_FORMAT>(g_framebufferFormat.load(std::memory_order_acquire)); }
 
 	Shape AdoptedShape(TargetRef a_target)
 	{

@@ -174,15 +174,9 @@ namespace Snapshot::FrameCamera
 	{
 		constexpr float kMaxBlendDistance = kJumpDistance;
 
-		RE::NiPoint3 Lerp(const RE::NiPoint3& a_a, const RE::NiPoint3& a_b, float a_t)
-		{
-			return a_a + (a_b - a_a) * a_t;
-		}
+		RE::NiPoint3 Lerp(const RE::NiPoint3& a_a, const RE::NiPoint3& a_b, float a_t) { return a_a + (a_b - a_a) * a_t; }
 
-		float WrapAngle(float a_angle)
-		{
-			return std::remainder(a_angle, 2.0f * std::numbers::pi_v<float>);
-		}
+		float WrapAngle(float a_angle) { return std::remainder(a_angle, 2.0f * std::numbers::pi_v<float>); }
 
 		/** @brief a_d's components along the rotation's columns. */
 		RE::NiPoint3 ToCamera(const RE::NiMatrix3& a_r, const RE::NiPoint3& a_d)
@@ -528,25 +522,13 @@ namespace Snapshot::FrameCamera
 		Built().pastUpscale = true;
 	}
 
-	bool PastUpscale()
-	{
-		return (FrameAnchors::IsRenderOwner() ? Built() : Render()).pastUpscale;
-	}
+	bool PastUpscale() { return (FrameAnchors::IsRenderOwner() ? Built() : Render()).pastUpscale; }
 
-	const globals::FrameBufferCache& Main()
-	{
-		return Built().main;
-	}
+	const globals::FrameBufferCache& Main() { return Built().main; }
 
-	const globals::FrameBufferCache& Post()
-	{
-		return Built().post;
-	}
+	const globals::FrameBufferCache& Post() { return Built().post; }
 
-	const CameraView& View()
-	{
-		return Built().drawn;
-	}
+	const CameraView& View() { return Built().drawn; }
 
 	RE::NiPoint3 DrawnEye()
 	{
@@ -554,10 +536,7 @@ namespace Snapshot::FrameCamera
 		return { eye.x, eye.y, eye.z };
 	}
 
-	void Pin(bool a_pinned)
-	{
-		g_pinRequested.store(a_pinned, std::memory_order_relaxed);
-	}
+	void Pin(bool a_pinned) { g_pinRequested.store(a_pinned, std::memory_order_relaxed); }
 
 	bool FirstPersonEye(RE::NiPoint3& a_out)
 	{
@@ -568,10 +547,7 @@ namespace Snapshot::FrameCamera
 		return true;
 	}
 
-	const BodyTurn& PlayerBodyTurn()
-	{
-		return Built().bodyTurn;
-	}
+	const BodyTurn& PlayerBodyTurn() { return Built().bodyTurn; }
 
 	std::array<float, 16> RowMajor(const void* a_blockMatrix)
 	{
@@ -581,10 +557,7 @@ namespace Snapshot::FrameCamera
 		return out;
 	}
 
-	std::array<float, 2> Jitter()
-	{
-		return Render().jitter;
-	}
+	std::array<float, 2> Jitter() { return Render().jitter; }
 
 	void StoreTransposed(const std::array<float, 16>& a_m, float* a_out)
 	{

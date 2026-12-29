@@ -309,15 +309,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	}
 
 	/** @brief Whether a context method draws, so its list runs at the present. */
-	constexpr bool Draws(std::string_view a_name)
-	{
-		return a_name.starts_with("Draw") || a_name == "ExecuteCommandList";
-	}
+	constexpr bool Draws(std::string_view a_name) { return a_name.starts_with("Draw") || a_name == "ExecuteCommandList"; }
 
-	constexpr bool Dispatches(std::string_view a_name)
-	{
-		return a_name.starts_with("Dispatch");
-	}
+	constexpr bool Dispatches(std::string_view a_name) { return a_name.starts_with("Dispatch"); }
 
 	static_assert(Reads("PSGetShaderResources") && Reads("OMGetRenderTargets") && Reads("GetPredication"));
 	static_assert(!Reads("GetData") && !Reads("GetDevice") && !Reads("PSSetShaderResources"));

@@ -84,10 +84,7 @@ namespace RenderGraph::Engine::Buffers::GeometryHistory
 		}
 	}
 
-	std::uint64_t Checksum(const void* a_data, std::size_t a_bytes)
-	{
-		return XXH3_64bits(a_data, a_bytes);
-	}
+	std::uint64_t Checksum(const void* a_data, std::size_t a_bytes) { return XXH3_64bits(a_data, a_bytes); }
 
 	void Created(const std::shared_ptr<org::RangeItem>& a_item, const void* a_data, std::uintptr_t a_maker)
 	{
@@ -184,10 +181,7 @@ namespace RenderGraph::Engine::Buffers::GeometryHistory
 		return result;
 	}
 
-	std::vector<Move> Moves(std::uint64_t& a_lost)
-	{
-		return Get().moves.Read(a_lost);
-	}
+	std::vector<Move> Moves(std::uint64_t& a_lost) { return Get().moves.Read(a_lost); }
 
 	Costs GetCosts()
 	{

@@ -51,10 +51,7 @@ namespace Compat::LocalMapUpgrade
 			logger::warn("[Compat] Local Map Upgrade: its messages can't be read; the local map is drawn as without it");
 	}
 
-	bool Heard()
-	{
-		return g_functions.get != nullptr;
-	}
+	bool Heard() { return g_functions.get != nullptr; }
 
 	LocalMapLook Read()
 	{

@@ -40,15 +40,9 @@ namespace Simulation
 		float* g_delta = nullptr;
 		float* g_realDelta = nullptr;
 
-		void SetFrameSeconds(float a_game) noexcept
-		{
-			g_frameSeconds.store(a_game, std::memory_order_relaxed);
-		}
+		void SetFrameSeconds(float a_game) noexcept { g_frameSeconds.store(a_game, std::memory_order_relaxed); }
 
-		void NoteTextureFlip() noexcept
-		{
-			g_textureFlips.fetch_add(1, std::memory_order_release);
-		}
+		void NoteTextureFlip() noexcept { g_textureFlips.fetch_add(1, std::memory_order_release); }
 
 		void SyncPoint(float a_game, float a_real)
 		{
@@ -60,20 +54,11 @@ namespace Simulation
 		}
 	}
 
-	Variant Setting() noexcept
-	{
-		return g_setting.load(std::memory_order_relaxed);
-	}
+	Variant Setting() noexcept { return g_setting.load(std::memory_order_relaxed); }
 
-	void SetSetting(Variant a_variant) noexcept
-	{
-		g_setting.store(a_variant, std::memory_order_relaxed);
-	}
+	void SetSetting(Variant a_variant) noexcept { g_setting.store(a_variant, std::memory_order_relaxed); }
 
-	Variant Running() noexcept
-	{
-		return g_running;
-	}
+	Variant Running() noexcept { return g_running; }
 
 	void Install()
 	{
@@ -118,18 +103,9 @@ namespace Simulation
 		return detail::g_delta ? *detail::g_delta : 0.0f;
 	}
 
-	bool InUnpausedPass() noexcept
-	{
-		return g_running == Variant::Lane ? Lane::InPass() : detail::UpdateStepping();
-	}
+	bool InUnpausedPass() noexcept { return g_running == Variant::Lane ? Lane::InPass() : detail::UpdateStepping(); }
 
-	std::uint64_t TextureFlips() noexcept
-	{
-		return g_textureFlips.load(std::memory_order_acquire);
-	}
+	std::uint64_t TextureFlips() noexcept { return g_textureFlips.load(std::memory_order_acquire); }
 
-	Snapshot::LaneStep NpcGeneration() noexcept
-	{
-		return { g_steps + 1 };
-	}
+	Snapshot::LaneStep NpcGeneration() noexcept { return { g_steps + 1 }; }
 }

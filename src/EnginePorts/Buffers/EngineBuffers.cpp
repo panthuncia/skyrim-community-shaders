@@ -230,10 +230,7 @@ namespace RenderGraph::Engine::Buffers
 		stl::detour_vfunc<3, Device_CreateBuffer>(a_device);
 	}
 
-	void EndFrame()
-	{
-		GeometryHistory::EndFrame();
-	}
+	void EndFrame() { GeometryHistory::EndFrame(); }
 
 	bool WriteGeometry(ID3D11Buffer* a_buffer, std::uint64_t a_offset, const void* a_data, std::uint64_t a_size)
 	{

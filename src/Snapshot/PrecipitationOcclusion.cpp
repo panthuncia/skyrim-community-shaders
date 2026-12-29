@@ -160,10 +160,7 @@ namespace Snapshot::PrecipitationOcclusion
 		return Compute({ a_block.direction, a_block.cubeSize, a_block.previousForward, eye, a_block.fixed });
 	}
 
-	std::array<float, 16> DrawnProjection(const Block& a_block)
-	{
-		return Projection(DrawnMask(a_block), FrameCamera::DrawnEye());
-	}
+	std::array<float, 16> DrawnProjection(const Block& a_block) { return Projection(DrawnMask(a_block), FrameCamera::DrawnEye()); }
 
 	RE::BSGeometry* FadingFall(const RE::Precipitation& a_precipitation)
 	{
@@ -217,8 +214,5 @@ namespace Snapshot::PrecipitationOcclusion
 		a_builder.Set(block);
 	}
 
-	const Block* Current()
-	{
-		return Snapshot::CurrentBlock<Block>();
-	}
+	const Block* Current() { return Snapshot::CurrentBlock<Block>(); }
 }

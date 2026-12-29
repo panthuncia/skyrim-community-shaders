@@ -298,10 +298,7 @@ namespace RenderGraph::Engine::Targets
 		}
 	}
 
-	bool Probing()
-	{
-		return g_probe != nullptr;
-	}
+	bool Probing() { return g_probe != nullptr; }
 
 	bool Resize(std::uint32_t a_width, std::uint32_t a_height)
 	{

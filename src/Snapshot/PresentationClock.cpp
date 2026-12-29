@@ -76,10 +76,7 @@ namespace Snapshot::PresentationClock
 		}
 
 		/** @brief Without the lane, every update steps everything. */
-		bool OneClock()
-		{
-			return Simulation::Running() == Simulation::Variant::EngineUpdate;
-		}
+		bool OneClock() { return Simulation::Running() == Simulation::Variant::EngineUpdate; }
 
 		void Publish(State& a_state)
 		{
@@ -103,30 +100,15 @@ namespace Snapshot::PresentationClock
 		return !RenderGraph::Mode::Lockstep();
 	}
 
-	bool Setting()
-	{
-		return GetSettings().setting.load(std::memory_order_relaxed);
-	}
+	bool Setting() { return GetSettings().setting.load(std::memory_order_relaxed); }
 
-	void SetSetting(bool a_on)
-	{
-		GetSettings().setting.store(a_on, std::memory_order_relaxed);
-	}
+	void SetSetting(bool a_on) { GetSettings().setting.store(a_on, std::memory_order_relaxed); }
 
-	bool Overridden()
-	{
-		return Override().has_value();
-	}
+	bool Overridden() { return Override().has_value(); }
 
-	bool Effective()
-	{
-		return Override().value_or(Setting());
-	}
+	bool Effective() { return Override().value_or(Setting()); }
 
-	bool LatchCapture()
-	{
-		return Available() && Effective();
-	}
+	bool LatchCapture() { return Available() && Effective(); }
 
 	void NoteHeld(Held a_kind, std::uint64_t a_count)
 	{
@@ -146,20 +128,11 @@ namespace Snapshot::PresentationClock
 		return PairAlpha(present[static_cast<std::size_t>(a_clock)], a_from, a_to);
 	}
 
-	double MainTime(const FrameSnapshot& a_snapshot)
-	{
-		return MainTime(GameCameraAccess::Sample(a_snapshot));
-	}
+	double MainTime(const FrameSnapshot& a_snapshot) { return MainTime(GameCameraAccess::Sample(a_snapshot)); }
 
-	double MainTime(const CameraSample& a_sample)
-	{
-		return static_cast<double>(a_sample.timeNs) * 1e-9;
-	}
+	double MainTime(const CameraSample& a_sample) { return static_cast<double>(a_sample.timeNs) * 1e-9; }
 
-	double LaneTime(const Simulation::Publication::Step& a_step)
-	{
-		return a_step.time;
-	}
+	double LaneTime(const Simulation::Publication::Step& a_step) { return a_step.time; }
 
 	void BeginRender(const FrameSnapshot& a_snapshot, bool a_historyBreak)
 	{
@@ -248,10 +221,7 @@ namespace Snapshot::PresentationClock
 		Publish(state);
 	}
 
-	const Frame& Current()
-	{
-		return Get().frame;
-	}
+	const Frame& Current() { return Get().frame; }
 
 	double GameTime(const FrameSnapshot& a_snapshot)
 	{
@@ -268,15 +238,9 @@ namespace Snapshot::PresentationClock
 		return step;
 	}
 
-	void NoteCameraAlpha(float a_alpha)
-	{
-		Get().cameraAlpha = a_alpha;
-	}
+	void NoteCameraAlpha(float a_alpha) { Get().cameraAlpha = a_alpha; }
 
-	float CameraAlpha()
-	{
-		return Get().cameraAlpha;
-	}
+	float CameraAlpha() { return Get().cameraAlpha; }
 
 	Stats GetStats(Clock a_clock)
 	{
@@ -293,15 +257,9 @@ namespace Snapshot::PresentationClock
 		return stats;
 	}
 
-	std::uint64_t Resets()
-	{
-		return Get().resets.load(std::memory_order_relaxed);
-	}
+	std::uint64_t Resets() { return Get().resets.load(std::memory_order_relaxed); }
 
-	bool Active()
-	{
-		return Get().active.load(std::memory_order_relaxed);
-	}
+	bool Active() { return Get().active.load(std::memory_order_relaxed); }
 
 	std::string StatsLine()
 	{

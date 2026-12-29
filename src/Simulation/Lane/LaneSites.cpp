@@ -206,10 +206,7 @@ namespace Simulation::Lane
 		/** @brief The menu test that gates AE's ImageSpace block. "Open" skips the block. */
 		struct ImageSpaceGate
 		{
-			static bool thunk(void* a_ui, void* a_name)
-			{
-				return g_mainOnly || func(a_ui, a_name);
-			}
+			static bool thunk(void* a_ui, void* a_name) { return g_mainOnly || func(a_ui, a_name); }
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 

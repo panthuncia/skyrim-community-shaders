@@ -177,10 +177,7 @@ namespace RenderGraph::Engine::Skeleton
 		constexpr std::array<const char*, kPlaces> kPlaceNames{ "menu-start", "menu-scene", "menu-after" };
 
 		/** @brief Whether a host is an anchor of a CS stage. Its clears are staged into the stage's inputs, so they need no order against its tap. */
-		bool StageHost(Host a_host)
-		{
-			return a_host != Host::Own && !kHostInfo[HostIndex(a_host)].dclf;
-		}
+		bool StageHost(Host a_host) { return a_host != Host::Own && !kHostInfo[HostIndex(a_host)].dclf; }
 
 		/** @brief Where a DCLF host's clears go in a frame where that host does not draw. */
 		Host StagePlaceFor(Host a_host)
@@ -1052,10 +1049,7 @@ namespace RenderGraph::Engine::Skeleton
 			}
 		}
 
-		bool PlacesOn()
-		{
-			return FrameAnchors::NamedByStage(PlaceClientId(IndexOf(Group::Frame), 0));
-		}
+		bool PlacesOn() { return FrameAnchors::NamedByStage(PlaceClientId(IndexOf(Group::Frame), 0)); }
 
 		void SplitPlaces(GroupBuild& a_build, std::size_t a_group)
 		{
@@ -1838,15 +1832,9 @@ namespace RenderGraph::Engine::Skeleton
 			Skel().shadowMapsFrame = RenderGraph::Frame::Driver::Current().frame;
 	}
 
-	bool CopyPostZPrepassDepth()
-	{
-		return RunCopy(CopyKind::Depth, true);
-	}
+	bool CopyPostZPrepassDepth() { return RunCopy(CopyKind::Depth, true); }
 
-	void MarkInstalled()
-	{
-		Skel().installed = true;
-	}
+	void MarkInstalled() { Skel().installed = true; }
 
 	bool ClearColour(RE::RENDER_TARGET a_target, const float a_colour[4])
 	{
@@ -1867,10 +1855,7 @@ namespace RenderGraph::Engine::Skeleton
 		return CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) && !FrameAnchors::InRun() && RunCopy(CopyKind::Main, true);
 	}
 
-	bool CopyDepthPassDepth()
-	{
-		return CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) && RunCopy(CopyKind::Depth);
-	}
+	bool CopyDepthPassDepth() { return CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer) && RunCopy(CopyKind::Depth); }
 
 	namespace Sites
 	{

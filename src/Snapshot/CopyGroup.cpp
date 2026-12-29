@@ -210,10 +210,7 @@ namespace Snapshot::CopyGroup
 		return *this;
 	}
 
-	std::uint64_t Member::Snapshot() const
-	{
-		return group ? group->snapshot : 0;
-	}
+	std::uint64_t Member::Snapshot() const { return group ? group->snapshot : 0; }
 
 	void Member::Release()
 	{
@@ -352,10 +349,7 @@ namespace Snapshot::CopyGroup
 			::RenderGraph::Fatal("copy group", "the update ended with its copy group unsealed");
 	}
 
-	bool Active()
-	{
-		return Get().active.load(std::memory_order_acquire) != 0;
-	}
+	bool Active() { return Get().active.load(std::memory_order_acquire) != 0; }
 
 	void NoteMemberRead(const char* a_site)
 	{

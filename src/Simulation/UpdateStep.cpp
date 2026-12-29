@@ -41,10 +41,7 @@ namespace Simulation::detail
 		}
 	}
 
-	bool UpdateStepping() noexcept
-	{
-		return g_stepping;
-	}
+	bool UpdateStepping() noexcept { return g_stepping; }
 
 	void InstallUpdateStep()
 	{

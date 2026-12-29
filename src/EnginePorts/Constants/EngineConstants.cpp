@@ -176,10 +176,7 @@ namespace RenderGraph::Engine::Constants
 			return EnginePools::Get().Map(a_resource, a_subresource, a_type, a_out);
 		}
 
-		bool UnmapEnginePool(ID3D11Resource* a_resource, UINT a_subresource)
-		{
-			return EnginePools::Get().Unmap(a_resource, a_subresource);
-		}
+		bool UnmapEnginePool(ID3D11Resource* a_resource, UINT a_subresource) { return EnginePools::Get().Unmap(a_resource, a_subresource); }
 	}
 
 	bool Active() { return RenderGraphRuntime::Get().IsActive(); }
@@ -198,10 +195,7 @@ namespace RenderGraph::Engine::Constants
 		return { region, region->srvIndex, static_cast<std::uint32_t>(region->offset) + at->offset, size, region->ConstantView(at->offset) };
 	}
 
-	void InstallGameHooks()
-	{
-		Tripwire::SetMapHooks({ .map = &MapEnginePool, .unmap = &UnmapEnginePool });
-	}
+	void InstallGameHooks() { Tripwire::SetMapHooks({ .map = &MapEnginePool, .unmap = &UnmapEnginePool }); }
 
 	void EndFrame()
 	{

@@ -209,50 +209,23 @@ namespace Simulation::Lane
 		}
 	}
 
-	std::uint32_t GetRate() noexcept
-	{
-		return g_rate.load(std::memory_order_relaxed);
-	}
+	std::uint32_t GetRate() noexcept { return g_rate.load(std::memory_order_relaxed); }
 
-	void SetRate(std::uint32_t a_rate) noexcept
-	{
-		g_rate.store(std::clamp(a_rate, kRateMin, kRateMax), std::memory_order_relaxed);
-	}
+	void SetRate(std::uint32_t a_rate) noexcept { g_rate.store(std::clamp(a_rate, kRateMin, kRateMax), std::memory_order_relaxed); }
 
-	bool MainOnlyPass() noexcept
-	{
-		return g_mainOnly;
-	}
+	bool MainOnlyPass() noexcept { return g_mainOnly; }
 
-	bool InPass() noexcept
-	{
-		return g_pass.active;
-	}
+	bool InPass() noexcept { return g_pass.active; }
 
-	bool MainPollsInput() noexcept
-	{
-		return g_mainOnly || (g_pass.active && g_overlapPass);
-	}
+	bool MainPollsInput() noexcept { return g_mainOnly || (g_pass.active && g_overlapPass); }
 
-	bool TailOutstanding() noexcept
-	{
-		return Tail::g_outstanding.load(std::memory_order_acquire);
-	}
+	bool TailOutstanding() noexcept { return Tail::g_outstanding.load(std::memory_order_acquire); }
 
-	bool StepUnsealed() noexcept
-	{
-		return Tail::g_step.load(std::memory_order_acquire);
-	}
+	bool StepUnsealed() noexcept { return Tail::g_step.load(std::memory_order_acquire); }
 
-	std::uint64_t TailJoins() noexcept
-	{
-		return Tail::g_joins.load(std::memory_order_acquire);
-	}
+	std::uint64_t TailJoins() noexcept { return Tail::g_joins.load(std::memory_order_acquire); }
 
-	void JoinTail()
-	{
-		Tail::Join(Tail::JoinReason::Other);
-	}
+	void JoinTail() { Tail::Join(Tail::JoinReason::Other); }
 
 	void StepProperBegins() noexcept
 	{
@@ -282,20 +255,11 @@ namespace Simulation::Lane
 		return true;
 	}
 
-	void CaptureBegins()
-	{
-		Tail::CloseWindow();
-	}
+	void CaptureBegins() { Tail::CloseWindow(); }
 
-	void SetAfterWriter(void (*a_callback)())
-	{
-		Tail::g_afterWriter = a_callback;
-	}
+	void SetAfterWriter(void (*a_callback)()) { Tail::g_afterWriter = a_callback; }
 
-	bool InWriter() noexcept
-	{
-		return Tail::t_writerDepth != 0;
-	}
+	bool InWriter() noexcept { return Tail::t_writerDepth != 0; }
 
 	std::string DescribeState()
 	{

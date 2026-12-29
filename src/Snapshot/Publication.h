@@ -81,10 +81,7 @@ namespace Snapshot
 	 * @brief The snapshot's events.gameDelta the first time a caller steps for it, else 0. For world state. A clock of visible motion steps by
 	 * PresentationClock::StepGameTime. Render owner.
 	 */
-	inline float StepOnce(UpdateTick& a_last)
-	{
-		return Advanced(a_last) ? Current()->events.gameDelta : 0.0f;
-	}
+	inline float StepOnce(UpdateTick& a_last) { return Advanced(a_last) ? Current()->events.gameDelta : 0.0f; }
 
 	/** @brief 0 before the first. Any thread. */
 	std::uint64_t CurrentId();

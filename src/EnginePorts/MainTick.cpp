@@ -117,20 +117,11 @@ namespace RenderGraph::Engine::MainTick
 		}
 	}
 
-	bool Add(std::string_view a_name, std::function<void()> a_callback)
-	{
-		return Insert(a_name, std::move(a_callback), false);
-	}
+	bool Add(std::string_view a_name, std::function<void()> a_callback) { return Insert(a_name, std::move(a_callback), false); }
 
-	bool AddFirst(std::string_view a_name, std::function<void()> a_callback)
-	{
-		return Insert(a_name, std::move(a_callback), true);
-	}
+	bool AddFirst(std::string_view a_name, std::function<void()> a_callback) { return Insert(a_name, std::move(a_callback), true); }
 
-	bool AddIdle(std::string_view a_name, std::function<void()> a_callback)
-	{
-		return Insert(a_name, std::move(a_callback), false, true);
-	}
+	bool AddIdle(std::string_view a_name, std::function<void()> a_callback) { return Insert(a_name, std::move(a_callback), false, true); }
 
 	void SetWaitHook(WaitHook a_hook, BusyTest a_busy, IdleJoin a_join)
 	{

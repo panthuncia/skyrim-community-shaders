@@ -558,15 +558,9 @@ namespace Input::Thread
 		});
 	}
 
-	bool Running()
-	{
-		return Get().running.load(std::memory_order_acquire);
-	}
+	bool Running() { return Get().running.load(std::memory_order_acquire); }
 
-	Sample Read()
-	{
-		return Get().published.Load();
-	}
+	Sample Read() { return Get().published.Load(); }
 
 	void StickIntegralAt(const Sample& a_sample, std::int64_t a_time, double& a_x, double& a_y)
 	{
@@ -616,10 +610,7 @@ namespace Input::Thread
 		state.clipAllowed.store(a_clipAllowed, std::memory_order_release);
 	}
 
-	void SetMenuCursor(bool a_shown)
-	{
-		Get().menuCursor.store(a_shown, std::memory_order_release);
-	}
+	void SetMenuCursor(bool a_shown) { Get().menuCursor.store(a_shown, std::memory_order_release); }
 
 	void Inject(std::int32_t a_x, std::int32_t a_y)
 	{

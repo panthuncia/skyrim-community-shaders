@@ -33,10 +33,7 @@ namespace RenderGraph::Engine::Tripwire
 		logger::info("[ORG] tripwire: the engine's device and immediate context are native handles ({} / {})", static_cast<const void*>(a_device), static_cast<const void*>(a_context));
 	}
 
-	ID3D11Device* EngineDevice()
-	{
-		return Installed().device.load(std::memory_order_acquire);
-	}
+	ID3D11Device* EngineDevice() { return Installed().device.load(std::memory_order_acquire); }
 
 	ID3D11DeviceContext* EngineContext()
 	{

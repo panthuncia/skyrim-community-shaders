@@ -1662,15 +1662,9 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		}
 	}
 
-	ID3D11Device* NativeDevice(const void* a_caller)
-	{
-		return IsForeign(a_caller) ? SideDeviceOrNull() : nullptr;
-	}
+	ID3D11Device* NativeDevice(const void* a_caller) { return IsForeign(a_caller) ? SideDeviceOrNull() : nullptr; }
 
-	ID3D11DeviceContext* NativeImmediate(const void* a_caller)
-	{
-		return IsForeign(a_caller) ? SideImmediateOrNull() : nullptr;
-	}
+	ID3D11DeviceContext* NativeImmediate(const void* a_caller) { return IsForeign(a_caller) ? SideImmediateOrNull() : nullptr; }
 
 	HRESULT NativeBackBuffer(const void* a_caller, REFIID a_riid, void** a_out)
 	{
@@ -1692,10 +1686,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		return texture ? texture->QueryInterface(a_riid, a_out) : E_FAIL;
 	}
 
-	void AdoptSideObject(ID3D11DeviceChild* a_object)
-	{
-		SideObjects::Adopt(SideDeviceOrNull(), a_object);
-	}
+	void AdoptSideObject(ID3D11DeviceChild* a_object) { SideObjects::Adopt(SideDeviceOrNull(), a_object); }
 
 	namespace
 	{

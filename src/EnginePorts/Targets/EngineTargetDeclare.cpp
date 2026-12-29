@@ -597,20 +597,11 @@ namespace RenderGraph::Engine::Targets
 		logger::info("[ORG] engine target set: tripwire handles in the fields ({} handles known to Identify)", state.identify.size());
 	}
 
-	FrameAnchors::Texture DisplayColour()
-	{
-		return SetDeclared() ? SlotOf(g_displayColour) : FrameAnchors::Texture{};
-	}
+	FrameAnchors::Texture DisplayColour() { return SetDeclared() ? SlotOf(g_displayColour) : FrameAnchors::Texture{}; }
 
-	FrameAnchors::Texture DisplayDepth()
-	{
-		return SetDeclared() ? SlotOf(g_displayDepth) : FrameAnchors::Texture{};
-	}
+	FrameAnchors::Texture DisplayDepth() { return SetDeclared() ? SlotOf(g_displayDepth) : FrameAnchors::Texture{}; }
 
-	ID3D11Texture2D* DisplayColourTexture()
-	{
-		return g_displayColour ? g_displayColour->D3D11() : nullptr;
-	}
+	ID3D11Texture2D* DisplayColourTexture() { return g_displayColour ? g_displayColour->D3D11() : nullptr; }
 
 	FrameAnchors::Texture DisplayTwinOf(TargetRef a_target)
 	{
@@ -623,10 +614,7 @@ namespace RenderGraph::Engine::Targets
 		return {};
 	}
 
-	FrameAnchors::Texture LocalMapDepth()
-	{
-		return SlotOf(g_localMapDepth);
-	}
+	FrameAnchors::Texture LocalMapDepth() { return SlotOf(g_localMapDepth); }
 
 	std::optional<DemandTarget> DemandTargetOf(const ID3D11Resource* a_texture)
 	{
