@@ -174,10 +174,7 @@ namespace SceneRenderer
 		RequestBuild([build, program] { return build(*program); },
 			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity),
 				expanded = precompile.shadow.expanded.contains(a_key)](Artifact a_artifact) {
-				if (!a_artifact)
-					PipelineManifest::Get().Forget(std::string(kShadowPipelineTag), manifestIdentity);
-				else if (!expanded)
-					PipelineManifest::Get().Record(std::string(kShadowPipelineTag), manifestIdentity, {});
+				NoteBuild(a_artifact, std::string(kShadowPipelineTag), manifestIdentity, {}, !expanded);
 				completions->shadow.Push({ key, a_artifact, live });
 				WakePipelineLane();
 			},

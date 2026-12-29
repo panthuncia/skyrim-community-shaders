@@ -322,10 +322,7 @@ namespace SceneRenderer
 			background = precompile.main.Background(a_key);
 		auto done = [completions = completions, key = a_key, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity),
 						manifestInputs = std::move(manifestInputs), expanded = precompile.main.expanded.contains(a_key)](Artifact a_artifact) {
-			if (!a_artifact)
-				PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
-			else if (!expanded)
-				PipelineManifest::Get().Record(manifestTag, manifestIdentity, manifestInputs);
+			NoteBuild(a_artifact, manifestTag, manifestIdentity, manifestInputs, !expanded);
 			completions->main.Push({ key, a_artifact, live });
 			WakePipelineLane();
 		};
@@ -1053,10 +1050,7 @@ namespace SceneRenderer
 		RequestBuild([build, joined] { return build(*joined); },
 			[completions = completions, key = a_key, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity)](
 				Artifact a_artifact) {
-				if (a_artifact)
-					PipelineManifest::Get().Record(manifestTag, manifestIdentity, {});
-				else
-					PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
+				NoteBuild(a_artifact, manifestTag, manifestIdentity);
 				completions->main.Push({ key, a_artifact, live });
 				WakePipelineLane();
 			},

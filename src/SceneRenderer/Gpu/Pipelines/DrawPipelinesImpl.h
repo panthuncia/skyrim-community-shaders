@@ -325,21 +325,15 @@ namespace SceneRenderer
 				handedOut = 0;
 			}
 
-			enum class PublishResult
-			{
-				Current,
-				Published,
-			};
-
-			/** @brief Brings a free or new version up to a_admitted and publishes it. */
+			/** @brief Brings a free or new version up to a_admitted and publishes it. False if the published one is there already. */
 			template <class Apply>
-			PublishResult Publish(std::uint32_t a_admitted, Apply&& a_apply)
+			bool Publish(std::uint32_t a_admitted, Apply&& a_apply)
 			{
 				published.Collect();
 				std::erase_if(retired, [](const std::shared_ptr<Version>& a_version) { return a_version.use_count() == 1; });
 				const auto current = published.Load();
 				if (current && current->applied == a_admitted)
-					return PublishResult::Current;
+					return false;
 				auto free = std::ranges::find_if(owned, [&](const std::shared_ptr<Version>& a_version) {
 					return !a_version || (a_version != current && a_version.use_count() == 1);
 				});
@@ -357,7 +351,7 @@ namespace SceneRenderer
 				for (auto& other : owned)
 					if (other && other != version && Util::SoleOwner(other))
 						other->pipelines = {};
-				return PublishResult::Published;
+				return true;
 			}
 		};
 
@@ -830,11 +824,7 @@ namespace SceneRenderer
 				std::shared_ptr<org::services::LivePipelineSlot> slot;
 				// Kept for the process, because a recording may still draw with them.
 				std::vector<org::services::PipelinePayload> retired;
-				struct Counters
-				{
-					std::atomic<std::uint32_t> requested{ 0 }, ready{ 0 }, failed{ 0 };
-				};
-				Counters counters;
+				ProgramFamilyCounters counters;
 			};
 			std::array<FamilyLane, kDrawFamilyLanes> families;
 			struct Refraction
@@ -847,11 +837,7 @@ namespace SceneRenderer
 				org::services::PipelinePayload built;
 				std::shared_ptr<org::services::LivePipelineSlot> slot;
 				std::vector<org::services::PipelinePayload> retired;
-				struct Counters
-				{
-					std::atomic<std::uint32_t> requested{ 0 }, ready{ 0 }, failed{ 0 };
-				};
-				Counters counters;
+				ProgramFamilyCounters counters;
 				void Reset();
 			};
 			Refraction refraction;
@@ -1023,6 +1009,14 @@ namespace SceneRenderer
 			PipelineManifest::Get().Record(found->second.tag, found->second.identity, found->second.inputs);
 			a_lines.erase(found);
 		}
+		/** @brief Lists a built pipeline in the manifest if a_list says so, and takes a failed one's line out. */
+		static void NoteBuild(const Artifact& a_artifact, const std::string& a_tag, const PipelineWords& a_identity, const PipelineWords& a_inputs = {}, bool a_list = true)
+		{
+			if (!a_artifact)
+				PipelineManifest::Get().Forget(a_tag, a_identity);
+			else if (a_list)
+				PipelineManifest::Get().Record(a_tag, a_identity, a_inputs);
+		}
 		static bool HasPipeline(const Entry& a_entry) { return a_entry.slot != kNotReady; }
 		static bool HasPipeline(const ForwardEntry& a_entry) { return a_entry.built != nullptr; }
 		/** @brief Lane. Play asked for a key: moves its startup build ahead, and records an expanded key's line, now or once it is built. */
@@ -1065,11 +1059,9 @@ namespace SceneRenderer
 
 		/** @brief Publishes a family's admitted pipelines and hands out their indices. */
 		template <class Family, class Version, class Publish, class OnReady>
-		typename Versions<Version>::PublishResult PublishAdmitted(Family& a_family, Versions<Version>& a_versions, std::uint32_t a_admitted, Publish&& a_publish, OnReady&& a_onReady)
+		void PublishAdmitted(Family& a_family, Versions<Version>& a_versions, std::uint32_t a_admitted, Publish&& a_publish, OnReady&& a_onReady)
 		{
-			using Result = typename Versions<Version>::PublishResult;
-			const auto result = a_versions.Publish(a_admitted, a_publish);
-			if (result == Result::Published)
+			if (a_versions.Publish(a_admitted, a_publish))
 				a_family.counters.setPublishes.fetch_add(1, std::memory_order_relaxed);
 			if (a_versions.handedOut != a_admitted) {
 				a_versions.handedOut = a_admitted;
@@ -1081,7 +1073,6 @@ namespace SceneRenderer
 					}
 				lane.dirty = true;
 			}
-			return result;
 		}
 
 		static void DrainLaneThunk();

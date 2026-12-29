@@ -166,10 +166,7 @@ namespace SceneRenderer
 		RequestBuild([build, drawProgram] { return build(*drawProgram); },
 			[completions = completions, f, live = std::move(live), manifestTag = DrawFamilyManifestTag(a_family),
 				manifestIdentity = std::move(manifestIdentity), manifestInputs = std::move(manifestInputs)](Artifact a_artifact) {
-				if (a_artifact)
-					PipelineManifest::Get().Record(manifestTag, manifestIdentity, manifestInputs);
-				else
-					PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
+				NoteBuild(a_artifact, manifestTag, manifestIdentity, manifestInputs);
 				completions->family[f].Push({ a_artifact, live });
 				WakePipelineLane();
 			});

@@ -133,12 +133,8 @@ namespace SceneRenderer
 		r.format = format;
 		RequestBuild([build, program] { return build(*program); },
 			[completions = completions, a_lines, generation = r.generation, format, live = std::move(live), manifestIdentity = std::move(manifestIdentity)](Artifact a_artifact) {
-				if (!a_lines) {
-					if (a_artifact)
-						PipelineManifest::Get().Record(std::string(kRefractionPipelineTag), manifestIdentity, {});
-					else
-						PipelineManifest::Get().Forget(std::string(kRefractionPipelineTag), manifestIdentity);
-				}
+				if (!a_lines)
+					NoteBuild(a_artifact, std::string(kRefractionPipelineTag), manifestIdentity);
 				completions->refraction.Push({ a_lines, generation, format, a_artifact, live });
 				WakePipelineLane();
 			});
@@ -207,10 +203,7 @@ namespace SceneRenderer
 		RequestBuild([build, program] { return build(*program); },
 			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity),
 				expanded](Artifact a_artifact) {
-				if (!a_artifact)
-					PipelineManifest::Get().Forget(std::string(kForwardPipelineTag), manifestIdentity);
-				else if (!expanded)
-					PipelineManifest::Get().Record(std::string(kForwardPipelineTag), manifestIdentity, {});
+				NoteBuild(a_artifact, std::string(kForwardPipelineTag), manifestIdentity, {}, !expanded);
 				completions->forward.Push({ key, a_artifact, live });
 				WakePipelineLane();
 			},
