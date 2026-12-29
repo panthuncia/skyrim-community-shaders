@@ -250,13 +250,8 @@ namespace RenderGraph::Engine::Tripwire
 		TW_STRIP Fail return ::RenderGraph::Engine::Tripwire::Detail::Failure<Ret>();                  \
 	}
 
-// The device and the swap chain wrap nothing.
-#define TW_TRIP_NATIVE(Ret, Name, Params, Args, Fail)                                                  \
-	Ret STDMETHODCALLTYPE Name Params override                                                         \
-	{                                                                                                  \
-		core.Record(static_cast<std::uint16_t>(Slot::Name), #Name, _ReturnAddress(), false, {});       \
-		TW_STRIP Fail return ::RenderGraph::Engine::Tripwire::Detail::Failure<Ret>();                  \
-	}
+// For the device and the swap chain, whose handle classes override every slot.
+#define TW_NO_TRIP(Ret, Name, Params, Args, Fail)
 
 // Another plugin's call goes to its thread's deferred context (ForeignDraws), its getters of bound state too.
 #define TW_TRIP_CONTEXT(Ret, Name, Params, Args, Fail)                                                                \
@@ -328,11 +323,8 @@ namespace RenderGraph::Engine::Tripwire
 #pragma warning(disable: 4100)
 	TW_DECLARE_TRIPS_AS(ID3D11DeviceContext, TW_TRIP_CONTEXT)
 #pragma warning(pop)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-parameter"
-	TW_DECLARE_TRIPS_AS(ID3D11Device, TW_TRIP_NATIVE)
-	TW_DECLARE_TRIPS_AS(IDXGISwapChain, TW_TRIP_NATIVE)
-#pragma clang diagnostic pop
+	TW_DECLARE_TRIPS_AS(ID3D11Device, TW_NO_TRIP)
+	TW_DECLARE_TRIPS_AS(IDXGISwapChain, TW_NO_TRIP)
 
 	namespace Detail
 	{
