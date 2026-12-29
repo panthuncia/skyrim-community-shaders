@@ -350,20 +350,20 @@ namespace SceneRenderer::Direct::detail
 		a_view.drawable->Arrive();
 	}
 
-	/** @brief Any thread. For a staged view with nothing to cull. */
-	void DispatchStage(FrameSlot& a_slot, SiteRun& a_run, SiteView& a_view)
-	{
-		a_slot.outstanding.fetch_add(1, std::memory_order_acq_rel);
-		if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "dclf cpu forward sort",
-				[slot = &a_slot, run = &a_run, view = &a_view](const auto&) {
-					StageView(*slot, *run, *view);
-					slot->outstanding.fetch_sub(1, std::memory_order_acq_rel);
-				}))
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the preparation pool refused a CPU-pipeline forward sort");
-	}
-
 	namespace
 	{
+		/** @brief Any thread. Runs a_work on DCLF's pool. The slot stays open until it is done. */
+		template <class Work>
+		void DispatchSlotJob(FrameSlot& a_slot, const char* a_name, const char* a_what, Work a_work)
+		{
+			a_slot.outstanding.fetch_add(1, std::memory_order_acq_rel);
+			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), a_name, [slot = &a_slot, work = std::move(a_work)](const auto&) {
+					work();
+					slot->outstanding.fetch_sub(1, std::memory_order_acq_rel);
+				}))
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the preparation pool refused a CPU-pipeline {}", a_what));
+		}
+
 		/** @brief Render thread, before the view's culls are dispatched. Its last cull then sorts its draws. */
 		void ArmStage(SiteView& a_view, RecordBindings& a_bindings)
 		{
@@ -392,39 +392,30 @@ namespace SceneRenderer::Direct::detail
 		a_view.cullJobs.store(static_cast<std::uint32_t>((count + jobBatches - 1) / jobBatches), std::memory_order_release);
 		if (!count) {
 			if (a_view.stageBindings)
-				DispatchStage(a_slot, a_run, a_view);
+				DispatchSlotJob(a_slot, "dclf cpu forward sort", "forward sort", [slot = &a_slot, run = &a_run, view = &a_view] { StageView(*slot, *run, *view); });
 			else
 				a_view.drawable->Arrive();
 		}
 		for (std::size_t first = 0; first < count; first += jobBatches) {
 			const std::size_t end = std::min(count, first + jobBatches);
-			a_slot.outstanding.fetch_add(1, std::memory_order_acq_rel);
-			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "dclf cpu cull",
-					[slot = &a_slot, run = &a_run, view = &a_view, frame = a_frame, first, end](const auto&) {
-						const bool lastStamps = CullJob(*slot, *run, *view, *frame, first, end);
-						// The last cull job of a staged view sorts it here. The frame's sort rows were filled before its culls began.
-						if (view->cullJobs.fetch_sub(1, std::memory_order_acq_rel) == 1) {
-							if (view->stageBindings)
-								StageView(*slot, *run, *view);
-							else
-								view->drawable->Arrive();
-						}
-						if (lastStamps)
-							DiffVisibility(*frame);
-						slot->outstanding.fetch_sub(1, std::memory_order_acq_rel);
-					}))
-				::RenderGraph::Fatal("Drawcall Limit Fix", "the preparation pool refused a CPU-pipeline cull");
+			DispatchSlotJob(a_slot, "dclf cpu cull", "cull", [slot = &a_slot, run = &a_run, view = &a_view, frame = a_frame, first, end] {
+				const bool lastStamps = CullJob(*slot, *run, *view, *frame, first, end);
+				// The last cull job of a staged view sorts it here. The frame's sort rows were filled before its culls began.
+				if (view->cullJobs.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+					if (view->stageBindings)
+						StageView(*slot, *run, *view);
+					else
+						view->drawable->Arrive();
+				}
+				if (lastStamps)
+					DiffVisibility(*frame);
+			});
 		}
 	}
 
 	void DispatchSiteCulls(FrameSlot& a_slot, std::function<void()> a_dispatch)
 	{
-		a_slot.outstanding.fetch_add(1, std::memory_order_acq_rel);
-		if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "dclf cpu site culls", [slot = &a_slot, dispatch = std::move(a_dispatch)](const auto&) {
-				dispatch();
-				slot->outstanding.fetch_sub(1, std::memory_order_acq_rel);
-			}))
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the preparation pool refused a CPU-pipeline site's culls");
+		DispatchSlotJob(a_slot, "dclf cpu site culls", "site's culls", std::move(a_dispatch));
 	}
 
 	/** @brief The last arrival dispatches main colour. */
