@@ -30,12 +30,18 @@ namespace RenderGraph::Frame
 {
 	namespace
 	{
+		template <class... Args>
+		[[noreturn]] void Refuse(fmt::format_string<Args...> a_format, Args&&... a_args)
+		{
+			RenderGraph::Fatal("frame declaration", fmt::format(a_format, std::forward<Args>(a_args)...));
+		}
+
 		/** @brief Declarations are made and evaluated on the thread that owns rendering, so the registry has no lock. */
 		void RequireRenderOwner(std::string_view a_what)
 		{
 			if (!FrameAnchors::IsRenderOwner())
-				RenderGraph::Fatal("frame declaration", fmt::format("{} ran on thread {}, which does not own rendering; declarations are made and evaluated there only",
-															a_what, ::GetCurrentThreadId()));
+				Refuse("{} ran on thread {}, which does not own rendering; declarations are made and evaluated there only",
+					a_what, ::GetCurrentThreadId());
 		}
 
 		const org::services::VariableSnapshot* DeclaredSnapshotOf(const void* a_snapshot)
@@ -48,17 +54,17 @@ namespace RenderGraph::Frame
 			if (!a_dependency.frameVariable.empty()) {
 				const auto index = Vars::Lane::IndexOf(a_dependency.frameVariable);
 				if (index == UINT32_MAX)
-					RenderGraph::Fatal("frame declaration", fmt::format("{} depends on {}, which is no frame variable", a_owner, a_dependency.frameVariable));
+					Refuse("{} depends on {}, which is no frame variable", a_owner, a_dependency.frameVariable);
 				return index;
 			}
 			if (!a_dependency.setting)
-				RenderGraph::Fatal("frame declaration", fmt::format("{} depends on a setting that is not bound (CS::Setting::Bind)", a_owner));
+				Refuse("{} depends on a setting that is not bound (CS::Setting::Bind)", a_owner);
 			std::vector<std::byte> bytes(a_dependency.settingSize);
 			if (!CS::SettingRegistry::RaisedBytes(a_dependency.setting, bytes.data(), bytes.size()))
-				RenderGraph::Fatal("frame declaration", fmt::format("{} depends on the setting {}, whose binding is not {} bytes", a_owner, CS::SettingRegistry::Name(a_dependency.setting),
-															a_dependency.settingSize));
+				Refuse("{} depends on the setting {}, whose binding is not {} bytes", a_owner, CS::SettingRegistry::Name(a_dependency.setting),
+					a_dependency.settingSize);
 			if (bytes.size() > Vars::Lane::SettingValue::kCapacity)
-				RenderGraph::Fatal("frame declaration", fmt::format("{} depends on the setting {}, which is too big to travel with a revision", a_owner, CS::SettingRegistry::Name(a_dependency.setting)));
+				Refuse("{} depends on the setting {}, which is too big to travel with a revision", a_owner, CS::SettingRegistry::Name(a_dependency.setting));
 			return Vars::Lane::SettingIndex(a_dependency.setting, CS::SettingRegistry::Name(a_dependency.setting), bytes.data(), bytes.size());
 		}
 
@@ -112,9 +118,10 @@ namespace RenderGraph::Frame
 		{
 			for (std::size_t i = 0; i < a_state.indices.size() && i < a_dependencies.size(); ++i)
 				if (!a_dependencies[i].frameVariable.empty() && Vars::Lane::ConstantsOnly(a_state.indices[i]))
-					RenderGraph::Fatal("frame declaration", fmt::format("{} depends on {}, which holds constants only and may not size a texture or a buffer; size it by a "
-																		"sizing variable such as RenderSize or DisplaySize",
-																a_owner, a_dependencies[i].frameVariable));
+					Refuse(
+						"{} depends on {}, which holds constants only and may not size a texture or a buffer; size it by a "
+						"sizing variable such as RenderSize or DisplaySize",
+						a_owner, a_dependencies[i].frameVariable);
 		}
 	}
 
@@ -300,17 +307,27 @@ namespace RenderGraph::Frame
 				return { a_desc.Width, a_desc.Height, a_desc.ArraySize };
 		}
 
-		/** @brief Whether they differ in more than their extent. A 2D texture's slice count is part of its extent. */
 		template <class Desc>
-		bool ShapeDiffers(Desc a_left, Desc a_right)
+		Desc WithExtent(Desc a_desc, const DeclaredExtent& a_extent)
 		{
-			a_left.Width = a_right.Width;
-			a_left.Height = a_right.Height;
+			a_desc.Width = a_extent[0];
+			a_desc.Height = a_extent[1];
 			if constexpr (std::is_same_v<Desc, D3D11_TEXTURE3D_DESC>)
-				a_left.Depth = a_right.Depth;
+				a_desc.Depth = a_extent[2];
 			else
-				a_left.ArraySize = a_right.ArraySize;
-			return std::memcmp(&a_left, &a_right, sizeof(Desc)) != 0;
+				a_desc.ArraySize = a_extent[2];
+			return a_desc;
+		}
+
+		/** @brief a_desc's extent. Fatal when a_desc differs from a_base in anything else. A 2D texture's slice count is part of its extent. */
+		template <class Desc>
+		DeclaredExtent ExtentOfSameShape(const Desc& a_desc, const Desc& a_base, std::string_view a_name)
+		{
+			const auto extent = ExtentOfDesc(a_desc);
+			const auto expected = WithExtent(a_base, extent);
+			if (std::memcmp(&a_desc, &expected, sizeof(Desc)) != 0)
+				Refuse("{}'s description changed more than its extent", a_name);
+			return extent;
 		}
 
 		template <class Twin, class DescFn>
@@ -318,7 +335,7 @@ namespace RenderGraph::Frame
 		{
 			RequireRenderOwner(fmt::format("the declaration of {}", a_name));
 			if (!a_desc)
-				RenderGraph::Fatal("frame declaration", fmt::format("{} has no description", a_name));
+				Refuse("{} has no description", a_name);
 			auto declaration = std::make_shared<Detail::TextureDeclaration>();
 			declaration->name = a_name;
 			declaration->dependencies.Resolve(a_dependencies, a_name);
@@ -329,17 +346,18 @@ namespace RenderGraph::Frame
 			// user outside the graphs, whose handle follows the placed image only when the versions are ORG textures (nativeOwned).
 			if (a_options.lifetime == GraphResources::Lifetime::Transient &&
 				((a_options.d3d11 != GraphResources::Export::None && !a_options.nativeOwned) || a_options.birth.Writes()))
-				RenderGraph::Fatal("frame declaration", fmt::format("{} is declared Transient with a D3D11 export or a birth that writes it; a Transient "
-																	"declared texture is graph-only (or a native-owned export) and born undefined, so declare it "
-																	"Persistent or History",
-															a_name));
+				Refuse(
+					"{} is declared Transient with a D3D11 export or a birth that writes it; a Transient "
+					"declared texture is graph-only (or a native-owned export) and born undefined, so declare it "
+					"Persistent or History",
+					a_name);
 			const auto newest = declaration->dependencies.ValuesOf(nullptr, declaration->name);
 			const auto desc = a_desc(newest);
 			auto twin = std::make_shared<Twin>(desc, a_name, a_options);
 			if (!*twin)
-				RenderGraph::Fatal("frame declaration", fmt::format("{} could not be made", a_name));
+				Refuse("{} could not be made", a_name);
 			if (const auto why = twin->WhyUnborn())
-				RenderGraph::Fatal("frame declaration", fmt::format("{} cannot be born as declared: {}", a_name, *why));
+				Refuse("{} cannot be born as declared: {}", a_name, *why);
 			declaration->bornPending = twin->BirthOf().Writes();
 			auto* typed = twin.get();
 			declaration->asked = ExtentOfDesc(desc);
@@ -357,21 +375,11 @@ namespace RenderGraph::Frame
 			return { std::move(declaration), typed };
 		}
 
-		/** @brief Fatal on a change other than the extent. */
 		DeclaredExtent EvaluateTexture(Detail::TextureDeclaration& a_texture, const Inputs& a_values)
 		{
-			if (a_texture.desc3D) {
-				auto& twin = static_cast<GraphResources::Texture3D&>(*a_texture.twin);
-				const auto desc = a_texture.desc3D(a_values);
-				if (ShapeDiffers(desc, twin.Desc()))
-					RenderGraph::Fatal("frame declaration", fmt::format("{}'s description changed more than its extent", a_texture.name));
-				return ExtentOfDesc(desc);
-			}
-			auto& twin = static_cast<GraphResources::Texture2D&>(*a_texture.twin);
-			const auto desc = a_texture.desc2D(a_values);
-			if (ShapeDiffers(desc, twin.Desc()))
-				RenderGraph::Fatal("frame declaration", fmt::format("{}'s description changed more than its extent", a_texture.name));
-			return ExtentOfDesc(desc);
+			if (a_texture.desc3D)
+				return ExtentOfSameShape(a_texture.desc3D(a_values), static_cast<GraphResources::Texture3D&>(*a_texture.twin).Desc(), a_texture.name);
+			return ExtentOfSameShape(a_texture.desc2D(a_values), static_cast<GraphResources::Texture2D&>(*a_texture.twin).Desc(), a_texture.name);
 		}
 
 		/** @brief The description's element count. */
@@ -380,9 +388,9 @@ namespace RenderGraph::Frame
 			auto shape = a_desc;
 			shape.ByteWidth = a_buffer.shape.ByteWidth;
 			if (std::memcmp(&shape, &a_buffer.shape, sizeof(D3D11_BUFFER_DESC)) != 0)
-				RenderGraph::Fatal("frame declaration", fmt::format("{}'s description changed more than its size", a_buffer.name));
+				Refuse("{}'s description changed more than its size", a_buffer.name);
 			if (!a_desc.ByteWidth || a_desc.ByteWidth % a_desc.StructureByteStride != 0)
-				RenderGraph::Fatal("frame declaration", fmt::format("{}'s size, {} bytes, is no whole number of {}-byte elements", a_buffer.name, a_desc.ByteWidth, a_desc.StructureByteStride));
+				Refuse("{}'s size, {} bytes, is no whole number of {}-byte elements", a_buffer.name, a_desc.ByteWidth, a_desc.StructureByteStride);
 			return a_desc.ByteWidth / a_desc.StructureByteStride;
 		}
 
@@ -401,7 +409,7 @@ namespace RenderGraph::Frame
 			return [name = std::string(a_name), desc = std::move(a_desc), on = std::move(a_exists.on)](const Inputs& a_inputs) {
 				auto out = desc(a_inputs);
 				if (!out.MipLevels)
-					RenderGraph::Fatal("frame declaration", fmt::format("{} has an existence rule and the whole mip chain; give it a fixed mip count", name));
+					Refuse("{} has an existence rule and the whole mip chain; give it a fixed mip count", name);
 				if (on(a_inputs))
 					return out;
 				const auto smallest = DeclaredSmallestExtent(out.MipLevels);
@@ -443,7 +451,7 @@ namespace RenderGraph::Frame
 			const bool made = a_client.functions.makeState ? static_cast<bool>(state = a_client.functions.makeState(key.get(), desc)) :
 			                                                 a_client.functions.make(key.get(), desc);
 			if (!made)
-				RenderGraph::Fatal("frame declaration", fmt::format("client {} could not be made for its new key", a_client.id));
+				Refuse("client {} could not be made for its new key", a_client.id);
 			desc.id = a_client.id;
 			// A schedule that still holds the old registration keeps running it until the new build is in. Held finds its state by the generation.
 			desc.generation = ++a_client.generation;
@@ -453,7 +461,7 @@ namespace RenderGraph::Frame
 				desc.registration = std::move(registration);
 			}
 			if (!FrameAnchors::Register(std::move(desc)))
-				RenderGraph::Fatal("frame declaration", fmt::format("client {} was refused by the frame anchors", a_client.id));
+				Refuse("client {} was refused by the frame anchors", a_client.id);
 			a_client.registered = true;
 			a_client.adoptPending = a_client.functions.adopted || a_client.functions.makeState;
 			const auto* values = DeclaredSnapshotOf(a_values.Snapshot());
@@ -462,6 +470,16 @@ namespace RenderGraph::Frame
 			logger::info("[ORG] frame declaration: client {} registered for the next revision", a_client.id);
 			return FrameAnchors::StageBuildNeed{ before | FrameAnchors::ClientSegments(a_client.id), FrameAnchors::ClientsSerial(),
 				fmt::format("client '{}'", a_client.id) };
+		}
+
+		void AdoptRegistration(Detail::ClientDeclaration& a_client)
+		{
+			a_client.adoptPending = false;
+			// The newest registration has the registered key.
+			if (!a_client.states.empty())
+				a_client.adoptedState = a_client.states.back().state;
+			if (a_client.functions.adopted)
+				a_client.functions.adopted(a_client.key.get(), a_client.adoptedState);
 		}
 	}
 
@@ -483,7 +501,7 @@ namespace RenderGraph::Frame
 		// Only a derived variable has no table index.
 		const auto index = a_variable.index != Vars::kNoTableIndex ? a_variable.index : Vars::Lane::IndexOf(a_variable.name);
 		if (index == UINT32_MAX)
-			RenderGraph::Fatal("frame declaration", fmt::format("{} is no frame variable", a_variable.name));
+			Refuse("{} is no frame variable", a_variable.name);
 		CheckDeclared(index, a_variable.name);
 		const org::services::Variable<T> variable{ index };
 		if (const auto* values = DeclaredSnapshotOf(snapshot); values && index < values->Size())
@@ -508,19 +526,19 @@ namespace RenderGraph::Frame
 	void Inputs::ReadSetting(CS::SettingVariableId a_id, void* a_out, std::size_t a_size) const
 	{
 		if (!a_id)
-			RenderGraph::Fatal("frame declaration", "a read of a setting that is not bound (CS::Setting::Bind)");
+			Refuse("a read of a setting that is not bound (CS::Setting::Bind)");
 		const auto index = Vars::Lane::SettingIndex(a_id, {}, nullptr, 0);
 		CheckDeclared(index, CS::SettingRegistry::Name(a_id));
 		if (const auto* values = DeclaredSnapshotOf(snapshot); values && index != UINT32_MAX && index < values->Size()) {
 			const auto& value = values->Get(org::services::Variable<Vars::Lane::SettingValue>{ index });
 			if (value.size != a_size)
-				RenderGraph::Fatal("frame declaration", fmt::format("the setting {} holds {} bytes in its revision, not {}", CS::SettingRegistry::Name(a_id), value.size, a_size));
+				Refuse("the setting {} holds {} bytes in its revision, not {}", CS::SettingRegistry::Name(a_id), value.size, a_size);
 			std::memcpy(a_out, value.bytes.data(), a_size);
 			return;
 		}
 		// Not in a revision yet.
 		if (!CS::SettingRegistry::RaisedBytes(a_id, a_out, a_size))
-			RenderGraph::Fatal("frame declaration", fmt::format("the setting {} is not bound at {} bytes", CS::SettingRegistry::Name(a_id), a_size));
+			Refuse("the setting {} is not bound at {} bytes", CS::SettingRegistry::Name(a_id), a_size);
 	}
 
 	DeclaredTexture2D DeclareTexture2D(std::string a_name, Dependencies a_dependencies, Texture2DDescFn a_desc, const GraphResources::Options& a_options,
@@ -564,7 +582,7 @@ namespace RenderGraph::Frame
 			return { DependsOn(a_size), [a_size, a_desc, divisor](const Inputs& a_inputs) {
 						const auto size = a_inputs.Get(a_size);
 						if (!size.width || !size.height)
-							RenderGraph::Fatal("frame declaration", fmt::format("{} is zero; the engine target set writes the display size before the first declaration", a_size.name));
+							Refuse("{} is zero; the engine target set writes the display size before the first declaration", a_size.name);
 						auto desc = a_desc;
 						desc.Width = (std::max)(size.width / divisor, 1u);
 						desc.Height = (std::max)(size.height / divisor, 1u);
@@ -605,9 +623,10 @@ namespace RenderGraph::Frame
 		{
 			if (a_options.lifetime == GraphResources::Lifetime::Persistent || a_options.versioned || a_options.d3d11 != GraphResources::Export::None ||
 				a_options.joinSlot)
-				RenderGraph::Fatal("frame declaration", fmt::format("{} is a declared transient with a lifetime, versions or an export it cannot have; it is "
-																	"Transient (or History to keep it apart), graph-only and unversioned",
-															a_name));
+				Refuse(
+					"{} is a declared transient with a lifetime, versions or an export it cannot have; it is "
+					"Transient (or History to keep it apart), graph-only and unversioned",
+					a_name);
 		}
 
 		std::shared_ptr<Detail::TransientDeclaration> MakeTransientDeclaration(std::string a_name, Dependencies a_dependencies,
@@ -627,18 +646,6 @@ namespace RenderGraph::Frame
 			return declaration;
 		}
 
-		template <class Desc>
-		Desc WithExtent(Desc a_desc, const DeclaredExtent& a_extent)
-		{
-			a_desc.Width = a_extent[0];
-			a_desc.Height = a_extent[1];
-			if constexpr (std::is_same_v<Desc, D3D11_TEXTURE3D_DESC>)
-				a_desc.Depth = a_extent[2];
-			else
-				a_desc.ArraySize = a_extent[2];
-			return a_desc;
-		}
-
 		/** @brief What this thread registered for the graph being built. */
 		thread_local std::vector<std::string> t_buildTransients;
 	}
@@ -646,7 +653,7 @@ namespace RenderGraph::Frame
 	DeclaredTransient2D DeclareTransient2D(std::string a_name, SizedDesc2D a_desc, const GraphResources::Options& a_options)
 	{
 		if (!a_desc.desc)
-			RenderGraph::Fatal("frame declaration", fmt::format("{} has no description", a_name));
+			Refuse("{} has no description", a_name);
 		auto declaration = MakeTransientDeclaration(std::move(a_name), std::move(a_desc.dependencies), a_options);
 		declaration->base2D = a_desc.desc(declaration->resolved.ValuesOf(nullptr, declaration->name));
 		declaration->desc2D = std::move(a_desc.desc);
@@ -656,7 +663,7 @@ namespace RenderGraph::Frame
 	DeclaredTransient3D DeclareTransient3D(std::string a_name, Dependencies a_dependencies, Texture3DDescFn a_desc, const GraphResources::Options& a_options)
 	{
 		if (!a_desc)
-			RenderGraph::Fatal("frame declaration", fmt::format("{} has no description", a_name));
+			Refuse("{} has no description", a_name);
 		auto declaration = MakeTransientDeclaration(std::move(a_name), std::move(a_dependencies), a_options);
 		declaration->base3D = a_desc(declaration->resolved.ValuesOf(nullptr, declaration->name));
 		declaration->desc3D = std::move(a_desc);
@@ -679,17 +686,10 @@ namespace RenderGraph::Frame
 	typename DeclaredTransient<Twin>::Extent DeclaredTransient<Twin>::ExtentAt(const Inputs& a_values) const
 	{
 		const auto values = declaration->resolved.ValuesOf(a_values.Snapshot(), declaration->name);
-		if constexpr (std::is_same_v<Twin, GraphResources::Texture3D>) {
-			const auto desc = declaration->desc3D(values);
-			if (ShapeDiffers(desc, declaration->base3D))
-				RenderGraph::Fatal("frame declaration", fmt::format("{}'s description changed more than its extent", declaration->name));
-			return ExtentOfDesc(desc);
-		} else {
-			const auto desc = declaration->desc2D(values);
-			if (ShapeDiffers(desc, declaration->base2D))
-				RenderGraph::Fatal("frame declaration", fmt::format("{}'s description changed more than its extent", declaration->name));
-			return ExtentOfDesc(desc);
-		}
+		if constexpr (std::is_same_v<Twin, GraphResources::Texture3D>)
+			return ExtentOfSameShape(declaration->desc3D(values), declaration->base3D, declaration->name);
+		else
+			return ExtentOfSameShape(declaration->desc2D(values), declaration->base2D, declaration->name);
 	}
 
 	template <class Twin>
@@ -707,8 +707,7 @@ namespace RenderGraph::Frame
 		else
 			twin = std::make_shared<Twin>(WithExtent(declaration->base2D, a_extent), declaration->name, declaration->options);
 		if (!*twin)
-			RenderGraph::Fatal("frame declaration",
-				fmt::format("the declared transient {} could not be made at {}x{}x{}", declaration->name, a_extent[0], a_extent[1], a_extent[2]));
+			Refuse("the declared transient {} could not be made at {}x{}x{}", declaration->name, a_extent[0], a_extent[1], a_extent[2]);
 		return twin;
 	}
 
@@ -741,27 +740,27 @@ namespace RenderGraph::Frame
 	{
 		RequireRenderOwner(fmt::format("the declaration of {}", a_name));
 		if (!a_desc)
-			RenderGraph::Fatal("frame declaration", fmt::format("{} has no description", a_name));
+			Refuse("{} has no description", a_name);
 		auto declaration = std::make_shared<Detail::BufferDeclaration>();
 		declaration->name = a_name;
 		declaration->dependencies.Resolve(a_dependencies, a_name);
 		RequireSizes(a_dependencies, declaration->dependencies, a_name);
 		const auto desc = a_desc(declaration->dependencies.ValuesOf(nullptr, declaration->name));
 		if (!(desc.MiscFlags & D3D11_RESOURCE_MISC_BUFFER_STRUCTURED) || !desc.StructureByteStride)
-			RenderGraph::Fatal("frame declaration", fmt::format("{} is no structured buffer", a_name));
+			Refuse("{} is no structured buffer", a_name);
 		declaration->shape = desc;
 		const auto elements = BufferElements(*declaration, desc);
 		auto options = a_options;
 		options.versioned = true;
 		auto twin = std::make_shared<GraphResources::StructuredBuffer>(desc, elements, a_name, options);
 		if (!*twin)
-			RenderGraph::Fatal("frame declaration", fmt::format("{} could not be made", a_name));
+			Refuse("{} could not be made", a_name);
 		if (!twin->BufferVersions())
-			RenderGraph::Fatal("frame declaration", fmt::format("{} has no versions: a declared buffer is not a transient", a_name));
+			Refuse("{} has no versions: a declared buffer is not a transient", a_name);
 		using BirthKind = Birth::Kind;
 		const auto birth = a_options.birth.GetKind();
 		if (birth == BirthKind::Value || birth == BirthKind::Fill)
-			RenderGraph::Fatal("frame declaration", fmt::format("{} is a buffer born with a value or contents; a buffer is born Zero or Undefined", a_name));
+			Refuse("{} is a buffer born with a value or contents; a buffer is born Zero or Undefined", a_name);
 		declaration->zero = birth == BirthKind::Zero;
 		declaration->bornPending = declaration->zero;
 		auto* typed = twin.get();
@@ -792,7 +791,7 @@ namespace RenderGraph::Frame
 		const auto generation = out.placement.generation;
 		const auto found = std::ranges::find(a_client->states, generation, &RegistrationState::generation);
 		if (found == a_client->states.end())
-			RenderGraph::Fatal("frame declaration", fmt::format("the frame's schedule holds registration {} of client {}, which it never made", generation, a_client->id));
+			Refuse("the frame's schedule holds registration {} of client {}, which it never made", generation, a_client->id);
 		out.state = found->state;
 		return out;
 	}
@@ -814,7 +813,7 @@ namespace RenderGraph::Frame
 	{
 		RequireRenderOwner(fmt::format("the declaration of client {}", a_id));
 		if (!a_functions.key || !a_functions.equal || (!a_functions.make && !a_functions.makeState))
-			RenderGraph::Fatal("frame declaration", fmt::format("client {} has no key or make function", a_id));
+			Refuse("client {} has no key or make function", a_id);
 		auto declaration = std::make_shared<ClientDeclaration>();
 		declaration->id = std::move(a_id);
 		declaration->dependencies.Resolve(a_dependencies, declaration->id);
@@ -829,7 +828,7 @@ namespace RenderGraph::Frame
 	{
 		RequireRenderOwner(fmt::format("the declaration of program {}", a_name));
 		if (!a_functions.key || !a_functions.equal || !a_functions.build)
-			RenderGraph::Fatal("frame declaration", fmt::format("program {} has no key or build function", a_name));
+			Refuse("program {} has no key or build function", a_name);
 		auto declaration = std::make_shared<ProgramDeclaration>();
 		declaration->name = std::move(a_name);
 		declaration->dependencies.Resolve(a_dependencies, declaration->name);
@@ -848,7 +847,7 @@ namespace RenderGraph::Frame
 		const auto key = KeyAt(*a_program, a_values);
 		if (const auto* found = FindProgram(*a_program, key))
 			return *found;
-		RenderGraph::Fatal("frame declaration", fmt::format("program {} has no build for this revision's values", a_program->name));
+		Refuse("program {} has no build for this revision's values", a_program->name);
 	}
 
 	Detail::ErasedProgram Detail::AdoptedProgram(const ProgramDeclaration* a_program)
@@ -865,14 +864,14 @@ namespace RenderGraph::Frame
 			if (known == name)
 				return { known };
 		if (!a_fn)
-			RenderGraph::Fatal("frame declaration", fmt::format("{} has no function", name));
+			Refuse("{} has no function", name);
 		const auto setting = IndexOfDependency(a_setting, name);
 		const auto size = a_setting.settingSize;
 		const auto& stored = s_names.emplace_back(name);
 		Vars::Lane::DeriveUint(stored, setting, [fn = std::move(a_fn), setting, size, label = std::string_view(stored)](const org::services::VariableSnapshot& a_values) {
 			const auto& value = a_values.Get(org::services::Variable<Vars::Lane::SettingValue>{ setting });
 			if (value.size != size)
-				RenderGraph::Fatal("frame declaration", fmt::format("{} reads a setting of {} bytes, which holds {}", label, size, value.size));
+				Refuse("{} reads a setting of {} bytes, which holds {}", label, size, value.size);
 			return fn(value.bytes.data());
 		});
 		return { stored };
@@ -1029,7 +1028,7 @@ namespace RenderGraph::Frame
 				return;
 			Programs::JoinSetup("the setup build of the declared programs");
 			if (!ProgramsReady(a_values))
-				RenderGraph::Fatal("frame declaration", "a declared program has no build for the setup values after the setup wait");
+				Refuse("a declared program has no build for the setup values after the setup wait");
 		}
 
 		std::size_t AdoptAtSetup()
@@ -1042,11 +1041,7 @@ namespace RenderGraph::Frame
 				const auto client = weak.lock();
 				if (!client || !client->adoptPending || !client->registered)
 					continue;
-				client->adoptPending = false;
-				if (!client->states.empty())
-					client->adoptedState = client->states.back().state;
-				if (client->functions.adopted)
-					client->functions.adopted(client->key.get(), client->adoptedState);
+				AdoptRegistration(*client);
 				++adopted;
 			}
 			return adopted;
@@ -1083,12 +1078,7 @@ namespace RenderGraph::Frame
 				const auto key = client->functions.key(client->dependencies.ValuesOf(adopted.get(), client->id));
 				if (!key || !client->functions.equal(key.get(), client->key.get()))
 					continue;
-				client->adoptPending = false;
-				// The newest registration has the registered key.
-				if (!client->states.empty())
-					client->adoptedState = client->states.back().state;
-				if (client->functions.adopted)
-					client->functions.adopted(client->key.get(), client->adoptedState);
+				AdoptRegistration(*client);
 			}
 		}
 	}
