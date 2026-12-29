@@ -296,7 +296,7 @@ namespace SceneRenderer
 		b.payloadFailed = false;
 		b.publicationWaited = false;
 		b.timing.ahead = true;
-		b.timing.aheadMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+		b.timing.aheadMs = MillisecondsSince(start);
 	}
 
 	std::shared_ptr<const IndirectDraws::Impl::DrawPublication> IndirectDraws::Impl::RunAhead(std::shared_ptr<const SceneTables> a_tables,
@@ -333,9 +333,6 @@ namespace SceneRenderer
 		// Stage 0 makes the stream views and the participants' shared halves. The main build reads the stream views only in Finish, so the
 		// two stages can overlap.
 		auto& pairStats = mainRows.pairStats;
-		const auto msSince = [](std::chrono::steady_clock::time_point a_start) {
-			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a_start).count();
-		};
 		const auto stagesStart = std::chrono::steady_clock::now();
 		Draws::MainBuildStages mainBuild(segmentIn, *a_tables, a_lookups, segmentOut, mainRows, mainCache);
 		const AheadBuild build{ *out, c, *a_tables, a_lookups, a_generation, a_frame, mainCache.region,
@@ -344,14 +341,14 @@ namespace SceneRenderer
 			const auto start = std::chrono::steady_clock::now();
 			if (a_stage == 0) {
 				out->streams = MakeStreamViews(objectStore, extrasStore, geometryStore, oldestTables, a_tables, *a_tables, a_generation, a_frame);
-				pairStats.streamsMs += msSince(start);
+				pairStats.streamsMs += MillisecondsSince(start);
 				// Every shared half must be followed by BuildPayload.
 				if (buildMain)
 					for (auto* participant : participants)
 						participant->BuildPayloadShared(build);
 			} else {
 				mainBuild.Run();
-				pairStats.mainMs += msSince(start);
+				pairStats.mainMs += MillisecondsSince(start);
 			}
 		};
 		const auto unread = [a_generation](const LogCursor& a_cursor, const auto& a_log) -> std::uint64_t {
@@ -374,11 +371,11 @@ namespace SceneRenderer
 		}
 		++pairStats.aheads;
 		if (!buildMain) {
-			pairStats.stagesMs += msSince(stagesStart);
+			pairStats.stagesMs += MillisecondsSince(stagesStart);
 			return out;
 		}
 		mainBuild.Finish(out->streams);
-		pairStats.stagesMs += msSince(stagesStart);
+		pairStats.stagesMs += MillisecondsSince(stagesStart);
 		for (auto* participant : participants)
 			participant->BuildPayload(build);
 		ShareAheadRegion(*out, mainCache);
@@ -487,9 +484,6 @@ namespace SceneRenderer
 		auto& b = snapshotBuilder;
 		auto& rv = revisions;
 		using Stage = SnapshotBuilder::Stage;
-		auto msSince = [](std::chrono::steady_clock::time_point a_start) {
-			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a_start).count();
-		};
 		const auto takeWork = [&](std::unique_ptr<SnapshotWork> a_next) {
 			const std::uint64_t sequence = a_next->publication ? a_next->publication->sequence : 0;
 			if (b.lastPublication && sequence > b.lastPublication + 1)
@@ -521,7 +515,7 @@ namespace SceneRenderer
 					(void)rv.assembler.TrySelect();
 					auto lease = rv.assembler.AcquireActive();
 					if (lease && lease->Sequence() >= b.sealedSequence && PayloadSettled()) {
-						b.timing.recordingsMs = msSince(b.sealedAt);
+						b.timing.recordingsMs = MillisecondsSince(b.sealedAt);
 						PostSnapshot(std::move(lease));
 						b.inputsUnposted = false;
 						b.stage = Stage::Idle;
@@ -583,7 +577,7 @@ namespace SceneRenderer
 				const std::uint64_t growths = rv.growthWaits, builds = rv.buildWaits, staleBuilds = rv.staleBuildWaits;
 				const auto& publication = *b.work->publication;
 				MakeRevision(publication, publication.commitFrame);
-				b.timing.shapesMs += msSince(start);
+				b.timing.shapesMs += MillisecondsSince(start);
 				if (rv.assembler.LatestSequence() != before || revisionReuse.reusedNow) {
 					b.sealedSequence = rv.assembler.LatestSequence();
 					b.sealedAt = std::chrono::steady_clock::now();

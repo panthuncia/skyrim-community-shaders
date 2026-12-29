@@ -629,7 +629,7 @@ namespace SceneRenderer
 			const ShadowPayload& payload = *ahead;
 			const PayloadVersions& parts = *impl->InstalledPayload();
 			Draws::HoldShadowCommit(payload, impl->adoptedSnapshot, owners.List());
-			prepareMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - prepareStart).count();
+			prepareMs = MillisecondsSince(prepareStart);
 			TracyCZoneEnd(shadowPrepareZone);
 
 			const auto& adopted = impl->Adopted();
@@ -649,7 +649,7 @@ namespace SceneRenderer
 				logger::info("[DCLF] every shadow caster has its {} pipelines",
 					!engine.casterStates.unculledReady ? "window-clip" : engine.casterStates.windowClip ? "window-clip and unculled" : "unculled");
 			}
-			inputsMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - inputsStart).count();
+			inputsMs = MillisecondsSince(inputsStart);
 			TracyCZoneEnd(shadowCommitZone);
 
 			TracyCZoneN(shadowViewsZone, "CS.DCLF.ShadowInputs.BuildViews", true);
@@ -663,7 +663,7 @@ namespace SceneRenderer
 			const auto occlusionStart = std::chrono::steady_clock::now();
 			TracyCZoneN(occlusionZone, "CS.DCLF.ShadowInputs.Occlusion", true);
 			mapsDrawn = Draws::LatchOcclusionViews(commit, latchRun, revisionShape, engine.occlusion, maps, active, revision.direct ? &directViews : nullptr);
-			occlusionMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - occlusionStart).count();
+			occlusionMs = MillisecondsSince(occlusionStart);
 			TracyCZoneEnd(occlusionZone);
 			TracyCZoneN(constantsZone, "CS.DCLF.ShadowInputs.Constants", true);
 			impl->revisions.latchedMisses += Draws::LatchShadowConstants(commit, latchRun);
@@ -693,15 +693,15 @@ namespace SceneRenderer
 			if (revision.direct)
 				Direct::ShadowCommitted({ revisionShape, resources, &adopted, directViews, in.sunEntryProcesses, &payload.materialRows });
 			owners.Seal(impl->scene.get());
-			blocksMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - blocksStart).count();
+			blocksMs = MillisecondsSince(blocksStart);
 			{
 				DCLF_ZONE("CS.DCLF.ShadowInputs.Log");
 				Draws::LogShadowEpoch(commit);
 				Draws::AuditSkinnedCasters(commit);
 			}
 			TracyCZoneEnd(shadowViewsZone);
-			bodyMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bodyStart).count(); }, owners.Handle());
-		const double totalMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+			bodyMs = MillisecondsSince(bodyStart); }, owners.Handle());
+		const double totalMs = MillisecondsSince(start);
 		shadowStats.prepareMs += prepareMs;
 		shadowStats.inputsMs += inputsMs;
 		shadowStats.blocksMs += blocksMs;

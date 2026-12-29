@@ -71,11 +71,6 @@ namespace SceneRenderer
 		// The stall probe records the game half's parts from 1 ms.
 		constexpr std::uint32_t kPartUs = 1000;
 
-		double MillisecondsSince(std::chrono::steady_clock::time_point a_start)
-		{
-			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a_start).count();
-		}
-
 		// The frame whose build point already ran at Renderer::Begin.
 		std::uint64_t s_buildPointFrame = 0;
 		// Render owner: IndirectDraws::SceneRecordedFrames at the last Begin.

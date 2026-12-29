@@ -263,7 +263,7 @@ namespace SceneRenderer
 		a.frame = a_build.frame;
 		const auto shadowStart = std::chrono::steady_clock::now();
 		BuildShadowPayloadShared(in, a_build.tables, a_build.lookups, *a.payload, a_build.out.streams, shadowKept, a.split);
-		a_build.stats.shadowMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - shadowStart).count();
+		a_build.stats.shadowMs += MillisecondsSince(shadowStart);
 	}
 
 	void ShadowEngine::BuildPayload(const AheadBuild& a_build)
@@ -272,9 +272,6 @@ namespace SceneRenderer
 		if (!c.shadow || !c.shadowTarget || !c.shadowTarget->scene)
 			return;
 		auto& pairStats = a_build.stats;
-		const auto msSince = [](std::chrono::steady_clock::time_point a_start) {
-			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a_start).count();
-		};
 		const auto& tables = a_build.tables;
 		auto& a = aheadShadow;
 		{
@@ -284,7 +281,7 @@ namespace SceneRenderer
 				BuildPayloadShared(a_build);
 			const auto shadowStart = std::chrono::steady_clock::now();
 			BuildShadowPayloadRegion(a.in, tables, a_build.lookups, *a.payload, shadowKept, a_build.mainRegion, a.split);
-			pairStats.shadowMs += msSince(shadowStart);
+			pairStats.shadowMs += MillisecondsSince(shadowStart);
 		}
 		a.publication = nullptr;
 		auto payload = std::move(a.payload);

@@ -8,6 +8,7 @@
 #include <ORGModuleServices/Async/PublishedValue.h>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -19,6 +20,11 @@
 namespace SceneRenderer
 {
 	struct FrameTicket;
+
+	inline double MillisecondsSince(std::chrono::steady_clock::time_point a_start)
+	{
+		return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a_start).count();
+	}
 
 	/** @brief Registers DCLF's scene as a fragment source of the frame revision. Main thread, once, before the render graph initializes. */
 	void RegisterSceneSource();

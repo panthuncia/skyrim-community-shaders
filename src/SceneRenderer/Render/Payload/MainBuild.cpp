@@ -8,6 +8,7 @@
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Dropped.h"
+#include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "Utils/Hash.h"
 #include "Utils/SoleOwner.h"
@@ -1478,7 +1479,7 @@ namespace SceneRenderer::Draws
 		const auto inputsStart = std::chrono::steady_clock::now();
 		stats.bundleMs += std::chrono::duration<double, std::milli>(inputsStart - bundleStart).count();
 		RewriteChangedEntries(changedPipelines, changedPairs);
-		stats.inputsMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - inputsStart).count();
+		stats.inputsMs += MillisecondsSince(inputsStart);
 	}
 
 	void MainBuild::RouteTouched()

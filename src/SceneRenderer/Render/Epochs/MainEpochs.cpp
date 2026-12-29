@@ -10,6 +10,7 @@
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Epochs/ExecutionOwners.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Shading/EngineShaders.h"
 #include "Snapshot/EngineReads.h"
@@ -294,7 +295,7 @@ namespace SceneRenderer
 		impl->committedFrame[jobIndex] = Scene::FrameView::Get().SceneStep();
 		++stats.epochs;
 		if (!committed) {
-			stats.cpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+			stats.cpuMs = MillisecondsSince(start);
 			return;
 		}
 		// Both epochs write the same count buffer.
@@ -303,7 +304,7 @@ namespace SceneRenderer
 			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainEpochDone{ resources, *committed, depth, depthOnly, stats });
 		}
 
-		stats.cpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+		stats.cpuMs = MillisecondsSince(start);
 	}
 
 	const Draws::SceneBuffers* IndirectDraws::Scene() const

@@ -224,11 +224,6 @@ namespace SceneRenderer::LoadHold
 			return count;
 		}
 
-		double MillisecondsSince(std::chrono::steady_clock::time_point a_start)
-		{
-			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a_start).count();
-		}
-
 		bool MenuOpenInFrame()
 		{
 			return Scene::FrameView::LoadingMenuIn(Snapshot::Current().get());

@@ -242,7 +242,7 @@ namespace SceneRenderer
 			FocusToSlice(view, *camera, target);
 		engine.pendingViews.push_back(std::move(view));
 		++shadowStats.views;
-		shadowStats.captureMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+		shadowStats.captureMs += MillisecondsSince(start);
 		return {};
 	}
 
