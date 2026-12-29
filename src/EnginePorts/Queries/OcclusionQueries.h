@@ -1,8 +1,7 @@
 #pragma once
 
-// Occlusion queries the render graph counts: the sun's, which thins the glare. The render side opens
-// a Bracket for the slot, counts its draw with an ORG query (QueryRing), and the game side takes the answer once that run's GPU work is
-// done (Take). Nothing waits: until then a slot is pending. The engine's own query functions are not called.
+// Occlusion queries the render graph counts: the sun's, which thins the glare. The render side opens a Bracket for the slot and counts its draw with an
+// ORG query (QueryRing), and the game side takes the answer once that run's GPU work is done (Take). Nothing waits.
 //
 // Free of ORG and Vulkan includes, except BasicRHI's rhi.h for the record-time helpers.
 
@@ -29,14 +28,11 @@ namespace RenderGraph::Engine::OcclusionQueries
 
 	inline constexpr std::int32_t kNoSlot = -1;
 
-	/**
-	* @brief Render-thread scope in which a slot's query is begun, drawn and committed. At scope end a slot that was neither committed nor
-	* skipped is skipped. A skipped slot answers its last count, so the glare holds while a draw is skipped.
-	*/
+	/** @brief Render-thread scope of one slot's query. A slot not committed by its end is skipped: it answers its last count, so the glare holds. */
 	class Bracket
 	{
 	public:
-		/** @brief Begins a_slot, tagged a_tag (for the sun, the snapshot id it is drawn for). */
+		/** @brief a_tag comes back from Take (for the sun, the snapshot id it is drawn for). */
 		Bracket(std::int32_t a_slot, std::uint64_t a_tag);
 		~Bracket();
 		Bracket(const Bracket&) = delete;
@@ -52,25 +48,24 @@ namespace RenderGraph::Engine::OcclusionQueries
 	};
 
 	/**
-	* @brief The ORG queries of one client's runs. Each run's lease index owns a range of PerRun() queries.
-	* Ranges come in chunks of kRunsPerChunk lease indices, each with its own pool and readback buffer. Chunks never move.
-	* The readbacks are graph resources the pass declares, so a chunk made after a build is only resolved from the next build.
-	* A range's counts are read at the next commit of its lease index, or earlier when Take finds the work done.
-	*/
+	 * @brief The ORG queries of one client's runs. Each run's lease index owns a range of PerRun() queries, in chunks of kRunsPerChunk lease indices with
+	 * a pool and a readback buffer each. The readbacks are graph resources the pass declares, so a chunk made after a build is only resolved from the
+	 * next build. A range's counts are read at the next commit of its lease index, or earlier when Take finds the work done.
+	 */
 	class QueryRing
 	{
 	public:
-		/** @brief Render thread, with the graph host up. Null and logged on failure. */
+		/** @brief Render thread, with the graph host up. */
 		static std::shared_ptr<QueryRing> Create(std::string_view a_name, std::uint32_t a_perRun);
 
 		std::uint32_t PerRun() const;
 
 		static constexpr std::uint32_t kRunsPerChunk = 64;
 
-		/** @brief Enough lease indices for 256 runs in flight, more than play reaches. A later chunk is still made at a commit and refreshes the client. */
+		/** @brief Enough lease indices for 256 runs in flight, more than play reaches. */
 		static constexpr std::uint32_t kSetupChunks = 4;
 
-		/** @brief In chunk order. The client's pass declares these as copy destinations. Any thread. */
+		/** @brief In chunk order, for the client's pass to declare as copy destinations. Any thread. */
 		std::vector<std::shared_ptr<org::Resource>> Readbacks() const;
 
 		/** @brief Record time, any thread. Invalid if the run's chunk was not made. */
@@ -79,23 +74,19 @@ namespace RenderGraph::Engine::OcclusionQueries
 		/** @brief Record time, outside any render pass, before any of the queries is begun. */
 		void Reset(rhi::CommandList& a_commands, const org::RunRef& a_run, std::uint32_t a_first = 0, std::uint32_t a_count = ~0u) const;
 		/**
-		* @brief Record time, outside any render pass, after the draws. Ends empty queries for those not in a_begun, then resolves the range,
-		* at most 32 queries a call.
-		* If the range's readback is not among the a_declared the pass knew, nothing is resolved and its slots are skipped.
-		*/
+		 * @brief Record time, outside any render pass, after the draws, for at most 32 queries. Ends empty queries for those not in a_begun, then resolves
+		 * the range. If the range's readback is not among the a_declared the pass knew, its slots are skipped.
+		 */
 		void Resolve(rhi::CommandList& a_commands, const org::RunRef& a_run, std::uint32_t a_begun, std::size_t a_declared, std::uint32_t a_first = 0,
 			std::uint32_t a_count = ~0u) const;
-		/**
-		* @brief Record time, any thread. Whether Resolve resolves the run's range: its chunk is made and its readback is among the a_declared.
-		* Otherwise Resolve marks the run unresolved, which only a recording does, so such a list must not be submitted again.
-		*/
+		/** @brief Record time, any thread. Without it Resolve marks the run unresolved, which only a recording does, so the list must not be submitted again. */
 		bool Resolves(const org::RunRef& a_run, std::size_t a_declared) const;
 
 		/**
-		* @brief Render thread. Maps a_slots[i] to query a_first + i. A slot named by several queries answers their sum.
-		* A second commit of the same run adds its queries. A staging run's slots read not-ready until the stage submits it.
-		* @return Whether a chunk was made, in which case the client's passes declare it from their next build.
-		*/
+		 * @brief Render thread. Maps a_slots[i] to query a_first + i. A slot named by several queries answers their sum. A second commit of the same run adds
+		 * its queries. A staging run's slots read not-ready until the stage submits it.
+		 * @return Whether a chunk was made, in which case the client's passes declare it from their next build.
+		 */
 		bool Commit(const org::RunRef& a_run, std::span<const std::int32_t> a_slots, std::uint32_t a_first = 0);
 		/** @brief Render thread. The run last committed was submitted. */
 		void Executed();
@@ -111,10 +102,7 @@ namespace RenderGraph::Engine::OcclusionQueries
 	/** @brief A slot was begun and its answer not taken yet. Any thread. */
 	bool Pending(std::int32_t a_slot);
 
-	/**
-	* @brief Game thread. A slot's answer, once: true with its count and the tag it was begun with. False while it is not
-	* there yet or after it was taken. Never waits.
-	*/
+	/** @brief Game thread. Gives a slot's answer once, with the tag it was begun with. False while there is none. */
 	bool Take(std::int32_t a_slot, std::uint32_t& a_count, std::uint64_t& a_tag);
 
 	std::string Status();
