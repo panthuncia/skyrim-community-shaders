@@ -86,10 +86,9 @@ namespace RenderGraph::Engine::DrawCensus
 			if (a_caller == lastCaller)
 				return lastResult;
 			std::uint64_t id = 0, within = 0;
-			const bool result = Tripwire::GameFunction(a_caller, id, within) && DrawFunctionOf(id) != nullptr;
+			lastResult = Tripwire::GameFunction(a_caller, id, within) && DrawFunctionOf(id) != nullptr;
 			lastCaller = a_caller;
-			lastResult = result;
-			return result;
+			return lastResult;
 		}
 
 		/** @brief Its Dispatch is a tail jump, so the D3D11 call's return address is its caller's. */
@@ -134,37 +133,17 @@ namespace RenderGraph::Engine::DrawCensus
 
 		thread_local ViewScope* t_view = nullptr;
 
-		enum class ViewThread : std::uint8_t
-		{
-			Render,  // native's render thread
-			Main,
-			Other,
-		};
-
-		const char* NameOf(ViewThread a_thread)
-		{
-			switch (a_thread) {
-			case ViewThread::Render:
-				return "the render thread";
-			case ViewThread::Main:
-				return "the main thread";
-			default:
-				return "another thread";
-			}
-		}
-
 		struct ViewCounts
 		{
-			std::uint64_t calls = 0;
-			std::uint64_t fellThrough = 0;  // calls with a dropped draw
-			std::uint64_t dropped = 0;
-			std::uint64_t windowCalls = 0, windowFellThrough = 0, windowDropped = 0;
+			bool fell = false;  // ever
+			// In the report's window. fellThrough counts calls with a dropped draw.
+			std::uint64_t calls = 0, fellThrough = 0, dropped = 0;
 		};
 
 		struct Views
 		{
 			std::mutex lock;
-			std::map<std::pair<void*, ViewThread>, ViewCounts> byCaller;
+			std::map<std::pair<void*, std::string_view>, ViewCounts> byCaller;  // by caller and thread
 		};
 
 		Views& GetViews()
@@ -176,9 +155,10 @@ namespace RenderGraph::Engine::DrawCensus
 		/** @brief Logs a view the first time it is seen and the first time it fell through. */
 		void CloseView(const ViewScope& a_view)
 		{
-			const ViewThread thread = Native::RenderThread::OnRenderThread() ? ViewThread::Render :
-			                          ::FrameAnchors::IsMainThread()         ? ViewThread::Main :
-			                                                                   ViewThread::Other;
+			// The render thread is native's.
+			const std::string_view thread = Native::RenderThread::OnRenderThread() ? "the render thread" :
+			                                ::FrameAnchors::IsMainThread()         ? "the main thread" :
+			                                                                         "another thread";
 			bool first = false, firstFall = false;
 			{
 				auto& views = GetViews();
@@ -186,21 +166,19 @@ namespace RenderGraph::Engine::DrawCensus
 				auto [it, inserted] = views.byCaller.try_emplace({ a_view.caller, thread });
 				auto& counts = it->second;
 				first = inserted;
-				firstFall = a_view.dropped && counts.fellThrough == 0;
+				firstFall = a_view.dropped && !counts.fell;
 				++counts.calls;
-				++counts.windowCalls;
 				if (a_view.dropped) {
+					counts.fell = true;
 					++counts.fellThrough;
-					++counts.windowFellThrough;
 					counts.dropped += a_view.dropped;
-					counts.windowDropped += a_view.dropped;
 				}
 			}
 			if (first)
-				logger::info("[ORG] scene views: the engine renders a scene from {} on {}", Tripwire::DescribeCaller(a_view.caller), NameOf(thread));
+				logger::info("[ORG] scene views: the engine renders a scene from {} on {}", Tripwire::DescribeCaller(a_view.caller), thread);
 			if (firstFall) {
 				logger::error("[ORG] scene views: the scene from {} on {} fell through to the engine: {} of its draws were dropped", Tripwire::DescribeCaller(a_view.caller),
-					NameOf(thread), a_view.dropped);
+					thread, a_view.dropped);
 				if (EngineDrawTap())
 					::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::EngineDraw, ::RenderGraph::Frame::SegmentId::Count,
 						fmt::format("the engine's scene from {} fell through: {} draws dropped", Tripwire::DescribeCaller(a_view.caller), a_view.dropped));
@@ -216,15 +194,15 @@ namespace RenderGraph::Engine::DrawCensus
 				auto& views = GetViews();
 				std::lock_guard guard(views.lock);
 				for (auto& [key, counts] : views.byCaller) {
-					if (!counts.windowCalls)
+					if (!counts.calls)
 						continue;
-					calls += counts.windowCalls;
-					fellCalls += counts.windowFellThrough;
-					auto& out = counts.windowFellThrough ? fell : claimed;
-					out += fmt::format("{}{} on {}: {} calls", out.empty() ? "" : "; ", Tripwire::DescribeCaller(key.first), NameOf(key.second), counts.windowCalls);
-					if (counts.windowFellThrough)
-						out += fmt::format(", {} fell through ({} draws)", counts.windowFellThrough, counts.windowDropped);
-					counts.windowCalls = counts.windowFellThrough = counts.windowDropped = 0;
+					calls += counts.calls;
+					fellCalls += counts.fellThrough;
+					auto& out = counts.fellThrough ? fell : claimed;
+					out += fmt::format("{}{} on {}: {} calls", out.empty() ? "" : "; ", Tripwire::DescribeCaller(key.first), key.second, counts.calls);
+					if (counts.fellThrough)
+						out += fmt::format(", {} fell through ({} draws)", counts.fellThrough, counts.dropped);
+					counts.calls = counts.fellThrough = counts.dropped = 0;
 				}
 			}
 			if (!calls)
