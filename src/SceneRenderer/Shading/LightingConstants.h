@@ -1,8 +1,6 @@
 #pragma once
 
-// The Lighting shader's constant layout and DCLF's per-object rows: variable groups, the frame blocks the bindless stages read
-// instead of per-pipeline constants, the object, shading and placement rows, and cbuffer packing.
-// Sample* read the engine on the thread that captures it. The rest are pure.
+// The Lighting shader's constant layout and DCLF's per-object rows. Sample* read the engine on the thread that captures it.
 
 #include <algorithm>
 #include <array>
@@ -30,12 +28,11 @@ namespace SceneRenderer
 		struct MaterialContributorSamples;
 	}
 
-	/** @brief Constant groups PerTechnique, PerMaterial and PerGeometry, b0-b2 in Lighting.hlsl. */
+	/** @brief Constant groups, b0-b2 in Lighting.hlsl. */
 	inline constexpr std::uint32_t kPerTechnique = 0;
 	inline constexpr std::uint32_t kPerMaterial = 1;
 	inline constexpr std::uint32_t kPerGeometry = 2;
 
-	// Lighting variable indices.
 	inline constexpr std::uint32_t kVSWorld = VSVariable("World");
 	inline constexpr std::uint32_t kVSPreviousWorld = VSVariable("PreviousWorld");
 	inline constexpr std::uint32_t kVSLandBlendParams = VSVariable("LandBlendParams");  // MTLand, per object
@@ -43,7 +40,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kVSWindTimers = VSVariable("WindTimers");
 	inline constexpr std::uint32_t kVSTextureProj = VSVariable("TextureProj");          // ProjectedUV, per object
 	inline constexpr std::uint32_t kVSLeftEyeCenter = VSVariable("LeftEyeCenter");      // first PerMaterial VS variable
-	inline constexpr std::uint32_t kVSTexcoordOffset = VSVariable("TexcoordOffset");    // the frame's, because texture transforms patch the rows
+	inline constexpr std::uint32_t kVSTexcoordOffset = VSVariable("TexcoordOffset");  // from the frame, because texture transforms patch the rows
 	inline constexpr std::uint32_t kVSHighDetailRange = VSVariable("HighDetailRange");  // first PerTechnique VS variable
 	inline constexpr std::uint32_t kPSNumLights = PSVariable("NumLightNumShadowLight");
 	inline constexpr std::uint32_t kPSPointLightPosition = PSVariable("PointLightPosition");
@@ -52,218 +49,179 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kPSMaterialData = PSVariable("MaterialData");
 	inline constexpr std::uint32_t kPSEmitColor = PSVariable("EmitColor");
 	inline constexpr std::uint32_t kPSShadowLightMaskSelect = PSVariable("ShadowLightMaskSelect");
-	inline constexpr std::uint32_t kPSProjectedUVParams = PSVariable("ProjectedUVParams");  // ProjectedUV, per object: 12, 13 (colour), 14 (globals)
+	inline constexpr std::uint32_t kPSProjectedUVParams = PSVariable("ProjectedUVParams");  // ProjectedUV, per object: params, colour, globals
 	inline constexpr std::uint32_t kPSSSRParams = PSVariable("SSRParams");
 	inline constexpr std::uint32_t kPSFogColor = PSVariable("FogColor");          // first PerTechnique PS variable
 	inline constexpr std::uint32_t kPSLODTexParams = PSVariable("LODTexParams");  // first PerMaterial PS variable
-	inline constexpr std::uint32_t kPSIBLParams = PSVariable("IBLParams");        // read by no Lighting stage. A record keeps its first.
+	inline constexpr std::uint32_t kPSIBLParams = PSVariable("IBLParams");  // read by no Lighting stage
 
 	constexpr std::uint64_t VariableBits(std::uint32_t a_first, std::uint32_t a_last)
 	{
 		return ((a_last >= 63 ? ~0ull : ((1ull << (a_last + 1)) - 1))) & ~((1ull << a_first) - 1);
 	}
 
-	/** @brief Which constant group each Lighting variable belongs to, by group. */
+	/** @brief The variables of each group. */
 	inline constexpr std::uint64_t kVSGroups[3] = { VariableBits(12, 15), VariableBits(9, 11), VariableBits(0, 8) | (1ull << 16) };
 	inline constexpr std::uint64_t kPSGroups[3] = { (1ull << 11) | (1ull << 19) | (1ull << 20), VariableBits(21, 50), VariableBits(0, 10) | VariableBits(12, 18) };
-	/** @brief Each group's first variable, the only one a constant table may place at offset 0. */
+	/** @brief The only variable a constant table may place at offset 0. */
 	inline constexpr std::uint32_t kVSFirstVariable[3] = { kVSHighDetailRange, kVSLeftEyeCenter, kVSWorld };
 	inline constexpr std::uint32_t kPSFirstVariable[3] = { kPSFogColor, kPSLODTexParams, kPSDirLightDirection };
 
 	inline constexpr std::uint32_t kVSEyePosition = VSVariable("EyePosition");
-	// The bindless pixel stage reads these from DCLFFrameLighting in PS b13, so no pipeline's block changes with the sun.
+	// The bindless pixel stage reads these from PS b13 (DCLFFrameLighting), so no pipeline's block changes with the sun.
 	inline constexpr std::uint32_t kFrameLightingRegister = 13;
 	inline constexpr std::uint32_t kFrameLightingRows = 6;
 	using FrameLighting = std::array<float, kFrameLightingRows * 4>;
-	// Fog drifts with the time of day, so the bindless vertex stage reads it from DCLFFrameFog in VS b13 and technique rows never change.
-	// PS FogColor drifts too, but no Lighting stage reads its colour. The forward stage reads its w.
+	// Fog drifts with the time of day, so the vertex stage reads it from VS b13 (DCLFFrameFog). No Lighting stage reads PS FogColor's colour.
 	inline constexpr std::uint32_t kVSFrameFog[3] = { 13, 14, 15 };
 	inline constexpr std::uint32_t kFrameFogRegister = 13;
 	inline constexpr std::uint32_t kFrameFogRows = 3;
 	using FrameFog = std::array<float, kFrameFogRows * 4>;
-	/**
-	 * @brief What the bindless path leaves out of a pipeline's PerGeometry block, packed as zero: frame lighting, what the record and extras
-	 * supply, and what Lighting.hlsl never reads. SSRParams stays, since only its w is per object.
-	 */
+	/** @brief PerGeometry variables the bindless stages take from elsewhere or never read, packed as zero. SSRParams stays for its w. */
 	inline constexpr std::uint64_t kVSBindlessGeometryUnread = (1ull << kVSWorld) | (1ull << kVSPreviousWorld) | (1ull << kVSEyePosition) | (1ull << kVSLandBlendParams) |
 	                                                           (1ull << kVSTreeParams) | (1ull << kVSWindTimers) | (1ull << kVSTextureProj);
 	inline constexpr std::uint64_t kPSBindlessGeometryUnread = (1ull << 3) | (1ull << 4) | (1ull << 5) | (1ull << 6) | (1ull << 18) | (1ull << kPSMaterialData) |
 	                                                           (1ull << kPSEmitColor) | (7ull << kPSProjectedUVParams);
 
-	/** @brief Whether two PerGeometry evaluations agree in everything a DCLF_BINDLESS draw reads from the pipeline's block. */
+	/** @brief Whether they agree in everything a DCLF_BINDLESS draw reads. */
 	bool SameBindlessGeometry(const GeometryConstants& a_a, const GeometryConstants& a_b);
 
-	/** @brief Merges the vertex fog a technique writes into a_out where a_written lacks it. */
+	/** @brief Fills in the fog that a_written lacks. */
 	void MergeFrameFog(const TechniqueConstants& a_technique, FrameFog& a_out, std::uint32_t& a_written);
-	/** @brief Copies a_from's fog floats into a_to, so a technique row keeps the fog it was made with. */
+	/** @brief A technique row keeps the fog it was made with. */
 	void KeepTechniqueFog(const TechniqueConstants& a_from, TechniqueConstants& a_to);
 
 	struct BindlessPlacement;
 	struct BindlessShading;
 
-	/**
-	 * @brief Each Lighting variable's first float in its group, as Lighting.hlsl's packoffsets place it: the rows its graph builds read
-	 * their latched constants at. 0 also stands for a variable the variant does not declare, unless it is its group's first. The same
-	 * form as a reflected constant table. Keep in sync with Lighting.hlsl.
-	 */
+	/** @brief Each Lighting variable's first float in its group. Must match Lighting.hlsl's packoffsets. 0 also means undeclared, except for a group's first. */
 	std::span<const std::uint8_t> LightingVSPlaces();
-	/** @brief The pixel stage's places, for a pixel descriptor: TruePBR and its landscapes declare their own material rows. */
+	/** @brief By pixel descriptor, since TruePBR declares its own material rows. */
 	std::span<const std::uint8_t> LightingPSPlaces(std::uint32_t a_pixelDescriptor);
 
-	/** @brief Packs a constant group into a cbuffer layout using a constant table, reflected or fixed. Unwritten components become 0. Returns bytes spanned. */
+	/** @brief Unwritten components become 0. Returns the bytes spanned. */
 	std::size_t PackConstantGroup(const ConstantBlock& a_block, const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables,
 		std::uint32_t a_firstVariable, std::span<std::byte> a_out);
 
-	/**
-	 * @brief The ProjectedUV projection, row-major: the engine's fixed rotation about Z, from absolute world space. SetupGeometry moves it
-	 * to the eye and AE 106462 takes the eye away again, so it has no translation.
-	 */
+	/** @brief Row-major, the engine's fixed rotation about Z. No translation: SetupGeometry adds the eye and AE 106462 takes it away again. */
 	inline constexpr std::array<float, 16> kProjectedUvProjection{ 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
 
-	/**
-	 * @brief Per-frame inputs that complete an object's static extras with its placement. Sampled by each main commit.
-	 * The vertex part goes to VS b13 c3-c7 and the pixel part to PS b13 c16.
-	 */
+	/** @brief Per-frame inputs to the objects' extras. The vertex part goes to VS b13 c3-c7, the pixel part to PS b13 c16. */
 	struct ExtrasFrame
 	{
-		// VS b13 c3: the land blend position in xy, the clock's blend of two positions in BSShaderManager::State.
+		// The land blend position in xy.
 		float landBlend[4]{};
-		// VS b13 c4-c7: TextureProj's rows are the columns of World x this, or this alone for Envmap.
+		// TextureProj's rows are the columns of World x this, or this alone for Envmap.
 		std::array<float, 16> projection = kProjectedUvProjection;
-		// PS b13 c16: ProjectedUVParams3 from AE 107327's globals: diffuse and detail tiling, 0, and the projected-normals switch.
+		// ProjectedUVParams3 (AE 107327): diffuse and detail tiling, 0, and the projected-normals switch.
 		float projectedGlobals[4]{};
 	};
 	static_assert(sizeof(ExtrasFrame) == 96);
 	inline constexpr std::size_t kExtrasFrameVertexBytes = offsetof(ExtrasFrame, projectedGlobals);
-	/** @brief Game side, FrameGlobals::Capture: ExtrasFrame's inputs from the engine's globals (the land blend position, ProjectedUVParams3). */
+	/** @brief Game side. */
 	void CaptureExtrasInputs(std::array<float, 2>& a_landBlend, std::array<float, 4>& a_projectedGlobals);
-	/** @brief Render thread. This frame's ExtrasFrame from the frame globals' inputs. */
+	/** @brief Render thread. */
 	ExtrasFrame SampleExtrasFrame();
-	/**
-	 * @brief How TextureProj is made: World x projection, the projection alone for Envmap, or the shape's own materialProjection.
-	 * ProjectedUV and land blend never coexist, so this rides in the static land-blend row's x.
-	 */
+	/** @brief How TextureProj is made: World x projection, projection alone (Envmap), or the shape's materialProjection. Shares the land blend row's x. */
 	inline constexpr float kTextureProjWorld = 0.0f, kTextureProjProjection = 1.0f, kTextureProjShape = 2.0f;
-	/**
-	 * @brief Writes the TextureProj and ProjectedUVParams rows of a ProjectedUV pass of a_property on a_leaf into its extras rows
-	 * (kExtraRow*), as SetupGeometry's ProjectedUV block and AE 107327 make them, and returns the kTextureProj* they are for.
-	 */
+	/** @brief Writes a ProjectedUV pass's rows as SetupGeometry and AE 107327 make them. Returns their kTextureProj*. */
 	float WriteProjectedRows(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord& a_property, std::uint32_t a_technique, std::span<float, kExtraRows * 4> a_rows);
 
-	/**
-	 * @brief One object's record: what changes with its structure. Placement and shading have their own rows,
-	 * so neither a move nor a flicker rewrites a record.
-	 */
+	/** @brief One object's record: what changes only with its structure. */
 	struct BindlessObject
 	{
-		// Values native shaders read from their own constant buffers: the ancestor value, such as Light Limit Fix's room index in PS b3,
-		// and the alpha test reference in PS b11.
+		// Light Limit Fix's room index (PS b3). The alpha test reference below is PS b11's.
 		std::int32_t ancestorValue;
-		// kRecord* bits. Bits 9-31 hold the fade root slot + 1, by which the pixel stage reads FadeStateCS's fade.
+		// kRecord* bits. Bits 9-31 hold the fade root slot + 1.
 		std::uint32_t recordFlags;
 		float alphaTestRef;
-		// The LOD fades the pass applies while the fade node has them apply. Otherwise the shading row's MaterialData carries them.
+		// The LOD fades the pass applies while its fade node allows them. Otherwise the shading row's MaterialData has them.
 		std::uint32_t lodFades;
-		// The feature block, words 4-11. Zero except a table family's reference, such as TreeWind's tree slot and generation in words 10-11.
+		// Zero, except for a table family's reference, such as TreeWind's tree slot and generation in words 10-11.
 		std::uint32_t featureBlock[8];
-		// Skinning: current and previous palette rows in VS t122 and the row count, three per bone. Absolute, like World. Zero otherwise.
+		// Current and previous palette rows in VS t122, three per bone. Zero without a skin.
 		std::uint32_t boneOffset;
 		std::uint32_t previousBoneOffset;
 		std::uint32_t boneRows;
-		// The object's extras rows in VS and PS t126, or 0.
+		// The object's rows in t126, or 0.
 		std::uint32_t extraOffset;
 	};
 	static_assert(sizeof(BindlessObject) == 64);
 
-	/**
-	 * @brief One object's shading in PS t121: what its property's controllers and fades animate, plus its actor's wetness.
-	 * FrameValues samples these rows at the frame's start.
-	 */
+	/** @brief One object's shading (PS t121): what its property's controllers and fades animate, and its actor's wetness. */
 	struct BindlessShading
 	{
-		// MaterialData, EmitColor, and SSRParams.w in the last float. Unwritten components are zero.
+		// SSRParams.w is in the last float.
 		ObjectShading shading;
-		// Advanced Skin's SkinPerGeometry in PS b7: the owning actor's wetness, zero for everything else.
+		// Advanced Skin's, PS b7. Zero without an owning actor.
 		float skinPerGeometry[4];
-		// A bit per float SetupGeometry writes, for CPU comparisons. The shader reads none.
+		// A bit per float SetupGeometry writes, for CPU comparisons only.
 		std::uint32_t written;
-		// Advanced Skin's row in its material table (Integrations/AdvancedSkin/SkinMaterials.cpp), zero for the disabled profile.
+		// Advanced Skin's row in its material table, zero for the disabled profile.
 		std::uint32_t skinMaterial;
-		// The water material row set's row (Features/Water/Scene/WaterSceneRows.cpp), zero for none. A shading field, so samples leave it.
+		// The water material row, zero for none. A shading field, so samples leave it.
 		std::uint32_t waterMaterial;
 		std::uint32_t padding;
-		// The feature block. The shading contribution that claims it derives the first blockWords, such as TreeWind's TreeParams and WindTimers.xy,
-		// which a member draws with until TreeWindCS has an entry for its tree. The rest is zero.
+		// The feature block. The contribution that claims it derives the first blockWords (TreeWind's TreeParams and WindTimers.xy).
 		float featureBlock[8];
-		std::uint32_t landscapeSeams[8];  // descriptor index + 1 in the low 20 bits, height maps above (LandscapeSeams.cpp, PackHeights). Zero disables seam resources for this quad.
+		std::uint32_t landscapeSeams[8];  // descriptor index + 1 in the low 20 bits, height maps above (PackHeights). Zero for none.
 	};
 	static_assert(sizeof(BindlessShading) == 128);
 
-	/**
-	 * @brief What Linear Lighting makes of an emissive colour. Shading rows hold colours already converted, so a change has to sample
-	 * every row again. The default leaves the colour in the engine's units.
-	 */
+	/** @brief Linear Lighting's conversion of an emissive colour. Rows hold converted colours, so a change samples every row again. */
 	struct EmissiveUnits
 	{
 		const DCLF::Integrations::LinearLighting::WorkingSpace* space = nullptr;  // null while Linear Lighting is off. Never freed.
-		float scale = 1.0f;                                                       // of a Lighting property's colour
+		float scale = 1.0f;  // for a Lighting property's colour
 		bool operator==(const EmissiveUnits&) const = default;
 	};
-	/** @brief Any thread. The units under the working space that a_samples hold. */
+	/** @brief Any thread. */
 	EmissiveUnits EmissiveUnitsOf(const Extensions::MaterialContributorSamples& a_samples);
 
 	/**
-	 * @brief An object's shading from its property now, as SetupGeometry writes it for a_pass. Wetness is left as is.
-	 * With a_member, fades are DCLF's and stay out of alpha. Any thread in a copy group member. Port properties use SamplePortShading.
-	 * a_geometry is the property's geometry, so the derives get its fade node only while it is alive. Null gives them none.
-	 * With a_engineUnits the emissive colour stays the engine's rather than Linear Lighting's.
+	 * @brief A Lighting property's shading as SetupGeometry writes it for a_pass, without wetness. Any thread in a copy group member.
+	 * @param a_geometry the property's, which keeps the fade node the derives get alive. Null gives them none.
+	 * @param a_member leaves the fades, which are DCLF's then, out of alpha.
+	 * @param a_engineUnits keeps the engine's emissive colour.
 	 */
 	void SampleShading(const RE::BSGeometry* a_geometry, const RE::BSShaderProperty& a_property, std::uint32_t a_pass, bool a_member, BindlessShading& a_out,
 		bool a_engineUnits = false);
 
-	/**
-	 * @brief What a property's shading row reads: its own values, its material's and its emissive colour's. A Lighting property fills
-	 * every field; an Effect property its flags, alpha, base colour alpha (materialAlpha) and emittance; any other its flags and alpha.
-	 */
+	/** @brief What a property's shading row reads. Lighting fills every field, Effect its flags, alphas and emittance, any other its flags and alpha. */
 	struct LightingShadingInputs
 	{
-		std::uint64_t flags = 0;  // the property's shader flags
+		std::uint64_t flags = 0;
 		float envmapLODFade = 0.0f;
 		float specularLODFade = 0.0f;
-		float alpha = 1.0f;          // the alpha GetRenderPasses left, for whichever camera called it last
-		float materialAlpha = 1.0f;  // the material's
+		float alpha = 1.0f;  // as the last camera's GetRenderPasses left it
+		float materialAlpha = 1.0f;
 		float refractionPower = 0.0f;
 		float emissiveMult = 0.0f;
-		float emissive[3]{};                // the emissive colour's value when read
-		const void* emissiveKey = nullptr;  // the colour the property points at: a key, never followed (shared colours change in place)
-		float portColour[4]{};              // what the property's port gives of its material (MaterialPortContribution::colourOf)
+		float emissive[3]{};
+		const void* emissiveKey = nullptr;  // a key, since shared colours change in place
+		float portColour[4]{};  // from the property's port (MaterialPortContribution::colourOf)
 		bool hasMaterial = false;
 		bool hasEmissive = false;
 		bool read = false;  // filled by ReadShadingInputs
 		bool operator==(const LightingShadingInputs&) const = default;
 	};
 
-	/** @brief a_property's shading inputs now. In a write hook, on the writer's thread. */
+	/** @brief In a write hook, on the writer's thread. */
 	LightingShadingInputs ReadShadingInputs(const RE::BSShaderProperty& a_property);
 
-	/**
-	 * @brief SampleShading from recorded inputs: a Lighting property's row, with the derives given a_fadeNode (null: none). a_property is
-	 * passed to the derives only, as a key. a_units is what the emissive colour is stored in. Reads no engine memory itself.
-	 */
+	/** @brief SampleShading from recorded inputs. Reads no engine memory: a_property is only a key for the derives. */
 	void SampleShadingFrom(const LightingShadingInputs& a_inputs, const RE::BSShaderProperty& a_property, const RE::BSFadeNode* a_fadeNode,
 		std::uint32_t a_pass, bool a_member, BindlessShading& a_out, const EmissiveUnits& a_units);
 
-	// BindlessObject::recordFlags: bit 0 is a Lighting object flag's record bit, such as SubsurfaceScattering's beast race,
-	// and the alpha-blended bit marks an alpha-tested object whose alpha property blends.
+	// Bit 0 is a Lighting object flag's (Extensions::LightingRecordFlagsOf).
 	inline constexpr std::uint32_t kRecordAlphaBlended = 1u << 1;
-	// Refraction: the RENDER_NORMAL variants a refraction draw takes from here, not its pipeline. Skinning is the record's palette.
+	// Refraction's RENDER_NORMAL variants, which are not the pipeline's.
 	inline constexpr std::uint32_t kRecordRefraction = 1u << 2;
 	inline constexpr std::uint32_t kRecordRefractionFalloff = 1u << 3;
 	inline constexpr std::uint32_t kRecordRefractionClamp = 1u << 4;
 	inline constexpr std::uint32_t kRecordRefractionNoNormals = 1u << 5;
 	inline constexpr std::uint32_t kRecordRefractionVertexColors = 1u << 6;
 	inline constexpr std::uint32_t kRecordRefractionTwoSided = 1u << 7;
-	/** @brief The refraction record bits for a_key, or none for a non-refraction key. */
 	inline constexpr std::uint32_t RefractionRecordFlagsOf(const PipelineKey& a_key)
 	{
 		if (!(a_key.rasterFlags & kRasterRefraction))
@@ -274,63 +232,50 @@ namespace SceneRenderer
 		       ((a_key.passDescriptor & (1u << 0)) ? kRecordRefractionVertexColors : 0u) |  // its VC
 		       ((a_key.rasterFlags & kRasterTwoSided) ? kRecordRefractionTwoSided : 0u);
 	}
-	// A program family's record bits share bits 3-7 with refraction, which is safe because a family's record never has kRecordRefraction.
-	// A feature object bit's record flag (Api::FeatureObjectBit::recordFlag) shares them too: only Lighting keys without refraction get it.
-	/** @brief The record bits a_key's program family sets. None for a Lighting key. */
+	// Bits 3-7 are shared by refraction, a program family's records and feature object bits, of which a record has one at most.
+	/** @brief None for a Lighting key. */
 	inline std::uint32_t FamilyRecordFlagsOf(const PipelineKey& a_key, std::uint32_t a_objectFlags)
 	{
 		return (a_objectFlags & kObjectSuppressExternalEmittance) ? Extensions::FamilyRules(a_key.rasterFlags).records.suppressEmittance : 0u;
 	}
-	/**
-	 * @brief Whether a_key's family keeps the alpha threshold as its reference whatever the alpha test.
-	 * This is the Effect Blood permutation, whose AlphaTestRef.x SetupGeometry (AE 107527) writes as threshold / 255.
-	 */
+	/** @brief Effect's Blood permutation, whose AlphaTestRef.x is threshold / 255 whatever the alpha test (AE 107527). */
 	inline bool FamilyAlphaRefKey(const PipelineKey& a_key) { return (a_key.passDescriptor & Extensions::FamilyRules(a_key.rasterFlags).records.alphaRefPassBits) != 0; }
-	/** @brief The alpha test reference: threshold / 255 when alpha tested or a Blood effect, else 0. */
 	inline float AlphaTestRefOf(std::uint32_t a_objectFlags, const PipelineKey* a_key)
 	{
 		const bool blood = a_key && !(a_objectFlags & kObjectNoBindings) && FamilyAlphaRefKey(*a_key);
 		return (a_objectFlags & kObjectAlphaTest) || blood ? ((a_objectFlags >> kObjectAlphaThresholdShift) & 0xFF) / 255.0f : 0.0f;
 	}
-	/**
-	 * @brief A decal's draw moves its clip position toward the eye, on top of the engine's depth bias.
-	 * This covers float error between decal and host far from the origin, and the exact depth tie of bias-free interior decals,
-	 * which DCLF's two vertex modules do not reproduce.
-	 */
+	/** @brief A decal's draw moves toward the eye, for float error far from the origin and for interior decals, which tie with their host in depth. */
 	inline constexpr std::uint32_t kRecordDecalNudge = 1u << 8;
 	inline constexpr std::uint32_t DecalRecordFlagsOf(const PipelineKey& a_key) { return (a_key.rasterFlags & kRasterDecalNudge) ? kRecordDecalNudge : 0u; }
 	inline constexpr std::uint32_t kRecordFadeRootShift = 9;
-	/** @brief An object's record flags with its fade root slot + 1 in bits 9-31, cut off at 23 bits like the table families' writes. */
+	/** @brief With the fade root slot + 1 in bits 9-31. */
 	inline std::uint32_t RecordFlagsOf(std::uint32_t a_objectFlags, std::uint32_t a_fadeRoot)
 	{
 		return Extensions::LightingRecordFlagsOf(a_objectFlags) | ((a_objectFlags & kObjectAlphaBlended) ? kRecordAlphaBlended : 0u) |
 		       (a_fadeRoot < (1u << (32 - kRecordFadeRootShift)) - 1 ? (a_fadeRoot + 1) << kRecordFadeRootShift : 0u);
 	}
 
-	/**
-	 * @brief One object's placement in VS and PS t123: what a move changes. World and PreviousWorld are absolute,
-	 * and the shaders subtract the drawing camera's eye, so one row serves every epoch and camera.
-	 */
+	/** @brief One object's placement (t123). Positions are absolute, and shaders subtract the drawing camera's eye, so a row serves every camera. */
 	struct BindlessPlacement
 	{
 		float world[12];
 		float previousWorld[12];
-		// BuildDrawsCS's world bound and sun entry sphere. Without one the radius is +max, inside every process.
+		// An unknown bound has radius +max.
 		float bound[4];
 		float sunEntry[4];
-		// The fade-out tests' centre and the draw's LOD fades' centre.
+		// The centre for the fade-out tests and the LOD fades.
 		float lodFadeNode[4];
-		// The forward sort key. A blended leaf under a BSOrderedNode draws in that node's group by depth and child order, per AE 106585.
-		// Holds the nearest such node's bound centre, and in w as int bits the leaf's 1-based depth-first ordinal. All 0 otherwise.
+		// A blended leaf under a BSOrderedNode draws in that node's group by depth and child order (AE 106585): the node's bound centre, and in
+		// w as int bits the leaf's 1-based depth-first ordinal. All 0 otherwise.
 		float forwardSort[4];
 	};
 	static_assert(sizeof(BindlessPlacement) == 160);
-	// A placement's bound radius while its ticket hides it (the player's third-person body after a pov switch to first person). Every
-	// view's cull drops the row: BuildDrawsCS's BuildInput and the CPU pipeline's lane test.
+	// The bound radius of the player's third-person body after a switch to first person. Every view's cull drops it.
 	inline constexpr float kHiddenBoundRadius = -1.0f;
-	/** @brief A placement's sun entry without a listed root: a sphere that every cascade takes. */
+	/** @brief Without a listed root: every cascade takes it. */
 	inline constexpr std::array<float, 4> kUnboundedSunEntry{ 0.0f, 0.0f, 0.0f, (std::numeric_limits<float>::max)() };
-	/** @brief forwardSort's w for a leaf's depth-first a_index under its node. a_lastFirst for a fading root's parts, which draw last child first. */
+	/** @brief a_lastFirst: a fading root's parts draw last child first. */
 	inline float ForwardSortOrdinal(std::uint32_t a_index, bool a_lastFirst)
 	{
 		return std::bit_cast<float>((a_lastFirst ? 0xFFFFu - (std::min)(a_index, 0xFFFEu) : a_index) + 1);
@@ -339,21 +284,20 @@ namespace SceneRenderer
 	static_assert(offsetof(BindlessPlacement, bound) == 6 * 16 && offsetof(BindlessPlacement, sunEntry) == 7 * 16 && offsetof(BindlessPlacement, lodFadeNode) == 8 * 16 &&
 				  offsetof(BindlessPlacement, forwardSort) == 9 * 16);
 
-	/** @brief A palette block's rows: current at twice its boneOffset, previous right after. Blocks never overlap, so neither do these. */
+	/** @brief A palette block's current and previous rows. */
 	struct PaletteRows
 	{
 		std::uint32_t current = 0, previous = 0;
 	};
 	constexpr PaletteRows PaletteRowsOf(std::uint32_t a_offset, std::uint32_t a_rows) { return { 2 * a_offset, 2 * a_offset + a_rows }; }
 
-	/** @brief Fills an object's record from its slots in the tables. */
 	void BuildObjectRecord(const SceneTables& a_tables, std::uint32_t a_objectIndex, BindlessObject& a_out);
 
-	/** @brief The packed dword offset of a block's float, or ~0 when no variable covers it. */
+	/** @brief ~0 when no variable covers the float. */
 	std::uint32_t PackedPositionOf(const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_firstVariable,
 		std::uint32_t a_float);
 
-	/** @brief Bytes a group spans in a cbuffer layout, a multiple of 16. */
+	/** @brief A multiple of 16. */
 	std::size_t ConstantGroupSize(const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_firstVariable);
 	/** @brief Whether a group packed through a_packed holds every variable a_read has, where a_read looks for it. */
 	bool ConstantGroupServes(const StageLayout& a_layout, std::span<const std::uint8_t> a_packed, std::span<const std::uint8_t> a_read, std::uint64_t a_variables,

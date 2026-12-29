@@ -24,10 +24,6 @@ namespace RE
 	class TESObjectREFR;
 }
 
-/**
-* @brief Writers publish what they moved: the actor and object families of the simulation publication (further down). FrameValues'
-* move keys index the movers: a writer's key (its reference or node) names the movers whose rows it publishes.
-*/
 namespace SceneRenderer
 {
 	class TexcoordRecords;
@@ -35,145 +31,125 @@ namespace SceneRenderer
 
 namespace SceneRenderer::WriterPublish
 {
-	/** @brief What a mover's row is sampled from. Pointers the frame values' kept movers hold. */
+	/** @brief What a mover's row is sampled from. FrameValues' kept movers hold the pointers. */
 	struct Target
 	{
 		const RE::BSGeometry* geometry = nullptr;
-		bool rows = true;        // the actor family samples its row and palette; false for a surface only (a skin slot FrameValues does not list)
-		RE::FormID actorID = 0;  // the actor that owns the geometry (the actor family publishes it), 0 for none
-		// The skin as the plan captured it, which the actor's publish compares with the skin it reads (null and 0 without a skin).
+		bool rows = true;  // false for a surface only (a skin slot FrameValues does not list)
+		RE::FormID actorID = 0;  // the geometry's actor, 0 for none
+		// The skin the plan captured, to compare with the one the publish reads.
 		const void* skinPartition = nullptr;
 		std::uint32_t boneRows = 0;
-		std::uint64_t serial = 0;  // Index's: one for each stay of the geometry in the index, under whatever keys
+		std::uint64_t serial = 0;  // one for each stay in the index
 	};
 
-	/**
-	* @brief FrameValues' transform half sampler, set once at its construction: a_row's world, previousWorld and bound, as SampleRow
-	* writes them, and the flags. Returns the turn of a geometry under billboards. Reads the engine.
-	*/
+	/** @brief FrameValues' sampler of a row's world, previousWorld and bound. Reads the engine. Returns the turn under billboards. */
 	using TransformFn = PlacementRows::Turn (*)(const RE::BSGeometry&, BindlessPlacement& a_row, bool& a_moving, bool& a_drawnIsWorld);
 	void SetTransformSampler(TransformFn a_sample);
 
-	/** @brief The frame values chain: a keyed mover's keys and target. Returns the index generation the keys are in. */
+	/** @brief The frame values chain. A writer's key (a reference or node) names the movers it publishes. Returns the index generation. */
 	std::uint64_t Index(std::span<const void* const> a_keys, const Target& a_target);
-	/**
-	* @brief Before a source lets its references go: one target of a_geometry under each key, the one with a_rows when there are
-	* several. Once no source keys the geometry, its records go too and the actor and object families drop it at their next seal.
-	*/
+	/** @brief Before a source lets its references go. The geometry's records go at the next seal once no source keys it. */
 	void Unindex(std::span<const void* const> a_keys, const RE::BSGeometry* a_geometry, bool a_rows = true);
-	/** @brief The frame values chain, when it drops every kept mover. */
+	/** @brief The frame values chain. */
 	void Clear();
-	/** @brief Steps at every Clear: keys indexed under an older generation are gone. Any thread. */
+	/** @brief Any thread. Moves at every Clear, which drops the older keys. */
 	std::uint64_t IndexGeneration();
 
-	/** @brief Any thread: SceneWriterFramework's moved event (SWF_MOVE_* writer, SWF_MOVED_KEY_* kind). */
+	// Any thread, after the write.
+	/** @brief SceneWriterFramework's moved event (SWF_MOVE_*, SWF_MOVED_KEY_*). */
 	void OnMoved(const void* a_key, std::uint32_t a_swfWriter, std::uint32_t a_keyKind);
-	/** @brief Any thread, after the write: a DCLF feature's writer moved what a_key names (the object family). */
+	/** @brief A DCLF feature's writer moved what a_key names. */
 	void OnReservedMove(const void* a_key);
-	/** @brief Any thread: Havok wrote a_node's transform from its rigid body (the object family). */
+	/** @brief Havok wrote a_node's transform from its rigid body. */
 	void OnHavokNode(const RE::NiAVObject* a_node);
-	/**
-	 * @brief Any thread, after the write: a world update of a_object's subtree by a caller the object family does not list. What is
-	 * keyed under its reference publishes, or its row would keep the record of its last listed writer. An actor publishes itself.
-	 */
+	/** @brief A world update by a caller the object family does not list. Publishes what is keyed under a_object's reference. */
 	void OnSubtreeUpdated(const RE::NiAVObject* a_object);
 
-	// ---- The actor family of the simulation publication ----
+	// ---- The actor family ----
 	//
-	// Each NPC publishes at the end of its per-actor world pass job (Non render-safe AI's body, SE 40367 / AE 41381, which also runs a
-	// ridden mount's), the player at the end of its 3D update (SE 39446 / AE 40522, which also runs its mount's), and an actor whose
-	// root another caller updated (NiAVObject::Update on its 3D root) or whose geometry FrameValues starts drawing is republished at
-	// the sync point, on the main thread. A record holds, for each geometry FrameValues draws of the actor, the placement row's transform
-	// half (world, previous world, bound) and the skin palette CS computes from the bone world transforms (as the engine's
-	// UpdateSkinInstance does, AE 77461). Geometries are keys only: readers never follow them.
+	// An NPC publishes at the end of its world pass job (SE 40367 / AE 41381, which also runs a ridden mount's), the player at the end of its
+	// 3D update (SE 39446 / AE 40522). An actor whose root another caller updated, or whose geometry FrameValues starts drawing, is
+	// republished on the main thread at the sync point. Palettes are computed from the bones as UpdateSkinInstance does (AE 77461).
+	// Geometries are keys that readers never follow.
 
-	/** @brief What published an actor record. */
 	enum class ActorSource : std::uint8_t
 	{
-		ActorJob,   // the per-actor world pass job (a job thread; the main thread for the player's mount)
-		Player3D,   // the player's 3D update
-		Republish,  // the sync point's republish of an actor another writer updated or that has no record yet
-		Foreign     // another writer's update of the actor's 3D root, published on its thread right after it
+		ActorJob,  // the world pass job
+		Player3D,
+		Republish,  // at the sync point
+		Foreign  // another writer's update of the actor's 3D root, on its thread
 	};
 
-	/** @brief An actor's values that CS's features read beside its rows: Advanced Skin's wetness and Grass Collision's distances. */
+	/** @brief For Advanced Skin's wetness and Grass Collision's distances. */
 	struct ActorVitals
 	{
 		RE::NiPoint3 position{};
 		float stamina = 0.0f;
 		float staminaPermanent = 0.0f;
 		float staminaTemporary = 0.0f;
-		float waterHeight = 0.0f;  // the reference's own water height, read only in water
+		float waterHeight = 0.0f;  // read only in water
 		bool dead = false;
 		bool inWater = false;
 	};
 
-	/**
-	* @brief Each bone's origin in its skin's space, by bone: skin-to-bone's inverse applied to zero. A palette row maps it to the bone's
-	* world translation, so the presentation blend turns and scales each bone's rows about it rather than about the skin's origin.
-	*/
+	/** @brief Each bone's origin in its skin's space. The presentation blend turns a bone's rows about it rather than about the skin's origin. */
 	using BonePivots = std::vector<std::array<float, 3>>;
-	/** @brief a_data's bone pivots: a_reuse when it holds the same values (records share them while the skin stays), else new ones. */
+	/** @brief a_reuse if it holds the same values, else new ones. */
 	std::shared_ptr<const BonePivots> PivotsOf(const RE::NiSkinData& a_data, const std::shared_ptr<const BonePivots>& a_reuse);
 
-	/** @brief One geometry of an actor record. */
 	struct ActorGeometry
 	{
 		const RE::BSGeometry* geometry = nullptr;  // a key
-		float transform[28]{};                     // BindlessPlacement's world, previousWorld and bound
-		PlacementRows::Turn turn;                  // under billboards, whose unturned values transform holds then
-		bool moving = false;                       // world differs from the previous world the draw uses
-		bool drawnIsWorld = false;                 // the draw's previous world is the current one (LOD)
-		std::uint32_t paletteAt = 0;               // the first palette row in ActorRecord::palette
-		std::uint32_t paletteRows = 0;             // 3 a bone; 0 without a skin
-		const void* skinPartition = nullptr;       // the skin's partition when sampled, a key
-		std::uint32_t skinUnplanned = 0;           // publishes in a row that read another skin than the plan's, whose capture the first asked for
-		std::shared_ptr<const BonePivots> pivots;  // with a palette: its bones' pivots (PivotsOf)
-		bool bonesStale = false;                   // no palette: a skin kept from the actor's earlier 3D (its bones may be freed), or one with an unbound bone
-		std::shared_ptr<const void> surface;       // the surface sampler's value (Advanced Skin's material inputs), or null
-		bool rows = true;                          // false: no transform or palette was sampled (a surface only)
-		const void* tintMaterial = nullptr;        // the hair or skin tint material when sampled, a key, or null
-		std::array<float, 3> tint{};               // its tint colour
+		float transform[28]{};
+		PlacementRows::Turn turn;  // under billboards. transform then holds the unturned values
+		bool moving = false;
+		bool drawnIsWorld = false;  // LOD: the draw's previous world is the current one
+		std::uint32_t paletteAt = 0;  // in ActorRecord::palette
+		std::uint32_t paletteRows = 0;
+		const void* skinPartition = nullptr;  // when sampled, a key
+		std::uint32_t skinUnplanned = 0;  // publishes in a row that read another skin than the plan's
+		std::shared_ptr<const BonePivots> pivots;
+		bool bonesStale = false;  // no palette: the skin is from the actor's earlier 3D, or has an unbound bone
+		std::shared_ptr<const void> surface;  // the surface sampler's value, or null
+		bool rows = true;  // false for a surface only
+		const void* tintMaterial = nullptr;  // hair or skin tint, a key, or null
+		std::array<float, 3> tint{};
 	};
 
-	/** @brief An actor's published values. Immutable once published. */
+	/** @brief Immutable once published. */
 	struct ActorRecord
 	{
-		const void* actor = nullptr;  // the actor reference, a key
-		std::uint32_t formID = 0;     // the actor's form id
-		std::uint64_t seq = 0;        // publish order, across all actors
+		const void* actor = nullptr;  // a key
+		std::uint32_t formID = 0;
+		std::uint64_t seq = 0;  // across all actors
 		ActorSource source = ActorSource::ActorJob;
-		// The rate its values step at: Main for the player and the mount the player's body runs, Lane for every other actor. Set by
-		// Publish from the actor, not the thread: the main thread also republishes lane actors at the sync point.
+		// Main for the player and its mount, whatever thread published.
 		Simulation::Publication::Clock clock = Simulation::Publication::Clock::Lane;
-		// The lane step the pose is of (Publication::Step::id once sealed). A main-thread republish reads the pose an earlier record's step left.
+		// The lane step the pose is of. A main-thread republish reads an earlier step's pose.
 		std::uint64_t laneStep = 0;
 		std::vector<ActorGeometry> geometries;  // by geometry address
 		std::vector<std::array<float, 4>> palette;
 		ActorVitals vitals;
-		// Grass Collision: the actor's collision bodies' world centres and radii, in its walk's order. hasBodies is false when the
-		// body sampler is off.
+		// Grass Collision's body centres and radii. hasBodies is false when the sampler is off.
 		std::vector<std::array<float, 4>> bodies;
 		bool hasBodies = false;
 
 		const ActorGeometry* Find(const RE::BSGeometry* a_geometry) const;
 	};
 
-	/** @brief The actor family's table in a Simulation::Publication::Step. */
 	struct ActorTable
 	{
 		static constexpr auto kFamily = Simulation::Publication::Family::Actors;
 		using Actors = ankerl::unordered_dense::map<const void*, std::shared_ptr<const ActorRecord>>;
 		using Geometries = ankerl::unordered_dense::map<const RE::BSGeometry*, const void*>;
-		std::shared_ptr<const Actors> actors;          // by actor, as of the last seal
-		std::shared_ptr<const Actors> main;            // by actor: the main thread's records since the last seal (the player)
-		std::shared_ptr<const Geometries> geometries;  // geometry -> its actor
+		std::shared_ptr<const Actors> actors;  // as of the last seal
+		std::shared_ptr<const Actors> main;  // the main thread's records since then
+		std::shared_ptr<const Geometries> geometries;  // to the actor
 
-		/** @brief a_actor's newest record, or null. */
 		const ActorRecord* Record(const void* a_actor) const;
-		/** @brief a_geometry's published values and its record, or null. */
 		const ActorGeometry* Find(const RE::BSGeometry* a_geometry, const ActorRecord** a_record = nullptr) const;
-		/** @brief Calls a_visit(actor, newest record) for every actor, once each. */
+		/** @brief Calls a_visit(actor, newest record) once for every actor. */
 		template <class F>
 		void ForEach(F&& a_visit) const
 		{
@@ -187,109 +163,80 @@ namespace SceneRenderer::WriterPublish
 		}
 	};
 
-	/** @brief At plugin load, after Simulation::Publication::Install: the actor family's hooks. */
+	/** @brief At plugin load, after Simulation::Publication::Install. */
 	void InstallActors();
 
-	/**
-	* @brief Grass Collision's sampler: an actor's collision bodies (world centre, radius) into a_out. False when it publishes none.
-	* Runs where the record is made: the actor's writer thread, after the write.
-	*/
+	/** @brief Grass Collision's sampler of body centres and radii, called on the actor's writer thread. False when it publishes none. */
 	using BodiesFn = bool (*)(RE::Actor& a_actor, std::vector<std::array<float, 4>>& a_out);
 	void SetBodiesSampler(BodiesFn a_sample);
 
-	/**
-	* @brief Advanced Skin's sampler: a geometry's surface record, or a_previous (the actor's last record's) when nothing it reads
-	* changed. Runs where the record is made, with the geometry kept alive by its mover.
-	*/
+	/** @brief Advanced Skin's sampler, called where the record is made. Returns a_previous when nothing it reads changed. */
 	using SurfaceFn = std::shared_ptr<const void> (*)(RE::BSGeometry& a_geometry, const std::shared_ptr<const void>& a_previous);
 	void SetSurfaceSampler(SurfaceFn a_sample);
 
-	/** @brief The actor readers outside FrameValues, for their read counters. */
+	/** @brief The actor readers outside FrameValues, for their counters. */
 	enum class ActorReader : std::uint8_t
 	{
-		GrassBodies,   // Grass Collision's bodies and position
-		Wetness,       // Advanced Skin's wetness inputs
-		SkinSurfaces,  // DCLF's skin material slots (Advanced Skin's resolve inputs)
-		SkinOwners,    // Advanced Skin's owner revalidation
+		GrassBodies,
+		Wetness,
+		SkinSurfaces,  // Advanced Skin's resolve inputs
+		SkinOwners,  // Advanced Skin's owner revalidation
 		kCount
 	};
 
-	/** @brief What a reader's read found. */
 	enum class ReaderCheck : std::uint8_t
 	{
-		NoRecord,    // the actor or geometry has no record
-		FromRecord,  // the value came from the record
+		NoRecord,
+		FromRecord,
 		kCount
 	};
 
-	/** @brief A reader's count. Any thread. */
+	/** @brief Any thread. */
 	void NoteReader(ActorReader a_reader, ReaderCheck a_check, std::uint64_t a_count = 1);
-	/** @brief The step's actor table. Null without a step. */
+	/** @brief Null without a step. */
 	const ActorTable* ReadActors(const Simulation::Publication::Step* a_step);
 
-	/**
-	* @brief In a write hook, on the writer's thread, with a_geometry in the world: its skin palette from its bones' world transforms
-	* now (3 float4 rows a bone), into a_out. False without skin data or bones, or with an unbound bone (a_out empty). The actor
-	* family samples its skins the same way.
-	*/
+	/** @brief In a write hook, with a_geometry in the world. The palette from the bones as they are now. False, with a_out empty, when one is missing. */
 	bool SamplePaletteRows(const RE::BSGeometry& a_geometry, std::vector<std::array<float, 4>>& a_out);
 
-	/**
-	* @brief Calls a_visit once, under the index lock, with a_actor's skinned geometries whose bones are readable now
-	* (Lifetime::SkinBonesReadable). At the snapshot's capture, on the main thread.
-	*/
+	/** @brief Main thread, at the capture. a_visit runs once, under the index lock, with the actor's geometries whose bones are readable. */
 	void VisitReadableSkins(const RE::TESObjectREFR& a_actor, const std::function<void(std::span<const RE::BSGeometry* const>)>& a_visit);
 
-	// ---- The object family of the simulation publication ----
+	// ---- The object family ----
 	//
-	// A geometry FrameValues draws that no actor owns publishes its placement row's transform half (world, previous world, bound) and
-	// flags when a writer moved it, on the writer's thread after the write:
-	// - graph animation (SE 19726 / AE 20120) and the cells' world pass (the Dynamic node pass and the animated references), at their
-	//   SceneWriterFramework moved events, job threads in Cell animations;
-	// - reference moves (Update3DPosition, SE 19115 / AE 19517), the caller's thread; projectiles (SE 42946 / AE 44126), the main thread;
-	// - DCLF features' own writers (tree wind's walk, particle systems' ordered nodes), at their move reports (Extensions::PushReservedMove);
-	// - Animated cell object update (SE 38143 / AE 39100, SWF_HOOK_ANIMATED_CELL_OBJECTS), at the job's end: every node Havok wrote during the job and the reference
-	//   above it, so the propagation to their children is included. A Havok node write outside the job publishes at once.
-	// - the animated reference roots' world updates that job queues (SE 36019 / AE 36995, SWF_HOOK_UPDATE_CELL_NODE), at each one's end:
-	//   they write the subtree after the cells' world pass, so without this hook their values reach the records a step late.
-	// - any other caller's NiAVObject::Update of a reference's 3D (SWF_HOOK_OBJECT_UPDATE) and a switch's catch-up of its new child
-	//   (OnSubtreeUpdated), on the caller's thread;
-	// - a plugin's own call of a node's UpdateDownwardPass (SWF_MOVE_DIRECT_UPDATE), on the plugin's thread.
-	// Records are keyed by geometry; geometries are keys only, never followed by readers.
+	// A geometry that no actor owns publishes when a writer moved it, on the writer's thread after the write:
+	// - graph animation (SE 19726 / AE 20120) and the cells' world pass, at their moved events in Cell animations' job threads;
+	// - reference moves (Update3DPosition, SE 19115 / AE 19517) and projectiles (SE 42946 / AE 44126, main thread);
+	// - DCLF features' own writers (Extensions::PushReservedMove);
+	// - Animated cell object update (SE 38143 / AE 39100), at the job's end, when the writes have reached the children;
+	// - the world updates that job queues (SE 36019 / AE 36995), which write the subtree after the cells' world pass;
+	// - any other NiAVObject::Update of a reference's 3D, a switch's catch-up of its new child, and a plugin's own UpdateDownwardPass.
 
-	/** @brief At plugin load, after Simulation::Publication::Install: the object family's hooks. */
+	/** @brief At plugin load, after Simulation::Publication::Install. */
 	void InstallObjects();
-	/** @brief With the scene events (SceneWriterFramework elected): the object family's SWF call events. */
+	/** @brief When SceneWriterFramework is elected. */
 	void SubscribeObjectWriters();
 
-	/** @brief The step's object table. Null without a step. */
+	/** @brief Null without a step. */
 	const ObjectTable* ReadObjects(const Simulation::Publication::Step* a_step);
 
-	/**
-	* @brief DCLF took a reference on a_material: its texcoord records start with the first one, at the values its buffers hold now. Any
-	* thread. Each call is paired with a ReleaseTexcoords before the reference is given back.
-	*/
+	/** @brief Any thread. Starts a_material's texcoord records with its buffers' values. Release before giving the material's reference back. */
 	void HoldTexcoords(const RE::BSShaderMaterial* a_material);
-	/** @brief A held material is captured, perhaps because it was rewritten: its buffers' values go into its records. Any thread. */
+	/** @brief Any thread. A held material was captured, perhaps because it was rewritten: records its buffers' values. */
 	void NoteTexcoords(const RE::BSShaderMaterial* a_material);
 	void ReleaseTexcoords(const RE::BSShaderMaterial* a_material);
-	/**
-	* @brief a_material's texcoord offset (xy) and scale (zw) in TexcoordOffset buffer a_buffer, as a reader that captured
-	* a_buffer with a_flips (Simulation::TextureFlips) sees it: from the newest record made at or before that flip. The address is only a
-	* key. False when DCLF holds no reference on the material. Any thread.
-	*/
+	/** @brief Any thread. TexcoordOffset buffer a_buffer's offset (xy) and scale (zw) as of flip a_flips (Simulation::TextureFlips). False when not held. */
 	bool TexcoordsAt(const RE::BSShaderMaterial* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, std::array<float, 4>& a_out);
-	/** @brief What TryTexcoordsAt found. */
 	enum class TexcoordRead : std::uint8_t
 	{
 		Read,
 		Busy,    // a writer holds the record now
 		NotHeld  // DCLF holds no reference on the material
 	};
-	/** @brief TexcoordsAt that never waits for a writer, for the render thread. a_out is only written when it returns Read. */
+	/** @brief TexcoordsAt for the render thread, never waiting for a writer. a_out is written only for Read. */
 	TexcoordRead TryTexcoordsAt(const RE::BSShaderMaterial* a_material, std::uint32_t a_buffer, std::uint64_t a_flips, std::array<float, 4>& a_out);
-	/** @brief Whether a_material's newest texcoord record holds different values in its two buffers. The address is only a key. Any thread. */
+	/** @brief Any thread. Whether the newest record's two buffers differ. */
 	bool TexcoordBuffersDiffer(const RE::BSShaderMaterial* a_material);
-	/** @brief The records, for the one reader that follows them: the texture transforms' frame start (TexcoordRecords::Follow). Game half. */
+	/** @brief Game half, for the texture transforms' frame start (TexcoordRecords::Follow). */
 	TexcoordRecords& FollowedTexcoords();
 }

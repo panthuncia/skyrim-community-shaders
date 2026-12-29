@@ -1,6 +1,5 @@
 #pragma once
 
-// Lane, half, ticket, cut and chain: docs/development/glossary.md.
 
 #include "SceneRenderer/Api/LightRecords.h"
 #include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"
@@ -34,54 +33,25 @@ namespace SceneRenderer::SceneCapture
 }
 
 /**
-* @brief The simulation publication's scene family: the placement rows' other half, kept from events, so the sampling job reads
-* no engine memory while the engine edits the scene.
-*
-* A placement row has two halves. The actor and object families publish the transform half (world, previous world, bound). This
-* family publishes the rest: the sun entry (the listed root's bound), the LOD fade node (its centre and LOD bits) and the forward
-* sort key (the ordered or fading node's centre and the leaf's ordinal).
-*
-* - **The inputs are values that hooks read on the writer's thread, right after the write** (SceneValueLane.h). A hook numbers the read, logs the
-*   value for the lane and takes no lock. The lane keeps the one with the highest number. Node bounds come with the actor and object families'
-*   publishes (WriterPublish calls PublishBounds with the key it publishes). Fade values (current fade, LOD type, kIgnoreFade), property flags, fade
-*   node and material alpha, alpha flags and a geometry's properties come with DCLF's scene updates (NoteUpdate), and with the calls below from
-*   writers that have no update. Where a geometry sorts (ordered node, the fade nodes on its chain, its ordinals) the lane finds in the
-*   scene tree.
-* - **The structure's questions** (ChainFactsOf, OnChainOf, GateFactsOf) are answered by the scene tree's newest version (SceneTreeLane.h).
-* - **Read at the attach.** Every in-world attach reads the values of the objects it brings, on the attaching thread right after the engine's attach
-*   (NoteAttached), and they reach the lane with the attach's message. A write hook knows which objects a key names from the tree's newest version and
-*   from the attaches of its own thread. It can miss an object that another thread attaches meanwhile: the lane finds such a one by the numbers, and
-*   the main thread reads it at its next cut.
-* - **Let go after the detach.** A detach only sends two messages (NoteDetaching, NoteDetached). The lane takes the subtree apart later. Until
-*   then its objects answer with the values they left with. Attaches and detaches are numbered, so one that comes late never undoes a newer one.
-* - **The lane, off the main thread,** is the only one that writes the values (SceneWrites.h) and the copies that the tables share (SceneValues.h).
-* - **The sampling job's cut** (SendCut). The main thread sends it once it has adopted the job's plans, and goes on without waiting. The lane then
-*   makes the job's table: first the tree takes every message sent, then the values take every one logged before the cut. So a job finds each
-*   object its plans name in its table. A write that comes before the lane gets to it may be in it too. The job is called with the table
-*   (Promised): it is not dispatched before.
-* - **The job** composes each row's other half from its table, and takes placements, palettes, shading
-*   inputs and fade root bounds from it too. It reads nothing that changes under it, and nothing else of the scene but the tree.
-* - **What is due.** A table lists what changed since the one before: the placements that were written, and the rows whose other half would
-*   come out differently. For the second the lane composes the kept set, which the job hands over (Keep), again when a value changes (a burst of
-*   writes makes a pass every 0.25 ms at most; a wake is posted for the gap's end).
-* - **Lights** (Light Limit Fix): the shadow scene node's lights, kept from SceneWriterFramework's light queue calls (add and remove, on the
-*   calling thread) and refreshed by the publishes of the keys their writers move them under, the hidden bit's scene updates and each
-*   light's own world update (a flicker). The main thread keeps them (SceneLightLane.h), for it reads them right after the seal.
-*/
+ * @brief The simulation publication's scene family. It publishes the half of a placement row that the actor and object families don't:
+ * the sun entry, the LOD fade node and the forward sort key. It also publishes placements, shading inputs, bounds and lights.
+ *
+ * Hooks read a value on the writer's thread right after the write and log it for the lane (SceneValueLane.h). At each sampling job's cut
+ * the lane makes an immutable table, so the job reads no engine memory while the engine edits the scene. See
+ * docs/development/dclf-architecture.md.
+ */
 namespace SceneRenderer::ScenePublish
 {
-	/** @brief The row's other half: sunEntry, lodFadeNode and forwardSort, in the row's order. */
+	/** @brief sunEntry, lodFadeNode and forwardSort. */
 	inline constexpr std::size_t kHalfFloats = 12;
 	static_assert(offsetof(BindlessPlacement, forwardSort) + 16 == sizeof(BindlessPlacement) && offsetof(BindlessPlacement, sunEntry) + kHalfFloats * 4 == sizeof(BindlessPlacement));
 
-	/** @brief One kept geometry's published other half. */
 	struct OtherHalf
 	{
-		float half[kHalfFloats];  // as the row holds it from sunEntry on
-		float layerFade[4];       // the layer property's fade node, for a geometry with a layer row (WriteLayer)
+		float half[kHalfFloats];
+		float layerFade[4];  // for a geometry with a layer row (WriteLayer)
 	};
 
-	/** @brief A geometry FrameValues keeps: its listed root gives the sun entry. */
 	struct Entry
 	{
 		RE::NiPointer<RE::BSGeometry> geometry;
@@ -89,7 +59,7 @@ namespace SceneRenderer::ScenePublish
 		bool layer = false;
 	};
 
-	/** @brief A kept geometry's key: the geometry and its listed root. A geometry can be kept twice, as a mover and as a root's dependent. */
+	/** @brief The geometry and its listed root. A geometry can be kept twice, as a mover and as a root's dependent. */
 	using EntryKey = std::pair<const void*, const void*>;
 	struct EntryKeyHash
 	{
@@ -101,137 +71,113 @@ namespace SceneRenderer::ScenePublish
 		}
 	};
 
-	/** @brief FrameValues' kept geometries at one plan. Immutable once handed over. */
+	/** @brief FrameValues' kept geometries at one plan. */
 	struct Kept
 	{
-		std::vector<Entry> entries;  // a geometry may be there twice with the same listed root: the first one stands
+		std::vector<Entry> entries;  // the first of two equal ones counts
 		std::uint64_t version = 0;
 		Kept() = default;
 		Kept(const Kept&) = delete;
 		Kept& operator=(const Kept&) = delete;
-		/** @brief The engine references go to the retire lane's engine side. */
+		/** @brief Hands the engine references to the retire lane. */
 		~Kept();
 	};
 
-	/** @brief Whether the main thread writes what a_reference, of form type a_type, owns: the player's parts and the projectiles. */
+	/** @brief Whether the main thread writes a_reference's objects: the player's parts and the projectiles. */
 	bool MainOwner(const void* a_reference, RE::FormType a_type);
 
-	/** @brief What the mirror knows of an object. */
 	enum class ChainState : std::uint8_t
 	{
 		Known,
-		OutOfWorld,  // it left the world, or came into it after the asker's table: it draws nothing. Its owner is the one it left with
+		OutOfWorld,  // left the world, or came into it after the asker's table
 		Unknown,     // never seen: a hook coverage gap
-		Pending      // its attach isn't in the tree yet, or a placement was seeded before the engine's world update wrote its place
+		Pending  // its attach isn't in the tree yet, or the engine's world update has not placed it
 	};
 
-	/** @brief An in-world geometry's transform half as its writers left it: what SampleListed reads with no actor or object record. */
+	/** @brief An in-world geometry's transform half, for one without an actor or object record. */
 	struct Placement
 	{
-		float transform[28]{};      // BindlessPlacement's world, previousWorld and bound
-		PlacementRows::Turn turn;   // under billboards, whose unturned values transform holds then
+		float transform[28]{};
+		PlacementRows::Turn turn;  // under billboards. transform then holds the unturned values
 		bool moving = false;        // world differs from the previous world the draw uses
-		bool drawnIsWorld = false;  // the draw's previous world is the current one (LOD)
-		// A skin's palette rows (WriterPublish::SamplePaletteRows), for one no actor record carries (a book's pages, an NPC's written
-		// skins). Null without a skin.
+		bool drawnIsWorld = false;  // LOD: the draw's previous world is the current one
+		// Palette rows of a skin that no actor record has (a book's pages, an NPC's written skins).
 		std::shared_ptr<const std::vector<std::array<float, 4>>> palette;
-		std::uint64_t write = 0;  // tells this write from the geometry's others (SampledWrite)
+		std::uint64_t write = 0;  // for SampledWrite
 	};
 
 	struct SceneValues;
 
-	/**
-	* @brief The scene's values as of one cut, for one sampling job. It doesn't change, so any of the job's threads may read it. A value that it
-	* lacks is OutOfWorld when the object is out of the world or came after the cut, else Unknown.
-	*/
+	/** @brief The scene's values as of one cut. Immutable. */
 	struct SceneTable
 	{
 		std::shared_ptr<const SceneValues> values;
-		// Since the table numbered one lower. The move keys (geometry and listed root) of the kept rows whose other half changed, and the
-		// geometries whose placement was written.
+		// Since the table before: the move keys of kept rows whose other half changed, and the geometries whose placement was written.
 		std::shared_ptr<const std::vector<const void*>> changed, placed;
 		std::uint64_t number = 0;
 		std::uint64_t floor = 0;  // every attach numbered below it is in it
 
-		/** @brief A row's other half, nothing to use unless Known. OutOfWorld: its geometry or its listed root is. a_layer: for a geometry with a layer row. */
+		/** @brief a_out is unusable unless Known. a_layer: the geometry has a layer row. */
 		ChainState Compose(const void* a_geometry, const void* a_listedRoot, bool a_layer, OtherHalf& a_out) const;
 		/** @brief What Compose found missing, for a log. */
 		std::string ExplainCompose(const void* a_geometry, const void* a_listedRoot) const;
-		/** @brief What BoundOf found missing, for a log. */
 		std::string ExplainBound(const void* a_node) const;
-		/** @brief Why a_object has no value. */
 		ChainState Missing(const void* a_object) const;
-		/**
-		* @brief a_geometry's placement, taken in a write hook: seeded at its in-world attach and taken again whenever a writer publishes one of
-		* its move keys (PublishBounds). Pending: seeded before the world update wrote its place, and not written since. Null in a_out unless Known.
-		*/
+		/** @brief Null in a_out unless Known. Pending until the engine's world update has placed a new geometry. */
 		ChainState PlacementOf(const void* a_geometry, const Placement*& a_out) const;
-		/**
-		* @brief A property's shading inputs, taken in its write hooks and at its in-world attach. A Sky colour it points at gives that
-		* colour's value. a_geometry is the property's: one that left the world makes it OutOfWorld.
-		*/
+		/** @brief a_geometry is the property's: if it left the world, so did the property. */
 		ChainState ShadingOf(const void* a_property, const void* a_geometry, LightingShadingInputs& a_out) const;
-		/** @brief A watched node's world bound (centre, radius), taken at its watch and at each writer's publish (PublishBounds). */
+		/** @brief Centre and radius of a watched node. */
 		ChainState BoundOf(const void* a_node, float (&a_out)[4]) const;
 	};
 
-	/** @brief The scene family's part of a step. */
 	struct SceneStep
 	{
 		static constexpr auto kFamily = Simulation::Publication::Family::Scene;
-		// The shadow scene node's lights as of the seal, by BSLight (a key): those queued for its lists and not queued for removal.
+		// By BSLight, as of the seal: those queued for the shadow scene node's lists and not for removal.
 		using Lights = ankerl::unordered_dense::map<const void*, LightRecord>;
 		std::shared_ptr<const Lights> lights;  // null before the first seal
 	};
 
-	/** @brief At plugin load, after Simulation::Publication::Install: registers the family. */
+	/** @brief At plugin load, after Simulation::Publication::Install. */
 	void InstallScene();
 
-	/**
-	* @brief The main thread, when it has adopted what a sampling job's plans name: the job's table, which the lane makes. Never waits.
-	*/
+	/** @brief Main thread, after adopting a sampling job's plans. The lane makes the job's table. Never waits. */
 	std::shared_ptr<const Promised<SceneTable>> SendCut();
 
-	/**
-	* @brief A reader of the sampling jobs' tables beside the jobs. SendCut calls it on the main thread with each cut's promised table, which it
-	* reads through WhenMade: that reader runs on the lane that makes the table, ahead of frame work, so it copies out what it follows and returns.
-	*/
+	/** @brief Called on the main thread with each cut's table. Its WhenMade reader runs on the lane ahead of frame work, so it only copies. */
 	using CutFollower = void (*)(const Promised<SceneTable>& a_table);
 	/** @brief At install, before the first cut. */
 	void FollowCuts(CutFollower a_follower);
 
-	/** @brief The sampling job: FrameValues' kept set changed. */
+	/** @brief The sampling job, when FrameValues' kept set changed. */
 	void Keep(std::shared_ptr<const Kept> a_kept);
 
-	/** @brief An object's chain as its last in-world attach or edit left it: CS's copy, read with no engine access. */
+	/** @brief An object's chain as its last in-world attach or edit left it. */
 	struct ChainFacts
 	{
-		const void* owner = nullptr;                  // the nearest reference on the chain, the object's own included (a key)
-		RE::FormType ownerType = RE::FormType::None;  // its form type
-		RE::FormID ownerID = 0;                       // its form ID
-		std::vector<const void*> keys;                // the move keys its writers publish under: itself, the references on its chain (or
-													  // every node above it when there is none) and its nearest ordered node
+		const void* owner = nullptr;  // the nearest reference on the chain, itself included (a key)
+		RE::FormType ownerType = RE::FormType::None;
+		RE::FormID ownerID = 0;
+		std::vector<const void*> keys;  // the move keys its writers publish under
 	};
 
-	/**
-	* @brief Any thread: a_object's chain facts. One out of the world answers to itself and to the owner it left with.
-	*/
+	/** @brief Any thread. An object out of the world answers with itself and the owner it left with. */
 	ChainState ChainFactsOf(const void* a_object, ChainFacts& a_out);
 
-	/** @brief Any thread, for a log: the quoted names of a_object and what is above it, nearest first, at most a_most. Empty out of the world. */
+	/** @brief Any thread, for a log: the names of a_object and up to a_most nodes above it. */
 	std::string NamesOf(const void* a_object, std::size_t a_most);
 
-	/** @brief Any thread: whether a_node is a_geometry or on its chain (a_under). An object out of the world is under nothing. */
+	/** @brief Any thread. Whether a_node is a_geometry or above it. */
 	ChainState OnChainOf(const void* a_geometry, const void* a_node, bool& a_under);
 
 	/**
-	* @brief Any thread: one more for every edit of a gate, and every link made or ended with a gate at one of its two ends. A subtree that moves
-	* between two plain nodes under different gates doesn't step it. Read it before GateFactsOf: answers that are kept under it are then never
-	* older than it.
-	*/
+	 * @brief Any thread. Moves with every edit of a gate and every link with a gate at an end, but not when a subtree moves between
+	 * plain nodes under different gates. Read it before GateFactsOf, so an answer kept under it is never older than it.
+	 */
 	std::uint64_t GatesVersion();
 
-	/** @brief A node on an object's chain that the portal culls act on, read on the editing thread at its attach or edit. */
+	/** @brief A node the portal culls act on. */
 	struct GateNode
 	{
 		enum class Kind : std::uint8_t
@@ -246,43 +192,34 @@ namespace SceneRenderer::ScenePublish
 		bool shape = false;            // a multibound node with a multibound shape and without kAlwaysDraw
 	};
 
-	/** @brief a_node's kind if the portal culls act on it. By its vtable, which tells the exact class. Any thread. */
+	/** @brief Any thread. Compares the vtable, so only the exact classes count. */
 	std::optional<GateNode::Kind> GateKindOf(const RE::NiAVObject& a_node);
 
-	/** @brief An object's chain as the portal culls see it, as its last in-world attach or edit left it: CS's copy, read with no engine access. */
+	/** @brief An object's chain as the portal culls see it. */
 	struct GateFacts
 	{
-		std::vector<const void*> chain;  // the object, then its parents, nearest first, up to the top (cut at Engine::kMaxParentDepth parents)
-		std::vector<GateNode> gates;     // the rooms, portal shared nodes and multibound nodes on chain, nearest first
+		std::vector<const void*> chain;  // the object, then its parents, nearest first (at most Engine::kMaxParentDepth)
+		std::vector<GateNode> gates;  // nearest first
 	};
 
-	/**
-	* @brief Any thread: a_object's chain and gates. OutOfWorld: the chain is a_object alone, with no gates. Pending: none, and the answer is to be
-	* asked for again.
-	*/
+	/** @brief Any thread. OutOfWorld: the chain is a_object alone. Pending: ask again. */
 	ChainState GateFactsOf(const void* a_object, GateFacts& a_out);
 
-	/** @brief One object's answer from NearestGatesOf. */
 	struct NearestGate
 	{
 		ChainState state = ChainState::Unknown;
-		std::uint32_t hit = 0;      // the first a_test answer that isn't kNoGateHit on GateFactsOf's chain, nearest first, else kNoGateHit
-		const void* top = nullptr;  // the chain's last node, as GateFactsOf gives it: a_object itself when out of the world
+		std::uint32_t hit = 0;  // the nearest gate's a_test answer that isn't kNoGateHit
+		const void* top = nullptr;  // the chain's last node, a_object itself when out of the world
 	};
 	inline constexpr std::uint32_t kNoGateHit = ~std::uint32_t{ 0 };
 
-	/**
-	* @brief Any thread: GateFactsOf's chain for each of a_objects, reduced to the nearest gate a_test accepts and the chain's top. One tree
-	* version answers them all, and each ancestor is walked once for the batch. a_test(a_context, node) is asked only about chain nodes that
-	* are gates (GateNode), and gives kNoGateHit to pass one by. a_out is as long as a_objects.
-	*/
+	/** @brief Any thread. The nearest gate a_test accepts, for each object. One tree version answers all, and shared ancestors are walked once. */
 	void NearestGatesOf(std::span<const void* const> a_objects, std::uint32_t (*a_test)(const void* a_context, const void* a_node), const void* a_context,
 		std::span<NearestGate> a_out);
 
-	/** @brief Diagnostics, the main thread: the newest table, or null. */
+	/** @brief Main thread, for diagnostics. May be null. */
 	std::shared_ptr<const SceneTable> NewestTable();
 
-	/** @brief The kind of row a read was for. */
 	enum class ReadKind : std::uint8_t
 	{
 		Mover,
@@ -290,97 +227,72 @@ namespace SceneRenderer::ScenePublish
 		Root      // a root's dependent
 	};
 
-	/** @brief A row's other half could not be composed: a value was missing. Any thread. */
+	/** @brief Any thread. A row's other half could not be composed. */
 	void NoteMissing(ReadKind a_kind) noexcept;
 
-	/**
-	* @brief Any thread, right after the write: a fade node's current fade, LOD type or kIgnoreFade may have changed. Takes those values now,
-	* on the writer's thread.
-	*/
+	// The Note and Publish calls below read the values on the writer's thread, right after the write.
+	/** @brief A fade node's current fade, LOD type or kIgnoreFade may have changed. */
 	void NoteFade(const void* a_fadeNode);
 
-	/**
-	* @brief Any thread, at DCLF's scene update a_update (SceneTracker::PushUpdate), after the write: what its fields name is read again (fade
-	* values, property flags, fade node and material alpha, alpha flags, a geometry's properties).
-	*/
+	/** @brief At SceneTracker::PushUpdate. Reads what the update's fields name. */
 	void NoteUpdate(const SceneCapture::Update& a_update);
 
-	/**
-	* @brief A particle system's update after it wrote (ParticleSnapshots' hook, for every system): the bounds above it change. Inside the Particles job
-	* the keys wait for the job's end (SWF_HOOK_PARTICLES_JOB), when every system and the bounds above it are written; outside it they
-	* publish now.
-	*/
+	/** @brief After a particle system's update. Inside the Particles job its keys are published at the job's end, when all bounds are written. */
 	void NoteParticleSystem(const RE::NiAVObject* a_system);
 
-	/** @brief With the scene events (SceneWriterFramework elected): the family's SWF call events when it publishes. */
+	/** @brief When SceneWriterFramework is elected. */
 	void SubscribeWriters();
 
-	/** @brief Any thread, after a write that may have changed a Lighting property's material alpha (MaterialWrites). */
+	/** @brief The property's material alpha may have changed. */
 	void NoteMaterialAlpha(const RE::BSShaderProperty& a_property);
 
-	/**
-	* @brief Any thread, after a writer moved a_key (WriterPublish's actor and object publishes, on the writer's thread): the bounds of the
-	* watched nodes that answer to a_key (listed roots, fade and ordered nodes) are taken now, and so are the placements of the in-world
-	* geometries that answer to it.
-	*/
+	/** @brief A writer moved a_key: publishes the watched bounds and placements that answer to it. */
 	void PublishBounds(const void* a_key);
 
-	/**
-	* @brief Any thread, right after an update of a_node's subtree (NiAVObject::Update's POST, on the writer's thread): the bounds and
-	* placements under a_node are taken now, whatever key they answer to.
-	*/
+	/** @brief After NiAVObject::Update: everything under a_node, whatever its keys. */
 	void PublishPlacementsUnder(const void* a_node);
 
-	/** @brief Main thread, at the capture, with HDT-SMP: the skins that no actor owns are read again (ValueLane::PublishPhysicsSkins). */
+	/** @brief Main thread, at the capture, with HDT-SMP: reads the skins no actor owns. */
 	void PublishPhysicsSkins();
 
-	/** @brief Sets the transform half's sampler (FrameValues' SampleTransformPublished), once at its construction. */
+	/** @brief Set once, by FrameValues. */
 	using PlacementSampler = PlacementRows::Turn (*)(const RE::BSGeometry&, BindlessPlacement& a_row, bool& a_moving, bool& a_drawnIsWorld);
 	void SetPlacementSampler(PlacementSampler a_sample);
 
-	/**
-	* @brief In a write hook, after a property's shading inputs changed (its LOD fades or alpha, flags, material, material alpha,
-	* emissive colour or multiplier): they are read now. Call before the change is queued, so a sample that the queue
-	* starts finds them.
-	*/
+	/** @brief The property's shading inputs changed. Call before queuing the change, so the sample it starts finds them. */
 	void PublishShading(const RE::BSShaderProperty* a_property);
 
-	/** @brief In the hooks of the engine's writes to it: a_colour, which emissive colours may point at, now holds its value. */
+	/** @brief a_colour, which emissive colours may point at, changed. */
 	void PublishEmittance(const RE::NiColor* a_colour);
 
 	/**
-	* @brief Any thread, right after the engine attached a_child under a_parent. In the world, the values of the objects it brings are
-	* read on this thread, and the scene tree gets the message with them.
-	* a_ticket: the attach's number (SceneCapture::NextSequence), taken under an open SequenceHold before a_inWorld was read.
-	* a_captured: the attach's capture of a_child, taken under a_ticket, and a_slot the child's in its parent then. Null for none: the subtree
-	* is then walked again.
-	*/
+	 * @brief Right after the engine attached a_child.
+	 * @param a_ticket SceneCapture::NextSequence, taken under an open SequenceHold before a_inWorld was read.
+	 * @param a_captured a_child's capture under a_ticket, or null to walk the subtree again.
+	 * @param a_slot a_child's slot in its parent then.
+	 */
 	void NoteAttached(const RE::NiAVObject* a_child, const RE::NiAVObject* a_parent, bool a_inWorld, std::uint64_t a_ticket,
 		const std::shared_ptr<SceneCapture::Records>& a_captured, std::uint32_t a_slot);
 
-	/**
-	* @brief Once: a_captured is the world root's own capture, which an open SequenceHold spans. What hangs under it without an attach of its own,
-	* and the fade node that properties without one name, come with it.
-	*/
+	/** @brief Once, with the world root's capture, which an open SequenceHold spans. Brings what hangs there without an attach of its own. */
 	void NoteWorldRoot(const RE::NiAVObject& a_root, const std::shared_ptr<SceneCapture::Records>& a_captured);
 
-	/** @brief Any thread, right before the engine detaches a_child from a_parent. The cost does not depend on the subtree's size. */
+	/** @brief Right before the engine detaches a_child. The cost does not depend on the subtree's size. */
 	void NoteDetaching(const RE::NiAVObject* a_child, const RE::NiAVObject* a_parent, bool a_inWorld);
 
-	/** @brief Right after the engine detached a_child from a_parent, on the same thread. The caller holds a_child. */
+	/** @brief Right after, on the same thread. The caller holds a_child. */
 	void NoteDetached(const RE::NiAVObject& a_child, const RE::NiAVObject& a_parent);
 
-	/** @brief Right after the engine gave a_node another world bound, on the same thread. */
+	/** @brief The engine gave a_node another world bound. */
 	void NoteBound(const RE::NiAVObject& a_node);
 
-	/** @brief Right after the engine moved children of a_node to other slots, on the same thread. */
+	/** @brief The engine moved children of a_node to other slots. */
 	void NoteSlots(const RE::NiNode& a_node);
 
 	/**
-	* @brief Any thread, at a portal graph's always-render list write (AlwaysRender, on the writer's thread): a_root entered the lists
-	* (a_listed) or left the last of them. A parentless root's entry is an in-world attach of its subtree, and its exit takes it out of the
-	* world. A root with a parent follows its child edits.
-	*/
+	 * @brief a_root entered a portal graph's always-render lists or left the last of them. That is an attach or detach for a root without
+	 * a parent. One with a parent follows its child edits.
+	 */
 	void NoteAlwaysRender(const RE::NiAVObject& a_root, bool a_listed);
 
 	/** @brief The [SimPub] scene part. */

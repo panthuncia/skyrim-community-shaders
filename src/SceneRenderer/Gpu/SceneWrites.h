@@ -19,69 +19,65 @@
 #include <vector>
 
 /**
-* The scene's values on their way from the write hooks to the one lane that keeps them. No engine types, no engine reads and no locks.
-*
-* Every read of a value takes the next order of that value (ReadOrders), after the engine's write and before the read. So of two reads the one with
-* the higher order has seen both writes, and it stays. A read that finds what the read before it found isn't logged.
-*
-* A write hook that knows its object reports its value (ObjectWrite). One that knows a key only, such as a reference, reads what the newest
-* tree lists under it, and logs the key as well (KeyWrite). Each such call has a number, from the counter that numbers the attaches too, taken
-* after the engine's write and before any read. The lane, which knows every attach, sees by it what a hook could not:
-* - A value of an object that isn't in the world yet waits while an attach numbered below the read's end may be on its way. One with a higher
-*   number reads the value itself. The call's number wouldn't do: an attach that read an older value can be numbered between the two, and
-*   the hook that wrote the newer one logs nothing, because this read found it first.
-* - A key's publish looked in a tree that may lack an object. When the object comes with a value read before that publish, the object is owed:
-*   the next hook that names it reads it, or the main thread before its next cut.
-*/
+ * The scene's values on their way from the write hooks to the lane that keeps them. No engine types and no locks.
+ *
+ * Every read of a value takes the value's next order (ReadOrders) after the engine's write and before the read. So of two reads the one with
+ * the higher order has seen both writes, and it stays. A read that repeats the one before isn't logged.
+ *
+ * A hook that knows its object logs an ObjectWrite. One that knows only a key reads what the newest tree lists under it and also logs a
+ * KeyWrite. Both have a number from the attaches' counter, by which the lane finds what a hook missed:
+ * - A value of an object not yet in the world waits while an attach numbered below the read's end may be on its way. A higher one reads the
+ *   value itself. The call's number wouldn't do: an attach numbered between the two may have read an older value, and the hook that
+ *   wrote the newer one logs nothing, because this read found it first.
+ * - A key's publish may miss an object the tree lacks. If that object comes with a value read before the publish, it is owed: the next hook
+ *   that names it reads it, or the main thread before its next cut.
+ */
 namespace SceneRenderer::ScenePublish
 {
-	/** @brief a_key's value as a hook read it: the a_order-th read of it. */
 	template <class V>
 	struct ObjectWrite
 	{
 		const void* key = nullptr;
 		std::uint64_t number = 0;
-		// Taken after the read: an attach with a higher one read the value after this read did. An attach's own values need none.
+		// Taken after the read: an attach with a higher one read the value later. An attach's own values need none.
 		std::uint64_t after = 0;
 		std::uint32_t order = 0;
 		V value;
 	};
 
 	/**
-	* @brief The orders of the reads of each value, and whether a read found what the one before it found. Values share slots by their address:
-	* another value in between only makes a read look new. The kinds of one object have neighbouring slots, up to Near of them: they are often
-	* read together, and the table is much larger than the cache.
-	*
-	* A read that repeats its predecessor's can be left out: going back from the newest read, each one left out equals the one before it, so
-	* the last one that wasn't left out has the newest value. That needs no agreement between the threads. Whoever may hold nothing for the value
-	* yet (an attach, a swapped-in property, a read that the lane asked for) has to log it all the same.
-	*/
+	 * @brief The orders of each value's reads, and whether a read found what the one before it found. Values share slots by address, and one
+	 * in between only makes a read look new. An object's kinds have neighbouring slots, since they are often read together.
+	 *
+	 * A repeated read need not be logged: the last logged one has the newest value. Whoever may hold nothing yet (an attach, a swapped-in
+	 * property, a read the lane asked for) has to log it all the same.
+	 */
 	template <std::size_t Slots, std::size_t Near = 4>
 	class ReadOrders
 	{
 		static_assert((Slots & (Slots - 1)) == 0 && (Near & (Near - 1)) == 0 && Slots >= Near);
 
 	public:
-		/** @brief The order of a read of a_key's value of a_kind that follows this call. */
+		/** @brief Call before the read. */
 		std::uint32_t Next(const void* a_key, std::size_t a_kind)
 		{
-			// Acquire and release: each read comes after the writes before every lower order.
+			// Each read comes after the writes before every lower order.
 			return SlotOf(a_key, a_kind).taken.fetch_add(1, std::memory_order_acq_rel) + 1;
 		}
-		/** @brief The read numbered a_order found a value with a_hash, 64 bits that depend on the whole value. Whether the one before it did too. */
+		/** @brief Whether read a_order found the same as the one before it. a_hash must depend on the whole value. */
 		bool Repeats(const void* a_key, std::size_t a_kind, std::uint32_t a_order, std::uint64_t a_hash)
 		{
 			const bool repeats = Follows(a_key, a_kind, a_order, a_hash);
 			Note(a_key, a_kind, a_order, a_hash);
 			return repeats;
 		}
-		/** @brief Repeats, with nothing noted yet. */
+		/** @brief Repeats, but notes nothing. */
 		bool Follows(const void* a_key, std::size_t a_kind, std::uint32_t a_order, std::uint64_t a_hash)
 		{
-			// Acquire, and release below: whoever goes by a read comes after what was done before it was noted.
+			// Pairs with Note: what was done before a read was noted is seen by whoever relies on it.
 			return SlotOf(a_key, a_kind).last.load(std::memory_order_acquire) == Mark(a_key, a_kind, a_order - 1, a_hash);
 		}
-		/** @brief What the read numbered a_order found, for the next one. One that a slower read overwrites only makes the next read look new. */
+		/** @brief A slower read may overwrite a newer one's, which only makes the next read look new. */
 		void Note(const void* a_key, std::size_t a_kind, std::uint32_t a_order, std::uint64_t a_hash)
 		{
 			SlotOf(a_key, a_kind).last.store(Mark(a_key, a_kind, a_order, a_hash), std::memory_order_release);
@@ -107,7 +103,7 @@ namespace SceneRenderer::ScenePublish
 		alignas(64) std::array<Slot, Slots> slots{};
 	};
 
-	/** @brief The calling thread's number. No other thread of the process ever has it: the system gives an ended thread's id to a new one. */
+	/** @brief Unlike the system's thread ids, never given to another thread. */
 	inline std::uint32_t ThreadNumber()
 	{
 		static std::atomic<std::uint32_t> newest{ 0 };
@@ -115,10 +111,7 @@ namespace SceneRenderer::ScenePublish
 		return number;
 	}
 
-	/**
-	* @brief A hook of thread (ThreadNumber) read what version's tree lists for key, and what that thread had attached itself, after number. under: everything
-	* below the object key, whatever it answers to.
-	*/
+	/** @brief A hook read what version's tree lists for key, and what its thread had attached itself. under: everything below key. */
 	struct KeyWrite
 	{
 		const void* key = nullptr;
@@ -128,24 +121,21 @@ namespace SceneRenderer::ScenePublish
 		bool under = false;
 	};
 
-	/** @brief Whether an attach may be under way: then a hook's version of the tree may lack an object whose value was read before the hook's write. */
+	/** @brief Whether an attach may be under way, whose object a hook's version of the tree may lack. */
 	class AttachesUnderWay
 	{
 	public:
-		/** @brief The attach numbered a_number is about to read its values. */
+		/** @brief Before the attach reads its values. */
 		void Begin(std::uint64_t a_number)
 		{
 			for (auto seen = newest.load(std::memory_order_relaxed); seen < a_number && !newest.compare_exchange_weak(seen, a_number, std::memory_order_seq_cst);) {}
-			// Pairs with the one in None: either that hook finds this number, or the reads after this find what it wrote.
+			// Pairs with None: either that hook finds this number, or the reads after this find what it wrote.
 			std::atomic_thread_fence(std::memory_order_seq_cst);
 		}
-		/**
-		* @brief After the hook's write. a_applied: every attach numbered below it is in the version that the hook reads, so it is read before the
-		* version. True: what that version lacks is read after the write by the attach that brings it.
-		*/
+		/** @brief After the hook's write. a_applied, read before the hook's version: every attach numbered below it is in that version. */
 		bool None(std::uint64_t a_applied) const
 		{
-			std::atomic_thread_fence(std::memory_order_seq_cst);  // see Begin
+			std::atomic_thread_fence(std::memory_order_seq_cst);
 			return newest.load(std::memory_order_relaxed) < a_applied;
 		}
 
@@ -154,10 +144,9 @@ namespace SceneRenderer::ScenePublish
 	};
 
 	/**
-	* @brief Whether the engine's world update has placed a_object: a_composed(object), whether its world is its parent's times its local, holds
-	* from it up to a_top, the attached root. a_placed holds the objects of one attach that were. An answer is only good for a read that has its
-	* order by then: an update may come at any moment, and its hook's read must not have the lower order. So no "no" is remembered.
-	*/
+	 * @brief Whether the engine's world update has placed a_object: a_composed (world is the parent's world times local) holds from it up to
+	 * a_top. The answer is good only for a read that already has its order, since an update may come at any moment. So no "no" is remembered.
+	 */
 	template <class Object, class Composed>
 	bool Placed(const Object& a_object, const Object& a_top, ankerl::unordered_dense::set<const Object*>& a_placed, const Composed& a_composed)
 	{
@@ -169,7 +158,7 @@ namespace SceneRenderer::ScenePublish
 		return true;
 	}
 
-	/** @brief An attached subtree's objects as its capture has them, and the keys its writers may name. */
+	/** @brief An attached subtree, and the keys its writers may name. */
 	struct AttachedObjects
 	{
 		struct Object
@@ -177,10 +166,10 @@ namespace SceneRenderer::ScenePublish
 			const void* key = nullptr;
 			std::uint32_t end = 0;  // past the last object below it
 			bool geometry = false;
-			bool watched = false;  // as SceneTree's Watched. The root of a reference's subtree may be too
+			bool watched = false;
 		};
-		std::vector<Object> objects;          // in the capture's order: an object, then everything below it
-		std::vector<const void*> references;  // of the objects, sorted
+		std::vector<Object> objects;  // depth first
+		std::vector<const void*> references;  // sorted
 
 		AttachedObjects() = default;
 		template <class Nodes>
@@ -188,7 +177,7 @@ namespace SceneRenderer::ScenePublish
 		{
 			Assign(a_nodes);
 		}
-		/** @brief a_nodes as TreeObjectsOf takes them, with the parent's key in each, in place of what was here. Its memory stays. */
+		/** @brief a_nodes as TreeObjectsOf takes them, with the parent's key in each. Keeps the memory. */
 		template <class Nodes>
 		void Assign(const Nodes& a_nodes)
 		{
@@ -222,14 +211,14 @@ namespace SceneRenderer::ScenePublish
 			references.erase(std::ranges::unique(references).begin(), references.end());
 		}
 
-		/** @brief a_key is a parent above the root, or one's reference. */
+		/** @brief a_key: a parent above the root, or one's reference. */
 		void AddAbove(const void* a_key)
 		{
 			above.push_back(a_key);
 			Name(a_key);
 		}
 
-		/** @brief a_visit(object) for at least those that answer to a_key, or that are under it. */
+		/** @brief Visits at least the objects that answer to a_key or are under it. */
 		template <class Visit>
 		void Answering(const void* a_key, Visit&& a_visit) const
 		{
@@ -244,7 +233,6 @@ namespace SceneRenderer::ScenePublish
 		}
 
 	private:
-		/** @brief a_key's bit in names. */
 		static std::pair<std::size_t, std::uint64_t> NameOf(const void* a_key)
 		{
 			const auto hash = (reinterpret_cast<std::uintptr_t>(a_key) >> 4) * 0x9E3779B97F4A7C15ull;
@@ -255,7 +243,7 @@ namespace SceneRenderer::ScenePublish
 			const auto [word, bit] = NameOf(a_key);
 			names[word] |= bit;
 		}
-		/** @brief a_key's place in objects, or past the end. */
+		/** @brief Past the end when it isn't there. */
 		std::size_t Find(const void* a_key) const
 		{
 			constexpr std::size_t kFew = 64;
@@ -270,17 +258,17 @@ namespace SceneRenderer::ScenePublish
 			return it != places.end() ? it->second : objects.size();
 		}
 		std::vector<const void*> above;  // the parents above the root and their references
-		// A bit for each key there is. A load's hooks ask each attach that waits for the lane, and almost all have nothing for the key.
+		// A bit per key. A load's hooks ask every attach that waits for the lane, and almost none has the key.
 		std::array<std::uint64_t, 4> names{};
-		mutable ankerl::unordered_dense::map<const void*, std::uint32_t> places;  // made when a large attach is first asked: its thread's alone
+		mutable ankerl::unordered_dense::map<const void*, std::uint32_t> places;  // made when a large attach is first asked, by its own thread
 	};
 
 	/**
-	* @brief A hook's publish of a_key, after the engine's write and after a_number was taken: a_read(key, geometry, watched) for each object that
-	* answers to it, or with a_under for each one below it, and the publish's log entry, which the lane needs unless no attach was under way (AttachesUnderWay). a_tree is the newest version, read after a_number,
-	* or null. a_own(visit) visits the AttachedObjects of this thread's attaches that a_tree may lack: the engine updates what it attached
-	* right after, usually before the lane has it.
-	*/
+	 * @brief A hook's publish of a_key, after the engine's write. Calls a_read(key, geometry, watched) for each object that answers to it, or
+	 * with a_under for each below it. Returns the log entry, which the lane needs unless no attach was under way.
+	 * @param a_tree the newest version, read after a_number was taken, or null.
+	 * @param a_own visits this thread's attaches that a_tree may lack, since the engine updates what it attached right after.
+	 */
 	template <class Version, class Own, class Read>
 	KeyWrite PublishKey(const void* a_key, bool a_under, std::uint64_t a_number, std::uint32_t a_thread, const Version* a_tree, Own&& a_own, Read&& a_read)
 	{
@@ -301,19 +289,17 @@ namespace SceneRenderer::ScenePublish
 	}
 
 	/**
-	* @brief The newest value of everything, the lane's alone. Types says what there is:
-	* - Values, a std::tuple of the values by kind, and Writes, a std::tuple of what the hooks log.
-	* - Of(std::type_identity<Write>): the ValueTarget of a write.
-	* - Same(value, write, bytes), and Put(value, write, bytes), which makes it so.
-	* - kNode, kPlace and kPointers, the kinds an object of the tree has. kPointers' value has Shared(visit), visit(kind, key) for each shared
-	*   object it names. The other kinds are theirs: they exist while a geometry names them.
-	* Out takes the changes: Write<Kind>(key, value, write, bytes), where write and bytes are what made it so, and Remove<Kind>(key). So a value can be
-	* less than what was written, as long as Same knows it by that.
-	*/
+	 * @brief The newest value of everything, for the lane alone. Types says what there is:
+	 * - Values and Writes, tuples of the values by kind and of what the hooks log. Of(std::type_identity<Write>) is a write's ValueTarget.
+	 * - Same(value, write, bytes), and Put(value, write, bytes), which makes it so.
+	 * - kNode, kPlace and kPointers, the kinds of a tree object. kPointers' value has Shared(visit) for the shared objects it names, which are
+	 *   the other kinds. They exist while a geometry names them.
+	 * Out takes the changes: Write<Kind>(key, value, write, bytes) and Remove<Kind>(key).
+	 */
 	struct ValueTarget
 	{
 		std::size_t kind = 0;
-		std::size_t part = 0;  // a value whose parts have writers of their own has an order for each
+		std::size_t part = 0;  // a value whose parts have different writers has an order for each
 	};
 	inline constexpr std::size_t kMostParts = 3;
 
@@ -331,7 +317,7 @@ namespace SceneRenderer::ScenePublish
 			struct
 			{
 				std::uint32_t order = 0;   // 0: no value yet
-				std::uint64_t number = 0;  // the highest of the reads up to it: it has seen what was written before that
+				std::uint64_t number = 0;  // the highest number of the reads up to it
 			} parts[kMostParts];
 			std::uint32_t users = 0;
 		};
@@ -363,7 +349,7 @@ namespace SceneRenderer::ScenePublish
 		};
 		Counts counts;
 
-		/** @brief A value of the attach numbered a_write.number, whose message the tree has. */
+		/** @brief A value from attach a_write.number, which the tree has. */
 		template <class W, class Out>
 		void Seed(const ObjectWrite<W>& a_write, std::span<const std::byte> a_bytes, Out& a_out)
 		{
@@ -375,10 +361,7 @@ namespace SceneRenderer::ScenePublish
 			(void)Take(a_write, a_bytes, a_out, [] { return true; });
 		}
 
-		/**
-		* @brief A hook's value. a_tree is the newest version. a_noEnds: no object in it waits to be taken apart (SceneTree::Ending), and Gone was
-		* called for those that were, so whatever has a value here is in the world.
-		*/
+		/** @brief A hook's value. a_noEnds: no object in the newest tree waits to be taken apart, so whatever has a value here is in the world. */
 		template <class W, class Version, class Out>
 		void Log(const ObjectWrite<W>& a_write, std::span<const std::byte> a_bytes, const Version& a_tree, bool a_noEnds, Out& a_out)
 		{
@@ -394,9 +377,9 @@ namespace SceneRenderer::ScenePublish
 		}
 
 		/**
-		* @brief After the logs were taken. a_floor: every attach numbered below it is in a_tree, and was before the logs were taken; what waits for
-		* one goes. a_entered(key) is what brought an object, and a_lastEntered the last version that brought anything.
-		*/
+		 * @brief After the logs were taken. a_floor: every attach numbered below it was in a_tree before that, so what waits for one goes.
+		 * a_entered(key) is what brought an object, and a_lastEntered the last version that brought anything.
+		 */
 		template <class Version, class Entered, class Out>
 		void Settle(const Version& a_tree, std::uint64_t a_floor, std::uint64_t a_lastEntered, Entered&& a_entered, Out& a_out)
 		{
@@ -405,11 +388,11 @@ namespace SceneRenderer::ScenePublish
 				if (a_write.version < a_lastEntered) {
 					++counts.keysChecked;
 					const auto look = [&](const auto& a_entry) {
-						// What its thread had attached itself, the hook read.
+						// The hook read what its thread had attached itself.
 						const TreeEntered entered = a_entered(a_entry.key);
 						if (entered.version <= a_write.version || (entered.thread == a_write.thread && entered.number < a_write.number))
 							return;
-						// One that isn't in the world may only lack the message of an object above it.
+						// One not in the world may only lack the message of an object above it.
 						const auto owe = [&]<std::size_t Kind>(std::integral_constant<std::size_t, Kind>) {
 							if (std::get<Kind>(maps).contains(a_entry.key) || a_tree.InWorld(a_entry))
 								Owe<Kind>(a_entry.key, a_write.number);
@@ -424,11 +407,11 @@ namespace SceneRenderer::ScenePublish
 					else
 						a_tree.Answering(a_write.key, look);
 				}
-				// What came later than this version reads the value itself, or is numbered below the floor and is looked at now.
+				// What came later reads the value itself, or is numbered below the floor and is looked at now.
 				a_write.version = (std::max)(a_write.version, a_tree.number);
 				return a_write.number < a_floor;
 			});
-			// A swap's hold is open until all of it is logged, so the geometry that names one of these may still come while its value isn't below the floor.
+			// A swap's hold is open until all of it is logged, so until the floor passes, the geometry that names one of these may still come.
 			std::erase_if(unnamed, [&](const auto& a_which) {
 				return std::visit([&]<std::size_t Kind>(std::integral_constant<std::size_t, Kind>) {
 					auto& map = std::get<Kind>(maps);
@@ -444,7 +427,7 @@ namespace SceneRenderer::ScenePublish
 			});
 		}
 
-		/** @brief What became owed since the last call: an object's place, or its node's values. The object may not be one that has them any more. */
+		/** @brief An object's place or its node's values. The object may have none any more. */
 		struct OwedRead
 		{
 			const void* key = nullptr;
@@ -453,7 +436,7 @@ namespace SceneRenderer::ScenePublish
 		std::vector<OwedRead> TakeOwed() { return std::exchange(fresh, {}); }
 		std::size_t Owed() const { return owed[0].size() + owed[1].size(); }
 
-		/** @brief a_key was taken apart: it left the world, and no message that could bring it back is older than that. */
+		/** @brief a_key was taken apart, and no older message can bring it back. */
 		template <class Out>
 		void Gone(const void* a_key, Out& a_out)
 		{
@@ -466,7 +449,7 @@ namespace SceneRenderer::ScenePublish
 			Drop<Types::kPointers>(a_key, a_out);
 		}
 
-		/** @brief a_key's value, null without one. */
+		/** @brief Null without a value. */
 		template <std::size_t Kind>
 		const auto* Find(const void* a_key) const
 		{
@@ -474,7 +457,7 @@ namespace SceneRenderer::ScenePublish
 			const auto it = map.find(a_key);
 			return it != map.end() && it->second.parts[0].order ? &it->second.value : nullptr;
 		}
-		/** @brief What there is of the value that a_read, of which no log tells, found. Null without one. a_newer: a later read has come. */
+		/** @brief The value before a_read, which no log tells of. Null without one. a_newer: a later read has come. */
 		template <class W>
 		const auto* Before(const ObjectWrite<W>& a_read, bool& a_newer) const
 		{
@@ -535,7 +518,6 @@ namespace SceneRenderer::ScenePublish
 				Release(before);
 			} else
 				Types::Put(held.value, a_write.value, a_bytes);
-			// Not before its first part has come.
 			if (held.parts[0].order)
 				a_out.template Write<target.kind>(a_write.key, held.value, a_write.value, a_bytes);
 			return true;
@@ -549,12 +531,11 @@ namespace SceneRenderer::ScenePublish
 					const auto* entry = a_tree.Find(a_write.key);
 					return entry && a_tree.InWorld(*entry);
 				};
-				// Walking up the tree for each value costs more than the value.
 				if (Take(a_write, a_bytes, a_out, [&] { return a_noEnds || inWorld(); }))
 					return true;
 				if (std::get<kind>(maps).contains(a_write.key) || !inWorld())
 					return false;
-				// In the world, and its attach brought no value of this kind.
+				// In the world, but its attach brought no value of this kind.
 				(void)std::get<kind>(maps).try_emplace(a_write.key);
 			}
 			return Take(a_write, a_bytes, a_out, [] { return true; });
@@ -568,7 +549,6 @@ namespace SceneRenderer::ScenePublish
 				if (a_waits.write.after >= a_floor)
 					return false;
 				++counts.refused;
-				// Out of the world, it needs no value before the attach that brings the next.
 				Paid<kTarget<W>.kind>(a_waits.write.key, a_waits.write.number);
 				return true;
 			});
@@ -587,7 +567,7 @@ namespace SceneRenderer::ScenePublish
 			if (std::get<Kind>(maps).erase(a_key))
 				a_out.template Remove<Kind>(a_key);
 		}
-		/** @brief a_key's value has to be read after a_number: it is owed when the one there wasn't. */
+		/** @brief a_key's value has to be read after a_number. */
 		template <std::size_t Kind>
 		void Owe(const void* a_key, std::uint64_t a_number)
 		{
@@ -597,7 +577,7 @@ namespace SceneRenderer::ScenePublish
 			auto [it, added] = owed[Kind == Types::kPlace].try_emplace(a_key, a_number);
 			if (!added && it->second >= a_number)
 				return;
-			// A read that is under way for the last one may have come before this write.
+			// A read under way for the last one may have come before this write.
 			it->second = a_number;
 			++counts.owed;
 			fresh.push_back({ a_key, Kind == Types::kPlace });
@@ -614,7 +594,7 @@ namespace SceneRenderer::ScenePublish
 		typename MapsOf<typename Types::Values>::Type maps;
 		typename ListsOf<typename Types::Writes>::Type waiting;
 		std::vector<KeyWrite> keys;
-		std::array<ankerl::unordered_dense::map<const void*, std::uint64_t>, 2> owed;  // nodes and places, with the number the read has to have
+		std::array<ankerl::unordered_dense::map<const void*, std::uint64_t>, 2> owed;  // nodes and places, with the number the read must have
 		std::vector<OwedRead> fresh;
 		template <class>
 		struct KindsOf;
