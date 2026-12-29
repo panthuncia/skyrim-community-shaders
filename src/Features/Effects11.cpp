@@ -43,20 +43,10 @@ void Effects11::NoteSettingsWrite()
 	// Writers come from the render, menu and cs-test threads. Under the lock the last write is of the newest settings.
 	static std::mutex s_mutex;
 	const std::lock_guard lock(s_mutex);
-	auto& settingManager = SettingManager::GetSingleton();
-	std::uint32_t toggles = 0;
+	const auto isOn = [](const char* a_key, const char* a_category) { return SettingManager::GetSingleton().GetValue<bool>(a_key, a_category); };
 	// With Effects11 off nothing draws the rays, so their textures are not kept.
-	if (!settingManager.GetValue<bool>("UseEffect", "GLOBAL")) {
-		raysToggles = 0;
-		return;
-	}
-	if (settingManager.GetValue<bool>("EnableVolumetricRays", "EFFECT"))
-		toggles |= kVolumetricRaysBit;
-	if (settingManager.GetValue<bool>("EnableSunRays", "EFFECT"))
-		toggles |= kSunRaysBit;
-	if (settingManager.GetValue<bool>("EnableMoonRays", "EFFECT"))
-		toggles |= kMoonRaysBit;
-	raysToggles = toggles;
+	const auto bit = [&, on = isOn("UseEffect", "GLOBAL")](const char* a_key, std::uint32_t a_bit) { return on && isOn(a_key, "EFFECT") ? a_bit : 0u; };
+	raysToggles = bit("EnableVolumetricRays", kVolumetricRaysBit) | bit("EnableSunRays", kSunRaysBit) | bit("EnableMoonRays", kMoonRaysBit);
 }
 
 bool Effects11::HasShaderDefine(RE::BSShader::Type)
@@ -436,7 +426,6 @@ const Effects11::Block& Effects11::GameSideBlock(std::source_location a_where)
 {
 	if (!ThreadSide::GameSideOfRunningSplit())
 		return FrameBlock(a_where);
-	// The render thread owns the adopted snapshot. The game side reads the snapshot its own update built.
 	static const Block empty{};
 	const auto& building = Snapshot::Building();
 	const Block* block = building ? building->Block<Block>() : nullptr;
@@ -509,7 +498,6 @@ void Effects11::Capture(Snapshot::Builder& a_builder)
 	const auto& volumetricLighting = GetGameVolumetricLighting();
 	block.volumetricContribution = volumetricLighting.customColor.contribution;
 	block.volumetricColor = float3{ volumetricLighting.color.red, volumetricLighting.color.green, volumetricLighting.color.blue };
-	// The FOV the world is drawn with, fovOffset included.
 	block.worldFOV = Util::GetWorldFOVDegrees();
 	if (const auto* imageSpace = CS_ENGINE_READ(ImageSpace, CapturePoint, globals::game::imageSpaceManager))
 		block.imageSpace = imageSpace->GetRuntimeData().data;
@@ -535,7 +523,6 @@ void Effects11::SetupPreset()
 
 void Effects11::SetupResources()
 {
-	// After SetupPreset: the rays' programs resolve their defines here.
 	SunRaysPasses::Get().Setup();
 }
 
@@ -568,8 +555,7 @@ void Effects11::SyncPresetActive(bool a_reloadShaders)
 
 void Effects11::ClearShaderCache()
 {
-	// The rays' graph programs are a function of this count: the next revision builds them again off the render thread, with the
-	// defines resolved here, after the reload changed them.
+	// The count makes the next revision build the rays' programs again off the render thread, with the defines resolved here.
 	SunRaysPasses::Get().ResolveDefines();
 	shaderCacheClears = shaderCacheClears.Get() + 1u;
 }
@@ -1000,8 +986,7 @@ void Effects11::CheckCommonData()
 		enableEffect = false;
 		return;
 	}
-	// The common data is the render side's. Native's game side (the Sky::Update hooks) runs while the render thread renders and reads
-	// what the render side last made: updating it there cleared and refilled it under the render thread's readers.
+	// The common data is the render side's. The Sky::Update hooks run while the render thread reads it, so they only read it too.
 	if (ThreadSide::GameSideOfRunningSplit())
 		return;
 
@@ -1097,42 +1082,30 @@ void Effects11::BlendGradedAmbient(RE::Sky* a_sky, DirectionalAmbientColors& a_g
 
 const SettingManager::Factors* Effects11::GameFactors()
 {
-	if (!ThreadSide::GameSideOfRunningSplit())
+	if (!IsActive() || !ThreadSide::GameSideOfRunningSplit())
 		return nullptr;
 	const auto& building = Snapshot::Building();
 	if (!building)
 		return nullptr;
 	if (building->id != gameFactorsSnapshot) {
 		gameFactorsSnapshot = building->id;
-		static const Block empty{};
-		const Block* frame = building->Block<Block>();
-		if (!frame)
-			frame = &empty;
+		const auto& frame = GameSideBlock();
 		const auto* core = building->Block<Snapshot::CoreFrame>();
 		// The render side's UpdateCommonData makes the same from the snapshot it renders.
 		EffectManager::CommonVariableData data{};
-		EffectManager::GetSingleton().TimeOfDayInto(*frame, core ? core->noSky : true, data);
+		EffectManager::GetSingleton().TimeOfDayInto(frame, core ? core->noSky : true, data);
 		std::copy(std::begin(data.timeOfDay1), std::end(data.timeOfDay1), gameFactors.timeOfDay1.begin());
 		std::copy(std::begin(data.timeOfDay2), std::end(data.timeOfDay2), gameFactors.timeOfDay2.begin());
-		gameFactors.currentWeatherID = frame->hasSky ? frame->currentWeather : 0;
-		gameFactors.lastWeatherID = frame->hasSky ? frame->previousWeather : 0;
-		gameFactors.weatherBlend = frame->hasSky ? frame->weatherPct : 0.0f;
+		gameFactors.currentWeatherID = frame.currentWeather;
+		gameFactors.lastWeatherID = frame.previousWeather;
+		gameFactors.weatherBlend = frame.weatherPct;
 	}
 	return &gameFactors;
 }
 
-Effects11::GameSideFactors::GameSideFactors()
-{
-	auto& effects11 = globals::features::effects11;
-	if (!effects11.IsActive())
-		return;
-	if (const auto* factors = effects11.GameFactors())
-		scope.emplace(*factors);
-}
-
 void Effects11::OnSkyUpdateColors(RE::Sky* a_sky)
 {
-	const GameSideFactors factors;
+	const SettingManager::ScopedFactors factors(GameFactors());
 	CheckCommonData();
 	if (enableEffect)
 		OverrideWeather(a_sky);
@@ -1225,7 +1198,6 @@ void Effects11::DrawSunRays()
 	if (globals::state->IsFullScreenMenuOpen())
 		return;
 
-	// The adopted revision's toggles decide, so the rays switch with the revision that registers their passes.
 	const std::uint32_t adoptedToggles = raysToggles.Adopted();
 	const bool sunRays = (adoptedToggles & kSunRaysBit) != 0;
 	const bool moonRays = (adoptedToggles & kMoonRaysBit) != 0;

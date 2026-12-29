@@ -201,17 +201,17 @@ public:
 	};
 
 	/**
-	 * @brief Makes reads on this thread blend by a_factors for its lifetime instead of the shared ones. Native's game side grades
-	 * the sky with the factors of the snapshot it last built, while the render side sets the shared ones for the snapshot it
-	 * renders. a_factors must outlive the scope.
+	 * @brief Makes reads on this thread blend by a_factors, which must outlive the scope, instead of the shared ones, which the render
+	 * side sets for the snapshot it renders. Null changes nothing.
 	 */
 	class ScopedFactors
 	{
 	public:
-		explicit ScopedFactors(const Factors& a_factors) :
+		explicit ScopedFactors(const Factors* a_factors) :
 			previous(threadFactors)
 		{
-			threadFactors = &a_factors;
+			if (a_factors)
+				threadFactors = a_factors;
 		}
 		~ScopedFactors() { threadFactors = previous; }
 		ScopedFactors(const ScopedFactors&) = delete;

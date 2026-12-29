@@ -41,7 +41,6 @@ namespace FrameGen::PresentationRevision
 			return requests;
 		}
 
-		/** @brief The requests' reasons since the presenter was last asked. */
 		std::string TakeReasons()
 		{
 			auto& requests = Requests();

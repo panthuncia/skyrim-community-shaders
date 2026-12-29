@@ -1,6 +1,5 @@
 #include "Common/OrgResources.hlsli"
 
-// Handles in the push block (Common/OrgResources.hlsli).
 #define DOWNSAMPLE_RESOURCES(X)                 \
 	X(SRV, Texture2D<float4>, SourceTexture, 0) \
 	X(SAMPLER, SamplerState, LinearSampler, 0)

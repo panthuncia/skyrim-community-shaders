@@ -11,6 +11,8 @@
 #include "../../RenderGraph/Frame/Variables.h"
 #include "../../Utils/Game.h"
 
+#include <utility>
+
 namespace FrameGen
 {
 	namespace
@@ -24,19 +26,9 @@ namespace FrameGen
 			return upscaling.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG ? Method::kDLSSG : Method::kFSR;
 		}
 
-		struct Dims
+		bool TurnDLSSGOff()
 		{
-			uint32_t renderWidth;
-			uint32_t renderHeight;
-			uint32_t displayWidth;
-			uint32_t displayHeight;
-		};
-
-		Dims CurrentDims()
-		{
-			const auto display = Util::DisplaySize();
-			const auto render = Util::RenderSize();
-			return { (uint32_t)render.x, (uint32_t)render.y, (uint32_t)display.x, (uint32_t)display.y };
+			return Streamline::GetSingleton()->SetDLSSGMode({ .sizes = Streamline::Sizes::Current() });
 		}
 
 		bool IsHDRActive()
@@ -175,9 +167,8 @@ namespace FrameGen
 			return;
 
 		if (sl->IsDLSSGLoaded()) {
-			const auto dims = CurrentDims();
 			// Its first options for the new swap chain. A plugin that refuses them cannot be switched on, or off before the next change.
-			if (!sl->SetDLSSGMode(false, dims.renderWidth, dims.renderHeight, dims.displayWidth, dims.displayHeight))
+			if (!TurnDLSSGOff())
 				RenderGraph::Fatal("frame generation", "DLSS-G refused its options for a new swap chain");
 			owner = Method::kDLSSG;
 		} else if (sl->IsFSRFGLoaded()) {
@@ -192,18 +183,16 @@ namespace FrameGen
 
 	bool Controller::StepModeTeardown(Method a_target)
 	{
-		auto* sl = Streamline::GetSingleton();
 		// Streamline requires DLSS-G to be disabled before teardown.
 		if (dlssgModeOn && a_target != Method::kDLSSG) {
-			const auto dims = CurrentDims();
-			if (!sl->SetDLSSGMode(false, dims.renderWidth, dims.renderHeight, dims.displayWidth, dims.displayHeight))
+			if (!TurnDLSSGOff())
 				return false;
 			dlssgModeOn = false;
 			logger::info("[FrameGen] DLSS-G interpolation off (leaving DLSS-G)");
 		}
 
 		if (fsrDelivered && a_target != Method::kFSR) {
-			if (!sl->SetFSRFrameGen(false, fsrHDRDelivered))
+			if (!Streamline::GetSingleton()->SetFSRFrameGen(false, fsrHDRDelivered))
 				return false;
 			fsrDelivered = false;
 			if (owner == Method::kFSR)
@@ -225,8 +214,7 @@ namespace FrameGen
 
 		if (sl->IsDLSSGLoaded() == wantDLSSG && sl->IsFSRFGLoaded() == wantFSRFG) {
 			if (wantDLSSG && owner != Method::kDLSSG) {
-				const auto dims = CurrentDims();
-				if (!sl->SetDLSSGMode(false, dims.renderWidth, dims.renderHeight, dims.displayWidth, dims.displayHeight))
+				if (!TurnDLSSGOff())
 					return;
 				owner = Method::kDLSSG;
 				logger::info("[FrameGen] DLSS-G already loaded - registered + adopted as present owner");
@@ -241,9 +229,7 @@ namespace FrameGen
 		sl->SetFSRFGDesiredLoaded(wantFSRFG);
 		RequestPresentation(a_target, "FG method switch");
 		phase = Phase::kTransitioning;
-		if (owner == Method::kDLSSG && !wantDLSSG)
-			owner = Method::kNone;
-		if (owner == Method::kFSR && !wantFSRFG)
+		if (owner != a_target)
 			owner = Method::kNone;
 		logger::info("[FrameGen] FG method switch requested: DLSS-G load={} FSR-FG load={} (swapchain recreate)",
 			wantDLSSG, wantFSRFG);
@@ -252,35 +238,26 @@ namespace FrameGen
 	void Controller::StepFSRDelivery(Method a_target)
 	{
 		auto* sl = Streamline::GetSingleton();
-		const bool wantFSR = a_target == Method::kFSR;
-
-		if (!wantFSR || phase != Phase::kIdle || !sl->IsFSRFGLoaded())
+		if (a_target != Method::kFSR || phase != Phase::kIdle || !sl->IsFSRFGLoaded())
 			return;
 
 		const bool hdr = IsHDRActive();
-		if (fsrDelivered && hdr == fsrHDRDelivered)
+		if ((fsrDelivered && hdr == fsrHDRDelivered) || !sl->SetFSRFrameGen(true, hdr))
 			return;
 
-		const bool enableEdge = !fsrDelivered;
+		const bool enableEdge = !std::exchange(fsrDelivered, true);
+		fsrHDRDelivered = hdr;
+		owner = Method::kFSR;
+		logger::info("[FrameGen] FSR-FG enable delivered - present owner: {}", Name(owner));
 
-		if (sl->SetFSRFrameGen(true, hdr)) {
-			fsrDelivered = true;
-			fsrHDRDelivered = hdr;
-			owner = Method::kFSR;
-			logger::info("[FrameGen] FSR-FG enable delivered - present owner: {}", Name(owner));
-
-			// FFX installs its interpolation swap chain when the swap chain is made.
-			RequestPresentation(a_target, enableEdge ? "FSR-FG wrap" : "FSR-FG HDR transfer change");
-		}
+		// FFX installs its interpolation swap chain when the swap chain is made.
+		RequestPresentation(a_target, enableEdge ? "FSR-FG wrap" : "FSR-FG HDR transfer change");
 	}
 
 	bool Controller::IsFSRPresenterReady() const
 	{
-		if (phase != Phase::kIdle || DesiredMethod() != Method::kFSR || !fsrDelivered ||
-			!Streamline::GetSingleton()->IsFSRFGLoaded())
-			return false;
-
-		return fsrHDRDelivered == IsHDRActive() && NativePresenter::Get().Surface().ready;
+		return phase == Phase::kIdle && DesiredMethod() == Method::kFSR && fsrDelivered && Streamline::GetSingleton()->IsFSRFGLoaded() &&
+		       fsrHDRDelivered == IsHDRActive() && NativePresenter::Get().Surface().ready;
 	}
 
 	void Controller::EngageDLSSG()
@@ -290,19 +267,16 @@ namespace FrameGen
 		if (phase != Phase::kIdle || !sl->IsDLSSGLoaded() || NativePresenter::Get().Surface().resizing)
 			return;
 
-		auto& upscaling = globals::features::upscaling;
-		const auto& s = upscaling.settings;
-
-		const auto dims = CurrentDims();
-
-		const bool dynamic = s.dlssgDynamic;
-		const bool useDynamic = dynamic && sl->IsDLSSGDynamicSupported();
-		const bool useAuto = dynamic && !useDynamic;
-		const uint32_t numFramesToGenerate = upscaling.GetFixedDLSSGMultiplier() - 1u;
-		const float dynTargetFps = dynamic ? static_cast<float>(upscaling.GetTargetFrameRate()) : 0.0f;
-
-		if (sl->SetDLSSGMode(true, dims.renderWidth, dims.renderHeight, dims.displayWidth, dims.displayHeight,
-				numFramesToGenerate, useAuto, useDynamic, dynTargetFps))
+		// The dynamic setting falls back to DLSS-G's own choice of multiplier where the GPU has no dynamic mode.
+		const auto& upscaling = globals::features::upscaling;
+		const bool dynamic = upscaling.settings.dlssgDynamic;
+		const bool supported = sl->IsDLSSGDynamicSupported();
+		if (sl->SetDLSSGMode({ .on = true,
+				.sizes = Streamline::Sizes::Current(),
+				.numFrames = upscaling.GetFixedDLSSGMultiplier() - 1u,
+				.autoMode = dynamic && !supported,
+				.dynamic = dynamic && supported,
+				.dynamicTargetFps = dynamic ? static_cast<float>(upscaling.GetTargetFrameRate()) : 0.0f }))
 			dlssgModeOn = true;
 	}
 }

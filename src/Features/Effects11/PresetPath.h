@@ -14,7 +14,7 @@
  */
 namespace PresetPath
 {
-	/** @brief Whether two parts of a path are the same name to Windows, which ignores case. */
+	/** @brief Compares names as Windows does, without case. */
 	inline bool SamePart(const std::filesystem::path& a_left, const std::filesystem::path& a_right)
 	{
 		return std::ranges::equal(a_left.wstring(), a_right.wstring(), {}, [](wchar_t c) { return std::towlower(c); }, [](wchar_t c) { return std::towlower(c); });
@@ -23,9 +23,8 @@ namespace PresetPath
 	/**
 	 * @brief The file a_name names, seen from a_from, a folder of a_base. Empty when it is not a file below a_base.
 	 *
-	 * The check reads the names and does not ask the file system. Mod Organizer 2 shows files of several mods in one folder, and
-	 * std::filesystem::canonical answers with the mod's own folder, which would put a preset's files outside of it. For the same
-	 * reason a link that the player made inside the folder is followed.
+	 * The check reads only the names: under Mod Organizer 2 std::filesystem::canonical answers with the mod's own folder, which would
+	 * put a preset's files outside of a_base.
 	 */
 	inline std::filesystem::path Inside(const std::filesystem::path& a_base, const std::filesystem::path& a_from, std::string_view a_name)
 	{

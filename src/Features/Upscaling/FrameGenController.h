@@ -18,13 +18,12 @@ namespace FrameGen
 			return &singleton;
 		}
 
-		/** @brief Reconciles the active frame-generation method. */
 		void Reconcile();
 
 		/**
-		 * @brief Once at the end of setup: asks for the selected method's presentation before the first frame revision, so that
-		 * revision's one swap chain replacement also carries HDR's colour space and the plugins' load changes. Does nothing when the
-		 * method cannot be known yet; Reconcile then switches in a frame.
+		 * @brief Once at the end of setup: asks for the selected method's presentation before the first frame revision, so that one swap
+		 * chain replacement also carries HDR's colour space and the plugins' load changes. Reconcile does it later when the method
+		 * cannot be known yet.
 		 */
 		void RequestStartupPresentation();
 

@@ -39,8 +39,8 @@ namespace ExternalLimits
 		}
 
 		/**
-		* @brief SSE Display Tweaks' game frame-rate limit, 0 for none, as it reads it: Data\SKSE\Plugins\SSEDisplayTweaks.ini, then
-		* SSEDisplayTweaks_custom.ini over it. Display Tweaks limits only with a positive value.
+		* @brief SSE Display Tweaks' game frame-rate limit, 0 for none, as it reads it: its INI file, then the _custom one over it. It limits
+		* only with a positive value.
 		*/
 		double DisplayTweaksLimit()
 		{

@@ -56,25 +56,18 @@ namespace EffectReflection
 	std::vector<GroupView> Groups(const fx::EffectDesc& a_fx)
 	{
 		std::vector<GroupView> out;
-		std::size_t ungrouped = SIZE_MAX;
 		for (std::uint32_t t = 0; t < a_fx.techniques.size(); ++t) {
-			const auto& technique = a_fx.techniques[t];
-			if (technique.group.empty()) {
-				if (ungrouped == SIZE_MAX) {
-					ungrouped = out.size();
-					out.push_back({});
-				}
-				out[ungrouped].techniques.push_back(t);
-				continue;
+			const auto& name = a_fx.techniques[t].group;
+			auto view = std::ranges::find(out, name, [](const GroupView& g) { return g.group ? std::string_view(g.group->name) : std::string_view(); });
+			if (name.empty()) {
+				if (view == out.end())
+					view = out.insert(view, GroupView{});
+				view->techniques.push_back(t);
+			} else if (view == out.end()) {
+				const auto group = std::ranges::find(a_fx.groups, name, &fx::Group::name);
+				if (group != a_fx.groups.end())
+					out.push_back({ &*group, group->techniques });
 			}
-			const auto it = std::ranges::find_if(out, [&](const GroupView& g) { return g.group && g.group->name == technique.group; });
-			if (it != out.end())
-				continue;  // the group's techniques were listed with its first
-			for (const auto& group : a_fx.groups)
-				if (group.name == technique.group) {
-					out.push_back({ &group, group.techniques });
-					break;
-				}
 		}
 		return out;
 	}

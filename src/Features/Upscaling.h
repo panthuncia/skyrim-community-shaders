@@ -114,17 +114,14 @@ public:
 	static void NotifyDisplayState(bool a_on);            // GUID_CONSOLE_DISPLAY_STATE
 
 	/**
-	* @brief Returns whether presenting must be suspended: frame generation, the PCL markers and HDR's composite. True while the
-	* window is minimized, unfocused (unless CS_UPSCALE_UNFOCUSED=1), or being sized or moved. Once frames begin, this is the
-	* answer LatchWindowState took at the current frame's Begin, so every reader in one frame agrees. Before that it reads the
-	* window now.
+	* @brief Whether frame generation, the PCL markers and HDR's composite are suspended: the window is minimized, unfocused (unless
+	* CS_UPSCALE_UNFOCUSED=1), or being sized or moved. Once frames begin, this is LatchWindowState's answer for the frame.
 	*/
 	static bool IsWindowUnusable();
 
 	/**
-	* @brief Returns whether the upscaler and TAA skip this frame: the window is minimized or being sized or moved. Focus does not
-	* count. An unfocused window is still on screen, and the frame renders at the upscaler's size, so it needs the upscaler.
-	* Latched as IsWindowUnusable is.
+	* @brief Whether the upscaler and TAA skip this frame: the window is minimized or being sized or moved. An unfocused window is
+	* still on screen, and its frame renders at the upscaler's size, so it needs the upscaler. Latched as IsWindowUnusable is.
 	*/
 	static bool IsUpscalerSuspended();
 
@@ -134,10 +131,7 @@ public:
 	*/
 	static bool FrameRendersWorld();
 
-	/**
-	* @brief Reads the window state for the frame that begins now (Renderer::Begin). The frame's description and its upscaler
-	* read the same answer, so a focus change mid-frame takes effect at the next Begin.
-	*/
+	/** @brief Reads the window state for the frame that begins now (Renderer::Begin), so that every reader in it agrees. */
 	static void LatchWindowState();
 
 	static inline std::atomic<bool> s_windowUnfocused{ false };
@@ -171,10 +165,7 @@ public:
 	UpscaleMethod GetUpscaleMethod() const;
 	FrameGenMethod GetFrameGenMethod() const;
 
-	/**
-	 * @brief Render thread. The method this frame runs: the adopted revision's once revisions run, so it switches in with the
-	 * textures and builds made for it. GetUpscaleMethod before that.
-	 */
+	/** @brief Render thread. The method this frame runs: the adopted revision's, so it switches in with the textures and builds made for it. */
 	UpscaleMethod FrameUpscaleMethod() const;
 	/** @brief Render thread. The quality mode this frame runs, chosen as FrameUpscaleMethod is. */
 	uint FrameQualityMode() const;
@@ -201,18 +192,14 @@ public:
 	/** @brief Returns the Reflex state required by the active frame generator. */
 	[[nodiscard]] bool GetEffectiveReflex() const;
 
-	/// Lowest frame-rate target the divisor list will offer. A divisor that cannot reach this at
-	/// the current refresh rate is clamped in GetFrameRateSettingLimit, so a setting saved against a
-	/// faster display cannot silently cap the game.
+	/// Lowest frame-rate target the divisor list will offer.
 	static constexpr int kMinTargetFps = 30;
 
 	/// Divisors the settings stepper offers at a given refresh rate, "Unlocked" (0) last.
 	static std::vector<int> FrameRateDivisorOptions(int a_refresh);
-	/// The divisor actually in force: the saved one if the refresh rate can support it, else the
-	/// fallback the stepper shows. Shared by the UI and GetFrameRateSettingLimit so they cannot disagree.
+	/// The divisor in force: the saved one if the stepper offers it, else 1. A divisor saved against a faster display must not cap the game.
 	static int ResolveFrameRateDivisor(int a_saved, int a_refresh);
 
-	/** @brief Returns the monitor refresh rate in hertz. */
 	[[nodiscard]] int GetMonitorRefreshRate() const;
 
 	/** @brief Publishes the limiter's values, and asks for the display's refresh rate again once a second. Render thread, at every present. */
@@ -227,7 +214,7 @@ public:
 	[[nodiscard]] double GetFrameRateSettingLimit() const;
 	/** @brief Returns the rendered-frame cap after accounting for fixed frame generation. */
 	[[nodiscard]] double GetRenderedFrameRateLimit() const;
-	/** @brief Returns the fixed DLSS-G multiplier clamped to the reported hardware limit. */
+	/** @brief The frameGenMultiplier setting, within what the GPU can do. */
 	[[nodiscard]] uint32_t GetFixedDLSSGMultiplier() const;
 	/** @brief Shown frames per rendered frame, for a limiter: 1 while the presents carry no interpolation inputs (menus, load screens). */
 	[[nodiscard]] uint32_t GetFrameGenerationFactor() const;

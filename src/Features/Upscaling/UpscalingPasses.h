@@ -14,18 +14,11 @@
 #include <string_view>
 
 /**
-* @brief Upscaling's own passes on the render graph.
+* @brief Upscaling's own passes on the render graph. Render thread throughout.
 *
-* The Upscale anchor's first pass encodes the masks the upscalers take. Streamline's evaluate comes after it. It records the SDK's tags and evaluate on the pass's own command list and
-* writes the display pair's colour. The display client then fills what the evaluate did not write: the colour in frames without it, and
-* the depth.
-* Frame generation's hudless colour is copied at the UI stage's FrameGeneration step, and its inputs (FSR-FG's prepare) are a pass
-* of the same step after the copy.
-*
-* Its textures and clients are declared on variables, so they switch in with the revision that changes them. The hudless colour has
-* one texture per format (kHudlessFormats): the one HdrEnabled and the presenter's format choose is at the display size, the others
-* one texel. The hudless client follows the chosen format.
-* A setup failure is fatal. An evaluate the SDK refuses is logged, and the frame keeps the previous output. Render thread throughout.
+* At the Upscale anchor: the masks the upscalers take, Streamline's evaluate, which writes the display pair's colour, and the display
+* client, which fills what the evaluate did not write. At the UI stage's FrameGeneration step: the hudless copy, then frame generation's
+* inputs. The hudless colour has one texture per format: the one in use is at the display size, the others are one texel.
 */
 class UpscalingPasses : public RenderGraph::Port<UpscalingPasses>
 {
@@ -51,21 +44,20 @@ public:
 		return std::nullopt;
 	}
 
-	/**
-	* @brief SetupResources. Declares the textures and clients: the first frame revision registers them. A failure is fatal.
-	*/
+	/** @brief SetupResources. Declares the textures and clients: the first frame revision registers them. A failure is fatal. */
 	void Setup();
 
 	/**
-	* @brief Whether the frame can run the SDK upscaler: its schedule holds the evaluate pass. After a size or move ends,
-	* the upscaler resumes before builds with it switch in. Render thread, from the frame's Begin.
+	* @brief Whether the frame's schedule holds the evaluate pass. After a size or move ends, the upscaler resumes before builds with it
+	* switch in.
 	*/
 	bool EvaluateScheduled() const;
 
 	static constexpr std::size_t kEvaluateImages = 6;
 	/**
 	* @brief Records the SDK's commands on the native list, a VkCommandBuffer or ID3D12GraphicsCommandList.
-	* Images in order: colour in (kMAIN), colour out, depth, motion vectors, the reactive mask, the transparency mask. False when the SDK refused, which is logged once a label.
+	* Images in order: colour in (kMAIN), colour out, depth, motion vectors, the reactive mask, the transparency mask. False when the SDK
+	* refused, which is logged once a label.
 	*/
 	using EvaluateRecord = std::function<bool(void* a_nativeList, std::span<const RenderGraph::Engine::Native::ExternalImageInfo> a_images)>;
 
@@ -96,19 +88,18 @@ public:
 	*/
 	bool RunDisplay();
 
-	/** @brief The steps of one render frame's upscale, kept for the last 256 render frames (Trace, DescribeFrame). */
+	/** @brief The steps of one render frame's upscale, kept for the last 256 render frames. DescribeFrame names them in this order. */
 	enum TraceBit : std::uint32_t
 	{
-		kTracePostHook = 1u << 0,           // Upscaling::AroundEndOfFrame ran
-		kTraceSdkMethod = 1u << 1,          // an SDK upscaler (DLSS, FSR, XeSS) is the frame's method
-		kTraceSuspended = 1u << 2,          // the upscaler was suspended
-		kTraceEvaluateScheduled = 1u << 3,  // EvaluateScheduled held
+		kTracePostHook = 1u << 0,  // Upscaling::AroundEndOfFrame ran
+		kTraceSdkMethod = 1u << 1,
+		kTraceSuspended = 1u << 2,
+		kTraceEvaluateScheduled = 1u << 3,
 		kTracePerformed = 1u << 4,          // PerformUpscaling ran
 		kTraceEvaluateReady = 1u << 5,      // the evaluate was queued (EvaluationResult::kReady)
 		kTraceRunUpscale = 1u << 6,         // RunUpscale found work queued
 	};
 
-	/** @brief Adds a_bits to the current render frame's trace. Render thread. */
 	static void Trace(std::uint32_t a_bits);
 
 	/** @brief One line describing a render frame's trace, for the flicker watch's events. "not traced" when the ring holds another frame. */

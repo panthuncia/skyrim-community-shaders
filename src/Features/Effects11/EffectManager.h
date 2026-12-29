@@ -87,11 +87,8 @@ public:
 	uint32_t frameCount = 0;
 
 	void UpdateCommonData();
-	/**
-	 * @brief The time-of-day factors (timeOfDay1, timeOfDay2, eNightDayFactor, eInteriorFactor) for a snapshot's sky. Any thread:
-	 * native's game side computes its own from the snapshot it last built.
-	 */
-	void TimeOfDayInto(const Effects11::Block& a_frame, bool a_interior, CommonVariableData& a_out) const;
+	/** @brief Sets commonData's time-of-day factors for a snapshot's sky. Any thread: the game side computes its own (Effects11::GameFactors). */
+	void TimeOfDayInto(const Effects11::Block& frame, bool interior, CommonVariableData& commonData) const;
 
 	struct SettingIDs
 	{
@@ -129,10 +126,7 @@ public:
 
 	bool performanceMode = false;
 
-	/**
-	 * @brief Writes this frame's values into the effect's variables: weather and time-of-day blending, the common ENB variables, the
-	 * extern bindings and the effect's own. The ORG FX runtime copies the values into its passes' regions.
-	 */
+	/** @brief Writes this frame's values into the effect's variables: the blended ones, the common ones, the extern bindings and its own. */
 	void UpdateEffectValues(EffectBase& effect);
 
 	/** @brief True if the effect is compiled and its enable setting (if any) is on. */
