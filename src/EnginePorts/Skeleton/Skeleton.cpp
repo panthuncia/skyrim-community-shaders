@@ -1507,9 +1507,9 @@ namespace RenderGraph::Engine::Skeleton
 		}
 
 		/**
-				* @brief A client of the clear passes a_specsOf finds in a build, or none while it finds none. The engine's call stages the entry and
-				* colour before the stage's commit, so it has no tap.
-				*/
+		* @brief A client of the clear passes a_specsOf finds in a build, or none while it finds none. The engine's call stages the entry and
+		* colour before the stage's commit, so it has no tap.
+		*/
 		RF::DeclaredClientOf<GroupBuild> DeclareClears(Group a_group, const std::string& a_id, Anchor a_anchor, std::int32_t a_firstOrder,
 			std::shared_ptr<RunGate> GroupBuild::* a_gate, auto a_specsOf)
 		{
