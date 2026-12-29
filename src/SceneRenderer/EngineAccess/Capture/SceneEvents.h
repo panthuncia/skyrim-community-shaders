@@ -22,16 +22,15 @@ namespace SceneRenderer::Scene
 	/** @brief Main thread, PostPostLoad. */
 	void InstallSceneEvents();
 
-	// Which push a hook needs:
+	// What a push does:
 	// - Push...Update: a record's new values. What reads the changed fields follows it.
-	// - Push...Change: the same for a value that no record field holds: the entries that name the object are classified again.
+	// - Push...Change: a value that no record field holds. The entries that name the object are classified again.
 	// - PushNodeStructure: the subtree must be walked again.
 	// - PushMove: carries no record.
-	// - PushSwitch: a switch node's selection.
 
 	/**
-	 * @brief Captured after the write on the writer's thread, and applied in order with the attaches and detaches. The entries that read a
-	 * field which then differs from the mirror are classified again (Coordinator::FollowRecordChanges), so a writer only names its fields.
+	 * @brief Captured after the write on the writer's thread, and applied in order with the attaches and detaches. A writer only names its
+	 * fields: the entries that read one that differs from the mirror are classified again (Coordinator::FollowRecordChanges).
 	 */
 	inline void PushNodeUpdate(const RE::NiAVObject* a_node, std::uint32_t a_fields)
 	{
@@ -83,10 +82,8 @@ namespace SceneRenderer::Scene
 		});
 	}
 
-	// Near, far, +0x109 and the LOD type.
 	constexpr std::uint32_t kFadeStatics = SceneCapture::NodeRecord::kFadeNear | SceneCapture::NodeRecord::kFadeFar |
 	                                       SceneCapture::NodeRecord::kFade109 | SceneCapture::NodeRecord::kFadeType;
-	// currentFade, the LOD level and the screen-door byte.
 	constexpr std::uint32_t kFadeState = SceneCapture::NodeRecord::kFadeCurrent | SceneCapture::NodeRecord::kFadeLevel | SceneCapture::NodeRecord::kFadeDoor;
 
 	inline float CurrentFade(RE::BSFadeNode* a_node)
@@ -99,7 +96,7 @@ namespace SceneRenderer::Scene
 	// No wake: Havok writes movers' transforms every frame.
 	inline RenderGraph::Frame::EventQueue<RE::NiPointer<RE::NiAVObject>> nodeEvents;
 
-	/** @brief Its key wakes the scene pass and has the entries that name it classified again, even when no record field shows the change. */
+	/** @brief Has the entries that name it classified again even when no record field shows the change. */
 	inline void PushPropertyChange(const RE::BSShaderProperty* a_property, std::uint32_t a_fields)
 	{
 		if (a_property)
@@ -118,8 +115,8 @@ namespace SceneRenderer::Scene
 			nodeEvents.Push(RE::NiPointer<RE::NiAVObject>(a_node));
 	}
 
-	// Lighting properties whose LOD fades (+0x100, +0x104) changed. GetRenderPasses writes them from cull and accumulation jobs whenever a
-	// view registers the object, possibly after the patch was sampled. Per frame, so no wake.
+	// Lighting properties whose LOD fades (+0x100, +0x104) changed. GetRenderPasses writes them whenever a view registers the object, possibly
+	// after the patch was sampled. Per frame, so no wake.
 	inline RenderGraph::Frame::EventQueue<const void*> lodFadeEvents;
 
 	inline void DrainLodFadeEvents(std::vector<const void*>& a_out)
@@ -127,8 +124,7 @@ namespace SceneRenderer::Scene
 		lodFadeEvents.Drain([&](const void* a_key) { a_out.push_back(a_key); });
 	}
 
-	// Shared colours that external emittance points at: a light's, from the cell's emittance update, a region's or the sky's, from
-	// Sky::SetColor's detour (AE 26238). Per frame, so no wake.
+	// Shared colours that external emittance points at, from the cell's emittance update and Sky::SetColor (AE 26238). Per frame, so no wake.
 	inline RenderGraph::Frame::EventQueue<const void*> emittanceEvents;
 
 	inline void DrainEmittanceEvents(std::vector<const void*>& a_out)
