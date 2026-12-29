@@ -205,9 +205,6 @@ namespace PostChain
 		Image target;                        // or one mip of it
 		std::optional<std::uint32_t> slice;  // the one slice of an array target
 		rhi::LoadOp load = rhi::LoadOp::Load;
-		// The default is the whole target, or its mip, of the version each preparation binds. kMAIN takes a new size before the chain
-		// is built for it, so a draw into it leaves this unset.
-		std::optional<RasterProgram::Viewport> viewport;
 		std::optional<GateEntry> gate;  // drawn only on frames Commit opens it, else on every frame the chain runs
 		// The draw's counts, from a buffer a GPU pass wrote. A kept recording draws them on closed frames too, so they are zero then.
 		std::shared_ptr<org::Resource> arguments;
@@ -366,9 +363,6 @@ namespace PostChain
 
 		/** @brief The regions are offsets into a run's region of it. */
 		std::shared_ptr<const org::LatchBlock> LatchBlock() const;
-
-		/** @brief The whole of kMAIN. The chain runs after the upscale, so dynamic resolution never makes it smaller. */
-		RasterProgram::Viewport FullViewport() const;
 
 		/** @brief Push words must match the program's, or the build fails. */
 		void Draw(FullscreenDraw a_draw);

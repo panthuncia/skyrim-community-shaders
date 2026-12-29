@@ -968,7 +968,6 @@ namespace PostChain
 						.target = { a_target.Graph() },
 						.slice = a_slice,
 						.load = a_layer && a_band ? rhi::LoadOp::Load : rhi::LoadOp::Clear,
-						.viewport = RasterProgram::Viewport{ .width = a_target.Desc().Width, .height = a_target.Desc().Height },
 						.gate = r.ghostEntry,
 						.arguments = ghostArguments,
 						.argumentsOffset = a_offset });

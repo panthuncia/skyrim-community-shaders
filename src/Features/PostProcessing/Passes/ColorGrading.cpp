@@ -285,8 +285,7 @@ namespace PostChain
 				a_builder.Draw({ .name = "curve",
 					.program = std::move(grade),
 					.bindings = bindings(Bind::Srv(*ramp), Bind::Srv(*lut), Bind::Unused()),
-					.target = curveImage,
-					.viewport = RasterProgram::Viewport{ .width = samples, .height = 1 } });
+					.target = curveImage });
 				curve->AddTexture(a_builder, "curve-readback", 0, curveImage.graph.Plain(), samples, 1);
 				return std::make_shared<ColorGradingRun>(lut, constants, bakeGate, curve, curveStamp, bound, boundVersions,
 					static_cast<std::uint32_t>(a_inputs.observed.back()));

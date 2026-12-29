@@ -31,8 +31,7 @@ namespace PostChain
 				a_builder.Draw({ .name = "draw",
 					.program = std::move(program),
 					.bindings = { Bind::Srv(a_builder.Current()), Bind::Latch(constants) },
-					.target = image,
-					.viewport = a_builder.FullViewport() });
+					.target = image });
 				a_builder.SetCurrent(image);
 				return MakeRun([constants](const CommitContext& a_commit, PostProcessFeature& a_feature) {
 					a_commit.Write(constants, static_cast<Vignette&>(a_feature).Constants(a_commit.DisplaySize()));

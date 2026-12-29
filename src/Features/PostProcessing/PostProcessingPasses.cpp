@@ -282,8 +282,6 @@ namespace PostChain
 		return nullptr;
 	}
 
-	RasterProgram::Viewport Builder::FullViewport() const { return { .width = shape.width, .height = shape.height }; }
-
 	void Builder::Draw(FullscreenDraw a_draw)
 	{
 		state.passes->Add(RenderGraph::AnchorPasses::Draw{ .name = Step(a_draw.name),
@@ -292,7 +290,6 @@ namespace PostChain
 			.target = a_draw.target.graph,
 			.mip = a_draw.target.mip,
 			.slice = a_draw.slice,
-			.viewport = a_draw.viewport.value_or(RasterProgram::Viewport{}),
 			.load = a_draw.load,
 			.gate = a_draw.gate ? a_draw.gate->index : kDrawEntry,
 			.arguments = std::move(a_draw.arguments),

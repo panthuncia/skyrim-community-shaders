@@ -39,13 +39,11 @@ namespace PostChain
 				a_builder.Draw({ .name = "lens",
 					.program = std::move(lensProgram),
 					.bindings = { Bind::Shared(), Bind::Srv(a_builder.Current()), colorSampler, Bind::Latch(constants) },
-					.target = lens,
-					.viewport = a_builder.FullViewport() });
+					.target = lens });
 				a_builder.Draw({ .name = "finish",
 					.program = std::move(finishProgram),
 					.bindings = { Bind::Shared(), Bind::Srv(lens), colorSampler, Bind::Latch(constants) },
-					.target = image,
-					.viewport = a_builder.FullViewport() });
+					.target = image });
 				a_builder.SetCurrent(image);
 				return MakeRun([constants](const CommitContext& a_commit, PostProcessFeature& a_feature) {
 					a_commit.Write(constants, static_cast<Camera&>(a_feature).Constants(a_commit.DisplaySize()));
