@@ -239,9 +239,6 @@ namespace RenderGraph::Engine::Native
 	/** @brief Updates a WrapGraphTexture handle after a move. Returns the image as ImageRegistry keys it, or 0 for other handles. Render thread. */
 	std::uint64_t FollowGraphTexture(const IUnknown* a_texture);
 
-	/** @brief Null on failure. */
-	winrt::com_ptr<ID3D11Buffer> WrapBuffer(const rhi::Resource& a_buffer, const D3D11_BUFFER_DESC& a_desc, const char* a_name);
-
 	/**
 	 * @brief A handle that holds an object in the geometry pool. It keeps the range that DescribeResource first answers with, since
 	 * whoever asked may keep the address. Null on failure. Any thread.

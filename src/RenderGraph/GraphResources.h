@@ -50,13 +50,13 @@ namespace GraphResources
 		Persistent,  // written once or on a settings change: never aliased
 	};
 
-	/** @brief D3D11 views for readers outside the graphs. */
+	/** @brief D3D11 views of a texture for readers outside the graphs. */
 	enum class Export : std::uint8_t
 	{
 		None = 0,
 		SRV = 1 << 0,
 		UAV = 1 << 1,
-		RTV = 1 << 2,  // textures only
+		RTV = 1 << 2,  // 2D textures only
 		DSV = 1 << 3,  // 2D depth textures and depth arrays only
 	};
 
@@ -346,7 +346,7 @@ namespace GraphResources
 		D3D11_TEXTURE3D_DESC desc;
 	};
 
-	/** @brief Exported views cover every element. A versioned one gets new element counts through Frame::DeclareBuffer. */
+	/** @brief It has no D3D11 export. A versioned one gets new element counts through Frame::DeclareBuffer. */
 	class StructuredBuffer : public Resource
 	{
 	public:
@@ -355,17 +355,12 @@ namespace GraphResources
 		/** @brief The current version's. Render thread. */
 		UINT Count() const { return count; }
 		UINT Stride() const { return stride; }
-		ID3D11Buffer* D3D11() const { return static_cast<ID3D11Buffer*>(d3d11.get()); }
 
-		/** @brief Render thread, at a frame boundary, after BufferVersions() adopted a_version. The old D3D11 side is released after its last use. */
+		/** @brief Render thread, at a frame boundary, after BufferVersions() adopted a_version. */
 		void AdoptVersion(const std::shared_ptr<const org::BufferVersion>& a_version, UINT a_count);
 
 	private:
-		/** @brief False when D3D11 refuses the buffer or a view. */
-		bool Export(org::Resource& a_buffer, UINT a_count, PreparedExport& a_exported) const;
-
 		UINT count = 0;
 		UINT stride = 0;
-		UINT bindFlags = 0;
 	};
 }

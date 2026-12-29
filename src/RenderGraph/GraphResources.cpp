@@ -225,8 +225,8 @@ namespace GraphResources
 			RequireGraph(a_name);
 			if (a_desc.Usage != D3D11_USAGE_DEFAULT || a_desc.CPUAccessFlags || !a_desc.ByteWidth)
 				Refuse(a_name, "graph buffers are DEFAULT usage, without CPU access, and not empty");
-			if (Has(a_export, Export::RTV))
-				Refuse(a_name, "graph buffers take no render target views");
+			if (a_export != Export::None)
+				Refuse(a_name, "graph buffers have no D3D11 export");
 		}
 
 		/** @brief Hands a texture's first contents to the graph's upload service. */
@@ -981,7 +981,7 @@ namespace GraphResources
 	}
 
 	StructuredBuffer::StructuredBuffer(const D3D11_BUFFER_DESC& a_desc, UINT a_count, std::string a_name, Options a_options) :
-		Resource(std::move(a_name), a_options), count(a_count), stride(a_desc.StructureByteStride), bindFlags(a_desc.BindFlags)
+		Resource(std::move(a_name), a_options), count(a_count), stride(a_desc.StructureByteStride)
 	{
 		CheckBufferDesc(a_desc, name, options.d3d11);
 		if (!a_count || !a_desc.StructureByteStride)
@@ -990,50 +990,12 @@ namespace GraphResources
 		try {
 			auto buffer = org::Buffer::CreateUnmaterializedStructuredBuffer(ContentLifetimeOf(options.lifetime), a_count, a_desc.StructureByteStride, unordered);
 			PlaceBuffer(*buffer, name, Aliasable());
-			if (Exported()) {
-				PreparedExport exported;
-				const bool viewed = Export(*buffer, a_count, exported);
-				TakeExport(exported);
-				graph = buffer;
-				if (!d3d11 || !viewed)
-					Refuse(name, !d3d11 ? "D3D11 did not wrap the buffer" : "D3D11 refused a view of the exported buffer");
-				NameViews();
-			} else {
-				graph = buffer;
-			}
+			graph = buffer;
 			if (options.versioned && !Aliasable())
 				bufferSlot = org::VersionedBuffer::Create(std::move(buffer));
 		} catch (const std::exception& e) {
 			Refuse(name, e.what());
 		}
-	}
-
-	bool StructuredBuffer::Export(org::Resource& a_buffer, UINT a_count, PreparedExport& a_exported) const
-	{
-		D3D11_BUFFER_DESC wrapDesc{};
-		wrapDesc.ByteWidth = a_count * stride;
-		wrapDesc.Usage = D3D11_USAGE_DEFAULT;
-		wrapDesc.BindFlags = bindFlags & (D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-		wrapDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-		wrapDesc.StructureByteStride = stride;
-		auto wrapped = RenderGraphRuntime::Get().WrapBuffer(a_buffer, wrapDesc);
-		a_exported.d3d11.copy_from(wrapped.get());
-		if (!wrapped)
-			return false;
-		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-		srvDesc.Format = DXGI_FORMAT_UNKNOWN;
-		srvDesc.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
-		srvDesc.Buffer.NumElements = a_count;
-		D3D11_UNORDERED_ACCESS_VIEW_DESC uavDesc{};
-		uavDesc.Format = DXGI_FORMAT_UNKNOWN;
-		uavDesc.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
-		uavDesc.Buffer.NumElements = a_count;
-		auto* device = globals::d3d::device;
-		if (Has(options.d3d11, Export::SRV) && FAILED(device->CreateShaderResourceView(wrapped.get(), &srvDesc, a_exported.srv.put())))
-			return false;
-		if (Has(options.d3d11, Export::UAV) && FAILED(device->CreateUnorderedAccessView(wrapped.get(), &uavDesc, a_exported.uav.put())))
-			return false;
-		return true;
 	}
 
 	void StructuredBuffer::AdoptVersion(const std::shared_ptr<const org::BufferVersion>& a_version, UINT a_count)
@@ -1046,17 +1008,8 @@ namespace GraphResources
 			fail("it has no slot, or the version no buffer");
 		if (bufferSlot->Current() != a_version)
 			fail("its slot has not adopted the version");
-		PreparedExport next;
-		if (Exported() && !Export(*a_version->buffer, a_count, next))
-			fail("D3D11 did not wrap it or refused a view");
-		TakeExport({});
-		if (Exported() && graph)
-			RenderGraphRuntime::Get().ReleaseAfterGpu(std::move(graph));
 		graph = a_version->buffer;
-		TakeExport(next);
 		count = a_count;
-		if (Exported())
-			NameViews();
 		logger::info("[ORG] {}: adopted its version of {} elements", name, a_count);
 	}
 }

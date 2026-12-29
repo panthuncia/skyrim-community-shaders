@@ -7,14 +7,6 @@ bool RenderGraphRuntime::DescribeResource(IUnknown* a_object, NativeResourceInfo
 	return impl && RenderGraph::Engine::Native::DescribeResource(a_object, a_info);
 }
 
-winrt::com_ptr<ID3D11Buffer> RenderGraphRuntime::WrapBuffer(org::Resource& a_buffer, const D3D11_BUFFER_DESC& a_desc)
-{
-	if (!IsActive())
-		return nullptr;
-	// The wrap names the native buffer, so the buffer never moves.
-	return RenderGraph::Engine::Native::WrapBuffer(RenderGraph::Relocation::PinnedResource(a_buffer), a_desc, a_buffer.GetName().c_str());
-}
-
 winrt::com_ptr<ID3D11Resource> RenderGraphRuntime::WrapTexture(const rhi::Resource& a_image, const NativeTextureWrap& a_wrap,
 	NativeResourceInfo& a_info, const char* a_name, const D3D11_SUBRESOURCE_DATA* a_initialData, RenderGraph::Engine::Native::WrapFlags a_flags)
 {

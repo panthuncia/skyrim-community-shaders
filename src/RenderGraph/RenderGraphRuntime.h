@@ -224,9 +224,6 @@ public:
 	/** @brief Any thread. The next a_epochs completed epochs log each graphics timestamp range in GPU order ("[TSDUMP]"). */
 	static void RequestTimestampDump(std::uint32_t a_epochs);
 
-	/** @brief DEFAULT usage, no CPU access. */
-	winrt::com_ptr<ID3D11Buffer> WrapBuffer(org::Resource& a_buffer, const D3D11_BUFFER_DESC& a_desc);
-
 	/** @brief The caller owns the image, and a_info.image.layout is its layout between uses. Any thread. Null when inactive or rejected. */
 	winrt::com_ptr<ID3D11Resource> WrapTexture(const rhi::Resource& a_image, const NativeTextureWrap& a_wrap, NativeResourceInfo& a_info,
 		const char* a_name, const D3D11_SUBRESOURCE_DATA* a_initialData = nullptr,

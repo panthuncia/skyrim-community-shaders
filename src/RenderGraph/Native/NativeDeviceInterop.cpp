@@ -557,20 +557,6 @@ namespace RenderGraph::Engine::Native
 		return reinterpret_cast<std::uint64_t>(record->image.image);
 	}
 
-	winrt::com_ptr<ID3D11Buffer> WrapBuffer(const rhi::Resource& a_buffer, const D3D11_BUFFER_DESC& a_desc, const char* a_name)
-	{
-		if (!g_device)
-			return nullptr;
-		// Filled through ORG, where no census sees it, so it counts as made without data.
-		const auto record = MakeWrapRecord(a_name, a_desc);
-		if (!NativeState::DescribeBuffer(*record, a_buffer)) {
-			static std::atomic<bool> logged = false;
-			LogOnce(logged, a_name ? a_name : "a buffer", "BasicRHI did not describe the buffer to wrap");
-			return nullptr;
-		}
-		return Tripwire::CreateBuffer(a_desc, { .name = record->name, .owner = record });
-	}
-
 	winrt::com_ptr<ID3D11Buffer> WrapGeometry(std::shared_ptr<org::RangeItem> a_item, const D3D11_BUFFER_DESC& a_desc, const char* a_name)
 	{
 		if (!g_device || !a_item)
