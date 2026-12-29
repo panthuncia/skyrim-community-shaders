@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <map>
+#include <numeric>
 #include <random>
 #include <set>
 #include <string>
@@ -360,159 +361,138 @@ namespace
 		}
 	};
 
-	/** @brief Every order when there are few, else a_random's. */
-	void EveryOrder(Engine& a_engine, const std::string& a_name)
+	/** @brief a_try with every order of the messages the engine sent. */
+	template <class Try>
+	void ForEachOrder(const Engine& a_engine, const std::string& a_name, Try&& a_try)
 	{
 		std::vector<std::size_t> order(a_engine.sent.size());
-		for (std::size_t n = 0; n < order.size(); ++n)
-			order[n] = n;
+		std::iota(order.begin(), order.end(), std::size_t{ 0 });
 		Require(order.size() <= 8, "too many messages for every order");
 		do {
 			g_case = a_name;
 			for (const auto at : order)
 				g_case += " " + std::to_string(a_engine.sent[at].number);
-			for (const std::size_t most : { std::size_t{ 0 }, std::size_t{ 100 } }) {
+			a_try(order);
+		} while (std::ranges::next_permutation(order).found);
+	}
+
+	void EveryOrder(Engine& a_engine, const std::string& a_name)
+	{
+		ForEachOrder(a_engine, a_name, [&](const std::vector<std::size_t>& a_order) {
+			for (const std::size_t most : { 0, 100 }) {
 				Delivery delivery(a_engine);
-				for (const auto at : order) {
+				for (const auto at : a_order) {
 					delivery.Deliver(at);
 					delivery.Step(most);
 				}
 				delivery.Finish(a_engine);
 			}
-		} while (std::ranges::next_permutation(order).found);
+		});
 	}
 
 	void ForcedCases()
 	{
-		// A child taken out while the subtree was out of the world: the capture that brings it back doesn't name it.
-		{
-			Engine engine(4);
-			auto &node = *engine.objects[2], &child = *engine.objects[1];
+		using Object = Engine::Object;
+		// The edits get the engine, two nodes and a geometry, all of them out of the world.
+		const auto forced = [](const std::string& a_name, auto&& a_edits) {
+			Engine engine(8);
+			a_edits(engine, *engine.objects[2], *engine.objects[4], *engine.objects[1]);
+			EveryOrder(engine, a_name);
+		};
+		forced("a child missing from a capture", [](Engine& engine, Object& node, Object&, Object& child) {
+			// Taken out while the subtree was out of the world: the capture that brings it back doesn't name it.
 			engine.Attach(node, engine.World());
 			engine.Attach(child, node);
 			engine.Detach(node);
 			node.slots.clear();
 			child.parent = nullptr;
 			engine.Attach(node, engine.World());
-			EveryOrder(engine, "a child missing from a capture");
-		}
-		// An attach above on another thread finds the child during its detach, with a higher number than its Leaving.
-		{
-			Engine engine(4);
-			auto &node = *engine.objects[2], &child = *engine.objects[1];
+		});
+		forced("a capture during a detach", [](Engine& engine, Object& node, Object&, Object& child) {
+			// An attach above on another thread finds the child, with a higher number than its Leaving.
 			engine.Attach(node, engine.World());
 			engine.Attach(child, node);
 			engine.Detach(child, [&] { engine.Send(node); });
-			EveryOrder(engine, "a capture during a detach");
-		}
-		// The child is attached elsewhere between the engine's detach and Left's number, so Left ends nothing.
-		{
-			Engine engine(5);
-			auto &node = *engine.objects[2], &child = *engine.objects[1], &other = *engine.objects[4];
+		});
+		forced("attached elsewhere before Left's number", [](Engine& engine, Object& node, Object& other, Object& child) {
+			// So Left ends nothing.
 			engine.Attach(node, engine.World());
 			engine.Attach(other, engine.World());
 			engine.Attach(child, node);
 			engine.Detach(child, {}, [&] { engine.Attach(child, other); });
-			EveryOrder(engine, "attached elsewhere before Left's number");
-		}
-		{
-			Engine engine(5);
-			auto &node = *engine.objects[2], &child = *engine.objects[1], &other = *engine.objects[4];
+		});
+		forced("a capture during a detach, and attached elsewhere", [](Engine& engine, Object& node, Object& other, Object& child) {
 			engine.Attach(node, engine.World());
 			engine.Attach(child, node);
 			engine.Detach(child, [&] { engine.Send(node); }, [&] { engine.Attach(other, engine.World()), engine.Attach(child, other); });
-			EveryOrder(engine, "a capture during a detach, and attached elsewhere");
-		}
-		// An attach under a node that another thread is taking out of the world.
-		{
-			Engine engine(5);
-			auto &node = *engine.objects[2], &child = *engine.objects[1];
+		});
+		forced("attached under a node that leaves", [](Engine& engine, Object& node, Object&, Object& child) {
 			engine.Attach(node, engine.World());
 			engine.Detach(node, [&] { engine.Attach(child, node); });
-			EveryOrder(engine, "attached under a node that leaves");
-		}
-		// An old capture still has the child after it went through a node out of the world, which nothing reported.
-		{
-			Engine engine(5);
-			auto &node = *engine.objects[2], &child = *engine.objects[1], &away = *engine.objects[4];
+		});
+		forced("through a node out of the world", [](Engine& engine, Object& node, Object& away, Object& child) {
+			// An old capture still has the child, and nothing reported its way through the other node.
 			engine.Attach(node, engine.World());
 			engine.Attach(child, node);
 			engine.Attach(child, away);
 			engine.Detach(child);
-			EveryOrder(engine, "through a node out of the world");
-		}
+		});
 		// A listed object keeps its place through a detach and leaves it when unlisted.
-		for (const bool unlisted : { false, true }) {
-			Engine engine(5);
-			auto &node = *engine.objects[2], &child = *engine.objects[1];
-			engine.Attach(node, engine.World());
-			engine.Attach(child, node);
-			node.listed = true;
-			engine.Detach(node);
-			if (unlisted)
-				engine.List(node, false);
-			EveryOrder(engine, unlisted ? "unlisted" : "listed");
-		}
+		for (const bool unlisted : { false, true })
+			forced(unlisted ? "unlisted" : "listed", [&](Engine& engine, Object& node, Object&, Object& child) {
+				engine.Attach(node, engine.World());
+				engine.Attach(child, node);
+				node.listed = true;
+				engine.Detach(node);
+				if (unlisted)
+					engine.List(node, false);
+			});
 		// The engine closes a list's gaps while another thread attaches above, and then another child comes and one goes.
-		{
-			Engine engine(8);
-			auto &node = *engine.objects[2], &first = *engine.objects[1], &second = *engine.objects[3], &third = *engine.objects[5];
+		forced("gaps closed", [](Engine& engine, Object& node, Object&, Object& first) {
 			engine.Attach(node, engine.World());
-			for (auto* child : { &first, &second, &third })
+			for (auto* child : { &first, engine.objects[3].get(), engine.objects[5].get() })
 				engine.Attach(*child, node);
 			engine.Detach(first);
 			engine.Compact(node);
-			EveryOrder(engine, "gaps closed");
-		}
-		{
-			Engine engine(8);
-			auto &node = *engine.objects[2], &first = *engine.objects[1], &second = *engine.objects[3], &third = *engine.objects[5];
+		});
+		forced("gaps closed beside a capture, then an attach", [](Engine& engine, Object& node, Object&, Object& first) {
 			engine.Attach(first, node);
-			engine.Attach(second, node);
+			engine.Attach(*engine.objects[3], node);
 			engine.Attach(node, engine.World());
 			engine.Detach(first);
 			engine.Compact(node, [&] { engine.Send(node); });
-			engine.Attach(third, node);
-			EveryOrder(engine, "gaps closed beside a capture, then an attach");
-		}
-		{
-			Engine engine(8);
-			auto &node = *engine.objects[2], &first = *engine.objects[1], &second = *engine.objects[3];
+			engine.Attach(*engine.objects[5], node);
+		});
+		forced("gaps closed, then a detach", [](Engine& engine, Object& node, Object&, Object& first) {
+			auto& second = *engine.objects[3];
 			engine.Attach(first, node);
 			engine.Attach(second, node);
 			engine.Attach(node, engine.World());
 			engine.Detach(first);
 			engine.Compact(node);
 			engine.Detach(second);
-			EveryOrder(engine, "gaps closed, then a detach");
-		}
+		});
 		// One under the other, and then the other way round.
-		{
-			Engine engine(5);
-			auto &node = *engine.objects[2], &other = *engine.objects[4];
-			engine.Attach(node, engine.World());
-			engine.Attach(other, node);
-			engine.Detach(node);
-			engine.Detach(other);
-			engine.Attach(other, engine.World());
-			engine.Attach(node, other);
-			Require(engine.sent.size() == 9, "the messages of two that change places");
-			engine.sent.erase(engine.sent.begin());  // so that every order can be tried
-			std::vector<std::size_t> order{ 0, 1, 2, 3, 4, 5, 6, 7 };
-			do {
-				g_case = "change places";
-				for (const auto at : order)
-					g_case += " " + std::to_string(engine.sent[at].number);
-				Delivery delivery(engine);
-				delivery.AddRoot(&engine.World());
-				for (const auto at : order)
-					delivery.Deliver(at);
-				delivery.tree.Publish([](Types::Ref&&) {});
-				const auto version = delivery.tree.Read();
-				CheckWhole(*version);
-				Require(version->Find(&node)->parent == version->entries.Find(&other) && version->InWorld(*version->Find(&node)), "two that change places");
-			} while (std::ranges::next_permutation(order).found);
-		}
+		Engine engine(5);
+		auto &node = *engine.objects[2], &other = *engine.objects[4];
+		engine.Attach(node, engine.World());
+		engine.Attach(other, node);
+		engine.Detach(node);
+		engine.Detach(other);
+		engine.Attach(other, engine.World());
+		engine.Attach(node, other);
+		Require(engine.sent.size() == 9, "the messages of two that change places");
+		engine.sent.erase(engine.sent.begin());  // so that every order can be tried
+		ForEachOrder(engine, "change places", [&](const std::vector<std::size_t>& a_order) {
+			Delivery delivery(engine);
+			delivery.AddRoot(&engine.World());
+			for (const auto at : a_order)
+				delivery.Deliver(at);
+			delivery.tree.Publish([](Types::Ref&&) {});
+			const auto version = delivery.tree.Read();
+			CheckWhole(*version);
+			Require(version->Find(&node)->parent == version->entries.Find(&other) && version->InWorld(*version->Find(&node)), "two that change places");
+		});
 	}
 
 	/** @brief Random edits, their messages in random orders and lots, with readers that keep old versions. */
@@ -574,8 +554,7 @@ namespace
 			for (unsigned shuffle = 0; shuffle < 6; ++shuffle) {
 				g_case = "random " + std::to_string(seed) + " order " + std::to_string(shuffle);
 				std::vector<std::size_t> order(engine.sent.size());
-				for (std::size_t n = 0; n < order.size(); ++n)
-					order[n] = n;
+				std::iota(order.begin(), order.end(), std::size_t{ 0 });
 				// The first in number order, the next only locally mixed, the last in any order.
 				if (shuffle) {
 					const std::size_t reach = shuffle == 5 ? order.size() : 1 + shuffle * 2;
@@ -583,20 +562,21 @@ namespace
 						std::swap(order[n], order[n + random() % (std::min)(reach, order.size() - n)]);
 				}
 				{
+					const auto linksOf = [](const Tree::Version& a_version) {
+						std::vector<std::pair<const void*, std::uint32_t>> links;
+						for (std::uint32_t n = 0; n < a_version.entries.Size(); ++n)
+							links.emplace_back(a_version.entries[n].key, a_version.entries[n].parent);
+						return links;
+					};
 					Delivery delivery(engine);
 					for (std::size_t at = 0; at < order.size();) {
 						const auto held = delivery.tree.Read();
-						std::vector<std::pair<const void*, std::uint32_t>> before;
-						if (held)
-							for (std::uint32_t n = 0; n < held->entries.Size(); ++n)
-								before.emplace_back(held->entries[n].key, held->entries[n].parent);
+						const auto before = held ? linksOf(*held) : decltype(linksOf(*held)){};
 						for (unsigned lot = 1 + random() % 4; lot && at < order.size(); --lot)
 							delivery.Deliver(order[at++]);
 						delivery.Step(random() % 5);
 						if (held) {
-							Require(held->entries.Size() == before.size(), "a version changed under its reader");
-							for (std::uint32_t n = 0; n < before.size(); ++n)
-								Require(before[n] == std::pair(held->entries[n].key, held->entries[n].parent), "a version changed under its reader");
+							Require(linksOf(*held) == before, "a version changed under its reader");
 							CheckWhole(*held);
 						}
 					}
