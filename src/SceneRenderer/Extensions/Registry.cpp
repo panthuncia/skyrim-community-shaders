@@ -1,5 +1,3 @@
-// The extension registry: the install context features register with, and the lists it fills.
-
 #include "SceneRenderer/Extensions/Registry.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
@@ -50,11 +48,11 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Defaults the show veto stubs load when no veto is registered. They never open and never veto.
+		// What the show veto stubs load when no veto is registered.
 		const std::atomic<std::uint32_t> kShowVetoClosed{ 0 };
 		bool NoShowVeto(const void*) { return false; }
 
-		// Written only during InstallFeatures on the main thread, before DCLF's threads exist. Read-only after that.
+		// Written only during InstallFeatures.
 		struct Lists
 		{
 			std::vector<FrameRowSetEntry> pools;
@@ -66,9 +64,8 @@ namespace SceneRenderer::Extensions
 			std::vector<ReportLinesEntry> reportLines;
 			std::vector<Api::OwnedRootsObserver> ownedRootsObservers;
 			std::vector<EngineChannelEntry> engineChannels;
-			// Engine channels needed by name, bound once every install has run.
 			std::vector<std::string> engineChannelNeeds;
-			// The show veto cells. Their address stays fixed for the session.
+			// Its address stays fixed for the session.
 			Api::ShowVeto showVeto{ &kShowVetoClosed, &NoShowVeto };
 			bool showVetoRegistered = false;
 			std::uint32_t reservedHiddenSites = 0;
@@ -78,10 +75,9 @@ namespace SceneRenderer::Extensions
 			std::array<bool, static_cast<std::size_t>(Api::EntryClass::Count)> entryClassesTaken{};
 			TechniqueEntries techniques{};
 			GeometryTypesPorted geometryTypes{};
-			// Per geometry type, its contribution. geometryType 0xFF means none.
+			// geometryType 0xFF means none.
 			GeometryTypeContributions geometryTypeContributions{};
 			EntryClassRules entryClassRules{};
-			// Owner classes by form type, and their timing labels.
 			OwnerClasses ownerClasses{};
 			std::array<bool, static_cast<std::size_t>(Api::EntryClass::Count)> ownerClassRegistered{};
 			std::string ownedLabel = "owned", ownedWithoutRecordLabel = "owned without a record";
@@ -95,34 +91,28 @@ namespace SceneRenderer::Extensions
 			std::vector<ShadingContributionEntry> shadingContributions;
 			std::vector<FrameGlobalsEntry> frameGlobals;
 			std::uint32_t frameGlobalsFloats = 0;
-			// The view sets' contributions, in registration order: a set's id is its index.
+			// A set's id is its index.
 			std::vector<Api::ViewContribution> views;
 			std::vector<Api::ViewWork> viewWork;
 			std::array<Api::ViewRootContribution, kViewRoots> viewRoots{};
 			std::vector<Api::CullHiddenSource> cullHiddenSources;
-			// Per map and per source, its contribution. Count means none.
+			// Here and below, a slot whose enum is Count or whose name is empty has no contribution.
 			std::array<Api::OcclusionMapContribution, kOcclusionMaps> occlusionMaps{};
 			std::array<Api::ShadowSourceContribution, kShadowSources> shadowSources{};
-			// An empty name means none.
 			std::array<Api::DrawFamilyContribution, kDrawFamilies> drawFamilies{};
-			// Per slot, its range, including held groups' ranges.
+			// Including the held groups' ranges.
 			std::array<Api::MainRangeContribution, kMainRangeSlots> mainRanges{};
-			// A null near twin target means none.
 			std::vector<HeldGroupEntry> heldGroups;
 			NearTwinEntry nearTwin;
-			// Per slot, its range. Count means none.
 			std::array<Api::DeferredRangeContribution, kDeferredRanges> deferredRanges{};
-			// An input's index is its id.
 			std::vector<ClassifyInputEntry> classifyInputs;
 			std::vector<std::string> classifyInputNeeds;
 			std::vector<FrameGraphBuffersEntry> frameGraphBuffers;
 			std::vector<FrameDataEntry> frameData;
-			// An empty name means none.
 			Api::LightVolumesContribution lightVolumes{};
 			Api::SunVolumeContribution sunVolume{};
 			Api::AncestorValueContribution ancestorValue{};
 			std::vector<Api::LatePoseContribution> latePoses;
-			// Entry class Count means none.
 			Api::VertexStreamContribution vertexStream{};
 			Api::MainCullInputContribution mainCullInput{};
 			std::array<Api::CullBinding, kCullBindingSlots> cullBindings{};
@@ -132,7 +122,7 @@ namespace SceneRenderer::Extensions
 			Api::ShadowEpochsContribution shadowEpochs{};
 			std::string shadowEpochsFeature;
 			Api::RootStatesContribution rootStates{};
-			// Indexed by palette rows class minus 1. itemClass Count means none.
+			// By palette rows class minus 1.
 			std::array<Api::PaletteRowsContribution, Api::kPaletteRowsClasses> paletteRows{};
 			std::vector<Api::ShadingFieldContribution> shadingFields;
 			std::array<bool, kShadingRowFields> shadingFieldTaken{};
@@ -140,7 +130,7 @@ namespace SceneRenderer::Extensions
 			std::array<Api::MaterialPortContribution, kMaterialKinds> materialPorts{};
 			std::size_t materialPortCount = 0;
 			std::array<Api::ProgramFamilyContribution, kProgramFamilies> programFamilies{};
-			// Rows are sorted by row at the end.
+			// Sorted by row at the end.
 			std::vector<FrameConstantRowEntry> frameConstantRows;
 			std::vector<FrameTextureEntry> frameTextures;
 			std::array<std::uint8_t, kTextureRegisters> frameTextureIndices = [] {
@@ -157,12 +147,11 @@ namespace SceneRenderer::Extensions
 			std::vector<MaterialContributorEntry> materialContributors;
 			std::uint32_t materialTextureRegisters = 0, materialWitnessWords = 0;
 			LightingJoinRules lightingJoinRules;
-			// Per shader stage, the per-draw constant buffer registers, Core's and the declared ones.
+			// Per shader stage, Core's and the declared ones.
 			std::array<std::uint32_t, 2> perDrawMasks{ kCorePerDrawVS, kCorePerDrawPS };
 			bool installed = false;
 		};
 
-		/** @brief The material contributor registered so far that binds a_register, or null. */
 		const MaterialContributorEntry* MaterialRegisterAt(const Lists& a_lists, std::uint32_t a_register)
 		{
 			for (const auto& contributor : a_lists.materialContributors)
@@ -171,7 +160,7 @@ namespace SceneRenderer::Extensions
 			return nullptr;
 		}
 
-		/** @brief Adds a_range by its slot. A held group's range passes no object class. */
+		// A held group's range passes no object class.
 		void AddMainRange(Lists& a_lists, std::string_view a_who, const Api::MainRangeContribution& a_range, bool a_heldGroup)
 		{
 			const bool classValid = a_heldGroup ? a_range.objectClass == Api::ObjectClass::Count :
@@ -189,7 +178,6 @@ namespace SceneRenderer::Extensions
 			entry = a_range;
 		}
 
-		/** @brief Adds a_group and its main range. */
 		void AddHeldGroup(Lists& a_lists, std::string_view a_who, const Api::HeldGroupContribution& a_group)
 		{
 			if (a_group.slot < Api::MainRangeSlot::Appended0 || a_group.slot >= Api::MainRangeSlot::Count || a_group.name.empty() || !a_group.propertyFlags ||
@@ -200,7 +188,6 @@ namespace SceneRenderer::Extensions
 			a_lists.heldGroups.push_back({ a_group.heldWhile, group, a_group.propertyFlags });
 		}
 
-		/** @brief Sets the one near twin. */
 		void SetNearTwin(Lists& a_lists, std::string_view a_who, const Api::NearTwinContribution& a_twin)
 		{
 			if (a_twin.name.empty() || a_twin.resource.empty() || !a_twin.nearTest || !a_twin.graph)
@@ -210,7 +197,7 @@ namespace SceneRenderer::Extensions
 			a_lists.nearTwin = { std::string(a_twin.name), std::string(a_twin.resource), a_twin.nearTest, a_twin.graph };
 		}
 
-		/** @brief Adds a_port at the next material kind and returns that kind. */
+		// Returns the port's material kind.
 		std::uint8_t AddMaterialPort(Lists& a_lists, std::string_view a_who, const Api::MaterialPortContribution& a_port)
 		{
 			const auto spaceValid = [](const Api::MaterialStageSpace& a_stage) {
@@ -243,7 +230,6 @@ namespace SceneRenderer::Extensions
 			return static_cast<std::uint8_t>(a_lists.materialPortCount++);
 		}
 
-		/** @brief Whether a draw family or program family registered so far builds from a_shaderType. */
 		bool ProgramShaderTaken(const Lists& a_lists, std::uint8_t a_shaderType)
 		{
 			for (const auto& family : a_lists.drawFamilies)
@@ -255,7 +241,6 @@ namespace SceneRenderer::Extensions
 			return false;
 		}
 
-		/** @brief Whether a_root already has an owner. */
 		bool ViewRootTaken(const Lists& a_lists, Api::ViewRoot a_root)
 		{
 			if (a_lists.viewRoots[static_cast<std::size_t>(a_root)].root != Api::ViewRoot::Count)
@@ -266,7 +251,7 @@ namespace SceneRenderer::Extensions
 			return false;
 		}
 
-		/** @brief Whether a_faces are all set or all unset. */
+		// Whether the fields are all set or all unset.
 		bool DrawFamilyFacesComplete(const Api::DrawFamilyContribution::Faces& a_faces)
 		{
 			const int callbacks = (a_faces.declare ? 1 : 0) + (a_faces.record ? 1 : 0) + (a_faces.row ? 1 : 0) + (a_faces.lists ? 1 : 0) + (a_faces.face ? 1 : 0);
@@ -275,7 +260,6 @@ namespace SceneRenderer::Extensions
 			return callbacks == 0 ? data == 0 : callbacks == 5 && data == 7;
 		}
 
-		/** @brief Adds a_family by its family. */
 		void AddProgramFamily(Lists& a_lists, std::string_view a_who, const Api::ProgramFamilyContribution& a_family)
 		{
 			if (a_family.family >= Api::ProgramFamily::Count || a_family.shaderType == RE::BSShader::Type::Lighting || a_family.shaderType >= RE::BSShader::Type::Total ||
@@ -290,7 +274,6 @@ namespace SceneRenderer::Extensions
 			entry = a_family;
 		}
 
-		/** @brief Adds a_row. */
 		void AddFrameConstantRow(Lists& a_lists, std::string_view a_who, const Api::FrameConstantRow& a_row)
 		{
 			if (a_row.name.empty() || !a_row.sample || a_row.row < kFrameConstantRowFirst || a_row.row >= kFrameConstantRowsEnd)
@@ -301,7 +284,6 @@ namespace SceneRenderer::Extensions
 			a_lists.frameConstantRows.push_back({ std::string(a_row.name), a_row.row, a_row.sample });
 		}
 
-		/** @brief The frame graph buffers registered so far that read a_register, or null. */
 		const FrameGraphBuffersEntry* GraphBuffersAt(const Lists& a_lists, std::uint32_t a_register)
 		{
 			for (const auto& buffers : a_lists.frameGraphBuffers)
@@ -310,7 +292,7 @@ namespace SceneRenderer::Extensions
 			return nullptr;
 		}
 
-		/** @brief Fatal when Core, a frame binding, texture, graph buffer, frame data or material contributor has a_register, which a_what of a_who asks for. */
+		// Fatal when anything else has a_register, which a_what of a_who asks for.
 		void RequireFreeRegister(const Lists& a_lists, std::string_view a_who, std::string_view a_what, std::uint32_t a_register)
 		{
 			std::string_view holder;
@@ -332,7 +314,6 @@ namespace SceneRenderer::Extensions
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s {} takes t{}, which {} has", a_who, a_what, a_register, holder));
 		}
 
-		/** @brief Adds a_buffers. */
 		void AddFrameGraphBuffers(Lists& a_lists, std::string_view a_who, const Api::FrameGraphBuffers& a_buffers)
 		{
 			std::uint32_t count = 0;
@@ -349,7 +330,6 @@ namespace SceneRenderer::Extensions
 				RequireFreeRegister(a_lists, a_who, fmt::format("frame graph buffers {}", a_buffers.name), r);
 				a_lists.frameNullKinds[r] = org::runtime::NullViewKind::StructuredBuffer;
 			}
-			// A commit keeps each registration's indices in a fixed array.
 			if (a_lists.frameGraphBuffers.size() >= kFrameGraphBufferSlots)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame graph buffers {} are one past kFrameGraphBufferSlots: grow it first", a_who, a_buffers.name));
 			auto& entry = a_lists.frameGraphBuffers.emplace_back();
@@ -361,7 +341,6 @@ namespace SceneRenderer::Extensions
 			entry.indices = a_buffers.indices;
 		}
 
-		/** @brief Adds a_texture. */
 		void AddFrameTexture(Lists& a_lists, std::string_view a_who, const Api::FrameTexture& a_texture)
 		{
 			const auto r = a_texture.textureRegister;
@@ -370,7 +349,6 @@ namespace SceneRenderer::Extensions
 				r < kPixelTextureSlots || r >= kTextureRegisters)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete frame texture", a_who));
 			RequireFreeRegister(a_lists, a_who, fmt::format("frame texture {}", a_texture.name), r);
-			// A colour commit samples every view into a fixed array.
 			if (a_lists.frameTextures.size() >= kFrameTextureSlots)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame texture {} is one past kFrameTextureSlots: grow it first", a_who, a_texture.name));
 			a_lists.frameTextureIndices[r] = static_cast<std::uint8_t>(a_lists.frameTextures.size());
@@ -379,7 +357,6 @@ namespace SceneRenderer::Extensions
 				a_texture.facesGraphResources, a_texture.graphId, a_texture.standingGraphId, a_texture.depth });
 		}
 
-		/** @brief Adds a_data. */
 		void AddFrameData(Lists& a_lists, std::string_view a_who, const Api::FrameData& a_data)
 		{
 			const auto r = a_data.textureRegister;
@@ -390,7 +367,7 @@ namespace SceneRenderer::Extensions
 			a_lists.frameData.push_back({ std::string(a_data.name), r, a_data.stride, a_data.elements, a_data.contents });
 		}
 
-		/** @brief Whether a_contributor has everything its stage needs and ascending registers within t16-t127. */
+		// Its registers must ascend, within t16-t127.
 		bool MaterialContributorComplete(const Api::MaterialContributor& a_contributor)
 		{
 			const bool stageValid = a_contributor.stage == Api::MaterialStage::Replace ? a_contributor.takesPass && !a_contributor.covers :
@@ -406,7 +383,7 @@ namespace SceneRenderer::Extensions
 			       registersValid && (!a_contributor.textures || !registers.empty());
 		}
 
-		/** @brief Adds a_contributor. Each contributor's registers take consecutive feature texture slots. */
+		// Each contributor's registers take consecutive feature texture slots.
 		void AddMaterialContributor(Lists& a_lists, std::string_view a_who, const Api::MaterialContributor& a_contributor)
 		{
 			if (!MaterialContributorComplete(a_contributor))
@@ -449,7 +426,6 @@ namespace SceneRenderer::Extensions
 			entry.evaluate = a_contributor.evaluate;
 		}
 
-		/** @brief Adds a_fact as the next fact bit and returns it. */
 		Api::ReferenceFactId AddReferenceFact(Lists& a_lists, std::string_view a_who, const Api::ReferenceFact& a_fact)
 		{
 			auto& rules = a_lists.lightingJoinRules;
@@ -470,7 +446,6 @@ namespace SceneRenderer::Extensions
 			return { first, a_fact.width };
 		}
 
-		/** @brief Adds a_bits. */
 		void AddPropertyBits(Lists& a_lists, std::string_view a_who, const Api::PropertyBits& a_bits)
 		{
 			auto& rules = a_lists.lightingJoinRules;
@@ -484,7 +459,6 @@ namespace SceneRenderer::Extensions
 			rules.propertyBitsTaken = static_cast<std::uint16_t>(rules.propertyBitsTaken | a_bits.bits);
 		}
 
-		/** @brief Adds a_flag. */
 		void AddLightingObjectFlag(Lists& a_lists, std::string_view a_who, const Api::LightingObjectFlag& a_flag)
 		{
 			auto& rules = a_lists.lightingJoinRules;
@@ -500,7 +474,6 @@ namespace SceneRenderer::Extensions
 			rules.objectFlags[rules.objectFlagCount++] = a_flag;
 		}
 
-		/** @brief Adds a_bit. */
 		void AddFeatureObjectBit(Lists& a_lists, std::string_view a_who, const Api::FeatureObjectBit& a_bit)
 		{
 			auto& rules = a_lists.lightingJoinRules;
@@ -526,7 +499,6 @@ namespace SceneRenderer::Extensions
 			}
 		}
 
-		/** @brief Adds a_rules' masks and derivePass. */
 		void AddLightingPassRules(Lists& a_lists, std::string_view a_who, const Api::LightingPassRules& a_rules)
 		{
 			auto& rules = a_lists.lightingJoinRules;
@@ -552,7 +524,6 @@ namespace SceneRenderer::Extensions
 				rules.derives[rules.deriveCount++] = a_rules.derivePass;
 		}
 
-		/** @brief Adds a_buffer's register to its stage's per-draw mask. */
 		void AddPerDrawBuffer(Lists& a_lists, std::string_view a_who, const Api::PerDrawBuffer& a_buffer)
 		{
 			const auto stage = static_cast<std::size_t>(a_buffer.stage);
@@ -581,7 +552,7 @@ namespace SceneRenderer::Extensions
 
 			Api::FrameRowSetId RegisterFrameRowSet(const Api::FrameRowSet& a_pool) override
 			{
-				// A GPU-written row set has no sample or send. Every row set says how many rows its version holds.
+				// A GPU-written row set has no sample or send.
 				if (a_pool.name.empty() || !a_pool.stride || !a_pool.kick || !a_pool.require || (!a_pool.gpuWritten && (!a_pool.sample || !a_pool.send)))
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete frame row set", feature));
 				lists.pools.push_back({ std::string(a_pool.name), a_pool.stride, a_pool.perRender, a_pool.gpuWritten, a_pool.frameStart, a_pool.kick, a_pool.sample,
@@ -651,7 +622,6 @@ namespace SceneRenderer::Extensions
 			{
 				if (a_name.empty())
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} needs a classify input without a name", feature));
-				// A name needed twice counts as one need.
 				std::size_t slot = 0;
 				while (slot < lists.classifyInputNeeds.size() && lists.classifyInputNeeds[slot] != a_name)
 					++slot;
@@ -708,7 +678,7 @@ namespace SceneRenderer::Extensions
 
 			void RegisterReportLines(const Api::ReportLines& a_lines) override
 			{
-				// Points that compose text take text lines. The others take logged lines.
+				// Points that compose text take text lines, and the others logged lines.
 				const auto point = a_lines.point;
 				const bool text = Api::ReportPointComposesText(point);
 				// A component's lines replace text or lines at a coordinator point, and the component must be registered first.
@@ -749,7 +719,6 @@ namespace SceneRenderer::Extensions
 			{
 				if (a_name.empty())
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} needs an engine channel without a name", feature));
-				// A name needed twice counts as one need.
 				std::size_t slot = 0;
 				while (slot < lists.engineChannelNeeds.size() && lists.engineChannelNeeds[slot] != a_name)
 					++slot;
@@ -795,7 +764,6 @@ namespace SceneRenderer::Extensions
 				const auto& followed = a_component.entryClass;
 				if (a_component.name.empty() || !a_component.make || followed.follows >= Api::EntryClass::Count)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete coordinator component", feature));
-				// Only one component may follow an entry class.
 				if (followed.follows != Api::EntryClass::None)
 					for (const auto& component : lists.coordinatorComponents)
 						if (component.entryClass.follows == followed.follows)
@@ -1036,7 +1004,6 @@ namespace SceneRenderer::Extensions
 
 			void RegisterDrawFamily(const Api::DrawFamilyContribution& a_family) override
 			{
-				// The faces' callbacks come all together or not at all.
 				const auto& main = a_family.main;
 				const auto& program = a_family.program;
 				// One or two colour programs, a write mode of 0-12, and a forward program only with faces.
@@ -1256,7 +1223,6 @@ namespace SceneRenderer::Extensions
 			::RenderGraph::Fatal("Drawcall Limit Fix", "the features were installed twice");
 		// Core's passes register first, so a feature reusing a Core key fails its install.
 		Draws::RegisterCorePasses();
-		// Lighting is kind 0. The features' material ports take kinds from 1 in registration order.
 		lists.materialPorts[lists.materialPortCount++] = CoreLightingPort();
 		Context context(lists);
 		context.schedule = &a_schedule;
@@ -1265,7 +1231,7 @@ namespace SceneRenderer::Extensions
 			if (feature.install)
 				feature.install(context);
 		}
-		// Integrations install after every feature, because they may name what a feature registered. Nothing calls hooks of theirs.
+		// After every feature, because integrations may name what a feature registered. Nothing calls hooks of theirs.
 		for (const auto& integration : a_integrations) {
 			if (integration.earlyHooks || integration.preflight)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("integration {} has early hooks or a preflight", integration.name));
