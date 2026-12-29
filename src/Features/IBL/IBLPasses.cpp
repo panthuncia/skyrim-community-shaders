@@ -5,7 +5,6 @@
 #include "Features/DynamicCubemaps/DynamicCubemapsPasses.h"
 #include "Features/IBL.h"
 #include "Globals.h"
-#include "Utils/Switches.h"
 
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
@@ -21,6 +20,8 @@
 #include <Render/OwnedDescriptorBinding.h>
 #include <Resources/ExternalTextureResource.h>
 
+#include <optional>
+
 namespace
 {
 	constexpr const char* kClientId = "cs.ibl";
@@ -31,8 +32,7 @@ namespace
 
 	D3D11_TEXTURE2D_DESC ShTextureDesc()
 	{
-		CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R16G16B16A16_FLOAT, kShTexels, 1, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-		return desc;
+		return CD3D11_TEXTURE2D_DESC(DXGI_FORMAT_R16G16B16A16_FLOAT, kShTexels, 1, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 	}
 
 	// In DIFFUSE_IBL_RESOURCES order.
@@ -45,16 +45,6 @@ namespace
 	// The environment's projection or clear, then the sky's.
 	constexpr std::uint32_t kEnvEntry = 0;
 	constexpr std::uint32_t kSkyEntry = 1;
-
-	/** @brief An import, or another feature's published texture by id. */
-	struct Source
-	{
-		FrameAnchors::Texture resource;
-		std::string_view published;
-
-		explicit operator bool() const { return resource || !published.empty(); }
-		bool operator==(const Source&) const = default;
-	};
 
 	struct ClientKey
 	{
@@ -77,26 +67,28 @@ struct IBLPasses::Impl
 
 	bool MakeClient(const ClientKey& a_key, FrameAnchors::ClientDesc& a_client) const
 	{
-		const Source skySource{ a_key.sky ? FrameAnchors::EngineTexture(FrameAnchors::Cubemap(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS)) : FrameAnchors::Texture{}, {} };
+		using namespace RenderGraph::AnchorPasses;
+		std::optional<Bind> skySource, envSource;
+		if (a_key.sky) {
+			if (const auto reflections = FrameAnchors::EngineTexture(FrameAnchors::Cubemap(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS)))
+				skySource = Bind::Srv(reflections);
+			else
+				logger::warn("[ORG] IBL: the engine's reflection cubemap cannot be imported; the sky SH is zero");
+		}
 		// Only the published twin is read, since an import is not ordered after its producer.
-		const Source envSource{ {}, a_key.envPublished ? DynamicCubemapsPasses::kEnvId : std::string_view{} };
-		if (a_key.sky && !skySource.resource)
-			logger::warn("[ORG] IBL: the engine's reflection cubemap cannot be imported; the sky SH is zero");
+		if (a_key.envPublished)
+			envSource = Bind::Published(DynamicCubemapsPasses::kEnvId, static_cast<std::uint32_t>(org::SRVViewType::TextureCube));
 		a_client.id = kClientId;
 		// The environment is projected only while the DALC mode reads it, and the last values stay otherwise.
-		using namespace RenderGraph::AnchorPasses;
 		Builder builder(FrameAnchors::Anchor::Prepass, kClientId, a_key.environment ? 0 : 1, {}, gate);
-		const auto add = [&](const char* a_name, std::uint32_t a_entry, const Source& a_source, const GraphResources::Texture2D& a_target) {
-			if (!a_source) {
+		const auto add = [&](const char* a_name, std::uint32_t a_entry, const std::optional<Bind>& a_source, const GraphResources::Texture2D& a_target) {
+			if (a_source)
+				builder.Add(Dispatch{ .name = a_name,
+					.program = program.Get(),
+					.bindings = { Bind::Shared(), *a_source, Bind::Uav(a_target), Bind::Handle(sampler.Index()) },
+					.gate = a_entry });
+			else
 				builder.Add(ClearOf(a_name, a_target, {}, a_entry));
-				return;
-			}
-			// The shader samples mip 0 of the cube view.
-			builder.Add(Dispatch{ .name = a_name,
-				.program = program.Get(),
-				.bindings = { Bind::Shared(), a_source.resource ? Bind::Srv(a_source.resource) : Bind::Published(a_source.published, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)),
-					Bind::Uav(a_target), Bind::Handle(sampler.Index()) },
-				.gate = a_entry });
 		};
 		if (a_key.environment)
 			add("env-sh", kEnvEntry, envSource, *env);
@@ -133,8 +125,6 @@ void IBLPasses::Setup()
 	state->env = std::make_unique<GraphResources::Texture2D>(ShTextureDesc(), std::string(kEnvId), options);
 	state->sky = std::make_unique<GraphResources::Texture2D>(ShTextureDesc(), std::string(kSkyId), options);
 	state->gate = RenderGraph::RunGate::Create(kClientId, 2);
-	if (!state->sampler || !*state->env || !*state->sky)
-		Fatal("its sampler or the SH textures could not be made");
 	// The draws read them before the first projection, and the environment's for as long as the DALC mode skips it.
 	state->env->UploadZeros();
 	state->sky->UploadZeros();
@@ -146,10 +136,9 @@ void IBLPasses::Setup()
 	state->client = DeclareClient<ClientKey>(
 		kClientId, DependsOn(Vars::ReflectionCubemap(), globals::features::ibl.settings.DALCMode),
 		[](const Inputs& a_in) -> std::optional<ClientKey> {
-			const auto& dynamicCubemaps = globals::features::dynamicCubemaps;
 			return ClientKey{ .sky = a_in.Get(Vars::ReflectionCubemap()).size != 0,
 				.environment = a_in.Get(globals::features::ibl.settings.DALCMode) < 2,
-				.envPublished = dynamicCubemaps.loaded };
+				.envPublished = globals::features::dynamicCubemaps.loaded };
 		},
 		[made](const ClientKey& a_key, FrameAnchors::ClientDesc& a_client) { return made->MakeClient(a_key, a_client); });
 	impl = std::move(state);
