@@ -668,7 +668,8 @@ namespace RenderGraph::Engine::Tripwire
 		/** @brief The paired device without a reference, since it holds this context. Cleared by its destructor. */
 		std::atomic<ID3D11Device*> device{ nullptr };
 
-		struct Bindings
+		/** @brief What the engine bound, for readers that ask the context. */
+		struct BoundState
 		{
 			struct Stage
 			{
@@ -676,7 +677,6 @@ namespace RenderGraph::Engine::Tripwire
 				std::array<winrt::com_ptr<ID3D11Buffer>, D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT> cbs;
 				std::array<winrt::com_ptr<ID3D11SamplerState>, D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT> samplers;
 			};
-			std::mutex lock;
 			Stage vs, ps, cs;
 			winrt::com_ptr<ID3D11VertexShader> vsShader;
 			winrt::com_ptr<ID3D11PixelShader> psShader;
@@ -705,8 +705,10 @@ namespace RenderGraph::Engine::Tripwire
 			winrt::com_ptr<ID3D11Buffer> indexBuffer;
 			DXGI_FORMAT indexFormat = DXGI_FORMAT_UNKNOWN;
 			UINT indexOffset = 0;
-
-			void Reset();
+		};
+		struct Bindings : BoundState
+		{
+			std::mutex lock;
 		};
 		Bindings bindings;
 
