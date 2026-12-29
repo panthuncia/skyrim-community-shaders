@@ -31,7 +31,6 @@ namespace SceneRenderer::WriterPublish
 {
 	namespace
 	{
-
 		constexpr std::size_t kShards = 64;
 
 		// Move key -> the movers it names. The chain writes it, the writers read it.
@@ -55,7 +54,6 @@ namespace SceneRenderer::WriterPublish
 			return nullptr;
 		}
 
-		// ---- the actor family of the simulation publication ----
 		namespace Actors
 		{
 			TransformFn g_transform = nullptr;
@@ -158,7 +156,6 @@ namespace SceneRenderer::WriterPublish
 				}
 			}
 
-			/** @brief For Advanced Skin's wetness. On the writer's thread, after the write. */
 			void Vitals(const RE::TESObjectREFR& a_reference, ActorVitals& a_out)
 			{
 				a_out.position = a_reference.GetPosition();
@@ -428,7 +425,7 @@ namespace SceneRenderer::WriterPublish
 				}
 			}
 
-			/** @brief The family's take, on the main thread. Between seals it copies only the small main map. A seal folds in everything and applies removals. */
+			/** @brief On the main thread. Between seals it copies only the small main map. A seal folds in everything and applies removals. */
 			std::shared_ptr<const void> Take(bool a_seal, std::uint64_t)
 			{
 				std::vector<std::shared_ptr<const ActorRecord>> merge;
@@ -608,7 +605,7 @@ namespace SceneRenderer::WriterPublish
 				t_moved.clear();
 				const bool probe = StallProbe::On();
 				const std::uint32_t watchedNpc = probe ? StallProbe::WatchedNpc() : 0u;
-				// The index has a key for every node and reference that moves something, thousands in a large cell.
+				// Not from the index: it has a key for every node and reference that moves something, thousands in a large cell.
 				thread_local std::vector<std::shared_ptr<const ActorRecord>> t_records;
 				for (auto& shard : newestActors) {
 					const std::scoped_lock guard(shard.lock);
@@ -659,7 +656,7 @@ namespace SceneRenderer::WriterPublish
 				t_afterWriter.clear();
 			}
 
-			/** @brief The per-actor world pass job's body (SE 40367 / AE 41381). a_forced: a ridden mount. */
+			/** @brief The per-actor world pass job's body. a_forced: a ridden mount. */
 			struct ActorBody
 			{
 				static void thunk(std::uint32_t* a_handle, bool a_forced)
@@ -681,7 +678,7 @@ namespace SceneRenderer::WriterPublish
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
 
-			/** @brief SE 39446 / AE 40522: third person, first person and the mount's body. */
+			/** @brief Third person, first person and the mount's body. */
 			struct PlayerUpdate3D
 			{
 				static void thunk(RE::PlayerCharacter* a_player)
@@ -693,7 +690,6 @@ namespace SceneRenderer::WriterPublish
 			};
 		}
 
-		// ---- the object family of the simulation publication ----
 		namespace Objects
 		{
 			ObjectRecords g_records;
@@ -877,7 +873,6 @@ namespace SceneRenderer::WriterPublish
 				};
 			}
 
-			/** @brief On the controller's thread, after the write. */
 			void PublishTexcoords(const RE::BSShaderProperty* a_property)
 			{
 				if (const auto* material = a_property->material)
@@ -1027,7 +1022,6 @@ namespace SceneRenderer::WriterPublish
 			index.clear();
 			keyedTargets.clear();
 			++indexGeneration;
-			// Under the lock, as Unindex reads them.
 			actorSeq = Actors::g_seq.load(std::memory_order_acquire);
 			objectSeq = Objects::g_records.LastPublish();
 		}
@@ -1107,7 +1101,6 @@ namespace SceneRenderer::WriterPublish
 		Simulation::Lane::SetAfterWriter(&Actors::PublishAfterWriter);
 		Simulation::Publication::SetBeforeCapture(&Actors::PublishPhysicsActors);
 		stl::detour_thunk<Actors::PlayerUpdate3D>(REL::RelocationID(39446, 40522));
-		// Other callers' root updates publish through SWF_HOOK_OBJECT_UPDATE (SubscribeObjectWriters).
 		if (!Actors::ActorBody::func.address() || !Actors::PlayerUpdate3D::func.address())
 			::RenderGraph::Fatal("simulation snapshot", "the actor family's writers could not be detoured");
 		logger::info(

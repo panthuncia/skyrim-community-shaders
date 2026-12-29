@@ -185,7 +185,6 @@ namespace SceneRenderer::WriterPublish
 
 	/** @brief Any thread. */
 	void NoteReader(ActorReader a_reader, ReaderCheck a_check, std::uint64_t a_count = 1);
-	/** @brief Null without a step. */
 	const ActorTable* ReadActors(const Simulation::Publication::Step* a_step);
 
 	/** @brief In a write hook, with a_geometry in the world. The palette from the bones as they are now. False, with a_out empty, when one is missing. */
@@ -209,7 +208,6 @@ namespace SceneRenderer::WriterPublish
 	/** @brief When SceneWriterFramework is elected. */
 	void SubscribeObjectWriters();
 
-	/** @brief Null without a step. */
 	const ObjectTable* ReadObjects(const Simulation::Publication::Step* a_step);
 
 	/** @brief Any thread. Starts a_material's texcoord records with its buffers' values. Release before giving the material's reference back. */

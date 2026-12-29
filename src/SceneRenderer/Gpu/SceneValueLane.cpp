@@ -306,8 +306,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			return !parent || const_cast<RE::NiAVObject&>(a_object).GetRTTI() == billboard.get() || ComposedWorld(parent->world, a_object.local, a_object.world);
 		}
 
-		// ---- The check ----
-
+		/** @brief For Check. */
 		struct Reads
 		{
 			std::uint64_t version = 0;  // of the tree that named them
