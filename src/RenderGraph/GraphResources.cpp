@@ -41,7 +41,6 @@
 #include <mutex>
 #include <shared_mutex>
 #include <stdexcept>
-#include <unordered_map>
 #include <vector>
 
 namespace GraphResources
@@ -322,66 +321,24 @@ namespace GraphResources
 			return s_mutex;
 		}
 
-		/** @brief The live transient twins' names, counted, since two twins may share one across a resize. */
-		struct TransientNames
+		/** @brief Every live twin, in the order they were made. Twins come and go on the render thread; the mutex is for other readers. */
+		struct TwinList
 		{
+			struct Entry
+			{
+				Resource* twin = nullptr;
+				std::uint64_t slot = 0;  // of its texture versions, 0 for none
+				bool texture = false;    // made and whole
+			};
 			std::mutex mutex;
-			std::map<std::string, std::uint32_t, std::less<>> names;
+			std::vector<Entry> twins;
 		};
 
-		TransientNames& Transients()
+		TwinList& Twins()
 		{
 			// Never destroyed: twins are destroyed during static destruction too.
-			static auto* names = new TransientNames;
-			return *names;
-		}
-	}
-
-	void NoteTransientName(const std::string& a_name, bool a_live)
-	{
-		auto& transients = Transients();
-		const std::lock_guard lock(transients.mutex);
-		if (a_live)
-			++transients.names[a_name];
-		else if (const auto found = transients.names.find(a_name); found != transients.names.end() && --found->second == 0)
-			transients.names.erase(found);
-	}
-
-	bool IsTransientName(std::string_view a_name)
-	{
-		auto& transients = Transients();
-		const std::lock_guard lock(transients.mutex);
-		return transients.names.contains(a_name);
-	}
-
-	namespace
-	{
-		/** @brief Twins come and go on the render thread; the mutex covers those made elsewhere. */
-		struct TwinsBySlot
-		{
-			std::mutex mutex;
-			std::unordered_map<std::uint64_t, Resource*> twins;
-		};
-
-		TwinsBySlot& Twins()
-		{
-			// Never destroyed, as Transients.
-			static auto* twins = new TwinsBySlot;
+			static auto* twins = new TwinList;
 			return *twins;
-		}
-
-		/** @brief Every whole texture twin, in the order they were made. */
-		struct LiveTwins
-		{
-			std::mutex mutex;
-			std::vector<const Resource*> textures;
-		};
-
-		LiveTwins& Live()
-		{
-			// Never destroyed, as Transients.
-			static auto* live = new LiveTwins;
-			return *live;
 		}
 
 		[[maybe_unused]] const bool g_twinHolders = ::Snapshot::Holders::Register({ .name = "GraphResources.Twins", .bound = ::Snapshot::Holders::Bound::Process, .side = ::Snapshot::Holders::Side::Any, .count = [] {
@@ -389,91 +346,97 @@ namespace GraphResources
 																					   std::scoped_lock lock(twins.mutex);
 																					   return ::Snapshot::Holders::Count{ .items = twins.twins.size() };
 																				   },
-			.limit = "one per feature texture slot; rebuilt on a resize or settings change",
-			.holds = "a feature's graph twin of its texture (Transient, History or Persistent)" });
+			.limit = "one per feature texture or buffer; rebuilt on a resize or settings change",
+			.holds = "a feature's graph twin of its resource (Transient, History or Persistent)" });
 
-		void NoteSlot(Resource& a_twin, std::uint64_t a_slotID)
+		void NoteTwin(const Resource& a_twin, std::uint64_t a_slot, bool a_texture)
 		{
-			auto& bySlot = Twins();
-			const std::lock_guard lock(bySlot.mutex);
-			bySlot.twins[a_slotID] = &a_twin;
+			auto& list = Twins();
+			const std::lock_guard lock(list.mutex);
+			const auto found = std::ranges::find_if(list.twins, [&](const TwinList::Entry& a_entry) { return a_entry.twin == &a_twin; });
+			if (found == list.twins.end())
+				return;
+			found->slot = a_slot;
+			found->texture = a_texture;
 		}
+	}
 
-		void ForgetSlot(const Resource& a_twin, std::uint64_t a_slotID)
+	Resource::Resource(std::string a_name, Options a_options) :
+		name(std::move(a_name)), options(std::move(a_options))
+	{
+		auto& list = Twins();
+		const std::lock_guard lock(list.mutex);
+		list.twins.push_back({ this });
+	}
+
+	Resource::~Resource()
+	{
 		{
-			auto& bySlot = Twins();
-			const std::lock_guard lock(bySlot.mutex);
-			if (const auto found = bySlot.twins.find(a_slotID); found != bySlot.twins.end() && found->second == &a_twin)
-				bySlot.twins.erase(found);
+			auto& list = Twins();
+			const std::lock_guard lock(list.mutex);
+			std::erase_if(list.twins, [&](const TwinList::Entry& a_entry) { return a_entry.twin == this; });
 		}
+		Reset();
+	}
+
+	std::set<std::string, std::less<>> TransientNames()
+	{
+		auto& list = Twins();
+		const std::lock_guard lock(list.mutex);
+		std::set<std::string, std::less<>> names;
+		for (const auto& entry : list.twins)
+			if (entry.twin->Aliasable() || entry.twin->FramePlaceable())
+				names.insert(entry.twin->Name());
+		return names;
 	}
 
 	Resource* FindBySlot(std::uint64_t a_slotID)
 	{
-		auto& bySlot = Twins();
-		const std::lock_guard lock(bySlot.mutex);
-		const auto found = bySlot.twins.find(a_slotID);
-		return found != bySlot.twins.end() ? found->second : nullptr;
-	}
-
-	void Resource::AdoptSlot(std::shared_ptr<org::VersionedTexture> a_join)
-	{
-		JoinSlot(std::move(a_join));
-		// An import of the export returns the slot, which passes follow across versions.
-		if (slot && graph)
-			RenderGraph::ImageRegistry::SetSlot(graph.get(), slot);
-		if (graph) {
-			auto& live = Live();
-			const std::lock_guard lock(live.mutex);
-			live.textures.push_back(this);
-		}
-	}
-
-	void Resource::ForgetTexture() const
-	{
-		auto& live = Live();
-		const std::lock_guard lock(live.mutex);
-		std::erase(live.textures, this);
+		auto& list = Twins();
+		const std::lock_guard lock(list.mutex);
+		const auto found = std::ranges::find(list.twins, a_slotID, &TwinList::Entry::slot);
+		return found != list.twins.end() ? found->twin : nullptr;
 	}
 
 	std::map<std::string, const Resource*> LiveTextures()
 	{
-		auto& live = Live();
-		const std::lock_guard lock(live.mutex);
+		auto& list = Twins();
+		const std::lock_guard lock(list.mutex);
 		std::map<std::string, const Resource*> byName;
-		for (const auto* twin : live.textures)
-			byName[twin->Name()] = twin;
+		for (const auto& entry : list.twins)
+			if (entry.texture)
+				byName[entry.twin->Name()] = entry.twin;
 		return byName;
 	}
 
-	void Resource::JoinSlot(std::shared_ptr<org::VersionedTexture> a_join)
+	void Resource::AdoptSlot(std::shared_ptr<org::VersionedTexture> a_join)
 	{
-		if (slot)
-			ForgetSlot(*this, slot->SlotID());
-		slot.reset();
-		auto image = std::dynamic_pointer_cast<org::GloballyIndexedResource>(graph);
-		if (!options.versioned || Aliasable() || !image)
+		if (!graph)
 			return;
-		const auto fail = [&](std::string_view a_why) {
-			RenderGraph::Fatal("graph resources", fmt::format("{} could not {} its slot: {}", name, a_join ? "join" : "make", a_why));
-		};
-		try {
-			if (!a_join) {
-				slot = org::VersionedTexture::CreateImage(std::move(image));
-				NoteSlot(*this, slot->SlotID());
-				return;
+		auto image = std::dynamic_pointer_cast<org::GloballyIndexedResource>(graph);
+		if (options.versioned && !Aliasable() && image) {
+			const auto fail = [&](std::string_view a_why) {
+				RenderGraph::Fatal("graph resources", fmt::format("{} could not {} its slot: {}", name, a_join ? "join" : "make", a_why));
+			};
+			try {
+				if (a_join) {
+					// A new slice count needs graphs built for it, which only a revision switches in. A join publishes at once.
+					const auto previous = a_join->CurrentResource();
+					if (!previous || previous->GetArraySize() != image->GetArraySize())
+						fail(fmt::format("{} slices, not the slot's {}", image->GetArraySize(), previous ? previous->GetArraySize() : 0u));
+					const RenderGraph::Frame::Boundary::Caller caller("twin");
+					a_join->PublishImage(std::move(image));
+					slot = std::move(a_join);
+				} else {
+					slot = org::VersionedTexture::CreateImage(std::move(image));
+				}
+			} catch (const std::exception& e) {
+				fail(e.what());
 			}
-			// A new slice count needs graphs built for it, which only a revision switches in. A join publishes at once.
-			const auto previous = a_join->CurrentResource();
-			if (!previous || previous->GetArraySize() != image->GetArraySize())
-				fail(fmt::format("{} slices, not the slot's {}", image->GetArraySize(), previous ? previous->GetArraySize() : 0u));
-			const RenderGraph::Frame::Boundary::Caller caller("twin");
-			a_join->PublishImage(std::move(image));
-			slot = std::move(a_join);
-			NoteSlot(*this, slot->SlotID());
-		} catch (const std::exception& e) {
-			fail(e.what());
+			// An import of the export returns the slot, which passes follow across versions.
+			RenderGraph::ImageRegistry::SetSlot(graph.get(), slot);
 		}
+		NoteTwin(*this, slot ? slot->SlotID() : 0, true);
 	}
 
 	void Resource::Register(org::RenderGraph& a_graph) const
@@ -532,7 +495,7 @@ namespace GraphResources
 	{
 		ReleaseTexture();
 		if (slot)
-			ForgetSlot(*this, slot->SlotID());
+			NoteTwin(*this, 0, true);
 		slot.reset();
 		bufferSlot.reset();
 	}

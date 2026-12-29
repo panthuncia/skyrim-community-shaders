@@ -123,7 +123,7 @@ namespace RenderGraph::Frame::Recipes
 			inputs.requiresLocalWriter = [](std::uint32_t a_stage) { return Table::kStageTable[a_stage].owner == Owner::Cs; };
 			// The fragment sources' stages declare resources that later stages write.
 			inputs.allowsLaterWriter = [](std::uint32_t a_stage) { return Table::kStageTable[a_stage].owner == Owner::Fragment; };
-			inputs.transient = [](std::string_view a_name) { return GraphResources::IsTransientName(a_name); };
+			inputs.transient = [names = GraphResources::TransientNames()](std::string_view a_name) { return names.contains(a_name); };
 			inputs.lifetimeCheck = Switches::On("ORG_LIFETIME_CHECK");
 			inputs.frameTransient = [](std::string_view a_name) -> std::optional<org::ReadOrderTransient> {
 				const auto transient = Transients::FrameTransientOf(a_name);

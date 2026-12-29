@@ -3,9 +3,11 @@
 #include <array>
 #include <cstdint>
 #include <d3d11.h>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <source_location>
 #include <span>
 #include <string>
@@ -97,10 +99,8 @@ namespace GraphResources
 		bool remadeOnResize = false;
 	};
 
-	/** @brief Any thread. Whether a live aliasable twin has this graph resource name. */
-	bool IsTransientName(std::string_view a_name);
-
-	void NoteTransientName(const std::string& a_name, bool a_live);
+	/** @brief The graph resource names of the live twins whose memory others share within a frame. Any thread. */
+	std::set<std::string, std::less<>> TransientNames();
 
 	/** @brief One subresource's bytes for an upload: rows of texels, or of 4x4 blocks. */
 	struct SubresourceData
@@ -207,19 +207,8 @@ namespace GraphResources
 		void AdoptPrepared(const org::services::TextureVersionRequest& a_request);
 
 	protected:
-		Resource(std::string a_name, Options a_options) :
-			name(std::move(a_name)), options(a_options)
-		{
-			if (Aliasable() || FramePlaceable())
-				NoteTransientName(name, true);
-		}
-		virtual ~Resource()
-		{
-			ForgetTexture();
-			Reset();
-			if (Aliasable() || FramePlaceable())
-				NoteTransientName(name, false);
-		}
+		Resource(std::string a_name, Options a_options);
+		virtual ~Resource();
 
 		/** @brief The D3D11 shape at a_extent. False for a buffer, or when it changes the shape class. Needs the register lock. */
 		virtual bool ShapeAt(const Extent& a_extent, RenderGraph::TextureShape& a_out) const;
@@ -232,9 +221,6 @@ namespace GraphResources
 		/** @brief Makes a texture twin's graph resource and export. Refuses a shape the graph cannot make. */
 		void MakeTexture(const RenderGraph::TextureShape& a_shape);
 
-		/** @brief Drops the twin from LiveTextures, which a texture enters in AdoptSlot, once it is whole. */
-		void ForgetTexture() const;
-
 		void NameViews() const;
 
 		/** @brief Takes an exported version's D3D11 side. An empty one lets go of it. */
@@ -243,11 +229,9 @@ namespace GraphResources
 		/** @brief Lets go of the graph resource, after its last use when D3D11 had it. */
 		void ReleaseTexture();
 
-		/** @brief Sets up a versioned texture's slot, or joins a_join's as its next version. Fatal when the shape class or slice count differs. */
+		/** @brief Sets up a versioned texture's slot, or joins a_join's as its next version, and lists the texture (LiveTextures, FindBySlot).
+		*  Fatal when the shape class or slice count differs. */
 		void AdoptSlot(std::shared_ptr<org::VersionedTexture> a_join);
-
-		/** @brief AdoptSlot without telling ImageRegistry. */
-		void JoinSlot(std::shared_ptr<org::VersionedTexture> a_join);
 
 		std::string name;
 		Options options;
