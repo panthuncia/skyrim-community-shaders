@@ -36,14 +36,20 @@ namespace PostChain
 		using ExternalTwins = std::array<std::shared_ptr<GraphResources::Texture3D>, kExternalSlots>;
 		using ExternalVersions = std::array<std::uint64_t, kExternalSlots>;
 
-		/** @brief The active external LUTs' resource versions in shader slot order: display slots, then finishing slots. 0 is an empty slot. */
+		/** @brief Calls a_use(slot, LUT) for each active external LUT in shader slot order: display slots, then finishing slots. */
+		void ForEachActiveLut(const ColorGrading& a_grading, const auto& a_use)
+		{
+			for (std::size_t i = 0; i < a_grading.activeDisplayLuts.size(); ++i)
+				a_use(i, a_grading.activeDisplayLuts[i]);
+			for (std::size_t i = 0; i < a_grading.activeFinishingLuts.size(); ++i)
+				a_use(ColorGrading::kMaxExternalLuts + i, a_grading.activeFinishingLuts[i]);
+		}
+
+		/** @brief The active external LUTs' resource versions by slot. 0 is an empty slot. */
 		ExternalVersions ActiveExternalVersions(const ColorGrading& a_grading)
 		{
 			ExternalVersions versions{};
-			for (std::size_t i = 0; i < a_grading.activeDisplayLuts.size() && i < ColorGrading::kMaxExternalLuts; ++i)
-				versions[i] = a_grading.activeDisplayLuts[i].resourceVersion;
-			for (std::size_t i = 0; i < a_grading.activeFinishingLuts.size() && i < ColorGrading::kMaxExternalLuts; ++i)
-				versions[ColorGrading::kMaxExternalLuts + i] = a_grading.activeFinishingLuts[i].resourceVersion;
+			ForEachActiveLut(a_grading, [&](std::size_t a_slot, const auto& a_lut) { versions[a_slot] = a_lut.resourceVersion; });
 			return versions;
 		}
 
@@ -269,33 +275,21 @@ namespace PostChain
 			}
 
 		private:
-			/**
-			* @brief The active external LUTs as graph textures, one per resource version, in shader slot order. One without a CPU copy
-			* (ColorGrading::LutVolume) stays an empty slot, and the run then draws without external LUTs.
-			*/
+			/** @brief Makes the active external LUTs graph textures, one per resource version. */
 			void UpdateExternalLuts(ColorGrading& a_grading)
 			{
 				a_grading.ResolveActiveExternalLuts();
-				const ExternalVersions versions = ActiveExternalVersions(a_grading);
-				std::array<std::shared_ptr<const ColorGrading::LutVolume>, kExternalSlots> volumes{};
-				for (std::size_t i = 0; i < a_grading.activeDisplayLuts.size() && i < ColorGrading::kMaxExternalLuts; ++i)
-					volumes[i] = a_grading.activeDisplayLuts[i].volume;
-				for (std::size_t i = 0; i < a_grading.activeFinishingLuts.size() && i < ColorGrading::kMaxExternalLuts; ++i)
-					volumes[ColorGrading::kMaxExternalLuts + i] = a_grading.activeFinishingLuts[i].volume;
+				bound = {};
+				boundVersions = ActiveExternalVersions(a_grading);
 				std::unordered_map<std::uint64_t, std::shared_ptr<GraphResources::Texture3D>> kept;
-				for (std::size_t i = 0; i < kExternalSlots; ++i) {
-					bound[i] = nullptr;
-					boundVersions[i] = 0;
-					if (!volumes[i] || !versions[i])
-						continue;
-					auto& twin = kept[versions[i]];
+				ForEachActiveLut(a_grading, [&](std::size_t a_slot, const auto& a_lut) {
+					auto& twin = kept[a_lut.resourceVersion];
 					if (!twin) {
-						const auto found = externalLuts.find(versions[i]);
-						twin = found != externalLuts.end() ? found->second : MakeExternalLut(*volumes[i], versions[i]);
+						const auto found = externalLuts.find(a_lut.resourceVersion);
+						twin = found != externalLuts.end() ? found->second : MakeExternalLut(*a_lut.volume, a_lut.resourceVersion);
 					}
-					bound[i] = twin;
-					boundVersions[i] = versions[i];
-				}
+					bound[a_slot] = twin;
+				});
 				// A build's run holds the textures it binds, so the effect keeps only the active ones.
 				externalLuts = std::move(kept);
 			}

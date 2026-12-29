@@ -234,7 +234,7 @@ namespace PostChain
 		virtual bool Published(std::string_view a_name) const = 0;
 
 		/** @brief In Effect::Programs: this effect's build publishes a_name, so a later effect's Published sees it. Nothing in a build. */
-		virtual void Publishes(std::string_view a_name) { (void)a_name; }
+		virtual void Publishes([[maybe_unused]] std::string_view a_name) {}
 
 		/**
 		* @brief A program, with the common and stage defines added. In a plan it is only listed and the result is null. In a build, one that
@@ -496,22 +496,15 @@ namespace PostChain
 		virtual ~Effect() = default;
 
 		/** @brief Render thread, once, with the settings bound. Adds what Key reads to a_dependencies and declares the effect's kept textures. */
-		virtual void Declare(PostProcessFeature& a_feature, RenderGraph::Frame::Dependencies& a_dependencies)
-		{
-			(void)a_feature;
-			(void)a_dependencies;
-		}
+		virtual void Declare([[maybe_unused]] PostProcessFeature& a_feature, [[maybe_unused]] RenderGraph::Frame::Dependencies& a_dependencies) {}
 
 		/**
 		* @brief Render thread, when a revision starts. Appends what the passes depend on among a_values to a_key. a_feature is for its
 		* settings' variables, never their live values.
 		*/
-		virtual void Key(const RenderGraph::Frame::Inputs& a_values, const PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_key)
-		{
-			(void)a_values;
-			(void)a_feature;
-			(void)a_key;
-		}
+		virtual void Key([[maybe_unused]] const RenderGraph::Frame::Inputs& a_values, [[maybe_unused]] const PostProcessFeature& a_feature,
+			[[maybe_unused]] std::vector<std::uint64_t>& a_key)
+		{}
 
 		/**
 		* @brief Render thread, each frame the effect is in the chain. Appends to a_observed what the passes depend on that is no variable yet
@@ -519,23 +512,14 @@ namespace PostChain
 		* so passes and programs are chosen from the words.
 		* @return Null, else why its inputs cannot be read, which is fatal.
 		*/
-		virtual const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed)
-		{
-			(void)a_feature;
-			(void)a_observed;
-			return nullptr;
-		}
+		virtual const char* Update([[maybe_unused]] PostProcessFeature& a_feature, [[maybe_unused]] std::vector<std::uint64_t>& a_observed) { return nullptr; }
 
 		/**
 		* @brief Render thread, when a revision starts, before BuildRun for the same words. Lists every program BuildRun will ask for, through
 		* the same calls, and with Publishes every name it will publish. The programs lane builds them before the revision starts. Read only
 		* a_inputs and a_programs.
 		*/
-		virtual void Programs(ProgramSource& a_programs, const EffectInputs& a_inputs)
-		{
-			(void)a_programs;
-			(void)a_inputs;
-		}
+		virtual void Programs([[maybe_unused]] ProgramSource& a_programs, [[maybe_unused]] const EffectInputs& a_inputs) {}
 
 		/**
 		* @brief Render thread, when a revision builds the chain.

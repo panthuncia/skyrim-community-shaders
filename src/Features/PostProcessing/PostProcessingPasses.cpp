@@ -386,7 +386,6 @@ namespace PostChain
 			return display;
 		return FrameAnchors::EngineTexture(main);
 	}
-
 }
 
 namespace
