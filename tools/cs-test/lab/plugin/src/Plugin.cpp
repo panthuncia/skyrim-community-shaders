@@ -219,33 +219,42 @@ namespace
 		return g_findWindowW(a_class, a_title);
 	}
 
+	// Writes the folder into a caller's buffer of MAX_PATH characters. False when it does not fit.
+	bool Give(const std::wstring& a_folder, bool a_create, LPWSTR a_path, const char* a_api, void* a_caller)
+	{
+		if (a_folder.size() >= MAX_PATH)
+			return false;
+		if (a_create)
+			SHCreateDirectoryExW(nullptr, a_folder.c_str(), nullptr);
+		wcscpy_s(a_path, MAX_PATH, a_folder.c_str());
+		Answered(a_api, a_folder, a_caller);
+		return true;
+	}
+
+	bool Give(const std::wstring& a_folder, bool a_create, LPSTR a_path, const char* a_api, void* a_caller)
+	{
+		const auto text = Narrow(a_folder, CP_ACP);
+		if (text.size() >= MAX_PATH)
+			return false;
+		if (a_create)
+			SHCreateDirectoryExW(nullptr, a_folder.c_str(), nullptr);
+		std::memcpy(a_path, text.c_str(), text.size() + 1);
+		Answered(a_api, a_folder, a_caller);
+		return true;
+	}
+
 	HRESULT WINAPI SHGetFolderPathWHook(HWND a_owner, int a_csidl, HANDLE a_token, DWORD a_flags, LPWSTR a_path)
 	{
-		const auto* folder = HomeFolderFor(a_csidl);
-		if (!folder)
-			return g_getFolderPathW(a_owner, a_csidl, a_token, a_flags, a_path);
-		if (folder->size() >= MAX_PATH)
-			return E_FAIL;
-		if (a_csidl & CSIDL_FLAG_CREATE)
-			SHCreateDirectoryExW(nullptr, folder->c_str(), nullptr);
-		wcscpy_s(a_path, MAX_PATH, folder->c_str());
-		Answered("SHGetFolderPathW", *folder, _ReturnAddress());
-		return S_OK;
+		if (const auto* folder = HomeFolderFor(a_csidl))
+			return Give(*folder, a_csidl & CSIDL_FLAG_CREATE, a_path, "SHGetFolderPathW", _ReturnAddress()) ? S_OK : E_FAIL;
+		return g_getFolderPathW(a_owner, a_csidl, a_token, a_flags, a_path);
 	}
 
 	HRESULT WINAPI SHGetFolderPathAHook(HWND a_owner, int a_csidl, HANDLE a_token, DWORD a_flags, LPSTR a_path)
 	{
-		const auto* folder = HomeFolderFor(a_csidl);
-		if (!folder)
-			return g_getFolderPathA(a_owner, a_csidl, a_token, a_flags, a_path);
-		const auto text = Narrow(*folder, CP_ACP);
-		if (text.size() >= MAX_PATH)
-			return E_FAIL;
-		if (a_csidl & CSIDL_FLAG_CREATE)
-			SHCreateDirectoryExW(nullptr, folder->c_str(), nullptr);
-		std::memcpy(a_path, text.c_str(), text.size() + 1);
-		Answered("SHGetFolderPathA", *folder, _ReturnAddress());
-		return S_OK;
+		if (const auto* folder = HomeFolderFor(a_csidl))
+			return Give(*folder, a_csidl & CSIDL_FLAG_CREATE, a_path, "SHGetFolderPathA", _ReturnAddress()) ? S_OK : E_FAIL;
+		return g_getFolderPathA(a_owner, a_csidl, a_token, a_flags, a_path);
 	}
 
 	HRESULT WINAPI SHGetKnownFolderPathHook(REFKNOWNFOLDERID a_id, DWORD a_flags, HANDLE a_token, PWSTR* a_path)
@@ -271,31 +280,16 @@ namespace
 
 	BOOL WINAPI SHGetSpecialFolderPathWHook(HWND a_owner, LPWSTR a_path, int a_csidl, BOOL a_create)
 	{
-		const auto* folder = HomeFolderFor(a_csidl);
-		if (!folder)
-			return g_getSpecialFolderPathW(a_owner, a_path, a_csidl, a_create);
-		if (folder->size() >= MAX_PATH)
-			return FALSE;
-		if (a_create)
-			SHCreateDirectoryExW(nullptr, folder->c_str(), nullptr);
-		wcscpy_s(a_path, MAX_PATH, folder->c_str());
-		Answered("SHGetSpecialFolderPathW", *folder, _ReturnAddress());
-		return TRUE;
+		if (const auto* folder = HomeFolderFor(a_csidl))
+			return Give(*folder, a_create, a_path, "SHGetSpecialFolderPathW", _ReturnAddress());
+		return g_getSpecialFolderPathW(a_owner, a_path, a_csidl, a_create);
 	}
 
 	BOOL WINAPI SHGetSpecialFolderPathAHook(HWND a_owner, LPSTR a_path, int a_csidl, BOOL a_create)
 	{
-		const auto* folder = HomeFolderFor(a_csidl);
-		if (!folder)
-			return g_getSpecialFolderPathA(a_owner, a_path, a_csidl, a_create);
-		const auto text = Narrow(*folder, CP_ACP);
-		if (text.size() >= MAX_PATH)
-			return FALSE;
-		if (a_create)
-			SHCreateDirectoryExW(nullptr, folder->c_str(), nullptr);
-		std::memcpy(a_path, text.c_str(), text.size() + 1);
-		Answered("SHGetSpecialFolderPathA", *folder, _ReturnAddress());
-		return TRUE;
+		if (const auto* folder = HomeFolderFor(a_csidl))
+			return Give(*folder, a_create, a_path, "SHGetSpecialFolderPathA", _ReturnAddress());
+		return g_getSpecialFolderPathA(a_owner, a_path, a_csidl, a_create);
 	}
 
 	EXECUTION_STATE WINAPI SetThreadExecutionStateHook(EXECUTION_STATE a_state)
@@ -321,17 +315,7 @@ namespace
 		return function;
 	}
 
-	template <class T>
-	void Attach(T& a_real, T a_hook, const wchar_t* a_module, const char* a_name)
-	{
-		a_real = Resolve<T>(a_module, a_name);
-		const LONG error = DetourAttach(reinterpret_cast<PVOID*>(&a_real), reinterpret_cast<PVOID>(a_hook));
-		if (error != NO_ERROR)
-			Fatal(std::string("DetourAttach(") + a_name + ") failed: " + std::to_string(error));
-		g_hooked.emplace_back(a_name);
-	}
-
-	// CursorWatch's detours. A null module means a_real already holds the function.
+	// Attaches a_hook. A null module means a_real already holds the function.
 	void AttachAny(void** a_real, void* a_hook, const wchar_t* a_module, const char* a_name)
 	{
 		if (a_module)
@@ -340,6 +324,12 @@ namespace
 		if (error != NO_ERROR)
 			Fatal(std::string("DetourAttach(") + a_name + ") failed: " + std::to_string(error));
 		g_hooked.emplace_back(a_name);
+	}
+
+	template <class T>
+	void Attach(T& a_real, T a_hook, const wchar_t* a_module, const char* a_name)
+	{
+		AttachAny(reinterpret_cast<void**>(&a_real), reinterpret_cast<void*>(a_hook), a_module, a_name);
 	}
 
 	std::wstring Environment(const wchar_t* a_name)
