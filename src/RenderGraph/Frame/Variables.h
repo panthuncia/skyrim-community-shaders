@@ -4,11 +4,14 @@
 #include "RenderGraph/Frame/PresentationConfig.h"
 #include "Utils/Setting.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <format>
 #include <functional>
+#include <iterator>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -253,20 +256,8 @@ namespace RenderGraph::Frame::Vars
 	/** @brief The display size over the render size for Upscaling's qualityMode setting. */
 	constexpr float UpscaleRatio(std::uint32_t a_qualityMode)
 	{
-		switch (a_qualityMode) {
-		case 0:
-			return 1.0f;  // native
-		case 1:
-			return 1.5f;  // quality
-		case 2:
-			return 1.7f;  // balanced
-		case 3:
-			return 2.0f;  // performance
-		case 4:
-			return 3.0f;  // ultra performance
-		default:
-			return 1.5f;
-		}
+		constexpr float kRatios[] = { 1.0f, 1.5f, 1.7f, 2.0f, 3.0f };  // native, quality, balanced, performance, ultra performance
+		return a_qualityMode < std::size(kRatios) ? kRatios[a_qualityMode] : 1.5f;
 	}
 
 	/** @brief Rounded down. */
@@ -324,127 +315,62 @@ namespace RenderGraph::Frame::Vars
 
 	/** @brief Logs the "[ORG] variables:" line, events per variable, and resets the window. */
 	void LogStats();
-}
 
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::Extent2D> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::Extent2D& a_value, std::format_context& a_context) const
+	/** @brief The values' text in the log. */
+	inline std::string Describe(const Extent2D& a_value) { return std::format("{}x{}", a_value.width, a_value.height); }
+	inline std::string Describe(const Extent3D& a_value) { return std::format("{}x{}x{}", a_value.width, a_value.height, a_value.depth); }
+	inline std::string Describe(const CubemapShape& a_value) { return std::format("{}", a_value.size); }
+	inline std::string Describe(const SurfaceFormat& a_value) { return std::format("format {}{}", a_value.format, a_value.hdr10 ? " HDR10" : ""); }
+
+	inline std::string Describe(const Upscaler& a_value)
 	{
-		return std::format_to(a_context.out(), "{}x{}", a_value.width, a_value.height);
+		constexpr const char* kNames[] = { "None", "TAA", "FSR", "DLSS", "XeSS" };
+		const auto index = static_cast<std::uint32_t>(a_value);
+		return index < std::size(kNames) ? kNames[index] : "unknown";
 	}
-};
 
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::Extent3D> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::Extent3D& a_value, std::format_context& a_context) const
+	inline std::string Describe(const ShadowMapShape& a_value)
 	{
-		return std::format_to(a_context.out(), "{}x{}x{}", a_value.width, a_value.height, a_value.depth);
+		return std::format("{} format {} slices {}", Describe(a_value.size), a_value.format, a_value.slices);
 	}
-};
 
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::Upscaler> : std::formatter<std::string_view>
-{
-	auto format(RenderGraph::Frame::Vars::Upscaler a_value, std::format_context& a_context) const
+	inline std::string Describe(const UpscalerOptions& a_value)
 	{
-		using enum RenderGraph::Frame::Vars::Upscaler;
-		std::string_view name = "unknown";
-		switch (a_value) {
-		case None:
-			name = "None";
-			break;
-		case TAA:
-			name = "TAA";
-			break;
-		case FSR:
-			name = "FSR";
-			break;
-		case DLSS:
-			name = "DLSS";
-			break;
-		case XeSS:
-			name = "XeSS";
-			break;
-		}
-		return std::format_to(a_context.out(), "{}", name);
+		return std::format("{} quality {} output {}{}", Describe(a_value.method), a_value.qualityMode, Describe(a_value.output), a_value.hdr ? " HDR" : "");
 	}
-};
 
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::ShadowMapShape> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::ShadowMapShape& a_value, std::format_context& a_context) const
+	inline std::string Describe(const HeightMapIdentity& a_value)
 	{
-		return std::format_to(a_context.out(), "{} format {} slices {}", a_value.size, a_value.format, a_value.slices);
+		return a_value.id ? std::format("#{} {}", a_value.id, Describe(a_value.size)) : "none";
 	}
-};
 
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::CubemapShape> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::CubemapShape& a_value, std::format_context& a_context) const
+	inline std::string Describe(const ImageSpaceShape& a_value)
 	{
-		return std::format_to(a_context.out(), "{}", a_value.size);
-	}
-};
-
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::ImageSpaceShape> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::ImageSpaceShape& a_value, std::format_context& a_context) const
-	{
-		return std::format_to(a_context.out(), "luminance {} SAO {} displacement {} flow copies {} flow map {:#x} effects {} states {}{}{}", a_value.luminanceLevels,
+		return std::format("luminance {} SAO {} displacement {} flow copies {} flow map {:#x} effects {} states {}{}{}", a_value.luminanceLevels,
 			a_value.saoLevels, a_value.displacementSize, a_value.flowCopySize, a_value.flowMap, a_value.effects, a_value.states,
 			a_value.taaWater ? " TAA water" : "", a_value.sao ? " SAO on" : "");
 	}
-};
 
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::UpscalerOptions> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::UpscalerOptions& a_value, std::format_context& a_context) const
+	inline std::string Describe(const ::RenderGraph::Engine::Targets::ShapeTable& a_value)
 	{
-		return std::format_to(a_context.out(), "{} quality {} output {}{}", a_value.method, a_value.qualityMode, a_value.output, a_value.hdr ? " HDR" : "");
-	}
-};
-
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::SurfaceFormat> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::SurfaceFormat& a_value, std::format_context& a_context) const
-	{
-		return std::format_to(a_context.out(), "format {}{}", a_value.format, a_value.hdr10 ? " HDR10" : "");
-	}
-};
-
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::HeightMapIdentity> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::HeightMapIdentity& a_value, std::format_context& a_context) const
-	{
-		if (!a_value.id)
-			return std::format_to(a_context.out(), "none");
-		return std::format_to(a_context.out(), "#{} {}", a_value.id, a_value.size);
-	}
-};
-
-template <>
-struct std::formatter<RenderGraph::Engine::Targets::ShapeTable> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Engine::Targets::ShapeTable& a_value, std::format_context& a_context) const
-	{
-		std::uint32_t known = 0;
-		for (const auto& shape : a_value.colours)
-			known += shape.width ? 1u : 0u;
-		for (const auto& shape : a_value.depths)
-			known += shape.width ? 1u : 0u;
-		for (const auto& shape : a_value.cubes)
-			known += shape.width ? 1u : 0u;
-		for (const auto& shape : a_value.volumes)
-			known += shape.width ? 1u : 0u;
+		const auto known = [](const auto& a_shapes) { return std::ranges::count_if(a_shapes, [](const auto& a_shape) { return a_shape.width != 0; }); };
 		const auto& main = a_value.colours[1];  // RE::RENDER_TARGET::kMAIN
-		return std::format_to(a_context.out(), "{} targets, kMAIN {}x{}", known, main.width, main.height);
+		return std::format("{} targets, kMAIN {}x{}", known(a_value.colours) + known(a_value.depths) + known(a_value.cubes) + known(a_value.volumes), main.width,
+			main.height);
+	}
+
+	/** @brief The types that std::format writes with Describe. */
+	template <class T>
+	concept Described = std::is_same_v<T, Extent2D> || std::is_same_v<T, Extent3D> || std::is_same_v<T, CubemapShape> || std::is_same_v<T, SurfaceFormat> ||
+	                    std::is_same_v<T, Upscaler> || std::is_same_v<T, ShadowMapShape> || std::is_same_v<T, UpscalerOptions> ||
+	                    std::is_same_v<T, HeightMapIdentity> || std::is_same_v<T, ImageSpaceShape> || std::is_same_v<T, ::RenderGraph::Engine::Targets::ShapeTable>;
+}
+
+template <RenderGraph::Frame::Vars::Described T>
+struct std::formatter<T, char> : std::formatter<std::string_view, char>
+{
+	auto format(const T& a_value, std::format_context& a_context) const
+	{
+		return std::formatter<std::string_view, char>::format(RenderGraph::Frame::Vars::Describe(a_value), a_context);
 	}
 };
