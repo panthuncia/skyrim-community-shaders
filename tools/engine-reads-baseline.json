@@ -71,7 +71,7 @@
   "src/Snapshot/Retire.cpp": 1,
   "src/Snapshot/SideEffects.cpp": 14,
   "src/Snapshot/StealthLights.cpp": 2,
-  "src/StallProbe.cpp": 6,
+  "src/StallProbe.cpp": 5,
   "src/Testing/ForeignDepth.cpp": 2,
   "src/Testing/ForeignScene.cpp": 5,
   "src/Testing/IedProbe.cpp": 6,
