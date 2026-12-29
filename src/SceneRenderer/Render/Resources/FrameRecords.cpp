@@ -1,4 +1,4 @@
-// Writers for the frame record, the frame-wide rows and the frame buffers' copies. Render thread.
+// Render thread.
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
 #include "EnginePorts/DrawCensus/DrawCensus.h"
 #include "RenderGraph/BufferRefs.h"
@@ -20,7 +20,7 @@ namespace SceneRenderer::Draws
 {
 	namespace
 	{
-		// The frame's point light table at PS b3 without Light Limit Fix. The light count, then a row per light.
+		// The frame's point lights at PS b3 without Light Limit Fix.
 		struct GpuPointLight
 		{
 			float positionRadius[4];
@@ -37,8 +37,7 @@ namespace SceneRenderer::Draws
 		constexpr std::uint32_t kPointLightShadowChannel = 0xFFu;
 		constexpr std::uint32_t kPointLightAffectsLand = 0x100u;
 
-		/** @brief Render thread. Builds this commit's point light table with the selectable shadow lights first.
-		 * The shader counts a draw's first ShadowCount lights as shadow lights, so no plain row may come before a shadow row. */
+		/** @brief Render thread. The selectable shadow lights first: the shader counts a draw's first ShadowCount lights as shadow lights. */
 		const GpuPointLightTable& SamplePointLightTable()
 		{
 			static GpuPointLightTable table{};
@@ -70,7 +69,7 @@ namespace SceneRenderer::Draws
 		a_record.textures[kShadingBufferRegister] = a_values.shading;
 		Extensions::FrameBindingValues bindings;
 		Extensions::FrameBindingValuesOf(a_adopted, a_scene, a_frame, bindings, true);
-		// Among them are the fade root states and rows every draw's alpha reads.
+		// With the fade root states and rows that every draw's alpha reads.
 		Extensions::WriteFrameBindings(bindings, a_record.textures);
 	}
 
@@ -142,29 +141,27 @@ namespace SceneRenderer::Draws
 
 	void LatchFrameRows(LatchedUploads& a_latched, const std::shared_ptr<org::Buffer>& a_target, std::uint32_t a_viewBits)
 	{
-		// Latched every commit, since latching only on change would change the frame's shape.
+		// Every commit, since latching only on change would change the frame's shape.
 		const auto& frameCapture = Scene::FrameView::Get().GetFrameCapture();
 		a_latched(a_target, frameCapture.lighting.data(), sizeof(frameCapture.lighting), std::uint64_t(kFrameSlotLighting) * kFrameSlotBytes);
-		// The draws fade specular and envmap by distance.
 		const LodFadeFrame lodFadeFrame = SampleLodFadeFrame();
 		a_latched(a_target, &lodFadeFrame, sizeof(lodFadeFrame), std::uint64_t(kFrameSlotLighting) * kFrameSlotBytes + sizeof(FrameLighting));
-		// The view's bits: a reflection face's draws are reflection draws (the shaders' InReflection).
+		// A reflection face's draws are reflection draws (the shaders' InReflection).
 		const std::uint32_t viewBits[4]{ a_viewBits, 0, 0, 0 };
 		a_latched(a_target, viewBits, sizeof(viewBits), kViewBitsPixelFrameOffset);
 		const DecalFadeFrame decalFade = SampleDecalFadeFrame();
 		a_latched(a_target, &decalFade, sizeof(decalFade), kDecalFadePixelFrameOffset);
-		// The frame's fog goes to VS b13. The technique rows keep theirs.
+		// The technique rows keep their fog.
 		a_latched(a_target, frameCapture.fog.data(), sizeof(FrameFog), FrameSlotOffset(false, kFrameFogRegister));
 		const ExtrasFrame extrasFrame = SampleExtrasFrame();
 		a_latched(a_target, &extrasFrame, kExtrasFrameVertexBytes, FrameSlotOffset(false, kFrameFogRegister) + sizeof(FrameFog));
 		a_latched(a_target, extrasFrame.projectedGlobals, sizeof(extrasFrame.projectedGlobals), kExtrasPixelFrameOffset);
-		// Frame constant rows in ascending order, as FrameRowWrites lays them out.
+		// In ascending order, as FrameRowWrites lays them out.
 		for (const auto& row : Extensions::RegisteredFrameConstantRows()) {
 			float value[4]{};
 			row.sample(value);
 			a_latched(a_target, value, sizeof(value), FrameConstantRowOffset(row.row));
 		}
-		// Without Light Limit Fix, the Lighting draws pick their point lights from this table.
 		if (Extensions::PointLightsActive()) {
 			const auto& table = SamplePointLightTable();
 			a_latched(a_target, &table, sizeof(table), kSharedLightBlockOffset);
@@ -196,7 +193,6 @@ namespace SceneRenderer::Draws
 
 	std::span<const std::byte> SharedDataBlock()
 	{
-		// The struct CS uploaded last.
 		const auto* state = globals::state;
 		return state ? std::as_bytes(std::span(&state->lastSharedData, 1)) : std::span<const std::byte>();
 	}
@@ -217,7 +213,7 @@ namespace SceneRenderer::Draws
 			}
 			return FrameNullIndex(a_register);  // GpuTextures keeps the null descriptors
 		}
-		// A superseded import holds its old storage and that storage's chunk for as long as it is held here.
+		// A superseded import holds its old storage and that storage's chunk.
 		if (a_heldView != a_view || !a_held.owner || a_held.index == DCLF::GpuTextures::kInvalid || DCLF::GpuTextures::Superseded(a_held.owner.get())) {
 			DCLF_ZONE("CS.DCLF.FrameRecords.HoldFrameTexture");
 			a_heldView = a_view;

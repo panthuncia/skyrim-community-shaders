@@ -1,7 +1,5 @@
 #pragma once
 
-// What the passes and graph extensions share: recording helpers and registration. Feature-facing helpers live in
-// Extensions/PassContext.h and Passes/DrawHelpers.h. Part of IndirectDraws' implementation, included by Internal.h.
 
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/LinearDispatch.h"
@@ -17,16 +15,12 @@
 
 namespace SceneRenderer::Draws
 {
-	/**
-	 * @brief Folds the camera translation into the view-projection, for CPU readers that project absolute positions. The fold
-	 * is not exact in float. Around 2^18 units the clip position is off by a few 1/32 units, so a cull from it needs a margin.
-	 */
+	/** @brief Folds the camera translation into the view-projection. This is inexact in float: around 2^18 units the clip position is off by a
+	 * few 1/32 units, so a cull from it needs a margin. */
 	void FoldEyeIntoViewProj(const std::array<float, 16>& a_viewProj, const RE::NiPoint3& a_eye, float (&a_out)[16]);
 
-	/**
-	 * @brief BuildDrawsCS's groups along X for a_inputs draws. Y holds the views, so this list can't wrap into rows (RenderGraph::LinearGroups),
-	 * and a dispatch past the axis limit would lose the device.
-	 */
+	/** @brief BuildDrawsCS's groups along X. Y holds the views, so the list can't wrap into rows, and a dispatch past the axis limit would lose
+	 * the device. */
 	inline std::uint32_t InputGroups(std::uint32_t a_inputs)
 	{
 		const std::uint32_t groups = a_inputs / 64 + (a_inputs % 64 != 0 ? 1u : 0u);
@@ -35,7 +29,6 @@ namespace SceneRenderer::Draws
 		return groups;
 	}
 
-	/** @brief Writes a view's culling camera into its latch: the camera-relative view-projection, its eye and the absolute-plane margin. */
 	inline void LatchCullCamera(BuildDrawsLatch& a_latch, const std::array<float, 16>& a_viewProj, const RE::NiPoint3& a_eye)
 	{
 		std::memcpy(a_latch.viewProj, a_viewProj.data(), sizeof(a_latch.viewProj));
@@ -50,25 +43,23 @@ namespace SceneRenderer::Draws
 	constexpr std::uint8_t kObjectStateDecal = 0xF1;
 	constexpr std::uint8_t kObjectStateAbsent = 0xFF;
 
-	/** @brief The scene's index pool, made by whichever extension sets up first. Null, logged, when its copy program cannot be created. */
+	/** @brief The scene's index pool, made by whichever extension sets up first. Null, logged, when it cannot be created. */
 	std::shared_ptr<IndexPool> EnsureIndexPool(SceneBuffers& a_scene, rhi::Device a_device);
 
-	/**
-	 * @brief Brings the index pool up to the sealed tables. The first commit to draw from it in a frame writes the copy dispatch,
-	 * and later commits find nothing to copy. Returns the copy count. With none, the depth commit skips the dispatch.
-	 */
+	/** @brief Brings the index pool up to the sealed tables. The first commit of a frame to draw from it writes the copy dispatch. Returns the
+	 * copy count. */
 	std::uint32_t UpdateIndexPool(const NamedVersions& a_sealed, IndexPool& a_pool, const SceneTables& a_tables, std::uint32_t a_generation, const org::LatchBlock& a_latch,
 		const org::RunRef& a_latchRun, std::uint32_t a_poolOffset, CommitUploads& a_uploads);
 
-	// The graph extensions that add DCLF's passes, made from a build state. Null when the state has no resources for them.
+	// Null when the state has no resources for them.
 	struct BuildState;
 	std::unique_ptr<org::IRenderGraphExtension> MakeMainOpaqueExtension(std::shared_ptr<const BuildState> a_build);
 	std::unique_ptr<org::IRenderGraphExtension> MakeShadowExtension(std::shared_ptr<const BuildState> a_build);
 
-	/** @brief Registers the scene tables. Every extension does, and a second registration is an update. */
+	/** @brief Every extension calls this. A second registration is an update. */
 	void RegisterSceneBuffers(org::RenderGraph& a_graph, const SceneBuffers& a_scene);
 
-	/** @brief A pass of an extension. Only the schedule's executor calls AddPass. */
+	/** @brief Only the schedule's executor calls this. */
 	using PassKind = Api::PassKind;
 	using PassQueue = Api::PassQueue;
 	template <class Epoch>
@@ -79,12 +70,10 @@ namespace SceneRenderer::Draws
 		auto desc = a_kind == PassKind::Copy    ? Desc::Copy(std::move(a_name), std::move(a_pass)) :
 		            a_kind == PassKind::Compute ? Desc::Compute(std::move(a_name), std::move(a_pass)) :
 		                                          Desc::Render(std::move(a_name), std::move(a_pass));
-		// ORG reads an external pass's queue from its description.
 		if (a_queue == PassQueue::Compute)
 			desc.PreferQueue(AsyncComputeQueue());
 		else if (a_queue == PassQueue::Default && a_kind != PassKind::Render)
 			desc.PreferQueue(org::QueueKind::Graphics);
-		// Recorded in ORG's late batch by its external epoch's execution.
 		if (a_recordAtExecution)
 			desc.RecordAtExecution();
 		a_out.push_back(std::move(desc.Epoch(a_epoch)));
@@ -93,7 +82,6 @@ namespace SceneRenderer::Draws
 	/** @brief Sorts the main view's decal buckets by engine ordinal, a dispatch per bucket. */
 	std::shared_ptr<org::RenderPass> MakeDecalSortPass(std::shared_ptr<Resources> a_resources);
 
-	/** @brief Sets the row strides in BuildDraws' constants. */
 	inline void SetRowStrides(BuildDrawsConstants& a_constants)
 	{
 		a_constants.materialRowStride = kMaterialRowBytes;
@@ -106,7 +94,6 @@ namespace SceneRenderer::Draws
 			a_latch.cullFlags |= kCullMapHides;
 	}
 
-	/** @brief Writes the installed payload's main parts into a culling latch. */
 	inline void PayloadLatch(const PayloadVersions& a_payload, BuildDrawsLatch& a_latch)
 	{
 		const std::uint64_t materialRows = a_payload[PayloadPart::MaterialRows].address, pipelineRows = a_payload[PayloadPart::PipelineRows].address;
@@ -117,18 +104,16 @@ namespace SceneRenderer::Draws
 		a_latch.pipelineRowsLo = static_cast<std::uint32_t>(pipelineRows);
 		a_latch.pipelineRowsHi = static_cast<std::uint32_t>(pipelineRows >> 32);
 		a_latch.materialRowsRef = a_payload[PayloadPart::MaterialRows].ref;
-		// The frame's copy of animated rows, which their draws read instead of the installed rows.
+		// The frame's copy of animated rows, read instead of the installed ones.
 		const auto animatedRows = PassAnimatedRows();
 		a_latch.animatedRowsLo = static_cast<std::uint32_t>(animatedRows.address);
 		a_latch.animatedRowsHi = static_cast<std::uint32_t>(animatedRows.address >> 32);
 		a_latch.animatedRowsRef = animatedRows.ref;
 		a_latch.animatedRowsCount = animatedRows.address ? animatedRows.count : 0u;
-		// The frame's per-object rows, which their pass writes from this latch.
 		const auto frameRows = PassFrameRows();
 		a_latch.frameRowsRef = frameRows.ref;
 		a_latch.frameRowsCount = frameRows.ref ? frameRows.count : 0u;
 	}
-	/** @brief Writes the installed payload's shadow parts into a shadow or occlusion view's latch. */
 	inline void ShadowPayloadLatch(const PayloadVersions& a_payload, BuildDrawsLatch& a_latch)
 	{
 		const std::uint64_t shadowRows = a_payload[PayloadPart::ShadowRows].address;
@@ -139,7 +124,7 @@ namespace SceneRenderer::Draws
 		a_latch.materialRowsRef = a_payload[PayloadPart::ShadowRows].ref;
 		a_latch.pipelineRowsLo = a_latch.pipelineRowsHi = 0;
 	}
-	/** @brief Writes a bucket map into a run's latch region. Slots added since the map was made get kNoBucket. */
+	/** @brief Slots added since the map was made get kNoBucket. */
 	inline void WriteBucketMap(const org::LatchBlock& a_latch, std::string_view a_what, const org::RunRef& a_run, std::uint32_t a_offset, std::span<const std::uint32_t> a_map,
 		std::uint32_t a_slots)
 	{

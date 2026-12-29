@@ -12,7 +12,6 @@ namespace SceneRenderer::Draws::FoliageLayout
 	inline constexpr std::uint32_t kPosedBytes = 48;
 	inline constexpr std::uint32_t kGroupPixels = 64;
 
-	// The tables: the main buckets' dispatches, their totals, a hash, the draws' lists, the pose groups and the lighting groups.
 	inline constexpr std::uint32_t kBuckets = 4096;
 	inline constexpr std::uint32_t kBucketBytes = 48;
 	inline constexpr std::uint32_t kBucketPoseArgs = 0;
@@ -22,7 +21,7 @@ namespace SceneRenderer::Draws::FoliageLayout
 	inline constexpr std::uint32_t kPoses = kLists + kNumbers * 24;
 	inline constexpr std::uint32_t kLights = kPoses + kPoseGroups * 4;
 
-	/** @brief The most lighting groups a screen can need: each list's pixels fill groups, but for its last one. */
+	/** @brief Each list's pixels fill groups, but for its last one. */
 	constexpr std::uint32_t LightGroups(std::uint32_t a_width, std::uint32_t a_height) { return (a_width * a_height + kGroupPixels - 1) / kGroupPixels + kNumbers; }
 
 	// In a Z-prepass bucket's map word: the bucket's pixel stage writes IDs. In a main bucket's map capacity: compute passes light it.

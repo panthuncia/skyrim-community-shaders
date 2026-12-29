@@ -7,36 +7,35 @@
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
-// The main pass's capture and the layout of the per-frame constant blocks at their frame slots, with the push words that name them.
+// The main pass's capture, and the per-frame constant blocks' slots with the push words that name them.
 
 namespace SceneRenderer::Draws
 {
-	// The main pass's targets and camera where its opaque batches start, or the depth pass's.
+	/** @brief The targets and camera where the main pass's opaque batches or the depth pass start. */
 	struct Capture
 	{
 		winrt::com_ptr<ID3D11Texture2D> depth;
 		std::array<winrt::com_ptr<ID3D11Texture2D>, kColorTargets> targets;
 		std::uint32_t targetCount = 0;
 		float minDepth = 0.0f, maxDepth = 1.0f;
-		// World transforms are stored relative to this camera. The engine has moved the camera on by the time the epoch packs the constants.
+		// World transforms are relative to this camera. The engine has moved on by the time the epoch packs the constants.
 		RE::NiPoint3 eye, previousEye;
 	};
 
 	Capture CaptureTargets();
 
-	// The registered frame data's shapes and sources. The caller makes their copies.
+	/** @brief The registered frame data's shapes and sources. The caller makes their copies. */
 	std::vector<FrameBuffer> FrameBuffersOf();
 
-	// The per-frame constant blocks live at fixed slots so a record can name a block before its contents exist.
-	// A slot is D3D11's constant buffer maximum, so no block overflows.
+	// The blocks sit at fixed slots so a record can name one before its contents exist. A slot is D3D11's constant buffer maximum.
 	constexpr std::uint64_t kFrameSlotBytes = 65536;
 	constexpr std::uint32_t kFrameSlotSharedLight = 2 * kConstantBufferRegisters;
 	constexpr std::uint32_t kFrameSlotLighting = kFrameSlotSharedLight + 1;
-	// The shared light slot holds two blocks. The first starts with the zero block the main shadow layout reads.
-	// The second is every bindless draw's PS b3, either Light Limit Fix's zeroed StrictLightData or DCLF's own point light table.
+	// The shared light slot starts with the zero block the main shadow layout reads. Its second half is every bindless draw's PS b3: Light
+	// Limit Fix's zeroed StrictLightData or DCLF's own point light table.
 	constexpr std::uint64_t kSharedLightBlockBytes = kFrameSlotBytes / 2;
 	constexpr std::uint64_t kSharedLightBlockOffset = std::uint64_t(kFrameSlotSharedLight) * kFrameSlotBytes + kSharedLightBlockBytes;
-	// The frame record holds every register a draw's rows do not give. Each commit writes it.
+	// Every register a draw's rows do not give. Each commit writes it.
 	constexpr std::uint32_t kFrameSlotRecord = kFrameSlotLighting + 1;
 	constexpr std::uint32_t kFrameSlotCount = kFrameSlotRecord + 1;
 	constexpr std::uint64_t kFrameConstantBytes = std::uint64_t(kFrameSlotCount) * kFrameSlotBytes;
@@ -53,17 +52,17 @@ namespace SceneRenderer::Draws
 	// the decal fade c15 (kDecalFadePixelFrameOffset), extras c16.
 	constexpr std::uint64_t kExtrasPixelFrameOffset = std::uint64_t(kFrameSlotLighting) * kFrameSlotBytes + sizeof(FrameLighting) + sizeof(LodFadeFrame) + 32;
 	static_assert(sizeof(FrameLighting) + sizeof(LodFadeFrame) + 32 == 16 * 16);
-	// c14.x: the bits of the view the constants are for (its ViewShape::viewBits), 0 for the main view. Shaders read the reflection's bit.
+	// c14.x: the viewBits of the view the constants are for, 0 for the main view.
 	constexpr std::uint64_t kViewBitsPixelFrameOffset = std::uint64_t(kFrameSlotLighting) * kFrameSlotBytes + sizeof(FrameLighting) + sizeof(LodFadeFrame);
 	constexpr std::uint64_t kDecalFadePixelFrameOffset = kViewBitsPixelFrameOffset + 16;
 	static_assert(kDecalFadePixelFrameOffset + sizeof(DecalFadeFrame) == kExtrasPixelFrameOffset);
-	// The record and every slot's block are read through 16-byte-aligned pointers on Vulkan's descriptor-buffer model.
+	// Read through 16-byte-aligned pointers on Vulkan's descriptor-buffer model.
 	static_assert(kFrameSlotBytes % 256 == 0 && sizeof(FrameLighting) % 16 == 0);
-	// Core's frame constant rows follow from c17, 16 bytes each. Uploads.cpp checks the first comes right after the extras' row.
+	// Core's frame constant rows, 16 bytes each, follow from c17.
 	constexpr std::uint64_t FrameConstantRowOffset(std::uint32_t a_row) { return std::uint64_t(kFrameSlotLighting) * kFrameSlotBytes + std::uint64_t(a_row) * 16; }
 	static_assert(sizeof(FrameFog) == 3 * 16);
 
-	/** @brief The pass-wide block ordinal of a stage's constant buffer register (FrameBlockViews::indices), or ~0u when it is not pass-wide. */
+	/** @brief A register's block ordinal (FrameBlockViews::indices), or ~0u when it is not pass-wide. */
 	inline std::uint32_t FrameBlockOrdinal(bool a_pixel, std::uint32_t a_register)
 	{
 		std::uint32_t block = 0;
@@ -80,7 +79,6 @@ namespace SceneRenderer::Draws
 		return ~0u;
 	}
 
-	/** @brief A pass-wide block's offset in the frame constants. */
 	constexpr std::uint64_t FrameBlockOffset(bool a_pixel, std::uint32_t a_register)
 	{
 		if (a_pixel && a_register == 3)
@@ -103,10 +101,7 @@ namespace SceneRenderer::Draws
 		}
 	}
 
-	/**
-	 * @brief A pass's frame push words: the record's address and ref, and the first slot of its pass-wide blocks' table (a_blockTable).
-	 * The texture table's word is left 0: PushFrameWords or HeldFrameWords fills it.
-	 */
+	/** @brief A pass's frame push words. The texture table's word is left 0 for PushFrameWords or HeldFrameWords. */
 	inline std::array<std::uint32_t, kFramePushWords> FramePushWords(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, std::uint32_t a_blockTable)
 	{
 		std::array<std::uint32_t, kFramePushWords> words{};
@@ -121,29 +116,27 @@ namespace SceneRenderer::Draws
 	}
 
 	/**
-	 * @brief The uniform buffer views of one frame constants buffer's pass-wide blocks and record, a table of kFrameTableSlots views per face in one
-	 * contiguous descriptor range, so a layout's PushIndex range binds a face's table from its first slot (TableBase). The views
-	 * retire with the buffers.
+	 * @brief The uniform buffer views of a frame constants buffer's pass-wide blocks and record: a table of kFrameTableSlots views per face
+	 * in one contiguous descriptor range, so a layout's PushIndex range binds a face's table from its first slot (TableBase).
 	 */
 	class FrameBlockViews
 	{
 	public:
 		/**
-		 * @brief Render thread. One table, or one per face when a_faceBlocks is given: face f's VS and PS b12 view a_faceStride bytes
-		 * of a_faceBlocks at f * a_faceStride (the face's camera block), its other views the frame constants' blocks.
-		 * Returns null, and logs, when a slot or view cannot be made, or when bound frame blocks need a contiguous range the
-		 * descriptor service cannot give. a_textures: the frame textures' tables of the record a_frameConstants holds, null to make them.
+		 * @brief Render thread. One table, or one per face with a_faceBlocks: face f's VS and PS b12 then view a_faceStride bytes of it at
+		 * f * a_faceStride. Null, and logged, when a slot, view or needed contiguous range cannot be had. a_textures: the frame textures'
+		 * tables of the record in a_frameConstants, null to make them.
 		 */
 		static std::shared_ptr<const FrameBlockViews> Create(rhi::Device a_device, const std::shared_ptr<org::Buffer>& a_frameConstants,
 			const std::shared_ptr<org::Buffer>& a_faceBlocks = nullptr, std::uint32_t a_faceStride = 0, std::uint32_t a_faces = 1,
 			std::shared_ptr<FrameTextureTables> a_textures = nullptr);
-		/** @brief A block a view covers. The offset is 256-aligned and the size a multiple of 256. */
+		/** @brief The offset is 256-aligned and the size a multiple of 256. */
 		struct Block
 		{
 			std::uint64_t offset = 0;
 			std::uint32_t bytes = 0;
 		};
-		/** @brief Views of other blocks of a_buffer, such as the D3D12 shadow views' SharedData and FeatureData. Null when one cannot be made. */
+		/** @brief Views of other blocks, such as the D3D12 shadow views' SharedData and FeatureData. Null when one cannot be made. */
 		static std::shared_ptr<const FrameBlockViews> CreateFor(rhi::Device a_device, const std::shared_ptr<org::Buffer>& a_buffer, std::span<const Block> a_blocks,
 			const char* a_what);
 		FrameBlockViews() = default;
@@ -151,14 +144,14 @@ namespace SceneRenderer::Draws
 		FrameBlockViews& operator=(const FrameBlockViews&) = delete;
 		~FrameBlockViews();
 
-		/** @brief Face a_face's view indices, in ordinal order (a frame record's frameBlocks). */
+		/** @brief A face's view indices, in ordinal order (a frame record's frameBlocks). */
 		std::array<std::uint32_t, kFrameBlocks> FaceIndices(std::uint32_t a_face) const;
-		/** @brief The first slot of face a_face's table (the frame push word kFramePushBlocks). Not for CreateFor's views. */
+		/** @brief The first slot of a face's table (kFramePushBlocks). Not for CreateFor's views. */
 		std::uint32_t TableBase(std::uint32_t a_face) const { return indices[0] + a_face * kFrameTableSlots; }
 
 		std::array<std::uint32_t, kFrameBlocks> indices{};  // face 0's, or CreateFor's blocks'
 		std::uint32_t faces = 1;
-		// D3D12: the record's textures as tables, the same for every face. Null on Vulkan. Views that draw with one record share it.
+		// D3D12: the record's textures as tables, shared by all views that draw with the record. Null on Vulkan.
 		std::shared_ptr<FrameTextureTables> textures;
 
 	private:
@@ -167,17 +160,14 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<const void> owner;  // the viewed buffers
 	};
 
-	/** @brief A recording's frame push words, the texture table's word the run's. a_tables: the words' FrameBlockViews::textures. */
+	/** @brief a_tables: the words' FrameBlockViews::textures. */
 	inline void PushFrameWords(rhi::CommandList& a_list, std::array<std::uint32_t, kFramePushWords> a_words, FrameTextureTables* a_tables, const org::RunRef& a_run)
 	{
 		if (a_tables)
 			a_words[kFramePushTextures] = a_tables->First(a_run);
 		a_list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, a_words.data());
 	}
-	/**
-	 * @brief Render thread, for a recording that is submitted once: writes the word of the last written record's texture table.
-	 * a_hold keeps the table: hold it until the GPU is done.
-	 */
+	/** @brief Render thread, for a recording submitted once: names the last written record's texture table. Keep a_hold until the GPU is done. */
 	inline void HeldFrameWords(std::array<std::uint32_t, kFramePushWords>& a_words, const FrameBlockViews* a_blocks, std::shared_ptr<const void>& a_hold)
 	{
 		if (!a_blocks || !a_blocks->textures)
@@ -187,7 +177,7 @@ namespace SceneRenderer::Draws
 		a_hold = std::move(table);
 	}
 
-	// The blocks the render thread packs into the frame slots for one epoch.
+	/** @brief The blocks packed into the frame slots for one epoch. */
 	struct FrameBlocks
 	{
 		std::array<std::vector<std::byte>, kConstantBufferRegisters> vs, ps;

@@ -1,7 +1,6 @@
 #pragma once
 
-// The scene's GPU tables shared by every epoch, and readers for the root states and cull bindings. Render thread.
-// Features include this header directly, so it must stay self-contained.
+// Render thread. Features include this header directly, so it must stay self-contained.
 
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
@@ -29,42 +28,41 @@ namespace SceneRenderer::Draws
 {
 	struct IndexPool;
 
-	/** @brief The scene's tables. Each is a buffer of the scene's set, and the revision producer grows it to hold the tables. */
+	/** @brief The scene's GPU tables, shared by every epoch. */
 	struct SceneBuffers
 	{
-		// The second vertex stream the passes bind, resolved once at setup. Null without a stream.
+		// The second vertex stream the passes bind, null without one.
 		Versioned vertexStream;
 		// Kept current by every commit that draws from it.
 		std::shared_ptr<IndexPool> pool;
-		// The target the Z-prepass writes IDs into, and the foliage visibility path's buffers, null without the path.
+		// The Z-prepass's IDs and the foliage visibility path's buffers, null without the path.
 		::RenderGraph::Frame::DeclaredTexture2D drawIds;
 		std::shared_ptr<const FoliageBuffers> foliage;
-		// The features' scene resource states, in registration order, held as long as these tables.
+		// In registration order, held as long as these tables.
 		std::vector<std::shared_ptr<void>> sceneResources;
-		// The passes' setup states, in registration order. Null when a pass has no setup or is not added.
+		// In registration order. Null when a pass has no setup or is not added.
 		std::vector<std::shared_ptr<const void>> passStates;
-		// Visibility readback buffers. Every version is zero-filled, so the decoder restarts with the first batch of a version it has not followed.
+		// Every version is zero-filled, so the decoder restarts with the first batch of a version it has not followed.
 		Versioned visibilityEvents, visibilityRootReported, visibilityObjectReported;
 		std::array<org::services::FilledVersion, 2> visibilityReportedFollowed;
 		std::shared_ptr<const ComputeProgram> visibilityEventsProgram;
 		std::shared_ptr<VisibilityReadback> visibilityReadback;
-		// Each draw family's pipelines, published once built. Read on the graph host's thread.
+		// Read on the graph host's thread.
 		std::array<org::async::PublishedValue<const FamilyPipelines>, Extensions::kDrawFamilies> familyPipelines;
-		// Owners of the descriptors these tables' rows name. Executions hold them while the bytes are current.
+		// Owners of the descriptors these tables' rows name. Executions hold them.
 		ContentOwners content;
-		// The frame values' built-in row sets (FrameValueBuffer order), written in place each frame by the frame values' scatter.
+		// The frame values' built-in row sets (FrameValueBuffer order), scattered into each frame.
 		std::array<Versioned, 5> frameValues;
-		// The registered frame row sets' rows, by registration.
 		std::vector<Versioned> framePools;
 	};
 
-	/** @brief The root states' family in a_tables, or null. Its objectRow gives each object's root slot. */
+	/** @brief The root states' family, or null. Its objectRow gives each object's root slot. */
 	inline const Extensions::TableFamilyColumns* RootFamilyOf(const SceneTables& a_tables)
 	{
 		return a_tables.families.Find(Extensions::RootStatesFamily());
 	}
 
-	/** @brief Cull binding a_slot's descriptor for a_frame, or 0 when unbound. Render thread. */
+	/** @brief 0 when unbound. */
 	inline std::uint32_t CullBindingIndex(Api::CullBindingSlot a_slot, const SceneBuffers& a_scene, std::uint32_t a_frame, const NamedVersions& a_adopted)
 	{
 		const auto select = Extensions::SelectCullBinding(a_slot, a_scene, a_frame, &a_adopted);
@@ -75,7 +73,7 @@ namespace SceneRenderer::Draws
 		return select.srv;
 	}
 
-	/** @brief Whether the root states' rows are bound and hold the tables' roots. Core's cull binds them only then. */
+	/** @brief Whether the root states' rows are bound and hold the tables' roots. */
 	inline bool RootRowsCurrent(const SceneBuffers& a_scene)
 	{
 		const auto select = Extensions::SelectCullBinding(Api::CullBindingSlot::RootRows, a_scene);

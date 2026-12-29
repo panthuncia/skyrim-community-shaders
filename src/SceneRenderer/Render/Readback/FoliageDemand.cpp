@@ -1,4 +1,4 @@
-// The foliage draws' demand for pose groups, from the culling counts to the requirement of the scene's buffer set.
+// From the culling counts to the requirement of the scene's buffer set.
 
 #include "SceneRenderer/Render/Readback/FoliageDemand.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
