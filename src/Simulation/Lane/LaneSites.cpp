@@ -105,6 +105,41 @@ namespace Simulation::Lane
 				poll(manager, *g_realDelta);
 		}
 
+		/** @brief Main::UpdatePlayer, the first call of both a running and a paused pass after the engine chose between them. */
+		struct UpdatePlayer
+		{
+			/** @brief The player's main iteration. It never runs beside the tail's Havok step. */
+			static void RunPhase(RE::Main* a_main)
+			{
+				Physics::FrontBegin();
+				{
+					const Trace::Scope traced(Trace::Part::Player, "Main::UpdatePlayer");
+					func(a_main);
+					CameraLatency::UpdateChain::PollIfPlayerDidNot(*g_realDelta);
+				}
+				{
+					const Trace::Scope traced(Trace::Part::Player, "player movement and animation");
+					PlayerMovementAndAnimation();
+				}
+				Physics::FrontEnd();
+			}
+			static void thunk(RE::Main* a_main)
+			{
+				if (!g_pass.active) {
+					// A paused pass runs Papyrus, the task queues and the garbage collector inline, which needs the engine to itself.
+					Tail::JoinAndReset(Tail::JoinReason::Special);
+					const Trace::Scope traced(Trace::Part::Player, "Main::UpdatePlayer");
+					func(a_main);
+					return;
+				}
+				if (g_pass.lane)
+					return;  // ClearLists ran it before the frame jobs
+				PollInput();
+				RunPhase(a_main);
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+
 		/** @brief The dynamic lists' clear, the first call of an unpaused pass. */
 		struct ClearLists
 		{
@@ -119,59 +154,12 @@ namespace Simulation::Lane
 				if (g_overlapPass)
 					PollInput();
 				// With the main pass's delta, before any frame job reads it.
-				Physics::FrontBegin();
-				{
-					const Trace::Scope traced(Trace::Part::Player, "Main::UpdatePlayer");
-					UpdatePlayerOriginal(g_pass.main);
-					CameraLatency::UpdateChain::PollIfPlayerDidNot(*g_realDelta);
-				}
-				{
-					const Trace::Scope traced(Trace::Part::Player, "player movement and animation");
-					PlayerMovementAndAnimation();
-				}
-				Physics::FrontEnd();
+				UpdatePlayer::RunPhase(g_pass.main);
 				EnterLaneTime();
 				func();
 			}
-			static void UpdatePlayerOriginal(RE::Main* a_main);
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-
-		/** @brief Main::UpdatePlayer, the first call of both a running and a paused pass after the engine chose between them. */
-		struct UpdatePlayer
-		{
-			static void thunk(RE::Main* a_main)
-			{
-				if (!g_pass.active) {
-					// A paused pass runs Papyrus, the task queues and the garbage collector inline, which needs the engine to itself.
-					Tail::JoinAndReset(Tail::JoinReason::Special);
-					const Trace::Scope traced(Trace::Part::Player, "Main::UpdatePlayer");
-					func(a_main);
-					return;
-				}
-				if (g_pass.lane)
-					return;  // ClearLists ran it before the frame jobs
-				PollInput();
-				// The player phase does not run beside the tail's Havok step, and the step waits for it.
-				Physics::FrontBegin();
-				{
-					const Trace::Scope traced(Trace::Part::Player, "Main::UpdatePlayer");
-					func(a_main);
-					CameraLatency::UpdateChain::PollIfPlayerDidNot(*g_realDelta);
-				}
-				{
-					const Trace::Scope traced(Trace::Part::Player, "player movement and animation");
-					PlayerMovementAndAnimation();
-				}
-				Physics::FrontEnd();
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		void ClearLists::UpdatePlayerOriginal(RE::Main* a_main)
-		{
-			UpdatePlayer::func(a_main);
-		}
 
 		/** @brief UpdateTimeManager. An unpaused pass runs it after the frame-job wait, since the lane's jobs read the delta. */
 		struct TimeManager
