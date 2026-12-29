@@ -9,6 +9,7 @@
 #include "SceneRenderer/Observe/ReportEvents.h"
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <vector>
@@ -17,18 +18,21 @@ namespace DCLF::Features::Lod
 {
 	namespace
 	{
+		/** @brief Scene lane. Counters since the last report. */
+		struct SegmentState
+		{
+			std::uint64_t events = 0, changed = 0;
+		};
+
 		Api::EngineChannelId segmentChannel;
 
-		std::shared_ptr<void> MakeState()
-		{
-			return std::make_shared<SegmentState>();
-		}
+		std::shared_ptr<void> MakeState() { return std::make_shared<SegmentState>(); }
 
 		void ApplySegmentEvents(const Api::CoordinatorComponentContext& a_context, Api::EngineChannelId a_channel, std::span<const void* const> a_keys)
 		{
 			if (a_channel != segmentChannel)
 				return;
-			auto& stats = a_context.State<SegmentState>().stats;
+			auto& stats = a_context.State<SegmentState>();
 			for (const void* key : a_keys) {
 				++stats.events;
 				// Only a tracked shape is known to be alive.
@@ -36,7 +40,7 @@ namespace DCLF::Features::Lod
 				if (!kept)
 					continue;
 				const auto* mirrored = a_context.MirroredRanges(key);
-				std::vector<Api::EntryRange> next = mirrored ? *mirrored : std::vector<Api::EntryRange>{};
+				auto next = mirrored ? *mirrored : std::vector<Api::EntryRange>{};
 				const bool changed = next != *kept;
 				if (changed) {
 					++stats.changed;
@@ -48,8 +52,7 @@ namespace DCLF::Features::Lod
 
 		void SegmentLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text)
 		{
-			auto& segments = a_context.State<SegmentState>();
-			auto& l = segments.stats;
+			auto& l = a_context.State<SegmentState>();
 			const auto& ranges = a_context.EntryRanges();
 			if (!l.events && ranges.empty())
 				return;
