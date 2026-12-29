@@ -97,21 +97,24 @@ namespace RenderGraph::Engine::Native
 				::RenderGraph::Relocation::Unseal(*a_record.graphOwned);
 		}
 
+		/** @brief Whether a_key comes for the first time, for lines logged once. */
+		bool FirstTime(const std::string& a_key)
+		{
+			static std::mutex s_mutex;
+			static std::set<std::string> s_logged;
+			std::scoped_lock lock(s_mutex);
+			return s_logged.insert(a_key).second;
+		}
+
 		/** @brief An operation on an untracked resource, which nothing in the graph orders. Loading-screen uploads and some feature clears
 		*  run this way, so it is only logged. */
 		void NoteRaw(const char* a_operation, const NativeResource& a_record)
 		{
 			if (!RenderGraphRuntime::Get().IsActive())
 				return;
-			static std::mutex s_mutex;
-			static std::set<std::string> s_logged;
-			auto key = fmt::format("{} on \"{}\"", a_operation, a_record.name);
-			{
-				std::scoped_lock lock(s_mutex);
-				if (!s_logged.insert(key).second)
-					return;
-			}
-			logger::info("[ORG native] {} runs outside the ledgers (no graph pass or graph resource orders it; logged once per operation and resource)", key);
+			const auto key = fmt::format("{} on \"{}\"", a_operation, a_record.name);
+			if (FirstTime(key))
+				logger::info("[ORG native] {} runs outside the ledgers (no graph pass or graph resource orders it; logged once per operation and resource)", key);
 		}
 
 		void NoteRun(const char* a_operation, NativeResource& a_record, bool a_routed)
@@ -153,9 +156,9 @@ namespace RenderGraph::Engine::Native
 				fmt::format("native texture '{}' written after creation", a_record.name));
 		}
 
-		void Unknown(std::atomic_flag& a_logged, const char* a_operation, const void* a_object)
+		void Unknown(const char* a_operation, const void* a_object)
 		{
-			if (!a_logged.test_and_set())
+			if (FirstTime(a_operation))
 				logger::warn("[ORG native] {} on \"{}\", which native did not make; nothing happens (logged once)", a_operation,
 					a_object ? Tripwire::Describe(a_object).name : std::string("null"));
 		}
@@ -354,23 +357,29 @@ namespace RenderGraph::Engine::Native
 			       fits(a_z, a_depth, a_shape.Depth(a_mip));
 		}
 
+		/** @brief The texels a copy takes from a subresource: a_box, or all of it. */
+		VkExtent3D CopyExtent(const Shape& a_source, uint32_t a_sub, const D3D11_BOX* a_box)
+		{
+			return a_box ? VkExtent3D{ a_box->right - a_box->left, a_box->bottom - a_box->top, a_box->back - a_box->front } : MipExtent(a_source, a_sub % a_source.mips);
+		}
+
 		/** @brief The destination's and the source's region. A null a_box copies the whole source subresource. */
 		std::pair<rhi::TextureCopyRegion, rhi::TextureCopyRegion> ImageCopyRegions(const NativeResource& a_destination, rhi::ResourceHandle a_destinationHandle,
 			uint32_t a_destinationSub, uint32_t a_x, uint32_t a_y, uint32_t a_z, const NativeResource& a_source, rhi::ResourceHandle a_sourceHandle,
 			uint32_t a_sourceSub, const D3D11_BOX* a_box)
 		{
 			const Shape& sourceShape = a_source.shape;
-			const uint32_t sourceMip = a_sourceSub % sourceShape.mips;
+			const auto extent = CopyExtent(sourceShape, a_sourceSub, a_box);
 			rhi::TextureCopyRegion from{};
 			from.texture = a_sourceHandle;
-			from.mip = sourceMip;
+			from.mip = a_sourceSub % sourceShape.mips;
 			from.arraySlice = a_sourceSub / sourceShape.mips;
 			from.x = a_box ? a_box->left : 0;
 			from.y = a_box ? a_box->top : 0;
 			from.z = a_box ? a_box->front : 0;
-			from.width = a_box ? a_box->right - a_box->left : sourceShape.Width(sourceMip);
-			from.height = a_box ? a_box->bottom - a_box->top : sourceShape.Height(sourceMip);
-			from.depth = a_box ? a_box->back - a_box->front : sourceShape.Depth(sourceMip);
+			from.width = extent.width;
+			from.height = extent.height;
+			from.depth = extent.depth;
 			rhi::TextureCopyRegion to = from;
 			to.texture = a_destinationHandle;
 			to.mip = a_destinationSub % a_destination.shape.mips;
@@ -464,9 +473,7 @@ namespace RenderGraph::Engine::Native
 			const uint32_t sourceLayer = a_sourceSub / sourceShape.mips;
 			const uint32_t destinationMip = a_destinationSub % destinationShape.mips;
 			const uint32_t destinationLayer = a_destinationSub / destinationShape.mips;
-			const uint32_t width = a_box ? a_box->right - a_box->left : sourceShape.Width(sourceMip);
-			const uint32_t height = a_box ? a_box->bottom - a_box->top : sourceShape.Height(sourceMip);
-			const uint32_t depth = a_box ? a_box->back - a_box->front : sourceShape.Depth(sourceMip);
+			const auto [width, height, depth] = CopyExtent(sourceShape, a_sourceSub, a_box);
 			if (a_source.kind == Kind::Image && a_destination.kind == Kind::Image) {
 				auto [to, from] = ImageCopyRegions(a_destination, a_destinationHandle, a_destinationSub, a_x, a_y, a_z, a_source, a_sourceHandle, a_sourceSub, a_box);
 				// D3D11's runtime drops a copy past either subresource, and such a write loses the device. Formats of different block sizes
@@ -502,19 +509,17 @@ namespace RenderGraph::Engine::Native
 					if (a_box || a_x || a_y || a_z)
 						return false;
 					copy.footprint = { entry.offset, entry.rowPitch, sourceShape.Width(sourceMip), sourceShape.Height(sourceMip), 1 };
-					if (!StencilTexelBytes(sourceShape)) {
-						a_list.CopyTextureToBuffer(copy);
-						return true;
-					}
-					if (!StencilTexelBytes(destinationShape))
+					const bool stencil = StencilTexelBytes(sourceShape) != 0;
+					if (stencil && !StencilTexelBytes(destinationShape))
 						return false;
-					copy.footprint.offset = entry.depthOffset;
-					copy.footprint.rowPitch = entry.depthRowPitch;
-					copy.plane = 0;
-					a_list.CopyTextureToBuffer(copy);
-					copy.footprint.offset = entry.stencilOffset;
-					copy.footprint.rowPitch = entry.stencilRowPitch;
-					copy.plane = 1;
+					if (stencil) {
+						copy.footprint.offset = entry.depthOffset;
+						copy.footprint.rowPitch = entry.depthRowPitch;
+						a_list.CopyTextureToBuffer(copy);
+						copy.footprint.offset = entry.stencilOffset;
+						copy.footprint.rowPitch = entry.stencilRowPitch;
+						copy.plane = 1;
+					}
 					a_list.CopyTextureToBuffer(copy);
 					return true;
 				}
@@ -555,19 +560,17 @@ namespace RenderGraph::Engine::Native
 					if (a_box || a_x || a_y || a_z)
 						return false;
 					copy.footprint = { entry.offset, entry.rowPitch, destinationShape.Width(destinationMip), destinationShape.Height(destinationMip), 1 };
-					if (!StencilTexelBytes(destinationShape)) {
-						a_list.CopyBufferToTexture(copy);
-						return true;
-					}
-					if (!StencilTexelBytes(sourceShape))
+					const bool stencil = StencilTexelBytes(destinationShape) != 0;
+					if (stencil && !StencilTexelBytes(sourceShape))
 						return false;
-					copy.footprint.offset = entry.depthOffset;
-					copy.footprint.rowPitch = entry.depthRowPitch;
-					copy.plane = 0;
-					a_list.CopyBufferToTexture(copy);
-					copy.footprint.offset = entry.stencilOffset;
-					copy.footprint.rowPitch = entry.stencilRowPitch;
-					copy.plane = 1;
+					if (stencil) {
+						copy.footprint.offset = entry.depthOffset;
+						copy.footprint.rowPitch = entry.depthRowPitch;
+						a_list.CopyBufferToTexture(copy);
+						copy.footprint.offset = entry.stencilOffset;
+						copy.footprint.rowPitch = entry.stencilRowPitch;
+						copy.plane = 1;
+					}
 					a_list.CopyBufferToTexture(copy);
 					return true;
 				}
@@ -659,10 +662,7 @@ namespace RenderGraph::Engine::Native
 			std::vector<std::shared_ptr<const void>> keep{ a_destination, a_source };
 			std::shared_ptr<NativeResource> bounce;
 			if (!buffers && !a_all) {
-				const uint32_t mip = a_sourceSub % a_source->shape.mips;
-				const uint32_t width = a_box ? a_box->right - a_box->left : a_source->shape.Width(mip);
-				const uint32_t height = a_box ? a_box->bottom - a_box->top : a_source->shape.Height(mip);
-				const uint32_t depth = a_box ? a_box->back - a_box->front : a_source->shape.Depth(mip);
+				const auto [width, height, depth] = CopyExtent(a_source->shape, a_sourceSub, a_box);
 				const bool intoStaging = a_source->kind == Kind::Image && a_destination->kind == Kind::Staging &&
 				                         (a_x || a_y || a_z || !SlicesLineUp(*a_destination, a_destinationSub, height, depth));
 				const bool fromStaging = a_source->kind == Kind::Staging && a_destination->kind == Kind::Image &&
@@ -931,37 +931,27 @@ namespace RenderGraph::Engine::Native
 		bool GenerateMipsRhi(const std::shared_ptr<NativeResource>& a_record, bool& a_routed)
 		{
 			const Shape& shape = a_record->shape;
-			const auto refuse = [&](std::atomic_flag& a_logged, const char* a_why) {
-				if (!a_logged.test_and_set())
+			const auto refuse = [&](const char* a_why) {
+				if (FirstTime(a_why))
 					logger::warn("[ORG native] GenerateMips on \"{}\": {}; its mips stay as they are (logged once)", a_record->name, a_why);
 				return false;
 			};
-			if (shape.dimension != D3D11_RESOURCE_DIMENSION_TEXTURE2D) {
-				static std::atomic_flag logged;
-				return refuse(logged, "native builds mip chains of 2D textures, arrays and cubes only");
-			}
-			if (shape.blocks) {
-				static std::atomic_flag logged;
-				return refuse(logged, "a block-compressed texture has no mip chain to build");
-			}
+			if (shape.dimension != D3D11_RESOURCE_DIMENSION_TEXTURE2D)
+				return refuse("native builds mip chains of 2D textures, arrays and cubes only");
+			if (shape.blocks)
+				return refuse("a block-compressed texture has no mip chain to build");
 			const bool array = shape.layers > 1;
 			const auto& program = array ? g_device->mipsArray : g_device->mips2D;
-			if (!program) {
-				static std::atomic_flag logged;
-				return refuse(logged, "the GenerateMips compute shader is not loaded");
-			}
+			if (!program)
+				return refuse("the GenerateMips compute shader is not loaded");
 			const rhi::Format format = LinearTwin(shape.format);
 			if (!a_record->mipScratch) {
 				rhi::FormatSupport support{};
-				if (g_device->Rhi().QueryFormatSupport(format, support) != rhi::Result::Ok || !(support.usage & rhi::FU_UnorderedLoad) || support.srvSwizzle) {
-					static std::atomic_flag logged;
-					return refuse(logged, "the compute shader cannot read and write its format through an unordered access view");
-				}
+				if (g_device->Rhi().QueryFormatSupport(format, support) != rhi::Result::Ok || !(support.usage & rhi::FU_UnorderedLoad) || support.srvSwizzle)
+					return refuse("the compute shader cannot read and write its format through an unordered access view");
 				a_record->mipScratch = g_device->MakeMipScratch(*a_record, format);
-				if (!a_record->mipScratch) {
-					static std::atomic_flag logged;
-					return refuse(logged, "its scratch texture could not be made");
-				}
+				if (!a_record->mipScratch)
+					return refuse("its scratch texture could not be made");
 			}
 			const auto scratch = a_record->mipScratch;
 			const auto scratchHandle = scratch->resource->GetHandle();
@@ -1026,9 +1016,9 @@ namespace RenderGraph::Engine::Native
 		}
 
 		/** @brief A streamed texture's shell has no storage. */
-		void RefuseShell(std::atomic_flag& a_logged, const char* a_operation, const NativeResource& a_shell)
+		void RefuseShell(const char* a_operation, const NativeResource& a_shell)
 		{
-			if (!a_logged.test_and_set())
+			if (FirstTime(a_operation))
 				logger::error("[ORG native] {} \"{}\", a streamed texture: it has no storage of its own, so that is not done (logged once)", a_operation,
 					a_shell.debugName.empty() ? a_shell.name : a_shell.debugName);
 		}
@@ -1135,8 +1125,7 @@ namespace RenderGraph::Engine::Native
 		{
 			const auto record = Resolve(a_view);
 			if (!record) {
-				static std::atomic_flag logged;
-				Unknown(logged, a_operation, a_view);
+				Unknown(a_operation, a_view);
 				return;
 			}
 			D3D11_UNORDERED_ACCESS_VIEW_DESC desc{};
@@ -1337,14 +1326,12 @@ namespace RenderGraph::Engine::Native
 			*a_out = {};
 			const auto record = Resolve(a_resource);
 			if (!record) {
-				static std::atomic_flag logged;
-				Unknown(logged, "Map", a_resource);
+				Unknown("Map", a_resource);
 				return E_INVALIDARG;
 			}
 			NativeResource* cpu = CpuSide(*record);
 			if (!cpu) {
-				static std::atomic_flag logged;
-				if (!logged.test_and_set())
+				if (FirstTime("Map without CPU access"))
 					logger::warn("[ORG native] Map on \"{}\", which has no CPU access (DEFAULT usage); refused as D3D11 does (logged once)", record->name);
 				return E_INVALIDARG;
 			}
@@ -1420,13 +1407,11 @@ namespace RenderGraph::Engine::Native
 				return static_cast<std::byte*>(data);
 			};
 			if (!record) {
-				static std::atomic_flag logged;
-				Unknown(logged, "UpdateSubresource", a_resource);
+				Unknown("UpdateSubresource", a_resource);
 				return;
 			}
 			if (record->kind == NativeResource::Kind::Shell) {
-				static std::atomic_flag logged;
-				RefuseShell(logged, "UpdateSubresource into", *record);
+				RefuseShell("UpdateSubresource into", *record);
 				return;
 			}
 			// Image updates are noted by NoteRun.
@@ -1469,7 +1454,7 @@ namespace RenderGraph::Engine::Native
 			const uint32_t mip = a_subresource % shape.mips;
 			const VkOffset3D at = a_box ? VkOffset3D{ static_cast<int32_t>(a_box->left), static_cast<int32_t>(a_box->top), static_cast<int32_t>(a_box->front) } :
 			                              VkOffset3D{ 0, 0, 0 };
-			const VkExtent3D extent = a_box ? VkExtent3D{ a_box->right - a_box->left, a_box->bottom - a_box->top, a_box->back - a_box->front } : MipExtent(shape, mip);
+			const VkExtent3D extent = CopyExtent(shape, a_subresource, a_box);
 			if (!extent.width || !extent.height || !extent.depth)
 				return;
 			const uint32_t rows = shape.Rows(extent.height);
@@ -1559,26 +1544,35 @@ namespace RenderGraph::Engine::Native
 			NoteRun("UpdateSubresource (texture)", *record, routed);
 		}
 
+		/** @brief CopyRhi for a D3D11 copy call. */
+		static void RunCopy(const char* a_operation, const char* a_label, const std::shared_ptr<NativeResource>& a_destination, const std::shared_ptr<NativeResource>& a_source,
+			bool a_all, uint32_t a_destinationSub, uint32_t a_x, uint32_t a_y, uint32_t a_z, uint32_t a_sourceSub, const D3D11_BOX* a_box)
+		{
+			bool recorded = false, routed = false;
+			CopyRhi(a_label + a_source->name + " to " + a_destination->name, a_destination, a_source, a_all, a_destinationSub, a_x, a_y, a_z, a_sourceSub, a_box, recorded,
+				&routed);
+			NoteRun(a_operation, *a_destination, routed);
+			if (!recorded && FirstTime(std::string(a_operation) + ": no such copy"))
+				logger::warn("[ORG native] {} from \"{}\" to \"{}\" is not a copy native makes (logged once)", a_operation, a_source->name, a_destination->name);
+		}
+
 		void ContextCopySubresourceRegion(ID3D11Resource* a_destination, UINT a_destinationSub, UINT a_x, UINT a_y, UINT a_z, ID3D11Resource* a_source,
 			UINT a_sourceSub, const D3D11_BOX* a_box)
 		{
 			const auto destination = Resolve(a_destination);
 			auto source = Resolve(a_source);
 			if (!destination || !source) {
-				static std::atomic_flag logged;
-				Unknown(logged, "CopySubresourceRegion", destination ? static_cast<const void*>(a_source) : a_destination);
+				Unknown("CopySubresourceRegion", destination ? static_cast<const void*>(a_source) : a_destination);
 				return;
 			}
 			if (destination->kind == NativeResource::Kind::Shell) {
-				static std::atomic_flag logged;
-				RefuseShell(logged, "CopySubresourceRegion into", *destination);
+				RefuseShell("CopySubresourceRegion into", *destination);
 				return;
 			}
 			if (source->kind == NativeResource::Kind::Shell) {
 				const auto window = ReadWindow(*source, a_source);
 				if (!window.record || a_sourceSub % window.shellMips < window.missing) {
-					static std::atomic_flag logged;
-					RefuseShell(logged, "CopySubresourceRegion of a level not loaded from", *source);
+					RefuseShell("CopySubresourceRegion of a level not loaded from", *source);
 					return;
 				}
 				a_sourceSub = a_sourceSub % window.shellMips - window.missing + a_sourceSub / window.shellMips * window.record->shape.mips;
@@ -1588,15 +1582,7 @@ namespace RenderGraph::Engine::Native
 			if (destination == source && a_destinationSub == a_sourceSub)
 				return;
 			NoteWrite(*destination);
-			bool recorded = false, routed = false;
-			CopyRhi("copy region " + source->name + " to " + destination->name, destination, source, false, a_destinationSub, a_x, a_y, a_z, a_sourceSub, a_box, recorded,
-				&routed);
-			NoteRun("CopySubresourceRegion", *destination, routed);
-			if (!recorded) {
-				static std::atomic_flag logged;
-				if (!logged.test_and_set())
-					logger::warn("[ORG native] CopySubresourceRegion from \"{}\" to \"{}\" is not a copy native makes (logged once)", source->name, destination->name);
-			}
+			RunCopy("CopySubresourceRegion", "copy region ", destination, source, false, a_destinationSub, a_x, a_y, a_z, a_sourceSub, a_box);
 		}
 
 		void ContextCopyResource(ID3D11Resource* a_destination, ID3D11Resource* a_source)
@@ -1604,20 +1590,17 @@ namespace RenderGraph::Engine::Native
 			const auto destination = Resolve(a_destination);
 			auto source = Resolve(a_source);
 			if (!destination || !source) {
-				static std::atomic_flag logged;
-				Unknown(logged, "CopyResource", destination ? static_cast<const void*>(a_source) : a_destination);
+				Unknown("CopyResource", destination ? static_cast<const void*>(a_source) : a_destination);
 				return;
 			}
 			if (destination->kind == NativeResource::Kind::Shell) {
-				static std::atomic_flag logged;
-				RefuseShell(logged, "CopyResource into", *destination);
+				RefuseShell("CopyResource into", *destination);
 				return;
 			}
 			if (source->kind == NativeResource::Kind::Shell) {
 				const auto window = ReadWindow(*source, a_source);
 				if (!window.record || window.missing) {
-					static std::atomic_flag logged;
-					RefuseShell(logged, "CopyResource of levels not loaded from", *source);
+					RefuseShell("CopyResource of levels not loaded from", *source);
 					if (!window.record)
 						return;
 					// What is loaded still goes to its place.
@@ -1637,22 +1620,14 @@ namespace RenderGraph::Engine::Native
 				MarkWritten(*destination);
 				return;
 			}
-			bool recorded = false, routed = false;
-			CopyRhi("copy " + source->name + " to " + destination->name, destination, source, true, 0, 0, 0, 0, 0, nullptr, recorded, &routed);
-			NoteRun("CopyResource", *destination, routed);
-			if (!recorded) {
-				static std::atomic_flag logged;
-				if (!logged.test_and_set())
-					logger::warn("[ORG native] CopyResource from \"{}\" to \"{}\" is not a copy native makes (logged once)", source->name, destination->name);
-			}
+			RunCopy("CopyResource", "copy ", destination, source, true, 0, 0, 0, 0, 0, nullptr);
 		}
 
 		void ContextGenerateMips(ID3D11ShaderResourceView* a_view)
 		{
 			const auto record = Resolve(a_view);
 			if (!record || record->kind != NativeResource::Kind::Image) {
-				static std::atomic_flag logged;
-				Unknown(logged, "GenerateMips", a_view);
+				Unknown("GenerateMips", a_view);
 				return;
 			}
 			NoteWrite(*record);
@@ -1668,8 +1643,7 @@ namespace RenderGraph::Engine::Native
 		{
 			const auto record = Resolve(a_view);
 			if (!record || record->kind != NativeResource::Kind::Image || !a_color) {
-				static std::atomic_flag logged;
-				Unknown(logged, "ClearRenderTargetView", a_view);
+				Unknown("ClearRenderTargetView", a_view);
 				return;
 			}
 			if (Skeleton::Sites::TakeContextColourClear(a_view, a_color)) {
@@ -1713,8 +1687,7 @@ namespace RenderGraph::Engine::Native
 		{
 			const auto record = Resolve(a_view);
 			if (!record || record->kind != NativeResource::Kind::Image) {
-				static std::atomic_flag logged;
-				Unknown(logged, "ClearDepthStencilView", a_view);
+				Unknown("ClearDepthStencilView", a_view);
 				return;
 			}
 			if (Skeleton::Sites::TakeContextDepthClear(a_view, a_flags, a_depth, a_stencil)) {
