@@ -1269,7 +1269,9 @@ namespace SceneRenderer
 			// Its nodes live while it holds its publication's retirement node. If the publication was released anyway (a defect), it writes nothing
 			// and asks for a full write.
 			const bool alive = EngineReleases::Alive(list->publication);
-			const std::uint32_t age = Scene::FrameView::Get().SceneStep() - list->frame;
+			// The render thread may have begun the next frame already, whose verdict is not late.
+			const auto step = Scene::FrameView::Get().SceneStep();
+			const std::uint32_t age = step > list->frame ? step - list->frame : 0;
 			Util::AtomicMax(r.writeAgeMax, age);
 			if (!alive) {
 				static std::uint32_t expiredLogged = 0;
