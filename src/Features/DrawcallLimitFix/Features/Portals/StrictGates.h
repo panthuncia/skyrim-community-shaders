@@ -23,22 +23,6 @@ namespace SceneRenderer::Direct
 
 namespace DCLF::Portals
 {
-	class ProgramWords
-	{
-	public:
-		explicit ProgramWords(std::span<const std::uint32_t> a_words);
-		std::uint32_t Count() const { return count; }
-		/** @brief The walk reached the program's room (kPortalReached). */
-		bool Reached(std::uint32_t a_program) const;
-		/** @brief Whether the room's compound frustum has operators, so Process1 tests it. */
-		bool HasOps(std::uint32_t a_program) const;
-
-	private:
-		const std::uint32_t* Entry(std::uint32_t a_program) const;
-		std::span<const std::uint32_t> words;
-		std::uint32_t count = 0;
-	};
-
 	struct GateLink
 	{
 		enum Kind : std::uint8_t
@@ -67,27 +51,16 @@ namespace DCLF::Portals
 	void ChainOf(const void* a_object, GateChain& a_out);
 
 	/**
-	 * @brief What a strict light's cull does under a chain: closed, or untested, or tested against a room program's compound frustum.
-	 * unmodelled means a multibound shape the engine would test, so the verdict is open.
-	 */
-	struct GateVerdict
-	{
-		bool open = true, untested = false, unmodelled = false;
-		std::uint32_t program = kPortalNoProgram;
-	};
-	GateVerdict Evaluate(std::span<const GateLink> a_chain, const Context& a_context);
-
-	/**
 	 * @brief The verdicts publication: an 8-word header, then each gate's verdict per context of the atlas.
 	 * Gate 0 is the empty chain, open everywhere, used by objects past the column and gates past the count.
 	 */
 	inline constexpr std::uint32_t kGateHeaderWords = 8;
 	inline constexpr std::uint32_t kGateClosed = 0xFFFFFFFEu;
-	/** @brief A gate's verdict word for one context. Camera contexts are open. */
+	/**
+	 * @brief What a strict light's cull does under a chain: kGateClosed, the room program whose compound frustum tests the object, or
+	 * kPortalNoProgram for open. Camera contexts are open.
+	 */
 	std::uint32_t GateWord(std::span<const GateLink> a_chain, const Context& a_context);
-
-	/** @brief Whether a strict light culls object a_object of the bound. Any thread. */
-	bool StrictGateRejectsCpu(const Direct::StrictGates& a_gates, std::uint32_t a_context, std::uint32_t a_object, const float a_centre[3], float a_radius);
 
 	/** @brief The gates a strict light's CPU cull reads, held by a_hold while the cull reads them. */
 	Direct::StrictGates StrictGatesOf(std::span<const std::uint32_t> a_gates, std::span<const std::uint32_t> a_atlas, std::span<const std::uint32_t> a_objectGates,
