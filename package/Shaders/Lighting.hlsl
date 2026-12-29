@@ -3069,6 +3069,10 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 						const float3 vertexAO = ColorManagement::PBRVertexColorToLinear(LodTerrainVertexBrightness(groundPoint).xxx);
 						groundAlbedo *= lerp(1.0, Color::LinearToPBRMaterial(lerp(1.0, vertexAO, SharedData::truePBRSettings.VertexAOStrength)), groundPbr);
 					}
+#			if defined(TRUE_PBR)
+					// This shader scales all its light by PBRLightingScale, legacy land's does not.
+					groundAlbedo /= lerp(Color::PBRLightingScale, 1.0, groundPbr);
+#			endif
 					baseColor.rgb = lerp(baseColor.rgb, groundAlbedo, baseBlend);
 					// The page albedo carries the land's vertex tint in place of the object's.
 					input.Color.rgb = lerp(input.Color.rgb, 1.0, baseBlend);
