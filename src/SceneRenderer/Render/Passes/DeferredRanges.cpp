@@ -141,25 +141,13 @@ namespace SceneRenderer::Draws
 			return;
 		const auto& frame = *a_range.frame;
 		// This pass declares none of DCLF's buffers, whose arguments and counts the colour epoch wrote.
-		auto full = rhi::FullMemoryBarrier();
-		rhi::BarrierBatch barrier{};
-		barrier.globals = { &full, 1u };
-		a_list.Barriers(barrier);
+		const rhi::GlobalBarrier full = rhi::FullMemoryBarrier();
+		a_list.Barriers({ {}, {}, { &full, 1 } });
 		a_list.SetDescriptorHeaps(frame.resourceHeap, frame.samplerHeap);
 		std::array<rhi::ColorAttachment, kTargets> colours{};
-		for (std::size_t i = 0; i < a_colours.size(); ++i) {
-			colours[i].rtv = a_colours[i].view;
-			colours[i].resource = a_colours[i].resource;
-			colours[i].loadOp = rhi::LoadOp::Load;
-			colours[i].storeOp = rhi::StoreOp::Store;
-		}
-		rhi::DepthAttachment depth{};
-		depth.dsv = a_depth.view;
-		depth.resource = a_depth.resource;
-		depth.depthLoad = rhi::LoadOp::Load;
-		depth.depthStore = rhi::StoreOp::Store;
-		depth.stencilLoad = rhi::LoadOp::Load;
-		depth.stencilStore = rhi::StoreOp::Store;
+		for (std::size_t i = 0; i < a_colours.size(); ++i)
+			colours[i] = { .rtv = a_colours[i].view, .resource = a_colours[i].resource };
+		rhi::DepthAttachment depth{ .dsv = a_depth.view, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store, .resource = a_depth.resource };
 		rhi::PassBeginInfo begin{};
 		begin.width = frame.width;
 		begin.height = frame.height;

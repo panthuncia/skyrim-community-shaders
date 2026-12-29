@@ -134,23 +134,13 @@ namespace SceneRenderer::Draws
 	std::array<rhi::ColorAttachment, N> LoadedColours(org::PassRecordContext& a_recording, const std::array<org::DeclaredViewToken, N>& a_tokens, std::uint32_t a_count)
 	{
 		std::array<rhi::ColorAttachment, N> out{};
-		for (std::uint32_t i = 0; i < a_count; ++i) {
-			out[i].rtv = a_recording.View(a_tokens[i]);
-			out[i].loadOp = rhi::LoadOp::Load;
-			out[i].storeOp = rhi::StoreOp::Store;
-			out[i].resource = a_recording.Resolve(a_tokens[i].Resource()).GetHandle();
-		}
+		for (std::uint32_t i = 0; i < a_count; ++i)
+			out[i] = { .rtv = a_recording.View(a_tokens[i]), .resource = a_recording.Resolve(a_tokens[i].Resource()).GetHandle() };
 		return out;
 	}
 	/** @brief The depth attachment, depth and stencil loaded and stored. */
 	inline rhi::DepthAttachment LoadedDepth(org::PassRecordContext& a_recording, const org::DeclaredViewToken& a_view)
 	{
-		rhi::DepthAttachment depth{};
-		depth.dsv = a_recording.View(a_view);
-		depth.depthLoad = rhi::LoadOp::Load;
-		depth.depthStore = rhi::StoreOp::Store;
-		depth.stencilLoad = rhi::LoadOp::Load;
-		depth.stencilStore = rhi::StoreOp::Store;
-		return depth;
+		return { .dsv = a_recording.View(a_view), .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store };
 	}
 }

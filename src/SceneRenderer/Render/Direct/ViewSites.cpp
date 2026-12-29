@@ -311,11 +311,7 @@ namespace SceneRenderer::Direct::detail
 				depthBarrier.afterLayout = rhi::ResourceLayout::DepthReadWrite;
 				depthBarrier.discard = true;
 				a_list.Barriers(rhi::BarrierBatch{ { &depthBarrier, 1 }, {}, {} });
-				rhi::ColorAttachment colour{};
-				colour.rtv = targets.colours[face.face];
-				colour.loadOp = rhi::LoadOp::Load;
-				colour.storeOp = rhi::StoreOp::Store;
-				colour.resource = targets.targetResource;
+				const rhi::ColorAttachment colour{ .rtv = targets.colours[face.face], .resource = targets.targetResource };
 				rhi::DepthAttachment depth{};
 				depth.dsv = targets.dsv;
 				depth.depthLoad = rhi::LoadOp::Clear;
@@ -345,12 +341,8 @@ namespace SceneRenderer::Direct::detail
 			auto& face = a_view.faces.front();
 			const auto& shape = *a_view.shape;
 			Barrier(a_list, kAttachments);
-			rhi::DepthAttachment depth{};
-			depth.dsv = a_run.targets->depth;  // the main depth this recording binds (UseSiteImages)
-			depth.depthLoad = rhi::LoadOp::Load;
-			depth.depthStore = rhi::StoreOp::Store;
-			depth.stencilLoad = rhi::LoadOp::Load;
-			depth.stencilStore = rhi::StoreOp::Store;
+			// The main depth this recording binds (UseSiteImages).
+			rhi::DepthAttachment depth{ .dsv = a_run.targets->depth, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store };
 			rhi::PassBeginInfo begin{};
 			begin.depth = &depth;
 			begin.width = shape.width;
@@ -438,23 +430,17 @@ namespace SceneRenderer::Direct::detail
 		const std::uint32_t count = forwardPart ? Draws::kForwardTargets : 2u;
 		std::array<rhi::ColorAttachment, Draws::kColorTargets> colours{};
 		for (std::uint32_t i = 0; i < count; ++i) {
-			const bool declared = i < a_images.colours.size();
-			const bool mask = forwardPart && i == 1;
-			colours[i].rtv = declared ? a_images.colours[i].view : mask ? main.mask :
-			                                                              main.colours[i];
-			colours[i].loadOp = rhi::LoadOp::Load;
-			colours[i].storeOp = rhi::StoreOp::Store;
-			colours[i].resource = declared ? a_images.colours[i].resource : mask ? main.maskResource :
-			                                                                       main.colourResources[i];
+			if (i < a_images.colours.size())
+				colours[i] = { .rtv = a_images.colours[i].view, .resource = a_images.colours[i].resource };
+			else if (forwardPart && i == 1)
+				colours[i] = { .rtv = main.mask, .resource = main.maskResource };
+			else
+				colours[i] = { .rtv = main.colours[i], .resource = main.colourResources[i] };
 		}
-		rhi::DepthAttachment depth{};
-		depth.dsv = !a_images.depths.empty() ? a_images.depths.front().view : view.targets->dsv;
+		const auto depthView = !a_images.depths.empty() ? a_images.depths.front().view : view.targets->dsv;
 		if (noForward)
-			return RecordFirstPersonRefraction(a_list, slot, *run, a_images, depth.dsv, batches);
-		depth.depthLoad = rhi::LoadOp::Load;
-		depth.depthStore = rhi::StoreOp::Store;
-		depth.stencilLoad = rhi::LoadOp::Load;
-		depth.stencilStore = rhi::StoreOp::Store;
+			return RecordFirstPersonRefraction(a_list, slot, *run, a_images, depthView, batches);
+		rhi::DepthAttachment depth{ .dsv = depthView, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store };
 		rhi::PassBeginInfo begin{};
 		begin.colors = { colours.data(), count };
 		begin.depth = &depth;

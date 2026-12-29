@@ -65,17 +65,9 @@ namespace SceneRenderer::Direct::detail
 			{
 				const auto& targets = *a_run.targets;
 				const auto& shape = *a_run.shape;
-				for (std::uint32_t i = 0; a_colours && i < targets.count; ++i) {
-					colours[i].rtv = targets.colours[i];
-					colours[i].loadOp = rhi::LoadOp::Load;
-					colours[i].storeOp = rhi::StoreOp::Store;
-					colours[i].resource = targets.colourResources[i];
-				}
-				depth.dsv = targets.depth;
-				depth.depthLoad = rhi::LoadOp::Load;
-				depth.depthStore = rhi::StoreOp::Store;
-				depth.stencilLoad = rhi::LoadOp::Load;
-				depth.stencilStore = rhi::StoreOp::Store;
+				for (std::uint32_t i = 0; a_colours && i < targets.count; ++i)
+					colours[i] = { .rtv = targets.colours[i], .resource = targets.colourResources[i] };
+				depth = { .dsv = targets.depth, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store };
 				begin.colors = { colours.data(), a_colours ? targets.count : 0u };
 				begin.depth = &depth;
 				begin.width = shape.width;

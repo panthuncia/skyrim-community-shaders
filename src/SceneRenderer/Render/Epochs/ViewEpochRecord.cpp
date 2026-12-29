@@ -253,12 +253,8 @@ namespace SceneRenderer
 							colours[0].storeOp = rhi::StoreOp::Store;
 							begin.colors = { colours.data(), 1 };
 						} else if (mode == DrawMode::Colour) {
-							for (std::uint32_t i = 0; i < 2; ++i) {
-								colours[i].rtv = a_recording.View(a_bindings.colours[i]);
-								colours[i].loadOp = rhi::LoadOp::Load;
-								colours[i].storeOp = rhi::StoreOp::Store;
-								colours[i].resource = a_recording.Resolve(a_bindings.colours[i].Resource()).GetHandle();
-							}
+							for (std::uint32_t i = 0; i < 2; ++i)
+								colours[i] = { .rtv = a_recording.View(a_bindings.colours[i]), .resource = a_recording.Resolve(a_bindings.colours[i].Resource()).GetHandle() };
 							begin.colors = { colours.data(), 2 };
 						}
 						rhi::DepthAttachment depth{};

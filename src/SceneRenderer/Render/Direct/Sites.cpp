@@ -511,16 +511,9 @@ namespace SceneRenderer::Direct::detail
 			                                                                                               0u;
 			for (std::uint32_t i = 0; i < count; ++i) {
 				const bool mask = forward && i == 1;
-				colours[i].rtv = mask ? targets.mask : targets.colours[i];
-				colours[i].loadOp = rhi::LoadOp::Load;
-				colours[i].storeOp = rhi::StoreOp::Store;
-				colours[i].resource = mask ? targets.maskResource : targets.colourResources[i];
+				colours[i] = { .rtv = mask ? targets.mask : targets.colours[i], .resource = mask ? targets.maskResource : targets.colourResources[i] };
 			}
-			depth.dsv = targets.depth;
-			depth.depthLoad = rhi::LoadOp::Load;
-			depth.depthStore = rhi::StoreOp::Store;
-			depth.stencilLoad = rhi::LoadOp::Load;
-			depth.stencilStore = rhi::StoreOp::Store;
+			depth = { .dsv = targets.depth, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store };
 			begin.colors = { colours.data(), count };
 			begin.depth = &depth;
 			begin.width = shape.width;
@@ -643,12 +636,7 @@ namespace SceneRenderer::Direct::detail
 		colour.clear.rgba[0] = colour.clear.rgba[1] = 0.5f;
 		colour.clear.rgba[2] = colour.clear.rgba[3] = 0.0f;
 		colour.resource = a_target.resource;
-		rhi::DepthAttachment depth{};
-		depth.dsv = a_depth;
-		depth.depthLoad = rhi::LoadOp::Load;
-		depth.depthStore = rhi::StoreOp::Store;
-		depth.stencilLoad = rhi::LoadOp::Load;
-		depth.stencilStore = rhi::StoreOp::Store;
+		rhi::DepthAttachment depth{ .dsv = a_depth, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store };
 		rhi::PassBeginInfo begin{};
 		begin.colors = { &colour, 1 };
 		begin.depth = &depth;
@@ -694,19 +682,9 @@ namespace SceneRenderer::Direct::detail
 			return;
 		const bool mask = a_run.site == Site::WaterMask;
 		std::array<rhi::ColorAttachment, Api::kDeferredRangeTargets> colours{};
-		for (std::size_t i = 0; i < a_colours.size(); ++i) {
-			colours[i].rtv = a_colours[i].view;
-			colours[i].resource = a_colours[i].resource;
-			colours[i].loadOp = rhi::LoadOp::Load;
-			colours[i].storeOp = rhi::StoreOp::Store;
-		}
-		rhi::DepthAttachment depth{};
-		depth.dsv = a_depth.view;
-		depth.resource = a_depth.resource;
-		depth.depthLoad = rhi::LoadOp::Load;
-		depth.depthStore = rhi::StoreOp::Store;
-		depth.stencilLoad = rhi::LoadOp::Load;
-		depth.stencilStore = rhi::StoreOp::Store;
+		for (std::size_t i = 0; i < a_colours.size(); ++i)
+			colours[i] = { .rtv = a_colours[i].view, .resource = a_colours[i].resource };
+		rhi::DepthAttachment depth{ .dsv = a_depth.view, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store, .resource = a_depth.resource };
 		const auto& shape = *a_run.shape;
 		rhi::PassBeginInfo begin{};
 		begin.colors = { colours.data(), static_cast<std::uint32_t>(a_colours.size()) };
@@ -808,10 +786,8 @@ namespace SceneRenderer::Direct::detail
 			return drawn;
 		};
 		const std::uint32_t drawnBefore = drawnNow();
-		auto full = rhi::FullMemoryBarrier();
-		rhi::BarrierBatch barrier{};
-		barrier.globals = { &full, 1u };
-		a_list.Barriers(barrier);
+		const rhi::GlobalBarrier full = rhi::FullMemoryBarrier();
+		a_list.Barriers({ {}, {}, { &full, 1 } });
 		const std::size_t siteIndex = static_cast<std::size_t>(run->site);
 		const std::uint32_t statsSlot = run->slot->ownsEpochs ? SiteStats::Begin(run->device, a_list, siteIndex, run->frameValue) : ~0u;
 		switch (run->site) {
@@ -1735,10 +1711,8 @@ namespace SceneRenderer::Direct
 		if (!a_run || !a_run->valid || !a_run->water)
 			return false;
 		// Another epoch wrote the colour commit's uploads that these draws read.
-		auto full = rhi::FullMemoryBarrier();
-		rhi::BarrierBatch barrier{};
-		barrier.globals = { &full, 1u };
-		a_list.Barriers(barrier);
+		const rhi::GlobalBarrier full = rhi::FullMemoryBarrier();
+		a_list.Barriers({ {}, {}, { &full, 1 } });
 		const auto start = Clock::now();
 		RecordWaterSite(a_list, *a_run, a_colours, a_depth);
 		Add(a_run->slot->counters.recordUs[static_cast<std::size_t>(a_run->site)], MicrosecondsSince(start));
