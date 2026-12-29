@@ -1,6 +1,7 @@
 #include "Diagnostics/History/MenuTimes.h"
 
 #include "Diagnostics/History/History.h"
+#include "Diagnostics/History/MemoryHistory.h"
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Utils/Clocks.h"
