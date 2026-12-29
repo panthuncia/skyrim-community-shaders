@@ -593,7 +593,7 @@ DynamicCubemapsPasses::DynamicCubemapsPasses() = default;
 DynamicCubemapsPasses::~DynamicCubemapsPasses() = default;
 
 void DynamicCubemapsPasses::Setup()
-{
+try {
 	if (!BeginSetup())
 		return;
 	auto state = std::make_unique<Impl>();
@@ -666,6 +666,8 @@ void DynamicCubemapsPasses::Setup()
 	}
 	logger::info("[ORG] Dynamic Cubemaps: the cubemaps update on the render graph at DeferredPasses ({0}x{0}, {1} mips); the client follows the frame revisions",
 		kSize, kMips);
+} catch (const std::exception& e) {
+	Fatal(fmt::format("setup threw: {}", e.what()));
 }
 
 void DynamicCubemapsPasses::Impl::MakeClient(const Imports& a_imports, FrameAnchors::ClientDesc& a_client)

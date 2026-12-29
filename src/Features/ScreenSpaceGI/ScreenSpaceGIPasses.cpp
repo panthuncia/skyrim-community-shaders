@@ -565,7 +565,7 @@ ScreenSpaceGIPasses::ScreenSpaceGIPasses() = default;
 ScreenSpaceGIPasses::~ScreenSpaceGIPasses() = default;
 
 void ScreenSpaceGIPasses::Setup()
-{
+try {
 	if (!BeginSetup())
 		return;
 	using Frame::DependsOn;
@@ -661,6 +661,8 @@ void ScreenSpaceGIPasses::Setup()
 		"[ORG] Screen Space GI runs on the render graph ({}x{}, {}, resolution mode {}, blur {}); its textures, programs and client "
 		"follow the frame revisions",
 		render.width, render.height, config.enabled ? "on" : "off", config.resolutionMode, config.blur);
+} catch (const std::exception& e) {
+	Fatal(fmt::format("setup threw: {}", e.what()));
 }
 
 void ScreenSpaceGIPasses::Prepass()
