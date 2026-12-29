@@ -51,11 +51,7 @@ namespace Snapshot::FaceTint
 		{
 			std::uint64_t staged = 0, stagedFrame = 0, done = 0;
 		};
-		Render& RenderSide()
-		{
-			static Render render;
-			return render;
-		}
+		Render g_render;  // render owner
 
 		struct Stats
 		{
@@ -317,18 +313,14 @@ namespace Snapshot::FaceTint
 		if (!installed || RenderGraph::Frame::Driver::Current().kind != RenderGraph::Frame::Kind::World)
 			return;
 		const auto* block = Snapshot::CurrentBlock<Block>();
-		auto& render = RenderSide();
+		auto& render = g_render;
 		const auto frame = RenderGraph::FrameClock::BeginFrame();
-		const auto find = [&](std::uint64_t a_serial) -> const Bake* {
-			if (block)
-				for (const auto& bake : block->bakes)
-					if (bake->serial == a_serial)
-						return bake.get();
-			return nullptr;
-		};
 		// That frame's pre-depth stage is submitted, so the copy reads what it drew.
 		if (render.staged && frame > render.stagedFrame) {
-			if (const auto* bake = find(render.staged)) {
+			for (std::size_t i = 0; block && i < block->bakes.size(); ++i) {
+				const auto& bake = block->bakes[i];
+				if (bake->serial != render.staged)
+					continue;
 				// The copy's extent is the source's, so a smaller destination would be written past its end.
 				D3D11_TEXTURE2D_DESC to{}, from{};
 				bake->destination->GetDesc(&to);
