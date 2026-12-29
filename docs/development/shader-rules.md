@@ -446,8 +446,7 @@ for shader model 6.6 or later. Take the acceleration structure from `ResourceDes
 structure's address on Vulkan devices whose heap can't hold acceleration structures, so the load must be a direct one: don't store
 the object in a struct or pass it through a `select`.
 
-**Check.** The validation commands in `.claude/CLAUDE.md` ("Shader validation"): `tools/validate-shaders.py` compiles every variant, and
-`tools/verify-shader-refactor.py` proves that a refactor changes nothing. CI compiles the full set.
+**Check.** `tools/validate-shaders.py` compiles every variant, and `tools/verify-shader-refactor.py` proves that a refactor changes nothing. CI compiles the full set.
 
 ## What BasicRHI already handles
 
