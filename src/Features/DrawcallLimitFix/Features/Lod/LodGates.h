@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace RE
 {
@@ -63,13 +64,8 @@ namespace DCLF::Features::Lod::LodGates
 		bool forced = false;                // released without a flip, so the coordinator drops the gate's state
 		std::array<const void*, 2> kept{};  // the block's root keys: the object NiNode, or the terrain land and water nodes
 	};
-	/** @brief Takes every outcome posted since the last call, oldest first. */
-	void DrainOutcomes(void (*a_visit)(void*, const Outcome&), void* a_context);
-	template <class F>
-	void DrainOutcomes(F&& a_visit)
-	{
-		DrainOutcomes([](void* a_context, const Outcome& a_outcome) { (*static_cast<F*>(a_context))(a_outcome); }, &a_visit);
-	}
+	/** @brief Appends every outcome posted since the last call, oldest first. */
+	void DrainOutcomes(std::vector<Outcome>& a_out);
 
 	/** @brief The report line of the counters since the last call, which are then reset. */
 	std::string ReportLine(std::uint32_t a_frames);

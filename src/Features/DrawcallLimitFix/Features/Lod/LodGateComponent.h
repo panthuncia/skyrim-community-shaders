@@ -5,6 +5,7 @@
 // then flips it. The game half releases the flip when it adopts that publication.
 // See dclf-architecture.md, "LOD gates: the scene side".
 
+#include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Api/Feature.h"
@@ -64,12 +65,6 @@ namespace DCLF::Features::Lod::Gates
 		std::uint64_t token = 0;
 		std::uint8_t side = 0;
 	};
-	struct GateOutcome
-	{
-		std::uint64_t token = 0;
-		bool forced = false;
-		std::array<const void*, 2> kept{};  // see LodGates::Outcome::kept
-	};
 	struct GateStats
 	{
 		std::uint64_t opened = 0, flipped = 0, retiredFlipped = 0, retiredForced = 0, forcedOpen = 0, unknownOutcomes = 0, superseded = 0;
@@ -86,7 +81,7 @@ namespace DCLF::Features::Lod::Gates
 		// The gates' roots live in the coordinator's marks. Tags are erased with their tracked entry.
 		ankerl::unordered_dense::map<const RE::BSGeometry*, GateTag> gateTags;
 		std::vector<const void*> gateEntries;       // scratch, reused by each walk
-		std::vector<GateOutcome> gateOutcomesHeld;  // taken, not applied yet
+		std::vector<LodGates::Outcome> gateOutcomesHeld;  // taken, not applied yet
 		GateStats gateStats;
 	};
 
@@ -105,10 +100,6 @@ namespace DCLF::Features::Lod::Gates
 					return false;
 		return true;
 	}
-
-	/** @brief Null before the state is made. */
-	inline GateState* StateOf(void* a_componentState) { return static_cast<GateState*>(a_componentState); }
-	inline bool IsGateMark(const Api::Mark& a_mark) { return a_mark.component.index == component.index; }
 
 	/** @brief Installs the engine hooks, then registers the rest. */
 	void RegisterGates(Api::InstallContext& a_context);

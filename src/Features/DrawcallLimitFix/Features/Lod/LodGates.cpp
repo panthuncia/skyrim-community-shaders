@@ -317,14 +317,12 @@ namespace DCLF::Features::Lod::LodGates
 		// Lock-free stacks for outcomes and newly opened gates. They live as long as the process.
 		org::runtime::PushStack<Outcome, org::runtime::QueueTeardown::Leak> outcomes;
 
-		void PostOutcome(const Outcome& a_outcome) { outcomes.Push(a_outcome); }
-
 		// Posted after the gate's own event, so the coordinator sees it in that batch or later. Idempotent.
 		void PostKept(std::uint64_t a_token, const std::array<RE::NiAVObject*, 2>& a_nodes)
 		{
 			if (!a_token || !a_nodes[0])
 				return;
-			PostOutcome({ a_token, false, { a_nodes[0], a_nodes[1] } });
+			outcomes.Push({ a_token, false, { a_nodes[0], a_nodes[1] } });
 			counters.kept.fetch_add(1, std::memory_order_relaxed);
 			Extensions::WakeChannel(gatesChannel);
 		}
@@ -532,7 +530,7 @@ namespace DCLF::Features::Lod::LodGates
 
 		void NoteForced(Gate& a_gate)
 		{
-			PostOutcome({ a_gate.token, true });
+			outcomes.Push({ a_gate.token, true });
 			counters.forced.fetch_add(1, std::memory_order_relaxed);
 		}
 
@@ -1106,14 +1104,14 @@ namespace DCLF::Features::Lod::LodGates
 		counters.flipFrames.fetch_add(gate->flippedFrame - gate->openedFrame, std::memory_order_relaxed);
 		gate->word.store(Word(a_token, kFlipped), std::memory_order_release);
 		flipActive.store(0, std::memory_order_release);
-		PostOutcome({ a_token, false });
+		outcomes.Push({ a_token, false });
 		counters.flipped.fetch_add(1, std::memory_order_relaxed);
 		return true;
 	}
 
-	void DrainOutcomes(void (*a_visit)(void*, const Outcome&), void* a_context)
+	void DrainOutcomes(std::vector<Outcome>& a_out)
 	{
-		outcomes.Drain([&](Outcome&& a_outcome) { a_visit(a_context, a_outcome); });
+		outcomes.Drain([&](Outcome&& a_outcome) { a_out.push_back(a_outcome); });
 	}
 
 	std::string ReportLine(std::uint32_t a_frames)
