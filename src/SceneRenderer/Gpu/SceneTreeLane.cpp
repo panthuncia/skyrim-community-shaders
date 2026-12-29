@@ -63,8 +63,7 @@ namespace SceneRenderer::ScenePublish::TreeLane
 					gates.push_back(GateOf(*static_cast<const RE::NiAVObject*>(a_records.nodes[at].key), at));  // lifetime-ok: in the attach's hook
 			return gates;
 		}
-
-		}
+	}
 
 	void Install(void (*a_wake)(), bool a_checked)
 	{

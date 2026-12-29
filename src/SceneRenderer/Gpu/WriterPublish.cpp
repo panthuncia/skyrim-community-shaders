@@ -1015,6 +1015,7 @@ namespace SceneRenderer::WriterPublish
 			index.clear();
 			keyedTargets.clear();
 			++indexGeneration;
+			// Under the lock, as Unindex reads them.
 			actorSeq = Actors::g_seq.load(std::memory_order_acquire);
 			objectSeq = Objects::g_records.LastPublish();
 		}
