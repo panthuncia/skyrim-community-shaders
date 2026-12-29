@@ -4,20 +4,15 @@ namespace Util::Runtime
 {
 	std::string Names(Set a_set)
 	{
-		std::vector<std::string_view> names;
-		if (a_set & kSe1597)
-			names.push_back("SE 1.5.97");
-		if (a_set & kAe1170)
-			names.push_back("AE 1.6.1170");
-		if (a_set & kAe17104)
-			names.push_back("AE 1.7.104");
-		if (a_set & kAeGog1179)
-			names.push_back("AE 1.6.1179 GOG");
+		static constexpr std::pair<Set, std::string_view> kNames[]{ { kSe1597, "SE 1.5.97" }, { kAe1170, "AE 1.6.1170" }, { kAe17104, "AE 1.7.104" }, { kAeGog1179, "AE 1.6.1179 GOG" } };
 		std::string out;
-		for (std::size_t i = 0; i < names.size(); ++i) {
-			if (i)
-				out += i + 1 == names.size() ? " and " : ", ";
-			out += names[i];
+		for (Set left = a_set & kAll; const auto& [game, name] : kNames) {
+			if (!(left & game))
+				continue;
+			left &= ~game;
+			if (!out.empty())
+				out += left ? ", " : " and ";
+			out += name;
 		}
 		return out.empty() ? std::string("no runtime") : out;
 	}

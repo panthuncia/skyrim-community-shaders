@@ -2,7 +2,7 @@
 
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Utils/FileSystem.h"
-#include "Utils/Logging.h"
+#include "Utils/Modules.h"
 
 #include <filesystem>
 
@@ -13,23 +13,9 @@ namespace DxvkLoader
 		/** @brief The DXVK object a Tripwire handle wraps, null for a native one. Any thread. */
 		IUnknown* __stdcall ResolveForeignObject(IUnknown* a_object) { return RenderGraph::Engine::Tripwire::UnwrapObject(a_object); }
 
-		std::string ModuleNameAt(const void* a_address)
-		{
-			HMODULE owner = nullptr;
-			if (!::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-					reinterpret_cast<LPCWSTR>(a_address), &owner))
-				return "<no module>";
-			wchar_t buf[MAX_PATH]{};
-			const DWORD n = ::GetModuleFileNameW(owner, buf, MAX_PATH);
-			return n ? Util::PathHelpers::ToUtf8(std::filesystem::path(std::wstring(buf, n)).filename()) : "<unknown module>";
-		}
-
 		/**
-		 * @brief An export's address from the module's own export table.
-		 *
-		 * Capture tools that hook D3D11 (RenderDoc) hook GetProcAddress too, and match the libraries by name substring, so `dxvk_d3d11.dll`
-		 * counts as `d3d11.dll`. GetProcAddress then returns the tool's own entry point, which forwards to the system's runtime. The log names
-		 * the module that answered.
+		 * @brief An export's address from the module's own export table. RenderDoc hooks GetProcAddress and takes `dxvk_d3d11.dll` for
+		 * `d3d11.dll`, so that would return its own entry point, which calls the system's runtime.
 		 */
 		FARPROC ResolveExport(HMODULE a_module, const char* a_name)
 		{
@@ -59,8 +45,8 @@ namespace DxvkLoader
 			if (!direct)
 				return viaLoader;
 			if (viaLoader != direct)
-				logger::warn("[DXVK] GetProcAddress({}) is interposed: it returns {} in {} instead of DXVK's {}; calling DXVK directly",
-					a_name, reinterpret_cast<const void*>(viaLoader), viaLoader ? ModuleNameAt(reinterpret_cast<const void*>(viaLoader)) : "<null>", reinterpret_cast<const void*>(direct));
+				logger::warn("[DXVK] GetProcAddress({}) is interposed: it returns {} instead of DXVK's {}; calling DXVK directly",
+					a_name, Util::ModuleOffset(reinterpret_cast<const void*>(viaLoader)), reinterpret_cast<const void*>(direct));
 			return direct;
 		}
 	}
@@ -68,19 +54,8 @@ namespace DxvkLoader
 	// Relative to the plugin, for the mod managers' virtual file systems.
 	std::filesystem::path GetRuntimeDir()
 	{
-		HMODULE self = nullptr;
-		if (!::GetModuleHandleExW(
-				GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-				reinterpret_cast<LPCWSTR>(&GetRuntimeDir),
-				&self)) {
-			return {};
-		}
-		wchar_t buf[MAX_PATH]{};
-		const DWORD n = ::GetModuleFileNameW(self, buf, MAX_PATH);
-		if (n == 0 || n >= MAX_PATH) {
-			return {};
-		}
-		return std::filesystem::path(buf).parent_path() / L"CommunityShaders" / L"bin";
+		const std::filesystem::path plugin = Util::ModulePath(Util::ModuleAt(reinterpret_cast<const void*>(&GetRuntimeDir)));
+		return plugin.empty() ? plugin : plugin.parent_path() / L"CommunityShaders" / L"bin";
 	}
 
 	HMODULE LoadForForeignDraws()

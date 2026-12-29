@@ -8,13 +8,11 @@
 /** @brief The clocks CS times its own work with. Any thread. */
 namespace Util
 {
-	/** @brief steady_clock in nanoseconds. */
 	inline std::int64_t ClockNs() noexcept
 	{
 		return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 	}
 
-	/** @brief QueryPerformanceCounter. */
 	inline std::int64_t ClockTicks() noexcept
 	{
 		LARGE_INTEGER t{};
@@ -36,7 +34,6 @@ namespace Util
 	/** @brief Sleeps the calling thread until a_deadline, to the precision of a spin. */
 	void SleepUntil(std::chrono::steady_clock::time_point a_deadline);
 
-	/** @brief The calling thread's CPU cycles (QueryThreadCycleTime). */
 	inline std::int64_t ThreadCycles() noexcept
 	{
 		ULONG64 cycles = 0;

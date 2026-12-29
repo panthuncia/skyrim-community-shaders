@@ -391,10 +391,7 @@ namespace Util
 		return g_activeDefaultsScopes > 0;
 	}
 
-	/**
-	 * @brief The settings a page draws: the feature's own, or while active a default-constructed copy. The feature's settings are never
-	 * touched, since each write to a bound one raises its frame variable. An edit made while active is lost, so lock the page.
-	 */
+	/** @brief The settings a page draws: the feature's own, or while active a default-constructed copy. An edit made while active is lost, so lock the page. */
 	template <class Settings>
 	class DefaultsWhileActive
 	{
@@ -942,25 +939,19 @@ namespace Util
 	/** @brief Slider that shows a 0..1 member as a percentage (lb..ub) and writes back only on edit. */
 	bool PercentageSlider(const char* label, float* data, float lb = 0.f, float ub = 100.f, const char* format = "%.1f %%", ImGuiSliderFlags flags = 0);
 
-	// Controls over a CS::Setting. Each edits a copy and calls Set on an edit, so the write raises the setting's event.
+	// ImGui's controls over a CS::Setting, true when edited. Each edits a copy and calls Set, so the write raises the setting's event.
 	// The copy stands for the setting in scene authoring, as PercentageSlider's temporary does.
 
-	/** @brief ImGui::Checkbox over a bool setting. @return True when the control edited the value. */
 	bool Checkbox(const char* label, CS::Setting<bool>& setting);
-
-	/** @brief ImGui::Checkbox over an unsigned setting used as a flag. An edit stores 0 or 1. */
 	bool Checkbox(const char* label, CS::Setting<std::uint32_t>& setting);
-
-	/** @brief ImGui::SliderInt over an int setting. @return True when the control edited the value. */
 	bool SliderInt(const char* label, CS::Setting<int>& setting, int min, int max, const char* format = "%d", ImGuiSliderFlags flags = 0);
 
-	/** @brief ImGui::SliderInt over an unsigned setting. Negative slider values clamp to zero. */
+	/** @brief Negative slider values clamp to zero. */
 	bool SliderInt(const char* label, CS::Setting<std::uint32_t>& setting, int min, int max, const char* format = "%d", ImGuiSliderFlags flags = 0);
 
-	/** @brief ImGui::SliderFloat over a float setting. @return True when the control edited the value. */
 	bool SliderFloat(const char* label, CS::Setting<float>& setting, float min, float max, const char* format = "%.3f", ImGuiSliderFlags flags = 0);
 
-	/** @brief ImGui::SliderFloat over one element of an array setting. An edit sets the whole array. */
+	/** @brief One element of an array setting. An edit sets the whole array. */
 	template <class S>
 	bool SliderFloat(const char* label, CS::SettingElement<S, float> element, float min, float max, const char* format = "%.3f", ImGuiSliderFlags flags = 0)
 	{
@@ -971,13 +962,8 @@ namespace Util
 		return true;
 	}
 
-	/** @brief ImGui::Combo over an int setting holding the item index. @return True when the control edited the value. */
 	bool Combo(const char* label, CS::Setting<int>& setting, const char* const items[], int itemCount, int popupMaxHeightInItems = -1);
-
-	/** @brief ImGui::Combo over an unsigned setting holding the item index. */
 	bool Combo(const char* label, CS::Setting<std::uint32_t>& setting, const char* const items[], int itemCount, int popupMaxHeightInItems = -1);
-
-	/** @brief ImGui::RadioButton over an int setting: a click stores v_button. @return True when the control edited the value. */
 	bool RadioButton(const char* label, CS::Setting<int>& setting, int v_button);
 
 	/**

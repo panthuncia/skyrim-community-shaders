@@ -508,7 +508,7 @@ namespace Util
 				return false;
 			}
 
-			// On the disk before the rename: a power cut in between must not leave the new name on an empty file.
+			// A power cut must not leave the new name on an empty file.
 			if (const HANDLE written = ::CreateFileW(temporaryPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
 				written != INVALID_HANDLE_VALUE) {
 				::FlushFileBuffers(written);

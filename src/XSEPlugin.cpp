@@ -67,10 +67,8 @@ std::list<std::string> errors;
 bool Load();
 
 /**
- * @brief Tells Windows that the game's sizes are in pixels. The game never says so, and Windows then enlarges its window by the display's
- * scaling: at 150% a window as large as the screen would reach past its edges, blurred. Per monitor, since displays can have different
- * scalings, and one can get another when its resolution changes. The first of the two per monitor modes: in the second,
- * title bars grow with the display, and the engine's window sizes do not count with that. It must come before the first window.
+ * @brief Tells Windows that the game's sizes are in pixels, or it enlarges and blurs the window by the display's scaling. Not the
+ * second per monitor mode: its title bars grow with the display, which the engine's window sizes don't count with. Before the first window.
  */
 static void UsePixelSizes()
 {
@@ -126,7 +124,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	UsePixelSizes();
 	// Before the first message a player can get.
 	I18n::GetSingleton()->InitEarly();
-	// The renderer does not support VR's engine loop, and there is no other one. Before anything of CS's is installed.
+	// The renderer does not support VR's engine loop. Before anything of CS's is installed.
 	if (REL::Module::IsVR())
 		RenderGraph::Fatal("Skyrim VR", "Community Shaders has no renderer for this game",
 			{ .what = T("ui.fatal.vr", "This version of Community Shaders does not support Skyrim VR."),
@@ -145,15 +143,13 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	Testing::LoadConfig();
 	Testing::InstallPageHeapReads();
 #ifdef CS_RELEASE_PROFILE
-	// Release builds turn crash diagnostics on unless something already set DXVK_DEBUG: device faults, GPU checkpoints and CS's
-	// crash markers name the GPU work that was running when a device is lost. For CS alone: a DXVK that is the system's d3d11.dll (Proton)
-	// would read it from the environment, and its own hang mode crashes on AMD cards when a plugin makes a D3D11 device there.
+	// Release builds turn crash diagnostics on, so a lost device names the GPU work that was running. For CS alone: a DXVK that is the
+	// system's d3d11.dll (Proton) would read it from the environment, and its hang mode crashes on AMD cards when a plugin makes a device.
 	if (!Switches::IsSet("DXVK_DEBUG"))
 		Switches::SetForCS("DXVK_DEBUG", "hang");
 #endif
 	// The graphics API (Vulkan or DirectX 12): sets CS_ORG_NATIVE_BACKEND for it.
 	GraphicsAPI::ApplyAtBoot();
-	// Every mode question reads what this works out from those switches.
 	RenderGraph::Mode::Resolve();
 	// A switch that turns off what the renderer needs stops the game here.
 	RenderGraph::Engine::Native::ApplySwitches();
@@ -225,7 +221,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 			Compat::Detect();
 			Compat::LocalMapUpgrade::Listen();
 			Compat::LocalMapEnhanced::ReadSettings();
-			// Every plugin is loaded: SceneWriterFramework's copies elect the one that patches the engine's scene writers.
+			// SceneWriterFramework's copies elect the one that patches the engine's scene writers.
 			if (errors.empty() && globals::features::drawcallLimitFix.loaded)
 				globals::features::drawcallLimitFix.PostLoad();
 			break;
@@ -234,9 +230,9 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 		{
 			Diagnostics::Memory::Profile::InstallGame();
 			if (errors.empty()) {
-				// Tripwire handles: self-test and report only (CS_ORG_TRIPWIRE_SELFTEST, CS_ORG_TRIPWIRE_LOG); no engine hooks.
+				// Self-test and report only (CS_ORG_TRIPWIRE_SELFTEST, CS_ORG_TRIPWIRE_LOG).
 				RenderGraph::Engine::Tripwire::Start();
-				// uProf profiling windows (CS_UPROF_WINDOW); nothing unless the switch names a zone.
+				// Nothing unless CS_UPROF_WINDOW names a zone.
 				UProfWindow::Install();
 				// The render graph's test commands (org:). Not in Release builds.
 				RenderGraph::TestSupport::Install();
@@ -252,10 +248,10 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 
 				auto shaderCache = globals::shaderCache;
 
-				// The shared wind is a service, not a feature: its capture runs whatever features are loaded.
+				// A service, not a feature: its capture runs whatever features are loaded.
 				Snapshot::RegisterCapture(&Wind::Capture);
 
-				// The diagnostic capture, whatever features load: a capture of a session one could not start is the most useful.
+				// Whatever features load: a capture of a session one could not start is the most useful.
 				Diagnostics::Sections::Install();
 				DrawcallLimitFix::InstallCaptureSections();
 				Testing::CaptureTest::Install();
@@ -291,7 +287,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				// Code off the main thread reads which menus are open from these flags, never the UI's menu map.
 				Util::MenuState::Watch();
 				globals::OnDataLoaded();
-				// The render thread's watchdog, from the first Present after the data loaded (HangWatchdog.h).
 				HangWatchdog::Start();
 				Scheduling::EngineJobs::OnDataLoaded(*Scheduling::TaskFramework::Get().engineJobs);
 				Simulation::OnDataLoaded();
@@ -308,8 +303,8 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 					std::this_thread::sleep_for(100ms);
 				}
 
-				// DCLF's startup pipeline step, once the shader compile has put the stages in the store. The main menu does not wait
-				// for it: its builds go on in the background, and a load holds its world until the step ends (DCLF's load hold).
+				// Once the shader compile has put the stages in the store. The main menu does not wait for it; a load holds its world until
+				// it ends (DCLF's load hold).
 				if (!globals::game::quitGame)
 					globals::features::drawcallLimitFix.StartPipelinePrecompile();
 

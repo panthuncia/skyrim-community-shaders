@@ -131,9 +131,7 @@ namespace Util::Settings
 	/**
 	 * @brief A feature's edits to save: what differs from its base, what changed since the last save or load, and the settings the user's
 	 * file already holds, each at its current value, less the edits handed back.
-	 * @param current The feature's settings now.
 	 * @param base Its defaults with the enabled Baseline packs applied.
-	 * @param storedEdits The edits the user's file holds.
 	 */
 	inline nlohmann::json EditsToSave(const nlohmann::json& current, const nlohmann::json& base, const nlohmann::json& storedEdits, const ReleasedEdits& released)
 	{

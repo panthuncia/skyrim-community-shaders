@@ -6,13 +6,11 @@
 namespace Util
 {
 	/**
-	 * @brief Renames a_from onto a_to (replacing it), one rename at a time in the process. Every rename the plugin makes goes through
-	 * here: the shader caches, ORG's shader cache included (RenderGraphRuntime hands it this).
+	 * @brief Renames a_from onto a_to (replacing it), one rename at a time. Every rename the plugin makes goes through here.
 	 *
-	 * Under Mod Organizer, usvfs (which redirects Data/) faults in its MoveFileExW hook, intermittently and with renames serialized, so
-	 * there the rename never calls it: the target is opened (created if new) through usvfs, which records it in its tree and gives its
-	 * real path, and a_from is renamed onto that path by handle, which usvfs does not hook. Between the two a new target is an empty
-	 * file, which every cache's load rejects (header and size checks). Without usvfs, or where that fails, std::filesystem::rename.
+	 * Mod Organizer's usvfs, which redirects Data/, sometimes faults in its MoveFileExW hook. So under it the target is opened through usvfs,
+	 * which records it and gives its real path, and a_from is renamed onto that path by handle. Between the two a new target is an empty
+	 * file, which every cache's load rejects.
 	 */
 	void RenameSerialized(const std::filesystem::path& a_from, const std::filesystem::path& a_to, std::error_code& a_ec);
 

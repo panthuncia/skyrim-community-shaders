@@ -89,9 +89,8 @@ void OnDataLoaded();
 namespace globals
 {
 	/**
-	 * @brief The engine's D3D11 pointers, which other plugins hold too. They are handles of CS's own (EnginePorts/Tripwire): the device makes
-	 * textures and buffers the graph can import, the context copies and clears, and drops every draw and dispatch. Not for new code:
-	 * use the render graph.
+	 * @brief The engine's D3D11 pointers, handles of CS's own (EnginePorts/Tripwire): the device makes textures and buffers the graph can
+	 * import, the context copies and clears, and drops every draw and dispatch. Not for new code: use the render graph.
 	 */
 	namespace d3d
 	{

@@ -4,10 +4,9 @@
  * @brief The game's end. Every way out (the window closed, a quit from a menu, the console's qqq) leaves the engine's message loop and
  * then calls Engine::Shutdown.
  *
- * The engine's shutdown frees the scene, the job lists and the renderer. CS's render thread, workers and lanes, the driver's threads
- * and other plugins' hooks still use them then, and waiting for all of them could keep the game open for good. The process ends at the
- * shutdown's entry instead, before anything is freed. What the shutdown keeps for the player is done first: the engine's queued saves,
- * its preferences file, and CS's own settings.
+ * The shutdown frees the scene and the renderer while CS's threads, the driver's and other plugins' hooks still use them, and waiting for
+ * all of them could keep the game open for good. So the process ends at the shutdown's entry, once the engine's queued saves, its
+ * preferences file and CS's own settings are written.
  *
  * Engine Fixes' bSafeExit replaces WinMain's call of the shutdown and ends the process there. CS's settings are therefore saved
  * already when the window closes and after the update that quits.

@@ -22,7 +22,7 @@ namespace GameThread
 	{
 		struct Task
 		{
-			std::string what;
+			std::string_view what;  // a literal of kWriteSpecs
 			std::function<void()> run;
 		};
 
@@ -46,20 +46,10 @@ namespace GameThread
 		thread_local std::uint32_t t_taskDepth = 0;
 		thread_local std::uint32_t t_besideJobsDepth = 0;
 
-		void RunTask(Task& a_task)
+		/** @brief Whether this thread is running a queued task now. */
+		bool InTask() noexcept
 		{
-			++t_taskDepth;
-			const StallProbe::SlowScope slow(a_task.what.c_str());
-			a_task.run();
-			--t_taskDepth;
-		}
-
-		/** @brief Queues a_task for the next main tick. */
-		void Enqueue(std::string_view a_what, std::function<void()> a_task)
-		{
-			auto& queue = Get();
-			std::scoped_lock lock(queue.mutex);
-			queue.tasks.push_back({ std::string(a_what), std::move(a_task) });
+			return t_taskDepth != 0;
 		}
 	}
 
@@ -71,8 +61,12 @@ namespace GameThread
 			std::scoped_lock lock(queue.mutex);
 			tasks.swap(queue.tasks);
 		}
-		for (auto& task : tasks)
-			RunTask(task);
+		for (auto& task : tasks) {
+			++t_taskDepth;
+			const StallProbe::SlowScope slow(task.what.data());
+			task.run();
+			--t_taskDepth;
+		}
 	}
 
 	void Install()
@@ -85,11 +79,6 @@ namespace GameThread
 			::Testing::SetReport("unsafe_engine_writes", g_unsafe.load(std::memory_order_relaxed));
 			::Testing::SetReport("beside_jobs_writes", g_besideJobsQueued.load(std::memory_order_relaxed));
 		});
-	}
-
-	bool InTask() noexcept
-	{
-		return t_taskDepth != 0;
 	}
 
 	bool CanWriteNow() noexcept
@@ -114,18 +103,18 @@ namespace GameThread
 			a_task();
 			return;
 		}
-		if (t_besideJobsDepth != 0 && ::FrameAnchors::IsMainThread() && !InUiFrame() && !InTask()) {
+		const bool besideJobs = t_besideJobsDepth != 0 && ::FrameAnchors::IsMainThread() && !InUiFrame() && !InTask();
+		if (besideJobs)
 			g_besideJobsQueued.fetch_add(1, std::memory_order_relaxed);
-			bool first = false;
-			{
-				auto& queue = Get();
-				std::scoped_lock lock(queue.mutex);
-				first = !std::exchange(queue.besideJobsLogged[static_cast<std::size_t>(a_write)], true);
-			}
-			if (first)
-				logger::info("[GameThread] queued from beside the frame's jobs (it lands at the main tick): {}", spec.what);
+		bool first = false;
+		{
+			auto& queue = Get();
+			std::scoped_lock lock(queue.mutex);
+			first = besideJobs && !std::exchange(queue.besideJobsLogged[static_cast<std::size_t>(a_write)], true);
+			queue.tasks.push_back({ spec.what, std::move(a_task) });
 		}
-		Enqueue(spec.what, std::move(a_task));
+		if (first)
+			logger::info("[GameThread] queued from beside the frame's jobs (it lands at the main tick): {}", spec.what);
 	}
 
 	UiFrameScope::UiFrameScope() noexcept

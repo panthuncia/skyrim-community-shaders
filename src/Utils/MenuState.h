@@ -6,10 +6,8 @@
 * @brief Which engine menus are on the UI's menu stack, readable from any thread. A MenuOpenCloseEvent sink writes one atomic flag
 * per menu, seeded from the live UI on the main thread when the sink is added.
 *
-* UI::IsMenuOpen copies a GPtr<IMenu> out of the UI's menu map without a lock. The UI's message processing replaces and clears
-* those entries, so off the main thread the copy's AddRef can land on a freed menu, or its Release can destroy the menu on the
-* wrong thread. Code that may run off the main thread (the loading-screen loop, the render thread, the ImGui frame, loader and
-* job threads) reads these flags instead.
+* UI::IsMenuOpen copies a GPtr<IMenu> out of the UI's menu map without a lock, so off the main thread it can touch a freed menu or
+* destroy one on the wrong thread.
 */
 namespace Util::MenuState
 {

@@ -16,10 +16,6 @@ namespace Util::Wine
 		kWayland,  // winewayland.drv: a Wayland compositor
 	};
 
-	/**
-	 * @brief The Wine environment, read from ntdll's Wine exports, the loaded graphics driver and the Unix environment Wine passes on
-	 * (the host's XDG_* variables as WINE_HOST_XDG_*; WAYLAND_DISPLAY is not passed on).
-	 */
 	struct Environment
 	{
 		bool wine = false;    // ntdll exports wine_get_version
@@ -40,9 +36,8 @@ namespace Util::Wine
 	bool Running();
 
 	/**
-	 * @brief Whether the host is Linux: Wine on any host that does not say it is macOS. DirectX 12 is not offered there, since
-	 * Wine translates it to Vulkan, which CS uses directly. CS_ORG_D3D12_SIMULATE=linux makes it true for tests. Any thread; cached,
-	 * so not before the switches are read.
+	 * @brief Whether the host is Linux: Wine on any host that does not say it is macOS. CS_ORG_D3D12_SIMULATE=linux makes it true for tests.
+	 * Any thread; cached, so not before the switches are read.
 	 */
 	bool OnLinux();
 }

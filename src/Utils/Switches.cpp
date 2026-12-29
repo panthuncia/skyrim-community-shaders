@@ -5,6 +5,7 @@
 #include <ShlObj.h>
 #include <Windows.h>
 
+#include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <cstdlib>
@@ -85,7 +86,7 @@ namespace Switches
 			return std::nullopt;
 		}
 
-		/** @brief Sets a variable in both copies of the environment: Win32's and the C runtime's (std::getenv reads its own). */
+		/** @brief Sets a variable for Win32 and for the C runtime, whose std::getenv reads a copy of its own. */
 		void WriteEnvironment(const std::string& a_name, const std::string& a_value)
 		{
 			SetEnvironmentVariableA(a_name.c_str(), a_value.c_str());
@@ -122,7 +123,6 @@ namespace Switches
 				value = inFile->second;
 		}
 #if defined(CS_RELEASE_PROFILE)
-		// Release builds take no lab test hooks: a switch the table marks as a test reads as unset.
 		if (const auto* row = SwitchRegistry::Find(name); value && row && row->kind == SwitchRegistry::Kind::Test) {
 			logger::warn("[Switches] {} is a lab test switch, which Release builds ignore", name);
 			value = std::nullopt;
@@ -149,13 +149,8 @@ namespace Switches
 
 	bool EqualsNoCase(std::string_view a_name, std::string_view a_value)
 	{
-		const auto value = Value(a_name);
-		if (value.size() != a_value.size())
-			return false;
-		for (std::size_t i = 0; i < value.size(); ++i)
-			if (std::tolower(static_cast<unsigned char>(value[i])) != std::tolower(static_cast<unsigned char>(a_value[i])))
-				return false;
-		return true;
+		constexpr auto lower = [](char a_char) { return std::tolower(static_cast<unsigned char>(a_char)); };
+		return std::ranges::equal(Value(a_name), a_value, {}, lower, lower);
 	}
 
 	std::uint64_t Number(std::string_view a_name, std::uint64_t a_default)
@@ -175,13 +170,8 @@ namespace Switches
 		std::vector<std::string> items;
 		const auto value = Value(a_name);
 		for (const auto part : std::views::split(value, ',')) {
-			std::string_view item(part.begin(), part.end());
-			while (!item.empty() && std::isspace(static_cast<unsigned char>(item.front())))
-				item.remove_prefix(1);
-			while (!item.empty() && std::isspace(static_cast<unsigned char>(item.back())))
-				item.remove_suffix(1);
-			if (!item.empty())
-				items.emplace_back(item);
+			if (auto item = Trimmed(std::string(part.begin(), part.end())); !item.empty())
+				items.push_back(std::move(item));
 		}
 		return items;
 	}
@@ -221,7 +211,6 @@ namespace Switches
 
 	std::filesystem::path Directory()
 	{
-		// CommonLib's log folder: My Games\Skyrim Special Edition\SKSE, or Skyrim Special Edition GOG for the GOG build.
 		return logger::log_directory().value_or(std::filesystem::path{});
 	}
 

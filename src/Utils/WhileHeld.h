@@ -42,8 +42,8 @@ namespace Util
 	}
 
 	/**
-	 * @brief a_body(), then a_end(abnormal) on every way out. abnormal: an exception ends the body. It goes on to whoever catches it, and
-	 * a_end runs only once somebody has. What the body had on its stack is not destroyed then, so its references stay taken.
+	 * @brief a_body(), then a_end(abnormal) on every way out. abnormal: an exception ends the body, and a_end runs once somebody catches it.
+	 * What the body had on its stack is not destroyed then, so its references stay taken.
 	 */
 	template <class Body, class End>
 	void RunToEnd(Body&& a_body, End&& a_end)

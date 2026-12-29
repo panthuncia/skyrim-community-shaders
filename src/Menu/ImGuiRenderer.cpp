@@ -21,7 +21,7 @@ namespace ImGuiRenderer
 {
 	namespace
 	{
-		/** @brief What the client's registration is made for: the interface's target, a stable slot, its format and its pipeline. */
+		/** @brief What the client's registration is made for. */
 		struct TargetKey
 		{
 			FrameAnchors::Texture target;
@@ -33,12 +33,11 @@ namespace ImGuiRenderer
 
 		struct State
 		{
-			// The client follows the interface's target (Engine::UiTargets), declared on HdrEnabled.
 			RenderGraph::Frame::DeclaredClient declared;
 			// What the registration the adopted revision holds draws onto. Set by the adopted call.
 			std::optional<TargetKey> held;
 			ImDrawData* pending = nullptr;  // the frame RenderDrawData is drawing, for the commit
-			// The draws' D3D11 views' bindings, kept while the same views are drawn.
+			// Of the draws' D3D11 views, kept while the same views are drawn.
 			RenderGraph::KeptBindings bindings;
 		};
 
@@ -82,11 +81,10 @@ namespace ImGuiRenderer
 		}
 
 		/**
-		 * @brief The key: the interface's target (Engine::UiTargets), HDR's UI texture while HDR is on, else kFRAMEBUFFER. Both are
-		 * slots that follow the display size, so a resize changes no key. A target with no slot or format is fatal. The revision
-		 * starts once its format's pipeline is built, so the key holds it.
+		 * @brief HDR's UI texture while HDR is on, else kFRAMEBUFFER. Both are slots that follow the display size, so a resize changes no
+		 * key. The revision starts once its format's pipeline is built, so the key holds it.
 		 */
-		std::optional<TargetKey> CurrentTarget(const RenderGraph::Frame::Inputs& a_in)
+		TargetKey CurrentTarget(const RenderGraph::Frame::Inputs& a_in)
 		{
 			const auto targets = RenderGraph::Engine::UiTargets::Current(a_in);
 			TargetKey key{ targets.uiTarget, static_cast<std::uint32_t>(rhi::helpers::ToRHI(targets.uiFormat)), targets.hdr, ImGuiBasicRHI::ProgramFor(a_in) };
@@ -96,34 +94,29 @@ namespace ImGuiRenderer
 			return key;
 		}
 
-		/**
-		 * @brief Whether the frame can draw: the adopted registration was made for this frame's target. HDR switches it with a
-		 * revision, so until the registration for the new target is adopted no overlay is drawn.
-		 */
-		bool HoldsFrameTarget(const State& a_state)
+		/** @brief The registration for a_key. False is fatal (Declare.h). */
+		bool MakeRegistration(const TargetKey& a_key, FrameAnchors::ClientDesc& a_out)
 		{
-			return a_state.held && a_state.held->hdr == RenderGraph::Engine::UiTargets::DrawsIntoHdrUi();
-		}
-
-		FrameAnchors::ClientDesc MakeClient(const TargetKey& a_key)
-		{
-			FrameAnchors::ClientDesc client{};
-			client.id = kClientId;
+			if (!a_key.program) {
+				logger::error("[ORG] ImGui: the overlay's target (RHI format {}) has no pipeline", a_key.format);
+				return false;
+			}
+			a_out.id = kClientId;
 			// The texture copies, then the draws. Last in the anchor: over anything else an overlay client draws.
-			client.passes.push_back({ .name = "cs.imgui.upload",
+			a_out.passes.push_back({ .name = "cs.imgui.upload",
 				.anchor = FrameAnchors::Anchor::Overlay,
 				.order = 999,
 				.kind = FrameAnchors::PassKind::Copy,
 				.make = [] { return ImGuiBasicRHI::MakeUploadPass(); },
 				// It reads the run's slot, which the commit stores: recorded then, without a ticket prepared again.
 				.atExecution = true });
-			client.passes.push_back({ .name = "cs.imgui.draw",
+			a_out.passes.push_back({ .name = "cs.imgui.draw",
 				.anchor = FrameAnchors::Anchor::Overlay,
 				.order = 1000,
 				.kind = FrameAnchors::PassKind::Render,
 				.make = [target = a_key.target] { return ImGuiBasicRHI::MakePass(target, TextureViewer::Output()); },
 				.atExecution = true });
-			client.commit = [](const FrameAnchors::Point&) {
+			a_out.commit = [](const FrameAnchors::Point&) {
 				auto& state = Renderer();
 				if (!state.pending)
 					return;
@@ -132,19 +125,7 @@ namespace ImGuiRenderer
 				if (!ImGuiBasicRHI::Commit(state.pending, target, Resolve))
 					RenderGraph::Fatal("ImGui", "the overlay's frame could not be committed");
 			};
-			// An empty overlay frame with no texture requests has nothing to commit, which is most game frames.
-			client.active = [] { return Renderer().pending && HasWork(*Renderer().pending); };
-			return client;
-		}
-
-		/** @brief The registration for a_key. False is fatal (Declare.h). */
-		bool MakeRegistration(const TargetKey& a_key, FrameAnchors::ClientDesc& a_out)
-		{
-			if (!a_key.program) {
-				logger::error("[ORG] ImGui: the overlay's target (RHI format {}) has no pipeline", a_key.format);
-				return false;
-			}
-			a_out = MakeClient(a_key);
+			a_out.active = [] { return Renderer().pending && HasWork(*Renderer().pending); };
 			logger::info("[ORG] ImGui: the client is made for {} (RHI format {}); it draws from the revision that carries it",
 				a_key.hdr ? "HDR's UI texture" : "kFRAMEBUFFER", a_key.format);
 			return true;
@@ -153,13 +134,11 @@ namespace ImGuiRenderer
 		/** @brief Declares the pipeline and the client for the session, keyed on the interface's target, which only HDR switches. */
 		void Declare(State& a_state)
 		{
-			// A revision starts once its target's pipeline is built. A failed build is fatal.
 			namespace RF = ::RenderGraph::Frame;
 			ImGuiBasicRHI::DeclareProgram();
 			TextureViewer::Setup();
 			a_state.declared = RF::DeclareClient<TargetKey>(
-				kClientId, RF::DependsOn(RF::Vars::HdrEnabled()), [](const RF::Inputs& a_in) { return CurrentTarget(a_in); },
-				[](const TargetKey& a_key, FrameAnchors::ClientDesc& a_desc) { return MakeRegistration(a_key, a_desc); },
+				kClientId, RF::DependsOn(RF::Vars::HdrEnabled()), CurrentTarget, MakeRegistration,
 				[](const TargetKey& a_key) { Renderer().held = a_key; });
 			if (!a_state.declared)
 				RenderGraph::Fatal("ImGui", "the overlay's client could not be declared");
@@ -195,8 +174,8 @@ namespace ImGuiRenderer
 		auto& state = Renderer();
 		if (!a_drawData || a_drawData->DisplaySize.x <= 0.0f || a_drawData->DisplaySize.y <= 0.0f)
 			return;
-		// HDR's switch is a new registration, switched in with a frame revision: until then the overlay is not drawn.
-		if (!HoldsFrameTarget(state))
+		// HDR's switch is a new registration, adopted with a frame revision: until then the overlay is not drawn.
+		if (!state.held || state.held->hdr != RenderGraph::Engine::UiTargets::DrawsIntoHdrUi())
 			return;
 		state.pending = a_drawData;
 		FrameAnchors::Run(FrameAnchors::Anchor::Overlay);

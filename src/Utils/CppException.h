@@ -47,7 +47,6 @@ namespace Util::CppException
 		};
 	}
 
-	/** @brief Describe's answer. */
 	struct Text
 	{
 		char type[160] = "";   // the thrown type's decorated name, or empty when the record doesn't say

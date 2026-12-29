@@ -4,13 +4,7 @@
 #include <cstdint>
 #include <span>
 
-/**
- * @brief Frame timing at the points that define it, for the performance overlay.
- *
- * The present interval is stamped where a frame is handed to the swap chain: the present on the submission thread, or the
- * Present hook's call without one. The game update interval is stamped at each main-loop pass. The CPU time of the main, render and submission threads comes from their cycle counters. Main-loop
- * passes and lane steps are counted where the lane runs them, so the overlay can set them beside the rendered frames.
- */
+/** @brief The present and game update intervals and the threads' CPU times, for the performance overlay. */
 namespace FrameTiming
 {
 	/** @brief The threads whose CPU time the overlay shows. */
@@ -22,13 +16,12 @@ namespace FrameTiming
 		Count
 	};
 
-	/** @brief Remembers the calling thread as a_thread. Cheap when it is already the one remembered. */
+	/** @brief The calling thread has this role now. Cheap when it already had. */
 	void RegisterThread(Thread a_thread);
 
 	/** @brief The role's system thread id, 0 before the thread registered. Any thread. */
 	std::uint32_t ThreadId(Thread a_thread);
 
-	/** @brief Whether two roles are the same thread (a frame on one thread renders on the main thread). */
 	bool SameThread(Thread a_a, Thread a_b);
 
 	/** @brief The thread that handed a frame to the swap chain, right after the call returned. One producer at a time. */
@@ -40,7 +33,7 @@ namespace FrameTiming
 	/** @brief The render thread's wait for the GPU or the display (frame pacing, a blocking present), in ms. Render thread. */
 	void AddWaitMs(double a_ms);
 
-	/** @brief The waits added since the last call. Render thread. */
+	/** @brief The waits added since the last call, in ms. Render thread. */
 	double TakeWaitMs();
 
 	/** @brief Every wait added so far, in ms. Render thread. */
@@ -50,24 +43,18 @@ namespace FrameTiming
 	void OnMainPass(bool a_laneStep);
 
 	/**
-	 * @brief The present intervals since the last call, in ms, oldest first. One reader: the overlay's metrics, on the render thread.
-	 * @param a_out Receives up to its size; older ones of a longer burst are dropped.
-	 * @return The count written.
+	 * @brief Writes the present intervals since the last call, in ms, oldest first, and returns their count. When a_out is too small, the
+	 * oldest are dropped. One reader: the overlay's metrics, on the render thread.
 	 */
 	std::size_t TakePresentIntervals(std::span<float> a_out);
 
-	/**
-	 * @brief The game update intervals (main-loop passes) since the last call, in ms, oldest first. One reader: the overlay's metrics, on
-	 * the render thread.
-	 * @param a_out Receives up to its size; older ones of a longer burst are dropped.
-	 * @return The count written.
-	 */
+	/** @brief The same for the game update intervals (main-loop passes). */
 	std::size_t TakeUpdateIntervals(std::span<float> a_out);
 
 	/** @brief A thread's CPU time so far in ms, from its cycle counter. 0 before the thread registered. Any thread. */
 	double ThreadCpuMs(Thread a_thread);
 
-	/** @brief Main-loop passes and lane steps so far. */
+	/** @brief Totals so far. */
 	struct PassCounts
 	{
 		std::uint64_t passes = 0;
