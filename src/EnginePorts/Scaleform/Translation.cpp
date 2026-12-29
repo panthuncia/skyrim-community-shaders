@@ -797,20 +797,63 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	namespace
 	{
-		std::uint32_t BusyScratch()
+		/** @brief Notes the target draws go to, for ResumeTarget. */
+		Capture::TargetFrame CurrentTarget()
 		{
 			const auto& capture = Current();
-			std::uint32_t busy = 0;
+			Capture::TargetFrame frame{};
+			std::memcpy(frame.viewport, capture.display.viewport, sizeof(frame.viewport));
+			std::memcpy(frame.viewMatrix, capture.viewMatrix, sizeof(frame.viewMatrix));
+			frame.scratch = capture.display.scratch;
+			frame.inMask = capture.inMask;
+			frame.maskLevel = capture.maskLevel;
+			frame.stencil = capture.stencil;
+			frame.stencilRef = capture.stencilRef;
+			return frame;
+		}
+
+		/** @brief Starts a new segment onto a_frame's target. */
+		void ResumeTarget(const Capture::TargetFrame& a_frame)
+		{
+			auto& capture = Current();
+			ClearSegment();
+			capture.display.scratch = a_frame.scratch;
+			std::memcpy(capture.display.viewport, a_frame.viewport, sizeof(a_frame.viewport));
+			std::memcpy(capture.viewMatrix, a_frame.viewMatrix, sizeof(a_frame.viewMatrix));
+			capture.inMask = a_frame.inMask;
+			capture.maskLevel = a_frame.maskLevel;
+			capture.stencil = a_frame.stencil;
+			capture.stencilRef = a_frame.stencilRef;
+		}
+
+		/** @brief Starts a new segment that clears a_scratch and draws into it. */
+		void DrawIntoScratch(std::int32_t a_scratch, std::uint32_t a_width, std::uint32_t a_height, const float (&a_viewMatrix)[6])
+		{
+			auto& capture = Current();
+			ClearSegment();
+			capture.display.scratch = a_scratch;
+			capture.display.viewport[0] = capture.display.viewport[1] = 0.0f;
+			capture.display.viewport[2] = static_cast<float>(a_width);
+			capture.display.viewport[3] = static_cast<float>(a_height);
+			std::memcpy(capture.viewMatrix, a_viewMatrix, sizeof(a_viewMatrix));
+			capture.stencil = Stencil::Off;
+			capture.stencilRef = 0;
+			capture.display.clearTarget = true;
+		}
+
+		/** @brief The scratch images that are drawn into or held, one bit each. */
+		std::uint32_t DrawnScratch()
+		{
+			const auto& capture = Current();
+			std::uint32_t drawn = capture.pinnedScratch;
 			const auto mark = [&](std::int32_t a_scratch) {
 				if (a_scratch >= 0)
-					busy |= 1u << a_scratch;
+					drawn |= 1u << a_scratch;
 			};
 			mark(capture.display.scratch);
 			for (const auto& frame : capture.targets)
 				mark(frame.scratch);
-			for (const auto& redirect : capture.redirects)
-				mark(redirect.scratch);
-			return busy | capture.pinnedScratch;
+			return drawn;
 		}
 
 		/**
@@ -825,21 +868,18 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			if (!Passes::ScratchSize(width, height) || !count || a_width > width || a_height > height)
 				return Display::kLostScratch;
 			std::erase_if(capture.redirects, [&](const Capture::Redirect& a_redirect) { return a_texture && a_redirect.texture == a_texture; });
-			std::uint32_t busy = BusyScratch();
+			const std::uint32_t drawn = DrawnScratch();
+			std::uint32_t busy = drawn;
+			for (const auto& redirect : capture.redirects)
+				busy |= 1u << redirect.scratch;
 			std::int32_t scratch = -1;
 			for (std::uint32_t i = 0; i < count && scratch < 0; ++i)
 				if (!(busy >> i & 1u))
 					scratch = static_cast<std::int32_t>(i);
 			if (scratch < 0) {
-				std::uint32_t drawing = capture.pinnedScratch;
-				if (capture.display.scratch >= 0)
-					drawing |= 1u << capture.display.scratch;
-				for (const auto& frame : capture.targets)
-					if (frame.scratch >= 0)
-						drawing |= 1u << frame.scratch;
 				const Capture::Redirect* oldest = nullptr;
 				for (const auto& redirect : capture.redirects)
-					if (!(drawing >> redirect.scratch & 1u) && (!oldest || redirect.serial < oldest->serial))
+					if (!(drawn >> redirect.scratch & 1u) && (!oldest || redirect.serial < oldest->serial))
 						oldest = &redirect;
 				if (!oldest)
 					return Display::kLostScratch;
@@ -875,36 +915,15 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	{
 		Count().pushes.fetch_add(1, std::memory_order_relaxed);
 		auto& capture = Current();
-		Capture::TargetFrame frame{};
-		std::memcpy(frame.viewport, capture.display.viewport, sizeof(frame.viewport));
-		std::memcpy(frame.viewMatrix, capture.viewMatrix, sizeof(frame.viewMatrix));
-		frame.scratch = capture.display.scratch;
-		frame.inMask = capture.inMask;
-		frame.maskLevel = capture.maskLevel;
-		frame.stencil = capture.stencil;
-		frame.stencilRef = capture.stencilRef;
-		capture.targets.push_back(frame);
+		capture.targets.push_back(CurrentTarget());
 
 		const std::int32_t scratch = AcquireScratch(a_state, a_target.texture, a_target.width, a_target.height);
 		if (scratch == Display::kLostScratch)
 			NoteLeftOut("a render target of GFx's that no scratch image could take (its draws are left out)");
 
-		ClearSegment();
-		capture.display.scratch = scratch;
-		capture.display.viewport[0] = capture.display.viewport[1] = 0.0f;
-		capture.display.viewport[2] = static_cast<float>(a_target.width);
-		capture.display.viewport[3] = static_cast<float>(a_target.height);
-		const float frameWidth = (std::max)(a_frame[2] - a_frame[0], 1.0f);
-		const float frameHeight = (std::max)(a_frame[3] - a_frame[1], 1.0f);
-		capture.viewMatrix[0] = 2.0f / frameWidth;
-		capture.viewMatrix[1] = 0.0f;
-		capture.viewMatrix[2] = -1.0f - capture.viewMatrix[0] * a_frame[0];
-		capture.viewMatrix[3] = 0.0f;
-		capture.viewMatrix[4] = -2.0f / frameHeight;
-		capture.viewMatrix[5] = 1.0f - capture.viewMatrix[4] * a_frame[1];
-		capture.stencil = Stencil::Off;
-		capture.stencilRef = 0;
-		capture.display.clearTarget = true;
+		const float scaleX = 2.0f / (std::max)(a_frame[2] - a_frame[0], 1.0f);
+		const float scaleY = -2.0f / (std::max)(a_frame[3] - a_frame[1], 1.0f);
+		DrawIntoScratch(scratch, a_target.width, a_target.height, { scaleX, 0.0f, -1.0f - scaleX * a_frame[0], 0.0f, scaleY, 1.0f - scaleY * a_frame[1] });
 	}
 
 	bool TakesPop()
@@ -917,14 +936,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		auto& capture = Current();
 		const auto frame = capture.targets.back();
 		capture.targets.pop_back();
-		ClearSegment();
-		capture.display.scratch = frame.scratch;
-		std::memcpy(capture.display.viewport, frame.viewport, sizeof(frame.viewport));
-		std::memcpy(capture.viewMatrix, frame.viewMatrix, sizeof(frame.viewMatrix));
-		capture.inMask = frame.inMask;
-		capture.maskLevel = frame.maskLevel;
-		capture.stencil = frame.stencil;
-		capture.stencilRef = frame.stencilRef;
+		ResumeTarget(frame);
 	}
 
 	void CaptureColorMatrix(RendererState& a_state, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const float* a_matrix)
@@ -1115,9 +1127,9 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			for (std::uint32_t pass = first; pass + 1 < passes; ++pass) {
 				const auto& set = sets[pass & 1];
 				const std::uint32_t slot = split ? 21 : 22;
-				const auto width = static_cast<std::uint32_t>(std::ceil(a_sourceRect[2] - a_sourceRect[0]));
-				const auto height = static_cast<std::uint32_t>(std::ceil(a_sourceRect[3] - a_sourceRect[1]));
-				const std::int32_t scratch = AcquireScratch(a_state, nullptr, (std::max)(width, 1u), (std::max)(height, 1u));
+				const auto width = (std::max)(static_cast<std::uint32_t>(std::ceil(a_sourceRect[2] - a_sourceRect[0])), 1u);
+				const auto height = (std::max)(static_cast<std::uint32_t>(std::ceil(a_sourceRect[3] - a_sourceRect[1])), 1u);
+				const std::int32_t scratch = AcquireScratch(a_state, nullptr, width, height);
 				if (scratch == Display::kLostScratch) {
 					// The last pass still draws the filter from what there is.
 					NoteLost("a filter pass that no scratch image could take (the filter blurs less)");
@@ -1126,22 +1138,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				float constants[32];
 				BlurConstants(set, slot, false, sourceWidth, sourceHeight, originalWidth, originalHeight, constants);
 				Flush();
-				const std::int32_t interrupted = capture.display.scratch;
-				float viewport[4], viewMatrix[6];
-				std::memcpy(viewport, capture.display.viewport, sizeof(viewport));
-				std::memcpy(viewMatrix, capture.viewMatrix, sizeof(viewMatrix));
-				const Stencil stencil = capture.stencil;
-				const std::uint32_t stencilRef = capture.stencilRef;
-				ClearSegment();
-				capture.display.scratch = scratch;
-				capture.display.viewport[0] = capture.display.viewport[1] = 0.0f;
-				capture.display.viewport[2] = static_cast<float>((std::max)(width, 1u));
-				capture.display.viewport[3] = static_cast<float>((std::max)(height, 1u));
-				const float unitView[6] = { 1.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f };
-				std::memcpy(capture.viewMatrix, unitView, sizeof(unitView));
-				capture.stencil = Stencil::Off;
-				capture.stencilRef = 0;
-				capture.display.clearTarget = true;
+				const auto interrupted = CurrentTarget();
+				DrawIntoScratch(scratch, width, height, { 1.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f });
 				// A new segment has no textures yet, so the source is named again.
 				original = TextureIndex(a_state, a_source);
 				if (held < 0)
@@ -1149,12 +1147,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				EmitBlurPass(a_state, kIdentityMatrix, kUnitRect, a_sourceRect, sourceWidth, sourceHeight, slot, constants, original, source,
 					capture.inMask ? 7 : 9);
 				Flush();
-				ClearSegment();
-				capture.display.scratch = interrupted;
-				std::memcpy(capture.display.viewport, viewport, sizeof(viewport));
-				std::memcpy(capture.viewMatrix, viewMatrix, sizeof(viewMatrix));
-				capture.stencil = stencil;
-				capture.stencilRef = stencilRef;
+				ResumeTarget(interrupted);
 				// The pass was not drawn, which Flush counted, so the next one has nothing to read.
 				if (!(capture.scratchFilled >> scratch & 1u))
 					return true;
