@@ -178,6 +178,9 @@ Rules:
 
 - **Report after the stores, and before you release what they replaced.** DCLF knows a mesh by its `TriShape`'s address. Once the old one is freed, another
   shape can get the address, and one of the two is then drawn with the other's mesh.
+- **A new bound needs the engine's update.** CS and the game cull with a shape's `worldBound`, never with its `modelBound`. A mesh that
+  reaches outside the old bound needs its `modelBound` stored and then `NiAVObject::Update` on the shape, which makes the new
+  `worldBound` and is seen by itself.
 - **Objects that are not in the world yet need no report.** DCLF captures an object whole when it is attached. Finish an object first, then attach it.
 - **Use the engine's setters where they exist.** `SetMaterial`, `SetFlags` and `SetMaterialAlpha` are hooked. What you store into a Lighting or
   effect material or property right after `SetMaterial` or `SetFlags`, in the same update, is seen too. A store in a later update needs a
@@ -220,7 +223,8 @@ Some mods have to report before DCLF can follow them:
 - **SmoothTerrain** stores a finer mesh into a land quad, or its own mesh back, and does the same to decals. It calls no engine function and keeps the
   old mesh, so nothing tells DCLF, and the ground is drawn with the mesh it had. A
   `NotifyWritten(&shape, SWF_FIELD_MESH)` at the end of its `TerrainSubdivision::setMesh` covers every swap: all its stores are made by then, and
-  the old mesh is released later. Its swaps run on the main thread, as the report has to.
+  the old mesh is released later. Its swaps run on the main thread, as the report has to. The `modelBound` it stores with the mesh
+  differs from the game's by a few units, so its land needs no update for it.
 
 ## Buffers and textures a plugin makes
 
