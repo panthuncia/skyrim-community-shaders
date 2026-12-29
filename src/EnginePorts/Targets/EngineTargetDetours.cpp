@@ -6,60 +6,40 @@ namespace RenderGraph::Engine::Targets
 	namespace
 	{
 		/** @brief Records the first set's targets, made with D3D11 before the graph exists, for DeclareSet. Nothing makes a target again after that. */
-		template <class Hook, class Records, class Properties>
-		void CreateTarget(Records& a_records, std::string (*a_nameOf)(std::uint32_t), RE::BSGraphics::Renderer* a_renderer, std::uint32_t a_target, const char* a_name,
-			Properties* a_properties)
+		template <auto Records, auto NameOf, class Properties>
+		struct CreateTarget
 		{
-			if (a_properties && a_target < a_records.size()) {
-				if (g_declared.load(std::memory_order_acquire))
-					RenderGraph::Fatal("engine targets", fmt::format("{} was made again after the set was declared", a_nameOf(a_target)));
-				auto& record = a_records[a_target];
-				record.props = *a_properties;
-				record.known = true;
-				if constexpr (requires { record.made; })
-					record.made = true;
-			}
-			Hook::func(a_renderer, a_target, a_name, a_properties);
-		}
-
-		struct CreateRenderTarget
-		{
-			static void thunk(RE::BSGraphics::Renderer* a_renderer, std::uint32_t a_target, const char* a_name, RenderTargetProperties* a_properties)
+			static void thunk(RE::BSGraphics::Renderer* a_renderer, std::uint32_t a_target, const char* a_name, Properties* a_properties)
 			{
+				auto& records = Set().*Records;
+				const bool known = a_properties && a_target < records.size();
 				if (g_probe) {
-					if (a_properties && a_target < kColourSlots)
-						g_probe->colours[a_target] = { a_properties->width, a_properties->height };
+					// The cubemap's size does not follow the screen.
+					if constexpr (std::is_same_v<Properties, RenderTargetProperties>) {
+						if (known)
+							g_probe->colours[a_target] = { a_properties->width, a_properties->height };
+					} else if constexpr (std::is_same_v<Properties, DepthStencilTargetProperties>) {
+						if (known)
+							g_probe->depths[a_target] = { a_properties->width, a_properties->height };
+					}
 					return;
 				}
-				CreateTarget<CreateRenderTarget>(Set().colours, &ColourName, a_renderer, a_target, a_name, a_properties);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		struct CreateDepthStencilTarget
-		{
-			static void thunk(RE::BSGraphics::Renderer* a_renderer, std::uint32_t a_target, const char* a_name, DepthStencilTargetProperties* a_properties)
-			{
-				if (g_probe) {
-					if (a_properties && a_target < kDepthSlots)
-						g_probe->depths[a_target] = { a_properties->width, a_properties->height };
-					return;
+				if (known) {
+					if (g_declared.load(std::memory_order_acquire))
+						RenderGraph::Fatal("engine targets", fmt::format("{} was made again after the set was declared", NameOf(a_target)));
+					auto& record = records[a_target];
+					record.props = *a_properties;
+					record.known = true;
+					if constexpr (requires { record.made; })
+						record.made = true;
 				}
-				CreateTarget<CreateDepthStencilTarget>(Set().depths, &DepthName, a_renderer, a_target, a_name, a_properties);
+				func(a_renderer, a_target, a_name, a_properties);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-
-		struct CreateCubeMapRenderTarget
-		{
-			static void thunk(RE::BSGraphics::Renderer* a_renderer, std::uint32_t a_target, const char* a_name, CubeMapRenderTargetProperties* a_properties)
-			{
-				// The cubemap's size does not follow the screen.
-				if (!g_probe)
-					CreateTarget<CreateCubeMapRenderTarget>(Set().cubes, &CubeName, a_renderer, a_target, a_name, a_properties);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
+		using CreateRenderTarget = CreateTarget<&SetState::colours, &ColourName, RenderTargetProperties>;
+		using CreateDepthStencilTarget = CreateTarget<&SetState::depths, &DepthName, DepthStencilTargetProperties>;
+		using CreateCubeMapRenderTarget = CreateTarget<&SetState::cubes, &CubeName, CubeMapRenderTargetProperties>;
 
 		// The engine makes the 3D targets inside a frame, when volumetric lighting first renders. The set declared them at setup, so this only checks the
 		// engine's arguments and fills the fields.
