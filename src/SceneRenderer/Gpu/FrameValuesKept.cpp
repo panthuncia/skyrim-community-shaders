@@ -31,6 +31,30 @@ namespace SceneRenderer
 				a_list.pop_back();
 			}
 		}
+
+		/** @brief Takes a_index off a_key's list. An empty list goes. */
+		template <class Lists, class Key>
+		void Unlist(Lists& a_lists, Key a_key, std::uint32_t a_index)
+		{
+			if (const auto it = a_lists.find(a_key); it != a_lists.end()) {
+				EraseIndex(it->second, a_index);
+				if (it->second.empty())
+					a_lists.erase(it);
+			}
+		}
+
+		/** @brief A free entry of a_kept, or a new one. */
+		template <class T>
+		std::uint32_t TakeEntry(std::vector<T>& a_kept, std::vector<std::uint32_t>& a_free)
+		{
+			if (a_free.empty()) {
+				a_kept.emplace_back();
+				return static_cast<std::uint32_t>(a_kept.size() - 1);
+			}
+			const std::uint32_t entry = a_free.back();
+			a_free.pop_back();
+			return entry;
+		}
 	}
 
 	void FrameValues::Impl::ApplyPlans(const Job& a_job)
@@ -187,11 +211,7 @@ namespace SceneRenderer
 		if (sameOwner)
 			return;
 		for (const void* key : written.keys)
-			if (const auto at = writtenKeys.find(key); at != writtenKeys.end()) {
-				EraseIndex(at->second, a_item.slot);
-				if (at->second.empty())
-					writtenKeys.erase(at);
-			}
+			Unlist(writtenKeys, key, a_item.slot);
 		(void)KeysOf(*a_item.geometry, written.keys);
 		for (const void* key : written.keys)
 			writtenKeys[key].push_back(a_item.slot);
@@ -203,11 +223,7 @@ namespace SceneRenderer
 		if (it == writtenSlots.end() || (it->second.item.slotGeneration && it->second.item.slotGeneration > a_released))
 			return;
 		for (const void* key : it->second.keys)
-			if (const auto at = writtenKeys.find(key); at != writtenKeys.end()) {
-				EraseIndex(at->second, a_slot);
-				if (at->second.empty())
-					writtenKeys.erase(at);
-			}
+			Unlist(writtenKeys, key, a_slot);
 		ReleaseItem(it->second.item);
 		writtenSlots.erase(it);
 	}
@@ -329,13 +345,7 @@ namespace SceneRenderer
 			UnkeyMover(m);
 			ReleaseItem(keptMovers[m].item);
 		} else {
-			if (!freeMovers.empty()) {
-				m = freeMovers.back();
-				freeMovers.pop_back();
-			} else {
-				m = static_cast<std::uint32_t>(keptMovers.size());
-				keptMovers.emplace_back();
-			}
+			m = TakeEntry(keptMovers, freeMovers);
 			moverAt.emplace(a_item.geometry.get(), m);
 			keptMovers[m].live = true;
 			++liveMovers;
@@ -377,11 +387,8 @@ namespace SceneRenderer
 	void FrameValues::Impl::UnlistSlotRoot(const Plan::Item& a_item, std::uint32_t a_root)
 	{
 		for (const std::uint32_t slot : { a_item.slot, a_item.layerSlot })
-			if (const auto it = slot != kNoObjectSlot ? slotRoots.find(slot) : slotRoots.end(); it != slotRoots.end()) {
-				EraseIndex(it->second, a_root);
-				if (it->second.empty())
-					slotRoots.erase(it);
-			}
+			if (slot != kNoObjectSlot)
+				Unlist(slotRoots, slot, a_root);
 	}
 
 	void FrameValues::Impl::UpsertRoot(const Plan::Root& a_root)
@@ -393,13 +400,7 @@ namespace SceneRenderer
 			// The coordinator counts this defect.
 			if (!a_root.root)
 				return;
-			if (!freeRoots.empty()) {
-				r = freeRoots.back();
-				freeRoots.pop_back();
-			} else {
-				r = static_cast<std::uint32_t>(keptRoots.size());
-				keptRoots.emplace_back();
-			}
+			r = TakeEntry(keptRoots, freeRoots);
 			rootAt.emplace(a_root.root.get(), r);
 			auto& root = keptRoots[r];
 			root.root = a_root.root;
