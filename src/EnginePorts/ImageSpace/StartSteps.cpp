@@ -5,8 +5,6 @@
 #include "EnginePorts/ImageSpace/StartSteps.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
-#include "EnginePorts/ImageSpace/Draws.h"
-#include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/StepSource.h"

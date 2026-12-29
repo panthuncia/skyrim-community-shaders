@@ -1,16 +1,12 @@
 // The effects CS covers, a step's pass, its programs and states, and the batches that open the passes a frame drew.
 
 #include "EnginePorts/ImageSpace/Core.h"
-#include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Draws.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
-#include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
-#include "EnginePorts/ImageSpace/StartSteps.h"
 #include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
-#include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Pipeline/StateConversion.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"

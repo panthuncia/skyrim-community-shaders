@@ -5,11 +5,8 @@
 // A save's screenshot: the manager's +0x211 asks for it. The render side copies the frame into kSAVE_GAME_SCREENSHOT (SaveShot). Once that is
 // submitted, a later capture completes the request as the engine did (+0x211 cleared, +0x218 the frame counter), and the save is written.
 
-#include "EnginePorts/ImageSpace/Core.h"
-#include "EnginePorts/ImageSpace/Draws.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
-#include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "Features/ScreenshotFeature.h"
 #include "Globals.h"
