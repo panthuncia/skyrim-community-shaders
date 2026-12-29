@@ -82,6 +82,8 @@ namespace FrameAnchors
 		/** @brief A declared segment's fields against its attached build. a_keyed cuts them to what the build's key has present. */
 		SegmentFields DescribeDeclared(State& a_state, std::uint32_t a_declared, bool a_declaredByKind, std::uint32_t a_parity, bool a_keyed = true)
 		{
+			if (!a_state.host)
+				return { .declared = a_declaredByKind };
 			const auto key = a_state.declaredKeys[a_declared].load(std::memory_order_acquire);
 			return DescribeDeclaredFrom(a_state, a_declared, a_declaredByKind, a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire),
 				a_state.declaredPasses[a_declared].load(std::memory_order_acquire), a_state.host->BuildGeneration(EpochOfDeclared(a_declared)), key.get(), a_keyed, a_parity);
