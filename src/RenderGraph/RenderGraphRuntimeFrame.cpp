@@ -75,12 +75,7 @@ void RenderGraphRuntime::Impl::AdvanceGpuCompleted()
 	auto frame = RenderGraph::FrameClock::GpuCompleted();
 	while (frame < ended && endedSubmissions[(frame + 1) % endedSubmissions.size()].load(std::memory_order_relaxed) <= retired)
 		++frame;
-	RenderGraphRuntime::NoteGpuCompleted(frame);
-}
-
-void RenderGraphRuntime::NoteGpuCompleted(std::uint64_t a_frame)
-{
-	RenderGraph::FrameClock::clock.NoteGpuCompleted(a_frame);
+	RenderGraph::FrameClock::clock.NoteGpuCompleted(frame);
 }
 
 namespace
@@ -194,12 +189,11 @@ namespace
 			a_host.SealSubmitted();
 			return;
 		}
-		static const bool named = [&] {
+		[[maybe_unused]] static const bool named = [&] {
 			if (a_host.SubmissionThreadOn())
 				a_host.EnqueueOnSubmitThread([] { StallProbe::OnSubmitThread(); });
 			return true;
 		}();
-		(void)named;
 		const auto start = std::chrono::steady_clock::now();
 		a_host.SealSubmitted();
 		StallProbe::RelocationCommit commit;
@@ -242,9 +236,8 @@ void RenderGraphRuntime::SealPresented()
 		StartMover();
 		// Short of memory, the frame placement closes its gaps without waiting for quiet.
 		impl->host->SetFramePlacementMemoryShort(Vram::Target().Over());
-	}
-	if (impl && impl->host && FrameAnchors::IsRenderOwner())
 		Vram::BlockTrim::AtFrameEnd();
+	}
 	// Outside every stage's window. The list is the render owner's.
 	if (impl && FrameAnchors::IsRenderOwner()) {
 		auto released = std::make_shared<std::vector<std::shared_ptr<const void>>>();
@@ -276,16 +269,8 @@ void RenderGraphRuntime::SealPresented()
 
 void RenderGraphRuntime::DrainSubmissions(const char* a_why, bool a_anyThread)
 {
-	if (!impl || !impl->host || !impl->host->SubmissionThreadOn())
-		return;
-	if (!a_anyThread && !FrameAnchors::IsRenderOwner())
-		return;
-	impl->host->DrainSubmissions(a_why);
-}
-
-bool RenderGraphRuntime::QueuesPresent() const
-{
-	return QueuesSubmissions();
+	if (impl && impl->host && impl->host->SubmissionThreadOn() && (a_anyThread || FrameAnchors::IsRenderOwner()))
+		impl->host->DrainSubmissions(a_why);
 }
 
 bool RenderGraphRuntime::QueuesSubmissions() const
@@ -335,9 +320,7 @@ void RenderGraphRuntime::ReleaseAtFrameEnd(std::shared_ptr<const void> a_owner)
 
 void RenderGraphRuntime::ReleaseAfterGpu(std::shared_ptr<const void> a_owner)
 {
-	if (!a_owner)
-		return;
-	if (!impl)
+	if (!a_owner || !impl)
 		return;
 	// The queue progress below covers only the graphics queue. The arena also holds the owner until the other queues are done with it.
 	if (auto* runtime = org::Runtime::Current(); runtime && runtime->Arena())

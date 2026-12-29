@@ -54,9 +54,7 @@ bool RenderGraphRuntime::GuardedBuild(const std::function<bool()>& a_build)
 
 bool RenderGraphRuntime::BuildIfRequested(std::string_view a_caller)
 {
-	if (!IsActive())
-		return false;
-	return GuardedBuild([&] { return impl->builds->Poll(a_caller); });
+	return IsActive() && GuardedBuild([&] { return impl->builds->Poll(a_caller); });
 }
 
 bool RenderGraphRuntime::BuildsSettled() const
@@ -71,9 +69,7 @@ bool RenderGraphRuntime::RebuildRequestedUnstaged() const
 
 bool RenderGraphRuntime::BuildSetupGraphs(std::string_view a_caller)
 {
-	if (!IsActive())
-		return false;
-	return GuardedBuild([&] { return impl->builds->BuildSetupGraphs(a_caller); });
+	return IsActive() && GuardedBuild([&] { return impl->builds->BuildSetupGraphs(a_caller); });
 }
 
 void RenderGraphRuntime::OnEpochFailed(std::uint32_t a_epoch, const std::string& a_error)
@@ -81,11 +77,6 @@ void RenderGraphRuntime::OnEpochFailed(std::uint32_t a_epoch, const std::string&
 	if (a_epoch >= static_cast<std::uint32_t>(Segment::Count))
 		FaultIsFatal(a_error);
 	FaultIsFatal(fmt::format("{} failed ({})", Impl::SegmentLabel(static_cast<Segment>(a_epoch)), a_error));
-}
-
-std::uint32_t RenderGraphRuntime::EpochOf(Segment a_segment)
-{
-	return static_cast<std::uint32_t>(a_segment);
 }
 
 namespace
