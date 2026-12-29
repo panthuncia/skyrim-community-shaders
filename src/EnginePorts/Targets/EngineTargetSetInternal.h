@@ -228,6 +228,8 @@ namespace RenderGraph::Engine::Targets
 			} sizeSettings;
 		};
 
+		SetState& Set();
+
 		/** @brief Calls a_call with every colour target the set has: mip views last, since they read their source. */
 		template <class Call>
 		void ForEachColour(Call&& a_call)
@@ -237,7 +239,6 @@ namespace RenderGraph::Engine::Targets
 					if (const auto mode = Set().colours[i].mode; mode != Mode::Unknown && (mode == Mode::MipView) == views)
 						a_call(i);
 		}
-		SetState& Set();
 
 		extern std::atomic<bool> g_declared;
 		extern std::atomic<bool> g_handles;
