@@ -543,7 +543,7 @@ namespace DCLF::Features::Fades
 						cpuStates.Mark(slot);
 				}
 				if (input->scene && input->scene->fadeWriteBack)
-					input->scene->fadeWriteBack->Post(input->sceneFrame, std::move(events));
+					input->scene->fadeWriteBack->Post(input->sceneFrame, std::move(events), { input->tables, input->publication, input->retirement });
 			}
 			if (tells)
 				ShadowEvents::OnRoots(a_producer.seq, storage->rootWords, openRoots, storage->rootBounds);

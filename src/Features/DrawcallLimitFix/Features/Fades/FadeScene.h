@@ -38,21 +38,28 @@ namespace DCLF::Features::Fades
 	{
 		// Its regions are the armed slots.
 		std::shared_ptr<org::RunReadback> list;
+		/** @brief The root list that the events' slots are looked up in, and what keeps its nodes alive. */
+		struct Source
+		{
+			HeldTables<"fade events"> tables;
+			std::uint64_t publication = 0;
+			HeldRetirement<"fade events (retirement)"> retirement;
+		};
 		struct Batch
 		{
 			std::vector<FadeEvent> events;
-			std::uint32_t frame = 0;  // scene frame whose FadeStateCS appended these events
+			std::uint32_t frame = 0;  // the scene frame whose fade step made these events
+			Source source;
 			Batch* next = nullptr;
 		};
 		// Render thread. By region, the scene frame its run stepped.
 		Draws::ArmedRegions<std::uint32_t> armed;
 		org::runtime::IntrusiveStack<Batch, &Batch::next> batches;
-		// Per root slot, the scene frame of the last applied event, so a late older list can't overwrite it. Only the write-back task writes
+		// Per root slot, the scene frame of the last applied event, so a late older list can't overwrite it. Only the write-back lane writes
 		// it, and publishes a larger one when the roots outgrow it.
 		using AppliedFrames = std::vector<std::atomic<std::uint32_t>>;
 		org::async::PublishedValue<AppliedFrames> appliedFrame;
-		std::atomic<bool> running{ false };
-		/** @brief What the task found to write, in event order. The retirement handle keeps the nodes alive until WriteFadeStores runs. */
+		/** @brief What the lane found to write, in event order. The retirement handle keeps the nodes alive until WriteFadeStores runs. */
 		struct Stores
 		{
 			struct Store
@@ -73,14 +80,14 @@ namespace DCLF::Features::Fades
 		};
 		std::atomic<Stores*> ready{ nullptr };
 		// Since the last report. notWritten counts stores for roots DCLF does not own.
-		std::atomic<std::uint64_t> applied{ 0 }, stale{ 0 }, busy{ 0 }, storeNs{ 0 }, notWritten{ 0 }, dropped{ 0 };
+		std::atomic<std::uint64_t> applied{ 0 }, stale{ 0 }, storeNs{ 0 }, notWritten{ 0 }, dropped{ 0 };
 		std::atomic<std::uint64_t> harvested{ 0 }, harvestedWithEvents{ 0 }, events{ 0 };
 		std::atomic<std::uint64_t> pendingBatches{ 0 }, readyStores{ 0 };
 
 		/** @brief Render thread, once a region's run is done. */
 		void Harvest(std::uint32_t a_frame, const org::RunReadback::ListRead& a_read);
-		/** @brief Any thread. Hands a frame's events to the write-back task. */
-		void Post(std::uint32_t a_frame, std::vector<FadeEvent> a_events);
+		/** @brief Any thread. Takes a frame's events and wakes the write-back lane. */
+		void Post(std::uint32_t a_frame, std::vector<FadeEvent> a_events, Source a_source);
 		~FadeWriteBack() { delete ready.exchange(nullptr); }
 		static std::uint64_t BytesFor(std::uint32_t a_events) { return (kFadeEventHeaderWords + std::uint64_t(a_events) * kFadeEventWords) * sizeof(std::uint32_t); }
 	};
@@ -132,16 +139,19 @@ namespace DCLF::Features::Fades
 		std::shared_ptr<FadeWriteBack> fadeWriteBack;
 	};
 
+	/** @brief The write-back that the lane serves from now on. */
+	void AdoptWriteBack(const std::shared_ptr<FadeWriteBack>& a_writeBack);
+
 	struct WriteBackCensus
 	{
-		bool present = false;  // false if no write-back was kicked yet or its scene went away
-		std::uint64_t applied = 0, stale = 0, busy = 0, notWritten = 0, dropped = 0, harvested = 0, harvestedWithEvents = 0, events = 0;
+		bool present = false;  // false if there is no scene
+		std::uint64_t applied = 0, stale = 0, notWritten = 0, dropped = 0, harvested = 0, harvestedWithEvents = 0, events = 0;
 		std::uint64_t overflowed = 0, missed = 0, setsAdded = 0;
 		std::uint64_t pendingBatches = 0, readyStores = 0;
 		std::size_t appliedFrameSize = 0;
 		std::vector<std::uint32_t> appliedFrame;  // filled only when asked
 	};
-	/** @brief Any thread, for the diagnostic capture. The task may be running, so the numbers are not all of one moment. */
+	/** @brief Any thread, for the diagnostic capture. The lane may be running, so the numbers are not all of one moment. */
 	WriteBackCensus PeekWriteBackCensus(bool a_frames);
 
 	/** @brief Any thread. Seeds waiting for a kick. */
@@ -163,11 +173,11 @@ namespace DCLF::Features::Fades
 	const std::vector<FadeRootBound>& ProducerRootBounds();
 
 	/**
-	 * @brief Render thread, at the start of the frame. Hands the events read back to a task for WriteFadeStores. Tree LOD hiding, the occlusion
+	 * @brief Render thread, at the start of the frame. Posts the events read back to the lane that prepares WriteFadeStores. Tree LOD hiding, the occlusion
 	 * cull and other engine readers need the nodes' fades to be current.
 	 */
 	void KickFadeWriteBack();
-	/** @brief Main thread, at Main::Update's entry, before the culls and animation jobs. Writes the task's stores onto the nodes. */
+	/** @brief Main thread, at Main::Update's entry, before the culls and animation jobs. Writes the lane's stores onto the nodes. */
 	void WriteFadeStores();
 
 	// RegisterRender's parts, in the order FadeRender.cpp calls them.

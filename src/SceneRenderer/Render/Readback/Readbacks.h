@@ -116,7 +116,7 @@ namespace SceneRenderer::Draws
 			bool complete = true;  // every change fit, so no verdict arrives a frame late
 			std::uint64_t publication = 0;
 			HeldRetirement<"visibility batch (retirement)"> retirement;  // keeps the slots the events name theirs until decoded
-			HeldTables<"visibility batch"> tables;                       // released only by the render thread
+			HeldTables<"visibility batch"> tables;
 			std::shared_ptr<const EntrySpace> candidates;
 			std::vector<VisibilityEvent> events;
 			Batch* next = nullptr;
@@ -132,18 +132,19 @@ namespace SceneRenderer::Draws
 			std::shared_ptr<const EntrySpace> candidates;
 		};
 
-		// Render thread. Each region's arm, and harvested batches not yet handed to a task.
+		// Render thread. Each region's arm.
 		ArmedRegions<Armed> armed;
-		std::vector<Batch*> pending;
+		// Batches to decode, the GPU's and the CPU culls'. Any thread pushes and wakes the decode lane (PostVisibility), which takes all.
+		org::runtime::IntrusiveStack<Batch, &Batch::next> inbox;
 		// Raising it starts both sides again: the pass takes older reported words as never reported, and the decoder drops its verdicts at
 		// the first batch of a new epoch. The depth commit writes it into the list's header.
 		std::uint32_t resetEpoch = 1;
-		// The decoder took a CPU frame's batch since the last GPU arm, so the GPU's reported words are not what it knows.
-		bool cpuReported = false;
-		// Decoded batches. The task pushes and the render thread takes all.
-		org::runtime::IntrusiveStack<Batch, &Batch::next> decoded;
-		std::atomic<bool> running{ false };
-		// Decoder state from here. One task at a time, ordered by `running`.
+		// A CPU frame's batch was posted since the last GPU arm, so the GPU's reported words are not what the decoder knows. Any thread sets it,
+		// before the push. The GPU arm clears it.
+		std::atomic<bool> cpuReported{ false };
+		// The render step at the last world's end. The lane drops batches up to it, whose slots belong to the old world.
+		std::atomic<std::uint32_t> endedFrame{ 0 };
+		// The decode lane's state from here.
 		std::vector<RootVisibility> roots;
 		std::vector<ObjectVisibility> objects;
 		std::vector<std::uint32_t> rootApplied, objectApplied;  // scene frame of the event last taken
@@ -164,7 +165,7 @@ namespace SceneRenderer::Draws
 		// is decoded, owned roots stay visible.
 		std::atomic<bool> refreshWanted{ true };
 		std::atomic<std::uint32_t> cutFrame{ 0 };
-		// Prepared writes. The task pushes and Main::Update's entry takes all.
+		// Prepared writes. The lane pushes and Main::Update's entry takes all.
 		org::runtime::IntrusiveStack<Writes, &Writes::next> writes;
 		// Main thread. The tables at the last write pass, and the cut it wrote.
 		HeldTables<"the last visibility write pass"> writtenTables;
@@ -178,19 +179,13 @@ namespace SceneRenderer::Draws
 		// Counters since the last report.
 		std::atomic<std::uint64_t> writesSet{ 0 }, writesCleared{ 0 }, writesUnchanged{ 0 }, writesHeldByCut{ 0 };
 		std::atomic<std::uint64_t> writesExpired{ 0 };  // should stay 0, since each list holds its node
-		std::atomic<std::uint32_t> writeAgeMax{ 0 };    // in frames since its arm
+		std::atomic<std::uint32_t> writeAgeMax{ 0 };    // the oldest list written, in frames since the newest frame it judged by
 		std::atomic<std::uint64_t> cutWrites{ 0 }, fullWrites{ 0 }, cuts{ 0 }, writeNs{ 0 }, writeBatches{ 0 };
 		std::atomic<std::uint64_t> wideSet{ 0 }, wideCleared{ 0 }, wideUnchanged{ 0 }, wideNodesSet{ 0 }, wideNoChain{ 0 };
 		std::atomic<std::uint64_t> cellRootsSeen{ 0 }, cellRootsSet{ 0 };
 		// Owned roots with controllers (water wheels, windmills).
 		std::atomic<std::uint64_t> animatedSet{ 0 }, animatedCleared{ 0 };
-		std::atomic<std::uint64_t> batches{ 0 }, events{ 0 }, stale{ 0 }, busy{ 0 }, decodeNs{ 0 };
-
-		~VisibilityReadback()
-		{
-			for (Batch* batch : pending)
-				delete batch;
-		}
+		std::atomic<std::uint64_t> batches{ 0 }, events{ 0 }, stale{ 0 }, decodeNs{ 0 };
 	};
 
 	/**
@@ -207,7 +202,9 @@ namespace SceneRenderer::Draws
 		void Report();
 	}
 
-	/** @brief Any thread. A frame's CPU-made events, decoded with the harvested batches in frame order. */
+	/** @brief The readback CPU culls post to from now on. */
+	void AdoptVisibilityReadback(const std::shared_ptr<VisibilityReadback>& a_readback);
+	/** @brief Any thread. Takes a frame's CPU-made events and wakes the decode lane. */
 	void PostCpuVisibility(VisibilityReadback::Batch* a_batch);
 
 	/**

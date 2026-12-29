@@ -28,14 +28,16 @@ stay whole and the engine's:
 ## When an object may be drawn
 
 A streamed texture's import waits for its base window, through two artifacts of DCLF's graph: `TextureWindow` reads the file and makes the window, and
-`TextureGate` waits for it and then queues the import. Until then the material stays unresolved, which keeps its objects out of the set. That is a
+`TextureGate` waits for it and then runs the import. A worker submits the window's upload. When it is done, a lane shows the window: the graph's
+retired callback wakes it, and `GraphWindows::FrameTick`, after each Present, shows what no submission followed. Only a first window that nobody can
+hold yet goes that way. The render thread shows the others, after a Present. Until then the material stays unresolved, which keeps its objects out of the set. That is a
 short hole in every view. Drawing only the depth would be worse: a flat silhouette of the empty G-buffer.
 
 **A new window** takes the old one's place as any moved texture does: it is named in `GpuTextures::RelocatedViews`, and holders resolve it again. The
 old window lives until its last user lets go. Objects never leave the set for it. Holders that don't follow such changes use `ResolveBinding`, which
 pins their texture at full size: tree LOD, landscape seams, frame textures.
 
-**Grass** tells complex grass by one texel of the diffuse's finest mip, which a coarse window doesn't have. The worker reads that texel from the file
+**Grass** tells complex grass by one texel of the diffuse's finest mip, which a coarse window doesn't have. A job reads that texel from the file
 (`TextureStreaming::FileTexel`), and the grass row carries it.
 
 **A window that failed to load** leaves what was there. The worker asks again, for a missing base after about a second and for an upgrade after ten,
@@ -43,7 +45,10 @@ until 8 tries in a row have failed (`TextureStreaming::TriesAgain`). Meanwhile a
 
 ## What decides the size
 
-One low-priority worker ticks four times a second. All demand is a **footprint**: log2 of the UV distance that one screen pixel covers. It doesn't
+One low-priority worker ticks four times a second, since memory use, waits, the rate limit and retries have no event to follow. Before a tick, the
+timer asks a frame for the objects' bounds, and the frame's answer runs the tick. While no frame runs, the next timer runs it with the last bounds.
+A change of worldspace (`WatchPlayerWorld`) runs a tick at once. For 32 ticks what the new scene does not want then goes without its wait. Ticks
+without a scene and its bounds, or under a load hold, release nothing that way and don't count. Memory over the target is freed at every tick. The render thread publishes its cameras once a frame, as one value. All demand is a **footprint**: log2 of the UV distance that one screen pixel covers. It doesn't
 depend on a texture's size, so one value serves all textures of a material.
 
 | Source                                  | What it gives                                                                                                                                                                                                 |

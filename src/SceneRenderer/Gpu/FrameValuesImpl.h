@@ -643,6 +643,7 @@ namespace SceneRenderer
 		struct SphereRequest
 		{
 			std::atomic<bool> wanted{ false };
+			std::atomic<void (*)()> answered{ nullptr };  // set before wanted
 			::RenderGraph::Frame::LatestSlot<Direct::SnapshotSpheres, ::RenderGraph::Frame::WholeValue> slot;
 		};
 		std::array<SphereRequest, static_cast<std::size_t>(SphereReader::Count)> sphereRequests;

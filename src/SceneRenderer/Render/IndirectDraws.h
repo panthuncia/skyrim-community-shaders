@@ -238,7 +238,7 @@ namespace SceneRenderer
 
 		/** @brief The scene's tables, null until EnsureSceneBuffers. Render thread, or main thread at Main::Update's entry. */
 		const Draws::SceneBuffers* Scene() const;
-		/** @brief Render thread, frame start. Hands visibility readbacks to the decode task, which is never joined. */
+		/** @brief Render thread, frame start. Posts the regions whose GPU work is done to the decode lane. */
 		void KickVisibilityReadback();
 		/**
 		 * @brief Main thread at Main::Update's entry, while no cull or job list runs. Writes the decoded kAccumulated bits, which the engine's

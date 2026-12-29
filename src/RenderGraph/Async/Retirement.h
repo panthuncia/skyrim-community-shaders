@@ -25,6 +25,10 @@ namespace RenderGraph::Frame::Retirement
 	/** @brief The graph host's retired callback: every submission up to a_submissions is complete. Any thread. */
 	void NoteGraphSubmissionsRetired(std::uint64_t a_submissions);
 
+	/** @brief a_wake runs at each retired callback, on its thread, which every submission's completion passes through: it may only wake a lane.
+	*  One wake a process: another one is fatal, the same one again is not. */
+	void SetRetiredWake(void (*a_wake)());
+
 	/** @brief The CPU pipeline's frame timeline, made once, and each frame's signal. Render thread. */
 	void SetCpuFrameTimeline(std::shared_ptr<rhi::TimelinePtr> a_timeline);
 	void NoteCpuFrameSignalled(std::uint64_t a_value);

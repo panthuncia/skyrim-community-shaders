@@ -87,7 +87,7 @@ namespace DCLF
 				logger::info("[TextureStreaming] left to the engine: {} loads, {} of them failed", stats.passedThrough, stats.engineFailures);
 				logger::info("[TextureStreaming] builds: {} first windows (read {} ms, create {} ms in all), {} later (read {} ms, create {} ms in all)", stats.baseBuilds, stats.baseReadMicroseconds / 1000,
 					stats.baseCreateMicroseconds / 1000, stats.otherBuilds, stats.otherReadMicroseconds / 1000, stats.otherCreateMicroseconds / 1000);
-				logger::info("[TextureStreaming] render graph windows: {} made, installed in {} frames", stats.graphWindows, stats.graphInstallFrames);
+				logger::info("[TextureStreaming] render graph windows: {} made, {} of them installed by a lane, the others in {} frames", stats.graphWindows, stats.graphWindowsOnLane, stats.graphInstallFrames);
 				return true;
 			}
 			if (const auto* top = ArgumentOf(a_command, "dclf:tex-force=")) {

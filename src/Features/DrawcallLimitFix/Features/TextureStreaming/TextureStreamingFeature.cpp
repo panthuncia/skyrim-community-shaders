@@ -6,11 +6,13 @@
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/Textures/TextureFeedback.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/Pipelines/ProgramFamilySlots.h"
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Direct/Direct.h"
+#include "SceneRenderer/Render/LoadHold.h"
 #include "SceneRenderer/Runtime/SceneGraph.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -42,49 +44,29 @@ namespace DCLF::Features::Streaming
 			float cosine = -1.0f;  // of its corner's angle from the axis
 			float pixelsPerRadian = 0.0f;
 		};
-		struct SharedCamera
+		struct Cameras
 		{
-			std::array<std::atomic<float>, 3> eye{}, forward{};
-			std::atomic<float> cosine{ -1.0f }, pixelsPerRadian{ 0.0f };
-
-			void Store(const CameraView& a_view)
-			{
-				for (std::size_t i = 0; i < 3; ++i) {
-					eye[i].store(a_view.eye[i], std::memory_order_relaxed);
-					forward[i].store(a_view.forward[i], std::memory_order_relaxed);
-				}
-				cosine.store(a_view.cosine, std::memory_order_relaxed);
-				pixelsPerRadian.store(a_view.pixelsPerRadian, std::memory_order_relaxed);
-			}
-			CameraView Load() const
-			{
-				CameraView view;
-				for (std::size_t i = 0; i < 3; ++i) {
-					view.eye[i] = eye[i].load(std::memory_order_relaxed);
-					view.forward[i] = forward[i].load(std::memory_order_relaxed);
-				}
-				view.cosine = cosine.load(std::memory_order_relaxed);
-				view.pixelsPerRadian = pixelsPerRadian.load(std::memory_order_relaxed);
-				return view;
-			}
+			CameraView shown;
+			// The last camera that showed the world differs while the world map hides it: the objects keep that camera's textures, so the map closes on
+			// a sharp world.
+			CameraView world;
+			bool worldHidden = false;
 		};
-		// The last camera that showed the world differs while the world map hides it: the objects keep that camera's textures, so the map closes on a
-		// sharp world.
-		SharedCamera frameCamera, worldCamera;
-		std::atomic<bool> worldHidden{ false };
+		::RenderGraph::Frame::LatestSlot<Cameras, ::RenderGraph::Frame::WholeValue> cameraSlot;
 
 		// CS_DCLF_STATS, in ms: base windows ([0]) and the others apart.
 		struct WindowTimes
 		{
 			std::mutex lock;
-			std::array<std::vector<float>, 2> waits, runs;
+			std::array<std::vector<float>, 2> waits, runs, shows;
 		} windowTimes;
 
 		// The render thread's only part in the demand: the worker reads a camera a frame.
 		void Commit(const Api::CommitContext& a_commit)
 		{
-			if (a_commit.kind == Api::CommitKind::Colour)
-				TextureFeedback::NoteColourCommit();
+			if (a_commit.kind != Api::CommitKind::Colour)
+				return;
+			TextureFeedback::NoteColourCommit();
 			// Turned by late look.
 			const auto& view = Snapshot::FrameCamera::View();
 			if (!Snapshot::Current() || !view.valid)
@@ -92,7 +74,8 @@ namespace DCLF::Features::Streaming
 			const auto& position = view.position;
 			const auto& rotation = view.rotation;
 			const auto& frustum = view.frustum;
-			static CameraView camera;  // the render thread's
+			static Cameras latest;  // the render thread's
+			auto& camera = latest.shown;
 			camera.eye[0] = position.x;
 			camera.eye[1] = position.y;
 			camera.eye[2] = position.z;
@@ -104,14 +87,14 @@ namespace DCLF::Features::Streaming
 			}
 			for (std::size_t i = 0; i < 3; ++i)
 				camera.forward[i] = rotation.entry[i][0];
-			frameCamera.Store(camera);
-			const bool hidden = Scene::FrameView::Get().MapHidesWorld();
-			if (!hidden)
-				worldCamera.Store(camera);
-			worldHidden.store(hidden, std::memory_order_relaxed);
+			latest.worldHidden = Scene::FrameView::Get().MapHidesWorld();
+			if (!latest.worldHidden)
+				latest.world = camera;
+			cameraSlot.Post(std::make_unique<Cameras>(latest));
 		}
 
-		// The bounds the worker last took. A producer posts the next one when it runs.
+		// The bounds and the cameras the worker last took.
+		std::unique_ptr<Cameras> cameras;
 		std::unique_ptr<Direct::SnapshotSpheres> spheres;
 		std::vector<float> materialFootprint;  // what estimates from distance ask of each material
 		std::vector<float> visibleFootprint;   // what is on screen asks of it
@@ -181,12 +164,12 @@ namespace DCLF::Features::Streaming
 		}
 
 		// The finest footprint of each material's objects, measured by the shaders, else estimated. Off the frame's path, from immutable tables.
-		void Demand(TextureStreaming::DemandSink& a_sink)
+		bool Demand(TextureStreaming::DemandSink& a_sink)
 		{
-			auto& values = FrameValues::Get();
-			if (auto taken = values.TakeSpheres(FrameValues::SphereReader::Streaming))
+			if (auto taken = FrameValues::Get().TakeSpheres(FrameValues::SphereReader::Streaming))
 				spheres = std::move(taken);
-			values.RequestSpheres(FrameValues::SphereReader::Streaming);
+			if (auto taken = cameraSlot.Take())
+				cameras = std::move(taken);
 
 			const auto settings = TextureStreaming::GetSettings();
 			const bool useDistance = settings.distance, useFeedback = settings.feedback;
@@ -196,12 +179,16 @@ namespace DCLF::Features::Streaming
 				worldChanges = changes;
 				std::fill(feedbackAge.begin(), feedbackAge.end(), kFeedbackTicks);
 				grassReports.clear();
+				spheres.reset();
 			}
 			const auto scene = LatestPublishedScene();
-			const bool hidden = worldHidden.load(std::memory_order_relaxed);
-			const CameraView shown = frameCamera.Load(), world = hidden ? worldCamera.Load() : shown;
-			if (!scene.tables || !scene.lookups || shown.pixelsPerRadian <= 0.0f)
-				return;
+			// The next scene's objects have other bounds.
+			if (!scene.tables)
+				spheres.reset();
+			if (!scene.tables || !scene.lookups || !cameras || cameras->shown.pixelsPerRadian <= 0.0f)
+				return false;
+			const bool hidden = cameras->worldHidden;
+			const CameraView &shown = cameras->shown, &world = cameras->world;
 			const auto touch = [](std::vector<float>& a_footprints, std::uint32_t a_material, float a_footprint) {
 				if (materialFootprint[a_material] == std::numeric_limits<float>::infinity() && visibleFootprint[a_material] == std::numeric_limits<float>::infinity())
 					touched.push_back(a_material);
@@ -294,9 +281,11 @@ namespace DCLF::Features::Streaming
 					}
 				}
 			}
+			// Under a load hold the scene still fills, so what it does not want yet may be needed at the hold's end. Memory pressure doesn't ask this.
+			return (!useDistance || spheres) && !LoadHold::Active();
 		}
 
-		/** @brief Null without a window build, else done once the render thread installed it. */
+		/** @brief Null without a window build, else done once it is installed. */
 		std::shared_ptr<const org::async::GpuSubmissionSet> Readiness(std::shared_ptr<TextureStreaming::PendingWindow> a_pending)
 		{
 			if (!a_pending)
@@ -339,21 +328,28 @@ namespace DCLF::Features::Streaming
 												const auto posted = std::chrono::steady_clock::now();
 												SceneScheduler::Graph().PostTextureWindow(a_id, a_revision, [a_id, a_top, posted] {
 													const auto started = std::chrono::steady_clock::now();
-													auto readiness = Readiness(TextureStreaming::BuildWindowAsync(a_id, a_top));
+													const auto pending = TextureStreaming::BuildWindowAsync(a_id, a_top);
 													if (Diagnostics::Observe().stats) {
 														const auto ms = [](std::chrono::steady_clock::duration a_span) { return std::chrono::duration<float, std::milli>(a_span).count(); };
 														const std::size_t kind = a_top == TextureStreaming::kBaseTop ? 0 : 1;
-														const auto ran = ms(std::chrono::steady_clock::now() - started);
-														std::scoped_lock lock(windowTimes.lock);
-														windowTimes.waits[kind].push_back(ms(started - posted));
-														windowTimes.runs[kind].push_back(ran);
+														const auto built = std::chrono::steady_clock::now();
+														{
+															std::scoped_lock lock(windowTimes.lock);
+															windowTimes.waits[kind].push_back(ms(started - posted));
+															windowTimes.runs[kind].push_back(ms(built - started));
+														}
+														if (pending)
+															pending->Subscribe([ms, kind, built] {
+																std::scoped_lock lock(windowTimes.lock);
+																windowTimes.shows[kind].push_back(ms(std::chrono::steady_clock::now() - built));
+															});
 													}
-													return readiness;
+													return Readiness(pending);
 												});
 											},
 				[](TextureStreaming::TextureId a_id) { SceneScheduler::Graph().RetireTextureWindow(a_id); } });
 			TextureStreaming::SetWindowListener([](const ID3D11ShaderResourceView* a_shell) { GpuTextures::Get().NoteViewChanged(a_shell); });
-			TextureStreaming::SetDemandSource(&Demand);
+			TextureStreaming::SetDemandSource(&Demand, [] { FrameValues::Get().RequestSpheres(FrameValues::SphereReader::Streaming, &TextureStreaming::DemandReady); });
 		}
 	}
 
@@ -364,11 +360,12 @@ namespace DCLF::Features::Streaming
 
 	std::string TakeWindowTimes()
 	{
-		std::array<std::vector<float>, 2> waits, runs;
+		std::array<std::vector<float>, 2> waits, runs, shows;
 		{
 			std::scoped_lock lock(windowTimes.lock);
 			waits = std::exchange(windowTimes.waits, {});
 			runs = std::exchange(windowTimes.runs, {});
+			shows = std::exchange(windowTimes.shows, {});
 		}
 		if (runs[0].empty() && runs[1].empty())
 			return {};
@@ -379,10 +376,10 @@ namespace DCLF::Features::Streaming
 			float total = 0;
 			for (const float ms : a_ms)
 				total += ms;
-			return fmt::format("p50 {:.0f} ms, p95 {:.0f}, max {:.0f} ({:.0f} ms in all)", a_ms[a_ms.size() / 2], a_ms[(std::min)(a_ms.size() - 1, a_ms.size() * 95 / 100)],
+			return fmt::format("p50 {:.1f} ms, p95 {:.1f}, max {:.0f} ({:.0f} ms in all)", a_ms[a_ms.size() / 2], a_ms[(std::min)(a_ms.size() - 1, a_ms.size() * 95 / 100)],
 				a_ms.back(), total);
 		};
-		const auto kind = [&](std::size_t a_kind) { return fmt::format("{} built, queued {}, built in {}", runs[a_kind].size(), spread(waits[a_kind]), spread(runs[a_kind])); };
+		const auto kind = [&](std::size_t a_kind) { return fmt::format("{} built, queued {}, built in {}, shown {} later", runs[a_kind].size(), spread(waits[a_kind]), spread(runs[a_kind]), spread(shows[a_kind])); };
 		return fmt::format("[DCLF] texture windows (the streaming workers): base windows {}; the others {}", kind(0), kind(1));
 	}
 
