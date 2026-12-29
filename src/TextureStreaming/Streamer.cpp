@@ -227,6 +227,8 @@ namespace TextureStreaming
 
 		std::shared_ptr<Texture> FindShell(const void* a_view)
 		{
+			if (!Enabled() || !a_view)
+				return nullptr;
 			std::shared_lock lock(g_mutex);
 			const auto it = g_shells.find(a_view);
 			return it == g_shells.end() ? nullptr : it->second;
@@ -430,6 +432,17 @@ namespace TextureStreaming
 			(base ? g_baseCreateMicros : g_otherCreateMicros).fetch_add(micros(std::chrono::steady_clock::now() - a_read.readDone), std::memory_order_relaxed);
 		}
 
+		void NotifyWindow(const ID3D11ShaderResourceView* a_shell)
+		{
+			std::function<void(const ID3D11ShaderResourceView*)> listener;
+			{
+				std::shared_lock lock(g_hooksMutex);
+				listener = g_windowListener;
+			}
+			if (listener)
+				listener(a_shell);
+		}
+
 		/** @brief The shell's binds read a_view from here on. a_owner keeps a graph window's memory. A D3D11 view is held by the shell. */
 		void Install(Texture& a_texture, std::uint32_t a_top, std::uint64_t a_bytes, ID3D11ShaderResourceView* a_view, std::shared_ptr<GraphWindows::Window> a_owner)
 		{
@@ -460,14 +473,9 @@ namespace TextureStreaming
 			g_windowsBuilt.fetch_add(1, std::memory_order_relaxed);
 			a_texture.baseReady.store(true, std::memory_order_release);
 
-			std::function<void(const ID3D11ShaderResourceView*)> listener;
-			{
-				std::shared_lock lock(g_hooksMutex);
-				listener = g_windowListener;
-			}
 			// Nobody holds a texture's first window yet, but after a failure somebody may hold the answer that there is none.
-			if (listener && (resident != Policy::kNoWindow || hadFailed))
-				listener(shell);
+			if (resident != Policy::kNoWindow || hadFailed)
+				NotifyWindow(shell);
 		}
 
 		/** @brief Shows a_to, the relocation mover's copy of a_from, if the shell still shows a_from. Render thread, in the relocation commit. */
@@ -485,13 +493,7 @@ namespace TextureStreaming
 				if (replaced)
 					GraphWindows::NoteHidden(*replaced);
 			}
-			std::function<void(const ID3D11ShaderResourceView*)> listener;
-			{
-				std::shared_lock lock(g_hooksMutex);
-				listener = g_windowListener;
-			}
-			if (listener)
-				listener(shell);
+			NotifyWindow(shell);
 			return true;
 		}
 
@@ -1394,24 +1396,18 @@ namespace TextureStreaming
 
 	TextureId IdOf(const ID3D11ShaderResourceView* a_view)
 	{
-		if (!Enabled() || !a_view)
-			return 0;
 		const auto texture = FindShell(a_view);
 		return texture ? texture->id : 0;
 	}
 
 	ID3D11ShaderResourceView* CurrentWindow(ID3D11ShaderResourceView* a_shell)
 	{
-		if (!Enabled() || !a_shell)
-			return nullptr;
 		return FindShell(a_shell) ? RenderGraph::Engine::Native::StreamGetWindow(a_shell) : nullptr;
 	}
 
 	ID3D11ShaderResourceView* CurrentWindow(ID3D11ShaderResourceView* a_shell, GraphWindow& a_graph)
 	{
 		a_graph = {};
-		if (!Enabled() || !a_shell)
-			return nullptr;
 		const auto texture = FindShell(a_shell);
 		if (!texture)
 			return nullptr;
@@ -1426,7 +1422,7 @@ namespace TextureStreaming
 
 	bool GraphWindowOf(ID3D11ShaderResourceView* a_shell, const ID3D11ShaderResourceView* a_window, GraphWindow& a_out)
 	{
-		if (!Enabled() || !a_shell || !a_window)
+		if (!a_window)
 			return false;
 		const auto texture = FindShell(a_shell);
 		if (!texture)
@@ -1441,24 +1437,18 @@ namespace TextureStreaming
 
 	bool BaseReady(const ID3D11ShaderResourceView* a_view)
 	{
-		if (!Enabled() || !a_view)
-			return true;
 		const auto texture = FindShell(a_view);
 		return !texture || texture->baseReady.load(std::memory_order_acquire);
 	}
 
 	bool TriesAgain(const ID3D11ShaderResourceView* a_view)
 	{
-		if (!Enabled() || !a_view)
-			return false;
 		const auto texture = FindShell(a_view);
 		return texture && !texture->GaveUp();
 	}
 
 	TexelState FileTexel(const ID3D11ShaderResourceView* a_view, std::array<float, 4>& a_out)
 	{
-		if (!Enabled() || !a_view)
-			return TexelState::NotStreamed;
 		const auto texture = FindShell(a_view);
 		if (!texture)
 			return TexelState::NotStreamed;
@@ -1474,8 +1464,6 @@ namespace TextureStreaming
 
 	void RequestBase(const ID3D11ShaderResourceView* a_view)
 	{
-		if (!Enabled() || !a_view)
-			return;
 		const auto texture = FindShell(a_view);
 		if (texture && !texture->baseReady.load(std::memory_order_acquire) && !texture->baseRequested.exchange(true, std::memory_order_acq_rel))
 			PostBuild(*texture, kBaseRevision, kBaseTop);
@@ -1483,8 +1471,6 @@ namespace TextureStreaming
 
 	bool PinFull(const ID3D11ShaderResourceView* a_view, const char* a_holder)
 	{
-		if (!Enabled() || !a_view)
-			return true;
 		const auto texture = FindShell(a_view);
 		if (!texture || texture->failures.StopWaiting())
 			return true;
@@ -1568,7 +1554,7 @@ namespace TextureStreaming
 
 	bool Describe(const ID3D11ShaderResourceView* a_view, std::string& a_path, std::uint32_t& a_residentTop, std::uint32_t& a_wantedTop)
 	{
-		const auto texture = a_view ? FindShell(a_view) : nullptr;
+		const auto texture = FindShell(a_view);
 		if (!texture)
 			return false;
 		a_path = texture->path;
@@ -1579,7 +1565,7 @@ namespace TextureStreaming
 
 	std::string DescribeState(ID3D11ShaderResourceView* a_view)
 	{
-		const auto texture = a_view ? FindShell(a_view) : nullptr;
+		const auto texture = FindShell(a_view);
 		if (!texture)
 			return {};
 		std::scoped_lock state(texture->stateMutex);
