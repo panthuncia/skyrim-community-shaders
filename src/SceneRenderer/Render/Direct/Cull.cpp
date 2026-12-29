@@ -938,8 +938,9 @@ namespace SceneRenderer::Direct
 		}
 		DiffRoots(a_frame, diff, batch->events);
 		DiffObjects(a_frame, a_frame.tables ? a_frame.tables->objects.size() : 0u, diff, batch->events);
-		diff.running.store(false, std::memory_order_release);
+		// Posted before the next diff can run, so the lane gets the diffs in the order they were made.
 		Draws::PostCpuVisibility(batch);
+		diff.running.store(false, std::memory_order_release);
 	}
 
 

@@ -1,7 +1,8 @@
-// VisibilityEventsCS reports main-camera visibility changes. The depth commit arms and harvests them on the render thread, a task on
-// DCLF's executor decodes them into verdicts, and Main::Update's entry writes those as kAccumulated on the roots DCLF lists and their
-// geometry. See dclf-architecture.md, "The visibility events".
+// VisibilityEventsCS reports main-camera visibility changes, which the render thread harvests. On CPU frames the last cull reports them
+// instead. Both wake a lane that decodes them into verdicts, and Main::Update's entry writes those as kAccumulated on the roots DCLF lists
+// and their geometry. See dclf-architecture.md, "The visibility events".
 
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
@@ -13,6 +14,7 @@
 #include "Snapshot/EngineReads.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/Zones.h"
+#include <ORGModuleServices/Async/PublishedValue.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <bit>
 
@@ -24,8 +26,25 @@ namespace SceneRenderer
 	{
 		using Readback = VisibilityReadback;
 
-		// Any thread pushes, and the frame start takes it whole.
-		org::runtime::IntrusiveStack<Readback::Batch, &Readback::Batch::next, org::runtime::QueueTeardown::Leak> cpuVisibility;
+		// Weak, so it goes with its scene.
+		org::async::PublishedValue<const std::weak_ptr<Readback>> currentReadback;
+
+		std::shared_ptr<Readback> CurrentReadback()
+		{
+			const auto known = currentReadback.Load();
+			return known ? known->lock() : nullptr;
+		}
+
+		void DecodePending();
+
+		/** @brief Any thread. */
+		void PostVisibility(Readback& a_readback, Readback::Batch* a_batch)
+		{
+			static auto& lane = ::RenderGraph::Frame::MakeLane({ "visibility decode", ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu },
+				[] { DecodePending(); });
+			a_readback.inbox.Push(a_batch);
+			(void)lane.Notify();
+		}
 
 		inline constexpr std::uint32_t kUnlisted = ~0u;
 		// An object's share in its plain entry.
@@ -68,7 +87,7 @@ namespace SceneRenderer
 			std::uint64_t passes = 0, prepareNs = 0, visits = 0, wholePasses = 0;
 		};
 
-		/** @brief Decode task. */
+		/** @brief Decode lane. */
 		VisibilityDecode& DecodeOf(Readback& a_readback)
 		{
 			if (!a_readback.decodeState)
@@ -734,7 +753,7 @@ namespace SceneRenderer
 				batch->complete = a_read.count <= a_read.capacity;
 				const auto* list = reinterpret_cast<const VisibilityEvent*>(a_read.words + kVisibilityEventHeaderWords);
 				batch->events.assign(list, list + std::min(a_read.count, a_read.capacity));
-				a_readback.pending.push_back(batch);
+				PostVisibility(a_readback, batch);
 			}
 			// Without words the GPU reports the frame's changes next frame.
 		}
@@ -749,7 +768,7 @@ namespace SceneRenderer
 		}
 	}
 
-	// The state is the decode task's (one at a time). Any thread reports the atomic counts.
+	// The state is the decode lane's. Any thread reports the atomic counts.
 	namespace Draws::FadeTrack
 	{
 		namespace
@@ -1048,7 +1067,7 @@ namespace SceneRenderer
 				unmarked.load(std::memory_order_relaxed), harvestedRegions.load(std::memory_order_relaxed), unreadRegions.load(std::memory_order_relaxed));
 		}
 
-		/** @brief Decode task, in frame order. */
+		/** @brief Decode lane, in frame order. */
 		void Take(const VisibilityReadback::Batch& a_batch)
 		{
 			if (const auto now = epoch.load(std::memory_order_acquire); state.epoch != now) {
@@ -1099,57 +1118,40 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/** @brief Render thread. */
-		void ReleaseDecoded(Readback& a_readback)
+		/** @brief The decode lane's pass. */
+		void DecodePending()
 		{
-			a_readback.decoded.Drain([](Readback::Batch* a_batch) { delete a_batch; });
-		}
-
-		/** @brief Render thread. One decode task runs at a time. */
-		void Dispatch(const std::shared_ptr<Readback>& a_readback)
-		{
-			auto& readback = *a_readback;
-			if (bool idle = false; !readback.running.compare_exchange_strong(idle, true, std::memory_order_acq_rel)) {
-				readback.busy.fetch_add(1, std::memory_order_relaxed);
+			const auto held = CurrentReadback();
+			if (!held)
 				return;
-			}
-			if (readback.pending.empty()) {
-				readback.running.store(false, std::memory_order_release);
-				readback.running.notify_all();
+			auto& readback = *held;
+			std::vector<std::unique_ptr<Readback::Batch>> batches;
+			readback.inbox.Drain([&](Readback::Batch* a_batch) { batches.emplace_back(a_batch); });
+			const std::uint32_t ended = readback.endedFrame.load(std::memory_order_acquire);
+			std::erase_if(batches, [&](const auto& a_batch) { return a_batch->frame <= ended; });
+			if (batches.empty())
 				return;
+			DCLF_ZONE("CS.DCLF.VisibilityDecode");
+			std::ranges::stable_sort(batches, {}, [](const auto& a_batch) { return a_batch->frame; });
+			auto& state = DecodeOf(readback);
+			const auto start = std::chrono::steady_clock::now();
+			for (const auto& batch : batches) {
+				// A GPU frame's batch can arrive after the CPU batch that began the verdicts again.
+				if (batch->frame < state.startedFrame)
+					readback.stale.fetch_add(batch->events.size(), std::memory_order_relaxed);
+				else
+					state.restarted = Apply(readback, state, *batch) || state.restarted;
+				if (FadeTrack::Enabled())
+					FadeTrack::Take(*batch);
 			}
-			auto batches = std::exchange(readback.pending, {});
-			std::stable_sort(batches.begin(), batches.end(), [](const auto* a_a, const auto* a_b) { return a_a->frame < a_b->frame; });
-			auto decode = [readback = a_readback, batches = std::move(batches)] {
-				DCLF_ZONE("CS.DCLF.VisibilityDecode");
-				auto& state = DecodeOf(*readback);
-				const auto start = std::chrono::steady_clock::now();
-				for (auto* batch : batches) {
-					// A GPU frame's batch can arrive after the CPU batch that began the verdicts again.
-					if (batch->frame < state.startedFrame)
-						readback->stale.fetch_add(batch->events.size(), std::memory_order_relaxed);
-					else
-						state.restarted = Apply(*readback, state, *batch) || state.restarted;
-					if (FadeTrack::Enabled())
-						FadeTrack::Take(*batch);
-				}
-				// Never back to older tables: the next newer pass judges what a late batch marked.
-				if (batches.back()->frame >= state.passedFrame) {
-					state.passedFrame = batches.back()->frame;
-					if (auto* writes = PrepareWrites(*readback, state, *batches.back(), std::exchange(state.restarted, false)))
-						readback->writes.Push(writes);
-				}
-				// The render thread releases their tables.
-				for (auto* batch : batches)
-					readback->decoded.Push(batch);
-				readback->decodeNs.fetch_add(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
-					std::memory_order_relaxed);
-				readback->running.store(false, std::memory_order_release);
-				readback->running.notify_all();
-			};
-			if (!::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu, "visibility decode",
-					[decode = std::move(decode)](const auto&) { decode(); }))
-				::RenderGraph::Fatal("Drawcall Limit Fix", "the visibility decode was refused by DCLF's executor");
+			// Never back to older tables: the next newer pass judges what a late batch marked.
+			if (batches.back()->frame >= state.passedFrame) {
+				state.passedFrame = batches.back()->frame;
+				if (auto* writes = PrepareWrites(readback, state, *batches.back(), std::exchange(state.restarted, false)))
+					readback.writes.Push(writes);
+			}
+			readback.decodeNs.fetch_add(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
+				std::memory_order_relaxed);
 		}
 	}
 
@@ -1162,7 +1164,6 @@ namespace SceneRenderer
 		if (!host)
 			return;
 		// Reads the region if its last run was not harvested yet. The lease retired, so that run is done.
-		const std::size_t harvested = readback.pending.size();
 		const auto commit = readback.list->CommitList(org::host::CurrentRun(*host), [&](const org::RunReadback::ListRead& a_read) {
 			if (auto last = readback.armed.Take(a_read.region))
 				Harvest(readback, std::move(*last), a_read);
@@ -1179,7 +1180,7 @@ namespace SceneRenderer
 			++readback.resetEpoch;
 		}
 		// After CPU frames the reported words are the last GPU frame's.
-		if (std::exchange(readback.cpuReported, false))
+		if (readback.cpuReported.exchange(false, std::memory_order_acq_rel))
 			++readback.resetEpoch;
 		// A zero count, the run's stamp, which the read matches, and the reset epoch for the pass.
 		const std::uint32_t header[kVisibilityEventHeaderWords]{ 0u, commit.stamp, readback.resetEpoch, 0u };
@@ -1192,35 +1193,29 @@ namespace SceneRenderer
 		armed.retirement = Scene::FrameView::Get().InstalledRetirement();
 		armed.candidates = Scene::FrameView::Get().GetEntryCandidates();
 		readback.armed.Arm(frameSlot, std::move(armed));
-		// Decoded now, its writes reach the next Main::Update, a frame sooner.
-		if (readback.pending.size() > harvested)
-			Dispatch(a_scene.visibilityReadback);
 	}
 
 	void Draws::PostCpuVisibility(VisibilityReadback::Batch* a_batch)
 	{
-		cpuVisibility.Push(a_batch);
+		// Without a readback nobody reads the verdicts.
+		const auto readback = CurrentReadback();
+		if (!readback) {
+			delete a_batch;
+			return;
+		}
+		readback->cpuReported.store(true, std::memory_order_release);
+		PostVisibility(*readback, a_batch);
+	}
+
+	void Draws::AdoptVisibilityReadback(const std::shared_ptr<VisibilityReadback>& a_readback)
+	{
+		currentReadback.Publish(std::make_shared<const std::weak_ptr<Readback>>(a_readback));
 	}
 
 	void IndirectDraws::KickVisibilityReadback()
 	{
-		// Without a readback the CPU batches are freed here.
-		for (auto* batch = cpuVisibility.TakeAll(); batch;) {
-			auto* following = batch->next;
-			batch->next = nullptr;
-			if (impl->scene && impl->scene->visibilityReadback) {
-				impl->scene->visibilityReadback->pending.push_back(batch);
-				impl->scene->visibilityReadback->cpuReported = true;
-			} else {
-				delete batch;
-			}
-			batch = following;
-		}
-		if (!impl->scene || !impl->scene->visibilityReadback)
-			return;
-		HarvestCompleted(*impl->scene->visibilityReadback);
-		ReleaseDecoded(*impl->scene->visibilityReadback);
-		Dispatch(impl->scene->visibilityReadback);
+		if (impl->scene && impl->scene->visibilityReadback)
+			HarvestCompleted(*impl->scene->visibilityReadback);
 	}
 
 	void IndirectDraws::LeaveWorldVisibility()
@@ -1232,11 +1227,9 @@ namespace SceneRenderer
 		++r.resetEpoch;
 		Direct::RestartCpuVisibility();
 		r.armed.Clear();
-		for (auto* batch : r.pending)
-			delete batch;
-		r.pending.clear();
-		ReleaseDecoded(r);
-		cpuVisibility.Drain([](Readback::Batch* a_batch) { delete a_batch; });
+		// Before the drain, so a batch that a late cull posts after it is dropped by the lane.
+		r.endedFrame.store(Scene::FrameView::Get().SceneStep(), std::memory_order_release);
+		r.inbox.Drain([](Readback::Batch* a_batch) { delete a_batch; });
 	}
 
 	void IndirectDraws::LeaveWorldWrites()

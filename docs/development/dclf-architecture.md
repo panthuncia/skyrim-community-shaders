@@ -537,13 +537,15 @@ the update gate of animated references, the tree clock and the dynamic lights.
 #### The visibility events
 
 A pass at the end of the depth epoch (`core.z.visibility-events`) compares each verdict with the one it last reported, and appends only changes to a list. The list is copied to the CPU
-(`SceneRenderer/Render/Readback/Readbacks.h`), and a task decodes the batches in order.
+(`SceneRenderer/Render/Readback/Readbacks.h`), and a lane decodes the batches in frame order. On CPU frames the last cull makes the list itself.
+Whoever has a list pushes it and wakes the lane, so no list waits for a render.
 
 - A region of the readback is read only when its copy holds the stamp of the run last committed there, so nothing waits for the GPU.
 - A region holds its frame's tables until it is read. It is read when its frame's GPU work completes, also when no later run uses the region
   (a pipeline switch, a load, a graph rebuild).
 - A change that does not fit stays unreported on the GPU and comes again in the next frame, while the list grows.
-- Both sides start again together when a world ends, and when the reported words grow (`resetEpoch`).
+- Both sides start again together when a world ends, and when the reported words grow (`resetEpoch`). The lane also drops lists of frames up to the end
+  (`endedFrame`), which a late cull may still push.
 
 #### kAccumulated written by DCLF
 
@@ -725,8 +727,8 @@ and the animated fade update are detoured. For such a node they keep the engine'
 patches, because the port compares vtable slots with the engine's addresses.
 
 The engine still reads the nodes: tree LOD hiding, animation gates. So the pass reports milestones (faded out, fading, faded in, a LOD step) as events in a
-buffer (`cs.dclf.fade-events`). A task reads them back, and the game thread writes them onto the nodes at `Main::Update`'s entry
-(`Features/Fades/FadeWriteBack.cpp`).
+buffer (`cs.dclf.fade-events`), and the CPU stage as a list. Each list wakes a lane, which looks its roots up, and the game thread writes the results onto
+the nodes at `Main::Update`'s entry (`Features/Fades/FadeWriteBack.cpp`).
 
 A plugin that writes a fade reports it through SceneWriterFramework. That seeds the root again.
 
