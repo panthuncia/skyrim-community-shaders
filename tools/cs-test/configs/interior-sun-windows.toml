@@ -19,7 +19,8 @@ world-ready+400  shot isw-hall
 # Towards the wall the sun lights through the lattice.
 +1               console player.setangle z 325
 +1               console player.setangle x -20
-+200             shot isw-patch
+# The weather outside blends into the hall's for about 22 s. With Helios.esp its fog is a blue sheet near the end of that.
++200             [wait=elapsed wait_s=20] shot isw-patch
 +30              shot isw-patch-mask@shadowmask
 +30              shot isw-patch-vl@43
 # The lattice window in this view glows with the setting.
