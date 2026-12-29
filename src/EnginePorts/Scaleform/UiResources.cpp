@@ -27,8 +27,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 {
 	namespace
 	{
-		// GTextureD3D1x has 17 slots and GRenderTargetD3D1x 8. Their vtables sit 0x110 bytes apart on SE and AE, with no RTTI word
-		// between them (GFx is built without it), so the target's is found from the texture's id.
+		// The two vtables sit 0x110 bytes apart on SE and AE, so the target's is found from the texture's id.
 		constexpr std::size_t kTextureSlots = 17;
 		constexpr std::size_t kTargetSlots = 8;
 		constexpr std::uintptr_t kTargetVtableOffset = 0x110;
@@ -44,14 +43,12 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		// ImageTexUsage.
 		constexpr std::uint32_t kUsageMap = 0x20;
 		constexpr std::uint32_t kUsageRenderTarget = 0x40;
-		// InitDynamicTexture fills a new texture with this byte.
 		constexpr std::uint8_t kDynamicFill = 0x40;
 
 		std::array<void*, kTextureSlots + 1> g_textureVtable{};
 		std::array<void*, kTargetSlots + 1> g_targetVtable{};
-		// Contents of watched side textures handed on as uploads (TextureInitExternal), for the test command.
+		// For the test command: contents of side textures handed on as uploads, and the renderer GFx made the first texture for.
 		std::atomic<std::uint64_t> g_sideCopyUpdates{ 0 };
-		// The renderer GFx made CS's first texture for, kept for the test command.
 		std::atomic<void*> g_renderer{ nullptr };
 
 		struct VideoMode
@@ -78,13 +75,13 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			D3D11_BOX box{};
 			UINT rowPitch = 0;
 			std::vector<std::byte> bytes;
-			// Set for a texture's new version (StartVersion): all of this one is copied into texture, and there are no bytes.
+			// Set for a texture's new version (StartVersion): this one is copied into texture, and there are no bytes.
 			winrt::com_ptr<ID3D11Texture2D> copyOf;
 		};
 
 		struct Uploads
 		{
-			// GFx queues on the thread that runs a movie, and the replay takes them. Held to move entries, never for a copy or an upload.
+			// Held to move entries, never for a copy or an upload.
 			std::mutex mutex;
 			std::deque<Upload> queue;
 		};
@@ -100,10 +97,9 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 
 		std::atomic<std::uint64_t> g_newVersions{ 0 };
 
-		/** @brief The live CS textures, for the census. A texture is in it from CreateTexture to its destructor. */
+		/** @brief The live CS textures, for the census. GFx makes and drops textures on several threads. */
 		struct Registry
 		{
-			// GFx makes and drops textures on several threads. The census reads under it.
 			std::mutex mutex;
 			std::unordered_set<const Texture*> textures;
 			std::uint64_t serial = 0;
@@ -115,10 +111,9 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return s_registry;
 		}
 
-		// The highest stream sequence ApplyUploads ran for.
 		std::atomic<std::uint64_t> g_appliedSequence{ 0 };
 
-		/** @brief PushTempRenderTarget's pools: the targets and the depth-stencil textures, each holding one reference. UI producer. */
+		/** @brief PushTempRenderTarget's pools, holding one reference to each. UI producer. */
 		struct Pools
 		{
 			std::vector<RenderTarget*> targets;
@@ -180,12 +175,10 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			winrt::com_ptr<ID3D11Texture2D> texture;
 			winrt::com_ptr<ID3D11ShaderResourceView> view;
 			{
-				// The census takes a reference to the texture under this lock.
 				std::scoped_lock lock(Live().mutex);
 				texture.attach(std::exchange(a_texture.texture, nullptr));
 				view.attach(std::exchange(a_texture.view, nullptr));
 			}
-			// Map's copy has this data's size and contents, and the next data may be larger.
 			delete[] a_texture.mapped;
 			a_texture.mapped = nullptr;
 			a_texture.mappedSize = 0;
@@ -196,7 +189,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			CallHandlers(a_texture.multipleHandlers, a_texture.handlers, a_texture.renderer, 0);
 		}
 
-		/** @brief Makes the texture from a_texture's desc and the subresources, and its view. False leaves it without data. */
+		/** @brief Makes the texture from a_texture's desc, and its view. */
 		bool Make(Texture& a_texture, const D3D11_SUBRESOURCE_DATA* a_data, bool a_view)
 		{
 			auto* device = Device();
@@ -230,7 +223,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return a_format == DXGI_FORMAT_A8_UNORM ? 1u : 4u;
 		}
 
-		/** @brief A row of RGB pixels as RGBA with opaque alpha. */
 		void ExpandRgb(const std::uint8_t* a_from, std::uint8_t* a_to, std::uint32_t a_width)
 		{
 			for (std::uint32_t x = 0; x < a_width; ++x, a_from += 3, a_to += 4) {
@@ -268,10 +260,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return false;
 		}
 
-		/**
-		 * @brief Gives a_texture new memory with the old contents, for writes that draws already recorded must not see: those hold the old
-		 * view, and draws from here on name the new one. False, and nothing changed, when it cannot be made.
-		 */
+		/** @brief Gives a_texture new memory with the old contents, for writes that draws already recorded must not see. */
 		bool StartVersion(Texture& a_texture, std::uint64_t a_sequence)
 		{
 			auto* device = Device();
@@ -289,7 +278,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			copy.copyOf.copy_from(a_texture.texture);
 			Queue(std::move(copy));
 			{
-				// The census reads the live textures under this lock.
 				std::scoped_lock lock(Live().mutex);
 				a_texture.texture->Release();
 				a_texture.view->Release();
@@ -299,9 +287,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			g_newVersions.fetch_add(1, std::memory_order_relaxed);
 			return true;
 		}
-
-		// ---------------------------------------------------------------------------------------------------------------------
-		// GTextureD3D1x's slots, CS's ports.
 
 		void* TextureDestroy(Texture* a_self, std::uint32_t a_flags)
 		{
@@ -317,10 +302,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return a_self;
 		}
 
-		/**
-		 * @brief InitTexture (slot 1, SE 82865): the image's top level, converted as the D3D1x renderer converts it. The UI's
-		 * samplers read no other level.
-		 */
+		/** @brief InitTexture (slot 1, SE 82865): the image's top level, the only one the UI's samplers read. */
 		bool TextureInit(Texture* a_self, const RE::GImageBase* a_image, std::uint32_t)
 		{
 			a_self->made = static_cast<std::uint8_t>(TextureMade::Image);
@@ -381,7 +363,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return true;
 		}
 
-		/** @brief InitDynamicTexture (slot 2, SE 82859): a texture filled with 0x40, mappable or a render target by usage. */
+		/** @brief InitDynamicTexture (slot 2, SE 82859). */
 		bool TextureInitDynamic(Texture* a_self, std::int32_t a_width, std::int32_t a_height, std::uint32_t a_format, std::int32_t a_mipmaps, std::uint32_t a_usage)
 		{
 			a_self->made = static_cast<std::uint8_t>(TextureMade::Dynamic);
@@ -423,10 +405,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return Make(*a_self, depth ? nullptr : data.data(), !depth);
 		}
 
-		/**
-		 * @brief Update (slot 3, SE 82940): each rectangle of a_image into the level, as an upload in stream order.
-		 * The glyph cache writes through it.
-		 */
+		/** @brief Update (slot 3, SE 82940): each rectangle of a_image into the level. The glyph cache writes through it. */
 		void TextureUpdate(Texture* a_self, std::int32_t a_level, std::int32_t a_count, const RE::GTexture::UpdateRect* a_rects, const RE::GImageBase* a_image)
 		{
 			// An image texture has its top level only.
@@ -437,7 +416,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				RenderGraph::Fatal("Scaleform", "GFx updated a compressed texture by rectangles, which the D3D1x renderer cannot do either");
 			const std::uint32_t bpp = format == kImageARGB ? 4u : format == kImageRGB ? 3u :
 			                                                                            1u;
-			// An RGB image's texture was made as RGBA. The copy to the GPU reads the texture's pixel size, so the bytes must have it.
+			// An RGB image's texture was made as RGBA.
 			const std::uint32_t texelBytes = format == kImageRGB ? 4u : bpp;
 			if (texelBytes != BytesPerPixel(a_self->desc.Format)) {
 				static Util::ReasonLog s_mismatch("[ORG] Scaleform: a texture update is left out", spdlog::level::warn);
@@ -493,7 +472,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return offset;
 		}
 
-		/** @brief Map (slot 4): a CPU copy of each level from a_level, written back as uploads at Unmap. Keeps what was written before. */
+		/** @brief Map (slot 4): a CPU copy of the levels, written back as uploads at Unmap. Keeps what was written before. */
 		std::int32_t TextureMap(Texture* a_self, std::int32_t a_level, std::int32_t a_count, RE::GTexture::MapRect* a_maps, std::uint32_t)
 		{
 			if (!a_self->texture || a_count <= 0 || !a_maps || a_level < 0 || static_cast<UINT>(a_level + a_count) > a_self->desc.MipLevels)
@@ -536,7 +515,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return true;
 		}
 
-		/** @brief A worker: queues a_contents for a_copy as uploads of the stream open now, as GFx's own Map and Update do. */
+		/** @brief A worker: queues a_contents for a_copy as uploads of the stream open now. */
 		void QueueSideContents(const winrt::com_ptr<ID3D11Texture2D>& a_copy, const Tripwire::ForeignDraws::SideTextureMapping& a_contents)
 		{
 			const auto sequence = g_uploadSequence.load(std::memory_order_acquire);
@@ -556,9 +535,8 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		}
 
 		/**
-		 * @brief InitTexture from a D3D11 texture (slot 12, SE 82864). An engine texture is kept with a reference and gets a
-		 * view. Another plugin's texture lives on the side device (ForeignDraws), which native cannot read, so the texture is a
-		 * native copy of its contents instead: plugins that draw their own icons (PNG icon injectors) make them once from a file.
+		 * @brief InitTexture from a D3D11 texture (slot 12, SE 82864). Another plugin's texture lives on the side device (ForeignDraws), which
+		 * native can't read, so CS's texture is a copy that follows it (PNG icon injectors, live maps).
 		 */
 		bool TextureInitExternal(Texture* a_self, ID3D11Texture2D* a_texture)
 		{
@@ -581,7 +559,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 					ReleaseData(*a_self);
 					return false;
 				}
-				// A plugin may keep writing its texture (a live map, an icon it redraws): each write reaches the copy.
 				winrt::com_ptr<ID3D11Texture2D> copy;
 				copy.copy_from(a_self->texture);
 				a_self->sideWatch = Tripwire::ForeignDraws::WatchSideTexture(a_texture, [copy](std::shared_ptr<Tripwire::ForeignDraws::SideTextureMapping> a_contents) {
@@ -622,9 +599,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			RenderGraph::Fatal("Scaleform", "something bound a CS UI texture to the D3D11 context (GTextureD3D1x::Bind)");
 		}
 
-		// ---------------------------------------------------------------------------------------------------------------------
-		// GRenderTargetD3D1x's slots, CS's ports. CS makes no views: the replay draws pushed targets into scratch images.
-
 		void* TargetDestroy(RenderTarget* a_self, std::uint32_t a_flags)
 		{
 			Release(a_self->depth);
@@ -635,7 +609,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return a_self;
 		}
 
-		/** @brief InitRenderTarget(target, depth, stencil) (slot 1, SE 82861): the depth is the stencil texture when no depth is given. */
+		/** @brief InitRenderTarget (slot 1, SE 82861). CS makes no views, since the replay draws pushed targets into scratch images. */
 		bool TargetInit(RenderTarget* a_self, RE::GTexture* a_target, RE::GTexture* a_depth, RE::GTexture* a_stencil)
 		{
 			a_self->rtv = nullptr;
@@ -678,7 +652,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		const auto textureVtable = REL::RelocationID(292188, 243114).address();
 		std::memcpy(g_textureVtable.data(), reinterpret_cast<void* const*>(textureVtable) - 1, sizeof(g_textureVtable));
 		std::memcpy(g_targetVtable.data(), reinterpret_cast<void* const*>(textureVtable + kTargetVtableOffset) - 1, sizeof(g_targetVtable));
-		// The target's vtable is found by its distance from the texture's, so both are checked by a function each must hold.
 		if (g_textureVtable[1 + 3] != reinterpret_cast<void*>(REL::RelocationID(82940, 85058).address()) ||
 			g_targetVtable[1 + 1] != reinterpret_cast<void*>(REL::RelocationID(82861, 84982).address()))
 			RenderGraph::Fatal("Scaleform", "GFx's texture or render target vtable is not the one CS copies");
@@ -783,10 +756,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 
 	namespace
 	{
-		/**
-		 * @brief Gives a pooled texture its size without data: the replay draws a pushed target into a scratch image and reads it from
-		 * there, so nothing would draw into the texture or read it.
-		 */
+		/** @brief Gives a pooled texture its size but no data, since the replay draws a pushed target into a scratch image. */
 		void SetPooledSize(Texture& a_texture, std::uint32_t a_width, std::uint32_t a_height, DXGI_FORMAT a_format)
 		{
 			a_texture.desc = {};
@@ -944,7 +914,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		}
 		std::uint64_t applied = g_appliedSequence.load(std::memory_order_relaxed);
 		while (applied < a_sequence && !g_appliedSequence.compare_exchange_weak(applied, a_sequence, std::memory_order_relaxed)) {}
-		// The uploads' texture references go to the retire queue: the frame's copies may still read them.
 		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::move(textures));
 		return ready.size();
 	}
@@ -1003,7 +972,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 
 	std::string CensusCsv()
 	{
-		// What the census reads of each texture under the registry's lock, so none is destroyed while it is read.
+		// What is read of each texture under the registry's lock.
 		struct Row
 		{
 			std::uint64_t serial;

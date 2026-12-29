@@ -6,10 +6,7 @@
 //    7-10 video in YUV and YUVA (not built: no YUV texture is ever made)
 //   11 gouraud (colour, factor alpha)  12 gouraud without factors            13 gouraud and one texture
 //   14 gouraud and two textures        15-18: 11-14, multiply
-// The multiply variants end with lerp(1, colour, alpha): the renderer picks them for the Multiply and Darken blend modes.
-//
-// It reads the constants from the draw record and the textures and samplers from the descriptor heaps
-// (Scaleform/Fill.hlsli); its inputs are every fill vertex stage's outputs, at fixed locations.
+// The renderer picks the multiply variants for the Multiply and Darken blend modes.
 
 #ifndef PS_KIND
 #	define PS_KIND 1
@@ -23,7 +20,6 @@ static Texture2D tex0 = ResourceDescriptorHeap[Texture0Index];
 static Texture2D tex1 = ResourceDescriptorHeap[Texture1Index];
 static SamplerState samp = SamplerDescriptorHeap[Sampler0Index];
 
-/** @brief The variant's colour, from the vertex stage's outputs. */
 float4 FillColor(float4 color0, float4 factor, float2 tc0, float2 tc1)
 {
 	float4 ocolor;

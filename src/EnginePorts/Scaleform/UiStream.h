@@ -18,14 +18,9 @@ namespace RE
 }
 
 /**
- * @brief The UI command stream: GFx's calls on the renderer in call order, with what they point at copied.
- *
- * The recorder (Renderer.cpp's hooks) appends one command per GRenderer call. The replay applies each command to a
- * RendererState, the renderer's state as CS keeps it, and turns the draws into graph draws. A record-only DrawInterface (an
- * unpaused world frame) is replayed whole at the UI point (ReplaySnapshotUi); other frames replay each display at its EndDisplay.
- * A stream is finished at the end of MenuManager::DrawInterface and is immutable from then on; it goes into its frame snapshot
- * (Snapshot/UiCommandStream.h). Each stream starts with a state header, the renderer state the
- * streams before it left, so it replays the same alone, again or after skipped streams.
+ * @brief The UI command stream: GFx's calls on the renderer in call order, with what they point at copied. Renderer.cpp records and replays
+ * it. A stream is immutable once its DrawInterface ended, and starts with the renderer state the streams before it left, so it replays
+ * the same alone, again or after skipped streams.
  */
 namespace RenderGraph::Engine::Scaleform
 {
@@ -34,11 +29,11 @@ namespace RenderGraph::Engine::Scaleform
 	/** @brief What the replay needs of a GFx texture, read when a command first used it. */
 	struct TextureInfo
 	{
-		winrt::com_ptr<ID3D11ShaderResourceView> view;  // the raw view, null when the texture has none or it cannot be unwrapped
-		bool hasView = false;                           // the texture had a view (null `view` then means a native handle the graph cannot read)
-		bool plain = false;                             // a plain GTextureD3D1x
-		bool hasData = false;                           // its D3D11 texture exists (+0x70)
-		std::uint32_t format = 0;                       // DXGI_FORMAT
+		winrt::com_ptr<ID3D11ShaderResourceView> view;  // the raw view, null when the texture has none or it can't be unwrapped
+		bool hasView = false;
+		bool plain = false;        // a plain GTextureD3D1x
+		bool hasData = false;      // its D3D11 texture exists
+		std::uint32_t format = 0;  // DXGI_FORMAT
 		std::uint32_t width = 0;
 		std::uint32_t height = 0;
 
@@ -49,10 +44,8 @@ namespace RenderGraph::Engine::Scaleform
 		}
 	};
 
-	/** @brief Reads a_texture's fields now. A null texture gives an empty info. */
 	TextureInfo ReadTextureInfo(const RE::GTexture* a_texture);
 
-	/** @brief The render target and depth-stencil a display (or a part of it) draws onto. */
 	struct DisplayTargets
 	{
 		winrt::com_ptr<ID3D11Texture2D> target;
@@ -62,8 +55,8 @@ namespace RenderGraph::Engine::Scaleform
 	};
 
 	/**
-	 * @brief The renderer's state that draws read, as GRendererD3D1x keeps it (the fields in GRendererLayout.h). The setters below
-	 * reproduce the D3D1x renderer's pure setters (SE 82916-82935, 82843-82846, 82874-82875) bit for bit.
+	 * @brief The renderer state that draws read, as GRendererD3D1x keeps it. The setters give the same bits as the D3D1x renderer's
+	 * (SE 82916-82935, 82843-82846, 82874-82875).
 	 */
 	struct RendererState
 	{
@@ -71,12 +64,11 @@ namespace RenderGraph::Engine::Scaleform
 		float userMatrix[6] = { 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };
 		float matrix[6] = { 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };
 		float cxform[8] = { 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f };
-		// 3D: the view (+0x558) and perspective (+0x598) matrices, their product with the user matrix (+0x5D8) and its dirty flag.
 		float view3D[16] = {};
 		float perspective3D[16] = {};
-		float viewPerspective[16] = {};
+		float viewPerspective[16] = {};  // user matrix * view * perspective, stale while dirty
 		bool viewPerspectiveDirty = false;
-		bool world3D = false;  // +0x618 non-null
+		bool world3D = false;
 		float worldMatrix[16] = {};
 		const void* vertexData = nullptr;
 		std::int32_t vertexCount = 0;
@@ -87,7 +79,7 @@ namespace RenderGraph::Engine::Scaleform
 		std::uint32_t indexFormat = 0;  // DXGI_FORMAT_R16_UINT, R32_UINT or 0
 		Layout::FillStyle fill{};
 		Layout::FillStyle line{};
-		// The replay's stream and the info index each texture was last named with. Null in the recorder's mirror.
+		// The replay's stream, and the index in it that each texture was last named with. Null in the recorder's mirror.
 		const UiStream* stream = nullptr;
 		const std::unordered_map<const RE::GTexture*, std::uint32_t>* textures = nullptr;
 
@@ -106,24 +98,23 @@ namespace RenderGraph::Engine::Scaleform
 	/** @brief GRenderer::Cxform::TransformColor (SE 82378): a BGRA colour through a colour transform, clamped to bytes. */
 	std::uint32_t TransformColor(const float (&a_cxform)[8], std::uint32_t a_color);
 
-	/** @brief The D3D1x renderer's ApplyMatrix in 3D (SE 82817 / AE 84940): the vertex constants' mvp rows. Updates the cached product. */
+	/** @brief The D3D1x renderer's ApplyMatrix in 3D (SE 82817 / AE 84940): the vertex constants' mvp rows. */
 	void ApplyMatrix3D(RendererState& a_state, const float (&a_matrix)[6], float (&a_mvp)[4][4]);
 
-	/** @brief ApplyMatrix3D's cached view-perspective product (user matrix, view, perspective), brought up to date when it is dirty. */
+	/** @brief Brings the cached viewPerspective up to date. */
 	void RefreshViewPerspective(RendererState& a_state);
 
-	/** @brief The identity GMatrix2D, which BeginDisplay's background leaves set. */
+	/** @brief The identity GMatrix2D. */
 	inline constexpr float kIdentityMatrix[6] = { 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };
 
-	/** @brief PushBlendMode with the renderer's rule: the stack keeps the previous mode, and Normal and Layer keep the parent's mode. */
+	/** @brief PushBlendMode as the renderer does it: Normal and Layer keep the parent's mode. */
 	void BlendStackPush(std::uint32_t& a_mode, std::vector<std::uint32_t>& a_stack, std::uint32_t a_push);
-	/** @brief PopBlendMode with the renderer's rule: the mode is the topmost on the stack above Layer, or None. A no-op when empty. */
+	/** @brief PopBlendMode as the renderer does it: the mode is the topmost one on the stack above Layer, or None. */
 	void BlendStackPop(std::uint32_t& a_mode, std::vector<std::uint32_t>& a_stack);
 
 	/**
-	 * @brief The renderer state a stream starts with: what the replay carries from one stream into the next. Array
-	 * pointers are left out, since the recorder copies the arrays again at each stream's first draw. Texgen rows are not kept: a
-	 * draw writes the rows of every stage it binds, so the replay starts each stream with them zero.
+	 * @brief The renderer state a stream starts with. Its array pointers are null, since each stream copies the arrays it draws. The texgen
+	 * rows start at zero, because a draw writes the rows of every stage it binds.
 	 */
 	struct StreamHeader
 	{
@@ -132,7 +123,6 @@ namespace RenderGraph::Engine::Scaleform
 		std::vector<std::uint32_t> blendStack;
 	};
 
-	/** @brief BeginDisplay's payload. */
 	struct BeginDisplayArgs
 	{
 		std::uint32_t background;
@@ -140,31 +130,27 @@ namespace RenderGraph::Engine::Scaleform
 		float x0, x1, y0, y1;
 	};
 
-	/** @brief One frame's UI commands. Immutable once finished. Holds references to the textures and targets it names. */
+	/** @brief One frame's UI commands, with references to the textures and targets they name. */
 	class UiStream : public UiCommandList
 	{
 	public:
-		std::uint64_t sequence = 0;  // one more per stream, the stream's identity; uploads are applied by it (UiResources)
+		std::uint64_t sequence = 0;  // one more per stream. Uploads are applied by it (UiResources)
 		std::int64_t begun = 0;      // when its first call was recorded (Util::ClockNs)
 		StreamHeader header;
 		std::vector<TextureInfo> textures;
 		std::vector<DisplayTargets> targets;
-		// The recorder's bookkeeping: the info index each texture was last named with.
-		std::unordered_map<const RE::GTexture*, std::uint32_t> named;
+		std::unordered_map<const RE::GTexture*, std::uint32_t> named;  // the recorder's: the index each texture was last named with
 
-		/** @brief Names the texture's current info with a Texture command, when it changed since this stream last named it. */
+		/** @brief Names the texture's info with a Texture command, when it changed since this stream last named it. */
 		void NoteTexture(const RE::GTexture* a_texture);
 
-		/**
-		 * @brief The header the next stream starts with: this one's header advanced over its commands by the replay's pure setters
-		 * (and the cached 3D product, updated by 3D draws inside displays, as ApplyMatrix3D does).
-		 */
+		/** @brief The header the next stream starts with: the state the replay will have after this one. */
 		StreamHeader EndState() const;
 	};
 
 	/**
 	 * @brief Whether the stream being recorded has drawn bitmaps from the a_uv part (left, top, right, bottom) of what a_texture holds now.
-	 * False on a thread that records no UI. The recorder's (Renderer.cpp).
+	 * False on a thread that records no UI.
 	 */
 	bool OpenStreamDrew(const RE::GTexture* a_texture, const float (&a_uv)[4]);
 }

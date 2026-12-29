@@ -25,7 +25,7 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 {
 	namespace
 	{
-		// Bounds: rows past these are counted, not kept; dumps past these are listed, not written.
+		// Rows past the cap are counted, dumps past theirs are listed.
 		constexpr std::size_t kMaxDraws = 40000;
 		constexpr std::size_t kMaxDumps = 32;
 		constexpr std::uint32_t kMaxDumpEdge = 4096;
@@ -68,7 +68,7 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 			return std::to_string(a_texture);
 		}
 
-		/** @brief One display texture of a segment, filled in by Texture and Resolved, written at Segment. */
+		/** @brief One display texture of a segment. */
 		struct TextureRow
 		{
 			std::int32_t index = 0;
@@ -97,8 +97,8 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 			bool finished = false;
 			// Where the replay is.
 			std::uint64_t stream = 0;
-			std::uint32_t display = 0;  // one more per BeginDisplay in the recording
-			std::uint32_t segment = 0;  // one more per NewSegment
+			std::uint32_t display = 0;
+			std::uint32_t segment = 0;
 			std::size_t command = 0;
 			UiOp op = UiOp::BeginDisplay;
 			// The segment being built.
@@ -107,7 +107,6 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 			std::uint32_t segmentLeftOut = 0;
 			std::string surface;
 			std::vector<std::size_t> noProgram;
-			// The tables.
 			std::string streams, displays, draws, textureRows, segments;
 			std::size_t drawRows = 0, drawsDropped = 0;
 			// Totals for summary.txt.
@@ -173,7 +172,6 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 			a_rec.textures.clear();
 		}
 
-		/** @brief The device's support of the formats GFx textures use, for summary.txt. */
 		std::string FormatSupportLines()
 		{
 			auto* host = RenderGraphRuntime::Get().Host();
@@ -504,7 +502,7 @@ Tracing a missing element or a white box
 	{
 		std::scoped_lock lock(g_mutex);
 		auto& rec = Rec();
-		// Textures named in a segment that never reached Segment (nothing to draw) are written as such.
+		// For a segment with nothing to draw, which never reached Segment.
 		FlushTextures(rec);
 		rec.noProgram.clear();
 		rec.surface.clear();
@@ -539,7 +537,7 @@ Tracing a missing element or a white box
 		write("segments.csv", rec.segments);
 		write("resources.csv", UiResources::CensusCsv());
 
-		// The dumps: glyph caches (A8) first, then textures with unresolved reads, then by draws.
+		// Glyph caches (A8) first, then textures with unresolved reads, then by draws.
 		std::vector<Viewed*> order;
 		for (auto& [view, viewed] : rec.viewed)
 			if (viewed.view)

@@ -8,20 +8,15 @@ namespace RE
 	class GTexture;
 }
 
-/**
- * @brief Fields of the texture and render target objects of GFx 3.3's GRendererD3D1x, the engine's Scaleform renderer, and its styles.
- * The layout is the same on SE 1.5.97 and AE 1.6.1170, the two versions it was read from.
- */
+/** @brief The layouts of GFx 3.3's GRendererD3D1x objects and styles, the same on SE 1.5.97 and AE 1.6.1170. */
 namespace RenderGraph::Engine::Scaleform::Layout
 {
-	// A GRenderTargetD3D1x's views, which PopRenderTarget binds (SE 82882, AE 85001).
-	inline constexpr std::size_t kRenderTargetRtv = 0x50;  // ID3D11RenderTargetView*
-	inline constexpr std::size_t kRenderTargetDsv = 0x58;  // ID3D11DepthStencilView*
-	// The target's GTextureD3D1x* and the size its pusher asked for, which PushRenderTarget uses as the viewport.
-	// See the renderer's code at SE 82887 and PushTempRenderTarget at SE 82888.
-	inline constexpr std::size_t kRenderTargetTexture = 0x38;
-	inline constexpr std::size_t kRenderTargetWidth = 0x60;   // std::uint32_t
-	inline constexpr std::size_t kRenderTargetHeight = 0x64;  // std::uint32_t
+	// GRenderTargetD3D1x. The size is what its pusher asked for, which PushRenderTarget uses as the viewport (SE 82887).
+	inline constexpr std::size_t kRenderTargetRtv = 0x50;      // ID3D11RenderTargetView*
+	inline constexpr std::size_t kRenderTargetDsv = 0x58;      // ID3D11DepthStencilView*
+	inline constexpr std::size_t kRenderTargetTexture = 0x38;  // GTextureD3D1x*
+	inline constexpr std::size_t kRenderTargetWidth = 0x60;    // std::uint32_t
+	inline constexpr std::size_t kRenderTargetHeight = 0x64;   // std::uint32_t
 
 	/** @brief GRenderer::VertexFormat as this build numbers it, sequential rather than CommonLib's flags. */
 	enum VertexFormat : std::int32_t
@@ -57,14 +52,13 @@ namespace RenderGraph::Engine::Scaleform::Layout
 	static_assert(sizeof(FillStyle) == 0x80);
 	static_assert(offsetof(FillStyle, cxform) == 0xC && offsetof(FillStyle, textures) == 0x30);
 
-	/** @brief GTextureD3D1x's fields. */
+	// GTextureD3D1x.
 	inline constexpr std::size_t kTextureWidth = 0x38;     // std::uint32_t
 	inline constexpr std::size_t kTextureHeight = 0x3C;    // std::uint32_t
 	inline constexpr std::size_t kTextureResource = 0x70;  // ID3D11Texture2D*, null when the data is lost
 	inline constexpr std::size_t kTextureView = 0x78;      // ID3D11ShaderResourceView*
 	inline constexpr std::size_t kTextureFormat = 0x48;    // DXGI_FORMAT
 
-	/** @brief Reads a renderer member at a field offset. */
 	template <class T>
 	T& Field(void* a_renderer, std::size_t a_offset)
 	{

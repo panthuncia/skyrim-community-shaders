@@ -1,16 +1,8 @@
 #ifndef __SCALEFORM_FILL_DEPENDENCY_HLSL__
 #define __SCALEFORM_FILL_DEPENDENCY_HLSL__
 
-// The resources of Scaleform's fill shaders (FillVS.hlsl, FillPS.hlsl): what the render graph's Scaleform
-// renderer (src/EnginePorts/Scaleform/) gives a draw.
-//
-// There are no vertex buffers or constant buffers. One staging buffer per display holds the display's vertices, indices and
-// one draw record per draw. The vertex stage reads its vertex by SV_VertexID: the index (when the draw is indexed), the base
-// vertex, then the attributes of the draw's vertex format. The record holds the same constants the game's renderer writes
-// into its two constant buffers (mvp and texgen for the vertex stage, cxmul and cxadd for the pixel stage), so both stages
-// compute exactly what the game's shaders compute.
-//
-// The push block must match FillBlock in src/EnginePorts/Scaleform/Passes.cpp.
+// The resources of Scaleform's fill shaders. One staging buffer per display holds its vertices, indices and a draw record per draw, with
+// the constants the game's renderer writes. The push block must match FillBlock in src/EnginePorts/Scaleform/Passes.cpp.
 
 #include "Common/OrgResources.hlsli"
 
@@ -22,13 +14,13 @@ ORG_PUSH_BLOCK(
 	uint Sampler0Index;  // SamplerState: stage 0's (s0), which every texture is read with
 	uint3 PushPadding;)
 
-/** @brief One draw: the game renderer's VSConstants and PSConstants, then where its vertices are. Packed as a cbuffer. */
+/** @brief One draw. Must match DrawRecord in src/EnginePorts/Scaleform/Display.h. */
 struct ScaleformFillDraw
 {
-	float4 mvp[4];      // VSConstants.mvp: two rows for the 2D shaders, the matrix's four memory rows for the 3D ones
-	float4 texgen[4];   // VSConstants.texgen: stage 0's two rows, then stage 1's
-	float4 cxmul;       // PSConstants: the colour transform's multiply, or the solid fill's colour
-	float4 cxadd;       // PSConstants: the colour transform's add
+	float4 mvp[4];      // two rows for the 2D shaders, the matrix's four memory rows for the 3D ones
+	float4 texgen[4];   // stage 0's two rows, then stage 1's
+	float4 cxmul;       // the colour transform's multiply, or the solid fill's colour
+	float4 cxadd;       // the colour transform's add
 	uint vertexOffset;  // bytes: the draw's vertex 0 (its base vertex is added to every index)
 	uint vertexStride;  // bytes per vertex: SetVertexData's stride, or 20 for the bitmaps' glyph vertices
 	uint indexOffset;   // bytes: the draw's first index
@@ -40,7 +32,6 @@ struct ScaleformFillDraw
 static ByteAddressBuffer FillGeometry = ResourceDescriptorHeap[GeometryIndex];
 static ScaleformFillDraw FillRecord = FillGeometry.Load<ScaleformFillDraw>(RecordOffset);
 
-/** @brief What every fill vertex stage passes on, at fixed locations: each pixel stage reads the ones it uses. */
 struct ScaleformFillVaryings
 {
 	[[vk::location(0)]] float4 color: COLOR0;
@@ -62,7 +53,7 @@ uint ScaleformVertexAddress(uint a_vertexID)
 	return FillRecord.vertexOffset + uint(int(index) + FillRecord.baseVertex) * FillRecord.vertexStride;
 }
 
-/** @brief R16G16_SINT at a_address, as the input assembler gives it to an int4: (x, y, 0, 1). */
+/** @brief R16G16_SINT at a_address, as (x, y, 0, 1). */
 float4 ScaleformPositionXY16i(uint a_address)
 {
 	const uint word = FillGeometry.Load(a_address & ~3u);
@@ -71,14 +62,13 @@ float4 ScaleformPositionXY16i(uint a_address)
 	return float4(float(x), float(y), 0.0f, 1.0f);
 }
 
-/** @brief R8G8B8A8_UNORM at a_address. */
 float4 ScaleformColorR8G8B8A8(uint a_address)
 {
 	const uint word = FillGeometry.Load(a_address);
 	return float4(word & 0xFFu, (word >> 8) & 0xFFu, (word >> 16) & 0xFFu, word >> 24) / 255.0f;
 }
 
-/** @brief R32G32_FLOAT at a_address, as a float4 input gets it: (x, y, 0, 1). */
+/** @brief R32G32_FLOAT at a_address, as (x, y, 0, 1). */
 float4 ScaleformFloat2(uint a_address)
 {
 	return float4(asfloat(FillGeometry.Load2(a_address)), 0.0f, 1.0f);

@@ -56,7 +56,7 @@ namespace RenderGraph::Engine::Scaleform
 			a_out[15] = a[12] * b[3] + a[13] * b[7] + b[11] * a[14] + a[15] * b[15];
 		}
 
-		/** @brief The fill style's colour transform and whether an add exceeds 1 (SE 82915). */
+		/** @brief The fill style's colour transform (SE 82915). */
 		void SetStyleCxform(Layout::FillStyle& a_style, const float (&a_cxform)[8])
 		{
 			std::memcpy(a_style.cxform, a_cxform, sizeof(a_style.cxform));
@@ -225,7 +225,6 @@ namespace RenderGraph::Engine::Scaleform
 		TextureInfo info;
 		if (!a_texture)
 			return info;
-		// CS's own textures keep GTextureD3D1x's fields.
 		static const std::uintptr_t vtable = REL::RelocationID(292188, 243114).address();
 		info.plain = *reinterpret_cast<const std::uintptr_t*>(a_texture) == vtable || UiResources::IsTexture(a_texture);
 		if (!info.plain)
@@ -325,7 +324,7 @@ namespace RenderGraph::Engine::Scaleform
 			case UiOp::DrawBitmaps:
 			case UiOp::DrawBlurRect:
 			case UiOp::DrawColorMatrixRect:
-				// ApplyMatrix3D's cached product, which a 3D draw brings up to date.
+				// As ApplyMatrix3D does.
 				if (inDisplay && state.world3D)
 					RefreshViewPerspective(state);
 				break;

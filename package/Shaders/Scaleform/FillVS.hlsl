@@ -4,9 +4,6 @@
 //   1 XY16i, one texgen (the solid, bitmap and line draws)   2 glyph: XY32f, TEXCOORD0, COLOR0 (DrawBitmaps)
 //   3 XY16iC32, one texgen                                  4 XY16iCF32, one texgen   5 XY16iCF32, two texgens
 // VS_3D: the 3D twin of the kind (the renderer's index + 6): mvp is the full float4x4.
-//
-// There is no input layout or constant buffer: the shader reads the vertex and the constants from the display's staging
-// buffer (Scaleform/Fill.hlsli) and computes the same outputs.
 
 #ifndef VS_KIND
 #	define VS_KIND 1

@@ -1,5 +1,3 @@
-// The translation of GRenderer calls into the graph's display list: draws, fills, targets, masks and filters, captured on the render owner.
-
 #include "EnginePorts/Scaleform/Scaleform.h"
 
 #include "Snapshot/EngineReads.h"
@@ -37,7 +35,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	namespace
 	{
-		/** @brief Counts something the graph does not draw. Each reason is logged the first time. */
 		void NoteLost(const char* a_reason)
 		{
 			auto& counters = Count();
@@ -46,10 +43,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				logger::warn("[ORG] Scaleform: not drawn on the graph: {}", a_reason);
 		}
 
-		/**
-		 * @brief A display without a video mode draws nothing, as in the D3D1x renderer, which tests +0xC0 first (SE 82819).
-		 * Counted as on the graph.
-		 */
 		void CountEmpty()
 		{
 			Count().graph.fetch_add(1, std::memory_order_relaxed);
@@ -90,7 +83,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	namespace
 	{
-		/** @brief Starts a new segment: after a flush, a render target push or pop, or a filter pass. The texgen rows carry over, as in D3D11. */
+		/** @brief Starts a new segment. The texgen rows carry over, as in D3D11. */
 		void ClearSegment()
 		{
 			auto& capture = Current();
@@ -110,7 +103,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				UiTrace::LeftOut(a_reason);
 		}
 
-		/** @brief A display refused while a stage holds displays is a recipe mismatch. Fatal in development builds. */
+		/** @brief Reports a display refused while a stage holds displays, which is fatal in development builds. */
 		void NoteRefused(const char* a_reason)
 		{
 			if (FrameAnchors::HeldByStage(FrameAnchors::Anchor::Interface))
@@ -181,7 +174,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 					a_out[i] = (a_out[i] - 1.0f) * a_out[3] + 1.0f;
 		}
 
-		/** @brief ApplyCxform's constants, the multiplies then the adds over 255. */
 		void CxformConstants(const float (&a_cxform)[8], DrawRecord& a_record)
 		{
 			for (int i = 0; i < 4; ++i) {
@@ -216,7 +208,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			return {};
 		}
 
-		/** @brief Whether a_texture is a plain GTextureD3D1x, whose fields are the ones read. */
 		bool IsPlainTexture(const RendererState& a_state, const RE::GTexture* a_texture)
 		{
 			return a_texture && InfoOf(a_state, a_texture).plain;
@@ -258,10 +249,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			return index;
 		}
 
-		/**
-		 * @brief ApplyFillTexture for one stage. False when the texture is not a plain GTextureD3D1x.
-		 * That would be a YUV texture, which only GFx's video player makes, and Skyrim does not link it.
-		 */
+		/** @brief ApplyFillTexture for one stage. False when the graph can't read the texture. */
 		bool BindTexture(const RendererState& a_state, const FillTexture& a_fill, std::uint32_t a_stage, Command& a_command)
 		{
 			if (!IsPlainTexture(a_state, a_fill.texture)) {
@@ -286,10 +274,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			return true;
 		}
 
-		/**
-		 * @brief A two-texture gouraud fill without its second texture keeps whatever stage 1 held last. Without one in this
-		 * display, stage 0's texture is used and logged once.
-		 */
+		/** @brief A two-texture gouraud fill without its second texture keeps what stage 1 held last, or uses stage 0's. */
 		bool BindStaleSecond(const RendererState& a_state, Command& a_command)
 		{
 			const auto& bound = Current().boundFill;
@@ -327,7 +312,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			std::memcpy(bound.cxadd, a_record.cxadd, sizeof(bound.cxadd));
 		}
 
-		/** @brief A fill-off draw reuses the pixel stage this display last bound. False and logged once when there is none. */
+		/** @brief A fill-off draw reuses the pixel stage this display last bound. False when there is none. */
 		bool ReuseBoundFill(const RendererState& a_state, Command& a_command, DrawRecord& a_record)
 		{
 			const auto bound = Current().boundFill;
@@ -363,7 +348,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				break;
 			case 2:
 				if (!a_fill.textures[0].texture) {
-					// ApplyFillStyle binds a null pixel shader here. The draw writes no colour, but its stencil still applies.
+					// ApplyFillStyle binds a null pixel shader here, so only the draw's stencil applies.
 					a_command.state.pixelKind = 1;
 					a_command.noColour = true;
 					break;
@@ -402,7 +387,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			return true;
 		}
 
-		/** @brief The vertex shader the draw binds. In 3D it is the 3D twin, at the renderer's index + 6. */
+		/** @brief Notes the vertex shader and picks its 3D twin, the renderer's index + 6, for a 3D draw. */
 		void FinishVertexKind(const RendererState& a_state, Command& a_command)
 		{
 			Current().boundVertexKind = a_command.state.vertexKind;
@@ -410,10 +395,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				a_command.state.vertexKind = static_cast<std::uint8_t>(a_command.state.vertexKind + 6);
 		}
 
-		/**
-		 * @brief ApplyMatrix (SE 82817, AE 84940). In 2D it uses the capture's view, since the engine's BeginDisplay did not run.
-		 * In 3D it is CS's port of it.
-		 */
+		/** @brief ApplyMatrix (SE 82817, AE 84940). */
 		void DrawMatrix(RendererState& a_state, const float* a_matrix, DrawRecord& a_record)
 		{
 			const auto& matrix = *reinterpret_cast<const float (*)[6]>(a_matrix);
@@ -447,7 +429,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			return StageArray(Current().indexArray, a_state.indexData, a_state.indexCount, IndexSize(a_state.indexFormat));
 		}
 
-		/** @brief Appends a command to the segment. */
 		void PushCommand(const Command& a_command)
 		{
 			Current().display.commands.push_back(a_command);
@@ -455,7 +436,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				UiTrace::Draw(a_command);
 		}
 
-		/** @brief Appends a draw's 192-byte record and its command. */
 		void Emit(Command& a_command, const DrawRecord& a_record)
 		{
 			auto& capture = Current();
@@ -610,8 +590,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			return EngineTargets::Renderer;
 		if (!ViewTargets(rtv, nullptr, a_out))
 			return EngineTargets::None;
-		// DrawInterface keeps the depth-stencil the frame left bound, kMAIN's at the engine's UI point. A replay on the render
-		// thread follows none of the engine's frame, so the shadow state's depth there is another thread's: it takes kMAIN's.
+		// DrawInterface keeps the depth-stencil the frame left bound, which is kMAIN's. At a replay the shadow state's is another thread's.
 		const auto depthIndex = a_atReplay ? static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN) : static_cast<std::uint32_t>(rss.depthStencil);
 		if (depthIndex < static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kTOTAL)) {
 			const auto& depth = renderer->GetDepthStencilData().depthStencils[depthIndex];
@@ -642,7 +621,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	namespace
 	{
-		/** @brief Makes a_targets the display's target and depth, each with a reference of its own. */
 		void SetDisplayTargets(Display& a_display, const DisplayTargets& a_targets)
 		{
 			a_display.target = a_targets.target.get();
@@ -707,14 +685,11 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			PushCommand(command);
 		}
 
-		/** @brief The UI layer QueueForeignLayer set for the next BeginDisplay. Render owner. */
 		winrt::com_ptr<ID3D11ShaderResourceView> g_foreignLayer;
 
 		/**
-		 * @brief Draws a UI layer over the display's whole viewport: the colour matrix filter at the identity, which passes the texture
-		 * through, with the filters' normal blend, which takes premultiplied colour. The viewport's part of the buffer GFx lays the
-		 * display out for reads the same part of the layer, which covers the screen. A render texture's display has no such buffer and
-		 * draws none.
+		 * @brief Draws a UI layer over the display's whole viewport with the colour matrix filter at the identity. The layer covers the
+		 * screen, so the viewport reads its own part of it.
 		 */
 		void EmitForeignLayer(ID3D11ShaderResourceView* a_view)
 		{
@@ -757,7 +732,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		const DisplayTargets* a_targets)
 	{
 		auto& capture = Current();
-		// A queued UI layer belongs to this display alone.
 		const auto foreignLayer = std::exchange(g_foreignLayer, nullptr);
 		if (capture.active) {
 			// A display without EndDisplay: its last segment is drawn now.
@@ -775,7 +749,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			return;
 		}
 		if (!a_state.videoModeSet) {
-			// The D3D1x renderer draws nothing without a video mode, so this display's calls skip too.
 			CountEmpty();
 			if (UiTrace::On())
 				UiTrace::RefusedDisplay("no video mode set (the engine's renderer draws nothing either)");
@@ -806,7 +779,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		ComputeView(a_state, a_viewport, a_x0, a_x1, a_y0, a_y1);
 		if (UiTrace::On())
 			UiTrace::BeginDisplay(capture.display, a_state.videoModeSet);
-		// Other plugins' draws made before this display: under its background and movie.
 		if (foreignLayer)
 			EmitForeignLayer(foreignLayer.get());
 
@@ -858,7 +830,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		if (a_targets) {
 			SetDisplayTargets(capture.display, *a_targets);
 		} else {
-			// No target means GFx has none either, so the rest of the display is left out.
 			capture.display.scratch = Display::kLostScratch;
 			NoteLeftOut("SetDisplayRenderTarget inside a display to a target without a view (the rest of the display)");
 		}
@@ -883,8 +854,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		}
 
 		/**
-		 * @brief A scratch image for a pushed GFx render target. Takes a free one or the oldest redirect's.
-		 * Returns kLostScratch when the target is too large or every image is being drawn into.
+		 * @brief A scratch image for a pushed GFx render target: a free one or the oldest redirect's. kLostScratch when the target is too
+		 * large or every image is being drawn into.
 		 */
 		std::int32_t AcquireScratch(const RendererState& a_state, RE::GTexture* a_texture, std::uint32_t a_width, std::uint32_t a_height)
 		{
@@ -1033,17 +1004,16 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		std::memcpy(record.cxmul, a_matrix, sizeof(record.cxmul));
 		std::memcpy(record.cxadd, a_matrix + 16, sizeof(record.cxadd));
 
-		// No blend while a mask is drawn, since the renderer leaves colour writes off then.
 		const auto blend = capture.inMask ? std::uint8_t{ 7 } : static_cast<std::uint8_t>(8 + kBlendStates[capture.blendMode > 14 ? 0 : capture.blendMode]);
 		PushFilter(record, Multiply() ? 24 : 23, blend, capture.stencil, capture.stencilRef, index);
 	}
 
 	namespace
 	{
-		// Maps the filter pixel shader table's slot to FilterPS.hlsl's FILTER.
+		// The filter pixel shader table's slot to FilterPS.hlsl's FILTER.
 		constexpr std::array<std::uint8_t, 27> kFilterOfSlot{ 0, 1, 2, 4, 5, 3, 2, 6, 5, 7, 8, 11, 12, 10, 9, 14, 13, 15, 15, 17, 17, 19, 21, 20, 22, 23, 24 };
 
-		/** @brief Where a slot's constants go in its 32-float PSConstants, from the renderer's offset table at SE 512616. -1 for none. */
+		/** @brief Where a slot's constants go in its PSConstants, from the renderer's offset table at SE 512616. -1 for none. */
 		struct FilterLayout
 		{
 			std::int32_t offset, scolor, scolor2, srctexscale, texscale;
@@ -1058,7 +1028,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			return { -1, -1, -1, -1, 12 };
 		}
 
-		/** @brief One pass's PSConstants as DrawBlurRect writes them. Sizes are those the draws sample, a scratch image's when redirected. */
+		/** @brief One pass's PSConstants as DrawBlurRect writes them. The sizes are those of what the draws sample. */
 		void BlurConstants(const BlurParams& a_params, std::uint32_t a_slot, bool a_last, float a_width, float a_height, float a_originalWidth,
 			float a_originalHeight, float (&a_out)[32])
 		{
@@ -1095,8 +1065,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			if (layout.offset >= 0) {
 				a_out[layout.offset] = -a_params.offsetX;
 				a_out[layout.offset + 1] = -a_params.offsetY;
-				// For slots 17-20 the srctexscale index is -1, so the renderer writes the width ratio before the buffer and the height
-				// ratio over cxadd.r. The shadow-only shaders read those.
+				// For slots 17-20 the renderer writes srctexscale at index -1: the width ratio before the buffer and the height ratio over
+				// cxadd.r, which the shadow-only shaders read.
 				const float ratioU = a_width / a_originalWidth, ratioV = a_height / a_originalHeight;
 				if (layout.srctexscale >= 0) {
 					a_out[layout.srctexscale] = ratioU;
@@ -1117,7 +1087,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			colour(a_params.color2, layout.scolor2);
 		}
 
-		/** @brief A filter draw's bytes. Scaleform/Filter.hlsli reads the same offsets. */
+		/** @brief FilterRecord with a blur's constants. */
 		struct BlurRecord
 		{
 			float vertices[6][6];
@@ -1127,7 +1097,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 		static_assert(offsetof(BlurRecord, mvp) == kFilterMatrixOffset && offsetof(BlurRecord, constants) == kFilterConstantsOffset);
 
-		/** @brief One blur pass's draw with a_slot's shader and constants, sampled clamped and linear. */
 		void EmitBlurPass(RendererState& a_state, const float* a_matrix, const float* a_dest, const float* a_rect, float a_width, float a_height, std::uint32_t a_slot,
 			const float (&a_constants)[32], std::int32_t a_srctex, std::int32_t a_tex, std::uint8_t a_blend)
 		{
@@ -1146,8 +1115,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		}
 
 		/**
-		 * @brief DrawBlurRect (SE 82836 / AE 84957) on the graph. Passes before the last draw into cleared scratch images, and the last
-		 * draws onto the current target. False when the graph cannot read the source.
+		 * @brief DrawBlurRect (SE 82836 / AE 84957). The passes before the last draw into cleared scratch images. False when the graph can't
+		 * read the source.
 		 */
 		bool CaptureBlur(RendererState& a_state, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const void* a_params)
 		{
@@ -1187,7 +1156,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			}
 
 			static constexpr float kUnitRect[4] = { -1.0f, -1.0f, 1.0f, 1.0f };
-			// The source stays the caller's through every pass: no pass may take its scratch image for itself.
+			// No pass may take the source's scratch image for itself.
 			struct Pins
 			{
 				std::uint32_t& pinned;
@@ -1213,7 +1182,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				}
 				float constants[32];
 				BlurConstants(set, slot, false, sourceWidth, sourceHeight, originalWidth, originalHeight, constants);
-				// Each pass is its own segment. The interrupted segment's target and state come back after.
 				Flush();
 				const std::int32_t interrupted = capture.display.scratch;
 				float viewport[4], viewMatrix[6];
@@ -1231,7 +1199,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				capture.stencil = Stencil::Off;
 				capture.stencilRef = 0;
 				capture.display.clearTarget = true;
-				// A new segment has no textures yet, so the source is named again. The first pass reads it alone.
+				// A new segment has no textures yet, so the source is named again.
 				original = TextureIndex(a_state, a_source);
 				if (held < 0)
 					source = original;
@@ -1244,7 +1212,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				std::memcpy(capture.viewMatrix, viewMatrix, sizeof(viewMatrix));
 				capture.stencil = stencil;
 				capture.stencilRef = stencilRef;
-				// The pass was not drawn, and Flush counted it: there is nothing for the next to read.
+				// The pass was not drawn, which Flush counted, so the next one has nothing to read.
 				if (!(capture.scratchFilled >> scratch & 1u))
 					return true;
 				if (held >= 0)
@@ -1288,8 +1256,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		const std::int32_t format = a_state.vertexFormat;
 		auto& capture = Current();
 		Command command{};
-		// DrawIndexedTriList (SE 82838) picks the vertex shader by fill. Non-gouraud fills use 1, which reads positions as R16G16_SINT
-		// for any format. A gouraud fill of an unexpected format keeps the shader bound before.
+		// The renderer (SE 82838) picks the vertex shader by fill. A gouraud fill of an unexpected format keeps the one bound before.
 		if (fill.mode == 3) {
 			if (format == Layout::kVertexXY16iC32)
 				command.state.vertexKind = 3;
@@ -1320,7 +1287,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	{
 		if (!a_state.videoModeSet || !a_state.vertexData || a_lines <= 0)
 			return;
-		// DrawLineStrip (SE 82839) uses vertex shader 1, or 7 in 3D, and draws lines + 1 vertices from a_base.
+		// SE 82839.
 		auto& capture = Current();
 		Command command{};
 		command.state.vertexKind = 1;
@@ -1342,7 +1309,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	void TranslateDrawBitmaps(RendererState& a_state, const BitmapDesc* a_bitmaps, std::int32_t a_count, RE::GTexture* a_texture, const float* a_matrix)
 	{
 		if (!a_state.videoModeSet || !a_bitmaps || !a_texture || a_count <= 0)
-			return;  // the renderer draws nothing, and its state changes belong to the next draw anyway
+			return;
 		const bool redirected = FindRedirect(a_texture) != nullptr;
 		const TextureInfo info = InfoOf(a_state, a_texture);
 		if (!redirected && !info.plain) {
@@ -1350,7 +1317,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			return;
 		}
 		if (!redirected && !info.hasData) {
-			// The device was reset. GFx remakes the data before drawing it again.
 			NoteLeftOut("bitmaps of a texture whose data is lost");
 			return;
 		}
@@ -1372,14 +1338,13 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		DrawMatrix(a_state, a_matrix, record);
 		CxformConstants(a_state.cxform, record);
 		std::memcpy(record.texgen, capture.texgen, sizeof(record.texgen));
-		// Six vertices per bitmap, as two triangles.
 		struct GlyphVertex
 		{
 			float x, y, u, v;
 			std::uint32_t color;
 		};
 		static_assert(sizeof(GlyphVertex) == 20);
-		// The capture thread's scratch: its capacity carries over between calls.
+		// Static for its capacity.
 		thread_local std::vector<GlyphVertex> vertices;
 		vertices.clear();
 		vertices.reserve(static_cast<std::size_t>(a_count) * 6);
