@@ -10,6 +10,9 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <optional>
+#include <span>
+#include <tuple>
 #include <volk.h>
 
 #define NV_WINDOWS
@@ -86,20 +89,12 @@ namespace StreamlineDetail
 		// plugin has asked for the tags, after the plugin is unloaded too. So they stay on from the first load (2.4 GB of copies otherwise).
 		std::atomic<bool> frameGenerationHasLoaded = { false };
 
-		bool reflexCacheValid = false;
-		sl::ReflexMode reflexCachedMode = sl::ReflexMode::eOff;
-		uint32_t reflexCachedFrameLimitUs = 0;
-		bool reflexCachedMarkers = false;
+		// The options Reflex last accepted: mode, frame limit in microseconds, markers.
+		std::optional<std::tuple<sl::ReflexMode, uint32_t, bool>> reflexOptions;
 
-		// DLSS-G's last mode. The render thread's alone.
-		bool dlssgModeCached = false;
-		bool dlssgModeOn = false;
-		uint32_t dlssgCachedRenderW = 0, dlssgCachedRenderH = 0;
-		uint32_t dlssgCachedDisplayW = 0, dlssgCachedDisplayH = 0;
-		uint32_t dlssgCachedNumFrames = 0;
-		bool dlssgCachedAuto = false;
-		bool dlssgCachedDynamic = false;
-		float dlssgCachedDynamicFps = 0.0f;
+		// The mode DLSS-G last accepted. The render thread's alone.
+		std::optional<Streamline::DLSSGMode> dlssgMode;
+		bool DlssgOn() const { return dlssgMode && dlssgMode->on; }
 		std::atomic<uint32_t> dlssgMaxFramesToGenerate = 0;
 		std::atomic<bool> dlssgDynamicSupported = false;
 		// SL-VSYNC-011 in the Streamline sample: DLSS-G reports whether vsync is usable while it is
@@ -121,7 +116,7 @@ namespace StreamlineDetail
 		// atomic rather than a plain bool like the DLSS-G flag above.
 		std::atomic<bool> fsrfgPreparedThisFrame{ false };
 		// Why the frame prepared nothing for FSR-FG, for the log line when the inputs stop. Static strings only.
-		std::atomic<const char*> fsrfgSkipReason{ nullptr };
+		std::atomic<const char*> fsrfgSkipReason{ "unknown" };
 	};
 
 	inline SLState g_sl;
@@ -143,10 +138,25 @@ namespace StreamlineDetail
 	/** @brief The token of the current render frame (g_sl.renderFrameId). */
 	sl::FrameToken* RenderFrameToken();
 
+	/** @brief Asks a plugin for one of its functions. False when it gives none. */
+	template <class F>
+	bool cs_FindFunction(sl::Feature a_feature, const char* a_name, F*& a_function)
+	{
+		g_sl.slGetFeatureFunction(a_feature, a_name, reinterpret_cast<void*&>(a_function));
+		return a_function != nullptr;
+	}
+
 	// StreamlineReflex.cpp
 
 	/** @brief The simulation frame id a_update took, or 0 when it took none. */
 	uint32_t SimFrameIdOf(std::uint64_t a_update);
+
+	// StreamlineFrameGen.cpp
+
+	/** @brief Whether DLSS-G gave all its functions. They are asked for at each load. */
+	bool cs_FindDLSSGFunctions();
+	/** @brief FSR-FG's counterpart. */
+	bool cs_FindFSRFrameGenFunctions();
 
 	// StreamlineUpscalers.cpp
 
@@ -154,9 +164,32 @@ namespace StreamlineDetail
 	 * @brief Fills the frame's Streamline constants from the camera. a_reset: the reader starts its history again. False when the camera
 	 * data is not finite.
 	 */
-	bool cs_BuildConstants(sl::Constants& a_consts, uint32_t a_outputWidth, uint32_t a_outputHeight,
-		float a_jitterX, float a_jitterY, bool a_reset);
+	bool cs_BuildConstants(sl::Constants& a_consts, bool a_reset);
 
-	/** @brief Describes a pass's image to Streamline. On Vulkan a_resource points at a_range, so keep both while it is used. */
-	void cs_DescribeImage(const RenderGraph::Engine::Native::ExternalImageInfo& a_info, bool a_d3d12, sl::Resource& a_resource, sl::SubresourceRange& a_range);
+	/** @brief What one of a pass's images is to the plugins, how long they may read it, and which of the frame's sizes it has. */
+	struct ImageTag
+	{
+		sl::BufferType type;
+		sl::ResourceLifecycle lifecycle;
+		bool displaySized = false;
+	};
+
+	/** @brief A pass's images as Streamline's tags, a_tags in the pass's order. The tags point into this, so keep it until the evaluate is recorded. */
+	class ImageTags
+	{
+	public:
+		ImageTags(std::span<const RenderGraph::Engine::Native::ExternalImageInfo> a_infos, std::span<const ImageTag> a_tags, const Streamline::Sizes& a_sizes);
+		ImageTags(const ImageTags&) = delete;
+		ImageTags& operator=(const ImageTags&) = delete;
+
+		/** @brief Tags them on a_list, the pass's native command list. */
+		sl::Result Set(const sl::FrameToken& a_token, const sl::ViewportHandle& a_viewport, void* a_list) const;
+
+	private:
+		static constexpr std::size_t kMost = 6;
+		std::array<sl::Resource, kMost> resources{};
+		std::array<sl::SubresourceRange, kMost> ranges{};
+		std::array<sl::ResourceTag, kMost> tags{};
+		uint32_t count = 0;
+	};
 }  // namespace StreamlineDetail

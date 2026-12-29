@@ -780,57 +780,32 @@ void Upscaling::Upscale()
 	}
 
 	auto state = globals::state;
+	auto* streamline = Streamline::GetSingleton();
 	const auto method = FrameUpscaleMethod();
-	// The SDK options are this frame's: the adopted quality, the display size and the pre-exposure (Streamline sets them when
-	// the evaluate records).
 	const uint qualityMode = FrameQualityMode();
 
-	{
-		state->BeginPerfEvent("Upscaling");
+	state->BeginPerfEvent("Upscaling");
+	auto result = Streamline::EvaluationResult::kSkipped;
+	if (method == UpscaleMethod::kFSR)
+		result = streamline->EvaluateFSR(qualityMode, settings.sharpnessFSR);
+	else if (method == UpscaleMethod::kDLSS)
+		result = streamline->EvaluateDLSS(qualityMode, settings.presetDLSS);
+	else if (method == UpscaleMethod::kXeSS)
+		result = streamline->EvaluateXeSS(qualityMode);
 
-		const auto displaySize = Util::DisplaySize();
-		const auto renderSize = Util::RenderSize();
-		auto result = Streamline::EvaluationResult::kFailed;
-
-		switch (method) {
-		case UpscaleMethod::kFSR:
-			result = Streamline::GetSingleton()->EvaluateFSR(
-				(uint32_t)renderSize.x, (uint32_t)renderSize.y,
-				(uint32_t)displaySize.x, (uint32_t)displaySize.y,
-				qualityMode, settings.sharpnessFSR, jitter.x, jitter.y);
-			break;
-		case UpscaleMethod::kDLSS:
-			result = Streamline::GetSingleton()->EvaluateDLSS(
-				(uint32_t)renderSize.x, (uint32_t)renderSize.y,
-				(uint32_t)displaySize.x, (uint32_t)displaySize.y,
-				qualityMode, settings.presetDLSS, jitter.x, jitter.y);
-			break;
-		case UpscaleMethod::kXeSS:
-			result = Streamline::GetSingleton()->EvaluateXeSS(
-				(uint32_t)renderSize.x, (uint32_t)renderSize.y,
-				(uint32_t)displaySize.x, (uint32_t)displaySize.y,
-				qualityMode, jitter.x, jitter.y);
-			break;
-		default:
-			result = Streamline::EvaluationResult::kSkipped;
-			break;
-		}
-
-		// The evaluate's pass runs at the Upscale anchor, which comes after this point (PerformUpscaling).
-		if (result == Streamline::EvaluationResult::kReady) {
-			UpscalingPasses::Trace(UpscalingPasses::kTraceEvaluateReady);
-		} else {
-			// Without an upscaled image the frame shows kMAIN at the render size. Logged, up to a bound.
-			// The world was drawn, so the next evaluate's history is of an older view.
-			Streamline::NoteWorldWithoutUpscaler();
-			static std::atomic<std::uint32_t> s_logged{ 0 };
-			if (s_logged.fetch_add(1, std::memory_order_relaxed) < 64)
-				logger::warn("[Upscaling] render frame {}: the evaluate (method {}) was {}; kMAIN is not upscaled", Snapshot::Render().frame, static_cast<int>(method),
-					result == Streamline::EvaluationResult::kSkipped ? "skipped" : "not made");
-		}
-
-		state->EndPerfEvent();
+	// The evaluate's pass runs at the Upscale anchor, which comes after this point (PerformUpscaling).
+	if (result == Streamline::EvaluationResult::kReady) {
+		UpscalingPasses::Trace(UpscalingPasses::kTraceEvaluateReady);
+	} else {
+		// Without an upscaled image the frame shows kMAIN at the render size. Logged, up to a bound.
+		// The world was drawn, so the next evaluate's history is of an older view.
+		Streamline::NoteWorldWithoutUpscaler();
+		static std::atomic<std::uint32_t> s_logged{ 0 };
+		if (s_logged.fetch_add(1, std::memory_order_relaxed) < 64)
+			logger::warn("[Upscaling] render frame {}: the evaluate (method {}) was {}; kMAIN is not upscaled", Snapshot::Render().frame, static_cast<int>(method),
+				result == Streamline::EvaluationResult::kSkipped ? "skipped" : "not made");
 	}
+	state->EndPerfEvent();
 }
 
 void Upscaling::PerformUpscaling()

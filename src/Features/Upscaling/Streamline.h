@@ -47,8 +47,6 @@ public:
 	/** @brief Returns whether feature support is final for this session. */
 	[[nodiscard]] bool IsFeatureSupportResolved() const { return deviceSet || unavailable; }
 
-	/** @brief Marks Streamline unavailable for the session: it could not be brought up. */
-	void MarkUnavailable() { unavailable = true; }
 	[[nodiscard]] bool IsUnavailable() const { return unavailable; }
 	/** @brief Whether the game runs on a GPU known not to be NVIDIA's, where DLSS, DLSS-G and Reflex are never asked for. */
 	[[nodiscard]] bool IsOtherVendorGPU() const { return gpuVendor != 0 && gpuVendor != kVendorNvidia; }
@@ -65,6 +63,19 @@ public:
 	/** @brief Whether FSR frame generation was left out because the graphics driver offers too few graphics queues for it. */
 	[[nodiscard]] bool FSRFGLacksQueues() const { return fsrfgLacksQueues; }
 
+	/** @brief The sizes of the frame's textures, in pixels. */
+	struct Sizes
+	{
+		uint32_t renderWidth = 0;
+		uint32_t renderHeight = 0;
+		uint32_t displayWidth = 0;
+		uint32_t displayHeight = 0;
+
+		/** @brief The adopted revision's. Render thread. */
+		static Sizes Current();
+		bool operator==(const Sizes&) const = default;
+	};
+
 	/** @brief Outcome of one regular upscaler evaluation. */
 	enum class EvaluationResult : uint8_t
 	{
@@ -74,20 +85,9 @@ public:
 	};
 
 	/** @brief a_preset is Upscaling::Settings::presetDLSS. */
-	[[nodiscard]] EvaluationResult EvaluateDLSS(uint32_t a_renderWidth, uint32_t a_renderHeight,
-		uint32_t a_outputWidth, uint32_t a_outputHeight,
-		uint32_t a_qualityMode, uint32_t a_preset,
-		float a_jitterX, float a_jitterY);
-
-	[[nodiscard]] EvaluationResult EvaluateXeSS(uint32_t a_renderWidth, uint32_t a_renderHeight,
-		uint32_t a_outputWidth, uint32_t a_outputHeight,
-		uint32_t a_qualityMode,
-		float a_jitterX, float a_jitterY);
-
-	[[nodiscard]] EvaluationResult EvaluateFSR(uint32_t a_renderWidth, uint32_t a_renderHeight,
-		uint32_t a_outputWidth, uint32_t a_outputHeight,
-		uint32_t a_qualityMode, float a_sharpness,
-		float a_jitterX, float a_jitterY);
+	[[nodiscard]] EvaluationResult EvaluateDLSS(uint32_t a_qualityMode, uint32_t a_preset);
+	[[nodiscard]] EvaluationResult EvaluateXeSS(uint32_t a_qualityMode);
+	[[nodiscard]] EvaluationResult EvaluateFSR(uint32_t a_qualityMode, float a_sharpness);
 
 	/** @brief Render thread. The frame drew the world without its upscaler, so the next evaluate starts the upscaler's history again. */
 	static void NoteWorldWithoutUpscaler();
@@ -99,10 +99,7 @@ public:
 	static void FreeUnusedUpscalers(std::optional<UpscalerMemory::Kind> a_running);
 
 	/** @brief Prepares FSR frame generation independently of the active upscaler. a_hudless: the frame's hudless colour was copied. */
-	void EvaluateFSRFrameGen(bool a_hudless,
-		uint32_t a_renderWidth, uint32_t a_renderHeight,
-		uint32_t a_outputWidth, uint32_t a_outputHeight,
-		float a_jitterX, float a_jitterY);
+	void EvaluateFSRFrameGen(bool a_hudless);
 
 	[[nodiscard]] bool SetFSRFrameGen(bool a_enable, bool a_hdr);
 
@@ -143,10 +140,19 @@ public:
 	/** @brief Whether native's render thread marks each render frame's simulation for Reflex (ReflexSleepRender). */
 	static bool RenderThreadSimulationMarkers();
 
+	/** @brief DLSS-G's options that change. */
+	struct DLSSGMode
+	{
+		bool on = false;
+		Sizes sizes;
+		uint32_t numFrames = 1;  // generated for each rendered frame
+		bool autoMode = false;
+		bool dynamic = false;
+		float dynamicTargetFps = 0.0f;
+		bool operator==(const DLSSGMode&) const = default;
+	};
 	/** @brief Updates DLSS-G mode and generated-frame count. */
-	bool SetDLSSGMode(bool a_enable, uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_displayWidth, uint32_t a_displayHeight,
-		uint32_t a_numFramesToGenerate = 1, bool a_autoMode = false, bool a_dynamic = false,
-		float a_dynamicTargetFps = 0.0f);
+	bool SetDLSSGMode(DLSSGMode a_mode);
 
 	/** @brief Establishes the Streamline frame ID at render-frame start. */
 	void BeginRenderFrame();
@@ -181,8 +187,7 @@ public:
 	 * @brief Tags DLSS-G's inputs for the frame, which the UI stage's inputs pass hands on. a_hudless: the frame's hudless colour was
 	 * copied.
 	 */
-	void TagDLSSGResources(bool a_hudless, uint32_t a_renderWidth, uint32_t a_renderHeight,
-		uint32_t a_displayWidth, uint32_t a_displayHeight, float a_jitterX, float a_jitterY);
+	void TagDLSSGResources(bool a_hudless);
 
 	void ClearDLSSGTags();
 	[[nodiscard]] bool EnsureDLSSGPresentTag();
