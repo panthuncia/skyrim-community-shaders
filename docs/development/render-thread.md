@@ -116,9 +116,11 @@ Three names that don't explain themselves:
 
 1. **Pace the present**: wait until the GPU has finished an earlier frame, then the Reflex sleep.
 2. **Adopt** the newest snapshot or keep the current one, take the newest settings and graphs, and run the frame clock.
-3. **Record and submit** the frame: DCLF's frame start from the ticket, then shadows, depth, world, post-processing.
-4. **Replay the interface.**
-5. **Present.**
+3. **Make the render's state**: the camera, then each feature's `BeginRender`. The first shared constants of the render come after it. Later points of
+   the render write only the fields that change within it (`State::UpdateSharedData`).
+4. **Record and submit** the frame: DCLF's frame start from the ticket, then shadows, depth, world, post-processing.
+5. **Replay the interface.**
+6. **Present.** Each feature's `Reset` runs after it. State for the next render does not belong there: the next snapshot is not adopted yet.
 
 ## 4. The rules that keep it correct
 

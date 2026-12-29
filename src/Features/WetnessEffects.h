@@ -147,7 +147,7 @@ public:
 	static void Capture(Snapshot::Builder& a_builder);
 
 	/** @brief Advances the rain animation clock; runs once per frame, however often the feature buffer is rebuilt. */
-	virtual void Reset() override;
+	virtual void BeginRender() override;
 
 	/** @brief Detects Splashes of Storms mod presence for compatibility handling. */
 	virtual void PostPostLoad() override;

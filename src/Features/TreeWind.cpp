@@ -198,7 +198,7 @@ void TreeWind::PostPostLoad()
 	}
 }
 
-void TreeWind::Reset()
+void TreeWind::BeginRender()
 {
 	ZoneScoped;
 	// Before the first snapshot there is no wind.

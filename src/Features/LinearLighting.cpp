@@ -12,11 +12,10 @@
 #include "Globals.h"
 #include "InteriorSun.h"
 #include "LightLimitFix/Common.h"
-#include "PhysicalSky.h"
 #include "PostProcessing.h"
 #include "PostProcessingMode.h"
 #include "ShaderCache.h"
-#include "SkySync.h"
+#include "Snapshot/CoreFrame.h"
 #include "Utils/ColorSpace.h"
 #include "Utils/Game.h"
 #include "Utils/NativeHooks.h"
@@ -237,15 +236,9 @@ LinearLighting::PerFrameData LinearLighting::GetCommonBufferData()
 	if (!loaded || !IsLinearLightingActive())
 		return data;
 
-	bool physicalSkyEnabled = false;
-	if (globals::features::physicalSky.loaded && globals::features::skySync.loaded) {
-		auto& physicalSky = globals::features::physicalSky;
-		auto& skySync = globals::features::skySync;
-		physicalSkyEnabled = physicalSky.OwnsDirectionalLight() && physicalSky.settings.overrideDirLight && skySync.loaded && skySync.settings.Enabled;
-	}
-
-	// Legacy light colors represent the response of a white Lambert surface.
-	data.directionalLightMult = (physicalSkyEnabled ? 1.0f : RE::NI_PI) * settings.directionalLightMult * interiorDirectionalIntensity;
+	// Legacy light colors represent the response of a white Lambert surface. The colour Physical Sky puts in the sun light does not, and it
+	// is in the light an update or two after the sky itself turns on or off.
+	data.directionalLightMult = (Snapshot::Core().dirLightOverridden ? 1.0f : RE::NI_PI) * settings.directionalLightMult * interiorDirectionalIntensity;
 	data.pointLightMult = RE::NI_PI * settings.pointLightMult;
 	data.ambientMult = settings.ambientMult;
 	data.glowmapMult = settings.glowmapMult;

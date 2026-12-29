@@ -468,7 +468,7 @@ namespace DCLF::Features::TreeWind
 			std::uint64_t generation = 0;
 		};
 
-		/** @brief Sends the bend data the adopted version lacks. The depth commit also latches the frame's wind, set in TreeWind::Reset. */
+		/** @brief Sends the bend data the adopted version lacks. The depth commit also latches the frame's wind, set in TreeWind::BeginRender. */
 		void LodCommit(const Api::CommitContext& a_commit)
 		{
 			if (a_commit.kind == Api::CommitKind::Shadow)

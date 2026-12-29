@@ -320,6 +320,8 @@ bool PhysicalSky::CloudTexturesWaiting() const
 
 void PhysicalSky::AdoptCloudTextures()
 {
+	if (std::exchange(adoptedCloudRevision, ndfTexManager.revision) == ndfTexManager.revision)
+		return;
 	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 3> loaded;
 	loaded[0].copy_from(ndfTexManager.Query(kShapeNoisePath));
 	loaded[1].copy_from(ndfTexManager.Query(kProfileLutPath));

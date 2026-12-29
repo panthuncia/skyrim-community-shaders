@@ -343,7 +343,8 @@ namespace
 					return ap1 ? 0.2722287f * a_c.red + 0.6740818f * a_c.green + 0.0536895f * a_c.blue :
 					             0.2126f * a_c.red + 0.7152f * a_c.green + 0.0722f * a_c.blue;
 				};
-				const auto colors = globals::features::skySync.WorkingLightColors();
+				// The colours that are in this light, not newer ones that no update has applied.
+				const auto& colors = globals::features::skySync.AppliedLightColors();
 				if (const float full = colors ? luminance((*colors)[0]) : 0.0f; full > 1.0e-6f) {
 					block.sunWorking = true;
 					block.sunDiffuse = { diffuse.red / full, diffuse.green / full, diffuse.blue / full };

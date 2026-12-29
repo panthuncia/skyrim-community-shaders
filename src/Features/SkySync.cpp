@@ -293,6 +293,7 @@ void SkySync::Capture(Snapshot::Builder& a_builder)
 	}
 	block.blend = skySync.GetDirectionalLightBlend(sky);
 	block.active = skySync.active;
+	block.lightColors = skySync.appliedLightColors;
 	const auto& fader = skySync.shadowFader;
 	block.debug = {
 		.masser = { skySync.colors[static_cast<std::size_t>(Caster::Masser)], TexturePhase(sky ? sky->masser : nullptr) },
@@ -466,6 +467,7 @@ bool SkySync::Update(const RE::Sky* sky)
 	ThreadSide::ExpectGame("Sky Sync's sky state");
 	std::fill(std::begin(rawDirections), std::end(rawDirections), RE::NiPoint3{});
 	active = false;
+	appliedLightColors.reset();
 	currentDim = 1.0f;
 
 	if (!settings.Enabled.Adopted()) {
@@ -574,7 +576,8 @@ bool SkySync::Update(const RE::Sky* sky)
 
 void SkySync::PublishWorkingLightColors(const std::optional<std::array<RE::NiColor, 3>>& a_colors)
 {
-	if (WorkingLightColors() == a_colors)
+	const auto published = workingLightColors.Read();
+	if (published ? a_colors == *published : !a_colors)
 		return;
 	workingLightColors.Publish(a_colors ? std::make_shared<const std::array<RE::NiColor, 3>>(*a_colors) : nullptr);
 	GameThread::Write(GameWrite::kSkySyncLightColors, [this] {
@@ -586,16 +589,11 @@ void SkySync::PublishWorkingLightColors(const std::optional<std::array<RE::NiCol
 	});
 }
 
-std::optional<std::array<RE::NiColor, 3>> SkySync::WorkingLightColors() const
-{
-	const auto colors = workingLightColors.Read();
-	return colors ? std::optional(*colors) : std::nullopt;
-}
-
-void SkySync::ApplyLightColor(const RE::Sky* sky) const
+void SkySync::ApplyLightColor(const RE::Sky* sky)
 {
 	// Without an override the sun light keeps the weather sunlight, already cleared for this frame in Sky_Update
-	const auto workingColors = WorkingLightColors();
+	const auto workingColors = workingLightColors.Read();
+	appliedLightColors = workingColors ? std::optional(*workingColors) : std::nullopt;
 	if (!workingColors)
 		return;
 

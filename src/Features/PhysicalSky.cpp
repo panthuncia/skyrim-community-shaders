@@ -1775,7 +1775,7 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 	a_builder.Set(std::move(block));
 }
 
-void PhysicalSky::Reset()
+void PhysicalSky::BeginRender()
 {
 	ThreadSide::ExpectRender("Physical Sky's frame state");
 	// Lightning and the cloud wind step by the render's game time, as the camera does, and a dropped snapshot loses no time.
@@ -1788,6 +1788,7 @@ void PhysicalSky::Reset()
 		cloudAmbientValid = false;
 		cloudAmbientWorldspace = worldspaceID;
 	}
+	VolumetricCloudsPasses::Get().FollowVersions(*this);
 	ndfTexManager.TakeLoaded();
 	AdoptCloudTextures();
 	UpdateCloudWind();
@@ -1887,8 +1888,25 @@ void PhysicalSky::Reset()
 	// A moon with no direction this frame (hidden) lights nothing.
 	const float newMoonIntensity = skySync.settings.NewMoonIntensity.Adopted();
 	const float newMoonFloor = std::isfinite(newMoonIntensity) ? std::clamp(newMoonIntensity, 0.f, 1.f) : 0.f;
-	const float3 masserLight = sRGBToWorkingGamut(settings.masserColor) * std::max(moonPhotometry[0].phase, newMoonFloor);
-	const float3 secundaLight = sRGBToWorkingGamut(settings.secundaColor) * std::max(moonPhotometry[1].phase, newMoonFloor);
+	std::array bodyLight{
+		sRGBToWorkingGamut(settings.sunlightColor),
+		sRGBToWorkingGamut(settings.masserColor) * std::max(moonPhotometry[0].phase, newMoonFloor),
+		sRGBToWorkingGamut(settings.secundaColor) * std::max(moonPhotometry[1].phase, newMoonFloor)
+	};
+	if (settings.overrideDirLight && skyBlock.active) {
+		const float pbrCompensationMult = linearLightingActive ? 1.0f : RE::NI_PI;  // Colors should match PBR values when not using linear lighting
+		// Sky Sync fades between bodies by their own visibility, so a hidden moon keeps its colour here
+		lightColors.emplace();
+		for (std::size_t body = 0; body < bodyLight.size(); ++body) {
+			const float3 color = bodyLight[body] / pbrCompensationMult;
+			(*lightColors)[body] = RE::NiColor(color.x, color.y, color.z);
+			// The sky draws with the colours this snapshot's sun light holds, so a new one reaches the sky and the world in the same render.
+			if (skyBlock.lightColors) {
+				const auto& applied = (*skyBlock.lightColors)[body];
+				bodyLight[body] = float3{ applied.red, applied.green, applied.blue } * pbrCompensationMult;
+			}
+		}
+	}
 
 	if (cbData.zBottom != zBottom)
 		cloudAmbientValid = false;
@@ -1898,14 +1916,14 @@ void PhysicalSky::Reset()
 		.frameDim = res,
 		.rcpFrameDim = float2(1.0f) / res,
 		.sunDir = { sunDir.x, sunDir.y, sunDir.z },
-		.sunlightColor = sRGBToWorkingGamut(settings.sunlightColor),
+		.sunlightColor = bodyLight[0],
 		.trMix = settings.trMix,
 		.masserDir = { masserDir.x, masserDir.y, masserDir.z },
 		.apLumMix = settings.apLumMix,
-		.masserColor = masserDir.SqrLength() > 0.f ? masserLight : float3(0.f),
+		.masserColor = masserDir.SqrLength() > 0.f ? bodyLight[1] : float3(0.f),
 		.apTrMix = settings.apTrMix,
 		.secundaDir = { secundaDir.x, secundaDir.y, secundaDir.z },
-		.secundaColor = secundaDir.SqrLength() > 0.f ? secundaLight : float3(0.f),
+		.secundaColor = secundaDir.SqrLength() > 0.f ? bodyLight[2] : float3(0.f),
 		.enabled = allGood,
 		.directionalLightEnabled = skyBlock.active,
 		.vanillaMix = settings.vanillaMix,
@@ -1931,7 +1949,8 @@ void PhysicalSky::Reset()
 		.cloudOriginalMix = settings.cloudOriginalMix,
 		.silverLiningMix = settings.silverLiningMix,
 		.silverLiningSpread = settings.silverLiningSpread,
-		.enableVolumetricClouds = VolumetricCloudsEnabled() ? 1u : 0u,
+		// Before the clouds' first run draws read zero views, and zero transmittance is a black sky.
+		.enableVolumetricClouds = VolumetricCloudsEnabled() && VolumetricCloudsPasses::OutputsWritten() ? 1u : 0u,
 		.shadowVolumeRange = settings.shadowVolumeRange / Util::Units::GAME_UNIT_TO_KM,
 		.volCloudScatter = float3(std::max(settings.cloudLayer.lighting.sunExtinction, 0.f) * Util::Units::GAME_UNIT_TO_M),
 		.volCloudUseSun = 0u,
@@ -1949,20 +1968,6 @@ void PhysicalSky::Reset()
 	cbData.lightningColorIntensity.x = lightningColor.x;
 	cbData.lightningColorIntensity.y = lightningColor.y;
 	cbData.lightningColorIntensity.z = lightningColor.z;
-
-	if (settings.overrideDirLight && skyBlock.active) {
-		const float pbrCompensationMult = linearLighting.IsLinearLightingActive() ? 1.0f : RE::NI_PI;  // Colors should match PBR values when not using linear lighting
-		auto LightConvFn = [pbrCompensationMult](float3 color) {
-			color /= pbrCompensationMult;
-			return RE::NiColor(color.x, color.y, color.z);
-		};
-		// Sky Sync fades between bodies by their own visibility, so a hidden moon keeps its colour here
-		lightColors = std::array{
-			LightConvFn(cbData.sunlightColor),
-			LightConvFn(masserLight),
-			LightConvFn(secundaLight)
-		};
-	}
 
 	// Late look's third-person orbit moves the drawn eye off the game camera's.
 	cbData.zCameraPlanet = Snapshot::FrameCamera::DrawnEye().z - cbData.zBottom + cbData.rPlanet;
@@ -2043,20 +2048,13 @@ void PhysicalSky::PostPostLoad()
 
 void PhysicalSky::EarlyPrepass()
 {
-	PhysicalSkyPasses::Get().BeginFrame(*this);
 	if (!cbData.enabled)
 		return;
 	PhysicalSkyPasses::Get().GenerateLuts(*this);
 }
 
-void PhysicalSky::ReflectionsPrepass()
-{
-	PhysicalSkyPasses::Get().BeginFrame(*this);
-}
-
 void PhysicalSky::Prepass()
 {
-	PhysicalSkyPasses::Get().BeginFrame(*this);
 	if (Snapshot::HistoryBreak())
 		volMainHistoryValid = false;
 	if (IsActive() && VolumetricCloudsEnabled() && cloudProfileLutSrv && importedAdjustmentLutSrv) {

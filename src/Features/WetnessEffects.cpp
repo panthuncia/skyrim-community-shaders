@@ -913,7 +913,7 @@ void WetnessEffects::ApplyClimatePreset(ClimatePreset preset)
 	// Removed clamping for all settings to allow full preset range
 }
 
-void WetnessEffects::Reset()
+void WetnessEffects::BeginRender()
 {
 	// Not in GetCommonBufferData, which runs several times per frame. A snapshot drawn again holds the rain still.
 	rainTimer += (size_t)(Snapshot::StepOnce(steppedSnapshot) * 1000000);

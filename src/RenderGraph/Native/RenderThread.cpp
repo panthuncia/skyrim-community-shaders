@@ -615,6 +615,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			unlock(renderer);
 		} else
 			Bodies::Begin();
+		globals::state->BeginRender();
 		// The face tint bakes' render half, where Main::DrawFrame called FaceGen::UpdatePending.
 		Snapshot::FaceTint::RenderFrame();
 		g_stats.renders.fetch_add(1, std::memory_order_relaxed);
