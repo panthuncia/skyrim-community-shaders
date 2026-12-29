@@ -241,14 +241,13 @@ namespace RenderGraph::Frame::Revision
 			StarvationWatch watch;
 		};
 
-		/** @brief Watched until nothing holds the resource. */
+		/** @brief Listed until nothing holds the resource. */
 		struct ReplacedVersion
 		{
 			std::weak_ptr<org::Resource> resource;
 			std::string name;
 			std::uint64_t bytes = 0;     // an estimate, 0 when the format has no texel size
 			std::uint64_t replaced = 0;  // the frame of the adoption
-			bool reported = false;       // logged as still held
 		};
 
 		/** @brief The weak buffer tells a destroyed one from a new one at its address. */
@@ -289,13 +288,10 @@ namespace RenderGraph::Frame::Revision
 			// A superseded revision's, for the next one.
 			std::vector<FrameAnchors::StageBuildNeed> carriedNeeds;
 			std::deque<std::pair<std::uint64_t, std::shared_ptr<PreparedRevision>>> retiring;
-			// The versions adoptions replaced, watched until their memory goes (ReleaseRetired).
+			// The versions adoptions replaced, until their memory goes (ReleaseRetired). Only the render thread changes it, under the mutex, and
+			// any other thread reads it under the mutex (HeldReplacedVersions).
+			std::mutex replacedMutex;
 			std::vector<ReplacedVersion> replaced;
-			std::uint64_t replacedReleased = 0, replacedReleasedBytes = 0;  // for the session
-			// For HeldReplacedVersions, published by ReleaseRetired and read by any thread.
-			std::mutex heldMutex;
-			std::vector<HeldVersion> held;
-			std::uint64_t heldPublished = 0;  // the frame of the last publication
 			std::uint64_t adoptedLines = 0;
 			// Which frame placements follow from a size change. Only where the driver needs its slots kept.
 			org::runtime::SizeChangeMoves sizeMoves;
@@ -349,7 +345,7 @@ namespace RenderGraph::Frame::Revision
 		// RevisionMemory.cpp
 
 		void WatchReplaced(Coordinator& a_coordinator, const std::shared_ptr<org::Resource>& a_old, std::string_view a_name, std::uint64_t a_frame);
-		void ReleaseRetired(Coordinator& a_coordinator, std::uint64_t a_frame);
+		void ReleaseRetired(Coordinator& a_coordinator);
 
 		// RevisionAdopt.cpp
 

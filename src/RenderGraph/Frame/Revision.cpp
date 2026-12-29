@@ -100,7 +100,7 @@ namespace RenderGraph::Frame::Revision
 		ZoneScopedN("CS.Frame.Revision.Adopt");
 		// The frame clock moved before this Begin.
 		const std::uint64_t frame = FrameClock::BeginFrame();
-		ReleaseRetired(coordinator, frame);
+		ReleaseRetired(coordinator);
 		auto previous = std::exchange(coordinator.variables, Vars::Lane::Take());  // the same snapshot while no variable changed
 		if (coordinator.variables)
 			coordinator.markTakenVariables.store(coordinator.variables->Serial(), std::memory_order_release);

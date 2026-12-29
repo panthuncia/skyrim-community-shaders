@@ -232,6 +232,6 @@ namespace RenderGraph::Frame::Revision
 		long references = 0;           // the count tells one missed holder from several
 	};
 
-	/** @brief The replaced versions still held, updated about twice a second. They normally go within a few frames. Any thread. */
+	/** @brief The replaced versions still held, for the VRAM dump. They normally go within a few frames. Any thread. */
 	std::vector<HeldVersion> HeldReplacedVersions();
 }
