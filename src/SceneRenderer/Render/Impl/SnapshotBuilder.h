@@ -122,26 +122,18 @@ namespace SceneRenderer
 		std::atomic<bool> publicationDeferred{ false };
 		/** @brief Builder. Publications up to a_sequence were taken. */
 		void NoteWorkTaken(std::uint64_t a_sequence);
-		// A payload is published only for a snapshot the frame will adopt. The frame stores the frame first, then the serial, both with
-		// release. The coordinator stores the frame of the last finished scene pass.
-		std::atomic<std::uint32_t> snapshotTakenFrame{ 0 };
+		// The newest snapshot a Begin took.
 		std::atomic<std::uint64_t> snapshotTaken{ 0 };
-		std::atomic<std::uint32_t> scenePassDoneFrame{ 0 };
-		// Set when the builder waits on the gate, so the scene pass's end wakes it only then. Both sides use seq_cst, so one always sees the
-		// other and no wake is missed.
+		std::atomic<std::uint32_t> scenePassDoneFrame{ 0 };  // the last finished scene pass's frame
+		// Set when the builder waits on the gate, so a Begin that takes a snapshot wakes it only then. Both sides use seq_cst, so one always
+		// sees the other and no wake is missed.
 		std::atomic<bool> publicationGated{ false };
-		std::atomic<std::uint64_t> passDoneWakesSkipped{ 0 };
 		// Written by the builder for DescribeBuilderWait.
 		std::atomic<const char*> builderWaitsFor{ "its first pass" };
 		std::atomic<std::uint64_t> snapshotPosted{ 0 };
-		/** @brief Closed until the frame took the last snapshot and that frame's scene pass ended. A held publication starts no build meanwhile. */
-		bool PublicationGateClosed() const
-		{
-			const std::uint64_t taken = snapshotTaken.load(std::memory_order_acquire);
-			if (taken < snapshotBuilder.serial)
-				return true;
-			return scenePassDoneFrame.load(std::memory_order_seq_cst) < snapshotTakenFrame.load(std::memory_order_acquire);
-		}
+		/** @brief Closed until a Begin took the last snapshot, so the builder is never more than one ahead. A held publication starts no build
+		 * meanwhile. */
+		bool PublicationGateClosed() const { return snapshotTaken.load(std::memory_order_seq_cst) < snapshotBuilder.serial; }
 		::Snapshot::VersionHolds::Held<SceneSnapshot, "the adopted snapshot"> adoptedSnapshot;
 		// Also held by the snapshot, so the builder releases it.
 		std::shared_ptr<const ScenePayload> installedPayload;
@@ -224,6 +216,9 @@ namespace SceneRenderer
 			std::uint64_t passes = 0, idlePasses = 0, passedThrough = 0;
 			std::uint64_t buildsStarted = 0, buildsDiscarded = 0, heldPasses = 0, stagesInline = 0, stagesPooled = 0;
 			std::uint64_t contextsReplaced = 0;
+			// With full statistics: since when the gate holds a publication back, and how long it held earlier ones, in ms.
+			std::optional<std::chrono::steady_clock::time_point> heldSince;
+			std::vector<double> heldMs;
 			bool drawsPosted = false;  // in a snapshot (buildsDiscarded counts the others)
 			bool fresh = false;        // work taken and not yet made: PassThrough is tried once for it
 			// A make took the frame's inputs but posted no snapshot of them yet. The last posted one is of older inputs, so nothing passes
@@ -308,6 +303,12 @@ namespace SceneRenderer
 		std::atomic<bool> snapshotInputsMoved{ false };  // the frame posted revision inputs since the builder's last make
 		/** @brief The newest work, once a build may start from it. Otherwise null, with the work held and the gate's opening armed to wake the builder. */
 		std::unique_ptr<SnapshotWork> WorkToBuild();
+		/**
+		 * @brief Whether the held work was published outside the current world. Between two worlds no frame adopts a publication, and its deltas
+		 * are dropped, such as the LOD covers of the cells that load. Untaken, it makes the coordinator keep its changes, which it publishes at
+		 * the next world's first game half. That publication replaces this one.
+		 */
+		bool HeldBetweenWorlds() const;
 		std::atomic<bool> producerReportWanted{ false };
 		::RenderGraph::Frame::LatestSlot<std::string, ::RenderGraph::Frame::WholeValue> producerReportSlot;  // for the frame's report
 		std::string producerReport;                                                                          // the frame's

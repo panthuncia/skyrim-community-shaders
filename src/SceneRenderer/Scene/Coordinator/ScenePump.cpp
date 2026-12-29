@@ -244,7 +244,6 @@ namespace SceneRenderer::Scene
 		ps.maxPassesInFrame = (std::max)(ps.maxPassesInFrame, ++ps.passesThisFrame);
 		TracyPlot("CS.DCLF.ScenePassMs", ms);
 		{
-			// The snapshot builder may publish for the frame now.
 			DCLF_ZONE("CS.DCLF.Scene.NoteScenePassDone");
 			IndirectDraws::Get().NoteScenePassDone(sceneFrame);
 		}

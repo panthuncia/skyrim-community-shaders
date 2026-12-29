@@ -246,16 +246,21 @@ namespace SceneRenderer
 			WakeScenePass(SceneWake::PublicationTaken);
 	}
 
+	bool ImplSnapshotBuilder::HeldBetweenWorlds() const
+	{
+		return !::Snapshot::Holders::Current(snapshotBuilder.held->world);
+	}
+
 	std::unique_ptr<ImplSnapshotBuilder::SnapshotWork> ImplSnapshotBuilder::WorkToBuild()
 	{
 		auto& b = snapshotBuilder;
 		if (auto next = snapshotWorkSlot.Take())
 			b.held = std::move(next);
-		if (!b.held)
+		if (!b.held || HeldBetweenWorlds())
 			return nullptr;
 		bool closed = PublicationGateClosed();
 		if (closed) {
-			// The scene pass's end wakes the builder only while it is flagged as waiting. Re-read the gate after setting the flag.
+			// The Begin that takes the snapshot wakes the builder only while it is flagged as waiting. Re-read the gate after setting the flag.
 			publicationGated.store(true, std::memory_order_seq_cst);
 			closed = PublicationGateClosed();
 		}
@@ -263,6 +268,8 @@ namespace SceneRenderer
 		if (!closed || (b.stage == SnapshotBuilder::Stage::Idle && !b.inputsUnposted && !snapshotInputsMoved.load(std::memory_order_acquire) && PassesThrough(b.posted, *b.held)))
 			return std::move(b.held);
 		++b.heldPasses;
+		if (!b.heldSince && DCLF::Reports::FullStatistics())
+			b.heldSince = std::chrono::steady_clock::now();
 		return nullptr;
 	}
 
@@ -461,8 +468,10 @@ namespace SceneRenderer
 			const auto ended = [](const std::unique_ptr<SnapshotWork>& a_work) { return a_work && !::Snapshot::Holders::Current(a_work->world); };
 			if (auto next = snapshotWorkSlot.Take())
 				b.held = std::move(next);
-			if (ended(b.held))
+			if (ended(b.held)) {
 				b.held.reset();
+				b.heldSince.reset();
+			}
 			if (ended(b.work))
 				b.work.reset();
 			b.draws.reset();
@@ -499,6 +508,8 @@ namespace SceneRenderer
 			b.lastPublication = sequence;
 			NoteWorkTaken(sequence);
 			b.work = std::move(a_next);
+			if (const auto since = std::exchange(b.heldSince, std::nullopt))
+				b.heldMs.push_back(MillisecondsSince(*since));
 			b.stamp = b.work->world;
 			b.buildsDiscarded += b.draws && !b.drawsPosted ? 1u : 0u;
 			b.draws.reset();
@@ -572,7 +583,7 @@ namespace SceneRenderer
 					}
 					b.timing = {};
 					// This make's snapshot closes the gate again, so with inputs that move every frame a held publication would never find it open.
-					if (b.held) {
+					if (b.held && !HeldBetweenWorlds()) {
 						takeWork(std::move(b.held));
 						b.fresh = false;
 					}
@@ -642,9 +653,9 @@ namespace SceneRenderer
 			b.payloadFailed = !b.payload;
 			return;
 		}
-		// Publish only a payload the frame will adopt: after it took the last snapshot and ended its scene pass.
+		// Publish only a payload the frame will adopt: after a Begin took the last snapshot.
 		if (PublicationGateClosed()) {
-			// The scene pass's end wakes the builder only while flagged. Re-read the gate after setting the flag.
+			// That Begin wakes the builder only while flagged. Re-read the gate after setting the flag.
 			publicationGated.store(true, std::memory_order_seq_cst);
 			if (PublicationGateClosed()) {
 				b.publicationsWaited += std::exchange(b.publicationWaited, true) ? 0u : 1u;
@@ -809,13 +820,13 @@ namespace SceneRenderer
 		auto& s = *impl;
 		s.sceneTakenThisBegin = true;
 		const auto* snapshot = static_cast<const Impl::SceneSnapshot*>(a_scene.get());
-		// At Begin the scene step has not moved yet.
-		const std::uint32_t frame = Scene::FrameView::Get().NextSceneStep();
-		// The builder may publish the next payload after this frame's scene pass. A failed feature's posts have no serial.
-		if (snapshot && snapshot->serial) {
-			s.snapshotTakenFrame.store(frame, std::memory_order_release);
-			s.snapshotTaken.store(snapshot->serial, std::memory_order_release);
-		}
+		// A failed feature's posts have no serial.
+		if (!snapshot || !snapshot->serial)
+			return;
+		// The builder may make the next one. Its own wake, since an adoption may come later or not at all (a held or dropped fragment).
+		s.snapshotTaken.store(snapshot->serial, std::memory_order_seq_cst);
+		if (s.publicationGated.load(std::memory_order_seq_cst))
+			WakeSnapshotBuilder();
 	}
 
 	void IndirectDraws::ScenePassedOver(const std::shared_ptr<const void>& a_scene)
@@ -824,9 +835,8 @@ namespace SceneRenderer
 		if (!impl || !snapshot || !snapshot->serial)
 			return;
 		auto& s = *impl;
-		s.snapshotTakenFrame.store(Scene::FrameView::Get().NextSceneStep(), std::memory_order_release);
 		for (std::uint64_t seen = s.snapshotTaken.load(std::memory_order_acquire);
-			snapshot->serial > seen && !s.snapshotTaken.compare_exchange_weak(seen, snapshot->serial, std::memory_order_acq_rel);) {
+			snapshot->serial > seen && !s.snapshotTaken.compare_exchange_weak(seen, snapshot->serial, std::memory_order_seq_cst);) {
 		}
 		WakeSnapshotBuilder();
 	}
@@ -1033,13 +1043,8 @@ namespace SceneRenderer
 
 	void IndirectDraws::NoteScenePassDone(std::uint32_t a_frame)
 	{
-		if (!impl)
-			return;
-		impl->scenePassDoneFrame.store(a_frame, std::memory_order_seq_cst);
-		if (impl->publicationGated.load(std::memory_order_seq_cst))
-			WakeSnapshotBuilder();
-		else
-			impl->passDoneWakesSkipped.fetch_add(1, std::memory_order_relaxed);
+		if (impl)
+			impl->scenePassDoneFrame.store(a_frame, std::memory_order_release);
 	}
 
 	std::uint32_t IndirectDraws::ScenePassDoneFrame() const
@@ -1061,8 +1066,8 @@ namespace SceneRenderer
 		if (!impl)
 			return "none";
 		const auto& s = *impl;
-		return fmt::format("{} (scene {} posted, {} taken at frame {}, scene pass done for frame {}, publication {} taken)", s.builderWaitsFor.load(std::memory_order_relaxed),
-			s.snapshotPosted.load(std::memory_order_relaxed), s.snapshotTaken.load(std::memory_order_acquire), s.snapshotTakenFrame.load(std::memory_order_acquire),
+		return fmt::format("{} (scene {} posted, {} taken, scene pass done for frame {}, publication {} taken)", s.builderWaitsFor.load(std::memory_order_relaxed),
+			s.snapshotPosted.load(std::memory_order_relaxed), s.snapshotTaken.load(std::memory_order_acquire),
 			s.scenePassDoneFrame.load(std::memory_order_acquire), s.snapshotWorkTaken.load(std::memory_order_acquire));
 	}
 
