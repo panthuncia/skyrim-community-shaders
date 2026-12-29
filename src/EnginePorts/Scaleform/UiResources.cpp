@@ -242,6 +242,20 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			uploads.queue.push_back(std::move(a_upload));
 		}
 
+		/** @brief Queues a copy of a whole level's a_size bytes. */
+		void QueueLevel(std::uint64_t a_sequence, ID3D11Texture2D* a_texture, std::size_t a_level, UINT a_rowPitch, const void* a_bytes, std::size_t a_size)
+		{
+			const auto* const bytes = static_cast<const std::byte*>(a_bytes);
+			Upload upload;
+			upload.sequence = a_sequence;
+			upload.texture.copy_from(a_texture);
+			upload.subresource = static_cast<UINT>(a_level);
+			upload.whole = true;
+			upload.rowPitch = a_rowPitch;
+			upload.bytes.assign(bytes, bytes + a_size);
+			Queue(std::move(upload));
+		}
+
 		/**
 		 * @brief Whether writing a_rects would change what a draw of the open stream reads: a stream's uploads are all applied before its
 		 * first draw. The glyph cache writes a glyph over one it dropped, which text drawn earlier in the frame may still show.
@@ -496,14 +510,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			for (std::int32_t i = 0; i < a_count && static_cast<UINT>(a_level + i) < a_self->desc.MipLevels; ++i) {
 				std::uint32_t width = 0, height = 0;
 				const auto offset = LevelOffset(a_self->desc, static_cast<std::uint32_t>(a_level + i), width, height);
-				Upload upload;
-				upload.sequence = sequence;
-				upload.texture.copy_from(a_self->texture);
-				upload.subresource = static_cast<UINT>(a_level + i);
-				upload.whole = true;
-				upload.rowPitch = width * bpp;
-				upload.bytes.assign(reinterpret_cast<const std::byte*>(a_self->mapped + offset), reinterpret_cast<const std::byte*>(a_self->mapped + offset + width * height * bpp));
-				UiResources::Queue(std::move(upload));
+				QueueLevel(sequence, a_self->texture, static_cast<std::size_t>(a_level + i), width * bpp, a_self->mapped + offset, width * height * bpp);
 				a_self->unmaps.fetch_add(1, std::memory_order_relaxed);
 				a_self->lastUploadSequence.store(sequence, std::memory_order_relaxed);
 			}
@@ -516,15 +523,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			const auto sequence = g_uploadSequence.load(std::memory_order_acquire);
 			for (std::size_t level = 0; level < a_contents.levels.size(); ++level) {
 				const auto& from = a_contents.levels[level];
-				const auto* const bytes = static_cast<const std::byte*>(from.pSysMem);
-				Upload upload;
-				upload.sequence = sequence;
-				upload.texture = a_copy;
-				upload.subresource = static_cast<UINT>(level);
-				upload.whole = true;
-				upload.rowPitch = from.SysMemPitch;
-				upload.bytes.assign(bytes, bytes + from.SysMemSlicePitch);
-				UiResources::Queue(std::move(upload));
+				QueueLevel(sequence, a_copy.get(), level, from.SysMemPitch, from.pSysMem, from.SysMemSlicePitch);
 			}
 			g_sideCopyUpdates.fetch_add(1, std::memory_order_relaxed);
 		}
