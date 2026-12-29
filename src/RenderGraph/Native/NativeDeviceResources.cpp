@@ -1480,7 +1480,7 @@ namespace RenderGraph::Engine::Native
 			std::lock_guard guard(registry.lock);
 			for (const void* live : registry.live) {
 				auto* record = static_cast<NativeResource*>(const_cast<void*>(live));
-				// Set to Tracked only after graphOwned holds its final value (FinishGraphOwned).
+				// Set to Tracked only after graphOwned holds its final value (MakeGraphOwned).
 				if (record->ownership != NativeResource::Ownership::Tracked)
 					continue;
 				const auto* texture = record->graphOwned.get();

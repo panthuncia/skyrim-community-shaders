@@ -1100,11 +1100,18 @@ namespace RenderGraph::Engine::Native
 			else if (record->kind != NativeResource::Kind::Buffer || !UavBytes(*record, desc, offset, size))
 				return;
 			const std::array uses{ UnorderedUse(*record, range) };
+			// The caller's array may change before the clear is recorded.
+			std::array<UINT, 4> uints{};
+			std::array<FLOAT, 4> floats{};
+			if (a_floats)
+				std::copy_n(a_floats, 4, floats.begin());
+			else
+				std::copy_n(a_uints, 4, uints.begin());
 			bool routed = false;
 			RunOp(
 				std::string(a_floats ? "clear (float) " : "clear (uint) ") + record->name, uses,
 				[&](rhi::CommandList& a_list, const Immediate::Descriptors& a_descriptors, std::span<const rhi::Resource> a_handles) {
-					ClearUnorderedRhi(a_list, a_descriptors, *record, a_handles[0], range, offset, size, a_uints, a_floats);
+					ClearUnorderedRhi(a_list, a_descriptors, *record, a_handles[0], range, offset, size, a_floats ? nullptr : uints.data(), a_floats ? floats.data() : nullptr);
 				},
 				{ record }, &routed);
 			NoteRun(a_operation, *record, routed);
@@ -1604,11 +1611,12 @@ namespace RenderGraph::Engine::Native
 			a_view->GetDesc(&desc);
 			const auto range = ToRhiRange(ViewRange(desc, record->shape, VK_IMAGE_ASPECT_COLOR_BIT));
 			const std::array uses{ ClearUse(*record, range, false) };
+			const std::array color{ a_color[0], a_color[1], a_color[2], a_color[3] };
 			bool routed = false;
 			RunOp(
 				"clear " + record->name, uses,
 				[&](rhi::CommandList& a_list, const Immediate::Descriptors& a_descriptors, std::span<const rhi::Resource> a_handles) {
-					ClearImageRhi(a_list, a_descriptors, *record, a_handles[0].GetHandle(), range, a_color, false, false, false, 0.0f, 0);
+					ClearImageRhi(a_list, a_descriptors, *record, a_handles[0].GetHandle(), range, color.data(), false, false, false, 0.0f, 0);
 				},
 				{ record }, &routed);
 			NoteRun("ClearRenderTargetView", *record, routed);
