@@ -1,6 +1,3 @@
-// The shadow epoch's passes: the views' latched copies, the index pool copies, one culling dispatch for every view, the views'
-// draws and the cull counter readback. The occlusion maps' views ride along with the shadow views.
-
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/Engine.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
@@ -46,7 +43,6 @@
 
 namespace SceneRenderer::Draws
 {
-
 	struct ShadowCasterRowsBindings
 	{
 		org::DeclaredViewToken rows, firsts, used;
@@ -133,10 +129,10 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<const ComputeProgram> program;
 		std::shared_ptr<const org::LatchBlock> latch;
 		rhi::CommandSignatureHandle signature{};
-		// latchOffset is set at record time from the frame slot's region.
+		// latchOffset is set at record time.
 		BuildDrawsConstants constants{};
-		std::uint32_t dispatchOffset = 0;  // the epoch's groups in the frame slot's region (ShadowLatchLayout::BuildDispatchOffset)
-		std::uint32_t views = 0;           // the table's rows; 0: nothing to cull
+		std::uint32_t dispatchOffset = 0;  // ShadowLatchLayout::BuildDispatchOffset
+		std::uint32_t views = 0;
 		bool fadeRoots = false;            // the fade roots' rows are bound (their view's index)
 	};
 
@@ -187,7 +183,6 @@ namespace SceneRenderer::Draws
 			rows.reserve(frame->views.size());
 			for (std::size_t i = 0; i < frame->views.size(); ++i) {
 				const auto& view = frame->views[i];
-				// The shader leaves a y past the rows idle.
 				if (!ShadowBuildRow(*frame, i) || view.slot >= a_bindings.drawArgs.size())
 					continue;
 				ShadowBuildView row{};
@@ -207,7 +202,6 @@ namespace SceneRenderer::Draws
 			prepared.dispatchOffset = frame->latchLayout.BuildDispatchOffset();
 			prepared.views = static_cast<std::uint32_t>(rows.size());
 			auto& constants = prepared.constants;
-			// Republished only when its bytes change.
 			constants.sequencesIndex = viewTable.Publish(a_preparation, std::span<const ShadowBuildView>(rows));
 			constants.countIndex = prepared.views;
 			constants.materialRowStride = static_cast<std::uint32_t>(kConstantAlignment);
@@ -355,8 +349,7 @@ namespace SceneRenderer::Draws
 				begin.height = view.height;
 				begin.minDepth = view.minDepth;
 				begin.maxDepth = view.maxDepth;
-				// The slice is already cleared, so load and store. The engine's mask target has no clear before this pass, so it starts
-				// cleared to the far plane.
+				// The slice is already cleared, so load and store. The engine's mask target is not, so it starts cleared to the far plane.
 				auto& depth = depths[i];
 				depth.dsv = a_recording.View(a_bindings.depthViews[view.target][view.slice]);
 				const bool clear = IsOcclusionTarget(view.target) && Extensions::ClearsOcclusionMap(view.target - kFirstOcclusionTarget);
@@ -369,8 +362,8 @@ namespace SceneRenderer::Draws
 				begin.depth = &depth;
 				begin.debugName = IsOcclusionTarget(view.target) ? "DCLF occlusion map" : "DCLF shadow view";
 			}
-			// One plain indexed indirect draw per bucket. A plain draw cannot bind its own vertex buffer, so the vertex stage fetches
-			// through its first instance's caster row (Utility.hlsl, DCLF_PULLED).
+			// A plain indirect draw cannot bind its own vertex buffer, so the vertex stage fetches through its first instance's caster row
+			// (Utility.hlsl, DCLF_PULLED).
 			const RenderGraph::BufferRef casterRowsRef = SceneRenderer::Draws::RecordingBufferRef(a_recording, a_bindings.casterRows);
 			auto split = [](std::uint32_t* a_words, std::uint64_t a_value) {
 				a_words[0] = static_cast<std::uint32_t>(a_value);
@@ -431,7 +424,7 @@ namespace SceneRenderer::Draws
 						std::uint32_t words[kDrawPushWords]{};
 						words[kShadowDrawPushSequences] = casterRowsRef.viewSlot;
 						words[kShadowDrawPushSequences + 1] = casterRowsRef.byteOffset;
-						// The rows word is 0, as in the Z-prepass's pulled draws. Each draw's row is its sequence's.
+						// 0, as in the Z-prepass's pulled draws: each draw's row is its sequence's.
 						split(words + kShadowDrawPushMaterialRows, 0);
 						split(words + kShadowDrawPushVertexLayout, frame.indirect.vertexLayouts[a_bucket.pipeline]);
 						a_list.BindPipeline(frame.indirect.pipelines[a_bucket.pipeline]);
@@ -459,10 +452,7 @@ namespace DCLF::Features::Shadows::Engine
 {
 	namespace
 	{
-		/**
-		 * @brief What the views' latched copies write.
-		 * A CPU pipeline's graph declares no counters, since each would add a barrier to every execution for nothing.
-		 */
+		/** @brief What the views' latched copies write. A CPU pipeline's graph declares no counters, since each adds a barrier to every execution. */
 		std::vector<Draws::LatchedTarget> LatchedTargets(const Draws::ShadowResources& a_shadow, const Draws::ShadowSlotBuffers& a_slots, bool a_cpuPipeline)
 		{
 			std::vector<Draws::LatchedTarget> out{ { nullptr, a_shadow.viewBlocks.buffer }, { a_shadow.constants, nullptr } };
@@ -476,10 +466,9 @@ namespace DCLF::Features::Shadows::Engine
 			return out;
 		}
 
-		/** @brief The views' latched copies, the occlusion maps' too. */
 		std::shared_ptr<org::RenderPass> LatchedCopies(const Api::PassContext& a_context)
 		{
-			// The targets are read when the pass is declared, which may be after the build.
+			// Read when the pass is declared, which may be after the build.
 			return Draws::MakeLatchedCopiesPass(a_context.Conditions(), [shadow = a_context.Shadow(), slots = a_context.Build().shadowSlots, cpu = a_context.Conditions().cpuPipeline] { return LatchedTargets(*shadow, *slots, cpu); }, [](const org::PassPrepareContext& a_preparation) {
 				const auto frame = Draws::CurrentShadowFrame(a_preparation);
 				return frame ? Draws::LatchedSource{ frame, frame->latched } : Draws::LatchedSource{}; });
@@ -505,7 +494,7 @@ namespace DCLF::Features::Shadows::Engine
 			return std::make_shared<Draws::ShadowViewPass>(a_context.Shadow(), a_context.Build().shadowSlots);
 		}
 
-		// Only added while CS_DCLF_STATS runs, so otherwise the epoch copies nothing each frame.
+		// Only while CS_DCLF_STATS runs.
 		std::shared_ptr<org::RenderPass> CullCounters(const Api::PassContext& a_context)
 		{
 			return Diagnostics::Observe().stats ? Draws::MakeShadowCullCounterPass(a_context.Shadow()) : nullptr;

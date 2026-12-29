@@ -1,8 +1,6 @@
-// The shadow masks' draws computed from the shadow lights' values (Shadows/Native/LightSet.h). Render thread.
-// The engine functions this follows (AE 1.6.1170, SE 1.5.97): the world's masks AE 107141 / SE 100423, a menu scene's masks
-// AE 52728 / SE 51856, BSUtilityShader::SetupTechnique AE 107759 / SE 100976 and SetupGeometry AE 107762 / SE 100979,
-// the mask textures AE 107763 / SE 100980, the mask projections AE 107764 / SE 100981, the descriptors AE 109050 and
-// AE 109051 / SE 101730 and SE 101731.
+// Follows (AE 1.6.1170, SE 1.5.97) the world's masks AE 107141 / SE 100423, a menu scene's masks AE 52728 / SE 51856,
+// BSUtilityShader::SetupTechnique AE 107759 / SE 100976 and SetupGeometry AE 107762 / SE 100979, the mask textures AE 107763 / SE 100980,
+// the mask projections AE 107764 / SE 100981, and the descriptors AE 109050 and AE 109051 / SE 101730 and SE 101731.
 
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
@@ -45,12 +43,12 @@ namespace DCLF::Features::ShadowMask::Native
 
 		namespace Address
 		{
-			// The engine globals the masks' setup reads (AE, SE).
-			inline constexpr Engine::Offset kWorldBlend{ { 254901 }, { 304858 } };  // std::uint32_t[4]: the world's write mode by mask channel
-			inline constexpr Engine::Offset kMenuBlend{ { 216241 }, { 270481 } };   // std::uint32_t[4]: a menu scene's
+			// AE, SE. std::uint32_t[4]: the write mode by mask channel.
+			inline constexpr Engine::Offset kWorldBlend{ { 254901 }, { 304858 } };
+			inline constexpr Engine::Offset kMenuBlend{ { 216241 }, { 270481 } };
 		}
 
-		// Read-only constants of the setup (the same values on both runtimes).
+		// The same values on both runtimes.
 		constexpr float kSplitCount = 4.0f;             // AE 255253 / SE 305513, the int 4: EndSplitDistances.y, StartSplitDistances.w
 		constexpr float kNearParam = 1.0e8f;            // AE 208217 / SE 262344: ShadowLightParam.z for a light with +0x63 clear
 		constexpr float kBiasFactor = 0.00025f;         // AE 255329 / SE 305660
@@ -61,7 +59,7 @@ namespace DCLF::Features::ShadowMask::Native
 		constexpr std::uint32_t kVPOSOffset = 0, kShadowSampleParam = 1, kEndSplits = 2, kStartSplits = 3, kFocusFade = 4;
 		constexpr std::uint32_t kAlphaTestRef = 2, kShadowLightParam = 3, kFocusShadowMapProj = 4, kShadowMapProj = 16;
 		constexpr std::uint32_t kFocusMaps = 4;
-		// The focus shadows' slots: the main depth's stencil (t5) and the focus maps (t6, compared through s6).
+		// The main depth's stencil and the focus maps.
 		constexpr std::uint32_t kStencilSlot = 5, kFocusMapSlot = 6;
 
 		/** @brief The render state modes a mask draw depends on, as the engine sets them light by light. */
@@ -70,9 +68,7 @@ namespace DCLF::Features::ShadowMask::Native
 			std::uint32_t fill = 0, cull = 0, depthBias = 0, scissor = 0;
 			std::uint32_t blend = 0, alphaToCoverage = 0, write = 0, blendExtra = 0;  // write: the loop's channel mask by light
 
-			/**
-			 * @brief The modes the masks' loop starts from, as RenderDepth leaves them: back-face culling and the write mode 1, the rest 0.
-			 */
+			/** @brief As RenderDepth leaves them: back-face culling and the write mode 1, the rest 0. */
 			static Modes Start()
 			{
 				Modes m;
@@ -84,7 +80,6 @@ namespace DCLF::Features::ShadowMask::Native
 
 		using Shadows::Native::LightKind;
 
-		/** @brief The light kinds the masks' loop tells apart, by its technique bits. */
 		std::uint32_t TechniqueOf(View a_view, const Light& a_light, bool a_focusTargets)
 		{
 			if (a_view == View::World && a_light.kind == LightKind::Directional)
@@ -98,9 +93,8 @@ namespace DCLF::Features::ShadowMask::Native
 		}
 
 		/**
-		 * @brief AE 109051: the pixel descriptor of a mask technique, with the filter's bits at 17-20. SE and
-		 * AE 1.6 read the filter global as a mask: bits 0-2 set bits 17-19. AE 1.7 reads it as a number: 1-4 set bit 17, 18,
-		 * 19 or 20, and any other value sets none.
+		 * @brief AE 109051: the pixel descriptor of a mask technique, with the filter's bits at 17-20. SE and AE 1.6 read the filter global as a
+		 * mask of the first three. AE 1.7 reads it as a number: 1-4 set one of the four, any other value none.
 		 */
 		std::uint32_t PixelDescriptorOf(std::uint32_t a_raw, std::uint32_t a_filterBits)
 		{
@@ -120,7 +114,6 @@ namespace DCLF::Features::ShadowMask::Native
 			return d;
 		}
 
-		/** @brief Writes a_row's xyzw. */
 		void Row(float (*a_rows)[4], std::uint32_t a_row, float a_x, float a_y, float a_z, float a_w)
 		{
 			a_rows[a_row][0] = a_x;
@@ -130,8 +123,8 @@ namespace DCLF::Features::ShadowMask::Native
 		}
 
 		/**
-		 * @brief A light map's projection less the position adjustment (AE 107764): the matrix with its translation row moved by
-		 * a_adjust, transposed. a_rows gets the transpose's first a_count rows. The sums keep the engine's order.
+		 * @brief The first a_count rows of a light map's projection (AE 107764): the matrix with its translation row moved by a_adjust, transposed.
+		 * The sums keep the engine's order.
 		 */
 		void Projection(const float* a_m, const RE::NiPoint3& a_adjust, bool a_cascade, float (*a_rows)[4], std::uint32_t a_count)
 		{
@@ -147,21 +140,18 @@ namespace DCLF::Features::ShadowMask::Native
 					a_rows[r][c] = m[c * 4 + r];
 		}
 
-		/** @brief Focus masks drawn without the stencil. */
 		Family::RefusalLog& StencilRefusals()
 		{
 			static Family::RefusalLog log("[DCLF] shadow mask: focus shadows are drawn without the focus targets' stencil");
 			return log;
 		}
 
-		/** @brief Draws left out while their program builds, each logged once by descriptor. */
 		Family::RefusalLog& LeftOut()
 		{
 			static Family::RefusalLog log("[DCLF] shadow mask: a draw is left out until its program is built");
 			return log;
 		}
 
-		/** @brief What a draw's program key and program are made from. */
 		struct ProgramInputs
 		{
 			ID3D11BlendState* blend = nullptr;
@@ -181,10 +171,9 @@ namespace DCLF::Features::ShadowMask::Native
 			std::uint64_t vertexDesc = 0;  // the screen quad's vertex shader's
 		};
 
-		// The inputs come from fixed engine tables, so only a changed target format makes new entries.
-		Family::ProgramCache<CachedProgram, 64> s_programs;  // render thread
+		// The inputs come from fixed engine tables, so only a changed target format makes new entries. Render thread.
+		Family::ProgramCache<CachedProgram, 64> s_programs;
 
-		/** @brief kSHADOW_MASK's format by its view, read once a view. */
 		std::uint32_t FormatOf(ID3D11RenderTargetView* a_rtv)
 		{
 			static ID3D11RenderTargetView* view = nullptr;
@@ -201,7 +190,7 @@ namespace DCLF::Features::ShadowMask::Native
 			return format;
 		}
 
-		/** @brief What every light of a batch reads alike, at the call. */
+		/** @brief What every light of a batch reads alike. */
 		struct Frame
 		{
 			View view = View::World;
@@ -230,7 +219,7 @@ namespace DCLF::Features::ShadowMask::Native
 				view = a_view;
 				state = globals::state;
 				shader = CS_ENGINE_READ(Shaders, RecordTime, RE::BSUtilityShader::GetSingleton());
-				// The ImageSpace manager's screen quad (+0x48): made with the manager, never changed, so it is read once.
+				// The ImageSpace manager's screen quad (+0x48), which never changes.
 				static RE::BSGeometry* screenQuad = nullptr;
 				if (!screenQuad)
 					if (auto* ism = CS_ENGINE_READ(ImageSpace, Other, RE::ImageSpaceManager::GetSingleton()))
@@ -243,12 +232,11 @@ namespace DCLF::Features::ShadowMask::Native
 				quad = reinterpret_cast<const Family::TriShape*>(quadGeometry->GetGeometryRuntimeData().rendererData);
 				quadTriangles = static_cast<RE::BSTriShape*>(quadGeometry)->GetTrishapeRuntimeData().triangleCount;
 				if (a_menuEye) {
-					// The menu camera's eye, which its SetCameraData would make the posAdjust. A menu has no cascades, so the camera's planes
-					// are not read.
+					// A menu has no cascades, so the camera's planes are not read.
 					adjust = *a_menuEye;
 				} else {
-					// The snapshot's main camera, which RenderShadowMasks would set (SetCameraData, the current camera). AE 107764 takes a
-					// lighting offset off it while the scene's shadows are off, when the world has no masks.
+					// The camera RenderShadowMasks would set. AE 107764 takes a lighting offset off it while the scene's shadows are off, when the
+					// world has no masks.
 					const auto& eye = Snapshot::FrameCamera::Main().data.CameraPosAdjust;
 					adjust = { eye.x, eye.y, eye.z };
 					if (const auto& drawn = Snapshot::FrameCamera::View(); drawn.valid) {
@@ -267,8 +255,7 @@ namespace DCLF::Features::ShadowMask::Native
 				biasScale = a_settings.biasScale;
 				sunBiasScale = a_settings.sunBiasScale;
 				secondBiasScale = a_settings.secondBiasScale;
-				// The world's masks and a menu scene's are drawn into the adopted revision's target. The engine's own size runs ahead of it at
-				// a resize and does not know the render size.
+				// The adopted revision's target. The engine's own size runs ahead of it at a resize and does not know the render size.
 				const auto mask = ::RenderGraph::Frame::Vars::Adopted(::RenderGraph::Frame::Vars::EngineTargetShapes()).colours[kShadowMaskTarget];
 				if (!mask.width || !mask.height) {
 					a_why = "kSHADOW_MASK has no size";
@@ -282,7 +269,6 @@ namespace DCLF::Features::ShadowMask::Native
 					return false;
 				}
 				writeTable = reinterpret_cast<const std::uint32_t*>(REL::Offset(a_view == View::World ? Address::kWorldBlend : Address::kMenuBlend).address());
-				// AE 107156: focus shadows when the scene's shadows are on and a focus target is listed.
 				focusTargets = a_settings.focusTargets;
 				focusCount = a_settings.focusCount;
 				focusFade = a_settings.focusFade;
@@ -297,7 +283,6 @@ namespace DCLF::Features::ShadowMask::Native
 		{
 			auto* rows = a_c.psTechnique;
 			Row(rows, kVPOSOffset, a_frame.vposX, a_frame.vposY, 0.0f, 0.0f);
-			// FocusShadowFadeParam, one per focus target, for every technique.
 			for (std::uint32_t i = 0; i < a_frame.focusCount; ++i)
 				rows[kFocusFade][i] = a_frame.focusFade[i];
 			// AE 107759 takes the Poisson radius for filters 2 and 3, and on AE 1.7 for 4 as well.
@@ -348,7 +333,7 @@ namespace DCLF::Features::ShadowMask::Native
 		{
 			auto* rows = a_c.psGeometry;
 			const auto& descriptors = a_light.descriptors;
-			// AE 107764: a light that is neither a frustum nor a paraboloid light has a map per cascade, each a 4x3.
+			// AE 107764: a directional light has a 4x3 map per cascade.
 			const bool cascades = a_light.kind == LightKind::Directional;
 			if (cascades) {
 				const auto count = (std::min)(a_light.maps, 3u);
@@ -357,7 +342,6 @@ namespace DCLF::Features::ShadowMask::Native
 			} else if (!descriptors.empty()) {
 				Projection(descriptors[0].lightTransform.data(), a_frame.adjust, false, rows + kShadowMapProj, 4);
 			}
-			// FocusShadowMapProj (c4-c15): a light that draws focus shadows projects each focus target's map as a cascade's.
 			if (a_light.drawFocusShadows)
 				for (std::uint32_t i = 0; i < a_light.focus.size() && i < kFocusMaps; ++i)
 					Projection(a_light.focus[i].lightTransform.data(), a_frame.adjust, true, rows + kFocusShadowMapProj + i * 3, 3);
@@ -380,7 +364,6 @@ namespace DCLF::Features::ShadowMask::Native
 				rows[kShadowLightParam][0] = a_light.spotFalloff;
 		}
 
-		/** @brief One light's draw. */
 		PassResult BuildLight(const Frame& a_frame, const Light& a_light, Modes& a_modes, Run& a_run, Draw& a_draw, std::string& a_why)
 		{
 			const auto raw = TechniqueOf(a_frame.view, a_light, a_frame.focusTargets);
@@ -407,11 +390,8 @@ namespace DCLF::Features::ShadowMask::Native
 			if (!TechniqueRows(a_frame, technique, slice, c, a_why))
 				return PassResult::Failed;
 			GeometryRows(a_frame, a_light, technique, c);
-			// SetupTechnique turns the alpha test off.
 			c.alphaTestRef = 0.0f;
 
-			// The program, cached by what makes it: the descriptors, the engine's state objects and the target format. A frame
-			// uses a handful of keys, and the program cache never drops a built program.
 			const ProgramInputs inputs{ .blend = Pipeline::EngineBlendState(a_modes.blend, a_modes.alphaToCoverage, a_modes.write, a_modes.blendExtra),
 				.raster = Pipeline::EngineRasterState(a_modes.fill, a_modes.cull, a_modes.depthBias, a_modes.scissor),
 				.technique = technique,
@@ -446,7 +426,6 @@ namespace DCLF::Features::ShadowMask::Native
 			a_draw.key = cached->key;
 			a_draw.program = cached->program;
 
-			// The screen quad, drawn whole.
 			Family::Owners owners;
 			Family::Geometry geometry;
 			std::string detail;
@@ -496,8 +475,8 @@ namespace DCLF::Features::ShadowMask::Native
 					return PassResult::Failed;
 				}
 			}
-			// t1, t3 and t7: Interior Sun's window entry maps of the sun's three cascades, read by published id where the shadow epoch
-			// drew them this frame (Common/WindowShadow.hlsli, UTILITY_ORG). Otherwise they keep their null views, which read as none.
+			// t1, t3 and t7: Interior Sun's window entry maps of the three cascades, where the shadow epoch drew them this frame
+			// (Common/WindowShadow.hlsli, UTILITY_ORG). Their null views read as none.
 			if (a_light.kind == LightKind::Directional && Integrations::InteriorSun::WindowEntries::DrewThisFrame()) {
 				constexpr std::array<std::uint32_t, Integrations::InteriorSun::WindowEntries::kCascades> kEntrySlots{ 1, 3, 7 };
 				for (std::uint32_t e = 0; e < kEntrySlots.size(); ++e) {
@@ -508,9 +487,8 @@ namespace DCLF::Features::ShadowMask::Native
 					}
 				}
 			}
-			// t5: the main depth's stencil, which holds each focus target's index + 1 where its marks were drawn. It is read through the
-			// published main depth's stencil view (ShadowMaskDraws declares it), since t2 may hold another depth (Terrain Blending's).
-			// Without one the stencil reads 0 and no pixel takes the focus maps.
+			// t5: the main depth's stencil, which holds each focus target's index + 1 where its marks were drawn. It is read through the published
+			// main depth, since t2 may hold another depth (Terrain Blending's). Without it no pixel takes the focus maps.
 			if (focus) {
 				std::uint32_t stencil = 0;
 				std::string why;
@@ -519,8 +497,8 @@ namespace DCLF::Features::ShadowMask::Native
 				else
 					StencilRefusals().Report(why);
 			}
-			// s4 compares (filter 4) when the filter has bits; then SetupGeometry leaves s3 alone, and it holds the default sampler
-			// (address 0, anisotropic) that the engine's draw and the ORG build's filter-0 path read. Without bits s3 is set to POINT.
+			// s4 compares (filter 4) when the filter has bits. SetupGeometry then leaves s3 alone, which holds the default sampler (address 0,
+			// anisotropic) that the ORG build's filter-0 path reads. Without bits s3 is POINT.
 			const bool comparison = a_frame.filterBits != 0;
 			for (std::uint32_t s = 0; s < kSlots; ++s) {
 				std::uint32_t filter = 0;
@@ -584,7 +562,6 @@ namespace DCLF::Features::ShadowMask::Native
 				a_why = "a shadow light with no maps";
 				return false;
 			}
-			// A kept light whose maps RenderShadowMaps did not draw casts no shadow this frame; its channel stays lit.
 			if (a_view == View::World && !Shadows::Native::DrewMaps(light.light))
 				continue;
 			if (a_view == View::World && MaskUnread(light))

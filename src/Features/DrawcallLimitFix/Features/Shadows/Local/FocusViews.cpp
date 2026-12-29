@@ -1,5 +1,3 @@
-// FocusViews: the focus views' board, the Focus source's camera over it, and the engine's focus targets.
-
 #include "Features/DrawcallLimitFix/Features/Shadows/Local/FocusViews.h"
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -35,7 +33,6 @@ namespace DCLF::Features::Shadows::Local
 
 	void FocusCamera(Api::ShadowSourceCamera& a_camera)
 	{
-		// The render side reads the copy its light set carries.
 		const auto* boards = Native::AdoptedBoards();
 		const auto& board = boards && boards->focus ? *boards->focus : FocusBoard();
 		const std::uint32_t frame = boards && boards->focus ? board.sceneFrame : a_camera.sceneFrame;
@@ -64,7 +61,6 @@ namespace DCLF::Features::Shadows::Local
 			hosts.clear();
 			board.sceneFrame = frame;
 		}
-		// The targets the cameras were aimed at.
 		constexpr std::uint32_t kMaxFocus = FocusFrame::kMaxFocus;
 		const std::uint32_t targetCount = board.targetCount = std::min(EngineFocusTargetCount(), kMaxFocus);
 		for (std::uint32_t i = 0; i < kMaxFocus; ++i)
@@ -86,7 +82,6 @@ namespace DCLF::Features::Shadows::Local
 			auto& view = host->views[d];
 			ShadowCameras::CameraMatrices(*camera, view);
 			ShadowCameras::FrustumPlanes(const_cast<RE::NiCamera*>(camera)->GetRuntimeData2().viewFrustum, camera->world, view.frustum);
-			// No caster volume and no cull: the focus accumulation registers the target's subtree whole.
 			view.valid = true;
 		}
 	}

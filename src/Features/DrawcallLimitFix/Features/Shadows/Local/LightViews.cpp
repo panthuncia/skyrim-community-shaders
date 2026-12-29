@@ -1,6 +1,3 @@
-// LightViews: the kept local lights' views (LightsBoard), computed in the game half as the selection keeps each light (the Spot and
-// Point sources' lightKept), and the sources' camera over them.
-
 #include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
 
 #include "SceneRenderer/Extensions/ShadowViews.h"
@@ -23,7 +20,6 @@ namespace DCLF::Features::Shadows::Local
 
 	void LightCamera(Api::ShadowSourceCamera& a_camera)
 	{
-		// The render side reads the copy its light set carries.
 		if (const auto* boards = Native::AdoptedBoards(); boards && boards->lights)
 			a_camera.camera = boards->lights->CascadeOf(a_camera.light, a_camera.descriptor, boards->lights->sceneFrame);
 		else
@@ -36,7 +32,6 @@ namespace DCLF::Features::Shadows::Local
 		auto& lights = board.lights;
 		const std::uint32_t frame = Scene::FrameView::Get().SceneStep();
 		if (frame != board.sceneFrame) {
-			// A new frame: last frame's views go.
 			lights.clear();
 			board.sceneFrame = frame;
 		}
@@ -47,7 +42,7 @@ namespace DCLF::Features::Shadows::Local
 			light.sphere = { niLight->world.translate.x, niLight->world.translate.y, niLight->world.translate.z,
 				const_cast<RE::NiLight*>(niLight)->GetLightRuntimeData().radius.x };
 		light.views.resize(data.shadowmapDescriptors.size());
-		// A portal-strict light's casters (point or spot) pass its strict gates: its entry in the selection's atlas (encoded: the commits publish it).
+		// A portal-strict light's casters pass its strict gates, by its entry in the selection's atlas.
 		std::uint32_t portalContext = 0;
 		if (const auto* selection = LightSelection::Get().Current(frame); selection && !selection->portalContexts.empty())
 			if (const auto* entry = selection->LightOf(a_light); entry && entry->portalContext && entry->portalContextIndex != ~0u)
@@ -60,17 +55,17 @@ namespace DCLF::Features::Shadows::Local
 			auto& view = light.views[d];
 			ShadowCameras::CameraMatrices(*camera, view);
 			ShadowCameras::FrustumPlanes(const_cast<RE::NiCamera*>(camera)->GetRuntimeData2().viewFrustum, camera->world, view.frustum);
-			// The caster volume UpdateCamera left on the light's culling process (none: mask 0), and what its cull tests.
+			// The caster volume UpdateCamera left on the light's culling process, and what its cull tests.
 			const auto* process = static_cast<const RE::NiCullingProcess*>(descriptor.cullingProcess);
 			if (process && process->doCustomCullPlanes)
 				ShadowCameras::CullPlanes(process, *camera, view.caster);
-			// A point light's process (BSParabolicCullingProcess) culls without planes: they stay zero, and nothing is outside them.
+			// A point light's process (BSParabolicCullingProcess) culls without planes, and with none nothing is outside.
 			if (!const_cast<RE::BSShadowLight*>(a_light)->GetIsParabolicLight() || (process && process->doCustomCullPlanes))
 				ShadowCameras::CullPlanes(process, *camera, view.cull);
 			view.portalContext = portalContext;
 			view.valid = true;
 		}
-		// A point light's cull (AE 108602, from Accumulate's request): descriptor 0's camera and the light's radius for every view.
+		// A point light's cull (AE 108602) tests descriptor 0's camera and the light's radius for every view.
 		if (const_cast<RE::BSShadowLight*>(a_light)->GetIsParabolicLight() && !light.views.empty() && light.views[0].valid)
 			if (const auto* camera = data.shadowmapDescriptors[0].camera.get()) {
 				const auto& r = camera->world.rotate.entry;

@@ -16,18 +16,12 @@ namespace SceneRenderer::Api
 
 namespace DCLF::Features::Shadows::Sun
 {
-	/**
-	 * @brief The sun's views from the cameras Native::UpdateSunCamera just set up: each cascade's camera and the planes of each
-	 * full-frustum process. Written in the game half.
-	 */
+	/** @brief The sun's views from the cameras Native::UpdateSunCamera set up: each cascade's camera and the planes of each full-frustum process. */
 	struct SunFrame
 	{
 		static constexpr std::uint32_t kMaxCascades = 4;
 
-		/**
-		 * @brief The view camera the cascades were fitted to, and the fit's own values. The render side reads them to fit the
-		 * cascades again to the camera it draws with (Native::RefitSun).
-		 */
+		/** @brief The fit's inputs and results, with which the render side fits the cascades again to the camera it draws with (Native::RefitSun). */
 		struct Fit
 		{
 			struct Cascade
@@ -59,7 +53,6 @@ namespace DCLF::Features::Shadows::Sun
 		Fit fit;
 		bool valid = false;
 
-		/** @brief Cascade a_descriptor of this frame's views, or null. */
 		const ShadowCameras::Camera* CascadeOf(std::uint32_t a_descriptor, std::uint32_t a_sceneFrame) const
 		{
 			if (!valid || sceneFrame != a_sceneFrame || a_descriptor >= count || !cascades[a_descriptor].valid)
@@ -68,18 +61,13 @@ namespace DCLF::Features::Shadows::Sun
 		}
 	};
 
-	/** @brief The board. Game half. Its storage is reused in place. */
+	/** @brief Game half. The render side reads its light set's copy. */
 	SunFrame& SunBoard();
 
-	/**
-	 * @brief Records the sun's views from its cameras, after Native::UpdateSunCamera fitted them to a_view, and the fit's values
-	 * (SunFrame::Fit). Everything derived uses the engine's own arithmetic (ShadowCameras). Game half.
-	 */
+	/** @brief Records the sun's views and the fit's values, after Native::UpdateSunCamera fitted them to a_view. Game half. */
 	void RecordViews(const void* a_light, const RE::NiCamera& a_view);
 
-	/** @brief The Sun source's camera, from the board. */
 	void SunCamera(Api::ShadowSourceCamera& a_camera);
-	/** @brief This frame's sun cascades, in descriptor order. */
 	void SampleSunCascades(Api::SunCascadeSink& a_sink);
 	/** @brief The full-frustum planes of a_frame or the one before. */
 	bool SampleSunEntryPlanes(Api::SunEntryPlanesSink& a_sink, std::uint32_t a_frame);

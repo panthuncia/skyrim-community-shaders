@@ -1,10 +1,6 @@
-// The frame's shadow light selection and shadow maps (see NativeCasters.h). Ports of Main::CalculateAndDrawShadowCasterLights
-// (AE 107132, SE 100414 with its sun part SE 100418), CalculateActiveShadowCasterLights (AE 107137, SE 100419; its
-// loop is LightSelection's) and Main::RenderShadowMaps (AE 107133, SE 100415).
-// Of those functions' work only what DCLF or the game reads is here: DCLF draws every shadow view from its own tables, so no light's
-// casters are culled or registered, and the main camera's scene lists are neither built nor registered. The game-visible effects of the
-// main culls are Snapshot/SideEffects.h's. The selection and the shadow maps' bookkeeping run in the game half and hand the render side
-// the light set (LightSet.h); RenderShadowMaps reads only the set.
+// Ports of Main::CalculateAndDrawShadowCasterLights (AE 107132, SE 100414 with its sun part SE 100418), CalculateActiveShadowCasterLights
+// (AE 107137, SE 100419; its loop is LightSelection's) and Main::RenderShadowMaps (AE 107133, SE 100415), less the culls and
+// registrations DCLF replaces. The game-visible effects of the main culls are in Snapshot/SideEffects.h.
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 
@@ -49,19 +45,18 @@ namespace DCLF::Features::Shadows::Native
 
 		using ::RenderGraph::Engine::Native::Access::Global;
 
-		// The selection's globals.
 		std::uint32_t& LightCount() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowLightCount); }
 		std::uint32_t& MaskCounter() { return Global<std::uint32_t>(528092, 415037); }  // the next mask index
 		std::uint32_t& InsideMask() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowInsideMask); }
 		std::uint8_t& FocusFound() { return Global<std::uint8_t>(528096, 415041); }
 		std::uint32_t& KeptLights() { return Global<std::uint32_t>(528090, 415035); }  // gLastFrameEnabledShadowCasterLightCount
 		RE::BSShadowLight*& LastFocusHost() { return Global<RE::BSShadowLight*>(528315, 415267); }
-		std::uint8_t& LensFlaresOn() { return Global<std::uint8_t>(513349, 391128); }  // lens flares are on
+		std::uint8_t& LensFlaresOn() { return Global<std::uint8_t>(513349, 391128); }
 		RE::ShadowSceneNode* SceneNode() { return SceneRenderer::Engine::Global<RE::ShadowSceneNode*>(SceneRenderer::Engine::Address::kShadowSceneNode); }
 
 		constexpr std::uint32_t kMemoryContext = 0x1D;  // the TLS memory context the shadow lights' Render runs under
 
-		/** @brief The target of the rel32 CALL at the site: the engine's function, or whatever hook sits on that call. Fatal when no CALL is there. */
+		/** @brief The target of the rel32 CALL at the site: the engine's function or another plugin's hook. Fatal when no CALL is there. */
 		template <class F>
 		F CallTarget(std::uint64_t a_se, std::uint64_t a_ae, std::ptrdiff_t a_seOffset, std::ptrdiff_t a_aeOffset)
 		{
@@ -108,7 +103,7 @@ namespace DCLF::Features::Shadows::Native
 
 		bool HoldsCascades() { return cascadeHold && cascadeHold(); }
 
-		/** @brief The sun's part of the selection (107132's first branch) and of CalculateActive's start. */
+		/** @brief The sun's part of 107132 and of CalculateActive. */
 		void SelectSun(RE::ShadowSceneNode& a_node, RE::NiCamera& a_world, bool a_focusOn)
 		{
 			auto* sun = a_node.GetRuntimeData().sunShadowDirLight;
@@ -132,7 +127,6 @@ namespace DCLF::Features::Shadows::Native
 			++keptThisFrame;
 			data.maskIndex = MaskCounter()++;
 			InsideMask() |= 1u << (LightCount() & 31);
-			// CalculateActive's sun: the cascades' bookkeeping, the focus accumulators, the lens flare.
 			AccumulateBookkeeping(*sun, LightCount());
 			if (a_focusOn) {
 				PrepareFocusAccumulators(*sun);
@@ -143,8 +137,8 @@ namespace DCLF::Features::Shadows::Native
 		}
 
 		/**
-		 * @brief 107132's call right after the full-frustum cull (AE 106323, the culling globals the frame reads), through the call site, so
-		 * another plugin's hook on that call still runs.
+		 * @brief 107132's call after the full-frustum cull (AE 106323, which sets culling globals the frame reads), through the call site, so
+		 * another plugin's hook on it still runs.
 		 */
 		void AfterFullFrustum()
 		{
@@ -196,11 +190,9 @@ namespace DCLF::Features::Shadows::Native
 
 	void PlaceKeptLights(RE::ShadowSceneNode& a_node)
 	{
-		// CalculateActiveShadowCasterLights places each kept shadow light again every frame (ShadowSceneNode::UpdateLight, SE 99708,
-		// AE 106342, called at AE 107137+0x259): PlaceShadowLight walks the portal graph from the light and rewrites its rooms (+0xD8),
-		// portals (+0xF0) and shared nodes (+0x108), and the rooms' light lists. Light Limit Fix's room flags read those lists, so
-		// without this a light keeps the rooms its add found, which depend on load order (a light added while the graph had no rooms
-		// is not placed at all).
+		// ShadowSceneNode::UpdateLight (SE 99708, AE 106342, called at AE 107137+0x259) walks the portal graph from the light and rewrites its
+		// rooms (+0xD8), portals (+0xF0) and shared nodes (+0x108), and the rooms' light lists, which Light Limit Fix's room flags read. Without
+		// this a light keeps the rooms its add found, and one added while the graph had no rooms is in none.
 		const auto lights = std::exchange(keptLocals, {});
 		using UpdateLight = void (*)(RE::ShadowSceneNode*, RE::BSLight*);
 		static REL::Relocation<UpdateLight> updateLight{ REL::RelocationID(99708, 106342) };
@@ -208,7 +200,6 @@ namespace DCLF::Features::Shadows::Native
 		for (auto* light : lights)
 			if (light) {
 				updateLight(&a_node, light);
-				// The capture's portal history: the rooms the placement left, beside the selection's row.
 				if (history)
 					Features::Portals::History::NotePlaced(light, Features::Portals::History::EngineRooms(light));
 			}
@@ -227,7 +218,7 @@ namespace DCLF::Features::Shadows::Native
 		const bool focusOn = SceneRenderer::Engine::Global<std::uint8_t>(SceneRenderer::Engine::Address::kFocusShadows) != 0 && SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount) != 0;
 		FocusFound() = 0;
 		keptThisFrame = 0;
-		// The boards keep nothing of the last selection: without a sun or a focus host nobody writes them.
+		// Without a sun or a focus host nobody writes the boards, so nothing of the last selection may stay.
 		auto& sunBoard = Sun::SunBoard();
 		sunBoard.valid = sunBoard.fit.valid = false;
 		auto& focusBoard = Local::FocusBoard();
@@ -245,10 +236,10 @@ namespace DCLF::Features::Shadows::Native
 
 	namespace
 	{
-		/** @brief Where the local lights' casters are, for the events that change their maps. */
+		/** @brief Tells ShadowEvents where the local lights' casters are. */
 		void PostVolumes(const Local::LightFrame& a_lights)
 		{
-			// Larger than any distance in a world, and its square is still a float.
+			// Larger than any distance in a world, with a square that is still a float.
 			constexpr float kUnbounded = 1e18f;
 			std::vector<ShadowEvents::Volume> volumes;
 			if (a_lights.sceneFrame == Scene::FrameView::Get().SceneStep())
@@ -276,8 +267,8 @@ namespace DCLF::Features::Shadows::Native
 		set->mask = ReadMaskSettings();
 		set->sun = ReadSun(node ? node->GetRuntimeData().sunShadowDirLight : nullptr);
 		if (const auto* selection = node ? LightSelection::Get().Current(Scene::FrameView::Get().SceneStep()) : nullptr) {
-			// The light walk RenderShadowMaps and the masks make: each kept light once, from its first slot. The selection may keep more
-			// lights than shadowLightsAccum holds, so its own copy of the slots is walked.
+			// Each kept light once, from its first slot. The selection may keep more lights than shadowLightsAccum holds, so its own copy of the
+			// slots is walked.
 			const SceneRenderer::Engine::ScopedMemoryContext context(kMemoryContext);
 			std::vector<RE::BSShadowLight*> slots;
 			for (const auto* light : selection->slots)
@@ -290,7 +281,6 @@ namespace DCLF::Features::Shadows::Native
 				CS_ENGINE_READ_MARK(ShadowLights, CapturePoint);
 				const std::uint32_t before = index;
 				auto& captured = set->lights.emplace_back(Engine::PrepareLightMaps(*light, index));
-				// The selection queues a kept light with lens flare data for the gather (AE 107157).
 				if (lensFlares && light->lensFlareData)
 					captured.lensFlare = RenderGraph::Engine::ImageSpace::ReadLensFlare(*light->lensFlareData);
 				const auto kept = std::ranges::find(selection->locals, light, &LightSelection::Selected::light);
@@ -304,24 +294,22 @@ namespace DCLF::Features::Shadows::Native
 				if (index == before)
 					++index;
 			}
-			// The masks' loop gave each light's maps back after its draw, drawn or not. The render side draws from the set's values, so the
-			// slices go back here, before the next update's game logic can remove a light.
+			// The engine's masks give each light's maps back after its draw. The render side draws from the set, so they go back here, before the
+			// next update's game logic can remove a light.
 			for (const auto& captured : set->lights)
 				ReturnShadowmaps(*const_cast<RE::BSShadowLight*>(captured.light));
-			// The sun's descriptors as the bookkeeping left them, for the cascade record, also when the sun casts nothing this update.
+			// Also when the sun casts nothing this update.
 			if (const auto* sun = set->sun.light) {
 				const auto* kept = set->Find(sun);
 				set->sun.descriptors = kept ? kept->descriptors : ReadDescriptors(*sun);
 			}
 		}
-		// The main accumulator keeps the camera and flag the engine's RenderShadowMaps gave it. FrameGlobals reads the accumulator. Nothing
-		// registers passes into it.
+		// FrameGlobals reads the main accumulator, so it gets the camera and flag the engine's RenderShadowMaps gives it.
 		if (auto* main = SceneRenderer::Engine::Global<RE::BSShaderAccumulator*>(SceneRenderer::Engine::Address::kMainAccumulator); main && WorldCamera()) {
 			auto* mainBytes = reinterpret_cast<std::byte*>(main);
 			SceneRenderer::Engine::At<std::uint8_t>(mainBytes, 0x5C) = 1;
 			SceneRenderer::Engine::At<RE::NiCamera*>(mainBytes, 0x10) = WorldCamera();
 		}
-		// The selection's working storage stays in the game half; the render side reads copies.
 		set->boards.views = std::make_shared<const ShadowViews>(ShadowViews::Get());
 		set->boards.selection = LightSelection::Get().CopyFrame();
 		set->boards.sun = std::make_shared<const Sun::SunFrame>(Sun::SunBoard());

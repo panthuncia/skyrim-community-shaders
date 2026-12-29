@@ -1,6 +1,4 @@
-// The shadow mask family's render graph side. One client per view at the EngineDraws anchor draws a batch's latched draws into
-// kSHADOW_MASK in engine order with CS's Utility.hlsl. Each client is declared on the display size, so a new kSHADOW_MASK slot
-// registers it again with the next frame revision.
+// The masks' render graph side: one client per view at the EngineDraws anchor.
 
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
@@ -55,10 +53,7 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 		};
 		static_assert(sizeof(ShadowMaskBlock) == 20, "Utility.hlsl's ORG push block is 20 bytes");
 
-		/**
-		 * @brief The main depth's published id for a_view, whose stencil the focus masks read. The menu view draws after the upscale,
-		 * where the main depth is the display pair's.
-		 */
+		/** @brief The published id of the main depth, whose stencil the focus masks read. The menu view draws after the upscale, where it is the display pair's. */
 		std::string MainDepthIdOf(View a_view)
 		{
 			if (a_view == View::Menu)
@@ -70,18 +65,15 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 		struct Client : Family::ClientState<Run>
 		{
 			Shape shape;
-			std::string mainDepthId;  // MainDepthIdOf(shape.view)
+			std::string mainDepthId;
 			// Fixed at setup, so a new Publish needs no new client.
 			Family::PublishedInputs inputs;
-			// Whether a build declared the main depth's stencil view, which the focus masks read at t5. Set by a build, read by the render thread.
+			// Set by a build that declared the main depth's stencil view, read by the render thread.
 			std::atomic<bool> stencilDeclared{ false };
 			Family::RunDraws<Run> draws;
 		};
 
-		/**
-		* @brief What a registration is made for: kSHADOW_MASK's graph slot. A new texture of the same format is the slot's next
-		* version and keeps the key. Another format is a new slot.
-		*/
+		/** @brief kSHADOW_MASK's graph slot. A new texture of the same format keeps it, another format is a new slot. */
 		struct TargetKey
 		{
 			FrameAnchors::Texture target;
@@ -100,12 +92,10 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 			std::shared_ptr<const Client> client;
 		};
 
-		/** @brief Records a run's draws in engine order. */
 		class ShadowMaskPass final : public org::TypedRenderGraphPass<ShadowMaskPass, Frame, Bindings>
 		{
 		public:
-			// A late recording worker may record it: Record reads its run's committed draws (Find/Skips by Run()), latches by run,
-			// and fields the client fixed at setup, so it needs nothing of the frame that follows.
+			// Record reads only its run's committed draws and latches and what the client fixed at setup, nothing of the frame that follows.
 			static constexpr bool kRecordOnWorker = true;
 
 			ShadowMaskPass(std::shared_ptr<Client> a_client, FrameAnchors::Texture a_target) :
@@ -116,9 +106,9 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 				Bindings bindings{};
 				bindings.shared = SharedConstants::Declare(a_builder);
 				bindings.target = a_builder.RenderTarget(target).View();
-				// Every registered input is declared, read this frame or not, so a new Publish needs no new client.
+				// All of them, read this frame or not, so a new Publish needs no new client.
 				bindings.inputs = client->inputs.Declare(a_builder);
-				// The main depth's stencil plane too: the focus masks read it at t5, and on D3D12 it is a subresource of its own.
+				// The focus masks read the main depth's stencil at t5, and on D3D12 it is a subresource of its own.
 				if (const auto& id = client->mainDepthId; PublishedResources::IsRegistered(id)) {
 					const org::SrvView stencil{ .variant = static_cast<std::uint32_t>(org::SRVViewType::Texture2DStencil) };
 					(void)a_builder.ShaderResource(org::ResourceIdentifier(id), stencil);
@@ -127,7 +117,7 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 				return bindings;
 			}
 
-			// The pass reads its run at execution, so a kept recording stays current when the draws change.
+			// The run is read at execution, so a kept recording stays current when the draws change.
 			void Revision(std::vector<std::uint64_t>&) const {}
 
 			Frame Prepare(const Bindings& a_bindings, const org::PassPrepareContext& a_preparation) const
@@ -187,7 +177,6 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 				a_out.push_back({ .descriptor = a_descriptor, .stage = Family::DefineStage::Pixel });
 		}
 
-		/** @brief Render-thread state. */
 		struct DrawsState
 		{
 			Family::Client<Run, Client, kViews> clients{ "shadow mask" };
@@ -203,10 +192,7 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 			return state;
 		}
 
-		/**
-		 * @brief Every published id a view's draws can read, listed at setup. Terrain Blending binds its R32 blended depth at t2.
-		 * Exporting an id not listed here is refused and logged once. Add the id here.
-		 */
+		/** @brief Every published id a view's draws can read. Exporting one not listed here is refused and logged once. */
 		void ListInputs(View a_view, Family::PublishedInputs& a_inputs)
 		{
 			using Depth = RE::RENDER_TARGET_DEPTHSTENCIL;
@@ -226,7 +212,6 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 			a_inputs.Add(Family::RegisteredIdsAt(kSceneDepthRegister));
 		}
 
-		/** @brief Makes the client state for a_shape's view. */
 		std::shared_ptr<Client> MakeClient(const Shape& a_shape)
 		{
 			auto client = std::make_shared<Client>();
@@ -237,7 +222,7 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 			return client;
 		}
 
-		/** @brief The registration of a_client for a_target. False, logged, when kSHADOW_MASK was not imported. */
+		/** @brief False, logged, when kSHADOW_MASK was not imported. */
 		bool MakeDesc(const std::shared_ptr<Client>& a_client, const FrameAnchors::Texture& a_target, FrameAnchors::ClientDesc& a_desc)
 		{
 			if (!a_target) {
@@ -267,7 +252,7 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 					logger::info("[DCLF] shadow mask: the first {} run drawn by the graph", client->id);
 			};
 			a_desc.active = [client = a_client] { return client->pending; };
-			// A step of its stage only. A batch outside the stage's window is a tap error.
+			// A batch outside the stage's window is a tap error.
 			a_desc.segmentOnly = true;
 			const auto late = a_client->inputs.Unregistered();
 			logger::info("[DCLF] shadow mask: the {} client is made for {} (published inputs it may read: {}{})", a_client->id, a_target.Id(),
@@ -285,8 +270,7 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 		namespace RF = ::RenderGraph::Frame;
 		for (const auto view : { View::World, View::Menu }) {
 			const auto client = MakeClient({ .view = view });
-			// The engine makes kSHADOW_MASK with its other targets, which raises the display size. The key imports it when a
-			// revision starts, so a new slot registers the client again in that revision.
+			// The engine remakes kSHADOW_MASK with its other targets, which raises the display size, and the key then imports the new slot.
 			state.clients.Declare<TargetKey>(
 				static_cast<std::size_t>(view), client, RF::DependsOn(RF::Vars::DisplaySize()),
 				[](const RF::Inputs&) -> std::optional<TargetKey> { return TargetKey{ FrameAnchors::EngineTexture(FrameAnchors::Colour(kShadowMaskTarget)) }; },
@@ -313,7 +297,6 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 			a_why = "no build declared the main depth's stencil";
 			return false;
 		}
-		// The same declared check as a read of the depth itself, then the stencil view's index.
 		std::uint32_t depth = 0;
 		if (const auto result = client->inputs.Resolve(client->mainDepthId, depth); result != Family::InputResult::Graph) {
 			a_why = std::format("the main depth: {}", Family::ReasonOf(result));

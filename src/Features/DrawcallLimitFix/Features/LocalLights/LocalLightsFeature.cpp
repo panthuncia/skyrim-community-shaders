@@ -1,4 +1,3 @@
-// LocalLights feature registration: the light selection and the light volumes.
 
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightContextResources.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalLights.h"
@@ -17,7 +16,7 @@ namespace DCLF::Features::LocalLights
 	{
 		Api::ClassifyInputId lightLimitFix;
 
-		// Without Light Limit Fix the Lighting draws use the frame's point light table. This is fixed for the session.
+		// Without Light Limit Fix the Lighting draws use the frame's point light table. Fixed for the session.
 		bool PointLightsActive()
 		{
 			return !Extensions::ClassifyInputOn(lightLimitFix);
@@ -46,7 +45,6 @@ namespace DCLF::Features::LocalLights
 		void Install(Api::InstallContext& a_context)
 		{
 			RegisterLightContexts(a_context);
-			// Landscape properties take only the lights that affect land.
 			lightLimitFix = a_context.NeedClassifyInput("light limit fix");
 			a_context.RegisterLightVolumes({ .name = "local shadow lights",
 				.landscapeFlags = kLandscapeFlags,

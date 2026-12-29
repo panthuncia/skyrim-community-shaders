@@ -1,14 +1,13 @@
 // Port of BSShadowDirectionalLight::UpdateCamera (AE 108496, SE 101499) and its helpers:
-//   sun direction smoothing   AE 108497      SE 101500; SE keeps the bDisableShadowJumps branch in SE 101501, AE inlines it
+//   sun direction smoothing   AE 108497      SE 101500; the bDisableShadowJumps branch is SE 101501, inline in AE
 //   cull plane fit            AE 108499      SE 101502
 //   convex hull, split step   AE 76219, 76226  SE 74493, 74500
 //   NiCamera::WorldPtToScreen AE 70639       SE 69269
-//   NiFrustum ctor            AE 70830       SE 69453
 //   NiPlane from 3 points     AE 70804       SE 69427
 //   NiPlane from normal+point AE 70803       SE 69426
 //   NiPoint3::Normalize       AE 18829       SE 13836
-// Float operations follow AE's order, so that the results can match the engine's to the last bit there. SE groups a few sums differently (frustum corners); that is an
-// ulp-level difference only.
+// Float operations follow AE's order, so that the results match the engine's to the last bit there. SE groups the frustum corners' sums
+// differently, which moves them by an ulp.
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
 #include "Snapshot/EngineReads.h"
@@ -38,7 +37,7 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	using Descriptor = RE::BSShadowLight::ShadowmapDescriptor;
 	using SunData = RE::BSShadowDirectionalLight::RUNTIME_DATA;
 
-	// Raw offsets with no CommonLib member. SE and AE use the same ones.
+	// Raw offsets with no CommonLib member, the same on SE and AE.
 	constexpr std::size_t kNiAVObjectFlags = 0xF4;  // NiAVObject flags: bit 0 hides the light, and UpdateCamera then does nothing
 	constexpr std::size_t kUnitsPerTexel = 0xCC;    // ShadowmapDescriptor::unitsPerTexel: CommonLib says uint32, the engine stores a float
 	constexpr std::size_t kLightPending = 0xD0;     // BSLight::unk0D0, cleared at the end
@@ -57,10 +56,8 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	constexpr float kTwo = 2.0f;              // AE 186632, SE 228898
 	constexpr float kFloatMax = FLT_MAX;      // AE 187061, SE 229964
 	constexpr float kFloatLowest = -FLT_MAX;  // AE 187412, SE 230697
-	// The sign mask at AE 187065 (SE 229663) is written as unary minus, the abs mask at AE 187064 as std::fabs, and
-	// NiPoint3::ZERO (AE 410468, SE 523887) as zero.
 
-	/** @brief The engine globals UpdateCamera reads, resolved once. Ids are (SE, AE), or (SE, AE, AE 1.7) where 1.7 renumbered one. */
+	/** @brief The engine globals UpdateCamera reads. Ids are (SE, AE), or (SE, AE, AE 1.7) where 1.7 renumbered one. */
 	struct EngineData
 	{
 		const float* viewShadowDistance;         // runtime clamp of the view's far distance (AE 415263, SE 528314)
@@ -143,7 +140,6 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		return static_cast<float>(static_cast<std::uint32_t>(_mm_cvttss_si64(_mm_set_ss(a_value))));
 	}
 
-	/** @brief NiPoint3::Normalize (AE 18829). */
 	void Normalize(RE::NiPoint3& a_point)
 	{
 		const float length = std::sqrt((a_point.x * a_point.x + a_point.y * a_point.y) + a_point.z * a_point.z);
@@ -278,7 +274,7 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		return (static_cast<float>(a_point.x) * a_line.nx + static_cast<float>(a_point.y) * a_line.ny) - a_line.d;
 	}
 
-	/** @brief AE 76226: adds the candidate farthest from a_line between nodes a_from and a_to, then splits the rest. */
+	/** @brief AE 76226: adds the candidate farthest from a_line between two nodes, then splits the rest. */
 	void HullSplit(HullState& a_state, std::uint32_t a_from, std::uint32_t a_to, const HullLine& a_line, std::uint32_t a_count, const std::uint32_t* a_candidates)
 	{
 		const HullPoint* points = a_state.points;
@@ -516,10 +512,9 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	}
 
 	/**
-	 * @brief Pulls the slice's far corners back along its edges by a_pull, after the engine's cascade cull plane fit, which counts
-	 * the split overlap twice. The next cascade starts its slice from them, so its box and casters cover the blend
-	 * band before its split (the mask blends into it from the start distance, which is the end less twice the overlap). Without
-	 * it the band's receivers lie in front of the next cascade's near plane and read as lit.
+	 * @brief Pulls the slice's far corners back along its edges by a_pull, as the engine's cull plane fit does, which counts the split
+	 * overlap twice. The next cascade starts its slice from them, so it covers the blend band before its split. Without this the band's
+	 * receivers lie in front of its near plane and read as lit.
 	 */
 	void PullBackFarCorners(std::array<RE::NiPoint3, kHullPoints>& a_corners, float a_pull)
 	{
@@ -532,7 +527,7 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		}
 	}
 
-	/** @brief Projects origin + each corner through a camera's worldToCam and port; a failed projection keeps that slot's last value. */
+	/** @brief Projects origin + each corner. A failed projection keeps that slot's last value, as the engine's does. */
 	void ProjectCorners(const float (&a_worldToCam)[4][4], const RE::NiRect<float>& a_port, const RE::NiPoint3& a_origin,
 		const std::array<RE::NiPoint3, kHullPoints>& a_corners, std::array<RE::NiPoint3, kHullPoints>& a_screen, std::array<HullPoint, kHullPoints>& a_points)
 	{
@@ -543,7 +538,6 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		}
 	}
 
-	/** @brief Projects origin + each corner through a_camera; a failed projection keeps that slot's last value, as the engine's does. */
 	void ProjectCorners(const RE::NiCamera& a_camera, const RE::NiPoint3& a_origin, const std::array<RE::NiPoint3, kHullPoints>& a_corners,
 		std::array<RE::NiPoint3, kHullPoints>& a_screen, std::array<HullPoint, kHullPoints>& a_points)
 	{
@@ -596,15 +590,14 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	std::array<HeldCascade, kEngineCascades> heldCascades{};
 
 	/**
-	 * @brief Holds a cascade's extent and moves its box by whole texels of it, so a moving or turning camera neither changes the texel
-	 * size nor slides the map by part of a texel. The basis is already the sun's alone (sunUp), so it does not turn with the camera.
-	 * The held extent grows with headroom and shrinks only once it is well past what the slice needs.
+	 * @brief Holds a cascade's extent and moves its box by whole texels of it, so a moving or turning camera neither changes the texel size
+	 * nor slides the map by part of a texel. The basis is the sun's alone (sunUp), so it does not turn with the camera.
 	 */
 	void HoldBounds(HeldCascade& a_held, Bounds& a_bounds, const RE::NiMatrix3& a_w, const RE::NiPoint3& a_reference, float a_resolution)
 	{
 		constexpr float kExtentPadding = 1.1f;
 		constexpr float kExtentSlack = 1.25f;
-		// The held box has to contain the slice's, plus a texel for the snap.
+		// The slice's extent, plus a texel for the snap.
 		const float needX = (a_bounds.maxX - a_bounds.minX) * kHalf * (1.0f + kTwo / a_resolution);
 		const float needY = (a_bounds.maxY - a_bounds.minY) * kHalf * (1.0f + kTwo / a_resolution);
 		if (!(needX > 0.0f) || !(needY > 0.0f) || !std::isfinite(needX) || !std::isfinite(needY)) {
@@ -679,7 +672,6 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		return farthest;
 	}
 
-	/** @brief The extent of the projected points. */
 	Bounds BoundsOf(const std::array<RE::NiPoint3, kHullPoints>& a_screen)
 	{
 		Bounds bounds;
@@ -694,10 +686,7 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		return bounds;
 	}
 
-	/**
-	 * @brief The cascade's texel fit when bDirShadowMapFullViewPort is off: picks units per texel for the projected extent, snaps the
-	 * extent to them and shrinks the viewport to it.
-	 */
+	/** @brief With bDirShadowMapFullViewPort off: picks units per texel for the extent, snaps it to them and shrinks the viewport to it. */
 	void FitViewport(Descriptor& a_desc, Bounds& a_bounds, float a_resolution, float a_inverseResolution)
 	{
 		float& unitsPerTexel = SceneRenderer::Engine::At<float>(&a_desc, kUnitsPerTexel);
@@ -826,7 +815,6 @@ namespace DCLF::Features::Shadows::Native
 		FrustumCorners(corners.data(), dir, up, right, distance);
 		FrustumCorners(corners.data() + 4, dir, up, right, nearDistance);
 
-		// The full-frustum camera and the culling planes of its processes.
 		RE::NiUpdateData update{};
 		RE::NiCamera& full = *sun.fullFrustumCamera;
 		full.local.translate = { viewPos.x - sunDir.x * kBackOff, viewPos.y - sunDir.y * kBackOff, viewPos.z - sunDir.z * kBackOff };
@@ -912,7 +900,6 @@ namespace DCLF::Features::Shadows::Native
 				SetPort(cam, 0.0f, 1.0f, 1.0f, 0.0f);
 				cam.Update(update);
 
-				// The slice's projected extent, its hull and the culling process's planes.
 				ProjectCorners(cam, snapped, corners, screen, points);
 				Bounds bounds = BoundsOf(screen);
 				const std::uint32_t hullCount = ConvexHull(points, hull);
@@ -923,7 +910,6 @@ namespace DCLF::Features::Shadows::Native
 				const float depthFar = bounds.maxZ * kDepthScale + kDepthPad;
 				const float depthNear = bounds.minZ * kDepthScale - kDepthPad;
 
-				// The viewport: the whole map, or fitted to the extent.
 				Fields(desc.port).left = 0;
 				Fields(desc.port).right = static_cast<std::int32_t>(resolution);
 				Fields(desc.port).bottom = 0;
@@ -942,7 +928,6 @@ namespace DCLF::Features::Shadows::Native
 				SetPort(cam, 0.0f, portRight > 1.0f ? 1.0f : portRight, portTop <= 1.0f ? portTop : 1.0f, portBottom);
 				cam.Update(update);
 
-				// The accumulator: made on first use, then pointed at the main shadow scene node each call.
 				if (!desc.shaderAccumulator) {
 					desc.shaderAccumulator.reset(EngineCameras::NewAccumulator());
 					desc.shaderAccumulator->GetRuntimeData().renderMode = RE::BSShaderAccumulator::RENDER_MODE::kShadowMapClamped;
@@ -960,13 +945,13 @@ namespace DCLF::Features::Shadows::Native
 	}
 }
 
-// The render side's refit: the same corners, hulls and planes, from the fit's recorded values instead of the engine's cameras.
+// The render side's refit, from the fit's recorded values instead of the engine's cameras.
 namespace DCLF::Features::Shadows::Native::SunCameraImpl
 {
 	constexpr float kGrowSteps = 16.0f;  // a box that must grow grows in sixteenths of its size, so its texel size changes rarely
 	constexpr float kDepthSlack = 1.0f;  // depth reach past the box's near or far plane that is ignored (units)
 
-	/** @brief A camera's worldToCam for the same camera moved by a_delta: only the translation column changes. */
+	/** @brief The worldToCam of the camera moved by a_delta. */
 	void MovedWorldToCam(const float (&a_m)[4][4], const RE::NiPoint3& a_delta, float (&a_out)[4][4])
 	{
 		for (std::uint32_t r = 0; r < 4; ++r) {
@@ -985,7 +970,6 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		return out;
 	}
 
-	/** @brief The caster planes of the slice a_corners (offsets) placed at a_origin, projected with a_screen and a_points. */
 	DCLF::ShadowCameras::Planes CasterPlanes(const std::array<RE::NiPoint3, kHullPoints>& a_corners, const std::array<RE::NiPoint3, kHullPoints>& a_screen,
 		const std::array<HullPoint, kHullPoints>& a_points, const RE::NiPoint3& a_sun, const RE::NiPoint3& a_origin)
 	{
@@ -996,7 +980,6 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		return ToPlanes(planes);
 	}
 
-	/** @brief SetViewFrustum's near clamps, as a camera with a_ratio and a_minNear applies them. */
 	float ClampedNear(float a_near, float a_far, float a_ratio, float a_minNear)
 	{
 		float nearPlane = a_near;
@@ -1009,9 +992,8 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	}
 
 	/**
-	 * @brief One axis of a cascade box, [a_lo, a_hi] over a_texels texels, made to cover [a_need0, a_need1] to half a texel. A box that
-	 * covers it stays. One that does not moves by whole texels, so the texel grid stays where it was, and grows in sixteenths only when
-	 * the range is wider than it. Returns whether the box changed; a_shift is the move in the new box's texels.
+	 * @brief Makes one axis of a cascade box, [a_lo, a_hi] over a_texels texels, cover [a_need0, a_need1] to half a texel, by moving it by
+	 * whole texels and growing it in sixteenths only when the range is wider. Returns whether it changed; a_shift is in the new box's texels.
 	 */
 	bool CoverAxis(float& a_lo, float& a_hi, float a_need0, float a_need1, float a_texels, double& a_shift, double& a_growth)
 	{
@@ -1030,8 +1012,8 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 				grown += size / kGrowSteps;
 		}
 		const double step = grown / a_texels;
-		// The window of starts that cover the range to half a texel is at least a texel wide, since the box is at least as wide as the
-		// range. The start nearest the old one on its grid lies in it.
+		// The box is at least as wide as the range, so the window of starts that cover it to half a texel is at least a texel wide, and the
+		// start nearest the old one on its grid lies in it.
 		const double highest = a_need0 + 0.5 * step;
 		const double lowest = (a_need1 - 0.5 * step) - grown;
 		double start = lo;
@@ -1095,12 +1077,11 @@ namespace DCLF::Features::Shadows::Native
 		const RE::NiRect<float> unitPort(0.0f, 1.0f, 1.0f, 0.0f);
 		const std::uint32_t count = (std::min)({ a_fitted.count, 3u, static_cast<std::uint32_t>(fit.cascades.size()) });
 
-		// Corners 0-3 at the shadow distance, 4-7 at the near plane: the full frustum, and the first slice's near corners.
+		// Corners 0-3 at the shadow distance, 4-7 at the near plane, which are also the first slice's near corners.
 		std::array<RE::NiPoint3, kHullPoints> corners{};
 		FrustumCorners(corners.data(), axes.dir, axes.up, axes.right, axes.distance);
 		FrustumCorners(corners.data() + 4, axes.dir, axes.up, axes.right, axes.nearDistance);
 
-		// The full-frustum planes, through the full-frustum camera moved with the view.
 		if (count != 0) {
 			const auto& basis = fit.cascades[0].world.rotate.entry;
 			const RE::NiPoint3 sunDir{ basis[0][0], basis[1][0], basis[2][0] };
@@ -1128,8 +1109,8 @@ namespace DCLF::Features::Shadows::Native
 				corners[k] = corners[k + 4];
 			CascadeCorners(corners.data() + 4, axes.dir, axes.up, axes.right, fit.end[i]);
 
-			// The drawn slice placed at its own snapped reference point, as the engine places a slice, seen from the fitted cascade
-			// camera: the box keeps that camera, so it is compared in its coordinates.
+			// The drawn slice at its own snapped reference point, as the engine places a slice, in the coordinates of the fitted cascade camera,
+			// which the box keeps.
 			const RE::NiPoint3 snapped = SnapToTexels(w, viewPos, fc.unitsPerTexel);
 			const auto& eye = fc.world.translate;
 			float cascadeToCam[4][4];
@@ -1137,8 +1118,8 @@ namespace DCLF::Features::Shadows::Native
 			std::array<HullPoint, kHullPoints> points{};
 			ProjectCorners(cascadeToCam, unitPort, snapped, corners, screen, points);
 			Bounds bounds = BoundsOf(screen);
-			// The depth range also takes the slice at the drawn eye itself: the snapped point sits up to a unit per axis behind it,
-			// which the mask's receivers past the far plane would read as shadowed.
+			// The depth range also takes the slice at the drawn eye itself. The snapped point sits up to a unit per axis behind it, and the mask's
+			// receivers past the far plane would read as shadowed.
 			{
 				std::array<RE::NiPoint3, kHullPoints> atEye = screen;
 				std::array<HullPoint, kHullPoints> unused{};
@@ -1149,14 +1130,12 @@ namespace DCLF::Features::Shadows::Native
 				}
 			}
 
-			// The casters of the drawn slice.
 			cascade.caster = CasterPlanes(corners, screen, points, axis, snapped);
 			cascade.cull = cascade.caster;
-			// The next slice starts where the fit started it: the next start is this end less twice the overlap.
+			// The next start is this end less twice the overlap.
 			if (i + 1 < count)
 				PullBackFarCorners(corners, fit.end[i] - fit.start[i + 1]);
 
-			// The box: kept when it covers the drawn slice, else moved by whole texels and grown only as needed.
 			RE::NiFrustum frustum = fc.frustum;
 			double shift = 0.0, growth = 1.0;
 			const float texelsX = static_cast<float>(fc.port[1] - fc.port[0]);
@@ -1172,7 +1151,7 @@ namespace DCLF::Features::Shadows::Native
 			}
 			if (!changed)
 				continue;
-			// The maps' bookkeeping made the light transform from the fitted box. Made again from it, it must match, or the box stays.
+			// The light transform made again from the fitted box must match the maps' bookkeeping's, or the box stays.
 			if (i >= a_transformCount ||
 				!SameTransform(DCLF::ShadowCameras::LightTransform(fc.world, fc.frustum, fc.port, false, fit.resolution, fit.resolution), a_fittedTransforms[i])) {
 				result.mismatched |= 1u << i;

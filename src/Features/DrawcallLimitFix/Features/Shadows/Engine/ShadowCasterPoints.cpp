@@ -1,6 +1,3 @@
-// The hook on the engine's shadow-light selection call, in the driver's game half: CS selects the casters in its place, then DCLF lists
-// the frame's shadow views.
-
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/Engine.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/ShadowEngineAddresses.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
@@ -24,11 +21,10 @@ namespace DCLF::Features::Shadows::Engine
 			static void thunk(RE::NiCamera*)
 			{
 				NativeHooks::Fired<CalculateAndDrawShadowCasterLights>();
-				// The selection is game-side work (the driver's game half), so what it reads of the engine is a capture.
+				// What the selection reads of the engine is a capture.
 				const Snapshot::EngineReads::CaptureScope capture;
 				Native::SelectCasters();
 				FrameDriver::Get().ShadowCastersSelected();
-				// The shadow maps' bookkeeping and the light set the render side draws from, once DCLF listed the views.
 				Native::CaptureSet();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;

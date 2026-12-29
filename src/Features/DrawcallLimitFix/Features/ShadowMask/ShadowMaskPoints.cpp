@@ -1,6 +1,3 @@
-// The world's and the menu scenes' shadow masks: their clear, and the draws computed from the shadow lights (ShadowMaskNative.cpp) run at
-// the anchor. Render thread.
-
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "Snapshot/EngineReads.h"
@@ -40,7 +37,6 @@ namespace DCLF::Features::ShadowMask
 		/** @brief Main::RenderPlayerView's call of Main::RenderShadowMasks (SE 100422, AE 107140). */
 		struct RenderShadowMasks
 		{
-			// CS's frame does Main::RenderShadowMasks' work itself; the engine's function is not entered.
 			static void thunk(bool)
 			{
 				NativeHooks::Fired<RenderShadowMasks>();
@@ -56,15 +52,12 @@ namespace DCLF::Features::ShadowMask
 	{
 		DCLF_ZONE("CS.DCLF.ShadowMask.Native");
 		Family::BeginBatch();
-		// SetCurrentRenderTarget(0, kSHADOW_MASK, SRTM_CLEAR) with the clear colour RenderShadowMasks set: the clear lands before the
-		// anchor's run.
 		if (!::RenderGraph::Engine::Skeleton::ClearColour(RE::RENDER_TARGET::kSHADOW_MASK, a_clear))
 			::RenderGraph::Fatal("shadow masks", "kSHADOW_MASK's clear at the world's masks was not taken");
 		if (!ShadowMaskDraws::CanTake(View::World))
 			return;
 		auto run = std::make_shared<Run>();
 		run->view = View::World;
-		// The light set the render half adopted. Its lights gave their maps back on the game side once it was made.
 		static const Shadows::Native::LightSet kNoSet;
 		const auto* set = Shadows::Native::RenderSet();
 		const auto& lights = set ? *set : kNoSet;
@@ -81,7 +74,6 @@ namespace DCLF::Features::ShadowMask
 	{
 		DCLF_ZONE("CS.DCLF.ShadowMask.Native");
 		Family::BeginBatch();
-		// SetCurrentRenderTarget(0, kSHADOW_MASK, SRTM_CLEAR): each light then writes its own channel, the only one its passes read.
 		constexpr float kClear[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
 		if (!::RenderGraph::Engine::Skeleton::ClearColour(RE::RENDER_TARGET::kSHADOW_MASK, kClear))
 			::RenderGraph::Fatal("shadow masks", "kSHADOW_MASK's clear at a native menu scene render was not taken");
@@ -89,7 +81,6 @@ namespace DCLF::Features::ShadowMask
 			return;
 		auto run = std::make_shared<Run>();
 		run->view = View::Menu;
-		// A menu scene renders where its lights are kept: they are read here.
 		const auto* node = Native::MenuSceneNode();
 		const auto lights = Shadows::Native::ReadLights(node);
 		std::string why = node ? "" : "no shadow scene node";

@@ -1,6 +1,3 @@
-// Shadow mask: the shadow masks drawn by the render graph.
-// The points are in ShadowMaskPoints.cpp, the draws are computed in ShadowMaskNative.cpp, the graph side is ShadowMaskDraws.cpp.
-
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 

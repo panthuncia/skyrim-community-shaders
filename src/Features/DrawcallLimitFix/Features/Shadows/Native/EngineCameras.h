@@ -1,7 +1,5 @@
 #pragma once
 
-// The engine's camera and accumulator functions the sun's and the local lights' cameras share.
-
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 
@@ -13,7 +11,7 @@ namespace DCLF::Features::Shadows::Native::EngineCameras
 	/** @brief The allocation context the engine sets around the shadow lights' accumulators and the cascades' cameras. */
 	inline constexpr std::uint32_t kMemoryContext = 0x1D;
 
-	/** @brief A NiCamera in the engine's heap, under the caller's allocation context. Null when the allocation fails. */
+	/** @brief A NiCamera in the engine's heap, under the caller's allocation context, or null. */
 	inline RE::NiCamera* NewCamera()
 	{
 		constexpr std::size_t kSize = 0x188;
@@ -23,7 +21,7 @@ namespace DCLF::Features::Shadows::Native::EngineCameras
 		return memory ? construct(memory) : nullptr;
 	}
 
-	/** @brief A BSShaderAccumulator in the engine's heap, with the argument the shadow lights pass. Null when the allocation fails. */
+	/** @brief A BSShaderAccumulator in the engine's heap, with the argument the shadow lights pass, or null. */
 	inline RE::BSShaderAccumulator* NewAccumulator()
 	{
 		constexpr std::size_t kSize = 0x180;
@@ -35,7 +33,7 @@ namespace DCLF::Features::Shadows::Native::EngineCameras
 		return memory ? construct(memory, kArgument) : nullptr;
 	}
 
-	/** @brief Port of NiCamera::SetViewFrustum (AE 70626, SE 69260). The near plane is kept within the camera's limits. */
+	/** @brief NiCamera::SetViewFrustum (AE 70626, SE 69260). The near plane is kept within the camera's limits. */
 	inline void SetViewFrustum(RE::NiCamera& a_camera, const RE::NiFrustum& a_frustum)
 	{
 		auto& data = a_camera.GetRuntimeData2();

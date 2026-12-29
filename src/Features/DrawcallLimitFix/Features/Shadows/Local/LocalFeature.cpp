@@ -1,5 +1,3 @@
-// Shadows/Local: the Spot, Point and Focus sources and the kept lights' views.
-
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Local/FocusViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
@@ -11,10 +9,9 @@ namespace DCLF::Features::Shadows::Local
 {
 	namespace
 	{
-		/** @brief Computes a kept spot or point light's views. */
 		void LightKept(const Api::ShadowLightKept& a_light) { RecordLightViews(a_light.light); }
 
-		/** @brief Stamps the main portal walk, which Main::Update ran before this step was taken, with the step: the light contexts carry it too. */
+		/** @brief Main::Update ran the main portal walk before this step was taken. The light contexts carry the step too. */
 		void PointFrameStart(std::uint32_t a_frame) { PortalViews::Get().StampMainStep(a_frame); }
 
 		void Install(Api::InstallContext& a_context)
