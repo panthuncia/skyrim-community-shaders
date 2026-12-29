@@ -207,7 +207,7 @@ namespace SceneRenderer::Scene
 		/**
 		 * @brief The render owner, inside a Begin's adoption point, when a frame revision left the scene on old versions. Withdraws every claim
 		 * until the next covered frame installs them whole. The render side's go at once, the game half's at its next frame start
-		 * (HandOverAtFrameStart), or here when this is the game half or no frame is adopted.
+		 * (HandOverAtFrameStart), or here on the main thread when this is the game half or no frame is adopted.
 		 */
 		void StopDrawing();
 		/** @brief Game half, from FrameDriver::LeaveWorld. */

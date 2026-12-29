@@ -223,7 +223,7 @@ namespace SceneRenderer
 		source.drop = [](const std::shared_ptr<const void>& a_scene, Revision::FragmentDrop a_why, std::string_view a_text, std::span<const std::uint32_t> a_epochs) {
 			IndirectDraws::Get().DropScene(a_scene, a_why, a_text, a_epochs);
 		};
-		// Whether a frame ran a DCLF epoch since the last Begin. A menu without a scene pass or a load screen posts no scene, so a revision
+		// Whether a frame ran a DCLF epoch since the last Begin, which holds as every Begin asks. A menu without a scene pass or a load screen posts no scene, so a revision
 		// with DCLF's epochs then adopts without one, and DCLF stops (left).
 		source.drawing = [] {
 			const std::uint64_t runs = IndirectDraws::Get().SceneRecordedFrames();

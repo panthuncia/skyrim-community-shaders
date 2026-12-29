@@ -250,11 +250,12 @@ namespace SceneRenderer::Scene
 	void FrameView::StopDrawing()
 	{
 		// The render side stops now, and the game half withdraws the claims at its next frame start. Asked even while this side does not draw, since
-		// a ticket made meanwhile may install the claims again. Off the render side the stop applies here.
+		// a ticket made meanwhile may install the claims again. On the main thread off the render side the stop applies here. A loading screen's
+		// thread that has no adopted frame leaves it to the game half, which owns that state.
 		const bool renderSide = RenderSide();
 		renderClaims.Publish(nullptr);
 		stopsAsked.fetch_add(1, std::memory_order_acq_rel);
-		if (!renderSide)
+		if (!renderSide && FrameAnchors::IsMainThread())
 			ApplyAskedStops();
 	}
 

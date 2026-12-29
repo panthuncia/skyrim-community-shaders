@@ -114,6 +114,8 @@ namespace RenderGraph::Frame::Revision
 		bool skipped = !coordinator.source;
 		if (coordinator.source) {
 			auto& state = *coordinator.source;
+			// Also at a Begin the source skips, so a load that follows a world frame does not leave a revision waiting for a fragment.
+			state.drawing = !state.source.drawing || state.source.drawing();
 			const auto take = state.source.take ? state.source.take(taken) : FragmentTake::Newest;
 			skipped = take == FragmentTake::Skip;
 			if (!skipped) {
@@ -122,7 +124,6 @@ namespace RenderGraph::Frame::Revision
 						taken = std::move(*posted);
 				}
 				taken = TakePosted(coordinator, std::move(taken));
-				state.drawing = !state.source.drawing || state.source.drawing();  // a revision with its epochs waits for a fragment only while they run
 			}
 		}
 		if (coordinator.preparing && coordinator.preparing->done.load(std::memory_order_acquire))

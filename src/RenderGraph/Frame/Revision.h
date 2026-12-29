@@ -164,10 +164,11 @@ namespace RenderGraph::Frame::Revision
 		// Any thread: whether a fragment stamped a_stamp is still the source's to draw. One that is not goes to stale instead of being adopted.
 		std::function<bool(std::uint64_t a_stamp)> current;
 		std::function<void(Fragment&& a_fragment)> stale;
-		// Whether the source draws and its epochs ran in the last frame. Only then does a revision wait for its fragment. Empty: always.
+		// Asked once at every Begin, also one that take skips: whether the source draws and its epochs ran since the Begin before. Only then
+		// does a revision wait for its fragment. Empty: always.
 		std::function<bool()> drawing;
 		// Inside the adoption point: revision a_revision was adopted without the source's fragment, since it was not drawing. Its adopted
-		// fragment binds the old versions now, so it stops drawing until the next one.
+		// fragment binds the old versions now, so it stops drawing until the next one. A loading screen's thread may run it.
 		std::function<void(std::uint64_t a_revision)> left;
 		// At each Begin, after the adoption point's revision work.
 		std::function<void()> afterAdoption;
