@@ -26,7 +26,9 @@ uint PixelDescriptor()
 	uint descriptor = Permutation::PixelShaderDescriptor;
 	if (DCLFSunMiss)
 		descriptor &= ~Permutation::LightingFlags::ShadowDir;
-	if (!(descriptor & Permutation::LightingFlags::ShadowDir) && DCLFLocalShadowMask == 0)
+	if (descriptor & Permutation::LightingFlags::ShadowDir)
+		descriptor |= Permutation::LightingFlags::DefShadow;
+	else if (DCLFLocalShadowMask == 0)
 		descriptor &= ~Permutation::LightingFlags::DefShadow;
 	return descriptor;
 #else

@@ -130,6 +130,13 @@ namespace SceneRenderer
 	 * which makes the technique bind the shadow mask. BuildDrawsCS decides per frame. a_property is a layer's property, or null.
 	 */
 	std::uint32_t StaticShadowBits(const SceneCapture::LeafView& a_leaf, bool a_settled, const SceneCapture::PropertyRecord* a_property = nullptr);
+	inline constexpr std::uint32_t kShadowDirBit = 0x2000u;
+	/**
+	 * @brief The sun's bit for every Lighting pass of a sunlit interior, else 0. The engine's light selection leaves the sun's shadow out
+	 * there, whatever the pass, and a pass without the bit takes the sun through walls. DefShadow stays StaticShadowBits', since it also
+	 * lets a pass have local shadow lights.
+	 */
+	std::uint32_t SunlitInteriorBits();
 	/** @brief The accumulation hint of a multi-index shape's layer passes (AE 106570, read by AE 107637). */
 	inline constexpr std::uint32_t kLayerHint = 12;
 	/** @brief A BSMultiIndexTriShape's additional property, as AE 106570 takes it. Null otherwise or without a second index list. */

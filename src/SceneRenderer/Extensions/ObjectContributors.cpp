@@ -86,6 +86,7 @@ namespace SceneRenderer::Extensions
 		std::vector<std::pair<std::uint32_t, CasterClipTexture>> frameCasterClipTextures;  // render thread, by slot
 		std::vector<std::string_view> sunCasterClipIds;                                    // written at install
 		CasterCulling (*casterCullingRule)() = nullptr;                                    // written at install
+		bool (*sunlitInteriorRule)() = nullptr;                                            // written at install
 	}
 
 	void ExcludeSunCasters(std::uint32_t a_bits) { frameSunCasterExclusions |= a_bits & SunCasterExclusionBits(); }
@@ -100,6 +101,8 @@ namespace SceneRenderer::Extensions
 	void SetCasterCullingRule(CasterCulling (*a_rule)()) { casterCullingRule = a_rule; }
 	bool HasCasterCullingRule() { return casterCullingRule != nullptr; }
 	CasterCulling FrameCasterCulling() { return casterCullingRule ? casterCullingRule() : CasterCulling{}; }
+	void SetSunlitInteriorRule(bool (*a_rule)()) { sunlitInteriorRule = a_rule; }
+	bool SunlitInterior() { return sunlitInteriorRule && sunlitInteriorRule(); }
 	void SetSunWindowMapsPending(bool a_pending) { sunWindowMapsPending = a_pending; }
 	bool SunWindowMapsPending() { return sunWindowMapsPending; }
 	void SetSunCasterClipTexture(std::uint32_t a_slot, CasterClipTexture a_texture) { frameCasterClipTextures.emplace_back(a_slot, a_texture); }

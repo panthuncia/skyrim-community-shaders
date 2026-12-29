@@ -80,13 +80,16 @@ namespace SceneRenderer
 				hint = 11;  // TreeAnim
 			else if (!(sun & 0x2000u))
 				hint = 15;  // opaque with no sun shadow work
+			// The hint is the engine's, which does not know the sun lights the interior.
+			const std::uint32_t sunlit = SunlitInteriorBits();
 			a_out = {};
 			a_out.subPass = SubPassOf(a_leaf.AlphaTesting(), flags);
-			a_out.technique = DrawnPassDescriptor((a_derivedPass & ~kShadowBits) | sun, a_out.subPass);
+			a_out.technique = DrawnPassDescriptor((a_derivedPass & ~kShadowBits) | sun | sunlit, a_out.subPass);
 			a_out.passEnum = a_out.technique + 0x4800002Du;
 			a_out.hint = hint;
 			a_out.fading = fading;
-			a_out.sunTest = (sun & 0x2000u) != 0;
+			// In a sunlit interior the shadow mask is dark beyond the cascades, so a pass that meets none of them keeps the bit.
+			a_out.sunTest = !sunlit && (sun & kShadowDirBit) != 0;
 			return true;
 		}
 
@@ -151,7 +154,7 @@ namespace SceneRenderer
 	{
 		std::uint32_t witness = Util::Fnv1a32::kOffset;
 		const auto mix = [&](std::uint32_t a_value) { witness = (witness ^ a_value) * Util::Fnv1a32::kPrime; };
-		mix(a_g.noSunShadowDir | (a_g.accumulator && a_g.accumulatorDeferredShadow ? 2u : 0u) | (a_g.screenDoorFades ? 4u : 0u));
+		mix(a_g.noSunShadowDir | (a_g.accumulator && a_g.accumulatorDeferredShadow ? 2u : 0u) | (a_g.screenDoorFades ? 4u : 0u) | (a_g.sunlitInterior ? 8u : 0u));
 		// The root test's globals, such as the fade distances.
 		Extensions::RootStatesGlobalsKey(a_g, witness);
 		return witness;

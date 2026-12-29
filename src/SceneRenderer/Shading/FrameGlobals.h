@@ -74,6 +74,8 @@ namespace SceneRenderer
 		// StaticShadowBits: the main accumulator's deferred-shadow byte at +0x178, and whether it exists.
 		bool accumulator = false;
 		std::uint8_t accumulatorDeferredShadow = 0, noSunShadowDir = 0, screenDoorFades = 0;
+		// The engine gives no pass ShadowDir in an interior, but the sun lights this one (Extensions::SunlitInterior).
+		bool sunlitInterior = false;
 		// The fade update's constants.
 		std::uint8_t fadesOn = 0, fadeLodUpdates = 0;
 		float fadeSpecialA = 0.0f, fadeSpecialB = 0.0f;  // AE 414551, the metric override, and AE 186426
