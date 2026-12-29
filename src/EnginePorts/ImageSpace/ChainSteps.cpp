@@ -54,26 +54,20 @@ namespace RenderGraph::Engine::ImageSpace
 	namespace
 	{
 		constexpr std::array<PostPart, 3> kChainParts{ PostPart::Composites, PostPart::Hdr, PostPart::Final };
-	}
 
-	/**
-	* @brief TAA and the depth of field cannot write the image they read. Direct, they draw into the LDR scratch and a copy puts it back. Routed, the
+		/**
+		* @brief TAA and the depth of field cannot write the image they read. Direct, they draw into the LDR scratch and a copy puts it back. Routed, the
 	* tonemap draws into the scratch, and the first of them reads that into the final target. A build holds one routing of the tonemap and TAA. The
 	* direct depth of field is in both, since only a frame's first composite can be routed.
 	*/
-	namespace ChainRoute
-	{
-		namespace
+		namespace ChainRoute
 		{
 			constexpr std::uint8_t kAny = 0;
 			constexpr std::uint8_t kDirect = 1;
 			constexpr std::uint8_t kRouted = 2;
 			constexpr std::uint8_t kDofRouted = 3;  // only in a routed build without TAA
 		}
-	}
 
-	namespace
-	{
 		std::string ChainGroupName(std::uint8_t a_group)
 		{
 			using namespace ChainGroup;
@@ -83,32 +77,23 @@ namespace RenderGraph::Engine::ImageSpace
 				return fmt::format("slot {} after the tonemap", a_group - kLdrSlot + 3);
 			if (a_group >= kBloom && a_group < kTonemap)
 				return fmt::format("bloom radius index {}", a_group - kBloom);
-			switch (a_group) {
-			case kComposite:
-				return "the VL composite";
-			case kHdrCopy:
-				return "the HDR copy";
-			case kHdr:
-				return "the HDR effect";
-			case kHdrLum:
-				return "the last luminance level";
-			case kHdrAdapt:
-				return "the light adaptation";
-			case kTonemap:
-				return "the tonemap";
-			case kTonemapFade:
-				return "the tonemap's fade form";
-			case kTaa:
-				return "TAA";
-			case kScreenshot:
-				return "the screenshot copy";
-			case kCapture:
-				return "the frozen background's copy";
-			case kLensFlare:
-				return "the lens flares";
-			default:
-				return fmt::format("group {}", a_group);
-			}
+			constexpr std::array<std::pair<std::uint8_t, const char*>, 11> kNames{ {
+				{ kComposite, "the VL composite" },
+				{ kHdrCopy, "the HDR copy" },
+				{ kHdr, "the HDR effect" },
+				{ kHdrLum, "the last luminance level" },
+				{ kHdrAdapt, "the light adaptation" },
+				{ kTonemap, "the tonemap" },
+				{ kTonemapFade, "the tonemap's fade form" },
+				{ kTaa, "TAA" },
+				{ kScreenshot, "the screenshot copy" },
+				{ kCapture, "the frozen background's copy" },
+				{ kLensFlare, "the lens flares" },
+			} };
+			for (const auto& [group, name] : kNames)
+				if (group == a_group)
+					return name;
+			return fmt::format("group {}", a_group);
 		}
 
 		struct Temporal
@@ -155,35 +140,32 @@ namespace RenderGraph::Engine::ImageSpace
 		*/
 		std::array<bool, ChainGroup::kCount> ChainGroupsOn(const Frame::PostFields& a_post)
 		{
-			const auto& post = a_post;
 			std::array<bool, ChainGroup::kCount> on{};
 			on[ChainGroup::kComposite] = true;
 			// On for the lights the frame sees, which Begin cannot know.
 			on[ChainGroup::kLensFlare] = true;
 			for (std::uint32_t slot = 0; slot < Slot::kCount; ++slot) {
-				if (!(post.slots >> slot & 1u))
-					continue;
-				const bool ldr = post.ldr && Slot::AfterTonemap(slot);
-				on[SlotGroup(slot, ldr)] = true;
+				if (a_post.slots >> slot & 1u)
+					on[SlotGroup(slot, a_post.ldr && Slot::AfterTonemap(slot))] = true;
 			}
-			on[ChainGroup::kHdrCopy] |= !post.hdr;
-			on[ChainGroup::kHdr] |= post.hdr;
-			on[ChainGroup::kBloom + (std::min)(post.bloom, std::uint8_t{ 6 })] |= post.hdr;
-			on[ChainGroup::kTaa] |= post.taa;
+			on[ChainGroup::kHdrCopy] |= !a_post.hdr;
+			on[ChainGroup::kHdr] |= a_post.hdr;
+			on[ChainGroup::kBloom + (std::min)(a_post.bloom, std::uint8_t{ 6 })] |= a_post.hdr;
+			on[ChainGroup::kTaa] |= a_post.taa;
 			// A save can ask for it after Begin.
 			on[ChainGroup::kScreenshot] = true;
 			// The capture frame is only known at its own Begin, too late for a build.
 			on[ChainGroup::kCapture] = true;
 			// A background-freezing menu starts its radial blur in the capture frame itself.
-			on[SlotGroup(Slot::kRadialBlur, post.ldr)] = true;
+			on[SlotGroup(Slot::kRadialBlur, a_post.ldr)] = true;
 			// Refraction turns on when a refracting object is drawn.
 			on[SlotGroup(Slot::kRefraction, false)] = true;
 			// The tonemap form and the last luminance form are picked late, so both stay on. So does the game's tonemap while Effects11 owns it: a
 			// frame that Effects11's chain lags draws it (Effects11::RenderTonemap).
-			on[ChainGroup::kHdrLum] |= post.hdr;
-			on[ChainGroup::kHdrAdapt] |= post.hdr;
-			on[ChainGroup::kTonemap] |= post.hdr;
-			on[ChainGroup::kTonemapFade] |= post.hdr;
+			on[ChainGroup::kHdrLum] |= a_post.hdr;
+			on[ChainGroup::kHdrAdapt] |= a_post.hdr;
+			on[ChainGroup::kTonemap] |= a_post.hdr;
+			on[ChainGroup::kTonemapFade] |= a_post.hdr;
 			return on;
 		}
 
@@ -197,14 +179,13 @@ namespace RenderGraph::Engine::ImageSpace
 			const bool wanted = (a_post.taa || ldrDof) && a_post.hdr && !a_post.effects11;
 			if (a_key)
 				return wanted;
-			const auto& part = a_part;
 			std::optional<bool> routed, direct;
-			for (std::uint32_t entry = 0; entry < part.count && (!routed || !direct); ++entry) {
-				if (part.route[entry] != ChainRoute::kDirect && part.route[entry] != ChainRoute::kRouted)
+			for (std::uint32_t entry = 0; entry < a_part.count && (!routed || !direct); ++entry) {
+				if (a_part.route[entry] != ChainRoute::kDirect && a_part.route[entry] != ChainRoute::kRouted)
 					continue;
-				auto& known = part.route[entry] == ChainRoute::kRouted ? routed : direct;
+				auto& known = a_part.route[entry] == ChainRoute::kRouted ? routed : direct;
 				if (!known)
-					known = FrameAnchors::DescribedBuildHasRow(part.rowBase + entry);
+					known = FrameAnchors::DescribedBuildHasRow(a_part.rowBase + entry);
 			}
 			if (!routed || !direct)
 				return wanted;
@@ -223,19 +204,18 @@ namespace RenderGraph::Engine::ImageSpace
 				on[SlotGroup(Slot::kWorldMap, false)] = true;
 				on[SlotGroup(Slot::kFullScreenBlur, frame.post.ldr)] = true;
 			}
-			const auto& part = a_part;
-			const bool routed = ChainRouted(part, frame.post, key);
-			for (std::uint32_t entry = 0; entry < part.count; ++entry) {
-				const auto group = part.group[entry];
+			const bool routed = ChainRouted(a_part, frame.post, key);
+			for (std::uint32_t entry = 0; entry < a_part.count; ++entry) {
+				const auto group = a_part.group[entry];
 				if (!on[group])
 					continue;
-				const auto route = part.route[entry];
+				const auto route = a_part.route[entry];
 				if (route == ChainRoute::kDofRouted ? !routed || frame.post.taa : route != ChainRoute::kAny && (route == ChainRoute::kRouted) != routed)
 					continue;
 				// A frame slot writes one history and reads the other.
-				if (group == ChainGroup::kTaa && !key && !part.copy[entry] && Variant::HighParity(part.keys[entry].variant) != FrameAnchors::DescribedParity())
+				if (group == ChainGroup::kTaa && !key && !a_part.copy[entry] && Variant::HighParity(a_part.keys[entry].variant) != FrameAnchors::DescribedParity())
 					continue;
-				const auto row = part.rowBase + entry;
+				const auto row = a_part.rowBase + entry;
 				if (row < 256)
 					a_rows[row / 64] |= 1ull << (row % 64);
 			}
@@ -247,19 +227,18 @@ namespace RenderGraph::Engine::ImageSpace
 		*/
 		void MakeTransientLike(OwnedTarget& a_out, std::int32_t a_like, std::string_view a_name)
 		{
-			const auto index = a_like;
-			const auto import = ImportOf(ImportOfName(index));
+			const auto import = ImportOf(ImportOfName(a_like));
 			if (!import || !import.Width() || !import.Height())
-				RenderGraph::Fatal("ImageSpace", fmt::format("the texture {} is made like target {}, which has no import", a_name, index));
+				RenderGraph::Fatal("ImageSpace", fmt::format("the texture {} is made like target {}, which has no import", a_name, a_like));
 			D3D11_RENDER_TARGET_VIEW_DESC view{};
-			if (index & kHdrSceneOutput)
+			if (a_like & kHdrSceneOutput)
 				view.Format = Engine::UiTargets::With(true).sceneFormat;
-			else if (auto* rtv = REX::W32::AsReal(globals::game::renderer->GetRuntimeData().renderTargets[IndexOfName(index)].RTV))
+			else if (auto* rtv = REX::W32::AsReal(globals::game::renderer->GetRuntimeData().renderTargets[IndexOfName(a_like)].RTV))
 				rtv->GetDesc(&view);
 			else
-				RenderGraph::Fatal("ImageSpace", fmt::format("the texture {} is made like target {}, which has no RTV", a_name, index));
+				RenderGraph::Fatal("ImageSpace", fmt::format("the texture {} is made like target {}, which has no RTV", a_name, a_like));
 			D3D11_TEXTURE2D_DESC desc{};
-			std::tie(desc.Width, desc.Height) = StepOutputExtent(StepTexture::Engine(index), import);
+			std::tie(desc.Width, desc.Height) = StepOutputExtent(StepTexture::Engine(a_like), import);
 			desc.MipLevels = 1;
 			desc.ArraySize = 1;
 			desc.Format = view.Format;
@@ -270,9 +249,9 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto bytes = rhi::FormatByteSize(rhi::helpers::ToRHI(view.Format));
 			if (!bytes || bytes != rhi::FormatByteSize(import.Format()))
 				RenderGraph::Fatal("ImageSpace", fmt::format("{}: target {}'s view format {} and its import's format {} differ in size; no copy between them",
-													 a_name, index, static_cast<std::uint32_t>(view.Format), static_cast<std::uint32_t>(import.Format())));
+													 a_name, a_like, static_cast<std::uint32_t>(view.Format), static_cast<std::uint32_t>(import.Format())));
 			MakeTransient(a_out, desc, a_name);
-			a_out.format = RtvFormatOf(index, import);
+			a_out.format = RtvFormatOf(a_like, import);
 		}
 
 		/**
