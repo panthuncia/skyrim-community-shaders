@@ -1,4 +1,3 @@
-// Other plugins' hooks on the swap chain's Present. See PluginPresents.h.
 
 #include "RenderGraph/Native/PluginPresents.h"
 
@@ -25,7 +24,7 @@ namespace RenderGraph::Engine::Native::PluginPresents
 		constexpr std::size_t kPresentSlot = 8;  // IDXGISwapChain::Present's
 		constexpr std::size_t kMaxHooks = 16;
 
-		// A function's first bytes. A hook that patches a function changes them.
+		// A function's first bytes, which a hook that patches it changes.
 		using Head = std::array<std::uint8_t, 16>;
 		Head HeadOf(std::uintptr_t a_function)
 		{
@@ -37,11 +36,11 @@ namespace RenderGraph::Engine::Native::PluginPresents
 		IDXGISwapChain* g_swapChain = nullptr;
 		PresentFn g_hook = nullptr;   // CS's
 		PresentFn g_below = nullptr;  // what CS's hook lies on
-		std::uintptr_t g_made = 0;    // the swap chain's Present when native made it, and its start then
+		std::uintptr_t g_made = 0;    // the swap chain's Present when native made it, and its first bytes then
 		Head g_unhooked{};
 		bool g_hookedBelow = false;  // a plugin patched it before CS did
 
-		// Entry i's hook leads to entry i, and entry i + 1 leads to that hook. Entry 0 is the swap chain's Present, which CS's hook has.
+		// Hook i leads to entry i, and entry i + 1 to hook i. Entry 0 is the swap chain's Present, which CS's hook has.
 		std::array<std::uintptr_t, kMaxHooks + 1> g_entries{};
 		std::array<Head, kMaxHooks + 1> g_heads{};
 		std::array<std::atomic<std::uintptr_t>, kMaxHooks> g_hooks{};
@@ -52,8 +51,7 @@ namespace RenderGraph::Engine::Native::PluginPresents
 		thread_local std::uint32_t t_entered = 0;   // the hooks this thread is in, a bit each
 		thread_local std::uint32_t t_presents = 0;  // real presents of this render
 
-		// The engine's arguments, interval in the high half.
-		std::atomic<std::uint64_t> g_arguments{ 0 };
+		std::atomic<std::uint64_t> g_arguments{ 0 };  // the engine's, interval in the high half
 		std::atomic<HRESULT> g_result{ S_OK };
 
 		struct Counters
@@ -65,14 +63,13 @@ namespace RenderGraph::Engine::Native::PluginPresents
 
 		bool Patched(std::size_t a_entry) { return HeadOf(g_entries[a_entry]) != g_heads[a_entry]; }
 
-		/** @brief CS's entry a_entry in the slot, or a plugin's hook going on to it. */
 		HRESULT Enter(std::size_t a_entry, IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags)
 		{
 			if (RenderThread::OnRenderThread())
 				return g_hook(a_swapChain, a_syncInterval, a_flags);
 			for (std::size_t i = a_entry; i-- > 0;) {
 				const auto bit = 1u << i;
-				// A hook set again leads to an entry above itself. It is passed there, or it would call itself for ever.
+				// A hook set again leads to an entry above itself, and would call itself for ever.
 				if (t_entered & bit)
 					continue;
 				t_entered |= bit;
@@ -80,7 +77,7 @@ namespace RenderGraph::Engine::Native::PluginPresents
 				t_entered &= ~bit;
 				return result;
 			}
-			// Not CS's hook at once: a plugin may have patched the swap chain's Present after CS did.
+			// Not g_hook: a plugin may have patched the swap chain's Present after CS did.
 			return reinterpret_cast<PresentFn>(g_entries[0])(a_swapChain, a_syncInterval, a_flags);
 		}
 
@@ -96,7 +93,7 @@ namespace RenderGraph::Engine::Native::PluginPresents
 			((g_entries[I + 1] = reinterpret_cast<std::uintptr_t>(&EntryPoint<I + 1>)), ...);
 		}
 
-		/** @brief The slot of the vtable the swap chain has now. A plugin may have given it a vtable of its own. */
+		/** @brief The slot in the swap chain's current vtable, which a plugin may have replaced. */
 		std::uintptr_t* Slot()
 		{
 			return *reinterpret_cast<std::uintptr_t**>(g_swapChain) + kPresentSlot;
@@ -104,10 +101,7 @@ namespace RenderGraph::Engine::Native::PluginPresents
 
 		std::uintptr_t Load(std::uintptr_t* a_slot) { return std::atomic_ref(*a_slot).load(std::memory_order_acquire); }
 
-		/**
-		 * @brief Makes a_slot writable and leaves it so. A plugin's hook changes the page's protection, writes, and changes it back. If CS
-		 * did that too, one could take the write access away between the other's change and its write.
-		 */
+		/** @brief Leaves the page writable: changing it back could take the access away between a plugin's own change and its write. */
 		bool MakeWritable(std::uintptr_t* a_slot)
 		{
 			MEMORY_BASIC_INFORMATION page{};
@@ -119,7 +113,7 @@ namespace RenderGraph::Engine::Native::PluginPresents
 			return ::VirtualProtect(a_slot, sizeof(*a_slot), PAGE_READWRITE, &old) != FALSE;
 		}
 
-		/** @brief Puts entry a_entry into the slot in place of a_found. False when another hook got there first; the next Adopt sees it. */
+		/** @brief False when another hook got there first, which the next Adopt sees. */
 		bool Put(std::uintptr_t* a_slot, std::uintptr_t a_found, std::size_t a_entry)
 		{
 			if (!MakeWritable(a_slot)) {
@@ -132,10 +126,8 @@ namespace RenderGraph::Engine::Native::PluginPresents
 			return std::atomic_ref(*a_slot).compare_exchange_strong(a_found, g_entries[a_entry], std::memory_order_acq_rel);
 		}
 
-		/**
-		 * @brief Whether a_caller is in a module with a hook on Present. Another plugin's call is not a hook's: SSE Display Tweaks makes the
-		 * engine's own call for it, on the thread that renders.
-		 */
+		/** @brief Whether a_caller's module hooks Present. Others call it too: SSE Display Tweaks makes the engine's own call, on the
+		*  rendering thread. */
 		bool OfHook(const void* a_caller)
 		{
 			const auto top = g_top.load(std::memory_order_acquire);
@@ -148,7 +140,6 @@ namespace RenderGraph::Engine::Native::PluginPresents
 			return false;
 		}
 
-		/** @brief Whether any plugin hooks Present now. */
 		bool Hooked()
 		{
 			return g_hookedBelow || Load(Slot()) != g_entries[0] || Patched(0);
@@ -196,13 +187,13 @@ namespace RenderGraph::Engine::Native::PluginPresents
 		const auto top = g_top.load(std::memory_order_relaxed);
 		if (found == g_entries[top] && !Patched(top))
 			return;
-		// A plugin took its hook out and put back the entry it had found. The hooks above that one are gone with it.
+		// A plugin took its hook out and put back the entry it had found, so the hooks above are gone too.
 		for (std::size_t i = 0; i < top; ++i)
 			if (found == g_entries[i] && !Patched(i)) {
 				g_top.store(i, std::memory_order_release);
 				return;
 			}
-		// A plugin set its hook again. It is in the chain already.
+		// A hook set again is in the chain already.
 		for (std::size_t i = 0; i < top; ++i)
 			if (found == g_hooks[i].load(std::memory_order_relaxed)) {
 				Put(slot, found, top);
@@ -212,7 +203,6 @@ namespace RenderGraph::Engine::Native::PluginPresents
 		const auto add = [&](std::uintptr_t a_hook) { g_hooks[entry++].store(a_hook, std::memory_order_release); };
 		if (entry < kMaxHooks)
 			add(found);
-		// An entry patched in an earlier use is a hook itself.
 		while (entry < kMaxHooks && entry > top && Patched(entry))
 			add(g_entries[entry]);
 		if (entry == top || Patched(entry)) {
@@ -243,7 +233,7 @@ namespace RenderGraph::Engine::Native::PluginPresents
 		const auto arguments = g_arguments.load(std::memory_order_relaxed);
 		const auto start = std::chrono::steady_clock::now();
 		t_running = true;
-		// As the engine calls it, so a hook set just now runs too.
+		// Through the vtable, so a hook set just now runs too.
 		g_swapChain->Present(static_cast<UINT>(arguments >> 32), static_cast<UINT>(arguments));
 		t_running = false;
 		const auto us = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());

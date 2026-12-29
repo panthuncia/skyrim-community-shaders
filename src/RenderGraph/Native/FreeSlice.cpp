@@ -25,32 +25,24 @@ namespace RenderGraph::Engine::Native::FreeSlice
 		using Clock = std::chrono::steady_clock;
 		constexpr double kMiB = 1024.0 * 1024.0;
 
-		// A predicted wait shorter than this leaves no slack worth using: Floor then.
-		constexpr double kNoSlackMs = 0.5;
-		// Slack's budget stays this far under the predicted wait: at least kMinMarginMs, or kMarginShare of it.
+		constexpr double kNoSlackMs = 0.5;  // a shorter predicted wait counts as no slack
+		// Slack's budget stays this far under the predicted wait, whichever is more.
 		constexpr double kMinMarginMs = 0.25;
 		constexpr double kMarginShare = 0.2;
-		// A limiter's sleep is exact: its slice ends this much before it, so the sleep's own timer still has room.
-		constexpr double kLimiterMarginMs = 0.25;
-		// After a present the render thread did not make: a menu's or a loading screen's thread, where a hitch is not seen.
-		constexpr double kUnroutedMs = 2.0;
-		// Force: the queue holds this much, this many entries, or its oldest entry is kForcePresents presents old.
+		constexpr double kLimiterMarginMs = 0.25;  // a limiter's sleep is exact, so only its timer needs room
+		constexpr double kUnroutedMs = 2.0;        // a menu's or loading screen's present, where a hitch is not seen
+		// Force: at least this much, this many entries, or an oldest entry this many presents old.
 		constexpr std::uint64_t kForceBytes = 128ull << 20;
 		constexpr std::uint32_t kForceCount = 64;
-		// Drain: this many entries or this much memory (kDrainBytes or kDrainBudgetShare of the budget, the larger).
-		// Vulkan's allocation count limit (4096 on NVIDIA) counts queued entries too.
+		// Drain: this many entries, as Vulkan's allocation limit (4096 on NVIDIA) counts them too, or the larger of the two sizes.
 		constexpr std::uint32_t kDrainCount = 256;
 		constexpr std::uint64_t kDrainBytes = 512ull << 20;
 		constexpr double kDrainBudgetShare = 0.04;
-		// One free slower than this marks its size bucket: from then on that size goes only at Force, Drain or after an unrouted present.
-		constexpr double kWatchdogMs = 20.0;
-		// An overrun shorter than this is noise in the counts.
-		constexpr double kOverrunNoiseMs = 0.05;
+		constexpr double kWatchdogMs = 20.0;      // one slower free leaves its size to Force, Drain and unrouted presents
+		constexpr double kOverrunNoiseMs = 0.05;  // noise in the overrun count
 		constexpr std::uint64_t kStatsPresents = 600;
 
-		// The slice's budget when the render thread has no wait to free in (Floor): only frees estimated to fit it run.
-		constexpr double kFloorMs = 0.25;
-		// A queued free this many presents old makes the next slice free the oldest entry even when it does not fit the budget (Force).
+		constexpr double kFloorMs = 0.25;  // only frees estimated to fit it run when there is no wait
 		constexpr std::uint64_t kForcePresents = 60;
 
 		enum class Level : std::uint8_t
@@ -65,7 +57,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 		constexpr const char* kWindowNames[] = { "pace", "limiter", "unrouted", "present", "present wait", "reflex", "inactive" };
 		static_assert(std::size(kWindowNames) == static_cast<std::size_t>(Window::Count));
 
-		/** @brief The last 64 would-be waits of a window; Low() is their 20th percentile. */
+		/** @brief The last 64 would-be waits of a window. */
 		struct WaitHistory
 		{
 			std::array<float, 64> ms{};
@@ -85,7 +77,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 				next = 0;
 			}
 
-			// Until 8 frames are known, no prediction: Floor.
+			/** @brief Their 20th percentile, or 0 for no prediction until 8 are known. */
 			double Low() const
 			{
 				if (count < 8)
@@ -97,7 +89,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 			}
 		};
 
-		/** @brief Measured ms per free by size: an average per bucket, from a rough start value. */
+		/** @brief Measured ms per free, an average per size bucket. */
 		struct CostModel
 		{
 			static constexpr std::size_t kBuckets = 6;  // < 1, 1-4, 4-16, 16-64, 64-256, >= 256 MiB
@@ -125,7 +117,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 			bool oldestAnyway = false;
 		};
 
-		// The oldest entry that fits; else, at Force with nothing freed yet this window, the oldest.
+		/** @brief The oldest entry that fits, else at Force, with nothing freed yet in this window, the oldest. */
 		std::int32_t Choose(void* a_ctx, const rhi::DeferredFreeEntryView* a_entries, std::uint32_t a_count) noexcept
 		{
 			const auto& context = *static_cast<const ChooseContext*>(a_ctx);
@@ -171,12 +163,10 @@ namespace RenderGraph::Engine::Native::FreeSlice
 		std::atomic<bool> g_drainRequested{ false };
 		std::atomic<std::uint64_t> g_budget{ 0 };
 		std::atomic<std::uint64_t> g_presents{ 0 };
-		// A Pace window ran since the last routed present.
-		std::atomic<bool> g_paceRan{ false };
-		// ResetHistory asked: the consuming thread clears the histories at its next window.
-		std::atomic<bool> g_resetHistory{ false };
+		std::atomic<bool> g_paceRan{ false };       // since the last routed present
+		std::atomic<bool> g_resetHistory{ false };  // the consuming thread clears the histories at its next window
 
-		/** @brief A window's history, for the windows that predict from one. Null for the exact and fixed ones. */
+		/** @brief The history a window predicts from, or null. */
 		WaitHistory* HistoryOf(State& a_state, Window a_window)
 		{
 			switch (a_window) {
@@ -191,13 +181,12 @@ namespace RenderGraph::Engine::Native::FreeSlice
 			}
 		}
 
-		/** @brief Slack's budget for a predicted wait: a little under it, or 0 when it is too short to use. */
 		double SlackTarget(double a_predictedMs)
 		{
 			return a_predictedMs < kNoSlackMs ? 0.0 : a_predictedMs - (std::max)(kMinMarginMs, kMarginShare * a_predictedMs);
 		}
 
-		/** @brief Counts for the stats line, since the last one. */
+		/** @brief For the stats line, since the last one. */
 		struct Counts
 		{
 			std::atomic<std::uint64_t> items[static_cast<std::size_t>(Level::Count)]{};
@@ -356,8 +345,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 		if (!s.active)
 			return;
 		s.stopWhenReady = a_stopWhenReady;
-		// With nothing to free, the condition is still read once, so a wait already over records as none.
-		if (s.empty) {
+		if (s.empty) {  // the condition is still read, so a wait already over records as none
 			if (a_ready && a_ready(a_ctx)) {
 				s.readySeen = true;
 				s.readyAt = Clock::now();
@@ -378,8 +366,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 				s.readySeen = true;
 				s.readyAt = now;
 			}
-			// The wait is over: slack is used up. Floor and Force still spend theirs, so the queue moves without slack, except in a
-			// window whose end is another thread's start (PresentWait).
+			// The wait is over. Floor and Force still spend their budget, so the queue moves without slack, but not where another thread waits.
 			if (s.readySeen && (s.level == Level::Slack || s.stopWhenReady))
 				break;
 			const double remaining = s.budgetMs - Ms(now - s.runStart);
@@ -424,11 +411,9 @@ namespace RenderGraph::Engine::Native::FreeSlice
 		}
 		double overrunMs = 0.0;
 		if (auto* history = HistoryOf(s, s.window)) {
-			// The wait the frame would have had without the slice: until its condition turned true, or the slice and the wait after it
-			// (End comes after that wait). Reflex's sleep has no condition to read: its wake time is absolute, so the slice and the
-			// sleep after it together are the wait.
+			// The wait without the slice. Reflex has no condition to read, but its wake time is absolute, so the slice and its sleep are the wait.
 			const double wouldBe = s.readySeen ? Ms(s.readyAt - s.begin) : Ms(now - s.begin);
-			// A drain comes before the first read of the condition, so its own time would count as waiting.
+			// A drain runs before the condition is first read, so its own time would count as waiting.
 			if (s.level != Level::Drain)
 				history->Add(wouldBe);
 			if (s.readySeen && s.ran)
@@ -479,7 +464,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 		TracyPlot("CS.FreeSlice.BacklogMiB", static_cast<double>(backlog) / kMiB);
 		TracyPlot("CS.FreeSlice.BacklogCount", static_cast<std::int64_t>(stats.count));
 		TracyPlot("CS.FreeSlice.OldestPresents", static_cast<std::int64_t>(age));
-		// A routed present that was not queued has no frame latency wait to free in: the queue still moves here.
+		// A routed present that was not queued has no frame latency wait to free in.
 		const bool paceRan = g_paceRan.exchange(false, std::memory_order_relaxed);
 		if (a_unrouted || (!paceRan && stats.count)) {
 			Begin(a_unrouted ? Window::Unrouted : Window::Present);

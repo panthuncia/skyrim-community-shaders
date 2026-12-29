@@ -60,19 +60,16 @@ namespace RenderGraph::Frame::Recipes
 
 		struct State
 		{
-			// Render owner.
-			std::map<std::uint32_t, std::uint64_t> checked;  // by epoch, the generation the last check saw
-			// The recipe check's lane.
-			std::uint64_t printedHash = 0;
+			std::map<std::uint32_t, std::uint64_t> checked;  // render owner: by epoch, the generation the last check saw
+			std::uint64_t printedHash = 0;                   // the check's lane
 			std::uint32_t prints = 0;
 
 			std::atomic<bool> complete{ false };  // the last check knew the build of every used epoch with a graph
-			// For the fields below. Held only to copy or insert, never over a check: the render thread takes it.
-			std::mutex mutex;
+			std::mutex mutex;                     // for the fields below, never held over a check: the render thread takes it
 			Traces traces;
 			Traces toCheck;  // the attached builds' traces, for the lane
 			std::set<std::string> loggedFindings;
-			std::set<std::string> loggedWrittenFirst;  // the lifetime check's names, each logged once
+			std::set<std::string> loggedWrittenFirst;
 		};
 
 		State& Get()
@@ -85,7 +82,7 @@ namespace RenderGraph::Frame::Recipes
 
 		using Pass = org::ReadOrderPass;
 
-		/** @brief The recipe's passes in order. Epoch a_epoch's come from a_trace when given. */
+		/** @brief The recipe's passes in order, with a_trace for a_epoch when given. */
 		std::vector<Pass> RecipePasses(const Traces& a_traces, std::uint32_t a_epoch, const org::ScheduleTrace* a_trace)
 		{
 			std::vector<Pass> passes;
@@ -102,7 +99,7 @@ namespace RenderGraph::Frame::Recipes
 			return passes;
 		}
 
-		/** @brief Logs each finding once. In a development build the first one stops the game. */
+		/** @brief Logs each finding once. The first is fatal where Driver::MismatchFatal says so. */
 		void Report(const std::vector<std::string>& a_findings, std::string_view a_when)
 		{
 			for (const auto& finding : a_findings) {
@@ -123,10 +120,8 @@ namespace RenderGraph::Frame::Recipes
 		const char* PassStage(const Pass& a_pass) { return StageName(static_cast<StageId>(a_pass.position)); }
 
 		/**
-		 * @brief Checks read order between stages with ORG's read-order check, since a stage's graph orders its own passes.
-		 * A read with no writer comes from outside the graphs. One whose writers are all later reads the previous frame's contents,
-		 * which its resource must keep: its content lifetime is History, Persistent or Static (ScheduleTrace::Resource::acrossFrames).
-		 * A CS transient read with no writer in its own stage is a finding, since absent passes may drop the writer.
+		 * @brief Checks read order between stages; a stage's graph orders its own passes. A read whose writers are all later reads the previous
+		 * frame's contents, which its lifetime must keep. A CS transient needs a writer in its own stage, as absent passes may drop it.
 		 */
 		org::ReadOrderReport Validate(const std::vector<Pass>& a_passes, std::vector<std::string>& a_findings)
 		{
@@ -135,9 +130,7 @@ namespace RenderGraph::Frame::Recipes
 			// The fragment sources' stages declare resources that later stages write.
 			inputs.allowsLaterWriter = [](std::uint32_t a_stage) { return Table::kStageTable[a_stage].owner == Owner::Fragment; };
 			inputs.transient = [](std::string_view a_name) { return GraphResources::IsTransientName(a_name); };
-			// The lifetime check (ORG_LIFETIME_CHECK): resources kept across frames that the frame writes before reading.
 			inputs.lifetimeCheck = Switches::On("ORG_LIFETIME_CHECK");
-			// ORG's derived frame-transient spans, checked against the traces.
 			inputs.frameTransient = [](std::string_view a_name) -> std::optional<org::ReadOrderTransient> {
 				const auto transient = Transients::FrameTransientOf(a_name);
 				if (!transient)
@@ -148,8 +141,7 @@ namespace RenderGraph::Frame::Recipes
 			using Kind = org::ReadOrderFinding::Kind;
 			for (const auto& finding : report.findings) {
 				const auto& pass = a_passes[finding.pass];
-				// The menu's texture viewer shows whatever a texture holds.
-				if (pass.name.starts_with(TextureViewer::kClientId))
+				if (pass.name.starts_with(TextureViewer::kClientId))  // the menu's texture viewer shows whatever a texture holds
 					continue;
 				const auto& name = finding.resource;
 				switch (finding.kind) {
@@ -168,7 +160,6 @@ namespace RenderGraph::Frame::Recipes
 						pass.name, PassStage(pass), name, a_passes[finding.writer].name, PassStage(a_passes[finding.writer])));
 					break;
 				case Kind::OutsideSpan:
-					// A pass outside the span uses bytes another resource holds.
 					a_findings.push_back(fmt::format(
 						"{} ({}) uses {} of {}, whose derived span in the frame arena is {}: other stages' transients may "
 						"hold its memory there. ORG's derivation missed this graph's use (org::GraphHost::AddFrameTransients)",
@@ -194,7 +185,7 @@ namespace RenderGraph::Frame::Recipes
 			return report;
 		}
 
-		/** @brief The lane's part of Check: validates the attached builds' recipe and prints it when its passes changed. */
+		/** @brief The lane's part of Check. The recipe is printed when its passes changed. */
 		void CheckAttached()
 		{
 			auto& state = Get();
@@ -265,7 +256,7 @@ namespace RenderGraph::Frame::Recipes
 		return false;
 	}
 
-	/** @brief The kind's recipe as one line, with a mark on the fragment sources' stages: "shadows* | pre-depth | depth* | ...". */
+	/** @brief The kind's stages, the fragment sources' marked: "shadows* | pre-depth | depth* | ...". */
 	static std::string DescribeKind(Kind a_kind, bool a_capture)
 	{
 		const auto& recipe = Table::KindOf(a_kind, a_capture);
@@ -300,14 +291,13 @@ namespace RenderGraph::Frame::Recipes
 
 	const char* StageName(StageId a_stage)
 	{
-		// The table's names are string literals, so their data is terminated.
-		return static_cast<std::uint32_t>(a_stage) < kStages ? Table::StageOf(a_stage).name.data() : "?";
+		return static_cast<std::uint32_t>(a_stage) < kStages ? Table::StageOf(a_stage).name.data() : "?";  // the names are string literals, so terminated
 	}
 
 	std::vector<PositionedEpoch> PositionedEpochs()
 	{
 		std::vector<PositionedEpoch> out;
-		// A stage's own graphs only. HDR output and frame generation keep their own tickets and stay outside the frame arena.
+		// HDR output and frame generation keep their own tickets, outside the frame arena.
 		ForCheckedEpochs([&](std::uint32_t a_stage, const Table::Epoch& a_epoch) {
 			if (!FrameAnchors::IsUnusedSegment(static_cast<std::uint32_t>(a_epoch.segment)))
 				out.push_back({ EpochOfSegment(a_epoch.segment), Table::kStageTable[a_stage].id, Table::kStageTable[a_stage].owner });
@@ -329,8 +319,7 @@ namespace RenderGraph::Frame::Recipes
 
 	std::shared_ptr<const org::ScheduleTrace> TraceEpochGraph(org::RenderGraph& a_graph, std::uint32_t a_epoch)
 	{
-		// Without a split, a host epoch's whole executable is the epoch's.
-		if (auto trace = a_graph.TraceSelectedSchedule(a_epoch))
+		if (auto trace = a_graph.TraceSelectedSchedule(a_epoch))  // with a split
 			return trace;
 		return a_graph.TraceSelectedSchedule(UINT32_MAX);
 	}
@@ -353,17 +342,14 @@ namespace RenderGraph::Frame::Recipes
 		state.traces[a_epoch] = { a_generation, std::move(a_trace) };
 	}
 
-	/**
-	 * @brief CS_ORG_GRAPH_RESOURCES_FRAME=<n> logs every attached epoch graph's resources at frame n, to match with a memory dump.
-	 * It also writes each epoch's whole schedule (passes in order, their accesses, barriers and waits) to
-	 * graph-trace-<n>/epoch-<epoch>.txt in the log folder, to see which pass writes what another epoch reads.
-	 */
 	static std::atomic_bool graphTraceRequested{ false };
 
 	void RequestGraphTrace() { graphTraceRequested.store(true, std::memory_order_relaxed); }
 
 	static void LogGraphResources(org::GraphHost& a_host)
 	{
+		// Logs every attached epoch graph's resources at frame n, to match with a memory dump, and writes each epoch's schedule to
+		// graph-trace-<n>/epoch-<epoch>.txt in the log folder.
 		static const auto at = Switches::Number("CS_ORG_GRAPH_RESOURCES_FRAME", 0);
 		const auto frame = RenderGraph::FrameClock::BeginFrame();
 		const bool requested = graphTraceRequested.exchange(false, std::memory_order_relaxed);
@@ -401,7 +387,7 @@ namespace RenderGraph::Frame::Recipes
 	{
 		LogGraphResources(a_host);
 		auto& state = Get();
-		// Epochs whose build changed since the last check. A build the host made itself is traced here, at most two a frame.
+		// A build the host made itself is traced here, at most two a frame.
 		bool changed = false;
 		bool complete = true;  // the recipe is checked only whole
 		bool whole = true;     // every stage has a graph
@@ -442,7 +428,7 @@ namespace RenderGraph::Frame::Recipes
 			const std::lock_guard lock(state.mutex);
 			state.toCheck = state.traces;
 		}
-		// The check builds sets of every pass's resource names, so it runs beside the frame.
+		// Beside the frame, as it builds sets of every pass's resource names.
 		static auto& lane = MakeLane({ "world recipe check", Executor::Background, org::async::TaskDispatch::Cpu }, [] { CheckAttached(); });
 		(void)lane.Notify();
 	}
