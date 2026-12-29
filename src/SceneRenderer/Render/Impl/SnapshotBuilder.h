@@ -304,9 +304,7 @@ namespace SceneRenderer
 		/** @brief The newest work, once a build may start from it. Otherwise null, with the work held and the gate's opening armed to wake the builder. */
 		std::unique_ptr<SnapshotWork> WorkToBuild();
 		/**
-		 * @brief Whether the held work was published outside the current world. Between two worlds no frame adopts a publication, and its deltas
-		 * are dropped, such as the LOD covers of the cells that load. Untaken, it makes the coordinator keep its changes, which it publishes at
-		 * the next world's first game half. That publication replaces this one.
+		 * @brief Whether the held work's world ended after it was posted. No frame would adopt it. The next world's first publication replaces it.
 		 */
 		bool HeldBetweenWorlds() const;
 		std::atomic<bool> producerReportWanted{ false };

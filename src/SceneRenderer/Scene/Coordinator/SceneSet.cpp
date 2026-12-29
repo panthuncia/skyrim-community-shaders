@@ -953,6 +953,9 @@ namespace SceneRenderer::Scene
 	{
 		// The builder would only replace a publication it has not taken, so the changes ride the next one.
 		DCLF_SCENE_PART(Publish, "CS.DCLF.Scene.Publish");
+		// The frame side let go of the last world's publication, so a new world needs one even when nothing changed.
+		if (passWorld != publishedWorld && ::Snapshot::Holders::Current(passWorld))
+			publishForced = true;
 		auto& pace = paceStats;
 		++pace.passes;
 		if (sceneFrame != pace.lastFrame) {
@@ -1083,7 +1086,11 @@ namespace SceneRenderer::Scene
 		// Out of the world the open batch and the plans would keep what the pass retired or planned through the menu.
 		if (LeftWorld()) {
 			DropLeftWorldPlans();
+			DropLeftWorldNames(false);
 			CloseLeftWorldRetirement();
+			// No publication is due here, so the events' wait for one is no delay to report.
+			unpublishedNs = 0;
+			unpublishedFrame = 0;
 		}
 		[[maybe_unused]] const double workMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - workStart).count();
 		TracyPlot("CS.DCLF.SceneWorkMs", workMs);
@@ -1096,6 +1103,7 @@ namespace SceneRenderer::Scene
 		accumulatedPasses.clear();
 		ReleaseWorldTables();
 		DropLeftWorldPlans();
+		DropLeftWorldNames(true);
 		for (auto& [key, shape] : effectDataShapes)
 			HandBack(std::move(shape));
 		effectDataShapes.clear();
@@ -1112,6 +1120,30 @@ namespace SceneRenderer::Scene
 			retirement.Open().owners.push_back(std::move(held));
 		placementPlansHeld.clear();
 		placementDirty = true;
+	}
+
+	void Coordinator::DropLeftWorldNames(bool a_all)
+	{
+		auto dropped = std::make_shared<PublicationDeltas>();
+		// Keeps the order, since a slot's later item wins.
+		const auto drop = [a_all](auto& a_items, auto& a_dropped, auto&& a_present) {
+			std::size_t kept = 0;
+			for (std::size_t i = 0; i < a_items.size(); ++i) {
+				if (a_all || !a_present(a_items[i]))
+					a_dropped.push_back(std::move(a_items[i]));
+				else if (kept++ != i)
+					a_items[kept - 1] = std::move(a_items[i]);
+			}
+			a_items.resize(kept);
+		};
+		drop(shadingNamed, dropped->shading, [this](const ShadingItem& a_item) { return tracked.contains(a_item.geometry.get()); });
+		auto& seeds = dropped->componentSeeds.emplace_back();
+		for (auto& requests : componentSeedRequests)
+			drop(requests, seeds, [this](const FadeSeedItem& a_seed) { return mirror.Node(a_seed.node.get()) != nullptr; });
+		if (a_all)
+			componentSeedRequests.clear();
+		if (!dropped->shading.empty() || !seeds.empty())
+			retirement.Open().owners.push_back(std::move(dropped));
 	}
 
 	void Coordinator::CloseLeftWorldRetirement()

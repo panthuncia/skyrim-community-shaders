@@ -312,6 +312,10 @@ namespace SceneRenderer::Scene
 
 	bool Coordinator::PublicationDue(PublishReason& a_why) const
 	{
+		// Between two worlds no frame would adopt it, and its deltas would go unread. The next world's first frame input wakes a pass, which
+		// publishes them.
+		if (!::Snapshot::Holders::Current(passWorld))
+			return false;
 		// Otherwise a publication posted now would only replace the last one in the work slot. Its changes stay pending.
 		if (!publishedKey || !publicationSequence)
 			return a_why = PublishReason::First, true;
@@ -409,6 +413,7 @@ namespace SceneRenderer::Scene
 	void Coordinator::NotePublished()
 	{
 		publishedKey = CurrentPublishKey();
+		publishedWorld = passWorld;
 		publishForced = false;
 	}
 
@@ -476,7 +481,7 @@ namespace SceneRenderer::Scene
 						 std::size_t held = 0;
 						 for (const auto& pooled : c.tablesPool)
 							 held += pooled.use_count() > 1 && pooled != c.publishedTables ? 1 : 0;
-						 // The published tables are the coordinator's own current ones. Out of the world a pass publishes empty ones.
+						 // The published tables are the coordinator's own current ones. The world's end lets go of them.
 						 return H::Count{ .items = held };
 					 },
 			.holds = "scene tables an older publication still names",

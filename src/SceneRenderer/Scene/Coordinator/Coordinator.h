@@ -1083,6 +1083,11 @@ namespace SceneRenderer
 		void EndWorldTables();
 		/** @brief Out of the world no publication takes them, so they go to the open batch. */
 		void DropLeftWorldPlans();
+		/**
+		 * @brief Out of the world: lets go of the shading items and seeds the next publication would carry, whose references would keep the
+		 * world's objects through a menu. a_all: every one, since they name slots of the tables that were reset. Otherwise those whose object left.
+		 */
+		void DropLeftWorldNames(bool a_all);
 		void RefreshIdleTables();
 
 		void AddScenePartMs(ScenePart a_part, double a_ms)
