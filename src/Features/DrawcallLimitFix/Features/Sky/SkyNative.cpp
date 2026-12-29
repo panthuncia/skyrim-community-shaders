@@ -66,8 +66,8 @@ namespace DCLF::Features::Sky::Native
 
 		// FinishAccumulating's alpha reference for the sky batch (AE 106583: 0.5019608).
 		constexpr float kFaceAlphaRef = 128.0f / 255.0f;
-		// The shadow state's stencil reference at a face's sky batch.
-		constexpr std::uint32_t kFaceStencilRef = 255;
+		// The shadow state's stencil reference at every sky batch.
+		constexpr std::uint32_t kStencilRef = 255;
 
 		/** @brief PParams.y's other factor. */
 		float SkyBrightness()
@@ -302,7 +302,6 @@ namespace DCLF::Features::Sky::Native
 		{
 			std::uint64_t build = ++s_builds;  // so a slot entry's owners join a run once
 			BatchInputs inputs;
-			State* state = nullptr;
 			RE::NiPoint3 posAdjust, previousPosAdjust, eye;
 			// The ticket took the sky root at snapshotEye, the snapshot camera's position. An anchored frame keeps each object's place relative to
 			// that and draws it around its own eye.
@@ -313,76 +312,46 @@ namespace DCLF::Features::Sky::Native
 			float skyScale = 0.0f, alphaRef = 0.0f;
 			Family::Viewport viewport;
 			std::uint32_t reflection = 0;
-			std::uint32_t stencilRef = 0;
 			RE::NiFrustum frustum;           // for a soft effect's depth range
 			const FaceView* face = nullptr;  // for an effect's FrameBuffer rows
 
 			/** @brief What a main view, sun or glare draw reads, at its RenderWorld point (WorldPass). */
-			bool Read(const BatchInputs& a_inputs, const SkyGlobals& a_sky, std::string& a_why)
+			Frame(const BatchInputs& a_inputs, const SkyGlobals& a_sky) :
+				Frame(a_inputs, a_sky, Snapshot::FrameCamera::View().frustum)
 			{
-				inputs = a_inputs;
-				state = globals::state;
-				if (!state) {
-					a_why = "no CS state";
-					return false;
-				}
-				// The frame camera, with the render side's last drawn camera as the previous one. The sun's query is unjittered.
+				// The sun's query is unjittered.
 				const auto& block = a_inputs.view == View::Sun ? Snapshot::FrameCamera::Post() : Snapshot::FrameCamera::Main();
 				const auto eyes = Snapshot::FrameCamera::EyesOf(block);
-				posAdjust = eyes.eye;
+				posAdjust = eye = eyes.eye;
 				previousPosAdjust = eyes.previous;
 				viewProj = Snapshot::FrameCamera::RowMajor(&block.data.CameraViewProj);
-				if (const auto& snapshot = Snapshot::Current()) {
-					// The game's camera itself: the sky objects' records hold world positions the game set from this camera
-					// (SetupSunAndSky moves the sky with it), so they are re-anchored from it onto the drawn eye.
-					const auto& camera = Snapshot::GameCameraAccess::Main(*snapshot);
-					anchored = camera.valid;
-					snapshotEye = camera.position;
-				}
-				eye = posAdjust;
-				frustum = Snapshot::FrameCamera::View().frustum;
-				sky = a_sky;
-				skyScale = sky.vParams * SkyBrightness();
 				viewport = Family::LatchViewport(0);
-				const auto& world = *::RenderGraph::Engine::Native::WorldPass::Current();
-				alphaRef = world.alphaRef;
-				stencilRef = 255;
-				return true;
+				alphaRef = ::RenderGraph::Engine::Native::WorldPass::Current()->alphaRef;
 			}
 
-			/**
-			 * @brief A face drawn without the engine's face render: what the engine's face would hold at its sky batch. The camera data
-			 * and posAdjust are the face camera's (SetCameraData), the eye is the accumulator's (the camera position), the alpha
-			 * reference is FinishAccumulating's 128/255, and the viewport is the face's.
-			 */
-			bool ReadFace(const FaceView& a_view, const BatchInputs& a_inputs, const SkyGlobals& a_sky, std::string& a_why)
+			/** @brief A face, with the values the engine's face render would hold at its sky batch. SetCameraData leaves its previous posAdjust zero. */
+			Frame(const FaceView& a_view, const BatchInputs& a_inputs, const SkyGlobals& a_sky) :
+				Frame(a_inputs, a_sky, a_view.frustum)
 			{
-				inputs = a_inputs;
-				state = globals::state;
-				if (!state) {
-					a_why = "no CS state";
-					return false;
-				}
-				// SetCameraData leaves a face's previous posAdjust zero.
 				posAdjust = eye = a_view.eye;
-				previousPosAdjust = {};
+				viewProj = a_view.viewProj;
+				face = &a_view;
+				viewport.rect = a_view.rect;
+				alphaRef = kFaceAlphaRef;
+				reflection = static_cast<std::uint32_t>(State::ExtraShaderDescriptors::IsReflections);
+			}
+
+		private:
+			Frame(const BatchInputs& a_inputs, const SkyGlobals& a_sky, const RE::NiFrustum& a_frustum) :
+				inputs(a_inputs), sky(a_sky), skyScale(a_sky.vParams * SkyBrightness()), frustum(a_frustum)
+			{
+				// The game placed the sky objects around its own camera. A face can wait for a later frame than the update that placed its eye, and
+				// the dome is only a few hundred units wide, so without this a walking step would turn the clouds by degrees.
 				if (const auto& snapshot = Snapshot::Current()) {
-					// A face can wait for a later frame than the update that placed its eye, while the sky root is always the snapshot's.
-					// The dome is only a few hundred units wide, so without the re-anchoring a walking step turns the clouds by degrees.
 					const auto& camera = Snapshot::GameCameraAccess::Main(*snapshot);
 					anchored = camera.valid;
 					snapshotEye = camera.position;
 				}
-				viewProj = a_view.viewProj;
-				frustum = a_view.frustum;
-				face = &a_view;
-				sky = a_sky;
-				skyScale = sky.vParams * SkyBrightness();
-				viewport.rect = a_view.rect;
-				alphaRef = kFaceAlphaRef;
-				stencilRef = kFaceStencilRef;
-				reflection = static_cast<std::uint32_t>(State::ExtraShaderDescriptors::IsReflections);
-				return true;
 			}
 		};
 
@@ -477,7 +446,7 @@ namespace DCLF::Features::Sky::Native
 				a_why = "a sky pass that is not a TriShape";
 				return PassResult::Failed;
 			}
-			auto* state = a_frame.state;
+			auto* state = globals::state;
 			const auto& inputs = a_frame.inputs;
 			const auto& shader = *a_object.shader;
 			const auto type = a_object.type;
@@ -496,7 +465,7 @@ namespace DCLF::Features::Sky::Native
 			std::uint32_t vertexDescriptor = a_technique;
 			std::uint32_t pixelDescriptor = a_technique;
 			state->ModifyShaderLookup(shader, vertexDescriptor, pixelDescriptor);
-			a_draw.stencilRef = a_frame.stencilRef;
+			a_draw.stencilRef = kStencilRef;
 			auto* depthStencil = Pipeline::EngineDepthStencilState(a_modes.depth, a_modes.stencil);
 			auto* blend = Pipeline::EngineBlendState(a_modes.blend, a_modes.alphaToCoverage, a_modes.write, a_modes.blendExtra);
 			auto* raster = Pipeline::EngineRasterState(a_modes.fill, a_modes.cull, a_modes.depthBias, a_modes.scissor);
@@ -759,9 +728,7 @@ namespace DCLF::Features::Sky::Native
 			a_why = "the frame's ticket holds no sky";
 			return PassResult::Failed;
 		}
-		Frame frame;
-		if (!frame.Read(a_inputs, *sky, a_why))
-			return PassResult::Failed;
+		Frame frame(a_inputs, *sky);
 		// SetupGeometry reads the eye from the current accumulator, the world camera's. The rest of the draw is unjittered.
 		const auto& camera = Snapshot::FrameCamera::Main().data;
 		frame.eye = { camera.CameraPosAdjust.x, camera.CameraPosAdjust.y, camera.CameraPosAdjust.z };
@@ -1318,7 +1285,7 @@ namespace DCLF::Features::Sky::Native
 
 			a_draw.key.descriptor = result.pixel | (result.vertex & (EF::Skinned | EF::SkyObject));
 			a_draw.key.defineStage = Family::DefineStage::Pixel;
-			a_draw.stencilRef = a_frame.stencilRef;
+			a_draw.stencilRef = kStencilRef;
 			auto* depthStencil = Pipeline::EngineDepthStencilState(a_modes.depth, a_modes.stencil);
 			auto* blend = Pipeline::EngineBlendState(a_modes.blend, a_modes.alphaToCoverage, a_modes.write, a_modes.blendExtra);
 			auto* raster = Pipeline::EngineRasterState(a_modes.fill, a_modes.cull, a_modes.depthBias, a_modes.scissor);
@@ -1362,12 +1329,12 @@ namespace DCLF::Features::Sky::Native
 			c.alphaTestRef = a_modes.alphaTest ? a_frame.alphaRef : 0.0f;
 			c.descriptors[0] = result.vertex;
 			c.descriptors[1] = result.rawPixel & ~result.pixel;
-			c.descriptors[2] = (a_frame.state->permutationData.ExtraShaderDescriptor &
+			c.descriptors[2] = (globals::state->permutationData.ExtraShaderDescriptor &
 								   ~(static_cast<std::uint32_t>(Extra::SourceAlphaBlend) | static_cast<std::uint32_t>(Extra::ProjectedTextureIsSRGB) |
 									   static_cast<std::uint32_t>(Extra::IsAurora))) |
 			                   (linearOn && effect.sourceAlpha ? static_cast<std::uint32_t>(Extra::SourceAlphaBlend) : 0u) |
 			                   (effect.aurora ? static_cast<std::uint32_t>(Extra::IsAurora) : 0u) | a_frame.reflection;
-			c.descriptors[3] = a_frame.state->permutationData.ExtraFeatureDescriptor;
+			c.descriptors[3] = globals::state->permutationData.ExtraFeatureDescriptor;
 			c.effectRadius = effect.radius;
 			c.baseTextureIsWorking = 0;
 			c.renderToUI = 0;
@@ -1532,7 +1499,7 @@ namespace DCLF::Features::Sky::Native
 		}
 
 		/** @brief The render frame's main camera (late look's turn of the snapshot's) as a world transform and frustum. False when it has none. */
-		bool MainCamera(RE::NiTransform& a_world, RE::NiFrustum& a_frustum, RE::NiPoint3& a_eye)
+		bool MainCamera(RE::NiTransform& a_world, RE::NiFrustum& a_frustum)
 		{
 			const auto& view = Snapshot::FrameCamera::View();
 			if (!view.valid)
@@ -1541,7 +1508,6 @@ namespace DCLF::Features::Sky::Native
 			a_world.translate = view.position;
 			a_world.scale = 1.0f;
 			a_frustum = view.frustum;
-			a_eye = view.position;
 			return true;
 		}
 	}
@@ -1572,8 +1538,7 @@ namespace DCLF::Features::Sky::Native
 		a_draws.clear();
 		RE::NiTransform world;
 		RE::NiFrustum frustum;
-		RE::NiPoint3 eye;
-		if (!MainCamera(world, frustum, eye)) {
+		if (!MainCamera(world, frustum)) {
 			a_why = "the adopted snapshot has no main camera";
 			return false;
 		}
@@ -1584,12 +1549,10 @@ namespace DCLF::Features::Sky::Native
 			return false;
 		if (batch.empty() && effects.empty() && clouds.empty())
 			return true;
-		Frame frame;
-		if (!frame.Read(a_inputs, *TicketGlobals(), a_why))
-			return false;
-		frame.eye = eye;
+		Frame frame(a_inputs, *TicketGlobals());
+		frame.eye = world.translate;
 		const Modes atBatch = Modes::AtPoint();
-		DrawRootPasses(frame, batch, effects, clouds, View::Main, atBatch, CloudModes(atBatch, !batch.empty()), Viewer::Of(world.rotate, eye),
+		DrawRootPasses(frame, batch, effects, clouds, View::Main, atBatch, CloudModes(atBatch, !batch.empty()), Viewer::Of(world.rotate, world.translate),
 			a_draws, a_owners, a_why);
 		return true;
 	}
@@ -1604,9 +1567,7 @@ namespace DCLF::Features::Sky::Native
 			return false;
 		if (batch.empty() && effects.empty() && clouds.empty())
 			return true;
-		Frame frame;
-		if (!frame.ReadFace(a_view, a_inputs, *TicketGlobals(), a_why))
-			return false;
+		const Frame frame(a_view, a_inputs, *TicketGlobals());
 		DrawRootPasses(frame, batch, effects, clouds, View::Face, Modes::FaceBatch(), Modes::FaceClouds(), Viewer::Of(a_view.world.rotate, a_view.eye),
 			a_draws, a_owners, a_why);
 		return true;
@@ -1639,23 +1600,19 @@ namespace DCLF::Features::Sky::Native
 			return PassResult::Failed;
 		}
 		const auto* root = TicketRoot();
-		Frame frame;
-		if (!frame.Read(a_inputs, root->globals, a_why))
-			return PassResult::Failed;
 		RE::NiTransform cameraWorld;
 		RE::NiFrustum frustum;
-		RE::NiPoint3 eye;
-		if (!MainCamera(cameraWorld, frustum, eye)) {
+		if (!MainCamera(cameraWorld, frustum)) {
 			a_why = "the adopted snapshot has no main camera";
 			return PassResult::Failed;
 		}
 		PassObject turned;
-		const auto& object = Turned(glare->pass, root->BillboardAt(glare->billboard), glare->relative, Viewer::Of(cameraWorld.rotate, eye), turned);
+		const auto& object = Turned(glare->pass, root->BillboardAt(glare->billboard), glare->relative, Viewer::Of(cameraWorld.rotate, cameraWorld.translate), turned);
 		// The group step's cull and alpha test for the glare's sub-group. The resolve functions leave the other modes at 0.
 		Modes modes;
 		modes.cull = (glare->sub == 2 || glare->sub == 3) ? Family::Mode::kCullNone : Family::Mode::kCullBack;
 		modes.alphaTest = glare->sub == 1 || glare->sub == 3 || glare->sub == 4;
 		modes.Setup(TechniqueOf(kGlarePass));
-		return BuildPass(frame, object, TechniqueOf(kGlarePass), modes, nullptr, a_draw, a_owners, a_why);
+		return BuildPass(Frame(a_inputs, root->globals), object, TechniqueOf(kGlarePass), modes, nullptr, a_draw, a_owners, a_why);
 	}
 }
