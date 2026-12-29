@@ -19,7 +19,6 @@
 #include <Render/RenderGraph/RenderGraph.h>
 #include <Resources/MemoryGroup.h>
 #include <Resources/Relocation.h>
-#include <Resources/RelocationRecord.h>
 
 #include <nlohmann/json.hpp>
 
@@ -27,7 +26,6 @@
 #include <chrono>
 #include <cmath>
 #include <fstream>
-#include <map>
 #include <unordered_map>
 
 namespace Vram
@@ -48,9 +46,8 @@ namespace Vram
 		struct GraphPart
 		{
 			std::vector<Row> rows;
-			std::uint64_t slack = 0;              // free space in the allocator's device-local blocks
-			std::uint64_t ledgerBytes = 0;        // device-local vkAllocateMemory, exact (BasicRHI's live ledger)
-			std::uint64_t ledgerSystemBytes = 0;  // the same ledger's system memory
+			std::uint64_t slack = 0;        // free space in the allocator's device-local blocks
+			std::uint64_t ledgerBytes = 0;  // device-local vkAllocateMemory, exact (BasicRHI's live ledger)
 			std::vector<std::pair<std::string, std::uint64_t>> driver;  // device-local memory no vkAllocateMemory shows, from the driver's report
 			std::uint64_t driverDeviceMemory = 0;  // the report's "device memory": every vkAllocateMemory on the device
 		};
@@ -71,8 +68,6 @@ namespace Vram
 					const bool deviceLocal = kind != static_cast<std::size_t>(LiveMemoryKind::System);
 					if (deviceLocal)
 						a_part.ledgerBytes += bytes;
-					else
-						a_part.ledgerSystemBytes += bytes;
 					a_part.rows.push_back({ .name = fmt::format("BasicRHI {} ({})", kSites[site], kKinds[kind]),
 						.owner = "ORG/Device memory",
 						.type = "Device memory",
@@ -291,26 +286,6 @@ namespace Vram
 			}
 			return lines;
 		}
-
-		// The same for system memory the GPU reads.
-		std::vector<Line> ReconcileNonLocal(const Snapshot& a_snapshot, const GraphPart& a_graph)
-		{
-			const auto& heap = a_snapshot.heaps[kSystemHeap];
-			const auto graphRows = CountedBytes(a_snapshot, false);
-			std::vector<Line> lines;
-			lines.push_back({ "System-memory heap usage (driver)", heap.usage, Kind::Total, 0,
-				heap.hasBudget && heap.usage >= heap.budget ? "at or past the driver's budget for system memory the GPU maps" :
-															  "the process's usage of the heaps that are not device-local" });
-			lines.push_back({ "ORG allocated", a_graph.ledgerSystemBytes, Kind::Total, 1, "every system-memory vkAllocateMemory BasicRHI made and has not freed" });
-			lines.push_back({ "ORG resources", graphRows, Kind::Attributed, 2, {} });
-			lines.push_back({ "Allocations not tracked", Clamp(Signed(a_graph.ledgerSystemBytes) - Signed(graphRows)), Kind::Residual, 2, {} });
-			const std::int64_t opaque = Signed(heap.usage) - Signed(a_graph.ledgerSystemBytes);
-			lines.push_back({ "Not accounted by ORG", Clamp(opaque), Kind::Opaque, 1,
-				opaque < 0 ? fmt::format("ORG accounts for {:.1f} MB more than the driver reports", MiB(Clamp(-opaque))) :
-							 "the driver's own, other APIs in the process, memory spilled out of video memory" });
-			return lines;
-		}
-
 	}
 
 	Snapshot Current()
@@ -339,41 +314,14 @@ namespace Vram
 		snapshot.heaps[kSystemHeap].attributed = CountedBytes(snapshot, false);
 
 		snapshot.reconciliation = Reconcile(snapshot, part);
-		snapshot.nonLocalReconciliation = ReconcileNonLocal(snapshot, part);
 		return snapshot;
 	}
 
 	namespace
 	{
-		nlohmann::json RelocationJson()
-		{
-			using namespace org::relocation;
-			const auto stats = GetStats();
-			nlohmann::json json = { { "moved", stats.moved }, { "movedBytes", stats.movedBytes }, { "retired", stats.retired },
-				{ "retiredBytes", stats.retiredBytes }, { "awaitingRetirement", stats.awaitingRetirement },
-				{ "awaitingRetirementBytes", stats.awaitingRetirementBytes }, { "journalHead", stats.journalHead }, { "stress", Service::Get().Stress() } };
-			json["ignored"] = nlohmann::json::object();
-			for (std::size_t i = 0; i < stats.ignored.size(); ++i)
-				json["ignored"][IgnoreReasonName(static_cast<IgnoreReason>(i))] = stats.ignored[i];
-			json["records"] = nlohmann::json::object();
-			for (std::size_t i = 0; i < stats.records.size(); ++i)
-				json["records"][ClassName(static_cast<Class>(i))] = { { "count", stats.records[i] }, { "bytes", stats.recordBytes[i] } };
-			json["poison"] = { { "kept", stats.poisonKept }, { "keptBytes", stats.poisonKeptBytes } };
-			// Only StaticTextures' blocks hold relocation sources and targets.
-			json["memoryGroups"] = nlohmann::json::object();
-			for (const auto group : { org::MemoryGroup::PerFrame, org::MemoryGroup::Mapped, org::MemoryGroup::MappedLarge, org::MemoryGroup::StaticTextures,
-					 org::MemoryGroup::EngineTextures, org::MemoryGroup::PinnedBuffers }) {
-				rhi::ma::Statistics groupStats{};
-				if (org::memory::MemoryGroupStatistics(group, groupStats))
-					json["memoryGroups"][org::MemoryGroupName(group)] = { { "blocks", groupStats.blockCount }, { "blockBytes", groupStats.blockBytes },
-						{ "allocations", groupStats.allocationCount }, { "allocationBytes", groupStats.allocationBytes } };
-			}
-			return json;
-		}
-
 		/**
 		 * @brief Every engine texture, oldest first, with its holder counts. More than one ORG row for a uid means a retired backing still waits for
-		 * the GPU. Textures outside the usual bucket of the histogram are held by something more, such as a feature's binding.
+		 * the GPU. Most textures share one pair of holder counts. One with more is held by something more, such as a feature's binding.
 		 */
 		nlohmann::json EngineTexturesJson(const Snapshot& a_snapshot)
 		{
@@ -394,19 +342,10 @@ namespace Vram
 
 			auto live = Textures::Live();
 			std::ranges::sort(live, [](const auto& a, const auto& b) { return a.ageSeconds > b.ageSeconds; });
-			struct Bucket
-			{
-				std::uint32_t count = 0;
-				std::uint64_t bytes = 0;
-			};
-			std::map<std::pair<long, long>, Bucket> byReferences;
 			std::uint64_t totalBytes = 0;
 			json["textures"] = nlohmann::json::array();
 			for (const auto& texture : live) {
 				const auto rows = graphRows.find(texture.resourceId);
-				auto& bucket = byReferences[{ texture.recordReferences, texture.graphReferences }];
-				++bucket.count;
-				bucket.bytes += texture.bytes;
 				totalBytes += texture.bytes;
 				json["textures"].push_back({ { "name", texture.name }, { "uid", texture.resourceId }, { "bytes", texture.bytes },
 					{ "ageSeconds", std::round(texture.ageSeconds * 10.0) / 10.0 }, { "recordRefs", texture.recordReferences },
@@ -418,9 +357,6 @@ namespace Vram
 			}
 			json["count"] = live.size();
 			json["bytes"] = totalBytes;
-			json["byReferences"] = nlohmann::json::array();
-			for (const auto& [refs, bucket] : byReferences)
-				json["byReferences"].push_back({ { "recordRefs", refs.first }, { "graphRefs", refs.second }, { "count", bucket.count }, { "bytes", bucket.bytes } });
 			return json;
 		}
 
@@ -449,13 +385,9 @@ namespace Vram
 			json["heaps"].push_back({ { "index", heap.index }, { "deviceLocal", heap.deviceLocal }, { "size", heap.size }, { "usage", heap.usage },
 				{ "budget", heap.budget },
 				{ "attributed", heap.attributed }, { "usageAtBudget", heap.usageAtBudget } });
-		const auto addLines = [&](const char* a_key, const std::vector<Line>& a_lines) {
-			for (const auto& line : a_lines)
-				json[a_key].push_back({ { "label", line.label }, { "bytes", line.bytes }, { "depth", line.depth }, { "kind", static_cast<int>(line.kind) },
-					{ "note", line.note } });
-		};
-		addLines("reconciliation", snapshot.reconciliation);
-		addLines("nonLocalReconciliation", snapshot.nonLocalReconciliation);
+		for (const auto& line : snapshot.reconciliation)
+			json["reconciliation"].push_back({ { "label", line.label }, { "bytes", line.bytes }, { "depth", line.depth }, { "kind", static_cast<int>(line.kind) },
+				{ "note", line.note } });
 		// The kernel's figures do not depend on the API.
 		if (const auto gpu = basic_telemetry::process_memory::ReadGpu(); gpu.valid)
 			json["kernel"] = { { "localUsage", gpu.localUsage }, { "localBudget", gpu.localBudget }, { "nonLocalUsage", gpu.nonLocalUsage },
@@ -463,7 +395,6 @@ namespace Vram
 		// Private bytes include driver commit that is not in RAM.
 		if (const auto process = basic_telemetry::process_memory::ReadProcess(); process.valid)
 			json["process"] = { { "privateBytes", process.privateBytes }, { "workingSet", process.workingSet }, { "peakWorkingSet", process.peakWorkingSet } };
-		json["relocation"] = RelocationJson();
 		json["engineTextures"] = EngineTexturesJson(snapshot);
 		json["heldVersions"] = HeldVersionsJson();
 		for (const auto& row : snapshot.rows)

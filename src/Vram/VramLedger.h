@@ -66,15 +66,14 @@ namespace Vram
 	{
 		std::vector<Row> rows;
 		std::vector<Heap> heaps;
-		std::vector<Line> reconciliation;          // device-local heaps
-		std::vector<Line> nonLocalReconciliation;  // the others
+		std::vector<Line> reconciliation;  // device-local heaps
 	};
 
 	/** @brief The memory now, by thousands of rows, so not for every frame. Empty without the render graph. Render thread. */
 	Snapshot Current();
 
-	/** @brief The snapshot, plus what keeps memory alive: every engine texture with its age and holder counts, a histogram of those counts,
-	*  and the replaced graph versions something still holds. Render thread. */
+	/** @brief The snapshot, plus what keeps memory alive: every engine texture with its age and holder counts, and the replaced graph
+	*  versions something still holds. Render thread. */
 	std::string JsonText();
 
 	/** @brief Writes CommunityShaders-VRAM-<ms>.json under a_directory. Empty on failure. Render thread. */
