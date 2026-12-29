@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/Extensions/Registry.h"

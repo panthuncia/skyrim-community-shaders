@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/TableFamilies.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "Utils/Hash.h"

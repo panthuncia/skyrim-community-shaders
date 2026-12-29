@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/Reports.h"
 #include "SceneRenderer/Extensions/Registry.h"
 

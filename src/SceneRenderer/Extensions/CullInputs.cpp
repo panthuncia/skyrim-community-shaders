@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Render/Resources/Helpers.h"
 
 #include "SceneRenderer/Extensions/CullInputs.h"

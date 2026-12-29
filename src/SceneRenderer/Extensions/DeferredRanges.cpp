@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"

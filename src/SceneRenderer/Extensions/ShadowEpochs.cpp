@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/ShadowEpochs.h"
 
 namespace SceneRenderer::Extensions

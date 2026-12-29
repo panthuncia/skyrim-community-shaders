@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/PayloadProducts.h"
 #include "SceneRenderer/Extensions/Registry.h"
 

@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/PaletteRows.h"
 
 namespace SceneRenderer::Extensions

@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 

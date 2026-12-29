@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"

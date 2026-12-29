@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/LatePoses.h"
 
 namespace SceneRenderer::Extensions

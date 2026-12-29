@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Gpu/FrameValues.h"

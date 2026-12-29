@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/LightVolumes.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Render/Internal.h"

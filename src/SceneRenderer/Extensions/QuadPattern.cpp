@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/QuadPattern.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/PaletteRows.h"

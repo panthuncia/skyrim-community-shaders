@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/SunVolume.h"
 #include "SceneRenderer/Render/Internal.h"
 

@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/Views.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"

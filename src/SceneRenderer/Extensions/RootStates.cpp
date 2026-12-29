@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 

@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 
 namespace SceneRenderer::Extensions

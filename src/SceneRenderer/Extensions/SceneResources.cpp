@@ -1,4 +1,3 @@
-
 // First, because volk must precede every Vulkan header in the translation unit.
 #include "SceneRenderer/Render/Internal.h"
 

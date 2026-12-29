@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/PrimaryView.h"
 
 namespace SceneRenderer::Extensions

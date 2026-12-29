@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/Registry.h"
 

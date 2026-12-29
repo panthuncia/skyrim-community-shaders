@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/VertexStreams.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/Registry.h"

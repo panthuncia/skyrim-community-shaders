@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/NodeCaptures.h"
 #include "RenderGraph/Fatal.h"
 

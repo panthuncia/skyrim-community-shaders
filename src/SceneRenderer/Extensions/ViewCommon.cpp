@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/ViewCommon.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"

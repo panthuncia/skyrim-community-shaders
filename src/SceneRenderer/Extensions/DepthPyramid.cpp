@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/DepthPyramid.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Render/Internal.h"

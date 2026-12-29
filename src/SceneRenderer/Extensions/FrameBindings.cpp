@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"

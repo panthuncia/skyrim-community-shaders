@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "Utils/FormReload.h"

@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Extensions/MainRanges.h"
 
 #include <algorithm>
