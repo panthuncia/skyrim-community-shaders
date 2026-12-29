@@ -1,6 +1,7 @@
 // Retirement: CS's retirement clock, OMS's join of the graph host's retired callback and a CPU pipeline's frame timeline.
 #include "RenderGraph/Async/Retirement.h"
 
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
 #include <ORGModuleServices/BackingPool.h>
@@ -39,7 +40,11 @@ namespace RenderGraph::Frame::Retirement
 			wake();
 	}
 
-	void SetRetiredWake(void (*a_wake)()) { g_retiredWake.store(a_wake, std::memory_order_release); }
+	void SetRetiredWake(void (*a_wake)())
+	{
+		if (void (*known)() = nullptr; !g_retiredWake.compare_exchange_strong(known, a_wake, std::memory_order_acq_rel) && known != a_wake)
+			RenderGraph::Fatal("retirement", "a second listener asked for the graph's retired callback (SetRetiredWake), which has room for one");
+	}
 
 	void SetCpuFrameTimeline(std::shared_ptr<rhi::TimelinePtr> a_timeline)
 	{
