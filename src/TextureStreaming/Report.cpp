@@ -122,7 +122,6 @@ namespace TextureStreaming::Report
 			settings.baseSize, settings.budgetMB, settings.rateMB, settings.distance, settings.distanceScale, settings.feedback, settings.visibleOffset, a_stats.distancePullback,
 			a_stats.visiblePullback);
 
-		// Streamed: each texture's current window.
 		Sums causes, pins, streamedFiles;
 		Sum streamed;
 		std::uint64_t wanted = 0, full = 0;
@@ -148,7 +147,7 @@ namespace TextureStreaming::Report
 			logger::info("[TextureReport] streamed, pinned to full size by: {}", Text(pins));
 		logger::info("[TextureReport] streamed, largest: {}", Largest(largest));
 
-		// Windows no texture shows: replaced or let go, and still alive.
+		// Windows no texture shows are still alive after being replaced or let go.
 		Sum shown, waiting, leaving, leftBehind;
 		Sums holders;
 		largest.clear();
@@ -172,7 +171,6 @@ namespace TextureStreaming::Report
 		if (leftBehind.count)
 			logger::info("[TextureReport] windows left behind, by holders: {}; largest: {}", Text(holders), Largest(largest));
 
-		// Loaded whole, by the engine.
 		Sums reasons, engineFiles, references;
 		Sum engine, wholeFiles;
 		largest.clear();
@@ -198,7 +196,7 @@ namespace TextureStreaming::Report
 		logger::info("[TextureReport] loaded whole, by holders of the record and of the image: {}", Text(references, kLargest));
 		logger::info("[TextureReport] loaded whole, largest: {}", Largest(largest));
 
-		// Made through the device, by the engine's other paths and by other plugins.
+		// Made by the engine's other paths and by other plugins.
 		Sum own;
 		largest.clear();
 		for (auto& image : RenderGraph::Engine::Native::OwnImages()) {
@@ -207,8 +205,7 @@ namespace TextureStreaming::Report
 		}
 		logger::info("[TextureReport] images with memory of their own: {} ({:.0f} MiB); largest: {}", own.count, MiB(own.bytes), Largest(largest));
 
-		// The allocator's own count of each kind. Windows and the files loaded whole carry an owner label under this path; whole textures
-		// also have a memory group.
+		// Windows and the files loaded whole carry an owner label under this path; whole textures also have a memory group.
 		Sums folders;
 		Sum labelled;
 		std::uint64_t spilled = 0;

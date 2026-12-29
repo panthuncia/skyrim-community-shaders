@@ -54,7 +54,7 @@ namespace DCLF
 		constexpr std::uint32_t kMaxBuilds = 8;
 		constexpr std::uint64_t kMaxTexels = 16ull << 20;
 
-		// The dispatches, in order, each a gate entry whose z (or y) is the run's builds. Dilate's 64 threads write a word each.
+		// The dispatches in order, each a gate entry. Dilate's 64 threads write a word each.
 		enum Entry : std::uint32_t
 		{
 			kFine,
@@ -82,11 +82,10 @@ namespace DCLF
 			ShaderBindings::Latch builds;
 		};
 
-		// For the report.
 		std::atomic<std::uint32_t> g_live{ 0 }, g_chunks{ 0 };
 		std::atomic<std::uint64_t> g_asked{ 0 }, g_built{ 0 }, g_dropped{ 0 };
 
-		/** @brief Whether a view's texture can have a pyramid of a_channel, and the texels of its finest loaded mip. */
+		/** @brief Whether the view's texture can have a pyramid, and the texels of its finest loaded mip. */
 		bool Suits(ID3D11ShaderResourceView* a_view, std::uint32_t a_channel, std::uint64_t& a_texels)
 		{
 			D3D11_SHADER_RESOURCE_VIEW_DESC view{};
@@ -122,8 +121,7 @@ namespace DCLF
 				return false;
 			D3D11_TEXTURE2D_DESC desc{};
 			texture->GetDesc(&desc);
-			// The GPU can write a render target at any time, which nothing here would hear of. A plugin's texture is a copy, and each new
-			// copy is a new import.
+			// The GPU can write a render target at any time. A plugin's texture is a copy, and each new copy is a new import.
 			if ((desc.BindFlags & (D3D11_BIND_RENDER_TARGET | D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_DEPTH_STENCIL)) != 0 &&
 				!RenderGraph::Engine::SideTextures::Follow(a_view))
 				return false;
@@ -138,7 +136,7 @@ namespace DCLF
 		}
 	}
 
-	/** @brief One buffer of kChunkPlaces places. The scene lane's, except the buffer and its ref, which never change. */
+	/** @brief The scene lane's, except the buffer and its ref, which never change. */
 	struct HeightBounds::Chunk
 	{
 		std::shared_ptr<org::Buffer> buffer;
@@ -168,13 +166,12 @@ namespace DCLF
 			FreedPlaces().Push({ std::move(chunk), place });
 	}
 
-	/** @brief The graph side: the build pass, and the pyramids still to build. */
 	struct HeightBounds::Build
 	{
 		std::array<RenderGraph::Programs::Fixed<ComputeProgram>, kEntries> programs;
 		std::unique_ptr<GraphResources::StructuredBuffer> scratch;
-		std::shared_ptr<org::LatchBlock> latch;      // BuildWords by build
-		std::shared_ptr<RenderGraph::RunGate> gate;  // kEntries
+		std::shared_ptr<org::LatchBlock> latch;  // BuildWords by build
+		std::shared_ptr<RenderGraph::RunGate> gate;
 		RenderGraph::Frame::DeclaredClient client;
 		// From the scene lane, weak: a pyramid nobody holds any more is not built.
 		RenderGraph::Frame::EventQueue<std::weak_ptr<Pyramid>, 1024> asked;
@@ -211,10 +208,9 @@ namespace DCLF
 	};
 
 	/**
-	 * @brief Builds the run's pyramids. The sources and the pyramids are read and written by heap slot and declared by no pass: a source is
-	 * a texture at rest, and the draws read a pyramid through their material's row, only in runs submitted after this one. So the pass
-	 * places full memory barriers itself: before, for the scratch and the sources' uploads, between its dispatches, and after, for the
-	 * draws.
+	 * @brief The sources and the pyramids are reached by heap slot and declared by no pass: a source is a texture at rest, and draws read a
+	 * pyramid only in runs submitted after this one. So the pass places full memory barriers itself, for the sources' uploads, between its
+	 * dispatches, and for the draws.
 	 */
 	class HeightBounds::Build::Pass final : public org::TypedRenderGraphPass<HeightBounds::Build::Pass, HeightBounds::Build::Frame, HeightBounds::Build::Bindings>
 	{
@@ -239,7 +235,7 @@ namespace DCLF
 
 		// Its commands depend on the run only through SkipsAtExecution and its latch regions.
 		static constexpr bool kRecordKeyedBySkip = true;
-		// A late recording worker may record it: Record reads only its run, bindings and frame data.
+		// Record reads only its run, bindings and frame data.
 		static constexpr bool kRecordOnWorker = true;
 
 		static bool SkipsAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
@@ -279,7 +275,7 @@ namespace DCLF
 			}
 			auto source = pyramid->source.lock();
 			if (!source) {
-				// The texture went first. Whoever asked asks again for the one it has now.
+				// Whoever asked asks again for the texture it has now.
 				pending.pop_front();
 				g_dropped.fetch_add(1, std::memory_order_relaxed);
 				pyramid->replies->Push(pyramid.get());
@@ -348,7 +344,7 @@ namespace DCLF
 		for (std::uint32_t entry = 0; entry < kEntries; ++entry)
 			made->programs[entry] = RenderGraph::Programs::Queue(kName,
 				ComputeProgram::Desc{ .source = kShader, .entry = kEntryPoints[entry], .constantWords = ShaderBindings::Words<PushBlock>() });
-		// Every cell of the run's builds, 16 bits a bound.
+		// 16 bits a bound.
 		D3D11_BUFFER_DESC desc{};
 		desc.ByteWidth = kCells * kMaxBuilds * sizeof(std::uint32_t);
 		desc.Usage = D3D11_USAGE_DEFAULT;
@@ -362,7 +358,7 @@ namespace DCLF
 		made->latch = RenderGraph::MakeLatch("ExtendedMaterials::HeightBounds::Latch", sizeof(BuildWords) * kMaxBuilds);
 		made->gate = RenderGraph::RunGate::Create("ExtendedMaterials::HeightBounds::Gate", kEntries);
 		using namespace RenderGraph::Frame;
-		// The client never changes, so its key is constant. The build lives as long as the process.
+		// The client never changes, so its key is constant.
 		made->client = DeclareClient<bool>(
 			kClientId, {}, [](const Inputs&) -> std::optional<bool> { return true; },
 			[state = made.get()](const bool&, FrameAnchors::ClientDesc& a_client) { return state->MakeClient(a_client); });
@@ -398,7 +394,6 @@ namespace DCLF
 				chunk->buffer->SetName("ExtendedMaterials::HeightBounds");
 				// The material rows hold its raw refs, so it stays where it is.
 				(void)chunk->buffer->PinBacking();
-				// No pass declares it (Build::Pass).
 				if (RenderGraph::UndeclaredAccess::On())
 					RenderGraph::UndeclaredAccess::NoteHostFeedback(chunk->buffer);
 				RenderGraph::Memcheck::DeclareFeedback(chunk->buffer->GetAPIResource().GetHandle());
@@ -453,7 +448,6 @@ namespace DCLF
 		pyramid->texels = texels;
 		pyramid->replies = &a_replies;
 		live[key] = pyramid;
-		// Amortized cleanup of pyramids nobody holds.
 		for (std::uint32_t i = 0; i < 2 && !live.empty(); ++i) {
 			liveSweep = (liveSweep + 1) % live.size();
 			if (const auto swept = live.begin() + static_cast<std::ptrdiff_t>(liveSweep); swept->second.expired())
