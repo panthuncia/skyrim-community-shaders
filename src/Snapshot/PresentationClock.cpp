@@ -123,9 +123,7 @@ namespace Snapshot::PresentationClock
 
 	float Frame::Alpha(Clock a_clock, double a_from, double a_to) const
 	{
-		if (!active)
-			return 1.0f;
-		return PairAlpha(present[static_cast<std::size_t>(a_clock)], a_from, a_to);
+		return active ? PairAlpha(present[static_cast<std::size_t>(a_clock)], a_from, a_to) : 1.0f;
 	}
 
 	double MainTime(const FrameSnapshot& a_snapshot) { return MainTime(GameCameraAccess::Sample(a_snapshot)); }
@@ -136,11 +134,10 @@ namespace Snapshot::PresentationClock
 
 	void BeginRender(const FrameSnapshot& a_snapshot, bool a_historyBreak)
 	{
-		static const bool registered = [] {
+		[[maybe_unused]] static const bool registered = [] {
 			::Testing::RegisterExitReport([] { logger::info("{}", StatsLine()); });
 			return true;
 		}();
-		(void)registered;
 		auto& state = Get();
 		auto& frame = state.frame;
 		auto& main = state.sources[static_cast<std::size_t>(Clock::Main)];
@@ -246,15 +243,16 @@ namespace Snapshot::PresentationClock
 	{
 		const auto& state = Get();
 		const auto c = static_cast<std::size_t>(a_clock);
-		Stats stats;
-		stats.periodMs = state.periodMs[c].load(std::memory_order_relaxed);
-		stats.marginMs = state.marginMs[c].load(std::memory_order_relaxed);
-		stats.delayMs = state.delayMs[c].load(std::memory_order_relaxed);
-		stats.samples = state.samples[c].load(std::memory_order_relaxed);
-		stats.anchors = state.anchors[c].load(std::memory_order_relaxed);
-		stats.lateRenders = state.lateRenders[c].load(std::memory_order_relaxed);
-		stats.alpha = state.alpha[c].load(std::memory_order_relaxed);
-		return stats;
+		const auto load = [c](const auto& a_values) { return a_values[c].load(std::memory_order_relaxed); };
+		return {
+			.periodMs = load(state.periodMs),
+			.marginMs = load(state.marginMs),
+			.delayMs = load(state.delayMs),
+			.alpha = load(state.alpha),
+			.samples = load(state.samples),
+			.anchors = load(state.anchors),
+			.lateRenders = load(state.lateRenders),
+		};
 	}
 
 	std::uint64_t Resets() { return Get().resets.load(std::memory_order_relaxed); }
