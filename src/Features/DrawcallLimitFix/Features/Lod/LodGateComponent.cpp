@@ -252,8 +252,7 @@ namespace DCLF::Features::Lod::Gates
 			gate.flipFrame = SceneClock::Step();
 			// Each slot takes the phases recorded at its last evaluation.
 			for (auto* geometry : gate.incomingGeometries)
-				if (a_context.TrackedStateOf(geometry).tracked)
-					a_context.SetEntryVeto(geometry, 0);
+				a_context.SetEntryVeto(geometry, 0);
 			for (auto* geometry : gate.outgoingGeometries) {
 				const auto entry = a_context.TrackedStateOf(geometry);
 				if (!entry.tracked)

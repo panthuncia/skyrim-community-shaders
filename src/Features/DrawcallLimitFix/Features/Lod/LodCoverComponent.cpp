@@ -43,11 +43,8 @@ namespace DCLF::Features::Lod::Covers
 				return true;  // detached since
 			if (!entry.classified || entry.leafWaiting)
 				return false;
-			const auto reason = static_cast<Ineligible>(entry.reason);
-			if (reason != Ineligible::None)
-				return true;
-			// Held out on purpose, as a glow sprite that Light Limit Fix draws as a light. It may never join the set.
-			if (entry.veto == Api::kVetoHold)
+			// An entry can be held out on purpose, as a glow sprite that Light Limit Fix draws as a light. It may never join the set.
+			if (static_cast<Ineligible>(entry.reason) != Ineligible::None || entry.veto == Api::kVetoHold)
 				return true;
 			return entry.resident && !entry.waiting && !entry.veto;
 		}

@@ -183,13 +183,25 @@ namespace DCLF::Features::Lod::Covers
 				a_roots.emplace_back(object);
 		}
 
-		void CollectCell(RE::TESObjectCELL& a_cell, std::vector<RE::NiPointer<RE::NiAVObject>>& a_roots)
+		std::vector<RE::NiPointer<RE::NiAVObject>> CollectCell(RE::TESObjectCELL& a_cell)
 		{
+			std::vector<RE::NiPointer<RE::NiAVObject>> roots;
 			a_cell.ForEachReference([&](RE::TESObjectREFR* a_reference) {
 				if (Replaces(a_reference))
-					AddRoot(*a_reference, a_roots);
+					AddRoot(*a_reference, roots);
 				return RE::BSContainer::ForEachResult::kContinue;
 			});
+			return roots;
+		}
+
+		/** @brief The engine's list of a cell's large references, whose first entry is the count of the rest. Empty without one. */
+		std::span<const std::uint32_t> LargeReferencesOf(const RE::TESWorldSpace& a_world, std::int32_t a_x, std::int32_t a_y)
+		{
+			const auto& cells = a_world.largeRefData.cellFormIDMapFiltered;
+			const auto it = cells.find(RE::CellID(static_cast<std::int16_t>(a_y), static_cast<std::int16_t>(a_x)));
+			if (it == cells.end() || !it->second)
+				return {};
+			return { it->second + 1, it->second[0] };
 		}
 
 		/**
@@ -200,9 +212,7 @@ namespace DCLF::Features::Lod::Covers
 		 */
 		bool HasUnresolvedLarge(const RE::TESWorldSpace& a_world, std::int32_t a_x, std::int32_t a_y)
 		{
-			const auto& cells = a_world.largeRefData.cellFormIDMapFiltered;
-			const auto it = cells.find(RE::CellID(static_cast<std::int16_t>(a_y), static_cast<std::int16_t>(a_x)));
-			return it != cells.end() && it->second && std::ranges::contains(std::span(it->second + 1, it->second[0]), 0u);
+			return std::ranges::contains(LargeReferencesOf(a_world, a_x, a_y), 0u);
 		}
 
 		/**
@@ -212,12 +222,8 @@ namespace DCLF::Features::Lod::Covers
 		 */
 		bool CollectLarge(RE::TESWorldSpace& a_world, std::int32_t a_x, std::int32_t a_y, bool a_engineLoaded, std::vector<RE::NiPointer<RE::NiAVObject>>& a_roots)
 		{
-			const auto& cells = a_world.largeRefData.cellFormIDMapFiltered;
-			const auto it = cells.find(RE::CellID(static_cast<std::int16_t>(a_y), static_cast<std::int16_t>(a_x)));
-			if (it == cells.end() || !it->second)
-				return a_engineLoaded;
 			std::size_t wanted = 0;
-			for (const std::uint32_t id : std::span(it->second + 1, it->second[0])) {
+			for (const std::uint32_t id : LargeReferencesOf(a_world, a_x, a_y)) {
 				auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(id);
 				if (!Replaces(reference))
 					continue;
@@ -393,9 +399,7 @@ namespace DCLF::Features::Lod::Covers
 			static void thunk(RE::TESObjectCELL* a_cell, bool a_flag)
 			{
 				// The attach fades every reference in from nothing, also large references that are drawn already and whose LOD is hidden.
-				std::vector<RE::NiPointer<RE::NiAVObject>> shown;
-				if (Followed(*a_cell))
-					CollectCell(*a_cell, shown);
+				auto shown = Followed(*a_cell) ? CollectCell(*a_cell) : std::vector<RE::NiPointer<RE::NiAVObject>>{};
 				std::erase_if(shown, [](const auto& a_root) {
 					const auto* fade = a_root->AsFadeNode();
 					return !fade || !(fade->GetFadeAmount() > 0.0f) || fade->GetRuntimeData().currentFade < fade->GetFadeAmount();
@@ -408,8 +412,7 @@ namespace DCLF::Features::Lod::Covers
 				if (!at)
 					return;
 				// Outside the terrain lock: the walk takes the cell's.
-				std::vector<RE::NiPointer<RE::NiAVObject>> roots;
-				CollectCell(*a_cell, roots);
+				const auto roots = CollectCell(*a_cell);
 				TerrainLock lock;
 				NameLand(*a_cell, at->cellX, at->cellY);
 				auto* cover = Open(Kind::Cell, at->cellX, at->cellY, a_cell);
@@ -447,12 +450,8 @@ namespace DCLF::Features::Lod::Covers
 				// FollowKeptCells can have opened one between the two, and a cover may not outlive its cell.
 				if (Followed(*a_cell)) {
 					TerrainLock lock;
-					while (true) {
-						const auto it = std::ranges::find(covers, a_cell, &Cover::cell);
-						if (it == covers.end())
-							break;
+					for (auto it = std::ranges::find(covers, a_cell, &Cover::cell); it != covers.end(); it = std::ranges::find(covers, a_cell, &Cover::cell))
 						Close(*it);
-					}
 				}
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -484,8 +483,7 @@ namespace DCLF::Features::Lod::Covers
 					const auto* at = cell && Followed(*cell) ? cell->GetCoordinates() : nullptr;
 					if (!at)
 						continue;
-					std::vector<RE::NiPointer<RE::NiAVObject>> roots;
-					CollectCell(*cell, roots);
+					const auto roots = CollectCell(*cell);
 					TerrainLock lock;
 					if (cell->cellState.get() != RE::TESObjectCELL::CellState::kAttached || Find(Kind::Cell, at->cellX, at->cellY))
 						continue;
@@ -624,9 +622,7 @@ namespace DCLF::Features::Lod::Covers
 			}
 			// Outside the lock: the walk takes the cell's.
 			for (auto* cell : cells) {
-				std::vector<RE::NiPointer<RE::NiAVObject>> roots;
-				CollectCell(*cell, roots);
-				EndFadeIn(roots);
+				EndFadeIn(CollectCell(*cell));
 				UpdateTreeBillboards(&a_manager, cell);
 			}
 		}
@@ -681,8 +677,7 @@ namespace DCLF::Features::Lod::Covers
 				}
 			}
 			for (auto* cell : late) {
-				std::vector<RE::NiPointer<RE::NiAVObject>> roots;
-				CollectCell(*cell, roots);
+				const auto roots = CollectCell(*cell);
 				TerrainLock lock;
 				if (const auto it = std::ranges::find_if(covers, [&](const Cover& a_cover) { return a_cover.kind == Kind::Cell && a_cover.cell == cell && !a_cover.named; }); it != covers.end()) {
 					if (it->holds)
@@ -791,20 +786,15 @@ namespace DCLF::Features::Lod::Covers
 						edges[2] += y == y0;
 						edges[3] += y == y1;
 					}
-					switch (std::ranges::max_element(edges) - edges.begin()) {
-					case 0:
+					const auto worst = std::ranges::max_element(edges) - edges.begin();
+					if (worst == 0)
 						++x0;
-						break;
-					case 1:
+					else if (worst == 1)
 						--x1;
-						break;
-					case 2:
+					else if (worst == 2)
 						++y0;
-						break;
-					default:
+					else
 						--y1;
-						break;
-					}
 					std::erase_if(missing, [&](const auto& a_at) { return a_at.first < x0 || a_at.first > x1 || a_at.second < y0 || a_at.second > y1; });
 				}
 				if (x0 > x1 || y0 > y1) {
