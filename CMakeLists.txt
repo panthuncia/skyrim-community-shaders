@@ -405,15 +405,13 @@ if(NVPERF_SUPPORT)
         )
     endif()
     # The SDK as a target: the plugin links it, and OpenRenderGraph picks it up by name.
-    if(NOT TARGET NVPerf::Host)
-        add_library(NVPerf::Host UNKNOWN IMPORTED GLOBAL)
-        set_target_properties(
-            NVPerf::Host
-            PROPERTIES
-                IMPORTED_LOCATION "${NVPERF_LIBRARY}"
-                INTERFACE_INCLUDE_DIRECTORIES "${NVPERF_INCLUDE_DIR}"
-        )
-    endif()
+    add_library(NVPerf::Host UNKNOWN IMPORTED GLOBAL)
+    set_target_properties(
+        NVPerf::Host
+        PROPERTIES
+            IMPORTED_LOCATION "${NVPERF_LIBRARY}"
+            INTERFACE_INCLUDE_DIRECTORIES "${NVPERF_INCLUDE_DIR}"
+    )
     target_link_libraries(${PROJECT_NAME} PRIVATE NVPerf::Host delayimp)
     target_link_options(
         ${PROJECT_NAME}
@@ -936,52 +934,39 @@ foreach(_line IN LISTS _RUNTIME_LINES)
     endif()
 endforeach()
 
-# FSR requires the pinned Vulkan runtime to be present and unmodified.
-set(_FFX_VK_RUNTIME
-    "${CMAKE_SOURCE_DIR}/package/SKSE/Plugins/CommunityShaders/bin/amd_fidelityfx_vk.dll"
-)
-if(NOT EXISTS "${_FFX_VK_RUNTIME}")
-    message(FATAL_ERROR "Missing Vulkan FSR runtime: ${_FFX_VK_RUNTIME}")
-endif()
-set(_FFX_VK_PINNED
-    "${CMAKE_SOURCE_DIR}/extern/Streamline/external/fidelityfx-bin/amd_fidelityfx_vk.dll"
-)
-if(NOT EXISTS "${_FFX_VK_PINNED}")
+# The FSR runtimes must also be the ones the Streamline fork pins. The one for D3D12 is there only when the fork's own FidelityFX
+# SDK submodule is checked out.
+set(_FFX_PINNED_DIR "${CMAKE_SOURCE_DIR}/extern/Streamline/external")
+if(NOT EXISTS "${_FFX_PINNED_DIR}/fidelityfx-bin/amd_fidelityfx_vk.dll")
     message(
         FATAL_ERROR
-        "Missing pinned Vulkan FSR runtime: ${_FFX_VK_PINNED}; run git lfs pull in extern/Streamline"
+        "Missing pinned Vulkan FSR runtime in ${_FFX_PINNED_DIR}; run git lfs pull in extern/Streamline"
     )
 endif()
-file(SHA256 "${_FFX_VK_RUNTIME}" _FFX_VK_RUNTIME_SHA256)
-file(SHA256 "${_FFX_VK_PINNED}" _FFX_VK_PINNED_SHA256)
-if(NOT _FFX_VK_RUNTIME_SHA256 STREQUAL _FFX_VK_PINNED_SHA256)
-    message(
-        FATAL_ERROR
-        "Packaged Vulkan FSR runtime does not match the pinned Streamline fork"
+foreach(
+    _pinned
+    IN
+    ITEMS
+        fidelityfx-bin/amd_fidelityfx_vk.dll
+        fidelityfx-sdk/PrebuiltSignedDLL/amd_fidelityfx_dx12.dll
+)
+    if(NOT EXISTS "${_FFX_PINNED_DIR}/${_pinned}")
+        continue()
+    endif()
+    get_filename_component(_runtime "${_pinned}" NAME)
+    file(SHA256 "${_FFX_PINNED_DIR}/${_pinned}" _expected)
+    file(
+        SHA256
+        "${CMAKE_SOURCE_DIR}/package/SKSE/Plugins/CommunityShaders/bin/${_runtime}"
+        _actual
     )
-endif()
-
-# Native D3D12's FSR runtime (sl.fsr on a D3D12 device): AMD's signed amd_fidelityfx_dx12.dll, pinned to the FidelityFX SDK the fork
-# carries when that submodule is checked out.
-set(_FFX_DX12_RUNTIME
-    "${CMAKE_SOURCE_DIR}/package/SKSE/Plugins/CommunityShaders/bin/amd_fidelityfx_dx12.dll"
-)
-if(NOT EXISTS "${_FFX_DX12_RUNTIME}")
-    message(FATAL_ERROR "Missing D3D12 FSR runtime: ${_FFX_DX12_RUNTIME}")
-endif()
-set(_FFX_DX12_PINNED
-    "${CMAKE_SOURCE_DIR}/extern/Streamline/external/fidelityfx-sdk/PrebuiltSignedDLL/amd_fidelityfx_dx12.dll"
-)
-if(EXISTS "${_FFX_DX12_PINNED}")
-    file(SHA256 "${_FFX_DX12_RUNTIME}" _FFX_DX12_RUNTIME_SHA256)
-    file(SHA256 "${_FFX_DX12_PINNED}" _FFX_DX12_PINNED_SHA256)
-    if(NOT _FFX_DX12_RUNTIME_SHA256 STREQUAL _FFX_DX12_PINNED_SHA256)
+    if(NOT _actual STREQUAL _expected)
         message(
             FATAL_ERROR
-            "Packaged D3D12 FSR runtime does not match the FidelityFX SDK the Streamline fork pins"
+            "The packaged ${_runtime} is not the one that the Streamline fork pins"
         )
     endif()
-endif()
+endforeach()
 
 # Only stage plugins requested by Streamline initialization. Explicit paths make
 # a missing build output fail package installation instead of silently omitting it.
@@ -1014,37 +999,21 @@ if(CS_NVPERF_DLL)
     cs_ship_runtime("${CS_NVPERF_DLL}" DXVK)
 endif()
 
-cs_ship_runtime(
-    "${CMAKE_SOURCE_DIR}/extern/dxvk/LICENSE"
-    DXVK
-    RENAME dxvk.license.txt
-)
-cs_ship_runtime(
-    "${CMAKE_SOURCE_DIR}/extern/Streamline/external/fidelityfx-sdk/LICENSE.txt"
-    Streamline
-    RENAME fidelityfx.license.txt
-)
-cs_ship_runtime(
-    "${CMAKE_SOURCE_DIR}/extern/Streamline/external/xess/LICENSE.txt"
-    Streamline
-    RENAME xess.license.txt
-)
-cs_ship_runtime(
-    "${CMAKE_SOURCE_DIR}/extern/Streamline/external/xess/third-party-programs.txt"
-    Streamline
-    RENAME xess.third-party-programs.txt
-)
+function(cs_ship_terms _path _component _name)
+    cs_ship_runtime(
+        "${CMAKE_SOURCE_DIR}/extern/${_path}"
+        ${_component}
+        RENAME "${_name}.txt"
+    )
+endfunction()
+set(_sl_external Streamline/external)
+cs_ship_terms(dxvk/LICENSE DXVK dxvk.license)
+cs_ship_terms(${_sl_external}/fidelityfx-sdk/LICENSE.txt Streamline fidelityfx.license)
+cs_ship_terms(${_sl_external}/xess/LICENSE.txt Streamline xess.license)
+cs_ship_terms(${_sl_external}/xess/third-party-programs.txt Streamline xess.third-party-programs)
 # Linked into the plugin (cmake/TreeSitter.cmake; the grammar through ORGModuleServices::Fx), both MIT.
-cs_ship_runtime(
-    "${CMAKE_SOURCE_DIR}/extern/tree-sitter/LICENSE"
-    SKSE
-    RENAME tree-sitter.license.txt
-)
-cs_ship_runtime(
-    "${CMAKE_SOURCE_DIR}/extern/tree-sitter-hlsl/LICENSE"
-    SKSE
-    RENAME tree-sitter-hlsl.license.txt
-)
+cs_ship_terms(tree-sitter/LICENSE SKSE tree-sitter.license)
+cs_ship_terms(tree-sitter-hlsl/LICENSE SKSE tree-sitter-hlsl.license)
 get_property(CS_RUNTIME_SOURCES GLOBAL PROPERTY CS_RUNTIME_SOURCES)
 get_property(CS_RUNTIME_PATHS GLOBAL PROPERTY CS_RUNTIME_PATHS)
 set(_AIO_RUNTIME_INPUTS ${_DXVK_RUNTIME_DLLS} ${CS_RUNTIME_SOURCES})

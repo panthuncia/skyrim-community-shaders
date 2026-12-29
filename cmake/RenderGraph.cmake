@@ -330,12 +330,9 @@ if(CS_ORG_D3D12)
     )
 endif()
 # D3D11On12's header brings the Windows SDK's d3d12.h, which clashes with DirectX-Headers' in a unity batch.
+# In EngineMirrors.cpp, volk must come before any Vulkan header, which a batch cannot promise.
 set_source_files_properties(
     ${CMAKE_CURRENT_SOURCE_DIR}/src/EnginePorts/Tripwire/ForeignDraws/SideDeviceD3D12.cpp
-    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
-)
-# volk must come before any Vulkan header there, which a unity batch cannot promise.
-set_source_files_properties(
     ${CMAKE_CURRENT_SOURCE_DIR}/src/EnginePorts/Tripwire/ForeignDraws/EngineMirrors.cpp
     PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
 )
@@ -347,7 +344,6 @@ endforeach()
 message(STATUS "Render graph: OpenRenderGraph from ${CS_ORG_ROOT}")
 
 # Drawcall Limit Fix (src/Features/DrawcallLimitFix/), on ORGModuleServices.
-get_target_property(_cs_dclf_plugin_sources ${PROJECT_NAME} SOURCES)
 include("${CS_ORG_ROOT}/ORGModuleServices/cmake/AsyncPrimitives.cmake")
 target_link_libraries(
     ${PROJECT_NAME}
@@ -361,9 +357,10 @@ target_link_libraries(${PROJECT_NAME} PRIVATE DclfSceneGraph)
 # embeds it or installs its standalone DLL. CS's copy is one candidate in its provider election (DCLF::SceneWriter).
 include(${CMAKE_SOURCE_DIR}/extern/SceneWriterFramework/cmake/SWFEmbed.cmake)
 target_link_libraries(${PROJECT_NAME} PRIVATE swf::embedded)
-# The plugin's source glob also finds these two; they are compiled only in their independently testable libraries, without
-# the game's PCH.
+# The plugin's source glob also finds SceneGraph.cpp, which only DclfSceneGraph compiles, without the game's PCH.
+get_target_property(_cs_dclf_plugin_sources ${PROJECT_NAME} SOURCES)
 list(FILTER _cs_dclf_plugin_sources EXCLUDE REGEX "/SceneGraph\.cpp$")
+set_property(TARGET ${PROJECT_NAME} PROPERTY SOURCES ${_cs_dclf_plugin_sources})
 # The CPU cull's frustum kernels and CPU detection: ORGModuleServices' sphere cull. Its kernels get the plugin's floating-point and
 # optimisation options, so they build as they did inside the plugin.
 include("${CS_ORG_ROOT}/ORGModuleServices/cmake/SphereCull.cmake")
@@ -378,5 +375,3 @@ target_link_libraries(${PROJECT_NAME} PRIVATE ORGModuleServices::SphereCull)
 include(${CMAKE_CURRENT_LIST_DIR}/CullKernels.cmake)
 # The presentation blend's kernels (SceneRenderer/Gpu/Blend/Kernels.h), built the same way.
 include(${CMAKE_CURRENT_LIST_DIR}/BlendKernels.cmake)
-message(STATUS "Drawcall Limit Fix: built")
-set_property(TARGET ${PROJECT_NAME} PROPERTY SOURCES ${_cs_dclf_plugin_sources})
