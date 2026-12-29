@@ -6,6 +6,7 @@
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/GraphHostRetirement.h>
 
+#include <atomic>
 #include <utility>
 
 namespace RenderGraph::Frame::Retirement
@@ -17,6 +18,8 @@ namespace RenderGraph::Frame::Retirement
 			static org::services::GraphHostRetirement retirement([]() -> const org::GraphHost* { return RenderGraphRuntime::Get().Host(); });
 			return retirement;
 		}
+
+		std::atomic<void (*)()> g_retiredWake{ nullptr };
 	}
 
 	const std::shared_ptr<org::services::RetirementClock>& Clock()
@@ -32,7 +35,11 @@ namespace RenderGraph::Frame::Retirement
 	void NoteGraphSubmissionsRetired(std::uint64_t a_submissions)
 	{
 		State().Join().NoteGraphSubmissionsRetired(a_submissions);
+		if (const auto wake = g_retiredWake.load(std::memory_order_acquire))
+			wake();
 	}
+
+	void SetRetiredWake(void (*a_wake)()) { g_retiredWake.store(a_wake, std::memory_order_release); }
 
 	void SetCpuFrameTimeline(std::shared_ptr<rhi::TimelinePtr> a_timeline)
 	{

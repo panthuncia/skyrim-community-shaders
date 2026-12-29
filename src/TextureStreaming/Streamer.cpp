@@ -437,8 +437,12 @@ namespace TextureStreaming
 				listener(a_shell);
 		}
 
-		/** @brief The shell's binds read a_view from here on. a_owner keeps a graph window's memory. A D3D11 view is held by the shell. */
-		void Install(Texture& a_texture, std::uint32_t a_top, std::uint64_t a_bytes, ID3D11ShaderResourceView* a_view, std::shared_ptr<GraphWindows::Window> a_owner)
+		/**
+		* @brief The shell's binds read a_view from here on. a_owner keeps a graph window's memory. A D3D11 view is held by the shell.
+		* @return False when a_unseen and the texture has a window or a failed load, which somebody may hold: nothing changed.
+		*/
+		bool Install(Texture& a_texture, std::uint32_t a_top, std::uint64_t a_bytes, ID3D11ShaderResourceView* a_view, std::shared_ptr<GraphWindows::Window> a_owner,
+			bool a_unseen = false)
 		{
 			const ID3D11ShaderResourceView* shell = nullptr;
 			std::uint32_t resident = Policy::kNoWindow;
@@ -446,9 +450,11 @@ namespace TextureStreaming
 			std::shared_ptr<GraphWindows::Window> replaced;  // let go outside the lock
 			{
 				std::scoped_lock state(a_texture.stateMutex);
+				if (a_unseen && a_texture.shell && a_texture.baseReady.load(std::memory_order_acquire))
+					return false;
 				if (!a_texture.shell || !Policy::Shows(a_texture.pinned.load(std::memory_order_relaxed), a_texture.residentTop.load(std::memory_order_relaxed), a_top)) {
 					NoteStep(a_texture, a_texture.shell ? BuildStep::WouldCoarsen : BuildStep::ShellGone, a_top);
-					return;
+					return true;
 				}
 				shell = a_texture.shell;
 				RenderGraph::Engine::Native::StreamSetWindow(a_texture.shell, a_view);
@@ -470,6 +476,7 @@ namespace TextureStreaming
 			// Nobody holds a texture's first window yet, but after a failure somebody may hold the answer that there is none.
 			if (resident != Policy::kNoWindow || hadFailed)
 				NotifyWindow(shell);
+			return true;
 		}
 
 		/** @brief Shows a_to, the relocation mover's copy of a_from, if the shell still shows a_from. Render thread, in the relocation commit. */
@@ -529,17 +536,18 @@ namespace TextureStreaming
 			});
 		}
 
-		/** @brief Makes the window here. The render thread installs it once its mips are in (GraphWindows::Queue). Under the texture's build lock. */
+		/** @brief Makes the window here. It is installed once its mips are in (GraphWindows::Queue). Under the texture's build lock. */
 		std::shared_ptr<PendingWindow> QueueWindow(const std::shared_ptr<Texture>& a_texture, const WindowRead& a_read)
 		{
 			GraphWindows::Upload upload;
 			upload.desc = a_read.desc;
 			upload.path = a_texture->path;
 			upload.mips = a_read.data;
-			upload.install = [texture = std::weak_ptr<Texture>(a_texture), top = a_read.top, bytes = a_read.bytes](const std::shared_ptr<GraphWindows::Window>& a_window) {
-				if (const auto locked = texture.lock(); locked && a_window)
-					Install(*locked, top, bytes, GraphWindows::ViewOf(*a_window), a_window);
+			upload.install = [texture = std::weak_ptr<Texture>(a_texture), top = a_read.top, bytes = a_read.bytes](const std::shared_ptr<GraphWindows::Window>& a_window, bool a_unseen) {
+				const auto locked = texture.lock();
+				return !locked || !a_window || Install(*locked, top, bytes, GraphWindows::ViewOf(*a_window), a_window, a_unseen);
 			};
+			upload.first = a_read.resident == Policy::kNoWindow;
 			upload.shell.shows = [texture = std::weak_ptr<Texture>(a_texture)](const GraphWindows::Window& a_window) {
 				const auto locked = texture.lock();
 				if (!locked)
@@ -1605,6 +1613,7 @@ namespace TextureStreaming
 		stats.otherCreateMicroseconds = g_otherCreateMicros.load(std::memory_order_relaxed);
 		const auto graph = GraphWindows::GetCounters();
 		stats.graphWindows = graph.made;
+		stats.graphWindowsOnLane = graph.madeOnLane;
 		stats.graphInstallFrames = graph.installFrames;
 		stats.cardBytes = g_cardBytes.load(std::memory_order_relaxed);
 		stats.driverBudgetBytes = g_driverBudgetBytes.load(std::memory_order_relaxed);

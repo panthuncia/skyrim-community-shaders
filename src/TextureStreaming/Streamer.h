@@ -109,14 +109,14 @@ namespace TextureStreaming
 	/** @brief A blocking read and upload, for a background thread. a_top is limited to what the texture allows. */
 	void BuildWindow(TextureId a_id, std::uint32_t a_top);
 
-	/** @brief A window that the render thread still has to install. Whoever waits for the window gates on this, so no frame waits for it. */
+	/** @brief A window that is installed once its mips are uploaded. Whoever waits for the window gates on this, so no frame waits for it. */
 	class PendingWindow
 	{
 	public:
 		virtual ~PendingWindow() = default;
 		/** @brief Also true when the build gave up. Any thread. */
 		virtual bool Done() const = 0;
-		/** @brief a_wake runs once, on the render thread when Done turns true, or at once on this thread if it is. Any thread. */
+		/** @brief a_wake runs once, on the installing thread when Done turns true, or at once on this thread if it is. Any thread. */
 		virtual void Subscribe(std::function<void()> a_wake) = 0;
 	};
 
@@ -192,7 +192,7 @@ namespace TextureStreaming
 		std::uint64_t feedbackReported = 0, feedbackFiner = 0;
 		std::uint64_t baseBuilds = 0, baseReadMicroseconds = 0, baseCreateMicroseconds = 0;     // the first window of each texture
 		std::uint64_t otherBuilds = 0, otherReadMicroseconds = 0, otherCreateMicroseconds = 0;  // later ones
-		std::uint64_t graphWindows = 0, graphInstallFrames = 0;                                 // by the render graph, and the frames that installed them
+		std::uint64_t graphWindows = 0, graphWindowsOnLane = 0, graphInstallFrames = 0;  // by the render graph, those of them that a lane installed, and the frames that installed the others
 
 		// From the controller's last tick. All zero until it has measured.
 		std::uint64_t cardBytes = 0;

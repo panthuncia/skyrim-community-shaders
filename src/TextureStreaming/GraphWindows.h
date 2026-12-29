@@ -15,12 +15,12 @@
 * @brief Texture streaming's windows as ORG textures: images from ORG's allocator, wrapped for D3D11 so the shell can name them, and imported
 * so DCLF binds them by index.
 *
-* A worker builds a window with its mips as the wrap's initial data. Nothing waits for the upload: the render thread installs the window
-* after the first Present with its mips in, and it is Static from then on. Windows built before the graph is up are D3D11's.
+* A worker builds a window with its mips as the wrap's initial data. Nothing waits for the upload. Once the mips are in, a lane installs a
+* texture's first window, which nothing draws yet, and the render thread installs the others after a Present. It is Static from then on. Windows built before the graph is up are D3D11's.
 */
 namespace TextureStreaming::GraphWindows
 {
-	/** @brief Render thread, after each Present. Releases let-go windows and installs new ones. */
+	/** @brief Render thread, after each Present. Releases let-go windows and installs new ones, also the first windows that the lane left. */
 	void FrameTick();
 	/** @brief Any thread. How many FrameTicks could show windows so far. */
 	std::uint64_t FrameTicks();
@@ -71,8 +71,12 @@ namespace TextureStreaming::GraphWindows
 		D3D11_TEXTURE2D_DESC desc{};               // the window's
 		std::string path;                          // for names and the owner label
 		std::vector<D3D11_SUBRESOURCE_DATA> mips;  // each mip's bytes, only read during the call
-		/** @brief Render thread, once the mips are uploaded. */
-		std::function<void(const std::shared_ptr<Window>& a_window)> install;
+		bool first = false;                        // the texture had no window when this one was read
+		/**
+		* @brief Once the mips are uploaded, on the render thread or, with a_unseen, on a lane. With a_unseen it shows the window only if nothing
+		* can have used the texture yet, and otherwise returns false: the render thread shows it.
+		*/
+		std::function<bool(const std::shared_ptr<Window>& a_window, bool a_unseen)> install;
 		Shell shell;
 	};
 
@@ -86,6 +90,7 @@ namespace TextureStreaming::GraphWindows
 	struct Counters
 	{
 		std::uint64_t made = 0;
+		std::uint64_t madeOnLane = 0;  // first windows the lane showed
 		std::uint64_t installFrames = 0;
 		std::uint64_t installMicroseconds = 0;  // FrameTick's time on the frames that installed windows
 		std::uint64_t installMaxMicroseconds = 0;

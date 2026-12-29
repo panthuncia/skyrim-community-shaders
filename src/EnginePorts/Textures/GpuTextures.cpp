@@ -340,6 +340,12 @@ namespace DCLF
 			}
 
 			void Notify() { (void)lane->Notify(); }
+			/** @brief Runs the lane's pass here, or leaves it to the pass that runs. For a worker of the lane's class. */
+			void Run()
+			{
+				if (!lane->TryRunInline())
+					Notify();
+			}
 		};
 		enum class Found
 		{
@@ -1425,14 +1431,24 @@ namespace DCLF
 		if (!gate && !sideGate)
 			return impl->Queue(std::move(work));
 		// A streamed texture is answered once its base window exists, another plugin's once its copy does.
-		const auto queue = [impl = impl.get(), gated = std::make_shared<Impl::Work>(std::move(work))] {
+		const auto gated = std::make_shared<Impl::Work>(std::move(work));
+		const auto queue = [impl = impl.get(), gated] {
 			impl->importer->Enter(gated->serial, Impl::Importer::Stage::Queued);
 			impl->Queue(std::move(*gated));
 		};
-		if (gate)
+		if (gate) {
 			TextureStreaming::RequestBase(a_view);
-		if (gate ? !sceneHooks.postGate || !sceneHooks.postGate(streamed, TextureStreaming::kBaseRevision, queue) : !SideTextures::WhenSettled(a_view, queue))
+			// The gate's job imports it itself: queueing the lane would put a loaded texture through the workers' queue once more.
+			const auto importHere = [importer = impl->importer, gated] {
+				importer->Enter(gated->serial, Impl::Importer::Stage::Queued);
+				importer->queue.Push(std::move(*gated));
+				importer->Run();
+			};
+			if (!sceneHooks.postGate || !sceneHooks.postGate(streamed, TextureStreaming::kBaseRevision, importHere))
+				queue();
+		} else if (!SideTextures::WhenSettled(a_view, queue)) {
 			queue();
+		}
 	}
 
 	void GpuTextures::PublishImportContext()

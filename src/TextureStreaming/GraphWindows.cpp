@@ -3,6 +3,8 @@
 #include "TextureStreaming/GraphWindows.h"
 
 #include "Globals.h"
+#include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/ImageImport.h"
@@ -83,21 +85,23 @@ namespace TextureStreaming::GraphWindows
 
 		struct Staged
 		{
-			std::function<void(const std::shared_ptr<Window>&)> install;
+			std::function<bool(const std::shared_ptr<Window>&, bool)> install;
 			std::shared_ptr<Completion> completion;
 			std::shared_ptr<Window> window;
+			bool first = false;  // the lane may install it
 		};
 
 		struct State
 		{
 			std::mutex mutex;
 			std::vector<std::shared_ptr<Staged>> staged;  // the workers'
+			std::atomic<std::uint32_t> firstStaged{ 0 };  // those of them with first set; written under the lock
 			std::vector<Retired> retired;                 // any thread's
 			std::vector<std::weak_ptr<Window>> live;      // every window made; expired ones pruned when it doubles
 			std::size_t livePruneAt = 1024;
 			std::atomic<bool> ready{ false };
 			std::atomic<std::uint64_t> serial{ 0 };
-			std::atomic<std::uint64_t> made{ 0 }, installFrames{ 0 }, installMicros{ 0 }, installMaxMicros{ 0 };
+			std::atomic<std::uint64_t> made{ 0 }, madeOnLane{ 0 }, installFrames{ 0 }, installMicros{ 0 }, installMaxMicros{ 0 };
 			std::atomic<std::uint64_t> frameTicks{ 0 };
 			std::atomic<std::uint64_t> movesPrepared{ 0 }, movesShown{ 0 }, movesUnshown{ 0 }, movedBytes{ 0 };
 		};
@@ -148,7 +152,7 @@ namespace TextureStreaming::GraphWindows
 
 		std::unique_ptr<org::relocation::Relocation> PrepareReversion(org::relocation::IgnoreReason& a_why) override;
 
-		/** @brief Render thread, once nothing writes it any more. The mover may move it from now on. */
+		/** @brief Any thread, once it is shown and nothing writes it any more. The mover may move it from now on. */
 		void Seal()
 		{
 			texture->SetContentLifetime(rhi::ContentLifetime::Static);
@@ -278,6 +282,50 @@ namespace TextureStreaming::GraphWindows
 			return window;
 		}
 
+		/** @brief Takes the staged windows whose mips are in: a window is read by its index on any queue. */
+		std::vector<std::shared_ptr<Staged>> TakeReady(bool a_firstOnly)
+		{
+			auto& state = S();
+			std::scoped_lock lock(state.mutex);
+			const auto ready = std::ranges::stable_partition(state.staged, [&](const auto& a_item) {
+				return (a_firstOnly && !a_item->first) || !RenderGraph::Engine::Native::ContentsReady(a_item->window->d3d11.get());
+			});
+			std::vector<std::shared_ptr<Staged>> taken(std::make_move_iterator(ready.begin()), std::make_move_iterator(ready.end()));
+			state.staged.erase(ready.begin(), ready.end());
+			state.firstStaged.fetch_sub(static_cast<std::uint32_t>(std::ranges::count_if(taken, [](const auto& a_item) { return a_item->first; })), std::memory_order_relaxed);
+			return taken;
+		}
+
+		void Shown(const Staged& a_item)
+		{
+			a_item.window->Seal();
+			S().made.fetch_add(1, std::memory_order_relaxed);
+			a_item.completion->Finish();
+		}
+
+		/** @brief The lane's pass: nothing draws a texture before its first window, so that one needs no Present to be shown at. */
+		void InstallFirst()
+		{
+			auto& state = S();
+			for (auto& item : TakeReady(true)) {
+				if (item->install(item->window, true)) {
+					state.madeOnLane.fetch_add(1, std::memory_order_relaxed);
+					Shown(*item);
+					continue;
+				}
+				item->first = false;
+				std::scoped_lock lock(state.mutex);
+				state.staged.push_back(std::move(item));
+			}
+		}
+
+		org::async::SerializedTaskPump& FirstLane()
+		{
+			// Not Preparation, whose queue is longer than a frame while a cell loads.
+			static auto& lane = RenderGraph::Frame::MakeLane({ "DCLF first windows", RenderGraph::Frame::Executor::Coordinator, org::async::TaskDispatch::Cpu }, InstallFirst);
+			return lane;
+		}
+
 		void ServiceRetired()
 		{
 			std::vector<Retired> retired;
@@ -359,28 +407,27 @@ namespace TextureStreaming::GraphWindows
 		auto& runtime = RenderGraphRuntime::Get();
 		const bool up = TextureStreaming::Enabled() && runtime.IsActive();
 		if (up != state.ready.load(std::memory_order_acquire)) {
+			// An upload runs on the graph's queue, so the submissions after it retire once its mips are in. With none after it, the next
+			// FrameTick installs the window.
+			if (up) {
+				(void)FirstLane();
+				RenderGraph::Frame::Retirement::SetRetiredWake([] {
+					if (S().firstStaged.load(std::memory_order_relaxed))
+						(void)FirstLane().Notify();
+				});
+			}
 			state.ready.store(up, std::memory_order_release);
 			if (up)
 				logger::info("[TextureStreaming] windows are made on the render graph: created with their mips in the native device's uploads, read by index");
 		}
-		std::vector<std::shared_ptr<Staged>> staged;
-		{
-			// A window is read by its index on any queue, so its mips must be in.
-			std::scoped_lock lock(state.mutex);
-			const auto waiting = std::ranges::stable_partition(state.staged,
-				[](const auto& a_item) { return !RenderGraph::Engine::Native::ContentsReady(a_item->window->d3d11.get()); });
-			staged.assign(std::make_move_iterator(waiting.begin()), std::make_move_iterator(waiting.end()));
-			state.staged.erase(waiting.begin(), waiting.end());
-		}
+		const auto staged = TakeReady(false);
 		if (staged.empty())
 			return;
 		const auto start = Util::SteadyNowNs();
 		for (const auto& item : staged) {
-			item->install(item->window);
-			item->window->Seal();
-			item->completion->Finish();
+			(void)item->install(item->window, false);
+			Shown(*item);
 		}
-		state.made.fetch_add(staged.size(), std::memory_order_relaxed);
 		state.installFrames.fetch_add(1, std::memory_order_relaxed);
 		const auto micros = (Util::SteadyNowNs() - start) / 1000;
 		state.installMicros.fetch_add(micros, std::memory_order_relaxed);
@@ -456,11 +503,13 @@ namespace TextureStreaming::GraphWindows
 			return nullptr;
 		}
 		item->install = std::move(a_upload.install);
+		item->first = a_upload.first;
 		item->completion = std::make_shared<Completion>();
 		auto completion = item->completion;
 		{
 			auto& state = S();
 			std::scoped_lock lock(state.mutex);
+			state.firstStaged.fetch_add(item->first ? 1 : 0, std::memory_order_relaxed);
 			state.staged.push_back(std::move(item));
 		}
 		return completion;
@@ -469,7 +518,7 @@ namespace TextureStreaming::GraphWindows
 	Counters GetCounters()
 	{
 		const auto& state = S();
-		return { state.made.load(std::memory_order_relaxed), state.installFrames.load(std::memory_order_relaxed),
+		return { state.made.load(std::memory_order_relaxed), state.madeOnLane.load(std::memory_order_relaxed), state.installFrames.load(std::memory_order_relaxed),
 			state.installMicros.load(std::memory_order_relaxed), state.installMaxMicros.load(std::memory_order_relaxed),
 			state.movesPrepared.load(std::memory_order_relaxed), state.movesShown.load(std::memory_order_relaxed),
 			state.movesUnshown.load(std::memory_order_relaxed), state.movedBytes.load(std::memory_order_relaxed) };

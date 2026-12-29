@@ -28,7 +28,9 @@ stay whole and the engine's:
 ## When an object may be drawn
 
 A streamed texture's import waits for its base window, through two artifacts of DCLF's graph: `TextureWindow` reads the file and makes the window, and
-`TextureGate` waits for it and then queues the import. Until then the material stays unresolved, which keeps its objects out of the set. That is a
+`TextureGate` waits for it and then runs the import. A worker submits the window's upload. When it is done, a lane shows the window: the graph's
+retired callback wakes it, and `GraphWindows::FrameTick`, after each Present, shows what no submission followed. Only a first window that nobody can
+hold yet goes that way. The render thread shows the others, after a Present. Until then the material stays unresolved, which keeps its objects out of the set. That is a
 short hole in every view. Drawing only the depth would be worse: a flat silhouette of the empty G-buffer.
 
 **A new window** takes the old one's place as any moved texture does: it is named in `GpuTextures::RelocatedViews`, and holders resolve it again. The
