@@ -36,14 +36,20 @@ def _documents():
     return Path.home() / "Documents"
 
 
-def game_from_mo2(mo2):
-    """The game folder MO2 runs (ModOrganizer.ini's gamePath)."""
+def _mo2_value(mo2, pattern):
+    """What the pattern's group finds in a line of ModOrganizer.ini, or ''."""
     ini = Path(mo2) / "ModOrganizer.ini"
     text = ini.read_text(encoding="utf-8", errors="replace") if ini.exists() else ""
-    match = re.search(r"^gamePath=@ByteArray\((.*)\)\s*$", text, re.MULTILINE)
-    if not match:
-        raise FileNotFoundError(f"no gamePath in {ini}: set CS_TEST_GAME to the game folder")
-    return Path(match.group(1).replace("\\\\", "\\"))
+    match = re.search(rf"^{pattern}\s*$", text, re.MULTILINE)
+    return match.group(1) if match else ""
+
+
+def game_from_mo2(mo2):
+    """The game folder MO2 runs (ModOrganizer.ini's gamePath)."""
+    path = _mo2_value(mo2, r"gamePath=@ByteArray\((.*)\)")
+    if not path:
+        raise FileNotFoundError(f"no gamePath in {Path(mo2) / 'ModOrganizer.ini'}: set CS_TEST_GAME to the game folder")
+    return Path(path.replace("\\\\", "\\"))
 
 
 @dataclass(frozen=True)
@@ -66,13 +72,9 @@ SKYRIM_GOG = GameKind("Skyrim Special Edition GOG", "Skyrim", "", "Skyrim Specia
 
 def game_kind_from_mo2(mo2):
     """ModOrganizer.ini's gameName and game_edition: Enderal Special Edition, Skyrim's GOG edition, else Skyrim."""
-    ini = Path(mo2) / "ModOrganizer.ini"
-    text = ini.read_text(encoding="utf-8", errors="replace") if ini.exists() else ""
-    match = re.search(r"^gameName=(.*?)\s*$", text, re.MULTILINE)
-    if match and "enderal" in match.group(1).lower():
+    if "enderal" in _mo2_value(mo2, "gameName=(.*?)").lower():
         return ENDERAL
-    edition = re.search(r"^game_edition=(.*?)\s*$", text, re.MULTILINE)
-    return SKYRIM_GOG if edition and edition.group(1).strip().lower() == "gog" else SKYRIM
+    return SKYRIM_GOG if _mo2_value(mo2, "game_edition=(.*?)").strip().lower() == "gog" else SKYRIM
 
 
 @dataclass

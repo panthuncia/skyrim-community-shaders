@@ -1,10 +1,6 @@
-# Shader hot reload during play. A reload of every live pipeline, each forced to a new version even when
-# unchanged, then a reload of one unchanged file (Lighting.hlsl). The forced reload publishes every pipeline at a new pipeline
-# generation: one ShaderGeneration event. Every graph is built again on the build lane, and the revision that carries the event is
-# adopted once every graph pins the new generation and DCLF's scene is recorded on its rebuilt graphs. Frames keep the old
-# pipelines meanwhile, and nothing waits or builds on the render thread. The unchanged reload publishes nothing, so it raises no
-# event. The shots before and after must match.
-# Compose it: native-vulkan+shader-reload, native-d3d12+shader-reload.
+# Shader hot reload during play: a reload of every live pipeline, each forced to a new version, then a reload of one unchanged file
+# (Lighting.hlsl), which publishes nothing. Frames keep the old pipelines until every graph is built again, and the shots before and after
+# must match. Compose it: native-vulkan+shader-reload, native-d3d12+shader-reload.
 extends = ["base"]
 steps = """
 world-ready+300  shot before

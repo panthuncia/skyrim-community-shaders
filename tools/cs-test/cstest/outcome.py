@@ -11,12 +11,11 @@ from pathlib import Path
 from .config import MILESTONES
 
 GAME_OUTCOMES = ("passed", "failed", "config-error", "never-loaded", "device-lost", "crashed", "hang", "no-progress")
-# inconclusive: a recorder's limits broke in a way that says nothing about the build, such as while other processes saturated the CPUs.
+# inconclusive: a recorder's limits broke while other processes saturated the CPUs, which says nothing about the build.
 HARNESS_OUTCOMES = ("never-launched", "timeout", "crashed", "never-loaded", "hang", "config-error", "failed", "inconclusive")
 # The harness's phase checks wait this much longer than the game's own, so the game's outcome wins when it can report.
 GRACE_S = 20
-# How long the autoload mod's load may take from the main menu to the loading menu. A load that works takes under a second. The mod
-# asks again after 10 s and after 20 s, so a run that gets here is stuck.
+# From the main menu to the loading menu of the autoload mod's load. The mod asks again after 10 s and 20 s, so this run is stuck.
 LOAD_BEGIN_S = 35
 
 
@@ -33,11 +32,7 @@ def read_status(path, run_id):
 
 def last_milestone(status):
     reached = (status or {}).get("milestones", {}) or {}
-    best = None
-    for name in MILESTONES:
-        if name in reached:
-            best = name
-    return best
+    return next((name for name in reversed(MILESTONES) if name in reached), None)
 
 
 def autoload_failure(text):
@@ -52,11 +47,7 @@ def autoload_failure(text):
 def needed_milestone(contract):
     """The latest milestone the config needs: expect.reach or a step's anchor."""
     names = [contract.get("expect", {}).get("reach", "")] + [s.get("at", "") for s in contract.get("steps", [])]
-    best = -1
-    for name in names:
-        if name in MILESTONES:
-            best = max(best, MILESTONES.index(name))
-    return MILESTONES[best] if best >= 0 else None
+    return next((name for name in reversed(MILESTONES) if name in names), None)
 
 
 @dataclass
@@ -80,12 +71,10 @@ class Watcher:
     last_update_at: float = 0.0
     autoload_log: object = None  # returns the autoload mod's log so far
 
-    def timeouts(self):
-        return self.contract.get("timeouts", {})
-
     def observe(self, t, status, game_running):
         """t: seconds since launch. status: this run's status dict or None. game_running: the game process exists."""
-        timeouts = self.timeouts()
+        timeouts = self.contract.get("timeouts", {})
+        launch, compile_s, load_s = timeouts.get("launch", 60), timeouts.get("compile", 600), timeouts.get("load", 120)
         if game_running:
             self.game_seen = True
         if status is not None:
@@ -105,7 +94,6 @@ class Watcher:
             return Final("passed", f"the game was closed (run.interactive) at {self.where(status)}", "harness")
         if t > self.harness.get("timeout_s", 600) and not playing:
             return Final("timeout", f"run.timeout_s {self.harness.get('timeout_s')} s ran out at {self.where(status)}", "harness")
-        launch = timeouts.get("launch", 60)
         if not self.game_seen:
             if t > launch:
                 return Final("never-launched", f"no {self.game_name()} process within {launch} s", "harness")
@@ -125,34 +113,34 @@ class Watcher:
 
         reached = status.get("milestones") or {}
         needed = needed_milestone(self.contract)
-        needed_index = MILESTONES.index(needed) if needed else -1
-        if "data-loaded" in reached and "shaders-ready" not in reached and needed_index >= MILESTONES.index("shaders-ready"):
-            limit = timeouts.get("compile", 600) + self.grace_s
-            if t - self.seen["data-loaded"] > limit:
+
+        def needs(milestone):
+            return needed is not None and MILESTONES.index(needed) >= MILESTONES.index(milestone)
+
+        def late(since, limit):
+            return t - since > limit + self.grace_s
+
+        if "data-loaded" in reached and "shaders-ready" not in reached and needs("shaders-ready"):
+            if late(self.seen["data-loaded"], compile_s):
                 compile_ = status.get("compile") or {}
-                return Final("never-loaded", f"still compiling after {timeouts.get('compile', 600)} s ({compile_.get('done', '?')}/{compile_.get('total', '?')}); last milestone data-loaded (harness)", "harness")
-        if needed_index >= MILESTONES.index("data-loaded") and "data-loaded" not in reached:
-            limit = timeouts.get("load", 120) + self.grace_s
-            if t - (self.status_seen_at or 0) > limit:
-                return Final("never-loaded", f"no data-loaded within {timeouts.get('load', 120)} s; last milestone {last_milestone(status) or 'none'} (harness)", "harness")
-        # The startup pipeline step builds behind the main menu, and the first load holds its world for it: the compile timeout
-        # covers it, from shaders-ready, and the load timer starts at pipelines-ready.
+                return Final("never-loaded", f"still compiling after {compile_s} s ({compile_.get('done', '?')}/{compile_.get('total', '?')}); last milestone data-loaded (harness)", "harness")
+        if needs("data-loaded") and "data-loaded" not in reached:
+            if late(self.status_seen_at or 0, load_s):
+                return Final("never-loaded", f"no data-loaded within {load_s} s; last milestone {last_milestone(status) or 'none'} (harness)", "harness")
+        # The first load holds its world for DCLF's startup pipelines: the compile timeout covers them, and the load timer starts after.
         building = "main-menu" in reached and "pipelines-ready" not in reached
-        if building and "shaders-ready" in self.seen and needed_index >= MILESTONES.index("pipelines-ready"):
-            limit = timeouts.get("compile", 600) + self.grace_s
-            if t - self.seen["shaders-ready"] > limit:
-                return Final("never-loaded", f"DCLF's startup pipelines still building {timeouts.get('compile', 600)} s after shaders-ready; last milestone {last_milestone(status)} (harness)", "harness")
+        if building and "shaders-ready" in self.seen and needs("pipelines-ready"):
+            if late(self.seen["shaders-ready"], compile_s):
+                return Final("never-loaded", f"DCLF's startup pipelines still building {compile_s} s after shaders-ready; last milestone {last_milestone(status)} (harness)", "harness")
         autoloads = self.contract.get("game", {}).get("save") == "autoload" and self.autoload_log and not self.harness.get("interactive")
-        if autoloads and needed_index >= MILESTONES.index("loading-screen") and "main-menu" in self.seen and not building:
+        if autoloads and needs("loading-screen") and "main-menu" in self.seen and not building:
             began = any(name in reached for name in ("loading-screen", "held-frame", "world-ready"))
             if not began and t - max(self.seen["main-menu"], self.seen.get("pipelines-ready", 0)) > LOAD_BEGIN_S:
                 return Final("never-loaded", f"no loading menu {LOAD_BEGIN_S} s after the main menu: {autoload_failure(self.autoload_log())} (harness)", "harness")
-        if needed_index >= MILESTONES.index("load-start") and "world-ready" not in reached and not building:
+        if needs("load-start") and "world-ready" not in reached and not building:
             anchors = [self.seen[n] for n in ("main-menu", "pipelines-ready", "load-start", "loading-screen") if n in self.seen and n in reached]
-            if anchors:
-                limit = timeouts.get("load", 120) + self.grace_s
-                if t - max(anchors) > limit:
-                    return Final("never-loaded", f"no world-ready within {timeouts.get('load', 120)} s; last milestone {last_milestone(status)} (harness)", "harness")
+            if anchors and late(max(anchors), load_s):
+                return Final("never-loaded", f"no world-ready within {load_s} s; last milestone {last_milestone(status)} (harness)", "harness")
         return None
 
     def game_name(self):
@@ -180,7 +168,7 @@ def summary_line(name, label, final, status, shots, fault_address=""):
     after = frames_after(status)
     if after is not None and final.outcome != "passed":
         where = f" {after} frames after world-ready"
-    elif status is not None and final.outcome not in ("passed",):
+    elif status is not None and final.outcome != "passed":
         last = last_milestone(status)
         where = f" at {last}" if last else " before the first milestone"
     text = f"{name}{f' [{label}]' if label else ''}: {final.outcome}{where}"

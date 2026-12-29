@@ -232,10 +232,8 @@ namespace Testing::CaptureTest
 		std::uint32_t presents = 0;
 		if (colon != std::string::npos)
 			std::from_chars(a_order.data() + colon + 1, a_order.data() + a_order.size(), presents);
-		if (section.empty() && (phase == kPhases.end() || phase == kPhases.begin())) {
-			a_error = fmt::format("no capture phase and no section in '{}'", a_order);
-			return false;
-		}
+		if (section.empty() && (phase == kPhases.end() || phase == kPhases.begin()))
+			return Refuse(a_error, "no capture phase and no section in '{}'", a_order);
 		cancelled = checkSent = checked = false;
 		cancelError.clear();
 		Send({ .kind = Order::Kind::CancelIn, .seconds = 2.0f, .phase = section.empty() ? static_cast<Phase>(phase - kPhases.begin()) : Phase::Idle, .section = section, .presents = presents });

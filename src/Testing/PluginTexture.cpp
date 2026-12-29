@@ -1,6 +1,5 @@
 // The test runner's "plugin-texture" command: a diffuse texture another plugin makes itself, on the player's hair, as mods that recolour
-// hair do. The texture goes to the side device, and the hair reads native's copy of it (SideTextures.h).
-// Release builds (CS_RELEASE_PROFILE) have none of it.
+// hair do. The texture goes to the side device, and the hair reads native's copy of it (SideTextures.h). Not in Release builds.
 #include "Testing/Internal.h"
 
 #if !defined(CS_RELEASE_PROFILE)
@@ -88,8 +87,7 @@ namespace Testing
 			if (a_arg == "check") {
 				if (!RenderGraph::Engine::Native::Active() || (g_view && RenderGraph::Engine::SideTextures::Current(g_view)))
 					return true;
-				a_error = "native has no copy of the plugin's texture";
-				return false;
+				return Refuse(a_error, "native has no copy of the plugin's texture");
 			}
 			if (a_arg.starts_with("every=")) {
 				g_writes.store(static_cast<std::uint32_t>(std::strtoul(a_arg.c_str() + 6, nullptr, 10)), std::memory_order_relaxed);
@@ -97,10 +95,8 @@ namespace Testing
 			}
 			const bool again = a_arg.starts_with("again=");
 			const auto digits = again ? a_arg.substr(6) : a_arg;
-			if (digits.size() != 6 || digits.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
-				a_error = fmt::format("'{}' is not <rrggbb>, again=<rrggbb>, every=<n> or check", a_arg);
-				return false;
-			}
+			if (digits.size() != 6 || digits.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
+				return Refuse(a_error, "'{}' is not <rrggbb>, again=<rrggbb>, every=<n> or check", a_arg);
 			AddTask([again, rgb = static_cast<std::uint32_t>(std::strtoul(digits.c_str(), nullptr, 16))] {
 				if (!g_view && (again || !Make())) {
 					logger::error("[TEST] plugin-texture: there is no texture");

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import checks, extras
 from .paths import CONFIG_DIR
-from .schema import ConfigError
+from .schema import ConfigError, switch_text
 from .steps import MILESTONES, parse as parse_steps
 
 WAITS = ("settled", "shaders", "reload", "defines", "nvperf", "pass-capture", "capture-recording", "capture-done", "capture-cancelled", "vram-settled", "holders-released", "rayscene", "rayprobe", "elapsed")
@@ -21,36 +21,28 @@ DEFAULT_TIMEOUTS = {"launch": 60, "compile": 600, "load": 120, "step_wait": 60}
 FIXED = {
     # run.exclusive: the run takes every lab slot, so no other game runs beside it (timing, frame generation, focus).
     # run.affinity: the game runs on its first N CPUs (a low-core simulation; 0: all).
-    # run.timing: a timing run. It takes the lab's timing hold for its length, so lab builds wait (holds.py).
-    # run.interactive: a person plays the run. Once the world is ready, run.timeout_s and run.stall_s no longer end it, and the
-    # game closing is its end (passed), not a crash.
+    # run.timing: the run takes the lab's timing hold for its length, so lab builds wait (holds.py).
+    # run.interactive: a person plays the run from world-ready until they close the game, which passes it.
     "run": {"timeout_s": int, "label": str, "stall_s": int, "exclusive": bool, "affinity": int, "timing": bool,
             "interactive": bool},
-    # build.cs_off: the slot gets no staged build (no Community Shaders, no DXVK: the game's own D3D11). Steps, shots and the
-    # status file are CS's, so the run only waits build.cs_off_s seconds after the lab helper's data-loaded, then ends the game
-    # and keeps every SKSE log: a load check for other mods.
+    # build.cs_off: a load check for other mods, without Community Shaders and so without steps or shots. The run ends
+    # build.cs_off_s seconds after the lab helper's data-loaded and keeps every SKSE log.
     "build": {"stage": str, "shader_cache": str, "cs_off": bool, "cs_off_s": int},
-    # game.data_files: folders under tools/cs-test/data copied into the slot's Data for the run only (test-only assets).
-    # game.god_mode: a console "tgm" at world-ready before the config's own world-ready steps (see god_mode_steps).
-    # game.survival_prompt: whether Survival Mode may ask "Enable Survival Mode?" in a new game (see lab.skip_survival_prompt).
-    # game.mods_on: MO2 mods the profile leaves disabled, put on top of the enabled ones for the run only. Their plugins go into
-    # the slot's plugins.txt after the profile's own, for the run only.
+    # game.data_files: folders under tools/cs-test/data copied into the slot's Data for the run.
+    # game.god_mode: see god_mode_steps. game.survival_prompt: whether Survival Mode may ask to be enabled (lab.skip_survival_prompt).
+    # game.mods_on: MO2 mods the profile leaves disabled, put on top of the enabled ones for the run.
     # game.autoload_save: the save "autoload" loads (empty: the lab character's newest).
-    # first: a session of its own before the run's, in the same slot, for what a game finds of the one before it. It is the same game with
-    # first.env on top and first.steps for steps, and it may end in any way: by itself, or killed once its log holds first.kill_at_log.
-    # The run's checks are the second game's.
     "game": {"save": str, "cell": str, "mods_off": list, "mods_on": list, "autoload_mod": str, "autoload_save": str, "uncapped": bool,
              "data_files": list, "god_mode": bool, "survival_prompt": bool},
     "timeouts": {"launch": int, "compile": int, "load": int, "step_wait": int},
     # expect.shot_refs: the shots compared with their kept references after a passed run (shotref.py).
     # expect.log: texts that must each be in the run's logs or a mod's (skse/); expect.no_log: texts that must not be in the run's.
-    # expect.focus_windows: classes of windows a mod in the run opens, which may take the focus in a background run (cursor.py).
-    # The game's own window still may not. The tables of the checks in checks.py go here too.
+    # expect.focus_windows: classes of a mod's windows that may take the focus in a background run (cursor.py).
+    # The tables of the checks in checks.py go here too.
     "expect": {"reach": str, "shots": list, "no_log": list, "log": list, "live_frames": int, "graph_frames": dict, "shot_refs": list,
                "focus_windows": list},
-    # fly: replays part of a config's "fly" step (a segment; see fly_steps). fly.segment = N flies segment N of fly.segment_s
-    # seconds of flight (default 20); fly.from_s and fly.for_s give the start and length directly; fly.settle_s is the wait at
-    # the segment's start once its land is attached (default 10). cstest.flightpath maps a run's events back to a segment.
+    # fly: replays part of a config's "fly" step: segment N of segment_s seconds of flight (default 20), or for_s seconds from from_s.
+    # fly.settle_s: the wait at its start once the land is attached (default 10). cstest.flightpath maps events back to a segment.
     "fly": {"segment": int, "segment_s": float, "from_s": float, "for_s": float, "settle_s": float},
 }
 STEP_FIELDS = {"at": str, "frames": int, "do": str, "arg": str, "wait": str, "wait_s": int, "await": str}
@@ -66,6 +58,8 @@ WATCH_ARG = re.compile(r"[A-Za-z0-9_-]+(?::(?P<threshold>[0-9]+(?:\.[0-9]+)?))?(
 GRAPH_FRAMES_FIELDS = ("min",)
 # Tables taken as they are. saved_settings goes into the saved settings file for one run, prefs_ini into the profile's
 # SkyrimPrefs.ini and game_ini into its Skyrim.ini (harness part, not the contract).
+# first: a session before the run's own, in the same slot, for what a game finds of the one before it. It has first.env on top and
+# first.steps, and ends by itself or killed once its log holds first.kill_at_log. The run's checks are the second game's.
 RAW_TABLES = ("env", "dclf_ini", "saved_settings", "prefs_ini", "game_ini", "first")
 FIRST = {"env": dict, "steps": list, "kill_at_log": str, "timeout_s": int}
 
@@ -84,12 +78,10 @@ def find_config(name, config_dir=CONFIG_DIR):
         extras.add_for_config(path)
         return path
     candidate = Path(config_dir) / f"{name}.toml"
-    if not candidate.exists():
-        if extra := extras.find_config(name):
-            return extra
-        known = ", ".join(sorted(p.stem for p in Path(config_dir).glob("*.toml")))
-        raise ConfigError(f"no config '{name}' in {config_dir} (known: {known})")
-    return candidate
+    if found := candidate if candidate.exists() else extras.find_config(name):
+        return found
+    known = ", ".join(sorted(p.stem for p in Path(config_dir).glob("*.toml")))
+    raise ConfigError(f"no config '{name}' in {config_dir} (known: {known})")
 
 
 def load_file(path):
@@ -154,15 +146,13 @@ def apply_set(merged, assignment, schema):
         merged.setdefault(table, {})[name] = value
         return
     for full in schema.expand(key):
-        t, n = full.split(".", 1)
-        merged.setdefault(t, {})[n] = value
+        table, name = full.split(".", 1)
+        merged.setdefault(table, {})[name] = value
 
 
 def generates_frames(steps, saved_settings):
     """Whether the run turns frame generation on, with an fg step or a saved setting."""
-    if any(s.get("do") == "fg" and s.get("arg") != "off" for s in steps):
-        return True
-    return any(isinstance(values, dict) and bool(values.get("frameGeneration", False)) for values in saved_settings.values())
+    return any(s.get("do") == "fg" and s.get("arg") != "off" for s in steps) or any(isinstance(values, dict) and bool(values.get("frameGeneration", False)) for values in saved_settings.values())
 
 
 def check_fixed(merged):
@@ -235,9 +225,8 @@ def check_graph_frames(graph):
 
 
 def fly_steps(steps, fly):
-    """The [fly] table applied to the config's "fly" steps: :from=, :for= and :settle= options on their arg (Testing's "fly" command
-    warps to the flight time from=, settles, flies for= seconds of flight and gives its signal). fly.segment = N is from_s = N *
-    segment_s with for_s = segment_s, unless they are given. Nothing changes without the table."""
+    """The [fly] table applied to the config's "fly" steps: :from=, :for= and :settle= options on their arg. The game warps to the
+    flight time from=, settles, flies for= seconds of flight and gives its signal."""
     if not fly:
         return steps
     if "segment" in fly and "from_s" in fly:
@@ -266,11 +255,8 @@ def fly_steps(steps, fly):
 
 
 def god_mode_steps(steps, reach):
-    """Puts a console "tgm" at world-ready, frame 0, before the first step anchored at world-ready, so the player cannot be hurt
-    (the save starts in combat, and the low-health effect spoils shots). A step anchors to the first occurrence of its milestone at
-    or after the previous step ran, so the config's own world-ready steps keep the same load. Configs that send tgm themselves
-    keep theirs, since a second one turns god mode off. With no step at world-ready the run gets one only if it has no steps and
-    expects world-ready; otherwise a step waiting for a milestone that never comes would fail the run."""
+    """God mode from world-ready on (the save starts in combat, and the low-health effect spoils shots). Configs that send tgm
+    themselves keep theirs, since a second one turns god mode off."""
     if any(step["do"] == "console" and step["arg"].strip().lower() == "tgm" for step in steps):
         return steps
     return first_console_step(steps, reach, "tgm")
@@ -283,7 +269,8 @@ def survival_prompt_steps(steps, reach):
 
 
 def first_console_step(steps, reach, command):
-    """Puts a console command at world-ready, frame 0, before the first step anchored there."""
+    """Puts a console command at world-ready, frame 0, before the first step anchored there. With no step there, only a run without
+    steps that expects world-ready gets it: a step waiting for a milestone that never comes would fail the run."""
     added = {"at": "world-ready", "frames": 0, "do": "console", "arg": command}
     for i, step in enumerate(steps):
         if step["at"] == "world-ready":
@@ -355,7 +342,7 @@ def first_session(first, schema):
     for var, value in first.get("env", {}).items():
         if not schema.env_allowed(var):
             raise ConfigError(f"unknown switch [first.env] {var}")
-        env[var] = "1" if value is True else "0" if value is False else str(value)
+        env[var] = switch_text(value)
     return {"env": env, "steps": check_steps(first.get("steps", [])), "kill_at_log": first.get("kill_at_log", ""),
             "timeout_s": first.get("timeout_s", 180)}
 
@@ -369,9 +356,7 @@ def flatten(merged, schema, name):
     check_fixed(merged)
 
     env, origin = {}, {}
-    features_disabled = []
-    features_enabled = []
-    typed = []
+    features_disabled, features_enabled, typed = [], [], []
     for table in sorted(merged):
         if table in FIXED or table in RAW_TABLES or table == "steps":
             continue
@@ -414,20 +399,16 @@ def flatten(merged, schema, name):
             raise ConfigError(f"[env] {var}: write {schema.get(key)['use_instead']} instead")
         if var in origin:
             raise ConfigError(f"{var} is set by {origin[var]} and by [env]: keep one")
-        if isinstance(value, bool):
-            value = "1" if value else "0"
-        env[var] = str(value)
+        env[var] = switch_text(value)
         origin[var] = "env"
 
     dclf_ini = {}
     for var, value in merged.get("dclf_ini", {}).items():
         if not schema.env_allowed(var):
             raise ConfigError(f"unknown switch [dclf_ini] {var}")
-        dclf_ini[var] = "1" if value is True else "0" if value is False else str(value)
+        dclf_ini[var] = switch_text(value)
 
     game = merged.get("game", {})
-    timeouts = dict(DEFAULT_TIMEOUTS)
-    timeouts.update(merged.get("timeouts", {}))
     expect = merged.get("expect", {})
     graph = expect.get("graph_frames", {})
     # Empty when the config asks nothing of the graph, so the harness skips the check.
@@ -451,7 +432,7 @@ def flatten(merged, schema, name):
         "dclf_ini": dclf_ini,
         # save = "none": no save; the steps start the game themselves (a console coc at main-menu).
         "game": {"save": "" if game.get("save") == "none" else game.get("save", "autoload"), "cell": game.get("cell", "")},
-        "timeouts": timeouts,
+        "timeouts": {**DEFAULT_TIMEOUTS, **merged.get("timeouts", {})},
         "steps": steps,
         "expect": {"reach": expect.get("reach", ""), "shots": list(expect.get("shots", [])), "no_log": list(expect.get("no_log", [])),
                    "log": list(expect.get("log", [])),
@@ -530,7 +511,7 @@ def diff(base, other, prefix=""):
     for key in keys:
         if key in ("name", "run_id", "run_dir", "origin"):
             continue
-        a, b = base.get(key, None), other.get(key, None)
+        a, b = base.get(key), other.get(key)
         path = f"{prefix}.{key}" if prefix else key
         if isinstance(a, dict) and isinstance(b, dict):
             out.extend(diff(a, b, path))

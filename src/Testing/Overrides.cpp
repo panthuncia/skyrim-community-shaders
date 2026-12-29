@@ -20,9 +20,8 @@ namespace Testing
 	{
 		/**
 		* CS_TEST_UPDATE_JITTER = "<min ms>,<max ms>[,<spike %>,<spike ms>]": each game update waits a random time in [min, max] after
-		* the cap's wait, or, with the given chance, the spike's time instead. The cap's next slot stays put, so an interval is the
-		* period plus this wait less the last one. Uneven update intervals, as a busy CPU gives them, for tests
-		* of the presentation blend.
+		* the cap's wait, or, with the given chance, the spike's time instead. For tests of the presentation blend, which needs uneven
+		* update intervals.
 		*/
 		struct JitterSetting
 		{

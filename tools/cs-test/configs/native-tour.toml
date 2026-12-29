@@ -3,14 +3,8 @@
 # Whiterun and Dragonsreach.
 extends = ["native-vulkan"]
 steps = """
-# A pinned scene, so the shots compare with references: god mode, AI off, time
-# stopped at 13:00, the weather locked (SkyrimClear).
-# tai alone leaves combat AI running. tcai stops it.
-# Health back up and the Health Low tutorial closed, should the player be hurt: the tutorial pauses the game and keeps the
-# steps below from moving the player.
 world-ready      pin SkyrimClear 13
-# The player put back where the save has it (Save95's player location, which CSLabCalm keeps), facing one way, so a step
-# that moved the player before this one changes no shot.
+# Where CSLabCalm has the player.
 +1               moveto 32216 -16692 -4446 look 0 200
 +400             shot start
 +200             console coc Whiterun

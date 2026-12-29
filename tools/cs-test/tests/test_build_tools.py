@@ -159,11 +159,12 @@ foreach(name a b c d)
 endforeach()
 add_custom_target(all_outs ALL DEPENDS ${outs})
 """
-# Waits while the file "gate" exists, so a test decides when a build goes on.
+# Waits while the file "gate" exists, at most two minutes, so a test decides when a build goes on.
 STEP = """import os, sys, time
 name, root = sys.argv[1], os.path.dirname(os.path.abspath(__file__))
 open(os.path.join(root, "started"), "a").write(name)
-while os.path.exists(os.path.join(root, "gate")):
+end = time.time() + 120
+while os.path.exists(os.path.join(root, "gate")) and time.time() < end:
     time.sleep(0.05)
 open(name + ".out", "w").write(name)
 open(name + ".d", "w").write(f"{name}.out: ../../{name}.in ../../common.txt\\n")
@@ -219,7 +220,9 @@ def stub(tmp_path):
 def project(tmp_path, stub):
     made = Project(tmp_path / "one", stub)
     made.configure()
-    return made
+    yield made
+    # A test that failed may have left its build waiting.
+    (made.root / "gate").unlink(missing_ok=True)
 
 
 @needs_ninja

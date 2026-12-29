@@ -7,14 +7,10 @@
  * @brief The test command "foreigndepth": a plugin's draw that binds the engine's scene depth and main colour, made from code
  * outside CS and the game as another plugin's would be, so ForeignDraws routes it to the side device.
  *
- * Each game update while it runs, it draws one full-screen triangle on the engine's context, on the overlay target every foreign
- * list starts with: the scene's colour (the main render target's view) in an inset at the top left, and a green tint wherever the
- * main depth holds geometry (the main depth stencil's view), clear over the sky. Native reads both through their mirrors
- * (ForeignDraws/EngineMirrors.h), so the overlay shows the frame's own depth and colour; a native handle that became null would
- * draw black or nothing. The calls go through a stub in an executable page of its own, so their return address is in no module.
- * Before its first draw it also makes render target views of kFRAMEBUFFER's and kMAIN's textures through the engine's device, as a
- * loading-screen plugin does; native's side device must refuse them rather than take the engine's handles.
- * Not in Release builds (CS_RELEASE_PROFILE).
+ * Each game update it draws one full-screen triangle: the scene's colour in an inset at the top left, and a green tint wherever the main
+ * depth holds geometry. Native reads both through their mirrors (ForeignDraws/EngineMirrors.h); a handle that became null would draw
+ * black or nothing. Before its first draw it makes render target views of kFRAMEBUFFER's and kMAIN's textures through the engine's
+ * device, as a loading-screen plugin does, which native's side device must refuse. Not in Release builds (CS_RELEASE_PROFILE).
  */
 namespace Testing::ForeignDepth
 {

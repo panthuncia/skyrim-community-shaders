@@ -8,19 +8,14 @@
 
 /**
 * @brief The stall probe (CS_STALL_PROBE=1): times each game update and its parts, and each Present, so a test run can tell what
-* stalls the game thread and how stale the drawn frame is. Off by default; with the switch off every call returns at once.
+* stalls the game thread and how old the drawn frame is. With the switch off every call returns at once.
 *
-* The engine's parts are timed call sites in Main::Update, TES's grid update and the serving thread's frame jobs (EngineZones'
-* stubs, not on SE). CS's parts are scopes in its game half. Each update's times go to one record when Main::Update returns
-* (serving-thread jobs joined at WaitForFrameJobs land in the update that joined them). Each Present adds a render record. At exit
-* the records go to stall-*.csv files in the run folder (the log folder outside a test run), with a summary in the log and the
-* status report ("stall").
+* The engine's parts are timed call sites in Main::Update, TES's grid update and the frame jobs (EngineZones' stubs, not on SE); CS's
+* are scopes. An update's record closes when Main::Update returns, and a job counts in the update that joined it. At exit the records
+* go to stall-*.csv in the run folder (the log folder outside a test run), with a summary in the log and the status report ("stall").
 *
-* The latency chain: each render record also carries the drawn snapshot's input poll (the one its
-* Main::UpdatePlayer consumed), that call, its camera capture and angles, the render's adoption, camera and record marks and the
-* newest published snapshot at its camera and Present. The "look" test command's steps go to stall-looks.csv.
-*
-* Release builds (CS_RELEASE_PROFILE) compile the probe out: the definitions at the end of this file do nothing.
+* A render record also has the latency chain: the drawn snapshot's input poll, the Main::UpdatePlayer that took it, its camera capture,
+* and the render's own marks. Release builds (CS_RELEASE_PROFILE) get the empty definitions at the end of this file.
 */
 namespace StallProbe
 {
@@ -37,7 +32,7 @@ namespace StallProbe
 		kCount
 	};
 
-	/** @brief Times a CS part from construction to destruction. Game thread. */
+	/** @brief Times a CS part. Game thread. */
 	class Scope
 	{
 	public:
@@ -65,10 +60,7 @@ namespace StallProbe
 		kCount
 	};
 
-	/**
-	* @brief Times a render part from construction to destruction. The Present's record takes the time of the parts still open (End's
-	* up to the Present), so each render record holds its own render's parts. The thread that renders.
-	*/
+	/** @brief Times a render part. The Present's record takes what the parts still open have had by then. The thread that renders. */
 	class RenderScope
 	{
 	public:
@@ -83,9 +75,8 @@ namespace StallProbe
 	};
 
 	/**
-	* @brief Logs a step of CS's game half that took 8 ms or more, by name, or by its function's address in the plugin (a_fn) for
-	* the steps a list runs (the snapshot's feature captures). Steps of a_minUs or more also go to their update's record
-	* (cs_slow). Game thread.
+	* @brief Logs a step of CS's game half that took 8 ms or more, with its function's address in the plugin (a_fn) where a list runs
+	* the steps. Steps of a_minUs or more also go to their update's record (cs_slow). Game thread.
 	*/
 	class SlowScope
 	{
@@ -102,13 +93,10 @@ namespace StallProbe
 		std::uint32_t minUs;
 	};
 
-	/** @brief Adds a_text to this update's record (cs_slow), as a step. Game thread; does nothing with the switch off. */
+	/** @brief Adds a_text to this update's record (cs_slow), as a step. Game thread. */
 	void NoteSlow(std::string_view a_text);
 
-	/**
-	* @brief EngineZones' timed sites and frame jobs: one slot each, numbered at install. a_name lives as long as the process. A counted
-	* slot also gets its calls per update (a per-cell part).
-	*/
+	/** @brief At install: one of EngineZones' timed sites or frame jobs. a_name is never freed. A counted slot's calls are recorded too. */
 	void NameSlot(std::uint32_t a_slot, const char* a_name, bool a_counted) noexcept;
 
 	/** @brief Any thread: a timed site's call took a_ticks (QPC ticks). */
@@ -117,28 +105,22 @@ namespace StallProbe
 	/** @brief Main thread: Main::Update returned at a_end after a_ticks. Closes the update's record. */
 	void UpdateEnd(std::int64_t a_end, std::int64_t a_ticks) noexcept;
 
-	/** @brief A test step's mark (the "mark" command): the next update's record carries a_name (its mark column). Any thread. */
+	/** @brief The "mark" test command: the next update's record carries a_name. Any thread. */
 	void Mark(const std::string& a_name);
 
-	/** @brief The thread that presented, right after each Present: a render record. */
+	/** @brief The thread that presented, right after each Present. */
 	void OnPresent() noexcept;
 
 	/** @brief A frame-anchor segment switched to a new recording (Driver::NoteSwitch). Any thread. */
 	void OnStageSwitch() noexcept;
 
-	/**
-	* @brief The serving thread's input poll (CS's dispatch hook in BSInputDeviceManager::PollInputDevices): the devices were just
-	* read. The next Main::UpdatePlayer turns this poll into the player's angle and camera. Any thread.
-	*/
+	/** @brief The devices were just read. The next Main::UpdatePlayer turns this poll into the player's angle and camera. Any thread. */
 	void OnInputPoll() noexcept;
 
-	/**
-	* @brief Game thread, right after a game update's camera capture: the latency chain of snapshot a_snapshot (the poll its
-	* Main::UpdatePlayer consumed, that call's start and end, the capture) and the captured camera's rotation.
-	*/
+	/** @brief Game thread, right after a game update's camera capture: closes the latency chain of snapshot a_snapshot. */
 	void OnCapture(std::uint64_t a_snapshot, const RE::NiMatrix3& a_rotation) noexcept;
 
-	/** @brief Game thread, at a snapshot's publish: its publish time (steady_clock, ns), the newest published from now on. */
+	/** @brief Game thread, at a snapshot's publish: its time (steady_clock, ns). */
 	void OnPublish(std::int64_t a_publishedNs) noexcept;
 
 	/** @brief What one frame boundary's relocation commit cost, in microseconds, and the moves it queued and switched. */
@@ -150,13 +132,13 @@ namespace StallProbe
 		std::uint32_t queued = 0, switched = 0, waits = 0;
 	};
 
-	/** @brief The thread that renders, after the frame's seal: the next Present's record takes it (stall-renders.csv's reloc columns). */
+	/** @brief The thread that renders, after the frame's seal (stall-renders.csv's reloc columns). */
 	void OnRelocations(const RelocationCommit& a_commit) noexcept;
 
 	/** @brief The thread that submits: its time goes to stall-renders.csv's submit_cpu_us. */
 	void OnSubmitThread() noexcept;
 
-	/** @brief The points of a native render the latency chain marks, on the thread that renders. */
+	/** @brief The points of a native render that the latency chain has. */
 	enum class RenderMark : std::uint8_t
 	{
 		Adopted,   // CS's frame start adopted the snapshot (or kept it: a repeat)
@@ -165,19 +147,19 @@ namespace StallProbe
 		kCount
 	};
 
-	/** @brief The thread that renders: a_mark happened now. The Camera mark also notes the newest published snapshot. */
+	/** @brief The thread that renders: a_mark happened now. */
 	void MarkRender(RenderMark a_mark) noexcept;
 
-	/** @brief The thread that renders: the camera this render draws (late look may have turned the snapshot's), and its eye. */
+	/** @brief The thread that renders: the camera it draws with (late look may have turned the snapshot's), and its eye. */
 	void OnDrawnCamera(const RE::NiMatrix3& a_rotation, const RE::NiPoint3& a_position) noexcept;
 
 	/**
-	* @brief The thread that renders: the presentation clock's blend factors this render drew with: a_main for the main-pass sources (player, camera position), a_lane for the lane's. Each in [0, 1], 1 = the newest
-	* sample. Not called while nothing blends: the columns stay blank.
+	* @brief The thread that renders: the blend factors it draws with, for the main pass's sources (player, camera position) and the
+	* lane's. 1 is the newest sample. Not called while nothing blends: the columns stay blank.
 	*/
 	void OnPresentationAlpha(float a_main, float a_lane) noexcept;
 
-	/** @brief The rows the measurement watches in each render's drawn rows (stall-renders.csv's player_* and npc_* columns). */
+	/** @brief The bodies whose drawn rows each render records. */
 	enum class WatchedRow : std::uint8_t
 	{
 		Player,
@@ -187,16 +169,15 @@ namespace StallProbe
 		kCount
 	};
 
-	/** @brief The "watch" test command: the NPC whose drawn row the renders record, by form id (0 for none). Any thread. */
-	void SetWatchedNpc(std::uint32_t a_formID) noexcept;
+	inline constexpr auto kWatched = static_cast<std::size_t>(WatchedRow::kCount);
 
-	/** @brief The watched NPC's form id (0 for none). Any thread. */
+	/** @brief The "watch" test command: the watched NPC's form id, 0 for none. Any thread. */
+	void SetWatchedNpc(std::uint32_t a_formID) noexcept;
 	std::uint32_t WatchedNpc() noexcept;
 
 	/**
-	* @brief Points on the watched actors each render records beside their bodies: a light the
-	* actor carries and the centre of its grass collision bodies, each as drawn and as its newest sample. Then third person's
-	* camera: the pivot the drawn camera orbits, and the newest snapshot's pivot and eye.
+	* @brief Points each render records beside the watched bodies: a light the actor carries and the centre of its grass collision
+	* bodies, as drawn and as sampled last, and third person's camera: the pivot it orbits, and the newest snapshot's pivot and eye.
 	*/
 	enum class WatchedPoint : std::uint8_t
 	{
@@ -214,43 +195,38 @@ namespace StallProbe
 		kCount
 	};
 
-	/** @brief The thread that renders: a_point this render (stall-renders.csv's point columns). */
+	/** @brief The thread that renders. */
 	void OnDrawnPoint(WatchedPoint a_point, const RE::NiPoint3& a_position) noexcept;
 
 	/**
-	* @brief DCLF's sampling job, with the stall probe on: a skinned geometry of actor a_formID sampled with its palette block at
-	* a_boneOffset (a_boneRows rows). The player's (0x14) and the watched NPC's geometry with the most bones names the block each render's
-	* drawn body is read from. Any thread.
+	* @brief DCLF's sampling job, only with the probe on: a skinned geometry of actor a_formID and its palette block. The watched actor's
+	* geometry with the most bones names the block its drawn body is read from. Any thread.
 	*/
 	void OnActorPalette(std::uint32_t a_formID, const void* a_geometry, std::uint32_t a_boneOffset, std::uint32_t a_boneRows) noexcept;
 
 	/**
-	* @brief Main thread, at the capture's HDT-SMP republish, with the stall probe on: a_geometry is a skin of actor a_formID whose bones
-	* HDT-SMP moved after the actor's own publish. For the player and the watched NPC, OnActorPalette then names its block for
-	* WatchedRow::PlayerPhysics or NpcPhysics.
+	* @brief Main thread, at the capture's HDT-SMP republish: a_geometry is a skin of actor a_formID that HDT-SMP moved after the actor's
+	* own publish. OnActorPalette then takes its block for WatchedRow::PlayerPhysics or NpcPhysics.
 	*/
 	void OnPhysicsSkin(std::uint32_t a_formID, const void* a_geometry) noexcept;
 
-	/** @brief The palette block (bone offset, rows) OnActorPalette named for a_row; rows 0 for none. Any thread. */
+	/** @brief The palette block (bone offset, rows) of a_row; rows 0 for none. Any thread. */
 	std::pair<std::uint32_t, std::uint32_t> WatchedBlock(WatchedRow a_row) noexcept;
 
-	/** @brief The thread that renders, at DCLF's frame values Kick: the upload job a_seq makes this render's rows. */
+	/** @brief The thread that renders: the upload job a_seq makes this render's rows. */
 	void OnValuesKick(std::uint64_t a_seq) noexcept;
 
 	/**
 	* @brief DCLF's upload job a_seq, once its drawn rows are final: the watched bodies' positions, and their headings in radians as
-	* drawn and in their newest blend samples (a_have false for a body with no block). The report joins them to the render that
-	* kicked a_seq. Any thread.
+	* drawn and as sampled last. a_have is false for a body with no block. Any thread.
 	*/
-	void OnDrawnRows(std::uint64_t a_seq, const std::array<RE::NiPoint3, static_cast<std::size_t>(WatchedRow::kCount)>& a_at,
-		const std::array<float, static_cast<std::size_t>(WatchedRow::kCount)>& a_heading,
-		const std::array<float, static_cast<std::size_t>(WatchedRow::kCount)>& a_newestHeading,
-		const std::array<bool, static_cast<std::size_t>(WatchedRow::kCount)>& a_have) noexcept;
+	void OnDrawnRows(std::uint64_t a_seq, const std::array<RE::NiPoint3, kWatched>& a_at, const std::array<float, kWatched>& a_heading,
+		const std::array<float, kWatched>& a_newestHeading, const std::array<bool, kWatched>& a_have) noexcept;
 
-	/** @brief The "look" test command's step: a_counts mouse counts went into the poll now. Any thread. */
+	/** @brief The "look" test command: mouse counts went into the poll now. Any thread. */
 	void OnLookStep(std::int32_t a_counts, std::int32_t a_countsY = 0) noexcept;
 
-	/** @brief The engine points the look hops mark. */
+	/** @brief The engine points of stall-hops.csv, with the value each has. */
 	enum class LookHop : std::uint8_t
 	{
 		Poll,         // the input poll's dispatch ended (look vector x)
@@ -277,17 +253,10 @@ namespace StallProbe
 		kCount
 	};
 
-	/**
-	* @brief Diagnostic: hooks the engine points LookHop names (AE and SE, not VR). Each logs its time, thread, the player's yaw
-	* (data.angle.z), the world camera's yaw and up to two values to stall-hops.csv. Only with the stall probe on.
-	*/
+	/** @brief Hooks the engine points LookHop names, with the probe on (not VR). */
 	void InstallLookHops();
 
-	/**
-	* @brief Logs one look hop with the world camera's yaw, and the positions the movement table needs (the player's data.location,
-	* third-person root, root bone and character controller, and the world camera): stall-hops.csv. a_id names a snapshot when the
-	* hop belongs to one. Any thread.
-	*/
+	/** @brief Records one hop with the yaws and positions of the player and the world camera now. a_id is the hop's snapshot, or 0. Any thread. */
 	void OnLookHop(LookHop a_hop, float a_value, float a_value2 = 0.0f, std::uint64_t a_id = 0) noexcept;
 
 	/** @brief The copy group's parts: what the time from the render-safe barrier to the seal is made of. */
@@ -316,14 +285,11 @@ namespace StallProbe
 		kCount
 	};
 
-	/**
-	* @brief Records one copy-group part for stall-group.csv: steady-clock times (Util::ClockNs), a snapshot id, two values, a name for
-	* members and the part's CPU cycles on its thread (Util::ThreadCycles at both ends; -1 for none). Any thread. Only with the stall probe on.
-	*/
+	/** @brief Records one part for stall-group.csv: steady_clock ns, the snapshot, and its thread's CPU cycles in it (-1 for none). Any thread. */
 	void OnGroupPart(GroupPart a_part, std::int64_t a_beginNs, std::int64_t a_endNs, std::uint64_t a_id, std::uint32_t a_value = 0, std::uint32_t a_value2 = 0,
 		const char* a_name = nullptr, std::int64_t a_cycles = -1) noexcept;
 
-	/** @brief The steps of a frame values upload job, in the order they run. */
+	/** @brief The steps of a frame values upload job, in their order. */
 	enum class ValuesStep : std::uint8_t
 	{
 		Turn,        // the wait for its turn on the chain
@@ -364,15 +330,15 @@ namespace StallProbe
 		std::uint32_t cpu = 0;  // the logical processor it ended on
 	};
 
-	/** @brief Records one upload job for stall-values.csv. The chain's jobs only, one at a time. Only with the stall probe on. */
+	/** @brief Records one upload job for stall-values.csv. The chain's jobs only, one at a time. */
 	void OnValuesJob(const ValuesJob& a_job) noexcept;
-	/** @brief Names ValuesJob::poolNs's entry a_index. a_name lives as long as the process. The chain's jobs only. */
+	/** @brief Names ValuesJob::poolNs's entry a_index. a_name is never freed. The chain's jobs only. */
 	void NameValuesPool(std::size_t a_index, const char* a_name) noexcept;
 
-	/** @brief The render's wait for the previous present to be submitted (CS.Native.PresentPace). The thread that renders. */
+	/** @brief The thread that renders waited this long for the previous present to be submitted. */
 	void OnQueuedPresentWait(std::int64_t a_ns) noexcept;
 
-	/** @brief Times one part on this thread when the stall probe is on and a_id is not 0. */
+	/** @brief Times one part on this thread, unless a_id is 0. */
 	class GroupPartScope
 	{
 	public:
@@ -429,9 +395,8 @@ namespace StallProbe
 	inline void OnPhysicsSkin(std::uint32_t, const void*) noexcept {}
 	inline std::pair<std::uint32_t, std::uint32_t> WatchedBlock(WatchedRow) noexcept { return {}; }
 	inline void OnValuesKick(std::uint64_t) noexcept {}
-	inline void OnDrawnRows(std::uint64_t, const std::array<RE::NiPoint3, static_cast<std::size_t>(WatchedRow::kCount)>&,
-		const std::array<float, static_cast<std::size_t>(WatchedRow::kCount)>&, const std::array<float, static_cast<std::size_t>(WatchedRow::kCount)>&,
-		const std::array<bool, static_cast<std::size_t>(WatchedRow::kCount)>&) noexcept {}
+	inline void OnDrawnRows(std::uint64_t, const std::array<RE::NiPoint3, kWatched>&, const std::array<float, kWatched>&,
+		const std::array<float, kWatched>&, const std::array<bool, kWatched>&) noexcept {}
 	inline void OnValuesJob(const ValuesJob&) noexcept {}
 	inline void NameValuesPool(std::size_t, const char*) noexcept {}
 	inline void OnQueuedPresentWait(std::int64_t) noexcept {}

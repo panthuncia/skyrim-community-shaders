@@ -3,77 +3,29 @@
 
 #if !defined(CS_RELEASE_PROFILE)
 
-#	include "Features/CameraLatencyFix/LateLook.h"
-#	include "Snapshot/EngineReads.h"
-#	include "Snapshot/FrameCamera.h"
-#	include "Testing/Internal.h"
-
-#	include "CSEditor/EditorWindow.h"
-#	include "Features/CSEditor.h"
 #	include "Feature.h"
-#	include "Features/Effects11.h"
-#	include "Features/Effects11/SettingManager.h"
-#	include "Features/HDRDisplay.h"
-#	include "Features/PostProcessing.h"
-#	include "Features/ScreenshotFeature.h"
-#	include "FlickerScope/FlickerScope.h"
-#	include "Features/Upscaling.h"
 #	include "Globals.h"
-#	include "Input/InputThread.h"
-#	include "Menu.h"
-#	include "Profiler.h"
-#	include "EnginePorts/Bink/Bink.h"
-#	include "EnginePorts/Targets/EngineTargetSet.h"
-#	include "EnginePorts/Tripwire/ForeignDraws.h"
-#	include "RenderGraph/Frame/Recipe.h"
-#	include "SaveManager.h"
-#	include "ShaderCache.h"
-#	include "Simulation/Lane/Lane.h"
-#	include "Simulation/Lane/Physics.h"
-#	include "Snapshot/Publication.h"
-#	include "StallProbe.h"
 #	include "State.h"
-#	include "Utils/Climate.h"
-#	include "Utils/GameThread.h"
-#	include "TextureStreaming/Streamer.h"
-#	include "Vram/BlockTrim.h"
-#	include "Vram/MemProbe.h"
-#	include "Vram/VramLedger.h"
-
-#	include <atomic>
-#	include <bit>
-#	include <charconv>
-#	include <cmath>
-#	include <set>
-#	include <sstream>
-#	include <thread>
 
 namespace Testing
 {
 	bool SetFeature(const std::string& a_arg, std::string& a_error)
 	{
-		// "<ShortName>=0|1".
 		const auto equals = a_arg.rfind('=');
-		if (equals == std::string::npos) {
-			a_error = fmt::format("'{}' is not <ShortName>=0|1", a_arg);
-			return false;
-		}
+		if (equals == std::string::npos)
+			return Refuse(a_error, "'{}' is not <ShortName>=0|1", a_arg);
 		const std::string name = a_arg.substr(0, equals);
 		const std::string value = a_arg.substr(equals + 1);
-		const auto& list = Feature::GetFeatureList();
-		if (std::ranges::none_of(list, [&](Feature* a_feature) { return a_feature && a_feature->GetShortName() == name; })) {
-			a_error = fmt::format("no feature '{}'", name);
-			return false;
-		}
+		if (!Feature::FindAnyFeatureByShortName(name))
+			return Refuse(a_error, "no feature '{}'", name);
 		globals::state->SetFeatureDisabled(name, value == "0");
 		return true;
 	}
 
 	namespace
 	{
-		// A key segment names an object member, or with "[n]" an array element. A member name matches with its spaces
-		// dropped ("CODBloom" names "COD Bloom"). A segment absent from an object passes through the object's "settings"
-		// member, which is where PostProcessing keeps each sub-effect's settings.
+		// A key segment names an object member, with or without its spaces, or with "[n]" an array element. One that is absent passes through
+		// the object's "settings" member, where PostProcessing keeps each sub-effect's settings.
 		json* FindSettingMember(json& a_object, std::string_view a_name, std::string& a_path)
 		{
 			if (!a_object.is_object())
@@ -109,7 +61,6 @@ namespace Testing
 		}
 	}
 
-	/** @brief The value a_key ("a.b[3].c") names inside a_settings, or null. a_path gets the key with the names as stored. */
 	json* FindSettingByKey(json& a_settings, std::string_view a_key, std::string& a_path)
 	{
 		json* current = &a_settings;
@@ -133,8 +84,7 @@ namespace Testing
 					return nullptr;
 				std::size_t index = 0;
 				const auto digits = segment.substr(open + 1, close - open - 1);
-				const auto [parsedEnd, error] = std::from_chars(digits.data(), digits.data() + digits.size(), index);
-				if (digits.empty() || error != std::errc{} || parsedEnd != digits.data() + digits.size() || !current->is_array() || index >= current->size())
+				if (!ReadNumber(digits, index) || !current->is_array() || index >= current->size())
 					return nullptr;
 				current = &(*current)[index];
 				a_path += fmt::format("[{}]", index);
@@ -152,11 +102,7 @@ namespace Testing
 		/** @brief Whether a_value can replace a_current: the same JSON type, any number for a number. A null setting takes anything. */
 		bool SameSettingType(const json& a_current, const json& a_value)
 		{
-			if (a_current.is_null())
-				return true;
-			if (a_current.is_number() && a_value.is_number())
-				return true;
-			return a_current.type() == a_value.type();
+			return a_current.is_null() || (a_current.is_number() && a_value.is_number()) || a_current.type() == a_value.type();
 		}
 
 		/** @brief Loads a_settings into a_feature. A throw puts a_previous back and reports it as a_error. */
@@ -179,36 +125,25 @@ namespace Testing
 		/** @brief "<ShortName>={...}": a_object merged into the feature's settings JSON, applied once, as a preset button writes. */
 		bool SetSettings(const std::string& a_name, const std::string& a_object, std::string& a_error)
 		{
-			const auto& list = Feature::GetFeatureList();
-			const auto found = std::ranges::find_if(list, [&](Feature* a_feature) { return a_feature && a_feature->GetShortName() == a_name; });
-			if (found == list.end()) {
-				a_error = fmt::format("no feature '{}'", a_name);
-				return false;
-			}
+			auto* feature = Feature::FindAnyFeatureByShortName(a_name);
+			if (!feature)
+				return Refuse(a_error, "no feature '{}'", a_name);
 			const auto patch = json::parse(a_object, nullptr, false);
-			if (patch.is_discarded() || !patch.is_object() || patch.empty()) {
-				a_error = fmt::format("'{}' is not a JSON object of settings", a_object);
-				return false;
-			}
+			if (patch.is_discarded() || !patch.is_object() || patch.empty())
+				return Refuse(a_error, "'{}' is not a JSON object of settings", a_object);
 			json settings;
-			(*found)->SaveSettings(settings);
-			if (!settings.is_object()) {
-				a_error = fmt::format("{} has no settings object", a_name);
-				return false;
-			}
+			feature->SaveSettings(settings);
+			if (!settings.is_object())
+				return Refuse(a_error, "{} has no settings object", a_name);
 			json previous = settings;
 			for (const auto& [key, value] : patch.items()) {
-				if (!settings.contains(key)) {
-					a_error = fmt::format("{} has no setting '{}'", a_name, key);
-					return false;
-				}
-				if (!SameSettingType(settings[key], value)) {
-					a_error = fmt::format("{}.{} holds a {}, not a {}", a_name, key, settings[key].type_name(), value.type_name());
-					return false;
-				}
+				if (!settings.contains(key))
+					return Refuse(a_error, "{} has no setting '{}'", a_name, key);
+				if (!SameSettingType(settings[key], value))
+					return Refuse(a_error, "{}.{} holds a {}, not a {}", a_name, key, settings[key].type_name(), value.type_name());
 				settings[key] = value;
 			}
-			if (!ApplySettings(**found, settings, previous, a_error))
+			if (!ApplySettings(*feature, settings, previous, a_error))
 				return false;
 			logger::info("[TEST] settings {} = {}", a_name, patch.dump());
 			return true;
@@ -217,27 +152,20 @@ namespace Testing
 
 	bool SetSetting(const std::string& a_arg, std::string& a_error)
 	{
-		// "<ShortName>.<key>=<JSON value>", one setting written as a menu widget writes it (through the feature's settings JSON).
-		// The key may be a path into nested objects and arrays, "PostProcessing.CODBloom.MipBlendFactor[3]=0.2".
-		// "<ShortName>={...}" writes several settings at once, as a preset button does: the object is merged into the settings.
+		// The key may be a path, "PostProcessing.CODBloom.MipBlendFactor[3]=0.2". "<ShortName>={...}" writes several settings at once.
 		const auto equals = a_arg.find('=');
 		if (const auto dot = a_arg.find('.'); equals != std::string::npos && (dot == std::string::npos || dot > equals))
 			return SetSettings(a_arg.substr(0, equals), a_arg.substr(equals + 1), a_error);
 		const auto dot = a_arg.find('.');
-		if (dot == std::string::npos || equals == std::string::npos || equals < dot) {
-			a_error = fmt::format("'{}' is not <feature>.<key>=<value> or <feature>={{...}}", a_arg);
-			return false;
-		}
+		if (dot == std::string::npos || equals == std::string::npos || equals < dot)
+			return Refuse(a_error, "'{}' is not <feature>.<key>=<value> or <feature>={{...}}", a_arg);
 		const auto name = a_arg.substr(0, dot);
 		const auto key = a_arg.substr(dot + 1, equals - dot - 1);
-		const auto& list = Feature::GetFeatureList();
-		const auto found = std::ranges::find_if(list, [&](Feature* a_feature) { return a_feature && a_feature->GetShortName() == name; });
-		if (found == list.end()) {
-			a_error = fmt::format("no feature '{}'", name);
-			return false;
-		}
+		auto* feature = Feature::FindAnyFeatureByShortName(name);
+		if (!feature)
+			return Refuse(a_error, "no feature '{}'", name);
 		json settings;
-		(*found)->SaveSettings(settings);
+		feature->SaveSettings(settings);
 		std::string path;
 		json* target = nullptr;
 		if (settings.is_object() && settings.contains(key)) {
@@ -246,22 +174,16 @@ namespace Testing
 		} else {
 			target = FindSettingByKey(settings, key, path);
 		}
-		if (!target) {
-			a_error = fmt::format("{} has no setting '{}'", name, key);
-			return false;
-		}
+		if (!target)
+			return Refuse(a_error, "{} has no setting '{}'", name, key);
 		const auto value = json::parse(a_arg.substr(equals + 1), nullptr, false);
-		if (value.is_discarded()) {
-			a_error = fmt::format("'{}' is not a JSON value", a_arg.substr(equals + 1));
-			return false;
-		}
-		if (!SameSettingType(*target, value)) {
-			a_error = fmt::format("{}.{} holds a {}, not a {}", name, path, target->type_name(), value.type_name());
-			return false;
-		}
+		if (value.is_discarded())
+			return Refuse(a_error, "'{}' is not a JSON value", a_arg.substr(equals + 1));
+		if (!SameSettingType(*target, value))
+			return Refuse(a_error, "{}.{} holds a {}, not a {}", name, path, target->type_name(), value.type_name());
 		json previous = settings;
 		*target = value;
-		if (!ApplySettings(**found, settings, previous, a_error))
+		if (!ApplySettings(*feature, settings, previous, a_error))
 			return false;
 		logger::info("[TEST] setting {}.{} = {}", name, path, value.dump());
 		return true;

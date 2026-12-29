@@ -11,10 +11,8 @@ namespace Testing::Providers
 	{
 		RegisterFeatureCommand("imagespace", "printscreen", [](const std::string&, std::string& a_error) {
 			auto* controls = RE::MenuControls::GetSingleton();
-			if (!controls || !controls->screenshotHandler) {
-				a_error = "no screenshot handler";
-				return false;
-			}
+			if (!controls || !controls->screenshotHandler)
+				return Refuse(a_error, "no screenshot handler");
 			controls->screenshotHandler->screenshotQueued = true;
 			return true;
 		});
@@ -23,10 +21,8 @@ namespace Testing::Providers
 			const std::uint32_t code = a_arg == "quick" ? 0xF0000200u : a_arg == "auto" ? 0xF0000040u :
 			                                                                              0u;
 			auto* manager = RE::BGSSaveLoadManager::GetSingleton();
-			if (!code || !manager) {
-				a_error = "not quick or auto, or no save manager";
-				return false;
-			}
+			if (!code || !manager)
+				return Refuse(a_error, "not quick or auto, or no save manager");
 			using Queue = void (*)(RE::BGSSaveLoadManager*, std::uint32_t);
 			reinterpret_cast<Queue>(REL::RelocationID(34859, 35769).address())(manager, code);
 			return true;

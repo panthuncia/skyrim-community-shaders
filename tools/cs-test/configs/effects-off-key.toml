@@ -1,6 +1,16 @@
 # All effects turned off and on again with the hotkey (numpad *) in an exterior.
 # Compose it: native-d3d12+quick+parity-settings+effects-off-key.
 extends = ["base"]
+steps = """
+world-ready+60  shot start
++5              dikey 55
++3              dikey 55,up
++120            shot off
++5              dikey 55
++3              dikey 55,up
++120            shot on
++10             exit
+"""
 
 [run]
 timeout_s = 240
@@ -17,51 +27,3 @@ PostProcessing = true
 
 [saved_settings.Menu]
 Effects11ToggleKey = 119
-
-[[steps]]
-at = "world-ready"
-frames = 60
-do = "shot"
-arg = "start"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "dikey"
-arg = "55"
-
-[[steps]]
-at = "previous"
-frames = 3
-do = "dikey"
-arg = "55,up"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "shot"
-arg = "off"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "dikey"
-arg = "55"
-
-[[steps]]
-at = "previous"
-frames = 3
-do = "dikey"
-arg = "55,up"
-
-[[steps]]
-at = "previous"
-frames = 120
-do = "shot"
-arg = "on"
-
-[[steps]]
-at = "previous"
-frames = 10
-do = "exit"
-arg = ""

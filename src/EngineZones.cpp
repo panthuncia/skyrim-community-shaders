@@ -70,17 +70,13 @@ namespace EngineZones
 			bool counted = false;  // the stall probe also counts its calls (a per-cell part)
 		};
 
-		// AE 1.6.1170 and SE 1.5.97: every direct call in the frame's render
-		// functions, and every direct call to the menu-scene, local-map, interface, precipitation, ImageSpace, Volumetric Lighting
-		// and shadow-caster functions, without trivial setters. The SE columns come from aligning each function's SE call list with
-		// its AE one. A site with no confident match is AE-only. Any call is safe to list whatever its signature: a site's stub
-		// counts and jumps to the callee, leaving every argument, stack slot and the return value alone. Calls with XMM arguments, a float
-		// return or stack arguments are left out.
-		// Main::RenderPlayerView's calls of RenderWorld, RenderPostProcess and RenderFirstPersonView are not listed: they go to CS's
-		// drivers, and the sites inside the functions count the engine's work where it still runs. Its call of ClearMasks is
-		// not listed either: native does not make it (FirstPersonPoints.cpp).
-		// Main::DrawFrame's calls of Main::RenderScene (AE +0x284 and +0x4C8) are not listed: they go to CS's driver
-		// (Native/RenderScene.h), and the sites inside RenderScene and RenderPlayerView count the engine's skeleton wherever it still runs.
+		// AE 1.6.1170 and SE 1.5.97: every direct call in the frame's render functions, and every direct call to the menu-scene, local-map,
+		// interface, precipitation, ImageSpace, Volumetric Lighting and shadow-caster functions, without trivial setters. A site with no
+		// sure SE match is AE-only. Left out are:
+		// - calls with XMM or stack arguments or a float return,
+		// - Main::RenderPlayerView's calls of RenderWorld, RenderPostProcess and RenderFirstPersonView, and Main::DrawFrame's of
+		//   Main::RenderScene (AE +0x284, +0x4C8): they go to CS's drivers, and the sites inside count what the engine still does,
+		// - Main::RenderPlayerView's call of ClearMasks, which native does not make (FirstPersonPoints.cpp).
 		constexpr Site kSites[] = {
 			{ 35556, 0x39, 75458, 36555, 0x39, 77243, Role::Helper, "Renderer::Lock (in Main::DrawFrame)" },
 			{ 35556, 0x47, 75460, 36555, 0x47, 77245, Role::Helper, "Renderer::Begin (in Main::DrawFrame)" },
@@ -93,8 +89,7 @@ namespace EngineZones
 			{ 35556, 0x211, 79938, 36555, 0x217, 82075, Role::Helper, "Main::FreezeTest #1 (in Main::DrawFrame)" },
 			{ 35556, 0x252, 100412, 36555, 0x2C3, 107130, Role::Helper, "AE 107130 (in Main::DrawFrame)" },
 			{ 35556, 0x363, 99025, 36555, 0x329, 105676, Role::Render, "ImageSpaceManager::RenderEffect #1 (in Main::DrawFrame)" },
-			// Not a render function: it only reads the job serving thread's state (+0x6c) to decide whether DrawFrame waits for the UI
-			// job. Bookkeeping, so a helper.
+			// Only reads the job serving thread's state (+0x6c) to decide whether DrawFrame waits for the UI job.
 			{ 35556, 0x36D, 34551, 36555, 0x333, 35406, Role::Helper, "JobListManager::FrameJobs (in Main::DrawFrame)" },
 			{ 35556, 0x37D, 68167, 36555, 0x343, 69516, Role::Helper, "WaitForJobTask (in Main::DrawFrame)" },
 			{ 35556, 0x3AB, 79947, 36555, 0x371, 82084, Role::Producer, "MenuManager::DrawInterface (in Main::DrawFrame)" },
@@ -333,8 +328,7 @@ namespace EngineZones
 			{ 100520, 0x1447, 99025, 107245, 0x12D1, 105676, Role::Render, "ImageSpaceManager::RenderEffect (in ImageSpace::RenderSSAO)" },
 			{ 51855, 0x877, 99025, 52727, 0x85C, 105676, Role::Render, "ImageSpaceManager::RenderEffect (in UI3DSceneManager::Render)" },
 			{ 51855, 0x7A1, 99023, 52727, 0x7A4, 105674, Role::Render, "ImageSpaceManager::RenderEndOfFrameEffects (in UI3DSceneManager::Render)" },
-			// The stall probe's parts of a game update (CS_STALL_PROBE, StallProbe.h), on AE only.
-			// Main::Update's own call closes each update's record.
+			// The stall probe's parts of a game update, on AE only. Main::Update's own call closes each update's record.
 			{ 0, 0x0, 0, 36544, 0x160, 36564, Role::Update, "Main::Update (in the main loop AE 36544)", true },
 			{ 0, 0x0, 0, 36550, 0x11F, 36564, Role::Update, "Main::Update (in MainLoop)", true },
 			{ 0, 0x0, 0, 36564, 0x9A, 35772, Role::Update, "BGSSaveLoadManager update (in Main::Update)", true },
@@ -354,8 +348,7 @@ namespace EngineZones
 			{ 0, 0x0, 0, 13408, 0x3F1, 31811, Role::Update, "Distant objects' cull (in the scene cull)", true },
 			{ 0, 0x0, 0, 36564, 0xAAD, 35409, Role::Update, "WaitForFrameJobs (in Main::Update)", true },
 			{ 0, 0x0, 0, 36581, 0x201, 13288, Role::Update, "TES grid update on a cell change (in Main::UpdatePlayer)", true },
-			// The grid update's parts. The grid shift itself is GridCellArray::SetCenter, a virtual call: its cell
-			// detaches are timed in GridCellArray::Detach. Per-cell parts are counted too.
+			// The grid shift itself is GridCellArray::SetCenter, a virtual call: its cell detaches are timed in GridCellArray::Detach.
 			{ 0, 0x0, 0, 13288, 0x6FD, 18545, Role::Update, "Cell loader flush (in the TES grid update)", true },
 			{ 0, 0x0, 0, 13288, 0x9A9, 13362, Role::Update, "Load the whole grid (in the TES grid update)", true },
 			{ 0, 0x0, 0, 13288, 0x9C5, 13430, Role::Update, "Attach the entering cells (in the TES grid update)", true },
@@ -401,8 +394,8 @@ namespace EngineZones
 		constexpr std::size_t kCount = std::size(kSites);
 
 		/**
-		* @brief The sites AE 1.7.104 moved: AE parent, AE offset, 1.7.104 offset. Every other site is at its AE offset there. Found by
-		* matching each AE call (its callee's Address Library id and the instructions around it) in the 1.7.104 executable.
+		* @brief The sites AE 1.7.104 moved; every other site is at its AE offset there. Found by matching each AE call (its callee's id
+		* and the instructions around it) in the 1.7.104 executable.
 		*/
 		struct Moved
 		{
@@ -477,10 +470,7 @@ namespace EngineZones
 			{ 52727, 0x85C, 0x86F },  // ImageSpaceManager::RenderEffect (in UI3DSceneManager::Render)
 		};
 
-		/**
-		 * @brief A site's callee id on the running AE build. The GOG build's Address Library names one function AE calls by
-		 * another id (BSWin32SystemUtility::GetSingleton); looking up AE's id there would stop the game.
-		 */
+		/** @brief A site's callee id on the running AE build. GOG's Address Library has another id for one of them; AE's would stop the game. */
 		std::uint64_t AeCallee(const Site& a_site)
 		{
 			if (Util::Runtime::IsGog() && a_site.aeCallee == 453511)
@@ -488,7 +478,6 @@ namespace EngineZones
 			return a_site.aeCallee;
 		}
 
-		/** @brief A site's offset in its AE parent on the running AE build. */
 		std::uint32_t AeOffset(const Site& a_site)
 		{
 			if (Util::Runtime::Running() != Util::Runtime::Game::Ae17104)
@@ -516,7 +505,7 @@ namespace EngineZones
 		const char* g_unsupported = "";
 		// Render-function entries since the last Begin, and per frame kind the frames' totals. Begin's thread only.
 		std::atomic<std::uint64_t> g_frameCalls{ 0 };
-		// Read by the producer sites' stubs: 1 while producers count as render calls (CountsAsRender). OnFrame sets it.
+		// Read by the producer sites' stubs: 1 while producers count as render calls. OnFrame sets it.
 		std::atomic<std::uint8_t> g_producersRender{ 1 };
 		std::array<FrameStats, Reads::kKinds> g_frameStats{};
 		bool g_frameBegun = false;
@@ -568,10 +557,9 @@ namespace EngineZones
 		};
 
 		/**
-		 * @brief Whether a site's entries count as engine render calls. DrawInterface is a producer once CS's Scaleform renderer owns
-		 * every slot of the game's: it then draws nothing itself, it advances the menus and records the UI stream. The water
-		 * update's reflection update and displacement are producers once native runs the update on the game thread: the reflection update
-		 * records its faces and the displacement is CS's port, so neither draws.
+		 * @brief Whether a site's entries count as engine render calls. DrawInterface draws nothing itself once CS's Scaleform renderer
+		 * owns every slot of the game's: it advances the menus and records the UI stream. The water producers do not draw once native
+		 * runs the water update on the game thread: the reflection update records its faces, and the displacement is CS's port.
 		 */
 		bool CountsAsRender(Role a_role) noexcept
 		{
@@ -588,13 +576,13 @@ namespace EngineZones
 		}
 
 		/**
-		* @brief Counts one entry of a_site. It touches only RAX, RCX and the flags, and restores RAX and RCX, so every argument
-		* register, XMM register and stack argument reaches the callee as the engine left it, whatever the callee's signature.
+		* @brief Counts one entry of a_site. It touches only RAX, RCX and the flags, and restores RAX and RCX, so the callee gets every
+		* argument as the engine left it, whatever its signature.
 		*/
 		void EmitCount(Code& a_code, std::size_t a_site)
 		{
 			a_code.Put({ 0x50, 0x51 });  // push rax; push rcx
-			// The current frame kind, as the live-read detector's BeginFrame stores it.
+			// The current frame kind.
 			a_code.MovRaxImm(reinterpret_cast<std::uintptr_t>(Reads::CurrentKindAddress()));
 			a_code.Put({ 0x0F, 0xB6, 0x00 });  // movzx eax, byte ptr [rax]
 			a_code.MovRcxImm(reinterpret_cast<std::uintptr_t>(g_entries[a_site].data()));
@@ -604,7 +592,6 @@ namespace EngineZones
 				a_code.MovRcxImm(reinterpret_cast<std::uintptr_t>(&g_frameCalls));
 				a_code.Put({ 0xF0, 0x48, 0xFF, 0x01 });  // lock inc qword ptr [rcx]
 			} else if (kSites[a_site].role == Role::Producer) {
-				// A producer adds to the frame's render calls only while g_producersRender is set (OnFrame refreshes it).
 				a_code.MovRcxImm(reinterpret_cast<std::uintptr_t>(&g_producersRender));
 				a_code.Put({ 0x80, 0x39, 0x00 });  // cmp byte ptr [rcx], 0
 				a_code.Put({ 0x74, 0x0E });        // je past the next 14 bytes
@@ -614,10 +601,9 @@ namespace EngineZones
 			a_code.Put({ 0x59, 0x58 });  // pop rcx; pop rax
 		}
 
-		// A zone around each call: CS_ENGINE_ZONES's Tracy zones in Tracy builds, and the stall probe's timed sites (CS_STALL_PROBE).
-		// While Tracy is connected, or always for a timed site, the entry stub swaps the call's return address for the exit stub's and
-		// keeps the original on a per-thread stack. Both stubs keep RAX, RCX, RDX, R8-R11 and XMM0-5, so arguments and return values
-		// pass untouched.
+		// A zone around a call: CS_ENGINE_ZONES's Tracy zones while Tracy is connected, and the stall probe's timed sites. The entry stub
+		// swaps the call's return address for the exit stub's and keeps the original on a per-thread stack. Both stubs keep RAX, RCX, RDX,
+		// R8-R11 and XMM0-5, so arguments and return values pass untouched.
 		struct ZoneFrame
 		{
 			std::uintptr_t ret;
@@ -644,10 +630,9 @@ namespace EngineZones
 		std::array<bool, kCount> g_closesUpdate{};  // Main::Update's calls: their return closes the probe's update record
 		std::uint32_t g_timedSlots = 0;             // the stall probe slots numbered so far
 
-		// The serving thread's frame jobs. Each update JobListManager's serving thread runs its job lists in
-		// order. A list is an array of (function, argument) pairs that the job workers run in parallel between its barriers. The stall
-		// probe times each job by swapping its function for a timed thunk. The names come from the static table the lists were built
-		// from: (function, name) pairs, a list ending at "JobListEnd", the table at a null function.
+		// The frame jobs. In each update JobListManager's serving thread runs its job lists in order. A list is an array of (function,
+		// argument) pairs that the job workers run in parallel between its barriers. The stall probe swaps each job's function for a timed
+		// thunk. The names come from the static table of (function, name) pairs the lists were built from, which ends at a null function.
 		namespace Jobs
 		{
 			const REL::RelocationID kServingLists{ 516843, 403104 };  // BSTArray<JobList*>: data, capacity, size at +0x10
@@ -833,9 +818,9 @@ namespace EngineZones
 		}
 
 		/**
-		* @brief Points the CALL at a_src at a_dst. The install runs on another thread while the render thread may run the site, and a
-		* torn write sends it into the trampoline's int3 padding. So the displacement goes in with one atomic store. When it crosses a
-		* 16-byte line, the site first spins on itself (jmp $) while its tail is written, then gets its new head.
+		* @brief Points the CALL at a_src at a_dst. The render thread may run the site meanwhile, so the displacement goes in with one
+		* atomic store. When it crosses a 16-byte line, the site first spins on itself (jmp $) while its tail is written, then gets its
+		* new head.
 		*/
 		bool RetargetCall(std::uintptr_t a_src, std::uintptr_t a_dst)
 		{
@@ -877,10 +862,9 @@ namespace EngineZones
 			return 0;
 		}
 
-		/** @brief At each frame's begin (Begin's thread): closes the last frame's count, and reports both tables at the first world frame after a load. */
+		/** @brief At each frame's begin (Begin's thread): closes the last frame's count. The first world frame after a load reports both tables. */
 		void OnFrame(std::uint8_t a_previous, std::uint8_t a_kind) noexcept
 		{
-			// The calls since the last Begin belong to the frame that Begin started.
 			const auto calls = g_frameCalls.exchange(0, std::memory_order_relaxed);
 			if (g_frameBegun) {
 				auto& stats = g_frameStats[a_previous];
@@ -889,7 +873,6 @@ namespace EngineZones
 				stats.max = std::max(stats.max, calls);
 				stats.withCalls += calls != 0;
 			}
-			// The first world frame after a loading screen: a load's tables.
 			const bool afterLoad = g_frameBegun && a_previous == kLoading && a_kind == kWorld;
 			g_frameBegun = true;
 			g_producersRender.store(CountsAsRender(Role::Producer) ? 1 : 0, std::memory_order_relaxed);
@@ -967,8 +950,7 @@ namespace EngineZones
 				logger::warn("[EngineZones] {}: {} {}+{:#x} calls {:#x}, not {}; skipped", site.name, runtime, parent, offset, target - moduleBase, callee);
 				continue;
 			}
-			// The render thread may already run this site (the install runs on another thread): the stub is in place before the
-			// call's one atomic retarget.
+			// The render thread may already run this site: the stub is in place before the call is retargeted.
 			g_targets[i] = target;
 			const bool timed = probe && site.timed && g_timedSlots < StallProbe::kMaxSlots;
 			if (timed) {

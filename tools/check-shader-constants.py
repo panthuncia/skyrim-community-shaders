@@ -33,7 +33,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import NamedTuple
 
-from cpp_code import strip_code
+from cpp_code import matching, split_top, strip_code
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -69,17 +69,6 @@ class Constant(NamedTuple):
     text: str
     path: Path
     line: int
-
-
-def split_top(text, separator=","):
-    """text at the separators outside brackets."""
-    parts, depth, start = [], 0, 0
-    for i, c in enumerate(text):
-        depth += (c in "([{") - (c in ")]}")
-        if c == separator and depth == 0:
-            parts.append(text[start:i])
-            start = i + 1
-    return [*parts, text[start:]]
 
 
 def declarators(text):
@@ -124,11 +113,7 @@ def read_cpp(path):
             constants.append(Constant(f"{scope}::{name}" if scope else name, text, path, line_of(code, match.start())))
 
     for match in STATIC_ASSERT.finditer(code):
-        depth, end = 1, match.end()
-        while depth and end < len(code):
-            depth += (code[end] == "(") - (code[end] == ")")
-            end += 1
-        condition = split_top(code[match.end() : end - 1])[0]
+        condition = split_top(code[match.end() : matching(code, match.end() - 1) - 1])[0]
         if "||" in condition:
             continue
         for part in condition.split("&&"):

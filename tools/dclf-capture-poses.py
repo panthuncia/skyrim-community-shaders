@@ -20,10 +20,10 @@ and for each finding the actor, skin, bones, update or render, the stage that ch
 
 import argparse
 import collections
-import io
+import functools
+import itertools
 import os
 import struct
-import sys
 import zipfile
 
 import numpy as np
@@ -125,15 +125,11 @@ class Capture:
                 n = r.take("I")
                 ids = r.array("<u4", n).copy()
                 planes = r.array("u1", n * 13 * 4).reshape(4, n * 13)
-                words = (planes[0].astype(np.uint32) | (planes[1].astype(np.uint32) << 8) | (planes[2].astype(np.uint32) << 16)
-                         | (planes[3].astype(np.uint32) << 24)).reshape(n, 13)
-                table = last.get(aid)
+                words = planes.T.copy().view("<u4").reshape(n, 13)
+                table = last.get(aid, np.zeros((0, 13), np.uint32))
                 need = int(ids.max()) + 1 if n else 0
-                if table is None or len(table) < need:
-                    grown = np.zeros((max(need, 1), 13), np.uint32)
-                    if table is not None:
-                        grown[:len(table)] = table
-                    table = last[aid] = grown
+                if len(table) < need:
+                    table = last[aid] = np.concatenate([table, np.zeros((need - len(table), 13), np.uint32)])
                 words ^= table[ids]
                 table[ids] = words
                 self.samples.append({"index": len(self.samples), "update": upd, "stage": stage, "clock": clock, "seq": seq, "actor": aid,
@@ -164,7 +160,6 @@ class Capture:
             for sid, flags, h in s["skins"]:
                 if h:
                     self.by_hash[(sid, h)].append(s)
-        self._decoded = {}
 
     def actor_name(self, aid):
         a = self.actors.get(aid, {})
@@ -174,15 +169,16 @@ class Capture:
         b = self.bones[aid].get(int(bid))
         return (b.get("name") or f"bone {bid}") if b else f"bone {bid}"
 
+    def bone_names(self, aid, bids):
+        return ", ".join(self.bone_name(aid, bid) for bid in bids)
+
+    @functools.cache
     def mesh_geometry(self, mid):
-        """(positions (V,3), weights (V,4), indices (V,4), edges (E,2)) of a mesh, decoded once."""
-        if mid in self._decoded:
-            return self._decoded[mid]
+        """(positions (V,3), weights (V,4), indices (V,4), edges (E,2), their bind lengths, triangles) of a mesh, or None."""
         m = self.meshes[mid]
         desc, stride, count = m["desc"], m["stride"], m["count"]
         flags = desc >> 44
         if not count or not (flags & (1 << 6)):
-            self._decoded[mid] = None
             return None
         raw = np.frombuffer(m["bytes"], np.uint8).reshape(count, stride)
         def offset(attribute):
@@ -191,7 +187,6 @@ class Capture:
         if m["dynamic"] is not None:
             pos = m["dynamic"]
         elif not flags & 1:
-            self._decoded[mid] = None
             return None
         elif flags & 0x400 or min([offset(a) for a in range(1, 9) if flags & (1 << a)] or [16]) >= 16:
             # Full precision: float3 and a float. Skinned meshes carry it without the flag; their next attribute starts at 16.
@@ -208,9 +203,7 @@ class Capture:
         edges = edges[(edges < count).all(axis=1)]
         bind = np.linalg.norm(pos[edges[:, 0]] - pos[edges[:, 1]], axis=1)
         keep = bind > 1e-4
-        result = (pos, weights, indices, edges[keep], bind[keep], tris)
-        self._decoded[mid] = result
-        return result
+        return pos, weights, indices, edges[keep], bind[keep], tris
 
 
 def transforms(worlds):
@@ -269,20 +262,24 @@ def bone_pivots(skin_to_bone):
     return -np.einsum("nji,nj->ni", rb, tb) / np.where(sb != 0, sb, np.inf)[:, None]
 
 
+def unit_rows(palette):
+    """The lengths of a palette's rotation rows (bones,3), and the rows at length one (bones,3,3)."""
+    length = np.linalg.norm(palette[:, :, :3], axis=2)
+    return length, palette[:, :, :3] / np.maximum(length, 1e-12)[:, :, None]
+
+
 def lerp_palette(a, b, alpha, pivots=None):
     """FrameValues' LerpMatrix per bone: element-wise with each rotation row's length lerped, or past SLERP_TURN a slerp of the
     rotation. With pivots (bones, 3) the turn is about each bone's pivot: its images lerp, and the translation follows from them.
     Returns the blend and how many bones slerped."""
-    la = np.linalg.norm(a[:, :, :3], axis=2)
-    lb = np.linalg.norm(b[:, :, :3], axis=2)
+    la, ua = unit_rows(a)
+    lb, ub = unit_rows(b)
     out = a + (b - a) * alpha
     lo = np.linalg.norm(out[:, :, :3], axis=2)
     want = la + (lb - la) * alpha
     scale = np.where(lo > 1e-6, want / np.maximum(lo, 1e-12), 1.0)
     out[:, :, :3] *= scale[:, :, None]
     unit = (la > 1e-6).all(axis=1) & (lb > 1e-6).all(axis=1)
-    ua = a[:, :, :3] / np.maximum(la, 1e-12)[:, :, None]
-    ub = b[:, :, :3] / np.maximum(lb, 1e-12)[:, :, None]
     turn = np.abs(ub - ua).max(axis=(1, 2))
     slerp = unit & (turn > SLERP_TURN) & (np.linalg.det(ua) > 0) & (np.linalg.det(ub) > 0)
     for i in np.nonzero(slerp)[0]:
@@ -328,7 +325,6 @@ class Replay:
         self.blended = 0
         self.worst_growth = (0.0, 1.0, None)  # units, ratio, render
         self.worst_seam = (0.0, None)
-        self._usual = {}
         # A sample's bone id -> row.
         for s in cap.samples:
             s["row"] = {int(b): i for i, b in enumerate(s["ids"])}
@@ -341,31 +337,26 @@ class Replay:
         mesh = self.cap.meshes[skin["mesh"]]
         return palette_from_worlds(sample["worlds"][rows], mesh["skinToBone"])
 
-    def edge_ratios(self, sid, palette):
-        skin = self.cap.skins[sid]
-        geo = self.cap.mesh_geometry(skin["mesh"])
-        if geo is None:
-            return None, None
-        verts = skin_vertices(geo, palette)
-        edges, bind = geo[3], geo[4]
-        length = np.linalg.norm(verts[edges[:, 0]] - verts[edges[:, 1]], axis=1)
-        return length, verts
+    def record_palette(self, sid, h, before_ns):
+        """The skin's palette from the record that gave palette hash h, or None."""
+        sample = self.record_of(sid, h, before_ns)
+        return self.skin_palette(sample, sid) if sample else None
 
     def lengths(self, sid, palette):
         """A pose's edge lengths for a skin, or None without a mesh."""
         geo = self.cap.mesh_geometry(self.cap.skins[sid]["mesh"])
         if geo is None or not len(geo[3]) or palette is None:
             return None
-        return self.edge_ratios(sid, palette)[0]
+        verts, edges = skin_vertices(geo, palette), geo[3]
+        return np.linalg.norm(verts[edges[:, 0]] - verts[edges[:, 1]], axis=1)
 
+    @functools.cache
     def usual(self, sid):
         """A skin's usual edge lengths: the median over up to 32 of its record poses spread over the window."""
-        if sid not in self._usual:
-            poses = [s for s in self.cap.samples if any(x[0] == sid and not x[1] & 1 for x in s["skins"])]
-            got = [self.lengths(sid, self.skin_palette(s, sid)) for s in poses[:: max(1, len(poses) // 32)][:32]]
-            got = [g for g in got if g is not None]
-            self._usual[sid] = np.median(np.array(got), axis=0) if got else None
-        return self._usual[sid]
+        poses = [s for s in self.cap.samples if any(x[0] == sid and not x[1] & 1 for x in s["skins"])]
+        got = [self.lengths(sid, self.skin_palette(s, sid)) for s in poses[:: max(1, len(poses) // 32)][:32]]
+        got = [g for g in got if g is not None]
+        return np.median(np.array(got), axis=0) if got else None
 
     def stretched(self, sid, length, reference):
         """Whether edge lengths stretch a skin against reference lengths (the previous pose, or the two poses a blend drew between):
@@ -411,27 +402,27 @@ class Replay:
     def note(self, kind, text, aid=None, bones=(), update=None):
         self.findings.append({"kind": kind, "text": text, "actor": aid, "bones": list(bones), "update": update})
 
+    def note_stretch(self, when, skin, found, against, update):
+        aid = skin["actor"]
+        self.note("stretch", f"{when}: {self.cap.actor_name(aid)} skin '{skin['name']}' stretched: {found['edges']} edges, "
+                  f"worst {found['ratio']:.2f}x {'its usual length' if found['lasting'] else against} (+{found['excess']:.1f} units); "
+                  f"bones {self.cap.bone_names(aid, found['bones'])}", aid, found["bones"], update)
+
     def writers(self, aid, bones, update):
-        """Who changed a_bones in a_update: each pose's stage and how far each bone moved against its parent."""
+        """Who changed these bones in an update: each pose's stage and how far each bone moved against its parent."""
         lines = []
         samples = [s for s in self.cap.samples if s["actor"] == aid and update - 1 <= s["update"] <= update]
-        previous = None
-        for s in samples:
+        for previous, s in itertools.pairwise(samples):
             moves = []
             for b in bones:
-                local = self.local_of(s, aid, b)
-                if local is None:
+                local, before = self.local_of(s, aid, b), self.local_of(previous, aid, b)
+                if local is None or before is None:
                     continue
-                if previous is not None:
-                    before = self.local_of(previous, aid, b)
-                    if before is not None:
-                        moved = float(np.linalg.norm(local - before))
-                        if moved > 0.01:
-                            moves.append(f"{self.cap.bone_name(aid, b)} {moved:.2f}")
-            if previous is not None:
-                lines.append(f"    update {s['update']} {STAGES[s['stage']]:<9} seq {s['seq']}: "
-                             + (", ".join(moves) if moves else "no change against the parent"))
-            previous = s
+                moved = float(np.linalg.norm(local - before))
+                if moved > 0.01:
+                    moves.append(f"{self.cap.bone_name(aid, b)} {moved:.2f}")
+            lines.append(f"    update {s['update']} {STAGES[s['stage']]:<9} seq {s['seq']}: "
+                         + (", ".join(moves) or "no change against the parent"))
         return lines
 
     def local_of(self, sample, aid, bid):
@@ -474,18 +465,10 @@ class Replay:
                 length = self.lengths(sid, pal)
                 found = self.stretched(sid, length, lengths.get(sid))
                 lengths[sid] = length
-                if not found:
-                    continue
-                skin = self.cap.skins[sid]
-                aid = skin["actor"]
-                names = ", ".join(self.cap.bone_name(aid, b) for b in found["bones"])
-                tag = (sid, s["update"])
-                if tag in reported:
-                    continue
-                reported.add(tag)
-                self.note("stretch", f"update {s['update']} {STAGES[s['stage']]} seq {s['seq']}: {self.cap.actor_name(aid)} skin "
-                          f"'{skin['name']}' stretched: {found['edges']} edges, worst {found['ratio']:.2f}x "
-                          f"{'its usual length' if found['lasting'] else 'its previous pose'} (+{found['excess']:.1f} units); bones {names}", aid, found["bones"], s["update"])
+                if found and (sid, s["update"]) not in reported:
+                    reported.add((sid, s["update"]))
+                    self.note_stretch(f"update {s['update']} {STAGES[s['stage']]} seq {s['seq']}", self.cap.skins[sid], found,
+                                      "its previous pose", s["update"])
 
     def updates_of(self, sid, h, before_ns):
         """The first and last update whose records gave palette hash h for a skin, before a time: an unchanged palette repeats."""
@@ -494,14 +477,28 @@ class Replay:
 
     def record_of(self, sid, h, before_ns):
         """The newest sample whose record gave palette hash h for a skin, before a time."""
-        best = None
-        for s in self.cap.by_hash.get((sid, h), ()):
-            if s["ns"] <= before_ns and (best is None or s["ns"] > best["ns"]):
-                best = s
-        return best
+        return max((s for s in self.cap.by_hash.get((sid, h), ()) if s["ns"] <= before_ns), key=lambda s: s["ns"], default=None)
+
+    def drawn(self, b, ns):
+        """The palette a render's block drew, and the blend's two poses: (sample, sample, palette, palette, bones slerped)."""
+        sid, flags, (older, newer) = b["skin"], b["flags"], b["sample"]
+        if b["data"] is not None:
+            return b["data"].astype(np.float64), None
+        if not flags & FLAGS["blending"]:
+            return self.record_palette(sid, b["uploaded"], ns), None
+        if b["count"] < 2:
+            return self.record_palette(sid, older, ns), None
+        if flags & FLAGS["matches-newest"]:
+            return self.record_palette(sid, newer, ns), None
+        a, z = self.record_of(sid, older, ns), self.record_of(sid, newer, ns)
+        pa, pb = (self.skin_palette(s, sid) if s else None for s in (a, z))
+        if pa is None or pb is None:
+            return None, None
+        palette, slerped = lerp_palette(pa, pb, b["alpha"], self.pivots_of(sid, flags))
+        return palette, (a, z, pa, pb, slerped)
 
     def check_renders(self):
-        history = collections.defaultdict(collections.deque)  # skin -> recent (render seq, palette)
+        history = collections.defaultdict(lambda: collections.deque(maxlen=64))  # skin -> recent (render seq, palette)
         lengths = {}
         for r in self.cap.renders:
             per_actor = collections.defaultdict(list)
@@ -513,32 +510,10 @@ class Replay:
                 aid = skin["actor"]
                 if self.args.actor is not None and aid != self.args.actor:
                     continue
-                mesh = self.cap.meshes[skin["mesh"]]
                 flags = b["flags"]
-                pal = None
-                src = None
-                ends = None  # the blend's two poses
-                if b["data"] is not None:
-                    pal = b["data"].astype(np.float64)
-                else:
-                    newest = b["sample"][1] if b["count"] >= 2 else b["sample"][0]
-                    if not flags & FLAGS["blending"]:
-                        src = self.record_of(sid, b["uploaded"], r["ns"])
-                        pal = self.skin_palette(src, sid) if src else None
-                    elif flags & FLAGS["matches-newest"] or b["count"] < 2:
-                        src = self.record_of(sid, newest, r["ns"])
-                        pal = self.skin_palette(src, sid) if src else None
-                    else:
-                        a = self.record_of(sid, b["sample"][0], r["ns"])
-                        src = self.record_of(sid, b["sample"][1], r["ns"])
-                        if a and src:
-                            pa, pb = self.skin_palette(a, sid), self.skin_palette(src, sid)
-                            if pa is not None and pb is not None:
-                                pal, slerped = lerp_palette(pa, pb, b["alpha"], self.pivots_of(sid, flags))
-                                ends = (a, src, pa, pb, slerped)
-                per_actor[aid].append((b, pal, src, ends))
+                pal, ends = self.drawn(b, r["ns"])
+                per_actor[aid].append((b, pal, ends))
                 if flags & FLAGS["rows-stored"] and not flags & (FLAGS["turned"] | FLAGS["first-person"]):
-                    what = "rows that are neither its blend's samples nor a record"
                     match = ""
                     for seq, old in reversed(history[sid]):
                         # Float32 rows at world translations hold about 7 digits; the replay's lerp runs in float64.
@@ -546,7 +521,7 @@ class Replay:
                             match = f"; they are render {seq}'s rows, {r['seq'] - seq} renders before"
                             break
                     self.note("upload", f"render {r['seq']} (update {r['update']}): {self.cap.actor_name(aid)} skin '{skin['name']}' drew "
-                              f"{what}{match}", aid, (), r["update"])
+                              f"rows that are neither its blend's samples nor a record{match}", aid, (), r["update"])
                 if pal is not None and self.args.renders:
                     length = self.lengths(sid, pal)
                     if ends:
@@ -561,27 +536,19 @@ class Replay:
                                 self.worst_growth = (float(grown[k]), float(length[k] / max(la[k], lb[k], 1e-6)), r["seq"])
                         found = self.stretched(sid, length, np.maximum(la, lb) if la is not None and lb is not None else None)
                         if found and not found["lasting"]:
-                            names = ", ".join(self.cap.bone_name(aid, x) for x in found["bones"])
                             turned = self.turns(pa, pb, skin, aid)
                             self.note("blend", f"render {r['seq']} (update {r['update']}): {self.cap.actor_name(aid)} skin '{skin['name']}' "
                                       f"stretched by the presentation blend at alpha {b['alpha']:.2f} between update {a['update']}'s "
                                       f"{STAGES[a['stage']]} pose and update {z['update']}'s {STAGES[z['stage']]} pose, which do not stretch: "
                                       f"{found['edges']} edges, worst {found['ratio']:.2f}x the longer of the two (+{found['excess']:.1f} units); "
-                                      f"bones {names}; {slerped} bones slerped; the largest turns {turned}", aid, (), r["update"])
+                                      f"bones {self.cap.bone_names(aid, found['bones'])}; {slerped} bones slerped; the largest turns {turned}", aid, (), r["update"])
                             found = None
                     else:
                         found = self.stretched(sid, length, lengths.get(sid))
                     lengths[sid] = length
                     if found:
-                        names = ", ".join(self.cap.bone_name(aid, x) for x in found["bones"])
-                        self.note("stretch", f"render {r['seq']} (update {r['update']}): {self.cap.actor_name(aid)} skin '{skin['name']}' "
-                                  f"stretched: {found['edges']} edges, worst {found['ratio']:.2f}x "
-                                  f"{'its usual length' if found['lasting'] else 'the previous render'} (+{found['excess']:.1f} units); "
-                                  f"bones {names}", aid, found["bones"], r["update"])
-                h = history[sid]
-                h.append((r["seq"], pal))
-                if len(h) > 64:
-                    h.popleft()
+                        self.note_stretch(f"render {r['seq']} (update {r['update']})", skin, found, "the previous render", r["update"])
+                history[sid].append((r["seq"], pal))
             for aid, blocks in per_actor.items():
                 self.check_seams(r, aid, blocks)
                 self.check_pairs(r, aid, blocks)
@@ -589,9 +556,7 @@ class Replay:
     def turns(self, pa, pb, skin, aid):
         """The bones that turned most between two palettes, by the largest change of a unit rotation row's element (FrameValues'
         test for its slerp, which starts past SLERP_TURN)."""
-        la = np.linalg.norm(pa[:, :, :3], axis=2)
-        lb = np.linalg.norm(pb[:, :, :3], axis=2)
-        turn = np.abs(pb[:, :, :3] / np.maximum(lb, 1e-12)[:, :, None] - pa[:, :, :3] / np.maximum(la, 1e-12)[:, :, None]).max(axis=(1, 2))
+        turn = np.abs(unit_rows(pb)[1] - unit_rows(pa)[1]).max(axis=(1, 2))
         top = np.argsort(-turn)[:3]
         return ", ".join(f"{self.cap.bone_name(aid, skin['bones'][i])} {turn[i]:.2f}" for i in top)
 
@@ -599,7 +564,7 @@ class Replay:
         """Two skins of one actor that put a bone they share in different places."""
         def gaps(which):
             placed = collections.defaultdict(list)
-            for b, pal, src, ends in blocks:
+            for b, pal, ends in blocks:
                 pal = pal if which is None else (ends[2 + which] if ends else pal)
                 if pal is None:
                     continue
@@ -615,7 +580,7 @@ class Replay:
             return out
 
         drawn = gaps(None)
-        if any(ends for _, _, _, ends in blocks):
+        if any(ends for _, _, ends in blocks):
             widest = max((gap for gap, _ in drawn.values()), default=0.0)
             if widest > self.worst_seam[0]:
                 self.worst_seam = (widest, render["seq"])
@@ -624,12 +589,12 @@ class Replay:
             gap, bone, skins = worst
             names = ", ".join(f"'{self.cap.skins[s]['name']}'" for s in skins)
             cause = ""
-            blended = [(b, ends) for b, pal, src, ends in blocks if ends and int(b["skin"]) in skins]
+            blended = [(b, ends) for b, _, ends in blocks if ends and int(b["skin"]) in skins]
             if blended:
                 # Both poses the blend drew between place the bone together: the blend of the skins' palette rows pulled it apart.
                 before, after = gaps(0).get(bone, (0.0, []))[0], gaps(1).get(bone, (0.0, []))[0]
                 if max(before, after) <= self.args.seam:
-                    slerped = sum(1 for _, ends in blended if np.any(ends[4]))
+                    slerped = sum(1 for _, ends in blended if ends[4])
                     cause = (f"; made by the presentation blend at alpha {blended[0][0]['alpha']:.2f}: its two poses place it "
                              f"{before:.2f} and {after:.2f} apart ({slerped} of {len(blended)} skins slerped)")
             self.note("seam", f"render {render['seq']} (update {render['update']}): {self.cap.actor_name(aid)} skins {names} place "
@@ -639,7 +604,7 @@ class Replay:
         """A skin drawn from an older update's record than a sibling: the updates its newest sample's palette could be from all end
         before the first update the sibling's could be from. A palette that did not change between records could be from any of them."""
         spans = []
-        for b, pal, src, ends in blocks:
+        for b, *_ in blocks:
             if b["flags"] & FLAGS["rows-stored"]:
                 continue
             newest = b["sample"][1] if b["count"] >= 2 else (b["sample"][0] if b["count"] else b["uploaded"])
@@ -665,12 +630,10 @@ class Replay:
             return
         by_kind = collections.Counter(f["kind"] for f in self.findings)
         print("findings: " + ", ".join(f"{k} {n}" for k, n in by_kind.items()))
-        shown = 0
-        for f in self.findings:
+        for shown, f in enumerate(self.findings):
             if shown >= self.args.limit:
                 print(f"... {len(self.findings) - shown} more (--limit)")
                 break
-            shown += 1
             print(f"{f['kind']}: {f['text']}")
             if f["bones"] and f["actor"] is not None and f["update"] is not None:
                 for line in self.writers(f["actor"], f["bones"], f["update"]):

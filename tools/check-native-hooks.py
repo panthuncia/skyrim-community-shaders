@@ -20,8 +20,10 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cpp_code import sources  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
-SRC_DIR = ROOT / "src"
 
 # The ports themselves (what they hook is their own entry), and code that only names draws in a capture.
 EXCLUDED = (
@@ -37,7 +39,7 @@ RENDER_VTABLE_RE = re.compile(
     r"VTABLE_(?:BS\w*Shader|BSShaderAccumulator|BSCullingProcess|BSCubeMapCamera|BSShadow\w*Light|BSImagespaceShader\w*|ImageSpaceEffect\w*)\["
 )
 # The shader properties' render pass slots; their other slots are loading.
-PASS_SLOTS = {"0x27", "0x2A", "0x2B", "0x2C", "0x2D"}
+PASS_SLOTS = {"0x27", "0x2a", "0x2b", "0x2c", "0x2d"}
 PROPERTY_VTABLE_RE = re.compile(r"VTABLE_BS\w*ShaderProperty\[")
 
 # SE Address Library ids: the functions the frame draws with, and those whose call sites CS's driver runs. The post chain's call
@@ -114,10 +116,7 @@ def statement(text: str, start: int) -> str:
 
 def draws(kind: str, args: list[str], call: str) -> bool:
     if kind == "write_vfunc":
-        slot = args[0].lower()
-        return bool(RENDER_VTABLE_RE.search(call)) or (
-            bool(PROPERTY_VTABLE_RE.search(call)) and slot in {s.lower() for s in PASS_SLOTS}
-        )
+        return bool(RENDER_VTABLE_RE.search(call)) or (args[0].lower() in PASS_SLOTS and bool(PROPERTY_VTABLE_RE.search(call)))
     found = re.search(r"\bRelocationID\(\s*(\d+)", call)
     return bool(found) and found.group(1) in RENDER_FUNCTIONS
 
@@ -127,9 +126,7 @@ def main() -> int:
     fired = set()
     reached = []
     hooks = 0
-    for path in sorted(p for p in SRC_DIR.rglob("*") if p.suffix in (".cpp", ".h")):
-        name = path.relative_to(ROOT).as_posix()
-        text = path.read_text(encoding="utf-8-sig", errors="replace")
+    for name, text in sources(ROOT, "src", suffixes=(".cpp", ".h")):
         if "stl::" not in text and "NativeHooks::" not in text:
             continue
         text = strip_comments(text)

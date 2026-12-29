@@ -1,16 +1,9 @@
-# The first-person view's own effects: Flames equipped in both hands (the hand fire, whose art has a heat refraction mesh) and
-# Flame Cloak cast on the player (a membrane on the player's own arms), looked at in first person. The pinned scene of membranes.
-# Compose it: native-vulkan+fp-spells.
+# The first-person view's own effects: Flames in both hands (its art has a heat refraction mesh) and Flame Cloak on the player (a
+# membrane on the player's arms). Compose it: native-vulkan+fp-spells.
 extends = ["base"]
 steps = """
-# A pinned scene, so the shots compare with references: god mode, AI off, time
-# stopped at 13:00, the weather locked (SkyrimClear).
-# tai alone leaves combat AI running. tcai stops it.
-# Health back up and the Health Low tutorial closed, should the player be hurt: the tutorial pauses the game and keeps the
-# steps below from moving the player.
 world-ready  pin SkyrimClear 13
-# The player put back where the save has it (Save95's player location, which CSLabCalm keeps), facing one way, so a step
-# that moved the player before this one changes no shot.
+# Where CSLabCalm has the player.
 +1           moveto 32216 -16692 -4446 look 0 200
 # First person, the hands raised with Flames, then the cloak cast on the player.
 +30          pov first

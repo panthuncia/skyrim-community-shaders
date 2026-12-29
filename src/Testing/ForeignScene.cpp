@@ -4,6 +4,7 @@
 #if !defined(CS_RELEASE_PROFILE)
 
 #	include "Testing/ForeignCall.h"
+#	include "Testing/Testing.h"
 
 #	include <RE/B/BSCullingJob.h>
 #	include <RE/B/BSShaderAccumulator.h>
@@ -217,10 +218,8 @@ namespace Testing::ForeignScene
 	bool Check(std::string& a_error)
 	{
 		logger::info("[TEST] foreignscene: {} scenes rendered", g_state.scenes);
-		if (!g_state.scenes) {
-			a_error = "foreignscene rendered nothing";
-			return false;
-		}
+		if (!g_state.scenes)
+			return Refuse(a_error, "foreignscene rendered nothing");
 		return true;
 	}
 }

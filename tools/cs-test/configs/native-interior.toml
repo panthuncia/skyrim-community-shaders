@@ -1,25 +1,18 @@
-# Dragonsreach interior: coc after world-ready, two shots a few seconds apart (adaptation settles), then Volumetric
-# Lighting's size changes (a custom interior size, a coc back out) with a shot after each, exit. Native Vulkan.
+# Dragonsreach: two shots a few seconds apart, then Volumetric Lighting's size changes (a custom interior size, a coc back out) with a
+# shot after each, and bursts over the loads. Native Vulkan.
 extends = ["native-vulkan"]
 steps = """
-# God mode first: a hostile NPC in the save can kill the player before the shots.
-# AI off: NPCs that walk into view make the shots differ between runs.
-# The rest of the suite's pinned scene (see first-person-switch): combat off, time stopped at 13:00 (the sun shafts through
-# Dragonsreach's windows move with the hour), the weather locked, the Health Low tutorial closed.
+# Pinned: people walk into view, and the sun shafts through Dragonsreach's windows move with the hour.
 world-ready      pin SkyrimClear 13
-# Flicker after the save's load, once the pinned scene's steps stopped the fight (a fight's swings and hits flicker in every
-# mode).
+# After the pinned scene's steps stopped the fight, since a fight flickers in every mode.
 +0               burst load-save:120
 +30              console coc WhiterunDragonsreach
-# Flicker after the load: consecutive frames from the first world frame under the kept loading menu, through the load
-# hold's release and world-ready (about 180 frames at 60 a second).
+# From the first world frame under the kept loading menu, through the load hold's release and world-ready.
 held-frame       burst load-in:180
 world-ready+400  shot dragonsreach
 +300             shot dragonsreach2
-# Flicker: consecutive rendered frames of the same view (cstest/flicker.py).
 +1               burst dragonsreach:60
-# Volumetric Lighting: a custom interior size while inside is a new version of the volume, and the
-# coc back out is another (the Interior variable). Each switches in with its revision; every frame has volumetric lighting.
+# A custom interior size is a new version of the volumetric lighting's volume, and the coc back out is another.
 +10              setting VolumetricLighting.InteriorCustomSize={"Width":256,"Height":160,"Depth":60}
 +1               setting VolumetricLighting.InteriorQuality=3
 +300             shot vl-custom

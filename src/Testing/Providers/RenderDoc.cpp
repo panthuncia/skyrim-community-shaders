@@ -13,8 +13,7 @@ namespace Testing::Providers
 		RegisterFeatureCommand("renderdoc", "capture", [](const std::string&, std::string& a_error) {
 			if (RenderDoc::GetSingleton()->CaptureNow())
 				return true;
-			a_error = "RenderDoc could not start a capture (see the log)";
-			return false;
+			return Refuse(a_error, "RenderDoc could not start a capture (see the log)");
 		});
 	}
 }

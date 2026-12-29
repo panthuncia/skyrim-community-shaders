@@ -14,7 +14,6 @@
 #	include "Testing/PresentHooks.h"
 #	include "Testing/ForeignScene.h"
 #	include "Testing/FrameWindow.h"
-#	include "Testing/Internal.h"
 #	include "Utils/GameThread.h"
 
 #	include "Features/ScreenshotFeature.h"
@@ -30,12 +29,11 @@ namespace Testing
 {
 	namespace
 	{
-		// The clocks. The step clock counts game updates, and Presents outside a game update (loading screens, movies: their
-		// frame-only snapshots stand for no game update). Presents count rendered frames. Atomic: a loading screen's thread presents beside the main thread.
+		// The step clock counts game updates, and Presents outside one (loading screens, movies). Presents count rendered frames.
+		// Atomic: a loading screen's thread presents beside the main thread.
 		std::atomic<std::uint32_t> stepClock{ 0 };
 		std::atomic<std::uint32_t> presentFrame{ 0 };
-		// A game update published since the last Present outside one: a loading screen's Presents beside the main thread's updates
-		// count no game frame of their own.
+		// A game update ran since the last Present outside one, so a loading screen's Present counts no game frame of its own.
 		std::atomic<bool> updatedSincePresent{ false };
 		// A game update moved the step clock and its first Present has not run the steps yet.
 		std::atomic<bool> stepsDue{ false };
@@ -45,12 +43,13 @@ namespace Testing
 		// The step runner's state, under stepsMutex.
 		std::uint32_t lastRunFrame = 0;    // the step clock when the previous step ran
 		std::uint32_t lastRunPresent = 0;  // the Present count when the previous step ran
-		double waitStart = -1.0;           // when the current step's wait started; below zero: none
-		double anchorWaitStart = -1.0;     // when the current step began to wait for its milestone in a ready world; below zero: none
-		double shotWaitStart = -1.0;       // when the current step began to wait for the previous shot's file; below zero: none
+		// When the current step's waits started; below zero: not waiting.
+		double waitStart = -1.0;
+		double anchorWaitStart = -1.0;  // for its milestone, in a ready world
+		double shotWaitStart = -1.0;    // for the previous shot's file
 
-		// An "adopted" await. The previous step's writes, and what the main thread does with them in the frame after, are taken
-		// by the Begins of the next two frames. So the variables' serial is read two Presents after that step ran.
+		// An "adopted" await. The next two frames' Begins take the previous step's writes and what the main thread does with them, so
+		// the variables' serial is read two Presents after that step ran.
 		constexpr std::uint32_t kAwaitReadFrames = 2;
 		bool awaitRead = false;         // the serial below was read for the current step
 		std::uint64_t awaitSerial = 0;  // the variables' change serial the adopted revision must carry
@@ -76,17 +75,28 @@ namespace Testing
 				return lastRunFrame;
 			auto& run = Run();
 			std::scoped_lock lock(run.mutex);
-			// The first time the milestone is reached at or after the previous step: a step after a load (a save, a coc) waits for that
-			// load's.
+			// At or after the previous step: a step after a load (a save, a coc) waits for that load's.
 			for (const auto& occurrence : run.occurrences)
 				if (occurrence.name == a_step.at && occurrence.frame >= lastRunFrame)
 					return occurrence.frame;
 			return std::nullopt;
 		}
-	}
 
-	namespace
-	{
+		/** @brief Whether a wait that began at a_start (set here when below zero) lasts longer than a_limit seconds. */
+		bool TimedOut(double& a_start, double a_limit)
+		{
+			if (a_start < 0.0)
+				a_start = Now();
+			return Now() - a_start > a_limit;
+		}
+
+		bool InWorld()
+		{
+			auto& run = Run();
+			std::scoped_lock lock(run.mutex);
+			return run.phase == "world";
+		}
+
 		// The game setup before the steps (game.save, game.cell). Render thread only.
 		bool saveHandled = false;
 		bool cellHandled = false;
@@ -178,34 +188,24 @@ namespace Testing
 		for (;;) {
 			Step step;
 			std::size_t index = 0;
-			double stepWait = 0.0;
+			double limit = 0.0;  // seconds each of the step's waits may take
 			{
 				std::scoped_lock lock(run.mutex);
 				if (!run.configured || !run.outcome.empty() || run.stepIndex >= run.config.steps.size())
 					return;
 				index = run.stepIndex;
 				step = run.config.steps[index];
-				stepWait = run.config.stepWait;
+				limit = step.waitSeconds > 0.0 ? step.waitSeconds : run.config.stepWait;
 			}
 			const auto anchor = Anchor(step);
 			if (!anchor) {
 				// The phase timeouts time the wait through boot, compiling, a load or a menu. In a ready world nothing would: a step
 				// whose load never starts fails here.
-				bool world = false;
-				{
-					std::scoped_lock lock(run.mutex);
-					world = run.phase == "world";
-				}
-				if (!world) {
+				if (!InWorld()) {
 					anchorWaitStart = -1.0;
-				} else {
-					const double limit = step.waitSeconds > 0.0 ? step.waitSeconds : stepWait;
-					if (anchorWaitStart < 0.0)
-						anchorWaitStart = Now();
-					if (Now() - anchorWaitStart > limit) {
-						Finish("failed", fmt::format("step {}: waited {:.0f} s for {} after the previous step, and no load started", index, limit, step.at), 0u);
-						return;
-					}
+				} else if (TimedOut(anchorWaitStart, limit)) {
+					Finish("failed", fmt::format("step {}: waited {:.0f} s for {} after the previous step, and no load started", index, limit, step.at), 0u);
+					return;
 				}
 				SetStepState(fmt::format("waiting for {}", step.at));
 				return;
@@ -218,10 +218,7 @@ namespace Testing
 			// A shot is saved before the next step runs. A run's first shot waits for the revision that switches its copy in,
 			// so a coc right after it would otherwise capture the loading screen.
 			if (globals::features::screenshotFeature.ScriptedCapturesPending()) {
-				const double limit = step.waitSeconds > 0.0 ? step.waitSeconds : stepWait;
-				if (shotWaitStart < 0.0)
-					shotWaitStart = Now();
-				if (Now() - shotWaitStart > limit) {
+				if (TimedOut(shotWaitStart, limit)) {
 					Finish("failed", fmt::format("step {}: the previous shot was not saved after {:.0f} s", index, limit), 0u);
 					return;
 				}
@@ -230,9 +227,7 @@ namespace Testing
 			}
 			shotWaitStart = -1.0;
 			if (!step.awaitCondition.empty() && !awaitHeld) {
-				const double limit = step.waitSeconds > 0.0 ? step.waitSeconds : stepWait;
-				if (waitStart < 0.0)
-					waitStart = Now();
+				const bool late = TimedOut(waitStart, limit);
 				if (!awaitRead) {
 					if (presentFrame.load(std::memory_order_relaxed) < lastRunPresent + kAwaitReadFrames) {
 						SetStepState("waiting to read the previous step's variable serial");
@@ -244,7 +239,7 @@ namespace Testing
 				const auto mark = RenderGraph::Frame::Revision::Mark();
 				// Without the render graph no revision adopts anything: the write is in effect already.
 				if (mark.running && mark.adoptedVariables < awaitSerial) {
-					if (Now() - waitStart > limit) {
+					if (late) {
 						Finish("failed", fmt::format("step {}: await 'adopted' timed out after {:.0f} s (variables {} not adopted; the last adopted revision {} carried {})", index, limit, awaitSerial, mark.revision, mark.adoptedVariables),
 							0u);
 						return;
@@ -266,7 +261,6 @@ namespace Testing
 					Finish("failed", fmt::format("step {}: no wait condition '{}'", index, step.wait), 0u);
 					return;
 				}
-				const double limit = step.waitSeconds > 0.0 ? step.waitSeconds : stepWait;
 				const double waited = Now() - waitStart;
 				if (!holds) {
 					if (waited > limit) {
@@ -311,10 +305,13 @@ namespace Testing
 		auto& run = Run();
 		std::vector<std::string> failures;
 		bool configured = false;
+		bool noProgress = false;
 		{
 			std::scoped_lock lock(run.mutex);
 			configured = run.configured;
 			const auto& config = run.config;
+			// A perf window measured with the world drawn on the game thread: its numbers are not the render thread's.
+			noProgress = configured && std::ranges::any_of(config.steps, [](const Step& a_step) { return a_step.command == "mark"; }) && WorldNeverRouted();
 			if (!config.expectReach.empty() && !FindMilestone(config.expectReach))
 				failures.push_back(fmt::format("did not reach {}", config.expectReach));
 			for (const auto& shot : config.expectShots) {
@@ -325,13 +322,6 @@ namespace Testing
 		}
 		for (const auto& [substring, line] : NoLogHits())
 			failures.push_back(fmt::format("logged '{}': {}", substring, line));
-		// A perf window measured with the world drawn on the game thread: its numbers are not the render thread's.
-		bool noProgress = false;
-		{
-			std::scoped_lock lock(run.mutex);
-			const bool marked = std::ranges::any_of(run.config.steps, [](const Step& a_step) { return a_step.command == "mark"; });
-			noProgress = configured && marked && WorldNeverRouted();
-		}
 		logger::info("[TEST] exit at frame {}", run.frame);
 		{
 			std::scoped_lock lock(exitReportsMutex);
@@ -397,12 +387,10 @@ namespace Testing
 			auto& run = Run();
 			std::uint32_t frames = 0;
 			std::filesystem::path directory;
-			bool world = false;
 			{
 				std::scoped_lock lock(run.mutex);
 				frames = run.config.expectLiveFrames;
 				directory = run.config.runDir;
-				world = run.phase == "world";
 			}
 			if (!frames || directory.empty()) {
 				liveProbe = LiveProbe::Done;
@@ -410,7 +398,7 @@ namespace Testing
 			}
 			directory /= "shots";
 			if (liveProbe == LiveProbe::None) {
-				if (!world) {
+				if (!InWorld()) {
 					logger::info("[TEST] live image: skipped, the exit is not in the world phase");
 					liveProbe = LiveProbe::Done;
 					return true;

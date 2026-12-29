@@ -1,6 +1,5 @@
 // The test runner's "biped-copies" command. The engine attaches an addon once per biped slot that its armour shares with it, so one
-// outfit can have several copies in the same place. The command lists the copies, or hides all but one of them.
-// Release builds (CS_RELEASE_PROFILE) have none of it.
+// outfit can have several copies in the same place. The command lists the copies, or hides all but one of them. Not in Release builds.
 #include "Testing/Internal.h"
 
 #if !defined(CS_RELEASE_PROFILE)

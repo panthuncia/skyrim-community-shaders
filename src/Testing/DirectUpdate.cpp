@@ -1,7 +1,6 @@
-// The test runner's "direct-update" command: moves bones of a still reference with plain stores and calls their parent's UpdateDownwardPass
-// itself, as a plugin may (Dynamic Bloodpool Framework does), then compares the palette that the lane publishes with the bones. Our DLL is
-// outside the game's code, so SceneWriterFramework sees the call as a plugin's.
-// Release builds (CS_RELEASE_PROFILE) have none of it.
+// The test runner's "direct-update" command: moves bones of a still reference with plain stores and calls their parent's
+// UpdateDownwardPass itself, as Dynamic Bloodpool Framework does, then compares the palette that the lane publishes with the bones. Our
+// DLL is outside the game's code, so SceneWriterFramework sees the call as a plugin's. Not in Release builds.
 #include "Testing/Internal.h"
 
 #if !defined(CS_RELEASE_PROFILE)
@@ -263,19 +262,19 @@ namespace Testing
 			return true;
 		}
 
-		void AddReference(RE::TESObjectREFR* a_reference, const RE::NiPoint3& a_from)
+		void AddReference(RE::TESObjectREFR& a_reference, const RE::NiPoint3& a_from)
 		{
-			auto* root = a_reference && !a_reference->As<RE::Actor>() ? a_reference->Get3D() : nullptr;
+			auto* root = a_reference.As<RE::Actor>() ? nullptr : a_reference.Get3D();
 			if (!root || root->GetAppCulled())
 				return;
 			RE::BSVisit::TraverseScenegraphGeometries(root, [&](RE::BSGeometry* a_geometry) {
 				Candidate candidate;
 				if (!a_geometry->GetGeometryRuntimeData().skinInstance || a_geometry->GetAppCulled() || !SceneRenderer::SceneCapture::InWorld(a_geometry) ||
-					!SceneRenderer::Engine::Lifetime::SkinBonesReadable(*a_geometry, *a_reference) || !ChooseBones(*root, *a_geometry, candidate))
+					!SceneRenderer::Engine::Lifetime::SkinBonesReadable(*a_geometry, a_reference) || !ChooseBones(*root, *a_geometry, candidate))
 					return RE::BSVisit::BSVisitControl::kContinue;
-				candidate.reference.reset(a_reference);
+				candidate.reference.reset(&a_reference);
 				candidate.geometry.reset(a_geometry);
-				candidate.distance = a_reference->GetPosition().GetDistance(a_from);
+				candidate.distance = a_reference.GetPosition().GetDistance(a_from);
 				g_trial.left.push_back(std::move(candidate));
 				return RE::BSVisit::BSVisitControl::kStop;
 			});
@@ -293,14 +292,10 @@ namespace Testing
 			g_trial.left.clear();
 			g_trial.passedOver = 0;
 			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
-			auto* tes = RE::TES::GetSingleton();                 // engine-read: a main thread task of the test runner
-			if (a_form)
-				AddReference(RE::TESForm::LookupByID<RE::TESObjectREFR>(a_form), {});
-			else if (player && tes)
-				tes->ForEachReferenceInRange(player, kRadius, [&](RE::TESObjectREFR* a_reference) {
-					AddReference(a_reference, player->GetPosition());
-					return RE::BSContainer::ForEachResult::kContinue;
-				});
+			if (!a_form)
+				ForEachReferenceNear(kRadius, [&](RE::TESObjectREFR& a_reference) { AddReference(a_reference, player->GetPosition()); });
+			else if (auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_form))
+				AddReference(*reference, {});
 			std::ranges::sort(g_trial.left, std::greater{}, &Candidate::distance);
 			if (g_trial.left.size() > kMostCandidates)
 				g_trial.left.erase(g_trial.left.begin(), g_trial.left.end() - kMostCandidates);
@@ -331,10 +326,8 @@ namespace Testing
 				if (text.starts_with("0x"))
 					text.remove_prefix(2);
 				const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), form, 16);
-				if (error != std::errc{} || end != text.data() + text.size() || !form) {
-					a_error = fmt::format("'{}' is not near, a reference's form id in hex, or restore", a_arg);
-					return false;
-				}
+				if (error != std::errc{} || end != text.data() + text.size() || !form)
+					return Refuse(a_error, "'{}' is not near, a reference's form id in hex, or restore", a_arg);
 			}
 			AddTask([form] { Begin(form); });
 			return true;

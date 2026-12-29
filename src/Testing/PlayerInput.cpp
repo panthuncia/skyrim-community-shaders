@@ -1,53 +1,18 @@
-// The test runner's player input: the move, turn, look, mouse, route and fly commands, the held keys, and the player update hook.
-// Release builds (CS_RELEASE_PROFILE) have none of it (Commands.cpp holds their stubs).
+// The test runner's player input commands: move, turn, look, stick, mouse, route and fly. Not in Release builds (Commands.cpp holds
+// their stubs).
 #include "Testing/Internal.h"
 
 #if !defined(CS_RELEASE_PROFILE)
 
 #	include "Features/CameraLatencyFix/LateLook.h"
-#	include "Snapshot/EngineReads.h"
-#	include "Snapshot/FrameCamera.h"
-#	include "Testing/Internal.h"
-
-#	include "CSEditor/EditorWindow.h"
-#	include "Features/CSEditor.h"
-#	include "Feature.h"
-#	include "Features/Effects11.h"
-#	include "Features/Effects11/SettingManager.h"
-#	include "Features/HDRDisplay.h"
-#	include "Features/PostProcessing.h"
-#	include "Features/ScreenshotFeature.h"
-#	include "FlickerScope/FlickerScope.h"
-#	include "Features/Upscaling.h"
-#	include "Globals.h"
 #	include "Input/InputThread.h"
-#	include "Menu.h"
-#	include "Profiler.h"
-#	include "EnginePorts/Bink/Bink.h"
-#	include "EnginePorts/Targets/EngineTargetSet.h"
-#	include "EnginePorts/Tripwire/ForeignDraws.h"
-#	include "RenderGraph/Frame/Recipe.h"
-#	include "SaveManager.h"
-#	include "ShaderCache.h"
-#	include "Simulation/Lane/Lane.h"
-#	include "Simulation/Lane/Physics.h"
+#	include "Snapshot/EngineReads.h"
 #	include "Snapshot/Publication.h"
 #	include "StallProbe.h"
-#	include "State.h"
-#	include "Utils/Climate.h"
-#	include "Utils/GameThread.h"
-#	include "TextureStreaming/Streamer.h"
-#	include "Vram/BlockTrim.h"
-#	include "Vram/MemProbe.h"
-#	include "Vram/VramLedger.h"
 
 #	include <atomic>
-#	include <bit>
-#	include <charconv>
 #	include <cmath>
-#	include <set>
 #	include <sstream>
-#	include <thread>
 
 namespace Testing
 {
@@ -65,14 +30,18 @@ namespace Testing
 		std::atomic<std::int32_t> g_lookStep{ 0 }, g_lookStepY{ 0 };
 		std::atomic<std::int32_t> g_lookAngle{ 0 };
 
+		/** @brief Reads mouse counts, "<x>[,<y>]". */
+		bool ReadCounts(std::string_view a_text, std::int32_t& a_x, std::int32_t& a_y)
+		{
+			const auto comma = a_text.find(',');
+			return ReadNumber(a_text.substr(0, comma), a_x) && (comma == std::string_view::npos || ReadNumber(a_text.substr(comma + 1), a_y));
+		}
+
 		/**
-		 * @brief "look": <x>[,<y>] each input poll from now on (0 stops), or step:<x>[,<y>] in the next poll only. Mouse counts (x right,
-		 * y down) added to the look vector the poll's events left (an unfocused game drops its mouse events), as the mouse would set it,
-		 * so the next player update turns the player or the camera by its own rules. With Camera Latency Fix's late look they go
-		 * through its input tap, so the render side sees them as the game does. Background-safe: no OS input.
-		 * The stall probe logs each step's poll time (stall-looks.csv), so the step can be timed to the first Present that shows it.
-		 * angle:<counts> adds the same counts' yaw (0.00025 radians a count) straight to the player's angle at the next
-		 * PlayerCharacter::Update's start; it needs the stall probe's look hops.
+		 * @brief "look": <x>[,<y>] mouse counts (x right, y down) in each input poll from now on, 0 to stop; or step:<x>[,<y>] in the next
+		 * poll only. They join the look vector the poll left, as the mouse would set it, and need no focus. The stall probe logs each step's
+		 * poll time (stall-looks.csv). angle:<counts> goes straight to the player's yaw at the next PlayerCharacter::Update, through the
+		 * stall probe's look hops.
 		 */
 		bool StartLook(const std::string& a_arg, std::string& a_error)
 		{
@@ -84,14 +53,8 @@ namespace Testing
 			else if (angle)
 				digits = a_arg.substr(6);
 			std::int32_t x = 0, y = 0;
-			const char* const digitsEnd = digits.data() + digits.size();
-			auto result = std::from_chars(digits.data(), digitsEnd, x);
-			if (result.ec == std::errc{} && result.ptr != digitsEnd && *result.ptr == ',' && !angle)
-				result = std::from_chars(result.ptr + 1, digitsEnd, y);
-			if (result.ec != std::errc{} || result.ptr != digitsEnd) {
-				a_error = fmt::format("'{}' is not <x>[,<y>], step:<x>[,<y>] or angle:<counts>", a_arg);
-				return false;
-			}
+			if (!(angle ? ReadNumber(digits, x) : ReadCounts(digits, x, y)))
+				return Refuse(a_error, "'{}' is not <x>[,<y>], step:<x>[,<y>] or angle:<counts>", a_arg);
 			if (angle) {
 				g_lookAngle.store(x, std::memory_order_release);
 			} else if (step) {
@@ -104,8 +67,7 @@ namespace Testing
 			return true;
 		}
 
-		// The "mouse sweep": a yaw (or pitch) sweep back and forth about the heading it starts from, a fixed count each game frame
-		// (TickCommands).
+		// The "mouse sweep": back and forth about the heading it starts from, a fixed count each game frame.
 		struct MouseSweep
 		{
 			std::int32_t counts = 0;          // a frame, signed: the first half pass's direction
@@ -118,12 +80,9 @@ namespace Testing
 		} sweep;
 
 		/**
-		 * @brief "mouse sweep:<counts>:<frames>:<passes>": from the current heading, a half pass of <frames>/2 game frames, then <passes>
-		 * full passes of <frames> frames alternating direction, then a half pass back, each frame adding <counts> mouse counts (the sign
-		 * is the first direction). "mouse sweep-pitch:..." is the same in y counts, positive down. It runs on the game frames by itself,
-		 * so a step that waits (a burst's files, a shot) never stretches a pass, and it ends where it began. 35 counts a frame is about
-		 * 1.6 degrees at the default sensitivity. sweep:0 stops either. Without the input thread the counts go
-		 * through "look"'s one-poll step instead, so they join the look vector the poll leaves rather than the mouse read.
+		 * @brief "mouse sweep:<counts>:<frames>:<passes>": half a pass, <passes> full ones of <frames> game frames in alternating directions,
+		 * then half a pass back to the start. The sign of <counts> is the first direction. "sweep-pitch:" is the same in y counts. A step that
+		 * waits never stretches a pass. sweep:0 stops it. Without the input thread the counts go through "look"'s one-poll step.
 		 */
 		bool StartMouseSweep(std::string_view a_arg, bool a_pitch, std::string& a_error)
 		{
@@ -140,10 +99,8 @@ namespace Testing
 				r = std::from_chars(r.ptr + 1, end, frames);
 			if (r.ec == std::errc{} && r.ptr != end && *r.ptr == ':')
 				r = std::from_chars(r.ptr + 1, end, passes);
-			if (r.ec != std::errc{} || r.ptr != end || counts == 0 || frames < 2 || frames % 2 != 0) {
-				a_error = fmt::format("'sweep:{}' is not sweep:<counts>:<frames, even>:<passes>, or sweep:0", a_arg);
-				return false;
-			}
+			if (r.ec != std::errc{} || r.ptr != end || counts == 0 || frames < 2 || frames % 2 != 0)
+				return Refuse(a_error, "'sweep:{}' is not sweep:<counts>:<frames, even>:<passes>, or sweep:0", a_arg);
 			sweep = { .counts = counts, .pitch = a_pitch, .framesPerPass = frames, .passesLeft = passes, .framesLeft = frames / 2, .look = !Input::Thread::Running() };
 			logger::info("[TEST] mouse sweep ({}): {} counts a frame, {} frames a pass, {} passes, from game snapshot {}{}", a_pitch ? "pitch" : "yaw", counts, frames, passes,
 				Snapshot::LastGameId(), sweep.look ? ", through look steps (no input thread)" : "");
@@ -166,8 +123,7 @@ namespace Testing
 				sweep = {};
 				return;
 			}
-			// The next leg turns the other way: a full pass, or once the passes are done, the half pass back to the start (the last
-			// pass ended at the side the flip points away from).
+			// The next leg turns the other way: a full pass, or after the last one the half pass back to the start.
 			sweep.counts = -sweep.counts;
 			if (sweep.passesLeft) {
 				--sweep.passesLeft;
@@ -184,15 +140,11 @@ namespace Testing
 		/** @brief "stick": <x>,<y> holds the right stick there, -1 to 1 (x right, y up), until the next call; 0,0 centres it. */
 		bool SetStick(const std::string& a_arg, std::string& a_error)
 		{
-			if (!Input::Thread::Running()) {
-				a_error = "the input thread is not running";
-				return false;
-			}
+			if (!Input::Thread::Running())
+				return Refuse(a_error, "the input thread is not running");
 			float x = 0.0f, y = 0.0f;
-			if (std::sscanf(a_arg.c_str(), "%f,%f", &x, &y) != 2 || std::abs(x) > 1.0f || std::abs(y) > 1.0f) {
-				a_error = fmt::format("'{}' is not <x>,<y> from -1 to 1", a_arg);
-				return false;
-			}
+			if (std::sscanf(a_arg.c_str(), "%f,%f", &x, &y) != 2 || std::abs(x) > 1.0f || std::abs(y) > 1.0f)
+				return Refuse(a_error, "'{}' is not <x>,<y> from -1 to 1", a_arg);
 			g_stickX.store(x, std::memory_order_relaxed);
 			g_stickY.store(y, std::memory_order_relaxed);
 			Input::Thread::SetTestStick(x, y);
@@ -200,11 +152,9 @@ namespace Testing
 		}
 
 		/**
-		 * @brief "mouse": <x>[,<y>] adds mouse counts to the input thread's totals once, as the device would (x right, y down),
-		 * rate:<x>[,<y>] adds them continuously, in counts a second (0 stops), or sweep:<counts>:<frames>:<passes> sweeps back and forth
-		 * by itself (StartMouseSweep). Unlike "look", the counts reach the game through its mouse read, so the render side sees them
-		 * before the game's next poll. A rate runs until a later step stops it, so a step that waits (after a burst) lets it run on: use
-		 * a sweep for a bounded turn. Native only (the input thread) but for a sweep, which falls back to "look"; background-safe.
+		 * @brief "mouse": <x>[,<y>] mouse counts once; rate:<x>[,<y>], counts a second until a later step stops them; or a sweep. Unlike
+		 * "look" they reach the game through its mouse read, so the render side sees them before the game's next poll. All but a sweep need
+		 * the input thread (native). A step that waits lets a rate run on: use a sweep for a bounded turn.
 		 */
 		bool StartMouse(const std::string& a_arg, std::string& a_error)
 		{
@@ -212,21 +162,13 @@ namespace Testing
 				return StartMouseSweep(std::string_view(a_arg).substr(6), false, a_error);
 			if (a_arg.starts_with("sweep-pitch:"))
 				return StartMouseSweep(std::string_view(a_arg).substr(12), true, a_error);
-			if (!Input::Thread::Running()) {
-				a_error = "the input thread is not running";
-				return false;
-			}
+			if (!Input::Thread::Running())
+				return Refuse(a_error, "the input thread is not running");
 			const bool rate = a_arg.starts_with("rate:");
 			const std::string digits = rate ? a_arg.substr(5) : a_arg;
 			std::int32_t x = 0, y = 0;
-			const char* const digitsEnd = digits.data() + digits.size();
-			auto result = std::from_chars(digits.data(), digitsEnd, x);
-			if (result.ec == std::errc{} && result.ptr != digitsEnd && *result.ptr == ',')
-				result = std::from_chars(result.ptr + 1, digitsEnd, y);
-			if (result.ec != std::errc{} || result.ptr != digitsEnd) {
-				a_error = fmt::format("'{}' is not <x>[,<y>] or rate:<x>[,<y>]", a_arg);
-				return false;
-			}
+			if (!ReadCounts(digits, x, y))
+				return Refuse(a_error, "'{}' is not <x>[,<y>] or rate:<x>[,<y>]", a_arg);
 			if (rate)
 				Input::Thread::SetInjectRate(x, y);
 			else
@@ -234,10 +176,25 @@ namespace Testing
 			return true;
 		}
 
-		// The "route" command's run: its points (x, y), on the main thread once started. One steering task is queued at a time.
+		using Points = std::vector<std::pair<float, float>>;
+
+		/** @brief Reads "x,y;x,y;..." into a_points. Returns the first part that is not a point, if there is one. */
+		std::optional<std::string> ReadPoints(const std::string& a_text, Points& a_points)
+		{
+			std::stringstream list(a_text);
+			for (std::string point; std::getline(list, point, ';');) {
+				float x = 0.0f, y = 0.0f;
+				if (std::sscanf(point.c_str(), "%f,%f", &x, &y) != 2)
+					return point;
+				a_points.emplace_back(x, y);
+			}
+			return std::nullopt;
+		}
+
+		// The "route" command's run, on the main thread once started. One steering task is queued at a time.
 		struct RouteRun
 		{
-			std::vector<std::pair<float, float>> points;
+			Points points;
 			std::string signal;  // given at the last point
 			std::size_t next = 0;
 			float distance = 0.0f;
@@ -259,36 +216,23 @@ namespace Testing
 		constexpr float kRouteReach = 300.0f;
 
 		/**
-		 * @brief "route": <signal>:x,y;x,y;... The player runs through the points on the game's auto-move, steering at the next one, and
-		 * stops at the last, which gives the signal (wait = "signal:<signal>"). The same path and distance at any frame or update rate.
+		 * @brief "route": <signal>:x,y;x,y;... The player runs through the points on the game's auto-move and gives the signal at the last:
+		 * the same path at any frame or update rate.
 		 */
 		bool StartRoute(const std::string& a_arg, std::string& a_error)
 		{
 			auto& route = Route();
-			if (route.active.load(std::memory_order_acquire)) {
-				a_error = "a route is still running";
-				return false;
-			}
+			if (route.active.load(std::memory_order_acquire))
+				return Refuse(a_error, "a route is still running");
 			const auto colon = a_arg.find(':');
-			if (colon == std::string::npos || colon == 0) {
-				a_error = fmt::format("'{}' is not <signal>:x,y;x,y;...", a_arg);
-				return false;
-			}
-			std::vector<std::pair<float, float>> points;
-			std::stringstream list(a_arg.substr(colon + 1));
-			for (std::string point; std::getline(list, point, ';');) {
-				float x = 0.0f, y = 0.0f;
-				if (std::sscanf(point.c_str(), "%f,%f", &x, &y) != 2) {
-					a_error = fmt::format("'{}' is not <signal>:x,y;x,y;...", a_arg);
-					return false;
-				}
-				points.emplace_back(x, y);
-			}
-			if (points.empty()) {
-				a_error = "a route needs a point";
-				return false;
-			}
-			// The main thread owns the run once it starts; no steering task is queued while no route runs.
+			if (colon == std::string::npos || colon == 0)
+				return Refuse(a_error, "'{}' is not <signal>:x,y;x,y;...", a_arg);
+			Points points;
+			if (ReadPoints(a_arg.substr(colon + 1), points))
+				return Refuse(a_error, "'{}' is not <signal>:x,y;x,y;...", a_arg);
+			if (points.empty())
+				return Refuse(a_error, "a route needs a point");
+			// The main thread owns the run once it starts.
 			AddTask([points = std::move(points), signal = a_arg.substr(0, colon)]() mutable {
 				auto& run = Route();
 				run.points = std::move(points);
@@ -306,7 +250,7 @@ namespace Testing
 		// The "fly" command's run, on the main thread once started. It steps in the player's update (InstallCommandHooks).
 		struct FlyRun
 		{
-			std::vector<std::pair<float, float>> points;
+			Points points;
 			std::string signal;                                // given at the last point, or once the segment's length is flown
 			std::string startSignal;                           // given when the player starts moving (after a segment's warp and settle); empty for none
 			std::vector<std::pair<float, std::string>> marks;  // signals to give on the way, by the distance they are given at, in order
@@ -338,7 +282,7 @@ namespace Testing
 		}
 
 		/** @brief A seeded walk of a_legs points across Tamriel's land, each leg 12 to 40 cells long, from a_from. Deterministic per seed. */
-		std::vector<std::pair<float, float>> RandomFlight(std::uint64_t a_seed, std::uint32_t a_legs, std::pair<float, float> a_from)
+		Points RandomFlight(std::uint64_t a_seed, std::uint32_t a_legs, std::pair<float, float> a_from)
 		{
 			constexpr float kCell = 4096.0f;
 			// splitmix64, so a seed gives the same points with every compiler.
@@ -349,7 +293,7 @@ namespace Testing
 				z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
 				return static_cast<float>((z ^ (z >> 31)) >> 11) * (1.0f / 9007199254740992.0f);
 			};
-			std::vector<std::pair<float, float>> points;
+			Points points;
 			auto from = a_from;
 			while (points.size() < a_legs) {
 				// Inside Skyrim's border, roughly cells (-35, -15) to (40, 25). The border region holds the player back past it.
@@ -364,7 +308,7 @@ namespace Testing
 		}
 
 		/** @brief Where the path from a_from through a_points is a_distance units along it: the point and the index of the leg it is on. */
-		std::pair<std::pair<float, float>, std::size_t> PointAlong(std::pair<float, float> a_from, const std::vector<std::pair<float, float>>& a_points, float a_distance)
+		std::pair<std::pair<float, float>, std::size_t> PointAlong(std::pair<float, float> a_from, const Points& a_points, float a_distance)
 		{
 			auto at = a_from;
 			for (std::size_t leg = 0; leg < a_points.size(); ++leg) {
@@ -381,36 +325,25 @@ namespace Testing
 		}
 
 		/**
-		 * @brief "fly": <signal>:<speed>:<height>:x,y;x,y;... or <signal>:<speed>:<height>:random:<seed>:<legs>, then optional
-		 * :key=value options. The player is carried in straight lines through the points at <speed> units a second, <height> units above
-		 * the ground or water, facing the way it goes, and stops at the last point, which gives the signal. The position is set in each
-		 * player update from its game seconds, so the path is the same at any frame rate, and cells attach as the grid shifts. Use it with
-		 * "tcl", so nothing collides or falls.
+		 * @brief "fly": <signal>:<speed>:<height>:x,y;x,y;... or <signal>:<speed>:<height>:random:<seed>:<legs>, then :key=value options. The
+		 * player is carried in straight lines at <speed> units a second and <height> units over the ground or water, by game time, so the
+		 * path is the same at any frame rate. The last point gives the signal. Use it with "tcl", so nothing collides or falls.
 		 *
-		 * The flight time is the distance along the planned path over the speed. Options: from=<s> warps the player to the path's point
-		 * at that flight time, holds it there until its cell is attached with land and then settle=<s> seconds more (default 10), and
-		 * flies on from there; for=<s> ends the flight (and gives the signal) after that much flight time; start=<signal> is given when
-		 * the player starts moving; marks=<signal>@<s>,<signal>@<s>,... gives each signal once the player has flown that many seconds of
-		 * the segment, so that steps can depend on the place and not on the machine's pace. A random path comes from the player's position when the step runs, so a segment of a config's
-		 * flight follows the full flight's path.
+		 * Options, in seconds of flight: from=<s> starts there, once that cell is attached with land and settle=<s> (default 10) have passed;
+		 * for=<s> ends the flight after that long; start=<signal> is given when the player starts moving;
+		 * marks=<signal>@<s>,... gives each signal that far into the segment. A random path starts at the player's position.
 		 */
 		bool StartFly(const std::string& a_arg, std::string& a_error)
 		{
-			if (Fly().active.load(std::memory_order_acquire)) {
-				a_error = "a flight is still running";
-				return false;
-			}
-			if (!g_playerHooked.load(std::memory_order_acquire)) {
-				a_error = "the player's update is not hooked (VR)";
-				return false;
-			}
+			if (Fly().active.load(std::memory_order_acquire))
+				return Refuse(a_error, "a flight is still running");
+			if (!g_playerHooked.load(std::memory_order_acquire))
+				return Refuse(a_error, "the player's update is not hooked (VR)");
 			char signal[64]{};
 			float speed = 0.0f, height = 0.0f;
 			int used = 0;
-			if (std::sscanf(a_arg.c_str(), "%63[^:]:%f:%f:%n", signal, &speed, &height, &used) != 3 || used == 0 || speed <= 0.0f) {
-				a_error = fmt::format("'{}' is not <signal>:<speed>:<height>:x,y;... or <signal>:<speed>:<height>:random:<seed>:<legs>", a_arg);
-				return false;
-			}
+			if (std::sscanf(a_arg.c_str(), "%63[^:]:%f:%f:%n", signal, &speed, &height, &used) != 3 || used == 0 || speed <= 0.0f)
+				return Refuse(a_error, "'{}' is not <signal>:<speed>:<height>:x,y;... or <signal>:<speed>:<height>:random:<seed>:<legs>", a_arg);
 			std::string rest = a_arg.substr(static_cast<std::size_t>(used));
 			// Options are the trailing :key=value parts.
 			float from = 0.0f, length = 0.0f, settle = 10.0f;
@@ -434,10 +367,8 @@ namespace Testing
 					for (std::string mark; std::getline(list, mark, ',');) {
 						char name[64]{};
 						float at = 0.0f;
-						if (std::sscanf(mark.c_str(), "%63[^@]@%f", name, &at) != 2 || at < 0.0f) {
-							a_error = fmt::format("'{}' is not <signal>@<s>", mark);
-							return false;
-						}
+						if (std::sscanf(mark.c_str(), "%63[^@]@%f", name, &at) != 2 || at < 0.0f)
+							return Refuse(a_error, "'{}' is not <signal>@<s>", mark);
 						marks.emplace_back(at, name);
 					}
 					std::ranges::stable_sort(marks, {}, &std::pair<float, std::string>::first);
@@ -445,37 +376,21 @@ namespace Testing
 					(key == "from" ? from : key == "for" ? length :
 														   settle) = number;
 				else {
-					a_error = fmt::format("'{}' is not from=<s>, for=<s>, settle=<s>, start=<signal> or marks=<signal>@<s>,...", option);
-					return false;
+					return Refuse(a_error, "'{}' is not from=<s>, for=<s>, settle=<s>, start=<signal> or marks=<signal>@<s>,...", option);
 				}
 			}
-			std::vector<std::pair<float, float>> points;
+			Points points;
 			std::uint64_t seed = 0;
 			std::uint32_t legs = 0;
-			const bool random = rest.rfind("random:", 0) == 0;
+			const bool random = rest.starts_with("random:");
 			if (random) {
-				unsigned long long s = 0;
-				unsigned l = 0;
-				if (std::sscanf(rest.c_str() + 7, "%llu:%u", &s, &l) != 2 || l == 0) {
-					a_error = fmt::format("'{}' is not random:<seed>:<legs>", rest);
-					return false;
-				}
-				seed = s;
-				legs = l;
+				if (std::sscanf(rest.c_str() + 7, "%llu:%u", &seed, &legs) != 2 || legs == 0)
+					return Refuse(a_error, "'{}' is not random:<seed>:<legs>", rest);
 			} else {
-				std::stringstream list(rest);
-				for (std::string point; std::getline(list, point, ';');) {
-					float x = 0.0f, y = 0.0f;
-					if (std::sscanf(point.c_str(), "%f,%f", &x, &y) != 2) {
-						a_error = fmt::format("'{}' is not x,y", point);
-						return false;
-					}
-					points.emplace_back(x, y);
-				}
-				if (points.empty()) {
-					a_error = "a flight needs a point";
-					return false;
-				}
+				if (const auto wrong = ReadPoints(rest, points))
+					return Refuse(a_error, "'{}' is not x,y", *wrong);
+				if (points.empty())
+					return Refuse(a_error, "a flight needs a point");
 			}
 			AddTask([points = std::move(points), signal = std::string(signal), startSignal = std::move(startSignal), marks = std::move(marks), speed, height, random, seed, legs, from, length,
 						settle]() mutable {
@@ -525,98 +440,9 @@ namespace Testing
 			return true;
 		}
 
-		/** @brief "<frames>:<amount>": a move or turn spread over that many frames. */
-		bool ParseMotion(const std::string& a_arg, Motion& a_motion, std::string& a_error)
+		/** @brief The running route's steering: the heading at its next point. Main thread. */
+		void SteerRoute()
 		{
-			unsigned frames = 0;
-			float amount = 0.0f;
-			if (std::sscanf(a_arg.c_str(), "%u:%f", &frames, &amount) != 2) {
-				a_error = fmt::format("'{}' is not <frames>:<amount per frame>", a_arg);
-				return false;
-			}
-			a_motion = { frames, amount };
-			return true;
-		}
-	}
-
-	void RegisterPlayerInputCommands()
-	{
-		RegisterCommand("move", [](const std::string& a_arg, std::string& a_error) { return ParseMotion(a_arg, moving, a_error); });
-		RegisterCommand("turn", [](const std::string& a_arg, std::string& a_error) { return ParseMotion(a_arg, turning, a_error); });
-		RegisterCommand("look", StartLook);
-		RegisterCommand("mouse", StartMouse);
-		RegisterCommand("stick", SetStick);
-		RegisterCommand("route", StartRoute);
-		RegisterCommand("fly", StartFly);
-	}
-
-	void TickPlayerInput()
-	{
-		TickMouseSweep();
-		if (moving.frames) {
-			--moving.frames;
-			MovePlayer(moving.amount);
-		}
-		if (turning.frames) {
-			--turning.frames;
-			TurnPlayer(turning.amount * 0.017453292f);
-		}
-		if (Route().active.load(std::memory_order_acquire) && !Route().posted.exchange(true, std::memory_order_acq_rel))
-			SteerRoute();
-	}
-
-	void TurnPlayer(float a_radians)
-	{
-		AddTask([a_radians] {
-			if (auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton()))
-				player->SetHeading(player->GetAngleZ() + a_radians);
-		});
-	}
-
-	std::vector<HeldKey>& HeldKeys()
-	{
-		static std::vector<HeldKey> keys;
-		return keys;
-	}
-
-	void SendDiKey(std::uint32_t a_code, const std::string& a_userEvent, float a_value, float a_held)
-	{
-		auto* devices = RE::BSInputDeviceManager::GetSingleton();
-		if (!devices)
-			return;
-		const auto site = REL::RelocationID(67315, 68617).address() + 0x7B;
-		const auto* bytes = reinterpret_cast<const std::uint8_t*>(site);
-		if (bytes[0] != 0xE8) {
-			logger::warn("[TEST] dikey: the input dispatch call site holds {:#x}, not a call", bytes[0]);
-			return;
-		}
-		using Dispatch = void (*)(RE::BSTEventSource<RE::InputEvent*>*, RE::InputEvent* const*);
-		const auto target = reinterpret_cast<Dispatch>(site + 5 + *reinterpret_cast<const std::int32_t*>(bytes + 1));
-		// Left to the heap, as "key" leaves its events. A release carries a held time, as the engine's own does.
-		RE::InputEvent* event = RE::ButtonEvent::Create(RE::INPUT_DEVICE::kKeyboard, RE::BSFixedString(a_userEvent.c_str()), a_code, a_value, a_held);
-		if (!event)
-			return;
-		target(devices, &event);
-		if (a_held == 0.0f || a_value == 0.0f)
-			logger::info("[TEST] dikey: scan code {:#x} '{}' {} sent through {:#x}", a_code, a_userEvent, a_value == 0.0f ? "released" : "pressed", reinterpret_cast<std::uintptr_t>(target));
-	}
-
-	void MovePlayer(float a_units)
-	{
-		AddTask([a_units] {
-			if (auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton())) {
-				auto position = player->GetPosition();
-				const float heading = player->GetAngleZ();
-				position.x += std::sin(heading) * a_units;
-				position.y += std::cos(heading) * a_units;
-				player->SetPosition(position, true);
-			}
-		});
-	}
-
-	void SteerRoute()
-	{
-		AddTask([] {
 			auto& route = Route();
 			route.posted.store(false, std::memory_order_release);
 			auto* controls = RE::PlayerControls::GetSingleton();
@@ -644,9 +470,8 @@ namespace Testing
 				logger::info("[Testing] route: at ({:.0f}, {:.0f}, {:.0f}), heading for point {} of {}, {:.0f} units run", position.x, position.y, position.z,
 					route.next + 1, route.points.size(), route.distance);
 			}
-			// The game's own auto-move: the movement handler's path, so the character controller, animation and camera run as with a
-			// held key, and cells load as the grid shifts. The heading points at the next point, so the path does not depend on the
-			// frame rate.
+			// Auto-move takes the movement handler's path, so the character controller, animation and camera run as with a held key. The
+			// heading follows the point, so the path does not depend on the frame rate.
 			const auto& point = route.points[route.next];
 			const auto now = std::chrono::steady_clock::now();
 			if (now - route.checked > std::chrono::seconds(1)) {
@@ -662,15 +487,88 @@ namespace Testing
 			controls->data.running = true;
 			const float sidestep = now < route.sidestepUntil ? 1.5707964f : 0.0f;
 			player->SetHeading(std::atan2(point.first - position.x, point.second - position.y) + sidestep);
-		});
+		}
+
+		/** @brief "<frames>:<amount>": a move or turn spread over that many frames. */
+		bool ParseMotion(const std::string& a_arg, Motion& a_motion, std::string& a_error)
+		{
+			unsigned frames = 0;
+			float amount = 0.0f;
+			if (std::sscanf(a_arg.c_str(), "%u:%f", &frames, &amount) != 2)
+				return Refuse(a_error, "'{}' is not <frames>:<amount per frame>", a_arg);
+			a_motion = { frames, amount };
+			return true;
+		}
+	}
+
+	void RegisterPlayerInputCommands()
+	{
+		RegisterCommand("move", [](const std::string& a_arg, std::string& a_error) { return ParseMotion(a_arg, moving, a_error); });
+		RegisterCommand("turn", [](const std::string& a_arg, std::string& a_error) { return ParseMotion(a_arg, turning, a_error); });
+		RegisterCommand("look", StartLook);
+		RegisterCommand("mouse", StartMouse);
+		RegisterCommand("stick", SetStick);
+		RegisterCommand("route", StartRoute);
+		RegisterCommand("fly", StartFly);
+	}
+
+	void TickPlayerInput()
+	{
+		TickMouseSweep();
+		if (moving.frames) {
+			--moving.frames;
+			AddTask([units = moving.amount] {
+				if (auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton())) {
+					auto position = player->GetPosition();
+					const float heading = player->GetAngleZ();
+					position.x += std::sin(heading) * units;
+					position.y += std::cos(heading) * units;
+					player->SetPosition(position, true);
+				}
+			});
+		}
+		if (turning.frames) {
+			--turning.frames;
+			AddTask([radians = turning.amount * 0.017453292f] {
+				if (auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton()))
+					player->SetHeading(player->GetAngleZ() + radians);
+			});
+		}
+		if (Route().active.load(std::memory_order_acquire) && !Route().posted.exchange(true, std::memory_order_acq_rel))
+			AddTask(&SteerRoute);
+	}
+
+	std::vector<HeldKey>& HeldKeys()
+	{
+		static std::vector<HeldKey> keys;
+		return keys;
+	}
+
+	void SendDiKey(std::uint32_t a_code, const std::string& a_userEvent, float a_value, float a_held)
+	{
+		auto* devices = RE::BSInputDeviceManager::GetSingleton();
+		if (!devices)
+			return;
+		const auto site = REL::RelocationID(67315, 68617).address() + 0x7B;
+		const auto* bytes = reinterpret_cast<const std::uint8_t*>(site);
+		if (bytes[0] != 0xE8) {
+			logger::warn("[TEST] dikey: the input dispatch call site holds {:#x}, not a call", bytes[0]);
+			return;
+		}
+		using Dispatch = void (*)(RE::BSTEventSource<RE::InputEvent*>*, RE::InputEvent* const*);
+		const auto target = reinterpret_cast<Dispatch>(site + 5 + *reinterpret_cast<const std::int32_t*>(bytes + 1));
+		// The event is left to the heap, as the input queue owns its own. A release carries a held time, as the engine's does.
+		RE::InputEvent* event = RE::ButtonEvent::Create(RE::INPUT_DEVICE::kKeyboard, RE::BSFixedString(a_userEvent.c_str()), a_code, a_value, a_held);
+		if (!event)
+			return;
+		target(devices, &event);
+		if (a_held == 0.0f || a_value == 0.0f)
+			logger::info("[TEST] dikey: scan code {:#x} '{}' {} sent through {:#x}", a_code, a_userEvent, a_value == 0.0f ? "released" : "pressed", reinterpret_cast<std::uintptr_t>(target));
 	}
 
 	namespace
 	{
-		/**
-		 * @brief One player update of a flight: the player moves along the leg by the update's game seconds, at the flight's height over
-		 * the ground. Main thread, inside the player's update, where the engine moves the player's character controller itself.
-		 */
+		/** @brief One player update of a flight. Main thread, inside the player's update, where the engine moves the player's controller itself. */
 		void StepFly(RE::PlayerCharacter* a_player, float a_delta)
 		{
 			auto& fly = Fly();
@@ -680,9 +578,8 @@ namespace Testing
 			const auto now = std::chrono::steady_clock::now();
 			auto position = a_player->GetPosition();
 			const auto give = [](const std::string& a_signal) {
-				if (a_signal.empty())
-					return;
-				GiveSignal(a_signal);
+				if (!a_signal.empty())
+					GiveSignal(a_signal);
 			};
 			if (!fly.started) {
 				fly.started = true;
@@ -693,7 +590,6 @@ namespace Testing
 				else
 					give(fly.startSignal);
 			}
-			// A segment's start: held at the warp point, at the flight's height once the land under it is known, facing the leg.
 			if (fly.holding) {
 				position.x = fly.x, position.y = fly.y;
 				const auto target = fly.points[fly.next];
@@ -720,7 +616,7 @@ namespace Testing
 				}
 				return;
 			}
-			// A border region holds the player back. After 120 updates of that the leg is given up, from where the player is.
+			// A border region holds the player back. After 120 updates of that the leg is given up.
 			fly.blocked = std::hypot(position.x - fly.x, position.y - fly.y) > 1000.0f ? fly.blocked + 1 : 0u;
 			if (fly.blocked > 120) {
 				logger::info("[Testing] fly: held at ({:.0f}, {:.0f}) short of point {} of {}, going on to the next", position.x, position.y, fly.next + 1, fly.points.size());
@@ -796,8 +692,7 @@ namespace Testing
 			}
 		}
 
-		// PlayerCharacter::Update (VTABLE_PlayerCharacter[0] slot 0xAD), called from Main::UpdatePlayer once a game update while the game
-		// is not paused. A running flight steps here, before the engine's own update of the player reads the position.
+		// PlayerCharacter::Update, slot 0xAD, once a game update while the game is not paused. A flight steps before it reads the position.
 		struct PlayerUpdate
 		{
 			static void thunk(RE::PlayerCharacter* a_player, float a_delta)
@@ -829,14 +724,13 @@ namespace Testing
 		const auto now = std::chrono::steady_clock::now();
 		const float step = std::chrono::duration<float>(now - last).count();
 		last = now;
-		// One chain, as a poll sends its events: the player's controls take their movement vector from each dispatch's events anew.
+		// One chain, as a poll sends: the player's controls take their movement vector anew from each dispatch.
 		RE::InputEvent* first = nullptr;
 		RE::InputEvent** link = &first;
 		for (auto& key : keys) {
-			// The first event is the press (no held time) or the release; a held key's later ones carry the time since the press.
+			// The first event is the press or the release. The later ones of a held key carry the time since the press.
 			if (key.sent && key.down)
 				key.held += step;
-			// Left to the heap, as "key" leaves its events.
 			if (RE::InputEvent* event = RE::ButtonEvent::Create(RE::INPUT_DEVICE::kKeyboard, RE::BSFixedString(key.userEvent.c_str()), key.code, key.down ? 1.0f : 0.0f, key.held)) {
 				*link = event;
 				link = &event->next;

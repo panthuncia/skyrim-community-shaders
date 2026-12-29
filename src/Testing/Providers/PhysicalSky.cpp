@@ -16,10 +16,8 @@ namespace Testing::Providers
 		RegisterFeatureCommand("physicalsky", "lightning", [](const std::string& a_arg, std::string& a_error) {
 			uint32_t seed = 0;
 			const auto [end, error] = std::from_chars(a_arg.data(), a_arg.data() + a_arg.size(), seed);
-			if (a_arg.empty() || error != std::errc{} || end != a_arg.data() + a_arg.size()) {
-				a_error = fmt::format("lightning takes a seed, not '{}'", a_arg);
-				return false;
-			}
+			if (a_arg.empty() || error != std::errc{} || end != a_arg.data() + a_arg.size())
+				return Refuse(a_error, "lightning takes a seed, not '{}'", a_arg);
 			globals::features::physicalSky.lightning.RequestTrigger(seed);
 			return true;
 		});

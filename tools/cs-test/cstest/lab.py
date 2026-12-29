@@ -23,6 +23,7 @@ import os
 import shutil
 import struct
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -62,6 +63,11 @@ class Entry:
     mtime: int  # ns
     mode: str  # "link" or "copy"
 
+    @classmethod
+    def of(cls, rel, path, mode):
+        stat = os.stat(path)
+        return cls(rel, str(path), stat.st_size, stat.st_mtime_ns, mode)
+
 
 class Slot:
     def __init__(self, lab, number, kind=SKYRIM):
@@ -81,19 +87,14 @@ class Slot:
 
     @property
     def cache(self):
-        """The cache folder of the build the slot holds a cache for (cache_folder): a run's put-back needs it after the stage changed."""
+        """The cache folder of the build the slot holds a cache for: a run's put-back needs it after the stage changed."""
         return self.data / self.state().get("cache_folder", OLD_CACHE_FOLDER)
 
     def state(self):
-        try:
-            return json.loads(self.state_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
+        return locks.read_json(self.state_path, {})
 
     def set_state(self, **values):
-        state = self.state()
-        state.update(values)
-        locks.write_json(self.state_path, state)
+        locks.write_json(self.state_path, {**self.state(), **values})
 
 
 def same_volume(a, b):
@@ -113,15 +114,13 @@ def excluded(rel_lower):
     return any(fnmatch.fnmatch(name, p) for p in EXCLUDE_NAMES)
 
 
-def scan(root, skip_top=(), exact=False):
+def scan(root, skip_top=(), exact=False, top_only=False):
     """Every file under root: lower-case relative path -> (relative path, full path, size, mtime in ns). Missing root: empty.
 
-    By default the size and time come from the folder listing, which is fast. Windows updates a file's listing entry only when
-    its last handle closes, so a file still open in another process lists its old size and time. exact reads them from each
-    file instead, which is right however the file was last written."""
+    By default the size and time come from the folder listing, which is fast. Windows updates a listing entry only when the file's
+    last handle closes, so a file another process has open lists old ones. exact reads them from each file instead."""
     out = {}
-    root = Path(root)
-    if not root.exists():
+    if not Path(root).exists():
         return out
     stack = [("", str(root))]
     while stack:
@@ -130,9 +129,8 @@ def scan(root, skip_top=(), exact=False):
             for entry in entries:
                 rel = f"{prefix}{entry.name}"
                 if entry.is_dir(follow_symlinks=False):
-                    if not prefix and entry.name.lower() in skip_top:
-                        continue
-                    stack.append((rel + "/", entry.path))
+                    if not top_only and (prefix or entry.name.lower() not in skip_top):
+                        stack.append((rel + "/", entry.path))
                 else:
                     stat = os.stat(entry.path, follow_symlinks=False) if exact else entry.stat(follow_symlinks=False)
                     out[rel.lower()] = (rel, entry.path, stat.st_size, stat.st_mtime_ns)
@@ -188,10 +186,9 @@ def mirror(src_root, dst_root, exclude=excluded, log=print, exact=False, on_chan
     """Makes dst_root hold copies of src_root's files (only changed ones are copied). Returns (copied, deleted). on_change is
     called once before the first change, if there is one.
 
-    A file counts as unchanged when its size and time match. exact reads them from each file (see scan), as the shader cache
-    needs: a pack a game appended to can keep its old listing entry, and comparing listings then left the appended pack
-    behind while the index that points into it was copied. exact also keeps dst_root readable if the copy is stopped halfway:
-    each file appears whole, the store's indexes come after the packs they point into, and old files go last."""
+    A file counts as unchanged when its size and time match. The shader cache needs exact: the listing of a pack a game appended to
+    can be old (see scan), and the pack would stay behind the index that points into it. exact also keeps dst_root readable if the
+    copy is stopped halfway: each file appears whole, the indexes come after their packs, and old files go last."""
     wanted = {k: v for k, v in scan(src_root, exact=exact).items() if not exclude(k)}
     have = scan(dst_root, exact=exact)
     old = [path for key, (_, path, _, _) in have.items() if key not in wanted]
@@ -247,17 +244,20 @@ class Lab:
         mods = [line[1:] for line in lines if line.startswith("+") and not mo2.CS_MOD.match(line)]
         return list(reversed(mods))
 
+    def mo2_folder(self, name):
+        return self.paths.overwrite if name == OVERWRITE else self.paths.mods / name
+
     def mod_source(self, name):
         """Where a mod's files are linked from: MO2's own folder on the lab's volume, else the lab's copy."""
-        folder = self.paths.overwrite if name == OVERWRITE else self.paths.mods / name
+        folder = self.mo2_folder(name)
         return folder if same_volume(folder, self.root) else self.mirrors / name
 
     def refresh_mirrors(self, mods, log=print):
         """Brings the lab's copies of the mods on another volume (and overwrite) up to date with MO2."""
         started = time.monotonic()
         total_copied = total_deleted = 0
-        for name in list(mods) + [OVERWRITE]:
-            folder = self.paths.overwrite if name == OVERWRITE else self.paths.mods / name
+        for name in [*mods, OVERWRITE]:
+            folder = self.mo2_folder(name)
             if not folder.exists():
                 raise LabError(f"the mod list names {name}, but {folder} does not exist")
             if same_volume(folder, self.root):
@@ -275,8 +275,7 @@ class Lab:
 
         plugins_only (build.cs_off) takes only the staged build's plugin files (TerrainHelper.esp), not its DLLs or shaders."""
         game_data = Path(self.paths.game) / "Data"
-        layers = [(game_data, "game")]
-        layers += [(self.mod_source(m), "mod") for m in mods]
+        layers = [(game_data, "game"), *((self.mod_source(m), "mod") for m in mods)]
         if stage_mod and not plugins_only:
             layers.append((self.paths.mods / stage_mod, "stage"))
         layers.append((self.mod_source(OVERWRITE), "overwrite"))
@@ -288,19 +287,15 @@ class Lab:
                     continue
                 mode = "copy" if copied(key, kind) or not linkable else "link"
                 entries[key] = Entry(rel, path, size, mtime, mode)
-        # A run without Community Shaders still loads the AIO's TerrainHelper.esp: the profile's plugins.txt enables it and the
-        # lab saves depend on it, so without it the save never loads. Its plugin is data only; no CS code comes with it.
+        # The lab saves depend on the AIO's TerrainHelper.esp, so a run without Community Shaders needs it too. It is data only.
         if stage_mod and plugins_only:
             for plugin in plugins_of(self.paths.mods / stage_mod):
-                path = self.paths.mods / stage_mod / plugin
-                stat = path.stat()
-                entries[plugin.lower()] = Entry(plugin, str(path), stat.st_size, stat.st_mtime_ns, "copy")
+                entries[plugin.lower()] = Entry.of(plugin, self.paths.mods / stage_mod / plugin, "copy")
         helper = Path(self.paths.helper)
         if not helper.exists():
             raise LabError(f"no lab helper at {helper}: build it with tools/cs-test/lab/plugin/build.cmd")
-        stat = helper.stat()
         rel = f"SKSE/Plugins/{HELPER_NAME}"
-        entries[rel.lower()] = Entry(rel, str(helper), stat.st_size, stat.st_mtime_ns, "copy")
+        entries[rel.lower()] = Entry.of(rel, helper, "copy")
         return entries
 
     def root_entries(self):
@@ -314,36 +309,24 @@ class Lab:
             entries[entry.name.lower()] = Entry(entry.name, entry.path, stat.st_size, stat.st_mtime_ns, mode)
         if not (Path(self.paths.game) / LOADER).exists():
             raise LabError(f"no {LOADER} in {self.paths.game}")
-        if not self.paths.kind.app_id:
+        app_id = self.paths.kind.app_id
+        if not app_id:
             return entries
         # Steam starts the installed game instead of this one without it.
         appid = self.root / "steam_appid.txt"
-        app_id = self.paths.kind.app_id
         if not appid.exists() or appid.read_text(encoding="ascii") != app_id:
             appid.parent.mkdir(parents=True, exist_ok=True)
             appid.write_text(app_id, encoding="ascii")
-        stat = appid.stat()
-        entries["steam_appid.txt"] = Entry("steam_appid.txt", str(appid), stat.st_size, stat.st_mtime_ns, "copy")
+        entries["steam_appid.txt"] = Entry.of("steam_appid.txt", appid, "copy")
         return entries
 
 
 def sync(target, entries, manifest_path, skip_top=(), top_only=False, log=print):
     """Makes target hold exactly entries: unchanged files stay, changed ones are replaced, extra ones deleted.
     Returns (placed, deleted)."""
-    try:
-        manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        manifest = {}
+    manifest = locks.read_json(manifest_path, {})
     target = Path(target)
-    if top_only:
-        have = {}
-        if target.exists():
-            for entry in os.scandir(target):
-                if entry.is_file():
-                    stat = entry.stat()
-                    have[entry.name.lower()] = (entry.name, entry.path, stat.st_size, stat.st_mtime_ns)
-    else:
-        have = scan(target, skip_top)
+    have = scan(target, skip_top, top_only=top_only)
     deleted = placed = 0
     for key, (_, path, _, _) in have.items():
         if key not in entries:
@@ -463,13 +446,17 @@ def order_plugins(plugins, available):
     return order
 
 
+def profile_plugins(paths):
+    """The lines of the profile's plugins.txt."""
+    return (paths.profile_dir / "plugins.txt").read_text(encoding="utf-8-sig").splitlines()
+
+
 def enabled_plugins(paths, plugins_off=()):
     """Lower-case names of the profile's enabled plugins and the game's own Data plugins, without plugins_off.
 
     The game's own (Skyrim.esm, the DLC, Creation Club) load without a plugins.txt line."""
     off = {p.lower() for p in plugins_off}
-    lines = (paths.profile_dir / "plugins.txt").read_text(encoding="utf-8-sig").splitlines()
-    names = {line[1:].strip().lower() for line in lines if line.startswith("*")}
+    names = {line[1:].strip().lower() for line in profile_plugins(paths) if line.startswith("*")}
     data = Path(paths.game) / "Data"
     if data.exists():
         names |= {p.name.lower() for p in data.iterdir() if p.is_file() and p.suffix.lower() in (".esm", ".esl")}
@@ -540,8 +527,8 @@ def empty_folder(folder, wait_s=30):
 
 
 def write_home(paths, slot, contract, prefs, plugins_off, set_ini_values, log=print, plugins_on=(), autoload_save="", game_ini=None):
-    """The slot's Documents and local AppData for one run: INIs (kept running unfocused), the one save it loads, plugins.txt and
-    the test file. The SKSE folder starts empty, so the run's logs are its own.
+    """The slot's Documents and local AppData for one run: INIs, the one save it loads, plugins.txt and the test file. The SKSE
+    folder starts empty, so the run's logs are its own.
 
     plugins.txt is the profile's without plugins_off, then plugins_on (already in load order) enabled after the profile's own."""
     for folder in (slot.skse, slot.saves):
@@ -554,40 +541,32 @@ def write_home(paths, slot, contract, prefs, plugins_off, set_ini_values, log=pr
         dst.unlink(missing_ok=True)
         if src.exists():
             shutil.copy2(src, dst)
-    skyrim = slot.documents / f"{prefix}.ini"
-    if not skyrim.exists():
-        raise LabError(f"no {prefix}.ini in {source}")
+
+    def set_ini(name, values, added, what, shown):
+        """The slot's copy of an INI gets values, and the config's own (added) over them."""
+        path = slot.documents / name
+        if not path.exists():
+            raise LabError(f"no {name} in {source}")
+        for section, keys in added.items():
+            values.setdefault(section, {}).update(keys)
+        path.write_text(set_ini_values(path.read_text(encoding="latin-1"), values), encoding="latin-1", newline="\r\n")
+        if added:
+            log(f"{what} INI: {', '.join(f'{s}.{k}' for s, keys in added.items() for k in keys)} written into the slot's {shown}")
+
     # Several games run at once and none has the focus.
-    values = {"General": {"bAlwaysActive": True}}
-    for section, keys in (game_ini or {}).items():
-        values.setdefault(section, {}).update(keys)
-    skyrim.write_text(set_ini_values(skyrim.read_text(encoding="latin-1"), values), encoding="latin-1", newline="\r\n")
-    if game_ini:
-        log(f"Game INI: {', '.join(f'{s}.{k}' for s, keys in game_ini.items() for k in keys)} written into the slot's {prefix}.ini")
-    target = slot.documents / f"{prefix}Prefs.ini"
-    if not target.exists():
-        raise LabError(f"no {prefix}Prefs.ini in {source}")
-    # The game loads plugins.txt's plugins only with bEnableFileSelection=1 in SkyrimPrefs.ini's [Launcher]. MO2 does not need
-    # it, so the user's file may lack it.
-    values = {"Launcher": {"bEnableFileSelection": True}}
-    for section, keys in prefs.items():
-        values.setdefault(section, {}).update(keys)
-    target.write_text(set_ini_values(target.read_text(encoding="latin-1"), values), encoding="latin-1", newline="\r\n")
-    if prefs:
-        log(f"Prefs INI: {', '.join(f'{s}.{k}' for s, keys in prefs.items() for k in keys)} written into the slot's SkyrimPrefs.ini")
+    set_ini(f"{prefix}.ini", {"General": {"bAlwaysActive": True}}, game_ini or {}, "Game", f"{prefix}.ini")
+    # The game loads plugins.txt's plugins only with bEnableFileSelection=1. MO2 does not need it, so the user's file may lack it.
+    set_ini(f"{prefix}Prefs.ini", {"Launcher": {"bEnableFileSelection": True}}, prefs, "Prefs", "SkyrimPrefs.ini")
     save = None
     if contract["game"]["save"]:  # empty: game.save = "none"
         save = pick_save(paths, contract["game"]["save"], autoload_save, log=log)
         shutil.copy2(save, slot.saves / save.name)
-        if save.with_suffix(".skse").exists():
-            shutil.copy2(save.with_suffix(".skse"), slot.saves / save.with_suffix(".skse").name)
+        cosave = save.with_suffix(".skse")
+        if cosave.exists():
+            shutil.copy2(cosave, slot.saves / cosave.name)
     slot.local.mkdir(parents=True, exist_ok=True)
-    off = {p.lower() for p in plugins_off}
-    lines = (paths.profile_dir / "plugins.txt").read_text(encoding="utf-8-sig").splitlines()
-    kept = [line for line in lines if line.lstrip("*").strip().lower() not in off]
-    if plugins_on:
-        added = {p.lower() for p in plugins_on}
-        kept = [line for line in kept if line.lstrip("*").strip().lower() not in added] + [f"*{p}" for p in plugins_on]
+    moved = {p.lower() for p in (*plugins_off, *plugins_on)}
+    kept = [line for line in profile_plugins(paths) if line.lstrip("*").strip().lower() not in moved] + [f"*{p}" for p in plugins_on]
     # Bytes, not text: text mode would turn each \r\n into \r\r\n, and the game would find no plugin by those names.
     (slot.local / "plugins.txt").write_bytes(("\r\n".join(kept) + "\r\n").encode("utf-8"))
     order = paths.profile_dir / "loadorder.txt"
@@ -599,30 +578,23 @@ def write_home(paths, slot, contract, prefs, plugins_off, set_ini_values, log=pr
     return save.stem if save else "(none)"
 
 
-# The shader cache. The store keeps one writer per folder (a named mutex from the folder's path), and every game rewrites its
-# pipeline cache whole, so two games never share a folder. Each slot has its own copy. Each stage has its own shared cache:
-# stages built from different sources compile different shaders, and one shared cache made their runs replace each other's
-# work. A stage's shared cache is the newest a run on that stage finished with: a run starts from it and puts its copy back when
-# no other run on the stage did so meanwhile. A new stage's cache starts as a copy of the stage cache a run put back last (stages
-# are mostly built from the newest sources, so it holds the newest shaders), else the first shared cache (ShaderCache), else
-# MO2's; only the new stage's own changes compile.
+# The shader cache. Every game rewrites its pipeline cache whole and the store takes one writer per folder, so each slot has its own
+# copy. Each stage has its own shared cache, since builds of different sources compile different shaders. A run starts from the
+# stage's shared cache and puts its copy back, however it ended, unless another run on the stage did so meanwhile.
 #
-# A run's copy is put back however the run ended, once its game is gone. A game stopped at any moment leaves a cache the next one
-# can read: the store appends shaders to packs, where each record has a hash and a start drops a torn last one; it saves its
-# index over the older of two copies, each with a hash; and the other caches are written to a .tmp file and renamed.
+# A game stopped at any moment leaves a cache the next one can read: the store drops a torn last record of a pack, keeps two
+# copies of its index, each with a hash, and writes the other caches to a .tmp file it renames.
 #
 # <stage>.json holds the generation and the run that put it there. slot.json's cache_pending names the run whose copy is still to
-# be put back. A run leaves it when its cs-test was killed too, and the slot's next run then puts that copy back first.
+# be put back. When its cs-test was killed too, the slot's next run puts that copy back first.
 #
-# Direct3D 12 runs have a cache of their own (<stage>@d3d12): a short Vulkan run would otherwise always put its cache back while a long
-# Direct3D 12 run on the same stage compiles, and that run's shaders would be thrown away each time.
-#
-# Both functions return what they decided and why, for the run folder's cache.json.
+# Direct3D 12 runs have a cache of their own (<stage>@d3d12). Else short Vulkan runs would put theirs back while a long Direct3D 12
+# run compiles, and that run's shaders would be thrown away each time.
 
-CACHE_RECORD = "cache.json"
-
-
+CACHE_RECORD = "cache.json"  # in the run folder: what prepare_cache and merge_cache decided, and why
 D3D12_CACHE = "@d3d12"  # after the stage in the name of its Direct3D 12 cache
+CACHE_FOLDER = "ShaderCacheORG"
+OLD_CACHE_FOLDER = "ShaderCache"  # builds without the render graph, and ours from before it had its own folder
 
 
 def cache_name(stage, d3d12):
@@ -633,10 +605,6 @@ def cache_name(stage, d3d12):
 def cache_owner(name):
     """The stage a shared cache belongs to."""
     return name.removesuffix(D3D12_CACHE)
-
-
-CACHE_FOLDER = "ShaderCacheORG"
-OLD_CACHE_FOLDER = "ShaderCache"  # builds without the render graph, and ours from before it had its own folder
 
 
 def cache_folder(lab, stage):
@@ -652,11 +620,8 @@ def foreign_build(lab, stage):
 
 
 def cache_state(lab, stage):
-    try:
-        state = json.loads(lab.stage_cache(stage)[1].read_text(encoding="utf-8"))
-        return state if isinstance(state.get("generation"), int) else {}
-    except (OSError, ValueError, AttributeError):
-        return {}
+    state = locks.read_json(lab.stage_cache(stage)[1])
+    return state if isinstance(state, dict) and isinstance(state.get("generation"), int) else {}
 
 
 def cache_generation(lab, stage):
@@ -669,20 +634,16 @@ def newest_stage_cache(lab, exclude):
     ours = not foreign_build(lab, cache_owner(exclude))
     states = [state for state in lab.caches.glob("*.json")
               if state.stem != exclude and (lab.caches / state.stem).is_dir() and (lab.caches / state.stem / "v3").is_dir() == ours]
-    same = [state for state in states if state.stem.endswith(D3D12_CACHE) == exclude.endswith(D3D12_CACHE)]
-    states = same or states
     if not states:
         return None
-    return lab.caches / max(states, key=lambda state: state.stat().st_mtime).stem
+    same = [state for state in states if state.stem.endswith(D3D12_CACHE) == exclude.endswith(D3D12_CACHE)]
+    return lab.caches / max(same or states, key=lambda state: state.stat().st_mtime).stem
 
 
 def cache_seed(lab, stage):
     """The folder a new stage's cache is copied from, and why that one."""
     # The build it was staged over has the closest shaders. The newest cache can be another worktree's.
-    try:
-        manifest = json.loads((lab.paths.stages / f"{cache_owner(stage)}.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        manifest = {}
+    manifest = locks.read_json(lab.paths.stages / f"{cache_owner(stage)}.json", {})
     base = Path(manifest.get("base_aio", "")).name
     if base.startswith("CS AB "):
         name = base.removeprefix("CS AB ") + (D3D12_CACHE if stage.endswith(D3D12_CACHE) else "")
@@ -702,11 +663,7 @@ def cache_seed(lab, stage):
 def write_cache_record(run_dir, **parts):
     """Adds parts to a run folder's record of its cache decisions."""
     path = Path(run_dir) / CACHE_RECORD
-    try:
-        record = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        record = {}
-    record.update(parts)
+    record = {**locks.read_json(path, {}), **parts}
     locks.write_json(path, record)
     return record
 
@@ -714,10 +671,10 @@ def write_cache_record(run_dir, **parts):
 def recover_cache(lab, slot, log=print):
     """Puts back the cache of the slot's last run when that run's cs-test was killed before it could. Returns the decision, or
     None when nothing was left."""
-    pending = slot.state().get("cache_pending")
+    held = slot.state()
+    pending = held.get("cache_pending")
     if not pending:
         return None
-    held = slot.state()
     if (pending.get("stage"), pending.get("generation")) != (held.get("cache_stage"), held.get("cache")):
         # An older cs-test, which knows no pending caches, has used the slot since.
         slot.set_state(cache=-1, cache_pending=None)
@@ -753,18 +710,17 @@ def prepare_cache(lab, slot, stage, cold, log=print, run=None, keep=True, d3d12=
         log(f"Slot {slot.number}: empty shader cache for this run (build.shader_cache = cold)")
         return {**record, "action": "empty", "reason": "build.shader_cache = cold"}
     shared, state = lab.stage_cache(stage)
-    lock = lab.lock("cache", f"slot {slot.number} cache")
-    lock.acquire(600, log=log)
-    try:
+    with lab.lock("cache", f"slot {slot.number} cache").holding(600, log=log):
         if cache_generation(lab, stage) == 0:
             seed, reason = cache_seed(lab, stage)
             log(f"Making stage {stage}'s shared shader cache from {seed or 'nothing'}: {reason}")
             started = time.monotonic()
             shared.mkdir(parents=True, exist_ok=True)
+            source = {"from": str(seed or ""), "reason": reason}
             copied_n, deleted = mirror(seed, shared, exclude=lambda _: False, exact=True) if seed else (0, 0)
             seconds = round(time.monotonic() - started, 1)
-            record["seed"] = {"from": str(seed or ""), "reason": reason, "copied": copied_n, "deleted": deleted, "seconds": seconds}
-            locks.write_json(state, {"generation": 1, "run": run, "seed": {"from": str(seed or ""), "reason": reason}})
+            record["seed"] = {**source, "copied": copied_n, "deleted": deleted, "seconds": seconds}
+            locks.write_json(state, {"generation": 1, "run": run, "seed": source})
             log(f"  {seconds} s")
         current = cache_state(lab, stage)
         generation, put_back_by = current["generation"], current.get("run")
@@ -792,8 +748,6 @@ def prepare_cache(lab, slot, stage, cold, log=print, run=None, keep=True, d3d12=
                 f"{deleted} deleted, in {seconds} s")
         slot.set_state(cache=generation, cache_stage=stage, cache_run=put_back_by,
                        cache_pending={"run": run, "keep": keep, "stage": stage, "generation": generation})
-    finally:
-        lock.release()
     return record
 
 
@@ -833,9 +787,7 @@ def merge_cache(lab, slot, clean, log=print, why=None):
         log(f"Shader cache: slot {slot.number}'s not kept: {why or 'the run asked for that'}")
         return not_kept(why or "the run asked for that", **before)
     shared, state = lab.stage_cache(stage)
-    lock = lab.lock("cache", f"slot {slot.number} cache")
-    lock.acquire(600, log=log)
-    try:
+    with lab.lock("cache", f"slot {slot.number} cache").holding(600, log=log):
         current = cache_state(lab, stage)
         generation = current.get("generation", 0)
         # A put-back that was stopped halfway has this run's name in the generation file already: it goes on from there.
@@ -862,8 +814,6 @@ def merge_cache(lab, slot, clean, log=print, why=None):
         slot.set_state(cache=generation, cache_run=cache_state(lab, stage).get("run"), cache_pending=None)
         return {"kept": True, "reason": reason, **before, "generation_after": generation, "copied": copied_n, "deleted": deleted,
                 "seconds": seconds}
-    finally:
-        lock.release()
 
 
 # Slots.
@@ -883,21 +833,18 @@ def slot_count(paths, override=None):
 class Claim:
     """The slots a run holds. An exclusive run holds all of them, so no other game runs beside it."""
 
-    def __init__(self, lab, numbers, held, exclusive_lock=None):
+    def __init__(self, lab, numbers, held):
         self.lab = lab
         self.numbers = numbers
         self.held = held
-        self.exclusive_lock = exclusive_lock
 
     @property
     def slot(self):
         return self.lab.slot(self.numbers[0])
 
     def release(self):
-        for lock in self.held:
+        for lock in reversed(self.held):
             lock.release()
-        if self.exclusive_lock:
-            self.exclusive_lock.release()
 
 
 def existing_slots(lab):
@@ -910,41 +857,42 @@ def existing_slots(lab):
 ONE_AT_A_TIME = ("frame-gen",)
 
 
+@contextmanager
+def released_on_failure():
+    """A list for the locks the block takes. They are released, the last first, when the block fails."""
+    held = []
+    try:
+        yield held
+    except BaseException:
+        for lock in reversed(held):
+            lock.release()
+        raise
+
+
 def take_slots(lab, count, exclusive, wait_s, command, log=print, poll_s=2, alive=procs.alive, kinds=()):
     """A free slot (or, exclusive, every slot). Waits up to wait_s; raises LockError when it runs out. A run of a kind in
     ONE_AT_A_TIME first waits for any other of that kind to end."""
     if kinds and not exclusive:
         deadline = time.monotonic() + wait_s
-        held = []
-        try:
+        with released_on_failure() as held:
             # Always in this order, so two runs of both kinds can't each hold what the other waits for.
             for kind in (k for k in ONE_AT_A_TIME if k in kinds):
-                lock = lab.lock(kind, command)
-                lock.acquire(max(0, deadline - time.monotonic()), alive=alive, log=log, poll_s=poll_s)
-                held.append(lock)
+                held.append(lab.lock(kind, command))
+                held[-1].acquire(max(0, deadline - time.monotonic()), alive=alive, log=log, poll_s=poll_s)
             claim = take_slots(lab, count, False, max(0, deadline - time.monotonic()), command, log, poll_s, alive)
-        except BaseException:
-            for lock in held:
-                lock.release()
-            raise
         claim.held.extend(held)
         return claim
     deadline = time.monotonic() + wait_s
     exclusive_lock = lab.lock("exclusive", command)
     if exclusive:
-        exclusive_lock.acquire(wait_s, alive=alive, log=log, poll_s=poll_s)
-        held = []
-        try:
-            for number in range(max(count, existing_slots(lab))):
-                lock = lab.lock(f"slot-{number}", command)
-                lock.acquire(max(0, deadline - time.monotonic()), alive=alive, log=log, poll_s=poll_s)
-                held.append(lock)
-        except BaseException:
-            for lock in held:
-                lock.release()
-            exclusive_lock.release()
-            raise
-        return Claim(lab, list(range(len(held))), held, exclusive_lock)
+        with released_on_failure() as held:
+            held.append(exclusive_lock)
+            exclusive_lock.acquire(wait_s, alive=alive, log=log, poll_s=poll_s)
+            numbers = range(max(count, existing_slots(lab)))
+            for number in numbers:
+                held.append(lab.lock(f"slot-{number}", command))
+                held[-1].acquire(max(0, deadline - time.monotonic()), alive=alive, log=log, poll_s=poll_s)
+        return Claim(lab, list(numbers), held)
     announced = False
     while True:
         owner = exclusive_lock.owner()
@@ -996,20 +944,18 @@ def kill_orphans(slot, log=print, alive=procs.alive, pids_of=procs.pids_of, stop
                        f"{owner.get('command', '')}")
     state = slot.state().get("owner") or {}
     marker = helper_marker(slot) or {}
-    ours = [pid for pid in games if marker.get("pid") == pid]
-    if not ours and not state:
+    if marker.get("pid") not in games and not state:
         raise LabError(f"slot {slot.number} has a game ({', '.join(map(str, games))}) that no lab run is recorded to have started; "
                        f"stop it by hand if it is a leftover")
-    orphans = games
     log(f"Slot {slot.number}: stopping a game left by a killed run ({state.get('run') or 'run unknown'}, cs-test PID "
-        f"{state.get('pid') or '?'} gone): {', '.join(map(str, orphans))}")
-    if not stop(orphans, log=log):
-        raise LabError(f"slot {slot.number}'s old game {orphans} does not stop")
+        f"{state.get('pid') or '?'} gone): {', '.join(map(str, games))}")
+    if not stop(games, log=log):
+        raise LabError(f"slot {slot.number}'s old game {games} does not stop")
     # A killed game reads as exited before Windows has released its process and files: wait until it is gone from the list.
     deadline = time.monotonic() + 60
     while pids_of(slot.exe):
         if time.monotonic() >= deadline:
-            raise LabError(f"slot {slot.number}'s old game {orphans} still listed 60 s after it stopped")
+            raise LabError(f"slot {slot.number}'s old game {games} still listed 60 s after it stopped")
         time.sleep(1)
     clear_owner(slot)
 
@@ -1021,21 +967,15 @@ def launch(slot, log=print, affinity=0, env_extra=None):
     plugin loads (the Vulkan loader's, a driver's) is only seen there. Returns the loader's process."""
     import subprocess
 
-    env = dict(os.environ)
-    env.update({k: str(v) for k, v in (env_extra or {}).items()})
-    env["CS_TEST_LAB_HOME"] = str(slot.home)
+    env = {**os.environ, **{k: str(v) for k, v in (env_extra or {}).items()}, "CS_TEST_LAB_HOME": str(slot.home)}
     if slot.kind.app_id:
-        env["SteamAppId"] = slot.kind.app_id
-        env["SteamGameId"] = slot.kind.app_id
+        env["SteamAppId"] = env["SteamGameId"] = slot.kind.app_id
     return procs.start_on_cpus([str(slot.game / LOADER)], affinity, cwd=str(slot.game), env=env, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL)
 
 
 def helper_marker(slot):
-    try:
-        return json.loads((slot.home / HELPER_MARKER).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    return locks.read_json(slot.home / HELPER_MARKER)
 
 
 def helper_error(slot):
@@ -1061,9 +1001,8 @@ class LaunchGate:
         if not self.lock.held:
             return
         marker = helper_marker(self.slot)
-        if marker and marker.get("phase") in ("plugins-loaded", "data-loaded") and (not games or marker.get("pid") in games):
-            self.release()
-        elif game_seen and not games:
+        loaded = marker and marker.get("phase") in ("plugins-loaded", "data-loaded") and (not games or marker.get("pid") in games)
+        if loaded or (game_seen and not games):
             self.release()
 
     def release(self):
@@ -1081,15 +1020,12 @@ def write_active(paths, run_id, label, slot, numbers):
 
 def active_runs(paths, alive=procs.alive):
     out = []
-    folder = paths.locks / "active"
-    if folder.exists():
-        for path in sorted(folder.glob("*.json")):
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if alive(data.get("pid")):
-                out.append(data)
-            else:
-                path.unlink(missing_ok=True)
+    for path in sorted((paths.locks / "active").glob("*.json")):
+        data = locks.read_json(path)
+        if data is None:
+            continue
+        if alive(data.get("pid")):
+            out.append(data)
+        else:
+            path.unlink(missing_ok=True)
     return out

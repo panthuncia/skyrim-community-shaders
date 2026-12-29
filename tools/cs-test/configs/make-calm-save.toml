@@ -1,9 +1,6 @@
-# Makes CSLabCalm, the save base.toml's autoload loads: Save95 (the guard fight outside Honningbrew Meadery) with the fight
-# ended. The Whiterun bounty is paid without jail, the guards' alarm stopped and the dead chicken they fight over removed, and AI
-# runs for 45 s so the guards walk back to their patrols. Then the player goes back to the pinned scenes' place and heading, with
-# full health, and the game saves. "combat" logs who is in combat or hostile before and after, so the log shows the save is calm.
-# The save lands in the slot's Saves folder, which the slot's next run empties: copy CSLabCalm.ess and CSLabCalm.skse from there
-# into the instance's Saves folder, where cs-test looks for saves. Compose it with a mode: native-vulkan+make-calm-save.
+# Makes CSLabCalm, the save base.toml's autoload loads: Save95 (the guard fight outside Honningbrew Meadery) with the fight ended and the
+# player at the pinned scenes' place. "combat" logs who still fights before and after. The save lands in the slot's Saves folder, which the
+# next run empties: copy CSLabCalm.ess and .skse into the instance's Saves folder. Compose it: native-vulkan+make-calm-save.
 extends = ["base"]
 steps = """
 world-ready  console tgm

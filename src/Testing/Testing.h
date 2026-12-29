@@ -51,11 +51,8 @@ namespace Testing
 
 	/**
 	 * @brief Game thread, once per game update, when its snapshot is published (Main::Update's call of Main::DrawFrame): the step
-	 * clock moves one game frame. The steps and the commands spread over frames run at the update's first Present, inside its
-	 * render half, as they always did. Their game work (a console command, a coc among them) is queued and runs on the main thread
-	 * after the update's frame jobs, where the engine is on one thread and a coc shows its loading screen.
-	 * Steps count game frames, so a cadence run takes its steps at the same game time as a normal one; with dropped renders a step
-	 * runs at the first rendered update at or after its frame.
+	 * clock moves one game frame. The steps run at the update's first Present, inside its render half; with dropped renders, at the first
+	 * rendered update at or after their frame. Their game work is queued to the main thread, after the update's frame jobs.
 	 */
 	void OnGameUpdate();
 
@@ -159,6 +156,14 @@ namespace Testing
 	 * when it could not run, which fails the step.
 	 */
 	using Command = std::function<bool(const std::string& a_arg, std::string& a_error)>;
+
+	/** @brief A command's refusal: a_error gets the formatted text. Returns false. */
+	template <class... Args>
+	bool Refuse(std::string& a_error, fmt::format_string<Args...> a_format, Args&&... a_args)
+	{
+		a_error = fmt::format(a_format, std::forward<Args>(a_args)...);
+		return false;
+	}
 
 	/** @brief Any time before the steps run: a command by name. A later registration of the same name replaces it. */
 	void RegisterCommand(std::string a_name, Command a_command);

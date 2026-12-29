@@ -3,11 +3,9 @@
 
     python tools/capture/renderdoc_contents.py <CS-Capture zip> <rdc file> [--work DIR]
 
-Make both in one run on D3D12. RenderDoc replays the capture and reads every texture that frame/contents
-copied in full, after the last draw or dispatch of the pass that wrote it and before the copy. The bytes must be the same, and the replay's own copy must be too. The reduced
-pictures of the same textures are checked against those bytes too: range, NaN and infinite counts, for the formats this tool can read.
-
-RenderDoc is its own judge of what a pass wrote: it replays the run up to the pass's last command, before the copies of that pass.
+Make both in one run on D3D12. RenderDoc replays the capture and reads every texture that frame/contents copied in full, after the
+last draw or dispatch of the pass that wrote it and before the copy. The bytes must be the same, and the replay's own copy must be too.
+The ranges and the NaN and infinite counts of the reduced pictures are checked against those bytes, for the formats this tool can read.
 
 It needs RenderDoc's qrenderdoc.exe, which has the Python module. It runs on a desktop of its own, so no window shows. Set RENDERDOC
 to its folder when it is not in Program Files. Exit code: 0 all the same, 1 a copy that is not what the pass
@@ -21,8 +19,6 @@ import pathlib
 import sys
 
 HOST_BUFFER, SCRATCH_BUFFER = "org.capture.contents.host", "org.capture.contents.scratch"
-
-# --- inside qrenderdoc -----------------------------------------------------------------------------------------------------------
 
 
 def replay(request):
@@ -97,9 +93,6 @@ def inside():
         result = {"error": f"{type(error).__name__}: {error}"}
     (work / "result.json").write_text(json.dumps(result), encoding="utf-8")
     os._exit(0)
-
-
-# --- outside ---------------------------------------------------------------------------------------------------------------------
 
 
 def run_hidden(command, environment):
@@ -193,13 +186,13 @@ def check_range(row, data):
         return None
     wrong = []
     values = np.stack(channels, 1)
-    if int(np.isnan(values).any(1).sum()) != row["nan"]:
-        wrong.append(f"{int(np.isnan(values).any(1).sum())} texels with NaN, the capture says {row['nan']}")
-    infinite = (np.isinf(values).any(1) & ~np.isnan(values).any(1)).sum()
-    if int(infinite) != row["inf"] and int(np.isinf(values).any(1).sum()) != row["inf"]:
-        wrong.append(f"{int(infinite)} infinite texels, the capture says {row['inf']}")
-    for channel in range(len(channels)):
-        finite = channels[channel][np.isfinite(channels[channel])]
+    nan, inf = np.isnan(values).any(1), np.isinf(values).any(1)
+    if nan.sum() != row["nan"]:
+        wrong.append(f"{nan.sum()} texels with NaN, the capture says {row['nan']}")
+    if row["inf"] not in ((inf & ~nan).sum(), inf.sum()):
+        wrong.append(f"{(inf & ~nan).sum()} infinite texels, the capture says {row['inf']}")
+    for channel, texels in enumerate(channels):
+        finite = texels[np.isfinite(texels)]
         if not finite.size or row["min"] is None:
             continue
         for what, value, said in (("min", finite.min(), row["min"][channel]), ("max", finite.max(), row["max"][channel])):
@@ -220,8 +213,7 @@ def different_bytes(ours, theirs):
 def tight(row, data):
     """A full copy's rows without the padding between them."""
     texel = row["bytesPerTexel"]
-    line, starts = row["width"] * texel, (y * row["rowPitch"] for y in range(row["rows"]))
-    return b"".join(data[at:at + line] for at in starts)
+    return b"".join(data[at:at + row["width"] * texel] for at in range(0, row["rows"] * row["rowPitch"], row["rowPitch"]))
 
 
 def main():

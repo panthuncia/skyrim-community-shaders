@@ -29,10 +29,7 @@ namespace Testing
 		std::atomic<bool> crashing{ false };
 		std::atomic<bool> dirty{ false };
 
-		/**
-		 * @brief Watches every log line: the last error line, and the expectations' no_log substrings. It has its own lock and never
-		 * takes the run's, so logging while the run's lock is held is safe.
-		 */
+		/** @brief Watches every log line. It has its own lock and never takes the run's, so logging under the run's lock is safe. */
 		class WatchSink final : public spdlog::sinks::base_sink<std::mutex>
 		{
 		public:
@@ -176,6 +173,17 @@ namespace Testing
 			}
 		}
 
+		/** @brief Takes a_lock. In the crash filter the crashing thread may hold it: tries for a moment, then goes on without it. */
+		void LockUnlessCrashing(std::unique_lock<std::mutex>& a_lock)
+		{
+			if (!crashing.load(std::memory_order_relaxed)) {
+				a_lock.lock();
+				return;
+			}
+			for (int attempt = 0; attempt < 20 && !a_lock.try_lock(); ++attempt)
+				Sleep(5);
+		}
+
 		void FlushLogs()
 		{
 			spdlog::apply_all([](const std::shared_ptr<spdlog::logger>& a_logger) { a_logger->flush(); });
@@ -247,25 +255,12 @@ namespace Testing
 		// writers never share the temporary file and an older document never replaces a newer one.
 		static std::mutex writeMutex;
 		std::unique_lock write(writeMutex, std::defer_lock);
-		if (crashing.load(std::memory_order_relaxed)) {
-			// The crashing thread may be the writer: try for a moment, then write without the lock.
-			for (int attempt = 0; attempt < 20 && !write.try_lock(); ++attempt)
-				Sleep(5);
-		} else {
-			write.lock();
-		}
+		LockUnlessCrashing(write);
 		auto& run = Run();
 		json document;
-		if (crashing.load(std::memory_order_relaxed)) {
-			// The crashing thread may hold the lock: try for a moment, then read without it.
+		{
 			std::unique_lock lock(run.mutex, std::defer_lock);
-			for (int attempt = 0; attempt < 20 && !lock.try_lock(); ++attempt)
-				Sleep(5);
-			if (!run.configured)
-				return;
-			document = BuildStatus(run);
-		} else {
-			std::scoped_lock lock(run.mutex);
+			LockUnlessCrashing(lock);
 			if (!run.configured)
 				return;
 			document = BuildStatus(run);

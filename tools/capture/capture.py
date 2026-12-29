@@ -76,44 +76,43 @@ def main(argv=None):
     command("memory", "who holds the system memory, and how it grew", memory)
     args = parser.parse_args(argv)
     try:
-        return args.run(args)
+        found, lines = args.run(args)
     except CaptureError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
+    print("\n".join(lines))
+    return 1 if found else 0
+
+
+# Each command gives (whether there are findings, the lines).
 
 
 def summary(args):
-    findings, lines = checks.summary(Capture.open(args.capture))
-    print("\n".join(lines))
-    return 1 if findings else 0
+    return checks.summary(Capture.open(args.capture))
 
 
 def passes(args):
-    print("\n".join(report.passes(Capture.open(args.capture).need_frame(), args.name, args.skipped)))
-    return 0
+    return False, report.passes(Capture.open(args.capture).need_frame(), args.name, args.skipped)
 
 
 def one_pass(args):
-    print("\n".join(report.one_pass(Capture.open(args.capture).need_frame(), args.name, args.barriers, args.most)))
-    return 0
+    return False, report.one_pass(Capture.open(args.capture).need_frame(), args.name, args.barriers, args.most)
 
 
 def resource(args):
-    print("\n".join(report.resource(Capture.open(args.capture).need_frame(), args.name)))
-    return 0
+    return False, report.resource(Capture.open(args.capture).need_frame(), args.name)
 
 
 def contents(args):
     capture = Capture.open(args.capture)
-    print("\n".join(report.contents(capture, args.name)))
+    lines = report.contents(capture, args.name)
     if args.pictures:
-        print(f"{len(report.pictures(capture, args.pictures, args.name))} pictures in {args.pictures}")
-    return 0
+        lines.append(f"{len(report.pictures(capture, args.pictures, args.name))} pictures in {args.pictures}")
+    return False, lines
 
 
 def traced(found):
-    print("\n".join(found.lines))
-    return 1 if any(origin.nan for origin in found.origins) else 0
+    return any(origin.nan for origin in found.origins), found.lines
 
 
 def trace(args):
@@ -130,11 +129,8 @@ def mesh(args):
         raise CaptureError("give x and y, or neither")
     capture = Capture.open(args.capture)
     if args.mesh:
-        lines = meshes.by_number(capture, args.mesh)
-    else:
-        lines = meshes.suspects(capture) if args.y is None else meshes.at_pixel(capture, args.x, args.y)
-    print("\n".join(lines))
-    return 0
+        return False, meshes.by_number(capture, args.mesh)
+    return False, meshes.suspects(capture) if args.y is None else meshes.at_pixel(capture, args.x, args.y)
 
 
 def diff(args):
@@ -144,20 +140,16 @@ def diff(args):
             known = [line.split("#", 1)[0].strip() for line in file]
     first = Capture.open(args.capture)
     second = Capture.open(args.other).need_frame() if args.other else first.need_frame(anchor=True)
-    different, lines = report.diff(first.need_frame(), second, args.state, [k for k in known if k])
-    print("\n".join(lines))
-    return 1 if different else 0
+    return report.diff(first.need_frame(), second, args.state, [k for k in known if k])
 
 
 def engine(args):
     first = Capture.open(args.capture)
-    print("\n".join(enginewaits.compare(first, Capture.open(args.other)) if args.other else enginewaits.summary(first)))
-    return 0
+    return False, enginewaits.compare(first, Capture.open(args.other)) if args.other else enginewaits.summary(first)
 
 
 def memory(args):
-    print("\n".join(system_memory.summary(Capture.open(args.capture))))
-    return 0
+    return False, system_memory.summary(Capture.open(args.capture))
 
 
 if __name__ == "__main__":

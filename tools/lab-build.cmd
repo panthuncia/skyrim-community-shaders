@@ -1,19 +1,15 @@
 @echo off
-rem Builds a worktree the way the shared test lab wants it: it waits while a timing run holds the lab, then builds at
-rem below-normal priority with a few jobs. Leads build only through this script.
+rem Builds a worktree while the test lab is shared: waits for a timing run, then builds at below-normal priority with a few jobs.
 rem
 rem   tools\lab-build.cmd [--configure] [--fresh] <worktree> [build dir] [-j N]
 rem
-rem The build dir defaults to build\Opt and N to 4 (three leads share 16 cores with the game). --configure first runs the Dev-Fast preset into the build dir
-rem (optimized, the libraries in extern\ too, no Aftermath, no Tracy; build\Dev-Fast stays unoptimized). It keeps what is built, so it is safe on a seeded build dir.
-rem --fresh configures from nothing and compiles everything again. From bash: cmd //c "tools\lab-build.cmd C:\path\to\worktree".
+rem The build dir defaults to build\Opt and N to 4. --configure runs the Dev-Fast preset into the build dir first, optimized unless
+rem it is build\Dev-Fast, and keeps what is built. --fresh compiles everything again.
 rem A build dir configured here sees its worktree as W:\ (build-root.py), so seed-build.py can copy it to another worktree.
-rem One build at a time in a build dir: a second one waits and says who it waits for. Killing this script does not stop its build,
-rem which keeps the build dir until it ends; stop the build's lab-build.py process to stop all of it. Before building, a damaged
-rem .ninja_deps is repaired. This script sets up the environment; lab-build.py does the rest and describes it.
-rem Run it from the main checkout (cs-org-dxvk\tools\lab-build.cmd) for any worktree: the hold is read by the cs-test beside
-rem this script, and the hold file is the lab's (<CS-AB root>\lab\hold.json), the same from every worktree.
-rem CS_TEST_MAIN names another checkout whose cs-test to use.
+rem From bash: cmd //c "tools\lab-build.cmd C:\path\to\worktree".
+rem Killing this script does not stop its build: stop the build's lab-build.py process. That file describes the steps.
+rem Run it from the main checkout for any worktree: the cs-test beside this script reads the lab's hold. CS_TEST_MAIN names
+rem another checkout whose cs-test to use.
 setlocal EnableExtensions
 rem The script's folder, before shift moves %0.
 set "SCRIPTDIR=%~dp0"

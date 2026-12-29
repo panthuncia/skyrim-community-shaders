@@ -126,53 +126,40 @@ namespace Testing
 		auto& run = Run();
 		std::vector<std::string> errors;
 
-		// env: the real environment wins.
 		std::size_t applied = 0;
-		if (const auto env = a_document.find("env"); env != a_document.end()) {
-			if (!env->is_object())
-				errors.push_back("'env' is not a table");
-			else
-				for (const auto& [name, value] : env->items()) {
-					switch (SwitchRegistry::Check(name)) {
-					case SwitchRegistry::Known::No:
-						run.unknown.push_back(name);
-						logger::error("[TEST] config: unknown switch {}; not applied", name);
-						continue;
-					case SwitchRegistry::Known::Unchecked:
-						uncheckedAtLoad.push_back(name);
-						break;
-					default:
-						break;
-					}
-					const auto text = SwitchText(value);
-					if (!Switches::SetUnlessInEnvironment(name, text)) {
-						logger::info("[TEST] config: {} is already set by the environment; the config's '{}' is ignored", name, text);
-						continue;
-					}
-					logger::info("[TEST] config: {}={}", name, text);
-					++applied;
+		// a_set gives false for a name the environment has set already. a_in and a_note say in the log where the switch was written.
+		const auto applyTable = [&](const char* a_key, const char* a_in, const char* a_note, const auto& a_set) {
+			const auto table = a_document.find(a_key);
+			if (table == a_document.end())
+				return;
+			if (!table->is_object()) {
+				errors.push_back(fmt::format("'{}' is not a table", a_key));
+				return;
+			}
+			for (const auto& [name, value] : table->items()) {
+				const auto known = SwitchRegistry::Check(name);
+				if (known == SwitchRegistry::Known::No) {
+					run.unknown.push_back(name);
+					logger::error("[TEST] config: unknown switch {}{}; not applied", name, a_in);
+					continue;
 				}
-		}
-
-		// dclf_ini: served as though CommunityShaders-DCLF.ini set it.
-		if (const auto ini = a_document.find("dclf_ini"); ini != a_document.end()) {
-			if (!ini->is_object())
-				errors.push_back("'dclf_ini' is not a table");
-			else
-				for (const auto& [name, value] : ini->items()) {
-					const auto known = SwitchRegistry::Check(name);
-					if (known == SwitchRegistry::Known::No) {
-						run.unknown.push_back(name);
-						logger::error("[TEST] config: unknown switch {} in dclf_ini; not applied", name);
-						continue;
-					}
-					if (known == SwitchRegistry::Known::Unchecked)
-						uncheckedAtLoad.push_back(name);
-					::Switches::SetFileValue(name, SwitchText(value));
-					logger::info("[TEST] config: {}={} (dclf_ini)", name, SwitchText(value));
-					++applied;
+				if (known == SwitchRegistry::Known::Unchecked)
+					uncheckedAtLoad.push_back(name);
+				const auto text = SwitchText(value);
+				if (!a_set(name, text)) {
+					logger::info("[TEST] config: {} is already set by the environment; the config's '{}' is ignored", name, text);
+					continue;
 				}
-		}
+				logger::info("[TEST] config: {}={}{}", name, text, a_note);
+				++applied;
+			}
+		};
+		applyTable("env", "", "", [](const std::string& a_name, const std::string& a_text) { return Switches::SetUnlessInEnvironment(a_name, a_text); });
+		// Served as though CommunityShaders-DCLF.ini set it.
+		applyTable("dclf_ini", " in dclf_ini", " (dclf_ini)", [](const std::string& a_name, const std::string& a_text) {
+			Switches::SetFileValue(a_name, a_text);
+			return true;
+		});
 
 		// The features turned off and on join CS_DISABLE_FEATURES and CS_ENABLE_FEATURES, which State reads at its first feature check.
 		const auto joinFeatures = [&](const char* a_key, const char* a_switch) {

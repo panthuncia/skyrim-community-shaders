@@ -1,8 +1,6 @@
-// The test runner's "ied" command: drives Immersive Equipment Displays through its Papyrus API (IED.psc) on the player or the nearest
-// NPC, and watches one node. IED stores a display's placement straight into the node's local transform, so the watch logs, per change,
-// the engine's local and world values beside the row DCLF's actor family published for the same geometry, and the Havok world and
-// motion type of the rigid body that drives the node (a ragdoll's shield or loose display).
-// Release builds (CS_RELEASE_PROFILE) have none of it.
+// The test runner's "ied" command: drives Immersive Equipment Displays through its Papyrus API (IED.psc) and watches one node. IED
+// stores a display's placement straight into the node's local transform, so the watch logs each change beside the row DCLF published
+// for the same geometry and the rigid body that drives the node. Not in Release builds.
 #include "Testing/Internal.h"
 
 #if !defined(CS_RELEASE_PROFILE)
@@ -31,8 +29,9 @@ namespace Testing
 			float last[9]{};
 			bool any = false;
 		};
-		Watch g_watch;             // render thread arms it, main-thread tasks read and write it after
-		bool g_targetNpc = false;  // "target": create and pos act on the nearest NPC instead of the player. Main thread.
+		// Both the main thread's.
+		Watch g_watch;
+		bool g_targetNpc = false;  // create and pos act on the nearest NPC instead of the player
 
 		/** @brief Logs what a Papyrus call returned, once the VM ran it. */
 		class LogResult final : public RE::BSScript::IStackCallbackFunctor
@@ -50,10 +49,7 @@ namespace Testing
 			std::string function;
 		};
 
-		/**
-		 * @brief Calls IED.<a_function> on the player's item, in the config of the player's sex. IED keeps a male and a female config of
-		 * every item and shows the one of the actor's sex.
-		 */
+		/** @brief Calls IED.<a_function> on the target's item. IED keeps a config of every item per sex and shows the one of the actor's. */
 		template <class... Args>
 		void CallForPlayer(const char* a_function, Args... a_args)
 		{
@@ -98,10 +94,8 @@ namespace Testing
 						return found;
 			return nullptr;
 		}
-
 	}
 
-	/** @brief The nearest actor other than the player in the high process, dead ones included. Main thread. */
 	RE::Actor* NearestNpc()
 	{
 		auto* player = RE::PlayerCharacter::GetSingleton();
@@ -113,14 +107,22 @@ namespace Testing
 		for (auto& handle : lists->highActorHandles)
 			if (auto actor = handle.get(); actor && actor.get() != player) {
 				const float distance = actor->GetPosition().GetDistance(player->GetPosition());
-				if (!best || distance < bestDistance)
-					best = actor.get(), bestDistance = distance;
+				if (!best || distance < bestDistance) {
+					best = actor.get();
+					bestDistance = distance;
+				}
 			}
 		return best;
 	}
 
 	namespace
 	{
+		RE::Actor* TargetActor(bool a_npc) { return a_npc ? NearestNpc() : RE::PlayerCharacter::GetSingleton(); }
+
+		const char* DeadText(const RE::Actor& a_actor) { return a_actor.IsDead() ? " dead" : ""; }
+
+		const char* ParentName(const RE::NiAVObject& a_object) { return a_object.parent ? a_object.parent->name.c_str() : ""; }
+
 		/** @brief The rigid body behind a node's collision object, or null. */
 		RE::hkpRigidBody* BodyOf(RE::NiAVObject* a_object)
 		{
@@ -148,7 +150,7 @@ namespace Testing
 		{
 			auto& w = g_watch;
 			++w.frame;
-			RE::Actor* actor = w.npc ? NearestNpc() : RE::PlayerCharacter::GetSingleton();
+			RE::Actor* actor = TargetActor(w.npc);
 			auto* root = actor ? actor->Get3D(false) : nullptr;
 			auto* node = FindByPrefix(root, w.name);
 			if (!node) {
@@ -180,12 +182,12 @@ namespace Testing
 				if (!(std::fabs(now[i] - w.last[i]) < 0.01f) && !(std::isnan(now[i]) && std::isnan(w.last[i])))
 					changed = true;
 			if (changed || w.frame % 120 == 0) {
-				// The record's row is relative to nothing: it is the world DCLF draws. world - row is the error on screen.
+				// The row is the world transform DCLF draws, so row-world is the error on screen.
 				logger::info(
 					"[TEST] ied watch {}: local ({:.2f} {:.2f} {:.2f}) world ({:.2f} {:.2f} {:.2f}) row ({:.2f} {:.2f} {:.2f}) "
 					"row-world ({:.2f} {:.2f} {:.2f}) seq {} source {} node '{}' parent '{}' actor {:08X}{}",
 					w.frame, now[0], now[1], now[2], now[3], now[4], now[5], now[6], now[7], now[8], now[6] - now[3], now[7] - now[4], now[8] - now[5], seq,
-					source, node->name.c_str(), node->parent ? node->parent->name.c_str() : "", actor->GetFormID(), actor->IsDead() ? " dead" : "");
+					source, node->name.c_str(), ParentName(*node), actor->GetFormID(), DeadText(*actor));
 				std::memcpy(w.last, now, sizeof(now));
 				w.any = true;
 			}
@@ -211,11 +213,12 @@ namespace Testing
 				const auto* geometry = FirstGeometry(a_object);
 				const auto world = geometry ? geometry->world.translate : a_object->world.translate;
 				const auto row = PublishedTranslation(geometry);
+				const auto* actorRoot = a_actor.Get3D(false);
+				const auto root = actorRoot ? actorRoot->world.translate : RE::NiPoint3{};
 				logger::info("[TEST] ied dump {:08X}{}: '{}' parent '{}' hidden {} world ({:.1f} {:.1f} {:.1f}) row ({:.1f} {:.1f} {:.1f}) root ({:.1f} {:.1f} {:.1f})",
-					a_actor.GetFormID(), a_actor.IsDead() ? " dead" : "", a_object->name.c_str(), a_object->parent ? a_object->parent->name.c_str() : "",
+					a_actor.GetFormID(), DeadText(a_actor), a_object->name.c_str(), ParentName(*a_object),
 					a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden), world.x, world.y, world.z, row.x, row.y, row.z,
-					a_actor.Get3D(false) ? a_actor.Get3D(false)->world.translate.x : 0.0f, a_actor.Get3D(false) ? a_actor.Get3D(false)->world.translate.y : 0.0f,
-					a_actor.Get3D(false) ? a_actor.Get3D(false)->world.translate.z : 0.0f);
+					root.x, root.y, root.z);
 				return;
 			}
 			if (auto* node = a_object->AsNode())
@@ -235,8 +238,8 @@ namespace Testing
 		}
 
 		/**
-		 * @brief Logs each geometry of a_actor's newest DCLF record that is no longer under the actor's 3D, with its row: a geometry
-		 * DCLF still lists after the engine or a plugin took it out. Record geometries are keys: only compared, never followed.
+		 * @brief Logs the geometries of a_actor's newest DCLF record, and as strays those no longer under the actor's 3D. A record's
+		 * geometries are keys: only compared, never followed.
 		 */
 		void DumpRecordStrays(const RE::Actor& a_actor)
 		{
@@ -252,36 +255,32 @@ namespace Testing
 			for (const auto& g : record->geometries) {
 				if (const auto it = attached.find(g.geometry); it != attached.end()) {
 					const auto& w = it->second->world.translate;
-					const float dx = g.transform[3] - w.x, dy = g.transform[7] - w.y, dz = g.transform[11] - w.z;
 					logger::info("[TEST] ied row {:08X}{}: '{}' parent '{}' world ({:.1f} {:.1f} {:.1f}) row-world ({:.1f} {:.1f} {:.1f}) rows {} skin {}",
-						a_actor.GetFormID(), a_actor.IsDead() ? " dead" : "", it->second->name.c_str(), it->second->parent ? it->second->parent->name.c_str() : "",
-						w.x, w.y, w.z, dx, dy, dz, g.rows, g.paletteRows != 0);
-				}
-				if (!attached.contains(g.geometry)) {
+						a_actor.GetFormID(), DeadText(a_actor), it->second->name.c_str(), ParentName(*it->second),
+						w.x, w.y, w.z, g.transform[3] - w.x, g.transform[7] - w.y, g.transform[11] - w.z, g.rows, g.paletteRows != 0);
+				} else {
 					++strays;
 					logger::info("[TEST] ied stray {:08X}{}: record seq {} geometry {} not under the actor's 3D, row ({:.1f} {:.1f} {:.1f}) rows {}",
-						a_actor.GetFormID(), a_actor.IsDead() ? " dead" : "", record->seq, fmt::ptr(g.geometry), g.transform[3], g.transform[7], g.transform[11],
+						a_actor.GetFormID(), DeadText(a_actor), record->seq, fmt::ptr(g.geometry), g.transform[3], g.transform[7], g.transform[11],
 						g.rows);
 				}
 			}
 			logger::info("[TEST] ied record {:08X}{}: {} geometries, {} not under the actor's 3D, seq {} source {}", a_actor.GetFormID(),
-				a_actor.IsDead() ? " dead" : "", record->geometries.size(), strays, record->seq, static_cast<int>(record->source));
+				DeadText(a_actor), record->geometries.size(), strays, record->seq, static_cast<int>(record->source));
 		}
 
 		bool Ied(const std::string& a_arg, std::string& a_error)
 		{
 			char verb[16]{};
 			std::sscanf(a_arg.c_str(), "%15[^,]", verb);
-			const std::string rest = a_arg.size() > std::strlen(verb) ? a_arg.substr(std::strlen(verb) + 1) : std::string{};
 			const std::string_view v(verb);
+			const std::string rest = a_arg.size() > v.size() ? a_arg.substr(v.size() + 1) : std::string{};
 			if (v == "create") {
 				// create,<form id hex>,<target node>: a custom item on the player, attached to the node (IED's node names, "NPC Head [Head]").
 				char node[128]{};
 				RE::FormID form = 0;
-				if (std::sscanf(rest.c_str(), "%x,%127[^\n]", &form, node) != 2) {
-					a_error = fmt::format("'{}' is not create,<form>,<node>", a_arg);
-					return false;
-				}
+				if (std::sscanf(rest.c_str(), "%x,%127[^\n]", &form, node) != 2)
+					return Refuse(a_error, "'{}' is not create,<form>,<node>", a_arg);
 				AddTask([form, nodeName = std::string(node)] {
 					auto* object = RE::TESForm::LookupByID(form);
 					if (!object) {
@@ -295,28 +294,24 @@ namespace Testing
 				return true;
 			}
 			if (v == "pos") {
-				// pos,<x>,<y>,<z>: the item's position relative to its node.
+				// The item's position relative to its node.
 				float x = 0, y = 0, z = 0;
-				if (std::sscanf(rest.c_str(), "%f,%f,%f", &x, &y, &z) != 3) {
-					a_error = fmt::format("'{}' is not pos,<x>,<y>,<z>", a_arg);
-					return false;
-				}
+				if (std::sscanf(rest.c_str(), "%f,%f,%f", &x, &y, &z) != 3)
+					return Refuse(a_error, "'{}' is not pos,<x>,<y>,<z>", a_arg);
 				AddTask([x, y, z] { CallForPlayer("SetItemPositionActor", std::vector<float>{ x, y, z }); });
 				return true;
 			}
 			if (v == "enabled" || v == "invisible") {
-				// enabled,<0|1>: the item switched off or on through IED. invisible,<0|1>: the store IED's "Invisible" option makes, which
-				// has no Papyrus function: the hidden bit of the display's own node, with no engine setter.
-				if (rest != "0" && rest != "1") {
-					a_error = fmt::format("'{}' is not {},<0|1>", a_arg, v);
-					return false;
-				}
+				// "invisible" is the store IED's "Invisible" option makes, which has no Papyrus function: the hidden bit of the display's
+				// own node, with no engine setter.
+				if (rest != "0" && rest != "1")
+					return Refuse(a_error, "'{}' is not {},<0|1>", a_arg, v);
 				AddTask([on = rest == "1", enabled = v == "enabled"] {
 					if (enabled) {
 						CallForPlayer("SetItemEnabledActor", bool(on));
 						return;
 					}
-					auto* actor = g_targetNpc ? NearestNpc() : RE::PlayerCharacter::GetSingleton();
+					auto* actor = TargetActor(g_targetNpc);
 					auto* node = actor ? FindByPrefix(actor->Get3D(false), "OBJECT ") : nullptr;
 					if (node)
 						node->SetAppCulled(on);
@@ -325,14 +320,11 @@ namespace Testing
 				return true;
 			}
 			if (v == "watch") {
-				// watch,<frames>,<player|npc>,<node name prefix>: samples the node each step frame for that many frames.
 				char who[16]{};
 				char name[128]{};
 				std::uint32_t frames = 0;
-				if (std::sscanf(rest.c_str(), "%u,%15[^,],%127[^\n]", &frames, who, name) != 3) {
-					a_error = fmt::format("'{}' is not watch,<frames>,<player|npc>,<node name prefix>", a_arg);
-					return false;
-				}
+				if (std::sscanf(rest.c_str(), "%u,%15[^,],%127[^\n]", &frames, who, name) != 3)
+					return Refuse(a_error, "'{}' is not watch,<frames>,<player|npc>,<node name prefix>", a_arg);
 				AddTask([frames, npc = std::string_view(who) == "npc", n = std::string(name)] {
 					g_watch = {};
 					g_watch.name = n;
@@ -347,7 +339,7 @@ namespace Testing
 				return true;
 			}
 			if (v == "chain") {
-				// chain,<name prefix>: the nearest NPC's node of that name and each of its parents up to the root, with their flags.
+				// chain,<name prefix>: the nearest NPC's node of that name and each of its parents, with their flags.
 				AddTask([name = rest] {
 					auto* actor = NearestNpc();
 					auto* object = actor ? FindByPrefix(actor->Get3D(false), name) : nullptr;
@@ -385,8 +377,7 @@ namespace Testing
 				});
 				return true;
 			}
-			a_error = fmt::format("'{}': ied takes create, pos, enabled, invisible, target, watch, chain or dump", a_arg);
-			return false;
+			return Refuse(a_error, "'{}': ied takes create, pos, enabled, invisible, target, watch, chain or dump", a_arg);
 		}
 	}
 
@@ -397,7 +388,7 @@ namespace Testing
 
 	void TickIedProbe()
 	{
-		// framesLeft is only written on the main thread; a stale read here costs one queued task that does nothing.
+		// A stale read costs one queued task that does nothing.
 		if (std::atomic_ref(g_watch.framesLeft).load(std::memory_order_relaxed) == 0)
 			return;
 		AddTask([] {

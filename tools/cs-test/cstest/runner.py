@@ -11,10 +11,10 @@ import time
 from pathlib import Path
 
 from . import checks, collect, cpuload, cursor as cursor_mod, extras, flicker, holds, lab as lab_mod, locks, mo2, procs, shotref
-from .config import diff, resolve
+from .config import diff, merge, resolve
 from .outcome import Final, Watcher, frames_after, read_status, summary_line
 from .paths import CONFIG_DIR, DXVK_LOG_FILES, LOG_FILE, STATUS_FILE, TEST_FILE
-from .schema import ConfigError, load_schema
+from .schema import ConfigError, load_schema, switch_text
 from .stage import load_manifest
 
 # SSE Display Tweaks reads this file after its own ini; game.uncapped writes it into the slot for one run.
@@ -29,10 +29,8 @@ STEAM_EXE = "steam.exe"
 CRASH_DUMP_EXE = "CommunityShadersCrashDump.exe"
 
 POLL_S = 1.0
-# Log lines that fail every run, whatever its config: BasicRHI refusing a resource created without a content lifetime
-# (ResourceDesc::contentLifetime), and the holder table's checks (a hold past its scope, a record without its pin, a release
-# queue that stopped moving, a row past its limit), and the render thread waiting for a frame job (ThreadSide::ReportRenderWait).
-# The game goes on after each, so the run can otherwise look healthy.
+# Log lines that fail every run, whatever its config: BasicRHI refusing a resource without a content lifetime, the holder table's
+# checks, and the render thread waiting for a frame job. The game goes on after each, so the run can otherwise look healthy.
 ALWAYS_NO_LOG = ["was created without a content lifetime", "[HOLDERS] held past world end", "[HOLDERS] record mismatch",
                  "[HOLDERS] stuck release", "[HOLDERS] over limit", "[ThreadSide] the render thread waited for",
                  # BasicRHI's Vulkan backend clipped a pass whose render area is larger than its attachments.
@@ -76,12 +74,11 @@ def format_diff(differences):
         return ["  (same as base)"]
     lines = []
     for path, a, b in differences:
-        if path == "harness.autoload_off":
-            lines.append(f"  {path}: {json.dumps(a)} -> {json.dumps(b)} (game.save names a save, so the autoload mod is turned off)" if b else f"  {path}: {json.dumps(a)} -> {json.dumps(b)}")
-        elif path == "steps":
+        if path == "steps":
             lines.append(f"  steps: {len(a or [])} -> {len(b or [])}: " + "; ".join(_step_text(s) for s in (b or [])))
-        else:
-            lines.append(f"  {path}: {json.dumps(a)} -> {json.dumps(b)}")
+            continue
+        why = " (game.save names a save, so the autoload mod is turned off)" if path == "harness.autoload_off" and b else ""
+        lines.append(f"  {path}: {json.dumps(a)} -> {json.dumps(b)}{why}")
     return lines
 
 
@@ -229,53 +226,45 @@ def _watch_loop(slot, contract, harness, log, clock, sleep, watcher, status_path
 
 
 def check_expectations(contract, run_dir, status, final, results=(), cpus=0):
-    """The harness's own checks, after a passed run: the CPUs CS's scheduler sized itself for (cpus: the run's affinity, else
-    the machine's), shots on disk, forbidden and required log lines, the milestone reached, the graph frames, then what the
-    checks and recorders found ({"failures": [...]}; with "inconclusive" the run says nothing either way)."""
+    """The harness's own checks after a passed run, then what the checks and recorders found ({"failures": [...]}; with
+    "inconclusive" the run says nothing either way). cpus: the run's affinity, else the machine's CPUs."""
     if final.outcome != "passed":
         return final
+
+    def failed(reason, outcome="failed"):
+        return Final(outcome, f"{reason} (harness)", "harness")
+
     sized = collect.scheduler_cpus(Path(run_dir) / LOG_FILE)
     if cpus and sized is not None and sized != cpus:
-        return Final("failed", f"CS's scheduler sized itself for {sized} CPUs, the run had {cpus} (harness)", "harness")
+        return failed(f"CS's scheduler sized itself for {sized} CPUs, the run had {cpus}")
     expect = contract["expect"]
     shots = collect.shots_in(run_dir)
     missing = [s for s in expect.get("shots", []) if s not in shots]
     if missing:
-        return Final("failed", f"shots missing: {', '.join(missing)} (harness)", "harness")
+        return failed(f"shots missing: {', '.join(missing)}")
     forbidden = list(dict.fromkeys([*ALWAYS_NO_LOG, *expect.get("no_log", [])]))
     found = set().union(*(collect.log_contains(Path(run_dir) / name, forbidden) for name in (LOG_FILE, *DXVK_LOG_FILES)))
     if found:
-        return Final("failed", f"logged: {', '.join(sorted(found))} (harness)", "harness")
+        return failed(f"logged: {', '.join(sorted(found))}")
     needed = list(dict.fromkeys(expect.get("log", [])))
     # A mod's own log can be the only one to say that it drew.
     logs = [*(Path(run_dir) / name for name in (LOG_FILE, *DXVK_LOG_FILES)), *sorted((Path(run_dir) / "skse").rglob("*.log"))]
     seen = set().union(*(collect.log_contains(path, needed) for path in logs))
     if absent := [text for text in needed if text not in seen]:
-        return Final("failed", f"not logged: {', '.join(absent)} (harness)", "harness")
+        return failed(f"not logged: {', '.join(absent)}")
     reach = expect.get("reach")
     if reach and reach not in ((status or {}).get("milestones") or {}):
-        return Final("failed", f"never reached {reach} (harness)", "harness")
+        return failed(f"never reached {reach}")
     live = collect.live_image(run_dir, expect)
     if live.get("failure"):
-        return Final("failed", f"{live['failure']} (harness)", "harness")
+        return failed(live["failure"])
     graph = collect.graph_frames(contract, collect.final_status(run_dir, status))
     if graph["failures"]:
-        return Final("failed", "; ".join(graph["failures"]) + " (harness)", "harness")
+        return failed("; ".join(graph["failures"]))
     for result in results:
         if result.get("failures"):
-            outcome = "inconclusive" if result.get("inconclusive") else "failed"
-            return Final(outcome, "; ".join(result["failures"]) + " (harness)", "harness")
+            return failed("; ".join(result["failures"]), "inconclusive" if result.get("inconclusive") else "failed")
     return final
-
-
-def deep_merge(into, layer):
-    """Tables merge key by key, recursively; everything else is replaced."""
-    for key, value in layer.items():
-        if isinstance(value, dict) and isinstance(into.get(key), dict):
-            deep_merge(into[key], value)
-        else:
-            into[key] = value
-    return into
 
 
 def write_saved_settings(slot, saved, log=print):
@@ -292,7 +281,7 @@ def write_saved_settings(slot, saved, log=print):
             raise RunError(f"{target} is not a JSON object: fix the file it comes from; saved_settings will not overwrite it")
         target.unlink()
     target.parent.mkdir(parents=True, exist_ok=True)
-    deep_merge(settings, copy.deepcopy(saved))
+    merge(settings, saved)
     target.write_text(json.dumps(settings, indent=4), encoding="utf-8")
     log(f"Saved settings: {', '.join(saved)} written into slot {slot.number}'s {SETTINGS_USER.name} for this run")
 
@@ -326,13 +315,6 @@ def copy_data_files(slot, name, log=print):
     log(f"Data files: {count} from {name} written into slot {slot.number}'s Data for this run")
 
 
-def ini_text(value):
-    """A prefs_ini value as the game's INI writes it: bools as 1 and 0."""
-    if isinstance(value, bool):
-        return "1" if value else "0"
-    return str(value)
-
-
 def set_ini_values(text, values):
     """Sets key=value lines in an INI's text, by section. Names match without case, as the game reads them. A missing key goes at the
     end of its section, a missing section at the end of the file. Every other line stays as it is."""
@@ -347,7 +329,7 @@ def set_ini_values(text, values):
             start = len(lines) - 1
         for key, value in keys.items():
             end = next((i for i in range(start + 1, len(lines)) if lines[i].strip().startswith("[")), len(lines))
-            line = f"{key}={ini_text(value)}"
+            line = f"{key}={switch_text(value)}"
             found = next((i for i in range(start + 1, end) if "=" in lines[i] and lines[i].split("=", 1)[0].strip().lower() == key.lower()), None)
             if found is not None:
                 lines[found] = line
@@ -364,8 +346,8 @@ def mods_for_run(lab, harness, log=print):
     """The enabled mods with the run's mods_on, those without its mods_off, the plugin files of the mods it turns off, and
     the plugins of its mods_on and data_files in load order.
 
-    A mods_on mod goes on top of the enabled ones. Its plugins, and those at the root of a data_files folder, go into the slot's plugins.txt after the profile's own, the
-    master-flagged ones first and each after its masters; a master that nothing in the run loads is an error."""
+    A mods_on mod goes on top of the enabled ones. Its plugins, and those at the root of a data_files folder, go into the slot's
+    plugins.txt after the profile's own; a master that nothing in the run loads is an error."""
     mods = lab.enabled_mods()
     on = []
     for mod in harness.get("mods_on", []):
@@ -397,20 +379,10 @@ def mods_for_run(lab, harness, log=print):
 def prepare_slot(paths, lab, slot, stage, stage_mod, contract, harness, command, log=print):
     """The slot's game folder, its run-only files, its shader cache and its home. Returns the save it loads."""
     all_mods, mods, plugins_off, plugins_on = mods_for_run(lab, harness, log)
-    base = lab.lock("base", command)
-    base.acquire(900, log=log, poll_s=0.5)
-    try:
+    with lab.lock("base", command).holding(900, log=log, poll_s=0.5):
         lab.refresh_mirrors(all_mods, log=log)
-        stage_lock = lab.lock(f"stage-{stage}", command)
-        stage_lock.acquire(900, log=log, poll_s=0.5)
-        try:
+        with lab.lock(f"stage-{stage}", command).holding(900, log=log, poll_s=0.5):
             lab_mod.build_slot(lab, slot, mods, stage_mod, log=log, plugins_only=bool(harness.get("cs_off")))
-        finally:
-            stage_lock.release()
-    finally:
-        base.release()
-    # game.uncapped: SSE Display Tweaks' override file in the slot, for this run only. It turns off its vsync and its frame-rate
-    # limiter, so a timing run is not held at the display's rate or at the limiter's.
     if harness["uncapped"]:
         tweaks = slot.data / "SKSE" / "Plugins" / DISPLAY_TWEAKS_FILE
         tweaks.unlink(missing_ok=True)
@@ -424,7 +396,7 @@ def prepare_slot(paths, lab, slot, stage, stage_mod, contract, harness, command,
     # The shader store's size limit: a stage's cache holds every graph mode's shaders, more than the default 4 GB. A config's
     # [saved_settings] can still set its own.
     saved = {"Advanced": {"Shader Store Max MB": LAB_SHADER_STORE_MB}}
-    deep_merge(saved, copy.deepcopy(harness["saved_settings"] or {}))
+    merge(saved, harness["saved_settings"] or {})
     write_saved_settings(slot, saved, log)
     cache = lab_mod.prepare_cache(lab, slot, stage, harness["shader_cache"] == "cold", log=log, run=contract["run_id"],
                                   keep=harness["shader_cache"] != "private", d3d12=contract["env"].get("CS_ORG_NATIVE_BACKEND") == "d3d12")
@@ -452,13 +424,6 @@ def take_timing_hold(paths, harness, owner, wait_s, log=print):
     hold = holds.take(paths, owner, minutes, f"timing run {harness.get('label') or ''}".strip(), pid=os.getpid())
     log(f"Timing hold: taken by {holds.describe(hold)}")
     return owner
-
-
-def _log_holds(path, text):
-    try:
-        return text in path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return False
 
 
 def run_first(lab, slot, contract, harness, command, log=print, sleep=time.sleep, clock=time.monotonic):
@@ -489,7 +454,7 @@ def run_first(lab, slot, contract, harness, command, log=print, sleep=time.sleep
             if clock() - start > first["timeout_s"]:
                 raise RunError(f"the first session was not over after {first['timeout_s']} s")
             text = first["kill_at_log"]
-            if games and text and _log_holds(slot.skse / LOG_FILE, text):
+            if games and text and text in read_log(slot.skse / LOG_FILE):
                 procs.stop(games, log=log)
                 how = f"was killed: its log holds '{text}'"
                 break
@@ -512,12 +477,14 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
 
     A timing run (harness "timing") takes the lab's timing hold under hold_owner (default: the stage name), unless use_hold is off.
     """
-    schema = load_schema()
+    def refused(outcome, error):
+        log(f"{outcome}: {error}")
+        return {"outcome": outcome, "reason": str(error)}
+
     try:
-        contract, harness, differences = resolve_with_diff(spec, sets, label, stage, schema, config_dir)
+        contract, harness, differences = resolve_with_diff(spec, sets, label, stage, config_dir=config_dir)
     except ConfigError as error:
-        log(f"config-error: {error}")
-        return {"outcome": "config-error", "reason": str(error)}
+        return refused("config-error", error)
     log(f"{contract['name']}: difference from base")
     for line in format_diff(differences):
         log(line)
@@ -531,8 +498,7 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
     try:
         stage_mod = mo2.mod_for(paths, stage)
     except mo2.Mo2Error as error:
-        log(f"config-error: {error}")
-        return {"outcome": "config-error", "reason": str(error)}
+        return refused("config-error", error)
 
     lab = lab_mod.Lab(paths)
     exclusive = harness["exclusive"]
@@ -542,8 +508,7 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
         try:
             hold_taken = take_timing_hold(paths, harness, hold_owner or os.environ.get("CS_TEST_HOLD_OWNER") or stage, wait_lock, log)
         except (holds.HoldError, locks.LockError) as error:
-            log(f"not-run: {error}")
-            return {"outcome": "not-run", "reason": str(error)}
+            return refused("not-run", error)
     try:
         claim = lab_mod.take_slots(lab, lab_mod.slot_count(paths, slots), exclusive, wait_lock, command, log=log,
                                    kinds=["frame-gen"] if harness["frame_gen"] else [])
@@ -556,14 +521,8 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
     procs.kill_children_with_this_process()
     _install_signals()
     background = not exclusive or BACKGROUND
-    final = None
-    status = None
-    started = None
-    run_dir = None
-    active = None
-    gate = None
-    launched = False
-    killed = False
+    final = status = started = run_dir = active = gate = None
+    launched = killed = False
     cache_record = {}
     pids = []
     lab_info = {"slot": slot.number, "slots": claim.numbers, "exclusive": exclusive, "home": str(slot.home), "game": str(slot.game)}
@@ -577,16 +536,12 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
         contract["run_id"], contract["run_dir"] = run_id, str(run_dir)
         # Configs name folders under the lab root as <root>, so they hold no machine path.
         contract["env"] = {k: v.replace("<root>", str(paths.root)) if isinstance(v, str) else v for k, v in contract["env"].items()}
-        # Frame generation and HDR's composite stop while another process has the foreground (Upscaling::IsWindowUnusable). A
-        # background run never takes the foreground, so this switch keeps them. Configs that test the unfocused window set it to 0.
-        # A background run leaves the focus and the mouse to the person at the machine: the game's window opens behind the others and
-        # stays there until it is clicked. cursor.check_run fails a run that did otherwise.
+        # A background run leaves the focus and the mouse to the person at the machine: the game's window opens behind the others
+        # (cursor.check_run). CS_UPSCALE_UNFOCUSED keeps frame generation and HDR's composite, which stop without the foreground.
         if background:
             contract["env"].setdefault("CS_UPSCALE_UNFOCUSED", "1")
             contract["env"].setdefault("CS_WINDOW_BACKGROUND", "1")
-        # Lab runs check GPU memory use: ORG's ledger checks every use (level 2) and the run's result counts its findings. It is off
-        # by default, so timing runs do not pay for it, and only builds with CS_GPU_LEDGER have it. A config sets either; ORG_GPU_LEDGER_STRICT_CREATE=1 makes a resource
-        # created over bytes still in flight end the run.
+        # ORG's ledger checks every GPU memory use, and the run's result counts its findings. Timing runs do not pay for it.
         if not harness["timing"]:
             contract["env"].setdefault("ORG_GPU_LEDGER", "2")
         manifest = load_manifest(paths, stage)
@@ -639,9 +594,8 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
         for recorder in watch.recorders:
             recorder.finish()
         if launched:
-            # What a run compiled is kept however it ended, also when the harness stopped it in the middle of compiling: the cache
-            # files survive a stopped game (see lab.py). A stopped game reports its exit code while it is still torn down with its
-            # files open, so wait until it is gone. If it isn't, or the copy fails, the slot's next run puts the cache back.
+            # What a run compiled is kept however it ended (see lab.py), once its game is gone: one being torn down still has its
+            # files open. If it isn't gone, or the copy fails, the slot's next run puts the cache back.
             private = harness["shader_cache"] == "private"
             ending = procs.pids_of(slot.exe)
             if not private and ending and not procs.wait_gone(ending, 60):
@@ -698,20 +652,15 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
     shots = collect.shots_in(run_dir)
     line = summary_line(contract["name"], harness["label"], final, status, shots, fault)
     detected = collect.detectors(collect.final_status(run_dir, status))
-    for clause in (collect.detectors_text(detected), flicker.watch_text(watches), *checks.texts(checked)):
-        if clause:
-            line += f" ({clause})"
     asked = str(contract["env"].get("ORG_GPU_LEDGER", "0")) != "0"
     # A run that ends before the game has a device (list-switches) logs nothing about the ledger, whatever the build.
     had_device = {"main-menu", "world-ready"} & set((status or {}).get("milestones") or {})
     ledger = collect.gpu_ledger(run_dir / LOG_FILE, expected=bool(asked and had_device and final.outcome == "passed"))
-    if collect.gpu_ledger_text(ledger):
-        line += f" ({collect.gpu_ledger_text(ledger)})"
-    if cpuload.text(cpu):
-        line += f"; {cpuload.text(cpu)}"
-    for found in recorded.values():
-        if found.get("text"):
-            line += f"; {found['text']}"
+    clauses = (collect.detectors_text(detected), flicker.watch_text(watches), *checks.texts(checked), collect.gpu_ledger_text(ledger))
+    line += "".join(f" ({clause})" for clause in clauses if clause)
+    notes = (cpuload.text(cpu), *(found.get("text") for found in recorded.values()))
+    line += "".join(f"; {note}" for note in notes if note)
+    known = status or {}
     result = {
         "run_id": contract["run_id"],
         "name": contract["name"],
@@ -720,7 +669,7 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
         "reason": final.reason,
         "outcome_by": final.by,
         "seconds": int(time.time() - started),
-        "milestones": (status or {}).get("milestones", {}),
+        "milestones": known.get("milestones", {}),
         "frames_after_world_ready": frames_after(status),
         "last_status": status,
         "stage": load_manifest(paths, stage),
@@ -737,8 +686,8 @@ def run(paths, spec, sets=(), label=None, stage=None, dry_run=False, wait_lock=0
         "cursor": cursor,
         "detectors": detected,
         "gpu_ledger": ledger,
-        "first_error": scan["first_error"] or (status or {}).get("last_error", ""),
-        "fault": (status or {}).get("fault") or ({"address": fault} if fault else {}),
+        "first_error": scan["first_error"] or known.get("last_error", ""),
+        "fault": known.get("fault") or ({"address": fault} if fault else {}),
         "errors": scan["errors"],
         "warnings": scan["warnings"],
         "error_kinds": scan["error_kinds"],

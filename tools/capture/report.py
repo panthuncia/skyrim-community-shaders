@@ -8,8 +8,6 @@ import struct
 from frame import WORK, CaptureError, matches, natural, shape
 from pngio import write_rgb
 
-BARRIERS = ("barriers",)
-
 
 def table(rows, header):
     widths = [max(len(str(row[i])) for row in [header, *rows]) for i in range(len(header))]
@@ -135,8 +133,7 @@ def use_text(executable, access, state=True):
 
 def one_pass(frame, pattern, barriers=False, most=200):
     runs = [run for run in frame.runs if run.name and matches(pattern, run.name)]
-    exact = [run for run in runs if run.name == pattern]
-    runs = exact or runs
+    runs = [run for run in runs if run.name == pattern] or runs
     names = sorted({run.name for run in runs}, key=natural)
     if not runs:
         close = difflib.get_close_matches(pattern, {run.name for run in frame.runs}, 5, 0.4)
@@ -161,7 +158,7 @@ def one_pass(frame, pattern, barriers=False, most=200):
             made = f"kept since frame {recording['madeFrame']}" if recording["kept"] else f"recorded for the frame ({recording['madeFrame']})"
             size = "x".join(map(str, recording["render"]))
             lines.append(f"  in {run.epoch}, recording {recording['id']}, {made} at {size}" + (f", inside {run.inside}" if run.inside else "") + (": skipped" if run.skipped else ""))
-            shown = [c for c in run.commands if barriers or c["op"] not in BARRIERS]
+            shown = [c for c in run.commands if barriers or c["op"] != "barriers"]
             lines += [f"    {command_text(frame, run, c)}" for c in shown[:most]]
             if len(shown) > most:
                 lines.append(f"    and {len(shown) - most} more (--most)")
@@ -222,8 +219,6 @@ def resource(frame, pattern):
         lines += named or ["    none"]
     return lines
 
-
-# Diff.
 
 def plain(frame, resource):
     """A resource's name without what differs between two frames: which of several like buffers it is."""
@@ -308,7 +303,6 @@ def diff(a, b, state=False, known=()):
     first, second = keys_of(a, state, known), keys_of(b, state, known)
     lines = [f"a: {a.capture.path} ({a.info['backend']}), {len(first)} passes", f"b: {b.capture.path} ({b.info['backend']}), {len(second)} passes"]
     lines.append("Uploads outside a pass are left out, a row of draws counts as one, and the two halves of a history pair as the same.")
-    different = False
 
     def name(key):
         return f"{key[0]}: {key[1]}" + (f" (run {key[2] + 1})" if key[2] else "")
@@ -316,11 +310,9 @@ def diff(a, b, state=False, known=()):
     for title, here, there in (("only in a:", first, second), ("only in b:", second, first)):
         only = [key for key in here if key not in there]
         if only:
-            different = True
             lines += ["", title, *(f"  {name(key)}: {', '.join(here[key][:4]) or 'no work'}" for key in only)]
     changed = [key for key in first if key in second and first[key] != second[key]]
     if changed:
-        different = True
         lines += ["", "with other commands:"]
         for key in changed:
             lines.append(f"  {name(key)}")
@@ -329,26 +321,19 @@ def diff(a, b, state=False, known=()):
             if len(delta) > 12:
                 lines.append(f"    and {len(delta) - 12} more")
     shared = [key for key in first if key in second]
-    order = {}
-    for key in shared:
-        order.setdefault(key[0], []).append(key)
-    for stage, keys in order.items():
-        other = [key for key in second if key[0] == stage and key in first]
+    for stage in dict.fromkeys(key[0] for key in shared):
+        keys, other = ([key for key in those if key[0] == stage and key in first and key in second] for those in (first, second))
         if keys != other:
             at = next(i for i, (x, y) in enumerate(zip(keys, other)) if x != y)
             lines += ["", f"{stage} runs its passes in another order, from {name(keys[at])} on"]
     lines += ["", f"{len(shared)} passes in both, {len(shared) - len(changed)} with the same commands."]
-    return different, lines
+    return first != second, lines
 
 
 def contents(capture, name=None):
     """What the passes of the copied epochs wrote (frame/contents.jsonl), pass by pass."""
-    rows = capture.lines("frame/contents.jsonl")
-    if not rows:
-        why = capture.manifest.get("sections", {}).get("frame/contents", "the capture is from a version without them, or CS_CAPTURE_CONTENTS turned them off")
-        raise CaptureError(f"{capture.path} has no frame/contents ({why})")
     lines, epochs, shown = [], {}, False
-    for row in rows:
+    for row in capture.contents_rows():
         if row["kind"] == "epoch":
             epochs[row["epoch"]] = row["name"]
             if row.get("failed"):

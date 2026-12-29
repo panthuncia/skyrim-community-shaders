@@ -1,24 +1,21 @@
 """FlickerScope: the game's flicker-scope instances (src/FlickerScope), read after a run.
 
 Each instance writes <run>/flickerscope/<name>/: events.jsonl (one line per event), summary.json (its counts, written when it
-stops), fingerprint.bin (a dHash, serial, snapshot and eye per frame, for flickerdiff.py), and with the injector on,
-injected.jsonl (the artifacts it wrote into its analysis copy). Here:
-
-- summary: events by kind, events a minute, readback bytes.
-- score: the injector's recall per artifact kind, precision and localisation IoU. An injected artifact is found by an event of
-  the matching kind (blank -> blank, flash -> flash, vanish/blip/shadow -> local or widespread) whose first held frame is within one
-  frame of the artifact's and, for a local artifact, whose rect overlaps it. A further local event touching a local artifact, whose
-  window starts within the artifact's frames, is a fragment of it. Events that match no artifact and are no fragment are false events.
-- expect.flicker_scope: max_events (all instances, or the kinds listed in kinds), min_recall (injector), deterministic_vs (a run
-  whose events this run must reproduce, flickerdiff.py).
+stops), fingerprint.bin (one record per frame, for flickerdiff.py), and with the injector on, injected.jsonl (the artifacts it wrote
+into its analysis copy). expect.flicker_scope sets limits on the events, the injector's score, and deterministic_vs, a run whose
+events this run must reproduce.
 """
 
 import json
+from collections import Counter
 from pathlib import Path
 
+from .flicker import read_jsonl
+
 EXPECT_FIELDS = {"max_events": int, "kinds": list, "min_recall": (int, float), "max_false_per_min": (int, float), "deterministic_vs": str, "instance": str}
-KIND_OF = {"blank": ("blank",), "flash": ("flash",), "vanish": ("local", "widespread"), "blip": ("local", "widespread"), "shadow": ("local", "widespread")}
-ARTIFACT_KINDS = ("blank", "flash", "vanish", "blip", "shadow")
+LOCAL_ARTIFACTS = ("vanish", "blip", "shadow")
+# An artifact's kind to the event kinds that find it.
+KIND_OF = {"blank": ("blank",), "flash": ("flash",), **{kind: ("local", "widespread") for kind in LOCAL_ARTIFACTS}}
 
 
 def scopes_in(run_dir):
@@ -27,24 +24,12 @@ def scopes_in(run_dir):
     return sorted(p.name for p in folder.iterdir() if p.is_dir()) if folder.exists() else []
 
 
-def _jsonl(path):
-    out = []
-    if Path(path).exists():
-        for line in Path(path).read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                try:
-                    out.append(json.loads(line))
-                except ValueError:
-                    continue
-    return out
-
-
 def load(scope_dir):
     """(events, injected, summary) of one instance's folder."""
     scope_dir = Path(scope_dir)
     summary_path = scope_dir / "summary.json"
     summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else {}
-    return _jsonl(scope_dir / "events.jsonl"), _jsonl(scope_dir / "injected.jsonl"), summary
+    return read_jsonl(scope_dir / "events.jsonl"), read_jsonl(scope_dir / "injected.jsonl"), summary
 
 
 def _overlap(a, b):
@@ -62,9 +47,12 @@ def _touches(a, b, pad=0.01):
 
 
 def score(events, injected, slack=1):
-    """The injector's recall per kind, precision, IoU, and the events that matched nothing (false events)."""
+    """The injector's recall per kind, precision, IoU, and the events that matched nothing (false events).
+
+    An event finds an artifact when its kind matches, its first held frame is within slack of the artifact's and, for a local
+    artifact, its rect touches it."""
     used = set()
-    per_kind = {k: {"injected": 0, "found": 0, "iou": []} for k in ARTIFACT_KINDS}
+    per_kind = {k: {"injected": 0, "found": 0, "iou": []} for k in KIND_OF}
     misses = []
     for art in injected:
         kind = art.get("kind")
@@ -75,7 +63,7 @@ def score(events, injected, slack=1):
         for i, e in enumerate(events):
             if i in used or e.get("kind") not in KIND_OF[kind] or abs(e.get("test_serial", -99) - art["start"]) > slack:
                 continue
-            if kind in ("vanish", "blip", "shadow") and e.get("kind") == "local" and not _touches(e["rect_norm"], art["rect_norm"]):
+            if kind in LOCAL_ARTIFACTS and e.get("kind") == "local" and not _touches(e["rect_norm"], art["rect_norm"]):
                 continue
             iou = _overlap(e["rect_norm"], art["rect_norm"])
             if iou > best_iou:
@@ -85,11 +73,11 @@ def score(events, injected, slack=1):
             continue
         used.add(best)
         per_kind[kind]["found"] += 1
-        if kind in ("vanish", "blip", "shadow") and events[best].get("kind") == "local":
+        if kind in LOCAL_ARTIFACTS and events[best].get("kind") == "local":
             per_kind[kind]["iou"].append(best_iou)
     # A local event left over that touches a local artifact and tests a window within the artifact's frames (its edges as the
     # camera moves, the frames after it) is a piece of it, not a false event.
-    local_arts = [a for a in injected if a.get("kind") in ("vanish", "blip", "shadow")]
+    local_arts = [a for a in injected if a.get("kind") in LOCAL_ARTIFACTS]
     fragments = [i for i, e in enumerate(events) if i not in used and e.get("kind") == "local" and any(
         a["start"] - slack <= e.get("test_serial", -99) <= a["start"] + a.get("hold", 1) + slack and _touches(e["rect_norm"], a["rect_norm"])
         for a in local_arts)]
@@ -110,9 +98,7 @@ def score(events, injected, slack=1):
 def summary(scope_dir):
     """One instance's numbers for result.json."""
     events, injected, info = load(scope_dir)
-    kinds = {}
-    for e in events:
-        kinds[e.get("kind", "?")] = kinds.get(e.get("kind", "?"), 0) + 1
+    kinds = dict(Counter(e.get("kind", "?") for e in events))
     seconds = info.get("seconds", 0) or 0
     out = {"events": len(events), "kinds": kinds, "seconds": seconds, "readbacks": info.get("readbacks", 0),
            "bytes_avg": round(info["bytes"] / info["readbacks"]) if info.get("readbacks") else 0, "bytes_max": info.get("max_bytes", 0),
@@ -226,8 +212,7 @@ def compare_watch(scope_dir, watch_dir, display, slack=2, pad_px=40):
     slack; a frame-level scope event covers the frame). Returns {"both", "scope_only", "watch_only"} lists of events.
     """
     scope_events, _, _ = load(scope_dir)
-    path = Path(watch_dir) / "events.jsonl"
-    watch_events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()] if path.exists() else []
+    watch_events = read_jsonl(Path(watch_dir) / "events.jsonl")
     width, height = display
     used = set()
     both, scope_only = [], []
@@ -272,7 +257,7 @@ def main(argv=None):
             scope_dir = path / "flickerscope" / name
             print("\n".join(lines(name, summary(scope_dir))))
             if watch:
-                info = json.loads((scope_dir / "summary.json").read_text(encoding="utf-8")) if (scope_dir / "summary.json").exists() else {}
+                info = load(scope_dir)[2]
                 display = tuple(info.get("layout", {}).get("display", [1920, 1080]))
                 found = compare_watch(scope_dir, path / "bursts" / watch, display)
                 print(f"  vs flicker watch {watch}: {len(found['both'])} in both, {len(found['scope_only'])} FlickerScope only, "

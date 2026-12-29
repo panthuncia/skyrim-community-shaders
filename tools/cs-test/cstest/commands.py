@@ -95,6 +95,11 @@ def run_facts(folder):
             "errors": scan["errors"], "warnings": scan["warnings"], "resolved": {}, "first_error": scan["first_error"]}
 
 
+def _run_tool(log, script, *args):
+    result = subprocess.run([sys.executable, str(TOOLS / script), *map(str, args)], capture_output=True, text=True)
+    log((result.stdout or result.stderr).rstrip())
+
+
 def compare(paths, a, b, log=print, shots=True, memory=True):
     run_a, run_b = find_run(paths, a), find_run(paths, b)
     fa, fb = run_facts(run_a), run_facts(run_b)
@@ -134,21 +139,17 @@ def compare(paths, a, b, log=print, shots=True, memory=True):
                 log(f"  B only ({kb[k]}): {k}")
 
     if shots:
-        sa = {p.stem: p for p in (run_a / "shots").glob("*.png")} if (run_a / "shots").exists() else {}
-        sb = {p.stem: p for p in (run_b / "shots").glob("*.png")} if (run_b / "shots").exists() else {}
+        sa, sb = ({p.stem: p for p in (folder / "shots").glob("*.png")} for folder in (run_a, run_b))
         common = sorted(set(sa) & set(sb))
         if common:
             log("Shots:")
             for name in common:
-                out = run_b / "shots" / f"{name}.diff-vs-{run_a.name}.png"
-                result = subprocess.run([sys.executable, str(TOOLS / "shotdiff.py"), str(sa[name]), str(sb[name]), str(out)], capture_output=True, text=True)
-                log((result.stdout or result.stderr).rstrip())
+                _run_tool(log, "shotdiff.py", sa[name], sb[name], run_b / "shots" / f"{name}.diff-vs-{run_a.name}.png")
         for name in sorted(set(sa) ^ set(sb)):
             log(f"  shot {name} only in {'A' if name in sa else 'B'}")
     if memory and (run_a / "CS-AB-memory.csv").exists() and (run_b / "CS-AB-memory.csv").exists():
         log("Memory (compare.py):")
-        result = subprocess.run([sys.executable, str(TOOLS / "compare.py"), str(run_a), str(run_b)], capture_output=True, text=True)
-        log((result.stdout or result.stderr).rstrip())
+        _run_tool(log, "compare.py", run_a, run_b)
 
 
 # ref
@@ -298,7 +299,7 @@ def roster(paths, args, log=print):
 
 def newest_dump(paths):
     """The newest run folder's switch dump (a run collects it from its slot)."""
-    dumps = sorted(paths.runs.glob(f"*/{SWITCHES_FILE}"), key=lambda p: p.stat().st_mtime) if paths.runs.exists() else []
+    dumps = sorted(paths.runs.glob(f"*/{SWITCHES_FILE}"), key=lambda p: p.stat().st_mtime)
     return dumps[-1] if dumps else None
 
 

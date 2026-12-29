@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 import sys
 import time
+from contextlib import contextmanager
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -60,75 +61,55 @@ WM_CLOSE = 0x0010
 GW_OWNER = 4
 
 
-def find(image):
-    """PIDs of running processes with this image name."""
+def _tasklist(wanted):
+    """tasklist's rows (image name, PID, ...) for a filter."""
     if not IS_WINDOWS:
         return []
     try:
-        out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {image}", "/FO", "CSV", "/NH"],
-                             capture_output=True, text=True, timeout=30).stdout
+        out = subprocess.run(["tasklist", "/FI", wanted, "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=30).stdout
     except (OSError, subprocess.TimeoutExpired):
         return []
-    pids = []
-    for row in csv.reader(io.StringIO(out)):
-        if len(row) >= 2 and row[0].lower() == image.lower():
-            try:
-                pids.append(int(row[1]))
-            except ValueError:
-                pass
-    return pids
+    return [row for row in csv.reader(io.StringIO(out)) if len(row) >= 2]
+
+
+def find(image):
+    """PIDs of running processes with this image name."""
+    return [int(row[1]) for row in _tasklist(f"IMAGENAME eq {image}") if row[0].lower() == image.lower() and row[1].isdigit()]
 
 
 def image_of(pid):
     """The image name of a running process, or None."""
-    if not IS_WINDOWS:
-        return None
+    return next((row[0] for row in _tasklist(f"PID eq {pid}") if row[1] == str(pid)), None)
+
+
+@contextmanager
+def opened(pid, access=PROCESS_QUERY_LIMITED_INFORMATION):
+    """A process's handle for a with block, or None when it cannot be opened."""
+    handle = _kernel32.OpenProcess(access, False, int(pid)) if IS_WINDOWS and pid else None
     try:
-        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=30).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    for row in csv.reader(io.StringIO(out)):
-        if len(row) >= 2 and row[1] == str(pid):
-            return row[0]
-    return None
+        yield handle
+    finally:
+        if handle:
+            _kernel32.CloseHandle(handle)
 
 
 def alive(pid):
     """Whether the process has not finished ending. A process that was told to end (TerminateProcess) already reports its exit
     code while it is still torn down and still holds its files; it counts as alive until its process object is signaled."""
-    if not pid:
-        return False
-    if not IS_WINDOWS:
-        return False
-    handle = _kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, False, int(pid))
-    if handle:
-        try:
+    with opened(pid, PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE) as handle:
+        if handle:
             return _kernel32.WaitForSingleObject(handle, 0) == WAIT_TIMEOUT
-        finally:
-            _kernel32.CloseHandle(handle)
-    handle = _kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
-    if not handle:
-        return False
-    try:
-        code = wintypes.DWORD()
-        if not _kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+    with opened(pid) as handle:
+        if not handle:
             return False
-        return code.value == STILL_ACTIVE
-    finally:
-        _kernel32.CloseHandle(handle)
+        code = wintypes.DWORD()
+        return bool(_kernel32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == STILL_ACTIVE
 
 
 def raise_priority(pid):
     """Puts a process in the above-normal priority class. Returns whether it worked."""
-    if not IS_WINDOWS or not pid:
-        return False
-    handle = _kernel32.OpenProcess(PROCESS_SET_INFORMATION, False, int(pid))
-    if not handle:
-        return False
-    try:
-        return bool(_kernel32.SetPriorityClass(handle, ABOVE_NORMAL_PRIORITY_CLASS))
-    finally:
-        _kernel32.CloseHandle(handle)
+    with opened(pid, PROCESS_SET_INFORMATION) as handle:
+        return bool(handle and _kernel32.SetPriorityClass(handle, ABOVE_NORMAL_PRIORITY_CLASS))
 
 
 CREATE_SUSPENDED = 0x00000004
@@ -151,18 +132,13 @@ def start_on_cpus(args, count, **popen):
 
 def cpus_of(pid):
     """How many logical CPUs a process may run on (its affinity mask), or 0 when it cannot be read."""
-    if not IS_WINDOWS or not pid:
-        return 0
-    handle = _kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
-    if not handle:
-        return 0
-    try:
+    with opened(pid) as handle:
+        if not handle:
+            return 0
         mask, system = ctypes.c_size_t(), ctypes.c_size_t()
         if not _kernel32.GetProcessAffinityMask(handle, ctypes.byref(mask), ctypes.byref(system)):
             return 0
         return bin(mask.value).count("1")
-    finally:
-        _kernel32.CloseHandle(handle)
 
 
 def kill(pid):
@@ -175,8 +151,8 @@ def kill(pid):
             print(f"taskkill of {pid} did not return in 30 s; carrying on", flush=True)
 
 
-def windows_of(pid):
-    """Visible top-level windows without an owner (main windows) of a process."""
+def _visible_windows(pid):
+    """A process's visible top-level windows."""
     if not IS_WINDOWS:
         return []
     found = []
@@ -184,7 +160,7 @@ def windows_of(pid):
     def callback(hwnd, _):
         owner = wintypes.DWORD()
         _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value == pid and _user32.IsWindowVisible(hwnd) and not _user32.GetWindow(hwnd, GW_OWNER):
+        if owner.value == pid and _user32.IsWindowVisible(hwnd):
             found.append(hwnd)
         return True
 
@@ -192,10 +168,13 @@ def windows_of(pid):
     return found
 
 
+def windows_of(pid):
+    """A process's main windows: visible, top-level and without an owner."""
+    return [hwnd for hwnd in _visible_windows(pid) if not _user32.GetWindow(hwnd, GW_OWNER)]
+
+
 def dialogs_of(pid):
     """A process's visible message boxes (window class #32770): [(title, text)], the text from its child windows."""
-    if not IS_WINDOWS:
-        return []
     found = []
 
     def text_of(hwnd):
@@ -203,15 +182,11 @@ def dialogs_of(pid):
         _user32.GetWindowTextW(hwnd, buffer, len(buffer))
         return buffer.value
 
-    def callback(hwnd, _):
-        owner = wintypes.DWORD()
-        _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value != pid or not _user32.IsWindowVisible(hwnd):
-            return True
+    for hwnd in _visible_windows(pid):
         kind = ctypes.create_unicode_buffer(64)
         _user32.GetClassNameW(hwnd, kind, len(kind))
         if kind.value != "#32770":
-            return True
+            continue
         parts = []
 
         def child(hwnd_child, _):
@@ -222,9 +197,6 @@ def dialogs_of(pid):
 
         _user32.EnumChildWindows(hwnd, _WNDENUMPROC(child), 0)
         found.append((text_of(hwnd), " ".join(" ".join(parts).split())))
-        return True
-
-    _user32.EnumWindows(_WNDENUMPROC(callback), 0)
     return found
 
 
@@ -304,19 +276,12 @@ def stop(pids, log=print, wait_s=15):
 
 def image_path(pid):
     """The full path of a running process's image, or None."""
-    if not IS_WINDOWS:
-        return None
-    handle = _kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
-    if not handle:
-        return None
-    try:
+    with opened(pid) as handle:
+        if not handle:
+            return None
         size = wintypes.DWORD(32768)
         buffer = ctypes.create_unicode_buffer(size.value)
-        if not _kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
-            return None
-        return buffer.value
-    finally:
-        _kernel32.CloseHandle(handle)
+        return buffer.value if _kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)) else None
 
 
 def all_pids():

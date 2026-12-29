@@ -20,10 +20,8 @@
 			auto* context = Context();
 			const auto* plugin = reinterpret_cast<const void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetTickCount64"));
 			if (a_arg == "check") {
-				if (!s_held.texture || !context) {
-					a_error = "no side texture from an earlier call";
-					return false;
-				}
+				if (!s_held.texture || !context)
+					return ::Testing::Refuse(a_error, "no side texture from an earlier call");
 				const auto updates = g_sideCopyUpdates.load(std::memory_order_relaxed) - s_held.updatesBefore;
 				auto* copy = s_held.texture->texture;
 				const auto pending = copy ? PendingUploads(copy) : 0;
@@ -50,21 +48,15 @@
 					updates, pending, read ? "ok" : "failed", pixel, kSecond);
 				Release(std::exchange(s_held.texture, nullptr));
 				s_held.plugin = nullptr;
-				if (!updates || pending) {
-					a_error = fmt::format("the new contents did not reach the CS texture ({} updates, {} pending)", updates, pending);
-					return false;
-				}
-				if (read && pixel != kSecond) {
-					a_error = fmt::format("the CS texture reads 0x{:08X}, not the new contents", pixel);
-					return false;
-				}
+				if (!updates || pending)
+					return ::Testing::Refuse(a_error, "the new contents did not reach the CS texture ({} updates, {} pending)", updates, pending);
+				if (read && pixel != kSecond)
+					return ::Testing::Refuse(a_error, "the CS texture reads 0x{:08X}, not the new contents", pixel);
 				return true;
 			}
 			auto* renderer = g_renderer.load(std::memory_order_relaxed);
-			if (!renderer || !device || !context) {
-				a_error = "no renderer or device yet";
-				return false;
-			}
+			if (!renderer || !device || !context)
+				return ::Testing::Refuse(a_error, "no renderer or device yet");
 			std::vector<std::uint32_t> pixels(kSize * kSize, kFirst);
 			D3D11_TEXTURE2D_DESC desc{};
 			desc.Width = desc.Height = kSize;
@@ -78,10 +70,8 @@
 			{
 				// The engine device's create as another module calls it: native puts it on the side device.
 				const Tripwire::ForeignDraws::OuterCaller caller(plugin);
-				if (FAILED(device->CreateTexture2D(&desc, &data, pluginTexture.put())) || !pluginTexture) {
-					a_error = "the plugin texture could not be made";
-					return false;
-				}
+				if (FAILED(device->CreateTexture2D(&desc, &data, pluginTexture.put())) || !pluginTexture)
+					return ::Testing::Refuse(a_error, "the plugin texture could not be made");
 			}
 			auto* texture = reinterpret_cast<Texture*>(CreateTexture(renderer));
 			const bool init = TextureInitExternal(texture, pluginTexture.get());
@@ -93,8 +83,7 @@
 				Tripwire::IsHandle(pluginTexture.get()) ? "is" : "is not", init, made, view, watched, FailureName(failure));
 			if (!init || !view) {
 				Release(texture);
-				a_error = std::string("the texture got no view: ") + FailureName(failure);
-				return false;
+				return ::Testing::Refuse(a_error, "the texture got no view: {}", FailureName(failure));
 			}
 			// The plugin writes new contents, on the engine's context as plugins do: it reaches the side immediate context.
 			Release(std::exchange(s_held.texture, texture));

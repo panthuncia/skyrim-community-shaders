@@ -11,9 +11,8 @@ shader_cache = "warm"
 [game]
 save = "autoload"
 autoload_mod = "Start On Save"   # the MO2 mod that loads a save at the main menu; turned off when save names one
-# The save "autoload" loads: CSLabCalm, outside Honningbrew Meadery with nobody fighting (make-calm-save.toml makes it from
-# Save95, the guard fight there that the pinned scenes' positions come from). Pinned, so a save the user makes while playing the
-# lab character does not move every config's scene. A config that needs the fight names Save95 in game.save.
+# The save "autoload" loads: outside Honningbrew Meadery with nobody fighting (make-calm-save.toml makes it from Save95). Named, so a
+# save made while playing the lab character does not move every config's scene. A config that needs the fight names Save95 in game.save.
 autoload_save = "CSLabCalm"
 # Vel'dun UI replaces the menus, and the reference shots show the game's own.
 mods_off = ["Skyrim Engine Telemetry", "Vel'dun UI"]
@@ -29,26 +28,21 @@ debug = "hang"               # DXVK's hang markers (DRED on D3D12); on for every
 [vk]
 loader_layers_disable = "*nsight*,*fossilize*,*RTSS*,*OBS_HOOK*"   # a stale Nsight implicit layer crashes Vulkan runs; Steam's fossilize layer crashes vkCreateDevice when DXVK enables its debug extensions (DXVK_DEBUG=hang with crash markers, the ISA dump); RTSS's and OBS's overlay layers can block vkCreateInstance while several lab games boot
 
-# Unset, the AMD capture panel follows the choice saved in the menu, and the lab has the user's saved settings: a run would start
-# AMD's developer tool on its own. A run that needs a capture sets this itself.
+# Unset, the choice saved in the menu counts, and a run would start AMD's developer tool on its own.
 [env]
 CS_AMD_GPU_CAPTURE = "off"
 CS_FRAME_RATE_LOG = "1"
 
-# The lab mirrors MO2's overwrite, which holds the user's saved settings. The performance overlay covers shots, so runs turn it off.
-# A lab whose saved settings never closed CS's first-start dialog (the SE instance) would open the CS menu over every run,
-# which pauses the game and covers shots.
+# Over the user's saved settings, which the lab has: the performance overlay covers shots, and CS's first-start dialog also pauses the game.
 [saved_settings.Menu]
 ShowPerformanceOverlay = false
 FirstTimeSetupCompleted = true
 
-# CS applies an installed preset pack it has not seen before. The lab's mod list has AzureHearth, which would change every shot, so a run
-# starts with it seen.
+# CS applies an installed preset pack it has not seen before, which would change every shot.
 [saved_settings.Presets]
 defaultPacksSeen = ["Default Physical Sky", "Default Post Processing", "AzureHearth"]
 
-# Runs draw at 1080p, the reference shots' size, whatever the MO2 profile's SkyrimPrefs.ini holds (3840x2160 on the lab
-# machine). A config's own [prefs_ini.Display] keys replace these.
+# The reference shots' size, whatever the MO2 profile's SkyrimPrefs.ini holds.
 [prefs_ini.Display]
 "iSize W" = 1920
 "iSize H" = 1080

@@ -8,6 +8,7 @@ import datetime
 import json
 import os
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import procs
@@ -26,6 +27,14 @@ def write_json(path, data):
     temp.replace(path)
 
 
+def read_json(path, default=None):
+    """The file's JSON, or default when it is missing or half written."""
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
 def now():
     return datetime.datetime.now().isoformat(timespec="seconds")
 
@@ -39,10 +48,7 @@ class Lock:
         self.held = False
 
     def owner(self):
-        try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
+        return read_json(self.path)
 
     @staticmethod
     def is_live(owner, alive=procs.alive):
@@ -94,6 +100,15 @@ class Lock:
                 log(f"Waiting for PID {owner.get('pid')} ({owner.get('command', '')}) to release {self.path.name}")
                 announced = True
             time.sleep(poll_s)
+
+    @contextmanager
+    def holding(self, wait_s=0, **how):
+        """The lock for the length of a with block."""
+        self.acquire(wait_s, **how)
+        try:
+            yield
+        finally:
+            self.release()
 
     def release(self):
         if self.held:

@@ -1,6 +1,5 @@
 // The command and wait registries, and the generic commands, which work with every feature off. A step names a command by "do" and
-// passes "arg". Features register their own (DCLF's under "dclf:").
-// Release builds (CS_RELEASE_PROFILE) run no test configuration: the registries take nothing and run nothing (the end of this file).
+// passes "arg". Release builds (CS_RELEASE_PROFILE) register and run nothing: see the end of this file.
 #include "Testing/Internal.h"
 #include "Utils/FormReload.h"
 
@@ -20,7 +19,6 @@
 #	include "Testing/ForeignLocalMap.h"
 #	include "Testing/ForeignScene.h"
 #	include "Testing/FrameWindow.h"
-#	include "Testing/Internal.h"
 #	include "Testing/PresentHooks.h"
 
 #	include "CSEditor/EditorWindow.h"
@@ -95,11 +93,9 @@ namespace Testing
 			return registry;
 		}
 
-		// Frames left of a move or turn command, and its amount a frame. Render thread.
-
 		/**
-		 * @brief "window drag:<W>x<H>:<frames>": a frame drag as Windows sends it. WM_ENTERSIZEMOVE, then one SetWindowPos a frame from
-		 * the window's size to <W>x<H> (the client area), then WM_EXITSIZEMOVE on the frame after the last step. Render thread.
+		 * @brief "window drag:<W>x<H>:<frames>": a frame drag as Windows sends it: WM_ENTERSIZEMOVE, one SetWindowPos a frame, then
+		 * WM_EXITSIZEMOVE on the frame after the last step. Render thread.
 		 */
 		struct Drag
 		{
@@ -112,7 +108,6 @@ namespace Testing
 		};
 		Drag dragging;
 
-		/** @brief One frame of a drag. */
 		void TickDrag()
 		{
 			auto& drag = dragging;
@@ -150,9 +145,64 @@ namespace Testing
 			return a_index < actors.size() ? std::pair{ actors[a_index].second, actors[a_index].first } : std::pair<RE::Actor*, float>{};
 		}
 
+		/** @brief Whether the actor is in the player's cell. A NearestActor filter: that one only asks when there is a player. */
+		bool InPlayersCell(RE::Actor& a_actor)
+		{
+			return a_actor.GetParentCell() == CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton())->GetParentCell();
+		}
+
+		/** @brief The reference nearest to the player, within a_range, that a_filter accepts, or null. Main thread. */
+		template <class Filter>
+		RE::TESObjectREFR* NearestReference(float a_range, Filter&& a_filter)
+		{
+			const auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+			RE::TESObjectREFR* nearest = nullptr;
+			float best = 0.0f;
+			ForEachReferenceNear(a_range, [&](RE::TESObjectREFR& a_reference) {
+				if (!a_reference.GetBaseObject() || a_reference.IsDisabled() || !a_filter(a_reference))
+					return;
+				const float distance = a_reference.GetPosition().GetSquaredDistance(player->GetPosition());
+				if (!nearest || distance < best) {
+					nearest = &a_reference;
+					best = distance;
+				}
+			});
+			return nearest;
+		}
+
+		/** @brief Calls a script's global function. False when there is no such function. */
+		template <class... Args>
+		bool CallPapyrus(const char* a_script, const char* a_function, Args... a_arguments)
+		{
+			auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> none;
+			return vm && vm->DispatchStaticCall(a_script, a_function, RE::MakeFunctionArguments(std::move(a_arguments)...), none);
+		}
+
+		/** @brief Sets a RaceMenu body morph through skee's Papyrus functions. Returns which calls were queued, for the log. */
+		std::string SetBodyMorph(RE::TESObjectREFR* a_actor, const std::string& a_morph, float a_value)
+		{
+			const bool set = CallPapyrus("NiOverride", "SetBodyMorph", a_actor, RE::BSFixedString(a_morph), RE::BSFixedString("DCLFTest"), a_value);
+			const bool update = CallPapyrus("NiOverride", "UpdateModelWeight", a_actor);
+			return fmt::format("SetBodyMorph {}, UpdateModelWeight {}", set ? "queued" : "not found", update ? "queued" : "not found");
+		}
+
+		/** @brief The form id an id inside a plugin has in this load order, or 0 when the plugin is not loaded. */
+		RE::FormID PluginForm(const std::string& a_plugin, RE::FormID a_id)
+		{
+			auto* handler = RE::TESDataHandler::GetSingleton();  // engine-read: a main thread task of the test runner
+			const auto* file = handler ? handler->LookupModByName(a_plugin) : nullptr;
+			if (!file)
+				return 0;
+			// A light plugin's forms are FE, its light index, then the low 12 bits of the id.
+			if (file->compileIndex == 0xFE)
+				return 0xFE000000u | (RE::FormID(file->smallFileCompileIndex) << 12) | (a_id & 0xFFFu);
+			return (RE::FormID(file->compileIndex) << 24) | (a_id & 0xFFFFFFu);
+		}
+
 		/**
-		 * @brief Logs where the player and the camera are, the player's cell and the land under the player. Main thread.
-		 * A shot that shows the wrong place tells from this whether the player moved (fell through the land) or the frame is wrong.
+		 * @brief Logs where the player and the camera are, the player's cell and the land under it, so a shot that shows the wrong place
+		 * tells whether the player moved (fell through the land) or the frame is wrong. Main thread.
 		 */
 		void LogPlace(std::string_view a_why)
 		{
@@ -182,12 +232,12 @@ namespace Testing
 				cameraText = fmt::format(", camera {:.0f} {:.0f} {:.0f} rotation ({:.2f} {:.2f} {:.2f}) ({:.2f} {:.2f} {:.2f}) ({:.2f} {:.2f} {:.2f})", at.x, at.y, at.z,
 					r[0][0], r[0][1], r[0][2], r[1][0], r[1][1], r[1][2], r[2][0], r[2][1], r[2][2]);
 			}
-			// The player's footing: the relevant water height (the water collision update writes it), swimming, and the controller below.
+			// The water collision update writes the relevant water height.
 			std::string footingText = "no 3D";
 			if (const auto* loaded = player->loadedData)
 				footingText = fmt::format("water height {:.0f}", loaded->relevantWaterHeight);
 			footingText += fmt::format(", swimming {}, in water {}", player->AsActorState()->IsSwimming(), player->IsInWater());
-			// What the character controller stands on: its state, the support Havok reports and the reference that owns the support body.
+			// What the character controller stands on.
 			if (auto* controller = player->GetCharController()) {
 				const auto& surface = controller->surfaceInfo;
 				const float* velocity = reinterpret_cast<const float*>(&surface.surfaceVelocity);
@@ -195,7 +245,6 @@ namespace Testing
 				if (const auto* body = controller->supportBody.get()) {
 					auto* owner = body->GetCollidable() ? RE::TESHavokUtilities::FindCollidableRef(*body->GetCollidable()) : nullptr;
 					support = owner ? fmt::format("support {:08X} ({:08X})", owner->GetFormID(), owner->GetBaseObject() ? owner->GetBaseObject()->GetFormID() : 0) : "support body without a reference";
-					// The body's Havok position in game units, its motion type, and the owner's 3D height.
 					const auto* at = reinterpret_cast<const float*>(&body->motion.motionState.transform.translation);
 					const float scale = RE::bhkWorld::GetWorldScaleInverse();
 					support += fmt::format(" at {:.0f} {:.0f} {:.0f} motion {}", at[0] * scale, at[1] * scale, at[2] * scale, static_cast<int>(body->motion.type.underlying()));
@@ -209,21 +258,17 @@ namespace Testing
 					surface.supportedState.underlying(), velocity[0], velocity[1], velocity[2], support);
 				const float* norm = reinterpret_cast<const float*>(&surface.surfaceNormal);
 				footingText += fmt::format(", surface normal {:.2f} {:.2f} {:.2f}, walkable z {:.3f}", norm[0], norm[1], norm[2], controller->zNormal);
-				// The controller's size: the shape's radius and height, its centre and scale, and the bound it was sized from.
 				const auto& bound = controller->collisionBound;
 				footingText += fmt::format(", radius {:.3f} height {:.3f} center {:.2f} scale {:.3f} actor height {:.2f}, bound center {:.1f} {:.1f} {:.1f} extents {:.1f} {:.1f} {:.1f}",
 					controller->radius, controller->height, controller->center, controller->scale, controller->actorHeight, bound.center.x, bound.center.y, bound.center.z,
 					bound.extents.x, bound.extents.y, bound.extents.z);
-				// The proxy's first contact. Havok's hkpRootCdPoint starts with its hkContactPoint: the position, then the separating normal
-				// with the distance in w.
+				// hkpRootCdPoint starts with its hkContactPoint: the position, then the separating normal with the distance in w.
 				if (auto* proxyController = skyrim_cast<RE::bhkCharProxyController*>(controller)) {
 					const auto* proxy = static_cast<const RE::hkpCharacterProxy*>(proxyController->proxy.referencedObject.get());
-					// The proxy's phantom position and velocity (Havok units).
 					if (proxy && proxy->shapePhantom) {
 						const auto* at = reinterpret_cast<const float*>(&proxy->shapePhantom->motionState.transform.translation);
 						const auto* v = reinterpret_cast<const float*>(&proxy->velocity);
 						footingText += fmt::format(", proxy at {:.3f} {:.3f} {:.3f} velocity {:.3f} {:.3f} {:.3f}", at[0], at[1], at[2], v[0], v[1], v[2]);
-						// The phantom's shape: its type, which of the controller's shapes it is, and its world box.
 						auto* phantom = const_cast<RE::hkpShapePhantom*>(proxy->shapePhantom);
 						const auto* shape = phantom->collidable.shape;
 						const auto* owner = shape ? shape->userData : nullptr;
@@ -235,7 +280,7 @@ namespace Testing
 						const auto* hi = reinterpret_cast<const float*>(&box.max);
 						footingText += fmt::format(", shape type {} controller shape {}, box {:.3f} {:.3f} {:.3f} to {:.3f} {:.3f} {:.3f}", shape ? static_cast<int>(shape->type) : -1,
 							which, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
-						// A list shape's children: each one's type, whether it is enabled, and its box in the shape's own space.
+						// A list shape's children, each with its box in the shape's own space.
 						if (shape && shape->type == RE::hkpShapeType::kList) {
 							const auto* list = static_cast<const RE::hkpListShape*>(shape);
 							alignas(16) const float identity[16]{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0 };
@@ -256,8 +301,8 @@ namespace Testing
 						const float* contact = reinterpret_cast<const float*>(proxy->manifold.data());
 						footingText += fmt::format(", {} contacts, first at {:.2f} {:.2f} {:.2f} normal {:.2f} {:.2f} {:.2f} distance {:.4f}", proxy->manifold.size(), contact[0],
 							contact[1], contact[2], contact[4], contact[5], contact[6], contact[7]);
-						// Every contact: the other body's reference and the shape key (the triangle of a mesh). An hkpRootCdPoint is 0x40 bytes:
-						// the contact point, collidable A at +0x20 with its key at +0x28, collidable B at +0x30 with its key at +0x38.
+						// An hkpRootCdPoint is 0x40 bytes: the contact point, collidable A at +0x20 with its shape key at +0x28, collidable B
+						// at +0x30 with its key at +0x38. The key is the triangle of a mesh.
 						const auto* points = reinterpret_cast<const std::byte*>(proxy->manifold.data());
 						for (std::int32_t i = 0; i < proxy->manifold.size() && i < 6; ++i) {
 							const auto* point = points + i * 0x40;
@@ -281,20 +326,21 @@ namespace Testing
 		}
 
 		/** @brief Places the player a_distance in front of a_actor and a_side to its right, facing it. Main thread. */
-		RE::NiPoint3 PlaceInFront(RE::PlayerCharacter* a_player, RE::Actor* a_actor, float a_distance, float a_side)
+		RE::NiPoint3 PlaceInFront(RE::Actor* a_actor, float a_distance, float a_side)
 		{
+			auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
 			const float heading = a_actor->GetAngleZ();
 			auto position = a_actor->GetPosition();
 			position.x += std::sin(heading) * a_distance + std::cos(heading) * a_side;
 			position.y += std::cos(heading) * a_distance - std::sin(heading) * a_side;
-			a_player->SetPosition(position, true);
-			a_player->SetHeading(heading + RE::NI_PI);
+			player->SetPosition(position, true);
+			player->SetHeading(heading + RE::NI_PI);
 			return position;
 		}
 
 		/**
-		 * @brief "cast": <spell form ID>,<left|right>[,<hold seconds>]. The player casts a spell from a hand as a player does: the spell
-		 * equipped and the hands drawn, then the hand's attack button pressed, held and released as mouse events. One cast at a time.
+		 * @brief "cast": <spell form ID>,<left|right>[,<hold seconds>]. The player equips a spell, draws the hands, then presses, holds and
+		 * releases the hand's attack button, as mouse events. One cast at a time.
 		 */
 		class Cast
 		{
@@ -304,26 +350,19 @@ namespace Testing
 				char hand[16]{};
 				unsigned formId = 0;
 				float hold = 1.0f;
-				if (std::sscanf(a_arg.c_str(), "%x,%15[a-z],%f", &formId, hand, &hold) < 2 || (std::strcmp(hand, "left") && std::strcmp(hand, "right"))) {
-					a_error = fmt::format("'{}' is not <spell form ID>,<left|right>[,<hold seconds>]", a_arg);
-					return false;
-				}
+				if (std::sscanf(a_arg.c_str(), "%x,%15[a-z],%f", &formId, hand, &hold) < 2 || (std::strcmp(hand, "left") && std::strcmp(hand, "right")))
+					return Refuse(a_error, "'{}' is not <spell form ID>,<left|right>[,<hold seconds>]", a_arg);
 				state = { formId, std::strcmp(hand, "left") == 0, hold, std::chrono::steady_clock::now(), Phase::Equip };
 				return true;
 			}
 
-			/**
-			 * @brief "attack": <left|right>[,<hold seconds>]. As "cast" with what the hand already holds: the weapons drawn, then the
-			 * hand's attack button pressed, held and released. A bow draws while held and fires at the release.
-			 */
+			/** @brief "attack": <left|right>[,<hold seconds>]. As "cast" with what the hand already holds. A bow fires at the release. */
 			static bool StartAttack(const std::string& a_arg, std::string& a_error)
 			{
 				char hand[16]{};
 				float hold = 0.2f;
-				if (std::sscanf(a_arg.c_str(), "%15[a-z],%f", hand, &hold) < 1 || (std::strcmp(hand, "left") && std::strcmp(hand, "right"))) {
-					a_error = fmt::format("'{}' is not <left|right>[,<hold seconds>]", a_arg);
-					return false;
-				}
+				if (std::sscanf(a_arg.c_str(), "%15[a-z],%f", hand, &hold) < 1 || (std::strcmp(hand, "left") && std::strcmp(hand, "right")))
+					return Refuse(a_error, "'{}' is not <left|right>[,<hold seconds>]", a_arg);
 				state = { 0, std::strcmp(hand, "left") == 0, hold, std::chrono::steady_clock::now(), Phase::Equip };
 				return true;
 			}
@@ -338,7 +377,6 @@ namespace Testing
 					AddTask([formId = state.formId, left = state.left] {
 						auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
 						if (formId == 0) {
-							// "attack": the hands keep what they hold.
 							if (player)
 								player->DrawWeaponMagicHands(true);
 							return;
@@ -400,7 +438,7 @@ namespace Testing
 			static constexpr float kDrawSeconds = 1.5f;
 			static State state;  // defined after the class: Clang needs State's member initializers complete
 
-			/** @brief One mouse button event for the hand's attack (the left button is the left hand's), on the main thread. */
+			/** @brief One mouse button event for the hand's attack, on the main thread. The left button is the left hand's. */
 			static void Send(bool a_left, float a_value, float a_held)
 			{
 				AddTask([a_left, a_value, a_held] {
@@ -419,13 +457,11 @@ namespace Testing
 
 		bool ConsoleCommand(const std::string& a_line, std::string& a_error, bool a_inEngineJob = false)
 		{
-			if (a_line.empty()) {
-				a_error = "no console command";
-				return false;
-			}
+			if (a_line.empty())
+				return Refuse(a_error, "no console command");
 			auto run = [a_line] {
-				// "<form id, 8 hex digits>.<command>" runs the command on that reference: outside the console menu the script compiler takes
-				// no form id before the dot, and there is no selected reference.
+				// "<form id, 8 hex digits>.<command>" runs on that reference: outside the console menu the script compiler takes no form id
+				// before the dot, and no reference is selected.
 				RE::TESObjectREFR* target = nullptr;
 				std::string line = a_line;
 				if (line.size() > 9 && line[8] == '.' && line.find_first_not_of("0123456789abcdefABCDEF") == 8) {
@@ -453,8 +489,7 @@ namespace Testing
 					logger::info("[TEST] job-console '{}' returned", a_line);
 				}))
 				return true;
-			a_error = "another call still waits for an engine job";
-			return false;
+			return Refuse(a_error, "another call still waits for an engine job");
 		}
 
 		/** @brief What a job of the game may create on its way: a target the device clears, and buffers with and without contents. */
@@ -477,12 +512,12 @@ namespace Testing
 		}
 
 		/**
-		 * @brief a_count new threads each look up a file load that does not exist, as a plugin's thread pool would queue one. Each takes a
-		 * slot of the IOManager's for good, and one without a slot crashes: none is started when there are too few (tsf's engine/IoThreads.h).
+		 * @brief a_count new threads each look up a file load that does not exist, as a plugin's thread pool would queue one. Each takes one of
+		 * the IOManager's slots for good, and one without a slot crashes, so none is started when there are too few.
 		 */
 		bool UseFileLoadsFromThreads(std::uint32_t a_count)
 		{
-			// The engine takes the bucket from bits 16 to 23 (the priority) and the top byte (the kind) without a check, so both are zero.
+			// The engine takes the bucket from bits 16 to 23 and from the top byte without a check, so both are zero.
 			constexpr std::int64_t kNoTask = 0x00FFFFFFFF00FFFF;
 			// The game's own threads may take some meanwhile.
 			constexpr std::uint32_t kSpare = 32;
@@ -534,11 +569,9 @@ namespace Testing
 		}
 
 		/**
-		 * @brief "loadscreens <frames>[,<model substring>]": the Mist Menu shows every distinct load screen model (or each whose path holds
-		 * the substring, any case) in turn, <frames> frames each, as LoadingMenu
-		 * shows the one it picks (AE 0x140935870 calls the setup below with the screen's object data). Run it at the main menu, where the
-		 * Mist Menu is open and no load replaces the model. Raises signal 900 (a step's wait = "signal:900") once the last model had
-		 * its frames.
+		 * @brief "loadscreens": <frames>[,<model substring>]. The Mist Menu shows each distinct load screen model whose path holds the
+		 * substring for that many frames, as LoadingMenu shows the one it picks (AE 0x140935870). Run it at the main menu, where the Mist
+		 * Menu is open and no load replaces the model. Raises signal 900 after the last one.
 		 */
 		class LoadScreenCycle
 		{
@@ -549,12 +582,9 @@ namespace Testing
 				const std::string count = a_arg.substr(0, comma);
 				const std::string filter = comma == std::string::npos ? std::string{} : Util::ToLower(a_arg.substr(comma + 1));
 				std::uint32_t frames = 0;
-				const auto [end, error] = std::from_chars(count.data(), count.data() + count.size(), frames);
 				auto* data = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton());
-				if (error != std::errc{} || end != count.data() + count.size() || !frames || !data) {
-					a_error = fmt::format("loadscreens '{}' needs the frames each model shows (and a model substring) and loaded data", a_arg);
-					return false;
-				}
+				if (!ReadNumber(count, frames) || !frames || !data)
+					return Refuse(a_error, "loadscreens '{}' needs the frames each model shows (and a model substring) and loaded data", a_arg);
 				// One entry per model path, in path order, so two runs show the same sequence.
 				std::map<std::string, const RE::TESLoadScreen::LoadNIFData*> byModel;
 				for (const auto& [screen, nif] : OwnLoadScreens(*data))
@@ -572,7 +602,6 @@ namespace Testing
 				return true;
 			}
 
-			/** @brief Once a frame: the next model when the current one had its frames. */
 			static void OnFrame()
 			{
 				std::scoped_lock lock(mutex);
@@ -581,9 +610,7 @@ namespace Testing
 				if (next == models.size()) {
 					done = true;
 					logger::info("[TEST] loadscreens: all {} models shown", models.size());
-					auto& registry = Commands();
-					std::scoped_lock signalLock(registry.mutex);
-					registry.signals.insert("900");
+					GiveSignal("900");
 					return;
 				}
 				const auto index = next++;
@@ -623,17 +650,12 @@ namespace Testing
 			static inline bool done = false;
 		};
 
-		/**
-		 * @brief The "loadscreen" command with a model path substring. Every load screen shows the object of the first one whose model holds
-		 * it, so the next loads show that model whichever screen the game picks.
-		 */
+		/** @brief "loadscreen": <model substring>. Every load screen shows the first model whose path holds it, whichever screen the game picks. */
 		bool ForceLoadScreen(const std::string& a_arg, std::string& a_error)
 		{
 			auto* data = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton());
-			if (!data || a_arg.empty()) {
-				a_error = "a load screen needs a model substring and loaded data";
-				return false;
-			}
+			if (!data || a_arg.empty())
+				return Refuse(a_error, "a load screen needs a model substring and loaded data");
 			auto& screens = data->GetFormArray<RE::TESLoadScreen>();
 			auto& own = OwnLoadScreens(*data);
 			RE::TESLoadScreen::LoadNIFData* chosen = nullptr;
@@ -646,10 +668,8 @@ namespace Testing
 					break;
 				}
 			}
-			if (!chosen) {
-				a_error = fmt::format("no load screen's model holds '{}'", a_arg);
-				return false;
-			}
+			if (!chosen)
+				return Refuse(a_error, "no load screen's model holds '{}'", a_arg);
 			for (auto* screen : screens)
 				if (screen)
 					screen->loadNIFData = chosen;
@@ -657,11 +677,7 @@ namespace Testing
 			return true;
 		}
 
-		/**
-		 * @brief An engine render target by RE::RENDER_TARGETS index, or one of a few names: framebuffer, main, normal, motion,
-		 * shadowmask, sao, indirect, vl (the half-resolution volumetric lighting), ssr, or cube0 to cube5 (a face of the water reflection
-		 * cube: ScreenshotFeature::kCubeFaceTarget + the face). -1 when it is neither.
-		 */
+		/** @brief An engine render target by RE::RENDER_TARGETS index or by a name below, or cube0 to cube5 (a face of the water reflection cube). Else -1. */
 		std::int32_t EngineTargetOf(std::string_view a_text)
 		{
 			if (a_text.size() == 5 && a_text.starts_with("cube") && a_text[4] >= '0' && a_text[4] <= '5')
@@ -674,15 +690,12 @@ namespace Testing
 				if (a_text == name)
 					return static_cast<std::int32_t>(target);
 			std::int32_t index = -1;
-			const auto [end, parsed] = std::from_chars(a_text.data(), a_text.data() + a_text.size(), index);
-			if (parsed != std::errc{} || end != a_text.data() + a_text.size() || index < 0 || index >= static_cast<std::int32_t>(T::kTOTAL))
-				return -1;
-			return index;
+			return ReadNumber(a_text, index) && index >= 0 && index < static_cast<std::int32_t>(T::kTOTAL) ? index : -1;
 		}
 
 		/**
-		 * @brief Refuses an engine target with no memory this session (EngineTargetSet's unbacked set): a capture of one would be a GPU use
-		 * of it, fatal in the render graph's modes. Its replacement is a graph resource, which a capture cannot name.
+		 * @brief Refuses an engine target with no memory this session: a capture would use it on the GPU, which is fatal in the render
+		 * graph's modes. Its replacement is a graph resource, which a capture cannot name.
 		 */
 		bool Backed(std::int32_t a_target, std::string_view a_command, std::string& a_error)
 		{
@@ -691,15 +704,40 @@ namespace Testing
 			const auto ref = RenderGraph::Engine::Targets::Colour(static_cast<std::uint32_t>(a_target));
 			if (!RenderGraph::Engine::Targets::Unbacked(ref))
 				return true;
-			a_error = fmt::format("{}: engine target {} has no memory this session ({})", a_command, a_target,
+			return Refuse(a_error, "{}: engine target {} has no memory this session ({})", a_command, a_target,
 				RenderGraph::Engine::Targets::UnbackedReason(ref));
-			return false;
+		}
+
+		/** @brief Makes the folder shots go to, or a burst's own. Outside a test run both are under dclf-shots in the log folder. */
+		std::filesystem::path MakeShotFolder(const std::string& a_burst = {})
+		{
+			const auto run = RunDirectory();
+			auto folder = run.empty() ? logger::log_directory().value_or(std::filesystem::path{}) / "dclf-shots" : run;
+			if (!a_burst.empty())
+				folder = folder / "bursts" / a_burst;
+			else if (!run.empty())
+				folder /= "shots";
+			std::error_code error;
+			std::filesystem::create_directories(folder, error);
+			return folder;
 		}
 
 		/**
-		 * @brief "shot": <name>[@<target>], a PNG of the frame (shots/<name>.png), or with a target, of that engine render target as the
-		 * frame left it (EngineTargetOf: an index or a name), for reading back a frame's intermediate results.
+		 * @brief The first game snapshot a capture asked for now may render. Inside a game update it is the next update's, the first with
+		 * this step's work in it. Outside one (the main menu, a loading screen) any will do.
 		 */
+		std::uint64_t FirstSnapshot()
+		{
+			return Snapshot::InGameUpdate() ? Snapshot::LastGameId() + 1 : 0;
+		}
+
+		/** @brief Whether a_name is letters, digits, '-' and '_' only, and not empty. */
+		bool IsPlainName(std::string_view a_name)
+		{
+			return !a_name.empty() && std::ranges::all_of(a_name, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_'; });
+		}
+
+		/** @brief "shot": <name>[@<target>], a PNG of the frame, or of an engine render target (EngineTargetOf) as the frame left it. */
 		bool Shot(const std::string& a_arg, std::string& a_error)
 		{
 			const auto at = a_arg.find('@');
@@ -707,29 +745,18 @@ namespace Testing
 			std::int32_t target = -1;
 			if (at != std::string::npos) {
 				target = EngineTargetOf(std::string_view(a_arg).substr(at + 1));
-				if (target < 0) {
-					a_error = fmt::format("shot '{}': the target is an engine render target's index or framebuffer, main, normal, motion, shadowmask, sao, indirect, vl, ssr or cube0-cube5",
+				if (target < 0)
+					return Refuse(a_error, "shot '{}': the target is an engine render target's index or framebuffer, main, normal, motion, shadowmask, sao, indirect, vl, ssr or cube0-cube5",
 						a_arg);
-					return false;
-				}
 				if (!Backed(target, fmt::format("shot '{}'", a_arg), a_error))
 					return false;
 			}
-			if (name.empty()) {
-				a_error = "a shot needs a name";
-				return false;
-			}
+			if (name.empty())
+				return Refuse(a_error, "a shot needs a name");
 			if (const auto model = ShownLoadScreenModel(); !model.empty())
 				logger::info("[TEST] shot {} with the loading menu showing {}", name, model);
-			auto directory = RunDirectory();
-			directory = directory.empty() ? logger::log_directory().value_or(std::filesystem::path{}) / "dclf-shots" : directory / "shots";
-			std::error_code error;
-			std::filesystem::create_directories(directory, error);
-			// Inside a game update the shot renders the next update's snapshot, the first with this step's work in it (the
-			// steps' game work runs after the update). A repeated or older snapshot is not shot. Outside an update (the main menu, a
-			// loading screen), the next frame.
-			const std::uint64_t minSnapshot = Snapshot::InGameUpdate() ? Snapshot::LastGameId() + 1 : 0;
-			globals::features::screenshotFeature.RequestCapture(directory / (name + ".png"), minSnapshot, target);
+			const auto minSnapshot = FirstSnapshot();
+			globals::features::screenshotFeature.RequestCapture(MakeShotFolder() / (name + ".png"), minSnapshot, target);
 			logger::info("[TEST] shot {} asked at game snapshot {}: renders snapshot {} or newer{}", name, Snapshot::LastGameId(), minSnapshot,
 				target >= 0 ? fmt::format(", engine target {}", target) : std::string());
 			LogPlace(fmt::format("shot {}", name));
@@ -740,11 +767,10 @@ namespace Testing
 		}
 
 		/**
-		* @brief "flicker-watch": `<name>[:<threshold>][:record]`, a flicker watch into <run>/bursts/<name> (ScreenshotBurst's Watch): every
-		* rendered frame until the game exits, scored as it arrives; a tile spike over the threshold (default 20, 8-bit luma) logs an event,
-		* adds a line to events.jsonl and saves PNGs of the frames around it. `record` also keeps every frame's grid and drawn camera in
-		* record/, for scoring the run again offline. For interactive runs: it takes the Presents for good.
-		*/
+		 * @brief "flicker-watch": <name>[:<threshold>][:record]. Scores every rendered frame until the game exits. A tile spike over the
+		 * threshold (20 by default, in 8-bit luma) adds a line to events.jsonl and saves PNGs of the frames around it. "record" also keeps
+		 * every frame's grid and camera, for scoring the run again offline. It takes the Presents for good.
+		 */
 		bool FlickerWatch(const std::string& a_arg, std::string& a_error)
 		{
 			auto rest = std::string_view(a_arg);
@@ -763,42 +789,29 @@ namespace Testing
 					record = true;
 					continue;
 				}
-				const auto [end, parsed] = std::from_chars(part.data(), part.data() + part.size(), threshold);
-				if (parsed != std::errc{} || end != part.data() + part.size() || !(threshold >= 1.0f && threshold <= 255.0f)) {
-					a_error = fmt::format("flicker-watch '{}': '{}' is neither a threshold of 1-255 nor 'record'", a_arg, part);
-					return false;
-				}
+				if (!ReadNumber(part, threshold) || !(threshold >= 1.0f && threshold <= 255.0f))
+					return Refuse(a_error, "flicker-watch '{}': '{}' is neither a threshold of 1-255 nor 'record'", a_arg, part);
 			}
-			const bool nameOk = !name.empty() && std::ranges::all_of(name, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_'; });
-			if (!nameOk) {
-				a_error = fmt::format("flicker-watch '{}': expected <name>[:<threshold>][:record], a name of letters, digits, '-' and '_'", a_arg);
-				return false;
-			}
-			auto directory = RunDirectory();
-			directory = (directory.empty() ? logger::log_directory().value_or(std::filesystem::path{}) / "dclf-shots" : directory) / "bursts" / name;
-			std::error_code error;
-			std::filesystem::create_directories(directory, error);
-			const std::uint64_t minSnapshot = Snapshot::InGameUpdate() ? Snapshot::LastGameId() + 1 : 0;
-			ScreenshotBurst::Taker::RequestWatch(directory, threshold, record, minSnapshot);
+			if (!IsPlainName(name))
+				return Refuse(a_error, "flicker-watch '{}': expected <name>[:<threshold>][:record], a name of letters, digits, '-' and '_'", a_arg);
+			const auto minSnapshot = FirstSnapshot();
+			ScreenshotBurst::Taker::RequestWatch(MakeShotFolder(name), threshold, record, minSnapshot);
 			logger::info("[TEST] flicker watch {} asked at game snapshot {}, threshold {:.1f}{}", name, Snapshot::LastGameId(), threshold,
 				record ? ", recording every frame" : "");
 			return true;
 		}
 
 		/**
-		* @brief "burst": `<name>:<count>[:grid][@<target>]`, captures of count consecutive rendered frames into <run>/bursts/<name>
-		* (ScreenshotBurst): burst.json, grid.bin and a PNG of each frame (not with `grid`). The harness scores their frame-to-frame
-		* changes. With a target (EngineTargetOf), each capture is that engine render target as the frame left it.
-		*/
+		 * @brief "burst": <name>:<count>[:grid][@<target>]. Captures that many frames in a row, of an engine render target if one is named:
+		 * burst.json, grid.bin and, without "grid", a PNG of each. The harness scores their frame-to-frame changes.
+		 */
 		bool Burst(const std::string& a_arg, std::string& a_error)
 		{
 			const auto at = a_arg.find('@');
 			const std::string spec = a_arg.substr(0, at);
 			std::int32_t target = -1;
-			if (at != std::string::npos && (target = EngineTargetOf(std::string_view(a_arg).substr(at + 1))) < 0) {
-				a_error = fmt::format("burst '{}': the target is an engine render target's index or a name EngineTargetOf knows", a_arg);
-				return false;
-			}
+			if (at != std::string::npos && (target = EngineTargetOf(std::string_view(a_arg).substr(at + 1))) < 0)
+				return Refuse(a_error, "burst '{}': the target is an engine render target's index or a name EngineTargetOf knows", a_arg);
 			if (target >= 0 && !Backed(target, fmt::format("burst '{}'", a_arg), a_error))
 				return false;
 			const auto first = spec.find(':');
@@ -806,34 +819,23 @@ namespace Testing
 			std::string count = first == std::string::npos ? std::string{} : spec.substr(first + 1);
 			bool png = true;
 			if (const auto second = count.find(':'); second != std::string::npos) {
-				if (count.substr(second + 1) != "grid") {
-					a_error = fmt::format("burst '{}': the third part may only be 'grid'", a_arg);
-					return false;
-				}
+				if (count.substr(second + 1) != "grid")
+					return Refuse(a_error, "burst '{}': the third part may only be 'grid'", a_arg);
 				png = false;
 				count.resize(second);
 			}
 			std::uint32_t frames = 0;
-			const auto [end, parsed] = std::from_chars(count.data(), count.data() + count.size(), frames);
-			const bool nameOk = !name.empty() && std::ranges::all_of(name, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_'; });
-			if (!nameOk || parsed != std::errc{} || end != count.data() + count.size() || frames < 3 || frames > 600) {
-				a_error = fmt::format("burst '{}': expected <name>:<count>[:grid], a name of letters, digits, '-' and '_' and a count of 3-600", a_arg);
-				return false;
-			}
-			auto directory = RunDirectory();
-			directory = (directory.empty() ? logger::log_directory().value_or(std::filesystem::path{}) / "dclf-shots" : directory) / "bursts" / name;
-			std::error_code error;
-			std::filesystem::create_directories(directory, error);
-			// As a shot: inside a game update, from the next update's snapshot.
-			const std::uint64_t minSnapshot = Snapshot::InGameUpdate() ? Snapshot::LastGameId() + 1 : 0;
-			ScreenshotBurst::Taker::RequestBurst(directory, frames, png, minSnapshot, target);
+			if (!IsPlainName(name) || !ReadNumber(count, frames) || frames < 3 || frames > 600)
+				return Refuse(a_error, "burst '{}': expected <name>:<count>[:grid], a name of letters, digits, '-' and '_' and a count of 3-600", a_arg);
+			const auto minSnapshot = FirstSnapshot();
+			ScreenshotBurst::Taker::RequestBurst(MakeShotFolder(name), frames, png, minSnapshot, target);
 			logger::info("[TEST] burst {} of {} frames asked at game snapshot {}: from snapshot {} on{}", name, frames, Snapshot::LastGameId(), minSnapshot,
 				target >= 0 ? fmt::format(", engine target {}", target) : std::string());
 			return true;
 		}
 
-		// "window inactive:<ms>": while set, the game's GetActiveWindow import returns no window, as it does for a game that lost the
-		// foreground, so the engine's message loop skips Main::Update.
+		// "window inactive:<ms>": while set, GetActiveWindow gives the game no window, as when it lost the foreground, so the engine's
+		// message loop skips Main::Update.
 		std::atomic<bool> g_testInactive{ false };
 		HWND(WINAPI* g_getActiveWindow)() = nullptr;
 
@@ -842,45 +844,41 @@ namespace Testing
 			return g_testInactive.load(std::memory_order_acquire) ? nullptr : g_getActiveWindow();
 		}
 
+		/** @brief The window's size when its client area is a_width by a_height, with the frame its style draws. */
+		SIZE OuterSize(HWND a_window, unsigned a_width, unsigned a_height)
+		{
+			RECT rect{ 0, 0, static_cast<LONG>(a_width), static_cast<LONG>(a_height) };
+			::AdjustWindowRectEx(&rect, static_cast<DWORD>(::GetWindowLongPtrW(a_window, GWL_STYLE)), FALSE, static_cast<DWORD>(::GetWindowLongPtrW(a_window, GWL_EXSTYLE)));
+			return { rect.right - rect.left, rect.bottom - rect.top };
+		}
+
 		bool Window(const std::string& a_arg, std::string& a_error)
 		{
 			DXGI_SWAP_CHAIN_DESC desc{};
 			const HWND window = globals::d3d::swapChain && SUCCEEDED(globals::d3d::swapChain->GetDesc(&desc)) ? desc.OutputWindow : nullptr;
-			if (!window) {
-				a_error = "the game has no swap chain window yet";
-				return false;
-			}
+			if (!window)
+				return Refuse(a_error, "the game has no swap chain window yet");
 			unsigned width = 0, height = 0, frames = 0;
 			bool done = false;
 			if (a_arg.starts_with("drag:")) {
-				if (std::sscanf(a_arg.c_str(), "drag:%ux%u:%u", &width, &height, &frames) != 3 || !width || !height || !frames) {
-					a_error = fmt::format("'{}' is not drag:<W>x<H>:<frames>", a_arg);
-					return false;
-				}
-				if (dragging.active) {
-					a_error = "a window drag is still running";
-					return false;
-				}
+				if (std::sscanf(a_arg.c_str(), "drag:%ux%u:%u", &width, &height, &frames) != 3 || !width || !height || !frames)
+					return Refuse(a_error, "'{}' is not drag:<W>x<H>:<frames>", a_arg);
+				if (dragging.active)
+					return Refuse(a_error, "a window drag is still running");
 				RECT outer{};
-				if (!::GetWindowRect(window, &outer)) {
-					a_error = "the window's size cannot be read";
-					return false;
-				}
-				RECT rect{ 0, 0, static_cast<LONG>(width), static_cast<LONG>(height) };
-				::AdjustWindowRectEx(&rect, static_cast<DWORD>(::GetWindowLongPtrW(window, GWL_STYLE)), FALSE, static_cast<DWORD>(::GetWindowLongPtrW(window, GWL_EXSTYLE)));
-				dragging = { window, outer.right - outer.left, outer.bottom - outer.top, rect.right - rect.left, rect.bottom - rect.top, frames, 0, true };
-				// Posted before the first step, so the window thread sees the drag start first, as in a real drag.
+				if (!::GetWindowRect(window, &outer))
+					return Refuse(a_error, "the window's size cannot be read");
+				const auto size = OuterSize(window, width, height);
+				dragging = { window, outer.right - outer.left, outer.bottom - outer.top, size.cx, size.cy, frames, 0, true };
+				// Posted before the first step, as in a real drag.
 				done = ::PostMessageW(window, WM_ENTERSIZEMOVE, 0, 0);
 			} else if (a_arg == "minimize" || a_arg == "restore") {
 				done = ::PostMessageW(window, WM_SYSCOMMAND, a_arg == "minimize" ? SC_MINIMIZE : SC_RESTORE, 0);
 			} else if (a_arg.starts_with("minimize:")) {
-				// Minimized for the time, then restored from a thread: the steps count game updates, which may stop while minimized,
-				// so a later restore step might never run.
+				// Restored from a thread: the steps count game updates, which may stop while minimized, so a restore step might never run.
 				unsigned ms = 0;
-				if (std::sscanf(a_arg.c_str(), "minimize:%u", &ms) != 1 || !ms) {
-					a_error = fmt::format("'{}' is not minimize:<ms>", a_arg);
-					return false;
-				}
+				if (std::sscanf(a_arg.c_str(), "minimize:%u", &ms) != 1 || !ms)
+					return Refuse(a_error, "'{}' is not minimize:<ms>", a_arg);
 				done = ::PostMessageW(window, WM_SYSCOMMAND, SC_MINIMIZE, 0);
 				std::thread([window, ms] {
 					::Sleep(ms);
@@ -888,25 +886,18 @@ namespace Testing
 					logger::info("[TEST] window restored after {} ms minimized: {}", ms, back ? "sent" : "failed");
 				}).detach();
 			} else if (a_arg.starts_with("inactive:")) {
-				// A tab-out as the engine sees it, in a run that keeps bAlwaysActive on: bAlwaysActive off, WM_ACTIVATE inactive and no
-				// active window for the game, so Main::SetActive(false) pauses the timer and the message loop skips Main::Update; after
-				// the time, all three back.
+				// A tab-out in a run that keeps bAlwaysActive on. With all three set, Main::SetActive(false) pauses the timer and the message
+				// loop skips Main::Update.
 				unsigned ms = 0;
-				if (std::sscanf(a_arg.c_str(), "inactive:%u", &ms) != 1 || !ms) {
-					a_error = fmt::format("'{}' is not inactive:<ms>", a_arg);
-					return false;
-				}
+				if (std::sscanf(a_arg.c_str(), "inactive:%u", &ms) != 1 || !ms)
+					return Refuse(a_error, "'{}' is not inactive:<ms>", a_arg);
 				auto* always = RE::GetINISetting("bAlwaysActive:General");
-				if (!always) {
-					a_error = "bAlwaysActive:General is not a setting";
-					return false;
-				}
+				if (!always)
+					return Refuse(a_error, "bAlwaysActive:General is not a setting");
 				if (!g_getActiveWindow) {
 					const auto previous = SKSE::PatchIAT(&TestGetActiveWindow, "user32.dll", "GetActiveWindow");
-					if (!previous) {
-						a_error = "the game's GetActiveWindow import could not be patched";
-						return false;
-					}
+					if (!previous)
+						return Refuse(a_error, "the game's GetActiveWindow import could not be patched");
 					g_getActiveWindow = reinterpret_cast<HWND(WINAPI*)()>(previous);
 				}
 				always->data.b = false;
@@ -924,13 +915,10 @@ namespace Testing
 			} else if (a_arg == "foreground") {
 				done = Input::CursorGate::TakeForeground();
 			} else if (std::sscanf(a_arg.c_str(), "%ux%u", &width, &height) == 2 && width && height) {
-				// The client area at that size, the frame around it as the window's style draws it.
-				RECT rect{ 0, 0, static_cast<LONG>(width), static_cast<LONG>(height) };
-				::AdjustWindowRectEx(&rect, static_cast<DWORD>(::GetWindowLongPtrW(window, GWL_STYLE)), FALSE, static_cast<DWORD>(::GetWindowLongPtrW(window, GWL_EXSTYLE)));
-				done = ::SetWindowPos(window, nullptr, 0, 0, rect.right - rect.left, rect.bottom - rect.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+				const auto size = OuterSize(window, width, height);
+				done = ::SetWindowPos(window, nullptr, 0, 0, size.cx, size.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
 			} else {
-				a_error = fmt::format("'{}' is not minimize, minimize:<ms>, restore, background, foreground, inactive:<ms>, <W>x<H> or drag:<W>x<H>:<frames>", a_arg);
-				return false;
+				return Refuse(a_error, "'{}' is not minimize, minimize:<ms>, restore, background, foreground, inactive:<ms>, <W>x<H> or drag:<W>x<H>:<frames>", a_arg);
 			}
 			logger::info("[TEST] window {}: {}", a_arg, done ? "sent" : "failed");
 			return true;
@@ -969,7 +957,7 @@ namespace Testing
 				editor->UnlockWeather();
 				return true;
 			}
-			// "blend:<weather>": the lock is given up and the sky changes to the weather over its own transition time, as the editor's switch does.
+			// "blend:<weather>": the sky changes to the weather over its own transition time, as the editor's switch does.
 			constexpr std::string_view kBlend = "blend:";
 			const bool blend = a_arg.starts_with(kBlend);
 			auto* weather = FindWeather(blend ? a_arg.substr(kBlend.size()) : a_arg, a_error);
@@ -989,24 +977,45 @@ namespace Testing
 			return true;
 		}
 
+		/** @brief A command whose work is one task on the main thread, which gets the command's argument. */
+		void RegisterTask(std::string a_name, std::function<void(const std::string& a_arg)> a_task)
+		{
+			RegisterCommand(std::move(a_name), [task = std::move(a_task)](const std::string& a_arg, std::string&) {
+				AddTask([task, a_arg] { task(a_arg); });
+				return true;
+			});
+		}
+
+		/** @brief A command that acts as another plugin does: "check", or how many updates or displays it acts in. */
+		void RegisterForeign(std::string a_name, bool (*a_check)(std::string&), void (*a_start)(std::uint32_t))
+		{
+			RegisterCommand(std::move(a_name), [a_check, a_start](const std::string& a_arg, std::string& a_error) {
+				if (a_arg == "check")
+					return a_check(a_error);
+				std::uint32_t count = 0;
+				if (!ReadNumber(a_arg, count) || !count || count > 100000)
+					return Refuse(a_error, "'{}' is not check or a count from 1 to 100000", a_arg);
+				a_start(count);
+				return true;
+			});
+		}
+
 		void RegisterGeneric()
 		{
 			RegisterCommand("console", [](const std::string& a_arg, std::string& a_error) { return ConsoleCommand(a_arg, a_error); });
-			// "job-console": as "console", but inside an engine job the render-safe barrier waits for, as a script or a menu's callback runs
-			// one there. "job-create": textures and buffers made in such a job.
+			// "job-console": as "console", but inside an engine job that the render-safe barrier waits for, where a script or a menu's
+			// callback may run one. "job-create": textures and buffers made in such a job.
 			RegisterCommand("job-console", [](const std::string& a_arg, std::string& a_error) { return ConsoleCommand(a_arg, a_error, true); });
 			RegisterCommand("job-create", [](const std::string&, std::string& a_error) {
 				if (Scheduling::EngineJobs::RunBeforeRenderSafe(&CreateInEngineJob))
 					return true;
-				a_error = "another call still waits for an engine job";
-				return false;
+				return Refuse(a_error, "another call still waits for an engine job");
 			});
 			// "io-threads [count]": that many new threads use the engine's queue of file loads, as a plugin's thread pool does.
 			RegisterCommand("io-threads", [](const std::string& a_arg, std::string& a_error) {
 				if (UseFileLoadsFromThreads(a_arg.empty() ? 64 : static_cast<std::uint32_t>(std::strtoul(a_arg.c_str(), nullptr, 10))))
 					return true;
-				a_error = "the queue has no slots for them";
-				return false;
+				return Refuse(a_error, "the queue has no slots for them");
 			});
 			RegisterCommand("exit", [](const std::string&, std::string&) {
 				RequestExit();
@@ -1026,24 +1035,18 @@ namespace Testing
 			RegisterCommand("weather", Weather);
 			RegisterCommand("feature", SetFeature);
 			RegisterCommand("setting", SetSetting);
-			// "settings", inside the next ImGui frame as the menu's buttons act: "save" writes the user config as the menu's Save
-			// does, "load" reads it back as Restore Saved Settings does, "restore=<ShortName>" is the feature's Restore Defaults,
-			// "show=<ShortName>" logs the feature's settings JSON.
+			// "settings": save|load, as the menu's Save and Restore Saved Settings; restore=<ShortName>, the feature's Restore Defaults;
+			// show=<ShortName>, which logs its settings JSON. Inside the next ImGui frame, as the menu's buttons act.
 			RegisterCommand("settings", [](const std::string& a_arg, std::string& a_error) {
 				Feature* feature = nullptr;
 				const auto equals = a_arg.find('=');
 				const auto verb = a_arg.substr(0, equals);
 				if (equals != std::string::npos && (verb == "show" || verb == "restore")) {
-					const auto& list = Feature::GetFeatureList();
-					const auto found = std::ranges::find_if(list, [name = a_arg.substr(equals + 1)](Feature* a_feature) { return a_feature && a_feature->GetShortName() == name; });
-					if (found == list.end()) {
-						a_error = fmt::format("no feature '{}'", a_arg.substr(equals + 1));
-						return false;
-					}
-					feature = *found;
+					feature = Feature::FindAnyFeatureByShortName(a_arg.substr(equals + 1));
+					if (!feature)
+						return Refuse(a_error, "no feature '{}'", a_arg.substr(equals + 1));
 				} else if (a_arg != "save" && a_arg != "load") {
-					a_error = fmt::format("'{}' is not save, load, restore=<feature> or show=<feature>", a_arg);
-					return false;
+					return Refuse(a_error, "'{}' is not save, load, restore=<feature> or show=<feature>", a_arg);
 				}
 				Menu::GetSingleton()->PostUiTask([a_arg, verb, feature] {
 					if (verb == "show") {
@@ -1062,16 +1065,13 @@ namespace Testing
 				});
 				return true;
 			});
-			// "timestep": the game timer's fixed step in milliseconds (BSTimer's clamp, what iFPSClamp sets), 0 for the wall clock. With a
-			// fixed step every update advances the same game time, so runs at different render rates reach the same game time per frame.
+			// "timestep": the game timer's fixed step in milliseconds (BSTimer's clamp), 0 for the wall clock. With one, runs at different
+			// render rates reach the same game time per frame.
 			RegisterCommand("timestep", [](const std::string& a_arg, std::string& a_error) {
 				float ms = 0.0f;
-				const auto [end, error] = std::from_chars(a_arg.data(), a_arg.data() + a_arg.size(), ms);
 				auto* timer = RE::BSTimer::GetSingleton();
-				if (error != std::errc{} || end != a_arg.data() + a_arg.size() || ms < 0.0f || !timer) {
-					a_error = fmt::format("timestep '{}' is not a step in milliseconds (0 for the wall clock)", a_arg);
-					return false;
-				}
+				if (!ReadNumber(a_arg, ms) || ms < 0.0f || !timer)
+					return Refuse(a_error, "timestep '{}' is not a step in milliseconds (0 for the wall clock)", a_arg);
 				timer->clamp = ms;
 				timer->clampRemainder = 0.0f;
 				logger::info("[TEST] timestep: the game timer steps {}", ms > 0.0f ? fmt::format("{} ms an update", ms) : std::string("by the wall clock"));
@@ -1083,25 +1083,21 @@ namespace Testing
 					globals::profiler->KeepActive(1u << 30);
 					return true;
 				}
-				if (a_arg != "dump") {
-					a_error = "profiler takes on or dump";
-					return false;
-				}
+				if (a_arg != "dump")
+					return Refuse(a_error, "profiler takes on or dump");
 				const auto stats = globals::profiler->GetStatistics();
 				logger::info("[TEST] profiler: {} passes, {:.3f} ms GPU in the last frame", stats.size(), globals::profiler->GetTotalTimeMs());
 				for (const auto& pass : stats)
 					logger::info("[TEST] profiler pass '{}': GPU {:.3f} ms (avg {:.3f}), valid {}", pass.name, pass.gpuTimeMs, pass.avgMs, pass.valid);
 				return true;
 			});
-			// "call": <owner>.<name>[=<arg>], a feature's registered test command (RegisterFeatureCommand).
+			// "call": <owner>.<name>[=<arg>], a command of RegisterFeatureCommand.
 			RegisterCommand("call", [](const std::string& a_arg, std::string& a_error) {
 				const auto equals = a_arg.find('=');
 				const std::string target = a_arg.substr(0, equals);
 				const auto dot = target.find('.');
-				if (dot == std::string::npos || dot == 0 || dot + 1 == target.size()) {
-					a_error = fmt::format("'{}' is not <owner>.<name>[=<arg>]", a_arg);
-					return false;
-				}
+				if (dot == std::string::npos || dot == 0 || dot + 1 == target.size())
+					return Refuse(a_error, "'{}' is not <owner>.<name>[=<arg>]", a_arg);
 				const std::string arg = equals == std::string::npos ? std::string{} : a_arg.substr(equals + 1);
 				return RunFeatureCommand(std::string_view(target).substr(0, dot), std::string_view(target).substr(dot + 1), arg, a_error);
 			});
@@ -1117,9 +1113,7 @@ namespace Testing
 			RegisterTintCommand();
 			RegisterPluginTextureCommand();
 			RegisterCommand("signal", [](const std::string& a_arg, std::string&) {
-				auto& registry = Commands();
-				std::scoped_lock lock(registry.mutex);
-				registry.signals.insert(a_arg);
+				GiveSignal(a_arg);
 				return true;
 			});
 			RegisterCommand("mark", [](const std::string& a_arg, std::string&) {
@@ -1137,7 +1131,6 @@ namespace Testing
 				logger::info("[TEST] VRAM attribution written to {}", path.string());
 				Vram::BlockTrim::LogCensus("vram-json");
 				logger::info("[TEST] superseded imports: {}", DCLF::GpuTextures::Get().DescribeSuperseded());
-				// The engine's geometry pages: their memory against the bytes the objects in them hold.
 				if (auto* geometry = RenderGraphRuntime::Get().GeometryPool()) {
 					const auto lines = geometry->MakeReport().Lines();
 					for (std::size_t i = 0; i < std::min<std::size_t>(lines.size(), 3); ++i)
@@ -1148,49 +1141,39 @@ namespace Testing
 				}
 				return true;
 			});
-			// "holders-json": the holder table's census, every row counted on its own side, written a few frames later (the "[HOLDERS]
-			// census written" line) to CommunityShaders-Holders-<n>.json in the log folder, numbered from 1 per run as the VRAM dumps are.
+			// "holders-json": the holder table's census, into CommunityShaders-Holders-<n>.json in the log folder a few frames later.
 			RegisterCommand("holders-json", [](const std::string&, std::string&) {
 				static std::uint32_t dumps = 0;
 				Snapshot::Holders::RequestCensus(logger::log_directory().value_or(std::filesystem::path{}) / fmt::format("CommunityShaders-Holders-{}.json", ++dumps));
 				return true;
 			});
-			// "vram-budget-limit": <MiB>, caps the video memory budget (0 removes the cap) for everything that keeps to the shared target and for
-			// ORG's allocator: a budget that falls mid-run, as when another application takes video memory. Above the cap the allocator also
-			// places what it can in system memory.
+			// "vram-budget-limit": <MiB>, caps the video memory budget as when another application takes video memory; 0 removes the cap.
+			// Above it ORG's allocator also places what it can in system memory.
 			RegisterCommand("vram-budget-limit", [](const std::string& a_arg, std::string& a_error) {
 				std::uint64_t mib = 0;
-				const auto parsed = std::from_chars(a_arg.data(), a_arg.data() + a_arg.size(), mib);
-				if (parsed.ec != std::errc{} || parsed.ptr != a_arg.data() + a_arg.size()) {
-					a_error = fmt::format("'{}' is not a number of MiB", a_arg);
-					return false;
-				}
+				if (!ReadNumber(a_arg, mib))
+					return Refuse(a_error, "'{}' is not a number of MiB", a_arg);
 				Vram::BlockTrim::SetTestBudgetLimit(mib);
 				return true;
 			});
 			// "pov": first|third, as the POV key switches it; no console command does.
 			RegisterCommand("pov", [](const std::string& a_arg, std::string& a_error) {
-				if (a_arg != "first" && a_arg != "third") {
-					a_error = "not first or third";
-					return false;
-				}
+				if (a_arg != "first" && a_arg != "third")
+					return Refuse(a_error, "not first or third");
 				AddTask([first = a_arg == "first"] {
 					if (auto* camera = CS_ENGINE_READ(Camera, Other, RE::PlayerCamera::GetSingleton()))
 						first ? camera->ForceFirstPerson() : camera->ForceThirdPerson();
 				});
 				return true;
 			});
-			// "sky-mode": interior|dome|full, the sky's mode (RE::Sky::Mode), which the engine sets by the cell. "full" in an interior draws
-			// CS's outdoor reflection faces there, in play, with no load.
+			// "sky-mode": interior|dome|full, which the engine sets by the cell. "full" in an interior draws CS's outdoor reflection faces.
 			RegisterCommand("sky-mode", [](const std::string& a_arg, std::string& a_error) {
 				using Mode = RE::Sky::Mode;
 				const auto mode = a_arg == "interior" ? Mode::kInterior : a_arg == "dome" ? Mode::kSkyDomeOnly :
 				                                                      a_arg == "full"     ? Mode::kFull :
 				                                                                            Mode::kNone;
-				if (mode == Mode::kNone) {
-					a_error = "sky-mode takes interior, dome or full";
-					return false;
-				}
+				if (mode == Mode::kNone)
+					return Refuse(a_error, "sky-mode takes interior, dome or full");
 				AddTask([mode] {
 					if (auto* sky = RE::Sky::GetSingleton()) {  // engine-read: a main thread task of the test runner
 						logger::info("[TEST] sky mode {} -> {}", static_cast<int>(sky->mode.get()), static_cast<int>(mode));
@@ -1199,99 +1182,78 @@ namespace Testing
 				});
 				return true;
 			});
-			// "campin": 1|0, every render frame drawn from the camera the first pinned frame drew (Snapshot::FrameCamera::Pin), whatever
-			// the game camera does. A frame that still changes while the game camera moves reads the game's camera.
+			// "campin": 1|0, every render frame drawn from the first pinned frame's camera. A frame that still changes while the game camera
+			// moves reads the game's camera.
 			RegisterCommand("campin", [](const std::string& a_arg, std::string& a_error) {
-				if (a_arg != "1" && a_arg != "0") {
-					a_error = "not 1 or 0";
-					return false;
-				}
+				if (a_arg != "1" && a_arg != "0")
+					return Refuse(a_error, "not 1 or 0");
 				Snapshot::FrameCamera::Pin(a_arg == "1");
 				return true;
 			});
-			// "refraction": <power>, the player's refraction on with that power through Actor::SetRefraction (vfunc 0xC3), as
-			// invisibility sets it; 0 turns it off.
-			RegisterCommand("refraction", [](const std::string& a_arg, std::string&) {
-				AddTask([power = std::strtof(a_arg.c_str(), nullptr)] {
-					if (auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton()))
-						player->SetRefraction(power > 0.0f, power);
-				});
-				return true;
+			// "refraction": <power>, the player's refraction as invisibility sets it; 0 turns it off.
+			RegisterTask("refraction", [](const std::string& a_arg) {
+				const float power = std::strtof(a_arg.c_str(), nullptr);
+				if (auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton()))
+					player->SetRefraction(power > 0.0f, power);
 			});
 			// "draw": 1|0, the player's weapons or magic hands drawn or sheathed.
-			RegisterCommand("draw", [](const std::string& a_arg, std::string&) {
-				AddTask([draw = a_arg != "0"] {
-					if (auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton()))
-						player->DrawWeaponMagicHands(draw);
-				});
-				return true;
+			RegisterTask("draw", [](const std::string& a_arg) {
+				if (auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton()))
+					player->DrawWeaponMagicHands(a_arg != "0");
 			});
 			// "face-npc": <n>[,<distance>[,<side>]], the player placed in front of the n-th nearest actor in its cell, facing it.
-			RegisterCommand("face-npc", [](const std::string& a_arg, std::string&) {
+			RegisterTask("face-npc", [](const std::string& a_arg) {
 				std::size_t index = 0;
 				float distance = 110.0f, side = 0.0f;
 				std::sscanf(a_arg.c_str(), "%zu,%f,%f", &index, &distance, &side);
-				AddTask([index, distance, side] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-					const auto [actor, away] = NearestActor(index, [&](RE::Actor& a_actor) { return !a_actor.IsDead() && player && a_actor.GetParentCell() == player->GetParentCell(); });
-					if (!actor) {
-						logger::info("[TEST] face-npc: no actor at {}", index);
-						return;
-					}
-					const auto position = PlaceInFront(player, actor, distance, side);
-					logger::info("[TEST] face-npc: {} ({:08X}) at {} units, player placed at ({:.0f} {:.0f} {:.0f})", actor->GetDisplayFullName(), actor->GetFormID(), away,
-						position.x, position.y, position.z);
-				});
-				return true;
+				const auto [actor, away] = NearestActor(index, [](RE::Actor& a_actor) { return !a_actor.IsDead() && InPlayersCell(a_actor); });
+				if (!actor) {
+					logger::info("[TEST] face-npc: no actor at {}", index);
+					return;
+				}
+				const auto position = PlaceInFront(actor, distance, side);
+				logger::info("[TEST] face-npc: {} ({:08X}) at {} units, player placed at ({:.0f} {:.0f} {:.0f})", actor->GetDisplayFullName(), actor->GetFormID(), away,
+					position.x, position.y, position.z);
 			});
 			// "move-npc": <n>,<x>,<y>[,<z>], the n-th nearest actor in the player's cell moved that far at once.
 			RegisterCommand("move-npc", [](const std::string& a_arg, std::string& a_error) {
 				std::size_t index = 0;
 				RE::NiPoint3 by;
-				if (std::sscanf(a_arg.c_str(), "%zu,%f,%f,%f", &index, &by.x, &by.y, &by.z) < 3) {
-					a_error = fmt::format("'{}' is not <n>,<x>,<y>[,<z>]", a_arg);
-					return false;
-				}
+				if (std::sscanf(a_arg.c_str(), "%zu,%f,%f,%f", &index, &by.x, &by.y, &by.z) < 3)
+					return Refuse(a_error, "'{}' is not <n>,<x>,<y>[,<z>]", a_arg);
 				AddTask([index, by] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-					const auto [actor, away] = NearestActor(index, [&](RE::Actor& a_actor) { return !a_actor.IsDead() && player && a_actor.GetParentCell() == player->GetParentCell(); });
+					const auto [actor, away] = NearestActor(index, [](RE::Actor& a_actor) { return !a_actor.IsDead() && InPlayersCell(a_actor); });
 					if (actor)
 						actor->SetPosition(actor->GetPosition() + by, true);
 					logger::info("[TEST] move-npc: {} at {} units", actor ? actor->GetDisplayFullName() : "no actor", away);
 				});
 				return true;
 			});
-			// "graph-var": <base form, hex>,<variable>,<value>: that float variable of the animation graph of every loaded reference of the base
-			// form near the player, as Papyrus' SetAnimationVariableFloat sets it.
+			// "graph-var": <base form, hex>,<variable>,<value>: a float variable of the animation graph of every loaded reference of the base
+			// form near the player.
 			RegisterCommand("graph-var", [](const std::string& a_arg, std::string& a_error) {
 				RE::FormID base = 0;
 				char variable[64]{};
 				float value = 0.0f;
-				if (std::sscanf(a_arg.c_str(), "%x,%63[^,],%f", &base, variable, &value) != 3) {
-					a_error = fmt::format("'{}' is not <base form>,<variable>,<value>", a_arg);
-					return false;
-				}
+				if (std::sscanf(a_arg.c_str(), "%x,%63[^,],%f", &base, variable, &value) != 3)
+					return Refuse(a_error, "'{}' is not <base form>,<variable>,<value>", a_arg);
 				AddTask([base, name = RE::BSFixedString(variable), value] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-					auto* tes = CS_ENGINE_READ(Scene, Other, RE::TES::GetSingleton());
 					std::uint32_t found = 0, set = 0;
-					if (player && tes)
-						tes->ForEachReferenceInRange(player, 4096.0f, [&](RE::TESObjectREFR* a_reference) {
-							const auto* object = a_reference ? a_reference->GetBaseObject() : nullptr;
-							if (object && object->GetFormID() == base) {
-								++found;
-								set += a_reference->SetGraphVariableFloat(name, value);
-							}
-							return RE::BSContainer::ForEachResult::kContinue;
-						});
+					ForEachReferenceNear(4096.0f, [&](RE::TESObjectREFR& a_reference) {
+						const auto* object = a_reference.GetBaseObject();
+						if (object && object->GetFormID() == base) {
+							++found;
+							set += a_reference.SetGraphVariableFloat(name, value);
+						}
+					});
 					logger::info("[TEST] graph-var: {} of {} references of {:08X} took {} = {}", set, found, base, name.c_str(), value);
 				});
 				return true;
 			});
 			// "watch": <n>[,<speedmult>[,<item>]]. The n-th nearest living NPC becomes the stall probe's watched NPC (stall-renders.csv's npc_*
-			// columns). A speed multiplier sets its SpeedMult, applied by a carry weight change as the
-			// console does (0 leaves it). An item (a form id in hex, such as a torch, 1d4ec, or Plugin.esp|id) is given to it and equipped.
-			RegisterCommand("watch", [](const std::string& a_arg, std::string&) {
+			// columns). A speed above 0 sets its SpeedMult, which a carry weight change applies. An item (a hex form id or Plugin.esp|id) is
+			// given to it and equipped.
+			RegisterTask("watch", [](const std::string& a_arg) {
 				std::size_t index = 0;
 				float speed = 0.0f;
 				RE::FormID item = 0;
@@ -1303,139 +1265,104 @@ namespace Testing
 					item = static_cast<RE::FormID>(std::strtoul(bar + 1, nullptr, 16));
 				} else if (itemText[0])
 					item = static_cast<RE::FormID>(std::strtoul(itemText, nullptr, 16));
-				AddTask([index, speed, item, plugin] {
-					const auto [actor, away] = NearestActor(index, [](RE::Actor& a_actor) { return !a_actor.IsDead(); });
-					if (!actor) {
-						logger::info("[TEST] watch: no actor at {}", index);
-						return;
-					}
-					if (speed > 0.0f) {
-						auto* values = actor->AsActorValueOwner();
-						values->SetActorValue(RE::ActorValue::kSpeedMult, speed);
-						values->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kPermanent, RE::ActorValue::kCarryWeight, 1.0f);
-					}
-					// A plugin's item as "equip" finds it: a light plugin's forms are FE, its light index, then the local id's low 12 bits.
-					auto* handler = RE::TESDataHandler::GetSingleton();  // engine-read: a main thread task of the test runner
-					const auto* file = !plugin.empty() && handler ? handler->LookupModByName(plugin) : nullptr;
-					const RE::FormID formId = plugin.empty()             ? item :
-					                          !file                      ? 0 :
-					                          file->compileIndex == 0xFE ? (0xFE000000u | (RE::FormID(file->smallFileCompileIndex) << 12) | (item & 0xFFFu)) :
-					                                                       ((RE::FormID(file->compileIndex) << 24) | (item & 0xFFFFFFu));
-					auto* object = formId ? RE::TESForm::LookupByID<RE::TESBoundObject>(formId) : nullptr;
-					if (item && !object)
-						logger::info("[TEST] watch: no item {}{:X}", plugin.empty() ? std::string{} : plugin + "|", item);
-					if (object) {
-						actor->AddObjectToContainer(object, nullptr, 1, nullptr);
-						RE::ActorEquipManager::GetSingleton()->EquipObject(actor, object);
-					}
-					StallProbe::SetWatchedNpc(actor->GetFormID());
-					logger::info("[TEST] watch: {} ({:08X}) at {:.0f} units{}{}", actor->GetDisplayFullName(), actor->GetFormID(), away,
-						speed > 0.0f ? fmt::format(", speed {:.0f}", speed) : std::string{}, object ? fmt::format(", equipped {:08X}", item) : std::string{});
-				});
-				return true;
+				const auto [actor, away] = NearestActor(index, [](RE::Actor& a_actor) { return !a_actor.IsDead(); });
+				if (!actor) {
+					logger::info("[TEST] watch: no actor at {}", index);
+					return;
+				}
+				if (speed > 0.0f) {
+					auto* values = actor->AsActorValueOwner();
+					values->SetActorValue(RE::ActorValue::kSpeedMult, speed);
+					values->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kPermanent, RE::ActorValue::kCarryWeight, 1.0f);
+				}
+				const RE::FormID formId = plugin.empty() ? item : PluginForm(plugin, item);
+				auto* object = formId ? RE::TESForm::LookupByID<RE::TESBoundObject>(formId) : nullptr;
+				if (item && !object)
+					logger::info("[TEST] watch: no item {}{:X}", plugin.empty() ? std::string{} : plugin + "|", item);
+				if (object) {
+					actor->AddObjectToContainer(object, nullptr, 1, nullptr);
+					RE::ActorEquipManager::GetSingleton()->EquipObject(actor, object);
+				}
+				StallProbe::SetWatchedNpc(actor->GetFormID());
+				logger::info("[TEST] watch: {} ({:08X}) at {:.0f} units{}{}", actor->GetDisplayFullName(), actor->GetFormID(), away,
+					speed > 0.0f ? fmt::format(", speed {:.0f}", speed) : std::string{}, object ? fmt::format(", equipped {:08X}", item) : std::string{});
 			});
-			// "combat": logs whether the player is in combat, then each actor within 8192 units, nearest first, with its form id and
-			// whether it is dead, bleeding out, disabled, in combat or hostile to the player. A run checks with it that a save starts
-			// calm, and the form ids name the actors a console command acts on.
-			RegisterCommand("combat", [](const std::string&, std::string&) {
-				AddTask([] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-					auto* tes = CS_ENGINE_READ(Scene, Other, RE::TES::GetSingleton());
-					if (!player || !tes)
-						return;
-					logger::info("[TEST] combat: player {}", player->IsInCombat() ? "in combat" : "not in combat");
-					std::vector<std::pair<float, RE::Actor*>> actors;
-					tes->ForEachReferenceInRange(player, 8192.0f, [&](RE::TESObjectREFR* a_reference) {
-						if (auto* actor = a_reference ? a_reference->As<RE::Actor>() : nullptr; actor && actor != player)
-							actors.emplace_back(actor->GetPosition().GetDistance(player->GetPosition()), actor);
-						return RE::BSContainer::ForEachResult::kContinue;
-					});
-					std::sort(actors.begin(), actors.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-					for (const auto& [away, actor] : actors)
-						logger::info("[TEST] combat: {} ({:08X}) at {:.0f} units{}{}{}{}{}", actor->GetDisplayFullName(), actor->GetFormID(), away,
-							actor->IsDead() ? ", dead" : "", actor->AsActorState()->IsBleedingOut() ? ", bleeding out" : "", actor->IsDisabled() ? ", disabled" : "",
-							actor->IsInCombat() ? ", in combat" : "", actor->IsHostileToActor(player) ? ", hostile" : "");
+			// "combat": logs whether the player is in combat, then each actor within 8192 units, nearest first, with its form id and state. A
+			// run checks with it that a save starts calm.
+			RegisterTask("combat", [](const std::string&) {
+				auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+				if (!player)
+					return;
+				logger::info("[TEST] combat: player {}", player->IsInCombat() ? "in combat" : "not in combat");
+				std::vector<std::pair<float, RE::Actor*>> actors;
+				ForEachReferenceNear(8192.0f, [&](RE::TESObjectREFR& a_reference) {
+					if (auto* actor = a_reference.As<RE::Actor>(); actor && actor != player)
+						actors.emplace_back(actor->GetPosition().GetDistance(player->GetPosition()), actor);
 				});
-				return true;
+				std::sort(actors.begin(), actors.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+				for (const auto& [away, actor] : actors)
+					logger::info("[TEST] combat: {} ({:08X}) at {:.0f} units{}{}{}{}{}", actor->GetDisplayFullName(), actor->GetFormID(), away,
+						actor->IsDead() ? ", dead" : "", actor->AsActorState()->IsBleedingOut() ? ", bleeding out" : "", actor->IsDisabled() ? ", disabled" : "",
+						actor->IsInCombat() ? ", in combat" : "", actor->IsHostileToActor(player) ? ", hostile" : "");
 			});
 			// "face-female": <n>,<distance>,<side>[,strip], as face-npc among the female actors; strip unequips her worn armor.
-			RegisterCommand("face-female", [](const std::string& a_arg, std::string&) {
+			RegisterTask("face-female", [](const std::string& a_arg) {
 				std::size_t index = 0;
 				float distance = 110.0f, side = 0.0f;
 				char flag[16]{};
 				std::sscanf(a_arg.c_str(), "%zu,%f,%f,%15s", &index, &distance, &side, flag);
 				const bool strip = std::strcmp(flag, "strip") == 0;
-				AddTask([index, distance, side, strip] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-					auto* actor = NearestActor(index, IsFemale).first;
-					if (!player || !actor) {
-						logger::info("[TEST] face-female: no female actor at {}", index);
-						return;
-					}
-					std::uint32_t stripped = 0;
-					if (strip) {
-						auto* equip = RE::ActorEquipManager::GetSingleton();
-						for (auto& [object, entry] : actor->GetInventory([](RE::TESBoundObject& a_object) { return a_object.IsArmor(); }))
-							if (entry.second && entry.second->IsWorn()) {
-								equip->UnequipObject(actor, object);
-								++stripped;
-							}
-					}
-					const auto position = PlaceInFront(player, actor, distance, side);
-					logger::info("[TEST] face-female: {} ({:08X}), {} armor pieces unequipped, player placed at ({:.0f} {:.0f} {:.0f})", actor->GetDisplayFullName(),
-						actor->GetFormID(), stripped, position.x, position.y, position.z);
-				});
-				return true;
+				auto* actor = NearestActor(index, IsFemale).first;
+				if (!actor) {
+					logger::info("[TEST] face-female: no female actor at {}", index);
+					return;
+				}
+				std::uint32_t stripped = 0;
+				if (strip) {
+					auto* equip = RE::ActorEquipManager::GetSingleton();
+					for (auto& [object, entry] : actor->GetInventory([](RE::TESBoundObject& a_object) { return a_object.IsArmor(); }))
+						if (entry.second && entry.second->IsWorn()) {
+							equip->UnequipObject(actor, object);
+							++stripped;
+						}
+				}
+				const auto position = PlaceInFront(actor, distance, side);
+				logger::info("[TEST] face-female: {} ({:08X}), {} armor pieces unequipped, player placed at ({:.0f} {:.0f} {:.0f})", actor->GetDisplayFullName(),
+					actor->GetFormID(), stripped, position.x, position.y, position.z);
 			});
-			// "morph-female": <n>,<morph>[,<value>], a RaceMenu body morph on the n-th nearest female actor, through skee's Papyrus functions.
+			// "morph-female": <n>,<morph>[,<value>], a RaceMenu body morph on the n-th nearest female actor.
 			RegisterCommand("morph-female", [](const std::string& a_arg, std::string& a_error) {
 				std::size_t index = 0;
 				char morph[64]{};
 				float value = 1.0f;
-				if (std::sscanf(a_arg.c_str(), "%zu,%63[^,],%f", &index, morph, &value) < 2) {
-					a_error = fmt::format("'{}' is not <n>,<morph>[,<value>]", a_arg);
-					return false;
-				}
+				if (std::sscanf(a_arg.c_str(), "%zu,%63[^,],%f", &index, morph, &value) < 2)
+					return Refuse(a_error, "'{}' is not <n>,<morph>[,<value>]", a_arg);
 				AddTask([index, morphName = std::string(morph), value] {
 					auto* actor = NearestActor(index, IsFemale).first;
-					auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-					if (!actor || !vm) {
+					if (!actor) {
 						logger::info("[TEST] morph-female: no female actor at {}", index);
 						return;
 					}
-					RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> none;
-					RE::TESObjectREFR* reference = actor;
-					const bool set = vm->DispatchStaticCall("NiOverride", "SetBodyMorph",
-						RE::MakeFunctionArguments(std::move(reference), RE::BSFixedString(morphName), RE::BSFixedString("DCLFTest"), float(value)), none);
-					reference = actor;
-					const bool update = vm->DispatchStaticCall("NiOverride", "UpdateModelWeight", RE::MakeFunctionArguments(std::move(reference)), none);
-					logger::info("[TEST] morph-female: {} ({:08X}) {} = {}: SetBodyMorph {}, UpdateModelWeight {}", actor->GetDisplayFullName(), actor->GetFormID(), morphName,
-						value, set ? "queued" : "not found", update ? "queued" : "not found");
+					logger::info("[TEST] morph-female: {} ({:08X}) {} = {}: {}", actor->GetDisplayFullName(), actor->GetFormID(), morphName, value,
+						SetBodyMorph(actor, morphName, value));
 				});
 				return true;
 			});
-			// "equip": <plugin>|<local id>[|off], a plugin's item given to the player and equipped, or unequipped with off. The form is
-			// looked up by its plugin's name and its id inside it (hex), so a run needs no load order index.
+			// "equip": <plugin>|<local id>[|off], an item given to the player and equipped, or unequipped. The id is the one inside its plugin
+			// (hex), so a run needs no load order index.
 			RegisterCommand("equip", [](const std::string& a_arg, std::string& a_error) {
 				const auto bar = a_arg.find('|');
-				if (bar == std::string::npos) {
-					a_error = fmt::format("'{}' is not <plugin>|<local id>[|off]", a_arg);
-					return false;
-				}
+				if (bar == std::string::npos)
+					return Refuse(a_error, "'{}' is not <plugin>|<local id>[|off]", a_arg);
 				const auto rest = a_arg.substr(bar + 1);
 				const auto bar2 = rest.find('|');
 				AddTask([plugin = a_arg.substr(0, bar), id = static_cast<RE::FormID>(std::strtoul(rest.c_str(), nullptr, 16)),
 							off = bar2 != std::string::npos && rest.substr(bar2 + 1) == "off"] {
 					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-					auto* handler = RE::TESDataHandler::GetSingleton();  // engine-read: a main thread task of the test runner
-					const auto* file = handler ? handler->LookupModByName(plugin) : nullptr;
-					// A light plugin's forms are FE, its light index, then the low 12 bits of the local id.
-					const RE::FormID formId = !file                      ? 0 :
-					                          file->compileIndex == 0xFE ? (0xFE000000u | (RE::FormID(file->smallFileCompileIndex) << 12) | (id & 0xFFFu)) :
-					                                                       ((RE::FormID(file->compileIndex) << 24) | (id & 0xFFFFFFu));
+					const RE::FormID formId = PluginForm(plugin, id);
 					auto* object = formId ? RE::TESForm::LookupByID<RE::TESBoundObject>(formId) : nullptr;
 					if (!player || !object) {
-						logger::info("[TEST] equip: no item {:X} in {} ({})", id, plugin, file ? fmt::format("no bound object {:08X}", formId) : std::string("not loaded"));
+						logger::info("[TEST] equip: no item {:X} in {} ({})", id, plugin, formId ? fmt::format("no bound object {:08X}", formId) : std::string("not loaded"));
 						return;
 					}
 					auto* equip = RE::ActorEquipManager::GetSingleton();
@@ -1450,14 +1377,11 @@ namespace Testing
 				});
 				return true;
 			});
-			// "head-part": <plugin>|<local id>, a head part such as a hair put on the player, as RaceMenu does: the base's part of that type is
-			// replaced and the player's 3D is made again. The form is looked up as for "equip".
+			// "head-part": <plugin>|<local id>, a head part such as a hair put on the player as RaceMenu does. The player's 3D is made again.
 			RegisterCommand("head-part", [](const std::string& a_arg, std::string& a_error) {
 				const auto bar = a_arg.find('|');
-				if (bar == std::string::npos) {
-					a_error = fmt::format("'{}' is not <plugin>|<local id>", a_arg);
-					return false;
-				}
+				if (bar == std::string::npos)
+					return Refuse(a_error, "'{}' is not <plugin>|<local id>", a_arg);
 				AddTask([plugin = a_arg.substr(0, bar), id = static_cast<RE::FormID>(std::strtoul(a_arg.c_str() + bar + 1, nullptr, 16))] {
 					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
 					auto* base = player ? player->GetActorBase() : nullptr;
@@ -1473,85 +1397,65 @@ namespace Testing
 				});
 				return true;
 			});
-			// "morph-player": <morph>[,<value>], a RaceMenu body morph on the player, through skee's Papyrus functions, as morph-female.
+			// "morph-player": <morph>[,<value>], as "morph-female" on the player.
 			RegisterCommand("morph-player", [](const std::string& a_arg, std::string& a_error) {
 				char morph[64]{};
 				float value = 1.0f;
-				if (std::sscanf(a_arg.c_str(), "%63[^,],%f", morph, &value) < 1) {
-					a_error = fmt::format("'{}' is not <morph>[,<value>]", a_arg);
-					return false;
-				}
+				if (std::sscanf(a_arg.c_str(), "%63[^,],%f", morph, &value) < 1)
+					return Refuse(a_error, "'{}' is not <morph>[,<value>]", a_arg);
 				AddTask([morphName = std::string(morph), value] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-					auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-					if (!player || !vm)
-						return;
-					RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> none;
-					RE::TESObjectREFR* reference = player;
-					const bool set = vm->DispatchStaticCall("NiOverride", "SetBodyMorph",
-						RE::MakeFunctionArguments(std::move(reference), RE::BSFixedString(morphName), RE::BSFixedString("DCLFTest"), float(value)), none);
-					reference = player;
-					const bool update = vm->DispatchStaticCall("NiOverride", "UpdateModelWeight", RE::MakeFunctionArguments(std::move(reference)), none);
-					logger::info("[TEST] morph-player: {} = {}: SetBodyMorph {}, UpdateModelWeight {}", morphName, value, set ? "queued" : "not found",
-						update ? "queued" : "not found");
+					if (auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton()))
+						logger::info("[TEST] morph-player: {} = {}: {}", morphName, value, SetBodyMorph(player, morphName, value));
 				});
 				return true;
 			});
-			// "setter-store-player": the player's skin shapes given a face material as DCMF's skin sets give one a tint map: a new FaceGen
-			// material through SetMaterial, its subsurface and detail maps stored straight into it, the face flags through SetFlags, then
-			// its tint map stored straight into it with no setter after. The skin's diffuse map stands in for the tint and detail maps.
-			RegisterCommand("setter-store-player", [](const std::string&, std::string&) {
-				AddTask([] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-					auto* root = player ? player->Get3D(false) : nullptr;
-					if (!root)
-						return;
-					using Feature = RE::BSShaderMaterial::Feature;
-					using Flag8 = RE::BSShaderProperty::EShaderPropertyFlag8;
-					std::uint32_t changed = 0;
-					RE::BSVisit::TraverseScenegraphGeometries(root, [&](RE::BSGeometry* a_geometry) {
-						auto* shader = netimmerse_cast<RE::BSLightingShaderProperty*>(a_geometry->GetGeometryRuntimeData().shaderProperty.get());
-						auto* from = shader ? static_cast<RE::BSLightingShaderMaterialBase*>(shader->material) : nullptr;
-						if (!from || from->GetFeature() != Feature::kFaceGenRGBTint || !from->diffuseTexture)
-							return RE::BSVisit::BSVisitControl::kContinue;
-						const auto diffuse = from->diffuseTexture;
-						const auto subsurface = from->rimSoftLightingTexture;
-						auto* made = RE::BSLightingShaderMaterialBase::CreateMaterial(Feature::kFaceGen);
-						if (!made)
-							return RE::BSVisit::BSVisitControl::kContinue;
-						made->CopyBaseMembers(from);
-						shader->SetMaterial(made, true);
-						// CreateMaterial takes it from the thread's scrap heap; SetMaterial kept a copy.
-						made->~BSLightingShaderMaterialBase();
-						RE::MemoryManager::GetSingleton()->GetThreadScrapHeap()->Deallocate(made);
-						auto* face = static_cast<RE::BSLightingShaderMaterialFacegen*>(shader->material);
-						face->subsurfaceTexture = subsurface;
-						face->detailTexture = diffuse;
-						shader->SetFlags(Flag8::kFaceGenRGBTint, false);
-						shader->SetFlags(Flag8::kFace, true);
-						face->tintTexture = diffuse;
-						++changed;
+			// "setter-store-player": the player's skin shapes given a face material as DCMF's skin sets do it: SetMaterial with a new one, its
+			// maps stored straight into it, SetFlags, then the tint map stored with no setter after. The skin's diffuse map stands in.
+			RegisterTask("setter-store-player", [](const std::string&) {
+				auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+				auto* root = player ? player->Get3D(false) : nullptr;
+				if (!root)
+					return;
+				using Feature = RE::BSShaderMaterial::Feature;
+				using Flag8 = RE::BSShaderProperty::EShaderPropertyFlag8;
+				std::uint32_t changed = 0;
+				RE::BSVisit::TraverseScenegraphGeometries(root, [&](RE::BSGeometry* a_geometry) {
+					auto* shader = netimmerse_cast<RE::BSLightingShaderProperty*>(a_geometry->GetGeometryRuntimeData().shaderProperty.get());
+					auto* from = shader ? static_cast<RE::BSLightingShaderMaterialBase*>(shader->material) : nullptr;
+					if (!from || from->GetFeature() != Feature::kFaceGenRGBTint || !from->diffuseTexture)
 						return RE::BSVisit::BSVisitControl::kContinue;
-					});
-					logger::info("[TEST] setter-store-player: {} skin shapes given a face material", changed);
+					const auto diffuse = from->diffuseTexture;
+					const auto subsurface = from->rimSoftLightingTexture;
+					auto* made = RE::BSLightingShaderMaterialBase::CreateMaterial(Feature::kFaceGen);
+					if (!made)
+						return RE::BSVisit::BSVisitControl::kContinue;
+					made->CopyBaseMembers(from);
+					shader->SetMaterial(made, true);
+					// CreateMaterial takes it from the thread's scrap heap; SetMaterial kept a copy.
+					made->~BSLightingShaderMaterialBase();
+					RE::MemoryManager::GetSingleton()->GetThreadScrapHeap()->Deallocate(made);
+					auto* face = static_cast<RE::BSLightingShaderMaterialFacegen*>(shader->material);
+					face->subsurfaceTexture = subsurface;
+					face->detailTexture = diffuse;
+					shader->SetFlags(Flag8::kFaceGenRGBTint, false);
+					shader->SetFlags(Flag8::kFace, true);
+					face->tintTexture = diffuse;
+					++changed;
+					return RE::BSVisit::BSVisitControl::kContinue;
 				});
-				return true;
+				logger::info("[TEST] setter-store-player: {} skin shapes given a face material", changed);
 			});
-			// "player-tint": hair=<rrggbb>, skin=<aarrggbb> or update. The colours as RaceMenu's sliders set them (racemenu.psc): hair through
-			// its own colour form and Game.UpdateHairColor, skin through the skin tone mask (type 6) and Game.UpdateTintMaskColors. "update" is
-			// what it does after a preset load: both calls, then the player's 3D is made again. head=<aarrggbb>: a menu tint update, then
-			// the skin mask's colour set and a tint job queued for the texture the face's material names, all in one update, as some
-			// plugins do. Only the face changes. mask=<aarrggbb>,<file>: the same with another layer, whose mask is that file of the tint
-			// masks' folder for this one job: a texture the game may not have loaded yet.
+			// "player-tint": the colours as RaceMenu sets them. hair=<rrggbb>: its own colour form and Game.UpdateHairColor.
+			// skin=<aarrggbb>: the skin tone mask (type 6) and Game.UpdateTintMaskColors. update: both calls, then the player's 3D again.
+			// head=<aarrggbb>: in one update, a menu tint update, the skin mask's colour and a tint job for the face's texture, as some plugins
+			// do. mask=<aarrggbb>,<file>: the same with another layer whose mask is that file, which the game may not have loaded yet.
 			RegisterCommand("player-tint", [](const std::string& a_arg, std::string& a_error) {
 				const bool hair = a_arg.starts_with("hair="), skin = a_arg.starts_with("skin=");
 				if (a_arg.starts_with("head=") || a_arg.starts_with("mask=")) {
 					const auto comma = a_arg.find(',');
 					const auto file = a_arg.starts_with("mask=") && comma != std::string::npos ? a_arg.substr(comma + 1) : std::string();
-					if (a_arg.starts_with("mask=") && file.empty()) {
-						a_error = fmt::format("'{}' is not mask=<aarrggbb>,<file>", a_arg);
-						return false;
-					}
+					if (a_arg.starts_with("mask=") && file.empty())
+						return Refuse(a_error, "'{}' is not mask=<aarrggbb>,<file>", a_arg);
 					AddTask([file, argb = static_cast<std::uint32_t>(std::strtoul(a_arg.c_str() + 5, nullptr, 16))] {
 						using UpdateTints = void();
 						using QueueTintJob = bool(RE::BSTArray<RE::TintMask*>*, RE::NiSourceTexture*);
@@ -1602,18 +1506,14 @@ namespace Testing
 					});
 					return true;
 				}
-				if (!hair && !skin && a_arg != "update") {
-					a_error = fmt::format("'{}' is not hair=<rrggbb>, skin=<aarrggbb>, head=<aarrggbb>, mask=<aarrggbb>,<file> or update", a_arg);
-					return false;
-				}
+				if (!hair && !skin && a_arg != "update")
+					return Refuse(a_error, "'{}' is not hair=<rrggbb>, skin=<aarrggbb>, head=<aarrggbb>, mask=<aarrggbb>,<file> or update", a_arg);
 				const auto argb = hair || skin ? static_cast<std::uint32_t>(std::strtoul(a_arg.c_str() + 5, nullptr, 16)) : 0u;
 				AddTask([hair, skin, argb] {
 					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
 					auto* base = player ? player->GetActorBase() : nullptr;
-					auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-					if (!base || !vm)
+					if (!base)
 						return;
-					RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> none;
 					if (hair) {
 						auto* handler = RE::TESDataHandler::GetSingleton();  // engine-read: a main thread task of the test runner
 						auto* form = handler ? handler->LookupForm<RE::BGSColorForm>(0x801, "RaceMenu.esp") : nullptr;
@@ -1624,12 +1524,12 @@ namespace Testing
 						form->color = RE::Color(static_cast<std::uint8_t>(argb >> 16), static_cast<std::uint8_t>(argb >> 8), static_cast<std::uint8_t>(argb), 0);
 						base->SetHairColor(form);
 					} else if (skin) {
-						vm->DispatchStaticCall("Game", "SetTintMaskColor", RE::MakeFunctionArguments(static_cast<std::int32_t>(argb), std::int32_t(6), std::int32_t(0)), none);
+						CallPapyrus("Game", "SetTintMaskColor", static_cast<std::int32_t>(argb), 6, 0);
 					}
 					if (!skin)
-						vm->DispatchStaticCall("Game", "UpdateHairColor", RE::MakeFunctionArguments(), none);
+						CallPapyrus("Game", "UpdateHairColor");
 					if (!hair)
-						vm->DispatchStaticCall("Game", "UpdateTintMaskColors", RE::MakeFunctionArguments(), none);
+						CallPapyrus("Game", "UpdateTintMaskColors");
 					if (!hair && !skin)
 						player->DoReset3D(true);
 					logger::info("[TEST] player-tint: {} {:08X}", hair ? "hair" : skin ? "skin" :
@@ -1638,75 +1538,53 @@ namespace Testing
 				});
 				return true;
 			});
-			// "overlay-player": <node>,<texture>[,<alpha>], a RaceMenu overlay painted on the player through skee's node overrides: the
-			// diffuse (key 9, index 0), white tint (key 7) and alpha (key 8) of an overlay shape such as "Body [Ovl0]", as the menu sets them.
+			// "overlay-player": <node>,<texture>[,<alpha>], a RaceMenu overlay on a shape such as "Body [Ovl0]", through skee's node overrides:
+			// the diffuse (key 9, index 0), a white tint (key 7) and the alpha (key 8).
 			RegisterCommand("overlay-player", [](const std::string& a_arg, std::string& a_error) {
 				char node[64]{};
 				char texture[260]{};
 				float alpha = 1.0f;
-				if (std::sscanf(a_arg.c_str(), "%63[^,],%259[^,],%f", node, texture, &alpha) < 2) {
-					a_error = fmt::format("'{}' is not <node>,<texture>[,<alpha>]", a_arg);
-					return false;
-				}
+				if (std::sscanf(a_arg.c_str(), "%63[^,],%259[^,],%f", node, texture, &alpha) < 2)
+					return Refuse(a_error, "'{}' is not <node>,<texture>[,<alpha>]", a_arg);
 				AddTask([nodeName = std::string(node), texturePath = std::string(texture), alpha] {
 					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-					auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
 					auto* base = player ? player->GetActorBase() : nullptr;
-					if (!player || !vm || !base)
+					if (!base)
 						return;
 					const bool female = base->GetSex() == RE::SEX::kFemale;
-					RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> none;
 					RE::TESObjectREFR* reference = player;
-					const bool tex = vm->DispatchStaticCall("NiOverride", "AddNodeOverrideString",
-						RE::MakeFunctionArguments(std::move(reference), bool(female), RE::BSFixedString(nodeName), std::int32_t(9), std::int32_t(0),
-							RE::BSFixedString(texturePath), true),
-						none);
-					reference = player;
-					vm->DispatchStaticCall("NiOverride", "AddNodeOverrideInt",
-						RE::MakeFunctionArguments(std::move(reference), bool(female), RE::BSFixedString(nodeName), std::int32_t(7), std::int32_t(-1), std::int32_t(0xFFFFFF), true),
-						none);
-					reference = player;
-					vm->DispatchStaticCall("NiOverride", "AddNodeOverrideFloat",
-						RE::MakeFunctionArguments(std::move(reference), bool(female), RE::BSFixedString(nodeName), std::int32_t(8), std::int32_t(-1), float(alpha), true),
-						none);
+					const RE::BSFixedString name(nodeName);
+					const bool tex = CallPapyrus("NiOverride", "AddNodeOverrideString", reference, female, name, 9, 0, RE::BSFixedString(texturePath), true);
+					CallPapyrus("NiOverride", "AddNodeOverrideInt", reference, female, name, 7, -1, 0xFFFFFF, true);
+					CallPapyrus("NiOverride", "AddNodeOverrideFloat", reference, female, name, 8, -1, alpha, true);
 					logger::info("[TEST] overlay-player: {} = {} (alpha {}): AddNodeOverrideString {}", nodeName, texturePath, alpha, tex ? "queued" : "not found");
 				});
 				return true;
 			});
 			// "npc-alpha": <n>,<alpha>, Actor::SetAlpha on the n-th nearest actor in the player's cell.
-			RegisterCommand("npc-alpha", [](const std::string& a_arg, std::string&) {
+			RegisterTask("npc-alpha", [](const std::string& a_arg) {
 				const auto index = static_cast<std::size_t>(std::strtoul(a_arg.c_str(), nullptr, 10));
 				const auto comma = a_arg.find(',');
 				const float alpha = comma == std::string::npos ? 1.0f : std::strtof(a_arg.c_str() + comma + 1, nullptr);
-				AddTask([index, alpha] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-					auto* actor = NearestActor(index, [&](RE::Actor& a_actor) { return player && a_actor.GetParentCell() == player->GetParentCell(); }).first;
-					if (actor) {
-						actor->SetAlpha(alpha);
-						logger::info("[TEST] npc-alpha: {} ({:08X}) set to {}", actor->GetDisplayFullName(), actor->GetFormID(), alpha);
-					}
-				});
-				return true;
+				if (auto* actor = NearestActor(index, InPlayersCell).first) {
+					actor->SetAlpha(alpha);
+					logger::info("[TEST] npc-alpha: {} ({:08X}) set to {}", actor->GetDisplayFullName(), actor->GetFormID(), alpha);
+				}
 			});
 			// "decapitate": <n>, Actor::Decapitate on the n-th nearest dead actor in the player's cell.
-			RegisterCommand("decapitate", [](const std::string& a_arg, std::string&) {
+			RegisterTask("decapitate", [](const std::string& a_arg) {
 				const auto index = static_cast<std::size_t>(std::strtoul(a_arg.c_str(), nullptr, 10));
-				AddTask([index] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-					auto* actor = NearestActor(index, [&](RE::Actor& a_actor) { return player && a_actor.GetParentCell() == player->GetParentCell() && a_actor.IsDead(); }).first;
-					if (actor)
-						logger::info("[TEST] decapitate: {} ({:08X}): {}", actor->GetDisplayFullName(), actor->GetFormID(), actor->Decapitate());
-				});
-				return true;
+				if (auto* actor = NearestActor(index, [](RE::Actor& a_actor) { return a_actor.IsDead() && InPlayersCell(a_actor); }).first)
+					logger::info("[TEST] decapitate: {} ({:08X}): {}", actor->GetDisplayFullName(), actor->GetFormID(), actor->Decapitate());
 			});
-			// "shot-ui": a capture as the menu's button takes it, of the next frame's clean scene, into the user's screenshot folder.
+			// "shot-ui": a capture as the menu's button takes it, into the user's screenshot folder.
 			RegisterCommand("shot-ui", [](const std::string&, std::string&) {
 				globals::features::screenshotFeature.captureRequested = true;
 				return true;
 			});
-			// "cs-menu": open|close, Community Shaders' own menu. section=<SettingsSectionIds value> shows that section of its Settings page, page=<MenuPageIds value or feature> that page. font=<px> sets a fixed font size (a font reload) and font=saved puts the
-			// saved size back, so closing the menu saves the user's settings unchanged. Each acts at the next ImGui frame's start, as
-			// the menu's own input does.
+			// "cs-menu": open|close; section=<SettingsSectionIds value>, a section of the Settings page; page=<MenuPageIds value or feature>;
+			// font=<px>, a fixed font size; font=saved, the saved size again, so closing the menu saves the settings unchanged. Each acts at
+			// the next ImGui frame's start.
 			RegisterCommand("cs-menu", [](const std::string& a_arg, std::string& a_error) {
 				static std::optional<std::pair<bool, float>> savedFont;
 				auto* menu = Menu::GetSingleton();
@@ -1733,17 +1611,14 @@ namespace Testing
 						settings.Theme.FontSize = size;
 					});
 				} else {
-					a_error = "cs-menu takes open, close, section=<id>, page=<id>, font=<px> or font=saved";
-					return false;
+					return Refuse(a_error, "cs-menu takes open, close, section=<id>, page=<id>, font=<px> or font=saved");
 				}
 				return true;
 			});
-			// "cs-editor": open|close, the CS Editor with its viewport window shown. It acts in the next ImGui frame, as the hotkey does.
+			// "cs-editor": open|close, the CS Editor with its viewport window, in the next ImGui frame.
 			RegisterCommand("cs-editor", [](const std::string& a_arg, std::string& a_error) {
-				if (a_arg != "open" && a_arg != "close") {
-					a_error = "cs-editor takes open or close";
-					return false;
-				}
+				if (a_arg != "open" && a_arg != "close")
+					return Refuse(a_error, "cs-editor takes open or close");
 				Menu::GetSingleton()->PostUiTask([open = a_arg == "open"] {
 					auto* editor = EditorWindow::GetSingleton();
 					if (open)
@@ -1755,9 +1630,8 @@ namespace Testing
 				});
 				return true;
 			});
-			// "cs-ui": an action taken as the CS menu's and editor's widgets take it, inside the next ImGui frame, so its engine writes
-			// go through the game-thread queue: setting <ShortName>.<key>=<JSON>, hour=<h>, timescale=<x>, pause, resume,
-			// lock=<weather editor id or hex form id>, unlock. Check the result with "cs-ui-expect" a few frames later.
+			// "cs-ui": an action taken inside the next ImGui frame as the CS menu's and editor's widgets take it, so its engine writes go
+			// through the game-thread queue. Check it with "cs-ui-expect" a few frames later.
 			RegisterCommand("cs-ui", [](const std::string& a_arg, std::string& a_error) {
 				auto* menu = Menu::GetSingleton();
 				auto* editor = EditorWindow::GetSingleton();
@@ -1782,15 +1656,13 @@ namespace Testing
 				} else if (a_arg == "unlock") {
 					menu->PostUiTask([editor] { editor->ReleaseUserWeatherLock(); });
 				} else {
-					a_error = "cs-ui takes setting <ShortName>.<key>=<JSON>, hour=<h>, timescale=<x>, pause, resume, lock=<weather> or unlock";
-					return false;
+					return Refuse(a_error, "cs-ui takes setting <ShortName>.<key>=<JSON>, hour=<h>, timescale=<x>, pause, resume, lock=<weather> or unlock");
 				}
 				logger::info("[TEST] cs-ui {}: queued for the ImGui frame", a_arg);
 				return true;
 			});
-			// "cs-ui-expect": fails unless the game state is as a "cs-ui" action left it: hour=<h> (within 0.05), timescale=<x>,
-			// paused, running, lock=<weather>, unlocked, setting <ShortName>.<key>=<JSON> (the feature's saved value), ui-writes=0
-			// (no engine write from the ImGui frame went around the game-thread queue).
+			// "cs-ui-expect": fails unless the game state is as a "cs-ui" action left it. ui-writes=0: no engine write from the ImGui frame
+			// went around the game-thread queue.
 			RegisterCommand("cs-ui-expect", [](const std::string& a_arg, std::string& a_error) {
 				auto* editor = EditorWindow::GetSingleton();
 				auto calendar = Util::Climate::GetCalendar();
@@ -1824,16 +1696,12 @@ namespace Testing
 					const auto line = a_arg.substr(8);
 					const auto dot = line.find('.');
 					const auto equals = line.find('=');
-					const auto& list = Feature::GetFeatureList();
-					const auto found = dot == std::string::npos || equals == std::string::npos || equals < dot ?
-					                       list.end() :
-					                       std::ranges::find_if(list, [&](Feature* a_feature) { return a_feature && a_feature->GetShortName() == line.substr(0, dot); });
-					if (found == list.end()) {
-						a_error = fmt::format("'{}' is not setting <ShortName>.<key>=<JSON> of a loaded feature", a_arg);
-						return false;
-					}
+					const bool split = dot != std::string::npos && equals != std::string::npos && dot < equals;
+					auto* feature = split ? Feature::FindAnyFeatureByShortName(line.substr(0, dot)) : nullptr;
+					if (!feature)
+						return Refuse(a_error, "'{}' is not setting <ShortName>.<key>=<JSON> of a loaded feature", a_arg);
 					json settings;
-					(*found)->SaveSettings(settings);
+					feature->SaveSettings(settings);
 					std::string path;
 					const json* current = FindSettingByKey(settings, line.substr(dot + 1, equals - dot - 1), path);
 					const auto expected = json::parse(line.substr(equals + 1), nullptr, false);
@@ -1844,57 +1712,49 @@ namespace Testing
 					holds = missed == 0;
 					seen = fmt::format("{} engine writes from the ImGui frame or the render side went around GameThread::Write", missed);
 				} else {
-					a_error = "cs-ui-expect takes hour=<h>, timescale=<x>, paused, running, lock=<weather>, unlocked, setting <ShortName>.<key>=<JSON> or ui-writes=0";
-					return false;
+					return Refuse(a_error, "cs-ui-expect takes hour=<h>, timescale=<x>, paused, running, lock=<weather>, unlocked, setting <ShortName>.<key>=<JSON> or ui-writes=0");
 				}
 				logger::info("[TEST] cs-ui-expect {}: {} ({})", a_arg, holds ? "holds" : "does not hold", seen);
 				if (!holds)
 					a_error = fmt::format("cs-ui-expect {}: {}", a_arg, seen);
 				return holds;
 			});
-			// "input-state": <label>, logs what decides who gets the player's input: the camera's state, position and forward
-			// direction, the input context stack (13 is the free camera's), the menus open, and how many of PlayerControls' handlers take events. For plugins that change them.
-			RegisterCommand("input-state", [](const std::string& a_arg, std::string&) {
-				AddTask([label = a_arg] {
-					auto* camera = CS_ENGINE_READ(Camera, Other, RE::PlayerCamera::GetSingleton());
-					const auto* map = RE::ControlMap::GetSingleton();
-					const auto* ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton());
-					const auto* controls = RE::PlayerControls::GetSingleton();
-					if (!camera || !camera->currentState || !map || !ui || !controls)
-						return;
-					std::string contexts;
-					for (const auto context : map->GetRuntimeData().contextPriorityStack)
-						contexts += fmt::format("{}{}", contexts.empty() ? "" : " ", static_cast<int>(context));
-					std::size_t enabled = 0;
-					for (const auto* handler : controls->handlers)
-						enabled += handler && handler->inputEventHandlingEnabled;
-					const auto at = camera->cameraRoot ? camera->cameraRoot->world.translate : RE::NiPoint3{};
-					const auto facing = camera->cameraRoot ? camera->cameraRoot->world.rotate * RE::NiPoint3{ 0.0f, 1.0f, 0.0f } : RE::NiPoint3{};
-					logger::info("[TEST] input-state {}: camera state {}, at {:.1f} {:.1f} {:.1f} facing {:.3f} {:.3f} {:.3f}; contexts [{}]; {} menus, {} pausing; {} of {} player handlers enabled, player input {}",
-						label, static_cast<int>(camera->currentState->id), at.x, at.y, at.z, facing.x, facing.y, facing.z, contexts, ui->menuStack.size(), ui->numPausesGame, enabled,
-						controls->handlers.size(), controls->GetRuntimeData().blockPlayerInput ? "blocked" : "free");
-				});
-				return true;
+			// "input-state": <label>, logs who gets the player's input: the camera, the input context stack (13 is the free camera's), the
+			// menus open and how many of PlayerControls' handlers take events.
+			RegisterTask("input-state", [](const std::string& a_arg) {
+				auto* camera = CS_ENGINE_READ(Camera, Other, RE::PlayerCamera::GetSingleton());
+				const auto* map = RE::ControlMap::GetSingleton();
+				const auto* ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton());
+				const auto* controls = RE::PlayerControls::GetSingleton();
+				if (!camera || !camera->currentState || !map || !ui || !controls)
+					return;
+				std::string contexts;
+				for (const auto context : map->GetRuntimeData().contextPriorityStack)
+					contexts += fmt::format("{}{}", contexts.empty() ? "" : " ", static_cast<int>(context));
+				std::size_t enabled = 0;
+				for (const auto* handler : controls->handlers)
+					enabled += handler && handler->inputEventHandlingEnabled;
+				const auto at = camera->cameraRoot ? camera->cameraRoot->world.translate : RE::NiPoint3{};
+				const auto facing = camera->cameraRoot ? camera->cameraRoot->world.rotate * RE::NiPoint3{ 0.0f, 1.0f, 0.0f } : RE::NiPoint3{};
+				logger::info("[TEST] input-state {}: camera state {}, at {:.1f} {:.1f} {:.1f} facing {:.3f} {:.3f} {:.3f}; contexts [{}]; {} menus, {} pausing; {} of {} player handlers enabled, player input {}",
+					a_arg, static_cast<int>(camera->currentState->id), at.x, at.y, at.z, facing.x, facing.y, facing.z, contexts, ui->menuStack.size(), ui->numPausesGame, enabled,
+					controls->handlers.size(), controls->GetRuntimeData().blockPlayerInput ? "blocked" : "free");
 			});
 			// "menu": <menu name>=show|hide, through the UI message queue ("Journal Menu" is the one Escape opens).
 			RegisterCommand("menu", [](const std::string& a_arg, std::string& a_error) {
 				const auto equals = a_arg.rfind('=');
 				auto* queue = RE::UIMessageQueue::GetSingleton();
-				if (equals == std::string::npos || !queue) {
-					a_error = fmt::format("'{}' is not <menu name>=show|hide", a_arg);
-					return false;
-				}
+				if (equals == std::string::npos || !queue)
+					return Refuse(a_error, "'{}' is not <menu name>=show|hide", a_arg);
 				queue->AddMessage(RE::BSFixedString(a_arg.substr(0, equals)), a_arg.substr(equals + 1) == "show" ? RE::UI_MESSAGE_TYPE::kShow : RE::UI_MESSAGE_TYPE::kHide, nullptr);
 				return true;
 			});
-			// "msgbox": <button index>, pressed on the open message box as its movie presses it (the menu's buttonPress callback), so the
-			// box's own callback runs and the box closes. For prompts a run cannot answer with keys, such as a save's missing content.
+			// "msgbox": <button index>, pressed on the open message box through its buttonPress callback, so the box closes as for a player.
+			// For prompts a run cannot answer with keys, such as a save's missing content.
 			RegisterCommand("msgbox", [](const std::string& a_arg, std::string& a_error) {
 				int button = -1;
-				if (std::from_chars(a_arg.data(), a_arg.data() + a_arg.size(), button).ec != std::errc{} || button < 0) {
-					a_error = fmt::format("'{}' is not a button index", a_arg);
-					return false;
-				}
+				if (std::from_chars(a_arg.data(), a_arg.data() + a_arg.size(), button).ec != std::errc{} || button < 0)
+					return Refuse(a_error, "'{}' is not a button index", a_arg);
 				AddTask([button] {
 					auto* ui = RE::UI::GetSingleton();  // engine-read: a main thread task of the test runner
 					auto menu = ui ? ui->GetMenu<RE::MessageBoxMenu>() : nullptr;
@@ -1922,166 +1782,127 @@ namespace Testing
 				});
 				return true;
 			});
-			// "lockpick": the nearest door or container within 4096 units of the player gets a novice lock, the player a lockpick, and the
-			// player activates it, so the lockpicking menu opens with its 3D lock (UI3DSceneManager's scheme 7).
-			RegisterCommand("lockpick", [](const std::string&, std::string&) {
-				AddTask([] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-					auto* tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
-					if (!player || !tes)
-						return;
-					RE::TESObjectREFR* nearest = nullptr;
-					float best = 0.0f;
-					tes->ForEachReferenceInRange(player, 4096.0f, [&](RE::TESObjectREFR* a_ref) {
-						const auto* base = a_ref ? a_ref->GetBaseObject() : nullptr;
-						if (base && (base->Is(RE::FormType::Door) || base->Is(RE::FormType::Container)) && !a_ref->IsDisabled()) {
-							const float distance = a_ref->GetPosition().GetSquaredDistance(player->GetPosition());
-							if (!nearest || distance < best) {
-								nearest = a_ref;
-								best = distance;
-							}
-						}
-						return RE::BSContainer::ForEachResult::kContinue;
-					});
-					auto* lock = nearest ? (nearest->GetLock() ? nearest->GetLock() : nearest->AddLock()) : nullptr;
-					if (!lock) {
-						logger::warn("[TEST] lockpick: no door or container near the player to lock");
-						return;
-					}
-					lock->baseLevel = 1;
-					lock->key = nullptr;
-					lock->SetLocked(true);
-					if (auto* pick = RE::TESForm::LookupByID<RE::TESBoundObject>(0x0000000A))
-						player->AddObjectToContainer(pick, nullptr, 1, nullptr);
-					nearest->ActivateRef(player, 0, nullptr, 0, false);
-					logger::info("[TEST] lockpick: {:08X} ({}) locked and activated", nearest->GetFormID(), nearest->GetName());
+			// "lockpick": the nearest door or container gets a novice lock and the player a lockpick, then activates it, so the lockpicking
+			// menu opens with its 3D lock.
+			RegisterTask("lockpick", [](const std::string&) {
+				auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+				auto* nearest = NearestReference(4096.0f, [](RE::TESObjectREFR& a_ref) {
+					return a_ref.GetBaseObject()->Is(RE::FormType::Door) || a_ref.GetBaseObject()->Is(RE::FormType::Container);
 				});
-				return true;
+				auto* lock = nearest ? (nearest->GetLock() ? nearest->GetLock() : nearest->AddLock()) : nullptr;
+				if (!lock) {
+					logger::warn("[TEST] lockpick: no door or container near the player to lock");
+					return;
+				}
+				lock->baseLevel = 1;
+				lock->key = nullptr;
+				lock->SetLocked(true);
+				if (auto* pick = RE::TESForm::LookupByID<RE::TESBoundObject>(0x0000000A))
+					player->AddObjectToContainer(pick, nullptr, 1, nullptr);
+				nearest->ActivateRef(player, 0, nullptr, 0, false);
+				logger::info("[TEST] lockpick: {:08X} ({}) locked and activated", nearest->GetFormID(), nearest->GetName());
 			});
 			// "harvest": look|pick. "look" puts the player in front of the nearest plant whose stages are a switch node's children, "pick"
-			// harvests that plant, whose picked stage must then show.
-			RegisterCommand("harvest", [](const std::string& a_arg, std::string&) {
-				AddTask([pick = a_arg == "pick"] {
-					static RE::FormID s_plant = 0;
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-					auto* tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
-					if (!player || !tes)
-						return;
-					if (pick) {
-						auto* plant = RE::TESForm::LookupByID<RE::TESObjectREFR>(s_plant);
-						const bool picked = plant && plant->ActivateRef(player, 0, nullptr, 0, false);
-						logger::info("[TEST] harvest: {:08X} {}", s_plant, picked ? "picked" : "not picked");
-						return;
-					}
-					RE::TESObjectREFR* nearest = nullptr;
-					float best = 0.0f;
-					tes->ForEachReferenceInRange(player, 20000.0f, [&](RE::TESObjectREFR* a_ref) {
-						const auto* base = a_ref ? a_ref->GetBaseObject() : nullptr;
-						if (!base || !(base->Is(RE::FormType::Flora) || base->Is(RE::FormType::Tree)) || a_ref->IsDisabled())
-							return RE::BSContainer::ForEachResult::kContinue;
-						const auto* produce = base->As<RE::TESProduceForm>();
-						bool switches = false;
-						if (auto* root = a_ref->Get3D(); root && produce && produce->produceItem)
-							RE::BSVisit::TraverseScenegraphObjects(root, [&](RE::NiAVObject* a_object) {
-								switches = a_object && a_object->AsSwitchNode();
-								return switches ? RE::BSVisit::BSVisitControl::kStop : RE::BSVisit::BSVisitControl::kContinue;
-							});
-						const float distance = a_ref->GetPosition().GetSquaredDistance(player->GetPosition());
-						if (switches && (!nearest || distance < best)) {
-							nearest = a_ref;
-							best = distance;
-						}
-						return RE::BSContainer::ForEachResult::kContinue;
-					});
-					if (!nearest) {
-						logger::warn("[TEST] harvest: no plant with a switch node near the player");
-						return;
-					}
-					s_plant = nearest->GetFormID();
-					player->SetPosition(nearest->GetPosition() + RE::NiPoint3{ 0.0f, -90.0f, 10.0f }, true);
-					player->SetHeading(0.0f);
-					logger::info("[TEST] harvest: in front of {:08X} ({})", s_plant, nearest->GetBaseObject()->GetName());
+			// harvests it, and its picked stage must show.
+			RegisterTask("harvest", [](const std::string& a_arg) {
+				static RE::FormID s_plant = 0;
+				auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+				if (!player)
+					return;
+				if (a_arg == "pick") {
+					auto* plant = RE::TESForm::LookupByID<RE::TESObjectREFR>(s_plant);
+					const bool picked = plant && plant->ActivateRef(player, 0, nullptr, 0, false);
+					logger::info("[TEST] harvest: {:08X} {}", s_plant, picked ? "picked" : "not picked");
+					return;
+				}
+				auto* nearest = NearestReference(20000.0f, [](RE::TESObjectREFR& a_ref) {
+					const auto* base = a_ref.GetBaseObject();
+					const auto* produce = base->Is(RE::FormType::Flora) || base->Is(RE::FormType::Tree) ? base->As<RE::TESProduceForm>() : nullptr;
+					auto* root = produce && produce->produceItem ? a_ref.Get3D() : nullptr;
+					bool switches = false;
+					if (root)
+						RE::BSVisit::TraverseScenegraphObjects(root, [&](RE::NiAVObject* a_object) {
+							switches = a_object && a_object->AsSwitchNode();
+							return switches ? RE::BSVisit::BSVisitControl::kStop : RE::BSVisit::BSVisitControl::kContinue;
+						});
+					return switches;
 				});
-				return true;
+				if (!nearest) {
+					logger::warn("[TEST] harvest: no plant with a switch node near the player");
+					return;
+				}
+				s_plant = nearest->GetFormID();
+				player->SetPosition(nearest->GetPosition() + RE::NiPoint3{ 0.0f, -90.0f, 10.0f }, true);
+				player->SetHeading(0.0f);
+				logger::info("[TEST] harvest: in front of {:08X} ({})", s_plant, nearest->GetBaseObject()->GetName());
 			});
-			// "talk": [<n>], the player activates the n-th nearest living, non-hostile, unique person (ActorTypeNPC; generic ones often have no
-			// dialogue) among the high actors, as pressing Activate
-			// on it does, so its dialogue opens (the Dialogue Menu) when it has any. The player is moved beside it first.
-			RegisterCommand("talk", [](const std::string& a_arg, std::string&) {
+			// "talk": [<n>], the player activates the n-th nearest living, non-hostile, unique person, so its dialogue opens. Generic ones often
+			// have none.
+			RegisterTask("talk", [](const std::string& a_arg) {
 				const auto index = static_cast<std::size_t>(std::strtoul(a_arg.c_str(), nullptr, 10));
-				AddTask([index] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-					const auto [actor, away] = NearestActor(index, [&](RE::Actor& a_actor) {
-						const auto* race = a_actor.GetRace();
-						const auto* base = a_actor.GetActorBase();
-						return player && race && race->HasKeywordString("ActorTypeNPC") && base && base->IsUnique() && !a_actor.IsDead() && !a_actor.IsHostileToActor(player) && a_actor.Get3D();
-					});
-					if (!actor) {
-						logger::warn("[TEST] talk: no living, non-hostile, unique person at {} among the high actors", index);
-						return;
-					}
-					// Activation starts a dialogue only within talking range, so the player is moved beside the actor first. The move is
-					// queued (PlayerCharacter::ProcessQueuedMove at the next update's start); the activation follows at the next main tick.
-					if (away > 150.0f)
-						player->MoveTo(actor);
-					AddTask([handle = actor->GetHandle(), away] {
-						auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-						const auto actor = handle.get();
-						if (!actor || !player)
-							return;
-						actor->ActivateRef(player, 0, nullptr, 0, false);
-						logger::info("[TEST] talk: {} ({:08X}) activated, {:.0f} units away before the move", actor->GetDisplayFullName(), actor->GetFormID(), away);
-					});
+				auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+				const auto [actor, away] = NearestActor(index, [&](RE::Actor& a_actor) {
+					const auto* race = a_actor.GetRace();
+					const auto* base = a_actor.GetActorBase();
+					return race && race->HasKeywordString("ActorTypeNPC") && base && base->IsUnique() && !a_actor.IsDead() && !a_actor.IsHostileToActor(player) && a_actor.Get3D();
 				});
-				return true;
-			});
-			// "fasttravel": [<name>], Game.FastTravel to the persistent map marker of the player's worldspace whose name contains <name>
-			// (case-insensitive), or the farthest one without a name: the map's own path, with its fade, travel time and loading screen.
-			RegisterCommand("fasttravel", [](const std::string& a_arg, std::string&) {
-				AddTask([name = a_arg] {
+				if (!actor) {
+					logger::warn("[TEST] talk: no living, non-hostile, unique person at {} among the high actors", index);
+					return;
+				}
+				// Activation starts a dialogue only within talking range. The move is queued (PlayerCharacter::ProcessQueuedMove at the next
+				// update's start), so the activation follows at the next main tick.
+				if (away > 150.0f)
+					player->MoveTo(actor);
+				AddTask([handle = actor->GetHandle(), away] {
 					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-					auto* world = player ? player->GetWorldspace() : nullptr;
-					auto* persistent = world ? world->persistentCell : nullptr;
-					auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-					if (!persistent || !vm) {
-						logger::warn("[TEST] fasttravel: the player is not in a worldspace with persistent references");
+					const auto actor = handle.get();
+					if (!actor || !player)
 						return;
-					}
-					const auto wanted = Util::ToLower(name);
-					RE::TESObjectREFR* target = nullptr;
-					std::string targetName;
-					float best = -1.0f;
-					persistent->ForEachReference([&](RE::TESObjectREFR* a_ref) {
-						const auto* marker = a_ref ? a_ref->extraList.GetByType<RE::ExtraMapMarker>() : nullptr;
-						const auto* data = marker ? marker->mapData : nullptr;
-						if (!data)
-							return RE::BSContainer::ForEachResult::kContinue;
-						const std::string label = data->locationName.fullName.c_str() ? data->locationName.fullName.c_str() : "";
-						const float distance = a_ref->GetPosition().GetDistance(player->GetPosition());
-						const bool match = wanted.empty() ? distance > best : Util::ToLower(label).find(wanted) != std::string::npos;
-						if (match) {
-							target = a_ref;
-							targetName = label;
-							best = distance;
-							if (!wanted.empty())
-								return RE::BSContainer::ForEachResult::kStop;
-						}
+					actor->ActivateRef(player, 0, nullptr, 0, false);
+					logger::info("[TEST] talk: {} ({:08X}) activated, {:.0f} units away before the move", actor->GetDisplayFullName(), actor->GetFormID(), away);
+				});
+			});
+			// "fasttravel": [<name>], Game.FastTravel to the worldspace's first map marker whose name contains it, or without a name to the
+			// farthest one: the map's own path, with its fade and loading screen.
+			RegisterTask("fasttravel", [](const std::string& a_arg) {
+				auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+				auto* world = player ? player->GetWorldspace() : nullptr;
+				auto* persistent = world ? world->persistentCell : nullptr;
+				if (!persistent) {
+					logger::warn("[TEST] fasttravel: the player is not in a worldspace with persistent references");
+					return;
+				}
+				const auto wanted = Util::ToLower(a_arg);
+				RE::TESObjectREFR* target = nullptr;
+				std::string targetName;
+				float best = -1.0f;
+				persistent->ForEachReference([&](RE::TESObjectREFR* a_ref) {
+					const auto* marker = a_ref ? a_ref->extraList.GetByType<RE::ExtraMapMarker>() : nullptr;
+					const auto* data = marker ? marker->mapData : nullptr;
+					if (!data)
 						return RE::BSContainer::ForEachResult::kContinue;
-					});
-					if (!target) {
-						logger::warn("[TEST] fasttravel: no map marker matching '{}'", name);
-						return;
+					const std::string label = data->locationName.fullName.c_str() ? data->locationName.fullName.c_str() : "";
+					const float distance = a_ref->GetPosition().GetDistance(player->GetPosition());
+					if (wanted.empty() ? distance > best : Util::ToLower(label).find(wanted) != std::string::npos) {
+						target = a_ref;
+						targetName = label;
+						best = distance;
+						if (!wanted.empty())
+							return RE::BSContainer::ForEachResult::kStop;
 					}
-					RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> none;
-					RE::TESObjectREFR* destination = target;
-					const bool queued = vm->DispatchStaticCall("Game", "FastTravel", RE::MakeFunctionArguments(std::move(destination)), none);
-					logger::info("[TEST] fasttravel: to {} ({:08X}), {:.0f} units away: {}", targetName, target->GetFormID(), best, queued ? "queued" : "not found");
+					return RE::BSContainer::ForEachResult::kContinue;
 				});
-				return true;
+				if (!target) {
+					logger::warn("[TEST] fasttravel: no map marker matching '{}'", a_arg);
+					return;
+				}
+				const bool queued = CallPapyrus("Game", "FastTravel", target);
+				logger::info("[TEST] fasttravel: to {} ({:08X}), {:.0f} units away: {}", targetName, target->GetFormID(), best, queued ? "queued" : "not found");
 			});
-			// "book": [<form id, hex>], a book opened in the book menu as reading it from the inventory does; without an id, the first
-			// book that teaches nothing, is no note and has a book model (a Clutter\Books file named for a book), so it opens with two pages.
-			RegisterCommand("book", [](const std::string& a_arg, std::string&) {
+			// "book": [<form id, hex>], a book opened as from the inventory. Without an id, the first that teaches nothing, is no note and
+			// has a book model, so it opens with two pages.
+			RegisterTask("book", [](const std::string& a_arg) {
 				static constexpr auto IsBookModel = [](const char* a_model) {
 					const auto model = Util::ToLower(a_model ? a_model : "");
 					// Notes and recipes keep their models under Clutter\Books too, so the file name decides.
@@ -2089,45 +1910,37 @@ namespace Testing
 					return model.find("books\\") != std::string::npos && name.find("book") != std::string::npos && name.find("note") == std::string::npos;
 				};
 				const auto id = a_arg.empty() ? 0u : static_cast<RE::FormID>(std::strtoul(a_arg.c_str(), nullptr, 16));
-				AddTask([id] {
-					RE::TESObjectBOOK* book = id ? RE::TESForm::LookupByID<RE::TESObjectBOOK>(id) : nullptr;
-					if (!id)
-						if (auto* data = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton()))
-							for (auto* candidate : data->GetFormArray<RE::TESObjectBOOK>())
-								if (candidate && !candidate->TeachesSpell() && !candidate->TeachesSkill() && !candidate->IsNoteScroll() &&
-									IsBookModel(candidate->GetModel())) {
-									book = candidate;
-									break;
-								}
-					if (!book) {
-						logger::warn("[TEST] book: no book {:08X}", id);
-						return;
-					}
-					RE::BookMenu::OpenMenuFromBaseForm(book);
-					logger::info("[TEST] book: {:08X} ({}) opened", book->GetFormID(), book->GetName());
-				});
-				return true;
-			});
-			// "page": next|prev, the book menu's page turn: the NextPage or PrevPage user event BookMenu::ProcessMessage turns a page for.
-			RegisterCommand("page", [](const std::string& a_arg, std::string& a_error) {
-				if (a_arg != "next" && a_arg != "prev") {
-					a_error = fmt::format("'{}' is not next or prev", a_arg);
-					return false;
+				RE::TESObjectBOOK* book = id ? RE::TESForm::LookupByID<RE::TESObjectBOOK>(id) : nullptr;
+				if (!id)
+					if (auto* data = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton()))
+						for (auto* candidate : data->GetFormArray<RE::TESObjectBOOK>())
+							if (candidate && !candidate->TeachesSpell() && !candidate->TeachesSkill() && !candidate->IsNoteScroll() &&
+								IsBookModel(candidate->GetModel())) {
+								book = candidate;
+								break;
+							}
+				if (!book) {
+					logger::warn("[TEST] book: no book {:08X}", id);
+					return;
 				}
+				RE::BookMenu::OpenMenuFromBaseForm(book);
+				logger::info("[TEST] book: {:08X} ({}) opened", book->GetFormID(), book->GetName());
+			});
+			// "page": next|prev, the book menu's page turn.
+			RegisterCommand("page", [](const std::string& a_arg, std::string& a_error) {
+				if (a_arg != "next" && a_arg != "prev")
+					return Refuse(a_error, "'{}' is not next or prev", a_arg);
 				AddTask([next = a_arg == "next"] {
 					RE::BSUIMessageData::SendUIStringMessage(RE::BookMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kUserEvent, next ? "NextPage" : "PrevPage");
 					logger::info("[TEST] page: {} sent to the book menu", next ? "NextPage" : "PrevPage");
 				});
 				return true;
 			});
-			// "activate": <reference form id, hex>, as the player activates it: a plant is harvested, a door opened.
+			// "activate": <reference form id, hex>, as the player activates it.
 			RegisterCommand("activate", [](const std::string& a_arg, std::string& a_error) {
 				std::uint32_t id = 0;
-				const auto parsed = std::from_chars(a_arg.data(), a_arg.data() + a_arg.size(), id, 16);
-				if (parsed.ec != std::errc{} || parsed.ptr != a_arg.data() + a_arg.size()) {
-					a_error = fmt::format("'{}' is not a hex form id", a_arg);
-					return false;
-				}
+				if (!ReadNumber(a_arg, id, 16))
+					return Refuse(a_error, "'{}' is not a hex form id", a_arg);
 				AddTask([id] {
 					auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(id);
 					const bool done = reference && reference->ActivateRef(RE::PlayerCharacter::GetSingleton(), 0, nullptr, 0, false);  // engine-read: a main thread task of the test runner
@@ -2136,50 +1949,39 @@ namespace Testing
 				});
 				return true;
 			});
-			// "uievent": <menu>=<user event>, a user event sent to an open menu, as its input would: MapMenu=LocalMap shows or hides the
-			// local map (MapMenu::ProcessMessage, AE 0x140984a80).
+			// "uievent": <menu>=<user event>, sent to an open menu as its input would. MapMenu=LocalMap shows or hides the local map.
 			RegisterCommand("uievent", [](const std::string& a_arg, std::string& a_error) {
 				const auto split = a_arg.find('=');
-				if (split == std::string::npos || split == 0 || split + 1 == a_arg.size()) {
-					a_error = fmt::format("'{}' is not <menu>=<user event>", a_arg);
-					return false;
-				}
+				if (split == std::string::npos || split == 0 || split + 1 == a_arg.size())
+					return Refuse(a_error, "'{}' is not <menu>=<user event>", a_arg);
 				AddTask([menu = a_arg.substr(0, split), userEvent = a_arg.substr(split + 1)] {
 					RE::BSUIMessageData::SendUIStringMessage(menu.c_str(), RE::UI_MESSAGE_TYPE::kUserEvent, userEvent.c_str());
 					logger::info("[TEST] uievent: {} sent to {}", userEvent, menu);
 				});
 				return true;
 			});
-			// "key": <menu user event>, a key press queued as the keyboard's: Right, Left, Up, Down or Accept. Menus act on the user event,
-			// so this moves an open menu's selection (the inventory's item list, for its 3D item). Only the press is sent.
+			// "key": Right, Left, Up, Down or Accept, a keyboard press with that user event, which menus act on. Only the press is sent.
 			RegisterCommand("key", [](const std::string& a_arg, std::string& a_error) {
 				static constexpr std::array<std::pair<std::string_view, std::uint32_t>, 5> kKeys{ { { "Right", 0xCD }, { "Left", 0xCB }, { "Up", 0xC8 },
 					{ "Down", 0xD0 }, { "Accept", 0x1C } } };
 				const auto key = std::ranges::find(kKeys, std::string_view(a_arg), &std::pair<std::string_view, std::uint32_t>::first);
-				if (key == kKeys.end()) {
-					a_error = fmt::format("'{}' is not Right, Left, Up, Down or Accept", a_arg);
-					return false;
-				}
-				// Sent as "cast" sends its buttons, on the main thread. The input queue's own events are not used: its cached event
-				// layout does not match this runtime (AddButtonEvent crashes in 69192).
+				if (key == kKeys.end())
+					return Refuse(a_error, "'{}' is not Right, Left, Up, Down or Accept", a_arg);
+				// Not the input queue's own events: its cached event layout does not match this runtime (AddButtonEvent crashes in 69192).
 				AddTask([userEvent = std::string(a_arg), code = key->second] {
 					auto* devices = RE::BSInputDeviceManager::GetSingleton();
 					if (!devices)
 						return;
-					// Left to the heap, as "cast" leaves its events.
 					RE::InputEvent* event = RE::ButtonEvent::Create(RE::INPUT_DEVICE::kKeyboard, RE::BSFixedString(userEvent.c_str()), code, 1.0f, 0.0f);
 					if (event)
 						devices->SendEvent(&event);
 				});
 				return true;
 			});
-			// "dikey": <DirectInput scan code>[,up], a keyboard press (or with ",up" its release) sent through the input dispatch call in
-			// BSInputDeviceManager::PollInputDevices (SE 67315 / AE 68617 +0x7B). Plugins that read their keys there (ImGui menus such as
-			// Open Animation Replacer, PGLite and dMenu, and CS's own hook) see it, which "key" does not reach. The call is made through
-			// whatever the call site holds now, so every hook on it runs once more this frame.
-			// With ",mapped" the event carries the key's gameplay user event from the control map, so the engine's own handlers
-			// (movement, sprint) act on it as on a held key, sent again every input poll until ",up"; ",once" sends the press alone.
-			// Without it only plugins that read scan codes see the key.
+			// "dikey": <DirectInput scan code>[,up], a press or release through the input dispatch call in BSInputDeviceManager::PollInputDevices,
+			// where ImGui plugins and CS read their keys, which "key" does not reach. Every hook on the call runs once more this frame.
+			// ",mapped": with the key's gameplay user event, so the engine's own handlers (movement, sprint) see a held key, sent again every
+			// input poll until ",up"; ",once" sends the press alone.
 			RegisterCommand("dikey", [](const std::string& a_arg, std::string& a_error) {
 				unsigned code = 0;
 				bool release = false, mapped = false, once = false, flagsGood = true;
@@ -2197,10 +1999,8 @@ namespace Testing
 						flagsGood = false;
 					comma = next;
 				}
-				if (read < 1 || code == 0 || code > 0xFF || !flagsGood) {
-					a_error = fmt::format("'{}' is not <scan code>[,up][,mapped][,once] with a scan code 1-255", a_arg);
-					return false;
-				}
+				if (read < 1 || code == 0 || code > 0xFF || !flagsGood)
+					return Refuse(a_error, "'{}' is not <scan code>[,up][,mapped][,once] with a scan code 1-255", a_arg);
 				AddTask([code, release, mapped, once] {
 					std::string userEvent;
 					if (mapped)
@@ -2210,36 +2010,27 @@ namespace Testing
 						SendDiKey(code, userEvent, release ? 0.0f : 1.0f, release ? 0.1f : 0.0f);
 						return;
 					}
-					// A mapped key goes out in the next input poll, where the engine's handlers take input, and stays held there.
+					// A mapped key goes out in the next input poll, where the engine's handlers take input.
 					auto& keys = HeldKeys();
 					std::erase_if(keys, [&](const HeldKey& a_key) { return a_key.code == code; });
 					keys.push_back({ code, userEvent, release ? 0.1f : 0.0f, !release, !release && !once });
 				});
 				return true;
 			});
-			// "presentshot": <name>, the next present's back buffer saved as <run>/shots/<name>.png, after the frame copy and the other
-			// plugins' overlays (ForeignDraws), so a shot of what the window shows. "shot" captures before them.
+			// "presentshot": <name>, the next present's back buffer as shots/<name>.png: what the window shows, with the other plugins'
+			// overlays. "shot" captures before them.
 			RegisterCommand("presentshot", [](const std::string& a_arg, std::string& a_error) {
-				if (a_arg.empty()) {
-					a_error = "a presented shot needs a name";
-					return false;
-				}
-				auto directory = RunDirectory();
-				directory = directory.empty() ? logger::log_directory().value_or(std::filesystem::path{}) / "dclf-shots" : directory / "shots";
-				std::error_code error;
-				std::filesystem::create_directories(directory, error);
-				RenderGraph::Engine::Tripwire::ForeignDraws::RequestPresentedShot(directory / (a_arg + ".png"));
+				if (a_arg.empty())
+					return Refuse(a_error, "a presented shot needs a name");
+				RenderGraph::Engine::Tripwire::ForeignDraws::RequestPresentedShot(MakeShotFolder() / (a_arg + ".png"));
 				return true;
 			});
-			// "foreignpresent": <count>, that many direct swap chain presents in a row from the main thread, as a plugin makes that shows
-			// its own progress frames (PGLite's Apply). In native the render thread draws beside them, and none may end its frame.
+			// "foreignpresent": <count>, that many swap chain presents in a row from the main thread, as a plugin that shows its own progress
+			// frames makes. In native none may end the render thread's frame.
 			RegisterCommand("foreignpresent", [](const std::string& a_arg, std::string& a_error) {
 				std::uint32_t count = 0;
-				const auto parsed = std::from_chars(a_arg.data(), a_arg.data() + a_arg.size(), count);
-				if (parsed.ec != std::errc{} || parsed.ptr != a_arg.data() + a_arg.size() || !count || count > 10000) {
-					a_error = fmt::format("'{}' is not a count from 1 to 10000", a_arg);
-					return false;
-				}
+				if (!ReadNumber(a_arg, count) || !count || count > 10000)
+					return Refuse(a_error, "'{}' is not a count from 1 to 10000", a_arg);
 				AddTask([count] {
 					auto* swapChain = globals::d3d::swapChain;
 					if (!swapChain) {
@@ -2255,70 +2046,21 @@ namespace Testing
 				});
 				return true;
 			});
-			// "presenthook": set, sleep=<ms>, start or check, the lab helper's hooks on the swap chain's Present, as a plugin sets them
-			// (Testing/PresentHooks.h). The check fails when they did not run once a game update on the main thread, when a render did not
-			// present once, or when a sleeping hook slowed the real presents.
-			RegisterCommand("presenthook", [](const std::string& a_arg, std::string& a_error) { return PresentHooks::Command(a_arg, a_error); });
-			// "foreigndepth": <updates>, a draw from outside CS and the game in each of that many game updates, binding the engine's main
-			// depth and colour as another plugin would (Testing/ForeignDepth.h); "foreigndepth": check, the run fails when it drew but
-			// native's side device read no engine texture.
-			RegisterCommand("foreigndepth", [](const std::string& a_arg, std::string& a_error) {
-				if (a_arg == "check")
-					return ForeignDepth::Check(a_error);
-				std::uint32_t updates = 0;
-				const auto parsed = std::from_chars(a_arg.data(), a_arg.data() + a_arg.size(), updates);
-				if (parsed.ec != std::errc{} || parsed.ptr != a_arg.data() + a_arg.size() || !updates || updates > 100000) {
-					a_error = fmt::format("'{}' is not check or a count from 1 to 100000", a_arg);
-					return false;
-				}
-				ForeignDepth::Start(updates);
-				return true;
-			});
-			// "foreigncompute": <updates>, a compute dispatch from outside CS and the game in each of that many game updates, its result
-			// copied to staging and read back without waiting, as a GPU physics plugin does (Testing/ForeignCompute.h); "foreigncompute":
-			// check, the run fails when the counter read back fell behind the dispatches or skipped values.
-			RegisterCommand("foreigncompute", [](const std::string& a_arg, std::string& a_error) {
-				if (a_arg == "check")
-					return ForeignCompute::Check(a_error);
-				std::uint32_t updates = 0;
-				const auto parsed = std::from_chars(a_arg.data(), a_arg.data() + a_arg.size(), updates);
-				if (parsed.ec != std::errc{} || parsed.ptr != a_arg.data() + a_arg.size() || !updates || updates > 100000) {
-					a_error = fmt::format("'{}' is not check or a count from 1 to 100000", a_arg);
-					return false;
-				}
-				ForeignCompute::Start(updates);
-				return true;
-			});
-			// "foreignapi": the D3D11 calls a plugin makes around its drawing, from outside CS and the game (Testing/ForeignApi.h): the
-			// device of every object, the state getters, a full state save and restore; "check": the run fails naming the calls.
+			// "presenthook": set, sleep=<ms>, start or check (Testing/PresentHooks.h).
+			RegisterCommand("presenthook", &PresentHooks::Command);
+			// The foreign commands act from outside CS and the game, as another plugin does. Their headers say how and what "check" fails on.
+			RegisterForeign("foreigndepth", &ForeignDepth::Check, &ForeignDepth::Start);
+			RegisterForeign("foreigncompute", &ForeignCompute::Check, &ForeignCompute::Start);
 			RegisterCommand("foreignapi", [](const std::string& a_arg, std::string& a_error) {
 				if (a_arg == "check")
 					return ForeignApi::Check(a_error);
-				if (!a_arg.empty()) {
-					a_error = fmt::format("'{}' is not check or empty", a_arg);
-					return false;
-				}
+				if (!a_arg.empty())
+					return Refuse(a_error, "'{}' is not check or empty", a_arg);
 				AddTask([] { ForeignApi::Run(); });
 				return true;
 			});
-			// "foreignscene": <displays>, a scene the game thread submits to the engine in each of that many HUD displays, as a minimap plugin
-			// does, while the render thread draws the world (Testing/ForeignScene.h); "foreignscene": check, the run fails when none rendered.
-			RegisterCommand("foreignscene", [](const std::string& a_arg, std::string& a_error) {
-				if (a_arg == "check")
-					return ForeignScene::Check(a_error);
-				std::uint32_t displays = 0;
-				const auto parsed = std::from_chars(a_arg.data(), a_arg.data() + a_arg.size(), displays);
-				if (parsed.ec != std::errc{} || parsed.ptr != a_arg.data() + a_arg.size() || !displays || displays > 100000) {
-					a_error = fmt::format("'{}' is not check or a count from 1 to 100000", a_arg);
-					return false;
-				}
-				ForeignScene::Start(displays);
-				return true;
-			});
-			// "localmapplugin": [scene,]<maps>, local maps a minimap plugin asks the engine for on the game thread, one alone and then that many in as
-			// many HUD displays, read back with the scene's depth (Testing/ForeignLocalMap.h); "localmapplugin": check, the run fails when a
-			// map was not drawn or is empty, or when the depth it read was not the scene's. With scene, the plugin submits each map's scene by
-			// itself and does not call LocalMapRenderer::Render.
+			RegisterForeign("foreignscene", &ForeignScene::Check, &ForeignScene::Start);
+			// "localmapplugin": [scene,]<maps> or check. With "scene" the plugin submits each map's scene by itself.
 			RegisterCommand("localmapplugin", [](const std::string& a_arg, std::string& a_error) {
 				if (a_arg == "check")
 					return ForeignLocalMap::Check(a_error);
@@ -2326,23 +2068,17 @@ namespace Testing
 				const bool scene = a_arg.starts_with(kScene);
 				const auto count = std::string_view(a_arg).substr(scene ? kScene.size() : 0);
 				std::uint32_t maps = 0;
-				const auto parsed = std::from_chars(count.data(), count.data() + count.size(), maps);
-				if (parsed.ec != std::errc{} || parsed.ptr != count.data() + count.size() || !maps || maps > 100000) {
-					a_error = fmt::format("'{}' is not check or a count from 1 to 100000, with or without scene, before it", a_arg);
-					return false;
-				}
+				if (!ReadNumber(count, maps) || !maps || maps > 100000)
+					return Refuse(a_error, "'{}' is not check or a count from 1 to 100000, with or without scene, before it", a_arg);
 				ForeignLocalMap::Start(maps, scene);
 				return true;
 			});
-			// "cursor": <x>,<y>, the menu cursor moved to that fraction of its bounds (MenuCursor::SetPosition, SE 80430 / AE 82542, which
-			// sends the movies a mouse move), with its bounds and the engine's screen size logged. A shot then shows where the cursor
-			// is drawn and what the open menu takes as hovered.
+			// "cursor": <x>,<y>, the menu cursor moved to that fraction of its bounds (MenuCursor::SetPosition, which sends the movies a mouse
+			// move). A shot then shows where it is drawn and what the open menu takes as hovered.
 			RegisterCommand("cursor", [](const std::string& a_arg, std::string& a_error) {
 				float x = 0.0f, y = 0.0f;
-				if (std::sscanf(a_arg.c_str(), "%f,%f", &x, &y) != 2 || x < 0.0f || x > 1.0f || y < 0.0f || y > 1.0f) {
-					a_error = fmt::format("'{}' is not <x>,<y> as fractions of the cursor's bounds", a_arg);
-					return false;
-				}
+				if (std::sscanf(a_arg.c_str(), "%f,%f", &x, &y) != 2 || x < 0.0f || x > 1.0f || y < 0.0f || y > 1.0f)
+					return Refuse(a_error, "'{}' is not <x>,<y> as fractions of the cursor's bounds", a_arg);
 				AddTask([x, y] {
 					auto* cursor = RE::MenuCursor::GetSingleton();
 					const auto* graphics = RE::BSGraphics::State::GetSingleton();  // engine-read: a main thread task of the test runner
@@ -2359,51 +2095,40 @@ namespace Testing
 				});
 				return true;
 			});
-			// "save": <name>; "load": <name>|recent. Through the save manager: the console's save and load do nothing as a compiled script.
+			// "save": <name>; "load": <name>|recent. The console's save and load do nothing as a compiled script.
 			RegisterCommand("save", [](const std::string& a_arg, std::string& a_error) {
 				auto* manager = RE::BGSSaveLoadManager::GetSingleton();
-				if (!manager || a_arg.empty()) {
-					a_error = "no save manager or no name";
-					return false;
-				}
+				if (!manager || a_arg.empty())
+					return Refuse(a_error, "no save manager or no name");
 				manager->Save(a_arg.c_str());
 				return true;
 			});
-			// "quit-to-menu": back to the main menu from the world, as the pause menu's Quit to Main Menu does (Main's reset flag, read at
-			// the end of the frame).
-			RegisterCommand("quit-to-menu", [](const std::string&, std::string&) {
-				AddTask([] {
-					if (auto* main = RE::Main::GetSingleton())  // engine-read: a main thread task of the test runner
-						main->GetRuntimeData().resetGame = true;
-				});
-				return true;
+			// "quit-to-menu": to the main menu, as the pause menu's Quit to Main Menu does.
+			RegisterTask("quit-to-menu", [](const std::string&) {
+				if (auto* main = RE::Main::GetSingleton())  // engine-read: a main thread task of the test runner
+					main->GetRuntimeData().resetGame = true;
 			});
-			// "full-reset": [load], the game frees every form and loads its data again, then goes to the main menu, as the console's ForceReset
-			// and the Creations menu do. With "load" the most recent save loads from there.
-			RegisterCommand("full-reset", [](const std::string& a_arg, std::string&) {
-				AddTask([load = a_arg == "load"] {
-					static bool s_load = false;
-					static bool s_registered = false;
-					if (!std::exchange(s_registered, true))
-						Util::FormReload::Register({ .name = "test runner",
-							.reload = [] {
-								if (std::exchange(s_load, false))
-									AddTask([] { RE::BGSSaveLoadManager::GetSingleton()->LoadMostRecentSaveGame(); });
-							} });
-					s_load = load;
-					if (auto* main = RE::Main::GetSingleton()) {  // engine-read: a main thread task of the test runner
-						main->GetRuntimeData().fullReset = true;
-						main->GetRuntimeData().resetGame = true;
-					}
-				});
-				return true;
+			// "full-reset": [load], the game loads its data again and goes to the main menu, as the console's ForceReset and the Creations menu
+			// do. With "load" the most recent save loads from there.
+			RegisterTask("full-reset", [](const std::string& a_arg) {
+				static bool s_load = false;
+				static bool s_registered = false;
+				if (!std::exchange(s_registered, true))
+					Util::FormReload::Register({ .name = "test runner",
+						.reload = [] {
+							if (std::exchange(s_load, false))
+								AddTask([] { RE::BGSSaveLoadManager::GetSingleton()->LoadMostRecentSaveGame(); });
+						} });
+				s_load = a_arg == "load";
+				if (auto* main = RE::Main::GetSingleton()) {  // engine-read: a main thread task of the test runner
+					main->GetRuntimeData().fullReset = true;
+					main->GetRuntimeData().resetGame = true;
+				}
 			});
 			RegisterCommand("load", [](const std::string& a_arg, std::string& a_error) {
 				auto* manager = RE::BGSSaveLoadManager::GetSingleton();
-				if (!manager || a_arg.empty()) {
-					a_error = "no save manager or no name";
-					return false;
-				}
+				if (!manager || a_arg.empty())
+					return Refuse(a_error, "no save manager or no name");
 				if (a_arg == "recent")
 					manager->LoadMostRecentSaveGame();
 				else
@@ -2424,14 +2149,11 @@ namespace Testing
 					a_error = fmt::format("no Post Processing effect '{}'", type);
 				return found;
 			});
-			// "e11": <CATEGORY>.<Key>=<value>, an Effects11 setting as its editor writes it (a bool as true|false|1|0, else a float),
-			// "EFFECT.EnableBloom=false". "e11": clear-shader-cache, the menu's shader cache clear for Effects11.
+			// "e11": <CATEGORY>.<Key>=<value>, an Effects11 setting such as EFFECT.EnableBloom=false, or clear-shader-cache.
 			RegisterCommand("e11", [](const std::string& a_arg, std::string& a_error) {
 				auto& effects11 = globals::features::effects11;
-				if (!effects11.loaded) {
-					a_error = "Effects11 is not loaded";
-					return false;
-				}
+				if (!effects11.loaded)
+					return Refuse(a_error, "Effects11 is not loaded");
 				if (a_arg == "clear-shader-cache") {
 					effects11.ClearShaderCache();
 					logger::info("[TEST] e11 clear-shader-cache");
@@ -2439,55 +2161,44 @@ namespace Testing
 				}
 				const auto dot = a_arg.find('.');
 				const auto equals = a_arg.find('=');
-				if (dot == std::string::npos || equals == std::string::npos || equals < dot) {
-					a_error = fmt::format("'{}' is not <CATEGORY>.<Key>=<value> or clear-shader-cache", a_arg);
-					return false;
-				}
+				if (dot == std::string::npos || equals == std::string::npos || equals < dot)
+					return Refuse(a_error, "'{}' is not <CATEGORY>.<Key>=<value> or clear-shader-cache", a_arg);
 				const auto category = a_arg.substr(0, dot);
 				const auto key = a_arg.substr(dot + 1, equals - dot - 1);
 				const auto value = a_arg.substr(equals + 1);
 				auto& settings = SettingManager::GetSingleton();
 				const auto* info = settings.GetSettingInfo(key, category);
-				if (!info) {
-					a_error = fmt::format("Effects11 has no setting {}.{}", category, key);
-					return false;
-				}
+				if (!info)
+					return Refuse(a_error, "Effects11 has no setting {}.{}", category, key);
 				const auto id = info->id;
 				if (info->type == SettingType::Bool) {
-					if (value != "true" && value != "false" && value != "1" && value != "0") {
-						a_error = fmt::format("'{}' is not true, false, 1 or 0", value);
-						return false;
-					}
+					if (value != "true" && value != "false" && value != "1" && value != "0")
+						return Refuse(a_error, "'{}' is not true, false, 1 or 0", value);
 					settings.SetValue<bool>(id, value == "true" || value == "1");
 				} else if (info->type == SettingType::Float) {
 					float number = 0.0f;
-					const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), number);
-					if (error != std::errc{} || end != value.data() + value.size()) {
-						a_error = fmt::format("'{}' is not a number", value);
-						return false;
-					}
+					if (!ReadNumber(value, number))
+						return Refuse(a_error, "'{}' is not a number", value);
 					settings.SetValue<float>(id, number);
 				} else {
-					a_error = fmt::format("{}.{} is a time-of-day setting, which e11 does not write", category, key);
-					return false;
+					return Refuse(a_error, "{}.{} is a time-of-day setting, which e11 does not write", category, key);
 				}
 				logger::info("[TEST] e11 {}.{} = {}", category, key, value);
 				return true;
 			});
-			// "hdr": 0|1, HDR Display's Enable HDR as its Advanced override sets it.
+			// "hdr": 0|1, HDR Display's Enable HDR.
 			RegisterCommand("hdr", [](const std::string& a_arg, std::string& a_error) {
 				auto& hdr = globals::features::hdrDisplay;
-				if (!hdr.loaded) {
-					a_error = "HDR Display is not loaded";
-					return false;
-				}
+				if (!hdr.loaded)
+					return Refuse(a_error, "HDR Display is not loaded");
 				{
 					std::lock_guard lock(hdr.settingsMutex);
 					hdr.settings.enableHDR = a_arg == "1";
 				}
 				return true;
 			});
-			// "capture": [<seconds>]|last-session, the menu's diagnostic capture, or the last session's files packaged. "telemetry": <label>|off, a BasicTelemetry session for this phase.
+			// "capture": [<seconds>]|last-session, the menu's diagnostic capture, or the last session's files packaged.
+			// "telemetry": <label>|off, a BasicTelemetry session for this phase.
 			RegisterCommand("capture", [](const std::string& a_arg, std::string&) {
 				if (a_arg == "last-session")
 					Testing::CaptureTest::RequestLastSession();
@@ -2495,17 +2206,15 @@ namespace Testing
 					Testing::CaptureTest::Request(a_arg.empty() ? 10.0f : std::strtof(a_arg.c_str(), nullptr));
 				return true;
 			});
-			// "capture-cancel": <phase>[:<presents>] or section=<name>[:<presents>], a capture cancelled that long into the phase or the section. "capture-check", after the wait
-			// "capture-cancelled": fails when the cancel left something on (Testing/CaptureTest.h).
-			RegisterCommand("capture-cancel", [](const std::string& a_arg, std::string& a_error) { return Testing::CaptureTest::RequestCancelled(a_arg, a_error); });
+			// "capture-cancel": <phase>[:<presents>] or section=<name>[:<presents>]. "capture-check", after the wait "capture-cancelled", fails
+			// when the cancel left something on (Testing/CaptureTest.h).
+			RegisterCommand("capture-cancel", &CaptureTest::RequestCancelled);
 			RegisterCommand("capture-check", [](const std::string&, std::string& a_error) { return Testing::CaptureTest::CancelCheck(a_error); });
-			// "main-wait": <ms>, a wait on the game thread for an event nothing sets, by a call CS makes nowhere else there: a wait the capture must find.
+			// "main-wait": <ms>, a wait on the game thread, by a call CS makes nowhere else there, which the capture must find.
 			RegisterCommand("main-wait", [](const std::string& a_arg, std::string& a_error) {
 				const auto ms = std::strtoul(a_arg.c_str(), nullptr, 10);
-				if (!ms || ms > 10000) {
-					a_error = "main-wait takes 1 to 10000 ms";
-					return false;
-				}
+				if (!ms || ms > 10000)
+					return Refuse(a_error, "main-wait takes 1 to 10000 ms");
 				static const HANDLE never = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
 				(void)::WaitForMultipleObjects(1, &never, FALSE, ms);
 				logger::info("[TEST] the game thread waited {} ms", ms);
@@ -2523,17 +2232,16 @@ namespace Testing
 				return true;
 			});
 
-			// "frame-window=<label>": logs the frame times since the last window, under its label, and starts a new one. "-" logs nothing.
+			// "frame-window": <label>, logs the frame times since the last window and starts one. "-" logs nothing.
 			RegisterCommand("frame-window", [](const std::string& a_arg, std::string&) {
 				FrameWindow::Start(a_arg);
 				return true;
 			});
 
-			// Waits: "shaders" (the compile queue is empty); "capture-done" (the last "capture" is packaged); "signal:<name>" is built in (WaitHolds).
+			// Waits. "signal:<name>" is built in (WaitHolds).
 			RegisterWait("shaders", [] { return !SIE::ShaderCache::Instance().IsCompiling(); });
-			// What keeps to the video memory target has stopped acting: use, the windows' bytes and the pull-back have stayed put for
-			// longer than a cell-unload step and its first hold take, and longer than the wait before a step back from the pull-back. What is
-			// on screen has the windows it asks for, but for a few of what moves.
+			// Video memory use, the windows' bytes and the pull-back have stayed put for longer than a cell-unload step and the wait before a
+			// step back from the pull-back take, and all but a few textures on screen have the windows they ask for.
 			RegisterWait("vram-settled", [] {
 				using Clock = std::chrono::steady_clock;
 				struct Figures
@@ -2573,13 +2281,24 @@ namespace Testing
 				since = {};
 				return true;
 			});
-			// The settle check after the newest world end finished: every World-bound holder let go, or its deadline logged what held on.
+			// Every World-bound holder let go after the newest world end, or its deadline logged what held on.
 			RegisterWait("holders-released", [] { return Snapshot::Holders::Settled(Snapshot::Holders::Scope::World); });
-			// "capture-recording" (the capture's window is open).
 			RegisterWait("capture-recording", [] { return Diagnostics::Capture::CurrentPhase() == Diagnostics::Capture::Phase::Recording; });
 			RegisterWait("capture-done", &Testing::CaptureTest::Done);
 			RegisterWait("capture-cancelled", &Testing::CaptureTest::CancelSettled);
 		}
+	}
+
+	void ForEachReferenceNear(float a_radius, const std::function<void(RE::TESObjectREFR&)>& a_visit)
+	{
+		auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+		auto* tes = CS_ENGINE_READ(Scene, Other, RE::TES::GetSingleton());
+		if (player && tes)
+			tes->ForEachReferenceInRange(player, a_radius, [&](RE::TESObjectREFR* a_reference) {
+				if (a_reference)
+					a_visit(*a_reference);
+				return RE::BSContainer::ForEachResult::kContinue;
+			});
 	}
 
 	void AddTask(std::function<void()> a_task)
@@ -2633,10 +2352,8 @@ namespace Testing
 					if (entry.first.starts_with(fmt::format("{}.", a_owner)))
 						known += (known.empty() ? "" : ", ") + entry.first;
 		}
-		if (!command) {
-			a_error = fmt::format("no test command '{}' is registered (known for {}: {})", key, a_owner, known.empty() ? "none" : known);
-			return false;
-		}
+		if (!command)
+			return Refuse(a_error, "no test command '{}' is registered (known for {}: {})", key, a_owner, known.empty() ? "none" : known);
 		return command(a_arg, a_error);
 	}
 
@@ -2674,8 +2391,7 @@ namespace Testing
 			return command(a_arg, a_error);
 		if (prefixCommand)
 			return prefixCommand(a_name, a_arg, a_error);
-		a_error = fmt::format("no command '{}' is registered{}", a_name, a_name.starts_with("dclf:") ? " (DCLF did not install?)" : "");
-		return false;
+		return Refuse(a_error, "no command '{}' is registered{}", a_name, a_name.starts_with("dclf:") ? " (DCLF did not install?)" : "");
 	}
 
 	bool WaitHolds(const std::string& a_condition, bool& a_known)
@@ -2726,8 +2442,7 @@ namespace Testing
 	void RegisterFeatureCommand(std::string, std::string, Command) {}
 	bool RunFeatureCommand(std::string_view, std::string_view, const std::string&, std::string& a_error)
 	{
-		a_error = "test commands are not in Release builds";
-		return false;
+		return Refuse(a_error, "test commands are not in Release builds");
 	}
 	void RegisterWait(std::string, std::function<bool()>) {}
 	LookCounts TakeLookCounts() { return {}; }
@@ -2738,8 +2453,7 @@ namespace Testing
 	void RegisterExitReport(std::function<void()>) {}
 	bool RunCommandLine(const std::string&, std::string& a_error)
 	{
-		a_error = "test commands are not in Release builds";
-		return false;
+		return Refuse(a_error, "test commands are not in Release builds");
 	}
 	void QueueCommandLine(std::string) {}
 	void OnGameUpdate() {}

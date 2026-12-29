@@ -8,8 +8,7 @@
 #	include "EnginePorts/Tripwire/ForeignDraws/EngineMirrors.h"
 #	include "EnginePorts/Tripwire/Tripwire.h"
 #	include "Testing/ForeignCall.h"
-
-#	include <d3dcompiler.h>
+#	include "Testing/Testing.h"
 
 #	include <algorithm>
 #	include <array>
@@ -94,31 +93,19 @@ float4 PSMain(V i) : SV_Target
 			auto* device = globals::d3d::device;
 			if (!device)
 				return false;
-			winrt::com_ptr<ID3DBlob> vsBlob, psBlob, errors;
-			if (FAILED(D3DCompile(kSource.data(), kSource.size(), "ForeignDepth.hlsl", nullptr, nullptr, "VSMain", "vs_5_0", 0, 0, vsBlob.put(), errors.put())) ||
-				FAILED(D3DCompile(kSource.data(), kSource.size(), "ForeignDepth.hlsl", nullptr, nullptr, "PSMain", "ps_5_0", 0, 0, psBlob.put(), errors.put()))) {
+			std::string error;
+			const auto vs = ForeignCall::CompileSource(kSource, "ForeignDepth.hlsl", "VSMain", "vs_5_0", error);
+			const auto ps = ForeignCall::CompileSource(kSource, "ForeignDepth.hlsl", "PSMain", "ps_5_0", error);
+			if (!vs || !ps) {
 				logger::error("[TEST] foreigndepth: the shaders did not compile");
 				return false;
 			}
-			using CreateVS = HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, const void*, SIZE_T, ID3D11ClassLinkage*, ID3D11VertexShader**);
-			using CreatePS = HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, const void*, SIZE_T, ID3D11ClassLinkage*, ID3D11PixelShader**);
-			using CreateBlend = HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, const D3D11_BLEND_DESC*, ID3D11BlendState**);
-			const auto createVS = Foreign<CreateVS>(device, Tripwire::Kind::Device, "CreateVertexShader");
-			const auto createPS = Foreign<CreatePS>(device, Tripwire::Kind::Device, "CreatePixelShader");
-			const auto createBlend = Foreign<CreateBlend>(device, Tripwire::Kind::Device, "CreateBlendState");
 			D3D11_BLEND_DESC blend{};
-			auto& target = blend.RenderTarget[0];
-			target.BlendEnable = TRUE;
-			target.SrcBlend = D3D11_BLEND_SRC_ALPHA;
-			target.DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
-			target.BlendOp = D3D11_BLEND_OP_ADD;
-			target.SrcBlendAlpha = D3D11_BLEND_ONE;
-			target.DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
-			target.BlendOpAlpha = D3D11_BLEND_OP_ADD;
-			target.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-			if (!createVS || !createPS || !createBlend || FAILED(createVS(device, vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &g_state.vs)) ||
-				FAILED(createPS(device, psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, &g_state.ps)) ||
-				FAILED(createBlend(device, &blend, &g_state.blend))) {
+			blend.RenderTarget[0] = { TRUE, D3D11_BLEND_SRC_ALPHA, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD, D3D11_BLEND_ONE, D3D11_BLEND_INV_SRC_ALPHA,
+				D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL };
+			if (FAILED(ForeignCall::CreateShader(device, "CreateVertexShader", &g_state.vs, vs.get())) ||
+				FAILED(ForeignCall::CreateShader(device, "CreatePixelShader", &g_state.ps, ps.get())) ||
+				FAILED(ForeignCall::CallCreate(device, "CreateBlendState", &g_state.blend, &blend))) {
 				logger::error("[TEST] foreigndepth: the shaders or the blend could not be made on the engine's device");
 				return false;
 			}
@@ -136,43 +123,16 @@ float4 PSMain(V i) : SV_Target
 				return;
 			auto* depth = REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].depthSRV);
 			auto* color = REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN].SRV);
-			using Topology = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, D3D11_PRIMITIVE_TOPOLOGY);
-			using Layout = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11InputLayout*);
-			using SetVS = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11VertexShader*, ID3D11ClassInstance* const*, UINT);
-			using SetPS = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11PixelShader*, ID3D11ClassInstance* const*, UINT);
-			using SetViews = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, ID3D11ShaderResourceView* const*);
-			using SetBlend = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11BlendState*, const FLOAT*, UINT);
-			using SetDepthState = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11DepthStencilState*, UINT);
-			using SetRaster = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11RasterizerState*);
-			using DrawFn = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT);
-			constexpr auto kContext = Tripwire::Kind::DeviceContext;
-			const auto topology = Foreign<Topology>(context, kContext, "IASetPrimitiveTopology");
-			const auto layout = Foreign<Layout>(context, kContext, "IASetInputLayout");
-			const auto setVS = Foreign<SetVS>(context, kContext, "VSSetShader");
-			const auto setPS = Foreign<SetPS>(context, kContext, "PSSetShader");
-			const auto setViews = Foreign<SetViews>(context, kContext, "PSSetShaderResources");
-			const auto setBlend = Foreign<SetBlend>(context, kContext, "OMSetBlendState");
-			const auto setDepthState = Foreign<SetDepthState>(context, kContext, "OMSetDepthStencilState");
-			const auto setRaster = Foreign<SetRaster>(context, kContext, "RSSetState");
-			const auto draw = Foreign<DrawFn>(context, kContext, "Draw");
-			if (!topology || !layout || !setVS || !setPS || !setViews || !setBlend || !setDepthState || !setRaster || !draw) {
+			// The list starts on the overlay target over its whole extent (ForeignDraws).
+			ID3D11ShaderResourceView* views[] = { depth, color };
+			ID3D11ShaderResourceView* none[] = { nullptr, nullptr };
+			if (!ForeignCall::CallContext(context, "PSSetShaderResources", 0u, 2u, &views[0]) ||
+				!ForeignCall::DrawTriangle(context, g_state.vs, g_state.ps, g_state.blend) ||
+				!ForeignCall::CallContext(context, "PSSetShaderResources", 0u, 2u, &none[0])) {
 				logger::error("[TEST] foreigndepth: a context method was not found in Tripwire's slot names");
 				g_state.failed = true;
 				return;
 			}
-			// The list starts on the overlay target over its whole extent (ForeignDraws).
-			topology(context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-			layout(context, nullptr);
-			setVS(context, g_state.vs, nullptr, 0);
-			setPS(context, g_state.ps, nullptr, 0);
-			ID3D11ShaderResourceView* views[] = { depth, color };
-			setViews(context, 0, 2, views);
-			setBlend(context, g_state.blend, nullptr, 0xffffffffu);
-			setDepthState(context, nullptr, 0);
-			setRaster(context, nullptr);
-			draw(context, 3, 0);
-			ID3D11ShaderResourceView* none[] = { nullptr, nullptr };
-			setViews(context, 0, 2, none);
 			++g_state.draws;
 		}
 	}
@@ -202,14 +162,11 @@ float4 PSMain(V i) : SV_Target
 	{
 		const auto copies = RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors::Copies() - g_state.copiesAtStart;
 		logger::info("[TEST] foreigndepth: {} draws, {} engine texture copies for the side device", g_state.draws, copies);
-		if (!g_state.draws) {
-			a_error = "foreigndepth drew nothing";
-			return false;
-		}
+		if (!g_state.draws)
+			return Refuse(a_error, "foreigndepth drew nothing");
 		if (RenderGraph::Engine::Native::Active() && !copies) {
 			logger::error("[TEST] foreigndepth: the side device read no engine texture");
-			a_error = "no engine texture copy for the side device";
-			return false;
+			return Refuse(a_error, "no engine texture copy for the side device");
 		}
 		return true;
 	}

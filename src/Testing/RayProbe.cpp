@@ -173,10 +173,8 @@ namespace Testing::RayProbe
 		g.client = RenderGraph::Frame::DeclareClient<bool>(
 			kClientId, {}, [](const RenderGraph::Frame::Inputs&) -> std::optional<bool> { return true; }, [](const bool&, FrameAnchors::ClientDesc& a_client) { return MakeClient(a_client); });
 		RegisterFeatureCommand("rayprobe", "verify", [](const std::string&, std::string& a_error) {
-			if (!DrawcallLimitFix::GetRayScene().verifiedRays) {
-				a_error = "it compares with the last rayscene.verify, and there was none";
-				return false;
-			}
+			if (!DrawcallLimitFix::GetRayScene().verifiedRays)
+				return Refuse(a_error, "it compares with the last rayscene.verify, and there was none");
 			g.asked = true;
 			return true;
 		});

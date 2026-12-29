@@ -27,13 +27,11 @@ namespace Testing::Providers
 
 		void ApplyRequests(Upscaling& a_upscaling)
 		{
-			// A test run's upscale method (the "upscale" command), as the menu's stepper sets it. The setting raises its event, and the
-			// frame revision that carries it switches the method in with its textures and builds.
+			// As the menu's stepper sets it: the setting raises its event, and the revision that carries it switches the method in.
 			if (const int request = s_upscaleRequest.exchange(-1, std::memory_order_relaxed); request >= 0) {
 				a_upscaling.settings.upscaleMethod = static_cast<uint>(request);
 				logger::info("[UPTEST] upscale method {} (now {})", magic_enum::enum_name(static_cast<Upscaling::UpscaleMethod>(request)), magic_enum::enum_name(a_upscaling.GetUpscaleMethod()));
 			}
-			// A test run's frame generation switch (the "fg" command), as the menu's stepper makes it, written the same way.
 			if (const int request = s_frameGenRequest.exchange(-1, std::memory_order_relaxed); request >= 0) {
 				a_upscaling.settings.frameGeneration = request != 0;
 				if (request != 0)
@@ -88,10 +86,8 @@ namespace Testing::Providers
 	{
 		// "fg": off|fsr|dlss, frame generation as the Upscaling menu switches it.
 		RegisterCommand("fg", [](const std::string& a_arg, std::string& a_error) {
-			if (a_arg != "off" && a_arg != "fsr" && a_arg != "dlss") {
-				a_error = "not off, fsr or dlss";
-				return false;
-			}
+			if (a_arg != "off" && a_arg != "fsr" && a_arg != "dlss")
+				return Refuse(a_error, "not off, fsr or dlss");
 			s_frameGenRequest.store(a_arg == "off" ? 0 : a_arg == "fsr" ? 1 :
 																		  2,
 				std::memory_order_relaxed);
@@ -101,10 +97,8 @@ namespace Testing::Providers
 		RegisterCommand("upscale", [](const std::string& a_arg, std::string& a_error) {
 			static constexpr std::array<std::string_view, 5> kMethods{ "none", "taa", "fsr", "dlss", "xess" };
 			const auto found = std::ranges::find(kMethods, a_arg);
-			if (found == kMethods.end()) {
-				a_error = "not none, taa, fsr, dlss or xess";
-				return false;
-			}
+			if (found == kMethods.end())
+				return Refuse(a_error, "not none, taa, fsr, dlss or xess");
 			s_upscaleRequest.store(static_cast<int>(found - kMethods.begin()), std::memory_order_relaxed);
 			return true;
 		});

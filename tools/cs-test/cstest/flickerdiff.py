@@ -2,14 +2,10 @@
 
 python -m cstest.flickerdiff <run A or scope dir> <run B or scope dir> [--instance <name>] [--json]
 
-1. Alignment. Each event's frames are mapped from run A to run B:
-   - by the camera: when the camera moves (a flight), each frame of A is mapped to the frame of B whose eye (fingerprint.bin) is
-     nearest, so two runs over the same path line up although their frame times differ;
-   - else by path_key (game frames since the instance started), which pins a still scene;
-   - else by the dHash stream: the offset of B's fingerprints that best matches A's.
-2. Matching, greedy by score: the same kind, first held frames at most FRAME_SLACK apart after mapping, rects that overlap
-   (IoU), and the Hamming distance of dhash_b as a tie-break.
-3. deterministic (in both), a_only, b_only.
+First each event's frame in A is mapped to one in B. When the camera moves, that is the frame whose eye (fingerprint.bin) is nearest, so
+two runs over one path line up although their frame times differ. With a still camera it is the offset at which the two dHash streams
+agree best, and without fingerprints the events' path_key (game frames since the instance started).
+Then events of one kind are matched, the best pair first, by frame distance, overlap (IoU) and the distance of their dHashes.
 """
 
 import argparse
@@ -18,7 +14,8 @@ import math
 import struct
 from pathlib import Path
 
-from .flickerscope import _jsonl, _overlap, _touches, scopes_in
+from .flicker import read_jsonl
+from .flickerscope import _overlap, _touches, scopes_in
 
 FRAME_SLACK = 2
 EYE_MOVING = 200.0  # game units the camera must travel over the run for the eye alignment
@@ -109,7 +106,7 @@ def _scope_dir(path, instance):
 
 def diff(scope_a, scope_b):
     """{deterministic: [(a, b)], a_only: [a], b_only: [b], mode}."""
-    events_a, events_b = _jsonl(Path(scope_a) / "events.jsonl"), _jsonl(Path(scope_b) / "events.jsonl")
+    events_a, events_b = read_jsonl(Path(scope_a) / "events.jsonl"), read_jsonl(Path(scope_b) / "events.jsonl")
     mapper = Mapper(fingerprints(scope_a), fingerprints(scope_b))
     candidates = []
     for i, a in enumerate(events_a):

@@ -1,9 +1,7 @@
-// The test runner's "ck-markers" command: shows and hides the editor's markers in game as a debug menu plugin does. The engine hides
-// marker references and "EditorMarker" nodes as they load. Such a plugin clears the hidden bit of those, and attaches marker models to
-// references that have none: lights, sounds and idle markers.
-// "plain" makes the stores as CommonLib's SetAppCulled and SetAlphaBlending do, which nothing in SceneWriterFramework sees. "swf" makes the same ones
-// through its Write and NotifyWritten, as docs/development/mod-compatibility.md asks.
-// Release builds (CS_RELEASE_PROFILE) have none of it.
+// The test runner's "ck-markers" command: shows and hides the editor's markers in game as a debug menu plugin does. It clears the hidden
+// bit of marker references and "EditorMarker" nodes, and attaches marker models to references that have none: lights, sounds and idle
+// markers. "plain" stores as CommonLib's SetAppCulled does, which SceneWriterFramework does not see; "swf" goes through its Write and
+// NotifyWritten, as docs/development/mod-compatibility.md asks. Not in Release builds.
 #include "Testing/Internal.h"
 
 #if !defined(CS_RELEASE_PROFILE)
@@ -71,15 +69,14 @@ namespace Testing
 				auto* alpha = a_geometry.GetGeometryRuntimeData().alphaProperty.get();
 				if (!alpha)
 					return;
+				alpha->alphaThreshold = a_threshold;
 				if (api) {
 					constexpr std::uint16_t kBlend = 1u << 0, kTest = 1u << 9;
 					api->Write(SWF_WRITE_ALPHA_FLAGS, alpha, static_cast<std::uint16_t>((alpha->alphaFlags & ~kBlend) | kTest));
-					alpha->alphaThreshold = a_threshold;
 					api->NotifyWritten(&a_geometry, SWF_FIELD_PROPERTIES);
 				} else {
 					alpha->SetAlphaBlending(false);
 					alpha->SetAlphaTesting(true);
-					alpha->alphaThreshold = a_threshold;
 				}
 			}
 
@@ -169,7 +166,7 @@ namespace Testing
 			property->SetMaterial(g_bulbMaterial, true);
 			property->SetupGeometry(shape);
 			property->FinishSetupGeometry(shape);
-			// Debug Menu's opacity at 75 of 100, its default, and at 100, where it also turns the alpha test on.
+			// Debug Menu's opacity at 75 of 100, its default, and at 100, which also turns its alpha test on.
 			property->SetMaterialAlpha(a_tested ? 2.25f : 1.6875f);
 			if (a_tested)
 				a_writer.AlphaTested(*shape, 40);
@@ -202,15 +199,10 @@ namespace Testing
 
 		void Show(float a_radius, bool a_swf, bool a_tested)
 		{
-			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
-			auto* tes = RE::TES::GetSingleton();                 // engine-read: a main thread task of the test runner
-			if (!player || !tes)
-				return;
 			std::vector<RE::NiPointer<RE::TESObjectREFR>> found;
-			tes->ForEachReferenceInRange(player, a_radius, [&](RE::TESObjectREFR* a_reference) {
-				if (a_reference && !a_reference->As<RE::Actor>() && std::ranges::find(g_shown, a_reference, [](const auto& a_entry) { return a_entry.reference.get(); }) == g_shown.end())
-					found.emplace_back(a_reference);
-				return RE::BSContainer::ForEachResult::kContinue;
+			ForEachReferenceNear(a_radius, [&](RE::TESObjectREFR& a_reference) {
+				if (!a_reference.As<RE::Actor>() && std::ranges::none_of(g_shown, [&](const Shown& a_entry) { return a_entry.reference.get() == &a_reference; }))
+					found.emplace_back(&a_reference);
 			});
 			Writer writer(a_swf);
 			std::uint32_t bulbs = 0, nodes = 0;
@@ -246,8 +238,8 @@ namespace Testing
 				if (!node)
 					continue;
 				auto& children = node->GetChildren();
-				for (std::uint32_t i = 0; i < children.size(); ++i)
-					if (children[static_cast<std::uint16_t>(i)] && children[static_cast<std::uint16_t>(i)]->name == kAttachedName)
+				for (std::uint16_t i = 0; i < children.size(); ++i)
+					if (children[i] && children[i]->name == kAttachedName)
 						node->DetachChildAt(i);
 				if (cullNode)
 					writer.HiddenMarker(*node, true);
@@ -264,7 +256,7 @@ namespace Testing
 			if (!player || !data)
 				return;
 			std::vector<RE::TESBoundObject*> bases;
-			// XMarker, XMarkerHeading, a critter landing marker and a wall lean marker: two whole markers, two with an EditorMarker shape.
+			// XMarker and XMarkerHeading are whole markers; the critter landing and wall lean markers have an EditorMarker shape.
 			for (const RE::FormID id : { 0x3Bu, 0x34u, 0x22201u, 0x52FF5u })
 				bases.push_back(RE::TESForm::LookupByID<RE::TESBoundObject>(id));
 			const auto first = [&]<class T>(std::type_identity<T>, auto&& a_takes) {
@@ -307,18 +299,19 @@ namespace Testing
 		{
 			float distance = 0.0f, height = 0.0f;
 			char mode[16]{}, bulb[16]{};
-			const auto known = [&] { return std::string_view(mode) == "plain" || std::string_view(mode) == "swf"; };
+			const auto isSwf = [&] { return std::string_view(mode) == "swf"; };
+			const auto known = [&] { return isSwf() || std::string_view(mode) == "plain"; };
 			if (std::sscanf(a_arg.c_str(), "place,%f,%f", &distance, &height) == 2) {
 				AddTask([=] { Place(distance, height); });
 				return true;
 			}
 			if (const int read = std::sscanf(a_arg.c_str(), "show,%f,%15[^,],%15s", &distance, mode, bulb);
 				read >= 2 && distance > 0.0f && known() && (read == 2 || std::string_view(bulb) == "tested")) {
-				AddTask([distance, swf = std::string_view(mode) == "swf", tested = read == 3] { Show(distance, swf, tested); });
+				AddTask([distance, swf = isSwf(), tested = read == 3] { Show(distance, swf, tested); });
 				return true;
 			}
 			if (std::sscanf(a_arg.c_str(), "hide,%15s", mode) == 1 && known()) {
-				AddTask([swf = std::string_view(mode) == "swf"] { Hide(swf); });
+				AddTask([swf = isSwf()] { Hide(swf); });
 				return true;
 			}
 			if (a_arg == "describe") {
@@ -328,8 +321,7 @@ namespace Testing
 				});
 				return true;
 			}
-			a_error = fmt::format("'{}' is not place,<distance>,<height>, show,<radius>,<plain|swf>[,tested], hide,<plain|swf> or describe", a_arg);
-			return false;
+			return Refuse(a_error, "'{}' is not place,<distance>,<height>, show,<radius>,<plain|swf>[,tested], hide,<plain|swf> or describe", a_arg);
 		}
 	}
 

@@ -6,6 +6,7 @@
 #	include "Globals.h"
 #	include "RenderGraph/Native/Native.h"
 #	include "RenderGraph/Native/PluginPresents.h"
+#	include "Testing/Testing.h"
 
 #	include <array>
 #	include <charconv>
@@ -128,24 +129,18 @@ namespace Testing::PresentHooks
 	{
 		auto& s = g_state;
 		const auto& lab = Lab();
-		if (!RenderGraph::Engine::Native::Active() || !globals::d3d::swapChain) {
-			a_error = "presenthook needs the native swap chain";
-			return false;
-		}
-		if (!lab.Found()) {
-			a_error = "presenthook: !CSTestLab.dll is not loaded or has no Present hook; build tools/cs-test/lab/plugin";
-			return false;
-		}
+		if (!RenderGraph::Engine::Native::Active() || !globals::d3d::swapChain)
+			return Refuse(a_error, "presenthook needs the native swap chain");
+		if (!lab.Found())
+			return Refuse(a_error, "presenthook: !CSTestLab.dll is not loaded or has no Present hook; build tools/cs-test/lab/plugin");
 		if (a_arg == "set") {
 			s.set = lab.hook(globals::d3d::swapChain);
 			if (!s.set)
 				a_error = "presenthook: the hooks could not be set";
 			return s.set;
 		}
-		if (!s.set) {
-			a_error = "presenthook: \"set\" comes first";
-			return false;
-		}
+		if (!s.set)
+			return Refuse(a_error, "presenthook: \"set\" comes first");
 		if (a_arg == "start") {
 			s.updates = 0;
 			s.start = PluginPresents::Totals();
@@ -157,8 +152,7 @@ namespace Testing::PresentHooks
 		if (a_arg == "check") {
 			if (std::exchange(s.started, false))
 				return Check(a_error);
-			a_error = "presenthook: \"start\" comes before \"check\"";
-			return false;
+			return Refuse(a_error, "presenthook: \"start\" comes before \"check\"");
 		}
 		constexpr std::string_view kSleep = "sleep=";
 		if (a_arg.starts_with(kSleep)) {
@@ -170,8 +164,7 @@ namespace Testing::PresentHooks
 				return true;
 			}
 		}
-		a_error = fmt::format("'{}' is not set, sleep=<0 to 1000>, start or check", a_arg);
-		return false;
+		return Refuse(a_error, "'{}' is not set, sleep=<0 to 1000>, start or check", a_arg);
 	}
 
 	void OnGameUpdate()

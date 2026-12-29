@@ -1,11 +1,9 @@
-// The test runner's "unreported-writes" command: finds the stores a plugin makes into attached 3D without an engine setter, and can
-// report them through SceneWriterFramework as the plugin itself should. It compares each object with its state at the last sample: the
-// hidden bit, the vertex and index buffers of its renderer data and skin partitions, and a dynamic shape's positions. A run that logs
-// the stores shows what a plugin writes. A shape hidden and shown again within one frame looks unchanged, so a buffer swap reports
-// the hidden bit with it. The "face-push" command moves a head shape's positions as a plugin that deforms hair does. A run that also reports them shows whether DCLF draws the plugin's work once it is told.
-// The "mesh-reuse" command gives a mesh's address to another shape's mesh.
-// The "color-flags" command asks for vertex colours of meshes that have none.
-// Release builds (CS_RELEASE_PROFILE) have none of it.
+// The test runner's commands for plugins' direct stores into attached 3D. Not in Release builds.
+// "unreported-writes" logs the stores that no engine setter saw, and can report them through SceneWriterFramework as the plugin should.
+// It compares each object with its last sample: the hidden bit, the buffers of its mesh and skin partitions, and a dynamic shape's
+// positions. A shape hidden and shown within one frame looks unchanged, so a buffer swap reports the hidden bit with it.
+// "face-push" moves a head shape's positions as a plugin that deforms hair does.
+// "mesh-reuse" gives a mesh's address to another shape's mesh. "color-flags" asks for vertex colours of meshes that have none.
 #include "Testing/Internal.h"
 
 #if !defined(CS_RELEASE_PROFILE)
@@ -117,17 +115,12 @@ namespace Testing
 			auto& w = g_watch;
 			++w.sample;
 			const auto* api = SceneRenderer::SceneWriter::Api();
-			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
-			auto* tes = RE::TES::GetSingleton();                 // engine-read: a main thread task of the test runner
-			if (!player || !tes)
-				return;
 			if (w.radius > 0.0f)
-				tes->ForEachReferenceInRange(player, w.radius, [&](RE::TESObjectREFR* a_reference) {
-					if (a_reference && !a_reference->As<RE::Actor>())
-						Visit(a_reference->Get3D(), api);
-					return RE::BSContainer::ForEachResult::kContinue;
+				ForEachReferenceNear(w.radius, [&](RE::TESObjectREFR& a_reference) {
+					if (!a_reference.As<RE::Actor>())
+						Visit(a_reference.Get3D(), api);
 				});
-			else
+			else if (auto* player = RE::PlayerCharacter::GetSingleton())  // engine-read: a main thread task of the test runner
 				Visit(player->Get3D(false), api);
 			std::erase_if(w.objects, [&](const auto& a_entry) { return a_entry.second.sample != w.sample; });
 			if (std::atomic_ref(w.framesLeft).load(std::memory_order_relaxed) == 0)
@@ -142,10 +135,8 @@ namespace Testing
 			char where[16]{}, mode[16]{};
 			const int read = std::sscanf(a_arg.c_str(), "%u,%15[^,],%15s", &frames, where, mode);
 			const float radius = std::string_view(where) == "player" ? 0.0f : std::strtof(where, nullptr);
-			if (read < 2 || !frames || (read == 3 && std::string_view(mode) != "report") || (std::string_view(where) != "player" && radius <= 0.0f)) {
-				a_error = fmt::format("'{}' is not <frames>,<player|radius>[,report]", a_arg);
-				return false;
-			}
+			if (read < 2 || !frames || (read == 3 && std::string_view(mode) != "report") || (std::string_view(where) != "player" && radius <= 0.0f))
+				return Refuse(a_error, "'{}' is not <frames>,<player|radius>[,report]", a_arg);
 			AddTask([frames, radius, report = read == 3] {
 				g_watch = {};
 				g_watch.radius = radius;
@@ -154,10 +145,7 @@ namespace Testing
 			});
 			return true;
 		}
-	}
 
-	namespace
-	{
 		struct Push
 		{
 			std::uint32_t framesLeft = 0;
@@ -210,20 +198,15 @@ namespace Testing
 			char name[64]{}, mode[16]{};
 			float units = 0.0f;
 			const int read = std::sscanf(a_arg.c_str(), "%u,%63[^,],%f,%15s", &frames, name, &units, mode);
-			if (read < 3 || !frames || (read == 4 && std::string_view(mode) != "report")) {
-				a_error = fmt::format("'{}' is not <frames>,<shape>,<units>[,report]", a_arg);
-				return false;
-			}
+			if (read < 3 || !frames || (read == 4 && std::string_view(mode) != "report"))
+				return Refuse(a_error, "'{}' is not <frames>,<shape>,<units>[,report]", a_arg);
 			AddTask([frames, shape = std::string(name), units, report = read == 4] {
 				g_push = { .name = shape, .units = units, .report = report };
 				std::atomic_ref(g_push.framesLeft).store(frames, std::memory_order_relaxed);
 			});
 			return true;
 		}
-	}
 
-	namespace
-	{
 		struct Reuse
 		{
 			RE::NiPointer<RE::BSTriShape> first, second;  // holder: Testing.MeshReuse
@@ -256,23 +239,20 @@ namespace Testing
 		/** @brief The first shape draws a copy of its TriShape at a new address, reported. */
 		void ReuseMake(float a_radius)
 		{
-			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
-			auto* tes = RE::TES::GetSingleton();                 // engine-read: a main thread task of the test runner
 			std::vector<RE::BSTriShape*> found;
-			if (player && tes)
-				tes->ForEachReferenceInRange(player, a_radius, [&](RE::TESObjectREFR* a_reference) {
-					auto* root = a_reference && !a_reference->As<RE::Actor>() ? a_reference->Get3D() : nullptr;
-					if (root && !root->GetAppCulled())
-						RE::BSVisit::TraverseScenegraphGeometries(root, [&](RE::BSGeometry* a_geometry) {
-							auto* shape = a_geometry->GetType() == RE::BSGeometry::Type::kTriShape ? a_geometry->AsTriShape() : nullptr;
-							const auto& data = a_geometry->GetGeometryRuntimeData();
-							if (shape && !shape->GetAppCulled() && !data.skinInstance && data.rendererData && data.rendererData->vertexBuffer &&
-								data.rendererData->indexBuffer && shape->worldBound.radius > 60.0f)
-								found.push_back(shape);
-							return RE::BSVisit::BSVisitControl::kContinue;
-						});
-					return RE::BSContainer::ForEachResult::kContinue;
+			ForEachReferenceNear(a_radius, [&](RE::TESObjectREFR& a_reference) {
+				auto* root = a_reference.As<RE::Actor>() ? nullptr : a_reference.Get3D();
+				if (!root || root->GetAppCulled())
+					return;
+				RE::BSVisit::TraverseScenegraphGeometries(root, [&](RE::BSGeometry* a_geometry) {
+					auto* shape = a_geometry->GetType() == RE::BSGeometry::Type::kTriShape ? a_geometry->AsTriShape() : nullptr;
+					const auto& data = a_geometry->GetGeometryRuntimeData();
+					if (shape && !shape->GetAppCulled() && !data.skinInstance && data.rendererData && data.rendererData->vertexBuffer &&
+						data.rendererData->indexBuffer && shape->worldBound.radius > 60.0f)
+						found.push_back(shape);
+					return RE::BSVisit::BSVisitControl::kContinue;
 				});
+			});
 			const auto meshOf = [](RE::BSTriShape* a_shape) { return a_shape->GetGeometryRuntimeData().rendererData; };
 			for (auto* first : found)
 				for (auto* second : found)
@@ -306,8 +286,8 @@ namespace Testing
 		}
 
 		/**
-		 * @brief make,<radius> | take. Two shapes whose TriShapes had one address, one after the other, as when a plugin swaps a mesh without a
-		 * report and the engine frees the old one. Each keeps its own mesh, so the picture must not change, and mesh/stale.tsv names none.
+		 * @brief make,<radius> | take. Two shapes whose TriShapes had one address, one after the other, as when a plugin swaps a mesh with
+		 * no report and the engine frees the old one. Each keeps its own mesh, so the picture must not change.
 		 */
 		bool StartReuse(const std::string& a_arg, std::string& a_error)
 		{
@@ -316,25 +296,16 @@ namespace Testing
 				AddTask([] { ReuseTake(); });
 				return true;
 			}
-			if (std::sscanf(a_arg.c_str(), "make,%f", &radius) != 1 || radius <= 0.0f) {
-				a_error = fmt::format("'{}' is not make,<radius> or take", a_arg);
-				return false;
-			}
+			if (std::sscanf(a_arg.c_str(), "make,%f", &radius) != 1 || radius <= 0.0f)
+				return Refuse(a_error, "'{}' is not make,<radius> or take", a_arg);
 			AddTask([radius] { ReuseMake(radius); });
 			return true;
 		}
-	}
 
-	namespace
-	{
 		/** @brief Sets the vertex colour flag of every shape near the player that has none in its mesh: snowy shapes, or water. */
 		void SetColorFlags(float a_radius, bool a_water)
 		{
 			using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
-			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
-			auto* tes = RE::TES::GetSingleton();                 // engine-read: a main thread task of the test runner
-			if (!player || !tes)
-				return;
 			std::uint32_t seen = 0, set = 0, environment = 0;
 			std::string names;
 			const auto visit = [&](RE::BSGeometry* a_geometry) {
@@ -372,11 +343,9 @@ namespace Testing
 				if (auto* world = RE::Main::WorldRootNode())
 					RE::BSVisit::TraverseScenegraphGeometries(world, visit);
 			} else {
-				tes->ForEachReferenceInRange(player, a_radius, [&](RE::TESObjectREFR* a_reference) {
-					auto* root = a_reference && !a_reference->As<RE::Actor>() ? a_reference->Get3D() : nullptr;
-					if (root)
+				ForEachReferenceNear(a_radius, [&](RE::TESObjectREFR& a_reference) {
+					if (auto* root = a_reference.As<RE::Actor>() ? nullptr : a_reference.Get3D())
 						RE::BSVisit::TraverseScenegraphGeometries(root, visit);
-					return RE::BSContainer::ForEachResult::kContinue;
 				});
 			}
 			logger::info("[TEST] color-flags: {} of {} {} shapes ({} with an environment map) ask for colours their mesh lacks: {}", set, seen,
@@ -388,10 +357,8 @@ namespace Testing
 		{
 			float radius = 0.0f;
 			const bool water = a_arg == "water";
-			if (!water && (std::sscanf(a_arg.c_str(), "snow,%f", &radius) != 1 || radius <= 0.0f)) {
-				a_error = fmt::format("'{}' is not snow,<radius> or water", a_arg);
-				return false;
-			}
+			if (!water && (std::sscanf(a_arg.c_str(), "snow,%f", &radius) != 1 || radius <= 0.0f))
+				return Refuse(a_error, "'{}' is not snow,<radius> or water", a_arg);
 			AddTask([radius, water] { SetColorFlags(radius, water); });
 			return true;
 		}

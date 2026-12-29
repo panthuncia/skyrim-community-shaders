@@ -17,8 +17,7 @@ namespace Testing
 {
 	namespace
 	{
-		// Consecutive ready game frames (step clock frames) before the world counts as ready. Game frames, so world-ready comes at the
-		// same game time with any snapshot cadence.
+		// Consecutive ready game frames before the world counts as ready, so it comes at the same game time with any snapshot cadence.
 		constexpr std::uint32_t kReadyFrames = 30;
 
 		// Lifecycle state, guarded by the run's lock.
@@ -165,14 +164,12 @@ namespace Testing
 			if (!inLoad)
 				loadTimerStart = now;
 		}
-		// DCLF's startup pipeline step has built its keys and the pipeline cache saved them: a warm-up run exits here. The step starts
-		// before the main menu opens and goes on behind it; with DCLF off it is never pending.
+		// The pipeline cache holds the keys of DCLF's startup step, which starts before the main menu opens: a warm-up run exits here.
 		if (FindMilestone("main-menu") && !FindMilestone("pipelines-ready") && !globals::features::drawcallLimitFix.GetPipelinePrecompileProgress().pending &&
 			!RenderGraph::PipelineCache::SavePending())
 			RecordMilestone("pipelines-ready", a_frame);
 		// The game's own loading screen at startup comes before the main menu: it is not a load.
-		// Every load calls SetLoadingScreenActive; a coc nearby calls only its false half and shows no loading menu. A new call is a
-		// load, so the steps after it wait for its world-ready.
+		// Every load calls SetLoadingScreenActive, also a coc nearby, which shows no loading menu.
 		const auto newCalls = calls - std::exchange(loadingScreenCalls, calls);
 		if (newCalls != 0 && FindMilestone("main-menu")) {
 			if (!inLoad)
@@ -234,8 +231,7 @@ namespace Testing
 					reason = fmt::format("the shaders did not finish compiling in {:.0f} s ({} of {}); last milestone {}", run.config.compileTimeout, compile.done,
 						compile.total, LastMilestone(run));
 			}
-			// DCLF's startup pipeline step builds behind the main menu, and the first load holds its world for it: the compile timeout
-			// covers it, from shaders-ready.
+			// The first load holds its world for DCLF's startup pipelines, so the compile timeout covers them, from shaders-ready.
 			const auto* shadersReady = FindMilestone("shaders-ready");
 			const auto* pipelinesReady = FindMilestone("pipelines-ready");
 			if (reason.empty() && shadersReady && !pipelinesReady && FindMilestone("main-menu") && now - shadersReady->t > run.config.compileTimeout)

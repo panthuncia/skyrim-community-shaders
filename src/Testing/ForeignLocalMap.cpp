@@ -14,7 +14,6 @@
 #	include <RE/L/LocalMapMenu.h>
 
 #	include <d3d11_4.h>
-#	include <d3dcompiler.h>
 
 #	include <algorithm>
 #	include <array>
@@ -116,11 +115,8 @@ float4 PSShow(V i) : SV_Target
 		template <class... A>
 		void Context(std::string_view a_name, A... a_arguments)
 		{
-			auto* const context = Tripwire::EngineContext();
-			const auto method = Foreign<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, A...)>(context, Tripwire::Kind::DeviceContext, a_name);
-			if (!method)
-				return Fail(fmt::format("no method {} in Tripwire's slot names", a_name));
-			method(context, a_arguments...);
+			if (!ForeignCall::CallContext(Tripwire::EngineContext(), a_name, a_arguments...))
+				Fail(fmt::format("no method {} in Tripwire's slot names", a_name));
 		}
 
 		/** @brief A device method called as a plugin's, which makes an object. */
@@ -128,18 +124,17 @@ float4 PSShow(V i) : SV_Target
 		winrt::com_ptr<T> Create(std::string_view a_name, A... a_arguments)
 		{
 			winrt::com_ptr<T> out;
-			auto* const device = Tripwire::EngineDevice();
-			const auto method = Foreign<HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, A..., T**)>(device, Tripwire::Kind::Device, a_name);
-			if (!method || FAILED(method(device, a_arguments..., out.put())) || !out)
+			if (FAILED(ForeignCall::CallCreate(Tripwire::EngineDevice(), a_name, out.put(), a_arguments...)) || !out)
 				Fail(fmt::format("{} failed", a_name));
 			return out;
 		}
 
 		winrt::com_ptr<ID3DBlob> Compile(const char* a_entry, const char* a_target)
 		{
-			winrt::com_ptr<ID3DBlob> blob, errors;
-			if (FAILED(D3DCompile(kSource.data(), kSource.size(), "ForeignLocalMap.hlsl", nullptr, nullptr, a_entry, a_target, 0, 0, blob.put(), errors.put())))
-				Fail(fmt::format("{} did not compile: {}", a_entry, errors ? static_cast<const char*>(errors->GetBufferPointer()) : "no message"));
+			std::string error;
+			auto blob = ForeignCall::CompileSource(kSource, "ForeignLocalMap.hlsl", a_entry, a_target, error);
+			if (!blob)
+				Fail(fmt::format("{} did not compile: {}", a_entry, error));
 			return blob;
 		}
 
@@ -180,14 +175,8 @@ float4 PSShow(V i) : SV_Target
 			ID3D11ShaderResourceView* const views[]{ a_depth, a_map };
 			Context("PSSetShaderResources", 0u, 2u, static_cast<ID3D11ShaderResourceView* const*>(views));
 			Context("RSSetViewports", 1u, &a_viewport);
-			Context("RSSetState", static_cast<ID3D11RasterizerState*>(nullptr));
-			Context("OMSetBlendState", static_cast<ID3D11BlendState*>(nullptr), static_cast<const float*>(nullptr), 0xffffffffu);
-			Context("OMSetDepthStencilState", static_cast<ID3D11DepthStencilState*>(nullptr), 0u);
-			Context("IASetInputLayout", static_cast<ID3D11InputLayout*>(nullptr));
-			Context("IASetPrimitiveTopology", D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-			Context("VSSetShader", S().vs.get(), static_cast<ID3D11ClassInstance* const*>(nullptr), 0u);
-			Context("PSSetShader", a_shader, static_cast<ID3D11ClassInstance* const*>(nullptr), 0u);
-			Context("Draw", 3u, 0u);
+			if (!ForeignCall::DrawTriangle(Tripwire::EngineContext(), S().vs.get(), a_shader, nullptr))
+				Fail("the draw's methods are not in Tripwire's slot names");
 			ID3D11ShaderResourceView* const none[]{ nullptr, nullptr };
 			Context("PSSetShaderResources", 0u, 2u, static_cast<ID3D11ShaderResourceView* const*>(none));
 		}
