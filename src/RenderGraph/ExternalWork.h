@@ -10,42 +10,29 @@
 #include <string_view>
 
 /**
- * @brief CS's one ORG ExternalClient: the one way to submit GPU work outside the graphs, made with the native device.
- *
- * The native immediate context's operations, DCLF's commands outside its epochs (RenderGraphRuntime::EmitCommands) and the
- * present's copy go through it. Each submission lists the graph resources it uses, and its barriers come from the same ledgers
- * the graphs use, so the next graph starts from the right state. It always starts with a full memory barrier, since work it
- * records on untracked resources moves them itself and the ledgers do not see that.
+ * @brief The one way to submit GPU work outside the graphs, through ORG's ExternalClient. Each submission lists the graph resources it
+ * uses, and its barriers come from the graphs' own ledgers. It always starts with a full memory barrier, for work on untracked
+ * resources that the ledgers do not see.
  */
 namespace RenderGraph::ExternalWork
 {
 	using Access = org::ExternalClient::Access;
 
-	/**
-	 * @brief Makes the client on a_runtime, with a_device's graphics, compute and copy queues in the graphs' slot order. Called
-	 * once, when the device is made. Open submissions: CS has no home states, so the ledgers carry what each leaves.
-	 * A failure is fatal.
-	 */
+	/** @brief Makes the client, once, with the device. A failure is fatal. */
 	void Start(std::shared_ptr<org::Runtime> a_runtime, rhi::Device a_device);
 
 	/**
-	 * @brief Records and submits now on the graphics queue, after a_waits. a_accesses lists every graph resource the work uses.
-	 * Any thread. A client that cannot submit is fatal.
-	 * @return False only after Shutdown, when nothing is submitted any more.
+	 * @brief Any thread. Submits now on the graphics queue, after a_waits. a_accesses lists every graph resource the work uses. Fatal when
+	 * the client cannot submit. False only after Shutdown.
 	 */
 	bool Submit(std::string_view a_label, std::span<const Access> a_accesses, const std::function<void(rhi::CommandList&)>& a_record,
 		std::shared_ptr<const void> a_keepAlive = {}, std::span<const rhi::TimelinePoint> a_signals = {}, std::span<const rhi::TimelinePoint> a_waits = {});
 
-	/**
-	 * @brief As Submit, but the render owner does not wait for its epochs on the submission thread. a_record runs before this returns,
-	 * on the calling thread. With a submission thread (RenderGraphRuntime::QueuesSubmissions), the admission and the queue submission
-	 * are an entry on that thread, after the epochs queued before it. Otherwise it is Submit. A failure there is fatal.
-	 * @return False only after Shutdown.
-	 */
+	/** @brief Submit without waiting for the submission thread: the submission follows the epochs queued so far. a_record still runs now. */
 	bool SubmitInOrder(std::string_view a_label, std::span<const Access> a_accesses, const std::function<void(rhi::CommandList&)>& a_record,
 		std::shared_ptr<const void> a_keepAlive = {}, std::span<const rhi::TimelinePoint> a_signals = {}, std::span<const rhi::TimelinePoint> a_waits = {});
 
-	/** @brief Whether there is a client to submit through. Any thread. */
+	/** @brief Any thread. */
 	bool Available();
 
 	/** @brief Waits for the client's submissions and drops it, before the host goes. */

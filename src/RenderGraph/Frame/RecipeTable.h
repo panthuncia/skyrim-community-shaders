@@ -13,27 +13,24 @@
 #include <string_view>
 
 /**
-* @brief The recipe table: CS's whole frame in one constexpr table. Everything else is derived from it.
+* @brief CS's whole frame in one constexpr table, from which everything else is derived. A stage is a CS stage, with one graph and one
+* ticket, or the scene renderer's epochs. A CS stage is an ordered list of steps, and a step is one engine hook: an anchor with
+* the client ids it holds, or a point that ends the stage. A client may register only where a step names it.
 *
-* Frame kinds name their stages in order. A stage is a CS stage, with one graph and one ticket, or a Drawcall Limit Fix graph.
-* A CS stage is an ordered list of steps. A step is one engine hook: an anchor with the client ids it holds, another module's
-* epoch, or a point that only ends the stage. A whole step holds its anchor: no other stage has a step there. Anchors have no
-* epochs of their own.
-* Membership is explicit. A client may register only where a step names it, or it is a recipe mismatch.
-* The header stays free of ORG includes.
+* Keep this header free of ORG includes.
 */
 namespace RenderGraph::Frame::Recipes::Table
 {
 	using Anchor = FrameAnchors::Anchor;
 	using Segment = RenderGraphRuntime::Segment;
 
-	// Room for a few more: Prepass, the fullest step, holds thirteen. Raise it when a step is full.
+	// Room for a few more. Raise one when a step or stage is full.
 	inline constexpr std::size_t kMaxNames = 16;
 	inline constexpr std::size_t kMaxSteps = 38;
 	inline constexpr std::size_t kMaxEpochs = 10;
 	inline constexpr std::size_t kMaxCommitBefore = 20;
 
-	/** @brief Client ids, in no particular order; the unused tail is empty. */
+	/** @brief In no particular order; the unused tail is empty. */
 	using Names = std::array<std::string_view, kMaxNames>;
 
 	constexpr bool Has(const Names& a_names, std::string_view a_id)
@@ -44,35 +41,34 @@ namespace RenderGraph::Frame::Recipes::Table
 		return false;
 	}
 
-	/** @brief One step of a CS stage. */
 	struct Step
 	{
 		Anchor anchor = Anchor::Count;  // Count for a point step
-		Names clients{};                // the clients the step holds at its anchor
-		bool whole = false;             // the stage holds the anchor wholly: no other stage has a step at it
-		bool point = false;             // a CS point that is no anchor. It holds no passes and ends the stage
-		// Takes taps only until a later step of its stage has tapped this frame. Then its anchor's taps go to the next step there.
+		Names clients{};
+		bool whole = false;  // no other stage has a step at the anchor
+		bool point = false;  // a CS point that is no anchor: holds no passes and ends the stage
+		// Takes taps only until a later step of its stage has tapped this frame. The anchor's next step takes the rest.
 		bool untilLater = false;
-		// Takes instanceCount taps in a frame. Its anchor's further taps go to the next step there.
+		// Takes instanceCount taps in a frame. The anchor's next step takes the rest.
 		bool nextWhenFull = false;
-		// The instance range this step makes and taps, from firstInstance. A count of 0 means every instance from there.
-		// Two steps at one anchor give the same client disjoint ranges.
+		// The instances this step makes and taps. A count of 0 means every one from firstInstance. Two steps at one anchor give the same
+		// client disjoint ranges.
 		std::uint8_t firstInstance = 0;
 		std::uint8_t instanceCount = 0;
 
 		constexpr bool Empty() const { return anchor == Anchor::Count && !point; }
 	};
 
-	/** @brief An epoch in a stage's part of the frame: a CS stage's own graph, or one of Drawcall Limit Fix's. */
+	/** @brief A CS stage's own graph, or one of the scene renderer's. */
 	struct Epoch
 	{
 		Segment segment = Segment::Count;
-		// A fragment source's stage epoch it must cover whenever it draws. At the adoption point the source names each frame without it
-		// (not drawing yet, a load screen up). Any other uncovered frame is TapError::Uncovered.
+		// The fragment source must cover it whenever it draws. At the adoption point it names the frames without it (not drawing yet, a
+		// load screen up); any other uncovered frame is TapError::Uncovered.
 		bool covered = false;
 	};
 
-	/** @brief A list of epochs; the unused tail is Segment::Count. */
+	/** @brief The unused tail is Segment::Count. */
 	using SegmentList = std::array<Segment, kMaxCommitBefore>;
 
 	constexpr SegmentList Segments(std::initializer_list<Segment> a_segments)
@@ -86,25 +82,22 @@ namespace RenderGraph::Frame::Recipes::Table
 		return out;
 	}
 
-	/** @brief One stage of the frame. */
 	struct Stage
 	{
 		StageId id = StageId::Count;
 		Owner owner = Owner::Cs;
-		std::string_view name;  // "pre-main"
-		// A CS stage's epoch (RenderGraphRuntime::StageSegment) and its names; Count for Drawcall Limit Fix's stages.
+		std::string_view name;
+		// For a CS stage. Count for the scene renderer's.
 		SegmentId segment = SegmentId::Count;
 		FrameAnchors::SegmentNames names{};
 		std::array<Step, kMaxSteps> steps{};
-		// The window opens only once every earlier stage of the frame has ended. Otherwise a point-ended stage that staged nothing does not hold it back.
+		// The window opens only once every earlier stage has ended. Without this, a point-ended stage that staged nothing doesn't hold it back.
 		bool opensLast = false;
-		// A new description switches every frame slot at once, when all are ready. For the UI stage, whose description follows the frame kind.
+		// Switches a new description in for every frame slot at once. For the UI stage, whose description follows the frame kind.
 		bool switchesEverySlot = false;
-		// The steps before the first step at this anchor belong to world frames: they take taps only in a kind whose recipe draws the world,
-		// and only until the world's part of the stage ends (FrameAnchors::EndWorldSteps). The post chain's steps of the post+UI stage.
-		// Count: the stage has none.
+		// The steps before the first one at this anchor take taps only in a kind that draws the world, until FrameAnchors::EndWorldSteps.
 		Anchor worldUntil = Anchor::Count;
-		// A point-ended stage commits just before any of these epochs is submitted (FrameAnchors::BeforeGpuWork), if it has not ended yet.
+		// A point-ended stage commits just before any of these epochs, if it has not ended yet (FrameAnchors::BeforeGpuWork).
 		SegmentList commitBefore = Segments({});
 		std::string_view commit;  // where it commits, for the recipe print
 		std::array<Epoch, kMaxEpochs> epochs{};
@@ -113,23 +106,21 @@ namespace RenderGraph::Frame::Recipes::Table
 	constexpr Segment StageSegment(SegmentId a_segment) { return RenderGraphRuntime::StageSegment(static_cast<std::uint32_t>(a_segment)); }
 
 	constexpr Epoch Own(Segment a_segment) { return { a_segment }; }
-	/** @brief A fragment source's own epoch that it covers whenever it draws. Own is for one it may leave out. */
+	/** @brief An epoch that the source covers whenever it draws. Own is for one it may leave out. */
 	constexpr Epoch Covered(Segment a_segment) { return { a_segment, true }; }
 
-	// Epochs whose submission commits the point-ended world stages when their usual next GPU work does not come.
+	// These commit the point-ended world stages when their usual next GPU work does not come.
 	inline constexpr Segment kEndsWorld[] = { Segment::Forward, Segment::FirstPerson, StageSegment(SegmentId::Ui) };
 
-	/** @brief The world's stages in frame order. Recipe order is pass order. Each CS stage's comment names its commit point. */
+	/** @brief In frame order. Recipe order is pass order. */
 	inline constexpr std::array<Stage, kStages> kStageTable{ {
 		{ .id = StageId::Shadows,
 			.owner = Owner::Fragment,
 			.name = "shadows",
 			.commit = "Drawcall Limit Fix's shadow views",
 			.epochs = { Covered(Segment::ShadowView), Covered(Segment::SkyOcclusion) } },
-		// Pre-depth: the frame's start (the face tint at a load, the cubemap faces, water effects and the shadow map clears DCLF does not host,
-		// tapped before Main::RenderShadowMaps), the EarlyPrepass clients, then the main depth clear when DCLF's Z-prepass does not host it.
-		// The start's steps neither read nor write what DCLF's shadow view draws, so they run after it. Commits before DCLF's Z-prepass or a
-		// later stage, since the clear must reach the GPU before the Z-prepass draws.
+		// The frame's start, the EarlyPrepass clients, then the main depth clear when DCLF's Z-prepass does not host it. The clear must
+		// reach the GPU before the Z-prepass draws, so this commits before it.
 		{ .id = StageId::PreDepth,
 			.owner = Owner::Cs,
 			.name = "pre-depth",
@@ -140,7 +131,7 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::ReflectionsPrepass, .clients = { "cs.cloud-shadows", "cs.cloud-shadows.layers", "cs.view-atmosphere.reflection" }, .whole = true },
 				{ .anchor = Anchor::SkyReflections, .clients = { "cs.sky.faces", "cs.cloud-shadows.layers" }, .whole = true },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.start" } },
-				// Shadow map clears DCLF's shadow view does not host, in frames where it draws none of them. Before the volumetric shadows read them.
+				// The clears that DCLF's shadow view does not host, before the volumetric shadows read the maps.
 				{ .anchor = Anchor::EngineShadowClear, .clients = { "cs.engine.skeleton.shadow@pre-depth-shadows" } },
 				{ .anchor = Anchor::EarlyPrepass,
 					.clients = { "cs.cloud-shadows.layers", "cs.emat.height-bounds", "cs.emat.terrain-vt.ground", "cs.grass-collision", "cs.llf.local-shadows", "cs.physical-sky.luts", "cs.terrain-blending.terrain-depth-clear",
@@ -153,15 +144,13 @@ namespace RenderGraph::Frame::Recipes::Table
 				StageSegment(SegmentId::Deferred), kEndsWorld[0], kEndsWorld[1], kEndsWorld[2] }),
 			.commit = "just before DCLF's Z-prepass, or Main::RenderDepth's depth copy",
 			.epochs = { Own(StageSegment(SegmentId::PreDepth)) } },
-		// Drawcall Limit Fix's water reflection faces come after the Z-prepass (TESWaterReflections::Update).
 		{ .id = StageId::Depth,
 			.owner = Owner::Fragment,
 			.name = "depth",
 			.commit = "Main::RenderDepth",
-			// The terrain bake runs only in frames with pages over loaded land, and a page it did not draw is asked for again.
+			// The terrain bake runs only in frames with pages over loaded land. A page it did not draw is asked for again.
 			.epochs = { Covered(Segment::ZPrepass), Covered(Segment::FirstPersonDepth), Covered(Segment::Reflection), Own(Segment::TerrainBake) } },
-		// Pre-main: the depth copy, the Prepass clients (Light Limit Fix's culling first) and the main pass's sky batch. Nothing else runs in between.
-		// The sky batch does not run every frame, so it ends at a point just before DCLF's main opaque epoch or a later stage.
+		// The sky batch does not run every frame, so this ends at a point before DCLF's main opaque epoch or a later stage.
 		{ .id = StageId::PreMain,
 			.owner = Owner::Cs,
 			.name = "pre-main",
@@ -183,9 +172,7 @@ namespace RenderGraph::Frame::Recipes::Table
 			.commit = "just before DCLF's main opaque epoch (the main pass's sky)",
 			.epochs = { Own(StageSegment(SegmentId::PreMain)) } },
 		{ .id = StageId::Opaque, .owner = Owner::Fragment, .name = "opaque", .commit = "the main pass's opaque batches", .epochs = { Covered(Segment::MainOpaque) } },
-		// Deferred+water: the deferred passes, composite, membranes, water mask, reflections, SSAO, kMAIN copy and water, after DCLF's main opaque.
-		// Its water passes draw DCLF's claimed water too, so it commits just before DCLF's forward epoch. The water steps are gated and do
-		// nothing when no water is in view.
+		// Its water passes draw DCLF's claimed water too, so it commits just before DCLF's forward epoch.
 		{ .id = StageId::Deferred,
 			.owner = Owner::Cs,
 			.name = "deferred+water",
@@ -195,19 +182,18 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::DeferredPasses,
 					.clients = { "cs.dyncubemaps", "cs.emat.terrain-vt.feedback", "cs.engine.skeleton.depth-copy@deferred-passes", "cs.ssgi", "cs.subsurface", "cs.test.ray-probe" },
 					.whole = true },
-				// Physical Sky's aerial perspective right after the composite, which is built without it (PhysicalSkyPasses).
+				// Physical Sky's aerial perspective comes right after the composite, which is built without it (PhysicalSkyPasses).
 				{ .anchor = Anchor::DeferredComposite, .clients = { "cs.deferred", "cs.physical-sky.composite" }, .whole = true },
 				{ .anchor = Anchor::PostComposite, .clients = { "cs.e11-rays" }, .whole = true },
-				// The main pass's membrane group comes right after the composite, before the water mask (MenuScenesMembranes.cpp, RenderWorldMembranes).
+				// The world membranes come before the water mask (MenuScenesMembranes.cpp, RenderWorldMembranes).
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.engine.skeleton.frame@engine-draws", "cs.water.mask", "cs.menu-scenes.world-membrane" } },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.world.scopes" } },
 				{ .anchor = Anchor::EngineCopy, .clients = { "cs.engine.skeleton.main-copy" } },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.water.surface" } },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.skeleton.frame@image-space", "cs.engine.imagespace.world.water" } },
-				// The post-water composite of the medium into kMAIN, after the water is blended in (ViewAtmosphere::CompositeAfterWater).
+				// The medium goes into kMAIN after the water is blended in (ViewAtmosphere::CompositeAfterWater).
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.view-atmosphere.composite" } },
-				// The holes and membranes of block-out hosts, after the water and right before DCLF's forward epoch draws the hosts
-				// (MenuScenesMembranes.cpp, RenderWorldBlockOut).
+				// The holes and membranes of block-out hosts, right before DCLF's forward epoch draws the hosts (RenderWorldBlockOut).
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.world-block-out" } },
 				{ .point = true },
 			} },
@@ -215,8 +201,8 @@ namespace RenderGraph::Frame::Recipes::Table
 			.commit = "the main pass's blended draw (just before DCLF's forward epoch)",
 			.epochs = { Own(StageSegment(SegmentId::Deferred)) } },
 		{ .id = StageId::Forward, .owner = Owner::Fragment, .name = "forward", .commit = "the main pass's blended draw", .epochs = { Covered(Segment::Forward) } },
-		// Sun: precipitation draws, then the sun occlusion query, which must reach the GPU before first-person geometry occludes the sun.
-		// Commits before the first-person epoch. Under water the main pass's blended draw comes first, so the water steps land here instead.
+		// The sun occlusion query must reach the GPU before first-person geometry occludes the sun. Under water the main pass's blended
+		// draw comes first, so the water steps land here instead.
 		{ .id = StageId::Sun,
 			.owner = Owner::Cs,
 			.name = "sun",
@@ -224,14 +210,13 @@ namespace RenderGraph::Frame::Recipes::Table
 			.names = { "CS stage: sun", "CS stage: sun inputs", "FrameSegments::Sun / " },
 			.steps = { {
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.precipitation" } },
-				// Real Rain's curtains and shells, the rain beyond the engine's volume.
+				// The rain beyond the engine's volume.
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.real-rain" } },
 				{ .anchor = Anchor::EngineCopy, .clients = { "cs.engine.skeleton.main-copy" } },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.water.surface" } },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.skeleton.frame@image-space", "cs.engine.imagespace.world.water" } },
-				// The post-water composite of the medium into kMAIN, after the water is blended in (ViewAtmosphere::CompositeAfterWater).
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.view-atmosphere.composite" } },
-				// The sun glare, the post-resolve's last batch.
+				// The post-resolve's last batch.
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.sky.glare" } },
 				{ .anchor = Anchor::EngineQueries, .clients = { "cs.sky.sun" } },
 				{ .point = true },
@@ -240,48 +225,44 @@ namespace RenderGraph::Frame::Recipes::Table
 			.commit = "just before DCLF's first-person epoch, or RenderWorldPostProcess' entry",
 			.epochs = { Own(StageSegment(SegmentId::Sun)) } },
 		{ .id = StageId::FirstPerson, .owner = Owner::Fragment, .name = "first person", .commit = "Main::RenderFirstPersonView", .epochs = { Covered(Segment::FirstPerson) } },
-		// Post and UI, one stage. In world frames it starts with RenderWorldPostProcess (SE 100430, AE 107148): first person's sun glare,
-		// VL, the pre-tonemap composite, upscale and tonemap; the upscaler's evaluate is recorded at execution.
-		// Then, in every frame kind: frame generation's hudless copy and the screenshot's clean scene, screen blood, menu scenes, Scaleform
-		// displays, clears at three places, the present's clients, overlay, HDR output and capture. Ends at a point just before the present.
-		// Outside world frames the post steps' clients have no passes.
+		// Post and UI, one stage. World frames start at RenderWorldPostProcess (SE 100430, AE 107148). Outside them the post steps' clients
+		// have no passes.
 		{ .id = StageId::Ui,
 			.owner = Owner::Cs,
 			.name = "post+UI",
 			.segment = SegmentId::Ui,
 			.names = { "CS stage: post+UI", "CS stage: post+UI inputs", "FrameSegments::Ui / " },
 			.steps = { {
-				// The kMAIN copy before the post chain. A menu scene's copy after the chain is the main-copy@ui client's, further down.
+				// Before the post chain. A menu scene's copy after it is main-copy@ui's.
 				{ .anchor = Anchor::EngineCopy, .clients = { "cs.engine.skeleton.main-copy" } },
-				// First person's sun glare, drawn over the first-person view.
+				// First person's sun glare.
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.sky.glare" } },
 				{ .anchor = Anchor::VolumetricLighting, .clients = { "cs.volumetric-lighting" }, .whole = true },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.post.composites" } },
-				// No client yet: the place for effects on the HDR scene before the upscaler. Post Processing itself runs at the tonemap.
+				// No client yet: for effects on the HDR scene before the upscaler. Post Processing runs at the tonemap.
 				{ .anchor = Anchor::PostProcessing, .whole = true },
 				{ .anchor = Anchor::Upscale, .clients = { "cs.upscaling.evaluate", "cs.upscaling.display", "cs.engine.skeleton.display-fill" }, .whole = true },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.post.hdr" } },
 				{ .anchor = Anchor::Tonemap, .clients = { "cs.effects11", "cs.pp" } },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.post.final", "cs.engine.skeleton.frame@post-chain" } },
-				// Upscaling::AroundEndOfFrame, after the post chain: kFRAMEBUFFER without the HUD, with the pre-exposure divided out. Then frame
-				// generation's inputs pass, which reads the hudless copy (a whole anchor's taps all reach its first step).
-				// FlickerScope's instances (test runs only) read the clean scene here too.
+				// The picture without the HUD, with the pre-exposure divided out, then frame generation's inputs pass, which reads it. The
+				// screenshot and FlickerScope (test runs only) take the clean scene here too.
 				{ .anchor = Anchor::FrameGeneration,
 					.clients = { "cs.upscaling.hudless", "cs.upscaling.fg-inputs", "cs.screenshot.clean", "cs.flickerscope.0", "cs.flickerscope.1", "cs.flickerscope.2",
 						"cs.flickerscope.3" },
 					.whole = true },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.blood-splatter" } },
-				// The frozen frame, and the book menu's page copies before the displays that draw the pages' text over them.
+				// The book menu's page copies come before the displays that draw the pages' text over them.
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.frozen", "cs.engine.imagespace.book" } },
 				{ .anchor = Anchor::EngineFrameClear, .clients = { "cs.engine.skeleton.frame@menu-start", "cs.engine.skeleton.shadow@menu-start" } },
-				// The local map, the map menu's or another plugin's, before the displays that show it. Before the first of them too, so that
-				// a map drawn in a frame with menu scenes takes none of the displays' places between them.
+				// The local map, before the displays that show it. Before the first of them, so it takes none of the displays' places in a frame
+				// with menu scenes.
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.local-map", "cs.menu-scenes.local-map-fog" } },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.localmap" } },
-				// The displays. Each step but the last hands the displays past its instances to the next one, so a frame without a menu scene
-				// can draw as many as one with it.
+				// Each display step but the last hands what is past its instances to the next, so a frame without a menu scene can draw as many
+				// displays as one with it.
 				{ .anchor = Anchor::Interface, .clients = { "cs.scaleform" }, .whole = true, .untilLater = true, .nextWhenFull = true, .firstInstance = 16, .instanceCount = 16 },
-				// The frame's first menu 3D scene, which may be a loading screen's with shadows, TAA and HDR.
+				// The first menu 3D scene, which may be a loading screen's with shadows, TAA and HDR.
 				{ .anchor = Anchor::EngineFrameClear, .clients = { "cs.engine.skeleton.frame@menu-scene", "cs.engine.skeleton.shadow@menu-scene" } },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.menu-shadow" } },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.menu-depth" } },
@@ -292,8 +273,8 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.menu" } },
 				{ .anchor = Anchor::EngineFrameClear, .clients = { "cs.engine.skeleton.frame@menu-after", "cs.engine.skeleton.shadow@menu-after" } },
 				{ .anchor = Anchor::Interface, .clients = { "cs.scaleform" }, .whole = true, .untilLater = true, .nextWhenFull = true, .firstInstance = 0, .instanceCount = 16 },
-				// The game draws one menu 3D scene a frame. A plugin may draw it again between or after the movies, so further scenes and
-				// the movies over them alternate here in call order (kMenuScenePlaces, MenuScenes.h).
+				// A plugin may draw the game's one menu scene again between or after the movies, so further scenes and movies alternate here in
+				// call order (kMenuScenePlaces, MenuScenes.h).
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.menu-colour" }, .nextWhenFull = true, .firstInstance = 1, .instanceCount = 1 },
 				{ .anchor = Anchor::Interface, .clients = { "cs.scaleform" }, .whole = true, .untilLater = true, .nextWhenFull = true, .firstInstance = 32, .instanceCount = 8 },
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.menu-scenes.menu-colour" }, .nextWhenFull = true, .firstInstance = 2, .instanceCount = 1 },
@@ -301,7 +282,6 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.facetint" } },
 				{ .anchor = Anchor::Present, .clients = { "cs.bink" }, .whole = true },
 				{ .anchor = Anchor::Overlay, .clients = { "cs.texture-viewer", "cs.imgui" }, .whole = true },
-				// HDR Display's composite reads the UI texture the steps above drew.
 				{ .anchor = Anchor::HDROutput, .clients = { "cs.hdr" }, .whole = true },
 				{ .anchor = Anchor::Capture, .clients = { "cs.screenshot" }, .whole = true },
 				{ .point = true },
@@ -313,10 +293,9 @@ namespace RenderGraph::Frame::Recipes::Table
 			.epochs = { Own(StageSegment(SegmentId::Ui)) } },
 	} };
 
-	/** @brief The stage of a StageId. */
 	constexpr const Stage& StageOf(StageId a_stage) { return kStageTable[static_cast<std::size_t>(a_stage)]; }
 
-	/** @brief How a frame kind matches the frozen world's capture frame. */
+	/** @brief Which of a frozen world's frames a recipe is for. */
 	enum class Capture : std::uint8_t
 	{
 		Any,
@@ -324,7 +303,6 @@ namespace RenderGraph::Frame::Recipes::Table
 		No,
 	};
 
-	/** @brief A frame kind's recipe: its stages in frame order. */
 	struct KindRecipe
 	{
 		Kind kind = Kind::Count;
@@ -336,8 +314,7 @@ namespace RenderGraph::Frame::Recipes::Table
 	inline constexpr std::array<StageId, kStages> kWorldStages{ StageId::Shadows, StageId::PreDepth, StageId::Depth, StageId::PreMain, StageId::Opaque,
 		StageId::Deferred, StageId::Forward, StageId::Sun, StageId::FirstPerson, StageId::Ui };
 
-	/** @brief The frame kinds' recipes. A world frame and a frozen world's capture frame have every stage.
-	*  Every other kind has the UI stage alone. A stage a kind does not list is absent from its frames. */
+	/** @brief A world frame and a frozen world's capture frame have every stage, every other kind the UI stage alone. */
 	inline constexpr std::array<KindRecipe, 6> kKinds{ {
 		{ Kind::World, Capture::Any, kWorldStages, kStages },
 		{ Kind::FrozenWorld, Capture::Yes, kWorldStages, kStages },
@@ -347,7 +324,7 @@ namespace RenderGraph::Frame::Recipes::Table
 		{ Kind::Bink, Capture::Any, { StageId::Ui }, 1 },
 	} };
 
-	/** @brief The recipe of frame kind a_kind (a_capture: a frozen world's capture frame). */
+	/** @brief a_capture: a frozen world's capture frame. */
 	constexpr const KindRecipe& KindOf(Kind a_kind, bool a_capture)
 	{
 		for (const auto& kind : kKinds)
@@ -355,8 +332,6 @@ namespace RenderGraph::Frame::Recipes::Table
 				return kind;
 		RenderGraph::Fatal("frame recipe", "a frame kind has no recipe");
 	}
-
-	// What is derived from the table.
 
 	constexpr std::uint32_t StepCount(const Stage& a_stage)
 	{
@@ -366,7 +341,7 @@ namespace RenderGraph::Frame::Recipes::Table
 		return count;
 	}
 
-	/** @brief How many of a stage's first steps are world steps (Stage::worldUntil). */
+	/** @brief How many of the first steps are world steps (Stage::worldUntil). */
 	constexpr std::uint32_t WorldSteps(const Stage& a_stage)
 	{
 		if (a_stage.worldUntil == Anchor::Count)
@@ -385,7 +360,7 @@ namespace RenderGraph::Frame::Recipes::Table
 		return count;
 	}
 
-	/** @brief The table's stage of CS stage a_segment (a SegmentId value). */
+	/** @brief a_segment is a SegmentId value. */
 	constexpr const Stage& CsStage(std::uint32_t a_segment)
 	{
 		for (const auto& stage : kStageTable)
@@ -394,7 +369,7 @@ namespace RenderGraph::Frame::Recipes::Table
 		RenderGraph::Fatal("frame recipe", "a segment is no CS stage's");
 	}
 
-	/** @brief The anchors a CS stage has a step at, a bit each. */
+	/** @brief A bit per anchor. */
 	constexpr std::uint32_t StepAnchors(std::uint32_t a_segment)
 	{
 		std::uint32_t mask = 0;
@@ -404,7 +379,7 @@ namespace RenderGraph::Frame::Recipes::Table
 		return mask;
 	}
 
-	/** @brief The anchors a CS stage holds wholly, a bit each. */
+	/** @brief A bit per anchor. */
 	constexpr std::uint32_t WholeAnchors(std::uint32_t a_segment)
 	{
 		std::uint32_t mask = 0;
@@ -414,7 +389,7 @@ namespace RenderGraph::Frame::Recipes::Table
 		return mask;
 	}
 
-	/** @brief The host's epoch order (FrameAnchors::AddToFrame): every stage's epochs, in frame order. */
+	/** @brief The host's epoch order: every stage's epochs, in frame order. */
 	constexpr std::array<Segment, static_cast<std::size_t>(Segment::Count)> Timeline()
 	{
 		std::array<Segment, static_cast<std::size_t>(Segment::Count)> out{};
@@ -425,7 +400,7 @@ namespace RenderGraph::Frame::Recipes::Table
 		return out;
 	}
 
-	/** @brief Whether the recipe has a fragment source cover a_segment whenever the source draws (Epoch::covered). */
+	/** @brief Epoch::covered of a_segment. */
 	constexpr bool CoveredSegment(Segment a_segment)
 	{
 		for (const auto& stage : kStageTable)
@@ -435,7 +410,6 @@ namespace RenderGraph::Frame::Recipes::Table
 		return false;
 	}
 
-	// The table's own checks, at compile time.
 	constexpr bool Valid()
 	{
 		// The stages are in StageId order, and the CS stages in SegmentId order.
@@ -450,7 +424,6 @@ namespace RenderGraph::Frame::Recipes::Table
 				if (static_cast<std::uint32_t>(stage.segment) != cs++)
 					return false;
 				const auto steps = StepCount(stage);
-				// The last step ends the stage.
 				if (steps == 0 || !stage.steps[steps - 1].point)
 					return false;
 				for (std::uint32_t k = steps; k < kMaxSteps; ++k)
@@ -465,7 +438,6 @@ namespace RenderGraph::Frame::Recipes::Table
 			} else if (StepCount(stage) != 0) {
 				return false;
 			}
-			// Only a fragment source's own epochs are covered.
 			for (std::uint32_t e = 0; e < EpochCount(stage); ++e)
 				if (stage.epochs[e].covered && stage.owner == Owner::Cs)
 					return false;

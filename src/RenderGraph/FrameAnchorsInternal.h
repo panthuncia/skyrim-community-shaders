@@ -1,6 +1,6 @@
 #pragma once
 
-// Frame anchors: the state, types and helpers the FrameAnchors*.cpp files share. Only those files include it.
+// What the FrameAnchors*.cpp files share. Only they include it.
 
 #include "RenderGraph/BuildKey.h"
 #include "RenderGraph/Frame/EpochRecordings.h"
@@ -46,9 +46,7 @@ namespace FrameAnchors
 		static_assert(kAnchors <= 32, "anchor masks are 32-bit");
 
 		inline constexpr std::array<const char*, kAnchors> kAnchorNames{
-			// Runs once per cubemap the engine renders.
 			"ReflectionsPrepass",
-			// Runs once per reflection face whose sky is drawn.
 			"SkyReflections",
 			"EarlyPrepass",
 			"DepthDone",
@@ -65,42 +63,31 @@ namespace FrameAnchors
 			"Overlay",
 			"HDROutput",
 			"Capture",
-			// Runs once per shadow map slice cleared.
 			"EngineShadowClear",
-			// Runs once per batch of the other engine clears.
 			"EngineFrameClear",
-			// Runs in Main::RenderDepth, FinishAccumulating and DeferredPasses.
 			"EngineDepthCopy",
-			// Runs once per Scaleform segment the graph draws, plus one per D3D11 part.
 			"Interface",
-			// Runs once per ImageSpace batch or effect call.
 			"ImageSpace",
-			// Runs a frame: the world's shadow masks, the water mask, the water, a menu scene's shadow masks and the screen blood.
 			"EngineDraws",
-			// Runs once per sun occlusion query, one a frame at most.
 			"EngineQueries",
-			// Runs once, at the VL blur call in RenderWorldPostProcess.
 			"VolumetricLighting",
-			// Runs once per engine copy of kMAIN into its copy texture.
 			"EngineCopy",
 		};
 
 		namespace Table = RenderGraph::Frame::Recipes::Table;
 
-		// CS stages from the recipe table. Each stage is one epoch that holds its steps' passes in order.
-		// Earlier steps only stage values. The last step commits them and submits the stage's one ticket.
+		// A CS stage is one epoch with its steps' passes in order. Its steps only stage values; the last commits them and submits.
 		constexpr std::uint32_t kDeclared = RenderGraph::Frame::kSegments;
 		constexpr std::uint32_t kMaxSteps = static_cast<std::uint32_t>(Table::kMaxSteps);
 		using Step = Table::Step;
-		/** @brief A stage's steps, a bit each. */
 		using StepMask = std::uint64_t;
-		/** @brief A set of stages (declared segments), a bit each. */
+		/** @brief A bit per declared segment. */
 		using StageMask = std::uint64_t;
 		constexpr StageMask kEveryStage = ~StageMask{ 0 };
 		static_assert(kDeclared <= 64, "the stages fit a StageMask");
 		static_assert(kMaxSteps <= 64, "a stage's steps fit a StepMask");
 
-		/** @brief A CS stage's entry of the recipe table, as FrameAnchors reads it. */
+		/** @brief A CS stage's entry of the recipe table. */
 		struct DeclaredInfo
 		{
 			Segment segment = Segment::Count;
@@ -125,21 +112,20 @@ namespace FrameAnchors
 		}
 		inline constexpr std::array<DeclaredInfo, kDeclared> declaredInfo = DeclaredFromTable();
 
-		/** @brief The versions a segment recording binds. Null versions mean the current ones. The serial tells sets apart in the cache. */
+		/** @brief The versions a segment recording binds. Null means the current ones. The serial tells sets apart in the cache. */
 		struct RecordVersions
 		{
 			std::shared_ptr<const org::IResourceVersions> versions;
 			std::uint64_t serial = 0;
 		};
 
-		/** @brief The frame description fields a segment recording is made for. Passes of clients that are off record only barriers. */
+		/** @brief What a segment recording is made for. Passes of clients that are off record only barriers. */
 		struct SegmentHostData final : org::IHostExecutionData
 		{
 			std::uint32_t segment = 0;
 			RenderGraph::Frame::SegmentFields fields;
-			// The versions it binds, which may be pending. Null binds the current ones.
+			// Null binds the current ones.
 			std::shared_ptr<const org::IResourceVersions> versions;
-			// The revision that named versions, 0 for none.
 			std::uint64_t versionsSerial = 0;
 			const void* TryGet(std::type_index a_type) const noexcept override
 			{
@@ -151,38 +137,35 @@ namespace FrameAnchors
 			}
 		};
 
-		/** @brief What a segment recording is for: one description, one frame slot and the versions it binds.
-		*  Recording waits for no GPU work because the slot last ran four frames ago. */
+		/** @brief What a segment recording is for. Recording waits for no GPU work, since the slot last ran four frames ago. */
 		struct SegmentKey
 		{
 			std::uint32_t slot = 0;
-			std::uint64_t versionsSerial = 0;  // RecordVersions::serial; 0 for the current versions
+			std::uint64_t versionsSerial = 0;  // 0 for the current versions
 			RenderGraph::Frame::SegmentFields fields;
 			friend bool operator==(const SegmentKey&, const SegmentKey&) = default;
 		};
 
-		/** @brief A segment key's cache hash: its fields only, so the same description for another slot or versions shares it. */
+		/** @brief The fields only, so that the same description for another slot or versions shares the hash. */
 		struct SegmentKeyHash
 		{
 			std::uint64_t operator()(const SegmentKey& a_key) const { return RenderGraph::Frame::FieldsHash(a_key.fields); }
 		};
 
-		/** @brief A segment's recordings for its last kKeep descriptions per slot, so a toggling field records nothing new.
-		*  A dropped one is asked for again at the next request. */
+		/** @brief A segment's recordings for its last kKeep descriptions per slot, so a toggling field records nothing new. */
 		struct SegmentRecordings
 		{
 			static constexpr std::size_t kKeep = 6 * RenderGraphRuntime::kGameFramesInFlight;
 			using Cache = RenderGraph::Frame::EpochRecordings::Cache<SegmentKey, kKeep, RenderGraph::Frame::EpochRecordings::AfterDrop::AskAgain, SegmentKeyHash>;
 			Cache cache;
-			RenderGraph::Frame::SegmentFields last{};  // the last description's fields, to log why a new one differs
+			RenderGraph::Frame::SegmentFields last{};  // to log why a new description differs
 			bool any = false;
 		};
-		/** @brief One recording of a segment, for one key. Its state is read through its segment's cache. */
 		using SegmentRecording = SegmentRecordings::Cache::Entry;
 
 		using BuildKey = BuildKeyOf<ClientDesc>;
 
-		/** @brief A stage's pass use for its next key, on a clock that only ticks in frames that run the stage. Render owner. */
+		/** @brief When a stage's passes were last used, for its next key, on a clock that only runs in frames with the stage. */
 		struct KeyUse
 		{
 			struct Client
@@ -195,32 +178,29 @@ namespace FrameAnchors
 			double clock = 0.0;
 			std::chrono::steady_clock::time_point last{};
 			std::vector<Client> clients;
-			std::uint64_t requestedSerial = 0;  // the last key a build was asked for with, and the frame it was asked at
+			std::uint64_t requestedSerial = 0;  // the last key asked for, and the frame of the request
 			std::uint64_t requestedFrame = 0;
 			std::uint64_t switchedSerial = 0;  // the last requested key whose build switched in
 		};
 
-		/**
-		* @brief An image's graph slot. An id import lives while an id names it. A new texture of the same shape is its next version.
-		* A loose slot, from ShareImage before any id import, lives while its holders hold it. Each version owns this entry.
-		*/
+		/** @brief An image's graph slot. It lives while an id names it, or for a loose slot (ShareImage) while its holders hold it. */
 		struct EngineImport
 		{
-			winrt::com_ptr<ID3D11Texture2D> texture;         // the current version's texture handle, which any thread may let go
-			std::shared_ptr<org::VersionedTexture> slot;     // an id import's
-			std::weak_ptr<org::VersionedTexture> looseSlot;  // a loose one's
-			std::string id;                                  // the id (or the loose holder's name) it was made under, for the logs
-			std::uint64_t image = 0;                         // the current version's VkImage (ID3D12Resource on D3D12)
-			NativeImageInfo info{};                          // to import it again with more views
-			org::TextureDescription views;                   // the current version's views, compared with a new importer's
-			// The current version's graph resource, whose ImageRegistry entry carries the slot, so FindImage finds this import by image.
+			winrt::com_ptr<ID3D11Texture2D> texture;  // the current version's
+			std::shared_ptr<org::VersionedTexture> slot;
+			std::weak_ptr<org::VersionedTexture> looseSlot;
+			std::string id;                 // the id or the loose holder's name, for the logs
+			std::uint64_t image = 0;        // the current version's VkImage or ID3D12Resource
+			NativeImageInfo info{};         // to import it again with more views
+			org::TextureDescription views;  // the current version's
+			// The current version's. Its ImageRegistry entry carries the slot, so FindImage finds this import by image.
 			std::weak_ptr<org::Resource> backing;
-			bool ownsBacking = false;  // the anchors imported it (retired when they let go), else another owner's (native's), which only loses the slot
+			bool ownsBacking = false;  // the anchors imported it, and not native, for example
 
 			std::shared_ptr<org::VersionedTexture> Slot() const { return slot ? slot : looseSlot.lock(); }
 		};
 
-		/** @brief One pass of the build. The client keeps the desc alive. */
+		/** @brief The client keeps the desc alive. */
 		struct ScheduledPass
 		{
 			std::shared_ptr<const ClientDesc> client;
@@ -230,29 +210,25 @@ namespace FrameAnchors
 		/** @brief What every graph build makes the anchors' passes and resources from. Immutable once published. */
 		struct Snapshot
 		{
-			std::uint64_t serial = 0;                                                             // State::serial when it was published
-			std::vector<std::shared_ptr<const ClientDesc>> clients;                               // registration order
+			std::uint64_t serial = 0;                                                             // State::serial then
+			std::vector<std::shared_ptr<const ClientDesc>> clients;                               // in registration order
 			std::vector<ScheduledPass> passes;                                                    // by anchor, then order key, then registration
 			std::vector<std::pair<std::string, std::shared_ptr<org::VersionedTexture>>> imports;  // each id's slot
-			// Each declared segment's clients in registration order, made once at Publish.
+			// Each declared segment's clients in registration order, and the steps that hold each.
 			std::array<std::vector<std::shared_ptr<const ClientDesc>>, kDeclared> segmentClients;
-			// For each segmentClients entry, the segment's steps that hold it (a bit per step). Made at Publish.
 			std::array<std::vector<StepMask>, kDeclared> segmentClientSteps;
-			// Each declared segment's steps whose clients read CS's shared constants (a bit per step). Made at Publish.
+			// Each declared segment's steps whose clients read CS's shared constants.
 			std::array<StepMask, kDeclared> sharedConstantSteps{};
-			// Positions by id (ids are unique among the clients): in clients, and in each segmentClients. Made at Publish; the keys
-			// are the descs' ids, which the snapshot holds.
+			// Positions in clients and in each segmentClients. The keys are the descs' ids.
 			std::unordered_map<std::string_view, std::uint32_t> clientById;
 			std::array<std::unordered_map<std::string_view, std::uint32_t>, kDeclared> segmentById;
 
-			/** @brief The client with a_desc's id, or null. */
 			const std::shared_ptr<const ClientDesc>* ClientOf(const ClientDesc& a_desc) const
 			{
 				const auto found = clientById.find(a_desc.id);
 				return found != clientById.end() ? &clients[found->second] : nullptr;
 			}
 
-			/** @brief Whether it holds exactly a_desc. */
 			bool HoldsDesc(const std::shared_ptr<const ClientDesc>& a_desc) const
 			{
 				const auto* held = a_desc ? ClientOf(*a_desc) : nullptr;
@@ -260,69 +236,66 @@ namespace FrameAnchors
 			}
 		};
 
-		/** @brief A registered client and what the anchors keep about it. Render thread. */
+		/** @brief Render thread. */
 		struct Client
 		{
 			std::shared_ptr<const ClientDesc> desc;
-			// The first snapshot holding its passes and resources as they are now. Graphs built from it or later run them.
+			// The first snapshot holding it as it is now.
 			std::uint64_t serial = 0;
-			// The declared segments that hold it, a bit each. Taps check this instead of comparing client ids.
+			// The declared segments that hold it (HeldStages caches them for heldOf), so taps need not compare ids.
 			const ClientDesc* heldOf = nullptr;
 			StageMask held = 0;
-			// Made at Publish from desc: the anchors it has passes at (AnchorMask), and each declared segment's steps that hold it.
+			// Made at Publish: the anchors it has passes at, and each declared segment's steps that hold it.
 			std::uint32_t anchors = 0;
 			std::array<StepMask, kDeclared> steps{};
 		};
 
-		/** @brief The anchors' state. Render thread, except the snapshot and built serials, which builds also touch. */
+		/** @brief Render thread, except the snapshot and built serials, which builds also touch. */
 		struct State
 		{
 			bool frozen = false;  // AddToFrame ran: the stages are the frame's epochs
 			org::GraphHost* host = nullptr;
 			std::vector<Client> clients;
-			// Each client's index in clients by id, the ids in the clients' descs. Made at Publish, which follows every change.
+			// Made at Publish: indices in clients, by id and by anchor.
 			std::unordered_map<std::string_view, std::size_t> clientIndex;
-			// Each anchor's clients by their index in clients, in order. Made at Publish, so a run walks only its own.
 			std::array<std::vector<std::uint32_t>, kAnchors> anchorClients;
 			std::map<std::string, std::shared_ptr<EngineImport>, std::less<>> imports;  // by graph id. Ids of one image share an entry
-			std::vector<std::weak_ptr<EngineImport>> loose;                             // the owners of ShareImage's slots no id names
-			std::uint64_t serial = 0;                                                   // bumped by every Publish
-			// These atomics change with a build or a revision, not with a frame, and the build lane and the render owner both read them. So
-			// they are no LatestSlot, which has one reader. Written that rarely, the short lock in MSVC's atomic shared_ptr does not matter.
+			std::vector<std::weak_ptr<EngineImport>> loose;                             // ShareImage's slots that no id names
+			std::uint64_t serial = 0;                                                   // of the last Publish
+			// These atomics have two readers, the build lane and the render owner, so they can't be a LatestSlot. They change with a build or
+			// a revision, not with a frame, so the short lock in MSVC's atomic shared_ptr does not matter.
 			std::atomic<std::shared_ptr<const Snapshot>> snapshot;
-			// The stages with an epoch in the frame: all of them once AddToFrame ran.
 			std::array<bool, kDeclared> declaredEpochs{};
 			std::array<std::atomic<std::shared_ptr<const Snapshot>>, kDeclared> declaredSnapshots{};
 			std::array<SegmentRecordings, kDeclared> declaredRecordings;
-			// Each segment graph's passes recorded ahead, from its last attached build: their revisions go into its description.
+			// Each segment graph's passes recorded ahead, whose revisions go into its description.
 			std::array<std::atomic<std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>>>, kDeclared> declaredPasses{};
-			// A stage's staged build and its passes recorded ahead. BeginFrame records it for every slot and switches it in whole.
+			// A stage's staged build. BeginFrame records it for every slot and switches it in whole.
 			std::array<std::atomic<std::shared_ptr<const Snapshot>>, kDeclared> stagedSnapshots{};
 			std::array<std::atomic<std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>>>, kDeclared> stagedPasses{};
-			// Absent-pass keys per stage. A null key means every pass. Builds read nextKeys when they start. The rest is render owner.
+			// Absent-pass keys per stage. Null means every pass. Builds read nextKeys when they start; the rest is render owner.
 			std::array<std::atomic<std::shared_ptr<const BuildKey>>, kDeclared> nextKeys{};
 			std::array<std::atomic<std::shared_ptr<const BuildKey>>, kDeclared> declaredKeys{};
 			std::array<std::atomic<std::shared_ptr<const BuildKey>>, kDeclared> stagedKeys{};
 			std::array<KeyUse, kDeclared> keyUse;
 			std::uint64_t keySerial = 0;
 			bool describingKey = false;  // BeginFrame is describing a stage's key
-			// While a client's rows are described for a frame: the build's key the frame is described against, and the client.
+			// While a client's rows are described: the build's key they are described against, the client, and the frame slots' parity.
 			const BuildKey* describingAgainst = nullptr;
 			const ClientDesc* describingClient = nullptr;
-			std::uint32_t describingParity = 0;  // the parity of the frame slots the rows are for
-			// Each stage's frame inputs, staged by its taps until the commit. stagedFrame is 0 when nothing is staged. Render owner.
+			std::uint32_t describingParity = 0;
+			// Each stage's frame inputs, staged by its taps until the commit. stagedFrame is 0 when nothing is staged.
 			std::array<std::uint64_t, kDeclared> stagedFrame{};
 			std::array<org::RunRef, kDeclared> stagingRun{};
-			// The render owner holds the staging run's latch write window (org::LatchBlock::OpenWrites) from OpenInputs to the commit.
+			// Holds the run's latch write window (org::LatchBlock::OpenWrites) from OpenInputs to the commit.
 			std::array<bool, kDeclared> stagingWindow{};
-			// What runs once the stage's run is submitted: the committed clients, for their executed callbacks, and AfterSubmit's.
+			// What runs once the stage's run is submitted: the executed callbacks of its clients, and AfterSubmit's.
 			std::array<std::vector<std::pair<std::shared_ptr<const ClientDesc>, Point>>, kDeclared> stagedExecuted{};
 			std::array<std::vector<std::function<void()>>, kDeclared> stagedDone{};
-			// What each stage's commits hold for the run (HoldForRun). Submitted with it as its resource owner. Null without any.
+			// What the commits hold for the run (HoldForRun), submitted as its resource owner. Null without any.
 			std::array<std::shared_ptr<std::vector<std::shared_ptr<const void>>>, kDeclared> stagedOwners{};
-			std::uint32_t commitStage = kDeclared;  // the stage whose commits are running now, or kDeclared
-			// Per segment and frame slot, the description, recording and snapshot the slot's frames run on.
-			// A frame takes its slot's schedule at Begin and keeps it to the end. Render owner.
+			std::uint32_t commitStage = kDeclared;  // whose commits are running now, or kDeclared
+			// What each frame slot runs on, per segment. A frame takes its slot's schedule at Begin and keeps it to the end.
 			struct Scheduled
 			{
 				RenderGraph::Frame::SegmentFields fields;
@@ -330,21 +303,21 @@ namespace FrameAnchors
 				std::shared_ptr<const Snapshot> built;
 			};
 			std::array<std::array<Scheduled, RenderGraphRuntime::kGameFramesInFlight>, kDeclared> schedule{};
-			// This frame's schedule. Null when the segment is absent. Render owner.
+			// This frame's schedule. Null when the segment is absent.
 			std::array<std::shared_ptr<const org::EpochRecording>, kDeclared> frameRecording{};
 			std::array<std::shared_ptr<const Snapshot>, kDeclared> frameBuilt{};
 			std::array<RenderGraph::Frame::SegmentFields, kDeclared> frameWanted{};
-			// The description a slot last began to wait for, per segment, and the frame it did: a switch's lag counts from it.
+			// The description a slot last began to wait for, and when, for a switch's lag.
 			std::array<std::uint64_t, kDeclared> waitHash{};
 			std::array<std::uint64_t, kDeclared> waitFrame{};
 			std::array<std::uint64_t, kDeclared> endedFrame{};
-			// The frame whose world steps (DeclaredInfo::worldSteps) ended at EndWorldSteps. Render owner.
+			// The frame whose world steps ended at EndWorldSteps.
 			std::array<std::uint64_t, kDeclared> worldEndedFrame{};
-			// Taps so far of each step in the held run. Reset when the frame's inputs open (OpenInputs).
+			// Taps so far of each step in the held run.
 			std::array<std::array<std::uint32_t, kMaxSteps>, kDeclared> stepTaps{};
-			std::uint32_t tapInstance = 0;          // the instance the commits running now write (TapInstance)
+			std::uint32_t tapInstance = 0;          // the instance the commits running now write
 			std::atomic<bool> stagesOpen{ false };  // a stage holds uncommitted values. Lets BeforeGpuWork check without the mutex
-			// A stage commit is submitting its block, which is no other work.
+			// A stage commit is submitting its own block.
 			std::atomic<bool> submittingStage{ false };
 			std::uint64_t insideHeldLines = 0;  // BeforeGpuWork's warnings so far
 		};

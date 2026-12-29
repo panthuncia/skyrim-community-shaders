@@ -8,26 +8,18 @@
 #include <vector>
 
 /**
- * @brief Graphics API: which API Community Shaders runs the game on. The choice takes effect at the next start.
+ * @brief Which API Community Shaders runs the game on, from the next start: Vulkan (the default), or Direct3D 12, which is not
+ * available on Linux.
  *
- * - Vulkan: the render graph makes its own Vulkan device and owns Present. The default.
- * - DirectX 12: the same on BasicRHI's D3D12 device (CS_ORG_NATIVE_BACKEND=d3d12). Not on Linux, where Vulkan runs instead.
+ * The first of these decides:
+ * 1. The switch CS_ORG_NATIVE_BACKEND, set by the user.
+ * 2. A test run: Vulkan, so that the menu choice never changes what a test runs.
+ * 3. The override in GraphicsAPI.ini ([Override] Mode).
+ * 4. The menu choice in SettingsUser.json. Both files take vulkan, vk, d3d12 or dx12. The name of a mode that no longer exists counts
+ *    as no choice, and the menu says so once.
  *
- * Where the mode comes from, first match wins:
- * 1. The switch CS_ORG_NATIVE_BACKEND, set by the user (environment, CommunityShaders.env or the switches file).
- * 2. A test run (CommunityShaders-Test.json): its own switches only (Vulkan when they set none), so the menu choice never
- *    changes what a test runs.
- * 3. The override in the feature's ini (Data\Shaders\Features\GraphicsAPI.ini, [Override] Mode).
- * 4. The menu choice, saved in SettingsUser.json ("Graphics API": { "Mode": ... }).
- * 5. The default: Vulkan.
- *
- * The ini and the settings file take any capitalization of these names: vulkan or vk; d3d12 or dx12.
- * They may still hold the name of a mode Community Shaders no longer has. That choice counts as none, and the menu
- * says so once.
- *
- * Both modes take "Multithreaded engine" (saved as "Multithreaded", on when missing): on, the render thread, the
- * simulation lane and presentation interpolation; off, lockstep (RenderGraph::Mode::Lockstep), input, update and render in order on
- * the main thread, the compatibility mode. CS_ORG_NATIVE_LOCKSTEP overrides it; a test run without that switch is multithreaded.
+ * "Multithreaded engine" off is the compatibility mode: input, update and render run in order on the main thread
+ * (RenderGraph::Mode::Lockstep). CS_ORG_NATIVE_LOCKSTEP overrides it, and a test run ignores the setting.
  */
 struct GraphicsAPI : Feature
 {
@@ -40,16 +32,13 @@ struct GraphicsAPI : Feature
 
 	static GraphicsAPI* GetSingleton();
 
-	/**
-	 * @brief SKSEPlugin_Load, after the test configuration and before the renderer reads its switches: picks the mode (see the struct's
-	 * comment) and sets CS_ORG_NATIVE_BACKEND for it. Reads SettingsUser.json itself: State has not loaded yet.
-	 */
+	/** @brief In SKSEPlugin_Load, before the renderer reads its switches. Reads SettingsUser.json itself, since State has not loaded yet. */
 	static void ApplyAtBoot();
 
-	/** @brief Logs ApplyAtBoot's choice again once SKSE's log is up: SKSE::Init starts the log file over, losing what came before. */
+	/** @brief Logs ApplyAtBoot's choice again, since SKSE::Init starts the log file over. */
 	static void LogBoot();
 
-	/** @brief The mode this session runs on. */
+	/** @brief This session's mode. */
 	static Mode BootMode();
 
 	std::string GetName() override { return "Graphics API"; }
@@ -60,7 +49,7 @@ struct GraphicsAPI : Feature
 	bool IsAlwaysEnabled() const override { return true; }
 	std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override;
 
-	/** @brief Shows the notice about a removed mode that ApplyAtBoot found, and saves that it was shown. */
+	/** @brief Shows the notice about a removed mode once. */
 	void DataLoaded() override;
 
 	void DrawSettings() override;
@@ -68,10 +57,10 @@ struct GraphicsAPI : Feature
 	void SaveSettings(json& o_json) override;
 	void RestoreDefaultSettings() override;
 
-	// The menu's choices, applied at the next start.
+	// Applied at the next start.
 	Mode selected = Mode::NativeVulkan;
 	bool multithreaded = true;
 
-	/** @brief The notice about a removed mode in GraphicsAPI.ini was shown. Saved, since the line stays in the file. */
+	/** @brief Saved, since the removed mode's line stays in GraphicsAPI.ini. */
 	bool removedModeNoticeShown = false;
 };

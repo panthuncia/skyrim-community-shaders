@@ -19,99 +19,87 @@ namespace RE
 }
 
 /**
-* @brief Native's Main::RenderPlayerView without SetupSunAndSky's and RenderWaterEffects' engine calls. The game half runs on the game thread, the render half is CS's.
+* @brief CS's side of Main::SetupSunAndSky and Main::RenderWaterEffects, without the engine's draws.
 *
-* - Main::SetupSunAndSky (SE 35562, AE 36561) is CPU work on the scene graph and the camera (the sky nodes follow the camera, the FOV,
-*   the culler setup, DrawWorld's player data). The capture runs it on world snapshots, before the main camera is captured, and a menu's
-*   frozen background runs it before its game half. Main::Draw's call of it is CS's point (DCLF's frame start), which calls no engine function.
-* - Main::RenderWaterEffects (SE 35561, AE 36560) is not called by Main::Draw. The capture runs its game half: the early-out
-*   resets, TESWaterSystem::Update (game logic), the flow-map ring
-*   and, when the update recorded no face, CS's exterior reflection (Water Reflection Cubemap Fix). Inside the update, TESWaterReflections::Update runs
-*   with its face render recorded instead of drawn, TESWaterSystem::RenderDisplacement is ported (its CPU part and the displacement
-*   effect's), the underwater mask's quad is made and recorded instead of drawn, and water counts as visible within the snapshot
-*   camera's far distance of its eye, in any direction (WaterVisible, no engine cull).
-* - What the game half asks to draw (the reflection faces, the displacement steps, the flow copies, the underwater mask) is queued with the snapshot id, like
-*   the UI uploads: the render side applies every queued item up to the snapshot it adopted, once, at CS's point. A
-*   repeated snapshot, and a menu's frozen background, draw none of it again but the underwater mask, which the post chain clears after its use; a replaced one's
-*   work is drawn with the next.
+* - Main::SetupSunAndSky (SE 35562, AE 36561) is CPU work, so the capture runs it before it reads the main camera.
+* - Main::RenderWaterEffects (SE 35561, AE 36560): the capture runs its game half, which records its draws instead of making them (reflection
+*   faces, displacement steps, flow copies, the underwater mask). Water counts as visible within the snapshot camera's far distance
+*   in any direction (WaterVisible).
+* - The render side draws each queued item once, up to the snapshot it adopted, so a skipped snapshot's work comes with the next. Only the
+*   underwater mask is drawn again for a repeated snapshot, since the post chain clears it after its use.
 */
 namespace RenderGraph::Engine::Native::WaterEffects
 {
-	/** @brief One cube face TESWaterReflections::Update asked for: the cube camera as the update placed it. */
+	/** @brief One cube face TESWaterReflections::Update asked for, with the cube camera as it placed it. */
 	struct Face
 	{
 		std::uint32_t face = 0;
 		RE::NiPoint3 translate{};
 		float scale = 1.0f;
 		RE::NiFrustum frustum{};
-		std::array<float, 4> port{};   // NiRect<float>: left, right, top, bottom
-		bool plain = false;            // mode 0: no silhouettes and the sky drawn
+		std::array<float, 4> port{};   // left, right, top, bottom
+		bool plain = false;            // mode 0: no silhouettes, with the sky
 		bool noSky = false;            // mode 0x19: no silhouettes and no sky (bReflectSky off)
-		std::uint32_t lodRoots = 0;    // the LOD roots the update added (ReflectionFaces::LodRoots)
-		std::array<float, 4> clear{};  // the colour the face clears to (ReflectionFaces::FaceClearColour)
+		std::uint32_t lodRoots = 0;    // that the update added (ReflectionFaces::LodRoots)
+		std::array<float, 4> clear{};  // ReflectionFaces::FaceClearColour
 	};
 
-	/** @brief One step of the displacement simulation, with the rows its effect's param holds when the engine would draw it. */
+	/** @brief One step of the displacement simulation, with the rows of its effect's param. */
 	struct DisplacementStep
 	{
 		enum class Kind : std::uint8_t
 		{
 			TexOffset,  // ISWaterDisplacementTexOffset
-			Ripple,     // ISWaterDisplacementWadingRipple: two vertex rows, the ripple's placement
+			Ripple,     // ISWaterDisplacementWadingRipple: two vertex rows for the ripple's placement
 			Heightmap,  // ISWaterWadingHeightmap
 		};
 		Kind kind = Kind::TexOffset;
-		std::uint32_t count = 0;                     // ids set (pixel ids for the quads, vertex rows for a ripple)
+		std::uint32_t count = 0;                     // pixel ids for the quads, vertex rows for a ripple
 		std::array<std::array<float, 4>, 16> ids{};  // the param's float4 per id, in id order
 	};
 
-	/**
-	* @brief TESWaterSystem::RenderDisplacement's draws for one update. Each moves the simulation on from the one before, so none may be
-	* lost or run twice: updates join in order (Append) until the render side draws them.
-	*/
+	/** @brief TESWaterSystem::RenderDisplacement's draws. Each moves the simulation on, so none may be lost or run twice. */
 	struct Displacement
 	{
-		bool clear = false;                    // kWATER_DISPLACEMENT cleared to 0.5 first (the simulation restarted): ClearSimulation's draw
-		const void* rippleGeometry = nullptr;  // the effect's quad (+0x90); the effect holds it for the process's life
+		bool clear = false;                    // the simulation restarted: kWATER_DISPLACEMENT is cleared to 0.5 first
+		const void* rippleGeometry = nullptr;  // the effect's quad (+0x90), held for the process's life
 		std::vector<DisplacementStep> steps;
 
-		/** @brief Adds the draws of the update after these. A restart makes the ones before it pointless. */
+		/** @brief A restart makes the draws before it pointless. */
 		void Append(Displacement&& a_newer);
 	};
 
-	/** @brief One flow-map tile copy (ISCopySubRegionCS) of a loaded flow texture into the flow map. */
+	/** @brief One flow-map tile copy (ISCopySubRegionCS) of a loaded flow texture. */
 	struct FlowCopy
 	{
 		winrt::com_ptr<ID3D11ShaderResourceView> source;
-		std::array<std::uint32_t, 8> region{};  // the copy's CS b0 block: source x, y, width, height, destination x, y, 0, 0
+		std::array<std::uint32_t, 8> region{};  // the CS's b0: source x, y, width, height, destination x, y, 0, 0
 	};
 
 	/**
-	* @brief The displacement simulation as the render side has drawn it. It owns which texture of the pair (kWATER_DISPLACEMENT and its
-	* SWAP) holds the newest state: the game half plans steps for updates no frame has drawn yet, so it cannot know. Render owner.
+	* @brief The displacement simulation as the render side has drawn it. Only that side knows which texture of the pair (kWATER_DISPLACEMENT
+	* and its SWAP) is the newest, since the game half plans steps for updates not drawn yet. Render owner.
 	*/
 	struct Simulation
 	{
-		Displacement waiting;          // not drawn yet
+		Displacement waiting;
 		std::vector<FlowCopy> copies;  // not drawn yet, one for each place in the flow map: the game asks for a copy only once
-		std::int32_t newest = 8;       // the pair's texture with the newest state
+		std::int32_t newest = 8;
 
-		/** @brief Adds an update's flow copies. A newer copy takes the place of one that waits for the same tile. */
+		/** @brief A newer copy replaces one that waits for the same tile. */
 		void AddCopies(std::vector<FlowCopy>&& a_newer);
 	};
 
 	/**
-	* @brief The underwater mask TESWaterSystem::RenderUnderwaterMask (SE 31417, AE 32225) asked for while the camera's near plane crosses
-	* the water: the quad the mask render (SE 100555, AE 107290) builds from the waterline rows, made on the game thread as the engine
-	* makes it. The render side draws ISUnderwaterMask with it into kUNDERWATER_MASK. The game half's next mask replaces the effect's own
-	* reference, so the renderer's is often the last: whoever lets go of the quad, it goes to the engine release lane (HoldQuad).
+	* @brief The mask TESWaterSystem::RenderUnderwaterMask (SE 31417, AE 32225) asks for while the camera's near plane crosses the water: the
+	* quad that SE 100555 / AE 107290 builds. The renderer's reference is often the last, so it goes to the engine release lane (HoldQuad).
 	*/
 	struct UnderwaterMask
 	{
 		std::shared_ptr<RE::NiAVObject> quad;  // holder: WaterEffects.MaskQuads
 	};
 
-	/** @brief What one game update's water game half asks the render side to draw. */
+	/** @brief What one game update asks the render side to draw. */
 	struct Work
 	{
 		std::uint64_t snapshot = 0;
@@ -119,37 +107,30 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		Displacement displacement;
 		std::vector<FlowCopy> copies;
 		std::optional<UnderwaterMask> mask;
-		bool clearCube = false;  // the water reflection cube is cleared first (Water Reflection Cubemap Fix: the scene changed)
+		bool clearCube = false;  // for Water Reflection Cubemap Fix, when the scene changed
 	};
 
-	/** @brief Native only, at load, before EngineZones installs (its stubs then call what this writes). */
+	/** @brief At load, before EngineZones installs (its stubs then call what this writes). */
 	void InstallHooks();
 
-	/** @brief Whether native owns the water update and SetupSunAndSky (InstallHooks ran). Any thread. */
+	/** @brief Whether InstallHooks ran. Any thread. */
 	bool Owns();
 
-	/**
-	* @brief Game thread: Main::SetupSunAndSky. Runs inside the capture, on a world snapshot before the main camera is captured, and
-	* before the game half of a menu's frozen background, whose snapshot is not a world one. Its result,
-	* which Main::Draw keeps, is SunAndSkyResult().
-	*/
+	/** @brief Game thread. Runs inside the capture before the main camera is captured, and before the game half of a menu's frozen background. */
 	void SetupSunAndSky();
 
-	/** @brief What the last SetupSunAndSky returned. Main::Draw's call of it returns this. */
+	/** @brief What Main::Draw's call of it returns. */
 	std::uint64_t SunAndSkyResult();
 
-	/** @brief Game thread, inside the capture, after the core block: RenderWaterEffects' game half for a world snapshot. */
+	/** @brief Game thread, inside the capture, after the core block: RenderWaterEffects' game half. */
 	void Capture(const Snapshot::FrameSnapshot& a_snapshot);
 
-	/**
-	* @brief Render thread, at CS's frame start point in Main::Draw: draws the queued water work up to the adopted snapshot, in order.
-	* Render owner.
-	*/
+	/** @brief Render owner, at CS's frame start point: draws the queued water work up to the adopted snapshot, in order. */
 	void Render();
 
-	/** @brief The render target the wading water reads: the displacement pair's newest state as drawn so far. Render thread and its recorders. */
+	/** @brief The displacement pair's newest texture as drawn so far. Render thread and its recorders. */
 	std::int32_t DisplacementTarget();
 
-	/** @brief One line for the snapshot log: updates, faces, steps and copies since the last line. */
+	/** @brief For the snapshot log: updates, faces, steps and copies since the last line. */
 	std::string TakeStatsLine();
 }

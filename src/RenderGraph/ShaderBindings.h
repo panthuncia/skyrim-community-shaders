@@ -7,20 +7,15 @@
 #include <memory>
 
 /**
- * @brief The C++ side of dual-target shaders (package/Shaders/Common/OrgResources.hlsli). The push block helpers are ORG's
- * (Render/ShaderBindings.h); CS adds the samplers and views it makes through its runtime.
- *
- * Under ORG a shader reads its resources through handles in its push block. A pass mirrors that block in a struct, in the
- * shader's list order, and pushes it at record time:
+ * @brief The C++ side of dual-target shaders (package/Shaders/Common/OrgResources.hlsli). A pass mirrors the shader's push block in a
+ * struct of handles, in the shader's list order, and pushes it at record time:
  *
  *     struct DiffuseIBLBlock { ShaderBindings::Handle envTexture, iblTexture, linearSampler; };
  *     program = ComputeProgram::Load(device, { .source = "IBL/DiffuseIBLCS.hlsl", .constantWords = ShaderBindings::Words<DiffuseIBLBlock>() });
  *     DiffuseIBLBlock block{ a_recording.Index(env), a_recording.Index(ibl), sampler.Index() };
  *     program->Dispatch(a_recording, ShaderBindings::Data(block), 1, 1, 1);
  *
- * AnchorPasses::Builder refuses a pass whose bindings do not add up to constantWords.
- *
- * Per-frame values go in a LATCH entry, so the recording does not depend on them and can be prepared ahead.
+ * Per-frame values go in a LATCH entry, so that the recording does not depend on them.
  */
 namespace ShaderBindings
 {
@@ -34,26 +29,23 @@ namespace ShaderBindings
 	using SamplerPreset = org::shader_bindings::SamplerPreset;
 	using org::shader_bindings::SamplerDescOf;
 
-	/** @brief A sampler in the graph's sampler heap. Render thread, with the runtime active. Fatal when the backend cannot make it. */
+	/** @brief Render thread, with the runtime active. Fatal when the backend cannot make it. */
 	org::OwnedDescriptorBinding CreateSampler(const rhi::SamplerDesc& a_desc);
 
-	/** @brief As CreateSampler, for a description that is not ours (a preset's): empty when the backend cannot make it, with why in a_why. */
+	/** @brief For a description that is not ours, such as a preset's: empty on failure, with a_why. */
 	org::OwnedDescriptorBinding TryCreateSampler(const rhi::SamplerDesc& a_desc, std::string& a_why);
 
-	/** @brief Converts a D3D11 sampler description, the one converter for every port. Fatal for an enum that is not a D3D11 value. */
+	/** @brief Fatal for an enum that is not a D3D11 value. */
 	rhi::SamplerDesc SamplerFromD3D11(const D3D11_SAMPLER_DESC& a_desc);
 
 	inline org::OwnedDescriptorBinding CreateSamplerFromD3D11(const D3D11_SAMPLER_DESC& a_desc) { return CreateSampler(SamplerFromD3D11(a_desc)); }
 
-	/**
-	 * @brief The shared sampler for a_preset, made on first use and kept for the device it was made on. Every port that asks for
-	 * a preset gets the same descriptor. Render thread or a graph callback, with the runtime active. Fatal when the backend cannot make it.
-	 */
+	/** @brief The shared sampler for a_preset, made on first use. Render thread or a graph callback. Fatal when the backend cannot make it. */
 	org::OwnedDescriptorBinding Sampler(SamplerPreset a_preset);
 
 	/**
-	 * @brief An SRV in the graph's heap for a resource the graph does not track. a_owner keeps the resource alive.
-	 * The caller must keep the resource in its shader-read layout whenever a shader may read it. Render thread. Fatal when the backend cannot make it.
+	 * @brief For a resource the graph does not track. The caller keeps it in its shader-read layout while a shader may read it. Render thread.
+	 * Fatal when the backend cannot make it.
 	 */
 	org::OwnedDescriptorBinding CreateShaderResourceView(rhi::Resource a_resource, std::shared_ptr<const void> a_owner, const rhi::SrvDesc& a_desc);
 }

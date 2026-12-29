@@ -17,14 +17,10 @@ namespace org::services
 	class VariableSnapshot;
 }
 
-/**
-* @brief The revision coordinator's side of the frame-wide variables. Revision.cpp and its input
-* producers (Revision::RegisterInputProducer) use it, with the render graph. Render thread, the variable set's one consumer,
-* except where a function says otherwise.
-*/
+/** @brief The revision coordinator's side of the frame-wide variables. Render thread, except where a function says otherwise. */
 namespace RenderGraph::Frame::Vars::Lane
 {
-	/** @brief A CS::Setting's value as its variable holds it: its bytes, or a counter for a setting too big to carry. */
+	/** @brief A CS::Setting's bytes, or a counter for a setting too big to carry. */
 	struct SettingValue
 	{
 		static constexpr std::size_t kCapacity = 32;
@@ -34,49 +30,36 @@ namespace RenderGraph::Frame::Vars::Lane
 		friend bool operator==(const SettingValue&, const SettingValue&) = default;
 	};
 
-	/** @brief The index of the frame-wide variable named a_name, or UINT32_MAX for none. Any thread. */
+	/** @brief UINT32_MAX for none. Any thread. */
 	std::uint32_t IndexOf(std::string_view a_name);
 
-	/**
-	* @brief Whether the variable at a_index holds constants only (VariableTraits::sizes false:
-	* ShaderGeneration). Such a variable may not size a texture or a buffer. Any thread.
-	*/
+	/** @brief Whether the variable holds constants only (Var::sizes false), so it may not size a texture or buffer. Any thread. */
 	bool ConstantsOnly(std::uint32_t a_index);
 
-	/**
-	* @brief The index of a CS::Setting's variable, declared now with a_bytes when it has none yet. Any thread.
-	* a_name is the setting's registry name. With null a_bytes nothing is declared, and UINT32_MAX means none.
-	*/
+	/** @brief Declares the setting's variable with a_bytes when it has none yet; null a_bytes only looks, and UINT32_MAX means none. Any thread. */
 	std::uint32_t SettingIndex(std::uint32_t a_settingId, std::string_view a_name, const void* a_bytes, std::size_t a_size);
 
-	/**
-	* @brief Render thread, at setup. Declares a_name, an unsigned variable derived from the variable at a_dependency. a_fn runs
-	* in Take, on the lane, with the snapshot being built, and only when the dependency changed. Returns its index.
-	*/
+	/** @brief At setup. a_fn runs in Take with the snapshot being built, and only when the dependency changed. Returns the new index. */
 	std::uint32_t DeriveUint(std::string a_name, std::uint32_t a_dependency, std::function<std::uint32_t(const org::services::VariableSnapshot&)> a_fn);
 
-	/** @brief The set itself, for the newest written values (VariableSet::Get). Any thread. */
+	/** @brief For the newest written values (VariableSet::Get). Any thread. */
 	const org::services::VariableSet& Set();
 
-	/** @brief The newest values. The same snapshot, with no allocation, while nothing changed since the last call. */
+	/** @brief The newest values. The same snapshot while nothing changed since the last call. */
 	std::shared_ptr<const org::services::VariableSnapshot> Take();
 
-	/** @brief The snapshot of the revision adopted last, or null before the first adoption. */
+	/** @brief Null before the first adoption. */
 	const std::shared_ptr<const org::services::VariableSnapshot>& Adopted();
 
-	/**
-	* @brief Makes a_snapshot the adopted values. Inside the adoption point. Publishes the settings' adopted values
-	* (CS::Setting::Adopted) and then runs the listeners (OnAdopted) of every value that changed.
-	*/
+	/** @brief Inside the adoption point. Publishes the settings' adopted values, then runs the listeners of every value that changed. */
 	void Adopt(std::shared_ptr<const org::services::VariableSnapshot> a_snapshot);
 
-	/** @brief The value of a row of kTable that a_values carries. */
 	template <class T>
 	T ValueIn(const org::services::VariableSnapshot& a_values, Var<T> a_variable);
 
-	/** @brief The variables a_newer changed since a_older. Without a_older, the variables written at least once. */
+	/** @brief The variables a_newer changed since a_older, or without that, those written at least once. */
 	std::vector<std::uint32_t> ChangedVariables(const org::services::VariableSnapshot& a_newer, const org::services::VariableSnapshot* a_older);
 
-	/** @brief ChangedVariables' names, comma separated. */
+	/** @brief Comma separated. */
 	std::string ChangedNames(const org::services::VariableSnapshot& a_newer, const org::services::VariableSnapshot* a_older);
 }
