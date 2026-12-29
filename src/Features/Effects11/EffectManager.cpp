@@ -437,7 +437,6 @@ void EffectManager::UpdateCommonData()
 	commonData.fieldOfView = frame.worldFOV;
 
 	UpdateCursorData();
-	UpdateLightParameters();
 }
 
 void EffectManager::TimeOfDayInto(const Effects11::Block& frame, bool interior, CommonVariableData& commonData) const
@@ -609,26 +608,24 @@ void EffectManager::UpdateCursorData()
 	commonData.tempInfo2[3] = lastRightClick[1];
 }
 
-void EffectManager::UpdateLightParameters()
+std::array<float, 4> EffectManager::LightParameters()
 {
 	const auto& frame = Effects11::FrameBlock();
 	if (!frame.hasSun || !frame.sunPlaced)
-		return;
+		return {};
 
 	const float visibility = frame.sunVisibility;
 	if (visibility <= 0.0f)
-		return;
+		return {};
 
 	// Sky Sync repositions the sun node, so its offset from the sky root is the synced sun direction
 	const auto sunDirection = frame.sunOffset;
 	const auto viewProj = Snapshot::FrameCamera::Post().GetCameraViewProjUnjittered().Transpose();
 	const auto clip = DirectX::SimpleMath::Vector4::Transform(DirectX::SimpleMath::Vector4(sunDirection.x, sunDirection.y, sunDirection.z, 0.0f), viewProj);
 	if (clip.w <= 0.0f)
-		return;
+		return {};
 
-	commonData.lightParameters[0] = clip.x / clip.w;
-	commonData.lightParameters[1] = clip.y / clip.w;
-	commonData.lightParameters[3] = visibility;
+	return { clip.x / clip.w, clip.y / clip.w, 0.0f, visibility };
 }
 
 bool EffectManager::WillEffectRun(EffectBase& a_effect, uint32_t enableSettingID)
@@ -651,7 +648,8 @@ void EffectManager::UpdateCommonVariablesForEffect(Effect& effect)
 	effect.SetVectorVariable("FieldOfView", &commonData.fieldOfView, sizeof(commonData.fieldOfView));
 	effect.SetVectorVariable("tempInfo1", commonData.tempInfo1, sizeof(commonData.tempInfo1));
 	effect.SetVectorVariable("tempInfo2", commonData.tempInfo2, sizeof(commonData.tempInfo2));
-	effect.SetVectorVariable("LightParameters", commonData.lightParameters, sizeof(commonData.lightParameters));
+	const auto lightParameters = LightParameters();
+	effect.SetVectorVariable("LightParameters", lightParameters.data(), sizeof(lightParameters));
 
 	static constexpr float adaptiveQuality = 0.0f;
 	effect.SetVectorVariable("AdaptiveQuality", &adaptiveQuality, sizeof(adaptiveQuality));
