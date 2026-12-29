@@ -29,6 +29,9 @@ $plugins = @('sl.interposer', 'sl.fsr', 'sl.fsr_g', 'sl.xess')
 
 function Get-PluginDll([string]$name) { Join-Path $Artifacts "$name\${Config}_x64\$name.dll" }
 
+function Stop-Build([string]$Message) { Write-Error "[build-streamline] $Message"; exit 1 }
+function Stop-IfRequired([string]$Message) { if ($Required) { Stop-Build $Message } }
+
 # Initialize Streamline on a cold checkout.
 if (-not (Test-Path (Join-Path $SlSrc 'premake.lua'))) {
     Write-Host "[build-streamline] initializing extern/Streamline submodule..."
@@ -38,10 +41,7 @@ if (-not (Test-Path (Join-Path $SlSrc 'premake.lua'))) {
     $ErrorActionPreference = $prevEAP
 }
 if (-not (Test-Path (Join-Path $SlSrc 'premake.lua'))) {
-    if ($Required) {
-        Write-Error "[build-streamline] extern/Streamline is required but could not be initialized"
-        exit 1
-    }
+    Stop-IfRequired "extern/Streamline is required but could not be initialized"
     Write-Warning "[build-streamline] extern/Streamline still not checked out after submodule init. Skipping optional Streamline build; use -Required for packaging/CI."
     exit 0
 }
@@ -58,10 +58,7 @@ if ((-not (Test-Path $ffxInc)) -or (-not (Test-Path $xessInc))) {
     if (-not (Test-Path $ffxInc))  { $missingHeaders += $ffxInc }
     if (-not (Test-Path $xessInc)) { $missingHeaders += $xessInc }
     if ($missingHeaders.Count -ne 0) {
-        if ($Required) {
-            Write-Error "[build-streamline] required dependency headers are missing: $($missingHeaders -join ', ')"
-            exit 1
-        }
+        Stop-IfRequired "required dependency headers are missing: $($missingHeaders -join ', ')"
         Write-Warning "[build-streamline] dependency headers are missing: $($missingHeaders -join ', ')"
     }
 }
@@ -70,20 +67,14 @@ if ((-not (Test-Path $ffxInc)) -or (-not (Test-Path $xessInc))) {
 $sha = ''
 try { $sha = (& git -C $SlSrc rev-parse HEAD 2>$null) } catch {}
 if ($LASTEXITCODE -ne 0 -or -not $sha) {
-    if ($Required) {
-        Write-Error "[build-streamline] could not resolve the extern/Streamline revision"
-        exit 1
-    }
+    Stop-IfRequired "could not resolve the extern/Streamline revision"
     $sha = 'unknown'
 }
 $short = $sha.Substring(0, [Math]::Min(8, $sha.Length))
 $statusOutput = $null
 try { $statusOutput = (& git -C $SlSrc status --porcelain --untracked-files=no 2>$null) } catch {}
 if ($LASTEXITCODE -ne 0) {
-    if ($Required) {
-        Write-Error "[build-streamline] could not verify the extern/Streamline working tree"
-        exit 1
-    }
+    Stop-IfRequired "could not verify the extern/Streamline working tree"
     $dirty = $true
 } else {
     $dirty = [bool]$statusOutput
@@ -102,26 +93,19 @@ if (-not $dirty -and $haveDlls -and (Test-Path $Stamp) -and ((Get-Content $Stamp
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $msbuild = $null
 if (Test-Path $vswhere) {
-    $msbuild = (& $vswhere -latest -products * -requires Microsoft.Component.MSBuild `
-        -find 'MSBuild\**\Bin\amd64\MSBuild.exe' 2>$null | Select-Object -First 1)
-    if (-not $msbuild) {
-        $msbuild = (& $vswhere -latest -products * -requires Microsoft.Component.MSBuild `
-            -find 'MSBuild\**\Bin\MSBuild.exe' 2>$null | Select-Object -First 1)
+    foreach ($folder in 'Bin\amd64', 'Bin') {
+        if (-not $msbuild) {
+            $msbuild = (& $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find "MSBuild\**\$folder\MSBuild.exe" 2>$null | Select-Object -First 1)
+        }
     }
 }
 if (-not $msbuild -or -not (Test-Path $msbuild)) {
     if ($haveDlls) {
-        if ($Required) {
-            Write-Error "[build-streamline] MSBuild is required to verify the Streamline fork build at $short"
-            exit 1
-        }
+        Stop-IfRequired "MSBuild is required to verify the Streamline fork build at $short"
         Write-Warning "[build-streamline] MSBuild not found; reusing the existing fork plugins (they may be stale vs $short)."
         exit 0
     }
-    if ($Required) {
-        Write-Error "[build-streamline] MSBuild is required and no fork plugins are available; install Visual Studio with the C++ workload"
-        exit 1
-    }
+    Stop-IfRequired "MSBuild is required and no fork plugins are available; install Visual Studio with the C++ workload"
     Write-Warning "[build-streamline] MSBuild not found and no fork plugins present. Skipping optional Streamline build; use -Required for packaging/CI. Install Visual Studio 2022+ with the C++ workload."
     exit 0
 }
@@ -133,7 +117,7 @@ if (-not (Test-Path $Sln)) {
     $prevEAP = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     & cmd /c "cd /d $SlSrc && .\setup.bat vs2022" 2>&1 | Write-Host
     $ErrorActionPreference = $prevEAP
-    if (-not (Test-Path $Sln)) { Write-Error "[build-streamline] setup.bat did not produce $Sln"; exit 1 }
+    if (-not (Test-Path $Sln)) { Stop-Build "setup.bat did not produce $Sln" }
 }
 
 # No stamp while the DLLs are being replaced, so a build that fails part-way is never taken for a finished one.
@@ -144,15 +128,14 @@ Write-Host "[build-streamline] building fork plugins [$($plugins -join ', ')] ($
 # Build projects directly because the generated solution rejects plugin target names.
 foreach ($p in $plugins) {
     $vcxproj = Join-Path $ProjDir "$p.vcxproj"
-    if (-not (Test-Path $vcxproj)) { Write-Error "[build-streamline] missing project $vcxproj"; exit 1 }
+    if (-not (Test-Path $vcxproj)) { Stop-Build "missing project $vcxproj" }
     & $msbuild $vcxproj /m /p:Configuration=$Config /p:Platform=x64 /v:minimal /nologo
-    if ($LASTEXITCODE -ne 0) { Write-Error "[build-streamline] msbuild failed for $p"; exit 1 }
+    if ($LASTEXITCODE -ne 0) { Stop-Build "msbuild failed for $p" }
 }
 
 $missing = $plugins | Where-Object { -not (Test-Path (Get-PluginDll $_)) }
 if ($missing) {
-    Write-Error "[build-streamline] build reported success but missing: $($missing -join ', ')"
-    exit 1
+    Stop-Build "build reported success but missing: $($missing -join ', ')"
 }
 
 # A dirty build matches no commit: its stamp keeps the next clean build from being skipped.
