@@ -295,9 +295,6 @@ public:
 	 */
 	virtual bool ToggleAtBootSetting();
 
-	/** @brief Whether the menu's on/off toggle also takes effect in the running session. The feature then reads IsFeatureDisabled each frame. */
-	virtual bool AppliesBootToggleLive() const { return false; }
-
 	/** @brief Why the menu's on/off toggle is locked this session. Both are null when it is not locked. */
 	struct BootToggleLock
 	{
