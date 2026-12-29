@@ -10,19 +10,14 @@
 #include <string_view>
 
 /**
-* @brief Grass Collision's update as render-graph passes at EarlyPrepass.
-*
-* A copy moves the frame's colliders from the latch into graph buffers, then the update writes the 512x512 collision texture.
-* The texture is History, since each update reads the last frame's. It is published for DCLF's grass draws and cull.
-* EarlyPrepass runs after Main::Update queued the colliders and before every main-view grass draw.
-* A setup failure is fatal. Render thread throughout.
-*/
+ * @brief Grass Collision's update at EarlyPrepass, before every main-view grass draw. A copy moves the frame's colliders into graph buffers,
+ * then the update writes the 512x512 collision texture from the last frame's. A setup failure is fatal. Render thread.
+ */
 class GrassCollisionPasses : public RenderGraph::Port<GrassCollisionPasses>
 {
 public:
 	static constexpr std::string_view kName = "Grass Collision";
 
-	/** @brief The colliders' limits and strides. */
 	struct Limits
 	{
 		std::uint32_t perFrameBytes = 0;
@@ -32,7 +27,7 @@ public:
 		std::uint32_t instanceStride = 0;
 	};
 
-	/** @brief Copied by Stage. Nothing is kept by reference. */
+	/** @brief Copied by Stage. */
 	struct Frame
 	{
 		std::span<const std::byte> perFrame;
@@ -41,13 +36,10 @@ public:
 		bool enabled = true;                   // off clears the texture
 	};
 
-	/** @brief At SetupResources. A failure is fatal. */
+	/** @brief At SetupResources. */
 	void Setup(const Limits& a_limits);
 
-	/**
-	* @brief Call before each EarlyPrepass run. Sizes past the limits are cut. Only a frame that staged opens the update,
-	* so a frame with no camera updates nothing. A disabled frame leaves no displacement anywhere.
-	*/
+	/** @brief Before each EarlyPrepass run. Cuts sizes past the limits. Without it the run updates nothing. A disabled frame clears the texture. */
 	void Stage(const Frame& a_frame);
 
 	~GrassCollisionPasses();

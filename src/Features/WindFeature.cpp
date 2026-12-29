@@ -114,15 +114,13 @@ float2 WindFeature::StepPrecipitationDrift(bool a_rain, const RE::NiPoint3& a_wi
 	constexpr double kPrecipGustSpeed = 1500.0;  // world units per second at a full gust and setting 1
 	auto& drift = drifts[a_rain ? 1 : 0];
 	Wind::Update();
-	// The pause-aware clock, so snow and rain stop in menus, the console and the map like the engine's own. It moves on every
-	// render, also between two game updates.
+	// The pause-aware clock, so snow and rain stop in menus like the engine's own. It moves on every render, also between two game updates.
 	const double now = Wind::GetSeconds();
 	if (now != drift.time) {
 		const double dt = drift.time < 0.0 ? 0.0 : std::clamp(now - drift.time, 0.0, 0.1);
 		drift.time = now;
 		const auto& wind = Wind::Get();
-		// Shift: the engine's own horizontal wind for this emitter, turned by the shift angle and scaled by the
-		// shift speed, minus the engine's wind. With no shift this is zero.
+		// The engine's wind for this emitter, turned by the shift angle and scaled by the shift speed, minus the engine's wind.
 		double vx = 0.0, vy = 0.0;
 		if (ShiftsActive()) {
 			const double wx = a_windVelocity.x, wy = a_windVelocity.y;
@@ -131,8 +129,7 @@ float2 WindFeature::StepPrecipitationDrift(bool a_rain, const RE::NiPoint3& a_wi
 			vx = (wx * c - wy * sn) * scale - wx;
 			vy = (wx * sn + wy * c) * scale - wy;
 		}
-		// Gated by the weather's wind speed, so still snow and windless drizzle stay calm: snow fades in from
-		// 0.3 to 0.6 (the shifts' snow gate), rain from a lower 0.1 to 0.3 (rain is pushed in moderate wind too).
+		// Gated by the weather's wind speed, so still snow and windless drizzle stay calm. Rain is pushed in moderate wind too.
 		const double lo = a_rain ? 0.1 : 0.3, hi = a_rain ? 0.3 : 0.6;
 		const double t = std::clamp((wind.baseSpeed - lo) / (hi - lo), 0.0, 1.0);
 		const double gate = t * t * (3.0 - 2.0 * t);
@@ -144,7 +141,7 @@ float2 WindFeature::StepPrecipitationDrift(bool a_rain, const RE::NiPoint3& a_wi
 		else
 			hasDrift = true;
 		drift.velocity = float2{ static_cast<float>(vx), static_cast<float>(vy) };
-		// Kept unwrapped: two emitters of a type (outgoing and incoming weather) can share it with different cube sizes.
+		// Kept unwrapped, because the outgoing and incoming weather's emitters can have different cube sizes.
 		drift.total[0] += vx * dt;
 		drift.total[1] += vy * dt;
 	}
@@ -158,8 +155,7 @@ void WindFeature::DriftPrecipitation(bool a_rain, const RE::NiPoint3& a_windVelo
 	constexpr float kStreakSeconds = 1.0f / 60.0f;
 	const float2 velocity = StepPrecipitationDrift(a_rain, a_windVelocity);
 	const auto& drift = drifts[a_rain ? 1 : 0];
-	// The shader wraps each axis with a signed fmod over the cube size, so the added offset must keep the sign of the
-	// engine's offset on that axis. Shifting by whole cubes is invisible.
+	// The shader wraps each axis with a signed fmod over the cube size, so the added offset must keep the engine offset's sign.
 	const double cubeSize = std::max(static_cast<double>(a_cubeSize), 1.0);
 	const auto wrapped = [cubeSize](double a_extra, float a_engine) {
 		double e = std::fmod(a_extra, cubeSize);

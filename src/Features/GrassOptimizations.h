@@ -58,6 +58,5 @@ public:
 	virtual void SaveSettings(json& o_json) override;
 	virtual void RestoreDefaultSettings() override;
 
-	/** @brief Publishes the cull settings to GrassShared, where Drawcall Limit Fix's grass reads them. */
 	void PublishSettings();
 };

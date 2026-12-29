@@ -28,13 +28,11 @@ namespace
 {
 	constexpr const char* kClientId = "cs.grass-collision";
 	constexpr const char* kShader = "GrassCollision/CollisionUpdateCS.hlsl";
-	// The copy, then the update.
 	constexpr std::int32_t kOrder = 200;
 	constexpr std::uint32_t kGroupSize = 8;
 	// Cells of 8 units, so the texture covers 4096 units (NextPerFrame).
 	constexpr std::uint32_t kTextureSize = 512;
 
-	// In COLLISION_UPDATE_RESOURCES order.
 	struct CollisionUpdateBlock
 	{
 		ShaderBindings::Handle boundingBoxes, instances, collision, tileMask;
@@ -43,7 +41,6 @@ namespace
 
 	constexpr std::uint32_t AlignRegion(std::uint32_t a_bytes) { return (a_bytes + 255u) & ~255u; }
 
-	// Per slot: per-frame values, bounding boxes, collision spheres.
 	struct Layout
 	{
 		std::uint32_t boxesOffset = 0;
@@ -100,12 +97,9 @@ namespace
 
 		CopyFrame Prepare(const CopyBindings&, const org::PassPrepareContext&) const { return { latch, layout, gate }; }
 
-		// A kept late batch keeps its list while SkipsAtExecution's answer holds.
 		static constexpr bool kRecordKeyedBySkip = true;
-		// A late recording worker may record it: Record reads only its run, bindings and frame data.
 		static constexpr bool kRecordOnWorker = true;
 
-		// A run that staged nothing copies nothing.
 		static bool SkipsAtExecution(const CopyBindings&, const CopyFrame& a_frame, const org::PassRecordContext& a_recording)
 		{
 			return a_frame.gate && !a_frame.gate->IsOpen(a_recording.Run(), 0);
@@ -132,7 +126,6 @@ namespace
 		std::shared_ptr<org::Resource> instances;
 	};
 
-	// Over the whole texture, reading last frame's and writing in place. Dispatches only on runs that staged a frame.
 	struct UpdateBindings
 	{
 		org::DeclaredViewToken boxes, instances, collision, tileMask;
@@ -195,10 +188,8 @@ namespace
 struct GrassCollisionPasses::Impl
 {
 	std::shared_ptr<Resources> resources;
-	// Registered at the next revision start, which waits for the stage builds that hold it.
 	RenderGraph::Frame::DeclaredClient client;
 	Limits limits;
-	// Laid out as a latch slot. The commit writes the regions in use.
 	std::vector<std::byte> staged;
 	std::uint32_t perFrameBytes = 0;
 	std::uint32_t boxesBytes = 0;
@@ -228,7 +219,6 @@ void GrassCollisionPasses::Setup(const Limits& a_limits)
 	resources->program = RenderGraph::Programs::Queue("GrassCollision", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<CollisionUpdateBlock>() });
 	resources->latch = RenderGraph::MakeLatch("GrassCollision::Latch", layout.slotBytes);
 	resources->gate = RenderGraph::RunGate::Create("GrassCollision::Gate");
-	// Written by the copy before the update reads them every frame, so transient.
 	resources->boxes = std::make_unique<GraphResources::StructuredBuffer>(StructuredDesc(a_limits.maxBoxes, a_limits.boxStride), a_limits.maxBoxes,
 		"GrassCollision::BoundingBoxes", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 	resources->instances = std::make_unique<GraphResources::StructuredBuffer>(StructuredDesc(a_limits.maxInstances, a_limits.instanceStride),
@@ -237,7 +227,6 @@ void GrassCollisionPasses::Setup(const Limits& a_limits)
 		const D3D11_TEXTURE2D_DESC desc{ .Width = a_size, .Height = a_size, .MipLevels = 1, .ArraySize = 1, .Format = a_format, .SampleDesc = { .Count = 1 }, .Usage = D3D11_USAGE_DEFAULT, .BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
 		return std::make_unique<GraphResources::Texture2D>(desc, std::string(a_name), GraphResources::Options{ .lifetime = GraphResources::Lifetime::History });
 	};
-	// Read by the next frame's update.
 	resources->collision = makeTexture(kTextureSize, DXGI_FORMAT_R32G32B32A32_FLOAT, GrassShared::kCollisionGraphId);
 	resources->tileMask = makeTexture(kTextureSize / kGroupSize, DXGI_FORMAT_R8_UNORM, GrassShared::kCollisionTileMaskGraphId);
 	if (!resources->latch || !*resources->boxes || !*resources->instances || !*resources->collision || !*resources->tileMask)
@@ -256,7 +245,6 @@ void GrassCollisionPasses::Setup(const Limits& a_limits)
 		.order = kOrder,
 		.kind = FrameAnchors::PassKind::Copy,
 		.make = [resources]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<CopyCollidersPass>(*resources); },
-		// Skips a run that left the update's entry closed.
 		.atExecution = true });
 	client.passes.push_back({ .name = "cs.grass-collision.update",
 		.anchor = FrameAnchors::Anchor::EarlyPrepass,
@@ -270,7 +258,6 @@ void GrassCollisionPasses::Setup(const Limits& a_limits)
 		resources->collision->Register(a_graph);
 		resources->tileMask->Register(a_graph);
 	};
-	// Writes only the regions in use. A frame that staged nothing updates nothing.
 	client.commit = [self](const FrameAnchors::Point&) {
 		const auto& current = self->impl;
 		auto* graphHost = RenderGraphRuntime::Get().Host();
@@ -297,17 +284,15 @@ void GrassCollisionPasses::Setup(const Limits& a_limits)
 			globals::features::grassCollision.NoteUpdated();
 		}
 	};
-	// When another client runs the anchor without a staged frame, the update stays closed.
+	// Another client can run the anchor without a staged frame. The update then stays closed.
 	client.active = [self] { return self->impl && self->impl->stagedFrame; };
 	impl = std::move(state);
-	// The client never changes, so its key is constant.
 	impl->client = RenderGraph::Frame::DeclareClient<bool>(
 		std::string(kClientId), {}, [](const RenderGraph::Frame::Inputs&) -> std::optional<bool> { return true; },
 		[client = std::move(client)](const bool&, FrameAnchors::ClientDesc& a_out) {
 			a_out = client;
 			return true;
 		});
-	// DCLF's grass draws and cull read them by name, ordered after the update.
 	PublishedResources::Publish(*resources->collision);
 	PublishedResources::Publish(*resources->tileMask);
 	logger::info("[ORG] Grass Collision: the collision update runs on the render graph (EarlyPrepass anchor, {}x{}, {} latch bytes a run)",
@@ -319,7 +304,7 @@ void GrassCollisionPasses::Stage(const Frame& a_frame)
 	if (!impl)
 		return;
 	auto& state = *impl;
-	// A cleared texture reads the same wherever the eye is, so it needs no update until the setting is on again.
+	// A cleared texture reads the same wherever the eye is.
 	if (!a_frame.enabled && state.cleared)
 		return;
 	state.clears = !a_frame.enabled;
@@ -331,8 +316,7 @@ void GrassCollisionPasses::Stage(const Frame& a_frame)
 		return bytes;
 	};
 	state.perFrameBytes = copy(a_frame.perFrame, 0, state.limits.perFrameBytes);
-	// Every cell new: without colliders the update leaves no displacement anywhere, and after such a clear no cell has a past to move with
-	// the camera.
+	// With every cell new, no cell has a past to move with the camera, and without colliders the update leaves no displacement.
 	if ((!a_frame.enabled || state.cleared) && state.perFrameBytes == sizeof(GrassCollision::PerFrame)) {
 		GrassCollision::PerFrame values;
 		std::memcpy(&values, state.staged.data(), sizeof(values));

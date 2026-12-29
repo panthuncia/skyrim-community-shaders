@@ -201,7 +201,7 @@ void TreeWind::PostPostLoad()
 void TreeWind::Reset()
 {
 	ZoneScoped;
-	// The adopted snapshot is the frame's only game input. Before the first there is no wind.
+	// Before the first snapshot there is no wind.
 	Wind::SetStormTuning({ settings.GustRainy, settings.GustSnow, settings.GustCloudy, settings.GustWindCalm, settings.GustWindStorm });
 	Wind::Update();
 	const auto& wind = Wind::Get();
@@ -215,8 +215,7 @@ void TreeWind::Reset()
 	statusStorminess = storminess;
 	statusGust = gustStrength;
 
-	// The clock moves with the render's game time (0 while paused), so the sway goes on between two game updates as the camera does.
-	// Capped so a hitch or a load does not jump the trees.
+	// The render's game time, so the sway goes on between two game updates. Capped so a hitch or a load does not jump the trees.
 	const auto& snapshot = Snapshot::Current();
 	const double deltaTime = snapshot ? std::min(Snapshot::PresentationClock::StepGameTime(windClock, *snapshot), 0.25) : 0.0;
 	prevPhase = phase;
@@ -229,7 +228,6 @@ void TreeWind::Reset()
 		prevPhase -= kPhaseWrap;
 	}
 
-	// The map menus draw the LOD too, and it should stand still there.
 	const bool swayActive = settings.Enabled.Adopted() && !(snapshot && snapshot->menus.map);
 
 	WindCB data{};

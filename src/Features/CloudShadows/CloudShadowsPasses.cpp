@@ -37,11 +37,9 @@ namespace
 	constexpr const char* kShader = "CloudShadows/OcclusionCopyCS.hlsl";
 	constexpr int kLastLayer = CloudShadows::kMaxCloudLayers - 1;
 	constexpr std::uint32_t kFaces = 6;
-	// OcclusionCopyCS's numthreads.
 	constexpr std::uint32_t kGroupSize = 8;
 	constexpr const char* kLayersClientId = "cs.cloud-shadows.layers";
 
-	// Push block in list order.
 	struct OcclusionCopyBlock
 	{
 		ShaderBindings::Handle face, occlusion;
@@ -58,7 +56,7 @@ struct CloudShadowsPasses::Impl
 	UINT height = 0;
 	UINT mips = 0;
 
-	// Render thread. Set by ReflectionsPrepass for a copy, cleared by the next commit.
+	// Render thread.
 	bool pending = false;
 
 	std::uint32_t Entry(std::uint32_t a_face, std::uint32_t a_mip) const { return a_face * mips + a_mip; }
@@ -79,18 +77,17 @@ namespace
 		std::shared_ptr<const Impl> impl;
 	};
 
-	/** @brief Copies the last layer into the occlusion cubemap, one gated dispatch per face and mip. */
+	/** @brief One gated dispatch per face and mip. */
 	class OcclusionCopyPass final : public org::TypedRenderGraphPass<OcclusionCopyPass, CopyFrame, CopyBindings>
 	{
 	public:
-		// At the build, on the render thread, so it sees the textures as they are now.
 		explicit OcclusionCopyPass(std::shared_ptr<const Impl> a_impl) :
 			impl(std::move(a_impl)), from(impl->lastLayer), to(RenderGraph::AnchorPasses::TextureOf(*impl->occlusion)) {}
 
 		CopyBindings Declare(org::PassBuilder& a_builder)
 		{
 			a_builder.PreferQueue(org::QueueKind::Graphics);
-			// Single face views. The default UAV of a slice and mip is a one-slice array, so z of 0 writes that face.
+			// The default UAV of a slice and mip is a one-slice array, so z of 0 writes that face.
 			std::vector<org::SrvView> faceViews;
 			std::vector<org::UavView> targetViews;
 			for (std::uint32_t mip = 0; mip < impl->mips; ++mip) {
@@ -105,7 +102,6 @@ namespace
 			return bindings;
 		}
 
-		// The recording depends only on what the pass was made with.
 		void Revision(std::vector<std::uint64_t>& a_out) const
 		{
 			FrameAnchors::RevisionOf(a_out, impl.get());
@@ -131,24 +127,19 @@ namespace
 		FrameAnchors::Texture from, to;
 	};
 
-	/**
-	* @brief The occlusion copy's client, declared at Setup on the reflection cubemap. Its key is the cubemap's edge. Kept here
-	* and not in Impl, since its functions hold the Impl.
-	*/
+	/** @brief Not in Impl, since its functions hold the Impl. Its key is the reflection cubemap's edge. */
 	RenderGraph::Frame::DeclaredClient& CopyClient()
 	{
 		static RenderGraph::Frame::DeclaredClient s_client;
 		return s_client;
 	}
 
-	/** @brief The layer operations' declared client. Its registration never changes, so its key is constant. */
 	RenderGraph::Frame::DeclaredClient& LayersClient()
 	{
 		static RenderGraph::Frame::DeclaredClient s_client;
 		return s_client;
 	}
 
-	/** @brief Copies every face and mip on the run after the frame's first reflections prepass, when it asked for a copy. */
 	void Commit(Impl& a_impl)
 	{
 		if (!std::exchange(a_impl.pending, false))
@@ -165,14 +156,13 @@ namespace
 
 namespace
 {
-	/** @brief The layers, made at Setup. */
 	std::array<RenderGraph::Frame::DeclaredTexture2D, CloudShadows::kMaxCloudLayers>& Layers()
 	{
 		static std::array<RenderGraph::Frame::DeclaredTexture2D, CloudShadows::kMaxCloudLayers> s_layers;
 		return s_layers;
 	}
 
-	/** @brief A published cubemap of fixed shape, born zero. A face keeps its clouds until a later frame draws it, so it is kept across frames. */
+	/** @brief A face keeps its clouds until a later frame draws it, so the cubemap is kept across frames. */
 	RenderGraph::Frame::DeclaredTexture2D MakeCube(std::string a_name, const D3D11_TEXTURE2D_DESC& a_desc)
 	{
 		auto cube = RenderGraph::Frame::DeclareTexture2D(std::move(a_name), RenderGraph::Frame::Dependencies{}, [a_desc](const RenderGraph::Frame::Inputs&) { return a_desc; }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .birth = RenderGraph::Frame::Birth::Zero() });
@@ -197,7 +187,7 @@ FrameAnchors::Texture CloudShadowsPasses::ImportLayer(int a_layer)
 
 void CloudShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_reflections)
 {
-	// Once a session. The cubemaps are published, so they are never torn down.
+	// The cubemaps are published, so they are never torn down.
 	if (!BeginSetup())
 		return;
 	D3D11_TEXTURE2D_DESC desc{ .Width = a_reflections.Width,
@@ -214,7 +204,6 @@ void CloudShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_reflections)
 	next->height = desc.Height;
 	next->mips = desc.MipLevels;
 	next->occlusion = MakeCube(std::string(kOcclusionId), desc);
-	// The sky draws a face's clouds into its layers.
 	desc.BindFlags |= D3D11_BIND_RENDER_TARGET;
 	for (int layer = 0; layer < CloudShadows::kMaxCloudLayers; ++layer)
 		Layers()[layer] = MakeCube(fmt::format("CloudShadows::Layer[{}]", layer), desc);
@@ -223,14 +212,12 @@ void CloudShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_reflections)
 	next->program = RenderGraph::Programs::Queue("CloudShadows", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<OcclusionCopyBlock>() });
 	next->gate = RenderGraph::RunGate::Create("CloudShadows::OcclusionCopyGate", kFaces * next->mips);
 
-	// The layers and the occlusion cubemap are sized once, from the engine's reflection cubemap, which the engine makes once a
-	// session. The client is declared on that cubemap, so a revision that carries another edge is fatal: the layers do not
-	// follow it. The first evaluation is at the next revision.
+	// The engine makes its reflection cubemap once a session, and the layers take its size. A revision with another edge is fatal.
 	const UINT layerEdge = next->width;
 	CopyClient() = RenderGraph::Frame::DeclareClient<std::uint32_t>(
 		kClientId, RenderGraph::Frame::DependsOn(RenderGraph::Frame::Vars::ReflectionCubemap()),
 		[layerEdge](const RenderGraph::Frame::Inputs& a_in) -> std::optional<std::uint32_t> {
-			// Zero before the engine's targets raised it: the layers' edge.
+			// Zero before the engine's targets raised it.
 			const std::uint32_t edge = a_in.Get(RenderGraph::Frame::Vars::ReflectionCubemap()).size;
 			return edge ? edge : layerEdge;
 		},
@@ -245,7 +232,7 @@ void CloudShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_reflections)
 				.make = [next]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<OcclusionCopyPass>(next); } });
 			a_client.registerResources = [next](org::RenderGraph& a_graph) { next->occlusion->Register(a_graph); };
 			a_client.commit = [next](const FrameAnchors::Point&) { Commit(*next); };
-			// The anchor runs at every cubemap render. Only the run after the frame's first reflections prepass copies, and only when it asked.
+			// The anchor runs at every cubemap render, but only the run after the frame's first reflections prepass copies.
 			a_client.active = [next] { return next->pending; };
 			a_client.gates = { next->gate };
 			return true;
@@ -263,14 +250,13 @@ void CloudShadowsPasses::QueueOcclusionCopy()
 	impl->pending = true;
 }
 
-// ---- Layer operations ----
+// Layer operations
 
 namespace
 {
 	constexpr const char* kLayerShader = "CloudShadows/LayerOpsCS.hlsl";
 	constexpr std::uint32_t kLayers = CloudShadows::kMaxCloudLayers;
-	// Each anchor has its own entry sets (gate entries and latch rows), since one stage run may hold several of them: every commit of
-	// the run writes before the GPU reads any, so a shared row would hold only the last anchor's list.
+	// One stage run may hold several anchors, and all their commits write before the GPU reads any, so each has its own gate and latch entries.
 	constexpr std::array<FrameAnchors::Anchor, 3> kLayerAnchors{ FrameAnchors::Anchor::ReflectionsPrepass, FrameAnchors::Anchor::SkyReflections,
 		FrameAnchors::Anchor::EarlyPrepass };
 	constexpr std::uint32_t kLayerEntries = 2;  // per anchor and tap: the gather, then the scatter
@@ -283,14 +269,11 @@ namespace
 				return i;
 		return 0;
 	}
-	/** @brief The first entry set of a_anchor, which has one per reflection face: the pre-depth stage holds the faces' sky. */
+	/** @brief Each anchor has one set per reflection face. */
 	std::uint32_t FirstSet(FrameAnchors::Anchor a_anchor) { return LayerSlot(a_anchor) * kFaces; }
-	// The most faces the runs of one anchor may read in a frame. Only copies read, and CloudShadows::PropagateToCompletion makes
-	// them: each layer is new at most once a frame and is copied to the five other faces, and each propagation copies once to the
-	// top layer, once per face. So no frame reads more. More is fatal. A frame after a load or a weather change reaches dozens
-	// (the faces' layer masks are from the old cell's weather).
+	// The most faces the runs of one anchor may read in a frame. Each layer is new at most once a frame and is copied to the five other faces, and
+	// each propagation copies once to the top layer. More is fatal. A frame after a load or a weather change reaches dozens.
 	constexpr std::uint32_t kScratchSlots = kLayers * (kFaces - 1) + kFaces;
-	// A tap's rows: the gather entries, then the scatter entries.
 	constexpr std::uint32_t kGatherWords = kScratchSlots;
 	constexpr std::uint32_t kScatterWords = kLayers * kFaces;
 	constexpr std::uint32_t kScatterRow = kGatherWords * sizeof(std::uint32_t);
@@ -299,14 +282,13 @@ namespace
 	constexpr std::uint32_t kNoWord = 0xFFFFFFFFu;
 	constexpr std::uint32_t kZeroWord = 0xFFFEu;
 	constexpr std::uint32_t Entry(std::uint32_t a_layer, std::uint32_t a_face, std::uint32_t a_value) { return a_layer << 24 | a_face << 16 | a_value; }
-	// After the queued ops each layer face is untouched, zero, or a copy of some layer's face as it was before the run.
+	// What a layer face holds after the queued ops: untouched, zero, or some layer's face as it was before the run.
 	constexpr std::uint8_t kUntouched = 0xFF;
 	constexpr std::uint8_t kZero = 0xFE;
-	// LayerOpsCS packs layer handles in 24 bits each.
 	constexpr std::uint32_t kHandleBits = 24;
 	constexpr std::uint32_t kPackedWords = kLayers * kHandleBits / 32;
 
-	/** @brief Written by hand in LayerOpsCS: 32 layer UAV handles packed in 24 words, the scratch, and the tap's row. */
+	/** @brief LayerOpsCS reads it by hand, with the 32 layer UAV handles packed in 24 words. */
 	struct LayerOpsBlock
 	{
 		std::array<std::uint32_t, kPackedWords> layers{};
@@ -351,7 +333,7 @@ struct CloudShadowsPasses::LayerOps
 	std::array<FrameAnchors::Texture, kLayers> layers;
 	UINT width = 0;
 	UINT height = 0;
-	// Taps of one run need distinct slots, since every gather runs before every scatter.
+	// Every gather runs before every scatter, so the taps of one run need distinct slots.
 	std::uint32_t slotsUsed = 0;
 	std::uint64_t slotsFrame = 0;
 
@@ -360,7 +342,6 @@ struct CloudShadowsPasses::LayerOps
 		return slotsFrame == RenderGraph::Frame::Driver::Current().frame ? slotsUsed : 0;
 	}
 
-	// Render thread. The queue since the last run took it.
 	std::vector<LayerOp> ops;
 	LayerOpPoint point = LayerOpPoint::ReflectionsPrepass;  // of what is queued
 	std::array<std::array<std::uint8_t, kFaces>, kLayers> value{};
@@ -398,9 +379,9 @@ namespace
 	};
 
 	/**
-	* @brief The gather copies read faces into scratch slots, the scatter writes changed faces from their slot or as zero.
-	* Every layer is bound by its whole-array UAV, so one dispatch per tap reaches any face.
-	*/
+	 * @brief The gather copies read faces into scratch slots, and the scatter writes changed faces from their slot or as zero. Every layer is
+	 * bound by its whole-array UAV, so one dispatch per tap reaches any face.
+	 */
 	class LayerOpsPass final : public org::TypedRenderGraphPass<LayerOpsPass, LayerFrame, LayerBindings>
 	{
 	public:
@@ -443,7 +424,6 @@ namespace
 			LayerOpsBlock block{};
 			PackLayers(handles, block.layers);
 			block.scratch = a_recording.Index(a_bindings.scratch);
-			// One entry set per tap, in tap order.
 			for (std::uint32_t set = a_frame.firstSet; set < a_frame.firstSet + a_frame.sets; ++set) {
 				const std::uint32_t rows = set * kLatchBytes + (a_frame.scatter ? kScatterRow : 0);
 				block.row = ShaderBindings::LatchOf(*ops.latch, a_recording.Run(), rows);
@@ -459,7 +439,7 @@ namespace
 		std::shared_ptr<org::Resource> scratch;
 	};
 
-	/** @brief Turns the queue into the run's rows and opens the matching gate entries. The queue is empty afterwards. */
+	/** @brief Empties the queue into the run's rows and opens the matching gate entries. */
 	void CommitLayerOps(LayerOps& a_ops, FrameAnchors::Anchor a_anchor)
 	{
 		if (a_ops.ops.empty())
@@ -471,7 +451,7 @@ namespace
 		std::uint32_t gatherCount = 0, scatterCount = 0;
 		std::array<std::uint32_t, kLayers * kFaces> slotOf;
 		slotOf.fill(kNoWord);
-		// A SkyReflections tap uses its face's entry set and the slots after those earlier face taps took.
+		// Follows the slots the earlier face taps took.
 		const bool faces = a_anchor == FrameAnchors::Anchor::SkyReflections;
 		const std::uint32_t tap = faces ? (std::min)(FrameAnchors::TapInstance(), kFaces - 1) : 0;
 		const std::uint32_t set = FirstSet(a_anchor) + tap;
@@ -486,7 +466,6 @@ namespace
 					scatterRow[scatterCount++] = Entry(l, f, kZeroWord);
 					continue;
 				}
-				// The queue counted every face read, so the slots suffice.
 				auto& slot = slotOf[value * kFaces + f];
 				if (slot == kNoWord) {
 					slot = slots++;
@@ -531,8 +510,7 @@ void CloudShadowsPasses::SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer)
 	const std::uint32_t entrySets = static_cast<std::uint32_t>(kLayerAnchors.size()) * kFaces;
 	next->gate = RenderGraph::RunGate::Create("CloudShadows::LayerOpsGate", entrySets * kLayerEntries);
 	next->latch = RenderGraph::MakeLatch(std::string(kLayersClientId) + ".latch", entrySets * kLatchBytes);
-	// Every run writes the slots it reads, and the scatter reads a slot only when the same run's gather wrote it, so nothing is kept
-	// between frames and a run without a gather may leave the memory to others.
+	// The scatter reads a slot only when the same run's gather wrote it, so nothing is kept between frames.
 	const D3D11_TEXTURE2D_DESC scratchDesc{ .Width = a_layer.Width,
 		.Height = a_layer.Height,
 		.MipLevels = 1,
@@ -544,7 +522,6 @@ void CloudShadowsPasses::SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer)
 	next->scratch = std::make_unique<GraphResources::Texture2D>(scratchDesc, "CloudShadows::LayerScratch",
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 
-	// First at each anchor that follows a layer op.
 	FrameAnchors::ClientDesc client{};
 	client.id = kLayersClientId;
 	for (const auto [anchor, label] : { std::pair{ FrameAnchors::Anchor::ReflectionsPrepass, "reflections-prepass" },
@@ -566,7 +543,6 @@ void CloudShadowsPasses::SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer)
 	// The pre-depth stage taps once per reflection face.
 	client.repeats = true;
 	layerOps = next;
-	// Registered at the next revision start, which waits for the stage builds that hold it.
 	LayersClient() = RenderGraph::Frame::DeclareClient<bool>(
 		kLayersClientId, {}, [](const RenderGraph::Frame::Inputs&) -> std::optional<bool> { return true; },
 		[client = std::move(client)](const bool&, FrameAnchors::ClientDesc& a_out) {
@@ -583,8 +559,7 @@ void CloudShadowsPasses::QueueLayerOp(LayerOpPoint a_point, LayerOp a_op)
 		Fatal("a layer operation came before setup");
 	if (a_op.dst >= kLayers || a_op.face >= kFaces || (a_op.src != kClearOp && a_op.src >= kLayers))
 		Fatal(fmt::format("layer operation {} from {} on face {} is out of range", a_op.dst, a_op.src, a_op.face));
-	// An op is queued only while its anchor's run is scheduled, and that run takes the whole queue. Ops left for another
-	// anchor mean a scheduled run never came.
+	// Ops left for another anchor mean that a scheduled run never came.
 	if (!ops->ops.empty() && ops->point != a_point)
 		Fatal(fmt::format("{} layer operations for anchor point {} were not taken by its run before an op for point {}", ops->ops.size(),
 			static_cast<int>(ops->point), static_cast<int>(a_point)));
@@ -597,7 +572,6 @@ void CloudShadowsPasses::QueueLayerOp(LayerOpPoint a_point, LayerOp a_op)
 	if (a_op.src == kClearOp) {
 		target = kZero;
 	} else {
-		// Zero, a face as it was before the run, or itself.
 		std::uint8_t value = ops->value[a_op.src][a_op.face];
 		if (value == kUntouched)
 			value = a_op.src;
@@ -605,7 +579,7 @@ void CloudShadowsPasses::QueueLayerOp(LayerOpPoint a_point, LayerOp a_op)
 			target = kUntouched;  // the face's own contents again, or a copy onto itself
 		} else {
 			if (value != kZero && !(ops->sources[a_op.face] & (1u << value))) {
-				// Slots taken by earlier face taps this frame are not free, since their gathers run with this one.
+				// The earlier face taps' gathers run with this one, so their slots are not free.
 				if (ops->sourceCount + (a_point == LayerOpPoint::SkyReflections ? ops->SlotsTaken() : 0) >= kScratchSlots) {
 					std::string queued;
 					for (const auto& op : ops->ops)

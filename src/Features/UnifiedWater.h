@@ -28,7 +28,6 @@ struct UnifiedWater : OverlayFeature
 
 	virtual inline bool HasShaderDefine(RE::BSShader::Type) override { return true; }
 
-	/** @brief The flowmap values a water draw's constants are rewritten from. */
 	struct FlowRewrite
 	{
 		bool active = false;  // the constants are rewritten: an exterior worldspace is active and the flowmap exists
@@ -38,7 +37,7 @@ struct UnifiedWater : OverlayFeature
 		int32_t offsetY = 0;
 	};
 
-	/** @brief The rewrite for this frame's water draws, which DCLF's water port applies. */
+	/** @brief Applied by DCLF's water port. */
 	FlowRewrite GetFlowRewrite() const;
 
 	/** @brief Hook that overrides water shader material parameters during water initialization. */
@@ -128,7 +127,7 @@ struct UnifiedWater : OverlayFeature
 	/** @brief Handles post-data-load initialization including flowmap and cache setup. */
 	virtual void DataLoaded() override;
 	virtual void FormsUnloading() override;
-	/** @brief Loads the water caches again, or builds them if the plugins changed. Waits for them, as DataLoaded does. */
+	/** @brief Loads the water caches again, or builds them if the plugins changed, and waits for them. */
 	virtual void FormsReloaded() override;
 
 	virtual bool IsCore() const override { return true; }
@@ -136,7 +135,6 @@ struct UnifiedWater : OverlayFeature
 	/** @brief Installs engine hooks for water mesh replacement and worldspace handling, and registers the capture. */
 	virtual void PostPostLoad() override;
 
-	/** @brief What the frame's water draws read of the world. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::UnifiedWater;
@@ -145,7 +143,7 @@ struct UnifiedWater : OverlayFeature
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Fills the block and updates the water LOD's cull flag (game-side). Registered in PostPostLoad. Game thread. */
+	/** @brief Also updates the water LOD's cull flag. Registered in PostPostLoad. Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 private:
@@ -177,10 +175,7 @@ private:
 	/** @brief Returns whether DataLoaded published validated water resources for hooks and shaders. */
 	bool IsWaterDataReady() const;
 	bool IsExteriorWorldspaceActive() const;
-	/**
-	 * @brief The adopted snapshot's IsExteriorWorldspaceActive, for the render half's water hooks. The game thread, while the native
-	 * render thread runs, reads the game's own state instead: the adopted snapshot is the render thread's.
-	 */
+	/** @brief IsExteriorWorldspaceActive as the adopted snapshot has it, for the render side. */
 	static bool FrameExteriorActive();
 	void UpdateWaterLODCull() const;
 	static bool LoadOrderChanged(uint64_t& hash);
