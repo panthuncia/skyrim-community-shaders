@@ -792,11 +792,7 @@ void GrassCollision::EarlyPrepass()
 	const PerFrame perFrameData = NextPerFrame(eye, block);
 	LogColliders(block);
 
-	const size_t collisions = std::min(block.collisions.size(), (size_t)MAX_COLLISIONS);
-	graph.Stage({ .perFrame = std::as_bytes(std::span(&perFrameData, 1)),
-		.boxes = std::as_bytes(std::span(block.boxes.data(), perFrameData.BoundingBoxCount)),
-		.instances = std::as_bytes(std::span(block.collisions.data(), perFrameData.BoundingBoxCount ? collisions : 0)),
-		.enabled = settings.EnableGrassCollision.Adopted() });
+	graph.Stage(perFrameData, block.boxes, block.collisions, settings.EnableGrassCollision.Adopted());
 
 	// DCLF's grass reads these at the depth commit, later on this thread. They place the texture's cells, so with an older frame's values the
 	// grass would bend ahead of a moving player.
@@ -805,11 +801,7 @@ void GrassCollision::EarlyPrepass()
 
 void GrassCollision::SetupResources()
 {
-	GrassCollisionPasses::Get().Setup({ .perFrameBytes = sizeof(PerFrame),
-		.maxBoxes = MAX_BOUNDING_BOXES,
-		.boxStride = sizeof(BoundingBoxPacked),
-		.maxInstances = MAX_COLLISIONS,
-		.instanceStride = sizeof(float4) });
+	GrassCollisionPasses::Get().Setup(MAX_BOUNDING_BOXES, MAX_COLLISIONS);
 }
 
 bool GrassCollision::HasShaderDefine(RE::BSShader::Type shaderType)
