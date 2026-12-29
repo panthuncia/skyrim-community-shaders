@@ -375,10 +375,8 @@ namespace FrameAnchors
 				RenderGraph::ImageRegistry::Retire(current.get());
 			auto& runtime = RenderGraphRuntime::Get();
 			auto next = RenderGraph::ImportGraphTexture(org::host::Device(*runtime.Host()), a_import->info, merged, a_import->id.c_str());
-			std::shared_ptr<const void> owner;
-			if (!a_import->slot)
-				owner = a_import;
-			else
+			std::shared_ptr<const void> owner = a_import;
+			if (a_import->slot)
 				owner = HeldTexture(a_import->texture.get(), true);
 			if (!next || JoinSlot(slot, next, a_import->info, a_import->info, std::move(owner), a_import->id, "", a_caller) != Joined::Version) {
 				if (next)
@@ -442,14 +440,17 @@ namespace FrameAnchors
 			}
 			const auto found = state.imports.find(a_id);
 			const std::shared_ptr<EngineImport> previous = found != state.imports.end() ? found->second : nullptr;
-			if (previous && previous->texture.get() == a_texture) {
-				// This caller may ask for views the first one did not.
-				D3D11_TEXTURE2D_DESC textureDesc{};
-				a_texture->GetDesc(&textureDesc);
+			D3D11_TEXTURE2D_DESC textureDesc{};
+			a_texture->GetDesc(&textureDesc);
+			const auto describe = [&](const NativeImageInfo& a_image) {
 				auto desc = a_describe(textureDesc);
 				desc.isCubemap = (textureDesc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE) != 0;
-				DescribeSubresources(desc, previous->info);
-				EnsureViews(previous, desc, a_id, a_caller);
+				DescribeSubresources(desc, a_image);
+				return desc;
+			};
+			if (previous && previous->texture.get() == a_texture) {
+				// This caller may ask for views the first one did not.
+				EnsureViews(previous, describe(previous->info), a_id, a_caller);
 				return Texture(a_id, previous->slot);
 			}
 
@@ -458,11 +459,7 @@ namespace FrameAnchors
 				logger::warn("[ORG] frame anchors: {} cannot be described", a_id);
 				return {};
 			}
-			D3D11_TEXTURE2D_DESC textureDesc{};
-			a_texture->GetDesc(&textureDesc);
-			auto desc = a_describe(textureDesc);
-			desc.isCubemap = (textureDesc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE) != 0;
-			DescribeSubresources(desc, info.image);
+			auto desc = describe(info.image);
 			const auto image = reinterpret_cast<std::uint64_t>(info.image.image);
 
 			if (auto made = MadeTexture(a_texture, image, desc, a_id))

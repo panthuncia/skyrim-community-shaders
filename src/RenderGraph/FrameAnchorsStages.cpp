@@ -484,6 +484,15 @@ namespace FrameAnchors
 
 		RunResult TapDeclared(State& a_state, const Point& a_point, std::uint32_t a_declared, std::uint32_t a_step, const std::vector<RunClient>& a_clients);
 
+		/** @brief The step a stage takes at its commit point, or kMaxSteps. */
+		std::uint32_t PointStep(std::uint32_t a_declared)
+		{
+			for (std::uint32_t k = 0; k < declaredInfo[a_declared].stepCount; ++k)
+				if (declaredInfo[a_declared].steps[k].point)
+					return k;
+			return kMaxSteps;
+		}
+
 		/** @brief Ends the stages before a_declared that are still open, as it opens. Their tickets go first, so its work follows theirs on
 		*  the GPU. Under the mutex. */
 		void EndEarlierStages(State& a_state, std::uint32_t a_declared)
@@ -494,11 +503,8 @@ namespace FrameAnchors
 					continue;
 				if (a_state.stagedFrame[before] != frame.frame && !PointEnded(before))
 					continue;
-				for (std::uint32_t k = 0; k < declaredInfo[before].stepCount; ++k)
-					if (declaredInfo[before].steps[k].point) {
-						(void)TapDeclared(a_state, Point{}, before, k, {});
-						break;
-					}
+				if (const auto step = PointStep(before); step < kMaxSteps)
+					(void)TapDeclared(a_state, Point{}, before, step, {});
 			}
 		}
 
@@ -649,13 +655,11 @@ namespace FrameAnchors
 		{
 			SegmentFields fields;
 			fields.declared = a_declaredByKind;
-			if (!a_declaredByKind || !a_state.host)
+			// Nothing is known before the first build.
+			if (!a_declaredByKind || !a_state.host || !a_built)
 				return fields;
-			const auto& built = a_built;
-			if (!built)
-				return fields;  // not built yet
 			fields.graph = a_graph;
-			const auto& clients = SegmentClients(*built, a_declared);
+			const auto& clients = SegmentClients(*a_built, a_declared);
 			// A stage with no client has nothing to record.
 			if (clients.empty()) {
 				fields.graph = 0;
@@ -685,10 +689,10 @@ namespace FrameAnchors
 			if (a_keyed)
 				CutToKey(fields, a_key, clients);
 			// A kept recording binds the revisions its passes depend on beyond their bindings.
-			if (const auto& passes = a_passes) {
+			if (a_passes) {
 				Util::Fnv1a hash;
 				std::uint32_t untold = 0;
-				for (const auto& weak : *passes) {
+				for (const auto& weak : *a_passes) {
 					const auto pass = weak.lock();
 					std::uint64_t revision = 0;
 					if (!pass || !pass->RevisionHash(revision)) {
@@ -1057,14 +1061,13 @@ namespace FrameAnchors
 		const auto d = static_cast<std::uint32_t>(a_segment);
 		if (d >= kDeclared || !state.declaredEpochs[d])
 			return { RunStatus::Idle };
-		for (std::uint32_t k = 0; k < declaredInfo[d].stepCount; ++k)
-			if (declaredInfo[d].steps[k].point) {
-				// An absent segment ends here too, so the later windows open.
-				const auto& fields = Driver::Current().Segment(a_segment);
-				const bool absent = fields.declared && !fields.graph && state.endedFrame[d] != RenderGraph::FrameClock::BeginFrame();
-				return absent || WindowOpen(state, d) ? TapDeclared(state, Point{}, d, k, {}) : RunResult{ RunStatus::Idle };
-			}
-		return { RunStatus::Idle };
+		const auto step = PointStep(d);
+		// An absent segment ends here too, so the later windows open.
+		const auto& fields = Driver::Current().Segment(a_segment);
+		const bool absent = fields.declared && !fields.graph && state.endedFrame[d] != RenderGraph::FrameClock::BeginFrame();
+		if (step == kMaxSteps || !(absent || WindowOpen(state, d)))
+			return { RunStatus::Idle };
+		return TapDeclared(state, Point{}, d, step, {});
 	}
 
 	bool DescribingKey()
@@ -1188,19 +1191,13 @@ namespace FrameAnchors
 					if (stepInfo.anchor != a_point.anchor || !StepTakesTaps(state, declared, k))
 						continue;
 					std::vector<RunClient> stepMembers;
-					for (auto it = others.begin(); it != others.end();) {
-						const bool member = built && (it->steps[declared] >> k & 1u) &&
-						                    [&] {
-												const auto* held = built->ClientOf(*it->desc);
-												return held && SameClient(*held, it->desc);
-											}();
-						if (member) {
-							stepMembers.push_back(*it);
-							it = others.erase(it);
-						} else {
-							++it;
-						}
-					}
+					std::erase_if(others, [&](const RunClient& a_client) {
+						const auto* held = built && (a_client.steps[declared] >> k & 1u) ? built->ClientOf(*a_client.desc) : nullptr;
+						const bool member = held && SameClient(*held, a_client.desc);
+						if (member)
+							stepMembers.push_back(a_client);
+						return member;
+					});
 					const bool again = state.stagedFrame[declared] == RenderGraph::FrameClock::BeginFrame() && state.stepTaps[declared][k] > 0 &&
 					                   std::ranges::any_of(stepMembers, [](const RunClient& a_client) {
 										   return !a_client.desc->repeats && a_client.desc->maxInstances <= 1;
