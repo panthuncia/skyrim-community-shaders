@@ -4,6 +4,7 @@
 #include "Compat/LocalMapUpgrade.h"
 #include "CrashDump.h"
 #include "Deferred.h"
+#include "Diagnostics/Memory/HeapProfile.h"
 #include "Diagnostics/Sections/IntelPanel.h"
 #include "Diagnostics/Sections/RadeonPanel.h"
 #include "Diagnostics/Sections/Recovery.h"
@@ -118,6 +119,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	InitializeLog();
 	// SKSE loads plugins on the game's main thread.
 	FrameAnchors::LatchMainThread();
+	Diagnostics::Memory::Profile::Install();
 	CrashDump::Start();
 	logger::info("Loaded {} {} (build {})", Plugin::NAME, Plugin::VERSION.string(), Plugin::BUILD_DESCRIBE);
 	UsePixelSizes();
@@ -228,6 +230,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 		}
 	case SKSE::MessagingInterface::kPostPostLoad:
 		{
+			Diagnostics::Memory::Profile::InstallGame();
 			if (errors.empty()) {
 				// Tripwire handles: self-test and report only (CS_ORG_TRIPWIRE_SELFTEST, CS_ORG_TRIPWIRE_LOG); no engine hooks.
 				RenderGraph::Engine::Tripwire::Start();
