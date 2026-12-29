@@ -12,6 +12,7 @@
 namespace FrameAnchors
 {
 	class Texture;
+	enum class Anchor : std::uint32_t;
 }
 
 namespace RenderGraph::Frame
@@ -45,13 +46,6 @@ public:
 	/** @brief The next ReflectionsPrepass run copies the last layer into the occlusion cubemap. Fatal before setup. */
 	void QueueOcclusionCopy();
 
-	enum class LayerOpPoint : std::uint8_t
-	{
-		ReflectionsPrepass,
-		SkyReflections,
-		EarlyPrepass,
-	};
-
 	/** @brief Clears the face of dst when src == kClearOp, else copies the same face from src. */
 	struct LayerOp
 	{
@@ -62,7 +56,7 @@ public:
 	static constexpr std::uint8_t kClearOp = 0xFF;
 
 	/** @brief Render thread. Fatal without setup or a scheduled run of the anchor, with another anchor's ops queued, or with a full scratch array. */
-	void QueueLayerOp(LayerOpPoint a_point, LayerOp a_op);
+	void QueueLayerOp(FrameAnchors::Anchor a_anchor, LayerOp a_op);
 
 	/** @brief a_shot lives as long as the game. */
 	void TakeWithLayerOps(RenderGraph::Frame::OneShot& a_shot);

@@ -90,19 +90,16 @@ public:
 	bool OcclusionCurrent() { return captureWindow.IsCopyCurrent(CaptureFrame()); }
 	bool occlusionChanged = true;
 
-public:
-	using LayerOpPoint = CloudShadowsPasses::LayerOpPoint;
-
 private:
 	Util::FrameChecker frameChecker;
 	Util::FrameChecker frame_checker[6];
 	uint32_t captureFrame = 0;
 	uint64_t captureFrameRender = UINT64_MAX;
 
-	/** @brief Clears a face of a layer in the next run of a_point's anchor. */
-	void ClearLayerFace(int a_layer, int a_face, LayerOpPoint a_point);
-	/** @brief Copies a face of layer a_from into layer a_to in the next run of a_point's anchor. */
-	void CopyLayerFace(int a_to, int a_from, int a_face, LayerOpPoint a_point);
+	/** @brief Clears a face of a layer in the next run of a_anchor. */
+	void ClearLayerFace(int a_layer, int a_face, FrameAnchors::Anchor a_anchor);
+	/** @brief Copies a face of layer a_from into layer a_to in the next run of a_anchor. */
+	void CopyLayerFace(int a_to, int a_from, int a_face, FrameAnchors::Anchor a_anchor);
 
 public:
 	virtual void SetupResources() override;

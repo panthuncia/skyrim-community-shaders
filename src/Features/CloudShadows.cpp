@@ -8,6 +8,7 @@
 #include "Effects11/SettingManager.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Globals.h"
+#include "RenderGraph/FrameAnchors.h"
 #include "Utils/D3D.h"
 
 #define I18N_KEY_PREFIX "feature.cloud_shadows."
@@ -68,16 +69,16 @@ CloudShadows::GpuSettings CloudShadows::GetCommonBufferData()
 	return data;
 }
 
-void CloudShadows::ClearLayerFace(int a_layer, int a_face, LayerOpPoint a_point)
+void CloudShadows::ClearLayerFace(int a_layer, int a_face, FrameAnchors::Anchor a_anchor)
 {
 	const CloudShadowsPasses::LayerOp op{ static_cast<std::uint8_t>(a_layer), CloudShadowsPasses::kClearOp, static_cast<std::uint8_t>(a_face) };
-	CloudShadowsPasses::Get().QueueLayerOp(a_point, op);
+	CloudShadowsPasses::Get().QueueLayerOp(a_anchor, op);
 }
 
-void CloudShadows::CopyLayerFace(int a_to, int a_from, int a_face, LayerOpPoint a_point)
+void CloudShadows::CopyLayerFace(int a_to, int a_from, int a_face, FrameAnchors::Anchor a_anchor)
 {
 	const CloudShadowsPasses::LayerOp op{ static_cast<std::uint8_t>(a_to), static_cast<std::uint8_t>(a_from), static_cast<std::uint8_t>(a_face) };
-	CloudShadowsPasses::Get().QueueLayerOp(a_point, op);
+	CloudShadowsPasses::Get().QueueLayerOp(a_anchor, op);
 }
 
 void CloudShadows::CheckResourcesSide(int side)
@@ -87,7 +88,7 @@ void CloudShadows::CheckResourcesSide(int side)
 
 	drawnSides |= 1u << side;
 
-	ClearLayerFace(0, side, LayerOpPoint::SkyReflections);
+	ClearLayerFace(0, side, FrameAnchors::Anchor::SkyReflections);
 	renderedLayersMask[side] = 0;
 	occlusionChanged = true;
 }
@@ -112,7 +113,7 @@ void CloudShadows::PropagateToCompletion(int side)
 				uint32_t belowMask = renderedLayersMask[otherSide] & ((1u << newLayer) - 1);
 				unsigned long nearestBit;
 				int srcLayer = _BitScanReverse(&nearestBit, belowMask) ? static_cast<int>(nearestBit) : 0;
-				CopyLayerFace(newLayer, srcLayer, otherSide, LayerOpPoint::EarlyPrepass);
+				CopyLayerFace(newLayer, srcLayer, otherSide, FrameAnchors::Anchor::EarlyPrepass);
 				renderedLayersMask[otherSide] |= (1u << newLayer);
 			}
 			remaining &= ~(1u << bit);
@@ -121,7 +122,7 @@ void CloudShadows::PropagateToCompletion(int side)
 	}
 
 	if (fromLayer < kMaxCloudLayers - 1)
-		CopyLayerFace(kMaxCloudLayers - 1, fromLayer, side, LayerOpPoint::EarlyPrepass);
+		CopyLayerFace(kMaxCloudLayers - 1, fromLayer, side, FrameAnchors::Anchor::EarlyPrepass);
 	occlusionChanged = true;
 }
 
@@ -131,7 +132,7 @@ void CloudShadows::NoteGraphCloudLayer(int side, int layer)
 		return;
 	// The graph draws the face's earlier layers into it again. The clears run in this face's SkyReflections run, before its draws.
 	CheckResourcesSide(side);
-	ClearLayerFace(layer, side, LayerOpPoint::SkyReflections);
+	ClearLayerFace(layer, side, FrameAnchors::Anchor::SkyReflections);
 	renderedLayersMask[side] |= (1u << layer);
 	captureWindow.Record(CaptureFrame());
 	occlusionChanged = true;
@@ -190,7 +191,7 @@ void CloudShadows::ReflectionsPrepass()
 				cloudlessClear.Request();
 			if (cloudlessClear.Due()) {
 				for (int face = 0; face < 6; ++face)
-					ClearLayerFace(kMaxCloudLayers - 1, face, LayerOpPoint::ReflectionsPrepass);
+					ClearLayerFace(kMaxCloudLayers - 1, face, FrameAnchors::Anchor::ReflectionsPrepass);
 				CloudShadowsPasses::Get().TakeWithLayerOps(cloudlessClear);
 				occlusionChanged = true;
 			}

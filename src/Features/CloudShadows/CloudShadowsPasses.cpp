@@ -151,10 +151,7 @@ namespace
 			}
 		}
 	}
-}
 
-namespace
-{
 	std::array<RenderGraph::Frame::DeclaredTexture2D, CloudShadows::kMaxCloudLayers>& Layers()
 	{
 		static std::array<RenderGraph::Frame::DeclaredTexture2D, CloudShadows::kMaxCloudLayers> s_layers;
@@ -256,20 +253,17 @@ namespace
 	constexpr const char* kLayerShader = "CloudShadows/LayerOpsCS.hlsl";
 	constexpr std::uint32_t kLayers = CloudShadows::kMaxCloudLayers;
 	// One stage run may hold several anchors, and all their commits write before the GPU reads any, so each has its own gate and latch entries.
-	constexpr std::array<FrameAnchors::Anchor, 3> kLayerAnchors{ FrameAnchors::Anchor::ReflectionsPrepass, FrameAnchors::Anchor::SkyReflections,
-		FrameAnchors::Anchor::EarlyPrepass };
+	constexpr std::array kLayerAnchors{ std::pair{ FrameAnchors::Anchor::ReflectionsPrepass, "reflections-prepass" },
+		std::pair{ FrameAnchors::Anchor::SkyReflections, "sky-reflections" }, std::pair{ FrameAnchors::Anchor::EarlyPrepass, "early-prepass" } };
 	constexpr std::uint32_t kLayerEntries = 2;  // per anchor and tap: the gather, then the scatter
 
-	/** @brief 0 for another anchor. */
-	std::uint32_t LayerSlot(FrameAnchors::Anchor a_anchor)
+	/** @brief Each of kLayerAnchors has one set per reflection face. */
+	std::uint32_t FirstSet(FrameAnchors::Anchor a_anchor)
 	{
-		for (std::uint32_t i = 0; i < kLayerAnchors.size(); ++i)
-			if (kLayerAnchors[i] == a_anchor)
-				return i;
-		return 0;
+		const auto slot = std::ranges::find(kLayerAnchors, a_anchor, [](const auto& a_entry) { return a_entry.first; });
+		return static_cast<std::uint32_t>(slot - kLayerAnchors.begin()) * kFaces;
 	}
-	/** @brief Each anchor has one set per reflection face. */
-	std::uint32_t FirstSet(FrameAnchors::Anchor a_anchor) { return LayerSlot(a_anchor) * kFaces; }
+
 	// The most faces the runs of one anchor may read in a frame. Each layer is new at most once a frame and is copied to the five other faces, and
 	// each propagation copies once to the top layer. More is fatal. A frame after a load or a weather change reaches dozens.
 	constexpr std::uint32_t kScratchSlots = kLayers * (kFaces - 1) + kFaces;
@@ -305,21 +299,6 @@ namespace
 			for (std::uint32_t b = 0; b < 3; ++b)
 				a_out[3 * j + b] |= ((a_handles[kPackedWords + j] >> (8 * b)) & 0xFFu) << 24;
 	}
-
-	FrameAnchors::Anchor AnchorOf(CloudShadowsPasses::LayerOpPoint a_point)
-	{
-		using Point = CloudShadowsPasses::LayerOpPoint;
-		switch (a_point) {
-		case Point::ReflectionsPrepass:
-			return FrameAnchors::Anchor::ReflectionsPrepass;
-		case Point::SkyReflections:
-			return FrameAnchors::Anchor::SkyReflections;
-		case Point::EarlyPrepass:
-			return FrameAnchors::Anchor::EarlyPrepass;
-		default:
-			return FrameAnchors::Anchor::Count;
-		}
-	}
 }
 
 struct CloudShadowsPasses::LayerOps
@@ -342,7 +321,7 @@ struct CloudShadowsPasses::LayerOps
 	}
 
 	std::vector<LayerOp> ops;
-	LayerOpPoint point = LayerOpPoint::ReflectionsPrepass;  // of what is queued
+	FrameAnchors::Anchor anchor = FrameAnchors::Anchor::ReflectionsPrepass;  // of what is queued
 	std::array<std::array<std::uint8_t, kFaces>, kLayers> value{};
 	std::array<std::uint32_t, kFaces> sources{};  // per face, a bit per layer whose face the copies read
 	std::uint32_t sourceCount = 0;
@@ -372,9 +351,9 @@ namespace
 	struct LayerFrame
 	{
 		std::shared_ptr<const LayerOps> ops;
-		bool scatter = false;
-		std::uint32_t firstSet = 0;
-		std::uint32_t sets = 1;  // one per tap of a run
+		bool scatter;
+		std::uint32_t firstSet;
+		std::uint32_t sets;  // one per tap of a run
 	};
 
 	/**
@@ -384,8 +363,8 @@ namespace
 	class LayerOpsPass final : public org::TypedRenderGraphPass<LayerOpsPass, LayerFrame, LayerBindings>
 	{
 	public:
-		LayerOpsPass(std::shared_ptr<const LayerOps> a_ops, bool a_scatter, std::uint32_t a_firstSet, std::uint32_t a_sets = 1) :
-			ops(std::move(a_ops)), scatter(a_scatter), firstSet(a_firstSet), sets(a_sets), scratch(ops->scratch->Graph()) {}
+		explicit LayerOpsPass(LayerFrame a_frame) :
+			frame(std::move(a_frame)), scratch(frame.ops->scratch->Graph()) {}
 
 		LayerBindings Declare(org::PassBuilder& a_builder)
 		{
@@ -395,20 +374,18 @@ namespace
 			const org::UavView arrayUav{ .variant = static_cast<std::uint32_t>(org::UAVViewType::Texture2DArrayFull) };
 			LayerBindings bindings;
 			for (std::uint32_t l = 0; l < kLayers; ++l)
-				bindings.layers[l] = a_builder.UnorderedAccess(ops->layers[l], arrayUav).View();
-			bindings.scratch = scatter ? a_builder.ShaderResource(scratch, arraySrv).View() : a_builder.UnorderedAccess(scratch, arrayUav).View();
+				bindings.layers[l] = a_builder.UnorderedAccess(frame.ops->layers[l], arrayUav).View();
+			bindings.scratch = frame.scatter ? a_builder.ShaderResource(scratch, arraySrv).View() : a_builder.UnorderedAccess(scratch, arrayUav).View();
 			return bindings;
 		}
 
 		void Revision(std::vector<std::uint64_t>& a_out) const
 		{
-			FrameAnchors::RevisionOf(a_out, ops.get());
-			a_out.push_back(scatter);
-			a_out.push_back(firstSet);
-			a_out.push_back(sets);
+			FrameAnchors::RevisionOf(a_out, frame.ops.get());
+			a_out.insert(a_out.end(), { frame.scatter, frame.firstSet, frame.sets });
 		}
 
-		LayerFrame Prepare(const LayerBindings&, const org::PassPrepareContext&) const { return { ops, scatter, firstSet, sets }; }
+		LayerFrame Prepare(const LayerBindings&, const org::PassPrepareContext&) const { return frame; }
 
 		static void Record(const LayerBindings& a_bindings, const LayerFrame& a_frame, org::PassRecordContext& a_recording)
 		{
@@ -431,10 +408,7 @@ namespace
 		}
 
 	private:
-		std::shared_ptr<const LayerOps> ops;
-		bool scatter = false;
-		std::uint32_t firstSet = 0;
-		std::uint32_t sets = 1;
+		LayerFrame frame;
 		std::shared_ptr<org::Resource> scratch;
 	};
 
@@ -495,7 +469,6 @@ namespace
 
 void CloudShadowsPasses::SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer)
 {
-	layerOps.reset();
 	auto next = std::make_shared<LayerOps>();
 	next->Reset();
 	for (std::uint32_t l = 0; l < kLayers; ++l)
@@ -523,8 +496,7 @@ void CloudShadowsPasses::SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer)
 
 	FrameAnchors::ClientDesc client{};
 	client.id = kLayersClientId;
-	for (const auto [anchor, label] : { std::pair{ FrameAnchors::Anchor::ReflectionsPrepass, "reflections-prepass" },
-			 std::pair{ FrameAnchors::Anchor::SkyReflections, "sky-reflections" }, std::pair{ FrameAnchors::Anchor::EarlyPrepass, "early-prepass" } }) {
+	for (const auto& [anchor, label] : kLayerAnchors) {
 		const std::uint32_t firstSet = FirstSet(anchor);
 		const std::uint32_t sets = anchor == FrameAnchors::Anchor::SkyReflections ? kFaces : 1;
 		for (const bool scatter : { false, true }) {
@@ -532,7 +504,7 @@ void CloudShadowsPasses::SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer)
 				.anchor = anchor,
 				.order = scatter ? -1 : -2,
 				.kind = FrameAnchors::PassKind::Compute,
-				.make = [next, scatter, firstSet, sets]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<LayerOpsPass>(next, scatter, firstSet, sets); } });
+				.make = [frame = LayerFrame{ next, scatter, firstSet, sets }]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<LayerOpsPass>(frame); } });
 		}
 	}
 	client.registerResources = [next](org::RenderGraph& a_graph) { next->scratch->Register(a_graph); };
@@ -551,7 +523,7 @@ void CloudShadowsPasses::SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer)
 	logger::info("[ORG] Cloud Shadows: the layers' clears and copies run on the render graph ({} scratch slots)", kScratchSlots);
 }
 
-void CloudShadowsPasses::QueueLayerOp(LayerOpPoint a_point, LayerOp a_op)
+void CloudShadowsPasses::QueueLayerOp(FrameAnchors::Anchor a_anchor, LayerOp a_op)
 {
 	auto* ops = layerOps.get();
 	if (!ops)
@@ -559,13 +531,13 @@ void CloudShadowsPasses::QueueLayerOp(LayerOpPoint a_point, LayerOp a_op)
 	if (a_op.dst >= kLayers || a_op.face >= kFaces || (a_op.src != kClearOp && a_op.src >= kLayers))
 		Fatal(fmt::format("layer operation {} from {} on face {} is out of range", a_op.dst, a_op.src, a_op.face));
 	// Ops left for another anchor mean that a scheduled run never came.
-	if (!ops->ops.empty() && ops->point != a_point)
-		Fatal(fmt::format("{} layer operations for anchor point {} were not taken by its run before an op for point {}", ops->ops.size(),
-			static_cast<int>(ops->point), static_cast<int>(a_point)));
+	if (!ops->ops.empty() && ops->anchor != a_anchor)
+		Fatal(fmt::format("{} layer operations for {} were not taken by its run before an op for {}", ops->ops.size(),
+			FrameAnchors::Name(ops->anchor), FrameAnchors::Name(a_anchor)));
 	if (ops->ops.empty()) {
-		const auto place = FrameAnchors::Place(kLayersClientId, AnchorOf(a_point));
+		const auto place = FrameAnchors::Place(kLayersClientId, a_anchor);
 		if (!place.draws)
-			Fatal(fmt::format("no run of anchor point {} takes the layer operations ({})", static_cast<int>(a_point), FrameAnchors::ReasonName(place.reason)));
+			Fatal(fmt::format("no run of {} takes the layer operations ({})", FrameAnchors::Name(a_anchor), FrameAnchors::ReasonName(place.reason)));
 	}
 	auto& target = ops->value[a_op.dst][a_op.face];
 	if (a_op.src == kClearOp) {
@@ -579,14 +551,14 @@ void CloudShadowsPasses::QueueLayerOp(LayerOpPoint a_point, LayerOp a_op)
 		} else {
 			if (value != kZero && !(ops->sources[a_op.face] & (1u << value))) {
 				// The earlier face taps' gathers run with this one, so their slots are not free.
-				if (ops->sourceCount + (a_point == LayerOpPoint::SkyReflections ? ops->SlotsTaken() : 0) >= kScratchSlots) {
+				if (ops->sourceCount + (a_anchor == FrameAnchors::Anchor::SkyReflections ? ops->SlotsTaken() : 0) >= kScratchSlots) {
 					std::string queued;
 					for (const auto& op : ops->ops)
 						queued += fmt::format(" {}<{}@{}", op.dst, op.src == kClearOp ? -1 : static_cast<int>(op.src), op.face);
 					Fatal(fmt::format(
-						"a frame's layer operations read more than {} faces (point {}, {} read by this run, {} by earlier face taps of "
+						"a frame's layer operations read more than {} faces ({}, {} read by this run, {} by earlier face taps of "
 						"frame {}; queued dst<src@face:{}; next {}<{}@{})",
-						kScratchSlots, static_cast<int>(a_point), ops->sourceCount, ops->SlotsTaken(), RenderGraph::Frame::Driver::Current().frame, queued,
+						kScratchSlots, FrameAnchors::Name(a_anchor), ops->sourceCount, ops->SlotsTaken(), RenderGraph::Frame::Driver::Current().frame, queued,
 						a_op.dst, a_op.src, a_op.face));
 				}
 				ops->sources[a_op.face] |= 1u << value;
@@ -595,7 +567,7 @@ void CloudShadowsPasses::QueueLayerOp(LayerOpPoint a_point, LayerOp a_op)
 			target = value;
 		}
 	}
-	ops->point = a_point;
+	ops->anchor = a_anchor;
 	ops->ops.push_back(a_op);
 }
 
