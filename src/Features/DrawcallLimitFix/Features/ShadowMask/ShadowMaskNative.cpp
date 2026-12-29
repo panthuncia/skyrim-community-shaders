@@ -240,8 +240,8 @@ namespace DCLF::Features::ShadowMask::Native
 			Row(rows, kVPOSOffset, a_frame.vposX, a_frame.vposY, 0.0f, 0.0f);
 			for (std::uint32_t i = 0; i < settings.focusCount; ++i)
 				rows[kFocusFade][i] = settings.focusFade[i];
-			// AE 107759 takes the Poisson radius for filters 2 and 3, and on AE 1.7 for 4 as well.
 			const float sampleScale = settings.poisson / settings.resolution;
+			// AE 107759 takes the Poisson radius for filters 2 and 3, and on AE 1.7 for 4 as well.
 			const bool poisson = settings.filterMode - 2u < (Util::Runtime::Running() == Util::Runtime::Game::Ae17104 ? 3u : 2u);
 			if (!(a_technique & 0x200000u)) {
 				rows[kEndSplits][0] = a_slice;
