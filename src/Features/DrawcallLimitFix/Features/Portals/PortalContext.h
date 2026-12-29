@@ -15,6 +15,15 @@ namespace DCLF::Portals
 	/** @brief Node to index. Replaced whole when the graph changes, never edited. */
 	using RoomIndex = ankerl::unordered_dense::map<const void*, std::uint32_t>;
 
+	/** @brief a_node's index, or -1 when a_index is null or lacks it. */
+	inline std::int32_t GraphIndexOf(const RoomIndex* a_index, const void* a_node)
+	{
+		if (a_index)
+			if (const auto it = a_index->find(a_node); it != a_index->end())
+				return static_cast<std::int32_t>(it->second);
+		return -1;
+	}
+
 	/** @brief One walk's programs, immutable once published. Its identity travels with room membership, queries and verdicts. */
 	struct Context
 	{

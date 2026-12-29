@@ -108,7 +108,7 @@ namespace DCLF::Portals
 		const auto offset = static_cast<std::uint32_t>((arena.size() + 15) & ~std::size_t(15));
 		arena.resize(offset + a_size);
 		std::memcpy(arena.data() + offset, a_object, a_size);
-		objects.emplace(a_object, Entry{ offset, static_cast<std::uint32_t>(a_size), a_kind, a_bound });
+		objects.emplace(a_object, Entry{ offset, a_kind, a_bound });
 		return true;
 	}
 

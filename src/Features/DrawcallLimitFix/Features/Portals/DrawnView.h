@@ -14,21 +14,22 @@
 
 namespace DCLF::Portals
 {
-	/** @brief The planes NiCullingProcess::SetFrustum builds. False for an invalid view. Any thread. */
-	inline bool ViewPlanes(const ::Snapshot::CameraView& a_view, ShadowCameras::Planes& a_out)
+	inline RE::NiTransform CameraWorld(const RE::NiMatrix3& a_rotation, const RE::NiPoint3& a_eye)
 	{
-		if (!a_view.valid)
-			return false;
-		RE::NiTransform world;
-		world.rotate = a_view.rotation;
-		world.translate = a_view.position;
-		world.scale = 1.0f;
-		ShadowCameras::FrustumPlanes(a_view.frustum, world, a_out);
-		return true;
+		RE::NiTransform world;  // its scale starts at 1
+		world.rotate = a_rotation;
+		world.translate = a_eye;
+		return world;
 	}
 
-	/** @brief The drawn camera's planes. Render owner. */
-	inline bool DrawnPlanes(ShadowCameras::Planes& a_out) { return ViewPlanes(::Snapshot::FrameCamera::View(), a_out); }
+	/** @brief The drawn camera's planes, as NiCullingProcess::SetFrustum builds them. False without a valid view. Render owner. */
+	inline bool DrawnPlanes(ShadowCameras::Planes& a_out)
+	{
+		const auto& view = ::Snapshot::FrameCamera::View();
+		if (view.valid)
+			ShadowCameras::FrustumPlanes(view.frustum, CameraWorld(view.rotation, view.position), a_out);
+		return view.valid;
+	}
 
 	/** @brief The main programs walked at one drawn camera. */
 	struct DrawnWalk

@@ -70,7 +70,6 @@ namespace DCLF::Portals
 		struct Entry
 		{
 			std::uint32_t offset = 0;
-			std::uint32_t size = 0;
 			Kind kind = Kind::Graph;
 			PortalShapes::Ports::Bound bound = PortalShapes::Ports::Bound::None;
 		};
