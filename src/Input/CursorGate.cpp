@@ -219,37 +219,20 @@ namespace Input::CursorGate
 			return shared.background.load(std::memory_order_acquire) || shared.hadFocus.load(std::memory_order_acquire);
 		}
 
-		BOOL SetForegroundWindowHook(void* a_caller, HWND a_window)
+		/** @brief A user32 call that gives a_window the focus. */
+		template <class Result>
+		Result TakeFocus(Result(WINAPI* a_real)(HWND), const char* a_call, void* a_caller, HWND a_window)
 		{
 			if (!Steals(a_window))
-				return g_setForegroundWindow(a_window);
-			LogHeld("SetForegroundWindow", a_caller);
-			return FALSE;
+				return a_real(a_window);
+			LogHeld(a_call, a_caller);
+			return {};
 		}
 
-		HWND SetActiveWindowHook(void* a_caller, HWND a_window)
-		{
-			if (!Steals(a_window))
-				return g_setActiveWindow(a_window);
-			LogHeld("SetActiveWindow", a_caller);
-			return nullptr;
-		}
-
-		HWND SetFocusHook(void* a_caller, HWND a_window)
-		{
-			if (!Steals(a_window))
-				return g_setFocus(a_window);
-			LogHeld("SetFocus", a_caller);
-			return nullptr;
-		}
-
-		BOOL BringWindowToTopHook(void* a_caller, HWND a_window)
-		{
-			if (!Steals(a_window))
-				return g_bringWindowToTop(a_window);
-			LogHeld("BringWindowToTop", a_caller);
-			return FALSE;
-		}
+		BOOL SetForegroundWindowHook(void* a_caller, HWND a_window) { return TakeFocus(g_setForegroundWindow, "SetForegroundWindow", a_caller, a_window); }
+		HWND SetActiveWindowHook(void* a_caller, HWND a_window) { return TakeFocus(g_setActiveWindow, "SetActiveWindow", a_caller, a_window); }
+		HWND SetFocusHook(void* a_caller, HWND a_window) { return TakeFocus(g_setFocus, "SetFocus", a_caller, a_window); }
+		BOOL BringWindowToTopHook(void* a_caller, HWND a_window) { return TakeFocus(g_bringWindowToTop, "BringWindowToTop", a_caller, a_window); }
 
 		BOOL ShowWindowHook(void* a_caller, HWND a_window, int a_command)
 		{
@@ -304,34 +287,14 @@ namespace Input::CursorGate
 			return active || !t_openingDevice ? active : Get().window.load(std::memory_order_acquire);
 		}
 
-		struct Keyboard_Initialize
+		/** @brief The two devices' Initialize, and the mouse's Reinitialize. */
+		template <class Device, class... Args>
+		struct OpenDevice
 		{
-			static void thunk(RE::BSWin32KeyboardDevice* a_device)
+			static void thunk(Device* a_device, Args... a_args)
 			{
 				t_openingDevice = true;
-				func(a_device);
-				t_openingDevice = false;
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		struct Mouse_Initialize
-		{
-			static void thunk(RE::BSWin32MouseDevice* a_device)
-			{
-				t_openingDevice = true;
-				func(a_device);
-				t_openingDevice = false;
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-
-		struct Mouse_Reinitialize
-		{
-			static void thunk(RE::BSWin32MouseDevice* a_device, bool a_background)
-			{
-				t_openingDevice = true;
-				func(a_device, a_background);
+				func(a_device, a_args...);
 				t_openingDevice = false;
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -346,9 +309,9 @@ namespace Input::CursorGate
 				return;
 			}
 			g_getActiveWindow = reinterpret_cast<decltype(g_getActiveWindow)>(previous);
-			stl::write_vfunc<0x1, Keyboard_Initialize>(RE::VTABLE_BSWin32KeyboardDevice[0]);
-			stl::write_vfunc<0x1, Mouse_Initialize>(RE::VTABLE_BSWin32MouseDevice[0]);
-			stl::write_vfunc<0x9, Mouse_Reinitialize>(RE::VTABLE_BSWin32MouseDevice[0]);
+			stl::write_vfunc<0x1, OpenDevice<RE::BSWin32KeyboardDevice>>(RE::VTABLE_BSWin32KeyboardDevice[0]);
+			stl::write_vfunc<0x1, OpenDevice<RE::BSWin32MouseDevice>>(RE::VTABLE_BSWin32MouseDevice[0]);
+			stl::write_vfunc<0x9, OpenDevice<RE::BSWin32MouseDevice, bool>>(RE::VTABLE_BSWin32MouseDevice[0]);
 		}
 
 		/** @brief The user chose the window, so Windows treats it as any other from now on. Window thread. */
@@ -478,8 +441,6 @@ namespace Input::CursorGate
 					cursor.wanted = before;
 				return TRUE;
 			}
-			break;
-		default:
 			break;
 		}
 		return std::nullopt;
