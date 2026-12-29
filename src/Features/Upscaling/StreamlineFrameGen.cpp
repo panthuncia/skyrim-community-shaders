@@ -1,5 +1,4 @@
-// Frame generation (DLSS-G and FSR-FG): the plugins' load changes at swap chain teardown, their options and present-time state,
-// and the per-frame inputs: the UI stage's pass, and passthrough tags when a frame has none.
+// Frame generation (DLSS-G and FSR-FG): the plugins' load changes, their options and state, and each frame's inputs.
 
 #include "StreamlineInternal.h"
 
@@ -65,8 +64,7 @@ void Streamline::CaptureDLSSGPresentState()
 		return;
 	sl::DLSSGState state{};
 	if (g_sl.slDLSSGGetState(g_sl.viewport, state, nullptr) == sl::Result::eOk) {
-		// state.status says why DLSS-G is not generating. Report each distinct value once:
-		// without it a non-functional DLSS-G is silent and simply halves the frame rate.
+		// A DLSS-G that does not generate is silent otherwise, and simply halves the frame rate.
 		static uint32_t s_dlssgLastPresented = UINT32_MAX;
 		if (const uint32_t prev = std::exchange(s_dlssgLastPresented, state.numFramesActuallyPresented);
 			prev != state.numFramesActuallyPresented && prev != UINT32_MAX && state.numFramesActuallyPresented < 2u)
@@ -99,8 +97,8 @@ void Streamline::CaptureDLSSGPresentState()
 
 /**
  * @brief FSR-FG's inputs as the UI stage's pass, after the hudless copy (UpscalingPasses::QueueFrameGenInputs): the frame's constants
- * now, then the tags and the prepare on the pass's own command list when it records. The hudless's info names the state the present
- * finds it in. Everything the recording uses is captured by value, so a replayed recording records the same prepare again.
+ * now, then the tags and the prepare on the pass's own command list when it records. The recording captures by value, so a replayed one
+ * records the same prepare again.
  */
 static sl::Result cs_RecordFrameGenInputs(const Streamline::Sizes& a_sizes)
 {
@@ -186,8 +184,7 @@ static bool cs_EnsureDLSSGConstants()
 /**
  * @brief DLSS-G's tags as the UI stage's pass, after the hudless copy (UpscalingPasses::QueueFrameGenInputs): the depth, motion
  * vector and hudless tags on the pass's command list. Each is tagged valid only now, so Streamline copies it in the state the
- * pass declares, and DLSS-G reads the copies at the present. DLSS-G has no evaluate. Everything the recording uses is captured
- * by value, so a replayed recording tags again. False when the frame's pass is not queued.
+ * pass declares, and DLSS-G reads the copies at the present. False when the frame's pass is not queued.
  */
 static bool cs_RecordDLSSGInputs()
 {
@@ -285,11 +282,9 @@ bool Streamline::SetDLSSGMode(DLSSGMode a_mode)
 	options.colorHeight = a_mode.sizes.displayHeight;
 	// Streamline copies the inputs into resources of its own before present.
 	//
-	// eBlockNoClientQueues would avoid the copy, but Streamline permits it only if the client waits on
-	// DLSSGState::inputsProcessingCompletionFence before it changes or destroys a resource tagged as a DLSS-G input. CS never reads
-	// that fence, so it could overwrite depth, motion vectors or the hudless colour while DLSS-G still reads them for the previous
-	// frame, which shows as an occasional corrupt generated frame. It would gain nothing: sl.dlss_g's pacing to the display refresh
-	// sets the rendered rate, not the blocked client queue.
+	// eBlockNoClientQueues would avoid the copy, but then the client must wait on DLSSGState::inputsProcessingCompletionFence before it
+	// changes a tagged input, which CS does not. It would gain nothing: sl.dlss_g's pacing to the display refresh sets the rendered
+	// rate, not the blocked client queue.
 	options.queueParallelismMode = sl::DLSSGQueueParallelismMode::eBlockPresentingClientQueue;
 	const sl::Result res = g_sl.slDLSSGSetOptions(g_sl.viewport, options);
 	if (res != sl::Result::eOk) {
@@ -354,8 +349,6 @@ void Streamline::CaptureFSRFrameGenState()
 		if (state.foreignPreparedFrames != 0)
 			RenderGraph::Fatal("frame generation", fmt::format("FSR-FG presented {} frame(s) with another frame's prepared inputs; the native submission order broke",
 													   state.foreignPreparedFrames));
-		// Report every change in the presented count: a periodic sample cannot tell a steady 1 from
-		// a 2 that briefly fell to 1 between samples, so it would hide generation dropping out.
 		static uint32_t s_fsrLastPresented = UINT32_MAX;
 		if (const uint32_t prev = std::exchange(s_fsrLastPresented, state.numFramesActuallyPresented); prev != state.numFramesActuallyPresented) {
 			if (prev != UINT32_MAX && state.numFramesActuallyPresented < 2u)
@@ -415,9 +408,7 @@ bool Streamline::IsDLSSGDynamicSupported() const
 	return g_sl.dlssgDynamicSupported.load(std::memory_order_acquire);
 }
 
-// Names the precondition that put DLSS-G on the passthrough path. Without it, "frame generation is on but nothing is generated",
-// which still costs the frame-generation present path's latency, looks like a dozen unrelated causes. Logs only when the reason
-// changes, so it cannot spam.
+// Logs why DLSS-G is on the passthrough path, when the reason changes.
 static void cs_NoteDlssgTagSkip(const char* a_reason)
 {
 	static const char* s_last = nullptr;
@@ -485,10 +476,7 @@ bool Streamline::EnsureDLSSGPresentTag()
 	if (!initialized || !featureDLSSG ||
 		!g_dlssgCurrentlyLoaded.load(std::memory_order_acquire))
 		return false;
-	// Track the passthrough fallback separately from the reasons above: this also catches the
-	// cases where TagDLSSGResources was never called at all (paused, a menu is open, or the
-	// presenter was not ready), which otherwise leave no trace and read in the log exactly like
-	// healthy frame generation while generating nothing.
+	// Also logs where TagDLSSGResources was never called (paused, a menu is open, or the presenter was not ready).
 	const bool hadRealTags = g_sl.dlssgTaggedThisFrame;
 	if (!hadRealTags)
 		ClearDLSSGTags();

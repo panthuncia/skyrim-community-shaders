@@ -9,19 +9,15 @@
 #include <string>
 #include <vector>
 
-// Streamline and community upscalers. On the native
-// device (Vulkan or D3D12), which BasicRHI creates through Streamline's manual hooking (DeviceCreateInfo::streamlineHost), with the
-// evaluate as a pass of the post stage (Upscaling's evaluate pass, UpscalingPasses::QueueEvaluate).
-
+// Streamline and community upscalers, on the native device, which BasicRHI creates through Streamline's manual hooking.
 class Streamline
 {
 public:
 	static Streamline* GetSingleton();
 
 	/**
-	 * @brief Before the native device exists: loads the interposer and initializes Streamline for the native backend
-	 * (manual hooking). a_adapterLuid names the adapter the device is made on: DLSS-G loads only when that adapter has the
-	 * optical flow hardware, and nothing of NVIDIA's loads when it is another vendor's. False, logged, when Streamline cannot run; the device is then made without it.
+	 * @brief Before the native device exists: loads the interposer and initializes Streamline for the adapter the device is made on.
+	 * False, logged, when Streamline cannot run; the device is then made without it.
 	 */
 	bool InitializeForNative(uint64_t a_adapterLuid);
 
@@ -44,9 +40,8 @@ public:
 	 */
 	void SetNativeDevice(void* a_vkInstance, void* a_vkGetInstanceProcAddr, void* a_vkPhysicalDevice, uint64_t a_luid);
 
-	/** @brief Returns whether feature support is final for this session. */
+	/** @brief Whether feature support is final for this session. */
 	[[nodiscard]] bool IsFeatureSupportResolved() const { return deviceSet || unavailable; }
-
 	[[nodiscard]] bool IsUnavailable() const { return unavailable; }
 	/** @brief Whether the game runs on a GPU known not to be NVIDIA's, where DLSS, DLSS-G and Reflex are never asked for. */
 	[[nodiscard]] bool IsOtherVendorGPU() const { return gpuVendor != 0 && gpuVendor != kVendorNvidia; }
@@ -120,20 +115,14 @@ public:
 	};
 
 	void SetPCLMarker(PclMarker a_marker);
-	/** @brief The render frame id the markers use now. Native's present queues it with the present (PresentMarkersOnSubmit). */
+	/** @brief The render frame id the markers use now, which native's present queues with the present. */
 	uint32_t MarkerFrameId() const;
 	/** @brief a_marker for the render frame a_frameId, from any thread (the submission thread). */
 	void SetPCLMarkerForFrame(PclMarker a_marker, uint32_t a_frameId);
-	/**
-	 * @brief Whether native's submission thread sets PresentStart and PresentEnd around the swap chain's Present, the call that
-	 * presents. The render thread only queues that present.
-	 */
+	/** @brief Whether native's submission thread sets PresentStart and PresentEnd, around the swap chain's Present. */
 	static bool PresentMarkersOnSubmit();
 
-	/**
-	 * @brief Native's render thread, before a routed render's adoption: Reflex's sleep, which applies the frame limit and low-latency
-	 * pacing to renders. The game thread's input poll does not sleep while the render thread runs.
-	 */
+	/** @brief Native's render thread, before a routed render's adoption: Reflex's sleep, in place of the one in the input poll. */
 	void ReflexSleepRender();
 	/** @brief Whether ReflexSleepRender sleeps now (Reflex on and pacing renders). Render thread. */
 	bool ReflexSleepsRender() const;
@@ -151,7 +140,7 @@ public:
 		float dynamicTargetFps = 0.0f;
 		bool operator==(const DLSSGMode&) const = default;
 	};
-	/** @brief Updates DLSS-G mode and generated-frame count. */
+	/** @brief False when DLSS-G is not loaded or refuses. Its numFrames is limited to what the GPU can do. */
 	bool SetDLSSGMode(DLSSGMode a_mode);
 
 	/** @brief Establishes the Streamline frame ID at render-frame start. */
@@ -172,21 +161,17 @@ public:
 	[[nodiscard]] bool IsDLSSGVsyncSupported() const;
 	[[nodiscard]] bool IsDLSSGDynamicSupported() const;
 
-	/** @brief Sets the desired DLSS-G runtime load state. */
+	/** @brief The load states wanted are applied at the next swap chain change (CompleteSwapchainTeardown). */
 	void SetDLSSGDesiredLoaded(bool a_loaded);
 	[[nodiscard]] bool IsDLSSGLoaded() const;
 	[[nodiscard]] bool IsDLSSGLoadSettled() const;
 
-	/** @brief Sets the desired FSR frame-generation runtime load state. */
 	void SetFSRFGDesiredLoaded(bool a_loaded);
 	[[nodiscard]] bool IsFSRFGLoaded() const;
 	[[nodiscard]] bool IsFSRFGLoadSettled() const;
 	[[nodiscard]] bool IsFSRFGPresentOwner() const;
 
-	/**
-	 * @brief Tags DLSS-G's inputs for the frame, which the UI stage's inputs pass hands on. a_hudless: the frame's hudless colour was
-	 * copied.
-	 */
+	/** @brief Tags DLSS-G's inputs for the frame, or passthrough. a_hudless: the frame's hudless colour was copied. */
 	void TagDLSSGResources(bool a_hudless);
 
 	void ClearDLSSGTags();
@@ -223,10 +208,7 @@ private:
 	std::vector<uint32_t> loadedFeatures;
 	std::wstring pluginDirectory;
 	bool deviceSet = false;
-	// Set when Streamline genuinely cannot be brought up (no plugin dir, missing sl.interposer.dll,
-	// unresolvable exports, slInit failure). Never a configuration choice: the interposer is always
-	// loaded so every upscaler and frame generation can be switched on in-game without a restart.
-	bool unavailable = false;
+	bool unavailable = false;  // Streamline could not be brought up
 
 	bool featureDLSS = false;
 	bool featureReflex = false;
@@ -235,14 +217,12 @@ private:
 	bool featureFSR = false;
 	bool featureFSRFG = false;
 
-	// DLSS-G requires VK_NV_optical_flow before Streamline initialization.
 	bool dlssgHardware = false;
 	bool fsrfgLacksQueues = false;
-	// The adapter the device is made on (InitializeForNative), which the DLSS-G hardware probe checks.
 	uint64_t nativeAdapterLuid = 0;
 
 	static constexpr uint32_t kVendorNvidia = 0x10DE;
-	/** @brief Reads the vendor of nativeAdapterLuid's adapter from DXGI, before slInit: it decides what is loaded. */
+	/** @brief Before slInit: the vendor decides what is loaded. */
 	void ReadAdapterVendor();
 	uint32_t gpuVendor = 0;  // 0: unknown
 	std::string gpuName;

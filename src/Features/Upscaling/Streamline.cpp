@@ -34,16 +34,8 @@ static_assert(RenderGraph::FrameClock::kSlots <= sl::kFSRHostFramesInFlight, "ra
 
 namespace
 {
-	// Suppress only diagnostics that are both expected in this integration and repeated often
-	// enough to drown the log. Anything reporting a feature degrading or failing outright stays
-	// visible: those are exactly the lines that explain a silently non-working feature.
-	//
-	// Deliberately NOT suppressed:
-	//   "is NOT supported, plugin will not function properly" — a hook Streamline could not
-	//       install. Three of these fire on the DLSS-G path (CmdBindPipeline,
-	//       CmdBindDescriptorSets, BeginCommandBuffer).
-	//   "Invalid backbuffer resource extent"                  — a resource tagged with a 0x0
-	//       extent, which sl.dlss_g sanitises and carries on from.
+	// Diagnostics that are both expected in this integration and repeated often enough to drown the log. Anything that reports a
+	// feature degrading or failing stays visible.
 	bool IsBenignSLWarning(const char* a_msg)
 	{
 		static constexpr const char* kBenign[] = {
@@ -110,9 +102,8 @@ Streamline* Streamline::GetSingleton()
 	return &singleton;
 }
 
-// RenderDoc's Vulkan layer does not expose VK_NVX_binary_import or VK_NVX_image_view_handle, and the
-// interposer's vkCreateDevice fails with VK_ERROR_EXTENSION_NOT_PRESENT without them, which takes the native
-// device and the game down with it. DLSS cannot run under RenderDoc anyway, so Streamline stands down.
+// RenderDoc's Vulkan layer does not expose VK_NVX_binary_import or VK_NVX_image_view_handle, and without them the
+// interposer's vkCreateDevice fails, which takes the game down. So Streamline stands down.
 static bool RenderDocLoaded()
 {
 	return GetModuleHandleW(L"renderdoc.dll") != nullptr;
@@ -152,9 +143,8 @@ struct FrameGenHardware
 	uint32_t graphicsQueues = 0;  // the graphics family's queues, on the GPU with the most; 0 when Vulkan did not say
 };
 
-// Probe with the system loader before slInit decides which FG plugins to load. A nonzero a_luid checks only the
-// adapter the device is made on, so a second GPU's optical flow does not load DLSS-G for a device that lacks it.
-// a_opticalFlow false reads only the queue count: another vendor's GPU has no DLSS-G to look for.
+// Probes with the system loader, before slInit decides which plugins to load. A nonzero a_luid checks only the
+// adapter the device is made on. a_opticalFlow false reads only the queue count.
 static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid, bool a_opticalFlow)
 {
 	FrameGenHardware hardware;
@@ -169,8 +159,7 @@ static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid, bool a_opticalFlo
 	}
 
 	bool& found = hardware.opticalFlow;
-	// Why the probe found nothing, when it isn't "the adapter has no optical flow": a Vulkan setup that can't see the adapter
-	// at all also fails CS's device creation, and the log should say so rather than blame the GPU.
+	// A Vulkan setup that can't see the adapter at all also fails CS's device creation. The log should say so rather than blame the GPU.
 	std::string failure;
 	uint32_t listed = 0;
 	bool adapterListed = false;
@@ -256,8 +245,7 @@ static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid, bool a_opticalFlo
 
 bool Streamline::Initialize()
 {
-	// Native D3D12: Streamline on the native D3D12 device (asked before the device exists, so the requested backend). CS's sl.fsr and
-	// sl.xess run there too; sl.fsr_g is Vulkan-only and stands down. DLSS and Reflex run.
+	// The requested backend, since the device does not exist yet. On D3D12 everything runs but sl.fsr_g, which is Vulkan-only.
 	const bool d3d12 = RenderGraph::Backend::Requested() == rhi::Backend::D3D12;
 
 	if (RenderDocLoaded()) {
@@ -297,29 +285,26 @@ bool Streamline::Initialize()
 
 	const auto slDirWide = slDir.wstring();
 	const wchar_t* pluginPaths[] = { slDirWide.c_str() };
-	// The controller keeps at most one frame-generation feature loaded at runtime.
-	//
-	// On another vendor's GPU nothing of NVIDIA's is asked for: no DLSS, DLSS-G or Reflex. Their plugins start NVIDIA's
-	// libraries, which on a PC with an NVIDIA card beside the game's one can reach for that card. The probe goes through every installed
-	// Vulkan driver too, so there it is made only for the queue count, on Vulkan, whose device is made through them all anyway.
+	// On another vendor's GPU nothing of NVIDIA's is asked for: their plugins start NVIDIA's libraries, which can reach for an NVIDIA
+	// card beside the game's one. The probe goes through every installed Vulkan driver too, so there it is made only for the queue
+	// count, on Vulkan, whose device is made through them all anyway.
 	const bool otherVendor = IsOtherVendorGPU();
 	const auto hardware = otherVendor && d3d12 ? FrameGenHardware{} : ProbeFrameGenHardware(nativeAdapterLuid, !otherVendor);
 	dlssgHardware = hardware.opticalFlow;
-	// sl.fsr_g presents on graphics queues of its own: 3, beside the device's one (mirrors its slOnPluginLoad). A device that cannot
-	// give a loaded plugin its queues gets no Streamline at all, which would take FSR and XeSS upscaling with it.
+	// sl.fsr_g presents on 3 graphics queues of its own (mirrors its slOnPluginLoad). A device that cannot give a loaded plugin its
+	// queues gets no Streamline at all.
 	constexpr uint32_t kFsrFrameGenQueues = 3;
 	fsrfgLacksQueues = !d3d12 && hardware.graphicsQueues && hardware.graphicsQueues < 1 + kFsrFrameGenQueues;
 
-	// Frame generation needs Reflex and PCL. DLSS-G does not load without Reflex. FSR-FG needs PCL's present marker: without it
-	// sl.common never recycles the input copies it makes each frame, and holds 32 frames of them,
-	// several GB at 4K. They do make the interposer enable VK_NV_low_latency on the device, which Nsight Graphics refuses to capture,
-	// so CS_STREAMLINE_REFLEX=0 leaves them out for a capture.
+	// DLSS-G does not load without Reflex. FSR-FG needs PCL's present marker: without it sl.common never recycles the input copies it
+	// makes each frame, several GB at 4K. They make the interposer enable VK_NV_low_latency, which Nsight Graphics refuses to
+	// capture, so CS_STREAMLINE_REFLEX=0 leaves them out.
 	const bool reflexRequested = ::Switches::Value("CS_STREAMLINE_REFLEX") != "0";
 	// CS_STREAMLINE_DLSS=0 leaves DLSS and DLSS-G out.
 	const bool dlssAllowed = ::Switches::Value("CS_STREAMLINE_DLSS") != "0";
 	const bool dlssRequested = dlssAllowed && !otherVendor;
-	// Both frame generation plugins load here. DLSS-G is unloaded again before the first swap chain
-	// (UnloadDLSSGBeforeFirstSwapchain), but slInit must load it so the device takes its extensions and queues.
+	// DLSS-G is unloaded again before the first swap chain (UnloadDLSSGBeforeFirstSwapchain), but slInit must load it so the device
+	// takes its extensions and queues.
 	std::vector<sl::Feature> featuresToLoad = { sl::kFeatureFSR, sl::kFeatureXeSS };
 	if (!fsrfgLacksQueues)
 		featuresToLoad.push_back(sl::kFeatureFSR_G);
@@ -404,7 +389,6 @@ void Streamline::ReadAdapterVendor()
 	gpuVendor = desc.VendorId;
 	gpuName = Util::WStringToString(desc.Description);
 	isNvidiaGPU = gpuVendor == kVendorNvidia;
-	// XeSS runs its XMX path only on Intel Arc. Elsewhere it falls back to DP4a, a softer image at the same quality preset.
 	isIntelGPU = gpuVendor == 0x8086;
 	// Ada (RTX 40) and newer have device IDs from 0x2600 up (AD102 0x2684, GB202 0x2B85); everything older is below, with Ampere
 	// ending in 0x25xx.
@@ -473,7 +457,6 @@ void Streamline::SetNativeDevice(void* a_vkInstance, void* a_vkGetInstanceProcAd
 																				 !std::ranges::contains(loadedFeatures, sl::kFeatureDLSS_G) ?
 																								  "not loaded (CS_STREAMLINE_DLSS or CS_STREAMLINE_REFLEX)" :
 																								  "Streamline refused it on this adapter, or its functions are missing");
-	// Loaded from slInit. The controller unloads it at a presentation replacement while frame generation is off.
 	if (featureFSRFG) {
 		g_fsrfgDesiredLoaded.store(true, std::memory_order_release);
 		g_fsrfgCurrentlyLoaded.store(true, std::memory_order_release);
@@ -507,12 +490,9 @@ Streamline::Sizes Streamline::Sizes::Current()
 
 void Streamline::BeginRenderFrame()
 {
-	// The render frame's identity, the id SimulationStart used for the snapshot it renders first. It must be strictly
-	// increasing, which the tag and constant keying and the once-per-frame guards require: a repeated index reads as "already
-	// evaluated", and FSR-FG's evaluation is silently dropped. A second call in one render frame takes the next id. One id per
-	// frame also keeps sl.dlss_g from querying a frame Streamline has no record of at present time ("Unable to find 'common'
-	// constants for frame"): it then interpolates without depth or motion vectors, and a generated frame now and then collapses
-	// towards a corner.
+	// Ids must be strictly increasing: a repeated one reads as "already evaluated", and FSR-FG's evaluation is silently dropped. So a
+	// second call in one render frame takes the next id. Everything of a frame must use its one id, or sl.dlss_g finds no constants
+	// at the present ("Unable to find 'common' constants for frame") and interpolates without depth or motion vectors.
 	const uint32_t frame = static_cast<uint32_t>(Snapshot::Render().frame);
 	const uint32_t previous = g_sl.renderFrameId.load(std::memory_order_acquire);
 	uint32_t id = frame > previous ? frame : previous + 1u;

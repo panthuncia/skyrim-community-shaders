@@ -65,14 +65,12 @@ namespace
 	constexpr std::array<const char*, UpscalingPasses::kHudlessFormats.size()> kHudlessNames{ "Upscaling::HudlessTexture.RGBA8", "Upscaling::HudlessTexture.BGRA8",
 		"Upscaling::HudlessTexture.RGB10A2" };
 	constexpr const char* kDepthShader = "Upscaling/DepthRefractionUpscalePS.hlsl";
-	// The hudless copy, a plain Load and write.
 	constexpr const char* kCopyShader = "Common/CopyHudlessPS.hlsl";
 	// The masks the SDK upscalers take, from the TAA mask and the frame's normals target.
 	constexpr const char* kEncodeShader = "Upscaling/EncodeTexturesCS.hlsl";
 	// The sharpening DLSS can have after it. FSR sharpens inside its own dispatch.
 	constexpr const char* kSharpenShader = "Upscaling/RCASCS.hlsl";
 	constexpr std::int32_t kOrderBase = 100;
-	// The evaluate client's passes come before the display client's.
 	constexpr std::int32_t kEvaluateOrder = kOrderBase - 10;
 
 	// What a frame queues for the Upscale anchor. kEvaluate: the evaluate, which writes the display pair's colour.
@@ -85,7 +83,6 @@ namespace
 	constexpr std::uint32_t kDisplayDepthEntry = 1;
 	constexpr std::uint32_t kDisplayEntries = 2;
 
-	// The evaluate client's gated dispatches.
 	constexpr std::uint32_t kEncodeEntry = 0;
 	constexpr std::uint32_t kSharpenEntry = 1;
 	constexpr std::uint32_t kEvaluateEntries = 2;
@@ -140,7 +137,6 @@ namespace
 		std::string label;
 		UpscalingPasses::EvaluateRecord record;
 	};
-	/** @brief Each run's SDK call, stored by its client's commit. */
 	using SdkRuns = RenderGraph::RunSlots<SdkWork>;
 }
 
@@ -148,7 +144,6 @@ struct UpscalingPasses::Impl
 {
 	// Queued at setup on the programs queue: the formats are the session's. A revision starts only once they are built.
 	std::array<RenderGraph::Programs::Fixed<RasterProgram>, kHudlessFormats.size()> copyPrograms;
-	// The display pair's fill when the world is smaller than the display and nothing upscaled the frame.
 	RenderGraph::Programs::Fixed<RasterProgram> sampledCopyProgram;
 	RenderGraph::Programs::Fixed<RasterProgram> depthOnlyProgram;
 	org::OwnedDescriptorBinding linearSampler;
@@ -164,10 +159,8 @@ struct UpscalingPasses::Impl
 
 	// What the evaluate writes: the display pair's colour. Fixed at setup.
 	FrameAnchors::Texture output;
-	// Declared on variables. Their extents change only at adoption.
 	std::array<RenderGraph::Frame::DeclaredTexture2D, kHudlessFormats.size()> hudless;
 	RenderGraph::Frame::DeclaredClient hudlessClient;
-	// The evaluate's own client, under an SDK upscaler only.
 	RenderGraph::Frame::DeclaredClient evaluateClient;
 	RenderGraph::Frame::DeclaredClient displayClient;
 	// Frame generation's inputs. Each registration keeps the hudless texture it was made for.
@@ -180,9 +173,8 @@ struct UpscalingPasses::Impl
 	// Render thread.
 	std::uint32_t queued = 0;
 	std::uint64_t ranFrame = ~0ull;  // the render frame whose Upscale anchor ran
-	// The frame's evaluate, which the commit stores for its run.
+	// The frame's SDK calls, which the clients' commits store for their runs.
 	std::shared_ptr<const SdkWork> evaluate;
-	// Frame generation's inputs: each run's prepare, stored by the commit.
 	std::shared_ptr<const SdkRuns> inputsRuns;
 	std::shared_ptr<const SdkWork> inputsWork;
 	bool inputsArmed = false;
@@ -195,7 +187,6 @@ namespace
 {
 	using Impl = UpscalingPasses::Impl;
 
-	/** @brief The display pair's depth from the render-sized main depth. Immutable once built. */
 	struct DepthOnlySpec
 	{
 		std::shared_ptr<const RasterProgram> program;
@@ -387,7 +378,7 @@ namespace
 		return a_method == Vars::Upscaler::FSR || a_method == Vars::Upscaler::DLSS || a_method == Vars::Upscaler::XeSS;
 	}
 
-	/** @brief Whether a revision's values sharpen after the evaluate. Inputs or the adopted revision. */
+	/** @brief Whether a revision's values (Inputs or the adopted ones) sharpen after the evaluate. */
 	template <class Values>
 	bool SharpensIn(const Values& a_values)
 	{
@@ -410,7 +401,6 @@ namespace
 		return UpscalingPasses::HudlessFormatIndex(a_values.Get(Vars::HdrEnabled()), static_cast<DXGI_FORMAT>(surface.format), surface.hdr10);
 	}
 
-	/** @brief What the hudless client's registration depends on. */
 	struct HudlessKey
 	{
 		std::uint32_t format = 0;  // the index in kHudlessFormats
@@ -438,9 +428,8 @@ namespace
 	}
 
 	/**
-	* @brief The evaluate's registration, first at the Upscale anchor: the masks, then the evaluate, recorded at execution and not
-	* gated. With a_sharpen the evaluate writes a texture of its own, and the sharpening pass writes the display colour from it. Its
-	* commit hands the run the frame's evaluate.
+	* @brief The evaluate's registration, first at the Upscale anchor: the masks, then the evaluate. With a_sharpen the evaluate writes a
+	* texture of its own, and the sharpening pass writes the display colour from it.
 	*/
 	bool MakeEvaluateClient(const std::shared_ptr<Impl>& a_impl, bool a_sharpen, FrameAnchors::ClientDesc& a_evaluate)
 	{
@@ -518,7 +507,6 @@ namespace
 		Sample,    // the world is smaller: kMAIN sampled on runs nothing upscaled, main depth sampled on every run
 	};
 
-	/** @brief The display pair's fill under a_values. */
 	template <class Values>
 	DisplayFill DisplayFillOf(const Values& a_values)
 	{
@@ -527,10 +515,7 @@ namespace
 		return SdkMethod(a_values.Get(Vars::UpscaleMethod())) ? DisplayFill::CopyMain : DisplayFill::Copy;
 	}
 
-	/**
-	* @brief The display pair's fill: kMAIN and main depth into DisplayColour and DisplayDepth wherever the evaluate did not write them
-	* (DisplayFill). A world frame runs the anchor (UpscalingPasses::RunDisplay) when the upscale did not.
-	*/
+	/** @brief kMAIN and main depth into DisplayColour and DisplayDepth, wherever the evaluate did not write them. */
 	bool MakeDisplayClient(const std::shared_ptr<Impl>& a_impl, DisplayFill a_fill, FrameAnchors::ClientDesc& a_client)
 	{
 		auto& impl = *a_impl;
@@ -695,7 +680,6 @@ namespace
 		a_client.repeats = true;
 	}
 
-	/** @brief The clients, declared on the variables their registrations read. */
 	void DeclareClients(const std::shared_ptr<Impl>& a_impl)
 	{
 		using namespace RenderGraph::Frame;
@@ -839,7 +823,6 @@ bool UpscalingPasses::QueueFrameGenInputs(std::string a_label, EvaluateRecord a_
 {
 	if (!IsActive())
 		return false;
-	// The adopted revision's hudless texture. Its format follows HDR and the presenter.
 	const auto hudless = AdoptedHudless(*impl);
 	// A new registration prepares once the UI stage's schedule holds one made for these textures. Until then the frame is
 	// presented without generation.
@@ -861,7 +844,7 @@ void UpscalingPasses::QueueDisplayDepth()
 
 namespace
 {
-	/** @brief One render frame's upscale steps. The render thread writes, the flicker watch reads: a diagnostic, so relaxed. */
+	/** @brief The render thread writes, the flicker watch reads: a diagnostic, so relaxed. */
 	struct FrameTrace
 	{
 		std::atomic<std::uint64_t> frame{ UINT64_MAX };

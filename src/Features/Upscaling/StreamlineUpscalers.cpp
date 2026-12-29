@@ -1,5 +1,4 @@
-// The upscalers' evaluates (DLSS, XeSS and FSR): their SDK options, the frame's camera constants, and the evaluate as the post
-// stage's pass.
+// The upscalers' evaluates (DLSS, XeSS and FSR), and the frame's camera constants.
 
 #include "StreamlineInternal.h"
 
@@ -72,7 +71,7 @@ namespace
 		return (*logs)[static_cast<std::size_t>(a_kind)];
 	}
 
-	/** @brief One of the frame's calls to an upscaler failed. A driver or a card that cannot run it fails in every frame. */
+	/** @brief A driver or a card that cannot run an upscaler fails in every frame, so each cause is logged once. */
 	void NoteRefused(UpscalerMemory::Kind a_kind, const char* a_call, sl::Result a_result)
 	{
 		const auto cause = fmt::format("{} failed (result {})", a_call, static_cast<int>(a_result));
@@ -143,14 +142,10 @@ namespace StreamlineDetail
 		Matrix prevClipToClip = clipToPrevClip.Invert();
 
 		// Matrix::Invert() yields NaN/inf when the source is singular, which the cached view-projection
-		// is on transient frames -- a camera cut, a menu, the frame after a load. Feeding Streamline
-		// valid constants every frame matters more than describing the motion of a frame whose
-		// matrices do not exist yet, so substitute identity below rather than skipping the evaluate.
+		// is on transient frames: a camera cut, a menu, the frame after a load.
 		if (!cs_IsFiniteMatrix(clipToPrevClip) || !cs_IsFiniteMatrix(prevClipToClip)) {
-			// Substitute identity -- "no camera motion this frame" -- rather than feeding Streamline NaN.
-			// Deliberately NOT a temporal reset: a reset wipes the upscaler's history, and doing that on
-			// a transient frame costs far more (visible shimmer on hair and grass, which carry the most
-			// high-frequency detail) than one frame of slightly wrong reprojection.
+			// Identity says "no camera motion this frame". Not a temporal reset: wiping the upscaler's history costs far more
+			// (visible shimmer on hair and grass) than one frame of slightly wrong reprojection.
 			clipToPrevClip = Matrix::Identity;
 			prevClipToClip = Matrix::Identity;
 			static uint32_t s_singularCount = 0u;
@@ -171,7 +166,6 @@ namespace StreamlineDetail
 		a_consts.motionVectorsDilated = sl::Boolean::eFalse;
 		a_consts.motionVectorsJittered = sl::Boolean::eFalse;
 
-		// Reject singular engine matrices before passing constants to Streamline.
 		// The reprojection matrices are finite from here on.
 		const bool matricesFinite = cs_IsFiniteMatrix(cameraViewToClip);
 		const bool basisFinite = cs_AreFinite(&a_consts.cameraRight.x, 3) && cs_AreFinite(&a_consts.cameraUp.x, 3) && cs_AreFinite(&a_consts.cameraFwd.x, 3);
@@ -200,7 +194,6 @@ namespace StreamlineDetail
 		return true;
 	}
 
-	/** @brief The image aspect a view of a_format uses: depth for depth formats, else colour. */
 	static VkImageAspectFlags cs_ImageAspect(VkFormat a_format)
 	{
 		switch (a_format) {
@@ -254,16 +247,12 @@ namespace StreamlineDetail
 		return g_sl.slSetTagForFrame(a_token, a_viewport, tags.data(), count, static_cast<sl::CommandBuffer*>(a_list));
 	}
 
-	/**
-	 * @brief Sets one evaluate's SDK options (mode, output size, pre-exposure), built from its frame's values. Called right before the
-	 * evaluate records, so a later frame's options never replace this frame's first.
-	 */
+	/** @brief Sets one evaluate's SDK options. Called right before it records, so a later frame's options never replace this frame's first. */
 	using cs_SetOptions = std::function<sl::Result()>;
 
 	/**
-	 * @brief The frame's constants now, then the tags and the evaluate in the post stage's pass (UpscalingPasses::QueueEvaluate), on the
-	 * thread that records it. An evaluate the SDK refuses is logged there, and the frame's output is the previous one. a_result: the
-	 * result the caller logs.
+	 * @brief The frame's constants now, then the tags and the evaluate in the post stage's pass, on the thread that records it.
+	 * a_result: the result the caller logs.
 	 */
 	static Streamline::EvaluationResult cs_EvaluateAsPass(UpscalerMemory::Kind a_kind, uint32_t a_qualityMode, const Streamline::Sizes& a_sizes, cs_SetOptions a_options,
 		sl::Result& a_result)
@@ -300,7 +289,7 @@ namespace StreamlineDetail
 		g_viewport0ConstantsFrame.store(frame, std::memory_order_release);
 
 		// Runs later, in the evaluate pass's Record: everything it uses is captured by value. The token stays valid: Streamline keeps a
-		// ring of them, and the pass records within the frames in flight. The options too are this frame's, set where it records.
+		// ring of them, and the pass records within the frames in flight.
 		const auto evaluate = [=](void* a_list, std::span<const ExternalImageInfo> a_infos) {
 			if (const sl::Result optionsRes = a_options(); optionsRes != sl::Result::eOk) {
 				NoteRefused(a_kind, "setting its options", optionsRes);
@@ -348,7 +337,6 @@ namespace StreamlineDetail
 		return Evaluation::kReady;
 	}
 
-	/** @brief cs_EvaluateAsPass, with its result logged when it or the widths changed. */
 	static Streamline::EvaluationResult cs_Evaluate(UpscalerMemory::Kind a_kind, uint32_t a_qualityMode, const Streamline::Sizes& a_sizes, cs_SetOptions a_options)
 	{
 		sl::Result result = sl::Result::eOk;

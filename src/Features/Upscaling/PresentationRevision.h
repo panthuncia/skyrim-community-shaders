@@ -6,13 +6,12 @@
 #include <string_view>
 
 /**
- * @brief The swap chain's presentation as the frame variable PresentationConfig.
+ * @brief The swap chain's presentation as the frame variable PresentationConfig. Writers change the variable here.
  *
- * Writers change the variable here. A frame revision that changes it asks the active presenter for a replacement and is adopted
- * once the presenter reports the swap chain made for it, so a frame presents into a swap chain made for the revision it runs.
- * The submission thread's replacement (NativePresenter::RequestConfig) is the revision's input. A change between two presentations
- * without a presentation layer switches at the revision's adoption instead: the replacement is asked for inside the adoption point,
- * after the presents queued so far, so the old swap chain presents every frame of the old revision.
+ * A frame revision that changes it asks the presenter for a replacement and is adopted once the swap chain made for it is there, so a
+ * frame presents into a swap chain made for the revision it runs. A change between two presentations without a presentation layer
+ * switches at the revision's adoption instead, after the presents queued so far, so the old swap chain presents every frame of the
+ * old revision.
  */
 namespace FrameGen::PresentationRevision
 {

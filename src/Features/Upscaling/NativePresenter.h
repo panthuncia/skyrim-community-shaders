@@ -28,9 +28,8 @@ namespace FrameGen
 	};
 
 	/**
-	 * @brief How frame generation and the present hook drive the native swap chain. A configuration change replaces the swap chain on
-	 * the submission thread, and the render thread sees the result with the frame revision that waited for it
-	 * (FrameGen::PresentationRevision). Implemented in RenderGraph/Native/NativeDevicePresenter.cpp, beside the swap chain it drives.
+	 * @brief How frame generation and the present hook drive the native swap chain, which the submission thread replaces.
+	 * Implemented in RenderGraph/Native/NativeDevicePresenter.cpp.
 	 */
 	class NativePresenter final
 	{
@@ -50,8 +49,7 @@ namespace FrameGen
 		PresentationChange Prepare(const PresentationConfig& a_wanted, const PresentationConfig& a_asked, const char* a_reason);
 		/**
 		 * @brief Render owner, inside the adoption point of the revision that Prepare answered with a_change: takes the replacement as the
-		 * frame's presentation. For a change made at the adoption, asks for it here, after the presents queued so far, and takes the
-		 * request as the frame's presentation at once.
+		 * frame's presentation, after asking for it when the change is made at the adoption.
 		 */
 		void Adopt(const PresentationConfig& a_config, const PresentationChange& a_change);
 		/**

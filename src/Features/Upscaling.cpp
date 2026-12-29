@@ -135,8 +135,6 @@ void Upscaling::DrawSettings()
 
 	ImGui::SeparatorText(T(TKEY("display_header"), "Display"));
 	{
-		// As the Streamline sample does it: the toggle is disabled and shown as off only when DLSS-G
-		// says that vsync is not usable, rather than assuming DLSS-G always precludes it.
 		if (IsVsyncForcedOff()) {
 			bool effectiveVsync = false;
 			DrawToggleStepper(T(TKEY("vsync"), "Vertical Synchronisation"), &effectiveVsync, /*disabled=*/true);
@@ -246,9 +244,7 @@ void Upscaling::DrawSettings()
 				}
 			}
 
-			// XeSS reaches its advertised quality only on Intel Arc, where it runs on XMX units.
-			// On any other GPU it silently uses the DP4a fallback, which resolves noticeably softer
-			// than FSR at the same preset. Users reasonably read that as the upscaler being broken.
+			// XeSS falls back silently, and its softer image looks like a broken upscaler.
 			if (cur == UpscaleMethod::kXeSS && !streamline->IsXeSSHardwareAccelerated()) {
 				ImGui::TextWrapped("%s", T(TKEY("xess_dp4a_note"),
 											 "XeSS is running its DP4a fallback: hardware acceleration needs an Intel Arc GPU. "
@@ -358,7 +354,6 @@ void Upscaling::SaveSettings(json& o_json)
 void Upscaling::LoadSettings(json& o_json)
 {
 	settings = o_json;
-	// Released versions wrote these. Nothing here does what they did, so the log says that they are left out.
 	for (const char* name : { "frameLimitMode", "frameGenerationForceEnable", "frameGenerationAllowInMenus", "streamlineLogLevel" })
 		if (o_json.contains(name))
 			logger::info("[Upscaling] The saved setting {} is from an earlier version and is no longer used", name);
@@ -490,7 +485,6 @@ void Upscaling::PostPostLoad()
 	stl::write_thunk_call<Main_UpdateJitter>(Util::VersionedRelocation::RendererBeginJitterCall());
 	NativeHooks::Reached<Main_UpdateJitter>();
 
-	// Forces FXAA off.
 	stl::detour_thunk<BSImageSpace_Init_FXAA>(REL::RelocationID(98974, 105626));
 
 	logger::info("[Upscaling] Installed hooks");
@@ -579,8 +573,8 @@ void Upscaling::BeginRenderFrame()
 	if (hdr.loaded)
 		hdr.BeginRenderFrame();
 
-	// The presenter's committed format, for the hudless texture. Written every frame, so only a change is an event. Unknown means
-	// no format is committed yet (at startup, and during a colour space change), so the last one stays.
+	// The presenter's committed format, for the hudless texture. Unknown means that none is committed yet (at startup, and during a
+	// colour space change), so the last one stays.
 	if (const auto surface = FrameGen::NativePresenter::Get().Surface(); surface.format != rhi::Format::Unknown) {
 		DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
 		if (surface.format == rhi::Format::R8G8B8A8_UNorm)
@@ -639,7 +633,6 @@ void Upscaling::ConfigureTAA()
 
 void Upscaling::ConfigureUpscaling(std::array<float, 2>& a_jitter)
 {
-	// The frame's method and quality: the adopted revision's, so the render size, the textures and the builds switch together.
 	const auto upscaleMethod = FrameUpscaleMethod();
 	const uint qualityMode = FrameQualityMode();
 
@@ -650,7 +643,6 @@ void Upscaling::ConfigureUpscaling(std::array<float, 2>& a_jitter)
 																			std::nullopt);
 
 	auto state = globals::state;
-	// The full display size: the adopted DisplaySize frame variable.
 	const float2 screenSize = Util::DisplaySize();
 
 	auto screenWidth = static_cast<int>(screenSize.x);
@@ -660,16 +652,14 @@ void Upscaling::ConfigureUpscaling(std::array<float, 2>& a_jitter)
 	const bool displayKnown = screenWidth > 0 && screenHeight > 0;
 	if (displayKnown && IsSdkMethod(upscaleMethod)) {
 		namespace Vars = RenderGraph::Frame::Vars;
-		// The adopted render size, which sized the textures this frame binds. Its method and quality are the ones FrameUpscaleMethod
-		// and FrameQualityMode return. Before revisions run it is derived the same way from the settings.
+		// The adopted render size, which sized the textures this frame binds. Before revisions run it is derived the same way.
 		const auto derived = FollowsRevisions() ? Vars::Adopted(Vars::RenderSize()) :
 		                                          Vars::RenderSizeFor({ static_cast<std::uint32_t>(screenWidth), static_cast<std::uint32_t>(screenHeight) },
 													  { static_cast<Vars::Upscaler>(upscaleMethod), qualityMode });
 		auto renderWidth = static_cast<int>((std::max)(derived.width, 1u));
 		auto renderHeight = static_cast<int>((std::max)(derived.height, 1u));
 
-		// Report the internal resolution whenever the quality preset actually changes it, so a
-		// preset that silently fails to apply is visible without guessing from frame rate.
+		// Makes a preset that silently fails to apply visible.
 		static std::tuple s_logged{ 0, 0, UINT_MAX };
 		if (const std::tuple now{ renderWidth, renderHeight, qualityMode }; std::exchange(s_logged, now) != now)
 			logger::info("[Upscaling] internal resolution {}x{} from {}x{} (quality {}, ratio {:.2f}x, method {})",
@@ -693,8 +683,7 @@ void Upscaling::ConfigureUpscaling(std::array<float, 2>& a_jitter)
 	}
 	// The jitter stays render-side (the frame camera): game-side picking and culling see an unjittered projection.
 
-	// Written every frame. Only a changed value is an event. The options are the ones the settings choose now, which the next
-	// revision carries; that revision derives its method, render size and ratios from them (Vars::RenderSize).
+	// Only a changed value is an event. These are the options the settings choose now, which the next revision carries.
 	{
 		namespace Vars = RenderGraph::Frame::Vars;
 		constexpr std::string_view writer = "Upscaling::ConfigureUpscaling";
@@ -724,7 +713,6 @@ void Upscaling::SetupResources()
 {
 	UpscalingPasses::Get().Setup();
 
-	// Streamline came up with the native device (NativeDevice's NativeStreamline); its support is the device's adapter's.
 	NativeVulkanDeviceInfo vulkan{};
 	const bool onVulkan = RenderGraph::Engine::Native::DescribeVulkanDevice(vulkan);
 	Streamline::GetSingleton()->SetNativeDevice(onVulkan ? static_cast<void*>(vulkan.instance) : nullptr,
@@ -797,8 +785,7 @@ void Upscaling::Upscale()
 	if (result == Streamline::EvaluationResult::kReady) {
 		UpscalingPasses::Trace(UpscalingPasses::kTraceEvaluateReady);
 	} else {
-		// Without an upscaled image the frame shows kMAIN at the render size. Logged, up to a bound.
-		// The world was drawn, so the next evaluate's history is of an older view.
+		// The frame shows kMAIN at the render size.
 		Streamline::NoteWorldWithoutUpscaler();
 		static std::atomic<std::uint32_t> s_logged{ 0 };
 		if (s_logged.fetch_add(1, std::memory_order_relaxed) < 64)
@@ -813,7 +800,6 @@ void Upscaling::PerformUpscaling()
 	ZoneScoped;
 	Upscale();
 	UpscaleDepth();
-	// The evaluate queued above, and the display depth.
 	UpscalingPasses::Get().RunUpscale();
 
 	UpdateCameraData();
@@ -876,8 +862,7 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 	auto& upscaling = globals::features::upscaling;
 	auto upscaleMethod = upscaling.FrameUpscaleMethod();
 
-	// Keep markers, tagging and present on the same usable-window frame. The upscaler runs while the window is unfocused: the frame
-	// renders at its size, so without it the window would show a frame no pass finished.
+	// Keep markers, tagging and present on the same usable-window frame.
 	const bool windowUsable = !Upscaling::IsWindowUnusable();
 
 	// A frame whose schedule lacks the upscaler's passes draws as a suspended one: RunDisplay samples the display pair from the world.
@@ -892,20 +877,18 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 			NoteEvaluateLag();
 		Streamline::NoteWorldWithoutUpscaler();
 	}
-	// A world smaller than the display that the upscaler did not draw this frame: the display pair is sampled from it, and what draws after
-	// reads the display size.
+	// What draws after a sampled display pair reads the display size.
 	if (UpscalingPasses::Get().RunDisplay()) {
 		Snapshot::FrameCamera::OnPastUpscale();
 		globals::state->RefreshBufferDim();
 	}
 
-	// As the post chain's description (PostChain::Read): a suspended upscaler suspends TAA too, so the end-of-frame effects and the
-	// description agree.
+	// As the post chain's description (PostChain::Read): a suspended upscaler suspends TAA too.
 	Util::SetTemporal(upscaleMethod == UpscaleMethod::kTAA && !Upscaling::IsUpscalerSuspended());
 
 	a_effects();
 
-	// kFRAMEBUFFER holds the finished scene, before the UI: the render graph's screenshot copy takes it here.
+	// kFRAMEBUFFER holds the finished scene, before the UI.
 	globals::features::screenshotFeature.SnapshotCleanSceneOnGraph();
 	FlickerScope::OnSceneReady();
 

@@ -1,8 +1,6 @@
 #pragma once
 
-// Declarations shared by Streamline's source files: the resolved Streamline entry points and frame state (g_sl), the frame
-// generation load flags, and the helpers that more than one file calls. Each helper is defined in the file its comment names.
-// Only Streamline's own .cpp files include this header.
+// Declarations shared by Streamline's own source files, which alone include it.
 
 #include "Streamline.h"
 
@@ -69,8 +67,7 @@ namespace StreamlineDetail
 
 		sl::ViewportHandle viewport{ 0 };
 
-		// The render frame's Streamline frame id: its render identity (Snapshot::Render().frame). Tags, constants and the
-		// render-thread PCL markers use it. See Streamline::BeginRenderFrame.
+		// The render frame's Streamline frame id, for its tags, constants and PCL markers. See Streamline::BeginRenderFrame.
 		std::atomic<uint32_t> renderFrameId = { 0 };
 		// The simulation frame ids of the newest game updates, by update (snapshot id). The game thread writes them at its input poll
 		// (SimFrameId); the render frame that first renders an update's snapshot reads its id (BeginRenderFrame).
@@ -81,9 +78,7 @@ namespace StreamlineDetail
 		std::atomic<uint32_t> sleptRenderFrameId = { 0 };
 		// Reflex sleeps each frame: low-latency mode or a frame limit is set (UpdateReflex).
 		std::atomic<bool> reflexSleeps = { false };
-		// PCL markers only feed Reflex and DLSS-G latency. With neither active, emitting them is pure
-		// per-frame cross-DLL overhead: 7 slGetNewFrameToken+slPCLSetMarker pairs. Streamline is always
-		// initialised for in-game switching, so this is gated on use rather than on initialisation.
+		// PCL markers only feed Reflex and DLSS-G latency. With neither active, emitting them is pure per-frame overhead.
 		std::atomic<bool> latencyMarkersNeeded = { false };
 		// Frame generation also needs them for sl.common to recycle its input copies, and sl.common goes on making those once a
 		// plugin has asked for the tags, after the plugin is unloaded too. So they stay on from the first load (2.4 GB of copies otherwise).
@@ -97,14 +92,11 @@ namespace StreamlineDetail
 		bool DlssgOn() const { return dlssgMode && dlssgMode->on; }
 		std::atomic<uint32_t> dlssgMaxFramesToGenerate = 0;
 		std::atomic<bool> dlssgDynamicSupported = false;
-		// SL-VSYNC-011 in the Streamline sample: DLSS-G reports whether vsync is usable while it is
-		// generating, and the sample disables its VSync checkbox and forces the setting off when it
-		// is not. Latched from DLSSGState every query.
+		// DLSS-G reports whether vsync is usable while it is generating (SL-VSYNC-011 in the Streamline sample).
 		std::atomic<bool> dlssgVsyncSupported{ false };
 		std::atomic<uint32_t> frameGenerationMultiplier = 1;
-		// Running total of frames the FSR-FG swapchain has presented (real + generated). Differenced
-		// over time this is the true post-FG frame rate; the per-present multiplier above reads 1 on
-		// any present that had no prepared frame, so sampling it reports an un-doubled value.
+		// Running total of frames the FSR-FG swapchain has presented (real + generated). Its difference over time is the true
+		// frame rate: the multiplier above reads 1 on any present that had no prepared frame.
 		std::atomic<uint64_t> fsrTotalPresentedFrames = 0;
 
 		// Present requires either a valid or passthrough tag every frame.
@@ -112,8 +104,6 @@ namespace StreamlineDetail
 		std::atomic<bool> dlssgCloneTagsPrimed{ false };
 
 		// Whether the render pass prepared an interpolation frame for FSR-FG this present.
-		// Written from the render thread in EvaluateFSRFrameGen and read at present, so it is
-		// atomic rather than a plain bool like the DLSS-G flag above.
 		std::atomic<bool> fsrfgPreparedThisFrame{ false };
 		// Why the frame prepared nothing for FSR-FG, for the log line when the inputs stop. Static strings only.
 		std::atomic<const char*> fsrfgSkipReason{ "unknown" };

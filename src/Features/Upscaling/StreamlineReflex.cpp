@@ -1,6 +1,4 @@
-// Reflex and PC latency markers: the frame ids the markers share, Reflex's options and its sleep (on the game thread, or on
-// native's render thread), and the PCL markers. These pace frames and feed Reflex's and DLSS-G's latency, apart from the
-// upscalers and frame generation.
+// Reflex and the PC latency markers: the frame ids they share, Reflex's options and its sleep.
 
 #include "StreamlineInternal.h"
 
@@ -18,15 +16,10 @@
 
 using namespace StreamlineDetail;
 
-// The frame index the next rendered frame will use. slReflexSleep, SimulationStart, the render-thread
-// PCL markers, tags and constants must all agree on one index per frame, or Reflex never sees a frame
-// close and its frame limiter falls back to open-loop sleeping.
-//
-// The simulation frame id of the game update in progress (the snapshot it will publish). Game thread. Each update takes one id,
-// and ids only grow: at least the next render frame's id, and above the last update's. With the render thread, two updates can
-// publish before one render (the first is never rendered); a shared id gave Reflex two SimulationStart markers for one frame.
-// The render frame that first renders the update's snapshot takes this id when no render frame has taken it yet
-// (BeginRenderFrame), so the update's simulation markers and its render's markers share one frame.
+// The simulation frame id of the game update in progress (the snapshot it will publish). Game thread. slReflexSleep, the PCL markers,
+// tags and constants must all agree on one id per frame, or Reflex never sees a frame close and its limiter falls back to
+// open-loop sleeping. So the render frame that first renders the update's snapshot takes this id (BeginRenderFrame).
+// Ids only grow. Two updates can publish before one render, and Reflex must not get two SimulationStart markers for one id.
 static uint32_t SimFrameId()
 {
 	static std::uint64_t s_update = UINT64_MAX;
@@ -45,7 +38,7 @@ static uint32_t SimFrameId()
 
 namespace StreamlineDetail
 {
-	// The simulation frame id a_update took, or 0 when it took none or a newer update reused its slot. Any thread.
+	// Any thread. A newer update may be reusing the slot, so its owner is checked again after the read.
 	uint32_t SimFrameIdOf(std::uint64_t a_update)
 	{
 		const std::size_t slot = a_update % g_sl.kSimFrames;
@@ -56,9 +49,8 @@ namespace StreamlineDetail
 	}
 }  // namespace StreamlineDetail
 
-// CS_REFLEX_REPORT=1: every five seconds, the driver's Reflex frame report for the frames since the last line. It says what Reflex
-// measured: the GPU's busy time per frame, the frame period on the GPU, and how long each frame took from simulation start and
-// from render submit end to the GPU's end. Any thread that sleeps calls it.
+// CS_REFLEX_REPORT=1: every five seconds, the driver's Reflex frame report for the frames since the last line. Any thread that sleeps
+// calls it.
 static void LogReflexReport()
 {
 	static const bool s_report = Switches::On("CS_REFLEX_REPORT");
@@ -151,8 +143,7 @@ void Streamline::UpdateReflex(bool a_enable, bool a_boost, bool a_useMarkers, ui
 	// limit is set, not only when low-latency mode is on.
 	const bool sleeps = mode != sl::ReflexMode::eOff || a_frameLimitUs != 0u;
 	g_sl.reflexSleeps.store(sleeps, std::memory_order_release);
-	// With native's render thread the render thread sleeps (ReflexSleepRender): the frame limit paces renders, and the game thread
-	// never waits for the render side's pacing.
+	// Native's render thread sleeps itself (ReflexSleepRender), and the game thread never waits for the render side's pacing.
 	if (sleeps && !RenderGraph::Engine::Native::RenderThread::Running()) {
 		// PollInputDevices can run more than once per rendered frame.
 		static uint32_t s_lastSleepFrame = UINT32_MAX;
@@ -165,10 +156,9 @@ void Streamline::UpdateReflex(bool a_enable, bool a_boost, bool a_useMarkers, ui
 	}
 }
 
-// With native's render thread, each render frame is one Reflex frame from the render thread's view: SimulationStart right after
-// Reflex's sleep, SimulationEnd at the render's start (Main_UpdateJitter), then the render and present markers. The game thread
-// runs on its own (decoupled at its lane rate, or repeated snapshots), so its updates mark nothing: a game update's start says
-// nothing about when a render frame starts.
+// With native's render thread, each render frame is one Reflex frame: SimulationStart right after Reflex's sleep, SimulationEnd at the
+// render's start (Main_UpdateJitter), then the render and present markers. The game's updates mark nothing: they run at their own
+// rate, so an update's start says nothing about when a render frame starts.
 bool Streamline::RenderThreadSimulationMarkers()
 {
 	return RenderGraph::Engine::Native::RenderThread::Running();

@@ -1,6 +1,4 @@
-// Frame generation inputs for the Upscaling feature: the per-frame tagging or evaluate that hands depth, motion and hudless
-// colour (UpscalingPasses) to DLSS-G or FSR frame generation.
-// It is kept apart from Upscaling.cpp because it feeds frame generation, not the upscaler.
+// Hands depth, motion and hudless colour (UpscalingPasses) to DLSS-G or FSR frame generation each frame.
 
 #include "Features/Upscaling.h"
 #include "Snapshot/Publication.h"

@@ -1,7 +1,4 @@
-// Frame pacing for the Upscaling feature: the frame-rate cap, the display refresh rate, the
-// present mode preference and the present call frame generation wraps.
-// It is kept apart from Upscaling.cpp because it decides when frames are shown, not how they
-// are rendered or upscaled.
+// Frame pacing for the Upscaling feature: the frame-rate cap, the display refresh rate and the present call.
 
 #include "Features/Upscaling.h"
 
@@ -31,9 +28,8 @@ int Upscaling::GetMonitorRefreshRate() const
 
 void Upscaling::PublishPacing()
 {
-	// The rate read when the swap chain is made can be wrong: the display mode still changes during startup. A stale rate would hold
-	// the frame cap at a fraction of the real one for the whole session, so it is read again once a second. The query can take a
-	// millisecond, so it runs off the frame.
+	// The rate read when the swap chain is made can be wrong: the display mode still changes during startup. So it is read again once
+	// a second. The query can take a millisecond, so it runs off the frame.
 	static std::chrono::steady_clock::time_point s_nextQuery{};
 	const auto now = std::chrono::steady_clock::now();
 	if (loaded && now >= s_nextQuery) {
@@ -58,7 +54,6 @@ void Upscaling::PublishPacing()
 
 std::vector<int> Upscaling::FrameRateDivisorOptions(int a_refresh)
 {
-	// Offer only divisors that can still reach kMinTargetFps, then "Unlocked" as 0.
 	std::vector<int> options;
 	for (int d = 4; d >= 1; --d) {
 		if (a_refresh / d >= kMinTargetFps)
@@ -72,13 +67,8 @@ std::vector<int> Upscaling::FrameRateDivisorOptions(int a_refresh)
 
 int Upscaling::ResolveFrameRateDivisor(int a_saved, int a_refresh)
 {
-	// Single source of truth for "which divisor is actually in force", shared by the settings UI
-	// and GetFrameRateSettingLimit so the number on screen and the number the limiter uses cannot
-	// disagree: a divisor saved against a faster display is not offered at a slower one.
 	if (a_saved <= 0)
 		return 0;  // unlocked
-	// Not offered at this refresh rate: fall back to the fastest capped option, which is what the
-	// stepper lands on and therefore what the user is shown.
 	return std::ranges::contains(FrameRateDivisorOptions(a_refresh), a_saved) ? a_saved : 1;
 }
 
@@ -116,9 +106,6 @@ double Upscaling::GetFrameRateSettingLimit() const
 	if (divisor <= 0)
 		return EffectiveVsync() ? std::max(1.0, static_cast<double>(refresh)) : 0.0;
 
-	// Honour the same floor the settings UI applies when it builds the divisor list
-	// (refresh / d >= kMinTargetFps), so a divisor saved against a faster display does not cap the
-	// game before the UI is first drawn and rewrites it.
 	const int effective = ResolveFrameRateDivisor(divisor, refresh);
 	if (effective != divisor) {
 		static int s_reported = 0;
@@ -157,12 +144,10 @@ double Upscaling::GetRenderedFrameRateLimit() const
 {
 	const double targetFps = GetTargetFrameRate();
 	// sl.dlss_g emits its generated frame from inside the present that Reflex's frame limit
-	// throttles, so the limit lands on the presented cadence. The limiter gets the output
-	// target undivided, and DLSS-G's pacing derives the rendered cadence from it.
+	// throttles, so the limit lands on the presented cadence and takes the target undivided.
 	if (targetFps <= 0 || !IsFrameGenerationActive() || GetFrameGenMethod() != FrameGenMethod::kFSR)
 		return targetFps;
-	// FFX's replacement swapchain owns the present loop, so the limiter sees rendered frames
-	// only: the target is divided by what FFX presents per rendered frame.
+	// FFX's replacement swapchain owns the present loop, so the limiter sees rendered frames only.
 	return targetFps / GetFrameGenerationFactor();
 }
 

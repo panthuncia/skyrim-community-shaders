@@ -14,10 +14,8 @@
 * @brief When the memory of an upscaler that was switched off can be freed: once the GPU has finished its last evaluate.
 *
 * The render thread holds a Use of the upscaler the frame runs, and every evaluate holds the same one until the GPU is done with its command
-* list. So the last holder of a Use lets go only after the last evaluate. The upscaler can be chosen again before that, or while its memory is
-* being freed, so Free looks at what was recorded since.
-*
-* It knows nothing of Streamline, so that the tests build it alone.
+* list. The upscaler can be chosen again before the last one lets go, or while its memory is being freed, so Free looks at what was
+* recorded since. It knows nothing of Streamline, so that the tests build it alone.
 */
 class UpscalerMemory
 {
