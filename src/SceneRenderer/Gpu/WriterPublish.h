@@ -130,6 +130,7 @@ namespace SceneRenderer::WriterPublish
 		const ActorGeometry* Find(const RE::BSGeometry* a_geometry) const;
 	};
 
+	/** @brief No map is null once published. */
 	struct ActorTable
 	{
 		static constexpr auto kFamily = Simulation::Publication::Family::Actors;
@@ -145,13 +146,11 @@ namespace SceneRenderer::WriterPublish
 		template <class F>
 		void ForEach(F&& a_visit) const
 		{
-			if (actors)
-				for (const auto& [actor, record] : *actors)
-					if (!main || !main->contains(actor))
-						a_visit(actor, *record);
-			if (main)
-				for (const auto& [actor, record] : *main)
-					a_visit(actor, *Record(actor));
+			for (const auto& [actor, record] : *actors)
+				if (!main->contains(actor))
+					a_visit(actor, *record);
+			for (const auto& [actor, record] : *main)
+				a_visit(actor, *Record(actor));
 		}
 	};
 

@@ -433,6 +433,16 @@ namespace SceneRenderer::WriterPublish
 				}
 			}
 
+			/** @brief The newer of a_actor's records in a_sealed and a_main, or null. */
+			const ActorRecord* NewestIn(const ActorTable::Actors& a_sealed, const ActorTable::Actors& a_main, const void* a_actor)
+			{
+				const ActorRecord* best = nullptr;
+				for (const auto* map : { &a_sealed, &a_main })
+					if (const auto it = map->find(a_actor); it != map->end() && (!best || best->seq < it->second->seq))
+						best = it->second.get();
+				return best;
+			}
+
 			/** @brief On the main thread. Between seals it copies only the small main map. A seal folds in everything and applies removals. */
 			std::shared_ptr<const void> Take(bool a_seal, std::uint64_t)
 			{
@@ -470,14 +480,6 @@ namespace SceneRenderer::WriterPublish
 				} else
 					main = std::make_shared<ActorTable::Actors>(*old->main);
 				auto& target = a_seal ? *sealed : *main;
-				const auto newest = [&](const void* a_actor) -> const ActorRecord* {
-					const ActorRecord* best = nullptr;
-					const std::array<const ActorTable::Actors*, 2> maps{ sealed ? sealed.get() : old->actors.get(), main.get() };
-					for (const auto* map : maps)
-						if (const auto it = map->find(a_actor); it != map->end() && (!best || best->seq < it->second->seq))
-							best = it->second.get();
-					return best;
-				};
 				std::shared_ptr<ActorTable::Geometries> geometries;
 				const auto editGeometries = [&]() -> ActorTable::Geometries& {
 					if (!geometries)
@@ -485,7 +487,7 @@ namespace SceneRenderer::WriterPublish
 					return *geometries;
 				};
 				for (auto& record : merge) {
-					const auto* before = newest(record->actor);
+					const auto* before = NewestIn(sealed ? *sealed : *old->actors, *main, record->actor);
 					if (before && before->seq > record->seq)
 						continue;
 					// A removal left the record that lists the geometry, so equal lists say nothing.
@@ -1078,18 +1080,11 @@ namespace SceneRenderer::WriterPublish
 
 	const ActorRecord* ActorTable::Record(const void* a_actor) const
 	{
-		const ActorRecord* best = nullptr;
-		for (const auto* map : { actors.get(), main.get() })
-			if (map)
-				if (const auto it = map->find(a_actor); it != map->end() && (!best || best->seq < it->second->seq))
-					best = it->second.get();
-		return best;
+		return WriterPublish::Actors::NewestIn(*actors, *main, a_actor);
 	}
 
 	const ActorGeometry* ActorTable::Find(const RE::BSGeometry* a_geometry, const ActorRecord** a_record) const
 	{
-		if (!geometries)
-			return nullptr;
 		const auto owner = geometries->find(a_geometry);
 		if (owner == geometries->end())
 			return nullptr;
