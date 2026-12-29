@@ -628,12 +628,6 @@ namespace SceneRenderer::Scene
 		channels.accumulateInputs.ancestorMapsPosted.fetch_add(1, std::memory_order_relaxed);
 	}
 
-	void FrameView::PostPipelineFrame(const GeometryPort::PipelineFrame& a_frame)
-	{
-		channels.pipelineFramePosted.Post(std::make_unique<GeometryPort::PipelineFrame>(a_frame));
-		channels.accumulateInputs.pipelineFramesPosted.fetch_add(1, std::memory_order_relaxed);
-	}
-
 	void FrameView::CaptureLightingShader()
 	{
 		// AE 415094. Read before the frame inputs' post, so the scene lane reads only what was set before it.

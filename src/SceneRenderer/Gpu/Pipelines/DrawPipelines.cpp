@@ -266,6 +266,8 @@ namespace SceneRenderer
 		result.zPipelines = counters.zPipelines.load(std::memory_order_relaxed);
 		result.zDepthOnly = counters.zDepthOnly.load(std::memory_order_relaxed);
 		result.setPublishes = counters.setPublishes.load(std::memory_order_relaxed);
+		result.catalogs = impl->lane.catalogs.load(std::memory_order_relaxed);
+		result.catalogsUnannounced = impl->lane.catalogsUnannounced.load(std::memory_order_relaxed);
 		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f) {
 			const auto& programCounters = impl->lane.programFamilyCounters[f];
 			result.families[f] = { programCounters.requested.load(std::memory_order_relaxed), programCounters.ready.load(std::memory_order_relaxed),
@@ -337,6 +339,7 @@ namespace SceneRenderer
 				TryRequestShadow(a_request.viewKey);
 			} else {
 				Promote(s, precompile.shadow, a_request.viewKey);
+				l.announce |= l.unannounced && s.entries.contains(a_request.viewKey);
 			}
 		});
 		completions->forwardRequests.Drain([&](ForwardPipelineKey&& a_key) {
@@ -345,6 +348,7 @@ namespace SceneRenderer
 				TryRequestForward(a_key);
 			} else {
 				Promote(f, precompile.forward, a_key);
+				l.announce |= l.unannounced && f.entries.contains(a_key);
 			}
 		});
 		TakeFamilyRequests();
@@ -397,8 +401,24 @@ namespace SceneRenderer
 		l.RetryRefused([&](const auto& a_key) { TryRequest(a_key); });
 		s.RetryRefused([&](const auto& a_key) { TryRequestShadow(a_key); });
 		UpdatePrecompile();
-		if (l.dirty)
+		PublishMoved();
+	}
+
+	void DrawPipelines::Impl::PublishMoved()
+	{
+		auto& l = lane;
+		if (l.dirty || l.dirtyUnasked) {
 			PublishCatalog();
+			l.catalogs.fetch_add(1, std::memory_order_relaxed);
+		}
+		if (l.dirty || l.announce) {
+			WakeScenePass(SceneWake::Catalog);
+			l.unannounced = false;
+		} else if (l.dirtyUnasked) {
+			l.unannounced = true;
+			l.catalogsUnannounced.fetch_add(1, std::memory_order_relaxed);
+		}
+		l.dirty = l.dirtyUnasked = l.announce = false;
 	}
 
 	void DrawPipelines::Impl::RetryAfterSourcesMoved()
@@ -543,8 +563,6 @@ namespace SceneRenderer
 		}
 		catalog->viewTargets = l.input ? l.input->viewTargets : decltype(catalog->viewTargets){};
 		catalogSlot.Post(std::move(catalog));
-		WakeScenePass(SceneWake::Catalog);
-		l.dirty = false;
 	}
 
 	void DrawPipelines::CaptureEngineStates()

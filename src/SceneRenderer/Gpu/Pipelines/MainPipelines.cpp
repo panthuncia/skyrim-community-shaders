@@ -318,11 +318,11 @@ namespace SceneRenderer
 			// A key released while building and asked for again builds twice. The first build in is the one admitted.
 			if (entry.slot != kNotReady)
 				return;
-			l.dirty = true;
 			if (!artifact) {
 				precompile.main.listWhenBuilt.erase(key);
 				if (StartupOnly(key))
 					return ForgetStartupKey(key, artifact.error);
+				l.dirty = true;
 				entry.failed = true;
 				++l.failedEntries;
 				l.usedSince.erase(key);
@@ -342,7 +342,8 @@ namespace SceneRenderer
 			ListBuilt(precompile.main.listWhenBuilt, key);
 			l.warmed.insert(key);
 			l.warming.erase(key);
-			// No object in the scene uses it: the build warmed the driver's caches, and the pipeline, which no GPU work ever saw, goes.
+			// No object in the scene uses it: the build warmed the driver's caches, and the pipeline, which no GPU work ever saw, goes. The
+			// catalog does not move.
 			if (!l.used.contains(key)) {
 				if (precompile.main.keys.erase(key))
 					precompile.built.fetch_add(1, std::memory_order_relaxed);
@@ -351,6 +352,7 @@ namespace SceneRenderer
 				l.residency.dropped.fetch_add(1, std::memory_order_relaxed);
 				return;
 			}
+			l.dirty = true;
 			const auto* built = static_cast<const Built*>(artifact.payload.get());
 			std::uint32_t index;
 			if (!l.freeIndices.empty()) {

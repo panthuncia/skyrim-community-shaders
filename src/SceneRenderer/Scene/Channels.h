@@ -103,7 +103,7 @@ namespace SceneRenderer::Scene
 
 	struct AccumulateInputCounters
 	{
-		std::atomic<std::uint64_t> ancestorMapsPosted{ 0 }, ancestorMapsTaken{ 0 }, pipelineFramesPosted{ 0 }, pipelineFramesTaken{ 0 };
+		std::atomic<std::uint64_t> ancestorMapsPosted{ 0 }, ancestorMapsTaken{ 0 };
 		std::atomic<std::uint64_t> ancestorValuesMoved{ 0 };  // by a taken map
 		std::atomic<std::uint64_t> ancestorFound{ 0 }, ancestorNoKey{ 0 }, ancestorNotMapped{ 0 };
 		std::atomic<std::uint64_t> pipelineBlocksMade{ 0 }, pipelineBlocksWaited{ 0 };
@@ -120,7 +120,6 @@ namespace SceneRenderer::Scene
 		// Frame -> coordinator.
 		::RenderGraph::Frame::LatestSlot<FrameInputs, ::RenderGraph::Frame::WholeValue> frameInputs;
 		::RenderGraph::Frame::LatestSlot<std::shared_ptr<const CategoryCapture>, ::RenderGraph::Frame::WholeValue> categoryPosted;
-		::RenderGraph::Frame::LatestSlot<GeometryPort::PipelineFrame, ::RenderGraph::Frame::WholeValue> pipelineFramePosted;
 		::RenderGraph::Frame::LatestSlot<AncestorMapInput, ::RenderGraph::Frame::WholeValue> ancestorMapPosted;
 		// The game half's. The scene lane peeks at it and compares.
 		org::async::PublishedValue<const SharedBindings::ProjectedCapture> projectedPosted;

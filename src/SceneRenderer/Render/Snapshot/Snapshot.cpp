@@ -170,6 +170,8 @@ namespace SceneRenderer
 		work->context = s.aheadTaken.context;
 		work->frame = store.SceneStep();
 		work->world = a_world;
+		// It carries what earlier passes held back.
+		s.publicationDeferred.store(false, std::memory_order_seq_cst);
 		// Publications made while the builder is busy coalesce here.
 		s.snapshotWorkSlot.Post(std::move(work));
 		(void)s.SnapshotPump();
@@ -237,16 +239,28 @@ namespace SceneRenderer
 		}
 	}
 
+	void ImplSnapshotBuilder::NoteWorkTaken(std::uint64_t a_sequence)
+	{
+		snapshotWorkTaken.store(a_sequence, std::memory_order_seq_cst);
+		if (publicationDeferred.exchange(false, std::memory_order_seq_cst))
+			WakeScenePass(SceneWake::PublicationTaken);
+	}
+
+	bool ImplSnapshotBuilder::HeldBetweenWorlds() const
+	{
+		return !::Snapshot::Holders::Current(snapshotBuilder.held->world);
+	}
+
 	std::unique_ptr<ImplSnapshotBuilder::SnapshotWork> ImplSnapshotBuilder::WorkToBuild()
 	{
 		auto& b = snapshotBuilder;
 		if (auto next = snapshotWorkSlot.Take())
 			b.held = std::move(next);
-		if (!b.held)
+		if (!b.held || HeldBetweenWorlds())
 			return nullptr;
 		bool closed = PublicationGateClosed();
 		if (closed) {
-			// The scene pass's end wakes the builder only while it is flagged as waiting. Re-read the gate after setting the flag.
+			// The Begin that takes the snapshot wakes the builder only while it is flagged as waiting. Re-read the gate after setting the flag.
 			publicationGated.store(true, std::memory_order_seq_cst);
 			closed = PublicationGateClosed();
 		}
@@ -254,6 +268,8 @@ namespace SceneRenderer
 		if (!closed || (b.stage == SnapshotBuilder::Stage::Idle && !b.inputsUnposted && !snapshotInputsMoved.load(std::memory_order_acquire) && PassesThrough(b.posted, *b.held)))
 			return std::move(b.held);
 		++b.heldPasses;
+		if (!b.heldSince && DCLF::Reports::FullStatistics())
+			b.heldSince = std::chrono::steady_clock::now();
 		return nullptr;
 	}
 
@@ -452,8 +468,10 @@ namespace SceneRenderer
 			const auto ended = [](const std::unique_ptr<SnapshotWork>& a_work) { return a_work && !::Snapshot::Holders::Current(a_work->world); };
 			if (auto next = snapshotWorkSlot.Take())
 				b.held = std::move(next);
-			if (ended(b.held))
+			if (ended(b.held)) {
 				b.held.reset();
+				b.heldSince.reset();
+			}
 			if (ended(b.work))
 				b.work.reset();
 			b.draws.reset();
@@ -488,9 +506,10 @@ namespace SceneRenderer
 			if (b.lastPublication && sequence > b.lastPublication + 1)
 				snapshotsCoalesced.fetch_add(sequence - b.lastPublication - 1, std::memory_order_relaxed);
 			b.lastPublication = sequence;
-			// Lets the coordinator publish again.
-			snapshotWorkTaken.store(sequence, std::memory_order_release);
+			NoteWorkTaken(sequence);
 			b.work = std::move(a_next);
+			if (const auto since = std::exchange(b.heldSince, std::nullopt))
+				b.heldMs.push_back(MillisecondsSince(*since));
 			b.stamp = b.work->world;
 			b.buildsDiscarded += b.draws && !b.drawsPosted ? 1u : 0u;
 			b.draws.reset();
@@ -500,6 +519,10 @@ namespace SceneRenderer
 			publicationGated.store(false, std::memory_order_relaxed);
 		};
 		const auto waitsFor = [&](const char* a_what) { builderWaitsFor.store(a_what, std::memory_order_relaxed); };
+		const auto waitsForWork = [&](const char* a_none) {
+			waitsFor(!b.held ? a_none : HeldBetweenWorlds() ? "the next world's first publication" :
+															  "its publication gate, to take a held publication");
+		};
 		++b.passes;
 		try {
 			for (;;) {
@@ -535,7 +558,7 @@ namespace SceneRenderer
 				if (auto next = WorkToBuild())
 					takeWork(std::move(next));
 				if (!b.work || !b.work->publication) {
-					waitsFor(b.held ? "its publication gate, to take a held publication" : "a publication");
+					waitsForWork("a publication");
 					++b.idlePasses;
 					return;
 				}
@@ -558,13 +581,13 @@ namespace SceneRenderer
 				if (b.stage == Stage::Idle) {
 					// The move listener only wakes the builder.
 					if (!snapshotInputsMoved.exchange(false, std::memory_order_acq_rel) && !Draws::SceneBufferSet::Get().AddressesMoved()) {
-						waitsFor(b.held ? "its publication gate, to take a held publication" : "a publication or new inputs");
+						waitsForWork("a publication or new inputs");
 						++b.idlePasses;
 						return;
 					}
 					b.timing = {};
 					// This make's snapshot closes the gate again, so with inputs that move every frame a held publication would never find it open.
-					if (b.held) {
+					if (b.held && !HeldBetweenWorlds()) {
 						takeWork(std::move(b.held));
 						b.fresh = false;
 					}
@@ -634,9 +657,9 @@ namespace SceneRenderer
 			b.payloadFailed = !b.payload;
 			return;
 		}
-		// Publish only a payload the frame will adopt: after it took the last snapshot and ended its scene pass.
+		// Publish only a payload the frame will adopt: after a Begin took the last snapshot.
 		if (PublicationGateClosed()) {
-			// The scene pass's end wakes the builder only while flagged. Re-read the gate after setting the flag.
+			// That Begin wakes the builder only while flagged. Re-read the gate after setting the flag.
 			publicationGated.store(true, std::memory_order_seq_cst);
 			if (PublicationGateClosed()) {
 				b.publicationsWaited += std::exchange(b.publicationWaited, true) ? 0u : 1u;
@@ -794,6 +817,17 @@ namespace SceneRenderer
 		return snapshot ? snapshot->serial : 0;
 	}
 
+	namespace
+	{
+		/** @brief A render's take and the world end's pass-over run on different threads. A late lower serial would close the gate for good. */
+		void RaiseTo(std::atomic<std::uint64_t>& a_value, std::uint64_t a_to)
+		{
+			for (std::uint64_t seen = a_value.load(std::memory_order_acquire);
+				a_to > seen && !a_value.compare_exchange_weak(seen, a_to, std::memory_order_seq_cst);) {
+			}
+		}
+	}
+
 	void IndirectDraws::SceneTaken(const std::shared_ptr<const void>& a_scene)
 	{
 		if (!impl)
@@ -801,13 +835,13 @@ namespace SceneRenderer
 		auto& s = *impl;
 		s.sceneTakenThisBegin = true;
 		const auto* snapshot = static_cast<const Impl::SceneSnapshot*>(a_scene.get());
-		// At Begin the scene step has not moved yet.
-		const std::uint32_t frame = Scene::FrameView::Get().NextSceneStep();
-		// The builder may publish the next payload after this frame's scene pass. A failed feature's posts have no serial.
-		if (snapshot && snapshot->serial) {
-			s.snapshotTakenFrame.store(frame, std::memory_order_release);
-			s.snapshotTaken.store(snapshot->serial, std::memory_order_release);
-		}
+		// A failed feature's posts have no serial.
+		if (!snapshot || !snapshot->serial)
+			return;
+		// The builder may make the next one. Its own wake, since an adoption may come later or not at all (a held or dropped fragment).
+		RaiseTo(s.snapshotTaken, snapshot->serial);
+		if (s.publicationGated.load(std::memory_order_seq_cst))
+			WakeSnapshotBuilder();
 	}
 
 	void IndirectDraws::ScenePassedOver(const std::shared_ptr<const void>& a_scene)
@@ -815,11 +849,7 @@ namespace SceneRenderer
 		const auto* snapshot = static_cast<const Impl::SceneSnapshot*>(a_scene.get());
 		if (!impl || !snapshot || !snapshot->serial)
 			return;
-		auto& s = *impl;
-		s.snapshotTakenFrame.store(Scene::FrameView::Get().NextSceneStep(), std::memory_order_release);
-		for (std::uint64_t seen = s.snapshotTaken.load(std::memory_order_acquire);
-			snapshot->serial > seen && !s.snapshotTaken.compare_exchange_weak(seen, snapshot->serial, std::memory_order_acq_rel);) {
-		}
+		RaiseTo(impl->snapshotTaken, snapshot->serial);
 		WakeSnapshotBuilder();
 	}
 
@@ -1025,13 +1055,8 @@ namespace SceneRenderer
 
 	void IndirectDraws::NoteScenePassDone(std::uint32_t a_frame)
 	{
-		if (!impl)
-			return;
-		impl->scenePassDoneFrame.store(a_frame, std::memory_order_seq_cst);
-		if (impl->publicationGated.load(std::memory_order_seq_cst))
-			WakeSnapshotBuilder();
-		else
-			impl->passDoneWakesSkipped.fetch_add(1, std::memory_order_relaxed);
+		if (impl)
+			impl->scenePassDoneFrame.store(a_frame, std::memory_order_release);
 	}
 
 	std::uint32_t IndirectDraws::ScenePassDoneFrame() const
@@ -1039,9 +1064,13 @@ namespace SceneRenderer
 		return impl ? impl->scenePassDoneFrame.load(std::memory_order_acquire) : 0;
 	}
 
-	std::uint64_t IndirectDraws::SnapshotWorkTaken() const
+	bool IndirectDraws::SnapshotWorkTaken(std::uint64_t a_publication)
 	{
-		return impl ? impl->snapshotWorkTaken.load(std::memory_order_acquire) : ~0ull;
+		if (!impl || impl->snapshotWorkTaken.load(std::memory_order_seq_cst) >= a_publication)
+			return true;
+		// Read again after the flag: the builder may have taken it in between.
+		impl->publicationDeferred.store(true, std::memory_order_seq_cst);
+		return impl->snapshotWorkTaken.load(std::memory_order_seq_cst) >= a_publication;
 	}
 
 	std::string IndirectDraws::DescribeBuilderWait() const
@@ -1049,8 +1078,8 @@ namespace SceneRenderer
 		if (!impl)
 			return "none";
 		const auto& s = *impl;
-		return fmt::format("{} (scene {} posted, {} taken at frame {}, scene pass done for frame {}, publication {} taken)", s.builderWaitsFor.load(std::memory_order_relaxed),
-			s.snapshotPosted.load(std::memory_order_relaxed), s.snapshotTaken.load(std::memory_order_acquire), s.snapshotTakenFrame.load(std::memory_order_acquire),
+		return fmt::format("{} (scene {} posted, {} taken, scene pass done for frame {}, publication {} taken)", s.builderWaitsFor.load(std::memory_order_relaxed),
+			s.snapshotPosted.load(std::memory_order_relaxed), s.snapshotTaken.load(std::memory_order_acquire),
 			s.scenePassDoneFrame.load(std::memory_order_acquire), s.snapshotWorkTaken.load(std::memory_order_acquire));
 	}
 

@@ -18,12 +18,13 @@ namespace SceneRenderer::Scene
 		std::uint32_t unpublishedFrame = 0;
 		using PublishKey = SceneRenderer::PublishKey;
 		std::optional<PublishKey> publishedKey;  // empty before the first
+		std::uint64_t publishedWorld = 0;        // the last publication's world stamp
 		bool publishForced = false;              // a coordinator input wants one
 		// Of the last publication, and the layout it was copied at.
 		std::shared_ptr<const SceneCoverage::Tracked> publishedTracked;
 		std::uint64_t publishedTrackedLayout = 0;
-		// Unless it is the frame's own pass or the first, a pass publishes only once the snapshot builder took the last publication. Otherwise
-		// its changes ride the next one.
+		// Between two worlds no pass publishes. Unless it is the frame's own pass or the first, a pass publishes only once the snapshot builder
+		// took the last publication. Otherwise its changes ride the next one.
 		std::uint32_t passSources = 0;  // SceneWake bits of the running pass
 		bool passTookFrameInputs = false;
 		bool passDeferred = false;

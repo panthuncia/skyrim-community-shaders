@@ -360,6 +360,15 @@ namespace SceneRenderer::Scene
 	void Coordinator::PublishPlacementPlan()
 	{
 		DCLF_SCENE_PART(Placements, "CS.DCLF.Scene.Placements");
+		// Between two worlds no publication takes a plan. One made and dropped by each pass would also come back through the retirement chain,
+		// whose return wakes the next pass, without an end. The next world's first plan is a reset, which names every mover and root anew.
+		if (!::Snapshot::Holders::Current(passWorld)) {
+			placementDirty = true;
+			placementMoversTouched.clear();
+			placementRootsTouched.clear();
+			placementDependentsTouched.clear();
+			return;
+		}
 		// Only what changed since the last plan is compared, so motion alone needs no plan. The coordinator keeps keys and slots only,
 		// and copies references into a plan, so the pump never holds one across passes.
 		QueueRoots();

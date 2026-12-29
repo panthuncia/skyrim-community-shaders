@@ -130,11 +130,11 @@ namespace DCLF::Reports
 			"[DCLF] indirect pipelines: {} requested, {} in the set, {} failed ({} Z-prepass pipelines, {} without a pixel stage); "
 			"resident {}, released {} ({} keys three times or more, at most {}), built and dropped {}, built again {}; play's waits for a key {} ({:.1f} ms mean, {:.1f} ms longest, over 1/2/4 frames {}/{}/{}); "
 			"shadow: {} requested, {} in the set, {} failed; "
-			"set versions published {}, shadow {}; {}forward (lane): {} requested, {} built, {} failed{}, frames waited {}",
+			"set versions published {}, shadow {}; catalogs published {}, {} without a wake; {}forward (lane): {} requested, {} built, {} failed{}, frames waited {}",
 			indirect.requested, indirect.ready, indirect.failed, indirect.zPipelines, indirect.zDepthOnly,
 			indirect.resident, indirect.released, indirect.keysReleasedThrice, indirect.mostReleases, indirect.dropped, indirect.recreated, indirect.waits, indirect.waitMeanMs, indirect.waitLongestMs, indirect.waitsOver1,
 			indirect.waitsOver2, indirect.waitsOver4, indirect.shadowRequested, indirect.shadowReady, indirect.shadowFailed,
-			indirect.setPublishes, indirect.shadowSetPublishes, familyLanes, indirect.forwardRequested, indirect.forwardReady,
+			indirect.setPublishes, indirect.shadowSetPublishes, indirect.catalogs, indirect.catalogsUnannounced, familyLanes, indirect.forwardRequested, indirect.forwardReady,
 			indirect.forwardFailed, indirect.forwardFailed ? " <- FAILED" : "", indirect.forwardWaits);
 		std::string skipped;
 		for (std::size_t i = 0; i < draws.skipped.size(); ++i)
@@ -251,11 +251,11 @@ namespace DCLF::Reports
 			"[DCLF] render thread scene CPU per frame: Present {:.3f} ms; BeforeShadowMaps' views {:.3f} "
 			"(max {:.3f}); EarlyPrepass's posts and material serving {:.3f} (max {:.3f})",
 			timing.eventsMs / frames, timing.sceneMs / frames, timing.sceneMaxMs, timing.buildMs / frames, timing.buildMaxMs);
-		if (const auto inputs = Scene::Coordinator::Get().TakeAccumulateInputStats(); inputs.ancestorMapsPosted || inputs.pipelineFramesPosted || inputs.pipelineBlocksMade || inputs.pipelineBlocksWaited)
+		if (const auto inputs = Scene::Coordinator::Get().TakeAccumulateInputStats(); inputs.ancestorMapsPosted || inputs.pipelineBlocksMade || inputs.pipelineBlocksWaited)
 			logger::info(
-				"[DCLF] accumulate frame inputs: room map {} posted, {} taken ({} objects' values moved; the joins' lookups: {} found, {} without a room or portal ancestor in the mirror, {} of a room the map does not name); pipeline frame {} posted, {} taken; {} new pipelines' blocks made by "
+				"[DCLF] accumulate frame inputs: room map {} posted, {} taken ({} objects' values moved; the joins' lookups: {} found, {} without a room or portal ancestor in the mirror, {} of a room the map does not name); {} new pipelines' blocks made by "
 				"the coordinator, {} waited for a pipeline frame",
-				inputs.ancestorMapsPosted, inputs.ancestorMapsTaken, inputs.ancestorValuesMoved, inputs.ancestorFound, inputs.ancestorNoKey, inputs.ancestorNotMapped, inputs.pipelineFramesPosted, inputs.pipelineFramesTaken, inputs.pipelineBlocksMade, inputs.pipelineBlocksWaited);
+				inputs.ancestorMapsPosted, inputs.ancestorMapsTaken, inputs.ancestorValuesMoved, inputs.ancestorFound, inputs.ancestorNoKey, inputs.ancestorNotMapped, inputs.pipelineBlocksMade, inputs.pipelineBlocksWaited);
 		const auto installs = Scene::FrameView::Get().TakePublicationStats();
 		logger::info(
 			"[DCLF] scene publications (installed with their snapshot): {} installed ({} skipped past by the builder), {} frames whose snapshot brought "

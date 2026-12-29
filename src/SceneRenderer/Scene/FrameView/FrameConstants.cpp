@@ -27,10 +27,8 @@ namespace SceneRenderer::Scene
 		const GeometryPort::PipelineFrame& portFrame = *FrameGlobals::Current().pipeline;
 		++geometryStats.samples;
 		const bool pipelineInputsMoved = portFrame.sun && (!geometryPortFrame || !portFrame.SamePipelineInputs(*geometryPortFrame));
-		if (portFrame.sun) {
+		if (portFrame.sun)
 			geometryPortFrame = portFrame;
-			PostPipelineFrame(portFrame);
-		}
 		// Versioned only when it differs.
 		FrameLighting frameLighting = frameCapture.lighting;
 		if (portFrame.sun)

@@ -787,7 +787,12 @@ namespace SceneRenderer
 			ankerl::unordered_dense::map<PipelineKey, std::chrono::steady_clock::time_point, PipelineKeyHash> usedSince;
 			Residency residency;
 			std::uint64_t revision = 0;
-			bool dirty = false;  // publish the catalog at the end of the pass
+			bool dirty = false;  // publish the catalog at the end of the pass, and wake a scene pass for it
+			// Publish it without a wake: what moved is only keys the startup step asked for, which no draw waits for.
+			bool dirtyUnasked = false;
+			bool unannounced = false;  // a catalog was published without a wake since the last one
+			bool announce = false;     // play asked for a key that such a catalog may hold
+			std::atomic<std::uint32_t> catalogs{ 0 }, catalogsUnannounced{ 0 };
 			struct ProgramFamilyCounters
 			{
 				std::atomic<std::uint32_t> requested{ 0 }, ready{ 0 }, failed{ 0 };
@@ -1059,7 +1064,7 @@ namespace SceneRenderer
 						a_family.counters.ready.fetch_add(1, std::memory_order_relaxed);
 						a_onReady(key);
 					}
-				lane.dirty = true;
+				lane.dirtyUnasked = true;  // the admissions marked what a draw waits for
 			}
 		}
 
@@ -1098,6 +1103,8 @@ namespace SceneRenderer
 		void TryRequestRefraction(Lane::Refraction& a_entry, bool a_lines);
 		void AdmitFamiliesAndForward();
 		void PublishCatalog();
+		/** @brief At the end of a pass: publishes the catalog when it moved, and wakes a scene pass when a draw may use what moved. */
+		void PublishMoved();
 		static std::string DescribeKey(const PipelineKey& a_key)
 		{
 			const auto family = KeyFamily(a_key.rasterFlags);

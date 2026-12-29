@@ -324,7 +324,9 @@ A publication (`ScenePublication`, `SceneRenderer/Scene/Model/Publication.h`) is
 - **The publication log** carries what must not be lost when the builder skips a publication: joins and leaves, movers that came and went, switches applied. The frame start
   walks it up to the newest.
 - **A pooled copy, not a new one.** Publishing brings an older copy of the tables up to date by replaying the logs.
-- **Pace.** A pass publishes when the builder has taken the last publication. Otherwise its changes go out with the next.
+- **Pace.** A pass publishes when the builder has taken the last publication. Otherwise its changes go out with the next, and the builder's take wakes the
+  scene lane for it. The builder starts on a publication when a render has taken the snapshot of the one before, or passed over it. That render wakes it.
+  Between two worlds no pass publishes, since no frame would adopt it. The next world's first frame input brings the changes.
 
 **Retirement.** Slots, references and buffers that a publication names return to use once no publication up to it lives (`RetirementChain`). GPU memory has
 [its own clock](#pooled-versions-and-the-retirement-clock).

@@ -192,15 +192,15 @@ namespace SceneRenderer
 		void LeaveWorld();
 		/** @brief Main thread, out of the world. a_scene left the post and won't be adopted. Counts as SceneTaken, so the next world's scenes are made. */
 		void ScenePassedOver(const std::shared_ptr<const void>& a_scene);
-		/** @brief Marks frame a_frame's scene pass as done. The builder publishes a payload only for a snapshot the frame will adopt. */
+		/** @brief Scene lane. Marks frame a_frame's scene pass as done, for the pump's watch and the reports. */
 		void NoteScenePassDone(std::uint32_t a_frame);
 		/** @brief Any thread. The frame of the newest finished scene pass, 0 before the first. */
 		std::uint32_t ScenePassDoneFrame() const;
 		/**
-		 * @brief Any thread. The sequence of the newest publication the builder has taken, 0 for none and ~0 without a builder.
-		 * The coordinator publishes again only after this, since a newer post would just replace the old one.
+		 * @brief Scene lane. Whether the builder took publication a_publication, or there is no builder. The coordinator publishes again only
+		 * then, since a newer post would just replace the old one. On false the builder wakes a scene pass when it takes it.
 		 */
-		std::uint64_t SnapshotWorkTaken() const;
+		bool SnapshotWorkTaken(std::uint64_t a_publication);
 		/** @brief Any thread. What the snapshot builder waits for, for a log line. */
 		std::string DescribeBuilderWait() const;
 		/** @brief For the snapshot report: the age of the oldest event an installed publication carried. */

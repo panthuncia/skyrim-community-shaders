@@ -96,9 +96,8 @@ namespace SceneRenderer
 			text += fmt::format("[DCLF] kept shapes against ones made again: {} checks, {} differ{}\n", keptShapes.checks, keptShapes.mismatches, keptShapes.Verdict(true));
 			keptShapes.Reset();
 		}
-		text += fmt::format("[DCLF] snapshot builder: {} passes, {} found nothing to do, {} publications passed through (deltas only); scene pass ends not waking it: {}\n",
-			std::exchange(snapshotBuilder.passes, 0), std::exchange(snapshotBuilder.idlePasses, 0), std::exchange(snapshotBuilder.passedThrough, 0),
-			passDoneWakesSkipped.exchange(0, std::memory_order_relaxed));
+		text += fmt::format("[DCLF] snapshot builder: {} passes, {} found nothing to do, {} publications passed through (deltas only)\n",
+			std::exchange(snapshotBuilder.passes, 0), std::exchange(snapshotBuilder.idlePasses, 0), std::exchange(snapshotBuilder.passedThrough, 0));
 		{
 			auto& b = snapshotBuilder;
 			text += fmt::format(
@@ -106,6 +105,8 @@ namespace SceneRenderer
 				"the builder {} (a small change), on the pool {}; {} work contexts replaced by the frame's for new main resources\n",
 				std::exchange(b.buildsStarted, 0), std::exchange(b.buildsDiscarded, 0), std::exchange(b.heldPasses, 0), std::exchange(b.stagesInline, 0),
 				std::exchange(b.stagesPooled, 0), std::exchange(b.contextsReplaced, 0));
+			text += fmt::format("[DCLF] publications held until a Begin took the last snapshot: {}, ms avg/p95/max {}\n", b.heldMs.size(), DCLF::Reports::Spread(b.heldMs, 2));
+			b.heldMs.clear();
 		}
 		if (auto& reuse = revisionReuse; reuse.kept || reuse.ran) {
 			std::string moved;

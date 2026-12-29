@@ -179,8 +179,6 @@ namespace SceneRenderer::Scene
 		}
 		/** @brief Render thread, EarlyPrepass. The next scene pass takes them. */
 		void PostAccumulateInputs();
-		/** @brief Render thread, Prepass. Posted latest-wins. */
-		void PostPipelineFrame(const GeometryPort::PipelineFrame& a_frame);
 		void InstallClaims();
 		/** @brief Any thread. Null during a load or before the first installation. */
 		std::shared_ptr<const SetSnapshot> FrameClaims() const { return RenderSide() ? renderClaims.Load() : frameClaims.Load(); }
