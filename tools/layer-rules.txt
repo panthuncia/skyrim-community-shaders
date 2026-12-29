@@ -159,3 +159,7 @@ except Snapshot/CoreFrame.cpp -> Features/LinearLighting.h
 except Snapshot/CoreFrame.cpp -> Features/SkySync.h
 except Snapshot/FrameCamera.cpp -> Features/CameraLatencyFix/LateLook.h
 except Snapshot/SideEffects.cpp -> Features/SubsurfaceScattering.h
+
+because two features tell a port of theirs one thing: a storm has other rules, and which rooms a light may reach
+except Features/PhysicalSky.cpp -> Features/DrawcallLimitFix/Integrations/PhysicalSky/StormReplacement.h
+except Features/LightLimitFix.cpp -> Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h
