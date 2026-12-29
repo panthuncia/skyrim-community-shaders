@@ -142,9 +142,7 @@ namespace SceneRenderer
 	{
 		const auto& g = FrameGlobals::Current();
 		LodFadeFrame frame;
-		frame.eye[0] = g.eye[0];
-		frame.eye[1] = g.eye[1];
-		frame.eye[2] = g.eye[2];
+		std::ranges::copy(g.eye, frame.eye);
 		frame.lodAdjust = g.lodAdjust;
 		frame.specularStart = g.specularStart;
 		frame.specularEnd = g.specularEnd;
@@ -154,8 +152,7 @@ namespace SceneRenderer
 		frame.defaultScale = g.fadeDefaultScale;
 		frame.metricOverride = g.fadeSpecialA;
 		frame.overridden = g.fadeSpecialA != g.fadeSpecialB ? 1.0f : 0.0f;
-		for (std::uint32_t type = 0; type < 16; ++type)
-			frame.divisors[type] = g.fadeTypeDivisors[type];
+		std::ranges::copy(g.fadeTypeDivisors, frame.divisors);
 		frame.fadesOn = g.fadesOn ? 1.0f : 0.0f;
 		frame.refractionStart = g.refractionStart;
 		frame.refractionEnd = g.refractionEnd;
@@ -216,45 +213,33 @@ namespace SceneRenderer
 
 	std::uint32_t SelectLightingTechnique(std::uint64_t f)
 	{
-		// The order of BSLightingShaderProperty::GetRenderPasses; later tests win.
-		std::uint32_t t = (f & Bit(Flag::kEnvMap)) ? 1u : 0u;
-		if (f & Bit(Flag::kGlowMap))
-			t = 2;
-		if ((f & (Bit(Flag::kParallax) | Bit(Flag::kParallaxOcclusion))) == Bit(Flag::kParallax))
-			t = 3;
-		if (f & Bit(Flag::kFace))
-			t = 4;
-		if (f & Bit(Flag::kFaceGenRGBTint))
-			t = 5;
-		if (f & Bit(Flag::kHairTint))
-			t = 6;
-		if (f & Bit(Flag::kParallaxOcclusion))
-			t = 7;
-		if (f & Bit(Flag::kMultiTextureLandscape))
-			t = 8;
-		if (f & Bit(Flag::kNoLODLandBlend))
-			t = 19;
-		if (f & Bit(Flag::kLODLandscape))
-			t = 18;
-		if (f & Bit(Flag::kLODObjects))
-			t = 13;
-		if (f & Bit(Flag::kHDLODObjects))
-			t = 15;
-		if (f & Bit(Flag::kMultiLayerParallax))
-			t = 11;
-		if (f & Bit(Flag::kTreeAnim))
-			t = 12;
-		if ((f & (Bit(Flag::kMultiIndexSnow) | Bit(Flag::kProjectedUV))) == (Bit(Flag::kMultiIndexSnow) | Bit(Flag::kProjectedUV)))
-			t = 14;
-		if (f & Bit(Flag::kEyeReflect))
-			t = 16;
+		// The order of BSLightingShaderProperty::GetRenderPasses; later tests win. A technique needs all of its flags.
+		static constexpr std::pair<std::uint64_t, std::uint32_t> kTechniques[]{
+			{ Bit(Flag::kEnvMap), 1 },
+			{ Bit(Flag::kGlowMap), 2 },
+			{ Bit(Flag::kParallax), 3 },  // with kParallaxOcclusion, 7 wins below
+			{ Bit(Flag::kFace), 4 },
+			{ Bit(Flag::kFaceGenRGBTint), 5 },
+			{ Bit(Flag::kHairTint), 6 },
+			{ Bit(Flag::kParallaxOcclusion), 7 },
+			{ Bit(Flag::kMultiTextureLandscape), 8 },
+			{ Bit(Flag::kNoLODLandBlend), 19 },
+			{ Bit(Flag::kLODLandscape), 18 },
+			{ Bit(Flag::kLODObjects), 13 },
+			{ Bit(Flag::kHDLODObjects), 15 },
+			{ Bit(Flag::kMultiLayerParallax), 11 },
+			{ Bit(Flag::kTreeAnim), 12 },
+			{ Bit(Flag::kMultiIndexSnow) | Bit(Flag::kProjectedUV), 14 },
+			{ Bit(Flag::kEyeReflect), 16 },
+		};
+		std::uint32_t t = 0;
+		for (const auto& [flags, technique] : kTechniques)
+			if ((f & flags) == flags)
+				t = technique;
 		return t;
 	}
 
-	std::uint32_t AlphaBlendModeOf(const SceneCapture::AlphaRecord& a_alpha)
-	{
-		return AlphaBlendModeOf(a_alpha.flags);
-	}
+	std::uint32_t AlphaBlendModeOf(const SceneCapture::AlphaRecord& a_alpha) { return AlphaBlendModeOf(a_alpha.flags); }
 
 	std::uint32_t AlphaBlendModeOf(std::uint16_t a_alphaFlags)
 	{
@@ -274,10 +259,7 @@ namespace SceneRenderer
 		return 0;
 	}
 
-	std::uint32_t DrawnBlendModeOf(const SceneCapture::AlphaRecord& a_alpha)
-	{
-		return DrawnBlendModeOf(a_alpha.flags);
-	}
+	std::uint32_t DrawnBlendModeOf(const SceneCapture::AlphaRecord& a_alpha) { return DrawnBlendModeOf(a_alpha.flags); }
 
 	std::uint32_t DrawnBlendModeOf(std::uint16_t a_alphaFlags)
 	{
@@ -339,12 +321,11 @@ namespace SceneRenderer
 			// decal groups. The first matching group takes the object. A decal or layer stays in its own group.
 			if (a_out.decalGroup)
 				return;
-			for (const auto& group : Extensions::HeldGroups()) {
-				if (!(f & group.propertyFlags) || !Extensions::ClassifyInputOn(group.heldWhile))
-					continue;
-				a_out.terrainGroup = group.group;
-				break;
-			}
+			for (const auto& group : Extensions::HeldGroups())
+				if ((f & group.propertyFlags) && Extensions::ClassifyInputOn(group.heldWhile)) {
+					a_out.terrainGroup = group.group;
+					return;
+				}
 		}
 
 		Ineligible DeriveForward(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, const AccumulatedPass* a_accumulated,
@@ -410,7 +391,7 @@ namespace SceneRenderer
 
 		// As GetRenderPasses builds it.
 		Ineligible DeriveRenderPassDescriptor(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out,
-			std::uint64_t f, std::uint32_t& a_derived)
+			std::uint64_t f)
 		{
 			const std::uint32_t technique = SelectLightingTechnique(f);
 			if (!IsSupportedTechnique(technique)) {
@@ -422,38 +403,33 @@ namespace SceneRenderer
 			// Without colours in the mesh the shader takes white.
 			if ((f & Bit(Flag::kVertexColors)) && a_leaf.VertexColors())
 				d |= Bit(LightingFlag::VC);
-			// GetRenderPasses copies kSkinned into bit 1 even without a skin. Static fish and buckets carry it.
-			if (f & Bit(Flag::kSkinned))
-				d |= Bit(LightingFlag::Skinned);
-			// The snow conditions add bits 19 and 21 on top, which are not derived.
-			if (f & Bit(Flag::kProjectedUV))
-				d |= Bit(LightingFlag::ProjectedUV);
-			if (f & Bit(Flag::kModelSpaceNormals))
-				d |= Bit(LightingFlag::ModelSpaceNormals);
-			if (f & (Bit(Flag::kSpecular) | Bit(Flag::kMultiIndexSnow)))
-				d |= Bit(LightingFlag::Specular);
-			if (f & Bit(Flag::kSoftLighting))
-				d |= Bit(LightingFlag::SoftLighting);
-			if (f & Bit(Flag::kRimLighting))
-				d |= Bit(LightingFlag::RimLighting);
-			if (f & Bit(Flag::kBackLighting))
-				d |= Bit(LightingFlag::BackLighting);
-			if (f & Bit(Flag::kAnisotropicLighting))
-				d |= Bit(LightingFlag::AnisoLighting);
+			// GetRenderPasses copies kSkinned into bit 1 even without a skin. Static fish and buckets carry it. The snow conditions add bits 19 and 21 on
+			// top, which are not derived.
+			static constexpr std::pair<std::uint64_t, LightingFlag> kCopied[]{
+				{ Bit(Flag::kSkinned), LightingFlag::Skinned },
+				{ Bit(Flag::kProjectedUV), LightingFlag::ProjectedUV },
+				{ Bit(Flag::kModelSpaceNormals), LightingFlag::ModelSpaceNormals },
+				{ Bit(Flag::kSpecular) | Bit(Flag::kMultiIndexSnow), LightingFlag::Specular },
+				{ Bit(Flag::kSoftLighting), LightingFlag::SoftLighting },
+				{ Bit(Flag::kRimLighting), LightingFlag::RimLighting },
+				{ Bit(Flag::kBackLighting), LightingFlag::BackLighting },
+				{ Bit(Flag::kAnisotropicLighting), LightingFlag::AnisoLighting },
+				{ Bit(Flag::kCharacterLighting), LightingFlag::CharacterLight },
+			};
+			for (const auto& [any, copied] : kCopied)
+				if (f & any)
+					d |= Bit(copied);
 			// GetRenderPasses (AE 106516) gives every decal without kMultiIndexSnow DoAlphaTest, whatever its alpha property.
 			if (a_leaf.AlphaTesting() ||
 				((f & (Bit(Flag::kDecal) | Bit(Flag::kDynamicDecal))) && !(f & Bit(Flag::kMultiIndexSnow))))
 				d |= Bit(LightingFlag::DoAlphaTest);
-			if (f & Bit(Flag::kCharacterLighting))
-				d |= Bit(LightingFlag::CharacterLight);
 			// The world map puts kMenuScreen on distant land and objects for its own look.
 			if ((f & Bit(Flag::kMenuScreen)) && (f & (Bit(Flag::kLODLandscape) | Bit(Flag::kLODObjects) | Bit(Flag::kHDLODObjects))))
 				d |= Bit(LightingFlag::WorldMap);
 
 			// GetRenderPasses hooks, such as TruePBR swapping Specular for TruePbr.
 			const Api::LightingJoinView view{ a_property, a_leaf, a_leaf.node ? a_leaf.node->facts : Extensions::ReferenceFactsNone(), a_property.contributorBits };
-			d = Extensions::DeriveLightingPass(d, view);
-			a_derived = d;
+			a_out.derivedPass = Extensions::DeriveLightingPass(d, view);
 			return Ineligible::None;
 		}
 	}
@@ -485,17 +461,13 @@ namespace SceneRenderer
 			return reason;
 
 		// For an object whose LOD fades have not run out. The draw does the fades, so this is the same at every distance.
-		std::uint32_t derived = 0;
-		const Ineligible derivedReason = DeriveRenderPassDescriptor(a_property, a_leaf, a_out, f, derived);
-
-		if (derivedReason != Ineligible::None)
-			return derivedReason;
-		a_out.derivedPass = derived;
-		std::uint32_t d = derived;
+		if (const Ineligible reason = DeriveRenderPassDescriptor(a_property, a_leaf, a_out, f); reason != Ineligible::None)
+			return reason;
+		std::uint32_t d = a_out.derivedPass;
 		if (a_accumulated) {
 			// A registered pass gives only kRegisteredPassBits, and StaticShadowBits the shadow bits. A layer's pass has none of those, because the
 			// registrations write light masks on the main property alone (AE 106567).
-			d = (derived & ~kRegisteredPassBits) | (a_accumulated->technique & kRegisteredPassBits) | (a_layer ? 0u : StaticShadowBits(a_leaf, false, &a_property)) |
+			d = (d & ~kRegisteredPassBits) | (a_accumulated->technique & kRegisteredPassBits) | (a_layer ? 0u : StaticShadowBits(a_leaf, false, &a_property)) |
 			    SunlitInteriorBits();
 			// Screen-door fade: Lighting.hlsl discards against a 4x4 pattern, so the object stays opaque and the Z-prepass dithers identically.
 		}
