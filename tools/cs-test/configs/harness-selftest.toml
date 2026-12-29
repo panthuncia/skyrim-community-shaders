@@ -1,6 +1,7 @@
 # The test harness's own features: injected saved settings, a call step, a setting step that writes several settings, shots that wait for
 # the change before them (await), an org: step, and the graph frame counts at the exit. Look in the log for "await 'adopted' held" with a
 # rising revision for each shot. --set 'expect.graph_frames={min={"cs.ssgi"=10000000}}' must fail the run.
+# SettingsUser.json must be the same after the run as before it.
 # Compose it: native-vulkan+harness-selftest.
 extends = ["base"]
 steps = """

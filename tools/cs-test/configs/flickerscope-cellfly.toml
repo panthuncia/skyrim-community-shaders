@@ -1,7 +1,7 @@
 # FlickerScope ("fly", the clean scene) and the flicker watch ("watch", threshold 20) on the same frames of a flight over many cells: seed
 # 1, six legs, 2500 units a second, 1500 units over the ground, first person, collision off, the scene pinned.
 # `python -m cstest.flickerscope <run> --watch watch` compares the two, and flickerdiff two runs.
-# --set fly.segment=N replays 20 seconds of it: the camera warps there and waits for the land, and the scope starts with the flight
+# --set fly.segment=N replays 20 seconds of it: the camera warps there and waits for the land and `fly.settle_s` more, and the scope starts with the flight
 # (signal 2). Compose it: native-vulkan+flickerscope-cellfly.
 extends = ["base"]
 steps = """

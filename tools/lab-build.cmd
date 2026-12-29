@@ -5,6 +5,7 @@ rem   tools\lab-build.cmd [--configure] [--fresh] <worktree> [build dir] [-j N]
 rem
 rem The build dir defaults to build\Opt and N to 4. --configure runs the Dev-Fast preset into the build dir first, optimized unless
 rem it is build\Dev-Fast, and keeps what is built. --fresh compiles everything again.
+rem A build dir configured here sees its worktree as W:\ (build-root.py), so seed-build.py can copy it to another worktree.
 rem From bash: cmd //c "tools\lab-build.cmd C:\path\to\worktree".
 rem Killing this script does not stop its build: stop the build's lab-build.py process. That file describes the steps.
 rem Run it from the main checkout for any worktree: the cs-test beside this script reads the lab's hold. CS_TEST_MAIN names
