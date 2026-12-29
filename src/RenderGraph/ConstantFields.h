@@ -11,12 +11,10 @@
  *     struct MyConstants { MY_CONSTANTS(CONSTANT_FIELD, CONSTANT_FIELD_ARRAY) };
  *     CS_ASSERT_CONSTANT_LAYOUT(MyConstants, MY_CONSTANTS);
  *
- * The list gives both sides the same names, types and order. The assertion compares each field's C++ offset with the
- * offset HLSL's cbuffer packing gives it, so a field that would cross a 16-byte row does not compile.
+ * The assertion compares each field's C++ offset with HLSL's cbuffer packing, so a field that would cross a 16-byte row does not compile.
  */
 namespace ConstantFields
 {
-	/** @brief HLSL's size of a type a list may use. Other types do not compile. */
 	template <class T>
 	inline constexpr std::size_t kHlslBytes = 0;
 	template <>
@@ -46,12 +44,12 @@ namespace ConstantFields
 		return { a_offset, sizeof(T), a_count };
 	}
 
-	/** @brief Whether every field lies where cbuffer packing puts it, and the struct ends with the last field's row. */
+	/** @brief Whether every field lies where cbuffer packing puts it. */
 	consteval bool MatchCbuffer(std::initializer_list<Field> a_fields, std::size_t a_structBytes)
 	{
 		std::size_t end = 0;
 		for (const auto& field : a_fields) {
-			// Arrays and matrices start on a row. Any other field moves to the next row when it would cross one.
+			// Arrays and matrices start on a row. Any other field moves on when it would cross one.
 			const bool rows = field.count != 0 || field.bytes > 16;
 			if (rows || end % 16 + field.bytes > 16)
 				end = (end + 15) / 16 * 16;
@@ -74,7 +72,6 @@ using RowMatrix = float4x4;
 #define CONSTANT_FIELD_CHECK(T, N) ConstantFields::Of<T>(offsetof(Constants, N), 0),
 #define CONSTANT_FIELD_ARRAY_CHECK(T, N, C) ConstantFields::Of<T>(offsetof(Constants, N), C),
 
-/** @brief A compile error unless STRUCT, made from the field list FIELDS, has the layout HLSL gives a cbuffer of that list. */
 #define CS_ASSERT_CONSTANT_LAYOUT(STRUCT, FIELDS)                                                                             \
 	static_assert([]() consteval {                                                                                            \
 		using Constants = STRUCT;                                                                                             \

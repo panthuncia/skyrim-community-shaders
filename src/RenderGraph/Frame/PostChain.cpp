@@ -26,8 +26,7 @@ namespace RenderGraph::Frame::PostChain
 {
 	namespace
 	{
-		// Engine globals the chain reads, each the value the engine's own test reads (SE 1.5.97 / AE 1.6.1170).
-		// ImageSpaceEffectHDR::Render (100465 / 107183) state. The last-level parity flips on each render.
+		// The globals the engine's own tests read (SE 1.5.97 / AE 1.6.1170), of ImageSpaceEffectHDR::Render (100465 / 107183).
 		constexpr REL::RelocationID kLuminanceStopAt2{ 513488, 391336 };
 		constexpr REL::RelocationID kLuminanceStopOverride{ 528106, 415051 };
 
@@ -43,8 +42,7 @@ namespace RenderGraph::Frame::PostChain
 		{
 			bool inChain = false;          // while RunWorld runs
 			bool refractionDrawn = false;  // since the refraction effect last ran
-			// UpdateJitter's index into the State tables.
-			std::uint32_t jitterIndex = 0;
+			std::uint32_t jitterIndex = 0;  // UpdateJitter's, into the State tables
 			bool jitterIndexRead = false;
 			PostFields lastChain;  // of the last frame that drew the chain
 		};
@@ -64,7 +62,7 @@ namespace RenderGraph::Frame::PostChain
 	{
 		auto& state = Get();
 		state.inChain = true;
-		// The world stages end here at the latest, in frame order, so the post+UI stage, which opens last, takes the chain's taps.
+		// The world stages end here at the latest, so the post+UI stage takes the chain's taps.
 		for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(SegmentId::Ui); ++segment)
 			(void)FrameAnchors::TapPoint(static_cast<SegmentId>(segment));
 		Engine::ImageSpace::WorldPostProcess(a_target);
@@ -76,20 +74,20 @@ namespace RenderGraph::Frame::PostChain
 		Engine::ImageSpace::OnEndOfFrame(true, a_final);
 		Engine::ImageSpace::WorldEndOfFrame(a_source, a_final);
 		Engine::ImageSpace::OnEndOfFrame(false);
-		// The post chain's steps end here. A later tap at their anchors, such as a menu scene's tonemap, is not the world's.
+		// A later tap at these anchors, such as a menu scene's tonemap, is not the world's.
 		FrameAnchors::EndWorldSteps(SegmentId::Ui);
 	}
 
 	std::array<float, 2> UpdateJitter(RE::BSGraphics::State* a_state)
 	{
 		// BSGraphics::State (AE 411479): the table index at +0xC0, x and y tables of eight at +0xC4 and +0xE4 (SE 8 bytes lower, AE 1.7.104
-		// 16 higher), the screen size at +0x24 / +0x28. The engine's UpdateJitter (AE 77518, SE 75709) reads the same.
+		// 16 higher), the screen size at +0x24 / +0x28, as in the engine's UpdateJitter (AE 77518, SE 75709).
 		auto& state = Get();
 		auto* base = reinterpret_cast<std::byte*>(a_state);
 		const auto at = [&](std::uintptr_t a_offset) { return reinterpret_cast<float*>(base + a_offset); };
 		const std::uintptr_t table = Util::VersionedRelocation::Select<std::uintptr_t>(0xB8, 0xC0, 0xD0);
 		auto* index = reinterpret_cast<std::uint32_t*>(base + table);
-		// CS's own index from the first call on. The engine's starts it, so the sequence continues where the engine left it.
+		// CS's own index after the first call, which takes the engine's.
 		if (!std::exchange(state.jitterIndexRead, true))
 			state.jitterIndex = *index;
 		std::array<float, 2> jitter{};
@@ -107,8 +105,7 @@ namespace RenderGraph::Frame::PostChain
 	PostFields Read()
 	{
 		PostFields fields;
-		// What the game decides comes from the snapshot, as the effects CS draws do. Refraction's slot is render state: its geometry turns it
-		// on. The adaptation resets by the snapshot's count.
+		// From the snapshot, except refraction's slot: it is render state that the drawn geometry turns on.
 		const auto* in = Engine::ImageSpace::SnapshotInputs();
 		if (!in || !in->read)
 			return fields;
@@ -121,9 +118,9 @@ namespace RenderGraph::Frame::PostChain
 		fields.effects11 = globals::state && globals::state->PeekTonemapOwner() == ::State::TonemapOwner::kEffects11;
 		fields.bloom = static_cast<std::uint8_t>(std::clamp(static_cast<std::int32_t>(in->base.hdr.bloomBlurRadius) - 1, 0, 6));
 		fields.taa = Util::GetTemporal();
-		// Upscaling turns the engine's TAA on just before the end-of-frame effects and off after, so the flag at Begin says nothing.
+		// Upscaling turns the engine's TAA on only around the end-of-frame effects.
 		auto& upscaling = globals::features::upscaling;
-		// The adopted revision's method, so the evaluate switches in with its build and textures.
+		// The adopted revision's, so the evaluate switches in with its build and textures.
 		const auto method = upscaling.FrameUpscaleMethod();
 		if (upscaling.loaded)
 			fields.taa = !Upscaling::IsUpscalerSuspended() && method == Upscaling::UpscaleMethod::kTAA;
@@ -160,15 +157,13 @@ namespace RenderGraph::Frame::PostChain
 
 	std::uint32_t VolumetricParity()
 	{
-		// CS's VL counter: the engine's VL render does not run.
 		return VolumetricLightingPasses::NativeParity();
 	}
 
 	void OnBegin(Description& a_frame)
 	{
-		// A frame without the chain keeps the last one's fields. The post+UI stage's schedules are recorded ahead from them when a build
-		// attaches behind a menu, and the first world frame after the menu runs those. Recorded for a chain that is off, they
-		// would hold only its gated passes.
+		// A frame without the chain keeps the last one's fields: a build attached behind a menu records the post+UI schedules ahead from them, and
+		// the first world frame after the menu runs those.
 		auto& last = Get().lastChain;
 		if (a_frame.kind == Kind::World || (a_frame.kind == Kind::FrozenWorld && a_frame.capture)) {
 			if (const auto now = Read(); now.read)
@@ -188,7 +183,7 @@ namespace RenderGraph::Frame::PostChain
 		if (world->ssrDownsample && world->ssrDivider > 1)
 			fields.ssrDownsample = world->ssrDivider == 4 ? 2 : 1;
 		fields.ssrBlur = world->ssrBlur;
-		// The native scope stages the same steps (NativeWorld's SsaoSteps).
+		// NativeWorld's SsaoSteps stages the same.
 		fields.saoDraws = Engine::ImageSpace::SaoDraws(*world);
 		fields.saoFocus = inputs->FocusFromDepth();
 		fields.saoTemporal = world->saoTemporal;

@@ -1,5 +1,4 @@
-// Frame anchors: engine textures imported into the graph. An image has one graph slot. A new texture of the same shape
-// under an id becomes that slot's next version, adopted with a frame revision.
+// Engine textures imported into the graph. A new texture of the same shape under an id becomes the next version of the id's slot.
 
 #include "RenderGraph/FrameAnchorsInternal.h"
 
@@ -36,7 +35,7 @@ namespace FrameAnchors
 
 	namespace
 	{
-		/** @brief The import's description, with its views as their owner made them. Any view may be null. */
+		/** @brief Any view may be null. */
 		org::TextureDescription DescribeColour(const D3D11_TEXTURE2D_DESC& a_desc, ID3D11ShaderResourceView* a_srv, ID3D11RenderTargetView* a_rtv,
 			ID3D11UnorderedAccessView* a_uav)
 		{
@@ -62,7 +61,7 @@ namespace FrameAnchors
 				a_uav->GetDesc(&view);
 				desc.hasUAV = true;
 				desc.uavFormat = rhi::helpers::ToRHI(view.Format);
-				// A CPU-side UAV too, so AnchorPasses::Clear can clear it.
+				// For AnchorPasses::Clear.
 				desc.hasNonShaderVisibleUAV = true;
 			}
 			return desc;
@@ -90,47 +89,38 @@ namespace FrameAnchors
 			return desc;
 		}
 
-		/** @brief Width, height and format of a version's backing, whether imported or made by ORG. */
-		std::uint32_t WidthOf(const org::Resource* a_resource)
+		/** @brief a_read of a version's backing, whether imported or made by ORG. Zero or Unknown for anything else. */
+		template <class Read>
+		auto ReadBacking(const org::Resource* a_resource, Read a_read)
 		{
 			if (const auto* external = dynamic_cast<const org::ExternalTextureResource*>(a_resource))
-				return external->GetWidth();
+				return a_read(*external);
 			if (const auto* texture = dynamic_cast<const org::PixelBuffer*>(a_resource))
-				return texture->GetWidth();
-			return 0;
+				return a_read(*texture);
+			return decltype(a_read(std::declval<const org::PixelBuffer&>())){};
+		}
+
+		std::uint32_t WidthOf(const org::Resource* a_resource)
+		{
+			return ReadBacking(a_resource, [](const auto& a_texture) { return a_texture.GetWidth(); });
 		}
 
 		std::uint32_t HeightOf(const org::Resource* a_resource)
 		{
-			if (const auto* external = dynamic_cast<const org::ExternalTextureResource*>(a_resource))
-				return external->GetHeight();
-			if (const auto* texture = dynamic_cast<const org::PixelBuffer*>(a_resource))
-				return texture->GetHeight();
-			return 0;
+			return ReadBacking(a_resource, [](const auto& a_texture) { return a_texture.GetHeight(); });
 		}
 
-		rhi::Format FormatOf(const org::Resource* a_resource)
-		{
-			if (const auto* external = dynamic_cast<const org::ExternalTextureResource*>(a_resource))
-				return external->GetFormat();
-			if (const auto* texture = dynamic_cast<const org::PixelBuffer*>(a_resource))
-				return texture->GetFormat();
-			return rhi::Format::Unknown;
-		}
-
-		/** @brief A view's format as the backing makes it. An unnamed one is the description's own format. */
 		rhi::Format ViewFormat(rhi::Format a_view, const org::TextureDescription& a_desc)
 		{
 			return a_view != rhi::Format::Unknown ? a_view : a_desc.format;
 		}
 
-		/** @brief Whether a backing view serves a requested one. An unnamed format asks for any. */
+		/** @brief An unnamed format asks for any. */
 		bool HasView(bool a_have, rhi::Format a_haveFormat, bool a_want, rhi::Format a_wantFormat)
 		{
 			return !a_want || (a_have && (a_wantFormat == rhi::Format::Unknown || a_haveFormat == a_wantFormat));
 		}
 
-		/** @brief Whether a backing described by a_have has every view a_want asks for, in its format. */
 		bool Covers(const org::TextureDescription& a_have, const org::TextureDescription& a_want)
 		{
 			return HasView(a_have.hasSRV, ViewFormat(a_have.srvFormat, a_have), a_want.hasSRV, a_want.srvFormat) &&
@@ -140,8 +130,7 @@ namespace FrameAnchors
 			       (!a_want.hasNonShaderVisibleUAV || a_have.hasNonShaderVisibleUAV) && (!a_want.isCubemap || a_have.isCubemap);
 		}
 
-		/** @brief a_have plus the views of a_want it lacks. Its format stays a_have's, so the shape class is the same.
-		*  A view both have in different formats keeps a_have's, and a_conflict names it. */
+		/** @brief a_have plus the views of a_want it lacks. A view both have in different formats keeps a_have's, and a_conflict names it. */
 		org::TextureDescription MergeViews(const org::TextureDescription& a_have, const org::TextureDescription& a_want, std::string& a_conflict)
 		{
 			auto merged = a_have;
@@ -167,7 +156,6 @@ namespace FrameAnchors
 			return merged;
 		}
 
-		/** @brief a_desc's subresources from the image, the same for every importer. Slices form cubes when a_desc asks for a cube. */
 		void DescribeSubresources(org::TextureDescription& a_desc, const NativeImageInfo& a_image)
 		{
 			a_desc.imageDimensions.clear();
@@ -181,24 +169,19 @@ namespace FrameAnchors
 			a_desc.arraySize = slices;
 		}
 
-		/** @brief Limits each kind of import line to the first 16, since they repeat when a texture is made again. */
+		/** @brief Only the first 16 of each kind: they repeat whenever a texture is made again. */
 		bool LogImportLine(std::atomic<std::uint32_t>& a_count)
 		{
 			return a_count.fetch_add(1, std::memory_order_relaxed) < 16;
 		}
 
-		/**
-		* @brief The backing of a new slot for a_image. This is the one place an image becomes a graph resource. Null on failure.
-		* An image native made has a graph-owned texture, which already has every view its bind flags allow. a_imported says
-		* whether the backing is the anchors' own import (registered in ImageRegistry by ImportGraphTexture) or native's texture.
-		*/
+		/** @brief The one place an image becomes a graph resource. Null on failure. a_imported is false when native's own texture is the backing. */
 		std::shared_ptr<org::GloballyIndexedResource> MakeBacking(const NativeImageInfo& a_image,
 			org::TextureDescription& a_desc, const std::string& a_id, bool& a_imported)
 		{
 			auto& runtime = RenderGraphRuntime::Get();
 			const auto image = reinterpret_cast<std::uint64_t>(a_image.image);
 			a_imported = false;
-			// A tracked texture's graph resource, registered when native made it.
 			std::shared_ptr<org::GloballyIndexedResource> owned;
 			if (const auto entry = RenderGraph::ImageRegistry::Find(image); entry && entry->kind == RenderGraph::ImageRegistry::Kind::Owned)
 				owned = std::dynamic_pointer_cast<org::GloballyIndexedResource>(entry->resource);
@@ -225,23 +208,19 @@ namespace FrameAnchors
 			return resource;
 		}
 
-		/**
-		* @brief The graph resource ORG already made for this image, such as a twin's export or an engine texture.
-		* Null when there is none or it lacks a requested view. The caller then imports the image.
-		*/
+		/** @brief The graph resource ORG already made for this image, else null. Fatal when it lacks a requested view. */
 		Texture MadeTexture(ID3D11Texture2D* a_texture, std::uint64_t a_image, const org::TextureDescription& a_desc, std::string_view a_by)
 		{
-			// Native makes an exempt texture's graph resource on its first lookup. Look it up first so the image keeps one resource.
+			// Native makes an exempt texture's graph resource on its first lookup, so this comes before Find.
 			if (a_texture && !a_desc.hasRTV && !a_desc.hasUAV && !a_desc.hasDSV)
 				(void)RenderGraph::Engine::Native::ImmutableTextureOf(a_texture, DXGI_FORMAT_UNKNOWN);
 			auto made = RenderGraph::ImageRegistry::Find(a_image);
 			if (!made || made->kind != RenderGraph::ImageRegistry::Kind::Made)
 				return {};
-			// A slot that moved on to another version no longer stands for this resource.
 			if (made->slot && made->slot->CurrentResource() != made->resource)
 				made->slot.reset();
 			if (made->views && !Covers(*made->views, a_desc)) {
-				// Importing the image again would make a second live graph resource of it, which ImageRegistry refuses.
+				// A second import would be a second live graph resource of the image.
 				RenderGraph::Fatal("frame anchors", fmt::format("{} asks for a view '{}' ({}) lacks. An image has one graph resource, so '{}' must be made "
 																"with every view its importers use.",
 														a_by, made->name, made->owner, made->name));
@@ -255,53 +234,34 @@ namespace FrameAnchors
 			return Texture(std::move(made->resource));
 		}
 
-		/** @brief How a new backing joined an import's slot. */
 		enum class Joined : std::uint8_t
 		{
-			Version,   // the slot's next version, same size, pending in the revision being prepared. Nothing is rebuilt
-			Resized,   // the slot's next version, new size, pending. Passes that read the size at build are made again
-			NewShape,  // new format, mip or slice count. A new slot, and graphs using the old one rebuild
-			Refused,   // asked for outside the adoption point: a tap error, and the slot keeps its version
+			Version,   // the next version, same size. Nothing is rebuilt
+			Resized,   // the next version. Passes that read the size at build are made again
+			NewShape,  // new format, mip or slice count: a new slot, and graphs using the old one rebuild
+			Refused,   // outside the adoption point
 		};
 
-		/** @brief Where an import call came from, for its errors: "Features/Foo.cpp:12 (Bar)". */
-		std::string CallerText(const std::source_location& a_caller)
-		{
-			std::string_view file = a_caller.file_name();
-			for (const std::string_view root : { "src\\", "src/" })
-				if (const auto at = file.rfind(root); at != std::string_view::npos) {
-					file.remove_prefix(at + root.size());
-					break;
-				}
-			return fmt::format("{}:{} ({})", file, a_caller.line(), a_caller.function_name());
-		}
-
-		/**
-		* @brief An import may change its texture or views only inside the frame's adoption point, where declared clients' keys run.
-		* Elsewhere the change was discovered mid-frame: a tap error naming the import and its caller. Returns whether it is refused.
-		*/
+		/** @brief An import may change its texture or views only while the frame's adoption point runs the declared clients' keys. Elsewhere
+		*  it is a tap error. */
 		bool RefusedOutsideAdoption(std::string_view a_id, std::string_view a_change, const std::source_location& a_caller)
 		{
 			if (RenderGraph::Frame::Boundary::InAdoptionPoint())
 				return false;
 			RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::OutsideAdoption, RenderGraph::Frame::SegmentId::Count,
-				fmt::format("the import '{}' {} at {}, outside the frame's adoption point. An import changes only when a frame revision starts: "
+				fmt::format("the import '{}' {} at {} ({}), outside the frame's adoption point. An import changes only when a frame revision starts: "
 							"import it in a declared client's key, with the variable it follows as a dependency",
-					a_id, a_change, CallerText(a_caller)));
+					a_id, a_change, RenderGraph::Frame::Driver::SiteOf(a_caller), a_caller.function_name()));
 			return true;
 		}
 
-		/** @brief Whether two images can be versions of one slot: the same format, mip count and slice count. */
 		bool SameShapeClass(const NativeImageInfo& a_left, const NativeImageInfo& a_right)
 		{
 			return a_left.format == a_right.format && (std::max)(a_left.mipLevels, 1u) == (std::max)(a_right.mipLevels, 1u) &&
 			       (std::max)(a_left.arrayLayers, 1u) == (std::max)(a_right.arrayLayers, 1u);
 		}
 
-		/**
-		* @brief a_next as a_slot's next version, if the shape class matches. Inside the adoption point only: the version is pending
-		* in the revision being prepared, recorded with it and adopted with it (Revision::PublishTexture). a_owner keeps it alive.
-		*/
+		/** @brief Makes a_next the pending next version of a_slot, if the shape class matches. a_owner keeps it alive. */
 		Joined JoinSlot(const std::shared_ptr<org::VersionedTexture>& a_slot, std::shared_ptr<org::GloballyIndexedResource> a_next,
 			const NativeImageInfo& a_from, const NativeImageInfo& a_to, std::shared_ptr<const void> a_owner, std::string_view a_id,
 			std::string_view a_change, const std::source_location& a_caller)
@@ -315,10 +275,7 @@ namespace FrameAnchors
 			return sameSize ? Joined::Version : Joined::Resized;
 		}
 
-		/**
-		* @brief The import whose slot ImageRegistry names for a_image: an id import or a held loose slot. Null if none.
-		* The registry entry of each import's backing carries its slot (NoteBacking).
-		*/
+		/** @brief The id import or held loose slot whose slot a_image has in ImageRegistry. */
 		std::shared_ptr<EngineImport> FindImage(State& a_state, std::uint64_t a_image)
 		{
 			const auto entry = RenderGraph::ImageRegistry::Find(a_image);
@@ -337,7 +294,7 @@ namespace FrameAnchors
 			return nullptr;
 		}
 
-		/** @brief a_backing is a_import's current version: its ImageRegistry entry takes a_slot, so FindImage finds the import by image. */
+		/** @brief Makes a_backing the import's current version, and lets FindImage find the import by its image. */
 		void NoteBacking(EngineImport& a_import, const std::shared_ptr<org::GloballyIndexedResource>& a_backing, bool a_imported,
 			const std::shared_ptr<org::VersionedTexture>& a_slot)
 		{
@@ -346,10 +303,7 @@ namespace FrameAnchors
 			RenderGraph::ImageRegistry::SetSlot(a_backing.get(), a_slot);
 		}
 
-		/**
-		* @brief The anchors stop following a_import's backing, before its image can go. Their own import is retired. Native's texture
-		* stays registered and only loses the slot. Frames may still finish with either.
-		*/
+		/** @brief Before the image can go. The anchors' own import is retired; native's texture only loses the slot. */
 		void LetGoOfBacking(EngineImport& a_import)
 		{
 			const auto backing = a_import.backing.lock();
@@ -360,21 +314,19 @@ namespace FrameAnchors
 				RenderGraph::ImageRegistry::Retire(backing.get());
 				return;
 			}
-			// Found through the D3D11 texture: a relocation may have moved it to another image since the import.
+			// By the D3D11 texture, since a relocation may have changed its image.
 			if (const auto entry = RenderGraph::ImageRegistry::Find(a_import.texture.get()); entry && entry->resource == backing && entry->slot == a_import.Slot())
 				RenderGraph::ImageRegistry::SetSlot(backing.get(), nullptr);
 		}
 
-		/** @brief Whether an id other than a_except names a_import. */
 		bool NamedElsewhere(const State& a_state, const std::shared_ptr<EngineImport>& a_import, std::string_view a_except)
 		{
 			return std::ranges::any_of(a_state.imports, [&](const auto& a_entry) { return a_entry.first != a_except && a_entry.second == a_import; });
 		}
 
 		/**
-		* @brief An owner for a slot version over the anchors' own import, which does not own its image: the D3D11 texture does. The
-		* version holds it, so a graph or a kept build still naming the slot after the id moved on never names a released image.
-		* Null for native's graph-owned texture, which owns its image.
+		* @brief Keeps the D3D11 texture alive for a slot version over the anchors' own import, so a graph that still names the version never
+		* names a released image. Native's graph-owned texture owns its image and needs none.
 		*/
 		std::shared_ptr<const void> HeldTexture(ID3D11Texture2D* a_texture, bool a_imported, std::shared_ptr<const void> a_also = {})
 		{
@@ -387,11 +339,8 @@ namespace FrameAnchors
 			return std::make_shared<const std::pair<std::shared_ptr<const void>, std::shared_ptr<const void>>>(std::move(held), std::move(a_also));
 		}
 
-		/**
-		* @brief Makes a_import's slot serve a_want's views too. The first import declared every view the bind flags allow, so this
-		* is only for a view in another format or one the flags do not give. Inside the adoption point the image is imported again
-		* with the views as a pending version. Outside it is a tap error. Passes keep declaring the slot, so nothing is rebuilt.
-		*/
+		/** @brief Makes a_import's slot serve a_want's views too, by importing the image again as a pending version. Inside the adoption
+		*  point only. */
 		void EnsureViews(const std::shared_ptr<EngineImport>& a_import, const org::TextureDescription& a_want, std::string_view a_by,
 			const std::source_location& a_caller)
 		{
@@ -410,7 +359,7 @@ namespace FrameAnchors
 			if (Covers(a_import->views, merged))
 				return;
 			const auto old = slot->CurrentResource();
-			// A graph-owned texture already has every view its bind flags allow. A new import would only duplicate it.
+			// It already has every view its bind flags allow.
 			if (dynamic_cast<const org::PixelBuffer*>(old.get())) {
 				static std::atomic<std::uint32_t> logged{ 0 };
 				if (LogImportLine(logged))
@@ -420,21 +369,18 @@ namespace FrameAnchors
 			if (RefusedOutsideAdoption(a_import->id, fmt::format("was asked by {} for views its slot lacks", a_by), a_caller))
 				return;
 			DescribeSubresources(merged, a_import->info);
-			// The image has one live graph resource, so the current one is retired before the image is imported again.
-			// Frames still bind the old version until the revision is adopted.
+			// One live graph resource per image, so the current one goes first. Frames bind the old version until the revision is adopted.
 			const auto current = a_import->ownsBacking ? a_import->backing.lock() : nullptr;
 			if (current)
 				RenderGraph::ImageRegistry::Retire(current.get());
 			auto& runtime = RenderGraphRuntime::Get();
 			auto next = RenderGraph::ImportGraphTexture(org::host::Device(*runtime.Host()), a_import->info, merged, a_import->id.c_str());
-			// A loose slot's versions keep its entry, and with it the D3D11 texture.
 			std::shared_ptr<const void> owner;
 			if (!a_import->slot)
 				owner = a_import;
 			else
 				owner = HeldTexture(a_import->texture.get(), true);
 			if (!next || JoinSlot(slot, next, a_import->info, a_import->info, std::move(owner), a_import->id, "", a_caller) != Joined::Version) {
-				// The current version stays the image's graph resource.
 				if (next)
 					RenderGraph::ImageRegistry::Retire(next.get());
 				if (current)
@@ -450,13 +396,11 @@ namespace FrameAnchors
 				logger::info("[ORG] frame anchors: {}'s slot gets the views {} asks for with the next frame revision: a version of the same image", a_import->id, a_by);
 		}
 
-		/** @brief Whether a DXGI format is typeless, so a view's format cannot be taken from it. */
 		bool Typeless(DXGI_FORMAT a_format) { return DirectX::IsTypeless(a_format, false); }
 
 		/**
-		* @brief The views declared at an image's first import: the caller's, plus an SRV and an RTV wherever the bind
-		* flags allow them and the texture's format is typed. Then a later importer of the image asking for those finds them, and no
-		* view is added mid-frame. Depth textures and UAVs keep only the views the caller names, since their formats need the caller.
+		* @brief Adds an SRV and an RTV wherever the bind flags and a typed format allow them, so that a later importer finds them and no view is
+		* added mid-frame. Depth and UAV formats need the caller.
 		*/
 		void DeclareBindFlagViews(org::TextureDescription& a_desc, const D3D11_TEXTURE2D_DESC& a_texture)
 		{
@@ -475,7 +419,6 @@ namespace FrameAnchors
 			}
 		}
 
-		/** @brief Drops a_import once nothing names it. Its backing leaves ImageRegistry now, and its texture goes once the GPU is done with it. */
 		void ReleaseUnnamed(State& a_state, std::shared_ptr<EngineImport> a_import)
 		{
 			if (a_import && !NamedElsewhere(a_state, a_import, {})) {
@@ -492,8 +435,7 @@ namespace FrameAnchors
 			auto& runtime = RenderGraphRuntime::Get();
 			if (!a_texture || !runtime.IsActive())
 				return {};
-			// An engine target the set declares returns its slot. Identify takes the field handle, so this comes before Unwrap.
-			// A second import would make a resource whose uses the graph does not order with the owner's.
+			// Before Unwrap, since Identify takes the field handle. A second import's uses would not be ordered with the target owner's.
 			if (const auto ref = RenderGraph::Engine::Targets::Identify(static_cast<const ID3D11Resource*>(a_texture))) {
 				if (auto slot = RenderGraph::Engine::Targets::Slot(*ref))
 					return slot;
@@ -501,7 +443,7 @@ namespace FrameAnchors
 			const auto found = state.imports.find(a_id);
 			const std::shared_ptr<EngineImport> previous = found != state.imports.end() ? found->second : nullptr;
 			if (previous && previous->texture.get() == a_texture) {
-				// The same texture again. This caller may ask for views the first one did not.
+				// This caller may ask for views the first one did not.
 				D3D11_TEXTURE2D_DESC textureDesc{};
 				a_texture->GetDesc(&textureDesc);
 				auto desc = a_describe(textureDesc);
@@ -519,30 +461,26 @@ namespace FrameAnchors
 			D3D11_TEXTURE2D_DESC textureDesc{};
 			a_texture->GetDesc(&textureDesc);
 			auto desc = a_describe(textureDesc);
-			// A cube's SRV is a cube view, and arraySize counts cubes.
 			desc.isCubemap = (textureDesc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE) != 0;
 			DescribeSubresources(desc, info.image);
 			const auto image = reinterpret_cast<std::uint64_t>(info.image.image);
 
-			// An image ORG already made a graph resource for. The id keeps its slot, and this texture is not a version of it.
 			if (auto made = MadeTexture(a_texture, image, desc, a_id))
 				return made;
 
-			// One image, one graph resource, whoever imported it first.
-			// Two resources would each track the image's state and race on layout moves.
+			// A second resource would track the image's state on its own and race on layout moves.
 			if (auto shared = FindImage(state, image)) {
 				if (shared == previous) {
-					// The same image under another handle (a port's handle around it).
+					// Another handle of the same image.
 					EnsureViews(shared, desc, a_id, a_caller);
 					shared->texture.copy_from(a_texture);
 					return Texture(a_id, shared->slot);
 				}
-				// The id moves to another import's slot: a new slot for its readers, so it must come with a revision.
 				if (previous && RefusedOutsideAdoption(a_id, fmt::format("moved to the slot of '{}'", shared->id), a_caller))
 					return Texture(a_id, previous->slot);
 				EnsureViews(shared, desc, a_id, a_caller);
 				if (!shared->slot) {
-					// A loose slot from ShareImage becomes this id's. The loose entry stays its versions' owner, since they hold it.
+					// A loose slot becomes this id's. Its versions still hold the loose entry.
 					auto taken = std::make_shared<EngineImport>(*shared);
 					taken->slot = shared->looseSlot.lock();
 					taken->looseSlot.reset();
@@ -563,25 +501,20 @@ namespace FrameAnchors
 				return Texture(a_id, shared->slot);
 			}
 
-			// A new texture under an id is a change of the id: only inside the adoption point.
 			if (previous && RefusedOutsideAdoption(a_id, "took a new texture", a_caller))
 				return Texture(a_id, previous->slot);
-			// The image's views are declared now, for every importer to come.
 			DeclareBindFlagViews(desc, textureDesc);
 			bool imported = false;
 			auto backing = MakeBacking(info.image, desc, a_id, imported);
 			if (!backing)
 				return {};
-			// A new texture for an id that alone names its slot becomes the slot's next version, pending in the revision being
-			// prepared. A shared slot stays with the other id.
 			if (previous && !NamedElsewhere(state, previous, a_id)) {
-				// The replaced D3D11 texture lives until the new version goes, since frames bind the old one until the adoption.
+				// Frames bind the old version until the adoption.
 				auto replaced = std::make_shared<EngineImport>();
 				replaced->texture = previous->texture;
 				const auto joined = JoinSlot(previous->slot, backing, previous->info, info.image, HeldTexture(a_texture, imported, std::move(replaced)), a_id,
 					"took a new texture", a_caller);
 				if (joined == Joined::Version || joined == Joined::Resized) {
-					// The old image's backing leaves ImageRegistry, and the new one carries the slot.
 					LetGoOfBacking(*previous);
 					NoteBacking(*previous, backing, imported, previous->slot);
 					previous->texture.copy_from(a_texture);
@@ -605,7 +538,6 @@ namespace FrameAnchors
 			state.imports[a_id] = std::move(import);
 			ReleaseUnnamed(state, previous);
 			Publish(state);
-			// A new shape class is a new slot, so every graph holding the old one is rebuilt off the render thread.
 			if (previous)
 				Rebuild(state, kEveryStage, fmt::format("import '{}' replaced by another shape class", a_id), true);
 			else if (state.host)
@@ -625,19 +557,20 @@ namespace FrameAnchors
 
 	org::GloballyIndexedResource* Texture::operator->() const
 	{
-		// The slot keeps its current version alive until the render thread publishes the next one.
 		return Current().get();
 	}
 
 	std::uint32_t Texture::Width() const { return WidthOf(Current().get()); }
 	std::uint32_t Texture::Height() const { return HeightOf(Current().get()); }
-	rhi::Format Texture::Format() const { return FormatOf(Current().get()); }
+	rhi::Format Texture::Format() const
+	{
+		return ReadBacking(Current().get(), [](const auto& a_texture) { return a_texture.GetFormat(); });
+	}
 	std::uint64_t Texture::Version() const { return slot ? static_cast<const org::IVersionedResource&>(*slot).CurrentNumber() : 0; }
 
 	Texture::Size Texture::PreparedSize(const org::FramePreparationContext& a_context) const
 	{
-		// The version ORG binds for this preparation (VersionedResource::SelectVersion): the one the host data's revision names,
-		// else the current one.
+		// As VersionedResource::SelectVersion binds it.
 		std::shared_ptr<org::Resource> bound = plain;
 		if (slot) {
 			std::shared_ptr<const org::TextureVersion> version;
@@ -684,13 +617,13 @@ namespace FrameAnchors
 			break;
 		}
 #if !defined(CS_RELEASE_PROFILE)
-		// With HDR on, the composite writes all of kFRAMEBUFFER, so what draws there before it is lost. UiTargets knows the frame's target.
+		// With HDR on the composite overwrites all of kFRAMEBUFFER.
 		if (a_target.kind == Kind::Colour && index == static_cast<std::uint32_t>(RE::RENDER_TARGET::kFRAMEBUFFER) && Targets::SetDeclared()) {
 			static Util::ReasonLog s_named("[ORG] frame anchors: kFRAMEBUFFER is asked for as an engine target; take it from Engine::UiTargets", spdlog::level::err);
 			s_named.Report(fmt::format("{}:{}", a_caller.file_name(), a_caller.line()));
 		}
 #endif
-		// The engine target set's declared slot, stable for the session. Before the set is declared only a colour target imports.
+		// Before the set is declared only a colour target imports.
 		if (Targets::SetDeclared())
 			return Targets::Slot(a_target);
 		if (a_target.kind != Kind::Colour)
@@ -734,7 +667,7 @@ namespace FrameAnchors
 		}
 		if (a_source.views)
 			return Import(a_source.texture, std::string(a_id), [&](const D3D11_TEXTURE2D_DESC&) { return *a_source.views; }, a_caller);
-		// An immutable texture is one plain graph resource, read untracked. No build is needed.
+		// One plain graph resource, read untracked.
 		if (a_source.immutable && a_source.texture && RenderGraphRuntime::Get().IsActive()) {
 			D3D11_SHADER_RESOURCE_VIEW_DESC view{};
 			if (a_source.srv)
@@ -754,16 +687,14 @@ namespace FrameAnchors
 		const auto image = reinterpret_cast<std::uint64_t>(a_image.image);
 		if (!image || !runtime.IsActive() || !runtime.Host())
 			return {};
-		// An engine target the set declares is registered in ImageRegistry with its slot (GraphResources' export).
+		// A target the set declares.
 		if (const auto entry = RenderGraph::ImageRegistry::Find(image); entry && entry->kind == RenderGraph::ImageRegistry::Kind::Made && entry->slot)
 			return Texture(entry->name, entry->slot);
 		auto desc = a_desc;
 		DescribeSubresources(desc, a_image);
 		const std::string name(a_name);
-		// An image ORG already made a graph resource for, such as a versioned twin's slot.
 		if (auto made = MadeTexture(a_texture, image, desc, name))
 			return made;
-		// The slot an importer already made for the image, with the caller's views added when it lacks one.
 		if (auto shared = FindImage(state, image)) {
 			EnsureViews(shared, desc, name, a_caller);
 			if (auto slot = shared->Slot())
@@ -774,7 +705,6 @@ namespace FrameAnchors
 		entry->id = name;
 		entry->image = image;
 		entry->info = a_image;
-		// The image's views are declared now, for every importer to come.
 		if (a_texture) {
 			D3D11_TEXTURE2D_DESC textureDesc{};
 			a_texture->GetDesc(&textureDesc);
@@ -785,7 +715,7 @@ namespace FrameAnchors
 		if (!backing)
 			return {};
 		entry->views = desc;
-		// The version keeps the entry and its D3D11 texture alive, so the image handle is not reused while the slot lives.
+		// The version holds the entry and its texture, so the image handle is not reused while the slot lives.
 		auto slot = org::VersionedTexture::CreateImage(backing, entry);
 		entry->looseSlot = slot;
 		NoteBacking(*entry, backing, imported, slot);

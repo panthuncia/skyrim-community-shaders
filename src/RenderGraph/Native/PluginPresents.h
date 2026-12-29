@@ -1,21 +1,13 @@
 #pragma once
 
-// Other plugins' hooks on the swap chain's Present.
+// Other plugins' hooks on the swap chain's Present. Plugins draw from them and expect the thread that updates the game, once per
+// update, but the render thread presents, as often as it renders. So its present goes past their hooks, and the game thread calls
+// them at each routed update's end. That call presents nothing and returns the last real present's result; the hooks' draws reach
+// the screen through ForeignDraws. A frame drawn by another thread still presents through the hooks.
 //
-// The engine presents on the thread that updates the game, once per frame. Plugins rely on that: they draw from a Present hook and
-// from menu hooks and expect one thread and one order. Native's render thread presents, beside the game's next update and as often
-// as it renders. So the render thread's present goes past the plugins' hooks, and the game thread calls them once at each routed
-// update's end, after the hooks on Renderer::End (RenderThread::RunEndTimerHooks). That call ends at CS's own hook: nothing is
-// presented, and the plugin gets the last real present's result. The hooks' draws reach the screen through ForeignDraws like any other draw
-// of the game thread. The render thread waits for none of this.
-//
-// A frame drawn by another thread (Main::DrawFrame, a loading screen, lockstep) still presents through the hooks, on that thread.
-//
-// Hooks come in three kinds:
-//   - One in the vtable's slot, or in a private copy of the vtable, is called before CS's hook.
-//   - One that patched the start of the function the slot names is called before CS's hook too.
-//   - One that patched that function before CS did (at the start of the engine's InitD3D) is called after CS's hook.
-// For the first two, the render thread puts an entry of CS's own into the slot before its present (Adopt) and keeps what was there as
+// A hook in the vtable's slot or a private copy of the vtable, or a patch of the function's start, runs before CS's hook: the render
+// thread puts its own entry into the slot before its present (Adopt). A patch made before CS's hook runs after it, and the render
+// thread passes it by calling native's present itself.
 // the hook that entry leads to. The third is passed by calling native's present itself.
 
 #include <dxgi.h>
@@ -27,67 +19,63 @@ namespace RenderGraph::Engine::Native::PluginPresents
 {
 	using PresentFn = HRESULT(WINAPI*)(IDXGISwapChain*, UINT, UINT);
 
-	/** @brief Whether plugins' Present hooks run on the game thread: native with a render thread, unless CS_NATIVE_PRESENT_HOOKS=0. Any thread. */
+	/** @brief Whether plugins' Present hooks run on the game thread. CS_NATIVE_PRESENT_HOOKS=0 turns it off. Any thread. */
 	bool On();
 
-	/** @brief Native made a_swapChain, and no plugin has seen it: notes its Present as it is without a hook. */
+	/** @brief Notes a new swap chain's Present as it is without a hook. */
 	void NoteMade(IDXGISwapChain* a_swapChain);
 
-	/** @brief Before CS hooks a_present, the function it takes for the swap chain's Present: notes whether another plugin hooked that already. */
+	/** @brief Notes whether another plugin already hooked a_present, before CS does. */
 	void BeforeHook(std::uintptr_t a_present);
 
-	/**
-	 * @brief After CS hooked a_present: a_hook is CS's hook, and a_below what a plugin's earlier patch of a_present is reached
-	 * through. No thread presents yet.
-	 */
+	/** @brief After CS hooked a_present, before any present. A plugin's earlier patch of a_present is reached through a_below. */
 	void Install(IDXGISwapChain* a_swapChain, std::uintptr_t a_present, PresentFn a_hook, PresentFn a_below);
 
 	/** @brief Render thread, before Renderer::End: takes hooks set since the last call out of its present. */
 	void Adopt();
 
-	/** @brief Game thread, a routed update's end: calls the plugins' hooks once. Nothing without one. */
+	/** @brief Game thread, at a routed update's end: calls the plugins' hooks once. */
 	void RunAtUpdateEnd();
 
-	/** @brief Whether this thread is in RunAtUpdateEnd, so a Present it makes shows nothing. */
+	/** @brief Whether this thread is in RunAtUpdateEnd. */
 	bool Running();
 
-	/** @brief CS's hook, while Running: goes on to the hooks below CS's, if any, and else answers for the present. */
+	/** @brief CS's hook, while Running: goes on to the hooks below CS's, or answers for the present. */
 	HRESULT Continue(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags);
 
-	/** @brief The swap chain's own Present, while Running: the last real present's result, with nothing presented. */
+	/** @brief The swap chain's own Present, while Running: the last real present's result. */
 	HRESULT Answer();
 
-	/** @brief Whether this thread's real present must go past the hooks below CS's: the render thread, while On. */
+	/** @brief Whether this thread's real present must go past the hooks below CS's. */
 	bool PassesHooks();
 
-	/** @brief CS's hook, on a real present's entry: the engine's arguments, for the plugins' calls. a_caller is its return address. */
+	/** @brief CS's hook, on a real present's entry: keeps its arguments for the plugins' calls. a_caller is its return address. */
 	void NoteEntry(UINT a_syncInterval, UINT a_flags, const void* a_caller);
 
-	/** @brief CS's hook, after a real present: its result, for the plugins' calls. */
+	/** @brief The same for its result. */
 	void NoteResult(HRESULT a_result);
 
-	/** @brief One real present of the swap chain. */
 	void NotePresent();
 
-	/** @brief Render owner, around a routed render: counts the renders that presented other than once. */
+	/** @brief Render owner, around a routed render: counts those that don't present exactly once. */
 	void BeginRender();
 	void EndRender();
 
-	/** @brief Counts since the start. */
+	/** @brief Since the start. */
 	struct Counts
 	{
-		std::uint64_t updates = 0;    // routed updates that called the hooks
-		std::uint64_t answered = 0;   // Present calls those hooks made that reached the swap chain's own Present
+		std::uint64_t updates = 0;    // that called the hooks
+		std::uint64_t answered = 0;   // Present calls by those hooks that reached the swap chain
 		std::uint64_t offThread = 0;  // hooks entered on the render thread
-		std::uint64_t presents = 0;   // real presents, on every thread
-		std::uint64_t renders = 0;    // routed renders
-		std::uint64_t without = 0;    // of those, the ones that presented nothing (a held load)
-		std::uint64_t several = 0;    // and the ones that presented more than once
+		std::uint64_t presents = 0;   // on every thread
+		std::uint64_t renders = 0;    // routed ones
+		std::uint64_t without = 0;    // renders that presented nothing (a held load)
+		std::uint64_t several = 0;    // renders that presented more than once
 		std::uint64_t hookUs = 0, hookMaxUs = 0;
 	};
 	/** @brief Any thread. */
 	Counts Totals();
 
-	/** @brief One line for the snapshot log since the last one. Empty without hooks or while not On. */
+	/** @brief For the snapshot log. Empty without hooks or while not On. */
 	std::string TakeStatsLine();
 }

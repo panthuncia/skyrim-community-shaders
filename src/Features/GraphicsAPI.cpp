@@ -1,4 +1,4 @@
-// Graphics API: the menu's choice between Vulkan and DirectX 12, and whether the engine is multithreaded, applied at the next start.
+// The menu's choice of Vulkan or DirectX 12 and of a multithreaded engine, applied at the next start.
 
 #include "Features/GraphicsAPI.h"
 
@@ -43,16 +43,12 @@ namespace
 	};
 
 	Boot g_boot;
-	// Why the chosen DirectX 12 runs on Vulkan this session, or empty.
-	std::string g_d3d12Fallback;
-	// The chosen DirectX 12 runs on Vulkan because the host is Linux.
-	bool g_d3d12OnLinux = false;
-	// DirectX 12 runs on the Agility SDK CS ships, not the system's runtime.
-	bool g_d3d12Agility = false;
-	// The removed mode the settings file or the ini names, until its notice is shown. Empty for none.
-	std::string g_removedMode;
+	std::string g_d3d12Fallback;  // why the chosen DirectX 12 runs on Vulkan, or empty
+	bool g_d3d12OnLinux = false;  // the chosen DirectX 12 runs on Vulkan because of Linux
+	bool g_d3d12Agility = false;  // DirectX 12 runs on the Agility SDK CS ships
+	std::string g_removedMode;    // the removed mode a file names, until its notice is shown
 
-	/** @brief The mode the switches ask for, or Mode::Count when CS_ORG_NATIVE_BACKEND is not set. Mode::Resolve rejects other values. */
+	/** @brief The mode CS_ORG_NATIVE_BACKEND asks for, or Mode::Count when unset. Mode::Resolve rejects other values. */
 	GraphicsAPI::Mode FromSwitches()
 	{
 		if (Switches::Value("CS_ORG_NATIVE_BACKEND").empty())
@@ -60,7 +56,6 @@ namespace
 		return Switches::EqualsNoCase("CS_ORG_NATIVE_BACKEND", "d3d12") ? GraphicsAPI::Mode::NativeD3D12 : GraphicsAPI::Mode::NativeVulkan;
 	}
 
-	/** @brief a_key without the whitespace around it. */
 	std::string_view Trimmed(std::string_view a_key)
 	{
 		constexpr std::string_view kSpace = " \t\r\n";
@@ -73,13 +68,13 @@ namespace
 		return a_left.size() == a_right.size() && _strnicmp(a_left.data(), a_right.data(), a_left.size()) == 0;
 	}
 
-	/** @brief "vulkan" or "d3d12": the spelling the menu saves. */
+	/** @brief The spelling the menu saves. */
 	const char* KeyOf(GraphicsAPI::Mode a_mode)
 	{
 		return a_mode == GraphicsAPI::Mode::NativeD3D12 ? "d3d12" : "vulkan";
 	}
 
-	/** @brief The mode a key names; Mode::Count when it names none. Ignores ASCII case and surrounding whitespace. */
+	/** @brief The mode a key names, or Mode::Count. */
 	GraphicsAPI::Mode FromKey(std::string_view a_key)
 	{
 		a_key = Trimmed(a_key);
@@ -90,7 +85,7 @@ namespace
 		return GraphicsAPI::Mode::Count;
 	}
 
-	/** @brief Whether a key names a mode that runs the game on Direct3D 11 or DXVK, which settings files may still hold. */
+	/** @brief Whether a key names a mode on Direct3D 11 or DXVK, which settings files may still hold. */
 	bool IsRemovedKey(std::string_view a_key)
 	{
 		static constexpr std::string_view kRemoved[] = { "dxvk", "guest", "legacy-compat", "d3d11", "dx11" };
@@ -98,7 +93,6 @@ namespace
 		return std::ranges::any_of(kRemoved, [&](std::string_view a_removed) { return SameKey(a_key, a_removed); });
 	}
 
-	/** @brief Whether this build can run a_mode (D3D12 needs its backend). */
 	bool Available(GraphicsAPI::Mode a_mode)
 	{
 #if defined(CS_ORG_HAS_D3D12)
@@ -109,7 +103,7 @@ namespace
 #endif
 	}
 
-	/** @brief The ini override ([Override] Mode), or Mode::Count when the ini sets none. A removed mode's name goes to a_removed. */
+	/** @brief The ini's [Override] Mode, or Mode::Count. A removed mode's name goes to a_removed. */
 	GraphicsAPI::Mode FromIni(std::string& a_removed)
 	{
 		const auto path = Util::PathHelpers::GetFeatureIniPath("GraphicsAPI");
@@ -130,7 +124,6 @@ namespace
 		return mode;
 	}
 
-	/** @brief The menu's saved choices, read from SettingsUser.json. */
 	struct Saved
 	{
 		GraphicsAPI::Mode mode = GraphicsAPI::Mode::Count;  // Count when the file holds none
@@ -164,9 +157,8 @@ namespace
 	}
 
 	/**
-	 * @brief Writes the menu's choice into SettingsUser.json now, leaving every other entry as it is. The choice only matters at the
-	 * next start, so it must not wait for the menu's Save button: a restart right away would lose it.
-	 * Every choice is written, the default's too, so a later change of the default does not move a user who chose a mode.
+	 * @brief Writes the choice into SettingsUser.json now, leaving its other entries: a restart right after the choice must not lose it.
+	 * The default is written too, so changing it later does not move a user who chose it.
 	 */
 	bool SaveChoice(GraphicsAPI::Mode a_mode, bool a_multithreaded, bool a_removedModeNoticeShown)
 	{
@@ -217,7 +209,6 @@ namespace
 		return a_mode == GraphicsAPI::Mode::NativeD3D12 ? "Native D3D12" : "Native Vulkan";
 	}
 
-	/** @brief The mode as the menu names it. */
 	const char* ModeLabel(GraphicsAPI::Mode a_mode)
 	{
 		return a_mode == GraphicsAPI::Mode::NativeD3D12 ? T(TKEY("mode_d3d12"), "DirectX 12") : T(TKEY("mode_vulkan"), "Vulkan");
@@ -231,36 +222,26 @@ GraphicsAPI* GraphicsAPI::GetSingleton()
 
 namespace
 {
-	/**
-	 * @brief Lockstep for a_boot: CS_ORG_NATIVE_LOCKSTEP when set, else a_saved, which holds the menu's choice.
-	 * In lockstep it sets the switch (RenderGraph::Mode reads it) and turns the simulation lane off unless CS_SIM_LANE is set.
-	 */
+	/** @brief CS_ORG_NATIVE_LOCKSTEP when set, else the saved choice. Lockstep sets the switch, and turns the simulation lane off unless
+	*  CS_SIM_LANE is set. */
 	void ApplyThreading(Boot& a_boot, const Saved& a_saved)
 	{
 		a_boot.threadingSwitched = Switches::IsSet("CS_ORG_NATIVE_LOCKSTEP");
-		if (a_boot.threadingSwitched)
-			a_boot.multithreaded = !Switches::On("CS_ORG_NATIVE_LOCKSTEP");
-		else
-			a_boot.multithreaded = a_saved.multithreaded;
+		a_boot.multithreaded = a_boot.threadingSwitched ? !Switches::On("CS_ORG_NATIVE_LOCKSTEP") : a_saved.multithreaded;
 		if (a_boot.multithreaded)
 			return;
 		Switches::Set("CS_ORG_NATIVE_LOCKSTEP", "1");
-		// The lane steps the world beside the main thread's updates; lockstep runs the engine's own order.
+		// The lane steps the world beside the main thread's updates.
 		if (!Switches::IsSet("CS_SIM_LANE"))
 			Switches::Set("CS_SIM_LANE", "off");
 		else
 			logger::info("[Graphics API] lockstep with CS_SIM_LANE={} as set", Switches::Value("CS_SIM_LANE"));
 		logger::info("[Graphics API] multithreaded engine off: input, update and render in order on the main thread");
 	}
-}
 
-namespace
-{
 	/**
-	 * @brief A DirectX 12 choice runs on Vulkan on Linux (Util::Wine::OnLinux), and when neither the system's D3D12 runtime nor the Agility SDK CS ships can make
-	 * the device it needs (RenderGraph::Engine::ResolveD3D12Runtime). Vulkan draws the same frames, so the game starts instead of
-	 * failing. CS_ORG_D3D12_SDK forces a runtime for tests, so with it set the device creation reports the failure instead.
-	 * @return True when the mode changed to Vulkan.
+	 * @brief Runs a DirectX 12 choice on Vulkan, which draws the same frames, on Linux and where no D3D12 runtime can make the device.
+	 * With CS_ORG_D3D12_SDK set, a test's, the device creation reports the failure instead. True when the mode changed.
 	 */
 	bool FallBackFromD3D12(GraphicsAPI::Mode& a_mode, Source a_source)
 	{
@@ -287,13 +268,13 @@ void GraphicsAPI::ApplyAtBoot()
 	const Saved saved = testRun ? Saved{} : FromSettings();
 	std::string removed;
 	const auto ini = testRun ? Mode::Count : FromIni(removed);
-	// The settings file's name goes with the next save. The ini's line stays, so its notice is remembered.
+	// The next save drops the settings file's removed mode. The ini keeps its line, so its notice is remembered.
 	if (!saved.removed.empty())
 		g_removedMode = saved.removed;
 	else if (!saved.removedModeNoticeShown)
 		g_removedMode = removed;
 	if (const auto mode = FromSwitches(); mode != Mode::Count) {
-		// Set by the user or a test configuration: left as it is, but for DirectX 12 where it cannot run.
+		// Left as set, but for DirectX 12 where it cannot run.
 		boot.mode = boot.asked = mode;
 		boot.source = Source::Environment;
 		if (FallBackFromD3D12(boot.mode, boot.source))
@@ -382,20 +363,19 @@ void GraphicsAPI::DrawSettings()
 	else
 		ImGui::Text("%s %s", T(TKEY("running_on"), "Running on:"), ModeLabel(boot));
 
+	const auto warn = [&](const char* a_text) {
+		ImGui::PushTextWrapPos(0.0f);
+		ImGui::TextColored(theme.StatusPalette.Warning, "%s", a_text);
+		ImGui::PopTextWrapPos();
+	};
 	const bool overridden = source == Source::Environment || source == Source::Ini || source == Source::TestRun;
 	if (g_d3d12OnLinux) {
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(theme.StatusPalette.Warning, "%s",
-			T(TKEY("d3d12_linux_fallback"), "DirectX 12 was chosen, but it is not available on Linux, so the game runs on Vulkan."));
-		ImGui::PopTextWrapPos();
+		warn(T(TKEY("d3d12_linux_fallback"), "DirectX 12 was chosen, but it is not available on Linux, so the game runs on Vulkan."));
 	} else if (!g_d3d12Fallback.empty()) {
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(theme.StatusPalette.Warning, "%s",
-			I18n::GetSingleton()->Format(TKEY("d3d12_fallback"), { { "reason", g_d3d12Fallback } },
-									"DirectX 12 was chosen, but it cannot run on this system ({reason}), so the game runs on Vulkan. DirectX 12 needs Windows 11, "
-									"or Windows 10 22H2 with its updates from September 2023 or later.")
+		warn(I18n::GetSingleton()->Format(TKEY("d3d12_fallback"), { { "reason", g_d3d12Fallback } },
+									 "DirectX 12 was chosen, but it cannot run on this system ({reason}), so the game runs on Vulkan. DirectX 12 needs Windows 11, "
+									 "or Windows 10 22H2 with its updates from September 2023 or later.")
 				.c_str());
-		ImGui::PopTextWrapPos();
 	} else if (g_d3d12Agility && boot == Mode::NativeD3D12) {
 		ImGui::PushTextWrapPos(0.0f);
 		ImGui::TextUnformatted(T(TKEY("d3d12_agility"),
@@ -435,18 +415,13 @@ void GraphicsAPI::DrawSettings()
 		                  source == Source::TestRun ?
 		                      T(TKEY("override_test"), "This is a test run: its configuration sets the mode, and this choice applies to normal starts.") :
 		                      T(TKEY("override_env"), "The switch CS_ORG_NATIVE_BACKEND sets the mode, so this choice applies only once that switch is unset.");
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(theme.StatusPalette.Warning, "%s", why);
-		ImGui::PopTextWrapPos();
+		warn(why);
 	} else if (selected != boot && selected != g_boot.asked) {
-		// A choice that cannot run here was asked for at this start too, so another start changes nothing.
+		// A choice that could not run at this start will not at the next.
 		ImGui::TextColored(theme.StatusPalette.RestartNeeded, "%s", T(TKEY("restart"), "Restart the game to switch the graphics API."));
 	}
 	if (g_boot.threadingSwitched) {
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(theme.StatusPalette.Warning, "%s",
-			T(TKEY("threading_override_env"), "The switch CS_ORG_NATIVE_LOCKSTEP sets the threading, so \"Multithreaded engine\" applies only once that switch is unset."));
-		ImGui::PopTextWrapPos();
+		warn(T(TKEY("threading_override_env"), "The switch CS_ORG_NATIVE_LOCKSTEP sets the threading, so \"Multithreaded engine\" applies only once that switch is unset."));
 	} else if (multithreaded != g_boot.multithreaded && source != Source::TestRun) {
 		ImGui::TextColored(theme.StatusPalette.RestartNeeded, "%s", T(TKEY("threading_restart"), "Restart the game to switch the multithreaded engine."));
 	}

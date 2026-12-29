@@ -1,4 +1,3 @@
-// The render graph device's on-disk pipeline cache: its files, its saves and clearing it.
 #include "RenderGraph/PipelineCache.h"
 
 #include "RenderGraph/Async/Lanes.h"
@@ -22,7 +21,6 @@ namespace RenderGraph::PipelineCache
 		{
 			// Never destroyed: a save may still run while the process tears down.
 			static auto* saver = new org::services::PipelineCacheSaver([](std::function<void()> a_save) {
-				// The driver's serialization and the file write: the blocking lane.
 				return Frame::Detach(Frame::Executor::Streaming, "pipeline cache save", std::move(a_save));
 			});
 			return *saver;
@@ -38,13 +36,13 @@ namespace RenderGraph::PipelineCache
 		std::atomic<bool> g_ticking{ false };
 		std::atomic<bool> g_clearAsked{ false };
 
-		// a_device is null when no graph device runs, and nothing has the files open then.
+		// Without a graph device, a null a_device, nothing has the files open.
 		void PostClear(std::shared_ptr<rhi::DevicePtr> a_device)
 		{
 			const bool posted = Frame::Detach(Frame::Executor::Streaming, "pipeline cache clear", [device = std::move(a_device)] {
 				rhi::PipelineCacheStats stats{};
 				const bool open = device && *device && (*device)->GetPipelineCacheStats(stats) == rhi::Result::Ok && stats.load != rhi::PipelineCacheLoadResult::Off;
-				// Closed first: its files are in use while it is open, and the next save would write the old pipelines again.
+				// Its files are in use while it is open, and the next save would write the old pipelines again.
 				if (open)
 					(void)(*device)->OpenPipelineCache(nullptr);
 				rhi::PipelineCacheFileRemoval total;
@@ -93,9 +91,8 @@ namespace RenderGraph::PipelineCache
 
 	void Clear()
 	{
-		// The next tick has the device, which has the files open.
 		if (g_ticking.load(std::memory_order_relaxed))
-			g_clearAsked.store(true);
+			g_clearAsked.store(true);  // the next tick has the device, whose files are open
 		else
 			PostClear(nullptr);
 	}

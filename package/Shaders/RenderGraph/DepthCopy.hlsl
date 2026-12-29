@@ -1,7 +1,5 @@
-// A depth-stencil copy drawn as a fullscreen triangle (src/RenderGraph/AnchorPasses.cpp, DepthCopyPass).
-// A transfer copy into or out of a depth image makes AMD's driver decompress it and rebuild its compression afterwards.
-// A draw keeps both images in depth layouts. The target is the depth attachment, written with an Always test.
-// Each pixel reads its own texel, so the copy is exact. The stencil is written through SV_StencilRef with a REPLACE op.
+// A depth-stencil copy drawn as a fullscreen triangle (AnchorPasses.cpp, DepthCopyPass). A transfer copy into or out of a depth image
+// makes AMD's driver decompress it and rebuild its compression afterwards. A draw keeps both images in depth layouts.
 
 #include "Common/OrgResources.hlsli"
 

@@ -5,13 +5,9 @@
 namespace RenderGraph
 {
 	/**
-	 * @brief Development builds: the inspector (ShaderCompiler::Inspect) that checks every SPIR-V module of a_compiler for code that is risky for a GPU driver's compiler
-	 * (tools/shader-check). An error is fatal and names the shader, its entry point and the line. A warning is logged.
-	 *
-	 * Runs on the thread of each compile, before the module is used, for modules from the shader store too. The store folder remembers
-	 * the modules without findings, so later starts only hash them. Only in builds with CS_SHADER_CHECK: other builds neither
-	 * compile this nor link the checker.
-	 * a_compiler must outlive it.
+	 * @brief Development builds (CS_SHADER_CHECK): the inspector that checks every SPIR-V module, those from the store too, for code that is
+	 * risky for a driver's compiler (tools/shader-check). An error is fatal, a warning is logged. The store folder remembers modules
+	 * without findings. Runs on the thread of each compile. a_compiler must outlive it.
 	 */
 	org::services::ShaderCompiler::Inspector MakeShaderHazardCheck(org::services::ShaderCompiler& a_compiler);
 }

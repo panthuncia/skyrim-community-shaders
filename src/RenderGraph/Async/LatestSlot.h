@@ -9,14 +9,12 @@
 
 namespace RenderGraph::Frame
 {
-	/** @brief A slot's rule: each value stands alone, so one that nobody took may be lost. */
+	/** @brief Each value stands alone, so one that nobody took may be lost. */
 	struct WholeValue
 	{};
 
-	/**
-	 * @brief A slot's rule: each value holds steps, events or changes since the one before. a_join(const T& a_older, T& a_newer) puts
-	 * an older value that nobody took in front of the newer one, on the posting thread.
-	 */
+	/** @brief Each value holds what changed since the one before. a_join(older, newer) puts a value nobody took in front of the newer one, on
+	*  the posting thread. */
 	template <auto a_join>
 	struct Joined
 	{};
@@ -24,10 +22,7 @@ namespace RenderGraph::Frame
 	template <class T, class Rule>
 	struct LatestSlot;
 
-	/**
-	 * @brief OMS's latest-wins mailbox (org::async::LatestSlot) with the rule for a value that was replaced before its consumer took
-	 * it. The rule has no default: a consumer may skip values, so a slot whose values hold changes would lose them.
-	 */
+	/** @brief OMS's latest-wins mailbox with a rule for replaced values. There is no default: a slot whose values hold changes would lose them. */
 	template <class T>
 	struct LatestSlot<T, WholeValue> : org::async::LatestSlot<T>
 	{};

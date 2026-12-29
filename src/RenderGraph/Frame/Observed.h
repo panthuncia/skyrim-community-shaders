@@ -9,16 +9,11 @@
 #include <string_view>
 
 /**
-* @brief Observed state with no owner yet, as a frame variable.
+* @brief State that a feature reads from outside CS each frame, as a frame variable. A change is one event, so the next revision carries
+* it: a declaration depends on Var() and its key reads Get(a_in), with no Invalidate.
 *
-* A feature that reads something outside CS each frame (the effects an engine manager made, a chain's order) writes it here
-* where it sees it. A change raises one variable event, so the next revision carries it. A declaration depends on Var() and its
-* key reads Get(a_in). So the key is a function of its Inputs, and no Invalidate is needed.
-*
-* The value can be any copyable type with operator==. The variable holds a serial, and this object keeps each value under its
-* serial until the adopted revision is past it. So a revision being prepared reads the value it was raised with.
-*
-* Render thread only. The object must stay at one address: the serial is a bound setting. Names must be unique in the session.
+* The variable holds a serial, and this object keeps each value until the adopted revision is past it. Render thread only. The object
+* must stay at one address, and names must be unique in the session.
 */
 namespace RenderGraph::Frame
 {
@@ -39,7 +34,7 @@ namespace RenderGraph::Frame
 		Observed(Observed&&) = delete;
 		Observed& operator=(Observed&&) = delete;
 
-		/** @brief Writes what the caller saw. An equal value does nothing. A new one is an event. Returns whether it changed. */
+		/** @brief Writes what the caller saw. Returns whether it changed. */
 		bool Observe(const T& a_value)
 		{
 			if (!values.empty() && values.rbegin()->second == a_value) {
@@ -53,16 +48,16 @@ namespace RenderGraph::Frame
 			return true;
 		}
 
-		/** @brief What a declaration depends on: DependsOn(observed.Var(), ...). */
+		/** @brief For DependsOn. */
 		const CS::Setting<std::uint64_t>& Var() const { return serial; }
 
-		/** @brief The value a revision carries, for a key or a description. Null before the first Observe. */
+		/** @brief The value a revision carries. Null before the first Observe. */
 		const T* Get(const Inputs& a_in) const { return Find(a_in.Get(serial)); }
 
-		/** @brief The value of the revision adopted last. Null before the first adoption that carried one. */
+		/** @brief The value of the revision adopted last. Null before one carried it. */
 		const T* Adopted() const { return Find(serial.Adopted()); }
 
-		/** @brief The newest value written. Null before the first Observe. Not for keys. */
+		/** @brief The newest value written, or null. Not for keys. */
 		const T* Latest() const { return values.empty() ? nullptr : &values.rbegin()->second; }
 
 	private:

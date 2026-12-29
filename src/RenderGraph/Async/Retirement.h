@@ -12,34 +12,25 @@ namespace org::services
 namespace RenderGraph::Frame::Retirement
 {
 	/**
-	 * @brief The one retirement clock: the GPU's progress over everything CS submits, which every pooled lease is bound against.
-	 * It has two sources, the graph host's retired callback and a CPU pipeline's per-frame timeline signals. It tracks exact completion.
-	 * Never use host frame numbers: an async epoch's ticket is numbered when prepared, so a later-numbered completion says nothing
-	 * about work submitted after it. A point counts both sources when taken, and retires once both have passed it. Point 0 means nothing.
+	 * @brief The one retirement clock, which every pooled lease is bound against. It follows the graph host's retired callback and a CPU
+	 * pipeline's per-frame timeline. A point counts both when taken and retires once both have passed it; point 0 means nothing.
+	 * Never use host frame numbers: an async epoch's ticket is numbered when prepared, not when submitted.
 	 */
 	const std::shared_ptr<org::services::RetirementClock>& Clock();
 
-	/**
-	 * @brief Submitting thread. The point that retires once everything submitted so far is done, or 0 without a graph host.
-	 * A frame binds what it read with this after its last submission, so a backing is not reused before the frame completes.
-	 */
+	/** @brief The point that retires once everything submitted so far is done, or 0 without a graph host. A frame takes it after its last
+	*  submission. Submitting thread. */
 	std::uint64_t SubmittedPoint();
 
-	/** @brief The graph host's retired callback (RenderGraphRuntime), any thread. Every host submission up to a_submissions is complete. */
+	/** @brief The graph host's retired callback: every submission up to a_submissions is complete. Any thread. */
 	void NoteGraphSubmissionsRetired(std::uint64_t a_submissions);
 
-	/** @brief Render thread. The CPU pipeline's frame timeline, made once, and each frame's signal queued behind its callbacks. */
+	/** @brief The CPU pipeline's frame timeline, made once, and each frame's signal. Render thread. */
 	void SetCpuFrameTimeline(std::shared_ptr<rhi::TimelinePtr> a_timeline);
 	void NoteCpuFrameSignalled(std::uint64_t a_value);
-	/**
-	 * @brief Render thread, at a CPU frame's start. a_value is the signal the frame's end will queue.
-	 * Every point taken until then includes it, so nothing the frame binds retires before its work.
-	 */
+	/** @brief At a CPU frame's start, with the signal its end will queue: every point taken until then includes it. Render thread. */
 	void NoteCpuFrameOpened(std::uint64_t a_value);
 
-	/**
-	 * @brief Any thread. Advances the clock to the newest point both sources passed.
-	 * Only one call runs at a time. Others return at once and the next run catches up, so nobody waits.
-	 */
+	/** @brief Advances the clock. One call runs at a time; others return at once and the next run catches up. Any thread. */
 	void Poll();
 }

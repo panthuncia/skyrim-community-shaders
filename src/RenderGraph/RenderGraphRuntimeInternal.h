@@ -1,8 +1,6 @@
 #pragma once
 
-// RenderGraphRuntime's state (RenderGraphRuntime::Impl) and the helpers its files share. Only the RenderGraphRuntime*.cpp
-// files include it. Each Impl member is defined in the file of its job: GPU timings in
-// RenderGraphRuntimeTiming.cpp and labels in RenderGraphRuntimeEpochs.cpp.
+// What the RenderGraphRuntime*.cpp files share. Only they include it.
 
 #include "RenderGraphRuntime.h"
 
@@ -80,13 +78,10 @@
 
 namespace RenderGraph::RuntimeDetail
 {
-	/**
-	* @brief A graph fault ends the game. The engine's draws are withheld and nothing else draws the frame.
-	*/
+	/** @brief Ends the game: nothing else draws the frame. */
 	[[noreturn]] void FaultIsFatal(std::string_view a_what);
 }
 
-// The runtime's members name it unqualified.
 using RenderGraph::RuntimeDetail::FaultIsFatal;
 
 struct RenderGraphRuntime::Impl
@@ -95,13 +90,9 @@ struct RenderGraphRuntime::Impl
 	std::mutex frameEndLock;
 	std::vector<std::shared_ptr<const void>> frameEndReleases;
 	bool uploadQueueChecked = false;
-	/**
-	 * @brief Stops the game on a device without a queue of its own for uploads. DCLF builds its payload, view batches and frame values on
-	 * that queue, and nothing else draws the world. Does nothing before the host has its uploader, which comes with its first graph.
-	 */
+	/** @brief Fatal on a device without an upload queue of its own, which DCLF needs. Does nothing before the host's first graph. */
 	void CheckUploadQueue();
-	// ReleaseAfterGpu: an owner is freed once every graph submission made before its release completes.
-	// Work on the graphics queue that the host does not number must also finish before the owner goes.
+	// ReleaseAfterGpu's owners. Each waits for the graph submissions made before its release, and for the graphics queue's other work.
 	struct NativeRelease
 	{
 		std::uint64_t submissions = 0;
@@ -109,35 +100,34 @@ struct RenderGraphRuntime::Impl
 		std::shared_ptr<const void> owner;
 	};
 	std::deque<NativeRelease> nativeReleases;
-	// Services the queue's head has waited for, to log a head that never goes.
+	// How often the queue's head has waited, to log one that never goes.
 	std::uint64_t nativeHeadWaits = 0;
 	std::atomic<std::uint64_t> retiredSubmissions{ 0 };
 #if defined(ORG_MODULE_SERVICES_HAS_DXC)
 	std::unique_ptr<org::services::ShaderCompiler> shaderCompiler;
 #endif
-	std::vector<std::function<void()>> presentWaits;  // WaitBeforePresent: the next present's, render owner only
+	std::vector<std::function<void()>> presentWaits;  // render owner only
 	std::shared_ptr<rhi::DevicePtr> device = std::make_shared<rhi::DevicePtr>();
-	// The kept recordings' timestamp mode chosen at startup, and whether the profiler's consumers have it per pass now
-	// (FollowProfilerTimestamps). profilerIdleFrames counts frames since the profiler was last active.
+	// The kept recordings' timestamp mode at startup, and whether the profiler has it per pass now (FollowProfilerTimestamps).
 	org::RecordingTimestampMode startupTimestampMode = org::RecordingTimestampMode::Off;
-	bool timestampModeForced = false;  // CS_ORG_RECORDING_TIMESTAMPS was set: the profiler leaves the mode alone
+	bool timestampModeForced = false;  // by CS_ORG_RECORDING_TIMESTAMPS: the profiler leaves the mode alone
 	bool profilerTimestamps = false;
 	std::uint32_t profilerIdleFrames = 0;
-	// ORG's runtime on the device: outlives the host, goes before the device.
+	// Outlives the host, and goes before the device.
 	std::shared_ptr<org::Runtime> graphRuntime;
 	std::unique_ptr<org::GraphHost> host;
-	// Closed after the host, since the host commits its moves, and before the runtime it allocates from.
+	// Goes after the host, which commits its moves, and before the runtime it allocates from.
 	std::shared_ptr<org::RangePool> geometry;
-	// The host's structural builds, off the render thread. Destroyed before the host, so its thread stops and its graphs drop first.
+	// Goes before the host, so that its thread stops and its graphs drop first.
 	std::unique_ptr<RenderGraph::BuildManager> builds;
-	std::shared_ptr<rhi::TimelinePtr> frameWaitTimeline;  // FrameWaitTimeline
-	std::uint64_t copiesBusyLogged = 0;                   // segments whose published copies were all busy, logged once each
+	std::shared_ptr<rhi::TimelinePtr> frameWaitTimeline;
+	std::uint64_t copiesBusyLogged = 0;  // segments whose published copies were all busy, logged once each
 
-	std::uint64_t submittedSegments = 0;  // since TakeSubmittedSegments
+	std::uint64_t submittedSegments = 0;
 
-	// ORG's pass timestamps per segment. Each run's segment is kept by frame number until its timestamps return.
+	// ORG's pass timestamps per segment.
 	static constexpr std::size_t kSegments = static_cast<std::size_t>(Segment::Count);
-	// Indexed by host frame number. The ring holds far more runs than are ever in flight.
+	// Indexed by host frame number. Holds far more runs than are ever in flight.
 	static constexpr std::size_t kSegmentRing = 2048;
 	static_assert(kSegmentRing >= 4 * (RenderGraphRuntime::kRunCapacity + kSegments));
 	struct PassTime
@@ -151,40 +141,37 @@ struct RenderGraphRuntime::Impl
 		double spanMs = 0.0;
 		std::uint32_t epochs = 0;
 	};
-	// Written by the render thread, read when timestamps return, on the host's thread with async epochs.
+	// Written by the render thread, read on the host's thread when timestamps return.
 	std::array<std::atomic<Segment>, kSegmentRing> frameSegments{};
-	// The frame each host frame's epoch ran in while a timestamp trace collects. 0 when not collected.
+	// The frame each host frame's epoch ran in while a timestamp trace collects, else 0.
 	std::array<std::atomic<std::uint64_t>, kSegmentRing> frameTimestampFrames{};
-	// How many submissions the host had made when each begin frame ended, by begin frame. Its GPU work is done once that many are
-	// retired. Far more frames than ever run behind; one that is overwritten all the same is only seen done later.
+	// How many submissions the host had made when each begin frame ended. Its GPU work is done once that many are retired. Overwriting
+	// an entry too early would only delay that.
 	std::array<std::atomic<std::uint64_t>, 64> endedSubmissions{};
 	std::atomic<std::uint64_t> endedFrame{ 0 };
-	// The render frame (State::frameCount) each host frame was submitted in: the profiler adds its pass times to that frame.
+	// The State::frameCount of each host frame's submission, where the profiler adds its pass times.
 	std::array<std::atomic<std::uint64_t>, kSegmentRing> frameRenderFrames{};
-	// Pacing measurement: how far Begin ran ahead of the GPU.
+	// How far Begin ran ahead of the GPU.
 	std::array<std::uint64_t, 10> aheadCounts{};
 	std::uint64_t aheadPeak = 0, aheadPeakSession = 0, aheadFrames = 0;
 	std::array<SegmentTime, kSegments> segmentTimes{};
-	// Per segment, each profiler name its epochs reported and how many completions since left it out. The host reports an epoch once
-	// per queue, and a segment can run several epochs a frame with different passes (Interface, ImageSpace, EngineDraws), so a pass
-	// counts as stopped only after kStoppedEpochs of them. It is then marked skipped, so its row reads 0 rather than its last time
-	// until it retires.
+	// How many completions since have left out each profiler name of a segment. A segment can run several epochs a frame with different
+	// passes, so a pass counts as stopped only after kStoppedEpochs. Its row then reads 0 until it retires.
 	static constexpr std::uint32_t kStoppedEpochs = 32;
 	static constexpr std::uint32_t kForgottenEpochs = 512;
 	std::array<std::unordered_map<std::string, std::uint32_t>, kSegments> profiledPasses{};
 	std::uint32_t timedEpochs = 0;
-	std::uint32_t completedFrames = 0;     // callbacks, timed or not: tells "no readback" from "no timestamps"
-	std::atomic<double> msPerTick{ 0.0 };  // the last completed epoch's
+	std::uint32_t completedFrames = 0;  // timed or not: tells "no readback" from "no timestamps"
+	std::atomic<double> msPerTick{ 0.0 };
 
-	// The diagnostic capture's timing (BeginCaptureTiming). captureTiming is read on the host's thread, the rest is the render thread's.
+	// For BeginCaptureTiming. captureTiming is read on the host's thread, the rest on the render thread.
 	std::atomic<bool> captureTiming{ false };
-	std::uint64_t captureFromRenderFrame = 0;  // epochs submitted after this render frame count toward readiness
-	std::vector<bool> captureReadySegments;    // by segment: a timed epoch submitted after the switch has completed
+	std::uint64_t captureFromRenderFrame = 0;  // epochs submitted after it count toward readiness
+	std::vector<bool> captureReadySegments;    // a timed epoch submitted after the switch has completed
 	std::vector<RenderGraphRuntime::CapturedEpoch> capturedEpochs;
 	static constexpr std::size_t kMaxCapturedEpochs = 1u << 16;  // between two takes; the rest are dropped
 
-	// One epoch's pass timings. With async epochs the host's thread reads them and hands batches to the render thread
-	// through completedInbox, publishing only once the previous batch was taken.
+	// One epoch's pass timings. The host's thread hands batches to the render thread through completedInbox, one at a time.
 	struct CompletedPass
 	{
 		std::string name;
@@ -198,28 +185,26 @@ struct RenderGraphRuntime::Impl
 		double spanMs = 0.0;
 		bool timed = false;
 		std::vector<CompletedPass> passes;
-		// Passes on the compute queue: their ticks are that queue's, so they stay out of the graphics queue's exclusive times.
+		// With the compute queue's ticks, so they stay out of the graphics queue's exclusive times.
 		std::vector<CompletedPass> otherQueuePasses;
-		// While a capture times epochs: the ranges passes timed inside themselves, and the barrier batches, on the graphics queue.
+		// While a capture times epochs: ranges inside passes, and barrier batches.
 		std::vector<CompletedPass> subPasses, barriers;
-		// While a timestamp trace collects: the frame the epoch ran in, and every range it timed (passes and barrier batches).
+		// While a timestamp trace collects: the epoch's frame and every range it timed.
 		std::uint64_t timestampFrame = 0;
 		std::vector<GpuCounters::Timestamps::Range> ranges;
-		// The render frame the epoch was submitted in.
 		std::uint64_t renderFrame = 0;
 	};
 	std::vector<CompletedEpoch> hostPending;  // the host's thread only
 	std::atomic<std::shared_ptr<std::vector<CompletedEpoch>>> completedInbox;
-	// Set after a batch is published to completedInbox: TakeCompletedEpochs, called at every epoch, looks at the inbox (an
-	// atomic shared_ptr, which takes a lock) only then.
+	// Set after a batch is published, since reading the inbox (an atomic shared_ptr) takes a lock.
 	std::atomic<bool> completedPublished{ false };
 
 	void Aggregate(CompletedEpoch& a_epoch);
 
-	// Render thread: keeps a_epoch for the diagnostic capture and notes its segment ready (BeginCaptureTiming).
+	// Render thread.
 	void Capture(const CompletedEpoch& a_epoch);
 
-	// Render thread: the timings the host's thread has read back since the last call.
+	// Render thread.
 	void TakeCompletedEpochs();
 
 	void OnCompletedFrame(std::uint64_t a_frameNumber, const org::runtime::IStatisticsService& a_stats);
@@ -228,22 +213,20 @@ struct RenderGraphRuntime::Impl
 
 	static constexpr double kProfilerMinPassMs = 0.003;
 
-	/** @brief Render owner, before the frame clock leaves a_frame: every submission so far belongs to it or an earlier frame. */
+	/** @brief Render owner, before the frame clock leaves a_frame. */
 	void NoteFrameEnded(std::uint64_t a_frame);
 
 	/** @brief Any thread. Moves the frame clock's gpuCompleted to the newest ended frame whose submissions have all retired. */
 	void AdvanceGpuCompleted();
 
-	// "<Feature>::<segment> / <pass>" so the profiler groups passes by feature, and the menu's feature cost chip finds them. An
-	// anchor's or stage's pass goes under the feature its client belongs to. These are an epoch's only timings, since a D3D11
-	// timer around ExecuteEpoch would also count queue idle time.
+	// "<Feature>::<segment> / <pass>", under the feature the pass's client belongs to. The profiler and the menu's cost chip group by it.
 	static std::string ProfilerName(Segment a_segment, const std::string& a_pass);
 
-	// Render thread, for the epoch a host frame runs: its segment, and while a timestamp trace collects, the frame it runs in.
+	// Render thread. Notes which segment and frame a host frame runs.
 	void MarkEpoch(std::uint64_t a_hostFrame, Segment a_segment);
 
 	static const char* SegmentLabel(Segment a_segment);
 
-	// Named after the segment's feature so the GPU idle trace sums it under that feature.
+	// Named after the segment's feature, so that the GPU idle trace sums it there.
 	static const char* InputsLabel(Segment a_segment);
 };

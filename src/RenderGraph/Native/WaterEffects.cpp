@@ -1,4 +1,4 @@
-// Native's SetupSunAndSky and RenderWaterEffects: the game halves on the game thread, the water draws at CS's point. See WaterEffects.h.
+// Native's SetupSunAndSky and RenderWaterEffects: the game halves run on the game thread, the water draws at CS's point.
 
 #include "RenderGraph/Native/WaterEffects.h"
 
@@ -36,16 +36,14 @@ namespace RenderGraph::Engine::Native::WaterEffects
 
 		constexpr std::string_view kArea = "native water effects";
 
-		/**
-		* @brief A call CS's thunk replaces: the engine's a_target, or another plugin's hook, which then does not run (logged once).
-		* Fatal otherwise.
-		*/
+		/** @brief a_site's call is replaced by CS's thunk: the engine's a_target, or another plugin's hook, which then does not run. Fatal
+		*  when it is no call. */
 		void RequireReplacedCall(const char* a_what, std::uintptr_t a_site, std::uintptr_t a_target)
 		{
 			CodeCheck::RequireSkippingCall(kArea, a_what, a_site, a_target, "while CS draws the game");
 		}
 
-		/** @brief Fatal unless a_site holds a_bytes: the patches below assume the engine's own code. */
+		/** @brief Fatal unless a_site holds the engine's own code. */
 		void RequireBytes(const char* a_what, std::uintptr_t a_site, std::initializer_list<std::uint8_t> a_bytes)
 		{
 			const auto* bytes = reinterpret_cast<const std::uint8_t*>(a_site);
@@ -55,7 +53,6 @@ namespace RenderGraph::Engine::Native::WaterEffects
 					RenderGraph::Fatal("native water effects", fmt::format("{} at {:#x} is not the engine's code; another plugin may have patched it", a_what, a_site));
 		}
 
-		// Engine functions and data (AE 1.6.1170, SE 1.5.97).
 		REL::RelocationID SetupSunAndSkyId() { return REL::RelocationID(35562, 36561); }
 		REL::RelocationID WaterUpdateId() { return REL::RelocationID(31383, 32174); }
 		REL::RelocationID ReflectionUpdateId() { return REL::RelocationID(31373, 32160); }
@@ -64,7 +61,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		std::uint64_t sunAndSky = 0;
 		std::atomic<std::int32_t> displacementTarget{ Simulation{}.newest };  // Simulation::newest, for the water draws' recorders
 
-		// Game thread: the update being captured, and the eye and far distance its water test uses.
+		// Game thread: the update being captured, and what its water test uses.
 		Work* building = nullptr;
 		RE::NiPoint3 eye{};
 		float farDistance = 0.0f;
@@ -72,7 +69,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 
 		using Queue = ::RenderGraph::Frame::EventQueue<Work, 64>;
 
-		/** @brief The updates' work, from the game thread to the render thread. */
+		/** @brief From the game thread to the render thread. */
 		Queue& Pending()
 		{
 			static Queue queue;
@@ -88,23 +85,20 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			.holds = "a water update's faces, displacement steps and flow texture views, for the render side to draw" });
 
 		/**
-		* @brief The reflection faces updates asked for and no frame has drawn yet. Render thread.
-		*
-		* An update asks for two faces, and all six under a menu. Several updates can come between two rendered frames, so a slow
-		* frame would draw all six every time and be slower still. A frame draws no more faces than one update asks for, the
-		* longest-waiting first, each as the newest update placed it.
+		* @brief The reflection faces updates asked for and no frame has drawn yet. A slow frame has several updates behind it and would draw all
+		* six faces, which makes it slower still. So a frame draws no more faces than one update asks for, the longest-waiting first. Render thread.
 		*/
 		class FaceQueue
 		{
 		public:
-			/** @brief The cube is cleared: what waits belongs to the old scene, and no face has contents. */
+			/** @brief The cube is cleared: no face has contents. */
 			void Reset()
 			{
 				waiting = {};
 				filled = 0;
 			}
 
-			/** @brief Adds an update's faces. A face that already waits keeps its turn. */
+			/** @brief A face that already waits keeps its turn. */
 			void Add(std::span<const Face> a_faces)
 			{
 				for (const auto& face : a_faces) {
@@ -115,10 +109,8 @@ namespace RenderGraph::Engine::Native::WaterEffects
 				}
 			}
 
-			/**
-			* @brief The faces to draw this frame: the longest-waiting, and every one the cube has no contents for. They wait until Settle.
-			* @param a_most The most faces one of the frame's updates asked for. 0 keeps the last count, so waiting faces are still drawn.
-			*/
+			/** @brief The longest-waiting faces, and every one the cube has no contents for. They wait until Settle. a_most is the most faces
+			*  one of the frame's updates asked for; 0 keeps the last count. */
 			std::vector<Face> Next(std::size_t a_most)
 			{
 				if (a_most)
@@ -137,10 +129,8 @@ namespace RenderGraph::Engine::Native::WaterEffects
 				return next;
 			}
 
-			/**
-			* @brief What became of the faces Next gave. A drawn face has contents and waits no more, nor does one CS never draws (a_refused). The
-			* others wait on, behind the rest, so one that keeps failing holds up no other. Both masks have a bit per face.
-			*/
+			/** @brief What became of the faces Next gave, a bit per face. A drawn or refused face waits no more. The others go behind the
+			*  rest, so one that keeps failing holds up no other. */
 			void Settle(std::span<const Face> a_faces, std::uint32_t a_drawn, std::uint32_t a_refused)
 			{
 				filled |= a_drawn;
@@ -183,12 +173,10 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		}
 
 		/**
-		* @brief The water test inside TESWaterSystem::Update (SE 31398, AE 32189), without the engine's cull: a water object is visible
-		* when its shape is not hidden and its bound is within the snapshot camera's far distance of its eye. There is no view direction
-		* test: the render side draws with its own camera (late look, the presentation blend), and the reflection faces the update
-		* records do not depend on the direction. In an exterior the engine only takes shapes under a BSMultiBoundNode and tests that
-		* node; so does this. The portal, multibound-shape and occluder tests are not repeated: a water object the
-		* engine's cull hid now counts as visible, never the reverse.
+		* @brief The water test inside TESWaterSystem::Update (SE 31398, AE 32189): a shape is visible when it is not hidden and its bound is
+		* within the far distance of the snapshot camera's eye. The view direction is not tested, because the render side draws with its own
+		* camera, nor are portals, multibound shapes and occluders. In an exterior the engine only takes shapes under a BSMultiBoundNode and
+		* tests that node; so does this.
 		*/
 		struct WaterVisible
 		{
@@ -212,7 +200,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief The face render TESWaterReflections::Update calls (BSCubeMapCamera vfunc 0x35): recorded, not drawn. */
+		/** @brief Records the face render TESWaterReflections::Update calls (BSCubeMapCamera vfunc 0x35). */
 		void RecordFace(RE::NiCamera* a_camera, std::uint32_t a_faces, bool a_silhouettes, bool a_clearRoots, bool a_noSky)
 		{
 			if (!building)
@@ -234,13 +222,13 @@ namespace RenderGraph::Engine::Native::WaterEffects
 					building->faces.push_back(face);
 					Counts().faces.fetch_add(1, std::memory_order_relaxed);
 				}
-				// The face render releases the cube camera's roots after an update's last face.
+				// As the face render does after an update's last face.
 				if (a_clearRoots)
 					DCLF::Features::Reflection::ReflectionFaces::ReleaseRoots(a_camera);
 			}
 		}
 
-		/** @brief CS's exterior reflection when the water update recorded no face (Water Reflection Cubemap Fix). Its faces are recorded too. */
+		/** @brief Water Reflection Cubemap Fix's exterior reflection, when the water update recorded no face. */
 		void UpdateExterior(Work& a_work, const Snapshot::FrameSnapshot& a_snapshot)
 		{
 			if (!a_work.faces.empty())
@@ -250,12 +238,10 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			building = nullptr;
 		}
 
-		// TESWaterSystem::RenderDisplacement and ImageSpaceEffectWaterDisplacement's Render (SE 100799, AE 107582).
-
-		/** @brief The ripple queue arrays: current and previous positions (TESWaterSystem::AddRipple appends; the effect drains). */
+		/** @brief The ripple queue's positions: TESWaterSystem::AddRipple appends, the effect drains. */
 		using RippleArray = RE::BSTArray<std::array<float, 2>>;
 
-		/** @brief The effect's quad for the ripples (+0x90), made as the effect makes it on its first ripple: 2 triangles, 4 vertices. */
+		/** @brief The effect's quad for the ripples (+0x90), made on its first ripple as the effect makes it. */
 		const void* RippleGeometry(void* a_effect)
 		{
 			auto& geometry = Field<RE::NiPointer<RE::BSTriShape>>(a_effect, 0x90);
@@ -265,7 +251,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 				void*, void*, void*, void*);
 			static REL::Relocation<Create> create{ REL::RelocationID(75659, 77465) };
 			constexpr std::uint16_t kIndices[6]{ 0, 1, 2, 0, 2, 3 };
-			// Four positions (three floats each) and four texture coordinates, from the engine's constants.
+			// Four positions of three floats and four texture coordinates, from the engine's constants.
 			float positions[12]{}, coordinates[8]{};
 			std::memcpy(positions, reinterpret_cast<const void*>(REL::RelocationID(305504, 255239).address()), 16);
 			std::memcpy(positions + 4, reinterpret_cast<const void*>(REL::RelocationID(232867, 196212).address()), 16);
@@ -280,7 +266,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			return made;
 		}
 
-		/** @brief The sub-effect a_index's param pixel constants (+0x40), a_count float4s, as the engine left them. */
+		/** @brief A sub-effect's param pixel constants, as the engine left them. */
 		void ReadPixelIds(void* a_effect, std::uint32_t a_index, DisplacementStep& a_step)
 		{
 			auto* params = Field<void**>(a_effect, 0x30);
@@ -295,7 +281,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 				std::memcpy(a_step.ids[id].data(), param->pixelConstantGroup + id * 4u, 16);
 		}
 
-		/** @brief Sets a_id to (x, y, z, w), as the param setter (SE 100198, AE 106905) does. */
+		/** @brief As the param setter (SE 100198, AE 106905) does. */
 		void SetId(DisplacementStep& a_step, std::uint32_t a_id, float a_x, float a_y = 0.0f, float a_z = 0.0f, float a_w = 0.0f)
 		{
 			if (a_id >= a_step.count)
@@ -303,7 +289,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			a_step.ids[a_id] = { a_x, a_y, a_z, a_w };
 		}
 
-		/** @brief The texture offset and heightmap steps' ids: the clock, the blend, the mesh offset, the rain and wading values. */
+		/** @brief The ids of the texture offset and heightmap steps. */
 		DisplacementStep QuadStep(void* a_effect, DisplacementStep::Kind a_kind, std::uint32_t a_index, float a_clock)
 		{
 			DisplacementStep step{ .kind = a_kind };
@@ -321,9 +307,8 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		}
 
 		/**
-		* @brief The effect's Render without its draws: the texture offset step, a ripple per queued ripple (the queue is drained), then a
-		* heightmap step per 0.025 s of its clock. The render side swaps the displacement pair as it draws them (Simulation), so the
-		* engine's indices of the pair stay as they are.
+		* @brief The effect's Render (SE 100799, AE 107582) without its draws: the texture offset step, a step per queued ripple, then a heightmap
+		* step per 0.025 s of its clock. The render side swaps the displacement pair (Simulation), so the engine's indices of it stay.
 		*/
 		void PlanEffect(Displacement& a_out)
 		{
@@ -384,7 +369,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			}
 		}
 
-		/** @brief TESWaterSystem::RenderDisplacement (SE 31385, AE 32176) without its draws, in place of its call in the update. */
+		/** @brief TESWaterSystem::RenderDisplacement (SE 31385, AE 32176) without its draws. */
 		struct RenderDisplacement
 		{
 			static void thunk(RE::TESWaterSystem* a_system)
@@ -401,7 +386,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 				}
 				auto& out = building->displacement;
 				if (restart) {
-					// The engine clears to its constant in every channel; CS draws ClearSimulation, whose shader writes 0.5.
+					// The engine clears to its constant in every channel. ClearSimulation's shader writes 0.5.
 					if (Global<float>(230690, 187405) != 0.5f)
 						RenderGraph::Fatal("native water effects", "the displacement clear colour is not ClearSimulation's 0.5");
 					out.clear = true;
@@ -410,7 +395,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 				auto& rendering = Global<std::uint8_t>(528282, 415232);
 				rendering = 1;
 				std::memcpy(&Global<float>(528308, 415258), reinterpret_cast<const void*>(REL::RelocationID(255829, 204903).address()), 16);
-				// The wading actors' ripples join the queue: each one's current and previous position.
+				// The wading actors' ripples: each one's current and previous position.
 				auto& positions = Global<RippleArray>(528290, 415240);
 				auto& previous = Global<RippleArray>(528293, 415243);
 				for (const auto& item : a_system->wadingWaterData) {
@@ -433,7 +418,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 
 		std::atomic<std::size_t> g_heldQuads{ 0 };
 
-		/** @brief Game thread. A reference to the mask's quad that any thread may let go of: it goes through the engine release lane. */
+		/** @brief A reference any thread may let go of: it goes through the engine release lane. Game thread. */
 		std::shared_ptr<RE::NiAVObject> HoldQuad(const RE::NiPointer<RE::NiAVObject>& a_quad)
 		{
 			g_heldQuads.fetch_add(1, std::memory_order_relaxed);
@@ -455,11 +440,9 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			.holds = "the underwater mask's quad, for the render side to draw" });
 
 		/**
-		* @brief The mask render's call in TESWaterSystem::RenderUnderwaterMask (SE 100555 at 31417 +0x5CB, AE 107290 at 32225 +0x56E), in
-		* place of the render: the effect (ImageSpace +0x208) makes its quad from the waterline rows RenderUnderwaterMask just wrote, as the
-		* render does (BSGraphics::Utility::CreateTriShape, two triangles over four corners), and keeps it at +0x10; the quad is recorded
-		* for the render side, which marks the mask drawn when it draws it (NativePost clears it after the depth of field's composite). The render's
-		* target, depth and blend changes are the render side's. Returns the render's result: a_pass, or a_drawn once drawn.
+		* @brief In place of the mask render that TESWaterSystem::RenderUnderwaterMask calls (SE 100555 at 31417 +0x5CB, AE 107290 at 32225
+		* +0x56E): makes the effect's quad (+0x10) from the waterline rows as the render does, and records it for the render side. Returns the
+		* render's result: a_pass, or a_drawn once drawn.
 		*/
 		struct UnderwaterMaskRender
 		{
@@ -469,7 +452,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 					RenderGraph::Fatal("native water effects", "the underwater mask render ran outside the capture's water update");
 				if (!a_effect || !*reinterpret_cast<const bool*>(a_effect + 1))
 					return a_pass;
-				// The rows: four corners at a 0x10 stride.
+				// Four corners at a 0x10 stride.
 				const auto* rows = reinterpret_cast<const float*>(REL::RelocationID(528137, 415082).address());
 				std::array<float, 12> corners{};
 				for (std::uint32_t i = 0; i < 4; ++i)
@@ -479,7 +462,6 @@ namespace RenderGraph::Engine::Native::WaterEffects
 					nullptr, nullptr);
 				if (!quad)
 					RenderGraph::Fatal("native water effects", "the underwater mask's quad could not be made");
-				// The effect keeps its quad at +0x10, as the render does.
 				auto& held = *reinterpret_cast<RE::NiPointer<RE::NiAVObject>*>(a_effect + 2);
 				held.reset(quad);
 				quad->name = "Underwater Screen Splitter";
@@ -492,9 +474,8 @@ namespace RenderGraph::Engine::Native::WaterEffects
 				void*, void*, void*, void*, void*) = nullptr;
 		};
 
-		// Main::RenderWaterEffects' flow-map ring: BGSAutoWater's pending ring (+0x1008) and free pool (+0x1818).
-
-		/** @brief The ring's pop, as RenderWaterEffects inlines it: slots at +0, read index +0x800, tail +0x804, write index +0x808. */
+		/** @brief The pop of BGSAutoWater's ring, as RenderWaterEffects inlines it: slots at +0, read index +0x800, tail +0x804, write index
+		*  +0x808. */
 		void* PopRing(std::byte* a_ring)
 		{
 			auto slot = [&](std::uint32_t a_index) -> void*& { return *reinterpret_cast<void**>(a_ring + (a_index & 0xff) * 8); };
@@ -518,7 +499,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			return nullptr;
 		}
 
-		/** @brief A pending entry's loaded flow texture holder (+0): loaded when its state (+0xC) is 3 or 4. */
+		/** @brief Whether a pending entry's flow texture is loaded: its holder's state (+0xC) is 3 or 4. */
 		bool EntryLoaded(void* a_entry)
 		{
 			auto* holder = Field<void*>(a_entry, 0);
@@ -528,14 +509,15 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			return (((state & 0x70000000u) + 0xd0000000u) & 0xefffffffu) == 0;
 		}
 
-		/** @brief Whether the engine's flow copies are still in RenderWaterEffects (Unified Water removes them). */
+		/** @brief Unified Water removes the engine's flow copies from RenderWaterEffects. */
 		bool EngineFlowCopies()
 		{
 			const auto site = REL::RelocationID(35561, 36560).address() + REL::Relocate(0x202, 0x242);
 			return *reinterpret_cast<const std::uint8_t*>(site) == 0xE8;
 		}
 
-		/** @brief Drains the pending ring: a loaded entry's copy is queued and the entry returns to the pool, an unloaded one waits. */
+		/** @brief Drains BGSAutoWater's pending ring (+0x1008): a loaded entry's copy is queued and the entry returns to the free pool
+		*  (+0x1818), an unloaded one waits. */
 		void DrainFlowRing(Work& a_work)
 		{
 			auto* water = *reinterpret_cast<std::byte**>(REL::RelocationID(514289, 400449).address());
@@ -574,14 +556,13 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			}
 		}
 
-		/** @brief In place of an engine call the capture or the render side does instead: nothing. */
+		/** @brief In place of an engine call CS does itself. */
 		struct SkipCall
 		{
 			static void thunk() {}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief Main::Draw's call of Main::RenderWaterEffects (SE 35560, AE 36559 +0x172) does nothing. */
 		void SkipEngineCall()
 		{
 			const auto at = REL::RelocationID(35560, 36559).address() + 0x172;
@@ -589,7 +570,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			stl::write_thunk_call<SkipCall>(at);
 		}
 
-		/** @brief TESWaterReflections::Update (SE 31373, AE 32160) records its faces and leaves the renderer's clear colour alone. */
+		/** @brief TESWaterReflections::Update records its faces and leaves the renderer's clear colour alone. */
 		void PatchReflectionUpdate()
 		{
 			const auto update = ReflectionUpdateId().address();
@@ -614,12 +595,12 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		RequireReplacedCall("TESWaterSystem::Update's RenderDisplacement call", displacement, REL::RelocationID(31385, 32176).address());
 		stl::write_thunk_call<RenderDisplacement>(displacement);
 		{
-			// The quad is made with BSGraphics::Utility::CreateTriShape (SE 75659, AE 77465), as the mask render does.
+			// As the mask render makes it.
 			UnderwaterMaskRender::createTriShape = reinterpret_cast<decltype(UnderwaterMaskRender::createTriShape)>(REL::RelocationID(75659, 77465).address());
 			const auto render = REL::RelocationID(100555, 107290).address();
 			const auto mask = REL::RelocationID(31417, 32225).address() + REL::Relocate(0x5CB, 0x56E);
 			RequireReplacedCall("TESWaterSystem::RenderUnderwaterMask's mask render", mask, render);
-			// The render does not run, so neither does another plugin's hook on its own CreateTriShape call (SE +0x22B, AE +0x22C).
+			// The render does not run, so neither does another plugin's hook on its own CreateTriShape call.
 			CodeCheck::NoteSkippedHook(kArea, "the underwater mask render's CreateTriShape call", render + REL::Relocate(0x22B, 0x22C), "while CS draws the game", "does not run then");
 			stl::write_thunk_call<UnderwaterMaskRender>(mask);
 		}
@@ -690,7 +671,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		work.snapshot = a_snapshot.id;
 		work.clearCube = WaterReflectionCubemapFix::SceneChanged();
 		Counts().updates.fetch_add(1, std::memory_order_relaxed);
-		// The early-out: the map menu is closed and the water is off (flag bit 11) or the interior has no water.
+		// The engine's early-out: the map menu is closed and the water is off (flag bit 11) or the interior has no water.
 		if (!Global<bool>(508354, 379982)) {
 			trace(Trace::Outcome::EffectsOff);
 			UpdateExterior(work, a_snapshot);
@@ -704,7 +685,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		const bool waterOff = (Global<std::uint32_t>(514793, 400942) >> 11) & 1;
 		const bool dry = tes && tes->interiorCell && !tes->interiorCell->cellFlags.all(RE::TESObjectCELL::Flag::kHasWater);
 		if (!map && (waterOff || dry)) {
-			// The engine's resets, the water shapes hidden and the underwater effects off (SE 31412 and 31408, AE 32219 and 32215).
+			// The engine's resets, with the water shapes hidden and the underwater effects off.
 			Global<std::int32_t>(513267, 391008) = 0;
 			system->unk010 = 0;
 			system->playerUnderwater = false;
@@ -715,8 +696,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			Counts().early.fetch_add(1, std::memory_order_relaxed);
 			trace(Trace::Outcome::WaterOff);
 		} else {
-			// The game camera's eye and far distance for the water test: the game thread's water update, as the engine runs it,
-			// selects the shapes it updates (absolute work, not placed by the eye).
+			// The water test uses the game camera, as the engine's update does.
 			const auto& view = Snapshot::GameCameraAccess::Main(a_snapshot);
 			haveEye = view.valid;
 			eye = view.position;
@@ -748,24 +728,22 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		const auto newer = std::ranges::find_if(s_arrived, [&](const Work& a_work) { return a_work.snapshot > snapshot->id; });
 		std::vector<Work> ready(std::make_move_iterator(s_arrived.begin()), std::make_move_iterator(newer));
 		s_arrived.erase(s_arrived.begin(), newer);
-		// The simulation's state on the render side, and the newest update's mask.
 		static Simulation s_simulation;
-		static auto& s_mask = *new std::shared_ptr<const Work>;  // never destroyed: the process's end may not free the engine's quad
+		static auto& s_mask = *new std::shared_ptr<const Work>;  // never destroyed, as above
 		const auto stage = [&](const Work& a_work) {
 			ImageSpace::StageNativeWater(a_work, s_simulation);
 			displacementTarget.store(s_simulation.newest, std::memory_order_release);
 		};
 		if (ready.empty()) {
-			// A repeat draws the mask again, since the post chain cleared it after the last render, and steps and copies that still wait. So does a
-			// menu's frozen background: it runs no water update and shows the last update's world.
+			// A repeat draws the mask again, since the post chain cleared it. So does a menu's frozen background, which runs no water update.
 			static const Work s_nothing{};
 			const bool again = Snapshot::Render().repeat || snapshot->kind == Snapshot::FrameKind::MenuOverWorld;
 			stage(s_mask && again ? *s_mask : s_nothing);
 			return;
 		}
 		Counts().rendered.fetch_add(1, std::memory_order_relaxed);
-		// Several updates since the last render point (replaced snapshots): the faces FaceQueue picks, every displacement step in order, the
-		// newest flow copy of each tile, and the newest update's mask, which holds for its camera only.
+		// Several updates since the last render point: the faces FaceQueue picks, every displacement step in order, the newest flow copy of each
+		// tile, and the newest update's mask, which holds for its camera only.
 		auto merged = std::make_shared<Work>();
 		std::size_t mostFaces = 0;
 		for (auto& work : ready) {

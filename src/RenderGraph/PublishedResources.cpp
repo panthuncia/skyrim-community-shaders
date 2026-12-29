@@ -20,8 +20,7 @@
 #include <string>
 #include <vector>
 
-// The entries, their snapshots, the extension and the lookups are OMS's PublishedGraphResources. CS adds the twin and import
-// overloads, and which entry exports a D3D11 view.
+// OMS's PublishedGraphResources with CS's twin and import overloads, and which entry exports a D3D11 view.
 namespace PublishedResources
 {
 	namespace
@@ -37,12 +36,12 @@ namespace PublishedResources
 			return s_core;
 		}
 
-		/** @brief What CS keeps beside a published entry: the D3D11 view readers find bound, and the twin whose export it is. */
+		/** @brief What CS keeps beside a published entry. */
 		struct ExportEntry
 		{
 			std::string id;
-			const ID3D11ShaderResourceView* srv = nullptr;   // compared, never used
-			const GraphResources::Resource* twin = nullptr;  // its export is read through it while alive has not expired
+			const ID3D11ShaderResourceView* srv = nullptr;   // the view readers find bound; compared, never used
+			const GraphResources::Resource* twin = nullptr;  // the resource whose export it is, valid while alive has not expired
 			std::weak_ptr<const void> alive;
 			const org::VersionedTexture* slot = nullptr;
 			const org::VersionedBuffer* bufferSlot = nullptr;
@@ -58,12 +57,11 @@ namespace PublishedResources
 
 		struct State
 		{
-			// In the core's entry order. Entries are only appended.
-			std::vector<ExportEntry> entries;
+			std::vector<ExportEntry> entries;  // in the core's entry order, only appended
 			ankerl::unordered_dense::map<std::string, std::uint32_t, IdHash, std::equal_to<>> entryIndex;
-			// Which entry exports a view, for ExportedId and IsExport: they are asked per draw and per texture slot. A versioned
-			// twin's export changes only when a version is adopted, at a frame's Begin, so the answers hold for one frame and one
-			// core Serial. One walk over the entries answers every view: a view missing from the map exports nothing. Render owner.
+			// Asked per draw and per texture slot. A twin's export changes only when a version is adopted, at a frame's Begin, so the answers
+			// hold for
+			// one frame and one core Serial. Render owner.
 			ankerl::unordered_dense::map<const ID3D11ShaderResourceView*, std::uint32_t> exportAnswers;  // the first entry whose export it is
 			std::uint64_t exportAnswersFrame = ~0ull;
 			std::uint64_t exportAnswersSerial = ~0ull;
@@ -83,7 +81,7 @@ namespace PublishedResources
 			return found != state.entryIndex.end() ? &state.entries[found->second] : nullptr;
 		}
 
-		/** @brief The D3D11 export of an entry's twin. A versioned twin's export changes with each adopted version. */
+		/** @brief A versioned twin's export changes with each adopted version. */
 		const ID3D11ShaderResourceView* ExportOf(const ExportEntry& a_entry)
 		{
 			if (a_entry.slot && a_entry.twin && !a_entry.alive.expired() && a_entry.twin->Versioned().get() == a_entry.slot)
@@ -93,7 +91,7 @@ namespace PublishedResources
 			return a_entry.srv;
 		}
 
-		/** @brief A cube gets TextureCube, a 2D array (a_array: also one of a single slice) its full array, else Texture2D. */
+		/** @brief The whole-resource view. a_array: a 2D array view for a single slice too. */
 		std::optional<org::SRVViewType> WholeView(const D3D11_TEXTURE2D_DESC& a_desc, bool a_array)
 		{
 			if (a_desc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE)
@@ -101,7 +99,7 @@ namespace PublishedResources
 			return a_array || a_desc.ArraySize > 1 ? std::optional(org::SRVViewType::Texture2DArrayFull) : std::optional(org::SRVViewType::Texture2D);
 		}
 
-		/** @brief What an entry is published from, either a twin, whose new versions it follows, or an import. */
+		/** @brief A twin, whose new versions the entry follows, or an import. */
 		struct Source
 		{
 			std::string_view name;
@@ -116,7 +114,7 @@ namespace PublishedResources
 		bool PublishEntry(std::string_view a_id, const Source& a_source, std::optional<org::SRVViewType> a_view)
 		{
 			auto& core = Core();
-			// Fatal for another resource under a published id, or a new id after the first build.
+			// Fatal for another resource under a published id, or for a new id after the first build.
 			if (!core.Publish(a_id, { .name = a_source.name, .resource = a_source.resource, .slot = a_source.slot, .bufferSlot = a_source.bufferSlot, .alive = a_source.alive },
 					a_view))
 				return false;
@@ -148,7 +146,7 @@ namespace PublishedResources
 				a_view);
 		}
 
-		/** @brief The whole-resource view matching a 2D SRV's own dimension. None for another dimension. */
+		/** @brief The whole-resource view of a 2D SRV's own dimension. */
 		std::optional<org::SRVViewType> WholeViewOf(const ID3D11ShaderResourceView* a_srv)
 		{
 			if (!a_srv)
@@ -199,7 +197,6 @@ namespace PublishedResources
 			logger::error("[ORG] import '{}' not published: its view is not a 2D texture, a 2D array or a cube", a_id);
 			return false;
 		}
-		// A slot is the id's resolver in every graph, and ShaderResourceIndex follows its current version.
 		std::shared_ptr<org::Resource> resource = a_import.Slot() ? a_import.Slot()->CurrentResource() : a_import.Plain();
 		return PublishEntry(a_id, { .name = a_id, .resource = std::move(resource), .srv = a_srv, .slot = a_import.Slot() }, view);
 	}
@@ -249,7 +246,6 @@ namespace PublishedResources
 
 	namespace
 	{
-		/** @brief Fills State::exportAnswers with every entry's export, in one walk over the entries. */
 		void BuildExportAnswers(State& a_state)
 		{
 			a_state.exportAnswers.clear();
@@ -258,7 +254,7 @@ namespace PublishedResources
 					a_state.exportAnswers.try_emplace(view, i);
 		}
 
-		/** @brief The entry that exports a view (State::exportAnswers), or null. A found answer is checked again before it is used. */
+		/** @brief The entry that exports a view, or null. */
 		const ExportEntry* ExportedEntry(const ID3D11ShaderResourceView* a_view)
 		{
 			auto& core = Core();
@@ -276,8 +272,7 @@ namespace PublishedResources
 				return nullptr;
 			if (ExportOf(state.entries[found->second]) == a_view)
 				return &state.entries[found->second];
-			// An export changed inside the frame: walk again.
-			BuildExportAnswers(state);
+			BuildExportAnswers(state);  // an export changed inside the frame
 			const auto again = state.exportAnswers.find(a_view);
 			return again != state.exportAnswers.end() ? &state.entries[again->second] : nullptr;
 		}

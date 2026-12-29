@@ -25,7 +25,6 @@ namespace RenderGraph::UndeclaredAccess
 		thread_local const char* t_epoch = nullptr;
 		thread_local bool t_declaredView = false;
 
-		/** @brief What an access reads, for the warning. */
 		struct Subject
 		{
 			const char* type = "mutable D3D11 resource";
@@ -40,7 +39,7 @@ namespace RenderGraph::UndeclaredAccess
 			Unknown,  // nothing could describe it
 		};
 
-		/** @brief ORG resources noted by their creators, held weakly so a new resource at the same address is not taken for one. */
+		/** @brief ORG resources noted by their creators, weakly: a new one may get the same address. */
 		struct NotedRegistry
 		{
 			std::mutex lock;
@@ -87,7 +86,6 @@ namespace RenderGraph::UndeclaredAccess
 			}
 		}
 
-		/** @brief Whether the immediate context wrote a_object's resource since it was made. */
 		bool WrittenSince(const void* a_object)
 		{
 			if (!a_object)
@@ -123,7 +121,7 @@ namespace RenderGraph::UndeclaredAccess
 			return {};
 		}
 
-		/** @brief Whether the description looks immutable, a texture bound SRV-only or a buffer bound VB/IB-only. */
+		/** @brief Whether only shaders or the vertex and index stages can read it. */
 		bool ShapeExempt(std::uint32_t a_bind, std::uint32_t a_dimension)
 		{
 			if (a_dimension == D3D11_RESOURCE_DIMENSION_BUFFER) {
@@ -133,13 +131,12 @@ namespace RenderGraph::UndeclaredAccess
 			return a_bind == D3D11_BIND_SHADER_RESOURCE;
 		}
 
-		/** @brief The subject of an access to a D3D11 resource, or why it is skipped. */
 		Outcome SubjectOf(ID3D11Resource* a_resource, const void* a_object, Subject& a_out)
 		{
-			// Static geometry is filled once, and only copied to another place after that.
+			// Static geometry is filled once and only copied after that.
 			if (Engine::Tripwire::GeometryOf(a_object) || Engine::Tripwire::GeometryOf(a_resource))
 				return Outcome::Exempt;
-			// For an ORG resource, the graph's rule first, then its creator's note. A write since it was made overrides the note.
+			// The graph's rule goes first, then the creator's note, which a write overrides.
 			for (const void* object : { a_object, static_cast<const void*>(a_resource) }) {
 				if (const auto graph = object ? Engine::Tripwire::GraphResourceOf(object) : nullptr) {
 					if (!graph->IsRenderGraphManaged())
@@ -156,10 +153,9 @@ namespace RenderGraph::UndeclaredAccess
 			Engine::Native::ResourceFacts facts;
 			if (!Engine::Native::DescribeFacts(a_object, facts))
 				return Outcome::Unknown;
-			// D3D11 refuses every write to an IMMUTABLE resource, whatever its binding.
 			if (facts.usage == D3D11_USAGE_IMMUTABLE)
 				return Outcome::Exempt;
-			// A window is filled before its shell shows it. Another resolution is another window.
+			// A streaming window is filled before its shell shows it.
 			if (facts.streamed && !facts.written)
 				return Outcome::Exempt;
 			if (facts.initialData && !facts.written && ShapeExempt(facts.bindFlags, facts.dimension))
@@ -172,10 +168,7 @@ namespace RenderGraph::UndeclaredAccess
 			return Outcome::Report;
 		}
 
-		/**
-		 * @brief An undeclared access, warned once per site and resource. Menu and loading-screen textures that the immediate context
-		 * writes reach passes this way, so it only warns.
-		 */
+		/** @brief Warns once per site and resource. Not fatal, as menu and loading-screen textures reach passes this way. */
 		void Raise(const std::source_location& a_where, std::string_view a_what, const Subject& a_subject)
 		{
 			static std::mutex s_mutex;
@@ -202,11 +195,10 @@ namespace RenderGraph::UndeclaredAccess
 
 	void NoteView(ID3D11ShaderResourceView* a_view, std::string_view a_what, std::source_location a_where)
 	{
-		// Inside a DeclaredViewScope the raw index is only the fallback until the build that declares the read is attached.
+		// The raw index is only the fallback until the build that declares the read is attached.
 		if (!a_view || t_declaredView)
 			return;
 		winrt::com_ptr<ID3D11Resource> resource;
-		// A native view keeps its resource with no tripwire call.
 		a_view->GetResource(resource.put());
 		Subject subject;
 		if (SubjectOf(resource.get(), a_view, subject) == Outcome::Report)
@@ -226,7 +218,7 @@ namespace RenderGraph::UndeclaredAccess
 	{
 		if (!a_resource.IsRenderGraphManaged() || NotedImmutable(&a_resource))
 			return;
-		// A feedback buffer's words need no order between its writers and readers, so there is nothing for a declaration to order.
+		// Nothing orders a feedback buffer's writers and readers.
 		if (Noted(Feedbacks(), &a_resource))
 			return;
 		Raise(a_where, a_what, { "graph-managed", a_resource.GetName(), "an ORG resource the graph manages" });

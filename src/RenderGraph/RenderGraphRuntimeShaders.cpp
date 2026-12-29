@@ -1,5 +1,4 @@
-// RenderGraphRuntime's shaders: the runtime DXC compiler, the pipeline registry, and shader hot reload (file changes and
-// Shader Defines changes).
+// RenderGraphRuntime's shaders: the DXC compiler, the pipeline registry and hot reload.
 
 #include "RenderGraphRuntimeInternal.h"
 
@@ -14,14 +13,13 @@ org::services::ShaderCompiler* RenderGraphRuntime::ShaderCompiler()
 
 org::services::PipelineRegistry* RenderGraphRuntime::PipelineRegistry()
 {
-	// Never destroyed: a rebuild may complete while the process tears down (Shutdown releases what it holds of the device's).
+	// Never destroyed: a rebuild may complete while the process tears down.
 	static auto* registry = [] {
 		auto* made = new org::services::PipelineRegistry;
-		// A reload's task only starts each rebuild in turn; their compiles go through the compiler's submitter.
+		// The task only starts the rebuilds. The compiler's submitter runs the compiles.
 		made->Configure([](org::services::ServiceTask a_task) {
 			return RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Preparation, "ORG pipeline reload", std::move(a_task));
 		});
-		// The defines change some time before the reload they call for is asked for, and a rebuild reads them when it compiles.
 		made->SetInputs([] { return globals::state->GetCommonDefinesRevision(); });
 		return made;
 	}();
@@ -37,8 +35,7 @@ void RenderGraphRuntime::RequestShaderReload(std::string_view a_changedFile, boo
 
 namespace
 {
-	/** @brief RequestDefinesReload's file scans still running. */
-	std::atomic<int> definesScans{ 0 };
+	std::atomic<int> definesScans{ 0 };  // RequestDefinesReload's file scans still running
 
 	/** @brief Whether a_text names a_name as a whole identifier. */
 	bool NamesIdentifier(std::string_view a_text, std::string_view a_name)
@@ -60,7 +57,6 @@ void RenderGraphRuntime::RequestDefinesReload(std::uint64_t a_from, std::uint64_
 	const auto after = globals::state->GetDefinesAt(a_to);
 	if (!before || !after)
 		return;
-	// The names added, removed or given another value.
 	std::vector<std::string> changed;
 	for (const auto* list : { before.get(), after.get() }) {
 		const auto* other = list == before.get() ? after.get() : before.get();
@@ -70,9 +66,8 @@ void RenderGraphRuntime::RequestDefinesReload(std::uint64_t a_from, std::uint64_
 	}
 	if (changed.empty())
 		return;
-	// The shader files are read off the render thread. Only the files that name a changed define, and the files that include
-	// those, are reloaded: a define no shader reads changes no binary. The registry rebuilds every entry for a file no entry is
-	// built from (an include).
+	// Off the render thread, reload only the files that name a changed define and those that include them. For an include the registry rebuilds
+	// every entry.
 	definesScans.fetch_add(1, std::memory_order_acq_rel);
 	const bool posted = RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "ORG defines reload", [changed, a_from, a_to] {
 		struct ScanDone
@@ -88,7 +83,7 @@ void RenderGraphRuntime::RequestDefinesReload(std::uint64_t a_from, std::uint64_
 			if (std::ranges::any_of(changed, [&](const std::string& a_name) { return NamesIdentifier(texts[i], a_name); }))
 				reload.push_back(i);
 		}
-		// Add each includer of a file in the set, by its file name in an #include, until no file is added.
+		// Add each file that includes one in the set, until none is added.
 		for (std::size_t next = 0; next < reload.size(); ++next) {
 			const auto name = files[reload[next]].filename().string();
 			for (std::size_t i = 0; i < files.size(); ++i) {
@@ -136,9 +131,7 @@ bool RenderGraphRuntime::DefinesReloadSettled()
 void RenderGraphRuntime::ServicePipelineReload()
 {
 	auto& registry = *PipelineRegistry();
-	// A Shader Defines change (the user's field, or a feature define such as LLF's visualisation) rebuilds the live pipelines
-	// whose shaders read a changed define, as a shader file reload does (RequestDefinesReload). Frames keep the old pipelines
-	// until the graphs adopt the new versions. A program built later reads the new defines itself (ProgramBuild::RefreshDefines).
+	// Frames keep the old pipelines until the graphs adopt the new versions.
 	if (const auto definesRevision = globals::state->GetDefinesRevision(); definesRevision != definesRevisionSeen) {
 		if (definesRevisionSeen && impl)
 			RequestDefinesReload(definesRevisionSeen, definesRevision);
@@ -150,7 +143,6 @@ void RenderGraphRuntime::ServicePipelineReload()
 		const auto running = registry.Running(0);
 		logger::info("[ORG] shader reload: a newer one took the running one's place, whose pipelines are dropped; {} to rebuild", running ? running->entries : 0u);
 	}
-	// A reload still running logs its progress every 10 s, naming rebuilds that are not in yet.
 	if (const auto running = registry.Running(); running && running->seconds >= reloadProgressLoggedAt + 10.0) {
 		reloadProgressLoggedAt = running->seconds;
 		std::string waiting;
@@ -172,9 +164,8 @@ void RenderGraphRuntime::ServicePipelineReload()
 	}
 	if (result.published)
 		pipelineGenerationPublished = (std::max)(pipelineGenerationPublished, registry.Generation());
-	// The new versions are an event: every graph is built again off the render thread, and the revision that carries the new
-	// ShaderGeneration adopts them once every graph is at it (RenderGraph/PipelineVersions.h). Frames keep the old versions meanwhile.
-	// Render owner only: a loading screen's thread presents too, and the adopted values are the render thread's.
+	// Every graph is built again off the render thread, and the revision with the new ShaderGeneration adopts the versions once all are at it.
+	// Render owner only: a loading screen's thread presents too.
 	if (pipelineGenerationPublished > pipelineGenerationRaised && impl && impl->builds && FrameAnchors::IsRenderOwner()) {
 		pipelineGenerationRaised = pipelineGenerationPublished;
 		const auto why = fmt::format("shader reload {}: pipeline generation {}", registry.LastReload().serial, pipelineGenerationRaised);
@@ -184,7 +175,7 @@ void RenderGraphRuntime::ServicePipelineReload()
 		(void)RenderGraph::Frame::Vars::Set(RenderGraph::Frame::Vars::ShaderGeneration(), pipelineGenerationRaised, why);
 		logger::info("[ORG] {}: every graph is built again off the render thread; the revision that carries it adopts them", why);
 	}
-	// The versions no graph or kept recording pins any more go once the retirement clock passes everything submitted so far.
+	// Versions nothing pins go once the GPU is past what was submitted so far.
 	if (impl && impl->host) {
 		registry.Release(RenderGraph::Frame::Retirement::SubmittedPoint());
 		registry.Retire(RenderGraph::Frame::Retirement::Clock()->Completed());
@@ -196,7 +187,7 @@ void RenderGraphRuntime::ServicePipelineReload()
 
 const std::vector<std::filesystem::path>& RenderGraphRuntime::ShaderSourceFiles()
 {
-	// Scanned once, and again after each shader reload that added or removed files. The reference stays valid until this thread's next call.
+	// Scanned again after a reload that added or removed files. The reference stays valid until this thread's next call.
 	static std::mutex mutex;
 	static std::shared_ptr<const std::vector<std::filesystem::path>> current;
 	static std::uint64_t scannedFor = ~0ull;

@@ -37,7 +37,6 @@ namespace RenderGraph::AnchorPasses
 {
 	namespace
 	{
-		/** @brief A pass's push words, at most ShaderBindings::kMaxPushWords. */
 		struct PushWords
 		{
 			std::array<std::uint32_t, ShaderBindings::kMaxPushWords> data{};
@@ -64,7 +63,6 @@ namespace RenderGraph::AnchorPasses
 			return org::Subresources(a_texture, org::Mip(a_mip, 1));
 		}
 
-		/** @brief A versioned twin's slot as a declaration, of the whole texture or one mip. */
 		org::ResourceResolverAndRange SlotOf(const org::VersionedTexture& a_slot, std::uint32_t a_mip)
 		{
 			org::ResourceResolverAndRange declared(a_slot);
@@ -75,7 +73,7 @@ namespace RenderGraph::AnchorPasses
 			return declared;
 		}
 
-		/** @brief A view for each Srv and Uav entry, empty for the others, the table's views, and the shared buffers. */
+		/** @brief One view per entry, empty for the kinds that declare none. */
 		struct DeclaredBindings
 		{
 			std::vector<org::DeclaredViewToken> views;
@@ -83,7 +81,6 @@ namespace RenderGraph::AnchorPasses
 			SharedConstants::Bindings shared;
 		};
 
-		/** @brief The view an Srv, Uav or Published entry declares. Empty for the other kinds. */
 		org::DeclaredViewToken DeclareOne(org::PassBuilder& a_builder, const Bind& a_bind)
 		{
 			if (a_bind.kind == Bind::Kind::ConstantBuffer)
@@ -119,7 +116,7 @@ namespace RenderGraph::AnchorPasses
 			return declared;
 		}
 
-		/** @brief A pass's handle table buffer: made when a recording first needs it, and again only when its indices change. */
+		/** @brief A pass's handle table: made when a recording first needs it, and again only when its indices change. */
 		struct TableCache
 		{
 			std::mutex mutex;
@@ -127,8 +124,7 @@ namespace RenderGraph::AnchorPasses
 			std::shared_ptr<org::LatchBlock> block;
 		};
 
-		/** @brief The table's buffer for this recording: its entries' indices, in a dedicated block the recording keeps alive.
-		*  A replay of the recording reads the same buffer, so a buffer is never written after it is made. */
+		/** @brief A new block for new indices, never a write into the old one, which replayed recordings still read. */
 		const org::LatchBlock& TableOf(const std::vector<Bind>& a_table, const DeclaredBindings& a_declared, TableCache& a_cache, std::string_view a_name,
 			org::PassRecordContext& a_recording)
 		{
@@ -164,7 +160,7 @@ namespace RenderGraph::AnchorPasses
 					break;
 				case Bind::Kind::Latch:
 					{
-						// Builder::Check refuses a Latch or Constants entry without a latch.
+						// Builder::Check refuses these entries without a latch, and a Table entry without a table.
 						const auto latch = ShaderBindings::LatchOf(*a_latch, a_recording.Run(), bind.value);
 						words.data[words.count++] = latch.handle;
 						words.data[words.count++] = latch.offset;
@@ -181,7 +177,6 @@ namespace RenderGraph::AnchorPasses
 						break;
 					}
 				case Bind::Kind::Table:
-					// Builder::Check refuses a Table entry without a table.
 					words.data[words.count++] = a_table->SrvIndex();
 					words.data[words.count++] = 0;
 					break;
@@ -196,7 +191,7 @@ namespace RenderGraph::AnchorPasses
 			return words;
 		}
 
-		/** @brief What a pass is made from at a build. Immutable but for its table's buffer, which its recordings make. */
+		/** @brief What a pass is made from at a build. Only its table's buffer comes later. */
 		template <class Step>
 		struct Spec
 		{
@@ -221,10 +216,6 @@ namespace RenderGraph::AnchorPasses
 			std::optional<org::ResourceBindingToken> arguments;
 		};
 
-		/**
-		* @brief A draw's frame: its spec, its render area this frame, and the viewport when the area is smaller than the draw's
-		* viewport.
-		*/
 		struct DrawFrame
 		{
 			std::shared_ptr<const Spec<Draw>> spec;
@@ -233,10 +224,8 @@ namespace RenderGraph::AnchorPasses
 		};
 
 		/**
-		* @brief The draw's frame: the render area as given, or with no size the whole target (or mip) of the version the
-		* preparation binds. The area ends where the smallest extra target ends: a render-sized target can be written beside a
-		* screen-sized one, and the draw's geometry covers only the render rectangle, which both hold. The viewport stays the
-		* unclipped area then, so the geometry lands where it would on the larger target.
+		* @brief The render area as given, or the whole target or mip that the preparation binds. It ends where the smallest target ends, since a
+		* render-sized target can stand beside a screen-sized one. The viewport then stays unclipped, so the geometry lands where it would.
 		*/
 		DrawFrame DrawFrameOf(const std::shared_ptr<const Spec<Draw>>& a_spec, const org::PassPrepareContext& a_context)
 		{
@@ -273,10 +262,9 @@ namespace RenderGraph::AnchorPasses
 			DrawBindings Declare(org::PassBuilder& a_builder)
 			{
 				const auto& draw = spec->step;
-				// A draw that clears its target writes it on every run, even when its gate leaves the draw closed.
+				// A clear writes the target on every run, even when the gate leaves the draw closed.
 				if (draw.mayNotWrite && draw.load != rhi::LoadOp::Clear)
 					a_builder.MayNotWrite();
-				// An import's slot is declared as the slot, a plain resource as itself.
 				auto view = draw.slice           ? a_builder.RenderTarget(org::Subresources(draw.target.Plain(), org::Mip(0, 1), org::Slice(*draw.slice, 1)), org::RtvView{ .slice = *draw.slice }).View() :
 				            draw.mip == kAllMips ? a_builder.RenderTarget(draw.target).View() :
 				            draw.target.Slot()   ? a_builder.RenderTarget(SlotOf(*draw.target.Slot(), draw.mip), org::RtvView{ .mip = draw.mip }).View() :
@@ -293,19 +281,17 @@ namespace RenderGraph::AnchorPasses
 				return { view, std::move(extra), DeclareBindings(a_builder, draw.bindings, draw.table), depth, arguments };
 			}
 
-			// The recording depends only on what the pass was made with.
 			void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(reinterpret_cast<std::uintptr_t>(spec.get())); }
 
-			// A draw with no viewport size follows its target's bound version, which a kept recording checks itself.
+			// The size of the target's bound version is one of the things a kept recording checks itself.
 			DrawFrame Prepare(const DrawBindings&, const org::PassPrepareContext& a_context) const { return DrawFrameOf(spec, a_context); }
 
-			// Its commands depend on the run only through SkipsAtExecution and its latch regions, which a kept recording's stable run
-			// pins (LatchBlock). Its pipeline is the recording's pinned version. So a kept late batch keeps its list.
+			// The run counts only through SkipsAtExecution and the latch regions, which a kept recording's stable run pins (LatchBlock). So a kept
+			// late batch keeps its list.
 			static constexpr bool kRecordKeyedBySkip = true;
-			// A late recording worker may record it: Record reads only its run, bindings and frame data.
+			// Record reads only its run, bindings and frame data. Both flags mean the same in the passes below.
 			static constexpr bool kRecordOnWorker = true;
 
-			// A gated draw left closed this run is not recorded. A draw that clears its target is always recorded.
 			static bool SkipsAtExecution(const DrawBindings&, const DrawFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
 				const auto& spec = *a_frame.spec;
@@ -374,12 +360,9 @@ namespace RenderGraph::AnchorPasses
 
 			SpecFrame<Dispatch> Prepare(const DispatchBindings&, const org::PassPrepareContext&) const { return { spec }; }
 
-			// As FullscreenPass: the run only through SkipsAtExecution and pinned latch regions.
 			static constexpr bool kRecordKeyedBySkip = true;
-			// A late recording worker may record it: Record reads only its run, bindings and frame data.
 			static constexpr bool kRecordOnWorker = true;
 
-			// A gated dispatch left closed this run is not recorded.
 			static bool SkipsAtExecution(const DispatchBindings&, const SpecFrame<Dispatch>& a_frame, const org::PassRecordContext& a_recording)
 			{
 				const auto& spec = *a_frame.spec;
@@ -398,7 +381,6 @@ namespace RenderGraph::AnchorPasses
 				const auto* table = dispatch.table.empty() ? nullptr : &TableOf(dispatch.table, a_bindings.declared, *spec.table, dispatch.name, a_recording);
 				for (std::uint32_t i = 0; i < dispatch.steps; ++i) {
 					const auto words = FillWords(dispatch.bindings, a_bindings.declared, spec.latch.get(), a_recording, table, i);
-					// A closed entry's group counts are 0.
 					if (a_bindings.arguments)
 						dispatch.program->DispatchIndirect(a_recording, words.Span(), a_recording.Resolve(*a_bindings.arguments).GetHandle(), dispatch.argumentsOffset);
 					else if (dispatch.gate)
@@ -450,7 +432,7 @@ namespace RenderGraph::AnchorPasses
 
 			LatchCopyFrame Prepare(const LatchCopyBindings&, const org::PassPrepareContext&) const { return frame; }
 
-			// A kept recording copies on closed runs too. Its readers then do nothing, so the copy is harmless.
+			// A kept recording copies on closed runs too, which is harmless: its readers do nothing then.
 			static bool SkipsAtExecution(const LatchCopyBindings&, const LatchCopyFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
 				return a_frame.gate && !a_frame.gate->IsOpen(a_recording.Run(), a_frame.entry);
@@ -474,17 +456,13 @@ namespace RenderGraph::AnchorPasses
 			org::ResourceBindingToken source, target;
 		};
 
-		/** @brief A copy's frame: its spec and the extent it copies this frame. */
 		struct CopyFrame
 		{
 			std::shared_ptr<const Spec<Copy>> spec;
 			std::uint32_t width = 0, height = 0;
 		};
 
-		/**
-		* @brief The copy's extent: as given, or the smaller of the two versions the preparation binds. A resize is a new version of
-		* each, and a revision may be prepared while the old versions are still adopted.
-		*/
+		/** @brief As given, or the smaller of the two versions the preparation binds, since a revision may be prepared while old ones are adopted. */
 		std::pair<std::uint32_t, std::uint32_t> CopyExtent(const Copy& a_copy, const org::PassPrepareContext& a_context)
 		{
 			if (a_copy.width || a_copy.height)
@@ -494,7 +472,6 @@ namespace RenderGraph::AnchorPasses
 			return { (std::min)(source.width, target.width), (std::min)(source.height, target.height) };
 		}
 
-		/** @brief Whether a_run leaves the copy out: its gate entry is closed, or its skip entry is open. */
 		bool SkipsCopy(const Spec<Copy>& a_spec, const org::RunRef& a_run)
 		{
 			const auto& copy = a_spec.step;
@@ -516,7 +493,6 @@ namespace RenderGraph::AnchorPasses
 				return { a_builder.CopySource(copy.source), a_builder.CopyDestination(copy.target) };
 			}
 
-			// The extent follows the bound versions, which a kept recording checks itself.
 			void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(reinterpret_cast<std::uintptr_t>(spec.get())); }
 
 			CopyFrame Prepare(const CopyBindings&, const org::PassPrepareContext& a_context) const
@@ -525,12 +501,9 @@ namespace RenderGraph::AnchorPasses
 				return { spec, width, height };
 			}
 
-			// Its commands depend on the run only through SkipsAtExecution, so a kept late batch keeps its list.
 			static constexpr bool kRecordKeyedBySkip = true;
-			// A late recording worker may record it: Record reads only its run, bindings and frame data.
 			static constexpr bool kRecordOnWorker = true;
 
-			// A gated copy left closed this run is not recorded.
 			static bool SkipsAtExecution(const CopyBindings&, const CopyFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
 				return SkipsCopy(*a_frame.spec, a_recording.Run());
@@ -552,7 +525,7 @@ namespace RenderGraph::AnchorPasses
 			std::shared_ptr<const Spec<Copy>> spec;
 		};
 
-		/** @brief The depth-stencil view format of a depth image format, typeless or already the view's (DxgiFormats), else Unknown. */
+		/** @brief Unknown for anything but a depth format, typeless or typed. */
 		rhi::Format DepthViewFormatOf(rhi::Format a_format)
 		{
 			for (const auto typeless : DxgiFormats::kTypelessDepthFormats) {
@@ -563,10 +536,7 @@ namespace RenderGraph::AnchorPasses
 			return rhi::Format::Unknown;
 		}
 
-		/**
-		 * @brief The depth-stencil view's format for a depth texture of one slice, else Unknown. Read from the views, since ORG's own
-		 * depth textures have no RHI description (PixelBuffer::TryGetRHIResourceDesc). No graph depth texture is multisampled.
-		 */
+		/** @brief For a depth texture of one slice, else Unknown. Read from the views, since ORG's own depth textures have no RHI description. */
 		rhi::Format DepthCopyFormat(const FrameAnchors::Texture& a_texture)
 		{
 			const auto current = a_texture.Current();
@@ -583,7 +553,7 @@ namespace RenderGraph::AnchorPasses
 			return false;
 		}
 
-		/** @brief Written once at setup (QueuePrograms), read from then on. An empty handle: the format has stencil and shaders cannot write it. */
+		/** @brief Written once at setup (QueuePrograms). A format with stencil has no program where shaders cannot write stencil. */
 		struct DepthCopies
 		{
 			bool queued = false;
@@ -596,7 +566,6 @@ namespace RenderGraph::AnchorPasses
 			return s_copies;
 		}
 
-		/** @brief The depth copy program's handle for a format. Empty when the format has stencil and shaders cannot write stencil. */
 		Programs::Fixed<RasterProgram> DepthCopyProgram(rhi::Format a_depthFormat)
 		{
 			const auto& copies = DepthCopyPrograms();
@@ -606,7 +575,6 @@ namespace RenderGraph::AnchorPasses
 			return found == copies.programs.end() ? Programs::Fixed<RasterProgram>() : found->second;
 		}
 
-		/** @brief Queues the depth copy program for a format, or nothing when the format has stencil and shaders cannot write stencil. */
 		void QueueDepthCopy(rhi::Format a_depthFormat)
 		{
 			const auto device = org::host::Device(*RenderGraphRuntime::Get().Host());
@@ -646,10 +614,8 @@ namespace RenderGraph::AnchorPasses
 			std::uint32_t width = 0, height = 0;  // this frame's (Prepare)
 		};
 
-		/**
-		 * @brief A depth copy as a fullscreen draw, so neither texture leaves a depth layout.
-		 * A transfer copy makes AMD's driver decompress and recompress the depth image.
-		 */
+		/** @brief A depth copy as a fullscreen draw. A transfer copy leaves the depth layouts, and AMD's driver then decompresses and
+		*  recompresses the image. */
 		class DepthCopyPass final : public org::TypedRenderGraphPass<DepthCopyPass, DepthCopyFrame, DepthCopyBindings>
 		{
 		public:
@@ -674,7 +640,6 @@ namespace RenderGraph::AnchorPasses
 				return bindings;
 			}
 
-			// The extent follows the bound versions, as CopyPass's.
 			void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(reinterpret_cast<std::uintptr_t>(frame.spec.get())); }
 
 			DepthCopyFrame Prepare(const DepthCopyBindings&, const org::PassPrepareContext& a_context) const
@@ -684,9 +649,7 @@ namespace RenderGraph::AnchorPasses
 				return prepared;
 			}
 
-			// Its commands depend on the run only through SkipsAtExecution, as CopyPass's.
 			static constexpr bool kRecordKeyedBySkip = true;
-			// A late recording worker may record it: Record reads only its run, bindings and frame data.
 			static constexpr bool kRecordOnWorker = true;
 
 			static bool SkipsAtExecution(const DepthCopyBindings&, const DepthCopyFrame& a_frame, const org::PassRecordContext& a_recording)
@@ -698,7 +661,6 @@ namespace RenderGraph::AnchorPasses
 			{
 				const auto& copy = a_frame.spec->step;
 				const std::array<std::uint32_t, 2> words{ a_recording.Index(a_bindings.depth), a_frame.stencil ? a_recording.Index(a_bindings.stencil) : 0u };
-				// Every texel is written, so the old contents are not loaded.
 				const RasterProgram::Depth depth{ .view = &a_bindings.target, .readOnly = false, .load = rhi::LoadOp::DontCare };
 				const RasterProgram::DrawDesc desc{ .depth = &depth,
 					.viewport = { .width = a_frame.width, .height = a_frame.height },
@@ -794,55 +756,37 @@ namespace RenderGraph::AnchorPasses
 	bool Builder::Check(std::string_view a_name, const std::vector<Bind>& a_bindings, std::uint32_t a_programWords, std::optional<std::uint32_t> a_gate,
 		const std::vector<Bind>& a_table)
 	{
-		const auto tables = std::ranges::count_if(a_bindings, [](const Bind& a_bind) { return a_bind.kind == Bind::Kind::Table || a_bind.kind == Bind::Kind::ConstantTable; });
-		if (tables != (a_table.empty() ? 0 : 1)) {
-			Fail(std::format("{}: {} table entries in the push block and {} table words", a_name, tables, a_table.size()));
+		const auto fail = [&](std::string_view a_why) {
+			Fail(std::format("{}: {}", a_name, a_why));
 			return false;
-		}
+		};
+		const auto tables = std::ranges::count_if(a_bindings, [](const Bind& a_bind) { return a_bind.kind == Bind::Kind::Table || a_bind.kind == Bind::Kind::ConstantTable; });
+		if (tables != (a_table.empty() ? 0 : 1))
+			return fail(std::format("{} table entries in the push block and {} table words", tables, a_table.size()));
 		for (const auto& bind : a_table) {
-			if (bind.kind != Bind::Kind::Srv && bind.kind != Bind::Kind::Uav && bind.kind != Bind::Kind::Published && bind.kind != Bind::Kind::Handle) {
-				Fail(std::format("{}: a table entry is an Srv, Uav, Published or Handle", a_name));
-				return false;
-			}
-			if ((bind.kind == Bind::Kind::Srv || bind.kind == Bind::Kind::Uav) && !bind.resource && !bind.slot) {
-				Fail(std::format("{}: a table input is missing", a_name));
-				return false;
-			}
-			if (bind.kind == Bind::Kind::Published && !PublishedResources::IsRegistered(bind.id)) {
-				Fail(std::format("{}: {} is not published", a_name, bind.id));
-				return false;
-			}
+			if (bind.kind != Bind::Kind::Srv && bind.kind != Bind::Kind::Uav && bind.kind != Bind::Kind::Published && bind.kind != Bind::Kind::Handle)
+				return fail("a table entry is an Srv, Uav, Published or Handle");
+			if ((bind.kind == Bind::Kind::Srv || bind.kind == Bind::Kind::Uav) && !bind.resource && !bind.slot)
+				return fail("a table input is missing");
+			if (bind.kind == Bind::Kind::Published && !PublishedResources::IsRegistered(bind.id))
+				return fail(std::format("{} is not published", bind.id));
 		}
 		for (const auto& bind : a_bindings) {
-			if ((bind.kind == Bind::Kind::Srv || bind.kind == Bind::Kind::Uav || bind.kind == Bind::Kind::ConstantBuffer) && !bind.resource && !bind.slot && !bind.buffer) {
-				Fail(std::format("{}: an input is missing", a_name));
-				return false;
-			}
-			if (bind.kind == Bind::Kind::Published && !PublishedResources::IsRegistered(bind.id)) {
-				Fail(std::format("{}: {} is not published", a_name, bind.id));
-				return false;
-			}
-			if ((bind.kind == Bind::Kind::Latch || bind.kind == Bind::Kind::Constants) && !latch) {
-				Fail(std::format("{}: a latch entry without the client's latch", a_name));
-				return false;
-			}
-			if (bind.kind == Bind::Kind::Latch && bind.value >= latch->Stride()) {
-				Fail(std::format("{}: byte {} is past the latch's end", a_name, bind.value));
-				return false;
-			}
-			if (bind.kind == Bind::Kind::Constants && (bind.value % org::ConstantViews::kAlignment || bind.value >= latch->Stride())) {
-				Fail(std::format("{}: a constant buffer cannot start at byte {} of the latch", a_name, bind.value));
-				return false;
-			}
+			if ((bind.kind == Bind::Kind::Srv || bind.kind == Bind::Kind::Uav || bind.kind == Bind::Kind::ConstantBuffer) && !bind.resource && !bind.slot && !bind.buffer)
+				return fail("an input is missing");
+			if (bind.kind == Bind::Kind::Published && !PublishedResources::IsRegistered(bind.id))
+				return fail(std::format("{} is not published", bind.id));
+			if ((bind.kind == Bind::Kind::Latch || bind.kind == Bind::Kind::Constants) && !latch)
+				return fail("a latch entry without the client's latch");
+			if (bind.kind == Bind::Kind::Latch && bind.value >= latch->Stride())
+				return fail(std::format("byte {} is past the latch's end", bind.value));
+			if (bind.kind == Bind::Kind::Constants && (bind.value % org::ConstantViews::kAlignment || bind.value >= latch->Stride()))
+				return fail(std::format("a constant buffer cannot start at byte {} of the latch", bind.value));
 		}
-		if (const auto words = WordCount(a_bindings); words != a_programWords) {
-			Fail(std::format("{}: {} push words, the program takes {}", a_name, words, a_programWords));
-			return false;
-		}
-		if (a_gate && (!gate || *a_gate >= gate->Entries())) {
-			Fail(std::format("{}: gate entry {} is not one of the client's gate", a_name, *a_gate));
-			return false;
-		}
+		if (const auto words = WordCount(a_bindings); words != a_programWords)
+			return fail(std::format("{} push words, the program takes {}", words, a_programWords));
+		if (a_gate && (!gate || *a_gate >= gate->Entries()))
+			return fail(std::format("gate entry {} is not one of the client's gate", *a_gate));
 		sharedConstants = sharedConstants || ReadsShared(a_bindings);
 		return true;
 	}
@@ -859,18 +803,12 @@ namespace RenderGraph::AnchorPasses
 
 	void Builder::Add(Draw a_draw)
 	{
-		if (!a_draw.program || !a_draw.target || std::ranges::any_of(a_draw.extraTargets, [](const auto& a_target) { return !a_target; })) {
-			Fail(std::format("{}: a program or target is missing", a_draw.name));
-			return;
-		}
-		if (static_cast<bool>(a_draw.depth) != a_draw.program->hasDepth) {
-			Fail(std::format("{}: {}", a_draw.name, a_draw.program->hasDepth ? "the program has a depth format and no depth target is given" : "a depth target is given and the program has no depth format"));
-			return;
-		}
-		if (1 + a_draw.extraTargets.size() != a_draw.program->targetCount) {
-			Fail(std::format("{}: {} targets, the program has {}", a_draw.name, 1 + a_draw.extraTargets.size(), a_draw.program->targetCount));
-			return;
-		}
+		if (!a_draw.program || !a_draw.target || std::ranges::any_of(a_draw.extraTargets, [](const auto& a_target) { return !a_target; }))
+			return Fail(std::format("{}: a program or target is missing", a_draw.name));
+		if (static_cast<bool>(a_draw.depth) != a_draw.program->hasDepth)
+			return Fail(std::format("{}: {}", a_draw.name, a_draw.program->hasDepth ? "the program has a depth format and no depth target is given" : "a depth target is given and the program has no depth format"));
+		if (1 + a_draw.extraTargets.size() != a_draw.program->targetCount)
+			return Fail(std::format("{}: {} targets, the program has {}", a_draw.name, 1 + a_draw.extraTargets.size(), a_draw.program->targetCount));
 		if (!Check(a_draw.name, a_draw.bindings, a_draw.program->constantWords, a_draw.gate, a_draw.table))
 			return;
 		const std::string step = a_draw.name;
@@ -881,16 +819,12 @@ namespace RenderGraph::AnchorPasses
 
 	void Builder::Add(Dispatch a_dispatch)
 	{
-		if (!a_dispatch.program) {
-			Fail(std::format("{}: a program is missing", a_dispatch.name));
-			return;
-		}
+		if (!a_dispatch.program)
+			return Fail(std::format("{}: a program is missing", a_dispatch.name));
 		if (!Check(a_dispatch.name, a_dispatch.bindings, a_dispatch.program->constantWords, a_dispatch.gate, a_dispatch.table))
 			return;
-		if (!a_dispatch.steps || (a_dispatch.steps > 1 && (!a_dispatch.gate || *a_dispatch.gate + a_dispatch.steps > gate->Entries()))) {
-			Fail(std::format("{}: {} dispatches need as many gate entries", a_dispatch.name, a_dispatch.steps));
-			return;
-		}
+		if (!a_dispatch.steps || (a_dispatch.steps > 1 && (!a_dispatch.gate || *a_dispatch.gate + a_dispatch.steps > gate->Entries())))
+			return Fail(std::format("{}: {} dispatches need as many gate entries", a_dispatch.name, a_dispatch.steps));
 		const std::string step = a_dispatch.name;
 		auto spec = std::make_shared<const Spec<Dispatch>>(Spec<Dispatch>{ std::move(a_dispatch), latch, gate });
 		Push(step, FrameAnchors::PassKind::Compute, [spec]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<DispatchPass>(spec); });
@@ -898,25 +832,20 @@ namespace RenderGraph::AnchorPasses
 
 	void Builder::Add(Copy a_copy)
 	{
-		if (!a_copy.source || !a_copy.target || !a_copy.width != !a_copy.height || !a_copy.depth || !a_copy.slices) {
-			Fail(std::format("{}: the copy's textures or size are missing", a_copy.name));
-			return;
-		}
+		if (!a_copy.source || !a_copy.target || !a_copy.width != !a_copy.height || !a_copy.depth || !a_copy.slices)
+			return Fail(std::format("{}: the copy's textures or size are missing", a_copy.name));
 		for (const auto& entry : { a_copy.gate, a_copy.skipGate })
-			if (entry && (!gate || *entry >= gate->Entries())) {
-				Fail(std::format("{}: gate entry {} is not one of the client's gate", a_copy.name, *entry));
-				return;
-			}
+			if (entry && (!gate || *entry >= gate->Entries()))
+				return Fail(std::format("{}: gate entry {} is not one of the client's gate", a_copy.name, *entry));
 		const std::string step = a_copy.name;
-		// A gated copy is recorded at execution, since a copy cannot take its work from the gate.
+		// A copy cannot take its work from the gate, so a gated one is recorded at execution.
 		const bool atExecution = a_copy.gate || a_copy.skipGate;
-		// Draw depth copies where the device can, so both textures stay in depth layouts.
 		const auto depthFormat = a_copy.depth == 1 && a_copy.slices == 1 ? DepthCopyFormat(a_copy.target) : rhi::Format::Unknown;
 		auto program = depthFormat != rhi::Format::Unknown && DepthCopyFormat(a_copy.source) == depthFormat ? DepthCopyProgram(depthFormat) :
 		                                                                                                      Programs::Fixed<RasterProgram>();
 		auto spec = std::make_shared<const Spec<Copy>>(Spec<Copy>{ std::move(a_copy), latch, gate });
 		if (program) {
-			// The program is read when the pass is made, at a graph build, after CS's setup built it.
+			// The program is read at a graph build, after CS's setup built it.
 			Push(step, FrameAnchors::PassKind::Render, [spec, program, stencil = HasStencil(depthFormat)]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<DepthCopyPass>(DepthCopyFrame{ spec, program.Get(), stencil }); }, atExecution);
 			return;
 		}
@@ -925,26 +854,19 @@ namespace RenderGraph::AnchorPasses
 
 	void Builder::Add(Clear a_clear)
 	{
-		if (!a_clear.target) {
-			Fail(std::format("{}: the texture to clear is missing", a_clear.name));
-			return;
-		}
-		if (a_clear.gate && (!gate || *a_clear.gate >= gate->Entries())) {
-			Fail(std::format("{}: gate entry {} is not one of the client's gate", a_clear.name, *a_clear.gate));
-			return;
-		}
+		if (!a_clear.target)
+			return Fail(std::format("{}: the texture to clear is missing", a_clear.name));
+		if (a_clear.gate && (!gate || *a_clear.gate >= gate->Entries()))
+			return Fail(std::format("{}: gate entry {} is not one of the client's gate", a_clear.name, *a_clear.gate));
 		const std::string step = a_clear.name;
 		const bool gated = a_clear.gate.has_value();
-		// A gated clear skips the runs that left its entry closed, so it is recorded at execution.
 		Push(step, FrameAnchors::PassKind::Compute, [clear = std::move(a_clear), gateRef = gate]() { return MakeClear(clear, gateRef); }, gated);
 	}
 
 	void Builder::Add(std::string_view a_name, FrameAnchors::PassKind a_kind, std::function<std::shared_ptr<org::RenderPass>()> a_make, bool a_atExecution)
 	{
-		if (!a_make) {
-			Fail(std::format("{}: no pass", a_name));
-			return;
-		}
+		if (!a_make)
+			return Fail(std::format("{}: no pass", a_name));
 		Push(a_name, a_kind, std::move(a_make), a_atExecution);
 	}
 
@@ -966,7 +888,6 @@ namespace RenderGraph::AnchorPasses
 		auto& copies = DepthCopyPrograms();
 		if (copies.queued || !Programs::Available())
 			return;
-		// Every format DepthCopyFormat gives.
 		for (const auto typeless : DxgiFormats::kTypelessDepthFormats)
 			QueueDepthCopy(rhi::helpers::ToRHI(DxgiFormats::DepthFormatsOf(typeless).dsv));
 		copies.queued = true;

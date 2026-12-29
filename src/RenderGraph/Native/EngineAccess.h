@@ -1,7 +1,6 @@
 #pragma once
 
-// Raw engine access shared by the frame driver's passes: engine globals by Address Library id, fields by offset, and the test of a clear or
-// copy handed to the skeleton. Call-site checks are in CodeCheck.h.
+// Raw engine access for the frame driver's passes. Call-site checks are in CodeCheck.h.
 
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -16,10 +15,7 @@
 
 namespace RenderGraph::Engine::Native::Access
 {
-	/**
-	 * @brief The address of Address Library id a_se (SE) or a_ae (AE), looked up once. The library's lookup is a binary search over
-	 * every id, and the native passes read some globals many times a frame. Any thread.
-	 */
+	/** @brief The address of an Address Library id (SE, AE), looked up once: the library's lookup is a binary search over every id. Any thread. */
 	inline std::uintptr_t GlobalAddress(std::uint64_t a_se, std::uint64_t a_ae)
 	{
 		struct Slot
@@ -41,7 +37,7 @@ namespace RenderGraph::Engine::Native::Access
 				break;
 		}
 		const std::uintptr_t address = REL::RelocationID(a_se, a_ae).address();
-		// Writers take the lock, so a slot's address is written before its key; readers take no lock.
+		// Writers take the lock, so a slot's address is written before its key. Readers take none.
 		std::lock_guard lock(insert);
 		for (std::size_t i = 0; i < kSlots; ++i) {
 			auto& slot = slots[(first + i) % kSlots];
@@ -57,24 +53,19 @@ namespace RenderGraph::Engine::Native::Access
 		return address;
 	}
 
-	/** @brief The engine global at Address Library id a_se (SE) or a_ae (AE). */
 	template <class T>
 	T& Global(std::uint64_t a_se, std::uint64_t a_ae)
 	{
 		return *reinterpret_cast<T*>(GlobalAddress(a_se, a_ae));
 	}
 
-	/** @brief The field of type T at a_offset bytes into a_object. */
 	template <class T>
 	T& Field(void* a_object, std::size_t a_offset)
 	{
 		return *reinterpret_cast<T*>(static_cast<std::byte*>(a_object) + a_offset);
 	}
 
-	/**
-	* @brief Takes the answer of a clear or copy CS's frame hands the skeleton. One the skeleton did not take is a tap error: nothing else
-	* makes it.
-	*/
+	/** @brief Takes the answer of a clear or copy handed to the skeleton. One it did not take is a tap error: nothing else makes it. */
 	inline void MustTake(bool a_taken, std::string_view a_what)
 	{
 		if (!a_taken)

@@ -22,10 +22,7 @@ namespace ShaderBindings
 {
 	namespace
 	{
-		/**
-		 * @brief The active service inside a graph callback, else the runtime's. Null without a host.
-		 * The runtime's exists from the host's start, since ports may set up before any graph is built.
-		 */
+		/** @brief The active service inside a graph callback, else the runtime's, which exists before any graph is built. Null without a host. */
 		org::runtime::IDescriptorService* Service(std::shared_ptr<org::runtime::IDescriptorService>& a_retained)
 		{
 			if (auto* service = org::runtime::GetActiveDescriptorService())
@@ -136,7 +133,7 @@ namespace ShaderBindings
 			std::weak_ptr<const void> device;
 			org::OwnedDescriptorBinding binding;
 		};
-		// Never freed: a binding released after the runtime at process exit would reach a heap that is gone.
+		// Never freed: a binding released at process exit would reach a heap that is gone.
 		static auto* const cache = new std::array<CachedSampler, static_cast<std::size_t>(SamplerPreset::kCount)>();
 		static std::mutex cacheLock;
 		const auto index = static_cast<std::size_t>(a_preset);

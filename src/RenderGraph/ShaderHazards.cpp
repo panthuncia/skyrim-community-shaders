@@ -32,9 +32,8 @@ namespace RenderGraph
 		};
 
 		/**
-		 * @brief The modules that earlier checks found nothing in. The set from the file never changes after the setup, so every compile
-		 * thread reads it without a lock. This run's own go to the file, for the next start, and to a table of atomics: many variants
-		 * compile to the same module.
+		 * @brief The modules earlier checks found nothing in. The set from the file never changes after setup, so compile threads read it without a
+		 * lock. This run's go to the file and to a table of atomics, as many variants compile to the same module.
 		 */
 		class CleanModules
 		{
@@ -43,7 +42,7 @@ namespace RenderGraph
 			{
 				if (!Util::ShaderStoreSaves())
 					return;
-				// The name holds the checker's version, so another version's results are never read.
+				// Named by the checker's version, so another's results are never read.
 				const std::filesystem::path folder = Util::ShaderStoreFolder();
 				const std::string prefix = "shader-check-", name = prefix + CS_SHADER_CHECK_VERSION ".txt";
 				std::error_code ec;
@@ -76,10 +75,10 @@ namespace RenderGraph
 			}
 			std::size_t Size() const { return known.size(); }
 
-			/** @brief One append per module: Windows puts each whole at the file's end, whichever thread or game instance writes it. */
+			/** @brief One append per module, which Windows puts whole at the file's end from any thread or game instance. */
 			void Add(const ShaderStoreHash& a_hash)
 			{
-				// Without a free slot the module is only checked again when it comes back.
+				// Without a free slot the module is only checked again.
 				for (std::size_t i = 0; i < kProbes; ++i) {
 					std::uint64_t empty = 0;
 					if (recent[(a_hash.low + i) % recent.size()].compare_exchange_strong(empty, a_hash.high, std::memory_order_relaxed) || empty == a_hash.high)
@@ -108,7 +107,7 @@ namespace RenderGraph
 		std::vector<ShaderCheck::Finding> Check(const ShaderArtifact& a_artifact, std::string& a_error)
 		{
 			ShaderCheck::Options options;
-			// A rewritten source has lost its comments, but its #line directives still name the file.
+			// A rewritten source lost its comments, but its #line directives name the file.
 			options.readSource = [](const std::string& a_path) -> std::optional<std::string> {
 				std::ifstream stream(a_path, std::ios::binary);
 				if (!stream)
@@ -129,8 +128,7 @@ namespace RenderGraph
 
 			void Inspect(const ShaderCompileRequest& a_request, const ShaderArtifact& a_artifact)
 			{
-				// The rebuild with debug info below comes back here.
-				thread_local bool naming = false;
+				thread_local bool naming = false;  // the rebuild with debug info comes back here
 				if (naming || a_artifact.format != ShaderBinaryFormat::Spirv)
 					return;
 				ULONG64 before = 0, after = 0;
@@ -145,7 +143,6 @@ namespace RenderGraph
 					if (findings.empty()) {
 						clean.Add(hash);
 					} else {
-						// Lines and the annotations on them need debug info.
 						if (!a_request.debugInfo) {
 							naming = true;
 							auto request = a_request;
@@ -154,7 +151,7 @@ namespace RenderGraph
 							const auto named = compiler.CompileHere(std::move(request));
 							naming = false;
 							auto namedFindings = named ? Check(named, error) : std::vector<ShaderCheck::Finding>{};
-							// Fewer findings would hide one: then the module's own are reported, without lines.
+							// Fewer findings would hide one, so then the module's own are reported without lines.
 							if (namedFindings.size() >= findings.size())
 								findings = std::move(namedFindings);
 						}

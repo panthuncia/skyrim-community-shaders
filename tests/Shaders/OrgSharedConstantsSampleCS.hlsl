@@ -1,7 +1,5 @@
-// Compile check for the shared constant buffers in ORG passes (ORG_SHARED_CONSTANTS): a member of each
-// of FrameBuffer, SharedData, FeatureData and Permutation, an array alias, bools, and a header-declared
-// (EXTERN) texture. tools/check-dual-target-shaders.py builds it with DXC (cs_6_6, SPIR-V and DXIL,
-// heap reads through the push block). It never runs.
+// Compile check for the shared constant buffers in ORG passes: a member of each, an array alias, bools and an EXTERN texture
+// (tools/check-dual-target-shaders.py). It never runs.
 
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"

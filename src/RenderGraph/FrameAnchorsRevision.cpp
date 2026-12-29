@@ -1,4 +1,4 @@
-// Frame anchors: the stages' recordings for a frame revision, and their install when the revision is adopted.
+// Frame anchors: the stages' recordings for a frame revision, and their install at its adoption.
 
 #include "RenderGraph/FrameAnchorsInternal.h"
 
@@ -20,16 +20,15 @@ namespace FrameAnchors
 	{
 		struct Slot
 		{
-			RenderGraph::Frame::SegmentFields fields;  // the slot's schedule the recording was asked for
+			RenderGraph::Frame::SegmentFields fields;
 			std::shared_ptr<SegmentRecording> entry;
 		};
 		struct Member
 		{
 			std::uint32_t declared = kDeclared;
 			std::array<Slot, RenderGraphRuntime::kGameFramesInFlight> slots{};
-			// The staged build the slots are recorded on (0: the attached one), with what describes it.
-			std::uint64_t staged = 0;
-			std::uint64_t stagedSince = 0;                                  // the frame the revision first saw that build
+			std::uint64_t staged = 0;                                       // the staged build the slots are recorded on, 0 for the attached one
+			std::uint64_t stagedSince = 0;                                  // the frame the revision first saw it
 			std::array<RenderGraph::Frame::SegmentFields, 2> stagedFields;  // by the slots' parity
 			std::shared_ptr<const Snapshot> stagedBuilt;
 			std::shared_ptr<const BuildKey> stagedKey;
@@ -120,18 +119,18 @@ namespace FrameAnchors
 			progress.ready = false;
 			note(progress.waiting, fmt::format("{} slot {}", declaredInfo[a_declared].names.label, a_slot));
 		};
-		// Every staged stage build joins the revision. Its attached graph takes no new recording until the build is attached.
+		// Every staged build joins: its attached graph takes no new recording until the build is attached.
 		for (std::uint32_t d = 0; d < kDeclared; ++d)
 			if (state.declaredEpochs[d] && host.StagedGeneration(EpochOfDeclared(d)) && state.stagedSnapshots[d].load(std::memory_order_acquire) &&
 				std::ranges::none_of(a_revision.members, [&](const RevisionRecordings::Member& a_member) { return a_member.declared == d; }))
 				a_revision.members.push_back({ d });
-		// Stages a needed build lands in are members, whether it is staged yet or not.
+		// So does every stage a needed build lands in, staged yet or not.
 		for (const auto& need : a_revision.needs)
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
 				if ((need.segments >> d & 1u) && state.declaredEpochs[d] &&
 					std::ranges::none_of(a_revision.members, [&](const RevisionRecordings::Member& a_member) { return a_member.declared == d; }))
 					a_revision.members.push_back({ d });
-		// The need a member still waits for, or null. A needed build must be the one the member installs: staged, or already attached.
+		// The need a member still waits for: the build it installs must hold it.
 		const auto lacking = [&](const RevisionRecordings::Member& a_member) -> const StageBuildNeed* {
 			const auto built = a_member.staged ? a_member.stagedBuilt : state.declaredSnapshots[a_member.declared].load(std::memory_order_acquire);
 			for (const auto& need : a_revision.needs)
@@ -146,7 +145,7 @@ namespace FrameAnchors
 			const std::uint64_t staged = host.StagedGeneration(EpochOfDeclared(declared));
 			auto stagedBuilt = staged ? state.stagedSnapshots[declared].load(std::memory_order_acquire) : nullptr;
 			const std::uint64_t target = stagedBuilt ? staged : 0;
-			// A new staged build replaces what was recorded for the member. It is a new input, not a drop.
+			// A new staged build replaces what was recorded.
 			if (member.staged != target) {
 				member.slots = {};
 				member.staged = target;
@@ -163,8 +162,9 @@ namespace FrameAnchors
 				for (std::uint32_t parity = 0; parity < 2; ++parity)
 					member.stagedFields[parity] = DescribeDeclaredFrom(state, declared, true, member.stagedBuilt, passes, member.staged, member.stagedKey.get(), true, parity);
 			}
-			// Nothing is recorded on a build the member will not install. Its passes were made for the clients' old keys, so with this
-			// revision's versions they can be wrong: a copy at the old size does not fit a smaller texture.
+			// Nothing is recorded on a build the member will not install: its passes were made for the clients' old keys, and a copy at the
+			// old size does
+			// not fit a smaller texture.
 			if (const auto* need = lacking(member)) {
 				if (progress.ready)
 					progress.missing = declared;
@@ -177,8 +177,9 @@ namespace FrameAnchors
 			};
 			for (std::uint32_t s = 0; s < RenderGraphRuntime::kGameFramesInFlight; ++s) {
 				auto& slot = member.slots[s];
-				// On a staged build every slot is recorded, unless the build leaves the stage absent. On the attached one, a slot
-				// without a current schedule binds nothing yet; after adoption Schedule records it against the adopted versions.
+				// On a staged build every slot is recorded, unless the stage is absent. On the attached one, Schedule records a slot without
+				// a current
+				// schedule after adoption.
 				const RenderGraph::Frame::SegmentFields* wanted = nullptr;
 				if (member.staged) {
 					if (const auto& staged = member.stagedFields[RenderGraph::Frame::ParityOfSlot(s)]; staged.graph)
@@ -203,13 +204,13 @@ namespace FrameAnchors
 						++progress.recordings;
 						continue;
 					}
-					// A failed segment recording stops the game in every build. Drawing the frame another way would hide the defect.
+					// Fatal in every build: drawing the frame another way would hide the defect.
 					if (!recorded && !dropped)
 						RenderGraph::Fatal("frame segments",
 							fmt::format("the {} could not be recorded, so the frame cannot be drawn. Description: graph build {}, clients on {:#x} of {}, "
 										"pass revisions {:#x}, frame slot {}. Cause: {}",
 								label, slot.fields.graph, slot.fields.clientsOn, slot.fields.clients, slot.fields.passes, s, error.empty() ? std::string("no recording") : error));
-					// Dropped by a build, or recorded on a build replaced since: asked for again.
+					// Dropped by a build, or recorded on one replaced since.
 					++progress.askedAgain;
 					note(progress.dropReasons, fmt::format("{} slot {}{}: {}", label, s, member.staged ? " (staged build)" : "",
 												   recorded ? std::string("a build attached since it was recorded") : error));
@@ -260,7 +261,6 @@ namespace FrameAnchors
 			auto& recordings = state.declaredRecordings[declared];
 			const auto segment = static_cast<SegmentId>(declared);
 			if (member.staged) {
-				// The staged build was attached with the revision. Every slot takes its description, or none when the stage is absent on it.
 				if (host.BuildGeneration(EpochOfDeclared(declared)) != member.staged)
 					fail(declared, 0, fmt::format("lost its staged build {}", member.staged));
 				std::array<State::Scheduled, RenderGraphRuntime::kGameFramesInFlight> next{};
@@ -274,7 +274,7 @@ namespace FrameAnchors
 						fail(declared, s, "lost its staged build's recording");
 					next[s] = { fields, std::move(recorded), member.stagedBuilt };
 				}
-				// For a build asked for by a new key, how many frames its passes took to arrive.
+				// How many frames a new key's passes took to arrive.
 				std::string keyNote;
 				if (auto& use = state.keyUse[declared]; member.stagedKey && !member.stagedKey->all && member.stagedKey->serial >= use.requestedSerial &&
 														use.switchedSerial < use.requestedSerial) {
@@ -285,7 +285,7 @@ namespace FrameAnchors
 				const auto what = fmt::format("build {} attached with its frame revision and its recordings for every frame slot{}{}", member.staged,
 					before.recording ? fmt::format(" ({})", RenderGraph::Frame::DiffFields(before.fields, member.stagedFields[RenderGraph::Frame::ParityOfSlot(0)])) : std::string(), keyNote);
 				state.schedule[declared] = next;
-				// The replaced build's recordings are never used again. Each keeps that build's graph and alias pools alive.
+				// Each recording of the replaced build keeps its graph and alias pools alive.
 				recordings.cache.EraseIf([&](const SegmentRecording& a_kept) {
 					const auto& status = a_kept.LockedStatus();
 					return status.Ready() && status.recordings.front()->buildGeneration != member.staged;
@@ -302,11 +302,9 @@ namespace FrameAnchors
 					continue;
 				auto recorded = recordings.cache.RecordingOf(*slot.entry);
 				auto& scheduled = state.schedule[declared][s];
-				// The revision was found ready in this Begin, so nothing may have moved since.
 				if (!recorded || !scheduled.recording || !(scheduled.fields == slot.fields))
 					fail(declared, s, "changed");
-				// The description and its build stay. Only what the slot binds moves to the adopted versions.
-				scheduled.recording = std::move(recorded);
+				scheduled.recording = std::move(recorded);  // the description and its build stay
 			}
 		}
 	}
@@ -322,13 +320,11 @@ namespace FrameAnchors
 		for (std::uint32_t d = 0; d < kDeclared; ++d) {
 			if (!state.declaredEpochs[d])
 				continue;
-			// A frame slot's schedule holds its own reference, and a retiring revision holds its entries until the GPU is past it.
-			// So only the cache's reference goes here.
+			// Only the cache's references go: a slot's schedule and a retiring revision hold their own.
 			dropped += state.declaredRecordings[d].cache.EraseIf([&](const SegmentRecording& a_kept) {
-				// Named versions belong to one revision. Once it is adopted or superseded, no lookup asks for its serial again.
-				if (a_kept.key.versionsSerial != 0)
+				if (a_kept.key.versionsSerial != 0)  // no lookup asks for a past revision's serial
 					return true;
-				// A recording of the versions current when it was made, which an adoption replaced since, never runs again.
+				// Made with versions an adoption replaced since.
 				const auto& status = a_kept.LockedStatus();
 				return status.Ready() && !status.recordings.empty() && status.recordings.front() &&
 				       !host.EpochRecordingVersionsCurrent(*status.recordings.front(), a_kept.key.slot);
@@ -365,7 +361,7 @@ namespace FrameAnchors
 					       !host.EpochRecordingBackingsCurrent(*status.recordings.front(), a_kept.key.slot);
 				});
 		}
-		// One still under way may have bound what a move left behind, and the next move may be far off. So its stage is checked again.
+		// One still under way may have bound what a move left behind, so check again.
 		if (recording)
 			left = kDeclared;
 	}

@@ -8,22 +8,14 @@
 namespace RenderGraph::Engine::Native
 {
 	/**
-	 * @brief How the render thread is made to stand between two frames, so that another thread may render. It knows no engine type.
-	 *
-	 * Any thread may Park. The main thread starts the render thread and lets it go on. The render thread calls StandIfAsked between
-	 * frames.
-	 * - `asked`: a parker wants the thread to stand, or it stands for one. Only StartOrResume clears it, so it does not say whether the
-	 *   last frame has ended.
-	 * - `parked`: the last frame has ended. Only the render thread changes it.
-	 *
-	 * Every parker, the first or a later one, waits for `parked`. That wait ends: the render thread needs nothing of a parker to end its
-	 * frame, and it looks at `asked` after every frame. StartOrResume can clear `asked` in between, so a parker that still
-	 * waits asks again.
+	 * @brief Makes the render thread stand between two frames, so that another thread may render. `asked` means that a parker wants it to
+	 * stand; only StartOrResume clears it. `parked` means that its last frame has ended; only the render thread changes it. Every
+	 * parker waits for `parked`, and asks again if StartOrResume cleared `asked` in between. Any thread may Park.
 	 */
 	class ParkGate
 	{
 	public:
-		/** @brief Main, after a routed publish: true when the caller must create the render thread, once. Else a standing thread goes on. */
+		/** @brief Main, after a routed publish: true, once, when the caller must create the render thread. */
 		bool StartOrResume()
 		{
 			{
@@ -38,14 +30,14 @@ namespace RenderGraph::Engine::Native
 			return false;
 		}
 
-		/** @brief Whether nothing has to be waited for: the thread does not exist yet, or it stands and was not told to go on. */
+		/** @brief Whether there is nothing to wait for. */
 		bool Stands() const
 		{
 			const std::scoped_lock lock(mutex);
 			return !started || (asked && parked);
 		}
 
-		/** @brief Not on the render thread. Returns once the render thread stands, or at once before it exists. */
+		/** @brief Not on the render thread. Returns at once before that exists. */
 		void Park()
 		{
 			std::unique_lock lock(mutex);
@@ -53,8 +45,8 @@ namespace RenderGraph::Engine::Native
 		}
 
 		/**
-		 * @brief As the game closes: Park, but a thread that waits for the player in a dialog counts as standing from here on, since the
-		 * answer may never come. It stays in the dialog until EndClose.
+		 * @brief As the game closes: Park, but a thread that waits for the player in a dialog counts as standing, since the answer may never
+		 * come. It stays in the dialog until EndClose.
 		 */
 		void ParkForClose()
 		{
@@ -73,7 +65,7 @@ namespace RenderGraph::Engine::Native
 			changed.notify_all();
 		}
 
-		/** @brief Render thread, between frames: stands while a parker asks. a_beforeStanding runs first, with the lock held. */
+		/** @brief Render thread, between frames. a_beforeStanding runs with the lock held. */
 		template <class BeforeStanding>
 		void StandIfAsked(BeforeStanding&& a_beforeStanding)
 		{
@@ -89,7 +81,7 @@ namespace RenderGraph::Engine::Native
 			running.store(true, std::memory_order_release);
 		}
 
-		/** @brief Render thread, inside a frame: around a dialog that waits for the player. */
+		/** @brief Render thread, around a dialog that waits for the player. */
 		void EnterDialog()
 		{
 			{
@@ -106,7 +98,7 @@ namespace RenderGraph::Engine::Native
 			inDialog = false;
 		}
 
-		/** @brief Whether the thread exists and does not stand. Any thread. */
+		/** @brief Any thread. */
 		bool Running() const { return running.load(std::memory_order_acquire); }
 
 	private:
@@ -128,7 +120,7 @@ namespace RenderGraph::Engine::Native
 		bool asked = false;
 		bool parked = false;
 		bool inDialog = false;
-		bool closes = false;   // the game is closing
+		bool closes = false;
 		bool closing = false;  // between ParkForClose and EndClose
 		std::atomic<bool> running{ false };
 	};

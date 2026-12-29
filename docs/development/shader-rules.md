@@ -457,34 +457,13 @@ the object in a struct or pass it through a `select`.
 
 Write bindings the D3D12 way: heap indices into `ResourceDescriptorHeap` and `SamplerDescriptorHeap`, and the constant buffers
 and root constants the pass's bindings declare. Do not write per-backend binding code, `[[vk::binding]]` attributes or
-`#ifdef`s for Vulkan. D3D12 runs the DXIL as compiled. For Vulkan, the shader compiler adds the arguments BasicRHI's SPIR-V ABI
-needs (`extern/BasicRHI/rhi_shader_abi.h`, added by `extern/ORGModuleServices/src/ShaderCompiler.cpp`): D3D buffer
-layout, `SV_Position.w` read as on D3D12, and the two heaps at fixed bindings.
+`#ifdef`s for Vulkan: a binding placed for one device's model is wrong on the next. D3D12 runs the DXIL as compiled. For Vulkan,
+BasicRHI rewrites each stage's SPIR-V at pipeline creation to the binding model the device supports: a descriptor heap, a
+descriptor buffer, or descriptor sets on NVIDIA Pascal and Maxwell. The overview is at the top of
+`extern/BasicRHI/rhi_vulkan_spirv_lowering.cpp`. Two things to know as an author:
 
-At pipeline creation BasicRHI then fits each stage's SPIR-V to the binding model the device supports
-(`extern/BasicRHI/rhi_vulkan.h`):
-
-- **Descriptor heap** (`VK_EXT_descriptor_heap`): the shader keeps DXC's bindings; the driver maps them.
-- **Descriptor buffer** (`VK_EXT_descriptor_buffer` with mutable descriptors): one universal pipeline layout, and the shader is
-  rewritten to it.
-- **Descriptor sets** (devices without mutable descriptors, such as NVIDIA Pascal and Maxwell): the same layout shape with one
-  binding per descriptor kind, and the shader is rewritten per kind.
-
-The rewrite is a SPIRV-Tools pass (`extern/BasicRHI/rhi_vulkan_spirv_lowering.cpp`, overview at the top of the file). For
-each resource variable it does the per-backend work you would otherwise do by hand:
-
-- heap indices that come from a root slot or a record become loads of that index, once per function;
-- root constants become push constants; what does not fit the push range spills to scratch memory that the shader reads
-  through a device address;
-- constant buffers reached by address become pointer loads with the right alignment;
-- heap constant buffers become read-only storage buffers on devices whose model has no uniform buffers, and push-block
-  constant buffers become real bound uniform buffers where the device needs them (see "Prefer bound constant buffers");
-- a `NonUniform` mark on an index carries over to the rewritten index. It is not added where you left it out
-  ("NonUniformResourceIndex only where it is needed" still applies).
-
-What this means for authors: declare resources through the pass's bindings and let the lowering place them; keep push blocks
-small, since the spilled part costs a memory read; do not hand-place bindings to match one model, because the next device may
-use another.
+- Root constants that do not fit the push range spill to memory, and each read of them costs a load. Keep push blocks small.
+- A `NonUniform` mark carries over to the rewritten index, but none is added where you left it out.
 
 **Check.** `BASICRHI_VK_VALIDATE_LOWERING=1` runs the SPIR-V validator on every lowered module and logs failures.
 `BASICRHI_VK_DUMP_LOWERED=<folder>` writes each module before and after lowering (`VkCreateBufferModelShaderModule` in `extern/BasicRHI/rhi_vulkan.cpp`).
@@ -504,7 +483,6 @@ chase a defect:
   before the barrier. BasicRHI adds memory reads to such barriers (`extern/BasicRHI/rhi_vulkan.cpp`). If a read is one frame
   old behind a correct-looking barrier, suspect this first, and use the render graph rather than a barrier of your own
   ([org-passes.md](./org-passes.md)).
-- **Bound constant buffers and CBVs as storage buffers** on devices without mutable descriptors, described above.
 
 ## Testing by GPU generation
 

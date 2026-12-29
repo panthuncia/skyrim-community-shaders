@@ -1,5 +1,4 @@
-// RenderGraphRuntime's epoch execution: ExecuteEpoch and TryExecuteEpoch, the epoch hooks, epoch failures, the build points,
-// and commands outside the epochs (EmitCommands).
+// RenderGraphRuntime's epoch execution, epoch hooks and failures, the build points, and commands outside the epochs.
 
 #include <OpenRenderGraph/Host/EpochBuilds.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
@@ -11,7 +10,6 @@
 
 const char* RenderGraphRuntime::Impl::SegmentLabel(Segment a_segment)
 {
-	// A fragment source's segment is named by its source.
 	if (const char* label = RenderGraph::Frame::Revision::FragmentSegmentLabel(static_cast<std::uint32_t>(a_segment), false))
 		return label;
 	if (const auto* anchor = FrameAnchors::NamesOf(static_cast<std::uint32_t>(a_segment)))
@@ -50,8 +48,7 @@ bool RenderGraphRuntime::GuardedBuild(const std::function<bool()>& a_build)
 	try {
 		return a_build();
 	} catch (const std::exception& e) {
-		// The host's thread failed or a build threw. Nothing of the graph runs from here.
-		FaultIsFatal(fmt::format("a build failed ({})", e.what()));
+		FaultIsFatal(fmt::format("a build failed ({})", e.what()));  // nothing of the graph runs from here
 	}
 }
 
@@ -81,7 +78,6 @@ bool RenderGraphRuntime::BuildSetupGraphs(std::string_view a_caller)
 
 void RenderGraphRuntime::OnEpochFailed(std::uint32_t a_epoch, const std::string& a_error)
 {
-	// Epochs are segment values, so a failure outside them is the whole graph's.
 	if (a_epoch >= static_cast<std::uint32_t>(Segment::Count))
 		FaultIsFatal(a_error);
 	FaultIsFatal(fmt::format("{} failed ({})", Impl::SegmentLabel(static_cast<Segment>(a_epoch)), a_error));
@@ -94,8 +90,7 @@ std::uint32_t RenderGraphRuntime::EpochOf(Segment a_segment)
 
 namespace
 {
-	// SetEpochHooks. Work hosted in another module's epoch, for every submission path.
-	std::atomic<void (*)(RenderGraphRuntime::Segment)> epochStartingHook{ nullptr };
+	std::atomic<void (*)(RenderGraphRuntime::Segment)> epochStartingHook{ nullptr };  // SetEpochHooks
 	std::atomic<void (*)(RenderGraphRuntime::Segment)> epochCommitHook{ nullptr };
 }
 
@@ -119,31 +114,27 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 		return EpochResult::Stopped;
 	if (const auto starting = epochStartingHook.load(std::memory_order_acquire))
 		starting(a_segment);
-	// The stages that commit first and this epoch reach the submission thread together, as one group: their queue submissions can
-	// share a vkQueueSubmit. A drain or a submitted point inside hands them over first.
+	// The stages that commit first and this epoch go to the submission thread as one group, so they can share a vkQueueSubmit.
 	std::optional<org::GraphHost::SubmissionGroup> submissionGroup;
 	if (QueuesSubmissions())
 		submissionGroup.emplace(*impl->host);
-	// Stages whose commit point this epoch is commit first. Each is an epoch of its own, with its own CPU time.
 	FrameAnchors::BeforeGpuWork("another epoch", static_cast<std::uint32_t>(a_segment));
 	ZoneText(Impl::SegmentLabel(a_segment), std::strlen(Impl::SegmentLabel(a_segment)));
-	// Undeclared accesses made meanwhile on this thread (the commits, the inputs) name this epoch.
+	// Undeclared accesses made on this thread meanwhile name this epoch.
 	RenderGraph::UndeclaredAccess::EpochScope undeclaredScope(Impl::SegmentLabel(a_segment));
-	// The epoch's CPU side in capture tools. Its submissions carry a queue label of the same name.
 	ScopedPerfEvent epochEvent(Impl::SegmentLabel(a_segment));
 	const auto start = std::chrono::steady_clock::now();
 	impl->TakeCompletedEpochs();
 	const auto completed = std::chrono::steady_clock::now();
 	try {
-		// Until the first present an epoch with no graph builds at its submission on this thread. Afterwards every build is staged.
+		// Only until the first present may an epoch build at its submission.
 		if (RenderGraph::Builds::Steady() && !impl->host->Graph(EpochOf(a_segment)) && !impl->host->EpochFailed(EpochOf(a_segment)))
 			FaultIsFatal(fmt::format("{} has no graph at its submission after the first present", Impl::SegmentLabel(a_segment)));
 		std::function<void(org::RenderGraph&)> beforePrepare;
 		if (a_beforePrepare) {
 			beforePrepare = [&](org::RenderGraph& a_graph) {
 				ScopedPerfEvent inputsEvent(Impl::InputsLabel(a_segment));
-				// Work other modules keep in this epoch's graph writes its run's data first (SetEpochHooks).
-				if (const auto commit = epochCommitHook.load(std::memory_order_acquire))
+				if (const auto commit = epochCommitHook.load(std::memory_order_acquire))  // other modules' work in this epoch's graph goes first
 					commit(a_segment);
 				a_beforePrepare(a_graph);
 			};
@@ -153,7 +144,6 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 		impl->submittedSegments |= std::uint64_t{ 1 } << static_cast<std::uint32_t>(a_segment);
 		const auto elapsed = std::chrono::steady_clock::now() - start;
 		{
-			// Since ExecuteEpoch's last lap (the completions): the host's call.
 			const double totalUs = std::chrono::duration<double, std::micro>(elapsed).count();
 			const auto& t = impl->host->LastFrameTimings();
 			const double sinceCompletions = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - completed).count();
@@ -168,8 +158,8 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 		}
 		return EpochResult::Submitted;
 	} catch (const org::EpochCopiesBusyError& e) {
-		// A revision-driven epoch ran more often since Present than it has published copies.
-		// Nothing was submitted or failed: a stage's caller makes it fatal, a DCLF site leaves its draws out.
+		// A revision-driven epoch ran more often since Present than it has published copies. A stage's caller makes it fatal, a DCLF site leaves its
+		// draws out.
 		Diagnostics::History::Note(Diagnostics::History::Kind::Skipped, Impl::SegmentLabel(a_segment), "every published copy was busy");
 		if (const std::uint64_t bit = std::uint64_t{ 1 } << static_cast<std::uint32_t>(a_segment); !(impl->copiesBusyLogged & bit)) {
 			impl->copiesBusyLogged |= bit;
@@ -178,7 +168,6 @@ RenderGraphRuntime::EpochResult RenderGraphRuntime::TryExecuteEpoch(Segment a_se
 		}
 		return EpochResult::Skipped;
 	} catch (const std::exception& e) {
-		// What the host held when it failed: its runs in flight, what each waits for, and the timelines (read racily, for the report).
 		logger::error("[ORG] host state at the failure: {}", impl->host->DescribeAsyncState());
 		FaultIsFatal(fmt::format("{} failed ({})", Impl::SegmentLabel(a_segment), e.what()));
 	}
@@ -189,8 +178,6 @@ bool RenderGraphRuntime::EmitCommands(void (*a_record)(void* a_user, rhi::Comman
 {
 	if (!IsActive())
 		return false;
-	// Stages whose commit point this is commit first.
 	FrameAnchors::BeforeGpuWork("commands");
-	// The commands follow the epochs still on the submission thread: queued after them, or after a drain (Native::EmitCommands).
 	return RenderGraph::Engine::Native::EmitCommands(a_record, a_user, a_waits, a_waitCount, a_signals, a_signalCount, a_label);
 }

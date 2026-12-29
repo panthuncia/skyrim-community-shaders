@@ -1,6 +1,4 @@
-// Native's routed game updates and their render half. See RenderThread.h.
-// Main::DrawFrame (AE 36555, SE 35556): the order the game frame and the render half
-// follow.
+// Native's routed game updates and their render half, in the order of Main::DrawFrame (AE 36555, SE 35556).
 
 #include "RenderGraph/Native/RenderThread.h"
 
@@ -58,7 +56,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 	{
 		using Access::Global;
 
-		/** @brief a_snapshot's routed frame payload, or null when it carries none. */
+		/** @brief Null when the snapshot carries no routed frame. */
 		const FramePayload* PayloadOf(const Snapshot::FrameSnapshot& a_snapshot)
 		{
 			return static_cast<const FramePayload*>(a_snapshot.nativeFrame.get());
@@ -69,10 +67,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 		thread_local bool t_interfaceRedirect = false;
 		thread_local bool t_preDisplay = false;
 
-		/**
-		 * @brief The target of Main::DrawFrame's DrawInterface call (SE +0x3AB, AE +0x371), when another plugin redirected it (PGLite
-		 * draws its menu there). Null when the call goes to DrawInterface itself or is not a call.
-		 */
+		/** @brief The target of Main::DrawFrame's DrawInterface call (SE +0x3AB, AE +0x371) when another plugin redirected it (PGLite draws
+		*  its menu there), else null. */
 		using DrawInterfaceCall = void (*)(RE::UI*);
 		DrawInterfaceCall InterfaceRedirect()
 		{
@@ -82,7 +78,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			return target && target != drawInterface ? reinterpret_cast<DrawInterfaceCall>(target) : nullptr;
 		}
 
-		/** @brief The real presents, for the threads in ServeForeignPresent. */
+		/** @brief For the threads in ServeForeignPresent. */
 		struct Presents
 		{
 			std::mutex mutex;
@@ -93,7 +89,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 		ParkGate& Gate()
 		{
-			static auto* gate = new ParkGate;  // never destroyed: the render thread runs until the process ends
+			static auto* gate = new ParkGate;  // never destroyed, as above
 			return *gate;
 		}
 
@@ -101,9 +97,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 		{
 			t_renderThread = true;
 			::SetThreadDescription(::GetCurrentThread(), L"CS native render thread");
-			// Above normal: it is the frame's critical path and outranks the preparation workers.
+			// It is the frame's critical path and outranks the preparation workers.
 			::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
-			// Its Begins adopt the newest published snapshot and publish no frame-only one.
 			const Frame::Driver::GameSnapshotRenderScope scope;
 			auto& gate = Gate();
 			for (;;) {
@@ -120,39 +115,34 @@ namespace RenderGraph::Engine::Native::RenderThread
 		}
 
 		/**
-		 * @brief Other plugins' hooks on Renderer::End's first call (+0x9 in both runtimes), the frame timer's start (SE 101780 /
-		 * AE 109135). Plugins hook it for a call once a frame at the present: ImGui menus (Open Animation Replacer, dMenu, PhotoMode,
-		 * wheeler, PrismaUI) and plugins that do game work there (BobbingFramework updates its bobbing through Havok). Unrouted, End
-		 * runs on the game thread at the end of Main::DrawFrame, where those hooks expect to run. A routed render's End runs on the
-		 * render thread beside the game thread's next update, where game work races the game (a coc's cell load).
+		 * @brief Other plugins' hooks on Renderer::End's first call (+0x9), the frame timer's start (SE 101780, AE 109135). Plugins use it as a
+		 * call once a frame: for ImGui menus (dMenu, wheeler, PrismaUI) and for game work (BobbingFramework). They expect the game thread at the
+		 * end of Main::DrawFrame, but a routed render's End runs on the render thread, where game work would race the next update.
 		 *
-		 * So the render owner takes the site (Adopt, before each routed render's End): the call goes to EndCall, and whatever the site
-		 * held instead is kept as a hook target. On the render thread EndCall starts the timer only. The game thread runs the hooks at
-		 * the routed update's end (RunAtUpdateEnd), where Main::DrawFrame would have called End, and their D3D11 work goes to its
-		 * deferred context (ForeignDraws), composited at a present. An End on any other thread (Main::DrawFrame's, the loading
-		 * screen's) runs them in place, as the site would. A plugin that hooks the site later is taken at the next Adopt: its hook
-		 * leads on to EndCall, which goes on to the target before it.
+		 * So the render owner takes the site before each routed End (Adopt) and keeps what it held as a hook target. On the render thread
+		 * EndCall starts the timer only, and the game thread runs the hooks at the routed update's end (RunAtUpdateEnd). An End on any other
+		 * thread runs them in place. A later hook on the site is taken at the next Adopt: it leads on to EndCall, which goes on to the
+		 * target before it.
 		 */
 		namespace EndTimerHooks
 		{
 			using Call = void (*)(std::int32_t);
 			constexpr std::size_t kMaxHooks = 16;
-			// Not in a run of the hooks on this thread (t_next).
 			constexpr std::ptrdiff_t kNoRun = PTRDIFF_MIN;
 
-			// The site's targets in place of EndCall, oldest first. The first leads down to the timer's start, each later one to EndCall.
+			// Oldest first. The first leads down to the timer's start, each later one to EndCall.
 			std::array<std::atomic<Call>, kMaxHooks> g_hooks{};
 			std::atomic<std::size_t> g_count{ 0 };
-			// The site's call target once it is CS's (a trampoline into EndCall).
+			// CS's own target at the site, a trampoline into EndCall.
 			std::uintptr_t g_ownTarget = 0;
-			// In a run of the hooks: the index of the target EndCall goes on to, -1 for the timer's start. kNoRun outside a run.
+			// The index of the target EndCall goes on to, -1 for the timer's start, kNoRun outside a run of the hooks.
 			thread_local std::ptrdiff_t t_next = kNoRun;
-			// In RunAtUpdateEnd: the timer's start does nothing, since the render thread starts it for the frame.
+			// In RunAtUpdateEnd the timer's start does nothing: the render thread starts it for the frame.
 			thread_local bool t_atUpdateEnd = false;
 
 			std::uintptr_t Site() { return REL::RelocationID(75461, 77246).address() + 0x9; }
 
-			/** @brief Who a hook target belongs to, past an SKSE trampoline's jmp [rip+0] into the hook. */
+			/** @brief Looks past an SKSE trampoline's jmp [rip+0] into the hook. */
 			std::string Owner(std::uintptr_t a_target)
 			{
 				const auto* code = reinterpret_cast<const std::uint8_t*>(a_target);
@@ -161,7 +151,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 				return RenderGraph::Engine::Tripwire::DescribeCaller(reinterpret_cast<const void*>(a_target));
 			}
 
-			/** @brief The frame timer's start, detoured: nothing in a run at the update's end. */
 			struct TimerStart
 			{
 				static void thunk(std::int32_t a_timer)
@@ -172,7 +161,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
 
-			/** @brief The newest of a_count targets, which leads down through the older ones to the timer's start. */
+			/** @brief Runs the newest of a_count targets, which leads down through the older ones to the timer's start. */
 			void RunFrom(std::size_t a_count, std::int32_t a_timer)
 			{
 				const auto saved = std::exchange(t_next, static_cast<std::ptrdiff_t>(a_count) - 2);
@@ -184,7 +173,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			void EndCall(std::int32_t a_timer)
 			{
 				if (t_next != kNoRun) {
-					// A hook taken after another led on to CS's call: the target before it, or the timer below the oldest.
+					// A hook led on to CS's call: the target before it, or the timer below the oldest.
 					if (t_next < 0)
 						return TimerStart::thunk(a_timer);
 					const auto index = static_cast<std::size_t>(t_next--);
@@ -196,7 +185,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 				RunFrom(count, a_timer);
 			}
 
-			/** @brief Render owner, before End: CS's call at the site, with what held it instead kept as a hook target. */
+			/** @brief Render owner, before End: puts CS's call at the site and keeps what held it as a hook target. */
 			void Adopt()
 			{
 				if (!TimerStart::func.address())
@@ -232,7 +221,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 				}
 			}
 
-			/** @brief Game thread, a routed update's end: the hooks, without the timer's start. */
+			/** @brief Game thread, at a routed update's end. */
 			void RunAtUpdateEnd()
 			{
 				const auto count = g_count.load(std::memory_order_acquire);
@@ -260,13 +249,10 @@ namespace RenderGraph::Engine::Native::RenderThread
 		}
 
 		/**
-		 * @brief Other plugins' hooks on Main::DrawFrame's call of Renderer::End (SE 35556 +0x596, AE 36555 +0x601). Plugins count frames
-		 * there. Hitch Hunter spreads the actors' 3D rebuilds that way: until its count moves on, it puts each rebuild task back in the
-		 * engine's queue whenever the queue runs. Each waiting task holds a reference to its actor, and an actor's count has 10 bits: at
-		 * 1024 it wraps to 0 and the engine destroys the actor while it is in use.
-		 *
-		 * A routed update runs no DrawFrame, so the game thread runs the hook at the update's end. The hook goes on to Renderer::End,
-		 * which returns at once there: the render half runs the frame's End, and RunEndTimerHooks the hooks inside it.
+		 * @brief Other plugins' hooks on Main::DrawFrame's call of Renderer::End (SE 35556 +0x596, AE 36555 +0x601). Hitch Hunter counts frames
+		 * there, and until its count moves on it puts each 3D rebuild task back in the engine's queue. Each waiting task holds a reference to its
+		 * actor, whose count has 10 bits: at 1024 it wraps to 0 and the actor is destroyed while in use. A routed update runs no DrawFrame, so
+		 * the game thread runs the hook at the update's end. The Renderer::End it goes on to returns at once there.
 		 */
 		namespace EndCallHook
 		{
@@ -331,7 +317,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 					return;
 				ZoneScopedN("CS.Native.MovedEndWait");
 				const auto until = Clock::now() + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(sleepMs));
-				// Queued driver frees run first, in the sleep's known length; the sleep is shorter by what they took.
+				// Queued driver frees run first; the sleep is shorter by what they took.
 				if (FreeSlice::On()) {
 					FreeSlice::Begin(FreeSlice::Window::Limiter, sleepMs);
 					FreeSlice::Run();
@@ -348,10 +334,9 @@ namespace RenderGraph::Engine::Native::RenderThread
 			}
 		}
 
-		// Main::SetActive's flag (Main +0x13), published by its writer for the render thread.
 		std::atomic<bool> g_deactivated{ false };
 
-		/** @brief Main::SetActive (SE 35598, AE 36606), on the window's thread: publishes whether the game is deactivated. */
+		/** @brief Main::SetActive (SE 35598, AE 36606), on the window's thread. */
 		struct SetActive
 		{
 			static void thunk(RE::Main* a_main, bool a_active)
@@ -362,7 +347,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief Main::DrawFrame (SE 35556, AE 36555): a producer that renders on the game thread parks the render thread first. */
+		/** @brief Main::DrawFrame (SE 35556, AE 36555) renders on the game thread, so it parks the render thread first. */
 		struct DrawFrame
 		{
 			static void thunk(RE::Main* a_main)
@@ -374,10 +359,9 @@ namespace RenderGraph::Engine::Native::RenderThread
 		};
 
 		/**
-		 * @brief The window calls of the engine's window apply (SE 75454 / AE 77239), which Renderer::Begin's body makes in full screen
-		 * when the swap chain is not (always: CS presents borderless), in renders that run engine code. On the render
-		 * thread they would send to the game thread's window and wait for it, while the game thread may wait for Renderer::Lock, which
-		 * the render thread holds: a deadlock. There they are posted to the window's thread instead.
+		 * @brief The window calls of the engine's window apply (SE 75454, AE 77239), which Renderer::Begin makes in full screen. From the render
+		 * thread they would wait for the game thread's window while the game thread may wait for Renderer::Lock: a deadlock. There they are
+		 * posted instead.
 		 */
 		struct WindowShow
 		{
@@ -403,7 +387,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			std::array<std::atomic<std::uint64_t>, static_cast<std::size_t>(Wait::Count)> waitMaxUs{};
 		} g_stats;
 
-		/** @brief The thread's scrap heap (MemoryManager::GetThreadScrapHeap), marked before the world and released after it. */
+		/** @brief The thread's scrap heap, marked before the world and released after it. */
 		struct ScrapHeapScope
 		{
 			ScrapHeapScope()
@@ -423,31 +407,24 @@ namespace RenderGraph::Engine::Native::RenderThread
 			ScrapHeapScope& operator=(const ScrapHeapScope&) = delete;
 			RE::ScrapHeap* heap = nullptr;
 		};
-	}
 
-	namespace
-	{
 		/**
-		* @brief Renderer::Begin's body (SE 75460, AE 77245) as a routed render needs it, without Renderer::Lock. The engine code that
-		* takes the lock on other threads (BGSDecalManager's update, the task pool's texture purge, the save screenshot, cell purges)
-		* touches the engine's context, its targets and its device. A routed render touches none of them, so it needs no lock. A render
-		* that runs engine code (volumetric lighting, the interface drawn inline) takes the lock and the engine's own bodies. A window
-		* resize never reaches Begin's body: NoteWindowResize and ApplyWindowResize do its work.
+		* @brief Renderer::Begin's body (SE 75460, AE 77245) as a routed render needs it, without Renderer::Lock. Other threads take that lock
+		* for work on the engine's context, targets and device, which a routed render does not touch. One that runs engine code (volumetric
+		* lighting, the interface drawn inline) takes the lock and the engine's own body.
 		*/
 		namespace Bodies
 		{
 			bool& InFrame() { return Global<bool>(525009, 411490); }
 
 			/**
-			* @brief Begin's body without the lock: the frame flag, the jitter call (CS's Main_UpdateJitter hooks sit on it: Upscaling's or
-			* HDR's frame start, CS's jitter and the frame camera) and the shadow state's reset. Left out: the context's ClearState and its
-			* constant buffer 12, since a routed render draws nothing through the engine's context (a render that does runs the engine's
-			* body), and the current window and screen size, which only a resize changes (NoteWindowResize).
+			* @brief Left out: the context's ClearState and its constant buffer 12, as nothing is drawn through the engine's context, and the window
+			* and screen size, which NoteWindowResize sets.
 			*/
 			void Begin()
 			{
 				InFrame() = true;
-				// The call Upscaling.cpp and HDRDisplay.cpp hook.
+				// CS's Main_UpdateJitter hooks sit on this call: Upscaling's or HDR's frame start, CS's jitter and the frame camera.
 				static const auto jitterSite = Util::VersionedRelocation::RendererBeginJitterCall();
 				static const auto jitter = reinterpret_cast<void (*)(RE::BSGraphics::State*)>(Util::VersionedRelocation::GetCallTarget(jitterSite));
 				if (!jitter)
@@ -457,17 +434,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 				static REL::Relocation<ResetShadowState> resetShadowState{ REL::RelocationID(75622, 77437) };
 				resetShadowState(RE::BSGraphics::RendererShadowState::GetSingleton());
 			}
-		}
-	}
-
-	namespace
-	{
-		/** @brief Before a routed render's End: other plugins' hooks on its timer call and on the present go to the game thread. */
-		void AdoptPluginHooks()
-		{
-			EndTimerHooks::Adopt();
-			if (t_renderThread)
-				PluginPresents::Adopt();
 		}
 	}
 
@@ -495,7 +461,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		ZoneScopedN("CS.Native.GameFrame");
 		auto payload = std::make_shared<FramePayload>();
 		auto* ui = RE::UI::GetSingleton();
-		// The menus' PreDisplay (SE 79948, AE 82085): UI game logic.
+		// The menus' UI game logic.
 		using PreDisplay = void (*)(RE::UI*);
 		static REL::Relocation<PreDisplay> preDisplay{ REL::RelocationID(79948, 82085) };
 		{
@@ -504,29 +470,27 @@ namespace RenderGraph::Engine::Native::RenderThread
 			preDisplay(ui);
 			t_preDisplay = false;
 		}
-		// The engine's 512 slots for blended groups are used again from the first (SE 100856, AE 107646), as DrawFrame does here. A plugin
-		// that culls a scene in PreDisplay takes slots, no engine render gives them back, and the engine never checks the limit.
+		// The engine's 512 slots for blended groups are used again from the first, as in DrawFrame. A plugin that culls a scene in PreDisplay
+		// takes slots, and the engine never checks the limit.
 		using ReuseGroupSlots = void (*)();
 		static REL::Relocation<ReuseGroupSlots> reuseGroupSlots{ REL::RelocationID(100856, 107646) };
 		reuseGroupSlots();
-		// The world branch: no menu freezes the background (the snapshot's kind) and the player has 3D.
 		Global<bool>(516934, 403436) = false;  // gIsInMenuMode2
 		{
 			const ScrapHeapScope scrap;
-			// WorldPtToScreenPt3's camera (SE 50744, AE 51639) from the world scene graph's camera.
+			// WorldPtToScreenPt3's camera.
 			using SetScreenCamera = void (*)(RE::NiCamera*);
 			static REL::Relocation<SetScreenCamera> setScreenCamera{ REL::RelocationID(50744, 51639) };
 			setScreenCamera(RE::Main::WorldRootCamera());
 			const StallProbe::SlowScope slow("game frame: scene prepare");
 			payload->prepared = Scene::PrepareRouted(a_main, a_snapshot);
 		}
-		// Volumetric lighting's RenderEffect (the console's TVL flags) and its target, read here; the render half draws it.
+		// The console's TVL flags. The render half draws it.
 		if (Global<const bool>(528190, 415135) && Global<const bool>(528189, 415134)) {
 			payload->volumetricLighting = true;
 			payload->volumetricTarget = Global<const std::int32_t>(513720, 391674) == 0 ? 0x4D : 0x4F;
 		}
-		// The frame jobs, and the UI jobs' wait (SE 34551 / AE 35406, SE 68167 / AE 69516).
-		// The first compares its whole argument with the serving thread's state (1: the frame jobs run).
+		// The UI jobs' wait. servingStateIs compares its whole argument with the serving thread's state (1: the frame jobs run).
 		using ServingStateIs = bool (*)(std::uint32_t);
 		static REL::Relocation<ServingStateIs> servingStateIs{ REL::RelocationID(34551, 35406) };
 		using WaitForJobTask = void (*)(std::uint32_t, std::uint32_t);
@@ -539,13 +503,12 @@ namespace RenderGraph::Engine::Native::RenderThread
 			waitForJobTask(0, 2);
 			CountWait(Wait::FrameJobs, std::chrono::steady_clock::now() - start);
 		}
-		// The interface: recorded alone, without render state. A menu that pauses, the map, a book and a menu with a 3D scene draw their
-		// scenes, copies and effects between the displays, so the render half calls DrawInterface itself, on the render owner.
+		// A menu that pauses, the map, a book and a menu with a 3D scene draw their scenes, copies and effects between the displays, so the
+		// render half calls DrawInterface itself.
 		if (Scaleform::RecordsUiOnly(a_snapshot)) {
 			const StallProbe::SlowScope slow("game frame: interface record");
 			Scaleform::ProduceUi(ui);
-			// A routed frame runs no DrawFrame, so another plugin's redirect of its interface call (an ImGui menu drawn on the engine's
-			// context) is called here. The interface itself is recorded above: the redirect's own call of DrawInterface returns at once.
+			// No DrawFrame runs, so another plugin's redirect of its interface call is called here. Its own call of DrawInterface returns at once.
 			if (const auto redirect = InterfaceRedirect()) {
 				t_interfaceRedirect = true;
 				redirect(ui);
@@ -554,14 +517,12 @@ namespace RenderGraph::Engine::Native::RenderThread
 		} else {
 			payload->interfaceInline = true;
 		}
-		// The save screenshot request (SE 35888, AE 36859), with the player's 3D. No menu freezes the background, so the frozen frame's
-		// requests (36858, 36857) are not asked.
+		// The save screenshot request, with the player's 3D. The frozen frame's requests (36858, 36857) don't apply to a world frame.
 		if (auto* player = RE::PlayerCharacter::GetSingleton(); player && player->GetParentCell() && player->Get3D2()) {
 			using Request = void (*)();
 			static REL::Relocation<Request> request{ REL::RelocationID(35888, 36859) };
 			request();
 		}
-		// The world scene graph's upkeep (SE 74986, AE 76748) and the render passes' returns (SE 100722, AE 107502).
 		using SceneGraphUpkeep = void (*)(RE::NiNode*);
 		static REL::Relocation<SceneGraphUpkeep> sceneGraphUpkeep{ REL::RelocationID(74986, 76748) };
 		{
@@ -590,22 +551,20 @@ namespace RenderGraph::Engine::Native::RenderThread
 			engineLock(a_renderer);
 			CountWait(Wait::RenderLock, std::chrono::steady_clock::now() - asked);
 		};
-		// The present's pacing waits for the GPU (the previous present, the frame latency's work). It runs before the adoption, so the
-		// render takes the newest snapshot once the GPU has room for it, and before any lock, so game-thread engine code that takes the
-		// lock does not wait too. The present's own pacing then finds nothing left to wait for.
+		// Waits for the GPU before the adoption, so the render takes the newest snapshot once there is room for it, and before any lock, so
+		// game-thread code that takes the lock does not wait too.
 		{
 			const StallProbe::RenderScope probe(StallProbe::RenderPart::Pace);
 			const auto paceStart = std::chrono::steady_clock::now();
 			Native::PacePresent();
 			FrameTiming::AddWaitMs(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - paceStart).count());
 		}
-		// Reflex's sleep paces renders (the frame limit, low-latency mode) and comes before the adoption, so the render takes the newest
-		// snapshot when it wakes. Other limiters' waits, moved here from End, come first: Reflex marks the frame's start after its sleep.
+		// Reflex's sleep comes before the adoption too. Other limiters' waits, moved here from End, come first: Reflex marks the frame's start
+		// after its sleep.
 		if (t_renderThread) {
 			const StallProbe::RenderScope probe(StallProbe::RenderPart::Reflex);
 			EndWait::Sleep();
-			// Reflex's wake time is absolute: queued driver frees run first, in a budget under the sleeps it predicts, and the sleep is
-			// shorter by what they took.
+			// Reflex's wake time is absolute, so queued driver frees run first, in a budget under the sleeps it predicts.
 			const bool slice = FreeSlice::On() && Streamline::GetSingleton()->ReflexSleepsRender();
 			if (slice) {
 				FreeSlice::Begin(FreeSlice::Window::Reflex);
@@ -615,8 +574,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 			if (slice)
 				FreeSlice::End();
 		}
-		// A deactivated game (Main::SetActive(false), which bAlwaysActive prevents) draws nothing: the engine's message loop skips
-		// Main::Update and sleeps 50 ms a pass. The render thread renders the last snapshot at that pace instead of at full rate.
+		// The engine's message loop skips Main::Update for a deactivated game and sleeps 50 ms a pass. The last snapshot is rendered at that
+		// pace.
 		if (t_renderThread) {
 			static bool s_inactive = false;
 			const bool inactive = g_deactivated.load(std::memory_order_acquire);
@@ -625,7 +584,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			if (inactive) {
 				const StallProbe::RenderScope probe(StallProbe::RenderPart::Reflex);
 				constexpr double kInactiveMs = 50.0;
-				// Queued driver frees run first, in the pace's known length; the sleep is shorter by what they took.
+				// Queued driver frees run first; the sleep is shorter by what they took.
 				double sliceMs = 0.0;
 				if (FreeSlice::On()) {
 					FreeSlice::Begin(FreeSlice::Window::Inactive, kInactiveMs);
@@ -638,8 +597,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		}
 		using End = void (*)(RE::BSGraphics::Renderer*);
 		static REL::Relocation<End> end{ REL::RelocationID(75461, 77246) };
-		// CS's frame start: claim, adoption, OnAdopted, OnBegin. No lock is needed: the other producers park the render thread
-		// before they begin a frame, so none of theirs overlaps one of its own.
+		// No lock is needed: other producers park the render thread before they begin a frame.
 		{
 			const StallProbe::RenderScope probe(StallProbe::RenderPart::Adopt);
 			Frame::Driver::StartRendererFrame();
@@ -649,7 +607,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 		const auto* payload = snapshot ? PayloadOf(*snapshot) : nullptr;
 		if (!payload)
 			RenderGraph::Fatal("native render half", fmt::format("the adopted snapshot {} has no routed frame payload", snapshot ? snapshot->id : 0));
-		// The render runs engine code (the console's TVL flags, or the interface drawn inline) and takes Renderer::Lock for it.
 		const bool engineCode = payload->volumetricLighting || payload->interfaceInline;
 		std::optional<StallProbe::RenderScope> part(std::in_place, StallProbe::RenderPart::Begin);
 		if (engineCode) {
@@ -658,7 +615,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			unlock(renderer);
 		} else
 			Bodies::Begin();
-		// Native: the face tint bakes' render half, where Main::DrawFrame called FaceGen::UpdatePending.
+		// The face tint bakes' render half, where Main::DrawFrame called FaceGen::UpdatePending.
 		Snapshot::FaceTint::RenderFrame();
 		g_stats.renders.fetch_add(1, std::memory_order_relaxed);
 		if (Snapshot::Render().repeat)
@@ -667,38 +624,34 @@ namespace RenderGraph::Engine::Native::RenderThread
 		Scene::RecordRouted(payload->prepared);
 		StallProbe::MarkRender(StallProbe::RenderMark::Recorded);
 		part.emplace(StallProbe::RenderPart::Interface);
-		// The interface's target: a routed frame is a world frame, whose chain ends in kFRAMEBUFFER. So does volumetric lighting's copy.
+		// A routed frame is a world frame, whose chain ends in kFRAMEBUFFER.
 		constexpr auto uiTarget = RE::RENDER_TARGET::kFRAMEBUFFER;
-		if (engineCode) {
+		if (engineCode)
 			lock(renderer);
-			if (payload->volumetricLighting) {
-				using RenderEffect = void (*)(void*, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t);
-				static REL::Relocation<RenderEffect> renderEffect{ REL::RelocationID(99025, 105676) };
-				renderEffect(RE::ImageSpaceManager::GetSingleton(), 0x22, payload->volumetricTarget, 0, 0);
-			}
-			if (payload->interfaceInline) {
-				// Through another plugin's redirect of DrawFrame's interface call, as DrawFrame would call it.
-				using DrawInterface = void (*)(RE::UI*);
-				static REL::Relocation<DrawInterface> drawInterface{ REL::RelocationID(79947, 82084) };
-				const auto redirect = InterfaceRedirect();
-				(redirect ? redirect : drawInterface.get())(RE::UI::GetSingleton());
-			} else
-				Scaleform::ReplaySnapshotUi(*snapshot, uiTarget);
-			part.emplace(StallProbe::RenderPart::End);
-			AdoptPluginHooks();
-			EndWait::Entered();
-			end(renderer);
-			unlock(renderer);
-		} else {
-			Scaleform::ReplaySnapshotUi(*snapshot, uiTarget);
-			part.emplace(StallProbe::RenderPart::End);
-			AdoptPluginHooks();
-			// Renderer::End without the lock. Its body touches only render-owned memory: its frame timer, bLockFramerate's wait, the
-			// present through CS's Present hook and the frame flag Begin set. The frame counter's increment is removed (SideEffects).
-			// It is always the engine's own, so other plugins' hooks anywhere in it run. EndWait moves what they wait there.
-			EndWait::Entered();
-			end(renderer);
+		if (payload->volumetricLighting) {
+			using RenderEffect = void (*)(void*, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t);
+			static REL::Relocation<RenderEffect> renderEffect{ REL::RelocationID(99025, 105676) };
+			renderEffect(RE::ImageSpaceManager::GetSingleton(), 0x22, payload->volumetricTarget, 0, 0);
 		}
+		if (payload->interfaceInline) {
+			// As DrawFrame would call it.
+			using DrawInterface = void (*)(RE::UI*);
+			static REL::Relocation<DrawInterface> drawInterface{ REL::RelocationID(79947, 82084) };
+			const auto redirect = InterfaceRedirect();
+			(redirect ? redirect : drawInterface.get())(RE::UI::GetSingleton());
+		} else
+			Scaleform::ReplaySnapshotUi(*snapshot, uiTarget);
+		part.emplace(StallProbe::RenderPart::End);
+		// Before End: other plugins' hooks in it go to the game thread.
+		EndTimerHooks::Adopt();
+		if (t_renderThread)
+			PluginPresents::Adopt();
+		// End's body touches only render-owned memory, so it needs no lock of its own. It is always the engine's own, so other plugins'
+		// hooks in it run.
+		EndWait::Entered();
+		end(renderer);
+		if (engineCode)
+			unlock(renderer);
 		part.reset();
 		PluginPresents::EndRender();
 		t_routedRender = outer;
@@ -719,8 +672,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 		if (!::GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0)
 			return;
 		const auto width = static_cast<std::uint32_t>(client.right), height = static_cast<std::uint32_t>(client.bottom);
-		// The render target manager's screen size (SE 524970, AE 411451), which Begin's body set from the client area. Game code reads
-		// it: SceneGraph::SetFOV takes the world camera's aspect ratio from it.
+		// The render target manager's screen size, which Begin's body set from the client area. SceneGraph::SetFOV takes the world camera's
+		// aspect ratio from it.
 		struct ScreenSize
 		{
 			std::uint32_t width, height, format;
@@ -740,7 +693,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 	{
 		if (!t_routedRender)
 			return;
-		// The adopted snapshot's DCLF ticket: this Begin's revision adopts its scene (a repeat adopts nothing).
+		// This Begin's revision adopts the ticket's scene (a repeat adopts nothing).
 		const auto& snapshot = Snapshot::Current();
 		if (const auto* payload = snapshot ? PayloadOf(*snapshot) : nullptr)
 			sceneClient.expectTicket(payload->prepared.sceneTicket);
@@ -748,10 +701,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	namespace
 	{
-		/**
-		* @brief Renderer::Begin's jitter call without Upscaling. The render frame's camera is built here, when its jitter is decided:
-		* the world draws at the display's size, with TAA's jitter while the game's setting has TAA on.
-		*/
+		/** @brief Renderer::Begin's jitter call without Upscaling: the world draws at the display's size, with TAA's jitter while the game
+		*  has TAA on. */
 		struct FrameJitter
 		{
 			static void thunk(RE::BSGraphics::State* a_state)
@@ -809,7 +760,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		const auto start = std::chrono::steady_clock::now();
 		const Scheduling::EngineTrace::Scope traced(Scheduling::EngineTrace::Part::ParkWait);
 		Gate().Park();
-		// Another thread presents meanwhile: the render thread's waits are measured again once it resumes.
+		// Another thread presents meanwhile, so the render thread's waits are measured again once it resumes.
 		FreeSlice::ResetHistory();
 		CountWait(Wait::Park, std::chrono::steady_clock::now() - start);
 	}
@@ -853,8 +804,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 	{
 		if (t_renderThread || t_routedRender)
 			return false;
-		// GameFrame's redirect call is never inside a frame of this thread, even while the render thread is parked. Elsewhere a producer
-		// that presents its own frame has parked the render thread and owns rendering.
+		// GameFrame's redirect call is never inside a frame of this thread. Elsewhere a producer that presents its own frame has parked the
+		// render thread and owns rendering.
 		return t_interfaceRedirect || (Running() && !FrameAnchors::IsRenderOwner());
 	}
 
@@ -867,7 +818,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 				::GetCurrentThreadId());
 		});
 		Tripwire::ForeignDraws::EndThreadFrame();
-		// Lockstep has no render thread to present meanwhile: the caller's own thread draws the next frame.
+		// Lockstep has no render thread to present meanwhile.
 		if (RenderGraph::Mode::Lockstep())
 			return;
 		auto& presents = g_presents;
