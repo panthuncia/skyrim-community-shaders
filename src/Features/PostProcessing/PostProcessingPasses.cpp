@@ -399,75 +399,32 @@ namespace
 
 	constexpr std::size_t kSlots = static_cast<std::size_t>(Index::COUNT);
 
-	/** @brief Null is a missing case here, which Setup makes fatal. */
-	std::unique_ptr<PostChain::Effect> MakeEffect(Index a_index)
+	/** @brief An effect's part in the pass names, "cs.pp.<step>.<pass>", and its factory. */
+	struct ChainSlot
 	{
-		switch (a_index) {
-		case Index::Vignette:
-			return PostChain::MakeVignette();
-		case Index::ColorGrading:
-			return PostChain::MakeColorGrading();
-		case Index::Border:
-			return PostChain::MakeBorder();
-		case Index::LensFlare:
-			return PostChain::MakeLensFlare();
-		case Index::CODBloom:
-			return PostChain::MakeCODBloom();
-		case Index::PhysicalGlare:
-			return PostChain::MakePhysicalGlare();
-		case Index::DoF:
-			return PostChain::MakeDoF();
-		case Index::Camera:
-			return PostChain::MakeCamera();
-		case Index::Composite:
-			return PostChain::MakeComposite();
-		case Index::MotionBlur:
-			return PostChain::MakeMotionBlur();
-		case Index::LocalExposure:
-			return PostChain::MakeLocalExposure();
-		case Index::AutoExposure:
-			return PostChain::MakeHistogramAutoExposure();
-		case Index::PhysicalLens:
-			return PostChain::MakePhysicalLens();
-		default:
-			return nullptr;
-		}
-	}
+		const char* step;
+		std::unique_ptr<PostChain::Effect> (*make)();
+	};
 
-	/** @brief "cs.pp.<step>.<pass>". */
-	const char* StepName(Index a_index)
-	{
-		switch (a_index) {
-		case Index::DoF:
-			return "dof";
-		case Index::Vignette:
-			return "vignette";
-		case Index::LocalExposure:
-			return "local-exposure";
-		case Index::AutoExposure:
-			return "auto-exposure";
-		case Index::MotionBlur:
-			return "motion-blur";
-		case Index::PhysicalGlare:
-			return "physical-glare";
-		case Index::CODBloom:
-			return "cod-bloom";
-		case Index::LensFlare:
-			return "lens-flare";
-		case Index::PhysicalLens:
-			return "physical-lens";
-		case Index::Composite:
-			return "composite";
-		case Index::ColorGrading:
-			return "color-grading";
-		case Index::Camera:
-			return "camera";
-		case Index::Border:
-			return "border";
-		default:
-			return "effect";
-		}
-	}
+	// In the order of FeaturePipelineIndex.
+	constexpr ChainSlot kChainSlots[]{
+		{ "dof", PostChain::MakeDoF },
+		{ "vignette", PostChain::MakeVignette },
+		{ "local-exposure", PostChain::MakeLocalExposure },
+		{ "auto-exposure", PostChain::MakeHistogramAutoExposure },
+		{ "motion-blur", PostChain::MakeMotionBlur },
+		{ "physical-glare", PostChain::MakePhysicalGlare },
+		{ "cod-bloom", PostChain::MakeCODBloom },
+		{ "lens-flare", PostChain::MakeLensFlare },
+		{ "physical-lens", PostChain::MakePhysicalLens },
+		{ "composite", PostChain::MakeComposite },
+		{ "color-grading", PostChain::MakeColorGrading },
+		{ "camera", PostChain::MakeCamera },
+		{ "border", PostChain::MakeBorder },
+	};
+	static_assert(std::size(kChainSlots) == kSlots);
+
+	const char* StepName(Index a_index) { return kChainSlots[static_cast<std::size_t>(a_index)].step; }
 
 	// COPY_RESOURCES order.
 	struct CopyBlock
@@ -708,7 +665,7 @@ struct PostProcessingPasses::Impl
 		auto& pp = globals::features::postProcessing;
 		RenderGraph::Frame::Dependencies dependencies;
 		for (std::size_t i = 0; i < kSlots; ++i) {
-			if (!effects[i] || !pp.pipeline[i])
+			if (!pp.pipeline[i])
 				continue;
 			dependencies.push_back(RenderGraph::Frame::DependencyOf(pp.pipeline[i]->enabled));
 			effects[i]->Declare(*pp.pipeline[i], dependencies);
@@ -1087,9 +1044,7 @@ void PostProcessingPasses::Setup()
 	std::string ported;
 	auto& pp = globals::features::postProcessing;
 	for (std::size_t i = 0; i < kSlots; ++i) {
-		state->effects[i] = MakeEffect(static_cast<Index>(i));
-		if (!state->effects[i])
-			Fatal(fmt::format("effect slot {} has no ORG implementation", i));
+		state->effects[i] = kChainSlots[i].make();
 		if (pp.pipeline[i])
 			ported += std::format("{}{}", ported.empty() ? "" : ", ", pp.pipeline[i]->GetType());
 	}

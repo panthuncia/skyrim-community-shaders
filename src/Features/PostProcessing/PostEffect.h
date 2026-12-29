@@ -562,7 +562,7 @@ namespace PostChain
 		virtual std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) = 0;
 	};
 
-	// Add an effect's factory here and in MakeEffect.
+	// Add an effect's factory here and in kChainSlots.
 	std::unique_ptr<Effect> MakeVignette();
 	std::unique_ptr<Effect> MakeColorGrading();
 	std::unique_ptr<Effect> MakeBorder();
