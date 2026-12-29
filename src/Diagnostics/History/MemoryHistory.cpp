@@ -39,7 +39,7 @@ namespace Diagnostics::History::Memory
 
 		org::capture::LastValues<Mark, 64>& Marks()
 		{
-			// Never destroyed: the game thread may still note a menu while the process ends.
+			// Never destroyed: the game thread may still use it while the process ends.
 			static auto* const marks = new org::capture::LastValues<Mark, 64>();
 			return *marks;
 		}
@@ -100,7 +100,7 @@ namespace Diagnostics::History::Memory
 			{
 				rows.push_back(a_row);
 				if (rows.size() >= kRows) {
-					// The plain rows thin out first. Loads thin out only when they fill the list by themselves.
+					// Loads thin out only when they fill the list by themselves.
 					bool keep = false;
 					const auto thin = [&](const Row& a_kept) { return !a_kept.what[0] && (keep = !keep); };
 					if (!std::erase_if(rows, thin))

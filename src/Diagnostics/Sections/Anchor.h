@@ -1,7 +1,7 @@
 #pragma once
 
-// The capture's anchor frame: the one frame whose passes' contents, submissions, picture and scene tables a capture holds together. What a
-// layer takes of it, it takes as a Client. Sections/FrameContents.cpp drives it.
+// The one frame whose passes' contents, submissions, picture and scene tables a capture holds together. Each layer takes its part as a
+// Client. Sections/FrameContents.cpp drives it.
 
 #include "Diagnostics/Capture/Section.h"
 
@@ -18,7 +18,7 @@ namespace Diagnostics::Anchor
 {
 	/** @brief The deferred composite, whose inputs are taken in full. */
 	inline constexpr std::string_view kComposite = "cs.deferred.composite";
-	/** @brief What tells a pattern in a surface's normals from one in its light or its ambient occlusion. Taken first of the full textures. */
+	/** @brief Tells a pattern in a surface's normals from one in its light or ambient occlusion. Taken first of the full textures. */
 	inline constexpr std::array<std::string_view, 3> kSurface{ "Engine::kMAIN", "Engine::kRAWINDIRECT_DOWNSCALED", "SSGI::AO" };
 
 	/** @brief The mesh check's target: per pixel the draw, the triangle and the depth. */
@@ -33,7 +33,7 @@ namespace Diagnostics::Anchor
 		std::array<float, 16> view{}, viewProjection{};
 	};
 
-	/** @brief What was taken. Once the section is done nothing changes it, and any thread may read it. */
+	/** @brief Any thread may read it: nothing changes it once the section is done. */
 	struct Result
 	{
 		std::shared_ptr<const org::capture::FrameRecord> played;       // the frame before the capture disturbed anything (frame/)
@@ -52,7 +52,6 @@ namespace Diagnostics::Anchor
 	{
 	public:
 		virtual ~Client() = default;
-		/** @brief The section begins. Prepare what the frame needs. */
 		virtual void Begin() {}
 		/** @brief Every Present until it returns true and the frame is armed. a_late: the last question. */
 		virtual bool Ready([[maybe_unused]] bool a_late) { return true; }
@@ -70,6 +69,6 @@ namespace Diagnostics::Anchor
 	/** @brief Install only. The client lives as long as the process. */
 	void Add(std::unique_ptr<Client> a_client);
 
-	/** @brief The running capture's, null without one. Render thread. A section that reads it later keeps it. */
+	/** @brief The running capture's, or null. Render thread. */
 	std::shared_ptr<const Result> Last();
 }

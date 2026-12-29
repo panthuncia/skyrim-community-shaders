@@ -1,8 +1,5 @@
-// FlickerScope: the newest frame into the ring's newest slot at analysis resolution (and as RGB into the crop ring's), and its
-// global stats into the readback header.
-// Colour is the source's bilinear sample at the analysis pixel's center: at half resolution a 2x2 box, which absorbs TAA jitter.
-// Depth and motion are the main view's, read at the render size's share of their targets (dynamic resolution). The injector
-// changes this analysis copy only, never the frame that is shown.
+// FlickerScope: writes the newest frame into the rings at analysis resolution, and its global stats into the readback header.
+// The bilinear colour sample is a 2x2 box at half resolution, which absorbs TAA jitter.
 
 #include "Common/OrgResources.hlsli"
 #include "FlickerScope/Common.hlsli"

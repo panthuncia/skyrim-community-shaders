@@ -1,6 +1,3 @@
-// The Intel GPU capture: a counters capture of every pass at the end of a diagnostic capture's window, written as tables
-// (IntelPanel.h).
-
 #include "IntelPanel.h"
 
 #include "Diagnostics/Capture/Section.h"
@@ -103,7 +100,6 @@ namespace Diagnostics::Sections::Intel
 		// Render thread: the counters capture in flight, or 0.
 		std::uint64_t g_measuring = 0;
 
-		/** @brief intel/: every pass's counters, measured once the window ended. */
 		class Section final : public Capture::Contributor
 		{
 		public:

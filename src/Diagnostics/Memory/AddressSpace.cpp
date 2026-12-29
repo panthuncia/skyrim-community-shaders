@@ -53,7 +53,6 @@ namespace Diagnostics::Memory
 			return owners;
 		}
 
-		/** @brief The modules' address ranges. */
 		class Modules
 		{
 		public:
@@ -95,10 +94,7 @@ namespace Diagnostics::Memory
 
 		using Header = std::array<std::uint64_t, 8>;
 
-		/**
-		 * @brief Whose private memory an allocation is, by the header at a_first, its first committed byte: a Rule, or a module whose code the
-		 * header points to, as mimalloc's arenas do (a graphics driver's own copy of it).
-		 */
+		/** @brief Whose memory it is by the header at a_first: a Rule, or a module whose code the header points to (a driver's own mimalloc). */
 		std::pair<std::uint32_t, HMODULE> OfPrivate(const Allocation& a_allocation, std::uintptr_t a_first, const Modules& a_modules)
 		{
 			if (a_allocation.writeCombined * 2 > a_allocation.committed)
@@ -135,7 +131,6 @@ namespace Diagnostics::Memory
 			return Util::PathHelpers::ToUtf8(std::filesystem::path(path).filename());
 		}
 
-		/** @brief Adds which of a region's pages are in RAM. */
 		void AddResident(std::uintptr_t a_base, std::uint64_t a_bytes, std::vector<PSAPI_WORKING_SET_EX_INFORMATION>& a_pages, std::uint64_t& a_resident)
 		{
 			constexpr std::uint64_t kPage = 4096;
@@ -173,7 +168,7 @@ namespace Diagnostics::Memory
 			                                                                  "other";
 		}
 
-		/** @brief Whether a committed page counts against the machine's RAM and page file. A module's or a file's does once it was written. */
+		/** @brief Whether committed pages count against RAM and page file. A module's do once they were written. */
 		bool IsPrivate(const MEMORY_BASIC_INFORMATION& a_region)
 		{
 			if (a_region.Type == MEM_PRIVATE)

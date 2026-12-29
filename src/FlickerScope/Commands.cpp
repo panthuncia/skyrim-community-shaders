@@ -9,7 +9,14 @@
 
 namespace FlickerScope::Steps
 {
-	/** @brief An engine colour target by name or RE::RENDER_TARGETS index, -1 for the clean scene, or nothing. */
+	template <class T>
+	bool Number(std::string_view a_text, T& a_out)
+	{
+		const auto [end, parsed] = std::from_chars(a_text.data(), a_text.data() + a_text.size(), a_out);
+		return parsed == std::errc{} && end == a_text.data() + a_text.size();
+	}
+
+	/** @brief A colour target by name or RE::RENDER_TARGETS index, -1 for the clean scene. */
 	std::optional<std::int32_t> SourceOf(std::string_view a_text)
 	{
 		if (a_text == "clean")
@@ -21,23 +28,15 @@ namespace FlickerScope::Steps
 			if (a_text == name)
 				return static_cast<std::int32_t>(target);
 		std::int32_t index = -1;
-		const auto [end, parsed] = std::from_chars(a_text.data(), a_text.data() + a_text.size(), index);
-		if (parsed != std::errc{} || end != a_text.data() + a_text.size() || index < 0 || index >= static_cast<std::int32_t>(T::kTOTAL))
+		if (!Number(a_text, index) || index < 0 || index >= static_cast<std::int32_t>(T::kTOTAL))
 			return std::nullopt;
 		return index;
 	}
 
-	template <class T>
-	bool Number(std::string_view a_text, T& a_out)
-	{
-		const auto [end, parsed] = std::from_chars(a_text.data(), a_text.data() + a_text.size(), a_out);
-		return parsed == std::errc{} && end == a_text.data() + a_text.size();
-	}
-
 	/**
 	* @brief "flicker-scope": `<name>[:source=clean|<target>][:motion=mv|camera|none][:hold=<1-8>][:record][:inject[=<seed>]][:period=<frames>]
-	* [:kinds=<bits>][:floor=<f>][:ratio=<f>][:blink=<f>][:area=<n>][:strong=<f>][:minratio=<f>][:isolation=<n>][:warm=<n>][:scale=<f>]`. Starts an instance
-	* into <run>/flickerscope/<name>. `record` dumps every readback into features.bin for offline replay; `inject` turns the debug injector on.
+	* [:kinds=<bits>][:floor=<f>][:ratio=<f>][:blink=<f>][:area=<n>][:strong=<f>][:minratio=<f>][:isolation=<n>][:warm=<n>][:scale=<f>]`.
+	* The keys set Desc's fields: `record` is dumpFeatures.
 	*/
 	bool Start(const std::string& a_arg, std::string& a_error)
 	{
@@ -111,9 +110,8 @@ namespace FlickerScope::Steps
 				return false;
 			}
 		}
-		auto directory = Testing::RunDirectory();
-		directory = (directory.empty() ? logger::log_directory().value_or(std::filesystem::path{}) / "dclf-shots" : directory) / "flickerscope" / desc.name;
-		desc.outDir = directory;
+		const auto directory = Testing::RunDirectory();
+		desc.outDir = (directory.empty() ? logger::log_directory().value_or(std::filesystem::path{}) / "dclf-shots" : directory) / "flickerscope" / desc.name;
 		if (!FlickerScope::Start(desc, a_error)) {
 			a_error = std::format("flicker-scope '{}': {}", a_arg, a_error);
 			return false;
@@ -128,7 +126,7 @@ namespace FlickerScope
 	{
 		Testing::RegisterCommand("flicker-scope", Steps::Start);
 		Testing::RegisterCommand("flicker-scope-stop", [](const std::string& a_arg, std::string& a_error) { return Stop(a_arg, a_error); });
-		// The exit step ends the process: finish every instance's files and report first.
+		// The exit step ends the process.
 		Testing::RegisterExitReport([] { StopAtExit(); });
 	}
 }

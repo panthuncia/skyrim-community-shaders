@@ -16,9 +16,9 @@ namespace Diagnostics::Sections
 	};
 
 	/**
-	 * @brief The files of a_record in the layout that the zip compresses best. The same bytes are stored once. A texture's bytes are
-	 * stored as differences to the row above, split by their place in the texel, with a last row that is cut short as it is. "packed" in
-	 * the copy's row has the bytes of a row and of a texel, and tools/capture/frame.py puts them back. A copy that another file of the capture shows becomes a row of kind "elsewhere".
+	 * @brief The files of a_record in the layout that the zip compresses best; tools/capture/frame.py undoes it. The same bytes are stored
+	 * once. A texture is stored as differences to the row above, split by the bytes' place in the texel ("packed" has the bytes of a row and
+	 * of a texel). A copy that is another file of the capture becomes a row of kind "elsewhere".
 	 */
 	ContentsFiles PackContents(const org::capture::ContentsRecord& a_record);
 }

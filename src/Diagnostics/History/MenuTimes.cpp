@@ -54,7 +54,7 @@ namespace Diagnostics::History::MenuTimes
 			Get().changedAt.store(change.at, std::memory_order_release);
 		}
 
-		/** @brief One menu's opening or closing. The presenting thread's. 0: not yet. */
+		/** @brief One menu's opening or closing. Times of 0: not yet. */
 		struct Timed
 		{
 			std::string name;
@@ -92,7 +92,7 @@ namespace Diagnostics::History::MenuTimes
 		/** @brief Whether every build asked for before a_before is in use. The presenting thread. */
 		bool BuildsIn(std::int64_t a_before)
 		{
-			// One asked for later may still wait for the next frame's adoption point, where the build manager gets it.
+			// The build manager gets a later one only at the next frame's adoption point.
 			if (Get().buildAskedAt.load(std::memory_order_acquire) >= a_before)
 				return false;
 			auto& runtime = RenderGraphRuntime::Get();

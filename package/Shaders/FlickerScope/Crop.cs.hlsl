@@ -1,5 +1,4 @@
-// FlickerScope: the crop requests of this run. One thread per tile pixel, one z layer per request and role: the request's rect
-// of that role's crop ring slice, sampled bilinearly into a FS_TILE_W x FS_TILE_H tile of packed RGBA8 in the crop buffer.
+// FlickerScope: copies this run's crop requests into the crop buffer. One thread per tile pixel, one z layer per request and role.
 
 #include "Common/OrgResources.hlsli"
 #include "FlickerScope/Common.hlsli"

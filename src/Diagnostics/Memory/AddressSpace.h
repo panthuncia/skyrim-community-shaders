@@ -1,7 +1,7 @@
 #pragma once
 
-// Who holds the process's memory, from a walk of its address space. No allocator is asked and nothing is counted while the game runs: the
-// walk reads the first bytes of each allocation, where Windows' heaps, TBB's allocator and mimalloc keep a header, and tells owners by it.
+// Who holds the process's memory, from a walk of its address space: Windows' heaps, TBB's allocator and mimalloc keep a header at the
+// start of each allocation.
 
 #include <cstdint>
 #include <string>
@@ -9,7 +9,7 @@
 
 namespace Diagnostics::Memory
 {
-	/** @brief One owner's part. Bytes. */
+	/** @brief Bytes. */
 	struct Owner
 	{
 		std::string name;
@@ -21,7 +21,7 @@ namespace Diagnostics::Memory
 		std::uint64_t resident = 0;      // in RAM now, 0 when it was not asked for
 	};
 
-	/** @brief One allocation: what one VirtualAlloc, mapping or module took. */
+	/** @brief One VirtualAlloc, mapping or module. */
 	struct Allocation
 	{
 		std::uintptr_t base = 0;
@@ -41,10 +41,7 @@ namespace Diagnostics::Memory
 		double walkMs = 0.0, residentMs = 0.0;
 	};
 
-	/**
-	 * @brief Walks the whole address space. a_resident also asks for each page whether it is in RAM. A worker's work: it takes tens of
-	 * milliseconds, and a few hundred with a_resident.
-	 */
+	/** @brief A worker's work: tens of milliseconds, and a few hundred with a_resident, which asks for each page whether it is in RAM. */
 	AddressSpace WalkAddressSpace(bool a_resident);
 
 	/** @brief One of the process's Windows heaps. */
@@ -57,16 +54,16 @@ namespace Diagnostics::Memory
 	};
 
 	/**
-	 * @brief The process's Windows heaps, largest first. committed less allocated is what freed blocks left behind. Windows walks each heap
-	 * under its lock, about 40 ms for a gigabyte, so allocations wait meanwhile: only after a capture's window.
+	 * @brief The process's Windows heaps, largest first. Windows walks each under its lock, about 40 ms for a gigabyte, and allocations
+	 * wait meanwhile: only after a capture's window.
 	 */
 	std::vector<Heap> SumHeaps();
 
-	/** @brief owners, heaps and totals as memory-owners.json. */
+	/** @brief memory-owners.json. */
 	std::string OwnersJson(const AddressSpace& a_space, const std::vector<Heap>& a_heaps);
-	/** @brief The committed memory by type and protection, by module, by owner, and the largest allocations. */
+	/** @brief address-space.csv: the committed memory by owner and by module, and the largest allocations. */
 	std::string AddressSpaceCsv(const AddressSpace& a_space);
 
-	/** @brief Both files for a test run or the menu's button, beside the log. Returns the JSON's path, empty on failure. A worker. */
+	/** @brief Both files beside the log, for a test run or the menu's button. Returns the JSON's path, empty on failure. A worker. */
 	std::string WriteFiles();
 }

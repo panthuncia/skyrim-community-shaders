@@ -42,7 +42,7 @@ namespace Diagnostics::Sections::Recovery
 			std::vector<fs::path> logs, cutOff;
 		};
 
-		// Written by AtLoad, before any other thread of ours. The render thread's from then on.
+		// Written by AtLoad, then the render thread's.
 		std::optional<Found> found;
 		std::vector<fs::path> finished;  // folders of captures whose zip is whole
 		fs::path root;
@@ -93,7 +93,6 @@ namespace Diagnostics::Sections::Recovery
 			out << a_value.dump(1);
 		}
 
-		// What this session's note says of its end so far.
 		std::atomic<bool> closing{ false }, deviceLost{ false };
 
 		void WriteNote()
@@ -102,7 +101,7 @@ namespace Diagnostics::Sections::Recovery
 				WriteJson(note, { { "process", GetCurrentProcessId() }, { "started", CreatedAt(GetCurrentProcess()) }, { "closing", closing.load() }, { "deviceLost", deviceLost.load() } });
 		}
 
-		/** @brief The fault a file in the log folder tells of. None: it is no fault's. */
+		/** @brief The fault a file in the log folder tells of, by its lower-case name. */
 		std::optional<End> FaultOf(const std::string& a_name)
 		{
 			if (a_name.starts_with("gpu-crash-"))
@@ -123,7 +122,7 @@ namespace Diagnostics::Sections::Recovery
 			return a_name == "communityshaders.log" || a_name.ends_with("_d3d11.log") || a_name.ends_with("_dxgi.log");
 		}
 
-		/** @brief The logs KeepLogs renamed, by the record. Another plugin's log can end in "-Last.log" too, so the name does not tell. */
+		/** @brief By the record: another plugin's log can end in "-Last.log" too. */
 		std::vector<fs::path> KeptLogs()
 		{
 			std::vector<fs::path> logs;
@@ -134,7 +133,7 @@ namespace Diagnostics::Sections::Recovery
 			return logs;
 		}
 
-		/** @brief Keeps the last session's logs under names this session does not write to, and returns the names. */
+		/** @brief Renames the last session's logs, which this one would overwrite. Returns the names. */
 		nlohmann::json KeepLogs()
 		{
 			auto names = nlohmann::json::array();
@@ -160,7 +159,7 @@ namespace Diagnostics::Sections::Recovery
 			fs::remove(root / kRecord, error);
 		}
 
-		/** @brief Whether a capture's folder was left because it could not be zipped. It says so itself, and would fail again. */
+		/** @brief It could not be zipped, and would fail again. */
 		bool LeftAsFolder(const fs::path& a_folder)
 		{
 			const auto manifest = ReadJson(a_folder / "manifest.json");
@@ -202,18 +201,9 @@ namespace Diagnostics::Sections::Recovery
 
 		const char* NameOf(End a_end)
 		{
-			switch (a_end) {
-			case End::DeviceLost:
-				return "device-lost";
-			case End::Hang:
-				return "hang";
-			case End::Crash:
-				return "crash";
-			case End::CutOff:
-				return "capture-cut-off";
-			default:
-				return "unknown";
-			}
+			constexpr std::array kNames{ "device-lost", "hang", "crash", "capture-cut-off", "unknown" };
+			static_assert(kNames.size() == static_cast<std::size_t>(End::Unknown) + 1);
+			return kNames[static_cast<std::size_t>(a_end)];
 		}
 
 		std::string TimeText(std::uint64_t a_time)
@@ -224,7 +214,7 @@ namespace Diagnostics::Sections::Recovery
 			return fmt::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC", utc.wYear, utc.wMonth, utc.wDay, utc.wHour, utc.wMinute, utc.wSecond);
 		}
 
-		/** @brief False when the file is not in the capture. The manifest says why. */
+		/** @brief False when the file is not in the capture. */
 		bool CopyIn(Capture::Writer& a_writer, const fs::path& a_from, const std::string& a_to)
 		{
 			auto extension = Util::ToLower(ToUtf8(a_from.extension()));
@@ -246,7 +236,7 @@ namespace Diagnostics::Sections::Recovery
 			return !error;
 		}
 
-		/** @brief Copies a cut-off capture's folder, as much of it as can be read. False when a part is missing. */
+		/** @brief Copies as much of a cut-off capture's folder as can be read. False when a part is missing. */
 		bool CopyCutOff(Capture::Writer& a_writer, const fs::path& a_folder)
 		{
 			const auto to = a_writer.Folder() / "cut-off" / a_folder.filename();
@@ -271,10 +261,7 @@ namespace Diagnostics::Sections::Recovery
 			return !failed;
 		}
 
-		/**
-		 * @brief Only copies: the originals stay until the zip is whole. True when everything that is deleted then is in the capture.
-		 * Packaging worker.
-		 */
+		/** @brief True when everything that is deleted once the zip is whole is in the capture. Packaging worker. */
 		bool WriteFound(Capture::Writer& a_writer, const Found& a_found)
 		{
 			nlohmann::ordered_json files = nlohmann::ordered_json::array();
@@ -302,7 +289,7 @@ namespace Diagnostics::Sections::Recovery
 		}
 	}
 
-	/** @brief Reads the last session's note and starts this session's. Throws on a note whose values have other types than ours. */
+	/** @brief Throws on a note whose values have other types than ours. */
 	static void ReadLast()
 	{
 		const auto folder = logger::log_directory();
@@ -322,7 +309,7 @@ namespace Diagnostics::Sections::Recovery
 			lost = last.value("deviceLost", false);
 			unwell = lost || !last.value("closing", false);
 			kept = true;
-			// Those of an earlier session that nobody packaged.
+			// Of the session before, which nobody packaged.
 			ForgetLogs();
 			WriteJson(root / kRecord, { { "started", look.started }, { "ended", look.ended }, { "unwell", unwell }, { "deviceLost", lost }, { "logs", KeepLogs() } });
 		} else if (const auto record = ReadJson(root / kRecord); record.is_object()) {

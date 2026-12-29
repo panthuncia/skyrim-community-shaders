@@ -1,5 +1,4 @@
-// logs/: CommunityShaders.log, the switch files, the watchdog's hang reports, and the logs and device fault dump of DXVK, which draws
-// what other plugins ask of D3D11. shader-variants/: what the game used that a package could ship.
+// logs/ and shader-variants/. DXVK, whose logs and fault dump are among them, draws what other plugins ask of D3D11.
 
 #include "SectionsInternal.h"
 
@@ -14,8 +13,8 @@ namespace Diagnostics::Sections
 {
 	namespace
 	{
-		constexpr std::uintmax_t kLogHead = 1ull << 20;   // the start of a long log, the session's setup lines
-		constexpr std::uintmax_t kLogTail = 32ull << 20;  // and its end, the lines leading up to the capture
+		constexpr std::uintmax_t kLogHead = 1ull << 20;  // the session's setup lines
+		constexpr std::uintmax_t kLogTail = 32ull << 20;
 
 		class Logs final : public Capture::Contributor
 		{
@@ -41,7 +40,6 @@ namespace Diagnostics::Sections
 					}
 					const bool log = name == "communityshaders.log" || name.ends_with("_d3d11.log") || name.ends_with("_dxgi.log") ||
 					                 name == "communityshaders-dclf.ini" || name == "communityshaders.env";
-					// The watchdog's hang reports have every thread's stack from when the render thread stopped presenting.
 					const bool hangReport = name.starts_with("communityshaders-hang-") && name.ends_with(".txt");
 					if (!log && !hangReport)
 						continue;

@@ -1,5 +1,5 @@
-// engine/: what the game's threads did and waited for in every update of the window. The recording is Scheduling/EngineTrace's and
-// ImportWaits'; this file starts and ends it with the capture, and writes the rows and the summary.
+// engine/: what the game's threads did and waited for in every update of the window, from the recordings of Scheduling/EngineTrace and
+// ImportWaits.
 
 #include "EngineNames.h"
 #include "SectionsInternal.h"
@@ -36,9 +36,8 @@ namespace Diagnostics::Sections
 		using EngineTrace::Part;
 		using EngineTrace::Role;
 
-		// ---- on and off. The memory and the imports are a worker's to change, and a capture can be cancelled and the next one begun before the
-		// worker got to it. So a worker's job brings both to what is wanted when it runs, whichever capture asked for it.
-
+		// The memory and the imports are a worker's to change, and a capture can be cancelled and the next one begun before the worker got to
+		// it. So each job brings both to what is wanted when it runs, whichever capture asked for it.
 		std::atomic<std::uint32_t> g_wanted{ 0 };    // the capture that wants them, 0: none
 		std::atomic<std::uint32_t> g_prepared{ 0 };  // the capture they are ready for
 		std::atomic<std::uint32_t> g_pending{ 0 };   // jobs on their way
@@ -56,7 +55,7 @@ namespace Diagnostics::Sections
 				return;
 			EngineTrace::Prepare(g_seconds.load(std::memory_order_relaxed));
 			ImportWaits::Swap([] { return g_wanted.load(std::memory_order_acquire) != 0; });
-			// Cancelled meanwhile: the cancel's own job may have run before this one had the lock, or not. Either way the imports go back.
+			// Cancelled meanwhile. The cancel's own job may have run before this one had the lock.
 			if (g_wanted.load(std::memory_order_acquire) != wanted) {
 				ImportWaits::Restore();
 				EngineTrace::Discard();
@@ -65,9 +64,7 @@ namespace Diagnostics::Sections
 			g_prepared.store(wanted, std::memory_order_release);
 		}
 
-		// ---- names
-
-		/** @brief Addresses as text: a module's file name and the offset, and the function's name where the table has it. One worker. */
+		/** @brief Addresses as text: a module's file name and the offset, and the function's name where the table has it. */
 		class Names
 		{
 		public:
@@ -77,7 +74,6 @@ namespace Diagnostics::Sections
 				std::string text;
 			};
 
-			/** @brief A function by its address. */
 			const Place& Function(std::uintptr_t a_address)
 			{
 				return Find(functions, a_address, [&](Place& a_out) {
@@ -123,7 +119,7 @@ namespace Diagnostics::Sections
 			Cache functions, code;
 		};
 
-		/** @brief Whether a module's frames only pass a wait on: the C++ runtime's and Windows'. The code above them is what waits. */
+		/** @brief Whether a module's frames (the C++ runtime's and Windows') only pass a wait on for the code above them. */
 		bool PassesOn(std::string_view a_module)
 		{
 			const auto name = Util::ToLower(std::string(a_module));
@@ -142,24 +138,12 @@ namespace Diagnostics::Sections
 			"render thread park wait", "rate cap", "capture", "game frame", "game half", "engine frame", "tick callback" };
 		static_assert(kPartNames.size() == static_cast<std::size_t>(Part::kCount));
 
-		const char* RoleName(Role a_role)
-		{
-			switch (a_role) {
-			case Role::Main:
-				return "main";
-			case Role::Render:
-				return "render";
-			case Role::Submit:
-				return "submit";
-			case Role::Job:
-				return "job";
-			default:
-				return "?";
-			}
-		}
+		constexpr std::array kRoleNames{ "?", "main", "render", "submit", "job" };
+		static_assert(kRoleNames.size() == static_cast<std::size_t>(Role::Job) + 1);
 
-		// ---- the columns of an update's time, which add up to its interval
+		const char* RoleName(Role a_role) { return kRoleNames[static_cast<std::size_t>(a_role)]; }
 
+		// An update's time by what it went to. The columns add up to its interval.
 		constexpr std::size_t kReasons = EngineTrace::kJoinReasons.size();
 		enum Column : std::size_t
 		{
@@ -178,7 +162,7 @@ namespace Diagnostics::Sections
 			kGameHalf,
 			kEngineFrame,
 			kTick,
-			// The unaccounted time: no part of CS's covers it. It is the engine's or another plugin's code, by where it lies.
+			// The unaccounted time: the engine's or another plugin's code, by where it lies.
 			kAfterTick,       // Main::Update after the frame-job wait's callbacks, with the plugins' hooks at its end
 			kBetweenUpdates,  // outside Main::Update: the message loop
 			kBeforePass,      // Main::Update up to the pass's first call; all of it in a paused update
@@ -190,43 +174,15 @@ namespace Diagnostics::Sections
 			"rate_cap", "capture", "game_frame", "game_half", "engine_frame", "tick", "unaccounted_after_tick", "unaccounted_between_updates", "unaccounted_before_pass",
 			"unaccounted_in_pass" };
 
+		// By Part. Main::Update has no column of its own: its time is the unaccounted one.
+		constexpr std::array kPartColumns{ kInPass, kEngineCalls, kPlayer, kJoinWait, kJoinWork, kReadWindowWait, kHavokWait, kFrameJobWait, kUiJobWait, kParkWait, kRateCap,
+			kCapture, kGameFrame, kGameHalf, kEngineFrame, kTick };
+		static_assert(kPartColumns.size() == static_cast<std::size_t>(Part::kCount));
+
 		std::size_t ColumnOf(Part a_part, std::uint8_t a_argument)
 		{
-			const auto reason = std::min<std::size_t>(a_argument, kReasons - 1);
-			switch (a_part) {
-			case Part::Player:
-				return kPlayer;
-			case Part::EngineCall:
-				return kEngineCalls;
-			case Part::JoinWait:
-				return kJoinWait + reason;
-			case Part::JoinWork:
-				return kJoinWork + reason;
-			case Part::ReadWindowWait:
-				return kReadWindowWait;
-			case Part::HavokWait:
-				return kHavokWait;
-			case Part::FrameJobWait:
-				return kFrameJobWait;
-			case Part::UiJobWait:
-				return kUiJobWait;
-			case Part::ParkWait:
-				return kParkWait;
-			case Part::RateCap:
-				return kRateCap;
-			case Part::Capture:
-				return kCapture;
-			case Part::GameFrame:
-				return kGameFrame;
-			case Part::GameHalf:
-				return kGameHalf;
-			case Part::EngineFrame:
-				return kEngineFrame;
-			case Part::Tick:
-				return kTick;
-			default:
-				return kInPass;
-			}
+			const std::size_t column = kPartColumns[static_cast<std::size_t>(a_part)];
+			return a_part == Part::JoinWait || a_part == Part::JoinWork ? column + std::min<std::size_t>(a_argument, kReasons - 1) : column;
 		}
 
 		struct Update
@@ -241,7 +197,6 @@ namespace Diagnostics::Sections
 			std::int64_t Unaccounted() const { return std::accumulate(parts.begin() + kAfterTick, parts.end(), std::int64_t{ 0 }); }
 		};
 
-		/** @brief The files, from the rows. One worker. */
 		class Report
 		{
 		public:
@@ -303,7 +258,6 @@ namespace Diagnostics::Sections
 			double CpuMs(std::uint64_t a_cycles) const { return rows.cyclesPerTick > 0.0 ? static_cast<double>(a_cycles) / rows.cyclesPerTick / perMs : 0.0; }
 			Role RoleOf(std::uint8_t a_thread) const { return a_thread < rows.threads.size() ? rows.threads[a_thread].role : Role::None; }
 
-			/** @brief The number of the update a time lies in, or nothing before the first. */
 			std::string UpdateAt(std::int64_t a_time) const
 			{
 				const auto& ends = rows.updates.rows;
@@ -320,8 +274,8 @@ namespace Diagnostics::Sections
 				if (cuts.size() < 2)
 					return;
 				std::vector<EngineTimeline::Span> spans;
-				// An update ends inside Main::Update. The recording's first and last calls of it have no row, since they began before or ended after it,
-				// and their time cannot be told from the message loop's: those updates are left out.
+				// An update ends inside Main::Update. The recording's first and last calls of it have no row, so their time cannot be told from the
+				// message loop's: those updates are left out.
 				std::vector<bool> whole(cuts.size());
 				for (const auto& span : rows.spans.rows) {
 					spans.push_back({ { span.start, span.cyclesStart }, { span.end, span.cyclesEnd } });
@@ -391,7 +345,7 @@ namespace Diagnostics::Sections
 			std::size_t FunctionId(std::uintptr_t a_function) { return functionIds.try_emplace(Scheduling::EngineJobs::EngineFunction(a_function), functionIds.size()).first->second; }
 			const std::string& FunctionName(std::uintptr_t a_function) { return names.Function(Scheduling::EngineJobs::EngineFunction(a_function)).text; }
 
-			/** @brief The first frame that is not the runtime's: whose wait it is. */
+			/** @brief Whose wait it is: the first frame that is not the runtime's. */
 			const Names::Place& Owner(const EngineTrace::BlockRow& a_wait)
 			{
 				for (std::size_t i = 0; i < a_wait.frames; ++i)
@@ -401,10 +355,9 @@ namespace Diagnostics::Sections
 			}
 
 			/**
-			* @brief Whose code a sample is in: the first frame that is not the runtime's, the game's, SKSE's or a hook's trampoline. The game
-			* and SKSE run what plugins gave them. When the work is the game's own, that is CS, whose hook in Main::Update called it: the
-			* plugins that hook Main::Update further out come after it in every stack.
-			*/
+			 * @brief Whose code a sample is in: the first frame that is not the runtime's, the game's, SKSE's or a hook's trampoline. When the work
+			 * is the game's own, that is CS, whose hook in Main::Update called it: plugins that hook it further out come later in every stack.
+			 */
 			const Names::Place& Owner(const HangWatchdog::SlowSample& a_sample)
 			{
 				for (std::size_t i = 0; i < a_sample.count; ++i) {
@@ -593,7 +546,7 @@ namespace Diagnostics::Sections
 				return out;
 			}
 
-			/** @brief What a stretch of waiting for the job threads was spent on, by the chain of the entries that ended last. */
+			/** @brief What a wait for the job threads was held by: the chain of the entries that ended last. */
 			void AddChain(std::map<std::string, std::int64_t>& a_to, std::int64_t a_from, std::int64_t a_end)
 			{
 				EngineTimeline::Chain(runs, a_from, a_end, [&](std::size_t a_run, std::int64_t a_length) {
@@ -646,7 +599,7 @@ namespace Diagnostics::Sections
 					fmt::format_to(to, "    {:<64}{:8.2f} ms\n", name, Ms(ticks));
 			}
 
-			/** @brief Whether a main thread's wait is not a column of its own already. */
+			/** @brief Whether a main thread's wait has no column of its own. */
 			static bool BesideColumns(const EngineTrace::BlockRow& a_wait)
 			{
 				return !OnJobs(a_wait.part) && a_wait.part != Part::RateCap && a_wait.part != Part::ParkWait;
@@ -856,7 +809,7 @@ namespace Diagnostics::Sections
 				EngineTrace::Recording rows;
 				{
 					const std::scoped_lock lock(g_workers);
-					// A cancel gave the rows up, or the next capture has taken their place.
+					// Cancelled, or the next capture has taken their place.
 					if (g_prepared.load(std::memory_order_acquire) != id)
 						return;
 					rows = EngineTrace::Take();
@@ -869,7 +822,6 @@ namespace Diagnostics::Sections
 			}
 
 		private:
-			/** @brief Gives a cancelled capture's rows up, unless the next capture prepared its own. */
 			static void Drop()
 			{
 				const std::scoped_lock lock(g_workers);

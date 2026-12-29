@@ -1,16 +1,13 @@
 #pragma once
 
-// The AMD GPU capture: AMD's Radeon Developer Panel command line tool (RadeonDeveloperPanelCLI.exe, shipped in
-// CommunityShaders/bin/RadeonDeveloperPanel) run beside the game as a child process. The driver connects to it when the game
-// creates its graphics device, so it starts at plugin load. Its mode comes from the "AMD GPU capture" setting, kept in
-// CommunityShaders/AmdGpuCapture.json and read at plugin load, so a change applies at the next launch:
-// - Profile: an RGP profile, taken once in the middle of a diagnostic capture's window. Profilers see pass names: native
-//   Vulkan turns on debug labels without the validation layer (CS_ORG_NATIVE_DEBUG_LABELS).
-// - Memory trace: the RMV trace of the whole session, with snapshot markers at the window's start and end, written at the end.
-// - Crash dump: an RGD dump and its text and JSON summaries when the GPU crashes or hangs. The tool outlives the game here, so it
-//   can finish the dump; the next launch stops it.
-// The tool's files go to <SKSE log folder>/AmdGpuCapture/<date>-<time>/ (its output in cli.log), and the capture adds them to its
-// zip under amd/.
+// The AMD GPU capture: AMD's Radeon Developer Panel command line tool (CommunityShaders/bin/RadeonDeveloperPanel) as a child process. The
+// driver connects to it when the game creates its graphics device, so it starts at plugin load and a changed setting
+// (CommunityShaders/AmdGpuCapture.json) applies at the next launch:
+// - Profile: an RGP profile, taken in the middle of a diagnostic capture's window.
+// - Memory trace: the RMV trace of the whole session, with markers at the window's start and end.
+// - Crash dump: an RGD dump and its summaries when the GPU crashes or hangs. The tool outlives the game here to finish the dump; the next
+//   launch stops it.
+// The tool's files go to <SKSE log folder>/AmdGpuCapture/<date>-<time>/, and the capture adds them to its zip under amd/.
 
 #include <cstdint>
 
@@ -26,18 +23,17 @@ namespace Diagnostics::Sections::Radeon
 		Count
 	};
 
-	/** @brief Whether a_mode takes an RGP profile. */
 	constexpr bool IsProfile(Mode a_mode) { return a_mode == Mode::Profile || a_mode == Mode::ProfileTraced; }
 
 	/**
-	 * @brief SKSEPlugin_Load, after the graphics API is chosen and before the device is made: reads the setting and, unless it is Off, starts
-	 * the tool when this machine has an AMD display adapter (or none can be named) and waits for it to listen. Main thread.
+	 * @brief SKSEPlugin_Load, after the graphics API is chosen and before the device is made: starts the tool when this machine has an AMD
+	 * display adapter (or none can be named) and waits for it to listen.
 	 */
 	void Launch();
 
-	/** @brief Install only: the capture's amd/ folder. */
+	/** @brief Install only. */
 	void Register();
 
-	/** @brief The setting and the tool's status line, in the capture's controls. Render thread. */
+	/** @brief Render thread. */
 	void DrawControls();
 }

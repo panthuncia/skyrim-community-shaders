@@ -80,7 +80,6 @@ namespace Diagnostics::Capture
 			const std::function<Files(const Keys&, const Keys&)> read;
 		};
 
-		/** @brief The registered columns, left to right. */
 		std::vector<FrameColumns>& AllColumns()
 		{
 			static std::vector<FrameColumns> columns;

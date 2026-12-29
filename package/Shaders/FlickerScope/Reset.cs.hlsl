@@ -1,4 +1,4 @@
-// FlickerScope: the run's readback header, zeroed with the run's stamp, before the ingest and detect passes add to it.
+// FlickerScope: zeroes the readback header and stamps it, before the ingest and detect passes add to it.
 
 #include "Common/OrgResources.hlsli"
 #include "FlickerScope/Common.hlsli"

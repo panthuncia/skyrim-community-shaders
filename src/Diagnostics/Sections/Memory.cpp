@@ -1,7 +1,4 @@
-// The capture's memory and device sections: memory.json (the process's, the machine's and the GPU's memory, from the kernel and
-// from every allocator that reports), memory-owners.json and address-space.csv (who holds the process's memory, Memory/AddressSpace.h), vram.json, the streamed textures, the
-// holder table, the driver files (BasicRHI's driver objects, the driver's memory report and the live memory CSVs) and environment.json's
-// device section.
+// The capture's memory sections and environment.json's device part.
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
@@ -36,7 +33,6 @@ namespace Diagnostics::Sections
 	{
 		constexpr double kMiB = 1024.0 * 1024.0;
 
-		/** @brief The graph device, null without the graph. */
 		std::optional<rhi::Device> GraphDevice()
 		{
 			auto& runtime = RenderGraphRuntime::Get();
@@ -61,7 +57,7 @@ namespace Diagnostics::Sections
 			return ledger;
 		}
 
-		/** @brief The process's, the machine's and the GPU's memory now, from the kernel and every allocator that reports. Any thread. */
+		/** @brief Any thread. */
 		std::string MemoryJson(Luid a_adapter)
 		{
 			using namespace basic_telemetry::process_memory;
@@ -105,7 +101,7 @@ namespace Diagnostics::Sections
 			return Capture::JsonText(j);
 		}
 
-		/** @brief The budget, the target and what the streaming controller made of them at its last tick. Any thread. */
+		/** @brief Any thread. */
 		std::string StreamingJson()
 		{
 			const auto stats = TextureStreaming::GetStats();
@@ -127,7 +123,7 @@ namespace Diagnostics::Sections
 			return Capture::JsonText(j);
 		}
 
-		/** @brief end/'s driver-memory.json and BasicRHI's live memory CSVs, each noted. Render thread. */
+		/** @brief Render thread. */
 		void WriteDriverFiles(Capture::Context& a_context)
 		{
 			const auto device = GraphDevice();
@@ -175,7 +171,7 @@ namespace Diagnostics::Sections
 				a_context.Note("end/live-memory.csv", "failed: BasicRHI could not write the files");
 		}
 
-		/** @brief memory.json at the window's start and end, and address-space.csv at its start. OwnedMemory writes the one of the end. */
+		/** @brief OwnedMemory writes the address-space.csv of the window's end. */
 		class ProcessMemory final : public Capture::Contributor
 		{
 		public:
@@ -193,10 +189,7 @@ namespace Diagnostics::Sections
 			}
 		};
 
-		/**
-		 * @brief end/memory-owners.json, end/address-space.csv and, with its switch, end/memory-profile.tsv: who holds the process's memory. After
-		 * the window, since summing Windows' heaps holds up the threads that allocate.
-		 */
+		/** @brief After the window, since summing Windows' heaps holds up the threads that allocate. */
 		class OwnedMemory final : public Capture::Contributor
 		{
 		public:
@@ -212,7 +205,6 @@ namespace Diagnostics::Sections
 			}
 		};
 
-		/** @brief texture-streaming.json and .tsv: the controller's figures and every streamed texture, at the window's start and end. */
 		class StreamedTextures final : public Capture::Contributor
 		{
 		public:
@@ -241,7 +233,6 @@ namespace Diagnostics::Sections
 			}
 		};
 
-		/** @brief vram.json at the window's start and end. */
 		class VideoMemory final : public Capture::Contributor
 		{
 		public:
@@ -256,7 +247,7 @@ namespace Diagnostics::Sections
 			}
 		};
 
-		/** @brief holders.json: the holder table, counted on each side over the frames after the window's start and end. */
+		/** @brief Counted on each side over the frames after the window's start and end. */
 		class HolderTable final : public Capture::Contributor
 		{
 		public:

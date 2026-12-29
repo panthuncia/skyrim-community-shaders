@@ -1,5 +1,4 @@
-// frame/: one whole frame as the GPU got it. ORG takes it (OpenRenderGraph/Capture.h). This file drives that from the capture and adds
-// Community Shaders' keys.
+// frame/: one whole frame as the GPU got it (OpenRenderGraph/Capture.h).
 
 #include "FrameRecords.h"
 
@@ -14,7 +13,7 @@ namespace Diagnostics::Sections
 {
 	namespace
 	{
-		/** @brief sizes.json: the sizes the session rendered at. A pass that kept an older one than the frame's is found with them. */
+		/** @brief sizes.json: a pass that kept an older size than the frame's is found with it. */
 		std::string Sizes()
 		{
 			const auto history = RenderGraph::Frame::SizeHistory::Take();
@@ -32,10 +31,9 @@ namespace Diagnostics::Sections
 			return Capture::JsonText(j);
 		}
 
-		// A dropped capture still holds the graphs' runs. Render thread.
+		// A dropped capture still holds the graphs' runs.
 		bool releasing = false;
 
-		// The frame, for the sections that read it, until its files are written.
 		std::weak_ptr<const org::capture::FrameRecord> played;
 
 		class FrameCapture final : public Capture::Contributor
@@ -43,9 +41,7 @@ namespace Diagnostics::Sections
 		public:
 			std::string Unavailable() const override
 			{
-				if (!RenderGraphRuntime::Get().Host())
-					return "the render graph is not running";
-				return {};
+				return RenderGraphRuntime::Get().Host() ? std::string{} : "the render graph is not running";
 			}
 
 			void Begin(Capture::Context& a_context) override
