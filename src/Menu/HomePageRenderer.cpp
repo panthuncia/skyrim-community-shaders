@@ -14,6 +14,7 @@
 #include "CSEditor/EditorWindow.h"
 #include "CSEditor/SceneManager/SceneLayerHeader.h"
 #include "CSEditor/SceneManager/SceneSettingsUI.h"
+#include "Compat/ReShade.h"
 #include "Feature.h"
 #include "FeatureIssues.h"
 #include "Features/CSEditor.h"
@@ -414,12 +415,12 @@ namespace
 		const size_t constraintCount = IssuesPageRenderer::GetConstraintCount();
 		const auto restartPending = GetRestartPendingFeatures();
 		const bool unsaved = globals::state->HasUnsavedChanges();
-		const bool allClear = !unsaved && issueCount == 0 && integrityCount == 0 && constraintCount == 0 && restartPending.empty();
+		const bool allClear = !unsaved && issueCount == 0 && integrityCount == 0 && constraintCount == 0 && restartPending.empty() && Compat::ReShade::IdleFile().empty();
 
 		const ImVec4 warning = Util::Colors::GetWarning();
 		const ImVec4 error = Util::Colors::GetError();
 		const ImVec4 unsavedColor = Util::Colors::GetUnsaved();
-		const ImVec4 border = issueCount + integrityCount > 0 ? error : (restartPending.empty() && constraintCount == 0 ? unsavedColor : warning);
+		const ImVec4 border = issueCount + integrityCount > 0 ? error : (restartPending.empty() && constraintCount == 0 && Compat::ReShade::IdleFile().empty() ? unsavedColor : warning);
 		Card card("##HomeAttention", Icons::TI(MenuIcons::kIssues), T("menu.home.attention_title", "Needs Attention"),
 			allClear ? nullptr : &border);
 
@@ -455,6 +456,15 @@ namespace
 				i18n->Format("menu.status.feature_issues", { { "count", std::to_string(issueCount) } }, "Feature issues: {count}").c_str());
 			BrowserUI::HelpMarkerRight(FeatureIssues::GetCleanupGuide().c_str());
 			FeatureIssues::DrawFeatureIssuesUI();
+		}
+
+		if (const auto& reshade = Compat::ReShade::IdleFile(); !reshade.empty()) {
+			entryGap();
+			IconLine(warning, Icons::TI(MenuIcons::kIssues), T("menu.home.reshade_idle", "ReShade is installed for DirectX and does nothing"));
+			Util::AddTooltip(i18n->Format("menu.home.reshade_idle_tooltip", { { "file", reshade } },
+									 "Community Shaders draws the game with Vulkan. To use ReShade, remove {file} from the game folder and run its installer again with "
+									 "Vulkan chosen, or choose DirectX 12 on the Graphics API page.")
+					.c_str());
 		}
 
 		// Restart pending
