@@ -48,47 +48,41 @@ namespace
 	/** @brief `BeginMemoryFree(mlm, state, lockRenderer, pauseIO)`: waits for the IO tasks in flight. */
 	void BeginMemoryFree(char a_state[2])
 	{
-		using func_t = void(void*, char*, bool, bool);
-		static REL::Relocation<func_t> func{ REL::RelocationID(35844, 36815) };
+		static REL::Relocation<void(void*, char*, bool, bool)> func{ REL::RelocationID(35844, 36815) };
 		func(MemoryLevelManager(), a_state, false, true);
 	}
 
 	void EndMemoryFree(char a_state[2])
 	{
-		using func_t = void(void*, char*);
-		static REL::Relocation<func_t> func{ REL::RelocationID(35845, 36816) };
+		static REL::Relocation<void(void*, char*)> func{ REL::RelocationID(35845, 36816) };
 		func(MemoryLevelManager(), a_state);
 	}
 
 	/** @brief `pcb`'s full purge: garbage, deferred releases, then the model and texture DBs' release queues. */
 	void FreeAll()
 	{
-		using func_t = void(void*);
-		static REL::Relocation<func_t> func{ REL::RelocationID(35842, 36813) };
+		static REL::Relocation<void(void*)> func{ REL::RelocationID(35842, 36813) };
 		func(MemoryLevelManager());
 	}
 
 	/** @brief `TES::RemoveExteriorFromBuffer(tes, cell, unload)`. */
 	void RemoveExteriorFromBuffer(RE::TES* a_tes, RE::TESObjectCELL* a_cell)
 	{
-		using func_t = void(RE::TES*, RE::TESObjectCELL*, bool);
-		static REL::Relocation<func_t> func{ REL::RelocationID(13219, 13369) };
+		static REL::Relocation<void(RE::TES*, RE::TESObjectCELL*, bool)> func{ REL::RelocationID(13219, 13369) };
 		func(a_tes, a_cell, true);
 	}
 
 	/** @brief `TES::RemoveInteriorFromBuffer(tes, cell)`. Given a cell that is not in the buffer, it clears the last slot without unloading it. */
 	void RemoveInteriorFromBuffer(RE::TES* a_tes, RE::TESObjectCELL* a_cell)
 	{
-		using func_t = void(RE::TES*, RE::TESObjectCELL*);
-		static REL::Relocation<func_t> func{ REL::RelocationID(13220, 13370) };
+		static REL::Relocation<void(RE::TES*, RE::TESObjectCELL*)> func{ REL::RelocationID(13220, 13370) };
 		func(a_tes, a_cell);
 	}
 
 	/** @brief `BGSTerrainManager::UnloadAll(mgr, false, false)`, as `pcb` calls it while the player is in an interior. */
 	void UnloadDistantLand(void* a_manager)
 	{
-		using func_t = void(void*, bool, bool);
-		static REL::Relocation<func_t> func{ REL::RelocationID(31026, 31812) };
+		static REL::Relocation<void(void*, bool, bool)> func{ REL::RelocationID(31026, 31812) };
 		func(a_manager, false, false);
 	}
 
@@ -136,6 +130,8 @@ namespace
 
 	std::int64_t Ticks(std::chrono::steady_clock::duration a_duration) { return a_duration.count(); }
 	std::int64_t Now() { return Ticks(std::chrono::steady_clock::now().time_since_epoch()); }
+
+	double Seconds(std::int64_t a_ticks) { return std::chrono::duration<double>(std::chrono::steady_clock::duration(a_ticks)).count(); }
 
 	std::string Describe(const RE::TESObjectCELL* a_cell)
 	{
@@ -251,7 +247,7 @@ void VRAMBudget::TrackReturns(const RE::TES* a_tes, std::int64_t a_now)
 	const std::uint32_t gridSlots = grid && grid->cells ? grid->length * grid->length : 0;
 	RE::TESObjectCELL* const* buffer = a_tes->exteriorBuffer;
 	RE::TESObjectCELL* const* bufferEnd = buffer + ExteriorBufferSize();
-	const double frameMs = lastFrame ? std::chrono::duration<double, std::milli>(std::chrono::steady_clock::duration(a_now - lastFrame)).count() : 0.0;
+	const double frameMs = lastFrame ? Seconds(a_now - lastFrame) * 1000.0 : 0.0;
 	std::erase_if(unloadedCells, [&](const Unloaded& a_cell) {
 		const auto found = std::find_if(buffer, bufferEnd, [&](const RE::TESObjectCELL* a_buffered) { return a_buffered && a_buffered->GetFormID() == a_cell.id; });
 		if (found == bufferEnd)
@@ -261,8 +257,7 @@ void VRAMBudget::TrackReturns(const RE::TES* a_tes, std::int64_t a_now)
 		++cellsReturned;
 		if (inGrid)
 			++cellsReturnedByGrid;
-		const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::duration(a_now - a_cell.at)).count();
-		logger::info("[VRAM Budget] cell {} unloaded {:.1f} s ago is loaded again, {}, {}; the frame took {:.1f} ms", Describe(*found), seconds,
+		logger::info("[VRAM Budget] cell {} unloaded {:.1f} s ago is loaded again, {}, {}; the frame took {:.1f} ms", Describe(*found), Seconds(a_now - a_cell.at),
 			inGrid ? "by the grid" : "preloaded", Where(*found), frameMs);
 		return true;
 	});
@@ -326,14 +321,6 @@ void VRAMBudget::SetUnloadBeforeLoads(bool a_tight)
 		a_tight ? "unloads the place the player leaves before it brings in the new one" : "keeps the cells the player leaves, as the game's settings say");
 }
 
-void VRAMBudget::Purge()
-{
-	char state[2]{};
-	BeginMemoryFree(state);
-	FreeAll();
-	EndMemoryFree(state);
-}
-
 void VRAMBudget::Tick()
 {
 	const float threshold = settings.ThresholdPercent.Adopted();
@@ -348,7 +335,12 @@ void VRAMBudget::Tick()
 	case Phase::kReleasing:
 		if (now < phaseEnd)
 			return;
-		Purge();
+		{
+			char state[2]{};
+			BeginMemoryFree(state);
+			FreeAll();
+			EndMemoryFree(state);
+		}
 		phase = Phase::kSettling;
 		phaseEnd = now + Ticks(kSettle);
 		return;
@@ -367,8 +359,7 @@ void VRAMBudget::Tick()
 				hold = hold ? std::min(2 * hold, Ticks(kLongestHold)) : Ticks(kFirstHold);
 				holdUntil = now + hold;
 				++holds;
-				logger::info("[VRAM Budget] the step took {:.0f} of the {:.0f} MiB it aimed at: no step for {:.0f} s", drop, stepAimMiB,
-					std::chrono::duration<double>(std::chrono::steady_clock::duration(hold)).count());
+				logger::info("[VRAM Budget] the step took {:.0f} of the {:.0f} MiB it aimed at: no step for {:.0f} s", drop, stepAimMiB, Seconds(hold));
 			}
 			phase = Phase::kIdle;
 			Vram::Target().SetReleasing(0);
@@ -489,25 +480,11 @@ std::uint32_t VRAMBudget::Unload(RE::TES* a_tes, std::uint32_t a_cells, std::str
 
 	// Inside, the order is: buffered exteriors, then pcb (which drops the exterior grid the engine keeps attached), the distant land, and
 	// the other interiors.
-	enum class Step
-	{
-		kCells,
-		kPurgeBuffers,
-		kDistantLand
-	};
 	const auto victims = PickVictims(a_tes, a_cells);
-	const bool exteriorsLeft = !victims.empty() && !victims.front()->IsInteriorCell();
-	Step step = Step::kCells;
-	if (a_tes->interiorCell && !exteriorsLeft) {
-		if (gridAttached)
-			step = Step::kPurgeBuffers;
-		else if (!terrainUnloadedIn && terrainManager)
-			step = Step::kDistantLand;
-	}
-	if (step == Step::kCells && victims.empty())
-		return 0;
+	const bool exteriorsGone = a_tes->interiorCell && (victims.empty() || victims.front()->IsInteriorCell());
+	const bool distantLand = exteriorsGone && !gridAttached && !terrainUnloadedIn && terrainManager;
 
-	if (step == Step::kPurgeBuffers) {
+	if (exteriorsGone && gridAttached) {
 		// The whole of pcb, never a part of it. Detaching the grid unloads the worldspace's portal graph, and an actor left in a detached
 		// exterior cell crashes the next time the engine attaches its 3D there (19165 reads the null graph). pcb unloads those cells too.
 		const std::uint32_t before = BufferedCells(a_tes);
@@ -519,12 +496,14 @@ std::uint32_t VRAMBudget::Unload(RE::TES* a_tes, std::uint32_t a_cells, std::str
 		o_what = std::format("purged the cell buffers as pcb does: the exterior grid, the distant land and {} cells ({} left)", count, after);
 		return count;
 	}
+	if (!distantLand && victims.empty())
+		return 0;
 
 	char state[2]{};
 	BeginMemoryFree(state);
 
 	std::uint32_t count = 0;
-	if (step == Step::kDistantLand) {
+	if (distantLand) {
 		UnloadDistantLand(terrainManager);
 		terrainUnloadedIn = a_tes->interiorCell;
 		stepLearns = false;

@@ -69,9 +69,6 @@ private:
 	 */
 	void SetUnloadBeforeLoads(bool a_tight);
 
-	/** @brief pcb's purge, with IO paused. */
-	void Purge();
-
 	void TrackPlayer(std::int64_t a_now);
 
 	/** @brief Each frame: logs the unloaded exterior cells that are loaded again. */
