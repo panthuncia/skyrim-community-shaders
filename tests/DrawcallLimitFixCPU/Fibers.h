@@ -7,6 +7,8 @@
 #endif
 #include <Windows.h>
 
+#include "Check.h"
+
 #include <algorithm>
 #include <functional>
 #include <memory>
@@ -42,6 +44,7 @@ public:
 		scheduler = GetCurrentFiber();
 		auto& thread = *running.emplace_back(std::make_unique<Thread>(this, nullptr, std::move(a_runs)));
 		thread.fiber = CreateFiber(64 * 1024, &Run, &thread);
+		Require(thread.fiber, "no fiber");
 		return thread;
 	}
 	bool Runs(const Thread& a_thread) const
