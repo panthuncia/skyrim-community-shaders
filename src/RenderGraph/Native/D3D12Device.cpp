@@ -189,6 +189,13 @@ namespace RenderGraph::Engine
 		RuntimeChoice Choose()
 		{
 			RuntimeChoice choice;
+			const auto useSdk = [&choice](UINT a_version, const std::filesystem::path& a_directory, std::string_view a_why) {
+				const auto global = ApplyToGlobalState(choice.factory.get());
+				choice.factoryIsGlobal = global.empty();
+				std::error_code error;
+				choice.description = fmt::format("the Agility SDK {} from {}{}{}", a_version,
+					stl::utf16_to_utf8(std::filesystem::absolute(a_directory, error).wstring()).value_or("?"), a_why, global);
+			};
 			if (Switches::IsSet("CS_ORG_D3D12_SDK")) {
 				const auto value = Switches::Value("CS_ORG_D3D12_SDK");
 				if (Switches::Off("CS_ORG_D3D12_SDK")) {
@@ -207,11 +214,7 @@ namespace RenderGraph::Engine
 					choice.error = fmt::format("CS_ORG_D3D12_SDK={} asks for an Agility SDK, but {}", value, reason);
 					return choice;
 				}
-				const auto global = ApplyToGlobalState(choice.factory.get());
-				choice.factoryIsGlobal = global.empty();
-				std::error_code error;
-				choice.description = fmt::format("the Agility SDK {} from {} (CS_ORG_D3D12_SDK={}){}", version,
-					stl::utf16_to_utf8(std::filesystem::absolute(directory, error).wstring()).value_or("?"), value, global);
+				useSdk(version, directory, fmt::format(" (CS_ORG_D3D12_SDK={})", value));
 				return choice;
 			}
 			std::string systemReason;
@@ -233,11 +236,7 @@ namespace RenderGraph::Engine
 				choice.error = fmt::format("{}, and the Agility SDK that Community Shaders ships cannot be used: {}", systemReason, reason);
 				return choice;
 			}
-			const auto global = ApplyToGlobalState(choice.factory.get());
-			choice.factoryIsGlobal = global.empty();
-			std::error_code error;
-			choice.description = fmt::format("the Agility SDK {} from {}, because {}{}", kShippedSdkVersion,
-				stl::utf16_to_utf8(std::filesystem::absolute(directory, error).wstring()).value_or("?"), systemReason, global);
+			useSdk(kShippedSdkVersion, directory, fmt::format(", because {}", systemReason));
 			return choice;
 		}
 

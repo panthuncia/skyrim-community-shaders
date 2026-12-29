@@ -60,8 +60,7 @@ namespace PublishedResources
 			std::vector<ExportEntry> entries;  // in the core's entry order, only appended
 			ankerl::unordered_dense::map<std::string, std::uint32_t, IdHash, std::equal_to<>> entryIndex;
 			// Asked per draw and per texture slot. A twin's export changes only when a version is adopted, at a frame's Begin, so the answers
-			// hold for
-			// one frame and one core Serial. Render owner.
+			// hold for one frame and one core Serial. Render owner.
 			ankerl::unordered_dense::map<const ID3D11ShaderResourceView*, std::uint32_t> exportAnswers;  // the first entry whose export it is
 			std::uint64_t exportAnswersFrame = ~0ull;
 			std::uint64_t exportAnswersSerial = ~0ull;
@@ -84,11 +83,10 @@ namespace PublishedResources
 		/** @brief A versioned twin's export changes with each adopted version. */
 		const ID3D11ShaderResourceView* ExportOf(const ExportEntry& a_entry)
 		{
-			if (a_entry.slot && a_entry.twin && !a_entry.alive.expired() && a_entry.twin->Versioned().get() == a_entry.slot)
-				return a_entry.twin->SRV();
-			if (a_entry.bufferSlot && a_entry.twin && !a_entry.alive.expired() && a_entry.twin->BufferVersions().get() == a_entry.bufferSlot)
-				return a_entry.twin->SRV();
-			return a_entry.srv;
+			const bool current = a_entry.twin && !a_entry.alive.expired() &&
+			                     ((a_entry.slot && a_entry.twin->Versioned().get() == a_entry.slot) ||
+									 (a_entry.bufferSlot && a_entry.twin->BufferVersions().get() == a_entry.bufferSlot));
+			return current ? a_entry.twin->SRV() : a_entry.srv;
 		}
 
 		/** @brief The whole-resource view. a_array: a 2D array view for a single slice too. */
@@ -267,14 +265,15 @@ namespace PublishedResources
 				state.exportAnswersFrame = frame;
 				state.exportAnswersSerial = serial;
 			}
-			const auto found = state.exportAnswers.find(a_view);
-			if (found == state.exportAnswers.end())
-				return nullptr;
-			if (ExportOf(state.entries[found->second]) == a_view)
-				return &state.entries[found->second];
+			const auto find = [&]() -> const ExportEntry* {
+				const auto found = state.exportAnswers.find(a_view);
+				return found != state.exportAnswers.end() ? &state.entries[found->second] : nullptr;
+			};
+			const auto* entry = find();
+			if (!entry || ExportOf(*entry) == a_view)
+				return entry;
 			BuildExportAnswers(state);  // an export changed inside the frame
-			const auto again = state.exportAnswers.find(a_view);
-			return again != state.exportAnswers.end() ? &state.entries[again->second] : nullptr;
+			return find();
 		}
 	}
 
