@@ -82,12 +82,8 @@ namespace SceneRenderer
 		std::uint64_t relocationCursor = 0;        // into GpuTextures::RelocatedViews
 		void MarkMask(std::uint32_t a_slot)
 		{
-			if (masks.size() <= a_slot)
-				masks.resize(std::size_t(a_slot) + 1);
-			if (!masks[a_slot].listed) {
-				masks[a_slot].listed = true;
+			if (!std::exchange(GrownTo(masks, a_slot).listed, true))
 				dirty.push_back(a_slot);
-			}
 		}
 		struct Work
 		{

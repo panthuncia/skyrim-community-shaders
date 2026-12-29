@@ -107,9 +107,7 @@ namespace SceneRenderer
 			for (const auto c : Extensions::PublishedEntryClasses()) {
 				auto& members = classMembers[static_cast<std::size_t>(c)];
 				const std::uint64_t group = c == a_class ? a_group : 0;
-				if (members.owners.size() <= a_slot)
-					members.owners.resize(std::size_t(a_slot) + 1);
-				members.owners[a_slot] = { group, a_identity };
+				GrownTo(members.owners, a_slot) = { group, a_identity };
 				members.changes.push_back({ a_slot, group, a_identity, false });
 			}
 		}

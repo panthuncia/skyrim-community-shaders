@@ -84,12 +84,8 @@ namespace SceneRenderer
 
 		void MarkChanged(std::uint32_t a_slot)
 		{
-			if (changedMark.size() <= a_slot)
-				changedMark.resize(std::size_t(a_slot) + 1, 0);
-			if (!changedMark[a_slot]) {
-				changedMark[a_slot] = 1;
+			if (!std::exchange(GrownTo(changedMark, a_slot), std::uint8_t{ 1 }))
 				changed.push_back(a_slot);
-			}
 		}
 	};
 }

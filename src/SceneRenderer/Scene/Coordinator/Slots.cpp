@@ -191,9 +191,7 @@ namespace SceneRenderer::Scene
 		for (auto* view : record.featureTextures)
 			if (view)
 				named.push_back(view);
-		if (materialViewPins.size() <= a_slot)
-			materialViewPins.resize(std::size_t(a_slot) + 1);
-		auto& pins = materialViewPins[a_slot];
+		auto& pins = GrownTo(materialViewPins, a_slot);
 		// The pins hold the views, so equal pointers are the same objects.
 		if (pins ? pins->named == named : named.empty())
 			return;
@@ -232,9 +230,7 @@ namespace SceneRenderer::Scene
 			return a_held ? SlotReference::To(a_table, a_slot) : SlotReference{};
 		};
 		auto countObject = [&](std::uint32_t o) {
-			if (r.object.size() <= o)
-				r.object.resize(std::size_t(o) + 1);
-			auto& counted = r.object[o];
+			auto& counted = GrownTo(r.object, o);
 			const bool live = o < tables.objects.size() && !(tables.objects[o].flags & kObjectFree);
 			const bool bound = live && !(tables.objects[o].flags & kObjectNoBindings);
 			const auto& object = live ? tables.objects[o] : ObjectRecord{};
@@ -243,10 +239,8 @@ namespace SceneRenderer::Scene
 			counted.material.Move(tables.materialSlots, referenceTo(tables.materialSlots, object.materialIndex, bound));
 		};
 		auto countLink = [&](std::uint32_t g) {
-			if (r.link.size() <= g)
-				r.link.resize(std::size_t(g) + 1);
 			const bool linked = tables.geometrySlots.Alive(g) && tables.geometries[g].nextRange != kNoNextRange;
-			r.link[g].Move(tables.geometrySlots, referenceTo(tables.geometrySlots, linked ? tables.geometries[g].nextRange : kNoNextRange, linked));
+			GrownTo(r.link, g).Move(tables.geometrySlots, referenceTo(tables.geometrySlots, linked ? tables.geometries[g].nextRange : kNoNextRange, linked));
 		};
 		if (!r.objects.Continues(tables.changeLog, tablesGeneration) || !r.links.Continues(tables.geometryLog, tablesGeneration)) {
 			// The logs do not say what changed, so every record is compared with what it was counted with. The counts stand, and with
