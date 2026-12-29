@@ -578,11 +578,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return true;
 		}
 
-		void TextureReleaseData(Texture* a_self)
-		{
-			ReleaseData(*a_self);
-		}
-
 		/** @brief Bind (slot 16) sets the D3D11 context's stages. Only the D3D1x renderer calls it. */
 		void TextureBind(Texture*, std::uint32_t, std::int32_t, std::int32_t)
 		{
@@ -653,7 +648,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		Set(texture, 4, &TextureMap);
 		Set(texture, 5, &TextureUnmap);
 		Set(texture, 12, &TextureInitExternal);
-		Set(texture, 14, &TextureReleaseData);
+		Set(texture, 14, &ReleaseData);  // a reference is passed as the pointer
 		Set(texture, 16, &TextureBind);
 		void** target = g_targetVtable.data() + 1;
 		Set(target, 0, &TargetDestroy);
