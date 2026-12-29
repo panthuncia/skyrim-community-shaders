@@ -522,17 +522,11 @@ void OverlayRenderer::HandleFontReload(Menu& menu, float& cachedFontSize, float 
 void OverlayRenderer::InitializeImGuiFrame(Menu& menu)
 {
 	// Start the Dear ImGui frame
-	{
-		ZoneScopedN("CS.Present.Overlay.ImplNewFrame");
-		ImGuiRenderer::NewFrame();
-		ImGui_ImplWin32_NewFrame();
-	}
+	ImGuiRenderer::NewFrame();
+	ImGui_ImplWin32_NewFrame();
 
 	DXGI_SWAP_CHAIN_DESC desc{};
-	{
-		ZoneScopedN("CS.Present.Overlay.SwapChainDesc");
-		globals::d3d::swapChain->GetDesc(&desc);
-	}
+	globals::d3d::swapChain->GetDesc(&desc);
 
 	const float displayW = static_cast<float>(desc.BufferDesc.Width);
 	const float displayH = static_cast<float>(desc.BufferDesc.Height);
@@ -624,35 +618,17 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 		}
 	}
 
-	const auto drawPreparing = [&] {
+	if ((pipelines.pending || showPlayPipelines) && pipelines.preparing) {
+		// No pipeline builds before its shaders are ready, so until the first one is done their progress is the one that moves.
 		const auto stagesTitle = I18n::GetSingleton()->Format("overlay.dclf_pipeline_shaders",
 			{ { "done", std::to_string(pipelines.stagesFinished) }, { "total", std::to_string(pipelines.stages) } }, "Preparing shaders for DCLF pipelines: {done} / {total}");
 		ImGui::TextUnformatted(stagesTitle.c_str());
 		DrawCompileProgressBar(pipelines.stagesFinished, pipelines.stages);
-	};
-
-	if (pipelines.pending) {
-		// No pipeline builds before its shaders are ready, so until the first one is done their progress is the one that moves.
-		if (pipelines.preparing) {
-			drawPreparing();
-		} else {
-			const auto pipelinesTitle = I18n::GetSingleton()->Format("overlay.dclf_pipelines",
-				{ { "done", std::to_string(pipelines.finished) }, { "total", std::to_string(pipelines.total) } }, "Building DCLF pipelines: {done} / {total}");
-			ImGui::TextUnformatted(pipelinesTitle.c_str());
-			DrawCompileProgressBar(pipelines.finished, pipelines.total);
-		}
-		// The shader compile's card above already names the skip key while it runs.
-		if (!compiling && !shaderCache->backgroundCompilation && shaderCache->menuLoaded) {
-			// The main menu does not wait for them; a load holds its world until they are built (DCLF's load hold).
-			const auto skipPipelinesText = I18n::GetSingleton()->Format("overlay.dclf_pipelines_skip_load",
-				{ { "key", keyIdToString(Menu::GetSingleton()->GetSettings().SkipCompilationKey) } },
-				"Loading a game waits for them. Press {key} to load without waiting: objects they draw appear when their pipeline is ready.");
-			ImGui::TextUnformatted(skipPipelinesText.c_str());
-		}
-	}
-
-	if (showPlayPipelines && pipelines.preparing) {
-		drawPreparing();
+	} else if (pipelines.pending) {
+		const auto pipelinesTitle = I18n::GetSingleton()->Format("overlay.dclf_pipelines",
+			{ { "done", std::to_string(pipelines.finished) }, { "total", std::to_string(pipelines.total) } }, "Building DCLF pipelines: {done} / {total}");
+		ImGui::TextUnformatted(pipelinesTitle.c_str());
+		DrawCompileProgressBar(pipelines.finished, pipelines.total);
 	} else if (showPlayPipelines) {
 		const auto playTitle = I18n::GetSingleton()->Format("overlay.dclf_play_pipelines",
 			{ { "done", std::to_string(playPipelines.finished) }, { "total", std::to_string(playPipelines.total) } },
@@ -660,6 +636,14 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 		ImGui::TextUnformatted(playTitle.c_str());
 		DrawCompileProgressBar(playPipelines.finished, playPipelines.total);
 		ImGui::TextUnformatted(T("overlay.dclf_play_pipelines_note", "Objects that use them appear once their pipeline is built."));
+	}
+	// The shader compile's card above already names the skip key while it runs.
+	if (pipelines.pending && !compiling && !shaderCache->backgroundCompilation && shaderCache->menuLoaded) {
+		// The main menu does not wait for them; a load holds its world until they are built (DCLF's load hold).
+		const auto skipPipelinesText = I18n::GetSingleton()->Format("overlay.dclf_pipelines_skip_load",
+			{ { "key", keyIdToString(Menu::GetSingleton()->GetSettings().SkipCompilationKey) } },
+			"Loading a game waits for them. Press {key} to load without waiting: objects they draw appear when their pipeline is ready.");
+		ImGui::TextUnformatted(skipPipelinesText.c_str());
 	}
 
 	if (showFeatureShaders) {
@@ -721,8 +705,9 @@ void OverlayRenderer::FinalizeImGuiFrame()
 		const float scale = (themeScale > 0.0f ? themeScale : 1.0f) * ImGui::GetStyle().MouseCursorScale / Util::GetScreenScaleRatio().y;
 		if (HardwareCursor::Publish(static_cast<HWND>(window->PlatformHandleRaw), ImGui::GetMouseCursor(), scale))
 			io.MouseDrawCursor = false;
-	} else
+	} else {
 		HardwareCursor::Hide();
+	}
 
 	if (auto* menu = Menu::GetSingleton();
 		menu && menu->GetSettings().Theme.UseCustomCursor && Util::CursorLoader::GetLoadedCount() > 0) {
@@ -731,10 +716,7 @@ void OverlayRenderer::FinalizeImGuiFrame()
 
 	ImGui::Render();
 
-	{
-		ZoneScopedN("CS.Present.Overlay.RenderDrawData");
-		ImGuiRenderer::RenderDrawData(ImGui::GetDrawData());
-	}
+	ImGuiRenderer::RenderDrawData(ImGui::GetDrawData());
 }
 
 void OverlayRenderer::RenderFirstTimeSetupOverlay()
