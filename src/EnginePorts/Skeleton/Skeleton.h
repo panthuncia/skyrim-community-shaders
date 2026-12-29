@@ -1,23 +1,16 @@
 #pragma once
 
 /**
-* @brief The engine's own clears and main depth copies as graph passes.
+* @brief The engine's own clears and main depth copies as graph passes. Each view the engine clears is one pass, declared at Setup. The
+* engine's call only opens the pass's run gate and stages its colour, and the clear runs in the graph that writes the target first after it.
 *
-* Each view the engine clears is one pass of a client declared at Setup (Frame::DeclareClient). A clear is the load operation of an
-* empty render pass behind a run gate, and its colour is a per-run value, so the recording is kept and each run does only the clears
-* asked for. A frame start observes the engine's targets; a remade one registers its group again with the next revision. A resize is
-* a new version of the same slot and registers nothing. Setup failures are fatal. Clears the skeleton does not take go to the native
-* context or are tap errors: unknown views, integer formats, clear values other than depth 1 and stencil 0, or a non-owner thread.
-*
-* A world frame's clear runs inside the graph of the epoch that writes the target first after the call. The
-* engine's call only records it on the CPU. Clears with nowhere to run are mismatches, and some with no reader are dropped.
+* Unknown views, integer formats and clear values other than depth 1 and stencil 0 go to the native context or are tap errors.
 */
 namespace RenderGraph::Engine::Skeleton
 {
-	/** @brief Each call-site patch is checked against the bytes the RE found. */
 	void Install();
 
-	/** @brief State::Setup, once the graph is up and the engine's targets moved. */
+	/** @brief At State::Setup, once the graph is up and the engine's targets moved. */
 	void Setup();
 
 	/** @brief At each Renderer::Begin. A clear or copy still waiting for its host from the last frame is a tap error and is dropped. */
@@ -29,10 +22,7 @@ namespace RenderGraph::Engine::Skeleton
 	/** @brief Deferred::DeferredPasses: the finished opaque depth into kPOST_ZPREPASS_COPY. False when the skeleton could not take it. */
 	bool CopyPostZPrepassDepth();
 
-	/**
-	 * @brief Open while Main::RenderDepth runs. The main depth is cleared elsewhere too, as in a menu's 3D scene, and only the clear made
-	 * in this scope is the Z-prepass's. Render thread.
-	 */
+	/** @brief Open while Main::RenderDepth runs. A menu's 3D scene clears the main depth too, and only the clear made in this scope is the Z-prepass's. */
 	class DepthPassScope
 	{
 	public:
@@ -42,13 +32,12 @@ namespace RenderGraph::Engine::Skeleton
 		DepthPassScope& operator=(const DepthPassScope&) = delete;
 	};
 
-	// CS's RenderWorld driver: the clears and the copy the engine's resolve functions made, by target, in their place in the
-	// frame. Each goes where the engine's call would have gone. False when the skeleton could not take it. Render owner.
+	// For CS's RenderWorld driver: each goes where the engine's call would have gone. False when the skeleton could not take it. Render owner.
 
 	/** @brief A colour target's clear, as a state flush clears a target bound with SRTM_CLEAR. */
 	bool ClearColour(RE::RENDER_TARGET a_target, const float a_colour[4]);
 
-	/** @brief A depth target's clear to depth 1 and stencil 0 with D3D11 clear flags a_flags, as Renderer::ClearDepthStencil makes it. */
+	/** @brief Clears to depth 1 and stencil 0 with D3D11 clear flags, as Renderer::ClearDepthStencil does. */
 	bool ClearDepth(RE::RENDER_TARGET_DEPTHSTENCIL a_target, std::uint32_t a_flags);
 
 	/** @brief kMAIN into its copy, as SetRenderTarget's force-copy restore (SRTM_FORCE_COPY_RESTORE) of kMAIN makes it. */
