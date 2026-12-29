@@ -943,21 +943,6 @@ namespace RenderGraph::Engine::Skeleton
 				logger::info("[ORG] engine skeleton: a world frame's {} clears run in their hosts' epochs (views by host: {})", kGroupNames[a_group], summary);
 		}
 
-		/** @brief A client of clear passes on a_gate. The engine's call stages the entry and colour before the stage's commit, so it has no tap. */
-		void ClearClient(const auto& a_specs, Anchor a_anchor, std::int32_t a_firstOrder, const std::shared_ptr<RunGate>& a_gate, FrameAnchors::ClientDesc& a_client)
-		{
-			for (const std::shared_ptr<const ClearSpec>& spec : a_specs)
-				a_client.passes.push_back({ .name = spec->name,
-					.anchor = a_anchor,
-					.order = a_firstOrder + static_cast<std::int32_t>(spec->draws.front().entry),
-					.kind = FrameAnchors::PassKind::Render,
-					.make = [spec] { return std::static_pointer_cast<org::RenderPass>(std::make_shared<ClearPass>(spec)); },
-					.atExecution = true });
-			a_client.active = [] { return false; };
-			a_client.segmentOnly = true;
-			a_client.gates = { a_gate };
-		}
-
 		const std::string& PlaceClientId(std::size_t a_group, std::size_t a_place)
 		{
 			static const auto ids = GroupIdsAt<kPlaces>([](std::size_t a_index) { return kPlaceNames[a_index]; });
@@ -1544,42 +1529,49 @@ namespace RenderGraph::Engine::Skeleton
 			}
 		}
 
+		/**
+				* @brief A client of the clear passes a_specsOf finds in a build, or none while it finds none. The engine's call stages the entry and
+				* colour before the stage's commit, so it has no tap.
+				*/
+		RF::DeclaredClientOf<GroupBuild> DeclareClears(Group a_group, const std::string& a_id, Anchor a_anchor, std::int32_t a_firstOrder,
+			std::shared_ptr<RunGate> GroupBuild::* a_gate, auto a_specsOf)
+		{
+			return RF::DeclareClient<BuildKey, GroupBuild>(
+				a_id, RF::DependsOn(GroupOf(a_group).facts->Var()),
+				[a_group, a_specsOf](const RF::Inputs& a_in) -> std::optional<BuildKey> {
+					auto build = BuildOf(a_group, a_in);
+					if (!build || a_specsOf(*build).empty())
+						return std::nullopt;
+					return BuildKey{ std::move(build) };
+				},
+				[=](const BuildKey& a_key, FrameAnchors::ClientDesc& a_client) {
+					const auto& build = *a_key.build;
+					for (const std::shared_ptr<const ClearSpec>& spec : a_specsOf(build))
+						a_client.passes.push_back({ .name = spec->name,
+							.anchor = a_anchor,
+							.order = a_firstOrder + static_cast<std::int32_t>(spec->draws.front().entry),
+							.kind = FrameAnchors::PassKind::Render,
+							.make = [spec] { return std::static_pointer_cast<org::RenderPass>(std::make_shared<ClearPass>(spec)); },
+							.atExecution = true });
+					a_client.active = [] { return false; };
+					a_client.segmentOnly = true;
+					a_client.gates = { build.*a_gate };
+					return a_key.build;
+				});
+		}
+
 		void DeclareGroup(Group a_group)
 		{
 			auto& group = GroupOf(a_group);
 			const auto index = IndexOf(a_group);
-			for (std::size_t h = 0; h < kHosts; ++h) {
-				const auto host = static_cast<Host>(h);
-				if (!StageHost(host))
-					continue;
-				group.hostClients[h] = RF::DeclareClient<BuildKey, GroupBuild>(
-					HostedClientId(index, host), RF::DependsOn(group.facts->Var()),
-					[a_group, h](const RF::Inputs& a_in) -> std::optional<BuildKey> {
-						auto build = BuildOf(a_group, a_in);
-						if (!build || build->hosted[h].empty())
-							return std::nullopt;
-						return BuildKey{ std::move(build) };
-					},
-					[h](const BuildKey& a_key, FrameAnchors::ClientDesc& a_client) {
-						// First at the anchor, since the host's own passes write the views after it.
-						ClearClient(a_key.build->hosted[h], kHostInfo[h].anchor, std::numeric_limits<std::int32_t>::min(), a_key.build->gate, a_client);
-						return a_key.build;
-					});
-			}
-			for (std::size_t place = 0; place < kPlaces; ++place) {
-				group.placeClients[place] = RF::DeclareClient<BuildKey, GroupBuild>(
-					PlaceClientId(index, place), RF::DependsOn(group.facts->Var()),
-					[a_group, place](const RF::Inputs& a_in) -> std::optional<BuildKey> {
-						auto build = BuildOf(a_group, a_in);
-						if (!build || build->placeSpecs[place].empty())
-							return std::nullopt;
-						return BuildKey{ std::move(build) };
-					},
-					[place](const BuildKey& a_key, FrameAnchors::ClientDesc& a_client) {
-						ClearClient(a_key.build->placeSpecs[place] | std::views::values, Anchor::EngineFrameClear, 0, a_key.build->placeGate, a_client);
-						return a_key.build;
-					});
-			}
+			for (std::size_t h = 0; h < kHosts; ++h)
+				// First at the anchor, since the host's own passes write the views after it.
+				if (StageHost(static_cast<Host>(h)))
+					group.hostClients[h] = DeclareClears(a_group, HostedClientId(index, static_cast<Host>(h)), kHostInfo[h].anchor,
+						std::numeric_limits<std::int32_t>::min(), &GroupBuild::gate, [h](const GroupBuild& a_build) { return std::views::all(a_build.hosted[h]); });
+			for (std::size_t place = 0; place < kPlaces; ++place)
+				group.placeClients[place] = DeclareClears(a_group, PlaceClientId(index, place), Anchor::EngineFrameClear, 0, &GroupBuild::placeGate,
+					[place](const GroupBuild& a_build) { return a_build.placeSpecs[place] | std::views::values; });
 		}
 
 		/** @brief No client while the engine has either texture missing. */
