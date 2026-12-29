@@ -171,23 +171,46 @@ namespace RenderGraph::Engine::ImageSpace
 					SetId(a_rows, a_first + t, static_cast<float>(t % 4) - 1.5f, static_cast<float>(t / 4) - 1.5f, 0.0625f);
 			}
 
-			/** @brief 15 rows: x the offset in texels, z the weight. */
-			std::array<std::array<float, 4>, 15> BlurTaps(std::int32_t a_radius, float a_fraction, bool a_vertical, float a_texel)
+			/** @brief A downsample's rows: the flag, the input's texel size and the taps. */
+			NativeStep Downsample(NativeStep a_step, float a_flag, bool a_sixteen = false)
 			{
-				// ImageSpaceEffectBlur::UpdateParams (AE 108558): each tap's weight interpolates between the tables of radius - 1 and radius.
-				const auto high = (std::min)(a_radius, 7);
-				const auto low = (std::max)(a_radius - 1, 1);
+				const auto [w, h] = InputExtent(a_step.key, 0);
+				SetId(a_step.rows, 0, a_flag);
+				SetId(a_step.rows, 1, 1.0f / w, 1.0f / h);
+				SetTaps(a_step.rows, 2, a_sixteen);
+				return a_step;
+			}
+
+			struct Blur
+			{
+				std::int32_t radius = 0;  // the drawn blur's own
+				float wanted = 0.0f;      // the radius asked for, which picks the weights
+				float flag = 0.0f;        // x of the row before the taps
+				float range = 0.0f;       // the framebuffer range
+			};
+
+			/**
+			* @brief ImageSpaceEffectBlur::UpdateParams (AE 108558): the flag and range in row a_first - 1, then the taps, with x or y the offset and z
+			* the weight. Each weight interpolates between the tables of radius - 1 and radius.
+			*/
+			void SetBlur(NativeSteps::Rows& a_rows, std::uint32_t a_first, const Blur& a_blur, bool a_vertical, float a_texel)
+			{
+				SetId(a_rows, a_first - 1, a_blur.flag, 0.0f, a_blur.range, 1.0f / a_blur.range);
+				const float part = 1.0f - (static_cast<float>(a_blur.radius) - a_blur.wanted);
+				const float fraction = part == 0.0f ? 1.0f : part;
+				const auto high = (std::min)(a_blur.radius, 7);
+				const auto low = (std::max)(a_blur.radius - 1, 1);
 				const auto weight = [&](std::int32_t a_r, std::uint32_t a_tap) {
 					return *reinterpret_cast<const float*>(G().blurWeights + a_r * 0xF0 + a_tap * 16);
 				};
-				std::array<std::array<float, 4>, 15> taps{};
-				for (std::uint32_t tap = 0; tap < 15; ++tap) {
-					const float low_ = weight(low, tap);
-					const float w = (weight(high, tap) - low_) * a_fraction + low_;
+				const auto n = static_cast<std::uint32_t>(std::clamp(a_blur.radius, 0, 7));
+				for (std::uint32_t i = 0; i < 2 * n + 1; ++i) {
+					const auto tap = 7 - n + i;
+					const float lowWeight = weight(low, tap);
+					const float w = (weight(high, tap) - lowWeight) * fraction + lowWeight;
 					const float offset = (static_cast<float>(tap) - kBlurCentre) * a_texel;
-					taps[tap] = a_vertical ? std::array<float, 4>{ 0.0f, offset, w, 0.0f } : std::array<float, 4>{ offset, 0.0f, w, 0.0f };
+					SetId(a_rows, a_first + i, a_vertical ? 0.0f : offset, a_vertical ? offset : 0.0f, w);
 				}
-				return taps;
 			}
 
 			/** @brief ImageSpaceEffectHDR::UpdateParams, AE 107185. */
@@ -240,14 +263,7 @@ namespace RenderGraph::Engine::ImageSpace
 					a_state.adapted = false;
 					a_state.resetPending = false;
 				}
-				{
-					auto down = hdrStep(E::ISHDRDownSample4, 0);
-					const auto [w, h] = InputExtent(down.key, 0);
-					SetId(down.rows, 0, 1.0f);
-					SetId(down.rows, 1, 1.0f / w, 1.0f / h);
-					SetTaps(down.rows, 2, false);
-					steps.push_back(std::move(down));
-				}
+				steps.push_back(Downsample(hdrStep(E::ISHDRDownSample4, 0), 1.0f));
 				const std::int32_t least = a_f.stopAt2 && !a_f.adaptOff ? 2 : 1;
 				const auto [firstWidth, firstHeight] = OutputExtent(steps.back().key);
 				std::int32_t width = static_cast<std::int32_t>(firstWidth), height = static_cast<std::int32_t>(firstHeight);
@@ -263,12 +279,7 @@ namespace RenderGraph::Engine::ImageSpace
 					if (!a_state.adapted || !isLast) {
 						const auto effect = level == 0 ? E::ISHDRDownSample4RGB2Lum : E::ISHDRDownSample16Lum;
 						const auto parity = static_cast<std::uint32_t>(a_state.lumParity);
-						auto lum = hdrStep(effect, parity, level, isLast);
-						const auto [w, h] = InputExtent(lum.key, 0);
-						SetId(lum.rows, 0, 0.0f);
-						SetId(lum.rows, 1, 1.0f / w, 1.0f / h);
-						SetTaps(lum.rows, 2, level != 0);
-						steps.push_back(std::move(lum));
+						steps.push_back(Downsample(hdrStep(effect, parity, level, isLast), 0.0f, level != 0));
 					}
 					++level;
 				}
@@ -286,34 +297,17 @@ namespace RenderGraph::Engine::ImageSpace
 				if (!(globals::features::postProcessing.loaded && PostProcessing::SkipsVanillaBloom())) {
 					const auto r = static_cast<std::uint32_t>(std::clamp(static_cast<std::int32_t>(a_f.base.hdr.bloomBlurRadius) - 1, 0, 6));
 					const float threshold = a_f.bloomBoost + a_f.base.hdr.bloomThreshold;
-					const auto radius = a_f.blurRadius[r];
-					const float fraction = [&] {
-						const float value = 1.0f - (static_cast<float>(radius) - static_cast<float>(r + 1));
-						return value == 0.0f ? 1.0f : value;
-					}();
+					// The HDR effect clears the blur effect's dynamic-viewport flag (+0x88) for its draw, so the row's flag is 1.
+					const Blur values{ .radius = a_f.blurRadius[r], .wanted = static_cast<float>(r + 1), .flag = 1.0f, .range = a_f.range };
 					auto bright = hdrStep(kBrightPasses[r], static_cast<std::uint32_t>(a_state.lumParity));
 					auto blur = hdrStep(kBloomBlurs[r], 0);
 					// Both blur by the texel of the blur's input.
 					const auto [w, h] = InputExtent(blur.key, 0);
-					const auto vertical = BlurTaps(radius, fraction, true, 1.0f / h);
-					const auto horizontal = BlurTaps(radius, fraction, false, 1.0f / w);
-					const auto n = static_cast<std::uint32_t>((std::min)(radius, 7));
-					// The HDR effect clears the blur effect's dynamic-viewport flag (+0x88) for its draw, so x is 1.
-					const auto fill = [&](NativeSteps::Rows& a_rows, std::uint32_t a_first, const std::array<std::array<float, 4>, 15>& a_taps) {
-						SetId(a_rows, a_first - 1, 1.0f, 0.0f, a_f.range, 1.0f / a_f.range);
-						for (std::uint32_t tap = 0; tap < 2 * n + 1; ++tap) {
-							const auto& t = a_taps[7 - n + tap];
-							SetId(a_rows, a_first + tap, t[0], t[1], t[2], t[3]);
-						}
-					};
-					if (a_f.blurBright[r]) {
+					if (a_f.blurBright[r])
 						SetId(bright.rows, 0, threshold, a_f.base.hdr.bloomScale);
-						fill(bright.rows, 2, vertical);
-					} else {
-						fill(bright.rows, 1, vertical);
-					}
+					SetBlur(bright.rows, a_f.blurBright[r] ? 2u : 1u, values, true, 1.0f / h);
 					steps.push_back(std::move(bright));
-					fill(blur.rows, 1, horizontal);
+					SetBlur(blur.rows, 1, values, false, 1.0f / w);
 					steps.push_back(std::move(blur));
 				}
 				tonemap.key = HdrStepOf(a_place, tonemapEffect, static_cast<std::uint32_t>(a_state.lumParity))->key;
@@ -511,12 +505,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto& fog = a_f.underwaterFog;
 				if (flags[0]) {
 					// The source's texel size and the four taps of the downsample's Setup (AE 391299). The underwater override skips them.
-					auto down = SlotStep(Slot::kDepthOfField, a_ldr, E::ISHDRDownSample4);
-					const auto [w, h] = InputExtent(down.key, 0);
-					SetId(down.rows, 0, 1.0f);
-					SetId(down.rows, 1, 1.0f / w, 1.0f / h);
-					SetTaps(down.rows, 2, false);
-					steps.push_back(std::move(down));
+					steps.push_back(Downsample(SlotStep(Slot::kDepthOfField, a_ldr, E::ISHDRDownSample4), 1.0f));
 				}
 				if (flags[1]) {
 					steps.push_back(DofBlurStep(a_ldr, false));
@@ -552,25 +541,15 @@ namespace RenderGraph::Engine::ImageSpace
 			* parent's radius (AE 415421). The first draw takes the vertical taps, the second the horizontal ones. Row 0's x is 0 with the blur's
 			* flag (+0x88).
 			*/
-			NativeStep SlotBlurStep(const ImageSpaceFrame& a_f, std::uint32_t a_slot, bool a_ldr, std::uint32_t a_r, float a_handoff, bool a_dynamic,
+			NativeStep SlotBlurStep(const ImageSpaceFrame& a_f, std::uint32_t a_slot, bool a_ldr, std::uint32_t a_r, float a_wanted, bool a_dynamic,
 				bool a_vertical, std::uint32_t a_occurrence)
 			{
 				const auto effect = SlotBlurOf(a_r);
 				auto step = Step(a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot, effect, Variant::Inner(a_slot, a_occurrence, false),
 					SlotGroup(a_slot, a_ldr));
-				const auto radius = a_f.slotBlurRadius[a_r];
-				const float fraction = [&] {
-					const float value = 1.0f - (static_cast<float>(radius) - a_handoff);
-					return value == 0.0f ? 1.0f : value;
-				}();
 				const auto [w, h] = InputExtent(step.key, 0);
-				const auto taps = BlurTaps(radius, fraction, a_vertical, a_vertical ? 1.0f / h : 1.0f / w);
-				const auto n = static_cast<std::uint32_t>(std::clamp(radius, 0, 7));
-				SetId(step.rows, 0, a_dynamic ? 0.0f : 1.0f, 0.0f, a_f.range, 1.0f / a_f.range);
-				for (std::uint32_t tap = 0; tap < 2 * n + 1; ++tap) {
-					const auto& t = taps[7 - n + tap];
-					SetId(step.rows, 1 + tap, t[0], t[1], t[2], t[3]);
-				}
+				SetBlur(step.rows, 1, { .radius = a_f.slotBlurRadius[a_r], .wanted = a_wanted, .flag = a_dynamic ? 0.0f : 1.0f, .range = a_f.range }, a_vertical,
+					a_vertical ? 1.0f / h : 1.0f / w);
 				return step;
 			}
 
@@ -598,14 +577,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto scope = a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot;
 				const auto group = SlotGroup(Slot::kFullScreenBlur, a_ldr);
 				const float amount = a_f.Mod(RE::ImageSpaceModData::kBlurRadius);
-				{
-					auto down = Step(scope, E::ISHDRDownSample4, Variant::Inner(Slot::kFullScreenBlur, 0, false), group);
-					const auto [w, h] = InputExtent(down.key, 0);
-					SetId(down.rows, 0, 0.0f);
-					SetId(down.rows, 1, 1.0f / w, 1.0f / h);
-					SetTaps(down.rows, 2, false);
-					steps.push_back(std::move(down));
-				}
+				steps.push_back(Downsample(Step(scope, E::ISHDRDownSample4, Variant::Inner(Slot::kFullScreenBlur, 0, false), group), 0.0f));
 				if (const auto radius = FullBlurDrawnRadius(a_f); radius >= 1 && radius <= 7) {
 					const auto r = static_cast<std::uint32_t>(radius - 1);
 					const bool dynamic = a_f.fullBlurLegacy ? a_f.fullBlurDynamic : a_f.slotBlurDynamic[r];
