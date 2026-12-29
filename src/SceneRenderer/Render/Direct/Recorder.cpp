@@ -80,62 +80,52 @@ namespace SceneRenderer::Direct
 			}
 		}
 
+		/** @brief a_values[a_index], or a_other past the end. */
+		template <class Values>
+		typename Values::value_type At(const Values& a_values, std::size_t a_index, typename Values::value_type a_other = {})
+		{
+			return a_index < a_values.size() ? a_values[a_index] : a_other;
+		}
+
 		/** @brief The key's own pipeline under the main layout, null for the pulled one. */
 		rhi::PipelineHandle PushedPipeline(const RecordContext& a_context, std::uint32_t a_index)
 		{
 			if (!a_context.pushedColour)
 				return {};
 			const auto& main = *a_context.bindings.main;
-			const auto& pipelines = a_context.pass == RecordPass::Depth ? main.depth : main.colour;
-			return a_index < pipelines.size() ? pipelines[a_index] : rhi::PipelineHandle{};
+			return At(a_context.pass == RecordPass::Depth ? main.depth : main.colour, a_index);
 		}
 
 		/** @brief The pulled pipeline a bucket binds in a pass, null for none. */
 		rhi::PipelineHandle PulledBucketPipeline(const ViewBatchSet& a_set, ViewType a_view, RecordPass a_pass, const RecordBindings& a_bindings, std::uint32_t a_bucket, std::uint64_t& a_vertexLayout)
 		{
 			a_vertexLayout = 0;
-			const auto& bindings = a_bindings;
+			const auto* main = a_bindings.main;
 			if (a_pass == RecordPass::Refraction)
-				return a_bucket ? bindings.main->refractionLines : bindings.main->refraction;
+				return a_bucket ? main->refractionLines : main->refraction;
 			const auto& buckets = a_set.buckets[static_cast<std::size_t>(a_view)].pipeline;
 			if (a_bucket >= buckets.size())
 				return {};
-			std::uint32_t index = buckets[a_bucket];
+			const std::uint32_t index = buckets[a_bucket];
 			switch (a_pass) {
 			case RecordPass::Depth:
-				{
-					const auto& main = *bindings.main;
-					return index < main.zGroups.size() && main.zGroups[index] < main.zPipelines.size() ? main.zPipelines[main.zGroups[index]] : rhi::PipelineHandle{};
-				}
+				return At(main->zPipelines, At(main->zGroups, index, ~0u));
 			case RecordPass::FocusMark:
-				{
-					const auto& main = *bindings.main;
-					return index < main.zGroups.size() && main.zGroups[index] < main.zMarkPipelines.size() ? main.zMarkPipelines[main.zGroups[index]] : rhi::PipelineHandle{};
-				}
+				return At(main->zMarkPipelines, At(main->zGroups, index, ~0u));
 			case RecordPass::Colour:
-				{
-					const auto& main = *bindings.main;
-					return index < main.plainColour.size() ? main.plainColour[index] : rhi::PipelineHandle{};
-				}
+				return At(main->plainColour, index);
 			case RecordPass::DecalDepth:
-				return index < bindings.main->plainDepth.size() ? bindings.main->plainDepth[index] : rhi::PipelineHandle{};
+				return At(main->plainDepth, index);
 			case RecordPass::WaterMask:
 			case RecordPass::WaterSurface:
-				{
-					const auto& deferred = (bindings.alternatePrograms ? bindings.main->deferredAlternate : bindings.main->deferred)[a_pass == RecordPass::WaterMask ? 0 : 1];
-					return index < deferred.size() ? deferred[index] : rhi::PipelineHandle{};
-				}
+				return At((a_bindings.alternatePrograms ? main->deferredAlternate : main->deferred)[a_pass == RecordPass::WaterMask ? 0 : 1], index);
 			case RecordPass::Shadow:
 				{
 					// The bucket is a key slot, so its pipeline comes from the view's map row.
-					const auto& shadow = *bindings.shadow;
-					if (index >= bindings.shadowMapRow.size())
-						return {};
-					index = bindings.shadowMapRow[index];
-					if (index >= shadow.pipelines.size())
-						return {};
-					a_vertexLayout = index < shadow.vertexLayouts.size() ? shadow.vertexLayouts[index] : 0;
-					return shadow.pipelines[index];
+					const auto& shadow = *a_bindings.shadow;
+					const std::uint32_t pipeline = At(a_bindings.shadowMapRow, index, ~0u);
+					a_vertexLayout = At(shadow.vertexLayouts, pipeline);
+					return At(shadow.pipelines, pipeline);
 				}
 			default:
 				return {};
@@ -172,14 +162,13 @@ namespace SceneRenderer::Direct
 				}
 				a_context.list.BindPipeline(a_context.boundPipeline);
 				++a_context.binds;
-				if (previous.index == a_context.boundPipeline.index && previous.generation == a_context.boundPipeline.generation)
+				if (previous == a_context.boundPipeline)
 					++a_context.sameBinds;
 				// The water type's bit for the mask, the surface's test value.
 				if (a_context.pass == RecordPass::WaterMask || a_context.pass == RecordPass::WaterSurface) {
 					const auto& buckets = a_context.set.buckets[static_cast<std::size_t>(a_context.view)].pipeline;
 					const auto& stencil = a_context.bindings.main->deferredStencil[a_context.pass == RecordPass::WaterMask ? 0 : 1];
-					const std::uint32_t index = a_bucket < buckets.size() ? buckets[a_bucket] : ~0u;
-					const std::uint32_t reference = index < stencil.size() ? stencil[index] : 0u;
+					const std::uint32_t reference = At(stencil, At(buckets, a_bucket, ~0u));
 					if (reference != a_context.stencilRef) {
 						a_context.stencilRef = reference;
 						a_context.list.SetStencilRef(reference);
@@ -375,7 +364,7 @@ namespace SceneRenderer::Direct
 			if (a_buffer.layoutSignatures.empty())
 				return a_buffer.signature;
 			for (const auto& entry : a_buffer.layoutSignatures)
-				if (entry.layout.index == a_layout.index && entry.layout.generation == a_layout.generation)
+				if (entry.layout == a_layout)
 					return entry.signature->GetHandle();
 			::RenderGraph::Fatal("Drawcall Limit Fix", "an indirect recording binds a layout with no draw signature");
 		}
@@ -491,9 +480,8 @@ namespace SceneRenderer::Direct
 		if (!a_batch.batch || !a_batch.count)
 			return indices;
 		const ViewBatch& batch = *a_batch.batch;
-		const RecordPass pass = a_pass;
 		// Main colour draws the terrain groups apart, in the second pass.
-		const bool parts = a_view == ViewType::Main && pass == RecordPass::Colour;
+		const bool parts = a_view == ViewType::Main && a_pass == RecordPass::Colour;
 		const auto partOf = [&](std::uint32_t a_lane) -> std::uint32_t {
 			if (!parts)
 				return 0u;
@@ -518,12 +506,12 @@ namespace SceneRenderer::Direct
 		org::services::IndirectRunWriter<3> writer(counts, *first, runs);
 		const auto bind = [&](std::uint32_t a_bucket) {
 			org::services::IndirectRunBinding binding;
-			binding.pipeline = PulledBucketPipeline(a_set, a_view, pass, a_bindings, a_bucket, binding.tag);
+			binding.pipeline = PulledBucketPipeline(a_set, a_view, a_pass, a_bindings, a_bucket, binding.tag);
 			return binding;
 		};
 		std::byte* const mapped = a_buffer.mapped;
 		const std::uint32_t prefix = IndirectDrawPrefix(), stride = IndirectDrawStride();
-		const bool rows = BindsRows(pass);
+		const bool rows = BindsRows(a_pass);
 		const auto poolFirsts = a_bindings.poolFirsts;
 		for (std::uint32_t k = 0; k < a_batch.count; ++k) {
 			const std::uint32_t lane = a_batch.lanes[k];
@@ -694,10 +682,9 @@ namespace SceneRenderer::Direct
 
 	void RecordForward(RecordContext& a_context, std::span<const CulledBatch* const> a_batches)
 	{
-		auto& draws = forwardDraws;
 		SortForward(a_context.set, a_context.bindings, a_batches, kLaneForward | kLaneRefraction,
-			a_context.pass == RecordPass::Refraction ? kLaneForward | kLaneRefraction : kLaneForward, draws);
-		RecordForwardDraws(a_context, std::span<const ForwardDraw>(draws));
+			a_context.pass == RecordPass::Refraction ? kLaneForward | kLaneRefraction : kLaneForward, forwardDraws);
+		RecordForwardDraws(a_context, std::span<const ForwardDraw>(forwardDraws));
 	}
 
 	void StageForward(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::span<const CulledBatch* const> a_batches, std::vector<StagedForwardDraw>& a_out)
