@@ -5,6 +5,16 @@
 
 namespace SceneRenderer
 {
+	namespace
+	{
+		/** @brief The value a_percent of the way up a sorted list, or 0 when it is empty. */
+		template <class T>
+		T PercentileOf(const std::vector<T>& a_sorted, std::size_t a_percent)
+		{
+			return a_sorted.empty() ? T{} : a_sorted[(std::min)(a_sorted.size() - 1, a_sorted.size() * a_percent / 100)];
+		}
+	}
+
 	std::string IndirectDraws::Impl::SnapshotReport()
 	{
 		// The queue is drained only here.
@@ -15,11 +25,7 @@ namespace SceneRenderer
 			shapes.push_back(a_timing.shapesMs);
 			recordings.push_back(a_timing.recordingsMs);
 		});
-		const std::size_t aheadBuilt = ahead.size();
 		std::sort(adoptionLatency.begin(), adoptionLatency.end());
-		const auto percentile = [this](std::size_t a_percent) {
-			return adoptionLatency.empty() ? 0u : adoptionLatency[(std::min)(adoptionLatency.size() - 1, adoptionLatency.size() * a_percent / 100)];
-		};
 		std::string text = fmt::format(
 			"[DCLF] scene snapshots: {} built, {} publications coalesced by the builder, {} adopted ({} on new builds), "
 			"{} Begins taking nothing new; not adopted by the frame revision: stale frame versions {}, "
@@ -30,27 +36,23 @@ namespace SceneRenderer
 		text += fmt::format(
 			"[DCLF] snapshot builds (ms, avg/p95/max): draws ahead {} ({} built), shapes {}, recordings wait {}; commit to adoption (frames): p50 {}, p95 {}, "
 			"max {}\n",
-			DCLF::Reports::Spread(ahead, 2), aheadBuilt, DCLF::Reports::Spread(shapes, 2), DCLF::Reports::Spread(recordings, 2), percentile(50), percentile(95), adoptionLatency.empty() ? 0u : adoptionLatency.back());
+			DCLF::Reports::Spread(ahead, 2), ahead.size(), DCLF::Reports::Spread(shapes, 2), DCLF::Reports::Spread(recordings, 2), PercentileOf(adoptionLatency, 50), PercentileOf(adoptionLatency, 95), PercentileOf(adoptionLatency, 100));
 		// From the oldest event a publication carried to the frame that installed it, skipped publications included.
 		if (!eventAdoptionMs.empty()) {
 			std::sort(eventAdoptionFrames.begin(), eventAdoptionFrames.end());
-			const auto framesAt = [this](std::size_t a_percent) {
-				return eventAdoptionFrames[(std::min)(eventAdoptionFrames.size() - 1, eventAdoptionFrames.size() * a_percent / 100)];
-			};
-			std::vector<double> sorted = eventAdoptionMs;
-			std::sort(sorted.begin(), sorted.end());
-			const auto msAt = [&sorted](std::size_t a_percent) { return sorted[(std::min)(sorted.size() - 1, sorted.size() * a_percent / 100)]; };
+			std::sort(eventAdoptionMs.begin(), eventAdoptionMs.end());
 			text += fmt::format(
 				"[DCLF] event to adoption (the oldest event a publication carried, to the frame installing it): {} adoptions; ms p50 {:.2f}, "
 				"p95 {:.2f}, max {:.2f}; frames p50 {}, p95 {}, max {}\n",
-				eventAdoptionMs.size(), msAt(50), msAt(95), sorted.back(), framesAt(50), framesAt(95), eventAdoptionFrames.back());
+				eventAdoptionMs.size(), PercentileOf(eventAdoptionMs, 50), PercentileOf(eventAdoptionMs, 95), eventAdoptionMs.back(), PercentileOf(eventAdoptionFrames, 50),
+				PercentileOf(eventAdoptionFrames, 95), eventAdoptionFrames.back());
 			eventAdoptionMs.clear();
 			eventAdoptionFrames.clear();
 		}
 		// From a growth's adoption to the first draws embedding its versions.
 		std::sort(growthToDraws.begin(), growthToDraws.end());
 		text += fmt::format("[DCLF] snapshot draws: growth adoption to draws embedding it (frames): {} growths, p50 {}, max {}\n", growthToDraws.size(),
-			growthToDraws.empty() ? 0u : growthToDraws[growthToDraws.size() / 2], growthToDraws.empty() ? 0u : growthToDraws.back());
+			PercentileOf(growthToDraws, 50), PercentileOf(growthToDraws, 100));
 		growthToDraws.clear();
 		snapshotsAdopted = snapshotFramesKept = 0;
 		scenesDropped = {};
