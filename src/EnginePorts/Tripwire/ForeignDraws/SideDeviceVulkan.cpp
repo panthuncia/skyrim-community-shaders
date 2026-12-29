@@ -16,7 +16,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 {
 	namespace
 	{
-		/** @brief DXVK's description of an image as native describes its own. */
 		NativeImageInfo ToNative(const DxvkOrgInteropImageInfo& a_image)
 		{
 			return {
@@ -38,9 +37,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 		}
 
 		/**
-		 * @brief DXVK on the native Vulkan device: DXVK adopts native's VkDevice and graphics queue, under native's queue lock. No
-		 * second device and no interop. DXVK keeps an image it describes in GENERAL from then on, so native imports ring textures
-		 * and engine mirrors as they are.
+		 * @brief DXVK adopts native's VkDevice and graphics queue, under native's queue lock. It keeps an image it describes in GENERAL from
+		 * then on, so native imports ring textures and engine mirrors as they are.
 		 */
 		class VulkanBackend final : public Backend
 		{
@@ -111,8 +109,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 					logger::warn("[ORG] foreign draws: DXVK did not describe {} ({:#x})", a_name, static_cast<std::uint32_t>(result));
 					return nullptr;
 				}
-				// The copy moves bytes as they are: DXVK must have picked the engine image's own format (a depth format it does not
-				// support becomes another).
+				// The copy moves bytes as they are, and DXVK gives a depth format it does not support another one.
 				if (static_cast<std::uint32_t>(info.image.format) != source.nativeFormat || info.image.extent.width != desc.Width ||
 					info.image.extent.height != desc.Height) {
 					logger::warn("[ORG] foreign draws: {}: DXVK's image (format {}, {}x{}) does not match the engine's (format {}, {}x{})", a_name,
@@ -126,9 +123,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 					return nullptr;
 				}
 				mirror->rest = *rest;
-				// DXVK clears a new texture in its own stream, which would reach the queue with the plugin's lists, after native's first
-				// copy into it. The callback flushes that stream now and runs once the clear is on the queue. DXVK skips a flush with
-				// nothing recorded on the context, and does not count its own clear, so an event is recorded first.
+				// DXVK clears a new texture in its own stream, which would reach the queue after native's first copy into it. The callback flushes
+				// that stream now and runs once the clear is on the queue. DXVK skips a flush with nothing recorded on the context, and does not
+				// count its own clear, so an event is recorded first.
 				winrt::com_ptr<ID3D11Query> event;
 				constexpr D3D11_QUERY_DESC kEvent{ D3D11_QUERY_EVENT, 0 };
 				if (const HRESULT result = device->CreateQuery(&kEvent, event.put()); FAILED(result)) {

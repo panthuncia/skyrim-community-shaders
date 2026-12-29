@@ -17,11 +17,10 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::Readbacks
 	/** @brief Under the table's lock. */
 	struct Readback
 	{
-		/** @brief One of CS's copies of the staging resource. */
 		struct Copy
 		{
 			winrt::com_ptr<ID3D11Resource> resource;
-			std::uint64_t serial = 0;  // the newest of the plugin's copies it holds
+			std::uint64_t serial = 0;  // the newest plugin copy it holds
 			std::uint32_t maps = 0;    // maps the plugin has open on it
 		};
 
@@ -68,7 +67,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::Readbacks
 			.limit = "the staging resources plugins copy engine textures into: one only CS holds goes at the next present",
 			.holds = "a plugin's staging resource and CS's copies of it" });
 
-		/** @brief A staging resource like a_staging that the CPU reads. Both side devices make it with zeros in it. Null on failure (logged once). */
+		/** @brief Both side devices make it with zeros in it. Null on failure (logged once). */
 		winrt::com_ptr<ID3D11Resource> MakeLike(ID3D11Device* a_device, ID3D11Resource* a_staging)
 		{
 			winrt::com_ptr<ID3D11Resource> out;
@@ -111,7 +110,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::Readbacks
 			return out;
 		}
 
-		/** @brief Whether a_resource is a staging resource the CPU reads. */
+		/** @brief Whether it is a staging resource the CPU reads. */
 		bool ReadByCpu(ID3D11Resource* a_resource)
 		{
 			const auto reads = [](const auto& a_desc) { return a_desc.Usage == D3D11_USAGE_STAGING && (a_desc.CPUAccessFlags & D3D11_CPU_ACCESS_READ) != 0; };
@@ -147,7 +146,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::Readbacks
 			}
 		}
 
-		/** @brief Under the lock: when the GPU finished the copy it was writing, that is the one reads map from now on. */
+		/** @brief Under the lock. Once the GPU finished the copy it was writing, reads map that one. */
 		void Finish(ID3D11DeviceContext* a_immediate, Readback& a_readback)
 		{
 			if (a_readback.flying < 0)
@@ -164,7 +163,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::Readbacks
 			a_readback.flying = -1;
 		}
 
-		/** @brief Whether CS holds the last reference to a_resource. */
 		bool OnlyOurs(ID3D11Resource* a_resource)
 		{
 			a_resource->AddRef();

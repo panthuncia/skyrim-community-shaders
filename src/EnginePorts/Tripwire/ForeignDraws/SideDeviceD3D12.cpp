@@ -1,5 +1,4 @@
-// Built outside unity batches (cmake/RenderGraph.cmake): d3d11on12.h brings the Windows SDK's d3d12.h, which clashes with
-// DirectX-Headers' copy that other render-graph files include.
+// Built outside unity batches: d3d11on12.h brings the Windows SDK's d3d12.h, which clashes with DirectX-Headers' copy.
 #include "EnginePorts/Tripwire/ForeignDraws/SideDevice.h"
 
 #include "RenderGraph/ImageImport.h"
@@ -18,13 +17,12 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 #if defined(CS_ORG_HAS_D3D12)
 	namespace
 	{
-		/** @brief A ring texture native made, which the side device sees through a D3D11On12 wrapper. */
 		struct D3D12RingTexture final : RingTexture
 		{
 			winrt::com_ptr<ID3D12Resource> resource;
 		};
 
-		/** @brief The typeless format of a depth format, which D3D11 needs to view the depth as a shader resource. Others as they are. */
+		/** @brief D3D11 views a depth as a shader resource only through its typeless format. Others as they are. */
 		DXGI_FORMAT Typeless(DXGI_FORMAT a_format)
 		{
 			switch (a_format) {
@@ -42,11 +40,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 		}
 
 		/**
-		 * @brief D3D11On12 on the native D3D12 device: plugins' D3D11 work runs on native's own device and graphics queue. No second
-		 * device and no interop. Ring textures are native's, made with simultaneous access, so they stay in the common state for
-		 * both APIs (the D3D12 counterpart of DXVK's GENERAL): D3D11On12 takes and gives them back in it, and native reads them in it.
-		 * D3D11On12 submits to the queue whenever it flushes, from any thread; D3D12 queues allow that, and its work is only ever
-		 * ordered before native's later submissions.
+		 * @brief D3D11On12 on native's own device and graphics queue. Ring textures are made with simultaneous access, so they stay in the
+		 * common state for both APIs. D3D11On12 submits whenever it flushes, from any thread, which D3D12 queues allow, and its work is only
+		 * ever ordered before native's later submissions.
 		 */
 		class D3D12Backend final : public Backend
 		{
@@ -97,9 +93,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 			}
 
 			/**
-			 * A mirror is native's, with the engine texture's own description, so the copy is between like resources. It rests in the
-			 * copy destination state: native copies into it as it is, and D3D11On12 takes it from there and gives it back there.
-			 * Depth cannot have simultaneous access, so it is acquired around the side device's use.
+			 * A mirror has the engine texture's own description, so the copy is between like resources. It rests in the copy destination state,
+			 * which native copies into. Depth cannot have simultaneous access, so it is acquired around the side device's use.
 			 */
 			std::shared_ptr<RingTexture> MakeMirror(const char* a_name, const D3D11_TEXTURE2D_DESC& a_desc, rhi::Resource a_source, bool a_sizeOfDesc) override
 			{
