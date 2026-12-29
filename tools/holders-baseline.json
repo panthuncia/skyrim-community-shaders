@@ -3,7 +3,7 @@
   "src/CSEditor/Weather/PrecipitationWidget.h": 1,
   "src/EngineFixes/BipedRootLifetimeFix.cpp": 2,
   "src/Features/CameraLatencyFix/LateLook.cpp": 1,
-  "src/Features/DrawcallLimitFix/Diagnostics/Scene/SceneState.h": 1,
+  "src/Features/DrawcallLimitFix/Diagnostics/Scene/SceneMirrorParity.cpp": 1,
   "src/Features/DrawcallLimitFix/Features/Faces/FaceSnapshots.cpp": 3,
   "src/Features/DrawcallLimitFix/Features/Fades/FadeRoots.cpp": 1,
   "src/Features/DrawcallLimitFix/Features/Grass/GrassMirror.h": 1,

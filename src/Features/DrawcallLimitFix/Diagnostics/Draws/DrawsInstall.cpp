@@ -1,7 +1,5 @@
 // The draws area's observers.
 
-#include "Features/DrawcallLimitFix/Diagnostics/Install.h"
-
 #include "CullCounters.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Observers.h"

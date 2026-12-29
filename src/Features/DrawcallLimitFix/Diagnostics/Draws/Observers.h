@@ -27,6 +27,8 @@ namespace DCLF::Diagnostics
 	struct MainGraphPasses;
 	struct MainVersionsSealed;
 
+	void InstallDraws();
+
 	// Culling counters, every run.
 	void NoteCullLatch(const CullLatchWritten& a_written);
 	void ReadCullCounters(const MainEpochDone& a_epoch);
