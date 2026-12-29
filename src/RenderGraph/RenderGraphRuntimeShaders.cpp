@@ -99,9 +99,7 @@ void RenderGraphRuntime::RequestDefinesReload(std::uint64_t a_from, std::uint64_
 				}
 			}
 		}
-		std::string names;
-		for (const auto& name : changed)
-			names += (names.empty() ? "" : ", ") + name;
+		const auto names = fmt::format("{}", fmt::join(changed, ", "));
 		if (reload.empty()) {
 			logger::info("[ORG] Shader Defines changed (revision {} to {}: {}): no shader reads them, so no pipeline is rebuilt", a_from, a_to, names);
 			return;
@@ -145,9 +143,7 @@ void RenderGraphRuntime::ServicePipelineReload()
 	}
 	if (const auto running = registry.Running(); running && running->seconds >= reloadProgressLoggedAt + 10.0) {
 		reloadProgressLoggedAt = running->seconds;
-		std::string waiting;
-		for (const auto& id : running->waiting)
-			waiting += (waiting.empty() ? "" : "; ") + id;
+		const auto waiting = fmt::format("{}", fmt::join(running->waiting, "; "));
 		logger::info("[ORG] shader reload running {:.0f} s: {} of {} rebuilds in; waiting on {}", running->seconds, running->entries - running->remaining, running->entries,
 			waiting.substr(0, 1500));
 	} else if (!running) {
