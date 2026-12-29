@@ -917,8 +917,7 @@ void ColorGrading::DrawSettings()
 
 			// Tonemapping curve visualization (GPU-evaluated, RGB overlay)
 			if (ImGui::TreeNode(T(TKEY("curve_preview"), "Curve Preview"))) {
-				curveReadbackRequested = true;
-				curveReadbackRequestFrame = static_cast<int64_t>(globals::state->frameCount);
+				curvePreviewFrame = static_cast<int64_t>(globals::state->frameCount);
 
 				if (settings.skipLUT) {
 					ImGui::TextDisabled(T(TKEY("curve_preview_requires_lut"), "Enable LUT generation to see curve preview (uncheck 'Skip LUT')"));
@@ -1006,8 +1005,6 @@ void ColorGrading::DrawSettings()
 					ImGui::TextDisabled(T(TKEY("curve_preview_axis"), "Pre: 0 - %.1f (HDR linear)  |  Post: 0 - %.1f%s"), CurveMaxInput, yMax, hdrActive ? T(TKEY("curve_preview_hdr_suffix"), " (HDR)") : "");
 				}
 				ImGui::TreePop();
-			} else {
-				curveReadbackRequested = false;
 			}
 		}
 	}
