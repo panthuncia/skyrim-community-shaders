@@ -227,10 +227,7 @@ namespace
 	void ApplyThreading(Boot& a_boot, const Saved& a_saved)
 	{
 		a_boot.threadingSwitched = Switches::IsSet("CS_ORG_NATIVE_LOCKSTEP");
-		if (a_boot.threadingSwitched)
-			a_boot.multithreaded = !Switches::On("CS_ORG_NATIVE_LOCKSTEP");
-		else
-			a_boot.multithreaded = a_saved.multithreaded;
+		a_boot.multithreaded = a_boot.threadingSwitched ? !Switches::On("CS_ORG_NATIVE_LOCKSTEP") : a_saved.multithreaded;
 		if (a_boot.multithreaded)
 			return;
 		Switches::Set("CS_ORG_NATIVE_LOCKSTEP", "1");
@@ -241,10 +238,7 @@ namespace
 			logger::info("[Graphics API] lockstep with CS_SIM_LANE={} as set", Switches::Value("CS_SIM_LANE"));
 		logger::info("[Graphics API] multithreaded engine off: input, update and render in order on the main thread");
 	}
-}
 
-namespace
-{
 	/**
 	 * @brief Runs a DirectX 12 choice on Vulkan, which draws the same frames, on Linux and where no D3D12 runtime can make the device.
 	 * With CS_ORG_D3D12_SDK set, a test's, the device creation reports the failure instead. True when the mode changed.
@@ -369,20 +363,19 @@ void GraphicsAPI::DrawSettings()
 	else
 		ImGui::Text("%s %s", T(TKEY("running_on"), "Running on:"), ModeLabel(boot));
 
+	const auto warn = [&](const char* a_text) {
+		ImGui::PushTextWrapPos(0.0f);
+		ImGui::TextColored(theme.StatusPalette.Warning, "%s", a_text);
+		ImGui::PopTextWrapPos();
+	};
 	const bool overridden = source == Source::Environment || source == Source::Ini || source == Source::TestRun;
 	if (g_d3d12OnLinux) {
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(theme.StatusPalette.Warning, "%s",
-			T(TKEY("d3d12_linux_fallback"), "DirectX 12 was chosen, but it is not available on Linux, so the game runs on Vulkan."));
-		ImGui::PopTextWrapPos();
+		warn(T(TKEY("d3d12_linux_fallback"), "DirectX 12 was chosen, but it is not available on Linux, so the game runs on Vulkan."));
 	} else if (!g_d3d12Fallback.empty()) {
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(theme.StatusPalette.Warning, "%s",
-			I18n::GetSingleton()->Format(TKEY("d3d12_fallback"), { { "reason", g_d3d12Fallback } },
-									"DirectX 12 was chosen, but it cannot run on this system ({reason}), so the game runs on Vulkan. DirectX 12 needs Windows 11, "
-									"or Windows 10 22H2 with its updates from September 2023 or later.")
+		warn(I18n::GetSingleton()->Format(TKEY("d3d12_fallback"), { { "reason", g_d3d12Fallback } },
+									 "DirectX 12 was chosen, but it cannot run on this system ({reason}), so the game runs on Vulkan. DirectX 12 needs Windows 11, "
+									 "or Windows 10 22H2 with its updates from September 2023 or later.")
 				.c_str());
-		ImGui::PopTextWrapPos();
 	} else if (g_d3d12Agility && boot == Mode::NativeD3D12) {
 		ImGui::PushTextWrapPos(0.0f);
 		ImGui::TextUnformatted(T(TKEY("d3d12_agility"),
@@ -422,18 +415,13 @@ void GraphicsAPI::DrawSettings()
 		                  source == Source::TestRun ?
 		                      T(TKEY("override_test"), "This is a test run: its configuration sets the mode, and this choice applies to normal starts.") :
 		                      T(TKEY("override_env"), "The switch CS_ORG_NATIVE_BACKEND sets the mode, so this choice applies only once that switch is unset.");
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(theme.StatusPalette.Warning, "%s", why);
-		ImGui::PopTextWrapPos();
+		warn(why);
 	} else if (selected != boot && selected != g_boot.asked) {
 		// A choice that could not run at this start will not at the next.
 		ImGui::TextColored(theme.StatusPalette.RestartNeeded, "%s", T(TKEY("restart"), "Restart the game to switch the graphics API."));
 	}
 	if (g_boot.threadingSwitched) {
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(theme.StatusPalette.Warning, "%s",
-			T(TKEY("threading_override_env"), "The switch CS_ORG_NATIVE_LOCKSTEP sets the threading, so \"Multithreaded engine\" applies only once that switch is unset."));
-		ImGui::PopTextWrapPos();
+		warn(T(TKEY("threading_override_env"), "The switch CS_ORG_NATIVE_LOCKSTEP sets the threading, so \"Multithreaded engine\" applies only once that switch is unset."));
 	} else if (multithreaded != g_boot.multithreaded && source != Source::TestRun) {
 		ImGui::TextColored(theme.StatusPalette.RestartNeeded, "%s", T(TKEY("threading_restart"), "Restart the game to switch the multithreaded engine."));
 	}
