@@ -30,6 +30,10 @@ namespace DCLF
 	public:
 		struct Chunk;
 
+		class Pyramid;
+		/** @brief Pyramids that were built, or whose texture went before that. An identity: the asker knows whether it still holds it. */
+		using Replies = RenderGraph::Frame::EventQueue<const Pyramid*, 1024>;
+
 		/** @brief Its place in the storage is free again when the last holder goes, so whoever hands out its ref holds it. */
 		class Pyramid
 		{
@@ -56,11 +60,9 @@ namespace DCLF
 			std::weak_ptr<const void> source;  // the import
 			std::uint32_t sourceIndex = 0;     // its heap slot
 			std::uint64_t texels = 0;          // of its finest loaded mip, for the frame's budget
-			RenderGraph::Frame::EventQueue<const Pyramid*, 1024>* replies = nullptr;
+			Replies* replies = nullptr;
 			std::atomic<bool> built{ false };
 		};
-		/** @brief Pyramids that were built, or whose texture went before that. An identity: the asker knows whether it still holds it. */
-		using Replies = RenderGraph::Frame::EventQueue<const Pyramid*, 1024>;
 
 		static HeightBounds& Get();
 
