@@ -1,5 +1,4 @@
-// The simulation lane's hooks in Main::Update and the frame jobs, the frame-job wait's sync point callback, the shader timers'
-// callback, and the install: the call sites by runtime, their checks and the order they go in.
+// The simulation lane's hooks in Main::Update and the frame jobs, and their install.
 
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Lane/LaneInternal.h"
@@ -27,7 +26,7 @@ namespace Simulation::Lane
 	{
 		namespace Trace = Scheduling::EngineTrace;
 
-		/** @brief Main::Update's calls that run on lane passes only (LaneCall). The last five exist on AE only. */
+		/** @brief Main::Update's calls that only lane passes make. The last five exist on AE only. */
 		enum class Call
 		{
 			StartFrameJobs,
@@ -36,7 +35,7 @@ namespace Simulation::Lane
 			Projectiles,
 			Hazards,
 			MagicCasters,
-			ImageSpace,  // SE only: AE's block has ImageSpaceGate
+			ImageSpace,  // SE only. AE's block has ImageSpaceGate
 			ScreenSplatter,
 			Grid,
 			PendingProjectiles,
@@ -49,14 +48,14 @@ namespace Simulation::Lane
 			SyncPositions,
 			Count
 		};
-		/** @brief The same for the calls that take the delta (LaneCallDelta). */
+		/** @brief The ones that take the delta. */
 		enum class DeltaCall
 		{
 			InterfaceEffects,
 			TempEffects,
 			Count
 		};
-		/** @brief The player's parts in the frame jobs (PlayerInChain). */
+		/** @brief The player's parts in the frame jobs. */
 		enum class PlayerPart
 		{
 			Animation,
@@ -65,19 +64,19 @@ namespace Simulation::Lane
 			Equips
 		};
 
-		/** @brief The calls' names in the capture's timeline, in the enums' order. */
+		/** @brief For the capture's timeline, in the enums' order. */
 		constexpr std::array kCallNames{ "start the frame jobs", "tree manager", "wait for list 1 (job event 0x18)", "projectiles", "hazards", "magic casters", "ImageSpace block",
 			"screen splatter", "grid update", "pending projectiles", "temp node roots", "process lists", "AE queue 1", "AE queue 2", "AE queue 3", "AE queue 4", "AE queue 5" };
 		constexpr std::array kDeltaCallNames{ "interface effects", "temp effects" };
 		static_assert(kCallNames.size() == static_cast<std::size_t>(Call::Count) && kDeltaCallNames.size() == static_cast<std::size_t>(DeltaCall::Count));
 
-		/** @brief A call or jump site: SE function id and offset, AE function id and offset (the same on AE 1.6.1170 and 1.7.104). */
+		/** @brief A call or jump site by its function's id and offset, for sites whose AE offset is the same on 1.6.1170 and 1.7.104. */
 		std::uintptr_t At(int a_seFn, std::ptrdiff_t a_seOff, int a_aeFn, std::ptrdiff_t a_aeOff)
 		{
 			return REL::Module::IsAE() ? REL::ID(a_aeFn).address() + a_aeOff : REL::ID(a_seFn).address() + a_seOff;
 		}
 
-		/** @brief A site in Main::Update (SE 35565, AE 36564) by its SE, AE 1.6.1170 and AE 1.7.104 offsets. */
+		/** @brief A site in Main::Update. a_ae17 is AE 1.7.104's offset. */
 		std::uintptr_t InMainUpdate(std::ptrdiff_t a_se, std::ptrdiff_t a_ae, std::ptrdiff_t a_ae17)
 		{
 			return REL::RelocationID(35565, 36564).address() + Util::VersionedRelocation::Select(a_se, a_ae, a_ae17);
@@ -86,10 +85,7 @@ namespace Simulation::Lane
 
 	namespace
 	{
-		/**
-		* @brief A lane site's check before its thunk goes in. A call may go to the engine or to another plugin's hook, which the thunk
-		* calls through (CodeCheck::RequireChainedCall). A jump's thunk takes whatever target it holds.
-		*/
+		/** @brief A call may go to another plugin's hook, which the thunk calls through. A jump's thunk takes whatever target it holds. */
 		void Opcode(std::uintptr_t a_site, std::uint8_t a_op, const char* a_name)
 		{
 			if (a_op == 0xE8)
@@ -98,7 +94,7 @@ namespace Simulation::Lane
 				RenderGraph::Engine::CodeCheck::RequireOpcode("simulation lane", a_name, a_site, a_op);
 		}
 
-		/** @brief Polls the input, for a pass that runs no Poll controls job. Camera Latency Fix's early poll does it instead when it is on. Main thread. */
+		/** @brief For a pass that runs no Poll controls job. Camera Latency Fix's early poll replaces it. Main thread. */
 		void PollInput()
 		{
 			if (CameraLatency::UpdateChain::Installed())
@@ -109,9 +105,7 @@ namespace Simulation::Lane
 				poll(manager, *g_realDelta);
 		}
 
-		// ---- Main::Update's call sites ----
-
-		/** @brief SE 35565 +0x281 / AE 36564 +0x29A: the dynamic lists' clear, the first call of an unpaused pass. */
+		/** @brief The dynamic lists' clear, the first call of an unpaused pass. */
 		struct ClearLists
 		{
 			static void thunk()
@@ -119,14 +113,12 @@ namespace Simulation::Lane
 				BeginPass();
 				if (g_mainOnly)
 					return;
-				// A lane pass: the last step's tail joined, and the stage events reset if this pass's start kept them for it.
 				Tail::JoinAndReset(Tail::JoinReason::LanePass);
-				// Nothing runs beside the main thread until the frame jobs start: the idle callbacks run here, so the tick does
-				// not wait for this pass's fresh tail to run them.
+				// Nothing runs beside the main thread until the frame jobs start. Running the idle callbacks here saves the tick a wait for this pass's tail.
 				RenderGraph::Engine::MainTick::RunIdle();
 				if (g_overlapPass)
 					PollInput();
-				// The player's main iteration first, with the main iteration's delta, before any frame job reads it.
+				// With the main pass's delta, before any frame job reads it.
 				Physics::FrontBegin();
 				{
 					const Trace::Scope traced(Trace::Part::Player, "Main::UpdatePlayer");
@@ -145,10 +137,7 @@ namespace Simulation::Lane
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/**
-		* @brief SE 35565 +0x28E / AE 36564 +0x2A7: Main::UpdatePlayer (SE 35578 / AE 36581), the first call of both a running and a paused
-		* pass after the engine chose between them.
-		*/
+		/** @brief Main::UpdatePlayer, the first call of both a running and a paused pass after the engine chose between them. */
 		struct UpdatePlayer
 		{
 			static void thunk(RE::Main* a_main)
@@ -161,7 +150,7 @@ namespace Simulation::Lane
 					return;
 				}
 				if (g_pass.lane)
-					return;  // it ran before the frame jobs
+					return;  // ClearLists ran it before the frame jobs
 				PollInput();
 				// The player phase does not run beside the tail's Havok step, and the step waits for it.
 				Physics::FrontBegin();
@@ -184,12 +173,12 @@ namespace Simulation::Lane
 			UpdatePlayer::func(a_main);
 		}
 
-		/** @brief SE 35565 +0x5E3 / AE 36564 +0xAA8: UpdateTimeManager. In an unpaused pass it runs after the frame-job wait (the lane's jobs read the delta). */
+		/** @brief UpdateTimeManager. An unpaused pass runs it after the frame-job wait, since the lane's jobs read the delta. */
 		struct TimeManager
 		{
 			static void thunk(RE::Main* a_main)
 			{
-				// The watch: the frame-job wait follows at once. Only a lane pass's wait has the lane's jobs beside it.
+				// The frame-job wait follows at once. Only a lane pass's has the lane's jobs beside it.
 				if (g_watch.armed && g_pass.active && g_pass.lane && !g_overlapPass) {
 					g_watch.windows.fetch_add(1, std::memory_order_relaxed);
 					g_watch.window.store(true, std::memory_order_release);
@@ -201,7 +190,7 @@ namespace Simulation::Lane
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief A lane call site with integer arguments: skipped on a main-only pass. Main thread. */
+		/** @brief A call with integer arguments. */
 		template <Call C>
 		struct LaneCall
 		{
@@ -217,13 +206,13 @@ namespace Simulation::Lane
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief A lane call site whose second argument is the delta in XMM1. */
+		/** @brief A call whose second argument is the delta, in XMM1. */
 		template <DeltaCall C>
 		struct LaneCallDelta
 		{
 			static void thunk(void* a_this, float a_delta)
 			{
-				// The temp effects' call (SE +0x53C / AE +0x8E6): HDT-SMP's read window opens here, for its bone writes at +0x9DC, until the capture.
+				// Until the capture, for HDT-SMP's bone writes.
 				if constexpr (C == DeltaCall::TempEffects)
 					Tail::OpenWindow(Tail::WindowSite::TempEffects);
 				if (g_mainOnly) {
@@ -236,7 +225,7 @@ namespace Simulation::Lane
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief AE 36564 +0x325: the menu test that gates the ImageSpace block; "open" on a main-only pass skips the block. */
+		/** @brief The menu test that gates AE's ImageSpace block. "Open" skips the block. */
 		struct ImageSpaceGate
 		{
 			static bool thunk(void* a_ui, void* a_name)
@@ -248,7 +237,7 @@ namespace Simulation::Lane
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief A player part inside the frame jobs: skipped while the main thread runs it. Job threads. */
+		/** @brief Skipped while the main thread runs the part. Job threads. */
 		template <PlayerPart P>
 		struct PlayerInChain
 		{
@@ -263,7 +252,7 @@ namespace Simulation::Lane
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief SE 39446 / AE 40522 +0xA1: the player 3D update's wait for stage 7, which the inline call must not wait for. */
+		/** @brief The player 3D update's wait for stage 7, which the inline call must not wait for. */
 		struct Player3DWait
 		{
 			static void thunk(std::uint32_t a_set, std::uint32_t a_event)
@@ -275,10 +264,8 @@ namespace Simulation::Lane
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		// The shader timers' callback (SE 527658 / AE 414570): Main::GetShaderTimerValue. Its deltas (timers 1 and 3) are the main
-		// iteration's on a lane pass, so the wind timer and the shaders step once per pass by the pass's time.
-		// The callback returns one of the two globals unchanged, so the comparison is exact. While both are equal the game runs at normal
-		// speed, and the pass's two times are equal too.
+		// Main::GetShaderTimerValue, the shader timers' callback. On a lane pass its deltas (timers 1 and 3) must be the main pass's, so the wind and
+		// the shaders move by the pass's time. It returns one of the two globals unchanged, so the comparison is exact.
 		using ShaderTimerFn = float (*)(std::int32_t, bool);
 		ShaderTimerFn g_shaderTimer = nullptr;
 		float ShaderTimer(std::int32_t a_index, bool a_menu)
@@ -293,19 +280,19 @@ namespace Simulation::Lane
 			return value;
 		}
 
-		/** @brief After the frame-job wait, first: the player's 3D, the time manager, and the sync point. Main thread. */
+		/** @brief The first callback after the frame-job wait. Main thread. */
 		void AtFrameJobsJoined()
 		{
 			if (!Tail::g_outstanding.load(std::memory_order_acquire))
 				g_watch.window.store(false, std::memory_order_release);
 			if (!g_pass.active)
 				return;
-			// The watch arms once the game has run a while: every engine and host thread exists by then.
+			// Every engine and host thread exists by then.
 			if (g_watch.on && !g_watch.armed && g_totalPasses.load(std::memory_order_relaxed) >= 2000)
 				ArmDeltaWatch();
 			if (g_pass.lane)
 				LeaveLaneTime();
-			// A rider's 3D follows its mount's, which the tail's world pass updates: join first.
+			// A rider's 3D follows its mount's, which the tail's world pass updates.
 			if (Tail::g_outstanding.load(std::memory_order_acquire)) {
 				if (auto* player = RE::PlayerCharacter::GetSingleton(); player && player->IsOnMount()) {
 					Tail::g_stats.mountedJoins.fetch_add(1, std::memory_order_relaxed);
@@ -316,8 +303,8 @@ namespace Simulation::Lane
 				const Trace::Scope traced(Trace::Part::Player, "player 3D");
 				Player3D();
 			}
-			// Without the engine's frame-time smoothing: it drops the longest of the last samples, and the passes alternate
-			// short main-only passes with longer lane passes, so the smoothed deltas would sum to less than the wall clock.
+			// Without the engine's frame-time smoothing. It drops the longest of the last samples, and short main-only passes alternate with longer lane
+			// passes, so the smoothed deltas would sum to less than the wall clock.
 			auto* smoothing = reinterpret_cast<std::uint8_t*>(REL::RelocationID(508788, 380751).address());
 			const auto userSmoothing = *smoothing;
 			*smoothing = 0;
@@ -327,7 +314,7 @@ namespace Simulation::Lane
 			g_totalPasses.fetch_add(1, std::memory_order_relaxed);
 			FrameTiming::OnMainPass(g_pass.lane);
 			if (g_pass.lane) {
-				// The step ends here. An overlapped one ends at its join, which a rider's pass has had above already.
+				// An overlapped step ends at its join.
 				if (!g_overlapPass)
 					TexturesWritten();
 				g_totalLane.fetch_add(1, std::memory_order_relaxed);
@@ -340,7 +327,6 @@ namespace Simulation::Lane
 			}
 			g_pass.active = false;
 			g_mainOnly = false;
-			// The tail's jobs skip the player's parts until the join.
 			if (!Tail::g_outstanding.load(std::memory_order_acquire))
 				g_chainDecoupled.store(false, std::memory_order_release);
 		}
@@ -350,7 +336,7 @@ namespace Simulation::Lane
 	{
 		namespace
 		{
-			/** @brief The Player animation job's clear (SE 38099 / AE 39055 +0xB). The player's flag is kept: its animation ran on the main thread. Job thread. */
+			/** @brief The Player animation job's clear. It keeps the player's flag, whose animation ran on the main thread. Job thread. */
 			struct Clear
 			{
 				static void thunk(void* a_db)
@@ -383,7 +369,6 @@ namespace Simulation::Lane
 			const char* name;
 		};
 		const bool ae = REL::Module::IsAE();
-		// Main::Update: SE 35565, AE 36564.
 		const auto mu = [](std::ptrdiff_t a_se, std::ptrdiff_t a_ae, std::ptrdiff_t a_ae17) { return InMainUpdate(a_se, a_ae, a_ae17); };
 		const Site clear{ mu(0x281, 0x29A, 0x29A), 0xE8, "the dynamic lists' clear" };
 		const Site start{ mu(0x286, 0x29F, 0x29F), 0xE8, "StartFrameJobs" };
@@ -401,7 +386,7 @@ namespace Simulation::Lane
 		const Site finishProjectiles{ mu(0x548, 0x8F2, 0x904), 0xE8, "the pending projectiles" };
 		const Site tempNodes{ mu(0x554, 0x8FE, 0x910), 0xE8, "the temp-node root update" };
 		const Site timeManager{ mu(0x5E3, 0xAA8, 0xABA), 0xE8, "UpdateTimeManager" };
-		// The process-list group: one call on SE (35569), six on AE.
+		// One call on SE (35569), six on AE.
 		const std::array<Site, 6> lists{ {
 			{ ae ? mu(0, 0x7B2, 0x7C4) : mu(0x446, 0, 0), 0xE8, "the process-list group" },
 			{ ae ? mu(0, 0x7BE, 0x7D0) : 0, 0xE8, "ProcessQueuedLevelChecks" },
@@ -410,7 +395,6 @@ namespace Simulation::Lane
 			{ ae ? mu(0, 0x7E2, 0x7F4) : 0, 0xE8, "the anim position queue" },
 			{ ae ? mu(0, 0x7EE, 0x800) : 0, 0xE8, "the sync position queue" },
 		} };
-		// The player's parts in the frame jobs.
 		const Site playerAnim{ At(38099, 0x1B, 39055, 0x1B), 0xE9, "the Player animation job's tail call" };
 		const Site footIkClear{ At(38099, 0xB, 39055, 0xB), 0xE8, "the Player animation job's foot IK clear" };
 		const Site playerMove{ At(40296, 0x185, 41306, 0x189), 0xE8, "the player's movement job queue" };
@@ -424,14 +408,13 @@ namespace Simulation::Lane
 		for (const auto& site : lists)
 			if (site.at)
 				Opcode(site.at, site.op, site.name);
-		// A plugin that loaded before CS and hooked a site CS skips sits inside the thunk's call, so it is skipped too.
+		// A plugin that loaded before CS and hooked a site CS skips is inside the thunk's call, so it is skipped too.
 		namespace Check = RenderGraph::Engine::CodeCheck;
 		for (const auto& site : { clear, start, trees, w1, projectiles, hazards, casters, imageSpace, splatter, interfaceEffects, grid, tempEffects, finishProjectiles, tempNodes })
 			Check::NoteSkippedHook("simulation lane", site.name, site.at, "on main-only passes", "runs at the simulation rate rather than every pass");
 		for (const auto& site : lists)
 			if (site.at)
 				Check::NoteSkippedHook("simulation lane", site.name, site.at, "on main-only passes", "runs at the simulation rate rather than every pass");
-		// The main thread runs the player's parts by calling the engine's functions directly.
 		for (const auto& site : { playerAnim, playerMove, player3D, playerEquips })
 			Check::NoteSkippedHook("simulation lane", site.name, site.at, "in the frame jobs, where the main thread calls the engine's function instead",
 				"does not run");
@@ -469,7 +452,7 @@ namespace Simulation::Lane
 		stl::write_thunk_call<PlayerInChain<PlayerPart::Update3D>>(player3D.at);
 		stl::write_thunk_call<PlayerInChain<PlayerPart::Equips>>(playerEquips.at);
 		stl::write_thunk_call<Player3DWait>(player3DWait.at);
-		// First at the frame-job wait: the deferred time manager must run before the per-iteration sky and grass jobs read the delta.
+		// First, since the time manager must run before the per-pass sky and grass jobs read the delta.
 		if (!RenderGraph::Engine::MainTick::AddFirst("the simulation lane's sync point", AtFrameJobsJoined))
 			RenderGraph::Fatal("simulation lane", "the frame-job wait could not be hooked");
 		g_installed = true;
