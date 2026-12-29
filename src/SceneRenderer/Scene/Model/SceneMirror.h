@@ -22,7 +22,7 @@ namespace DCLF
 
 namespace SceneRenderer
 {
-	/** @brief A record's kind. Its value is the low bits of SceneMirror::Key, and the row of the counters by kind. */
+	/** @brief The low bits of SceneMirror::Key, and the row of the counters by kind. */
 	enum class RecordType : std::uint8_t
 	{
 		Node,
@@ -32,7 +32,6 @@ namespace SceneRenderer
 		Count
 	};
 
-	/** @brief A record's kind and the object it describes. */
 	struct RecordKey
 	{
 		RecordType type;
@@ -40,8 +39,8 @@ namespace SceneRenderer
 	};
 
 	/**
-	 * @brief The coordinator's copy of the engine's scene, built from the records the hooks captured and applied in event order.
-	 * Only ApplyEvents writes it. Pool evaluations read it while it is unchanged. CS_DCLF_PARITY checks it against live captures.
+	 * @brief The coordinator's copy of the engine's scene, built from the hooks' records in event order. Only ApplyEvents writes it, and pool
+	 * evaluations read it between writes. CS_DCLF_PARITY checks it against live captures.
 	 */
 	class SceneMirror
 	{
@@ -52,10 +51,10 @@ namespace SceneRenderer
 		using FieldMap = ankerl::unordered_dense::map<std::uintptr_t, std::uint32_t>;
 		static std::uintptr_t Key(const void* a_object, RecordType a_type) { return reinterpret_cast<std::uintptr_t>(a_object) | std::to_underlying(a_type); }
 		static RecordKey TypeOfKey(std::uintptr_t a_key) { return { static_cast<RecordType>(a_key & 3u), reinterpret_cast<const void*>(a_key & ~std::uintptr_t{ 3 }) }; }
-		/** @brief The kind and key of the record an update writes. The key is null when the update names a skin alone. */
+		/** @brief The key is null when the update names a skin alone. */
 		static RecordKey TypeOf(const SceneCapture::Update& a_update);
 
-		/** @brief A capture's records copied off the lane, so Apply can move them in instead of copying. */
+		/** @brief Records copied off the lane, for Apply to move in. */
 		struct Prepared
 		{
 			std::vector<SceneCapture::NodeRecord> nodes;
@@ -63,56 +62,53 @@ namespace SceneRenderer
 			std::vector<SceneCapture::PropertyRecord> properties;
 			std::vector<SceneCapture::AlphaRecord> alphas;
 		};
-		/** @brief Pure. Reads the capture alone, so it runs on any thread in any order. Copies the records of one kind. */
+		/** @brief Pure. Any thread, in any order. */
 		static void Prepare(const SceneCapture::Records& a_records, RecordType a_type, std::uint32_t a_frame, Prepared& a_out);
-		/** @brief Newest wins. With a_prepared the records are moved in. */
+		/** @brief Newest wins. */
 		void Apply(const SceneCapture::Records& a_records, Prepared* a_prepared = nullptr);
-		/** @brief Parity only. None should be kept. */
+		/** @brief Parity only. Must be 0. */
 		std::size_t UnusedRecords() const;
-		/** @brief The node and geometry records it holds: the objects it mirrors. */
+		/** @brief The nodes and geometries. */
 		std::size_t RecordCount() const { return nodes.size() + geometries.size(); }
 		struct Subtree
 		{
-			std::vector<RE::BSGeometry*> geometries;  // identity only, never dereferenced
-			std::vector<const void*> nodes;           // every other object: nodes, lights, cameras
-			std::size_t keptNewer = 0;                // objects a newer capture took, which no entry names
+			std::vector<RE::BSGeometry*> geometries;  // never dereferenced
+			std::vector<const void*> nodes;
+			std::size_t keptNewer = 0;  // objects a newer capture took
 		};
 		/**
-		 * @brief What a detach of a_root takes: the records at and under it. a_sequence is the detach's number (NextSequence at its hook), or
-		 * 0 for all of them. A record a capture took after the hook stays, with what is under it: its object came back into the world, and a
-		 * held detach can arrive after that capture. So does one whose record names another parent.
-		 * A child whose own detach is still to come is listed under the root. Its detach then finds no record.
+		 * @brief The records at and under a_root that its detach numbered a_sequence takes, or 0 for all. A record captured after the hook stays
+		 * with what is under it, since its object came back before a held detach arrived. So does one that names another parent.
 		 */
 		Subtree Below(const void* a_root, std::uint64_t a_sequence) const;
-		/** @brief Erases a detached subtree's records, as Below listed them. a_sequence is the detach's number, or 0. */
+		/** @brief a_subtree is from Below. */
 		void Detach(const void* a_root, const Subtree& a_subtree, std::uint64_t a_sequence);
-		/** @brief The geometries whose records a detach or an eviction erased since the last call. */
+		/** @brief Erased by a detach or an eviction since the last call. */
 		std::vector<RE::BSGeometry*> TakeDetachedGeometries() { return std::exchange(detachedGeometries, {}); }
 		/**
-		 * @brief The children that no record lists any more, though theirs still names the parent: taken out of a subtree outside the world
-		 * that then came back without them, so no detach of theirs comes. a_round counts the pushes of the held detaches. A child is named
-		 * once every detach older than the capture that dropped it has been applied. Each with that capture's number.
-		 * Also the objects a capture brought back after a newer detach of theirs had been applied, at once and with the detach's number.
+		 * @brief Children that no record lists although theirs still names the parent: taken out of a subtree outside the world, which came back
+		 * without them, so no detach comes. Each has the number of the capture that dropped it, and is named once every older detach has been
+		 * applied. a_round counts the pushes of the held detaches. Also, at once, the objects a capture brought back after a newer detach of
+		 * theirs, with the detach's number.
 		 */
 		std::vector<std::pair<const void*, std::uint64_t>> TakeOrphans(std::uint64_t a_round);
-		/** @brief Whether a capture numbered after a_sequence took a_key's record. False for a_sequence 0. */
+		/** @brief False for a_sequence 0. */
 		bool CapturedAfter(const void* a_key, std::uint64_t a_sequence) const;
 		/**
-		 * @brief Drops a record whose object an event names attached out of the world. It left by no detach a hook saw, or its memory now
-		 * holds another object, so it and every record under it go.
+		 * @brief For an object an event names attached out of the world: it left by no detach a hook saw, or its memory holds another object.
+		 * Its record and every one under it go.
 		 */
 		void Evict(const void* a_key, std::string_view a_what);
 		/**
-		 * @brief Returns the record's kind and key, with a null key when the mirror holds no record. An object out of the world has none.
-		 * An update that names a skin alone goes to every geometry on it, and returns a null key. Updates apply in the order of their
-		 * numbers however they are pushed: the later ones of its record go on again.
+		 * @brief Returns a null key when the mirror holds no record, and for an update that names a skin alone, which goes to every geometry on
+		 * it. Updates apply in the order of their numbers however they are pushed.
 		 */
 		RecordKey Update(const SceneCapture::Update& a_update);
-		/** @brief Update that moves a_update's record into the replay log. Its fields, leaf, sequence and hidden site stay for other readers. */
+		/** @brief Moves a_update's record into the replay log. The rest of it stays for other readers. */
 		RecordKey UpdateTaking(SceneCapture::Update& a_update);
-		/** @brief Returns a copy, since an update may change the set. */
+		/** @brief A copy, since an update may change the set. */
 		std::vector<const void*> PropertiesOfMaterial(const void* a_material) const;
-		/** @brief What the property records cache of a material. Each part has the number of its read, or 0 when it is not given. */
+		/** @brief Each part has the number of its read, or 0 when it is not given. */
 		struct MaterialValues
 		{
 			struct Surface
@@ -128,55 +124,47 @@ namespace SceneRenderer
 			} diffuse;
 		};
 		/**
-		 * @brief A material written in place. Its properties cache the values and have no event of their own, so their records take them
-		 * here, each in the order of the numbers. Kept for the records and updates numbered before them that are still to come: an
-		 * attach's capture can be applied after the material's.
+		 * @brief A material written in place. Its properties cache the values without an event of their own, so their records take them here.
+		 * Kept for older records still to come, since an attach's capture can be applied after the material's.
 		 */
 		void WriteMaterial(const void* a_material, const MaterialValues& a_values);
-		/** @brief Whether a mirror property names a_material. */
 		bool MaterialInUse(const void* a_material) const { return propertiesByMaterial.contains(a_material); }
-		/** @brief The materials whose last naming property went since the last call (detach, swap, eviction or Clear). */
+		/** @brief The materials whose last naming property went since the last call. */
 		std::vector<const void*> TakeMaterialsLetGo() { return std::exchange(materialsLetGo, {}); }
-		/** @brief The keys whose node, geometry, property or alpha record went since the last call. */
+		/** @brief The keys whose record went since the last call. */
 		std::vector<const void*> TakeRecordsLetGo() { return std::exchange(recordsLetGo, {}); }
 		/**
-		 * @brief The fields whose value changed since the last call in a geometry, property or alpha record the mirror already held, by
-		 * Key(object, type). A capture and an update count alike, and one that wrote the value the record had does not.
-		 * Not the nodes': each of their changes has an event of its own.
+		 * @brief The fields that changed value since the last call in geometry, property and alpha records the mirror already held, by
+		 * Key(object, type). Node changes have events of their own.
 		 */
 		FieldMap TakeChanges() { return std::exchange(changes, {}); }
-		/** @brief The recorded switches that selected another child since the last call, or whose selected child became or ceased to be current. */
+		/** @brief Switches that selected another child since the last call, or whose selected child became or ceased to be current. */
 		std::vector<const void*> TakeSwitchesSelected() { return std::exchange(switchesSelected, {}); }
-		/** @brief Whether any record has a_key. */
 		bool Recorded(const void* a_key) const { return nodes.contains(a_key) || properties.contains(a_key) || alphas.contains(a_key); }
-		/** @brief Calls a_visit with every geometry record's key. */
 		template <class F>
 		void ForEachGeometryKey(F&& a_visit) const
 		{
 			for (const auto& [key, record] : geometries)
 				a_visit(key);
 		}
-		/** @brief Returns a copy, since an update may change the set. */
+		/** @brief A copy, since an update may change the set. */
 		std::vector<const void*> GeometriesOfSkin(const void* a_skin) const;
 		struct Work
 		{
-			std::uint64_t replaysSkipped = 0;  // captures numbered at or after every kept update: no key looked up
-			std::uint64_t replaysWalked = 0;   // captures whose keys were looked up in the kept updates
-			std::uint64_t remembered = 0;      // updates kept for the replays
-			std::uint64_t forgotten = 0;       // updates let go (BeginBatch)
+			std::uint64_t replaysSkipped = 0;  // captures newer than every kept update
+			std::uint64_t replaysWalked = 0;   // captures whose keys were looked up
+			std::uint64_t remembered = 0;      // kept for the replays
+			std::uint64_t forgotten = 0;       // let go by BeginBatch
 		};
 		Work TakeWork() { return std::exchange(work, {}); }
-		/** @brief The newest detach numbered after a_sequence of any of a_keys, or 0. Only detaches a capture still to come can be older than. */
+		/** @brief The newest detach of any of a_keys numbered after a_sequence, or 0. */
 		std::uint64_t LeftAfter(std::span<const void* const> a_keys, std::uint64_t a_sequence) const;
-		/**
-		 * @brief Forgets the updates older than two batches and the detaches that no capture still to come can be older than. Everything
-		 * numbered below a_floor is in the batch that begins or an earlier one.
-		 */
+		/** @brief Forgets the updates and detaches no capture still to come can need. All numbers below a_floor are in this batch or an earlier one. */
 		void BeginBatch(std::uint64_t a_floor);
 
-		/** @brief A plugin released a_mesh, numbered a_sequence: the geometries whose records name it are listed for TakeMeshHolders. */
+		/** @brief A plugin released a_mesh: the geometries whose records name it go to TakeMeshHolders. */
 		void MeshReleased(const void* a_mesh, std::uint64_t a_sequence);
-		/** @brief The geometries that named a released mesh since the last call. Compare their live mesh with the record's. */
+		/** @brief Since the last call. Compare their live mesh with the record's. */
 		std::vector<const void*> TakeMeshHolders() { return meshHolders.Take(); }
 
 		const SceneCapture::NodeRecord* Node(const void* a_key) const;
@@ -188,14 +176,13 @@ namespace SceneRenderer
 		const SceneCapture::GeometryRecord* Geometry(const void* a_key) const;
 		const SceneCapture::PropertyRecord* Property(const void* a_key) const;
 		const SceneCapture::AlphaRecord* Alpha(const void* a_key) const;
-		/** @brief Null where the mirror holds no record. */
 		SceneCapture::LeafView Leaf(const void* a_key) const;
-		/** @brief Never reset. Pool evaluations assert it unchanged across them. */
+		/** @brief Never reset. Pool evaluations assert that it stands still. */
 		std::uint64_t Writes() const { return writes; }
 
 		/**
-		 * @brief A LOD gate's incoming root keeps its kHidden bit set by the gate until the flip, so the hidden test ignores that bit.
-		 * Kept beside the records, since a capture replaces a record whole and the parity compares records alone.
+		 * @brief A LOD gate keeps its incoming root's kHidden set until the flip, so the hidden test ignores that bit. Not in the record, which
+		 * captures replace whole and the parity compares.
 		 */
 		void SetGated(const void* a_key, bool a_gated)
 		{
@@ -218,7 +205,7 @@ namespace SceneRenderer
 			return text;
 		}
 		static constexpr std::size_t kTypes = std::to_underlying(RecordType::Count);
-		static constexpr std::uint32_t kMaxFields = 32;  // a record's fields at most (their bits)
+		static constexpr std::uint32_t kMaxFields = 32;
 
 	private:
 		template <class T>
@@ -236,56 +223,47 @@ namespace SceneRenderer
 		ankerl::unordered_dense::map<const void*, Counted<SceneCapture::AlphaRecord>> alphas;
 		FieldMap changes;
 		void NoteChange(const void* a_key, RecordType a_type, std::uint32_t a_fields);
-		// RaceMenu's overlays share their base's skin instance, so a skin's update applies to every geometry on it.
+		// RaceMenu's overlays share their base's skin instance, so a skin's update goes to every geometry on it.
 		struct Sharers
 		{
 			std::vector<const void*> geometries;
-			const void* partition = nullptr;  // the newest one a record of theirs took from the skin
+			const void* partition = nullptr;  // the newest one a record took from the skin
 			std::uint64_t sequence = 0;       // and that record's number
 		};
 		ankerl::unordered_dense::map<const void*, Sharers> geometriesBySkin;
-		/**
-		 * @brief A skin has one partition, which RaceMenu replaces with no event for each geometry on it. So the newest one a record took
-		 * goes to the skin's other geometries, or to a_key if another one's is newer.
-		 */
+		/** @brief RaceMenu replaces a skin's partition with no event for each geometry, so the newest one a record took goes to them all. */
 		void ShareSkinPartition(const void* a_key, std::uint64_t a_sequence);
 		void LinkSkin(const void* a_skin, const void* a_key);
 		void UnlinkSkin(const void* a_skin, const void* a_key);
 		MeshHolders meshHolders;
-		// WriteMaterial finds the properties that cache a material's values through this.
 		ankerl::unordered_dense::map<const void*, std::vector<const void*>> propertiesByMaterial;
 		std::vector<const void*> materialsLetGo;
 		std::vector<const void*> recordsLetGo;
 		std::vector<const void*> switchesSelected;
 		std::vector<RE::BSGeometry*> detachedGeometries;
-		// Children a capture's record no longer lists.
 		struct Dropped
 		{
 			const void* child = nullptr;
 			const void* parent = nullptr;
-			std::uint64_t sequence = 0;  // the capture's
-			std::uint64_t round = 0;     // the first TakeOrphans that saw it, 0 before
+			std::uint64_t sequence = 0;
+			std::uint64_t round = 0;  // the first TakeOrphans that saw it, else 0
 		};
 		std::vector<Dropped> dropped;
 		void NoteDropped(const SceneCapture::NodeRecord& a_before, const SceneCapture::NodeRecord& a_after, std::uint64_t a_sequence);
-		/** @brief Puts an update's child into its slot, if the child's own record still names the node. */
+		/** @brief Only if the child's own record still names the node. */
 		void EditChild(SceneCapture::NodeRecord& a_record, const SceneCapture::Update& a_update);
-		/** @brief Takes a child that now has another parent out of a_parent's list. */
 		void Unlist(const void* a_parent, const void* a_child);
-		// Detached roots and the newest detach of each, kept while a capture numbered before it may still arrive.
+		// The newest detach of each detached root, kept while an older capture may still arrive.
 		ankerl::unordered_dense::map<const void*, std::uint64_t> left;
 		std::uint64_t leftNewest = 0;
-		std::vector<std::pair<const void*, std::uint64_t>> returned;  // TakeOrphans: captures applied after a newer detach
-		std::uint64_t floor = 0;                                      // BeginBatch
+		std::vector<std::pair<const void*, std::uint64_t>> returned;  // captured, but applied after a newer detach
+		std::uint64_t floor = 0;
 		void IndexMaterial(const void* a_property, const void* a_before, const void* a_after);
-		ankerl::unordered_dense::map<const void*, MaterialValues> materialValues;  // WriteMaterial
-		/** @brief Gives a property's record the parts of a_values that are newer than it and numbered after a_after. */
+		ankerl::unordered_dense::map<const void*, MaterialValues> materialValues;
+		/** @brief The parts newer than the property's record and numbered after a_after. */
 		void TakeMaterialValues(const void* a_property, const MaterialValues& a_values, std::uint64_t a_after);
-		/** @brief The kept values of the material the record names now. */
 		void TakeKeptMaterialValues(const void* a_property, std::uint64_t a_after);
-		// The last two batches' updates, and older ones a capture still to come may be numbered before. They are replayed onto captures
-		// numbered before them. Each entry links to the previous one of its key.
-		// A capture numbered at or after recentNewest replays nothing.
+		// The updates a capture still to come may be older than, replayed onto it. Each entry links to the previous one of its key.
 		struct Recent
 		{
 			std::uint64_t batch = 0;
@@ -302,26 +280,23 @@ namespace SceneRenderer
 		void Later(std::uintptr_t a_key, std::uint64_t a_after, std::vector<const SceneCapture::Update*>& a_out) const;
 		Work work;
 		std::uint64_t batch = 0;
-		std::uint64_t writes = 0;  // Writes()
-		KeySet gated;              // SetGated
+		std::uint64_t writes = 0;
+		KeySet gated;
 		bool replaying = false;
 		std::uint64_t replayed = 0, stale = 0, superseded = 0;
 		RecordKey UpdateRecord(const SceneCapture::Update& a_update);
-		/** @brief Applies an update that names a skin alone to one geometry, if it still has that skin and draws by it. */
+		/** @brief a_geometry takes a skin's update if it still has that skin and draws by it. */
 		void UpdateSharer(const SceneCapture::Update& a_update, const void* a_geometry);
-		/** @brief Applies the updates of a_key's record numbered after a_after again, and a geometry's skin's, in the order of their numbers. */
+		/** @brief Applies the updates of a_key, and of a geometry's skin, that are numbered after a_after, in order. */
 		void Replay(RecordType a_type, const void* a_key, std::uint64_t a_after);
 		std::uint64_t applied = 0, detached = 0, updates = 0, updatesUnheld = 0;
-		std::uint64_t evictions = 0, evictedRecords = 0, lightEvictions = 0;  // lights: ShadowSceneNode's queued removal, no detach
+		std::uint64_t evictions = 0, evictedRecords = 0, lightEvictions = 0;  // lights: ShadowSceneNode's queued removal, without a detach
 		std::string firstEviction;
-		// The updates applied, by record type and field.
+		// By record type and field.
 		std::array<std::array<std::uint64_t, kMaxFields>, kTypes> updated{};
 	};
 
-	/**
-	 * @brief Visits the mirror's records under a_root depth first, a_root included, as ForEachLive does.
-	 * True when a key on the way had no record. That key is passed over.
-	 */
+	/** @brief Depth first, a_root included, as ForEachLive. True when a key had no record, which is passed over. */
 	template <class State, class Visit>
 	bool ForEachMirror(const SceneMirror& a_mirror, const void* a_root, State a_state, Visit&& a_visit)
 	{

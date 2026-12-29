@@ -1,5 +1,4 @@
-// The coordinator's scene pump. Scene passes run on the scene lane, one at a time, whenever a producer wakes the pump.
-// The frame never kicks or joins them. Also decides whether a pass publishes and when.
+// Scene passes run on the scene lane, one at a time, whenever a producer wakes the pump. The frame never kicks or joins them.
 
 #include "Internal.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -27,7 +26,7 @@ namespace SceneRenderer
 	{
 		// Never destroyed, since a wake may come while the process tears down.
 		std::atomic<org::async::SerializedTaskPump*> scenePump{ nullptr };
-		// A producer whose bit is already set leaves the Notify to the one that set it. Any set bit means a pass is queued.
+		// Any set bit means a pass is queued, so a producer whose bit is already set leaves the Notify to the one that set it.
 		std::atomic<std::uint32_t> scenePassReasons{ 0 };
 		std::atomic<bool> scenePassesLoading{ false };
 		// One cache line per source, since the job threads count them.
@@ -37,21 +36,20 @@ namespace SceneRenderer
 			std::byte padding[64 - sizeof(std::atomic<std::uint64_t>)]{};  // a line each, explicit (C4324)
 		};
 		std::array<DeferredCount, static_cast<std::size_t>(SceneWake::Count)> scenePassDeferred{};
-		// The pass running now, for a stall report: its thread (0 between passes) and GetTickCount64 at its start. The last pass's end too.
+		// For a stall report: the running pass's thread (0 between passes), GetTickCount64 at its start, and the last pass's end.
 		std::atomic<std::uint32_t> passThread{ 0 };
 		std::atomic<std::uint64_t> passStartTick{ 0 };
 		std::atomic<std::uint64_t> passEndTick{ 0 };
 		thread_local std::uint32_t wakeBatchDepth = 0;
 		thread_local std::uint32_t wakeBatched = 0;
 
-		/** @brief Notifies the pump only when no pass was queued yet. */
 		void WakeScenePassBits(std::uint32_t a_bits)
 		{
 			auto* pump = scenePump.load(std::memory_order_acquire);
 			if (!pump || !a_bits)
 				return;
-			// Pairs with the fence ScenePass makes after taking the reasons. Either that pass's drains see the push, or this read sees the
-			// reasons taken and this wake queues the next pass.
+			// Pairs with the fence ScenePass makes after taking the reasons: either that pass's drains see the push, or this read sees the reasons
+			// taken and this wake queues the next pass.
 			std::atomic_thread_fence(std::memory_order_seq_cst);
 			if ((scenePassReasons.load(std::memory_order_relaxed) & a_bits) == a_bits)
 				return;
@@ -70,11 +68,11 @@ namespace SceneRenderer
 	void WakeScenePass(SceneWake a_source)
 	{
 		static_assert(static_cast<std::uint32_t>(SceneWake::Count) <= 32, "a bit per source");
-		// A load pushes thousands of events a frame, so during a load they drain once a Present instead.
+		// A load pushes thousands of events a frame, so they drain once a Present instead.
 		if (IsEngineEvent(a_source) && scenePassesLoading.load(std::memory_order_relaxed))
 			return;
-		// Inside the frame's render the engine sets and undoes these for its own views, so the frame's next pass takes them.
-		// An attach, a detach or a switch still wakes.
+		// The engine sets and undoes these for its own views inside the render, so the frame's next pass takes them. An attach, a detach or a
+		// switch still wakes.
 		const bool renderToggle = a_source == SceneWake::Hidden || a_source == SceneWake::Leaf || a_source == SceneWake::PropertyUpdate ||
 		                          a_source == SceneWake::AlphaUpdate || a_source == SceneWake::PropertyEvent;
 		if (renderToggle && Snapshot::CopyGroup::Active()) {
@@ -190,7 +188,7 @@ namespace SceneRenderer::Scene
 				passThread.store(0, std::memory_order_release);
 			}
 		} passEnd;
-		// Take the sources before anything else. This pairs with WakeScenePassBits' fence.
+		// Before anything else. Pairs with WakeScenePassBits' fence.
 		const std::uint32_t sources = scenePassReasons.exchange(0, std::memory_order_acq_rel);
 		std::atomic_thread_fence(std::memory_order_seq_cst);
 		passSources = sources;
@@ -211,7 +209,6 @@ namespace SceneRenderer::Scene
 			// The whole pass reads the toggles its frame inputs carried, never the frame's or the live ones.
 			ToggleSnapshotScope toggles(&passSnapshot.toggles);
 			RunSceneWork();
-			// This lane owns the census state.
 			DCLF::Diagnostics::Notify<DCLF::Diagnostics::ScenePoint::SceneLaneWork>();
 			Snapshot::Holders::Service(Snapshot::Holders::Side::SceneLane);
 		} catch (const std::exception& e) {
@@ -222,7 +219,6 @@ namespace SceneRenderer::Scene
 		auto& ps = pumpStats;
 		ps.passMs.push_back(ms);
 		++ps.passes;
-		// A pass counts under every source it took.
 		const bool changed = ps.published != publishedBefore || passDeferred;
 		for (std::uint32_t s = 0; s < static_cast<std::uint32_t>(SceneWake::Count); ++s)
 			if ((sources >> s) & 1u) {
@@ -317,7 +313,7 @@ namespace SceneRenderer::Scene
 
 	bool Coordinator::PublicationDue(PublishReason& a_why) const
 	{
-		// Otherwise a publication posted now would only replace the last one in the work slot. The pass defers and its changes stay pending.
+		// Otherwise a publication posted now would only replace the last one in the work slot. Its changes stay pending.
 		if (!publishedKey || !publicationSequence)
 			return a_why = PublishReason::First, true;
 		if (passTookFrameInputs || (passSources & (1u << static_cast<std::uint32_t>(SceneWake::FrameInput))))
@@ -381,7 +377,6 @@ namespace SceneRenderer::Scene
 
 	bool Coordinator::PublicationNeeded()
 	{
-		// A pass that changed none of these publishes nothing, and the last publication's snapshot stands.
 		const PublishKey key = CurrentPublishKey();
 		const std::array<bool, 5> causes{ !publishedKey || publishForced, !setApply.empty(), setSnapshotDirty, DeltasPending(),
 			!(key == publishedKey) };
@@ -423,8 +418,7 @@ namespace SceneRenderer::Scene
 		namespace H = ::Snapshot::Holders;
 		// The scene lane's end empties every World row here, at its first pass after the end, or starts their release.
 		void (*const endTables)() = [] { Get().EndWorldTables(); };
-		// Every geometry the mirror records has a record pin, and every pin a record: a category that appears again walks those records
-		// and takes their references from the pins.
+		// Every record has a record pin and every pin a record: a category that appears again takes its references from them.
 		H::SetRecordCheck(H::Side::SceneLane, [] {
 			const auto& c = Get();
 			H::RecordCheck check;
@@ -453,8 +447,7 @@ namespace SceneRenderer::Scene
 			.end = endTables,
 			.endSide = H::Side::SceneLane,
 			.order = H::EndOrder::SceneTables });
-		// Bound to the publications that name its nodes, like a frame's holders: the main menu's scene publishes too, so a node can live
-		// at the menu after the world's own went.
+		// Bound to the publications that name its nodes, not to the world: the main menu's scene publishes too.
 		H::Register({ .name = "DCLF.Coordinator.RetirementChain", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] {
 						 const auto stats = Get().retirement.GetStats();
 						 return H::Count{ .items = stats.liveNodes + stats.returned };
@@ -465,8 +458,8 @@ namespace SceneRenderer::Scene
 						 const auto [items, oldest] = ::Snapshot::VersionHolds::Get().LeftBehind();
 						 return H::Count{ .items = items, .oldest = oldest ? oldest->version.load(std::memory_order_relaxed) : 0 }; }, .watch = true, .holds = "a scene version still held long after newer ones replaced it (oldest: its publication)", .who = [] { return ::Snapshot::VersionHolds::DescribeOldest(); } });
 		H::Register({ .name = "DCLF.Coordinator.PlacementPlans", .bound = H::Bound::World, .side = H::Side::SceneLane, .count = [] {
-						 // Only movers and roots hold references. Out of the world a plan of the slots the table reset released (numbers only) waits
-						 // for the next world's first publication.
+						 // Only movers and roots hold references. Out of the world a plan of the released slots (numbers only) waits for the next world's first
+						 // publication.
 						 const auto& c = Get();
 						 const auto named = [](const std::shared_ptr<PlacementPlan>& a_plan) -> std::size_t { return a_plan ? a_plan->movers.size() + a_plan->roots.size() : 0; };
 						 std::size_t items = named(c.placementPlan) + named(c.placementPlanReady);

@@ -64,14 +64,14 @@ namespace SceneRenderer
 	{
 		DCLF_ZONE("CS.DCLF.FV.S.RenderSidePools");
 		std::size_t probedPools = 0;
-		ForEachRegistered(a_job, Pools::RenderSide, [&](const Extensions::FrameRowSetEntry& a_entry, Api::FrameRowSetProducer& a_producer) {
+		ForEachRegistered(a_job, Pools::RenderSide, [&](const Api::FrameRowSet& a_entry, Api::FrameRowSetProducer& a_producer) {
 			const auto p = probedPools++;
 			if (a_entry.startsCulls != a_startsCulls)
 				return;
 			const auto began = probedAt ? Util::ClockNs() : 0;
 			a_entry.sample(a_producer);
 			if (began && p < StallProbe::kValuesPools) {
-				StallProbe::NameValuesPool(p, a_entry.name.c_str());
+				StallProbe::NameValuesPool(p, a_entry.name.data());
 				probed.poolNs[p] = Util::ClockNs() - began;
 			}
 		});
@@ -660,7 +660,7 @@ namespace SceneRenderer
 			pendingOwners = std::move(owners);
 		}
 		// Tracy zone names are static, so the row set's name goes in the zone text.
-		ForEachRegistered(a_job, Pools::All, [](const Extensions::FrameRowSetEntry& a_entry, Api::FrameRowSetProducer& a_producer) {
+		ForEachRegistered(a_job, Pools::All, [](const Api::FrameRowSet& a_entry, Api::FrameRowSetProducer& a_producer) {
 			DCLF_ZONE("CS.DCLF.FrameValues.Send.Registered");
 			ZoneText(a_entry.name.data(), a_entry.name.size());
 			a_entry.send(a_producer);

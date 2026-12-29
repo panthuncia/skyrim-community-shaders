@@ -1,7 +1,7 @@
 #pragma once
 
-// Hook points of the draws area, for the diagnostics observers. Each is announced with Diagnostics::Notify on the thread its
-// comment names. An event that hands something back carries a reference the main path pre-fills with its own answer.
+// Each is announced with Diagnostics::Notify on the thread its comment names. An event that hands something back carries a reference the
+// main path pre-fills with its own answer.
 
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Resources/IndexRanges.h"
@@ -11,7 +11,7 @@ namespace DCLF::Diagnostics
 {
 	// ---- The main epochs (render thread).
 
-	/** @brief A main epoch finished executing. depth is the frame's Z-prepass payload, for the colour epoch only. */
+	/** @brief depth is the frame's Z-prepass payload, for the colour epoch only. */
 	struct MainEpochDone
 	{
 		const std::shared_ptr<Draws::Resources>& resources;
@@ -21,7 +21,6 @@ namespace DCLF::Diagnostics
 		IndirectDrawStats& stats;
 	};
 
-	/** @brief A main commit wrote its culling latch. */
 	struct CullLatchWritten
 	{
 		const Draws::BuildDrawsLatch& latch;
@@ -34,7 +33,7 @@ namespace DCLF::Diagnostics
 		std::uint32_t frame;
 	};
 
-	/** @brief A main commit's culling setup, sent every commit. */
+	/** @brief Sent every commit. */
 	struct MainCullingSetup
 	{
 		const Draws::PassFrame& shape;
@@ -44,7 +43,7 @@ namespace DCLF::Diagnostics
 		const std::array<float, 16>& viewProj;
 	};
 
-	/** @brief An index pool took its update. Render thread. */
+	/** @brief Render thread. */
 	struct IndexPoolUpdated
 	{
 		const Draws::IndexRanges::Update& update;
@@ -68,19 +67,14 @@ namespace DCLF::Diagnostics
 
 	// ---- Stores the builds keep, on the builder's thread or the render thread while the builder is idle.
 
-	/**
-	 * @brief Extras version `version` is about to be built from `previous`, or written whole when that is 0.
-	 * An observer may supply the mirror the delta is copied into.
-	 */
+	/** @brief About to be built from `previous`, or written whole when that is 0. An observer may supply the mirror the delta is copied into. */
 	struct ExtrasSending
 	{
 		std::uint64_t version, previous;
 		std::vector<float>*& mirror;
 	};
 
-	/**
-	 * @brief Extras version `version` was built to `rows`. Rows in blocks no live object owns in `tables` are never read.
-	 */
+	/** @brief Rows in blocks no live object owns in `tables` are never read. */
 	struct ExtrasSent
 	{
 		std::uint64_t version;
@@ -97,7 +91,6 @@ namespace DCLF::Diagnostics
 		std::uint32_t frame;
 	};
 
-	/** @brief A kept shadow build was made from `in`. */
 	struct ShadowBuilt
 	{
 		const Draws::ShadowInputs& in;

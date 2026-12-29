@@ -1,8 +1,7 @@
 #pragma once
 
 // Main ranges: a feature's ordered range in the colour segment's second pass, drawn after every opaque draw.
-// The slots and their count words are BuildDrawsCS's compile-time layout in GpuLayouts.h. A registration picks the slot's order and name.
-// Held groups fill an appended slot with objects a CS feature replays after the opaque pass. A near twin draws those again into a second depth target.
+// The slots and their count words are BuildDrawsCS's compile-time layout (GpuLayouts.h).
 
 #include "SceneRenderer/Api/ClassifyInputs.h"
 #include "SceneRenderer/Api/ObjectContributors.h"
@@ -19,10 +18,7 @@ namespace FrameAnchors
 
 namespace SceneRenderer::Api
 {
-	/**
-	 * @brief Core's fixed slot per range. A fixed slot keeps the feature's order through per-object ordinals.
-	 * An appended slot's draws come in cull order and reuse phase 2's range once the depth segment is done with it.
-	 */
+	/** @brief A fixed slot keeps the feature's order through per-object ordinals. An appended slot's draws come in cull order. */
 	enum class MainRangeSlot : std::uint8_t
 	{
 		Fixed0,     // decal group 1
@@ -35,7 +31,7 @@ namespace SceneRenderer::Api
 	inline constexpr std::size_t kFixedMainRanges = static_cast<std::size_t>(MainRangeSlot::Appended0);
 
 	/**
-	 * @brief A main range, drawn in the second pass by ascending order under the nvperf range "cs.dclf.colour.<name>".
+	 * @brief A main range, drawn by ascending order under the nvperf range "cs.dclf.colour.<name>".
 	 *
 	 * - depthPrepass: fixed slots only. Draws depth first, so a host fragment under an opaque texel fails the colour pass's EQUAL test.
 	 * - objectClass: Count for a held group's range.
@@ -50,12 +46,8 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief Objects a CS feature takes out of the opaque pass and replays after it, as Terrain Blending does. DCLF draws them the same way.
-	 *
-	 * - heldWhile: outside this input they are ordinary objects.
-	 * - slot: Appended0 or Appended1. Registered as a main range too.
-	 * - propertyFlags: the first group in registration order whose flags match takes the object.
-	 * - Decals and layers are never held: they draw in their own groups.
+	 * @brief Objects a CS feature takes out of the opaque pass while heldWhile is on and replays after it, as Terrain Blending does.
+	 * The first group whose propertyFlags match takes the object. Decals and layers draw in their own groups and are never held.
 	 */
 	struct HeldGroupContribution
 	{
@@ -70,7 +62,7 @@ namespace SceneRenderer::Api
 	 * @brief Draws Appended0's near objects a second time in the depth segment, into the feature's own depth target. One registration.
 	 *
 	 * - nearTest: render thread, per depth commit. Writes eye xyz and distance w. False means no test this frame.
-	 * - graph: render thread. The target, a graph texture that shares the main depth's description. Empty when the feature is not loaded.
+	 * - graph: render thread. The target, with the main depth's description. Empty when the feature is not loaded.
 	 */
 	struct NearTwinContribution
 	{

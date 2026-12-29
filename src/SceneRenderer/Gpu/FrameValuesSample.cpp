@@ -419,7 +419,7 @@ namespace SceneRenderer
 		SampleShadingRows(a_job, a_job.shadingSlots);
 		part.emplace(StallProbe::GroupPart::SampleRegistered, t_partSnapshot);
 		DCLF_ZONE_NAMED(sRegistered, "CS.DCLF.FV.S.Registered", true);
-		ForEachRegistered(a_job, Pools::GameSide, [](const Extensions::FrameRowSetEntry& a_entry, Api::FrameRowSetProducer& a_producer) {
+		ForEachRegistered(a_job, Pools::GameSide, [](const Api::FrameRowSet& a_entry, Api::FrameRowSetProducer& a_producer) {
 			a_entry.sample(a_producer);
 		});
 	}
@@ -786,7 +786,7 @@ namespace SceneRenderer
 		}
 		for (std::size_t c = 0; c < paletteRuns.size(); ++c)
 			if (paletteRuns[c].entry)
-				paletteRuns[c].entry->contribution.endRun({ a_job.paletteInputs[c], paletteRuns[c].items });
+				paletteRuns[c].entry->endRun({ a_job.paletteInputs[c], paletteRuns[c].items });
 	}
 
 	// Split by cost, not count, so the frame's particle systems spread over the pool instead of filling one or two chunks.
@@ -827,7 +827,7 @@ namespace SceneRenderer
 				a_runs[c - 1].items.push_back({ a_items[i].item->geometry.get(), nullptr, i });
 		for (std::size_t c = 0; c < a_runs.size(); ++c)
 			if (a_runs[c].entry)
-				a_runs[c].entry->contribution.beginRun({ a_job.paletteInputs[c], a_runs[c].items });
+				a_runs[c].entry->beginRun({ a_job.paletteInputs[c], a_runs[c].items });
 	}
 
 	// Class items are deferred and written per class once, then finished in place so the chunk's lists keep the run's order.
@@ -1032,7 +1032,7 @@ namespace SceneRenderer
 		std::uint32_t next = 0;
 		for (std::uint32_t c = 0; c < a_runs.size(); ++c) {
 			const std::uint32_t first = next;
-			const bool renderExpands = a_runs[c].entry && a_runs[c].entry->contribution.expand;
+			const bool renderExpands = a_runs[c].entry && a_runs[c].entry->expand;
 			for (std::uint32_t k = 0; k < chunk.count; ++k) {
 				auto& deferred = chunk.items[k];
 				if (deferred.paletteClass != c)
@@ -1043,7 +1043,7 @@ namespace SceneRenderer
 				chunk.writes[next++] = { deferred.state, item.firstPerson, item.boneRows, chunk.rows[deferred.paletteAt].v };
 			}
 			if (next != first)
-				a_runs[c].entry->contribution.sampleChunk(
+				a_runs[c].entry->sampleChunk(
 					{ a_job.paletteInputs[c], std::span(chunk.writes).subspan(first, next - first) });
 		}
 	}
@@ -1338,12 +1338,12 @@ namespace SceneRenderer
 			if (std::memcmp(fieldBytes, value.data(), range.bytes) == 0)
 				continue;
 			// A value naming a pool row keeps the bytes it replaces until a version holds the row. A newer value keeps the oldest.
-			if (const auto* entry = FieldEntryOf(field); entry && entry->contribution.rowsOf) {
+			if (const auto* entry = FieldEntryOf(field); entry && entry->rowsOf) {
 				auto [held, made] = heldFields.try_emplace(std::uint64_t(slot) * Extensions::kShadingRowFields + static_cast<std::size_t>(field));
 				if (made)
 					std::memcpy(held->second.previous.data(), fieldBytes, range.bytes);
-				held->second.pool = entry->contribution.rowsOf.index;
-				held->second.row = std::bit_cast<std::uint32_t>(value[entry->contribution.rowWord]);
+				held->second.pool = entry->rowsOf.index;
+				held->second.row = std::bit_cast<std::uint32_t>(value[entry->rowWord]);
 			}
 			std::memcpy(fieldBytes, value.data(), range.bytes);
 			shading.Mark(slot);

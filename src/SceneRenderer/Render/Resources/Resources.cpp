@@ -812,7 +812,7 @@ namespace SceneRenderer
 		// Without a vertex stream the tables are not made.
 		buffers->sceneResources = Extensions::SetUpSceneResources(a_device);
 		buffers->vertexStream = Extensions::SelectVertexStream(buffers->sceneResources);
-		if (Extensions::VertexStream().registered && !buffers->vertexStream)
+		if (Extensions::VertexStream() && !buffers->vertexStream)
 			return false;
 		// The visibility readback reads the root states' rows, so it is not made without them.
 		if (Extensions::CullBindingBuffer(Api::CullBindingSlot::RootRows, *buffers)) {

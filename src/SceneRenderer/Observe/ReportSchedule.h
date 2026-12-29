@@ -11,17 +11,14 @@
 namespace DCLF::Reports
 {
 	/**
-	 * @brief The report schedule. Every module's report lines cover the same window of Interval() frames.
-	 *
-	 * The render thread reports at Present once per frame number (Due). The coordinator reports from its pass, which may skip frame
-	 * numbers (Crossing). A module with no frame number counts its calls (Window).
-	 * It is kInterval while any parity or diagnostic switch is set, and kQuietInterval in normal play, where the always-on lines would fill
-	 * a player's log.
+	 * @brief Every module's report lines cover the same window of Interval() frames. The render thread reports at Present once per frame number
+	 * (Due). The coordinator reports from its pass, which may skip frame numbers (Crossing). A module with no frame number counts its calls
+	 * (Window). In normal play the interval is kQuietInterval, since the always-on lines would fill a player's log.
 	 */
 	constexpr std::uint32_t kInterval = 300;
 	constexpr std::uint32_t kQuietInterval = 18000;
 
-	/** @brief The report window in frames. Read once, after the features registered their switches. */
+	/** @brief Read once, after the features registered their switches. */
 	inline std::uint32_t Interval()
 	{
 		static const std::uint32_t interval = SceneRenderer::AnyObserverSwitch() ? kInterval : kQuietInterval;
@@ -31,16 +28,13 @@ namespace DCLF::Reports
 	/** @brief True while a diagnostic capture records. The reports then log full statistics, as under CS_DCLF_STATS. */
 	inline std::atomic<bool> captureStatistics{ false };
 
-	/** @brief Whether reports log full statistics. Counters kept only under CS_DCLF_STATS stay empty during a capture. */
+	/** @brief Counters kept only under CS_DCLF_STATS stay empty during a capture. */
 	inline bool FullStatistics() { return Diagnostics::Observe().stats || captureStatistics.load(std::memory_order_relaxed); }
 
-	/**
-	 * @brief Flushes asked for so far. A flush ends the current window early on every clock.
-	 * A diagnostic capture flushes at its start and end, so one window covers exactly the capture.
-	 */
+	/** @brief A flush ends the current window early on every clock. A diagnostic capture flushes at its start and end, so one window covers it. */
 	inline std::atomic<std::uint32_t> flushGeneration{ 0 };
 
-	/** @brief Ends the current report window on every clock. Any thread. */
+	/** @brief Any thread. */
 	inline void Flush() { flushGeneration.fetch_add(1, std::memory_order_acq_rel); }
 
 	/** @brief True once per clock after each Flush. a_seen holds the generation that clock last saw. */
@@ -53,13 +47,12 @@ namespace DCLF::Reports
 		return true;
 	}
 
-	/** @brief The render thread's last seen flush. */
 	inline std::uint32_t renderThreadFlushSeen = 0;
 
 	/** @brief The render thread's clock. Call once per frame. */
 	inline bool Due(std::uint32_t a_frame)
 	{
-		// Take the flush once a frame, so every Due call of that frame agrees.
+		// Taken once a frame, so every Due call of that frame agrees.
 		static std::uint32_t frameOfFlush = ~0u;
 		if (TakeFlush(renderThreadFlushSeen))
 			frameOfFlush = a_frame;

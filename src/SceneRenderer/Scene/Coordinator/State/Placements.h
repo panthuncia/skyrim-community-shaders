@@ -1,28 +1,22 @@
 #pragma once
 
-// Placements, moves and root motion: the walk's placement plans and the planned set they diff against, the mover set, moving and
-// still roots, and move events.
-// A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
+// The walk's placement plans and the planned set they diff against, the movers, moving and still roots, and move events.
 
 namespace SceneRenderer::Scene
 {
 	struct CoordinatorPlacements
 	{
 		std::shared_ptr<PlacementPlan> placementPlan, placementPlanReady;
-		// The next publication carries every plan no publication took yet.
+		// The next publication carries every plan none took yet.
 		std::vector<std::shared_ptr<PlacementPlan>> placementPlansHeld;
-		/**
-		 * @brief The placement set the plans carry. Keys only, since a held reference dropped by a later pass would be released on the lane.
-		 * References are copied from the entries and root owners when a plan is made.
-		 */
+		/** @brief Keys only, since a reference dropped by a pass would be released on the lane. Making a plan copies the owners' references. */
 		ankerl::unordered_dense::set<RE::BSGeometry*> moverSet;
 		ankerl::unordered_dense::set<const RE::NiAVObject*> stillRoots;
-		// The next plan must be a reset.
 		bool placementDirty = true;
 		using PlannedKey = PlacementPlan::Key;
-		/** @brief The set as the plans so far left it, matching FrameValues' kept set. A plan costs what changed, never the set. */
-		ankerl::unordered_dense::map<const void*, PlannedKey> plannedMovers;                                                      // by geometry
-		ankerl::unordered_dense::map<const RE::NiAVObject*, ankerl::unordered_dense::map<const void*, PlannedKey>> plannedRoots;  // by node: dependents
+		/** @brief As the plans so far left it, matching FrameValues' kept set. */
+		ankerl::unordered_dense::map<const void*, PlannedKey> plannedMovers;
+		ankerl::unordered_dense::map<const RE::NiAVObject*, ankerl::unordered_dense::map<const void*, PlannedKey>> plannedRoots;  // node to dependents
 		struct PlannedOwner
 		{
 			const void* geometry = nullptr;
@@ -31,8 +25,8 @@ namespace SceneRenderer::Scene
 		};
 		ankerl::unordered_dense::map<std::uint32_t, std::vector<PlannedOwner>> plannedSlots;
 		std::uint32_t plannedObjectSlots = 0, plannedBoneCapacity = 0, plannedObjectStamp = 0;
-		LogCursor placementCursor;  // the change log, read for the planned slots
-		// Keys that may differ from the planned set since the last plan. Duplicates compare equal the second time.
+		LogCursor placementCursor;
+		// Keys that may differ from the planned set. A duplicate compares equal the second time.
 		std::vector<RE::BSGeometry*> placementMoversTouched;
 		std::vector<const RE::NiAVObject*> placementRootsTouched;
 		std::vector<std::pair<const RE::NiAVObject*, const void*>> placementDependentsTouched;
@@ -46,7 +40,6 @@ namespace SceneRenderer::Scene
 			std::uint64_t scans = 0, staleSlots = 0, scanChecked = 0, scanObjects = 0, scanScheduled = 0;
 		} placementDeltaStats;
 		std::uint32_t placementDeltaWindow = 0;
-		// Keys only.
 		ankerl::unordered_dense::set<const void*> mirrorMotionNodes, mirrorSkinGeometries;
 		struct MoverGateStats
 		{
@@ -55,7 +48,7 @@ namespace SceneRenderer::Scene
 			std::uint64_t mirrorNodes = 0, mirrorGeometries = 0;
 		} moverGateStats;
 		std::uint32_t moverGateWindow = 0;
-		/** @brief A root whose bound is an entry's only motion is listed in the plan instead of the entry. */
+		/** @brief Listed in the plan instead of an entry when the root's bound is the entry's only motion. */
 		struct MovingRoot
 		{
 			const void* key = nullptr;  // its reference
@@ -66,11 +59,11 @@ namespace SceneRenderer::Scene
 		struct PlacementStats
 		{
 			std::uint64_t roots = 0, stillRoots = 0;
-			std::uint64_t fadeRootsUnmirrored = 0;  // listed with no mirror record (FadeRootFromMirror)
+			std::uint64_t fadeRootsUnmirrored = 0;  // listed without a mirror record
 		} placementStats;
-		std::array<const RE::NiNode*, Extensions::kViewSets> plannedViewRoots{};  // viewRoots as the planned keys took them (a change makes the set anew)
+		std::array<const RE::NiNode*, Extensions::kViewSets> plannedViewRoots{};  // viewRoots as the planned keys took them. A change makes the set anew
 		ankerl::unordered_dense::map<const void*, std::uint32_t> movedFrame;
-		// QueueRoots lists these references' roots whatever RootMoves says, since cell updates recompute a still root's bound.
+		// Their roots are listed whatever RootMoves says, since cell updates recompute a still root's bound.
 		std::vector<const void*> movedKeys;
 		std::uint32_t movedKeysFrame = 0, movedPruneFrame = 0;
 		bool moveGating = false;

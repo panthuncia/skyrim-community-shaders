@@ -1,5 +1,3 @@
-// The registered report lines' calls.
-
 #include "SceneRenderer/Extensions/Reports.h"
 #include "SceneRenderer/Extensions/Registry.h"
 

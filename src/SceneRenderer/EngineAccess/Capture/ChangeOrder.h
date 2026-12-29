@@ -11,8 +11,8 @@
 namespace SceneRenderer::ChangeOrder
 {
 	/**
-	 * @brief Pushes one change: its record on the scene's stack, then the key that names it. A pass uses a key up, so a key taken
-	 * without its record would leave the object classified by its old values until its next write.
+	 * @brief The record on the scene's stack first, then the key that names it. A pass uses a key up, so a key taken without its record would
+	 * leave the object classified by its old values until its next write.
 	 */
 	template <class PushRecord, class PushKey>
 	void Push(PushRecord&& a_record, PushKey&& a_key)
@@ -22,9 +22,9 @@ namespace SceneRenderer::ChangeOrder
 	}
 
 	/**
-	 * @brief Pushes values that a_read reads, numbered before it reads them. Two threads can write one field and push in either order,
-	 * and the higher number stays. Numbered after the read, a value that was read first and is older could get it. Hold keeps the number
-	 * open until the push, so nobody takes it for one that has arrived. a_abandoned() when an exception ends the read or the push.
+	 * @brief Numbered before a_read reads. Two threads can write one field and push in either order, and the higher number stays, which an older
+	 * value could get if numbered after the read. Hold keeps the number open until the push, so nobody takes it for one that has arrived.
+	 * a_abandoned() when an exception ends the read or the push.
 	 */
 	template <class Hold, class Number, class Read, class PushValue, class Abandoned = Util::Nothing>
 	void PushNumbered(Number&& a_number, Read&& a_read, PushValue&& a_push, Abandoned&& a_abandoned = {})
@@ -38,9 +38,8 @@ namespace SceneRenderer::ChangeOrder
 	}
 
 	/**
-	 * @brief Drains a pass's changes: the keys, then the records, whose drain's result it returns. Every record whose key was taken was
-	 * pushed before that key, so it is in this pass or an earlier one. A record whose key is not taken yet waits for nothing: its key
-	 * comes with the next pass. The records' queue must show every finished push (a stack, not an EventQueue).
+	 * @brief Drains the keys, then the records, whose drain's result it returns. A record is pushed before its key, so the record of every key
+	 * taken is in this pass or an earlier one. The records' queue must show every finished push (a stack, not an EventQueue).
 	 */
 	template <class DrainKeys, class DrainRecords>
 	decltype(auto) Drain(DrainKeys&& a_keys, DrainRecords&& a_records)
@@ -50,9 +49,8 @@ namespace SceneRenderer::ChangeOrder
 	}
 
 	/**
-	 * @brief Values for records that other threads read before the value was stored and may push only after it: a record can arrive a
-	 * pass later than its value. Records and values are numbered by one counter, a record before its reads and a value after its store,
-	 * so only records with a lower number can lack it. One thread.
+	 * @brief Values for records that other threads read before the value was stored and may push only after it. Records are numbered before
+	 * their reads and values after their store, by one counter, so only records with a lower number can lack a value. One thread.
 	 */
 	template <class T>
 	class LateValues
@@ -60,10 +58,7 @@ namespace SceneRenderer::ChangeOrder
 	public:
 		void Add(T a_value, std::uint64_t a_sequence) { values.push_back({ std::move(a_value), a_sequence }); }
 
-		/**
-		 * @brief Visits every value, for the records taken so far, then drops those that no record can still need: every record numbered
-		 * below a_floor has been taken.
-		 */
+		/** @brief For the records taken so far. Then drops values that no record can still need: every one numbered below a_floor has been taken. */
 		template <class Visit>
 		void Apply(std::uint64_t a_floor, Visit&& a_visit)
 		{

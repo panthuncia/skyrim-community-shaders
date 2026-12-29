@@ -1,6 +1,3 @@
-// SceneMirror's record maintenance: captures applied newest-wins with later updates replayed over them, detaches, evictions and
-// hook updates. Scene lane only.
-
 #include "SceneRenderer/Scene/Model/SceneMirror.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "Utils/Zones.h"
@@ -85,17 +82,16 @@ namespace SceneRenderer
 		ApplyCapture(a_records, a_prepared);
 		if (!a_records.sequence)
 			return;
-		// Captured after every kept update, so no update is newer than what it read.
+		// No kept update is newer than what it read.
 		if (a_records.sequence >= recentNewest) {
 			++work.replaysSkipped;
 			return;
 		}
 		++work.replaysWalked;
 		DCLF_ZONE("CS.DCLF.Scene.Mirror.Replay");
-		// Updates numbered after this capture started may be newer than what it read.
 		for (const auto& n : a_records.nodes)
 			Replay(RecordType::Node, n.key, a_records.sequence);
-		// A leaf update's capture, replayed with its geometry, which goes on with the geometry's later updates itself.
+		// Replayed with its geometry, which goes on with the geometry's later updates itself.
 		if (!replaying)
 			for (const auto& g : a_records.geometries)
 				Replay(RecordType::Geometry, g.key, a_records.sequence);
@@ -153,7 +149,6 @@ namespace SceneRenderer
 		};
 		assert(!a_prepared || (a_prepared->nodes.size() == a_records.nodes.size() && a_prepared->geometries.size() == a_records.geometries.size() &&
 								  a_prepared->properties.size() == a_records.properties.size() && a_prepared->alphas.size() == a_records.alphas.size()));
-		// Properties and alphas first, then the geometries that count their uses.
 		for (std::size_t i = 0; i < a_records.properties.size(); ++i) {
 			auto& record = properties[a_records.properties[i].key].record;
 			const void* before = record.key ? record.material : nullptr;
@@ -193,7 +188,7 @@ namespace SceneRenderer
 				ShareSkinPartition(g.key, sequence);
 			}
 		}
-		// Each property or alpha comes with its geometry, so only this capture's keys can be uncounted. Checking by key avoids walking the maps.
+		// Each property or alpha comes with its geometry, so only this capture's keys can be uncounted.
 		for (const auto& p : a_records.properties)
 			if (const auto it = properties.find(p.key); it != properties.end() && !it->second.uses) {
 				IndexMaterial(p.key, it->second.record.material, nullptr);
@@ -422,7 +417,6 @@ namespace SceneRenderer
 	void SceneMirror::BeginBatch(std::uint64_t a_floor)
 	{
 		++batch;
-		// The floor of the batch before, all of which has been applied.
 		const std::uint64_t settled = std::exchange(floor, a_floor);
 		meshHolders.Settle(settled);
 		std::erase_if(left, [settled](const auto& a_left) { return a_left.second < settled; });
@@ -757,7 +751,6 @@ namespace SceneRenderer
 		const std::uint64_t oldest = first ? first : last;
 		for (const void* key : PropertiesOfMaterial(a_material)) {
 			TakeMaterialValues(key, newer, 0);
-			// The property's own later updates go on again.
 			if (oldest < recentNewest)
 				Replay(RecordType::Property, key, oldest);
 		}

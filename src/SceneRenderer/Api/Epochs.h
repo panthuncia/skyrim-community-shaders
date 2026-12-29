@@ -1,7 +1,6 @@
 #pragma once
 
-// Types for the frame schedule in Schedule/Frame.cpp: the engine points epochs are submitted at, each DCLF epoch and its pass keys,
-// the epochs outside DCLF, and the frame and async orders.
+// Types for the frame schedule in Schedule/Frame.cpp.
 
 #include "SceneRenderer/Api/ObjectContributors.h"
 
@@ -11,7 +10,6 @@
 
 namespace SceneRenderer::Api
 {
-	/** @brief Which extension's resources an epoch's passes are made from. */
 	enum class EpochShape : std::uint8_t
 	{
 		Main,
@@ -19,7 +17,6 @@ namespace SceneRenderer::Api
 		View,
 	};
 
-	/** @brief The main view's shapes: the depth segment and the colour segment. */
 	enum class MainShape : std::uint32_t
 	{
 		Depth,
@@ -27,8 +24,8 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief An engine point an epoch is submitted at. Its owner's hook marks it active around its DCLF work.
-	 * Submitting an epoch while a different trigger is active is counted and logged once.
+	 * @brief An engine point an epoch is submitted at. Its owner's hook marks it active around its DCLF work, and submitting an epoch
+	 * under another trigger is counted and logged once.
 	 */
 	struct TriggerDef
 	{
@@ -45,10 +42,10 @@ namespace SceneRenderer::Api
 		bool operator==(const TriggerId&) const = default;
 	};
 
-	/** @brief An epoch and its pass keys in order. Its index in FrameSchedule::epochs is its index everywhere in the scene revisions. */
+	/** @brief An epoch and its pass keys in order. Its index in FrameSchedule::epochs is its index in the scene revisions. */
 	struct EpochDef
 	{
-		std::string_view id;        // "main.depth", "main.colour", "shadow", "reflection", "forward", "fp.depth", "fp.colour"
+		std::string_view id;        // "main.depth", ...
 		std::string_view label;     // name in reports
 		std::string_view trigger;   // TriggerDef id
 		std::uint32_t segment = 0;  // RenderGraphRuntime::Segment value
@@ -57,22 +54,17 @@ namespace SceneRenderer::Api
 		std::uint32_t shapeIndex = 0;
 		// View only: the view set's shape name (ViewShape::name), resolved to its set at install.
 		std::string_view viewSet;
-		// The epoch whose shape this one records against. Empty for its own shape.
-		std::string_view sharesWith;
+		std::string_view sharesWith;  // the epoch whose shape this one records against, or empty for its own
 		bool claims = false;   // the frame's claims need this epoch's recordings
 		bool revision = true;  // each submission carries the scene revision's recording
-		// An earlier Main epoch that runs this epoch's passes, such as the reflection's faces inside the depth epoch.
-		// The host lists them as "<id>/<key>" and commits them. A hosted epoch has no segment, recording or submission of its own.
+		// An earlier Main epoch that runs this epoch's passes, listed there as "<id>/<key>", such as the reflection's faces in the depth
+		// epoch. A hosted epoch has no segment, recording or submission of its own.
 		std::string_view hostedBy;
 		std::span<const std::string_view> passes;
 	};
-	/** @brief Separates a hosted epoch's id from its pass key in the host's list. */
 	inline constexpr char kHostedKey = '/';
 
-	/**
-	 * @brief The frame's triggers and epochs, plus the frame order by id. The host's async ticket loop runs the same order.
-	 * Every epoch appears once in the order, except hosted epochs, which run as their host.
-	 */
+	/** @brief frameOrder names every epoch once, except the hosted ones. The host's async ticket loop runs the same order. */
 	struct FrameSchedule
 	{
 		std::span<const TriggerDef> triggers;

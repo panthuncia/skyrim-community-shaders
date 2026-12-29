@@ -24,7 +24,7 @@ namespace SceneRenderer::Draws
 		static const auto kSlots = [] {
 			std::vector<ViewSlot> slots;
 			for (std::uint32_t v = 0; v < Extensions::ViewSetCount(); ++v)
-				slots.push_back({ Api::ViewSetAt(v), ImplProducer::kKeyViewFirst + v, Extensions::ViewEntryOf(Api::ViewSetAt(v)).prefix.c_str() });
+				slots.push_back({ Api::ViewSetAt(v), ImplProducer::kKeyViewFirst + v, Extensions::ViewEntryOf(Api::ViewSetAt(v)).shape.prefix.data() });
 			return slots;
 		}();
 		return kSlots;
@@ -37,7 +37,7 @@ namespace SceneRenderer::Draws
 	inline std::string_view KeyGroupName(std::size_t a_group)
 	{
 		if (a_group >= ImplProducer::kKeyViewFirst && a_group < ImplProducer::kKeyGroups)
-			return Extensions::ViewEntryOf(Api::ViewSetAt(a_group - ImplProducer::kKeyViewFirst)).name;
+			return Extensions::ViewEntryOf(Api::ViewSetAt(a_group - ImplProducer::kKeyViewFirst)).shape.name;
 		return a_group < ImplProducer::kKeyViewFirst ? ImplProducer::kKeyGroupNames[a_group] : "?";
 	}
 }

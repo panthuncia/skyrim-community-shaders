@@ -25,7 +25,6 @@ namespace SceneRenderer::Scene
 					Insert(slots[buffer], a_slot);
 		}
 
-		/** @brief With the buffers a_slot was added under. */
 		void Remove(std::uint32_t a_slot, ID3D11Buffer* a_vertices, ID3D11Buffer* a_indices)
 		{
 			for (auto* buffer : { a_vertices, a_indices })
@@ -33,7 +32,7 @@ namespace SceneRenderer::Scene
 					slots.erase(it);
 		}
 
-		/** @brief The slots that draw any of a_buffers, sorted and each once, into a_out. */
+		/** @brief The slots that draw any of a_buffers, sorted and unique. */
 		void Under(std::span<ID3D11Buffer* const> a_buffers, std::vector<std::uint32_t>& a_out) const
 		{
 			a_out.clear();
@@ -49,7 +48,7 @@ namespace SceneRenderer::Scene
 		void Clear() { slots.clear(); }
 
 	private:
-		// Nearly every buffer has one slot, so the first needs no allocation. The ranges of one index buffer are the exception.
+		// Nearly every buffer has one slot, so the first needs no allocation. Ranges of one index buffer share it.
 		struct Slots
 		{
 			std::uint32_t first = kNone;
@@ -64,7 +63,6 @@ namespace SceneRenderer::Scene
 			else
 				a_slots.more.push_back(a_slot);
 		}
-		/** @brief True when none is left. */
 		static bool Erase(Slots& a_slots, std::uint32_t a_slot)
 		{
 			if (a_slots.first == a_slot) {
@@ -83,8 +81,8 @@ namespace SceneRenderer::Scene
 	};
 
 	/**
-	 * @brief Leases the buffers of a_slots again and writes their new place into the slots' records and imports. The old leases go to
-	 * a_retire, since publications still out name the old place. a_moved(slot) is called for each slot written.
+	 * @brief Leases the buffers of a_slots again and writes their new place into the records and imports. The old leases go to a_retire,
+	 * since publications still out name the old place.
 	 */
 	template <class Registry, class Records, class Imports, class Retire, class Moved>
 	void FollowMovedSlots(Registry& a_buffers, std::span<const std::uint32_t> a_slots, Records& a_records, Imports& a_imports, Retire&& a_retire, Moved&& a_moved)
@@ -96,7 +94,7 @@ namespace SceneRenderer::Scene
 				continue;  // the next walk resolves it
 			auto vertex = a_buffers.Acquire(record.vertexBuffer);
 			auto index = vertex ? a_buffers.Acquire(record.indexBuffer) : std::nullopt;
-			// Without new leases the old ones stay. A move only copies, so the old place keeps the right contents, at the cost of its memory.
+			// The old leases stay then. A move only copies, so the old place keeps the right contents.
 			if (!vertex || !index || !vertex->buffer.ref || !index->buffer.ref)
 				continue;
 			if (vertex->generation == import.vertexGeneration && index->generation == import.indexGeneration)
@@ -107,7 +105,7 @@ namespace SceneRenderer::Scene
 			record.indexAddress = index->buffer.address;
 			record.indexRef = index->buffer.ref;
 			record.indexBytes = index->buffer.size;
-			record.indexContents = index->contents;  // the same after a move, so the index pool copies only after a write
+			record.indexContents = index->contents;  // kept over a move, so the index pool copies only after a write
 			a_retire(std::exchange(import.vertexOwner, std::move(vertex->owner)));
 			a_retire(std::exchange(import.indexOwner, std::move(index->owner)));
 			import.vertexGeneration = vertex->generation;

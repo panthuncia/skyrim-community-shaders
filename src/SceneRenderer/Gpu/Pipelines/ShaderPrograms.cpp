@@ -561,7 +561,7 @@ namespace SceneRenderer
 				request.defines.push_back({ L"DCLF_LATE_DEPTH", L"1" });
 			// The view set's own build of the pixel stage (ViewKeyRule::pixelDefine).
 			if (a_pixel && a_stage.pixelView)
-				request.defines.push_back({ Widen(Extensions::ViewEntryOf(Api::ViewSetAt(a_stage.pixelView - 1u)).pixelDefine), L"1" });
+				request.defines.push_back({ Widen(std::string(Extensions::ViewEntryOf(Api::ViewSetAt(a_stage.pixelView - 1u)).keys.pixelDefine)), L"1" });
 			// On D3D12, a pulled build also reads the pass's bindings itself, rewritten by DxilStages before it compiles.
 			// Other builds keep their registers.
 			if (a_pulled && !::RenderGraph::ShaderTarget::IsSpirv()) {

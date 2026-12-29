@@ -171,7 +171,7 @@ namespace SceneRenderer
 			return;
 		}
 		ProgramFailure programFailed;
-		const std::uint32_t pixelView = Extensions::ViewEntryOf(view).pixelDefine.empty() ? 0u : view.index + 1u;
+		const std::uint32_t pixelView = Extensions::ViewEntryOf(view).keys.pixelDefine.empty() ? 0u : view.index + 1u;
 		const ProgramDescriptors descriptors{ a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.runtimeVertex, a_key.runtimePixel, 0, pixelView };
 		const auto program = familyKey ? ShaderPrograms::Get().FindDrawFamilyForward(family, *source, &programFailed) :
 		                                 ShaderPrograms::Get().FindForward(descriptors, *source, &programFailed);

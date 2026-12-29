@@ -1,7 +1,5 @@
 #pragma once
 
-// Core's side of Api/SceneResources.h: what each scene resources callback gets, the calls Core makes, and the lookup of a feature's state.
-
 #include "SceneRenderer/Api/SceneResources.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"
@@ -34,23 +32,19 @@ namespace SceneRenderer
 
 namespace SceneRenderer::Draws
 {
-	/** @brief Every table family's rows unbounded, until a fit bounds them. */
 	inline constexpr std::array<std::uint32_t, Extensions::kTableFamilySlots> kUnboundedFamilyRows = [] {
 		std::array<std::uint32_t, Extensions::kTableFamilySlots> rows{};
 		rows.fill(~0u);
 		return rows;
 	}();
 
-	/**
-	 * @brief What the scene's buffers hold. An object past them waits for the requirement that grows them, drawing and culling nothing.
-	 * The payload is not covered, because it holds every row of its publication.
-	 */
+	// What the scene's buffers hold. An object past them waits for the requirement that grows them, drawing and culling nothing. The
+	// payload is not covered, because it holds every row of its publication.
 	struct SceneFit
 	{
 		std::uint32_t objects = ~0u;
-		// The vertex stream's vertices. Unbounded without a stream.
-		std::uint32_t streamVertices = ~0u;
-		// Per table family, the rows the features' scene resources hold. Unbounded without a fit.
+		std::uint32_t streamVertices = ~0u;  // unbounded without a stream
+											 // Per table family, the rows the features' scene resources hold.
 		std::array<std::uint32_t, Extensions::kTableFamilySlots> familyRows = kUnboundedFamilyRows;
 		bool operator==(const SceneFit&) const = default;
 	};
@@ -58,17 +52,16 @@ namespace SceneRenderer::Draws
 
 namespace SceneRenderer::Api
 {
-	/** @brief What a scene resources setup gets on the render thread. Make versioned buffers with Draws::MakeVersioned. */
+	// On the render thread. Make versioned buffers with Draws::MakeVersioned.
 	class SceneResourcesSetup
 	{
 	public:
 		rhi::Device device;
 
-		/** @brief A named, materialized structured buffer. Shaders read it through its SRV. */
+		// Shaders read it through its SRV.
 		std::shared_ptr<org::Buffer> StructuredBuffer(std::uint32_t a_elements, std::uint32_t a_stride, const char* a_name, bool a_unorderedAccess = false) const;
 	};
 
-	/** @brief What graph registration gets: the graph and the setup's state. */
 	class SceneResourcesGraph
 	{
 	public:
@@ -82,14 +75,14 @@ namespace SceneRenderer::Api
 		}
 	};
 
-	/** @brief What a requirement gets on the snapshot builder: the revision's build, the publication's tables, and the posted input words. */
+	// On the snapshot builder.
 	class SceneResourcesRequirements
 	{
 	public:
 		org::services::GrowableBufferSet::Build& build;
 		const SceneTables& tables;
 		const std::shared_ptr<void>& state;
-		std::span<const std::uint32_t> inputs;
+		std::span<const std::uint32_t> inputs;  // the posted input words
 		std::uint32_t objectRows = 0;  // stable object-slot high-water mark
 
 		template <class T>
@@ -99,7 +92,6 @@ namespace SceneRenderer::Api
 		}
 	};
 
-	/** @brief What a fit gets: the versions a set names, and the fit to fill. */
 	class SceneResourcesFit
 	{
 	public:
@@ -114,12 +106,11 @@ namespace SceneRenderer::Api
 		}
 	};
 
-	/** @brief Where the depth commit latches each buffer, from offset 0. A versioned buffer is copied into the adopted version. */
+	// Where the depth commit latches each buffer, from offset 0. A versioned buffer is copied into the adopted version.
 	class SceneResourcesLatch
 	{
 	public:
 		const std::shared_ptr<void>& state;
-		// Core's sink for Latch.
 		void (*sink)(void* a_context, const std::shared_ptr<org::Buffer>& a_buffer, const std::shared_ptr<org::VersionedBuffer>& a_versioned, std::size_t a_bytes);
 		void* context;
 
@@ -132,7 +123,6 @@ namespace SceneRenderer::Api
 		void Latch(const std::shared_ptr<org::VersionedBuffer>& a_buffer, std::size_t a_bytes) const { sink(context, nullptr, a_buffer, a_bytes); }
 	};
 
-	/** @brief What sealed gets: the versions the sealed set names, and the state. */
 	class SceneResourcesSealed
 	{
 	public:
@@ -149,40 +139,38 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	/** @brief The scene resources' states by registration. A slot may be null. */
+	// By registration. A slot may be null.
 	using SceneResourceStates = std::vector<std::shared_ptr<void>>;
 	using SceneResourceInputs = std::array<std::uint32_t, kSceneResourceInputWords>;
 
 	// Every call below except PostSceneResourceInputs runs the vertex stream's resources first, then the rest in registration order.
 
-	/** @brief Render thread. Every setup. If the vertex stream's gives no state, the rest are skipped. */
+	// Render thread. If the vertex stream's gives no state, the rest are skipped.
 	SceneResourceStates SetUpSceneResources(rhi::Device a_device);
-	/** @brief Render thread. Registers every state's buffers with a_graph. */
+	// Render thread.
 	void RegisterSceneResources(org::RenderGraph& a_graph, const SceneResourceStates& a_states);
-	/** @brief Snapshot builder. Every state's requirements. */
+	// Snapshot builder.
 	void RequireSceneResources(org::services::GrowableBufferSet::Build& a_build, const SceneTables& a_tables, const SceneResourceStates& a_states,
 		const SceneResourceInputs& a_inputs);
-	/** @brief Render thread. Every postInputs, each into its zeroed words of a_out. */
+	// Render thread. Each postInputs writes into its zeroed words of a_out.
 	void PostSceneResourceInputs(SceneResourceInputs& a_out);
-	/** @brief a_id's posted words, or empty. */
+	// Empty when a_id names none.
 	std::span<const std::uint32_t> SceneResourceInputsOf(const SceneResourceInputs& a_inputs, Api::SceneResourcesId a_id);
-	/** @brief Render thread. Every state's latched buffers. */
+	// Render thread.
 	void LatchSceneResources(const SceneResourceStates& a_states,
 		void (*a_sink)(void*, const std::shared_ptr<org::Buffer>&, const std::shared_ptr<org::VersionedBuffer>&, std::size_t), void* a_context);
-	/** @brief What every state's buffers hold, as a_sealed names them. */
 	void FitSceneResources(const org::services::NamedVersions& a_sealed, const SceneResourceStates& a_states, Draws::SceneFit& a_fit);
-	/** @brief Snapshot builder, once a revision's set seals and before any of its shapes. Every state's sealed. */
+	// Snapshot builder, once a revision's set seals and before any of its shapes.
 	void SealSceneResources(const org::services::NamedVersions& a_sealed, const SceneResourceStates& a_states);
 
-	/** @brief a_id's state in a_scene's tables, or empty. */
+	// Empty when a_id names none.
 	const std::shared_ptr<void>& SceneResourcesStateOf(const Draws::SceneBuffers& a_scene, Api::SceneResourcesId a_id);
-	/** @brief The state as the feature's type. Thread rules are the feature's. */
+	// Thread rules are the feature's.
 	template <class T>
 	T* SceneResourcesOf(const Draws::SceneBuffers& a_scene, Api::SceneResourcesId a_id)
 	{
 		return static_cast<T*>(SceneResourcesStateOf(a_scene, a_id).get());
 	}
-	/** @brief Same, sharing ownership. */
 	template <class T>
 	std::shared_ptr<T> SharedSceneResourcesOf(const Draws::SceneBuffers& a_scene, Api::SceneResourcesId a_id)
 	{

@@ -1,5 +1,4 @@
-// The coordinator's classification on the scene lane: category nodes refreshed from the game half's capture, subtrees tracked
-// from the mirror by prepare then merge in event order, and the per-entry verdicts.
+// The classification on the scene lane: the category nodes, the tracked subtrees and the per-entry verdicts.
 
 #include "Internal.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
@@ -38,7 +37,7 @@ namespace SceneRenderer::Scene
 		RE::NiNode* found = nullptr;
 		bool unmirrored = false;
 		const void* top = a_object;
-		// A CategoryRoot view's root is its own category node, since members of a node above it take no part in the view's phase.
+		// It is its own category node, since members of a node above it take no part in the view's phase.
 		if (ViewRoot(a_object)) {
 			a_reason = Ineligible::None;
 			a_unmirrored = !mirror.Node(a_object);
@@ -102,10 +101,9 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::TakeCategoryCapture()
 	{
-		// Taken before the drains so the portal roots it pushed are in this pass's batch.
+		// Before the drains, so the portal roots it pushed are in this pass's batch.
 		if (auto taken = channels.categoryPosted.Take()) {
-			// Out of the world the game half no longer holds the captures it made, so the replaced one may hold the last references
-			// to the world's cell nodes. The engine lane lets go of them on the main thread.
+			// Out of the world this may hold the last references to the world's cell nodes. The engine lane lets go of them on the main thread.
 			if (LeftWorld() && categoryTaken)
 				SceneRenderer::EngineReleases::PushOwner(std::move(categoryTaken));
 			categoryTaken = std::move(*taken);
@@ -114,7 +112,6 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::RefreshCategoryNodes(bool a_force)
 	{
-		// Diffed when new, or forced after a detach.
 		const auto* capture = categoryTaken.get();
 		if (!capture || (!a_force && capture->generation == channels.categoryAppliedGeneration.load(std::memory_order_relaxed)))
 			return;
@@ -155,7 +152,7 @@ namespace SceneRenderer::Scene
 				addedRoots.push_back(entry.object);
 		}
 
-		// Their content was attached before the cell was, so scan it now.
+		// Their content was attached before the cell was.
 		std::vector<RE::NiNode*> added;
 		for (auto* node : current) {
 			if (!categoryNodes.contains(node))
@@ -175,7 +172,6 @@ namespace SceneRenderer::Scene
 	{
 		const auto& current = a_capture.nodes;
 		const auto& currentRoots = a_capture.roots;
-		// Uses the index rather than a walk over every tracked entry.
 		auto& a = attachStats;
 		std::vector<RE::BSGeometry*> stale;
 		auto portalStale = [&](RE::BSGeometry* a_geometry, const RE::NiNode* a_category) {
@@ -215,9 +211,8 @@ namespace SceneRenderer::Scene
 		}
 		a.categoryMembersDropped += stale.size();
 		for (auto* geometry : stale) {
-			// A member the mirror still records stays attached, under a node that is no category now. Its record pins hold it, so a walk
-			// of its category appearing again can take it: the world end drops every category, and a load keeps what stays loaded, such
-			// as the worldspace's LOD.
+			// A member the mirror still records stays attached. The world's end drops every category, and a load keeps what stays loaded, such as
+			// the worldspace's LOD, so a walk of its category appearing again takes it through its record pins.
 			EraseTracked(geometry, "category root left");
 		}
 	}
@@ -229,7 +224,7 @@ namespace SceneRenderer::Scene
 		addSource = TrackSource::CategoryAppeared;
 		std::vector<std::pair<RE::NiAVObject*, SubtreeSource>> walked;
 		for (auto* node : a_added) {
-			// Its children from its mirror record, written by the attaches that made them. Their references come from the record pins.
+			// From its mirror record, written by the attaches that made them. Their references come from the record pins.
 			const auto* record = mirror.Node(node);
 			if (!record) {
 				++categoryChildrenMissing;
@@ -328,7 +323,7 @@ namespace SceneRenderer::Scene
 
 	const void* Coordinator::AncestorKeyOf(const void* a_object) const
 	{
-		// The nearest node of the contribution's classes, as Light Limit Fix's GetParentRoomNode finds it. Its classes were resolved at install.
+		// The nearest node of the contribution's classes, as Light Limit Fix's GetParentRoomNode finds it.
 		const auto* value = Extensions::AncestorValue();
 		if (!value)
 			return nullptr;
@@ -368,7 +363,7 @@ namespace SceneRenderer::Scene
 		auto hold = [&](RE::NiPointer<RE::BSShaderProperty>& a_held, const void* a_key, RE::NiRefObject* a_pin, std::uint32_t a_slot) {
 			if (a_held.get() == a_key)
 				return;
-			// The components' recount reads the slot's property, so recount it.
+			// The components' recount reads the slot's property.
 			if (a_slot != kNoObjectSlot)
 				NoteResidentTouched(a_slot);
 			auto next = FromPin<RE::BSShaderProperty>(a_pin);
@@ -409,8 +404,8 @@ namespace SceneRenderer::Scene
 			++r.fadeNodesFromRoots;
 			return true;
 		}
-		// On the geometry's mirror chain, the attach that recorded the chain pinned the node: a missing pin is a coverage gap. Off it, the
-		// property names another instance's node and there is none to hold until a capture brings one.
+		// An attach pins the nodes on its geometries' chains, so a pin missing there is a coverage gap. Off the chain the property names another
+		// instance's node, and there is none to hold until a capture brings one.
 		const auto* geometry = a_entry.geometry.get();
 		bool ancestor = false;
 		for (const void* at = geometry ? mirror.Parent(geometry) : nullptr; at && !ancestor; at = mirror.Parent(at))
@@ -455,7 +450,6 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::AddGeometry(RE::BSGeometry* a_geometry, RE::NiNode* a_categoryNode, Ineligible a_parentReason, GeometryPrep& a_prep)
 	{
-		// The reads were the prepare's. Here are the stores, in event order.
 		RE::NiPointer<RE::BSGeometry> reference;
 		auto it = tracked.find(a_geometry);
 		if (it != tracked.end() && it->second.geometry.get() == a_geometry)
@@ -484,7 +478,7 @@ namespace SceneRenderer::Scene
 		}
 		if (inserted) {
 			if (const auto erased = erasedByDetach.find(a_geometry); erased != erasedByDetach.end()) {
-				// A load moves many at once, so the lines are capped.
+				// A load moves many at once.
 				constexpr std::uint32_t kSplitMoveLines = 2, kSplitMoveWindow = 600;
 				if (sceneFrame / kSplitMoveWindow != splitWindow) {
 					splitWindow = sceneFrame / kSplitMoveWindow;
@@ -501,7 +495,7 @@ namespace SceneRenderer::Scene
 		entry.identity = identity.member;
 		entry.groupIdentity = identity.group;
 		entry.ownerReference = ownerReference;
-		// The engine moved the object to another room. Look it up now, since the joins write it only when they evaluate the object again.
+		// The engine moved the object to another room. The joins write it only when they evaluate the object again.
 		if (entry.ancestorKey != a_prep.ancestorKey) {
 			entry.ancestorKey = a_prep.ancestorKey;
 			if (Extensions::AncestorValueOn())
@@ -563,7 +557,7 @@ namespace SceneRenderer::Scene
 		a_out.category = nullptr;
 		a_out.unmirrored = false;
 		a_out.geometries.clear();
-		// The attach is drained a frame or more after it was queued, and a cell transition may have released the subtree.
+		// A cell transition may have released the subtree since the attach was queued.
 		if (!a_root)
 			return;
 		Ineligible reasonAbove = Ineligible::None;
@@ -632,7 +626,7 @@ namespace SceneRenderer::Scene
 		if (!a_prep.root)
 			return;
 		if (!a_prep.category) {
-			// A category walk's subtree with a record missing: the attach that made it had no hook (a coverage gap).
+			// The attach that made the missing record had no hook, a coverage gap.
 			if (a_prep.unmirrored && a_prep.source == SubtreeSource::CategoryWalk) {
 				++subtreesUnmirrored;
 				Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::Unmirrored, a_prep.root);
@@ -645,7 +639,6 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::PrepareSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots, bool a_parallel, std::vector<SubtreePrep>& a_out)
 	{
-		// Mirror reads are counted per chunk and merged in chunk order.
 		const std::size_t count = a_roots.size();
 		const std::size_t chunks = (count + kSubtreeGrain - 1) / kSubtreeGrain;
 		auto& f = fanoutStats;
@@ -782,7 +775,7 @@ namespace SceneRenderer::Scene
 		const auto view = ViewRootOf(a_tracked.categoryNode);
 		if (view == Api::kNoViewSet || !Extensions::ViewForwardDecals(view))
 			return;
-		// The forward pixel stage drops its kind's Deferred bit, as LightingShaderDescriptors does for a forward key.
+		// As LightingShaderDescriptors does for a forward key.
 		a_descriptors.pixel &= ~Extensions::PortRules(a_descriptors.port).deferredPixelBit;
 		a_descriptors.forward = true;
 		a_descriptors.forwardBlendMode = group == 2 ? a_descriptors.decalBlendMode : 0u;
@@ -827,8 +820,7 @@ namespace SceneRenderer::Scene
 			return Ineligible::Switch;
 		// Billboard outranks switch and ordered in parentReason, so the chain walk below applies their tests too.
 		const bool underBillboard = a_tracked.parentReason == Ineligible::Billboard;
-		// A particle system under billboards needs no turn. The engine updates it in AE 71061 and its UpdateWorldData (AE 74508)
-		// is empty, so the engine draws the last update's world, which the snapshot copies.
+		// A particle system under billboards needs no turn: the engine updates it in AE 71061, and its UpdateWorldData (AE 74508) is empty.
 		const bool underBillboardIsOurs = !underBillboard || [&] {
 			const auto leaf = mirror.Leaf(a_tracked.geometry.get());
 			const bool particles = leaf && ParticleGeometryType(leaf.Type());
@@ -849,14 +841,13 @@ namespace SceneRenderer::Scene
 			return Ineligible::UnsupportedParent;
 
 		const bool actors = Extensions::ParentAdmits(Api::EngineParent::Actor, Api::ParentLeaves::AllLeaves);
-		// The player's third-person root's bit is the ticket's (its rows hide the members, kHiddenBoundRadius), so its members stay.
+		// The ticket's rows hide the player's third-person members (kHiddenBoundRadius), so they stay.
 		const void* thirdPersonRoot = FrameGlobals::Current().thirdPersonRoot;
 		const void* child = nullptr;
 		const void* key = a_tracked.geometry.get();
 		std::uint32_t depth = 0;
 		for (const auto* record = mirror.Node(key); record; child = key, key = record->parent, record = key ? mirror.Node(key) : nullptr, ++depth) {
-			// The first-person root's kHidden belongs to the view, since the engine toggles it within the frame (AE 40476 at the camera
-			// switch). The chain stops before it.
+			// The engine toggles the first-person root's kHidden within the frame (AE 40476 at the camera switch), so the chain stops before it.
 			if (ViewRootOf(key) != Api::kNoViewSet)
 				break;
 			if (key != thirdPersonRoot && HiddenForWalk(key, *record)) {

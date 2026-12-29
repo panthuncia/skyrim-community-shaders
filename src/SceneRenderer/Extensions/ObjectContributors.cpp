@@ -1,5 +1,3 @@
-// The shading and frame-globals contributions' calls.
-
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "Utils/FormReload.h"

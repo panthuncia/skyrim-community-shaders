@@ -1,8 +1,5 @@
 #pragma once
 
-// Core's side of Api/ShadowViews.h. Occlusion map, shadow source and exclusion entries are resolved once at install.
-// The shadow engine reads them, and what it derives from them, as plain data on its per-object and per-frame paths.
-
 #include "SceneRenderer/Api/ShadowViews.h"
 #include "SceneRenderer/Settings/Toggles.h"
 
@@ -41,10 +38,8 @@ namespace DCLF::ShadowCameras
 
 namespace SceneRenderer::Api
 {
-	/**
-	 * @brief What importTarget gets for an ImportedTexture map: the texture and depth view to import, and whether they were supplied.
-	 * A graph-owned target also gives its graph resource, which the shadow epoch declares instead of importing again.
-	 */
+	// For an ImportedTexture map. A graph-owned target also gives its graph resource, which the shadow epoch declares instead of
+	// importing again.
 	class OcclusionTargetImport
 	{
 	public:
@@ -54,14 +49,14 @@ namespace SceneRenderer::Api
 		std::shared_ptr<org::ExternalTextureResource> graph;
 	};
 
-	/** @brief What a map's technique reads of the walked object. The nearest fade node's BSX flags are only walked when asked for. */
+	// What a map's technique reads of the walked object. The nearest fade node's BSX flags are only walked when asked for.
 	class OccluderLeaf
 	{
 	public:
 		std::uint64_t flags = 0;    // BSShaderProperty::flags
 		bool alphaTesting = false;  // NiAlphaProperty::GetAlphaTesting
 		bool referenced = false;    // its node has a reference
-		/** @brief BSX flags of the nearest fade node above the object, or -1. */
+									// Of the nearest fade node above the object, or -1.
 		std::int32_t NearestFadeNodeBsx() const { return nearestFadeBsx(*this); }
 
 		// What NearestFadeNodeBsx walks.
@@ -70,7 +65,7 @@ namespace SceneRenderer::Api
 		std::int32_t (*nearestFadeBsx)(const OccluderLeaf& a_leaf) = nullptr;
 	};
 
-	/** @brief What a map's camera gets, as values. Leave it invalid when the view is not set up. */
+	// Leave it invalid when the view is not set up.
 	class OcclusionCamera
 	{
 	public:
@@ -80,18 +75,14 @@ namespace SceneRenderer::Api
 		std::array<float, 4> port{};  // NiRect<float>: left, right, top, bottom
 	};
 
-	/** @brief A light the selection kept, and the scene frame of the selection. */
 	class ShadowLightKept
 	{
 	public:
 		const RE::BSShadowLight* light = nullptr;
-		std::uint32_t sceneFrame = 0;
+		std::uint32_t sceneFrame = 0;  // of the selection
 	};
 
-	/**
-	 * @brief What a source's camera gets: a view's light, descriptor and scene frame.
-	 * It answers with DCLF's camera, or null, and for a focus view the target's node.
-	 */
+	// A view's light, descriptor and scene frame. The source answers with DCLF's camera, or null, and for a focus view the target's node.
 	class ShadowSourceCamera
 	{
 	public:
@@ -102,7 +93,7 @@ namespace SceneRenderer::Api
 		const RE::NiAVObject* focusTarget = nullptr;
 	};
 
-	/** @brief A frame's focus targets for a source's focusTargets. Target i is marked with stencil i + 1. */
+	// Target i is marked with stencil i + 1.
 	class ShadowFocusTargets
 	{
 	public:
@@ -117,11 +108,10 @@ namespace SceneRenderer::Extensions
 {
 	inline constexpr std::size_t kOcclusionMaps = static_cast<std::size_t>(Api::OcclusionMap::Count);
 	inline constexpr std::size_t kShadowSources = static_cast<std::size_t>(Api::ShadowSource::Count);
-	// Shadow engine modes are plain, clamped and paraboloid, then one per map. Both counts are checked where they are defined.
+	// Plain, clamped and paraboloid, then one per map. Both counts are checked where they are defined.
 	inline constexpr std::size_t kShadowEngineModes = 3 + kOcclusionMaps;
 	inline constexpr std::size_t kShadowViewKinds = 4;
 
-	/** @brief A map's resolved entry. Every field keeps its default when no feature registered it. */
 	struct OcclusionMapEntry
 	{
 		bool registered = false;
@@ -155,39 +145,31 @@ namespace SceneRenderer::Extensions
 		std::uint32_t readinessCount = 0;
 		// The source an engine view draws for, by kind and whether it is a focus view. Count means DCLF has no camera for it.
 		std::array<std::array<Api::ShadowSource, 2>, kShadowViewKinds> sourceOf{};
-		// The order map targets are imported in: the precipitation mask, then the sky map.
-		std::array<Api::OcclusionMap, kOcclusionMaps> importOrder{};
+		std::array<Api::OcclusionMap, kOcclusionMaps> importOrder{};  // of the map targets
 	};
 
 	namespace Detail
 	{
-		// Written only by ResolveShadowViews on the main thread before DCLF's threads exist. Read-only after, so plain reads are safe.
 		inline ShadowViewSet resolvedShadowViews;
 	}
 
-	/** @brief Any thread, after InstallFeatures. */
 	inline const ShadowViewSet& ShadowViewsSet() { return Detail::resolvedShadowViews; }
-	/** @brief Any thread, after InstallFeatures. */
 	inline const OcclusionMapEntry& OcclusionMapOf(std::uint32_t a_map) { return ShadowViewsSet().maps[a_map]; }
-	/**
-	 * @brief Whether DCLF's pass clears a_map before it draws it. The engine's mask target needs it: RenderMask, which would
-	 * clear it, does not run. A map in a feature's own texture is cleared by its feature.
-	 * Any thread, after InstallFeatures.
-	 */
+	// Whether DCLF's pass clears a_map before it draws it. The engine's mask target needs it: RenderMask, which would clear it, does not
+	// run. A map in a feature's own texture is cleared by its feature.
 	inline bool ClearsOcclusionMap(std::uint32_t a_map)
 	{
 		return a_map < kOcclusionMaps && OcclusionMapOf(a_map).registered && OcclusionMapOf(a_map).target == Api::OcclusionTarget::EngineMask;
 	}
-	/** @brief Any thread, after InstallFeatures. */
 	inline const ShadowSourceEntry& ShadowSourceOf(Api::ShadowSource a_source) { return ShadowViewsSet().sources[static_cast<std::size_t>(a_source)]; }
-	/** @brief Render thread. a_source's camera for a_request's view, or null for an unregistered source. */
+	// Render thread. Null for an unregistered source.
 	inline const DCLF::ShadowCameras::Camera* SourceCamera(Api::ShadowSource a_source, Api::ShadowSourceCamera& a_request)
 	{
 		if (const auto& source = ShadowSourceOf(a_source); source.camera)
 			source.camera(a_request);
 		return a_request.camera;
 	}
-	/** @brief Render thread. This frame's focus targets, none when the Focus source lists none. */
+	// Render thread. None when the Focus source lists none.
 	inline void FocusTargets(Api::ShadowFocusTargets& a_targets)
 	{
 		a_targets.count = 0;
@@ -195,16 +177,12 @@ namespace SceneRenderer::Extensions
 			source.focusTargets(a_targets);
 		a_targets.count = (std::min)(a_targets.count, Api::ShadowFocusTargets::kMax);
 	}
-	/** @brief Main thread, once, after the features' installs. Builds the entries from the registered contributions. */
 	void ResolveShadowViews(std::span<const Api::OcclusionMapContribution, kOcclusionMaps> a_maps,
 		std::span<const Api::ShadowSourceContribution, kShadowSources> a_sources);
-	/** @brief Game half, once per frame. Each registered source's frameStart, in source order. */
+	// Game half, once per frame, in source order.
 	void ShadowSourcesFrameStart(std::uint32_t a_frame);
 
-	/**
-	 * @brief Whether DCLF draws occlusion map a_map: taken and available.
-	 * The available flag comes from Skylighting, whose hook drives both maps.
-	 */
+	// Whether DCLF draws occlusion map a_map. The available flag comes from Skylighting, whose hook drives both maps.
 	inline bool OcclusionOn(std::uint32_t a_map)
 	{
 		if (a_map >= kOcclusionMaps)

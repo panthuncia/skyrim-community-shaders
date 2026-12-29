@@ -55,7 +55,6 @@ namespace SceneRenderer::Api
 		CaptureGrowth,
 	};
 
-	/** @brief Whether a_point composes its lines into the report's text instead of logging them. */
 	constexpr bool ReportPointComposesText(ReportPoint a_point)
 	{
 		return a_point == ReportPoint::AsyncWorkWriteBack || a_point == ReportPoint::AsyncWorkViews || a_point == ReportPoint::AccumulatedWrites || a_point == ReportPoint::AsyncWorkForward || a_point == ReportPoint::AsyncWork ||
@@ -64,7 +63,6 @@ namespace SceneRenderer::Api
 		       a_point == ReportPoint::CaptureGrowth;
 	}
 
-	/** @brief Whether a_point belongs to the coordinator and so accepts a coordinator component's lines. */
 	constexpr bool ReportPointTakesComponents(ReportPoint a_point)
 	{
 		return a_point == ReportPoint::SceneCoordinatorGates || a_point == ReportPoint::SceneCoordinatorSet || a_point == ReportPoint::SceneCoordinatorSegments ||
@@ -72,10 +70,7 @@ namespace SceneRenderer::Api
 		       a_point == ReportPoint::SceneCoordinatorLastPass || a_point == ReportPoint::CaptureCensus || a_point == ReportPoint::CaptureGrowth;
 	}
 
-	/**
-	 * @brief A feature's report lines. Set `lines` for a point that logs, or `text` for one that composes text.
-	 * componentText replaces either at a coordinator point, and must be registered after its component.
-	 */
+	/** @brief Set `lines` for a point that logs, or `text` for one that composes text. componentText replaces either at a coordinator point. */
 	struct ReportLines
 	{
 		std::string_view name;

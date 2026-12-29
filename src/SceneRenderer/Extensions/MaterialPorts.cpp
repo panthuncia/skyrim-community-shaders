@@ -1,5 +1,3 @@
-// The material ports' table and calls.
-
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 
@@ -34,10 +32,10 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// BSShaderMaterial's texCoordOffset and texCoordScale, two 8-byte buffers. Every kind has them.
+		// BSShaderMaterial's texCoordOffset and texCoordScale, which every kind has.
 		constexpr std::uint16_t kTransformsFirst = 0xc, kTransformsEnd = 0x2c;
 
-		// Written only during InstallFeatures, before DCLF's threads exist. Read-only after.
+		// Written only during InstallFeatures.
 		MaterialPortEntries& PortTable()
 		{
 			static MaterialPortEntries table;
@@ -64,7 +62,6 @@ namespace SceneRenderer::Extensions
 			entry.name = port.name;
 			entry.shaderType = port.shaderType;
 			entry.objectClass = port.objectClass;
-			// Read the engine addresses once here, never per capture.
 			entry.rtti = port.propertyRtti ? port.propertyRtti() : nullptr;
 			entry.vtable = port.materialVtable ? port.materialVtable() : nullptr;
 			entry.materialBytes = port.materialBytes;
@@ -76,7 +73,7 @@ namespace SceneRenderer::Extensions
 			if (const std::uint32_t variable = port.rules.frameVSVariable; variable < vs.count)
 				for (std::uint32_t c = 0; c < vs.size[variable] && c < 4; ++c)
 					entry.space.frameVSFloats.push_back(vs.offset[variable] + c);
-			// The bytes the frame owns: the texture transforms plus the declared spans, merged.
+			// The bytes the frame owns: the texture transforms and the declared spans, merged.
 			entry.frameVariables = port.frameVariables;
 			entry.frameSpans = { { kTransformsFirst, kTransformsEnd } };
 			for (const auto& variable : port.frameVariables) {

@@ -1,7 +1,4 @@
-// The extension registry: the install context features register with, and the lists it fills.
-
 #include "SceneRenderer/Extensions/Registry.h"
-#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/Commits.h"
@@ -23,6 +20,7 @@
 #include "SceneRenderer/Extensions/PaletteRows.h"
 #include "SceneRenderer/Extensions/PrimaryView.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
+#include "SceneRenderer/Extensions/Refuse.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Extensions/ShadowEpochs.h"
@@ -50,38 +48,36 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Defaults the show veto stubs load when no veto is registered. They never open and never veto.
+		// What the show veto stubs load when no veto is registered.
 		const std::atomic<std::uint32_t> kShowVetoClosed{ 0 };
 		bool NoShowVeto(const void*) { return false; }
 
-		// Written only during InstallFeatures on the main thread, before DCLF's threads exist. Read-only after that.
+		// Written only during InstallFeatures.
 		struct Lists
 		{
-			std::vector<FrameRowSetEntry> pools;
-			std::vector<PayloadProductEntry> products;
+			std::vector<Api::FrameRowSet> pools;
+			std::vector<Api::PayloadProduct> products;
 			std::vector<SceneResourcesEntry> sceneResources;
 			std::uint32_t sceneResourceInputs = 0;
-			std::vector<CommitHookEntry> commitHooks;
-			std::vector<FrameBindingEntry> frameBindings;
-			std::vector<ReportLinesEntry> reportLines;
+			std::vector<Api::CommitHook> commitHooks;
+			std::vector<Api::FrameBinding> frameBindings;
+			std::vector<Api::ReportLines> reportLines;
 			std::vector<Api::OwnedRootsObserver> ownedRootsObservers;
-			std::vector<EngineChannelEntry> engineChannels;
-			// Engine channels needed by name, bound once every install has run.
+			std::vector<Api::EngineChannel> engineChannels;
 			std::vector<std::string> engineChannelNeeds;
-			// The show veto cells. Their address stays fixed for the session.
+			// Its address stays fixed for the session.
 			Api::ShowVeto showVeto{ &kShowVetoClosed, &NoShowVeto };
 			bool showVetoRegistered = false;
 			std::uint32_t reservedHiddenSites = 0;
-			std::vector<TableFamilyEntry> tableFamilies;
-			std::vector<CoordinatorComponentEntry> coordinatorComponents;
+			std::vector<Api::TableFamily> tableFamilies;
+			std::vector<Api::CoordinatorComponent> coordinatorComponents;
 			// Per entry class, whether the component that follows it takes it.
 			std::array<bool, static_cast<std::size_t>(Api::EntryClass::Count)> entryClassesTaken{};
 			TechniqueEntries techniques{};
 			GeometryTypesPorted geometryTypes{};
-			// Per geometry type, its contribution. geometryType 0xFF means none.
+			// geometryType 0xFF means none.
 			GeometryTypeContributions geometryTypeContributions{};
 			EntryClassRules entryClassRules{};
-			// Owner classes by form type, and their timing labels.
 			OwnerClasses ownerClasses{};
 			std::array<bool, static_cast<std::size_t>(Api::EntryClass::Count)> ownerClassRegistered{};
 			std::string ownedLabel = "owned", ownedWithoutRecordLabel = "owned without a record";
@@ -92,37 +88,31 @@ namespace SceneRenderer::Extensions
 			Api::UnheldRootsContribution unheldRoots{};
 			std::vector<std::pair<const void*, Api::GeometryRootContribution>> geometryRoots;  // by class
 			std::vector<Api::GeometryClaimContribution> geometryClaims;
-			std::vector<ShadingContributionEntry> shadingContributions;
+			std::vector<Api::ShadingContribution> shadingContributions;
 			std::vector<FrameGlobalsEntry> frameGlobals;
 			std::uint32_t frameGlobalsFloats = 0;
-			// The view sets' contributions, in registration order: a set's id is its index.
+			// A set's id is its index.
 			std::vector<Api::ViewContribution> views;
 			std::vector<Api::ViewWork> viewWork;
 			std::array<Api::ViewRootContribution, kViewRoots> viewRoots{};
 			std::vector<Api::CullHiddenSource> cullHiddenSources;
-			// Per map and per source, its contribution. Count means none.
+			// Here and below, a slot whose enum is Count or whose name is empty has no contribution.
 			std::array<Api::OcclusionMapContribution, kOcclusionMaps> occlusionMaps{};
 			std::array<Api::ShadowSourceContribution, kShadowSources> shadowSources{};
-			// An empty name means none.
 			std::array<Api::DrawFamilyContribution, kDrawFamilies> drawFamilies{};
-			// Per slot, its range, including held groups' ranges.
+			// Including the held groups' ranges.
 			std::array<Api::MainRangeContribution, kMainRangeSlots> mainRanges{};
-			// A null near twin target means none.
 			std::vector<HeldGroupEntry> heldGroups;
-			NearTwinEntry nearTwin;
-			// Per slot, its range. Count means none.
+			Api::NearTwinContribution nearTwin{};
 			std::array<Api::DeferredRangeContribution, kDeferredRanges> deferredRanges{};
-			// An input's index is its id.
-			std::vector<ClassifyInputEntry> classifyInputs;
+			std::vector<Api::ClassifyInputContribution> classifyInputs;
 			std::vector<std::string> classifyInputNeeds;
 			std::vector<FrameGraphBuffersEntry> frameGraphBuffers;
-			std::vector<FrameDataEntry> frameData;
-			// An empty name means none.
+			std::vector<Api::FrameData> frameData;
 			Api::LightVolumesContribution lightVolumes{};
 			Api::SunVolumeContribution sunVolume{};
 			Api::AncestorValueContribution ancestorValue{};
 			std::vector<Api::LatePoseContribution> latePoses;
-			// Entry class Count means none.
 			Api::VertexStreamContribution vertexStream{};
 			Api::MainCullInputContribution mainCullInput{};
 			std::array<Api::CullBinding, kCullBindingSlots> cullBindings{};
@@ -132,7 +122,7 @@ namespace SceneRenderer::Extensions
 			Api::ShadowEpochsContribution shadowEpochs{};
 			std::string shadowEpochsFeature;
 			Api::RootStatesContribution rootStates{};
-			// Indexed by palette rows class minus 1. itemClass Count means none.
+			// By palette rows class minus 1.
 			std::array<Api::PaletteRowsContribution, Api::kPaletteRowsClasses> paletteRows{};
 			std::vector<Api::ShadingFieldContribution> shadingFields;
 			std::array<bool, kShadingRowFields> shadingFieldTaken{};
@@ -140,9 +130,9 @@ namespace SceneRenderer::Extensions
 			std::array<Api::MaterialPortContribution, kMaterialKinds> materialPorts{};
 			std::size_t materialPortCount = 0;
 			std::array<Api::ProgramFamilyContribution, kProgramFamilies> programFamilies{};
-			// Rows are sorted by row at the end.
-			std::vector<FrameConstantRowEntry> frameConstantRows;
-			std::vector<FrameTextureEntry> frameTextures;
+			// Sorted by row at the end.
+			std::vector<Api::FrameConstantRow> frameConstantRows;
+			std::vector<Api::FrameTexture> frameTextures;
 			std::array<std::uint8_t, kTextureRegisters> frameTextureIndices = [] {
 				std::array<std::uint8_t, kTextureRegisters> indices{};
 				indices.fill(kNoFrameTexture);
@@ -157,93 +147,36 @@ namespace SceneRenderer::Extensions
 			std::vector<MaterialContributorEntry> materialContributors;
 			std::uint32_t materialTextureRegisters = 0, materialWitnessWords = 0;
 			LightingJoinRules lightingJoinRules;
-			// Per shader stage, the per-draw constant buffer registers, Core's and the declared ones.
+			// Per shader stage, Core's and the declared ones.
 			std::array<std::uint32_t, 2> perDrawMasks{ kCorePerDrawVS, kCorePerDrawPS };
 			bool installed = false;
 		};
 
-		/** @brief The material contributor registered so far that binds a_register, or null. */
 		const MaterialContributorEntry* MaterialRegisterAt(const Lists& a_lists, std::uint32_t a_register)
 		{
 			for (const auto& contributor : a_lists.materialContributors)
-				if (std::ranges::find(contributor.registers, a_register) != contributor.registers.end())
+				if (std::ranges::find(contributor.textureRegisters, a_register) != contributor.textureRegisters.end())
 					return &contributor;
 			return nullptr;
 		}
 
-		/** @brief Adds a_range by its slot. A held group's range passes no object class. */
+		// A held group's range passes no object class.
 		void AddMainRange(Lists& a_lists, std::string_view a_who, const Api::MainRangeContribution& a_range, bool a_heldGroup)
 		{
 			const bool classValid = a_heldGroup ? a_range.objectClass == Api::ObjectClass::Count :
 			                                      a_range.objectClass < Api::ObjectClass::Count && a_lists.objectClasses[static_cast<std::size_t>(a_range.objectClass)];
 			if (a_range.slot >= Api::MainRangeSlot::Count || a_range.name.empty() || !classValid ||
 				(a_range.depthPrepass && a_range.slot >= Api::MainRangeSlot::Appended0))
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete main range", a_who));
+				Refuse("{} registered an incomplete main range", a_who);
 			for (const auto& other : a_lists.mainRanges)
 				if (other.slot != Api::MainRangeSlot::Count && other.order == a_range.order)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s main range {} takes order {}, which {} has", a_who, a_range.name, static_cast<std::uint32_t>(a_range.order), other.name));
+					Refuse("{}'s main range {} takes order {}, which {} has", a_who, a_range.name, a_range.order, other.name);
 			auto& entry = a_lists.mainRanges[static_cast<std::size_t>(a_range.slot)];
 			if (entry.slot != Api::MainRangeSlot::Count)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes main range slot {}, which another registration has", a_who,
-															   static_cast<std::uint32_t>(a_range.slot)));
+				Refuse("{} contributes main range slot {}, which another registration has", a_who, fmt::underlying(a_range.slot));
 			entry = a_range;
 		}
 
-		/** @brief Adds a_group and its main range. */
-		void AddHeldGroup(Lists& a_lists, std::string_view a_who, const Api::HeldGroupContribution& a_group)
-		{
-			if (a_group.slot < Api::MainRangeSlot::Appended0 || a_group.slot >= Api::MainRangeSlot::Count || a_group.name.empty() || !a_group.propertyFlags ||
-				a_group.heldWhile.index >= a_lists.classifyInputs.size())
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete held group", a_who));
-			AddMainRange(a_lists, a_who, { .slot = a_group.slot, .name = a_group.name, .order = a_group.order }, true);
-			const auto group = static_cast<std::uint32_t>(a_group.slot) - static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + 1;
-			a_lists.heldGroups.push_back({ a_group.heldWhile, group, a_group.propertyFlags });
-		}
-
-		/** @brief Sets the one near twin. */
-		void SetNearTwin(Lists& a_lists, std::string_view a_who, const Api::NearTwinContribution& a_twin)
-		{
-			if (a_twin.name.empty() || a_twin.resource.empty() || !a_twin.nearTest || !a_twin.graph)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete near twin", a_who));
-			if (a_lists.nearTwin.graph)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered near twin {}, which {} has", a_who, a_twin.name, a_lists.nearTwin.name));
-			a_lists.nearTwin = { std::string(a_twin.name), std::string(a_twin.resource), a_twin.nearTest, a_twin.graph };
-		}
-
-		/** @brief Adds a_port at the next material kind and returns that kind. */
-		std::uint8_t AddMaterialPort(Lists& a_lists, std::string_view a_who, const Api::MaterialPortContribution& a_port)
-		{
-			const auto spaceValid = [](const Api::MaterialStageSpace& a_stage) {
-				return a_stage.variables <= kMaxStageVariables && (a_stage.names.empty() || a_stage.names.size() == a_stage.variables);
-			};
-			const bool classValid = a_port.objectClass < Api::ObjectClass::Count && a_lists.objectClasses[static_cast<std::size_t>(a_port.objectClass)];
-			if (a_port.shaderType == RE::BSShader::Type::Lighting || a_port.shaderType >= RE::BSShader::Type::Total || !classValid || a_port.name.empty() || !a_port.propertyRtti ||
-				!a_port.materialVtable || !a_port.capture || !a_port.derive || !a_port.evaluate || !a_port.shading || !spaceValid(a_port.vs) || !spaceValid(a_port.ps))
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete material port", a_who));
-			// Each frame variable must name a variable of its stage and read only bytes its material has.
-			const auto readable = [&](const std::array<Api::MaterialFrameComponent, 4>& a_components) {
-				return std::all_of(a_components.begin(), a_components.end(), [&](const Api::MaterialFrameComponent& a_component) {
-					return a_component.source + 4u <= a_port.materialBytes &&
-					       (a_component.scale == Api::MaterialFrameComponent::kNoScale || a_component.scale + 4u <= a_port.materialBytes);
-				});
-			};
-			if (a_port.frameVariables.size() > Api::kMaxMaterialFrameVariables)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material port declares more than kMaxMaterialFrameVariables frame variables: grow it first", a_who));
-			for (const auto& variable : a_port.frameVariables)
-				if (variable.variable >= (variable.pixel ? a_port.ps.variables : a_port.vs.variables) || variable.first >= variable.end ||
-					variable.end > a_port.materialBytes || !readable(variable.components) || !readable(variable.alternate))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material port declares a frame variable outside its space or material", a_who));
-			for (std::size_t kind = 1; kind < a_lists.materialPortCount; ++kind)
-				if (a_lists.materialPorts[kind].shaderType == a_port.shaderType)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material port takes shader type {}, which another port has", a_who,
-																   static_cast<std::uint32_t>(a_port.shaderType)));
-			if (a_lists.materialPortCount >= kMaterialKinds)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material port is one past kMaterialKinds: grow it first", a_who));
-			a_lists.materialPorts[a_lists.materialPortCount] = a_port;
-			return static_cast<std::uint8_t>(a_lists.materialPortCount++);
-		}
-
-		/** @brief Whether a draw family or program family registered so far builds from a_shaderType. */
 		bool ProgramShaderTaken(const Lists& a_lists, std::uint8_t a_shaderType)
 		{
 			for (const auto& family : a_lists.drawFamilies)
@@ -255,7 +188,6 @@ namespace SceneRenderer::Extensions
 			return false;
 		}
 
-		/** @brief Whether a_root already has an owner. */
 		bool ViewRootTaken(const Lists& a_lists, Api::ViewRoot a_root)
 		{
 			if (a_lists.viewRoots[static_cast<std::size_t>(a_root)].root != Api::ViewRoot::Count)
@@ -266,7 +198,7 @@ namespace SceneRenderer::Extensions
 			return false;
 		}
 
-		/** @brief Whether a_faces are all set or all unset. */
+		// Whether the fields are all set or all unset.
 		bool DrawFamilyFacesComplete(const Api::DrawFamilyContribution::Faces& a_faces)
 		{
 			const int callbacks = (a_faces.declare ? 1 : 0) + (a_faces.record ? 1 : 0) + (a_faces.row ? 1 : 0) + (a_faces.lists ? 1 : 0) + (a_faces.face ? 1 : 0);
@@ -275,33 +207,6 @@ namespace SceneRenderer::Extensions
 			return callbacks == 0 ? data == 0 : callbacks == 5 && data == 7;
 		}
 
-		/** @brief Adds a_family by its family. */
-		void AddProgramFamily(Lists& a_lists, std::string_view a_who, const Api::ProgramFamilyContribution& a_family)
-		{
-			if (a_family.family >= Api::ProgramFamily::Count || a_family.shaderType == RE::BSShader::Type::Lighting || a_family.shaderType >= RE::BSShader::Type::Total ||
-				a_family.name.empty() || a_family.keyName.empty() || a_family.sourcePath.empty() || !a_family.programSource)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete program family", a_who));
-			auto& entry = a_lists.programFamilies[static_cast<std::size_t>(a_family.family)];
-			if (entry.family != Api::ProgramFamily::Count)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes program family {}, which {} has", a_who, a_family.name, entry.name));
-			if (ProgramShaderTaken(a_lists, a_family.shaderType))
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s program family {} takes shader type {}, which another family has", a_who, a_family.name,
-															   static_cast<std::uint32_t>(a_family.shaderType)));
-			entry = a_family;
-		}
-
-		/** @brief Adds a_row. */
-		void AddFrameConstantRow(Lists& a_lists, std::string_view a_who, const Api::FrameConstantRow& a_row)
-		{
-			if (a_row.name.empty() || !a_row.sample || a_row.row < kFrameConstantRowFirst || a_row.row >= kFrameConstantRowsEnd)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete frame constant row", a_who));
-			for (const auto& row : a_lists.frameConstantRows)
-				if (row.row == a_row.row)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame constant row {} takes c{}, which {} has", a_who, a_row.name, a_row.row, row.name));
-			a_lists.frameConstantRows.push_back({ std::string(a_row.name), a_row.row, a_row.sample });
-		}
-
-		/** @brief The frame graph buffers registered so far that read a_register, or null. */
 		const FrameGraphBuffersEntry* GraphBuffersAt(const Lists& a_lists, std::uint32_t a_register)
 		{
 			for (const auto& buffers : a_lists.frameGraphBuffers)
@@ -310,7 +215,7 @@ namespace SceneRenderer::Extensions
 			return nullptr;
 		}
 
-		/** @brief Fatal when Core, a frame binding, texture, graph buffer, frame data or material contributor has a_register, which a_what of a_who asks for. */
+		// Fatal when anything else has a_register, which a_what of a_who asks for.
 		void RequireFreeRegister(const Lists& a_lists, std::string_view a_who, std::string_view a_what, std::uint32_t a_register)
 		{
 			std::string_view holder;
@@ -329,68 +234,10 @@ namespace SceneRenderer::Extensions
 			if (const auto* contributor = MaterialRegisterAt(a_lists, a_register))
 				holder = contributor->name;
 			if (!holder.empty())
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s {} takes t{}, which {} has", a_who, a_what, a_register, holder));
+				Refuse("{}'s {} takes t{}, which {} has", a_who, a_what, a_register, holder);
 		}
 
-		/** @brief Adds a_buffers. */
-		void AddFrameGraphBuffers(Lists& a_lists, std::string_view a_who, const Api::FrameGraphBuffers& a_buffers)
-		{
-			std::uint32_t count = 0;
-			while (count < a_buffers.resources.size() && !a_buffers.resources[count].empty())
-				++count;
-			bool gap = false;
-			for (std::size_t r = count; r < a_buffers.resources.size(); ++r)
-				gap = gap || !a_buffers.resources[r].empty();
-			const auto first = a_buffers.firstRegister;
-			if (a_buffers.name.empty() || !a_buffers.indices || !count || gap || first < kPixelTextureSlots || first >= kTextureRegisters ||
-				count > kTextureRegisters - first)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete frame graph buffers", a_who));
-			for (std::uint32_t r = first; r < first + count; ++r) {
-				RequireFreeRegister(a_lists, a_who, fmt::format("frame graph buffers {}", a_buffers.name), r);
-				a_lists.frameNullKinds[r] = org::runtime::NullViewKind::StructuredBuffer;
-			}
-			// A commit keeps each registration's indices in a fixed array.
-			if (a_lists.frameGraphBuffers.size() >= kFrameGraphBufferSlots)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame graph buffers {} are one past kFrameGraphBufferSlots: grow it first", a_who, a_buffers.name));
-			auto& entry = a_lists.frameGraphBuffers.emplace_back();
-			entry.name = std::string(a_buffers.name);
-			entry.firstRegister = first;
-			entry.count = count;
-			for (std::uint32_t r = 0; r < count; ++r)
-				entry.resources[r] = std::string(a_buffers.resources[r]);
-			entry.indices = a_buffers.indices;
-		}
-
-		/** @brief Adds a_texture. */
-		void AddFrameTexture(Lists& a_lists, std::string_view a_who, const Api::FrameTexture& a_texture)
-		{
-			const auto r = a_texture.textureRegister;
-			const bool graphIds = std::ranges::any_of(a_texture.graphResources, [](std::string_view a_id) { return !a_id.empty(); });
-			if (a_texture.name.empty() || (!a_texture.view && !a_texture.graphId && !a_texture.faces) || (a_texture.graphId && !graphIds) || (a_texture.standingGraphId && !a_texture.graphId) ||
-				r < kPixelTextureSlots || r >= kTextureRegisters)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete frame texture", a_who));
-			RequireFreeRegister(a_lists, a_who, fmt::format("frame texture {}", a_texture.name), r);
-			// A colour commit samples every view into a fixed array.
-			if (a_lists.frameTextures.size() >= kFrameTextureSlots)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame texture {} is one past kFrameTextureSlots: grow it first", a_who, a_texture.name));
-			a_lists.frameTextureIndices[r] = static_cast<std::uint8_t>(a_lists.frameTextures.size());
-			a_lists.frameNullKinds[r] = a_texture.declared;
-			a_lists.frameTextures.push_back({ std::string(a_texture.name), r, a_texture.view, a_texture.faces || a_texture.view, a_texture.graphResources,
-				a_texture.facesGraphResources, a_texture.graphId, a_texture.standingGraphId, a_texture.depth });
-		}
-
-		/** @brief Adds a_data. */
-		void AddFrameData(Lists& a_lists, std::string_view a_who, const Api::FrameData& a_data)
-		{
-			const auto r = a_data.textureRegister;
-			if (a_data.name.empty() || !a_data.contents || !a_data.stride || !a_data.elements || r < kPixelTextureSlots || r >= kTextureRegisters)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete frame data", a_who));
-			RequireFreeRegister(a_lists, a_who, fmt::format("frame data {}", a_data.name), r);
-			a_lists.frameNullKinds[r] = org::runtime::NullViewKind::StructuredBuffer;
-			a_lists.frameData.push_back({ std::string(a_data.name), r, a_data.stride, a_data.elements, a_data.contents });
-		}
-
-		/** @brief Whether a_contributor has everything its stage needs and ascending registers within t16-t127. */
+		// Its registers must ascend, within t16-t127.
 		bool MaterialContributorComplete(const Api::MaterialContributor& a_contributor)
 		{
 			const bool stageValid = a_contributor.stage == Api::MaterialStage::Replace ? a_contributor.takesPass && !a_contributor.covers :
@@ -406,171 +253,16 @@ namespace SceneRenderer::Extensions
 			       registersValid && (!a_contributor.textures || !registers.empty());
 		}
 
-		/** @brief Adds a_contributor. Each contributor's registers take consecutive feature texture slots. */
-		void AddMaterialContributor(Lists& a_lists, std::string_view a_who, const Api::MaterialContributor& a_contributor)
-		{
-			if (!MaterialContributorComplete(a_contributor))
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete material contributor", a_who));
-			const auto registers = a_contributor.textureRegisters;
-			for (const std::uint32_t r : registers)
-				RequireFreeRegister(a_lists, a_who, fmt::format("material contributor {}", a_contributor.name), r);
-			if (!registers.empty())
-				for (const auto& other : a_lists.materialContributors)
-					if (!other.registers.empty() && registers.front() <= other.registers.back() && other.registers.front() <= registers.back())
-						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material contributor {} takes t{}-t{}, which overlap {}'s", a_who, a_contributor.name,
-																	   registers.front(), registers.back(), other.name));
-			// The feature texture slots are frozen by the row header and the HLSL decode.
-			constexpr std::uint32_t first = PulledSource::kFirstFeatureTexture, end = first + kFeatureTextureSlots;
-			if (!registers.empty() && (registers.front() < first || registers.back() >= end))
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material contributor {} takes t{}-t{}, outside the features' t{}-t{}", a_who, a_contributor.name,
-															   registers.front(), registers.back(), first, end - 1));
-			if (a_lists.materialTextureRegisters + registers.size() > kFeatureTextureSlots)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material contributor {} takes registers past kFeatureTextureSlots", a_who, a_contributor.name));
-			if (a_lists.materialWitnessWords + a_contributor.witnessWords > kMaterialContributorWitnessWords)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material contributor {} writes witness words past kMaterialContributorWitnessWords: grow it first",
-															   a_who, a_contributor.name));
-			if (a_lists.materialContributors.size() >= kMaterialContributorSlots)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material contributor {} is one past kMaterialContributorSlots: grow it first", a_who,
-															   a_contributor.name));
-			a_lists.materialTextureRegisters += static_cast<std::uint32_t>(registers.size());
-			a_lists.materialWitnessWords += a_contributor.witnessWords;
-			auto& entry = a_lists.materialContributors.emplace_back();
-			entry.name = std::string(a_contributor.name);
-			entry.stage = a_contributor.stage;
-			entry.order = a_contributor.order;
-			entry.registers = registers;
-			entry.witnessWords = a_contributor.witnessWords;
-			entry.signatureBits = a_contributor.signatureBits;
-			entry.materialClass = a_contributor.materialClass;
-			entry.textures = a_contributor.textures;
-			entry.sample = a_contributor.sample;
-			entry.takesPass = a_contributor.takesPass;
-			entry.covers = a_contributor.covers;
-			entry.evaluate = a_contributor.evaluate;
-		}
-
-		/** @brief Adds a_fact as the next fact bit and returns it. */
-		Api::ReferenceFactId AddReferenceFact(Lists& a_lists, std::string_view a_who, const Api::ReferenceFact& a_fact)
-		{
-			auto& rules = a_lists.lightingJoinRules;
-			const bool valued = a_fact.value != nullptr;
-			if (a_fact.name.empty() || valued == (a_fact.sample != nullptr) || (valued ? a_fact.width == 0 || a_fact.width > 16 : a_fact.width != 1))
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete reference fact", a_who));
-			if (rules.factCount >= kReferenceFactSlots)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s reference fact {} is one past kReferenceFactSlots: grow it first", a_who, a_fact.name));
-			if (rules.factBits + a_fact.width > 32)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s reference fact {} does not fit the node record's 32 fact bits", a_who, a_fact.name));
-			const std::uint32_t first = rules.factBits;
-			const std::uint32_t mask = (1u << a_fact.width) - 1u;
-			if (valued && (a_fact.noneValue & ~mask))
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s reference fact {} has a none value past its width", a_who, a_fact.name));
-			rules.facts[rules.factCount++] = { std::string(a_fact.name), a_fact.none, a_fact.sample, a_fact.value, first, a_fact.width };
-			rules.factBits += a_fact.width;
-			rules.factsNone |= (valued ? a_fact.noneValue : (a_fact.none ? 1u : 0u)) << first;
-			return { first, a_fact.width };
-		}
-
-		/** @brief Adds a_bits. */
-		void AddPropertyBits(Lists& a_lists, std::string_view a_who, const Api::PropertyBits& a_bits)
-		{
-			auto& rules = a_lists.lightingJoinRules;
-			if (a_bits.name.empty() || !a_bits.bits || !a_bits.capture)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete property bits", a_who));
-			if (a_bits.bits & rules.propertyBitsTaken)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s property bits {} ({:#x}) take bits another registration has", a_who, a_bits.name, a_bits.bits));
-			if (rules.propertyBitsCount >= kPropertyBitsSlots)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s property bits {} are one past kPropertyBitsSlots: grow it first", a_who, a_bits.name));
-			rules.propertyBits[rules.propertyBitsCount++] = { std::string(a_bits.name), a_bits.bits, a_bits.capture, a_bits.ports };
-			rules.propertyBitsTaken = static_cast<std::uint16_t>(rules.propertyBitsTaken | a_bits.bits);
-		}
-
-		/** @brief Adds a_flag. */
-		void AddLightingObjectFlag(Lists& a_lists, std::string_view a_who, const Api::LightingObjectFlag& a_flag)
-		{
-			auto& rules = a_lists.lightingJoinRules;
-			if (!std::has_single_bit(a_flag.objectFlag) || !std::has_single_bit(a_flag.recordFlag) || !a_flag.applies)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete Lighting object flag", a_who));
-			for (std::uint32_t i = 0; i < rules.objectFlagCount; ++i)
-				if (rules.objectFlags[i].objectFlag == a_flag.objectFlag || rules.objectFlags[i].recordFlag == a_flag.recordFlag)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s Lighting object flag {:#x} (record flag {:#x}) is another registration's", a_who,
-																   a_flag.objectFlag, a_flag.recordFlag));
-			if (rules.objectFlagCount >= kLightingObjectFlagSlots)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s Lighting object flag {:#x} is one past kLightingObjectFlagSlots: grow it first", a_who,
-															   a_flag.objectFlag));
-			rules.objectFlags[rules.objectFlagCount++] = a_flag;
-		}
-
-		/** @brief Adds a_bit. */
-		void AddFeatureObjectBit(Lists& a_lists, std::string_view a_who, const Api::FeatureObjectBit& a_bit)
-		{
-			auto& rules = a_lists.lightingJoinRules;
-			// An exclusion is below 1 << 8: the CPU pipeline's Sun lanes carry them in 8 lane flag bits (Direct::kLaneSunCasterExclusionMask).
-			if (!std::has_single_bit(a_bit.bit) || (a_bit.excludesSunCasters && a_bit.bit >= (1u << 8)) || !a_bit.applies || (a_bit.recordFlag && !std::has_single_bit(a_bit.recordFlag)))
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete feature object bit", a_who));
-			if (rules.featureBitsTaken & a_bit.bit)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s feature object bit {:#x} is another registration's", a_who, a_bit.bit));
-			if (rules.featureBitCount >= kFeatureObjectBitSlots)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s feature object bit {:#x} is one past kFeatureObjectBitSlots: grow it first", a_who, a_bit.bit));
-			for (std::uint32_t i = 0; i < rules.featureBitCount; ++i)
-				if (a_bit.recordFlag && rules.featureBits[i].recordFlag == a_bit.recordFlag)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s feature object bit {:#x} has the record flag {:#x} of another", a_who, a_bit.bit, a_bit.recordFlag));
-			rules.featureBits[rules.featureBitCount++] = a_bit;
-			rules.featureBitsTaken |= a_bit.bit;
-			if (a_bit.excludesSunCasters)
-				rules.sunCasterExclusions |= a_bit.bit;
-			if (a_bit.emissiveScale) {
-				if (rules.emissiveScale)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered a second emissive scale", a_who));
-				rules.emissiveScale = a_bit.emissiveScale;
-				rules.emissiveScaleBit = a_bit.bit;
-			}
-		}
-
-		/** @brief Adds a_rules' masks and derivePass. */
-		void AddLightingPassRules(Lists& a_lists, std::string_view a_who, const Api::LightingPassRules& a_rules)
-		{
-			auto& rules = a_lists.lightingJoinRules;
-			auto& masks = rules.passMasks;
-			const bool empty = !a_rules.pixelKeep && !a_rules.pixelMoveFrom && !a_rules.rawWhen && !a_rules.rawSet && !a_rules.rawFlip && !a_rules.derivePass;
-			if (empty || (a_rules.pixelKeep & ~kLightingPixelSplitBits) || (a_rules.pixelMoveTo && !a_rules.pixelMoveFrom) || ((a_rules.rawSet || a_rules.rawFlip) && !a_rules.rawWhen))
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete Lighting pass rules", a_who));
-			// SetupGeometry's raw technique takes only one rule.
-			if (a_rules.rawWhen && masks.rawWhen)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s Lighting pass rules give a raw technique rule, which another registration has", a_who));
-			if (a_rules.derivePass && rules.deriveCount >= kLightingPassDeriveSlots)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s Lighting pass rules' derivePass is one past kLightingPassDeriveSlots: grow it first", a_who));
-			masks.pixelKeep |= a_rules.pixelKeep;
-			if (a_rules.rawWhen)
-				masks.rawWhen = a_rules.rawWhen, masks.rawSet = a_rules.rawSet, masks.rawFlip = a_rules.rawFlip;
-			if (a_rules.pixelMoveFrom) {
-				if (masks.pixelMoveFrom || !std::has_single_bit(a_rules.pixelMoveFrom) || !std::has_single_bit(a_rules.pixelMoveTo))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s Lighting pass rules move a pixel bit twice, or not one bit to one bit", a_who));
-				masks.pixelMoveFrom = a_rules.pixelMoveFrom;
-				masks.pixelMoveTo = a_rules.pixelMoveTo;
-			}
-			if (a_rules.derivePass)
-				rules.derives[rules.deriveCount++] = a_rules.derivePass;
-		}
-
-		/** @brief Adds a_buffer's register to its stage's per-draw mask. */
-		void AddPerDrawBuffer(Lists& a_lists, std::string_view a_who, const Api::PerDrawBuffer& a_buffer)
-		{
-			const auto stage = static_cast<std::size_t>(a_buffer.stage);
-			if (a_buffer.name.empty() || stage >= a_lists.perDrawMasks.size() || a_buffer.constantRegister >= kConstantBufferRegisters)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} declared an incomplete per-draw buffer", a_who));
-			const std::uint32_t bit = 1u << a_buffer.constantRegister;
-			if (CorePerDrawMask(a_buffer.stage) & bit)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s per-draw buffer {} takes b{}, which Core binds per draw", a_who, a_buffer.name, a_buffer.constantRegister));
-			if (a_lists.perDrawMasks[stage] & bit)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s per-draw buffer {} takes b{}, which another declaration has", a_who, a_buffer.name,
-															   a_buffer.constantRegister));
-			a_lists.perDrawMasks[stage] |= bit;
-		}
-
 		Lists& Registered()
 		{
 			static Lists lists;
 			return lists;
+		}
+
+		template <class T>
+		const T* OrNull(const T& a_contribution, bool a_given)
+		{
+			return a_given ? &a_contribution : nullptr;
 		}
 
 		class Context final : public Api::InstallContext
@@ -581,11 +273,10 @@ namespace SceneRenderer::Extensions
 
 			Api::FrameRowSetId RegisterFrameRowSet(const Api::FrameRowSet& a_pool) override
 			{
-				// A GPU-written row set has no sample or send. Every row set says how many rows its version holds.
+				// A GPU-written row set has no sample or send.
 				if (a_pool.name.empty() || !a_pool.stride || !a_pool.kick || !a_pool.require || (!a_pool.gpuWritten && (!a_pool.sample || !a_pool.send)))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete frame row set", feature));
-				lists.pools.push_back({ std::string(a_pool.name), a_pool.stride, a_pool.perRender, a_pool.gpuWritten, a_pool.frameStart, a_pool.kick, a_pool.sample,
-					a_pool.send, a_pool.require, a_pool.postRows, a_pool.startsCulls });
+					Refuse("{} registered an incomplete frame row set", feature);
+				lists.pools.push_back(a_pool);
 				return { static_cast<std::uint32_t>(lists.pools.size() - 1) };
 			}
 
@@ -595,18 +286,17 @@ namespace SceneRenderer::Extensions
 			void RegisterPayloadProduct(const Api::PayloadProduct& a_product) override
 			{
 				if (a_product.name.empty() || !a_product.build || !a_product.install)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete payload product", feature));
-				lists.products.push_back({ std::string(a_product.name), a_product.build, a_product.install });
+					Refuse("{} registered an incomplete payload product", feature);
+				lists.products.push_back(a_product);
 			}
 
 			Api::SceneResourcesId RegisterSceneResources(const Api::SceneResources& a_resources) override
 			{
 				if (a_resources.name.empty() || !a_resources.setup || !a_resources.postInputs != !a_resources.inputWords)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete scene resources", feature));
+					Refuse("{} registered incomplete scene resources", feature);
 				if (lists.sceneResourceInputs + a_resources.inputWords > kSceneResourceInputWords)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s scene resources {} post words past kSceneResourceInputWords: grow it first", feature, a_resources.name));
-				lists.sceneResources.push_back({ std::string(a_resources.name), a_resources.setup, a_resources.registerGraph, a_resources.require, a_resources.fit,
-					a_resources.postInputs, lists.sceneResourceInputs, a_resources.inputWords, a_resources.latched, a_resources.sealed });
+					Refuse("{}'s scene resources {} post words past kSceneResourceInputWords: grow it first", feature, a_resources.name);
+				lists.sceneResources.push_back({ a_resources, lists.sceneResourceInputs });
 				lists.sceneResourceInputs += a_resources.inputWords;
 				return { static_cast<std::uint32_t>(lists.sceneResources.size() - 1) };
 			}
@@ -614,19 +304,19 @@ namespace SceneRenderer::Extensions
 			void RegisterCommitHook(const Api::CommitHook& a_hook) override
 			{
 				if (a_hook.name.empty() || !a_hook.commit)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete commit hook", feature));
-				lists.commitHooks.push_back({ std::string(a_hook.name), a_hook.commit });
+					Refuse("{} registered an incomplete commit hook", feature);
+				lists.commitHooks.push_back(a_hook);
 			}
 
 			void RegisterFrameBinding(const Api::FrameBinding& a_binding) override
 			{
 				if (a_binding.name.empty() || !a_binding.select || a_binding.textureRegister >= kTextureRegisters)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete frame binding", feature));
+					Refuse("{} registered an incomplete frame binding", feature);
 				RequireFreeRegister(lists, feature, fmt::format("frame binding {}", a_binding.name), a_binding.textureRegister);
 				if (lists.frameBindings.size() >= kFrameBindingSlots)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame binding {} is one past kFrameBindingSlots: grow it first", feature, a_binding.name));
+					Refuse("{}'s frame binding {} is one past kFrameBindingSlots: grow it first", feature, a_binding.name);
 				lists.frameNullKinds[a_binding.textureRegister] = org::runtime::NullViewKind::StructuredBuffer;
-				lists.frameBindings.push_back({ std::string(a_binding.name), a_binding.textureRegister, a_binding.select });
+				lists.frameBindings.push_back(a_binding);
 			}
 
 			Api::SwitchId RegisterSwitch(const Api::FeatureSwitch& a_switch) override
@@ -637,51 +327,75 @@ namespace SceneRenderer::Extensions
 			Api::ClassifyInputId RegisterClassifyInput(const Api::ClassifyInputContribution& a_input) override
 			{
 				if (a_input.name.empty() || !a_input.sample)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete classify input", feature));
+					Refuse("{} registered an incomplete classify input", feature);
 				if (lists.classifyInputs.size() >= kClassifyInputSlots)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s classify input {} is one past kClassifyInputSlots: grow it first", feature, a_input.name));
+					Refuse("{}'s classify input {} is one past kClassifyInputSlots: grow it first", feature, a_input.name);
 				for (const auto& input : lists.classifyInputs)
 					if (input.name == a_input.name)
-						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s classify input {} has a name another input has", feature, a_input.name));
-				lists.classifyInputs.push_back({ std::string(a_input.name), a_input.sample });
+						Refuse("{}'s classify input {} has a name another input has", feature, a_input.name);
+				lists.classifyInputs.push_back(a_input);
 				return { static_cast<std::uint32_t>(lists.classifyInputs.size() - 1) };
 			}
 
 			Api::ClassifyInputId NeedClassifyInput(std::string_view a_name) override
 			{
-				if (a_name.empty())
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} needs a classify input without a name", feature));
-				// A name needed twice counts as one need.
-				std::size_t slot = 0;
-				while (slot < lists.classifyInputNeeds.size() && lists.classifyInputNeeds[slot] != a_name)
-					++slot;
-				if (slot == lists.classifyInputNeeds.size()) {
-					if (slot >= kClassifyInputNeedSlots)
-						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s need of classify input {} is one past kClassifyInputNeedSlots: grow it first", feature, a_name));
-					lists.classifyInputNeeds.emplace_back(a_name);
-				}
-				return { kClassifyInputNeedBit | static_cast<std::uint32_t>(slot) };
+				return { kClassifyInputNeedBit | NeedSlot(lists.classifyInputNeeds, a_name, "classify input", kClassifyInputNeedSlots, "kClassifyInputNeedSlots") };
 			}
 
-			void RegisterFrameGraphBuffers(const Api::FrameGraphBuffers& a_buffers) override { AddFrameGraphBuffers(lists, feature, a_buffers); }
+			void RegisterFrameGraphBuffers(const Api::FrameGraphBuffers& a_buffers) override
+			{
+				std::uint32_t count = 0;
+				while (count < a_buffers.resources.size() && !a_buffers.resources[count].empty())
+					++count;
+				bool gap = false;
+				for (std::size_t r = count; r < a_buffers.resources.size(); ++r)
+					gap = gap || !a_buffers.resources[r].empty();
+				const auto first = a_buffers.firstRegister;
+				if (a_buffers.name.empty() || !a_buffers.indices || !count || gap || first < kPixelTextureSlots || first >= kTextureRegisters ||
+					count > kTextureRegisters - first)
+					Refuse("{} registered incomplete frame graph buffers", feature);
+				for (std::uint32_t r = first; r < first + count; ++r) {
+					RequireFreeRegister(lists, feature, fmt::format("frame graph buffers {}", a_buffers.name), r);
+					lists.frameNullKinds[r] = org::runtime::NullViewKind::StructuredBuffer;
+				}
+				if (lists.frameGraphBuffers.size() >= kFrameGraphBufferSlots)
+					Refuse("{}'s frame graph buffers {} are one past kFrameGraphBufferSlots: grow it first", feature, a_buffers.name);
+				auto& entry = lists.frameGraphBuffers.emplace_back();
+				entry.name = std::string(a_buffers.name);
+				entry.firstRegister = first;
+				entry.count = count;
+				for (std::uint32_t r = 0; r < count; ++r)
+					entry.resources[r] = std::string(a_buffers.resources[r]);
+				entry.indices = a_buffers.indices;
+			}
 
-			void RegisterFrameData(const Api::FrameData& a_data) override { AddFrameData(lists, feature, a_data); }
+			void RegisterFrameData(const Api::FrameData& a_data) override
+			{
+				const auto r = a_data.textureRegister;
+				if (a_data.name.empty() || !a_data.contents || !a_data.stride || !a_data.elements || r < kPixelTextureSlots || r >= kTextureRegisters)
+					Refuse("{} registered incomplete frame data", feature);
+				RequireFreeRegister(lists, feature, fmt::format("frame data {}", a_data.name), r);
+				lists.frameNullKinds[r] = org::runtime::NullViewKind::StructuredBuffer;
+				lists.frameData.push_back(a_data);
+			}
 
 			void RegisterLightVolumes(const Api::LightVolumesContribution& a_volumes) override
 			{
 				if (a_volumes.name.empty() || !a_volumes.sample)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete light volumes contribution", feature));
+					Refuse("{} registered an incomplete light volumes contribution", feature);
 				if (!lists.lightVolumes.name.empty())
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes light volumes {}, which {} has", feature, a_volumes.name, lists.lightVolumes.name));
+					Refuse("{} contributes light volumes {}, which {} has", feature, a_volumes.name, lists.lightVolumes.name);
+				if (!a_volumes.pointLightsActive != !a_volumes.pointLights)
+					Refuse("{}'s point lights need both pointLightsActive and pointLights", a_volumes.name);
 				lists.lightVolumes = a_volumes;
 			}
 
 			void RegisterSunVolume(const Api::SunVolumeContribution& a_volume) override
 			{
 				if (a_volume.name.empty() || !a_volume.cascades || !a_volume.entryPlanes)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete sun volume contribution", feature));
+					Refuse("{} registered an incomplete sun volume contribution", feature);
 				if (!lists.sunVolume.name.empty())
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes sun volume {}, which {} has", feature, a_volume.name, lists.sunVolume.name));
+					Refuse("{} contributes sun volume {}, which {} has", feature, a_volume.name, lists.sunVolume.name);
 				lists.sunVolume = a_volume;
 			}
 
@@ -690,36 +404,36 @@ namespace SceneRenderer::Extensions
 				// Its input must be registered first, so an integration registers its own input before this.
 				if (a_value.name.empty() || (!a_value.ancestorRtti[0] && !a_value.ancestorRtti[1]) || !a_value.generation || !a_value.fill ||
 					a_value.whileOn.index >= lists.classifyInputs.size())
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete ancestor value", feature));
+					Refuse("{} registered an incomplete ancestor value", feature);
 				if (!lists.ancestorValue.name.empty())
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes ancestor value {}, which {} has", feature, a_value.name, lists.ancestorValue.name));
+					Refuse("{} contributes ancestor value {}, which {} has", feature, a_value.name, lists.ancestorValue.name);
 				lists.ancestorValue = a_value;
 			}
 
 			void RegisterLatePose(const Api::LatePoseContribution& a_pose) override
 			{
 				if (a_pose.name.empty() || !a_pose.root)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete late pose", feature));
+					Refuse("{} registered an incomplete late pose", feature);
 				for (const auto& other : lists.latePoses)
 					if (other.name == a_pose.name)
-						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered late pose {} twice", feature, a_pose.name));
+						Refuse("{} registered late pose {} twice", feature, a_pose.name);
 				lists.latePoses.push_back(a_pose);
 			}
 
 			void RegisterReportLines(const Api::ReportLines& a_lines) override
 			{
-				// Points that compose text take text lines. The others take logged lines.
+				// Points that compose text take text lines, and the others logged lines.
 				const auto point = a_lines.point;
 				const bool text = Api::ReportPointComposesText(point);
 				// A component's lines replace text or lines at a coordinator point, and the component must be registered first.
 				const bool component = Api::ReportPointTakesComponents(point) && a_lines.componentText;
 				if (component && (!a_lines.component || a_lines.component.index >= lists.coordinatorComponents.size()))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s report lines {} name no registered component", feature, a_lines.name));
+					Refuse("{}'s report lines {} name no registered component", feature, a_lines.name);
 				if (a_lines.name.empty() || (component ? a_lines.text || a_lines.lines :
 												text   ? !a_lines.text || a_lines.lines || a_lines.componentText :
 														 !a_lines.lines || a_lines.text || a_lines.componentText))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete report lines", feature));
-				lists.reportLines.push_back({ std::string(a_lines.name), a_lines.point, a_lines.lines, a_lines.text, a_lines.component, a_lines.componentText });
+					Refuse("{} registered incomplete report lines", feature);
+				lists.reportLines.push_back(a_lines);
 			}
 
 			bool RegisterOwnedRootsObserver(const Api::OwnedRootsObserver& a_observer) override
@@ -735,39 +449,27 @@ namespace SceneRenderer::Extensions
 			{
 				// A SceneStack channel's events live on the scene's stack, so there is no queue to drain.
 				if (a_channel.name.empty() || (a_channel.kind != Api::ChannelKind::SceneStack && !a_channel.drain))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete engine channel", feature));
-				if (std::ranges::find(lists.engineChannels, a_channel.name, &EngineChannelEntry::name) != lists.engineChannels.end())
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s engine channel {} has a name another channel has", feature, a_channel.name));
+					Refuse("{} registered an incomplete engine channel", feature);
+				if (std::ranges::find(lists.engineChannels, a_channel.name, &Api::EngineChannel::name) != lists.engineChannels.end())
+					Refuse("{}'s engine channel {} has a name another channel has", feature, a_channel.name);
 				if (lists.engineChannels.size() >= kEngineChannelSlots)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s engine channel {} is one past kEngineChannelSlots: grow it first", feature, a_channel.name));
-				lists.engineChannels.push_back({ std::string(a_channel.name), a_channel.kind, a_channel.apply, a_channel.wake, a_channel.namesKeys,
-					a_channel.drain, a_channel.push });
+					Refuse("{}'s engine channel {} is one past kEngineChannelSlots: grow it first", feature, a_channel.name);
+				lists.engineChannels.push_back(a_channel);
 				return { static_cast<std::uint32_t>(lists.engineChannels.size() - 1) };
 			}
 
 			Api::EngineChannelId NeedEngineChannel(std::string_view a_name) override
 			{
-				if (a_name.empty())
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} needs an engine channel without a name", feature));
-				// A name needed twice counts as one need.
-				std::size_t slot = 0;
-				while (slot < lists.engineChannelNeeds.size() && lists.engineChannelNeeds[slot] != a_name)
-					++slot;
-				if (slot == lists.engineChannelNeeds.size()) {
-					if (slot >= kEngineChannelNeedSlots)
-						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s need of engine channel {} is one past kEngineChannelNeedSlots: grow it first", feature, a_name));
-					lists.engineChannelNeeds.emplace_back(a_name);
-				}
-				return { kEngineChannelNeedBit | static_cast<std::uint32_t>(slot) };
+				return { kEngineChannelNeedBit | NeedSlot(lists.engineChannelNeeds, a_name, "engine channel", kEngineChannelNeedSlots, "kEngineChannelNeedSlots") };
 			}
 
 			void RegisterShowVeto(const Api::ShowVeto& a_veto) override
 			{
 				if (!a_veto.open || !a_veto.vetoes)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete show veto", feature));
+					Refuse("{} registered an incomplete show veto", feature);
 				// The stubs load only one veto's cells.
 				if (std::exchange(lists.showVetoRegistered, true))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered a show veto, which another registration has", feature));
+					Refuse("{} registered a show veto, which another registration has", feature);
 				lists.showVeto = { a_veto.open, a_veto.vetoes };
 			}
 
@@ -779,14 +481,13 @@ namespace SceneRenderer::Extensions
 			Api::TableFamilyId RegisterTableFamily(const Api::TableFamily& a_family) override
 			{
 				if (a_family.name.empty() || !a_family.make || !a_family.assign || !a_family.clear || !a_family.recycle)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete table family", feature));
+					Refuse("{} registered an incomplete table family", feature);
 				if (lists.tableFamilies.size() >= kTableFamilySlots)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s table family {} is one past kTableFamilySlots: grow it first", feature, a_family.name));
+					Refuse("{}'s table family {} is one past kTableFamilySlots: grow it first", feature, a_family.name);
 				// The row needs a bit above its shift, and a shifted or biased row needs a record word to ride in.
 				if (a_family.recordShift >= 32 || ((a_family.recordShift || a_family.recordBias || !a_family.recordTag) && a_family.recordWord == ~0u))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s table family {} packs its record reference past the word, or into none", feature, a_family.name));
-				lists.tableFamilies.push_back({ std::string(a_family.name), a_family.make, a_family.assign, a_family.assignRow, a_family.clear, a_family.recycle, a_family.rowsEnd,
-					a_family.recordWord, a_family.recordShift, a_family.recordBias, a_family.recordTag, a_family.journaled, a_family.rows });
+					Refuse("{}'s table family {} packs its record reference past the word, or into none", feature, a_family.name);
+				lists.tableFamilies.push_back(a_family);
 				return { static_cast<std::uint32_t>(lists.tableFamilies.size() - 1) };
 			}
 
@@ -794,15 +495,12 @@ namespace SceneRenderer::Extensions
 			{
 				const auto& followed = a_component.entryClass;
 				if (a_component.name.empty() || !a_component.make || followed.follows >= Api::EntryClass::Count)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete coordinator component", feature));
-				// Only one component may follow an entry class.
+					Refuse("{} registered an incomplete coordinator component", feature);
 				if (followed.follows != Api::EntryClass::None)
 					for (const auto& component : lists.coordinatorComponents)
 						if (component.entryClass.follows == followed.follows)
-							::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s component {} follows entry class {}, which {} follows", feature, a_component.name,
-																		   static_cast<std::uint32_t>(followed.follows), component.name));
-				lists.coordinatorComponents.push_back({ std::string(a_component.name), a_component.make, a_component.slots, a_component.residency, a_component.accumulate, a_component.walk,
-					a_component.retirement, followed, a_component.events, a_component.commit, a_component.adoption });
+							Refuse("{}'s component {} follows entry class {}, which {} follows", feature, a_component.name, fmt::underlying(followed.follows), component.name);
+				lists.coordinatorComponents.push_back(a_component);
 				if (followed.follows != Api::EntryClass::None)
 					lists.entryClassesTaken[static_cast<std::size_t>(followed.follows)] = followed.takes;
 				return { static_cast<std::uint32_t>(lists.coordinatorComponents.size() - 1) };
@@ -811,10 +509,10 @@ namespace SceneRenderer::Extensions
 			void RegisterTechnique(const Api::TechniqueContribution& a_technique) override
 			{
 				if (a_technique.technique >= kTechniqueSlots)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete technique contribution", feature));
+					Refuse("{} registered an incomplete technique contribution", feature);
 				auto& entry = lists.techniques[a_technique.technique];
 				if (entry.taken)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes technique {}, which another feature has", feature, a_technique.technique));
+					Refuse("{} contributes technique {}, which another feature has", feature, a_technique.technique);
 				entry = { true, a_technique.objectFlags, a_technique.extras };
 			}
 
@@ -828,21 +526,19 @@ namespace SceneRenderer::Extensions
 				                        (!a_type.propertyFlags && a_type.itemClass == Api::FrameValueItemClass::None && !a_type.moves && !a_type.ranges && !a_type.copy &&
 											entry.entryClass != Api::EntryClass::None);
 				if (a_type.geometryType >= kGeometryTypeSlots || a_type.itemClass >= Api::FrameValueItemClass::Count || !entryValid || !classValid)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete geometry type contribution", feature));
+					Refuse("{} registered an incomplete geometry type contribution", feature);
 				auto& contribution = lists.geometryTypeContributions[a_type.geometryType];
 				if (contribution.geometryType != 0xFF)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes geometry type {}, which another feature has", feature, static_cast<std::uint32_t>(a_type.geometryType)));
+					Refuse("{} contributes geometry type {}, which another feature has", feature, a_type.geometryType);
 				contribution = a_type;
 				lists.geometryTypes[a_type.geometryType] = a_type.ported;
 				// One rule per entry class. A second type naming it must name it the same way.
 				if (entry.entryClass != Api::EntryClass::None) {
 					if (lists.ownerClassRegistered[static_cast<std::size_t>(entry.entryClass)])
-						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s geometry type {} names entry class {}, an owner class", feature,
-																	   static_cast<std::uint32_t>(a_type.geometryType), static_cast<std::uint32_t>(entry.entryClass)));
+						Refuse("{}'s geometry type {} names entry class {}, an owner class", feature, a_type.geometryType, fmt::underlying(entry.entryClass));
 					auto& rule = lists.entryClassRules[static_cast<std::size_t>(entry.entryClass)];
 					if (rule.entryClass != Api::EntryClass::None && (rule.perFrame != entry.perFrame || rule.holdsParent != entry.holdsParent))
-						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s geometry type {} names entry class {} unlike another contribution", feature,
-																	   static_cast<std::uint32_t>(a_type.geometryType), static_cast<std::uint32_t>(entry.entryClass)));
+						Refuse("{}'s geometry type {} names entry class {} unlike another contribution", feature, a_type.geometryType, fmt::underlying(entry.entryClass));
 					rule = entry;
 				}
 			}
@@ -850,22 +546,20 @@ namespace SceneRenderer::Extensions
 			void RegisterParent(const Api::ParentContribution& a_parent) override
 			{
 				if (a_parent.parent >= Api::EngineParent::Count || a_parent.leaves >= Api::ParentLeaves::Count)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete parent contribution", feature));
+					Refuse("{} registered an incomplete parent contribution", feature);
 				auto& taken = lists.parents[static_cast<std::size_t>(a_parent.parent)][static_cast<std::size_t>(a_parent.leaves)];
 				if (taken)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes parent {} leaves {}, which another feature has", feature,
-																   static_cast<std::uint32_t>(a_parent.parent), static_cast<std::uint32_t>(a_parent.leaves)));
+					Refuse("{} contributes parent {} leaves {}, which another feature has", feature, fmt::underlying(a_parent.parent), fmt::underlying(a_parent.leaves));
 				taken = true;
 			}
 
 			void RegisterObjectClass(const Api::ObjectClassContribution& a_class) override
 			{
 				if (a_class.objectClass >= Api::ObjectClass::Count)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete object class contribution", feature));
+					Refuse("{} registered an incomplete object class contribution", feature);
 				auto& taken = lists.objectClasses[static_cast<std::size_t>(a_class.objectClass)];
 				if (taken)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes object class {}, which another feature has", feature,
-																   static_cast<std::uint32_t>(a_class.objectClass)));
+					Refuse("{} contributes object class {}, which another feature has", feature, fmt::underlying(a_class.objectClass));
 				taken = true;
 				lists.categoryRoots[static_cast<std::size_t>(a_class.objectClass)] = a_class.categoryRoot;
 				lists.categoryRootGathers[static_cast<std::size_t>(a_class.objectClass)] = a_class.categoryRoots;
@@ -874,9 +568,9 @@ namespace SceneRenderer::Extensions
 			void RegisterUnheldRoots(const Api::UnheldRootsContribution& a_roots) override
 			{
 				if (!a_roots.owner || !a_roots.enter || !a_roots.leave || !a_roots.gather)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete unheld roots contribution", feature));
+					Refuse("{} registered an incomplete unheld roots contribution", feature);
 				if (lists.unheldRoots.gather)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes unheld roots, which another feature has", feature));
+					Refuse("{} contributes unheld roots, which another feature has", feature);
 				lists.unheldRoots = a_roots;
 			}
 
@@ -884,16 +578,16 @@ namespace SceneRenderer::Extensions
 			{
 				const void* rtti = a_root.rtti ? a_root.rtti() : nullptr;
 				if (!rtti || !a_root.rootOf)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete geometry root contribution", feature));
+					Refuse("{} registered an incomplete geometry root contribution", feature);
 				if (std::ranges::contains(lists.geometryRoots, rtti, &std::pair<const void*, Api::GeometryRootContribution>::first))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes a geometry root of a class another has", feature));
+					Refuse("{} contributes a geometry root of a class another has", feature);
 				lists.geometryRoots.emplace_back(rtti, a_root);
 			}
 
 			void RegisterGeometryClaim(const Api::GeometryClaimContribution& a_claim) override
 			{
 				if (a_claim.family.empty() || !a_claim.claims)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete geometry claim", feature));
+					Refuse("{} registered an incomplete geometry claim", feature);
 				lists.geometryClaims.push_back(a_claim);
 			}
 
@@ -902,13 +596,12 @@ namespace SceneRenderer::Extensions
 				// ownMotion means no events, so it requires everyFrame.
 				if (a_class.entryClass == Api::EntryClass::None || a_class.entryClass >= Api::EntryClass::Count || a_class.name.empty() || !a_class.ownerFormType ||
 					(a_class.ownMotion && !a_class.everyFrame))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete entry class contribution", feature));
+					Refuse("{} registered an incomplete entry class contribution", feature);
 				const auto index = static_cast<std::size_t>(a_class.entryClass);
 				auto& owner = lists.ownerClasses[a_class.ownerFormType];
 				if (lists.ownerClassRegistered[index] || owner.ownerClass != Api::EntryClass::None ||
 					lists.entryClassRules[index].entryClass != Api::EntryClass::None)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes entry class {} (form type {}), which another contribution has", feature,
-																   static_cast<std::uint32_t>(a_class.entryClass), static_cast<std::uint32_t>(a_class.ownerFormType)));
+					Refuse("{} contributes entry class {} (form type {}), which another contribution has", feature, fmt::underlying(a_class.entryClass), a_class.ownerFormType);
 				const bool first = std::ranges::none_of(lists.ownerClassRegistered, std::identity{});
 				lists.ownerClassRegistered[index] = true;
 				owner = { a_class.entryClass, a_class.everyFrame, a_class.ownMotion, a_class.published };
@@ -930,24 +623,22 @@ namespace SceneRenderer::Extensions
 					return true;
 				};
 				if (a_shading.name.empty() || !a_shading.propertyFlags || !a_shading.derive || !blockValid())
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete shading contribution", feature));
+					Refuse("{} registered an incomplete shading contribution", feature);
 				if (a_shading.blockWords)
 					for (const auto& other : lists.shadingContributions)
 						if (other.blockWords)
-							::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s shading contribution {} claims the feature block, which {} has", feature,
-																		   a_shading.name, other.name));
-				lists.shadingContributions.push_back({ std::string(a_shading.name), a_shading.propertyFlags, a_shading.derive, a_shading.objectFlags,
-					a_shading.blockWords, a_shading.vsVariables });
+							Refuse("{}'s shading contribution {} claims the feature block, which {} has", feature, a_shading.name, other.name);
+				lists.shadingContributions.push_back(a_shading);
 			}
 
 			Api::FrameGlobalsSlot RegisterFrameGlobals(const Api::FrameGlobalsContribution& a_globals) override
 			{
 				if (a_globals.name.empty() || !a_globals.floats || !a_globals.capture)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete frame-globals contribution", feature));
+					Refuse("{} registered an incomplete frame-globals contribution", feature);
 				if (lists.frameGlobalsFloats + a_globals.floats > kFrameGlobalsFloats)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s frame globals {} are past kFrameGlobalsFloats: grow it first", feature, a_globals.name));
+					Refuse("{}'s frame globals {} are past kFrameGlobalsFloats: grow it first", feature, a_globals.name);
 				const std::uint32_t first = lists.frameGlobalsFloats;
-				lists.frameGlobals.push_back({ std::string(a_globals.name), first, a_globals.floats, a_globals.capture });
+				lists.frameGlobals.push_back({ a_globals, first });
 				lists.frameGlobalsFloats += a_globals.floats;
 				return { first };
 			}
@@ -959,7 +650,7 @@ namespace SceneRenderer::Extensions
 				const bool owns = view.phase != 0;
 				if (!view.shape.viewBits || view.shape.name.empty() || view.shape.prefix.empty() || !view.shape.faces || view.shape.faces > Api::kMaxViewFaces ||
 					(owns && !view.covered) || (view.membership == Api::ViewMembership::CategoryRoot && !view.captureRoot))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete view contribution", feature));
+					Refuse("{} registered an incomplete view contribution", feature);
 				// A set without a phase takes nothing from the engine: it only queries existing view bits, and draws unordered buckets, so
 				// the ordered families' bits (decals, forward, refraction, water), which need ordinal slots or sorted ranges, are refused.
 				constexpr std::uint32_t ordered = Draws::kViewDecal | Draws::kViewForward | Draws::kViewRefraction | Draws::kViewWater;
@@ -967,19 +658,18 @@ namespace SceneRenderer::Extensions
 				const auto& pipeline = view.shape.pipeline;
 				if (!owns && ((view.shape.viewBits & ordered) || view.membership == Api::ViewMembership::CategoryRoot || view.forwardDecals ||
 								 view.cpuPipeline || view.shape.forwardPart || pipeline.depth == Pipeline::Depth::Main))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registers view set {} without a phase, but with ordered view bits or engine ownership", feature,
-																   view.shape.name));
+					Refuse("{} registers view set {} without a phase, but with ordered view bits or engine ownership", feature, view.shape.name);
 				// depth Main is the main depth's target, and only it.
 				const bool mainDepth = view.targetImport == Api::ViewTargetImport::DepthTarget;
 				const bool pipelineValid = pipeline.cull <= Pipeline::Cull::Frustum && pipeline.depth <= Pipeline::Depth::Main && mainDepth == (pipeline.depth == Pipeline::Depth::Main);
 				if (!pipelineValid)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registers view set {} with a pipeline its target cannot take (cull {}, depth {})",
-																   feature, view.shape.name, static_cast<int>(pipeline.cull), static_cast<int>(pipeline.depth)));
+					Refuse("{} registers view set {} with a pipeline its target cannot take (cull {}, depth {})", feature, view.shape.name,
+						fmt::underlying(pipeline.cull), fmt::underlying(pipeline.depth));
 				for (const auto& other : lists.views)
 					if (other.shape.name == view.shape.name || other.shape.prefix == view.shape.prefix)
-						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registers view set {}, whose name or prefix another set has", feature, view.shape.name));
+						Refuse("{} registers view set {}, whose name or prefix another set has", feature, view.shape.name);
 				if (lists.views.size() >= Api::kMaxViewSets)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registers view set {}, past Api::kMaxViewSets: grow it first", feature, view.shape.name));
+					Refuse("{} registers view set {}, past Api::kMaxViewSets: grow it first", feature, view.shape.name);
 				lists.views.push_back(view);
 				return Api::ViewSetAt(lists.views.size() - 1);
 			}
@@ -987,25 +677,24 @@ namespace SceneRenderer::Extensions
 			void RegisterViewWork(const Api::ViewWork& a_work) override
 			{
 				if (!a_work.view || a_work.point >= Api::ViewPoint::Count || !a_work.run)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete view work", feature));
+					Refuse("{} registered incomplete view work", feature);
 				lists.viewWork.push_back(a_work);
 			}
 
 			void RegisterViewRoot(const Api::ViewRootContribution& a_root) override
 			{
 				if (a_root.root >= Api::ViewRoot::Count || !a_root.owned)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete view root contribution", feature));
+					Refuse("{} registered an incomplete view root contribution", feature);
 				// One owner per root, because a view's owned roots are its owners' answers.
 				if (ViewRootTaken(lists, a_root.root))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes view root {}, which another registration has", feature,
-																   static_cast<std::uint32_t>(a_root.root)));
+					Refuse("{} contributes view root {}, which another registration has", feature, fmt::underlying(a_root.root));
 				lists.viewRoots[static_cast<std::size_t>(a_root.root)] = a_root;
 			}
 
 			void RegisterCullHiddenSource(const Api::CullHiddenSource& a_source) override
 			{
 				if (!a_source.nodes || a_source.bit > Api::CullHiddenBit::Hidden)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete cull hidden source", feature));
+					Refuse("{} registered an incomplete cull hidden source", feature);
 				lists.cullHiddenSources.push_back(a_source);
 			}
 
@@ -1014,10 +703,10 @@ namespace SceneRenderer::Extensions
 				// The bits are checked against Core's and other views' once all are registered.
 				if (a_map.map >= Api::OcclusionMap::Count || !a_map.available || !a_map.bits.phase || !a_map.bits.viewBit ||
 					!a_map.technique || !a_map.camera || (a_map.target == Api::OcclusionTarget::ImportedTexture && !a_map.importTarget))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete occlusion map contribution", feature));
+					Refuse("{} registered an incomplete occlusion map contribution", feature);
 				auto& entry = lists.occlusionMaps[static_cast<std::size_t>(a_map.map)];
 				if (entry.map != Api::OcclusionMap::Count)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes occlusion map {}, which another feature has", feature, static_cast<std::uint32_t>(a_map.map)));
+					Refuse("{} contributes occlusion map {}, which another feature has", feature, fmt::underlying(a_map.map));
 				entry = a_map;
 			}
 
@@ -1026,17 +715,15 @@ namespace SceneRenderer::Extensions
 				// Local light sources hear about each kept light.
 				const bool local = a_source.source == Api::ShadowSource::Spot || a_source.source == Api::ShadowSource::Point;
 				if (a_source.source >= Api::ShadowSource::Count || !a_source.camera || (local && !a_source.lightKept))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete shadow source contribution", feature));
+					Refuse("{} registered an incomplete shadow source contribution", feature);
 				auto& entry = lists.shadowSources[static_cast<std::size_t>(a_source.source)];
 				if (entry.source != Api::ShadowSource::Count)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes shadow source {}, which another feature has", feature,
-																   static_cast<std::uint32_t>(a_source.source)));
+					Refuse("{} contributes shadow source {}, which another feature has", feature, fmt::underlying(a_source.source));
 				entry = a_source;
 			}
 
 			void RegisterDrawFamily(const Api::DrawFamilyContribution& a_family) override
 			{
-				// The faces' callbacks come all together or not at all.
 				const auto& main = a_family.main;
 				const auto& program = a_family.program;
 				// One or two colour programs, a write mode of 0-12, and a forward program only with faces.
@@ -1048,34 +735,47 @@ namespace SceneRenderer::Extensions
 					!lists.objectClasses[static_cast<std::size_t>(a_family.objectClass)] || a_family.resources.index >= lists.sceneResources.size() ||
 					!a_family.frame.decide || !a_family.frame.programSource || !main.declare || !main.revision || !main.record || !programValid ||
 					!DrawFamilyFacesComplete(a_family.faces) || (program.build == Api::DrawFamilyBuild::VisibilityThenResolve) != (main.target != nullptr))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete draw family contribution", feature));
+					Refuse("{} registered an incomplete draw family contribution", feature);
 				auto& entry = lists.drawFamilies[static_cast<std::size_t>(a_family.family)];
 				if (entry.family != Api::DrawFamily::Count)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes draw family {}, which another registration has", feature,
-																   static_cast<std::uint32_t>(a_family.family)));
+					Refuse("{} contributes draw family {}, which another registration has", feature, fmt::underlying(a_family.family));
 				// Programs are found by shader type, and the faces' root has one owner.
 				if (ProgramShaderTaken(lists, program.shaderType))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s draw family {} takes shader type {}, which another family has", feature, program.name,
-																   static_cast<std::uint32_t>(program.shaderType)));
+					Refuse("{}'s draw family {} takes shader type {}, which another family has", feature, program.name, program.shaderType);
 				if (a_family.faces.root < Api::ViewRoot::Count && ViewRootTaken(lists, a_family.faces.root))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s draw family {} draws view root {}, which another registration has", feature, program.name,
-																   static_cast<std::uint32_t>(a_family.faces.root)));
+					Refuse("{}'s draw family {} draws view root {}, which another registration has", feature, program.name, fmt::underlying(a_family.faces.root));
 				entry = a_family;
 			}
 
 			void RegisterMainRange(const Api::MainRangeContribution& a_range) override { AddMainRange(lists, feature, a_range, false); }
-			void RegisterHeldGroup(const Api::HeldGroupContribution& a_group) override { AddHeldGroup(lists, feature, a_group); }
-			void RegisterNearTwin(const Api::NearTwinContribution& a_twin) override { SetNearTwin(lists, feature, a_twin); }
+
+			void RegisterHeldGroup(const Api::HeldGroupContribution& a_group) override
+			{
+				if (a_group.slot < Api::MainRangeSlot::Appended0 || a_group.slot >= Api::MainRangeSlot::Count || a_group.name.empty() || !a_group.propertyFlags ||
+					a_group.heldWhile.index >= lists.classifyInputs.size())
+					Refuse("{} registered an incomplete held group", feature);
+				AddMainRange(lists, feature, { .slot = a_group.slot, .name = a_group.name, .order = a_group.order }, true);
+				const auto group = static_cast<std::uint32_t>(a_group.slot) - static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + 1;
+				lists.heldGroups.push_back({ a_group.heldWhile, group, a_group.propertyFlags });
+			}
+
+			void RegisterNearTwin(const Api::NearTwinContribution& a_twin) override
+			{
+				if (a_twin.name.empty() || a_twin.resource.empty() || !a_twin.nearTest || !a_twin.graph)
+					Refuse("{} registered an incomplete near twin", feature);
+				if (lists.nearTwin.graph)
+					Refuse("{} registered near twin {}, which {} has", feature, a_twin.name, lists.nearTwin.name);
+				lists.nearTwin = a_twin;
+			}
 
 			void RegisterDeferredRange(const Api::DeferredRangeContribution& a_range) override
 			{
 				if (a_range.slot >= Api::DeferredRangeSlot::Count || a_range.name.empty() || a_range.family >= Api::ProgramFamily::Count || !a_range.draws ||
 					!a_range.target || !a_range.state)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete deferred range", feature));
+					Refuse("{} registered an incomplete deferred range", feature);
 				auto& entry = lists.deferredRanges[static_cast<std::size_t>(a_range.slot)];
 				if (entry.slot != Api::DeferredRangeSlot::Count)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes deferred range slot {}, which {} has", feature,
-																   static_cast<std::uint32_t>(a_range.slot), entry.name));
+					Refuse("{} contributes deferred range slot {}, which {} has", feature, fmt::underlying(a_range.slot), entry.name);
 				entry = a_range;
 			}
 
@@ -1086,10 +786,9 @@ namespace SceneRenderer::Extensions
 				for (const auto& component : lists.coordinatorComponents)
 					followed = followed || (a_stream.entryClass != Api::EntryClass::None && component.entryClass.follows == a_stream.entryClass);
 				if (a_stream.name.empty() || !a_stream.select || !a_stream.upload || a_stream.resources.index >= lists.sceneResources.size() || !followed)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete vertex stream", feature));
+					Refuse("{} registered an incomplete vertex stream", feature);
 				if (lists.vertexStream.entryClass != Api::EntryClass::Count)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes vertex stream {}, which {} has: Core's draws have one second stream", feature,
-																   a_stream.name, lists.vertexStream.name));
+					Refuse("{} contributes vertex stream {}, which {} has: Core's draws have one second stream", feature, a_stream.name, lists.vertexStream.name);
 				lists.vertexStream = a_stream;
 			}
 
@@ -1100,66 +799,129 @@ namespace SceneRenderer::Extensions
 				                       (!rule.pow2 || (std::has_single_bit(rule.maxUnits) && std::has_single_bit(rule.octaveSteps)));
 				if (a_rows.itemClass == Api::FrameValueItemClass::None || a_rows.itemClass >= Api::FrameValueItemClass::Count || a_rows.name.empty() || !ruleValid ||
 					!a_rows.geometrySource || !a_rows.beginRun || !a_rows.sampleChunk || !a_rows.endRun)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete palette rows class", feature));
+					Refuse("{} registered an incomplete palette rows class", feature);
 				auto& entry = lists.paletteRows[static_cast<std::size_t>(a_rows.itemClass) - 1];
 				if (entry.itemClass != Api::FrameValueItemClass::Count)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes palette rows class {}, which {} has", feature,
-																   static_cast<std::uint32_t>(a_rows.itemClass), entry.name));
+					Refuse("{} contributes palette rows class {}, which {} has", feature, fmt::underlying(a_rows.itemClass), entry.name);
 				entry = a_rows;
 			}
 
-			std::uint8_t RegisterMaterialPort(const Api::MaterialPortContribution& a_port) override { return AddMaterialPort(lists, feature, a_port); }
-			void RegisterProgramFamily(const Api::ProgramFamilyContribution& a_family) override { AddProgramFamily(lists, feature, a_family); }
-			void RegisterFrameConstantRow(const Api::FrameConstantRow& a_row) override { AddFrameConstantRow(lists, feature, a_row); }
-			void RegisterFrameTexture(const Api::FrameTexture& a_texture) override { AddFrameTexture(lists, feature, a_texture); }
+			// Returns the port's material kind.
+			std::uint8_t RegisterMaterialPort(const Api::MaterialPortContribution& a_port) override
+			{
+				const auto spaceValid = [](const Api::MaterialStageSpace& a_stage) {
+					return a_stage.variables <= kMaxStageVariables && (a_stage.names.empty() || a_stage.names.size() == a_stage.variables);
+				};
+				const bool classValid = a_port.objectClass < Api::ObjectClass::Count && lists.objectClasses[static_cast<std::size_t>(a_port.objectClass)];
+				if (a_port.shaderType == RE::BSShader::Type::Lighting || a_port.shaderType >= RE::BSShader::Type::Total || !classValid || a_port.name.empty() || !a_port.propertyRtti ||
+					!a_port.materialVtable || !a_port.capture || !a_port.derive || !a_port.evaluate || !a_port.shading || !spaceValid(a_port.vs) || !spaceValid(a_port.ps))
+					Refuse("{} registered an incomplete material port", feature);
+				// Each frame variable must name a variable of its stage and read only bytes its material has.
+				const auto readable = [&](const std::array<Api::MaterialFrameComponent, 4>& a_components) {
+					return std::all_of(a_components.begin(), a_components.end(), [&](const Api::MaterialFrameComponent& a_component) {
+						return a_component.source + 4u <= a_port.materialBytes &&
+						       (a_component.scale == Api::MaterialFrameComponent::kNoScale || a_component.scale + 4u <= a_port.materialBytes);
+					});
+				};
+				if (a_port.frameVariables.size() > Api::kMaxMaterialFrameVariables)
+					Refuse("{}'s material port declares more than kMaxMaterialFrameVariables frame variables: grow it first", feature);
+				for (const auto& variable : a_port.frameVariables)
+					if (variable.variable >= (variable.pixel ? a_port.ps.variables : a_port.vs.variables) || variable.first >= variable.end ||
+						variable.end > a_port.materialBytes || !readable(variable.components) || !readable(variable.alternate))
+						Refuse("{}'s material port declares a frame variable outside its space or material", feature);
+				for (std::size_t kind = 1; kind < lists.materialPortCount; ++kind)
+					if (lists.materialPorts[kind].shaderType == a_port.shaderType)
+						Refuse("{}'s material port takes shader type {}, which another port has", feature, a_port.shaderType);
+				if (lists.materialPortCount >= kMaterialKinds)
+					Refuse("{}'s material port is one past kMaterialKinds: grow it first", feature);
+				lists.materialPorts[lists.materialPortCount] = a_port;
+				return static_cast<std::uint8_t>(lists.materialPortCount++);
+			}
+
+			void RegisterProgramFamily(const Api::ProgramFamilyContribution& a_family) override
+			{
+				if (a_family.family >= Api::ProgramFamily::Count || a_family.shaderType == RE::BSShader::Type::Lighting || a_family.shaderType >= RE::BSShader::Type::Total ||
+					a_family.name.empty() || a_family.keyName.empty() || a_family.sourcePath.empty() || !a_family.programSource)
+					Refuse("{} registered an incomplete program family", feature);
+				auto& entry = lists.programFamilies[static_cast<std::size_t>(a_family.family)];
+				if (entry.family != Api::ProgramFamily::Count)
+					Refuse("{} contributes program family {}, which {} has", feature, a_family.name, entry.name);
+				if (ProgramShaderTaken(lists, a_family.shaderType))
+					Refuse("{}'s program family {} takes shader type {}, which another family has", feature, a_family.name, a_family.shaderType);
+				entry = a_family;
+			}
+
+			void RegisterFrameConstantRow(const Api::FrameConstantRow& a_row) override
+			{
+				if (a_row.name.empty() || !a_row.sample || a_row.row < kFrameConstantRowFirst || a_row.row >= kFrameConstantRowsEnd)
+					Refuse("{} registered an incomplete frame constant row", feature);
+				for (const auto& row : lists.frameConstantRows)
+					if (row.row == a_row.row)
+						Refuse("{}'s frame constant row {} takes c{}, which {} has", feature, a_row.name, a_row.row, row.name);
+				lists.frameConstantRows.push_back(a_row);
+			}
+
+			void RegisterFrameTexture(const Api::FrameTexture& a_texture) override
+			{
+				const auto r = a_texture.textureRegister;
+				const bool graphIds = std::ranges::any_of(a_texture.graphResources, [](std::string_view a_id) { return !a_id.empty(); });
+				if (a_texture.name.empty() || (!a_texture.view && !a_texture.graphId && !a_texture.faces) || (a_texture.graphId && !graphIds) || (a_texture.standingGraphId && !a_texture.graphId) ||
+					r < kPixelTextureSlots || r >= kTextureRegisters)
+					Refuse("{} registered an incomplete frame texture", feature);
+				RequireFreeRegister(lists, feature, fmt::format("frame texture {}", a_texture.name), r);
+				if (lists.frameTextures.size() >= kFrameTextureSlots)
+					Refuse("{}'s frame texture {} is one past kFrameTextureSlots: grow it first", feature, a_texture.name);
+				lists.frameTextureIndices[r] = static_cast<std::uint8_t>(lists.frameTextures.size());
+				lists.frameNullKinds[r] = a_texture.declared;
+				lists.frameTextures.push_back(a_texture);
+				lists.frameTextures.back().faces |= a_texture.view != nullptr;
+			}
 
 			void RegisterShadingField(const Api::ShadingFieldContribution& a_field) override
 			{
 				if (a_field.field >= Api::ShadingRowField::Count || a_field.name.empty() || !a_field.capture ||
 					(a_field.members != Api::EntryClass::None && !a_field.membership) || a_field.members >= Api::EntryClass::Count ||
 					a_field.rowWord >= Api::kShadingFieldValueFloats || (a_field.rowsOf && a_field.rowsOf.index >= lists.pools.size()))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete shading field", feature));
+					Refuse("{} registered an incomplete shading field", feature);
 				if (std::exchange(lists.shadingFieldTaken[static_cast<std::size_t>(a_field.field)], true))
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes shading field {} ({}), which another registration has", feature,
-																   a_field.name, static_cast<std::uint32_t>(a_field.field)));
+					Refuse("{} contributes shading field {} ({}), which another registration has", feature, a_field.name, fmt::underlying(a_field.field));
 				lists.shadingFields.push_back(a_field);
 			}
 
 			void RegisterMainCullInput(const Api::MainCullInputContribution& a_input) override
 			{
 				if (a_input.name.empty() || !a_input.programsVersion || !a_input.judge || !a_input.test)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete main cull input", feature));
+					Refuse("{} registered an incomplete main cull input", feature);
 				if (!lists.mainCullInput.name.empty())
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes main cull input {}, which {} has", feature, a_input.name, lists.mainCullInput.name));
+					Refuse("{} contributes main cull input {}, which {} has", feature, a_input.name, lists.mainCullInput.name);
 				lists.mainCullInput = a_input;
 			}
 
 			void RegisterCullBinding(const Api::CullBinding& a_binding) override
 			{
 				if (a_binding.slot >= Api::CullBindingSlot::Count || a_binding.name.empty() || !a_binding.select)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete cull binding", feature));
+					Refuse("{} registered an incomplete cull binding", feature);
 				auto& taken = lists.cullBindings[static_cast<std::size_t>(a_binding.slot)];
 				if (taken.select)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s cull binding {} takes slot {}, which {} has", feature, a_binding.name,
-																   static_cast<std::uint32_t>(a_binding.slot), taken.name));
+					Refuse("{}'s cull binding {} takes slot {}, which {} has", feature, a_binding.name, fmt::underlying(a_binding.slot), taken.name);
 				taken = a_binding;
 			}
 
 			void RegisterDepthPyramid(const Api::DepthPyramidContribution& a_pyramid) override
 			{
 				if (a_pyramid.resource.empty() || a_pyramid.scratchResource.empty() || !a_pyramid.setup)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete depth pyramid", feature));
+					Refuse("{} registered an incomplete depth pyramid", feature);
 				if (lists.depthPyramid.setup)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes depth pyramid {}, which another feature has", feature, a_pyramid.resource));
+					Refuse("{} contributes depth pyramid {}, which another feature has", feature, a_pyramid.resource);
 				lists.depthPyramid = a_pyramid;
 			}
 
 			void RegisterPrimaryView(const Api::PrimaryViewContribution& a_view) override
 			{
 				if (!a_view.beforeOpaque || !a_view.afterOpaque)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete primary view", feature));
+					Refuse("{} registered an incomplete primary view", feature);
 				if (lists.primaryView.beforeOpaque)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes a primary view, which {} has", feature, lists.primaryViewFeature));
+					Refuse("{} contributes a primary view, which {} has", feature, lists.primaryViewFeature);
 				lists.primaryView = a_view;
 				lists.primaryViewFeature = std::string(feature);
 			}
@@ -1167,9 +929,9 @@ namespace SceneRenderer::Extensions
 			void RegisterShadowEpochs(const Api::ShadowEpochsContribution& a_epochs) override
 			{
 				if (!a_epochs.beforeViewCoverage || !a_epochs.beforeShadowMaps || !a_epochs.afterShadowMaps || !a_epochs.occlusionReady)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete shadow epochs", feature));
+					Refuse("{} registered incomplete shadow epochs", feature);
 				if (lists.shadowEpochs.afterShadowMaps)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes the shadow epochs, which {} has", feature, lists.shadowEpochsFeature));
+					Refuse("{} contributes the shadow epochs, which {} has", feature, lists.shadowEpochsFeature);
 				lists.shadowEpochs = a_epochs;
 				lists.shadowEpochsFeature = std::string(feature);
 			}
@@ -1178,25 +940,70 @@ namespace SceneRenderer::Extensions
 			{
 				// Its table family must be registered first, because its objects' references are the roots Core reads.
 				if (a_states.name.empty() || !a_states.family || a_states.family.index >= lists.tableFamilies.size() || !a_states.view || !a_states.test)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete root states", feature));
+					Refuse("{} registered incomplete root states", feature);
 				if (!lists.rootStates.name.empty())
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} contributes root states {}, which {} has", feature, a_states.name, lists.rootStates.name));
+					Refuse("{} contributes root states {}, which {} has", feature, a_states.name, lists.rootStates.name);
 				lists.rootStates = a_states;
 			}
 
-			void RegisterMaterialContributor(const Api::MaterialContributor& a_contributor) override { AddMaterialContributor(lists, feature, a_contributor); }
-			Api::ReferenceFactId RegisterReferenceFact(const Api::ReferenceFact& a_fact) override { return AddReferenceFact(lists, feature, a_fact); }
+			// Each contributor's registers take consecutive feature texture slots.
+			void RegisterMaterialContributor(const Api::MaterialContributor& a_contributor) override
+			{
+				if (!MaterialContributorComplete(a_contributor))
+					Refuse("{} registered an incomplete material contributor", feature);
+				const auto registers = a_contributor.textureRegisters;
+				for (const std::uint32_t r : registers)
+					RequireFreeRegister(lists, feature, fmt::format("material contributor {}", a_contributor.name), r);
+				if (!registers.empty())
+					for (const auto& other : lists.materialContributors)
+						if (!other.textureRegisters.empty() && registers.front() <= other.textureRegisters.back() && other.textureRegisters.front() <= registers.back())
+							Refuse("{}'s material contributor {} takes t{}-t{}, which overlap {}'s", feature, a_contributor.name, registers.front(), registers.back(), other.name);
+				// The feature texture slots are frozen by the row header and the HLSL decode.
+				constexpr std::uint32_t first = PulledSource::kFirstFeatureTexture, end = first + kFeatureTextureSlots;
+				if (!registers.empty() && (registers.front() < first || registers.back() >= end))
+					Refuse("{}'s material contributor {} takes t{}-t{}, outside the features' t{}-t{}", feature, a_contributor.name,
+						registers.front(), registers.back(), first, end - 1);
+				if (lists.materialTextureRegisters + registers.size() > kFeatureTextureSlots)
+					Refuse("{}'s material contributor {} takes registers past kFeatureTextureSlots", feature, a_contributor.name);
+				if (lists.materialWitnessWords + a_contributor.witnessWords > kMaterialContributorWitnessWords)
+					Refuse("{}'s material contributor {} writes witness words past kMaterialContributorWitnessWords: grow it first", feature, a_contributor.name);
+				if (lists.materialContributors.size() >= kMaterialContributorSlots)
+					Refuse("{}'s material contributor {} is one past kMaterialContributorSlots: grow it first", feature, a_contributor.name);
+				lists.materialTextureRegisters += static_cast<std::uint32_t>(registers.size());
+				lists.materialWitnessWords += a_contributor.witnessWords;
+				lists.materialContributors.push_back({ a_contributor });
+			}
+
+			Api::ReferenceFactId RegisterReferenceFact(const Api::ReferenceFact& a_fact) override
+			{
+				auto& rules = lists.lightingJoinRules;
+				const bool valued = a_fact.value != nullptr;
+				if (a_fact.name.empty() || valued == (a_fact.sample != nullptr) || (valued ? a_fact.width == 0 || a_fact.width > 16 : a_fact.width != 1))
+					Refuse("{} registered an incomplete reference fact", feature);
+				if (rules.factCount >= kReferenceFactSlots)
+					Refuse("{}'s reference fact {} is one past kReferenceFactSlots: grow it first", feature, a_fact.name);
+				if (rules.factBits + a_fact.width > 32)
+					Refuse("{}'s reference fact {} does not fit the node record's 32 fact bits", feature, a_fact.name);
+				const std::uint32_t first = rules.factBits;
+				const std::uint32_t mask = (1u << a_fact.width) - 1u;
+				if (valued && (a_fact.noneValue & ~mask))
+					Refuse("{}'s reference fact {} has a none value past its width", feature, a_fact.name);
+				rules.facts[rules.factCount++] = { a_fact, first };
+				rules.factBits += a_fact.width;
+				rules.factsNone |= (valued ? a_fact.noneValue : (a_fact.none ? 1u : 0u)) << first;
+				return { first, a_fact.width };
+			}
 
 			Api::GeometryExtraId DeclareGeometryExtra(std::string_view a_extraName) override
 			{
 				auto& rules = lists.lightingJoinRules;
 				if (a_extraName.empty())
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} declared a geometry extra without a name", feature));
+					Refuse("{} declared a geometry extra without a name", feature);
 				for (std::uint32_t e = 0; e < rules.geometryExtraCount; ++e)
 					if (rules.geometryExtras[e] == a_extraName)
-						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} declared geometry extra {}, which is declared", feature, a_extraName));
+						Refuse("{} declared geometry extra {}, which is declared", feature, a_extraName);
 				if (rules.geometryExtraCount >= rules.geometryExtras.size())
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s geometry extra {} is one past kGeometryExtraSlots: grow it first", feature, a_extraName));
+					Refuse("{}'s geometry extra {} is one past kGeometryExtraSlots: grow it first", feature, a_extraName);
 				rules.geometryExtras[rules.geometryExtraCount] = std::string(a_extraName);
 				return { rules.geometryExtraCount++ };
 			}
@@ -1205,29 +1012,126 @@ namespace SceneRenderer::Extensions
 			{
 				auto& value = lists.lightingJoinRules.projectedValue;
 				if (!a_value || value)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered a second projected value, or none", feature));
+					Refuse("{} registered a second projected value, or none", feature);
 				value = a_value;
 			}
 
-			void RegisterPropertyBits(const Api::PropertyBits& a_bits) override { AddPropertyBits(lists, feature, a_bits); }
-			void RegisterLightingObjectFlag(const Api::LightingObjectFlag& a_flag) override { AddLightingObjectFlag(lists, feature, a_flag); }
-			void RegisterFeatureObjectBit(const Api::FeatureObjectBit& a_bit) override { AddFeatureObjectBit(lists, feature, a_bit); }
+			void RegisterPropertyBits(const Api::PropertyBits& a_bits) override
+			{
+				auto& rules = lists.lightingJoinRules;
+				if (a_bits.name.empty() || !a_bits.bits || !a_bits.capture)
+					Refuse("{} registered incomplete property bits", feature);
+				if (a_bits.bits & rules.propertyBitsTaken)
+					Refuse("{}'s property bits {} ({:#x}) take bits another registration has", feature, a_bits.name, a_bits.bits);
+				if (rules.propertyBitsCount >= kPropertyBitsSlots)
+					Refuse("{}'s property bits {} are one past kPropertyBitsSlots: grow it first", feature, a_bits.name);
+				rules.propertyBits[rules.propertyBitsCount++] = a_bits;
+				rules.propertyBitsTaken = static_cast<std::uint16_t>(rules.propertyBitsTaken | a_bits.bits);
+			}
+
+			void RegisterLightingObjectFlag(const Api::LightingObjectFlag& a_flag) override
+			{
+				auto& rules = lists.lightingJoinRules;
+				if (!std::has_single_bit(a_flag.objectFlag) || !std::has_single_bit(a_flag.recordFlag) || !a_flag.applies)
+					Refuse("{} registered an incomplete Lighting object flag", feature);
+				for (std::uint32_t i = 0; i < rules.objectFlagCount; ++i)
+					if (rules.objectFlags[i].objectFlag == a_flag.objectFlag || rules.objectFlags[i].recordFlag == a_flag.recordFlag)
+						Refuse("{}'s Lighting object flag {:#x} (record flag {:#x}) is another registration's", feature, a_flag.objectFlag, a_flag.recordFlag);
+				if (rules.objectFlagCount >= kLightingObjectFlagSlots)
+					Refuse("{}'s Lighting object flag {:#x} is one past kLightingObjectFlagSlots: grow it first", feature, a_flag.objectFlag);
+				rules.objectFlags[rules.objectFlagCount++] = a_flag;
+			}
+
+			void RegisterFeatureObjectBit(const Api::FeatureObjectBit& a_bit) override
+			{
+				auto& rules = lists.lightingJoinRules;
+				// An exclusion is below 1 << 8: the CPU pipeline's Sun lanes carry them in 8 lane flag bits (Direct::kLaneSunCasterExclusionMask).
+				if (!std::has_single_bit(a_bit.bit) || (a_bit.excludesSunCasters && a_bit.bit >= (1u << 8)) || !a_bit.applies || (a_bit.recordFlag && !std::has_single_bit(a_bit.recordFlag)))
+					Refuse("{} registered an incomplete feature object bit", feature);
+				if (rules.featureBitsTaken & a_bit.bit)
+					Refuse("{}'s feature object bit {:#x} is another registration's", feature, a_bit.bit);
+				if (rules.featureBitCount >= kFeatureObjectBitSlots)
+					Refuse("{}'s feature object bit {:#x} is one past kFeatureObjectBitSlots: grow it first", feature, a_bit.bit);
+				for (std::uint32_t i = 0; i < rules.featureBitCount; ++i)
+					if (a_bit.recordFlag && rules.featureBits[i].recordFlag == a_bit.recordFlag)
+						Refuse("{}'s feature object bit {:#x} has the record flag {:#x} of another", feature, a_bit.bit, a_bit.recordFlag);
+				rules.featureBits[rules.featureBitCount++] = a_bit;
+				rules.featureBitsTaken |= a_bit.bit;
+				if (a_bit.excludesSunCasters)
+					rules.sunCasterExclusions |= a_bit.bit;
+				if (a_bit.emissiveScale) {
+					if (rules.emissiveScale)
+						Refuse("{} registered a second emissive scale", feature);
+					rules.emissiveScale = a_bit.emissiveScale;
+					rules.emissiveScaleBit = a_bit.bit;
+				}
+			}
 
 			void RegisterLightingKeyBits(const Api::LightingKeyBits& a_bits) override
 			{
 				auto& keyBits = lists.lightingJoinRules.keyBits;
 				if (!a_bits.keyBits || !a_bits.permutation || keyBits.keyBits)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered incomplete Lighting key bits, or a second claim to them", feature));
+					Refuse("{} registered incomplete Lighting key bits, or a second claim to them", feature);
 				keyBits = a_bits;
 			}
 
-			void RegisterLightingPassRules(const Api::LightingPassRules& a_rules) override { AddLightingPassRules(lists, feature, a_rules); }
-			void DeclarePerDrawBuffer(const Api::PerDrawBuffer& a_buffer) override { AddPerDrawBuffer(lists, feature, a_buffer); }
+			void RegisterLightingPassRules(const Api::LightingPassRules& a_rules) override
+			{
+				auto& rules = lists.lightingJoinRules;
+				auto& masks = rules.passMasks;
+				const bool empty = !a_rules.pixelKeep && !a_rules.pixelMoveFrom && !a_rules.rawWhen && !a_rules.rawSet && !a_rules.rawFlip && !a_rules.derivePass;
+				if (empty || (a_rules.pixelKeep & ~kLightingPixelSplitBits) || (a_rules.pixelMoveTo && !a_rules.pixelMoveFrom) || ((a_rules.rawSet || a_rules.rawFlip) && !a_rules.rawWhen))
+					Refuse("{} registered incomplete Lighting pass rules", feature);
+				// SetupGeometry's raw technique takes only one rule.
+				if (a_rules.rawWhen && masks.rawWhen)
+					Refuse("{}'s Lighting pass rules give a raw technique rule, which another registration has", feature);
+				if (a_rules.derivePass && rules.deriveCount >= kLightingPassDeriveSlots)
+					Refuse("{}'s Lighting pass rules' derivePass is one past kLightingPassDeriveSlots: grow it first", feature);
+				masks.pixelKeep |= a_rules.pixelKeep;
+				if (a_rules.rawWhen)
+					masks.rawWhen = a_rules.rawWhen, masks.rawSet = a_rules.rawSet, masks.rawFlip = a_rules.rawFlip;
+				if (a_rules.pixelMoveFrom) {
+					if (masks.pixelMoveFrom || !std::has_single_bit(a_rules.pixelMoveFrom) || !std::has_single_bit(a_rules.pixelMoveTo))
+						Refuse("{}'s Lighting pass rules move a pixel bit twice, or not one bit to one bit", feature);
+					masks.pixelMoveFrom = a_rules.pixelMoveFrom;
+					masks.pixelMoveTo = a_rules.pixelMoveTo;
+				}
+				if (a_rules.derivePass)
+					rules.derives[rules.deriveCount++] = a_rules.derivePass;
+			}
+
+			void DeclarePerDrawBuffer(const Api::PerDrawBuffer& a_buffer) override
+			{
+				const auto stage = static_cast<std::size_t>(a_buffer.stage);
+				if (a_buffer.name.empty() || stage >= lists.perDrawMasks.size() || a_buffer.constantRegister >= kConstantBufferRegisters)
+					Refuse("{} declared an incomplete per-draw buffer", feature);
+				const std::uint32_t bit = 1u << a_buffer.constantRegister;
+				if (CorePerDrawMask(a_buffer.stage) & bit)
+					Refuse("{}'s per-draw buffer {} takes b{}, which Core binds per draw", feature, a_buffer.name, a_buffer.constantRegister);
+				if (lists.perDrawMasks[stage] & bit)
+					Refuse("{}'s per-draw buffer {} takes b{}, which another declaration has", feature, a_buffer.name, a_buffer.constantRegister);
+				lists.perDrawMasks[stage] |= bit;
+			}
 
 			std::string_view feature;
 			const Api::FrameSchedule* schedule = nullptr;
 
 		private:
+			// The slot of a_name in a_needs. A name needed twice has one slot.
+			std::uint32_t NeedSlot(std::vector<std::string>& a_needs, std::string_view a_name, std::string_view a_what, std::size_t a_slots, std::string_view a_limit)
+			{
+				if (a_name.empty())
+					Refuse("{} needs an unnamed {}", feature, a_what);
+				const auto at = std::ranges::find(a_needs, a_name);
+				const auto slot = static_cast<std::uint32_t>(at - a_needs.begin());
+				if (at == a_needs.end()) {
+					if (slot >= a_slots)
+						Refuse("{}'s need of {} {} is one past {}: grow it first", feature, a_what, a_name, a_limit);
+					a_needs.emplace_back(a_name);
+				}
+				return slot;
+			}
+
 			Lists& lists;
 		};
 	}
@@ -1243,7 +1147,7 @@ namespace SceneRenderer::Extensions
 	{
 		static bool installed = false;
 		if (std::exchange(installed, true) || Registered().installed)
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the features' early hooks were installed twice, or after the features");
+			Refuse("the features' early hooks were installed twice, or after the features");
 		for (const auto& feature : a_features)
 			if (feature.earlyHooks)
 				feature.earlyHooks();
@@ -1253,10 +1157,9 @@ namespace SceneRenderer::Extensions
 	{
 		auto& lists = Registered();
 		if (std::exchange(lists.installed, true))
-			::RenderGraph::Fatal("Drawcall Limit Fix", "the features were installed twice");
+			Refuse("the features were installed twice");
 		// Core's passes register first, so a feature reusing a Core key fails its install.
 		Draws::RegisterCorePasses();
-		// Lighting is kind 0. The features' material ports take kinds from 1 in registration order.
 		lists.materialPorts[lists.materialPortCount++] = CoreLightingPort();
 		Context context(lists);
 		context.schedule = &a_schedule;
@@ -1265,10 +1168,10 @@ namespace SceneRenderer::Extensions
 			if (feature.install)
 				feature.install(context);
 		}
-		// Integrations install after every feature, because they may name what a feature registered. Nothing calls hooks of theirs.
+		// After every feature, because integrations may name what a feature registered. Nothing calls hooks of theirs.
 		for (const auto& integration : a_integrations) {
 			if (integration.earlyHooks || integration.preflight)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("integration {} has early hooks or a preflight", integration.name));
+				Refuse("integration {} has early hooks or a preflight", integration.name);
 			context.feature = integration.name;
 			if (integration.install)
 				integration.install(context);
@@ -1277,50 +1180,40 @@ namespace SceneRenderer::Extensions
 		// Classify inputs needed by name may come from a later feature or an integration.
 		BindClassifyInputNeeds(lists.classifyInputNeeds);
 		BindEngineChannelNeeds(lists.engineChannelNeeds);
-		ResolveLightVolumes(lists.lightVolumes);
-		ResolveSunVolume(lists.sunVolume);
 		ResolveAncestorValue(lists.ancestorValue);
-		ResolveLatePoses(lists.latePoses);
 		ResolveViews(lists.views, lists.viewWork, lists.viewRoots, lists.cullHiddenSources);
 		ResolveShadowViews(lists.occlusionMaps, lists.shadowSources);
 		ResolveViewBits();
 		ResolveDrawFamilies(lists.drawFamilies);
 		ResolveMainRanges(lists.mainRanges);
-		ResolveVertexStream(lists.vertexStream);
-		ResolveMainCullInput(lists.mainCullInput);
-		ResolveCullBindings(lists.cullBindings);
-		ResolveDepthPyramid(lists.depthPyramid);
-		ResolvePrimaryView(lists.primaryView);
-		ResolveShadowEpochs(lists.shadowEpochs);
-		ResolveRootStates(lists.rootStates);
-		ResolvePaletteRows(lists.paletteRows);
-		ResolveShadingFields(lists.shadingFields);
+		ResolveSceneResourcesOrder();
+		ResolvePublishedEntryClasses();
 		ResolveMaterialPorts(lists.materialPorts, lists.materialPortCount);
 		ResolveMaterialContributors(lists.materialContributors);
 		ResolveProgramFamilies(lists.programFamilies);
 		ResolveDeferredRanges(lists.deferredRanges);
-		std::ranges::sort(lists.frameConstantRows, {}, &FrameConstantRowEntry::row);
+		std::ranges::sort(lists.frameConstantRows, {}, &Api::FrameConstantRow::row);
 		// A schedule key that nobody registered fails the install.
 		Draws::ResolveSchedule(a_schedule);
 	}
 
-	std::span<const FrameRowSetEntry> RegisteredRowSets() { return Registered().pools; }
-	std::span<const PayloadProductEntry> RegisteredProducts() { return Registered().products; }
+	std::span<const Api::FrameRowSet> RegisteredRowSets() { return Registered().pools; }
+	std::span<const Api::PayloadProduct> RegisteredProducts() { return Registered().products; }
 	std::span<const SceneResourcesEntry> RegisteredSceneResources() { return Registered().sceneResources; }
-	std::span<const CommitHookEntry> RegisteredCommitHooks() { return Registered().commitHooks; }
-	std::span<const FrameBindingEntry> RegisteredFrameBindings() { return Registered().frameBindings; }
-	std::span<const FrameConstantRowEntry> RegisteredFrameConstantRows() { return Registered().frameConstantRows; }
-	std::span<const FrameTextureEntry> RegisteredFrameTextures() { return Registered().frameTextures; }
+	std::span<const Api::CommitHook> RegisteredCommitHooks() { return Registered().commitHooks; }
+	std::span<const Api::FrameBinding> RegisteredFrameBindings() { return Registered().frameBindings; }
+	std::span<const Api::FrameConstantRow> RegisteredFrameConstantRows() { return Registered().frameConstantRows; }
+	std::span<const Api::FrameTexture> RegisteredFrameTextures() { return Registered().frameTextures; }
 	std::span<const FrameGraphBuffersEntry> RegisteredFrameGraphBuffers() { return Registered().frameGraphBuffers; }
-	std::span<const FrameDataEntry> RegisteredFrameData() { return Registered().frameData; }
+	std::span<const Api::FrameData> RegisteredFrameData() { return Registered().frameData; }
 	std::span<const std::uint8_t> FrameTextureIndices() { return Registered().frameTextureIndices; }
 	org::runtime::NullViewKind FrameNullKind(std::uint32_t a_register) { return Registered().frameNullKinds[a_register]; }
-	std::span<const ReportLinesEntry> RegisteredReportLines() { return Registered().reportLines; }
+	std::span<const Api::ReportLines> RegisteredReportLines() { return Registered().reportLines; }
 	std::span<const Api::OwnedRootsObserver> RegisteredOwnedRootsObservers() { return Registered().ownedRootsObservers; }
-	std::span<const EngineChannelEntry> RegisteredEngineChannels() { return Registered().engineChannels; }
+	std::span<const Api::EngineChannel> RegisteredEngineChannels() { return Registered().engineChannels; }
 	const Api::ShowVeto& RegisteredShowVeto() { return Registered().showVeto; }
-	std::span<const TableFamilyEntry> RegisteredTableFamilies() { return Registered().tableFamilies; }
-	std::span<const CoordinatorComponentEntry> RegisteredCoordinatorComponents() { return Registered().coordinatorComponents; }
+	std::span<const Api::TableFamily> RegisteredTableFamilies() { return Registered().tableFamilies; }
+	std::span<const Api::CoordinatorComponent> RegisteredCoordinatorComponents() { return Registered().coordinatorComponents; }
 	const TechniqueEntries& RegisteredTechniques() { return Registered().techniques; }
 	const GeometryTypesPorted& RegisteredGeometryTypes() { return Registered().geometryTypes; }
 	const GeometryTypeContributions& RegisteredGeometryTypeContributions() { return Registered().geometryTypeContributions; }
@@ -1348,11 +1241,34 @@ namespace SceneRenderer::Extensions
 	}
 	const ParentsTaken& RegisteredParents() { return Registered().parents; }
 	const ObjectClassesTaken& RegisteredObjectClasses() { return Registered().objectClasses; }
-	std::span<const ShadingContributionEntry> RegisteredShadingContributions() { return Registered().shadingContributions; }
+	std::span<const Api::ShadingContribution> RegisteredShadingContributions() { return Registered().shadingContributions; }
 	std::span<const FrameGlobalsEntry> RegisteredFrameGlobals() { return Registered().frameGlobals; }
-	std::span<const ClassifyInputEntry> RegisteredClassifyInputs() { return Registered().classifyInputs; }
+	std::span<const Api::ClassifyInputContribution> RegisteredClassifyInputs() { return Registered().classifyInputs; }
 	std::span<const HeldGroupEntry> HeldGroups() { return Registered().heldGroups; }
-	const NearTwinEntry& NearTwin() { return Registered().nearTwin; }
+	const Api::NearTwinContribution& NearTwin() { return Registered().nearTwin; }
+	const Api::LightVolumesContribution& LightVolumes() { return Registered().lightVolumes; }
+	const Api::SunVolumeContribution& SunVolume() { return Registered().sunVolume; }
+	std::span<const Api::LatePoseContribution> LatePoses() { return Registered().latePoses; }
+	std::span<const Api::ShadingFieldContribution> ShadingFields() { return Registered().shadingFields; }
+	const Api::VertexStreamContribution* VertexStream() { return OrNull(Registered().vertexStream, Registered().vertexStream.entryClass != Api::EntryClass::Count); }
+	const Api::MainCullInputContribution* MainCullInput() { return OrNull(Registered().mainCullInput, !Registered().mainCullInput.name.empty()); }
+	const Api::DepthPyramidContribution* DepthPyramidOf() { return OrNull(Registered().depthPyramid, Registered().depthPyramid.setup); }
+	const Api::PrimaryViewContribution* PrimaryView() { return OrNull(Registered().primaryView, Registered().primaryView.beforeOpaque); }
+	const Api::ShadowEpochsContribution* ShadowEpochs() { return OrNull(Registered().shadowEpochs, Registered().shadowEpochs.afterShadowMaps); }
+	const Api::RootStatesContribution* RootStates() { return OrNull(Registered().rootStates, !Registered().rootStates.name.empty()); }
+	const Api::CullBinding* CullBindingOf(Api::CullBindingSlot a_slot)
+	{
+		const auto& binding = Registered().cullBindings[static_cast<std::size_t>(a_slot)];
+		return OrNull(binding, binding.select);
+	}
+	const Api::PaletteRowsContribution* PaletteRows(Api::FrameValueItemClass a_class)
+	{
+		const auto index = static_cast<std::size_t>(a_class);
+		if (index == 0 || index > Api::kPaletteRowsClasses)
+			return nullptr;
+		const auto& rows = Registered().paletteRows[index - 1];
+		return OrNull(rows, rows.itemClass != Api::FrameValueItemClass::Count);
+	}
 	const LightingJoinRules& RegisteredLightingJoinRules() { return Registered().lightingJoinRules; }
 
 	bool EntryClassTaken(Api::EntryClass a_class)

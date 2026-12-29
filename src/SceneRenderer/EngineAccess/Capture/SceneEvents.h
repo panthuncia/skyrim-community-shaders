@@ -1,6 +1,6 @@
 #pragma once
 
-// The scene capture's events. The hooked engine writers push them on any thread, and the coordinator's scene passes and the mirror drain them.
+// Pushed by the hooked engine writers on any thread, drained by the coordinator's scene passes and the mirror.
 
 #include <array>
 #include <atomic>
@@ -19,20 +19,18 @@
 
 namespace SceneRenderer::Scene
 {
-	/** @brief Main thread, PostPostLoad. Installs every scene event hook below. */
+	/** @brief Main thread, PostPostLoad. */
 	void InstallSceneEvents();
 
-	// Which push a hook needs:
+	// What a push does:
 	// - Push...Update: a record's new values. What reads the changed fields follows it.
-	// - Push...Change: the same, and the entries that name the object are classified again. For a value that no record field holds.
+	// - Push...Change: a value that no record field holds. The entries that name the object are classified again.
 	// - PushNodeStructure: the subtree must be walked again.
-	// - PushMove: only where something is changed. It carries no record.
-	// - PushSwitch: a switch node's selection.
+	// - PushMove: carries no record.
 
 	/**
-	 * @brief Pushes the values a hooked writer changed, captured after the write on its thread. They apply in order with the
-	 * attaches and detaches. A geometry's, property's or alpha's field that then differs from the mirror's record has the entries that
-	 * read it classified again (Coordinator::FollowRecordChanges), so a writer only names the fields it wrote.
+	 * @brief Captured after the write on the writer's thread, and applied in order with the attaches and detaches. A writer only names its
+	 * fields: the entries that read one that differs from the mirror are classified again (Coordinator::FollowRecordChanges).
 	 */
 	inline void PushNodeUpdate(const RE::NiAVObject* a_node, std::uint32_t a_fields)
 	{
@@ -60,23 +58,21 @@ namespace SceneRenderer::Scene
 	}
 
 	/**
-	 * @brief Pushes a geometry whose property or alpha was swapped, applied as a capture. Only in the world: outside it the pins could
-	 * hold an object no owner references yet, such as the projectile pool's master clone at refcount 0, and releasing it would free it.
+	 * @brief For a swapped property or alpha, applied as a capture. Only in the world: outside it the pins could hold an object no owner
+	 * references yet, such as the projectile pool's master clone at refcount 0, and releasing it would free it.
 	 */
 	inline void PushLeafUpdate(const RE::BSGeometry& a_geometry)
 	{
-		// In the world or not: a geometry that waits for its attach has a capture from its load.
+		// Out of the world too: a geometry that waits for its attach has a capture from its load.
 		LoadedCapture::NoteWrite(&a_geometry);
 		LoadedCapture::NoteWrite(a_geometry.GetGeometryRuntimeData().shaderProperty.get());
 		if (!SceneCapture::InWorld(&a_geometry))
 			return;
 		using G = SceneCapture::GeometryRecord;
 		SceneCapture::HoldSequence("a geometry's capture", &a_geometry, [&] {
-			// A capture too, numbered at its start.
 			const auto sequence = SceneCapture::NextSequence();
 			SceneCapture::Update update{ G::kProperty | G::kAlpha | G::kLayer, SceneCapture::CaptureGeometry(a_geometry, false) };
 			auto leaf = std::make_shared<SceneCapture::Records>();
-			// Its properties, held by the event.
 			std::vector<RE::NiPointer<RE::NiRefObject>> pins;
 			SceneCapture::CaptureLeaf(a_geometry, *leaf, &pins);
 			leaf->sequence = sequence;
@@ -86,10 +82,8 @@ namespace SceneRenderer::Scene
 		});
 	}
 
-	// A fade node's statics: near, far, +0x109 and the LOD type.
 	constexpr std::uint32_t kFadeStatics = SceneCapture::NodeRecord::kFadeNear | SceneCapture::NodeRecord::kFadeFar |
 	                                       SceneCapture::NodeRecord::kFade109 | SceneCapture::NodeRecord::kFadeType;
-	// Its per-frame state: currentFade, the LOD level and the screen-door byte.
 	constexpr std::uint32_t kFadeState = SceneCapture::NodeRecord::kFadeCurrent | SceneCapture::NodeRecord::kFadeLevel | SceneCapture::NodeRecord::kFadeDoor;
 
 	inline float CurrentFade(RE::BSFadeNode* a_node)
@@ -97,25 +91,18 @@ namespace SceneRenderer::Scene
 		return a_node->GetRuntimeData().currentFade;
 	}
 
-	/**
-	 * @brief Structural events, pushed on any thread and drained by the scene pass. Property events are keys only, never dereferenced.
-	 * Node events hold a reference, because the drain walks the node's subtree and ancestors.
-	 */
+	/** @brief Property events are only keys. Node events hold a reference, because the drain walks the node's subtree and ancestors. */
 	inline RenderGraph::Frame::EventQueue<const void*> propertyEvents{ &WakeScenePropertyEvent };
-	// No wake, since Havok writes movers' transforms every frame. The next pass takes them.
+	// No wake: Havok writes movers' transforms every frame.
 	inline RenderGraph::Frame::EventQueue<RE::NiPointer<RE::NiAVObject>> nodeEvents;
 
-	/**
-	 * @brief A property's changed values, and its key: it wakes the scene pass, and has the entries naming the property classified again
-	 * even for a change none of the record's fields shows.
-	 */
+	/** @brief Has the entries that name it classified again even when no record field shows the change. */
 	inline void PushPropertyChange(const RE::BSShaderProperty* a_property, std::uint32_t a_fields)
 	{
 		if (a_property)
 			ChangeOrder::Push([&] { PushPropertyUpdate(a_property, a_fields); }, [&] { propertyEvents.Push(a_property); });
 	}
 
-	/** @brief PushPropertyChange for an alpha property. */
 	inline void PushAlphaChange(const RE::NiAlphaProperty* a_alpha, std::uint32_t a_fields)
 	{
 		if (a_alpha)
@@ -128,11 +115,8 @@ namespace SceneRenderer::Scene
 			nodeEvents.Push(RE::NiPointer<RE::NiAVObject>(a_node));
 	}
 
-	/**
-	 * @brief Lighting properties whose LOD fades (+0x100, +0x104) changed. GetRenderPasses writes them whenever any view registers
-	 * the object, possibly after the patch was sampled. Pushed from cull and accumulation jobs.
-	 */
-	// Per frame, so no wake.
+	// Lighting properties whose LOD fades (+0x100, +0x104) changed. GetRenderPasses writes them whenever a view registers the object, possibly
+	// after the patch was sampled. Per frame, so no wake.
 	inline RenderGraph::Frame::EventQueue<const void*> lodFadeEvents;
 
 	inline void DrainLodFadeEvents(std::vector<const void*>& a_out)
@@ -140,11 +124,7 @@ namespace SceneRenderer::Scene
 		lodFadeEvents.Drain([&](const void* a_key) { a_out.push_back(a_key); });
 	}
 
-	/**
-	 * @brief A shared colour that external emittance points at changed: a light's, a region's or the sky's.
-	 * Pushed on change by Sky::SetColor's detour (AE 26238) and, for a light, by the cell's emittance update.
-	 */
-	// Per frame, so no wake.
+	// Shared colours that external emittance points at, from the cell's emittance update and Sky::SetColor (AE 26238). Per frame, so no wake.
 	inline RenderGraph::Frame::EventQueue<const void*> emittanceEvents;
 
 	inline void DrainEmittanceEvents(std::vector<const void*>& a_out)
@@ -162,23 +142,17 @@ namespace SceneRenderer::Scene
 		nodeEvents.Drain([&](RE::NiPointer<RE::NiAVObject>&& a_node) { a_out.push_back(std::move(a_node)); });
 	}
 
-	/**
-	 * @brief Keys of a reference whose 3D an update pass moved, a category node whose subtree one did, or a particle system with a new
-	 * snapshot. Movers are placed every frame regardless. The keys gate the scene pass's light path and which roots the plan lists.
-	 * Writers include the animation paths, TESObjectREFR::Update3DPosition, cell update passes, Projectile::Update3D and reserved
-	 * feature writers. Pushed after the write from the animation and cell jobs.
-	 */
-	// Thousands a frame, so no wake.
+	// A reference whose 3D an update pass moved, a category node with such a subtree, or a particle system with a new snapshot. Movers are
+	// placed every frame regardless: the keys gate the scene pass's light path and the roots the plan lists. The writers are the animation
+	// paths, Update3DPosition, the cells' update passes, Projectile::Update3D and features' reserved ones. Thousands a frame, so no wake.
 	inline RenderGraph::Frame::EventQueue<const void*> moveEvents;
-	// Calls per writer, for the report.
+	// For the report.
 	inline std::array<std::atomic<std::uint64_t>, Extensions::kMoveWriterSlots> moveWriterCalls{};
-	// SceneWriterFramework's writers at their SWF_MOVE_* numbers, then the features', named at their reservation.
+	// SceneWriterFramework's at their SWF_MOVE_* numbers, then the features'.
 	extern std::array<std::string_view, Extensions::kMoveWriterSlots> moveWriterNames;
 	inline void CountMove(std::size_t a_writer) { moveWriterCalls[a_writer].fetch_add(1, std::memory_order_relaxed); }
 
-	/**
-	 * @brief On the storing thread after the store. Pushes the mirror's bit and the hidden event in one update, so both land in the same batch.
-	 */
+	/** @brief On the storing thread after the store. One update carries the mirror's bit and the event, so both land in the same batch. */
 	void PushHiddenUpdate(const void* a_object, std::uint32_t a_site);
 
 	inline void PushMove(const void* a_key)
@@ -188,10 +162,10 @@ namespace SceneRenderer::Scene
 	}
 
 	/**
-	 * @brief Any thread. An NiSwitchNode's selection may have changed. NiSwitchNode::index (+0x12C) has no setter. Outside construction its
-	 * only stores (AE 1.6.1170) are BSTreeManager's LOD selection, the local map's, and harvesting. All go through SWF_EVENT_SWITCH_INDEX.
-	 * AttachChild, DetachChild and SetAt leave the selected child stale without an index store and raise SWF_EVENT_SWITCH_STRUCTURAL.
-	 * The mirror tells which of them changed the selection (SceneMirror::TakeSwitchesSelected).
+	 * @brief Any thread. NiSwitchNode::index (+0x12C) has no setter. Outside construction its only stores (AE 1.6.1170) are BSTreeManager's
+	 * LOD selection, the local map's, and harvesting, which go through SWF_EVENT_SWITCH_INDEX. AttachChild, DetachChild and SetAt leave the
+	 * selected child stale without a store and raise SWF_EVENT_SWITCH_STRUCTURAL. SceneMirror::TakeSwitchesSelected tells which of them
+	 * changed the selection.
 	 */
 	inline void PushSwitch(const RE::NiAVObject* a_switch)
 	{

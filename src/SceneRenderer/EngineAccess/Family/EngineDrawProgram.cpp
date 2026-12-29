@@ -1,5 +1,3 @@
-// The engine draw families' programs.
-
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
 #include "Utils/Zones.h"
 
@@ -38,22 +36,22 @@ namespace SceneRenderer::Family
 
 	namespace
 	{
-		/** @brief The manifest of keys sessions drew with, in the store's folder. The store leaves it alone. */
+		/** @brief In the shader store's folder. The store leaves it alone. */
 		std::filesystem::path ManifestPath()
 		{
 			return ::Util::ShaderStoreFolder() / L"engine-draw-programs.txt";
 		}
-		/** @brief The read-only copy the package ships, read with the local one so a first run prebuilds the keys our runs drew. */
+		/** @brief The read-only copy the package ships, so a first run prebuilds the keys our runs drew. */
 		std::filesystem::path ShippedManifestPath()
 		{
 			return ::Util::ShippedCacheFolder() / L"engine-draw-programs.txt";
 		}
 		// A line is the family's tag, a tab, then the key's words.
 		constexpr std::size_t kKeyWords = 6 + 4 + kBlendWords + kDepthStencilWords + kRasterWords;
-		// Cap the keys per family, so a broken file or a mod changing states every frame cannot make startup build without bound.
+		// Per family, so a broken file or a mod changing states every frame cannot make startup build without bound.
 		constexpr std::size_t kMaxManifestKeys = 4096;
 
-		/** @brief The family's name as a manifest tag, with no spaces or tabs. */
+		/** @brief Without spaces or tabs. */
 		std::string TagOf(std::string_view a_family)
 		{
 			std::string tag(a_family);
@@ -153,7 +151,6 @@ namespace SceneRenderer::Family
 			return desc;
 		}
 
-		/** @brief A key as the manifest's words. */
 		std::vector<std::uint32_t> WordsOf(const ProgramKey& a_key)
 		{
 			std::vector<std::uint32_t> words{ a_key.descriptor, static_cast<std::uint32_t>(a_key.defineStage), a_key.variant, a_key.hasDepth, a_key.depthFormat,
@@ -165,7 +162,7 @@ namespace SceneRenderer::Family
 			return words;
 		}
 
-		/** @brief A short hash of a key's words, so log lines tell keys of one descriptor apart. */
+		/** @brief So log lines tell keys of one descriptor apart. */
 		std::uint32_t HashOf(const ProgramKey& a_key)
 		{
 			std::uint32_t hash = 2166136261u;
@@ -174,7 +171,7 @@ namespace SceneRenderer::Family
 			return hash;
 		}
 
-		/** @brief A key from the manifest's words, or nothing for a malformed line. */
+		/** @brief Nothing for a malformed line. */
 		std::optional<ProgramKey> KeyOf(std::span<const std::uint32_t> a_words)
 		{
 			if (a_words.size() != kKeyWords || a_words[1] > static_cast<std::uint32_t>(DefineStage::Pixel) || a_words[3] > 1)
@@ -208,7 +205,6 @@ namespace SceneRenderer::Family
 				return manifest;
 			}
 
-			/** @brief The keys listed for a_tag. */
 			std::vector<ProgramKey> Of(const std::string& a_tag)
 			{
 				std::scoped_lock lock(mutex);
@@ -217,7 +213,7 @@ namespace SceneRenderer::Family
 				return found == keys.end() ? std::vector<ProgramKey>{} : std::vector<ProgramKey>(found->second.begin(), found->second.end());
 			}
 
-			/** @brief Lists a_key for a_tag. True when it was new, so the caller saves. */
+			/** @brief True when it was new, so the caller saves. */
 			bool Add(const std::string& a_tag, const ProgramKey& a_key)
 			{
 				std::scoped_lock lock(mutex);
@@ -232,7 +228,7 @@ namespace SceneRenderer::Family
 				return false;
 			}
 
-			/** @brief Drops a_key from a_tag's keys. True when it was listed, so the caller saves. */
+			/** @brief True when it was listed, so the caller saves. */
 			bool Remove(const std::string& a_tag, const ProgramKey& a_key)
 			{
 				std::scoped_lock lock(mutex);
@@ -240,7 +236,7 @@ namespace SceneRenderer::Family
 				return found != keys.end() && found->second.erase(a_key) != 0;
 			}
 
-			/** @brief Writes every key to a temporary file, then renames it over the manifest. One save at a time: the pool runs jobs at once. */
+			/** @brief Through a temporary file. One save at a time, since the pool runs jobs at once. */
 			void Save()
 			{
 				std::scoped_lock saving(saveMutex);
@@ -269,7 +265,7 @@ namespace SceneRenderer::Family
 					}
 					out << text;
 					out.close();
-					// A full disk cuts the text short. The file from before is worth more than the cut one.
+					// A full disk cuts the text short, and the file from before is worth more than the cut one.
 					if (!out) {
 						logger::warn("[DCLF] engine draw programs: the manifest could not be written whole ({})", Util::WStringToString(temporary.wstring()));
 						return;
@@ -281,10 +277,7 @@ namespace SceneRenderer::Family
 			}
 
 		private:
-			/**
-			 * @brief Reads the local manifest and the shipped one once, skipping malformed lines. The shipped keys join the local
-			 * ones, so the next save lists them locally too.
-			 */
+			/** @brief Skips malformed lines. The shipped keys join the local ones, so the next save lists them too. */
 			void LoadOnce()
 			{
 				if (loaded)
@@ -323,7 +316,6 @@ namespace SceneRenderer::Family
 						++skipped;
 						continue;
 					}
-					// A key the local manifest listed already is not counted again.
 					read += set.insert(*key).second ? 1u : 0u;
 				}
 				logger::info("[DCLF] engine draw programs: {} lists {} new keys{}", a_label, read, skipped ? std::format(" ({} lines skipped: malformed, or past the limit of a family)", skipped) : std::string());
@@ -342,32 +334,28 @@ namespace SceneRenderer::Family
 		std::string family;
 		std::string tag;
 		ProgramSource source;
-		// The failure of a build no draw needs yet. The build hands this back in place of a program, so the program service does not
-		// end the session.
+		// The failure of a build no draw needs yet, handed back in place of a program so the program service does not end the session.
 		struct BuildFailure
 		{
 			std::string why;
 			std::atomic<bool> superseded{ false };  // a later rebuild of the key took its place, so a build still queued does nothing
 		};
-		// A key's build on the program service: its slot, null when the key has no ORG form, and the failure its build may return,
-		// null for a key a draw asked for.
+		// A slot is null when the key has no ORG form, and a failure is null for a key a draw asked for.
 		struct Build
 		{
 			std::shared_ptr<Service::Slot> slot;
 			std::shared_ptr<BuildFailure> failure;
 
-			/** @brief Whether the finished build failed. */
 			bool Failed() const { return failure && slot->program == failure; }
 		};
 		// Posted on the render thread.
 		mutable std::mutex mutex;
 		std::map<ProgramKey, Build> entries;
-		// Rebuilds with the defines as they are now (RebuildAll). The entry draws until its rebuild is done, then the rebuild takes its
-		// place. A failed rebuild leaves the entry drawing its previous program.
+		// With the defines as they are now (RebuildAll). The entry draws its previous program until its rebuild is done, or on when that fails.
 		std::map<ProgramKey, Build> rebuilds;
-		std::atomic<bool> stale{ false };               // RebuildAll asked for rebuilds, posted on the render thread at the next Get or Epoch
-		std::atomic<bool> rebuilding{ false };          // rebuilds is not empty
-		std::atomic<std::uint64_t> epoch{ 0 };          // see EngineDrawPrograms::Epoch
+		std::atomic<bool> stale{ false };       // RebuildAll asked for rebuilds, posted on the render thread at the next Get or Epoch
+		std::atomic<bool> rebuilding{ false };  // rebuilds is not empty
+		std::atomic<std::uint64_t> epoch{ 0 };
 		std::atomic<std::uint64_t> stillBuilding{ 0 };  // draws that found their program still building
 		// Each stage request is compiled or queued once.
 		std::mutex stageMutex;
@@ -376,10 +364,10 @@ namespace SceneRenderer::Family
 		Impl(std::string a_family, ProgramSource a_source) :
 			family(std::move(a_family)), tag(TagOf(family)), source(std::move(a_source)) {}
 
-		/** @brief The family's shader type. Its descriptors' defines follow from the type, so no engine shader object is needed. */
+		/** @brief The descriptors' defines follow from the type, so no engine shader object is needed. */
 		RE::BSShader::Type ShaderType() const { return static_cast<RE::BSShader::Type>(source.shaderType); }
 
-		/** @brief The defines a descriptor gives both stages, without VSHADER and PSHADER, plus the variant's. */
+		/** @brief For both stages, without VSHADER and PSHADER, plus the variant's. */
 		Defines DefinesOf(std::uint32_t a_descriptor, DefineStage a_stage, std::uint32_t a_variant) const
 		{
 			Defines defines;
@@ -396,7 +384,7 @@ namespace SceneRenderer::Family
 			return defines;
 		}
 
-		/** @brief The desc both stages compile from, without targets or states. */
+		/** @brief Without targets or states. */
 		RasterProgram::Desc StageDescOf(std::uint32_t a_descriptor, DefineStage a_stage, std::uint32_t a_variant) const
 		{
 			RasterProgram::Desc desc{};
@@ -408,7 +396,7 @@ namespace SceneRenderer::Family
 			return desc;
 		}
 
-		/** @brief The program's desc from its key alone. Nothing, with a_why set, when it has no ORG form. Render thread. */
+		/** @brief Render thread. Nothing, with a_why set, when the key has no ORG form. */
 		std::optional<RasterProgram::Desc> DescOf(const ProgramKey& a_key, std::string& a_why) const
 		{
 			const auto blendDesc = DecodeBlend(a_key.blend);
@@ -443,16 +431,15 @@ namespace SceneRenderer::Family
 			return desc;
 		}
 
-		/** @brief The key's name in the logs. */
 		std::string LabelOf(const ProgramKey& a_key) const
 		{
 			return std::format("{}: descriptor {:#x} variant {} key {:08x}", family, a_key.descriptor, a_key.variant, HashOf(a_key));
 		}
 
 		/**
-		 * @brief Render thread. Posts the key's build on the program service. Null, with a_why set, when the key has no ORG form.
-		 * It gates no revision, since draws find it by key. A failed build is fatal at the next revision start (Programs::Collect).
-		 * The manifest lists the key once its program is built, so a key that ends the session is not built again at the next start.
+		 * @brief Render thread. Null, with a_why set, when the key has no ORG form. The build gates no revision, since draws find it by key. A
+		 * failed one is fatal at the next revision start (Programs::Collect). The manifest lists the key once its program is built, so a key
+		 * that ends the session is not built again at the next start.
 		 */
 		std::shared_ptr<Service::Slot> Queue(const ProgramKey& a_key, std::string& a_why) const
 		{
@@ -467,9 +454,8 @@ namespace SceneRenderer::Family
 		}
 
 		/**
-		 * @brief Render thread. Posts the key's build as Queue does, except that a failed build hands back its BuildFailure in place of a
-		 * program, so the session goes on. For a key no draw needs a new program of yet: a rebuild, or a key only the manifest lists.
-		 * a_onFailure runs on the build's thread.
+		 * @brief Queue for a key no draw needs a new program of yet: a rebuild, or one only the manifest lists. A failed build hands back its
+		 * BuildFailure, so the session goes on. a_onFailure runs on the build's thread.
 		 */
 		Build QueueOptional(const ProgramKey& a_key, std::string& a_why, std::function<void(const std::string&)> a_onFailure = {}) const
 		{
@@ -494,8 +480,8 @@ namespace SceneRenderer::Family
 		}
 
 		/**
-		 * @brief Render thread. Posts a rebuild of every key seen so far, since the defines a key compiles with (DefinesOf) follow
-		 * CS's shader define state, which a shader cache reload can change (Effects 11's EFFECTS11, the user's shader defines).
+		 * @brief Render thread. Every key seen so far, since a shader cache reload can change the defines a key compiles with (Effects 11's
+		 * EFFECTS11, the user's shader defines).
 		 */
 		void PostRebuilds()
 		{
@@ -522,7 +508,6 @@ namespace SceneRenderer::Family
 				family, keys.size());
 		}
 
-		/** @brief Render thread. Posts the rebuilds RebuildAll asked for, if it did. */
 		void PostRebuildsIfStale()
 		{
 			if (stale.exchange(false, std::memory_order_acq_rel) && ProgramsDetail::Available())
@@ -530,9 +515,8 @@ namespace SceneRenderer::Family
 		}
 
 		/**
-		 * @brief Under mutex. Moves the rebuild into its entry once it is done. Null has no ORG form with the new defines either. A failed
-		 * rebuild is dropped and the entry keeps drawing its previous program. The family's first failure is logged with its reason; the
-		 * rest are counted (ReasonLog).
+		 * @brief Under mutex. Moves a finished rebuild into its entry, also a null one (no ORG form with the new defines). A failed one is
+		 * dropped and the entry keeps its previous program. The family's first failure is logged, the rest are counted (ReasonLog).
 		 */
 		void TakeRebuild(std::map<ProgramKey, Build>::iterator a_rebuilt)
 		{
@@ -570,7 +554,7 @@ namespace SceneRenderer::Family
 			return registry;
 		}
 
-		/** @brief Compiles one stage request into the shader store. Blocks, so call on a compile thread. */
+		/** @brief Blocks, so call on a compile thread. */
 		void CompileStageRequest(EngineDrawPrograms::Impl& a_impl, const StageRequest& a_request)
 		{
 			try {
@@ -677,7 +661,7 @@ namespace SceneRenderer::Family
 						::RenderGraph::Fatal("Programs", std::format("{} could not be built: {}", slot->label, found->second.failure->why));
 					return std::static_pointer_cast<const RasterProgram>(slot->program);
 				}
-				// Never waited for. The setup batch builds the manifest's keys, so only a key first seen after setup gets here.
+				// Never waited for. Setup builds the manifest's keys, so only a key first seen after it gets here.
 				if (a_building)
 					*a_building = true;
 				if (impl->stillBuilding.fetch_add(1, std::memory_order_relaxed) == 0)
@@ -690,7 +674,6 @@ namespace SceneRenderer::Family
 		}
 		if (!ProgramsDetail::Available())
 			return nullptr;
-		// Never seen, so posted to the program service. Never built here.
 		std::string why;
 		auto slot = impl->Queue(a_key, why);
 		const bool posted = slot != nullptr;
@@ -733,7 +716,7 @@ namespace SceneRenderer::Family
 			return;
 		const auto keys = Manifest::Get().Of(impl->tag);
 		std::size_t queued = 0, refused = 0, dropped = 0;
-		// A manifest written by an older build can list a descriptor the family no longer builds: neither stage asks for it now.
+		// A manifest from an older build can list a descriptor the family no longer builds.
 		const auto stillBuilt = [&](std::uint32_t a_descriptor) {
 			if (!impl->source.stagesOf)
 				return true;
@@ -753,8 +736,8 @@ namespace SceneRenderer::Family
 				continue;
 			}
 			std::string why;
-			// No draw needs it yet, so a failure drops it from the local manifest. It ends the session only once a draw asks for it (Get).
-			// One the shipped manifest lists is tried again at the next start, since a driver update may build it.
+			// No draw needs it yet, so a failure drops it from the local manifest. The session ends only once a draw asks for it (Get). One the
+			// shipped manifest lists is tried again at the next start, since a driver update may build it.
 			auto build = impl->QueueOptional(key, why, [key, tag = impl->tag, label = impl->LabelOf(key)](const std::string& a_failure) {
 				if (Manifest::Get().Remove(tag, key))
 					ProgramsDetail::Service().Post([] { Manifest::Get().Save(); });
@@ -775,8 +758,8 @@ namespace SceneRenderer::Family
 		std::scoped_lock lock(registry.mutex);
 		for (auto* family : registry.families) {
 			family->stale.store(true, std::memory_order_release);
-			// The engine loads its shaders again after a reload, so their stages precompile again with the new defines. Cleared here,
-			// before those loads: the render thread's next Get may come after them.
+			// The engine loads its shaders again after a reload, so their stages precompile with the new defines. Cleared before those loads, since
+			// the render thread's next Get may come after them.
 			std::scoped_lock stageLock(family->stageMutex);
 			family->stages.clear();
 		}

@@ -214,10 +214,10 @@ namespace DCLF::Diagnostics
 							} else if (query && (query[5] & kQueryCornerTested)) {
 								cpuVerdict = CornersOutside(snapshot.cullViewProj, asked) ? 0 : 1;
 								cpuWhy = "corner test";
-							} else if (query && input && input->contribution.test && !snapshot.programWords.empty()) {
+							} else if (query && input && input->test && !snapshot.programWords.empty()) {
 								const float centre[3]{ asked[0], asked[1], asked[2] };
 								cpuProgram = query[4];
-								cpuVerdict = input->contribution.test(snapshot.programWords, cpuProgram, centre, asked[3], query[5], cpuWhy);
+								cpuVerdict = input->test(snapshot.programWords, cpuProgram, centre, asked[3], query[5], cpuWhy);
 							}
 							if (cpuVerdict == 0)
 								++counts.programCulled;
@@ -251,7 +251,7 @@ namespace DCLF::Diagnostics
 									cpuVerdict == 1 ? "in view" : cpuVerdict == 0 ? "culled" :
 																					"no program",
 									cpuProgram == ~0u ? -1 : static_cast<std::int64_t>(cpuProgram),
-									input && cpuProgram == input->contribution.noProgram ? ", none" : "", cpuWhy.empty() ? "" : "; " + cpuWhy);
+									input && cpuProgram == input->noProgram ? ", none" : "", cpuWhy.empty() ? "" : "; " + cpuWhy);
 							}
 							// The fade stage tests the root against its node's sampled bound.
 							if (fadeHidden && root < roots.Size()) {
@@ -465,8 +465,8 @@ namespace DCLF::Diagnostics
 		// The engine's frustum verdict per member, using the same corner test as BuildDrawsCS's Culled.
 		if (a_depth.culled) {
 			snapshot.inView.assign(objects, 0);
-			if (const auto* cull = Extensions::MainCullInput(); cull && cull->contribution.programWords) {
-				const auto words = cull->contribution.programWords();
+			if (const auto* cull = Extensions::MainCullInput(); cull && cull->programWords) {
+				const auto words = cull->programWords();
 				snapshot.programWords.assign(words.begin(), words.end());
 				::DCLF::Portals::UseDrawnPrograms(snapshot.programWords);
 			}

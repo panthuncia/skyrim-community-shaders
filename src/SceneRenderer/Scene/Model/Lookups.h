@@ -1,7 +1,6 @@
 #pragma once
 
-// Lookups: the descriptor, sampler and pipeline indices a build reads instead of calling the engine, D3D11 or ORG.
-// The scene lane writes them, and each publication carries a copy-on-write snapshot.
+// The scene lane writes the lookups, and each publication carries a copy-on-write snapshot.
 
 #include <array>
 #include <atomic>
@@ -29,26 +28,24 @@ namespace RE
 namespace SceneRenderer
 {
 	/**
-	 * @brief A lookup table: 64 entries a chunk, shared copy-on-write with published copies. Sharing is decided by a stamp that
-	 * Snapshot moves, never by a reference count a releasing thread moves, and a replaced chunk goes with its last holder.
+	 * @brief 64 entries a chunk, shared copy-on-write with published copies. Sharing is decided by a stamp that Snapshot moves, never by a
+	 * reference count a releasing thread moves, and a replaced chunk goes with its last holder.
 	 */
 	template <class T>
 	using LookupChunks = KeptChunkStore<T, 64, KeptSharing::kByStamp>;
 
 	/**
-	 * @brief What a build needs from the render thread's services, resolved ahead of it. A build may not call the engine, D3D11,
-	 * or ORG, it reads these plain tables instead. Each entry keeps the key it was resolved for, so a reused slot never
-	 * serves a previous tenant's indices.
+	 * @brief The descriptor, sampler and pipeline indices a build reads, since it may not call the engine, D3D11 or ORG. Each entry keeps the
+	 * key it was resolved for, so a reused slot never serves a previous tenant's indices.
 	 *
-	 * `generation` moves whenever an entry a main build may have read changes, and a payload built against an older one is not
-	 * committed. `shadowGeneration` does the same for shadow builds, so main-pass churn does not stale shadow jobs.
+	 * `generation` moves whenever an entry a main build may have read changes, and a payload built against an older one is not committed.
+	 * `shadowGeneration` does the same for shadow builds, so main-pass churn does not stale shadow jobs.
 	 */
 	struct Lookups
 	{
 		static constexpr std::uint32_t kNone = ~0u;
 		static constexpr std::uint32_t kTextureSlots = 16;
 
-		/** @brief A copy of DrawPipelines' RegisterUsage. */
 		struct RegisterUsageBits
 		{
 			std::uint32_t vertexConstants = 0;  // b0-b13, bit per register
@@ -71,15 +68,12 @@ namespace SceneRenderer
 			std::uint32_t version = 0;  // new whenever any of the above changes (NextVersion)
 		};
 
-		/**
-		 * @brief The owners a material entry's indices hold, sealed together and never written after. The lease's last release runs on
-		 * the cleanup queue.
-		 */
+		/** @brief Sealed together and never written after. The lease's last release runs on the cleanup queue. */
 		struct MaterialOwners
 		{
 			std::array<std::shared_ptr<const void>, kTextureSlots> textures{};
 			std::array<std::shared_ptr<const void>, Extensions::kFeatureTextureSlots> features{};
-			// The height map's bounds (MaterialRecord::heightSlot), built. Null while they are built, and without a height map.
+			// Of MaterialRecord::heightSlot. Null while they are built, and without a height map.
 			std::shared_ptr<const DCLF::HeightBounds::Pyramid> height;
 			std::shared_ptr<const void> lease;
 		};
@@ -113,15 +107,15 @@ namespace SceneRenderer
 			static std::atomic<std::uint32_t> counter{ 0 };
 			return counter.fetch_add(1, std::memory_order_relaxed) + 1;
 		}
-		// Sampler heap index per (address mode, filter mode) of the engine's sampler table, then the shadow alpha test's, as
-		// GpuTextures::FixedBindings orders them. kNone where the engine has no state.
+		// Heap index per (address mode, filter mode) of the engine's sampler table, then the shadow alpha test's, as GpuTextures::FixedBindings
+		// orders them. kNone where the engine has no state.
 		std::array<std::uint32_t, 4 * 5 + 1> samplers;
 		std::shared_ptr<const void> sharedBindingBlock;  // null, fixed samplers and projected textures
 		bool samplersResolved = false;
 		std::uint32_t nullTexture = kNone;
 		std::array<std::uint32_t, 4> projectedTextures{ kNone, kNone, kNone, kNone };
 		std::array<std::shared_ptr<const void>, 4> projectedOwners{};
-		// The projected diffuse view (slot 3) has an sRGB format, so sampling decodes it. Lighting.hlsl then skips its own decode.
+		// The projected diffuse view (slot 3) is sRGB, so sampling decodes it and Lighting.hlsl skips its own decode.
 		bool projectedDiffuseSRGB = false;
 		ankerl::unordered_dense::map<ShadowPipelineKey, std::uint32_t, ShadowPipelineKeyHash> shadowPipelines;
 		// A shadow input names its caster's key slot, not a pipeline, so one slot serves every mode. Append-only.
@@ -175,7 +169,6 @@ namespace SceneRenderer
 		}
 		std::uint32_t ShadowAlphaSampler() const { return samplers.back(); }
 
-		/** @brief Equal while nothing was written. */
 		using Key = std::array<std::uint64_t, 6>;
 		Key ChangeKey() const
 		{
@@ -192,21 +185,20 @@ namespace SceneRenderer
 		}
 	};
 
-	/** @brief The scene lane's unpublished bookkeeping for ResolveLookups, so unchanged resolutions are skipped. */
+	/** @brief Unpublished, so unchanged resolutions are skipped. */
 	struct LookupsResolveState
 	{
 		ankerl::unordered_dense::set<ShadowPipelineKey, ShadowPipelineKeyHash> shadowRequested;
 		std::vector<std::uint64_t> shadowPipelinesResolvedFor;
-		// The catalog of that resolution when it held a failed key, else 0. A later catalog may hold the key built, after a shader reload.
+		// The catalog of that resolution when it held a failed key, else 0. A later one may hold the key built, after a shader reload.
 		std::uint64_t shadowFailedAtRevision = 0;
-		// A slot whose witness stands would resolve to what it holds, since a key changes only with a new binding version and a catalog is immutable.
+		// A slot whose witness stands resolves to what it holds: a key changes only with a new binding version, and a catalog is immutable.
 		const void* pipelineCatalog = nullptr;
 		std::uint64_t pipelineCatalogRevision = 0;
 		std::uint64_t pipelineInstance = 0;
 		std::vector<std::uint64_t> pipelineWitness;
-		// The used slots' keys last posted to the pipeline lane (DrawPipelines::PostUsedKeys).
+		// DrawPipelines::PostUsedKeys.
 		std::vector<std::pair<PipelineKey, std::uint32_t>> postedUsedKeys;
-		// Kept so an unchanged pass allocates nothing.
 		std::vector<std::uint64_t> shadowResolvedScratch;
 		std::array<std::vector<std::uint32_t>, 5> shadowModeStates;
 		std::uint64_t calls = 0, pipelinesChecked = 0, pipelinesResolved = 0, pipelineSweeps = 0, shadowSkipped = 0, shadowResolved = 0;

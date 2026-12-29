@@ -1,20 +1,17 @@
 #pragma once
 
-// An immutable value a feature builds with every main payload, carried with the snapshot and installed with it on the render thread.
-
 #include <memory>
 #include <string_view>
 
 namespace SceneRenderer::Api
 {
-	// Defined in SceneRenderer/Extensions/PayloadProducts.h.
 	class PayloadProductBuild;
 
 	/**
-	 * @brief A payload product.
+	 * @brief An immutable value a feature builds with every main payload and that is installed with it.
 	 *
-	 * - build: snapshot builder, at the end of each main build. The result is immutable and may be null.
-	 *   It may hold engine pointers only while the payload's publication holds them. If nothing moved, return the previous result.
+	 * - build: snapshot builder, at the end of each main build. It may hold engine pointers only while the payload's publication holds
+	 *   them. If nothing moved, return the previous result.
 	 * - install: render thread, when the frame adopts a new payload. The product stays valid until the next install.
 	 */
 	struct PayloadProduct

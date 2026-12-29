@@ -32,8 +32,8 @@ namespace SceneRenderer
 					const auto& epochs = ViewEpochsOf(slot.view);
 					const auto& pipeline = shape.pipeline;
 					traits[ViewIndex(slot.view)] = { slot.view, shape.faces, shape.trees, shape.forwardPart, pipeline.depth == Api::ViewPipeline::Depth::Main, shape.viewBits,
-						epochs.epochs, { epochs.segments[0], epochs.segments[1] }, entry.name.c_str(), entry.prefix.c_str(), entry.blocks.c_str(), entry.target.c_str(),
-						{ entry.labels[0].c_str(), entry.labels[1].c_str(), entry.labels[2].c_str(), entry.labels[3].c_str(), entry.labels[4].c_str() },
+						epochs.epochs, { epochs.segments[0], epochs.segments[1] }, shape.name.data(), shape.prefix.data(), shape.blocks.data(), shape.target.data(),
+						{ shape.labels.map.data(), shape.labels.tables.data(), shape.labels.latches.data(), shape.labels.blocks.data(), shape.labels.trees.data() },
 						pipeline.cull != Api::ViewPipeline::Cull::None, entry.targetImport == Api::ViewTargetImport::Owned,
 						Api::ViewPipelineStages(pipeline) };
 				}

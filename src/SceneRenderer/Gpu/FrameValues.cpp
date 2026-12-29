@@ -221,7 +221,7 @@ namespace SceneRenderer
 				const auto begin = id ? Util::ClockNs() : 0;
 				entry.frameStart(start);
 				if (id)
-					StallProbe::OnGroupPart(StallProbe::GroupPart::KickStep, begin, Util::ClockNs(), id, 100, 0, entry.name.c_str());
+					StallProbe::OnGroupPart(StallProbe::GroupPart::KickStep, begin, Util::ClockNs(), id, 100, 0, entry.name.data());
 			}
 	}
 
@@ -497,8 +497,8 @@ namespace SceneRenderer
 		kickStep->Values(3);
 		TracyCZoneN(kRoot, "CS.DCLF.FV.K.PaletteKicksAndRootViews", true);
 		for (std::size_t c = 0; c < job.paletteInputs.size(); ++c)
-			if (const auto* entry = Extensions::PaletteRows(static_cast<Api::FrameValueItemClass>(c + 1)); entry && entry->contribution.kick)
-				entry->contribution.kick({ seq, job.paletteInputs[c] });
+			if (const auto* entry = Extensions::PaletteRows(static_cast<Api::FrameValueItemClass>(c + 1)); entry && entry->kick)
+				entry->kick({ seq, job.paletteInputs[c] });
 		// The first-person members the game half sampled before Main::Draw's first-person shift (AE 107123).
 		if (a_rootViews)
 			job.rootViewSamples = std::move(a_rootViews->samples);
@@ -984,7 +984,7 @@ namespace SceneRenderer
 		for (std::size_t part = 0; part < out.size(); ++part) {
 			auto& sent = part < kBuiltInPools ? s.builtInSent[part] : s.registered[part - kBuiltInPools].sent;
 			auto& stats = out[part];
-			stats.name = part < kBuiltInPools ? Impl::kPartNames[part] : s.registered[part - kBuiltInPools].entry->name.c_str();
+			stats.name = part < kBuiltInPools ? Impl::kPartNames[part] : s.registered[part - kBuiltInPools].entry->name.data();
 			stats.runs = sent.runs.exchange(0, std::memory_order_relaxed);
 			stats.bytes = sent.bytes.exchange(0, std::memory_order_relaxed);
 		}

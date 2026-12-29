@@ -63,7 +63,7 @@ namespace SceneRenderer
 		if (a_view < std::size(kCpuViewNames))
 			return kCpuViewNames[a_view];
 		if (Direct::IsViewSetType(type))
-			return Extensions::ViewRegistered(Direct::SetOfViewType(type)) ? std::string_view(Extensions::ViewEntryOf(Direct::SetOfViewType(type)).name) : std::string_view{};
+			return Extensions::ViewRegistered(Direct::SetOfViewType(type)) ? std::string_view(Extensions::ViewEntryOf(Direct::SetOfViewType(type)).shape.name) : std::string_view{};
 		return a_view == static_cast<std::size_t>(Direct::ViewType::Water) ? "water" : std::string_view{};
 	}
 

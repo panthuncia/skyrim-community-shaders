@@ -296,7 +296,7 @@ namespace SceneRenderer::Scene
 {
 	namespace
 	{
-		using ComponentEntry = Extensions::CoordinatorComponentEntry;
+		using ComponentEntry = Api::CoordinatorComponent;
 	}
 
 	const std::shared_ptr<void>& Coordinator::ComponentState(std::uint32_t a_component)

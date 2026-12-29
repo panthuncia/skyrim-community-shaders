@@ -1,8 +1,5 @@
 #pragma once
 
-// A per-object value another CS feature keys by an engine node above the object, such as Light Limit Fix's room index.
-// Core walks to the key node and looks the value up in the feature's map. Nothing runs per object per frame. One contribution only.
-
 #include "SceneRenderer/Api/ClassifyInputs.h"
 
 #include <array>
@@ -11,16 +8,15 @@
 
 namespace SceneRenderer::Api
 {
-	// Defined in SceneRenderer/Extensions/AncestorValues.h.
 	class AncestorMapSink;
 
 	/**
-	 * @brief The ancestor value contribution.
+	 * @brief A per-object value keyed by an engine node above the object, such as Light Limit Fix's room index. One contribution only.
 	 *
 	 * - none: the value when there is no keyed ancestor, no map entry, or whileOn is off.
 	 * - ancestorRtti: the node classes whose nearest instance above the object is its key. One may be null.
-	 * - generation: render thread, once per frame while whileOn. Changes whenever fill would hand a different map.
-	 * - fill: render thread, when generation moved. Core posts a copy, so the feature's map stays render-thread only.
+	 * - generation: render thread, once per frame while whileOn. Changes whenever fill would hand over a different map.
+	 * - fill: render thread. Core posts a copy, so the feature's map stays render-thread only.
 	 */
 	struct AncestorValueContribution
 	{

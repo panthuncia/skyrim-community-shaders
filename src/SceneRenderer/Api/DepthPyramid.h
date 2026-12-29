@@ -1,25 +1,18 @@
 #pragma once
 
-// The hierarchical depth (HZB) Core's cull tests against, built by a feature.
-// Core owns the main view's pyramid, the test in HzbTest.hlsli, the latch words and the phase 2 block. The producer switches them on
-// and owns the pass that builds the pyramid.
-
 #include <cstdint>
 #include <memory>
 #include <string_view>
 
 namespace SceneRenderer::Api
 {
-	// Defined in SceneRenderer/Extensions/DepthPyramid.h.
 	class DepthPyramidSetup;
 
 	/**
-	 * @brief The pyramid's producer. One contribution only. Without one there is no pyramid, and every cull is frustum only.
-	 * Core makes the main view's pyramid, named resource, with its counter, named scratchResource. Mip 0 is half the depth's next
-	 * power of two on each side, which lets a mip be picked from a screen extent by log2 alone.
-	 * setup runs on the render thread when Core makes the main view's resources, including after a target change, and on the
-	 * build executor when Core makes them for a new display size. It must be safe on both. It returns the producer's state for
-	 * its pass (Extensions::DepthPyramidState).
+	 * @brief The producer of the depth pyramid (HZB) Core's cull tests against. One contribution only: without it every cull is frustum only.
+	 * Core makes the pyramid and its counter. Mip 0 is half the depth's next power of two on each side, so log2 of a screen extent picks a
+	 * mip. setup returns the producer's state for its pass (Extensions::DepthPyramidState). It runs on the render thread or, for a new
+	 * display size, on the build executor.
 	 */
 	struct DepthPyramidContribution
 	{

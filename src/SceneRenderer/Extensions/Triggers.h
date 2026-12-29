@@ -1,7 +1,7 @@
 #pragma once
 
-// The active trigger: the engine point whose DCLF work the render thread is in. Each point wraps that work in a TriggerScope.
-// Revision submission compares it with its epoch's trigger. Scopes nest, with no allocation and no lock.
+// The engine point whose DCLF work the render thread is in. Each point wraps that work in a TriggerScope, and revision submission
+// compares it with its epoch's trigger. Render thread only.
 
 #include "SceneRenderer/Api/Epochs.h"
 
@@ -10,19 +10,15 @@
 
 namespace SceneRenderer::Extensions
 {
-	/** @brief No trigger is active. */
 	inline constexpr std::uint32_t kNoTrigger = ~0u;
 
 	namespace Detail
 	{
-		// Render thread only.
 		inline std::uint32_t activeTrigger = kNoTrigger;
 	}
 
-	/** @brief Render thread. The active trigger's row, or kNoTrigger. */
 	inline std::uint32_t ActiveTrigger() { return Detail::activeTrigger; }
 
-	/** @brief Render thread. Makes a_trigger active for the scope's life, then restores the previous one. */
 	class TriggerScope
 	{
 	public:

@@ -6,11 +6,9 @@
 #include <string_view>
 
 /**
-* @brief The scene path's rule on engine reads, and the gaps in it.
-*
-* Engine memory is read only inside a write hook, on the writer's thread, where the engine keeps the objects alive; everything downstream reads CS's
-* records. Only a miss's message (Describe) reads it elsewhere. A value the records should hold and don't is a miss, counted here by kind.
-*/
+ * @brief The scene path reads engine memory only inside a write hook, on the writer's thread, where the engine keeps the objects alive.
+ * Everything downstream reads CS's records. A value they should hold and don't is a miss, and only its message (Describe) reads the engine.
+ */
 namespace RE
 {
 	class NiAVObject;
@@ -18,7 +16,7 @@ namespace RE
 
 namespace SceneRenderer::Engine::LiveReads
 {
-	/** @brief Marks a write hook's dispatch on this thread: the engine reads inside it are on the writer's thread. */
+	/** @brief Marks a write hook's dispatch on this thread. */
 	class HookScope
 	{
 	public:
@@ -28,7 +26,6 @@ namespace SceneRenderer::Engine::LiveReads
 		HookScope& operator=(const HookScope&) = delete;
 	};
 
-	/** @brief Whether this thread is inside a write hook's dispatch. */
 	bool InHook() noexcept;
 
 	/** @brief For state that no write hook may wait for: with CS_DCLF_MIRROR_STRICT a hook that takes it ends the process. */

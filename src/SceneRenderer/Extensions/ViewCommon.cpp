@@ -1,7 +1,5 @@
-// Both view families' phases and view bits: checked against Core's and each other's, and the table the per-object paths read.
-
 #include "SceneRenderer/Extensions/ViewCommon.h"
-#include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Extensions/Refuse.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -12,17 +10,15 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		/** @brief Takes one view's bits. Each must be a single bit, and neither Core's nor an earlier view's. */
+		// Each view needs single bits that neither Core nor an earlier view has.
 		void TakeViewBits(const char* a_family, std::size_t a_index, std::uint8_t a_phase, std::uint32_t a_viewBit, std::uint32_t& a_phases, std::uint32_t& a_viewBits)
 		{
 			if (!std::has_single_bit(static_cast<std::uint32_t>(a_phase)) || (a_phase & a_phases) || !std::has_single_bit(a_viewBit) || (a_viewBit & a_viewBits))
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} {} has a set phase ({:#x}) or view bit ({:#x}) that is none, more than one, or Core's or another view's",
-															   a_family, a_index, a_phase, a_viewBit));
+				Refuse("{} {} has a set phase ({:#x}) or view bit ({:#x}) that is none, more than one, or Core's or another view's", a_family, a_index, a_phase, a_viewBit);
 			a_phases |= a_phase;
 			a_viewBits |= a_viewBit;
 		}
 
-		/** @brief Checks every view's and occlusion map's phase and view bit across both families. */
 		void CheckViewBits(const ViewSet& a_views, const ShadowViewSet& a_shadow)
 		{
 			std::uint32_t phases = kCoreSetPhases;
@@ -42,7 +38,6 @@ namespace SceneRenderer::Extensions
 					a_table.viewBitsOfPhaseBit[b] |= a_viewBits;
 		}
 
-		/** @brief Builds the view bits by phase, both families' phases and bits, and the lacking counts' phases. */
 		void DeriveViewBits(const ViewSet& a_views, const ShadowViewSet& a_shadow, ViewBitTable& a_table)
 		{
 			AddPhaseBits(a_table, kSetMain, Draws::kViewMain);

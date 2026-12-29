@@ -1,7 +1,6 @@
 #pragma once
 
-// The coordinator's implementation, shared by this folder's files only. Coordinator.h is the interface.
-// Runs on the scene lane and the pass's pool workers.
+// Shared by this folder's files only. Runs on the scene lane and the pass's pool workers.
 
 // Later headers use names from earlier ones, so the order is kept by hand.
 // clang-format off
@@ -49,21 +48,20 @@ namespace SceneRenderer
 	{
 		using Engine::kMaxParentDepth;
 		constexpr std::size_t kValidationSlice = 256;
-		constexpr std::uint32_t kIndexFormatR16 = 57;  // DXGI_FORMAT_R16_UINT
-		// The texture field of a Lighting material's snapshot whose view the property records hold too.
+		constexpr std::uint32_t kIndexFormatR16 = 57;
+		// The property records hold this view too.
 		constexpr std::size_t kDiffuseTextureField = offsetof(RE::BSLightingShaderMaterialBase, diffuseTexture);
 
 		template <class Map, class At, class Key>
 		void List(Map& a_map, At& a_at, Key a_key, RE::BSGeometry* a_geometry)
 		{
 			auto& list = a_map[a_key];
-			// A geometry is listed once under a key.
 			assert(!a_at.contains(std::pair<const void*, const RE::BSGeometry*>{ a_key, a_geometry }));
 			a_at.insert_or_assign(std::pair<const void*, const RE::BSGeometry*>{ a_key, a_geometry }, static_cast<std::uint32_t>(list.size()));
 			list.push_back(a_geometry);
 		}
 
-		/** @brief Swaps the last entry into the freed position. True when others remain under the key. */
+		/** @brief Swaps the last entry in. True when others remain under the key. */
 		template <class Map, class At, class Key>
 		bool Unlist(Map& a_map, At& a_at, Key a_key, RE::BSGeometry* a_geometry)
 		{
@@ -103,7 +101,7 @@ namespace SceneRenderer
 
 		inline constexpr auto kGrowColumn = [](auto& a_column, auto&&... a_initial) { a_column.emplace_back(a_initial...); };
 
-		/** @brief Compares bitwise everything EvaluateTechnique reads except fog, which a row keeps from its making. */
+		/** @brief Bitwise, all that EvaluateTechnique reads except fog, which a row keeps from its making. */
 		inline bool SameTechniqueWitness(const TechniqueInputs& a_a, const TechniqueInputs& a_b)
 		{
 			auto same = [](const auto& a, const auto& b) { return std::memcmp(&a, &b, sizeof(a)) == 0; };
@@ -117,7 +115,7 @@ namespace SceneRenderer
 			return a_a.filterModes == a_b.filterModes && a_a.shadowMask == a_b.shadowMask && a_a.shadowMaskTexture == a_b.shadowMaskTexture;
 		}
 
-		// Only the columns the accumulator patch can change. It never writes placement, geometry, bones, wetness or shadow inputs.
+		// The columns the accumulate patch can change.
 		struct AccumulateSnapshot
 		{
 			std::uint32_t flags, featureBits, material, pipeline, drawPipeline, extras;
@@ -153,21 +151,18 @@ namespace SceneRenderer
 
 	using namespace Scene;
 
-	/**
-	 * @brief One scene pass's events, each queue drained up to where it stood at the pass's start. Its tracker events hold attached
-	 * subtrees, so it is handed back whole and released through the retire queue.
-	 */
+	/** @brief A pass's events. Its tracker events hold attached subtrees, so it is released whole through the retire queue. */
 	struct Scene::Coordinator::EventBatch
 	{
-		SceneTracker::Event* head = nullptr;  // SceneTracker's attach and detach events (and the game half's mirror-only captures)
+		SceneTracker::Event* head = nullptr;  // and the game half's mirror-only captures
 		SceneTracker::Event* tail = nullptr;
 		std::vector<const void*> properties;
 		std::vector<RE::NiPointer<RE::NiAVObject>> nodes;
 		std::array<std::vector<const void*>, Extensions::kEngineChannelSlots> channelKeys;
 		std::uint64_t oldestNs = 0;
 		std::uint32_t oldestFrame = 0;
-		std::uint64_t heldDetachRounds = 0;  // SceneTracker::HeldDetachRounds before the drains
-		std::uint64_t floor = 0;             // SceneCapture::SequenceFloor before the drains: every event numbered below it is in this batch or an earlier one
+		std::uint64_t heldDetachRounds = 0;  // before the drains
+		std::uint64_t floor = 0;             // SceneCapture::SequenceFloor before the drains: every older event is in this batch or an earlier one
 
 		EventBatch() = default;
 		EventBatch(const EventBatch&) = delete;
@@ -187,10 +182,7 @@ namespace SceneRenderer
 		}
 	};
 
-	/**
-	 * @brief Hands the batch to the engine lane if the pass unwinds while holding it. The engine's destructors must never run on
-	 * the pump. A batch passed on leaves it null and the guard does nothing.
-	 */
+	/** @brief Hands the batch to the engine lane when the pass unwinds, since the engine's destructors must never run on the pump. */
 	struct Scene::Coordinator::BatchUnwindGuard
 	{
 		explicit BatchUnwindGuard(std::shared_ptr<EventBatch>& a_batch) :
@@ -227,8 +219,8 @@ namespace SceneRenderer
 	};
 
 	/**
-	 * @brief What a pass's evaluations read on whichever thread runs them: the pass's snapshot of toggles and classify inputs.
-	 * A pool worker also takes the frame globals and scene work flags, since those are per thread. An engine read there without a lease is counted.
+	 * @brief The pass's snapshot of toggles and classify inputs, on whichever thread evaluates. A pool worker also takes the frame globals
+	 * and scene work flags, which are per thread. An engine read there without a lease is counted.
 	 */
 	struct Scene::Coordinator::ShardScope
 	{
@@ -265,18 +257,13 @@ namespace SceneRenderer
 		MirrorReadStats* sink = nullptr;
 	};
 
-// One scene sub-zone for the rest of the enclosing block. One per block.
+// For the rest of the enclosing block. One per block.
 #define DCLF_SCENE_PART(a_part, a_zone)                                                           \
 	DCLF_ZONE(a_zone);                                                                            \
 	ScenePartScope scenePartScope(stats.scenePartMs[static_cast<std::size_t>(ScenePart::a_part)], \
 		stats.scenePartFrameMs[static_cast<std::size_t>(ScenePart::a_part)])
 
-	/**
-	 * @brief Attributes the time since the last call to one BuildPart.
-	 *
-	 * Inert unless CS_DCLF_PROFILE=1, so the loop makes no clock calls otherwise. Profiled and unprofiled totals are both reported,
-	 * and the difference is the instrument's own cost.
-	 */
+	/** @brief Attributes the time since the last call to a BuildPart. Without CS_DCLF_PROFILE=1 it makes no clock calls. */
 	struct PartTimer
 	{
 		std::array<double, static_cast<std::size_t>(BuildPart::Count)>* parts = nullptr;

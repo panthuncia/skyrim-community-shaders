@@ -1,8 +1,5 @@
 #pragma once
 
-// A feature's GPU state held with the scene's tables: its programs and buffers.
-// Versioned buffers join the scene's buffer set, which grows them to each revision's needs.
-
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -10,7 +7,6 @@
 
 namespace SceneRenderer::Api
 {
-	// Defined in SceneRenderer/Extensions/SceneResources.h.
 	class SceneResourcesSetup;
 	class SceneResourcesGraph;
 	class SceneResourcesRequirements;
@@ -18,7 +14,6 @@ namespace SceneRenderer::Api
 	class SceneResourcesLatch;
 	class SceneResourcesSealed;
 
-	/** @brief Registered scene resources. Extensions::SceneResourcesOf finds their state by this id. */
 	struct SceneResourcesId
 	{
 		std::uint32_t index = ~0u;
@@ -26,17 +21,16 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief A feature's scene resources. Callbacks run in registration order, with the vertex stream's resources first.
+	 * @brief A feature's programs and buffers, held with the scene's tables. The state belongs to the render thread. Other threads may read
+	 * only the handles setup made, which are never replaced.
 	 *
 	 * - setup: render thread, once, before the passes' setups. A null result means none, and no other callback runs.
-	 * - require: snapshot builder, per revision. A set seals only once the buffers hold what this requires.
-	 *   It may read only table families, the vertex stream rows and the posted input words, because a revision whose witnesses
-	 *   of those did not change is kept without calling it. Anything else must go through postInputs.
+	 * - require: snapshot builder, per revision: what the buffers must hold before a set seals. It may read only table families, the vertex
+	 *   stream rows and the posted input words, because a revision where those did not change is kept without calling it.
 	 * - fit: what the buffers hold, so an object past them waits.
 	 * - postInputs: render thread. Writes inputWords zeroed words. A change makes a new revision.
 	 * - latched: buffers the depth commit latches, each from offset 0.
 	 * - sealed: snapshot builder, once a revision's set seals, before any of its shapes.
-	 * The state belongs to the render thread. Other threads may read only the handles setup made, which are never replaced.
 	 */
 	struct SceneResources
 	{

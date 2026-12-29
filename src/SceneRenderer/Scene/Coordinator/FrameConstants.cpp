@@ -1,5 +1,4 @@
-// The coordinator's frame-dependent constants on the scene lane: material records refreshed from captures and frame sources,
-// object extras, technique rows, and the pipeline constants the render thread posts back.
+// On the scene lane: material records, object extras, technique rows and the pipeline constants the render thread posts back.
 
 #include "Internal.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -49,7 +48,7 @@ namespace SceneRenderer::Scene
 		a_out.record = MaterialRecord{};
 		a_out.same = false;
 		if (!MaterialPort::Evaluate(a_snapshot, a_pass, a_sources, a_out.record)) {
-			// An input the frame's sources lack yet, such as an Advanced Skin key not set up, is retried with a later pass. Else the port does not cover the class.
+			// An Advanced Skin key not set up yet is retried with a later pass, for example. Else the port does not cover the class.
 			a_out.outcome = Extensions::MaterialRetryable({ a_snapshot, a_snapshot.materialClass, a_pass, a_sources.vanilla, a_sources.contributors }) ?
 			                    Outcome::Retry :
 			                    Outcome::Uncovered;
@@ -60,7 +59,7 @@ namespace SceneRenderer::Scene
 		MaterialSources::StripFrameViews(a_out.record, a_pass);
 		if (a_slot == kNoMaterialSlot)
 			return;
-		// A rewrite keeps the slot's frame parts, so only the material's own values are compared and rewritten.
+		// A rewrite keeps the slot's frame parts.
 		const auto& held = tables.materials[a_slot];
 		MaterialSources::CopyFrameComponents(held, a_out.record, a_pass);
 		MaterialSources::KeepUnreadFloats(held, a_out.record);
@@ -69,7 +68,6 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::RefreshMaterialRecords()
 	{
-		// No engine read. The captures and the frame's sample are the inputs.
 		DCLF_ZONE("CS.DCLF.Scene.MaterialRecords");
 		++materialRecordStats.passes;
 		stats.materialWrites = stats.materialsRewritten = stats.materialsHeld = stats.frameMaterialSamples = 0;
@@ -105,8 +103,7 @@ namespace SceneRenderer::Scene
 	{
 		// The pool evaluates each slot read-only, and the lane stores the changed ones in slot order.
 		auto& r = materialRecordStats;
-		// A texture captured before the engine stored its renderer texture has a view now. Each held capture naming it takes the view
-		// (and a reference on it), and its slots are evaluated again.
+		// A texture captured before the engine stored its renderer texture has a view now, which each held capture naming it takes.
 		MaterialWrites::textureLoads.Drain([&](MaterialWrites::TextureLoaded&& a_loaded) {
 			// A failed load has no view: the null one the captures hold is the texture's.
 			if (const auto sequence = a_loaded.sequence; a_loaded.view)
@@ -139,8 +136,8 @@ namespace SceneRenderer::Scene
 		});
 		if (diffuseLoaded)
 			FollowRecordChanges();
-		// The signatures refresh only the parts of a record that every record of a signature shares. What a contributor makes of the
-		// material's own values, such as Linear Lighting's specular colour, needs the material's evaluation.
+		// The signatures refresh only what every record of a signature shares. What a contributor makes of the material's own values, such as
+		// Linear Lighting's specular colour, needs the material's evaluation.
 		const auto& sources = FrameGlobals::Current().material;
 		if (const auto witness = Extensions::WitnessOf(sources.contributors); sources.vanilla.sampled && contributorWitness != witness) {
 			contributorWitness = witness;
@@ -165,9 +162,9 @@ namespace SceneRenderer::Scene
 				held->second.listed = false;
 			const auto dependents = materialDependents.find(a_material);
 			if (dependents == materialDependents.end())
-				return;  // no slot holds it: a join makes its record from the capture
+				return;  // a join makes its record from the capture
 			if (held == materialSnapshots.end() || !held->second.held)
-				return;  // let go: no mirror property names it, and the slot goes with its geometry
+				return;  // no mirror property names it, and the slot goes with its geometry
 			const auto& snapshot = held->second.held->snapshot;
 			for (const std::uint32_t slot : dependents->second)
 				if (slot < tables.materials.size() && tables.materialSlots.Alive(slot) && tables.materialSlotKey[slot].first == a_material)
@@ -220,8 +217,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::RefreshMaterialSignatures()
 	{
-		// Frame-sourced components are the same for every record of a signature, so one evaluation of its probe gives them.
-		// While the frame witness matches the last one, only new signatures and failed probes need evaluating.
+		// One evaluation of a signature's probe serves its records. While the frame witness stands only new signatures and failed probes need one.
 		DCLF_ZONE("CS.DCLF.Scene.MaterialSignatures");
 		auto& r = materialRecordStats;
 		const auto& sources = FrameGlobals::Current().material;
@@ -245,7 +241,7 @@ namespace SceneRenderer::Scene
 			}
 			MaterialRecord live;
 			if (!MaterialPort::Evaluate(entry.probe, entry.probePass, sources, live)) {
-				// Not evaluable with these sources yet, so tried again next pass. Its slots keep components of an older witness.
+				// Tried again next pass. Its slots keep components of an older witness.
 				entry.probeFailed = true;
 				entry.appliedValid = false;
 				continue;
@@ -320,7 +316,7 @@ namespace SceneRenderer::Scene
 		if (materialSignatureListed.size() <= a_slot)
 			materialSignatureListed.resize(std::size_t(a_slot) + 1, 0);
 		if (materialSignatureListed[a_slot] != signature + 1) {
-			// Take the slot out of its old list first. A list is walked only when its signature applies, so a slot cycling between two would gather duplicates.
+			// A list is walked only when its signature applies, so a slot cycling between two would gather duplicates.
 			if (const std::uint32_t was = materialSignatureListed[a_slot]; was != 0)
 				if (const auto old = materialSignatures.find(was - 1); old != materialSignatures.end()) {
 					auto& slots = old->second.slots;
@@ -458,8 +454,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::NameShadingEvents(std::vector<std::uint32_t>* a_slots)
 	{
-		// Dependents are sampled at the next frame start, so a value that changes during this frame is drawn a frame after the engine
-		// would show it. This is an accepted difference.
+		// Dependents are sampled at the next frame start, so a value that changes during this frame is drawn a frame after the engine would show it.
 		lodFadeChanged.clear();
 		DrainLodFadeEvents(lodFadeChanged);
 		const std::size_t lodFades = lodFadeChanged.size();

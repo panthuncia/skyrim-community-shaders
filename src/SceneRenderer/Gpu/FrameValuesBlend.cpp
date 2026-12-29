@@ -32,7 +32,7 @@ namespace SceneRenderer
 		std::uint64_t blocks = 0, rowCount = 0, skipped = 0;
 		for (std::uint8_t c = 0; c < Api::kPaletteRowsClasses; ++c) {
 			const auto* entry = Extensions::PaletteRows(static_cast<Api::FrameValueItemClass>(c + 1));
-			if (!entry || !entry->contribution.expand)
+			if (!entry || !entry->expand)
 				continue;
 			heldWrites.clear();
 			heldOffsets.clear();
@@ -59,7 +59,7 @@ namespace SceneRenderer
 			if (heldWrites.empty())
 				continue;
 			// Blocks are independent. Past a few dozen they spread over DCLF's pool, as the sampling job's chunks do.
-			const auto expand = entry->contribution.expand;
+			const auto expand = entry->expand;
 			if (heldWrites.size() <= kExpandGrain)
 				expand({ heldWrites });
 			else
