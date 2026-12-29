@@ -756,55 +756,37 @@ namespace RenderGraph::AnchorPasses
 	bool Builder::Check(std::string_view a_name, const std::vector<Bind>& a_bindings, std::uint32_t a_programWords, std::optional<std::uint32_t> a_gate,
 		const std::vector<Bind>& a_table)
 	{
-		const auto tables = std::ranges::count_if(a_bindings, [](const Bind& a_bind) { return a_bind.kind == Bind::Kind::Table || a_bind.kind == Bind::Kind::ConstantTable; });
-		if (tables != (a_table.empty() ? 0 : 1)) {
-			Fail(std::format("{}: {} table entries in the push block and {} table words", a_name, tables, a_table.size()));
+		const auto fail = [&](std::string_view a_why) {
+			Fail(std::format("{}: {}", a_name, a_why));
 			return false;
-		}
+		};
+		const auto tables = std::ranges::count_if(a_bindings, [](const Bind& a_bind) { return a_bind.kind == Bind::Kind::Table || a_bind.kind == Bind::Kind::ConstantTable; });
+		if (tables != (a_table.empty() ? 0 : 1))
+			return fail(std::format("{} table entries in the push block and {} table words", tables, a_table.size()));
 		for (const auto& bind : a_table) {
-			if (bind.kind != Bind::Kind::Srv && bind.kind != Bind::Kind::Uav && bind.kind != Bind::Kind::Published && bind.kind != Bind::Kind::Handle) {
-				Fail(std::format("{}: a table entry is an Srv, Uav, Published or Handle", a_name));
-				return false;
-			}
-			if ((bind.kind == Bind::Kind::Srv || bind.kind == Bind::Kind::Uav) && !bind.resource && !bind.slot) {
-				Fail(std::format("{}: a table input is missing", a_name));
-				return false;
-			}
-			if (bind.kind == Bind::Kind::Published && !PublishedResources::IsRegistered(bind.id)) {
-				Fail(std::format("{}: {} is not published", a_name, bind.id));
-				return false;
-			}
+			if (bind.kind != Bind::Kind::Srv && bind.kind != Bind::Kind::Uav && bind.kind != Bind::Kind::Published && bind.kind != Bind::Kind::Handle)
+				return fail("a table entry is an Srv, Uav, Published or Handle");
+			if ((bind.kind == Bind::Kind::Srv || bind.kind == Bind::Kind::Uav) && !bind.resource && !bind.slot)
+				return fail("a table input is missing");
+			if (bind.kind == Bind::Kind::Published && !PublishedResources::IsRegistered(bind.id))
+				return fail(std::format("{} is not published", bind.id));
 		}
 		for (const auto& bind : a_bindings) {
-			if ((bind.kind == Bind::Kind::Srv || bind.kind == Bind::Kind::Uav || bind.kind == Bind::Kind::ConstantBuffer) && !bind.resource && !bind.slot && !bind.buffer) {
-				Fail(std::format("{}: an input is missing", a_name));
-				return false;
-			}
-			if (bind.kind == Bind::Kind::Published && !PublishedResources::IsRegistered(bind.id)) {
-				Fail(std::format("{}: {} is not published", a_name, bind.id));
-				return false;
-			}
-			if ((bind.kind == Bind::Kind::Latch || bind.kind == Bind::Kind::Constants) && !latch) {
-				Fail(std::format("{}: a latch entry without the client's latch", a_name));
-				return false;
-			}
-			if (bind.kind == Bind::Kind::Latch && bind.value >= latch->Stride()) {
-				Fail(std::format("{}: byte {} is past the latch's end", a_name, bind.value));
-				return false;
-			}
-			if (bind.kind == Bind::Kind::Constants && (bind.value % org::ConstantViews::kAlignment || bind.value >= latch->Stride())) {
-				Fail(std::format("{}: a constant buffer cannot start at byte {} of the latch", a_name, bind.value));
-				return false;
-			}
+			if ((bind.kind == Bind::Kind::Srv || bind.kind == Bind::Kind::Uav || bind.kind == Bind::Kind::ConstantBuffer) && !bind.resource && !bind.slot && !bind.buffer)
+				return fail("an input is missing");
+			if (bind.kind == Bind::Kind::Published && !PublishedResources::IsRegistered(bind.id))
+				return fail(std::format("{} is not published", bind.id));
+			if ((bind.kind == Bind::Kind::Latch || bind.kind == Bind::Kind::Constants) && !latch)
+				return fail("a latch entry without the client's latch");
+			if (bind.kind == Bind::Kind::Latch && bind.value >= latch->Stride())
+				return fail(std::format("byte {} is past the latch's end", bind.value));
+			if (bind.kind == Bind::Kind::Constants && (bind.value % org::ConstantViews::kAlignment || bind.value >= latch->Stride()))
+				return fail(std::format("a constant buffer cannot start at byte {} of the latch", bind.value));
 		}
-		if (const auto words = WordCount(a_bindings); words != a_programWords) {
-			Fail(std::format("{}: {} push words, the program takes {}", a_name, words, a_programWords));
-			return false;
-		}
-		if (a_gate && (!gate || *a_gate >= gate->Entries())) {
-			Fail(std::format("{}: gate entry {} is not one of the client's gate", a_name, *a_gate));
-			return false;
-		}
+		if (const auto words = WordCount(a_bindings); words != a_programWords)
+			return fail(std::format("{} push words, the program takes {}", words, a_programWords));
+		if (a_gate && (!gate || *a_gate >= gate->Entries()))
+			return fail(std::format("gate entry {} is not one of the client's gate", *a_gate));
 		sharedConstants = sharedConstants || ReadsShared(a_bindings);
 		return true;
 	}
@@ -821,18 +803,12 @@ namespace RenderGraph::AnchorPasses
 
 	void Builder::Add(Draw a_draw)
 	{
-		if (!a_draw.program || !a_draw.target || std::ranges::any_of(a_draw.extraTargets, [](const auto& a_target) { return !a_target; })) {
-			Fail(std::format("{}: a program or target is missing", a_draw.name));
-			return;
-		}
-		if (static_cast<bool>(a_draw.depth) != a_draw.program->hasDepth) {
-			Fail(std::format("{}: {}", a_draw.name, a_draw.program->hasDepth ? "the program has a depth format and no depth target is given" : "a depth target is given and the program has no depth format"));
-			return;
-		}
-		if (1 + a_draw.extraTargets.size() != a_draw.program->targetCount) {
-			Fail(std::format("{}: {} targets, the program has {}", a_draw.name, 1 + a_draw.extraTargets.size(), a_draw.program->targetCount));
-			return;
-		}
+		if (!a_draw.program || !a_draw.target || std::ranges::any_of(a_draw.extraTargets, [](const auto& a_target) { return !a_target; }))
+			return Fail(std::format("{}: a program or target is missing", a_draw.name));
+		if (static_cast<bool>(a_draw.depth) != a_draw.program->hasDepth)
+			return Fail(std::format("{}: {}", a_draw.name, a_draw.program->hasDepth ? "the program has a depth format and no depth target is given" : "a depth target is given and the program has no depth format"));
+		if (1 + a_draw.extraTargets.size() != a_draw.program->targetCount)
+			return Fail(std::format("{}: {} targets, the program has {}", a_draw.name, 1 + a_draw.extraTargets.size(), a_draw.program->targetCount));
 		if (!Check(a_draw.name, a_draw.bindings, a_draw.program->constantWords, a_draw.gate, a_draw.table))
 			return;
 		const std::string step = a_draw.name;
@@ -843,16 +819,12 @@ namespace RenderGraph::AnchorPasses
 
 	void Builder::Add(Dispatch a_dispatch)
 	{
-		if (!a_dispatch.program) {
-			Fail(std::format("{}: a program is missing", a_dispatch.name));
-			return;
-		}
+		if (!a_dispatch.program)
+			return Fail(std::format("{}: a program is missing", a_dispatch.name));
 		if (!Check(a_dispatch.name, a_dispatch.bindings, a_dispatch.program->constantWords, a_dispatch.gate, a_dispatch.table))
 			return;
-		if (!a_dispatch.steps || (a_dispatch.steps > 1 && (!a_dispatch.gate || *a_dispatch.gate + a_dispatch.steps > gate->Entries()))) {
-			Fail(std::format("{}: {} dispatches need as many gate entries", a_dispatch.name, a_dispatch.steps));
-			return;
-		}
+		if (!a_dispatch.steps || (a_dispatch.steps > 1 && (!a_dispatch.gate || *a_dispatch.gate + a_dispatch.steps > gate->Entries())))
+			return Fail(std::format("{}: {} dispatches need as many gate entries", a_dispatch.name, a_dispatch.steps));
 		const std::string step = a_dispatch.name;
 		auto spec = std::make_shared<const Spec<Dispatch>>(Spec<Dispatch>{ std::move(a_dispatch), latch, gate });
 		Push(step, FrameAnchors::PassKind::Compute, [spec]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<DispatchPass>(spec); });
@@ -860,15 +832,11 @@ namespace RenderGraph::AnchorPasses
 
 	void Builder::Add(Copy a_copy)
 	{
-		if (!a_copy.source || !a_copy.target || !a_copy.width != !a_copy.height || !a_copy.depth || !a_copy.slices) {
-			Fail(std::format("{}: the copy's textures or size are missing", a_copy.name));
-			return;
-		}
+		if (!a_copy.source || !a_copy.target || !a_copy.width != !a_copy.height || !a_copy.depth || !a_copy.slices)
+			return Fail(std::format("{}: the copy's textures or size are missing", a_copy.name));
 		for (const auto& entry : { a_copy.gate, a_copy.skipGate })
-			if (entry && (!gate || *entry >= gate->Entries())) {
-				Fail(std::format("{}: gate entry {} is not one of the client's gate", a_copy.name, *entry));
-				return;
-			}
+			if (entry && (!gate || *entry >= gate->Entries()))
+				return Fail(std::format("{}: gate entry {} is not one of the client's gate", a_copy.name, *entry));
 		const std::string step = a_copy.name;
 		// A copy cannot take its work from the gate, so a gated one is recorded at execution.
 		const bool atExecution = a_copy.gate || a_copy.skipGate;
@@ -886,14 +854,10 @@ namespace RenderGraph::AnchorPasses
 
 	void Builder::Add(Clear a_clear)
 	{
-		if (!a_clear.target) {
-			Fail(std::format("{}: the texture to clear is missing", a_clear.name));
-			return;
-		}
-		if (a_clear.gate && (!gate || *a_clear.gate >= gate->Entries())) {
-			Fail(std::format("{}: gate entry {} is not one of the client's gate", a_clear.name, *a_clear.gate));
-			return;
-		}
+		if (!a_clear.target)
+			return Fail(std::format("{}: the texture to clear is missing", a_clear.name));
+		if (a_clear.gate && (!gate || *a_clear.gate >= gate->Entries()))
+			return Fail(std::format("{}: gate entry {} is not one of the client's gate", a_clear.name, *a_clear.gate));
 		const std::string step = a_clear.name;
 		const bool gated = a_clear.gate.has_value();
 		Push(step, FrameAnchors::PassKind::Compute, [clear = std::move(a_clear), gateRef = gate]() { return MakeClear(clear, gateRef); }, gated);
@@ -901,10 +865,8 @@ namespace RenderGraph::AnchorPasses
 
 	void Builder::Add(std::string_view a_name, FrameAnchors::PassKind a_kind, std::function<std::shared_ptr<org::RenderPass>()> a_make, bool a_atExecution)
 	{
-		if (!a_make) {
-			Fail(std::format("{}: no pass", a_name));
-			return;
-		}
+		if (!a_make)
+			return Fail(std::format("{}: no pass", a_name));
 		Push(a_name, a_kind, std::move(a_make), a_atExecution);
 	}
 
