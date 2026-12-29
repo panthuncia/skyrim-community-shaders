@@ -39,17 +39,10 @@ namespace Snapshot::EngineReads
 			"ShadowLights", "Scene" };
 		constexpr std::array<const char*, static_cast<std::size_t>(Category::Count)> kCategoryNames{ "capture-point", "record-time", "bound-state", "other" };
 
-#ifndef CS_RELEASE_PROFILE
-		void List(Site& a_site) noexcept
-		{
-			if (a_site.listed.exchange(true, std::memory_order_relaxed))
-				return;
-			Site* head = g_sites.load(std::memory_order_relaxed);
-			do
-				a_site.next = head;
-			while (!g_sites.compare_exchange_weak(head, &a_site, std::memory_order_release, std::memory_order_relaxed));
-		}
-#endif
+		const char* NameOf(Object a_object) { return kObjectNames[static_cast<std::size_t>(a_object)]; }
+		const char* NameOf(Category a_category) { return kCategoryNames[static_cast<std::size_t>(a_category)]; }
+
+		using ByCategory = std::array<std::uint64_t, static_cast<std::size_t>(Category::Count)>;
 
 		/** @brief Below src/, with forward slashes. */
 		std::string SourcePath(const char* a_file)
@@ -59,6 +52,8 @@ namespace Snapshot::EngineReads
 			const auto at = path.rfind("/src/");
 			return at == std::string::npos ? path : path.substr(at + 5);
 		}
+
+		std::string PlaceOf(const Site& a_site) { return fmt::format("{}:{}", SourcePath(a_site.where.file_name()), a_site.where.line()); }
 
 		/** @brief Features/<Name>, the first directory, or the file's stem at src/'s top. */
 		std::string FeatureOf(const std::string& a_path)
@@ -76,36 +71,35 @@ namespace Snapshot::EngineReads
 		/** @brief Engine memory only render code writes. Every other object is game-mutated. */
 		constexpr bool RenderOwned(Object a_object)
 		{
-			switch (a_object) {
-			case Object::Renderer:
-			case Object::GraphicsState:
-			case Object::ShadowState:
-			case Object::Shaders:
-			case Object::BoundState:
-			case Object::Accumulator:
-				return true;
-			default:
-				return false;
-			}
+			return a_object == Object::Renderer || a_object == Object::GraphicsState || a_object == Object::ShadowState || a_object == Object::Shaders ||
+			       a_object == Object::BoundState || a_object == Object::Accumulator;
 		}
 
 #ifndef CS_RELEASE_PROFILE
+		void List(Site& a_site) noexcept
+		{
+			if (a_site.listed.exchange(true, std::memory_order_relaxed))
+				return;
+			Site* head = g_sites.load(std::memory_order_relaxed);
+			do
+				a_site.next = head;
+			while (!g_sites.compare_exchange_weak(head, &a_site, std::memory_order_release, std::memory_order_relaxed));
+		}
+
 		/**
 		* @brief The frame draws from FrameCamera::View(), which the presentation blend and late look move off the game camera, so placing,
 		* culling or fading by the game's camera is wrong there.
 		*/
 		void WarnCameraRead(const Site& a_site)
 		{
-			logger::warn("[Snapshot] {}:{} reads the game's camera while native records a world frame; the frame draws from Snapshot::FrameCamera::View()",
-				SourcePath(a_site.where.file_name()), a_site.where.line());
+			logger::warn("[Snapshot] {} reads the game's camera while native records a world frame; the frame draws from Snapshot::FrameCamera::View()", PlaceOf(a_site));
 		}
 
 		void WarnMisplaced(const Site& a_site)
 		{
 			const bool game = ::FrameAnchors::IsMainThread();
-			logger::warn("[Snapshot] misplaced engine read: {}:{} reads {} on the {} while the render thread runs, tagged {}; {}", SourcePath(a_site.where.file_name()),
-				a_site.where.line(), kObjectNames[static_cast<std::size_t>(a_site.object)], game ? "game thread" : "render side",
-				kCategoryNames[static_cast<std::size_t>(a_site.category)],
+			logger::warn("[Snapshot] misplaced engine read: {} reads {} on the {} while the render thread runs, tagged {}; {}", PlaceOf(a_site), NameOf(a_site.object),
+				game ? "game thread" : "render side", NameOf(a_site.category),
 				game ? "a recording read belongs to the render side" : "the game update writes it, so the value belongs in the snapshot or a ticket part");
 		}
 #endif
@@ -113,9 +107,9 @@ namespace Snapshot::EngineReads
 		struct Totals
 		{
 			std::uint64_t live = 0, liveRender = 0, world = 0, captured = 0, ui = 0, frameStart = 0;
-			std::array<std::uint64_t, static_cast<std::size_t>(Category::Count)> worldBy{};
-			std::array<std::array<std::uint64_t, static_cast<std::size_t>(Category::Count)>, kHalves> halfBy{};
-			std::array<std::array<std::uint64_t, static_cast<std::size_t>(Category::Count)>, kHalves> halfGameBy{};  // reads of game-mutated objects
+			ByCategory worldBy{};
+			std::array<ByCategory, kHalves> halfBy{};
+			std::array<ByCategory, kHalves> halfGameBy{};  // reads of game-mutated objects
 		};
 	}
 
@@ -126,7 +120,7 @@ namespace Snapshot::EngineReads
 			captured.fetch_add(1, std::memory_order_relaxed);
 		else {
 			const auto kind = g_kind.load(std::memory_order_relaxed);
-			live[ThreadIndex()][kind].fetch_add(1, std::memory_order_relaxed);
+			live[::GetCurrentThreadId() == g_renderThread.load(std::memory_order_relaxed) ? 0 : 1][kind].fetch_add(1, std::memory_order_relaxed);
 			if (t_uiDepth)
 				ui.fetch_add(1, std::memory_order_relaxed);
 			else if (t_half != kNoHalf && kind == kWorld) {
@@ -186,8 +180,6 @@ namespace Snapshot::EngineReads
 
 	void LeaveUiFrame() noexcept { --t_uiDepth; }
 
-	bool InUiFrame() noexcept { return t_uiDepth != 0; }
-
 	void BeginFrame(std::uint8_t a_kind) noexcept
 	{
 		g_renderThread.store(::GetCurrentThreadId(), std::memory_order_relaxed);
@@ -198,8 +190,6 @@ namespace Snapshot::EngineReads
 	}
 
 	const std::atomic<std::uint8_t>* CurrentKindAddress() noexcept { return &g_kind; }
-
-	std::uint32_t ThreadIndex() noexcept { return ::GetCurrentThreadId() == g_renderThread.load(std::memory_order_relaxed) ? 0u : 1u; }
 
 	bool Logging()
 	{
@@ -217,7 +207,7 @@ namespace Snapshot::EngineReads
 		struct Row
 		{
 			const Site* site;
-			std::string path;
+			std::string place;  // path:line
 			std::uint64_t live, world;
 		};
 		std::vector<Row> rows;
@@ -225,7 +215,7 @@ namespace Snapshot::EngineReads
 		std::map<std::string, Totals> byFeature;
 		std::array<Totals, static_cast<std::size_t>(Object::Count)> byObject{};
 		for (const Site* site = g_sites.load(std::memory_order_acquire); site; site = site->next) {
-			Row row{ site, SourcePath(site->where.file_name()), site->Live(), 0 };
+			Row row{ site, PlaceOf(*site), site->Live(), 0 };
 			for (const auto& thread : site->live)
 				row.world += thread[kWorld].load(std::memory_order_relaxed);
 			std::uint64_t render = 0;
@@ -234,7 +224,7 @@ namespace Snapshot::EngineReads
 			const auto captured = site->captured.load(std::memory_order_relaxed);
 			const auto ui = site->ui.load(std::memory_order_relaxed);
 			const auto frameStart = site->frameStart.load(std::memory_order_relaxed);
-			for (Totals* t : { &all, &byFeature[FeatureOf(row.path)], &byObject[static_cast<std::size_t>(site->object)] }) {
+			for (Totals* t : { &all, &byFeature[FeatureOf(SourcePath(site->where.file_name()))], &byObject[static_cast<std::size_t>(site->object)] }) {
 				t->live += row.live;
 				t->ui += ui;
 				t->frameStart += frameStart;
@@ -252,14 +242,13 @@ namespace Snapshot::EngineReads
 		}
 		std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.world != b.world ? a.world > b.world : a.live > b.live; });
 
-		const auto byCategories = [&](const std::array<std::uint64_t, static_cast<std::size_t>(Category::Count)>& a_counts) {
+		const auto byCategories = [&](const ByCategory& a_counts) {
 			std::string text;
 			for (std::size_t c = 0; c < a_counts.size(); ++c)
 				if (a_counts[c])
 					text += fmt::format("{}{} {:.2f}", text.empty() ? "" : ", ", kCategoryNames[c], a_counts[c] / worldFrames);
 			return text.empty() ? std::string("none") : text;
 		};
-		const auto categories = [&](const Totals& a_t) { return byCategories(a_t.worldBy); };
 
 		nlohmann::json features = nlohmann::json::object();
 		for (const auto& [name, t] : byFeature)
@@ -286,12 +275,12 @@ namespace Snapshot::EngineReads
 		for (const auto& row : rows)
 			if (row.site->object == Object::Camera)
 				if (const auto n = row.site->half[static_cast<std::size_t>(Half::Record)].load(std::memory_order_relaxed))
-					cameraReads.push_back({ { "site", fmt::format("{}:{}", row.path, row.site->where.line()) }, { "per_world_frame", n / worldFrames } });
+					cameraReads.push_back({ { "site", row.place }, { "per_world_frame", n / worldFrames } });
 		nlohmann::json misplacedReads = nlohmann::json::array();
 		for (const auto& row : rows)
 			if (const auto n = row.site->misplaced.load(std::memory_order_relaxed))
-				misplacedReads.push_back({ { "site", fmt::format("{}:{}", row.path, row.site->where.line()) },
-					{ "object", kObjectNames[static_cast<std::size_t>(row.site->object)] }, { "tag", kCategoryNames[static_cast<std::size_t>(row.site->category)] },
+				misplacedReads.push_back({ { "site", row.place },
+					{ "object", NameOf(row.site->object) }, { "tag", NameOf(row.site->category) },
 					{ "reads", n } });
 		nlohmann::json kinds = nlohmann::json::object();
 		for (std::uint32_t k = 0; k < kKinds; ++k)
@@ -306,7 +295,7 @@ namespace Snapshot::EngineReads
 			"[Snapshot] live engine reads {} ({}; frames: world {}, frozen world {}, main menu {}, loading {}, bink {}): {} live reads at {} sites, {} on the render "
 			"thread; {} captured; per world frame {:.1f} ({})",
 			a_when, RenderGraph::Frame::Driver::ModeName(), frames[0], frames[1], frames[2], frames[3], frames[4], all.live, rows.size(), all.liveRender, all.captured,
-			all.world / worldFrames, categories(all));
+			all.world / worldFrames, byCategories(all.worldBy));
 		logger::info("[Snapshot] UI-frame engine reads {}: {} live reads inside the ImGui frame", a_when, all.ui);
 		constexpr std::array<const char*, kHalves> kHalfNames{ "record", "frame end" };
 		for (std::uint32_t h = 0; h < kHalves; ++h) {
@@ -314,27 +303,27 @@ namespace Snapshot::EngineReads
 				byCategories(all.halfGameBy[h]));
 			for (const auto& row : rows)
 				if (const auto n = row.site->half[h].load(std::memory_order_relaxed))
-					logger::info("[Snapshot] render-half read site ({}): {}:{} {} {}{}: per world frame {:.2f}", kHalfNames[h], row.path, row.site->where.line(),
-						kObjectNames[static_cast<std::size_t>(row.site->object)], kCategoryNames[static_cast<std::size_t>(row.site->category)],
+					logger::info("[Snapshot] render-half read site ({}): {} {} {}{}: per world frame {:.2f}", kHalfNames[h], row.place,
+						NameOf(row.site->object), NameOf(row.site->category),
 						RenderOwned(row.site->object) ? " (render-owned)" : "", n / worldFrames);
 		}
 		for (const auto& row : rows)
 			if (const auto n = row.site->ui.load(std::memory_order_relaxed))
-				logger::info("[Snapshot] UI-frame read site: {}:{} {}: {}", row.path, row.site->where.line(), kObjectNames[static_cast<std::size_t>(row.site->object)], n);
+				logger::info("[Snapshot] UI-frame read site: {} {}: {}", row.place, NameOf(row.site->object), n);
 		logger::info("[Snapshot] frame-start engine reads {}: {} live reads inside the render side's frame start (DCLF's render half), per world frame {:.2f}", a_when,
 			all.frameStart, all.frameStart / worldFrames);
 		for (const auto& row : rows)
 			if (const auto n = row.site->frameStart.load(std::memory_order_relaxed))
-				logger::info("[Snapshot] frame-start read site: {}:{} {}: {}, per world frame {:.2f}", row.path, row.site->where.line(),
-					kObjectNames[static_cast<std::size_t>(row.site->object)], n, n / worldFrames);
+				logger::info("[Snapshot] frame-start read site: {} {}: {}, per world frame {:.2f}", row.place,
+					NameOf(row.site->object), n, n / worldFrames);
 		for (const auto& [name, t] : byFeature)
 			if (t.live)
 				logger::info("[Snapshot] live reads by feature: {}: {} live ({} on the render thread), per world frame {:.1f} ({}); {} captured", name, t.live, t.liveRender,
-					t.world / worldFrames, categories(t), t.captured);
+					t.world / worldFrames, byCategories(t.worldBy), t.captured);
 		for (std::size_t o = 0; o < byObject.size(); ++o)
 			if (byObject[o].live)
 				logger::info("[Snapshot] live reads by object: {}: {} live, per world frame {:.1f} ({})", kObjectNames[o], byObject[o].live, byObject[o].world / worldFrames,
-					categories(byObject[o]));
+					byCategories(byObject[o].worldBy));
 		for (const auto& row : rows) {
 			if (!row.live)
 				continue;
@@ -343,8 +332,8 @@ namespace Snapshot::EngineReads
 				for (std::uint32_t k = 0; k < kKinds; ++k)
 					if (const auto n = row.site->live[th][k].load(std::memory_order_relaxed))
 						split += fmt::format(" {}.{}={}", th ? "other" : "render", kKindKeys[k], n);
-			logger::info("[Snapshot] live read site: {}:{} {} {}: per world frame {:.2f};{}", row.path, row.site->where.line(), kObjectNames[static_cast<std::size_t>(row.site->object)],
-				kCategoryNames[static_cast<std::size_t>(row.site->category)], row.world / worldFrames, split);
+			logger::info("[Snapshot] live read site: {} {} {}: per world frame {:.2f};{}", row.place, NameOf(row.site->object),
+				NameOf(row.site->category), row.world / worldFrames, split);
 		}
 	}
 }

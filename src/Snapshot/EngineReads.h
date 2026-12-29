@@ -138,8 +138,6 @@ namespace Snapshot::EngineReads
 	void EnterUiFrame() noexcept;
 	void LeaveUiFrame() noexcept;
 
-	bool InUiFrame() noexcept;
-
 	/** @brief Renderer::Begin, before the frame's work, on the render thread. a_kind is RenderGraph::Frame::Kind. Then calls g_frameObserver. */
 	void BeginFrame(std::uint8_t a_kind) noexcept;
 
@@ -148,8 +146,6 @@ namespace Snapshot::EngineReads
 
 	/** @brief For machine-code stubs that read it by address. */
 	const std::atomic<std::uint8_t>* CurrentKindAddress() noexcept;
-
-	std::uint32_t ThreadIndex() noexcept;
 
 	/** @brief Whether CS_SNAPSHOT_DETECT=1 is set. */
 	bool Logging();
