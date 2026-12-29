@@ -153,10 +153,8 @@ namespace
 
 	const TextureSpec* FindSpec(std::string_view a_name)
 	{
-		for (const auto& spec : kTextures)
-			if (spec.name == a_name)
-				return &spec;
-		return nullptr;
+		const auto it = std::ranges::find(kTextures, a_name, &TextureSpec::name);
+		return it != std::end(kTextures) ? it : nullptr;
 	}
 
 	/** @brief kMAIN's RTV format, fixed for the session. R16G16B16A16_FLOAT when the target is unknown. */
@@ -173,6 +171,9 @@ namespace
 		return a_spec.format != DXGI_FORMAT_UNKNOWN ? a_spec.format : MainFormat();
 	}
 
+	/** @brief A preset's name of a texture, and its row's in kTextures. */
+	using NamedRow = std::pair<std::string_view, std::string_view>;
+
 	bool IsRenderTargetName(std::string_view a_name)
 	{
 		return a_name.starts_with("RenderTarget") && FindSpec(a_name);
@@ -182,15 +183,12 @@ namespace
 	* @brief The texture a RenderTarget annotation names, among a_own (the effect's) and the common ones.
 	* Empty when there is none by that name: the technique then draws to the chain's output.
 	*/
-	std::string_view RenderTargetOf(std::string_view a_name, std::span<const std::pair<std::string_view, std::string_view>> a_own)
+	std::string_view RenderTargetOf(std::string_view a_name, std::span<const NamedRow> a_own)
 	{
 		if (IsRenderTargetName(a_name))
 			return a_name;
-		for (const auto& [name, graph] : a_own)
-			if (name == a_name)
-				return graph;
 		// Which of a pair holds the result is fixed when the chain is planned, so a write lands where the plan names first.
-		static constexpr std::pair<std::string_view, std::string_view> kCommon[] = {
+		static constexpr NamedRow kCommon[] = {
 			{ "TextureHDRTemp", "HDRTemp" },
 			{ "TextureHDRTemp2", "HDRTemp2" },
 			{ "TextureSDRTemp", "SDRTemp" },
@@ -201,9 +199,10 @@ namespace
 			{ "TextureAdaptation", "Adaptation" },
 			{ "TextureAdaptationSwap", "AdaptationHistory" },
 		};
-		for (const auto& [name, graph] : kCommon)
-			if (name == a_name)
-				return graph;
+		for (const auto table : { a_own, std::span<const NamedRow>(kCommon) })
+			for (const auto& [name, row] : table)
+				if (name == a_name)
+					return row;
 		return {};
 	}
 
@@ -371,9 +370,9 @@ namespace
 	constexpr std::uint32_t kCopyWords = 3;
 
 	// CS's own programs in a plan, by key. The .fx passes' keys start with "fx|".
-	constexpr std::string_view kColorCorrectionKey = "cs|color-correction";
-	constexpr std::string_view kDownsampleKey = "cs|downsample";
-	constexpr std::string_view kSunMaskKey = "cs|sun-mask";
+	constexpr const char* kColorCorrectionKey = "cs|color-correction";
+	constexpr const char* kDownsampleKey = "cs|downsample";
+	constexpr const char* kSunMaskKey = "cs|sun-mask";
 
 	ComputeProgram::Desc ColorCorrectionDesc()
 	{
@@ -1080,18 +1079,13 @@ namespace
 
 			// The effects read the scene as TextureOriginal, corrected in a copy.
 			const PlanImage original = Tex("Original");
-			const PlanImage input{ PlanImage::Kind::Input };
-			const PlanImage main{ PlanImage::Kind::Main };
-			if (shape.inputCopies)
-				CopyTexture("copy-input", input, original, kDisplaySize);
-			else
-				Copy("copy-input", input, original, shape.originalFormat, 0.0f);
+			CopyScreen("copy-input", { PlanImage::Kind::Input }, original, shape.originalFormat, shape.inputCopies);
 
 			// 1. Colour correction in place.
 			{
 				const std::uint32_t region = Region(sizeof(ColorCorrectionConstants));
 				plan.writes.push_back({ .kind = RegionWrite::Kind::ColorCorrection, .offset = region });
-				Request(std::string(kColorCorrectionKey), ColorCorrectionDesc);
+				Request(kColorCorrectionKey, ColorCorrectionDesc);
 				AddStep("color-correction", PlanCorrection{ original, region });
 			}
 			// 2. Depth of field. Each technique reads what the ones before it wrote.
@@ -1099,7 +1093,7 @@ namespace
 				const PlanImage apertureHistory = Tex("DofApertureHistory");
 				const PlanImage focusHistory = Tex("DofFocusHistory");
 				// DoF runs before adaptation and reads its last completed output, when its Draw writes one.
-				const PlanImage adaptationHistory = run(Fx::Adaptation) && HasTechnique(Fx::Adaptation, "Draw") ? Tex("AdaptationHistory") : Black();
+				const PlanImage adaptationHistory = run(Fx::Adaptation) && SourceOf(Fx::Adaptation).techniques.contains("Draw") ? Tex("AdaptationHistory") : Black();
 				Names names{ { "TexturePrevious", apertureHistory }, { "TextureAperture", Black() }, { "TextureCurrent", Black() },
 					{ "TextureFocus", Black() }, { "TextureOriginal", original }, { "TextureAdaptation", adaptationHistory } };
 				// Each helper can be missing. One that does not draw leaves its texture black.
@@ -1112,15 +1106,9 @@ namespace
 				const bool hasFocus = Technique(Fx::DepthOfField, "Focus", "DofFocus", names);
 				if (hasFocus)
 					names[3].second = Tex("DofFocus");
-				const auto chain = Sequence(Fx::DepthOfField, original, "HDRTemp", "HDRTemp2", names);
-				// The later effects read the result as the scene. A plain copy only when Original shares HDRTemp's format.
-				if (chain.executed && (chain.inOutput || chain.inTemp)) {
-					const PlanImage result = Tex(chain.inOutput ? "HDRTemp" : "HDRTemp2");
-					if (shape.originalFormat == rhi::Format::R16G16B16A16_Float)
-						CopyTexture("dof-to-original", result, original, kDisplaySize);
-					else
-						Copy("dof-to-original", result, original, shape.originalFormat, 0.0f);
-				}
+				// The later effects read the result as the scene.
+				if (const auto result = Sequence(Fx::DepthOfField, original, "HDRTemp", "HDRTemp2", names); !result.empty())
+					CopyScreen("dof-to-original", Tex(result), original, shape.originalFormat, shape.originalFormat == rhi::Format::R16G16B16A16_Float);
 				// Only a written result becomes history. ENBDepthOfField's flags (MarkHistoryValid) blend fully until it has one.
 				if (hasAperture)
 					CopyTexture("dof-aperture-history", Tex("DofAperture"), apertureHistory, 1);
@@ -1131,12 +1119,8 @@ namespace
 			}
 
 			// What reads kMAIN after the tonemap gets the corrected image. Before the output copy, which may be kMAIN.
-			if (shape.mainFormat != rhi::Format::Unknown) {
-				if (shape.mainCopies)
-					CopyTexture("copy-to-main", original, main, kDisplaySize);
-				else
-					Copy("copy-to-main", original, main, shape.mainFormat, 0.0f);
-			}
+			if (shape.mainFormat != rhi::Format::Unknown)
+				CopyScreen("copy-to-main", original, { PlanImage::Kind::Main }, shape.mainFormat, shape.mainCopies);
 
 			// 3. The 1024 downsample and its two mips.
 			if (run(Fx::Bloom) || run(Fx::Lens) || run(Fx::Adaptation)) {
@@ -1144,8 +1128,8 @@ namespace
 				PlanImage source = original;
 				for (const auto& [name, size] : levels) {
 					const PlanImage target = Tex(name);
-					Request(std::string(kDownsampleKey), DownsampleDesc);
-					CsDraw(fmt::format("downsample-{}", size), std::string(kDownsampleKey), target, size,
+					Request(kDownsampleKey, DownsampleDesc);
+					CsDraw(fmt::format("downsample-{}", size), kDownsampleKey, target, size,
 						{ { PlanBind::Kind::Srv, source }, { PlanBind::Kind::LinearSampler } });
 					source = target;
 				}
@@ -1157,25 +1141,22 @@ namespace
 			PlanImage adaptation = Black();
 
 			// 4. Bloom and 5. lens, from the 1024 downsample.
-			if (run(Fx::Bloom)) {
-				const auto chain = Sequence(Fx::Bloom, downsampled, "Bloom", "BloomTemp", { { "TextureDownsampled", downsampled }, { "TextureOriginal", original } });
-				// enbeffect.fx reads black unless the chain wrote this frame.
-				if (chain.executed)
-					bloom = Tex(chain.inOutput ? "Bloom" : "BloomTemp");
-			}
-			if (run(Fx::Lens)) {
-				const auto chain = Sequence(Fx::Lens, downsampled, "Lens", "HDRTemp", { { "TextureDownsampled", downsampled }, { "TextureOriginal", original } });
-				if (chain.executed)
-					lens = Tex(chain.inOutput ? "Lens" : "HDRTemp");
-			}
+			// enbeffect.fx reads black unless the chain wrote this frame.
+			const Names names{ { "TextureDownsampled", downsampled }, { "TextureOriginal", original } };
+			if (run(Fx::Bloom))
+				if (const auto result = Sequence(Fx::Bloom, downsampled, "Bloom", "BloomTemp", names); !result.empty())
+					bloom = Tex(result);
+			if (run(Fx::Lens))
+				if (const auto result = Sequence(Fx::Lens, downsampled, "Lens", "HDRTemp", names); !result.empty())
+					lens = Tex(result);
 
 			// 6. Adaptation: sun-masked mip, down to 16x16, then blended with last frame's value.
 			if (run(Fx::Adaptation)) {
 				const std::uint32_t region = Region(sizeof(ENBAdaptation::SunMaskCB));
 				plan.writes.push_back({ .kind = RegionWrite::Kind::SunMask, .offset = region });
 				const PlanImage masked = Tex("SunMasked");
-				Request(std::string(kSunMaskKey), SunMaskDesc);
-				CsDraw("adaptation-sun-mask", std::string(kSunMaskKey), masked, ENBAdaptation::kSunMaskSize,
+				Request(kSunMaskKey, SunMaskDesc);
+				CsDraw("adaptation-sun-mask", kSunMaskKey, masked, ENBAdaptation::kSunMaskSize,
 					{ { PlanBind::Kind::Srv, Tex("Downsampled256") }, { PlanBind::Kind::LinearSampler }, { PlanBind::Kind::Latch, {}, region } });
 				// Without Downsample, Draw samples the masked image directly.
 				const bool downsampled16 = Technique(Fx::Adaptation, "Downsample", "AdaptationCurrent", { { "TextureCurrent", masked } });
@@ -1187,26 +1168,20 @@ namespace
 			}
 
 			// 7. enbeffect.fx into the SDR pair.
-			std::string_view sdr = "SDRTemp";
-			{
-				const auto chain = Sequence(Fx::Effect, original, "SDRTemp", "SDRTemp2",
-					{ { "TextureOriginal", original }, { "TextureBloom", bloom }, { "TextureLens", lens }, { "TextureAdaptation", adaptation } });
-				if (chain.executed && !chain.inOutput)
-					sdr = "SDRTemp2";
-				else if (!chain.executed)
-					// Side-target-only sequences leave the SDR texture unwritten.
-					Copy("copy-original", original, Tex("SDRTemp"), rhi::Format::R10G10B10A2_UNorm, 0.0f);
+			std::string_view sdr = Sequence(Fx::Effect, original, "SDRTemp", "SDRTemp2",
+				{ { "TextureOriginal", original }, { "TextureBloom", bloom }, { "TextureLens", lens }, { "TextureAdaptation", adaptation } });
+			if (sdr.empty()) {
+				// Side-target-only sequences leave the SDR texture unwritten.
+				sdr = "SDRTemp";
+				Copy("copy-original", original, Tex(sdr), rhi::Format::R10G10B10A2_UNorm);
 			}
 
 			// 8. The post pass, with Scratch as its temp.
 			if (run(Fx::PostPass)) {
 				const std::string_view other = sdr == "SDRTemp" ? "SDRTemp2" : "SDRTemp";
 				const PlanImage postPassInput = Tex(sdr);
-				const auto chain = Sequence(Fx::PostPass, postPassInput, other, "Scratch", { { "TextureOriginal", postPassInput } });
-				if (chain.executed && chain.inOutput)
-					sdr = other;
-				else if (chain.executed && chain.inTemp)
-					sdr = "Scratch";
+				if (const auto result = Sequence(Fx::PostPass, postPassInput, other, "Scratch", { { "TextureOriginal", postPassInput } }); !result.empty())
+					sdr = result;
 			}
 
 			// Publish the adaptation: ENB's, or a neutral 1.0 when its Draw does not run, into CS's adapted pair,
@@ -1278,7 +1253,7 @@ namespace
 		}
 
 		/** @brief Between display-sized images, over the whole version it is recorded for. a_amplitude is the dither's, 0 for none. */
-		void Copy(std::string a_step, PlanImage a_source, PlanImage a_target, rhi::Format a_format, float a_amplitude)
+		void Copy(std::string a_step, PlanImage a_source, PlanImage a_target, rhi::Format a_format, float a_amplitude = 0.0f)
 		{
 			const std::uint32_t region = Region(sizeof(DitherConstants));
 			plan.writes.push_back({ .kind = RegionWrite::Kind::Dither, .offset = region, .amplitude = a_amplitude });
@@ -1291,6 +1266,15 @@ namespace
 		void CopyTexture(std::string a_step, PlanImage a_source, PlanImage a_target, std::uint32_t a_size)
 		{
 			AddStep(std::move(a_step), PlanCopy{ a_source, a_target, a_size });
+		}
+
+		/** @brief Copies a display-sized image: plainly when a_plain, else with a draw that converts the format. */
+		void CopyScreen(std::string a_step, PlanImage a_source, PlanImage a_target, rhi::Format a_format, bool a_plain)
+		{
+			if (a_plain)
+				CopyTexture(std::move(a_step), a_source, a_target, kDisplaySize);
+			else
+				Copy(std::move(a_step), a_source, a_target, a_format);
 		}
 
 		PlanImage Resolve(Fx a_fx, std::size_t a_slot, const Names& a_names, const PlanImage& a_color, const PlanImage& a_target)
@@ -1327,12 +1311,10 @@ namespace
 		bool FxTechnique(Fx a_fx, std::uint32_t a_technique, std::string_view a_targetName, const PlanImage& a_color, const Names& a_names)
 		{
 			const auto& e = SourceOf(a_fx);
-			const auto* spec = FindSpec(a_targetName);
-			if (!spec)
-				return false;
+			const auto& spec = *FindSpec(a_targetName);
 			const PlanImage target = Tex(a_targetName);
 			bool drawn = false;
-			const rhi::Format format = rhi::helpers::ToRHI(spec->format);
+			const rhi::Format format = rhi::helpers::ToRHI(spec.format);
 			const auto& technique = e.desc->techniques[a_technique];
 			const auto& indices = shape.effects[static_cast<std::size_t>(a_fx)].indices;
 			// Every pass of the file builds again when an index changes; the ones that don't use it have the same source, which the shader store has.
@@ -1346,20 +1328,15 @@ namespace
 					Fail(a_fx, fmt::format("technique '{}': {}", technique.name, reason));
 					return false;
 				}
-				// Tessellation needs a patch list and the quad is a triangle list, so D3D11 draws nothing.
 				const auto sets = [&](FxServices::Stage a_stage) {
 					const auto& binding = pass.shaders[static_cast<std::size_t>(a_stage)];
 					return binding.set && !binding.null;
 				};
-				if (sets(FxServices::Stage::Hull) || sets(FxServices::Stage::Domain)) {
-					logger::info("[ORG] Effects11: {} technique '{}' pass {} sets tessellation shaders on a quad and draws nothing, as on D3D11", e.name, technique.name, p);
-					// D3D11 applies the pass and draws, so the technique counts as rendered.
-					drawn = true;
-					continue;
-				}
-				// The target has one sample, so a mask without sample 0 writes nothing.
-				if (!(state.sampleMask & 1u)) {
-					logger::info("[ORG] Effects11: {} technique '{}' pass {} has a sample mask without sample 0 and draws nothing", e.name, technique.name, p);
+				// Tessellation needs a patch list and the quad is a triangle list. The target has one sample, so a mask without sample 0 writes nothing.
+				const bool tessellates = sets(FxServices::Stage::Hull) || sets(FxServices::Stage::Domain);
+				if (tessellates || !(state.sampleMask & 1u)) {
+					logger::info("[ORG] Effects11: {} technique '{}' pass {} {}", e.name, technique.name, p,
+						tessellates ? "sets tessellation shaders on a quad and draws nothing, as on D3D11" : "has a sample mask without sample 0 and draws nothing");
 					// D3D11 applies the pass and draws, so the technique counts as rendered.
 					drawn = true;
 					continue;
@@ -1375,11 +1352,11 @@ namespace
 				draw.program = fmt::format("fx|{}|{}|{}|{}|{}{}", e.name, a_technique, p, static_cast<int>(format), state.Key(), indexKey);
 				Request(draw.program, [&] { return FxPassProgram{ a_fx, a_technique, p, format, state }; });
 				draw.target = target;
-				draw.size = spec->size;
+				draw.size = spec.size;
 				if (state.ReadsFactor())
 					draw.blendFactor = state.blendFactor;
 				const std::uint32_t region = Region(e.lowered.valuesSize);
-				plan.writes.push_back({ .kind = RegionWrite::Kind::FxValues, .effect = a_fx, .offset = region, .size = spec->size });
+				plan.writes.push_back({ .kind = RegionWrite::Kind::FxValues, .effect = a_fx, .offset = region, .size = spec.size });
 				draw.push.assign(layout.pushWords, PushWord{});
 				draw.push[0] = { PushWord::Kind::LatchHandle, 0 };
 				draw.push[1] = { PushWord::Kind::LatchOffset, region };
@@ -1403,21 +1380,14 @@ namespace
 			return drawn;
 		}
 
-		struct ChainResult
-		{
-			bool executed = false;
-			bool inOutput = false;
-			bool inTemp = false;
-		};
-
 		/**
-		* @brief Plans the shape's selected chain: each technique reads the chain's last write (a_input at
-		* first) and writes the other of a_output and a_temp, or the target its RenderTarget annotation names. A technique that draws
-		* nothing is skipped.
+		* @brief Plans the shape's selected chain: each technique reads the chain's last write (a_input at first) and writes the other of
+		* a_output and a_temp, or the target its RenderTarget annotation names. A technique that draws nothing is skipped.
+		* @return Which of the two has the result, empty when nothing wrote either.
 		*/
-		ChainResult Sequence(Fx a_fx, const PlanImage& a_input, std::string_view a_output, std::string_view a_temp, const Names& a_names)
+		std::string_view Sequence(Fx a_fx, const PlanImage& a_input, std::string_view a_output, std::string_view a_temp, const Names& a_names)
 		{
-			ChainResult result;
+			std::string_view result;
 			const auto& e = SourceOf(a_fx);
 			const auto& selected = shape.effects[static_cast<std::size_t>(a_fx)];
 			const auto it = e.chains.find(selected.chain);
@@ -1433,7 +1403,7 @@ namespace
 					Fail(a_fx, fmt::format("technique '{}' was not parsed", link.technique));
 					return result;
 				}
-				std::string_view output = result.inOutput ? a_temp : a_output;
+				std::string_view output = result == a_output ? a_temp : a_output;
 				// An unknown name leaves the output at the chain's.
 				if (!link.target.empty())
 					if (const auto target = RenderTargetOf(link.target, OwnTargets(a_fx)); !target.empty())
@@ -1445,9 +1415,7 @@ namespace
 				if (!FxTechnique(a_fx, technique->second, output, color, a_names))
 					continue;
 				if (output == a_output || output == a_temp) {
-					result.executed = true;
-					result.inOutput = output == a_output;
-					result.inTemp = !result.inOutput;
+					result = output;
 					input = Tex(output);
 				}
 			}
@@ -1474,11 +1442,11 @@ namespace
 		}
 
 		/** @brief The names an effect's own targets have in presets, each with its kTextures row. */
-		static std::span<const std::pair<std::string_view, std::string_view>> OwnTargets(Fx a_fx)
+		static std::span<const NamedRow> OwnTargets(Fx a_fx)
 		{
-			static constexpr std::pair<std::string_view, std::string_view> kPostPass[] = { { "TextureScratch", "Scratch" } };
+			static constexpr NamedRow kPostPass[] = { { "TextureScratch", "Scratch" } };
 			// This frame's write is the first of each pair.
-			static constexpr std::pair<std::string_view, std::string_view> kDepthOfField[] = { { "TextureAperture", "DofAperture" },
+			static constexpr NamedRow kDepthOfField[] = { { "TextureAperture", "DofAperture" },
 				{ "TextureApertureSwap", "DofApertureHistory" }, { "TextureReadFocus", "DofReadFocus" }, { "TextureFocus", "DofFocus" },
 				{ "TextureFocusSwap", "DofFocusHistory" } };
 			if (a_fx == Fx::PostPass)
@@ -1487,9 +1455,6 @@ namespace
 				return kDepthOfField;
 			return {};
 		}
-
-		/** @brief Whether the effect has the technique. Whether it draws is known only once Technique has planned it. */
-		bool HasTechnique(Fx a_fx, const char* a_name) const { return SourceOf(a_fx).techniques.contains(a_name); }
 
 		/** @brief Plans the technique when the effect has it. @return Whether it draws, so a_target holds this frame's result. */
 		bool Technique(Fx a_fx, const char* a_name, std::string_view a_target, const Names& a_names)
@@ -1916,7 +1881,7 @@ struct FxRuntime::Impl
 				add(step.name, AP::Copy{ .name = step.name, .source = texture(copy->source), .target = texture(copy->target), .width = whole ? 0 : width(copy->size), .height = whole ? 0 : height(copy->size) });
 			} else if (const auto* correction = std::get_if<PlanCorrection>(&step.work)) {
 				add(step.name, AP::Dispatch{ .name = step.name,
-								   .program = plan.compute.at(std::string(kColorCorrectionKey)),
+								   .program = plan.compute.at(kColorCorrectionKey),
 								   .bindings = { AP::Bind::Uav(texture(correction->target)), AP::Bind::Latch(correction->region) },
 								   .groups = { (frame->width + 7) / 8, (frame->height + 7) / 8, 1 } });
 			}
