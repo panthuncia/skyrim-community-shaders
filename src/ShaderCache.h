@@ -176,8 +176,8 @@ namespace SIE
 			completionTime.store(0, std::memory_order_relaxed);
 		}
 
-		/** @brief What a starting compile job works on: a direct job first, else the queued task of the highest priority. Under compilationMutex. */
-		std::optional<std::variant<ShaderCompilationTask, std::function<void()>>> TakeNextLocked();
+		/** @brief What a starting compile job works on: a direct job first, else the queued task of the highest priority, or nothing. Under compilationMutex. */
+		std::function<void(const org::async::TaskContext&)> TakeNextLocked();
 		/** @brief Under compilationMutex. */
 		size_t QueuedWorkLocked() const { return directTasks.size() + availableTasks.size(); }
 		void EnqueueDirect(std::function<void()> work);
@@ -269,6 +269,8 @@ namespace SIE
 
 	class ShaderCache
 	{
+		friend class CompilationSet;
+
 	public:
 		static ShaderCache& Instance()
 		{
@@ -372,7 +374,6 @@ namespace SIE
 
 		/** @brief Whether the key compiled successfully since its source last changed. */
 		bool IsShaderCompleted(const std::string& a_key);
-		bool IsShaderCompleted(const SIE::ShaderCompilationTask& a_task);
 		bool IsShaderLoadedFromDisk(const std::string& a_key);
 		ShaderCompilationTask::Status GetShaderStatus(const std::string& a_key);
 		std::string GetShaderStatsString(bool a_timeOnly = false);
@@ -643,7 +644,6 @@ namespace SIE
 
 	private:
 		ShaderCache();
-		void RecordShader(const std::string& key, const RE::BSShader& shader, ShaderCacheResult a_result);
 		void ProcessCompilationSet(const org::async::TaskContext& a_context, SIE::ShaderCompilationTask task);
 
 		~ShaderCache();
@@ -655,6 +655,7 @@ namespace SIE
 		bool recachePending = false;
 
 		CompilationSet compilationSet;
+		void CancelCompilations();
 		/** @brief Runs pendingReload once no compile job is queued or running. */
 		void FinishReload();
 
