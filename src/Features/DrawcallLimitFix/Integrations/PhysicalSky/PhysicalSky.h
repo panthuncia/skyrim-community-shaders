@@ -20,37 +20,11 @@
 
 namespace DCLF::Integrations::PhysicalSky
 {
-	inline constexpr std::uint32_t kTransmittanceRegister = 61;
-	inline constexpr std::uint32_t kSkyViewRegister = 62;
-	inline constexpr std::uint32_t kAerialPerspectiveRegister = 63;
-	inline constexpr std::uint32_t kApShadowRegister = 64;
-	inline constexpr std::uint32_t kSkyTailRegister = 66;
-	inline constexpr std::uint32_t kVolCubeDepthRegister = 67;
-	inline constexpr std::uint32_t kShadowMeanRegister = 69;
-	inline constexpr std::uint32_t kDiskPhaseRegister = 106;
-	inline constexpr std::uint32_t kLightningReflectionRegister = 109;
-	inline constexpr std::uint32_t kVolTrRegister = 110;
-	inline constexpr std::uint32_t kVolLumRegister = 111;
-	inline constexpr std::uint32_t kShadowVolumeRegister = 112;
-	inline constexpr std::uint32_t kLightningChannelsRegister = 113;
-	inline constexpr std::uint32_t kVolCubeTrRegister = 114;
-	inline constexpr std::uint32_t kVolCubeLumRegister = 115;
-	// The sun's transmittance at the camera, which only the object and grass shaders read (PHYSSKY_CACHED_DIRLIGHT_TR).
-	inline constexpr std::uint32_t kDirLightTransmittanceRegister = 54;
 	// The view medium's cloud depth (Common/ViewMedium.hlsli). t116 is DCLF's pixel object rows.
 	inline constexpr std::uint32_t kMediumCloudDepthRegister = 105;
 
 	/** @brief The registers the engine draw families latch, in Common/PhysicalSkyOrgHandles.hlsli's order. */
-	inline constexpr std::array<std::uint32_t, 15> kLatchedTextureRegisters{ kTransmittanceRegister, kSkyViewRegister, kAerialPerspectiveRegister,
-		kApShadowRegister, kSkyTailRegister, kVolCubeDepthRegister, kShadowMeanRegister, kDiskPhaseRegister, kLightningReflectionRegister, kVolTrRegister,
-		kVolLumRegister, kShadowVolumeRegister, kLightningChannelsRegister, kVolCubeTrRegister, kVolCubeLumRegister };
-
-	// As Physical Sky's header declares each register.
-	inline constexpr std::array<GpuTextures::ViewKind, kLatchedTextureRegisters.size()> kLatchedTextureKinds{ GpuTextures::ViewKind::Texture2D,
-		GpuTextures::ViewKind::Texture2D, GpuTextures::ViewKind::Texture3D, GpuTextures::ViewKind::Texture2D, GpuTextures::ViewKind::Texture2D,
-		GpuTextures::ViewKind::Cube, GpuTextures::ViewKind::Texture2D, GpuTextures::ViewKind::Texture2D, GpuTextures::ViewKind::Cube,
-		GpuTextures::ViewKind::Texture2D, GpuTextures::ViewKind::Texture2D, GpuTextures::ViewKind::Texture3D, GpuTextures::ViewKind::Texture2D,
-		GpuTextures::ViewKind::Cube, GpuTextures::ViewKind::Cube };
+	inline constexpr std::array<std::uint32_t, 15> kLatchedTextureRegisters{ 61, 62, 63, 64, 66, 67, 69, 106, 109, 110, 111, 112, 113, 114, 115 };
 
 	/**
 	 * @brief PhysSkyOrgHandles (Common/PhysicalSkyOrgHandles.hlsli): the textures, SampTr and SampSv, then Atmosphere and Fog's medium
