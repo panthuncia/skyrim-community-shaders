@@ -9,6 +9,8 @@
 #include "Snapshot/Publication.h"
 #include "Utils/DebugSection.h"
 
+#include <bit>
+
 #define I18N_KEY_PREFIX "feature.wetness_effects."
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
@@ -977,21 +979,6 @@ void WetnessEffects::Capture(Snapshot::Builder& a_builder)
 	a_builder.Set(block);
 }
 
-namespace
-{
-	/** @brief The rain occlusion map's projection: the capture's mask (Snapshot::PrecipitationOcclusion) from the drawn eye. */
-	bool RainOcclusionProjection(REX::W32::XMFLOAT4X4& a_out)
-	{
-		const auto* block = Snapshot::PrecipitationOcclusion::Current();
-		if (!block || !block->rainEmitter || !block->mask.valid)
-			return false;
-		const auto projection = Snapshot::PrecipitationOcclusion::DrawnProjection(*block);
-		static_assert(sizeof(a_out) == sizeof(projection));
-		std::memcpy(&a_out, projection.data(), sizeof(a_out));
-		return true;
-	}
-}
-
 WetnessEffects::PerFrame WetnessEffects::GetCommonBufferData() const
 {
 	PerFrame data{};
@@ -1004,9 +991,9 @@ WetnessEffects::PerFrame WetnessEffects::GetCommonBufferData() const
 	if (settings.EnableWetnessEffects && frame && frame->sky) {
 		if (frame->fullSky) {
 			if (frame->precipitation) {
-				REX::W32::XMFLOAT4X4 occlusion;
-				if (RainOcclusionProjection(occlusion))
-					data.OcclusionViewProj = occlusion;
+				// The capture's mask from the drawn eye.
+				if (const auto* occlusion = Snapshot::PrecipitationOcclusion::Current(); occlusion && occlusion->rainEmitter && occlusion->mask.valid)
+					data.OcclusionViewProj = std::bit_cast<REX::W32::XMFLOAT4X4>(Snapshot::PrecipitationOcclusion::DrawnProjection(*occlusion));
 				data.Raining = frame->raining;
 			}
 			data.Wetness = frame->wetness;
