@@ -66,7 +66,7 @@ namespace
 	// After IBL and Skylighting at the Prepass anchor. The graph orders the reads of their outputs anyway.
 	constexpr std::int32_t kOrder = 300;
 
-	using ShaderBindings::Handle;
+	using RenderGraph::AnchorPasses::Bind;
 
 	// The frame's LATCH entries, plus the directional shadow light the upload pass copies into its buffer (t98).
 	struct LatchData
@@ -76,40 +76,6 @@ namespace
 		Deferred::DirectionalShadowLightData directionalShadow;
 	};
 	static_assert(offsetof(LatchData, engineShadows) % 16 == 0 && offsetof(LatchData, directionalShadow) % 16 == 0);
-
-	// Push blocks in each resource list's order.
-	struct VolumeBlock
-	{
-		SharedConstants::Handles shared;
-		ShaderBindings::Latch fog;
-		Handle output, depth;
-	};
-	static_assert(sizeof(VolumeBlock) == 32);
-
-	struct IntegrationBlock
-	{
-		SharedConstants::Handles shared;
-		ShaderBindings::Latch fog;
-		Handle lightScattering, integrated, depth;
-	};
-	static_assert(sizeof(IntegrationBlock) == 36);
-
-	struct ScatteringBlock  // with Light Limit Fix's tail
-	{
-		SharedConstants::Handles shared;
-		ShaderBindings::Latch fog;
-		Handle linearSampler, shadowSampler;
-		Handle vBuffer, directionalShadowMap, history, conservativeDepth, previousConservativeDepth;
-		Handle lightScattering;
-		Handle directionalShadowLights;
-		Handle depth, envIBL, skyIBL, probes, shadowHeights, cloudShadows;
-		Handle physSkyTransmittance, physSkyShadowVolume, physSkyShadowMean;  // with PHYSICAL_SKY
-		Handle lights, lightList, lightGrid, localShadows, localShadowMaps;
-		Handle engineShadowMaps;
-		ShaderBindings::Latch engineShadows;
-	};
-	// The whole push block: 32 words.
-	static_assert(sizeof(ScatteringBlock) == 128);
 
 	/** @brief One the client holds or imported, or one another client publishes by name. */
 	struct Source
@@ -121,7 +87,19 @@ namespace
 
 		explicit operator bool() const { return resource || !name.empty(); }
 		bool operator==(const Source&) const = default;
+
+		/** @brief Handle 0 for an input the client does not have. */
+		Bind Bound() const
+		{
+			if (resource)
+				return wholeArray ? Bind::SrvArray(resource) : Bind::Srv(resource);
+			if (name.empty())
+				return Bind::Unused();
+			return Bind::Published(name, wholeArray ? static_cast<std::uint32_t>(org::SRVViewType::Texture2DArrayFull) : UINT32_MAX);
+		}
 	};
+
+	Source Named(std::string_view a_id, bool a_wholeArray = false) { return { nullptr, std::string(a_id), a_wholeArray }; }
 
 	enum Input : std::uint32_t
 	{
@@ -173,7 +151,7 @@ namespace
 	/** @brief Made once at Setup and shared by every shape. */
 	struct Fixed
 	{
-		Programs nearPrograms, farPrograms;
+		std::array<Programs, 2> programs;  // the near volume's, then the far volume's
 		org::OwnedDescriptorBinding linearSampler, shadowSampler;
 		std::shared_ptr<org::LatchBlock> latch;
 		std::shared_ptr<RenderGraph::RunGate> gate;
@@ -204,19 +182,10 @@ namespace
 		RenderGraph::Frame::DeclaredTexture3D vBuffer, scattering, scatteringHistory, integrated;
 		RenderGraph::Frame::DeclaredTexture2D conservativeDepth, conservativeDepthHistory;
 
-		bool Complete() const
-		{
-			return vBuffer && scattering && scatteringHistory && integrated && conservativeDepth && conservativeDepthHistory;
-		}
-
 		void Register(org::RenderGraph& a_graph) const
 		{
-			vBuffer->Register(a_graph);
-			scattering->Register(a_graph);
-			scatteringHistory->Register(a_graph);
-			integrated->Register(a_graph);
-			conservativeDepth->Register(a_graph);
-			conservativeDepthHistory->Register(a_graph);
+			const auto all = [&](const auto&... a_textures) { (a_textures->Register(a_graph), ...); };
+			all(vBuffer, scattering, scatteringHistory, integrated, conservativeDepth, conservativeDepthHistory);
 		}
 
 		/** @brief The extent the frame's passes, group counts and constants use: the adopted versions'. All six share it. */
@@ -242,212 +211,15 @@ namespace
 		const void* depthHistory = nullptr;
 	};
 
-	/** @brief Made once, then resized in place. */
-	struct Textures
+	/** @brief The dispatch for the adopted extent. Render thread. */
+	std::array<std::uint32_t, 3> Groups(const DirectX::XMUINT4& a_size, Step a_step, bool a_groupReduce)
 	{
-		VolumeTextures nearVolume, farVolume;
-		std::unique_ptr<GraphResources::StructuredBuffer> directionalShadowLights;
-	};
-
-	/** @brief Versioned twins are declared through their slot, read at each declaration so a new slot is picked up. */
-	template <class Declare>
-	auto DeclareTwin(const GraphResources::Resource& a_twin, Declare&& a_declare)
-	{
-		if (const auto& slot = a_twin.Versioned())
-			return a_declare(org::ResourceResolverAndRange(*slot));
-		return a_declare(a_twin.Graph());
+		const std::uint32_t groupsX = (a_size.x + 7) / 8;
+		const std::uint32_t groupsY = (a_size.y + 7) / 8;
+		if (a_step == Step::Depth && a_groupReduce)
+			return { a_size.x, a_size.y, 1 };
+		return { groupsX, groupsY, a_step == Step::Depth || a_step == Step::Integration ? 1 : (a_size.z + 3) / 4 };
 	}
-
-	struct Volume
-	{
-		std::shared_ptr<const ComputeProgram> depthProgram, materialProgram, scatteringProgram, integrationProgram;
-		VolumeTextures* textures = nullptr;  // kept alive by FogState::textures
-		bool groupReduce = false;
-
-		/** @brief The dispatch for the adopted extent. Render thread. */
-		std::array<std::uint32_t, 3> Groups(Step a_step) const
-		{
-			const auto size = textures->Size();
-			const std::uint32_t groupsX = (size.x + 7) / 8;
-			const std::uint32_t groupsY = (size.y + 7) / 8;
-			const std::uint32_t groupsZ = (size.z + 3) / 4;
-			switch (a_step) {
-			case Step::Depth:
-				return groupReduce ? std::array<std::uint32_t, 3>{ size.x, size.y, 1 } : std::array<std::uint32_t, 3>{ groupsX, groupsY, 1 };
-			case Step::Integration:
-				return { groupsX, groupsY, 1 };
-			default:
-				return { groupsX, groupsY, groupsZ };
-			}
-		}
-	};
-
-	/** @brief Immutable once registered. */
-	struct FogState
-	{
-		Shape shape;
-		Volume nearVolume, farVolume;
-		std::shared_ptr<Textures> textures;  // the same object across builds
-		std::shared_ptr<const Fixed> fixed;
-	};
-
-	org::DeclaredViewToken Read(org::PassBuilder& a_builder, const Source& a_source)
-	{
-		org::SrvView view{};
-		if (a_source.wholeArray)
-			view.variant = static_cast<std::uint32_t>(org::SRVViewType::Texture2DArrayFull);
-		if (a_source.resource)
-			return a_builder.ShaderResource(a_source.resource, view).View();
-		return a_builder.ShaderResource(org::ResourceIdentifier(a_source.name), view).View();
-	}
-
-	// ---- Passes ----
-
-	struct DispatchBindings
-	{
-		SharedConstants::Bindings shared;
-		org::DeclaredViewToken output;
-		std::array<org::DeclaredViewToken, 6> own{};
-		std::array<org::DeclaredViewToken, kInputs> inputs{};
-		std::array<bool, kInputs> hasInput{};
-	};
-
-	struct DispatchFrame
-	{
-		std::shared_ptr<const FogState> state;
-		const Volume* volume = nullptr;
-		Step step = Step::Material;
-		bool isFar = false;
-	};
-
-	/** @brief Groups come from the run gate, which the commit opens on runs that have the fog's frame. */
-	class DispatchPass final : public org::TypedRenderGraphPass<DispatchPass, DispatchFrame, DispatchBindings>
-	{
-	public:
-		DispatchPass(std::shared_ptr<const FogState> a_state, bool a_far, Step a_step) :
-			state(std::move(a_state)), isFar(a_far), step(a_step) {}
-
-		DispatchBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			const auto& v = *Of().textures;
-			const auto uav = [&](const GraphResources::Resource& a_twin) {
-				return DeclareTwin(a_twin, [&](const auto& a_resource) { return a_builder.UnorderedAccess(a_resource).View(); });
-			};
-			const auto srv = [&](const GraphResources::Resource& a_twin) {
-				return DeclareTwin(a_twin, [&](const auto& a_resource) { return a_builder.ShaderResource(a_resource).View(); });
-			};
-			DispatchBindings b{};
-			b.shared = SharedConstants::Declare(a_builder);
-			switch (step) {
-			case Step::Depth:
-				b.output = uav(*v.conservativeDepth);
-				b.inputs[kDepth] = Read(a_builder, state->shape.observed.inputs[kDepth]);
-				b.hasInput[kDepth] = true;
-				break;
-			case Step::Material:
-				b.output = uav(*v.vBuffer);
-				break;
-			case Step::Scattering:
-				b.output = uav(*v.scattering);
-				b.own[0] = srv(*v.vBuffer);
-				b.own[1] = srv(*v.scatteringHistory);
-				b.own[2] = srv(*v.conservativeDepth);
-				b.own[3] = srv(*v.conservativeDepthHistory);
-				b.own[4] = a_builder.ShaderResource(state->textures->directionalShadowLights->Graph()).View();
-				// The far volume's shader leaves out local lights.
-				for (std::uint32_t i = 0; i < kInputs; ++i) {
-					const bool local = i >= kLights && i <= kEngineShadowMaps;
-					if (i == kDepth || (isFar && local) || !state->shape.observed.inputs[i])
-						continue;
-					b.inputs[i] = Read(a_builder, state->shape.observed.inputs[i]);
-					b.hasInput[i] = true;
-				}
-				break;
-			default:
-				b.output = uav(*v.integrated);
-				b.own[0] = srv(*v.scattering);
-				break;
-			}
-			return b;
-		}
-
-		// The recording depends only on what the pass was made with. The gate decides each run.
-		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, state.get()); }
-
-		DispatchFrame Prepare(const DispatchBindings&, const org::PassPrepareContext&) const { return { state, &Of(), step, isFar }; }
-
-		static void Record(const DispatchBindings& a_bindings, const DispatchFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			const auto& s = *a_frame.state;
-			const auto& v = *a_frame.volume;
-			const auto& fixed = *s.fixed;
-			const org::RunRef run = a_recording.Run();
-			const auto shared = SharedConstants::Index(a_recording, a_bindings.shared);
-			const auto fog = ShaderBindings::LatchOf(*fixed.latch, run, static_cast<std::uint32_t>(offsetof(LatchData, fog)));
-			const auto input = [&](Input a_input) -> Handle { return a_bindings.hasInput[a_input] ? a_recording.Index(a_bindings.inputs[a_input]) : 0; };
-			const std::uint32_t entry = GateEntry(a_frame.isFar, a_frame.step);
-			switch (a_frame.step) {
-			case Step::Depth:
-				{
-					const VolumeBlock block{ shared, fog, a_recording.Index(a_bindings.output), input(kDepth) };
-					fixed.gate->Dispatch(a_recording, *v.depthProgram, ShaderBindings::Data(block), entry);
-					break;
-				}
-			case Step::Material:
-				{
-					const VolumeBlock block{ shared, fog, a_recording.Index(a_bindings.output), 0 };
-					fixed.gate->Dispatch(a_recording, *v.materialProgram, ShaderBindings::Data(block), entry);
-					break;
-				}
-			case Step::Scattering:
-				{
-					ScatteringBlock block{};
-					block.shared = shared;
-					block.fog = fog;
-					block.linearSampler = fixed.linearSampler.Index();
-					block.shadowSampler = fixed.shadowSampler.Index();
-					block.vBuffer = a_recording.Index(a_bindings.own[0]);
-					block.directionalShadowMap = input(kDirectionalShadowMap);
-					block.history = a_recording.Index(a_bindings.own[1]);
-					block.conservativeDepth = a_recording.Index(a_bindings.own[2]);
-					block.previousConservativeDepth = a_recording.Index(a_bindings.own[3]);
-					block.lightScattering = a_recording.Index(a_bindings.output);
-					block.directionalShadowLights = a_recording.Index(a_bindings.own[4]);
-					block.envIBL = input(kEnvIBL);
-					block.skyIBL = input(kSkyIBL);
-					block.probes = input(kProbes);
-					block.shadowHeights = input(kShadowHeights);
-					block.cloudShadows = input(kCloudShadows);
-					block.physSkyTransmittance = input(kPhysSkyTransmittance);
-					block.physSkyShadowVolume = input(kPhysSkyShadowVolume);
-					block.physSkyShadowMean = input(kPhysSkyShadowMean);
-					block.lights = input(kLights);
-					block.lightList = input(kLightList);
-					block.lightGrid = input(kLightGrid);
-					block.localShadows = input(kLocalShadows);
-					block.localShadowMaps = input(kLocalShadowMaps);
-					block.engineShadowMaps = input(kEngineShadowMaps);
-					block.engineShadows = ShaderBindings::LatchOf(*fixed.latch, run, static_cast<std::uint32_t>(offsetof(LatchData, engineShadows)));
-					fixed.gate->Dispatch(a_recording, *v.scatteringProgram, ShaderBindings::Data(block), entry);
-					break;
-				}
-			default:
-				{
-					const IntegrationBlock block{ shared, fog, a_recording.Index(a_bindings.own[0]), a_recording.Index(a_bindings.output), 0 };
-					fixed.gate->Dispatch(a_recording, *v.integrationProgram, ShaderBindings::Data(block), entry);
-					break;
-				}
-			}
-		}
-
-	private:
-		const Volume& Of() const { return isFar ? state->farVolume : state->nearVolume; }
-
-		std::shared_ptr<const FogState> state;
-		bool isFar;
-		Step step;
-	};
 
 	// Copies into the histories. On a run without the fog's frame the history is never read, since
 	// the next graph frame is not consecutive. Each copy takes the whole version it resolves, so a resize needs no new pass.
@@ -462,23 +234,19 @@ namespace
 	class HistoryPass final : public org::TypedRenderGraphPass<HistoryPass, HistoryFrame, HistoryBindings>
 	{
 	public:
-		HistoryPass(std::shared_ptr<const FogState> a_state, bool a_far) :
-			state(std::move(a_state)), isFar(a_far) {}
+		/** @brief a_textures stay for the session. */
+		HistoryPass(std::shared_ptr<const Shape> a_shape, const VolumeTextures& a_textures) :
+			shape(std::move(a_shape)), textures(a_textures) {}
 
 		HistoryBindings Declare(org::PassBuilder& a_builder)
 		{
+			using RenderGraph::AnchorPasses::TextureOf;
 			a_builder.PreferQueue(org::QueueKind::Graphics);
-			const auto& v = *Of().textures;
-			const auto source = [&](const GraphResources::Resource& a_twin) {
-				return DeclareTwin(a_twin, [&](const auto& a_resource) { return a_builder.CopySource(a_resource); });
-			};
-			const auto destination = [&](const GraphResources::Resource& a_twin) {
-				return DeclareTwin(a_twin, [&](const auto& a_resource) { return a_builder.CopyDestination(a_resource); });
-			};
-			return { source(*v.scattering), destination(*v.scatteringHistory), source(*v.conservativeDepth), destination(*v.conservativeDepthHistory) };
+			return { a_builder.CopySource(TextureOf(*textures.scattering)), a_builder.CopyDestination(TextureOf(*textures.scatteringHistory)),
+				a_builder.CopySource(TextureOf(*textures.conservativeDepth)), a_builder.CopyDestination(TextureOf(*textures.conservativeDepthHistory)) };
 		}
 
-		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, state.get()); }
+		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, shape.get()); }
 
 		HistoryFrame Prepare(const HistoryBindings&, const org::PassPrepareContext&) const { return {}; }
 
@@ -496,52 +264,8 @@ namespace
 		}
 
 	private:
-		const Volume& Of() const { return isFar ? state->farVolume : state->nearVolume; }
-
-		std::shared_ptr<const FogState> state;
-		bool isFar;
-	};
-
-	// Clears the far integrated volume to no fog, for a frame with the far volume off. Same result every run.
-	struct ClearBindings
-	{
-		org::ResourceBindingToken resource;
-		org::DeclaredViewToken shaderVisible, cpuVisible;
-	};
-
-	struct ClearFrame
-	{};
-
-	class ClearPass final : public org::TypedRenderGraphPass<ClearPass, ClearFrame, ClearBindings>
-	{
-	public:
-		explicit ClearPass(std::shared_ptr<const FogState> a_state) :
-			state(std::move(a_state)) {}
-
-		ClearBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			const auto use = DeclareTwin(*state->textures->farVolume.integrated,
-				[&](const auto& a_resource) { return a_builder.UnorderedAccessClear(a_resource); });
-			return { use.resources.front(), use.views[0], use.views[1] };
-		}
-
-		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, state.get()); }
-
-		ClearFrame Prepare(const ClearBindings&, const org::PassPrepareContext&) const { return {}; }
-
-		static void Record(const ClearBindings& a_bindings, const ClearFrame&, org::PassRecordContext& a_recording)
-		{
-			rhi::UavClearInfo info{};
-			info.shaderVisible = a_recording.View(a_bindings.shaderVisible);
-			info.cpuVisible = a_recording.View(a_bindings.cpuVisible);
-			info.resource = a_recording.Resolve(a_bindings.resource);
-			const float clear[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-			a_recording.Commands().ClearUavFloat(info, rhi::UavClearFloat(clear));
-		}
-
-	private:
-		std::shared_ptr<const FogState> state;
+		std::shared_ptr<const Shape> shape;
+		const VolumeTextures& textures;
 	};
 
 	// ---- Inputs ----
@@ -550,7 +274,7 @@ namespace
 	Source Published(std::string_view a_id, ID3D11ShaderResourceView* a_view)
 	{
 		if (PublishedResources::IsExportOf(a_view, a_id))
-			return { nullptr, std::string(a_id) };
+			return Named(a_id);
 		return {};
 	}
 
@@ -563,10 +287,11 @@ namespace
 	/** @brief As Util::GetCurrentSceneDepthSRV(true). */
 	Source SceneDepth(ID3D11ShaderResourceView* a_view)
 	{
-		if (!a_view || !CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer))
+		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+		if (!a_view || !renderer)
 			return {};
 		using RenderGraph::Engine::Tripwire::Unwrap;
-		if (Unwrap(a_view) == Unwrap(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV))
+		if (Unwrap(a_view) == Unwrap(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY].depthSRV))
 			return { FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY)), {} };
 		return Published(TerrainBlendingPasses::kBlendedDepth16Id, a_view);
 	}
@@ -585,17 +310,7 @@ namespace
 		return first;
 	}
 
-	D3D11_TEXTURE3D_DESC VolumeDesc(const DirectX::XMUINT4& a_size, DXGI_FORMAT a_format)
-	{
-		CD3D11_TEXTURE3D_DESC desc(a_format, a_size.x, a_size.y, a_size.z, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-		return desc;
-	}
-
-	D3D11_TEXTURE2D_DESC DepthDesc(const DirectX::XMUINT4& a_size)
-	{
-		CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R32_FLOAT, a_size.x, a_size.y, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-		return desc;
-	}
+	constexpr UINT kViews = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 
 	RenderGraph::Programs::Fixed<ComputeProgram> QueueProgram(const char* a_source, const std::vector<std::string>& a_defines, std::uint32_t a_words)
 	{
@@ -624,29 +339,29 @@ namespace
 		auto groupDefines = volumeDefines;
 		groupDefines.emplace_back("GROUP_REDUCE");
 
-		a_programs.depth = QueueProgram("VolumetricFogConservativeDepthCS.hlsl", volumeDefines, ShaderBindings::Words<VolumeBlock>());
-		a_programs.depthGroupReduce = QueueProgram("VolumetricFogConservativeDepthCS.hlsl", groupDefines, ShaderBindings::Words<VolumeBlock>());
-		a_programs.material = QueueProgram("VolumetricFogMaterialCS.hlsl", volumeDefines, ShaderBindings::Words<VolumeBlock>());
-		a_programs.scattering = QueueProgram("VolumetricFogLightScatteringCS.hlsl", scatteringDefines, ShaderBindings::Words<ScatteringBlock>());
-		a_programs.integration = QueueProgram("VolumetricFogIntegrationCS.hlsl", volumeDefines, ShaderBindings::Words<IntegrationBlock>());
+		a_programs.depth = QueueProgram("VolumetricFogConservativeDepthCS.hlsl", volumeDefines, 8);
+		a_programs.depthGroupReduce = QueueProgram("VolumetricFogConservativeDepthCS.hlsl", groupDefines, 8);
+		a_programs.material = QueueProgram("VolumetricFogMaterialCS.hlsl", volumeDefines, 8);
+		a_programs.scattering = QueueProgram("VolumetricFogLightScatteringCS.hlsl", scatteringDefines, 32);
+		a_programs.integration = QueueProgram("VolumetricFogIntegrationCS.hlsl", volumeDefines, 9);
 	}
 }
 
 struct ExponentialHeightFogPasses::Impl
 {
 	std::shared_ptr<const Fixed> fixed;
-	// Declared at Setup and kept. A new extent is a new version, a new shape a new client.
-	std::shared_ptr<Textures> textures;
+	// Declared at Setup and kept: the near volume's, then the far volume's. A new extent is a new version, a new shape a new client.
+	std::array<VolumeTextures, 2> volumes;
+	std::unique_ptr<GraphResources::StructuredBuffer> directionalShadowLights;
 	RenderGraph::Frame::DeclaredClient declaredClient;
 	// What the last Prepass found. The client's key reads it, so it is made before the client. Before the first, FirstObservation.
 	RenderGraph::Frame::Observed<FogSeen> observed{ "ExponentialHeightFog.Inputs" };
-	std::shared_ptr<const FogState> state;
+	std::shared_ptr<const Shape> shape;  // the newest client's
 	// Written at Prepass and latched by the commit.
 	std::optional<LatchData> pending;
-	RenderGraph::Frame::TemporalHistory nearHistory, farHistory;
-	bool hasDepthHistory = false, hasDepthHistoryFar = false;
+	std::array<RenderGraph::Frame::TemporalHistory, 2> histories;
 	bool ranLastFrame = false;
-	const FogState* reportedUnbound = nullptr;  // the last state Commit turned flags off for, logged once each
+	const Shape* reportedUnbound = nullptr;  // the last state Commit turned flags off for, logged once each
 	// The versions the last commit read, near then far. Its run's executed callback marks them written (Frame::NoteWritten).
 	// DCLF's draws get a volume only once a run wrote its bound version, so they never read an unwritten one.
 	std::optional<std::array<FogWrites, 2>> committedWrites;
@@ -654,49 +369,56 @@ struct ExponentialHeightFogPasses::Impl
 	/** @brief Whether a submitted run wrote the bound versions of both integrated volumes. Render thread. */
 	bool IntegratedWritten() const
 	{
-		if (!textures)
-			return false;
 		const auto& adopted = RenderGraph::Frame::Revision::Adopted();
-		return adopted.Written(textures->nearVolume.integrated) && adopted.Written(textures->farVolume.integrated);
+		return adopted.Written(volumes[0].integrated) && adopted.Written(volumes[1].integrated);
 	}
 
 	/** @brief After a submitted run. Marks what its commit opened as written: the integrations (or the far clear), and the histories. */
 	void Executed()
 	{
 		const auto writes = std::exchange(committedWrites, std::nullopt);
-		if (!writes || !textures)
+		if (!writes)
 			return;
 		const bool before = IntegratedWritten();
-		for (const bool isFar : { false, true }) {
-			const auto& v = isFar ? textures->farVolume : textures->nearVolume;
-			const auto& w = (*writes)[isFar ? 1 : 0];
-			RenderGraph::Frame::NoteWritten(v.integrated, w.integrated);
-			if (w.scatteringHistory)
-				RenderGraph::Frame::NoteWritten(v.scatteringHistory, w.scatteringHistory);
-			if (w.depthHistory)
-				RenderGraph::Frame::NoteWritten(v.conservativeDepthHistory, w.depthHistory);
+		for (std::size_t i = 0; i < volumes.size(); ++i) {
+			RenderGraph::Frame::NoteWritten(volumes[i].integrated, (*writes)[i].integrated);
+			RenderGraph::Frame::NoteWritten(volumes[i].scatteringHistory, (*writes)[i].scatteringHistory);
+			RenderGraph::Frame::NoteWritten(volumes[i].conservativeDepthHistory, (*writes)[i].depthHistory);
 		}
 		if (!before && IntegratedWritten())
 			logger::info("[ORG] Exponential Height Fog: a run wrote the volumes at frame {}; DCLF reads them from the next Prepass",
 				RenderGraph::FrameClock::BeginFrame());
 	}
 
-	void MakeVolume(Volume& a_volume, VolumeTextures& a_textures, bool a_groupReduce, bool a_far) const
+	/** @brief What VolumesWanted reads. */
+	static RenderGraph::Frame::Dependencies VolumeDependencies()
 	{
-		const auto& programs = a_far ? fixed->farPrograms : fixed->nearPrograms;
-		a_volume.textures = &a_textures;
-		a_volume.groupReduce = a_groupReduce;
-		a_volume.depthProgram = (a_groupReduce ? programs.depthGroupReduce : programs.depth).Get();
-		a_volume.materialProgram = programs.material.Get();
-		a_volume.scatteringProgram = programs.scattering.Get();
-		a_volume.integrationProgram = programs.integration.Get();
+		const auto& fog = globals::features::exponentialHeightFog.settings;
+		auto dependencies = RenderGraph::Frame::DependsOn(fog.enabled, fog.volumetricFogEnabled, fog.volumetricFogExtinctionScale, fog.fogDensity, fog.fogDensity2);
+		for (const auto& dependency : ViewAtmospherePasses::Get().SharedVolumeDependencies())
+			dependencies.push_back(dependency);
+		return dependencies;
+	}
+
+	/** @brief Whether a revision's settings ask for the volumetric fog. */
+	template <class Values>
+	static bool FogWanted(const Values& a_values)
+	{
+		const auto& fog = globals::features::exponentialHeightFog.settings;
+		return a_values.Get(fog.enabled) && a_values.Get(fog.volumetricFogEnabled) && a_values.Get(fog.volumetricFogExtinctionScale) > 0.0f &&
+		       (a_values.Get(fog.fogDensity) > 0.0f || a_values.Get(fog.fogDensity2) > 0.0f);
+	}
+
+	/** @brief Whether the volumes exist: not while Atmosphere and Fog's shared volume replaces them. */
+	static bool VolumesWanted(const RenderGraph::Frame::Inputs& a_in)
+	{
+		return FogWanted(a_in) && !ViewAtmospherePasses::Get().SharedVolumeAt(a_in);
 	}
 
 	/** @brief The volumes' declarations, for the session. Fatal when one cannot be made or published. */
 	void DeclareTextures()
 	{
 		using namespace RenderGraph::Frame;
-		const auto& fog = globals::features::exponentialHeightFog.settings;
 		const auto& quality = globals::features::viewAtmosphere.settings;
 		// The grid follows the display size and the grid settings. The existence rule makes it one texel while the
 		// volumes are off, and while Atmosphere and Fog's shared volume replaces them, so both switch
@@ -705,17 +427,7 @@ struct ExponentialHeightFogPasses::Impl
 		// Atmosphere and Fog sets up first (the feature list's order), so its switch can be read here.
 		if (ViewAtmospherePasses::Get().SharedVolumeDependencies().empty())
 			RenderGraph::Fatal(ExponentialHeightFogPasses::kName, "Atmosphere and Fog must come before Exponential Height Fog in the feature list");
-		auto existenceDependencies = DependsOn(fog.enabled, fog.volumetricFogEnabled, fog.volumetricFogExtinctionScale, fog.fogDensity, fog.fogDensity2);
-		for (const auto& dependency : ViewAtmospherePasses::Get().SharedVolumeDependencies())
-			existenceDependencies.push_back(dependency);
-		const auto exists = [&] {
-			return ExistsWhen(existenceDependencies, [](const Inputs& a_in) {
-				const auto& f = globals::features::exponentialHeightFog.settings;
-				return ExponentialHeightFog::VolumesOn(a_in.Get(f.enabled), a_in.Get(f.volumetricFogEnabled), a_in.Get(f.volumetricFogExtinctionScale),
-						   a_in.Get(f.fogDensity), a_in.Get(f.fogDensity2)) &&
-				       !ViewAtmospherePasses::Get().SharedVolumeAt(a_in);
-			});
-		};
+		const auto exists = ExistsWhen(VolumeDependencies(), &VolumesWanted);
 		const auto sizeOf = [](const Inputs& a_in, bool a_far) {
 			const auto& q = globals::features::viewAtmosphere.settings;
 			const auto display = a_in.Get(Vars::DisplaySize());
@@ -723,230 +435,245 @@ struct ExponentialHeightFogPasses::Impl
 				a_in.Get(q.nearPixelSize), a_in.Get(q.nearSlices), a_in.Get(q.middlePixelSize), a_in.Get(q.middleSlices));
 			return a_far ? sizes.farSize : sizes.nearSize;
 		};
-		const auto volume = [&](bool a_far, const std::string& a_name, DXGI_FORMAT a_format, const GraphResources::Options& a_options) {
-			return DeclareTexture3D(
-				a_name, dependencies, [sizeOf, a_far, a_format](const Inputs& a_in) { return VolumeDesc(sizeOf(a_in, a_far), a_format); }, a_options, exists());
-		};
-		const auto depth = [&](bool a_far, const std::string& a_name, const GraphResources::Options& a_options) {
-			return DeclareTexture2D(a_name, dependencies, [sizeOf, a_far](const Inputs& a_in) { return DepthDesc(sizeOf(a_in, a_far)); }, a_options, exists());
-		};
-		auto made = std::make_shared<Textures>();
 		for (const bool isFar : { false, true }) {
-			auto& v = isFar ? made->farVolume : made->nearVolume;
+			auto& v = volumes[isFar];
+			const auto volume = [&](const std::string& a_name, DXGI_FORMAT a_format, const GraphResources::Options& a_options) {
+				return DeclareTexture3D(
+					a_name, dependencies, [sizeOf, isFar, a_format](const Inputs& a_in) {
+						const auto size = sizeOf(a_in, isFar);
+						return CD3D11_TEXTURE3D_DESC(a_format, size.x, size.y, size.z, 1, kViews);
+					},
+					a_options, exists);
+			};
+			const auto depth = [&](const std::string& a_name, const GraphResources::Options& a_options) {
+				return DeclareTexture2D(
+					a_name, dependencies, [sizeOf, isFar](const Inputs& a_in) {
+						const auto size = sizeOf(a_in, isFar);
+						return CD3D11_TEXTURE2D_DESC(DXGI_FORMAT_R32_FLOAT, size.x, size.y, 1, 1, kViews);
+					},
+					a_options, exists);
+			};
 			const std::string prefix = isFar ? "ExponentialHeightFog::Far" : "ExponentialHeightFog::";
 			const GraphResources::Options own{ .lifetime = GraphResources::Lifetime::Persistent };
 			// Born zero (a History birth). Until a run copied into a version, Written keeps the passes from reading it.
 			const GraphResources::Options history{ .lifetime = GraphResources::Lifetime::History };
-			// Published and read by other features' passes, so they are never aliased. Born zero, for a reader before the first run.
+			// Published once and read by other features' passes, so never aliased. Born zero, for a reader before the first run.
 			const GraphResources::Options published{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Zero() };
-			v.vBuffer = volume(isFar, prefix + "VBufferA", DXGI_FORMAT_R16G16B16A16_FLOAT, own);
-			v.scattering = volume(isFar, prefix + "LightScattering", DXGI_FORMAT_R32G32B32A32_FLOAT, own);
-			v.scatteringHistory = volume(isFar, prefix + "LightScatteringHistory", DXGI_FORMAT_R32G32B32A32_FLOAT, history);
-			v.integrated = volume(isFar, std::string(isFar ? ExponentialHeightFogPasses::kFarIntegratedId : ExponentialHeightFogPasses::kNearIntegratedId),
+			v.vBuffer = volume(prefix + "VBufferA", DXGI_FORMAT_R16G16B16A16_FLOAT, own);
+			v.scattering = volume(prefix + "LightScattering", DXGI_FORMAT_R32G32B32A32_FLOAT, own);
+			v.scatteringHistory = volume(prefix + "LightScatteringHistory", DXGI_FORMAT_R32G32B32A32_FLOAT, history);
+			v.integrated = volume(std::string(isFar ? ExponentialHeightFogPasses::kFarIntegratedId : ExponentialHeightFogPasses::kNearIntegratedId),
 				DXGI_FORMAT_R16G16B16A16_FLOAT, published);
-			v.conservativeDepth = depth(isFar, prefix + "ConservativeDepth", own);
-			v.conservativeDepthHistory = depth(isFar, prefix + "ConservativeDepthHistory", history);
-			if (!v.Complete())
-				RenderGraph::Fatal(ExponentialHeightFogPasses::kName, fmt::format("the {} volume's textures could not be made", isFar ? "far" : "near"));
+			v.conservativeDepth = depth(prefix + "ConservativeDepth", own);
+			v.conservativeDepthHistory = depth(prefix + "ConservativeDepthHistory", history);
+			PublishedResources::Publish(*v.integrated);
 		}
 		CD3D11_BUFFER_DESC bufferDesc(sizeof(Deferred::DirectionalShadowLightData), D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(Deferred::DirectionalShadowLightData));
-		made->directionalShadowLights = std::make_unique<GraphResources::StructuredBuffer>(bufferDesc, 1, "ExponentialHeightFog::DirectionalShadowLights",
+		directionalShadowLights = std::make_unique<GraphResources::StructuredBuffer>(bufferDesc, 1, "ExponentialHeightFog::DirectionalShadowLights",
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
-		if (!*made->directionalShadowLights)
-			RenderGraph::Fatal(ExponentialHeightFogPasses::kName, "the shadow light buffer could not be made");
-		// Published once, for the session. Readers follow the versions, so neither a resize nor turning the fog off publishes again.
-		PublishedResources::Publish(*made->nearVolume.integrated);
-		PublishedResources::Publish(*made->farVolume.integrated);
-		textures = std::move(made);
 	}
 
 	/** @brief The client, declared on the settings its key reads. */
 	void DeclareClient()
 	{
 		using namespace RenderGraph::Frame;
-		const auto& fog = globals::features::exponentialHeightFog.settings;
 		const auto& quality = globals::features::viewAtmosphere.settings;
-		auto dependencies = DependsOn(quality.nearPixelSize, quality.middlePixelSize, fog.enabled, fog.volumetricFogEnabled, fog.volumetricFogExtinctionScale,
-			fog.fogDensity, fog.fogDensity2, globals::features::ibl.settings.EnableIBL, observed.Var());
 		// No client while the shared volume replaces the volumes: ViewAtmosphere::IsPrepared keeps the fog's Prepass from staging.
-		for (const auto& dependency : ViewAtmospherePasses::Get().SharedVolumeDependencies())
+		auto dependencies = VolumeDependencies();
+		for (const auto& dependency : DependsOn(quality.nearPixelSize, quality.middlePixelSize, globals::features::ibl.settings.EnableIBL, observed.Var()))
 			dependencies.push_back(dependency);
 		declaredClient = RenderGraph::Frame::DeclareClient<Shape>(
 			kClientId, std::move(dependencies),
 			[this](const Inputs& a_in) -> std::optional<Shape> {
-				const auto& f = globals::features::exponentialHeightFog.settings;
-				const auto& q = globals::features::viewAtmosphere.settings;
-				if (!ExponentialHeightFog::VolumesOn(a_in.Get(f.enabled), a_in.Get(f.volumetricFogEnabled), a_in.Get(f.volumetricFogExtinctionScale),
-						a_in.Get(f.fogDensity), a_in.Get(f.fogDensity2)) ||
-					ViewAtmospherePasses::Get().SharedVolumeAt(a_in))
+				if (!VolumesWanted(a_in))
 					return std::nullopt;
+				const auto& q = globals::features::viewAtmosphere.settings;
 				// The inputs come from the last Prepass. Before the first, the engine's depth alone.
 				const auto* seen = observed.Get(a_in);
 				const auto sizes = ExponentialHeightFog::GridSizesFor({ 1.0f, 1.0f }, a_in.Get(q.nearPixelSize), 16, a_in.Get(q.middlePixelSize), 16);
-				Shape shape{ sizes.nearGroupReduce, sizes.farGroupReduce, seen ? *seen : FirstObservation() };
+				Shape key{ sizes.nearGroupReduce, sizes.farGroupReduce, seen ? *seen : FirstObservation() };
 				// IBL's SH and Skylighting's probes are bound while their features are loaded: IBL from its EnableIBL, the probes
 				// always. Both publish their ids at setup, for the session. A scene that disables IBL turns it off in the constants,
 				// so the binding stays.
 				const auto& ibl = globals::features::ibl;
 				if (ibl.loaded && a_in.Get(ibl.settings.EnableIBL) != 0) {
-					shape.observed.inputs[kEnvIBL] = { nullptr, std::string(IBLPasses::kEnvId) };
-					shape.observed.inputs[kSkyIBL] = { nullptr, std::string(IBLPasses::kSkyId) };
+					key.observed.inputs[kEnvIBL] = Named(IBLPasses::kEnvId);
+					key.observed.inputs[kSkyIBL] = Named(IBLPasses::kSkyId);
 				}
 				if (globals::features::skylighting.loaded)
-					shape.observed.inputs[kProbes] = { nullptr, std::string(SkylightingPasses::kProbeArrayId) };
+					key.observed.inputs[kProbes] = Named(SkylightingPasses::kProbeArrayId);
 				// Physical Sky's transmittance LUT and Light Limit Fix's culling lists are published at setup, for the session
 				// (PhysicalSkyPasses::MakeTextures, LightCulling). Whether a feature is loaded is fixed for the session too.
 				if (globals::features::physicalSky.loaded)
-					shape.observed.inputs[kPhysSkyTransmittance] = { nullptr, std::string(PhysicalSkyPasses::kTransmittanceLutId) };
+					key.observed.inputs[kPhysSkyTransmittance] = Named(PhysicalSkyPasses::kTransmittanceLutId);
 				if (globals::features::lightLimitFix.loaded) {
-					shape.observed.inputs[kLights] = { nullptr, std::string(LightCulling::kLightsId) };
-					shape.observed.inputs[kLightList] = { nullptr, std::string(LightCulling::kLightIndexListId) };
-					shape.observed.inputs[kLightGrid] = { nullptr, std::string(LightCulling::kLightGridId) };
+					key.observed.inputs[kLights] = Named(LightCulling::kLightsId);
+					key.observed.inputs[kLightList] = Named(LightCulling::kLightIndexListId);
+					key.observed.inputs[kLightGrid] = Named(LightCulling::kLightGridId);
 				}
-				return shape;
+				return key;
 			},
 			[this](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) { return MakeClient(a_shape, a_client); });
 	}
 
-	void Commit(const FogState& a_state)
+	void Commit(const Shape& a_shape)
 	{
 		if (!pending)
 			return;
-		const auto& shape = *a_state.fixed;
-		// Prepass built the constants for the newest shape. This run executes a_state, which can be a build behind it.
+		// Prepass built the constants for the newest shape. This run executes a_shape, which can be a build behind it.
 		// Its push blocks hold handle 0 for an input it does not have, so its constants may only name inputs it binds.
 		// Otherwise a flag reads heap slot 0 as that input: IBL's SH from there goes unbounded into the scattering.
 		LatchData data = *pending;
-		const auto& inputs = a_state.shape.observed.inputs;
 		std::uint32_t bound = 0;
-		if (inputs[kDirectionalShadowMap])
-			bound |= ExponentialHeightFog::kFogDirectionalShadowMap;
-		if (inputs[kDepth])
-			bound |= ExponentialHeightFog::kFogConservativeDepth | ExponentialHeightFog::kFogPrevConservativeDepth;
-		if (inputs[kEnvIBL] && inputs[kSkyIBL])
-			bound |= ExponentialHeightFog::kFogIBL;
-		if (inputs[kProbes])
-			bound |= ExponentialHeightFog::kFogSkylighting;
-		if (inputs[kLights] && inputs[kLightList] && inputs[kLightGrid])
-			bound |= ExponentialHeightFog::kFogLocalLights;
-		if (inputs[kLocalShadows] && inputs[kLocalShadowMaps])
-			bound |= ExponentialHeightFog::kFogLocalShadowCache;
-		if (inputs[kEngineShadowMaps])
-			bound |= ExponentialHeightFog::kFogEngineLocalShadows;
-		if (inputs[kShadowHeights])
-			bound |= ExponentialHeightFog::kFogTerrainShadows;
-		if (inputs[kCloudShadows])
-			bound |= ExponentialHeightFog::kFogCloudShadows;
-		if (inputs[kPhysSkyTransmittance])
-			bound |= ExponentialHeightFog::kFogPhysSkyTransmittance;
-		if (inputs[kPhysSkyShadowVolume] && inputs[kPhysSkyShadowMean])
-			bound |= ExponentialHeightFog::kFogPhysSkyShadowVolume;
+		const auto bind = [&](std::uint32_t a_flags, auto... a_inputs) {
+			if ((static_cast<bool>(a_shape.observed.inputs[a_inputs]) && ...))
+				bound |= a_flags;
+		};
+		bind(ExponentialHeightFog::kFogDirectionalShadowMap, kDirectionalShadowMap);
+		bind(ExponentialHeightFog::kFogConservativeDepth | ExponentialHeightFog::kFogPrevConservativeDepth, kDepth);
+		bind(ExponentialHeightFog::kFogIBL, kEnvIBL, kSkyIBL);
+		bind(ExponentialHeightFog::kFogSkylighting, kProbes);
+		bind(ExponentialHeightFog::kFogLocalLights, kLights, kLightList, kLightGrid);
+		bind(ExponentialHeightFog::kFogLocalShadowCache, kLocalShadows, kLocalShadowMaps);
+		bind(ExponentialHeightFog::kFogEngineLocalShadows, kEngineShadowMaps);
+		bind(ExponentialHeightFog::kFogTerrainShadows, kShadowHeights);
+		bind(ExponentialHeightFog::kFogCloudShadows, kCloudShadows);
+		bind(ExponentialHeightFog::kFogPhysSkyTransmittance, kPhysSkyTransmittance);
+		bind(ExponentialHeightFog::kFogPhysSkyShadowVolume, kPhysSkyShadowVolume, kPhysSkyShadowMean);
 		const std::uint32_t unbound = (data.fog.gridSizeAndFlags.w | data.fog.farGridSizeAndFlags.w) & ~bound;
-		if (unbound && reportedUnbound != &a_state) {
-			reportedUnbound = &a_state;
+		if (unbound && reportedUnbound != &a_shape) {
+			reportedUnbound = &a_shape;
 			logger::info("[ORG] Exponential Height Fog: this run executes a build without inputs its constants name (flags {:#x}); they are off for it",
 				unbound);
 		}
 		data.fog.gridSizeAndFlags.w &= bound;
 		data.fog.farGridSizeAndFlags.w &= bound;
-		shape.latch->WriteValue(RenderGraph::RunGate::Current(), 0, data);
+		fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, data);
 		pending.reset();
-		const auto open = [&](const Volume& a_volume, bool a_far) {
-			for (std::uint32_t step = 0; step < static_cast<std::uint32_t>(Step::Count); ++step) {
-				const auto groups = a_volume.Groups(static_cast<Step>(step));
-				shape.gate->OpenDispatch(GateEntry(a_far, static_cast<Step>(step)), groups[0], groups[1], groups[2]);
-			}
-		};
-		open(a_state.nearVolume, false);
-		if (a_state.shape.observed.farEnabled)
-			open(a_state.farVolume, true);
-		// What this run writes, as the versions bound now. The history copies run after the scattering this commit opened.
-		const auto& adopted = RenderGraph::Frame::Revision::Adopted();
-		const auto writes = [&](const VolumeTextures& a_textures, bool a_history) {
-			FogWrites w{ .integrated = adopted.Version(a_textures.integrated) };
-			if (a_history) {
-				w.scatteringHistory = adopted.Version(a_textures.scatteringHistory);
-				w.depthHistory = adopted.Version(a_textures.conservativeDepthHistory);
-			}
-			return w;
-		};
-		const bool temporalRun = a_state.shape.observed.temporal;
-		committedWrites = std::array<FogWrites, 2>{ writes(a_state.textures->nearVolume, temporalRun),
-			writes(a_state.textures->farVolume, temporalRun && a_state.shape.observed.farEnabled) };
-		// The histories hold data only once a run with history passes copied into them. The state committed here is the one this
+		// The histories hold data only once a run with history passes copied into them. The shape committed here is the one this
 		// run executes, which lags a new registration by a build, so only here is it known what was copied.
-		const auto& observedShape = a_state.shape.observed;
-		const bool temporal = observedShape.temporal;
-		const bool temporalFar = temporal && observedShape.farEnabled;
-		const auto note = [](RenderGraph::Frame::TemporalHistory& a_history, bool a_copied) {
-			if (a_copied)
-				a_history.Written();
-			else
-				a_history.Clear();
-		};
-		note(nearHistory, temporal);
-		note(farHistory, temporalFar);
-		hasDepthHistory = temporal && static_cast<bool>(observedShape.inputs[kDepth]);
-		hasDepthHistoryFar = temporalFar && static_cast<bool>(observedShape.inputs[kDepth]);
+		const auto& adopted = RenderGraph::Frame::Revision::Adopted();
+		auto& writes = committedWrites.emplace();
+		for (const bool isFar : { false, true }) {
+			const auto& v = volumes[isFar];
+			const bool runs = !isFar || a_shape.observed.farEnabled;
+			if (runs) {
+				for (const Step step : { Step::Depth, Step::Material, Step::Scattering, Step::Integration }) {
+					const auto groups = Groups(v.Size(), step, isFar ? a_shape.farGroupReduce : a_shape.nearGroupReduce);
+					fixed->gate->OpenDispatch(GateEntry(isFar, step), groups[0], groups[1], groups[2]);
+				}
+			}
+			writes[isFar].integrated = adopted.Version(v.integrated);
+			if (runs && a_shape.observed.temporal) {
+				writes[isFar].scatteringHistory = adopted.Version(v.scatteringHistory);
+				writes[isFar].depthHistory = adopted.Version(v.conservativeDepthHistory);
+				histories[isFar].Written();
+			} else {
+				histories[isFar].Clear();
+			}
+		}
 	}
 
 	/** @brief The registration for a new key, at the start of the revision that adopts it. A new extent alone is a version, never this. */
 	bool MakeClient(const Shape& a_shape, FrameAnchors::ClientDesc& a_client)
 	{
-		auto built = std::make_shared<FogState>();
-		built->shape = a_shape;
-		built->fixed = fixed;
-		built->textures = textures;
-		MakeVolume(built->nearVolume, textures->nearVolume, a_shape.nearGroupReduce, false);
-		MakeVolume(built->farVolume, textures->farVolume, a_shape.farGroupReduce, true);
-
-		auto& client = a_client;
-		client.id = kClientId;
-		const std::shared_ptr<const FogState> shared = built;
-		RenderGraph::AnchorPasses::Builder passes(FrameAnchors::Anchor::Prepass, kClientId, kOrder);
-		const auto add = [&](std::string_view a_name, FrameAnchors::PassKind a_kind, std::function<std::shared_ptr<org::RenderPass>()> a_make) {
-			passes.Add(a_name, a_kind, std::move(a_make));
-		};
+		const auto registered = std::make_shared<const Shape>(a_shape);
+		const auto& seen = registered->observed;
+		using RenderGraph::AnchorPasses::Dispatch;
+		RenderGraph::AnchorPasses::Builder passes(FrameAnchors::Anchor::Prepass, kClientId, kOrder, fixed->latch, fixed->gate);
 		// The sun's shadow light data. On a run without the fog's frame it copies zeros nobody reads.
-		add("upload", FrameAnchors::PassKind::Copy, [shared] {
+		passes.Add("upload", FrameAnchors::PassKind::Copy, [this] {
 			return RenderGraph::AnchorPasses::MakeLatchCopy(
-				{ { shared->textures->directionalShadowLights->Graph(), offsetof(LatchData, directionalShadow), sizeof(Deferred::DirectionalShadowLightData) } }, shared->fixed->latch);
+				{ { directionalShadowLights->Graph(), offsetof(LatchData, directionalShadow), sizeof(Deferred::DirectionalShadowLightData) } }, fixed->latch);
 		});
-		const auto& observedShape = a_shape.observed;
-		const auto addVolume = [&](bool a_far) {
-			const std::string volume = a_far ? "far." : "near.";
-			constexpr std::array<std::pair<Step, const char*>, 4> steps{ { { Step::Depth, "depth" }, { Step::Material, "material" },
-				{ Step::Scattering, "scattering" }, { Step::Integration, "integration" } } };
-			for (const auto& entry : steps) {
-				const Step step = entry.first;
-				add(volume + entry.second, FrameAnchors::PassKind::Compute, [shared, a_far, step] { return std::make_shared<DispatchPass>(shared, a_far, step); });
+		for (const bool isFar : { false, true }) {
+			const auto& v = volumes[isFar];
+			if (isFar && !seen.farEnabled) {
+				// No fog.
+				passes.Add(RenderGraph::AnchorPasses::ClearOf("far.clear", *v.integrated, { 0.0f, 0.0f, 0.0f, 1.0f }));
+				break;
 			}
-			if (observedShape.temporal)
-				add(volume + "history", FrameAnchors::PassKind::Copy, [shared, a_far] { return std::make_shared<HistoryPass>(shared, a_far); });
+			const auto& programs = fixed->programs[isFar];
+			const std::string prefix = isFar ? "far." : "near.";
+			const auto fog = Bind::Latch(offsetof(LatchData, fog));
+			const auto input = [&](Input a_input) { return seen.inputs[a_input].Bound(); };
+			// The far volume's shader leaves out local lights.
+			const auto local = [&](Input a_input) { return isFar ? Bind::Unused() : input(a_input); };
+			// Each list is its shader's resource list.
+			passes.Add(Dispatch{
+				.name = prefix + "depth",
+				.program = ((isFar ? a_shape.farGroupReduce : a_shape.nearGroupReduce) ? programs.depthGroupReduce : programs.depth).Get(),
+				.bindings = { Bind::Shared(), fog, Bind::Uav(*v.conservativeDepth), input(kDepth) },
+				.gate = GateEntry(isFar, Step::Depth),
+			});
+			passes.Add(Dispatch{
+				.name = prefix + "material",
+				.program = programs.material.Get(),
+				.bindings = { Bind::Shared(), fog, Bind::Uav(*v.vBuffer), Bind::Unused() },
+				.gate = GateEntry(isFar, Step::Material),
+			});
+			passes.Add(Dispatch{
+				.name = prefix + "scattering",
+				.program = programs.scattering.Get(),
+				.bindings = {
+					Bind::Shared(),
+					fog,
+					Bind::Handle(fixed->linearSampler.Index()),
+					Bind::Handle(fixed->shadowSampler.Index()),
+					Bind::Srv(*v.vBuffer),
+					input(kDirectionalShadowMap),
+					Bind::Srv(*v.scatteringHistory),
+					Bind::Srv(*v.conservativeDepth),
+					Bind::Srv(*v.conservativeDepthHistory),
+					Bind::Uav(*v.scattering),
+					Bind::Srv(*directionalShadowLights),
+					Bind::Unused(),  // the scene depth
+					input(kEnvIBL),
+					input(kSkyIBL),
+					input(kProbes),
+					input(kShadowHeights),
+					input(kCloudShadows),
+					input(kPhysSkyTransmittance),
+					input(kPhysSkyShadowVolume),
+					input(kPhysSkyShadowMean),
+					local(kLights),
+					local(kLightList),
+					local(kLightGrid),
+					local(kLocalShadows),
+					local(kLocalShadowMaps),
+					local(kEngineShadowMaps),
+					Bind::Latch(offsetof(LatchData, engineShadows)),
+				},
+				.gate = GateEntry(isFar, Step::Scattering),
+			});
+			passes.Add(Dispatch{
+				.name = prefix + "integration",
+				.program = programs.integration.Get(),
+				.bindings = { Bind::Shared(), fog, Bind::Srv(*v.scattering), Bind::Uav(*v.integrated), Bind::Unused() },
+				.gate = GateEntry(isFar, Step::Integration),
+			});
+			if (seen.temporal)
+				passes.Add(prefix + "history", FrameAnchors::PassKind::Copy, [registered, &v] { return std::make_shared<HistoryPass>(registered, v); });
+		}
+		a_client.id = kClientId;
+		a_client.passes = passes.TakeOrFatal("Exponential Height Fog");
+		a_client.registerResources = [this](org::RenderGraph& a_graph) {
+			for (const auto& volume : volumes)
+				volume.Register(a_graph);
+			directionalShadowLights->Register(a_graph);
 		};
-		addVolume(false);
-		if (observedShape.farEnabled)
-			addVolume(true);
-		else
-			add("far.clear", FrameAnchors::PassKind::Compute, [shared] { return std::make_shared<ClearPass>(shared); });
-		client.passes = passes.TakeOrFatal("Exponential Height Fog");
-		client.registerResources = [shared](org::RenderGraph& a_graph) {
-			shared->textures->nearVolume.Register(a_graph);
-			shared->textures->farVolume.Register(a_graph);
-			shared->textures->directionalShadowLights->Register(a_graph);
-		};
-		client.commit = [this, shared](const FrameAnchors::Point&) { Commit(*shared); };
+		a_client.commit = [this, registered](const FrameAnchors::Point&) { Commit(*registered); };
 		// Only a submission confirms the volumes were written. It comes only for runs whose graph holds this registration.
-		client.executed = [this](const FrameAnchors::Point&) { Executed(); };
+		a_client.executed = [this](const FrameAnchors::Point&) { Executed(); };
 		// The fog has work only when Prepass gave the graph this frame.
-		client.active = [this] { return pending.has_value(); };
-		client.sharedConstants = true;
-		client.gates = { fixed->gate };
-		this->state = std::move(built);
-		const auto nearSize = textures->nearVolume.Size();
-		const auto farSize = textures->farVolume.Size();
+		a_client.active = [this] { return pending.has_value(); };
+		a_client.sharedConstants = true;
+		a_client.gates = { fixed->gate };
+		shape = registered;
+		const auto nearSize = volumes[0].Size();
+		const auto farSize = volumes[1].Size();
 		logger::info("[ORG] Exponential Height Fog: a client for the next revision (near volume now {}x{}x{}, far {}x{}x{}{}, {})", nearSize.x, nearSize.y, nearSize.z,
-			farSize.x, farSize.y, farSize.z, observedShape.farEnabled ? "" : " off", observedShape.temporal ? "temporal" : "no history");
+			farSize.x, farSize.y, farSize.z, seen.farEnabled ? "" : " off", seen.temporal ? "temporal" : "no history");
 		return true;
 	}
 };
@@ -960,15 +687,13 @@ void ExponentialHeightFogPasses::Setup()
 	if (!BeginSetup())
 		return;
 	auto fixed = std::make_shared<Fixed>();
-	QueuePrograms(fixed->nearPrograms, false);
-	QueuePrograms(fixed->farPrograms, true);
+	QueuePrograms(fixed->programs[0], false);
+	QueuePrograms(fixed->programs[1], true);
 	// Linear clamp, and the comparison sampler for the directional shadow map.
 	fixed->linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 	fixed->shadowSampler = ShaderBindings::CreateSamplerFromD3D11(ExponentialHeightFog::ShadowSamplerDesc());
 	fixed->latch = RenderGraph::MakeLatch("cs.exp-height-fog.latch", static_cast<std::uint32_t>(sizeof(LatchData)));
 	fixed->gate = RenderGraph::RunGate::Create("cs.exp-height-fog.gate", 2 * static_cast<std::uint32_t>(Step::Count));
-	if (!fixed->linearSampler || !fixed->shadowSampler)
-		Fatal("a sampler could not be made");
 	auto made = std::make_unique<Impl>();
 	made->fixed = std::move(fixed);
 	// The volumes exist from here on, for the session. The client follows the settings from the first revision.
@@ -980,12 +705,8 @@ void ExponentialHeightFogPasses::Setup()
 
 bool ExponentialHeightFogPasses::VolumesOn() const
 {
-	const auto& adopted = RenderGraph::Frame::Revision::Adopted();
-	const auto& f = globals::features::exponentialHeightFog.settings;
 	// The shared volume's revision has no fog client (DeclareClient).
-	return ExponentialHeightFog::VolumesOn(adopted.Get(f.enabled), adopted.Get(f.volumetricFogEnabled), adopted.Get(f.volumetricFogExtinctionScale),
-			   adopted.Get(f.fogDensity), adopted.Get(f.fogDensity2)) &&
-	       !ViewAtmospherePasses::Get().SharedVolumeActive();
+	return Impl::FogWanted(RenderGraph::Frame::Revision::Adopted()) && !ViewAtmospherePasses::Get().SharedVolumeActive();
 }
 
 bool ExponentialHeightFogPasses::Prepass()
@@ -1007,13 +728,12 @@ bool ExponentialHeightFogPasses::Prepass()
 	seen.temporal = Util::GetTemporal();
 
 	ExponentialHeightFog::ConstantInputs inputs;
-	inputs.sizes.nearSize = impl->textures->nearVolume.Size();
-	inputs.sizes.farSize = impl->textures->farVolume.Size();
+	inputs.sizes.nearSize = impl->volumes[0].Size();
+	inputs.sizes.farSize = impl->volumes[1].Size();
 
 	seen.inputs[kDepth] = SceneDepth(Util::GetCurrentSceneDepthSRV(true));
 	if (!seen.inputs[kDepth])
 		Fatal("the scene depth is missing or is not the graph's");
-	inputs.depth = true;
 
 	LatchData data{};
 	// The map is null unless this frame drew the shadow mask.
@@ -1034,14 +754,14 @@ bool ExponentialHeightFogPasses::Prepass()
 	auto& terrainShadows = globals::features::terrainShadows;
 	// None until the first heightmap. Then the scattering skips them (flag 256).
 	if (terrainShadows.loaded && !skyless && TerrainShadowsPasses::Get().HasHeightmap()) {
-		seen.inputs[kShadowHeights] = { nullptr, std::string(TerrainShadowsPasses::kShadowHeightId) };
+		seen.inputs[kShadowHeights] = Named(TerrainShadowsPasses::kShadowHeightId);
 		inputs.terrainShadows = true;
 	}
 
 	auto& cloudShadows = globals::features::cloudShadows;
 	if (cloudShadows.loaded && !skyless) {
 		// Cloud Shadows publishes its occlusion cubemap at setup, for the session (CloudShadowsPasses).
-		seen.inputs[kCloudShadows] = { nullptr, std::string(CloudShadowsPasses::kOcclusionId) };
+		seen.inputs[kCloudShadows] = Named(CloudShadowsPasses::kOcclusionId);
 		// The binding stays while the occlusion holds another sky's clouds. Only the flag goes, so the client doesn't change.
 		inputs.cloudShadows = cloudShadows.OcclusionCurrent();
 	}
@@ -1054,8 +774,8 @@ bool ExponentialHeightFogPasses::Prepass()
 		// The shader reads them only with the clouds on (the adopted enableVolumetricClouds). Until a cloud run wrote them they are
 		// left out, and the scattering skips them (flag 2048).
 		if (physicalSky.VolumetricCloudsEnabled() && VolumetricCloudsPasses::OutputsWritten()) {
-			seen.inputs[kPhysSkyShadowVolume] = { nullptr, std::string(VolumetricCloudsPasses::kShadowVolumeId) };
-			seen.inputs[kPhysSkyShadowMean] = { nullptr, std::string(VolumetricCloudsPasses::kCloudShadowMeanId) };
+			seen.inputs[kPhysSkyShadowVolume] = Named(VolumetricCloudsPasses::kShadowVolumeId);
+			seen.inputs[kPhysSkyShadowMean] = Named(VolumetricCloudsPasses::kCloudShadowMeanId);
 			inputs.physSkyShadowVolume = true;
 		}
 	}
@@ -1065,8 +785,8 @@ bool ExponentialHeightFogPasses::Prepass()
 	if (lightLimitFix.loaded) {
 		inputs.localLights = true;
 		if (lightLimitFix.IsLocalShadowCacheActive() && lightLimitFix.LocalShadowsOnGraph()) {
-			seen.inputs[kLocalShadows] = { nullptr, std::string(LocalShadowsPasses::kDataId) };
-			seen.inputs[kLocalShadowMaps] = { nullptr, std::string(LocalShadowsPasses::kCacheId), true };
+			seen.inputs[kLocalShadows] = Named(LocalShadowsPasses::kDataId);
+			seen.inputs[kLocalShadowMaps] = Named(LocalShadowsPasses::kCacheId, true);
 			inputs.localShadows = true;
 		}
 		if (auto* view = ExponentialHeightFog::EngineLocalShadowMaps()) {
@@ -1086,20 +806,17 @@ bool ExponentialHeightFogPasses::Prepass()
 	// New inputs make a new client, registered when the next revision starts. This frame runs the client it has.
 	impl->observed.Observe(seen);
 	// The key is never empty while the volumes are on (FirstObservation), and declarations adopt at setup's build point.
-	if (!impl->state)
+	if (!impl->shape)
 		Fatal("a world frame has the volumes on but no client");
 	// The client's IBL and probe bindings, as its key found them. The scene's IBL switch is a constant.
-	const auto& bound = impl->state->shape.observed.inputs;
+	const auto& bound = impl->shape->observed.inputs;
 	inputs.ibl = bound[kEnvIBL] && bound[kSkyIBL] && !globals::features::ibl.IsDisabledForCurrentScene();
 	inputs.skylighting = static_cast<bool>(bound[kProbes]);
 
 	// A version no run wrote yet holds no history.
-	const bool temporal = impl->state->shape.observed.temporal;
-	inputs.temporal = temporal;
-	inputs.historyValid = temporal && impl->nearHistory.Valid() && impl->textures->nearVolume.HistoryWritten();
-	inputs.historyValidFar = temporal && impl->farHistory.Valid() && impl->textures->farVolume.HistoryWritten();
-	inputs.depthHistory = impl->hasDepthHistory && impl->textures->nearVolume.HistoryWritten();
-	inputs.depthHistoryFar = impl->hasDepthHistoryFar && impl->textures->farVolume.HistoryWritten();
+	inputs.temporal = impl->shape->observed.temporal;
+	inputs.historyValid = inputs.temporal && impl->histories[0].Valid() && impl->volumes[0].HistoryWritten();
+	inputs.historyValidFar = inputs.temporal && impl->histories[1].Valid() && impl->volumes[1].HistoryWritten();
 	data.fog = fog.BuildConstants(inputs, farEnabled);
 	impl->pending = data;
 
@@ -1111,12 +828,12 @@ bool ExponentialHeightFogPasses::Prepass()
 bool ExponentialHeightFogPasses::Readable() const
 {
 	// VolumesOn as well: the adopted revision can turn them off before the next Prepass clears ranLastFrame.
-	return IsActive() && impl->state && impl->ranLastFrame && VolumesOn() && impl->IntegratedWritten();
+	return IsActive() && impl->shape && impl->ranLastFrame && VolumesOn() && impl->IntegratedWritten();
 }
 
 std::optional<std::pair<std::uint32_t, std::uint32_t>> ExponentialHeightFogPasses::Slices() const
 {
 	if (!Readable())
 		return std::nullopt;
-	return std::pair{ impl->textures->nearVolume.Size().z, impl->textures->farVolume.Size().z };
+	return std::pair{ impl->volumes[0].Size().z, impl->volumes[1].Size().z };
 }
