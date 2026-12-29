@@ -201,18 +201,9 @@ namespace Diagnostics::Sections::Recovery
 
 		const char* NameOf(End a_end)
 		{
-			switch (a_end) {
-			case End::DeviceLost:
-				return "device-lost";
-			case End::Hang:
-				return "hang";
-			case End::Crash:
-				return "crash";
-			case End::CutOff:
-				return "capture-cut-off";
-			default:
-				return "unknown";
-			}
+			constexpr std::array kNames{ "device-lost", "hang", "crash", "capture-cut-off", "unknown" };
+			static_assert(kNames.size() == static_cast<std::size_t>(End::Unknown) + 1);
+			return kNames[static_cast<std::size_t>(a_end)];
 		}
 
 		std::string TimeText(std::uint64_t a_time)

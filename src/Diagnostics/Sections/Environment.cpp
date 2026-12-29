@@ -7,6 +7,8 @@
 #include "State.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
+#include "Utils/Modules.h"
+#include "Utils/WinApi.h"
 
 #include <Psapi.h>
 
@@ -69,20 +71,6 @@ namespace Diagnostics::Sections
 			return Capture::JsonText(settings);
 		}
 
-		std::string FileVersion(const std::wstring& a_path)
-		{
-			DWORD handle = 0;
-			const auto size = GetFileVersionInfoSizeW(a_path.c_str(), &handle);
-			if (!size)
-				return {};
-			std::vector<std::byte> data(size);
-			VS_FIXEDFILEINFO* info = nullptr;
-			UINT length = 0;
-			if (!GetFileVersionInfoW(a_path.c_str(), 0, size, data.data()) || !VerQueryValueW(data.data(), L"\\", reinterpret_cast<void**>(&info), &length) || !info)
-				return {};
-			return fmt::format("{}.{}.{}.{}", HIWORD(info->dwFileVersionMS), LOWORD(info->dwFileVersionMS), HIWORD(info->dwFileVersionLS), LOWORD(info->dwFileVersionLS));
-		}
-
 		/** @brief The game folder's DLLs are shown relative to it. */
 		std::string Modules()
 		{
@@ -92,18 +80,17 @@ namespace Diagnostics::Sections
 			if (!EnumProcessModules(process, modules.data(), static_cast<DWORD>(modules.size() * sizeof(HMODULE)), &needed))
 				return "EnumProcessModules failed\n";
 			modules.resize(std::min<std::size_t>(modules.size(), needed / sizeof(HMODULE)));
-			wchar_t exe[MAX_PATH]{};
-			GetModuleFileNameW(nullptr, exe, MAX_PATH);
-			const auto gameDir = Util::ToLower(Util::PathHelpers::ToUtf8(std::filesystem::path(exe).parent_path())) + "\\";
+			const auto gameDir = Util::ToLower(Util::PathHelpers::ToUtf8(std::filesystem::path(Util::ModulePath(GetModuleHandleW(nullptr))).parent_path())) + "\\";
 			std::vector<std::string> lines;
 			for (auto module : modules) {
-				wchar_t path[MAX_PATH]{};
-				if (!GetModuleFileNameW(module, path, MAX_PATH))
+				const auto path = Util::ModulePath(module);
+				if (path.empty())
 					continue;
 				auto text = Util::PathHelpers::ToUtf8(path);
 				if (Util::ToLower(text).starts_with(gameDir))
 					text = text.substr(gameDir.size());
-				lines.push_back(fmt::format("{}  {}", text, FileVersion(path)));
+				const auto version = Util::GetDllVersion(path);
+				lines.push_back(fmt::format("{}  {}", text, version ? version->string(".") : std::string{}));
 			}
 			std::ranges::sort(lines);
 			std::string out;

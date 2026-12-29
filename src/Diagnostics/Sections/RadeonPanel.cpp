@@ -99,18 +99,9 @@ namespace Diagnostics::Sections::Radeon
 
 		const char* Key(Mode a_mode)
 		{
-			switch (a_mode) {
-			case Mode::Profile:
-				return "profile";
-			case Mode::Memory:
-				return "memory";
-			case Mode::Crash:
-				return "crash";
-			case Mode::ProfileTraced:
-				return "profile-traced";
-			default:
-				return "off";
-			}
+			constexpr std::array kKeys{ "off", "profile", "memory", "crash", "profile-traced" };
+			static_assert(kKeys.size() == static_cast<std::size_t>(Mode::Count));
+			return kKeys[static_cast<std::size_t>(a_mode)];
 		}
 
 		/** @brief Ignores case and surrounding whitespace. */
@@ -263,8 +254,6 @@ namespace Diagnostics::Sections::Radeon
 			return folders.empty() ? std::filesystem::path{} : folders.back();
 		}
 
-		bool Contains(std::string_view a_text, std::string_view a_part) { return a_text.find(a_part) != std::string_view::npos; }
-
 		/** @brief The text after a_key in a_line, trimmed. */
 		std::optional<std::string> After(std::string_view a_line, std::string_view a_key)
 		{
@@ -283,8 +272,8 @@ namespace Diagnostics::Sections::Radeon
 		void OnLine(Tool& a_tool, std::string_view a_line)
 		{
 			// The tool buffers its later lines until a process connects. The first of these that it flushes means it listens.
-			if (Contains(a_line, "Capture API initialized successfully") || Contains(a_line, "Waiting for GPU application to connect") ||
-				Contains(a_line, "Monitoring for GPU crashes")) {
+			if (a_line.contains("Capture API initialized successfully") || a_line.contains("Waiting for GPU application to connect") ||
+				a_line.contains("Monitoring for GPU crashes")) {
 				if (a_tool.state == State::Starting)
 					a_tool.state = State::Listening;
 			} else if (const auto name = After(a_line, "Connecting to process: ")) {
@@ -304,15 +293,15 @@ namespace Diagnostics::Sections::Radeon
 				std::error_code error;
 				std::filesystem::rename(path, numbered, error);
 				a_tool.results.push_back({ error ? path : numbered, std::string(a_line) });
-			} else if (Contains(a_line, "Memory trace is not actively tracing")) {
+			} else if (a_line.contains("Memory trace is not actively tracing")) {
 				a_tool.results.push_back({ {}, "the memory trace was already written this launch (one per launch): " + std::string(a_line) });
-			} else if (Contains(a_line, "Failed to initialize capture API") || Contains(a_line, "Failed to get capture API function table") ||
-					   Contains(a_line, "Failed to initialize capture context")) {
+			} else if (a_line.contains("Failed to initialize capture API") || a_line.contains("Failed to get capture API function table") ||
+					   a_line.contains("Failed to initialize capture context")) {
 				a_tool.state = State::StartFailed;
 				a_tool.detail = std::string(a_line);
-			} else if (Contains(a_line, "Failed to trigger capture") || Contains(a_line, "Failed to write trace file") || Contains(a_line, "Capture failed") ||
-					   Contains(a_line, "trace failed with result") || Contains(a_line, "Feature is not ready for capture") ||
-					   Contains(a_line, "A capture is already in progress")) {
+			} else if (a_line.contains("Failed to trigger capture") || a_line.contains("Failed to write trace file") || a_line.contains("Capture failed") ||
+					   a_line.contains("trace failed with result") || a_line.contains("Feature is not ready for capture") ||
+					   a_line.contains("A capture is already in progress")) {
 				a_tool.results.push_back({ {}, std::string(a_line) });
 			}
 		}
@@ -339,7 +328,7 @@ namespace Diagnostics::Sections::Radeon
 					pending.erase(0, end + 1);
 				}
 				// A prompt waits for input without a line end.
-				if (Contains(pending, "Waiting for GPU application to connect"))
+				if (pending.contains("Waiting for GPU application to connect"))
 					OnLine(tool, pending);
 				tool.changed.notify_all();
 			}

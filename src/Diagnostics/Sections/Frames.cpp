@@ -15,6 +15,8 @@
 #include <array>
 #include <iterator>
 #include <map>
+#include <numeric>
+#include <ranges>
 #include <unordered_map>
 
 namespace Diagnostics::Sections
@@ -247,16 +249,9 @@ namespace Diagnostics::Sections
 
 		const char* KindName(PassKind a_kind)
 		{
-			switch (a_kind) {
-			case PassKind::Pass:
-				return "pass";
-			case PassKind::Sub:
-				return "sub";
-			case PassKind::Barrier:
-				return "barrier";
-			default:
-				return "other-queue";
-			}
+			constexpr std::array kNames{ "pass", "sub", "barrier", "other-queue" };
+			static_assert(kNames.size() == static_cast<std::size_t>(PassKind::OtherQueue) + 1);
+			return kNames[static_cast<std::size_t>(a_kind)];
 		}
 
 		std::string ColumnName(std::string_view a_name)
@@ -404,10 +399,8 @@ namespace Diagnostics::Sections
 				return values;
 			};
 			const auto sum = [&](std::string_view a_name) {
-				double total = 0.0;
-				for (const double value : column(a_name))
-					total += value;
-				return total;
+				const auto values = column(a_name);
+				return std::accumulate(values.begin(), values.end(), 0.0);
 			};
 			auto presents = column("present_ms");
 			const double present = sum("present_ms"), n = double(rows);
@@ -469,14 +462,10 @@ namespace Diagnostics::Sections
 			std::ranges::sort(order, [](const auto& a, const auto& b) { return a.second->span > b.second->span; });
 			const double perFrame = 1.0 / double(frames);
 			for (const auto& [segment, total] : order) {
-				std::vector<double> spans;
-				spans.reserve(total->frameSpans.size());
-				for (const auto& [frame, span] : total->frameSpans)
-					spans.push_back(span);
-				const double longest = spans.empty() ? 0.0 : *std::ranges::max_element(spans);
+				auto spans = total->frameSpans | std::views::values | std::ranges::to<std::vector>();
 				out += fmt::format("\n{}: {:.3f} ms span per frame, {:.2f} epochs per frame; in the {} frames it ran: p50 {:.3f}, p95 {:.3f}, max {:.3f} ms\n",
 					RenderGraphRuntime::SegmentName(segment), total->span * perFrame, double(total->epochs) * perFrame, spans.size(), Percentile(spans, 50),
-					Percentile(spans, 95), longest);
+					Percentile(spans, 95), Percentile(spans, 100));
 				std::vector<std::pair<std::pair<PassKind, std::string>, PassTotal>> passes(total->passes.begin(), total->passes.end());
 				std::ranges::sort(passes, [](const auto& a, const auto& b) { return a.second.exclusive > b.second.exclusive; });
 				double busy = 0.0;

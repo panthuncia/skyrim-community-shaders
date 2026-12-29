@@ -138,21 +138,10 @@ namespace Diagnostics::Sections
 			"render thread park wait", "rate cap", "capture", "game frame", "game half", "engine frame", "tick callback" };
 		static_assert(kPartNames.size() == static_cast<std::size_t>(Part::kCount));
 
-		const char* RoleName(Role a_role)
-		{
-			switch (a_role) {
-			case Role::Main:
-				return "main";
-			case Role::Render:
-				return "render";
-			case Role::Submit:
-				return "submit";
-			case Role::Job:
-				return "job";
-			default:
-				return "?";
-			}
-		}
+		constexpr std::array kRoleNames{ "?", "main", "render", "submit", "job" };
+		static_assert(kRoleNames.size() == static_cast<std::size_t>(Role::Job) + 1);
+
+		const char* RoleName(Role a_role) { return kRoleNames[static_cast<std::size_t>(a_role)]; }
 
 		// An update's time by what it went to. The columns add up to its interval.
 		constexpr std::size_t kReasons = EngineTrace::kJoinReasons.size();
@@ -185,43 +174,15 @@ namespace Diagnostics::Sections
 			"rate_cap", "capture", "game_frame", "game_half", "engine_frame", "tick", "unaccounted_after_tick", "unaccounted_between_updates", "unaccounted_before_pass",
 			"unaccounted_in_pass" };
 
+		// By Part. Main::Update has no column of its own: its time is the unaccounted one.
+		constexpr std::array kPartColumns{ kInPass, kEngineCalls, kPlayer, kJoinWait, kJoinWork, kReadWindowWait, kHavokWait, kFrameJobWait, kUiJobWait, kParkWait, kRateCap,
+			kCapture, kGameFrame, kGameHalf, kEngineFrame, kTick };
+		static_assert(kPartColumns.size() == static_cast<std::size_t>(Part::kCount));
+
 		std::size_t ColumnOf(Part a_part, std::uint8_t a_argument)
 		{
-			const auto reason = std::min<std::size_t>(a_argument, kReasons - 1);
-			switch (a_part) {
-			case Part::Player:
-				return kPlayer;
-			case Part::EngineCall:
-				return kEngineCalls;
-			case Part::JoinWait:
-				return kJoinWait + reason;
-			case Part::JoinWork:
-				return kJoinWork + reason;
-			case Part::ReadWindowWait:
-				return kReadWindowWait;
-			case Part::HavokWait:
-				return kHavokWait;
-			case Part::FrameJobWait:
-				return kFrameJobWait;
-			case Part::UiJobWait:
-				return kUiJobWait;
-			case Part::ParkWait:
-				return kParkWait;
-			case Part::RateCap:
-				return kRateCap;
-			case Part::Capture:
-				return kCapture;
-			case Part::GameFrame:
-				return kGameFrame;
-			case Part::GameHalf:
-				return kGameHalf;
-			case Part::EngineFrame:
-				return kEngineFrame;
-			case Part::Tick:
-				return kTick;
-			default:
-				return kInPass;
-			}
+			const std::size_t column = kPartColumns[static_cast<std::size_t>(a_part)];
+			return a_part == Part::JoinWait || a_part == Part::JoinWork ? column + std::min<std::size_t>(a_argument, kReasons - 1) : column;
 		}
 
 		struct Update

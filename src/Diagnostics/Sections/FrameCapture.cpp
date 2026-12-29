@@ -41,9 +41,7 @@ namespace Diagnostics::Sections
 		public:
 			std::string Unavailable() const override
 			{
-				if (!RenderGraphRuntime::Get().Host())
-					return "the render graph is not running";
-				return {};
+				return RenderGraphRuntime::Get().Host() ? std::string{} : "the render graph is not running";
 			}
 
 			void Begin(Capture::Context& a_context) override

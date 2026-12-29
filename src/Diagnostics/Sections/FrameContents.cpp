@@ -15,6 +15,7 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Snapshot/FrameCamera.h"
 #include "State.h"
+#include "Utils/Clocks.h"
 #include "Utils/Switches.h"
 
 #include <Render/RenderGraph/ScheduleTrace.h>
@@ -269,7 +270,7 @@ namespace Diagnostics::Sections
 				return out;
 			};
 			return { .frame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0,
-				.ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count()),
+				.ns = static_cast<std::uint64_t>(Util::ClockNs()),
 				.eye = { eye.x, eye.y, eye.z },
 				.view = rows(camera.GetCameraView()),
 				.viewProjection = rows(camera.GetCameraViewProj()) };
@@ -280,9 +281,7 @@ namespace Diagnostics::Sections
 		public:
 			std::string Unavailable() const override
 			{
-				if (!RenderGraphRuntime::Get().Host())
-					return "the render graph is not running";
-				return {};
+				return RenderGraphRuntime::Get().Host() ? std::string{} : "the render graph is not running";
 			}
 
 			void Begin(Capture::Context& a_context) override

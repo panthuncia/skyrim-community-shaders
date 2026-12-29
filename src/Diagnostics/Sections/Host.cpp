@@ -13,6 +13,7 @@
 #include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/Clipboard.h"
+#include "Utils/Clocks.h"
 #include "Utils/LogTee.h"
 #include "Utils/Notifications.h"
 #include "Utils/UI.h"
@@ -31,13 +32,11 @@ namespace Diagnostics::Sections
 
 		Capture::Keys ReadKeys()
 		{
-			LARGE_INTEGER now{};
-			QueryPerformanceCounter(&now);
 			const auto step = scene.step ? scene.step() : std::nullopt;
 			return { .frame = step.value_or(presents),
 				.renderFrame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0,
 				.snapshot = Snapshot::CurrentId(),
-				.qpc = now.QuadPart };
+				.qpc = Util::ClockTicks() };
 		}
 
 		/** @brief spdlog's own file sink takes a path in the system's code page, which lacks some folder names' letters. */
