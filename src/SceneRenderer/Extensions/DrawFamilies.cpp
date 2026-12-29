@@ -1,4 +1,3 @@
-// The draw families' entries and their frame calls.
 
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
@@ -8,7 +7,7 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Written only during InstallFeatures, before DCLF's threads exist. Read-only after.
+		// Written only during InstallFeatures.
 		DrawFamilySet& Entries()
 		{
 			static DrawFamilySet entries;
@@ -32,7 +31,7 @@ namespace SceneRenderer::Extensions
 			return bytes;
 		}
 
-		/** @brief Moves the strings into the entry and points the contribution's views at them. */
+		// Moves the strings into the entry and points the contribution's views at them.
 		void OwnStrings(DrawFamilyEntry& a_entry)
 		{
 			auto& program = a_entry.contribution.program;

@@ -1,4 +1,3 @@
-// The sun volume's entry and sinks.
 
 #include "SceneRenderer/Extensions/SunVolume.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -32,7 +31,7 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Written only during InstallFeatures, before DCLF's threads exist. Read-only after.
+		// Written only during InstallFeatures.
 		SunVolumeEntry resolved;
 	}
 

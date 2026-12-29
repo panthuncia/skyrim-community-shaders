@@ -1,4 +1,3 @@
-// The deferred ranges' table.
 
 #include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "RenderGraph/Fatal.h"
@@ -8,7 +7,7 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Written only during InstallFeatures, before DCLF's threads exist. Read-only after.
+		// Written only during InstallFeatures.
 		DeferredRangeSet rangeTable{};
 	}
 

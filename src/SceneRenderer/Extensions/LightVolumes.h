@@ -1,6 +1,5 @@
 #pragma once
 
-// Core's side of Api/LightVolumes.h: the contribution's entry and the sink its sample fills.
 // Without a contribution there are no volumes, no landscape rule and no point light table.
 
 #include "SceneRenderer/Api/LightVolumes.h"
@@ -16,10 +15,7 @@ namespace SceneRenderer::Draws
 
 namespace SceneRenderer::Api
 {
-	/**
-	 * @brief Where a sample puts its volumes: the colour commit's list, one GpuShadowVolume per put, in order.
-	 * Core reuses the storage, so nothing allocates per commit once grown.
-	 */
+	// One GpuShadowVolume per put, in order.
 	class LightVolumeSink
 	{
 	public:
@@ -35,7 +31,6 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	/** @brief The contribution's entry. Every field keeps its default when none is registered. */
 	struct LightVolumesEntry
 	{
 		bool registered = false;
@@ -46,14 +41,12 @@ namespace SceneRenderer::Extensions
 		decltype(Api::LightVolumesContribution::pointLights) pointLights = nullptr;
 	};
 
-	/** @brief Main thread, once, at the end of InstallFeatures. */
 	void ResolveLightVolumes(const Api::LightVolumesContribution& a_registered);
-	/** @brief Any thread, after InstallFeatures. */
 	const LightVolumesEntry& LightVolumes();
-	/** @brief Render thread, once per colour commit. The frame's volumes, or nothing without a contribution. */
+	// Render thread, once per colour commit.
 	void SampleLightVolumes(Api::LightVolumeSink& a_sink);
-	/** @brief Any thread, after InstallFeatures. Whether Lighting draws read the point light table. */
+	// Whether Lighting draws read the point light table.
 	bool PointLightsActive();
-	/** @brief Render thread, per commit while PointLightsActive. Writes at most a_capacity point lights and returns how many. */
+	// Render thread, per commit while PointLightsActive. Returns how many it wrote.
 	std::uint32_t SamplePointLights(Api::PointLight* a_out, std::uint32_t a_capacity);
 }

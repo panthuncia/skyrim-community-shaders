@@ -1,4 +1,3 @@
-// The views' entries: the features' contributions and work, and what the per-object paths read of them.
 
 #include "SceneRenderer/Extensions/Views.h"
 #include "RenderGraph/Fatal.h"
@@ -22,7 +21,7 @@ namespace SceneRenderer::Extensions
 		ViewEntry& EntryOf(ViewSet& a_set, Api::ViewSetId a_view) { return a_set.views[a_view.index]; }
 		auto& WorkAt(ViewEntry& a_entry, Api::ViewPoint a_point) { return a_entry.work[static_cast<std::size_t>(a_point)]; }
 
-		/** @brief Copies a shape into an entry with its strings. PointShape points the views at them once the entry is in place. */
+		// Copies the shape and its strings. PointShape points the views at them once the entry is in place.
 		void SetShape(ViewEntry& a_entry, const Api::ViewShape& a_shape)
 		{
 			a_entry.shape = a_shape;
@@ -45,13 +44,12 @@ namespace SceneRenderer::Extensions
 			shape.labels = { a_entry.labels[0], a_entry.labels[1], a_entry.labels[2], a_entry.labels[3], a_entry.labels[4] };
 		}
 
-		/** @brief Copies a feature's contribution into its view's entry. */
 		void FillRegistered(ViewEntry& a_entry, const Api::ViewContribution& a_view)
 		{
 			a_entry.registered = true;
 			a_entry.forwardDecals = a_view.forwardDecals;
 			a_entry.phase = a_view.phase;
-			// A set without a phase owns no bit: its view bits are a query of other owners' bits.
+			// Without a phase the set owns no bit: its view bits only query other owners' bits.
 			a_entry.viewBit = a_view.phase ? a_view.shape.viewBits : 0u;
 			a_entry.membership = a_view.membership;
 			a_entry.keys = a_view.keys;
@@ -67,7 +65,6 @@ namespace SceneRenderer::Extensions
 			a_entry.pipelines = a_view.pipelines;
 		}
 
-		/** @brief The set's phases and view bits from its entries. */
 		void DeriveViewPhases(ViewSet& a_set)
 		{
 			for (const auto& entry : a_set.views) {
@@ -78,7 +75,7 @@ namespace SceneRenderer::Extensions
 			}
 		}
 
-		/** @brief The root views, and the decision order with CategoryRoot views first, in slot order. */
+		// CategoryRoot views are decided first.
 		void DeriveOrders(ViewSet& a_set)
 		{
 			for (std::size_t v = 0; v < a_set.views.size(); ++v) {
@@ -96,7 +93,7 @@ namespace SceneRenderer::Extensions
 					a_set.decideOrder[a_set.decideCount++] = Api::ViewSetAt(v);
 		}
 
-		/** @brief The view for forward keys without view bits. Fails the install for bits that clash, or a second view with none. */
+		// Finds the view whose forward keys carry no view bits.
 		void DeriveForwardKeyViews(ViewSet& a_set)
 		{
 			constexpr std::uint32_t coreBits = ForwardPipelineKey::kForwardTwoSided | ForwardPipelineKey::kForwardTreeLod | ForwardPipelineKey::kForwardLines;
@@ -128,7 +125,7 @@ namespace SceneRenderer::Extensions
 		for (std::uint32_t v = 0; v < set.count; ++v)
 			FillRegistered(set.views[v], a_views[v]);
 		// The CPU pipeline draws a set with a depth pass at the first-person site, which has room for one. A set drawn face by face
-		// needs a target the depth site can import: an owned one is made by the graph, which CPU frames do not record.
+		// needs an imported target: an owned one is made by the graph, which CPU frames do not record.
 		std::uint32_t cpuDepthPasses = 0;
 		for (std::uint32_t v = 0; v < set.count; ++v) {
 			const auto& entry = set.views[v];
@@ -154,7 +151,6 @@ namespace SceneRenderer::Extensions
 			set.rootOwned[r] = a_roots[r].root < Api::ViewRoot::Count ? a_roots[r].owned : nullptr;
 		set.cullHiddenSources.assign(a_cullHidden.begin(), a_cullHidden.end());
 		Detail::resolvedViews = std::move(set);
-		// Point the shapes' views at the strings where they now live.
 		for (auto& entry : Detail::resolvedViews.views)
 			PointShape(entry);
 	}

@@ -1,4 +1,3 @@
-// The classify inputs' samples and the scene passes' snapshots.
 
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 
@@ -6,7 +5,7 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// The inputs a scene pass took at its start, installed on each thread it evaluates on. Null means live.
+		// The inputs a scene pass took at its start, set on each thread it evaluates on. Null means live.
 		thread_local const ClassifyInputSet* snapshot = nullptr;
 	}
 
@@ -33,7 +32,6 @@ namespace SceneRenderer::Extensions
 
 	void BindClassifyInputNeeds(std::span<const std::string> a_needs)
 	{
-		// By name, like a toggle's needs. Names are unique.
 		const auto inputs = RegisteredClassifyInputs();
 		for (std::size_t n = 0; n < a_needs.size() && n < kClassifyInputNeedSlots; ++n)
 			for (std::size_t i = 0; i < inputs.size(); ++i)

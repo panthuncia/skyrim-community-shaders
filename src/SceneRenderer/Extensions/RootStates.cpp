@@ -1,4 +1,3 @@
-// The root states' entry, list view and calls.
 
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
@@ -11,7 +10,7 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Written only during InstallFeatures, before DCLF's threads exist. Read-only after.
+		// Written only during InstallFeatures.
 		struct ResolvedRootStates
 		{
 			RootStatesEntry entry;
@@ -24,7 +23,7 @@ namespace SceneRenderer::Extensions
 			return resolved;
 		}
 
-		// Written only by the early hooks, before DCLF's threads exist. Read-only after.
+		// Written only by the early hooks.
 		bool rootStatesInstalled = false;
 	}
 

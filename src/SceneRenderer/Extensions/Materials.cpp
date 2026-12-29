@@ -1,4 +1,3 @@
-// The material contributors' table, sample, capture and chain calls.
 
 #include "SceneRenderer/Extensions/Materials.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
@@ -14,14 +13,13 @@ namespace SceneRenderer::Extensions
 
 	namespace
 	{
-		// Written only during InstallFeatures, before DCLF's threads exist. Read-only after.
+		// Written only during InstallFeatures.
 		MaterialContributorTable& ContributorTable()
 		{
 			static MaterialContributorTable table;
 			return table;
 		}
 
-		/** @brief Class a_class's contributor entry, or null. */
 		const MaterialContributorEntry* ClassEntry(std::uint8_t a_class)
 		{
 			const auto& table = ContributorTable();
@@ -32,7 +30,7 @@ namespace SceneRenderer::Extensions
 	void ResolveMaterialContributors(std::span<const MaterialContributorEntry> a_registered)
 	{
 		auto& table = ContributorTable();
-		// Stage, then order, then registration. The stable sort keeps registration order among equals.
+		// By stage, then order. The stable sort keeps registration order among equals.
 		std::array<std::size_t, kMaterialContributorSlots> order{};
 		const std::size_t count = std::min(a_registered.size(), order.size());
 		for (std::size_t i = 0; i < count; ++i)
@@ -54,7 +52,7 @@ namespace SceneRenderer::Extensions
 		}
 		table.count = count;
 		table.witnessWords = words;
-		// Every register in ascending order from slot 0. Ranges cannot overlap, so each contributor's slots are consecutive.
+		// In ascending order from slot 0. Ranges cannot overlap, so each contributor's slots are consecutive.
 		std::uint32_t slots = 0;
 		for (std::size_t c = 0; c < count; ++c)
 			for (const std::uint32_t r : table.entries[c].registers)
@@ -143,7 +141,7 @@ namespace SceneRenderer::Extensions
 
 	void EvaluateAfter(const MaterialContributorInputs& a_inputs, MaterialRecord& a_out)
 	{
-		// Skip inactive ones. Their writes would only put nulls into entries the reset already cleared.
+		// An inactive one would only put nulls into entries the reset already cleared.
 		const auto contributors = MaterialContributorList();
 		for (std::size_t c = 0; c < contributors.size(); ++c) {
 			const auto& entry = contributors[c];

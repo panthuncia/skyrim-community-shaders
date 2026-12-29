@@ -1,4 +1,3 @@
-// What a pool reads of the frame's engine globals and of its version, and the pools' posted rows.
 
 #include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Extensions/Registry.h"

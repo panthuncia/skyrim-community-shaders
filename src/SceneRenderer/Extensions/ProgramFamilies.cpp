@@ -1,4 +1,3 @@
-// The program families' entries and rules.
 
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
 #include "RenderGraph/Fatal.h"
@@ -22,7 +21,7 @@ namespace SceneRenderer::Extensions
 			return initial;
 		}
 
-		// Written only during InstallFeatures. A namespace-scope object, not a function static, so per-object reads skip the init guard.
+		// Written only during InstallFeatures. At namespace scope, so per-object reads skip a function static's guard.
 		ResolvedFamilies familyTable = MakeInitial();
 
 		ResolvedFamilies& FamilyTable() { return familyTable; }
@@ -32,7 +31,7 @@ namespace SceneRenderer::Extensions
 	{
 		auto& table = FamilyTable();
 		const auto& ports = MaterialPorts();
-		// A Lighting key's rules, also used for untaken families.
+		// A Lighting key's rules, which untaken families have too.
 		auto& lighting = table.rules[kProgramFamilies];
 		lighting.projectedPassBit = ports[0].rules.projectedPassBit;
 		for (std::size_t f = 0; f < kProgramFamilies; ++f)
@@ -54,7 +53,6 @@ namespace SceneRenderer::Extensions
 			entry.keyName = registered.keyName;
 			entry.sourcePath = registered.sourcePath;
 			entry.kind = kind;
-			// The entry owns the strings, and the table never moves.
 			entry.contribution = registered;
 			entry.contribution.name = entry.name;
 			entry.contribution.keyName = entry.keyName;

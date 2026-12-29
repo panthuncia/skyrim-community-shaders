@@ -1,4 +1,3 @@
-// The registered frame bindings' values and registers.
 
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
@@ -59,7 +58,7 @@ namespace SceneRenderer::Extensions
 		if (a_buffers >= registered.size())
 			return false;
 		const auto& buffers = registered[a_buffers];
-		// Only checks the indices exist. The colour passes that read them declare their ids.
+		// Only checks that the indices exist. The colour passes that read them declare their ids.
 		return buffers.indices(a_out.first(buffers.count));
 	}
 
@@ -73,10 +72,8 @@ namespace SceneRenderer::Extensions
 
 	namespace
 	{
-		/**
-		 * @brief Every frame texture's graph ids once each, for the colour passes. With a_faces, the reflection faces' ids: a texture's
-		 * own faces ids when it has them (per-epoch views), else its graph ids if they read it.
-		 */
+		// Every frame texture's graph ids once each. With a_faces, a texture's own faces ids if it has them (per-epoch views), else
+		// its graph ids if the faces read it.
 		std::vector<std::string_view> GraphIdsOf(bool a_faces)
 		{
 			std::vector<std::string_view> ids;
@@ -93,7 +90,7 @@ namespace SceneRenderer::Extensions
 			return ids;
 		}
 
-		/** @brief The ids a graph build declared. Replaced whole, and it only ever grows. */
+		// Replaced whole, and it only ever grows.
 		struct DeclaredIds
 		{
 			std::vector<std::string_view> ids;
@@ -103,7 +100,7 @@ namespace SceneRenderer::Extensions
 		std::atomic<std::shared_ptr<const DeclaredIds>> s_declared;
 		std::atomic<std::uint64_t> s_declaredGeneration{ 0 };
 
-		/** @brief The declared ids, kept per thread while no build adds one: the atomic load locks, and commits ask per register. */
+		// Kept per thread while no build adds an id, because the atomic load locks and commits ask per register.
 		const std::shared_ptr<const DeclaredIds>& DeclaredNow()
 		{
 			thread_local std::uint64_t t_generation = ~0ull;
@@ -116,23 +113,20 @@ namespace SceneRenderer::Extensions
 			return t_declared;
 		}
 
-		/**
-		 * @brief The frame textures' published lookups, kept while their answers hold. The faces, colour and grass commits ask the
-		 * same ones every frame. A publish, a relocation, a newly declared id or the runtime stopping drops them all. A versioned
-		 * id's index and export follow its adopted version, so its answers also hold only while that version is current. Render
-		 * thread: the commits ask.
-		 */
+		// The published lookups, kept while their answers hold, because the faces, colour and grass commits ask the same ones every
+		// frame. A publish, a relocation, a newly declared id or the runtime stopping drops them all. A versioned id's answer holds
+		// only while its adopted version is current. Render thread only.
 		class GraphAnswers
 		{
 		public:
-			/** @brief The id read and its descriptor. An empty read means none of the ids is read. */
+			// An empty read means none of the ids is read.
 			struct Answer
 			{
 				std::string_view read;
 				std::uint32_t index = 0;
 			};
 
-			/** @brief a_id's descriptor if a build declared it and it is published. a_id must be a static string. */
+			// Only if a build declared a_id and it is published. a_id must be a static string.
 			std::optional<std::uint32_t> DeclaredIndex(std::string_view a_id, const DeclaredIds* a_declared)
 			{
 				Refresh();
@@ -148,7 +142,7 @@ namespace SceneRenderer::Extensions
 				return kept.answer.read.empty() ? std::nullopt : std::optional(kept.answer.index);
 			}
 
-			/** @brief a_id's descriptor if it is published, for a reader that declares it itself. The answer keeps its own copy of a_id. */
+			// For a reader that declares a_id itself. The answer keeps its own copy of the id.
 			std::optional<std::uint32_t> PublishedIndex(std::string_view a_id)
 			{
 				Refresh();
@@ -162,7 +156,7 @@ namespace SceneRenderer::Extensions
 				return kept.answer.read.empty() ? std::nullopt : std::optional(kept.answer.index);
 			}
 
-			/** @brief The first declared id in a_ids whose export a_view is, and its descriptor. a_ids must be static. */
+			// The first declared id whose export a_view is. a_ids must be static.
 			Answer ExportIndex(const ID3D11ShaderResourceView* a_view, std::span<const std::string_view> a_ids, const DeclaredIds* a_declared)
 			{
 				Refresh();
@@ -174,7 +168,6 @@ namespace SceneRenderer::Extensions
 					if (id.empty() || !a_declared || !a_declared->Has(id))
 						continue;
 					kept.Follow(PublishedResources::VersionedSlotOf(id));
-					// The graph orders the declared read. Only its index comes from the build.
 					if (PublishedResources::IsExportOf(a_view, id) && PublishedResources::ShaderResourceIndex(id, kept.answer.index)) {
 						kept.answer.read = id;
 						break;
@@ -185,7 +178,7 @@ namespace SceneRenderer::Extensions
 			}
 
 		private:
-			/** @brief An answer and the versioned slots it read, with the version each had. */
+			// An answer and the versioned slots it read, with the version each had.
 			struct Kept
 			{
 				static constexpr std::size_t kSlots = 16;
@@ -311,10 +304,10 @@ namespace SceneRenderer::Extensions
 
 	struct DeclaredReads::Entry
 	{
-		/** @brief The index the check compares with, and Relocation::InPlaceHead when it was taken. A relocation gives the resource a new index. */
+		// The index the check compares with, and Relocation::InPlaceHead when it was taken.
 		struct Latch
 		{
-			std::atomic<std::uint32_t> index{ UINT32_MAX };  // UINT32_MAX means withdrawn at build, so nothing to compare
+			std::atomic<std::uint32_t> index{ UINT32_MAX };  // UINT32_MAX: nothing to compare
 			std::atomic<std::uint64_t> journalAt{ 0 };
 		};
 
@@ -329,10 +322,8 @@ namespace SceneRenderer::Extensions
 	{
 		const org::SrvView view{ .variant = PublishedResources::ShaderResourceVariant(a_id) };
 		DeclaredReads::Entry entry{ .id = std::string(a_id), .view = a_builder.ShaderResource(org::ResourceIdentifier(a_id), view).View() };
-		// The index of the view just declared, which the commit latches. A versioned slot's index follows its versions, which change
-		// only with a frame revision that records its readers against the new one, so the build's index is no
-		// reference for it. ORG checks those readers' version currency instead.
-		// The head before the index, so a move between the two counts as after the latch.
+		// A versioned slot's index follows its versions, so the build's index is no reference for it. ORG checks its readers'
+		// version currency instead. The head is read before the index, so a move between the two counts as after the latch.
 		entry.latched->journalAt.store(RenderGraph::Relocation::InPlaceHead(), std::memory_order_relaxed);
 		std::uint32_t latched = UINT32_MAX;
 		if (PublishedResources::IsVersioned(a_id) || !PublishedResources::ShaderResourceIndex(a_id, latched))
@@ -363,8 +354,8 @@ namespace SceneRenderer::Extensions
 			}
 			if (declared == latched)
 				continue;
-			// A relocation since the latch gave the resource a new index. The commit reads the live index, so only the latch is old:
-			// the declared view's index becomes the latch. The head is read first, so a move after it is checked next time.
+			// A relocation gave the resource a new index. The commit reads the live one, so only the latch is old. The head was read
+			// first, so a move after it is checked next time.
 			const auto head = RenderGraph::Relocation::InPlaceHead();
 			const auto journalAt = entry.latched->journalAt.load(std::memory_order_acquire);
 			if (entry.resourceID && RenderGraph::Relocation::MovedSince(journalAt, entry.resourceID)) {
@@ -411,15 +402,11 @@ namespace SceneRenderer::Extensions
 
 	namespace
 	{
-		/**
-		* @brief The reads a reader's register was logged with, so each new read is logged once. Two are kept: some engine targets
-		* alternate every frame (the HDR downsample chain ping-pongs between two targets), and a line per frame would be written
-		* and flushed on the render thread. Render thread.
-		*/
+		// The last two reads logged per reader and register, so each new read is logged once. Two, because some engine targets
+		// alternate every frame (the HDR downsample chain), which would log and flush a line per frame. Render thread only.
 		class ReadLog
 		{
 		public:
-			/** @brief Whether a_read is new for a_reader's a_register, noting it if so. */
 			bool Note(GraphTextureReader a_reader, std::uint32_t a_register, std::string_view a_read)
 			{
 				auto& slot = slots[static_cast<std::size_t>(a_reader)][a_register < kTextureRegisters ? a_register : 0];
@@ -439,7 +426,7 @@ namespace SceneRenderer::Extensions
 			{
 				std::array<std::string_view, 2> reads{};
 				std::uint8_t count = 0;
-				std::uint8_t next = 0;  // the entry a new read replaces: the one read longer ago
+				std::uint8_t next = 0;  // the entry a new read replaces, the one read longer ago
 			};
 			std::array<std::array<Slot, kTextureRegisters>, static_cast<std::size_t>(GraphTextureReader::Count)> slots{};
 		};
@@ -460,7 +447,6 @@ namespace SceneRenderer::Extensions
 				break;
 			}
 		}
-		// Log each new read once per reader and register. Commits run only on the render thread.
 		static ReadLog s_log;
 		if (s_log.Note(a_reader, a_register, read)) {
 			const auto who = GraphTextureWho(a_reader, a_register, a_name);
@@ -474,7 +460,7 @@ namespace SceneRenderer::Extensions
 
 	namespace
 	{
-		/** @brief Logs each new read once per reader and register (ReadLog), and returns whether a graph resource is read. Render thread. */
+		// Returns whether a graph resource is read.
 		bool NoteGraphTextureRead(GraphTextureReader a_reader, std::uint32_t a_register, std::string_view a_name, std::string_view a_read, std::uint32_t a_index)
 		{
 			static ReadLog s_log;
@@ -494,7 +480,6 @@ namespace SceneRenderer::Extensions
 	{
 		if (!a_view)
 			return false;
-		// Only declared ids, since an undeclared id must never be read.
 		const auto answer = Answers().ExportIndex(a_view, a_ids, DeclaredNow().get());
 		if (!answer.read.empty())
 			a_index = answer.index;
@@ -535,7 +520,7 @@ namespace SceneRenderer::Extensions
 	{
 		if (!a_texture.graphId)
 			return GraphTextureIndex(a_reader, a_register, a_texture.name, a_view, a_texture.graphResources, a_index);
-		// Only an id the registration lists, which is a static string, so the log may keep it.
+		// Only an id the registration lists: that string is static, so the log may keep it.
 		const std::string_view asked = a_reader == GraphTextureReader::Faces ? a_texture.graphId() : MainGraphIdOf(a_texture);
 		const auto listed = asked.empty() ? a_texture.graphResources.end() : std::ranges::find(a_texture.graphResources, asked);
 		std::string_view read;
@@ -550,10 +535,9 @@ namespace SceneRenderer::Extensions
 
 	namespace
 	{
-		/** @brief Static "Engine::<target>" ids for a_targets. */
 		std::vector<std::string_view> EngineTargetIds(std::initializer_list<RE::RENDER_TARGET> a_targets)
 		{
-			static std::vector<std::unique_ptr<std::string>> s_names;  // kept for the process, because the views point into them
+			static std::vector<std::unique_ptr<std::string>> s_names;  // the returned views point into them
 			std::vector<std::string_view> ids;
 			for (const auto target : a_targets) {
 				s_names.push_back(std::make_unique<std::string>(std::format("Engine::{}", magic_enum::enum_name(target))));
@@ -570,8 +554,8 @@ namespace SceneRenderer::Extensions
 
 	bool AdaptedLuminanceTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, std::uint32_t& a_index)
 	{
-		// The passes that read it run before the frame's HDR effect, which writes the pair's other one. So the frame's first answer
-		// holds for the rest of it, also for a commit after the effect was staged. Render thread.
+		// The passes that read it run before the HDR effect writes the pair's other one, so the frame's first answer holds for the
+		// rest of it, even after the effect was staged. Render thread only.
 		static struct
 		{
 			std::uint64_t frame = ~0ull;
@@ -583,7 +567,7 @@ namespace SceneRenderer::Extensions
 		const auto id = s_adapted.id;
 		if (id.empty())
 			return false;
-		// Only a read a graph build declared, so the graph orders it against the post stage's write.
+		// Only a declared read, so the graph orders it against the post stage's write.
 		const auto index = Answers().DeclaredIndex(id, DeclaredNow().get());
 		if (!index)
 			return false;
@@ -609,7 +593,6 @@ namespace SceneRenderer::Extensions
 		auto* view = RenderGraph::Engine::Tripwire::Unwrap(a_view);
 		if (!view)
 			view = a_view;
-		// The engine target set publishes every target under its id at setup, so nothing is published here.
 		return GraphTextureIndex(a_reader, a_register, a_name, view, a_ids, a_index);
 	}
 

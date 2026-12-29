@@ -1,4 +1,3 @@
-// The table families a SceneTables holds: made, copied, cleared, recycled and published through their registrations.
 
 #include "SceneRenderer/Extensions/TableFamilies.h"
 #include "SceneRenderer/Extensions/Registry.h"
@@ -18,7 +17,7 @@ namespace SceneRenderer::Extensions
 			std::atomic<std::uint64_t> contentEpoch{ kNoneSent };
 		};
 		std::array<SentSlot, kTableFamilySlots> sentPosted;
-		// Per family, publications that replayed its marked rows since the report last took them.
+		// Per family, publications that replayed its marked rows since the last report.
 		std::array<std::atomic<std::uint64_t>, kTableFamilySlots> replays{};
 	}
 
@@ -32,7 +31,6 @@ namespace SceneRenderer::Extensions
 		const auto registered = RegisteredTableFamilies();
 		if (a_id.index >= registered.size() || !registered[a_id.index].journaled)
 			return;
-		// No wake. The frame's next pass takes it.
 		sentPosted[a_id.index].contentEpoch.store(a_contentEpoch, std::memory_order_release);
 	}
 
@@ -54,7 +52,7 @@ namespace SceneRenderer::Extensions
 			const std::uint64_t contentEpoch = sentPosted[f].contentEpoch.exchange(kNoneSent, std::memory_order_acq_rel);
 			if (contentEpoch == kNoneSent)
 				continue;
-			// The live tables hold every family from their first write on. If none is held, nothing was sent from them.
+			// The live tables hold every family from their first write on, so for one not held nothing was sent.
 			if (f < entries.size())
 				entries[f].journal.BeginBuild(contentEpoch);
 		}
@@ -62,7 +60,7 @@ namespace SceneRenderer::Extensions
 
 	void TableFamilies::ClosePublished()
 	{
-		// An oldest holder of 0 trims nothing: the build only ends, and the journal's next mark opens the next epoch.
+		// An oldest holder of 0 trims nothing. The build only ends, and the journal's next mark opens the next epoch.
 		for (auto& entry : entries)
 			if (entry.journaled)
 				entry.journal.BeginBuild(0);
@@ -196,10 +194,10 @@ namespace SceneRenderer::Extensions
 					entries[f].journal = a_from.entries[f].journal;
 				continue;
 			}
-			// The live tables hold every family from their first write on, and stamps only move. A family not yet held was written by neither side.
+			// Not held by the live tables, so neither side ever wrote it.
 			if (f >= a_from.entries.size())
 				continue;
-			// Moved only by marks, so replay the few marked rows instead of copying the family.
+			// Only marks moved it, so replay the few marked rows instead of copying the family.
 			if (a_replayable && ReplayMarked(f, a_from.entries[f])) {
 				replays[f].fetch_add(1, std::memory_order_relaxed);
 				kept |= 1u << f;
@@ -216,7 +214,7 @@ namespace SceneRenderer::Extensions
 		if (a_family >= registered.size() || a_family >= entries.size() || !registered[a_family].assignRow)
 			return false;
 		auto& to = entries[a_family];
-		// Replay only when nothing but marked rows was written since this copy, and every mark since is still in a_from's log.
+		// Only if nothing but marked rows was written since this copy, and every mark since is still in a_from's log.
 		if (to.written != a_from.written || !to.columns || !a_from.columns || to.markedRows.base > a_from.markedRows.base ||
 			!a_from.markedRows.Readable(to.markedRows.End()))
 			return false;
@@ -228,7 +226,6 @@ namespace SceneRenderer::Extensions
 		}
 		to.stamp = a_from.stamp;
 		to.markedRows = a_from.markedRows;
-		// Copy the journal too, as for a kept family.
 		if (a_from.journaled)
 			to.journal = a_from.journal;
 		return true;

@@ -1,4 +1,3 @@
-// The node capture contributions' entries.
 
 #include "SceneRenderer/Extensions/NodeCaptures.h"
 #include "RenderGraph/Fatal.h"
@@ -9,7 +8,7 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Written on the main thread during InstallFeatures. Read-only after, since the captures that read it start with the world's load.
+		// Written during InstallFeatures. The captures that read it start with the world's load.
 		std::vector<NodeCaptureEntry> nodeCaptures;
 	}
 

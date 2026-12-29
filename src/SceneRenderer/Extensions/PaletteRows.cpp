@@ -1,4 +1,3 @@
-// The palette rows classes' entries and the walk's calls into them.
 
 #include "SceneRenderer/Extensions/PaletteRows.h"
 
@@ -6,7 +5,7 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Written only during InstallFeatures, before DCLF's threads exist. Read-only after. By class index - 1.
+		// Written only during InstallFeatures. By class index - 1.
 		struct Resolved
 		{
 			std::array<PaletteRowsEntry, Api::kPaletteRowsClasses> entries;

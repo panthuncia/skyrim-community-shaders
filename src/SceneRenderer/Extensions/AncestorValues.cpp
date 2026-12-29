@@ -1,4 +1,3 @@
-// The ancestor value's entry.
 
 #include "SceneRenderer/Extensions/AncestorValues.h"
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
@@ -7,7 +6,7 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Written only during InstallFeatures, before DCLF's threads exist. Read-only after.
+		// Written only during InstallFeatures.
 		AncestorValueEntry resolved;
 	}
 

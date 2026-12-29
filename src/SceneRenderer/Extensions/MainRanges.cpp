@@ -1,4 +1,3 @@
-// The main ranges' table.
 
 #include "SceneRenderer/Extensions/MainRanges.h"
 
@@ -8,7 +7,7 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Written only during InstallFeatures, before DCLF's threads exist. Read-only after.
+		// Written only during InstallFeatures.
 		MainRangeTable& Table()
 		{
 			static MainRangeTable table;
@@ -23,7 +22,7 @@ namespace SceneRenderer::Extensions
 		for (const auto& registered : a_registered)
 			if (registered.slot != Api::MainRangeSlot::Count)
 				ordered[count++] = &registered;
-		// The install refused a repeated order, so the draw order is total.
+		// A repeated order was refused at registration, so the draw order is total.
 		std::sort(ordered.begin(), ordered.begin() + count, [](const auto* a_left, const auto* a_right) { return a_left->order < a_right->order; });
 		auto& table = Table();
 		for (std::size_t i = 0; i < count; ++i) {

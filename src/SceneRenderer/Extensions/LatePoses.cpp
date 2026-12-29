@@ -1,4 +1,3 @@
-// The late pose contributions.
 
 #include "SceneRenderer/Extensions/LatePoses.h"
 
@@ -6,7 +5,7 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Written only during InstallFeatures, before DCLF's threads exist. Read-only after.
+		// Written only during InstallFeatures.
 		std::vector<LatePoseEntry> resolvedPoses;
 	}
 

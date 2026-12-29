@@ -1,7 +1,5 @@
 #pragma once
 
-// Core's side of Api/RootStates.h: the root list view, what the root test gets, and the producer's entry with the calls Core makes into it.
-
 #include "SceneRenderer/Api/RootStates.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 
@@ -27,10 +25,8 @@ namespace SceneRenderer
 
 namespace SceneRenderer::Api
 {
-	/**
-	 * @brief The listed roots of one tables, valid while those tables are held. The producer fills rows, nodes and index.
-	 * Core fills each object's root and the journal's content epoch. Empty without a producer or before its family's first write.
-	 */
+	// The listed roots of one tables, valid while those tables are held. The producer fills rows, nodes and index, and Core the rest.
+	// Empty without a producer or before its family's first write.
 	class RootListView
 	{
 	public:
@@ -40,9 +36,7 @@ namespace SceneRenderer::Api
 		std::span<const std::uint32_t> objectRoot;
 		std::uint64_t contentEpoch = 0;
 
-		/** @brief Root slots in the tables, free ones included. */
 		std::size_t Size() const { return rows.size(); }
-		/** @brief a_node's root slot, or kNoFadeRoot. */
 		std::uint32_t Find(const void* a_node) const
 		{
 			if (!index)
@@ -51,13 +45,11 @@ namespace SceneRenderer::Api
 			return it != index->end() ? it->second : kNoFadeRoot;
 		}
 		bool Contains(const void* a_node) const { return index && index->contains(a_node); }
-		/** @brief a_object's root slot, or kNoFadeRoot. */
 		std::uint32_t RootOf(std::uint32_t a_object) const { return a_object < objectRoot.size() ? objectRoot[a_object] : kNoFadeRoot; }
-		/** @brief a_root's node, or null for a free slot. */
 		const void* NodeOf(std::uint32_t a_root) const { return a_root < nodes.size() ? nodes[a_root] : nullptr; }
 	};
 
-	/** @brief What the root test gets: the fade node's mirror record, never engine memory, and the frame's captured globals. Node is null for globalsKey. */
+	// What the root test gets: the fade node's mirror record, never engine memory. Node is null for globalsKey.
 	class RootTestInput
 	{
 	public:
@@ -68,34 +60,31 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	/** @brief The contribution's entry, with its name owned. */
 	struct RootStatesEntry
 	{
 		std::string name;
 		Api::RootStatesContribution contribution;
 	};
 
-	/** @brief Main thread, at the end of InstallFeatures. */
 	void ResolveRootStates(const Api::RootStatesContribution& a_registered);
-	/** @brief Any thread, after InstallFeatures. Null without a producer. */
+	// Null without a producer.
 	const RootStatesEntry* RootStates();
 
-	/** @brief Main thread, from the producer's early hooks. Reports that its early engine hooks are in. */
+	// Main thread, from the producer's early hooks, before InstallFeatures. The entry ownership requires them.
 	void NoteRootStatesInstalled();
-	/** @brief Main thread, before InstallFeatures. Whether the producer's early hooks are in. The entry ownership requires it. */
 	bool RootStatesInstalled();
 
-	/** @brief Any thread holding a_tables, never per object. The listed roots, or empty without a producer. */
+	// Any thread holding a_tables, never per object. Empty without a producer.
 	Api::RootListView RootListOf(const SceneTables& a_tables);
 	Api::RootListView RootListOf(const TableFamilies& a_families);
 
-	/** @brief Per join, under the accumulate shard. Runs the root test for an object under a_node. Zero without a producer. */
+	// Per join, under the accumulate shard. Zero without a producer.
 	void RootStatesTest(const SceneCapture::NodeRecord& a_node, const FrameGlobals& a_globals, Api::RootTestOutput& a_out);
-	/** @brief Per membership pass. Mixes the producer's globals into the FNV-1a witness. */
+	// Per membership pass. Mixes the producer's globals into the FNV-1a witness.
 	void RootStatesGlobalsKey(const FrameGlobals& a_globals, std::uint32_t& a_witness);
 	Api::TableFamilyId RootStatesFamily();
-	/** @brief Render thread, once per frame. The producer's kick. */
+	// Render thread, once per frame.
 	void RootStatesKick();
-	/** @brief Render thread, at the depth commit. The fade test's latch words, or a zero eye and a {0, +infinity} height without a producer. */
+	// Render thread, at the depth commit. Without a producer, a zero eye and a {0, +infinity} height.
 	void RootStatesLatchGlobals(float (&a_eye)[4], float (&a_treeHeight)[2]);
 }

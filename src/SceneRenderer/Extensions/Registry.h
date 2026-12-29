@@ -1,7 +1,7 @@
 #pragma once
 
-// The extension registry: what features registered at install, read-only afterwards.
-// Switches register with Core/Settings, which owns them.
+// The extension registry: what features registered at install. In this folder, a Resolve* function runs on the main thread at the end of
+// InstallFeatures, before DCLF's threads exist, and unless a comment says otherwise any thread may read the result after that.
 
 #include "SceneRenderer/Api/Epochs.h"
 #include "SceneRenderer/Api/Feature.h"
@@ -13,24 +13,21 @@
 
 namespace SceneRenderer::Extensions
 {
-	/**
-	 * @brief Main thread, once, before DCLF's threads start. Runs every feature's install, then every integration's, then the resolutions.
-	 * The frame schedule is checked last, against Core's passes and the registered ones.
-	 */
+	// Main thread, once, before DCLF's threads start. Every feature's install, then every integration's, then the resolutions. The frame
+	// schedule is checked last, against Core's passes and the registered ones.
 	void InstallFeatures(std::span<const Api::Feature> a_features, std::span<const Api::Feature> a_integrations, const Api::FrameSchedule& a_schedule);
-	/** @brief Main thread, once, before DCLF's own engine hooks and observers install. Every feature's early hooks. */
+	// Main thread, once, before DCLF's own engine hooks and observers install.
 	void InstallEarlyHooks(std::span<const Api::Feature> a_features);
-	/** @brief Main thread, before any DCLF hook is written. Every feature's preflight. Conflicts land in HookSites::Conflicts(). */
+	// Main thread, before any DCLF hook is written. Conflicts land in HookSites::Conflicts().
 	void PreflightFeatures(std::span<const Api::Feature> a_features);
-	/** @brief The frame's epoch order as RenderGraphRuntime::Segment values, also the async order, and its revision-driven subset. */
+	// The frame's epoch order as RenderGraphRuntime::Segment values, also the async order, and its revision-driven subset.
 	struct FrameOrders
 	{
 		std::vector<std::uint32_t> epochOrder, revisionEpochs;
 	};
-	/** @brief Main thread, after InstallFeatures. Passed to RenderGraphRuntime::ConfigureFrame before the runtime initializes. */
+	// Main thread, after InstallFeatures. For RenderGraphRuntime::ConfigureFrame, before the runtime initializes.
 	const FrameOrders& ScheduledFrameOrders();
 
-	/** @brief A registered frame row set, with its name owned. */
 	struct FrameRowSetEntry
 	{
 		std::string name;
@@ -45,16 +42,15 @@ namespace SceneRenderer::Extensions
 		decltype(Api::FrameRowSet::postRows) postRows = nullptr;
 		bool startsCulls = false;
 	};
-	/** @brief A registered payload product. */
 	struct PayloadProductEntry
 	{
 		std::string name;
 		decltype(Api::PayloadProduct::build) build = nullptr;
 		decltype(Api::PayloadProduct::install) install = nullptr;
 	};
-	/** @brief Total words all scene resources may post with the revision inputs. Grow it before registering more. */
+	// Words all scene resources may post with the revision inputs. Grow it before registering more.
 	inline constexpr std::uint32_t kSceneResourceInputWords = 12;
-	/** @brief Registered scene resources. Its posted inputs sit at [firstInput, firstInput + inputWords). */
+	// Its posted inputs sit at [firstInput, firstInput + inputWords).
 	struct SceneResourcesEntry
 	{
 		std::string name;
@@ -67,27 +63,23 @@ namespace SceneRenderer::Extensions
 		decltype(Api::SceneResources::latched) latched = nullptr;
 		decltype(Api::SceneResources::sealed) sealed = nullptr;
 	};
-	/** @brief A registered commit hook. */
 	struct CommitHookEntry
 	{
 		std::string name;
 		decltype(Api::CommitHook::commit) commit = nullptr;
 	};
-	/** @brief A registered frame binding. */
 	struct FrameBindingEntry
 	{
 		std::string name;
 		std::uint32_t textureRegister = ~0u;
 		decltype(Api::FrameBinding::select) select = nullptr;
 	};
-	/** @brief A registered frame constant row. */
 	struct FrameConstantRowEntry
 	{
 		std::string name;
 		std::uint32_t row = ~0u;
 		decltype(Api::FrameConstantRow::sample) sample = nullptr;
 	};
-	/** @brief A registered frame texture. */
 	struct FrameTextureEntry
 	{
 		std::string name;
@@ -99,7 +91,7 @@ namespace SceneRenderer::Extensions
 		decltype(Api::FrameTexture::graphId) graphId = nullptr;                  // the id of graphResources the producer reads this commit
 		decltype(Api::FrameTexture::standingGraphId) standingGraphId = nullptr;  // the main view's, when graphId answers none
 		bool depth = false;                                                      // the depth commit fills it too
-		/** @brief Whether the faces read ids of their own here (per-epoch views). */
+																				 // Whether the faces read ids of their own (per-epoch views).
 		bool FacesOwnIds() const
 		{
 			for (const auto id : facesGraphResources)
@@ -108,7 +100,7 @@ namespace SceneRenderer::Extensions
 			return false;
 		}
 	};
-	/** @brief A registered structured buffer whose contents the CPU gives. */
+	// A structured buffer whose contents the CPU gives.
 	struct FrameDataEntry
 	{
 		std::string name;
@@ -117,7 +109,6 @@ namespace SceneRenderer::Extensions
 		std::uint32_t elements = 0;
 		decltype(Api::FrameData::contents) contents = nullptr;
 	};
-	/** @brief A feature's registered report lines. */
 	struct ReportLinesEntry
 	{
 		std::string name;
@@ -127,7 +118,6 @@ namespace SceneRenderer::Extensions
 		Api::CoordinatorComponentId component;
 		decltype(Api::ReportLines::componentText) componentText = nullptr;
 	};
-	/** @brief A registered engine channel, with its name owned. */
 	struct EngineChannelEntry
 	{
 		std::string name;
@@ -139,7 +129,6 @@ namespace SceneRenderer::Extensions
 		decltype(Api::EngineChannel::push) push = nullptr;
 	};
 
-	/** @brief A registered table family. */
 	struct TableFamilyEntry
 	{
 		std::string name;
@@ -153,7 +142,6 @@ namespace SceneRenderer::Extensions
 		bool recordTag = true, journaled = false;
 		decltype(Api::TableFamily::rows) rows = nullptr;
 	};
-	/** @brief A registered coordinator component. */
 	struct CoordinatorComponentEntry
 	{
 		std::string name;
@@ -168,7 +156,6 @@ namespace SceneRenderer::Extensions
 		Api::CoordinatorComponent::Commit commit;
 		Api::CoordinatorComponent::Adoption adoption;
 	};
-	/** @brief A registered shading contribution. */
 	struct ShadingContributionEntry
 	{
 		std::string name;
@@ -177,7 +164,7 @@ namespace SceneRenderer::Extensions
 		std::uint32_t objectFlags = 0, blockWords = 0;
 		std::span<const Api::ShadingVariable> vsVariables;
 	};
-	/** @brief A registered frame-globals contribution. Its floats are FrameGlobals::features[first, first + floats). */
+	// Its floats are FrameGlobals::features[first, first + floats).
 	struct FrameGlobalsEntry
 	{
 		std::string name;
@@ -185,20 +172,20 @@ namespace SceneRenderer::Extensions
 		decltype(Api::FrameGlobalsContribution::capture) capture = nullptr;
 	};
 
-	// Any thread, after InstallFeatures. Registrations in order, where an index is the extension's id.
+	// In registration order, where an index is the extension's id.
 	std::span<const FrameRowSetEntry> RegisteredRowSets();
 	std::span<const PayloadProductEntry> RegisteredProducts();
 	std::span<const SceneResourcesEntry> RegisteredSceneResources();
 	std::span<const CommitHookEntry> RegisteredCommitHooks();
 	std::span<const FrameBindingEntry> RegisteredFrameBindings();
-	// Frame constant rows in ascending row order. Frame textures in registration order.
+	// In ascending row order.
 	std::span<const FrameConstantRowEntry> RegisteredFrameConstantRows();
 	std::span<const FrameTextureEntry> RegisteredFrameTextures();
 	std::span<const FrameDataEntry> RegisteredFrameData();
 	std::span<const ReportLinesEntry> RegisteredReportLines();
 	std::span<const Api::OwnedRootsObserver> RegisteredOwnedRootsObservers();
 	std::span<const EngineChannelEntry> RegisteredEngineChannels();
-	/** @brief The show veto cells at a fixed address the stubs load. Defaults never open and never veto when none is registered. */
+	// At a fixed address, which the stubs load. The defaults never open and never veto.
 	const Api::ShowVeto& RegisteredShowVeto();
 	std::span<const TableFamilyEntry> RegisteredTableFamilies();
 	std::span<const CoordinatorComponentEntry> RegisteredCoordinatorComponents();

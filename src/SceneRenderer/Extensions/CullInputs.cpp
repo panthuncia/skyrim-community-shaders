@@ -1,4 +1,3 @@
-// The main cull input's entry, the main walk's install note and the cull bindings' entries.
 
 #include "SceneRenderer/Render/Resources/Helpers.h"
 
@@ -12,7 +11,7 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Written only during InstallFeatures, before DCLF's threads exist. Read-only after.
+		// Written only during InstallFeatures.
 		struct Resolved
 		{
 			MainCullInputEntry entry;
@@ -27,7 +26,7 @@ namespace SceneRenderer::Extensions
 			return resolved;
 		}
 
-		// Written once on the main thread by a feature's early hooks, before EntryOwnership::Install reads it.
+		// Written by a feature's early hooks, before EntryOwnership::Install reads it.
 		bool mainWalkInstalled = false;
 
 		const std::shared_ptr<org::VersionedBuffer> kNoCullBuffer;

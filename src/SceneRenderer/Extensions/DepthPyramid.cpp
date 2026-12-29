@@ -1,4 +1,3 @@
-// The depth pyramid's entry, setup and state.
 
 #include "SceneRenderer/Extensions/DepthPyramid.h"
 #include "SceneRenderer/Extensions/PassContext.h"
@@ -8,7 +7,7 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Written only during InstallFeatures, before DCLF's threads exist. Read-only after.
+		// Written only during InstallFeatures.
 		DepthPyramidEntry pyramid;
 		bool registered = false;
 	}

@@ -1,7 +1,5 @@
-// The registered scene resources' setup, graph registration, requirements, fit, posted inputs, latched buffers and sealed sets, and
-// their states' lookup.
 
-// Internal.h first, because volk must precede every Vulkan header in the translation unit.
+// First, because volk must precede every Vulkan header in the translation unit.
 #include "SceneRenderer/Render/Internal.h"
 
 #include "SceneRenderer/Extensions/Registry.h"
@@ -27,7 +25,7 @@ namespace SceneRenderer::Extensions
 		const auto registered = RegisteredSceneResources();
 		SceneResourceStates states(registered.size());
 		const Api::SceneResourcesSetup setup{ a_device };
-		// The vertex stream's first. Without its buffer the scene's tables are not made and nothing else is set up.
+		// The vertex stream's comes first. Without its buffer the scene's tables are not made, so nothing else is set up.
 		for (const std::uint32_t i : SceneResourcesOrder()) {
 			states[i] = registered[i].setup(setup);
 			if (!states[i] && VertexStreamResources(i))

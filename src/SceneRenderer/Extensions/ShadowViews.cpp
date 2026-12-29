@@ -1,4 +1,3 @@
-// The shadow-view entries: the features' contributions and what the shadow engine reads of them.
 
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/Registry.h"
@@ -12,7 +11,6 @@ namespace SceneRenderer::Extensions
 
 	namespace
 	{
-		/** @brief Copies a feature's map into its entry. */
 		void FillRegistered(OcclusionMapEntry& a_entry, const Api::OcclusionMapContribution& a_map)
 		{
 			a_entry.registered = true;
@@ -43,7 +41,7 @@ namespace SceneRenderer::Extensions
 					continue;
 				a_set.readinessOrder[a_set.readinessCount++] = map.phase;
 			}
-			// A focus view belongs to the focus source whatever its host. Directional is the sun, frustum a spot light, parabolic a point light.
+			// A focus view belongs to the focus source whatever its host. The others are directional, frustum and parabolic.
 			using S = Api::ShadowSource;
 			a_set.sourceOf = { { { S::Sun, S::Focus }, { S::Spot, S::Focus }, { S::Point, S::Focus }, { S::Count, S::Focus } } };
 			a_set.importOrder = { Api::OcclusionMap::Precipitation, Api::OcclusionMap::Sky };

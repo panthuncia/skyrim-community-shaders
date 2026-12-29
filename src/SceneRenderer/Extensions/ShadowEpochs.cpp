@@ -1,4 +1,3 @@
-// The shadow epochs' entry.
 
 #include "SceneRenderer/Extensions/ShadowEpochs.h"
 
@@ -6,7 +5,7 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Written only during InstallFeatures, before DCLF's threads exist. Read-only after.
+		// Written only during InstallFeatures.
 		Api::ShadowEpochsContribution shadowEpochs;
 		bool shadowEpochsRegistered = false;
 	}

@@ -1,4 +1,3 @@
-// The engine side's calls to the registered owned-roots observers.
 
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
@@ -9,11 +8,10 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Written once on the main thread by EntryOwnership::Install, before InstallFeatures reads it.
+		// Both written on the main thread by the early hooks, before InstallFeatures reads them.
 		bool entryOwnershipInstalled = false;
-		// Written once on the main thread by the hidden-node source's install, before InstallFeatures reads it.
 		std::uint32_t hiddenSourceSites = 0;
-		// Per need slot, its channel's index, or ~0u when unbound. Written only at the end of InstallFeatures.
+		// Per need slot, its channel's index, or ~0u when unbound. Written at the end of InstallFeatures.
 		std::array<std::uint32_t, kEngineChannelNeedSlots> boundChannelNeeds = [] {
 			std::array<std::uint32_t, kEngineChannelNeedSlots> bound;
 			bound.fill(~0u);

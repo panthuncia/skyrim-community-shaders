@@ -1,4 +1,3 @@
-// The vertex stream's entry, the scene resources' order and the stream's select and upload.
 
 #include "SceneRenderer/Extensions/VertexStreams.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
@@ -10,7 +9,7 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Written only during InstallFeatures, before DCLF's threads exist. Read-only after.
+		// Written only during InstallFeatures.
 		struct Resolved
 		{
 			VertexStreamEntry entry;

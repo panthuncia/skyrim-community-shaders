@@ -1,4 +1,3 @@
-// The light volumes' entry and sink.
 
 #include "SceneRenderer/Extensions/LightVolumes.h"
 #include "RenderGraph/Fatal.h"
@@ -30,7 +29,7 @@ namespace SceneRenderer::Extensions
 
 	namespace
 	{
-		// Written only during InstallFeatures, before DCLF's threads exist. Read-only after.
+		// Written only during InstallFeatures.
 		LightVolumesEntry resolvedVolumes;
 	}
 
@@ -38,7 +37,6 @@ namespace SceneRenderer::Extensions
 	{
 		if (a_registered.name.empty())
 			return;
-		// A table needs both: whether it is read, and what fills it.
 		if (!a_registered.pointLightsActive != !a_registered.pointLights)
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s point lights need both pointLightsActive and pointLights", a_registered.name));
 		resolvedVolumes = { true, std::string(a_registered.name), a_registered.landscapeFlags, a_registered.sample, a_registered.pointLightsActive, a_registered.pointLights };

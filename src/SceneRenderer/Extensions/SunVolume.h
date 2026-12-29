@@ -1,6 +1,5 @@
 #pragma once
 
-// Core's side of Api/SunVolume.h: the contribution's entry and the sinks its callbacks fill.
 // Each value is written from Core's ShadowCameras math exactly as the latch and the shadow inputs read it.
 
 #include "SceneRenderer/Api/SunVolume.h"
@@ -22,10 +21,7 @@ namespace DCLF::ShadowCameras
 
 namespace SceneRenderer::Api
 {
-	/**
-	 * @brief Where cascades go: the colour commit's list, one GpuCascade per put, in order. Planes 0-5 are the cull, 6-11 the caster volume.
-	 * Core reuses the storage, so nothing allocates per commit once grown.
-	 */
+	// One GpuCascade per put, in order. Planes 0-5 are the cull, 6-11 the caster volume.
 	class SunCascadeSink
 	{
 	public:
@@ -38,7 +34,7 @@ namespace SceneRenderer::Api
 		std::vector<Draws::GpuCascade>& out;
 	};
 
-	/** @brief Where the full-frustum planes go, one SunEntryProcess each, in order. */
+	// One SunEntryProcess per put, in order: the full-frustum planes.
 	class SunEntryPlanesSink
 	{
 	public:
@@ -54,17 +50,15 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	/** @brief The contribution's entry. Every field keeps its default when none is registered. */
 	struct SunVolumeEntry
 	{
 		decltype(Api::SunVolumeContribution::cascades) cascades = nullptr;
 		decltype(Api::SunVolumeContribution::entryPlanes) entryPlanes = nullptr;
 	};
 
-	/** @brief Main thread, once, at the end of InstallFeatures. */
 	void ResolveSunVolume(const Api::SunVolumeContribution& a_registered);
-	/** @brief Render thread, once per colour commit. This frame's cascades, or nothing without a contribution. */
+	// Render thread, once per colour commit. Nothing without a contribution.
 	void SampleSunCascades(Api::SunCascadeSink& a_sink);
-	/** @brief Render thread. The full-frustum planes of scene frame a_frame or the one before. Returns whether there were any. */
+	// Render thread. The planes of scene frame a_frame or the one before. Returns whether there were any.
 	bool SampleSunEntryPlanes(Api::SunEntryPlanesSink& a_sink, std::uint32_t a_frame);
 }
