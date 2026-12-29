@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iterator>
 
 namespace DCLF::Screen
 {
@@ -97,23 +96,30 @@ namespace DCLF::Screen
 			}
 			return true;
 		}
+
+		std::string EncodedImage(const DirectX::Image& a_image, DirectX::WICCodecs a_codec)
+		{
+			DirectX::Blob blob;
+			if (FAILED(DirectX::SaveToWICMemory(a_image, DirectX::WIC_FLAGS_NONE, DirectX::GetWICCodec(a_codec), blob)))
+				return {};
+			return { reinterpret_cast<const char*>(blob.GetBufferPointer()), blob.GetBufferSize() };
+		}
 	}
 
 	std::vector<Edge> FindEdges(const Picture& a_picture, Size a_render, Size a_display, const std::vector<Size>& a_earlier)
 	{
-		std::vector<Edge> edges;
 		if (!a_display)
-			return edges;
-		std::vector<Edge> wanted;
+			return {};
+		std::vector<Edge> edges;
 		// Outside the present size a texture rightly holds old frames, which end at old sizes.
 		for (const auto size : a_earlier)
 			if (size.width < a_render.width && size.height < a_render.height)
-				wanted.push_back({ .size = size });
-		if (wanted.empty())
+				edges.push_back({ .size = size });
+		if (edges.empty())
 			return edges;
 		for (std::size_t channel = 0; channel < 4; ++channel) {
 			const auto plane = Plane(a_picture, channel);
-			for (auto& edge : wanted) {
+			for (auto& edge : edges) {
 				const int column = static_cast<int>(std::lround(double(edge.size.width) / a_display.width * kW)) - 1;
 				const int row = static_cast<int>(std::lround(double(edge.size.height) / a_display.height * kH)) - 1;
 				const bool right = EdgeAt(plane, true, column, row), bottom = EdgeAt(plane, false, row, column);
@@ -122,7 +128,7 @@ namespace DCLF::Screen
 				edge.bottom |= bottom;
 			}
 		}
-		std::ranges::copy_if(wanted, std::back_inserter(edges), [](const Edge& a_edge) { return a_edge.right || a_edge.bottom; });
+		std::erase_if(edges, [](const Edge& a_edge) { return !a_edge.right && !a_edge.bottom; });
 		return edges;
 	}
 
@@ -151,10 +157,7 @@ namespace DCLF::Screen
 				}
 				texel[3] = 255;
 			}
-		DirectX::Blob blob;
-		if (FAILED(DirectX::SaveToWICMemory(*target, DirectX::WIC_FLAGS_NONE, DirectX::GetWICCodec(a_lossless ? DirectX::WIC_CODEC_PNG : DirectX::WIC_CODEC_JPEG), blob)))
-			return {};
-		return { reinterpret_cast<const char*>(blob.GetBufferPointer()), blob.GetBufferSize() };
+		return EncodedImage(*target, a_lossless ? DirectX::WIC_CODEC_PNG : DirectX::WIC_CODEC_JPEG);
 	}
 
 	std::string EncodeValues(const Picture& a_picture, float& a_white, std::size_t& a_nonFinite)
@@ -185,9 +188,6 @@ namespace DCLF::Screen
 				row[x * 4 + 3] = 65535;
 			}
 		}
-		DirectX::Blob blob;
-		if (FAILED(DirectX::SaveToWICMemory(*target, DirectX::WIC_FLAGS_NONE, DirectX::GetWICCodec(DirectX::WIC_CODEC_PNG), blob)))
-			return {};
-		return { reinterpret_cast<const char*>(blob.GetBufferPointer()), blob.GetBufferSize() };
+		return EncodedImage(*target, DirectX::WIC_CODEC_PNG);
 	}
 }

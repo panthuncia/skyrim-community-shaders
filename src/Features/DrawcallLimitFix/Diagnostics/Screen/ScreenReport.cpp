@@ -1,9 +1,8 @@
 #include "Features/DrawcallLimitFix/Diagnostics/Screen/ScreenCapture.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Screen/ScreenRecording.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Utils/ComScope.h"
 #include "Utils/Format.h"
-
-#include <objbase.h>
 
 #include <fmt/ranges.h>
 
@@ -208,13 +207,11 @@ namespace DCLF::Screen
 				std::uint32_t x = command.a, y = command.b;
 				switch (command.kind) {
 				case Kind::Area:
-					parts.push_back(fmt::format("area {}x{}{}", x, y, corner));
-					break;
 				case Kind::Viewport:
-					parts.push_back(fmt::format("viewport {}x{}{}", x, y, corner));
-					break;
 				case Kind::Scissor:
-					parts.push_back(fmt::format("scissor {}x{}{}", x, y, corner));
+					parts.push_back(fmt::format("{} {}x{}{}", command.kind == Kind::Area ? "area" : command.kind == Kind::Viewport ? "viewport" :
+																																	 "scissor",
+						x, y, corner));
 					break;
 				case Kind::Copy:
 					parts.push_back(fmt::format("copy {}x{}", x, y));
@@ -403,7 +400,7 @@ namespace DCLF::Screen
 
 			void Show(std::vector<File>& a_files)
 			{
-				const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+				const Util::ComScope com;
 				for (const bool before : { true, false })
 					for (const auto& picture : before ? r.before : r.used) {
 						Shown entry{ .picture = &picture, .before = before };
@@ -440,8 +437,6 @@ namespace DCLF::Screen
 						surface["cameras"].push_back({ { "frame", camera.frame }, { "ns", camera.ns }, { "eye", camera.eye }, { "view", camera.view }, { "viewProjection", camera.viewProjection } });
 					a_files.emplace_back("surface/surface.json", surface.dump(1));
 				}
-				if (SUCCEEDED(com))
-					CoUninitialize();
 			}
 
 			void PassFindings()

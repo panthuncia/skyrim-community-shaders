@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
+#include <limits>
 #include <optional>
 #include <tuple>
 #include <unordered_map>
@@ -171,26 +173,36 @@ namespace DCLF::Screen
 			Rgba (*read)(const char*) = nullptr;
 		};
 
+		template <class T>
+		float Unorm(T a_value)
+		{
+			return a_value / static_cast<float>(std::numeric_limits<T>::max());
+		}
+
+		/** @brief A texel of Count channels of type T. Those it lacks are 0, and alpha 1. */
+		template <class T, std::size_t Count, auto Convert>
+		Rgba Channels(const char* a_at)
+		{
+			Rgba texel{ 0.0f, 0.0f, 0.0f, 1.0f };
+			std::ranges::transform(Load<std::array<T, Count>>(a_at), texel.begin(), Convert);
+			return texel;
+		}
+
 		/** @brief Nothing for a format no picture is made of. */
 		Reader ReaderOf(rhi::Format a_format)
 		{
 			using namespace DirectX;
 			using enum rhi::Format;
+			constexpr auto fromHalf = &PackedVector::XMConvertHalfToFloat;
 			switch (a_format) {
 			case R32G32B32A32_Float:
 			case R32G32B32A32_Typeless:
-				return { 16, [](const char* a_at) { return Load<Rgba>(a_at); } };
+				return { 16, &Load<Rgba> };
 			case R16G16B16A16_Float:
 			case R16G16B16A16_Typeless:
-				return { 8, [](const char* a_at) {
-							const auto h = Load<std::array<std::uint16_t, 4>>(a_at);
-							return Rgba{ PackedVector::XMConvertHalfToFloat(h[0]), PackedVector::XMConvertHalfToFloat(h[1]), PackedVector::XMConvertHalfToFloat(h[2]), PackedVector::XMConvertHalfToFloat(h[3]) };
-						} };
+				return { 8, &Channels<std::uint16_t, 4, fromHalf> };
 			case R16G16B16A16_UNorm:
-				return { 8, [](const char* a_at) {
-							const auto v = Load<std::array<std::uint16_t, 4>>(a_at);
-							return Rgba{ v[0] / 65535.0f, v[1] / 65535.0f, v[2] / 65535.0f, v[3] / 65535.0f };
-						} };
+				return { 8, &Channels<std::uint16_t, 4, &Unorm<std::uint16_t>> };
 			case R11G11B10_Float:
 				return { 4, [](const char* a_at) {
 							const auto packed = Load<PackedVector::XMFLOAT3PK>(a_at);
@@ -207,67 +219,47 @@ namespace DCLF::Screen
 			case R8G8B8A8_UNorm:
 			case R8G8B8A8_UNorm_sRGB:
 			case R8G8B8A8_Typeless:
-				return { 4, [](const char* a_at) {
-							const auto v = Load<std::array<std::uint8_t, 4>>(a_at);
-							return Rgba{ v[0] / 255.0f, v[1] / 255.0f, v[2] / 255.0f, v[3] / 255.0f };
-						} };
+				return { 4, &Channels<std::uint8_t, 4, &Unorm<std::uint8_t>> };
 			case B8G8R8A8_UNorm:
 			case B8G8R8A8_UNorm_sRGB:
 			case B8G8R8A8_Typeless:
 				return { 4, [](const char* a_at) {
-							const auto v = Load<std::array<std::uint8_t, 4>>(a_at);
-							return Rgba{ v[2] / 255.0f, v[1] / 255.0f, v[0] / 255.0f, v[3] / 255.0f };
+							auto texel = Channels<std::uint8_t, 4, &Unorm<std::uint8_t>>(a_at);
+							std::swap(texel[0], texel[2]);
+							return texel;
 						} };
 			case R32G32_Float:
 			case R32G32_Typeless:
-				return { 8, [](const char* a_at) {
-							const auto v = Load<std::array<float, 2>>(a_at);
-							return Rgba{ v[0], v[1], 0.0f, 1.0f };
-						} };
+				return { 8, &Channels<float, 2, std::identity{}> };
 			case R16G16_Float:
 			case R16G16_Typeless:
-				return { 4, [](const char* a_at) {
-							const auto h = Load<std::array<std::uint16_t, 2>>(a_at);
-							return Rgba{ PackedVector::XMConvertHalfToFloat(h[0]), PackedVector::XMConvertHalfToFloat(h[1]), 0.0f, 1.0f };
-						} };
+				return { 4, &Channels<std::uint16_t, 2, fromHalf> };
 			case R16G16_UNorm:
-				return { 4, [](const char* a_at) {
-							const auto v = Load<std::array<std::uint16_t, 2>>(a_at);
-							return Rgba{ v[0] / 65535.0f, v[1] / 65535.0f, 0.0f, 1.0f };
-						} };
+				return { 4, &Channels<std::uint16_t, 2, &Unorm<std::uint16_t>> };
 			case R8G8_UNorm:
 			case R8G8_Typeless:
-				return { 2, [](const char* a_at) {
-							const auto v = Load<std::array<std::uint8_t, 2>>(a_at);
-							return Rgba{ v[0] / 255.0f, v[1] / 255.0f, 0.0f, 1.0f };
-						} };
+				return { 2, &Channels<std::uint8_t, 2, &Unorm<std::uint8_t>> };
 			case R32_Float:
 			case R32_Typeless:
 			case D32_Float:
 			case R32G8X24_Typeless:
 			case D32_Float_S8X24_UInt:
-				return { 4, [](const char* a_at) { return Rgba{ Load<float>(a_at), 0.0f, 0.0f, 1.0f }; } };
+				return { 4, &Channels<float, 1, std::identity{}> };
 			case R24G8_Typeless:
 			case D24_UNorm_S8_UInt:
 				return { 4, [](const char* a_at) { return Rgba{ (Load<std::uint32_t>(a_at) & 0xFFFFFF) / 16777215.0f, 0.0f, 0.0f, 1.0f }; } };
 			case R16_Float:
-				return { 2, [](const char* a_at) { return Rgba{ PackedVector::XMConvertHalfToFloat(Load<std::uint16_t>(a_at)), 0.0f, 0.0f, 1.0f }; } };
+				return { 2, &Channels<std::uint16_t, 1, fromHalf> };
 			case R16_UNorm:
 			case R16_Typeless:
 			case D16_UNorm:
-				return { 2, [](const char* a_at) { return Rgba{ Load<std::uint16_t>(a_at) / 65535.0f, 0.0f, 0.0f, 1.0f }; } };
+				return { 2, &Channels<std::uint16_t, 1, &Unorm<std::uint16_t>> };
 			case R8_UNorm:
 			case R8_Typeless:
-				return { 1, [](const char* a_at) { return Rgba{ static_cast<std::uint8_t>(*a_at) / 255.0f, 0.0f, 0.0f, 1.0f }; } };
+				return { 1, &Channels<std::uint8_t, 1, &Unorm<std::uint8_t>> };
 			default:
 				return {};
 			}
-		}
-
-		void PutTexel(Picture& a_picture, std::size_t a_index, const Rgba& a_texel)
-		{
-			for (std::size_t c = 0; c < 4; ++c)
-				a_picture.texels[a_index * 4 + c] = DirectX::PackedVector::XMConvertFloatToHalf(a_texel[c]);
 		}
 
 		struct Copies
@@ -315,7 +307,7 @@ namespace DCLF::Screen
 						const auto offset = row * a_copy.rowPitch + std::uint64_t(column) * reader.bytes;
 						if (offset + reader.bytes > a_copy.bytes)
 							return std::nullopt;
-						PutTexel(picture, std::size_t(y) * a_width + x, reader.read(bytes.data() + a_copy.offset + offset));
+						std::ranges::transform(reader.read(bytes.data() + a_copy.offset + offset), &picture.texels[(std::size_t(y) * a_width + x) * 4], DirectX::PackedVector::XMConvertFloatToHalf);
 					}
 				}
 				return picture;
