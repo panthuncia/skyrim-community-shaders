@@ -151,7 +151,7 @@ namespace TextureStreaming
 	};
 	/**
 	 * @brief a_source reports the current demand at each tick, on the worker's thread. It may keep nothing from a_sink.
-	 * False without a scene to judge by: then a texture it did not name may still be needed.
+	 * False without a whole scene to judge by, as in a load: then a texture it did not name may still be needed.
 	 * @param a_ask Asks a frame for what a_source reads, before a tick, on any thread. Its answer is DemandReady, which runs the tick.
 	 */
 	void SetDemandSource(std::function<bool(DemandSink& a_sink)> a_source, std::function<void()> a_ask);

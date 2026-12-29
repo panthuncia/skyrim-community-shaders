@@ -1084,7 +1084,8 @@ namespace TextureStreaming
 				if (source)
 					judged = source(sink);
 			}
-			// Without a scene, as in a load, nothing is wanted, also what the next place uses.
+			// Without a whole scene, as in a load and its hold, what the next place uses may not be wanted yet. Over the target, windows go anyway
+			// (committed > allowance below).
 			const bool releaseAtOnce = judged && a_controller.worldChangeTicks;
 			g_noted.store(sink.noted, std::memory_order_relaxed);
 
@@ -1335,7 +1336,7 @@ namespace TextureStreaming
 				if (!cell)
 					return RE::BSEventNotifyControl::kContinue;
 				const void* world = cell->IsInteriorCell() ? static_cast<const void*>(&interiors) : cell->GetRuntimeData().worldSpace;
-				// In a load there is no scene yet. The tick notes the change, and the first one with the new scene begins to release.
+				// In a load there is no scene yet. The tick notes the change, and the first one with the whole new scene begins to release.
 				if (world && g_playerWorld.exchange(world, std::memory_order_relaxed) != world && g_ticking.load(std::memory_order_relaxed))
 					(void)TickLane().Notify();
 				return RE::BSEventNotifyControl::kContinue;

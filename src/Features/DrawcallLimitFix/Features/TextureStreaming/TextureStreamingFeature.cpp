@@ -12,6 +12,7 @@
 #include "SceneRenderer/Gpu/Pipelines/ProgramFamilySlots.h"
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Direct/Direct.h"
+#include "SceneRenderer/Render/LoadHold.h"
 #include "SceneRenderer/Runtime/SceneGraph.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -280,7 +281,8 @@ namespace DCLF::Features::Streaming
 					}
 				}
 			}
-			return !useDistance || spheres;
+			// Under a load hold the scene still fills, so what it does not want yet may be needed at the hold's end. Memory pressure doesn't ask this.
+			return (!useDistance || spheres) && !LoadHold::Active();
 		}
 
 		/** @brief Null without a window build, else done once it is installed. */
