@@ -58,10 +58,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideObjects
 			return !windows.empty() && length >= windows.size() && ::_wcsnicmp(path, windows.c_str(), windows.size()) == 0;
 		}
 
-		/**
-		 * @brief The verdict of a call site never changes, so it is kept: an entry holds the address shifted left by one and the verdict in the
-		 * low bit.
-		 */
+		/** @brief A call site's verdict never changes, so it is kept: the address shifted left by one, and the verdict in the low bit. */
 		bool IsPluginCode(const void* a_caller)
 		{
 			static std::array<std::atomic<std::uint64_t>, 256> s_verdicts{};
@@ -131,7 +128,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideObjects
 		std::lock_guard guard(patched.lock);
 		if (IsAdopted(patched, vtable) || patched.full)
 			return;
-		// The system's contexts carry a vtable of their own on the heap, which a patch would not outlive.
+		// The system's contexts have a vtable of their own on the heap, which goes with them.
 		MEMORY_BASIC_INFORMATION memory{};
 		if (!::VirtualQuery(vtable, &memory, sizeof(memory)) || memory.Type != MEM_IMAGE)
 			return;

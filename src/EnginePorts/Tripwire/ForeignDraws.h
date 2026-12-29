@@ -20,23 +20,22 @@
 /**
  * @brief Other plugins' draws on the engine's context. docs/development/mod-compatibility.md says what a plugin sees.
  *
- * A call from code outside CS and the game goes to a deferred context of the calling thread, on a side D3D11 device
- * (ForeignDraws/SideDevice.h), with handle arguments unwrapped and the overlay in place of the engine's render targets.
+ * A call from outside CS and the game goes to its thread's deferred context on a side D3D11 device (ForeignDraws/SideDevice.h), with
+ * handles unwrapped and the overlay in place of the engine's render targets.
  *
- * A thread's list ends at its frame boundary: its present, or the game update's end on the main thread. It runs again on each present until
- * the next boundary, so a main-thread menu stays on screen while more frames are rendered than game updates run. A boundary without a
- * draw removes it, and so does a second without a boundary. A piece that writes the plugin's own resources runs exactly once, also when a
- * newer frame replaced it before a present. A replaced piece that only draws on the overlay is dropped, unless it holds maps.
+ * A thread's list ends at its frame boundary: its present, or the game update's end on the main thread. Every present runs it again until the
+ * next boundary, since more frames are rendered than game updates run. A boundary without a draw removes it, and so does a second without
+ * a boundary. A piece that writes the plugin's own resources runs exactly once, even if a newer frame replaced it. A replaced piece that only
+ * draws on the overlay is dropped, unless it holds maps.
  *
- * At the present the lists run into the overlay target, which is copied into one of three ring textures. CS's ImGui frame draws the newest
- * finished one, so overlays show a frame or two late. Draws in a menu's PostDisplay hook become UI layers, each with a ring of its own that
- * the display after them draws under its movie.
+ * The present copies the overlay into one of three ring textures, and CS's ImGui frame draws the newest finished one, a frame or two late.
+ * Draws in a menu's PostDisplay hook become UI layers instead, which the next display draws under its movie.
  */
 namespace RenderGraph::Engine::Tripwire::ForeignDraws
 {
 	/**
-	 * @brief CS code that calls a context handle's method for another caller (a detour on the handle's methods) names that caller for the call's
-	 * duration, so the call is judged by it. A detour called by another CS detour keeps the caller that one named. The calling thread only.
+	 * @brief Names the caller by whom a call of a context handle's method is judged, for CS code that detours those methods. Applies to the calling
+	 * thread for the object's lifetime. A detour called by another CS detour keeps the caller that one named.
 	 */
 	struct OuterCaller
 	{
@@ -55,7 +54,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	const void* JudgedCaller(const void* a_caller);
 
 	/**
-	 * @brief The deferred context a call from a_caller goes to, or null for the engine's and CS's calls and with the switch off.
+	 * @brief The deferred context a call from a_caller goes to. Null for the engine's and CS's calls and with the switch off.
 	 * a_draws and a_dispatches make the thread's list worth running. Any thread.
 	 */
 	ID3D11DeviceContext* For(const void* a_caller, bool a_draws, bool a_dispatches = false);
@@ -64,8 +63,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	ID3D11DeviceContext* Reader(const void* a_caller);
 
 	/**
-	 * @brief Before a plugin's copy, update, map or query on the side device's immediate context: the thread's open list runs there first if it
-	 * holds dispatches and no draws, so compute and the copies that read its results back run in order. Other lists run at the present.
+	 * @brief Before a plugin's copy, update, map or query on the side immediate context: runs the thread's open list there if it holds dispatches
+	 * and no draws, so compute and the copies that read its results stay in order. Other lists run at the present.
 	 */
 	void RunCompute();
 
@@ -76,10 +75,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	void NoteDrawBuffer(ID3D11Buffer* a_buffer);
 
 	/**
-	 * @brief One copy, update, resolve or mip generation of another plugin, for the call's duration. It runs at once on the side immediate
-	 * context, unless it has to follow recorded work: then it goes into the thread's list. That is so while the thread's work on the plugin's own
-	 * resources waits for a present, when the source is an engine texture, whose mirror only a present fills, and for an update of a buffer that
-	 * the thread's draws read (NoteDrawBuffer), so each draw reads what the plugin wrote before it.
+	 * @brief One copy, update, resolve or mip generation of another plugin, for the call's duration. It runs at once on the side immediate context,
+	 * or goes into the thread's list if it must follow recorded work: while the thread's work on the plugin's own resources waits for a present,
+	 * for an engine texture as source (only a present fills its mirror), and for an update of a buffer the thread's draws read (NoteDrawBuffer).
 	 */
 	class OrderedWork
 	{
@@ -103,14 +101,11 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	/** @brief A foreign OMSetRenderTargets: handle render targets become the overlay, a handle depth view its mirror's (EngineMirrors). */
 	void SetRenderTargets(ID3D11DeviceContext* a_context, UINT a_count, ID3D11RenderTargetView* const* a_views, ID3D11DepthStencilView* a_depth);
 
-	/** @brief SetRenderTargets with UAVs, which are unwrapped already. The targets and depth stay as they are when a_count keeps them. */
+	/** @brief SetRenderTargets with UAVs, already unwrapped. The targets stay as they are when a_count keeps them. */
 	void SetRenderTargetsAndViews(ID3D11DeviceContext* a_context, UINT a_count, ID3D11RenderTargetView* const* a_views, ID3D11DepthStencilView* a_depth,
 		UINT a_uavStart, UINT a_uavCount, ID3D11UnorderedAccessView* const* a_uavs, const UINT* a_initialCounts);
 
-	/**
-	 * @brief A foreign OMSetBlendState. While the overlay is the target, a blend that layers colour also writes its coverage, since the overlay is
-	 * laid over the frame by its alpha.
-	 */
+	/** @brief A foreign OMSetBlendState. On the overlay, a blend that layers colour also writes its coverage: the overlay is blended by its alpha. */
 	void SetBlendState(ID3D11DeviceContext* a_context, ID3D11BlendState* a_state, const FLOAT a_factor[4], UINT a_sampleMask);
 
 	/** @brief The state the calling thread's plugin bound, not the one SetBlendState put in its place. */
@@ -123,7 +118,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	void NoteClear(ID3D11RenderTargetView* a_view);
 	void NoteClear(ID3D11UnorderedAccessView* a_view);
 
-	/** @brief The thread's open list holds something the plugin may not do again (a depth clear, a list of its own): it runs even when replaced. */
+	/** @brief The open list holds something the plugin may not do again (a depth clear, a list of its own), so it runs even when replaced. */
 	void NoteKept();
 
 	/** @brief A foreign SOSetTargets: whether draws write buffers of the plugin's from now on. */
@@ -132,25 +127,25 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	void ClearState(ID3D11DeviceContext* a_context);
 
 	/**
-	 * @brief True with a_result set when the map went to the thread's deferred context (a discard or no-overwrite map of a plugin's own dynamic
-	 * resource) or read a staging resource (Readbacks.h). False leaves it to the engine's context handle.
+	 * @brief True with a_result set for a discard or no-overwrite map of a plugin's own dynamic resource, which goes to the deferred context, and
+	 * for a read of a staging resource (Readbacks.h). False leaves the map to the engine's context handle.
 	 */
 	bool Map(const void* a_caller, ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out,
 		HRESULT& a_result);
 
-	/** @brief True when it closed a map Map took. */
+	/** @brief True for a map that Map took. */
 	bool Unmap(ID3D11Resource* a_resource, UINT a_subresource);
 
 	/** @brief The calling thread's frame boundary: what it recorded since the last one becomes what presents run. */
 	void EndThreadFrame();
 
-	/** @brief For the test runner, any thread: the next present saves the overlays as a PNG at a_path. */
+	/** @brief For the test runner: the next present saves the overlays as a PNG at a_path. Any thread. */
 	void RequestPresentedShot(std::filesystem::path a_path);
 
-	/** @brief At the present: serves a requested shot, with a GPU wait. It holds the plugins' draws alone, since there is no D3D11 back buffer. */
+	/** @brief At the present: serves a requested shot, with a GPU wait. It holds only the plugins' draws. */
 	void ServePresentedShot();
 
-	/** @brief The view a plugin's bind takes: for an engine view its mirror's, or null without one. The mirror goes with the thread's list. Any thread. */
+	/** @brief The view a plugin's bind takes: for an engine view its mirror's, or null without one. The thread's list holds the mirror. Any thread. */
 	ID3D11ShaderResourceView* ShaderResource(ID3D11ShaderResourceView* a_view);
 
 	/** @brief On an engine texture, a view of its mirror. */
@@ -181,10 +176,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	using SideMappedCallback = std::function<void(std::shared_ptr<SideTextureMapping>)>;
 
 	/**
-	 * @brief Follows a side texture a plugin may keep writing, since native cannot read it. The callback gets what it holds once the lists
-	 * recorded so far ran, then the newest contents after later writes, each time once the reader is done with the last. Writes through the side
-	 * device's own context, past the engine's handles, are not seen. The render thread never waits for the GPU here.
-	 * Returns a token for UnwatchSideTexture, 0 for a texture DescribeSideTexture refuses. Any thread.
+	 * @brief Follows a side texture that a plugin may keep writing. The callback gets its contents once the lists recorded so far ran, and again
+	 * after later writes, each time once the reader is done with the last. Writes past the engine's handles are not seen. Never waits for
+	 * the GPU. Returns a token for UnwatchSideTexture, 0 for a texture DescribeSideTexture refuses. Any thread.
 	 */
 	std::uint64_t WatchSideTexture(ID3D11Texture2D* a_texture, SideMappedCallback a_onMapped);
 
@@ -219,15 +213,14 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	HRESULT NativeBackBuffer(const void* a_caller, REFIID a_riid, void** a_out);
 
 	/**
-	 * @brief Keeps other plugins' render hooks on one thread at a time. a_target is the code about to be called; empty for CS's and the game's.
-	 * Native runs menus' PostDisplay on the main thread and, with CS_NATIVE_PRESENT_HOOKS=0, the Present chain on the render thread. The engine
-	 * runs both on one, and a plugin that draws ImGui from both (FLICK) breaks when they overlap.
-	 * Order: the engine's movie lock and menu stack lock, then this one. The Present side takes this one first, so CS's code under it must take
-	 * neither of the other two.
+	 * @brief Lets one thread at a time run other plugins' render hooks. a_target is the code about to be called; empty for CS's and the game's.
+	 * Menus' PostDisplay runs on the main thread and, with CS_NATIVE_PRESENT_HOOKS=0, the Present chain on the render thread. A plugin that
+	 * draws ImGui from both (FLICK) breaks when they overlap.
+	 * Order: the engine's movie lock and menu stack lock, then this one. Code under it must take neither of the other two.
 	 */
 	std::unique_lock<std::recursive_mutex> SerializeForeignHook(const void* a_target);
 
-	/** @brief An object a plugin may get from the side device answers GetDevice with the engine's device from then on (SideObjects.h). Any thread. */
+	/** @brief Patches the object's class so that GetDevice gives plugins the engine's device (SideObjects.h). Any thread. */
 	void AdoptSideObject(ID3D11DeviceChild* a_object);
 
 	template <class T>
@@ -238,7 +231,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		return a_result;
 	}
 
-	/** @brief The ID3D10Multithread of the engine's context or device for a plugin. It locks the side immediate context, where the plugin's work ends up. */
+	/** @brief The ID3D10Multithread of the engine's context or device for a plugin. It locks the side immediate context. */
 	HRESULT QueryMultithread(IUnknown* a_handle, void** a_out);
 
 	/** @brief Whether any of a_objects is an engine handle, which the side device cannot use. */
@@ -253,8 +246,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	bool HasNativeOverlay();
 
 	/**
-	 * @brief A plugin's GetDesc of an engine texture handle. A target whose memory is made on demand reports its full shape, as plugins read a
-	 * description once and keep it. Does nothing for other callers and textures. Any thread.
+	 * @brief A plugin's GetDesc of an engine texture handle. A target made on demand reports its full shape, since plugins keep a description they
+	 * read once. Does nothing for other callers and textures. Any thread.
 	 */
 	void DescribeForPlugin(const void* a_caller, const ID3D11Texture2D* a_texture, D3D11_TEXTURE2D_DESC& a_desc);
 
@@ -270,8 +263,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	void BeginUiLayers();
 
 	/**
-	 * @brief Where a display starts: the thread's draws since the last cut become the next UI layer, which that display draws under its movie.
-	 * Returns the layer's index. -1 without such draws, with a map open on the list or with kMaxUiLayers cut; draws then stay in the top overlay.
+	 * @brief Where a display starts: the thread's draws since the last cut become the next UI layer, drawn under that display's movie. Returns its
+	 * index, or -1 without such draws, with a map open or with kMaxUiLayers cut. The draws then stay in the top overlay.
 	 */
 	int CutUiLayer();
 
@@ -286,10 +279,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		UiLayerScope& operator=(const UiLayerScope&) = delete;
 	};
 
-	/**
-	 * @brief Render owner, where a display starts: a view of layer a_index's newest finished texture, premultiplied, or null when it has none.
-	 * ResolveNativeUiLayer turns it into native's descriptor.
-	 */
+	/** @brief Where a display starts: layer a_index's newest finished texture, premultiplied, or null without one. Render owner. */
 	winrt::com_ptr<ID3D11ShaderResourceView> UiLayerView(int a_index);
 
 	bool ResolveNativeUiLayer(const ID3D11ShaderResourceView* a_view, std::uint32_t& a_index, std::shared_ptr<const void>& a_owner);
@@ -332,7 +322,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	/** @brief The calling thread's open list binds a null shader, input layout or geometry buffer and must not run. */
 	void PoisonList();
 
-	/** @brief Plain for an object whose draws could hang the GPU without it. One that becomes null (made on the engine's device) poisons the list. */
+	/** @brief Plain, for an object without which a draw could hang the GPU. Poisons the list when it becomes null. */
 	template <class T>
 	T* Essential(T* a_object)
 	{

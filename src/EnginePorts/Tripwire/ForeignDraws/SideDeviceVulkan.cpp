@@ -36,10 +36,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 			};
 		}
 
-		/**
-		 * @brief DXVK adopts native's VkDevice and graphics queue, under native's queue lock. It keeps an image it describes in GENERAL from
-		 * then on, so native imports ring textures and engine mirrors as they are.
-		 */
+		/** @brief DXVK on native's VkDevice and graphics queue, under native's queue lock. It keeps an image it describes in GENERAL from then on. */
 		class VulkanBackend final : public Backend
 		{
 		public:
@@ -124,9 +121,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 					return nullptr;
 				}
 				mirror->rest = *rest;
-				// DXVK clears a new texture in its own stream, which would reach the queue after native's first copy into it. The callback flushes
-				// that stream now and runs once the clear is on the queue. DXVK skips a flush with nothing recorded on the context, and does not
-				// count its own clear, so an event is recorded first.
+				// DXVK clears a new texture in its own stream, which could reach the queue after native's first copy. The callback flushes the stream and
+				// runs once the clear is on the queue. DXVK doesn't count its own clear as work, so an event is recorded first or the flush is skipped.
 				winrt::com_ptr<ID3D11Query> event;
 				constexpr D3D11_QUERY_DESC kEvent{ D3D11_QUERY_EVENT, 0 };
 				if (const HRESULT result = device->CreateQuery(&kEvent, event.put()); FAILED(result)) {

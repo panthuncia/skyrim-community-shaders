@@ -3,15 +3,13 @@
 #include <d3d11.h>
 
 /**
- * @brief What other plugins' own objects answer to GetDevice.
+ * @brief What other plugins' own objects, which live on the side device, answer to GetDevice.
  *
- * They live on the side device (SideDevice.h). A plugin that takes its device from its own texture would bind on the side device's
- * immediate context, past its thread's list, and hand engine handles to a device that cannot take them. So the GetDevice slot of the
- * side device's classes is patched, and another plugin gets the engine's device handle there.
+ * A plugin that took the side device from its own texture would bind on that device's immediate context, past its thread's list, and hand it
+ * engine handles. So the GetDevice slot of the side device's classes is patched and gives plugins the engine's device handle.
  *
- * On D3D12 the classes are the system d3d11.dll's, which every D3D11 device in the process shares, so only an answer that is the side
- * device is replaced. CS, the game, the side device's own modules and other system code (Direct2D, video, drivers) keep the side
- * device, since they pass it on to D3D11. So does IDXGIDeviceSubObject::GetDevice (a texture's IDXGISurface).
+ * On D3D12 every D3D11 device in the process shares the classes, so only an answer that is the side device is replaced. CS, the game, the
+ * side device's modules and other system code (Direct2D, video, drivers) keep it. So does IDXGIDeviceSubObject::GetDevice.
  */
 namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideObjects
 {

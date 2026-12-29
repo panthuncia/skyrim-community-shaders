@@ -1,11 +1,8 @@
 #pragma once
 
-// The engine's textures other plugins use on the side device (ForeignDraws). The side device shares no D3D11 objects with native, so
-// each engine texture a plugin binds, views or copies from gets a mirror: a texture both devices use, into which native copies the
-// engine texture at the present that runs the plugin's lists. Not the engine's own image, which moves between layouts and versions
-// through the frame, and which a plugin's writes must not change.
-//
-// Engine render target views become the overlay target instead (ForeignDraws). A copy, update or map into an engine texture is dropped.
+// The engine's textures on the side device. A texture a plugin binds, views or copies from gets a mirror that both devices use. Native copies
+// the engine texture into it at the present that runs the plugin's lists. The engine's own image can't be shared: it moves between layouts
+// and versions through the frame, and plugins must not change it.
 
 #include <d3d11.h>
 #include <winrt/base.h>
@@ -22,14 +19,11 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 
 namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 {
-	/** @brief Lists that use a mirror hold it, so it outlives every list that reads it. */
+	/** @brief Held by every list that reads it. */
 	struct Mirror;
 	using MirrorPtr = std::shared_ptr<Mirror>;
 
-	/**
-	 * @brief The view of the texture's mirror that matches a_handle. Null when the texture cannot be mirrored (logged once).
-	 * a_used gets the mirror. Any thread.
-	 */
+	/** @brief The view on the mirror that matches a_handle, with the mirror in a_used. Null when it cannot be mirrored (logged once). Any thread. */
 	ID3D11ShaderResourceView* ShaderResource(SideDevice::Backend& a_side, ID3D11ShaderResourceView* a_handle, MirrorPtr& a_used);
 
 	/** @brief The same for an engine depth stencil view handle. */
@@ -42,21 +36,21 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 	HRESULT CreateDepthStencilView(SideDevice::Backend& a_side, ID3D11Resource* a_resource, const D3D11_DEPTH_STENCIL_VIEW_DESC* a_desc,
 		ID3D11DepthStencilView** a_out);
 
-	/** @brief The mirror's texture for an engine texture a plugin copies from, as ShaderResource. */
+	/** @brief The mirror's texture for an engine texture a plugin copies from. */
 	ID3D11Texture2D* Texture(SideDevice::Backend& a_side, ID3D11Resource* a_handle, MirrorPtr& a_used);
 
-	/** @brief The mirror whose side-device texture this is, or null. Cheap when there are none. */
+	/** @brief The mirror with this side-device texture, or null. Cheap when there are none. */
 	MirrorPtr OfTexture(const ID3D11Resource* a_sideTexture);
 
 	/** @brief A plugin's list uses a_mirror, so an engine texture made on demand needs its memory. Any thread. */
 	void Want(const MirrorPtr& a_mirror);
 
-	/** @brief The mirror that a side-device view belongs to, or null. Cheap when there are none. */
+	/** @brief The mirror a side-device view is on, or null. Cheap when there are none. */
 	MirrorPtr UsedBy(const void* a_sideView);
 
 	/**
-	 * @brief Native's present, render owner, before the side device runs lists that use a_mirrors: copies the engine textures' current
-	 * versions into them after the frame's epochs, then waits until that is on the queue. Skips a texture whose shape changed.
+	 * @brief At the present, render owner, before lists that use a_mirrors run: copies the engine textures into them and waits until that is on the
+	 * queue. Skips a texture whose shape changed.
 	 */
 	void Refresh(std::span<const MirrorPtr> a_mirrors);
 

@@ -40,9 +40,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 		}
 
 		/**
-		 * @brief D3D11On12 on native's own device and graphics queue. Ring textures are made with simultaneous access, so they stay in the
-		 * common state for both APIs. D3D11On12 submits whenever it flushes, from any thread, which D3D12 queues allow, and its work is only
-		 * ever ordered before native's later submissions.
+		 * @brief D3D11On12 on native's own device and graphics queue. Ring textures have simultaneous access, so they stay in the common state. It may
+		 * submit from any thread, which D3D12 queues allow.
 		 */
 		class D3D12Backend final : public Backend
 		{
@@ -94,10 +93,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 				return MakeTexture(a_name, desc, flags, D3D12_RESOURCE_STATE_COMMON);
 			}
 
-			/**
-			 * A mirror has the engine texture's own description, so the copy is between like resources. It rests in the copy destination state,
-			 * which native copies into. Depth cannot have simultaneous access, so it is acquired around the side device's use.
-			 */
+			/** Has the engine texture's own description, so the copy is between like resources. Depth cannot have simultaneous access. */
 			std::shared_ptr<RingTexture> MakeMirror(const char* a_name, const D3D11_TEXTURE2D_DESC& a_desc, rhi::Resource a_source, bool a_sizeOfDesc) override
 			{
 				rhi::D3D12ResourceInfo info{};
@@ -143,9 +139,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 			}
 
 			/**
-			 * @brief A copy of a few bytes. Once the process has made a resource in a GPU upload heap, D3D11On12 takes back the memory of
-			 * discarded maps only when it submits commands. A hidden ImGui menu maps its buffers every frame and draws nothing, so
-			 * without this each frame's maps would stay allocated until memory runs out.
+			 * @brief A copy of a few bytes. Once the process has a resource in a GPU upload heap, D3D11On12 frees discarded maps only when it submits
+			 * commands. A hidden ImGui menu maps its buffers every frame and draws nothing, so memory would run out.
 			 */
 			void EnsureWork() override { immediate->CopyResource(workTo.get(), workFrom.get()); }
 

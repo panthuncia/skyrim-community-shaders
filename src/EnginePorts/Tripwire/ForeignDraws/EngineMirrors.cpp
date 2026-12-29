@@ -123,7 +123,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			       shape.Format == a_desc.Format && shape.SampleDesc.Count == a_desc.SampleDesc.Count;
 		}
 
-		/** @brief Made, or remade for a new shape, under the side context's lock (making one uses it) and the cache's. Null when it cannot be mirrored. */
+		/** @brief Made, or remade for a new shape. Under the side context's lock and the cache's. Null when it cannot be mirrored. */
 		MirrorPtr MirrorOfLocked(Cache& a_cache, SideDevice::Backend& a_side, ID3D11Texture2D* a_texture)
 		{
 			if (!a_texture || a_cache.refused.contains(a_texture))
@@ -183,9 +183,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 		using CreateView = HRESULT (STDMETHODCALLTYPE ID3D11Device::*)(ID3D11Resource*, const DescT*, ViewT**);
 
 		/**
-		 * @brief The engine texture whose mirror a view handle gets. While the render thread draws the world, Terrain Blending has its
-		 * blended depth in the engine's main depth view field. A plugin that takes the view on the game thread then means the main depth,
-		 * and the blended depth only has memory inside the frame.
+		 * @brief The engine texture whose mirror a view handle gets. While the render thread draws the world, Terrain Blending puts its blended
+		 * depth, which has memory only inside the frame, in the engine's main depth view field. A plugin that takes that view means the main depth.
 		 */
 		winrt::com_ptr<ID3D11Texture2D> SourceOf(ID3D11View* a_view)
 		{
@@ -349,8 +348,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 		std::vector<ExternalWork::Access> accesses;
 		for (const auto& mirror : a_mirrors) {
 			auto source = GraphResourceOf(mirror->source.get());
-			// Once the shape changed, the next bind makes a new mirror and this one keeps its last copy: a view a plugin made on it cannot
-			// follow. A target made on demand has another shape while it has no memory, so its mirror keeps what it holds.
+			// After a change of shape this mirror keeps its last copy, since a plugin's view on it cannot follow; the next bind makes a new one. A
+			// target made on demand also has another shape while it has no memory.
 			D3D11_TEXTURE2D_DESC desc{};
 			mirror->source->GetDesc(&desc);
 			if (!source || !source->GetAPIResource().GetHandle().valid() || !SameShape(*mirror, desc))
@@ -361,7 +360,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 		if (copies->empty())
 			return;
 		ZoneScopedN("CS.ForeignDraws.MirrorCopies");
-		// A mirror was made in an earlier update or this one, so this waits for submission order only.
+		// Mirrors are made before the lists that use them, so this waits for submission order only.
 		for (const auto& copy : *copies)
 			copy.mirror->texture->made.wait(false, std::memory_order_acquire);
 		const bool submitted = ExternalWork::SubmitInOrder("foreign draws: engine texture mirrors", accesses, [&](rhi::CommandList& a_list) {
