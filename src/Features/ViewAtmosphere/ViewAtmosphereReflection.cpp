@@ -93,12 +93,6 @@ namespace
 		bool operator==(const ReflectionInputs&) const = default;
 	};
 
-	/** @brief Whether this frame's readers bind the clouds' outputs: the adopted revision has them on and a cloud run wrote them. */
-	bool CloudsOnGraph()
-	{
-		return globals::features::physicalSky.VolumetricCloudsEnabled() && VolumetricCloudsPasses::OutputsWritten();
-	}
-
 	/** @brief The medium's flags, from what the registration binds and this frame's state. */
 	ViewAtmosphere::ReflectionFlags FlagsOf(const ReflectionInputs& a_inputs)
 	{
@@ -195,7 +189,7 @@ struct ViewAtmosphereReflection::Impl
 	static ReflectionInputs InputsNow()
 	{
 		ReflectionInputs inputs;
-		inputs.clouds = CloudsOnGraph();
+		inputs.clouds = VolumetricCloudsPasses::OutputsWritten();
 		const auto& ibl = globals::features::ibl;
 		inputs.ibl = ibl.loaded && ibl.settings.EnableIBL.Get() != 0;
 		inputs.probes = globals::features::skylighting.loaded;
@@ -217,7 +211,7 @@ struct ViewAtmosphereReflection::Impl
 			return false;
 		// Readers wait for the cloud client: with the clouds on, only a registration that
 		// binds their outputs runs, once they are written.
-		return a_inputs.clouds == CloudsOnGraph();
+		return a_inputs.clouds == VolumetricCloudsPasses::OutputsWritten();
 	}
 
 	void Commit()

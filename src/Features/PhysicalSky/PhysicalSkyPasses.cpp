@@ -111,12 +111,6 @@ namespace
 		}
 	};
 
-	/** @brief Whether the adopted revision has the clouds on, and a run of the cloud client wrote their outputs. */
-	bool CloudsOnGraph(const PhysicalSky& a_feature)
-	{
-		return a_feature.VolumetricCloudsEnabled() && VolumetricCloudsPasses::OutputsWritten();
-	}
-
 	using Lut = PhysicalSkyPasses::Lut;
 	constexpr auto kLutCount = static_cast<std::size_t>(Lut::Count);
 	// The four LutGen dispatches in LUTGEN order, then the disk phase LUT.
@@ -527,7 +521,7 @@ void PhysicalSkyPasses::BeginFrame(PhysicalSky& a_feature)
 	// An adopted off switch applies to this frame already, since its clients and textures are gone. An on switch waits for Reset.
 	if (!a_feature.IsActive())
 		a_feature.cbData = {};
-	else if (!a_feature.VolumetricCloudsEnabled() || !VolumetricCloudsPasses::OutputsWritten())
+	else if (!VolumetricCloudsPasses::OutputsWritten())
 		// Before the clouds' first run draws read zero views, and zero transmittance is a black sky.
 		a_feature.cbData.enableVolumetricClouds = 0;
 	a_feature.BindCloudPlacement();
@@ -593,7 +587,7 @@ void PhysicalSkyPasses::AccumShadow(const PhysicalSky& a_feature)
 				missing = "Cloud Shadows layer";
 		}
 		note(missing);
-		inputs.clouds = CloudsOnGraph(a_feature);
+		inputs.clouds = VolumetricCloudsPasses::OutputsWritten();
 	} else {
 		// The map menu has no shadows.
 		latch.clear = 1;
@@ -616,7 +610,7 @@ void PhysicalSkyPasses::AccumShadow(const PhysicalSky& a_feature)
 	state.shadow = latch;
 }
 
-void PhysicalSkyPasses::GenerateSkyTail(const PhysicalSky& a_feature)
+void PhysicalSkyPasses::GenerateSkyTail()
 {
 	if (!IsActive())
 		return;
@@ -625,12 +619,12 @@ void PhysicalSkyPasses::GenerateSkyTail(const PhysicalSky& a_feature)
 	// only the tail notes the clouds.
 	const auto* last = state.shadowObserved.Latest();
 	ShadowSeen seen = last ? *last : ShadowSeen{};
-	seen.inputs.clouds = CloudsOnGraph(a_feature);
+	seen.inputs.clouds = VolumetricCloudsPasses::OutputsWritten();
 	state.shadowObserved.Observe(seen);
 	state.tail = true;
 }
 
-void PhysicalSkyPasses::StageComposite(const PhysicalSky& a_feature)
+void PhysicalSkyPasses::StageComposite()
 {
 	if (!IsActive())
 		return;
@@ -644,7 +638,7 @@ void PhysicalSkyPasses::StageComposite(const PhysicalSky& a_feature)
 		return;
 	CompositeInputs inputs;
 	inputs.main = frame->main;
-	inputs.clouds = CloudsOnGraph(a_feature);
+	inputs.clouds = VolumetricCloudsPasses::OutputsWritten();
 	state.compositeObserved.Observe(inputs);
 	state.compositeFrame = RenderGraph::FrameClock::BeginFrame();
 }

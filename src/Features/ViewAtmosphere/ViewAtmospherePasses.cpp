@@ -293,7 +293,7 @@ struct ViewAtmospherePasses::Impl
 		inputs.skyLut = sky.loaded;
 		// The clouds ran at Physical Sky's Prepass this frame. Until a run wrote their targets, nothing may read them. The key also
 		// needs the clouds on in its revision.
-		inputs.clouds = sky.loaded && sky.VolumetricCloudsEnabled() && VolumetricCloudsPasses::OutputsWritten();
+		inputs.clouds = VolumetricCloudsPasses::OutputsWritten();
 		return inputs;
 	}
 

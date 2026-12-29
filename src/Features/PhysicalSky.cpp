@@ -2133,10 +2133,10 @@ void PhysicalSky::Prepass()
 		// Atmosphere and Fog's composite reads the sky tail, and its medium replaces the aerial perspective.
 		const auto& viewAtmosphere = globals::features::viewAtmosphere;
 		if (viewAtmosphere.settings.enabled && viewAtmosphere.CompositeEnabled())
-			PhysicalSkyPasses::Get().GenerateSkyTail(*this);
+			PhysicalSkyPasses::Get().GenerateSkyTail();
 		if (!viewAtmosphere.IsPrepared())
 			PhysicalSkyPasses::Get().AccumShadow(*this);
-		PhysicalSkyPasses::Get().StageComposite(*this);
+		PhysicalSkyPasses::Get().StageComposite();
 
 		if (!renderVolumetricClouds) {
 			if (!volumetricNeutralCleared)

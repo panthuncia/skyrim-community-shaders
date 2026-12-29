@@ -84,10 +84,10 @@ public:
 	void AccumShadow(const PhysicalSky& a_feature);
 
 	/** @brief Stages the AP composite at the feature's Prepass, and notes what it reads as AccumShadow does. */
-	void StageComposite(const PhysicalSky& a_feature);
+	void StageComposite();
 
 	/** @brief When ViewAtmosphere's composite asks for the sky tail. */
-	void GenerateSkyTail(const PhysicalSky& a_feature);
+	void GenerateSkyTail();
 	~PhysicalSkyPasses();
 
 	struct Impl;
