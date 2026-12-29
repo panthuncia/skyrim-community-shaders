@@ -175,7 +175,7 @@ namespace SceneRenderer
 			},
 			std::move(background));
 		f.counters.requested.fetch_add(1, std::memory_order_relaxed);
-		lane.dirty = true;
+		(StartupOnly(a_key) ? lane.dirtyUnasked : lane.dirty) = true;
 		if (!precompile.forward.keys.contains(a_key))
 			logger::warn("[DCLF] on-demand pipeline build: {} runtime VS {:08X} PS {:08X}, colour {} colour 2 {} depth {}", DescribeKey(a_key), a_key.runtimeVertex,
 				a_key.runtimePixel, static_cast<int>(forwardTargets.colour), static_cast<int>(forwardTargets.colour2), static_cast<int>(forwardTargets.depth));

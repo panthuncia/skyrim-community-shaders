@@ -160,7 +160,7 @@ namespace SceneRenderer
 			if (found == s.entries.end())
 				return;
 			auto& entry = found->second;
-			lane.dirty = true;
+			(StartupOnly(key) ? lane.dirtyUnasked : lane.dirty) = true;
 			if (!artifact) {
 				precompile.shadow.listWhenBuilt.erase(key);
 				if (StartupOnly(key))

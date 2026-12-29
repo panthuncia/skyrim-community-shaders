@@ -388,6 +388,7 @@ namespace SceneRenderer
 			// Finished builds, without the startup step's.
 			std::uint32_t playBuildsFinished = 0;
 			std::uint32_t setPublishes = 0, shadowSetPublishes = 0;
+			std::uint32_t catalogs = 0, catalogsUnannounced = 0;  // published, and of them without a wake of the scene lane
 			struct DrawFamilyCounters
 			{
 				const char* label = nullptr;
