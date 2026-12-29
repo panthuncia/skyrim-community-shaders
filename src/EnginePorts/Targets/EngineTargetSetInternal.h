@@ -75,10 +75,8 @@ namespace RenderGraph::Engine::Targets
 			UnbackedColour{ RT::kNORMAL_TAAMASK_SSRMASK_DOWNSAMPLED, "the engine's frame clear only (dropped); SSR reads ImageSpace::SSRMaskDownsampled" },
 		};
 
-		// The volumetric lighting accumulation volumes (RENDER_TARGETS_3D 0 and 1).
 		inline constexpr const char* kUnbackedVolume = "none: the volumetric lighting port draws VolumetricLighting::Volume";
-
-		/** @brief The volumetric lighting accumulation volumes. */
+		/** @brief The volumetric lighting accumulation volumes (RENDER_TARGETS_3D 0 and 1). */
 		bool UnbackedVolume(std::uint32_t a_index);
 
 		/** @brief One engine field. */
