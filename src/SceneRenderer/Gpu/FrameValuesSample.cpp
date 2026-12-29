@@ -1039,19 +1039,13 @@ namespace SceneRenderer
 			}
 			// A block whose write handed a copy is expanded by every render's upload. A write that could have and did not drops the block's earlier
 			// copy, and its rows are staged even when equal: the drawn rows hold the last expansion.
-			if (deferred.renderExpands) {
-				const bool held = write.held != nullptr;
+			const bool held = deferred.renderExpands && write.held;
+			if (deferred.renderExpands)
 				a_mine.held.push_back({ item.boneOffset, item.boneRows, static_cast<std::uint8_t>(deferred.paletteClass), item.firstPerson, std::move(write.held) });
-				if (held) {
-					if (deferred.listed->mover && changes)
-						a_mine.owed.insert(a_mine.owed.begin() + static_cast<std::ptrdiff_t>(deferred.owedAt), item.geometry.get());
-					continue;
-				}
-			}
 			// A new owner's block is staged even when equal, as above. A class's block has no previous rows.
 			const auto at = PaletteRowsOf(item.boneOffset, item.boneRows);
 			const std::size_t bytes = std::size_t(item.boneRows) * sizeof(PaletteRow);
-			if (deferred.renderExpands || !deferred.listed->paletteOwn || std::memcmp(&paletteOut[at.current], write.palette, bytes) != 0) {
+			if (!held && (deferred.renderExpands || !deferred.listed->paletteOwn || std::memcmp(&paletteOut[at.current], write.palette, bytes) != 0)) {
 				std::memcpy(&paletteOut[at.current], write.palette, bytes);
 				a_mine.paletteRuns.emplace(a_mine.paletteRuns.begin() + static_cast<std::ptrdiff_t>(deferred.paletteRunsAt), at.current, item.boneRows);
 				changes = true;
@@ -1079,41 +1073,30 @@ namespace SceneRenderer
 		// RaceMenu may have stored a new partition. The main thread reads the skin (SkinPartitionWatch::CheckHolders).
 		if (item.skinPartition && a_out.watched && a_out.watched->contains(item.skinPartition))
 			SkinPartitionWatch::NoteHolder(item.geometry.get(), item.skinPartition);
-		// The frame after motion stops, the update copies current to previous, which keeps the skin due once more.
 		auto& geometry = *item.geometry;
 		const float* current = nullptr;
-		const float* previous = nullptr;
 		const bool parts = g_paletteParts.load(std::memory_order_relaxed);
 		const auto begin = parts ? Util::ClockNs() : 0;
-		// The block's last written current, which the engine's update would copy to previous: a continued block's current half.
-		const auto at = PaletteRowsOf(item.boneOffset, item.boneRows);
-		const bool lastKnown = a_continued && std::size_t(at.current) + item.boneRows <= a_out.paletteOut.size();
-		const float* lastCurrent = lastKnown ? a_out.paletteOut[at.current].v : nullptr;
 		// An actor's palette steps on its record's clock; a placement's has none.
 		std::uint8_t clock = kNoClock;
 		const std::shared_ptr<const WriterPublish::BonePivots>* pivots = nullptr;
 		const ScenePublish::Placement* placement = nullptr;
-		// The actor's record publishes no palette for a skin whose bones it could not read (one from an earlier 3D, or one with an unbound
-		// bone). The block then keeps its owner's last rows, or a new owner's draws
-		// nothing.
+		// The actor's record publishes no palette for a skin whose bones it could not read (one from an earlier 3D, or one with an unbound bone). The
+		// block then keeps its owner's last rows, or a new owner's draws nothing.
 		if (a_published && a_published->bonesStale)
 			return UnsampledPalette(item, a_own, a_out, a_mine);
-		// A skin its publish saw replaced outside the engine's writers (its capture is asked for) still takes the record's palette when the
-		// row count fits the block. Holding the last rows would freeze the skin in place while the body moves. Counted.
-		if (a_published && a_published->skinUnplanned && a_record && a_published->paletteRows == item.boneRows)
-			++a_mine.unplannedSkins;
 		if (a_published && a_record && a_published->paletteRows == item.boneRows) {
+			// A skin its publish saw replaced outside the engine's writers (its capture is asked for) still takes the record's palette. Holding the last
+			// rows would freeze the skin in place while the body moves. Counted.
+			if (a_published->skinUnplanned)
+				++a_mine.unplannedSkins;
 			clock = ActorClockOf(*a_record);
-			// The record's palette is current, and previous is what the engine's update would have kept: the block's last
-			// current (once a frame, as the sampling job runs once a frame), or the current itself for a new block.
 			current = a_record->palette[a_published->paletteAt].data();
-			previous = lastCurrent ? lastCurrent : current;
 			pivots = &a_published->pivots;
 		} else if (const auto placedState = a_out.scene.PlacementOf(&geometry, placement);
 			placement && placement->palette && placement->palette->size() == item.boneRows) {
-			// A skin no actor record carries: its palette from the placement its writers took, previous as for an actor's.
+			// A skin no actor record carries: its palette from the placement its writers took.
 			current = placement->palette->front().data();
-			previous = lastCurrent ? lastCurrent : current;
 		} else {
 			// The skin was replaced by one with another bone count, and the plan still draws the old one, whose bones may be freed: the block
 			// waits for the new skin's plan as a stale one does. A plan that doesn't follow the capture its publish asked for is a miss.
@@ -1132,9 +1115,11 @@ namespace SceneRenderer
 			});
 			return UnsampledPalette(item, a_own, a_out, a_mine);
 		}
-		// A new owner's first palette has no motion: its previous half is its current one.
-		if (!a_continued)
-			previous = current;
+		// What the engine's update would copy to previous: a continued block's last current (the job runs once a frame, as the update does), so a skin
+		// stays due once more after its motion stops. A new owner's first palette has no motion.
+		const auto at = PaletteRowsOf(item.boneOffset, item.boneRows);
+		const bool lastKnown = a_continued && std::size_t(at.current) + item.boneRows <= a_out.paletteOut.size();
+		const float* previous = lastKnown ? a_out.paletteOut[at.current].v : current;
 		const auto updated = parts ? Util::ClockNs() : 0;
 		++a_mine.skins;
 		::DCLF::Diagnostics::Notify(::DCLF::Diagnostics::PaletteBlockSampled{ clock != kNoClock && a_record ? a_record->actor : nullptr, &geometry,
@@ -1148,6 +1133,7 @@ namespace SceneRenderer
 		}
 		return written;
 	}
+
 	void FrameValues::Impl::SampleRoots(const SampleOut& a_out, std::vector<std::vector<std::uint32_t>>& a_rootChanged)
 	{
 		auto& out = a_out.out;
