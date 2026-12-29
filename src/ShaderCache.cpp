@@ -1938,8 +1938,7 @@ namespace SIE
 			// The store must read this file again before anything is rebuilt.
 			Util::BeginShaderStoreGeneration();
 			RenderGraphRuntime::RequestShaderReload(filePath.generic_string());
-			std::string lowerPath = filePath.generic_string();
-			std::transform(lowerPath.begin(), lowerPath.end(), lowerPath.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			const std::string lowerPath = Util::ToLower(filePath.generic_string());
 			if (lowerExtension == ".hlsl" && (lowerPath.find("/drawcalllimitfix/") != std::string::npos || lowerPath.find("/scenerenderer/") != std::string::npos)) {
 				logger::info("Shader watcher: {} is Drawcall Limit Fix's; its pipelines are rebuilt, the shader cache kept", filePath.string());
 				return;
