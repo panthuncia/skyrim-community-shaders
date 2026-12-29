@@ -7,19 +7,16 @@
 /**
  * @brief The simulation step: what moves the NPCs, physics, scripts and the world, and when CS takes their results.
  *
- * One of two variants runs, chosen at the game's start (the "Simulation Lane" setting): the engine's own order with one step in every unpaused
- * Main::Update (UpdateStep.cpp), or the lane, which steps at its own rate beside the main thread's updates (Simulation/Lane). Only the chosen
- * one's hooks are written, so a change takes a restart.
+ * One of two variants runs, chosen at the game's start: the engine's own order with one step in every unpaused Main::Update (UpdateStep.cpp), or the lane,
+ * which steps at its own rate beside the main thread's updates (Simulation/Lane). Only the chosen one's hooks are written. Both end a step at SyncPoint,
+ * and what CS reads of the simulation comes from the records sealed there (Publication.h).
  *
- * Both end a step at SyncPoint, and what CS reads of the simulation comes from the records sealed there (Publication.h).
- *
- * Plugins: once the game's data is loaded, CS sends the SKSE message kSimulationInterface (sender "CommunityShaders") with a
- * SimulationInterface. A callback added through it runs at every sync point, on the main thread, after the step's jobs, task pool and SKSE tasks
- * ran. The steps are no messages of their own, since SKSE writes several lines to its log for each one.
+ * Plugins: once the game's data is loaded, CS sends the SKSE message kSimulationInterface (sender "CommunityShaders") with a SimulationInterface. A
+ * callback added through it runs at every sync point, on the main thread. The steps are no messages of their own, since SKSE writes several lines to its
+ * log for each one.
  */
 namespace Simulation
 {
-	/** @brief The SKSE message type that carries a SimulationInterface. */
 	inline constexpr std::uint32_t kSimulationInterface = 0x43534C31;  // 'CSL1'
 
 	/** @brief Valid during the callback only. */
@@ -30,7 +27,7 @@ namespace Simulation
 		float realSeconds = 0.0f;
 	};
 
-	/** @brief The message's data. Version 1. The function stays valid after the message. */
+	/** @brief The message's data. The function stays valid after the message. */
 	struct SimulationInterface
 	{
 		using StepCallback = void (*)(const SimulationStep*);
@@ -62,38 +59,30 @@ namespace Simulation
 	float FrameSeconds() noexcept;
 
 	/**
-	 * @brief Whether the running Main::Update chose an unpaused pass. The engine chooses before it processes the menus' messages, so in the update
-	 * that closes a pausing menu this is false though the UI no longer pauses. Main thread, up to the frame-job wait's return.
+	 * @brief Whether the running Main::Update chose an unpaused pass, which it does before it processes the menus' messages: in the update that closes a
+	 * pausing menu this is false though the UI no longer pauses. Main thread, up to the frame-job wait's return.
 	 */
 	bool InUnpausedPass() noexcept;
 
 	/**
-	 * @brief How many times the engine's TexcoordOffset buffer has flipped to a step's values. The controllers stamp their texcoord records with
-	 * this count, and a reader that captured the index with a count takes the newest record stamped at or before it. Any thread.
+	 * @brief How many times the engine's TexcoordOffset buffer has flipped to a step's values. The controllers stamp their records with this count, and a
+	 * reader takes the newest record stamped at or before the count it captured. Any thread.
 	 */
 	std::uint64_t TextureFlips() noexcept;
 
-	/**
-	 * @brief Steps at every sync point, the only place where NPCs' records change. Not for the player and the camera, which change every update.
-	 * Main thread.
-	 */
+	/** @brief Steps at every sync point, the only place where NPCs' records change. Not for the player and the camera. Main thread. */
 	Snapshot::LaneStep NpcGeneration() noexcept;
 
-	/** @brief For the variants. */
+	/** @brief For the variants. Main thread. */
 	namespace detail
 	{
-		/** @brief The main iteration's game seconds. Main thread. */
+		/** @brief The main iteration's game seconds. */
 		void SetFrameSeconds(float a_game) noexcept;
-		/** @brief Main thread. */
 		void NoteTextureFlip() noexcept;
-		/**
-		 * @brief After a step's jobs, task pool and SKSE tasks: seals the step's records and runs the plugins' step callbacks. Takes the step's game and
-		 * real seconds. Main thread.
-		 */
+		/** @brief After a step's jobs, task pool and SKSE tasks: seals the step's records and runs the plugins' step callbacks. */
 		void SyncPoint(float a_game, float a_real);
-		/** @brief InUnpausedPass without the lane. Main thread. */
+		/** @brief InUnpausedPass without the lane. */
 		bool UpdateStepping() noexcept;
-		/** @brief The variant without the lane. */
 		void InstallUpdateStep();
 
 		// BSTimer.delta and BSTimer.realTimeDelta.

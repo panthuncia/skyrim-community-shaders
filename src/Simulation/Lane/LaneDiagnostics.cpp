@@ -1,5 +1,3 @@
-// The simulation lane's exit report, the CS_SIM_LANE_WATCH data breakpoints and the CS_SIM_LANE_PROBE hit counts.
-
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Lane/LaneInternal.h"
 #include "Utils/Modules.h"

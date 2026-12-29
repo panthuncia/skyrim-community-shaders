@@ -38,8 +38,8 @@ namespace Simulation::Lane
 		extern thread_local bool t_inline3D;
 		extern bool g_flipOwed;
 		/**
-		 * @brief Main thread, at a lane step's end: its controllers wrote the texture transforms' other buffer. With the overlapped tail the index flips
-		 * to it here, so none flips beside a running step, whose controllers pick their buffer from the index.
+		 * @brief Main thread, at a lane step's end. With the overlapped tail the texture transforms' index flips here, so none flips beside a running step,
+		 * whose controllers pick their buffer from it.
 		 */
 		void TexturesWritten();
 
@@ -60,9 +60,8 @@ namespace Simulation::Lane
 		std::uintptr_t InMainUpdate(std::ptrdiff_t a_se, std::ptrdiff_t a_ae, std::ptrdiff_t a_ae17);
 
 		/**
-		 * @brief CS_SIM_LANE_WATCH=1: counts which instructions of other threads touch BSTimer.delta, realTimeDelta and QFrameAnimTime during the lane's
-		 * frame-job wait, with hardware data breakpoints (DR0-DR2) and a vectored handler. An overlapped step would race those with the main pass's
-		 * own delta.
+		 * @brief CS_SIM_LANE_WATCH=1: finds the instructions of other threads that touch the frame-delta globals during the lane's frame-job wait, with
+		 * hardware data breakpoints (DR0-DR3) and a vectored handler. An overlapped step would race those with the main pass's own delta.
 		 */
 		struct DeltaWatch
 		{
@@ -104,8 +103,8 @@ namespace Simulation::Lane
 			};
 			extern std::array<std::atomic<std::uint64_t>, kJobs> g_skipped;
 
-			// The read window and the writers in one word: bit 31 is the open window, bits 16-30 its number, bits 0-15 the writers in flight. A close names
-			// the window it ends (bit and number), so a copy group that ends on a worker does not close the main thread's next window.
+			// Bit 31 is the open window, bits 16-30 its number, bits 0-15 the writers in flight. A close names the window it ends, so a copy group that
+			// ends on a worker does not close the main thread's next window.
 			constexpr std::uint32_t kOpen = 0x80000000u;
 			constexpr std::uint32_t kNumberMask = 0x7FFF0000u, kNumberOne = 0x00010000u, kCountMask = 0x0000FFFFu;
 			constexpr std::uint32_t kIdMask = kOpen | kNumberMask;
@@ -128,7 +127,6 @@ namespace Simulation::Lane
 				std::atomic<std::uint64_t> writers{ 0 }, writerWaits{ 0 }, writerWaitNs{ 0 }, uiPumps{ 0 }, mountedJoins{ 0 };
 				// Writers that entered while a window was open. Must stay 0.
 				std::atomic<std::uint64_t> windowBreaches{ 0 };
-				// By WindowSite.
 				std::array<std::atomic<std::uint64_t>, 3> siteWindows{}, siteWaits{}, siteWaitNs{}, siteWriterWaits{}, siteWriterWaitNs{};
 				// How long the tail ran after the lane pass released it.
 				std::atomic<std::uint64_t> tailNs{ 0 }, tailMaxNs{ 0 };
@@ -143,11 +141,10 @@ namespace Simulation::Lane
 			extern std::atomic<std::uint64_t> g_releaseNs, g_lastWriterEndNs;
 
 			bool OnMainThread();
-			/** @brief Keeps the world's remove flushes from dropping queued adds (LaneBatchQueues.cpp). */
 			bool InstallBatchQueues();
 			bool Finished();
 
-			/** @brief A tail writer's span: it waits while a read window is open, and the window waits for it. Host threads. */
+			/** @brief A tail writer's span: it waits while a read window is open, and the window waits for it. */
 			class WriterScope
 			{
 			public:
@@ -246,8 +243,8 @@ namespace Simulation::Lane
 			void Join(JoinReason a_reason);
 
 			/**
-			 * @brief Main::Update's stage event reset, its first call. It must not clear events a running tail still waits on. The function is detoured, not
-			 * its only call, since plugins hook the call (.NET Script Framework's frame event turns it into a jump) and still run around it every pass.
+			 * @brief Main::Update's stage event reset, its first call. It must not clear events a running tail still waits on. The function is detoured,
+			 * since plugins replace the call (.NET Script Framework's frame event).
 			 */
 			struct StageReset
 			{
@@ -274,7 +271,7 @@ namespace Simulation::Lane
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
 
-			/** @brief Main thread, in Main::Update: joins the last step's tail, then resets the stage events if this pass's start kept them. */
+			/** @brief Main thread, in Main::Update. The reset is the one this pass's start left out. */
 			inline void JoinAndReset(JoinReason a_reason)
 			{
 				Join(a_reason);

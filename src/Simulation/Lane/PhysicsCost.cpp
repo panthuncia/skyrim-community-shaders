@@ -1,5 +1,3 @@
-// The Havok step's timing and the plugin lease. See PhysicsCost.h.
-
 #include "Simulation/Lane/PhysicsCost.h"
 
 #include "Compat/Compat.h"
@@ -63,8 +61,7 @@ namespace Simulation::PhysicsCost
 		{
 			static void thunk(RE::IMenu* a_menu)
 			{
-				// The tail's step may start whenever the main thread leaves the world alone, so waiting for the running one is not enough. Without a tail the
-				// step runs inside the pass, and it is.
+				// The tail's step may start whenever the main thread leaves the world alone, so waiting for the running one is only enough without a tail.
 				std::uint64_t waitedNs = 0;
 				const bool held = Physics::PluginBegin(waitedNs);
 				if (!held) {

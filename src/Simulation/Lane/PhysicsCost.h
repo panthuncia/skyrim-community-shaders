@@ -8,15 +8,12 @@
  */
 namespace Simulation::PhysicsCost
 {
-	/** @brief At plugin load. */
 	void Install();
 
 	/** @brief At kDataLoaded: wraps PostDisplay. */
 	void OnDataLoaded();
 
-	/** @brief Main thread: logs this segment's counters. */
 	void Report(std::string_view a_segment);
 
-	/** @brief Main thread, at a test mark. */
 	void Reset();
 }

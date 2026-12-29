@@ -55,7 +55,6 @@ namespace Simulation::Lane
 			TempEffects,
 			Count
 		};
-		/** @brief The player's parts in the frame jobs. */
 		enum class PlayerPart
 		{
 			Animation,
@@ -76,7 +75,7 @@ namespace Simulation::Lane
 			return REL::Module::IsAE() ? REL::ID(a_aeFn).address() + a_aeOff : REL::ID(a_seFn).address() + a_seOff;
 		}
 
-		/** @brief A site in Main::Update. a_ae17 is AE 1.7.104's offset. */
+		/** @brief a_ae17 is AE 1.7.104's offset. */
 		std::uintptr_t InMainUpdate(std::ptrdiff_t a_se, std::ptrdiff_t a_ae, std::ptrdiff_t a_ae17)
 		{
 			return REL::RelocationID(35565, 36564).address() + Util::VersionedRelocation::Select(a_se, a_ae, a_ae17);
@@ -85,7 +84,7 @@ namespace Simulation::Lane
 
 	namespace
 	{
-		/** @brief For a pass that runs no Poll controls job. Camera Latency Fix's early poll replaces it. Main thread. */
+		/** @brief For a pass without a Poll controls job. Camera Latency Fix's early poll replaces it. */
 		void PollInput()
 		{
 			if (CameraLatency::UpdateChain::Installed())
@@ -95,7 +94,7 @@ namespace Simulation::Lane
 				poll(manager, *g_realDelta);
 		}
 
-		/** @brief Main::UpdatePlayer, the first call of both a running and a paused pass after the engine chose between them. */
+		/** @brief The first call of both a running and a paused pass after the engine chose between them. */
 		struct UpdatePlayer
 		{
 			/** @brief The player's main iteration. It never runs beside the tail's Havok step. */
@@ -130,7 +129,7 @@ namespace Simulation::Lane
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief The dynamic lists' clear, the first call of an unpaused pass. */
+		/** @brief The first call of an unpaused pass. */
 		struct ClearLists
 		{
 			static void thunk()
@@ -168,7 +167,6 @@ namespace Simulation::Lane
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief A call with integer arguments. */
 		template <Call C>
 		struct LaneCall
 		{
@@ -184,7 +182,6 @@ namespace Simulation::Lane
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief A call whose second argument is the delta, in XMM1. */
 		template <DeltaCall C>
 		struct LaneCallDelta
 		{
@@ -236,8 +233,8 @@ namespace Simulation::Lane
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		// Main::GetShaderTimerValue, the shader timers' callback. On a lane pass its deltas (timers 1 and 3) must be the main pass's, so the wind and
-		// the shaders move by the pass's time. It returns one of the two globals unchanged, so the comparison is exact.
+		// Main::GetShaderTimerValue, the shader timers' callback. On a lane pass the wind and the shaders must still move by the main pass's deltas (timers
+		// 1 and 3). It returns one of the two globals unchanged, so the comparison is exact.
 		using ShaderTimerFn = float (*)(std::int32_t, bool);
 		ShaderTimerFn g_shaderTimer = nullptr;
 		float ShaderTimer(std::int32_t a_index, bool a_menu)
@@ -275,8 +272,8 @@ namespace Simulation::Lane
 				const Trace::Scope traced(Trace::Part::Player, "player 3D");
 				Player3D();
 			}
-			// Without the engine's frame-time smoothing. It drops the longest of the last samples, and short main-only passes alternate with longer lane
-			// passes, so the smoothed deltas would sum to less than the wall clock.
+			// The engine's frame-time smoothing drops the longest of the last samples. Short main-only passes alternate with longer lane passes, so the
+			// smoothed deltas would sum to less than the wall clock.
 			auto* smoothing = reinterpret_cast<std::uint8_t*>(REL::RelocationID(508788, 380751).address());
 			const auto userSmoothing = *smoothing;
 			*smoothing = 0;
@@ -308,7 +305,7 @@ namespace Simulation::Lane
 	{
 		namespace
 		{
-			/** @brief The Player animation job's clear. It keeps the player's flag, whose animation ran on the main thread. Job thread. */
+			/** @brief Keeps the player's flag, whose animation ran on the main thread. Job thread. */
 			struct Clear
 			{
 				static void thunk(void* a_db)

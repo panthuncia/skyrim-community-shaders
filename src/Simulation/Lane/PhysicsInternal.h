@@ -35,7 +35,6 @@ namespace Simulation::Physics
 			std::atomic<std::uint64_t> cellJobs{ 0 }, cellNs{ 0 }, ragdollJobs{ 0 }, ragdollNs{ 0 };
 			std::atomic<std::uint64_t> tailBesideSteps{ 0 };
 			std::atomic<std::uint64_t> passes{ 0 }, mainOnly{ 0 };
-			// The input set.
 			std::atomic<std::uint64_t> queued{ 0 }, replaced{ 0 }, direct{ 0 }, applied{ 0 }, dropped{ 0 }, setMax{ 0 }, applyNs{ 0 };
 			std::atomic<std::uint64_t> timeKept{ 0 }, timeRestored{ 0 }, driveTimeDiffers{ 0 }, settersBeside{ 0 };
 			std::atomic<std::uint64_t> drainEntries{ 0 };
@@ -82,7 +81,6 @@ namespace Simulation::Physics
 		extern std::vector<Entry> g_set;
 		extern std::unordered_map<RE::bhkRigidBody*, std::uint32_t> g_setIndex;
 
-		/** @brief The lane step's time inputs, for its step's start. */
 		struct StepTime
 		{
 			std::atomic<bool> valid{ false };

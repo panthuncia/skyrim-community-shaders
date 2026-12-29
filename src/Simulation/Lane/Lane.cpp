@@ -20,8 +20,7 @@ namespace Simulation::Lane
 		// BSTimer::Update clamps one update to 1/6 s.
 		constexpr float kMaxStepSeconds = 1.0f / 6.0f;
 		float g_accGame = 0.0f, g_accReal = 0.0f;
-		// Real time against a fixed grid of lane periods. A pass steps the lane when its end is the nearest to the next grid point, so the steps keep
-		// the configured rate however the passes fall.
+		// Real time against a fixed grid of lane periods. A pass steps the lane when its end is the nearest to the next grid point.
 		float g_phase = 0.0f;
 		std::atomic<std::uint64_t> g_flipsUndone{ 0 };
 	}
@@ -38,9 +37,8 @@ namespace Simulation::Lane
 		bool g_overlapPass = false;
 		// The inline player 3D update runs, which must not wait for stage 7.
 		thread_local bool t_inline3D = false;
-		// Only without the overlapped tail. Main::Update then flips the texture transforms' buffer (BSShaderManager::State +0x120) every unpaused pass,
-		// but only a lane step's controllers write it. A pass that follows no step flips it back, so the passes between two steps read the newest
-		// step's values, not two steps in turn. Main thread.
+		// Only without the overlapped tail. Main::Update flips the texture transforms' buffer (BSShaderManager::State +0x120) every unpaused pass, but only
+		// a lane step's controllers write it, so a pass that follows no step flips it back. Main thread.
 		bool g_flipOwed = true;
 		std::atomic<std::uint64_t> g_totalPasses{ 0 }, g_totalLane{ 0 }, g_totalMainOnly{ 0 };
 		std::atomic<std::uint64_t> g_skips{ 0 }, g_chainSkips{ 0 };
@@ -49,12 +47,10 @@ namespace Simulation::Lane
 		std::uint32_t* g_complex = nullptr;  // gSceneComplexCounter (SE 516932 / AE 403438)
 		float* g_havokFrameDelta = nullptr;  // the first global bhkWorld::SetFrameDelta stores
 
-		// The foot IK raycast DB (BGSFootIkRaycastInterfaceDB) keeps a "foot IK holds the height" flag per actor, set by the ground raycasts in the
-		// actor's animation update. While it is set, the movement (SE 42528, AE 43691) and the 3D update's root motion (SE 42527, AE 43690) do not
-		// follow the controller's height. The Player animation job (SE 38099, AE 39055) clears every flag right before the player's animation.
-		//
-		// With the lane the player animates on the main thread every pass, so the player's part of the clear runs there, and the job's clear leaves
-		// the player's flag alone (FootIk::Clear). It would otherwise fall between the player's animation and its next movement.
+		// The foot IK raycast DB (BGSFootIkRaycastInterfaceDB) keeps a flag per actor, set by the ground raycasts in its animation update. While it is set,
+		// the movement (SE 42528, AE 43691) and the 3D update's root motion (SE 42527, AE 43690) do not follow the controller's height. The Player
+		// animation job (SE 38099, AE 39055) clears every flag right before the player's animation. With the lane the player animates on the main thread,
+		// so its flag is cleared there, and the job's clear leaves it alone (FootIk::Clear).
 		namespace FootIk
 		{
 			std::atomic<std::uint32_t> g_playerHandle{ 0 };
@@ -77,7 +73,7 @@ namespace Simulation::Lane
 			}
 		}
 
-		/** @brief As the movement and Player animation jobs run them. Main thread. */
+		/** @brief As the movement and Player animation jobs run them. */
 		void PlayerMovementAndAnimation()
 		{
 			auto* player = RE::PlayerCharacter::GetSingleton();
@@ -100,7 +96,7 @@ namespace Simulation::Lane
 			animate(lists);
 		}
 
-		/** @brief The player's part of Non render-safe AI: the 3D update, then the equip queue. Main thread. */
+		/** @brief The player's part of Non render-safe AI. */
 		void Player3D()
 		{
 			auto* player = RE::PlayerCharacter::GetSingleton();
@@ -120,7 +116,6 @@ namespace Simulation::Lane
 			counter(lists, false);
 		}
 
-		/** @brief Main thread, before the frame jobs start. */
 		void EnterLaneTime()
 		{
 			float game = g_accGame, real = g_accReal;
@@ -156,7 +151,7 @@ namespace Simulation::Lane
 			}
 		}
 
-		/** @brief Main thread, after the frame-job wait, when nothing else runs. */
+		/** @brief After the frame-job wait, when nothing else runs. */
 		void LeaveLaneTime()
 		{
 			*g_delta = g_pass.mainGame;
@@ -164,7 +159,7 @@ namespace Simulation::Lane
 			*g_frameAnimTime = g_pass.mainGame;
 		}
 
-		/** @brief Main::Update's first unpaused call. Decides whether the pass steps the lane. */
+		/** @brief Decides whether the pass steps the lane. */
 		void BeginPass()
 		{
 			g_pass = {};

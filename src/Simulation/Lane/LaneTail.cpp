@@ -26,15 +26,10 @@
 
 namespace Simulation::Lane::detail::Tail
 {
-	// A lane pass returns from its frame-job wait once list 4's rows before Cell animations are done. The rest of list 4 (the Havok step,
-	// ragdolls) and lists 5-7 then run on the host threads beside the main passes that follow, and the next lane pass joins them.
-	//
-	// Only NPC work may run beside the main thread. Jobs with engine-wide effects run on the main thread instead: the head jobs (Garbage, Ref
-	// movement, Havok reset) at list 4's end, the others at the join, as do the flush of the Havok world's queued adds and removes
-	// (EntryBatchEnd) and the water collision update (WaterCollisions).
-	//
-	// The tail's writers of actor nodes wait only while a plugin's read window is open (LaneWindows.cpp), and the window waits for the writers in
-	// flight. The tail reads the lane step's copies of the frame-delta globals (LaneTailReads.cpp).
+	// A lane pass returns from its frame-job wait once list 4's rows before Cell animations are done. The rest of list 4 (the Havok step, ragdolls) and
+	// lists 5-7 then run on the host threads beside the main passes that follow, and the next lane pass joins them.
+	// Only NPC work may run beside the main thread. Jobs with engine-wide effects run on the main thread instead: the head jobs (Garbage, Ref movement,
+	// Havok reset) at list 4's end, the others at the join, as do EntryBatchEnd's flush and WaterCollisions.
 	bool g_available = false;                  // the hooks are in, and Main::Update's TexcoordOffset flip is CS's (TexturesWritten)
 	std::atomic<bool> g_step{ false };         // the running lane step is overlapped
 	std::atomic<bool> g_outstanding{ false };  // the tail runs beside the main thread
@@ -49,7 +44,6 @@ namespace Simulation::Lane::detail::Tail
 	// Cell animations' writer span: 1 holds a count, 2 let it go for the step proper.
 	std::atomic<int> g_cellScope{ 0 };
 	std::uint32_t g_playerHandle = 0;
-	// Set by DeferAfterRagdolls.
 	std::atomic<void (*)(void*)> g_afterRagdolls{ nullptr };
 	std::atomic<void*> g_afterRagdollsArg{ nullptr };
 
@@ -69,7 +63,7 @@ namespace Simulation::Lane::detail::Tail
 		std::atomic<std::uint64_t> g_list4DoneNs{ 0 };
 		std::atomic<bool> g_playerRagdollPending{ false };  // the player's Ragdoll post physics waits for the join
 
-		/** @brief The main thread runs a job's body as a job thread would. TLS +0x880 is the thread's stage event set: 1 on the main thread, 0 on job threads. */
+		/** @brief TLS +0x880 is the thread's stage event set: 1 on the main thread, 0 on job threads. */
 		class AsJobThread
 		{
 		public:
@@ -93,7 +87,6 @@ namespace Simulation::Lane::detail::Tail
 			std::uint32_t saved = 0;
 		};
 
-		/** @brief The lane step's time in the engine's globals, for a job that runs outside the lane pass. */
 		class LaneTimeScope
 		{
 		public:
@@ -130,12 +123,11 @@ namespace Simulation::Lane::detail::Tail
 	namespace
 	{
 		/**
-			 * @brief A job of lists 4-7 that does not run beside the main thread. Host threads.
-			 *
-			 * Post process, IO and (on AE 1.7.104) Garbage set the calling thread's render-unsafe bit (TLS +0x688) around their body, then put it back.
-			 * Run on the main thread, that is the main thread's bit, which only the main thread clears (SideEffects::AfterGroup), so the put-back never
-			 * races a clear. Meanwhile other threads queue their scene changes, as beside a job thread in vanilla.
-			 */
+		 * @brief A job of lists 4-7 that does not run beside the main thread. Host threads.
+		 *
+		 * Post process, IO and (on AE 1.7.104) Garbage set and put back the calling thread's render-unsafe bit (TLS +0x688). On the main thread that never
+		 * races a clear, since only that thread clears it (SideEffects::AfterGroup).
+		 */
 		template <Job J>
 		struct JobStub
 		{
@@ -151,7 +143,7 @@ namespace Simulation::Lane::detail::Tail
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief List 4's end, on the serving thread. It waits until the main thread has run the head jobs, at its next tick or join. */
+		/** @brief List 4's end, on the serving thread, which waits here for the head jobs (RunHead). */
 		struct ListFourEnd
 		{
 			static void thunk(void* a_data)
@@ -195,7 +187,6 @@ namespace Simulation::Lane::detail::Tail
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief The tail's writers that CS's capture reads. */
 		enum class Writer
 		{
 			Particles,
@@ -224,9 +215,9 @@ namespace Simulation::Lane::detail::Tail
 		};
 
 		/**
-			 * @brief List 4's first row after its sync. Reaching it releases the lane pass, whose rows are done, and starts the tail. The writer span lets
-			 * go during the step proper, which writes only Havok state.
-			 */
+		 * @brief List 4's first row after its sync. Reaching it releases the lane pass and starts the tail. The writer span lets go during the step proper,
+		 * which writes only Havok state.
+		 */
 		struct CellAnimations
 		{
 			static void thunk(void* a_data)
@@ -259,7 +250,7 @@ namespace Simulation::Lane::detail::Tail
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief One actor's Ragdoll post physics. The player's waits for the join, since the main thread's Player3D writes the player's 3D beside the tail. */
+		/** @brief The player's waits for the join, since the main thread's Player3D writes the player's 3D beside the tail. */
 		struct RagdollActor
 		{
 			static std::uintptr_t thunk(std::uintptr_t a_handle, std::uintptr_t a_b, std::uintptr_t a_c, std::uintptr_t a_d)
@@ -298,9 +289,9 @@ namespace Simulation::Lane::detail::Tail
 	}
 
 	/**
-			 * @brief Whether the pass starts with work that needs the engine to itself: a save, a load or a queued move (a cell change) reads or replaces
-			 * what the tail writes. A pause that begins later in the pass joins in UpdatePlayer.
-			 */
+	 * @brief Whether the pass starts with a save, a load or a queued move (a cell change), which reads or replaces what the tail writes. A pause that
+	 * begins later in the pass joins in UpdatePlayer.
+	 */
 	bool SpecialPass()
 	{
 		static const auto* loading = reinterpret_cast<const std::uint8_t*>(REL::RelocationID(514186, 400336).address());
@@ -309,7 +300,7 @@ namespace Simulation::Lane::detail::Tail
 
 	namespace
 	{
-		/** @brief Main thread: list 4 ended and the serving thread waits. Runs the head jobs with the lane step's time, then lets list 5 start. */
+		/** @brief Main thread. The head jobs, with the lane step's time, then list 5 may start. */
 		void RunHead(bool a_atJoin)
 		{
 			if (g_headRun || !g_list4Done.load(std::memory_order_acquire))
@@ -340,9 +331,9 @@ namespace Simulation::Lane::detail::Tail
 		bool g_faceGenOwed = false;  // main thread
 
 		/**
-			 * @brief The housekeeping round robin. Its FaceGen case (BSFaceGenManager, AE 26826) races the tail's BSFaceGenNiNode updates (SE 26417,
-			 * AE 26998), so beside a tail it waits for the join and this update runs no case.
-			 */
+		 * @brief The housekeeping round robin. Its FaceGen case (BSFaceGenManager, AE 26826) races the tail's BSFaceGenNiNode updates (SE 26417, AE 26998),
+		 * so beside a tail it waits for the join and this update runs no case.
+		 */
 		struct Housekeeping
 		{
 			static void thunk(RE::Main* a_main)
@@ -373,12 +364,11 @@ namespace Simulation::Lane::detail::Tail
 		void* g_batchWorld = nullptr;       // main thread: the world those batches were begun on
 
 		/**
-			 * @brief Main::Update's add and remove batch end at its entry (bhkWorld SE 76072, AE 77906). It flushes the world's queued adds and removes
-			 * under the world's write lock, but Cell animations reads bodies and the water phantoms' overlap lists outside that lock. So a pass beside
-			 * the tail leaves the batch open and the join ends it. Meanwhile the tail's step flushes the queued removes at its own start (AE 77851
-			 * +0x97), before Cell animations goes on. InstallBatchQueues keeps those flushes from dropping the constraints and actions that wait for the
-			 * join.
-			 */
+		 * @brief Main::Update's add and remove batch end at its entry (bhkWorld SE 76072, AE 77906). Its flush takes the world's write lock, but Cell
+		 * animations reads bodies and the water phantoms' overlap lists outside that lock, so beside the tail the batch stays open until the join. The
+		 * tail's step still flushes the queued removes at its own start (AE 77851 +0x97), before Cell animations goes on; InstallBatchQueues keeps those
+		 * flushes from dropping the waiting adds.
+		 */
 		struct EntryBatchEnd
 		{
 			static void thunk(void* a_world, bool a_flag)
@@ -405,10 +395,10 @@ namespace Simulation::Lane::detail::Tail
 		}
 
 		/**
-			 * @brief The water collision update at the end of Cell animations. It walks the water phantoms and reads their current zones
-			 * (ExtraWaterData) and the bodies in them outside the world's lock, while the main thread adds and removes phantoms and bodies and frees the
-			 * zones of a detached cell. So the tail leaves it to the join. Lists 5-7 then see the water state of the step before.
-			 */
+		 * @brief The water collision update at the end of Cell animations. It reads the water phantoms, their zones and bodies outside the world's lock,
+		 * while the main thread adds and removes them and frees a detached cell's zones. So the tail leaves it to the join, and lists 5-7 see the water
+		 * state of the step before.
+		 */
 		struct WaterCollisions
 		{
 			static void thunk(float a_delta)
@@ -436,7 +426,7 @@ namespace Simulation::Lane::detail::Tail
 		}
 	}
 
-	/** @brief Main thread: waits for the tail, runs the deferred jobs in the lists' order with the step's time, then the sync point. */
+	/** @brief Main thread. The deferred jobs run in the lists' order with the step's time, then the sync point. */
 	void Join(JoinReason a_reason)
 	{
 		if (!g_outstanding.load(std::memory_order_acquire) || !OnMainThread())
@@ -444,7 +434,6 @@ namespace Simulation::Lane::detail::Tail
 		namespace Trace = Scheduling::EngineTrace;
 		static_assert(Trace::kJoinReasons.size() == static_cast<std::size_t>(JoinReason::Other) + 1);
 		const Trace::Scope work(Trace::Part::JoinWork, nullptr, static_cast<std::uint8_t>(a_reason));
-		// Names the parts of the join in the trace.
 		const auto run = [&](const char* a_name, auto&& a_call) {
 			const Trace::Scope part(Trace::Part::JoinWork, a_name, static_cast<std::uint8_t>(a_reason));
 			a_call();
@@ -482,14 +471,13 @@ namespace Simulation::Lane::detail::Tail
 		g_headRun = false;
 		g_cave.laneOn = 0;
 		g_watch.window.store(false, std::memory_order_release);
-		// Before the deferred jobs, since vanilla ends the batch before that pass's frame jobs run. The engine takes an open batch for a load in
-		// progress and then does not move a body that a death turns dynamic to its world (bhkBlendCollisionObject::Func43, AE 78910). A kill in
-		// Post process would leave shields and other loose bodies frozen where the actor stood.
+		// First, as vanilla ends the batch before that pass's frame jobs. The engine takes an open batch for a load in progress and then does not move a
+		// body that a death turns dynamic to its world (bhkBlendCollisionObject::Func43, AE 78910): a kill in Post process would leave shields and other
+		// loose bodies frozen.
 		RunOwedBatchEnds();
 		{
 			const AsJobThread asJob;
 			const LaneTimeScope laneTime;
-			// What waited from list 4, in its order.
 			run("collision damage", [] { Physics::AtJoin(); });
 			if (g_playerRagdollPending.exchange(false, std::memory_order_acq_rel)) {
 				run("player ragdoll", [] { RagdollActor::func(g_playerHandle, 0, 0, 0); });
@@ -505,7 +493,7 @@ namespace Simulation::Lane::detail::Tail
 				static const auto counter = Fn<void (*)(RE::ProcessLists*, bool)>(40365, 41379);
 				auto* lists = RE::ProcessLists::GetSingleton();
 				counter(lists, true);
-				// The delta the job passed is wrong: it read the global after the lane pass put the main pass's back.
+				// The job read its delta after the lane pass put the main pass's back.
 				run("process lists", [&] { NrsProcessLists::func(lists, g_laneGame); });
 				counter(lists, false);
 			}
@@ -528,7 +516,6 @@ namespace Simulation::Lane::detail::Tail
 			count.store(0, std::memory_order_relaxed);
 		// After the batch ends, so no phantom it lists holds freed zones.
 		RunOwedWaterCollisions();
-		// The tail's texture transform controllers are done.
 		TexturesWritten();
 		g_stats.flipsAtJoin.fetch_add(1, std::memory_order_relaxed);
 		Simulation::detail::SyncPoint(g_laneGame, g_laneReal);
@@ -550,7 +537,9 @@ namespace Simulation::Lane::detail::Tail
 
 	namespace
 	{
-		/** @brief The frame-job wait (MainTick). An overlapped lane pass waits for list 4's rows before Cell animations, a pass beside a tail for nothing. True skips the engine's wait. */
+		/**
+		 * @brief True skips the engine's wait. An overlapped lane pass waits for list 4's rows before Cell animations, a pass beside a tail for nothing.
+		 */
 		bool WaitHook()
 		{
 			if (g_overlapPass && g_step.load(std::memory_order_acquire)) {
@@ -573,7 +562,7 @@ namespace Simulation::Lane::detail::Tail
 
 		bool Busy() { return g_outstanding.load(std::memory_order_acquire); }
 
-		/** @brief MainTick's idle join. When every pass steps the lane, every tick has a tail beside it and the idle callbacks would never run. */
+		/** @brief When every pass steps the lane, every tick has a tail beside it, and the idle callbacks would never run without this. */
 		bool IdleJoin(bool a_wait)
 		{
 			if (!g_outstanding.load(std::memory_order_acquire))
@@ -585,9 +574,9 @@ namespace Simulation::Lane::detail::Tail
 		}
 
 		/**
-			 * @brief Main::Update, with a read window from its entry to its stage reset: plugins that detour the entry write to the engine there (CBPC its
-			 * NPC physics bones, which the tail's world pass reads and writes).
-			 */
+		 * @brief A read window lasts from here to the stage reset: plugins that detour the entry write to the engine there (CBPC its NPC physics bones,
+		 * which the tail's world pass reads and writes).
+		 */
 		struct MainUpdate
 		{
 			static void thunk(RE::Main* a_main)
@@ -605,9 +594,9 @@ namespace Simulation::Lane::detail::Tail
 		};
 
 		/**
-			 * @brief The message loop calls Main::ResetGame after Main::Update for a quit to the main menu. It unloads the world, whose portal graphs the
-			 * tail reads. A quit from an unpaused menu, a script or the console finds the tail outstanding.
-			 */
+		 * @brief A quit to the main menu, after Main::Update. It unloads the world, whose portal graphs the tail reads, and a quit from an unpaused menu, a
+		 * script or the console finds the tail outstanding.
+		 */
 		struct ResetGame
 		{
 			static void thunk(RE::Main* a_main)
@@ -619,9 +608,9 @@ namespace Simulation::Lane::detail::Tail
 		};
 
 		/**
-			 * @brief Main::Update's last call. IED and SDS jump from the epilogue behind it to code that writes actor 3D (display, sheath and weapon nodes),
-			 * so the tail's writers wait from here until Main::Update returns.
-			 */
+		 * @brief Main::Update's last call. IED and SDS jump from the epilogue behind it to code that writes actor 3D, so the tail's writers wait from here
+		 * until Main::Update returns.
+		 */
 		struct LastCall
 		{
 			static void thunk(void* a_this)
@@ -659,10 +648,9 @@ namespace Simulation::Lane::detail::Tail
 
 	constexpr int kMinCpus = 8;
 
-	/** @brief At plugin load, after the lane's sites were checked. False joins every lane step inside its pass. */
+	/** @brief At plugin load. False joins every lane step inside its pass. */
 	bool Install(std::uintptr_t a_mainUpdate)
 	{
-		// The caves compare thread ids. Install runs on the main thread.
 		g_cave.mainThread = ::GetCurrentThreadId();
 		// With few CPUs the tail takes them from the main, render and copy group threads, and the main rate falls (by about a quarter at 4 CPUs).
 		DWORD_PTR processMask = 0, systemMask = 0;

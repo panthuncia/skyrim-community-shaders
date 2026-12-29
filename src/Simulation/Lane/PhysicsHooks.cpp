@@ -1,5 +1,3 @@
-// The Havok world split's hooks and their install.
-
 #include "Simulation/Lane/Physics.h"
 #include "Simulation/Lane/PhysicsInternal.h"
 #include "Snapshot/Holders.h"
