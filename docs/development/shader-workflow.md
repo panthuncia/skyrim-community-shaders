@@ -221,14 +221,8 @@ A `LATCH` entry is a `ShaderBindings::Latch` member (two words) in list order. A
 after the handles. Raster passes give `ShaderBindings::Data(block)` as
 `RasterProgram::DrawDesc::constants`.
 
-**Validating.**
-
-```bash
-# SPIR-V and DXIL with CS_ORG_BINDLESS, spirv-val, and the push block's size.
-python tools/check-dual-target-shaders.py features/IBL/Shaders/IBL/DiffuseIBLCS.hlsl
-```
-
-Without arguments the script checks `tests/Shaders/OrgResourcesSampleCS.hlsl`, which uses every kind and resource type,
+**Validating.** `tools/check-dual-target-shaders.py` (see Quick Reference) builds SPIR-V and DXIL with `CS_ORG_BINDLESS`, runs `spirv-val`
+and checks the push block's size. Without arguments it checks `tests/Shaders/OrgResourcesSampleCS.hlsl`, which uses every kind and resource type,
 `tests/Shaders/OrgSharedConstantsSampleCS.hlsl` (the shared constant buffers and an `EXTERN` entry), and `DiffuseIBLCS`.
 `-D NAME[=VALUE]` adds a define to every build, for a shader's permutations (the composite:
 `-D INTERIOR -D SSGI`). It includes `package/Shaders` and every `features/*/Shaders`, as `Data/Shaders` merges
