@@ -75,30 +75,18 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	struct MainCullInputEntry
-	{
-		std::string name;
-		Api::MainCullInputContribution contribution;
-	};
 
-	void ResolveMainCullInput(const Api::MainCullInputContribution& a_registered);
 	// Null without an input.
-	const MainCullInputEntry* MainCullInput();
+	const Api::MainCullInputContribution* MainCullInput();
 
 	// Main thread, from a feature's early hooks: the main walk's hook is in, which the entry ownership's install requires.
 	void NoteMainWalkInstalled();
 	bool MainWalkInstalled();
 
 	inline constexpr std::size_t kCullBindingSlots = static_cast<std::size_t>(Api::CullBindingSlot::Count);
-	struct CullBindingEntry
-	{
-		std::string name;
-		Api::CullBinding binding;
-	};
 
-	void ResolveCullBindings(const std::array<Api::CullBinding, kCullBindingSlots>& a_registered);
 	// Null without a binding.
-	const CullBindingEntry* CullBindingOf(Api::CullBindingSlot a_slot);
+	const Api::CullBinding* CullBindingOf(Api::CullBindingSlot a_slot);
 	// Render thread, per pass or commit, never per object. a_adopted is null at a declaration.
 	Api::CullBindingSelect SelectCullBinding(Api::CullBindingSlot a_slot, const Draws::SceneBuffers& a_scene, std::uint32_t a_frame = 0,
 		const org::services::NamedVersions* a_adopted = nullptr);

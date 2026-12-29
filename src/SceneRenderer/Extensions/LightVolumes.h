@@ -31,18 +31,8 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	struct LightVolumesEntry
-	{
-		bool registered = false;
-		std::string name;
-		std::uint64_t landscapeFlags = 0;  // properties that take only affectsLand volumes
-		decltype(Api::LightVolumesContribution::sample) sample = nullptr;
-		decltype(Api::LightVolumesContribution::pointLightsActive) pointLightsActive = nullptr;
-		decltype(Api::LightVolumesContribution::pointLights) pointLights = nullptr;
-	};
 
-	void ResolveLightVolumes(const Api::LightVolumesContribution& a_registered);
-	const LightVolumesEntry& LightVolumes();
+	const Api::LightVolumesContribution& LightVolumes();
 	// Render thread, once per colour commit.
 	void SampleLightVolumes(Api::LightVolumeSink& a_sink);
 	// Whether Lighting draws read the point light table.

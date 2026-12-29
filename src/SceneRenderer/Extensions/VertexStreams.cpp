@@ -9,59 +9,40 @@ namespace SceneRenderer::Extensions
 	namespace
 	{
 		// Written only during InstallFeatures.
-		struct Resolved
-		{
-			VertexStreamEntry entry;
-			std::vector<std::uint32_t> order;
-		};
-
-		Resolved& State()
-		{
-			static Resolved resolved;
-			return resolved;
-		}
+		std::vector<std::uint32_t> resourcesOrder;
 	}
 
-	void ResolveVertexStream(const Api::VertexStreamContribution& a_registered)
+	void ResolveSceneResourcesOrder()
 	{
-		auto& resolved = State();
-		const auto resources = RegisteredSceneResources();
-		resolved.entry.registered = a_registered.entryClass != Api::EntryClass::Count;
-		if (resolved.entry.registered) {
-			resolved.entry.name = std::string(a_registered.name);
-			resolved.entry.contribution = a_registered;
-			resolved.entry.contribution.name = resolved.entry.name;
-			resolved.order.push_back(a_registered.resources.index);
-		}
-		for (std::uint32_t i = 0; i < resources.size(); ++i)
-			if (!resolved.entry.registered || i != a_registered.resources.index)
-				resolved.order.push_back(i);
+		const auto* stream = VertexStream();
+		if (stream)
+			resourcesOrder.push_back(stream->resources.index);
+		for (std::uint32_t i = 0; i < RegisteredSceneResources().size(); ++i)
+			if (!stream || i != stream->resources.index)
+				resourcesOrder.push_back(i);
 	}
 
-	const VertexStreamEntry& VertexStream() { return State().entry; }
+	std::span<const std::uint32_t> SceneResourcesOrder() { return resourcesOrder; }
 
 	bool VertexStreamTaken()
 	{
-		const auto& entry = State().entry;
-		return entry.registered && EntryClassTaken(entry.contribution.entryClass);
+		const auto* stream = VertexStream();
+		return stream && EntryClassTaken(stream->entryClass);
 	}
-
-	std::span<const std::uint32_t> SceneResourcesOrder() { return State().order; }
 
 	bool VertexStreamResources(std::uint32_t a_resources)
 	{
-		const auto& entry = State().entry;
-		return entry.registered && entry.contribution.resources.index == a_resources;
+		const auto* stream = VertexStream();
+		return stream && stream->resources.index == a_resources;
 	}
 
 	std::shared_ptr<org::VersionedBuffer> SelectVertexStream(const std::vector<std::shared_ptr<void>>& a_states)
 	{
-		const auto& entry = State().entry;
-		const std::uint32_t resources = entry.contribution.resources.index;
-		if (!entry.registered || resources >= a_states.size() || !a_states[resources])
+		const auto* stream = VertexStream();
+		if (!stream || stream->resources.index >= a_states.size() || !a_states[stream->resources.index])
 			return nullptr;
-		Api::VertexStreamSelect select{ a_states[resources] };
-		entry.contribution.select(select);
+		Api::VertexStreamSelect select{ a_states[stream->resources.index] };
+		stream->select(select);
 		return select.buffer ? *select.buffer : nullptr;
 	}
 
@@ -69,10 +50,12 @@ namespace SceneRenderer::Extensions
 		Draws::CommitUploads& a_uploads)
 	{
 		ZoneScopedN("CS.DCLF.UploadVertexStream");
-		const auto& entry = State().entry;
-		const auto& state = SceneResourcesStateOf(a_scene, entry.contribution.resources);
-		if (!entry.registered || !state || !a_scene.vertexStream)
+		const auto* stream = VertexStream();
+		if (!stream || !a_scene.vertexStream)
 			return 0;
-		return entry.contribution.upload({ a_adopted, a_rows, a_scene.vertexStream, state, a_uploads });
+		const auto& state = SceneResourcesStateOf(a_scene, stream->resources);
+		if (!state)
+			return 0;
+		return stream->upload({ a_adopted, a_rows, a_scene.vertexStream, state, a_uploads });
 	}
 }

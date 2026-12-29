@@ -151,10 +151,10 @@ namespace DCLF::Features::Fades
 		{
 			auto& m = programsMirror;
 			const auto* input = Extensions::MainCullInput();
-			if (!input || !input->contribution.judge || !input->contribution.programsVersion)
+			if (!input || !input->judge || !input->programsVersion)
 				return m.programs;
 			const auto list = Extensions::RootListOf(a_tables);
-			const std::uint64_t inputVersion = input->contribution.programsVersion();
+			const std::uint64_t inputVersion = input->programsVersion();
 			const std::uint64_t key = list.contentEpoch * 0x9E3779B97F4A7C15ull ^ inputVersion;
 			if (m.judged && m.key == key)
 				return m.programs;
@@ -166,15 +166,15 @@ namespace DCLF::Features::Fades
 				programs->clear();
 			CollectRoots(a_tables, incremental, programs->size(), count, m.roots);
 			m.asked.clear();
-			m.answers.assign(m.roots.size(), input->contribution.noProgram);
+			m.answers.assign(m.roots.size(), input->noProgram);
 			for (std::size_t k = 0; k < m.roots.size(); ++k)
 				if (list.nodes[m.roots[k]])
 					m.asked.push_back(static_cast<std::uint32_t>(k));
 			if (!m.asked.empty()) {
 				Api::RootProgramsJudge judge{ list.nodes, m.roots, m.asked, m.answers };
-				input->contribution.judge(judge);
+				input->judge(judge);
 			}
-			programs->resize(count, input->contribution.noProgram);
+			programs->resize(count, input->noProgram);
 			for (std::size_t k = 0; k < m.roots.size(); ++k)
 				(*programs)[m.roots[k]] = m.answers[k];
 			m.programs = std::move(programs);
@@ -256,9 +256,9 @@ namespace DCLF::Features::Fades
 			(void)::DCLF::Portals::DrawnPlanes(input->camera);
 			TakeAnimated(*input);
 			input->rootPrograms = RootPrograms(*tables);
-			if (const auto* cull = Extensions::MainCullInput(); cull && cull->contribution.programWords) {
+			if (const auto* cull = Extensions::MainCullInput(); cull && cull->programWords) {
 				DCLF_ZONE("CS.DCLF.FV.Kick.Fade.ProgramWords");
-				const auto words = cull->contribution.programWords();
+				const auto words = cull->programWords();
 				ZoneValue(words.size());
 				input->programs.assign(words.begin(), words.end());
 				// Walked at the drawn camera, as the GPU's.

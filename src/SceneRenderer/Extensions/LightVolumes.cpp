@@ -1,5 +1,4 @@
 #include "SceneRenderer/Extensions/LightVolumes.h"
-#include "SceneRenderer/Extensions/Refuse.h"
 #include "SceneRenderer/Render/Internal.h"
 
 #include <algorithm>
@@ -26,36 +25,21 @@ namespace SceneRenderer::Extensions
 	static_assert(sizeof(Api::LightVolume::sphere) == sizeof(Draws::GpuShadowVolume::sphere) &&
 				  sizeof(Api::LightVolume::planes) == sizeof(Draws::GpuShadowVolume::planes));
 
-	namespace
-	{
-		// Written only during InstallFeatures.
-		LightVolumesEntry resolvedVolumes;
-	}
-
-	void ResolveLightVolumes(const Api::LightVolumesContribution& a_registered)
-	{
-		if (a_registered.name.empty())
-			return;
-		if (!a_registered.pointLightsActive != !a_registered.pointLights)
-			Refuse("{}'s point lights need both pointLightsActive and pointLights", a_registered.name);
-		resolvedVolumes = { true, std::string(a_registered.name), a_registered.landscapeFlags, a_registered.sample, a_registered.pointLightsActive, a_registered.pointLights };
-	}
-
-	const LightVolumesEntry& LightVolumes() { return resolvedVolumes; }
-
 	void SampleLightVolumes(Api::LightVolumeSink& a_sink)
 	{
-		if (resolvedVolumes.sample)
-			resolvedVolumes.sample(a_sink);
+		if (const auto sample = LightVolumes().sample)
+			sample(a_sink);
 	}
 
 	bool PointLightsActive()
 	{
-		return resolvedVolumes.pointLightsActive && resolvedVolumes.pointLightsActive();
+		const auto active = LightVolumes().pointLightsActive;
+		return active && active();
 	}
 
 	std::uint32_t SamplePointLights(Api::PointLight* a_out, std::uint32_t a_capacity)
 	{
-		return resolvedVolumes.pointLights ? std::min(resolvedVolumes.pointLights(a_out, a_capacity), a_capacity) : 0u;
+		const auto pointLights = LightVolumes().pointLights;
+		return pointLights ? std::min(pointLights(a_out, a_capacity), a_capacity) : 0u;
 	}
 }

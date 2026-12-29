@@ -42,11 +42,5 @@ namespace SceneRenderer::Extensions
 	std::span<const HeldGroupEntry> HeldGroups();
 
 	// A null graph means none.
-	struct NearTwinEntry
-	{
-		std::string name, resource;
-		decltype(Api::NearTwinContribution::nearTest) nearTest = nullptr;
-		decltype(Api::NearTwinContribution::graph) graph = nullptr;
-	};
-	const NearTwinEntry& NearTwin();
+	const Api::NearTwinContribution& NearTwin();
 }

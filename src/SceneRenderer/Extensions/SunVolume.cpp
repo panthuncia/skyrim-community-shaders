@@ -28,25 +28,15 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	namespace
-	{
-		// Written only during InstallFeatures.
-		SunVolumeEntry resolved;
-	}
-
-	void ResolveSunVolume(const Api::SunVolumeContribution& a_registered)
-	{
-		resolved = { a_registered.cascades, a_registered.entryPlanes };
-	}
-
 	void SampleSunCascades(Api::SunCascadeSink& a_sink)
 	{
-		if (resolved.cascades)
-			resolved.cascades(a_sink);
+		if (const auto cascades = SunVolume().cascades)
+			cascades(a_sink);
 	}
 
 	bool SampleSunEntryPlanes(Api::SunEntryPlanesSink& a_sink, std::uint32_t a_frame)
 	{
-		return resolved.entryPlanes && resolved.entryPlanes(a_sink, a_frame);
+		const auto entryPlanes = SunVolume().entryPlanes;
+		return entryPlanes && entryPlanes(a_sink, a_frame);
 	}
 }

@@ -85,14 +85,8 @@ namespace SceneRenderer::Extensions
 	inline constexpr std::size_t kPublishedEntryClasses = static_cast<std::size_t>(Api::EntryClass::Count);
 	inline constexpr std::size_t kShadingRowFields = static_cast<std::size_t>(Api::ShadingRowField::Count);
 
-	struct ShadingFieldEntry
-	{
-		std::string name;
-		Api::ShadingFieldContribution contribution;
-	};
-
-	void ResolveShadingFields(std::span<const Api::ShadingFieldContribution> a_registered);
-	std::span<const ShadingFieldEntry> ShadingFields();
+	void ResolvePublishedEntryClasses();
+	std::span<const Api::ShadingFieldContribution> ShadingFields();
 	// The entry classes registered as published.
 	std::span<const Api::EntryClass> PublishedEntryClasses();
 	// Render thread. Forwards one publication's membership changes to every field of a_class, and notes slots that left.

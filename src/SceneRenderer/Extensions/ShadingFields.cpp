@@ -16,17 +16,7 @@ namespace SceneRenderer::Extensions
 	namespace
 	{
 		// Written only during InstallFeatures.
-		struct ResolvedShadingFields
-		{
-			std::vector<ShadingFieldEntry> fields;
-			std::vector<Api::EntryClass> published;
-		};
-
-		ResolvedShadingFields& ShadingFieldsState()
-		{
-			static ResolvedShadingFields resolved;
-			return resolved;
-		}
+		std::vector<Api::EntryClass> publishedClasses;
 
 		// Render thread only. Per published class, its member slots, and the slots that left since the last capture, to be zeroed first.
 		struct Members
@@ -37,28 +27,18 @@ namespace SceneRenderer::Extensions
 		std::array<Members, kPublishedEntryClasses> members;
 	}
 
-	void ResolveShadingFields(std::span<const Api::ShadingFieldContribution> a_registered)
+	void ResolvePublishedEntryClasses()
 	{
-		auto& resolved = ShadingFieldsState();
-		resolved.fields.reserve(a_registered.size());
-		for (const auto& field : a_registered) {
-			auto& entry = resolved.fields.emplace_back();
-			entry.name = std::string(field.name);
-			entry.contribution = field;
-			entry.contribution.name = entry.name;
-		}
 		std::array<bool, kPublishedEntryClasses> published{};
 		for (const auto& owner : RegisteredOwnerClasses())
 			if (owner.published && owner.ownerClass != Api::EntryClass::None && owner.ownerClass < Api::EntryClass::Count)
 				published[static_cast<std::size_t>(owner.ownerClass)] = true;
 		for (std::size_t c = 0; c < published.size(); ++c)
 			if (published[c])
-				resolved.published.push_back(static_cast<Api::EntryClass>(c));
+				publishedClasses.push_back(static_cast<Api::EntryClass>(c));
 	}
 
-	std::span<const ShadingFieldEntry> ShadingFields() { return ShadingFieldsState().fields; }
-
-	std::span<const Api::EntryClass> PublishedEntryClasses() { return ShadingFieldsState().published; }
+	std::span<const Api::EntryClass> PublishedEntryClasses() { return publishedClasses; }
 
 	void ForwardClassMembers(Api::EntryClass a_class, std::span<const Api::ClassMemberChange> a_changes)
 	{
@@ -79,9 +59,9 @@ namespace SceneRenderer::Extensions
 			mine.member[change.slot] = now;
 		}
 		const Api::ShadingFieldMembership membership{ a_changes };
-		for (const auto& entry : ShadingFieldsState().fields)
-			if (entry.contribution.members == a_class && entry.contribution.membership)
-				entry.contribution.membership(membership);
+		for (const auto& entry : ShadingFields())
+			if (entry.members == a_class && entry.membership)
+				entry.membership(membership);
 	}
 
 	namespace
@@ -118,16 +98,16 @@ namespace SceneRenderer::Extensions
 		for (const auto& item : a_view.ShadingChanges())
 			changedObjects.push_back(item.slot);
 		const std::uint64_t sample = FrameValues::Get().NextSample(), settled = FrameValues::Get().SettledSample();
-		for (const auto& entry : ShadingFieldsState().fields) {
+		for (const auto& entry : ShadingFields()) {
 			DCLF_ZONE("CS.DCLF.ShadingField");
 			ZoneText(entry.name.data(), entry.name.size());
-			const StallProbe::SlowScope slow(entry.contribution.name.data(), nullptr, 1000);
-			Api::ShadingFieldCapture capture{ entry.contribution.field, geometry, values, changedObjects, freedObjects, sample, settled };
+			const StallProbe::SlowScope slow(entry.name.data(), nullptr, 1000);
+			Api::ShadingFieldCapture capture{ entry.field, geometry, values, changedObjects, freedObjects, sample, settled };
 			// Zero first, so a slot that left and rejoined takes its new owner's value from the capture.
-			if (entry.contribution.members != Api::EntryClass::None)
-				for (const auto slot : members[static_cast<std::size_t>(entry.contribution.members)].left)
+			if (entry.members != Api::EntryClass::None)
+				for (const auto slot : members[static_cast<std::size_t>(entry.members)].left)
 					capture.Put(slot, {});
-			entry.contribution.capture(capture);
+			entry.capture(capture);
 		}
 		for (auto& mine : members)
 			mine.left.clear();

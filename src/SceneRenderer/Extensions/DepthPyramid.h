@@ -23,15 +23,9 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	struct DepthPyramidEntry
-	{
-		std::string resource, scratchResource;
-		decltype(Api::DepthPyramidContribution::setup) setup = nullptr;
-	};
 
-	void ResolveDepthPyramid(const Api::DepthPyramidContribution& a_registered);
 	// Null without a contribution.
-	const DepthPyramidEntry* DepthPyramidOf();
+	const Api::DepthPyramidContribution* DepthPyramidOf();
 	// Render thread or the build executor, per main resource set. Null without a contribution.
 	std::shared_ptr<const void> SetUpDepthPyramid(rhi::Device a_device, std::uint32_t a_width, std::uint32_t a_height);
 	// Render thread, at graph build. The state setup made for a_context's main resources.

@@ -60,15 +60,10 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	struct VertexStreamEntry
-	{
-		bool registered = false;
-		std::string name;
-		Api::VertexStreamContribution contribution;
-	};
 
-	void ResolveVertexStream(const Api::VertexStreamContribution& a_registered);
-	const VertexStreamEntry& VertexStream();
+	void ResolveSceneResourcesOrder();
+	// Null without a stream.
+	const Api::VertexStreamContribution* VertexStream();
 	// Whether the stream's objects are DCLF's. Builds embed the buffer's address only then.
 	bool VertexStreamTaken();
 	// The scene resources call order: the stream's resources first, then the rest in registration order.

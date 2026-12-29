@@ -60,15 +60,9 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	struct RootStatesEntry
-	{
-		std::string name;
-		Api::RootStatesContribution contribution;
-	};
 
-	void ResolveRootStates(const Api::RootStatesContribution& a_registered);
 	// Null without a producer.
-	const RootStatesEntry* RootStates();
+	const Api::RootStatesContribution* RootStates();
 
 	// Main thread, from the producer's early hooks, before InstallFeatures. The entry ownership requires them.
 	void NoteRootStatesInstalled();

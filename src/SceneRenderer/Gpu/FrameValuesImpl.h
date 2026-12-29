@@ -142,10 +142,10 @@ namespace SceneRenderer
 		} };
 
 		/** @brief a_field's registration, or null. */
-		inline const Extensions::ShadingFieldEntry* FieldEntryOf(Api::ShadingRowField a_field)
+		inline const Api::ShadingFieldContribution* FieldEntryOf(Api::ShadingRowField a_field)
 		{
 			for (const auto& entry : Extensions::ShadingFields())
-				if (entry.contribution.field == a_field)
+				if (entry.field == a_field)
 					return &entry;
 			return nullptr;
 		}
@@ -982,7 +982,7 @@ namespace SceneRenderer
 			const std::shared_ptr<const WriterPublish::BonePivots>& a_pivots = {});
 		struct PaletteRun
 		{
-			const Extensions::PaletteRowsEntry* entry = nullptr;
+			const Api::PaletteRowsContribution* entry = nullptr;
 			std::vector<Api::PaletteRowsItem> items;
 		};
 		using PaletteRuns = std::array<PaletteRun, Api::kPaletteRowsClasses>;

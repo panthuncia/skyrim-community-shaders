@@ -103,7 +103,7 @@ namespace SceneRenderer::Extensions
 			// Including the held groups' ranges.
 			std::array<Api::MainRangeContribution, kMainRangeSlots> mainRanges{};
 			std::vector<HeldGroupEntry> heldGroups;
-			NearTwinEntry nearTwin;
+			Api::NearTwinContribution nearTwin{};
 			std::array<Api::DeferredRangeContribution, kDeferredRanges> deferredRanges{};
 			std::vector<Api::ClassifyInputContribution> classifyInputs;
 			std::vector<std::string> classifyInputNeeds;
@@ -259,6 +259,12 @@ namespace SceneRenderer::Extensions
 			return lists;
 		}
 
+		template <class T>
+		const T* OrNull(const T& a_contribution, bool a_given)
+		{
+			return a_given ? &a_contribution : nullptr;
+		}
+
 		class Context final : public Api::InstallContext
 		{
 		public:
@@ -379,6 +385,8 @@ namespace SceneRenderer::Extensions
 					Refuse("{} registered an incomplete light volumes contribution", feature);
 				if (!lists.lightVolumes.name.empty())
 					Refuse("{} contributes light volumes {}, which {} has", feature, a_volumes.name, lists.lightVolumes.name);
+				if (!a_volumes.pointLightsActive != !a_volumes.pointLights)
+					Refuse("{}'s point lights need both pointLightsActive and pointLights", a_volumes.name);
 				lists.lightVolumes = a_volumes;
 			}
 
@@ -757,7 +765,7 @@ namespace SceneRenderer::Extensions
 					Refuse("{} registered an incomplete near twin", feature);
 				if (lists.nearTwin.graph)
 					Refuse("{} registered near twin {}, which {} has", feature, a_twin.name, lists.nearTwin.name);
-				lists.nearTwin = { std::string(a_twin.name), std::string(a_twin.resource), a_twin.nearTest, a_twin.graph };
+				lists.nearTwin = a_twin;
 			}
 
 			void RegisterDeferredRange(const Api::DeferredRangeContribution& a_range) override
@@ -1184,24 +1192,14 @@ namespace SceneRenderer::Extensions
 		// Classify inputs needed by name may come from a later feature or an integration.
 		BindClassifyInputNeeds(lists.classifyInputNeeds);
 		BindEngineChannelNeeds(lists.engineChannelNeeds);
-		ResolveLightVolumes(lists.lightVolumes);
-		ResolveSunVolume(lists.sunVolume);
 		ResolveAncestorValue(lists.ancestorValue);
-		ResolveLatePoses(lists.latePoses);
 		ResolveViews(lists.views, lists.viewWork, lists.viewRoots, lists.cullHiddenSources);
 		ResolveShadowViews(lists.occlusionMaps, lists.shadowSources);
 		ResolveViewBits();
 		ResolveDrawFamilies(lists.drawFamilies);
 		ResolveMainRanges(lists.mainRanges);
-		ResolveVertexStream(lists.vertexStream);
-		ResolveMainCullInput(lists.mainCullInput);
-		ResolveCullBindings(lists.cullBindings);
-		ResolveDepthPyramid(lists.depthPyramid);
-		ResolvePrimaryView(lists.primaryView);
-		ResolveShadowEpochs(lists.shadowEpochs);
-		ResolveRootStates(lists.rootStates);
-		ResolvePaletteRows(lists.paletteRows);
-		ResolveShadingFields(lists.shadingFields);
+		ResolveSceneResourcesOrder();
+		ResolvePublishedEntryClasses();
 		ResolveMaterialPorts(lists.materialPorts, lists.materialPortCount);
 		ResolveMaterialContributors(lists.materialContributors);
 		ResolveProgramFamilies(lists.programFamilies);
@@ -1259,7 +1257,30 @@ namespace SceneRenderer::Extensions
 	std::span<const FrameGlobalsEntry> RegisteredFrameGlobals() { return Registered().frameGlobals; }
 	std::span<const Api::ClassifyInputContribution> RegisteredClassifyInputs() { return Registered().classifyInputs; }
 	std::span<const HeldGroupEntry> HeldGroups() { return Registered().heldGroups; }
-	const NearTwinEntry& NearTwin() { return Registered().nearTwin; }
+	const Api::NearTwinContribution& NearTwin() { return Registered().nearTwin; }
+	const Api::LightVolumesContribution& LightVolumes() { return Registered().lightVolumes; }
+	const Api::SunVolumeContribution& SunVolume() { return Registered().sunVolume; }
+	std::span<const Api::LatePoseContribution> LatePoses() { return Registered().latePoses; }
+	std::span<const Api::ShadingFieldContribution> ShadingFields() { return Registered().shadingFields; }
+	const Api::VertexStreamContribution* VertexStream() { return OrNull(Registered().vertexStream, Registered().vertexStream.entryClass != Api::EntryClass::Count); }
+	const Api::MainCullInputContribution* MainCullInput() { return OrNull(Registered().mainCullInput, !Registered().mainCullInput.name.empty()); }
+	const Api::DepthPyramidContribution* DepthPyramidOf() { return OrNull(Registered().depthPyramid, Registered().depthPyramid.setup); }
+	const Api::PrimaryViewContribution* PrimaryView() { return OrNull(Registered().primaryView, Registered().primaryView.beforeOpaque); }
+	const Api::ShadowEpochsContribution* ShadowEpochs() { return OrNull(Registered().shadowEpochs, Registered().shadowEpochs.afterShadowMaps); }
+	const Api::RootStatesContribution* RootStates() { return OrNull(Registered().rootStates, !Registered().rootStates.name.empty()); }
+	const Api::CullBinding* CullBindingOf(Api::CullBindingSlot a_slot)
+	{
+		const auto& binding = Registered().cullBindings[static_cast<std::size_t>(a_slot)];
+		return OrNull(binding, binding.select);
+	}
+	const Api::PaletteRowsContribution* PaletteRows(Api::FrameValueItemClass a_class)
+	{
+		const auto index = static_cast<std::size_t>(a_class);
+		if (index == 0 || index > Api::kPaletteRowsClasses)
+			return nullptr;
+		const auto& rows = Registered().paletteRows[index - 1];
+		return OrNull(rows, rows.itemClass != Api::FrameValueItemClass::Count);
+	}
 	const LightingJoinRules& RegisteredLightingJoinRules() { return Registered().lightingJoinRules; }
 
 	bool EntryClassTaken(Api::EntryClass a_class)

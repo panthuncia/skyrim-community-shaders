@@ -140,15 +140,8 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	struct PaletteRowsEntry
-	{
-		std::string name;
-		Api::PaletteRowsContribution contribution;
-	};
-
-	void ResolvePaletteRows(const std::array<Api::PaletteRowsContribution, Api::kPaletteRowsClasses>& a_registered);
 	// Null for None or no registration.
-	const PaletteRowsEntry* PaletteRows(Api::FrameValueItemClass a_class);
+	const Api::PaletteRowsContribution* PaletteRows(Api::FrameValueItemClass a_class);
 	// Scene lane. 0 without a class.
 	std::uint32_t PaletteRowsOf(Api::FrameValueItemClass a_class, std::uint32_t a_units);
 	// Scene lane, per record write. False when there is no slot yet.

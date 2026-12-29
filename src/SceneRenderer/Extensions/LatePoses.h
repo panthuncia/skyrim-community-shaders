@@ -8,12 +8,6 @@
 
 namespace SceneRenderer::Extensions
 {
-	struct LatePoseEntry
-	{
-		std::string name;
-		decltype(Api::LatePoseContribution::root) root = nullptr;
-	};
 
-	void ResolveLatePoses(std::span<const Api::LatePoseContribution> a_registered);
-	std::span<const LatePoseEntry> LatePoses();
+	std::span<const Api::LatePoseContribution> LatePoses();
 }

@@ -50,13 +50,8 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	struct SunVolumeEntry
-	{
-		decltype(Api::SunVolumeContribution::cascades) cascades = nullptr;
-		decltype(Api::SunVolumeContribution::entryPlanes) entryPlanes = nullptr;
-	};
 
-	void ResolveSunVolume(const Api::SunVolumeContribution& a_registered);
+	const Api::SunVolumeContribution& SunVolume();
 	// Render thread, once per colour commit. Nothing without a contribution.
 	void SampleSunCascades(Api::SunCascadeSink& a_sink);
 	// Render thread. The planes of scene frame a_frame or the one before. Returns whether there were any.
