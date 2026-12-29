@@ -1,4 +1,3 @@
-
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 
 #include "RenderGraph/Fatal.h"

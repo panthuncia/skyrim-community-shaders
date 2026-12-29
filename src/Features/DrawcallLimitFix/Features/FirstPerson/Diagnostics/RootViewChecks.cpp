@@ -1,4 +1,3 @@
-
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 
 #include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneView.h"

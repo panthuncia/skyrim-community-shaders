@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Render/Main/Resources.h"
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayPoses.h"

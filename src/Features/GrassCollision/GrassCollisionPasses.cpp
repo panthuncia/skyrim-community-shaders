@@ -1,4 +1,3 @@
-
 #include "GrassCollisionPasses.h"
 
 #include <algorithm>

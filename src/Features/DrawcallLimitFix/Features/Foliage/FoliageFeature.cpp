@@ -1,4 +1,3 @@
-
 #include "Features/DrawcallLimitFix/Features/Foliage/Foliage.h"
 
 #include "EnginePorts/Textures/GpuTextures.h"

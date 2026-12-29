@@ -1,4 +1,3 @@
-
 #include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayStructures.h"
