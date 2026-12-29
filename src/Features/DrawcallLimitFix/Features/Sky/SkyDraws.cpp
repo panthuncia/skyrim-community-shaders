@@ -1,6 +1,4 @@
-// The sky family's render graph side. One client per view, made once at setup, draws a batch's latched draws in engine order.
-// A third client draws the sun's occlusion draw with an ORG query, and a fourth draws the sun glare.
-// The clients are declared at setup and registered by the first frame revision.
+// The sky's graph clients, one per view. They are declared at setup and registered by the first frame revision.
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
@@ -47,12 +45,12 @@ namespace DCLF::Features::Sky::SkyDraws
 	{
 		constexpr const char* kShader = "Sky.hlsl";
 		constexpr std::uint32_t kFaces = 6;
-		// One face instance per face the engine may draw in a frame. An anchor's own epoch uses instance 0 alone.
+		// An anchor's own epoch uses instance 0 alone.
 		constexpr std::uint32_t kFaceInstances = kFaces;
 		constexpr std::uint32_t kDrawStride = static_cast<std::uint32_t>(sizeof(DrawConstants));
 		constexpr std::size_t kViews = static_cast<std::size_t>(View::Count);
 
-		/** @brief Sky.hlsl's push block (SKY_ORG_RESOURCES), in list order. */
+		/** @brief Sky.hlsl's push block (SKY_ORG_RESOURCES). */
 		struct SkyBlock
 		{
 			SharedConstants::Handles shared;
@@ -62,12 +60,12 @@ namespace DCLF::Features::Sky::SkyDraws
 		};
 		static_assert(sizeof(SkyBlock) == 52, "Sky.hlsl's push block is 52 bytes");
 
-		/** @brief Effect.hlsl's push block (EFFECT_ORG_RESOURCES), in list order, as the menu scenes' builds take it. */
+		/** @brief Effect.hlsl's push block (EFFECT_ORG_RESOURCES), as the menu scenes' builds take it. */
 		struct EffectBlock
 		{
 			SharedConstants::Handles shared;
 			ShaderBindings::Latch draw;
-			ShaderBindings::Latch bones;  // read by a skinned effect's program only
+			ShaderBindings::Latch bones;  // for a skinned effect
 			ShaderBindings::Latch frame;
 		};
 		static_assert(sizeof(EffectBlock) == 40, "Effect.hlsl's push block is 40 bytes");
@@ -77,8 +75,8 @@ namespace DCLF::Features::Sky::SkyDraws
 			Main,        // every draw, on the GBuffer targets with the depth target
 			FaceSky,     // a face's draws that write no occlusion, with the face's depth target
 			FaceClouds,  // a face's cloud draws that write Cloud Shadows' layers, without a depth target (as Cloud Shadows binds them)
-			Sun,         // the sun's occlusion draw on kMAIN with kMAIN's depth, reading the Z-prepass copy at t17
-			Glare,       // the sun glare on kMAIN with kMAIN's depth (depth off), reading the Z-prepass copy at t17
+			Sun,         // on kMAIN with its depth, reading the Z-prepass copy at t17
+			Glare,       // as Sun, with the depth test off
 		};
 
 		bool InPart(Part a_part, const Draw& a_draw)
@@ -95,17 +93,15 @@ namespace DCLF::Features::Sky::SkyDraws
 			std::array<FrameAnchors::Texture, 3> colours;
 			FrameAnchors::Texture cubemap, depth, sceneDepth;
 			std::shared_ptr<Queries::QueryRing> queries;
-			// With queries, the ring's readback count, observed at setup and when a commit adds a chunk. The client's key reads it.
+			// The ring's readback count, observed at setup and when a commit adds a chunk. The client's key reads it.
 			std::unique_ptr<::RenderGraph::Frame::Observed<std::size_t>> readbacks;
 			std::array<FrameAnchors::Texture, kCloudLayers> layers;
-			// Null views for inputs the batch does not have.
 			std::uint32_t null2D = GpuTextures::kInvalid, nullCube = GpuTextures::kInvalid;
 			Family::Owners nullOwners;
-			// Fixed at setup, so a new Publish needs no new client.
 			Family::PublishedInputs inputs;
-			// The run each commit drew. Passes may record after the render thread published the next run.
+			// Kept per run, since a pass may record after the render thread published the next one.
 			std::array<Family::RunDraws<Run>, kFaceInstances> draws;
-			std::uint32_t instances = 1;  // kFaceInstances for the faces' client, else 1
+			std::uint32_t instances = 1;
 		};
 
 		struct Bindings
@@ -126,12 +122,10 @@ namespace DCLF::Features::Sky::SkyDraws
 			std::uint32_t instance = 0;
 		};
 
-		/** @brief Records one part of a run's draws in engine order. */
 		class SkyPass final : public org::TypedRenderGraphPass<SkyPass, Frame, Bindings>
 		{
 		public:
-			// A late recording worker may record it: Record reads its run's committed draws (Find/Skips by Run()), latches by run,
-			// and fields the client fixed at setup, so it needs nothing of the frame that follows.
+			// Record reads only its run's committed draws and latches, and fields the client fixed at setup.
 			static constexpr bool kRecordOnWorker = true;
 
 			SkyPass(std::shared_ptr<Client> a_client, Part a_part, std::uint32_t a_instance = 0) :
@@ -168,7 +162,7 @@ namespace DCLF::Features::Sky::SkyDraws
 						for (std::uint32_t f = 0; f < kFaces; ++f)
 							bindings.layers[l][f] = a_builder.RenderTarget(c.layers[l], org::RtvView{ UINT32_MAX, 0, f }).View();
 					bindings.hasLayers = true;
-					// The face's depth is read, not tested, as Cloud Shadows binds it.
+					// Read, not tested, as Cloud Shadows binds it.
 					bindings.sceneDepth = a_builder.ShaderResource(c.depth).View();
 					bindings.hasSceneDepth = true;
 				} else {
@@ -179,7 +173,6 @@ namespace DCLF::Features::Sky::SkyDraws
 						bindings.hasSceneDepth = true;
 					}
 				}
-				// Every registered input is declared, read this frame or not, so a new Publish needs no new client.
 				client->inputs.Declare(a_builder);
 				if (c.cloudShadows) {
 					bindings.cloudShadows = a_builder.ShaderResource(org::ResourceIdentifier(std::string(CloudShadowsPasses::kOcclusionId))).View();
@@ -188,7 +181,6 @@ namespace DCLF::Features::Sky::SkyDraws
 				return bindings;
 			}
 
-			// The pass reads its run at execution, so a kept recording stays current when the draws change.
 			void Revision(std::vector<std::uint64_t>& a_out) const
 			{
 				a_out.push_back(static_cast<std::uint64_t>(part));
@@ -200,11 +192,9 @@ namespace DCLF::Features::Sky::SkyDraws
 				return { client, part, instance };
 			}
 
-			// The commands depend on the run through its draw list's structure (Run::Hash, the run's revision), the gates' answer and
-			// its storage, whose regions a kept recording's stable run pins. So a kept late batch keeps its list while the revision holds.
-			// The sun part also resets, counts and resolves the run's queries. Those are indexed by the run's lease, which a stable run
-			// keeps, so the same commands serve each run. A run whose range Resolve leaves unresolved records every run (a key never
-			// repeated), because only a recording marks it unresolved.
+			// The commands depend on the run's structure (Run::Hash), the gates' answer and its storage. The sun's queries are indexed by the run's
+			// lease, which a stable run keeps. A run whose range Resolve leaves unresolved gets a key that never repeats, because only a
+			// recording marks it unresolved.
 			static constexpr bool kRecordKeyedBySkip = true;
 			static std::uint64_t RecordKeyAtExecution(const Bindings& a_bindings, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
@@ -224,7 +214,6 @@ namespace DCLF::Features::Sky::SkyDraws
 				return key.Value();
 			}
 
-			/** @brief A run whose commit opened no draw records only the pass's barriers. */
 			static bool SkipsAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
 				return !a_frame.client || a_frame.client->draws[a_frame.instance].Skips(a_recording.Run());
@@ -254,20 +243,16 @@ namespace DCLF::Features::Sky::SkyDraws
 				block.headers = run.headerIndices;
 				const std::uint32_t face = run.face < kFaces ? run.face : 0;
 
-				// Clear as the engine does, depth 1 and stencil 0. The face colour clears to zero because the sky draws its background.
 				bool clearFirst = part == Part::FaceSky;
-				// Consecutive draws into the same targets share one rendering pass.
 				RasterProgram::PassRun passes(a_recording);
 				EffectBlock effectBlock{ .shared = block.shared };
 				const auto draw = [&](const RasterProgram& a_program, std::uint32_t a_index, std::span<const RasterProgram::Colour> a_colours,
 									  rhi::QueryPoolHandle a_queries = {}, std::uint32_t a_query = 0) {
 					const auto& latched = run.draws[a_index];
 					block.draw = ShaderBindings::LatchOf(*storage.latch, latchRun, a_index * kDrawStride);
-					// A sky-object effect's program reads its own bytes, with Effect.hlsl's push block.
 					const bool effect = !latched.effect.empty();
 					if (effect) {
 						effectBlock.draw = ShaderBindings::LatchOf(*storage.latch, latchRun, latched.effectOffset);
-						// An unskinned effect has no bone rows, and its program does not read them.
 						effectBlock.bones = latched.effect.size() > kEffectBonesAt ? ShaderBindings::LatchOf(*storage.latch, latchRun, latched.effectOffset + kEffectBonesAt) : effectBlock.draw;
 						effectBlock.frame = ShaderBindings::LatchOf(*storage.latch, latchRun, latched.effectOffset + kEffectFrameAt);
 					}
@@ -290,7 +275,6 @@ namespace DCLF::Features::Sky::SkyDraws
 				};
 
 				if (part == Part::Sun) {
-					// SunOcclude samples nothing, so headers and Cloud Shadows get null views.
 					block.depth = a_recording.Index(a_bindings.sceneDepth);
 					block.sharedDepth = block.depth;
 					block.cloudShadows = c.nullCube;
@@ -334,7 +318,7 @@ namespace DCLF::Features::Sky::SkyDraws
 						draw(program, i, { colours.data(), count });
 						continue;
 					}
-					// Draw the occlusion into each later layer too, with the face target masked, so a layer holds the occlusion of every layer up to it.
+					// The occlusion also goes into each later layer, with the face target masked, so a layer holds every earlier one's.
 					colours[count++] = { .view = &a_bindings.layers[latched.layer][face] };
 					draw(program, i, { colours.data(), count });
 					if (!latched.occlusionProgram)
@@ -356,7 +340,6 @@ namespace DCLF::Features::Sky::SkyDraws
 			std::uint32_t instance = 0;
 		};
 
-		/** @brief ProgramKey::variant's defines: SKY_ORG_FACES for a face's programs. */
 		Family::Defines VariantDefines(std::uint32_t a_variant)
 		{
 			if (a_variant & kVariantFaces)
@@ -364,22 +347,18 @@ namespace DCLF::Features::Sky::SkyDraws
 			return {};
 		}
 
-		/**
-		 * @brief The programs a sky pixel descriptor can be drawn with.
-		 * The main view uses the DEFERRED form (| 256), the reflection faces the plain one.
-		 */
+		/** @brief The main view uses the DEFERRED form (| 256), the reflection faces the plain one. */
 		void StagesOf(bool a_pixel, std::uint32_t a_descriptor, std::vector<Family::StageRequest>& a_out)
 		{
-			// The sun glare is drawn only by the glare's client, outside CS's deferred pass: its plain form alone.
+			// Only the glare's client draws the sun glare, outside CS's deferred pass.
 			if (!a_pixel || a_descriptor == (1u | 256u))
 				return;
 			a_out.push_back({ .descriptor = a_descriptor, .stage = Family::DefineStage::Pixel, .variant = (a_descriptor & 256) ? 0u : kVariantFaces });
 		}
 
-		/** @brief Render-thread state. */
+		/** @brief Render thread. */
 		struct DrawsState
 		{
-			// The Sky and SkyReflections anchors. The sun's EngineQueries is reserved on its own, since the sky does not need it.
 			Family::Client<Run, Client, kViews> clients{ "sky" };
 			Family::EngineDrawPrograms programs{ "sky", { .source = kShader,
 															.languageVersion = L"2018",
@@ -387,17 +366,13 @@ namespace DCLF::Features::Sky::SkyDraws
 															.shaderType = static_cast<std::uint32_t>(RE::BSShader::Type::Sky),
 															.variantDefines = &VariantDefines,
 															.stagesOf = &StagesOf } };
-			// The sky-object effects' programs: Effect.hlsl's ORG build, keyed as the menu scenes' Effect programs are.
 			Family::EngineDrawPrograms effects{ "sky (Effect)", { .source = "Effect.hlsl",
 																	.languageVersion = L"2018",
 																	.constantWords = ShaderBindings::Words<EffectBlock>(),
 																	.shaderType = static_cast<std::uint32_t>(RE::BSShader::Type::Effect) } };
 		};
 
-		/**
-		 * @brief Every published id a view's draws can read, listed at setup.
-		 * Exporting an id not listed here is refused and logged once. Add the id here.
-		 */
+		/** @brief Every published id a view's draws can read. Exporting an id not listed here is refused and logged once. */
 		void ListInputs(Family::PublishedInputs& a_inputs, View a_view)
 		{
 			a_inputs.Add(Family::RegisteredIdsAt(kHeaderRegisters));
@@ -406,7 +381,7 @@ namespace DCLF::Features::Sky::SkyDraws
 			if (a_view == View::Main)
 				a_inputs.Add(Family::RegisteredIdsAt(kSceneDepthRegister));
 			a_inputs.Add(Family::RegisteredIdsAt(Integrations::PhysicalSky::kLatchedTextureRegisters));
-			// The faces read the reflection medium, which their stage follows; the main view reads the main medium.
+			// Follows the medium each view's stage reads.
 			a_inputs.Add(Integrations::PhysicalSky::LatchedMediumIds(a_view == View::Face));
 		}
 
@@ -416,7 +391,6 @@ namespace DCLF::Features::Sky::SkyDraws
 			return state;
 		}
 
-		/** @brief Makes a view's client state and imports its targets. Fatal when one cannot be imported. */
 		std::shared_ptr<Client> MakeClient(View a_view)
 		{
 			auto client = std::make_shared<Client>();
@@ -432,7 +406,6 @@ namespace DCLF::Features::Sky::SkyDraws
 			case View::Main:
 				client->id = "cs.sky.main";
 				client->anchor = FrameAnchors::Anchor::Sky;
-				// The deferred pass's first three targets.
 				client->colours = { colour(RE::RENDER_TARGETS::kMAIN, "kMAIN"), colour(RE::RENDER_TARGETS::kMOTION_VECTOR, "kMOTION_VECTOR"),
 					colour(static_cast<std::uint32_t>(NORMALROUGHNESS), "the normals and roughness target") };
 				break;
@@ -487,14 +460,13 @@ namespace DCLF::Features::Sky::SkyDraws
 			return client;
 		}
 
-		/** @brief What a registration is made for: how many query readbacks the sun's pass declares (0 for the other views). */
+		/** @brief The number of query readbacks the sun's pass declares, 0 for the other views. */
 		struct ClientKey
 		{
 			std::size_t readbacks = 0;
 			bool operator==(const ClientKey&) const = default;
 		};
 
-		/** @brief The registration of a_client. Its passes declare the targets imported at setup and every readback the ring has now. */
 		bool MakeDesc(const std::shared_ptr<Client>& a_client, FrameAnchors::ClientDesc& a_desc)
 		{
 			a_desc.id = a_client->id;
@@ -507,7 +479,7 @@ namespace DCLF::Features::Sky::SkyDraws
 					.make = [client = a_client, a_part]() -> std::shared_ptr<org::RenderPass> {
 						return std::make_shared<SkyPass>(client, a_part);
 					},
-					// Recorded after the commit, when the draws are known. A face pass's clears are its first draw's load ops, held back by the gate.
+					// Recorded after the commit, when the draws are known.
 					.atExecution = true };
 				if (a_client->instances > 1) {
 					pass.make = nullptr;
@@ -534,9 +506,8 @@ namespace DCLF::Features::Sky::SkyDraws
 				if (!host)
 					return;
 				const org::RunRef latchRun = org::host::CurrentRun(*host);
-				// The k-th face the pre-depth stage's run draws this frame, 0 on an anchor's own epoch.
+				// The k-th face the pre-depth stage's run draws this frame.
 				const std::uint32_t instance = (std::min)(FrameAnchors::TapInstance(), client->instances - 1);
-				// Every draw's constants, then the effects' bytes at their offsets (Submit).
 				const auto storage = client->draws[instance].Store(client->id, latchRun, run, run ? run->latchBytes : 0);
 				if (!run || !storage)
 					return;
@@ -561,7 +532,7 @@ namespace DCLF::Features::Sky::SkyDraws
 			a_desc.active = [client = a_client] { return client->pending; };
 			if (a_client->instances > 1) {
 				a_desc.maxInstances = a_client->instances;
-				// Every face instance is declared because the engine decides late how many faces it draws. Unused instances stay closed.
+				// The engine decides late how many faces it draws. Unused instances stay closed.
 				a_desc.instances = [n = a_client->instances] { return n; };
 			}
 			const auto late = a_client->inputs.Unregistered();
@@ -577,14 +548,12 @@ namespace DCLF::Features::Sky::SkyDraws
 		auto& state = GetState();
 		state.programs.Prebuild();
 		state.effects.Prebuild();
-		// The sky's pixel stages read Cloud Shadows' occlusion (t25) from the graph.
 		if (globals::features::cloudShadows.loaded && !CloudShadowsPasses::Get().IsActive())
 			::RenderGraph::Fatal("sky", "Cloud Shadows was not set up on the graph before the sky's clients");
 		namespace RF = ::RenderGraph::Frame;
 		for (const auto view : { View::Main, View::Face, View::Sun, View::Glare }) {
 			const auto client = MakeClient(view);
-			// The targets are the engine's, made once with its other targets, and imported above. The key is the sun ring's
-			// readback count, so a chunk the ring makes later registers the client again with the next revision.
+			// Only a query readback chunk made later changes the key.
 			state.clients.Declare<ClientKey>(
 				static_cast<std::size_t>(view), client, client->readbacks ? RF::DependsOn(client->readbacks->Var()) : RF::DependsOn(),
 				[client](const RF::Inputs& a_in) -> std::optional<ClientKey> {
@@ -634,7 +603,7 @@ namespace DCLF::Features::Sky::SkyDraws
 		if (!a_run)
 			return false;
 		const auto view = static_cast<std::size_t>(a_run->view);
-		// The effects' bytes follow every draw's constants, each 16-byte aligned.
+		// Each 16-byte aligned, after every draw's constants.
 		std::size_t bytes = a_run->draws.size() * kDrawStride;
 		for (auto& draw : a_run->draws) {
 			if (draw.effect.empty())
