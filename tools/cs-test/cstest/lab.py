@@ -678,6 +678,16 @@ def newest_stage_cache(lab, exclude):
 
 def cache_seed(lab, stage):
     """The folder a new stage's cache is copied from, and why that one."""
+    # The build it was staged over has the closest shaders. The newest cache can be another worktree's.
+    try:
+        manifest = json.loads((lab.paths.stages / f"{cache_owner(stage)}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        manifest = {}
+    base = Path(manifest.get("base_aio", "")).name
+    if base.startswith("CS AB "):
+        name = base.removeprefix("CS AB ") + (D3D12_CACHE if stage.endswith(D3D12_CACHE) else "")
+        if cache_generation(lab, name) and lab.stage_cache(name)[0].is_dir():
+            return lab.stage_cache(name)[0], f"the cache of the stage it is based on (generation {cache_generation(lab, name)})"
     newest = newest_stage_cache(lab, stage)
     if newest:
         put_back = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(lab.stage_cache(newest.name)[1].stat().st_mtime))

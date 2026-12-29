@@ -276,6 +276,21 @@ def test_a_new_stage_starts_from_the_newest_stage_cache(fake):
     assert (b.cache / "v3" / "packs" / "00000001.pack").read_text() == "newest"
 
 
+def test_a_new_stage_starts_from_the_cache_of_its_base(fake):
+    lab = lab_mod.Lab(fake)
+    slot = lab.slot(0)
+    slot.data.mkdir(parents=True, exist_ok=True)
+    for name in ("base", "newer"):
+        lab_mod.prepare_cache(lab, slot, name, cold=False, log=lambda *_: None)
+        (slot.cache / "v3" / "packs").mkdir(exist_ok=True)
+        (slot.cache / "v3" / "packs" / "00000001.pack").write_text(name)
+        lab_mod.merge_cache(lab, slot, clean=True, log=lambda *_: None)
+    fake.stages.mkdir(parents=True, exist_ok=True)
+    (fake.stages / "s2.json").write_text(json.dumps({"base_aio": "C:/mods/CS AB base"}))
+    assert lab_mod.cache_seed(lab, "s2")[0].name == "base"
+    assert lab_mod.cache_seed(lab, "s3")[0].name == "newer"
+
+
 def test_merge_copies_a_pack_appended_through_an_open_handle(fake):
     lab = lab_mod.Lab(fake)
     slot = lab.slot(0)

@@ -273,7 +273,7 @@ lets several games start, reports how far loading came, and records who touched 
 waits up to `--wait S`. A run with `run.exclusive` or `game.uncapped` takes every slot. Only one run with frame generation goes
 at a time, since two hang the GPU.
 
-**Shader caches.** Reuse a stage name whose cache is recent, or take a new name: its cache starts as a copy of the newest one. A run that timed
+**Shader caches.** Reuse a stage name whose cache is recent, or take a new name: its cache starts as a copy of its `--base-aio` stage's, or else the newest one. A run that timed
 out while it compiled kept what it had, so run it again. `build.shader_cache = "cold"` starts from nothing and `"private"` from the stage's
 cache; both keep nothing. `cache.json` in the run folder says what was used.
 
