@@ -59,8 +59,6 @@ namespace SceneRenderer::Draws
 		TreeWindFramePrepared Prepare(const TreeWindBindings&, const org::PassPrepareContext& a_preparation) const
 		{
 			TreeWindFramePrepared prepared{};
-			if (!scene->treeWind || !scene->treeFrameBuffer)
-				return prepared;
 			prepared.program = scene->treeWind;
 			const std::uint64_t trees = std::min({ NamedUnitsOf(a_preparation, scene->trees), NamedUnitsOf(a_preparation, scene->treeClocks),
 				NamedUnitsOf(a_preparation, scene->treeWindRows[0]), NamedUnitsOf(a_preparation, scene->treeWindRows[1]) });
@@ -71,20 +69,13 @@ namespace SceneRenderer::Draws
 
 		static void Record(const TreeWindBindings& a_bindings, const TreeWindFramePrepared& a_frame, org::PassRecordContext& a_recording)
 		{
-			if (!a_frame.program || !a_frame.groups)
-				return;
 			auto constants = a_frame.constants;
 			constants.treesIndex = a_recording.Index(a_bindings.trees);
 			constants.clocksIndex = a_recording.Index(a_bindings.clocks);
 			constants.frameIndex = a_recording.Index(a_bindings.frame);
 			for (std::uint32_t h = 0; h < 2; ++h)
 				constants.windIndices[h] = a_recording.Index(a_bindings.wind[h]);
-			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_frame.program->Layout(a_recording));
-			commands.BindPipeline(a_frame.program->Pipeline(a_recording));
-			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, DCLF::Features::TreeWind::kTreeWindConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
-			const auto grid = ::RenderGraph::LinearGroups(a_frame.groups);
-			commands.Dispatch(grid.x, grid.y, 1);
+			RecordDispatch(a_recording, *a_frame.program, constants, a_frame.groups);
 		}
 
 	private:

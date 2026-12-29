@@ -85,7 +85,7 @@ namespace SceneRenderer::Draws
 			const auto frame = CurrentFrame(a_preparation, segment);
 			const std::uint64_t slots = std::min({ NamedUnitsOf(a_preparation, tables->instances), NamedUnitsOf(a_preparation, tables->owners),
 				NamedUnitsOf(a_preparation, tables->frame), NamedUnitsOf(a_preparation, tables->visible) });
-			if (!tables->cull || !slots || !frame || !frame->latch)
+			if (!slots || !frame || !frame->latch)
 				return prepared;
 			prepared.program = tables->cull;
 			prepared.latch = frame->latch;
@@ -104,7 +104,7 @@ namespace SceneRenderer::Draws
 
 		static void Record(const GrassCullBindings& a_bindings, const GrassCullPrepared& a_frame, org::PassRecordContext& a_recording)
 		{
-			if (!a_frame.program || !a_frame.groups || !a_frame.latch)
+			if (!a_frame.program)
 				return;
 			auto constants = a_frame.constants;
 			constants.drawIndex = a_recording.Index(a_bindings.draw);
@@ -119,12 +119,7 @@ namespace SceneRenderer::Draws
 			if (a_frame.occlusion)
 				constants.hzbIndex = a_recording.Index(a_bindings.hzb);
 			SetLatchWords(constants, *a_frame.latch, a_recording.Run());
-			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_frame.program->Layout(a_recording));
-			commands.BindPipeline(a_frame.program->Pipeline(a_recording));
-			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, DCLF::Features::Grass::kGrassCullConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
-			const auto grid = ::RenderGraph::LinearGroups(a_frame.groups);
-			commands.Dispatch(grid.x, grid.y, 1);
+			RecordDispatch(a_recording, *a_frame.program, constants, a_frame.groups);
 		}
 
 	private:
@@ -170,7 +165,7 @@ namespace SceneRenderer::Draws
 		{
 			GrassArgsPrepared prepared{};
 			const auto buckets = std::min<std::uint64_t>(NamedUnitsOf(a_preparation, tables->buckets), DCLF::GrassInstances::kMaxBuckets);
-			if (!tables->args || !buckets)
+			if (!buckets)
 				return prepared;
 			prepared.program = tables->args;
 			auto& constants = prepared.constants;
@@ -182,18 +177,14 @@ namespace SceneRenderer::Draws
 
 		static void Record(const GrassArgsBindings& a_bindings, const GrassArgsPrepared& a_frame, org::PassRecordContext& a_recording)
 		{
-			if (!a_frame.program || !a_frame.groups)
+			if (!a_frame.program)
 				return;
 			auto constants = a_frame.constants;
 			constants.drawIndex = a_recording.Index(a_bindings.draw);
 			constants.bucketsIndex = a_recording.Index(a_bindings.buckets);
 			constants.meshesIndex = a_recording.Index(a_bindings.meshes);
 			constants.drawsIndex = a_recording.Index(a_bindings.draws);
-			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_frame.program->Layout(a_recording));
-			commands.BindPipeline(a_frame.program->Pipeline(a_recording));
-			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, DCLF::Features::Grass::kGrassArgsConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
-			commands.Dispatch(a_frame.groups, 1, 1);
+			RecordDispatch(a_recording, *a_frame.program, constants, a_frame.groups);
 		}
 
 	private:
@@ -237,7 +228,7 @@ namespace SceneRenderer::Draws
 		{
 			GrassIndicesPrepared prepared{};
 			const auto meshes = NamedUnitsOf(a_preparation, tables->meshes);
-			if (!tables->copyIndices || !meshes)
+			if (!meshes)
 				return prepared;
 			prepared.program = tables->copyIndices;
 			prepared.constants.meshSlots = static_cast<std::uint32_t>(meshes);
@@ -247,18 +238,14 @@ namespace SceneRenderer::Draws
 
 		static void Record(const GrassIndicesBindings& a_bindings, const GrassIndicesPrepared& a_frame, org::PassRecordContext& a_recording)
 		{
-			if (!a_frame.program || !a_frame.constants.meshSlots)
+			if (!a_frame.program)
 				return;
 			auto constants = a_frame.constants;
 			constants.meshesIndex = a_recording.Index(a_bindings.meshes);
 			constants.arenaIndex = a_recording.Index(a_bindings.arena);
 			if (a_frame.counted)
 				constants.drawsIndex = a_recording.Index(a_bindings.draws);
-			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_frame.program->Layout(a_recording));
-			commands.BindPipeline(a_frame.program->Pipeline(a_recording));
-			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, DCLF::Features::Grass::kGrassIndicesConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
-			commands.Dispatch(constants.meshSlots, 1, 1);
+			RecordDispatch(a_recording, *a_frame.program, constants, constants.meshSlots);
 		}
 
 	private:
