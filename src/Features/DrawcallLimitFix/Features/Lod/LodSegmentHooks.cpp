@@ -1,6 +1,3 @@
-// Hooks the engine's LOD writers. After a segment write the shape is queued for the coordinator and its mirror update is pushed. After a
-// terrain chunk gets its noise texture, its material is captured.
-
 #include "Features/DrawcallLimitFix/Features/Lod/LodSegmentEvents.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Async/EventQueue.h"

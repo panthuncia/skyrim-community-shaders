@@ -1,8 +1,4 @@
-// Drawcall Limit Fix. Fade root state on the GPU.
-//
-// The engine updates a BSFadeNode's fade and LOD state in OnVisible whenever the main camera's cull finds its bound in view.
-// This pass does the same for every fade root a DCLF member draws under, one thread per root slot. A row whose generation differs
-// from its static row's is new and starts from the node's values. The update itself is FadeUpdate.hlsli.
+// The fade and LOD state that BSFadeNode::OnVisible keeps, for every fade root a DCLF member draws under: one thread per root slot.
 // It runs a frame ahead on the compute queue and publishes into one of two outputs by the render's parity. The builds read the other
 // one, so nothing waits for this pass.
 
@@ -48,7 +44,7 @@ static const uint kFadeRootTyped = 1u << 28;                                    
 static const uint kFadeRootNodeBits = kFadeRootPlanMask | (0xFFu << kFadeRootBitsShift) | kFadeRootTreeThresholds | kFadeRootAlwaysDraw | kFadeRootPreprocessed |  // Mirrors kFadeRootNodeBits
                                       kFadeRootPreprocessHidden;
 
-// The row the update takes, matching Records.h's MergeFadeSeed. False when there is no seed of its generation yet.
+// As Records.h's MergeFadeSeed. False when there is no seed of the row's generation yet.
 bool MergeSeed(uint a_slot, inout FadeRootStatic a_root)
 {
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
@@ -98,16 +94,15 @@ bool RootBound(uint a_slot, uint a_generation, out float4 a_bound)
 	return bound.Generation == a_generation;
 }
 
-// The cull test without a program. An always-draw node passes untested. A preprocessed actor root passes in the engine unless
-// kNotVisible, but the seed's flags are stale, so DCLF makes the actor pre-cull's frustum test itself.
+// The cull test without a program. The engine passes a preprocessed actor root by its flags, but the seed's are stale, so it is tested here.
 bool FrustumInView(float3 a_centre, float a_radius, uint a_rootBits)
 {
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 	return (a_rootBits & kFadeRootAlwaysDraw) != 0u || LatchInView(latch, LatchOffset, LatchViewProj(latch, LatchOffset), a_centre, a_radius);
 }
 
-// The engine reads the root's node, so this pass reports milestones for the write-back. 0 faded out, 1 fading, 2 faded in,
-// plus LOD level and transition steps. A root DCLF does not own as a whole entry also reports each of 32 fade steps while it fades.
+// What the write-back is told of, since the engine reads the root's node: 0 faded out, 1 fading, 2 faded in, plus the LOD level and
+// transition. A root DCLF does not own as a whole entry also reports each of 32 fade steps.
 uint FadeMilestone(FadeNodeState a_state, uint a_rootBits)
 {
 	const uint fade = a_state.CurrentFade <= 0.0 ? 0u : (a_state.CurrentFade >= 1.0 ? 2u : 1u);
@@ -115,11 +110,10 @@ uint FadeMilestone(FadeNodeState a_state, uint a_rootBits)
 	return fade | ((a_state.Levels & 0xFu) << 2) | (((a_state.Levels >> 12) & 0x7u) << 6) | (step << 9);
 }
 
-// A root DCLF writes appends an event when its milestone changed. One that does not fit retries next frame. Other roots' nodes
-// are the engine's own.
+// Appends an event when the milestone changed. One that does not fit is tried again next frame.
 void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 {
-	// One relational compare: AMD's RDNA2 compiler drops every event behind an early return after an || of equalities.
+	// One compare, because AMD's RDNA2 compiler drops every event past an exit on an || of equalities (docs/development/shader-rules.md).
 	if (min(EventsIndex, ReportedIndex) == 0u)
 		return;
 	RWStructuredBuffer<uint2> reported = ResourceDescriptorHeap[ReportedIndex];
@@ -154,7 +148,6 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 	const uint index = LinearThread(dispatchID.xy, 64);
 	StructuredBuffer<FadeFrame> frames = ResourceDescriptorHeap[FrameIndex];
 	F = frames[0];
-	// The dispatch covers every slot. The frame row's count ends it.
 	if (index >= F.RootCount)
 		return;
 	StructuredBuffer<FadeRootStatic> roots = ResourceDescriptorHeap[RootsIndex];
@@ -162,8 +155,7 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 	FadeRootStatic root = roots[index];
 	RWStructuredBuffer<FadeNodeState> published = ResourceDescriptorHeap[F.OutSlot != 0 ? OutIndex1 : OutIndex0];
 	FadeNodeState state = states[index];
-	// A growth's step states are undefined, and may hold any generation. The root's state carries over from the last published
-	// states, as no frame lost it.
+	// A growth's step states are undefined and may hold any generation, so the state carries over from the last published ones.
 	if (min(F.CarryIndex, root.Generation) != 0u) {
 		StructuredBuffer<FadeNodeState> carry = ResourceDescriptorHeap[F.CarryIndex];
 		uint count, stride;
@@ -173,7 +165,7 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 			state = carry[index];
 		states[index] = state;
 	}
-	// No root, or its seed not sampled yet, so not updated this frame.
+	// No root, or its seed is not sampled yet.
 	if (min(root.Object ^ kNoObject, root.Generation) == 0u || !MergeSeed(index, root)) {
 		published[index] = state;
 		return;
@@ -186,23 +178,20 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 	}
 	if ((root.Bits & kFadeRootTyped) != 0u)
 		state.Levels = (state.Levels & ~0xF00u) | (((root.Bits >> kFadeRootTypeShift) & 0xFu) << 8);
-	// Once a frame, and only with a camera.
-	// One compare for both tests (docs/development/shader-rules.md). abs clears the sign so -0 counts as no camera.
+	// Once a frame, and only with a camera. abs clears the sign, so that -0 counts as no camera.
 	if (min(state.Frame ^ F.SceneFrame, asuint(abs(F.LodAdjust))) == 0u) {
 		published[index] = state;
 		return;
 	}
-	// The root's centre and radius are its node's own bound this frame. Without one yet the root waits, as for its seed.
 	float4 bound;
 	if (!RootBound(index, root.Generation, bound)) {
 		published[index] = state;
 		return;
 	}
 	const float3 centre = bound.xyz;
-	const float radius = bound.w;
 	state.Verdict = 0;
-	// The animation job's update since the last cull (FadeUpdate), for a reference its cull did not reach.
-	// The word holds the batch's update count in its low 4 bits, then the low 28 bits of its scene frame.
+	// The animation job's updates since the last cull, for a reference its cull did not reach. The word holds their number in its low 4
+	// bits, then the low 28 bits of the scene frame.
 	uint updates = 0;
 	if (AnimatedIndex != 0) {
 		StructuredBuffer<uint> stamps = ResourceDescriptorHeap[AnimatedIndex];
@@ -234,7 +223,6 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 	ReportMilestone(index, root, state);
 }
 
-	// Read-only query preparation. MergeSeed changes only this invocation's local root copy.
 	[numthreads(64, 1, 1)] void PreparePortalQueries(uint3 id : SV_DispatchThreadID)
 {
 	RWStructuredBuffer<PortalQuery> queries = ResourceDescriptorHeap[PortalQueriesIndex];

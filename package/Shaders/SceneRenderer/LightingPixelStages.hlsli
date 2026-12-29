@@ -2,7 +2,6 @@
 #define SCENERENDERER_LIGHTINGPIXELSTAGES_HLSLI
 
 #if !defined(DCLF_BOUND_ROWS)
-// Refs: the pipeline row's, then the material row's.
 void DCLFSetRows(uint4 a_rows)
 {
 	DCLFPipelineRowAddress = a_rows.xy;
@@ -53,7 +52,6 @@ void main(DCLF_DEPTH_ALPHA_VS_OUTPUT input)
 #	endif
 }
 #else
-// Assigned once the draw's object word is known.
 void DCLFPixelObjectStatics()
 {
 	const DCLFPixelObjectRow row = DCLF_PIXEL_ROW;
@@ -70,8 +68,7 @@ void DCLFPixelObjectStatics()
 // (DCLF_ROW_INDEX). A quad's four lanes are one draw's, so their derivatives hold.
 // DCLF_KEYED_DRAWS shades one draw of the wave at a time, with uniform rows and indices: AMD's and Intel's Vulkan drivers wrap every
 // non-uniform read in a loop over the wave's distinct indices, hundreds of them in a terrain stage. Each pass takes at least one lane, so
-// 64 passes are enough for any wave, and the bound keeps a miscompiled exit from losing the device. One call site, and the exit is one
-// compare (AGENTS.md).
+// 64 passes are enough for any wave, and the bound keeps a miscompiled exit from losing the device.
 #	if defined(DCLF_TERRAIN_BAKE)
 #		define DCLF_PULLED_OUTPUT uint4
 #		define DCLF_PULLED_SEMANTIC : SV_Target0
@@ -197,8 +194,7 @@ float3 FoliageWeights(float3 a_edges)
 	const DeviceRef sequence = DCLFDrawSequence(number);
 	DCLFSetRows(DCLFSequenceRows(sequence));
 	DCLFDrawVertexLayout = DCLFPipelineVertexLayout();
-	const uint4 vertexBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 24));  // ref, size, stride
-	const uint4 streamBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 40));
+	const DCLFStream vertexBuffer = DCLFSequenceStream(sequence, 0), streamBuffer = DCLFSequenceStream(sequence, 1);
 	[unroll] for (uint v = 0; v < 3; ++v)
 	{
 		previous[v] = asfloat(posed.Load3(bases[v] + 12));
@@ -209,11 +205,7 @@ float3 FoliageWeights(float3 a_edges)
 		const uint3 surface = posed.Load3(bases[v] + 36);
 		uvs[v] = surface.xy;
 		colour[v] = float4(surface.z & 0xFFu, (surface.z >> 8) & 0xFFu, (surface.z >> 16) & 0xFFu, surface.z >> 24) / 255.0;
-		DCLFStream stream, second;
-		stream.address = vertexBuffer.xy;
-		stream.stride = vertexBuffer.w;
-		second.address = streamBuffer.xy;
-		second.stride = streamBuffer.w;
+		DCLFStream stream = vertexBuffer, second = streamBuffer;
 		DCLFStreamsAt(vertices[v], stream, second);
 		model[v] = DCLFPullPosition(stream, second).xyz;
 	}

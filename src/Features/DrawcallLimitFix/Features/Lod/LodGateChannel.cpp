@@ -1,5 +1,3 @@
-// Installs the LOD gates' engine hooks, then registers their channel, show veto and coordinator component.
-
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

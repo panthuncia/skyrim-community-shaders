@@ -1,5 +1,3 @@
-// Tree LOD's scene resources, what they post and latch in the depth commit, and the depth commit's uploads into them.
-
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/Diagnostics/TreeLodEvents.h"
@@ -61,32 +59,26 @@ namespace DCLF::Features::TreeLod
 		std::uint32_t MeshWords(std::uint32_t a_slots) { return a_slots * static_cast<std::uint32_t>(sizeof(MeshRow) / 4); }
 		std::uint32_t VisibleWords(std::uint32_t a_slots) { return kVisibleHeaderWords + 2 * a_slots * kMaxGroupInstances; }
 
-		// The vertex stage reads every table by buffer view ref. These refs are made only to check that one can be. The draw row carries
-		// each sealed version's own ref.
-		RenderGraph::BufferRef RefOf(rhi::Device a_device, org::Buffer& a_buffer)
-		{
-			return RenderGraph::DeclaredRefOf(a_device, a_buffer);
-		}
-
 		const SetupPrograms::Compute kCullProgram{ "DCLF tree LOD cull", [] { return ComputeProgram::Desc{ .source = kTreeLodCullShader, .constantWords = kTreeLodCullConstantWords }; } };
 
 		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
 		{
 			auto tables = std::make_shared<TreeLodTables>();
 			tables->cull = kCullProgram.Get();
-			const std::uint32_t shapes = kInitialShapes;
-			tables->shapes = Draws::MakeVersioned(Draws::CreateWords(ShapeWords(shapes), false, "cs.dclf.tree-lod-shapes"), { .extent = { 0, sizeof(ShapeRow), 4 } });
-			tables->instances = Draws::MakeVersioned(Draws::CreateWords(InstanceWords(shapes), false, "cs.dclf.tree-lod-instances"),
+			tables->shapes = Draws::MakeVersioned(Draws::CreateWords(ShapeWords(kInitialShapes), false, "cs.dclf.tree-lod-shapes"), { .extent = { 0, sizeof(ShapeRow), 4 } });
+			tables->instances = Draws::MakeVersioned(Draws::CreateWords(InstanceWords(kInitialShapes), false, "cs.dclf.tree-lod-instances"),
 				{ .extent = { 0, kMaxGroupInstances * sizeof(Instance), 4 } });
 			tables->meshes = Draws::MakeVersioned(Draws::CreateWords(MeshWords(kInitialMeshes), false, "cs.dclf.tree-lod-meshes"),
 				{ .extent = { 0, sizeof(MeshRow), 4 } });
 			tables->draw = Draws::CreateWords(sizeof(DrawRow) / 4, false, "cs.dclf.tree-lod-draw");
-			tables->visible = Draws::MakeVersioned(Draws::CreateWords(VisibleWords(shapes), true, "cs.dclf.tree-lod-visible"),
+			tables->visible = Draws::MakeVersioned(Draws::CreateWords(VisibleWords(kInitialShapes), true, "cs.dclf.tree-lod-visible"),
 				{ .extent = { kVisibleHeaderWords * 4, 2 * kMaxGroupInstances * 4, 4 } });
 			const auto device = a_setup.device;
-			tables->drawRef = RefOf(device, *tables->draw);
-			if (!RefOf(device, *tables->shapes->Get()) || !RefOf(device, *tables->instances->Get()) || !RefOf(device, *tables->meshes->Get()) ||
-				!tables->drawRef || !RefOf(device, *tables->visible->Get())) {
+			tables->drawRef = RenderGraph::DeclaredRefOf(device, *tables->draw);
+			// The vertex stage reads every table by buffer view ref. These refs are made only to check that one can be. The draw row carries
+			// each sealed version's own ref.
+			const auto tableHasRef = [&](const Draws::Versioned& a_table) { return bool(RenderGraph::DeclaredRefOf(device, *a_table->Get())); };
+			if (!tables->drawRef || !tableHasRef(tables->shapes) || !tableHasRef(tables->instances) || !tableHasRef(tables->meshes) || !tableHasRef(tables->visible)) {
 				logger::warn("[DCLF] Tree LOD's tables have no buffer view ref; nobody draws tree LOD");
 				return nullptr;
 			}
@@ -165,15 +157,17 @@ namespace DCLF::Features::TreeLod
 				filled[2].Filled(meshRows);
 			}
 			for (const std::uint32_t slot : slots) {
-				const auto& row = a_mirror.SlotRow(slot);
+				const auto* group = a_mirror.GroupIn(slot);
+				const ShapeRow row = group ? group->row : ShapeRow{};
 				a_uploads(a_tables.shapes, &row, sizeof(row), std::uint64_t(slot) * sizeof(ShapeRow));
-				if (const auto* instances = a_mirror.SlotInstances(slot); instances && !instances->empty())
-					a_uploads(a_tables.instances, instances->data(), instances->size() * sizeof(Instance), std::uint64_t(slot) * kMaxGroupInstances * sizeof(Instance));
+				if (group && !group->instances.empty())
+					a_uploads(a_tables.instances, group->instances.data(), group->instances.size() * sizeof(Instance), std::uint64_t(slot) * kMaxGroupInstances * sizeof(Instance));
 			}
-			for (const std::uint32_t mesh : meshes) {
-				const auto& row = a_mirror.MeshSlotRow(mesh);
-				Diagnostics::NoteMeshRowSent("tree LOD", mesh, a_mirror.MeshIn(mesh));
-				a_uploads(a_tables.meshes, &row, sizeof(row), std::uint64_t(mesh) * sizeof(MeshRow));
+			for (const std::uint32_t slot : meshes) {
+				const auto* mesh = a_mirror.MeshIn(slot);
+				const MeshRow row = mesh ? mesh->row : MeshRow{};
+				Diagnostics::NoteMeshRowSent("tree LOD", slot, mesh);
+				a_uploads(a_tables.meshes, &row, sizeof(row), std::uint64_t(slot) * sizeof(MeshRow));
 			}
 			a_tables.slotsSent += slots.size();
 			++a_tables.uploads;
@@ -224,7 +218,6 @@ namespace DCLF::Features::TreeLod
 			return out;
 		}
 
-		/** @brief The rendered ticket's atlas, or null. */
 		ID3D11ShaderResourceView* TicketAtlas()
 		{
 			const auto* part = static_cast<const AtlasPart*>(TicketPartOf(TicketPart::TreeLodAtlas));

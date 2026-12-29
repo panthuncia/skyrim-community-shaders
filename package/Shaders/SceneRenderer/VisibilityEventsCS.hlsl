@@ -4,11 +4,9 @@
 // light receivers and the tree clock read it, so it must still be written where the engine's culls do not run.
 // A fade root's verdict is FadeStateCS's kFadeVerdictInView, a geometry's is depth phase 1's frustum stamp. HZB occlusion is no part
 // of it, since the engine's cull does not make that test.
-// This pass appends what changed since it last reported per slot. The host reads the list back asynchronously. A change that does not
-// fit stays unreported and is appended next frame.
+// This pass appends what changed since it last reported per slot, and the host reads the list back.
 // A root's word is keyed by its listing's generation. An object slot has none, so the host resolves its occupant with the tables of the
 // event's frame. Both words carry the reset epoch they were reported in, which the host raises when its decoder starts again (a new
-// world, grown words): a word of an earlier epoch counts as never reported.
 // world, grown words), and a word of an earlier epoch counts as never reported.
 
 #include "SceneRenderer/BuildDrawsLatch.hlsli"
@@ -120,7 +118,6 @@ uint TrackFade(uint a_slot, FadeRootStatic a_root, uint a_last)
 
 void RootSlot(uint a_slot, FadeFrame a_frame)
 {
-	// Rows past the frame's count are not the installed listings.
 	if (a_slot >= a_frame.RootCount)
 		return;
 	StructuredBuffer<FadeRootStatic> roots = ResourceDescriptorHeap[RootsIndex];
@@ -137,9 +134,7 @@ void RootSlot(uint a_slot, FadeFrame a_frame)
 		const FadeNodeState state = states[a_slot];
 		const bool updated = state.Generation == root.Generation && state.Frame == SceneFrame;
 		const uint bits = updated ? (kBitVerdict | ((state.Verdict & kFadeVerdictInView) != 0 ? kBitVisible : 0u)) : 0u;
-		if (lastBits == bits)
-			last.y = bits;
-		else if (Append(a_slot, root.Generation, kKindRoot, bits))
+		if (lastBits != bits && Append(a_slot, root.Generation, kKindRoot, bits))
 			last.y = bits;
 	}
 	if (TrackLatchIndex != 0u)

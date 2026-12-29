@@ -1,7 +1,6 @@
-// Drawcall Limit Fix. Writes the frame's texture transforms into the frame's copy of the animated material rows.
-// The installed rows are immutable versions shared by frames in flight, so they are never written here. Phase 0 copies every
-// animated row whole into the frame's copy. Phase 1 stores the frame's TexcoordOffset values into the copies, in the depth epoch
-// before any draw reads them. Every row and entry is written every frame, so the copy is correct whatever backing the pool gave.
+// Writes the frame's texture transforms into its copy of the animated material rows, since frames in flight share the installed ones.
+// Phase 0 copies every animated row whole. Phase 1 stores the frame's TexcoordOffset values into the copies. Every row is written every
+// frame, so the copy is right whatever backing the pool gave.
 
 // Must match TextureTransformsPass.cpp's Constants.
 #include "Common/DeviceRef.hlsli"
@@ -40,13 +39,11 @@ static const uint kNoAnimatedRow = 0xFFFFFFFFu;
 	const DeviceRef base = latch.Load2(LatchOffset + kLatchMaterialRowsRef);
 	const DeviceRef copyBase = latch.Load2(LatchOffset + kLatchAnimatedRowsRef);
 	StructuredBuffer<TextureTransformRow> transforms = ResourceDescriptorHeap[transformsIndex];
-	// Null refs make the counts 0, with no early return. AMD's RDNA2 Windows compiler took the `||` null guard as base.x == 0 past it,
-	// so every load read heap slot 0, which once caused a device fault, and every store wrote slot 1.
+	// Null refs make the counts 0. No early return on an `||`: AMD's RDNA2 compiler takes base.x as 0 past it (docs/development/shader-rules.md).
 	const bool rowsValid = !DeviceRefIsNull(base) && !DeviceRefIsNull(copyBase);
 	const uint count = rowsValid ? transforms[0].RowOffset : 0;
 	const uint animated = rowsValid ? transforms[0].Mask : 0;
 	if (Phase == 0) {
-		// Each animated row whole, one 16-byte word per thread.
 		const uint kWords = kMaterialRowBytes / 16;
 		[loop] for (uint w = id.x; w < animated * kWords; w += Threads)
 		{
@@ -65,8 +62,7 @@ static const uint kNoAnimatedRow = 0xFFFFFFFFu;
 		// The entry's row's copy, named by its installed header.
 		const uint rowBase = row.RowOffset / kMaterialRowBytes * kMaterialRowBytes;
 		const uint k = DeviceLoad(uint, DeviceRefAdd(base, rowBase + kMaterialRowHeader), 4);
-		// kNoAnimatedRow is past every count. One unsigned compare, no equality test. AMD's RDNA2 Windows compiler took
-		// `k == kNoAnimatedRow || k >= animated` as k == kNoAnimatedRow past it, and stored every entry ~4 TB past the copy.
+		// kNoAnimatedRow is past every count, so this one compare drops it too.
 		if (k >= animated)
 			continue;
 		const DeviceRef at = DeviceRefAdd(copyBase, k * kMaterialRowBytes + (row.RowOffset - rowBase));

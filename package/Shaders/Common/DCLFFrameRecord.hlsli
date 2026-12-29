@@ -1,7 +1,7 @@
 #ifndef __DCLF_FRAME_RECORD_DEPENDENCY_HLSL__
 #define __DCLF_FRAME_RECORD_DEPENDENCY_HLSL__
 
-// DCLF's frame record (DrawPipelines.h, DrawBindings) as a stage reads it itself, by its buffer view ref.
+// DCLF's frame record (DrawPipelines.h, DrawBindings), read by its buffer view ref.
 //
 // On Vulkan the pipeline layout maps each register to its entry in the record (VK_EXT_descriptor_heap), so the block addresses in it and in
 // a draw's sequence are device addresses. A stage that reads through one turns it into a ref with the record's backings
@@ -15,8 +15,7 @@
 #include "Common/DeviceRef.hlsli"
 
 // The pass's push data after the draw's (DrawPipelines.h, kFramePushBinding): the frame record's device address for the layout, then its
-// ref. The shadow views push fewer words than the main layout, so only the first row is declared. D3D12 checks the block against the
-// layout's root constants, so a D3D12 shadow view's (kShadowPushWords: 14) ends at word 13.
+// ref. D3D12 checks the block against the layout's root constants, so a shadow view's (kShadowPushWords: 14) ends at word 13.
 cbuffer DCLFFramePush : register(b191)
 {
 	uint2 DCLFFrameRecordWords : packoffset(c0.x);
@@ -62,10 +61,7 @@ uint DCLFFrameRecordWord(uint a_byte) { return DCLFFrameRecordView.Rows[a_byte >
 // Its ref (xy) and device address (zw).
 uint4 DCLFRecordBacking(uint a_backing) { return DCLFFrameRecordView.Rows[(kDCLFRecordBackings >> 4) + 2 * a_backing]; }
 #else
-// The same for every lane, so its loads are uniform.
 uint DCLFFrameRecordWord(uint a_byte) { return DeviceLoadUniform(uint, DeviceRefAdd(DCLFFrameRecordRef, a_byte)); }
-
-// Its ref (xy) and device address (zw).
 uint4 DCLFRecordBacking(uint a_backing) { return DeviceLoadUniform(uint4, DeviceRefAdd(DCLFFrameRecordRef, kDCLFRecordBackings + 32 * a_backing)); }
 #endif
 // The null ref for 0.
