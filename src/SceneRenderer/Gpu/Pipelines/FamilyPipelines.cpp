@@ -161,7 +161,8 @@ namespace SceneRenderer
 		const auto build = [device = device, zLayout = zLayout->GetHandle(), formats = inputTargets, blend, frontCCW = *input->frontCCW, colours = program.colours,
 							   visibility = program.build == Api::DrawFamilyBuild::VisibilityThenResolve,
 							   label = std::string_view(family.label)](const ShaderPrograms::DrawProgram& a_program) {
-			return BuildDrawFamily(device, zLayout, &a_program, colours, visibility, formats, blend, frontCCW, label);
+			const auto own = ProgramForBuild(a_program);
+			return BuildDrawFamily(device, zLayout, &own, colours, visibility, formats, blend, frontCCW, label);
 		};
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*source), *drawProgram, [a_family, shader = source](ShaderPrograms::Rebuilt<ShaderPrograms::DrawProgram> a_done) { ShaderPrograms::Get().RebuildDrawFamily(a_family, *shader, std::move(a_done)); }, build);
 		t.requested = true;

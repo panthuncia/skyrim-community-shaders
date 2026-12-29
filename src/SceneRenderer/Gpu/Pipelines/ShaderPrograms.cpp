@@ -156,25 +156,107 @@ namespace SceneRenderer
 
 		Util::HeldBytes& StageBinaryBytes()
 		{
-			static Util::HeldBytes held("compiled shader stages, for pipelines still to come");
+			static Util::HeldBytes held("compiled shader stages the store could not save");
 			return held;
 		}
+
+		/** @brief Mixes a stage binary's hash into a program's fingerprint. */
+		std::uint64_t MixBinary(std::uint64_t a_seed, std::uint64_t a_hash) { return ankerl::unordered_dense::detail::wyhash::mix(a_seed ^ a_hash, 0x9E3779B97F4A7C15ull); }
+	}
+
+	/** @brief A compiled stage, shared by the stage cache and the programs. Its bytes are read from the shader store, or kept here if the store has none. */
+	class StageModule
+	{
+	public:
+		/** @brief a_artifact has a binary. */
+		explicit StageModule(const org::services::ShaderArtifact& a_artifact) :
+			size(a_artifact.binary.size()), hash(ankerl::unordered_dense::detail::wyhash::hash(a_artifact.binary.data(), a_artifact.binary.size())), saved(a_artifact.saved)
+		{
+			if (!saved) {
+				kept = std::make_shared<const std::vector<std::byte>>(a_artifact.binary);
+				StageBinaryBytes().Add(size);
+			}
+		}
+		~StageModule()
+		{
+			if (kept)
+				StageBinaryBytes().Remove(size);
+		}
+		StageModule(const StageModule&) = delete;
+		StageModule& operator=(const StageModule&) = delete;
+
+		/** @brief The bytes, shared with the other builds that use them now. Reads a file. Throws when it can't. */
+		std::shared_ptr<const std::vector<std::byte>> Load() const
+		{
+			if (kept)
+				return kept;
+			DCLF_ZONE("CS.DCLF.Shaders.LoadStage");
+			// Build workers only. One that finds the stage being read waits for it.
+			const std::lock_guard lock(mutex);
+			if (auto held = loaded.lock())
+				return held;
+			auto bytes = std::make_shared<std::vector<std::byte>>();
+			if (!saved.Read(*bytes))
+				throw std::runtime_error("a compiled stage could not be read back from the shader store");
+			loaded = bytes;
+			return bytes;
+		}
+
+		const std::size_t size;
+		const std::uint64_t hash;
+
+	private:
+		org::services::ShaderStoreArtifact saved;
+		std::shared_ptr<const std::vector<std::byte>> kept;
+		mutable std::mutex mutex;
+		mutable std::weak_ptr<const std::vector<std::byte>> loaded;
+	};
+
+	std::size_t StageBinary::size() const { return module ? module->size : 0; }
+
+	StageBinary StageBinary::ForBuild() const
+	{
+		StageBinary copy(module);
+		copy.forBuild = true;
+		return copy;
+	}
+
+	std::span<const std::byte> StageBinary::Bytes() const
+	{
+		if (!module)
+			return {};
+		if (!forBuild)
+			throw std::logic_error("a stage's bytes were asked of a program that no build made its own");
+		if (!bytes)
+			bytes = module->Load();
+		return *bytes;
+	}
+
+	namespace
+	{
+		/** @brief How a stage's compile ended. */
+		struct CompiledStage
+		{
+			CompiledStage() = default;
+			explicit CompiledStage(const org::services::ShaderArtifact& a_artifact) :
+				module(a_artifact ? std::make_shared<const StageModule>(a_artifact) : nullptr), diagnostics(a_artifact.diagnostics), fromCache(a_artifact.fromCache) {}
+			/** @brief Whether it compiled. */
+			explicit operator bool() const { return module != nullptr; }
+
+			std::shared_ptr<const StageModule> module;
+			std::string diagnostics;
+			bool fromCache = false;
+		};
 
 		/** @brief One stage's compile. Kept for the process, as the programs are. */
 		struct Stage
 		{
 			StageKey key;
-			std::shared_ptr<const org::services::ShaderArtifact> artifact;  // written once, before done
+			CompiledStage result;  // written once, before done
 			std::atomic<bool> done{ false };
 			// A pulled vertex stage's attributes, written before the stage is shared. 0 otherwise.
 			std::uint32_t vertexAttributes = 0;
 			std::uint64_t sourcesGeneration = 0;
-
-			~Stage()
-			{
-				if (artifact)
-					StageBinaryBytes().Remove(artifact->binary.size());
-			}
 		};
 		using StagePtr = std::shared_ptr<Stage>;
 
@@ -500,7 +582,7 @@ namespace SceneRenderer
 				for (const auto& argument : s_arguments)
 					request.arguments.push_back(Widen(argument));
 			}
-			// The stage cache and the program builds hold each artifact; a second copy in the compiler would only double them.
+			// The stage cache holds each stage and reads its bytes from the store (StageModule).
 			request.keepInMemory = false;
 			request.includeDirectories = { kShaderDirectory };
 			// The window caster bit is CS's own, so the engine's defines come from the technique without it.
@@ -679,10 +761,9 @@ namespace SceneRenderer
 		void RequestStage(org::services::ShaderCompiler& a_compiler, const StagePtr& a_stage, org::services::ShaderCompileRequest a_request)
 		{
 			stagesRequested.fetch_add(1, std::memory_order_relaxed);
-			// The future is not kept. The stage holds the artifact.
+			// The future is not kept, and with it the binary goes. The stage holds what is needed to read it again.
 			CompileStage(a_compiler, std::move(a_request), [a_stage](const org::services::ShaderArtifact& a_artifact) {
-				a_stage->artifact = std::make_shared<const org::services::ShaderArtifact>(a_artifact);
-				StageBinaryBytes().Add(a_artifact.binary.size());
+				a_stage->result = CompiledStage(a_artifact);
 				a_stage->done.store(true, std::memory_order_release);
 				a_stage->done.notify_all();
 				stagesFinished.fetch_add(1, std::memory_order_release);
@@ -738,13 +819,6 @@ namespace SceneRenderer
 						 (std::uint64_t(a_stage.pixel && !a_stage.depth && a_stage.lateDepth) << kStageLateDepthBit) |
 						 (std::uint64_t(a_stage.pixel ? a_stage.pixelView : 0u) << kStagePixelViewShift) | (std::uint64_t(a_stage.foliage) << kStageFoliageShift),
 				runtime };
-		}
-
-		/** @brief Mixes a stage binary into a program's fingerprint. */
-		std::uint64_t MixBinary(std::uint64_t a_seed, const std::vector<std::byte>& a_binary)
-		{
-			return ankerl::unordered_dense::detail::wyhash::mix(a_seed ^ ankerl::unordered_dense::detail::wyhash::hash(a_binary.data(), a_binary.size()),
-				0x9E3779B97F4A7C15ull);
 		}
 
 		// Each kind's stage list, shared by the lane's Find* and the registry's Rebuild*, so both make the same requests and fingerprints.
@@ -1063,7 +1137,7 @@ namespace SceneRenderer
 			if (!stage)
 				return {};
 			stage->done.wait(false, std::memory_order_acquire);
-			const auto& artifact = *stage->artifact;
+			const auto& artifact = stage->result;
 			if (!artifact)
 				logger::error("[DCLF] shader precompile {} {} {:08X} failed: {}", magic_enum::enum_name(type), a_pixel ? "PS" : "VS", a_descriptor, artifact.diagnostics.substr(0, 1500));
 			return { static_cast<bool>(artifact), artifact.fromCache };
@@ -1085,7 +1159,7 @@ namespace SceneRenderer
 			if (!*requested)
 				continue;
 			(*requested)->done.wait(false, std::memory_order_acquire);
-			const auto& artifact = *(*requested)->artifact;
+			const auto& artifact = (*requested)->result;
 			if (!artifact) {
 				// A failed build is a shader bug, and nothing else draws what needs it.
 				RenderGraph::Fatal("DCLF shaders", fmt::format("ORG precompile {} {} {:08X} failed: {}", type == RE::BSShader::Type::Lighting ? "Lighting" : "Utility",
@@ -1201,7 +1275,7 @@ namespace SceneRenderer
 				++earlier;
 				continue;
 			}
-			const auto& artifact = *entry.stage->artifact;
+			const auto& artifact = entry.stage->result;
 			if (!artifact) {
 				// Not fatal: the set is closed form, so it may hold a technique no caster draws with. What uses it is not drawn.
 				if (++failed <= 8)
@@ -1390,16 +1464,11 @@ namespace SceneRenderer
 
 	namespace
 	{
-		const org::services::ShaderArtifact& ArtifactOf(const StagePtr& a_stage) { return *a_stage->artifact; }
-		/** @brief The artifact's binary, shared: the artifact stays the one copy of its bytes. */
-		StageBinary BinaryOf(const std::shared_ptr<const org::services::ShaderArtifact>& a_artifact)
-		{
-			return StageBinary(std::shared_ptr<const std::vector<std::byte>>(a_artifact, &a_artifact->binary));
-		}
+		const CompiledStage& ArtifactOf(const StagePtr& a_stage) { return a_stage->result; }
 
 		// Report how an on-demand stage turned out: compiled, or found in the disk cache.
 		void OnDemandOutcome(const char* a_what, std::uint8_t a_stages, std::chrono::steady_clock::time_point a_requested,
-			std::initializer_list<std::pair<std::uint8_t, const org::services::ShaderArtifact*>> a_artifacts)
+			std::initializer_list<std::pair<std::uint8_t, const CompiledStage*>> a_artifacts)
 		{
 			if (!a_stages)
 				return;
@@ -1443,7 +1512,7 @@ namespace SceneRenderer
 		{
 			std::uint64_t fingerprint = 0xcbf29ce484222325ull, generation = ~0ull;
 			for (const auto& stage : a_stages) {
-				fingerprint = MixBinary(fingerprint, stage->artifact->binary);
+				fingerprint = MixBinary(fingerprint, stage->result.module->hash);
 				generation = std::min(generation, stage->sourcesGeneration);
 			}
 			return { fingerprint, generation };
@@ -1467,7 +1536,7 @@ namespace SceneRenderer
 		}
 		[&]<std::size_t... I>(std::index_sequence<I...>) {
 			a_entry.program = std::make_shared<std::remove_reference_t<decltype(*a_entry.program)>>(
-				std::remove_reference_t<decltype(*a_entry.program)>{ BinaryOf(a_entry.stages[I]->artifact)... });
+				std::remove_reference_t<decltype(*a_entry.program)>{ StageBinary(a_entry.stages[I]->result.module)... });
 		}(std::make_index_sequence<std::tuple_size_v<decltype(a_entry.stages)>>{});
 		std::tie(a_entry.program->fingerprint, a_entry.program->sourcesGeneration) = FingerprintOf(a_entry.stages);
 		if (a_ready)
@@ -1481,14 +1550,14 @@ namespace SceneRenderer
 		const auto f = DrawFamilyIndexOf(user);
 		const auto& family = Extensions::DrawFamilies()[f];
 		if (IsDrawFamilyForward(user)) {
-			FinishEntry(*drawFamilyForwardEntries[f], nullptr, laneStats.failed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
+			FinishEntry(*drawFamilyForwardEntries[f], nullptr, laneStats.failed, [&](std::size_t a_stage, const CompiledStage& a_artifact) {
 				return fmt::format("SPIR-V build of the forward {} {} failed:\n{}", family.name, a_stage ? "PS" : "VS", a_artifact.diagnostics.substr(0, 1500));
 			});
 			a_finished.drawFamilyForward[f] = true;
 			return;
 		}
 		auto& entry = *drawFamilyEntries[f];
-		FinishEntry(entry, nullptr, laneStats.failed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
+		FinishEntry(entry, nullptr, laneStats.failed, [&](std::size_t a_stage, const CompiledStage& a_artifact) {
 			static constexpr const char* kStages[] = { "VS", "PS", "VS (depth)", "PS (depth)", "VS (colour 2)", "PS (colour 2)" };
 			return fmt::format("SPIR-V build of {} {} failed; it {}:\n{}", family.name, kStages[a_stage], LeftOutPhrase(false), a_artifact.diagnostics.substr(0, 1500));
 		});
@@ -1540,14 +1609,14 @@ namespace SceneRenderer
 					auto& entry = *shadowEntries.find(technique)->second;
 					OnDemandOutcome(fmt::format("Utility technique {:08X}", technique).c_str(), entry.onDemand, entry.requested,
 						{ { kOnDemandVertex, &ArtifactOf(entry.stages[0]) }, { kOnDemandPixel, &ArtifactOf(entry.stages[1]) } });
-					FinishEntry(entry, &laneStats.shadowReady, laneStats.shadowFailed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
+					FinishEntry(entry, &laneStats.shadowReady, laneStats.shadowFailed, [&](std::size_t a_stage, const CompiledStage& a_artifact) {
 						return fmt::format("SPIR-V build of Utility {} {:08X} failed:\n{}", a_stage ? "PS" : "VS", technique, a_artifact.diagnostics.substr(0, 1500));
 					});
 					a_finished.shadow.push_back(technique);
 				}
 				continue;
 			case StageUser::Forward:
-				FinishEntry(*forwardEntries.find(id)->second, nullptr, laneStats.failed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
+				FinishEntry(*forwardEntries.find(id)->second, nullptr, laneStats.failed, [&](std::size_t a_stage, const CompiledStage& a_artifact) {
 					return fmt::format("SPIR-V build of the forward {} {} failed:\n{}", fmt::format("Lighting VS {:08X} PS {:08X}", vertex, pixel), a_stage ? "PS" : "VS",
 						a_artifact.diagnostics.substr(0, 1500));
 				});
@@ -1564,7 +1633,7 @@ namespace SceneRenderer
 					const auto f = FamilyIndexOf(waiter.user);
 					const auto& family = Extensions::ProgramFamilies()[f];
 					auto& entry = *familyEntries[f].find(id)->second;
-					FinishEntry(entry, &laneStats.ready, laneStats.failed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
+					FinishEntry(entry, &laneStats.ready, laneStats.failed, [&](std::size_t a_stage, const CompiledStage& a_artifact) {
 						return fmt::format("SPIR-V build of {} {}{} {:08X} failed; its objects {}:\n{}", family.name, a_stage == 0 || a_stage == 3 ? "VS" : "PS",
 							a_stage >= 3 ? " (pulled)" : "", a_stage == 0 || a_stage == 3 ? vertex : pixel,
 							LeftOutPhrase(true), a_artifact.diagnostics.substr(0, 1500));
@@ -1582,7 +1651,7 @@ namespace SceneRenderer
 					{ kOnDemandPulledVertex, &ArtifactOf(entry.stages[3]) }, { kOnDemandPulledDepthPixel, &ArtifactOf(entry.stages[4]) },
 					{ kOnDemandPulledPixel, &ArtifactOf(entry.stages[5]) }, { kOnDemandPulledDepthVertex, &ArtifactOf(entry.stages[6]) },
 					{ kOnDemandPulledDepthTexVertex, &ArtifactOf(entry.stages[7]) } });
-			FinishEntry(entry, &laneStats.ready, laneStats.failed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
+			FinishEntry(entry, &laneStats.ready, laneStats.failed, [&](std::size_t a_stage, const CompiledStage& a_artifact) {
 				static constexpr const char* kStages[] = { "VS", "PS", "PS (depth)", "VS (pulled)", "PS (pulled depth)", "PS (pulled)", "VS (pulled depth)",
 					"VS (pulled depth texture)", "VS (foliage IDs)", "PS (foliage IDs)", "CS (foliage pose)", "CS (foliage lighting)" };
 				static_assert(std::size(kStages) == kLightingStages);
@@ -1608,7 +1677,7 @@ namespace SceneRenderer
 		// Each completion writes its own stage. The last one makes the program.
 		struct Compiles
 		{
-			std::array<std::shared_ptr<const org::services::ShaderArtifact>, N> artifacts;
+			std::array<CompiledStage, N> stages;
 			std::array<std::uint32_t, N> attributes{};
 			std::atomic<std::uint32_t> remaining{ static_cast<std::uint32_t>(N) };
 			std::uint64_t generation = 0;
@@ -1630,18 +1699,18 @@ namespace SceneRenderer
 		for (std::size_t i = 0; i < N; ++i) {
 			// A memory-cache hit completes on this thread.
 			CompileStage(*compiler, std::move(requests[i]), [compiles, i](const org::services::ShaderArtifact& a_artifact) {
-				compiles->artifacts[i] = std::make_shared<const org::services::ShaderArtifact>(a_artifact);
+				compiles->stages[i] = CompiledStage(a_artifact);
 				if (compiles->remaining.fetch_sub(1, std::memory_order_acq_rel) != 1)
 					return;
 				for (std::size_t s = 0; s < N; ++s)
-					if (!*compiles->artifacts[s])
-						return compiles->done(nullptr, fmt::format("its stage {} failed to compile:\n{}", s, compiles->artifacts[s]->diagnostics.substr(0, 1500)));
+					if (!compiles->stages[s])
+						return compiles->done(nullptr, fmt::format("its stage {} failed to compile:\n{}", s, compiles->stages[s].diagnostics.substr(0, 1500)));
 				auto program = [&]<std::size_t... I>(std::index_sequence<I...>) {
-					return std::make_shared<P>(P{ BinaryOf(compiles->artifacts[I])... });
+					return std::make_shared<P>(P{ StageBinary(compiles->stages[I].module)... });
 				}(std::make_index_sequence<N>{});
 				std::uint64_t fingerprint = 0xcbf29ce484222325ull;
-				for (const auto& artifact : compiles->artifacts)
-					fingerprint = MixBinary(fingerprint, artifact->binary);
+				for (const auto& stage : compiles->stages)
+					fingerprint = MixBinary(fingerprint, stage.module->hash);
 				program->fingerprint = fingerprint;
 				program->sourcesGeneration = compiles->generation;
 				if constexpr (std::is_same_v<P, Program>) {
