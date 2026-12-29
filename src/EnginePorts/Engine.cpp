@@ -63,7 +63,6 @@ namespace RenderGraph::Engine
 		Scaleform::Passes::Setup();
 		// So HDR's UI texture is in the client from the start, and the startup logo needs no refresh.
 		Bink::Graph::Setup();
-
 		(void)VolumetricLightingPasses::Get().Setup();
 		if (RenderGraphRuntime::Get().IsActive()) {
 			// Before the setup graphs that read the programs.

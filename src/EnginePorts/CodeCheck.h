@@ -142,6 +142,14 @@ namespace RenderGraph::Engine::CodeCheck
 											 a_what, Offset(a_site), found, a_opcode));
 	}
 
+	/** @brief a_engine as RequireChainedCall. */
+	[[noreturn]] inline void RefuseCall(std::string_view a_port, std::string_view a_what, std::uintptr_t a_site, std::uintptr_t a_target, std::uintptr_t a_engine)
+	{
+		::RenderGraph::Fatal(a_port, fmt::format("{} at {:#x} calls {} instead of the engine's {}; this is not the engine's code and not a plugin's hook",
+										 a_what, Offset(a_site), InGameCode(a_target) ? fmt::format("{:#x}", Offset(a_target)) : ModuleName(a_target),
+										 a_engine ? fmt::format("{:#x}", Offset(a_engine)) : std::string("function")));
+	}
+
 	/**
 	 * @brief For a thunk that calls whatever the call at a_site holds. Fatal unless that is a_engine (with 0: any function in the game's code) or
 	 * another module's hook. Returns whether it is a hook.
@@ -156,9 +164,7 @@ namespace RenderGraph::Engine::CodeCheck
 			logger::info("[{}] {} at {:#x} is hooked by {}; CS's hook calls through it", a_port, a_what, Offset(a_site), ModuleName(target));
 			return true;
 		}
-		::RenderGraph::Fatal(a_port, fmt::format("{} at {:#x} calls {} instead of the engine's {}; this is not the engine's code and not a plugin's hook",
-										 a_what, Offset(a_site), InGameCode(target) ? fmt::format("{:#x}", Offset(target)) : ModuleName(target),
-										 a_engine ? fmt::format("{:#x}", Offset(a_engine)) : std::string("function")));
+		RefuseCall(a_port, a_what, a_site, target, a_engine);
 	}
 
 	/**
@@ -193,8 +199,7 @@ namespace RenderGraph::Engine::CodeCheck
 			return false;
 		if (NoteSkippedTarget(a_port, a_what, a_site, target, a_when, a_effect))
 			return true;
-		::RenderGraph::Fatal(a_port, fmt::format("{} at {:#x} calls {} instead of the engine's {:#x}; this is not the engine's code and not a plugin's hook", a_what,
-										 Offset(a_site), InGameCode(target) ? fmt::format("{:#x}", Offset(target)) : ModuleName(target), Offset(a_engine)));
+		RefuseCall(a_port, a_what, a_site, target, a_engine);
 	}
 
 	/** @brief Logs each hook of another module in engine code that a patch jumps over a_when. Returns the count. */

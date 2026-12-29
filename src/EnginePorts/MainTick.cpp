@@ -38,9 +38,7 @@ namespace RenderGraph::Engine::MainTick
 		bool IdleTick(Ticks& a_ticks)
 		{
 			const auto now = std::chrono::steady_clock::now();
-			bool idle = !g_busy || !g_busy();
-			if (!idle)
-				idle = g_idleJoin && g_idleJoin(now - a_ticks.lastIdle >= std::chrono::milliseconds(kIdleStarvedMs));
+			const bool idle = !g_busy || !g_busy() || (g_idleJoin && g_idleJoin(now - a_ticks.lastIdle >= std::chrono::milliseconds(kIdleStarvedMs)));
 			if (idle)
 				a_ticks.lastIdle = now;
 			return idle;
