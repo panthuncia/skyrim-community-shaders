@@ -276,10 +276,7 @@ namespace SceneRenderer::Draws
 				if (const auto row = RowOf(a_schedule, id); row < a_schedule.epochs.size() && a_schedule.epochs[row].revision)
 					orders.revisionEpochs.push_back(a_schedule.epochs[row].segment);
 		}
-	}
 
-	namespace
-	{
 		/**
 		 * @brief Each view set's epochs, hosted ones at their place in the host's list, name each of the set's stages once and in order. An epoch
 		 * that builds a set's draws itself must copy the set's latched values first, or its draws read empty lists.

@@ -117,10 +117,7 @@ namespace SceneRenderer
 		{
 			// Render thread. The latch regions already holding the shape's maps and face tables.
 			std::array<Draws::LatchRegionsHeld, Api::kMaxViewSets> viewShapeRegions;
-		}
 
-		namespace
-		{
 			bool HasSetPipeline(const Lookups* a_lookups, const IndirectState& a_indirect, std::uint32_t a_slot)
 			{
 				if (!a_lookups || a_slot >= a_lookups->pipelines.size())

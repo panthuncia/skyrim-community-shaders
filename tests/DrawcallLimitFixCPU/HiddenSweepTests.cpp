@@ -219,10 +219,7 @@ namespace
 			Require(read.size() == all.size() && std::ranges::all_of(all, [&](const auto& a_entry) { return read[a_entry.first] == 1; }), "a quiet round reads the tree");
 		}
 	}
-}
 
-namespace
-{
 	/** @brief The limit follows what the reads find: a world shown at once is followed fast, a few objects that flicker cost nothing. */
 	void TheLimitFollowsTheShare()
 	{

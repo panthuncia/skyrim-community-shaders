@@ -62,10 +62,7 @@ namespace SceneRenderer
 		struct SceneBuffers;
 		struct ViewFace;
 	}
-}
 
-namespace SceneRenderer
-{
 	namespace Api
 	{
 		enum class DrawFamily : std::uint8_t;

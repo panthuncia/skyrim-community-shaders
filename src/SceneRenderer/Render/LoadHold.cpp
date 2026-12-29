@@ -455,10 +455,7 @@ namespace SceneRenderer::LoadHold
 			hold.waitedRevision += revision ? 1u : 0u;
 			return !revision;
 		}
-	}
 
-	namespace
-	{
 		/** @brief Render thread, in the window after a hold. One comparison at a time. */
 		void CompareAfterHold(const ScenePublication* a_publication)
 		{
@@ -537,10 +534,7 @@ namespace SceneRenderer::LoadHold
 			after.logged = any;
 			after.since = std::chrono::steady_clock::now();
 		}
-	}
 
-	namespace
-	{
 		/** @brief Game thread. Holds the presents for a camera cut the set was not culled for. a_frame: the update's snapshot. */
 		void StartReentry(const char* a_why, const Snapshot::FrameSnapshot* a_frame)
 		{

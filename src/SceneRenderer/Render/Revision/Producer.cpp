@@ -155,10 +155,7 @@ namespace SceneRenderer
 					section(3, bucketOf, a_plan.decals);
 				}
 			}
-		}
 
-		namespace
-		{
 			/**
 			 * @brief A bucket per pipeline set the deferred families use. A range's sequences follow the refraction range, Range0 first. BuildDraws
 			 * drops and counts the draws of a set index without a deferred pipeline.

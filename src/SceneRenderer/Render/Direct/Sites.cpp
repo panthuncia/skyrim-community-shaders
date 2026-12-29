@@ -710,10 +710,7 @@ namespace SceneRenderer::Direct::detail
 				(void)kept.Take(a_run);
 			return run;
 		}
-	}
 
-	namespace
-	{
 		/** @brief Points a run's views at the images its pass binds, when they differ from the commit's. */
 		void UseSiteImages(SiteRun& a_run, const SiteImages& a_images)
 		{
@@ -1400,10 +1397,7 @@ namespace SceneRenderer::Direct
 				std::atomic_ref<bool>(run->valid).store(false, std::memory_order_release);
 			return executed;
 		}
-	}
 
-	namespace
-	{
 		/** @brief a_submitted: whether ORG submitted the epoch, which a run emitted unexecuted is not. */
 		bool ExecuteEpochOnce(RenderGraphRuntime::Segment a_segment, const std::function<void()>& a_body, std::shared_ptr<const void> a_owner, bool& a_submitted)
 		{

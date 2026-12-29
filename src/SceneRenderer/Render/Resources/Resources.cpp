@@ -121,10 +121,7 @@ namespace SceneRenderer::Draws
 			return address;
 		}
 	}
-}
 
-namespace SceneRenderer::Draws
-{
 	ShadowLatchLayout InitialShadowLatchLayout()
 	{
 		return { kInitialShadowViewSlots, kInitialShadowKeySlots, kInitialShadowRasterStates, kInitialSunProcesses };

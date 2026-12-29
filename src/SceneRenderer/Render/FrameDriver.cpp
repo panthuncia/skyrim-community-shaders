@@ -75,10 +75,7 @@ namespace SceneRenderer
 		{
 			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a_start).count();
 		}
-	}
 
-	namespace
-	{
 		// The frame whose build point already ran at Renderer::Begin.
 		std::uint64_t s_buildPointFrame = 0;
 		// Render owner: IndirectDraws::SceneRecordedFrames at the last Begin.
@@ -988,10 +985,7 @@ namespace SceneRenderer
 		if (const auto* view = Extensions::PrimaryView())
 			view->afterOpaque();
 	}
-}
 
-namespace SceneRenderer
-{
 	bool FrameDriver::RegisterHolders()
 	{
 		namespace H = ::Snapshot::Holders;
