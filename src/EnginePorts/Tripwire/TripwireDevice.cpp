@@ -82,6 +82,19 @@ namespace RenderGraph::Engine::Tripwire
 
 		/** @name As D3D11 does, a view with a null description covers the whole texture in its own format. */
 		/** @{ */
+		/** @brief The kind of view that covers the texture. Cube maps count as arrays. */
+		D3D11_SRV_DIMENSION WholeDimension(const ViewSource& a_source)
+		{
+			const bool array = a_source.arraySize > 1;
+			if (a_source.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D)
+				return D3D11_SRV_DIMENSION_TEXTURE3D;
+			if (a_source.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE1D)
+				return array ? D3D11_SRV_DIMENSION_TEXTURE1DARRAY : D3D11_SRV_DIMENSION_TEXTURE1D;
+			if (a_source.samples > 1)
+				return array ? D3D11_SRV_DIMENSION_TEXTURE2DMSARRAY : D3D11_SRV_DIMENSION_TEXTURE2DMS;
+			return array ? D3D11_SRV_DIMENSION_TEXTURE2DARRAY : D3D11_SRV_DIMENSION_TEXTURE2D;
+		}
+
 		bool DefaultViewDesc(ID3D11Resource* a_resource, D3D11_SHADER_RESOURCE_VIEW_DESC& a_out)
 		{
 			ViewSource source;
@@ -89,133 +102,50 @@ namespace RenderGraph::Engine::Tripwire
 				return false;
 			a_out = {};
 			a_out.Format = source.format;
-			const bool multisampled = source.samples > 1;
-			switch (source.dimension) {
-			case D3D11_RESOURCE_DIMENSION_TEXTURE1D:
-				if (source.arraySize > 1) {
-					a_out.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE1DARRAY;
-					a_out.Texture1DArray = { 0, source.mips, 0, source.arraySize };
-				} else {
-					a_out.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE1D;
-					a_out.Texture1D = { 0, source.mips };
-				}
-				return true;
-			case D3D11_RESOURCE_DIMENSION_TEXTURE3D:
-				a_out.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE3D;
-				a_out.Texture3D = { 0, source.mips };
-				return true;
-			default:
-				break;
-			}
+			a_out.ViewDimension = WholeDimension(source);
 			if (source.cube) {
 				a_out.ViewDimension = source.arraySize > 6 ? D3D11_SRV_DIMENSION_TEXTURECUBEARRAY : D3D11_SRV_DIMENSION_TEXTURECUBE;
 				a_out.TextureCubeArray = { 0, source.mips, 0, source.arraySize / 6 };
+			} else if (a_out.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2DMSARRAY) {
+				a_out.Texture2DMSArray = { 0, source.arraySize };
 			} else if (source.arraySize > 1) {
-				a_out.ViewDimension = multisampled ? D3D11_SRV_DIMENSION_TEXTURE2DMSARRAY : D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
-				if (multisampled)
-					a_out.Texture2DMSArray = { 0, source.arraySize };
-				else
-					a_out.Texture2DArray = { 0, source.mips, 0, source.arraySize };
+				a_out.Texture2DArray = { 0, source.mips, 0, source.arraySize };  // laid out as Texture1DArray
 			} else {
-				a_out.ViewDimension = multisampled ? D3D11_SRV_DIMENSION_TEXTURE2DMS : D3D11_SRV_DIMENSION_TEXTURE2D;
-				a_out.Texture2D = { 0, source.mips };
+				a_out.Texture2D = { 0, source.mips };  // laid out as Texture1D and Texture3D
 			}
 			return true;
 		}
 
-		bool DefaultViewDesc(ID3D11Resource* a_resource, D3D11_RENDER_TARGET_VIEW_DESC& a_out)
-		{
-			ViewSource source;
-			if (!ViewSourceOf(a_resource, source))
-				return false;
-			a_out = {};
-			a_out.Format = source.format;
-			const bool multisampled = source.samples > 1;
-			switch (source.dimension) {
-			case D3D11_RESOURCE_DIMENSION_TEXTURE1D:
-				if (source.arraySize > 1) {
-					a_out.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE1DARRAY;
-					a_out.Texture1DArray = { 0, 0, source.arraySize };
-				} else {
-					a_out.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE1D;
-				}
-				return true;
-			case D3D11_RESOURCE_DIMENSION_TEXTURE3D:
-				a_out.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE3D;
-				a_out.Texture3D = { 0, 0, source.depth };
-				return true;
-			default:
-				break;
-			}
-			if (source.arraySize > 1) {
-				a_out.ViewDimension = multisampled ? D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY : D3D11_RTV_DIMENSION_TEXTURE2DARRAY;
-				if (multisampled)
-					a_out.Texture2DMSArray = { 0, source.arraySize };
-				else
-					a_out.Texture2DArray = { 0, 0, source.arraySize };
-			} else {
-				a_out.ViewDimension = multisampled ? D3D11_RTV_DIMENSION_TEXTURE2DMS : D3D11_RTV_DIMENSION_TEXTURE2D;
-			}
-			return true;
-		}
+		// The other views' enums number the dimensions as SRVs do, depth stencil views one lower.
+		static_assert(int(D3D11_RTV_DIMENSION_TEXTURE1D) == int(D3D11_SRV_DIMENSION_TEXTURE1D) && int(D3D11_RTV_DIMENSION_TEXTURE3D) == int(D3D11_SRV_DIMENSION_TEXTURE3D));
+		static_assert(int(D3D11_UAV_DIMENSION_TEXTURE2DARRAY) == int(D3D11_SRV_DIMENSION_TEXTURE2DARRAY) &&
+					  int(D3D11_UAV_DIMENSION_TEXTURE3D) == int(D3D11_SRV_DIMENSION_TEXTURE3D));
+		static_assert(D3D11_DSV_DIMENSION_TEXTURE1D + 1 == int(D3D11_SRV_DIMENSION_TEXTURE1D) &&
+					  D3D11_DSV_DIMENSION_TEXTURE2DMSARRAY + 1 == int(D3D11_SRV_DIMENSION_TEXTURE2DMSARRAY));
 
-		bool DefaultViewDesc(ID3D11Resource* a_resource, D3D11_DEPTH_STENCIL_VIEW_DESC& a_out)
+		/** @brief For render target, depth stencil and unordered access views, which show one mip. */
+		template <class ViewDesc>
+		bool DefaultViewDesc(ID3D11Resource* a_resource, ViewDesc& a_out)
 		{
+			constexpr bool depthStencil = std::is_same_v<ViewDesc, D3D11_DEPTH_STENCIL_VIEW_DESC>;
+			constexpr bool unordered = std::is_same_v<ViewDesc, D3D11_UNORDERED_ACCESS_VIEW_DESC>;
 			ViewSource source;
-			if (!ViewSourceOf(a_resource, source) || source.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D)
+			if (!ViewSourceOf(a_resource, source) || (unordered && source.samples > 1))
+				return false;
+			const auto dimension = WholeDimension(source);
+			if (depthStencil && dimension == D3D11_SRV_DIMENSION_TEXTURE3D)
 				return false;
 			a_out = {};
 			a_out.Format = source.format;
-			const bool multisampled = source.samples > 1;
-			if (source.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE1D) {
-				if (source.arraySize > 1) {
-					a_out.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE1DARRAY;
-					a_out.Texture1DArray = { 0, 0, source.arraySize };
-				} else {
-					a_out.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE1D;
-				}
-				return true;
-			}
-			if (source.arraySize > 1) {
-				a_out.ViewDimension = multisampled ? D3D11_DSV_DIMENSION_TEXTURE2DMSARRAY : D3D11_DSV_DIMENSION_TEXTURE2DARRAY;
-				if (multisampled)
+			a_out.ViewDimension = static_cast<decltype(a_out.ViewDimension)>(dimension - (depthStencil ? 1 : 0));
+			if (dimension == D3D11_SRV_DIMENSION_TEXTURE3D) {
+				if constexpr (!depthStencil)
+					a_out.Texture3D = { 0, 0, source.depth };
+			} else if (dimension == D3D11_SRV_DIMENSION_TEXTURE2DMSARRAY) {
+				if constexpr (!unordered)
 					a_out.Texture2DMSArray = { 0, source.arraySize };
-				else
-					a_out.Texture2DArray = { 0, 0, source.arraySize };
-			} else {
-				a_out.ViewDimension = multisampled ? D3D11_DSV_DIMENSION_TEXTURE2DMS : D3D11_DSV_DIMENSION_TEXTURE2D;
-			}
-			return true;
-		}
-
-		bool DefaultViewDesc(ID3D11Resource* a_resource, D3D11_UNORDERED_ACCESS_VIEW_DESC& a_out)
-		{
-			ViewSource source;
-			if (!ViewSourceOf(a_resource, source) || source.samples > 1)
-				return false;
-			a_out = {};
-			a_out.Format = source.format;
-			switch (source.dimension) {
-			case D3D11_RESOURCE_DIMENSION_TEXTURE1D:
-				if (source.arraySize > 1) {
-					a_out.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE1DARRAY;
-					a_out.Texture1DArray = { 0, 0, source.arraySize };
-				} else {
-					a_out.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE1D;
-				}
-				return true;
-			case D3D11_RESOURCE_DIMENSION_TEXTURE3D:
-				a_out.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE3D;
-				a_out.Texture3D = { 0, 0, source.depth };
-				return true;
-			default:
-				break;
-			}
-			if (source.arraySize > 1) {
-				a_out.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2DARRAY;
-				a_out.Texture2DArray = { 0, 0, source.arraySize };
-			} else {
-				a_out.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D;
+			} else if (source.arraySize > 1) {
+				a_out.Texture2DArray = { 0, 0, source.arraySize };  // laid out as Texture1DArray
 			}
 			return true;
 		}
