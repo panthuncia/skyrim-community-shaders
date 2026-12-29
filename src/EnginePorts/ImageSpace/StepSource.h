@@ -5,12 +5,10 @@
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
-#include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 
 #include <array>
 #include <cstdint>
 #include <memory>
-#include <string>
 #include <vector>
 
 namespace RenderGraph::Engine::ImageSpace
@@ -35,9 +33,6 @@ namespace RenderGraph::Engine::ImageSpace
 		* else the effect's texture list.
 		*/
 		void SlotSource(std::uint32_t a_slot, std::int32_t& a_target, ID3D11ShaderResourceView*& a_view);
-
-		/** @brief Latches the armed sprite's shape (BuildShape or BuildSpriteFrom). Returns why it cannot, or empty. */
-		std::string LatchShape(SceneRenderer::Family::Geometry& a_geometry, SceneRenderer::Family::Owners& a_owners);
 
 		/** @brief A lens flare sprite's PerGeometry. Returns why it has none (a NoPass tap error), or null. */
 		const char* SpriteConstants(Constants::Location& a_pixel, Constants::Location& a_vertex);

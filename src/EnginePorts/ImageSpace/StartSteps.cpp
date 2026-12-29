@@ -128,7 +128,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			SceneRenderer::Family::Geometry geometry;
 			auto owners = std::make_shared<SceneRenderer::Family::Owners>();
-			if (auto why = StepSource::LatchShape(geometry, *owners); !why.empty())
+			if (auto why = LatchShape(geometry, *owners); !why.empty())
 				return why;
 			if (geometry.firstIndex > 0xFFFF || geometry.stride > 0xFFFF)
 				return "its first index or stride does not fit the latch's 16-bit fields";

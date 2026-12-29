@@ -40,16 +40,6 @@ namespace RenderGraph::Engine::ImageSpace
 				a_view = nullptr;
 		}
 
-		std::string LatchShape(SceneRenderer::Family::Geometry& a_geometry, SceneRenderer::Family::Owners& a_owners)
-		{
-			using namespace SceneRenderer::Family;
-			const auto& sprite = NativeSteps::Get().sprite;
-			std::string detail;
-			const auto result = LatchGeometry(static_cast<const TriShape*>(sprite.shape), 0, sprite.triangles, kEveryAttribute,
-				D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, a_geometry, a_owners, &detail);
-			return result == GeometryResult::Ok ? std::string{} : fmt::format("{} ({})", ReasonOf(result), detail);
-		}
-
 		const char* SpriteConstants(Constants::Location& a_pixel, Constants::Location& a_vertex)
 		{
 			auto& native = NativeSteps::Get();

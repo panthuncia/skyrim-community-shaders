@@ -15,6 +15,11 @@
 #include <tuple>
 #include <utility>
 
+namespace SceneRenderer::Family
+{
+	struct Geometry;
+}
+
 namespace RenderGraph::Engine::ImageSpace
 {
 	/** @brief Groups a frame's description turns on or off together. */
@@ -232,4 +237,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/** @brief Nulls when CS does not own the pair. Render owner. */
 	std::array<const GraphResources::Resource*, 2> AdaptedPairOf();
+
+	/** @brief Latches the armed sprite's shape (BuildShape or BuildSpriteFrom). Returns why it cannot, or empty. a_owners is Family::Owners. */
+	std::string LatchShape(::SceneRenderer::Family::Geometry& a_geometry, std::vector<std::shared_ptr<const void>>& a_owners);
 }

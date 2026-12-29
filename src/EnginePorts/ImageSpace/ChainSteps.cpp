@@ -897,7 +897,7 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 			SceneRenderer::Family::Geometry geometry;
 			auto owners = std::make_shared<SceneRenderer::Family::Owners>();
-			if (const auto why = StepSource::LatchShape(geometry, *owners); !why.empty()) {
+			if (const auto why = LatchShape(geometry, *owners); !why.empty()) {
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
 					fmt::format("a lens flare sprite's quad could not be staged: {}; it draws nothing", why));
 				return;
@@ -1253,5 +1253,15 @@ namespace RenderGraph::Engine::ImageSpace
 		if (!IS().on || !chain.adapt[0] || !chain.adapt[1])
 			return {};
 		return { chain.adapt[0].texture, chain.adapt[1].texture };
+	}
+
+	std::string LatchShape(SceneRenderer::Family::Geometry& a_geometry, std::vector<std::shared_ptr<const void>>& a_owners)
+	{
+		using namespace SceneRenderer::Family;
+		const auto& sprite = NativeSteps::Get().sprite;
+		std::string detail;
+		const auto result = LatchGeometry(static_cast<const TriShape*>(sprite.shape), 0, sprite.triangles, kEveryAttribute,
+			D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, a_geometry, a_owners, &detail);
+		return result == GeometryResult::Ok ? std::string{} : fmt::format("{} ({})", ReasonOf(result), detail);
 	}
 }
