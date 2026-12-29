@@ -209,29 +209,18 @@ namespace PostChain
 
 			void Programs(ProgramSource& a_programs, const EffectInputs& a_inputs) override
 			{
-				// The build fails on another key.
-				if (a_inputs.key.size() != 2 || a_inputs.observed.size() != 1)
-					return;
 				LoadPrograms(a_programs, static_cast<uint>(a_inputs.key[0]), TearFilm(a_inputs));
 				a_programs.Publishes(Published::kGlare);
 			}
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
 			{
-				if (a_inputs.key.size() != 2 || a_inputs.observed.size() != 1) {
-					a_builder.Fail("its key is not the one Key gives");
-					return nullptr;
-				}
 				const uint size = static_cast<uint>(a_inputs.key[0]);
 				const bool tearFilm = TearFilm(a_inputs);
 				const auto& shape = a_builder.GetShape();
 
 				const auto& apertureBase = persistent.apertureBase;
 				const auto& psfSpectrum = persistent.psfSpectrum;
-				if (!apertureBase || !*apertureBase || !std::ranges::all_of(psfSpectrum, [](const auto& a_texture) { return a_texture && *a_texture; })) {
-					a_builder.Fail("its PSF textures could not be made");
-					return nullptr;
-				}
 				a_builder.Register(*apertureBase);
 				for (const auto& texture : psfSpectrum)
 					a_builder.Register(*texture);
@@ -248,8 +237,6 @@ namespace PostChain
 				const auto& colForward = programs.colForward;
 				const auto& rowInverse = programs.rowInverse;
 				const auto& colInverse = programs.colInverse;
-				if (a_builder.Failed())
-					return nullptr;
 
 				// The FFT ping-pong pair per channel, the packed result, and the output.
 				Image work[3][2];
@@ -260,8 +247,6 @@ namespace PostChain
 				const auto packed = a_builder.CreateImage("PostProcessing::PhysicalGlare::Packed", kPackedFormat, D3D11_BIND_UNORDERED_ACCESS, size, size);
 				// The output takes kMAIN_COPY's format.
 				const auto output = a_builder.CreateImage(Published::kGlare, shape.mainCopyFormat, D3D11_BIND_UNORDERED_ACCESS);
-				if (a_builder.Failed())
-					return nullptr;
 
 				PhysicalGlareRun::Regions regions;
 				regions.constants = a_builder.Latch<PhysicalGlare::GlareCB>();
@@ -336,8 +321,6 @@ namespace PostChain
 					.bindings = { Bind::Shared(), Bind::Srv(a_builder.Current()), Bind::Srv(packed), Bind::Uav(output), glareLatch },
 					.groups = { (shape.width + 7) >> 3, (shape.height + 7) >> 3, 1 } });
 				a_builder.Publish(Published::kGlare, output);
-				if (a_builder.Failed())
-					return nullptr;
 				return std::make_shared<PhysicalGlareRun>(persistent, regions);
 			}
 

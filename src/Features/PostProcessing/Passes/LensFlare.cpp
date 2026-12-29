@@ -221,8 +221,7 @@ namespace PostChain
 
 			void Programs(ProgramSource& a_programs, const EffectInputs& a_inputs) override
 			{
-				// The build fails on another key.
-				if (a_inputs.key.size() != 2 || a_inputs.observed.size() != 3 || a_inputs.observed[0])
+				if (a_inputs.observed[0])
 					return;
 				LoadPrograms(a_programs, ShapeFor(a_inputs));
 				a_programs.Publishes(Published::kLensFlareOutput);
@@ -230,10 +229,6 @@ namespace PostChain
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
 			{
-				if (a_inputs.key.size() != 2 || a_inputs.observed.size() != 3) {
-					a_builder.Fail("its key is not the one Key gives");
-					return nullptr;
-				}
 				// A debug switch builds no passes and publishes nothing.
 				if (a_inputs.observed[0])
 					return std::make_shared<NoFlareRun>();
@@ -263,8 +258,6 @@ namespace PostChain
 					BuildFast(a_builder, programs, *run, threshold, ghostHalo);
 
 				a_builder.Publish(Published::kLensFlareOutput, ghostHalo);
-				if (a_builder.Failed())
-					return nullptr;
 				return run;
 			}
 
@@ -411,18 +404,10 @@ namespace PostChain
 				for (std::size_t i = 0; i < kernels.size(); ++i) {
 					auto& kernel = kernels[i];
 					kernel.spectrum = &spectra[i];
-					if (!*kernel.spectrum || !**kernel.spectrum) {
-						a_builder.Fail("its kernel spectra could not be created");
-						return;
-					}
 					a_builder.Register(**kernel.spectrum);
 					kernel.constants = a_builder.Latch<CB>();
 					kernel.prepareGate = a_builder.Gate();
 					kernel.fftGate = a_builder.Gate();
-				}
-				if (kernels.empty()) {
-					a_builder.Fail("it has no kernel group");
-					return;
 				}
 
 				const auto none = Bind::Unused();

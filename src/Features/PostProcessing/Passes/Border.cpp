@@ -89,8 +89,6 @@ namespace PostChain
 					.program = LoadClear(a_builder),
 					.bindings = { Bind::Srv(a_inputs.depth), Bind::Uav(motion), Bind::Latch(clear) },
 					.gate = clearGate });
-				if (a_builder.Failed())
-					return nullptr;
 				return std::make_shared<BorderRun>(constants, clear, clearGate, motion);
 			}
 

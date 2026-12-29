@@ -197,6 +197,7 @@ namespace PostChain
 				const auto waveSources = a_builder.Find(Published::kPhysicalLensWaveSources);
 				const auto waveTiles = a_builder.Find(Published::kPhysicalLensWaveTiles);
 				const auto waveTail = a_builder.Find(Published::kPhysicalLensWaveTail);
+
 				if (a_builder.Failed())
 					return nullptr;
 
@@ -218,8 +219,6 @@ namespace PostChain
 				const bool posted = last && a_builder.Posted();
 				const bool intoMain = last && !posted && !a_builder.ReadsMain();
 				auto program = CompositeProgram(a_builder, contributors, intoMain || posted);
-				if (!program)
-					return nullptr;
 				Image image;
 				if (posted)
 					image = a_builder.Posted();

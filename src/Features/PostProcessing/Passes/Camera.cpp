@@ -63,8 +63,6 @@ namespace PostChain
 					.target = image,
 					.viewport = a_builder.FullViewport() });
 				a_builder.SetCurrent(image);
-				if (a_builder.Failed())
-					return nullptr;
 				return std::make_shared<CameraRun>(constants);
 			}
 

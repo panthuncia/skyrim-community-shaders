@@ -86,8 +86,6 @@ namespace PostChain
 				const auto format = shape.mainCopyFormat;
 				auto [threshold, downsampleFirst, downsample, upsample] = LoadPrograms(a_builder);
 				auto image = a_builder.CreateMipChain("PostProcessing::CODBloom::Bloom", format, D3D11_BIND_RENDER_TARGET, chainMips);
-				if (a_builder.Failed())
-					return nullptr;
 
 				auto run = std::make_shared<CODBloomRun>();
 				auto& constants = run->constants;

@@ -87,7 +87,8 @@ namespace PostChain
 		Image current;
 		std::string failure;  // empty while the build is good
 
-		std::string Failure() const { return failure.empty() ? passes->Failure() : failure; }
+		const std::string& Failure() const { return failure.empty() ? passes->Failure() : failure; }
+		bool Failed() const { return !Failure().empty(); }
 	};
 
 	namespace
@@ -113,14 +114,7 @@ namespace PostChain
 
 	const Image& Builder::Posted() const { return state.posted; }
 
-	void Builder::SetCurrent(const Image& a_image)
-	{
-		if (!a_image) {
-			Fail("its output image is missing");
-			return;
-		}
-		state.current = a_image;
-	}
+	void Builder::SetCurrent(const Image& a_image) { state.current = a_image; }
 
 	Image Builder::CreateImage(std::string_view a_name, DXGI_FORMAT a_format, UINT a_bindFlags)
 	{
@@ -137,10 +131,6 @@ namespace PostChain
 		CD3D11_TEXTURE2D_DESC desc(a_format, a_width, a_height, 1, (std::max)(a_mips, 1u), D3D11_BIND_SHADER_RESOURCE | a_bindFlags);
 		// Transient and not exported, so it aliases with the chain's other images.
 		auto texture = std::make_unique<GraphResources::Texture2D>(desc, std::string(a_name), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
-		if (!*texture) {
-			Fail(std::format("{} could not be created", a_name));
-			return {};
-		}
 		Image image{ texture->Graph(), a_format };
 		state.images.push_back(std::move(texture));
 		return image;
@@ -148,10 +138,6 @@ namespace PostChain
 
 	void Builder::Register(const GraphResources::Resource& a_resource)
 	{
-		if (!a_resource) {
-			Fail(std::format("{} is missing", a_resource.Name()));
-			return;
-		}
 		// A declared twin registers its slot, so its versions need no build. Declarations live for the session.
 		// Any other twin is held by its graph resource, since its effect may replace it while an older build still runs.
 		if (!a_resource.Versioned()) {
@@ -164,10 +150,6 @@ namespace PostChain
 
 	void Builder::Register(std::string_view a_name, std::shared_ptr<org::Resource> a_resource)
 	{
-		if (!a_resource) {
-			Fail(std::format("{} is missing", a_name));
-			return;
-		}
 		state.registered.emplace_back(std::string(a_name), std::move(a_resource));
 	}
 
@@ -347,7 +329,7 @@ namespace PostChain
 			state.failure = std::format("{}: {}", effect, a_reason);
 	}
 
-	bool Builder::Failed() const { return !state.failure.empty() || state.passes->Failed(); }
+	bool Builder::Failed() const { return state.Failed(); }
 
 	std::string Builder::Step(std::string_view a_step) const { return std::format("{}.{}", effect, a_step); }
 
@@ -938,7 +920,7 @@ struct PostProcessingPasses::Impl
 			copyInput();
 		const auto depth = RenderGraph::Engine::Targets::DisplayFill::SceneDepth(a_key.worldAtDisplaySize);
 		for (std::size_t i = 0; i < order.size(); ++i) {
-			if (!next->failure.empty() || next->passes->Failed())
+			if (next->Failed())
 				break;
 			const auto index = order[i];
 			const auto slot = static_cast<std::size_t>(index);
@@ -947,10 +929,7 @@ struct PostProcessingPasses::Impl
 				readsMain = false;
 			}
 			PostChain::Builder builder(*next, programSet, shape, linearKey, fusion, StepName(index));
-			auto run = effects[slot]->BuildRun(builder, { .key = a_key.effects[i], .observed = a_key.observed.words[i], .depth = depth });
-			if (!run && !builder.Failed())
-				builder.Fail("it made no run");
-			build->runs.push_back(std::move(run));
+			build->runs.push_back(effects[slot]->BuildRun(builder, { .key = a_key.effects[i], .observed = a_key.observed.words[i], .depth = depth }));
 			readsMain = readsMain && builder.ReadsMain();
 		}
 		if (readsMain)
@@ -979,7 +958,7 @@ struct PostProcessingPasses::Impl
 			}
 		}
 
-		if (!next->failure.empty() || next->passes->Failed()) {
+		if (next->Failed()) {
 			a_failure = next->Failure();
 			return nullptr;
 		}

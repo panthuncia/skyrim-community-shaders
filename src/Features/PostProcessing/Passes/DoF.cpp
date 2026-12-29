@@ -168,19 +168,12 @@ namespace PostChain
 
 			void Programs(ProgramSource& a_programs, const EffectInputs& a_inputs) override
 			{
-				// The build fails on an incomplete key.
-				if (a_inputs.key.size() < 4 || a_inputs.observed.size() < 3)
-					return;
 				LoadPrograms(a_programs, Built(a_inputs));
 				a_programs.Publishes(Published::kDoFFocus);
 			}
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
 			{
-				if (a_inputs.key.size() < 4 || a_inputs.observed.size() < 3) {
-					a_builder.Fail("its key is incomplete");
-					return nullptr;
-				}
 				const DoFShape built = Built(a_inputs);
 				if (!focus) {
 					CD3D11_TEXTURE2D_DESC desc(kFocusFormat, 1, 1, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);

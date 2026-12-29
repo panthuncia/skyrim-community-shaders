@@ -219,8 +219,6 @@ namespace PostChain
 			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed) override
 			{
 				auto& grading = static_cast<ColorGrading&>(a_feature);
-				if (!lut)
-					return "its LUT could not be declared";
 				UpdateExternalLuts(grading);
 				for (const std::uint64_t version : boundVersions)
 					a_observed.push_back(version);
@@ -290,8 +288,6 @@ namespace PostChain
 					.target = curveImage,
 					.viewport = RasterProgram::Viewport{ .width = samples, .height = 1 } });
 				curve->AddTexture(a_builder, "curve-readback", 0, curveImage.graph.Plain(), samples, 1);
-				if (a_builder.Failed())
-					return nullptr;
 				return std::make_shared<ColorGradingRun>(lut, constants, bakeGate, curve, curveStamp, bound, boundVersions,
 					static_cast<std::uint32_t>(a_inputs.observed.back()));
 			}

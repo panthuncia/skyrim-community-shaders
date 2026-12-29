@@ -308,7 +308,7 @@ namespace PostChain
 		/** @brief For an effect that writes the main image. */
 		void SetCurrent(const Image& a_image);
 
-		/** @brief A transient kMAIN-sized image. The SRV is always there. A null image fails the build. */
+		/** @brief A transient kMAIN-sized image. The SRV is always there. */
 		Image CreateImage(std::string_view a_name, DXGI_FORMAT a_format, UINT a_bindFlags);
 
 		Image CreateImage(std::string_view a_name, DXGI_FORMAT a_format, UINT a_bindFlags, UINT a_width, UINT a_height, UINT a_mips = 1);

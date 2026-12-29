@@ -102,10 +102,6 @@ namespace PostChain
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs&) override
 			{
-				if (!histogram || !adaptation) {
-					a_builder.Fail("its history buffers could not be made");
-					return nullptr;
-				}
 				if (!readback)
 					readback = RunReadback::Create("PostProcessing::HistogramAutoExposure::Readback",
 						{ kBins * static_cast<std::uint32_t>(sizeof(std::uint32_t)), static_cast<std::uint32_t>(sizeof(float)) });

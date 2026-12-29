@@ -117,10 +117,6 @@ namespace PostChain
 				const auto shape = a_builder.GetShape();
 				if (!mirrorSampler)
 					mirrorSampler = ShaderBindings::CreateSampler(rhi::SamplerDesc{ .addressU = rhi::AddressMode::Mirror, .addressV = rhi::AddressMode::Mirror });
-				if (!grid || !*grid) {
-					a_builder.Fail("its textures could not be made");
-					return nullptr;
-				}
 				// The sizes come from the build's shape, which the declared extents follow at the same revision.
 				const Sizes sizes(shape.width, shape.height);
 				std::vector<Image> levels;
@@ -131,8 +127,6 @@ namespace PostChain
 					sizes.blurWidth, sizes.blurHeight);
 				const auto blurred = a_builder.CreateImage("PostProcessing::LocalExposure::BlurredLuminance", kLuminanceFormat, D3D11_BIND_UNORDERED_ACCESS,
 					sizes.blurWidth, sizes.blurHeight);
-				if (a_builder.Failed())
-					return nullptr;
 				a_builder.Register(*grid);
 
 				auto programs = LoadPrograms(a_builder);
@@ -172,8 +166,6 @@ namespace PostChain
 				a_builder.Publish(Published::kLuminanceGrid, ImageOf(*grid, kGridFormat));
 				a_builder.Publish(Published::kBlurredLuminance, blurred);
 				a_builder.PublishLatch(Published::kLocalExposureConstants, constants);
-				if (a_builder.Failed())
-					return nullptr;
 				return std::make_shared<LocalExposureRun>(constants, sizes);
 			}
 
