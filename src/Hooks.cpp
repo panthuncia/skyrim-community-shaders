@@ -17,6 +17,7 @@
 #include "Simulation/Lane/Lane.h"
 #include "StallProbe.h"
 #include "Testing/Testing.h"
+#include "Utils/Clocks.h"
 #include "Utils/FormReload.h"
 #include "Utils/GameThread.h"
 #include "Utils/Modules.h"
@@ -377,22 +378,17 @@ struct IDXGISwapChain_Present
 #ifdef TRACY_ENABLE
 		{
 			// The render thread's CPU time since the last Present, for Tracy. Less than the period means the thread slept or waited.
-			static ULONG64 lastCycles = 0;
+			static std::int64_t lastCycles = 0;
 			static std::uint64_t lastTsc = 0;
-			static LARGE_INTEGER lastQpc{};
-			ULONG64 cycles = 0;
-			QueryThreadCycleTime(GetCurrentThread(), &cycles);
+			static std::int64_t lastTicks = 0;
+			const auto cycles = Util::ThreadCycles();
 			const std::uint64_t tsc = __rdtsc();
-			LARGE_INTEGER qpc, freq;
-			QueryPerformanceCounter(&qpc);
-			QueryPerformanceFrequency(&freq);
-			if (lastTsc && tsc > lastTsc) {
-				const double wallMs = static_cast<double>(qpc.QuadPart - lastQpc.QuadPart) * 1000.0 / static_cast<double>(freq.QuadPart);
-				TracyPlot("CS.RenderThread.CpuMs", wallMs * static_cast<double>(cycles - lastCycles) / static_cast<double>(tsc - lastTsc));
-			}
+			const auto ticks = Util::ClockTicks();
+			if (lastTsc && tsc > lastTsc)
+				TracyPlot("CS.RenderThread.CpuMs", Util::TicksToMs(ticks - lastTicks) * static_cast<double>(cycles - lastCycles) / static_cast<double>(tsc - lastTsc));
 			lastCycles = cycles;
 			lastTsc = tsc;
-			lastQpc = qpc;
+			lastTicks = ticks;
 		}
 #endif
 		{
@@ -405,13 +401,9 @@ struct IDXGISwapChain_Present
 			auto& up = globals::features::upscaling;
 			up.PublishPacing();
 			if (up.loaded) {
-				const bool dlssgActive = up.IsFrameGenerationActive() &&
-				                         up.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG;
 				SyncInterval = up.EffectiveVsync() ? 1u : 0u;
-				if (dlssgActive) {
-					auto* sl = Streamline::GetSingleton();
-					sl->QueryDLSSGCapabilities();
-				}
+				if (up.IsFrameGenerationActive() && up.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG)
+					Streamline::GetSingleton()->QueryDLSSGCapabilities();
 			}
 		}
 
@@ -933,8 +925,6 @@ namespace Hooks
 			case WM_EXITSIZEMOVE:
 				Upscaling::NotifyWindowModifying(false);
 				break;
-			default:
-				break;
 			}
 			if (a_msg == WM_CLOSE) {
 				GameExit::WindowCloses();
@@ -1254,8 +1244,7 @@ namespace Hooks
 			reinterpret_cast<void*>(&hk_D3D11CreateDeviceAndSwapChain));
 
 		logger::info("Hooking CreateDXGIFactory");
-		const auto dxgiOriginal = SKSE::PatchIAT(hk_CreateDXGIFactory, "dxgi.dll", "CreateDXGIFactory");
-		*(uintptr_t*)&ptrCreateDXGIFactory = dxgiOriginal;
+		*(uintptr_t*)&ptrCreateDXGIFactory = SKSE::PatchIAT(hk_CreateDXGIFactory, "dxgi.dll", "CreateDXGIFactory");
 		Util::RedirectImportCallSites(::GetModuleHandleW(nullptr), "dxgi.dll", "CreateDXGIFactory",
 			reinterpret_cast<void*>(&hk_CreateDXGIFactory));
 	}
