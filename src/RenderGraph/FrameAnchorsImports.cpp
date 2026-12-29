@@ -635,13 +635,6 @@ namespace FrameAnchors
 		return Import(REX::W32::AsReal(target.texture), fmt::format("cs.engine.target.{}", index), [&](const D3D11_TEXTURE2D_DESC& a_desc) { return DescribeColour(a_desc, REX::W32::AsReal(target.SRV), REX::W32::AsReal(target.RTV), REX::W32::AsReal(target.UAV)); }, a_caller);
 	}
 
-	std::uint32_t EngineDepthOf(ID3D11ShaderResourceView* a_view)
-	{
-		namespace Targets = RenderGraph::Engine::Targets;
-		const auto target = Targets::Identify(static_cast<const ID3D11View*>(a_view));
-		return target && target->kind == Targets::Kind::Depth ? target->index : UINT32_MAX;
-	}
-
 	Texture ImportDepthView(std::string_view a_id, ID3D11ShaderResourceView* a_view, const std::source_location& a_caller)
 	{
 		if (!a_view)

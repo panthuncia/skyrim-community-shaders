@@ -666,13 +666,13 @@ void PhysicalSky::Settings::ApplyAerosolOptics()
 
 bool PhysicalSky::VolumetricCloudsEnabled() const
 {
-	return PhysicalSkyPasses::FrameValue(settings.enableVolumetricClouds);
+	return settings.enableVolumetricClouds.Adopted();
 }
 
 bool PhysicalSky::IsActive() const
 {
 	// Needs Linear Lighting, which only Post Processing mode runs. Interiors run only when forced on.
-	if (!loaded || !PhysicalSkyPasses::FrameValue(settings.enabled) || PostProcessingMode::Get() != PostProcessingMode::Mode::PostProcessing)
+	if (!loaded || !settings.enabled.Adopted() || PostProcessingMode::Get() != PostProcessingMode::Mode::PostProcessing)
 		return false;
 	const auto& snapshot = Snapshot::Current();
 	return settings.forceEnableAllInteriorCells || !snapshot || !snapshot->interior;

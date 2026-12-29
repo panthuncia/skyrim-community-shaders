@@ -47,6 +47,8 @@
 
 namespace
 {
+	namespace AnchorPasses = RenderGraph::AnchorPasses;
+
 	constexpr const char* kLutsClientId = "cs.physical-sky.luts";
 	constexpr const char* kPrepassClientId = "cs.physical-sky";
 	constexpr const char* kCompositeClientId = "cs.physical-sky.composite";
@@ -72,20 +74,6 @@ namespace
 	constexpr std::int32_t kPrepassOrder = 200;
 	// After cs.deferred's composite (order 0). Both write kMAIN, so the graph orders them anyway.
 	constexpr std::int32_t kCompositeOrder = 10;
-
-	/**
-	* @brief The AP shadow pass's latch (PhysicalSky/ApShadow.hlsli). The light's bytes,
-	* then the light count and the clear flag ShadowAccum's ORG build reads.
-	*/
-	struct ShadowLatch
-	{
-		Deferred::DirectionalShadowLightData light{};
-		std::uint32_t lightCount = 0;
-		std::uint32_t clear = 0;
-		std::uint32_t pad[2]{};
-	};
-	static_assert(sizeof(Deferred::DirectionalShadowLightData) == 352 && offsetof(ShadowLatch, lightCount) == 352 && sizeof(ShadowLatch) == 368,
-		"PhysicalSky/ApShadow.hlsli's latch layout");
 
 	/** @brief What the AP shadow and the sky tail read besides their own textures: the Prepass client's key. */
 	struct ShadowInputs
@@ -150,58 +138,29 @@ namespace
 	constexpr std::uint32_t kLutGenWords = 4 + 3 + 1 + 3;
 	constexpr std::uint32_t kDiskPhaseWords = 1 + 2;
 
-	constexpr std::string_view IdOf(Lut a_lut)
-	{
-		switch (a_lut) {
-		case Lut::Transmittance:
-			return PhysicalSkyPasses::kTransmittanceLutId;
-		case Lut::Multiscatter:
-			return PhysicalSkyPasses::kMultiscatterLutId;
-		case Lut::SkyView:
-			return PhysicalSkyPasses::kSkyViewLutId;
-		case Lut::AerialPerspective:
-			return PhysicalSkyPasses::kApLutId;
-		case Lut::DiskPhase:
-			return PhysicalSkyPasses::kDiskPhaseLutId;
-		case Lut::DirLightTransmittance:
-			return PhysicalSkyPasses::kDirLightTransmittanceId;
-		default:
-			return {};
-		}
-	}
+	/** @brief The published ids, by Lut. */
+	constexpr std::array<std::string_view, kLutCount> kLutIds{ PhysicalSkyPasses::kTransmittanceLutId, PhysicalSkyPasses::kMultiscatterLutId, PhysicalSkyPasses::kSkyViewLutId,
+		PhysicalSkyPasses::kApLutId, PhysicalSkyPasses::kDiskPhaseLutId, PhysicalSkyPasses::kDirLightTransmittanceId };
 
-	/** @brief The 2D LUTs by Lut, empty for the 3D AP LUT. Declared with no dependencies: one version each. */
-	std::array<RenderGraph::Frame::DeclaredTexture2D, kLutCount>& Twins2D()
+	/** @brief The declared textures. Only the AP shadow follows the render size: the others have one version each. */
+	struct SkyTwins
 	{
-		static std::array<RenderGraph::Frame::DeclaredTexture2D, kLutCount> s_twins;
-		return s_twins;
-	}
+		std::array<RenderGraph::Frame::DeclaredTexture2D, kLutCount> luts;  // by Lut, empty for the 3D AP LUT
+		RenderGraph::Frame::DeclaredTexture3D ap;
+		RenderGraph::Frame::DeclaredTexture2D apShadow, skyTail;
+	};
 
-	RenderGraph::Frame::DeclaredTexture3D& ApTwin()
+	SkyTwins& SkyTextures()
 	{
-		static RenderGraph::Frame::DeclaredTexture3D s_twin;
-		return s_twin;
-	}
-
-	/** @brief The AP shadow, declared on the render size. History: the next frame's reflection faces read it. */
-	RenderGraph::Frame::DeclaredTexture2D& ApShadowTwin()
-	{
-		static RenderGraph::Frame::DeclaredTexture2D s_twin;
-		return s_twin;
-	}
-
-	/** @brief The sky tail, the sky-view LUT's fixed shape. History: the next frame's reflection faces read it. */
-	RenderGraph::Frame::DeclaredTexture2D& SkyTailTwin()
-	{
-		static RenderGraph::Frame::DeclaredTexture2D s_twin;
-		return s_twin;
+		static SkyTwins s_textures;
+		return s_textures;
 	}
 
 	const GraphResources::Resource* TwinOf(Lut a_lut)
 	{
 		if (a_lut == Lut::AerialPerspective)
-			return ApTwin().Get();
-		return Twins2D()[static_cast<std::size_t>(a_lut)].Get();
+			return SkyTextures().ap.Get();
+		return SkyTextures().luts[static_cast<std::size_t>(a_lut)].Get();
 	}
 
 	// The next frame's reflection faces read them, before that frame writes them.
@@ -237,6 +196,8 @@ namespace
 
 struct PhysicalSkyPasses::Impl
 {
+	using Bind = AnchorPasses::Bind;
+
 	std::shared_ptr<RenderGraph::RunGate> gate;
 	std::shared_ptr<org::LatchBlock> latch;
 	// Queued at setup.
@@ -252,7 +213,7 @@ struct PhysicalSkyPasses::Impl
 	RenderGraph::Frame::OneShot atmosphereShot{ "the sky's transmittance and multiscatter" };
 	RenderGraph::Frame::OneShot diskPhaseShot{ "the sun disk's phase" };
 
-	// The AP shadow (cs.physical-sky) and the AP composite (cs.physical-sky.composite). Empty programs mean neither is on the graph.
+	// The AP shadow (cs.physical-sky) and the AP composite (cs.physical-sky.composite).
 	RenderGraph::Programs::Fixed<ComputeProgram> shadowFull, shadowHalf, applyAp, skyTail;
 	std::shared_ptr<RenderGraph::RunGate> prepassGate, compositeGate;
 	std::shared_ptr<org::LatchBlock> prepassLatch;
@@ -328,8 +289,6 @@ struct PhysicalSkyPasses::Impl
 	/** @brief The LUT client's registration. It has no dependencies, so it is made once, at the first revision. */
 	bool MakeLutClient(FrameAnchors::ClientDesc& a_client, const std::shared_ptr<Impl>& a_self)
 	{
-		namespace AnchorPasses = RenderGraph::AnchorPasses;
-		using Bind = AnchorPasses::Bind;
 		const auto& tr = *TwinOf(Lut::Transmittance);
 		const auto& ms = *TwinOf(Lut::Multiscatter);
 		const auto& diskPhaseLut = *TwinOf(Lut::DiskPhase);
@@ -371,14 +330,12 @@ struct PhysicalSkyPasses::Impl
 	/** @brief The Prepass client's registration for a key, when a revision starts. */
 	bool MakePrepass(const ShadowInputs& a_inputs, FrameAnchors::ClientDesc& a_client, const std::shared_ptr<Impl>& a_self)
 	{
-		namespace AnchorPasses = RenderGraph::AnchorPasses;
-		using Bind = AnchorPasses::Bind;
 		const auto depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY));
 		if (!depth) {
 			logger::error("[ORG] Physical Sky: the depth copy cannot be imported for the AP shadow");
 			return false;
 		}
-		const auto& output = *ApShadowTwin();
+		const auto& output = *SkyTextures().apShadow;
 		using Null = DCLF::NullTextures::Kind;
 		const auto null = [this](Null a_kind) { return Bind::Handle(nulls(a_kind)); };
 		// In ShadowAccum's resource list order.
@@ -394,7 +351,7 @@ struct PhysicalSkyPasses::Impl
 		// transport is the second row of ViewAtmosphere's reflection sky SH, by id. The shader reads it only with the clouds on. It
 		// is born zero and cleared when the reflection medium stops, which reads as no transport.
 		const bool transport = a_inputs.transport && ViewAtmosphereReflection::Get().TransportPublished();
-		const auto& tailOutput = *SkyTailTwin();
+		const auto& tailOutput = *SkyTextures().skyTail;
 		builder.Add(AnchorPasses::Dispatch{ .name = "sky-tail",
 			.program = skyTail.Get(),
 			.bindings = { Bind::Shared(), Bind::Published(PhysicalSkyPasses::kTransmittanceLutId), Bind::Published(PhysicalSkyPasses::kMultiscatterLutId),
@@ -408,8 +365,8 @@ struct PhysicalSkyPasses::Impl
 		a_client.passes = builder.TakeOrFatal("Physical Sky");
 		a_client.gates = { prepassGate };
 		a_client.registerResources = [](org::RenderGraph& a_graph) {
-			ApShadowTwin()->Register(a_graph);
-			SkyTailTwin()->Register(a_graph);
+			SkyTextures().apShadow->Register(a_graph);
+			SkyTextures().skyTail->Register(a_graph);
 		};
 		a_client.active = [state = a_self] { return state->shadow.has_value() || state->tail; };
 		a_client.commit = [state = a_self](const FrameAnchors::Point&) { state->CommitPrepass(); };
@@ -423,8 +380,6 @@ struct PhysicalSkyPasses::Impl
 	/** @brief The composite client's registration for a key, when a revision starts. */
 	bool MakeComposite(const CompositeInputs& a_inputs, FrameAnchors::ClientDesc& a_client, const std::shared_ptr<Impl>& a_self)
 	{
-		namespace AnchorPasses = RenderGraph::AnchorPasses;
-		using Bind = AnchorPasses::Bind;
 		const auto main = FrameAnchors::EngineTexture(FrameAnchors::Colour(a_inputs.main));
 		const auto depth = a_inputs.depth ? FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY)) : FrameAnchors::Texture{};
 		if (!main || (a_inputs.depth && !depth)) {
@@ -469,8 +424,6 @@ struct PhysicalSkyPasses::Impl
 			},
 			// A new registration has not written the cached LUTs yet.
 			[](const bool&) { globals::features::physicalSky.atmosphereLutCache.Invalidate(); });
-		if (!shadowFull || !applyAp)
-			return;
 		// While the sky is on, with what the last Prepass found.
 		prepassClient = DeclareClient<ShadowInputs, const ShadowInputs>(
 			kPrepassClientId, DependsOn(settings.enabled, globals::features::viewAtmosphere.settings.enabled, shadowObserved.Var()),
@@ -522,15 +475,10 @@ struct PhysicalSkyPasses::Impl
 PhysicalSkyPasses::PhysicalSkyPasses() = default;
 PhysicalSkyPasses::~PhysicalSkyPasses() = default;
 
-bool PhysicalSkyPasses::FrameValue(const CS::Setting<bool>& a_setting)
-{
-	return a_setting.Adopted();
-}
-
 void PhysicalSkyPasses::MakeTextures(const D3D11_TEXTURE2D_DESC& a_main)
 {
 	// Once a session. The textures are published, so they are never torn down.
-	if (ApShadowTwin())
+	if (SkyTextures().apShadow)
 		return;
 	using namespace RenderGraph::Frame;
 	// The LUTs and the sky tail have fixed shapes: declared with no dependencies, so each has one version for the session.
@@ -541,7 +489,7 @@ void PhysicalSkyPasses::MakeTextures(const D3D11_TEXTURE2D_DESC& a_main)
 		return declared;
 	};
 	const auto lut2D = [&](Lut a_lut, std::uint32_t a_width, std::uint32_t a_height, DXGI_FORMAT a_format = DXGI_FORMAT_R16G16B16A16_FLOAT) {
-		Twins2D()[static_cast<std::size_t>(a_lut)] = fixed2D(IdOf(a_lut), a_width, a_height, a_format, LutOptions(a_lut));
+		SkyTextures().luts[static_cast<std::size_t>(a_lut)] = fixed2D(kLutIds[static_cast<std::size_t>(a_lut)], a_width, a_height, a_format, LutOptions(a_lut));
 	};
 	lut2D(Lut::Transmittance, PhysicalSky::kTrLutW, PhysicalSky::kTrLutH);
 	lut2D(Lut::DirLightTransmittance, 1, 1);
@@ -549,12 +497,12 @@ void PhysicalSkyPasses::MakeTextures(const D3D11_TEXTURE2D_DESC& a_main)
 	lut2D(Lut::SkyView, PhysicalSky::kSvLutW, PhysicalSky::kSvLutH);
 	lut2D(Lut::DiskPhase, PhysicalSky::kDiskPhaseLutSize, 3, DXGI_FORMAT_R32G32B32A32_FLOAT);
 	const D3D11_TEXTURE3D_DESC apDesc{ .Width = PhysicalSky::kApLutW, .Height = PhysicalSky::kApLutH, .Depth = PhysicalSky::kApLutD, .MipLevels = 1, .Format = DXGI_FORMAT_R16G16B16A16_FLOAT, .Usage = D3D11_USAGE_DEFAULT, .BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
-	ApTwin() = DeclareTexture3D(std::string(kApLutId), Dependencies{}, [apDesc](const Inputs&) { return apDesc; }, LutOptions(Lut::AerialPerspective));
-	PublishedResources::Publish(kApLutId, *ApTwin());
+	SkyTextures().ap = DeclareTexture3D(std::string(kApLutId), Dependencies{}, [apDesc](const Inputs&) { return apDesc; }, LutOptions(Lut::AerialPerspective));
+	PublishedResources::Publish(kApLutId, *SkyTextures().ap);
 
 	// The next frame's reflection faces read the sky tail and the AP shadow too.
 	const GraphResources::Options history{ .lifetime = GraphResources::Lifetime::History, .birth = Birth::Zero() };
-	SkyTailTwin() = fixed2D(kSkyTailId, PhysicalSky::kSvLutW, PhysicalSky::kSvLutH, DXGI_FORMAT_R16G16B16A16_FLOAT, history);
+	SkyTextures().skyTail = fixed2D(kSkyTailId, PhysicalSky::kSvLutW, PhysicalSky::kSvLutH, DXGI_FORMAT_R16G16B16A16_FLOAT, history);
 	// Sized for the render: the pass covers the dynamic-resolution region, and readers load it by pixel.
 	// Every version is born zero, which is no shadow, so nothing in the frame clears a new one.
 	auto shadowDesc = a_main;
@@ -563,8 +511,8 @@ void PhysicalSkyPasses::MakeTextures(const D3D11_TEXTURE2D_DESC& a_main)
 	shadowDesc.Usage = D3D11_USAGE_DEFAULT;
 	shadowDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 	shadowDesc.CPUAccessFlags = shadowDesc.MiscFlags = 0;
-	ApShadowTwin() = DeclareTexture2D(std::string(kApShadowId), RenderSized(shadowDesc), history);
-	PublishedResources::Publish(kApShadowId, *ApShadowTwin());
+	SkyTextures().apShadow = DeclareTexture2D(std::string(kApShadowId), RenderSized(shadowDesc), history);
+	PublishedResources::Publish(kApShadowId, *SkyTextures().apShadow);
 }
 
 void PhysicalSkyPasses::Setup()
@@ -585,8 +533,7 @@ void PhysicalSkyPasses::Setup()
 		ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearWrap) };
 	next->gate = RenderGraph::RunGate::Create("cs.physical-sky.luts.gate", kLutEntries);
 	next->latch = RenderGraph::MakeLatch("cs.physical-sky.luts.latch", kDiskPhaseBytes);
-	const bool samplers = std::ranges::all_of(next->samplers, [](const auto& a_sampler) { return static_cast<bool>(a_sampler); });
-	if (!samplers)
+	if (!std::ranges::all_of(next->samplers, [](const auto& a_sampler) { return static_cast<bool>(a_sampler); }))
 		Fatal("the LUT samplers could not be made");
 
 	// The AP shadow, the sky tail and the AP composite.
@@ -654,7 +601,7 @@ void PhysicalSkyPasses::GenerateLuts(PhysicalSky& a_feature)
 
 void PhysicalSkyPasses::AccumShadow(const PhysicalSky& a_feature)
 {
-	if (!IsActive() || !impl->shadowFull)
+	if (!IsActive())
 		return;
 	auto& state = *impl;
 	state.shadow.reset();
@@ -696,7 +643,7 @@ void PhysicalSkyPasses::AccumShadow(const PhysicalSky& a_feature)
 
 	const bool half = a_feature.settings.halfResApShadow && !latch.clear;
 	// The dynamic-resolution region, inside the bound version.
-	const auto extent = RenderGraph::Frame::Revision::Adopted().Extent(ApShadowTwin());
+	const auto extent = RenderGraph::Frame::Revision::Adopted().Extent(SkyTextures().apShadow);
 	std::uint32_t width = (std::min)(static_cast<std::uint32_t>(a_feature.cbData.frameDim.x), extent[0]);
 	std::uint32_t height = (std::min)(static_cast<std::uint32_t>(a_feature.cbData.frameDim.y), extent[1]);
 	if (half) {
@@ -711,7 +658,7 @@ void PhysicalSkyPasses::AccumShadow(const PhysicalSky& a_feature)
 
 void PhysicalSkyPasses::GenerateSkyTail(const PhysicalSky& a_feature)
 {
-	if (!IsActive() || !impl->skyTail)
+	if (!IsActive())
 		return;
 	auto& state = *impl;
 	// The tail shares the AP shadow's client, whose other inputs it keeps. The clouds are the tail's own input too, and no AP shadow
@@ -725,7 +672,7 @@ void PhysicalSkyPasses::GenerateSkyTail(const PhysicalSky& a_feature)
 
 void PhysicalSkyPasses::StageComposite(const PhysicalSky& a_feature)
 {
-	if (!IsActive() || !impl->applyAp)
+	if (!IsActive())
 		return;
 	auto& state = *impl;
 	// SetFrame of this frame comes later, so this is the last frame's target. The commit checks this frame's.

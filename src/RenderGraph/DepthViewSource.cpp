@@ -42,16 +42,6 @@ namespace RenderGraph
 	{
 		if (engineDepth != UINT32_MAX)
 			return FrameAnchors::EngineTexture(FrameAnchors::Depth(engineDepth));
-		if (!other)
-			return nullptr;
-		winrt::com_ptr<ID3D11Resource> resource;
-		other->GetResource(resource.put());
-		auto texture = resource.try_as<ID3D11Texture2D>();
-		if (!texture)
-			return nullptr;
-		RE::BSGraphics::DepthStencilData target{};
-		target.texture = REX::W32::AsW32(texture.get());
-		target.depthSRV = REX::W32::AsW32(other.get());
-		return FrameAnchors::ImportTexture(a_id, { .depth = &target });
+		return FrameAnchors::ImportDepthView(a_id, other.get());
 	}
 }

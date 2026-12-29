@@ -1,9 +1,10 @@
 #pragma once
 
+#include "Deferred.h"
 #include "RenderGraph/Port.h"
-#include "Utils/Setting.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <d3d11.h>
 #include <memory>
@@ -53,11 +54,15 @@ public:
 		Count
 	};
 
-	/**
-	* @brief Any thread. A toggle's value for this frame: the adopted one (CS::Setting::Adopted), so the frame and the clients
-	* declared on it switch at one Begin. The setting's own value until the frame driver is installed.
-	*/
-	static bool FrameValue(const CS::Setting<bool>& a_setting);
+	/** @brief The AP shadow's latch: ShadowAccum's, and a region of the clouds' own (PhysicalSky/ApShadow.hlsli). */
+	struct ShadowLatch
+	{
+		Deferred::DirectionalShadowLightData light{};
+		std::uint32_t lightCount = 0;
+		std::uint32_t clear = 0;
+		std::uint32_t pad[2]{};
+	};
+	static_assert(sizeof(ShadowLatch) == 368 && offsetof(ShadowLatch, lightCount) == 352, "PhysicalSky/ApShadow.hlsli's latch layout");
 
 	/** @brief At SetupResources, before Setup. Declares and publishes every texture. The AP shadow is as large as a_main, the main target. */
 	static void MakeTextures(const D3D11_TEXTURE2D_DESC& a_main);

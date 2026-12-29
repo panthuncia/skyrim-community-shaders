@@ -362,25 +362,20 @@ bool VolumetricCloudsPasses::TakeLightningCandidates(std::array<float4, SkyLight
 namespace
 {
 	/** @brief The AP shadow's inputs and what the key reads of them. Fills key and seen; returns the latch's light. */
-	CloudShadowLight CloudObserveShadowInputs(VolumetricCloudsPasses::Impl& state, CloudRegistrationKey& key, CloudSeen& seen)
+	PhysicalSkyPasses::ShadowLatch CloudObserveShadowInputs(VolumetricCloudsPasses::Impl& state, CloudRegistrationKey& key, CloudSeen& seen)
 	{
-		CloudShadowLight light{};
+		PhysicalSkyPasses::ShadowLatch light{};
 		if (!globals::state->isMapMenuOpen) {
 			const auto shadow = Deferred::LatchDirectionalShadow();
 			light.light = shadow.light;
 			light.lightCount = shadow.lit ? 1u : 0u;
-			if (shadow.map) {
-				seen.shadowDepth = FrameAnchors::EngineDepthOf(shadow.map);
-				if (seen.shadowDepth == UINT32_MAX)
-					seen.shadowOther.copy_from(shadow.map);
-			}
+			seen.shadowMap = RenderGraph::DepthViewSource::Of(shadow.map);
 			if (globals::features::terrainShadows.IsShadowMapReady())
 				key.terrain = TerrainShadowsPasses::kShadowHeightId;
 			if (globals::features::cloudShadows.loaded)
 				key.cloudLayer = CloudShadowsPasses::PublishedLayerId(CloudShadows::kMaxCloudLayers - 1);
 		} else if (const auto* last = state.observed.Latest()) {
-			seen.shadowDepth = last->shadowDepth;
-			seen.shadowOther = last->shadowOther;
+			seen.shadowMap = last->shadowMap;
 			key.terrain = last->key.terrain;
 			key.cloudLayer = last->key.cloudLayer;
 		}
@@ -401,7 +396,7 @@ namespace
 		const CloudStormSet& storms = f.cloudPlacement.Storms();
 		const bool volcanic = storms.VolcanicOnly();
 
-		void PutLatch(const CloudShadowLight& light)
+		void PutLatch(const PhysicalSkyPasses::ShadowLatch& light)
 		{
 			// The latch's per-frame values.
 			auto cloud = c;
@@ -693,7 +688,7 @@ void VolumetricCloudsPasses::Stage(PhysicalSky& a_feature, const Frame& a_frame)
 	// Without the frame's inputs (new maps may not be on the graph yet) the adopted registration goes on with its own.
 	const bool gathered = CloudInputs::Gather(f, key.inputs);
 
-	const CloudShadowLight light = CloudObserveShadowInputs(state, key, seen);
+	const PhysicalSkyPasses::ShadowLatch light = CloudObserveShadowInputs(state, key, seen);
 	if (gathered) {
 		key.twins = Twins().generation;
 		key.mapSets = { f.localNdfManager.MapSet(), f.cloudStormManager.MapSet(), f.voxelCloudManager.MapSet() };

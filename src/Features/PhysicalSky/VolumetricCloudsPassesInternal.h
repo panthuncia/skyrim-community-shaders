@@ -20,6 +20,7 @@
 #include "Features/TerrainShadows/TerrainShadowsPasses.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
+#include "RenderGraph/DepthViewSource.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
@@ -65,19 +66,6 @@ namespace VolumetricCloudsPassesDetail
 	}
 	using Slot = PhysSkyCloudSlot::Value;
 
-	/**
-	* @brief The AP shadow's latch, as PhysicalSkyPasses.cpp's ShadowLatch (PhysicalSky/ApShadow.hlsli): the light's bytes,
-	* the light count and the clear flag.
-	*/
-	struct CloudShadowLight
-	{
-		Deferred::DirectionalShadowLightData light{};
-		std::uint32_t lightCount = 0;
-		std::uint32_t clear = 0;
-		std::uint32_t pad[2]{};
-	};
-	static_assert(sizeof(CloudShadowLight) == 368 && offsetof(CloudShadowLight, lightCount) == 352, "PhysicalSky/ApShadow.hlsli's latch layout");
-
 	// The latch: every per-frame value the cloud programs read, at fixed offsets (multiples of 16).
 	inline constexpr std::uint32_t kMaxLatchStorms = 16;
 	inline constexpr std::uint32_t kMaxLatchWeights = 64;
@@ -92,7 +80,7 @@ namespace VolumetricCloudsPassesDetail
 	inline constexpr std::uint32_t kVoxelUpdateOffset = kAmbientOffset + sizeof(PhysicalSky::CloudAmbientVolumeCB);
 	inline constexpr std::uint32_t kStampOffset = kVoxelUpdateOffset + 16;
 	inline constexpr std::uint32_t kShadowLightOffset = kStampOffset + sizeof(org::RunReadback::Stamp);
-	inline constexpr std::uint32_t kBoundaryOffset = kShadowLightOffset + sizeof(CloudShadowLight);
+	inline constexpr std::uint32_t kBoundaryOffset = kShadowLightOffset + sizeof(PhysicalSkyPasses::ShadowLatch);
 	inline constexpr std::uint32_t kSingleStormOffset = kBoundaryOffset + sizeof(PhysicalSky::CloudBoundaryCB);
 	inline constexpr std::uint32_t kStormsOffset = kSingleStormOffset + sizeof(CloudStormData);
 	inline constexpr std::uint32_t kWeightsOffset = kStormsOffset + kMaxLatchStorms * sizeof(CloudStormData);
@@ -300,23 +288,16 @@ namespace VolumetricCloudsPassesDetail
 	*/
 	struct CloudSeen
 	{
-		CloudRegistrationKey key;                              // shadowMap left empty
-		std::uint32_t shadowDepth = UINT32_MAX;                // the engine depth target, UINT32_MAX for none
-		winrt::com_ptr<ID3D11ShaderResourceView> shadowOther;  // a view that is no engine target
+		CloudRegistrationKey key;  // shadowMap left empty
+		RenderGraph::DepthViewSource shadowMap;
 
-		bool operator==(const CloudSeen& a_other) const
-		{
-			return key == a_other.key && shadowDepth == a_other.shadowDepth && shadowOther.get() == a_other.shadowOther.get();
-		}
+		bool operator==(const CloudSeen&) const = default;
 
 		/** @brief The registration key, with the shadow map imported. The engine depth's slot never changes. */
 		CloudRegistrationKey Resolved() const
 		{
 			auto resolved = key;
-			if (shadowDepth != UINT32_MAX)
-				resolved.shadowMap = FrameAnchors::EngineTexture(FrameAnchors::Depth(shadowDepth));
-			else if (shadowOther)
-				resolved.shadowMap = FrameAnchors::ImportDepthView("cs.physical-sky.clouds.directional-shadow-map", shadowOther.get());
+			resolved.shadowMap = shadowMap.Resolve("cs.physical-sky.clouds.directional-shadow-map");
 			return resolved;
 		}
 	};
