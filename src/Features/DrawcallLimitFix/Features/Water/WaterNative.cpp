@@ -154,7 +154,6 @@ namespace DCLF::Features::Water::Native
 		struct Frame
 		{
 			BatchInputs inputs;
-			State* state = nullptr;
 			Port::FrameInputs port;
 			const Port::GameBlock* game = nullptr;  // the rendered snapshot's
 			Modes start;
@@ -167,11 +166,6 @@ namespace DCLF::Features::Water::Native
 			bool Read(const BatchInputs& a_inputs, std::string& a_why)
 			{
 				inputs = a_inputs;
-				state = globals::state;
-				if (!state || !globals::shaderCache) {
-					a_why = "no CS state";
-					return false;
-				}
 				game = Snapshot::CurrentBlock<Port::GameBlock>();
 				if (!game) {
 					a_why = "no snapshot";
@@ -289,7 +283,6 @@ namespace DCLF::Features::Water::Native
 		/** @brief What a pass's draw reads of its geometry, property and material, as the frame ticket holds it. */
 		struct PassObject
 		{
-			bool water = false;                      // a BSWaterShaderProperty
 			bool triShape = false;                   // a BSTriShape
 			const MaterialCopy* material = nullptr;  // its water material's bytes, in the ticket's part
 			Port::ObjectInputs object;
@@ -301,24 +294,19 @@ namespace DCLF::Features::Water::Native
 
 		/** @brief Reads the engine, in the game half's capture. */
 		template <class CopyOf>
-		void TakeObject(const RE::BSGeometry* a_geometry, const RE::BSShaderProperty* a_property, const CopyOf& a_copyOf, PassObject& a_out)
+		void TakeObject(const RE::BSGeometry& a_geometry, const RE::BSWaterShaderProperty& a_water, const CopyOf& a_copyOf, PassObject& a_out)
 		{
-			a_out = {};
-			a_out.water = a_geometry && a_property && a_property->GetRTTI() == globals::rtti::BSWaterShaderPropertyRTTI.get();
-			if (!a_out.water)
-				return;
-			a_out.triShape = a_geometry->GetType().get() == RE::BSGeometry::Type::kTriShape;
-			const auto& water = static_cast<const RE::BSWaterShaderProperty&>(*a_property);
-			const auto* material = static_cast<const RE::BSWaterShaderMaterial*>(water.material);
+			a_out.triShape = a_geometry.GetType().get() == RE::BSGeometry::Type::kTriShape;
+			const auto* material = static_cast<const RE::BSWaterShaderMaterial*>(a_water.material);
 			if (material && material->GetType() == RE::BSShaderMaterial::Type::kWater)
 				a_out.material = a_copyOf(*material);
 			if (!a_out.triShape || !a_out.material)
 				return;
-			a_out.object = Port::CaptureObject(water, *a_geometry);
-			a_out.shape = reinterpret_cast<const Family::TriShape*>(a_geometry->GetGeometryRuntimeData().rendererData);
-			a_out.triangles = static_cast<const RE::BSTriShape*>(a_geometry)->GetTrishapeRuntimeData().triangleCount;
+			a_out.object = Port::CaptureObject(a_water, a_geometry);
+			a_out.shape = reinterpret_cast<const Family::TriShape*>(a_geometry.GetGeometryRuntimeData().rendererData);
+			a_out.triangles = static_cast<const RE::BSTriShape&>(a_geometry).GetTrishapeRuntimeData().triangleCount;
 			if (globals::features::lightLimitFix.loaded)
-				a_out.room = globals::features::lightLimitFix.GetRoomNode(const_cast<RE::BSGeometry*>(a_geometry));
+				a_out.room = globals::features::lightLimitFix.GetRoomNode(const_cast<RE::BSGeometry*>(&a_geometry));
 		}
 
 		/** @brief One pass's draw, as the engine's setup and CS's hooks on it would make it. a_stamp is Modes::Geometry's. */
@@ -326,10 +314,6 @@ namespace DCLF::Features::Water::Native
 			Draw& a_draw, Family::Owners& a_owners, std::string& a_why)
 		{
 			using enum Family::PassResult;
-			if (!a_object.water) {
-				a_why = "a pass that is not a BSWaterShaderProperty's";
-				return Failed;
-			}
 			if (!a_object.triShape) {
 				a_why = "a water pass that is not a TriShape";
 				return Failed;
@@ -338,10 +322,9 @@ namespace DCLF::Features::Water::Native
 				a_why = "a water property with no water material";
 				return Failed;
 			}
-			auto* state = a_frame.state;
 			const std::uint32_t descriptor = Port::RawDescriptor(a_passEnum);
 			std::uint32_t vertexDescriptor = descriptor, pixelDescriptor = descriptor;
-			state->ModifyShaderLookup(a_shader, vertexDescriptor, pixelDescriptor);
+			globals::state->ModifyShaderLookup(a_shader, vertexDescriptor, pixelDescriptor);
 
 			a_modes.Technique(a_passEnum, a_frame.start.blend);
 			a_modes.Geometry(a_passEnum, descriptor, a_object.object.stencilBit, a_stamp);
@@ -393,7 +376,7 @@ namespace DCLF::Features::Water::Native
 			a_frame.StrictLights(a_object.room, a_draw.latch.strictLights);
 			std::memcpy(a_draw.latch.directionalShadow, a_frame.inputs.directionalShadow, Family::LitHeaders::kDirectionalShadowBytes);
 			// CS's permutation block, as its BeginTechnique hook sets it. The shaders read the extra descriptor's InWorld and WaterFlowmapAtlas bits.
-			const auto& permutation = state->permutationData;
+			const auto& permutation = globals::state->permutationData;
 			c.descriptors[0] = descriptor;
 			c.descriptors[1] = Util::ShaderDescriptor::UploadedPixelDescriptor(descriptor, pixelDescriptor, State::GetRuntimePixelBits(a_shader));
 			c.descriptors[2] = Port::ExtraShaderDescriptor(permutation.ExtraShaderDescriptor, frame);
@@ -414,10 +397,6 @@ namespace DCLF::Features::Water::Native
 			a_draw.viewport = Family::LatchViewport(a_modes.depthBias);
 			return Drawn;
 		}
-	}
-
-	namespace
-	{
 		// Geometry group 10 holds the wading surface, which FinishAccumulatingPostResolveDepth draws just before the water batch.
 		constexpr std::uint8_t kGroup10Hint = 13;
 		// The engine's global render mode holds that of the scene submitted last, which can be a local map a plugin draws in a menu.
@@ -546,12 +525,10 @@ namespace DCLF::Features::Water::Native
 			static std::array<std::shared_ptr<SceneShapes>, 4> spares;
 			std::shared_ptr<SceneShapes> out;
 			for (auto& spare : spares) {
-				if (spare && Util::SoleOwner(spare)) {
+				if (!spare)
+					spare = std::make_shared<SceneShapes>();
+				if (Util::SoleOwner(spare)) {
 					out = spare;
-					break;
-				}
-				if (!spare) {
-					out = spare = std::make_shared<SceneShapes>();
 					break;
 				}
 			}
@@ -578,20 +555,19 @@ namespace DCLF::Features::Water::Native
 			out->materials.clear();
 			out->shapes.clear();
 			out->stamps.clear();
-			const auto propertyOf = [](const RE::BSGeometry* a_geometry) -> const RE::BSShaderProperty* {
+			const auto propertyOf = [](const RE::BSGeometry* a_geometry) -> const RE::BSWaterShaderProperty* {
 				const auto* property = a_geometry ? a_geometry->GetGeometryRuntimeData().shaderProperty.get() : nullptr;
-				return property && property->GetRTTI() == globals::rtti::BSWaterShaderPropertyRTTI.get() &&
-				               !Extensions::GeometryTypeRanged(static_cast<std::uint8_t>(a_geometry->GetType().get())) ?
-				           property :
-				           nullptr;
+				const bool water = property && property->GetRTTI() == globals::rtti::BSWaterShaderPropertyRTTI.get() &&
+				                   !Extensions::GeometryTypeRanged(static_cast<std::uint8_t>(a_geometry->GetType().get()));
+				return water ? static_cast<const RE::BSWaterShaderProperty*>(property) : nullptr;  // lifetime-ok: the live geometry's own
 			};
-			const auto take = [&](const RE::BSGeometry* a_geometry, const RE::BSShaderProperty* a_property, std::vector<SceneShape>& a_shapes) {
+			const auto take = [&](const RE::BSGeometry* a_geometry, const RE::BSWaterShaderProperty* a_property, std::vector<SceneShape>& a_shapes) {
 				auto& shape = a_shapes.emplace_back();
 				shape.bound = a_geometry->worldBound;
 				shape.cachedStencil = Engine::At<std::uint32_t>(a_property, kCachedStencilPass);
 				const auto* alpha = a_geometry->GetGeometryRuntimeData().alphaProperty.get();
 				shape.sub = SubPassOf(alpha && alpha->GetAlphaTesting(), a_property->flags.underlying());
-				TakeObject(a_geometry, a_property, copyOf, shape.object);
+				TakeObject(*a_geometry, *a_property, copyOf, shape.object);
 			};
 			std::uint32_t tested = 0;
 			for (const void* entry : byClaim.undrawn) {
@@ -608,8 +584,7 @@ namespace DCLF::Features::Water::Native
 			for (const void* entry : tested ? std::span<const void* const>(byClaim.drawn) : std::span<const void* const>()) {
 				const auto* geometry = static_cast<const RE::BSGeometry*>(entry);  // lifetime-ok: tracked shapes are alive
 				const auto* property = propertyOf(geometry);
-				const auto* water = static_cast<const RE::BSWaterShaderProperty*>(property);  // lifetime-ok: the live geometry's own
-				if (water && (WaterTypeBit(water->unk8C) & tested) && reached(geometry))
+				if (property && (WaterTypeBit(property->unk8C) & tested) && reached(geometry))
 					take(geometry, property, out->stamps);
 			}
 			TracyPlot("CS.DCLF.Water.Undrawn", static_cast<std::int64_t>(out->shapes.size()));
@@ -706,10 +681,6 @@ namespace DCLF::Features::Water::Native
 			});
 			return true;
 		}
-	}
-
-	namespace
-	{
 		/** @brief A batch's scene passes, computed once for SceneHasPasses and BuildScene. Render thread. */
 		struct SceneBatch
 		{
@@ -743,6 +714,12 @@ namespace DCLF::Features::Water::Native
 			batch.ok = ScenePasses(*part->scene, a_inputs, a_port, batch.passes, batch.why);
 			return batch;
 		}
+
+		Family::RefusalLog& Refusals()
+		{
+			static Family::RefusalLog log("[DCLF] water: a draw is left out");
+			return log;
+		}
 	}
 
 	void RegisterSceneCapture()
@@ -754,15 +731,6 @@ namespace DCLF::Features::Water::Native
 	{
 		const auto& batch = SceneBatchOf(a_inputs, Port::CaptureFrame());
 		return !batch.ok || !batch.passes.empty();
-	}
-
-	namespace
-	{
-		Family::RefusalLog& Refusals()
-		{
-			static Family::RefusalLog log("[DCLF] water: a draw is left out");
-			return log;
-		}
 	}
 
 	Family::PassResult BuildScene(const BatchInputs& a_inputs, std::vector<Draw>& a_draws, Family::Owners& a_owners, std::string& a_why)
