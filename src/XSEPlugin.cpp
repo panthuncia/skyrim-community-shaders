@@ -2,6 +2,7 @@
 #include "Compat/ImprovedCamera.h"
 #include "Compat/LocalMapEnhanced.h"
 #include "Compat/LocalMapUpgrade.h"
+#include "Compat/ReShade.h"
 #include "CrashDump.h"
 #include "Deferred.h"
 #include "Diagnostics/Memory/HeapProfile.h"
@@ -164,6 +165,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	// SKSE::Init replaced the log with CommonLib's; its sinks go behind the fan-out sink, so a diagnostic capture can copy the lines
 	// it logs (Utils/LogTee.h).
 	Util::LogTee::Install();
+	Compat::ReShade::CheckAtLoad();
 	RenderGraph::Engine::Native::DeviceLoss::Install();
 	Testing::InstallLogWatcher();
 	Testing::InstallLodCoverage();

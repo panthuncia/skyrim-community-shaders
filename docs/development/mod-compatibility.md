@@ -267,6 +267,35 @@ pass waits (`LaneWindows.cpp`):
 The log line `[Lane] read windows:` names them. The windows cost main thread waits when many NPCs are loaded. Reporting the writes through SWF doesn't
 replace them: a report says what changed, not when it is safe to write.
 
+## ReShade
+
+ReShade's installer puts one of two things on a PC, and which one works depends on the graphics mode:
+
+| Install                                                                | DirectX 12 mode                      | Vulkan mode                                         |
+| ---------------------------------------------------------------------- | ------------------------------------ | --------------------------------------------------- |
+| "DirectX 10/11/12": its DLL as `dxgi.dll` or `d3d*.dll` beside the exe | works, with depth and its own menu   | kept idle, or the game stops with a message (below) |
+| "Vulkan": a layer in the registry and a `ReShade.ini` beside the exe   | does nothing                         | works, with depth and its own menu                  |
+
+A DirectX ReShade beside the exe also keeps the layer out: a second copy refuses to load into a process that has one.
+
+ReShade wraps the devices that `D3D12CreateDevice` makes, and draws nothing on others. Where Windows' own D3D12 is too old, CS makes its device with
+the factory of the Agility SDK it ships. With a DirectX ReShade in the process it calls `D3D12CreateDevice` instead, which then uses the same SDK
+(`Native/D3D12Device.cpp`).
+
+**Why the DirectX install can't stay in Vulkan mode.** NVIDIA's driver presents Vulkan through a D3D12 device and a DXGI swap chain of its own, and
+ReShade hooks both for the whole process. As `dxgi.dll` it stops watching Windows' `dxgi.dll` at the game's first DXGI call. The driver then
+makes its swap chain with a factory ReShade doesn't know and a command queue that is ReShade's wrapper, and the first presents crash in
+`D3D12Core.dll` or `nvwgf2umx.dll`, on the driver's thread. It needs neither CS nor an overlay: a small Vulkan program that calls `CreateDXGIFactory1`
+first crashes the same way.
+
+`Compat/ReShade.cpp` looks for the export `ReShadeVersion` at plugin load, since other tools use the name `dxgi.dll` too. In Vulkan mode it:
+
+1. loads Windows' `dxgi.dll` by its path before the game's first DXGI call, so ReShade watches it, and checks that ReShade wraps a factory made there;
+2. sets `RESHADE_DISABLE_EFFECT_RUNTIME`, which ReShade 6.9 and later read at every swap chain, so it makes no effects and no menu;
+3. shows a warning over the game and on the menu's home page.
+
+If ReShade is older than 6.9 or doesn't watch Windows' `dxgi.dll`, the game stops with a message that says what to do.
+
 ## Known issues that come from other mods
 
 Look here before you hunt one of these. They happen without CS too.
@@ -279,7 +308,4 @@ Look here before you hunt one of these. They happen without CS too.
   `TESObjectREFR::InitItemImpl` reads through a null player base. The crash log lists 0 plugins. Answer No, or install the master.
 - **Cloaks and hair blow further at a low update rate.** HDT-SMP's wind depends on the length of its step. The game shows the same when it is limited
   to that rate.
-- **ReShade as `dxgi.dll` with the Steam overlay, Vulkan mode, NVIDIA.** The game can close with an access violation in `nvwgf2umx.dll` or
-  `D3D12Core.dll` within a second of the first present. NVIDIA's driver presents Vulkan through a D3D12 swap chain of its own, on its own thread, and
-  both programs hook D3D12 and DXGI there. No CS code is on that stack, but only the Vulkan mode presents this way. Which hook breaks it is not known.
-  Rename ReShade's `dxgi.dll`, turn the overlay off, or use DirectX 12 (`CrashDump.cpp`, `LogPresentAdvice`).
+
