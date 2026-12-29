@@ -24,9 +24,6 @@ namespace GameThread
 	/** @brief Main thread, outside the render half: runs the queued tasks. For the main tick, and before the game frees the forms they may write to. */
 	void RunQueued();
 
-	/** @brief Whether this thread is running a queued task now. */
-	bool InTask() noexcept;
-
 	/** @brief Whether game state may be written here and now: in a queued task, or on the main thread outside the ImGui frame and a BesideJobsScope. */
 	bool CanWriteNow() noexcept;
 
