@@ -66,9 +66,7 @@ struct PostProcessing : Feature
 	virtual void RestoreDefaultSettings() override;
 	virtual void ApplyContextualDefaults(json& a_defaults) const override;
 
-	/**
-	 * @brief Whether Post Processing wants to replace the vanilla tonemap, with the main or loading menu open or not.
-	 */
+	/** @brief Whether Post Processing wants to replace the vanilla tonemap, with the main or loading menu open or not. */
 	bool WantsTonemapOwnership(bool a_mainOrLoadingOpen) const;
 
 	/**
@@ -114,16 +112,12 @@ struct PostProcessing : Feature
 	};
 
 	void UpdateVanillaEffects(bool active);
-	/** @brief Whether one of the chain's effects stands in for the game's own, when Post Processing owns the tonemap (a_active). */
+	/** @brief Whether this effect stands in for the game's own. a_active: Post Processing owns the tonemap. */
 	bool Replaces(FeaturePipelineIndex a_index, bool a_active) const;
 
-	/** @brief Updates the auto-enabled sub-features. The chain starts with it. */
 	void UpdatePipeline();
 
-	/**
-	 * @brief The sub-features the tonemap chain draws this frame, in draw order: the pipeline's order, those drawn
-	 * after Color Grading last. Empty while bypassed. Call after UpdatePipeline.
-	 */
+	/** @brief What the tonemap chain draws this frame, in draw order. Empty while bypassed. Call after UpdatePipeline. */
 	std::vector<FeaturePipelineIndex> ChainOrder() const;
 
 	std::array<std::unique_ptr<PostProcessFeature>, static_cast<size_t>(FeaturePipelineIndex::COUNT)> pipeline;
@@ -132,10 +126,7 @@ struct PostProcessing : Feature
 
 	CinematicCamera::Controller cinematicCamera;
 
-	/**
-	* @brief What the post chain reads of the game, captured once per game update: the ImageSpace data, the Cinematic Camera's
-	* state, and the focus targets DoF and Physical Lens resolve.
-	*/
+	/** @brief What the post chain reads of the game, captured once per game update. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::PostProcessing;
@@ -146,7 +137,7 @@ struct PostProcessing : Feature
 		CinematicCamera::PhysicalCameraState camera{};                                                      // valid while cameraValid
 		CinematicCamera::Controller::FovState cameraFov = CinematicCamera::Controller::FovState::Inactive;  // for the menu
 
-		/** @brief The focus target, by the DoF console-selection preference: console pick, TDM lock, dialogue speaker. */
+		/** @brief By the DoF console-selection preference: console pick, TDM lock, dialogue speaker. */
 		struct Target
 		{
 			bool found = false;      // a reference was selected this update
@@ -155,7 +146,7 @@ struct PostProcessing : Feature
 			float distance = 0.0f;  // game units from the camera
 			bool hasPoint = false;  // point is the reference's focus point
 			RE::NiPoint3 point{};
-			/** @brief This target measured from the drawn camera (FocusResolver::DrawnFocus), when it has a point. Render owner. */
+			/** @brief Measured from the drawn camera (FocusResolver::DrawnFocus). Render owner. */
 			Target Drawn() const;
 			bool operator==(const Target&) const = default;
 		};
@@ -169,20 +160,16 @@ struct PostProcessing : Feature
 		bool operator==(const Block&) const = default;
 	};
 
-	/**
-	* @brief Fills the block. Runs the Cinematic Camera's update here too: its FOV write is game state. Registered in PostPostLoad.
-	* Game thread.
-	*/
+	/** @brief Game thread. Runs the Cinematic Camera's update here too: its FOV write is game state. */
 	static void Capture(Snapshot::Builder& a_builder);
 
-	/** @brief The Cinematic Camera's state in the adopted snapshot, or null while it publishes none. */
+	/** @brief Null while the adopted snapshot has none. */
 	[[nodiscard]] static const CinematicCamera::PhysicalCameraState* GetActivePhysicalCameraState()
 	{
 		const Block* block = Snapshot::CurrentBlock<Block>();
 		return block && block->cameraValid ? &block->camera : nullptr;
 	}
 
-	/** @brief What the adopted snapshot's camera did with the game's FOV, for the menu. */
 	[[nodiscard]] static CinematicCamera::Controller::FovState GetCameraFovState()
 	{
 		const Block* block = Snapshot::CurrentBlock<Block>();
@@ -204,17 +191,14 @@ struct PostProcessing : Feature
 	virtual void Reset() override;
 
 	virtual void PostPostLoad() override;
-	/** @brief What the feature decided and from what, for a diagnostic capture. Render thread. */
+	/** @brief For a diagnostic capture. Render thread. */
 	std::string DescribeState() const;
 	virtual void Prepass() override;
 
-	/**
-	 * @brief Whether a Post Processing bloom replaces the vanilla bloom this frame, so the post chain skips the HDR effect's
-	 * bloom blur outside the UI's 3D scenes.
-	 */
+	/** @brief Whether a Post Processing bloom replaces the vanilla one this frame, outside the UI's 3D scenes. */
 	static bool SkipsVanillaBloom();
 
-	/** @brief Whether Post Processing's depth of field replaces the game's this frame. Render thread. */
+	/** @brief Render thread. */
 	bool SkipsVanillaDoF() const;
 
 	enum class Gamut : uint

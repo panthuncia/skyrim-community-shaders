@@ -101,8 +101,7 @@ namespace CinematicCamera
 		bool operator==(const ExposureSettings&) const = default;
 	};
 
-	// Bound: the controller's update runs in Post Processing's capture on the game thread and reads them adopted. The menu edits
-	// the groups through Raw() and raises them once per draw.
+	// The controller's update reads them adopted on the game thread. The menu edits the groups through Raw() and raises them once per draw.
 	struct CameraSettings
 	{
 		CS::Setting<bool> Enabled = false;
@@ -174,8 +173,8 @@ namespace CinematicCamera
 		RE::NiPoint3 GetReferenceFocusPosition(RE::TESObjectREFR* a_ref);
 
 		/**
-		 * @brief A focus point as the render frame's drawn camera (Snapshot::FrameCamera::View()) sees it: its distance in game units,
-		 * and its screen coordinate when it is on screen. False, nothing written, without a drawn camera. Render owner.
+		* @brief A focus point as the render frame's drawn camera sees it: its distance in game units, and its screen coordinate when it is
+		* on screen. False, nothing written, without a drawn camera. Render owner.
 		 */
 		static bool DrawnFocus(const RE::NiPoint3& a_point, bool& a_projected, float2& a_coord, float& a_distance);
 
@@ -192,16 +191,14 @@ namespace CinematicCamera
 			bool hasPoint = false;  // point is the target's focus point
 			RE::NiPoint3 point{};
 
-			/** @brief This result measured from the drawn camera (DrawnFocus), when it has a point. Render owner. */
+			/** @brief Measured from the drawn camera (DrawnFocus). Render owner. */
 			TargetFocusResult Drawn() const;
 
 			bool operator==(const TargetFocusResult&) const = default;
 		};
 
-		// The cinematic Target focus mode's target point. When the target is
-		// lost, the last valid point is held; with no history the caller falls
-		// back to its manual distance. Distance and screen coordinate come from
-		// the drawn camera on the render side (Drawn). Game thread (the capture).
+		// The Target focus mode's point. When the target is lost, the last valid point is held. With no history the caller falls back to its
+		// manual distance. Game thread (the capture).
 		TargetFocusResult ResolveTarget(bool a_allowConsoleSelection, uint& a_currentRef);
 
 	private:
@@ -237,11 +234,11 @@ namespace CinematicCamera
 		void SaveSettings(json& o_json);
 		void RestoreDefaultSettings();
 
-		// Per-frame update, on the game thread (Post Processing's capture). `runnable` is false while Post Processing cannot
-		// run (bypassed, Effects11 owns the tonemap, main/loading menu open). Reads the settings adopted.
+		// Per-frame update, on the game thread. `runnable` is false while Post Processing cannot run (bypassed, Effects11 owns the tonemap,
+		// main/loading menu open).
 		void Update(bool runnable, float viewportAspect);
 
-		// Game thread. The render side, with the menu, reads Post Processing's snapshot block.
+		// Game thread. The render side reads Post Processing's snapshot block.
 		[[nodiscard]] const PhysicalCameraState* GetState() const { return stateValid ? &activeState : nullptr; }
 
 		[[nodiscard]] const char* GetFilmbackPresetName() const;
@@ -252,7 +249,6 @@ namespace CinematicCamera
 
 	private:
 		[[nodiscard]] PhysicalCameraState BuildState(float viewportAspect) const;
-		/** @brief Raises the setting groups the menu edited through Raw(). */
 		void RaiseEdits();
 		void ApplyFOV(float viewportAspect);
 		void ValidateSettings();

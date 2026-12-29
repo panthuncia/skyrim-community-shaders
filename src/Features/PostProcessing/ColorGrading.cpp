@@ -104,7 +104,7 @@ namespace
 		return path;
 	}
 
-	/** @brief Any thread. The LUT files in the LUTs folders and in a_packRoots, relative to their folder and sorted. */
+	/** @brief Any thread. The LUT files in the LUTs folders and in a_packRoots, relative to their folder. */
 	std::vector<std::string> ScanLuts(const std::vector<std::filesystem::path>& a_packRoots)
 	{
 		std::set<std::string> uniquePaths;
@@ -136,7 +136,7 @@ namespace
 		return { uniquePaths.begin(), uniquePaths.end() };
 	}
 
-	/** @brief Any thread. A LUT's file: in the LUTs folders, then in the given packs. The LUTs folder's path when there is none. */
+	/** @brief Any thread. A LUT's file in the LUTs folders, then in the packs. The LUTs folder's path when there is none. */
 	std::filesystem::path ResolveLutFilePath(const std::string& relativePath, const std::string& activePackId, const std::vector<std::string>& scenePackIds)
 	{
 		const auto normalized = NormalizeRelativeLutPath(relativePath);
@@ -162,7 +162,6 @@ namespace
 		return Util::PathHelpers::GetLutsPath() / relFs;
 	}
 
-	/** @brief ResolveLutFilePath with the packs that are on now. */
 	std::filesystem::path ResolveLutFilePath(const std::string& relativePath)
 	{
 		const auto& catalog = UnifiedPresetCatalog::GetSingleton();
@@ -273,7 +272,6 @@ namespace
 		return std::nullopt;
 	}
 
-	/** @brief Formats the CPU copy keeps as loaded. */
 	bool KeepsLutVolumeFormat(DXGI_FORMAT format)
 	{
 		switch (format) {
@@ -288,17 +286,13 @@ namespace
 		}
 	}
 
-	/** @brief A volume of this size, its texels zero. */
 	std::shared_ptr<ColorGrading::LutVolume> MakeLutVolume(DXGI_FORMAT format, size_t width, size_t height, size_t depth, size_t rowPitch, size_t slicePitch)
 	{
 		return std::make_shared<ColorGrading::LutVolume>(ColorGrading::LutVolume{ format, static_cast<uint32_t>(width), static_cast<uint32_t>(height),
 			static_cast<uint32_t>(depth), static_cast<uint32_t>(rowPitch), static_cast<uint32_t>(slicePitch), std::vector<uint8_t>(slicePitch * depth) });
 	}
 
-	/**
-	 * @brief Mip 0 of a 3D LUT as ColorGrading::LutVolume. Other formats become RGBA16F, which holds 8- and 10-bit texels
-	 *        exactly. Null when the conversion fails.
-	 */
+	/** @brief Mip 0 of a 3D LUT. Other formats become RGBA16F, which holds 8- and 10-bit texels exactly. Null when the conversion fails. */
 	std::shared_ptr<const ColorGrading::LutVolume> CopyLutVolume(const DirectX::ScratchImage& a_source)
 	{
 		const auto& meta = a_source.GetMetadata();
@@ -356,7 +350,7 @@ struct ColorGrading::LutLoad
 	std::filesystem::path knownPath;
 	std::filesystem::file_time_type knownWriteTime{};
 
-	// The lane writes these, then done. The render thread reads them once it sees done.
+	// The lane writes these, then done, which the render thread reads first.
 	Result result = Result::DecodeFailed;
 	std::filesystem::path resolvedPath;
 	std::filesystem::file_time_type writeTime{};
@@ -366,9 +360,8 @@ struct ColorGrading::LutLoad
 	uint32_t imageHeight = 0;
 	std::atomic<bool> done{ false };
 
-	/** @brief Lane. Finds the file and decodes it into volume. */
 	Result Run();
-	/** @brief Lane. A 2D strip or grid as a volume. */
+	/** @brief A 2D strip or grid as a volume. */
 	Result Unpack2D(const DirectX::ScratchImage& a_image);
 };
 

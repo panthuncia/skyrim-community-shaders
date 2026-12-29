@@ -550,9 +550,8 @@ bool PostProcessing::WantsTonemapOwnership(bool a_mainOrLoadingOpen) const
 {
 	if (globals::features::linearLighting.IsLinearLightingActive())
 		return !a_mainOrLoadingOpen;
-	// On the render graph the chain runs only at the world's post stage. The main menu's and loading screen's models tonemap after
-	// it, so no chain runs for them. ISHDR passes the scene through untonemapped while Post Processing owns the tonemap, so there the
-	// vanilla tonemap keeps it.
+	// The chain runs only at the world's post stage, and the main menu's and loading screen's models tonemap after it. ISHDR passes the
+	// scene through untonemapped while Post Processing owns the tonemap, so there the vanilla tonemap keeps it.
 	if (a_mainOrLoadingOpen && PostProcessingPasses::Get().IsActive())
 		return false;
 	return !bypass;
@@ -617,7 +616,6 @@ void PostProcessing::Prepass()
 		UpdateVanillaEffects(globals::state->GetTonemapOwner() == State::TonemapOwner::kPostProcessing);
 	}
 
-	// The frame's ImageSpace data, from the adopted snapshot.
 	if (const Block* block = Snapshot::CurrentBlock<Block>())
 		imageSpaceManager->gameISData = block->imageSpace;
 }
@@ -646,7 +644,6 @@ void PostProcessing::Capture(Snapshot::Builder& a_builder)
 			block.imageSpace.baseData = *runtime.currentBaseData;
 	}
 
-	// The Cinematic Camera writes the game's world FOV, so it updates here, once per game update.
 	{
 		const auto* graphicsState = CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState);
 		const float aspect = graphicsState && graphicsState->screenHeight > 0 ?
@@ -663,8 +660,7 @@ void PostProcessing::Capture(Snapshot::Builder& a_builder)
 		block.cameraFov = self.cinematicCamera.fovState;
 	}
 
-	// The focus targets, by the DoF console-selection preference. The settings are read by name, since the DoF instance is the render
-	// thread's.
+	// Read by name, since the DoF instance is the render thread's.
 	static const CS::AdoptedSetting<bool> consoleSelection{ "PostProcessing.DoF.consoleSelection" };
 	static const CS::AdoptedSetting<bool> targetFocus{ "PostProcessing.DoF.targetFocus" };
 	const bool console = consoleSelection.Get();

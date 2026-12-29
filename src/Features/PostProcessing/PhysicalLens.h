@@ -16,8 +16,7 @@ struct PhysicalLens : PostProcessFeature
 	{
 		int LensPreset = 0;
 		int MaxSources = 8;
-		// Intensity (ghosts on while above zero), ImageEffects and Diffraction set the render graph's pass list, so they are
-		// frame variables (CS::Setting).
+		// CS::Setting: these set the render graph's pass list.
 		CS::Setting<float> Intensity = 1.f;
 		float ThresholdEV = 3.f;
 		float FNumber = 5.6f;
@@ -70,20 +69,16 @@ struct PhysicalLens : PostProcessFeature
 		float padding[2]{};
 	};
 	static_assert(sizeof(FocusInputs) == 32);
-	/// The focus shader's inputs for this frame: the camera's focus point, its target or the race menu's player.
 	FocusInputs FocusInputsFor(const CinematicCamera::PhysicalCameraState& camera, bool reset);
-	/// Sets the optical state from the settings or the camera, and rebuilds the lens model when it changed. False when
-	/// the lens cannot be configured this frame. Call SanitizeSettings first.
+	/// Sets the optical state and rebuilds the lens model when it changed. False when the lens cannot be configured. Call SanitizeSettings first.
 	bool PrepareOptics(float aspect, const CinematicCamera::PhysicalCameraState* camera, float cameraFocusM);
-	/// BuildCameraMaps' two constant blocks for the current lens model.
+	/// BuildCameraMaps' two constant blocks.
 	std::pair<PhysicalLensImaging::GPUParameters, PhysicalLensImaging::CameraTableParameters> CameraMapping(float aspect) const;
 	void SanitizeSettings();
 	using Parameters = PhysicalLensOptics::Parameters;
-	/// The flare passes' constants for an input of this size, from the current lens model. The caller sets beamState. manualExposure is
-	/// what the chain exposes the scene with when autoExposure is off.
+	/// The caller sets beamState. manualExposure is what the chain exposes the scene with when autoExposure is off.
 	Parameters FlareParameters(unsigned width, unsigned height, unsigned outputWidth, unsigned outputHeight, bool autoExposure, float manualExposure) const;
-	/// The diffraction cache's and the per-frame diffraction passes' constants for an input of this size. a_mapped: the passes have the
-	/// lens's mapping, so the starbursts follow the distorted image.
+	/// a_mapped: the passes have the lens's mapping, so the starbursts follow the distorted image.
 	struct DiffractionInputs
 	{
 		PhysicalLensImaging::GPUParameters optics;
@@ -91,11 +86,9 @@ struct PhysicalLens : PostProcessFeature
 		PhysicalLensImaging::DiffractionParameters sampling;
 	};
 	DiffractionInputs DiffractionFor(unsigned width, unsigned height, bool a_mapped) const;
-	/// Whether two inputs give the same diffraction cache.
 	static bool DiffractionCacheEqual(const DiffractionInputs& a_left, const DiffractionInputs& a_right);
-	/// The ghost-wave cache's constants.
 	PhysicalLensGhostWave::Parameters GhostWaveFor() const;
-	/// The current lens model's ghost paths, MaxPaths entries. The version changes with every new model.
+	/// MaxPaths entries. The version changes with every new model.
 	const std::vector<PhysicalLensOptics::GhostPath>& GhostPaths() const { return ghostPaths; }
 	std::uint64_t GhostPathsVersion() const { return ghostPathsVersion; }
 	/// For the settings readout. The pass resolves the focus.
@@ -130,7 +123,6 @@ private:
 	PhysicalLensImaging::Model cachedImagingModel{}, cachedCameraInfinity{};
 	double projectionFocal = 0;
 	unsigned cachedPathCount = 0;
-	// The lens model's ghost paths, uploaded by the pass when their version changes.
 	std::vector<PhysicalLensOptics::GhostPath> ghostPaths;
 	std::uint64_t ghostPathsVersion = 0;
 };

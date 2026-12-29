@@ -33,7 +33,6 @@
 
 struct PhysicalGlare : public PostProcessFeature
 {
-	/** @brief Binds the settings the ORG chain declares on. */
 	PhysicalGlare();
 
 	virtual inline std::string GetType() const override { return "Physical Glare"; }
@@ -235,21 +234,13 @@ struct PhysicalGlare : public PostProcessFeature
 	/** @brief The FFT size a setting asks for: clamped to [FFT_MIN, FFT_MAX] and rounded up to a power of two. */
 	[[nodiscard]] static uint NormaliseFFTResolution(int a_resolution);
 
-	/**
-	 * @brief The constants every glare pass reads, for a_effective at an FFT size of a_resolution over an output of
-	 * a_width x a_height. The tear-film time is this feature's accumulated one.
-	 */
+	/** @brief a_width x a_height is the output's size. */
 	[[nodiscard]] GlareCB BuildConstants(const Settings& a_effective, float a_deltaTime, uint a_resolution, float a_width, float a_height) const;
 
-	/** @brief What a PSF was generated from: a_effective at an FFT size, with a_useAP1 the working gamut. */
 	[[nodiscard]] static PSFParams CapturePSFParams(const Settings& a_effective, uint currentFFTResolution, bool a_useAP1);
 
-	/**
-	 * @brief Whether a PSF generated from cachedPSFParams differs from one for a_effective. Always true while an animated tear film
-	 * is on (pupil mode), which changes the PSF every frame.
-	 */
+	/** @brief Always true while an animated tear film is on (pupil mode), which changes the PSF every frame. */
 	[[nodiscard]] static bool NeedsPSFRegeneration(const PSFParams& cachedPSFParams, const Settings& a_effective, uint currentFFTResolution, bool a_useAP1);
 
-	/** @brief Whether the static aperture response generated from cachedPSFParams differs from one for a_effective. */
 	[[nodiscard]] static bool NeedsApertureRegeneration(const PSFParams& cachedPSFParams, const Settings& a_effective, uint currentFFTResolution);
 };
