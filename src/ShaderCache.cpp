@@ -49,23 +49,13 @@ namespace SIE
 			return std::format(L"Data/Shaders/{}.hlsl", std::wstring(name.begin(), name.end()));
 		}
 
-		/**
-		 * @brief Whether an image-space shader is BSLensFlare, the lens flare sprite.
-		 *
-		 * Tells it by name (+0x120, set by every image-space constructor; SE and AE). Its constructor never sets
-		 * originalShaderName (+0x128), so that field holds whatever the allocation held: never read it for this shader.
-		 */
+		/** @brief BSLensFlare's constructor never sets originalShaderName (+0x128), so the field holds garbage. Its name (+0x120) is set. */
 		static bool IsLensFlareSprite(const RE::BSImagespaceShader& a_shader)
 		{
 			return a_shader.name != nullptr && std::string_view(a_shader.name) == "BSLensFlare";
 		}
 
-		/**
-		 * @brief The source file (under Data/Shaders, without .hlsl) an image-space shader builds from.
-		 *
-		 * This is the engine's originalShaderName, except for two engine quirks: BSLensFlare has none (the field is left
-		 * uninitialized), and the three lighting composites carry the misspelling "ISLigthingComposite".
-		 */
+		/** @brief The source file under Data/Shaders. The engine misspells the lighting composites' name. */
 		static const char* GetImagespaceSourceName(const RE::BSImagespaceShader& a_shader)
 		{
 			if (IsLensFlareSprite(a_shader))
@@ -77,7 +67,6 @@ namespace SIE
 			return a_shader.originalShaderName;
 		}
 
-		/** @brief The source file a shader builds from: GetImagespaceSourceName for image-space shaders, else the fxp name. */
 		static const char* GetSourceName(const RE::BSShader& a_shader)
 		{
 			return a_shader.shaderType == RE::BSShader::Type::ImageSpace ?
@@ -532,8 +521,8 @@ namespace SIE
 		{
 			using enum ShaderCache::UtilityShaderFlags;
 
-			// Before 1.7.99 the engine writes a 3-bit shadow-filter field, and its constant 3 is the PCF filter (selector 4 here).
-			// The shader hooks already rewrite it; this covers any caller that passes the engine's descriptor as it is.
+			// Before 1.7.99 the engine's shadow filter field has 3 bits, and its 3 is the PCF filter, 4 here. The shader hooks rewrite it already,
+			// but not for callers with the engine's own descriptor.
 			if (LegacyGraphicsCompatibility::IsLegacyVersion())
 				descriptor = LegacyGraphicsCompatibility::NormalizeLegacyUtilityDescriptor(descriptor);
 
@@ -704,7 +693,6 @@ namespace SIE
 			if ((descriptor & static_cast<uint32_t>(LodLandscape)) && globals::features::extendedMaterials.loaded && globals::features::extendedMaterials.TerrainVTActive()) {
 				defines[lastIndex++] = { "EM_TERRAIN_VT", nullptr };
 			}
-			// The sun's mask and its casters read the window entry maps.
 			if (globals::features::interiorSun.loaded && InteriorSunWindows::Wanted()) {
 				defines[lastIndex++] = { "INTERIOR_SUN_WINDOWS", nullptr };
 			}
@@ -734,7 +722,7 @@ namespace SIE
 			return;
 		}
 
-		/** @brief A permutation's defines from its shader type alone. ImageSpace's come from the shader object, so it gets none here. */
+		/** @brief None for ImageSpace, whose defines come from the shader object. */
 		static void GetShaderDefines(RE::BSShader::Type type, uint32_t descriptor, std::span<D3D_SHADER_MACRO> defines)
 		{
 			switch (type) {
@@ -803,11 +791,9 @@ namespace SIE
 			return result;
 		}
 
-		/** @brief The name a shader's keys start with. */
 		static const char* KeySourceName(const RE::BSShader& shader)
 		{
-			// BSLensFlare's fxp name is "LensFlare", which says nothing of its source and does not start with "IS" as
-			// GetTypeFromShaderString expects, so its key uses its source file name. A null fxp name falls back the same way.
+			// BSLensFlare's fxp name does not start with "IS", as GetTypeFromShaderString expects.
 			const bool lensFlareSprite = shader.shaderType == RE::BSShader::Type::ImageSpace &&
 			                             IsLensFlareSprite(static_cast<const RE::BSImagespaceShader&>(shader));
 			return shader.fxpFilename && !lensFlareSprite ? shader.fxpFilename : GetSourceName(shader);
@@ -854,7 +840,7 @@ namespace SIE
 	{
 		Clear();
 		StopFileWatcher();
-		// Static destruction at process exit: the scheduler's threads have ended, so nothing is waited for. Queued jobs never run.
+		// At process exit the scheduler's threads have ended, so nothing is waited for.
 		std::scoped_lock lock{ compilationSet.compilationMutex };
 		compilationStopped = true;
 		if (compileScope)
@@ -867,7 +853,6 @@ namespace SIE
 			return;
 		pendingReload = activate;
 		{
-			// Queued compile jobs are dropped and running ones finish without completing their task.
 			std::scoped_lock lock{ compilationSet.compilationMutex };
 			compilationStopped = true;
 			if (compileScope)
@@ -887,14 +872,14 @@ namespace SIE
 	void ShaderCache::FinishReload()
 	{
 		{
-			// A running job reads what the reload changes, and stores what it built when it ends.
+			// A running job reads what the reload changes.
 			std::scoped_lock lock{ compilationSet.compilationMutex };
 			if (compilationSet.dispatchedTasksInFlight.load(std::memory_order_relaxed) != 0)
 				return;
 			compileScope = {};
 		}
 		std::exchange(pendingReload, {})();
-		// Before the clear, whose rebuilds of the graph's programs compile with them.
+		// Before the clear, whose rebuilds compile with them.
 		globals::state->PublishCommonDefines();
 		Clear();
 		{
@@ -906,7 +891,7 @@ namespace SIE
 
 	void ShaderCache::Clear()
 	{
-		// A clear asks for shaders to be built from what is on disk now, so the store must read the files again.
+		// Built again from what is on disk now.
 		Util::BeginShaderStoreGeneration();
 		{
 			std::unique_lock lockM{ mapMutex };
@@ -1038,7 +1023,6 @@ namespace SIE
 
 	bool ShaderCache::IsCompiling()
 	{
-		// The compile jobs outside the matrix (RunCompileJob) count too.
 		return (compilationSet.totalTasks && compilationSet.completedTasks < compilationSet.totalTasks) ||
 		       compilationSet.dispatchedTasksInFlight.load(std::memory_order_relaxed) != 0;
 	}
@@ -1054,7 +1038,7 @@ namespace SIE
 			logger::info("Stopping {} remaining shader compilation tasks", compilationSet.totalTasks - compilationSet.completedTasks);
 		}
 		{
-			// No more compile jobs start; running ones finish without completing their task.
+			// Running jobs finish without completing their task.
 			std::scoped_lock lock{ compilationSet.compilationMutex };
 			compilationStopped = true;
 			if (compileScope)
@@ -1095,7 +1079,7 @@ namespace SIE
 			std::scoped_lock lock{ compilationSet.compilationMutex };
 			backgroundCompilation = value;
 			if (value) {
-				// Draws ask for their own stages in background mode: the startup precompiles not started yet are dropped.
+				// Draws ask for their own stages in background mode.
 				compilationSet.totalTasks -= compilationSet.availableTasks.size();
 				compilationSet.availableTasks.clear();
 				if (compilationSet.totalTasks != 0 &&
@@ -1113,7 +1097,7 @@ namespace SIE
 	void ShaderCache::DeleteDiskCache()
 	{
 		std::scoped_lock lock{ compilationSet.compilationMutex };
-		// Through the store: it holds the index in memory too, and would save it back.
+		// The store has its index in memory too, and would save it back.
 		Util::SharedShaderStore()->Clear();
 		logger::info("Deleted disk cache");
 	}
@@ -1233,7 +1217,6 @@ namespace SIE
 		return !modifiedShaderMap.empty() && modifiedShaderMap.contains(a_type) && modifiedShaderMap.at(a_type) > a_current;
 	}
 
-	/** @brief The shader-class define, the global feature defines, then the permutation's. */
 	static std::vector<std::pair<std::string, std::string>> ComposeCompileDefines(ShaderClass shaderClass, std::span<const D3D_SHADER_MACRO> permutation)
 	{
 		std::vector<std::pair<std::string, std::string>> result;
@@ -1414,8 +1397,7 @@ namespace SIE
 
 	uint32_t ShaderCache::GetCompilationJobLimit()
 	{
-		// A compile job may wait for work in the normal arena (DCLF's stages build there while its precompile holds the job), and a
-		// waiting job holds its worker. So the jobs leave the normal arena its width.
+		// DCLF's precompile holds its job while its stages build in the normal arena, so the jobs leave that arena its width.
 		const auto& executor = RenderGraph::Frame::SharedExecutor();
 		const unsigned workers = executor.Workers(), preparation = executor.Workers(RenderGraph::Frame::Executor::Preparation.domain);
 		return (std::min)(executor.BackgroundLimit(), (std::max)(1u, workers > preparation ? workers - preparation : 1u));
@@ -1423,7 +1405,7 @@ namespace SIE
 
 	void ShaderCache::DispatchCompilations()
 	{
-		// Frees the job's slot when the job goes, also when the scheduler drops it unstarted (a cancelled scope).
+		// Also frees it when the scheduler drops the job unstarted.
 		struct Slot
 		{
 			CompilationSet& set;
@@ -1453,7 +1435,7 @@ namespace SIE
 				++count;
 			}
 		}
-		// Outside the lock: a slot that goes releases itself under it.
+		// Outside the lock, which a slot takes when it goes.
 		for (uint32_t i = 0; i < count; ++i) {
 			auto slot = std::make_shared<Slot>(compilationSet);
 			const bool accepted = executor.Dispatch(scope, RenderGraph::Frame::Executor::Background, org::async::TaskDispatch::Cpu, "CS shader compile",
@@ -1476,7 +1458,7 @@ namespace SIE
 						std::move(*next));
 				});
 			if (!accepted) {
-				// Only while the process shuts down: the slots this call took and did not hand on go back.
+				// While the process shuts down.
 				slot->refused = true;
 				const uint32_t left = count - i;
 				{
@@ -1685,7 +1667,6 @@ namespace SIE
 
 	std::optional<std::variant<ShaderCompilationTask, std::function<void()>>> CompilationSet::TakeNextLocked()
 	{
-		// Direct jobs first: they ran on the pool at once, beside the matrix's tasks.
 		if (!directTasks.empty()) {
 			auto work = std::move(directTasks.front());
 			directTasks.pop_front();
@@ -1745,7 +1726,7 @@ namespace SIE
 			const bool wasAdded = availableTasks.insert(queuedTask).second;
 			bool batchStarted = false;
 			if (wasAdded) {
-				// Counted inside the lock, with the task, so that IsCompiling() never reads the new work as done.
+				// With the task, inside the lock, so IsCompiling() never reads the new work as done.
 				const uint64_t doneTasks = completedTasks.load(std::memory_order_relaxed);
 				const uint64_t prevTotal = totalTasks.load(std::memory_order_relaxed);
 
@@ -1770,7 +1751,7 @@ namespace SIE
 				totalTasks++;
 			}
 			lock.unlock();
-			// Info, with the completion below: a run can tell from the log whether compilation is still going.
+			// With the completion's line, a log tells whether compilation still goes on.
 			if (batchStarted)
 				logger::info("Compilation started");
 			if (wasAdded) {
@@ -1812,13 +1793,11 @@ namespace SIE
 		{
 			std::scoped_lock lock(compilationMutex);
 
-			// A task taken before a Clear() is no longer in progress, and the counters no longer have it. Its stages may come from
-			// the source or defines the clear was for, so it stays eligible for the next request.
+			// Taken before a Clear(), so the counters no longer have it. It stays eligible for the next request.
 			if (!tasksInProgress.erase(task))
 				return;
 			processedTasks.insert(task);
 
-			// A failed task is done too: IsCompiling() waits for every one.
 			completedTasks++;
 
 			if (wasDiskHit)
@@ -1853,7 +1832,7 @@ namespace SIE
 			}
 		}
 
-		// Every failure has a line here, also one no compile error explains.
+		// Also for a failure without a compile error.
 		if (compiled)
 			logger::debug("Compiling Task succeeded: {}", key);
 		else
@@ -1887,7 +1866,7 @@ namespace SIE
 	{
 		std::scoped_lock lock(compilationMutex);
 		availableTasks.clear();
-		// Direct jobs are kept: each counts as compiling until it returns (RunCompileJob).
+		// Direct jobs count as compiling until they return, so they stay.
 		tasksInProgress.clear();
 		processedTasks.clear();
 		totalTasks = 0;
@@ -1953,12 +1932,10 @@ namespace SIE
 		std::string lowerExtension = extension;
 		std::transform(lowerExtension.begin(), lowerExtension.end(), lowerExtension.begin(),
 			[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-		// The render graph's live pipelines (its compute programs, Drawcall Limit Fix's graphics pipelines) build from the same tree
-		// (docs/development/dclf-hot-reload.md): an edited shader rebuilds those built from it, an include every one, at the next present.
-		// DCLF's and the scene renderer's own shaders (Data/Shaders/DrawcallLimitFix/, SceneRenderer/) have no entry here: an .hlsl there
-		// leaves this cache alone.
+		// The render graph's pipelines build from the same tree. An edited shader rebuilds those built from it, an include every one. DCLF's and the
+		// scene renderer's own shaders have no entry in this cache.
 		if (lowerExtension == ".hlsl" || lowerExtension == ".hlsli" || lowerExtension == ".h") {
-			// Before anything asks for a rebuild: the store must see this file's new contents.
+			// The store must read this file again before anything is rebuilt.
 			Util::BeginShaderStoreGeneration();
 			RenderGraphRuntime::RequestShaderReload(filePath.generic_string());
 			std::string lowerPath = filePath.generic_string();
