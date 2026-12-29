@@ -159,6 +159,12 @@ struct LandscapeSeamsFix : EngineFix
 	 */
 	bool AddUnloadedCell(uint32_t a_worldSpace, int32_t a_cellX, int32_t a_cellY, const std::array<BorderQuad, 4>& a_quads);
 
+	/**
+	 * @brief Game thread, for the capture: the loaded quads as JSON, with their textures, whether each draws its blend, and how far its
+	 * weights are from each neighbour's along the shared border. A large difference is a line on the ground.
+	 */
+	std::string DescribeQuads();
+
 	/** @brief Index in Border of vertex (a_x, a_y), one of which is 0 or GridSize - 1. */
 	static constexpr uint32_t PerimeterIndex(uint32_t a_x, uint32_t a_y)
 	{
