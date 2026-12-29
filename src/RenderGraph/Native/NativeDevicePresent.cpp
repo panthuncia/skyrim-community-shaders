@@ -186,7 +186,7 @@ namespace RenderGraph::Engine::Native
 			const bool keepBackBuffer = backBuffer && a_width == width && a_height == height;
 			width = a_width;
 			height = a_height;
-			a_request = { bufferCount, width, height, resizesAsked.fetch_add(1, std::memory_order_acq_rel) + 1 };
+			a_request = { width, height, resizesAsked.fetch_add(1, std::memory_order_acq_rel) + 1 };
 			// The engine target set makes kFRAMEBUFFER's next version and writes DisplaySize.
 			if (setAdopted) {
 				logger::info("[ORG native] the engine resized to {}x{}; the swap chain follows after the queued presents, kFRAMEBUFFER with the engine target set",
@@ -208,13 +208,48 @@ namespace RenderGraph::Engine::Native
 			return S_OK;
 		}
 
+		uint32_t NativeState::ImagesFor(bool a_vsync, bool a_layer) const
+		{
+			static const auto s_least = static_cast<uint32_t>((std::min)(Switches::Number("CS_SWAPCHAIN_IMAGES", 4), std::uint64_t{ 8 }));
+			const uint32_t engine = bufferCount.load(std::memory_order_relaxed);
+			if (a_vsync || a_layer || ::RenderGraph::Backend::IsD3D12())
+				return engine;
+			return (std::max)(engine, s_least);
+		}
+
+		void NativeState::KeepImageCount(bool a_vsync)
+		{
+			auto& chain = presenter->Swapchain();
+			if (!chain || waitingReplacement)
+				return;
+			if (const uint32_t wanted = ImagesFor(a_vsync, chain->Caps().presentationLayer); wanted != presenter->BufferCount())
+				NotePresenterOutcome(presenter->Resize(wanted, presenter->Width(), presenter->Height()));
+		}
+
+		void NativeState::LogPacing()
+		{
+			auto& chain = presenter->Swapchain();
+			if (!chain)
+				return;
+			const auto caps = chain->Caps();
+			const std::tuple now{ chain->ImageCount(), std::string_view(caps.presentMode), caps.lateAcquire, caps.presentationLayer };
+			static std::optional<std::tuple<uint32_t, std::string_view, bool, bool>> s_logged;
+			if (s_logged == now)
+				return;
+			s_logged = now;
+			logger::info("[Pacing] {} images (the game asked for {}), present mode {}, image acquired {}, presentation layer {}, CS's limiter {}", chain->ImageCount(),
+				bufferCount.load(), caps.presentMode, caps.lateAcquire ? "at its first use" : "after the present before", caps.presentationLayer,
+				FrameLimiter::On() ? "on" : "off");
+		}
+
 		void NativeState::QueueSwapchainResize(const ResizeRequest& a_request)
 		{
 			RenderGraphRuntime::Get().QueueOnSubmitThread([this, a_request] {
 				std::lock_guard guard(presentLock);
 				if (resizesAsked.load(std::memory_order_acquire) != a_request.serial)
 					return;
-				NotePresenterOutcome(presenter->Resize(a_request.count, a_request.width, a_request.height));
+				const bool layer = presenter->Swapchain() && presenter->Swapchain()->Caps().presentationLayer;
+				NotePresenterOutcome(presenter->Resize(ImagesFor(globals::features::upscaling.EffectiveVsync(), layer), a_request.width, a_request.height));
 				resizesDone.store(a_request.serial, std::memory_order_release);
 			});
 		}
@@ -310,6 +345,7 @@ namespace RenderGraph::Engine::Native
 			// BasicRHI picks the first present mode from allowTearing, and FidelityFX's layer bakes that mode in. Otherwise tearing stays allowed: a
 			// present with vsync does not tear, and the player can switch vsync without a new swap chain.
 			desc.allowTearing = !(desc.presentationLayer && a_config.vsync);
+			desc.bufferCount = ImagesFor(a_config.vsync, desc.presentationLayer);
 			// With this request's method: the render thread may already want a plugin for a later one, and a plugin loaded now would wrap a swap
 			// chain that BasicRHI was not told has a layer.
 			const auto tornDown = [&] {
@@ -504,6 +540,7 @@ namespace RenderGraph::Engine::Native
 				else
 					waitingReplacement.reset();
 			}
+			KeepImageCount(a_syncInterval > 0);
 			// With another colour space the picture would show HDR10's values as SDR ones or the other way round, so the screen keeps the last
 			// frame until a revision brings both together.
 			auto& shown = presenter->Swapchain();
@@ -511,6 +548,7 @@ namespace RenderGraph::Engine::Native
 			// A lost device is already reported, and the game's frame still ends.
 			NotePresenterOutcome(presenter->Present(backBuffer && agrees ? a_source.graph.get() : nullptr, a_source.graph, a_source.width, a_source.height,
 				a_syncInterval > 0));
+			LogPacing();
 			// The layer makes and shows frames of its own, on its own queues.
 			if (auto&& chain = presenter->Swapchain(); chain && chain->Caps().presentationLayer)
 				org::capture::NoteOpaque("frame generation", {});

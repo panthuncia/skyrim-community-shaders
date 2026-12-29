@@ -519,8 +519,8 @@ namespace RenderGraph::Engine::Native
 			rhi::Format swapchainFormat = rhi::Format::R8G8B8A8_UNorm;
 			// The format the game asked for when the surface had none like it, since later ResizeBuffers calls name it again.
 			DXGI_FORMAT substitutedFormat = DXGI_FORMAT_UNKNOWN;
-			// The engine's last ResizeBuffers. Render thread, under presentLock.
-			uint32_t bufferCount = 2;
+			// The engine's last ResizeBuffers. Written by the render thread. The swap chain can have more images (ImagesFor).
+			std::atomic<uint32_t> bufferCount = 2;
 			uint32_t width = 0, height = 0;
 			// The latest resize asked for. An older one still queued does nothing.
 			std::atomic<uint64_t> resizesAsked = 0;
@@ -715,6 +715,17 @@ namespace RenderGraph::Engine::Native
 			bool MakeBackBuffer();
 
 			/** @brief Its hooks time the copy for GpuTimingSource and run CS's steps around the swap chain's Present. */
+			/**
+			 * @brief How many images a swap chain gets. Without v-sync and a presentation layer Vulkan's has at least four: with three, the display
+			 * can hold two while the third is still being copied into, and the next present then waits for a refresh. Its presents queue
+			 * nothing, so another image adds no latency. With v-sync every image is a frame that waits.
+			 */
+			uint32_t ImagesFor(bool a_vsync, bool a_layer) const;
+			/** @brief Submission thread, under presentLock: makes the images again when v-sync changed their number. */
+			void KeepImageCount(bool a_vsync);
+			/** @brief Under presentLock: logs what paces presents, when it changed. */
+			void LogPacing();
+
 			bool MakePresenter(rhi::SwapchainPtr a_swapchain, uint32_t a_width, uint32_t a_height, uint32_t a_bufferCount);
 
 			/** @brief The device is lost or the window closed, so nothing more is shown. */
@@ -730,7 +741,7 @@ namespace RenderGraph::Engine::Native
 
 			struct ResizeRequest
 			{
-				uint32_t count = 0, width = 0, height = 0;
+				uint32_t width = 0, height = 0;
 				uint64_t serial = 0;
 			};
 

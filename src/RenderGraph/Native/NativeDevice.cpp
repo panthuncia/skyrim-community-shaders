@@ -566,7 +566,7 @@ namespace RenderGraph::Engine::Native
 		logger::info("[Display] {}", Util::SystemInfo::WindowOutputOf(state->window, g_adapterLuid).Describe());
 		state->format = BackBufferFormat(a_desc->BufferDesc.Format);
 		state->swapchainFormat = SwapchainFormat(a_desc->BufferDesc.Format);
-		state->bufferCount = (std::max)(a_desc->BufferCount, 2u);
+		state->bufferCount = (std::max)(static_cast<uint32_t>(a_desc->BufferCount), 2u);
 		state->width = a_desc->BufferDesc.Width;
 		state->height = a_desc->BufferDesc.Height;
 		if (!state->width || !state->height) {
@@ -580,7 +580,7 @@ namespace RenderGraph::Engine::Native
 		swapchainDesc.width = state->width;
 		swapchainDesc.height = state->height;
 		swapchainDesc.format = state->swapchainFormat;
-		swapchainDesc.bufferCount = state->bufferCount;
+		swapchainDesc.bufferCount = state->ImagesFor(globals::features::upscaling.EffectiveVsync(), false);
 		swapchainDesc.allowTearing = true;
 		// DLSS-G attaches to every swap chain made while it is loaded, and this one has no presentation layer.
 		Streamline::GetSingleton()->UnloadDLSSGBeforeFirstSwapchain();
@@ -607,7 +607,7 @@ namespace RenderGraph::Engine::Native
 			state->format = substitute;
 			state->swapchainFormat = images;
 		}
-		if (!state->MakePresenter(std::move(swapchain), state->width, state->height, state->bufferCount))
+		if (!state->MakePresenter(std::move(swapchain), state->width, state->height, swapchainDesc.bufferCount))
 			Fail("the native swap chain", "the present's timeline could not be made");
 		if (!state->SetSwapchainLatency())
 			logger::error("[ORG native] the swap chain refused its frame latency");
