@@ -10,6 +10,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,15 @@ namespace Snapshot::Holders
 			static auto* table = new Table();
 			return *table;
 		}
+
+		std::span<const Row> Registered()
+		{
+			const auto& table = Rows();
+			return { table.rows.data(), table.size.load(std::memory_order_acquire) };
+		}
+
+		// The sides that answer a request at their safe points.
+		constexpr std::array kAskedSides{ Side::Game, Side::Render, Side::SceneLane };
 
 		/**
 		 * @brief One count of the table. Each side counts its rows at its safe point, once, into its own places, and then marks itself answered. Only the
@@ -229,7 +239,7 @@ namespace Snapshot::Holders
 		/** @brief The sides that wait to be woken need WakeSides after. */
 		void Post(const std::shared_ptr<Request>& a_request)
 		{
-			for (const auto side : { Side::Game, Side::Render, Side::SceneLane }) {
+			for (const auto side : kAskedSides) {
 				auto& inbox = Inboxes()[Index(side)];
 				(a_request->settle ? inbox.settle : inbox.census).Post(std::make_unique<std::shared_ptr<Request>>(a_request));
 			}
@@ -245,11 +255,8 @@ namespace Snapshot::Holders
 		/** @brief Runs a_side's ends in their order, each function once. */
 		void RunSideEnds(Side a_side)
 		{
-			const auto& table = Rows();
-			const std::size_t size = table.size.load(std::memory_order_acquire);
 			std::vector<std::pair<EndOrder, void (*)()>> ends;
-			for (std::size_t i = 0; i < size; ++i) {
-				const auto& row = table.rows[i];
+			for (const auto& row : Registered()) {
 				if (row.bound != Bound::World)
 					continue;
 				if (!row.end) {
@@ -271,12 +278,7 @@ namespace Snapshot::Holders
 
 		bool HasEnds(Side a_side)
 		{
-			const auto& table = Rows();
-			const std::size_t size = table.size.load(std::memory_order_acquire);
-			for (std::size_t i = 0; i < size; ++i)
-				if (table.rows[i].bound == Bound::World && table.rows[i].end && table.rows[i].endSide == a_side)
-					return true;
-			return false;
+			return std::ranges::any_of(Registered(), [&](const Row& a_row) { return a_row.bound == Bound::World && a_row.end && a_row.endSide == a_side; });
 		}
 
 		/** @brief The newest epoch at which the scope ended, 0 before its first end. */
@@ -342,16 +344,14 @@ namespace Snapshot::Holders
 				return;
 			}
 			// Every side must have run its ends first.
-			bool ended = true;
-			for (const auto side : { Side::Game, Side::Render, Side::SceneLane })
-				ended = ended && Ended(Scope::World, side) == state.epoch;
-			if (!ended) {
-				if (late) {
-					for (const auto side : { Side::Game, Side::Render, Side::SceneLane })
-						if (Ended(Scope::World, side) != state.epoch)
-							logger::error("[HOLDERS] held past world end: side {} did not run its ends for world {}", Name(side), state.epoch / 2);
-					FinishSettle();
-				}
+			const auto ran = [&](Side a_side) { return Ended(Scope::World, a_side) == state.epoch; };
+			if (!std::ranges::all_of(kAskedSides, ran)) {
+				if (!late)
+					return;
+				for (const auto side : kAskedSides)
+					if (!ran(side))
+						logger::error("[HOLDERS] held past world end: side {} did not run its ends for world {}", Name(side), state.epoch / 2);
+				FinishSettle();
 				return;
 			}
 			if (state.ticks % kSettleEveryTicks == 0 || late) {
@@ -385,10 +385,9 @@ namespace Snapshot::Holders
 			if (++g_watchCalls[Index(a_side)] % kWatchEvery)
 				return;
 			const auto now = g_renderFrames.load(std::memory_order_relaxed);
-			const auto& table = Rows();
-			const std::size_t size = table.size.load(std::memory_order_acquire);
-			for (std::size_t i = 0; i < size; ++i) {
-				const auto& row = table.rows[i];
+			const auto rows = Registered();
+			for (std::size_t i = 0; i < rows.size(); ++i) {
+				const auto& row = rows[i];
 				if ((!row.watch && !row.maxItems) || !row.count || (row.side == Side::Any ? Side::Game : row.side) != a_side)
 					continue;
 				const auto count = row.count();
@@ -581,31 +580,13 @@ namespace Snapshot::Holders
 
 	const char* Name(Bound a_bound)
 	{
-		switch (a_bound) {
-		case Bound::Frame:
-			return "Frame";
-		case Bound::World:
-			return "World";
-		case Bound::Record:
-			return "Record";
-		case Bound::Process:
-			return "Process";
-		}
-		return "?";
+		static constexpr std::array kNames{ "Frame", "World", "Record", "Process" };
+		return kNames[static_cast<std::size_t>(a_bound)];
 	}
 
 	const char* Name(Side a_side)
 	{
-		switch (a_side) {
-		case Side::Game:
-			return "Game";
-		case Side::Render:
-			return "Render";
-		case Side::SceneLane:
-			return "SceneLane";
-		case Side::Any:
-			return "Any";
-		}
-		return "?";
+		static constexpr std::array kNames{ "Game", "Render", "SceneLane", "Any" };
+		return kNames[Index(a_side)];
 	}
 }
