@@ -682,7 +682,7 @@ namespace SceneRenderer::ScenePublish
 					WakeWaiting();
 				}
 			}
-			// What left the world is let go of only by a pass, a level of each subtree at a time (SceneTree::LookAtKept), and out of the world nothing
+			// What left the world is let go of only by a pass, a level of each subtree at a time (SceneTree::TidyKept), and out of the world nothing
 			// sends. So the lane wakes itself while the tree keeps anything, or the menu keeps the world's objects.
 			if (const auto& tree = TreeLane::LaneTree(); (tree.Kept() || tree.Ending() || tree.Waiting()) && !g_tidyWake.exchange(true, std::memory_order_acq_rel))
 				RenderGraph::Frame::DetachAfter(std::chrono::milliseconds(TreeLane::Types::kRound), RenderGraph::Frame::Executor::Preparation, "CS.SimPub.Scene tidy", [] {
@@ -1435,7 +1435,7 @@ namespace SceneRenderer::ScenePublish
 		const std::shared_ptr<const SceneCapture::Records> records = a_captured ? a_captured : TreeLane::Capture(*a_child);
 		auto values = ValueLane::ReadAttached(*a_child, a_ticket, records);
 		if (const auto* parent = a_child->parent)  // lifetime-ok: in the attach's hook
-			TreeLane::Attached(*a_child, *parent, a_slot, a_ticket, records, std::move(values));
+			TreeLane::Attached(*a_child, parent, a_slot, a_ticket, records, std::move(values));
 		else
 			TreeLane::Attached(*a_child, AlwaysRender::Listed(a_child) || GeometryRoots::Listed(a_child) ? TreeLane::Root::Listed : TreeLane::Root::Particles, a_ticket, records,
 				std::move(values));
