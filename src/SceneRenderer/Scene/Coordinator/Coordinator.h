@@ -1,10 +1,8 @@
 #pragma once
 
-// The scene coordinator. It owns the tracked set, the scene mirror, the slot tables and the publications the frame installs.
-// It runs on the scene lane, one pass at a time, woken by producers through SceneWake.
-// AE numbers in this folder's comments are Address Library ids.
-// The frame reaches it only through Scene::Channels and the publications. It asks IndirectDraws whether an object can be drawn (Channels.h).
-// Its state is split into private bases, one per header in State/.
+// The scene coordinator: the tracked set, the scene mirror, the slot tables and the publications the frame installs.
+// It runs on the scene lane, one pass at a time, woken by producers through SceneWake. The frame reaches it only through
+// Scene::Channels and the publications. AE numbers in this folder's comments are Address Library ids.
 
 // Later headers use names from earlier ones, so the order is kept by hand.
 // clang-format off
@@ -109,15 +107,12 @@ namespace SceneRenderer
 	{
 		class Coordinator;
 
-		/** @brief Counts a fade root that has no mirror record. */
 		void NoteFadeRootUnmirrored();
 	}
 
 	/**
-	 * @brief The scene work: tracked geometry records, kept current from engine events and published for the frame.
-	 *
+	 * @brief Tracks everything under attached cells' Static, Dynamic, MultiBound and Actor nodes. Terrain, markers and water are not tracked.
 	 * Engine references it lets go of go through the retirement chain to the retire queue, released on the main thread, never on its threads.
-	 * It tracks everything under attached cells' Static, Dynamic, MultiBound and Actor nodes. Terrain, markers and water are not tracked.
 	 */
 	class Scene::Coordinator :
 	    private CoordinatorTracked,
@@ -159,32 +154,32 @@ namespace SceneRenderer
 			std::uint32_t categoryNodes = 0;
 			std::uint64_t attachedEvents = 0;
 			std::uint64_t detachedEvents = 0;
-			std::uint64_t detachMoves = 0;  // detached geometries attached again in the same batch (kept, not erased)
+			std::uint64_t detachMoves = 0;  // attached again in the same batch, so kept
 			std::uint64_t validationDrops = 0;
 			std::array<std::uint32_t, static_cast<std::size_t>(Ineligible::Count)> ineligible{};
-			std::array<std::uint32_t, 16> notTriShapeByType{};  // the NotTriShape count split by geometry type
+			std::array<std::uint32_t, 16> notTriShapeByType{};
 			// Screen-door fade bindings, summed until TakeFadingDrawn.
 			std::uint32_t fadingDrawn = 0;
-			std::uint32_t fadingFrames = 0;  // frames in that sum with at least one
-			std::uint32_t skinned = 0;       // skinned candidates this frame, and their palette rows
+			std::uint32_t fadingFrames = 0;  // frames with at least one
+			std::uint32_t skinned = 0;       // this frame
 			std::uint32_t boneRows = 0;
-			std::uint32_t projectedUV = 0;  // candidates with the ProjectedUV bit, and terrain ones
+			std::uint32_t projectedUV = 0;
 			std::uint32_t landBlend = 0;
 			std::uint32_t derivedHits = 0;
 			std::uint32_t slotsSwept = 0;
 			std::uint32_t geometriesRefreshed = 0;
-			std::uint32_t geometriesRelocated = 0;  // slots given their moved buffers' new places, since the start
+			std::uint32_t geometriesRelocated = 0;
 			// Ineligible::UnstableBuffer objects by UnstableCause.
 			std::array<std::uint32_t, 3> unstableCauses{};
-			std::uint32_t slotViolations = 0;               // objects whose slots failed CheckObjectSlots (the gate: 0)
-			std::uint32_t shadowCasters = 0;                // records the engine would draw into a shadow map
-			std::array<std::uint32_t, 16> shadowRejects{};  // by ShadowReject, over the frame's records
+			std::uint32_t slotViolations = 0;  // must be 0
+			std::uint32_t shadowCasters = 0;
+			std::array<std::uint32_t, 16> shadowRejects{};  // by ShadowReject
 			std::uint32_t geometriesAlive = 0, pipelinesAlive = 0, materialsAlive = 0;
-			// Objects not drawn because of Ineligible::Technique, by technique id. 63 is refraction.
+			// By technique id. 63 is refraction.
 			std::array<std::uint32_t, 64> techniqueRejects{};
-			// Records written of objects taken without their type's property flags under its class root, since the last report.
+			// Taken without their type's property flags under its class root, since the last report.
 			std::uint64_t rootAdmitted = 0;
-			// In ms. Measured only with CS_DCLF_PROFILE, so the loop makes no clock calls otherwise.
+			// In ms, only with CS_DCLF_PROFILE.
 			std::array<double, static_cast<std::size_t>(BuildPart::Count)> partMs{};
 			std::array<double, static_cast<std::size_t>(BuildPart::Count)> accumulatePartMs{};
 			std::array<double, static_cast<std::size_t>(ScenePart::Count)> scenePartMs{};
@@ -195,16 +190,16 @@ namespace SceneRenderer
 			std::uint64_t moveEvents = 0;
 			std::uint64_t perFrameRelookups = 0;
 			std::uint64_t hiddenEvents = 0;
-			std::uint64_t verdictsChecked = 0;       // actors' verdicts taken again for a hidden event on their chain
-			std::uint64_t hiddenRetaken = 0;         // entries classified again for one
-			std::uint64_t hiddenAheadAnnounced = 0;  // hidden events announced again at a capture newer than them (hiddenAhead)
+			std::uint64_t verdictsChecked = 0;
+			std::uint64_t hiddenRetaken = 0;
+			std::uint64_t hiddenAheadAnnounced = 0;  // announced again at a capture newer than them
 			// CS_DCLF_PROFILE only.
 			std::array<double, static_cast<std::size_t>(EvaluateKind::Count)> evaluateKindMs{};
 			std::array<std::uint64_t, static_cast<std::size_t>(EvaluateKind::Count)> evaluateKindCount{};
 			std::uint32_t materialsEvaluated = 0;
 			std::uint32_t materialCacheEntries = 0;
 			std::uint32_t materialCacheEvicted = 0;
-			std::uint32_t materialEvictedMember = 0;  // of them, slots a membership resident had been bound to (materialMember)
+			std::uint32_t materialEvictedMember = 0;  // of them, slots a membership resident had
 			std::uint32_t materialWrites = 0;
 			std::uint32_t materialsRewritten = 0;
 			std::uint32_t materialsHeld = 0;
@@ -234,41 +229,38 @@ namespace SceneRenderer
 
 		static Coordinator& Get();
 
-		/** @brief Main thread, at install. Allows the pump's wakes once DCLF is installed. */
 		void StartScenePump();
-		/** @brief With a_full false a pass applies events only. */
+		/** @brief Without a_full a pass applies events only. */
 		void SetScenePassMode(bool a_full);
 		/**
-		 * @brief Any thread: the world ended and its game-side ends ran. No world frame takes a publication until the next world, so a
-		 * pass closes the retirement batch the unloaded world's detaches filled instead, and the batch goes once the publications that
-		 * may name it are let go.
+		 * @brief Any thread: the world ended and its game-side ends ran. No frame takes a publication until the next world, so a pass closes
+		 * the retirement batch that the unload filled.
 		 */
 		static bool LeftWorld();
 		/** @brief Any thread, once the frame side let go of the world. A pass drops the publications it returned. */
 		void WakeLeftWorld();
-		/** @brief The scene pump's state for a stall report: the running pass's thread (0 for none) and a line for the log. */
 		struct ScenePumpState
 		{
 			std::uint32_t passThread = 0;
 			std::string text;
 		};
-		/** @brief Any thread, read racily. The running pass, the last pass's end, the queued wake reasons and the lane's counters. */
+		/** @brief For a stall report. Any thread, read racily. */
 		ScenePumpState DescribeScenePump() const;
-		/** @brief Scene lane only. The fade census as JSON, from the registrations at Api::ReportPoint::CaptureCensus. */
+		/** @brief Scene lane only. JSON, from the registrations at Api::ReportPoint::CaptureCensus. */
 		json FadeCensus();
-		/** @brief Scene lane only. The sizes of the coordinator's growable containers, one line each. */
+		/** @brief Scene lane only. The sizes of the growable containers. */
 		std::vector<std::string> SceneGrowthLines();
 		/** @brief Scene lane only. The tracked shapes DCLF does not draw, a tab separated line each with the reason. */
 		std::string LeftOutText() const;
 
-		// A member's accumulated half is patched once from its membership pass and kept until a rewrite, a release or a failed patch.
+		// A member's accumulated half is patched once, from its membership pass, and kept until a rewrite, a release or a failed patch.
 		struct ResidentStats
 		{
 			std::uint64_t joined = 0, failed = 0, rewritten = 0, released = 0, frames = 0, resident = 0;
-			std::uint64_t membershipQueued = 0;       // records BindByMembership handed a pass
-			std::uint64_t materialWaits = 0;          // joins that waited for a material capture
-			std::uint64_t membershipKept = 0;         // members written again whose binding stands
-			std::uint64_t layerUnpaired = 0;          // a base or a layer that joined without the other, and left again
+			std::uint64_t membershipQueued = 0;
+			std::uint64_t materialWaits = 0;
+			std::uint64_t membershipKept = 0;
+			std::uint64_t layerUnpaired = 0;          // left again because its base or layer did not join
 			std::array<std::uint64_t, 3> failedBy{};  // no record, a frame verdict, material or extras
 		};
 		ResidentStats TakeResidentStats() { return std::exchange(residentStats, {}); }
@@ -299,11 +291,10 @@ namespace SceneRenderer
 			std::uint64_t geometriesReplayed = 0, geometrySlots = 0, geometryWholeCopies = 0;
 			std::array<std::uint64_t, Extensions::kTableFamilySlots> familiesKept{};
 			std::size_t pool = 0;
-			std::uint64_t trimmed = 0;  // free pooled tables let go of past the two kept (TrimTablesPool)
+			std::uint64_t trimmed = 0;  // pooled tables freed past the two kept
 			std::uint64_t lookupsCopied = 0, lookupsShared = 0, lookupsChunks = 0;
 			double lookupsMs = 0.0, lookupsMaxMs = 0.0;
 		};
-		/** @brief The retirement chain's counts since the last call, and what waits in it now. */
 		std::string TakeRetirementReport()
 		{
 			const auto s = std::exchange(retirementStats, RetirementStats{});
@@ -331,7 +322,6 @@ namespace SceneRenderer
 		}
 		TablesPublication TakeTablesPublication() { return std::exchange(tablesPublication, TablesPublication{ .pool = tablesPool.size() }); }
 		const Stats& GetStats() const { return stats; }
-		/** @brief Start-up: the coordinator's rows in the holder table (Snapshot/Holders.h). */
 		static bool RegisterHolders();
 		std::pair<std::uint32_t, std::uint32_t> TakeFadingDrawn()
 		{
@@ -344,49 +334,47 @@ namespace SceneRenderer
 		/** @brief The pass as a 32-bit stamp. Never 0, which means never, nor Tables::kSlotFree. */
 		std::uint32_t PassStamp() const { return static_cast<std::uint32_t>(passSerial % 0xFFFFFFFEull) + 1u; }
 
-		/** @brief The geometry's object slot in this walk's tables, or -1 when DCLF does not draw it. */
+		/** @brief The object slot in this walk's tables, or -1. */
 		std::int32_t FindObject(const RE::BSGeometry* a_geometry) const;
 		/** @brief Decides the DCLF set after the joins. An object joins only once everything its phases draw with is ready. */
 		void CommitSet();
 		/** @brief Applies the set commits since the last publication. A slot freed or reassigned since then takes no phase. */
 		void ApplySet();
 
-		/** @brief One scene pass. Publishes only when something changed. dclf-architecture.md, "One scene pass", follows one object through its steps. */
+		/** @brief One scene pass. dclf-architecture.md, "One scene pass", follows an object through it. */
 		void RunSceneWork();
 		std::pair<std::uint64_t, std::string> TakeUndrawnClaims() { return { std::exchange(undrawnClaims, 0), std::exchange(undrawnFirst, {}) }; }
-		/** @brief Why a member left the set. */
 		enum class LeaveCause : std::uint8_t
 		{
 			NotBuilt,  // the scene isn't built
-			NoPhase,   // it takes part in no phase
+			NoPhase,
 			NotBound,  // the joins dropped its binding
 			Waiting,   // it waits (WaitReason)
-			Other,     // a phase of the whole object
+			Other,
 			Count
 		};
 		struct SetStats
 		{
 			std::uint64_t commits = 0, evaluated = 0, joined = 0, left = 0, readinessEvents = 0, resyncs = 0;
 			std::uint64_t members = 0, waiting = 0, rebinding = 0;  // summed over the commits
-			// Objects out of the set although some phases are ready. A claim covers the whole object.
+			// Out of the set although some phases are ready, since a claim covers the whole object.
 			std::uint64_t partial = 0;
 			std::uint64_t publications = 0;
-			std::uint64_t patchedMember = 0;                         // must be 0: the joins patched a member's binding (CommitSet keeps rebinds out)
-			std::uint64_t leftAfterCommit = 0;                       // slots taken out of the commit's phases after it (LeaveSet)
-			std::array<std::uint64_t, kSetWaitReasons> waitingBy{};  // by WaitReason
-			// Why a member left, by its commit's verdict.
+			std::uint64_t patchedMember = 0;    // must be 0
+			std::uint64_t leftAfterCommit = 0;  // LeaveSet
+			std::array<std::uint64_t, kSetWaitReasons> waitingBy{};
 			std::array<std::uint64_t, static_cast<std::size_t>(LeaveCause::Count)> leftBy{};
 			std::uint64_t LeftBy(LeaveCause a_cause) const { return leftBy[static_cast<std::size_t>(a_cause)]; }
 			std::array<std::uint64_t, kSetWaitReasons> leftWaiting{};
-			std::uint64_t waitingRequeued = 0;  // waiting slots taken again for a readiness source they wait on
-			std::uint64_t fitRequeued = 0;      // members taken again because the scene buffers' fit moved below them
+			std::uint64_t waitingRequeued = 0;  // for a readiness source they wait on
+			std::uint64_t fitRequeued = 0;      // the scene buffers' fit moved below them
 			std::string firstWaiting;
 		};
 		SetStats TakeSetStats() { return std::exchange(setStats, {}); }
 		void NoteFadeRootUnmirrored() { ++placementStats.fadeRootsUnmirrored; }
-		/** @brief The name the mirror recorded for an object, for a log line, or "?". The object itself is not read. */
+		/** @brief For a log line. Reads the mirror, not the object. */
 		const char* NameOf(const void* a_key) const;
-		/** @brief The index ranges a ranged geometry draws, such as object LOD's visible segments, or null. */
+		/** @brief Null unless the geometry draws ranges, such as object LOD's visible segments. */
 		const std::vector<Api::EntryRange>* EntryRangesOf(const RE::BSGeometry* a_shape) const
 		{
 			const auto it = entryRanges.find(a_shape);
@@ -399,12 +387,12 @@ namespace SceneRenderer
 		using ShadingItem = SceneRenderer::ShadingItem;
 		using FadeSeedItem = SceneRenderer::FadeSeedItem;
 
-		/** @brief True on the lane and its fan-out chunks, where SceneStep returns the coordinator's scene step. */
+		/** @brief True on the lane and its fan-out chunks. */
 		static inline thread_local bool sceneWorkThread = false;
 
 	private:
 		struct EventBatch;
-		struct BatchUnwindGuard;  // a batch to the engine lane on a throw (Internal.h)
+		struct BatchUnwindGuard;  // Internal.h
 		struct BatchIndex;
 		struct ShardScope;
 
@@ -414,8 +402,8 @@ namespace SceneRenderer
 		SetStats setStats;
 		Stats stats;
 		/**
-		 * @brief A material reference taken and dropped the engine's way (AE). Equal properties share one material from the database
-		 * (manager AE 403555), and its release (AE 107720) removes it from the database at zero. A BSTSmartPointer would just delete it.
+		 * @brief Taken and dropped the engine's way: equal properties share one material from the database (manager AE 403555), and its release
+		 * (AE 107720) removes it there at zero. A BSTSmartPointer would only delete it.
 		 */
 		class MaterialReference
 		{
@@ -444,47 +432,46 @@ namespace SceneRenderer
 		// Keeps each material slot's pointer from being reused while a publication may name it.
 		std::vector<MaterialReference> materialOwners;
 		/**
-		 * @brief What the coordinator let go of that a publication may still name. Each publication holds the chain node it was published with,
-		 * so a batch is freed once the last frame that could read it is done. Engine references go to the retire queue (EngineReleases).
+		 * @brief What was let go of that a publication may still name. Each publication holds the chain node it was published with, so a batch
+		 * is freed after the last frame that could read it.
 		 */
 		struct RetiredBatch
 		{
 			std::vector<Tables::RetiredSlot> slots;
 			std::vector<std::shared_ptr<const void>> imports;
 			std::vector<RE::NiPointer<RE::NiRefObject>> references;
-			std::vector<std::shared_ptr<void>> owners;  // whose last release runs the engine's destructors (event batches, material references)
-			std::vector<std::shared_ptr<void>> plain;   // memory that holds no engine reference (applied events)
-			std::uint64_t lastPublication = 0;          // the last publication that held its node (EngineReleases::PushRetired)
+			std::vector<std::shared_ptr<void>> owners;  // their last release runs the engine's destructors
+			std::vector<std::shared_ptr<void>> plain;   // no engine references inside
+			std::uint64_t lastPublication = 0;          // the last one that held its node
 			bool Empty() const { return slots.empty() && imports.empty() && references.empty() && owners.empty() && plain.empty(); }
 		};
-		// A batch returns when its last holder goes, which out of the world can be after the scene lane's last pass: the return wakes a pass
-		// to recycle it, or the menu would keep what it holds.
+		// Wakes a pass to recycle a returned batch. Out of the world the last holder can go after the lane's last pass.
 		static void RetiredReturned();
 		org::services::RetirementChain<RetiredBatch> retirement{ &RetiredReturned };
-		std::size_t referencesReleased = 0;  // since the last report
+		std::size_t referencesReleased = 0;
 		void ReleaseMaterial(MaterialReference&& a_material)
 		{
 			if (a_material)
 				retirement.Open().owners.push_back(std::make_shared<MaterialReference>(std::move(a_material)));
 		}
 		/**
-		 * @brief Keeps alive the views a material slot's record names. The engine can release a texture on any thread, and the capture
-		 * the record came from may be replaced first. Never AddRef a pointer read from the record, it may already be dead.
+		 * @brief Keeps alive the views a material slot's record names, since the engine can release a texture on any thread. Never AddRef a
+		 * pointer read from the record: it may already be dead.
 		 */
 		struct MaterialViewPins
 		{
-			std::vector<ID3D11ShaderResourceView*> named;                 // the record's views, in record order (pins kept while the same)
-			std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> views;  // copied from the capture's references
-			std::shared_ptr<const MaterialPort::FrameViewHold> frame;     // the frame's, when the record names a view the capture does not
+			std::vector<ID3D11ShaderResourceView*> named;                 // in record order
+			std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> views;  // the capture's references
+			std::shared_ptr<const MaterialPort::FrameViewHold> frame;     // for a view the capture does not have
 		};
 		std::vector<std::shared_ptr<MaterialViewPins>> materialViewPins;
-		/** @brief Call after a_slot's record was stored from a_held. Both must still be alive. */
+		/** @brief After a_slot's record was stored from a_held, while both are alive. */
 		void PinMaterialViews(std::uint32_t a_slot, const MaterialPort::HeldSnapshot& a_held, const MaterialPort::MaterialFrame& a_frame);
 		void ReleaseMaterialViews(std::uint32_t a_slot);
 		struct RetirementStats
 		{
 			std::uint64_t retired = 0, recycled = 0, dropped = 0, batches = 0;
-			std::uint64_t pipelinesTrimmed = 0;  // recycles that cut the pipeline table's top (RecycleRetired)
+			std::uint64_t pipelinesTrimmed = 0;  // recycles that cut the table's top
 		} retirementStats;
 
 		void MirrorSubtree(const void* a_root, Ineligible a_reason, std::vector<std::pair<RE::BSGeometry*, Ineligible>>& a_out, bool& a_unmirrored) const;
@@ -507,7 +494,7 @@ namespace SceneRenderer
 			}
 			return nullptr;
 		}
-		/** @brief Pure lookup, safe in a prepare. FromPin makes the reference. */
+		/** @brief A pure lookup, for a prepare. FromPin makes the reference. */
 		RE::NiRefObject* PinOf(const void* a_key) const
 		{
 			if (!a_key)
@@ -527,42 +514,39 @@ namespace SceneRenderer
 			++referenceStats.pinned;
 			return RE::NiPointer<T>(static_cast<T*>(a_pin));
 		}
-		/** @brief The nearest ancestor of the contribution's classes, such as Light Limit Fix's room node. Null without one. */
+		/** @brief The nearest ancestor of the ancestor value's classes, or null. */
 		const void* AncestorKeyOf(const void* a_object) const;
 		void ApplyMirrorEvents(const EventBatch& a_batch, BatchIndex& a_index);
-		/** @brief Hands back the pins of the records the mirror let go of, then keeps the batch's pins of the records it holds. */
+		/** @brief Hands back the pins of the records let go, then keeps the batch's pins of the records the mirror holds. */
 		void PinRecords(const EventBatch& a_batch, std::span<const void* const> a_letGo);
-		/** @brief After PinRecords: the main thread compares the mesh of each geometry whose record names one a plugin released. */
+		/** @brief The main thread compares the mesh of each geometry whose record names one a plugin released. */
 		void CheckReleasedMeshes();
 		void ListSwitchCatchUps(const EventBatch& a_batch, std::span<const void* const> a_letGo, std::span<const void* const> a_selected);
 		/**
-		 * @brief Settles the attaches whose parent the mirror holds no record of. A parent still missing once every older capture is in came
-		 * by no hook: a miss, and the game half captures from there.
+		 * @brief Settles the attaches whose parent has no mirror record. If it is still missing once every older capture is in, no hook saw it,
+		 * and the game half captures from there.
 		 */
 		void ResolveUnparented(const EventBatch& a_batch);
 		void PinMirrorBatch(const EventBatch& a_batch, std::vector<const SceneCapture::Records*>& a_captures, std::size_t& a_records);
 		void CountMirrorWork();
 
 		void ListDependents(RE::BSGeometry* a_geometry, Tracked& a_tracked);
-		/** @brief Lists or unlists a_geometry among the shapes with effect data. */
 		void ListEffectData(RE::BSGeometry* a_geometry, bool a_has);
-		/** @brief At a pass's end: the game half's list, if it changed. */
+		/** @brief The game half's list, if it changed. */
 		void PublishEffectData();
 		void UnlistDependents(RE::BSGeometry* a_geometry, Tracked& a_tracked, bool a_root);
 		void UnlistCategoryMember(RE::BSGeometry* a_geometry, Tracked& a_tracked);
-		/** @brief Makes a_root's owner from its pin. False when it has none. */
+		/** @brief False when a_root has no pin. */
 		bool OwnRoot(const RE::NiAVObject* a_root);
 		void ReleaseRootOwner(const RE::NiAVObject* a_root);
 		RE::NiPointer<RE::NiAVObject> OwnedRoot(const RE::NiAVObject* a_root);
 
-		/** @brief a_force is set when a batch saw a detach. */
 		void RefreshCategoryNodes(bool a_force = false);
 		void DropRemovedCategories(const CategoryCapture& a_capture, bool a_removedRoot);
 		void TrackAppearedCategories(const std::vector<RE::NiNode*>& a_added,
 			const std::vector<RE::NiAVObject*>& a_addedRoots);
-		/** @brief Runs first in the pass, before the drains. */
 		void TakeCategoryCapture();
-		/** @brief From the mirror's chain. The result is a key only. */
+		/** @brief From the mirror's chain, as a key only. */
 		RE::NiNode* FindCategoryNode(RE::NiAVObject* a_object, Ineligible* a_parentReason, bool* a_unmirrored = nullptr) const;
 		/** @brief The object must be alive. */
 		RE::NiNode* FindCategoryNodeLive(RE::NiAVObject* a_object, Ineligible* a_parentReason) const;
@@ -582,7 +566,7 @@ namespace SceneRenderer
 			return nullptr;
 		}
 
-		/** @brief Where AddGeometry's unpinned geometry was found, from the mirror's records. */
+		/** @brief For the log. */
 		std::string DescribeUnpinned(const void* a_geometry, const void* a_categoryNode) const;
 		/** @brief Without a pin the geometry is left out and counted. */
 		void AddGeometry(RE::BSGeometry* a_geometry, RE::NiNode* a_categoryNode, Ineligible a_parentReason, GeometryPrep& a_prep);
@@ -590,7 +574,7 @@ namespace SceneRenderer
 		void PrepareSubtreeWalk(RE::NiAVObject* a_root, SubtreeSource a_source, SubtreePrep& a_out) const;
 		void PrepareGeometry(RE::BSGeometry* a_geometry, Ineligible a_reason, const RE::NiNode* a_category, GeometryPrep& a_out) const;
 		void MergeSubtree(SubtreePrep& a_prep);
-		/** @brief The caller merges the results in order. Nothing in between may write the mirror, category nodes or portal roots. */
+		/** @brief The caller merges in order and writes no mirror record, category node or portal root before that. */
 		void PrepareSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots, bool a_parallel, std::vector<SubtreePrep>& a_out);
 		void AddSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots);
 		std::string TakeAttachLine();
@@ -600,16 +584,13 @@ namespace SceneRenderer
 		void EraseTracked(RE::BSGeometry* a_geometry, const char* a_why = "erased");
 
 		/**
-		 * @brief The cascade cull (AE 76773) walks only the objectArray entries the full-frustum cull (AE 108492) passed.
-		 * A static's entry is its reference root, an actor's is its cell's container, a terrain block's is its nearest BSMultiBoundNode.
+		 * @brief The object array entry the cascade cull (AE 76773) reaches a geometry by, of those the full-frustum cull (AE 108492) passed:
+		 * a static's reference root, an actor's cell container, a terrain block's nearest BSMultiBoundNode.
 		 */
 		const void* MirrorSunEntry(const void* a_geometry) const;
 
-		/**
-		 * @brief Updates the entries whose whole subtree DCLF can own, and publishes their space when one moved.
-		 */
+		/** @brief Finds the entries whose whole subtree DCLF can own. */
 		void UpdateEntryCandidates(bool a_full);
-		/** @brief kEntryNotOurs when the geometry is not tracked. */
 		std::uint8_t OwnVerdictOf(RE::BSGeometry* a_geometry) const;
 		static Eligibility::EntryVerdict VerdictOf(const Tracked& a_tracked) { return { a_tracked.slot != kNoObjectSlot, a_tracked.candidateFrame != 0, a_tracked.candidateReason }; }
 		void MarkListedRootDirty(const RE::NiAVObject* a_entry)
@@ -623,24 +604,21 @@ namespace SceneRenderer
 			if (a_root && plannedRoots.contains(a_root))
 				placementDependentsTouched.emplace_back(a_root, a_geometry);
 		}
-		/** @brief Drops a stale member from moverSet. */
+		/** @brief Drops a stale member. */
 		std::optional<PlannedKey> PlannedMoverNow(RE::BSGeometry* a_geometry);
-		/** @brief Forgets a still root that is no longer listed. */
 		bool PlannedRootNow(const RE::NiAVObject* a_root);
 		std::optional<PlannedKey> PlannedDependentNow(const RE::NiAVObject* a_root, const void* a_geometry) const;
 		void AddPlannedSlots(const PlannedKey& a_key, const PlannedOwner& a_owner);
 		void RemovePlannedSlots(const PlannedKey& a_key, const PlannedOwner& a_owner);
-		/** @brief a_reset diffs against an empty set. */
 		void DiffPlacementSet(PlacementPlan& a_plan, bool a_reset);
 		void ReportPlacementDeltas();
-		/** @brief The node is a key and is not dereferenced. */
 		void ApplyMotionUpdate(const void* a_node);
 		/** @brief Movers are listed in every plan and sampled every frame. */
 		bool IsPlacedMover(const Tracked& a_tracked) const;
-		/** @brief a_written means its plan key may have changed, so a member is compared at the next plan. True when moverSet changed. */
+		/** @brief a_written compares a member's plan key at the next plan. True when moverSet changed. */
 		bool NoteMover(RE::BSGeometry* a_geometry, const Tracked& a_tracked, bool a_written = true);
 		void SyncPlacementSet();
-		/** @brief The light path's gate: whether the entry or a node it moves with moved lately. */
+		/** @brief Whether the entry or a node it moves with moved lately. */
 		bool MoverDue(const Tracked& a_tracked, const RE::BSGeometry* a_geometry) const;
 		void ReportMoverGate();
 		void QueueRoots();
@@ -649,19 +627,17 @@ namespace SceneRenderer
 		PlacementPlan& WalkPlan();
 		void PublishPlacementPlan();
 		void DrainMoveEvents(bool a_full);
-		/** @brief Whether it moved in this scene frame or the one before. An object is placed once more after its last move, to come to rest. */
+		/** @brief In this scene frame or the one before, since an object is placed once more to come to rest. */
 		bool MovedRecently(const void* a_key) const
 		{
 			const auto it = movedFrame.find(a_key);
 			return it != movedFrame.end() && sceneFrame - it->second <= 1;
 		}
-		/** @brief Whether anything under a reference root moves, so its sun entry's bound is not fixed. Walked once per root. */
+		/** @brief Whether anything under a reference root moves, so its sun entry's bound is not fixed. */
 		bool RootMoves(const RE::NiAVObject* a_root, const bool* a_now = nullptr);
 		bool RootMovesNow(const RE::NiAVObject* a_root) const;
 		static bool PlacementMatters(const Tracked& a_tracked);
-		/**
-		 * @brief The root is a key and is never dereferenced. With a_whole false only a changed motion verdict reclassifies the dependents.
-		 */
+		/** @brief The root is only a key. Without a_whole only a changed motion verdict reclassifies the dependents. */
 		void ScheduleRoot(const RE::NiAVObject* a_root, bool a_whole = true);
 		void ApplyNodeEvent(RE::NiAVObject* a_node);
 		std::pair<const void*, const void*> MoveKeysOf(const RE::BSGeometry& a_geometry, const RE::NiNode* a_categoryNode) const;
@@ -675,35 +651,32 @@ namespace SceneRenderer
 			return (a_switch.kind & SceneCapture::kKindSwitch) && a_switch.switchChild && a_switch.switchChild == a_child && a_switch.switchCurrent;
 		}
 		void ApplySwitchesSelected(bool a_full);
-		/** @brief Drains each engine queue only up to where it stood when the pass began. */
+		/** @brief Takes each engine queue only up to where it stood when the pass began. */
 		std::shared_ptr<EventBatch> CollectEvents();
 		void ApplyEvents(std::shared_ptr<EventBatch> a_batch);
 		void RefreshBatchCategories(const BatchIndex& a_index);
 		void ApplyAttachDetach(const BatchIndex& a_index);
 		void ApplyDetaches(const std::vector<RE::BSGeometry*>& a_detached);
 		void HoldLeafProperties(const BatchIndex& a_index);
-		/** @brief Classifies the entries again whose records changed, by the field that did, and names the shading rows a field is in. */
+		/** @brief Classifies entries again by the record field that changed, and names their shading rows. */
 		void FollowRecordChanges();
-		/** @brief During a load, requests the batch's diffuse textures early so the hold after the load waits less. Reads no other engine memory. */
+		/** @brief During a load, requests the batch's diffuse textures early, which shortens the hold after it. */
 		void PrewarmLoadTextures(const BatchIndex& a_index);
 
 		void NameShading(std::uint32_t a_slot, bool a_member);
-		/** @brief The units a_slot's emissive colour is stored in. */
 		EmissiveUnits EmissiveUnitsOfSlot(std::uint32_t a_slot) const;
-		/** @brief Every slot is named while the shading events are not installed. */
 		void NameShadingEvents(std::vector<std::uint32_t>* a_slots = nullptr);
 		void NameShadingKeys(const std::vector<const void*>& a_keys, std::vector<std::uint32_t>* a_slots);
 
 		void TakeAccumulateInputs();
 		/**
-		 * @brief Looks every object's ancestor value up again when a new map arrives. Joins look it up only on evaluation, so an object bound
-		 * before Light Limit Fix's room filled would keep the empty value.
+		 * @brief Looks up every object's ancestor value again for a new map. Joins do it only on evaluation, so an object bound before the map
+		 * filled would keep the empty value.
 		 */
 		void RefreshAncestorValues();
-		/** @brief An actor the engine moves to another room keeps its resident slots, and no join writes them again. */
+		/** @brief For an actor that changes rooms: no join writes its resident slots again. */
 		void RefreshAncestorValue(Tracked& a_entry);
 		void MakeNewPipelineConstants();
-		/** @brief Runs first in each pass. */
 		void TakeFrameInputs();
 		void ApplyConstantsPosts();
 		void RefreshTechniqueRows();
@@ -713,187 +686,156 @@ namespace SceneRenderer
 		void InvalidateObjectIndices() { ++objectStamp; }
 		std::uint32_t AcquireObjectSlot(Tracked& a_tracked, RE::BSGeometry* a_geometry);
 		void SweepObjectSlots();
-		/** @brief Frees the slot outside the walk so entries tracked later reuse it instead of growing the arrays. */
 		void ReleaseObjectSlot(Tracked& a_entry, const char* a_why = "?");
-		/** @brief Empties the slot and retires it. The caller has checked that nothing else owns it. */
+		/** @brief The caller has checked that nothing else owns the slot. */
 		void FreeObjectSlot(std::uint32_t a_slot, const char* a_why);
 		std::uint32_t AcquireLayerSlot(Tracked& a_tracked, RE::BSGeometry* a_geometry, std::uint32_t a_base);
-		/** @brief A free slot, or a new one, given to the entry's geometry. */
 		std::uint32_t TakeObjectSlot(const Tracked& a_tracked, RE::BSGeometry* a_geometry);
 		void ReleaseLayerSlot(Tracked& a_entry);
-		/** @brief A layer slot draws its layer's property. */
 		RE::BSShaderProperty* SlotProperty(std::uint32_t a_slot) const;
 		void ListMaterialDependent(const RE::BSShaderMaterial* a_material, std::uint32_t a_slot);
 		void UnlistMaterialDependent(const RE::BSShaderMaterial* a_material, std::uint32_t a_slot);
 		void UpdateSlotReferences();
 		void ClearGeometrySlot(std::uint32_t a_slot);
 		void FreeGeometrySlot(std::uint32_t a_slot);
-		/** @brief The slot table's own state is the caller's to update. */
 		void ClearMaterialSlot(std::uint32_t a_slot);
 		void IndexObjectHead(std::uint32_t a_object, std::uint32_t a_head);
 		void IndexLink(std::uint32_t a_from, std::uint32_t a_to);
-		/** @brief Sorted and unchecked. a_chains also takes every head whose chain reaches one of a_slots. */
+		/** @brief a_chains also takes every head whose chain reaches one of a_slots. */
 		void ObjectsUnder(const std::vector<std::uint32_t>& a_slots, bool a_chains, std::vector<std::uint32_t>& a_out) const;
 		std::uint32_t AllocateGeometrySlot();
 		std::uint32_t AllocatePipelineSlot();
 		std::uint32_t AllocateMaterialSlot();
-		/** @brief Logs, once per shape, that a_source asks for more indices than its buffer holds. */
+		/** @brief Logs once per shape. */
 		void NoteClampedIndices(const GeometrySource& a_source, std::uint32_t a_drawn, std::uint64_t a_indexBytes);
-		/** @brief Returns Tables::kSlotFree when the buffers cannot be made stable for the graph. */
+		/** @brief Tables::kSlotFree when the buffers cannot be made stable for the graph. */
 		std::uint32_t ResolveGeometrySource(const GeometrySource& a_source, PartTimer& a_timer);
 		std::uint32_t ResolveLayerGeometrySlot(const SceneCapture::GeometryRecord& a_geometry, PartTimer& a_timer);
 		std::uint32_t ResolveGeometrySlot(const SceneCapture::GeometryRecord& a_geometry, PartTimer& a_timer);
-		/** @brief Slots for a ranged entry's drawn ranges, linked by nextRange. Tables::kSlotFree if any fails. */
+		/** @brief The drawn ranges' slots, linked by nextRange, or Tables::kSlotFree if any fails. */
 		std::uint32_t ResolveEntryRangeSlots(const SceneCapture::GeometryRecord& a_geometry, const std::vector<Api::EntryRange>& a_ranges, PartTimer& a_timer);
 
 		void SweepSlots();
-		/** @brief Development builds: every index names the entries that list themselves in it, and every slot's count is its holders'. */
+		/** @brief Development builds: checks the indices and slot counts against the entries. */
 		void AuditRelations() const;
-		/** @brief Teardown must leave nothing pointing at dead slots. */
 		void ResetSlotTables();
-		/** @brief Every bound object must name live slots of this frame, or it is neutralised. */
 		void CheckObjectSlots();
 
 		void DrainMaterialCaptures();
 		void LetGoUnnamedMaterials(std::uint64_t a_floor);
-		/** @brief Released through the retire queue, on the main thread. */
 		void HandBackHeld(std::unique_ptr<MaterialPort::HeldSnapshot>&& a_held);
-		/**
-		 * @brief Keeps the material records current from the frame's sources, with no engine read. TexcoordOffset is not in the record,
-		 * the frame values patch it into every material row.
-		 */
+		/** @brief From the frame's sources, with no engine read. The frame values patch TexcoordOffset, which the record lacks. */
 		void RefreshMaterialRecords();
 		void RewriteCapturedMaterials();
 		void RefreshMaterialSignatures();
 		void NoteMaterialRecord(std::uint32_t a_slot, const MaterialPort::MaterialSnapshot& a_snapshot);
-		/** @brief Pure and safe on any thread. For a rewrite the slot's frame parts are kept, and `same` reports an unchanged record. */
+		/** @brief Pure. A rewrite keeps the slot's frame parts, and `same` reports an unchanged record. */
 		void EvaluateMaterial(const MaterialPort::MaterialSnapshot& a_snapshot, std::uint32_t a_pass, const MaterialPort::MaterialFrame& a_sources, std::uint32_t a_slot,
 			MaterialEvaluation& a_out) const;
-		/** @brief a_body must be pure. Returns whether the pool ran. */
+		/** @brief a_body must be pure. True when the pool ran. */
 		bool PrepareMaterials(std::string_view a_zone, std::size_t a_count, const std::function<void(std::size_t, std::size_t)>& a_body);
 		void PrepareJoinMaterials(std::size_t a_count);
 		void ResetMaterialRecords();
 
 		void UpdateMaterialBindings();
 		void ResolveMaterialBinding(std::uint32_t a_slot, bool a_force = false);
-		/** @brief What GpuTextures::RelocatedViews named since the last pass. Read before the replies: a rejection it reopens is among them. */
+		/** @brief What GpuTextures::RelocatedViews named since the last pass. Read before the replies, which may hold a rejection it reopens. */
 		struct RelocatedTextures
 		{
 			std::vector<ID3D11ShaderResourceView*> views;
 			bool complete = true;  // false: the log overran, so any view may have moved
 		};
 		static RelocatedTextures TakeRelocated(std::uint64_t& a_cursor);
-		/** @brief A binding superseded by a texture move is never kept or cached. It is held until the new one is answered. */
+		/** @brief A binding that a texture move superseded is never cached, only held until the new one is answered. */
 		void FollowRelocatedTextures(const RelocatedTextures& a_relocated);
 		struct MaterialTextureBinder;
-		/** @brief Reuses a block another slot of a_material sealed for the same owners. Null when none is held. */
+		/** @brief A block another slot of a_material sealed for the same owners, or null. */
 		std::shared_ptr<const Lookups::MaterialOwners> SealMaterialOwners(const RE::BSShaderMaterial* a_material, const Lookups::MaterialOwners* a_held,
 			Lookups::MaterialOwners& a_next, std::uint32_t a_texturesMoved, std::uint32_t a_featuresMoved);
 		/**
-		 * @brief The bounds of a_material's height map in a slot's new binding: a_next's owner where a_texturesMoved says so, else a_held's.
-		 * While they are built the slot is listed as waiting and gets those it has for the same view, or none.
+		 * @brief The height map bounds for a slot's new binding, from a_next's owner where a_texturesMoved says so, else a_held's. While they
+		 * are built the slot waits with those it has for the same view, or none.
 		 */
 		std::shared_ptr<const DCLF::HeightBounds::Pyramid> MaterialHeightBounds(std::uint32_t a_slot, const MaterialRecord& a_material, const Lookups::Material& a_entry,
 			const Lookups::MaterialOwners* a_held, const Lookups::MaterialOwners& a_next, std::uint32_t a_texturesMoved);
-		/** @brief Resolves the slots whose height bounds were built, and every slot when their switch moved. */
+		/** @brief Resolves the slots whose bounds were built, and every slot when their switch moved. */
 		void UpdateHeightBounds();
 		void VersionMaterialBindings();
 		DCLF::GpuTextures::Binding MaterialViewBinding(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, std::uint32_t a_slot);
-		/** @brief Called once no publication names the slot. */
 		void RetireMaterialBinding(std::uint32_t a_slot);
-		/** @brief An answer to an earlier request is stale after this. */
 		void ResetMaterialBindings();
 		void UpdateSharedBindings();
 		void FollowRelocatedSharedTextures(const RelocatedTextures& a_relocated);
 		std::uint32_t DrainSharedReplies();
-		/** @brief Takes the null and sampler bindings if new ones were published. Both binding updates call it, after their answers. */
+		/** @brief The null and sampler bindings. Both binding updates call it after their answers. */
 		void TakeFixedBindings();
 		void ResolveMaskBindings(const RelocatedTextures& a_relocated);
 		void ApplyShadowTextureChanges(const std::vector<std::pair<ID3D11ShaderResourceView*, bool>>& a_changes);
 		void SealSharedBindingBlock();
 		DCLF::GpuTextures::Binding SharedViewBinding(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, SharedBindings::Kind a_kind);
 		void ResolveProjectedBindings(std::uint32_t a_textures);
-		/** @brief False when the entry stood and nothing was looked up. */
 		bool ResolveMaskBinding(std::uint32_t a_slot, ID3D11ShaderResourceView* a_frameMask);
 		void ResolveShadowTextureBinding(ID3D11ShaderResourceView* a_view);
-		/** @brief Called once no publication names the slot. */
 		void RetireMaskBinding(std::uint32_t a_slot);
-		/** @brief Keeps the game half's posted capture. */
+		/** @brief Keeps the posted capture. */
 		void ResetSharedBindings();
-		/** @brief Resolves against the pipeline lane's newest catalog. */
 		void ResolveLookups();
-		/** @brief Shares the last copy again if nothing changed. */
 		void PublishLookups();
-		/** @brief Generations move past the last one and versions continue. */
+		/** @brief Generations and versions keep counting. */
 		void ResetLookups();
 
-		/** @brief By the mirror's parents. -1 when there is none or it was not read. */
+		/** @brief -1 when the mirror has none or did not read it. */
 		std::int32_t NearestFadeNodeBsx(const SceneCapture::LeafView& a_leaf) const;
 		Ineligible ClassifyFrame(const Tracked& a_tracked) const;
 		/**
-		 * @brief Whether a_type's contribution takes this object without its property flags, as it hangs under the contribution's
-		 * class root (Api::GeometryTypeContribution::rootClass). Such an object never casts or occludes, as the engine's shadow and
-		 * occlusion culls never reach that root.
+		 * @brief Whether the object is taken without its property flags, for hanging under its type's class root
+		 * (Api::GeometryTypeContribution::rootClass). The engine's shadow and occlusion culls never reach that root, so it never casts.
 		 */
 		bool RootAdmitted(const Tracked& a_tracked, std::uint8_t a_type) const;
-		/**
-		 * @brief Focus shadows register the target's subtree whole, hidden parts included. So a hidden actor part still casts there,
-		 * and no other engine view draws a hidden node.
-		 */
+		/** @brief Focus shadows register the target's whole subtree, so a hidden actor part still casts there and nowhere else. */
 		bool HiddenFocusCaster(const Tracked& a_tracked, Ineligible a_reason, const SceneCapture::LeafView& a_leaf) const;
-		/**
-		 * @brief Draws a first-person decal as a forward object after the view's opaque buckets, as the engine's accumulator does.
-		 * Only the opaque group writes depth (modes 3 and 1).
-		 */
+		/** @brief Draws a first-person decal after the view's opaque buckets, as the engine does. Only depth modes 3 and 1 write depth. */
 		void ViewDecalForward(const Tracked& a_tracked, LightingDescriptors& a_descriptors) const;
 		/**
-		 * @brief The engine flips kHidden around its views, so those bits come from the frame-start capture (FrameGlobals::cullHidden).
-		 * Live bits would drop the player's face on cube-map reflection update frames.
+		 * @brief The engine flips kHidden around its views, so those bits come from the frame-start capture (FrameGlobals::cullHidden). Live
+		 * ones would drop the player's face on cube-map reflection frames.
 		 */
 		bool HiddenForWalk(const void* a_object, const SceneCapture::NodeRecord& a_record) const;
-		/** @brief Whether the world map hides a node on the entry's chain up to its category node. */
+		/** @brief Whether the world map hides a node up to the entry's category node. */
 		bool UnderMapNode(const Tracked& a_tracked) const;
-		/** @brief True when changed. */
 		bool WriteObjectExtras(std::uint32_t a_object);
 		void ClassifyObjects();
-		/** @brief a_keepIndices keeps object indices for a delta walk. */
 		void BeginWalk(bool a_keepIndices = false);
 
-		/**
-		 * @brief Evaluates only entries whose inputs can have changed. Every other slot keeps its record.
-		 */
+		/** @brief Evaluates only entries whose inputs can have changed. */
 		void DeltaWalk();
 		void ScheduleFullEvaluation();
 		void SchedulePerFrameEntries();
 		void ScheduleEventEntries();
 		void RestoreKeptMembers(std::array<std::vector<std::uint32_t>, Extensions::kPublishedEntryClasses>& a_kept);
 		void BuildFullOrder();
-		/** @brief Without a_member or a layer the slot is released. */
+		/** @brief Releases the slot without a_member or a layer. */
 		void WriteLayer(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf, Tracked& a_tracked, std::uint32_t a_base, bool a_member, bool a_keepMember,
 			PartTimer& a_timer);
 		std::uint32_t PerFrameTraitsOf(bool a_entryClassTrait, bool a_ownerClassTrait, const RE::NiNode* a_categoryNode, const RE::BSGeometry& a_geometry) const;
-		/** @brief a_full writes it in full even if it only moved. */
+		/** @brief Without a_full it only moved. */
 		void Schedule(RE::BSGeometry* a_geometry, Tracked& a_tracked, bool a_full = true);
 		bool KeepSkin(Tracked& a_tracked, const EvalResult& a_result);
 		void Reclassify(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		void MoveBucket(Tracked& a_tracked, Ineligible a_bucket);
 		void FinishDeltaWalk(PartTimer& a_timer);
 		void ScheduleStaleGeometry();
-		/** @brief Gives the slots whose buffers moved their new leases, refs and addresses, in place. Their objects are not evaluated. */
+		/** @brief Updates the leases and addresses of slots whose buffers moved, without evaluating their objects. */
 		void FollowMovedGeometry();
 		void ScheduleRefreshedGeometry(PartTimer& a_timer);
-		/**
-		 * @brief Evaluations are pure and merges run in index order. A large round merges the pool's chunks as they finish.
-		 */
+		/** @brief Evaluations are pure and merge in index order. A large round merges the pool's chunks as they finish. */
 		void EvaluateRound(PartTimer& a_timer, std::size_t a_first);
 		void EvaluateStreamed(PartTimer& a_timer, std::size_t a_first, std::size_t a_count, std::size_t a_chunks, bool a_light, bool a_profileKinds,
 			std::uint64_t a_mirrorWrites, std::uint64_t a_layout);
-		/** @brief Pure. */
 		void EvaluateEntry(std::size_t a_index, bool a_light, EvalCounters& a_counters, EvalResult& a_out, PartTimer& a_timer) const;
 		void EvaluateWrite(RE::BSGeometry* a_geometry, const Tracked& a_tracked, EvalCounters& a_counters, EvalResult& a_out, PartTimer& a_timer) const;
-		/** @brief Notes the verdict. False when it is rejected with no record. */
-		bool FinishVerdict(const Tracked& a_tracked, const SceneCapture::LeafView& a_leaf, Ineligible a_reason, EvalCounters& a_counters, EvalResult& a_out) const;
 		/** @brief False when rejected with no record. */
+		bool FinishVerdict(const Tracked& a_tracked, const SceneCapture::LeafView& a_leaf, Ineligible a_reason, EvalCounters& a_counters, EvalResult& a_out) const;
 		bool EvaluateStaticVerdict(const Tracked& a_tracked, const SceneCapture::LeafView& a_leaf,
 			EvalCounters& a_counters, EvalResult& a_out, PartTimer& a_timer) const;
 		void EvaluateRecordInputs(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf, EvalResult& a_out) const;
@@ -902,41 +844,36 @@ namespace SceneRenderer
 		std::pair<bool, std::uint32_t> PerFrameMerge(const Tracked& a_tracked, const EvalResult& a_result);
 		static std::pair<bool, std::uint32_t> PerFrameFrom(std::uint32_t a_traits, bool a_mayRecord);
 		void MergeEntry(std::size_t a_index, bool a_profileKinds, EvalResult& a_result, PartTimer& a_timer);
-		/** @brief True when the kept record stands. Otherwise the entry is evaluated in full for the write. */
+		/** @brief False when the kept record does not stand, and the entry is evaluated in full. */
 		bool MergeLight(RE::BSGeometry* a_geometry, Tracked& a_tracked, EvalResult& a_result, PartTimer& a_timer);
 		Placement MergeWrite(RE::BSGeometry* a_geometry, Tracked& a_tracked, EvalResult& a_result, PartTimer& a_timer, Ineligible& a_bucket);
-		/**
-		 * @brief Names an object the main passes do not take for a lasting reason, or another shader's object no family claims, since
-		 * nothing else draws it. A visible one is also noted as dropped (NoteDropped). a_shadowOnly: its shadow has a record.
-		 */
+		/** @brief For an object the main passes never take, or one no family claims. A visible one is noted as dropped (NoteDropped). */
 		Placement Refuse(RE::BSGeometry* a_geometry, Ineligible a_reason, bool a_shadowOnly);
-		/** @brief Reports a geometry left out for a_reason, a fixed phrase, unless it is hidden. */
+		/** @brief a_reason is a fixed phrase. A hidden geometry is not reported. */
 		Placement LeaveOut(const RE::BSGeometry* a_geometry, std::string_view a_reason, bool a_shadowOnly = false);
-		/** @brief Whether the mirror has the leaf hidden, by itself or by a node above it. */
 		bool HiddenInMirror(const RE::BSGeometry* a_geometry) const;
-		/** @brief Whether a_leaf has a shader property that no family's geometry claim takes (Api::GeometryClaimContribution). */
+		/** @brief Whether no family's geometry claim takes its shader property. */
 		bool UnclaimedShader(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf) const;
 		RefusedNames refusedNames;
 		void NoteUnstable(RE::BSGeometry* a_geometry, const SceneCapture::GeometryRecord& a_record);
-		std::uint32_t unstableLogged = 0;  // NoteUnstable's lines, this session
-		// Cached per geometry slot key so the buffer descriptions are read once, not every walk.
+		std::uint32_t unstableLogged = 0;
+		// By geometry slot key, so the buffer descriptions are read once.
 		ankerl::unordered_dense::map<const void*, std::uint8_t> unstableCauseOf;
-		/** @brief Tables::kSlotFree means the buffers are unstable and the entry was rebucketed. */
+		/** @brief Tables::kSlotFree when the buffers are unstable and the entry was rebucketed. */
 		std::uint32_t ResolveWriteGeometry(RE::BSGeometry* a_geometry, const SceneCapture::GeometryRecord& a_record, const EvalResult& a_result, PartTimer& a_timer,
 			Ineligible& a_bucket);
 		ObjectRecord RecordOfWrite(const SceneCapture::LeafView& a_leaf, const EvalResult& a_result, std::uint32_t a_geometrySlot,
 			PartTimer& a_timer, std::uint32_t& a_boneRows);
 		void MergeShadowColumns(std::uint32_t a_slot, std::uint32_t a_geometrySlot, const SceneCapture::LeafView& a_leaf, const EvalResult& a_result,
 			ObjectRecord& a_object);
-		/** @brief a_keepHalf keeps the record's accumulate half. */
 		void MergeRecordRow(RE::BSGeometry* a_geometry, Tracked& a_tracked, const EvalResult& a_result, Api::EntryWrite& a_face, std::uint32_t a_slot,
 			std::uint32_t a_geometrySlot, bool a_keepHalf, ObjectRecord& a_object, Ineligible a_bucket, PartTimer& a_timer);
-		/** @brief Must run in chunk order. */
+		/** @brief In chunk order. */
 		void MergeCounters(EvalCounters& a_counters);
 		void MergeMirrorReads(MirrorReadStats& a_counts);
-		/** @brief Whether a_count items go to the pool, from a_least of them. Only a scene pass may ask, since ParallelFor waits. */
+		/** @brief Only a scene pass may ask, since ParallelFor waits. */
 		static bool UsePool(std::size_t a_count, std::size_t a_least = kFanoutMinEntries) { return a_count >= a_least; }
-		/** @brief Classifications follow the object's events, not the switches, so a live toggle the classification reads drops them all. */
+		/** @brief Verdicts follow events, not the switches they read, so a live toggle drops them all. */
 		void InvalidateVerdicts();
 
 		void BindObjects();
@@ -948,7 +885,7 @@ namespace SceneRenderer
 		std::uint32_t MakeJoinPipeline(const JoinResult& a_result, const LightingDescriptors& a_descriptors, bool a_layer);
 		Placement BindJoinMaterial(const RE::BSGeometry* a_geometry, std::uint32_t a_objectId, const JoinResult& a_result, const LightingDescriptors& a_descriptors,
 			Tracked::Derived& a_derived, PartTimer& a_timer, std::uint32_t& a_materialSlot);
-		/** @brief For a logged miss: the geometry whose join found no capture of its material, and the property record that names it. */
+		/** @brief For the log line of a join that found no capture of its material. */
 		std::string DescribeUncaptured(const RE::BSGeometry* a_geometry, const JoinResult& a_result) const;
 		void RecordJoinDerivation(const OrderEntry& a_entry, const JoinResult& a_result, const JoinFrame& a_frame,
 			const LightingDescriptors& a_descriptors, const JoinBinding& a_binding, Tracked::Derived& a_derived);
@@ -959,58 +896,53 @@ namespace SceneRenderer
 		void LeaveMainForRebind(std::uint32_t a_slot);
 		bool RebindKeepsDrawing(std::uint32_t a_slot) const;
 		bool RefractionGroupWaits(std::uint32_t a_slot, const void* a_group, std::uint32_t a_pipeline) const;
-		/** @brief Whether a staged binding that waits for a_why (MainWaitWith's) will be settled by a build or a load. */
+		/** @brief Whether a build or a load will settle what the staged binding waits for. */
 		bool StagedWaitSettles(std::uint32_t a_slot, std::uint32_t a_pipeline, WaitReason a_why) const;
 		void StageBinding(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_material);
 		void UnstageBinding(std::uint32_t a_slot);
 		void RequestSettledPipeline(const OrderEntry& a_entry, const JoinResult& a_result);
-		/** @brief Binds the bind queue's records as residents from membership passes. They stay until rewritten. */
+		/** @brief Binds the queued records as residents until they are rewritten. */
 		void BindByMembership();
 		void EvaluateJoinPre(std::uint32_t a_slot, JoinPre& a_out) const;
 		void EvaluateJoin(const OrderEntry& a_entry, bool a_classify, JoinResult& a_out) const;
-		/** @brief Pure. */
 		void KeyJoin(bool a_layer, const SceneCapture::PropertyRecord& a_property, bool a_interior, JoinResult& a_out) const;
-		/** @brief Defined in AccumulatePhase.cpp. */
 		template <class Result, class Evaluate>
 		void EvaluateJoins(std::size_t a_count, bool a_pool, std::vector<Result>& a_results, Evaluate&& a_evaluate);
 
 		bool MemberBindingStands(std::uint32_t a_slot, const Tracked& a_entry) const;
 		bool IsResidentSlot(std::uint32_t a_slot) const { return a_slot < residentPos.size() && residentPos[a_slot] != kNotResident; }
 		void MarkResidentSlot(std::uint32_t a_slot, const ResidentPatch& a_patch);
-		/** @brief Keeps a_slot's pipeline used while its geometry is hidden but attached (hiddenHolds). Call before its slot is released. */
+		/** @brief Keeps a_slot's pipeline while its geometry is hidden but attached. Call before the slot is released. */
 		void HoldHiddenPipeline(const RE::BSGeometry* a_geometry, std::uint32_t a_slot);
 		void ReleaseHiddenHold(const RE::BSGeometry* a_geometry);
-		/** @brief a_restore resets its accumulated half now. */
+		/** @brief a_restore resets the accumulated half now. */
 		void DropResidentSlot(std::uint32_t a_slot, bool a_restore, const char* a_why = "?");
 		void TraceResidentDrop(std::uint32_t a_slot, const char* a_why);
 		void TracePipelineUse(std::uint32_t a_pipeline, bool a_used);
 		void ResetAccumulatedHalf(std::uint32_t a_slot);
-		/** @brief Uses a template when no resident used a slot this frame. */
 		void KeepResidentsAlive();
 		void NoteResidentTouched(std::uint32_t a_slot) { residentsTouched.push_back(a_slot); }
 
 		void TakeCoordinatorInputs();
-		/** @brief The slot's fade node if it is a_node, else null. */
+		/** @brief Null if the slot's fade node is another one. */
 		RE::NiPointer<RE::NiAVObject> HeldFadeNode(std::uint32_t a_slot, const void* a_node);
-		/** @brief Takes the reference from the mirror's pins, else from the root's owner. True when held now. */
+		/** @brief From the mirror's pins, else from the root's owner. True when held now. */
 		bool AcquireFadeNode(Tracked& a_entry, const void* a_node, const char* a_path);
 
-		// Each call runs every registered component's hook, in registration order.
+		// Each runs every registered component's hook, in registration order.
 		void ComponentsResident(std::uint32_t a_slot);
 		void ComponentsLeft(std::uint32_t a_slot);
-		/** @brief Runs before ComponentsRewritten and before ComponentsResident. */
 		void ComponentsSlotWritten(std::uint32_t a_slot);
-		/** @brief Runs right before the slot's object is reset. */
+		/** @brief Before the slot's object is reset. */
 		void ComponentsSlotReleased(std::uint32_t a_slot);
-		/** @brief Calls the hook a_hook of the group a_group of every registered component that has it, in the order registered. */
 		template <class Hooks, class Component, class Hook, class... Args>
 		void ForEachComponent(Hooks Component::* a_group, Hook Hooks::* a_hook, const Args&... a_args);
-		/** @brief Runs before the entries under the switch are scheduled. */
+		/** @brief Before the entries under the switch are scheduled. */
 		void ComponentsSwitched(const void* a_switch);
 		void ComponentsAdmitted(std::span<const void* const> a_roots);
-		/** @brief With a_rebuild every resident is counted again. Otherwise a_touched, sorted and unique. */
+		/** @brief a_rebuild counts every resident again. Otherwise a_touched, sorted and unique. */
 		void ComponentsRecount(bool a_rebuild, std::span<const std::uint32_t> a_touched);
-		/** @brief Runs before the tables are cleared. */
+		/** @brief Before the tables are cleared. */
 		void ComponentsReset();
 		void ComponentsAccumulated(std::uint32_t a_slot, std::uint64_t a_chain);
 		void ComponentsRewritten(std::uint32_t a_slot, bool a_written);
@@ -1018,31 +950,30 @@ namespace SceneRenderer
 		void ComponentsWalkBegun();
 		void ComponentsScheduling(bool a_full);
 		void ComponentsWalkEnded();
-		/** @brief Runs after the entry's slot is released. */
+		/** @brief After the entry's slot is released. */
 		void ComponentsForgot(const RE::BSGeometry* a_geometry);
 		void ComponentRecycled(std::uint32_t a_component, std::uint32_t a_first, std::uint32_t a_count);
 		void ComponentsListed(RE::BSGeometry& a_geometry, const Tracked& a_tracked, Api::EntryClass a_class);
 		Api::CoordinatorComponent::Resolution ComponentsResolve(Api::EntryWrite& a_write, Api::EntryClass a_class);
 		void ComponentsStreamed(std::uint32_t a_slot, Api::EntryWrite& a_write, Api::EntryClass a_class);
-		/** @brief Without a batch the components get no keys. */
+		/** @brief No keys without a batch. */
 		void ComponentsChannelKeys(Api::ChannelApply a_apply, const EventBatch* a_batch);
-		/** @brief a_veto is Api::kVetoHold, kVetoObserve or 0. */
+		/** @brief Api::kVetoHold, kVetoObserve or 0. */
 		void SetEntryVeto(const void* a_entry, std::uint8_t a_veto);
 		Api::ObservedState ObservedSlotOf(std::uint32_t a_slot) const;
 		Api::TrackedState TrackedStateOf(const void* a_entry) const;
-		/** @brief True when a component asked for it or an entry is vetoed. */
+		/** @brief Whether a component asked for it or an entry is vetoed. */
 		bool CommitLive() const;
 		void ComponentsReportText(Api::ReportPoint a_point, std::string& a_text);
 		void ComponentsReportLines(Api::ReportPoint a_point, std::uint32_t a_frame);
-		/** @brief Scene lane only. Makes the components first if needed. */
+		/** @brief Scene lane only. */
 		const std::shared_ptr<void>& ComponentState(std::uint32_t a_component);
 		void ComponentsStacked(Api::EngineChannelId a_channel, const Api::Stacked& a_event);
 		void ComponentsDetached(const void* a_key, const Api::Mark& a_mark);
-		/** @brief Must run before the mirror's records for the detach go. */
+		/** @brief Before the mirror's records for the detach go. */
 		void UnmarkDetached(const void* a_root, std::span<const void* const> a_nodes, std::uint64_t a_sequence);
-		/** @brief Takes a_root's subtree out of the mirror, by the detach numbered a_sequence. */
 		void DetachFromMirror(const void* a_root, std::uint64_t a_sequence);
-		/** @brief The hidden sweep's reads against the mirror. One that differs is applied as a hidden event of its number. */
+		/** @brief Applies each read of the hidden sweep that differs from the mirror as a hidden event of its number. */
 		void ApplyHiddenSamples(std::uint64_t a_floor);
 		void ComponentsUnderMark(const RE::BSGeometry* a_geometry, const Api::Mark& a_mark);
 		void ComponentsSettle(bool a_live);
@@ -1055,9 +986,8 @@ namespace SceneRenderer
 		void ApplyShadowInputs(std::uint32_t a_slot, const ShadowInputs& a_inputs, bool a_live, bool a_add, std::uint32_t& a_moved);
 		void EmitShadowSets(bool a_rebuild, std::uint32_t a_moved);
 
-		/** @brief Counts claimed phases the publication's records do not draw. Any count is a defect. */
+		/** @brief Counts claimed phases the publication does not draw. Must be 0. */
 		void CheckClaimsDrawable();
-		/** @brief The readiness source that lifts a wait. */
 		static constexpr std::uint8_t WaitCauseOf(WaitReason a_why)
 		{
 			switch (a_why) {
@@ -1090,19 +1020,18 @@ namespace SceneRenderer
 		void RefreshPending();
 		void QueueSet(std::uint32_t a_slot);
 		/**
-		 * @brief Takes a rebound slot out of the applied set after its commit. Otherwise the commit's copy keeps the phases and nobody draws
-		 * the record. A base and its layer leave together.
+		 * @brief Takes a rebound slot out of the applied set, with its layer or base. Otherwise the commit's copy keeps phases that nobody draws.
 		 */
 		void LeaveSet(std::uint32_t a_slot, std::uint8_t a_lost, bool a_partner = true);
 		void MarkSetApply(std::uint32_t a_slot);
 		/** @brief Changes only on a toggle, load, failure or setup, so the views the engine asks for never change the set. */
 		static std::uint32_t SetCapability();
 		std::uint8_t SetParticipation(std::uint32_t a_slot, std::uint32_t a_drawn) const;
-		/** @brief Notes a first-person slot its view cannot draw (NoteDropped), once per geometry. Any pool thread. */
+		/** @brief Notes a first-person slot its view cannot draw, once per geometry. Any pool thread. */
 		void NoteRootViewLeftOut(std::uint32_t a_slot, std::string_view a_reason) const;
 		mutable std::mutex rootViewLeftOutLock;
 		mutable ankerl::unordered_dense::set<const void*> rootViewLeftOut;
-		/** @brief Pure. CommitSet applies the side effects. */
+		/** @brief Pure. */
 		SlotDecision DecideSlot(std::uint32_t a_slot, bool a_live, std::uint32_t a_drawn) const;
 		struct SetCommit;
 		void CommitMembershipEvents(const SetCommit& a_commit);
@@ -1112,17 +1041,17 @@ namespace SceneRenderer
 		void CommitApplySlot(std::uint32_t a_slot, std::uint8_t a_phases, bool a_wait, SetCommit& a_commit);
 		void CommitQueuedSlots(SetCommit& a_commit);
 		void CommitComponentsSettle(SetCommit& a_commit);
-		/** @brief Hold applies nothing. Observe applies nothing but records what it would have applied. */
+		/** @brief Hold applies nothing. Observe also records what it would have applied. */
 		std::uint8_t VetoedPhases(std::uint32_t a_slot, std::uint8_t a_phases, bool a_wait, std::uint32_t a_drawn, bool a_live);
-		/** @brief Why the slot can't be drawn in the main view yet. Empty when it can. */
+		/** @brief Why the main view can't draw the slot yet. */
 		std::optional<WaitReason> MainWait(std::uint32_t a_slot) const;
-		/** @brief MainWait for a rebind's pipeline and material, before the slot is bound to them. */
+		/** @brief MainWait for a rebind, before the slot is bound. */
 		std::optional<WaitReason> MainWaitWith(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_material) const;
 		Api::ViewSetId ViewRootOfSlot(std::uint32_t a_slot) const;
 
 		void PublishTables();
 		void ReplayTableColumns(Tables& a_snapshot, bool a_replay);
-		// A kept publication may still name these references, so they go through the retirement chain and the retire queue.
+		// A kept publication may still name them, so they go through the retirement chain.
 		template <class T>
 		void HandBack(RE::NiPointer<T>&& a_reference)
 		{
@@ -1136,22 +1065,22 @@ namespace SceneRenderer
 				HandBack(std::move(reference));
 			a_references.clear();
 		}
-		/** @brief Deltas go onto the log before the publication reaches the snapshot builder, so whoever adopts it finds its node. */
+		/** @brief The deltas go onto the log first, so whoever adopts the publication finds its node. */
 		void PublishScene();
 		void TakeDeltas(PublicationDeltas& a_deltas);
 		void DropReturnedPublications();
-		/** @brief Scene lane, once the world ends. Lets go of the pooled and published tables, whose geometry imports hold leases. */
+		/** @brief Once the world ends. The pooled tables' geometry imports hold leases. */
 		void ReleaseWorldTables();
 		void RetireIntoChain();
 		void RecycleRetired();
 		/**
-		 * @brief Scene lane, out of the world. Closes the open retirement batch, which no publication takes there, and recycles what
-		 * came back. Run where the world-left pass starts and again where it ends, since its later stages retire into the open batch too.
+		 * @brief Out of the world: closes the open retirement batch, which no publication takes there, and recycles what came back. Runs at the
+		 * start and end of the world-left pass, since its later stages retire into the open batch too.
 		 */
 		void CloseLeftWorldRetirement();
-		/** @brief Scene lane, the World rows' end (Holders::EndOrder::SceneTables): resets the tables and lets go of the placement plans. */
+		/** @brief The World rows' end (Holders::EndOrder::SceneTables). */
 		void EndWorldTables();
-		/** @brief Scene lane, out of the world: the placement plans go to the open batch, as no publication takes them. */
+		/** @brief Out of the world no publication takes them, so they go to the open batch. */
 		void DropLeftWorldPlans();
 		void RefreshIdleTables();
 
@@ -1164,7 +1093,7 @@ namespace SceneRenderer
 		bool DeltasPending() const;
 		bool PublicationNeeded();
 		void NotePublished();
-		/** @brief False means the pass defers. */
+		/** @brief When false the pass defers. */
 		bool PublicationDue(PublishReason& a_why) const;
 		void PublishIfDue();
 		void ReportPublicationPacing();
