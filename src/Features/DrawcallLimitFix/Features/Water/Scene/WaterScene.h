@@ -1,13 +1,7 @@
 #pragma once
 
-// Water as DCLF scene objects. Water shapes are tracked under the water roots,
-// classified by the water port and counted by a census. Plain water is claimed; the rest is the water
-// batches' (WaterBatches.cpp).
-// The port's pure functions are Features/Water/Port. This folder registers them with Core:
-// - WaterSceneFeature.cpp: ObjectClass::Water and its category roots.
-// - WaterScenePort.cpp: the material port for BSWaterShaderProperty and BSWaterShaderMaterial.
-// - WaterSceneCensus.cpp: what was tracked and classified, and the report line.
-// - WaterSceneRows.cpp: the per-object water row (a table family), the water material pool and the frame row.
+// Water as DCLF scene objects: tracked under the water roots, classified by the water port and counted by a census. Plain water is
+// claimed, and the rest is the water batches' (WaterBatches.cpp). This folder registers it all with Core.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
@@ -30,33 +24,30 @@ namespace DCLF::Features::Water::WaterScene
 	/** @brief The water port's material kind. Effects registers kind 1 before it, and RegisterPort checks this. */
 	inline constexpr std::uint8_t kMaterialKindWater = 2;
 
-	/** @brief t58: the water material pool, a WaterMaterialRow per water material. The shading row's WaterMaterial names one. */
+	/** @brief t58: a WaterMaterialRow per water material, named by the shading row's WaterMaterial. */
 	inline constexpr std::uint32_t kMaterialPoolRegister = 58;
-	/** @brief t59: the frame row, one WaterFrameRow. */
+	/** @brief t59: one WaterFrameRow. */
 	inline constexpr std::uint32_t kFrameRowRegister = 59;
 	/**
-	 * @brief The object record word that carries a water object's row, with the row's tag in the next word.
-	 * Words 4 and 5 are DCLFTreeParams.xy, which only a tree's shading block fills. A water property is never a tree's.
+	 * @brief The object record word with a water object's row. The next word has the row's tag. Both are DCLFTreeParams.xy, which only a tree's
+	 * shading block fills.
 	 */
 	inline constexpr std::uint32_t kWaterRecordWord = 4;
 
 	/** @brief Every plain surface's stencil reference. */
 	inline constexpr std::uint8_t kSurfaceStencilRef = 1;
 
-	// A water property record's capture (WaterScenePort.cpp). PropertyRecord::feature holds the water flags,
-	// PropertyRecord::projected holds the plane and the cell and flow offsets.
+	// PropertyRecord::feature holds the water flags, and PropertyRecord::projected the plane and the cell and flow offsets.
 	inline constexpr std::uint32_t kFeatureFlagsMask = 0x00FFFFFFu;  // BSWaterShaderProperty +0x88, kUnderwater (bit 5) cleared
 	inline constexpr std::uint32_t kFeatureCaptured = 1u << 31;      // set by every water capture
-	// The material reads the global reflection cube at t3: it has no static cube, or its +0x17D byte picks the global one (SetupMaterial).
+	// SetupMaterial takes the global cube when there is no static cube, or when the material's +0x17D byte picks it.
 	inline constexpr std::uint32_t kFeatureGlobalCube = 1u << 27;
-	/** @brief WaterObjectRow::waterFlags: the draw reads the frame's reflection cube at t3 (Water.hlsl's kDCLFWaterFlagGlobalCube). */
 	inline constexpr std::uint32_t kRowGlobalCube = 1u << 31;
 	/** @brief kUnderwater: GetRenderPasses copies the camera's state into it, so the record never keeps it. */
 	inline constexpr std::uint32_t kWaterFlagUnderwater = 0x20;
 	inline constexpr std::size_t kValuePlane = 0;    // 4 floats: the property's plane (+0xA0), normal and constant
 	inline constexpr std::size_t kValueOffsets = 4;  // 4 ints as float bits: cellX, cellY, flowX, flowY (+0x90..+0x9C)
 
-	// BSWaterShaderMaterial's texture fields (NiSourceTexture pointers): the static cube, the three normal maps and the flow normals.
 	inline constexpr std::uint16_t kMaterialStaticReflection = 0x38;
 	inline constexpr std::uint16_t kMaterialNormal1 = 0x40;
 	inline constexpr std::uint16_t kMaterialNormal2 = 0x48;
@@ -64,11 +55,7 @@ namespace DCLF::Features::Water::WaterScene
 	inline constexpr std::uint16_t kMaterialFlowNormals = 0x58;
 	inline constexpr std::uint16_t kMaterialTextureFields[] = { kMaterialStaticReflection, kMaterialNormal1, kMaterialNormal2, kMaterialNormal3, kMaterialFlowNormals };
 
-	/**
-	 * @brief A water object's row in the table family: what SetupGeometry reads of the property, fixed until an engine write.
-	 * Port::ObjectRow is this row with the frame's flowmap values and Unified Water's rewrite applied, which needs the frame row
-	 * and the placement row's world translate (Port::EvaluateObject). So the family holds only these event-scoped inputs.
-	 */
+	/** @brief What SetupGeometry reads of the property. The shader applies the frame's flowmap values and Unified Water's rewrite. */
 	struct WaterObjectRow
 	{
 		std::int32_t cellX = 0, cellY = 0, flowX = 0, flowY = 0;  // as the property holds them
@@ -81,10 +68,9 @@ namespace DCLF::Features::Water::WaterScene
 	static_assert(sizeof(WaterObjectRow) == 48);
 
 	/**
-	* @brief A water material's rows as the GPU reads them: Port::MaterialRow's values, unwritten components zero, then the normal
-	* scroll's rate. The draw adds the rate times the frame row's Presentation.x to NormalsScroll0 and 1, so the scroll is taken at
-	* the render's game time, between the last two captures.
-	*/
+	 * @brief Port::MaterialRow's values, unwritten components zero, and the normal scroll's rate. The draw adds the rate times the frame row's
+	 * Presentation.x, so the scroll is taken at the render's game time.
+	 */
 	struct WaterMaterialRow
 	{
 		std::array<std::array<float, 4>, 6> vs{};          // VS b1 c0-c5
@@ -93,7 +79,7 @@ namespace DCLF::Features::Water::WaterScene
 	};
 	static_assert(sizeof(WaterMaterialRow) == 352);
 
-	/** @brief The frame row's float4 rows, at Water.hlsl's kDCLFWaterFrame* places. */
+	/** @brief Water.hlsl's kDCLFWaterFrame* places. */
 	enum class FrameRowEntry : std::uint32_t
 	{
 		QPosAdjust,        // VS b0 c0 (Port::TechniqueRows)
@@ -111,26 +97,21 @@ namespace DCLF::Features::Water::WaterScene
 	};
 	inline constexpr std::uint32_t kFrameRows = static_cast<std::uint32_t>(FrameRowEntry::Count);
 
-	/** @brief The frame row the GPU reads at kFrameRowRegister. */
 	struct WaterFrameRow
 	{
 		std::array<std::array<float, 4>, kFrameRows> rows{};
 	};
 	static_assert(sizeof(WaterFrameRow) == kFrameRows * 16);
 
-	/** @brief Install time, main thread. Registers the water object class and everything else in this folder. */
+	/** @brief Install time, main thread. Registers everything in this folder. */
 	void Install(Api::InstallContext& a_context);
 
-	// Within this folder.
-
-	/** @brief Registers the material port. Must follow the object class's registration. */
+	/** @brief Must follow the object class's registration. */
 	void RegisterPort(Api::InstallContext& a_context);
-	/** @brief Registers the census's component and report line. */
 	void RegisterCensus(Api::InstallContext& a_context);
-	/** @brief Registers the water row's table family, the material pool and the frame row. */
 	void RegisterRows(Api::InstallContext& a_context);
 
-	/** @brief The roots the category capture last listed. Written on the game thread, read by the census on the scene lane. */
+	/** @brief Written on the game thread, read by the census on the scene lane. */
 	struct Roots
 	{
 		const void* waterLod = nullptr;     // TES::objLODWaterRoot, "WaterLOD"
@@ -138,7 +119,7 @@ namespace DCLF::Features::Water::WaterScene
 	};
 	Roots ListedRoots();
 
-	/** @brief What the port's derive decided for one shape, for the census. */
+	/** @brief What the port's derive decided for one shape. */
 	struct Classification
 	{
 		enum Attribute : std::uint32_t
@@ -166,16 +147,13 @@ namespace DCLF::Features::Water::WaterScene
 		std::uint32_t stencilPass = 0;
 		std::uint8_t surfaceHint = 0;
 	};
-	/** @brief Pure. The port's classification of a water leaf whose property record has the water capture. */
+	/** @brief Pure. Needs a property record with the water capture. */
 	Classification ClassifyLeaf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf);
-	/**
-	 * @brief The water shapes Core tracks, as of the last walk: the water batches draw those DCLF does not claim from these. Fills a_out only
-	 * when they changed since a_version, which it updates.
-	 */
+	/** @brief The water shapes Core tracks, as of the last walk. Fills a_out only when they changed since a_version, which it updates. */
 	void TrackedShapes(std::vector<const void*>& a_out, std::uint64_t& a_version);
-	/** @brief Any thread the port's derive runs on. Queues a_classification of the geometry keyed a_geometry for the census. */
+	/** @brief Any thread. Queues a_classification for the census. */
 	void NoteClassified(const void* a_geometry, const Classification& a_classification);
-	/** @brief Render thread. The material pool's sizes for the census line. */
+	/** @brief Render thread. */
 	struct PoolSizes
 	{
 		std::uint32_t materialRows = 0, materialMembers = 0;

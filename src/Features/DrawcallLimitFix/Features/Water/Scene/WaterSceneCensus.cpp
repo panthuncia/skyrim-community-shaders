@@ -1,8 +1,6 @@
-// The water census: every water shape DCLF tracks, how the port classified it, and Core's verdict now.
-// The port's derive queues each classification. The census component takes the queue at the end of each walk, files each tracked
-// shape by where it hangs (WaterLOD, the water system's root, or a cell's category nodes) and reads Core's verdict back. A report
-// line, at the report schedule, counts them. Each shape is also logged once. While a capture records, each walk also samples every
-// tracked shape for its water/shapes files (Diagnostics/WaterShapes.h).
+// The water census: every water shape DCLF tracks, how the port classified it, and Core's verdict. The derive queues each classification,
+// the census component files it at the end of each walk, and a report line counts them. While a capture records, each walk also
+// samples every tracked shape (Diagnostics/WaterShapes.h).
 
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterShapes.h"
@@ -25,16 +23,13 @@ namespace DCLF::Features::Water::WaterScene
 {
 	namespace
 	{
-		// Tile: under WaterLOD without the LOD bit (Unified Water's tiles). Lod: under WaterLOD with it (vanilla LOD water).
-		// Procedural: under the water system's root. CellOrStatic: under a cell's category nodes.
 		using Placement = Shapes::Placement;
 		constexpr std::array<const char*, static_cast<std::size_t>(Placement::Count)> kPlacementNames{ "tile", "LOD", "procedural", "cell or static" };
 		constexpr std::array<const char*, static_cast<std::size_t>(Classification::Refusal::Count)> kRefusalNames{ "plain", "wading",
 			"no Light Limit Fix", "skinned", "not captured" };
 
-		// Classifications queued past this are dropped and counted. A full evaluation of a large scene stays well below it.
+		// Past this, classifications are dropped and counted. A full evaluation of a large scene stays well below it.
 		constexpr std::size_t kMaxPending = 1u << 16;
-		// Shapes logged one by one in a session.
 		constexpr std::uint32_t kMaxLogged = 1024;
 
 		struct Entry
@@ -61,7 +56,7 @@ namespace DCLF::Features::Water::WaterScene
 			return state;
 		}
 
-		/** @brief Where a shape hangs, from the mirror's parents. a_reference gets the nearest reference's node name. */
+		/** @brief a_reference gets the nearest reference's node name. */
 		Placement PlacementOf(const SceneMirror& a_mirror, const void* a_geometry, const Classification& a_classification, const Roots& a_roots,
 			const char*& a_reference)
 		{
@@ -95,7 +90,7 @@ namespace DCLF::Features::Water::WaterScene
 				kRefusalNames[static_cast<std::size_t>(c.refusal)]);
 		}
 
-		/** @brief A shape's sample for the capture: its ancestors from the mirror, the nearest hidden one and the LOD gate marking one. */
+		/** @brief A shape's sample for the capture. */
 		Shapes::Sample SampleOf(const Api::CoordinatorComponentContext& a_context, const SceneMirror& a_mirror, const Roots& a_roots, const void* a_geometry,
 			const Entry& a_entry)
 		{
@@ -166,7 +161,6 @@ namespace DCLF::Features::Water::WaterScene
 				}
 			}
 			census.pending.clear();
-			// Core's verdicts now, and the shapes it let go without telling the census.
 			for (auto it = census.entries.begin(); it != census.entries.end();) {
 				const auto state = a_context.TrackedStateOf(it->first);
 				if (!state.tracked) {

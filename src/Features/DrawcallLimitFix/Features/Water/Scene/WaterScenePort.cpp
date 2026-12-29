@@ -1,15 +1,8 @@
-// The water material port: BSWaterShaderProperty with BSWaterShaderMaterial, modelled on Features/Effects' port.
-// capture, derive, evaluate and shading call the functions in Features/Water/Port and never compute a value themselves.
-//
-// - capture: the water flags into the record's feature word, the plane and the cell and flow offsets into its values. Two fields are
-//   the frame's and left out: kUnderwater, which GetRenderPasses writes from the camera, and the water-type stencil bit (+0x8C),
-//   which TESWaterSystem::Update clears and hands out again in every update.
-// - derive: Port::DeriveRenderPasses with a frame-free input, so a classification never depends on the camera. The key's
-//   descriptors are the surface pass's: raw, and as CS's ModifyShaderLookup leaves them. What the frame changes of them is in
-//   Port/WaterPasses.h (FrameDescriptors). Plain water is claimed, the rest is WaterVariant.
-// - evaluate: Port::EvaluateMaterial with a neutral frame, and SetupMaterial's textures. The frame's values are in the water
-//   material pool (WaterSceneRows.cpp), which the shader reads instead.
-// - shading: water writes no per-object shading. The pool row comes from the WaterMaterial shading field.
+// The material port for BSWaterShaderProperty with BSWaterShaderMaterial. Every value comes from the functions in Features/Water/Port.
+// - capture leaves out kUnderwater, which GetRenderPasses writes from the camera, and the water-type stencil bit (+0x8C), which
+//   TESWaterSystem::Update hands out again in every update.
+// - derive uses a neutral frame, so a classification never depends on the camera. Port/WaterPasses.h (FrameDescriptors) has the rest.
+// - evaluate uses a neutral frame too. The shader reads the frame's values from the water material pool (WaterSceneRows.cpp).
 
 #include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
@@ -40,7 +33,7 @@ namespace DCLF::Features::Water::WaterScene
 		constexpr std::uint32_t kVsVariables = static_cast<std::uint32_t>(Port::VsVariable::Count);
 		constexpr std::uint32_t kPsVariables = static_cast<std::uint32_t>(Port::PsVariable::Count);
 
-		// BSWaterShaderMaterial's texture fields, and the slots SetupMaterial (SE 100604) binds them to.
+		// The slots SetupMaterial (SE 100604) binds the material's textures to.
 		constexpr std::uint16_t kStaticReflection = kMaterialStaticReflection;  // t3, unless the material's +0x17D byte picks the global cube
 		constexpr std::uint16_t kNormal1 = kMaterialNormal1;                    // t4
 		constexpr std::uint16_t kNormal2 = kMaterialNormal2;                    // t5
@@ -52,7 +45,7 @@ namespace DCLF::Features::Water::WaterScene
 		constexpr std::uint32_t kAnisotropic = 3;  // and filter mode
 		constexpr std::uint32_t kBilinear = 1;     // the cube's filter mode, with address mode 0
 
-		/** @brief One stage's space from the engine's variable order and Water.hlsl's packoffsets. Built once at install. */
+		/** @brief One stage's space from the engine's variable order and Water.hlsl's packoffsets. */
 		struct StageSpace
 		{
 			std::vector<std::pair<std::uint32_t, std::uint32_t>> sized;
@@ -75,7 +68,6 @@ namespace DCLF::Features::Water::WaterScene
 				if (!place.present || place.group > 2)
 					continue;
 				space.groups[place.group] |= 1ull << i;
-				// A group's first variable is the one at its lowest row.
 				if (place.row < space.firstRow[place.group]) {
 					space.firstRow[place.group] = place.row;
 					space.first[place.group] = i;
@@ -113,7 +105,7 @@ namespace DCLF::Features::Water::WaterScene
 
 		Api::ClassifyInputId lightLimitFix;  // install
 
-		/** @brief The frame the evaluate reads: nothing of the camera, no fog, unit water lighting. */
+		/** @brief Nothing of the camera, no fog, unit water lighting. */
 		const Port::FrameInputs& NeutralFrame()
 		{
 			static const Port::FrameInputs frame = [] {
@@ -132,7 +124,7 @@ namespace DCLF::Features::Water::WaterScene
 			const auto& water = static_cast<const RE::BSWaterShaderProperty&>(a_capture.property);
 			const std::uint32_t flags = water.waterFlags.underlying() & ~kWaterFlagUnderwater;
 			a_capture.feature = kFeatureCaptured | (flags & kFeatureFlagsMask);
-			// As EvaluateWater binds t3: the material's static cube, or else the global one, which the draw reads as a frame texture.
+			// The global cube is read as a frame texture.
 			if (const auto* material = reinterpret_cast<const std::byte*>(a_capture.material);
 				!material || *reinterpret_cast<const std::uint8_t*>(material + kGlobalCubeByte) || !*reinterpret_cast<void* const*>(material + kStaticReflection))
 				a_capture.feature |= kFeatureGlobalCube;
@@ -148,7 +140,7 @@ namespace DCLF::Features::Water::WaterScene
 			values[kValueOffsets + 3] = std::bit_cast<float>(water.flowY);
 		}
 
-		/** @brief Pure. The port's classification of a water leaf, and the passes GetRenderPasses would make for it. */
+		/** @brief Pure. */
 		Classification Classify(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, Port::RenderPasses& a_passes)
 		{
 			using enum Classification::Refusal;
@@ -208,7 +200,6 @@ namespace DCLF::Features::Water::WaterScene
 
 		constexpr std::string_view kVariantNames[] = { "lod", "wading", "hint-13", "vertex-colours", "flowmap", "skinned" };
 
-		/** @brief Writes a material row's group-1 rows into the record's floats at their variables. */
 		template <class Variable, std::size_t N>
 		void WriteRows(const std::array<Port::Row, N>& a_rows, std::uint32_t a_count, const StageLayout& a_layout, float* a_out)
 		{
@@ -235,22 +226,21 @@ namespace DCLF::Features::Water::WaterScene
 			WriteRows<Port::VsVariable>(rows.vs, kVsVariables, VsLayout(), a_port.VSFloats());
 			WriteRows<Port::PsVariable>(rows.ps, kPsVariables, PsLayout(), a_port.PSFloats());
 
-			// SetupMaterial's textures. t1, t2, t7 and t8 are frame textures, t3's global cube is the frame's.
+			// t1, t2, t7, t8 and the global cube at t3 are frame textures.
 			const std::uint32_t pass = a_port.passDescriptor;
 			if (!a_port.At<std::uint8_t>(kGlobalCubeByte) && a_port.HasTexture(kStaticReflection)) {
 				a_port.BindTexture(3, a_port.View(kStaticReflection), 0);
 				a_port.SetFilterMode(3, kBilinear);
 			}
 			const auto bindNormal = [&](std::uint32_t a_slot, std::uint16_t a_field) {
-				// A slot without a texture reads white, as SetupGeometry binds it. An empty one would unpack to a normal that points down.
+				// An empty slot would unpack to a normal that points down, so it reads white, as SetupGeometry binds it.
 				if (a_port.HasTexture(a_field))
 					a_port.BindTexture(a_slot, a_port.View(a_field), kWrap);
 				else if (auto* white = a_port.frame.vanilla.defaultWhiteView)
 					a_port.BindTexture(a_slot, white, kWrap);
 				a_port.SetFilterMode(a_slot, kAnisotropic);
 			};
-			// The frame textures' samplers, as SetupGeometry sets them: refraction and SSR bilinear, the flow map
-			// wrapped and point-sampled, the depth point-sampled and clamped (the default).
+			// SetupGeometry's samplers for the frame textures. The default is clamped and point-sampled.
 			if (pass & Port::Flag::kReflections) {
 				a_port.SetSamplerModes(10, 0, kBilinear);
 				a_port.SetSamplerModes(11, 0, kBilinear);
@@ -275,7 +265,7 @@ namespace DCLF::Features::Water::WaterScene
 			return true;
 		}
 
-		// TESWaterNormals: the water object whose per-frame update (SWF_HOOK_WATER_NORMALS_UPDATE) writes its material.
+		// Written by the water object's per-frame update (SWF_HOOK_WATER_NORMALS_UPDATE).
 		constexpr std::size_t kWaterNormalsMaterial = 0x28;  // BSWaterShaderMaterial*
 
 		const RE::BSShaderMaterial* WaterNormalsMaterial(const void* a_object)
@@ -290,9 +280,8 @@ namespace DCLF::Features::Water::WaterScene
 		}
 
 		/**
-		 * @brief The engine's water material update stores the normal textures into the material in place once they load, seconds
-		 * after the material was captured. A change of the material or of any texture field is reported as a write, so Core
-		 * recaptures it. The normal scroll it writes every call is the frame's, which the water material pool evaluates live.
+		 * @brief The engine stores the normal textures into the material in place once they load, seconds after its capture. A change of the
+		 * material or a texture is reported as a write. The normal scroll, written in every call, comes from the water material pool instead.
 		 */
 		void OnWaterNormalsUpdate(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
@@ -310,10 +299,9 @@ namespace DCLF::Features::Water::WaterScene
 		}
 
 		/**
-		 * @brief The engine's water setup stores a water shape's plane, offsets and water flags into its property inline:
-		 * TESWaterSystem::AddWater the plane and flags, then the cell attach's flowmap setup the cell and flowmap offsets and the
-		 * flowmap flags. A cell's water is attached to the scene, and captured, before both, so without this the record keeps a
-		 * zero plane and the flags before them for as long as the cell stays loaded. A loaded save's walk runs after both.
+		 * @brief The engine's water setup writes a shape's plane, offsets and flags into its property inline: TESWaterSystem::AddWater, then the cell
+		 * attach's flowmap setup. A cell's water is attached and captured before both, so without this the record would keep a zero plane and the
+		 * old flags for as long as the cell stays loaded.
 		 */
 		void PushWaterProperty(RE::NiAVObject* a_object)
 		{
@@ -326,8 +314,8 @@ namespace DCLF::Features::Water::WaterScene
 		}
 
 		/**
-		 * @brief AddWater ends by copying the shape's plane, flags and material to the displacement mesh it draws ripples with, which it may
-		 * have attached, and so had captured, before that. The mesh is only reachable from the shape's new water object.
+		 * @brief AddWater ends by copying the shape's plane, flags and material to the displacement mesh, which may have been captured before that.
+		 * The mesh is only reachable from the shape's new water object.
 		 */
 		void OnWaterAdd(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
@@ -350,7 +338,7 @@ namespace DCLF::Features::Water::WaterScene
 
 		void SampleWaterShading(Api::MaterialPortShading& a_shading)
 		{
-			// BSWaterShader writes no MaterialData or EmitColor. The material pool row is a shading field, which samples leave alone.
+			// The material pool row is a shading field, which samples leave alone.
 			auto& row = a_shading.out;
 			row.shading = {};
 			row.written = 0;

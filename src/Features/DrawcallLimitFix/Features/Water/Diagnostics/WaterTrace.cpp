@@ -1,4 +1,3 @@
-// The diagnostic capture's water record. See WaterTrace.h.
 
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
 
@@ -38,7 +37,6 @@ namespace DCLF::Features::Water::Trace
 		// TESWaterForm: set until every noise texture is in the material. TESWaterNormals::Update retries while it is.
 		constexpr std::size_t kFormTexturesPending = 0x23C;
 
-		/** @brief What TESWaterSystem::Update decides by, and the clock it steps. */
 		struct EngineState
 		{
 			bool enabled = false, skipNext = false;
@@ -75,7 +73,6 @@ namespace DCLF::Features::Water::Trace
 			bool active = false;
 		};
 
-		/** @brief How often a scroll was seen, and how often it had changed. */
 		struct Changes
 		{
 			std::uint32_t seen = 0, moved = 0;
@@ -159,7 +156,7 @@ namespace DCLF::Features::Water::Trace
 			return name && *name ? name : "unnamed";
 		}
 
-		/** @brief The flow map and who set it, for summary.txt. Game thread. */
+		/** @brief Game thread. */
 		std::string FlowText()
 		{
 			const auto offset = Port::Address::kFlowmapSource.Get();
@@ -170,7 +167,6 @@ namespace DCLF::Features::Water::Trace
 				unifiedWater.loaded ? "loaded" : "not loaded", rewrite.active ? "in use" : "not in use here", rewrite.width, rewrite.height);
 		}
 
-		/** @brief How far a column ran over the rows, and how often it changed from one to the next. */
 		struct Run
 		{
 			std::size_t rows = 0, moved = 0;
@@ -203,7 +199,7 @@ namespace DCLF::Features::Water::Trace
 			return fmt::format("{:.5f} {:.5f} {:.5f} {:.5f} {:.5f} {:.5f}", a_scroll[0][0], a_scroll[0][1], a_scroll[0][2], a_scroll[0][3], a_scroll[1][0], a_scroll[1][1]);
 		}
 
-		/** @brief Why a drawn material's water stood still or looks still. Empty when nothing is wrong with it. */
+		/** @brief Why a drawn material's water stood still or looks still, or empty. */
 		std::string Finding(const MaterialRecord& a_material, bool a_clockMoved)
 		{
 			constexpr auto isZero = [](float a_value) { return a_value == 0.0f; };

@@ -4,11 +4,9 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// Water: the render graph draws the main camera's water, its mask (Stencil technique) and the water itself.
-// The scene path claims plain water, which the same passes draw from the ranges the colour epoch culled (Draw/WaterRanges.cpp). The rest (the wading displacement mesh, and water the scene path
-// refuses) is computed at the driver's water points from the tracked water shapes and the water port's constants (WaterBatches.cpp,
-// WaterNative.cpp), and an ORG pass at the EngineDraws anchor draws it with CS's Water.hlsl (WaterDraws.cpp).
-// The water displacement simulation stays the engine's.
+// The render graph draws the main camera's water and its mask (the Stencil technique). The scene path claims plain water, drawn from the
+// ranges the colour epoch culled (Draw/WaterRanges.cpp). The wading displacement mesh and what the scene path refuses are computed at the
+// driver's water points (WaterBatches.cpp, WaterNative.cpp) and drawn by WaterDraws.cpp. The displacement simulation stays the engine's.
 
 #include "Features/DrawcallLimitFix/Integrations/PhysicalSky/PhysicalSky.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -59,13 +57,9 @@ namespace DCLF::Features::Water
 	/** @brief The material slots' declared dimension: the cubemap at t3, 2D textures elsewhere. */
 	constexpr Kind MaterialKind(std::uint32_t a_slot) { return a_slot == 3 ? Kind::Cube : Kind::Texture2D; }
 
-	/**
-	 * @brief Whether a_view's pixel stage samples material slot a_slot. The mask samples none and the surface never samples t0.
-	 * Slots not sampled are latched as null views, whatever the engine left bound.
-	 */
+	/** @brief Slots a view does not sample are latched as null views, whatever the engine left bound. */
 	constexpr bool SlotRead(View a_view, std::uint32_t a_slot) { return a_view == View::Surface && a_slot != 0; }
 
-	/** @brief Whether a_view's pixel stage reads the headers. The mask reads none. */
 	constexpr bool HeadersRead(View a_view) { return a_view == View::Surface; }
 
 	/** @brief The rows of each engine constant group the latch takes (Water.hlsl's packoffsets). */
@@ -112,20 +106,14 @@ namespace DCLF::Features::Water
 		DrawLatch latch{};
 	};
 
-	/**
-	 * @brief What a view's client is made for. Targets and published inputs are fixed per view, so neither is part of it.
-	 * Headers and slots are read by heap index, resolved per batch.
-	 */
+	/** @brief What a view's client is made for. Targets and published inputs are fixed per view, so neither is part of it. */
 	struct Shape
 	{
 		View view = View::Surface;
 		bool operator==(const Shape&) const = default;
 	};
 
-	/**
-	 * @brief A batch's water that DCLF claims: the colour commit's draws of the batch's deferred range, which the anchor's pass draws
-	 * into target set variant, before the batch's draws it computes. Empty for none.
-	 */
+	/** @brief The batch's water that DCLF claims: the colour commit's draws of the deferred range, for target set variant. Drawn before the others. */
 	struct ClaimedWater
 	{
 		Direct::detail::SiteRun* cpuRun = nullptr;        // a CPU-driven frame's (Draws::TakeCpuRange)
@@ -134,7 +122,6 @@ namespace DCLF::Features::Water
 		explicit operator bool() const { return cpuRun || gpuRange; }
 	};
 
-	/** @brief A batch's draws, as the anchor's pass records them. */
 	struct Run
 	{
 		View view = View::Surface;
@@ -142,38 +129,37 @@ namespace DCLF::Features::Water
 		std::array<std::uint32_t, Family::LitHeaders::kRegisters.size()> headerIndices{};  // every header's heap index (an import, a published id's, a null view)
 		Integrations::PhysicalSky::LatchedHandles physSky{};                 // Physical Sky's resources and samplers, latched with every draw
 		Family::Owners owners;                                               // the textures' imports and the buffers' leases
-		// DCLF's water of the batch. Its owners are in owners.
+		// Its owners are in owners.
 		ClaimedWater claimed;
-		// Set by the first commit that hands claimed on. It belongs to that frame, so a later commit of the same run (no new batch)
-		// must not hand it on again.
+		// Set by the first commit that hands claimed on, because it belongs to that frame and a later commit of the same run must not repeat it.
 		mutable std::atomic<bool> claimedHanded{ false };
 	};
 
 	Api::Feature Feature();
 
-	/** @brief The driver's RenderWorld: the main camera's water mask batch. Render owner. */
+	/** @brief The main camera's mask batch in the driver's RenderWorld. Render owner. */
 	void NativeMaskBatch();
 
-	/** @brief The driver's RenderWorld: the main camera's water surface batch. Render owner. */
+	/** @brief The main camera's surface batch in the driver's RenderWorld. Render owner. */
 	void NativeSurfaceBatch(RE::BSShaderAccumulator* a_accumulator);
 
 	namespace WaterDraws
 	{
 		/** @brief Makes both views' clients and queues their programs. Main thread, at CS's setup. */
 		void Setup();
-		/** @brief Whether a_view's batch is taken now. A tap error when not. */
+		/** @brief Whether a_view's batch is taken now. Logs a tap error when not. */
 		bool CanTake(View a_view);
 		/** @brief Whether a frame revision registered a_view's client, so the stages that hold it can draw DCLF's water. */
 		bool Registered(View a_view);
-		/** @brief How a_view's client reads the published id a bound header or slot exports. */
+		/** @brief Resolves a published id for a_view's client. */
 		Family::InputResult ReadPublished(View a_view, std::string_view a_id, std::uint32_t& a_index);
-		/** @brief The program for a key, or null. a_building is set true when null means it is still building on the program service. */
+		/** @brief The program for a key, or null. a_building is then true when it is still building. */
 		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building);
-		/** @brief Changes when a program Program returned may be replaced (Family::EngineDrawPrograms::Epoch), so a kept one is dropped. */
+		/** @brief Changes when a program Program returned may be replaced, so a kept one must be dropped. */
 		std::uint64_t ProgramEpoch();
 		/** @brief Keeps a batch's imports and leases alive when it ran nothing, so the next batches find them. */
 		void Keep(Family::Owners&& a_owners);
-		/** @brief Runs a_run's view at the anchor. False means its draws were not drawn, and that is logged. */
+		/** @brief False means the draws were not drawn, and that is logged. */
 		bool Submit(std::shared_ptr<Run> a_run);
 		std::string Status();
 	}
