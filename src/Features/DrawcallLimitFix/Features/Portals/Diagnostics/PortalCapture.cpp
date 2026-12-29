@@ -31,6 +31,7 @@ namespace DCLF::Features::Portals::CaptureDump
 		void Clear()
 		{
 			state = State::Idle;
+			capture = 0;
 			frame = ~0u;
 			walk.clear();
 			roots.clear();
@@ -105,7 +106,6 @@ namespace DCLF::Features::Portals::CaptureDump
 				text += "No full judge ran between the walk and the capture's end: no root lines.\n";
 		}
 		Clear();
-		capture = 0;
 		return taken;
 	}
 
@@ -113,7 +113,6 @@ namespace DCLF::Features::Portals::CaptureDump
 	{
 		std::lock_guard lock(mutex);
 		Clear();
-		capture = 0;
 	}
 
 	bool ClaimWalk(std::uint32_t& a_capture)

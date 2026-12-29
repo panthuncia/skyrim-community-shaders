@@ -164,7 +164,6 @@ namespace DCLF::Features::Portals
 						return;
 					}
 				}
-				a_placement.landedKind = Placement::kNeither;
 			}
 
 			std::string LandedText(const Placement& a_placement)

@@ -9,6 +9,7 @@
 #include "Utils/Format.h"
 
 #include <ankerl/unordered_dense.h>
+#include <fmt/ranges.h>
 
 #include <algorithm>
 #include <array>
@@ -92,14 +93,19 @@ namespace DCLF::Features::Portals::History
 				a_add(*current);
 		}
 
+		/** @brief Adds a_row, or counts it in a_dropped past a_max rows. */
+		template <class T>
+		void AddCapped(std::vector<T>& a_rows, std::size_t a_max, std::size_t& a_dropped, std::type_identity_t<T> a_row)
+		{
+			if (a_rows.size() < a_max)
+				a_rows.push_back(std::move(a_row));
+			else
+				++a_dropped;
+		}
+
 		std::string RoomList(const std::vector<std::int32_t>& a_rooms)
 		{
-			if (a_rooms.empty())
-				return "-";
-			std::string out;
-			for (const auto room : a_rooms)
-				out += fmt::format("{}{}", out.empty() ? "" : ";", room);
-			return out;
+			return a_rooms.empty() ? "-" : fmt::format("{}", fmt::join(a_rooms, ";"));
 		}
 
 		std::vector<std::int32_t> Sorted(std::vector<std::int32_t> a_rooms)
@@ -205,7 +211,6 @@ namespace DCLF::Features::Portals::History
 			Tally tally;
 			std::vector<Run> runs;  // consecutive frames with the same answer, in the drawn view only
 			std::size_t runsLeftOut = 0;
-			bool flipped = false;  // visible in one frame and culled in another while in the drawn view
 		};
 
 		struct ViewCounts
@@ -240,11 +245,7 @@ namespace DCLF::Features::Portals::History
 				}
 				counts.evaluated = true;
 				ShadowCameras::Planes drawn;
-				RE::NiTransform world;
-				world.rotate = view.rotation;
-				world.translate = { view.eye[0], view.eye[1], view.eye[2] };
-				world.scale = 1.0f;
-				ShadowCameras::FrustumPlanes(view.frustum, world, drawn);
+				ShadowCameras::FrustumPlanes(view.frustum, ::DCLF::Portals::CameraWorld(view.rotation, { view.eye[0], view.eye[1], view.eye[2] }), drawn);
 				// The frame uploaded the drawn camera's walk, or without one the context's (the game camera's walk).
 				const std::span<const std::uint32_t> game(context->second->programs);
 				const std::span<const std::uint32_t> words = view.drawn ? std::span<const std::uint32_t>(view.drawn->words) : game;
@@ -303,8 +304,6 @@ namespace DCLF::Features::Portals::History
 						++track.runsLeftOut;
 				}
 			}
-			for (auto& track : a_tracks)
-				track.flipped = track.tally.Of(Cull::Visible) && track.tally.Of(Cull::Visible) < track.tally.inView;
 		}
 
 		std::string ViewsCsv(const Recording& a_r, const std::vector<ViewCounts>& a_counts)
@@ -389,32 +388,20 @@ namespace DCLF::Features::Portals::History
 				out += "No roots: no full judge ran after the window's portal dump (portals.txt says why).\n";
 				return out;
 			}
-			std::vector<std::size_t> viewPlane, flipped, gameOnly, drawnOnly;
-			for (std::size_t i = 0; i < a_tracks.size(); ++i) {
-				if (a_tracks[i].tally.Of(Cull::ViewPlane))
-					viewPlane.push_back(i);
-				if (a_tracks[i].flipped)
-					flipped.push_back(i);
-				if (a_tracks[i].tally.gameOnly)
-					gameOnly.push_back(i);
-				if (a_tracks[i].tally.drawnOnly)
-					drawnOnly.push_back(i);
-			}
-			const auto section = [&](std::string_view a_title, const std::vector<std::size_t>& a_roots) {
-				out += fmt::format("\n[{}: {} roots]\n", a_title, a_roots.size());
-				std::size_t lines = 0;
-				for (const auto i : a_roots) {
-					if (lines++ >= kMaxRootLines) {
-						out += fmt::format("... {} more roots\n", a_roots.size() - kMaxRootLines);
-						break;
-					}
-					out += RootLine(a_r.roots[i], a_tracks[i]) + '\n';
-				}
+			const auto section = [&](std::string_view a_title, auto&& a_listed) {
+				std::string lines;
+				std::size_t roots = 0;
+				for (std::size_t i = 0; i < a_tracks.size(); ++i)
+					if (a_listed(a_tracks[i].tally) && roots++ < kMaxRootLines)
+						lines += RootLine(a_r.roots[i], a_tracks[i]) + '\n';
+				out += fmt::format("\n[{}: {} roots]\n{}", a_title, roots, lines);
+				if (roots > kMaxRootLines)
+					out += fmt::format("... {} more roots\n", roots - kMaxRootLines);
 			};
-			section("culled by the walk's view planes while in the drawn view", viewPlane);
-			section("visible in some frames and culled in others while in the drawn view", flipped);
-			section("replay: culled by the game camera's walk, visible by the drawn camera's, while in the drawn view", gameOnly);
-			section("replay: culled by the drawn camera's walk, visible by the game camera's, while in the drawn view", drawnOnly);
+			section("culled by the walk's view planes while in the drawn view", [](const Tally& t) { return t.Of(Cull::ViewPlane) != 0; });
+			section("visible in some frames and culled in others while in the drawn view", [](const Tally& t) { return t.Of(Cull::Visible) && t.Of(Cull::Visible) < t.inView; });
+			section("replay: culled by the game camera's walk, visible by the drawn camera's, while in the drawn view", [](const Tally& t) { return t.gameOnly != 0; });
+			section("replay: culled by the drawn camera's walk, visible by the game camera's, while in the drawn view", [](const Tally& t) { return t.drawnOnly != 0; });
 			struct RoomTotal
 			{
 				std::uint32_t roots = 0;
@@ -451,7 +438,7 @@ namespace DCLF::Features::Portals::History
 					flags += " ENGINE-DIFFERS";
 				if (walked && std::string_view(l.verdict).starts_with("kept") && finalRooms != walk)
 					flags += " STALE";
-				if (l.placedSet && Sorted(l.placed) != walk && walked)
+				if (l.placedSet && walked && finalRooms != walk)
 					flags += " PLACE-DIFFERS";
 				if (!l.holding.empty() && !Shares(l.holding, finalRooms))
 					flags += " NOT-HOLDING";
@@ -603,7 +590,7 @@ namespace DCLF::Features::Portals::History
 
 	std::shared_ptr<Recording> Take()
 	{
-		Detail::recording.store(false, std::memory_order_release);
+		End();
 		std::shared_ptr<Recording> taken;
 		{
 			std::lock_guard lock(mutex);
@@ -620,7 +607,7 @@ namespace DCLF::Features::Portals::History
 
 	void Cancel()
 	{
-		Detail::recording.store(false, std::memory_order_release);
+		End();
 		std::lock_guard lock(mutex);
 		current.reset();
 	}
@@ -671,22 +658,12 @@ namespace DCLF::Features::Portals::History
 
 	void NoteGraph(std::string a_text)
 	{
-		WithRecording([&](Recording& a_r) {
-			if (a_r.graphs.size() < kMaxGraphs)
-				a_r.graphs.push_back(std::move(a_text));
-			else
-				++a_r.graphsDropped;
-		});
+		WithRecording([&](Recording& a_r) { AddCapped(a_r.graphs, kMaxGraphs, a_r.graphsDropped, std::move(a_text)); });
 	}
 
 	void NoteBoundChange(std::string a_line)
 	{
-		WithRecording([&](Recording& a_r) {
-			if (a_r.boundChanges.size() < kMaxLines)
-				a_r.boundChanges.push_back(std::move(a_line));
-			else
-				++a_r.boundChangesDropped;
-		});
+		WithRecording([&](Recording& a_r) { AddCapped(a_r.boundChanges, kMaxLines, a_r.boundChangesDropped, std::move(a_line)); });
 	}
 
 	void NoteTimeline(std::uint32_t a_sceneFrame, std::string a_line)
@@ -727,47 +704,31 @@ namespace DCLF::Features::Portals::History
 				return;
 			}
 			// Its roots are not evaluated, so the words are not needed.
-			auto drawn = std::make_shared<::DCLF::Portals::DrawnWalk>();
-			drawn->generation = view.drawn->generation;
-			drawn->reached = view.drawn->reached;
-			drawn->unbound = view.drawn->unbound;
-			drawn->ms = view.drawn->ms;
-			view.drawn = std::move(drawn);
+			const auto& drawn = *view.drawn;
+			view.drawn = std::make_shared<::DCLF::Portals::DrawnWalk>(
+				::DCLF::Portals::DrawnWalk{ .generation = drawn.generation, .reached = drawn.reached, .unbound = drawn.unbound, .ms = drawn.ms });
 		});
 	}
 
 	void NoteShadowPicks(std::uint64_t a_renderFrame, std::uint32_t a_sceneFrame, std::string_view a_source, std::span<const ShadowPick> a_picks)
 	{
 		WithRecording([&](Recording& a_r) {
-			if (a_r.picks.size() >= kMaxFrames) {
-				++a_r.dropped;
-				return;
-			}
-			a_r.picks.push_back({ a_renderFrame, a_sceneFrame, std::string(a_source), { a_picks.begin(), a_picks.end() } });
+			AddCapped(a_r.picks, kMaxFrames, a_r.dropped, { a_renderFrame, a_sceneFrame, std::string(a_source), { a_picks.begin(), a_picks.end() } });
 		});
 	}
 
 	void NoteLocalShadows(std::uint64_t a_renderFrame, std::uint32_t a_cacheFrame, std::uint64_t a_inputs, std::span<const LocalShadowRow> a_rows)
 	{
 		WithRecording([&](Recording& a_r) {
-			if (a_r.localShadows.size() >= kMaxFrames) {
-				++a_r.dropped;
-				return;
-			}
-			a_r.localShadows.push_back({ a_renderFrame, a_cacheFrame, a_inputs, { a_rows.begin(), a_rows.end() } });
+			AddCapped(a_r.localShadows, kMaxFrames, a_r.dropped, { a_renderFrame, a_cacheFrame, a_inputs, { a_rows.begin(), a_rows.end() } });
 		});
 	}
 
 	void NoteSelection(std::vector<LightRow> a_rows)
 	{
 		WithRecording([&](Recording& a_r) {
-			for (auto& row : a_rows) {
-				if (a_r.lights.size() >= kMaxLightRows) {
-					++a_r.lightsDropped;
-					continue;
-				}
-				a_r.lights.push_back(std::move(row));
-			}
+			for (auto& row : a_rows)
+				AddCapped(a_r.lights, kMaxLightRows, a_r.lightsDropped, std::move(row));
 		});
 	}
 

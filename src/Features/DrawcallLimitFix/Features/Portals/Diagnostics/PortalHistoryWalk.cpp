@@ -51,14 +51,17 @@ namespace DCLF
 		// BSMultiBoundRoom's vfunc 0x3F.
 		using QPointWithinFn = bool (*)(const void*, const RE::NiPoint3*);
 
-		std::int32_t IndexIn(const void* a_graph, const void* a_room)
+		std::span<const void* const> GraphRoomsOf(const void* a_graph)
 		{
 			const auto* rooms = a_graph ? At<const void* const*>(a_graph, kGraphRooms) : nullptr;
-			const std::uint32_t count = rooms ? At<std::uint32_t>(a_graph, kGraphRoomCount) : 0;
-			for (std::uint32_t i = 0; i < count; ++i)
-				if (rooms[i] == a_room)
-					return static_cast<std::int32_t>(i);
-			return -1;
+			return { rooms, rooms ? At<std::uint32_t>(a_graph, kGraphRoomCount) : 0 };
+		}
+
+		std::int32_t IndexIn(const void* a_graph, const void* a_room)
+		{
+			const auto rooms = GraphRoomsOf(a_graph);
+			const auto it = std::ranges::find(rooms, a_room);
+			return it != rooms.end() ? static_cast<std::int32_t>(it - rooms.begin()) : -1;
 		}
 	}
 
@@ -75,11 +78,9 @@ namespace DCLF
 
 		std::vector<std::int32_t> HoldingRooms(const RE::NiPoint3& a_point)
 		{
-			const void* graph = SceneGraph();
-			const auto* rooms = graph ? At<const void* const*>(graph, kGraphRooms) : nullptr;
-			const std::uint32_t count = rooms ? At<std::uint32_t>(graph, kGraphRoomCount) : 0;
+			const auto rooms = GraphRoomsOf(SceneGraph());
 			std::vector<std::int32_t> out;
-			for (std::uint32_t i = 0; i < count; ++i)
+			for (std::size_t i = 0; i < rooms.size(); ++i)
 				if (rooms[i] && (*reinterpret_cast<QPointWithinFn const* const*>(rooms[i]))[0x3F](rooms[i], &a_point))
 					out.push_back(static_cast<std::int32_t>(i));
 			return out;
@@ -98,7 +99,7 @@ namespace DCLF
 			}
 			return;
 		}
-		const std::uint32_t rooms = At<const void* const*>(a_graph, kGraphRooms) ? At<std::uint32_t>(a_graph, kGraphRoomCount) : 0;
+		const auto rooms = static_cast<std::uint32_t>(GraphRoomsOf(a_graph).size());
 		const std::uint32_t portals = ListCount(a_graph, kGraphPortals), occluders = ListCount(a_graph, kGraphOccluders);
 		const bool changedGraph = a_graph != h.timelineGraph;
 		if (!changedGraph && !a_roomsChanged && rooms == h.timelineRooms && portals == h.timelinePortals && occluders == h.timelineOccluders)
@@ -117,8 +118,8 @@ namespace DCLF
 
 	std::string PortalViews::DescribeGraph(const void* a_graph, std::string_view a_why) const
 	{
-		const auto* graphRooms = At<const void* const*>(a_graph, kGraphRooms);
-		const std::uint32_t roomCount = graphRooms ? At<std::uint32_t>(a_graph, kGraphRoomCount) : 0;
+		const auto graphRooms = GraphRoomsOf(a_graph);
+		const auto roomCount = static_cast<std::uint32_t>(graphRooms.size());
 		const auto& alwaysRenderArray = *reinterpret_cast<const RE::BSTArray<RE::NiPointer<RE::NiAVObject>>*>(static_cast<const std::byte*>(a_graph) + kGraphAlwaysRender);
 		std::string out = fmt::format("[graph {} of cell {:08X} at scene frame {}: {}]\n", a_graph, At<std::uint32_t>(a_graph, kGraphCell), frame.sceneFrame, a_why);
 		out += fmt::format("rooms {}, graph portals {}, graph occluders {}, always-render children {}; DCLF's graph version {}, shared nodes {}, engine walk {}\n", roomCount,
@@ -147,8 +148,7 @@ namespace DCLF
 			// A child outside the room's bound: the bound was not refreshed since the child moved or attached.
 			std::uint32_t children = 0, outside = 0;
 			std::string firstOutside;
-			const auto* asNode = static_cast<const RE::NiNode*>(room);  // lifetime-ok: a room of the graph's list, in the walk
-			for (const auto& child : asNode->GetChildren()) {
+			for (const auto& child : node->GetChildren()) {
 				if (!child)
 					continue;
 				++children;
@@ -201,10 +201,7 @@ namespace DCLF
 				IndexIn(a_graph, a), IndexIn(a_graph, b), shared, shared ? NameOf(shared) : "", program, At<float>(portal, kShapeCentre),
 				At<float>(portal, kShapeCentre + 4), At<float>(portal, kShapeCentre + 8), At<float>(portal, kShapeHalfX), At<float>(portal, kShapeHalfY));
 		}
-		std::uint32_t staleShared = 0;
-		for (const auto& node : sharedNodes)
-			if (!portalShared.contains(node.node))
-				++staleShared;
+		const auto staleShared = std::ranges::count_if(sharedNodes, [&](const SharedNode& a_node) { return !portalShared.contains(a_node.node); });
 		// Only counts: portals.txt has the occluders' states.
 		std::uint32_t planeCount = 0, boxCount = 0;
 		const auto count = [&](const void* a_occluder) {
@@ -220,7 +217,7 @@ namespace DCLF
 			if (child)
 				always += fmt::format("{}'{}' ({:.0f} {:.0f} {:.0f}) r {:.0f}", always.empty() ? "" : ", ", NameOf(child.get()), child->worldBound.center.x,
 					child->worldBound.center.y, child->worldBound.center.z, child->worldBound.radius);
-		const bool sameRooms = roomList.size() == roomCount && (roomCount == 0 || std::equal(roomList.begin(), roomList.end(), graphRooms));
+		const bool sameRooms = std::ranges::equal(roomList, graphRooms);
 		bool sameAlways = alwaysRenderList.size() == alwaysRenderArray.size();
 		for (std::size_t i = 0; sameAlways && i < alwaysRenderList.size(); ++i)
 			sameAlways = alwaysRenderList[i] == alwaysRenderArray[static_cast<std::uint32_t>(i)].get();
@@ -278,16 +275,10 @@ namespace DCLF
 		row.eye = { camera.eye.x, camera.eye.y, camera.eye.z };
 		for (std::uint32_t r = 0; r < 3; ++r)
 			row.forward[r] = At<float>(camera.camera, kCameraRotation + 4 * (3 * r));
-		const auto indexOf = [&](const void* a_room) -> std::int32_t {
-			if (roomIndex)
-				if (const auto it = roomIndex->find(a_room); it != roomIndex->end())
-					return static_cast<std::int32_t>(it->second);
-			return -1;
-		};
-		row.cameraRoom = frame.cameraRoom ? indexOf(frame.cameraRoom) : -1;
+		row.cameraRoom = frame.cameraRoom ? Portals::GraphIndexOf(roomIndex.get(), frame.cameraRoom) : -1;
 		row.reached.reserve(frame.roomKeys.size());
 		for (const void* room : frame.roomKeys)
-			row.reached.push_back(indexOf(room));
+			row.reached.push_back(Portals::GraphIndexOf(roomIndex.get(), room));
 		row.popped = static_cast<std::uint32_t>(frame.accumulated.size());
 		row.unbound = frame.visibleUnbound;
 		row.sharedNodes = static_cast<std::uint32_t>(sharedNodes.size());

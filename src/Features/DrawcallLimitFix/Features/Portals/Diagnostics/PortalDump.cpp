@@ -53,10 +53,10 @@ namespace DCLF
 		}
 
 		/** @brief A token stream in short form: "&(" AND, "|(" OR, ")" close, "P3" a portal test on set 3, "O3" an occluder test. */
-		std::string DumpTokens(const DumpOp* a_ops, std::uint32_t a_count)
+		std::string DumpTokens(const DumpOp* a_ops, std::size_t a_count)
 		{
 			std::string out;
-			for (std::uint32_t i = 0; i < a_count; ++i) {
+			for (std::size_t i = 0; i < a_count; ++i) {
 				const std::uint32_t w = a_ops[i].word;
 				if (!out.empty())
 					out += ' ';
@@ -82,6 +82,11 @@ namespace DCLF
 				if ((a_set.mask >> p) & 1)
 					out += fmt::format(" {} ({:.4f} {:.4f} {:.4f} {:.1f})", p, a_set.plane[p][0], a_set.plane[p][1], a_set.plane[p][2], a_set.plane[p][3]);
 			return out;
+		}
+
+		std::string DumpStream(const PortalModel::Program& a_program)
+		{
+			return DumpTokens(a_program.ops.data(), std::min<std::size_t>(a_program.freeOp, a_program.ops.size()));
 		}
 
 		/** @brief Whether two sets agree: the mask exactly, the active planes within rounding. */
@@ -197,18 +202,14 @@ namespace DCLF
 		};
 		DumpEngineProgram DumpReadEngine(const std::byte* a_frustum)
 		{
-			DumpEngineProgram e;
-			e.ops = At<const DumpOp*>(a_frustum, kDumpFrustumOps);
-			e.sets = At<const DumpSet*>(a_frustum, kDumpFrustumSets);
-			e.freeOp = At<std::uint32_t>(a_frustum, kDumpFrustumFreeOp);
-			e.freePlane = At<std::uint32_t>(a_frustum, kDumpFrustumFreePlane);
-			e.skipView = At<std::uint8_t>(a_frustum, kDumpFrustumSkipView) != 0;
+			const auto* ops = At<const DumpOp*>(a_frustum, kDumpFrustumOps);
+			const auto* sets = At<const DumpSet*>(a_frustum, kDumpFrustumSets);
 			// A frustum the engine never grew has no arrays.
-			if (!e.ops)
-				e.freeOp = 0;
-			if (!e.sets)
-				e.freePlane = 0;
-			return e;
+			return { .ops = ops,
+				.sets = sets,
+				.freeOp = ops ? At<std::uint32_t>(a_frustum, kDumpFrustumFreeOp) : 0,
+				.freePlane = sets ? At<std::uint32_t>(a_frustum, kDumpFrustumFreePlane) : 0,
+				.skipView = At<std::uint8_t>(a_frustum, kDumpFrustumSkipView) != 0 };
 		}
 
 		/** @brief Our program against the engine's: the counts, the first differing token, the first differing set, then SAME or DIFFERS. */
@@ -259,9 +260,8 @@ namespace DCLF
 	{
 		if (!a_room)
 			return "unbound";
-		if (roomIndex)
-			if (const auto it = roomIndex->find(a_room); it != roomIndex->end())
-				return fmt::format("room {}", it->second);
+		if (const auto index = Portals::GraphIndexOf(roomIndex.get(), a_room); index >= 0)
+			return fmt::format("room {}", index);
 		return fmt::format("room {} (not in the graph's list)", a_room);
 	}
 
@@ -346,11 +346,9 @@ namespace DCLF
 				}
 			return first;
 		};
-		const auto programNumber = [&](const void* a_room) -> std::int64_t {
-			if (roomIndex)
-				if (const auto it = roomIndex->find(a_room); it != roomIndex->end())
-					return 1 + static_cast<std::int64_t>(it->second);
-			return -1;
+		const auto programNumber = [&](const void* a_room) {
+			const auto index = Portals::GraphIndexOf(roomIndex.get(), a_room);
+			return index < 0 ? -1 : 1 + index;
 		};
 		for (std::size_t i = 0; i < frame.roomKeys.size(); ++i) {
 			const void* room = frame.roomKeys[i];
@@ -378,7 +376,7 @@ namespace DCLF
 				continue;
 			}
 			Note("program {} = shared node {} ({} and {}): {} ops {} sets{}; stream: {}", number, shared.node, RoomLabel(shared.rooms[0]), RoomLabel(shared.rooms[1]),
-				p.freeOp, p.freePlane, p.finalized ? "" : " (the view test alone)", DumpTokens(p.ops.data(), std::min<std::uint32_t>(p.freeOp, static_cast<std::uint32_t>(p.ops.size()))));
+				p.freeOp, p.freePlane, p.finalized ? "" : " (the view test alone)", DumpStream(p));
 		}
 		Note("program {} = the always-render children: {}", 1 + roomList.size() + sharedNodes.size(),
 			frame.accumulated.empty() ? "unbound space's (no popped room)" : "the view test alone");
@@ -396,14 +394,14 @@ namespace DCLF
 
 		// Every room, program 1 and the start rooms first. "op N" in a verdict is one of the records written here.
 		std::vector<const void*> decode;
-		if (!roomList.empty() && roomList[0])
-			decode.push_back(roomList[0]);
-		for (const void* room : dump.startRooms)
-			if (std::find(decode.begin(), decode.end(), room) == decode.end())
-				decode.push_back(room);
-		for (const void* room : roomList)
-			if (room && std::find(decode.begin(), decode.end(), room) == decode.end())
-				decode.push_back(room);
+		const auto decodeOnce = [&](const void* a_room) {
+			if (a_room && std::ranges::find(decode, a_room) == decode.end())
+				decode.push_back(a_room);
+		};
+		if (!roomList.empty())
+			decodeOnce(roomList[0]);
+		std::ranges::for_each(dump.startRooms, decodeOnce);
+		std::ranges::for_each(roomList, decodeOnce);
 		for (const void* room : decode) {
 			const auto number = programNumber(room);
 			const auto found = FindRoom(room);
@@ -412,7 +410,7 @@ namespace DCLF
 				continue;
 			}
 			const auto& p = frame.rooms[found];
-			Note("program {} stream: {}", number, DumpTokens(p.ops.data(), std::min<std::uint32_t>(p.freeOp, static_cast<std::uint32_t>(p.ops.size()))));
+			Note("program {} stream: {}", number, DumpStream(p));
 			if (p.freeOp && p.finalized) {
 				try {
 					const auto compiled = PortalBytecode::Lower<DumpOp>(std::span(p.ops).first(std::min<std::size_t>(p.freeOp + 3, p.ops.size())), p.firstOp, p.freePlane);
@@ -541,19 +539,14 @@ namespace DCLF
 			return word(kPortalHeaderBytes / 4 + std::size_t(a_program) * (kPortalDirectoryBytes / 4) + a_word);
 		};
 		const auto reached = [&](std::uint32_t a_program) { return a_program < programCount && (a_program == 0 || (entryWord(a_program, 0) & kPortalReached)); };
-		const auto roomOf = [&](const void* a_node) -> std::int64_t {
-			if (rooms)
-				if (const auto it = rooms->find(a_node); it != rooms->end())
-					return it->second;
-			return -1;
-		};
+		const auto roomOf = [&](const void* a_node) { return Portals::GraphIndexOf(rooms, a_node); };
 		// A portal shared node's program, else -1.
 		const auto* contextShared = context ? context->sharedPrograms.get() : nullptr;
-		const auto sharedOf = [&](const void* a_node) -> std::int64_t {
-			if (contextShared)
-				if (const auto it = contextShared->find(a_node); it != contextShared->end())
-					return it->second;
-			return -1;
+		const auto sharedOf = [&](const void* a_node) { return Portals::GraphIndexOf(contextShared, a_node); };
+		// The depth of the nearest room or portal shared node, or the chain's length without one.
+		const auto nearestGate = [&](const std::vector<const void*>& a_chain) {
+			const auto it = std::ranges::find_if(a_chain, [&](const void* a_node) { return roomOf(a_node) >= 0 || sharedOf(a_node) >= 0; });
+			return static_cast<std::size_t>(it - a_chain.begin());
 		};
 		// Whether the chain ends at an always-render child, as ProgramsOf finds it.
 		const auto alwaysRenderTop = [&](const std::vector<const void*>& a_chain) {
@@ -586,17 +579,11 @@ namespace DCLF
 				float listed[4]{};
 				if (const auto table = ScenePublish::NewestTable())
 					(void)table->BoundOf(root, listed);
-				std::int64_t room = -1;
-				const void* shared = nullptr;
 				const auto rootChain = DumpFacts(root).chain;
-				for (const void* node : rootChain) {
-					if ((room = roomOf(node)) >= 0)
-						break;
-					if (sharedOf(node) >= 0) {
-						shared = node;
-						break;
-					}
-				}
+				const auto depth = nearestGate(rootChain);
+				const void* nearest = depth < rootChain.size() ? rootChain[depth] : nullptr;
+				const auto room = nearest ? roomOf(nearest) : -1;
+				const void* shared = room < 0 ? nearest : nullptr;
 				const std::string under = rootChain.empty()                      ? std::string(", no chain record") :
 				                          shared                                 ? fmt::format(", shared node {}", shared) :
 				                          room < 0 && alwaysRenderTop(rootChain) ? std::string(", always-render") :
@@ -620,12 +607,7 @@ namespace DCLF
 			const auto boundState = table ? table->BoundOf(root, bound) : ScenePublish::ChainState::Unknown;
 			const auto gates = DumpFacts(root);
 			const auto& chain = gates.chain;
-			std::size_t roomDepth = chain.size();
-			for (std::size_t d = 0; d < chain.size(); ++d)
-				if (roomOf(chain[d]) >= 0 || sharedOf(chain[d]) >= 0) {
-					roomDepth = d;
-					break;
-				}
+			const auto roomDepth = nearestGate(chain);
 			std::string why;
 			if (program == kPortalNoProgram)
 				why = chain.empty() ? "no chain record" : "no rooms index";
