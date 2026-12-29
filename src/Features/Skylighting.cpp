@@ -15,6 +15,7 @@
 #include "Utils/SphericalHarmonics.h"
 #include "Utils/VersionedRelocation.h"
 
+#include <bit>
 #include <numbers>
 
 #define I18N_KEY_PREFIX "feature.skylighting."
@@ -241,47 +242,32 @@ bool Skylighting::UpdatesThisFrame() const
 	return skyMapDrawn && occlusionFrame == RenderGraph::FrameClock::BeginFrame() && Snapshot::Core().fullSky && !Util::IsInterior();
 }
 
-Skylighting::SkyMapSample Skylighting::BeginSkyMap(bool a_zenithReady)
+void Skylighting::PlaceSkyOcclusionMap()
 {
-	zenithFrame = zenithDue && a_zenithReady;
-	return { zenithFrame ? float3{ 0.0f, 0.0f, -1.0f } : occlusionDirection, zenithFrame ? ZENITH_OCCLUSION_EXTENT : occlusionDistance };
-}
-
-void Skylighting::KeepSkyProjection(const REX::W32::XMFLOAT4X4& a_projection)
-{
+	ZoneScopedN("Skylighting - Setup Projection");
+	zenithFrame = zenithDue && SkylightingPasses::Get().ZenithReady();
+	const auto* block = Snapshot::PrecipitationOcclusion::Current();
+	const auto& drawn = Snapshot::FrameCamera::View();
+	if (!block || !block->mask.valid || !drawn.valid)
+		return;
+	// The engine's ComputeProjection reads the camera's previous forward. A capture is placed from its own direction alone.
+	const RE::NiPoint3 forward = zenithFrame ? RE::NiPoint3{ 0.0f, 0.0f, -1.0f } : RE::NiPoint3{ occlusionDirection.x, occlusionDirection.y, occlusionDirection.z };
+	// Placed at the drawn eye, which the probes' positions are relative to (Util::GetEyePosition), ahead along the drawn camera's
+	// forward: late look and the presentation blend move both off the game camera's.
+	auto eye = Snapshot::PrecipitationOcclusion::EyeOf(drawn);
+	eye.position = Snapshot::FrameCamera::DrawnEye();
+	const Snapshot::PrecipitationOcclusion::ProjectionInputs inputs{ forward, zenithFrame ? ZENITH_OCCLUSION_EXTENT : occlusionDistance, forward, eye, block->fixed };
+	occlusionCamera = Snapshot::PrecipitationOcclusion::Compute(inputs, zenithFrame ? nullptr : &QuarterFrustum);
+	globals::features::drawcallLimitFix.OcclusionView(DrawcallLimitFix::kSkyOcclusion);
+	const auto projection = std::bit_cast<REX::W32::XMFLOAT4X4>(Snapshot::PrecipitationOcclusion::Projection(occlusionCamera, eye.position));
 	if (zenithFrame) {
-		const auto eye = Snapshot::FrameCamera::DrawnEye();
-		zenithDrawn = { a_projection, float3{ eye.x, eye.y, eye.z }, true };
+		zenithDrawn = { projection, float3{ eye.position.x, eye.position.y, eye.position.z }, true };
 		return;
 	}
 	// Every probe needs this same basis, so it is evaluated once per capture.
 	const auto basis = SphericalHarmonics::Scale(SphericalHarmonics::Evaluate(-occlusionDirection), 4.0f * std::numbers::pi_v<float>);  // 4 pi from Monte Carlo
 	OcclusionSHBasis4Pi = float4{ basis.c0, basis.c1[0], basis.c1[1], basis.c1[2] };
-	OcclusionTransform = a_projection;
-}
-
-void Skylighting::PlaceSkyOcclusionMap()
-{
-	ZoneScopedN("Skylighting - Setup Projection");
-	const auto sample = BeginSkyMap(SkylightingPasses::Get().ZenithReady());
-	const auto* block = Snapshot::PrecipitationOcclusion::Current();
-	const auto& drawn = Snapshot::FrameCamera::View();
-	if (!block || !block->mask.valid || !drawn.valid)
-		return;
-	// The engine's ComputeProjection reads the camera's previous forward. A sample is placed from its own direction alone.
-	const RE::NiPoint3 forward{ sample.direction.x, sample.direction.y, sample.direction.z };
-	// Placed at the drawn eye, which the probes' positions are relative to (Util::GetEyePosition), ahead along the drawn camera's
-	// forward: late look and the presentation blend move both off the game camera's.
-	auto eye = Snapshot::PrecipitationOcclusion::EyeOf(drawn);
-	eye.position = Snapshot::FrameCamera::DrawnEye();
-	const Snapshot::PrecipitationOcclusion::ProjectionInputs inputs{ forward, sample.cubeSize, forward, eye, block->fixed };
-	occlusionCamera = Snapshot::PrecipitationOcclusion::Compute(inputs, zenithFrame ? nullptr : &QuarterFrustum);
-	globals::features::drawcallLimitFix.OcclusionView(DrawcallLimitFix::kSkyOcclusion);
-	const auto projection = Snapshot::PrecipitationOcclusion::Projection(occlusionCamera, inputs.eye.position);
-	REX::W32::XMFLOAT4X4 transform;
-	static_assert(sizeof(transform) == sizeof(projection));
-	std::memcpy(&transform, projection.data(), sizeof(transform));
-	KeepSkyProjection(transform);
+	OcclusionTransform = projection;
 }
 
 void Skylighting::RenderOcclusionAtShadowMaps()

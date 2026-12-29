@@ -133,7 +133,7 @@ public:
 	};
 	ZenithView zenith;       // what the zenith map holds
 	ZenithView zenithDrawn;  // the frame's zenith capture, which the graph copies there
-	// This frame's capture is the zenith one: due (zenithDue, BeginOcclusionFrame), and taken (BeginSkyMap).
+	// This frame's capture is the zenith one: due (BeginOcclusionFrame), and taken (PlaceSkyOcclusionMap).
 	bool zenithDue = false;
 	bool zenithFrame = false;
 	// DCLF drew the sky map this frame (occlusionFrame). A map it did not draw is empty, which would count as open sky.
@@ -152,16 +152,6 @@ public:
 	void BeginOcclusionFrame();
 	/** @brief Whether the probe update takes this frame's sky map, once the occlusion point has passed. */
 	bool UpdatesThisFrame() const;
-	/** @brief The direction the sky map looks along and its box's size. */
-	struct SkyMapSample
-	{
-		float3 direction;
-		float cubeSize;
-	};
-	/** @brief The frame's sample: the zenith one when it is due and a_zenithReady. */
-	SkyMapSample BeginSkyMap(bool a_zenithReady);
-	/** @brief Keeps the sample's projection for the probe update. */
-	void KeepSkyProjection(const REX::W32::XMFLOAT4X4& a_projection);
 	/**
 	 * @brief The sky map's camera and projection from the frame's precipitation block, and DCLF's view of the map.
 	 */
@@ -171,8 +161,7 @@ public:
 
 	/** @brief Queues a full rebuild of the probes. */
 	void ResetSkylighting();
-	/** @brief Whether a Prepass under the sky ran, so the main view's draws read the volumes also in a frame that does not update them. */
-	bool ProbeVolumesStand() const { return probeVolumesStand; }
+	// A Prepass under the sky ran, so the main view's draws read the volumes also in a frame that does not update them.
 	bool probeVolumesStand = false;
 
 	//////////////////////////////////////////////////////////////////////////////////
