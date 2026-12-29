@@ -1300,6 +1300,11 @@ float3 GetWorldMapBaseColor(float3 sampledBaseColor, float3 workingBaseColor, fl
 #		define EM_TERRAIN_OBJECT_BLEND 12.0
 #	endif
 
+// Legacy shaders taking terrain pages match TruePBR land's lighting where the page was baked from it.
+#	if (defined(EM_LOD_TERRAIN) || defined(EM_TERRAIN_VT_OBJECTS)) && !defined(TRUE_PBR)
+#		define EM_PAGE_PBR
+#	endif
+
 #	if defined(EMAT) && (defined(ENVMAP) || defined(MULTI_LAYER_PARALLAX) || defined(EYE))
 #		define EMAT_ENVMAP
 #	endif
@@ -2634,11 +2639,10 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	glossiness = normal.w;
 #	endif  // MODELSPACENORMALS
 
-#	if defined(EM_LOD_TERRAIN) && !defined(TRUE_PBR)
-	// LOD land never runs the TruePBR permutation; where its page was baked from TruePBR land, it shades its
-	// specular as PBR from the page's RMAOS (weight: that page's coverage) so it matches the loaded land.
-	float4 lodPbrRmaos = 0;
-	float lodPbrWeight = 0;
+#	if defined(EM_PAGE_PBR)
+	// RMAOS of a page baked from TruePBR land, and its share of this pixel. LOD land also shades its specular as PBR from it.
+	float4 pagePbrRmaos = 0;
+	float pagePbrWeight = 0;
 #	endif
 #	if defined(EM_LOD_TERRAIN)
 	{
@@ -2665,8 +2669,8 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 			shininess = lerp(shininess, pageShininess, coverage);
 			glossiness = lerp(glossiness, pageGloss, coverage);
 			// A legacy page stores its specular power in normalGloss.z; a TruePBR page leaves it 0 (TerrainVT::PbrShare).
-			lodPbrRmaos = lodTerrain.rmaos;
-			lodPbrWeight = TerrainVT::PbrShare(lodTerrain.normalGloss.z) * coverage;
+			pagePbrRmaos = lodTerrain.rmaos;
+			pagePbrWeight = TerrainVT::PbrShare(lodTerrain.normalGloss.z) * coverage;
 #		endif
 		}
 	}
@@ -3041,7 +3045,8 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 			const float aboveGround = height - (edgeNoise - 0.5) * band;
 			[branch] if (aboveGround < band)
 			{
-				const TerrainVT::Result ground = TerrainVT::Sample(absolutePosition.xy + groundFold * clamp(height, 0.0, band), groundDX, groundDY);
+				const float2 groundPoint = absolutePosition.xy + groundFold * clamp(height, 0.0, band);
+				const TerrainVT::Result ground = TerrainVT::Sample(groundPoint, groundDX, groundDY);
 				// Height blend with the object's luminance against its local mean (a coarse mip) as height: bright relief
 				// stands above the ground and dark crevices fill first, so high-contrast surfaces keep their shapes.
 				const float localMean = Color::RGBToLuminance(LIGHTING_SAMPLE_BIAS(TexColorSampler, SampColorSampler, diffuseUv, 6.0).rgb);
@@ -3056,7 +3061,19 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #			else
 					const float baseBlend = blend;
 #			endif
-					baseColor.rgb = lerp(baseColor.rgb, Color::Albedo(TerrainVT::DecodeAlbedo(ground.albedo.rgb / ground.albedo.a)), baseBlend);
+					float3 groundAlbedo = Color::Albedo(TerrainVT::DecodeAlbedo(ground.albedo.rgb / ground.albedo.a));
+					const float groundPbr = TerrainVT::PbrShare(ground.normalGloss.z);
+					// TruePBR land is darkened by the brightness of its vertex colour (GetPBRVertexColor). Legacy land is not.
+					[branch] if (groundPbr > 0.0 && !SharedData::lodBlendingSettings.DisableTerrainVertexColors)
+					{
+						const float3 vertexAO = ColorManagement::PBRVertexColorToLinear(LodTerrainVertexBrightness(groundPoint).xxx);
+						groundAlbedo *= lerp(1.0, Color::LinearToPBRMaterial(lerp(1.0, vertexAO, SharedData::truePBRSettings.VertexAOStrength)), groundPbr);
+					}
+#			if defined(TRUE_PBR)
+					// This shader scales all its light by PBRLightingScale, legacy land's does not.
+					groundAlbedo /= lerp(Color::PBRLightingScale, 1.0, groundPbr);
+#			endif
+					baseColor.rgb = lerp(baseColor.rgb, groundAlbedo, baseBlend);
 					// The page albedo carries the land's vertex tint in place of the object's.
 					input.Color.rgb = lerp(input.Color.rgb, 1.0, baseBlend);
 					// The page normal is tangent space on the land's basis (tangent +x, bitangent +y), rebuilt around the ground normal.
@@ -3074,6 +3091,8 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 					TerrainVT::LegacySpecular(ground, groundShininess, groundGloss);
 					shininess = lerp(shininess, groundShininess, baseBlend);
 					glossiness = lerp(glossiness, groundGloss, baseBlend);
+					pagePbrRmaos = ground.rmaos;
+					pagePbrWeight = groundPbr * baseBlend;
 #			endif
 				}
 			}
@@ -3259,11 +3278,13 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	material.SpecularColor = 1.0;
 	// PBR pages: GetIndirectLobeWeights runs EnvBRDF where F0 > 0, and the G-buffer gloss is 1 - roughness, so
 	// image-based and deferred reflections follow the page like TruePBR land (min roughness: PBR::Constants).
-	material.F0 = lerp(lodPbrRmaos.w, baseColor.xyz, lodPbrRmaos.y) * lodPbrWeight;
-	material.Roughness = lerp(1.0, clamp(lodPbrRmaos.x, 0.04, 1.0), lodPbrWeight);
-	material.AO = lerp(1.0, lodPbrRmaos.z, lodPbrWeight);
+	material.F0 = lerp(pagePbrRmaos.w, baseColor.xyz, pagePbrRmaos.y) * pagePbrWeight;
+	material.Roughness = lerp(1.0, clamp(pagePbrRmaos.x, 0.04, 1.0), pagePbrWeight);
 #			else
 	material.SpecularColor = hasSpecular ? SpecularColor.xyz : 0;
+#			endif
+#			if defined(EM_PAGE_PBR)
+	material.AO = lerp(1.0, pagePbrRmaos.z, pagePbrWeight);
 #			endif
 	material.rimSoftLightColor = ColorManagement::TextureToWorking(rimSoftLightColor.xyz);
 	material.backLightColor = ColorManagement::TextureToWorking(backLightColor.xyz);
@@ -3818,7 +3839,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 		// Vanilla Blinn-Phong has no N.L: on LOD land's broad normals a low sun lights wide areas of half-vector-aligned
 		// texels it barely reaches, a fresnel-like glare that grows as the view steepens toward the sun.
 		dirLightOutput.specular *= saturate(dot(N, dirLightContext.lightDir));
-		[branch] if (lodPbrWeight > 0.0)
+		[branch] if (pagePbrWeight > 0.0)
 		{
 			// TruePBR land's sun lighting (PBR::GetDirectLightInput without glints, fuzz or thin surfaces).
 			const float roughness = material.Roughness;
@@ -3828,12 +3849,12 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 			const float NdotV = clamp(dot(N, V), EPSILON_DOT_CLAMP, 1.0);
 			const float D = BRDF::D_GGX(roughness, saturate(dot(N, H))) * LightDisk::GGXNormalization(roughness, dirLightContext.lightDisk);
 			const float visibility = BRDF::Vis_SmithJoint(roughness, NdotV, max(NdotL, EPSILON_DOT_CLAMP));
-			const float3 F = BRDF::F_Schlick(material.F0 / lodPbrWeight, saturate(dot(V, H)));
+			const float3 F = BRDF::F_Schlick(material.F0 / pagePbrWeight, saturate(dot(V, H)));
 			// Legacy light units, scaled as EvaluateWetnessLighting scales its PBR lobe in legacy shaders.
 			const float3 pbrSpecular = D * visibility * F * dirLightContext.lightColor * dirLightContext.detailedShadow * NdotL * Color::PBRLightingCompensation * Color::PBRLightingScale;
 			const float microShadow = SharedData::truePBRSettings.EnableMicroShadows != 0 ? lerp(1.0, ApproximateDirectOcculusion(material.AO, dot(N, dirLightContext.lightDir)), SharedData::truePBRSettings.MicroShadowStrength) : 1.0;
-			dirLightOutput.specular = lerp(dirLightOutput.specular, pbrSpecular * microShadow, lodPbrWeight);
-			dirLightOutput.diffuse *= lerp(1.0, (1.0 - F) * microShadow, lodPbrWeight);
+			dirLightOutput.specular = lerp(dirLightOutput.specular, pbrSpecular * microShadow, pagePbrWeight);
+			dirLightOutput.diffuse *= lerp(1.0, (1.0 - F) * microShadow, pagePbrWeight);
 		}
 #		endif
 		dirLightOutput.transmission *= dirTransmissionContactShadow;
@@ -4266,10 +4287,13 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 		GetIndirectLobeWeights(indirectLobeWeights, indirectContext, material,
 			uvOriginal);
 
-#		if defined(EM_LOD_TERRAIN) && !defined(TRUE_PBR)
-	// Ambient occlusion as PBR::GetIndirectLobeWeights applies it; a legacy page's AO is 1, which changes nothing.
-	indirectLobeWeights.diffuse *= MultiBounceAO(material.BaseColor, material.AO);
-	indirectLobeWeights.specular *= SpecularOcclusion(saturate(dot(indirectContext.worldNormal, indirectContext.viewDir)), material.Roughness * material.Roughness, material.AO);
+#		if defined(EM_PAGE_PBR)
+	// The page's ambient occlusion as PBR::GetIndirectLobeWeights applies it. Skin's material.AO is applied elsewhere.
+	[branch] if (pagePbrWeight > 0.0)
+	{
+		indirectLobeWeights.diffuse *= MultiBounceAO(material.BaseColor, material.AO);
+		indirectLobeWeights.specular *= SpecularOcclusion(saturate(dot(indirectContext.worldNormal, indirectContext.viewDir)), material.Roughness * material.Roughness, material.AO);
+	}
 #		endif
 
 #		if defined(CS_SKIN_SHADING) && defined(SSS) && defined(DEFERRED)
@@ -4365,11 +4389,11 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 		specularColor *= Color::PBRLightingScale;
 		indirectLobeWeights.diffuse *= Color::PBRLightingScale;
 	}
-#		elif defined(EM_LOD_TERRAIN)
-	// The PBR sun specular above already carries the scale.
-	const float lodPbrScale = lerp(1.0, Color::PBRLightingScale, lodPbrWeight);
-	color.xyz *= lodPbrScale;
-	indirectLobeWeights.diffuse *= lodPbrScale;
+#		elif defined(EM_PAGE_PBR)
+	// LOD land's PBR sun specular already carries the scale.
+	const float pagePbrScale = lerp(1.0, Color::PBRLightingScale, pagePbrWeight);
+	color.xyz *= pagePbrScale;
+	indirectLobeWeights.diffuse *= pagePbrScale;
 #		endif
 
 	float3 outputAlbedo = indirectLobeWeights.diffuse * vertexColor.xyz;
@@ -4380,8 +4404,8 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	float3 skylightingAlbedo = outputAlbedo;
 #			if defined(TRUE_PBR)
 	skylightingAlbedo /= Color::PBRLightingScale;
-#			elif defined(EM_LOD_TERRAIN)
-	skylightingAlbedo /= lodPbrScale;
+#			elif defined(EM_PAGE_PBR)
+	skylightingAlbedo /= pagePbrScale;
 #			endif
 	Skylighting::ApplySkylighting(color.xyz, directionalAmbientColor, skylightingAlbedo, skylightingDiffuse);
 #		endif

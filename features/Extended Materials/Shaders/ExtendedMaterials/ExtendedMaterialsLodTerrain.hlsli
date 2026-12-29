@@ -96,6 +96,31 @@ bool LodTerrainElevation(float2 world, out float z, out float3 normal)
 	return found;
 }
 
+/// Brightness of the LAND's vertex colour at absolute `world`: its largest channel, which the page albedo leaves out. 1 where the
+/// cell is not loaded.
+float LodTerrainVertexBrightness(float2 world)
+{
+	const float2 p = world / EM_LOD_TERRAIN_VERTEX_UNITS;
+	const int2 g = (int2)floor(p);
+	const float2 f = p - g;
+	const int2 quad = (int2)floor(g / 16.0);
+	int2 texel;
+	uint2 unusedSlices;
+	float3 color = 1.0;
+	[branch] if (LodTerrainQuad(quad, uint2(g - quad * 16), texel, unusedSlices))
+	{
+		color = 0.0;
+		[unroll] for (uint i = 0; i < 4; i++)
+		{
+			const int2 corner = int2(i & 1, i >> 1);
+			const uint c = LodTerrainData.Load(int3(texel + corner, 0)).y >> 16;
+			const float2 weight = lerp(1.0 - f, f, corner);
+			color += weight.x * weight.y * float3((c >> 11) / 31.0, ((c >> 5) & 63) / 63.0, (c & 31) / 31.0);
+		}
+	}
+	return max(max(color.r, color.g), color.b);
+}
+
 // LOD land within this many cells of the camera snaps fully; the snap fades out over the next EM_LOD_TERRAIN_SNAP_FADE_CELLS.
 // The LAND window (C++: LodTerrain, kCells and kRecentreCells) recentres once the camera's cell is more than 4 from its
 // centre, so it always holds the cells within 10 of the camera: the snap ends there, and cells streaming in at the
