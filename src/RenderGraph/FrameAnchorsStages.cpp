@@ -1,5 +1,5 @@
-// Frame anchors: the stages' frame work. Each frame takes a schedule per stage at Begin. Taps stage the clients' values,
-// and a stage's last tap commits them and submits its work. Also the runs at anchors and the stages' build keys.
+// Frame anchors: the stages' frame work. Each stage takes a schedule at Begin, taps stage the clients' values, and the last tap commits
+// them and submits its work.
 
 #include "RenderGraph/FrameAnchorsInternal.h"
 #include "RenderGraph/FrameClock.h"
@@ -34,17 +34,16 @@ namespace FrameAnchors
 
 	namespace
 	{
-		/** @brief A client with work at this run: an active one, whose commit runs. */
+		/** @brief A client with work at this run. */
 		struct RunClient
 		{
 			std::shared_ptr<const ClientDesc> desc;
 			std::array<StepMask, kDeclared> steps{};  // Client::steps
 		};
 
-		/** @brief How deep the calling thread is in Run (InRun). */
+		/** @brief How deep the calling thread is in Run. */
 		thread_local std::uint32_t t_runDepth = 0;
 
-		/** @brief Counts the calling thread into Run for the scope. */
 		struct RunDepthScope
 		{
 			RunDepthScope() { ++t_runDepth; }
@@ -53,7 +52,7 @@ namespace FrameAnchors
 			RunDepthScope& operator=(const RunDepthScope&) = delete;
 		};
 
-		/** @brief Turns off in a_fields what a_key leaves out of a_clients' passes. Nothing without a key, or with a key that has all. */
+		/** @brief Turns off in a_fields what a_key leaves out of a_clients' passes. */
 		template <class Clients>
 		void CutToKey(SegmentFields& a_fields, const BuildKey* a_key, const Clients& a_clients)
 		{
@@ -71,7 +70,7 @@ namespace FrameAnchors
 			}
 		}
 
-		/** @brief A declared segment's fields against its attached build, for the frame slots of a_parity. a_keyed cuts it to what the build's key has present. */
+		/** @brief A declared segment's fields against its attached build. a_keyed cuts them to what the build's key has present. */
 		SegmentFields DescribeDeclared(State& a_state, std::uint32_t a_declared, bool a_declaredByKind, std::uint32_t a_parity, bool a_keyed = true)
 		{
 			if (!a_declaredByKind || !a_state.host)
@@ -81,19 +80,15 @@ namespace FrameAnchors
 				a_state.declaredPasses[a_declared].load(std::memory_order_acquire), a_state.host->BuildGeneration(EpochOfDeclared(a_declared)), key.get(), a_keyed, a_parity);
 		}
 
-		/**
-		* @brief Whether a recording that may still run has to be made again: a backing it bound moved since (a relocation), or it was
-		* made with another timestamp mode. Render owner.
-		*/
+		/** @brief Whether a recording that may still run has to be made again: a relocation moved a backing it bound, or the timestamp mode
+		*  changed. */
 		bool OutOfDate(const org::GraphHost& a_host, const org::EpochRecording& a_recording, std::uint32_t a_slot)
 		{
 			return !a_host.EpochRecordingBackingsCurrent(a_recording, a_slot) || !a_host.EpochRecordingTimestampsCurrent(a_recording);
 		}
 
-		/**
-		* @brief The serial of the older revision whose named versions a_recording holds, or 0. Such a recording holds that
-		* revision's whole version set through its host data, also the versions later revisions replaced. Render owner.
-		*/
+		/** @brief The serial of the older revision whose named versions a_recording holds, or 0. It keeps all of them alive, also the
+		*  replaced ones. */
 		std::uint64_t HeldOlderRevision(const std::shared_ptr<const org::EpochRecording>& a_recording)
 		{
 			const auto* data = a_recording && a_recording->revision ? a_recording->revision->Get<SegmentHostData>() : nullptr;
@@ -102,10 +97,7 @@ namespace FrameAnchors
 			return data->versionsSerial != RenderGraph::Frame::Revision::Mark().revision ? data->versionsSerial : 0;
 		}
 
-		/**
-		* @brief Names the clients whose clientsOn bits differ between two descriptions, as " (on: a, b; off: c)", or empty.
-		* The bits follow the segment's clients in the published snapshot's order. Render owner.
-		*/
+		/** @brief Names the clients whose clientsOn bits differ between two descriptions, as " (on: a, b; off: c)", or empty. */
 		std::string ClientsTurned(const State& a_state, std::uint32_t a_declared, const SegmentFields& a_before, const SegmentFields& a_after)
 		{
 			const std::uint64_t changed = a_before.clientsOn ^ a_after.clientsOn;
@@ -123,10 +115,8 @@ namespace FrameAnchors
 			return fmt::format(" (on: {}; off: {})", on.empty() ? "none" : on, off.empty() ? "none" : off);
 		}
 
-		/**
-		* @brief A segment's schedule for this frame. A slot keeps its schedule until its recording of the new description is ready.
-		* Nothing waits. Graph 0 in the result means the segment is absent this frame. Render owner.
-		*/
+		/** @brief A segment's schedule for this frame. A slot keeps its schedule until its recording of the new description is ready. Graph 0
+		*  in the result means the segment is absent this frame. */
 		SegmentFields Schedule(State& a_state, std::uint32_t a_declared, bool a_world, const RenderGraph::Frame::Description& a_frame)
 		{
 			const auto segment = static_cast<SegmentId>(a_declared);
@@ -134,23 +124,20 @@ namespace FrameAnchors
 			const std::uint32_t slot = a_frame.slot;
 			auto& active = a_state.schedule[a_declared][slot];
 			auto& recordings = a_state.declaredRecordings[a_declared];
-			// A schedule of an older build is gone. Builds attach only at a frame boundary, before this.
+			// Builds attach only at a frame boundary, before this.
 			if (active.recording && !host.EpochRecordingCurrent(*active.recording))
 				active = {};
-			// Versions change only with a frame revision, which installs every member stage's recordings for them. A
-			// schedule that binds a replaced version had a slot published outside one: a tap error, and the slot has no schedule.
+			// Versions change only with a frame revision, which installs every member stage's recordings for them.
 			if (active.recording && !host.EpochRecordingVersionsCurrent(*active.recording, slot)) {
 				Driver::NoteTapError(Driver::TapError::StaleRecording, segment,
 					fmt::format("slot {} of its graph took a version outside a frame revision; versions change only with a revision",
 						host.EpochRecordingStaleVersion(*active.recording, slot)));
 				active = {};
 			}
-			// A staged build switches in with a frame revision, recorded for every slot (Frame::Revision). Until then the slots keep the
-			// attached build's schedule.
+			// A staged build switches in with a frame revision, recorded for every slot. Until then the slots keep the attached build's schedule.
 			const auto epoch = EpochOfDeclared(a_declared);
 			const bool stillStaged = a_world && host.StagedGeneration(epoch) != 0;
-			// The frame's description cut to the attached build's key, and the full one. Taps treat the difference as lagged work.
-			// Described once: the cut to the key comes after the clients' rows, which see the key either way.
+			// The full description, and the one cut to the attached build's key. Taps treat the difference as lagged work.
 			a_state.frameWanted[a_declared] = DescribeDeclared(a_state, a_declared, a_world, a_frame.parity, false);
 			SegmentFields wanted = a_state.frameWanted[a_declared];
 			if (a_world && wanted.graph)
@@ -158,8 +145,7 @@ namespace FrameAnchors
 					const auto key = a_state.declaredKeys[a_declared].load(std::memory_order_acquire);
 					CutToKey(wanted, key.get(), SegmentClients(*built, a_declared));
 				}
-			// A stage outside its frame kinds still gets a first schedule recorded ahead for every slot.
-			// After a kind switch its first frames may lag, but are never blank.
+			// A stage outside its frame kinds gets a first schedule recorded ahead for every slot, so it is never blank after a kind switch.
 			if (!a_world && host.StagedGeneration(epoch) == 0) {
 				const SegmentFields ahead = DescribeDeclared(a_state, a_declared, true, a_frame.parity);
 				for (std::uint32_t s = 0; s < RenderGraphRuntime::kGameFramesInFlight && ahead.graph; ++s) {
@@ -181,18 +167,13 @@ namespace FrameAnchors
 			if (!wanted.graph) {
 				return wanted;
 			}
-			// A recording for an older revision's versions holds that revision's whole set, also versions replaced since. A stage
-			// that was a member of that revision and not of the newer one keeps it. So it records again against the current
-			// versions, and switches once that is ready.
+			// These three keep running, are recorded again, and switch once that is ready. A stage that was a member of an older revision and not
+			// of the newer one still holds the older one's versions.
 			const std::uint64_t heldRevision = HeldOlderRevision(active.recording);
-			// A recording that bound a backing that moved since (a relocation) keeps running: it holds the old backing. It records
-			// again, and the slot switches once that is ready.
 			const bool backingsMoved = active.recording && !host.EpochRecordingBackingsCurrent(*active.recording, slot);
-			// The same when the timestamp mode was switched: the old recording stays valid and only lacks the timings asked for.
 			const bool retimed = active.recording && !host.EpochRecordingTimestampsCurrent(*active.recording);
-			// While a build is staged the attached graph's bindings are frozen, so slots keep what they have.
 			bool waits = false;
-			// What each slot has to run on for this frame's values. The current slot's is wanted.
+			// The current slot's is wanted.
 			const auto describe = [&](std::uint32_t a_parity) { return DescribeDeclared(a_state, a_declared, a_world, a_parity); };
 			RenderGraph::Frame::SlotDescriptions<SegmentFields, decltype(describe)> bySlot(describe);
 			bySlot.Set(slot, wanted);
@@ -204,7 +185,7 @@ namespace FrameAnchors
 					if (ahead == 0)
 						entry = std::move(requested);
 				}
-				// Slot 0's description stands for the wait, whichever slot's frame this is.
+				// Slot 0's description stands for the wait.
 				const auto hash = RenderGraph::Frame::FieldsHash(bySlot.Of(0));
 				if (a_state.waitHash[a_declared] != hash) {
 					a_state.waitHash[a_declared] = hash;
@@ -222,7 +203,7 @@ namespace FrameAnchors
 					                                                       fmt::format("the slot's first schedule on build {}", wanted.graph);
 					active = { wanted, std::move(ready), a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire) };
 					Driver::NoteSwitch(segment, a_frame.frame, slot, a_frame.frame - a_state.waitFrame[a_declared], what);
-					// The UI stage switches its other slots at this boundary too, once their recordings are ready.
+					// The UI stage switches its other slots at this boundary too.
 					for (std::uint32_t s = 0; s < RenderGraphRuntime::kGameFramesInFlight && declaredInfo[a_declared].switchesEverySlot; ++s) {
 						auto& other = a_state.schedule[a_declared][s];
 						if (s == slot)
@@ -237,7 +218,7 @@ namespace FrameAnchors
 					}
 				}
 			}
-			// Nothing waits any more, so the next wait for the same description counts from its own frame.
+			// The next wait for the same description counts from its own frame.
 			if (a_state.waitHash[a_declared] && !waits) {
 				const auto runs = [&](std::uint32_t a_slot) {
 					const auto& scheduled = a_state.schedule[a_declared][a_slot];
@@ -252,8 +233,7 @@ namespace FrameAnchors
 			}
 			a_state.frameRecording[a_declared] = active.recording;
 			a_state.frameBuilt[a_declared] = active.built;
-			// The slot's copy, named now: a stage that does not run every frame (shadow, first person) would otherwise find the ticket
-			// prepared for another copy at its commit and wait while the host's thread prepares it again.
+			// Named now: a stage that does not run every frame would otherwise find the ticket prepared for another copy at its commit, and wait.
 			host.SetEpochCopy(EpochOfDeclared(a_declared), slot);
 			return active.fields;
 		}
@@ -262,9 +242,8 @@ namespace FrameAnchors
 		constexpr double kKeyHold = 10.0;
 
 		/**
-		* @brief A stage's key at Begin. Passes wanted within kKeyHold stay present. A steady scene asks for no build. Render owner.
-		* A build is asked for when the key wants a pass the newest build lacks. Unused passes drop only at the stage's first key or at a
-		* load (AskForKey). Until then their gates skip them: opening a menu switches the frame's kind and must not cost a build.
+		* @brief A stage's key at Begin. Passes wanted within kKeyHold stay present. A build is asked for when the key wants a pass the newest
+		* build lacks. Unused passes drop only at the stage's first key or at a load: opening a menu must not cost a build.
 		*/
 		void UpdateKey(State& a_state, std::uint32_t a_declared, bool a_inRecipe, const RenderGraph::Frame::Description& a_frame)
 		{
@@ -309,8 +288,7 @@ namespace FrameAnchors
 				if (!load || use.clients.empty())
 					return;
 			}
-			// The key keeps what was wanted within the hold. A client never described is unlisted, so it is present whole.
-			// Built in a reused key: most frames compare it and keep nothing. A copy is stored when it is.
+			// A client never described is unlisted, so it is present whole. Built in a reused key, as most frames keep nothing.
 			thread_local BuildKey t_keep;
 			BuildKey* const keep = &t_keep;
 			keep->clients.clear();
@@ -337,7 +315,7 @@ namespace FrameAnchors
 				}
 				keep->clients.push_back(part);
 			}
-			// A stage is never left with nothing to record: its first client stays.
+			// A stage is never left with nothing to record.
 			if (!any && !keep->clients.empty()) {
 				keep->clients.front().present = true;
 				keep->clients.front().rows = keep->clients.front().desc->passRows;
@@ -348,7 +326,7 @@ namespace FrameAnchors
 			const auto next = a_state.nextKeys[a_declared].load(std::memory_order_acquire);
 			const auto builtFrom = hasStaged ? a_state.stagedSnapshots[a_declared].load(std::memory_order_acquire) :
 			                                   a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire);
-			// A requested build that has not arrived is in flight, however long it takes: a build that fails is fatal.
+			// A build that fails is fatal, so a requested one that has not arrived is in flight.
 			const bool inFlight = use.requestedSerial && (!built || built->serial < use.requestedSerial);
 			const auto ask = AskForKey(
 				built.get(), next.get(), *keep, clients, [&](const auto& a_client) { return builtFrom && builtFrom->HoldsDesc(a_client); }, inFlight, load);
@@ -364,7 +342,7 @@ namespace FrameAnchors
 				logger::info("[ORG] absent passes: the {} asks for a build at frame {} ({}): {}", info.names.label, a_frame.frame, why, text);
 				RenderGraph::Builds::Ask({ .epochs = { epoch } }, fmt::format("frame anchors: the {}'s key: {}", info.names.label, why));
 			} else if (!next || !KeyCovers(next.get(), keep, clients) || !KeyCovers(keep, next.get(), clients)) {
-				// Passes unused for the hold leave with the stage's next build, whatever asks for it.
+				// Passes unused for the hold leave with the stage's next build.
 				keep->serial = ++a_state.keySerial;
 				a_state.nextKeys[a_declared].store(std::make_shared<BuildKey>(*keep), std::memory_order_release);
 			}
@@ -375,14 +353,14 @@ namespace FrameAnchors
 			a_state.stagesOpen.store(std::ranges::any_of(a_state.stagedFrame, [](std::uint64_t a_frame) { return a_frame != 0; }), std::memory_order_release);
 		}
 
-		/** @brief Gives up the staging run's latch write window, once its values are committed or dropped. */
+		/** @brief Once the staging run's values are committed or dropped. */
 		void CloseStagingWindow(State& a_state, std::uint32_t a_declared)
 		{
 			if (std::exchange(a_state.stagingWindow[a_declared], false))
 				org::LatchBlock::CloseWrites(a_state.stagingRun[a_declared].lease);
 		}
 
-		/** @brief Empties a present stage's frame inputs for this slot. Waits for nothing, since the GPU never reads the staging run. */
+		/** @brief Empties a present stage's frame inputs for this slot. The GPU never reads the staging run, so nothing waits. */
 		void OpenInputs(State& a_state, std::uint32_t a_declared, std::uint32_t a_slot)
 		{
 			auto& host = *a_state.host;
@@ -399,15 +377,14 @@ namespace FrameAnchors
 			a_state.stagingRun[a_declared] = staging;
 			org::LatchBlock::OpenWrites(staging.lease);
 			a_state.stagingWindow[a_declared] = true;
-			// Every gate reads closed, its client's or not, unless a tap opens it: the zeroed regions hold no counts, and the open bits
-			// of every gate opened at the lease are cleared. So no gate needs a Close of its own.
+			// Every gate reads closed until a tap opens it, so no gate needs a Close of its own.
 			org::LatchBlock::ZeroStableRun(staging.lease);
-			// A value a commit stored when its submission never came (a tap error, a lost build) would move onto a later frame's run.
+			// A value whose submission never came would move onto a later frame's run.
 			RenderGraph::RunSlotsRegistry::DropAll(staging);
 			RenderGraph::RunGate::ClearOpenAll(staging);
 		}
 
-		/** @brief A stage's one commit. Copies the staged values into the slot's copy and submits its ticket. Render owner, under the mutex. */
+		/** @brief A stage's one commit: copies the staged values into the slot's copy and submits its ticket. Under the mutex. */
 		RunResult SubmitSegment(State& a_state, std::uint32_t a_declared)
 		{
 			ZoneScopedN("CS.Anchors.Submit");
@@ -416,7 +393,6 @@ namespace FrameAnchors
 			auto& host = *a_state.host;
 			auto& runtime = RenderGraphRuntime::Get();
 			const std::uint32_t epoch = EpochOfDeclared(a_declared);
-			// The frame runs on the schedule it took at Begin. Nothing is described, recorded or waited for here.
 			const auto recording = a_state.frameRecording[a_declared];
 			const auto built = a_state.frameBuilt[a_declared];
 			const auto staging = a_state.stagingRun[a_declared];
@@ -437,7 +413,7 @@ namespace FrameAnchors
 					fmt::format("slot {} of its graph published a new version after the frame's Begin; versions are published only at a frame boundary",
 						host.EpochRecordingStaleVersion(*recording, frame.slot)));
 #if !defined(CS_RELEASE_PROFILE)
-			// CS_ORG_DROP_COMMIT_TEST=<n>: every nth stage commit is dropped as a mismatch drops one, with no tap error.
+			// CS_ORG_DROP_COMMIT_TEST=<n>: every nth stage commit is dropped, with no tap error.
 			static const std::uint64_t s_dropEvery = Switches::Number("CS_ORG_DROP_COMMIT_TEST", 0);
 			static std::uint64_t s_commits = 0;
 			if (s_dropEvery && ++s_commits % s_dropEvery == 0) {
@@ -458,7 +434,7 @@ namespace FrameAnchors
 				} submitting{ a_state.submittingStage };
 				host.SetEpochCopy(epoch, frame.slot);
 				result = runtime.TryExecuteEpoch(declaredInfo[a_declared].segment, [&](org::RenderGraph&) {
-					// Once the ticket is taken the copy's last run is done, and the staged values become this run's.
+					// The ticket is taken, so the copy's last run is done.
 					const auto run = host.CurrentRun();
 					if (!(run == expected))
 						Driver::NoteTapError(Driver::TapError::SlotMismatch, segment,
@@ -480,12 +456,11 @@ namespace FrameAnchors
 			} catch (const std::exception& e) {
 				RenderGraph::Fatal("frame segments", fmt::format("the {} could not be submitted: {}", declaredInfo[a_declared].names.label, e.what()));
 			}
-			// Submitted or not, the frame's inputs of the stage are spent.
 			a_state.stagedFrame[a_declared] = 0;
 			CloseStagingWindow(a_state, a_declared);
 			UpdateStagesOpen(a_state);
 			if (result == RenderGraphRuntime::EpochResult::Skipped) {
-				// A stage runs once a frame on its slot's copy, sealed at present, so a busy copy is a pacing defect. Fatal in every build.
+				// Sealed at present, so a busy copy is a pacing defect.
 				RenderGraph::Fatal("frame segments", fmt::format("the {} found its frame slot's published copy busy at frame {} (slot {}) and would have "
 																 "skipped the frame's work. A stage never skips: the copy's last run was neither sealed by a present nor done.",
 														 declaredInfo[a_declared].names.label, frame.frame, frame.slot));
@@ -503,10 +478,8 @@ namespace FrameAnchors
 
 		RunResult TapDeclared(State& a_state, const Point& a_point, std::uint32_t a_declared, std::uint32_t a_step, const std::vector<RunClient>& a_clients);
 
-		/**
-		* @brief Ends the stages before a_declared that are still open because their commit point did not come, as a_declared opens.
-		* Their tickets go first, in recipe order, so its work follows theirs on the GPU. Render owner, under the mutex.
-		*/
+		/** @brief Ends the stages before a_declared that are still open, as it opens. Their tickets go first, so its work follows theirs on
+		*  the GPU. Under the mutex. */
 		void EndEarlierStages(State& a_state, std::uint32_t a_declared)
 		{
 			const auto& frame = Driver::Current();
@@ -523,10 +496,8 @@ namespace FrameAnchors
 			}
 		}
 
-		/**
-		* @brief A stage's tap at one of its steps' hooks. Clients stage their values into the slot's staging run. No ticket is taken.
-		* The last step's tap is the stage's commit. Render owner, under the mutex.
-		*/
+		/** @brief A stage's tap at one of its steps' hooks: clients stage their values into the slot's staging run. The last step's tap
+		*  commits. Under the mutex. */
 		RunResult TapDeclared(State& a_state, const Point& a_point, std::uint32_t a_declared, std::uint32_t a_step, const std::vector<RunClient>& a_clients)
 		{
 			ZoneScopedN("CS.Anchors.Tap");
@@ -544,8 +515,7 @@ namespace FrameAnchors
 			if (a_state.stagedFrame[a_declared] != frame.frame)
 				EndEarlierStages(a_state, a_declared);
 			if (!fields.graph) {
-				// No schedule for this slot yet, so the stage is absent and draws nothing.
-				// Its end tap still ends it, so later stages' windows open on time.
+				// No schedule for this slot yet. The end tap still ends the stage, so later windows open on time.
 				if (end)
 					a_state.endedFrame[a_declared] = frame.frame;
 				return { RunStatus::Idle };
@@ -556,7 +526,7 @@ namespace FrameAnchors
 			}
 			if (end && !Driver::NoteTap(segment, tap))
 				return { RunStatus::Idle };
-			// An end point with nothing staged this frame: the stage has no work, and no ticket is submitted.
+			// The stage has no work, so no ticket is submitted.
 			if (end && step.point && a_state.stagedFrame[a_declared] != frame.frame) {
 				a_state.endedFrame[a_declared] = frame.frame;
 				return { RunStatus::Idle };
@@ -564,7 +534,6 @@ namespace FrameAnchors
 			auto& host = *a_state.host;
 			const std::uint32_t epoch = EpochOfDeclared(a_declared);
 			const auto built = a_state.frameBuilt[a_declared];
-			// The frame runs on the build its schedule was recorded on. Builds attach only at a frame boundary, before Begin chose it.
 			if (!built || fields.graph != host.BuildGeneration(epoch)) {
 				Driver::NoteTapError(Driver::TapError::LostToBuild, segment,
 					fmt::format("a build of the segment's graph attached after the frame's Begin (schedule build {}, attached {})", fields.graph,
@@ -575,12 +544,10 @@ namespace FrameAnchors
 				return { RunStatus::Failed };
 			}
 			const SegmentFields& held = fields;
-			// When the schedule lags the frame's description, work the schedule has off is left out. That is not a mismatch.
+			// Work the schedule only lags behind is left out. That is not a mismatch.
 			const SegmentFields& wanted = a_state.frameWanted[a_declared];
 			const bool comparable = wanted.graph == held.graph;
-			// This step's clients that are on in the schedule and have work, by index into the stage's clients.
-			// An active client the schedule turned off is a mismatch, unless the schedule only lags. Only the first kSegmentClients
-			// can be on, so the list never overflows.
+			// This step's clients that are on in the schedule and have work.
 			std::array<std::uint32_t, RenderGraph::Frame::kSegmentClients> committed;
 			std::uint32_t committedCount = 0;
 			const std::uint32_t local = a_state.stepTaps[a_declared][a_step]++;
@@ -595,7 +562,6 @@ namespace FrameAnchors
 				const bool on = i < RenderGraph::Frame::kSegmentClients && (held.clientsOn >> i & 1u);
 				if (!on) {
 					if (active) {
-						// Work the frame's description has on lags while its build records: not drawn this frame.
 						if (!(comparable && i < RenderGraph::Frame::kSegmentClients && (wanted.clientsOn >> i & 1u)))
 							Driver::NoteTapError(Driver::TapError::NotInDescription, segment,
 								fmt::format("{} had work at the {} tap, and the schedule has it off", clients[i]->id, tap));
@@ -616,11 +582,9 @@ namespace FrameAnchors
 				}
 				committed[committedCount++] = static_cast<std::uint32_t>(i);
 			}
-			// The stage runs this frame: its ticket is prepared now if it is not ready, since a stage that skips frames had its copy
-			// named at the frame's start (Schedule) and the host's thread may not have woken since.
+			// The ticket is prepared now if it is not ready: the copy may have been named only at the frame's start.
 			if (a_state.stagedFrame[a_declared] != frame.frame)
 				a_state.host->HurryEpoch(EpochOfDeclared(a_declared));
-			// Nothing on the GPU reads the staging run the commits write.
 			a_state.stagedFrame[a_declared] = frame.frame;
 			UpdateStagesOpen(a_state);
 			{
@@ -647,7 +611,7 @@ namespace FrameAnchors
 				a_state.tapInstance = 0;
 				a_state.commitStage = kDeclared;
 			}
-			// The values reach the GPU with the stage's commit, before later work reads them. Only then is the work done (executed).
+			// The work is done (executed) only with the stage's commit.
 			for (std::uint32_t k = 0; k < committedCount; ++k) {
 				const auto& client = clients[committed[k]];
 				if (client->executed)
@@ -661,7 +625,6 @@ namespace FrameAnchors
 			return SubmitSegment(a_state, a_declared);
 		}
 
-		/** @brief The first step of a declared segment that takes a tap of a_anchor now, or kMaxSteps. */
 		std::uint32_t TapStepAt(const State& a_state, std::uint32_t a_declared, Anchor a_anchor)
 		{
 			for (std::uint32_t k = 0; k < declaredInfo[a_declared].stepCount; ++k)
@@ -682,7 +645,6 @@ namespace FrameAnchors
 
 	namespace detail
 	{
-		/** @brief A declared segment's fields for a frame on a slot of a_parity against a build. a_keyed cuts it to what the key has present. */
 		SegmentFields DescribeDeclaredFrom(State& a_state, std::uint32_t a_declared, bool a_declaredByKind, const std::shared_ptr<const Snapshot>& a_built,
 			const std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>>& a_passes, std::uint64_t a_graph, const BuildKey* a_key, bool a_keyed,
 			std::uint32_t a_parity)
@@ -693,10 +655,10 @@ namespace FrameAnchors
 				return fields;
 			const auto& built = a_built;
 			if (!built)
-				return fields;  // graph 0: not built yet
+				return fields;  // not built yet
 			fields.graph = a_graph;
 			const auto& clients = SegmentClients(*built, a_declared);
-			// A stage with no client has nothing to record, so it is absent from the frame.
+			// A stage with no client has nothing to record.
 			if (clients.empty()) {
 				fields.graph = 0;
 				return fields;
@@ -722,11 +684,9 @@ namespace FrameAnchors
 					fields.instances[i] = static_cast<std::uint8_t>(std::min<std::uint32_t>(
 						{ clients[i]->instances ? clients[i]->instances() : 1u, clients[i]->maxInstances, 255u }));
 			}
-			// What the build's key left out is off in the description.
 			if (a_keyed)
 				CutToKey(fields, a_key, clients);
-			// A kept recording binds the revisions its passes depend on beyond their bindings, so they go in the description.
-			// A pass that cannot tell is logged once per build.
+			// A kept recording binds the revisions its passes depend on beyond their bindings.
 			if (const auto& passes = a_passes) {
 				Util::Fnv1a hash;
 				std::uint32_t untold = 0;
@@ -751,9 +711,8 @@ namespace FrameAnchors
 		}
 
 		/**
-		* @brief The segment recording for a_fields, kept or newly requested from the host's thread. Never waits. Render owner.
-		* A kept one that failed stops the game (EpochRecordings::Cache). Requests outside BeginFrame count as mid-frame re-records.
-		* a_versions names the versions it binds, which may be pending. A recording for other versions is another entry.
+		* @brief The segment recording for a_fields, kept or newly requested from the host's thread. Never waits. A failed one stops the game.
+		* a_versions names the versions it binds, which may be pending. Render owner.
 		*/
 		std::shared_ptr<SegmentRecording> RequestDeclared(State& a_state, std::uint32_t a_declared, const SegmentFields& a_fields, std::uint32_t a_slot,
 			std::uint64_t a_frame, std::string_view a_why, bool* a_asked, const RecordVersions& a_versions)
@@ -766,9 +725,9 @@ namespace FrameAnchors
 			auto& recordings = a_state.declaredRecordings[a_declared];
 			SegmentKey key{ a_slot, a_versions.serial, a_fields };
 			const auto hash = SegmentRecordings::Cache::HashOf(key);
-			// A recording of the versions current when it was made, which a frame revision replaced since, never runs again.
+			// The versions current when it was made were replaced since.
 			const auto replaced = [&](const SegmentRecordings::Cache::Status& a_status) {
-				// One that is out of date is recorded again too. The schedule keeps it until the new recording is ready.
+				// Out of date: the schedule keeps it until the new recording is ready.
 				return (a_versions.serial == 0 && !a_state.host->EpochRecordingVersionsCurrent(*a_status.recordings.front(), a_slot)) ||
 				       OutOfDate(*a_state.host, *a_status.recordings.front(), a_slot);
 			};
@@ -780,7 +739,7 @@ namespace FrameAnchors
 				return kept;
 			std::string reason = recordings.any ? RenderGraph::Frame::DiffFields(recordings.last, a_fields) : std::string("the first description");
 			if (reason.empty()) {
-				// The description recorded for another slot or other versions already, or a recording of it that a build dropped.
+				// Recorded for another slot or other versions already, or a build dropped its recording.
 				const bool other = recordings.cache.AnyOf([&](const SegmentRecording& a_entry) { return a_entry.hash == hash && a_entry.key.slot != a_slot; });
 				const bool otherVersions = recordings.cache.AnyOf([&](const SegmentRecording& a_entry) {
 					return a_entry.hash == hash && a_entry.key.slot == a_slot && a_entry.key.versionsSerial != a_versions.serial;
@@ -791,8 +750,7 @@ namespace FrameAnchors
 			}
 			recordings.last = a_fields;
 			recordings.any = true;
-			// The cache drops recordings of an older build, which keep its graph and alias pools alive, tens of MB each.
-			// The staged build's stay. It needs every slot ready to switch in, and alternating descriptions would starve it.
+			// The cache drops recordings of an older build, which keep its graph and alias pools alive, tens of MB each. The staged build's stay.
 			const auto epoch = EpochOfDeclared(a_declared);
 			auto entry = recordings.cache.Add(*a_state.host, epoch, std::move(key), a_frame);
 			if (a_asked)
@@ -803,14 +761,13 @@ namespace FrameAnchors
 			data->fields = a_fields;
 			data->versions = a_versions.versions;
 			data->versionsSerial = a_versions.serial;
-			// A failed recording stops the game inside the service. A drop is kept so the next request asks again.
 			// A refused post (async epochs off) settles the entry with an error, which stops the game when it is asked for again.
 			(void)recordings.cache.Post(*a_state.host, entry, epoch, { std::move(data) }, a_fields.graph, a_slot,
 				fmt::format("the {} (slot {})", declaredInfo[a_declared].names.label, a_slot));
 			return entry;
 		}
 
-		/** @brief Drops what a stage's taps staged this frame without committing it. Render owner. */
+		/** @brief Drops what a stage's taps staged this frame. */
 		void DropStaged(State& a_state, std::uint32_t a_declared)
 		{
 			a_state.stagedFrame[a_declared] = 0;
@@ -821,7 +778,6 @@ namespace FrameAnchors
 			UpdateStagesOpen(a_state);
 		}
 
-		/** @brief Whether a declared segment's window is open now. Render owner. */
 		bool WindowOpen(const State& a_state, std::uint32_t a_declared)
 		{
 			const auto& frame = Driver::Current();
@@ -830,8 +786,7 @@ namespace FrameAnchors
 				return false;
 			if (a_state.stagedFrame[a_declared] == frame.frame)
 				return true;
-			// An earlier point-ended stage that staged nothing does not hold this one back, since this stage's first tap ends it.
-			// A stage that opens last, the UI stage, waits for every earlier stage to end.
+			// An earlier point-ended stage that staged nothing does not hold this one back: this stage's first tap ends it.
 			const bool last = declaredInfo[a_declared].opensLast;
 			for (std::uint32_t before = 0; before < a_declared; ++before)
 				if (a_state.declaredEpochs[before] && frame.Segment(static_cast<SegmentId>(before)).declared && a_state.endedFrame[before] != frame.frame &&
@@ -840,7 +795,7 @@ namespace FrameAnchors
 			return true;
 		}
 
-		/** @brief Whether a step takes its anchor's taps now. An untilLater step does so until a later step of its stage taps, a nextWhenFull step until it is full. */
+		/** @brief Whether a step takes its anchor's taps now: an untilLater step until a later step taps, a nextWhenFull step until it is full. */
 		bool StepTakesTaps(const State& a_state, std::uint32_t a_declared, std::uint32_t a_step)
 		{
 			const auto& info = declaredInfo[a_declared];
@@ -859,7 +814,7 @@ namespace FrameAnchors
 			return true;
 		}
 
-		/** @brief Whether this frame's kind draws the world: its recipe has more than the UI stage. */
+		/** @brief Whether this frame's recipe has more than the UI stage. */
 		bool WorldKindNow()
 		{
 			const auto& frame = Driver::Current();
@@ -871,7 +826,7 @@ namespace FrameAnchors
 			return WorldKindNow() && a_state.worldEndedFrame[a_declared] == Driver::Current().frame;
 		}
 
-		/** @brief The stage's world steps while they take no taps: in a frame kind without the world, or after EndWorldSteps this frame. */
+		/** @brief The stage's world steps, once they take no more taps this frame. */
 		StepMask ClosedSteps(const State& a_state, std::uint32_t a_declared)
 		{
 			const std::uint32_t world = declaredInfo[a_declared].worldSteps;
@@ -910,8 +865,7 @@ namespace FrameAnchors
 	void BeforeGpuWork(const char* a_why, std::uint32_t a_segment)
 	{
 		auto& state = Anchors();
-		// A point-ended stage commits just before the next GPU work in its table entry's commitBefore list.
-		// These are frames where its usual commit point, the blended draw or the present, did not come first.
+		// A point-ended stage commits just before the next GPU work in its commitBefore list, if its usual commit point did not come first.
 		if (a_segment != UINT32_MAX && state.host && IsRenderOwner())
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
 				if (std::ranges::find(declaredInfo[d].commitBefore, static_cast<Segment>(a_segment)) != declaredInfo[d].commitBefore.end())
@@ -977,7 +931,7 @@ namespace FrameAnchors
 		for (std::uint32_t d = 0; d < kDeclared; ++d) {
 			if (!state.declaredEpochs[d] || !(WholeAnchorsOf(d) >> index & 1u))
 				continue;
-			// A frame slot's schedule holds its own reference, so the recordings a frame runs on stay until it switches.
+			// A frame slot's schedule holds its own reference, so the recordings a frame runs on stay.
 			auto& recordings = state.declaredRecordings[d];
 			dropped += recordings.cache.EraseIf([&](const SegmentRecording& a_kept) { return a_kept.LockedStatus().settled; });
 		}
@@ -1027,14 +981,12 @@ namespace FrameAnchors
 			const auto& built = state.frameBuilt[d];
 			if (!built)
 				continue;
-			// An older registration that the schedule still holds counts, as for Place and Held.
 			const auto& clients = SegmentClients(*built, d);
 			const auto i = static_cast<std::size_t>(std::ranges::find_if(clients, [&](const auto& a_client) { return SameClient(a_client, client->desc); }) - clients.begin());
-			// The client must be on in the frame's schedule: its passes do work only then.
+			// A client's passes do work only when it is on in the frame's schedule.
 			if (i >= clients.size() || i >= RenderGraph::Frame::kSegmentClients || !(frame.Segment(static_cast<SegmentId>(d)).clientsOn >> i & 1u))
 				continue;
-			// The stage opens here as at a first tap. The window was open, so the earlier stages staged nothing: ending them submits
-			// nothing and runs no callback.
+			// The window was open, so the earlier stages staged nothing: ending them submits nothing.
 			if (state.stagedFrame[d] != frame.frame) {
 				EndEarlierStages(state, d);
 				state.host->HurryEpoch(EpochOfDeclared(d));
@@ -1059,7 +1011,6 @@ namespace FrameAnchors
 		if (!state.host || !IsRenderOwner())
 			return -1;
 		auto lock = Guard();
-		// Each id's named steps, from the table's map.
 		std::array<const std::array<StepMask, kDeclared>*, 8> namedSteps{};
 		const std::size_t idCount = a_ids.size();
 		if (idCount > namedSteps.size())
@@ -1076,7 +1027,7 @@ namespace FrameAnchors
 			if (!WindowOpen(state, d))
 				continue;
 			const auto& info = declaredInfo[d];
-			// The stage's last tapped step this frame (-1: none yet).
+			// -1: none yet.
 			std::int32_t last = -1;
 			if (state.stagedFrame[d] == RenderGraph::FrameClock::BeginFrame())
 				for (std::uint32_t k = 0; k < info.stepCount; ++k)
@@ -1115,7 +1066,7 @@ namespace FrameAnchors
 				continue;
 			for (std::uint32_t k = 0; k < declaredInfo[d].stepCount; ++k)
 				if (declaredInfo[d].steps[k].point) {
-					// An absent segment (no schedule this frame) ends here too, without drawing, so the later windows open.
+					// An absent segment ends here too, so the later windows open.
 					const auto& fields = Driver::Current().Segment(static_cast<SegmentId>(d));
 					if (fields.declared && !fields.graph && state.endedFrame[d] != RenderGraph::FrameClock::BeginFrame())
 						return TapDeclared(state, Point{}, d, k, {});
@@ -1163,7 +1114,7 @@ namespace FrameAnchors
 		auto lock = Guard();
 		if (!RenderGraphRuntime::Get().IsActive())
 			return;
-		// Drop values the last frame staged but never committed. The driver counts those.
+		// The driver counts these.
 		for (std::uint32_t d = 0; d < kDeclared; ++d)
 			if (state.stagedFrame[d] && state.stagedFrame[d] != a_frame.frame) {
 				if (!Driver::LoadStartedLastFrame())
@@ -1171,8 +1122,6 @@ namespace FrameAnchors
 						declaredInfo[d].names.label);
 				DropStaged(state, d);
 			}
-		// Each segment takes its slot's schedule here and keeps it to the frame's end.
-		// A world frame draws every stage. Other frame kinds draw the UI stage.
 		for (std::uint32_t d = 0; d < kDeclared; ++d) {
 			state.frameRecording[d].reset();
 			state.frameBuilt[d].reset();
@@ -1181,12 +1130,10 @@ namespace FrameAnchors
 				const bool inRecipe = RenderGraph::Frame::Recipes::KindHas(a_frame.kind, a_frame.capture, static_cast<SegmentId>(d));
 				ZoneScopedN("CS.Anchors.Schedule");
 				a_frame.segments[d] = Schedule(state, d, inRecipe, a_frame);
-				// A present stage's frame inputs start empty for this frame.
 				if (state.frameRecording[d])
 					OpenInputs(state, d, a_frame.slot);
 			}
 		}
-		// Each stage's key for its next build. The build is made off the render thread and switches in like any other.
 		for (std::uint32_t d = 0; d < kDeclared; ++d)
 			if (state.declaredEpochs[d]) {
 				ZoneScopedN("CS.Anchors.UpdateKey");
@@ -1202,15 +1149,13 @@ namespace FrameAnchors
 		const std::uint32_t index = IndexOf(a_point.anchor);
 		if (index >= kAnchors || !state.host)
 			return { RunStatus::Idle };
-		// Ownership is checked under the mutex a claim takes: it cannot move in the middle of this run.
+		// A claim takes the same mutex, so ownership cannot move in the middle of this run.
 		auto lock = Guard();
 		if (!IsRenderOwner())
 			return { RunStatus::Refused };
 		auto& runtime = RenderGraphRuntime::Get();
 		if (!runtime.IsActive())
 			return { RunStatus::Refused };
-		// Failed epochs' clients were dropped at the adoption point (Frame::Driver::OnBegin), never in the middle of a frame.
-		// The run happens when a client is active. Only active clients are listed: nothing below reads an inactive one.
 		// A client registered after the build waits for the next build.
 		std::vector<RunClient> clients;
 		for (const auto i : state.anchorClients[index]) {
@@ -1219,7 +1164,7 @@ namespace FrameAnchors
 				clients.push_back({ client.desc, client.steps });
 		}
 		bool work = !clients.empty();
-		// Declared segments: an anchor a segment holds wholly is one of its taps whenever it fires.
+		// An anchor a segment holds wholly is one of its taps whenever it fires.
 		if (const auto declared = DeclaredOfAnchor(state, index); declared < kDeclared) {
 			const auto step = TapStepAt(state, declared, a_point.anchor);
 			if (step >= kMaxSteps) {
@@ -1228,8 +1173,7 @@ namespace FrameAnchors
 			}
 			return TapDeclared(state, a_point, declared, step, clients);
 		}
-		// At a shared anchor, clients a segment names commit into it while its window is open. The others are a mismatch.
-		// A segment-only client draws nothing outside every open window.
+		// At a shared anchor, clients a segment names commit into it while its window is open.
 		const auto dropSegmentOnly = [&](std::vector<RunClient>& a_clients, std::string_view a_why) {
 			std::erase_if(a_clients, [&](const RunClient& a_client) {
 				if (!a_client.desc->segmentOnly)
@@ -1242,13 +1186,12 @@ namespace FrameAnchors
 			if (OpenStepAt(state, a_point.anchor).first < kDeclared) {
 				std::vector<RunClient> others = clients;
 				RunResult tapped{ RunStatus::Idle };
-				// Two segments can be open at once. A stage whose commit point has not come yet, and the post stage after it.
+				// Two segments can be open at once: a stage whose commit point has not come yet, and the post stage after it.
 				for (std::uint32_t declared = 0; declared < kDeclared; ++declared) {
 					const auto first = StepAt(declared, a_point.anchor);
 					if (first == kMaxSteps || !WindowOpen(state, declared))
 						continue;
 					const auto& built = state.frameBuilt[declared];
-					// Each step at this anchor takes its own clients. The post stage has three ImageSpace steps.
 					for (std::uint32_t k = first; k < declaredInfo[declared].stepCount; ++k) {
 						const auto& stepInfo = declaredInfo[declared].steps[k];
 						if (stepInfo.anchor != a_point.anchor || !StepTakesTaps(state, declared, k))
@@ -1267,7 +1210,6 @@ namespace FrameAnchors
 								++it;
 							}
 						}
-						// A client that commits once per segment run, active at a second run of its step: a mismatch. That run draws nothing.
 						const bool again = state.stagedFrame[declared] == RenderGraph::FrameClock::BeginFrame() && state.stepTaps[declared][k] > 0 &&
 						                   std::ranges::any_of(stepMembers, [](const RunClient& a_client) {
 											   return !a_client.desc->repeats && a_client.desc->maxInstances <= 1;
@@ -1286,7 +1228,6 @@ namespace FrameAnchors
 				dropSegmentOnly(others, "outside its segment's built graph");
 				if (others.empty())
 					return tapped;
-				// The rest have no step that takes them now.
 				clients = std::move(others);
 			} else {
 				dropSegmentOnly(clients, "outside its segment's window");
@@ -1295,7 +1236,7 @@ namespace FrameAnchors
 		}
 		if (!work)
 			return { RunStatus::Idle };
-		// Anchors have no epochs of their own, so work here is a mismatch and draws nothing.
+		// Anchors have no epochs of their own, so work left here is a mismatch.
 		std::string ids;
 		for (const auto& client : clients)
 			ids += (ids.empty() ? "" : ",") + client.desc->id;
@@ -1320,8 +1261,7 @@ namespace FrameAnchors
 		RenderGraph::Frame::SlotDescriptions<SegmentFields, decltype(describe)> wanted(describe);
 		if (!wanted.Of(0).graph)
 			return;
-		// Not waited for. The first Begin whose slot finds its recording done installs it as the slot's schedule (Schedule keeps the
-		// requested entries). Until then the stage is absent.
+		// Not waited for: the first Begin whose slot finds its recording done installs it.
 		for (std::uint32_t s = 0; s < RenderGraphRuntime::kGameFramesInFlight; ++s)
 			(void)RequestDeclared(state, ui, wanted.Of(s), s, 0, fmt::format(" (the first frame's, at {})", a_caller));
 		logger::info("[ORG] frame segments: the {}'s first schedule is asked for at {} for every frame slot (build {}); each slot switches it in when it is recorded",
