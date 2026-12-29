@@ -8,15 +8,12 @@
 #include <memory>
 #include <vector>
 
-/**
- * @brief The particle lights of the frames CS draws itself. No engine pass draws the glow sprites there, so whoever draws them hands
- * Light Limit Fix their values through a Source.
- */
+/** @brief The lights of glow sprites, handed to Light Limit Fix by whoever draws the sprites. */
 namespace LLFSprites
 {
 	/**
-	 * @brief The mean of a sprite's vertex colours, weighted by their alpha, taken of the encoded and of the linear colours, so it does not
-	 * depend on Linear Lighting's settings. White without vertex colours.
+	 * @brief The mean of a sprite's vertex colours, weighted by alpha, of the encoded and of the linear colours, so it does not depend on
+	 * Linear Lighting's settings. White without vertex colours.
 	 */
 	struct VertexTint
 	{
@@ -53,7 +50,6 @@ namespace LLFSprites
 		std::vector<Light> lights;
 	};
 
-	/** @brief Where the lights come from. */
 	struct Source
 	{
 		/** @brief Any thread, never waits: the newest complete block, or null before the first. */
@@ -65,6 +61,6 @@ namespace LLFSprites
 		std::array<float, 4> (*turned)(const Turn& a_turn, const std::array<float, 3>& a_place, const RE::NiMatrix3& a_rotation, const RE::NiPoint3& a_eye) = nullptr;
 	};
 
-	/** @brief Sets the source, which lives for the session. Without one there are no such lights. At install. */
+	/** @brief At install. The source lives for the session. */
 	void SetSource(const Source& a_source);
 }

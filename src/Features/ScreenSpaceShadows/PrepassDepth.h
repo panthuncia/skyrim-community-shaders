@@ -1,6 +1,5 @@
 #pragma once
 
-// The full-resolution scene depth Screen Space Shadows' graph passes trace in.
 
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -9,7 +8,6 @@
 
 namespace ScreenSpaceShadowsDetail
 {
-	/** @brief The z-prepass copy, or Terrain Blending's published blended depth. */
 	struct DepthSource
 	{
 		FrameAnchors::Texture resource;
@@ -20,8 +18,8 @@ namespace ScreenSpaceShadowsDetail
 	};
 
 	/**
-	* @brief Terrain Blending's published blended depth while its graph path blends in the revision, else the z-prepass copy,
-	* since an import is not ordered after its writer. TerrainBlendingPasses::BlendsDepthIn switches its blend and this in one revision.
+	* @brief Terrain Blending's blended depth in the revisions that blend, else the z-prepass copy, since an import is not ordered after its
+	* writer.
 	*/
 	DepthSource DepthFor(const RenderGraph::Frame::Inputs& a_in);
 

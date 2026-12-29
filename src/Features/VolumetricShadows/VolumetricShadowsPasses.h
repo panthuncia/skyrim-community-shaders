@@ -7,20 +7,16 @@
 #include <string_view>
 
 /**
-* @brief Volumetric Shadows' shadow map downsample and blur on the render graph.
-*
-* The engine's shadow maps are drawn inside Main::RenderShadowMaps, so they are final at EarlyPrepass and the passes run there. Two
-* downsamples and four blurs write the shared shadow map, which draws read at t18 by its published id. Render thread throughout.
+* @brief Volumetric Shadows' shadow map downsample and blur, at EarlyPrepass, where the engine's shadow maps are final. Draws read the
+* result at t18. A failure is fatal. Render thread throughout.
 */
 class VolumetricShadowsPasses : public RenderGraph::Port<VolumetricShadowsPasses>
 {
 public:
 	static constexpr std::string_view kName = "Volumetric Shadows";
 
-	/** @brief The shared shadow map's published id. */
 	static constexpr std::string_view kShadowCopyId = "VolumetricShadows::ShadowCopy";
 
-	/** @brief At SetupResources. A failure is fatal. */
 	void Setup();
 
 	~VolumetricShadowsPasses();

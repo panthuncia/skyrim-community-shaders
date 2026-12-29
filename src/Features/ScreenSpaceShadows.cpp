@@ -151,7 +151,6 @@ bool ScreenSpaceShadows::SunShadowsRead()
 
 ScreenSpaceShadows::Dispatches ScreenSpaceShadows::BuildDispatches() const
 {
-	// The world shadow scene's sun, the light the main view's accumulator renders with.
 	const auto& direction = Snapshot::Core().dirLightDirection;
 	float3 light = { direction.x, direction.y, direction.z };
 	light.Normalize();

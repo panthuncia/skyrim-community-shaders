@@ -307,11 +307,6 @@ void ExponentialHeightFog::SetupResources()
 	ExponentialHeightFogPasses::Get().Setup();
 }
 
-bool ExponentialHeightFog::VolumesOn(uint32_t a_enabled, uint32_t a_volumetricFogEnabled, float a_extinctionScale, float a_fogDensity, float a_fogDensity2)
-{
-	return a_enabled && a_volumetricFogEnabled && a_extinctionScale > 0.0f && (a_fogDensity > 0.0f || a_fogDensity2 > 0.0f);
-}
-
 ExponentialHeightFog::GridSizes ExponentialHeightFog::GridSizesFor(float2 a_size, uint32_t a_nearPixelSize, uint32_t a_nearSlices, uint32_t a_middlePixelSize,
 	uint32_t a_middleSlices)
 {
@@ -397,8 +392,8 @@ ExponentialHeightFog::VolumetricFogCB ExponentialHeightFog::BuildConstants(const
 	};
 
 	const uint32_t sharedFlags =
+		kFogConservativeDepth |
 		(a_inputs.directionalShadow ? kFogDirectionalShadowMap : 0u) |
-		(a_inputs.depth ? kFogConservativeDepth : 0u) |
 		(a_inputs.ibl ? kFogIBL : 0u) |
 		(a_inputs.skylighting ? kFogSkylighting : 0u) |
 		(a_inputs.terrainShadows ? kFogTerrainShadows : 0u) |
@@ -412,7 +407,7 @@ ExponentialHeightFog::VolumetricFogCB ExponentialHeightFog::BuildConstants(const
 		gridSize.y,
 		gridSize.z,
 		sharedFlags |
-			(a_inputs.depth && a_inputs.historyValid && a_inputs.depthHistory ? kFogPrevConservativeDepth : 0u) |
+			(a_inputs.historyValid ? kFogPrevConservativeDepth : 0u) |
 			(a_inputs.localLights ? kFogLocalLights : 0u) |
 			(a_inputs.localShadows ? kFogLocalShadowCache : 0u) |
 			(a_inputs.engineLocalShadows ? kFogEngineLocalShadows : 0u)
@@ -430,7 +425,7 @@ ExponentialHeightFog::VolumetricFogCB ExponentialHeightFog::BuildConstants(const
 		farGridSize.y,
 		farGridSize.z,
 		sharedFlags |
-			(a_inputs.depth && a_inputs.historyValidFar && a_inputs.depthHistoryFar ? kFogPrevConservativeDepth : 0u)
+			(a_inputs.historyValidFar ? kFogPrevConservativeDepth : 0u)
 	};
 	cb.farInvGridSizeAndNearFade = float4{
 		1.0f / static_cast<float>(farGridSize.x),
