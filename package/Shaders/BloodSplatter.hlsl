@@ -64,12 +64,10 @@ VS_OUTPUT BloodSplatterVertex(VS_INPUT input)
 #	define DCLF_PULLED_VERTICES
 #	include "Common/DCLFVertexPull.hlsli"
 
-/** @brief Pulls a vertex as the input assembler would. */
-VS_INPUT BloodSplatterPullVertex(uint a_vertexID)
+VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	DCLFDrawVertexLayout = BloodDraw.VertexLayout;
-	const uint indexNumber = BloodDraw.FirstIndex + a_vertexID;
-	const uint index = DCLFPullIndex16(BloodDraw.IndexAddress, indexNumber);
+	const uint index = DCLFPullIndex16(BloodDraw.IndexAddress, BloodDraw.FirstIndex + a_vertexID);
 	DCLFStream first = { BloodDraw.VertexAddress, BloodDraw.VertexStride };
 	DCLFStream second = { DeviceRef(0, 0), 0u };
 	DCLFStreamsAt(index, first, second);
@@ -77,12 +75,7 @@ VS_INPUT BloodSplatterPullVertex(uint a_vertexID)
 	VS_INPUT input;
 	input.Position = DCLFPullPosition(first, second);
 	input.TexCoord = DCLFPullHalf2(1, first, second);
-	return input;
-}
-
-VS_OUTPUT main(uint a_vertexID : SV_VertexID)
-{
-	return BloodSplatterVertex(BloodSplatterPullVertex(a_vertexID));
+	return BloodSplatterVertex(input);
 }
 #endif
 

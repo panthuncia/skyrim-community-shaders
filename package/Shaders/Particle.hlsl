@@ -480,8 +480,7 @@ VS_OUTPUT ParticleVertex(VS_INPUT input)
 /** @brief Pulls a vertex as the input assembler would. */
 VS_INPUT ParticlePullVertex(uint a_vertexID)
 {
-	const uint indexNumber = ParticleDraw.FirstIndex + a_vertexID;
-	const uint index = DCLFPullIndex16(ParticleDraw.IndexAddress, indexNumber);
+	const uint index = DCLFPullIndex16(ParticleDraw.IndexAddress, ParticleDraw.FirstIndex + a_vertexID);
 
 	VS_INPUT input = (VS_INPUT)0;
 	DCLFDrawVertexLayout = ParticleDraw.VertexLayout;
@@ -518,9 +517,7 @@ VS_OUTPUT DCLFParticleVertex(uint a_vertex)
 {
 	ParticleHeaderStatics();
 	[branch] if ((a_vertex >> 2) >= ParticleQuads)
-	{
 		return (VS_OUTPUT)0;
-	}
 	const uint row = ParticleBlock + 12 + a_vertex * 3;
 	VS_INPUT input;
 	input.Position = DCLFPalettes[row];
@@ -617,17 +614,6 @@ Texture2D<float4> TexGrayscaleTexture : register(t1);
 
 #	if defined(IBL)
 #		include "IBL/IBL.hlsli"
-#	endif
-
-#	if defined(PARTICLE_ORG)
-/** @brief The draw's permutation block, set by main before anything reads it. */
-void ParticleOrgPermutation()
-{
-	Permutation::VertexShaderDescriptor = ParticleDraw.Descriptors.x;
-	Permutation::PixelShaderDescriptor = ParticleDraw.Descriptors.y;
-	Permutation::ExtraShaderDescriptor = ParticleDraw.Descriptors.z;
-	Permutation::ExtraFeatureDescriptor = ParticleDraw.Descriptors.w;
-}
 #	endif
 
 #	if defined(DYNAMIC_CUBEMAPS)
@@ -959,7 +945,10 @@ PS_OUTPUT main(PS_INPUT input)
 #	if defined(PARTICLE_ORG)
 PS_OUTPUT main(PS_INPUT input)
 {
-	ParticleOrgPermutation();
+	Permutation::VertexShaderDescriptor = ParticleDraw.Descriptors.x;
+	Permutation::PixelShaderDescriptor = ParticleDraw.Descriptors.y;
+	Permutation::ExtraShaderDescriptor = ParticleDraw.Descriptors.z;
+	Permutation::ExtraFeatureDescriptor = ParticleDraw.Descriptors.w;
 	return ParticlePixel(input);
 }
 #	elif defined(DCLF_PULLED)

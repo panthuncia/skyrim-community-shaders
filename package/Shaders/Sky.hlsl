@@ -315,12 +315,11 @@ VS_OUTPUT SkyVertex(VS_INPUT input)
 #	define DCLF_PULLED_VERTICES
 #	include "Common/DCLFVertexPull.hlsli"
 
-/** @brief Pulls a vertex as the input assembler would. */
-VS_INPUT SkyPullVertex(uint a_vertexID)
+VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
+	Permutation::ExtraShaderDescriptor = SkyDraw.ExtraShaderDescriptor;
 	DCLFDrawVertexLayout = SkyGeometry.VertexLayout;
-	const uint indexNumber = SkyGeometry.FirstIndex + a_vertexID;
-	const uint index = DCLFPullIndex16(SkyGeometry.IndexAddress, indexNumber);
+	const uint index = DCLFPullIndex16(SkyGeometry.IndexAddress, SkyGeometry.FirstIndex + a_vertexID);
 	DCLFStream first = { SkyGeometry.VertexAddress, SkyGeometry.VertexStride };
 	DCLFStream second = { DeviceRef(0, 0), 0u };
 	DCLFStreamsAt(index, first, second);
@@ -331,13 +330,7 @@ VS_INPUT SkyPullVertex(uint a_vertexID)
 	input.TexCoord = DCLFPullHalf2(1, first, second);
 #	endif
 	input.Color = DCLFPullUnorm4(5, 0, first, second);
-	return input;
-}
-
-VS_OUTPUT main(uint a_vertexID : SV_VertexID)
-{
-	Permutation::ExtraShaderDescriptor = SkyDraw.ExtraShaderDescriptor;
-	return SkyVertex(SkyPullVertex(a_vertexID));
+	return SkyVertex(input);
 }
 #endif
 
