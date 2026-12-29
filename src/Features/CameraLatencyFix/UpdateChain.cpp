@@ -14,11 +14,11 @@ namespace CameraLatency::UpdateChain
 	{
 		struct State
 		{
-			// The early poll ran in this update and the job has not run since. Set on the main thread, cleared by the job (serving
-			// thread) in the same update: Main::Update joins the frame jobs before the next one.
+			// The early poll ran and the job has not run since. Main thread sets it; the job (serving thread) clears it in the same update, since
+			// Main::Update joins the frame jobs before the next one.
 			std::atomic<bool> polledEarly{ false };
 			std::atomic<std::uint64_t> earlyPolls{ 0 }, jobSkips{ 0 }, jobPolls{ 0 }, playerUpdates{ 0 }, lanePolls{ 0 };
-			bool polledForLane = false;  // main thread: the player's update polled in this pass, where no frame job does
+			bool polledForLane = false;  // main thread: the player's update polled in this pass (PollIfPlayerDidNot)
 		};
 
 		State& Get()
@@ -37,7 +37,7 @@ namespace CameraLatency::UpdateChain
 			poll(a_manager, a_delta);
 		}
 
-		/** @brief Whether this update runs the frame jobs: Main::Update starts them only when the game is neither paused nor frozen. */
+		/** @brief Main::Update starts the frame jobs only when the game is neither paused nor frozen. */
 		bool FrameJobsRun()
 		{
 			const auto* ui = RE::UI::GetSingleton();
@@ -45,13 +45,13 @@ namespace CameraLatency::UpdateChain
 			return ui && main && ui->numPausesGame == 0 && !main->GetRuntimeData().freezeTime;
 		}
 
-		/** @brief The tail jump to PollInputDevices that ends the serving thread's "Poll controls" job body (SE 35575, AE 36578). */
+		/** @brief The tail jump to PollInputDevices that ends the serving thread's "Poll controls" job. */
 		std::uintptr_t PollJumpSite()
 		{
 			return REL::RelocationID(35575, 36578).address() + 0x23;
 		}
 
-		// Takes the place of the job's tail jump.
+		// Replaces the job's tail jump.
 		struct PollControlsJob
 		{
 			static void thunk(RE::BSInputDeviceManager* a_manager, float a_delta)
@@ -75,9 +75,8 @@ namespace CameraLatency::UpdateChain
 				const auto& feature = globals::features::cameraLatencyFix;
 				// The job's frame delta (SE 523661, AE 410200), as the job passes it.
 				static REL::Relocation<float*> pollDelta{ REL::RelocationID(523661, 410200) };
-				// The simulation lane's main-only pass runs no Poll controls job: the input is polled here, whatever the settings, and the
-				// job's skip is left alone. Otherwise one early poll an update, and only in an update whose frame jobs run (they would poll
-				// again otherwise). CS's look application needs it: the job's poll would hand the game a look vector after Apply.
+				// The simulation lane's main-only pass runs no Poll controls job, so the input is polled here. Otherwise one early poll an update, and
+				// only when its frame jobs run, or they would poll again. Late look needs it: the job's poll would set a look vector after Apply.
 				const bool early = feature.earlyPoll.Adopted() || (feature.lateLook.Adopted() && InputTap::Installed());
 				if (Simulation::Lane::MainPollsInput()) {
 					if (auto* manager = RE::BSInputDeviceManager::GetSingleton()) {

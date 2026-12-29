@@ -7,45 +7,40 @@
 #include <vector>
 
 /**
-* @brief Camera Latency Fix's game-thread part: the early input poll and CS's look application.
+* @brief The early input poll. The engine polls in the serving thread's "Poll controls" frame job, after Main::UpdatePlayer, so a poll feeds the
+* next update. The early poll runs at the start of PlayerCharacter::Update on the main thread instead, and the job skips its own. Paused
+* or frozen updates poll inline in Main::Update and start no frame jobs, so they are left alone.
 *
-* The engine polls input in the serving thread's "Poll controls" frame job (SE 35575, AE 36578), after Main::UpdatePlayer, so a poll
-* feeds the next update. The early poll runs it at the start of PlayerCharacter::Update on the main thread instead, and the job skips
-* its poll for that update: still one poll an update, one update sooner than the game's. Paused or frozen updates poll inline in
-* Main::Update and start no frame jobs, so the early poll leaves them alone.
-*
-* With late look on, the early poll always runs (the setting aside) and LateLook::Apply turns the camera by the poll's look input right
-* after it, before the player's update: the poll's look vector must not reach any of the game's consumers once Apply cleared it.
+* LateLook::Apply runs right after the poll and before the player's update, so none of the game's consumers see the look vector it clears.
 */
 namespace CameraLatency::UpdateChain
 {
-	/** @brief Whether the poll job's jump is still the engine's. False, with a log line, when another plugin patched it: CS's hook would drop the plugin's. */
+	/** @brief False, with a log line, when another plugin patched the poll job's jump: CS's hook would drop the plugin's. */
 	bool SiteIsEngines();
 
-	/** @brief Hooks PlayerCharacter::Update and the poll job. At load, only when SiteIsEngines. */
+	/** @brief At load, only when SiteIsEngines. */
 	void Install();
 
-	/** @brief Whether Install ran: PlayerCharacter::Update polls input on a main-only pass of the simulation lane. Any thread. */
+	/** @brief Any thread. */
 	bool Installed();
 
 	/**
-	* @brief Main thread, right after the simulation lane's Main::UpdatePlayer. Polls the input when no frame job does and
-	* PlayerCharacter::Update did not run: in the free camera (tfc) Main::UpdatePlayer calls another function in its place, and it calls
-	* none while the player has no 3D. The camera's update comes later in the pass, so the free camera moves by this poll.
+	* @brief Main thread, right after the simulation lane's Main::UpdatePlayer. Polls when no frame job does and PlayerCharacter::Update did not
+	* run: in the free camera (tfc), which moves by this poll later in the pass, and while the player has no 3D.
 	*/
 	void PollIfPlayerDidNot(float a_delta);
 
-	/** @brief Counters for the Debug section. Any thread. */
+	/** @brief For the Debug section. Any thread. */
 	struct ChainStats
 	{
-		std::uint64_t earlyPolls = 0;     // polls at PlayerCharacter::Update's start
+		std::uint64_t earlyPolls = 0;
 		std::uint64_t jobSkips = 0;       // Poll controls jobs that skipped their poll after an early one
 		std::uint64_t jobPolls = 0;       // Poll controls jobs that polled
-		std::uint64_t playerUpdates = 0;  // PlayerCharacter::Update calls that reached CS's hook
-		std::uint64_t lanePolls = 0;      // polls after Main::UpdatePlayer, where PlayerCharacter::Update did not run
+		std::uint64_t playerUpdates = 0;
+		std::uint64_t lanePolls = 0;  // PollIfPlayerDidNot's
 	};
 	ChainStats GetStats();
 
-	/** @brief The early poll's hooks, for LookHooks. Any thread, after Install. */
+	/** @brief For LookHooks. Any thread, after Install. */
 	std::vector<LookHooks::OwnHook> OwnHooks();
 }

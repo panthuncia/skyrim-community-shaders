@@ -18,9 +18,7 @@ namespace
 {
 	using namespace std::chrono_literals;
 
-	// Engine addresses, SE id first.
-
-	/** @brief `uInterior Cell Buffer:General` / `uExterior Cell Buffer:General`: the buffers' slot counts (read each time, as the engine does). */
+	/** @brief `uInterior Cell Buffer:General` and `uExterior Cell Buffer:General`, read each time, as the engine does. */
 	std::uint32_t InteriorBufferSize()
 	{
 		static REL::Relocation<std::uint32_t*> value{ REL::RelocationID(500861, 358814) };
@@ -33,21 +31,21 @@ namespace
 		return *value;
 	}
 
-	/** @brief The MemoryLevelManager `pcb` passes to the IO pause and the purge (a function-local static; the purge ignores it). */
+	/** @brief What `pcb` passes to the IO pause and the purge. */
 	void* MemoryLevelManager()
 	{
 		static REL::Relocation<void*> object{ REL::RelocationID(514175, 400323) };
 		return object.get();
 	}
 
-	/** @brief The active worldspace's `BGSTerrainManager*` (distant terrain, object and tree LOD); null without one. */
+	/** @brief The active worldspace's `BGSTerrainManager*` (distant terrain, object and tree LOD), or null. */
 	void* ActiveTerrainManager()
 	{
 		static REL::Relocation<void**> manager{ REL::RelocationID(516111, 402262) };
 		return *manager;
 	}
 
-	/** @brief `MemoryLevelManager::BeginMemoryFree(mlm, state, lockRenderer, pauseIO)`: pauses IO, waiting for the tasks in flight. */
+	/** @brief `BeginMemoryFree(mlm, state, lockRenderer, pauseIO)`: waits for the IO tasks in flight. */
 	void BeginMemoryFree(char a_state[2])
 	{
 		using func_t = void(void*, char*, bool, bool);
@@ -55,7 +53,6 @@ namespace
 		func(MemoryLevelManager(), a_state, false, true);
 	}
 
-	/** @brief `MemoryLevelManager::EndMemoryFree(mlm, state)`: resumes what BeginMemoryFree paused. */
 	void EndMemoryFree(char a_state[2])
 	{
 		using func_t = void(void*, char*);
@@ -63,7 +60,7 @@ namespace
 		func(MemoryLevelManager(), a_state);
 	}
 
-	/** @brief `pcb`'s full purge: garbage, deferred releases, then the model DB and the texture DB's whole release queues. */
+	/** @brief `pcb`'s full purge: garbage, deferred releases, then the model and texture DBs' release queues. */
 	void FreeAll()
 	{
 		using func_t = void(void*);
@@ -71,7 +68,7 @@ namespace
 		func(MemoryLevelManager());
 	}
 
-	/** @brief `TES::RemoveExteriorFromBuffer(tes, cell, unload)`: clears the cell from the grid, unloads it, compacts the buffer. */
+	/** @brief `TES::RemoveExteriorFromBuffer(tes, cell, unload)`. */
 	void RemoveExteriorFromBuffer(RE::TES* a_tes, RE::TESObjectCELL* a_cell)
 	{
 		using func_t = void(RE::TES*, RE::TESObjectCELL*, bool);
@@ -79,8 +76,7 @@ namespace
 		func(a_tes, a_cell, true);
 	}
 
-	/** @brief `TES::RemoveInteriorFromBuffer(tes, cell)`: unloads the cell and compacts the buffer. Only for a cell in the buffer:
-	 * given one that is not, it clears the last slot without unloading it. */
+	/** @brief `TES::RemoveInteriorFromBuffer(tes, cell)`. Given a cell that is not in the buffer, it clears the last slot without unloading it. */
 	void RemoveInteriorFromBuffer(RE::TES* a_tes, RE::TESObjectCELL* a_cell)
 	{
 		using func_t = void(RE::TES*, RE::TESObjectCELL*);
@@ -96,7 +92,6 @@ namespace
 		func(a_manager, false, false);
 	}
 
-	/** @brief The cells held by both buffers (the current interior included). */
 	std::uint32_t BufferedCells(const RE::TES* a_tes)
 	{
 		const auto count = [](RE::TESObjectCELL* const* a_buffer, std::uint32_t a_slots) {
@@ -108,12 +103,11 @@ namespace
 	constexpr std::uint8_t kLoadedDetached = 4;        // TESObjectCELL::cellState of a buffered cell nobody is attaching
 	constexpr std::uint32_t kStillLoading = 1u << 21;  // TESForm::formFlags: an IO thread is still building the cell
 
-	// The controller (Tick): a proportional step, cells = gain * excess / (MiB a cell frees), where the MiB a cell frees is
-	// learnt from each step's measured response. It acts only once the last step's memory has come back (the plant's dead
-	// time: the render graph letting go of the engine's references, the engine's release rings, the GPU's frames in flight).
+	// A proportional step: cells = gain * excess / (MiB a cell frees), learnt from each step's response. It acts only once the last step's
+	// memory has come back from the render graph, the engine's release rings and the GPU's frames in flight.
 	constexpr auto kTickInterval = 250ms;
-	constexpr auto kRelease = 500ms;  // after a step, until the purge that frees what the render graph let go of meanwhile
-	constexpr auto kSettle = 500ms;   // after that purge, until the response is measured
+	constexpr auto kRelease = 500ms;  // from a step to the purge that frees what the render graph let go of
+	constexpr auto kSettle = 500ms;   // from that purge to measuring the response
 	constexpr double kGain = 0.8;
 	constexpr std::uint32_t kMaxCellsPerStep = 16;
 	constexpr double kMiB = 1024.0 * 1024.0;
@@ -121,24 +115,20 @@ namespace
 	constexpr float kCellUnits = 4096.0f;
 	constexpr float kMovingUnitsPerSecond = 100.0f;  // below this the player has no heading
 
-	// Cells the grid is about to need are kept. The cell loader preloads the ring just outside the grid, and the grid moves
-	// a cell before the player's position says so, so that ring is kept all round; along the heading, so is the swath the
-	// grid sweeps in the next kLookahead.
+	// The cell loader preloads the ring just outside the grid, and the grid moves a cell before the player's position says so.
 	constexpr int kKeepRing = 1;
 	constexpr float kLookaheadSeconds = 10.0f;
 
-	// A step pays when it takes away this share of the excess it aimed at. One that does not (the cells are not what is
-	// using the VRAM, or the flight loads new ones as fast) holds off the next step, twice as long each time, until a step
-	// pays or the use falls to the target.
+	// A step pays when it frees this share of what it aimed at. One that does not (something else holds the VRAM, or new cells load as
+	// fast) holds off the next, twice as long each time, until a step pays or the use falls to the target.
 	constexpr double kPaidShare = 0.25;
 	constexpr auto kFirstHold = 2s;
 	constexpr auto kLongestHold = 128s;
 
-	// A load needs room for the new place while the old one still has its own. Above this share of the target, the engine is told to
-	// unload the old place first.
+	// Above this share of the target, the engine unloads the old place before a load, which otherwise needs room for both.
 	constexpr double kLoadShare = 0.75;
 
-	/** @brief The cell's spin-lock count: non-zero while some code holds the cell (the engine's purges skip those). */
+	/** @brief Non-zero while some code holds the cell. */
 	std::uint32_t LockCount(const RE::TESObjectCELL* a_cell)
 	{
 		return reinterpret_cast<const volatile std::uint32_t*>(&a_cell->GetRuntimeData().spinLock)[1];
@@ -196,8 +186,7 @@ void VRAMBudget::RestoreDefaultSettings()
 
 void VRAMBudget::PostPostLoad()
 {
-	// After Main::Update's frame-job wait: the frame's jobs are done, the AI job and its queued 3D attaches included, and the engine
-	// is back to one thread, so this is where the controller runs.
+	// The AI job and its queued 3D attaches are done too, and the engine is back to one thread.
 	if (!RenderGraph::Engine::MainTick::AddIdle("VRAM Budget", [] {
 			if (globals::features::vramBudget.loaded)
 				globals::features::vramBudget.OnFrameJobsDone();
@@ -226,7 +215,7 @@ bool VRAMBudget::Sample()
 	DXGI_QUERY_VIDEO_MEMORY_INFO info{};
 	if (!adapter || FAILED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info)) || !info.Budget)
 		return false;
-	// Memory released and waiting to be freed is about to go: no cell is unloaded for it.
+	// Memory that is waiting to be freed is about to go.
 	const std::uint64_t pending = Vram::Target().PendingFrees();
 	usage = info.CurrentUsage > pending ? info.CurrentUsage - pending : 0;
 	budget = Vram::Target().Budget(info.Budget);
@@ -241,7 +230,7 @@ void VRAMBudget::TrackPlayer(std::int64_t a_now)
 	const auto position = player->GetPosition();
 	const float seconds = std::chrono::duration<float>(std::chrono::steady_clock::duration(a_now - playerAt)).count();
 	if (playerAt && seconds > 0.0f) {
-		// A jump of more than a few cells is a teleport or a load: the heading starts again.
+		// More than a few cells is a teleport or a load.
 		if (std::hypot(position.x - playerX, position.y - playerY) > 4.0f * kCellUnits) {
 			velocityX = velocityY = 0.0f;
 		} else {
@@ -267,8 +256,7 @@ void VRAMBudget::TrackReturns(const RE::TES* a_tes, std::int64_t a_now)
 		const auto found = std::find_if(buffer, bufferEnd, [&](const RE::TESObjectCELL* a_buffered) { return a_buffered && a_buffered->GetFormID() == a_cell.id; });
 		if (found == bufferEnd)
 			return a_now - a_cell.at > Ticks(kWatch);
-		// This runs every frame after the grid update, so a cell first seen in the grid was loaded by the grid on the main
-		// thread this frame; one the cell loader preloaded shows up outside the grid first.
+		// This runs every frame after the grid update, so a preloaded cell shows up outside the grid first.
 		const bool inGrid = gridSlots && std::find(grid->cells, grid->cells + gridSlots, *found) != grid->cells + gridSlots;
 		++cellsReturned;
 		if (inGrid)
@@ -369,7 +357,6 @@ void VRAMBudget::Tick()
 			if (now < phaseEnd)
 				return;
 			const double drop = stepUsageMiB - usageMiB;
-			// A pcb step frees a whole space at once (grid, distant land, other interiors): no per-cell figure to learn.
 			if (stepLearns && stepCells && drop > 0.0)
 				mibPerCell = std::clamp(0.5 * mibPerCell + 0.5 * drop / stepCells, 4.0, 1024.0);
 			mibPerCellShown = static_cast<float>(mibPerCell);
@@ -391,9 +378,9 @@ void VRAMBudget::Tick()
 		break;
 	}
 
-	// At 100% the cells are the game's own business; the target still holds for the rest.
+	// At 100% the cells are the game's own business.
 	const double targetMiB = Vram::Target().Aim(budget.load()) / kMiB;
-	// With a gap between the two edges, so that use around one of them doesn't switch it back and forth.
+	// The gap between the two edges keeps it from switching back and forth.
 	const double loadLimitMiB = targetMiB * (unloadsBeforeLoads ? kLoadShare - 0.05 : kLoadShare);
 	SetUnloadBeforeLoads(threshold < 100.0f && usageMiB > loadLimitMiB);
 	if (threshold >= 100.0f)
@@ -406,7 +393,7 @@ void VRAMBudget::Tick()
 	}
 	const auto tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
 	const RE::FormID space = tes && tes->interiorCell ? tes->interiorCell->GetFormID() : 0;
-	// What can be unloaded differs inside and outside, so a step that did not pay says nothing about the space the player entered since.
+	// What can be unloaded differs inside and outside.
 	if (space != stepSpace)
 		hold = holdUntil = 0;
 	if (now < holdUntil)
@@ -435,7 +422,7 @@ void VRAMBudget::Tick()
 	lastStepMs = ms;
 	stepUsageMiB = usageMiB;
 	stepAimMiB = usageMiB - targetMiB;
-	// Far over the target a step takes only a part of the excess, and has paid when it freed that part.
+	// Far over the target, a step takes only a part of the excess.
 	if (stepLearns)
 		stepAimMiB = std::min(stepAimMiB, unloaded * mibPerCell);
 	stepCells = unloaded;
@@ -452,7 +439,6 @@ std::vector<RE::TESObjectCELL*> VRAMBudget::PickVictims(RE::TES* a_tes, size_t a
 	const RE::TESObjectCELL* playerCell = player ? player->GetParentCell() : nullptr;
 	const auto grid = a_tes->gridCells;
 	const std::uint32_t gridSlots = grid->cells ? grid->length * grid->length : 0;
-	// Outside, the grid's cells and the ones it is about to take are kept; inside, the player is not moving through them.
 	const int gridRadius = static_cast<int>(grid->length) / 2;
 	const bool keepAhead = !a_tes->interiorCell && playerCell && playerCell->IsExteriorCell();
 
@@ -466,8 +452,7 @@ std::vector<RE::TESObjectCELL*> VRAMBudget::PickVictims(RE::TES* a_tes, size_t a
 		return std::find(grid->cells, grid->cells + gridSlots, a_cell) == grid->cells + gridSlots;
 	};
 
-	// Both buffers are most-recently-used lists by slot: the highest occupied slot is the oldest. The exterior buffer's
-	// first slots hold the attached grid, which the checks above skip; once the grid is detached they are unloadable too.
+	// Both buffers are most-recently-used lists by slot, so the highest occupied slot is the oldest.
 	std::vector<RE::TESObjectCELL*> exteriors;
 	std::vector<RE::TESObjectCELL*> interiors;
 	if (a_tes->exteriorBuffer) {
@@ -502,8 +487,8 @@ std::uint32_t VRAMBudget::Unload(RE::TES* a_tes, std::uint32_t a_cells, std::str
 	const bool gridAttached = grid->cells && std::any_of(grid->cells, grid->cells + grid->length * grid->length, [](auto* a_cell) { return a_cell != nullptr; });
 	void* terrainManager = ActiveTerrainManager();
 
-	// Inside, in this order: the buffered exteriors; then pcb, which drops the exterior grid the engine keeps attached
-	// while the player is in an interior; then the invisible distant land; then the other interiors.
+	// Inside, the order is: buffered exteriors, then pcb (which drops the exterior grid the engine keeps attached), the distant land, and
+	// the other interiors.
 	enum class Step
 	{
 		kCells,
@@ -523,9 +508,8 @@ std::uint32_t VRAMBudget::Unload(RE::TES* a_tes, std::uint32_t a_cells, std::str
 		return 0;
 
 	if (step == Step::kPurgeBuffers) {
-		// The whole of pcb, never a part of it. Detaching the grid unloads the worldspace's portal graph, and an actor left
-		// in a detached exterior cell crashes the next time the engine attaches its 3D there (19165 reads the null graph).
-		// pcb unloads every detached exterior in the same call and releases the worldspace once none is left.
+		// The whole of pcb, never a part of it. Detaching the grid unloads the worldspace's portal graph, and an actor left in a detached
+		// exterior cell crashes the next time the engine attaches its 3D there (19165 reads the null graph). pcb unloads those cells too.
 		const std::uint32_t before = BufferedCells(a_tes);
 		a_tes->PurgeBufferedCells();
 		const std::uint32_t after = BufferedCells(a_tes);
@@ -546,7 +530,7 @@ std::uint32_t VRAMBudget::Unload(RE::TES* a_tes, std::uint32_t a_cells, std::str
 		stepLearns = false;
 		o_what = "unloaded the distant land";
 	} else {
-		// Picked again with IO paused: the cell loader tasks write the buffers from IO threads.
+		// Picked again with IO paused, since IO threads write the buffers.
 		std::string names;
 		const std::int64_t now = Now();
 		for (auto* cell : PickVictims(a_tes, a_cells)) {

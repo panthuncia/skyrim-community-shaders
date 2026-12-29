@@ -17,7 +17,7 @@ namespace CameraLatency::LookHooks
 		// The most branches into other modules listed for one function.
 		constexpr std::size_t kMaxBranchesListed = 8;
 
-		/** @brief Whether a_address is committed executable memory: a vtable's entries are, the next vtable's RTTI pointer is not. */
+		/** @brief A vtable's entries are code; the next vtable's RTTI pointer is not. */
 		bool IsCode(std::uintptr_t a_address)
 		{
 			MEMORY_BASIC_INFORMATION info{};
@@ -25,7 +25,6 @@ namespace CameraLatency::LookHooks
 			       (info.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
 		}
 
-		/** @brief The module a_address leads to, marked when it is Community Shaders, or the game and the offset. */
 		std::string Where(std::uintptr_t a_address)
 		{
 			const auto to = CC::FollowJumps(a_address);
@@ -35,10 +34,7 @@ namespace CameraLatency::LookHooks
 			return fmt::format("{}{}", CC::ModuleName(a_address), own ? " (CS)" : "");
 		}
 
-		/**
-		* @brief Other modules a game function reaches: an entry that jumps out, and rel32 calls or jumps inside its unwind range that
-		* lead into a loaded module other than the game. Empty for a function as the game shipped it.
-		*/
+		/** @brief Where a game function branches into other modules: a jump at its entry, and rel32 calls and jumps in its unwind range. */
 		std::vector<std::string> Patches(std::uintptr_t a_function)
 		{
 			std::vector<std::string> out;
@@ -76,7 +72,7 @@ namespace CameraLatency::LookHooks
 		{
 			const char* name;
 			REL::VariantID id;
-			std::size_t cap;  // more slots than the class has: the scan stops at the first entry that is not code
+			std::size_t cap;  // more slots than the class has
 		};
 
 		struct Function
@@ -105,7 +101,6 @@ namespace CameraLatency::LookHooks
 	{
 		std::vector<std::string> lines;
 
-		// Camera Latency Fix's own hooks.
 		auto own = UpdateChain::OwnHooks();
 		for (auto& hook : InputTap::OwnHooks())
 			own.push_back(hook);
@@ -133,7 +128,7 @@ namespace CameraLatency::LookHooks
 			lines.push_back(fmt::format("CS hook {}: {}; {}", hook.name, held, next));
 		}
 
-		// The vtables of everything between a mouse report and the camera's rotation.
+		// Everything between a mouse report and the camera's rotation.
 		const Table tables[] = {
 			{ "PlayerCharacter", RE::VTABLE_PlayerCharacter[0], 0x200 },
 			{ "PlayerCamera", RE::VTABLE_PlayerCamera[0], 0x10 },
@@ -171,7 +166,7 @@ namespace CameraLatency::LookHooks
 				if (!IsCode(entry))
 					break;
 				if (!CC::InGameCode(entry)) {
-					// CS's own slots are listed above with what they call on to.
+					// CS's own slots are listed above.
 					if (CC::ModuleAt(CC::FollowJumps(entry)) == CC::OwnModule())
 						continue;
 					lines.push_back(fmt::format("{} slot {:#x}: replaced by {}", table.name, i, Where(entry)));
@@ -187,7 +182,7 @@ namespace CameraLatency::LookHooks
 			}
 		}
 
-		// The input poll and the camera's update, which no vtable above reaches.
+		// Functions no vtable above reaches.
 		const Function functions[] = {
 			{ "PlayerCamera::Update", REL::RelocationID(49852, 50784) },
 			{ "BSInputDeviceManager::PollInputDevices", REL::RelocationID(67315, 68617) },

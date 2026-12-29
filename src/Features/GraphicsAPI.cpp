@@ -1,5 +1,3 @@
-// The menu's choice of Vulkan or DirectX 12 and of a multithreaded engine, applied at the next start.
-
 #include "Features/GraphicsAPI.h"
 
 #include "Globals.h"
@@ -23,7 +21,6 @@
 
 namespace
 {
-	/** @brief What decided the mode this session runs on. */
 	enum class Source : int
 	{
 		Default,
@@ -36,7 +33,7 @@ namespace
 	struct Boot
 	{
 		GraphicsAPI::Mode mode = GraphicsAPI::Mode::NativeVulkan;
-		GraphicsAPI::Mode asked = GraphicsAPI::Mode::NativeVulkan;  // what source names; mode differs when it cannot run here
+		GraphicsAPI::Mode asked = GraphicsAPI::Mode::NativeVulkan;  // differs from mode when it cannot run here
 		Source source = Source::Default;
 		bool multithreaded = true;
 		bool threadingSwitched = false;  // CS_ORG_NATIVE_LOCKSTEP was set by the user or a test configuration
@@ -68,13 +65,11 @@ namespace
 		return a_left.size() == a_right.size() && _strnicmp(a_left.data(), a_right.data(), a_left.size()) == 0;
 	}
 
-	/** @brief The spelling the menu saves. */
 	const char* KeyOf(GraphicsAPI::Mode a_mode)
 	{
 		return a_mode == GraphicsAPI::Mode::NativeD3D12 ? "d3d12" : "vulkan";
 	}
 
-	/** @brief The mode a key names, or Mode::Count. */
 	GraphicsAPI::Mode FromKey(std::string_view a_key)
 	{
 		a_key = Trimmed(a_key);
@@ -156,10 +151,8 @@ namespace
 		return saved;
 	}
 
-	/**
-	 * @brief Writes the choice into SettingsUser.json now, leaving its other entries: a restart right after the choice must not lose it.
-	 * The default is written too, so changing it later does not move a user who chose it.
-	 */
+	/** @brief Writes the choice into SettingsUser.json now, so a restart right after it can't lose it. The default is written too, so changing it
+	 * later does not move a user who chose it. */
 	bool SaveChoice(GraphicsAPI::Mode a_mode, bool a_multithreaded, bool a_removedModeNoticeShown)
 	{
 		const auto path = Util::PathHelpers::GetSettingsUserPath();
@@ -222,8 +215,7 @@ GraphicsAPI* GraphicsAPI::GetSingleton()
 
 namespace
 {
-	/** @brief CS_ORG_NATIVE_LOCKSTEP when set, else the saved choice. Lockstep sets the switch, and turns the simulation lane off unless
-	*  CS_SIM_LANE is set. */
+	/** @brief CS_ORG_NATIVE_LOCKSTEP when set, else the saved choice. Lockstep also turns the simulation lane off, unless CS_SIM_LANE is set. */
 	void ApplyThreading(Boot& a_boot, const Saved& a_saved)
 	{
 		a_boot.threadingSwitched = Switches::IsSet("CS_ORG_NATIVE_LOCKSTEP");
@@ -231,7 +223,6 @@ namespace
 		if (a_boot.multithreaded)
 			return;
 		Switches::Set("CS_ORG_NATIVE_LOCKSTEP", "1");
-		// The lane steps the world beside the main thread's updates.
 		if (!Switches::IsSet("CS_SIM_LANE"))
 			Switches::Set("CS_SIM_LANE", "off");
 		else
@@ -239,10 +230,8 @@ namespace
 		logger::info("[Graphics API] multithreaded engine off: input, update and render in order on the main thread");
 	}
 
-	/**
-	 * @brief Runs a DirectX 12 choice on Vulkan, which draws the same frames, on Linux and where no D3D12 runtime can make the device.
-	 * With CS_ORG_D3D12_SDK set, a test's, the device creation reports the failure instead. True when the mode changed.
-	 */
+	/** @brief Runs a DirectX 12 choice on Vulkan on Linux and where no D3D12 runtime can make the device. With CS_ORG_D3D12_SDK set (a
+	 * test's), device creation reports the failure instead. */
 	bool FallBackFromD3D12(GraphicsAPI::Mode& a_mode, Source a_source)
 	{
 		if (a_mode != GraphicsAPI::Mode::NativeD3D12)
@@ -274,7 +263,6 @@ void GraphicsAPI::ApplyAtBoot()
 	else if (!saved.removedModeNoticeShown)
 		g_removedMode = removed;
 	if (const auto mode = FromSwitches(); mode != Mode::Count) {
-		// Left as set, but for DirectX 12 where it cannot run.
 		boot.mode = boot.asked = mode;
 		boot.source = Source::Environment;
 		if (FallBackFromD3D12(boot.mode, boot.source))
