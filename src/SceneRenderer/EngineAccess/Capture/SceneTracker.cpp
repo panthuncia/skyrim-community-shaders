@@ -26,13 +26,28 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		// SWF reports every child edit, including subclass overrides and the remove-all (AE 70295). A move is pushed whole at its attach, so no
-		// scene pass takes its detach alone and erases what the attach keeps.
-		struct MoveGroup
+		constexpr std::uint32_t WakeBit(SceneWake a_wake) { return 1u << static_cast<std::uint32_t>(a_wake); }
+
+		/** @brief Events of one child, linked as the stack links them: the newest first. */
+		struct ChildEvents
 		{
 			const RE::NiAVObject* child = nullptr;
 			SceneTracker::Event* oldest = nullptr;
 			SceneTracker::Event* newest = nullptr;
+
+			void Add(SceneTracker::Event* a_event)
+			{
+				a_event->next = newest;
+				newest = a_event;
+				if (!oldest)
+					oldest = a_event;
+			}
+		};
+
+		// SWF reports every child edit, including subclass overrides and the remove-all (AE 70295). A move is pushed whole at its attach, so no
+		// scene pass takes its detach alone and erases what the attach keeps.
+		struct MoveGroup : ChildEvents
+		{
 			std::uint32_t wakes = 0;
 		};
 		thread_local MoveGroup t_move;
@@ -51,28 +66,21 @@ namespace SceneRenderer
 					EndPartitionWatches(geometry);
 		}
 
-		// Each waits for an attach of the same child or the game update's capture.
-		struct HeldDetach
-		{
-			const RE::NiAVObject* child = nullptr;
-			SceneTracker::Event* oldest = nullptr;
-			SceneTracker::Event* newest = nullptr;
-		};
 		// The one lock in the tracker, since an attach must take its held detach back, which a push-only stack can't do. It covers one search of a
 		// single game update's detaches. The render thread never takes it.
 		std::mutex heldDetachLock;
-		std::vector<HeldDetach> heldDetaches;
+		std::vector<ChildEvents> heldDetaches;  // each waits for an attach of the same child or the game update's capture
 		std::atomic<std::uint32_t> heldDetachCount{ 0 };
 		std::atomic<std::uint64_t> heldDetachRounds{ 0 };
 		std::atomic<std::uint64_t> heldDetachesBeforeCapture{ 0 };
 
-		HeldDetach TakeHeldDetach(const RE::NiAVObject* a_child)
+		ChildEvents TakeHeldDetach(const RE::NiAVObject* a_child)
 		{
-			HeldDetach detach;
+			ChildEvents detach;
 			if (!heldDetachCount.load(std::memory_order_acquire))
 				return detach;
 			std::scoped_lock lock(heldDetachLock);
-			if (const auto held = std::ranges::find(heldDetaches, a_child, &HeldDetach::child); held != heldDetaches.end()) {
+			if (const auto held = std::ranges::find(heldDetaches, a_child, &ChildEvents::child); held != heldDetaches.end()) {
 				detach = *held;
 				heldDetaches.erase(held);
 				heldDetachCount.fetch_sub(1, std::memory_order_release);
@@ -208,16 +216,13 @@ namespace SceneRenderer
 		if (source != SceneWake::Count)
 			StampWoken(a_event);
 		if (!t_move.child) {
-			PushChain(a_event, a_event, source != SceneWake::Count ? 1u << static_cast<std::uint32_t>(source) : 0u);
+			PushChain(a_event, a_event, source != SceneWake::Count ? WakeBit(source) : 0u);
 			return;
 		}
 		// A move open on this thread holds its events until its attach pushes them all.
-		a_event->next = t_move.newest;
-		t_move.newest = a_event;
-		if (!t_move.oldest)
-			t_move.oldest = a_event;
+		t_move.Add(a_event);
 		if (source != SceneWake::Count)
-			t_move.wakes |= 1u << static_cast<std::uint32_t>(source);
+			t_move.wakes |= WakeBit(source);
 		if (a_event->type != EventType::Attached || a_event->node.get() != t_move.child)
 			return;
 		const MoveGroup move = std::exchange(t_move, {});
@@ -235,14 +240,14 @@ namespace SceneRenderer
 	void SceneTracker::PushHeldDetaches()
 	{
 		if (heldDetachCount.load(std::memory_order_acquire)) {
-			std::vector<HeldDetach> taken;
+			std::vector<ChildEvents> taken;
 			{
 				std::scoped_lock lock(heldDetachLock);
 				taken.swap(heldDetaches);
 				heldDetachCount.store(0, std::memory_order_release);
 			}
 			for (const auto& held : taken)
-				PushChain(held.oldest, held.newest, 1u << static_cast<std::uint32_t>(SceneWake::Detach));
+				PushChain(held.oldest, held.newest, WakeBit(SceneWake::Detach));
 		}
 		heldDetachRounds.fetch_add(1, std::memory_order_release);
 	}
@@ -261,9 +266,9 @@ namespace SceneRenderer
 			EndPartitionWatches(*a_event->captured);
 		// A held detach of the root goes first, so the scene pass applies it before the capture, never after.
 		if (a_root && a_event->type == EventType::Attached)
-			if (const HeldDetach detach = TakeHeldDetach(a_root); detach.oldest) {
+			if (const ChildEvents detach = TakeHeldDetach(a_root); detach.oldest) {
 				heldDetachesBeforeCapture.fetch_add(1, std::memory_order_relaxed);
-				PushChain(detach.oldest, detach.newest, 1u << static_cast<std::uint32_t>(SceneWake::Detach));
+				PushChain(detach.oldest, detach.newest, WakeBit(SceneWake::Detach));
 			}
 		Push(a_event);
 	}
@@ -359,24 +364,20 @@ namespace SceneRenderer
 		if (const auto* root = watchedRoot.load(std::memory_order_acquire); root && a_child != root && Under(a_child, root))
 			SubtreeEvents().Push(SubtreeEvent{ a_child, SubtreeEvent::Kind::Attached });
 		// The held detach of this child goes with its attach, so the scene pass applies them together as a move.
-		const HeldDetach detach = TakeHeldDetach(a_child);
-		if (detach.oldest) {
-			if (!t_move.child) {
-				std::uint32_t wakes = 1u << static_cast<std::uint32_t>(SceneWake::Detach);
-				if (event->captured) {
-					StampWoken(event);
-					wakes |= 1u << static_cast<std::uint32_t>(SceneWake::Attach);
-				}
-				event->next = detach.newest;
-				PushChain(detach.oldest, event, wakes);
-				if (categoryEdit)
-					CountCategoryEdit();
-				GeometryRoots::Joined(rootOwners);
-				return;
+		const ChildEvents detach = TakeHeldDetach(a_child);
+		if (detach.oldest && !t_move.child) {
+			std::uint32_t wakes = WakeBit(SceneWake::Detach);
+			if (event->captured) {
+				StampWoken(event);
+				wakes |= WakeBit(SceneWake::Attach);
 			}
-			PushChain(detach.oldest, detach.newest, 1u << static_cast<std::uint32_t>(SceneWake::Detach));
+			event->next = detach.newest;
+			PushChain(detach.oldest, event, wakes);
+		} else {
+			if (detach.oldest)
+				PushChain(detach.oldest, detach.newest, WakeBit(SceneWake::Detach));
+			Push(event);
 		}
-		Push(event);
 		if (categoryEdit)
 			CountCategoryEdit();
 		GeometryRoots::Joined(rootOwners);
@@ -426,15 +427,12 @@ namespace SceneRenderer
 			event->pins.emplace_back(a_child);
 			StampWoken(event);
 			std::scoped_lock lock(heldDetachLock);
-			auto held = std::ranges::find(heldDetaches, static_cast<const RE::NiAVObject*>(a_child), &HeldDetach::child);
+			auto held = std::ranges::find(heldDetaches, static_cast<const RE::NiAVObject*>(a_child), &ChildEvents::child);
 			if (held == heldDetaches.end()) {
-				held = heldDetaches.insert(held, HeldDetach{ a_child });
+				held = heldDetaches.insert(held, ChildEvents{ a_child });
 				heldDetachCount.fetch_add(1, std::memory_order_release);
 			}
-			event->next = held->newest;
-			held->newest = event;
-			if (!held->oldest)
-				held->oldest = event;
+			held->Add(event);
 			return;
 		}
 		Push(event);
