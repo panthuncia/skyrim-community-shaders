@@ -78,21 +78,9 @@ namespace RenderGraph::Engine::Tripwire
 		* several frames in between would read freed memory, so don't keep the raw pointer.
 		*/
 		IUnknown* Wrapped() const { return wrapped.load(std::memory_order_acquire); }
-		std::shared_ptr<org::Resource> Graph() const
-		{
-			const auto* current = state.load(std::memory_order_acquire);
-			return current ? current->graph : nullptr;
-		}
-		std::shared_ptr<org::RangeItem> Geometry() const
-		{
-			const auto* current = state.load(std::memory_order_acquire);
-			return current ? current->geometry : nullptr;
-		}
-		std::shared_ptr<const void> Owner() const
-		{
-			const auto* current = state.load(std::memory_order_acquire);
-			return current ? current->owner : nullptr;
-		}
+		std::shared_ptr<org::Resource> Graph() const { return Held(&HandleState::graph); }
+		std::shared_ptr<org::RangeItem> Geometry() const { return Held(&HandleState::geometry); }
+		std::shared_ptr<const void> Owner() const { return Held(&HandleState::owner); }
 
 		Kind kind = Kind::Count;
 		std::atomic<ULONG> refs{ 1 };
@@ -113,6 +101,13 @@ namespace RenderGraph::Engine::Tripwire
 		std::mutex privateLock;
 
 	private:
+		template <class T>
+		std::shared_ptr<T> Held(std::shared_ptr<T> HandleState::* a_member) const
+		{
+			const auto* current = state.load(std::memory_order_acquire);
+			return current ? current->*a_member : nullptr;
+		}
+
 		mutable std::shared_mutex nameLock;
 		std::string name;
 	};
@@ -396,29 +391,17 @@ namespace RenderGraph::Engine::Tripwire
 		ChildHandle() = default;
 	};
 
-	template <class Trips, Kind K, class Desc, D3D11_RESOURCE_DIMENSION Dimension>
-	class ResourceHandle final : public ChildHandle<ResourceHandle<Trips, K, Desc, Dimension>, Trips, K>
+	/** @brief What GetDesc answers, which Retarget swaps. */
+	template <class Desc>
+	class SwappedDesc
 	{
 	public:
-		explicit ResourceHandle(const Desc& a_desc) :
+		explicit SwappedDesc(const Desc& a_desc) :
 			descs{ a_desc, a_desc } {}
-		void STDMETHODCALLTYPE GetDesc(Desc* a_out) override
-		{
-			if (!a_out)
-				return;
-			*a_out = CurrentDesc();
-			if constexpr (K == Kind::Texture2D)
-				ForeignDraws::DescribeForPlugin(_ReturnAddress(), this, *a_out);
-		}
-		void STDMETHODCALLTYPE GetType(D3D11_RESOURCE_DIMENSION* a_out) override
-		{
-			if (a_out)
-				*a_out = Dimension;
-		}
 
-		Desc CurrentDesc() const { return descs[current.load(std::memory_order_acquire)]; }
-		/** @brief Render owner only. Two calls while one CurrentDesc copies could tear it: they are a frame apart, and the copy takes a few instructions. */
-		void SetDesc(const Desc& a_desc)
+		Desc Get() const { return descs[current.load(std::memory_order_acquire)]; }
+		/** @brief Render owner only. Two calls while one Get copies could tear it: they are a frame apart, and the copy takes a few instructions. */
+		void Set(const Desc& a_desc)
 		{
 			const std::uint8_t next = current.load(std::memory_order_relaxed) ^ 1u;
 			descs[next] = a_desc;
@@ -430,19 +413,42 @@ namespace RenderGraph::Engine::Tripwire
 		std::atomic<std::uint8_t> current{ 0 };
 	};
 
+	template <class Trips, Kind K, class Desc, D3D11_RESOURCE_DIMENSION Dimension>
+	class ResourceHandle final : public ChildHandle<ResourceHandle<Trips, K, Desc, Dimension>, Trips, K>
+	{
+	public:
+		explicit ResourceHandle(const Desc& a_desc) :
+			desc(a_desc) {}
+		void STDMETHODCALLTYPE GetDesc(Desc* a_out) override
+		{
+			if (!a_out)
+				return;
+			*a_out = desc.Get();
+			if constexpr (K == Kind::Texture2D)
+				ForeignDraws::DescribeForPlugin(_ReturnAddress(), this, *a_out);
+		}
+		void STDMETHODCALLTYPE GetType(D3D11_RESOURCE_DIMENSION* a_out) override
+		{
+			if (a_out)
+				*a_out = Dimension;
+		}
+
+		SwappedDesc<Desc> desc;
+	};
+
 	template <class Trips, Kind K, class Desc>
 	class ViewHandle final : public ChildHandle<ViewHandle<Trips, K, Desc>, Trips, K>
 	{
 	public:
 		ViewHandle(ID3D11Resource* a_resource, const Desc& a_desc) :
-			descs{ a_desc, a_desc }
+			desc(a_desc)
 		{
 			resource.copy_from(a_resource);
 		}
 		void STDMETHODCALLTYPE GetDesc(Desc* a_out) override
 		{
 			if (a_out)
-				*a_out = CurrentDesc();
+				*a_out = desc.Get();
 		}
 		void STDMETHODCALLTYPE GetResource(ID3D11Resource** a_out) override
 		{
@@ -458,21 +464,9 @@ namespace RenderGraph::Engine::Tripwire
 			Detail::Zero(a_out);
 		}
 
-		Desc CurrentDesc() const { return descs[current.load(std::memory_order_acquire)]; }
-		/** @brief As ResourceHandle's. */
-		void SetDesc(const Desc& a_desc)
-		{
-			const std::uint8_t next = current.load(std::memory_order_relaxed) ^ 1u;
-			descs[next] = a_desc;
-			current.store(next, std::memory_order_release);
-		}
-
+		SwappedDesc<Desc> desc;
 		/** @brief What GetResource answers. Retarget leaves it: it is the field's stable texture handle. */
 		winrt::com_ptr<ID3D11Resource> resource;
-
-	private:
-		std::array<Desc, 2> descs;
-		std::atomic<std::uint8_t> current{ 0 };
 	};
 
 	template <class Trips, Kind K, class Desc>

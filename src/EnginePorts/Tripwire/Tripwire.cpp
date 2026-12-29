@@ -1352,7 +1352,7 @@ namespace RenderGraph::Engine::Tripwire
 					(void)AttachGraphResource(next, a_target.graph, a_target.owner);
 			}
 			const HandleState* fresh = a_target.graph || a_target.owner ? new HandleState{ std::move(a_target.graph), std::move(a_target.owner), {} } : nullptr;
-			static_cast<HandleT*>(a_handle)->SetDesc(a_target.desc);
+			static_cast<HandleT*>(a_handle)->desc.Set(a_target.desc);
 			const HandleState* oldState = core->state.exchange(fresh, std::memory_order_acq_rel);
 			IUnknown* oldWrap = core->wrapped.exchange(next, std::memory_order_acq_rel);
 			core->unbacked.store(next == nullptr, std::memory_order_release);
