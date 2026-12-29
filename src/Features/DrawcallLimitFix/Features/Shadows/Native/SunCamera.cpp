@@ -460,10 +460,10 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	}
 
 	/**
-	 * @brief Pulls the slice's far corners back along its edges by a_pull, as the engine's cull plane fit does, which counts the split
-	 * overlap twice. The next cascade starts its slice from them, so it covers the blend band before its split. Without this the band's
-	 * receivers lie in front of its near plane and read as lit.
-	 */
+		 * @brief Pulls the slice's far corners back along its edges by a_pull, after the engine's cull plane fit, which counts the split overlap
+		 * twice. The next cascade starts its slice from them, so it covers the blend band before its split. Otherwise the band's receivers
+		 * lie in front of its near plane and read as lit.
+		 */
 	void PullBackFarCorners(std::array<RE::NiPoint3, kHullPoints>& a_corners, float a_pull)
 	{
 		for (std::uint32_t k = 0; k < 4; ++k) {
