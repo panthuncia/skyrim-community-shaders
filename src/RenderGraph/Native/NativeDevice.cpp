@@ -1,5 +1,4 @@
-// The native device and its queues: BasicRHI device creation (the device extensions and features, Streamline), stage 3's device and
-// swap chain entry, the device handle's IDXGIDevice1, the queue lock, and the device's lifetime (g_device, Shutdown).
+// Making the native device, its queues and its first swap chain, and handing the engine its handles.
 
 #include "EnginePorts/Tripwire/ForeignDraws/DxvkInterop.h"
 #include "Features/RemoteControl/GpuCounters.h"
@@ -12,7 +11,7 @@
 #include "Utils/VulkanLayers.h"
 
 #include <dxgi1_4.h>
-// Not rhi_interop_dx12.h: it brings DirectX-Headers' d3d12.h, which clashes with this unit's Windows SDK headers.
+// Not rhi_interop_dx12.h: its DirectX-Headers clash with this unit's Windows SDK headers.
 #include <rhi_interop.h>
 
 #include <OpenRenderGraph/Host/HostOptions.h>
@@ -31,9 +30,7 @@ namespace RenderGraph::Engine::Native
 
 	namespace
 	{
-		// ---- Device creation -------------------------------------------------------------------------------------------------
-
-		// CS's own code must resolve Vulkan entry points through BasicRHI's loader, not volk's globals.
+		// CS's own code resolves Vulkan entry points through BasicRHI's loader, not volk's globals.
 		PFN_vkGetInstanceProcAddr LoaderProc()
 		{
 			static const auto s_proc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(::GetProcAddress(::LoadLibraryW(L"vulkan-1.dll"), "vkGetInstanceProcAddr"));
@@ -48,21 +45,18 @@ namespace RenderGraph::Engine::Native
 			return nullptr;
 		}
 
-		/**
-		 * @brief What the Vulkan device was made with, kept for DXVK to adopt it (DescribeDeviceForDxvk): the instance's and the
-		 * device's extensions, and a copy of the device's feature chain. Written once, at device creation.
-		 */
+		/** @brief What the Vulkan device was made with, kept for DXVK to adopt it (DescribeDeviceForDxvk). Written once, at device creation. */
 		struct DxvkAdoptionRecord
 		{
 			std::vector<std::string> instanceExtensions;
 			std::vector<std::string> deviceExtensions;
-			std::vector<std::unique_ptr<std::byte[]>> structs;  // the feature structs, in chain order
+			std::vector<std::unique_ptr<std::byte[]>> structs;  // a copy of the feature chain, in its order
 			VkPhysicalDeviceFeatures2 root{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
 			bool recorded = false;
 		};
 		DxvkAdoptionRecord g_adoption;
 
-		/** @brief The size of the feature structs DXVK reads from a device's chain. 0 for others, which the copy leaves out. */
+		/** @brief For the feature structs DXVK reads from a device's chain. 0 for others, which the copy leaves out. */
 		size_t FeatureStructSize(VkStructureType a_type)
 		{
 			switch (a_type) {
@@ -97,7 +91,6 @@ namespace RenderGraph::Engine::Native
 			}
 		}
 
-		/** @brief Records the device's extensions and copies its feature chain into g_adoption. */
 		void RecordForDxvk(const VkDeviceCreateInfo& a_info)
 		{
 			auto& record = g_adoption;
@@ -126,12 +119,8 @@ namespace RenderGraph::Engine::Native
 			record.recorded = true;
 		}
 
-		/**
-		 * @brief Enables the features CS's and other plugins' shaders may use: every supported core feature except
-		 * robustBufferAccess and sparse binding, plus null descriptors and the graph's requested Vulkan 1.2 features.
-		 * robustImageAccess, the capture replay of buffer addresses and multi-device addresses are on with the rest. Nothing here
-		 * needs them, and what they cost has not been measured.
-		 */
+		/** @brief Enables the features CS's and other plugins' shaders may use: every supported one but robustBufferAccess, sparse binding
+		*  and protected memory. */
 		struct FeatureHook
 		{
 			VkPhysicalDeviceFeatures core{};
@@ -198,8 +187,9 @@ namespace RenderGraph::Engine::Native
 					info->pEnabledFeatures = &self->core;
 				}
 
-				// Enable every supported 1.1 to 1.3 feature. DCLF needs drawIndirectCount.
-				// Skip versions BasicRHI has no struct for, because the chain may hold single-feature structs and both together are invalid.
+				// DCLF needs drawIndirectCount. A version BasicRHI has no struct for is skipped: its single-feature structs may be in the
+				// chain, and both
+				// together are invalid.
 				const auto orAll = [](void* a_into, const void* a_from, size_t a_size) {
 					auto* into = reinterpret_cast<VkBool32*>(static_cast<std::byte*>(a_into) + sizeof(VkBaseOutStructure));
 					const auto* from = reinterpret_cast<const VkBool32*>(static_cast<const std::byte*>(a_from) + sizeof(VkBaseOutStructure));
@@ -209,7 +199,7 @@ namespace RenderGraph::Engine::Native
 				auto* chain12 = reinterpret_cast<VkPhysicalDeviceVulkan12Features*>(FindStruct(info->pNext, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES));
 				if (chain12)
 					orAll(chain12, &vk12, sizeof(vk12));
-				// Protected memory changes how queues and memory are made, and nothing uses it.
+				// It changes how queues and memory are made, and nothing uses it.
 				vk11.protectedMemory = VK_FALSE;
 				if (auto* chain11 = FindStruct(info->pNext, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES))
 					orAll(chain11, &vk11, sizeof(vk11));
@@ -239,7 +229,7 @@ namespace RenderGraph::Engine::Native
 					nullDescriptor = true;
 				}
 
-				// The Intel GPU capture's counters. Only for a session that asks for them, so that others run the driver as shipped.
+				// The Intel GPU capture's counters, only when a session asks, so that others run the driver as shipped.
 				if (GpuCounters::DriverCountersRequested() && has(VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME)) {
 					VkPhysicalDevicePerformanceQueryFeaturesKHR supportedQuery{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PERFORMANCE_QUERY_FEATURES_KHR };
 					VkPhysicalDeviceFeatures2 query{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
@@ -252,7 +242,7 @@ namespace RenderGraph::Engine::Native
 						addExtension(VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME);
 					}
 				}
-				// What other plugins' D3D11 device needs (ForeignDraws' side device, DXVK on this device): depth clip control and LOAD_OP_NONE.
+				// For other plugins' D3D11 device (ForeignDraws' side device, DXVK on this one).
 				if (!Switches::Off("CS_FOREIGN_DRAWS")) {
 					if (has(VK_EXT_DEPTH_CLIP_ENABLE_EXTENSION_NAME) && !FindStruct(info->pNext, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_ENABLE_FEATURES_EXT)) {
 						self->depthClip.depthClipEnable = VK_TRUE;
@@ -275,10 +265,7 @@ namespace RenderGraph::Engine::Native
 			}
 		};
 
-		/**
-		 * @brief Initializes Streamline for the native backend before the device exists, so the device can come up through it.
-		 * False when Streamline cannot run, and the upscalers fall back to TAA.
-		 */
+		/** @brief Before the device exists, so it can come up through Streamline. When this fails, the upscalers fall back to TAA. */
 		bool NativeStreamline(rhi::DeviceCreateInfo::StreamlineHost& a_host, uint64_t a_adapterLuid)
 		{
 			if (!globals::features::upscaling.loaded)
@@ -298,7 +285,7 @@ namespace RenderGraph::Engine::Native
 		bool CreateBasicRhiDevice(IDXGIAdapter* a_adapter, std::shared_ptr<rhi::DevicePtr>& a_out, std::string& a_reason)
 		{
 			static rhi::DeviceCreateInfo::StreamlineHost streamlineHost{};
-			// The adapter the game's INI picked, at RendererData +0x00.
+			// The adapter the game's INI picked (RendererData +0x00).
 			DXGI_ADAPTER_DESC adapter{};
 			const bool described = a_adapter && SUCCEEDED(a_adapter->GetDesc(&adapter));
 			if (described)
@@ -307,14 +294,13 @@ namespace RenderGraph::Engine::Native
 			Util::VulkanLayers::SkipBlockedRtssLayer();
 			// After the adapter's LUID: DLSS-G loads only when this adapter has the hardware.
 			const bool streamline = NativeStreamline(streamlineHost, g_adapterLuid);
-			// D3D12 backend on the same adapter. Code after this is shared except where it checks OnD3D12().
 			if (::RenderGraph::Backend::Requested() == rhi::Backend::D3D12) {
 				D3D12DeviceOptions options{};
 				// SARP_D3D12_GPU_VALIDATION=1 adds GPU-based validation.
 				options.debug = Switches::On("CS_ORG_NATIVE_VALIDATION");
-				// Crash markers (DRED) follow DXVK's hang mode.
+				// DRED, with DXVK's hang mode.
 				options.crashMarkers = Switches::Equals("DXVK_DEBUG", "hang");
-				// Pass names for RGP through AMD's driver extension. The AMD GPU capture's profile mode sets the switch.
+				// Pass names for RGP. The AMD GPU capture's profile mode sets the switch.
 				options.debugLabels = Switches::On("CS_ORG_NATIVE_DEBUG_LABELS");
 				options.framesInFlight = RenderGraphRuntime::kGameFramesInFlight;
 				options.adapterLuid = g_adapterLuid;
@@ -334,31 +320,26 @@ namespace RenderGraph::Engine::Native
 			ci.backend = rhi::Backend::Vulkan;
 			ci.framesInFlight = RenderGraphRuntime::kGameFramesInFlight;
 			ci.enableDebug = Switches::On("CS_ORG_NATIVE_VALIDATION");
-			// Pass names for profilers without the validation layer. The AMD GPU capture's profile mode sets the switch.
+			// Pass names without the validation layer, as above.
 			ci.enableDebugLabels = Switches::On("CS_ORG_NATIVE_DEBUG_LABELS");
-			// Crash markers and detailed checkpoints follow DXVK's hang mode.
 			ci.enableCrashMarkers = Switches::Equals("DXVK_DEBUG", "hang");
-			// With crash markers on, every debug label sets an Aftermath checkpoint, so dumps name the pass.
+			// Every debug label sets an Aftermath checkpoint then, so dumps name the pass.
 			if (Aftermath::IsEnabled()) {
 				ci.vulkanRegisterCheckpoint = &Aftermath::RegisterGraphCheckpoint;
 				ci.vulkanDetailedCheckpoints = ci.enableCrashMarkers;
 			}
-			// The graph binds through descriptor buffers, or update-after-bind descriptor sets on devices without
-			// mutable descriptors (Pascal).
+			// Devices without mutable descriptors (Pascal) use the sets, updated after bind.
 			ci.vulkanBindingModels = rhi::vulkan::BindingModel_DescriptorBuffer | rhi::vulkan::BindingModel_DescriptorSets;
-			// CS_ORG_VK_QUEUES=<n> plays a driver that offers n queues of each family (1 on Intel).
+			// Plays a driver that offers this many queues of each family (1 on Intel).
 			if (const auto cap = Switches::Number("CS_ORG_VK_QUEUES"); cap > 0)
 				ci.vulkanQueuesPerFamily = static_cast<uint32_t>(cap);
-			// CS_ORG_VK_RESOURCE_HEAP=<n> caps the resource heap at n descriptors, down to BasicRHI's minimum. It plays a device whose set
-			// layouts hold fewer descriptors than its limits say (65535 on Intel Arc under Mesa).
+			// Plays a device whose set layouts hold fewer descriptors than its limits say (65535 on Intel Arc under Mesa).
 			if (const auto cap = Switches::Number("CS_ORG_VK_RESOURCE_HEAP"); cap != 0)
 				ci.descriptorHeapCapacities.preferredResources = static_cast<uint32_t>(
 					std::clamp<std::uint64_t>(cap, ci.descriptorHeapCapacities.minResources, ci.descriptorHeapCapacities.preferredResources));
-			// A transfer family with one queue (the RX 9070 XT's) goes to ORG's uploader, and the graph's copies fold into the graphics
-			// queue. Without a transfer-only family (RADV's default) the uploader gets a spare compute queue, or the only one, and the
-			// graph's compute passes then run on the graphics queue. DCLF's payload, view batches and frame values need the uploader's
-			// own queue; on the primary copy queue they wait for it forever and DCLF never draws. On a device with one queue in all
-			// (Apple's GPUs), the uploader shares it and BasicRHI orders the submissions.
+			// ORG's uploader needs a queue of its own: DCLF's payloads would wait for it forever on the primary copy queue, and DCLF would never
+			// draw. So it gets a transfer family's only queue (RX 9070 XT) and the graph copies on the graphics queue, or without such a family
+			// (RADV) a compute queue. On a device with one queue (Apple) BasicRHI orders the submissions.
 			ci.vulkanSpareSingleCopyQueue = true;
 			ci.vulkanCreateHooks = &hooks;
 			const auto pipelineCache = PipelineCache::PathFor(rhi::Backend::Vulkan);
@@ -383,16 +364,13 @@ namespace RenderGraph::Engine::Native
 			return true;
 		}
 
-		// ---- Queue access and commands outside the graph ---------------------------------------------------------------------
-
 		/**
-		 * @brief Guards the graphics queue, the one queue others use too (DXVK for other plugins' overlays, NvPerf's frame boundaries).
-		 * BasicRHI takes it through its sharing hooks around its own calls on that queue. It has a lock of its own for each queue, so
-		 * its calls on the others don't take this one: a long present would hold them all up.
+		 * @brief Guards the graphics queue, which others use too (DXVK for plugins' overlays, NvPerf's frame boundaries). BasicRHI locks its other
+		 * queues itself, so a long present does not hold them all up.
 		 */
 		std::mutex g_queueLock;
 
-		/** @brief Whether BasicRHI's access to a_queue meets the others'. a_graphics is the hooks' user; a null queue means every queue. */
+		/** @brief a_graphics is the hooks' user. A null queue means every queue. */
 		bool OthersUse(void* a_graphics, VkQueue a_queue) { return !a_queue || a_queue == static_cast<VkQueue>(a_graphics); }
 
 		void LockQueue(void* a_graphics, VkQueue a_queue)
@@ -406,7 +384,7 @@ namespace RenderGraph::Engine::Native
 				g_queueLock.unlock();
 		}
 
-		/** @brief The back buffer format whose bits a swap chain image of a_format holds: DXGI_FORMAT_UNKNOWN for formats no swap chain takes. */
+		/** @brief The back buffer format with a_format's bits. DXGI_FORMAT_UNKNOWN for formats no swap chain takes. */
 		DXGI_FORMAT BackBufferFormatOf(rhi::Format a_format)
 		{
 			switch (a_format) {
@@ -434,12 +412,8 @@ namespace RenderGraph::Engine::Native
 			}
 		}
 
-		// ---- IDXGIDevice1 ----------------------------------------------------------------------------------------------------
-
-		/**
-		 * @brief The device handle's IDXGIDevice1. The engine sets frame latency through it, and GetAdapter lets CreateSwapChain find its
-		 * factory. Methods the engine does not use fail.
-		 */
+		/** @brief The engine sets frame latency through it, and CreateSwapChain finds its factory by GetAdapter. Methods the engine does not
+		*  use fail. */
 		class DxgiDevice final : public IDXGIDevice1
 		{
 		public:
@@ -499,7 +473,7 @@ namespace RenderGraph::Engine::Native
 			{
 				if (!g_device)
 					return E_FAIL;
-				// A presentation replacement on the submission thread swaps the swap chain under presentLock.
+				// The submission thread replaces the swap chain under presentLock.
 				std::lock_guard guard(g_device->presentLock);
 				g_device->frameLatency = a_frames ? a_frames : 3;
 				(void)g_device->SetSwapchainLatency();
@@ -572,7 +546,7 @@ namespace RenderGraph::Engine::Native
 			const bool described = a_adapter && SUCCEEDED(a_adapter->GetDesc(&adapter));
 			::RenderGraph::DeviceCreationFailed(described ? stl::utf16_to_utf8(adapter.Description).value_or("?") : std::string("?"), reason);
 		}
-		// Before anything is made on it: a device without a required feature stops the game here with a message.
+		// Before anything is made on it: a missing required feature stops the game here with a message.
 		::RenderGraph::RequireDeviceFeatures(state->Rhi());
 		state->validation = Switches::On("CS_ORG_NATIVE_VALIDATION");
 		if (state->validation)
@@ -581,11 +555,10 @@ namespace RenderGraph::Engine::Native
 				"errors are logged as \"Vulkan validation: ...\" lines, drained at every present");
 		state->graphics = state->Rhi().GetQueue(rhi::QueueKind::Graphics);
 		if (!OnD3D12()) {
-			// BasicRHI's accesses to the graphics queue take the lock the queue's other users take.
 			if (rhi::vulkan::ShareVulkanDevice(state->Rhi(), rhi::vulkan::QueueSubmissionHooks{ rhi::vulkan::get_queue(state->graphics), &LockQueue, &UnlockQueue, nullptr }) != rhi::Result::Ok)
 				Fail("the native device", "BasicRHI could not take the queue lock hooks");
 		}
-		// ORG's runtime and its external client, the one way to submit work outside the graphs, before the first context call.
+		// External work, the one way to submit outside the graphs, starts before the first context call.
 		try {
 			state->graphRuntime = RenderGraphRuntime::CreateGraphRuntime(*state->device);
 		} catch (const std::exception& e) {
@@ -625,16 +598,16 @@ namespace RenderGraph::Engine::Native
 		rhi::SwapchainPtr swapchain;
 		rhi::Result created = state->Rhi().CreateSwapchain(swapchainDesc, swapchain);
 		if (created == rhi::Result::PresentOccluded) {
-			// A minimized Vulkan window can have no swap chain, and the engine takes its back buffer from this one. This is the
-			// window's own thread, so the window has its size back when the call returns.
+			// A minimized Vulkan window can have no swap chain, and the engine needs one now. This is the window's own thread, so it has its size
+			// back when the call returns.
 			logger::info("[ORG native] the game's window is minimized: restoring it for the first swap chain");
 			::ShowWindow(state->window, SW_SHOWNOACTIVATE);
 			created = state->Rhi().CreateSwapchain(swapchainDesc, swapchain);
 		}
 		if (created != rhi::Result::Ok || !swapchain)
 			Fail("the native swap chain", "BasicRHI could not create a swap chain on the game's window");
-		// A surface without the format asked for gets another (NVIDIA's X11 has no 10-bit format at 24-bit depth). kFRAMEBUFFER takes
-		// the images' format, since the present copies it bit for bit: a 10-bit frame copied into 8-bit images shows as noise.
+		// A surface without the format gets another (NVIDIA's X11 has no 10-bit format at 24-bit depth). kFRAMEBUFFER follows it: the present copies
+		// bit for bit, and a 10-bit frame in 8-bit images shows as noise.
 		if (const rhi::Format images = swapchain->ImageFormat(); images != rhi::Format::Unknown && images != state->swapchainFormat) {
 			const DXGI_FORMAT substitute = BackBufferFormatOf(images);
 			if (substitute == DXGI_FORMAT_UNKNOWN)
@@ -645,8 +618,6 @@ namespace RenderGraph::Engine::Native
 			state->format = substitute;
 			state->swapchainFormat = images;
 		}
-		// HDR Display switches the colour space later.
-		// The presenter owns the swap chain from here.
 		if (!state->MakePresenter(std::move(swapchain), state->width, state->height, state->bufferCount))
 			Fail("the native swap chain", "the present's timeline could not be made");
 		if (!state->SetSwapchainLatency())
@@ -663,7 +634,6 @@ namespace RenderGraph::Engine::Native
 								presentSwapchain->IsColorSpaceSupported(rhi::SwapchainColorSpace::Hdr10St2084), a_desc->Windowed ? "windowed" : "fullscreen",
 								static_cast<int>(a_desc->BufferDesc.Format)));
 
-		// Every call on these handles is a native service or a tripwire.
 		Tripwire::NativeServices services{};
 		services.createTexture1D = &CreateTexture1D;
 		services.createTexture2D = &CreateTexture2D;
@@ -730,7 +700,7 @@ namespace RenderGraph::Engine::Native
 			return {};
 		std::string text = fmt::format("presents {} queued, {} done", device->queuedPresents.load(std::memory_order_relaxed),
 			device->donePresents.load(std::memory_order_relaxed));
-		// Not waited for: a present that hangs keeps the lock, and the watchdog has a report to write.
+		// Not waited for: a hanging present keeps the lock, and the watchdog has a report to write.
 		const std::unique_lock guard(device->presentLock, std::try_to_lock);
 		if (!guard)
 			return text + ", a present or a swap chain change is running";
@@ -745,14 +715,14 @@ namespace RenderGraph::Engine::Native
 		UINT last = 0;
 		if (SUCCEEDED(chain->GetLastPresentCount(&last)))
 			text += fmt::format("; DXGI last present count {}", last);
-		// The presents the display has taken: frozen counts with presents queued mean the flip queue holds the frames.
+		// Frozen counts with presents queued mean the flip queue holds the frames.
 		DXGI_FRAME_STATISTICS stats{};
 		if (const HRESULT hr = chain->GetFrameStatistics(&stats); SUCCEEDED(hr))
 			text += fmt::format(", frame statistics: present {} refresh {} sync refresh {}", stats.PresentCount, stats.PresentRefreshCount,
 				stats.SyncRefreshCount);
 		else
 			text += fmt::format(", frame statistics unavailable (0x{:08X})", static_cast<std::uint32_t>(hr));
-		// A test present shows nothing and returns DXGI_STATUS_OCCLUDED when the window cannot be seen.
+		// Shows nothing. DXGI_STATUS_OCCLUDED when the window cannot be seen.
 		const HRESULT test = chain->Present(0, DXGI_PRESENT_TEST);
 		text += fmt::format(", test present 0x{:08X}", static_cast<std::uint32_t>(test));
 		if (device->window)
@@ -769,7 +739,7 @@ namespace RenderGraph::Engine::Native
 	uint64_t AdapterDriverVersion()
 	{
 		LARGE_INTEGER version{};
-		// The one interface DXGI answers with the driver's version for.
+		// The one interface DXGI gives the driver's version for.
 		if (!g_device || !g_device->adapter || FAILED(g_device->adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &version)))
 			return 0;
 		return static_cast<uint64_t>(version.QuadPart);
@@ -821,7 +791,6 @@ namespace RenderGraph::Engine::Native
 		a_info.deviceExtensionCount = static_cast<uint32_t>(a_deviceExtensions.size());
 		a_info.deviceExtensions = a_deviceExtensions.data();
 		a_info.enabledFeatures = &g_adoption.root;
-		// DXVK takes the lock BasicRHI takes around every queue access.
 		a_info.lockQueue = [](void*, BOOL a_lock) {
 			if (a_lock)
 				g_queueLock.lock();
@@ -865,7 +834,7 @@ namespace RenderGraph::Engine::Native
 		std::lock_guard guard(g_device->presentLock);
 		g_device->WaitPresents();
 		g_device->windowCloses.store(true, std::memory_order_release);
-		g_device->presenter->MarkLost();  // nothing more is presented
+		g_device->presenter->MarkLost();
 		logger::info("[ORG native] the window closes: presents stopped after {} frames", g_device->presenter->Presents());
 	}
 }
