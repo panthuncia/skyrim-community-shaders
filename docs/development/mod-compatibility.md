@@ -91,6 +91,8 @@ update (`src/RenderGraph/Native/PluginPresents.h`):
 - Hooks on `Renderer::End`'s timer call and on `Main::DrawFrame`'s call of `Renderer::End` run at the update's end too. The second one matters: Hitch
   Hunter counts frames there, and puts actor 3D tasks back in the engine's queue until the count moves. Each task holds a reference to its actor, and
   an actor's 10-bit count wraps at 1,024, after which the engine destroys an actor that is in use.
+- All of these hooks run after CS published the update's snapshot, so a slow one doesn't make the drawn world older. What a hook changes in the game
+  is seen by the next update's capture.
 - A frame-rate limiter inside `Renderer::End` (SSE Display Tweaks) would hold a frame that is already recorded, so what it shows gets old. CS measures
   that wait and sleeps before the next frame instead (`EndWaitMover.h`). `CS_NATIVE_MOVE_END_WAIT=0` turns that off.
 

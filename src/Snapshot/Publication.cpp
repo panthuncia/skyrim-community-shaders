@@ -571,19 +571,21 @@ namespace Snapshot
 				}
 				// The producer draws the interface itself, and lockstep has no render thread, so this thread renders the update.
 				const bool renderHere = interfaceInline || RenderGraph::Mode::Lockstep();
-				if (interfaceInline)
-					Routed::Park();
-				else if (!renderHere)
-					Routed::RunEndTimerHooks();  // on this thread, where DrawFrame's End runs them
-				Routed::RunEndCallHook();
-				LogFirst(*Publish(std::move(a_fresh)));
 				if (renderHere) {
+					if (interfaceInline)
+						Routed::Park();
+					Routed::RunEndCallHook();
+					LogFirst(*Publish(std::move(a_fresh)));
 					const Trace::Scope drawn(Trace::Part::EngineFrame);
 					Routed::RenderHalf();
 					return;
 				}
+				LogFirst(*Publish(std::move(a_fresh)));
 				Routed::OnPublished();
-				// Other plugins' hooks on the swap chain's Present. After the publish, so a hook that waits delays only the next update.
+				// Other plugins' hooks on Renderer::End and on the swap chain's Present, on this thread and in the engine's order. The snapshot was captured
+				// before them, so nothing they do belongs to it. After the publish, a hook that takes long delays only the next update.
+				Routed::RunEndTimerHooks();
+				Routed::RunEndCallHook();
 				RenderGraph::Engine::Native::PluginPresents::RunAtUpdateEnd();
 			}
 
