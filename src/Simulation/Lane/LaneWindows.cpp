@@ -47,9 +47,9 @@ namespace Simulation::Lane::detail::Tail
 	}
 
 	/**
-			 * @brief Main thread: opens a_site's window and waits for the writers in flight. Nothing opens while no tail runs or the site's plugin is not
-			 * loaded. Returns the id of the window open on return (this one, or one already open), or 0.
-			 */
+	 * @brief Main thread. Waits for the writers in flight. Nothing opens while no tail runs or the site's plugin is not loaded. Returns the id of the
+	 * window open on return (this one, or one already open), or 0.
+	 */
 	std::uint32_t OpenWindow(WindowSite a_site)
 	{
 		if (!g_outstanding.load(std::memory_order_acquire) || !OnMainThread())
@@ -89,7 +89,7 @@ namespace Simulation::Lane::detail::Tail
 		return (s & kIdMask) == id ? id : 0;
 	}
 
-	/** @brief Closes the window a_id, or any for 0. Counts a breach if a writer is inside. Any thread. */
+	/** @brief Any window for 0. Counts a breach if a writer is inside. Any thread. */
 	void CloseWindow(std::uint32_t a_id)
 	{
 		auto s = g_gate.load(std::memory_order_acquire);

@@ -4,10 +4,7 @@
 
 namespace Snapshot
 {
-	/**
-	 * @brief A count of one kind of step, whose own type only compares and subtracts with itself, since the kinds advance apart. Seconds never follow
-	 * from a count: they come from StepOnce, GameStep or PresentationClock.
-	 */
+	/** @brief A count of one kind of step. Its own type, since the kinds advance apart. Seconds never follow from a count. */
 	template <class Kind>
 	struct Tick
 	{

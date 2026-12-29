@@ -7,11 +7,7 @@
 #include <cstdint>
 #include <utility>
 
-/**
-* @brief Values shown at presentation time. A value holds a few timed samples on one time axis. A render blends the pair its presentation
-* time falls in, and never extrapolates past the newest sample. A value that a break separates from its last sample starts again from the
-* new one.
-*/
+/** @brief Values shown at presentation time. A render blends the pair of samples its presentation time falls in, and never extrapolates past the newest. */
 namespace Snapshot
 {
 	/** @brief The first sample of the pair a_present falls in, or of the pair nearest to it. a_times ascend; a_count is at least 2. */
@@ -38,7 +34,7 @@ namespace Snapshot
 		static bool Discontinuous(const T&, const T&) { return false; }
 	};
 
-	/** @brief A timer that only runs forward. A step back is a break: the clock was reset. */
+	/** @brief A step back is a break: the clock was reset. */
 	struct ClockTraits
 	{
 		static void Lerp(double a_a, double a_b, float a_t, double& a_out) { a_out = a_a + (a_b - a_a) * static_cast<double>(a_t); }
@@ -56,20 +52,13 @@ namespace Snapshot
 		static bool Discontinuous(float, float) { return false; }
 	};
 
-	/**
-	* @brief Up to N timed samples, oldest first, and the value the last render drew (the previous value of motion vectors). A Traits object is
-	* held, so traits can carry state (a width, a stride). Owned by one thread.
-	*/
+	/** @brief Up to N timed samples, oldest first. A Traits object is held, so traits can carry state (a width, a stride). Owned by one thread. */
 	template <class T, class Traits = LerpTraits<T>, std::size_t N = 3>
 	class Presented
 	{
 		static_assert(N >= 2);
 
 	public:
-		Presented() = default;
-		explicit Presented(Traits a_traits) :
-			traits(std::move(a_traits)) {}
-
 		/** @brief The same time again replaces the newest sample. A time before it, or a value discontinuous from it, starts again from this one. */
 		void Push(double a_time, const T& a_value)
 		{
@@ -86,9 +75,9 @@ namespace Snapshot
 		}
 
 		/**
-		* @brief The value at a_present into a_out, or the newest one when not a_active. Older samples than the pair's go. Returns true for the
-		* newest sample's value, false for a blend or without samples (a_out is untouched then). a_alpha gets the pair's factor, 1 for the newest.
-		*/
+		 * @brief The value at a_present, or the newest one when not a_active. Older samples than the pair's go. True for the newest sample's value, false
+		 * for a blend or without samples (a_out is untouched then). a_alpha gets the pair's factor, 1 for the newest.
+		 */
 		bool Evaluate(double a_present, bool a_active, T& a_out, float* a_alpha = nullptr)
 		{
 			if (a_alpha)
@@ -119,27 +108,10 @@ namespace Snapshot
 				Drop(count - 1);
 		}
 
-		void Clear()
-		{
-			count = 0;
-			haveDrawn = false;
-		}
+		void Clear() { count = 0; }
 
 		std::size_t Count() const { return count; }
 		const T& Newest() const { return value[count - 1]; }
-		const T& Sample(std::size_t a_index) const { return value[a_index]; }
-		double Time(std::size_t a_index) const { return time[a_index]; }
-
-		/** @brief What motion vectors take as previous. */
-		const T& Drawn() const { return drawn; }
-		/** @brief Returns the previous drawn value (a_value itself the first time). */
-		T Draw(const T& a_value)
-		{
-			T previous = haveDrawn ? drawn : a_value;
-			drawn = a_value;
-			haveDrawn = true;
-			return previous;
-		}
 
 		Traits traits{};
 
@@ -158,7 +130,5 @@ namespace Snapshot
 		std::array<double, N> time{};
 		std::array<T, N> value{};
 		std::size_t count = 0;
-		T drawn{};
-		bool haveDrawn = false;
 	};
 }

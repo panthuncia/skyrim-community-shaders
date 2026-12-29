@@ -9,39 +9,36 @@
 #include <string>
 
 /**
-* @brief Each source of motion is shown one of its own periods late, between two completed samples, by a clock per source: Main (the
-* main-thread passes: the camera's position, the player, the mount, the first-person skeleton) and Lane (the simulation lane's steps).
-*
-* A clock takes (source time, arrival time) once per new sample, on the render thread. Source time maps to wall time by an offset that
-* follows arrivals slowly. Each render takes the presentation time now - D, with D = the clock's period plus a margin from its arrival
-* jitter, which rises fast and falls slowly. Without the lane both use the main clock's D, so the world and the player stay together.
-*
-* Everything resets on HistoryBreak, while the game does not run and on non-world frames: the frame is then inactive (alpha 1, the newest
-* sample) and the epoch steps, so consumers drop the samples they hold.
-*
-* A render follows the setting of the snapshot it adopted (FrameSnapshot::motionInterp), so a change never lands mid-frame.
-*/
+ * @brief Each source of motion is shown one of its own periods late, between two completed samples, by a clock per source: Main (the main-thread passes:
+ * the camera's position, the player, the mount, the first-person skeleton) and Lane (the simulation lane's steps).
+ *
+ * Source time maps to wall time by an offset that follows arrivals slowly. A render's presentation time is now - D, with D = the clock's period plus a
+ * margin from its arrival jitter. Without the lane both use the main clock's D, so the world and the player stay together.
+ *
+ * On HistoryBreak, while the game does not run and on non-world frames the frame is inactive (alpha 1, the newest sample) and the epoch steps, so consumers
+ * drop the samples they hold.
+ *
+ * A render follows the setting of the snapshot it adopted, so a change never lands mid-frame.
+ */
 namespace Snapshot::PresentationClock
 {
 	using Clock = Simulation::Publication::Clock;
 	inline constexpr std::size_t kClocks = 2;
 
-	/** @brief Not in lockstep. Any thread. */
+	/** @brief Not in lockstep. The settings are for any thread. */
 	bool Available();
 
-	/** @brief The Motion Interpolation setting as saved. Any thread. */
 	bool Setting();
-	/** @brief Any thread; the next capture takes it. */
+	/** @brief The next capture takes it. */
 	void SetSetting(bool a_on);
-	/** @brief CS_MOTION_INTERP is set, which wins over the setting. Any thread. */
+	/** @brief CS_MOTION_INTERP is set, which wins over the setting. */
 	bool Overridden();
-	/** @brief CS_MOTION_INTERP when set, else the setting. Any thread. */
 	bool Effective();
 
-	/** @brief Game thread, at each capture, for its snapshot. Render-side consumers read Frame::enabled instead. */
+	/** @brief Game thread, at each capture. Render-side consumers read Frame::enabled instead. */
 	bool LatchCapture();
 
-	/** @brief One render's values, to copy into a job that blends on another thread. Times are each clock's source seconds. */
+	/** @brief One render's values, to copy into a job on another thread. Times are each clock's source seconds. */
 	struct Frame
 	{
 		bool enabled = false;     // the adopted snapshot has interpolation on (FrameSnapshot::motionInterp)
@@ -59,25 +56,23 @@ namespace Snapshot::PresentationClock
 		float NewestAlpha(Clock a_clock) const { return Alpha(a_clock, previous[static_cast<std::size_t>(a_clock)], newest[static_cast<std::size_t>(a_clock)]); }
 	};
 
-	/** @brief The source time of a snapshot's camera and Main records: the capture's steady-clock seconds. */
+	/** @brief The capture's steady-clock seconds. */
 	double MainTime(const FrameSnapshot& a_snapshot);
 	double MainTime(const CameraSample& a_sample);
-	/** @brief The source time of a step's Lane records. */
 	double LaneTime(const Simulation::Publication::Step& a_step);
 
-	/** @brief Render owner, once a render frame before any consumer. Feeds or resets the clocks and fixes this render's presentation times. */
+	/** @brief Render owner, once a render frame before any consumer. */
 	void BeginRender(const FrameSnapshot& a_snapshot, bool a_historyBreak);
 
 	/** @brief Render owner. */
 	const Frame& Current();
 
 	/**
-	* @brief Game time at this render's presentation time, lerped on the main clock. It never passes a_snapshot's and never runs back within
-	* an epoch. a_snapshot's own when the frame is inactive or BeginRender did not take a_snapshot. Render owner.
-	*/
+	 * @brief Game time at this render's presentation time, on the main clock. It never passes a_snapshot's and never runs back within an epoch.
+	 * a_snapshot's own when the frame is inactive or BeginRender did not take a_snapshot. Render owner.
+	 */
 	double GameTime(const FrameSnapshot& a_snapshot);
 
-	/** @brief StepGameTime's state for one consumer. */
 	struct GameClock
 	{
 		double at = 0.0;
@@ -88,9 +83,9 @@ namespace Snapshot::PresentationClock
 	double StepGameTime(GameClock& a_clock, const FrameSnapshot& a_snapshot);
 
 	/**
-	* @brief A time-driven value (a wind timer, a texture scroll) at this render's game time. a_value is the frame's ticket's, taken at game
-	* time a_ticketTime, and a_track holds the tickets' values. The newest when the frame is inactive. Render owner.
-	*/
+	 * @brief A time-driven value (a wind timer, a texture scroll) at this render's game time. a_value is the frame's ticket's, taken at game time
+	 * a_ticketTime, and a_track holds the tickets' values. Render owner.
+	 */
 	template <class T, class Traits, std::size_t N>
 	T AtGameTime(Presented<T, Traits, N>& a_track, double a_ticketTime, const T& a_value)
 	{
@@ -101,7 +96,7 @@ namespace Snapshot::PresentationClock
 		return out;
 	}
 
-	/** @brief The camera's position blend's alpha this render (1 without a blend), for the measurement columns. Render owner. */
+	/** @brief The camera position blend's alpha this render, for the measurement columns. Render owner. */
 	void NoteCameraAlpha(float a_alpha);
 	float CameraAlpha();
 
@@ -114,7 +109,6 @@ namespace Snapshot::PresentationClock
 	};
 	Stats GetStats(Clock a_clock);
 	std::uint64_t Resets();
-	/** @brief Whether the last render's frame blended. Any thread. */
 	bool Active();
 	std::string StatsLine();
 
@@ -128,7 +122,6 @@ namespace Snapshot::PresentationClock
 		TextureTransforms,  // texture transform values lerped by the last upload
 		Count
 	};
-	/** @brief Any thread. */
 	void NoteHeld(Held a_kind, std::uint64_t a_count);
 	std::uint64_t HeldCount(Held a_kind);
 }

@@ -51,7 +51,6 @@ namespace Snapshot::PresentationClock
 			return state;
 		}
 
-		/** @brief Any thread. */
 		struct Settings
 		{
 			std::atomic<bool> setting{ true };
@@ -64,7 +63,6 @@ namespace Snapshot::PresentationClock
 			return settings;
 		}
 
-		/** @brief CS_MOTION_INTERP's value when set. */
 		std::optional<bool> Override()
 		{
 			static const std::optional<bool> value = []() -> std::optional<bool> {
@@ -75,7 +73,6 @@ namespace Snapshot::PresentationClock
 			return value;
 		}
 
-		/** @brief Without the lane, every update steps everything. */
 		bool OneClock() { return Simulation::Running() == Simulation::Variant::EngineUpdate; }
 
 		void Publish(State& a_state)
@@ -123,9 +120,7 @@ namespace Snapshot::PresentationClock
 
 	float Frame::Alpha(Clock a_clock, double a_from, double a_to) const
 	{
-		if (!active)
-			return 1.0f;
-		return PairAlpha(present[static_cast<std::size_t>(a_clock)], a_from, a_to);
+		return active ? PairAlpha(present[static_cast<std::size_t>(a_clock)], a_from, a_to) : 1.0f;
 	}
 
 	double MainTime(const FrameSnapshot& a_snapshot) { return MainTime(GameCameraAccess::Sample(a_snapshot)); }
@@ -136,11 +131,10 @@ namespace Snapshot::PresentationClock
 
 	void BeginRender(const FrameSnapshot& a_snapshot, bool a_historyBreak)
 	{
-		static const bool registered = [] {
+		[[maybe_unused]] static const bool registered = [] {
 			::Testing::RegisterExitReport([] { logger::info("{}", StatsLine()); });
 			return true;
 		}();
-		(void)registered;
 		auto& state = Get();
 		auto& frame = state.frame;
 		auto& main = state.sources[static_cast<std::size_t>(Clock::Main)];
@@ -155,7 +149,6 @@ namespace Snapshot::PresentationClock
 		// An update that closed a pausing menu holds the paused camera. Fed as the first sample, it would stay on screen for the whole delay.
 		const bool world = a_snapshot.kind == FrameKind::World && a_snapshot.gameRan && GameCameraAccess::Sample(a_snapshot).valid;
 		if (!enabled || !world || a_historyBreak) {
-			// One reset for a run of inactive renders.
 			if (!state.inactive) {
 				state.inactive = true;
 				++frame.epoch;
@@ -168,7 +161,6 @@ namespace Snapshot::PresentationClock
 			state.gameClockId = 0;
 			frame.snapshot = a_snapshot.id;
 			frame.gameTime = a_snapshot.gameTime;
-			// A break's own snapshot is the first sample after it.
 			if (enabled && world) {
 				state.mainId = a_snapshot.id;
 				main.Feed(MainTime(a_snapshot), Seconds(a_snapshot.published), 1);
@@ -246,15 +238,16 @@ namespace Snapshot::PresentationClock
 	{
 		const auto& state = Get();
 		const auto c = static_cast<std::size_t>(a_clock);
-		Stats stats;
-		stats.periodMs = state.periodMs[c].load(std::memory_order_relaxed);
-		stats.marginMs = state.marginMs[c].load(std::memory_order_relaxed);
-		stats.delayMs = state.delayMs[c].load(std::memory_order_relaxed);
-		stats.samples = state.samples[c].load(std::memory_order_relaxed);
-		stats.anchors = state.anchors[c].load(std::memory_order_relaxed);
-		stats.lateRenders = state.lateRenders[c].load(std::memory_order_relaxed);
-		stats.alpha = state.alpha[c].load(std::memory_order_relaxed);
-		return stats;
+		const auto load = [c](const auto& a_values) { return a_values[c].load(std::memory_order_relaxed); };
+		return {
+			.periodMs = load(state.periodMs),
+			.marginMs = load(state.marginMs),
+			.delayMs = load(state.delayMs),
+			.alpha = load(state.alpha),
+			.samples = load(state.samples),
+			.anchors = load(state.anchors),
+			.lateRenders = load(state.lateRenders),
+		};
 	}
 
 	std::uint64_t Resets() { return Get().resets.load(std::memory_order_relaxed); }

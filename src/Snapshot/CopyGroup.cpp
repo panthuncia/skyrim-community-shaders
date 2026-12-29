@@ -78,7 +78,6 @@ namespace Snapshot::CopyGroup
 
 		using Starts = std::vector<std::pair<StartFn, Member>>;
 
-		/** @brief A point of a_group in the stall probe's timeline. */
 		void NotePart(StallProbe::GroupPart a_part, const Group& a_group, std::uint64_t a_ns, std::uint32_t a_first = 0, std::uint32_t a_second = 0)
 		{
 			const auto ns = static_cast<std::int64_t>(a_ns);
@@ -88,7 +87,7 @@ namespace Snapshot::CopyGroup
 
 		void Release(const std::shared_ptr<Group>& a_group);
 
-		/** @brief Under the lock. Returns the group's start callbacks, which run outside it, then the start's reference goes. */
+		/** @brief Under the lock. The caller runs the returned callbacks outside it, then releases the start's reference. */
 		Starts StartLocked(Group& a_group, bool a_atBarrier)
 		{
 			a_group.started = true;
@@ -143,8 +142,8 @@ namespace Snapshot::CopyGroup
 				a_s.active.fetch_add(1, std::memory_order_acq_rel);
 				const auto& building = Snapshot::Building();
 				group->snapshot = building ? building->id : 0;
-				// The update's list 1 has ended when Main::Update reaches Main::DrawFrame, so its round is final here. A barrier that already fired,
-				// or an update without frame jobs, starts the group at once.
+				// The update's list 1 has ended by Main::DrawFrame, so its round is final here. A barrier that already fired, or no frame jobs, starts the
+				// group at once.
 				const auto round = Scheduling::EngineJobs::FrameRounds();
 				if (Scheduling::EngineJobs::RenderSafeRounds() < round)
 					group->round = round;

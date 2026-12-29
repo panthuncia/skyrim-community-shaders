@@ -1,5 +1,3 @@
-// The Havok world split's segment report.
-
 #include "Simulation/Lane/Physics.h"
 #include "Simulation/Lane/PhysicsInternal.h"
 

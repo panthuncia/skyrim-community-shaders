@@ -15,8 +15,8 @@ namespace Simulation::detail
 		float g_game = 0.0f, g_real = 0.0f;
 
 		/**
-		 * @brief JobListManager::StartFrameJobs, which Main::Update calls once, only when the game runs, after it flipped the TexcoordOffset buffer. The
-		 * deltas are the step's only here, since Main::Update runs the time manager again before it waits for the jobs.
+		 * @brief JobListManager::StartFrameJobs, which Main::Update calls once, only when the game runs, after it flipped the TexcoordOffset buffer.
+		 * Main::Update runs the time manager again before it waits for the jobs, so the step's deltas are taken here.
 		 */
 		struct StartFrameJobs
 		{

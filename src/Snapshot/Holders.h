@@ -6,19 +6,16 @@
 #include <string>
 
 /**
- * @brief The table of everything in CS that holds object lifetimes. docs/development/lifetimes.md has the rules a holder follows and how to add one.
+ * @brief The table of everything in CS that holds object lifetimes (docs/development/lifetimes.md).
  *
- * Every holder (a container of engine references, publications, GPU resources, a pool) registers one row at start-up. Rows are counted on request
- * only, each at its own side's safe point, so a count never races the holder and costs nothing in between. A diagnostic capture writes the table as
- * holders.json.
+ * Every holder registers one row at start-up. Rows are counted on request only, each at its own side's safe point, so a count never races the holder.
  *
- * Load and World are scopes with epochs. A row bound to the world names its end: the function that lets go of its holds. End runs the Game side's
- * ends, and the render side and the scene lane run theirs at their next safe point (RunEnds). Then the settle check counts the World rows until all
- * read zero, or logs those that still hold something at its deadline.
+ * Load and World are scopes with epochs. A row bound to the world names the function that lets go of its holds. End runs the Game side's, and the other
+ * sides run theirs at their next safe point (RunEnds). Then the settle check counts the World rows until all read zero, and logs what is left at its
+ * deadline.
  */
 namespace Snapshot::Holders
 {
-	/** @brief The event that must let go of a row's holds. */
 	enum class Bound : std::uint8_t
 	{
 		Frame,    // until a render frame's GPU work is done
@@ -78,9 +75,9 @@ namespace Snapshot::Holders
 		Count (*count)() = nullptr;
 		const char* limit = nullptr;  // a Process row's limit in words: "fixed", "at most N", "trimmed to the recent peak"
 		std::uint64_t maxItems = 0;   // the same as a count, logged once when passed. 0 when it is not a count
-		// A release queue: an item that stays the oldest (Count::oldest) for 600 render frames is logged as stuck.
+		// A release queue: an oldest item that stays for 600 render frames is logged as stuck.
 		bool watch = false;
-		// Why a Process row's count may differ between two equal rounds (an allocator's layout, a time window), so a steady check skips the row.
+		// Why a Process row's count may differ between two equal rounds, so a steady check skips the row.
 		const char* varies = nullptr;
 		const char* holds = nullptr;  // what one item holds
 		// Any thread: who keeps the oldest item. Null when the row cannot say.
@@ -91,31 +88,30 @@ namespace Snapshot::Holders
 		EndOrder order = EndOrder::Default;
 	};
 
-	/** @brief Start-up only. Returns true, so a static initializer can register: `static const bool registered = Holders::Register({...});`. */
+	/** @brief Start-up only. Returns true, so a static initializer can register. */
 	bool Register(const Row& a_row);
 
-	/** @brief a_side's safe point (the engine lane's drain, the render lane's, the scene pass), which answers count requests. */
+	/** @brief a_side's safe point (the engine lane's drain, the render lane's, the scene pass). */
 	void Service(Side a_side);
 
 	/**
-	 * @brief Start-up: a_drain runs at each of a_side's safe points while no world is open. For holders whose let-go arrives as events that in-world
-	 * frames apply, since the events the world's unload sends would wait for the next world. False when a_side has no room left.
+	 * @brief Start-up: a_drain runs at each of a_side's safe points while no world is open, for holders whose let-go arrives as events that only in-world
+	 * frames apply. False when a_side has no room left.
 	 */
 	bool AddOutOfWorldDrain(Side a_side, void (*a_drain)());
 
-	/** @brief Start-up: wakes a side that runs only when woken (the scene lane out of the world), so it answers a request. */
+	/** @brief Start-up, for a side that runs only when woken (the scene lane out of the world). */
 	void SetWaker(Side a_side, void (*a_wake)());
 
 	/**
-	 * @brief Any thread: writes the table to a_file once every side has answered or two seconds have passed. The main thread or the scene lane writes
-	 * it. A newer request replaces a pending one. a_keep is let go once the file is written or replaced.
+	 * @brief Any thread. Written on the main thread or the scene lane, once every side has answered or two seconds have passed. A newer request replaces a
+	 * pending one. a_keep is let go after.
 	 */
 	void RequestCensus(std::filesystem::path a_file, std::shared_ptr<const void> a_keep = {});
 
-	/** @brief Whether the last requested census was written. */
 	bool CensusWritten();
 
-	/** @brief A member that counts the live objects of its owner's type, for holders with no container to count. One relaxed atomic per object made. */
+	/** @brief A member that counts the live objects of its owner's type, for holders with no container to count. */
 	template <class Tag>
 	struct Live
 	{
@@ -138,52 +134,43 @@ namespace Snapshot::Holders
 		World,  // DCLF's world: its first ticket to its LeaveWorld
 	};
 
-	/** @brief Any thread. Odd while the scope is open: each Begin and each End raises it. */
+	/** @brief Odd while the scope is open: each Begin and each End raises it. The epoch reads below are for any thread. */
 	std::uint64_t Epoch(Scope a_scope);
 
-	/** @brief Any thread. */
 	bool Open(Scope a_scope);
 
 	/** @brief A World that is open stays as it is. A Load that is open starts a new load. */
 	void Begin(Scope a_scope);
 
-	/** @brief Any thread: whether the scope was open once and is closed now. */
+	/** @brief Whether the scope was open once and is closed now. */
 	bool Left(Scope a_scope);
 
 	/**
-	 * @brief Any thread: the stamp of a value handed between threads, read before the value is built. A value whose stamp is not Current belongs to an
-	 * ended world, and whoever posts or takes it hands it to the slot's stale path. The post publishes, then checks. The end raises the epoch, then
-	 * takes. One of the two sees the other, so no ended world's value stays posted.
+	 * @brief The stamp of a value handed between threads, read before the value is built. A value whose stamp is not Current goes to the slot's stale path.
+	 * A post publishes, then checks; the end raises the epoch, then takes. One of the two sees the other, so no ended world's value stays posted.
 	 */
 	std::uint64_t WorldStamp();
-	/** @brief Any thread: whether a_stamp is the open world's, or no world was ever open. */
+	/** @brief Also true when no world was ever open. */
 	bool Current(std::uint64_t a_stamp);
 
-	/** @brief Main thread: closes the scope, runs the Game side's ends and starts the settle check. False when the scope is closed already. */
+	/** @brief Main thread. Runs the Game side's ends and starts the settle check. False when the scope is closed already. */
 	bool End(Scope a_scope);
 
-	/**
-	 * @brief a_side's safe point: runs the side's ends once for the newest end, also when a new scope began since. Another side's ends wait for the
-	 * Game side's. Returns whether it ran them.
-	 */
+	/** @brief a_side's safe point: runs the side's ends once for the newest end, after the Game side's. Returns whether it ran them. */
 	bool RunEnds(Scope a_scope, Side a_side);
 
-	/** @brief Any thread: whether RunEnds would run a_side's ends. */
 	bool EndsDue(Scope a_scope, Side a_side);
 
-	/** @brief Any thread: the newest epoch a_side has run its ends for. */
+	/** @brief The newest epoch a_side has run its ends for. */
 	std::uint64_t Ended(Scope a_scope, Side a_side);
 
-	/** @brief Any thread: whether the settle check after the scope's newest end has finished, at zero or at its deadline. */
+	/** @brief Whether the settle check after the scope's newest end has finished, at zero or at its deadline. */
 	bool Settled(Scope a_scope);
 
-	/**
-	 * @brief CS_HOLDERS_STRESS: the frames a world's end holds back what it lets go of on the frame lane, and the scene it took from the post, so the
-	 * late orders (a scene posted after the end, say) happen in every run. 0 when unset.
-	 */
+	/** @brief CS_HOLDERS_STRESS: the frames a world's end holds back what it lets go of, so the late orders happen in every run. 0 when unset. */
 	std::uint64_t StressFrames();
 
-	/** @brief Any thread: whether the world ended and the render side has not run its ends yet. */
+	/** @brief Whether the world ended and the render side has not run its ends yet. */
 	bool WorldEnding();
 
 	/** @brief Pins that name no mirror record, and records a category walk could ask for that have no pin. */
@@ -193,6 +180,5 @@ namespace Snapshot::Holders
 		std::uint64_t recordsWithoutPin = 0;
 	};
 
-	/** @brief Start-up: a_check runs at a_side's safe point when the settle check counts. */
 	void SetRecordCheck(Side a_side, RecordCheck (*a_check)());
 }

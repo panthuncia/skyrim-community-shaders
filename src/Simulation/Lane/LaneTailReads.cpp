@@ -14,9 +14,8 @@
 
 namespace Simulation::Lane::detail::Tail
 {
-	// Main-only passes write their own deltas into the globals while the tail runs. Each read in the tail's code (`movss`, `addss` or `subss xmmN,
-	// [rip+global]`; CS_SIM_LANE_WATCH finds them) becomes a jump to a cave that reads the copy on any thread but the main one while an overlapped
-	// step runs, and the global otherwise.
+	// Main-only passes write their own deltas into the globals while the tail runs. Each read in the tail's code (CS_SIM_LANE_WATCH finds them) becomes a
+	// jump to a cave that reads the copy on any thread but the main one while an overlapped step runs.
 	CaveState g_cave;
 	std::uint32_t g_cavesPatched = 0;
 
@@ -63,7 +62,6 @@ namespace Simulation::Lane::detail::Tail
 			return target == reinterpret_cast<std::uintptr_t>(a_global) ? length : 0;
 		}
 
-		/** @brief Loads the copy or the global into the read's register, then jumps back behind the read. */
 		std::vector<std::uint8_t> CaveCode(std::uintptr_t a_site, std::uint32_t a_length, Copy a_copy, const void* a_global)
 		{
 			const auto* b = reinterpret_cast<const std::uint8_t*>(a_site);

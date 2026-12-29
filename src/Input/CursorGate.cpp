@@ -82,7 +82,6 @@ namespace Input::CursorGate
 
 		bool OnWindowThread() { return Get().thread.load(std::memory_order_acquire) == GetCurrentThreadId(); }
 
-		/** @brief Logs each call once, with the first module that made it. */
 		void LogHeld(const char* a_call, void* a_caller)
 		{
 			static std::mutex s_mutex;
@@ -179,6 +178,15 @@ namespace Input::CursorGate
 			return cursor.count;
 		}
 
+		/** @brief Puts the arrow in for the callers' cursor, which goes to `wanted` unless the arrow is there already. */
+		void ShowArrow()
+		{
+			auto& cursor = WindowCursor();
+			const HCURSOR before = g_setCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)));  // IDC_ARROW
+			if (!std::exchange(cursor.replaced, true))
+				cursor.wanted = before;
+		}
+
 		HCURSOR SetCursorHook(void* a_caller, HCURSOR a_cursor)
 		{
 			if (!OnWindowThread())
@@ -190,9 +198,8 @@ namespace Input::CursorGate
 				return replaced ? cursor.wanted : before;
 			}
 			LogHeld("SetCursor", a_caller);
-			const HCURSOR before = g_setCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)));  // IDC_ARROW
-			const bool replaced = std::exchange(cursor.replaced, true);
-			return replaced ? std::exchange(cursor.wanted, nullptr) : (cursor.wanted = nullptr, before);
+			ShowArrow();
+			return std::exchange(cursor.wanted, nullptr);
 		}
 
 		HWND SetCaptureHook(void* a_caller, HWND a_window)
@@ -216,7 +223,6 @@ namespace Input::CursorGate
 			return shared.background.load(std::memory_order_acquire) || shared.hadFocus.load(std::memory_order_acquire);
 		}
 
-		/** @brief A user32 call that gives a_window the focus. */
 		template <class Result>
 		Result TakeFocus(Result(WINAPI* a_real)(HWND), const char* a_call, void* a_caller, HWND a_window)
 		{
@@ -273,8 +279,8 @@ namespace Input::CursorGate
 			return g_setWindowPos(a_window, a_after, a_x, a_y, a_width, a_height, a_flags);
 		}
 
-		// The engine opens the keyboard and the mouse for GetActiveWindow(), which is null while another process has the focus. They would then stay shared
-		// and read the keys typed in other windows, so the engine gets its own window there.
+		// The engine opens the keyboard and the mouse for GetActiveWindow(), which is null while another process has the focus. They would then read the
+		// keys typed in other windows, so the engine gets its own window there.
 		thread_local bool t_openingDevice = false;
 		decltype(&::GetActiveWindow) g_getActiveWindow = nullptr;
 
@@ -318,7 +324,6 @@ namespace Input::CursorGate
 				SetWindowLongPtrW(a_window, GWL_EXSTYLE, GetWindowLongPtrW(a_window, GWL_EXSTYLE) & ~WindowCursor().addedStyle);
 		}
 
-		/** @brief Window thread. */
 		void Gained(HWND a_window)
 		{
 			auto& shared = Get();
@@ -432,10 +437,7 @@ namespace Input::CursorGate
 			// The engine's window class has no cursor of its own.
 			if (reinterpret_cast<HWND>(a_wParam) == a_window && LOWORD(a_lParam) == HTCLIENT && !Focused()) {
 				ApplyCount();
-				auto& cursor = WindowCursor();
-				const HCURSOR before = g_setCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)));  // IDC_ARROW
-				if (!std::exchange(cursor.replaced, true))
-					cursor.wanted = before;
+				ShowArrow();
 				return TRUE;
 			}
 			break;

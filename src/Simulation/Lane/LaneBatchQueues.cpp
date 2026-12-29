@@ -1,5 +1,5 @@
-// The Havok world's constraint queue and action queue each hold both what waits to be added and what waits to be removed. These hooks keep the
-// two apart while the overlapped tail holds the world's add batch open (EntryBatchEnd).
+// The Havok world's constraint and action queues each mix what waits to be added with what waits to be removed. These hooks keep the two apart while the
+// overlapped tail holds the world's add batch open (EntryBatchEnd).
 
 #include "Simulation/Lane/LaneInternal.h"
 
@@ -73,9 +73,8 @@ namespace Simulation::Lane::detail::Tail
 		};
 
 		/**
-		 * @brief One of the two queues. The engine doesn't mark an entry as an add or a removal: the add flush adds the entries that aren't attached, the
-		 * remove flush removes those that are, and each then releases the whole queue. With the add batch still open, the remove flush would release
-		 * the waiting adds, and a sign or lantern that just loaded would fall off its hook.
+		 * @brief The add flush adds the entries that aren't attached, the remove flush removes those that are, and each then releases the whole queue. With
+		 * the add batch still open, the remove flush would release the waiting adds, and a sign or lantern that just loaded would fall off its hook.
 		 */
 		template <class Queue>
 		struct Split
@@ -131,7 +130,7 @@ namespace Simulation::Lane::detail::Tail
 				count += static_cast<std::uint32_t>(a_adds.size());
 			}
 
-			/** @brief The remove flush. It also runs on the tail's thread, at the Havok step's start. */
+			/** @brief It also runs on the tail's thread, at the Havok step's start. */
 			struct RemoveFlush
 			{
 				static void thunk(std::uintptr_t a_world)
@@ -151,7 +150,7 @@ namespace Simulation::Lane::detail::Tail
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
 
-			/** @brief A removal. One whose add still waits cancels the add, which would otherwise go in afterwards. */
+			/** @brief A removal whose add still waits cancels the add, which would otherwise go in afterwards. */
 			struct Remove
 			{
 				static bool thunk(std::uintptr_t a_world, Object* a_object)

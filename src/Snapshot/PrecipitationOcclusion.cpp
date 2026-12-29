@@ -14,7 +14,7 @@ namespace Snapshot::PrecipitationOcclusion
 {
 	namespace
 	{
-		// ComputeProjection's constants (AE 388555, SE 511963 and the scalars beside them).
+		// AE 388555, SE 511963 and the scalars beside them.
 		constexpr RE::NiPoint3 kUp{ 0.0f, 1.0f, 0.0f };        // NiPoint3::UNIT_Y
 		constexpr RE::NiPoint3 kFallback{ 0.0f, 0.0f, 1.0f };  // negated when the direction is about zero
 		constexpr float kZeroDirection = 0.001f;
@@ -47,13 +47,6 @@ namespace Snapshot::PrecipitationOcclusion
 			if (!(along - whole >= 0.0f))
 				whole = whole - 1.0f;
 			return whole * a_grid;
-		}
-
-		/** @brief NiCamera::SetViewFrustum (AE 70626): the near plane is at least far / ratio and the camera's minimum. */
-		void SetViewFrustum(const RE::NiFrustum& a_frustum, const MapCameraFixed& a_fixed, RE::NiFrustum& a_out)
-		{
-			a_out = a_frustum;
-			a_out.fNear = (std::max)({ a_frustum.fNear, a_frustum.fFar / a_fixed.maxFarNearRatio, a_fixed.minNear });
 		}
 
 		bool SameBits(const void* a_a, const void* a_b, std::size_t a_size) { return std::memcmp(a_a, a_b, a_size) == 0; }
@@ -125,15 +118,17 @@ namespace Snapshot::PrecipitationOcclusion
 		RE::NiFrustum frustum{ .fLeft = -half, .fRight = half, .fTop = half, .fBottom = -half, .fNear = 1.0f, .fFar = farHalf + farHalf, .bOrtho = true };
 		if (a_adjust)
 			a_adjust(frustum);
-		SetViewFrustum(frustum, a_inputs.fixed, camera.frustum);
+		// NiCamera::SetViewFrustum (AE 70626): the near plane is at least far / ratio and the camera's minimum.
+		frustum.fNear = (std::max)({ frustum.fNear, frustum.fFar / a_inputs.fixed.maxFarNearRatio, a_inputs.fixed.minNear });
+		camera.frustum = frustum;
 		camera.port = a_inputs.fixed.port;
 		return camera;
 	}
 
 	std::array<float, 16> Projection(const MapCamera& a_camera, const RE::NiPoint3& a_eye)
 	{
-		// Precipitation::RenderMask (AE 26184): identity rows (AE 196452-196454) with the eye's offset from the occlusion camera as the
-		// translation, times the camera's view-projection. The engine stores that product transposed: its readers take mul(matrix, position).
+		// Identity rows (AE 196452-196454) with the eye's offset as the translation, times the camera's view-projection. The engine stores the product
+		// transposed: its readers take mul(matrix, position).
 		DCLF::ShadowCameras::Camera matrices;
 		DCLF::ShadowCameras::CameraMatrices(a_camera.world, a_camera.frustum, a_camera.port, matrices);
 		const auto offset = a_eye - a_camera.world.translate;
@@ -195,7 +190,6 @@ namespace Snapshot::PrecipitationOcclusion
 				block.fixed.maxFarNearRatio = data.maxFarNearRatio;
 				static const auto& direction = *reinterpret_cast<const RE::NiPoint3*>(REL::RelocationID(515509, 401648).address());
 				static const auto& cubeSize = *reinterpret_cast<const float*>(REL::RelocationID(515451, 401590).address());
-				// This one is what the engine's particle setup reads. The render side places its own box for its own camera (DrawnMask).
 				const ProjectionInputs inputs{ direction, cubeSize, *previousForward, EyeOf(main), block.fixed };
 				block.direction = inputs.direction;
 				block.cubeSize = inputs.cubeSize;

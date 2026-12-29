@@ -1,5 +1,3 @@
-// The recorder behind EngineTrace.h: the pool of chunks, the threads that write into it, and what each call adds.
-
 #ifndef NOMINMAX
 #	define NOMINMAX
 #endif
@@ -34,24 +32,12 @@ namespace Scheduling::EngineTrace
 			kBlocks,
 			kKinds
 		};
-		template <class T>
-		constexpr Kind KindOf()
-		{
-			if constexpr (std::is_same_v<T, SpanRow>)
-				return kSpans;
-			else if constexpr (std::is_same_v<T, UpdateRow>)
-				return kUpdates;
-			else if constexpr (std::is_same_v<T, RoundRow>)
-				return kRounds;
-			else if constexpr (std::is_same_v<T, EntryRow>)
-				return kEntries;
-			else if constexpr (std::is_same_v<T, ListWaitRow>)
-				return kListWaits;
-			else {
-				static_assert(std::is_same_v<T, BlockRow>);
-				return kBlocks;
-			}
-		}
+		constexpr Kind KindOf(const SpanRow*) { return kSpans; }
+		constexpr Kind KindOf(const UpdateRow*) { return kUpdates; }
+		constexpr Kind KindOf(const RoundRow*) { return kRounds; }
+		constexpr Kind KindOf(const EntryRow*) { return kEntries; }
+		constexpr Kind KindOf(const ListWaitRow*) { return kListWaits; }
+		constexpr Kind KindOf(const BlockRow*) { return kBlocks; }
 
 		/** @brief A piece of the pool, which one thread fills with rows of one kind. */
 		struct Chunk
@@ -75,7 +61,6 @@ namespace Scheduling::EngineTrace
 		constexpr std::size_t kMostChunks = 6 * 1024;  // 192 MB, for the longest capture
 		constexpr std::size_t kMostThreads = 64;
 
-		/** @brief A recorded thread of this recording. */
 		struct alignas(64) Thread
 		{
 			std::atomic<std::uint32_t> writing{ 0 };
@@ -105,7 +90,6 @@ namespace Scheduling::EngineTrace
 			const void* caller = nullptr;
 		};
 
-		/** @brief The calling thread's side. */
 		struct Local
 		{
 			std::uint32_t session = 0;  // the recording it belongs to
@@ -118,7 +102,6 @@ namespace Scheduling::EngineTrace
 			std::uint32_t runs = 0;  // RunScopes, over recordings
 			bool waiting = false;
 			Run run;
-			// The main thread's.
 			Part part = Part::kCount;
 			const char* name = nullptr;
 			std::int64_t passStart = 0, passEnd = 0;
@@ -204,7 +187,7 @@ namespace Scheduling::EngineTrace
 		template <class T>
 		void Append(Local& a_local, const T& a_row) noexcept
 		{
-			constexpr auto kind = KindOf<T>();
+			constexpr auto kind = KindOf(static_cast<const T*>(nullptr));
 			auto& thread = *a_local.thread;
 			// In one order with the session's end: either this thread sees the end, or the reader sees it writing.
 			thread.writing.store(1, std::memory_order_seq_cst);
@@ -347,44 +330,27 @@ namespace Scheduling::EngineTrace
 			out.cyclesPerTick = static_cast<double>(stopTsc - g_startTsc) / static_cast<double>(out.stop - out.start);
 		for (std::size_t i = 0, n = std::min<std::size_t>(g_nextThread.load(std::memory_order_acquire), kMostThreads); i < n; ++i)
 			out.threads.push_back({ g_threads[i].id, g_threads[i].role });
-		const auto add = [&]<class T>(Rows<T>& a_to, const Chunk& a_chunk) {
-			const auto used = a_chunk.used.load(std::memory_order_acquire);
-			const auto at = a_to.rows.size();
-			a_to.rows.resize(at + used);
-			std::memcpy(static_cast<void*>(a_to.rows.data() + at), a_chunk.rows, used * sizeof(T));
-			a_to.threads.resize(at + used, a_chunk.thread);
-		};
-		for (std::size_t i = 0, n = std::min<std::size_t>(g_nextChunk.load(std::memory_order_acquire), g_ready); i < n; ++i) {
-			const auto& chunk = g_chunks[i];
-			switch (chunk.kind) {
-			case kSpans:
-				add(out.spans, chunk);
-				break;
-			case kUpdates:
-				add(out.updates, chunk);
-				break;
-			case kRounds:
-				add(out.rounds, chunk);
-				break;
-			case kEntries:
-				add(out.entries, chunk);
-				break;
-			case kListWaits:
-				add(out.listWaits, chunk);
-				break;
-			case kBlocks:
-				add(out.blocks, chunk);
-				break;
-			default:
-				break;
+		const auto chunks = std::min<std::size_t>(g_nextChunk.load(std::memory_order_acquire), g_ready);
+		const auto take = [&]<class T>(Rows<T>& a_to) {
+			constexpr auto kind = KindOf(static_cast<const T*>(nullptr));
+			for (std::size_t i = 0; i < chunks; ++i) {
+				const auto& chunk = g_chunks[i];
+				if (chunk.kind != kind)
+					continue;
+				const auto used = chunk.used.load(std::memory_order_acquire);
+				const auto at = a_to.rows.size();
+				a_to.rows.resize(at + used);
+				std::memcpy(static_cast<void*>(a_to.rows.data() + at), chunk.rows, used * sizeof(T));
+				a_to.threads.resize(at + used, chunk.thread);
 			}
-		}
-		out.spans.dropped = g_dropped[kSpans].load();
-		out.updates.dropped = g_dropped[kUpdates].load();
-		out.rounds.dropped = g_dropped[kRounds].load();
-		out.entries.dropped = g_dropped[kEntries].load();
-		out.listWaits.dropped = g_dropped[kListWaits].load();
-		out.blocks.dropped = g_dropped[kBlocks].load();
+			a_to.dropped = g_dropped[kind].load();
+		};
+		take(out.spans);
+		take(out.updates);
+		take(out.rounds);
+		take(out.entries);
+		take(out.listWaits);
+		take(out.blocks);
 		GiveBack();
 		return out;
 	}

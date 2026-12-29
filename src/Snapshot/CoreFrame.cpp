@@ -124,7 +124,6 @@ namespace Snapshot
 	const CoreFrame& Core(std::source_location a_where)
 	{
 		static const CoreFrame empty{};
-		// The caller's line, so the off-thread check names the reader, not this wrapper.
 		const auto* core = CurrentBlock<CoreFrame>(a_where);
 		return core ? *core : empty;
 	}

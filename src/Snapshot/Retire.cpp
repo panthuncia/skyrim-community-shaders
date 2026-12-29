@@ -35,15 +35,12 @@ namespace Snapshot
 			std::uint64_t doneSince = 0;  // the drain that first found its GPU work done
 		};
 
-		// The engine lane's time per game update. The main thread runs it, since engine destructors touch Havok and renderer state unlocked. The three limits
-		// only spread the work: an entry goes after its GPU work for any value of them.
+		// Per game update. The limits only spread the work: an entry goes after its GPU work for any value of them.
 		constexpr double kEngineBudgetMs = 2.0;
-		// A done entry goes after this many drains whatever the budget.
 		constexpr std::uint64_t kMostCarries = 240;
-		// Each drain lets go of at least this share of what waits, so a backlog shrinks whatever the budget.
+		// Each drain lets go of at least this share of what waits, so a backlog shrinks.
 		constexpr std::size_t kLeastShare = 64;
 
-		/** @brief The stall probe's release times in one drain. Main thread. */
 		struct ReleaseTimes
 		{
 			struct Row
@@ -66,7 +63,7 @@ namespace Snapshot
 					const double ms = Util::TicksToMs(rows[i].second.ticks);
 					if (ms < 0.5)
 						break;
-					// A local type's name spells its function out, so only the part after the last scope is kept.
+					// A local type's name spells its function out.
 					std::string_view name = a_raw ? rows[i].first->raw_name() : rows[i].first->name();
 					if (const auto scope = name.rfind("::"); scope != std::string_view::npos)
 						name.remove_prefix(scope + 2);
@@ -83,7 +80,6 @@ namespace Snapshot
 			return *times;
 		}
 
-		/** @brief Any thread pushes, and the one drainer keeps what the GPU still uses. */
 		struct LaneState
 		{
 			RenderGraph::Frame::EventQueue<Entry> queue;
@@ -105,14 +101,12 @@ namespace Snapshot
 
 		std::atomic<std::uint64_t> g_engineRefs{ 0 };
 
-		/** @brief What waits for the GPU after the lane's last drain. */
 		::Snapshot::Holders::Count LaneCount(Retire::Lane a_lane)
 		{
 			const auto& lane = LaneOf(a_lane);
 			return { .items = lane.waiting.size(), .oldest = lane.waiting.empty() ? 0 : lane.waiting.front().afterFrame };
 		}
 
-		// Each lane is counted where it is drained.
 		[[maybe_unused]] const bool g_laneHolders = [] {
 			namespace H = ::Snapshot::Holders;
 			H::Register({ .name = "Retire.EngineLane", .bound = H::Bound::Frame, .side = H::Side::Game, .count = [] { return LaneCount(Retire::Lane::Engine); }, .watch = true, .holds = "an engine reference or owner waiting for its frame's GPU work and the main thread" });
@@ -125,10 +119,7 @@ namespace Snapshot
 
 		bool GpuDone(std::uint64_t a_frame) { return a_frame == 0 || RenderGraph::FrameClock::GpuCompleted() >= a_frame; }
 
-		/**
-		 * @brief Lets go of the entries whose GPU work is done, in push order. Past the budget (0: none) what is left waits for the next drain. a_timed:
-		 * the stall probe times each release.
-		 */
+		/** @brief In push order. Past the budget (0: none) what is left waits for the next drain. a_timed: the stall probe times each release. */
 		void Drain(LaneState& a_lane, double a_budgetMs, bool a_timed)
 		{
 			auto& waiting = a_lane.waiting;
@@ -200,7 +191,6 @@ namespace Snapshot
 		{
 			constexpr std::size_t kGatherSlice = 64;
 
-			/** @brief Let go together by the engine lane's drain. */
 			struct Gathered
 			{
 				std::vector<std::shared_ptr<const void>> objects;
@@ -220,7 +210,7 @@ namespace Snapshot
 			};
 
 			/**
-			 * @brief What one drain hands the worker. Held by a bare pointer, since a task the executor drops at the process's end must not let go of engine
+			 * @brief What one drain hands the worker. Held by a bare pointer: a task the executor drops at the process's end must not release engine
 			 * objects.
 			 */
 			struct Handover
@@ -231,7 +221,6 @@ namespace Snapshot
 			Handover* g_handover = nullptr;  // main thread
 			std::atomic<std::uint64_t> g_handed{ 0 }, g_last{ 0 };
 
-			/** @brief On the worker. */
 			void LetGoOf(Handover* a_handover)
 			{
 				std::shared_ptr<LastReferences> last;
@@ -268,7 +257,6 @@ namespace Snapshot
 					LetGoOf(handover);
 			}
 
-			/** @brief What one call of Gather brought. */
 			struct Loose
 			{
 				std::shared_ptr<const void> object;
@@ -281,7 +269,7 @@ namespace Snapshot
 				return *loose;
 			}
 
-			/** @brief Pushes what was gathered, in entries of at most a slice. Main thread, before the engine lane's drain. */
+			/** @brief Main thread, before the engine lane's drain. */
 			void PushGathered()
 			{
 				std::vector<std::shared_ptr<Gathered>> slices;
@@ -296,7 +284,6 @@ namespace Snapshot
 				});
 				if (slices.empty())
 					return;
-				// At least the newest frame when any of them was gathered.
 				const auto afterFrame = NewestFrame();
 				for (auto& slice : slices)
 					PushKind(Lane::Engine, std::move(slice), afterFrame, typeid(Gathered));
@@ -319,7 +306,7 @@ namespace Snapshot
 		{
 			if (!DecrementUnlessLast(*reinterpret_cast<volatile long*>(&a_reference->_refCount)))
 				return false;
-			// Decremented already, so the pointer is forgotten without its destructor's second decrement.
+			// Without a second decrement.
 			std::construct_at(&a_reference);
 			return true;
 		}
@@ -353,18 +340,12 @@ namespace Snapshot
 				a_object->DecRefCount();
 				return;
 			}
-			// The last reference to a node with children would free its whole subtree at once, tens of ms for a detached cell. The children go back to the lane
-			// instead, so the subtree is let go a level at a time. The node's destructor clears their parent.
+			// A detached cell's subtree freed at once takes tens of ms, so the children go back to the lane, a level at a time. The node's destructor
+			// clears their parent.
 			if (auto* node = skyrim_cast<RE::NiNode*>(a_object); node && !node->GetChildren().empty()) {
-				struct Children
-				{
-					std::vector<RE::NiPointer<RE::NiRefObject>> objects;
-					~Children()
-					{
-						for (auto& object : objects)
-							ReleaseEngine(object);
-					}
-				};
+				// Its own type, for the stall probe's names.
+				struct Children : LastReferences
+				{};
 				auto children = std::make_shared<Children>();
 				for (const auto& child : node->GetChildren())
 					if (child)
@@ -392,7 +373,7 @@ namespace Snapshot
 		{
 			if (!a_snapshot)
 				return;
-			// The render side adopted a newer snapshot, so it never renders this one again and its stream can go now.
+			// Never rendered again, so its stream can go now.
 			if (a_snapshot->ui)
 				Push(Lane::Render, std::shared_ptr<const void>(a_snapshot->ui->Take()), a_lastFrame);
 			Push(Lane::Frame, std::move(a_snapshot), a_lastFrame);

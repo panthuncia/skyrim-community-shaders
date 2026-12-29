@@ -37,7 +37,7 @@ namespace Snapshot::PresentationClock
 			settle = true;
 		}
 
-		/** @brief A new sample: a_source seconds, arrived at a_arrival (wall seconds), a_steps source steps after the last one. */
+		/** @brief a_source seconds, arrived at a_arrival (wall seconds), a_steps source steps after the last one. */
 		void Feed(double a_source, double a_arrival, std::uint64_t a_steps)
 		{
 			if (have && a_source <= newest)

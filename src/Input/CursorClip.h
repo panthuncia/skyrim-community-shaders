@@ -13,7 +13,6 @@ namespace Input::CursorClip
 		Release,
 	};
 
-	/** @brief What this process set last. */
 	struct Held
 	{
 		bool held = false;
@@ -31,8 +30,8 @@ namespace Input::CursorClip
 	};
 
 	/**
-	 * @brief Windows and other programs can drop a clip at any time without a message. The clip is taken again only once the cursor has left the
-	 * window, so a program that keeps setting its own is not fought at every check. A clip inside the window keeps the cursor in as well and stays.
+	 * @brief Windows and other programs can drop a clip without a message. It is taken again only once the cursor has left the window, so a program that
+	 * keeps setting its own is not fought at every check. A clip inside the window keeps the cursor in as well and stays.
 	 */
 	inline Action Decide(const Held& a_held, const Facts& a_facts)
 	{

@@ -16,7 +16,6 @@ namespace Snapshot::StealthLights
 {
 	namespace
 	{
-		// SE 247774, AE 198129.
 		constexpr float kThird = 1.0f / 3.0f;
 		// The attach walk skips a light whose NiLight fade is at or below this (AE 187053: 0.05).
 		constexpr float kAttachMinFade = 0.05f;
@@ -41,9 +40,9 @@ namespace Snapshot::StealthLights
 		};
 
 		/**
-		* @brief Queued adds join their list unless their NiLight is already there, queued removes leave it, then lights whose NiLight is gone or
-		* held only by the light drop out of the active list.
-		*/
+		 * @brief Queued adds join their list and queued removes leave it, then lights whose NiLight is gone or held only by the light drop out of the
+		 * active list.
+		 */
 		void BuildMembership(RE::ShadowSceneNode* a_node, Membership& a_out)
 		{
 			auto& data = a_node->GetRuntimeData();
@@ -98,7 +97,9 @@ namespace Snapshot::StealthLights
 		thread_local Membership t_membership;
 		thread_local RE::Actor* t_actor = nullptr;
 
-		/** @brief The main thread may have removed a light meanwhile: its last reference goes to the engine lane, as an AI job must not run its destructor. */
+		/**
+		 * @brief The main thread may have removed a light meanwhile, and an AI job must not run its destructor, so last references go to the engine lane.
+		 */
 		struct MembershipScope
 		{
 			Membership& m = t_membership;
@@ -123,7 +124,6 @@ namespace Snapshot::StealthLights
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief The caller's mask loop over the engine's shadow lights. PlayerSum builds the mask over CS's membership instead. */
 		struct SkipEngineMaskPick
 		{
 			static bool thunk(void*, RE::BSLight*, RE::Actor*, const RE::NiPoint3*) { return true; }
@@ -131,9 +131,9 @@ namespace Snapshot::StealthLights
 		};
 
 		/**
-		* @brief ShadowSceneNode::GetLuminanceAtPoint (SE 99725, AE 106362) over CS's membership: the active lights, the shadow lights that
-		* reach the player, then the sun light's ambient and diffuse terms.
-		*/
+		 * @brief ShadowSceneNode::GetLuminanceAtPoint (SE 99725, AE 106362) over CS's membership: active lights, the shadow lights that reach the player,
+		 * then the sun's ambient and diffuse terms.
+		 */
 		struct PlayerSum
 		{
 			static float thunk(RE::ShadowSceneNode* a_node, const RE::NiPoint3* a_point, std::int32_t* a_count, float* a_ambient, float* a_sun,
@@ -173,7 +173,6 @@ namespace Snapshot::StealthLights
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief The third-person geometry that carries the process's lighting property. */
 		RE::BSGeometry* SkinGeometry(RE::Actor* a_actor, const RE::BSShaderProperty* a_property)
 		{
 			auto* root = a_actor ? a_actor->Get3D(false) : nullptr;
@@ -203,9 +202,9 @@ namespace Snapshot::StealthLights
 		}
 
 		/**
-		* @brief The NPC sum (SE 100989, AE 107776) over the active lights that reach the NPC's skin geometry, as the attach walk would assign
-		* them (no portal test). Shadow lights are never in geometry light lists.
-		*/
+		 * @brief The NPC sum (SE 100989, AE 107776) over the active lights the attach walk would assign (no portal test). Shadow lights are never in
+		 * geometry light lists.
+		 */
 		struct NpcSum
 		{
 			static float thunk([[maybe_unused]] RE::BSShaderPropertyLightData* a_list, const RE::NiPoint3* a_point, RE::NiLight* a_exclude,

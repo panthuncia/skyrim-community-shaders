@@ -7,11 +7,11 @@
 #include <string>
 
 /**
-* @brief The diagnostic capture's record of how even motion is: a row per game update, per render, and per first-person point. Off, each
-* call costs one relaxed load. With CS_DCLF_DIAGNOSTICS off every call is empty.
-*
-* Uneven updates with even renders are the game thread's. Even updates whose shown_rate leaves 1 are the presentation clock's.
-*/
+ * @brief The diagnostic capture's record of how even motion is: a row per game update, per render, and per first-person point. Off, each call costs one
+ * relaxed load.
+ *
+ * Uneven updates with even renders are the game thread's. Even updates whose shown_rate leaves 1 are the presentation clock's.
+ */
 namespace Snapshot::MotionTrace
 {
 #if defined(CS_NO_DCLF_DIAGNOSTICS)
@@ -20,7 +20,6 @@ namespace Snapshot::MotionTrace
 	inline constexpr bool kBuilt = true;
 #endif
 
-	/** @brief Drops an earlier recording. Any thread. */
 	void Begin();
 
 	struct Trace
@@ -30,14 +29,12 @@ namespace Snapshot::MotionTrace
 		std::string firstPerson;  // motion/firstperson.csv: ms, kind, id, then x forward, y up, z right
 		std::uint64_t updatesDropped = 0, rendersDropped = 0, firstPersonDropped = 0;
 	};
-	/** @brief Any thread. */
 	Trace End();
-	/** @brief Any thread. */
+	/** @brief This and the calls above: any thread. */
 	bool Recording();
 
 	/** @brief Game thread: the update-rate cap held the update back this long. */
 	void OnPaced(std::chrono::steady_clock::duration a_wait);
-	/** @brief Game thread, with the player's position at the capture. */
 	void OnPublish(const FrameSnapshot& a_snapshot, const RE::NiPoint3& a_player);
 	/** @brief Render owner, after PresentationClock::BeginRender. */
 	void OnRender(const FrameSnapshot& a_snapshot, bool a_historyBreak, const RE::NiPoint3& a_eye);

@@ -4,12 +4,11 @@
 #include <string>
 #include <vector>
 
-// The blocking system calls of the game and its plugins, seen by EngineTrace: while a capture records, the imports of WaitForSingleObject,
-// EnterCriticalSection, Sleep and the like go through functions of CS's that time them.
+// The blocking system calls of the game and its plugins, seen by EngineTrace: while a capture records, their imports go through functions of CS's that time
+// them, in the game, every module outside the Windows folder and the C++ runtime (a std::mutex waits inside msvcp140).
 //
-// Swapped are the import tables of the game, of every module outside the Windows folder, and of the C++ runtime (a std::mutex waits
-// inside msvcp140). Not seen: calls through a pointer from GetProcAddress, delay-loaded imports, waits inside Windows' own modules (a driver,
-// D3D, a window message), and locks that spin without a system call.
+// Not seen: calls through a pointer from GetProcAddress, delay-loaded imports, waits inside Windows' own modules (a driver, D3D, a window message), and
+// locks that spin without a system call.
 
 namespace Scheduling::ImportWaits
 {
@@ -25,9 +24,8 @@ namespace Scheduling::ImportWaits
 
 	/** @brief Swaps the imports in. a_go is asked between modules; once it says no, the rest stay as they are. Blocks: a worker. */
 	void Swap(bool (*a_go)());
-	/** @brief Puts them back. Blocks: a worker. */
+	/** @brief Blocks: a worker. */
 	void Restore();
-	/** @brief Whether any import is swapped. Any thread. */
 	bool In() noexcept;
 	/** @brief The last Swap and Restore. The worker that ran them, or a later one. */
 	Report LastReport();

@@ -26,8 +26,8 @@ namespace Simulation::Physics
 		bool g_installed = false;
 		std::atomic<bool> g_tailStep{ false };
 
-		// The Havok step's time globals: the time the next step advances (bhkWorld::SetFrameDelta's delta up to the cap), the psi-step size, the time over
-		// the cap and uMaxNumPhysicsStepsPerUpdate:HAVOK's value.
+		// The Havok step's time globals: what the next step advances (bhkWorld::SetFrameDelta's delta up to the cap), the psi-step size, the time over the
+		// cap and uMaxNumPhysicsStepsPerUpdate:HAVOK's value.
 		float* g_stepTime = nullptr;                // SE 512261 / AE 389089
 		float* g_stepSize = nullptr;                // SE 512263 / AE 389091
 		float* g_carry = nullptr;                   // SE 525047 / AE 411517
@@ -37,7 +37,6 @@ namespace Simulation::Physics
 
 		std::atomic<DWORD> g_stepThread{ 0 };  // the thread running a step, or 0
 
-		/** @brief Whether a step runs on another thread. */
 		bool Beside() noexcept
 		{
 			const auto stepping = g_stepThread.load(std::memory_order_acquire);
@@ -68,7 +67,7 @@ namespace Simulation::Physics
 			return hk ? hk->world : nullptr;
 		}
 
-		/** @brief What the engine's call would read now. An overlapped tail reads the lane step's copy, others the global. */
+		/** @brief An overlapped tail reads the lane step's copy, others the global. */
 		float StepTimeNow()
 		{
 			if (!::FrameAnchors::IsMainThread() && Lane::TailOutstanding())
@@ -126,12 +125,11 @@ namespace Simulation::Physics
 				a->store(0, std::memory_order_relaxed);
 		}
 
-		// One word holds who uses the world: the main thread's player phase (kWorldFront), its tick (kWorldTick: Player3D and the equip queue) or a short
-		// read (kWorldQuiet), a plugin's main-thread work (kWorldPlugin), a waiting join (kWorldJoining) and the tail's step proper (kWorldStep). Those
-		// of the main thread and the step proper exclude each other, but a waiting join lets the step go first.
-		//
-		// The Cell animations job also holds the step until the next player phase has ended, a join waits or the main thread idles (kWorldIdle: it
-		// sleeps in the update-rate cap). The step then runs beside the middle of a main pass (cull, capture), which does not use the world.
+		// Who uses the world: the main thread's player phase (kWorldFront), tick (kWorldTick: Player3D and the equip queue), short read (kWorldQuiet) or
+		// plugin work (kWorldPlugin), a waiting join (kWorldJoining) and the tail's step proper (kWorldStep). Those of the main thread and the step proper
+		// exclude each other, but a waiting join lets the step go first.
+		// The Cell animations job also holds the step until the next player phase has ended, a join waits or the main thread idles (kWorldIdle), so the
+		// step runs beside the middle of a main pass (cull, capture), which does not use the world.
 		constexpr std::uint32_t kWorldFront = 1, kWorldQuiet = 2, kWorldStep = 4, kWorldJoining = 8, kWorldTick = 16, kWorldIdle = 32, kWorldPlugin = 64;
 		std::atomic<std::uint32_t> g_world{ 0 };
 		std::atomic<std::uint64_t> g_frontEnds{ 0 };
@@ -142,7 +140,7 @@ namespace Simulation::Physics
 
 		void WakeWorld() noexcept { ::WakeByAddressAll(&g_world); }
 
-		/** @brief Waits while a_mask is set in the word. True if it waited, for a_ns. Every clear of a bit wakes the word. */
+		/** @brief True if it waited, for a_ns. Every clear of a bit wakes the word. */
 		bool WaitWhile(std::uint32_t a_mask, std::uint64_t& a_ns) noexcept
 		{
 			auto s = g_world.load(std::memory_order_acquire);
@@ -371,10 +369,8 @@ namespace Simulation::Physics
 	namespace
 	{
 		/**
-		 * @brief Gives a lane step its whole time in the Havok step.
-		 *
-		 * Havok splits a step into at most uMaxNumPhysicsStepsPerUpdate psi steps no longer than the step size, which SSE Display Tweaks sets (fMaxTime)
-		 * from the main passes' frame time. A lane step covers several main passes, so the rest of its time would go to the carry, which the main-only
+		 * @brief Gives a lane step its whole time in the Havok step. Havok takes at most uMaxNumPhysicsStepsPerUpdate psi steps no longer than the step
+		 * size, which SSE Display Tweaks sets from the main passes' frame time. The rest of a lane step's time would go to the carry, which the main-only
 		 * passes' SetFrameDelta calls spend, and physics would run 20-25% slow. So its psi steps get longer, up to 1/30 s.
 		 */
 		void KeepLaneStepTime() noexcept

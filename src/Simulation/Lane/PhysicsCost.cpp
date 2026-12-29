@@ -1,5 +1,3 @@
-// The Havok step's timing and the plugin lease. See PhysicsCost.h.
-
 #include "Simulation/Lane/PhysicsCost.h"
 
 #include "Compat/Compat.h"
@@ -30,10 +28,6 @@ namespace Simulation::PhysicsCost
 		};
 		Stats g_stats;
 
-		bool Count() noexcept { return Physics::InSegment(); }
-
-		// SE 40360 / AE 41373.
-
 		struct RagdollLoop
 		{
 			static void thunk(std::uintptr_t a_lists)
@@ -41,7 +35,7 @@ namespace Simulation::PhysicsCost
 				const auto count = *reinterpret_cast<const std::uint32_t*>(a_lists + 0x40);
 				const auto start = Util::SteadyNowNs();
 				func(a_lists);
-				if (!Count())
+				if (!Physics::InSegment())
 					return;
 				const auto ns = Util::SteadyNowNs() - start;
 				g_stats.ragdollLoops.fetch_add(1, std::memory_order_relaxed);
@@ -67,8 +61,7 @@ namespace Simulation::PhysicsCost
 		{
 			static void thunk(RE::IMenu* a_menu)
 			{
-				// The tail's step may start whenever the main thread leaves the world alone, so waiting for the running one is not enough. Without a tail the
-				// step runs inside the pass, and it is.
+				// The tail's step may start whenever the main thread leaves the world alone, so waiting for the running one is only enough without a tail.
 				std::uint64_t waitedNs = 0;
 				const bool held = Physics::PluginBegin(waitedNs);
 				if (!held) {

@@ -1,5 +1,3 @@
-// The Havok world split's hooks and their install.
-
 #include "Simulation/Lane/Physics.h"
 #include "Simulation/Lane/PhysicsInternal.h"
 #include "Snapshot/Holders.h"
@@ -78,19 +76,14 @@ namespace Simulation::Physics
 					Lane::StepProperEnds();
 					Tally(g_stats.tailSteps);
 				}
-				if (Counting()) {
-					auto& s = g_stats;
-					if (warm) {
-						s.warm.fetch_add(1, std::memory_order_relaxed);
-						s.warmNs.fetch_add(ns, std::memory_order_relaxed);
-					} else {
-						s.advanceUs.fetch_add(static_cast<std::uint64_t>(advance * 1e6f), std::memory_order_relaxed);
-						s.steps.fetch_add(1, std::memory_order_relaxed);
-						s.stepNs.fetch_add(ns, std::memory_order_relaxed);
-						Util::AtomicMax(s.stepMaxNs, ns);
-						if (tail)
-							s.tailBesideSteps.fetch_add(1, std::memory_order_relaxed);
-					}
+				if (warm) {
+					Tally(g_stats.warm);
+					Tally(g_stats.warmNs, ns);
+				} else {
+					Tally(g_stats.advanceUs, static_cast<std::uint64_t>(advance * 1e6f));
+					TallyWait(g_stats.steps, g_stats.stepNs, g_stats.stepMaxNs, ns);
+					if (tail)
+						Tally(g_stats.tailBesideSteps);
 				}
 				return result;
 			}
@@ -170,12 +163,11 @@ namespace Simulation::Physics
 			}
 			if (!Counting())
 				return;
-			auto& s = g_stats;
-			s.applied.fetch_add(applied, std::memory_order_relaxed);
-			s.dropped.fetch_add(dropped, std::memory_order_relaxed);
-			s.driveTimeDiffers.fetch_add(differs, std::memory_order_relaxed);
-			s.applyNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
-			Util::AtomicMax(s.setMax, entries.size());
+			Tally(g_stats.applied, applied);
+			Tally(g_stats.dropped, dropped);
+			Tally(g_stats.driveTimeDiffers, differs);
+			Tally(g_stats.applyNs, Util::SteadyNowNs() - start);
+			Util::AtomicMax(g_stats.setMax, entries.size());
 		}
 
 		/** @brief Main thread, when no step runs, since the last reference runs a destructor. */
@@ -216,9 +208,9 @@ namespace Simulation::Physics
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief FOCollisionListener's collision damage drain, from the end of the TES cell update. */
 		std::atomic<std::uintptr_t> g_drainPending{ 0 };  // the listener whose drain waits for the join
 
+		/** @brief FOCollisionListener's collision damage drain, from the end of the TES cell update. */
 		struct DamageDrain
 		{
 			static void thunk(std::uintptr_t a_listener)

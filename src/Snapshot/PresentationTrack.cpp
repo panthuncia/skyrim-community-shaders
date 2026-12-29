@@ -33,7 +33,6 @@ namespace Snapshot
 	void PresentationTrack::BeginRender(const PresentationClock::Frame& a_frame)
 	{
 		frame = a_frame;
-		// So turning it on starts from fresh samples.
 		if (!a_frame.enabled) {
 			Clear();
 			epoch = a_frame.epoch;

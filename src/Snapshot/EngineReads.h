@@ -6,13 +6,12 @@
 #include <source_location>
 
 /**
-* @brief The live-read detector. CS reads engine singletons through CS_ENGINE_READ, which counts each read at its call site. A read inside
-* a CaptureScope is a capture. Any other is a live read, which native's frame should not make. CS_SNAPSHOT_DETECT=1 logs the table at exit
-* and at each load.
-*
-* Development builds also check a live read against the thread that makes it (Site::Misplaced), log each site once and list the sites in
-* the test report. A release build counts nothing.
-*/
+ * @brief The live-read detector. CS_ENGINE_READ counts each read of an engine singleton at its call site. A read inside a CaptureScope is a capture. Any
+ * other is a live read, which native's frame should not make. CS_SNAPSHOT_DETECT=1 logs the table at exit and at each load.
+ *
+ * Development builds also check a live read's thread (Site::Misplaced), log each site once and list the sites in the test report. A release build counts
+ * nothing.
+ */
 namespace Snapshot::EngineReads
 {
 	enum class Object : std::uint8_t
@@ -64,7 +63,6 @@ namespace Snapshot::EngineReads
 	};
 	inline constexpr std::uint32_t kHalves = static_cast<std::uint32_t>(Half::Count);
 
-	/** @brief One call site's counters, listed at its first read. */
 	struct Site
 	{
 		constexpr Site(Object a_object, Category a_category, std::source_location a_where) noexcept :
@@ -77,12 +75,11 @@ namespace Snapshot::EngineReads
 #else
 		void Count() noexcept;
 #endif
-		/** @brief Every thread and kind. */
 		std::uint64_t Live() const noexcept;
 		/**
-		* @brief Whether a live read here is on the wrong side of native's split frame: the render side reads an object the game update writes,
-		* whatever the tag says, or the game side makes a read tagged as part of CS's recording. False while one thread runs both sides.
-		*/
+		 * @brief Whether a live read here is on the wrong side of native's split frame: the render side reads what the game update writes, whatever the
+		 * tag, or the game side makes a read tagged as CS's recording.
+		 */
 		bool Misplaced() const noexcept;
 
 		std::source_location where;
@@ -109,7 +106,7 @@ namespace Snapshot::EngineReads
 		CaptureScope& operator=(const CaptureScope&) = delete;
 	};
 
-	/** @brief Live reads on this thread count as a_half's while one is alive. The innermost wins. */
+	/** @brief Live reads on this thread count as a_half's. The innermost wins. */
 	class RenderHalfScope
 	{
 	public:
@@ -124,7 +121,7 @@ namespace Snapshot::EngineReads
 
 	bool InCapture() noexcept;
 
-	/** @brief Around DCLF's render half, so the table shows what it still reads of the engine. Nests. */
+	/** @brief Around DCLF's render half. Nests. */
 	class FrameStartScope
 	{
 	public:
@@ -138,8 +135,6 @@ namespace Snapshot::EngineReads
 	void EnterUiFrame() noexcept;
 	void LeaveUiFrame() noexcept;
 
-	bool InUiFrame() noexcept;
-
 	/** @brief Renderer::Begin, before the frame's work, on the render thread. a_kind is RenderGraph::Frame::Kind. Then calls g_frameObserver. */
 	void BeginFrame(std::uint8_t a_kind) noexcept;
 
@@ -149,9 +144,6 @@ namespace Snapshot::EngineReads
 	/** @brief For machine-code stubs that read it by address. */
 	const std::atomic<std::uint8_t>* CurrentKindAddress() noexcept;
 
-	std::uint32_t ThreadIndex() noexcept;
-
-	/** @brief Whether CS_SNAPSHOT_DETECT=1 is set. */
 	bool Logging();
 
 	/** @brief Logs the table (under CS_SNAPSHOT_DETECT=1) and writes its summary to the test status. */

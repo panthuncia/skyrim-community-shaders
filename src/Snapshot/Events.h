@@ -25,7 +25,6 @@ namespace Snapshot
 		std::uint32_t height = 0;
 	};
 
-	/** @brief The events since the previous snapshot. A snapshot replaced before adoption hands its events on to the next one (MergeOlder). */
 	struct Events
 	{
 		std::uint32_t flags = 0;
@@ -34,6 +33,7 @@ namespace Snapshot
 		WindowSize windowSize{};        // the newest at the capture
 
 		bool Has(Event a_event) const { return (flags & static_cast<std::uint32_t>(a_event)) != 0; }
+		bool BreaksHistory() const { return Has(Event::CameraCut | Event::Teleport | Event::LoadStarted | Event::FirstAfterLoad); }
 		void Add(Event a_event) { flags |= static_cast<std::uint32_t>(a_event); }
 		void MergeOlder(const Events& a_older)
 		{

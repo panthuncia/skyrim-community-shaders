@@ -5,8 +5,8 @@
 namespace Snapshot
 {
 	/**
-	 * @brief Takes one off an interlocked reference count unless it is the last one. The test and the decrement are one exchange, so this never takes the
-	 * count to 0 whoever else counts down at the same moment. After a true return the object may be freed at any time.
+	 * @brief Takes one off an interlocked reference count unless it is the last one, by one exchange. After a true return the object may be freed at any
+	 * time.
 	 */
 	inline bool DecrementUnlessLast(volatile long& a_count)
 	{

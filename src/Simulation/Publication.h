@@ -8,12 +8,12 @@
 /**
  * @brief The simulation publication: what engine writers write and CS draws, in CS-owned tables, one per writer family.
  *
- * A step's writers (job threads) fill the step being built. It is sealed whole at the sync point, and readers take the newest sealed step.
- * Main-thread writers (the player's 3D update) publish into the step at once, and the next Take carries them. Each frame snapshot holds the
- * step it was built with (FrameSnapshot::sim), so the game half and the render side read one pointer.
+ * A step's writers (job threads) fill the step being built, which is sealed whole at the sync point. Main-thread writers (the player's 3D update) publish
+ * into the step at once, and the next Take carries them. Each frame snapshot holds the step it was built with, so the game half and the render side read
+ * one pointer.
  *
- * A family defines its table type with `static constexpr Family kFamily` and registers Hooks. Tables are immutable once in a step. Their records
- * hold values and CS keys: engine addresses only as keys, never followed.
+ * A family defines its table type with `static constexpr Family kFamily` and registers Hooks. Tables are immutable once in a step. Engine addresses in them
+ * are only keys, never followed.
  */
 namespace Simulation::Publication
 {
@@ -27,8 +27,8 @@ namespace Simulation::Publication
 	inline constexpr std::size_t kFamilies = static_cast<std::size_t>(Family::kCount);
 
 	/**
-	 * @brief Which rate a record's values step at (Snapshot/PresentationClock.h). Main: every update (the player, the player's mount, the
-	 * first-person skeleton). Lane: the simulation's steps (everything else).
+	 * @brief Which rate a record's values step at (Snapshot/PresentationClock.h): every update (the player, the player's mount, the first-person skeleton),
+	 * or the simulation's steps (everything else).
 	 */
 	enum class Clock : std::uint8_t
 	{
@@ -60,20 +60,19 @@ namespace Simulation::Publication
 	struct Hooks
 	{
 		/**
-		 * @brief Required. The family's table for the step, or the previous pointer when nothing changed. With a_seal it merges the lane writers' and the
-		 * main thread's records, without it only the main thread's.
+		 * @brief Required. The step's table, or the previous pointer when nothing changed. With a_seal it merges the lane writers' and the main thread's
+		 * records, without it only the main thread's.
 		 */
 		std::shared_ptr<const void> (*take)(bool a_seal, std::uint64_t a_step) = nullptr;
 		/** @brief At Seal, first, when the step's jobs are done. */
 		void (*beforeSeal)() = nullptr;
-		/** @brief For the [SimPub] line. */
 		std::string (*stats)() = nullptr;
 	};
 
 	/** @brief At install, before the first Take. */
 	void RegisterFamily(Family a_family, const Hooks& a_hooks);
 
-	/** @brief Main thread, at the sync point. a_game and a_real are the step's game and real seconds. */
+	/** @brief Main thread, at the sync point, with the step's game and real seconds. */
 	void Seal(float a_game, float a_real);
 
 	/** @brief Main thread, at the frame snapshot's build: the newest sealed step with the main thread's records. */
@@ -86,11 +85,11 @@ namespace Simulation::Publication
 	std::uint64_t SealedStep() noexcept;
 
 	/**
-	 * @brief At install: a_callback runs on the main thread at the capture, before Take. HDT-SMP's bone writes are done there and, with the lane, the
-	 * tail's writers still wait, so it may read what HDT-SMP wrote. One slot.
+	 * @brief At install: a_callback runs on the main thread at the capture, before Take. HDT-SMP's bone writes are done there and the lane tail's writers
+	 * still wait. One slot.
 	 */
 	void SetBeforeCapture(void (*a_callback)());
-	/** @brief Main thread, first at the capture: runs it. */
+	/** @brief Main thread, first at the capture. */
 	void CaptureBegins();
 
 	/** @brief At plugin load, after Simulation::Install. */

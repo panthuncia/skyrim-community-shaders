@@ -30,7 +30,6 @@ namespace Input::Thread
 			return reinterpret_cast<unsigned long (*)(void*)>((*static_cast<void***>(a_device))[a_slot])(a_device);
 		}
 
-		// DIMOUSESTATE2.
 		struct MouseState
 		{
 			std::int32_t x = 0, y = 0, z = 0;
@@ -104,7 +103,6 @@ namespace Input::Thread
 			return name;
 		}
 
-		/** @brief The input thread's own state. */
 		struct Worker
 		{
 			HWND window = nullptr;
@@ -139,7 +137,6 @@ namespace Input::Thread
 			return RegisterRawInputDevices(&device, 1, sizeof(device)) != FALSE;
 		}
 
-		/** @brief Takes the whole counts out of a_carry and leaves the fraction. */
 		std::int32_t TakeWhole(double& a_carry)
 		{
 			const auto whole = static_cast<std::int32_t>(a_carry);
@@ -255,7 +252,6 @@ namespace Input::Thread
 			sample.stickY = std::clamp(state.Gamepad.sThumbRY / 32767.0, -1.0, 1.0);
 		}
 
-		/** @brief Takes the mouse the game's poll gave and hands back the one before it. */
 		void TakeDevice(Worker& a_worker)
 		{
 			auto& state = Get();
@@ -292,7 +288,7 @@ namespace Input::Thread
 					sample.buttons |= static_cast<std::uint8_t>(1u << i);
 		}
 
-		/** @brief Checks that the mouse's Raw Input target is still this thread's window. Retakes it, or falls back after repeated losses. */
+		/** @brief Retakes the mouse's Raw Input target, or falls back after repeated losses. */
 		void CheckRegistration(Worker& a_worker, std::int64_t a_now)
 		{
 			const auto list = Registrations();

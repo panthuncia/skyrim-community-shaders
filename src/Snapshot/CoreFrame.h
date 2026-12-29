@@ -13,9 +13,9 @@ namespace Snapshot
 	inline constexpr int kWaterCells = 7;
 
 	/**
-	* @brief The game data the shared frame state reads (State::UpdateSharedData and the Util helpers). Captured before the features, so
-	* they can read it through Builder::Built(). Display size, dynamic resolution and the vanilla TAA flag are render state CS owns.
-	*/
+	 * @brief The game data the shared frame state reads (State::UpdateSharedData and the Util helpers). Captured before the features, which can read it
+	 * through Builder::Built().
+	 */
 	struct CoreFrame
 	{
 		static constexpr BlockId kId = BlockId::CoreFrame;
@@ -23,7 +23,6 @@ namespace Snapshot
 		/** @brief The world camera's frustum, or the engine's own copy while there is none. */
 		float cameraNear = 0.0f;
 		float cameraFar = 0.0f;
-		/** @brief fDRClampOffset:Display and the inverse of fGamma:Display. */
 		float drClampOffset = 0.0f;
 		float inverseGamma = 1.0f;
 		/** @brief Horizontal, as drawn: PlayerCamera::worldFOV plus fovOffset. */
@@ -33,7 +32,6 @@ namespace Snapshot
 		/** @brief The player's worldspace, null in an interior. A loading screen's menu needs a Util::FormReload::Reading to read it. */
 		const RE::TESWorldSpace* worldspace = nullptr;
 
-		/** @brief The shadow scene's directional (sun) light. */
 		RE::NiColor dirLightColor{};
 		float dirLightFade = 0.0f;
 		RE::NiPoint3 dirLightDirection{};
@@ -55,18 +53,15 @@ namespace Snapshot
 		Util::ColorSpace::LightColor masser{};
 		Util::ColorSpace::LightColor secunda{};
 
-		/**
-		* @brief Geometry the sky permutation compares draws with: cloud layer 28, Secunda's meshes. Held, so an address stays the same object
-		* while a snapshot names it, and never dereferenced on the render side.
-		*/
+		/** @brief Geometry the sky permutation compares draws with: cloud layer 28, Secunda's meshes. Never dereferenced on the render side. */
 		EngineRef noScatteringCloud;
 		EngineRef secundaMoonMesh;
 		EngineRef secundaShadowMesh;
 
 		/**
-		* @brief Water colour and absolute height (w) around waterCell, x fastest; -FLT_MAX where there is no cell. State::UpdateSharedData takes
-		* the 5x5 around the drawn eye's cell: late look's orbit can put that eye a cell away from the snapshot's.
-		*/
+		 * @brief Water colour and absolute height (w) around waterCell, x fastest; -FLT_MAX where there is no cell. State::UpdateSharedData takes the 5x5
+		 * around the drawn eye's cell, which can be a cell away from the snapshot's.
+		 */
 		std::array<float4, kWaterCells * kWaterCells> water{};
 		/** @brief The main camera's cell: its eye over 4096, floored, as SharedData::GetWaterData counts cells. */
 		std::array<std::int32_t, 2> waterCell{};
