@@ -121,11 +121,7 @@ namespace RenderGraph::Engine::Constants
 			/** @brief For before the index exists. */
 			static bool InEngineBlock(const ID3D11Resource* a_resource)
 			{
-				ID3D11Buffer* const* block = EngineBlock();
-				for (std::uint32_t i = 0; i < kEngineBlockSlots; ++i)
-					if (block[i] && block[i] == a_resource)
-						return true;
-				return false;
+				return a_resource && std::ranges::contains(std::span(EngineBlock(), kEngineBlockSlots), a_resource);
 			}
 
 			/** @brief Null for any other resource. The pools exist before the first frame, so the index is built once. */
@@ -159,10 +155,8 @@ namespace RenderGraph::Engine::Constants
 					Pool pool;
 					pool.key = buffer;
 					pool.byteWidth = desc.ByteWidth;
-					for (auto& copy : pool.copies) {
+					for (auto& copy : pool.copies)
 						copy = std::make_unique<std::byte[]>(desc.ByteWidth);
-						std::memset(copy.get(), 0, desc.ByteWidth);
-					}
 					made.push_back(std::move(pool));
 				}
 				std::ranges::sort(made, {}, &Pool::key);
