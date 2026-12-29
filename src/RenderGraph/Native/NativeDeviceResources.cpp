@@ -1,7 +1,6 @@
 // The native device's resource records: making textures and buffers with their first contents, and following textures to new images.
 
 #include "RenderGraph/Native/NativeDeviceInternal.h"
-#include "Vram/OwnImages.h"
 
 #include <OpenRenderGraph/DeviceMemory.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
@@ -1506,9 +1505,9 @@ namespace RenderGraph::Engine::Native
 		}
 	}
 
-	std::vector<Vram::OwnImage> OwnImages()
+	std::vector<OwnImage> OwnImages()
 	{
-		std::vector<Vram::OwnImage> images;
+		std::vector<OwnImage> images;
 		auto& registry = GetRegistry();
 		std::lock_guard guard(registry.lock);
 		for (const void* live : registry.live) {

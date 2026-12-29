@@ -14,11 +14,6 @@
 
 #include <winrt/base.h>
 
-namespace Vram
-{
-	struct OwnImage;
-}
-
 struct DxvkOrgImportDeviceInfo;
 struct NativeVulkanDeviceInfo;
 struct NativeResourceInfo;
@@ -257,8 +252,16 @@ namespace RenderGraph::Engine::Native
 	bool EmitCommands(void (*a_record)(void*, rhi::CommandList&), void* a_user, const rhi::TimelinePoint* a_waits, std::uint32_t a_waitCount,
 		const rhi::TimelinePoint* a_signals, std::uint32_t a_signalCount, const char* a_label);
 
-	/** @brief For the memory reports: the live images native made with an allocation of their own. Any thread. */
-	std::vector<Vram::OwnImage> OwnImages();
+	/** @brief An image with an allocation of its own, for the memory reports. */
+	struct OwnImage
+	{
+		std::string name;
+		std::string detail;  // extent, mips, layers and format
+		std::uint64_t bytes = 0;
+	};
+
+	/** @brief The live images native made that way, which no tracked resource counts. Any thread. */
+	std::vector<OwnImage> OwnImages();
 
 	/** @name Texture streaming shells: textures without storage, read through the window that the streamer sets. */
 	/** @{ */

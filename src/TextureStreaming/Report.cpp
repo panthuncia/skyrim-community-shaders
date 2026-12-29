@@ -4,7 +4,6 @@
 #include "RenderGraph/Native/Native.h"
 #include "TextureStreaming/GraphWindows.h"
 #include "Vram/GraphMemory.h"
-#include "Vram/OwnImages.h"
 
 #include <OpenRenderGraph/DeviceMemory.h>
 #include <Resources/MemoryGroup.h>

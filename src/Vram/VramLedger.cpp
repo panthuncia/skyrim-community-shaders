@@ -8,7 +8,6 @@
 #include "RenderGraph/Native/Native.h"
 #include "Vram/Attribution.h"
 #include "Vram/GraphMemory.h"
-#include "Vram/OwnImages.h"
 #include <BasicTelemetry/ProcessMemory.h>
 
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -116,9 +115,7 @@ namespace Vram
 		/** @brief The images made with memory of their own, which no tracked resource counts. */
 		void AppendOwnImages(GraphPart& a_part)
 		{
-			auto images = OwnImages();
-			std::ranges::move(RenderGraph::Engine::Native::OwnImages(), std::back_inserter(images));
-			for (auto& image : images) {
+			for (auto& image : RenderGraph::Engine::Native::OwnImages()) {
 				Row row;
 				OwnByName(row, image.name, "Unattributed/Own images");
 				row.name = image.name.empty() ? "(unnamed image)" : std::move(image.name);
