@@ -3,13 +3,11 @@
 #include <cstdint>
 #include <string_view>
 
+#include "SceneRenderer/Api/RegistrationId.h"
+
 namespace SceneRenderer::Api
 {
-	struct ClassifyInputId
-	{
-		std::uint32_t index = ~0u;
-		explicit operator bool() const { return index != ~0u; }
-	};
+	using ClassifyInputId = RegistrationId<struct ClassifyInputTag>;
 
 	/**
 	 * @brief A world fact that classification reads, such as whether Terrain Blending is holding terrain back. sample may run on any thread

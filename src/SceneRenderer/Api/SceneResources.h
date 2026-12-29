@@ -5,6 +5,8 @@
 #include <span>
 #include <string_view>
 
+#include "SceneRenderer/Api/RegistrationId.h"
+
 namespace SceneRenderer::Api
 {
 	class SceneResourcesSetup;
@@ -14,11 +16,7 @@ namespace SceneRenderer::Api
 	class SceneResourcesLatch;
 	class SceneResourcesSealed;
 
-	struct SceneResourcesId
-	{
-		std::uint32_t index = ~0u;
-		explicit operator bool() const { return index != ~0u; }
-	};
+	using SceneResourcesId = RegistrationId<struct SceneResourcesTag>;
 
 	/**
 	 * @brief A feature's programs and buffers, held with the scene's tables. The state belongs to the render thread. Other threads may read

@@ -4,6 +4,8 @@
 #include <functional>
 #include <string_view>
 
+#include "SceneRenderer/Api/RegistrationId.h"
+
 namespace SceneRenderer::Api
 {
 	enum class SwitchKind : std::uint8_t
@@ -23,11 +25,7 @@ namespace SceneRenderer::Api
 		Zero,       // off only with "0"
 	};
 
-	struct SwitchId
-	{
-		std::uint32_t index = ~0u;
-		explicit operator bool() const { return index != ~0u; }
-	};
+	using SwitchId = RegistrationId<struct SwitchTag>;
 
 	struct FeatureSwitch
 	{
