@@ -139,9 +139,7 @@ namespace DCLF
 			if (selected.portalContext && selected.portalContextIndex != ~0u && !selection->portalContexts.empty())
 				sampled.portalContext = selected.portalContextIndex + 1;
 			if (values->hasNiLight) {
-				sampled.center[0] = values->position[0];
-				sampled.center[1] = values->position[1];
-				sampled.center[2] = values->position[2];
+				std::ranges::copy(values->position, sampled.center);
 				sampled.radius = values->radius;
 			}
 			const auto source = values->kind == Features::Shadows::Native::LightKind::Parabolic ? Api::ShadowSource::Point : Api::ShadowSource::Spot;
@@ -153,8 +151,7 @@ namespace DCLF
 				if (!view)
 					continue;
 				Light::Volume volume;
-				for (std::uint32_t q = 0; q < 6; ++q)
-					volume.planes[q] = view->cull.plane[q];
+				volume.planes = view->cull.plane;
 				volume.mask = view->cull.mask & 0x3Fu;
 				sampled.volumes.push_back(volume);
 			}
@@ -166,26 +163,20 @@ namespace DCLF
 	std::uint32_t LocalShadowLights::SamplePointLights(Api::PointLight* a_out, std::uint32_t a_capacity)
 	{
 		std::uint32_t count = 0;
-		const auto putShadow = [&](const RE::BSShadowLight* a_light, std::uint32_t a_maskIndex) {
-			const auto* values = ValuesOf(a_light);
-			if (count >= a_capacity || !values || !values->hasNiLight || values->hidden)
-				return;
-			auto& out = a_out[count++];
-			out.position[0] = values->position[0];
-			out.position[1] = values->position[1];
-			out.position[2] = values->position[2];
-			out.radius = values->radius;
-			const float scale = values->fade * values->lodDimmer;
-			out.color[0] = scale * values->diffuse[0];
-			out.color[1] = scale * values->diffuse[1];
-			out.color[2] = scale * values->diffuse[2];
-			out.shadowMaskIndex = a_maskIndex;
-			out.affectsLand = values->affectsLand;
-		};
 		if (const auto* selection = LightSelection::Get().Current(Scene::FrameView::Get().SceneStep()))
-			for (const auto& selected : selection->locals)
-				if (selected.light != selection->sun)
-					putShadow(selected.light, selected.maskIndex);
+			for (const auto& selected : selection->locals) {
+				const auto* values = ValuesOf(selected.light);
+				if (selected.light == selection->sun || count >= a_capacity || !values || !values->hasNiLight || values->hidden)
+					continue;
+				auto& out = a_out[count++];
+				std::ranges::copy(values->position, out.position);
+				out.radius = values->radius;
+				const float scale = values->fade * values->lodDimmer;
+				for (std::size_t c = 0; c < 3; ++c)
+					out.color[c] = scale * values->diffuse[c];
+				out.shadowMaskIndex = selected.maskIndex;
+				out.affectsLand = values->affectsLand;
+			}
 		auto plain = AdoptedPlainLights();
 		const bool blends = plain && SyncPlainLightTrack(*plain);
 		if (!plain && !::RenderGraph::Engine::Native::RenderThread::OnRenderThread())

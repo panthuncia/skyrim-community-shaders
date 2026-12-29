@@ -5,6 +5,7 @@
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/LightVolumes.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace DCLF::Features::LocalLights
@@ -28,9 +29,7 @@ namespace DCLF::Features::LocalLights
 					out.masks[0] = volume.mask;
 					out.maskBit = light.maskBit;
 					out.affectsLand = light.affectsLand;
-					out.sphere[0] = light.center[0];
-					out.sphere[1] = light.center[1];
-					out.sphere[2] = light.center[2];
+					std::ranges::copy(light.center, out.sphere);
 					out.sphere[3] = light.radius;
 					std::memcpy(out.planes, volume.planes.data(), sizeof(volume.planes));
 					out.portalContext = light.portalContext;

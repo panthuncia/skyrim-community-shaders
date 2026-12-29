@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <span>
 #include <vector>
 
@@ -14,8 +15,7 @@ namespace DCLF
 	std::vector<std::uint32_t> NearestLights(std::span<const Light> a_lights, const float (&a_eye)[3], std::size_t a_room)
 	{
 		std::vector<std::uint32_t> kept(a_lights.size());
-		for (std::size_t i = 0; i < kept.size(); ++i)
-			kept[i] = static_cast<std::uint32_t>(i);
+		std::iota(kept.begin(), kept.end(), 0u);
 		if (kept.size() <= a_room)
 			return kept;
 		std::vector<float> gaps(a_lights.size());

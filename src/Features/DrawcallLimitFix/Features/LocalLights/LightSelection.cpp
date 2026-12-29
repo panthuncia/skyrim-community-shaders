@@ -223,7 +223,6 @@ namespace DCLF
 			row.maskIndex = const_cast<RE::BSShadowLight*>(frame.sun)->GetRuntimeData().maskIndex;
 			rows.push_back(std::move(row));
 		}
-		const auto indexOf = [&](const void* a_room) { return RoomIndexIn(graph, a_room); };
 		for (const auto& candidate : a_candidates) {
 			auto* light = const_cast<RE::BSShadowLight*>(candidate.light);
 			auto row = base(light, light->GetIsParabolicLight() ? "point" : light->GetIsFrustumLight() ? "spot" :
@@ -236,7 +235,7 @@ namespace DCLF
 					row.walk = it->second.walk;
 					row.walkUnbound = it->second.visibleUnbound;
 					for (const void* room : it->second.rooms)
-						row.walked.push_back(indexOf(room));
+						row.walked.push_back(RoomIndexIn(graph, room));
 				}
 			}
 			if (candidate.kept) {
@@ -349,7 +348,7 @@ namespace DCLF
 			}
 		}
 		// Last frame's host keeps the role while it is a candidate. The engine's loop, odd as it is.
-		if (focusOn && !focusFound && !runtime.activeShadowLights.empty()) {
+		if (focusOn && !focusFound) {
 			for (const auto& pointer : runtime.activeShadowLights) {
 				if (const auto* light = pointer.get()) {
 					focusFound = light == lastFocusHost && !focusFound;
@@ -363,35 +362,6 @@ namespace DCLF
 		const bool history = Features::Portals::History::Active();
 		std::vector<Candidate> noted;
 		NoteFirstSeen(runtime.activeShadowLights);
-		// The engine walks a kept light here (AE 106342), which leaves the walk's edge flags on the shapes.
-		const auto keepLight = [&](const RE::BSShadowLight* light, std::uint32_t a_order, bool a_seen) {
-			PortalViews::Get().CommitLightWalk();
-			const auto& rooms = lightRooms.at(light);
-			frame.locals.push_back({ light, slot, mask, rooms.context, ~0u, rooms.walk, a_order, a_seen });
-			// Without a host yet, the first directional or spot light takes the role.
-			{
-				auto& flag = focusFlags[light];
-				auto* candidate = const_cast<RE::BSShadowLight*>(light);
-				if (flag || (!focusFound && (candidate->GetIsDirectionalLight() || candidate->GetIsFrustumLight()))) {
-					flag = true;
-					focusFound = true;
-					lastFocusHost = light;
-					Features::Shadows::Native::FocusHost(*candidate, *camera);
-				}
-			}
-			Features::Shadows::Native::KeepLocal(*const_cast<RE::BSShadowLight*>(light), *camera);
-			// The engine writes the light into one slot, but its Accumulate takes one per hemisphere or cascade. The others keep stale contents, so
-			// they are null here.
-			auto* shadowLight = const_cast<RE::BSShadowLight*>(light);
-			const std::uint32_t maps = At<std::uint32_t>(light, kShadowMapCount);
-			const std::uint32_t taken = shadowLight->GetIsParabolicLight() ? (maps == 2 ? 2u : 1u) : shadowLight->GetIsDirectionalLight() ? maps :
-			                                                                                                                                1u;
-			frame.slots.push_back(light);
-			frame.slots.resize(frame.slots.size() + (taken ? taken - 1 : 0), nullptr);
-			slot += taken;
-			++mask;
-			++kept;
-		};
 		struct Weighed
 		{
 			const RE::BSShadowLight* light = nullptr;
@@ -464,7 +434,29 @@ namespace DCLF
 				Features::Shadows::Native::ReleaseLight(*shadowLight);
 				continue;
 			}
-			keepLight(candidate.light, candidate.order, candidate.seen);
+			// The engine walks a kept light here (AE 106342), which leaves the walk's edge flags on the shapes.
+			PortalViews::Get().CommitLightWalk();
+			const auto& rooms = lightRooms.at(shadowLight);
+			frame.locals.push_back({ shadowLight, slot, mask, rooms.context, ~0u, rooms.walk, candidate.order, candidate.seen });
+			// Without a host yet, the first directional or spot light takes the role.
+			auto& hosts = focusFlags[shadowLight];
+			if (hosts || (!focusFound && (shadowLight->GetIsDirectionalLight() || shadowLight->GetIsFrustumLight()))) {
+				hosts = true;
+				focusFound = true;
+				lastFocusHost = shadowLight;
+				Features::Shadows::Native::FocusHost(*shadowLight, *camera);
+			}
+			Features::Shadows::Native::KeepLocal(*shadowLight, *camera);
+			// The engine writes the light into one slot, but its Accumulate takes one per hemisphere or cascade. The others keep stale contents, so
+			// they are null here.
+			const std::uint32_t maps = At<std::uint32_t>(shadowLight, kShadowMapCount);
+			const std::uint32_t taken = shadowLight->GetIsParabolicLight() ? (maps == 2 ? 2u : 1u) : shadowLight->GetIsDirectionalLight() ? maps :
+			                                                                                                                                1u;
+			frame.slots.push_back(shadowLight);
+			frame.slots.resize(frame.slots.size() + (taken ? taken - 1 : 0), nullptr);
+			slot += taken;
+			++mask;
+			++kept;
 		}
 		frame.focusCount = std::min<std::uint32_t>(Global<std::uint32_t>(Engine::Address::kFocusTargetCount), 4u);
 		if (frame.sun && focusFlags[frame.sun])

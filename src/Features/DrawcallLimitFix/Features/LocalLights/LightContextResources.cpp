@@ -281,9 +281,8 @@ namespace DCLF::Features::LocalLights
 							scene->gates.Reset();
 						UploadColumn(*scene, a_commit);
 						publication->gateWords = EncodeVerdicts(scene->gates, *selection);
-						if (!publication->gateWords.empty()) {
+						if (!publication->gateWords.empty())
 							backings->gates = Upload(*scene, a_commit, publication->gateWords, "cs.dclf.light-contexts.gates", *scene->gateVersions, publication->gatesDescriptor);
-						}
 					}
 					publication->owner = std::move(backings);
 					scene->current = std::move(publication);
@@ -312,10 +311,7 @@ namespace DCLF::Features::LocalLights
 			if (auto* scene = Extensions::SceneResourcesOf<Scene>(a_select.scene, sceneId))
 				a_select.Versioned(scene->objectGates);
 		}
-	}
 
-	namespace
-	{
 		// Gives the CPU pipeline the same gates the GPU path binds.
 		Direct::StrictGates FrameStrictGatesOf(const Draws::SceneBuffers& a_scene, std::uint32_t a_frame)
 		{
