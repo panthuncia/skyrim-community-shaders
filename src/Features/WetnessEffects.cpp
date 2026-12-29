@@ -915,8 +915,7 @@ void WetnessEffects::ApplyClimatePreset(ClimatePreset preset)
 
 void WetnessEffects::Reset()
 {
-	// Not in GetCommonBufferData: the feature buffer is rebuilt several times per frame (see Deferred). The clock steps once
-	// per new snapshot by the game time it stands for (0 while paused): a repeated snapshot holds the rain still.
+	// Not in GetCommonBufferData, which runs several times per frame. A snapshot drawn again holds the rain still.
 	rainTimer += (size_t)(Snapshot::StepOnce(steppedSnapshot) * 1000000);
 }
 

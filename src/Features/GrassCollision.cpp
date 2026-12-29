@@ -33,16 +33,15 @@ static constexpr float MIN_COLLISION_RADIUS_DISTANCE_SCALE = 0.001f;
 
 namespace
 {
-	// Reads of an actor's bodies between two walks of its whole 3D. A kept body that left is dropped at once, but a new one shows only at the
-	// next walk.
+	// Reads of an actor's bodies between two walks of its whole 3D. A new body shows only at the next walk.
 	constexpr std::uint32_t kRewalkReads = 16;
 
 	struct CachedBody
 	{
 		RE::NiPointer<RE::NiAVObject> node;   // the body's scene object, held so the pointers below stay comparable
-		const RE::NiCollisionObject* object;  // node->collisionObject at the walk
-		RE::bhkRigidBody* body;               // object->body at the walk
-		float radius;                         // the shape's bound radius (Util::ExtractShapeBound)
+		const RE::NiCollisionObject* object;
+		RE::bhkRigidBody* body;
+		float radius;
 	};
 
 	struct ActorBodies
@@ -53,7 +52,7 @@ namespace
 		std::vector<CachedBody> bodies;
 	};
 
-	/** @brief Kept across reads, because a walk of an actor's whole 3D is slow and its bodies rarely change. */
+	/** @brief Kept across reads, because a walk of an actor's whole 3D is slow. */
 	struct BodyCache
 	{
 		ankerl::unordered_dense::map<std::uint32_t, ActorBodies> actors;
@@ -102,7 +101,7 @@ namespace
 		});
 	}
 
-	/** @brief Runs on the actor's own writer thread, and no other writer of its 3D runs beside it, so no node needs holding. */
+	/** @brief Runs on the 3D's only writer thread, so no node needs holding. */
 	bool StillOf(const CachedBody& a_body, const RE::NiAVObject* a_root)
 	{
 		if (!a_root || !a_body.node)
@@ -116,7 +115,6 @@ namespace
 		return false;
 	}
 
-	/** @brief Walks again when the actor's 3D changed, a kept body left it, or the walk is due. a_step marks the entry for the prune. */
 	const std::vector<CachedBody>& BodiesOf(BodyCache& a_cache, std::uint32_t a_formID, RE::NiAVObject* a_root, std::uint32_t a_step)
 	{
 		auto [it, added] = a_cache.actors.try_emplace(a_formID);
@@ -137,7 +135,7 @@ namespace
 		return entry.bodies;
 	}
 
-	/** @brief The bodies' centres of mass in the world and their radii, in the walk's order. */
+	/** @brief The bodies' centres of mass in the world and their radii. */
 	template <class T>
 	void Centres(const std::vector<CachedBody>& a_bodies, std::vector<T>& a_out)
 	{
@@ -152,11 +150,11 @@ namespace
 		}
 	}
 
-	/** @brief The actors' bodies, read on their writers' threads after the world pass. Sharded by actor, since many publish at once. */
+	/** @brief Read on the actors' writer threads after the world pass. Sharded by actor, since many publish at once. */
 	struct PublishedBodies
 	{
 		static constexpr std::size_t kShards = 64;
-		// Entries no publish used for this many NPC reads are let go (the actor unloaded or stopped publishing).
+		// Entries unused for this many NPC reads are let go.
 		static constexpr std::uint32_t kStaleSteps = 8;
 		struct Shard
 		{
@@ -165,7 +163,7 @@ namespace
 		};
 		std::array<Shard, kShards> shards;
 		std::atomic<std::uint32_t> step{ 1 };  // stepped at each NPC read of the capture
-		std::atomic<bool> on{ false };         // Grass Collision is enabled: records carry bodies
+		std::atomic<bool> on{ false };         // records carry bodies
 	};
 
 	PublishedBodies& Published()
@@ -191,7 +189,7 @@ namespace
 	[[maybe_unused]] const bool g_grassCollisionHolders = ::Snapshot::Holders::Register({ .name = "GrassCollision.Bodies", .bound = ::Snapshot::Holders::Bound::Record, .side = ::Snapshot::Holders::Side::Any, .count = [] { return PublishedCount(false); }, .holds = "an actor's collision body node reference, cached for the grass" });
 	[[maybe_unused]] const bool g_grassCollisionReleasedHolders = ::Snapshot::Holders::Register({ .name = "GrassCollision.Released", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Any, .count = [] { return PublishedCount(true); }, .holds = "a body node let go of, waiting for the next prune to push it to the engine lane" });
 
-	/** @brief WriterPublish's bodies sampler, on the actor's writer thread. */
+	/** @brief WriterPublish's bodies sampler. */
 	bool SampleBodies(RE::Actor& a_actor, std::vector<std::array<float, 4>>& a_out)
 	{
 		auto& published = Published();
@@ -212,7 +210,7 @@ namespace
 		return true;
 	}
 
-	/** @brief Main thread, at the capture: lets go of the entries no publish used lately, or of all of them. */
+	/** @brief Main thread, at the capture. */
 	void PrunePublished(bool a_all)
 	{
 		auto& published = Published();
@@ -415,7 +413,6 @@ void GrassCollision::AdvanceStormTime(float a_step)
 
 namespace
 {
-	/** @brief Sets a_box's extent to that of the spheres. */
 	void Enclose(GrassCollision::BoundingBoxPacked& a_box, std::span<const float4> a_spheres)
 	{
 		a_box.MinExtent = float2{ FLT_MAX, FLT_MAX };
@@ -488,7 +485,6 @@ void GrassCollision::Capture(Snapshot::Builder& a_builder)
 	auto& collisionsData = block.collisions;
 	collisionsData.reserve(MAX_COLLISIONS);
 
-	// Kept across actors so its storage is reused.
 	eastl::vector<float4> collisionShapes;
 
 	for (const auto& actorCandidate : actorCandidates) {
@@ -582,7 +578,7 @@ const GrassCollision::Block& GrassCollision::PresentedBlock(const Block& a_block
 		track.EndFeed();
 		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Grass, track.Size());
 	}
-	// For the presentation measurement: the centre of the player's and the watched NPC's bodies, drawn and newest.
+	// For the presentation measurement, drawn and newest.
 	const std::uint32_t watched = StallProbe::On() ? StallProbe::WatchedNpc() : 0u;
 	const auto probe = [&](const RE::FormID a_formID, std::size_t a_first, std::size_t a_end, const float* a_drawn) {
 		if (!StallProbe::On() || a_end <= a_first || (a_formID != 0x14 && (!watched || a_formID != watched)))

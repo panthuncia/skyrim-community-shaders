@@ -179,7 +179,7 @@ GrassMeshLibrary::LODMaterial GrassMeshLibrary::ReadMaterial(RE::BSTriShape* sha
 	if (!property || property->GetRTTI() != globals::rtti::BSLightingShaderPropertyRTTI.get() || !property->material)
 		return {};
 
-	// The engine loads a model's textures while it links the model, and gives a material without a diffuse the flat normal map.
+	// The engine gives a material without a diffuse the flat normal map.
 	const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(property->material);
 	const auto& defaults = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState)->GetRuntimeData();
 	const auto unless = [](const RE::NiPointer<RE::NiSourceTexture>& texture, const RE::NiPointer<RE::NiSourceTexture>& placeholder) {
@@ -249,7 +249,6 @@ void GrassMeshLibrary::LoadLODMesh(LODMesh& entry, const std::string& stem, LODT
 				entry.indexBuffer = reinterpret_cast<ID3D11Buffer*>(rd->indexBuffer);
 				// Match the source grass instancing flags while retaining the LOD vertex format.
 				entry.vertexDesc = *reinterpret_cast<const uint64_t*>(&grd.vertexDesc) | 0x8000000000000080ull;
-				// In four-byte units.
 				const auto vertexStride = static_cast<uint32_t>((4 * entry.vertexDesc) & 0x3C);
 				entry.indexCount = 3u * ts->GetTrishapeRuntimeData().triangleCount;
 				entry.vertexCount = ts->GetTrishapeRuntimeData().vertexCount;

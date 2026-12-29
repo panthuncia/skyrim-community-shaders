@@ -51,9 +51,9 @@ namespace
 	constexpr std::uint32_t kFieldSlices = 4;      // Mirrors TexShellFields in Layers.hlsl
 	constexpr std::uint32_t kSkyTableWidth = 64;   // Mirrors Raindrop::SkyTableSize in DropLight.hlsli
 	constexpr std::uint32_t kSkyTableHeight = 32;  //
-	constexpr std::uint32_t kShellSegments = 64;   // Sides of a shell's cone
+	constexpr std::uint32_t kShellSegments = 64;
 	constexpr std::uint32_t kShellVertices = kShellSegments * 6;
-	constexpr std::uint32_t kGroup = 8;     // The dispatches' group size
+	constexpr std::uint32_t kGroup = 8;
 	constexpr float kHistoryWeight = 0.9f;  // Share of the history kept at kHistoryRate
 	constexpr float kHistoryRate = 60.0f;   // Frames per second that share was set for
 
@@ -87,7 +87,6 @@ namespace
 		kGateEntries
 	};
 
-	/** @brief What the settings ask for, whatever the weather. */
 	struct Wanted
 	{
 		bool shells = false;
@@ -96,7 +95,6 @@ namespace
 		bool operator==(const Wanted&) const = default;
 	};
 
-	/** @brief What the passes read besides their own resources. */
 	struct Reads
 	{
 		bool medium = false;  ///< Atmosphere and Fog's volumes and parameters
@@ -108,7 +106,7 @@ namespace
 		bool operator==(const Reads&) const = default;
 	};
 
-	/** @brief What Prepass saw. A change starts a new revision. */
+	/** @brief A change starts a new revision. */
 	struct Seen
 	{
 		Wanted wanted;
@@ -119,14 +117,13 @@ namespace
 		bool operator==(const Seen&) const = default;
 	};
 
-	/** @brief The programs of the wanted parts. The rest are null. */
+	/** @brief Null for the parts not wanted. */
 	struct Programs
 	{
 		std::shared_ptr<const ComputeProgram> skyTable, trace, fields;
 		std::shared_ptr<const RasterProgram> composite, shells;
 	};
 
-	/** @brief What the programs are built from. */
 	struct ProgramsKey
 	{
 		std::uint32_t reloads = 0;
@@ -137,8 +134,8 @@ namespace
 	};
 
 	/**
-	 * @brief What a registration is made from: the settings and what else is loaded, not the weather. Rain that starts or stops
-	 * gives the textures their size or takes it, and opens or shuts the gates, so no graph is built for it.
+	 * @brief Leaves out the weather: rain that starts or stops only resizes the textures and moves the gates, so no graph is
+	 * built for it.
 	 */
 	struct ClientKey
 	{
@@ -149,7 +146,6 @@ namespace
 		bool operator==(const ClientKey&) const = default;
 	};
 
-	/** @brief One frame's run, which the commit writes. */
 	struct PendingRun
 	{
 		PassValues values;
@@ -189,7 +185,6 @@ namespace
 			.targets = { { .format = rhi::helpers::ToRHI(a_formats[0]), .blend = blend }, { .format = rhi::helpers::ToRHI(a_formats[1]), .blend = blend } } };
 	}
 
-	/** @brief A render size at a quarter each way. */
 	std::array<std::uint32_t, 2> QuarterOf(const Frame::Vars::Extent2D& a_render)
 	{
 		return { std::max((a_render.width + kQuarter - 1) / kQuarter, 1u), std::max((a_render.height + kQuarter - 1) / kQuarter, 1u) };
@@ -227,11 +222,9 @@ struct RealRainPasses::Impl
 	Frame::DeclaredClientOf<const ClientKey> client;
 
 	std::optional<PendingRun> pending;
-	// Whether this frame's trace can blend with the last one. A gap leaves a trace made with an older camera than the one the shaders
-	// reproject from.
+	// A gap leaves a trace made with an older camera than the one the shaders reproject from.
 	Frame::TemporalHistory traceHistory;
 
-	/** @brief What a revision that carries a_seen draws: the wanted parts, while it rains. */
 	static Wanted Drawn(const Seen* a_seen)
 	{
 		if (!a_seen || !a_seen->raining)
@@ -357,7 +350,6 @@ struct RealRainPasses::Impl
 			a_key.reads.medium, a_key.reads.fog, a_key.reads.sky, a_key.reads.clouds, a_key.reads.zenith);
 	}
 
-	/** @brief Writes the run's values and opens the passes of the registration it executes. */
 	void Commit()
 	{
 		if (!pending || !client.Held(Anchor::EngineDraws))
@@ -461,7 +453,7 @@ void RealRainPasses::Draw(const Rain& a_rain)
 	run.values.occlusionSize = a_rain.occlusionSize;
 	run.values.cubeSize = a_rain.cubeSize;
 	if (drawn.curtains && impl->traceHistory.Valid() && Frame::Revision::Adopted().Written(impl->curtainHistory)) {
-		// The same trail in time at any frame rate. A frame that adds no time keeps the share of one at the reference rate
+		// The same trail in time at any frame rate
 		const float seconds = rain.GetFrameSeconds();
 		run.values.historyWeight = seconds > 0.0f ? std::pow(kHistoryWeight, std::min(seconds * kHistoryRate, 60.0f)) : kHistoryWeight;
 	}

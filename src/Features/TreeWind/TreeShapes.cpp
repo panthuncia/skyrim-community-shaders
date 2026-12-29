@@ -332,7 +332,6 @@ namespace TreeShapes
 			return ground;
 		}
 
-		// Null when no tree reaches it.
 		const CrownTree* TreeOfSegment(const Block& a_block, const Segment& a_segment, float a_crownRadius)
 		{
 			const CrownTree* best = nullptr;
@@ -359,7 +358,6 @@ namespace TreeShapes
 				const float ground = TreeGround(a_block, a_tree, a_crownRadius);
 				section = FootSection(ground, a_tree.top, TreeRandom(a_tree.x, a_tree.y), TreeScaleAt(a_tree.x, a_tree.y, a_tree.top - ground, a_worldScale), a_radial);
 			}
-			// The crown flaps more the further a vertex is from the tree's centre
 			if (a_radial < 0.0f)
 				section[0] = Halves(a_tree.x, a_tree.y);
 			return section;
@@ -652,8 +650,7 @@ namespace TreeShapes
 				writer.Add(c, OwnFootSection(q.cx, q.cy, q.base, q.top, worldScale));
 			}
 		} else if ((a_shape.treeName || a_treeModSupport) && worldScale < kFarRingScale && indices) {
-			// 3D crowns in the LOD4 ring are many small leaf pieces, so the pieces whose boxes overlap form one tree. A group too wide to be one
-			// tree bends piece by piece.
+			// The pieces whose boxes overlap form one tree. A group too wide to be one bends piece by piece.
 			const float crownRadius = CrownRadius(worldScale);
 			const auto roots = PieceRoots(indices, triangleCount, vertices.count);
 			std::unordered_map<uint32_t, uint32_t> pieceOfRoot;

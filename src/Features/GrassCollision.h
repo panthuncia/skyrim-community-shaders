@@ -16,7 +16,6 @@ namespace Simulation::Publication
 struct GrassCollision : Feature
 {
 public:
-	/** @brief Binds the settings that shape the frame. */
 	GrassCollision();
 
 	virtual inline std::string GetName() override { return "Grass Collision"; }
@@ -76,26 +75,25 @@ public:
 
 	Settings settings;
 
-	/** @brief The colliders of the actors near the main camera. Shapes are relative to the snapshot's main camera position. */
+	/** @brief The colliders of the actors near the main camera, relative to eye. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::GrassCollision;
-		/** @brief A box's actor and the clock of its bodies. */
 		struct Source
 		{
 			RE::FormID formID = 0;
 			Simulation::Publication::Clock clock{};
 			bool operator==(const Source&) const = default;
 		};
-		std::vector<BoundingBoxPacked> boxes;  // at most MAX_BOUNDING_BOXES
-		std::vector<float4> collisions;        // the shapes the boxes index: centre (relative to eye) and radius
+		std::vector<BoundingBoxPacked> boxes;
+		std::vector<float4> collisions;        // the shapes the boxes index: centre and radius
 		std::vector<Source> sources;           // by box
-		RE::NiPoint3 eye{};                    // the game camera's position at the capture, which the shapes and boxes are relative to
+		RE::NiPoint3 eye{};                    // the game camera at the capture
 
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
+	/** @brief Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 	/** @brief The adopted snapshot's block, or an empty one. */
@@ -106,7 +104,7 @@ public:
 
 	virtual void SetupResources() override;
 
-	/** @brief Stages this frame's values for the EarlyPrepass anchor that runs right after, and publishes them for DCLF's grass. */
+	/** @brief Stages the frame for the anchor that runs right after, and publishes it for DCLF's grass. */
 	virtual void EarlyPrepass() override;
 
 	/** @brief Draws the ImGui settings UI for grass collision options. */
@@ -128,16 +126,16 @@ public:
 		float2 cellID{ 0, 0 };
 		float eyeZ = 0.0f;
 	};
-	Placement staged;                      // the frame's
-	std::optional<Placement> updated;      // the last submitted update's
+	Placement staged;
+	std::optional<Placement> updated;      // the last submitted update
 	float unspentTime = 0.0f;              // the game time since that update
-	Snapshot::UpdateTick steppedSnapshot;  // the snapshot the collision decay last stepped for: a repeat does not step it
+	Snapshot::UpdateTick steppedSnapshot;  // a snapshot drawn again does not step the decay
 
 	/** @brief Grass wind strength multiplier: 1 in calm weather, up to 1 + Storm Sway Boost in a full storm. */
 	[[nodiscard]] float GetWindSwayScale() const;
 
 	using GrassWindCB = GrassShared::WindConstants;
-	/** @brief The grass wind constants for this frame, stepped from the last call's. Once per drawn frame. */
+	/** @brief Steps the wind. Once per drawn frame. */
 	GrassWindCB StepWindConstants(const RE::NiPoint3& eyePosition);
 	static bool StepSharedWind(const float (&a_eye)[3], float a_waveStep, GrassShared::WindFrame& a_out);
 	/** @brief Advances the storm wave time by the grass wave's own time step. */
@@ -165,7 +163,7 @@ public:
 	// The camera's travel along the front, in seconds of delay, and where it was last measured.
 	double frontTravelDelay = 0.0;
 	RE::NiPoint3 frontEyePosition{};
-	double windSeconds = -1.0;  // Wind::GetSeconds() at the last StepWindConstants
+	double windSeconds = -1.0;  // at the last StepWindConstants
 
 	virtual void LoadSettings(json& o_json) override;
 	virtual void SaveSettings(json& o_json) override;

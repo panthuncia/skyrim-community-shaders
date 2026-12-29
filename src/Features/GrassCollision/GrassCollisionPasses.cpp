@@ -30,7 +30,6 @@ namespace
 
 	using Box = GrassCollision::BoundingBoxPacked;
 
-	// In the latch: the per-frame values, the boxes, then the shapes.
 	constexpr std::uint32_t kBoxesOffset = 256;
 	static_assert(sizeof(GrassCollision::PerFrame) <= kBoxesOffset);
 }
@@ -55,14 +54,14 @@ struct GrassCollisionPasses::Impl
 	Staged staged;
 	bool stagedFrame = false;  // Stage ran since the last commit
 	bool opened = false;       // the last commit opened the update, whose stage is not submitted yet
-	bool clears = false;       // the staged update is the one that leaves no displacement, as while the setting is off
-	bool cleared = false;      // the last executed update was such a clear, so the texture needs no other
+	bool clears = false;       // the staged update leaves no displacement
+	bool cleared = false;      // so did the last executed one, and the texture needs no other
 
 	void MakeClient(FrameAnchors::ClientDesc& a_client)
 	{
 		using namespace RenderGraph::AnchorPasses;
 		Builder builder(FrameAnchors::Anchor::EarlyPrepass, kClientId, kOrder, latch, gate);
-		// Copies whole capacities so the recording is kept, and the latched counts bound the reads.
+		// Copies whole capacities so the recording is kept.
 		builder.Add(
 			"copy-colliders", FrameAnchors::PassKind::Copy,
 			[this] {
@@ -117,7 +116,6 @@ void GrassCollisionPasses::Setup(std::uint32_t a_maxBoxes, std::uint32_t a_maxSh
 	if (!BeginSetup())
 		return;
 	auto state = std::make_unique<Impl>();
-	// Four handles and the latch's two words.
 	state->program = RenderGraph::Programs::Queue("GrassCollision", ComputeProgram::Desc{ .source = "GrassCollision/CollisionUpdateCS.hlsl", .constantWords = 4 + 2 });
 	const auto boxBytes = static_cast<std::uint32_t>(a_maxBoxes * sizeof(Box));
 	state->shapesOffset = kBoxesOffset + ((boxBytes + 255u) & ~255u);
@@ -157,7 +155,6 @@ void GrassCollisionPasses::Stage(const GrassCollision::PerFrame& a_perFrame, std
 	staged.perFrame = a_perFrame;
 	staged.boxes.assign(a_boxes.begin(), a_boxes.end());
 	staged.shapes.assign(a_shapes.begin(), a_shapes.end());
-	// Without colliders the update leaves no displacement.
 	if (!a_on) {
 		staged.perFrame.BoundingBoxCount = 0;
 		staged.boxes.clear();
