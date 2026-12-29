@@ -84,6 +84,7 @@ enum class GameWrite : std::uint8_t
 	kAuroraWorldspaces,
 	kSkySyncWorldspaces,
 	kSkySyncLightColors,
+	kPluginCopyBuffers,
 	// The render graph.
 	kScreenSizeAfterResize,
 	// The scene renderer.
@@ -159,6 +160,7 @@ namespace GameThread
 		{ GameWrite::kAuroraWorldspaces, "Procedural Aurora's disabled worldspaces", kMainTick },
 		{ GameWrite::kSkySyncWorldspaces, "Sky Sync's disabled worldspaces", kMainTick },
 		{ GameWrite::kSkySyncLightColors, "Sky Sync: the light colours Physical Sky changed", kMainTick },
+		{ GameWrite::kPluginCopyBuffers, "Unified Water: the buffers of its plugin file copies", kNowOrMainTick },
 		{ GameWrite::kScreenSizeAfterResize, "the engine's screen size after a resize", kMainTick },
 		{ GameWrite::kLoadingMenuClose, "Drawcall Limit Fix: the loading menu's close after a load", kMainTick },
 		{ GameWrite::kMistMenuEnd, "Drawcall Limit Fix: the Mist Menu's end after a load", kMainTick },
