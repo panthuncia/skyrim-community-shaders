@@ -13,6 +13,7 @@ namespace SceneRenderer::Scene
 		ankerl::unordered_dense::set<RE::BSGeometry*> moverSet;
 		ankerl::unordered_dense::set<const RE::NiAVObject*> stillRoots;
 		bool placementDirty = true;
+		std::uint64_t plannedWorld = 0;  // the last plan's world stamp
 		using PlannedKey = PlacementPlan::Key;
 		/** @brief As the plans so far left it, matching FrameValues' kept set. */
 		ankerl::unordered_dense::map<const void*, PlannedKey> plannedMovers;

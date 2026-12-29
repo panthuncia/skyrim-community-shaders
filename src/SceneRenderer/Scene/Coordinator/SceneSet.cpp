@@ -1148,6 +1148,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::CloseLeftWorldRetirement()
 	{
+		RetireIntoChain();
 		if (!retirement.Open().Empty()) {
 			retirement.Open().lastPublication = publicationSequence;
 			publishedRetirement = std::make_shared<const RetirementNode>(retirement.Publish(), publishedTables ? publishedTables->holds : nullptr);
