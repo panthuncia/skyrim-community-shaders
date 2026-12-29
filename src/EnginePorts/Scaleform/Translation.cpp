@@ -163,7 +163,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		}
 
 		/** @brief ApplyMatrix in 2D, computed as GMatrix2D's Prepend does. */
-		void MatrixConstants(const float (&a_matrix)[6], DrawRecord& a_record)
+		void MatrixConstants(const float (&a_matrix)[6], float (&a_mvp)[4][4])
 		{
 			const float* a = Current().viewMatrix;
 			const float* b = a_matrix;
@@ -174,7 +174,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			const float m2 = a[1] * b[5] + a[0] * b[2] + a[2];
 			const float m5 = a[4] * b[5] + a[3] * b[2] + a[5];
 			const float rows[4][4] = { { m0, m1, 0.0f, m2 }, { m3, m4, 0.0f, m5 }, { 0.0f, 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 1.0f } };
-			std::memcpy(a_record.mvp, rows, sizeof(rows));
+			std::memcpy(a_mvp, rows, sizeof(rows));
 		}
 
 		/** @brief A texture's info, from the UI stream's texture table. */
@@ -196,6 +196,18 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			return nullptr;
 		}
 
+		/** @brief The display's index for a view, and whether that is new. */
+		std::pair<std::int32_t, bool> AddTexture(ID3D11ShaderResourceView* a_view)
+		{
+			auto& capture = Current();
+			const auto [found, added] = capture.textureIndex.try_emplace(a_view, static_cast<std::int32_t>(capture.display.textures.size()));
+			if (added) {
+				a_view->AddRef();
+				capture.display.textures.push_back(a_view);
+			}
+			return { found->second, added };
+		}
+
 		/** @brief The display's index for a texture, or for its scratch image. kNoTexture leaves the draw out. */
 		std::int32_t TextureIndex(const RendererState& a_state, RE::GTexture* a_texture)
 		{
@@ -213,13 +225,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				NoteLeftOut(info.hasView ? "a draw of a texture view the graph cannot read (a native handle)" : "a draw of a texture without a view");
 				return kNoTexture;
 			}
-			if (const auto found = capture.textureIndex.find(raw); found != capture.textureIndex.end())
-				return found->second;
-			raw->AddRef();
-			const auto index = static_cast<std::int32_t>(capture.display.textures.size());
-			capture.display.textures.push_back(raw);
-			capture.textureIndex.emplace(raw, index);
-			if (UiTrace::On())
+			const auto [index, added] = AddTexture(raw);
+			if (added && UiTrace::On())
 				UiTrace::Texture(index, a_texture, info);
 			return index;
 		}
@@ -371,15 +378,15 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		}
 
 		/** @brief ApplyMatrix (SE 82817, AE 84940). */
-		void DrawMatrix(RendererState& a_state, const float* a_matrix, DrawRecord& a_record)
+		void DrawMatrix(RendererState& a_state, const float* a_matrix, float (&a_mvp)[4][4])
 		{
 			const auto& matrix = *reinterpret_cast<const float (*)[6]>(a_matrix);
 			if (!a_state.world3D) {
-				MatrixConstants(matrix, a_record);
+				MatrixConstants(matrix, a_mvp);
 				return;
 			}
 			Count().draws3D.fetch_add(1, std::memory_order_relaxed);
-			ApplyMatrix3D(a_state, matrix, a_record.mvp);
+			ApplyMatrix3D(a_state, matrix, a_mvp);
 		}
 
 		/** @brief Copies the array into the segment's staging bytes at its first draw, and returns its offset. */
@@ -414,13 +421,14 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				UiTrace::Draw(a_command);
 		}
 
-		void Emit(Command& a_command, const DrawRecord& a_record)
+		void Emit(Command& a_command, DrawRecord& a_record)
 		{
 			auto& capture = Current();
 			a_command.kind = Command::Kind::Draw;
 			a_command.state.blend = a_command.noColour ? 7 : BlendState();
 			a_command.state.stencil = capture.stencil;
 			a_command.stencilRef = capture.stencilRef;
+			std::memcpy(a_record.texgen, capture.texgen, sizeof(a_record.texgen));
 			a_command.record = capture.display.Append(&a_record, sizeof(a_record), 16);
 			PushCommand(a_command);
 		}
@@ -640,12 +648,11 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 		/** @brief Adds a filter draw with FilterPS.hlsl's a_filter, sampled clamped and linear. */
 		template <class Record>
-		void PushFilter(const Record& a_record, std::uint8_t a_filter, std::uint8_t a_blend, Stencil a_stencil, std::uint32_t a_stencilRef, std::int32_t a_texture0,
-			std::int32_t a_texture1 = kNoTexture)
+		void PushFilter(const Record& a_record, std::uint8_t a_filter, std::uint8_t a_blend, std::int32_t a_texture0, std::int32_t a_texture1 = kNoTexture)
 		{
 			Command command{};
-			command.state = { .vertexKind = 0, .pixelKind = 0, .blend = a_blend, .stencil = a_stencil, .filter = a_filter };
-			command.stencilRef = a_stencilRef;
+			command.state = { .vertexKind = 0, .pixelKind = 0, .blend = a_blend, .stencil = Current().stencil, .filter = a_filter };
+			command.stencilRef = Current().stencilRef;
 			command.textures[0] = a_texture0;
 			command.textures[1] = a_texture1;
 			command.samplers[0] = command.samplers[1] = 3;
@@ -678,17 +685,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				record.cxmul[i][i] = 1.0f;
 			}
 
-			std::int32_t index = 0;
-			if (const auto found = capture.textureIndex.find(a_view); found != capture.textureIndex.end()) {
-				index = found->second;
-			} else {
-				a_view->AddRef();
-				index = static_cast<std::int32_t>(capture.display.textures.size());
-				capture.display.textures.push_back(a_view);
-				capture.textureIndex.emplace(a_view, index);
-			}
 			// Blend 9: normal, source factor One.
-			PushFilter(record, 23, 9, Stencil::Off, 0, index);
+			PushFilter(record, 23, 9, AddTexture(a_view).first);
 		}
 	}
 
@@ -755,9 +753,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			const std::int16_t corners[8] = { x0, y0, x1, y0, x0, y1, x1, y1 };
 			const std::uint16_t strip[6] = { 0, 1, 2, 1, 3, 2 };
 			DrawRecord record{};
-			MatrixConstants(kIdentityMatrix, record);
+			MatrixConstants(kIdentityMatrix, record.mvp);
 			ColorConstant(a_background, record.cxmul);
-			std::memcpy(record.texgen, capture.texgen, sizeof(record.texgen));
 			record.vertexOffset = capture.display.Append(corners, sizeof(corners), 4);
 			record.vertexStride = 4;
 			record.indexOffset = capture.display.Append(strip, sizeof(strip), 4);
@@ -949,14 +946,12 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		const float height = static_cast<float>((std::max)(info.height, 1u)) / (redirect ? redirect->scaleV : 1.0f);
 		const float u0 = a_sourceRect[0] / width, v0 = a_sourceRect[1] / height, u1 = a_sourceRect[2] / width, v1 = a_sourceRect[3] / height;
 		FilterQuad(record.vertices, a_destRect, u0, v0, u1, v1);
-		DrawRecord matrixRecord{};
-		DrawMatrix(a_state, a_state.matrix, matrixRecord);
-		std::memcpy(record.mvp, matrixRecord.mvp, sizeof(record.mvp));
+		DrawMatrix(a_state, a_state.matrix, record.mvp);
 		std::memcpy(record.cxmul, a_matrix, sizeof(record.cxmul));
 		std::memcpy(record.cxadd, a_matrix + 16, sizeof(record.cxadd));
 
 		const auto blend = capture.inMask ? std::uint8_t{ 7 } : static_cast<std::uint8_t>(8 + kBlendStates[capture.blendMode > 14 ? 0 : capture.blendMode]);
-		PushFilter(record, Multiply() ? 24 : 23, blend, capture.stencil, capture.stencilRef, index);
+		PushFilter(record, Multiply() ? 24 : 23, blend, index);
 	}
 
 	namespace
@@ -1051,18 +1046,15 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		void EmitBlurPass(RendererState& a_state, const float* a_matrix, const float* a_dest, const float* a_rect, float a_width, float a_height, std::uint32_t a_slot,
 			const float (&a_constants)[32], std::int32_t a_srctex, std::int32_t a_tex, std::uint8_t a_blend)
 		{
-			auto& capture = Current();
 			BlurRecord record{};
 			const float u0 = a_rect[0] / a_width, v0 = a_rect[1] / a_height, u1 = a_rect[2] / a_width, v1 = a_rect[3] / a_height;
 			FilterQuad(record.vertices, a_dest, u0, v0, u1, v1);
-			DrawRecord matrixRecord{};
-			DrawMatrix(a_state, a_matrix, matrixRecord);
-			std::memcpy(record.mvp, matrixRecord.mvp, sizeof(record.mvp));
+			DrawMatrix(a_state, a_matrix, record.mvp);
 			std::memcpy(record.constants, a_constants, sizeof(record.constants));
 
 			// Slots up to 16 read the source texture first, the others only the filtered one.
 			const bool readsSource = a_slot <= 16;
-			PushFilter(record, kFilterOfSlot[a_slot], a_blend, capture.stencil, capture.stencilRef, readsSource ? a_srctex : a_tex, readsSource ? a_tex : kNoTexture);
+			PushFilter(record, kFilterOfSlot[a_slot], a_blend, readsSource ? a_srctex : a_tex, readsSource ? a_tex : kNoTexture);
 		}
 
 		/**
@@ -1217,8 +1209,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		if (!ApplyFill(a_state, fill, format, command, record))
 			return;
 		FinishVertexKind(a_state, command);
-		DrawMatrix(a_state, a_state.matrix, record);
-		std::memcpy(record.texgen, capture.texgen, sizeof(record.texgen));
+		DrawMatrix(a_state, a_state.matrix, record.mvp);
 		const std::uint32_t indexSize = IndexSize(a_state.indexFormat);
 		record.vertexOffset = StageVertices(a_state);
 		record.vertexStride = a_state.vertexStride;
@@ -1234,7 +1225,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		if (!a_state.videoModeSet || !a_state.vertexData || a_lines <= 0)
 			return;
 		// SE 82839.
-		auto& capture = Current();
 		Command command{};
 		command.state.vertexKind = 1;
 		command.state.lines = 1;
@@ -1242,8 +1232,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		if (!ApplyFill(a_state, a_state.line, a_state.vertexFormat, command, record))
 			return;
 		FinishVertexKind(a_state, command);
-		DrawMatrix(a_state, a_state.matrix, record);
-		std::memcpy(record.texgen, capture.texgen, sizeof(record.texgen));
+		DrawMatrix(a_state, a_state.matrix, record.mvp);
 		record.vertexOffset = StageVertices(a_state);
 		record.vertexStride = a_state.vertexStride;
 		record.indexSize = 0;
@@ -1281,9 +1270,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 		auto& capture = Current();
 		DrawRecord record{};
-		DrawMatrix(a_state, a_matrix, record);
+		DrawMatrix(a_state, a_matrix, record.mvp);
 		CxformConstants(a_state.cxform, record);
-		std::memcpy(record.texgen, capture.texgen, sizeof(record.texgen));
 		struct GlyphVertex
 		{
 			float x, y, u, v;
