@@ -903,23 +903,13 @@ namespace RenderGraph::Engine::Skeleton
 			return nullptr;
 		}
 
-		/** @brief Opens the clears handed to this host since its last run. */
-		void CommitHosted(Group a_group, Host a_host)
+		/** @brief Opens a clear for the current run. */
+		void OpenClear(const RunGate& a_gate, const ClearColours& a_colours, std::uint32_t a_entry, const Pending& a_pending)
 		{
-			auto& group = GroupOf(a_group);
-			const auto build = AdoptedBuild(a_group);
-			if (!build || !build->gate)
-				return;
 			const org::RunRef run = RunGate::Current();
-			build->gate->Close(run);
-			std::erase_if(group.hostedPending, [&](const Pending& a_pending) {
-				if (a_pending.host != a_host)
-					return false;
-				if (!a_pending.depth)
-					build->colours->Write(run, a_pending.gateEntry, a_pending.colour);
-				build->gate->OpenDraw(run, a_pending.gateEntry);
-				return true;
-			});
+			if (!a_pending.target.Depth())
+				a_colours.Write(run, a_entry, a_pending.colour);
+			a_gate.OpenDraw(run, a_entry);
 		}
 
 		/** @brief Splits a build's views by the hosts that run them. */
@@ -1131,12 +1121,7 @@ namespace RenderGraph::Engine::Skeleton
 			if (!entry)
 				return s_kept.Report(fmt::format("the {} place has no clear of {} for flags {}", kPlaceNames[p], TargetName(a_target), a_flags)), false;
 			const auto& build = *held;
-			const bool staged = FrameAnchors::StageInputs(views[p], [&] {
-				const org::RunRef run = RunGate::Current();
-				if (!a_pending.depth)
-					build.placeColours->Write(run, *entry, a_pending.colour);
-				build.placeGate->OpenDraw(run, *entry);
-			});
+			const bool staged = FrameAnchors::StageInputs(views[p], [&] { OpenClear(*build.placeGate, *build.placeColours, *entry, a_pending); });
 			if (!staged)
 				return s_kept.Report(fmt::format("the stage did not take the {} place's inputs", kPlaceNames[p])), false;
 			if (group.placed++ == 0)
@@ -1307,12 +1292,7 @@ namespace RenderGraph::Engine::Skeleton
 			if (!entry)
 				return unplaced(fmt::format("the {} stage place's registration does not clear it", info.name));
 			const auto& holder = *held;
-			const bool staged = FrameAnchors::StageInputs(HostedClientId(IndexOf(group), place), [&] {
-				const org::RunRef run = RunGate::Current();
-				if (!a_pending.depth)
-					holder.colours->Write(run, *entry, a_pending.colour);
-				holder.gate->OpenDraw(run, *entry);
-			});
+			const bool staged = FrameAnchors::StageInputs(HostedClientId(IndexOf(group), place), [&] { OpenClear(*holder.gate, *holder.colours, *entry, a_pending); });
 			if (!staged)
 				return NoPlace(a_target, a_flags, fmt::format("the {} stage place did not take it", info.name));
 			return true;
@@ -1701,13 +1681,21 @@ namespace RenderGraph::Engine::Skeleton
 					// The host's graph may still hold another build's passes, so their gates are closed too. A revision copy's region keeps what its
 					// last run wrote, and its old opens would clear again.
 					const org::RunRef run = RunGate::Current();
-					for (const auto& kept : Skel().groups[g].builds)
-						if (kept != build && kept->gate && !kept->hosted[h].empty())
+					auto& group = Skel().groups[g];
+					for (const auto& kept : group.builds)
+						if (kept != build && !kept->hosted[h].empty())
 							kept->gate->Close(run);
-					if (build && !build->hosted[h].empty() && Skel().groups[g].hostedBuilt[h].load(std::memory_order_acquire) == build->generation)
-						CommitHosted(static_cast<Group>(g), static_cast<Host>(h));
-					else if (build && build->gate && !build->hosted[h].empty())
-						build->gate->Close(run);
+					if (!build || build->hosted[h].empty())
+						continue;
+					build->gate->Close(run);
+					if (group.hostedBuilt[h].load(std::memory_order_acquire) != build->generation)
+						continue;
+					std::erase_if(group.hostedPending, [&](const Pending& a_pending) {
+						if (a_pending.host != static_cast<Host>(h))
+							return false;
+						OpenClear(*build->gate, *build->colours, a_pending.gateEntry, a_pending);
+						return true;
+					});
 				}
 			}
 		}
