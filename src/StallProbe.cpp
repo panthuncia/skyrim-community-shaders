@@ -41,7 +41,7 @@ namespace StallProbe
 		constexpr const char* kRenderPartNames[kRenderParts] = { "park", "reflex", "adopt", "begin", "record", "pace", "interface", "end" };
 		constexpr auto kRenderMarks = static_cast<std::size_t>(RenderMark::kCount);
 		constexpr const char* kRenderMarkNames[kRenderMarks] = { "adopted", "camera", "recorded" };
-		// About nine minutes of updates at 60 per second, and of renders at 240 per second.
+		// About nine minutes, of updates at 60 a second and of renders at 240.
 		constexpr std::size_t kUpdateRecords = 1 << 15;
 		constexpr std::size_t kRenderRecords = 1 << 17;
 		// A gap at least this long between two updates' starts is logged as it happens.
@@ -70,28 +70,25 @@ namespace StallProbe
 			std::uint64_t snapshot = 0;
 			std::uint32_t loadEpoch = 0;
 			std::array<std::uint32_t, kRenderParts> partUs{};
-			// The latency chain: the render's marks, the newest published snapshot at its camera and at its Present, and the drawn
-			// snapshot's chain (its poll, Main::UpdatePlayer, capture, camera angles). steady_clock ns; 0 when unknown.
+			// The render's marks, and the newest published snapshot at its camera and at its Present. steady_clock ns; 0 when unknown.
 			std::array<std::int64_t, kRenderMarks> markNs{};
 			std::int64_t newestAtCameraNs = 0, newestAtPresentNs = 0;
 			std::int64_t pollNs = 0, updatePlayerStartNs = 0, updatePlayerEndNs = 0, captureNs = 0;
 			RE::NiMatrix3 rotation{};
 			// The camera the render drew: the snapshot's, or late look's turn of it (Camera Latency Fix).
 			RE::NiMatrix3 drawnRotation{};
-			// The presentation measurement: the drawn eye, the clock's blend factors (NaN: none),
-			// and the frame values upload whose watched rows the report joins in.
 			RE::NiPoint3 drawnEye{};
 			bool haveEye = false;
 			float alphaMain = std::numeric_limits<float>::quiet_NaN(), alphaLane = std::numeric_limits<float>::quiet_NaN();
-			std::uint64_t valuesSeq = 0;
+			std::uint64_t valuesSeq = 0;  // the frame values upload whose watched rows the report joins in
 			std::int64_t queuedPresentNs = 0;
 			// The watched actors' lights and grass bodies (OnDrawnPoint), by WatchedPoint.
 			std::array<RE::NiPoint3, static_cast<std::size_t>(WatchedPoint::kCount)> points{};
 			std::uint32_t havePoints = 0;
 			RelocationCommit relocations{};
-			// The running time of the thread that renders and of the submission thread since the last record, in cycles.
+			// Since the last record: cycles that the rendering thread and the submission thread ran, ORG's inline late batch recording,
+			// and stage schedule switches.
 			std::int64_t renderCycles = 0, submitCycles = 0;
-			// ORG's inline late batch recording since the last record, the stage schedule switches, and the revision recordings.
 			org::diagnostics::RecordFrameCounts recording;
 			std::uint32_t stageSwitches = 0;
 		};
@@ -112,7 +109,7 @@ namespace StallProbe
 		constexpr const char* kValuesStepNames[static_cast<std::size_t>(ValuesStep::kCount)] = { "turn", "open", "apply", "still", "blend-rows", "blend", "billboards", "held",
 			"probe", "live", "forward", "spheres", "pools", "late", "gather", "write", "publish" };
 
-		/** @brief One game update's latency chain, by snapshot id in a ring. Written on the game thread, read at Present. */
+		/** @brief The updates' chain times, by snapshot id in a ring. Written on the game thread, read at Present. */
 		struct Chain
 		{
 			std::atomic<std::uint64_t> id{ 0 };
@@ -121,7 +118,7 @@ namespace StallProbe
 		};
 		constexpr std::size_t kChains = 1024;
 
-		/** @brief One look hop (LookHop): when, on which thread, the player's yaw then and the hop's value. */
+		/** @brief One look hop: the yaws are the player's, the world camera's, the third-person target's and the player's 3D root's. */
 		struct Hop
 		{
 			std::int64_t ns = 0;
@@ -129,7 +126,7 @@ namespace StallProbe
 			LookHop hop = LookHop::kCount;
 			float yaw = 0.0f, value = 0.0f, value2 = 0.0f, camera = 0.0f, target = 0.0f, node = 0.0f;
 			std::uint64_t id = 0;
-			// The movement table: data.location, the third-person root, its root bone, the character controller, the world camera.
+			// The player's data.location, third-person root, its root bone and character controller, and the world camera.
 			RE::NiPoint3 location, root, bone, controller, cameraAt;
 		};
 		// Each timed frame job adds a hop to the ten or so of an update, so a run of some minutes can fill it.
@@ -174,7 +171,6 @@ namespace StallProbe
 			std::atomic<std::uint32_t> mainThread{ 0 };
 			std::int64_t lastStartNs = 0;
 			std::atomic<std::uint32_t> loadEpoch{ 0 };  // one more for each update that ends with the loading menu open
-			// The latency chain. The poll is any thread's; the rest the game thread's.
 			std::atomic<std::int64_t> lastPollNs{ 0 };
 			std::uint32_t updatePlayerSlot = kMaxSlots;
 			std::int64_t updatePlayerPollNs = 0, updatePlayerStartNs = 0, updatePlayerEndNs = 0;  // game thread: the latest call
@@ -190,13 +186,13 @@ namespace StallProbe
 			// The cycle counter against the steady clock at the start, so the report can turn thread cycles into time.
 			std::int64_t startNs = 0;
 			std::uint64_t startTsc = 0;
-			// The player's third-person and first-person roots and the third-person root bone, found on the main thread; every one found is
-			// held to the end, so any thread may read it.
+			// The player's third-person and first-person roots and the third-person root bone. The main thread finds them and holds each
+			// to the end, so any thread may read them.
 			std::array<std::atomic<RE::NiAVObject*>, 2> roots{};
 			std::atomic<RE::NiAVObject*> bone{ nullptr };
 			std::vector<RE::NiPointer<RE::NiAVObject>> nodesHeld;  // main thread
-			// The watched bodies: the NPC's form id, and per body the geometry (a key), its bone rows and its palette block (offset in the
-			// high half, rows in the low half; 0 for none). The geometry and rows are under watchMutex.
+			// Per watched body the geometry (a key), its bone rows and its palette block (offset in the high half, rows in the low half;
+			// 0 for none). The geometry and rows are under watchMutex.
 			std::atomic<std::uint32_t> watchedNpc{ 0 };
 			std::mutex watchMutex;
 			std::array<const void*, kWatched> watchedGeometry{};
@@ -329,19 +325,15 @@ namespace StallProbe
 				for (const auto* name : kRenderMarkNames)
 					out << ",m." << name;
 				out << ",newest_camera_ns,newest_present_ns,poll_ns,up_start_ns,up_end_ns,capture_ns,yaw,pitch,drawn_yaw,drawn_pitch";
-				// The presentation measurement: blank where a render has no value (no blend yet, no watched row, no upload).
+				// Blank where a render has no value: no blend yet, no watched row, no upload.
 				out << ",values_seq,alpha_main,alpha_lane,cam_x,cam_y,cam_z,player_x,player_y,player_z,npc_x,npc_y,npc_z,phys_x,phys_y,phys_z,nphys_x,nphys_y,nphys_z";
 				for (const auto* name : kPointNames)
 					out << ',' << name << "_x," << name << "_y," << name << "_z";
-				// The watched bodies' headings in radians, drawn and in their newest blend sample.
 				out << ",player_heading,player_heading_newest,npc_heading,npc_heading_newest,phys_heading,phys_heading_newest,nphys_heading,nphys_heading_newest";
 				out << ",render_cpu_us,submit_cpu_us,reloc.seal,reloc.commit,reloc.poll,reloc.wait,reloc.queue,reloc.switch,reloc.submit,reloc.queued,reloc.switched,reloc.waits";
-				// The whole rotations, which have no singular heading at the vertical: the cameras' forward and right axes.
+				// The cameras' forward and right axes: a heading is not exact near the vertical.
 				for (const auto* name : { "snap", "drawn" })
 					out << ',' << name << "_fx," << name << "_fy," << name << "_fz," << name << "_rx," << name << "_ry," << name << "_rz";
-				// Inline late batch recording (org::diagnostics::RecordFrameStats): resolved, kept, recorded and recording us by thread
-				// kind, passes recorded, misses by reason, ticket reprepares and waits, the committing thread's RecordLate, revision
-				// recordings, stage switches. The longest batch recording is last (heaviest).
 				out << ",rec.resolved,rec.kept";
 				for (const auto* name : org::diagnostics::kRecordThreadNames)
 					out << ",rec.n." << name;
@@ -600,13 +592,13 @@ namespace StallProbe
 		auto& s = *g_state;
 		s.siteTicks[a_slot].fetch_add(a_ticks, std::memory_order_relaxed);
 		s.siteCalls[a_slot].fetch_add(1, std::memory_order_relaxed);
-		// Main::UpdatePlayer (main thread): the poll it consumed is the newest one before it started.
+		// Main::UpdatePlayer (main thread) takes the newest poll.
 		if (a_slot == s.updatePlayerSlot) {
 			s.updatePlayerEndNs = Util::ClockNs();
 			s.updatePlayerStartNs = s.updatePlayerEndNs - ToNs(a_ticks);
 			s.updatePlayerPollNs = s.lastPollNs.load(std::memory_order_acquire);
 		}
-		// The movement table: the player's positions as each frame job ends, so the job that moves the body is named.
+		// The player's positions as each frame job ends show which job moves the body.
 		if (s.siteJob[a_slot])
 			OnLookHop(LookHop::JobEnd, static_cast<float>(a_slot));
 		// The first call names the site's thread, so a sampler can be pointed at the serving thread.
@@ -1017,8 +1009,8 @@ namespace StallProbe
 				hop.root = third->world.translate;
 			if (const auto* bone = s.bone.load(std::memory_order_acquire))
 				hop.bone = bone->world.translate;
-			// The main thread's only, and not beside the lane tail's Havok step (async Havok): the hold on that step is one bit, so only one
-			// thread may take it. The column keeps its last value elsewhere.
+			// Not beside the lane tail's Havok step. The hold on that step is one bit, so only the main thread may take it; elsewhere the
+			// column keeps its last value.
 			if (const auto* controller = mainThread ? player->GetCharController() : nullptr; controller && Simulation::Physics::QuietBegin()) {
 				RE::hkVector4 position;
 				controller->GetPosition(position, false);
@@ -1034,7 +1026,6 @@ namespace StallProbe
 
 	namespace
 	{
-		// The look hops' hooks (with the stall probe).
 		struct PlayerUpdate
 		{
 			static void thunk(RE::PlayerCharacter* a_player, float a_delta)
@@ -1094,10 +1085,8 @@ namespace StallProbe
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/**
-		* The Non render-safe AI job's player part (AE 40522) updates the third-person 3D at +0x94, then waits for stage event 7 and
-		* updates the first-person 3D. Its job list starts after stage event 6 (the world view drawn).
-		*/
+		// The Non render-safe AI job's player part (AE 40522) updates the third-person 3D at +0x94, then waits for stage event 7 and
+		// updates the first-person 3D. Its job list starts after stage event 6 (the world view drawn).
 		struct PlayerThirdPersonUpdate
 		{
 			static void thunk(RE::NiAVObject* a_root, RE::NiUpdateData* a_data)
@@ -1113,7 +1102,7 @@ namespace StallProbe
 	{
 		if (REL::Module::IsVR() || !On())
 			return;
-		// The player's third-person 3D update in the Non render-safe AI job (AE only: the call's place is known there).
+		// The place of this call, as of Main::Update's parts, is known for AE only.
 		if (REL::Module::IsAE()) {
 			const auto call = REL::ID(40522).address() + 0x94;
 			if (*reinterpret_cast<const std::uint8_t*>(call) != 0xE8) {
@@ -1123,7 +1112,6 @@ namespace StallProbe
 				logger::info("[StallProbe] the player's third-person 3D update (AE 40522 +0x94) is hooked");
 			}
 		} else {
-			// The places of Main::Update's parts are known for AE only.
 			logger::error("[StallProbe] game updates are not timed on SE: stall-updates.csv stays empty, and the summary has no update gaps");
 		}
 		logger::info(
