@@ -1,9 +1,7 @@
-// Keeps off-screen actors animating at full rate when they cast a shadow.
-// A high actor the pre-cull left kNotVisible animates at full rate only if its skin property holds this frame's gFrameCounter
-// (Actor::ModifyAnimationUpdateData, AE 38054 +0x9F). Only the engine's depth and shadow registrations write that stamp,
-// so it is lost once DCLF replaces those culls. We stamp every high actor whose bound lies in one of the last scene
-// frame's shadow views. Runs on the main thread at Main::Update's entry, when no job runs. The render side refits the sun's
-// cascades to each render's drawn camera; those boards come back through PostDrawnSun and count too.
+// Keeps off-screen actors animating at full rate when they cast a shadow. A high actor the pre-cull left kNotVisible does so only if its skin
+// property holds this frame's gFrameCounter (AE 38054 +0x9F), which only the engine's depth and shadow registrations write, and DCLF replaces
+// those. So every high actor whose bound lies in one of the last scene frame's shadow views is stamped, on the main thread at Main::Update's
+// entry, when no job runs. The sun's cascades come from the render side, refit to its drawn cameras (PostDrawnSun).
 
 #include "Features/DrawcallLimitFix/Features/Actors/Actors.h"
 #include "RenderGraph/Async/LatestSlot.h"
@@ -30,29 +28,28 @@ namespace DCLF::Features::Actors
 	namespace
 	{
 		// The same on AE 1.6.1170 and SE 1.5.97.
-		constexpr std::size_t kMiddleHighSkinProperty = 0x178;  // MiddleHighProcessData: the property Actor::ModifyAnimationUpdateData reads
+		constexpr std::size_t kMiddleHighSkinProperty = 0x178;  // MiddleHighProcessData's, which Actor::ModifyAnimationUpdateData reads
 		constexpr std::size_t kPropertyStamp = 0x80;            // BSShaderProperty::lastAccumulatedFrameCount
 
-		/** @brief A sun board's cull planes: the full-frustum cull's and each cascade's. */
+		/** @brief The full-frustum cull's planes and each cascade's. */
 		struct DrawnSun
 		{
 			std::vector<ShadowCameras::Planes> fullFrusta;
 			std::vector<ShadowCameras::Planes> cascades;
-			std::vector<ShadowCameras::Planes> wholeBoxes;  // cascades kept for later frames, whose casters the full-frustum cull doesn't limit
+			std::vector<ShadowCameras::Planes> wholeBoxes;  // of cascades kept for later frames, whose casters the full-frustum cull doesn't limit
 		};
-		/** @brief The most boards kept between two updates; past it the oldest is dropped. */
+		/** @brief Between two updates. Past it the oldest is dropped. */
 		constexpr std::size_t kMaxDrawnSuns = 16;
 
 		using DrawnSuns = std::vector<DrawnSun>;
 
-		/** @brief The boards of renders between two updates all count. */
 		void JoinSuns(const DrawnSuns& a_older, DrawnSuns& a_newer)
 		{
 			const std::size_t kept = std::min(a_older.size(), kMaxDrawnSuns - std::min(a_newer.size(), kMaxDrawnSuns));
 			a_newer.insert(a_newer.begin(), a_older.end() - static_cast<std::ptrdiff_t>(kept), a_older.end());
 		}
 
-		/** @brief The boards posted since the last update took them. The render thread posts, the main thread takes. */
+		/** @brief The render thread posts, the main thread takes. */
 		auto& Drawn()
 		{
 			static ::RenderGraph::Frame::LatestSlot<DrawnSuns, ::RenderGraph::Frame::Joined<&JoinSuns>> drawn;
@@ -94,8 +91,7 @@ namespace DCLF::Features::Actors
 				suns = std::move(*drawn);
 			if (sun.valid && sun.sceneFrame == sceneFrame)
 				suns.push_back(PlanesOf(sun));
-			// In a whole box, or in one of the board's cascade culls and in its full-frustum cull when it has one: the cascade culls only
-			// see what that kept.
+			// The cascade culls only see what the full-frustum cull kept, when there is one.
 			const auto inBoard = [](const DrawnSun& a_drawn, const RE::NiBound& a_bound) {
 				const auto inAny = [&](const std::vector<ShadowCameras::Planes>& a_list) {
 					return std::ranges::any_of(a_list, [&](const auto& a_planes) { return SphereInside(a_planes, a_bound.center, a_bound.radius); });
@@ -117,7 +113,7 @@ namespace DCLF::Features::Actors
 				bool inLocal = false;
 				if (!inSun)
 					Shadows::Local::LightsBoard().ForEachView(sceneFrame, [&](const ShadowCameras::Camera& a_view, const std::array<float, 4>& a_sphere) {
-						// Point lights have no cull planes, so test against the light's radius.
+						// Point lights have no cull planes.
 						if (inLocal)
 							return;
 						if (a_view.cull.mask) {
@@ -143,7 +139,7 @@ namespace DCLF::Features::Actors
 
 	void RegisterActorRate(Api::InstallContext& a_context)
 	{
-		// Runs last at Main::Update's entry, after the fade writes. Nothing calls it without the entry ownership.
+		// After the fade writes. Nothing calls it without the entry ownership.
 		a_context.RegisterOwnedRootsObserver({ .afterWrites = &UpdateActorRate });
 	}
 }

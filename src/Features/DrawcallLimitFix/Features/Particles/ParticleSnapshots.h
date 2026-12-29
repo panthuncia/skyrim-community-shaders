@@ -1,7 +1,5 @@
 #pragma once
 
-// Particle snapshots for Features/Particles. Included by the feature's sources only.
-
 #include "Features/DrawcallLimitFix/Features/Particles/FollowedRecords.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/FrameValues.h"
@@ -26,25 +24,21 @@ namespace SceneRenderer::Api
 namespace DCLF::Features::Particles
 {
 	/**
-	 * @brief The particle systems DCLF draws, so DCLF never reads a system's particle data after the update.
-	 *
-	 * The writer: a thunk after each update slot copies the state DCLF needs into the system's record, a triple buffer. This runs
-	 * on whatever thread updates the system. The reader: FrameValues' producer holds an immutable copy of the newest snapshot (Hold),
-	 * and every render's upload expands the copy faced to the camera it draws with (ExpandHeld), as the engine's expansion (AE 77463) does, into five
-	 * palette rows per particle that Effect.hlsl pulls by vertex index.
-	 * Neither side waits, and no engine reference is held (FollowedRecords).
+	 * @brief The particle systems' state, so DCLF never reads a system's particle data after the update.
+	 * A thunk after each update slot copies the state into the system's triple buffer, on whatever thread updates it. FrameValues' producer
+	 * holds an immutable copy of the newest (Hold), which every render's upload expands for its camera (ExpandHeld), as the engine's expansion
+	 * (AE 77463), into palette rows that Effect.hlsl pulls by vertex index. Neither side waits, and no engine reference is held (FollowedRecords).
 	 */
 	class ParticleSnapshots
 	{
 	public:
-		/** @brief The store of the particle systems drawn as quads. */
+		/** @brief The systems drawn as quads. */
 		static ParticleSnapshots& Get();
-		/** @brief Start-up: the snapshots\' rows in the holder table (Snapshot/Holders.h). */
 		static bool RegisterHolders();
-		/** @brief The store of the strip particle systems. Their snapshots are the rows their vertex stage pulls (CopyStrips). */
+		/** @brief The strip systems. Their snapshots are the rows their vertex stage pulls (CopyStrips). */
 		static ParticleSnapshots& Strips();
 
-		/** @brief Installs the writer's thunks in both systems' vtables after checking them. Render thread, at install. */
+		/** @brief Render thread, at install. */
 		static void Install(Api::InstallContext& a_context);
 
 		// Four corner rows per particle, relative to the model bound's centre with the colour in w, then the subtexture rect.
@@ -52,71 +46,63 @@ namespace DCLF::Features::Particles
 		// The engine draws at most 0x800 particles a system (AE 107637) with a quad index list of as many quads (AE 77401).
 		static constexpr std::uint32_t kMaxQuads = 0x800;
 		static constexpr std::uint32_t kMinQuads = 8;
-		// Round capacity up to a quarter octave, not a power of two. With powers of two, large lists held three times their capacity.
+		// A quarter octave: powers of two leave large lists at up to three times their capacity.
 		static constexpr std::uint32_t kOctaveSteps = 4;
 		static constexpr Api::PaletteRowsContribution::BlockRule kBlockRule{ .rowsPerUnit = kRowsPerParticle, .minUnits = kMinQuads, .maxUnits = kMaxQuads, .pow2 = true, .octaveSteps = kOctaveSteps };
 		/**
-		 * @brief A strip point's rows. The engine builds two ribbons from a point's four vertices (AE 77464): the first two, then the last two.
-		 * Rows 0 to 3 hold the vertices' positions, with the packed colour, the texture's u, and each ribbon's packed normal in w. Row 4 holds
-		 * the texture's v at each ribbon's first and second vertex, then (as uints) the strip's first point in the block and its count.
+		 * @brief The engine builds two ribbons from a point's four vertices (AE 77464). Rows 0 to 3 hold the vertices' positions, with the packed
+		 * colour, the texture's u, and each ribbon's packed normal in w. Row 4 holds the texture's v at each ribbon's first and second vertex, then
+		 * (as uints) the strip's first point in the block and its count.
 		 */
 		static constexpr std::uint32_t kRowsPerStripPoint = 5;
 		// Each point starts a quad in both ribbons, and 16-bit indices name 0x4000 quads.
 		static constexpr std::uint32_t kMaxStripPoints = 0x2000;
 		static constexpr Api::PaletteRowsContribution::BlockRule kStripBlockRule{ .rowsPerUnit = kRowsPerStripPoint, .minUnits = kMinQuads, .maxUnits = kMaxStripPoints, .pow2 = true, .octaveSteps = kOctaveSteps };
-		/** @brief The camera a system's quads face. */
 		struct Camera
 		{
 			float up[3]{}, right[3]{}, forward[3]{}, eye[3]{};
 			bool valid = false;
 		};
 		class Record;
-		/** @brief a_geometry's record, followed from now on. Producer only. */
+		/** @brief Producer only. */
 		Record* Follow(const void* a_geometry);
-		/** @brief What was made of a record's newest snapshot. */
 		struct Expanded
 		{
 			float world[12]{};
 			float bound[4]{};
 			std::uint32_t particles = 0;
 			bool worldSpace = false;  // its particles lie in world space: the snapshot's world does not carry them
-			bool snapshot = false;    // false: no snapshot yet (the block is all degenerate quads, the placement the engine's)
+			bool snapshot = false;    // false: no snapshot yet, so the block is all degenerate quads
 		};
-		/** @brief Copies a strip record's newest snapshot into a_rows, a block of a_points points, and zeroes the rest. One thread per record. */
+		/** @brief Zeroes the rows past the snapshot's points. One thread per record. */
 		void CopyStrips(Record& a_record, std::uint32_t a_points, float* a_rows, Expanded& a_out);
 		/**
-		 * @brief A record's newest snapshot as an immutable copy for the renders to expand (ExpandHeld), and its placement in a_out
-		 * (world, bound and particles; no rows). The record hands out one copy while its snapshot is unchanged. Null, with
-		 * a_out.snapshot false, before the record's first snapshot. One thread per record.
-		 * @param a_blends a render may draw the placement between two snapshots' (PaletteRowsWrite::blends). The copy of a system in its own
-		 * space then has its quads relative to the system, not to the bound's centre, which moves with the particles.
+		 * @brief A copy of the newest snapshot for ExpandHeld, the same one while the snapshot is unchanged, and its placement in a_out. Null, with
+		 * a_out.snapshot false, before the first snapshot. One thread per record.
+		 * @param a_blends a render may draw the placement between two snapshots' (PaletteRowsWrite::blends). A system in its own space then has its
+		 * quads relative to the system, not to the bound's centre, which moves with the particles.
 		 */
 		std::shared_ptr<const void> Hold(Record& a_record, std::uint32_t a_quads, bool a_blends, Expanded& a_out);
 		/**
-		 * @brief Expands a copy Hold made, faced to a_camera, into a_rows (a block of a_quads quads), back to front, and returns the quads
-		 * it wrote. a_rows' quads from a_liveQuads on are zero already: past the quads it writes, it zeroes only those before
-		 * a_liveQuads. No quads without a valid camera. Any thread: the copy is only read.
+		 * @brief Expands a copy into a_rows (a block of a_quads quads), back to front, and returns the quads it wrote: none without a valid camera.
+		 * a_rows' quads from a_liveQuads on must be zero already. Any thread.
 		 */
 		std::uint32_t ExpandHeld(const void* a_held, const Camera& a_camera, std::uint32_t a_quads, std::uint32_t a_liveQuads, float* a_rows);
-		/**
-		 * @brief Expands a system's state read now, faced to a_camera, into a_rows as ExpandHeld does. For a menu scene, whose draws are
-		 * made right after its update half. Main thread.
-		 */
+		/** @brief ExpandHeld for a system's state read now, for a menu scene, whose draws are made right after its update half. Main thread. */
 		static void ExpandNow(const RE::NiParticleSystem& a_system, const Camera& a_camera, std::uint32_t a_quads, float* a_rows, Expanded& a_out);
-		/** @brief A strip system's points read now, kRowsPerStripPoint rows each as CopyStrips hands them out, for a menu scene. Main thread. */
+		/** @brief A strip system's points read now, as CopyStrips hands them out, for a menu scene. Main thread. */
 		static std::vector<float> StripsNow(const RE::NiParticleSystem& a_system);
-		/** @brief Prunes records, publishes a changed table and frees what no writer can hold. Producer, after its items. */
+		/** @brief Prunes records and frees what no writer can hold. Producer, after its items. */
 		void EndRun();
 
-		/** @brief A record whose snapshot has not changed for this many runs counts as frozen. */
+		/** @brief A snapshot unchanged for this many runs counts as frozen in the report. */
 		static constexpr std::uint32_t kFrozenRuns = 30;
 
-		/** @brief The counters since the last Take. */
 		struct Counters
 		{
 			std::uint64_t captures = 0, contended = 0, aligned = 0, expansions = 0, expandedParticles = 0, withoutSnapshot = 0;
 			std::uint64_t published = 0, pruned = 0, unchanged = 0, frozen = 0;
-			std::uint64_t holds = 0, copies = 0;  // Hold's calls, and the copies they made
+			std::uint64_t holds = 0, copies = 0;
 			std::uint32_t followed = 0;
 		};
 		Counters Take();
@@ -128,7 +114,7 @@ namespace DCLF::Features::Particles
 		template <std::size_t kSlot, bool kStrips>
 		struct UpdateHook;
 
-		/** @brief Captures a_system after the engine updated it. Any thread. */
+		/** @brief After the engine updated a_system. Any thread. */
 		void Capture(const RE::NiParticleSystem& a_system);
 
 		FollowedRecords<Record> records;

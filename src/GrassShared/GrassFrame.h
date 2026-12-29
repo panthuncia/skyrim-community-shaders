@@ -4,13 +4,10 @@
 #include <cstdint>
 #include <string_view>
 
-/**
- * What Grass Optimizations and Grass Collision publish for DCLF's grass draws: the cull settings, the grass wind and the collision
- * constants. Nothing in this header includes DCLF.
- */
+// What Grass Optimizations and Grass Collision publish for DCLF's grass draws. Nothing in this header includes DCLF.
 namespace GrassShared
 {
-	/** @brief Grass Optimizations' cull settings. The defaults are the vanilla-equivalent ones used without it. */
+	/** @brief The defaults are the vanilla-equivalent settings used without Grass Optimizations. */
 	struct CullSettings
 	{
 		float FullDetailPixelSize = 16.0f;
@@ -35,25 +32,24 @@ namespace GrassShared
 		bool valid = false;  // true once Grass Optimizations has published
 	};
 
-	/** @brief Publishes Grass Optimizations' settings (load, defaults, every settings-panel draw). */
 	void PublishSettings(const CullSettings& settings);
 
-	/** @brief The latest published settings, or the vanilla-equivalent defaults (valid false). */
+	/** @brief The vanilla-equivalent defaults (valid false) before the first publish. */
 	CullSettings Settings();
 
-	/** @brief The grass wind, for GrassWind.hlsli. DCLF's grass cull reads it from its wind row (GrassCullCS.hlsl). */
+	/** @brief For GrassWind.hlsli and GrassCullCS.hlsl. */
 	struct alignas(16) WindConstants
 	{
 		static constexpr std::uint32_t kGustSamples = 64;
 
 		// Gust strength setting, 0-2: scales the gust envelope the shader looks up per instance.
 		float gust;
-		// Flutter gain (strength and rain; the storm gust peak is divided out): the shake is this times the gust at the instance. Phase now and last frame in radians.
+		// Strength and rain; the shake is this times the gust at the instance. The phases are in radians.
 		float flutter;
 		float flutterPhase;
 		float flutterPrevPhase;
 
-		// Gust front: wind direction (unit) and seconds of delay per world unit along it. 0 = the gust reaches everything at once.
+		// Wind direction (unit) and the gust's delay in seconds per world unit along it. 0: it reaches everything at once.
 		float frontDir[2];
 		float frontSecondsPerUnit;
 		// Scale of the rolling ripple, 0-1 (lowered in storms).
@@ -71,7 +67,6 @@ namespace GrassShared
 	};
 	static_assert(sizeof(WindConstants) == 304 && offsetof(WindConstants, gustTable) == 32 && offsetof(WindConstants, stormWave) == 288 && offsetof(WindConstants, gustPrevSeconds) == 296);
 
-	/** @brief Grass Collision's grass wind for one drawn frame. */
 	struct WindFrame
 	{
 		WindConstants constants{};
@@ -81,24 +76,20 @@ namespace GrassShared
 		float swayScale = 1.0f;            // multiplies the engine's wind strength
 	};
 
-	/** @brief Advances the grass wind by one drawn frame. False when it is not available. Render thread. */
+	/** @brief False when it is not available. Render thread. */
 	using WindSource = bool (*)(const float (&a_eye)[3], float a_waveStep, WindFrame& a_out);
 
-	/** @brief Grass Collision registers its wind in PostPostLoad. */
 	void SetWindSource(WindSource a_source);
 
-	/** @brief The frame's grass wind, for DCLF's grass draws. Call once per drawn frame. False without a source. */
+	/** @brief Call once per drawn frame. False without a source. */
 	bool StepWind(const float (&a_eye)[3], float a_waveStep, WindFrame& a_out);
 
-	/**
-	 * @brief The id Grass Collision publishes its texture under (RenderGraph/PublishedResources.h): DCLF's
-	 * grass passes read it by this id, ordered after the update.
-	 */
+	/** @brief The collision texture's published id (RenderGraph/PublishedResources.h). */
 	inline constexpr std::string_view kCollisionGraphId = "GrassCollision::Collision";
-	/** @brief The same for its tile mask: a texel per 8x8 cells, above 0 where grass can still be displaced. DCLF's grass cull reads it. */
+	/** @brief Its tile mask's: a texel per 8x8 cells, above 0 where grass can still be displaced. */
 	inline constexpr std::string_view kCollisionTileMaskGraphId = "GrassCollision::TileMask";
 
-	/** @brief Where Grass Collision's displacement texture lies this frame. Its update and RunGrass read it. */
+	/** @brief Where the displacement texture lies this frame. */
 	struct alignas(16) CollisionConstants
 	{
 		float2 PosOffset;              // cell origin in camera model space
@@ -113,9 +104,8 @@ namespace GrassShared
 	};
 	static_assert(sizeof(CollisionConstants) == 48);
 
-	/** @brief Publishes the constants of the frame's displacement texture (kCollisionGraphId). */
 	void PublishCollision(const CollisionConstants& collision);
 
-	/** @brief The latest published collision state; false when none was ever published. */
+	/** @brief False when none was ever published. */
 	bool LatestCollision(CollisionConstants& out);
 }

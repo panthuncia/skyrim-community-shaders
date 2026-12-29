@@ -7,7 +7,7 @@ namespace GrassShared
 {
 	namespace
 	{
-		// Written by the settings UI and the render thread, read by DCLF: each publish swaps in a whole snapshot.
+		// Written by the settings UI and the render thread. Each publish swaps in a whole snapshot.
 		org::async::PublishedValue<const CullSettings> settings;
 		org::async::PublishedValue<const CollisionConstants> collision;
 

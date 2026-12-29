@@ -1,6 +1,4 @@
-// The water family's render graph side. One client per view at the EngineDraws anchor, made once, draws a batch's latched draws in
-// engine order with the engine's stencil state and reference per draw.
-// The clients are declared at setup and registered by the next frame revision.
+// The water's graph clients, one per view at the EngineDraws anchor. They are declared at setup and registered by the next frame revision.
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"
@@ -46,7 +44,7 @@ namespace DCLF::Features::Water::WaterDraws
 		constexpr std::uint32_t kDrawStride = static_cast<std::uint32_t>(sizeof(DrawLatch));
 		constexpr std::size_t kViews = static_cast<std::size_t>(View::Count);
 
-		/** @brief Water.hlsl's push block (WATER_ORG_RESOURCES), in list order. */
+		/** @brief Water.hlsl's push block (WATER_ORG_RESOURCES). */
 		struct WaterBlock
 		{
 			SharedConstants::Handles shared;
@@ -58,9 +56,8 @@ namespace DCLF::Features::Water::WaterDraws
 		static_assert(sizeof(WaterBlock) == 120, "Water.hlsl's push block is 120 bytes");
 
 		/**
-		 * @brief A commit's DCLF water (Run::claimed) and its range. It is drawn just before the committed run's draw number at, which
-		 * is the first draw of its own batch, so the draws of a batch committed earlier into the same run (geometry group 10's wading
-		 * surface) come first, as they do in the engine.
+		 * @brief A commit's DCLF water, drawn just before the run's draw number at, the first of its own batch. The draws of a batch committed
+		 * earlier into the same run (geometry group 10's wading surface) come first, as in the engine.
 		 */
 		struct ClaimedDraws
 		{
@@ -76,13 +73,11 @@ namespace DCLF::Features::Water::WaterDraws
 			Shape shape;
 			std::array<FrameAnchors::Texture, 3> colours;
 			FrameAnchors::Texture depth;
-			// Fixed at setup, so a new Publish needs no new client.
 			Family::PublishedInputs inputs;
-			// The run each commit drew. The pass may record after the render thread published the next run.
+			// Kept per run, since the pass may record after the render thread published the next one.
 			Family::RunDraws<Run> draws;
-			// The DCLF water each commit took (Run::claimed), by the same runs.
 			::RenderGraph::RunSlots<ClaimedDraws> claimedRuns;
-			// The draws committed into the declared segment's run so far this frame.
+			// Committed into the declared segment's run so far this frame.
 			std::shared_ptr<const Run> committed;
 			std::uint64_t committedFrame = UINT64_MAX;
 		};
@@ -101,12 +96,10 @@ namespace DCLF::Features::Water::WaterDraws
 			std::shared_ptr<const Client> client;
 		};
 
-		/** @brief Records a run's draws in engine order. */
 		class WaterPass final : public org::TypedRenderGraphPass<WaterPass, Frame, Bindings>
 		{
 		public:
-			// A late recording worker may record it: Record reads its run's committed draws (Find/Skips by Run()), latches by run,
-			// and fields the client fixed at setup, so it needs nothing of the frame that follows.
+			// Record reads only its run's committed draws and latches, and fields the client fixed at setup.
 			static constexpr bool kRecordOnWorker = true;
 
 			explicit WaterPass(std::shared_ptr<Client> a_client) :
@@ -124,12 +117,10 @@ namespace DCLF::Features::Water::WaterDraws
 					bindings.hasColours[i] = true;
 				}
 				bindings.depth = a_builder.DepthReadWrite(c.depth).View();
-				// Every registered input is declared, read this frame or not, so a new Publish needs no new client.
 				bindings.inputs = client->inputs.Declare(a_builder);
 				return bindings;
 			}
 
-			// The pass reads its run at execution, so a kept recording stays current when the draws change.
 			void Revision(std::vector<std::uint64_t>&) const {}
 
 			Frame Prepare(const Bindings& a_bindings, const org::PassPrepareContext& a_preparation) const
@@ -138,16 +129,15 @@ namespace DCLF::Features::Water::WaterDraws
 				return { client };
 			}
 
-			/** @brief A run whose commit opened no draw and took no DCLF water records only the pass's barriers. */
 			static bool SkipsAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				return !a_frame.client || (!a_frame.client->claimedRuns.Holds(a_recording.Run()) && a_frame.client->draws.Skips(a_recording.Run()));
+				return !a_frame.client->claimedRuns.Holds(a_recording.Run()) && a_frame.client->draws.Skips(a_recording.Run());
 			}
 
-			/** @brief A worker gets the recording only once the claimed water's culls are in, so it never waits on the pool work that makes them. */
+			/** @brief Waits for the claimed water's culls, so a worker never waits on the pool work that makes them. */
 			static void WhenRecordable(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording, std::function<void()> a_ready)
 			{
-				const auto claimed = a_frame.client ? a_frame.client->claimedRuns.Find(a_recording.Run()) : nullptr;
+				const auto claimed = a_frame.client->claimedRuns.Find(a_recording.Run());
 				if (claimed && claimed->water.cpuRun)
 					Direct::WhenWaterRunRecordable(*claimed->water.cpuRun, std::move(a_ready));
 				else
@@ -156,10 +146,7 @@ namespace DCLF::Features::Water::WaterDraws
 
 			static void Record(const Bindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
 			{
-				if (!a_frame.client)
-					return;
-				// DCLF's claimed water before the batch's own draws.
-				// Taken: it is drawn once, and a CPU-driven frame's slot may retire after this run's submission.
+				// Taken, because it is drawn once and a CPU-driven frame's slot may retire after this run's submission.
 				const auto claimed = a_frame.client->claimedRuns.Take(a_recording.Run());
 				const org::RunRef latchRun = a_recording.Run();
 				const auto committed = a_frame.client->draws.Find(latchRun);
@@ -176,8 +163,6 @@ namespace DCLF::Features::Water::WaterDraws
 					if (claimed && i == claimed->at)
 						RecordClaimed(a_bindings, *a_frame.client, *claimed, a_recording);
 					const auto& draw = run.draws[i];
-					if (!draw.program)
-						continue;
 					const auto& program = *static_cast<const RasterProgram*>(draw.program.get());
 					const std::uint32_t offset = i * kDrawStride;
 					WaterBlock block{};
@@ -214,7 +199,7 @@ namespace DCLF::Features::Water::WaterDraws
 			}
 
 		private:
-			/** @brief DCLF's draws of a_claimed's range, into its target set: each target found among the pass's declared ones. */
+			/** @brief Draws a_claimed's range into its target set. */
 			static void RecordClaimed(const Bindings& a_bindings, const Client& a_client, const ClaimedDraws& a_claimed, org::PassRecordContext& a_recording)
 			{
 				const auto& entry = Extensions::DeferredRanges()[a_claimed.range];
@@ -248,14 +233,14 @@ namespace DCLF::Features::Water::WaterDraws
 			std::shared_ptr<Client> client;
 		};
 
-		/** @brief The programs a water vertex descriptor can be drawn with. Programs are keyed by the vertex descriptor. */
+		/** @brief Programs are keyed by the vertex descriptor. */
 		void StagesOf(bool a_pixel, std::uint32_t a_descriptor, std::vector<Family::StageRequest>& a_out)
 		{
 			if (!a_pixel)
 				a_out.push_back({ .descriptor = a_descriptor, .stage = Family::DefineStage::Vertex });
 		}
 
-		/** @brief Render-thread state. */
+		/** @brief Render thread. */
 		struct DrawsState
 		{
 			Family::Client<Run, Client, kViews> clients{ "water" };
@@ -265,10 +250,7 @@ namespace DCLF::Features::Water::WaterDraws
 															  .stagesOf = &StagesOf } };
 		};
 
-		/**
-		 * @brief Every published id a_view's draws can read, listed at setup. The mask reads none.
-		 * Exporting an id not listed here is refused and logged once. Add the id here.
-		 */
+		/** @brief Every published id a_view's draws can read. Exporting an id not listed here is refused and logged once. */
 		void ListInputs(View a_view, Family::PublishedInputs& a_inputs)
 		{
 			if (!HeadersRead(a_view))
@@ -278,7 +260,7 @@ namespace DCLF::Features::Water::WaterDraws
 			a_inputs.Add(Family::RegisteredIdsAt(Family::LitHeaders::kRegisters));
 			a_inputs.Add(Family::RegisteredIdsAt(Integrations::PhysicalSky::kLatchedTextureRegisters));
 			a_inputs.Add(Integrations::PhysicalSky::LatchedMediumIds());
-			// The view medium's cloud depth, which Extended Horizon's far water reads (Water.hlsl, ApplyFarWaterMedium).
+			// For Extended Horizon's far water (Water.hlsl, ApplyFarWaterMedium).
 			constexpr std::array<std::uint32_t, 1> kCloudDepthRegister{ Integrations::PhysicalSky::kMediumCloudDepthRegister };
 			a_inputs.Add(Family::RegisteredIdsAt(kCloudDepthRegister));
 			for (const auto depth : { Depth::kPOST_ZPREPASS_COPY, Depth::kMAIN_COPY, Depth::kPRECIPITATION_OCCLUSION_MAP })
@@ -287,9 +269,9 @@ namespace DCLF::Features::Water::WaterDraws
 					 Colour::kWATER_FLOW, Colour::kSSR, Colour::kSSR_RAW, Colour::kSSR_BLURRED0 })
 				a_inputs.AddEngine(colour);
 			a_inputs.AddEngine(RE::RENDER_TARGET_CUBEMAP::kREFLECTIONS);
-			// The refraction at t1, kMAIN's copy, which the engine fills before the water draws.
+			// t1: the engine copies kMAIN before the water draws.
 			a_inputs.AddEngineCopy(Colour::kMAIN);
-			// The flow map at t8, written by the ImageSpace port's flow copies. Not published with Unified Water, whose map is a file's.
+			// t8: written by the ImageSpace port's flow copies. Unified Water's map is a file's instead.
 			a_inputs.Add(::RenderGraph::Engine::ImageSpace::kFlowMapId);
 		}
 
@@ -299,7 +281,6 @@ namespace DCLF::Features::Water::WaterDraws
 			return state;
 		}
 
-		/** @brief Makes the client for a_shape's view. Fatal when a target cannot be imported. */
 		std::shared_ptr<Client> MakeClient(const Shape& a_shape)
 		{
 			auto client = std::make_shared<Client>();
@@ -320,7 +301,6 @@ namespace DCLF::Features::Water::WaterDraws
 			return client;
 		}
 
-		/** @brief The registration of a_client. Its targets were imported at setup. */
 		bool MakeDesc(const std::shared_ptr<Client>& a_client, FrameAnchors::ClientDesc& a_desc)
 		{
 			a_desc.id = a_client->id;
@@ -335,18 +315,15 @@ namespace DCLF::Features::Water::WaterDraws
 				.atExecution = true });
 			a_desc.commit = [client = a_client](const FrameAnchors::Point&) {
 				const auto run = client->Current();
-				auto* host = RenderGraphRuntime::Get().Host();
-				if (!host)
-					return;
-				const org::RunRef latchRun = org::host::CurrentRun(*host);
-				// A frame's surface batches share a stage run: a later one's draws follow those committed before.
+				const org::RunRef latchRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
+				// A frame's surface batches share a stage run, so a later one's draws follow the earlier ones.
 				const auto frame = ::RenderGraph::Frame::Driver::Current().frame;
 				auto drawn = run;
 				std::size_t written = 0;
 				if (run && FrameAnchors::TapInstance() > 0 && client->committedFrame == frame && client->committed) {
 					const auto& earlier = *client->committed;
 					written = earlier.draws.size();
-					// A run without draws has no headers. Its claimed water is still handed over below.
+					// Its claimed water is still handed over below.
 					if (run->draws.empty()) {
 						drawn = client->committed;
 					} else if (written && earlier.headerIndices != run->headerIndices) {
@@ -389,7 +366,6 @@ namespace DCLF::Features::Water::WaterDraws
 		namespace RF = ::RenderGraph::Frame;
 		for (const auto view : { View::Mask, View::Surface }) {
 			const auto client = MakeClient({ .view = view });
-			// The targets are the engine's, made once with its other targets, and imported above.
 			state.clients.Declare<Family::NoKey>(
 				static_cast<std::size_t>(view), client, RF::DependsOn(), [](const RF::Inputs&) -> std::optional<Family::NoKey> { return Family::NoKey{}; },
 				[client](const Family::NoKey&, FrameAnchors::ClientDesc& a_desc) { return MakeDesc(client, a_desc); });
@@ -398,7 +374,7 @@ namespace DCLF::Features::Water::WaterDraws
 
 	bool CanTake(View a_view)
 	{
-		// The mask and the above-water surface are the deferred+water stage's. Under water the surface is the sun stage's.
+		// The mask and the above-water surface belong to the deferred+water stage, the surface under water to the sun stage.
 		return GetState().clients.CanTake(static_cast<std::size_t>(a_view), static_cast<std::uint32_t>(::RenderGraph::Frame::SegmentId::Deferred));
 	}
 

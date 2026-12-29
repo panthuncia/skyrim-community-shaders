@@ -1,19 +1,17 @@
 #pragma once
 
-// Which passes a water shape has and their descriptors: BSWaterShaderProperty::GetRenderPasses (SE 100238, AE 106945) as a pure
-// function of numbers, and what of them changes by frame. No engine types, so tests/DrawcallLimitFixCPU checks it without the game.
+// BSWaterShaderProperty::GetRenderPasses (SE 100238, AE 106945) as a pure function. It uses no engine types, so
+// tests/DrawcallLimitFixCPU checks it without the game.
 //
-// DCLF classifies a shape once, with kNeutralPassFrame, and keeps its key for every frame. So each field of PassFrame that changes a
-// descriptor needs its own way to reach the draw, and FrameDescriptors lists them:
-// - cameraUnderwater picks the key's alternate program (UnderwaterDescriptor, Draw/WaterDraw.cpp).
-// - interior is ORed into the shader's run-time bits (Water.hlsl, DCLFWaterPermutation).
-// WaterPassesTests.cpp toggles every field and fails when a descriptor changes in any other way.
+// DCLF classifies a shape once, with kNeutralPassFrame. So each field of PassFrame that changes a descriptor needs its own way to reach the
+// draw, as FrameDescriptors lists: cameraUnderwater picks the key's alternate program (Draw/WaterDraw.cpp), and interior is ORed into the
+// shader's run-time bits (DCLFWaterPermutation). WaterPassesTests.cpp fails when a descriptor changes in any other way.
 
 #include <cstdint>
 
 namespace DCLF::Features::Water::Port
 {
-	// Bits of PassShape::waterFlags that Water.hlsl tests too, in an object row's flags.
+	// Water.hlsl tests these too, in an object row's flags.
 	inline constexpr std::uint32_t kWaterFlagVertexColors = 0x100;
 	inline constexpr std::uint32_t kWaterFlagFlowmap = 0x8000;
 
@@ -36,8 +34,7 @@ namespace DCLF::Features::Water::Port
 	inline constexpr std::uint32_t kTechniqueLod = 9;
 	inline constexpr std::uint32_t kTechniqueStencil = 10;
 	inline constexpr std::uint32_t kTechniqueSimple = 11;
-	// The pass ids, each with its variant for vertex colours after it. A wading property's mask has its own pair. A surface's id is
-	// kSurfacePassBase plus its descriptor.
+	// Each pass id is followed by its variant for vertex colours. A surface's id is kSurfacePassBase plus its descriptor.
 	inline constexpr std::uint32_t kSimplePass = 0x5C00006B, kSimpleColorsPass = 0x5C00006C;
 	inline constexpr std::uint32_t kMaskPass = 0x5C00006D, kMaskColorsPass = 0x5C00006E;
 	inline constexpr std::uint32_t kWadingMaskPass = 0x5C00006F, kWadingMaskColorsPass = 0x5C000070;
@@ -51,14 +48,12 @@ namespace DCLF::Features::Water::Port
 	/** @brief The technique of a raw descriptor: 0 surface, 1-7 lights (never made here), 8 underwater, 9 LOD, 10 stencil, 11 simple. */
 	constexpr std::uint32_t TechniqueOf(std::uint32_t a_descriptor) { return (a_descriptor >> 11) & 0xF; }
 
-	/** @brief What GetRenderPasses reads of a shape. */
 	struct PassShape
 	{
 		std::uint32_t waterFlags = 0;     // BSWaterShaderProperty +0x88
 		std::uint32_t vertexDescLow = 0;  // the geometry's VertexDesc low word (+0x148)
 	};
 
-	/** @brief What GetRenderPasses reads of the frame. */
 	struct PassFrame
 	{
 		bool cameraUnderwater = false;
@@ -70,7 +65,6 @@ namespace DCLF::Features::Water::Port
 	/** @brief The frame a shape is classified with: nothing of the camera or the place. */
 	inline constexpr PassFrame kNeutralPassFrame{ .waterEnabled = true };
 
-	/** @brief One pass GetRenderPasses makes. */
 	struct PassSpec
 	{
 		std::uint32_t passEnum = 0;
@@ -78,7 +72,7 @@ namespace DCLF::Features::Water::Port
 		bool present = false;
 	};
 
-	/** @brief GetRenderPasses for the main path: the pass list and each pass's raw descriptor, and CS's lookup descriptors. */
+	/** @brief The main path's passes, with their raw descriptors and CS's lookup descriptors. */
 	struct RenderPasses
 	{
 		bool none = false;                    // the water system is off or the render mode takes no water passes
@@ -90,13 +84,11 @@ namespace DCLF::Features::Water::Port
 		std::uint32_t lookupDescriptor = 0;   // CS's lookup of it: without kRuntimeBits
 	};
 
-	/**
-	 * @brief GetRenderPasses as a pure function. Its light pass is left out: nothing here draws it.
-	 */
+	/** @brief GetRenderPasses without its light pass, which nothing here draws. */
 	constexpr RenderPasses DeriveRenderPasses(const PassShape& a_shape, std::uint32_t a_renderMode, const PassFrame& a_frame)
 	{
 		RenderPasses out;
-		// Render modes 12-17 take no water passes, nor does a disabled water system.
+		// Render modes 12-17 take no water passes.
 		if (!a_frame.waterEnabled || (a_renderMode - 0xC) < 4 || (a_renderMode - 0x10) < 2) {
 			out.none = true;
 			return out;
@@ -105,7 +97,7 @@ namespace DCLF::Features::Water::Port
 			out.localMap = true;
 			return out;
 		}
-		// GetRenderPasses makes kUnderwater follow the camera, clearing the property's passes when it changes.
+		// GetRenderPasses makes kUnderwater follow the camera.
 		std::uint32_t flags = a_shape.waterFlags;
 		flags = a_frame.cameraUnderwater ? (flags | 0x20) : (flags & ~0x20u);
 		out.waterFlags = flags;
@@ -156,7 +148,7 @@ namespace DCLF::Features::Water::Port
 		}
 		out.surfaceDescriptor = technique << 11 | d;
 		out.surface = { kSurfacePassBase + out.surfaceDescriptor, static_cast<std::uint8_t>(wading ? 13 : 0), true };
-		// The stencil pass is cached on the property (+0xC0) the first time, so a later flag change keeps the first id.
+		// The engine caches the stencil pass on the property (+0xC0) the first time, so a later flag change keeps the first id.
 		if (wading)
 			out.stencil = { hasColors ? kWadingMaskColorsPass : kWadingMaskPass, 0, true };
 		else
@@ -166,10 +158,9 @@ namespace DCLF::Features::Water::Port
 	}
 
 	/**
-	 * @brief The lookup descriptor a classified surface is drawn with while the camera is under water: GetRenderPasses' technique 8
-	 * for the same shape. LOD water keeps its technique under water, so its descriptor is returned as it is. The engine sets
-	 * NormalTexCoord for every shape. Here a shape without texture coordinates goes without it, since DCLF's pipelines need every
-	 * attribute the program reads; the shader then takes zero coordinates, as the missing attribute would read.
+	 * @brief The lookup descriptor of a classified surface while the camera is under water: technique 8, except for LOD water. The engine sets
+	 * NormalTexCoord for every shape. Here a shape without texture coordinates goes without it, since DCLF's pipelines need every attribute
+	 * the program reads. The shader then takes zero coordinates, as the missing attribute would read.
 	 */
 	constexpr std::uint32_t UnderwaterDescriptor(std::uint32_t a_lookupDescriptor)
 	{
@@ -179,17 +170,13 @@ namespace DCLF::Features::Water::Port
 		       (a_lookupDescriptor & (Flag::kNormalTexCoord | Flag::kWading | Flag::kFlowmap | Flag::kBlendNormals));
 	}
 
-	/** @brief What a frame draws a classified surface with: the program's lookup descriptor and the run-time bits its shader tests. */
 	struct DrawnDescriptors
 	{
 		std::uint32_t lookup = 0;
 		std::uint32_t runtime = 0;
 	};
 
-	/**
-	 * @brief What DCLF's draw of a surface classified as a_classified comes to in a frame: the program Draw/WaterDraw.cpp picks and the
-	 * bits DCLFWaterPermutation leaves. The shader tests Interior in technique 0 only, as the engine sets it there only.
-	 */
+	/** @brief What a classified surface is drawn with in a frame. As in the engine, Interior counts in technique 0 only. */
 	constexpr DrawnDescriptors FrameDescriptors(const RenderPasses& a_classified, const PassFrame& a_frame)
 	{
 		DrawnDescriptors out;

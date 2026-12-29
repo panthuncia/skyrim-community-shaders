@@ -1,6 +1,5 @@
-// The frame driver's sun occlusion query (Main::RenderWorld's, query index 1). The render side draws it into CS's own query slot
-// (SubmitSunQuery); the game side reads the answer here and writes the sun's results as Sun::UpdateOcclusionQueries does, so the
-// engine's query functions are not called. The engine's other two queries of an accumulator are never submitted.
+// Main::RenderWorld's sun occlusion query (query index 1). The render side draws it into CS's own query slot (SubmitSunQuery), and the game side
+// writes the sun's results here as Sun::UpdateOcclusionQueries does. The engine's query functions are not called.
 
 #include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
 
@@ -21,12 +20,12 @@ namespace DCLF::Features::Sky
 	{
 		namespace Queries = ::RenderGraph::Engine::OcclusionQueries;
 
-		// Sky::sun (SE 528089 / AE 415034 is the Sun the world render uses).
+		// Sky::sun is the Sun the world render uses.
 		inline constexpr Engine::Offset kSun{ { 415034 }, { 528089 } };
 		// UpdateOcclusionQueries' sample weight: a visibility of 1 - min(count, 1500) * weight.
 		inline constexpr Engine::Offset kSampleWeight{ { 254682 }, { 304462 } };
 
-		// The Sun's fields: the query geometry, whether its results were read since the last submit, its accumulator.
+		// Sun's: the query geometry, whether its results were read since the last submit, its accumulator.
 		constexpr std::size_t kQueryGeometry = 0x28;
 		constexpr std::size_t kResultsRead = 0x4C;
 		constexpr std::size_t kAccumulator = 0x50;
@@ -77,8 +76,8 @@ namespace DCLF::Features::Sky
 							logger::info("[DCLF] sky: {} sun occlusion answers, {:.2f} snapshots late on average", stats.answers,
 								static_cast<double>(stats.lagSum) / static_cast<double>(stats.answers));
 					} else {
-						// No new answer, so the last result stays. The engine sends a query every update, but several updates can pass
-						// between two renders here: then none is on its way, and the emptied entries would read as a sun in full view.
+						// The last result stays. The engine sends a query every update, but several updates can pass between two renders here, and the emptied entries
+						// would read as a sun in full view.
 						if (Queries::Pending(Queries::kSunSlot)) {
 							++Engine::At<std::uint32_t>(entry, 0x10);
 							Engine::At<bool>(accumulator, kAnyPending) = true;
@@ -110,7 +109,7 @@ namespace DCLF::Features::Sky
 			auto* geometry = Engine::At<RE::BSGeometry*>(sun, kQueryGeometry);
 			if (geometry) {
 				block.geometry = Snapshot::EngineRef(geometry);
-				// Sun::SubmitOcclusionQuery takes the accumulator it submits to; the render side submits to the main one.
+				// Sun::SubmitOcclusionQuery takes the accumulator it submits to. The render side submits to the main one.
 				Engine::At<RE::NiPointer<RE::BSShaderAccumulator>>(sun, kAccumulator) = RE::NiPointer<RE::BSShaderAccumulator>(
 					Engine::Global<RE::BSShaderAccumulator*>(Engine::Address::kMainAccumulator));
 			}

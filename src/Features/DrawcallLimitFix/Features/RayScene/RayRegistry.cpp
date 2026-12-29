@@ -18,14 +18,13 @@
 
 namespace DCLF::Features::RayScene
 {
-	// A name of its own, because a unity build puts other files' anonymous namespaces beside this one.
 	namespace RegistryState
 	{
 		constexpr std::uint8_t kFreeSlot = 0xFF;
 
 		Api::SwitchId keepRangesSwitch;  // install
 
-		/** @brief How a_slot's vertices are made. Its partitions of the same vertex buffer share the positions. */
+		/** @brief a_slot's partitions of the same vertex buffer share the positions. */
 		Skin SkinOf(const SceneTables& a_tables, std::uint32_t a_slot)
 		{
 			Skin skin{ .slot = a_slot, .sways = Sways(a_tables, a_slot), .lowers = IsLodLand(a_tables, a_slot) };
@@ -73,7 +72,6 @@ namespace DCLF::Features::RayScene
 			return row;
 		}
 
-		/** @brief What the instances need of a_slot's material: its slot, and how the surface's alpha is tested. */
 		std::uint32_t MaterialOf(const SceneTables& a_tables, std::uint32_t a_slot)
 		{
 			using Technique = SIE::ShaderCache::LightingShaderTechniques;
@@ -82,7 +80,7 @@ namespace DCLF::Features::RayScene
 			if (object.flags & kObjectNoBindings)
 				return mapHidden;
 			const auto& pipeline = a_tables.pipelines[object.pipelineIndex];
-			// A blended surface without a threshold is there where it is not invisible.
+			// A blended surface without a threshold is hit wherever it is not invisible.
 			const std::uint32_t threshold = SeeThrough(a_tables, a_slot) && !(object.flags & kObjectAlphaTest) ? 1u : (object.flags >> kObjectAlphaThresholdShift) & 0xFFu;
 			std::uint32_t material = (object.materialIndex & kMaterialSlotMask) | mapHidden | (threshold << kMaterialThresholdShift);
 			if ((pipeline.rasterFlags & kRasterEffect) && (pipeline.vertexDescriptor & Effects::EffectFlag::Vc))
@@ -96,7 +94,6 @@ namespace DCLF::Features::RayScene
 			return material;
 		}
 
-		/** @brief Places in RayScene::Ranges or RayScene::Parts. */
 		class RangeTable
 		{
 		public:
@@ -135,7 +132,7 @@ namespace DCLF::Features::RayScene
 			std::vector<IndexRange> free;  // in order, none beside another
 		};
 
-		/** @brief The builder's state. Only the snapshot builder touches it, one build at a time. */
+		/** @brief Only the snapshot builder touches it, one build at a time. */
 		struct Registry
 		{
 			std::uint64_t world = 0;  // the world it was started in
@@ -155,7 +152,7 @@ namespace DCLF::Features::RayScene
 			std::vector<IndexRange> ranges;  // KeyOf's, reused
 			bool changed = false;            // since the last scene
 
-			/** @brief The index of a_slot's geometry, with a_slot as a user. None when there is no number or no place for its ranges. a_own: one that no other object shares. */
+			/** @brief None when there is no number or no place for its ranges. a_own: one that no other object shares. */
 			std::optional<std::uint32_t> Acquire(const SceneTables& a_tables, std::uint32_t a_slot, bool a_own = false)
 			{
 				const auto key = a_own ? OwnKeyOf(a_tables, a_slot, ranges) : KeyOf(a_tables, a_slot, ranges);
@@ -275,7 +272,7 @@ namespace DCLF::Features::RayScene
 				changed = true;
 			}
 
-			/** @brief Brings a deformed object's skin to its tables: the pool moves its buffers, and its palette block and stream rows move too. */
+			/** @brief The pool moves the skin's buffers, and its palette block and stream rows move too. */
 			void FollowSkin(const SceneTables& a_tables, std::uint32_t a_slot, std::uint32_t a_index)
 			{
 				auto skin = SkinOf(a_tables, a_slot);
@@ -341,7 +338,6 @@ namespace DCLF::Features::RayScene
 								place(*own);
 								FollowSkin(a_tables, a_slot, *own);
 							}
-						// The pool moves a stand-in's buffers with the object's: they are the same.
 						if (const auto at = standIns.find(a_slot); at != standIns.end() && geometries[at->second]->key.SameBuffers(geometries[*index]->key))
 							place(at->second);
 					}
@@ -368,11 +364,9 @@ namespace DCLF::Features::RayScene
 				verdicts.resize(a_slots, kFreeSlot);
 			}
 
-			/** @brief Evaluates every slot whose tables changed since the last build. */
 			void Follow(const SceneTables& a_tables, std::uint32_t a_generation)
 			{
-				// Classify reads neither the room index nor the extras block. It reads the shadow technique (BlendsBones), but the
-				// object's flags change with that.
+				// Classify reads neither the room index nor the extras block. The shadow technique it reads changes with the object's flags.
 				constexpr std::uint32_t kCauses = kChangeAll & ~(kChangeAncestorValue | kChangeExtras | kChangeShadow);
 				const std::size_t slots = a_tables.objects.size();
 				const bool every = !changes.Continues(a_tables.changeLog, a_generation) || !geometryChanges.Continues(a_tables.geometryLog, a_generation) || rows.size() > slots;
@@ -417,7 +411,6 @@ namespace DCLF::Features::RayScene
 			DCLF_ZONE("CS.DCLF.BuildMain.RayScene");
 			auto previous = a_build.previous ? std::static_pointer_cast<const Scene>(*a_build.previous) : nullptr;
 			auto registry = previous ? std::static_pointer_cast<Registry>(previous->registry) : nullptr;
-			// The geometries of an ended world have given their inputs away.
 			const std::uint64_t world = ::Snapshot::Holders::WorldStamp();
 			if (!registry || registry->world != world) {
 				registry = std::make_shared<Registry>();

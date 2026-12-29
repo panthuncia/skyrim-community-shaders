@@ -1,9 +1,8 @@
-// The texture transforms' frame row set. The game half brings every installed entry's values up to date at each ticket's frame start: the
-// texcoord records written since, and all frame variables. Those have writers no hook reports: other plugins store an effect's colour
-// into its material directly. Each render's upload builds its rows from those values for the list its own payload installed, and sends
-// the rows that moved. A second pool is the render's copy of the animated rows, written only by the GPU.
-// The rows follow the render's list, never the newest: a repeated render keeps its ticket's payload while later tickets may install
-// newer ones, and the draws point into the copy by their payload's animated slots.
+// The texture transforms' frame row set. The game half reads the installed entries at each ticket's frame start: the texcoord records
+// written since, and all frame variables, because plugins store an effect's colour into its material where no hook sees it. A second pool
+// is the render's copy of the animated rows, written only by the GPU.
+// Each upload builds the rows of its own payload's list, never the newest one's: a repeated render keeps its ticket's payload while later
+// tickets may install others, and its draws point into the copy by their payload's animated slots.
 
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TextureTransformsPool.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -37,30 +36,25 @@ namespace DCLF::Features::TextureTransforms
 {
 	namespace
 	{
-		// The render thread's installed list. The game half reads it through gameList.
+		// The render thread's. The game half reads it through gameList.
 		std::shared_ptr<const TextureTransformList> installed;
 		org::async::PublishedValue<const TextureTransformList> gameList;
 		Api::FrameRowSetId pool;
 		Api::FrameRowSetId copyPool;
-		// The animated rows the kicked frame's copy holds: its list's, which TextureTransformsCS copies. The version can be larger.
+		// The animated rows of the kicked frame's list, which TextureTransformsCS copies. The version can be larger.
 		std::uint64_t copyRows = 0;
-		// Render thread: the installed list's rows in each pool, posted to the revisions. The list is built after its set seals, so
-		// the set grows for it a revision later; until then the frame's versions may be too small for it (ListFits).
+		// Render thread. The list is built after its set seals, so the set grows for it a revision later (ListFits).
 		std::uint32_t TransformRows(const TextureTransformList* a_list)
 		{
 			return static_cast<std::uint32_t>((a_list ? a_list->entries.size() + a_list->animatedSlots.size() : 0u) + 1u);
 		}
 		std::uint32_t AnimatedRows(const TextureTransformList* a_list) { return static_cast<std::uint32_t>(a_list ? a_list->animatedSlots.size() : 0u); }
-		/**
-		 * @brief Whether a_list fits versions of a_rows and a_copyRows rows. TextureTransformsCS trusts the header's counts and the draws
-		 * the animated rows' count, so a list that does not fit patches nothing: the draws read their installed rows until the set grows.
-		 */
+		/** @brief TextureTransformsCS and the draws trust the counts, so a list that does not fit patches nothing until the set grows. */
 		bool ListFits(const TextureTransformList* a_list, std::uint64_t a_rows, std::uint64_t a_copyRows)
 		{
 			return TransformRows(a_list) <= a_rows && AnimatedRows(a_list) <= a_copyRows;
 		}
 
-		/** @brief An entry's read: its material and which values it reads. */
 		struct ValueKey
 		{
 			const RE::BSShaderMaterial* material = nullptr;
@@ -77,28 +71,24 @@ namespace DCLF::Features::TextureTransforms
 				return material ^ (components * 31u) ^ (a_key.workingColour ? 0x9e3779b9u : 0u);
 			}
 		};
-		/** @brief The game half's read of one list: values[i] is entry i's. A render of another list joins the two by key (Join). */
+		/** @brief The game half's read of one list, by its entries. A render of another list joins the two by key (Join). */
 		struct Values
 		{
 			std::shared_ptr<const TextureTransformList> list;
 			std::vector<std::array<float, 4>> values;
-			std::uint64_t read = 0;  // the frame start that filled it: a reused Values is a new read
-			double time = 0.0;       // the lane step's time (PresentationClock::LaneTime) the values were written in, 0 unknown
+			std::uint64_t read = 0;  // the frame start that filled it, since a Values is reused
+			double time = 0.0;       // PresentationClock::LaneTime of the values' write, 0 unknown
 		};
 		ValueKey KeyOf(const TextureTransformList::Entry& a_entry) { return { a_entry.material, a_entry.components, a_entry.workingColour }; }
 
-		// The game half's last reads. The upload jobs read the newest.
 		org::async::PublishedValue<const Values> published;
-		/**
-		 * @brief The last three reads, newest last, for the presentation blend: the values
-		 * step once a lane step, so a render draws them lerped to the lane clock's presentation time, as the rows.
-		 */
+		/** @brief The last three, newest last. The values step once a lane step, so a render lerps them to its presentation time, as the rows. */
 		struct Reads
 		{
 			std::array<std::shared_ptr<const Values>, 3> reads;
 		};
 		org::async::PublishedValue<const Reads> publishedReads;
-		// Game half: the reads it filled before, reused once nothing else holds them (no allocation per lane step).
+		// Game half: earlier reads, reused once nothing else holds them.
 		std::array<std::shared_ptr<Values>, 6> spares;
 		// A component that changed more than this in one step (a scroll's loop back, a switched value) draws the newest.
 		constexpr float kTransformJump = 0.25f;
@@ -108,11 +98,10 @@ namespace DCLF::Features::TextureTransforms
 		KeptWholeArray<TextureTransformRow> transforms;
 
 		constexpr std::uint32_t kNoValue = ~0u;
-		/** @brief Where each entry of a render's list is in a read's list, by key. Upload jobs. */
 		struct Join
 		{
 			std::shared_ptr<const TextureTransformList> of, in;  // held, so a new list is never taken for a freed one
-			std::vector<std::uint32_t> at;                       // by entry of of: its place in in, or kNoValue
+			std::vector<std::uint32_t> at;                       // by entry of of, or kNoValue
 			std::uint32_t missing = 0;
 
 			void Make(std::shared_ptr<const TextureTransformList> a_of, std::shared_ptr<const TextureTransformList> a_in)
@@ -123,8 +112,7 @@ namespace DCLF::Features::TextureTransforms
 				const auto& entries = of->entries;
 				const auto& read = in->entries;
 				at.resize(entries.size());
-				// One list follows the other with a few entries put in or taken out, so an entry is mostly right after the last one's
-				// place. The lookup is made when one is not.
+				// The lists differ by a few entries, so an entry is mostly right after the last one's place.
 				ankerl::unordered_dense::map<ValueKey, std::uint32_t, ValueKeyHash> index;
 				std::size_t next = 0;
 				for (std::size_t i = 0; i < entries.size(); ++i) {
@@ -147,15 +135,14 @@ namespace DCLF::Features::TextureTransforms
 				}
 			}
 		};
-		/** @brief A read's values in the order of a render's list, as the blend kernel takes them. Upload jobs. */
+		/** @brief A read's values in the order of a render's list. Upload jobs. */
 		struct Lined
 		{
 			std::uint64_t read = 0;
-			std::uint64_t used = 0;  // the last use, by linedUses
+			std::uint64_t used = 0;
 			Join join;
 			std::vector<std::array<float, 4>> values;
 		};
-		/** @brief A read lined up with a render's list. */
 		struct LinedView
 		{
 			const std::array<float, 4>* values = nullptr;
@@ -163,7 +150,7 @@ namespace DCLF::Features::TextureTransforms
 
 			bool Has(std::size_t a_entry) const { return values && (!join || join->at[a_entry] != kNoValue); }
 		};
-		// A render takes at most three reads. The least recently used place makes room, which is never one the render already took.
+		// A render takes at most three reads, so the least recently used place is never one it already took.
 		std::array<Lined, 4> lined;
 		std::uint64_t linedUses = 0;
 
@@ -192,32 +179,31 @@ namespace DCLF::Features::TextureTransforms
 			return { it->values.data(), it->join.missing ? &it->join : nullptr };
 		}
 
-		/** @brief The rows as last built. Upload jobs. */
+		/** @brief Upload jobs. */
 		struct Built
 		{
 			std::shared_ptr<const TextureTransformList> list;
-			std::vector<std::array<float, 4>> values;    // each entry's drawn values, as its row's
-			std::vector<std::uint32_t> wraps;            // four masks an entry: a texcoord offset (components 0 and 1) repeats every whole unit
+			std::vector<std::array<float, 4>> values;
+			std::vector<std::uint32_t> wraps;            // four masks an entry: texcoord offsets repeat every whole unit
 			std::vector<std::uint64_t> changed;          // a bit per entry
 			std::vector<std::array<float, 4>> from, to;  // a pair with entries one read lacks
 			std::uint32_t unread = 0;
 		};
 		Built built;
 
-		/** @brief What the last frame start read with: kept values hold while all of it holds. Game half. */
+		/** @brief The kept values hold while all of it holds. Game half. */
 		struct LastRead
 		{
 			std::shared_ptr<const TextureTransformList> list;  // held, so a new list is never taken for a freed one
 			const void* space = nullptr;
 			std::size_t buffer = ~std::size_t{ 0 };
 			std::uint64_t step = 0;
-			std::shared_ptr<const Values> values;  // what it read
+			std::shared_ptr<const Values> values;
 		};
 		LastRead lastRead;
 		TexcoordFollower<TextureTransformList, RE::BSShaderMaterial> follower;
-		std::uint64_t checkEvery = 0;  // CS_DCLF_VALUE_CHECK, set at install: the kept texcoords are compared at every so many reads
+		std::uint64_t checkEvery = 0;  // CS_DCLF_VALUE_CHECK, set at install: compares the kept texcoords at every so many reads
 
-		/** @brief The check: every texcoord entry's kept value against a read of its records. */
 		void CheckKept(const Values& a_values, std::uint32_t a_buffer, std::uint64_t a_flips)
 		{
 			const auto& records = WriterPublish::FollowedTexcoords();
@@ -226,7 +212,6 @@ namespace DCLF::Features::TextureTransforms
 			std::size_t firstStale = 0;
 			for (std::size_t i = 0; i < entries.size(); ++i) {
 				std::array<float, 4> found{};
-				// A material written since the read is read at the next one.
 				if (entries[i].components || !records.AtForCheck(entries[i].material, a_buffer, a_flips, found))
 					continue;
 				++checked;
@@ -244,19 +229,17 @@ namespace DCLF::Features::TextureTransforms
 				logger::info("[DCLF] value check: comparing the kept texcoord values, {} at the first check", checked);
 		}
 
-		/** @brief Game half, at each ticket's frame start: the values of every entry the installed list names. */
+		/** @brief Game half. */
 		void FrameStart(const Api::FrameRowSetFrameStart& a_start)
 		{
 			DCLF_ZONE("CS.DCLF.FV.FrameStart.TextureTransforms");
 			const auto list = gameList.Load();
 			if (!list)
 				return;
-			// Main::Update flips the TexcoordOffset buffer and the controllers write the other one. The frame variables are read as the
-			// frame start finds them.
+			// Main::Update flips the TexcoordOffset buffer, and the controllers write the other one.
 			const std::size_t buffer = a_start.globals ? a_start.globals->material.vanilla.textureTransformBuffer & 1u : 0u;
 			const auto* space = Integrations::LinearLighting::LiveWorkingSpace();
-			// The controllers and the frame variables' writers run in the simulation lane's step, and the buffer flips once a step when it
-			// is decoupled: between two steps every entry reads the same, so the last values are kept. A plugin can write a material at any
+			// The writers run in the simulation lane's step, so the last values are kept between two steps. A plugin can write a material at any
 			// time, and in a paused game no step follows, so a written record is read at once.
 			LastRead now{ list, space, buffer, Simulation::TextureFlips(), nullptr };
 			if (now.list == lastRead.list && now.space == lastRead.space && now.buffer == lastRead.buffer && now.step == lastRead.step &&
@@ -275,7 +258,6 @@ namespace DCLF::Features::TextureTransforms
 				values = std::make_shared<Values>();
 			values->list = list;
 			values->read = ++reads;
-			// TexcoordOffset comes from the material's records, taken at the flip count captured with the buffer.
 			const std::uint64_t flips = a_start.globals ? a_start.globals->material.vanilla.textureFlips : 0u;
 			static const std::vector<std::array<float, 4>> none;
 			const std::size_t read = follower.Read(*list, lastRead.list.get(), lastRead.values ? lastRead.values->values : none, values->values,
@@ -296,34 +278,32 @@ namespace DCLF::Features::TextureTransforms
 			lastRead.values = made;
 			if (const auto& building = Snapshot::Building(); building && building->motionInterp) {
 				auto ring = std::make_shared<Reads>();
-				// A read in the same lane step as the newest (a new list or working space, no new values) replaces it: a pair needs two
-				// steps' values.
+				// A read in the newest one's lane step replaces it: a pair needs two steps' values.
 				if (const auto last = publishedReads.Load())
 					ring->reads = last->reads[2] && last->reads[2]->time >= made->time ? last->reads : Reads{ { last->reads[1], last->reads[2], nullptr } }.reads;
 				ring->reads[2] = made;
 				publishedReads.Publish(std::shared_ptr<const Reads>(std::move(ring)));
 			} else if (publishedReads.Load())
-				// Motion Interpolation off: no reads are kept, so turning it back on starts from fresh pairs.
+				// Without Motion Interpolation no reads are kept, so turning it back on starts from fresh pairs.
 				publishedReads.Publish(nullptr);
 			published.Publish(std::move(made));
 		}
 
-		/** @brief A render's kick: its list, and its presentation values. */
 		struct KickInput
 		{
 			std::shared_ptr<const TextureTransformList> list;
 			Snapshot::PresentationClock::Frame present;
 			bool blend = false;
-			bool fits = false;  // ListFits for the frame's versions
+			bool fits = false;
 		};
 
-		/** @brief Render thread, with each upload: the list the render's payload installed. */
+		/** @brief Render thread. */
 		Api::FrameValueInput Kick(const Api::FrameRowSetKick&)
 		{
 			DCLF_ZONE("CS.DCLF.FV.Kick.TextureTransforms");
 			auto input = std::make_shared<KickInput>();
 			input->list = installed;
-			// The frame's versions are adopted before Kick, so the upload's sample sees the same ones.
+			// The frame's versions are adopted before Kick, so the upload sees the same ones.
 			input->fits = ListFits(installed.get(), FrameValues::Get().RowSetRows(pool), FrameValues::Get().RowSetRows(copyPool));
 			// The render's presentation clocks begin at the frame camera's take.
 			if (Snapshot::PresentationClock::Available()) {
@@ -341,7 +321,7 @@ namespace DCLF::Features::TextureTransforms
 			return { installed };
 		}
 
-		/** @brief The reads a render draws between. from is null when it draws the newest. */
+		/** @brief from is null when the render draws the newest. */
 		struct Pair
 		{
 			const Values* from = nullptr;
@@ -349,8 +329,7 @@ namespace DCLF::Features::TextureTransforms
 			float alpha = 1.0f;
 		};
 
-		// The pair of reads around the lane clock's presentation time (the rows' rule: the pair whose start is at or before
-		// it). A read of another list than the render's is lined up with it (LineUp).
+		// The pair whose start is at or before the presentation time. A read of another list is lined up with the render's (LineUp).
 		Pair PairAround(const Reads* a_ring, const std::shared_ptr<const Values>& a_values, const KickInput* a_input)
 		{
 			using Clock = Snapshot::PresentationClock::Clock;
@@ -362,7 +341,6 @@ namespace DCLF::Features::TextureTransforms
 			};
 			if (!usable(r[1], *a_values))
 				return {};
-			// The usable reads oldest first, then the shared pair rule (Snapshot/Presented.h).
 			std::array<const Values*, 3> samples{};
 			std::array<double, 3> times{};
 			std::size_t n = 0;
@@ -377,7 +355,6 @@ namespace DCLF::Features::TextureTransforms
 			return { samples[first], samples[first + 1], Snapshot::PairAlpha(present, times[first], times[first + 1]) };
 		}
 
-		/** @brief Starts the built rows over for a new list, from what its rows hold. */
 		void Relist(const std::shared_ptr<const TextureTransformList>& a_list, const std::vector<TextureTransformRow>& a_rows)
 		{
 			const std::size_t count = a_list ? a_list->entries.size() : 0;
@@ -392,7 +369,7 @@ namespace DCLF::Features::TextureTransforms
 			}
 		}
 
-		/** @brief Writes and marks the rows whose values the blend changed. The rows' places and masks move only with the list, or with what no read has. */
+		/** @brief Writes and marks the rows whose values changed. Their places and masks move only with the list, or with what no read has. */
 		void PutRows(const TextureTransformList& a_list, const LinedView& a_newest, bool a_relisted, std::uint32_t a_unread, std::vector<TextureTransformRow>& a_rows,
 			std::uint64_t& a_changed)
 		{
@@ -418,7 +395,7 @@ namespace DCLF::Features::TextureTransforms
 			built.unread = a_unread;
 		}
 
-		/** @brief The render's upload: its list's rows from the game half's newest values. Reads no engine memory. */
+		/** @brief Reads no engine memory. */
 		void Sample(Api::FrameRowSetProducer& a_producer)
 		{
 			DCLF_ZONE("CS.DCLF.FrameValues.TextureTransforms");
@@ -449,7 +426,7 @@ namespace DCLF::Features::TextureTransforms
 					transforms.Mark(count + 1 + k);
 				}
 			}
-			// The newest read is the reads' ring's, so the pair and the newest are of one publish.
+			// The newest read is the ring's, so the pair and the newest are of one publish.
 			const auto ring = input && input->blend ? publishedReads.Load() : nullptr;
 			const auto values = ring && ring->reads[2] ? ring->reads[2] : published.Load();
 			const auto pair = PairAround(ring.get(), values, input);
@@ -463,8 +440,7 @@ namespace DCLF::Features::TextureTransforms
 				const std::array<float, 4>*a = pair.from ? first.values : newest.values, *b = pair.from ? second.values : newest.values;
 				lerped = pair.from ? count : 0;
 				if (!newest.values || newest.join || first.join || second.join) {
-					// An entry one of the pair's reads lacks draws the newest. One no frame start read yet (a list newer than the last one's) keeps
-					// the values it has, and patches nothing.
+					// An entry missing from one of the pair draws the newest. One that no frame start read yet keeps its values and patches nothing.
 					built.from.resize(count);
 					built.to.resize(count);
 					for (std::size_t i = 0; i < count; ++i) {
@@ -478,7 +454,7 @@ namespace DCLF::Features::TextureTransforms
 					a = built.from.data();
 					b = built.to.data();
 				}
-				// A scroll's loop back by whole units is no jump: it lerps by the step left over. A frame variable's components have no such period.
+				// A scroll's loop back by whole units is no jump: it lerps by the step left over.
 				lerped -= ::SceneRenderer::Blend::Active().transforms({ .a = a->data(), .b = b->data(), .wraps = built.wraps.data(), .alpha = pair.alpha, .jump = kTransformJump, .entries = static_cast<std::uint32_t>(count), .values = built.values.front().data(), .changed = built.changed.data() });
 				PutRows(*list, newest, relisted, unread, out, changed);
 			}
@@ -513,7 +489,7 @@ namespace DCLF::Features::TextureTransforms
 			.postRows = [] { return AnimatedRows(installed.get()); } });
 	}
 
-	// Installs the main material rows that carry TexcoordOffset, before Kick. Render thread.
+	// Before Kick. Render thread.
 	void InstallList(std::shared_ptr<const void> a_list)
 	{
 		auto list = std::static_pointer_cast<const TextureTransformList>(std::move(a_list));
@@ -532,7 +508,7 @@ namespace DCLF::Features::TextureTransforms
 		if (!RowsIndex())
 			return {};
 		const auto& values = FrameValues::Get();
-		// The rows TextureTransformsCS writes this frame (none when the list does not fit). Rows past them hold no copy.
+		// None when the list does not fit. Rows past them hold no copy.
 		const std::uint64_t rows = std::min(copyRows, values.RowSetRows(copyPool));
 		return { values.RowSetAddress(copyPool), values.RowSetRef(copyPool), static_cast<std::uint32_t>(rows) };
 	}

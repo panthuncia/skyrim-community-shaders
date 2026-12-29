@@ -1,5 +1,4 @@
-// The water reflection's epoch: the frame's faces committed inside the depth commit, which hosts their passes, and the view's
-// report lines.
+// The frame's faces, committed inside the depth commit, which hosts their passes.
 
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionView.h"
@@ -23,12 +22,12 @@ namespace DCLF::Features::Reflection
 		using ViewSubmit = IndirectDraws::ViewSubmit;
 
 		/**
-		 * @brief The frame textures the faces' forward programs read. Their commit gives each a source of this frame's, or null where CS
-		 * may have bound another. Light Limit Fix's t35-t37 read null on purpose, since its clusters are culled after the faces.
+		 * @brief The frame textures the faces' forward programs read. A null one is one that CS may have bound otherwise. Light Limit Fix's t35-t37
+		 * are null on purpose, since its clusters are culled after the faces.
 		 */
 		constexpr std::uint32_t kFaceFrameTextures[] = { 18, 19, 25, 30, 31, 35, 36, 37, 50, 53, 55, 60, 65, 76, 77, 78, 79, 98, 125 };
 
-		/** @brief The faces' frame textures left null since the last report, by register. */
+		/** @brief By register, since the last report. */
 		std::string NullFaceTextures(const std::array<std::uint64_t, 2>& a_null)
 		{
 			std::string text;
@@ -58,14 +57,14 @@ namespace DCLF::Features::Reflection
 			return skip(0);
 		if (std::none_of(faces.begin(), faces.end(), [](const auto& a_face) { return a_face.captured; }))
 			return skip(2);
-		// The faces draw from the frame's whole publication and their own frame constants. The cube is imported later, at the faces' capture.
+		// The faces draw from the frame's whole publication and their own frame constants.
 		IndirectDraws::ViewListed listed;
 		DCLF_ZONE_NAMED(reflectionSetup, "CS.DCLF.Reflection.Setup", true);
 		if (draws.TakeViewInputs(gView, IndirectDraws::ViewInputsFrom::DepthThisFrameTargetAfter, listed) != IndirectDraws::ViewInputsTaken::Taken)
 			return skip(3);
 		if (!FrameIndirectStateValid() || !draws.SetUpView(gView) || !draws.ImportViewTarget(gView, reflection.cube.get()))
 			return skip(4);
-		// Not covered this frame: the faces have no LOD.
+		// The faces have no LOD this frame.
 		if (!draws.ViewCovered(gView))
 			return skip(1);
 		std::array<Draws::ViewFace, kFaces> views{};

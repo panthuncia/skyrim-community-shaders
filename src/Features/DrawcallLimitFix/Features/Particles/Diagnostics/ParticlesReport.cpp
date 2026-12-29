@@ -1,5 +1,3 @@
-// Particles' report lines under CS_DCLF_STATS: the snapshots and the master particle systems.
-
 #include "Features/DrawcallLimitFix/Features/Particles/MasterParticles.h"
 #include "Features/DrawcallLimitFix/Features/Particles/Particles.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -44,7 +42,6 @@ namespace DCLF::Features::Particles
 				"[DCLF] particle strips: {} systems followed; {} snapshots taken ({} passes with nothing new skipped, {} while another update wrote); "
 				"{} copies of {} points ({} without a snapshot yet)\n",
 				s.followed, s.captures, s.unchanged, s.contended, s.expansions, s.expandedParticles, s.withoutSnapshot);
-			// The master particle systems' lifetime and references (MasterParticles.cpp).
 			MasterParticles::Lines(text);
 			a_text += text;
 		}

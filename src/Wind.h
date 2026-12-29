@@ -43,7 +43,7 @@ namespace Wind
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Fills the block from the sky. Registered with Snapshot::RegisterCapture. Game thread. */
+	/** @brief Registered with Snapshot::RegisterCapture. Game thread. */
 	void Capture(Snapshot::Builder& a_builder);
 
 	struct Ambient
@@ -123,7 +123,7 @@ namespace Wind
 	/** @brief Refreshes the state when the game time shown has moved (every render with motion interpolation, else once per new snapshot), or when a tuning changed. Called by State::UpdateSharedData every frame and by any consumer that needs it first. Render thread. */
 	void Update();
 
-	/** @brief The pause-aware game time the current state was computed for, in seconds: the render's (Snapshot::PresentationClock::GameTime). */
+	/** @brief The pause-aware game time the state was computed for, in seconds (Snapshot::PresentationClock::GameTime). */
 	[[nodiscard]] double GetSeconds();
 
 	/** @brief The state of the current frame. Zero wind (direction +X) before the first update or without a sky. */

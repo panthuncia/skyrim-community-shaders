@@ -1,5 +1,3 @@
-// The structures of the meshes that no object slot has.
-
 #include "SceneRenderer/Render/Main/Resources.h"
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayMeshSet.h"
@@ -57,10 +55,10 @@ namespace DCLF::Features::RayScene
 			}
 			if (mesh.refused)
 				continue;
-			// One that found no room is tried again at each plan, since other meshes go, and those after it wait their turn.
+			// One that found no room is tried again at each plan, and those after it wait their turn.
 			if (full && !mesh.structure.place)
 				continue;
-			// Until a run that built it is done, every run builds it: any of them may be let go before it executes.
+			// Any run that builds it may be let go before it executes, so every run does until one is done.
 			if (!mesh.proven) {
 				const auto inputs = std::make_shared<const GeometryInputs>(GpuResources::RangeOf(*source->vertices), GpuResources::RangeOf(*source->indices));
 				GeometryKey key{};

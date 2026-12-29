@@ -1,5 +1,3 @@
-// The tree manager's animation list without DCLF's trees, and the tree list's multibound results around its loop.
-// TreeAnimation.h describes it.
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeAnimation.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeList.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWalk.h"
@@ -28,7 +26,7 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 	{
 		using namespace Engine;
 
-		// AE 1.6.1170. The list's writers are SWF_HOOK_TREE_ANIM_*: add AE 27088, remove AE 27089, clear AE 27090.
+		// AE 1.6.1170.
 		constexpr std::size_t kAnimationList = 0x50;    // BSTArray<NiAVObject*> (a reference each, taken by hand)
 		constexpr std::size_t kLock = 0x18;             // BSSpinLock (owner, count), the animation list's
 		constexpr std::size_t kTreeLock = 0x10;         // BSSpinLock of the tree list
@@ -44,14 +42,13 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 
 		bool installed = false;
 		ankerl::unordered_dense::set<const RE::NiAVObject*> owned;
-		// Nodes DCLF took off the list, each holding the list's reference. Changed under the manager's lock from any thread.
-		// Never destroyed, because nothing may release engine objects while the process is torn down.
+		// Nodes DCLF took off the list, each holding the list's reference. Changed under the manager's lock from any thread. Never destroyed,
+		// because nothing may release engine objects while the process is torn down.
 		auto& detached = *new ankerl::unordered_dense::map<const RE::NiAVObject*, RE::NiAVObject*>();
-		// Nodes the engine added (AE 27088), for the main thread to take off again if owned. Identity only.
+		// Nodes the engine added, for the main thread to take off again if owned. Identity only.
 		auto& added = *new RenderGraph::Frame::EventQueue<const RE::NiAVObject*>();
 		std::atomic<std::uint32_t> held{ 0 };
 
-		// The owned tree nodes, each held while owned, and the results written for the running loop.
 		ankerl::unordered_dense::map<const RE::NiAVObject*, RE::NiPointer<RE::NiAVObject>> ownedTrees;
 		void ReleaseTree(RE::NiPointer<RE::NiAVObject>& a_tree)
 		{
@@ -105,7 +102,7 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 				}
 			}
 
-			// A node DCLF holds off the list is forgotten with its reference, and the engine's remove is vetoed. The caller gets 0 as it would from the engine.
+			// The caller gets 0, as from the engine.
 			static std::int32_t Remove(const SWF_EventHeader* a_event, void*)
 			{
 				auto* manager = SceneWriter::Arg<std::byte*>(a_event, 0);
@@ -167,7 +164,6 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 	{
 		if (installed)
 			return;
-		// The add takes the lock at +0x18 (`lea rcx, [rdi + 0x18]`) and the array at +0x50.
 		SceneWriter::FollowCall(SWF_HOOK_TREE_ANIM_ADD, &Hooks::Add, SWF_PHASE_POST);
 		SceneWriter::AddFilter(SWF_FILTER_CALL(SWF_HOOK_TREE_ANIM_REMOVE), &Hooks::Remove);
 		SceneWriter::FollowCall(SWF_HOOK_TREE_ANIM_CLEAR, &Hooks::Clear, SWF_PHASE_POST);
@@ -184,13 +180,13 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 	{
 		if (!installed)
 			return;
-		// A leaving root is matched by key alone. A joining one is checked by its class.
+		// It may be dead, so it is matched by key alone.
 		for (const auto* root : a_left)
 			if (const auto it = ownedTrees.find(root); it != ownedTrees.end()) {
 				ReleaseTree(it->second);
 				ownedTrees.erase(it);
 			}
-		// A joining root is alive because the cut's snapshot holds it.
+		// Alive because the cut's snapshot holds it.
 		for (const auto* root : a_joined)
 			if (Engine::RttiIs(root, "BSTreeNode"))
 				ownedTrees.try_emplace(root, RE::NiPointer<RE::NiAVObject>(const_cast<RE::NiAVObject*>(root)));
@@ -232,7 +228,7 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 			return;
 		using FirstMultiBound = std::byte* (*)(const void*);
 		static const auto firstMultiBound = reinterpret_cast<FirstMultiBound>(REL::Module::get().base() + TreeWind::Address::kTreeFirstMultiBound);
-		// An owned tree on the list is alive while the lock is held. The reference taken keeps it alive until AfterListLoop.
+		// Alive while the lock is held, then by the reference taken here until AfterListLoop.
 		auto& lock = Lock(a_manager, kTreeLock);
 		lock.Lock();
 		const auto write = [&](RE::NiAVObject* a_tree) {
@@ -250,7 +246,6 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 			++(visible ? stats.treesIn : stats.treesOut);
 			*result = visible ? 1 : 2;
 		};
-		// A tree the engine took off the list meanwhile is not visited, so its write is put back unread.
 		for (const auto& [tree, reference] : ownedTrees)
 			if (reference)
 				write(reference.get());
@@ -260,7 +255,7 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 
 	void AfterListLoop()
 	{
-		// Put the engine's values back and release the references here, on the main thread.
+		// The references are released here, on the main thread.
 		for (auto& entry : written)
 			*entry.result = entry.engine;
 		written.clear();
@@ -270,9 +265,9 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 	{
 		Counters c;
 		auto* manager = Manager();
-		// Read without the lock. These are only a count and a time, for the report.
+		// Without the lock: only a count and a time, for the report.
 		if (manager) {
-			c.updateMs = At<float>(manager, 0x7C);  // the manager's own measure of its last update (AE 27093)
+			c.updateMs = At<float>(manager, 0x7C);  // the manager's own measure (AE 27093)
 			c.listed = std::atomic_ref<std::uint32_t>(At<std::uint32_t>(manager, kAnimationList + 0x10)).load(std::memory_order_relaxed);
 		}
 		c.installed = installed;
@@ -295,7 +290,6 @@ namespace DCLF::Features::TreeWind
 {
 	namespace
 	{
-		// The owned roots observer runs on the game side, at the update's entry.
 		[[maybe_unused]] const bool g_treeAnimationHolders = Snapshot::Holders::Register({ .name = "DCLF.TreeAnimation.OwnedTrees", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = TreeAnimation::OwnedCount() }; }, .holds = "a tree node DCLF animates, held while owned", .end = &SceneRenderer::EntryOwnership::EndWorld, .order = Snapshot::Holders::EndOrder::EntryOwnership });
 
 		void RootsChanged(const Api::OwnedRootsChange& a_change)

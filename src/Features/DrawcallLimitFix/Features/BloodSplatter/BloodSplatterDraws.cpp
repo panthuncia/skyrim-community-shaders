@@ -1,8 +1,5 @@
-// The blood splatter render graph side. One client at the EngineDraws anchor draws the latched draws into the finished scene
-// (Engine::UiTargets::Targets::sceneTarget): the back buffer, or HDR Display's scene texture while HDR is on.
-// It is the UI stage's first step, and its pass records at execution because the draws are only known then.
-// The client is declared on the display size, the presenter's format and HDR. A new target slot registers it again with the
-// next frame revision.
+// One client at the EngineDraws anchor draws the latched draws into the finished scene (UiTargets' sceneTarget: the back buffer, or HDR
+// Display's scene texture). It is the UI stage's first step, and its pass records at execution because the draws are only known then.
 
 #include "Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatter.h"
 
@@ -51,16 +48,16 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 
 		struct Client : Family::ClientState<Run>
 		{
-			// Keyed by run, because the pass may record after the render thread published the next run.
+			// By run, because the pass may record after the render thread published the next one.
 			Family::RunDraws<Run> draws;
-			// The engine targets the flare's luminance may be (the HDR effect's last luminance levels).
+			// The textures the flare's luminance may be in.
 			Family::PublishedInputs inputs;
 		};
 
 		/**
-		* @brief What a registration is made for: the scene target's graph slot. A new swap chain image of the same format is the
-		* slot's next version and keeps the key. Another format, or a back buffer made again, is a new slot.
-		*/
+		 * @brief A new swap chain image of the same format is the slot's next version and keeps the key. Another format, or a back buffer made again,
+		 * is a new slot.
+		 */
 		struct TargetKey
 		{
 			FrameAnchors::Texture target;
@@ -77,12 +74,11 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 			std::shared_ptr<const Client> client;
 		};
 
-		/** @brief One render pass and one draw per latched draw, in the engine's order. */
+		/** @brief One draw per latched draw, in the engine's order. */
 		class BloodPass final : public org::TypedRenderGraphPass<BloodPass, Frame, Bindings>
 		{
 		public:
-			// A late recording worker may record it: Record reads its run's committed draws (Find/Skips by Run()), latches by run,
-			// and fields the client fixed at setup, so it needs nothing of the frame that follows.
+			// Record needs nothing of the frame that follows: only its run's committed draws and latches, and fields fixed at setup.
 			static constexpr bool kRecordOnWorker = true;
 
 			BloodPass(std::shared_ptr<Client> a_client, FrameAnchors::Texture a_target) :
@@ -94,7 +90,7 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 				return { a_builder.RenderTarget(target).View() };
 			}
 
-			// The pass reads its run at execution, so a kept recording stays current when the draws change.
+			// The pass reads its run at execution, so a kept recording stays current.
 			void Revision(std::vector<std::uint64_t>&) const {}
 
 			Frame Prepare(const Bindings&, const org::PassPrepareContext&) const
@@ -102,28 +98,22 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 				return { client };
 			}
 
-			/** @brief A run whose commit opened no draw records only the pass's barriers. */
 			static bool SkipsAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				return !a_frame.client || a_frame.client->draws.Skips(a_recording.Run());
+				return a_frame.client->draws.Skips(a_recording.Run());
 			}
 
 			static void Record(const Bindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
 			{
-				if (!a_frame.client)
-					return;
 				const org::RunRef latchRun = a_recording.Run();
 				const auto committed = a_frame.client->draws.Find(latchRun);
 				if (!committed)
 					return;
 				const auto& run = *committed->run;
 				const auto& storage = *committed->storage;
-				// Consecutive draws into the same target share one rendering pass.
 				RasterProgram::PassRun passes(a_recording);
 				for (std::uint32_t i = 0; i < run.draws.size(); ++i) {
 					const auto& draw = run.draws[i];
-					if (!draw.program)
-						continue;
 					const auto& program = *static_cast<const RasterProgram*>(draw.program.get());
 					const BloodBlock block{ ShaderBindings::LatchOf(*storage.latch, latchRun, i * kDrawStride) };
 					const RasterProgram::Colour colour{ .view = &a_bindings.target };
@@ -131,7 +121,7 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 											 .viewport = { .x = draw.viewport.rect[0], .y = draw.viewport.rect[1], .width = draw.viewport.rect[2], .height = draw.viewport.rect[3] },
 											 .constants = ShaderBindings::Data(block),
 											 .debugName = "BloodSplatter",
-											 // The counts come from the gate, which this client's commit opens for this run only.
+											 // The counts come from the gate, which the commit opens for this run only.
 											 .indirect = &storage.gate->Latch(),
 											 .indirectOffset = storage.gate->Offset(i) });
 				}
@@ -142,7 +132,7 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 			FrameAnchors::Texture target;  // the registration's scene target slot
 		};
 
-		// Every BSBloodSplatterShader pixel descriptor CS loads gets a program.
+		// Every pixel descriptor CS loads gets a program.
 		void StagesOf(bool a_pixel, std::uint32_t a_descriptor, std::vector<Family::StageRequest>& a_out)
 		{
 			if (a_pixel)
@@ -164,7 +154,7 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 			return state;
 		}
 
-		/** @brief The registration for a_target. False, logged, when it was not imported. */
+		/** @brief False, logged, when a_target was not imported. */
 		bool MakeDesc(const std::shared_ptr<Client>& a_client, const FrameAnchors::Texture& a_target, FrameAnchors::ClientDesc& a_desc)
 		{
 			if (!a_target) {
@@ -179,22 +169,16 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 				.make = [client = a_client, target = a_target]() -> std::shared_ptr<org::RenderPass> {
 					return std::make_shared<BloodPass>(client, target);
 				},
-				// The draws are only known after the commit.
 				.atExecution = true });
 			a_desc.commit = [client = a_client](const FrameAnchors::Point&) {
-				const auto run = client->Current();
-				auto* host = RenderGraphRuntime::Get().Host();
-				if (!host)
-					return;
-				const org::RunRef latchRun = org::host::CurrentRun(*host);
-				client->draws.Commit(client->id, latchRun, run, [](const Draw& a_draw) -> const DrawConstants& { return a_draw.constants; });
+				const org::RunRef latchRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
+				client->draws.Commit(client->id, latchRun, client->Current(), [](const Draw& a_draw) -> const DrawConstants& { return a_draw.constants; });
 			};
 			a_desc.executed = [client = a_client](const FrameAnchors::Point&) {
 				if (client->CountExecuted())
 					logger::info("[DCLF] blood splatter: the first screen blood run drawn by the graph");
 			};
 			a_desc.active = [client = a_client] { return client->pending; };
-			// The anchor has no epoch of its own.
 			a_desc.segmentOnly = true;
 			logger::info("[DCLF] blood splatter: the {} client is made for the scene target {}", kClientId, a_target.Id());
 			return true;
@@ -207,15 +191,15 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 		state.programs.Prebuild();
 		auto client = std::make_shared<Client>();
 		client->id = kClientId;
-		// The flare's t3. The post chain writes the pair in turn.
+		// The flare's t3, which the post chain writes in turn.
 		for (const auto id : ::RenderGraph::Engine::ImageSpace::AdaptedLuminanceIds())
 			client->inputs.Add(id);
 		namespace UiTargets = ::RenderGraph::Engine::UiTargets;
 		if (!UiTargets::With(false).sceneTarget)
 			::RenderGraph::Fatal("blood splatter", "the back buffer cannot be imported");
 		namespace RF = ::RenderGraph::Frame;
-		// The key names the scene target when a revision starts. A revision that carries a new slot registers the client again
-		// and waits for the UI stage's build, so a batch never meets a graph built for another target.
+		// A revision that carries a new scene target slot registers the client again and waits for the UI stage's build, so a batch never meets a
+		// graph built for another target.
 		state.clients.Declare<TargetKey>(
 			0, client, RF::DependsOn(RF::Vars::DisplaySize(), RF::Vars::PresenterFormat(), RF::Vars::HdrEnabled()),
 			[](const RF::Inputs& a_in) -> std::optional<TargetKey> { return TargetKey{ UiTargets::Current(a_in).sceneTarget }; },

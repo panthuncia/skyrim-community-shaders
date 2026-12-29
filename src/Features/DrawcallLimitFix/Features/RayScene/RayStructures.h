@@ -1,7 +1,6 @@
 #pragma once
 
-// The ray scene on the render thread: the memory of its acceleration structures, what each depth commit builds, and what the passes of
-// that commit's run record. Nothing here waits: a run's results are read once the GPU is done with the run.
+// The ray scene on the render thread. Nothing here waits: a run's results are read once the GPU is done with it.
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayGrass.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayRegistry.h"
@@ -37,7 +36,7 @@ namespace SceneRenderer::Draws
 
 namespace DCLF::Features::RayScene
 {
-	/** @brief RayScene::Frame, as the shaders read it (Common/RayScene.hlsli). RayInstancesCS.hlsl writes it with the instances. */
+	/** @brief RayScene::Frame in Common/RayScene.hlsli. RayInstancesCS.hlsl writes it. */
 	struct FrameRow
 	{
 		float anchor[3] = {};           // the world position the instances are relative to
@@ -61,7 +60,7 @@ namespace DCLF::Features::RayScene
 				  offsetof(FrameRow, movingInstances) == 40 && offsetof(FrameRow, treeLods) == 52 && offsetof(FrameRow, surfacesActive) == 64 &&
 				  offsetof(FrameRow, surfacesMissing) == 96);
 
-	/** @brief An object slot's row for the shaders that trace: RaySceneObject in Common/RayScene.hlsli. Only the GPU writes it. */
+	/** @brief RaySceneObject in Common/RayScene.hlsli. Only the GPU writes it. */
 	struct ObjectRow
 	{
 		RenderGraph::BufferRef vertices, indices;
@@ -89,7 +88,6 @@ namespace DCLF::Features::RayScene
 	inline constexpr std::uint32_t kUploadRegionBytes = kUploadRangesAt + kMaxBatchRanges * 4;
 	inline constexpr std::uint32_t kReadbackBytes = sizeof(FrameRow) + kMaxBuilds * kSizeBytes;
 
-	/** @brief One acceleration structure build as a pass records it. */
 	struct BuildRecord
 	{
 		rhi::AccelerationStructureHandle structure;
@@ -101,7 +99,7 @@ namespace DCLF::Features::RayScene
 		rhi::AccelerationStructureHandle from, to;
 	};
 
-	/** @brief One dispatch that writes the positions of a deformed object's vertex buffer: RayDeformCS.hlsl's constants. */
+	/** @brief RayDeformCS.hlsl's constants, a dispatch per vertex buffer. */
 	struct DeformJob
 	{
 		RenderGraph::BufferRef vertices;
@@ -126,7 +124,7 @@ namespace DCLF::Features::RayScene
 	inline constexpr std::uint32_t kDeformClear = 1u << 2;      // with results: sets the rows [0, vertexCount) to 0
 	inline constexpr std::uint32_t kDeformWeigh = 1u << 3;      // likewise: finds what PoseRun::weighings are for
 	inline constexpr std::uint32_t kDeformRowShift = 8;         // the object's row in the results
-	/** @brief The build or the refit of a deformed object's structure, or the build of a mesh set's. Those of one wave share the scratch memory. */
+	/** @brief A build or a refit. Those of one wave share the scratch memory. */
 	struct BodyBuild
 	{
 		rhi::AccelerationStructureHandle structure;
@@ -136,7 +134,7 @@ namespace DCLF::Features::RayScene
 		bool update = false;
 	};
 
-	/** @brief A copy of a geometry's first indices into RayScene::Ranges, in 32-bit words. */
+	/** @brief In 32-bit words. */
 	struct RangeRecord
 	{
 		std::uint32_t from = 0, to = 0, count = 0;  // from: in the upload region's ranges
@@ -178,7 +176,6 @@ namespace DCLF::Features::RayScene
 		mutable std::atomic<bool> dropped{ false };   // the run was let go without it
 	};
 
-	/** @brief The deformed objects' census. */
 	struct BodyCensus
 	{
 		std::uint32_t objects = 0;
@@ -196,10 +193,10 @@ namespace DCLF::Features::RayScene
 		std::uint64_t structureBytes = 0, positionBytes = 0, pageBytes = 0;
 	};
 
-	/** @brief a_planned, as Bodies::TakeCensus has it at a_run's commit, with what the choice of the run's poses found, once it was made. */
+	/** @brief a_planned at a_run's commit, with what the choice of its poses found, once it was made. */
 	BodyCensus WithPoses(const BodyCensus& a_planned, const Run& a_run);
 
-	/** @brief The agreement pass's work in one colour epoch, over the run of the same frame's depth epoch. */
+	/** @brief The agreement pass's work in one colour epoch, over the same frame's depth run. */
 	struct Check
 	{
 		std::uint32_t stamp = 0;            // the run's
@@ -216,7 +213,6 @@ namespace DCLF::Features::RayScene
 		mutable std::atomic<bool> ended{ false };     // the GPU is done with the epoch, or it was let go
 	};
 
-	/** @brief The GPU resources, made once with the scene's. */
 	struct Resources
 	{
 		rhi::Device device;
@@ -249,33 +245,29 @@ namespace DCLF::Features::RayScene
 		org::RunSlots<Check> checks;
 	};
 
-	/** @brief The rays through the 8x8 tiles' centres in the last agreement run, and how many hit. Render thread. */
+	/** @brief The rays through the 8x8 tiles' centres in the last agreement run. Render thread. */
 	struct TileHits
 	{
 		std::uint32_t rays = 0, hits = 0;
 	};
 	TileHits LastTileHits();
 
-	/** @brief Install. The buffers and the commit hook. */
+	/** @brief Install. */
 	void RegisterStructures(Api::InstallContext& a_context);
-	/** @brief The resources of a_scene, or null when the ray scene is unavailable. */
+	/** @brief Null when the ray scene is unavailable. */
 	std::shared_ptr<const Resources> ResourcesOf(const Draws::SceneBuffers& a_scene);
-	/** @brief Install. The build, instance, top level and readback passes. */
+	/** @brief Install. */
 	void RegisterPasses(Api::InstallContext& a_context);
 
-	/** @brief Likewise, of a deformed object's. */
 	rhi::AccelerationStructureBuildInputs BodyInputs(rhi::Span<rhi::RayTracingGeometryDesc> a_geometries);
-	/** @brief The build inputs of a bottom level structure over a_geometries. */
 	rhi::AccelerationStructureBuildInputs BottomInputs(rhi::Span<rhi::RayTracingGeometryDesc> a_geometries);
-	/** @brief Appends the triangles of each of a_ranges. */
 	void AppendTriangles(std::vector<rhi::RayTracingGeometryDesc>& a_out, const GeometryKey& a_key, const std::vector<IndexRange>& a_ranges, const GeometryInputs& a_inputs);
-	/** @brief Of the top level structure over a_count instances in a_instances. */
 	rhi::AccelerationStructureBuildInputs TopInputs(rhi::RayTracingGeometryDesc& a_geometry, rhi::ResourceHandle a_instances, std::uint32_t a_count);
 
-	/** @brief Appends a geometry per partition of a_skin, over its positions at a_offset of a_positions. */
+	/** @brief A geometry per partition of a_skin, over its positions at a_offset. */
 	void AppendBodyParts(std::vector<rhi::RayTracingGeometryDesc>& a_out, const Skin& a_skin, rhi::ResourceHandle a_positions, std::uint64_t a_offset);
 
-	/** @brief The structures' census, as the checks and the holder rows read it. Render thread. */
+	/** @brief Render thread. */
 	struct Census
 	{
 		std::uint32_t geometries = 0;  // the adopted scene's
@@ -297,30 +289,23 @@ namespace DCLF::Features::RayScene
 	};
 	Census TakeCensus();
 
-	/** @brief The words of an agreement run. */
 	struct AgreementResult
 	{
 		std::uint32_t stamp = 0;           // the depth run's
 		BodyCensus bodies;                 // as that run had them
 		std::vector<std::uint32_t> words;  // empty: the frame's colour epoch did not reach the GPU, so there is no picture to compare
 	};
-	/**
-	 * @brief Render thread. Asks the next a_frames frames for the agreement pass. False while one is out. a_surface: its rays also look for
-	 * that kind. The first person's look from the first-person camera.
-	 */
+	/** @brief Render thread. Asks the next a_frames frames for the agreement pass, whose rays also look for a_surface. False while one is out. */
 	bool AskAgreement(std::uint32_t a_frames, Surface a_surface);
-	/**
-	 * @brief Render thread. The results of the runs asked for that the GPU is done with, in order. A frame that never drew its colour
-	 * has one without words. a_done: that was the last.
-	 */
+	/** @brief Render thread. The results the GPU is done with, in order. a_done: that was the last. */
 	std::vector<AgreementResult> TakeAgreements(const Resources& a_resources, bool& a_done);
 
 	inline constexpr std::uint32_t kAgreementRegions = 64;  // checked frames out at a time: a whole burst, however many frames the results take
 	inline constexpr std::uint32_t kAgreementCounters = 48, kAgreementSamples = 8, kAgreementSampleWords = 5;
 	inline constexpr std::uint32_t kAgreementWords = kAgreementCounters + kAgreementSamples * kAgreementSampleWords;
-	/** @brief Install. The agreement pass, in a schedule that has it only with the checks on. */
+	/** @brief Install. Only with the checks on. */
 	void RegisterAgreement(Api::InstallContext& a_context);
-	/** @brief Render thread. A test command's "static", "movers", "walk", "skins", "sway", "land", "budget" or a kind of surface, each with an optional ":<least share in percent>". */
+	/** @brief Render thread. A test command's kind of check, with an optional ":<least share in percent>". */
 	bool AskVerify(const std::string& a_arg, std::string& a_error);
 	bool VerifyAnswered();
 }

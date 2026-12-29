@@ -1,16 +1,8 @@
 // Water's rows beside Core's:
-// - the water row: a table family with one WaterObjectRow per resident water object, named by the object record's
-//   kWaterRecordWord as tree wind's slot is. Written on the scene lane from the property record, so only on events.
-//   Its GPU table is a scene resource read at t42 (Indirect::kObjectRowsRegister), as tree wind's tree rows are: the commits
-//   upload the adopted publication's rows whenever they changed, and the fit holds back an object whose row is past the table.
-// - the water material pool: a frame row set of one WaterMaterialRow per water material, read at t58. The WaterMaterial
-//   shading field names each slot's row. Each row is Port::EvaluateMaterial with this frame's inputs, since fog, the water
-//   lighting and the timer move every frame, plus the normal scroll's rate, which the draw applies up to the render's game time.
-// - the frame row: a one-row frame row set read at t59, Port::TechniqueRows plus the frame inputs the shader needs.
-// The material rows' inputs are Port::CaptureGameFrame, taken by the game half in the shading field's capture. The frame row
-// holds the render's own values (the target size, the camera planes), so it is made per render from Port::CaptureFrame.
-// Advanced Skin's material table (Integrations/AdvancedSkin/SkinMaterials.cpp) and the landscape seams' quad table
-// (Features/Landscape/LandscapeSeams.cpp) are the models.
+// - the water row (t42): one WaterObjectRow per resident water object, written on the scene lane from the property record.
+// - the water material pool (t58): one WaterMaterialRow per material. Fog, water lighting and the timer move every frame, so the game half
+//   evaluates every row again in each kick.
+// - the frame row (t59): made per render, because it holds the render's own values (the target size, the camera planes).
 
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
 #include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
@@ -55,15 +47,10 @@ namespace DCLF::Features::Water::WaterScene
 {
 	namespace
 	{
-		// ---- The water row's table family.
-
 		Api::TableFamilyId rowFamily;           // install
 		Api::CoordinatorComponentId component;  // install
 
-		/**
-		 * @brief The family's columns: the rows, their free list and the generation counter the tags come from. contentEpoch moves at
-		 * every row write, so a commit knows when the GPU table must be uploaded again.
-		 */
+		/** @brief contentEpoch moves at every row write, so a commit knows when to upload the GPU table again. The tags come from the generation counter. */
 		struct WaterRows
 		{
 			std::vector<WaterObjectRow> rows;
@@ -99,7 +86,7 @@ namespace DCLF::Features::Water::WaterScene
 			return static_cast<std::uint32_t>(static_cast<const WaterRows*>(a_columns)->rows.size());
 		}
 
-		/** @brief The row a water property record holds now. Pure. */
+		/** @brief Pure. */
 		WaterObjectRow RowOf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf)
 		{
 			WaterObjectRow row;
@@ -115,11 +102,10 @@ namespace DCLF::Features::Water::WaterScene
 			return row;
 		}
 
-		/** @brief A resident's row given back, if it has one. */
 		void UnlistWater(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot)
 		{
 			auto& tables = a_context.tables;
-			// Every other resident passes here, so it only reads until a row is found.
+			// Every other resident passes here, so only read until a row is found.
 			if (const auto* found = tables.families.Find(rowFamily); !found || found->RowOf(a_slot) == Extensions::kNoFamilyRow)
 				return;
 			auto& family = tables.families.Mutable(rowFamily);
@@ -130,7 +116,7 @@ namespace DCLF::Features::Water::WaterScene
 			a_context.NoteTouched(a_slot);
 		}
 
-		/** @brief A resident's row: taken for a water object and kept up to date, given back for anything else. */
+		/** @brief Takes or updates a water object's row, and gives back anything else's. */
 		void ListWater(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot)
 		{
 			auto& tables = a_context.tables;
@@ -176,21 +162,20 @@ namespace DCLF::Features::Water::WaterScene
 			a_context.NoteTouched(a_slot);
 		}
 
-		// ---- The rows' GPU table at t42. Setup and the commits on the render thread, the requirement on the snapshot builder.
+		// Setup and the commits run on the render thread, the requirement on the snapshot builder.
 
 		Api::SceneResourcesId rowsScene;  // install
 		constexpr std::uint32_t kInitialWaterRows = 256;
 
-		/** @brief The rows' table, made once at setup. Commits write it on the render thread. */
 		struct WaterRowsScene
 		{
 			Draws::Versioned rows;
 			org::services::FilledContents<> filled;  // WaterRows::contentEpoch of the version last uploaded
-			// The frame row (WaterFrameRow), one version that never grows. The depth commit latches it, so each run reads its own.
+			// One version that never grows. The depth commit latches it, so each run reads its own.
 			Draws::Versioned frame;
 		};
 
-		/** @brief Render thread, in a depth commit. The frame row the run's water draws read. Defined with the frame inputs below. */
+		/** @brief Render thread, in a depth commit. */
 		WaterFrameRow CurrentFrameRow();
 
 		const WaterRows* AdoptedRowsOf(const SceneTables& a_tables) { return a_tables.families.Columns<WaterRows>(rowFamily); }
@@ -238,7 +223,7 @@ namespace DCLF::Features::Water::WaterScene
 
 		WaterRowsScene* RowsSceneOf(const Draws::SceneBuffers& a_scene) { return Extensions::SceneResourcesOf<WaterRowsScene>(a_scene, rowsScene); }
 
-		/** @brief Every commit uploads the adopted rows into the version it writes, once per change of their contents. */
+		/** @brief Uploads the adopted rows once per change of their contents. */
 		void CommitRows(const Api::CommitContext& a_commit)
 		{
 			auto* scene = RowsSceneOf(a_commit.scene);
@@ -263,12 +248,9 @@ namespace DCLF::Features::Water::WaterScene
 				a_select.buffer = &scene->rows;
 		}
 
-		// ---- The frame inputs, the material pool and the frame row. Render thread, apart from the producers.
+		// Render thread from here on, apart from the producers.
 
-		/**
-		 * @brief A pool row: the material it evaluates, how many member slots name it, and its normal scroll at the last kick (the
-		 * engine writes it each update from the water clock, wrapped to [0, 1)).
-		 */
+		/** @brief A pool row. The engine writes the scroll each update from the water clock, wrapped to [0, 1). */
 		struct MaterialEntry
 		{
 			const void* material = nullptr;
@@ -278,7 +260,7 @@ namespace DCLF::Features::Water::WaterScene
 			std::array<std::array<float, 4>, 2> scroll{};
 		};
 
-		/** @brief A slot's water material as last resolved. Row 0 means the slot is not a member. */
+		/** @brief Row 0 means the slot is not a member. */
 		struct MemberSlot
 		{
 			const RE::BSGeometry* geometry = nullptr;
@@ -290,7 +272,7 @@ namespace DCLF::Features::Water::WaterScene
 
 		struct PoolState
 		{
-			// Row 0 is no material. A slot naming it reads zeros.
+			// Row 0 is no material, and reads zeros.
 			std::vector<MaterialEntry> rows = std::vector<MaterialEntry>(1);
 			Api::FreeRows freeRows;
 			std::unordered_map<const void*, std::uint32_t> rowOf;
@@ -325,7 +307,7 @@ namespace DCLF::Features::Water::WaterScene
 			return row;
 		}
 
-		// The row keeps its bytes until no render can draw a slot that named it (Api::FreeRows). The pool never shrinks.
+		// The row keeps its bytes until no render can draw a slot that named it. The pool never shrinks.
 		void ReleaseRow(PoolState& a_state, std::uint32_t a_row)
 		{
 			if (!a_row || --a_state.rows[a_row].users)
@@ -335,7 +317,6 @@ namespace DCLF::Features::Water::WaterScene
 			a_state.freeRows.Release(a_row);
 		}
 
-		/** @brief A property's water material now, or null when it is not a water property. */
 		const void* WaterMaterialOf(const RE::BSShaderProperty* a_property)
 		{
 			if (!a_property || a_property->GetRTTI() != Extensions::MaterialPorts()[kMaterialKindWater].rtti)
@@ -350,7 +331,7 @@ namespace DCLF::Features::Water::WaterScene
 			a_capture.Put(a_slot, value);
 		}
 
-		/** @brief Brings a_slot's row up to date. Returns false when it is not a water member. */
+		/** @brief Returns false when a_slot is not a water member. */
 		bool ResolveSlot(PoolState& a_state, const Api::ShadingFieldCapture& a_capture, std::uint32_t a_slot)
 		{
 			auto* geometry = a_slot < a_capture.objectGeometry.size() ? a_capture.objectGeometry[a_slot] : nullptr;
@@ -358,7 +339,7 @@ namespace DCLF::Features::Water::WaterScene
 			if (a_state.slots.size() <= a_slot)
 				a_state.slots.resize(std::size_t(a_slot) + 1);
 			auto& member = a_state.slots[a_slot];
-			// The same water property keeps its type, so only its material can have changed.
+			// The same property keeps its type, so only its material can have changed.
 			if (member.row && member.geometry == geometry && member.property == property && property && property->material == member.material)
 				return true;
 			const void* material = WaterMaterialOf(property);
@@ -403,9 +384,8 @@ namespace DCLF::Features::Water::WaterScene
 			state.gameTime = building ? building->gameTime : 0.0;
 			for (const auto slot : a_capture.changedObjects)
 				ResolveSlot(state, a_capture, slot);
-			// An exception to "events, not polls": the engine can replace a water material without a new shading publication, and no event
-			// reports it. The walk compares pointers and writes only the slots that changed. A slot that leaves takes
-			// the last member's place, which this backward walk has already seen.
+			// An exception to "events, not polls": the engine can replace a water material without any event. The walk compares pointers and writes only
+			// what changed. A slot that leaves takes the last member's place, which this backward walk has already seen.
 			for (std::size_t i = state.members.size(); i-- > 0;)
 				ResolveSlot(state, a_capture, state.members[i]);
 		}
@@ -431,13 +411,10 @@ namespace DCLF::Features::Water::WaterScene
 		// The producers run one at a time in frame order.
 		KeptWholeArray<WaterMaterialRow> producedMaterials;
 
-		// A longer gap between two kicks (a load, a long pause) gives no scroll rate: the render then draws the capture's scroll.
+		// A longer gap between two kicks (a load, a long pause) gives no scroll rate.
 		constexpr double kMaxScrollGap = 0.5;
 
-		/**
-		 * @brief The normal scroll's change a game second since a_entry's last kick, and a_entry takes this kick's scroll. The scroll
-		 * wraps at 1, so each change is taken the short way round. Zero for a new row, a long gap, or game time that did not advance.
-		 */
+		/** @brief Takes this kick's scroll and its change a game second. It wraps at 1, so each change is taken the short way round. */
 		void ScrollRate(MaterialEntry& a_entry, double a_gameTime, const Port::MaterialRow& a_row, WaterMaterialRow& a_out)
 		{
 			const double gap = a_gameTime - a_entry.scrollTime;
@@ -454,7 +431,7 @@ namespace DCLF::Features::Water::WaterScene
 			a_entry.haveScroll = true;
 		}
 
-		/** @brief Game half, in the kick: the pool's materials as it read them, for the diagnostic capture's water record. */
+		/** @brief For the diagnostic capture's water record. */
 		void TraceKick(const PoolState& a_state, const MaterialTableInput& a_input)
 		{
 			std::vector<std::uint32_t> flowing(a_state.rows.size()), tiles(a_state.rows.size());
@@ -481,16 +458,13 @@ namespace DCLF::Features::Water::WaterScene
 			Trace::OnKick(a_state.gameTime, a_state.frame.timer, materials);
 		}
 
-		// Game half: the material rows made so far, posted to the revisions on the render thread. The rows only grow.
+		// Posted to the revisions on the render thread. The rows only grow.
 		std::atomic<std::uint32_t> materialRows{ 0 };
-		// The kick's PoolSizes for the census, which runs on the render thread.
+		// For the census, which runs on the render thread.
 		std::atomic<std::uint32_t> usedRows{ 0 }, poolMembers{ 0 };
 		std::atomic<bool> cameraUnderwater{ false };
 
-		/**
-		 * @brief Game half, right after this frame's capture: every live row, evaluated with this frame. The material's writer is
-		 * TESWaterSystem::Update, on the main thread, which runs the kick too. CaptureMaterials has just resolved each row's material.
-		 */
+		/** @brief Game half, right after this frame's capture. TESWaterSystem::Update writes the materials on the same main thread. */
 		Api::FrameValueInput KickMaterials(const Api::FrameRowSetKick&)
 		{
 			const Engine::LiveReads::HookScope hook;
@@ -551,13 +525,13 @@ namespace DCLF::Features::Water::WaterScene
 			return { a_x ? 1.0f : 0.0f, a_y ? 1.0f : 0.0f, a_z ? 1.0f : 0.0f, a_w ? 1.0f : 0.0f };
 		}
 
-		/** @brief The frame row. a_toPresent is the game seconds from the material rows' ticket to the render's presentation time. */
+		/** @brief a_toPresent is the game seconds from the material rows' ticket to the render's presentation time. */
 		WaterFrameRow FrameRowOf(const Port::FrameInputs& a_frame, float a_toPresent)
 		{
 			using enum FrameRowEntry;
 			WaterFrameRow out;
 			auto at = [&](FrameRowEntry a_entry) -> std::array<float, 4>& { return out.rows[static_cast<std::size_t>(a_entry)]; };
-			// With the Depth bit, so VPOSOffset is written. The other rows do not depend on the descriptor.
+			// The Depth bit makes VPOSOffset written. The other rows do not depend on the descriptor.
 			const auto technique = Port::EvaluateTechnique(Port::Flag::kDepth, a_frame);
 			at(QPosAdjust) = technique.qPosAdjust.OrZero();
 			at(VposOffset) = technique.vposOffset.OrZero();
@@ -574,11 +548,7 @@ namespace DCLF::Features::Water::WaterScene
 			return out;
 		}
 
-		/**
-		 * @brief From the frame camera's capture, at the render's game time (PresentationClock::Frame::gameTime), which lies
-		 * between the ticket's previous capture and its own, so the material rows' scroll rate times the gap lerps the last two
-		 * captures' scrolls.
-		 */
+		/** @brief The render's game time lies between the ticket's previous capture and its own, so the scroll rate lerps the last two captures. */
 		WaterFrameRow CurrentFrameRow()
 		{
 			const double toPresent = Snapshot::PresentationClock::Current().gameTime - FrameGlobals::Current().gameTime;

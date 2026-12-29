@@ -1,11 +1,8 @@
 #pragma once
 
-// Which deformed objects a run poses (RayPoses.cpp), and the check of it (RayPoseCheck.cpp).
-//
-// A run poses an object whose pose is another one than its positions have, and only then refits its structure. What makes a pose is known
-// once the frame's values are (FrameValues::AfterValues). At the depth epoch's commit their job may still run. So the commit makes the
-// structures and lists the objects, and the choice comes later: on the values' job, or at the commit when that is done. The passes that
-// pose and refit are recorded after it.
+// Which deformed objects a run poses: those whose pose differs from their positions. That is known only once the frame's values are
+// (FrameValues::AfterValues), so the depth commit lists the objects and the choice comes later. The passes that pose and refit are
+// recorded after it.
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayStructures.h"
@@ -25,10 +22,10 @@ namespace SceneRenderer
 
 namespace DCLF::Features::RayScene
 {
-	/** @brief What an object's positions are made from, but for the rows that DrawnChanges follows. Equal keys and unchanged rows give the same positions. */
+	/** @brief What an object's positions are made from, besides the rows DrawnChanges follows. */
 	struct PoseKey
 	{
-		/** @brief Values of wind that are not a count of its changes (TreeWind::Wind::changes, or with kFades that of its fades). */
+		/** @brief Values of wind that are not a count of its changes. */
 		static constexpr std::uint64_t kUnknown = 0, kRest = 1, kConstant = 2, kShadingRow = 3, kCounts = 4, kFades = 1ull << 63;
 
 		std::shared_ptr<const Skin> skin;
@@ -39,10 +36,7 @@ namespace DCLF::Features::RayScene
 		std::array<float, 4> lowered{};  // LOD land's
 	};
 
-	/**
-	 * @brief The pose an object's positions have. Only the choices read and write it, one after the other. It goes with the structure and
-	 * the positions, so new ones have none.
-	 */
+	/** @brief The pose an object's positions have. Only the choices touch it, one after the other. New positions have none. */
 	struct BodyPose
 	{
 		// What a run found out about the object's vertices (PoseRun::weighings). Below 0 until then.
@@ -59,7 +53,6 @@ namespace DCLF::Features::RayScene
 		bool refit = false;                  // the structure was refit since
 	};
 
-	/** @brief An object of a run, with all that its pose and its structure need. */
 	struct PoseCandidate
 	{
 		std::shared_ptr<BodyPose> pose;
@@ -74,7 +67,6 @@ namespace DCLF::Features::RayScene
 		bool proven = false;  // the GPU finished a build of the structure. Else this run builds it, whatever the pose is.
 	};
 
-	/** @brief An object's row of the check: what became of it in the run. */
 	struct PoseVerdict
 	{
 		enum class What : std::uint8_t
@@ -93,7 +85,6 @@ namespace DCLF::Features::RayScene
 		float distance = 0.0f;
 	};
 
-	/** @brief One run's poses: the candidates from the commit to the choice, and then the work. */
 	struct PoseRun
 	{
 		std::vector<PoseCandidate> candidates;  // those whose structure has to be built come first
@@ -123,22 +114,21 @@ namespace DCLF::Features::RayScene
 		std::vector<PoseVerdict> verdicts;  // by the row of the results
 	};
 
-	/** @brief Appends a_body's jobs, one per vertex buffer. */
+	/** @brief One job per vertex buffer. */
 	void AppendJobs(std::vector<DeformJob>& a_out, const PoseCandidate& a_body);
-	/** @brief The choice. a_run is the one a_poses is of. */
+	/** @brief a_run is the one a_poses is of. */
 	void ChoosePoses(const DrawnChanges& a_changes, const std::shared_ptr<const Run>& a_run, PoseRun& a_poses);
 
 	inline constexpr std::uint32_t kWeightObjects = 1024, kWeightValues = 2, kWeightRows = kWeightObjects * kWeightValues;  // weighed in a run
 	inline constexpr std::uint32_t kWeightRegions = 8;                                                                      // runs that weigh objects, out at a time
 	inline constexpr std::uint32_t kPoseCheckRows = 8192;                                                                   // objects compared in a run
 	inline constexpr std::uint32_t kPoseCheckRegions = 64;                                                                  // checked runs out at a time
-	/** @brief Render thread, in the commit, before the choice. Gives the run a place for the check's results when one was asked for. */
+	/** @brief Render thread, in the commit, before the choice. */
 	void PreparePoseCheck(const Resources& a_resources, const std::shared_ptr<const Run>& a_run);
-	/** @brief Render thread, likewise after the structures' commit found what the GPU is done with. Takes the results and judges them. */
+	/** @brief Render thread, after the structures' commit found what the GPU is done with. */
 	void FollowPoseCheck(const Resources& a_resources, std::uint32_t a_completed);
-	/** @brief Render thread. Asks for a check of a_frames runs in which at most a_mostIdle percent of the posed triangles had not moved. */
+	/** @brief Render thread. Fails when more than a_mostIdle percent of the posed triangles had not moved. */
 	void AskPoseCheck(double a_mostIdle, std::uint32_t a_frames);
 	bool PoseCheckAnswered();
-	/** @brief The world's end. */
 	void DropPoseCheck();
 }

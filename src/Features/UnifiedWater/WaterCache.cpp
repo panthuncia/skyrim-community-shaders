@@ -306,11 +306,10 @@ bool WaterCache::GenerateCaches(bool a_atStart)
 	buildProgress.Start(static_cast<uint32_t>(worldSpaces.size()));
 	async.running.store(true);
 	async.remaining.store(1, std::memory_order_relaxed);
-	// Set before the jobs start: the last one goes on to load the caches, which is a step of its own.
+	// Set before the jobs start, because the last one goes on to load the caches.
 	LoadWatchdog::SetStep("building worldspace caches", "the worldspace with a 'Building disk cache' line but no 'Cache generated' line is stuck; check the plugins that edit it");
 
-	// Each world space is a job. The game's start waits for them, so they take every worker there. In play they stay on the blocking
-	// lane, out of the frames' way.
+	// The game's start waits for these jobs, so they take every worker there. In play they stay on the blocking lane, out of the frames' way.
 	const auto lane = a_atStart ? RenderGraph::Frame::Executor::Preparation : RenderGraph::Frame::Executor::Streaming;
 	logger::info("[Unified Water] [Cache] Starting async disk cache build for {} WorldSpaces", buildProgress.total.load());
 
@@ -346,7 +345,7 @@ bool WaterCache::GenerateCaches(bool a_atStart)
 			FinishBuildJob();
 		}
 	}
-	// The dispatch's own count: the caches load once every job is done, here when none ran.
+	// The dispatch's own count, so the caches load even when no job ran.
 	FinishBuildJob();
 
 	return true;
@@ -356,7 +355,7 @@ void WaterCache::FinishBuildJob()
 {
 	if (async.remaining.fetch_sub(1, std::memory_order_acq_rel) != 1)
 		return;
-	// The last job, or the dispatch when every job ended first. Loading reads the files, so it stays on the blocking lane.
+	// Loading reads the files, so it stays on the blocking lane.
 	const bool posted = RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "water cache load", [this] {
 		buildProgress.Stop();
 		logger::info("[Unified Water] [Cache] Disk caches generated in {} ms  ({} / {} complete - {} failed)", buildProgress.ElapsedMs(), buildProgress.completed.load(), buildProgress.total.load(), buildProgress.failed.load());
@@ -831,7 +830,7 @@ void WaterCache::ShrinkPluginCopies()
 		constexpr std::uint32_t kBufferBytes = 0x10000;  // the engine's own, for a file opened without a size
 		std::uint64_t freed = 0;
 		for (auto* copy : copies) {
-			// The copy of a file the engine holds in memory as a whole reads that memory and has no file of its own.
+			// A file the engine holds in memory as a whole has no file of its own.
 			if (!copy->file || copy->bufferAllocSize <= kBufferBytes)
 				continue;
 			freed += copy->bufferAllocSize - kBufferBytes;
@@ -849,7 +848,6 @@ bool WaterCache::TryGetCellData(RE::TESWorldSpace* worldSpace, RE::TESFileArray*
 {
 	const auto open = [&](RE::TESFile* a_file) {
 		auto* copy = a_file->Duplicate();
-		// The game's loading thread gets the file itself, which stays as the engine opened it.
 		if (copy && copy != a_file)
 			copies.insert(copy);
 		return copy;
@@ -998,7 +996,7 @@ bool WaterCache::TryReadCacheFromFile(const std::string& name, WorldSpaceHeader&
 		return false;
 	}
 
-	// From the open file. Under a mod manager's virtual folder a query by path may not find a file that was just written.
+	// Under a mod manager's virtual folder, a query by path may not find a file that was just written.
 	ifs.seekg(0, std::ios::end);
 	const auto end = static_cast<std::streamoff>(ifs.tellg());
 	ifs.seekg(sizeof(header));

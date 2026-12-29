@@ -1,7 +1,5 @@
 #pragma once
 
-// The first-person view's own frame state. Core keeps the rest of the view's slot in IndirectDraws::ViewState.
-
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Views.h"
@@ -25,7 +23,7 @@ namespace DCLF::Features::FirstPerson
 		RE::NiPoint3 eye;
 		Draws::PreviousCamera previous;
 		std::uint64_t previousRender = ~0ull;
-		// The frame whose depth epoch built the sequences the colour epoch draws.
+		// Whose depth epoch built the sequences the colour epoch draws.
 		std::uint32_t depthFrame = ~0u;
 		// Since the last report.
 		std::uint64_t frames = 0, latched = 0, depthEpochs = 0, colourEpochs = 0;

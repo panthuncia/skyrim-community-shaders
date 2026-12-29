@@ -1,12 +1,9 @@
-// Drawcall Limit Fix. The ray scene's instances: one per object slot, from the rows this frame's depth pass draws with (RayPasses.cpp),
-// and the object's row for the shaders that trace (Common/RayScene.hlsli).
-//
-// Instance i is object slot i, and names it. A slot the ray scene does not hold, whose structure is not built yet, or that is hidden, gets no bottom
-// level structure, which makes it inactive. So does one that faded out, and a cutout whose texture is not loaded, which the depth pass does not draw either.
-//
-// Fades follow the depth pass's cull (BuildDrawsCS.hlsl, StampFrustum). For a fade root that was in view last frame, FadeStateCS decided
-// whether it is drawn. Out of view nothing steps the root, so the object's distance decides. A ray has no partial cover: an object that is
-// fading is there whole.
+// The ray scene's instances, one per object slot, from the rows this frame's depth pass draws with (RayPasses.cpp), and the object's row for
+// the shaders that trace (Common/RayScene.hlsli).
+// A slot gets no bottom level structure, which makes it inactive, when the ray scene does not hold it, its structure is not built yet, it
+// is hidden or faded out, or it is a cutout whose texture is not loaded, which the depth pass does not draw either.
+// Fades follow the depth pass's cull (BuildDrawsCS.hlsl, StampFrustum): FadeStateCS decides for a fade root that was in view last frame,
+// else the object's distance does. A ray has no partial cover, so a fading object is there whole.
 //
 
 #include "Common/DCLFPlacement.hlsli"
@@ -115,8 +112,8 @@ FadeNodeState RootState(uint a_root, FadeRootStatic a_row)
 	return a_row.Initial;
 }
 
-// Whether an object faded out. Mirrors BuildDrawsCS.hlsl's RootDecides, but for one case: a root that was never in view and is at fade 0
-// stays, because it would fade in only when the camera sees it, and a ray may see it before. a_fading: it is drawn in part, so the depth pass leaves it to the forward pass.
+// Mirrors BuildDrawsCS.hlsl's RootDecides, but a root that was never in view and is at fade 0 stays: a ray may see it before the camera
+// does. a_fading: it is drawn in part, so the depth pass leaves it to the forward pass.
 bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 {
 	a_fading = (a_row.Geometry & kFading) != 0;
@@ -129,8 +126,8 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 				a_fading = a_fading || state.CurrentFade < 1.0f;
 				return (state.Verdict & kFadeVerdictDrawn) == 0;
 			}
-			// The engine hides a root this way, whatever its distance: object LOD that loaded cells cover, and references that wait for their
-			// LOD to go. A root of another class, or of LOD type 6, ignores it.
+			// The engine hides a root this way at any distance: object LOD that loaded cells cover, and references that wait for their LOD to go. A
+			// root of another class, or of LOD type 6, ignores it.
 			if (root.FadeAmount == 0.0f && (root.Bits & 3u) != 3u && ((state.Levels >> 8) & 0xFu) != 6u)
 				return true;
 		}
@@ -143,7 +140,7 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 	const uint a_slot = LinearThread(a_thread.xy, 64);
 	RWStructuredBuffer<uint> frame = ResourceDescriptorHeap[FrameIndex];
 	if (Begin) {
-		// One thread writes the whole row, each word once: nothing orders two threads' writes of one word.
+		// One thread writes the whole row, since nothing orders two threads' writes of one word.
 		if (a_slot == 0) {
 			[unroll] for (uint word = 5; word < 32; ++word)
 			{
@@ -159,7 +156,7 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 			frame[9] = ObjectsIndex;
 			frame[11] = RangesIndex;
 			frame[12] = PartsIndex;
-			// The structure has one instance at least. Without objects nothing below writes it, and it may name an ended world's.
+			// The structure has at least one instance, which nothing below writes without objects, and it may name an ended world's.
 			if (ObjectCount == 0) {
 				RWStructuredBuffer<Instance> first = ResourceDescriptorHeap[InstancesIndex];
 				first[0] = (Instance)0;
@@ -180,7 +177,7 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 		StructuredBuffer<Mesh> meshes = ResourceDescriptorHeap[MeshesIndex];
 		uint geometry = (row.Geometry & kGeometryMask) - 1;
 		uint2 structure = addresses[geometry];
-		// While the wind reaches a tree, it has a mesh of its own.
+		// While the wind reaches a tree, it draws a mesh of its own.
 		if (row.Swaying && any(addresses[row.Swaying - 1])) {
 			geometry = row.Swaying - 1;
 			structure = addresses[geometry];
@@ -189,7 +186,7 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 		bool fading;
 		const bool fadedOut = FadedOut(row, placement.LodFadeNode.xyz, fading);
 		fading = fading && !fadedOut;
-		// In first person the frame hides the player's body from every view (kHiddenBoundRadius), also from what decides fades.
+		// In first person the frame hides the player's body from every view (kHiddenBoundRadius).
 		const bool hidden = placement.Bound.w < 0.0f;
 		const bool mapHidden = (row.Material & kMaterialMapHidden) && (TestFlags & kMapHides);
 		const bool shown = !mapHidden && (hidden || !fadedOut || (TestFlags & kTestSkipFades));
@@ -205,7 +202,7 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 		object.Material = row.Material & kMaterialSlotMask;
 		object.AlphaRef = (row.Material >> 24) / 255.0f;
 		object.Ranges = mesh.Ranges;
-		// A row a frame patch writes is read from the frame's copy, as the draws do (DCLFObjects.hlsli, DCLFSequenceRows).
+		// A row that a frame patch writes is read from the frame's copy, as the draws do (DCLFObjects.hlsli, DCLFSequenceRows).
 		object.Texcoord = float4(0.0f, 0.0f, 1.0f, 1.0f);
 		object.Texture = object.Sampler = object.Normal = object.NormalSampler = object.Padding = 0;
 		object.Opacity = 1.0f;
@@ -254,10 +251,10 @@ bool FadedOut(Row a_row, float3 a_fadeNode, out bool a_fading)
 				world[i] = late ? placement.PreviousWorld[i] : placement.World[i];
 				instance.Transform[i] = float4(world[i].xyz, world[i].w - InstanceAnchor[i]);
 			}
-			// Rays tell front from back in the mesh's own space, the rasterizer on the screen: a mirrored object differs.
+			// Rays tell front from back in the mesh's own space, the rasterizer on the screen, so a mirrored object differs.
 			const bool mirrored = dot(world[0].xyz, cross(world[1].xyz, world[2].xyz)) < 0.0f;
 			uint flags = ((row.Geometry & kTwoSided) ? kInstanceCullDisable : 0) | (mirrored ? kInstanceFrontCounterClockwise : 0);
-			// Structures are built opaque, because objects with and without holes share a mesh's.
+			// Structures are built opaque, because objects with and without holes share them.
 			if ((cutout || (seeThrough && object.Texture != 0)) && !(TestFlags & kTestSkipAlpha))
 				flags |= kInstanceForceNonOpaque;
 			uint mask = surface != kRaySceneSurfaceSolid ? RayScene_MaskOf(surface) : cutout ? kRaySceneCutout :

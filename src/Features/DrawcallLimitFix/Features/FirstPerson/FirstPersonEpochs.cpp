@@ -1,5 +1,4 @@
-// The first-person view's two epochs and its report lines. The depth epoch has no epoch of its own. Its passes run
-// inside the main depth commit. The colour epoch runs at Main::RenderFirstPersonView's accumulator render. Render thread.
+// The depth passes run inside the main depth commit. The colour epoch runs at Main::RenderFirstPersonView's accumulator render. Render thread.
 
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPersonView.h"
 #include "Utils/Zones.h"
@@ -24,19 +23,15 @@ namespace DCLF::Features::FirstPerson
 {
 	namespace
 	{
-		// f1stPersonFarDepthRange and its ControlDriven variant, picked by RenderDepth's second argument.
+		// f1stPersonFarDepthRange, picked by RenderDepth's second argument.
 		constexpr Engine::Offset kFarDepthRange{ { 388994 }, { 512174 } }, kFarDepthRangeControlDriven{ { 388997 }, { 512176 } };
 
 		constexpr std::size_t kDepthRangeOffset = 40 * 16 + 3 * sizeof(float);  // CameraPosAdjust.w in VS_PerFrame
 
 		using ViewSubmit = IndirectDraws::ViewSubmit;
 
-		// Builds VS_PerFrame (b12) for the first-person camera: the world camera's rotation at the first-person eye (DrawWorld +0x00, the
-		// first-person node's position, in world space), with the first-person camera's frustum and port. The first-person eye is not the
-		// world camera's position: while the player runs it trails it by about one update's step. The view is the render's
-		// drawn main camera (Snapshot::FrameCamera::View: the presentation blend and late look) and the eye is its drawn first-person eye
-		// (Snapshot::FrameCamera::FirstPersonEye). FrameValues places the first-person members relative to the same eye, so they keep
-		// their place on screen.
+		// VS_PerFrame (b12): the drawn main camera's rotation at the drawn first-person eye, with the first-person camera's frustum and port. That eye
+		// trails the world camera by about one update's step while the player runs. FrameValues places the members relative to the same eye.
 		bool CaptureCamera(FirstPersonFrame& a_f)
 		{
 			auto& f = a_f;
@@ -50,8 +45,7 @@ namespace DCLF::Features::FirstPerson
 			eyeWorld = taken.eye;
 			if (const auto& drawn = Snapshot::FrameCamera::View(); drawn.valid) {
 				world.rotate = drawn.rotation;
-				// The drawn first-person eye, where FrameValues places the members; the drawn camera's position when the sample has no
-				// eye, as FrameValues falls back to.
+				// FrameValues falls back to the drawn camera's position too.
 				RE::NiPoint3 eye = drawn.position;
 				Snapshot::FrameCamera::FirstPersonEye(eye);
 				if constexpr (Snapshot::MotionTrace::kBuilt) {
@@ -64,14 +58,13 @@ namespace DCLF::Features::FirstPerson
 			const RE::NiPoint3 eye{ eyeWorld[0], eyeWorld[1], eyeWorld[2] };
 			// The rows were sampled before the first-person shift, so the eye must be the world eye too.
 			view.eye = { eye.x, eye.y, eye.z };
-			// Jittered, like the engine's first-person draws. After a render without this view, as in third person, the previous
-			// camera is the current one.
+			// Jittered, like the engine's first-person draws. After a render without this view the previous camera is the current one.
 			const auto render = Scene::FrameView::Get().RenderSerial();
 			const Draws::PreviousCamera current{ view.viewProj, eye };
 			f.perFrame.fill(std::byte{ 0 });
 			Draws::PerFrameBlock(view, Draws::FrameBlockNow(), true, render - f.previousRender <= 1 ? &f.previous : &current, f.perFrame.data());
-			// CameraPosAdjust.w: the largest depth of the view's viewport, for the effects' soft fade (Effect.hlsl). The view reads the main
-			// view's frame rows, so its camera block is the only place for a value of its own.
+			// The largest depth of the view's viewport, for the effects' soft fade (Effect.hlsl). The view reads the main view's frame rows, so only its
+			// camera block can hold a value of its own.
 			const float depthRange = IndirectDraws::Get().ViewDepthRange(gView);
 			std::memcpy(f.perFrame.data() + kDepthRangeOffset, &depthRange, sizeof(depthRange));
 			f.viewProj = view.viewProj;
@@ -84,7 +77,7 @@ namespace DCLF::Features::FirstPerson
 
 	void TakeDepthRange(bool a_controlDriven)
 	{
-		// The depth range is a revision input. Setting it here keeps the change outside any epoch's execution.
+		// A revision input, so it is set outside any epoch's execution.
 		auto& draws = IndirectDraws::Get();
 		if (draws.ViewState(gView))
 			draws.SetViewDepthRange(gView, *REL::Relocation<float*>{ REL::Offset(a_controlDriven ? kFarDepthRangeControlDriven : kFarDepthRange) });
@@ -118,10 +111,10 @@ namespace DCLF::Features::FirstPerson
 			return skip(0);
 		if (!draws.ViewCovered(gView))
 			return skip(1);
-		// Main::Draw sets the camera up before RenderDepth, so it is already this frame's here.
+		// Main::Draw sets the camera up before RenderDepth.
 		if (!CaptureCamera(f))
 			return skip(2);
-		// The passes are committed into the main depth commit. If that did not commit, nothing is drawn.
+		// If the main depth commit did not commit, nothing is drawn.
 		IndirectDraws::ViewListed listed;
 		switch (draws.TakeViewInputs(gView, IndirectDraws::ViewInputsFrom::DepthThisFrame, listed)) {
 		case IndirectDraws::ViewInputsTaken::Stale:
@@ -158,7 +151,6 @@ namespace DCLF::Features::FirstPerson
 		auto skip = [&](std::uint32_t a_cause) { ++f.skipped[a_cause]; };
 		if (!Extensions::ViewRegistered(gView) || !f.latch || f.latchFrame != frameNumber || !draws.ViewCovered(gView))
 			return;
-		// The colour epoch draws what this frame's depth epoch culled.
 		if (f.depthFrame != frameNumber)
 			return skip(6);
 		IndirectDraws::ViewListed listed;

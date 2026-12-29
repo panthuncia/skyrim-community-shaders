@@ -1,6 +1,5 @@
-// The water port's pure functions: BSWaterShader's SetupTechnique, SetupMaterial and SetupGeometry, and GetRenderPasses.
-// SE 1.5.97 and AE 1.6.1170 compute the same.
-// Each value is computed in the engine's operation order, so the results match the engine's bit for bit.
+// The water port's pure functions. SE 1.5.97 and AE 1.6.1170 compute the same. Each value is computed in the engine's operation order, so
+// the results match bit for bit.
 
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
 
@@ -25,12 +24,11 @@ namespace DCLF::Features::Water::Port
 	{
 		using namespace DirectX;
 
-		// State::ModifyShaderLookup drops these bits of a water descriptor, by ShaderCache's names.
+		// The bits State::ModifyShaderLookup drops.
 		static_assert(kRuntimeBits == (static_cast<std::uint32_t>(SIE::ShaderCache::WaterShaderFlags::Reflections) |
 										  static_cast<std::uint32_t>(SIE::ShaderCache::WaterShaderFlags::Cubemap) |
 										  static_cast<std::uint32_t>(SIE::ShaderCache::WaterShaderFlags::Interior)));
 
-		// BSWaterShaderMaterial fields SetupMaterial reads.
 		constexpr std::size_t kShallowColor = 0x60;  // rgb and sun sparkle power
 		constexpr std::size_t kDeepColor = 0x70;
 		constexpr std::size_t kReflectionColor = 0x80;
@@ -48,9 +46,9 @@ namespace DCLF::Features::Water::Port
 		constexpr std::size_t kFogAmount = 0x160;
 		constexpr std::size_t kFresnelAmount = 0x170;
 
-		// The constants the engine's code holds (SE 229957, 305338 and 229662; the same values on AE).
+		// SE 229957, 305338 and 229662; the same values on AE.
 		constexpr float kSpecularRadiusScale = std::bit_cast<float>(0x3DCCCCCDu);  // 0.1
-		// TextureProj's texture space: x and y halved and offset by a half, as rows.
+		// x and y halved and offset by a half, as rows.
 		const XMFLOAT4X4 kTextureSpace{ 0.5f, 0.0f, 0.0f, 0.5f, 0.0f, 0.5f, 0.0f, 0.5f, 0.0f, 0.0f, 0.5f, 0.5f, 0.0f, 0.0f, 0.0f, 1.0f };
 
 		float ReadFloat(MaterialBytes a_bytes, std::size_t a_offset)
@@ -123,7 +121,6 @@ namespace DCLF::Features::Water::Port
 			return out;
 		}
 
-		/** @brief Linear Lighting's colour conversion, as its hooks call it. Only while it is active. */
 		RE::NiColor ToWorking(const RE::NiColor& a_color) { return globals::features::linearLighting.SRGBToWorking(a_color); }
 	}
 
@@ -287,7 +284,6 @@ namespace DCLF::Features::Water::Port
 		const float clamp = a_frame.hasFog ? a_frame.fogClamp : 0.0f;
 		const float inverseRange = 1.0f / (fogFar - fogNear);
 
-		// VS b1.
 		vs[3] = Copy(a_material, kNormalScroll);
 		vs[4] = Copy(a_material, kNormalScroll + 16);
 		vs[5] = Copy(a_material, kUvScale);
@@ -296,8 +292,7 @@ namespace DCLF::Features::Water::Port
 		vs[2] = Make(a_frame.fogFarColor[0], a_frame.fogFarColor[1], a_frame.fogFarColor[2], clamp);
 		vs[5].v[3] = power;
 
-		// PS b1, in SetupMaterial's order.
-		// The game half's inputs have no target size (CaptureGameFrame): DCLF's draws take it from the frame row's VPOSOffset.
+		// The game half's inputs have no target size: DCLF's draws take it from the frame row's VPOSOffset.
 		const float inverseWidth = a_frame.renderWidth ? 1.0f / static_cast<float>(a_frame.renderWidth) : 0.0f;
 		const float inverseHeight = a_frame.renderHeight ? 1.0f / static_cast<float>(a_frame.renderHeight) : 0.0f;
 		ps[12] = Make(a_frame.ssrEnabled ? a_frame.ssrIntensity : 0.0f, a_frame.ssrBlur, inverseWidth, inverseHeight);
@@ -315,7 +310,6 @@ namespace DCLF::Features::Water::Port
 		if (specularRadius < 1.0f)
 			specularRadius = 1.0f;
 		ps[3] = Make(ReadFloat(a_material, kFresnelAmount), power, ReadFloat(a_material, kSpecularPower), specularRadius);
-		// BlendRadius.w is never written.
 		ps[4] = Make(ReadFloat(a_material, kBlendRadiusXY), ReadFloat(a_material, kBlendRadiusXY + 4), ReadFloat(a_material, kBlendRadiusZ), 0.0f, 0x7);
 		ps[5] = Copy(a_material, kVarAmounts);
 		ps[7] = Copy(a_material, kWaterParams);
@@ -326,7 +320,7 @@ namespace DCLF::Features::Water::Port
 		ps[11] = Copy(a_material, kDepthProperties);
 		ps[6] = Copy(a_material, kAmplitude);
 
-		// Linear Lighting: working-space rgb times the working-space water lighting. w stays the engine's.
+		// w stays the engine's.
 		if (a_frame.linearLighting) {
 			const auto lighting = ToWorking(RE::NiColor{ light[0], light[1], light[2] });
 			auto rewrite = [&](Row& a_row, std::size_t a_offset) {
@@ -350,7 +344,6 @@ namespace DCLF::Features::Water::Port
 		out.flowX = a_object.flowX;
 		out.flowY = a_object.flowY;
 
-		// Unified Water's flowmap stands in for the engine's flowmap globals and the property's cell fields.
 		std::int32_t flowmapSize = a_frame.flowmapSize;
 		std::array<float, 2> meshFlowCellOffset = a_frame.meshFlowCellOffset;
 		const auto& uw = a_frame.unifiedWater;
@@ -366,7 +359,6 @@ namespace DCLF::Features::Water::Port
 			out.cellY = y;
 		}
 
-		// ObjectUV: 1 in x for property bit 8, the flowmap's size and offset with kEnableFlowmap, else 0 in x. Only those are written.
 		if (a_object.waterFlags & kWaterFlagVertexColors)
 			Set(out.objectUV, 0, 1.0f);
 		else if (a_object.waterFlags & kWaterFlagFlowmap) {
@@ -376,7 +368,7 @@ namespace DCLF::Features::Water::Port
 		} else
 			Set(out.objectUV, 0, 0.0f);
 
-		// CellTexCoordOffset, with the Flowmap bit only. The displacement mesh (Wading) reads the frame's global instead.
+		// The displacement mesh (Wading) reads the frame's global instead.
 		if (a_descriptor & Flag::kFlowmap) {
 			if (a_descriptor & Flag::kWading)
 				out.cellTexCoordOffset = Make(a_frame.displacementOffset[0], a_frame.displacementOffset[1], a_frame.displacementOffset[2], a_frame.displacementOffset[3]);
@@ -398,14 +390,13 @@ namespace DCLF::Features::Water::Port
 		GeometryRows out;
 		const auto object = ObjectMatrix(a_object.world, a_frame.posAdjust);
 		const auto viewProj = LoadMatrix(a_frame.viewProj);
-		// D3DXMatrixMultiplyTranspose and D3DXMatrixTranspose.
 		const auto worldViewProj = Store(XMMatrixMultiplyTranspose(XMLoadFloat4x4(&object), XMLoadFloat4x4(&viewProj)));
 		out.worldViewProj = Rows(worldViewProj);
 		out.world = Rows(Store(XMMatrixTranspose(XMLoadFloat4x4(&object))));
-		// PreviousWorld is the current world with the previous position adjust, not the object's previous world.
+		// The current world with the previous position adjust, not the object's previous world.
 		const auto previous = ObjectMatrix(a_object.world, a_frame.previousPosAdjust);
 		out.previousWorld = Rows(Store(XMMatrixTranspose(XMLoadFloat4x4(&previous))));
-		// The texture space times the transposed world-view-projection, stored as it is, as its columns are rows (SE 100609).
+		// Stored as it is, because its columns are rows (SE 100609).
 		out.textureProj = Rows(Store(XMMatrixMultiply(XMLoadFloat4x4(&kTextureSpace), XMLoadFloat4x4(&worldViewProj))));
 		const auto& p = a_object.plane;
 		const auto& eye = a_frame.eyePosition;
@@ -416,7 +407,7 @@ namespace DCLF::Features::Water::Port
 
 	namespace
 	{
-		/** @brief Writes variables into the six groups at their placements, in the engine's order, so aliased writes land as they do. */
+		/** @brief Writes variables in the engine's order, so aliased writes land as they do there. */
 		class Writer
 		{
 		public:
@@ -461,14 +452,13 @@ namespace DCLF::Features::Water::Port
 	{
 		Constants out;
 		Writer w(out);
-		// SetupTechnique.
 		w.Ps(PsVariable::VPOSOffset, a_technique.vposOffset);
 		w.Ps(PsVariable::PosAdjust, a_technique.posAdjust);
 		w.Vs(VsVariable::QPosAdjust, a_technique.qPosAdjust);
 		w.Ps(PsVariable::CameraDataWater, a_technique.cameraData);
 		w.Ps(PsVariable::SunDir, a_technique.sunDir);
 		w.Ps(PsVariable::SunColor, a_technique.sunColor);
-		// SetupMaterial. NormalsScale.w, the far colours' w and FresnelRI.y come last in the engine but write their own floats.
+		// NormalsScale.w, the far colours' w and FresnelRI.y come last in the engine but write their own floats.
 		const auto& vs = a_material.vs;
 		const auto& ps = a_material.ps;
 		w.Vs(VsVariable::NormalsScroll0, vs[3]);
@@ -491,7 +481,6 @@ namespace DCLF::Features::Water::Port
 		w.Ps(PsVariable::FogFarColor, ps[9]);
 		w.Ps(PsVariable::DepthControl, ps[11]);
 		w.Ps(PsVariable::NormalsAmplitude, ps[6]);
-		// SetupGeometry.
 		w.Vs(VsVariable::WorldViewProj, a_geometry.worldViewProj);
 		w.Vs(VsVariable::World, a_geometry.world);
 		w.Vs(VsVariable::PreviousWorld, a_geometry.previousWorld);

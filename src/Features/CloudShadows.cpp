@@ -129,8 +129,7 @@ void CloudShadows::NoteGraphCloudLayer(int side, int layer)
 {
 	if (side < 0 || side >= 6 || layer < 0 || layer >= kMaxCloudLayers)
 		return;
-	// The layer starts empty, and the graph draws the face's earlier layers into it again. The clears are layer operations of the
-	// SkyReflections run that draws this face, before its draws.
+	// The graph draws the face's earlier layers into it again. The clears run in this face's SkyReflections run, before its draws.
 	CheckResourcesSide(side);
 	ClearLayerFace(layer, side, LayerOpPoint::SkyReflections);
 	renderedLayersMask[side] |= (1u << layer);
@@ -190,7 +189,6 @@ void CloudShadows::ReflectionsPrepass()
 			if (!std::exchange(occlusionClearedWithoutClouds, true))
 				cloudlessClear.Request();
 			if (cloudlessClear.Due()) {
-				// Layer operations of the ReflectionsPrepass run that follows, before its occlusion copy.
 				for (int face = 0; face < 6; ++face)
 					ClearLayerFace(kMaxCloudLayers - 1, face, LayerOpPoint::ReflectionsPrepass);
 				CloudShadowsPasses::Get().TakeWithLayerOps(cloudlessClear);
@@ -200,8 +198,7 @@ void CloudShadows::ReflectionsPrepass()
 			occlusionClearedWithoutClouds = false;
 		}
 
-		// The ReflectionsPrepass anchor, which follows, copies the last layer into the occlusion cubemap. It copies only a changed
-		// occlusion while the window is current, since nothing reads it otherwise.
+		// The next ReflectionsPrepass run copies the last layer into the occlusion cubemap, which nothing reads while the window is not current.
 		if (occlusionChanged && captureWindow.IsCurrent(CaptureFrame())) {
 			CloudShadowsPasses::Get().QueueOcclusionCopy();
 			captureWindow.Copied();
@@ -226,8 +223,7 @@ void CloudShadows::PostPostLoad()
 
 void CloudShadows::EarlyPrepass()
 {
-	// Layer operations of the EarlyPrepass run that follows the features' EarlyPrepass. The faces' own stage has no place for them:
-	// it runs the layer operations of all its faces before the first face's clouds are drawn.
+	// These run at the next EarlyPrepass. The faces' own stage would run them before the first face's clouds are drawn.
 	for (int side = 0; side < 6; ++side)
 		if (drawnSides & (1u << side))
 			PropagateToCompletion(side);

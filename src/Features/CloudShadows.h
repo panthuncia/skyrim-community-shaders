@@ -14,10 +14,7 @@ private:
 public:
 	static constexpr int kMaxCloudLayers = 32;
 
-	/**
-	* @brief Cloud Shadows' snapshot block: the sky's state and its cloud layers' geometry, captured on the game thread. The layer
-	* keys identify the engine's cloud geometry by address only; nothing dereferences them.
-	*/
+	/** @brief The sky's state and its cloud layers' geometry. The layer keys are addresses that nothing dereferences. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::CloudShadows;
@@ -28,7 +25,7 @@ public:
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Fills the block from the sky. Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
+	/** @brief Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 	struct alignas(16) Settings
@@ -78,29 +75,19 @@ public:
 	uint32_t globalRenderedMask = 0;
 	/** @brief A bit per face drawn since the last EarlyPrepass, whose layers it still has to propagate. */
 	uint32_t drawnSides = 0;
-	/** @brief Set once a weather without cloud layers asked for cloudlessClear. */
 	bool occlusionClearedWithoutClouds = false;
-	/** @brief The last layer's clear for a weather without cloud layers. */
 	RenderGraph::Frame::OneShot cloudlessClear{ "the cloud occlusion's clear without clouds" };
 
 	/** @brief Faces the reflections camera captures per frame and frames per full cube. */
 	static constexpr uint32_t kCaptureFacesPerFrame = 2;
 	static constexpr uint32_t kCaptureFramesPerCube = 6 / kCaptureFacesPerFrame;
 
-	/** @brief Whether the captured faces and the occlusion copied from them belong to the current sky, on the CaptureFrame clock. */
 	CloudCaptureWindow captureWindow{ .framesPerCube = kCaptureFramesPerCube };
 
-	/**
-	 * @brief The capture window's clock: render frames that adopted a new snapshot. A repeated render draws no faces, so it is
-	 * not a gap. Render thread.
-	 */
+	/** @brief Counts render frames that adopted a new snapshot. A repeated render draws no faces, so it is not a gap. Render thread. */
 	uint32_t CaptureFrame();
-	/**
-	 * @brief Whether the occlusion holds a full cube of the current sky (captureWindow on the CaptureFrame clock). Every reader asks
-	 * this, or its shader reads it as cloudShadowsSettings.OcclusionCurrent. Render thread.
-	 */
+	/** @brief Whether the occlusion holds a full cube of the current sky. Every reader must ask this or OcclusionCurrent in SharedData. Render thread. */
 	bool OcclusionCurrent() { return captureWindow.IsCopyCurrent(CaptureFrame()); }
-	/** @brief Set when a face of the layer chain was written since the occlusion was last copied. */
 	bool occlusionChanged = true;
 
 public:
@@ -112,13 +99,12 @@ private:
 	uint32_t captureFrame = 0;
 	uint64_t captureFrameRender = UINT64_MAX;
 
-	/** @brief Face a_face of layer a_layer cleared by the next run of a_point's anchor. */
+	/** @brief Clears a face of a layer in the next run of a_point's anchor. */
 	void ClearLayerFace(int a_layer, int a_face, LayerOpPoint a_point);
-	/** @brief Face a_face of layer a_from copied into layer a_to by the next run of a_point's anchor. */
+	/** @brief Copies a face of layer a_from into layer a_to in the next run of a_point's anchor. */
 	void CopyLayerFace(int a_to, int a_from, int a_face, LayerOpPoint a_point);
 
 public:
-	/** @brief Makes the layer and occlusion cubemaps, the graph clients, and the blend state. */
 	virtual void SetupResources() override;
 
 	/** @brief Draws the ImGui settings UI for cloud shadow opacity. */
@@ -135,14 +121,9 @@ public:
 	 * @param side Cubemap face index (0-5).
 	 */
 	void CheckResourcesSide(int side);
-	/**
-	 * @brief Copies a finished face's layers into the faces that have not drawn them, and its top layer into the last layer. For the
-	 * EarlyPrepass anchor, whose layer operations follow every face's draws.
-	 * @param side Cubemap face index (0-5).
-	 */
+	/** @brief Copies a finished face's layers into the faces that have not drawn them, and its top layer into the last layer. */
 	void PropagateToCompletion(int side);
 
-	/** @brief The layer of a cloud geometry, used only as a key, or -1. */
 	int FindCloudLayer(const void* a_geometry);
 	/**
 	 * @brief The cloud layer a sky draw belongs to, or -1. A reflection face's draw of it also draws into the layer's occlusion, and
@@ -152,11 +133,8 @@ public:
 	 */
 	int CloudLayerOfDraw(std::uint32_t a_skyObjectType, const void* a_geometry);
 
-	/** @brief Queues the copy of a changed occlusion while a capture is current. */
 	virtual void ReflectionsPrepass() override;
-	/** @brief Completes the captured faces. */
 	virtual void EarlyPrepass() override;
 
-	/** @brief Registers the snapshot capture. */
 	virtual void PostPostLoad() override;
 };

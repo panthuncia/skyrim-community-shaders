@@ -14,7 +14,6 @@ namespace DCLF::Features::Precipitation
 	{
 		using Kind = GpuTextures::ViewKind;
 
-		/** @brief The headers that cannot be read. */
 		Family::RefusalLog& Refusals()
 		{
 			static Family::RefusalLog log("[DCLF] precipitation: the rain and snow are not drawn");

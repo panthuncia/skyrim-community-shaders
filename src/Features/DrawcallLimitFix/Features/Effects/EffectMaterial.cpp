@@ -1,5 +1,4 @@
-// The Effect port's material evaluation, a pure copy of BSEffectShader::SetupMaterial without the membrane half.
-// Also registers the Effect material port.
+// BSEffectShader::SetupMaterial (AE 107525) without the membrane half.
 
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/Effects/EffectDescriptors.h"
@@ -18,7 +17,7 @@ namespace DCLF::Features::Effects
 	namespace
 	{
 		constexpr std::uint32_t kEffectMaterialBytes = 0x88;
-		// BSEffectShaderMaterial fields that SetupMaterial (AE 107525) reads.
+		// BSEffectShaderMaterial's.
 		constexpr std::uint16_t kFalloff = 0x38;  // start angle, stop angle, start opacity, stop opacity
 		constexpr std::uint16_t kBaseColor = 0x48;
 		constexpr std::uint16_t kSourceTexture = 0x58;
@@ -27,7 +26,7 @@ namespace DCLF::Features::Effects
 		constexpr std::uint16_t kBaseColorScale = 0x6c;
 		constexpr std::uint16_t kClampMode = 0x80;
 		constexpr std::uint16_t kLightingInfluence = 0x81;
-		// Texture transforms are double-buffered, 8 bytes apart, as in Lighting.
+		// Double-buffered, 8 bytes apart, as in Lighting.
 		constexpr std::uint16_t kTexcoordOffset = 0x0c;
 		constexpr std::uint16_t kTexcoordScale = 0x1c;
 		// 1/255 with the engine's exact bits (AE 188104).
@@ -36,8 +35,7 @@ namespace DCLF::Features::Effects
 		constexpr std::uint32_t kFilterAnisotropic = 3;
 		constexpr std::uint16_t kEffectTextureFields[] = { kSourceTexture, kGreyscaleTexture };
 
-		// Effect controllers change falloff, base colour and its scale every frame, so the frame owns these variables rather than the record.
-		// No other record value reads those bytes. Linear Lighting converts the base colour as the record does.
+		// Effect controllers change them every frame, so the frame owns these variables rather than the record. No other record value reads those bytes.
 		constexpr std::uint16_t kNoScale = Api::MaterialFrameComponent::kNoScale;
 		constexpr Api::MaterialFrameVariable kEffectFrameVariables[] = {
 			{ .pixel = false, .variable = kEffectVSFalloffData, .first = kFalloff, .end = kFalloff + 16, .components = { { { kFalloff, kNoScale }, { kFalloff + 4, kNoScale }, { kFalloff + 8, kNoScale }, { kFalloff + 12, kNoScale } } } },
@@ -58,7 +56,7 @@ namespace DCLF::Features::Effects
 			return layout;
 		}
 
-		// Returns false for membrane passes and for greyscale passes without a palette.
+		// False for membrane passes and for greyscale passes without a palette.
 		bool EvaluateEffect(Api::MaterialPortEvaluation& a_port)
 		{
 			const std::uint32_t pass = a_port.passDescriptor;
@@ -96,21 +94,21 @@ namespace DCLF::Features::Effects
 				copyVS(kEffectVSTexcoordOffset, 3, kTexcoordScale + 4 + buffer);
 			}
 			if (pass & (EffectFlag::GrayscaleToColor | EffectFlag::GrayscaleToAlpha)) {
-				// The engine dereferences the palette without a null check, so DCLF never draws a pass without one.
+				// The engine dereferences the palette without a null check.
 				if (!a_port.HasTexture(kGreyscaleTexture))
 					return false;
 				a_port.BindTexture(4, a_port.View(kGreyscaleTexture), 0);
 				a_port.SetFilterMode(4, kFilterBilinear);
 			}
 
-			// With GrayscaleToColor the scale stays separate because the palette needs it.
+			// With GrayscaleToColor the palette needs the scale apart.
 			const float scale = a_port.At<float>(kBaseColorScale);
 			if (!(pass & EffectFlag::GrayscaleToColor)) {
 				setPS(kEffectPSBaseColor, 0, scale * a_port.At<float>(kBaseColor));
 				setPS(kEffectPSBaseColor, 1, a_port.At<float>(kBaseColor + 4) * scale);
 				setPS(kEffectPSBaseColor, 2, a_port.At<float>(kBaseColor + 8) * scale);
 				copyPS(kEffectPSBaseColor, 3, kBaseColor + 12);
-				// Linear Lighting: the rgb in the working space, then the scale, except for Blood.
+				// The rgb in the working space, then the scale, except for Blood.
 				if (const auto* space = Integrations::LinearLighting::FrameWorkingSpace(a_port.frame.contributors); space && !(pass & EffectFlag::Blood)) {
 					float colour[3] = { a_port.At<float>(kBaseColor), a_port.At<float>(kBaseColor + 4), a_port.At<float>(kBaseColor + 8) };
 					Integrations::LinearLighting::ToWorking(*space, colour);
@@ -124,8 +122,7 @@ namespace DCLF::Features::Effects
 			}
 			setPS(kEffectPSLightingInfluence, 0, static_cast<float>(a_port.At<std::uint8_t>(kLightingInfluence)) * std::bit_cast<float>(kInverse255Bits));
 			if (pass & EffectFlag::Soft) {
-				// The engine writes near * far / softFalloffDepth. DCLF stores the depth and the shader divides, so the record
-				// does not change with the camera.
+				// The engine writes near * far / softFalloffDepth. The shader divides here, so the record does not change with the camera.
 				copyPS(kEffectPSLightingInfluence, 1, kSoftFalloffDepth);
 				copyVS(kEffectVSSoftMaterialParams, 0, kSoftFalloffDepth);
 			}
@@ -148,7 +145,7 @@ namespace DCLF::Features::Effects
 
 	void RegisterPort(Api::InstallContext& a_context)
 	{
-		// Must be the first port registered so that it gets kind 1.
+		// The first port registered gets kind 1.
 		static_assert(kMaterialKindEffect == 1);
 		static const Api::MaterialPortContribution port{
 			.name = "effect",
@@ -161,7 +158,6 @@ namespace DCLF::Features::Effects
 			.vs = { .variables = kEffectVSVariables, .sized = kEffectVSSized, .scratch = kEffectVSScratch, .groups = { kEffectVSGroups[0], kEffectVSGroups[1], kEffectVSGroups[2] }, .first = { kEffectVSFirstVariable[0], kEffectVSFirstVariable[1], kEffectVSFirstVariable[2] }, .names = kEffectVSNames },
 			.ps = { .variables = kEffectPSVariables, .groups = { kEffectPSGroups[0], kEffectPSGroups[1], kEffectPSGroups[2] }, .first = { kEffectPSFirstVariable[0], kEffectPSFirstVariable[1], kEffectPSFirstVariable[2] }, .names = kEffectPSNames },
 			.rules = { .passEnumBase = kEffectPassEnumBase, .deferredPixelBit = EffectFlag::Deferred, .projectedPassBit = EffectFlag::ProjectedUv, .projectedNoiseSlot = kEffectProjectedNoiseSlot, .frameVSVariable = kEffectVSTexcoordOffset, .materialAlpha = kBaseColor + 12, .techniqueRows = false, .rawPermutation = true, .signatureComponents = false, .emissiveAlwaysListed = true, .particleGeometry = true },
-			// Features/TextureTransforms patches these rows every frame.
 			.frameVariables = kEffectFrameVariables,
 			.capture = &CaptureEffectProperty,
 			.derive = &DeriveEffect,

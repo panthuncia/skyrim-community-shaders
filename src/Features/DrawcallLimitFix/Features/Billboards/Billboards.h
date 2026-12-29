@@ -1,8 +1,7 @@
 #pragma once
 
-// Billboards: geometry under NiBillboardNodes, at any depth and with any shader. Core turns its placement rows to the camera each
-// render draws with (SceneRenderer/Gpu/PlacementRows/BillboardRow.h). Particle systems under billboard nodes go through DCLF's particle path.
-// See dclf-architecture.md, "Billboards and aligned particles".
+// Geometry under NiBillboardNodes (dclf-architecture.md, "Billboards and aligned particles"). Core turns its placement rows to the camera each
+// render draws with (SceneRenderer/Gpu/PlacementRows/BillboardRow.h). Particle systems there go through DCLF's particle path.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"

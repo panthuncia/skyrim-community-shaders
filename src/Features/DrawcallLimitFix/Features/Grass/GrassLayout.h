@@ -2,8 +2,7 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// GPU layout of the grass draw family.
-// GrassCullCS.hlsl, GrassArgsCS.hlsl and RunGrass.hlsl mirror these structs byte for byte. Change both together.
+// GrassCullCS.hlsl, GrassArgsCS.hlsl and RunGrass.hlsl mirror these structs byte for byte.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "GrassShared/GrassFrame.h"
@@ -20,8 +19,8 @@ namespace DCLF::GrassInstances
 	inline constexpr std::uint32_t kInstanceShorts = 16;
 
 	/**
-	 * @brief One engine instance record, 16 halfs. [0..2] position relative to the shape origin, [3] colour scale, [13] scale variance.
-	 * The rotation rows are (h4, h5, h6), (h8, h9, h10) and (h12, h7, h11).
+	 * @brief One engine instance record, 16 halfs: [0..2] position from the shape origin, [3] colour scale, [13] scale variance. The rotation
+	 * rows are (h4, h5, h6), (h8, h9, h10) and (h12, h7, h11).
 	 */
 	struct Instance
 	{
@@ -36,27 +35,24 @@ namespace DCLF::GrassInstances
 		std::uint32_t bucket = 0;
 		std::uint32_t firstInstance = 0;
 		std::uint32_t count = 0;  // 0 when free or not uploaded
-		float spawnStart = 0.0f;  // fade clock when the shape arrived, for the spawn fade-in
+		float spawnStart = 0.0f;  // the fade clock when the shape arrived
 		std::uint32_t flags = 0;
 	};
 	static_assert(sizeof(ShapeRow) == 32 && offsetof(ShapeRow, bucket) == 12 && offsetof(ShapeRow, count) == 20 && offsetof(ShapeRow, spawnStart) == 24);
 
 	inline constexpr std::uint32_t kNoIndices = ~0u;
-	// The index arena's first size in R16 indices. It grows to what the meshes need.
+	// It grows to what the meshes need.
 	inline constexpr std::uint32_t kInitialArenaIndices = 1u << 20;
-	// An R16 index names a lead: one of the mesh's vertices, or past them a copy of one, of which there are at most one a triangle.
+	// An R16 index names one of the mesh's vertices, or past them a copy of one, of which there are at most one a triangle.
 	inline constexpr std::uint32_t kMaxMeshLeads = 1u << 16;
 
-	/** @brief A mesh's range of the index arena: its indices, padded to a whole word, then a 32-bit word per possible lead. */
+	/** @brief The indices, padded to a whole word, then a 32-bit word per possible lead. */
 	constexpr std::uint32_t MeshArenaIndices(std::uint32_t a_indexCount, std::uint32_t a_vertexCount)
 	{
 		return ((a_indexCount + 1) & ~1u) + 2 * (a_vertexCount + a_indexCount / 3);
 	}
 
-	/**
-	 * @brief Indices are R16. The draws read them from the index arena, where GrassIndicesCS writes indexCount of them from indexRef's
-	 * to firstIndex every frame, and the leads that tell the mesh's triangles apart behind them.
-	 */
+	/** @brief GrassIndicesCS copies indexCount indices from indexRef to firstIndex in the index arena every frame, with the leads behind them. */
 	struct MeshRow
 	{
 		RenderGraph::BufferRef vertexRef;
@@ -77,12 +73,12 @@ namespace DCLF::GrassInstances
 	inline constexpr std::uint32_t kBucketSphereNormal = 1u << 1;
 	inline constexpr std::uint32_t kBucketTierOne = 1u << 2;
 	inline constexpr std::uint32_t kBucketTierTwo = 1u << 3;
-	inline constexpr std::uint32_t kBucketWindStill = 1u << 4;   // GrassWindClass::kStill: no wind
-	inline constexpr std::uint32_t kBucketUnderwater = 1u << 5;  // GrassWindClass::kUnderwater: the engine's wave, without the grass wind
-	// Shifted by the tier: its mesh's sway is capped by height, so its base stays planted (GrassMeshLibrary::NeedsBasePin).
+	inline constexpr std::uint32_t kBucketWindStill = 1u << 4;   // GrassWindClass::kStill
+	inline constexpr std::uint32_t kBucketUnderwater = 1u << 5;  // the engine's wave, without the grass wind
+	// Shifted by the tier: its sway is capped by height, so its base stays planted (GrassMeshLibrary::NeedsBasePin).
 	inline constexpr std::uint32_t kBucketPinBase = 1u << 6;
 	inline constexpr std::uint32_t kBucketPinBaseMask = ((1u << kTiers) - 1) * kBucketPinBase;
-	// Shifted by the tier: its mesh has a diffuse of its own but not the maps the material's shading reads, so it always gets simple shading.
+	// Shifted by the tier: it has a diffuse of its own but not the maps the material's shading reads, so it always gets simple shading.
 	inline constexpr std::uint32_t kBucketNoMaps = 1u << 9;
 
 	struct BucketRow
@@ -91,7 +87,7 @@ namespace DCLF::GrassInstances
 		std::uint32_t flags = 0;
 		// Tiers 0 and 1 fill upward from their base. Tier 2 shares tier 1's range and fills downward from its end.
 		std::uint32_t visibleBase[kTiers]{};
-		std::uint32_t instanceCount = 0;  // capacity of each visible range. 0 for a free or not yet drawable slot.
+		std::uint32_t instanceCount = 0;  // each visible range's capacity. 0 for a free or not yet drawable slot
 		DescriptorIndex pbrSampler, depthSampler, colourSampler;
 		float alphaRef = 0.0f;
 		float boundCenter[3]{};
@@ -122,7 +118,7 @@ namespace DCLF::GrassInstances
 	// PackLayoutTexel's of a black texel, which is never complex grass's. True PBR grass has it whatever its diffuse holds.
 	inline constexpr std::uint32_t kPlainLayoutTexel = 1u << 31;
 
-	/** @brief The textures one tier samples. The maps are True PBR grass's. */
+	/** @brief The maps are True PBR grass's. */
 	struct TextureRow
 	{
 		DescriptorIndex diffuseIndex;
@@ -131,7 +127,7 @@ namespace DCLF::GrassInstances
 	};
 	static_assert(sizeof(TextureRow) == 32 && offsetof(TextureRow, layoutTexel) == 4 && offsetof(TextureRow, normalIndex) == 8 && offsetof(TextureRow, displacementIndex) == 28);
 
-	/** @brief A bucket's entry in the table. Its rows are uploaded one by one, each with the owners of the descriptors it names. */
+	/** @brief The rows are uploaded one by one, each with the owners of the descriptors it names. */
 	struct BucketEntry
 	{
 		BucketRow row;
@@ -140,8 +136,8 @@ namespace DCLF::GrassInstances
 	static_assert(sizeof(BucketEntry) == 288 && offsetof(BucketEntry, textures) == 192);
 
 	/**
-	 * @brief The diffuse's texel that tells complex grass (a normal map in the lower half) from plain, as RunGrass.hlsl unpacks it: 10 bits
-	 * a channel, and the top bit set. A streamed texture's window has only an average of it.
+	 * @brief The diffuse texel that tells complex grass (a normal map in the lower half) from plain, as RunGrass.hlsl unpacks it: 10 bits a
+	 * channel, and the top bit set. A streamed texture's window has only an average of it.
 	 */
 	inline std::uint32_t PackLayoutTexel(const std::array<float, 4>& a_texel)
 	{
@@ -151,23 +147,23 @@ namespace DCLF::GrassInstances
 		return packed;
 	}
 
-	// InstanceFrame flags, stored in fadeFlags' high 16 bits.
+	// In fadeFlags' high 16 bits.
 	inline constexpr std::uint32_t kFrameTierMask = 3u;
 	inline constexpr std::uint32_t kFrameCollision = 1u << 2;
 	inline constexpr std::uint32_t kFrameSimpleShading = 1u << 3;
 
-	/** @brief Per-instance values the cull writes for the vertex stage. Packed tight because large lists have millions of instances. */
+	/** @brief Written by the cull for the vertex stage. Packed tight because large lists have millions of instances. */
 	struct InstanceFrame
 	{
 		std::uint32_t wind = 0;       // halfs: wind at this frame's timer (low) and the previous frame's (high)
 		std::uint32_t fadeFlags = 0;  // fade as unorm16 (low), flags (high)
-		std::uint32_t light = 0;      // the instance's number among the visible, its place in the light table when that has room
+		std::uint32_t light = 0;      // the instance's place in the light table, when that has room
 	};
 	static_assert(sizeof(InstanceFrame) == 12);
 
 	/**
-	 * @brief The light of a visible instance, which all its pixels share. The light table holds the slots of kLitInstances visible instances,
-	 * then their light. The resolve lights an instance past them itself, per pixel, so a scene with more only costs more.
+	 * @brief The light all pixels of a visible instance share. The light table holds the slots of kLitInstances visible instances, then their
+	 * light. The resolve lights an instance past them per pixel, so a scene with more only costs more.
 	 */
 	struct InstanceLight
 	{
@@ -198,35 +194,35 @@ namespace DCLF::GrassInstances
 	static_assert(sizeof(CullRow) == 128 && offsetof(CullRow, maxDistSq) == 28 && offsetof(CullRow, alphaParam1) == 36 && offsetof(CullRow, alphaParam2) == 40 && offsetof(CullRow, flags) == 68 &&
 				  offsetof(CullRow, occlusionDepthBias) == 72 && offsetof(CullRow, occlusionTightness) == 76);
 
-	/** @brief Grass Collision's grass wind (GrassShared::WindFrame), which the cull applies to each instance's wave. */
+	/** @brief GrassShared::WindFrame, which the cull applies to each instance's wave. */
 	struct WindRow
 	{
 		GrassShared::WindConstants constants{};
 		float stormTime[2]{};  // extra wave time, now and the previous frame's
 		std::uint32_t enabled = 0;
-		float engineStrength = 0.0f;  // the sway strength without the grass wind's scale, for underwater grass
+		float engineStrength = 0.0f;  // the sway without the grass wind's scale, for underwater grass
 	};
 	static_assert(sizeof(WindRow) == 320 && offsetof(WindRow, stormTime) == 304 && offsetof(WindRow, enabled) == 312 && offsetof(WindRow, engineStrength) == 316);
 
-	/** @brief The single per-frame row, written by each depth commit. Holds the engine's grass constants from SetupGeometry's b2. */
+	/** @brief The frame's one row. Holds the engine's grass constants from SetupGeometry's b2. */
 	struct DrawRow
 	{
 		RenderGraph::BufferRef instances, shapes, buckets, meshes, owners, frame, visible;
 		std::uint32_t instanceSlots = 0, shapeSlots = 0;  // 0 means grass draws nothing this frame
-		float windVector[4]{};                            // z is the strength. xy come from each bucket unless w is 1.
+		float windVector[4]{};                            // z is the strength. xy come from each bucket unless w is 1
 		float timeBase = 0.0f, prevTimeBase = 0.0f, fadeNow = 0.0f, fadeInTimeRcp = 0.0f;
 		float dirLightDirection[4]{};  // w: ShadowClampValue
 		float dirLightColor[4]{};      // w: FogNearColor.w
 		float ambientColor[4]{};
 		DescriptorIndex shadowMaskIndex;
-		DescriptorIndex collisionIndex = DescriptorIndex::Sentinel(~0u);  // ~0u means no collision displacement
+		DescriptorIndex collisionIndex = DescriptorIndex::Sentinel(~0u);  // ~0u means no displacement
 		std::uint32_t bucketSlots = 0;
-		DescriptorIndex collisionMaskIndex = DescriptorIndex::Sentinel(~0u);  // Grass Collision's tile mask; ~0u counts every tile as active
+		DescriptorIndex collisionMaskIndex = DescriptorIndex::Sentinel(~0u);  // ~0u counts every tile as active
 		GrassShared::CollisionConstants collision{};
 		std::uint32_t collisionPad[4]{};
-		DescriptorIndex wrapSampler;  // linear, wrapping on every axis: Skylighting's probe volume
+		DescriptorIndex wrapSampler;  // Skylighting's probe volume
 		std::uint32_t pad = 0;
-		RenderGraph::BufferRef light;     // the light table
+		RenderGraph::BufferRef light;
 		RenderGraph::BufferRef feedback;  // TextureFeedback::Ref, or null
 		RenderGraph::BufferRef indexArena;
 		CullRow cull;
@@ -240,19 +236,15 @@ namespace DCLF::GrassInstances
 				  offsetof(DrawRow, collisionIndex) == 148 && offsetof(DrawRow, bucketSlots) == 152 && offsetof(DrawRow, collisionMaskIndex) == 156 &&
 				  offsetof(DrawRow, collision) == 160 && offsetof(DrawRow, wrapSampler) == 224 && offsetof(DrawRow, light) == 232 && offsetof(DrawRow, feedback) == 240 && offsetof(DrawRow, indexArena) == 248 && offsetof(DrawRow, cull) == 256 && offsetof(DrawRow, wind) == 384);
 
-	// The draws buffer is fixed size, not versioned. A draw slot is bucket * 3 + tier. After the header come two count arrays,
-	// then a DrawArgs array per depth phase.
+	// A draw slot is bucket * 3 + tier. After the header come two count arrays, then a DrawArgs array per depth phase.
 	inline constexpr std::uint32_t kMaxBuckets = 1024;
 	inline constexpr std::uint32_t kMaxDrawSlots = kTiers * kMaxBuckets;
 
-	/**
-	 * @brief The phases' draw counts are read by ExecuteIndirect as its count. colourDraws are the draw slots with grass per colour
-	 * program, whose resolve draws nothing at 0.
-	 */
+	/** @brief ExecuteIndirect takes the phases' draw counts. A colour program's resolve draws nothing at 0 colourDraws. */
 	struct DrawsHeader
 	{
 		std::uint32_t phaseOneDraws = 0, phaseTwoDraws = 0, colourDraws[2]{};
-		std::uint32_t retests = 0;  // length of the retest list
+		std::uint32_t retests = 0;
 		std::uint32_t tested = 0;   // instances that reached the occlusion test in phase 1
 		std::uint32_t phaseOneInstances = 0, phaseTwoInstances = 0;
 		std::uint32_t stats[8]{};  // kStat*
@@ -263,11 +255,10 @@ namespace DCLF::GrassInstances
 	inline constexpr std::uint32_t kStatLive = 0, kStatOutside = 1, kStatThinned = 2, kStatFaded = 3, kStatFar = 4, kStatCopies = 5;
 
 	/**
-	 * @brief The instance word, then DrawIndexedInstanced arguments. D3D12 below Shader Model 6.8 writes the word into a push constant.
-	 * Vulkan skips it and starts at indexCount (FamilyPipelines::argumentsOffset).
-	 * vertexOffset is the draw slot shifted left by 16. Indices are R16, so on Vulkan, whose SV_VertexID adds the vertex offset, the
-	 * vertex stage splits SV_VertexID into the slot and the mesh's vertex. D3D12's leaves it out: RunGrass.hlsl reads it from
-	 * SV_StartVertexLocation (Shader Model 6.8), or below that takes the instance's own bucket and tier.
+	 * @brief The instance word, then DrawIndexedInstanced arguments. D3D12 below Shader Model 6.8 writes the word into a push constant. Vulkan
+	 * skips it (FamilyPipelines::argumentsOffset).
+	 * vertexOffset is the draw slot << 16. The indices are R16, so on Vulkan, whose SV_VertexID adds the vertex offset, the vertex stage splits
+	 * the two. On D3D12 RunGrass.hlsl reads the slot from SV_StartVertexLocation, or below SM 6.8 takes the instance's own bucket and tier.
 	 */
 	struct DrawArgs
 	{
@@ -286,8 +277,7 @@ namespace DCLF::GrassInstances
 	inline constexpr std::uint64_t kDrawsBytes = kPhaseTwoArgs + kMaxDrawSlots * sizeof(DrawArgs);
 	static_assert(kCountsOffset == 64 && kPhaseOneCountsOffset == 12352 && kPhaseOneArgs == 24640 && kPhaseTwoArgs == 98368 && kDrawsBytes == 172096);
 
-	// The visible list holds 12 bytes per instance slot. Visible entries fill the first 2 words per slot.
-	// The retest list of phase 1's occluded instances starts at kRetestOffsetPerUnit * units bytes.
+	// Visible entries fill the first 2 words per slot. The retest list starts at kRetestOffsetPerUnit * units bytes.
 	inline constexpr std::uint32_t kVisibleUnitBytes = 12;
 	inline constexpr std::uint32_t kRetestOffsetPerUnit = 8;
 }

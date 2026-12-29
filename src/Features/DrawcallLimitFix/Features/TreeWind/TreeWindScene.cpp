@@ -1,5 +1,3 @@
-// Tree wind's scene resources, the commits' uploads into them, and the wind rows the frame's draws read at t124.
-
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindTables.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -32,11 +30,11 @@ namespace DCLF::Features::TreeWind
 	{
 		Api::SceneResourcesId sceneId;  // install
 
-		// Data globals SetupGeometry's TreeAnim case reads, resolved as addresses and read through.
+		// What SetupGeometry's TreeAnim case reads.
 		REL::Relocation<std::uintptr_t> treeWindFadeStart{ REL::Offset(Address::kTreeWindFadeStart) };
 		REL::Relocation<std::uintptr_t> treeWindFadeEnd{ REL::Offset(Address::kTreeWindFadeEnd) };
 		REL::Relocation<std::uintptr_t> treeWindTimerScale{ REL::Offset(Address::kTreeWindTimerScale) };
-		// A pointer to the object whose +0x304 holds the global wind magnitude.
+		// Its +0x304 holds the global wind magnitude.
 		REL::Relocation<std::uintptr_t> treeWindSource{ REL::Offset(Engine::Address::kShadowSceneNode) };
 		// BSTreeManager: +0x78 is the gust speed, +0x80 the squared range of its update.
 		REL::Relocation<std::uintptr_t> treeManager{ REL::Offset(Address::kTreeManager) };
@@ -47,15 +45,14 @@ namespace DCLF::Features::TreeWind
 			return *reinterpret_cast<const float*>(a_at.address());
 		}
 
-		// The frame's tree clock inputs in the frame's globals, which DCLF's frame start takes on the game side.
-		// After them the seconds every game update's frame ran, summed: whole seconds, then the rest, since one float would step
-		// unevenly after some hours.
+		// The tree clock inputs, taken on the game side. After them the summed seconds of the game updates: whole seconds, then the rest, since one
+		// float would step unevenly after some hours.
 		constexpr std::uint32_t kSummedWhole = sizeof(TreeWindFrame) / sizeof(float), kSummedRest = kSummedWhole + 1;
 		constexpr std::uint32_t kFrameFloats = kSummedRest + 1;
 		static_assert(sizeof(TreeWindFrame) == kSummedWhole * sizeof(float));
 		Api::FrameGlobalsSlot frameSlot;  // install
 
-		/** @brief The tree clock inputs, game side (after Main::Update). */
+		/** @brief Game side, after Main::Update. */
 		TreeWindFrame CaptureTreeWindFrame()
 		{
 			TreeWindFrame frame;
@@ -82,7 +79,7 @@ namespace DCLF::Features::TreeWind
 		{
 			const auto frame = CaptureTreeWindFrame();
 			std::memcpy(a_out, &frame, sizeof(frame));
-			// Summed here, once a game update, so an update whose ticket no render draws keeps its time.
+			// Once a game update, so an update whose ticket no render draws keeps its time.
 			static double seconds = 0.0;
 			seconds += frame.deltaTime;
 			const double whole = std::floor(seconds);
@@ -90,19 +87,14 @@ namespace DCLF::Features::TreeWind
 			a_out[kSummedRest] = static_cast<float>(seconds - whole);
 		}
 
-		/**
-		* @brief The tree clock inputs as the frame's ticket took them, with the step to the render's game time: the game updates' frame
-		* seconds summed (CaptureFrameGlobals) and taken at the render's game time (PresentationClock::AtGameTime), less what the last frame stepped to. So the clocks
-		* move every render, sum to the game's seconds, and never pass the newest ticket.
-		*/
+		/** @brief The ticket's inputs with the step to the render's game time, so the clocks move every render and never pass the newest ticket. */
 		TreeWindFrame SampleTreeWindFrame(TreeWindScene& a_scene)
 		{
 			TreeWindFrame frame = TicketWindFrame();
 			if (!frameSlot)
 				return frame;
 			const auto& globals = FrameGlobals::Current();
-			// The trees' fade and clock range by distance from the drawn eye, not the game camera's position the frame
-			// globals hold. Late look's third-person orbit moves the eye, and the trees would sway with the game camera instead.
+			// Measured from the drawn eye. With the game camera's position, late look's third-person orbit would sway the trees.
 			const auto eye = Snapshot::FrameCamera::DrawnEye();
 			frame.camera[0] = eye.x;
 			frame.camera[1] = eye.y;
@@ -125,11 +117,10 @@ namespace DCLF::Features::TreeWind
 			scene->treeWind = kTreeWindProgram.Get();
 			const std::uint32_t trees = kInitialTrees;
 			scene->trees = Draws::MakeVersioned(a_setup.StructuredBuffer(trees, sizeof(TreeStatic), "cs.dclf.trees"), { .extent = { 0, sizeof(TreeStatic), sizeof(TreeStatic) } });
-			// A tree's clock restarts from its static row at a new generation. A growth's clocks carry from the last stepped (CarryClocks).
 			scene->treeClocks = Draws::MakeVersioned(a_setup.StructuredBuffer(trees, sizeof(TreeClock), "cs.dclf.tree-clocks", true),
 				{ .extent = { 0, sizeof(TreeClock), sizeof(TreeClock) } });
 			scene->treeFrameBuffer = a_setup.StructuredBuffer(1, sizeof(TreeWindFrameRow), "cs.dclf.tree-frame");
-			// The nodeless entry, then one unit per tree slot. Zero-filled, since a zero generation is never a listing's.
+			// Zero-filled, since a zero generation is never a listing's.
 			for (std::uint32_t h = 0; h < 2; ++h)
 				scene->treeWindRows[h] = Draws::MakeVersioned(a_setup.StructuredBuffer((trees + 1) * kTreeWindEntryRows, 16, h ? "cs.dclf.tree-wind1" : "cs.dclf.tree-wind0", true),
 					{ .extent = { kTreeWindEntryRows * 16, kTreeWindEntryRows * 16, 16 }, .contents = GrowableContents::Zero });
@@ -166,10 +157,9 @@ namespace DCLF::Features::TreeWind
 		}
 
 		/**
-		 * @brief TreeWindCS's carry for render a_render, and what it writes. While the adopted clocks are a version TreeWindCS has not
-		 * stepped trees in (a growth's, whose contents are undefined), it takes each tree's clock from the clocks it last stepped. The wind
-		 * version it writes is held until it writes that parity again, so the next render reads it while a growth's zero-filled version
-		 * is unwritten (WindReadCarry). Once per render; a repeat commit of the render gets the same answer.
+		 * @brief TreeWindCS's carry for render a_render. While it has not stepped trees in the adopted clocks (a growth's, whose contents are
+		 * undefined), it takes each clock from the version it last stepped. The wind version it writes is held until it writes that parity
+		 * again (WindReadCarry). A repeat commit of the render gets the same answer.
 		 */
 		std::uint32_t CarryClocks(const Draws::NamedVersions& a_adopted, TreeWindScene& a_scene, std::uint64_t a_render)
 		{
@@ -178,13 +168,12 @@ namespace DCLF::Features::TreeWind
 				Draws::LetGo(a_scene.clocksCarry);
 				const auto& clocks = a_adopted.Of(a_scene.treeClocks);
 				if (a_scene.clocksStepped.serial != clocks.serial) {
-					// The version stepped last lives on as the carry, then the adopted one counts as stepped once trees step in it.
 					if (a_scene.clocksStepped.version)
 						a_scene.clocksCarry = a_scene.clocksStepped;
 					if (a_scene.treeCount)
 						a_scene.clocksStepped = clocks;
 				}
-				// Entry 0 is written every render, so the wind version is written whatever the tree count.
+				// Entry 0 is written every render, whatever the tree count.
 				const std::uint32_t slot = static_cast<std::uint32_t>(a_render & 1);
 				const auto& wind = a_adopted.Of(a_scene.treeWindRows[slot]);
 				if (auto& written = a_scene.windWritten[slot]; written.serial != wind.serial) {
@@ -198,14 +187,14 @@ namespace DCLF::Features::TreeWind
 		/** @brief Whether rows made from a_now differ from the ones made before it from a_before. */
 		bool WindChanges(const TreeWindFrame& a_now, const TreeWindFrame& a_before)
 		{
-			// Without a gust speed the amplitude stays, and without a magnitude the clock does not show in the vertices.
+			// Without a gust speed the amplitude stays, and without a magnitude the clock does not show.
 			const bool still = a_now.deltaTime == 0.0f || (a_now.windSpeed == 0.0f && a_now.windMagnitude == 0.0f);
 			auto before = a_before;
 			before.deltaTime = a_now.deltaTime;
 			return !still || std::memcmp(&a_now, &before, sizeof(a_now)) != 0;
 		}
 
-		/** @brief Likewise for the rows of the trees whose clocks stand. */
+		/** @brief Likewise for trees whose clocks stand. */
 		bool FadeChanges(const TreeWindFrame& a_now, const TreeWindFrame& a_before)
 		{
 			auto before = a_before;
@@ -215,7 +204,7 @@ namespace DCLF::Features::TreeWind
 			return std::memcmp(&a_now, &before, sizeof(a_now)) != 0;
 		}
 
-		/** @brief At the commit whose pass writes the wind rows: what the rows of the last render, which this one reads, are. */
+		/** @brief At the commit whose pass writes the wind rows. This render reads the last one's. */
 		void FollowWind(TreeWindScene& a_scene, const TreeTables& a_tables, std::uint64_t a_render)
 		{
 			auto& read = a_scene.windRead;
@@ -236,7 +225,7 @@ namespace DCLF::Features::TreeWind
 			read.listings = a_scene.treeCount ? a_tables.treeGenerations : 0u;
 		}
 
-		/** @brief Uploads a commit's tree rows into the versions a_sealed names. a_frameRow also uploads the frame row. */
+		/** @brief a_frameRow also uploads the frame row. */
 		void UploadTrees(const Draws::NamedVersions& a_sealed, const TreeTables& a_tables, std::uint32_t a_frame, TreeWindScene& a_scene, Draws::CommitUploads& a_uploads,
 			bool a_frameRow)
 		{
@@ -262,14 +251,14 @@ namespace DCLF::Features::TreeWind
 			}
 		}
 
-		// Every commit uploads, but only the depth commit's graph runs the pass that reads the frame row.
+		// Only the depth commit's graph runs the pass that reads the frame row.
 		void Commit(const Api::CommitContext& a_commit)
 		{
 			if (auto* scene = SceneOf(a_commit.scene))
 				UploadTrees(a_commit.adopted, TreesOf(a_commit.tables), a_commit.frame, *scene, a_commit.uploads, a_commit.kind == Api::CommitKind::Depth);
 		}
 
-		// t124 reads the wind buffer the previous render wrote, through the version TreeWindCS wrote while a growth's is unwritten.
+		// t124 reads what the previous render wrote, or its carry while a growth's version is unwritten.
 		void SelectWind(Api::FrameBindingSelect& a_select)
 		{
 			if (const auto* scene = SceneOf(a_select.scene)) {

@@ -1,9 +1,7 @@
 #pragma once
 
-// Tree wind (dclf-architecture.md, "Tree wind on the GPU"): GPU animation of the trees DCLF owns.
-// The feature lists trees in the scene's tables, ports technique 12, seeds the trees at frame start, and clocks them on the GPU
-// (TreeWindCS.hlsl) into wind rows read at t124. It also stands down the engine's tree manager for those trees.
-// Included by the feature's sources only.
+// Tree wind (dclf-architecture.md, "Tree wind on the GPU"): the trees DCLF owns are clocked on the GPU (TreeWindCS.hlsl) into wind rows read at
+// t124, and the engine's tree manager stands down for them. Included by the feature's sources only.
 
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -29,14 +27,14 @@ namespace DCLF::Features::TreeWind
 		inline constexpr Engine::Offset kFrameSeconds{ { 410199 }, { 523660 } };        // float: the frame's seconds (GetSecondsPassed)
 	}
 
-	// TreeParams and WindTimers are per object, not the pipeline template's, which a zeroed per-object copy would clobber.
+	// Per object, so a pipeline template may not hold them.
 	inline constexpr std::uint32_t kTechniqueTreeAnim = 12;
 	inline constexpr std::uint32_t kObjectTreeAnim = 1u << 6;
 
 	/**
-	 * @brief A tree's static row, from which TreeWindCS clocks a listed BSLeafAnimNode or BSTreeNode.
-	 * It replaces the engine's tree manager (AE 27095): timer +0x164, camera distance +0x158 within range manager +0x80, and
-	 * gust amplitude +0x15C = 0.25 * sum over k in {1,3,5,7} of sin(k * pi * manager+0x78 * timer) * model scale (+0xB0).
+	 * @brief A tree's static row, from which TreeWindCS clocks a listed BSLeafAnimNode or BSTreeNode as the engine's tree manager (AE 27095) does:
+	 * timer +0x164, camera distance +0x158 within range manager +0x80, and gust amplitude +0x15C = 0.25 * sum over k in {1,3,5,7} of
+	 * sin(k * pi * manager+0x78 * timer) * model scale (+0xB0).
 	 */
 	struct TreeStatic
 	{
@@ -54,12 +52,11 @@ namespace DCLF::Features::TreeWind
 	};
 	static_assert(sizeof(TreeStatic) == 48);
 
-	// A member drawing under a tree node. kNodelessTree means the engine's defaults.
+	// kNodelessTree means the engine's defaults, for a member whose property names no listed tree node.
 	struct TreeObject
 	{
 		std::uint32_t object, tree;
 	};
-	// A member whose property names no listed tree node gets the nodeless defaults.
 	inline constexpr std::uint32_t kNoTree = ~0u;
 	inline constexpr std::uint32_t kNodelessTree = ~0u - 1;
 	// Carried in DCLFWindTimers.zw: the tree slot, then its generation.
@@ -74,11 +71,9 @@ namespace DCLF::Features::TreeWind
 	inline constexpr std::uint32_t kTreeParamsVariable = 4;
 	inline constexpr std::uint32_t kWindTimersVariable = 5;
 
-	/** @brief t124: the trees' wind, read by the vertex stage. It alternates by frame. */
 	inline constexpr std::uint32_t kWindRegister = kTextureRegisters - 4;
 
 	constexpr const char* kShader = "DrawcallLimitFix/Features/TreeWind/TreeWindCS.hlsl";
-	// Buffer indices only. Per-frame values are in the frame row.
 	struct TreeWindConstants
 	{
 		std::uint32_t treesIndex = 0, clocksIndex = 0, frameIndex = 0, padding0 = 0;
@@ -91,7 +86,7 @@ namespace DCLF::Features::TreeWind
 	constexpr std::uint32_t kTreeWindGroup = 64;
 	constexpr std::uint32_t kInitialTrees = 1024;
 
-	/** @brief A tree's clock on the GPU, reseeded on a new generation. Must match TreeWindCS.hlsl's TreeClock. */
+	/** @brief Reseeded on a new generation. Must match TreeWindCS.hlsl's TreeClock. */
 	struct TreeClock
 	{
 		float timer, previousTimer, amplitude;
@@ -100,7 +95,6 @@ namespace DCLF::Features::TreeWind
 	};
 	static_assert(sizeof(TreeClock) == 32);
 
-	/** @brief The frame's inputs to the tree clocks. */
 	struct TreeWindFrame
 	{
 		float deltaTime = 0.0f;     // the frame's seconds (GetSecondsPassed's global)
@@ -125,11 +119,10 @@ namespace DCLF::Features::TreeWind
 
 	Api::Feature Feature();
 	void RegisterTables(Api::InstallContext& a_context);
-	/** @brief The component's registration. */
 	Api::CoordinatorComponentId ComponentId();
 	void RegisterObjects(Api::InstallContext& a_context);
 	void RegisterSeeds(Api::InstallContext& a_context);
-	/** @brief The seeds' backing the current frame reads, 0 before the first frame. Render thread. */
+	/** @brief Render thread. 0 before the first frame. */
 	std::uint32_t SeedsIndex();
 	void RegisterScene(Api::InstallContext& a_context);
 	void RegisterPass(Api::InstallContext& a_context);
@@ -137,6 +130,5 @@ namespace DCLF::Features::TreeWind
 	void RegisterReport(Api::InstallContext& a_context);
 	/** @brief Tree Wind for the object LOD tree shapes: their family, scene buffer at t99, commits and builds (TreeLodWind.cpp). */
 	void RegisterLodWind(Api::InstallContext& a_context);
-	/** @brief The tree LOD wind report line. */
 	std::string LodWindLine();
 }

@@ -33,11 +33,10 @@ static constexpr float MIN_COLLISION_RADIUS_DISTANCE_SCALE = 0.001f;
 
 namespace
 {
-	// An actor's bodies are found again by a walk of its whole 3D at most this many reads of its cache apart. Between walks a read
-	// checks each body it kept, so a body that left the actor's 3D is dropped at once and a new one shows within this many reads.
+	// Reads of an actor's bodies between two walks of its whole 3D. A kept body that left is dropped at once, but a new one shows only at the
+	// next walk.
 	constexpr std::uint32_t kRewalkReads = 16;
 
-	/** @brief One collision body of an actor's 3D, as the last walk found it. */
 	struct CachedBody
 	{
 		RE::NiPointer<RE::NiAVObject> node;   // the body's scene object, held so the pointers below stay comparable
@@ -54,15 +53,12 @@ namespace
 		std::vector<CachedBody> bodies;
 	};
 
-	/**
-	* @brief The actors' collision bodies, kept across reads: a walk of an actor's whole 3D is slow, and its bodies rarely
-	* change.
-	*/
+	/** @brief Kept across reads, because a walk of an actor's whole 3D is slow and its bodies rarely change. */
 	struct BodyCache
 	{
 		ankerl::unordered_dense::map<std::uint32_t, ActorBodies> actors;
 		std::uint32_t reads = 0;
-		// Nodes let go: the last reference may run engine destructors, so they go to the retire queue's engine lane.
+		// Released on the retire queue's engine lane, since the last reference to a node may run engine destructors.
 		std::vector<RE::NiPointer<RE::NiAVObject>> released;
 	};
 
@@ -83,11 +79,10 @@ namespace
 		};
 		auto held = std::make_shared<Held>();
 		held->nodes.swap(a_cache.released);
-		// The last reference to a node runs the engine's destructors, which belong on its main thread.
 		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Engine, std::move(held));
 	}
 
-	/** @brief The rigid body and radius Util::GetShapeBound reads for a_object, without the centre. False where it returns false. */
+	/** @brief What Util::GetShapeBound reads, without the centre. False where it returns false. */
 	bool BodyOf(RE::bhkNiCollisionObject* a_object, RE::bhkRigidBody*& a_body, float& a_radius)
 	{
 		auto* rigid = a_object->body.get() ? a_object->body.get()->AsBhkRigidBody() : nullptr;
@@ -98,7 +93,7 @@ namespace
 		return Util::ExtractShapeBound(havok->collidable.GetShape(), a_radius);
 	}
 
-	/** @brief Walks a_root's 3D for its collision bodies, in the walk's order. Util::TraverseCollision holds each node it visits. */
+	/** @brief Util::TraverseCollision holds each node it visits. */
 	void Walk(BodyCache& a_cache, ActorBodies& a_actor, RE::NiAVObject* a_root)
 	{
 		Release(a_cache, a_actor.bodies);
@@ -113,10 +108,7 @@ namespace
 		});
 	}
 
-	/**
-	* @brief Whether a kept body is still a_root's: the same collision object and body on its node, and the node under a_root.
-	* On the actor's own writer thread, which no other writer of its 3D runs beside, so no node needs holding.
-	*/
+	/** @brief Runs on the actor's own writer thread, and no other writer of its 3D runs beside it, so no node needs holding. */
 	bool StillOf(const CachedBody& a_body, const RE::NiAVObject* a_root)
 	{
 		if (!a_root || !a_body.node)
@@ -130,10 +122,7 @@ namespace
 		return false;
 	}
 
-	/**
-	* @brief The bodies of the actor a_formID: walked again when its 3D changed, a kept body left it, or the walk is due. a_step marks the
-	* entry for the prune.
-	*/
+	/** @brief Walks again when the actor's 3D changed, a kept body left it, or the walk is due. a_step marks the entry for the prune. */
 	const std::vector<CachedBody>& BodiesOf(BodyCache& a_cache, std::uint32_t a_formID, RE::NiAVObject* a_root, std::uint32_t a_step)
 	{
 		auto [it, added] = a_cache.actors.try_emplace(a_formID);
@@ -141,7 +130,7 @@ namespace
 		entry.step = a_step;
 		if (added || entry.root != a_root || a_cache.reads - entry.walked >= kRewalkReads) {
 			Walk(a_cache, entry, a_root);
-			// A new actor's next walk is placed in the cycle by its form id, so the actors' walks spread over the reads.
+			// Spreads the actors' walks over the reads.
 			if (added)
 				entry.walked -= a_formID % kRewalkReads;
 			return entry.bodies;
@@ -154,7 +143,7 @@ namespace
 		return entry.bodies;
 	}
 
-	/** @brief The bodies' world centres (from their rigid bodies' centres of mass) and radii, in the walk's order. */
+	/** @brief The bodies' centres of mass in the world and their radii, in the walk's order. */
 	template <class T>
 	void Centres(const std::vector<CachedBody>& a_bodies, std::vector<T>& a_out)
 	{
@@ -169,11 +158,7 @@ namespace
 		}
 	}
 
-	/**
-	* @brief The actor family's body sampler: each actor's bodies are read where its record is made, on its writer's
-	* thread after the world pass, and the capture reads no Havok body. The kept bodies are sharded by actor, since actors publish on
-	* many threads at once.
-	*/
+	/** @brief The actors' bodies, read on their writers' threads after the world pass. Sharded by actor, since many publish at once. */
 	struct PublishedBodies
 	{
 		static constexpr std::size_t kShards = 64;
@@ -212,7 +197,7 @@ namespace
 	[[maybe_unused]] const bool g_grassCollisionHolders = ::Snapshot::Holders::Register({ .name = "GrassCollision.Bodies", .bound = ::Snapshot::Holders::Bound::Record, .side = ::Snapshot::Holders::Side::Any, .count = [] { return PublishedCount(false); }, .holds = "an actor's collision body node reference, cached for the grass" });
 	[[maybe_unused]] const bool g_grassCollisionReleasedHolders = ::Snapshot::Holders::Register({ .name = "GrassCollision.Released", .bound = ::Snapshot::Holders::Bound::Frame, .side = ::Snapshot::Holders::Side::Any, .count = [] { return PublishedCount(true); }, .holds = "a body node let go of, waiting for the next prune to push it to the engine lane" });
 
-	/** @brief WriterPublish's bodies sampler. The actor's writer thread, after its write. */
+	/** @brief WriterPublish's bodies sampler, on the actor's writer thread. */
 	bool SampleBodies(RE::Actor& a_actor, std::vector<std::array<float, 4>>& a_out)
 	{
 		auto& published = Published();
@@ -233,7 +218,7 @@ namespace
 		return true;
 	}
 
-	/** @brief Main thread, at the capture: lets go of the publisher's entries no publish used lately, or all of them. */
+	/** @brief Main thread, at the capture: lets go of the entries no publish used lately, or of all of them. */
 	void PrunePublished(bool a_all)
 	{
 		auto& published = Published();
@@ -391,13 +376,12 @@ GrassCollision::GrassWindCB GrassCollision::StepWindConstants(const RE::NiPoint3
 
 	// Whole turns are dropped so the phase stays small as a float; the shader uses only whole multiples of the phase.
 	constexpr double twoPi = 6.283185307179586;
-	// The wind's pause-aware clock, so the flutter stops while the game is paused and moves with the gusts.
+	// The pause-aware clock, so the flutter stops while the game is paused.
 	const double seconds = Wind::GetSeconds();
 	const double rate = static_cast<double>(std::clamp(settings.WindFlutterSpeed, 2.0f, 15.0f)) * twoPi;
 	const double phase = std::fmod(seconds * rate, twoPi * 4096.0);
 	params.flutterPhase = static_cast<float>(phase);
-	// Step back by exactly what the clock moved since the last cull, uncapped: the previous phase and gust then match last frame's and
-	// the motion vectors stay right at low frame rates.
+	// Exactly what the clock moved since the last cull, uncapped, so the motion vectors stay right at low frame rates.
 	const double frameTime = windSeconds < 0.0 ? 0.0 : std::max(seconds - windSeconds, 0.0);
 	windSeconds = seconds;
 	params.flutterPrevPhase = static_cast<float>(phase - rate * frameTime);
@@ -437,7 +421,6 @@ void GrassCollision::AdvanceStormTime(float a_step)
 
 namespace
 {
-	// An actor's record: its position and its bodies' world centres and radii.
 	struct ActorRow
 	{
 		RE::NiPoint3 position;
@@ -446,10 +429,9 @@ namespace
 		std::uint8_t clock = GrassCollision::Block::kNoClock;  // its presentation clock
 	};
 
-	// NPCs this far past the collision range at a lane step are left out until the next one: the camera moves little in between.
+	// The camera moves little between lane steps, so NPCs this far past the collision range can wait for the next one.
 	constexpr float kNpcRangeMargin = 512.0f;
 
-	/** @brief A row from the actor's record. */
 	void RowOfRecord(const SceneRenderer::WriterPublish::ActorRecord& a_record, ActorRow& a_out)
 	{
 		a_out.position = a_record.vitals.position;
@@ -467,7 +449,6 @@ void GrassCollision::Capture(Snapshot::Builder& a_builder)
 		return;
 	Block block{};
 	const auto& camera = a_builder.GameCamera();
-	// The adopted value: the menu writes the setting on the render thread.
 	auto& published = Published();
 	if (!self.settings.EnableGrassCollision.Adopted() || !camera.valid) {
 		if (published.on.exchange(false, std::memory_order_relaxed))
@@ -478,7 +459,6 @@ void GrassCollision::Capture(Snapshot::Builder& a_builder)
 	published.on.store(true, std::memory_order_relaxed);
 	const RE::NiPoint3 cameraPosition = camera.position;
 	block.eye = cameraPosition;
-	// A load lets go of every actor's 3D. Otherwise the bodies no publish used lately go, once a step.
 	static std::uint64_t s_loadEpoch = ~0ull;
 	static Snapshot::LaneStep s_generation;
 	const bool loaded = std::exchange(s_loadEpoch, a_builder.Built().loadEpoch) != a_builder.Built().loadEpoch;
@@ -487,8 +467,7 @@ void GrassCollision::Capture(Snapshot::Builder& a_builder)
 		PrunePublished(loaded);
 	}
 	constexpr float range = MAX_ACTOR_DISTANCE + kNpcRangeMargin;
-	// Every actor's row from its record. A record without bodies (published before Grass Collision was on) is left out until the actor's
-	// next publish.
+	// A record without bodies was published before Grass Collision was on, so it waits for the actor's next publish.
 	using SceneRenderer::WriterPublish::ActorReader;
 	using SceneRenderer::WriterPublish::ReaderCheck;
 	static std::vector<ActorRow> rows;
@@ -501,7 +480,7 @@ void GrassCollision::Capture(Snapshot::Builder& a_builder)
 			if (a_record.formID == 0x14) {
 				auto& row = rows.emplace_back();
 				RowOfRecord(a_record, row);
-				// The player's position is the main thread's own state (its movement runs after its 3D update).
+				// The player's movement runs on the main thread, after its 3D update.
 				if (const auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))
 					row.position = player->GetPosition();
 			} else if (cameraPosition.GetSquaredDistance(a_record.vitals.position) <= range * range)
@@ -533,7 +512,7 @@ void GrassCollision::Capture(Snapshot::Builder& a_builder)
 	collisionsData.reserve(MAX_COLLISIONS);
 
 	uint collisionIndexExtent = 0;
-	// One actor's shapes at a time; kept across actors so its storage is reused.
+	// Kept across actors so its storage is reused.
 	eastl::vector<float4> collisionShapes;
 
 	for (const auto& actorCandidate : actorCandidates) {
@@ -541,14 +520,13 @@ void GrassCollision::Capture(Snapshot::Builder& a_builder)
 
 		collisionShapes.clear();
 
-		// The bodies in the walk's order, each centre relative to the camera.
 		for (const auto& body : actorCandidate.row->bodies) {
 			if (body.w < distance * MIN_COLLISION_RADIUS_DISTANCE_SCALE)
 				continue;
 			collisionShapes.push_back({ body.x - cameraPosition.x, body.y - cameraPosition.y, body.z - cameraPosition.z, body.w });
 		}
 
-		// Stable: the same bodies keep their order from capture to capture, so the presentation blend pairs them.
+		// Stable, so the presentation blend can pair the bodies from capture to capture.
 		std::stable_sort(collisionShapes.begin(), collisionShapes.end(), [](const float4& a, const float4& b) {
 			return a.w > b.w;
 		});
@@ -609,15 +587,12 @@ const GrassCollision::Block& GrassCollision::PresentedBlock(const Block& a_block
 	const auto& snapshot = Snapshot::Current();
 	if (!snapshot)
 		return a_block;
-	// The frame camera's take starts the render's presentation clocks.
 	(void)Snapshot::FrameCamera::View();
 	static Snapshot::PresentationTrack track;
 	static Block presented, rebased;
 	static std::vector<float> values;
-	// The shapes are relative to the capture's eye: the samples are kept in world space.
 	const RE::NiPoint3 eye = a_block.eye;
-	// The shader takes them relative to the drawn eye (CameraPosAdjust), which the presentation blend and late look move off the
-	// capture's: the result moves by the difference.
+	// The shader takes them relative to the drawn eye, which the presentation blend and late look move off the capture's.
 	const auto frameEye = Snapshot::FrameCamera::DrawnEye();
 	const RE::NiPoint3 shift{ eye.x - frameEye.x, eye.y - frameEye.y, eye.z - frameEye.z };
 	const auto rebase = [&](const Block& a_out) -> const Block& {
@@ -637,7 +612,6 @@ const GrassCollision::Block& GrassCollision::PresentedBlock(const Block& a_block
 		return rebased;
 	};
 	track.BeginRender(Snapshot::PresentationClock::Current());
-	// The adopted snapshot has Motion Interpolation off: the bodies as captured.
 	if (!Snapshot::PresentationClock::Current().enabled) {
 		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Grass, 0);
 		return rebase(a_block);
@@ -665,7 +639,7 @@ const GrassCollision::Block& GrassCollision::PresentedBlock(const Block& a_block
 		track.EndFeed();
 		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Grass, track.Size());
 	}
-	// The presentation measurement: the centre of the player's and the watched NPC's bodies, drawn and newest.
+	// For the presentation measurement: the centre of the player's and the watched NPC's bodies, drawn and newest.
 	const std::uint32_t watched = StallProbe::On() ? StallProbe::WatchedNpc() : 0u;
 	const auto probe = [&](const RE::FormID a_formID, std::size_t a_first, std::size_t a_end, const float* a_drawn) {
 		if (!StallProbe::On() || a_end <= a_first || (a_formID != 0x14 && (!watched || a_formID != watched)))
@@ -733,7 +707,7 @@ GrassCollision::PerFrame GrassCollision::NextPerFrame(const RE::NiPoint3& a_eye,
 	auto cellOrigin = cellID * cellSize;
 
 	staged = { cellID, eyePosNI.z };
-	// A move of the whole texture or more leaves no cell valid, which the shader sees in a margin of its size.
+	// A move of the whole texture or more leaves no cell valid.
 	const float dims = static_cast<float>(textureArrayDims);
 	const float2 cellIDDiff = updated ? updated->cellID - cellID : float2{ dims, dims };
 	const bool left = std::abs(cellIDDiff.x) >= dims || std::abs(cellIDDiff.y) >= dims;
@@ -747,7 +721,7 @@ GrassCollision::PerFrame GrassCollision::NextPerFrame(const RE::NiPoint3& a_eye,
 
 	perFrameData.ValidMargin = left ? DirectX::XMINT2(static_cast<int>(textureArrayDims), static_cast<int>(textureArrayDims)) : DirectX::XMINT2((int)cellIDDiff.x, (int)cellIDDiff.y);
 
-	// The grass springs back in game time (0 while paused), stepped once per new snapshot: a repeat holds it.
+	// The grass springs back in game time, stepped once per new snapshot.
 	unspentTime += Snapshot::StepOnce(steppedSnapshot);
 	perFrameData.TimeDelta = unspentTime;
 
@@ -811,7 +785,6 @@ void GrassCollision::EarlyPrepass()
 	if (!graph.IsActive())
 		return;
 
-	// The main view's eye, the drawn camera's: PresentedBlock makes the colliders relative to it.
 	if (!Snapshot::Current() || !Snapshot::FrameCamera::View().valid)
 		return;
 	const auto& block = PresentedBlock(FrameBlock());
@@ -819,16 +792,14 @@ void GrassCollision::EarlyPrepass()
 	const PerFrame perFrameData = NextPerFrame(eye, block);
 	LogColliders(block);
 
-	// The frame's update, staged for the anchor.
 	const size_t collisions = std::min(block.collisions.size(), (size_t)MAX_COLLISIONS);
 	graph.Stage({ .perFrame = std::as_bytes(std::span(&perFrameData, 1)),
 		.boxes = std::as_bytes(std::span(block.boxes.data(), perFrameData.BoundingBoxCount)),
 		.instances = std::as_bytes(std::span(block.collisions.data(), perFrameData.BoundingBoxCount ? collisions : 0)),
 		.enabled = settings.EnableGrassCollision.Adopted() });
 
-	// DCLF's grass reads these at the depth commit, later on this thread. They place the texture's cells, so DCLF must draw with this
-	// frame's values: they are published every frame. A draw with an older frame's values reads each cell where the eye was then, and
-	// the grass bends ahead of a moving player.
+	// DCLF's grass reads these at the depth commit, later on this thread. They place the texture's cells, so with an older frame's values the
+	// grass would bend ahead of a moving player.
 	GrassShared::PublishCollision(perFrameData);
 }
 

@@ -1,6 +1,4 @@
-// The ORG build (Drawcall Limit Fix's blood splatter family, Features/DrawcallLimitFix/Features/BloodSplatter). One push block
-// serves both stages: a draw's latch region, which holds the constants the engine's SetupGeometry wrote (VS b2 c0-c5, PS b2 c0),
-// the textures' and samplers' heap indices and the geometry.
+// Drawcall Limit Fix's blood splatter family. The latch region holds the constants SetupGeometry wrote, the heap indices and the geometry.
 #include "Common/OrgResources.hlsli"
 
 struct BloodSplatterOrgDraw
@@ -66,7 +64,7 @@ VS_OUTPUT BloodSplatterVertex(VS_INPUT input)
 #	define DCLF_PULLED_VERTICES
 #	include "Common/DCLFVertexPull.hlsli"
 
-/** @brief The draw's vertex a_vertexID, pulled as the input assembler reads it: its 16-bit index, then its attributes. */
+/** @brief Pulls a vertex as the input assembler would. */
 VS_INPUT BloodSplatterPullVertex(uint a_vertexID)
 {
 	DCLFDrawVertexLayout = BloodDraw.VertexLayout;

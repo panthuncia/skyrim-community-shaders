@@ -1,12 +1,8 @@
 #pragma once
 
-// The water port: every BSWaterShader constant computed from engine objects without the engine's setup.
-// BSWaterShader SetupTechnique, SetupMaterial and SetupGeometry (SE 100601-100605, AE 107362-107365) and
-// BSWaterShaderProperty::GetRenderPasses (WaterPasses.h) as pure functions, with the changes CS's features make.
-// The outputs are split by scope: a material row,
-// an object row, a frame row, and the object-by-frame geometry rows. Assemble puts them in the latch's layout (Water.h DrawConstants).
-// DCLF's water rows and the batch hooks' computed draws (WaterNative.cpp) both come from them.
-// Only the game thread's captures read the engine. Everything else is pure.
+// BSWaterShader's SetupTechnique, SetupMaterial and SetupGeometry (SE 100601-100605, AE 107362-107365) as pure functions, with the changes
+// CS's features make. The outputs are split by scope into material, object, frame and object-by-frame rows, which DCLF's water rows and
+// the batches' computed draws (WaterNative.cpp) both use. Only the game thread's captures read the engine.
 
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPasses.h"
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"
@@ -22,7 +18,7 @@
 
 namespace DCLF::Features::Water::Port
 {
-	// Address Library ids of what the setup functions read. The comments give SE 1.5.97's addresses.
+	// The comments give what each holds.
 	namespace Address
 	{
 		inline constexpr Engine::Offset kViewProjJittered{ { 391664 }, { 513713 } };    // bool: WorldViewProj uses the jittered view-projection
@@ -45,8 +41,7 @@ namespace DCLF::Features::Water::Port
 		inline constexpr Engine::Offset kReflectionTimer{ { 390953 }, { 513213 } };     // float: SetupMaterial's ReflectionColor.w
 	}
 
-	// The engine's variable indices, as BSWaterShader writes them through the bound shader's constant table (VS at +0x50 + i,
-	// PS at +0x40 + i).
+	// The engine's variable indices in the bound shader's constant table (VS at +0x50 + i, PS at +0x40 + i).
 	enum class VsVariable : std::uint8_t
 	{
 		WorldViewProj,
@@ -94,7 +89,7 @@ namespace DCLF::Features::Water::Port
 		Count
 	};
 
-	/** @brief Where a variable sits in Water.hlsl's packoffsets: its group (b0-b2), first row and row count. */
+	/** @brief Where a variable sits in Water.hlsl's packoffsets. */
 	struct Placement
 	{
 		std::uint8_t group = 0;
@@ -104,20 +99,18 @@ namespace DCLF::Features::Water::Port
 	};
 	Placement PlacementOf(VsVariable a_variable);
 	Placement PlacementOf(PsVariable a_variable);
-	/** @brief A variable's name in Water.hlsl. */
 	std::string_view VsName(VsVariable a_variable);
 	std::string_view PsName(PsVariable a_variable);
 
 	/**
-	* @brief One float4 row as the engine writes it. written has a bit per component. The mask is for merging rows that share a register
-	* (Assemble). A draw reads an unwritten component as zero.
-	*/
+	 * @brief One float4 row as the engine writes it, with a bit per written component for merging rows that share a register (Assemble). A
+	 * draw reads an unwritten component as zero.
+	 */
 	struct Row
 	{
 		std::array<float, 4> v{};
 		std::uint8_t written = 0;
 
-		/** @brief The row as a draw reads it. */
 		std::array<float, 4> OrZero() const
 		{
 			std::array<float, 4> out{};
@@ -155,20 +148,18 @@ namespace DCLF::Features::Water::Port
 		bool hasFog = false;
 		std::array<float, 3> fogNearColor{}, fogFarColor{};  // the default colour without a fog property
 		float fogNear = 0.0f, fogFar = 0.0f, fogPower = 0.0f, fogClamp = 0.0f;
-		// Flowmap globals as the engine holds them. Unified Water rewrites the first two per draw (unifiedWater below).
+		// As the engine holds them. Unified Water rewrites the first two per draw (unifiedWater below).
 		std::int32_t flowmapSize = 0;
 		std::array<float, 2> meshFlowCellOffset{};
 		std::array<float, 4> displacementOffset{};
-		// BGSTerrainManager's "WaterLOD" node, which vanilla LOD water and Unified Water's tiles hang under
+		// BGSTerrainManager's "WaterLOD" node, above vanilla LOD water and Unified Water's tiles.
 		const RE::NiAVObject* waterLodRoot = nullptr;
-		// The main camera accumulator's eye position (ReflectPlane.w)
+		// For ReflectPlane.w.
 		std::array<float, 3> eyePosition{};
-		// GetRenderPasses' globals and the surface's target
 		bool cameraUnderwater = false;
 		bool waterEnabled = false;
 		bool localMapPasses = false;
 		bool rawWater = false;
-		// CS's features
 		bool linearLighting = false;  // Linear Lighting converts the colours
 		struct Flowmap
 		{
@@ -181,37 +172,26 @@ namespace DCLF::Features::Water::Port
 		bool operator==(const FrameInputs&) const = default;
 	};
 
-	/**
-	* @brief The FrameInputs fields that are the game's (ReadGame), taken once per update in the snapshot capture after the
-	* water update, so the render side reads none of them from the engine.
-	*/
+	/** @brief The game's part of FrameInputs, taken once per update after the water update. */
 	struct GameBlock
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::WaterPort;
 		FrameInputs inputs;
-		// The textures every water draw can bind, held while a render reads their views.
+		// Held while a render reads their views.
 		Snapshot::EngineRef white, flowMap;
 		ID3D11ShaderResourceView* whiteView = nullptr;
 		ID3D11ShaderResourceView* flowMapView = nullptr;  // t8 of a Flowmap draw. Unified Water makes it its world flow map.
 		bool operator==(const GameBlock&) const = default;
 	};
 
-	/** @brief Game thread: the snapshot capture of GameBlock. */
 	void CaptureGame(Snapshot::Builder& a_builder);
 
-	/**
-	* @brief Render thread. The frame's FrameInputs: the game's fields from the adopted snapshot's GameBlock and the main view's from
-	* the render side. Without a snapshot the water system is off in it, so no water is drawn.
-	*/
+	/** @brief Render thread. Without a snapshot the water system is off in it, so no water is drawn. */
 	FrameInputs CaptureFrame();
 
-	/**
-	* @brief The game half's FrameInputs, for the material rows: the game's fields from the snapshot being built (GameBlock) and CS's
-	* hooks. The view's fields stay zero, since the render side owns the camera and the target size. Game thread.
-	*/
+	/** @brief Game thread: for the material rows. The camera and target size stay zero, since the render side owns them. */
 	FrameInputs CaptureGameFrame();
 
-	/** @brief SetupTechnique's rows, a frame row once the descriptor's Depth bit is known: VS b0 and PS b0. */
 	struct TechniqueRows
 	{
 		Row qPosAdjust;                                           // VS b0 c0
@@ -219,15 +199,12 @@ namespace DCLF::Features::Water::Port
 	};
 	TechniqueRows EvaluateTechnique(std::uint32_t a_descriptor, const FrameInputs& a_frame);
 
-	/** @brief BSWaterShaderMaterial's bytes, as SetupMaterial reads them (0x180). */
+	/** @brief What SetupMaterial reads of BSWaterShaderMaterial. */
 	inline constexpr std::size_t kMaterialBytes = 0x180;
 	using MaterialBytes = std::span<const std::byte, kMaterialBytes>;
 	MaterialBytes BytesOf(const RE::BSWaterShaderMaterial& a_material);
 
-	/**
-	 * @brief SetupMaterial's rows: VS b1 and PS b1, then Linear Lighting's colour rewrite. The material record times the frame:
-	 * the fog, the water lighting, the timer, the framebuffer range and SSR come from the frame.
-	 */
+	/** @brief SetupMaterial's rows with Linear Lighting's colour rewrite. Fog, water lighting, the timer and SSR come from the frame. */
 	struct MaterialRow
 	{
 		std::array<Row, 6> vs;   // VSFogParam, VSFogNearColor, VSFogFarColor, NormalsScroll0, NormalsScroll1, NormalsScale
@@ -235,7 +212,7 @@ namespace DCLF::Features::Water::Port
 	};
 	MaterialRow EvaluateMaterial(MaterialBytes a_material, const FrameInputs& a_frame);
 
-	/** @brief What SetupGeometry reads from the property and the geometry. Fixed per water shape until an engine write. */
+	/** @brief What SetupGeometry reads of a shape. Fixed until an engine write. */
 	struct ObjectInputs
 	{
 		std::uint32_t waterFlags = 0;                             // BSWaterShaderProperty +0x88
@@ -248,7 +225,7 @@ namespace DCLF::Features::Water::Port
 	};
 	ObjectInputs CaptureObject(const RE::BSWaterShaderProperty& a_property, const RE::BSGeometry& a_geometry);
 
-	/** @brief The per-object values: ObjectUV and CellTexCoordOffset (VS b2 c12, c13), after Unified Water's rewrite. */
+	/** @brief ObjectUV and CellTexCoordOffset (VS b2 c12, c13), after Unified Water's rewrite. */
 	struct ObjectRow
 	{
 		Row objectUV;
@@ -259,13 +236,12 @@ namespace DCLF::Features::Water::Port
 	ObjectRow EvaluateObject(const ObjectInputs& a_object, std::uint32_t a_descriptor, const FrameInputs& a_frame);
 
 	/**
-	 * @brief CS's extra shader descriptor for a water draw, from the one CS's BeginTechnique hook leaves: WaterFlowmapAtlas set exactly
-	 * when Unified Water rewrites the draw's ObjectUV and CellTexCoordOffset (a_frame.unifiedWater.active).
-	 * The hook clears and sets the bit per engine draw, so the value CS's state holds is the last engine water draw's.
+	 * @brief CS's extra descriptor for a water draw, with WaterFlowmapAtlas set exactly when Unified Water rewrites its flowmap values. The
+	 * bit in CS's own state is the last engine water draw's.
 	 */
 	std::uint32_t ExtraShaderDescriptor(std::uint32_t a_engine, const FrameInputs& a_frame);
 
-	/** @brief SetupGeometry's object-by-frame rows: the matrices (VS b2 c0-c11, PS b2 c0-c3), ReflectPlane and ProjData. */
+	/** @brief SetupGeometry's object-by-frame rows. */
 	struct GeometryRows
 	{
 		std::array<Row, 4> world, previousWorld, worldViewProj;
@@ -275,10 +251,7 @@ namespace DCLF::Features::Water::Port
 	};
 	GeometryRows EvaluateGeometry(const ObjectInputs& a_object, const FrameInputs& a_frame);
 
-	/**
-	 * @brief The six groups in the latch's layout (Water.h kGroupRows), with each component's written bit. Written at
-	 * PlacementOf's rows in the engine's order, so a write to a variable the shader lacks lands where the engine's does.
-	 */
+	/** @brief The six groups (Water.h, kGroupRows). Written in the engine's order, so a write to a variable the shader lacks lands where the engine's does. */
 	struct Constants
 	{
 		std::array<Row, kGroupRows[0]> vsTechnique;
@@ -290,6 +263,5 @@ namespace DCLF::Features::Water::Port
 	};
 	Constants Assemble(const TechniqueRows& a_technique, const MaterialRow& a_material, const ObjectRow& a_object, const GeometryRows& a_geometry);
 
-	/** @brief DeriveRenderPasses (WaterPasses.h) of a shape in a frame. */
 	RenderPasses DeriveRenderPasses(const ObjectInputs& a_object, std::uint32_t a_renderMode, const FrameInputs& a_frame);
 }

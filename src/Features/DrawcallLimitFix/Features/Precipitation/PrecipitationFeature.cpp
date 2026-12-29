@@ -1,6 +1,3 @@
-// Precipitation: the rain and snow drawn by the render graph. The capture and each pass's constants are
-// PrecipitationNative.cpp, the graph side PrecipitationDraws.cpp.
-
 #include "Features/DrawcallLimitFix/Features/Precipitation/Precipitation.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
@@ -11,7 +8,7 @@ namespace DCLF::Features::Precipitation
 {
 	namespace
 	{
-		/** @brief The rain and snow: the particle shader's geometry under the scene's "Weather" node. */
+		/** @brief The particle shader's geometry under the scene's "Weather" node. */
 		bool ClaimsGeometry(const Api::GeometryClaimFacts& a_facts)
 		{
 			static const REL::Relocation<const RE::NiRTTI*> particleRtti{ RE::BSParticleShaderProperty::Ni_RTTI };

@@ -1,6 +1,6 @@
 #pragma once
 
-// Effect shader pass descriptors and the variants DCLF cannot draw. Pure functions of the capture records, safe on any thread.
+// Pure functions of the capture records, safe on any thread.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <array>
@@ -24,26 +24,21 @@ namespace SceneRenderer
 
 namespace DCLF::Features::Effects
 {
-	/**
-	 * @brief Builds the pass and shader descriptors as GetRenderPasses (AE 106876) and its descriptor build (AE 106881) would.
-	 * Returns why the pass is not drawn, or None.
-	 */
+	/** @brief As GetRenderPasses (AE 106876) and its descriptor build (AE 106881). Returns why the pass is not drawn, or None. */
 	Ineligible DeriveEffectDescriptors(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out);
 
 	/**
-	 * @brief The descriptors of a sky-object pass (property flag bit 45) under the sky root: GetRenderPasses gives it
-	 * accumulation hint 0x12, and the sky family draws it at the head of geometry group 13. EffectVariant for a pass that is not a sky
-	 * object or has another variant.
+	 * @brief A sky-object pass (property flag bit 45) under the sky root, which GetRenderPasses gives hint 0x12 and the sky family draws at the head
+	 * of geometry group 13. EffectVariant for a pass that is not one or has another variant.
 	 */
 	Ineligible DeriveSkyEffectDescriptors(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out);
 
-	/** @brief Effect variants DCLF does not draw. */
 	enum EffectVariantBit : std::uint32_t
 	{
 		kEffectVariantShape = 1u << 0,    // a geometry type without a vertex and index buffer of its own
 		kEffectVariantSkinned = 1u << 1,  // a skin while the Skinned class is off
 		kEffectVariantDecal = 1u << 2,    // kDecal / kDynamicDecal that registers no pass
-		// Particle rejection causes, see ParticleRejectionOf.
+		// See ParticleRejectionOf.
 		kEffectVariantParticle = 1u << 3,
 		kEffectVariantParticleClass = 1u << 4,
 		kEffectVariantParticleData = 1u << 5,
@@ -52,8 +47,8 @@ namespace DCLF::Features::Effects
 	constexpr std::array<std::string_view, kEffectVariantCount> kEffectVariantNames{ "shape", "skinned", "decal",
 		"particle: not ported", "particle: class", "particle: no data" };
 	std::uint32_t EffectVariantsOf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf);
-	/** @brief Needs the property's kSkinned and a skinned vertex description, as the descriptor build (AE 106881) does, and a skin instance. */
+	/** @brief Needs the property's kSkinned, a skinned vertex description (AE 106881) and a skin instance. */
 	bool EffectSkinned(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf);
-	/** @brief Returns 0 when the particle pass is taken. */
+	/** @brief 0 when the particle pass is taken. */
 	std::uint32_t ParticleRejectionOf(const SceneCapture::LeafView& a_leaf);
 }

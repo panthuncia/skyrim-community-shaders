@@ -1,7 +1,7 @@
 #pragma once
 
-// Ray scene: a ray tracing acceleration structure of the scene DCLF draws. Off by default (CS_DCLF_RAY_SCENE=1 turns it on), and
-// only native Vulkan and native D3D12 have it. Off, it registers its switches and nothing else: no resource, program or pass.
+// A ray tracing acceleration structure of the scene DCLF draws. Off by default (CS_DCLF_RAY_SCENE=1), and only native Vulkan and D3D12
+// have it. Off, it registers only its switches.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
@@ -30,15 +30,9 @@ namespace DCLF::Features::RayScene
 	/** @brief CS_DCLF_RAY_SCENE_POSED_TRIANGLES. */
 	std::uint32_t MostPosedTriangles();
 
-	/**
-	 * @brief Render thread. What passes outside DCLF trace the ray scene with (DrawcallLimitFix::GetRayScene). The first call must come
-	 * at CS's setup, before the first graph build, because it publishes the frame buffer.
-	 */
+	/** @brief Render thread. The first call must come at CS's setup, before the first graph build, because it publishes the frame buffer. */
 	Api::RaySceneAccess Access();
 
-	/**
-	 * @brief Render thread, at the scene resources' setup. Whether the device and the mode can hold a ray scene. The first call logs
-	 * the answer, as "[RayScene] available" or "[RayScene] unavailable: <reason>".
-	 */
+	/** @brief Render thread, at the scene resources' setup. The first call logs the answer as "[RayScene] available" or "unavailable: <reason>". */
 	bool Available(rhi::Device a_device);
 }

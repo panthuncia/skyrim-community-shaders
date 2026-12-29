@@ -71,14 +71,11 @@ public:
 
 	Settings settings;
 
-	/**
-	* @brief The frame's colliders, gathered on the game thread from the actors near the main camera. Shapes are relative to the
-	* snapshot's main camera position, the eye the frame's update uses.
-	*/
+	/** @brief The colliders of the actors near the main camera. Shapes are relative to the snapshot's main camera position. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::GrassCollision;
-		/** @brief A box's actor and the presentation clock of its bodies (Simulation::Publication::Clock, or kNoClock: not blended). */
+		/** @brief A box's actor and the clock of its bodies (Simulation::Publication::Clock, or kNoClock: not blended). */
 		struct Source
 		{
 			RE::FormID formID = 0;
@@ -94,22 +91,18 @@ public:
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Gathers the colliders into the block. Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
+	/** @brief Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 	/** @brief The adopted snapshot's block, or an empty one. */
 	static const Block& FrameBlock();
 
-	/**
-	* @brief Native with Motion Interpolation on: a_block with each actor's bodies at the render's presentation time, on its clock, as DCLF draws
-	* the actor's body. a_block itself when nothing blends. Render owner.
-	*/
+	/** @brief a_block with each actor's bodies at the render's presentation time, or a_block itself when nothing blends. Render owner. */
 	static const Block& PresentedBlock(const Block& a_block);
 
-	/** @brief Sets up the collision update on the render graph (GrassCollisionPasses). */
 	virtual void SetupResources() override;
 
-	/** @brief Stages this frame's per-frame values and colliders for the EarlyPrepass anchor that runs right after, and publishes the values for DCLF's grass. */
+	/** @brief Stages this frame's values for the EarlyPrepass anchor that runs right after, and publishes them for DCLF's grass. */
 	virtual void EarlyPrepass() override;
 
 	/** @brief Draws the ImGui settings UI for grass collision options. */
@@ -117,16 +110,15 @@ public:
 	/** @brief Draws the Wind section of the settings page. */
 	void DrawWindSettings();
 
-	/** @brief The frame's per-frame values for a_eye and a_block: what changed since the last submitted update. */
+	/** @brief What changed since the last submitted update. */
 	PerFrame NextPerFrame(const RE::NiPoint3& a_eye, const Block& a_block);
 
-	/** @brief The update with NextPerFrame's last values is submitted. One whose stage is dropped leaves its changes to the next. */
+	/** @brief A dropped stage leaves its changes to the next. */
 	void NoteUpdated();
 
 	/** @brief Logs the colliders of a_block every 120 frames when CS_GRASS_COLLISION_STATS=1. */
 	static void LogColliders(const Block& a_block);
 
-	/** @brief Where the collision texture lies: its centre cell, and the eye height its values count from. */
 	struct Placement
 	{
 		float2 cellID{ 0, 0 };
@@ -143,12 +135,11 @@ public:
 	using GrassWindCB = GrassShared::WindConstants;
 	/** @brief The grass wind constants for this frame, stepped from the last call's. Once per drawn frame. */
 	GrassWindCB StepWindConstants(const RE::NiPoint3& eyePosition);
-	/** @brief GrassShared's wind source, for DCLF's grass draws. */
 	static bool StepSharedWind(const float (&a_eye)[3], float a_waveStep, GrassShared::WindFrame& a_out);
 	/** @brief Advances the storm wave time by the grass wave's own time step. */
 	void AdvanceStormTime(float a_step);
 
-	// Gust envelope samples for the gust front: this many, spanning +/- this many seconds around now. GrassWind.hlsli reads them with GustSample.
+	// Gust envelope samples for the gust front, over +/- this many seconds around now (GrassWind.hlsli, GustSample).
 	static constexpr uint32_t kGustTableSize = GrassShared::WindConstants::kGustSamples;
 	static constexpr float kGustTableHalfWindow = 8.0f;
 	// The shader hard-codes these two numbers in its table lookup (GrassWind.hlsli); change both together.
@@ -165,7 +156,7 @@ public:
 	// Extra storm wave time, now and last frame.
 	double stormTimeExtra = 0.0;
 	double stormTimeExtraPrev = 0.0;
-	// Seconds the gust table was shifted by the camera's distance along the front (StepWindConstants); the settings readout uses the same shift.
+	// How far the camera's distance along the front shifted the gust table, in seconds (StepWindConstants).
 	float frontCameraDelay = 0.0f;
 	// The camera's travel along the front, in seconds of delay, and where it was last measured.
 	double frontTravelDelay = 0.0;
@@ -176,6 +167,5 @@ public:
 	virtual void SaveSettings(json& o_json) override;
 	virtual void RestoreDefaultSettings() override;
 
-	/** @brief Registers the capture, the actors' bodies sampler and the grass wind. */
 	virtual void PostPostLoad() override;
 };

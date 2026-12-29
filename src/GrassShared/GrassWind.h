@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-/** @brief How a grass type takes the grass wind, chosen from its GRAS record when the engine loads the type. */
+/** @brief Chosen from a grass type's GRAS record when the engine loads it. */
 enum class GrassWindClass : uint32_t
 {
 	kNormal = 0,      // Full grass wind.
@@ -12,7 +12,6 @@ enum class GrassWindClass : uint32_t
 
 namespace GrassShared
 {
-	/** @brief How a grass shape takes the wind. */
 	struct GrassWind
 	{
 		GrassWindClass windClass = GrassWindClass::kNormal;

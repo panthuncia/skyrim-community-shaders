@@ -1,6 +1,4 @@
-// The water reflection faces' capture and frame start: each face's camera and targets, the faces' pipelines and resources after
-// tree LOD's decision, coverage, and the nodes the update hides. Render thread, except CullHiddenByUpdate,
-// which runs at a capture point.
+// Render thread, except CullHiddenByUpdate, which runs at a capture point.
 
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionView.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
@@ -23,10 +21,7 @@ namespace DCLF::Features::Reflection
 
 		constexpr std::uint64_t TechniqueBit(Technique a_technique) { return std::uint64_t{ 1 } << static_cast<std::uint32_t>(a_technique); }
 
-		/**
-		 * @brief Takes the cube the faces render into and answers the faces' formats, the colour unknown before the engine has made the
-		 * cube. The depth is DCLF's own, cleared each face, at the engine's D24S8 precision.
-		 */
+		/** @brief The colour format is unknown before the engine has made the cube. The depth is DCLF's own, at the engine's D24S8 precision. */
 		ForwardTargets TakeCube(ReflectionFrame& a_reflection)
 		{
 			constexpr auto kCube = RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS;
@@ -61,7 +56,7 @@ namespace DCLF::Features::Reflection
 			++reflection.lateFaces;
 		auto& face = reflection.faces[a_face];
 		face = {};
-		// VS_PerFrame for the face's camera, with no jitter and no previous camera, as the engine uploads it for a face.
+		// No jitter and no previous camera, as the engine uploads it for a face.
 		Draws::PerFrameBlock(a_camera, Draws::FrameBlockNow(), false, nullptr, face.perFrame.data());
 		face.perFrameBytes = ShadowCameras::kBlockBytes;
 		const auto* floats = reinterpret_cast<const float*>(face.perFrame.data());
@@ -72,14 +67,13 @@ namespace DCLF::Features::Reflection
 
 	void Prepare(const Api::ViewPointContext& a_context)
 	{
-		// Request the forward pipelines of every LOD slot the frame uses, for the faces' targets. They are ready a few frames later.
-		// A slot without a ready pipeline is missing from the faces meanwhile.
+		// For every LOD slot the frame uses. A slot is missing from the faces until its pipeline is ready, a few frames later.
 		auto& draws = IndirectDraws::Get();
 		const auto* state = draws.ViewState(gView);
 		if (!state)
 			return;
 		auto& reflection = FrameState();
-		// The faces' targets are known before any face is drawn, so the reflection phase is the set's from the start.
+		// Known before any face is drawn, so the reflection phase is the set's from the start.
 		if (state->targets.colour == DXGI_FORMAT_UNKNOWN || !reflection.cube) {
 			const auto targets = TakeCube(reflection);
 			if (state->targets.colour == DXGI_FORMAT_UNKNOWN && targets.colour != DXGI_FORMAT_UNKNOWN) {
@@ -91,9 +85,8 @@ namespace DCLF::Features::Reflection
 		auto& drawPipelines = DrawPipelines::Get();
 		if (on)
 			drawPipelines.SetViewForwardTargets(gView, state->targets);
-		// The faces draw the LOD of the roots the engine's update adds (bReflectLODLand, bReflectLODObjects, bReflectLODTrees). The
-		// land and object techniques of a root left out are left out of the view's slots, and the tree families' faces draw nothing.
-		// The roots are the last captured faces', so a changed setting reaches the faces with the next revision.
+		// A root left out by bReflectLODLand, bReflectLODObjects or bReflectLODTrees also leaves out its techniques' slots, and the tree families'
+		// faces draw nothing. The roots are the last captured faces', so a changed setting reaches the faces with the next revision.
 		const std::uint32_t roots = reflection.lodRoots;
 		std::uint64_t leftOut = 0;
 		if (!(roots & ReflectionFaces::kReflectLand))
@@ -115,8 +108,8 @@ namespace DCLF::Features::Reflection
 		reflection.lodSlots = pipelines.slots;
 		reflection.programsReady = pipelines.programs;
 		reflection.pipelinesReady = pipelines.ready;
-		// The cube is imported here, not at the first face: a face is drawn only in a view whose target its graph has, and the session's
-		// first face can come in play, with no load to hold it back, when the game started in an interior that draws none.
+		// Not at the first face: that is drawn only in a view whose target its graph has, and it can come in play, with no load to hold it back, when
+		// the game started in an interior.
 		if (on && draws.SetUpView(gView))
 			draws.ImportViewTarget(gView, reflection.cube.get());
 		draws.DecideViewFaces(gView);
@@ -124,10 +117,9 @@ namespace DCLF::Features::Reflection
 
 	void CullHiddenByUpdate(Api::CullHiddenNodes& a_nodes)
 	{
-		// TESWaterReflections::Update (AE 32160) hides the player's 3D while it renders the faces, then restores it.
+		// TESWaterReflections::Update (AE 32160) hides them while it renders the faces.
 		if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))
 			a_nodes.Add(player->Get3D(false));
-		// It hides the water objects' shapes around the faces too.
 		if (auto* water = CS_ENGINE_READ(Water, CapturePoint, RE::TESWaterSystem::GetSingleton())) {
 			const RE::BSSpinLockGuard guard(water->lock);  // a cell's attach can add water from another thread
 			for (const auto& object : water->waterObjects)
@@ -139,7 +131,6 @@ namespace DCLF::Features::Reflection
 	bool Covered(const Api::ViewCoverage& a_coverage)
 	{
 		// The faces are a snapshot component of this frame with their own frame constants, so no earlier commit has to be held.
-		// With the toggle off, the set has no reflection members to withhold.
 		const auto& c = a_coverage;
 		return c.main && c.epochsCovered && c.targetImported && !c.rebuildRequested;
 	}

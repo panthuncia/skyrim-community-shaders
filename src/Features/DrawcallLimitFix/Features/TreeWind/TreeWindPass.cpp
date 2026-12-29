@@ -1,5 +1,3 @@
-// Tree wind's pass: next frame's wind (TreeWindCS) on the compute queue in the depth epoch, beside its raster work.
-
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -34,8 +32,8 @@ namespace SceneRenderer::Draws
 	};
 
 	/**
-	 * @brief Advances each tree's clock and writes its wind into this frame's buffer, which next frame's draws read.
-	 * Nothing this frame reads it, so it overlaps the raster work and readers need not declare it.
+	 * @brief Writes this frame's wind buffer, which next frame's draws read, on the compute queue in the depth epoch. Nothing this frame reads it,
+	 * so it overlaps the raster work and readers need not declare it.
 	 */
 	class TreeWindPass final : public org::TypedRenderGraphPass<TreeWindPass, TreeWindFramePrepared, TreeWindBindings>
 	{
@@ -61,10 +59,7 @@ namespace SceneRenderer::Draws
 		TreeWindFramePrepared Prepare(const TreeWindBindings&, const org::PassPrepareContext& a_preparation) const
 		{
 			TreeWindFramePrepared prepared{};
-			if (!scene->treeWind || !scene->treeFrameBuffer)
-				return prepared;
 			prepared.program = scene->treeWind;
-			// Full capacity. The shader stops at the count.
 			const std::uint64_t trees = std::min({ NamedUnitsOf(a_preparation, scene->trees), NamedUnitsOf(a_preparation, scene->treeClocks),
 				NamedUnitsOf(a_preparation, scene->treeWindRows[0]), NamedUnitsOf(a_preparation, scene->treeWindRows[1]) });
 			constexpr std::uint32_t group = DCLF::Features::TreeWind::kTreeWindGroup;
@@ -74,20 +69,13 @@ namespace SceneRenderer::Draws
 
 		static void Record(const TreeWindBindings& a_bindings, const TreeWindFramePrepared& a_frame, org::PassRecordContext& a_recording)
 		{
-			if (!a_frame.program || !a_frame.groups)
-				return;
 			auto constants = a_frame.constants;
 			constants.treesIndex = a_recording.Index(a_bindings.trees);
 			constants.clocksIndex = a_recording.Index(a_bindings.clocks);
 			constants.frameIndex = a_recording.Index(a_bindings.frame);
 			for (std::uint32_t h = 0; h < 2; ++h)
 				constants.windIndices[h] = a_recording.Index(a_bindings.wind[h]);
-			auto& commands = a_recording.Commands();
-			commands.BindLayout(a_frame.program->Layout(a_recording));
-			commands.BindPipeline(a_frame.program->Pipeline(a_recording));
-			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, DCLF::Features::TreeWind::kTreeWindConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
-			const auto grid = ::RenderGraph::LinearGroups(a_frame.groups);
-			commands.Dispatch(grid.x, grid.y, 1);
+			RecordDispatch(a_recording, *a_frame.program, constants, a_frame.groups);
 		}
 
 	private:

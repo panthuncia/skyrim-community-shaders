@@ -1,5 +1,3 @@
-// The meshes of mesh particle systems, as movers under the systems' nodes. See MeshParticles.h.
-
 #include "Features/DrawcallLimitFix/Features/Particles/MeshParticles.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -31,7 +29,7 @@ namespace DCLF::Features::Particles::MeshParticles
 			return NodeOfData(Engine::At<const void*>(&a_system, kSystemData));
 		}
 
-		/** @brief The system's update: its meshes' placements are written, below a node whose move no writer reports. */
+		/** @brief The update writes the meshes' placements, below a node whose move no writer reports. */
 		template <std::size_t kSlot>
 		struct UpdateHook
 		{

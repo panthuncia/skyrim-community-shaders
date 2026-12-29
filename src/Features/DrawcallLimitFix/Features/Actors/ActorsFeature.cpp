@@ -1,5 +1,3 @@
-// Registers the actors feature: actor parent, techniques, entry class and the animation stamp.
-
 #include "Features/DrawcallLimitFix/Features/Actors/Actors.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -17,7 +15,7 @@ namespace DCLF::Features::Actors
 		{
 			NeedFadeAmounts(a_context);
 			a_context.RegisterParent({ .parent = Api::EngineParent::Actor, .leaves = Api::ParentLeaves::AllLeaves });
-			// SetupMaterial writes all of these. Face part positions come from Features/Faces.
+			// Face part positions come from Features/Faces.
 			for (const auto technique : { Technique::FacegenRGBTint, Technique::Facegen, Technique::Hair, Technique::Eye })
 				a_context.RegisterTechnique({ .technique = static_cast<std::uint32_t>(technique) });
 			// Checked every frame because equipment is shown, hidden and swapped with no event. They move by the skeleton,

@@ -1,7 +1,7 @@
 #pragma once
 
-// The ray scene's registry: which objects it holds, and the distinct geometries they are made of. The snapshot builder keeps it with
-// every main payload (a payload product), so the render thread adopts it together with the object slots it names.
+// Which objects the ray scene holds, and their distinct geometries. The snapshot builder makes it with every main payload, so the render
+// thread adopts it together with the object slots it names.
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayEligibility.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -22,13 +22,13 @@ namespace org
 
 namespace DCLF::Features::RayScene
 {
-	/** @brief The pool ranges a structure is built from. A held range keeps its bytes and its place. */
+	/** @brief A held range keeps its bytes and its place. */
 	struct GeometryInputs
 	{
 		std::shared_ptr<const org::Range> vertices, indices;
 	};
 
-	/** @brief A vertex buffer of a deformed object. Its vertices' positions follow those of the buffer before it. */
+	/** @brief Its vertices' positions follow those of the buffer before it. */
 	struct SkinVertices
 	{
 		RenderGraph::BufferRef vertices;
@@ -38,7 +38,7 @@ namespace DCLF::Features::RayScene
 		std::shared_ptr<const org::Range> range;
 		bool operator==(const SkinVertices&) const = default;
 	};
-	/** @brief A partition of a deformed object: one geometry of its structure. */
+	/** @brief One geometry of a deformed object's structure. */
 	struct SkinPart
 	{
 		std::uint32_t vertices = 0;  // in Skin::vertices
@@ -47,10 +47,7 @@ namespace DCLF::Features::RayScene
 		std::shared_ptr<const org::Range> range;
 		bool operator==(const SkinPart&) const = default;
 	};
-	/**
-	 * @brief What the vertices of a deformed object are made from each frame. The ranges are held as long as the scene names them, because
-	 * every frame reads them. The scene's tables hold them as long, so the pool can still move them.
-	 */
+	/** @brief What a deformed object's vertices are made from each frame. The scene's tables hold the ranges too, so the pool can still move them. */
 	struct Skin
 	{
 		std::uint32_t slot = 0;
@@ -62,12 +59,11 @@ namespace DCLF::Features::RayScene
 		bool lowers = false;                            // LOD land: it is lowered around the loaded cells
 		std::vector<SkinVertices> vertices;
 		std::vector<SkinPart> parts;
-		/** @brief Whether only the wind moves it. Past the wind's reach the mesh it shares with others is exact, and it needs no structure. */
+		/** @brief Past the wind's reach the mesh it shares with others is exact, and it needs no structure. */
 		bool OnlySways() const { return sways && !boneRows && !streamCount; }
 		bool operator==(const Skin&) const = default;
 	};
 
-	/** @brief One distinct geometry. Its bottom level structure is made on the render thread. */
 	struct Geometry : ::Snapshot::Holders::Live<Geometry>
 	{
 		GeometryKey key;
@@ -75,15 +71,12 @@ namespace DCLF::Features::RayScene
 		std::uint32_t rangeTable = 0;    // where RayScene::Ranges has their first indices, plus one. 0 for a single range.
 		bool objectLod = false;          // for the census
 		bool deformed = false;           // one object's own (Scene::skins), and rangeTable is a place in RayScene::Parts
-		// Whether a run builds or built its structure, or none ever will. Until then the registry keeps what its objects had before.
-		// The render thread sets it.
+		// Set by the render thread once a run builds the structure, or none ever will. Until then the registry keeps what the objects had before.
 		mutable std::atomic<bool> available{ false };
-		// The render thread takes them when it first sees the geometry, and lets go once the structure is built. Holding them
-		// longer would keep the pool from emptying their pages.
+		// The render thread lets go of them once the structure is built. Holding them would keep the pool from emptying their pages.
 		mutable std::atomic<std::shared_ptr<const GeometryInputs>> inputs;
 	};
 
-	/** @brief An object slot's row, as RayInstancesCS.hlsl reads it. */
 	struct SlotRow
 	{
 		std::uint32_t geometry = 0;    // the geometry's index plus one, or 0 when the ray scene does not hold the object, and kRow* flags
@@ -95,7 +88,7 @@ namespace DCLF::Features::RayScene
 	};
 	static_assert(sizeof(SlotRow) == 20);
 	inline constexpr std::uint32_t kRowGeometryMask = 0x000FFFFFu;
-	inline constexpr std::uint32_t kRowSurfaceShift = 20, kRowSurfaceMask = 7u << kRowSurfaceShift;  // Surface
+	inline constexpr std::uint32_t kRowSurfaceShift = 20;                                            // Surface
 	inline constexpr std::uint32_t kRowEffect = 1u << 23;                                            // its material row is laid out as an effect's
 	inline constexpr std::uint32_t kRowSeeThrough = 1u << 24;                                        // blended
 	inline constexpr std::uint32_t kRowAdds = 1u << 25;                                              // blended, and it only adds light
@@ -110,7 +103,7 @@ namespace DCLF::Features::RayScene
 	inline constexpr std::uint32_t kMaterialThresholdShift = 24;
 	inline constexpr std::uint32_t kMaterialVertexAlpha = 1u << 23;  // the surface's alpha is its texture's times the vertices'
 
-	/** @brief Where a geometry's triangles are now, for shaders that read them. It changes when the pool moves the ranges. */
+	/** @brief Changes when the pool moves the ranges. */
 	struct MeshRow
 	{
 		RenderGraph::BufferRef vertices, indices;  // of the first index, or of the whole index buffer when there are several ranges
@@ -124,10 +117,9 @@ namespace DCLF::Features::RayScene
 	inline constexpr std::uint32_t kMeshDeformed = 1u << 24;  // in layout: the buffers and the positions are in RayScene::Parts
 	inline constexpr std::uint32_t kLayoutNormalShift = 25;   // in layout: the normal's offset in 32-bit words, or 0 for none
 	inline constexpr std::uint32_t kLayoutNormalMask = 0x1Fu << kLayoutNormalShift;
-	/** @brief MeshRow::layout of a vertex buffer. */
 	std::uint32_t VertexLayoutOf(std::uint64_t a_vertexDesc, std::uint32_t a_stride);
 
-	/** @brief Where the triangles of a deformed object's partition are, for shaders that read them. */
+	/** @brief MeshRow for a deformed object's partition. */
 	struct PartRow
 	{
 		RenderGraph::BufferRef vertices, indices;  // the source vertices, and the first index
@@ -137,12 +129,10 @@ namespace DCLF::Features::RayScene
 		bool operator==(const PartRow&) const = default;
 	};
 	static_assert(sizeof(PartRow) == 32);
-	/** @brief The most distinct geometries. The address table is made for this many. */
 	inline constexpr std::uint32_t kMaxGeometries = 1u << 17;
 	static_assert(kMaxGeometries <= kRowGeometryMask && static_cast<std::uint32_t>(Surface::Count) <= 8);
 	/** @brief The most ranges of all geometries that have several, and of one. */
 	inline constexpr std::uint32_t kMaxRanges = 1u << 16, kMaxGeometryRanges = 1u << 14;
-	/** @brief The most partitions of all deformed objects. */
 	inline constexpr std::uint32_t kMaxParts = 1u << 16;
 
 	/** @brief What an object draws with until its new geometry has a structure. */
@@ -151,7 +141,7 @@ namespace DCLF::Features::RayScene
 		std::uint32_t slot = 0, geometry = 0;  // the geometry's index
 	};
 
-	/** @brief What one payload's objects need. Immutable. */
+	/** @brief Immutable. */
 	struct Scene
 	{
 		std::vector<SlotRow> rows;                                                       // by object slot

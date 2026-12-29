@@ -36,10 +36,9 @@ namespace DCLF::Features::RayScene
 		// Both APIs want a structure at a multiple of 256.
 		static constexpr std::uint64_t kAlignment = 256;
 
-		/** @brief An arena that makes pages with a_make while they fit a_limit. Empty pages go. */
+		/** @brief Makes pages with a_make while they fit a_limit. Empty pages go. */
 		Arena(std::uint64_t a_pageBytes, std::uint64_t a_limit, std::function<std::shared_ptr<org::Buffer>(std::uint64_t)> a_make) :
 			pageBytes(a_pageBytes), limit(a_limit), make(std::move(a_make)) {}
-		/** @brief An arena over one buffer that is there already. */
 		explicit Arena(std::shared_ptr<org::Buffer> a_buffer) :
 			pageBytes(a_buffer->GetSize()), limit(pageBytes) { AddPage(std::move(a_buffer), pageBytes); }
 
@@ -130,7 +129,7 @@ namespace DCLF::Features::RayScene
 		std::function<std::shared_ptr<org::Buffer>(std::uint64_t)> make;
 	};
 
-	/** @brief A bottom level structure and its place. Its owner frees it once the GPU is done with it. */
+	/** @brief The owner frees it once the GPU is done with it. */
 	struct Structure
 	{
 		Arena::Range place;
@@ -141,6 +140,5 @@ namespace DCLF::Features::RayScene
 	bool MakeStructure(rhi::Device a_device, Structure& a_out, std::uint64_t a_bytes, rhi::RayTracingAccelerationStructureBuildFlags a_flags, const char* a_name);
 	/** @brief A buffer of the ray scene's own. a_written: shaders may write it. */
 	std::shared_ptr<org::Buffer> MakeBuffer(const char* a_name, std::uint64_t a_bytes, rhi::HeapType a_heap, bool a_written, bool a_structures = false);
-	/** @brief What an arena makes its pages with. */
 	std::function<std::shared_ptr<org::Buffer>(std::uint64_t)> PagesOf(const char* a_name, bool a_structures);
 }

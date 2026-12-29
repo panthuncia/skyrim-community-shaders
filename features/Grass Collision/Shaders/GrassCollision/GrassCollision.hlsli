@@ -1,9 +1,8 @@
 #include "Common/NamespacedCBuffer.hlsli"
 
-// The includer (RunGrass.hlsl) supplies the texture and the per-frame values, which its vertex stage takes from its draw row and the
-// descriptor heap. It defines GrassCollisionTexture() before including and assigns the statics below before calling
-// GetDisplacedPosition. The displacement is then part of a position both the Z-prepass and the colour builds compute, which test
-// EQUAL: precise throughout (precise does not reach into a called function's body, so each function's own values are).
+// The includer (RunGrass.hlsl) defines GrassCollisionTexture() and assigns the statics below before it calls GetDisplacedPosition. The Z-prepass
+// and the colour builds test EQUAL on a position the displacement is part of, so it is precise throughout: each function's own values too,
+// since precise does not reach into a called function's body.
 #define Collision GrassCollisionTexture()
 
 namespace GrassCollision

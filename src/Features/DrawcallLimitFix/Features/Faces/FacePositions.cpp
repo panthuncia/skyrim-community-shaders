@@ -1,5 +1,3 @@
-// The face positions vertex stream. A GPU buffer of face shape positions, uploaded by each commit.
-
 #include "Features/DrawcallLimitFix/Features/Faces/Faces.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/BufferRefs.h"
@@ -25,10 +23,9 @@ namespace DCLF::Features::Faces
 {
 	namespace
 	{
-		// In vertices.
 		constexpr std::uint32_t kInitialFaceVertices = 1u << 18;
 
-		/** @brief What a region holds. A head's shapes share a snapshot generation, so the place in the snapshot tells them apart. */
+		/** @brief A head's shapes share a snapshot generation, so the place in the snapshot tells them apart. */
 		struct FaceRegionUpload
 		{
 			std::uint32_t count = 0;
@@ -37,14 +34,14 @@ namespace DCLF::Features::Faces
 			bool operator==(const FaceRegionUpload&) const = default;
 		};
 
-		/** @brief The regions uploaded into this version by their first vertex. No two of them overlap. */
+		/** @brief This version's regions by their first vertex. No two of them overlap. */
 		struct FaceUploads
 		{
 			org::services::FilledVersion version;
 			std::map<std::uint32_t, FaceRegionUpload> regions;
 		};
 
-		/** @brief Notes a region's upload and forgets the regions it wrote over. False when the region holds a_upload already. */
+		/** @brief Forgets the regions it wrote over. False when the region holds a_upload already. */
 		bool NoteUpload(std::map<std::uint32_t, FaceRegionUpload>& a_regions, std::uint32_t a_first, const FaceRegionUpload& a_upload)
 		{
 			auto at = a_regions.lower_bound(a_first);
@@ -59,7 +56,7 @@ namespace DCLF::Features::Faces
 			return true;
 		}
 
-		/** @brief One float4 per vertex of each drawn face shape. Render thread, except for the handle. */
+		/** @brief One float4 per vertex. Render thread, except for the handle. */
 		struct FacePositions
 		{
 			Draws::Versioned positions;
@@ -73,14 +70,14 @@ namespace DCLF::Features::Faces
 			return created;
 		}
 
-		// Without a buffer view ref there is no state, and the scene's tables are not made.
+		// Null without a buffer view ref, and the scene's tables are then not made.
 		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
 		{
 			auto state = std::make_shared<FacePositions>();
 			state->positions = Draws::MakeVersioned(DeviceBuffer(std::uint64_t(kInitialFaceVertices) * Draws::kStreamVertexBytes,
 														"cs.dclf.face-positions"),
 				{ .extent = { 0, Draws::kStreamVertexBytes, 0 } });
-			// Only checks that a ref can be made. Readers use each sealed version's ref.
+			// Readers use each sealed version's ref.
 			if (!RenderGraph::DeclaredRefOf(a_setup.device, *state->positions->Get()))
 				return nullptr;
 			return state;
@@ -110,8 +107,7 @@ namespace DCLF::Features::Faces
 			a_select.buffer = &a_select.State<FacePositions>().positions;
 		}
 
-		// Uploads a region only when the version does not already hold the head's current snapshot.
-		// A region past the version's vertices waits for the growth.
+		// Skips what the version already holds. A region past the version's vertices waits for the growth.
 		std::uint32_t Upload(const Api::VertexStreamUpload& a_upload)
 		{
 			auto& uploaded = a_upload.State<FacePositions>().uploaded;

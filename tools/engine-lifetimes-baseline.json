@@ -85,7 +85,7 @@
     "src/Features/DrawcallLimitFix/Features/Sky/SkyNative.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/TreeLod/TreeLodHooks.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/TreeWind/TreeAnimation.cpp": 1,
-    "src/Features/DrawcallLimitFix/Features/Water/WaterNative.cpp": 4,
+    "src/Features/DrawcallLimitFix/Features/Water/WaterNative.cpp": 3,
     "src/Features/DrawcallLimitFix/Integrations/AdvancedSkin/SkinMaterials.cpp": 1,
     "src/SceneRenderer/EngineAccess/Capture/SceneCapture.cpp": 15,
     "src/SceneRenderer/EngineAccess/Capture/SceneEvents.cpp": 15,

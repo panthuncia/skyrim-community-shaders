@@ -1,7 +1,5 @@
 #pragma once
 
-// The decal draw order: its key and the coordinator component's state.
-
 #include <ankerl/unordered_dense.h>
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -23,10 +21,7 @@ namespace SceneRenderer::Api
 
 namespace DCLF::Features::Decals
 {
-	/**
-	 * @brief Where the engine's main registration reaches a geometry.
-	 * Geometry under a BSOrderedNode registers after the list's plain appends.
-	 */
+	/** @brief Where the engine's main registration reaches a geometry. Geometry under a BSOrderedNode registers after the list's plain appends. */
 	struct OrderKey
 	{
 		bool ordered = false;
@@ -45,22 +40,22 @@ namespace DCLF::Features::Decals
 		std::uint64_t chain;
 		OrderKey key;
 		std::uint32_t object;
-		// Places under a decal node count from the end of its array. Adding or removing one shifts all of them, so they are re-keyed together.
+		// Places under a decal node count from the end of its array, so adding or removing one shifts all of them.
 		const RE::NiAVObject* decalNode = nullptr;
 	};
 
-	/** @brief The coordinator component's state. Scene lane. */
+	/** @brief Scene lane. */
 	struct DecalOrder
 	{
 		// By group, which is (chain >> 60) - 1.
 		std::array<std::uint32_t, 3> candidates{};
-		// Object -> chain. The chain packs group, technique and sub-pass.
+		// By object. The chain packs group, technique and sub-pass.
 		ankerl::unordered_dense::map<std::uint32_t, std::uint64_t> memberDecals;
 		std::vector<std::uint32_t> decalsChanged;
-		// Decals whose parents the mirror did not hold when they were keyed. They sort without a path until the next change keys them again.
+		// The mirror did not hold their parents. They sort without a path until the next change keys them again.
 		std::vector<std::uint32_t> unplaced;
 		bool decalsRebuild = true;
-		// Kept in draw order, so a change re-keys only the decals it names.
+		// In draw order, so a change re-keys only the decals it names.
 		std::vector<OrderedDecal> kept;
 		std::vector<std::uint32_t> decalOrdered;
 	};
