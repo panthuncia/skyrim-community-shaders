@@ -157,26 +157,7 @@ Cull LoadCull(ByteAddressBuffer a_draw)
 	const float4 c = asfloat(a_draw.Load4(kRowCull + 32));
 	const float4 d = asfloat(a_draw.Load4(kRowCull + 48));
 	const uint4 e = a_draw.Load4(kRowCull + 64);
-	Cull cull;
-	cull.EdgeFadeFraction = a.x;
-	cull.FullDetailPx = a.y;
-	cull.MinKeep = a.z;
-	cull.FadeBand = a.w;
-	cull.CostBias = b.x;
-	cull.CostBiasStart = b.y;
-	cull.ProjScale = b.z;
-	cull.MaxDistSq = b.w;
-	cull.AlphaParam1 = c.y;
-	cull.AlphaParam2 = c.z;
-	cull.InvisibleFadeCull = c.w;
-	cull.SimpleShadingPx = d.x;
-	cull.CollisionDistSq = d.y;
-	cull.MidLodPx = d.z;
-	cull.FarLodPx = d.w;
-	cull.LodBandPx = asfloat(e.x);
-	cull.Flags = e.y;
-	cull.OcclusionDepthBias = asfloat(e.z);
-	cull.OcclusionTightness = asfloat(e.w);
+	const Cull cull = { a, b, c.yzw, d, asfloat(e.x), e.y, asfloat(e.zw) };
 	return cull;
 }
 
@@ -333,15 +314,14 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 }
 
 [numthreads(64, 1, 1)] void main(uint3 a_thread : SV_DispatchThreadID) {
-	const uint id = LinearThread(a_thread.xy, 64);
+	const uint index = LinearThread(a_thread.xy, 64);
 	ByteAddressBuffer draw = ResourceDescriptorHeap[DrawIndex];
 	RWByteAddressBuffer draws = ResourceDescriptorHeap[DrawsIndex];
 	const Cull cull = LoadCull(draw);
 	if (Phase == 2) {
-		Retest(id, draws, cull);
+		Retest(index, draws, cull);
 		return;
 	}
-	const uint index = id;
 	float3 origin;
 	float spawnStart;
 	uint bucket;
@@ -369,7 +349,9 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 
 	float3 centre;
 	float radius;
-	Bound(raw0, raw1, world, asfloat(buckets.Load3(bucketBase + kBucketBoundCenter)), asfloat(buckets.Load(bucketBase + kBucketModelRadius)), centre, radius);
+	const float3 boundCenter = asfloat(buckets.Load3(bucketBase + kBucketBoundCenter));
+	const float modelRadius = asfloat(buckets.Load(bucketBase + kBucketModelRadius));
+	Bound(raw0, raw1, world, boundCenter, modelRadius, centre, radius);
 	const float4x4 viewProj = LatchViewProj(latch, LatchOffset);
 	if (distSq > cull.MaxDistSq) {
 		Count(draws, kStatFar);
@@ -382,7 +364,7 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 
 	// By camera depth, so it stays consistent across the view.
 	const float sizeVariance = f16tof32(raw1.z >> 16);
-	const float instanceRadius = asfloat(buckets.Load(bucketBase + kBucketModelRadius)) * (1.0 + max(sizeVariance, 0.0));
+	const float instanceRadius = modelRadius * (1.0 + max(sizeVariance, 0.0));
 	const precise float3 worldRelative = world - eye;
 	const float4 clip = mul(viewProj, float4(worldRelative, 1.0));
 	const float projPx = (instanceRadius * length(viewProj[3].xyz) / max(clip.w, 1e-4)) * cull.ProjScale;
@@ -390,7 +372,8 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	// Both tier transitions dither by one value. A costlier mesh is drawn less far and must be larger, ramped in past the bias's start
 	// distance. The cost follows the transitions, so the density doesn't jump where an instance changes its tier.
 	const uint2 rand = Pcg2d(uint2(index, 0u));
-	const float2 weights = TierWeights(cull, projPx, buckets.Load(bucketBase + kBucketFlags));
+	const uint bucketFlags = buckets.Load(bucketBase + kBucketFlags);
+	const float2 weights = TierWeights(cull, projPx, bucketFlags);
 	const float dither = RandFloat(rand.y);
 	const uint tier = dither < weights.y ? 2 : (dither < weights.x ? 1 : 0);
 	const float2 lodCost = asfloat(buckets.Load2(bucketBase + kBucketLodMeshCost));
@@ -411,18 +394,16 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	const float effFullPx = cull.FullDetailPx * pxScale;
 	// The minimum density is reached at a two-pixel radius, before the mesh cost bias.
 	const float minDensityPx = 2.0 * pxScale;
-	bool thinned = false;
 	if (projPx < effFullPx) {
 		const float t = saturate((effFullPx - projPx) / max(effFullPx - minDensityPx, 1e-4));
 		const float keep = lerp(1.0, cull.MinKeep, t);
 		const float h = RandFloat(rand.x);
 		const float cutoff = keep * (1.0 + cull.FadeBand);
-		thinned = h > cutoff;
+		if (h > cutoff) {
+			Count(draws, kStatThinned);
+			return;
+		}
 		lodFade = saturate((cutoff - h) / max(keep * cull.FadeBand, 1e-4));
-	}
-	if (thinned) {
-		Count(draws, kStatThinned);
-		return;
 	}
 
 	// The cost-biased distance's edge, the engine's distance fade, and the spawn fade-in.
@@ -445,10 +426,9 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	// Whatever occlusion says, since phase 2 reads the tier.
 	const float wavePeriod = asfloat(buckets.Load(bucketBase + kBucketWavePeriod));
 	const float basis = (localXY.x + localXY.y) * -0.0078125;
-	const uint bucketFlags = buckets.Load(bucketBase + kBucketFlags);
 	uint flags = tier;
 	if (distSq < cull.CollisionDistSq) {
-		const float reach = (length(asfloat(buckets.Load3(bucketBase + kBucketBoundCenter))) + asfloat(buckets.Load(bucketBase + kBucketModelRadius))) * max(1.0, abs(1.0 + sizeVariance));
+		const float reach = (length(boundCenter) + modelRadius) * max(1.0, abs(1.0 + sizeVariance));
 		flags |= InActiveCollisionTile(draw, dv.xy, reach) ? kFrameCollision : 0u;
 	}
 	flags |= (cull.SimpleShadingPx > 0.0 && projPx < cull.SimpleShadingPx) || (bucketFlags & (kBucketNoMaps << tier)) != 0 ? kFrameSimpleShading : 0u;
