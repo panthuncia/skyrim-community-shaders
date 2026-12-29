@@ -26,11 +26,7 @@ namespace RenderGraph::Frame::Revision
 		void DropFragment(Coordinator& a_coordinator, Fragment a_fragment, FragmentDrop a_why, std::string_view a_text,
 			std::span<const std::uint32_t> a_epochs = {})
 		{
-			{
-				const std::lock_guard lock(a_coordinator.statsMutex);
-				++a_coordinator.window.fragmentsDropped[static_cast<std::size_t>(a_why)];
-				++a_coordinator.session.fragmentsDropped[static_cast<std::size_t>(a_why)];
-			}
+			a_coordinator.Count([&](RevisionStats& a_stats) { ++a_stats.fragmentsDropped[static_cast<std::size_t>(a_why)]; });
 			a_coordinator.source->source.drop(a_fragment.value, a_why, a_text, a_epochs);
 		}
 
@@ -257,9 +253,7 @@ namespace RenderGraph::Frame::Revision
 			if (!AttachFragmentBuilds(a_coordinator, fragment))
 				return;
 			InstallFragment(a_coordinator, fragment);
-			const std::lock_guard lock(a_coordinator.statsMutex);
-			++a_coordinator.window.fragmentsAlone;
-			++a_coordinator.session.fragmentsAlone;
+			a_coordinator.Count([](RevisionStats& a_stats) { ++a_stats.fragmentsAlone; });
 		}
 
 		/** @brief Whether every build the fragment was recorded on pins pipeline generation a_generation or a newer one. */
@@ -268,14 +262,10 @@ namespace RenderGraph::Frame::Revision
 			if (a_fragment.builds.empty())
 				return true;
 			auto* host = &RequireHost("a fragment's pipeline pins");
-			for (const auto& [epoch, build] : a_fragment.builds) {
-				// Without a graph the epoch binds no pipeline.
-				if (!host->Graph(epoch))
-					continue;
-				if (PipelineVersions::BuildPin(*host, epoch, build) < a_generation)
-					return false;
-			}
-			return true;
+			// Without a graph the epoch binds no pipeline.
+			return std::ranges::all_of(a_fragment.builds, [&](const auto& a_build) {
+				return !host->Graph(a_build.first) || PipelineVersions::BuildPin(*host, a_build.first, a_build.second) >= a_generation;
+			});
 		}
 
 		void DropHeldFragment(Coordinator& a_coordinator, std::string_view a_why)
