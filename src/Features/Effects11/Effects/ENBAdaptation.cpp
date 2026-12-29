@@ -36,9 +36,7 @@ ENBAdaptation::SunMaskCB ENBAdaptation::SunMaskConstants() const
 
 	// Adaptation runs after the world pass, so gate on an exterior sky rather than State::inWorld
 	const auto& game = Effects11::FrameBlock();
-	if (!game.hasSky || game.skyMode != static_cast<std::uint32_t>(RE::Sky::Mode::kFull) || !game.hasSun || !game.sunPlaced)
-		return constants;
-	if (game.sunVisibility <= 0.0f)
+	if (!game.hasSky || game.skyMode != static_cast<std::uint32_t>(RE::Sky::Mode::kFull) || !game.sunPlaced || game.sunVisibility <= 0.0f)
 		return constants;
 
 	const auto sunDirection = game.sunDirection;

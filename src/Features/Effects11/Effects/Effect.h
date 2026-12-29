@@ -285,9 +285,6 @@ public:
 
 private:
 	bool LoadFXFile();
-	/** @brief Builds variable, texture, technique and UI state from desc. */
-	void ReadDescription();
-
 	std::unordered_map<std::string, org::services::fx::ValueRef> valueCache;
 
 	/** @brief Reads the files the effect's textures name (ResourceName). A file that cannot be read is logged, and its texture is black. */
