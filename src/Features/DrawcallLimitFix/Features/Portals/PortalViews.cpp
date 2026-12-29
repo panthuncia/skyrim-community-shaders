@@ -1049,28 +1049,7 @@ namespace DCLF
 		frame.valid = false;
 		frame.sceneFrame = Scene::FrameView::Get().SceneStep();
 		graphCopy.reset();
-		copyMs = 0.0;
-		// Times the copy, the walk and the encode, rooms or none. Declared first, so it ends after the encode.
-		struct TimeOnExit
-		{
-			PortalViews& self;
-			std::int64_t start = Util::ClockTicks();
-			~TimeOnExit()
-			{
-				const std::uint32_t graphRooms = static_cast<std::uint32_t>(self.roomList.size());
-				if (!self.frame.valid)
-					return;
-				const auto* context = self.mainContext.get();
-				self.walkReport.Add(Util::TicksToMs(Util::ClockTicks() - start), self.copyMs, static_cast<std::uint32_t>(self.frame.roomKeys.size()),
-					graphRooms, context ? context->programs.size() : 0, self.graphCopy.get());
-			}
-		} timeOnExit{ *this };
-		// Always encode on exit, even with no programs, so FadeStateCS, BuildDraws and the checks read this frame's words.
-		struct EncodeOnExit
-		{
-			PortalViews& self;
-			~EncodeOnExit() { self.AfterBuild(); }
-		} encodeOnExit{ *this };
+		const auto start = Util::ClockTicks();
 		const auto* sceneGraph = Global<const std::byte*>(Engine::Address::kWorldSceneGraph);
 		const auto* cam = sceneGraph ? At<const std::byte*>(sceneGraph, 0x128) : nullptr;
 		// Read before the graph, so one that ends after this is seen by the next build.
@@ -1082,6 +1061,8 @@ namespace DCLF
 		const bool newGraph = graph && (graph != edgeGraph || ended != edgeGraphEnded);
 		NoteTimeline(graph, newGraph, false);
 		if (!cam || !graph) {
+			// Encode even with no programs, so FadeStateCS, BuildDraws and the checks read this frame's words.
+			AfterBuild();
 			return;
 		}
 		if (newGraph) {
@@ -1133,22 +1114,12 @@ namespace DCLF
 		IndexGraph(graph, roomsChanged, listsWritten);
 		if (roomsChanged && !newGraph)
 			NoteTimeline(graph, false, true);
-		frame.roomKeys.clear();
-		frame.rooms.clear();
-		frame.accumulated.clear();
-		frame.cameraRoom = nullptr;
+		ClearWalk();
 		dump.active = DumpWanted();
-		{
-			// Before the walk, which writes the edge flags the copy starts from.
-			const auto copyStart = Util::ClockTicks();
-			std::vector<Portals::GraphCopy::Shared> shared;
-			shared.reserve(sharedNodes.size());
-			for (const auto& node : sharedNodes)
-				shared.push_back({ node.node, node.rooms });
-			graphCopy = Portals::GraphCopy::Take(graph, roomList, shared, edgeFlags);
-			copyMs = Util::TicksToMs(Util::ClockTicks() - copyStart);
-		}
-		crossed.clear();
+		// Before the walk, which writes the edge flags the copy starts from.
+		const auto copyStart = Util::ClockTicks();
+		graphCopy = Portals::GraphCopy::Take(graph, roomList, sharedNodes, edgeFlags);
+		const double copyMs = Util::TicksToMs(Util::ClockTicks() - copyStart);
 		states.clear();  // AE 13409, before the walk
 		boxes.clear();
 		nearPoint = SetCamera(cam);
@@ -1156,6 +1127,18 @@ namespace DCLF
 			DumpHeader(nearPoint, At<float>(cam, kCameraFrustum + 0x10));
 		WalkFrom(graph, nearPoint);
 		frame.valid = true;
+		AfterBuild();
+		walkReport.Add(Util::TicksToMs(Util::ClockTicks() - start), copyMs, static_cast<std::uint32_t>(frame.roomKeys.size()),
+			static_cast<std::uint32_t>(roomList.size()), mainContext->programs.size(), graphCopy.get());
+	}
+
+	void PortalViews::ClearWalk()
+	{
+		frame.roomKeys.clear();
+		frame.rooms.clear();
+		frame.accumulated.clear();
+		frame.cameraRoom = nullptr;
+		crossed.clear();
 	}
 
 	RE::NiPoint3 PortalViews::SetCamera(const std::byte* a_camera)
@@ -1196,30 +1179,17 @@ namespace DCLF
 		if (!graphCopyIn || !graphCopyIn->graph || !a_context.sharedPrograms)
 			return false;
 		copy = graphCopyIn;
-		struct ClearCopy
-		{
-			PortalViews& self;
-			~ClearCopy() { self.copy = nullptr; }
-		} clearCopy{ *this };
 		// The numbering the context's rooms and shared nodes carry, from the same Build as the copy.
 		roomList = graphCopyIn->rooms;
-		sharedNodes.clear();
-		for (const auto& node : graphCopyIn->shared)
-			sharedNodes.push_back({ node.node, node.rooms });
+		sharedNodes = graphCopyIn->shared;
 		sharedPrograms = a_context.sharedPrograms;
 		roomIndex = a_context.rooms;
-		edgeFlags.clear();
-		for (const auto& [shape, flags] : graphCopyIn->edgeFlags)
-			edgeFlags.emplace(shape, flags);
+		edgeFlags = graphCopyIn->edgeFlags;
 		edgeGraph = graphCopyIn->graph;
 		frame.graph = graphCopyIn->graph;
 		frame.sceneFrame = a_context.frame;
 		frame.valid = false;
-		frame.roomKeys.clear();
-		frame.rooms.clear();
-		frame.accumulated.clear();
-		frame.cameraRoom = nullptr;
-		crossed.clear();
+		ClearWalk();
 		states.clear();
 		boxes.clear();
 		std::memcpy(walkCamera.data(), a_camera, walkCamera.size());
@@ -1227,6 +1197,7 @@ namespace DCLF
 		WalkFrom(graphCopyIn->graph, nearPoint);
 		frame.valid = true;
 		Encode(a_words, true, camera.view);
+		copy = nullptr;
 		return true;
 	}
 
@@ -1364,26 +1335,23 @@ namespace DCLF
 		a_rooms.reach = std::max(a_rooms.reach, radius);
 		// The light's room process camera (+0x128 -> +0x18). Before the engine has made one, use what AE 106400 would, the NiCamera
 		// constructor's (AE 70624, then AE 70641 at identity).
-		{
-			auto* bytes = lightCamera.data();
-			const auto* roomProcess = At<const std::byte*>(a_light, kLightProcess);
-			const auto* processCamera = roomProcess ? At<const std::byte*>(roomProcess, kProcessCamera) : nullptr;
-			if (processCamera) {
-				std::memcpy(bytes + kCameraWorldToCam, processCamera + kCameraWorldToCam, 0x40);
-				std::memcpy(bytes + kCameraFrustum, processCamera + kCameraFrustum, 0x1C);
-				std::memcpy(bytes + kCameraViewport, processCamera + kCameraViewport, 0x10);
-			} else {
-				std::memcpy(bytes + kCameraWorldToCam, kLightWorldToCam, sizeof(kLightWorldToCam));
-				std::memcpy(bytes + kCameraFrustum, kLightFrustum, sizeof(kLightFrustum));
-				bytes[kCameraFrustum + 0x18] = std::byte{ 0 };
-				std::memcpy(bytes + kCameraViewport, kLightViewport, sizeof(kLightViewport));
-			}
-			std::memcpy(bytes + kCameraRotation, &world.rotate, sizeof(world.rotate));
-			std::memcpy(bytes + kCameraEye, &world.translate, sizeof(world.translate));
+		auto* bytes = lightCamera.data();
+		const auto* lightProcess = At<const std::byte*>(a_light, kLightProcess);
+		const auto* processCamera = lightProcess ? At<const std::byte*>(lightProcess, kProcessCamera) : nullptr;
+		if (processCamera) {
+			std::memcpy(bytes + kCameraWorldToCam, processCamera + kCameraWorldToCam, 0x40);
+			std::memcpy(bytes + kCameraFrustum, processCamera + kCameraFrustum, 0x1C);
+			std::memcpy(bytes + kCameraViewport, processCamera + kCameraViewport, 0x10);
+		} else {
+			std::memcpy(bytes + kCameraWorldToCam, kLightWorldToCam, sizeof(kLightWorldToCam));
+			std::memcpy(bytes + kCameraFrustum, kLightFrustum, sizeof(kLightFrustum));
+			bytes[kCameraFrustum + 0x18] = std::byte{ 0 };
+			std::memcpy(bytes + kCameraViewport, kLightViewport, sizeof(kLightViewport));
 		}
+		std::memcpy(bytes + kCameraRotation, &world.rotate, sizeof(world.rotate));
+		std::memcpy(bytes + kCameraEye, &world.translate, sizeof(world.translate));
 		const auto& r = world.rotate.entry;
 		// AE 108602: the plane through the light along its camera's forward (the rotation's first column).
-		const auto* lightProcess = At<const std::byte*>(a_light, kLightProcess);
 		const Parabolic sphere{ position, a_rooms.reach, { r[0][0], r[1][0], r[2][0], (position.y * r[1][0] + r[0][0] * position.x) + position.z * r[2][0] },
 			lightProcess && At<std::uint64_t>(lightProcess, kProcessBackAccumulator) != 0 };
 		// Swap in the light's frame, camera, crossed portals and a copy of the edge flags. The engine's flags live on shared shapes, so
@@ -1426,11 +1394,8 @@ namespace DCLF
 		frame.graph = graph;
 		frame.valid = true;
 		frame.sceneFrame = Scene::FrameView::Get().SceneStep();
-		frame.roomKeys.clear();
-		frame.rooms.clear();
-		frame.accumulated.clear();
+		ClearWalk();
 		frame.visibleUnbound = false;
-		crossed.clear();
 		const float nearDistance = At<float>(lightCamera.data(), kCameraFrustum + kFrustumNear);
 		const RE::NiPoint3 nearPoint{ nearDistance * r[0][0] + position.x, nearDistance * r[1][0] + position.y, nearDistance * r[2][0] + position.z };
 		bool any = false;
@@ -1531,38 +1496,31 @@ namespace DCLF
 	{
 		using PortalModel::Reason;
 		const auto verdict = PortalModel::Visible(a_words, a_program, a_centre, a_radius, a_nodeFlags);
-		switch (verdict.reason) {
-		case Reason::kNoProgram:
-			a_why = "no program";
-			break;
-		case Reason::kZeroRadius:
-			a_why = "zero radius";
-			break;
-		case Reason::kNotReached:
-			a_why = fmt::format("program {} not reached", a_program);
-			break;
-		case Reason::kCullMode2:
-			a_why = "cull mode 2";
-			break;
-		case Reason::kAlways:
-			a_why = "always";
-			break;
-		case Reason::kPreprocessed:
-			a_why = "preprocessed";
-			break;
-		case Reason::kViewPlane:
-			a_why = fmt::format("view plane {}", verdict.detail);
-			break;
-		case Reason::kView:
-			a_why = "view";
-			break;
-		case Reason::kAccepted:
-			a_why = fmt::format("program {} accepted at op {}", a_program, verdict.detail);
-			break;
-		case Reason::kRejected:
-			a_why = fmt::format("program {} rejected at op {}", a_program, verdict.detail);
-			break;
-		}
+		a_why = [&]() -> std::string {
+			switch (verdict.reason) {
+			case Reason::kNoProgram:
+				return "no program";
+			case Reason::kZeroRadius:
+				return "zero radius";
+			case Reason::kNotReached:
+				return fmt::format("program {} not reached", a_program);
+			case Reason::kCullMode2:
+				return "cull mode 2";
+			case Reason::kAlways:
+				return "always";
+			case Reason::kPreprocessed:
+				return "preprocessed";
+			case Reason::kViewPlane:
+				return fmt::format("view plane {}", verdict.detail);
+			case Reason::kView:
+				return "view";
+			case Reason::kAccepted:
+				return fmt::format("program {} accepted at op {}", a_program, verdict.detail);
+			case Reason::kRejected:
+				return fmt::format("program {} rejected at op {}", a_program, verdict.detail);
+			}
+			return {};
+		}();
 		return verdict.visible;
 	}
 

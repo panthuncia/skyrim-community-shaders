@@ -240,6 +240,8 @@ namespace DCLF
 		};
 
 		void Walk(const void* a_graph, const void* a_startRoom, bool a_isFirst);
+		/** @brief Forgets the frame's rooms and crossed portals, before its walks. */
+		void ClearWalk();
 		/** @brief The walk's camera from an NiCamera's bytes: its eye and planes. Returns the near plane's centre, where the walk starts. */
 		RE::NiPoint3 SetCamera(const std::byte* a_camera);
 		/**
@@ -404,13 +406,8 @@ namespace DCLF
 		std::atomic<std::thread::id> walkThread{};            // Build's thread
 		std::shared_ptr<const Portals::RoomIndex> roomIndex;  // room -> index, for the walk's contexts
 		std::vector<const void*> roomList;                    // the graph's rooms roomIndex was built from, in order
-		/** @brief A portal shared node, with the rooms of the first portal found with it (null: unbound space). */
-		struct SharedNode
-		{
-			const void* node = nullptr;
-			std::array<const void*, 2> rooms{};
-			bool operator==(const SharedNode&) const = default;
-		};
+		// A portal shared node, with the rooms of the first portal found with it (null: unbound space).
+		using SharedNode = Portals::GraphCopy::Shared;
 		std::vector<SharedNode> sharedNodes;                       // the graph's portals' shared nodes: graph portals, then each room's
 		std::shared_ptr<const Portals::RoomIndex> sharedPrograms;  // shared node -> program, for the walk's contexts
 		std::vector<const void*> alwaysRenderList;                 // the graph's always-render children alwaysRender was built from
@@ -445,7 +442,6 @@ namespace DCLF
 			/** @brief Adds one Build with a graph, and logs the window when it is due. */
 			void Add(double a_ms, double a_copyMs, std::uint32_t a_rooms, std::uint32_t a_graphRooms, std::size_t a_words, const Portals::GraphCopy* a_copy);
 		};
-		double copyMs = 0.0;  // this Build's graph copy
 		WalkReport walkReport;
 
 		/** @brief BSParabolicCullingProcess's view test (TestBaseVisibility3, AE 108606) for a light's walk. */

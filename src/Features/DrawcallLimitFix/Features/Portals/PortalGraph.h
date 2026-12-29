@@ -45,6 +45,7 @@ namespace DCLF::Portals
 		{
 			const void* node = nullptr;
 			std::array<const void*, 2> rooms{};
+			bool operator==(const Shared&) const = default;
 		};
 		std::vector<Shared> shared;
 		// The shapes' edge flags as the engine walk found them: they persist across walks, and the walk reads and writes them.
