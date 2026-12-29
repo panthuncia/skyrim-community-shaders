@@ -14,9 +14,9 @@
 
 // Replaces functions in the import tables of loaded modules, and puts them back. Nothing of the game (tests/EngineWaits).
 //
-// An import is a pointer the module calls through, so a swap is one aligned write: no thread has to stop, and no code changes. A swap is made
-// only where the pointer is still the system's function. One another hook holds is left alone and named. The way back is a compare
-// and exchange: a pointer someone wrote since stays, and with it their way through our function, which therefore must work for good.
+// An import is a pointer the module calls through, so a swap is one aligned write and no thread has to stop. An import another hook holds is left alone and
+// named. The way back is a compare and exchange: a pointer someone wrote since stays, and with it their way through our function, which therefore must work
+// for good.
 
 namespace Scheduling::ImportSwap
 {
@@ -27,7 +27,6 @@ namespace Scheduling::ImportSwap
 		void* from[2]{};
 		void* to = nullptr;
 	};
-	/** @brief An import that was found. */
 	struct Found
 	{
 		void** at = nullptr;
@@ -108,7 +107,6 @@ namespace Scheduling::ImportSwap
 		}
 	}
 
-	/** @brief Write access to the page of an import, given back as it was. */
 	class Writable
 	{
 	public:

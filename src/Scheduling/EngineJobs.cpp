@@ -15,7 +15,6 @@ namespace Scheduling::EngineJobs
 		// Set before the first list begins, when its provider runs the job lists.
 		const TSF_EngineJobsApi* g_api = nullptr;
 
-		/** @brief A stall probe thunk's calls, against the jobs the hook saw run through it. */
 		struct Watched
 		{
 			std::uintptr_t thunk = 0;
@@ -43,7 +42,6 @@ namespace Scheduling::EngineJobs
 		// The entry that takes it owns it (RunBeforeRenderSafe).
 		std::atomic<std::function<void()>*> g_beforeRenderSafe{ nullptr };
 
-		// The list runs this thread is in.
 		thread_local std::uint32_t t_depth = 0;
 
 		[[noreturn]] void Fail(std::string_view a_why) { RenderGraph::Fatal("engine jobs", a_why); }
@@ -104,7 +102,6 @@ namespace Scheduling::EngineJobs
 			EngineTrace::ListWaited({ .start = a_wait->start, .end = a_wait->end, .blocked = a_wait->blocked, .round = a_wait->round, .list = a_wait->list, .helps = a_wait->helped != 0 });
 		}
 
-		/** @brief Any thread that runs a list. */
 		void OnEntry(const TSF_EngineEntry* a_entry, void*)
 		{
 			EngineTrace::EntryEnds(a_entry->list, a_entry->round, a_entry->function, a_entry->depth, a_entry->marker != 0);

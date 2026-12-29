@@ -12,9 +12,9 @@ namespace Scheduling::TaskFramework
 	void Prepare();
 
 	/**
-	* @brief Runs the election and connects CS as the renderer. Main thread, at kPostLoad, before Main's init makes the JobThreads. Fatal when
-	* the provider is older than CS needs, when another plugin is the renderer, or when Skyrim's job lists could not be taken over.
-	*/
+	 * @brief Runs the election and connects CS as the renderer. Main thread, at kPostLoad, before Main's init makes the JobThreads. Fatal when the provider
+	 * is too old, another plugin is the renderer, or Skyrim's job lists could not be taken over.
+	 */
 	void Connect();
 
 	/** @brief For the other plugins' elections, which still count on this copy when CS itself does not start. Main thread, at kPostLoad. */

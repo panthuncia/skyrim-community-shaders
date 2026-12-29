@@ -5,16 +5,13 @@
 #include <cstdint>
 #include <vector>
 
-// What the game's threads wait on, recorded while a diagnostic capture runs (Diagnostics/Sections/EngineWaits.cpp).
+// What the game's threads wait on, recorded while a diagnostic capture runs (Diagnostics/Sections/EngineWaits.cpp): the main thread's time as nested parts
+// (Scope), every job list round, entry and wait (EngineJobs), and the blocking system calls that lasted, with a short stack (ImportWaits).
 //
-// - The main thread's time as nested parts (Scope), cut into game updates at the end of the frame-job wait's callbacks (UpdateEnds).
-// - Every job list round, entry and wait (EngineJobs).
-// - The blocking system calls that lasted, with a short stack (ImportWaits).
+// With no recording each call site costs one relaxed load. While one runs, a thread writes rows into chunks of a pool that was made and touched before: no
+// lock, no allocation, no log line. A row without room is counted and left out.
 //
-// With no recording each call site costs one relaxed load. While one runs, a thread writes rows into chunks of a pool that was made and
-// touched before: no lock, no allocation, no log line and no name lookup. A row without room is counted and left out.
-//
-// This file and its .cpp use nothing of the game, so tests/EngineWaits builds them alone.
+// Nothing of the game is used here or in the .cpp, so tests/EngineWaits builds them alone.
 
 namespace Scheduling::EngineTrace
 {
@@ -44,7 +41,6 @@ namespace Scheduling::EngineTrace
 	inline constexpr std::array kJoinReasons{ "lane_pass", "done", "special", "idle", "other" };
 	inline constexpr std::array kReadWindows{ "entry", "temp_effects", "epilogue" };
 
-	/** @brief The blocking calls ImportWaits replaces. */
 	enum class Call : std::uint8_t
 	{
 		WaitForSingleObject,
@@ -146,10 +142,7 @@ namespace Scheduling::EngineTrace
 	/** @brief Any thread. */
 	inline bool On() noexcept { return g_session.load(std::memory_order_relaxed) != 0; }
 
-	/** @brief QueryPerformanceCounter. */
 	std::int64_t Now() noexcept;
-
-	// ---- the recording. The capture's section calls these.
 
 	/** @brief Makes the room for about a_seconds and touches it. Blocks: a worker, with no recording on. */
 	void Prepare(float a_seconds);
@@ -191,8 +184,6 @@ namespace Scheduling::EngineTrace
 	/** @brief Drops the rows and gives their memory back. Blocks: a worker, after Stop. */
 	void Discard();
 
-	// ---- the main thread's parts
-
 	/** @brief A part, from construction to destruction. On other threads it does nothing. */
 	class Scope
 	{
@@ -231,13 +222,12 @@ namespace Scheduling::EngineTrace
 		bool Waits() noexcept;
 	}
 
-	/** @brief Main thread: an unpaused pass begins, where the log's "lane pass" does. */
+	/** @brief Main thread. An unpaused pass, as the log's "lane pass" times it. */
 	inline void PassBegins(bool a_lane) noexcept
 	{
 		if (On())
 			detail::PassBegins(a_lane);
 	}
-	/** @brief Main thread: the pass's time in the log ends here. */
 	inline void PassEnds() noexcept
 	{
 		if (On())
@@ -250,8 +240,6 @@ namespace Scheduling::EngineTrace
 			detail::UpdateEnds(a_snapshot);
 	}
 
-	// ---- the job lists
-
 	inline void ListBegins(std::uint32_t a_list, std::uint64_t a_round, std::uint32_t a_entries) noexcept
 	{
 		if (On())
@@ -259,9 +247,9 @@ namespace Scheduling::EngineTrace
 	}
 
 	/**
-	* @brief Around a call that runs a list's entries on this thread. An entry's time begins here or where the entry before it ended, so
-	* it includes the claim, some 100 ns. An entry that runs another list keeps its own beginning.
-	*/
+	 * @brief Around a call that runs a list's entries on this thread. An entry's time begins here or where the entry before it ended, so it includes the
+	 * claim, some 100 ns.
+	 */
 	class RunScope
 	{
 	public:
@@ -288,8 +276,6 @@ namespace Scheduling::EngineTrace
 		if (On() && a_row.start)
 			detail::ListWaited(a_row);
 	}
-
-	// ---- the blocking calls (ImportWaits)
 
 	/** @brief Whether this thread's blocking calls are recorded now. False inside one: an APC's calls belong to it. */
 	inline bool Waits() noexcept { return On() && detail::Waits(); }

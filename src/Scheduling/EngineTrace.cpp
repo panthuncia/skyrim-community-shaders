@@ -1,5 +1,3 @@
-// The recorder behind EngineTrace.h: the pool of chunks, the threads that write into it, and what each call adds.
-
 #ifndef NOMINMAX
 #	define NOMINMAX
 #endif
@@ -63,7 +61,6 @@ namespace Scheduling::EngineTrace
 		constexpr std::size_t kMostChunks = 6 * 1024;  // 192 MB, for the longest capture
 		constexpr std::size_t kMostThreads = 64;
 
-		/** @brief A recorded thread of this recording. */
 		struct alignas(64) Thread
 		{
 			std::atomic<std::uint32_t> writing{ 0 };
@@ -93,7 +90,6 @@ namespace Scheduling::EngineTrace
 			const void* caller = nullptr;
 		};
 
-		/** @brief The calling thread's side. */
 		struct Local
 		{
 			std::uint32_t session = 0;  // the recording it belongs to
@@ -106,7 +102,6 @@ namespace Scheduling::EngineTrace
 			std::uint32_t runs = 0;  // RunScopes, over recordings
 			bool waiting = false;
 			Run run;
-			// The main thread's.
 			Part part = Part::kCount;
 			const char* name = nullptr;
 			std::int64_t passStart = 0, passEnd = 0;

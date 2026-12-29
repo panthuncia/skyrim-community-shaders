@@ -12,7 +12,6 @@ namespace Scheduling::EngineTimeline
 {
 	inline constexpr std::size_t kNone = static_cast<std::size_t>(-1);
 
-	/** @brief A point on a thread's time: the clock and the thread's cycles then. */
 	struct Point
 	{
 		std::int64_t time = 0;
@@ -24,11 +23,9 @@ namespace Scheduling::EngineTimeline
 	};
 
 	/**
-	* @brief Cuts one thread's time between the first and the last of a_cuts into pieces, each owned by the innermost span open then.
-	*
-	* a_emit(interval, span or kNone, start, end) is called in the order of time, and the pieces of an interval add up to it exactly.
-	* a_cuts must rise.
-	*/
+	 * @brief Cuts one thread's time between the first and the last of a_cuts, which must rise, into pieces, each owned by the innermost span open then.
+	 * a_emit(interval, span or kNone, start, end) is called in the order of time, and the pieces of an interval add up to it exactly.
+	 */
 	template <class F>
 	void Flatten(std::span<const Span> a_spans, std::span<const Point> a_cuts, F&& a_emit)
 	{
@@ -88,9 +85,9 @@ namespace Scheduling::EngineTimeline
 	inline constexpr std::size_t kBetween = static_cast<std::size_t>(-3);  // between two runs, or before the first
 
 	/**
-	* @brief What held a wait from a_from to a_to, read backwards: the run that ended last, then the one that ended last before that began, and
-	* so on. a_emit(run, kWakeUp or kBetween, length), and the lengths add up to the wait. a_runs is sorted by its end.
-	*/
+	 * @brief What held a wait from a_from to a_to, read backwards: the run that ended last, then the one that ended last before that began, and so on.
+	 * a_emit's (run, kWakeUp or kBetween, length) lengths add up to the wait. a_runs is sorted by its end.
+	 */
 	template <class F>
 	void Chain(std::span<const Run> a_runs, std::int64_t a_from, std::int64_t a_to, F&& a_emit)
 	{

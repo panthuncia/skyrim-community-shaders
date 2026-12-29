@@ -1,5 +1,3 @@
-// The replaced imports: the functions that time the calls, the choice of modules, the swap and the way back. See ImportWaits.h.
-
 #ifndef NOMINMAX
 #	define NOMINMAX
 #endif
@@ -35,7 +33,7 @@ namespace Scheduling::ImportWaits
 		// The system's functions, set before the first swap and never changed after it.
 		std::array<void*, kCalls> g_real{};
 
-		/** @brief Times one call. Without a recording, or on a thread that is not recorded, it only passes the call on. */
+		/** @brief Without a recording, or on a thread that is not recorded, it only passes the call on. */
 		template <Call C, class F>
 		struct Timed;
 		template <Call C, class R, class... A>
@@ -58,10 +56,7 @@ namespace Scheduling::ImportWaits
 			}
 		};
 
-		/**
-		* @brief A lock's acquire. It is tried first, as the system's function does too: a free lock costs no clock read, and only a held one
-		* counts as a wait.
-		*/
+		/** @brief A lock is tried first, as the system's function does too: a free one costs no clock read, and only a held one counts as a wait. */
 		template <Call C, class L, auto Try>
 		struct TimedLock
 		{
