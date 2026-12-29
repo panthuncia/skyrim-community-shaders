@@ -50,19 +50,16 @@ namespace SceneRenderer
 		void AssembleShapes(Revisions& a_rv, Draft& a_draft, const MadeShapes& a_shapes)
 		{
 			using R = Revisions;
-			auto& draft = a_draft;
 			auto setShape = [&]<class Value>(std::uint32_t a_epoch, std::shared_ptr<const Value> a_value) {
-				draft.Set(R::kShapeSlot + a_epoch, RevisionFragment::MakeReady(std::move(a_value)));
+				a_draft.Set(R::kShapeSlot + a_epoch, RevisionFragment::MakeReady(std::move(a_value)));
 				++a_rv.epochs[a_epoch].changed;
 			};
-			const auto& shapes = a_shapes;
 			for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
 				const auto& traits = EpochTraitsOf(e);
-				const auto& current = draft.Get(R::kShapeSlot + e);
-				bool changed = false;
+				const auto& current = a_draft.Get(R::kShapeSlot + e);
 				if (traits.sharesWith != kNoEpoch) {
 					// The same pointer, so this epoch's recording stays valid.
-					const auto& source = draft.Get(R::kShapeSlot + traits.sharesWith);
+					const auto& source = a_draft.Get(R::kShapeSlot + traits.sharesWith);
 					auto share = [&]<class Frame>() {
 						const auto shared = source ? source->Value<Frame>() : nullptr;
 						if (shared == (current ? current->Value<Frame>() : nullptr))
@@ -70,7 +67,7 @@ namespace SceneRenderer
 						if (shared)
 							setShape(e, shared);
 						else
-							draft.Set(R::kShapeSlot + e, nullptr);
+							a_draft.Set(R::kShapeSlot + e, nullptr);
 					};
 					if (traits.shape == ShapeKind::Main)
 						share.template operator()<PassFrame>();
@@ -78,14 +75,17 @@ namespace SceneRenderer
 						share.template operator()<ViewFrame>();
 					continue;
 				}
+				bool changed = false;
+				auto keepOrSet = [&]<class Frame>(const std::shared_ptr<const Frame>& a_made) {
+					auto kept = Kept<Frame>(current ? current->Value<Frame>() : nullptr, a_made, changed);
+					if (changed)
+						setShape(e, std::move(kept));
+				};
 				if (traits.shape == ShapeKind::Main) {
-					if (const auto& made = shapes.main[traits.index]) {
-						auto kept = Kept<PassFrame>(current ? current->Value<PassFrame>() : nullptr, made, changed);
-						if (changed)
-							setShape(e, std::move(kept));
-					}
+					if (const auto& made = a_shapes.main[traits.index])
+						keepOrSet(made);
 				} else if (traits.shape == ShapeKind::Shadow) {
-					const auto& made = shapes.shadow;
+					const auto& made = a_shapes.shadow;
 					if (made.empty())
 						continue;
 					const auto old = current ? current->Value<ShadowVariants>() : nullptr;
@@ -97,16 +97,10 @@ namespace SceneRenderer
 						setShape(e, std::shared_ptr<const ShadowVariants>(std::move(variants)));
 				} else {
 					// Without a new shape, a DropWhenNone view loses its last one and a KeepLast view keeps it.
-					const bool dropWhenNone = Extensions::Views().views[traits.index].life == Api::ViewShapeLife::DropWhenNone;
-					const auto& made = shapes.views[traits.index];
-					const auto currentShape = current ? current->Value<ViewFrame>() : nullptr;
-					if (made) {
-						auto kept = Kept<ViewFrame>(currentShape, made, changed);
-						if (changed)
-							setShape(e, std::move(kept));
-					} else if (currentShape && dropWhenNone) {
-						draft.Set(R::kShapeSlot + e, nullptr);
-					}
+					if (const auto& made = a_shapes.views[traits.index])
+						keepOrSet(made);
+					else if (current && current->Value<ViewFrame>() && Extensions::Views().views[traits.index].life == Api::ViewShapeLife::DropWhenNone)
+						a_draft.Set(R::kShapeSlot + e, nullptr);
 				}
 			}
 		}
@@ -370,8 +364,7 @@ namespace SceneRenderer
 			out.shape = active->Fragment(R::kShapeSlot + a_epoch);
 			out.recordings = active->Get<RevisionRecordings>(R::kRecordingSlot + a_epoch);
 			// Those of the attached graphs, which the selected revision was recorded on.
-			const auto& conditions = Draws::AttachedGraphConditions();
-			out.direct = conditions.cpuPipeline;
+			out.direct = Draws::AttachedGraphConditions().cpuPipeline;
 		}
 		if (!out) {
 			if (revisions.unrevised[a_epoch]++ == 0)
@@ -385,11 +378,9 @@ namespace SceneRenderer
 	void IndirectDraws::Impl::SubmitRevisionRecording(std::uint32_t a_epoch, const RevisionRecordings& a_recordings, std::size_t a_index)
 	{
 		// Otherwise a hook is out of step with the schedule.
-		if (const auto trigger = EpochTrigger(a_epoch); Extensions::ActiveTrigger() != trigger) [[unlikely]] {
-			if (outsideTrigger[a_epoch]++ == 0)
-				logger::warn("[DCLF] the {} epoch was submitted outside its trigger {} (active: {})", EpochTraitsOf(a_epoch).name, TriggerName(trigger),
-					TriggerName(Extensions::ActiveTrigger()));
-		}
+		if (const auto trigger = EpochTrigger(a_epoch); Extensions::ActiveTrigger() != trigger && outsideTrigger[a_epoch]++ == 0) [[unlikely]]
+			logger::warn("[DCLF] the {} epoch was submitted outside its trigger {} (active: {})", EpochTraitsOf(a_epoch).name, TriggerName(trigger),
+				TriggerName(Extensions::ActiveTrigger()));
 		if (auto* host = RenderGraphRuntime::Get().Host(); host && a_index < a_recordings.recordings.size()) {
 			host->UseEpochRecording(a_recordings.recordings[a_index]);
 			// The recording binds the run's own table of the main record's textures. A commit that wrote the record filled it.
@@ -399,5 +390,4 @@ namespace SceneRenderer
 			revisions.variants[a_epoch] += a_index != 0;
 		}
 	}
-
 }
