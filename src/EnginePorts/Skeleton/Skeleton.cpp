@@ -23,6 +23,7 @@
 #include "RenderGraph/RunGate.h"
 #include "Utils/Logging.h"
 
+#include <DirectXTex.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
 #include <Render/PassBuilders.h>
@@ -44,7 +45,6 @@
 #include <memory>
 #include <optional>
 #include <ranges>
-#include <set>
 #include <source_location>
 #include <string>
 #include <tuple>
@@ -215,6 +215,7 @@ namespace RenderGraph::Engine::Skeleton
 			std::uint32_t index = 0;
 			std::uint32_t slice = 0;  // depth slice or cube face
 
+			bool Depth() const { return kind == Kind::Depth; }
 			auto Tie() const { return std::tie(kind, index, slice); }
 			bool operator<(const Target& a_other) const { return Tie() < a_other.Tie(); }
 			bool operator==(const Target& a_other) const { return Tie() == a_other.Tie(); }
@@ -254,16 +255,25 @@ namespace RenderGraph::Engine::Skeleton
 			std::vector<std::unique_ptr<org::RunSlots<std::array<float, 4>>>> values;
 		};
 
-		struct ClearSpec
+		/** @brief One view a group may clear. The pointers only name the engine's objects. */
+		struct TargetFacts
 		{
-			std::string name;
 			Target target;
-			FrameAnchors::Texture resource;
 			const void* view = nullptr;
 			const void* texture = nullptr;  // a different texture here means the target was remade
+			DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
 			std::uint32_t slice = 0;
-			bool depth = false;
+			bool shaped = false;  // one mip-0 slice
 			std::uint32_t width = 0, height = 0;
+
+			bool operator==(const TargetFacts&) const = default;
+		};
+		using GroupFacts = std::vector<TargetFacts>;
+
+		struct ClearSpec : TargetFacts
+		{
+			std::string name;
+			FrameAnchors::Texture resource;
 			std::vector<ClearDraw> draws;
 			std::uint32_t generation = 0;
 			std::shared_ptr<const RunGate> gate;
@@ -295,7 +305,7 @@ namespace RenderGraph::Engine::Skeleton
 			{
 				a_builder.MayNotWrite();
 				const auto declare = [&](const auto& a_range) -> ClearBindings {
-					if (spec->depth)
+					if (spec->target.Depth())
 						return { a_builder.DepthReadWrite(a_range, org::DsvView{ .slice = spec->slice }).View() };
 					return { a_builder.RenderTarget(a_range, org::RtvView{ .slice = spec->slice }).View() };
 				};
@@ -331,14 +341,13 @@ namespace RenderGraph::Engine::Skeleton
 
 			static bool SkipsAtExecution(const ClearBindings&, const ClearFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				const auto& clear = *a_frame.spec;
-				return std::ranges::none_of(clear.draws, [&](const ClearDraw& a_draw) { return clear.gate->IsOpen(a_recording.Run(), a_draw.entry); });
+				return !OpenDraw(*a_frame.spec, a_recording);
 			}
 
 			static std::uint64_t RecordKeyAtExecution(const ClearBindings&, const ClearFrame& a_frame, const org::PassRecordContext& a_recording)
 			{
 				const auto& clear = *a_frame.spec;
-				if (clear.depth)
+				if (clear.target.Depth())
 					return OpenFlags(clear, a_recording);
 				const auto* draw = OpenDraw(clear, a_recording);
 				if (!draw)
@@ -358,7 +367,7 @@ namespace RenderGraph::Engine::Skeleton
 				begin.width = a_frame.width;
 				begin.height = a_frame.height;
 				begin.debugName = clear.name.c_str();
-				if (clear.depth) {
+				if (clear.target.Depth()) {
 					const auto flags = OpenFlags(clear, a_recording);
 					depth.dsv = a_recording.View(a_bindings.view);
 					depth.resource = a_recording.Resolve(a_bindings.view).GetHandle();
@@ -412,24 +421,8 @@ namespace RenderGraph::Engine::Skeleton
 			Host host = Host::Own;
 			bool skipped = false;
 			std::uint32_t gateEntry = 0;
-			bool depth = false;
-			std::array<float, 4> colour{};
+			std::array<float, 4> colour{};  // a colour target's
 		};
-
-		/** @brief One view a group may clear. The pointers only name the engine's objects. */
-		struct TargetFacts
-		{
-			Target target;
-			const void* view = nullptr;
-			const void* texture = nullptr;
-			DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
-			std::uint32_t slice = 0;
-			bool shaped = false;  // one mip-0 slice
-			std::uint32_t width = 0, height = 0;
-
-			bool operator==(const TargetFacts&) const = default;
-		};
-		using GroupFacts = std::vector<TargetFacts>;
 
 		/** @brief One registration of a group's clears. */
 		struct GroupBuild
@@ -578,7 +571,7 @@ namespace RenderGraph::Engine::Skeleton
 		const PasslessClear* PasslessIn(std::span<const PasslessClear> a_list, const Target& a_target)
 		{
 			const auto found = std::ranges::find_if(a_list, [&](const PasslessClear& a_clear) {
-				return a_clear.depth == (a_target.kind == Kind::Depth) && a_clear.target == a_target.index;
+				return a_clear.depth == a_target.Depth() && a_clear.target == a_target.index;
 			});
 			return found == a_list.end() ? nullptr : &*found;
 		}
@@ -616,32 +609,8 @@ namespace RenderGraph::Engine::Skeleton
 
 		bool IsIntegerFormat(DXGI_FORMAT a_format)
 		{
-			switch (a_format) {
-			case DXGI_FORMAT_R32G32B32A32_UINT:
-			case DXGI_FORMAT_R32G32B32A32_SINT:
-			case DXGI_FORMAT_R32G32B32_UINT:
-			case DXGI_FORMAT_R32G32B32_SINT:
-			case DXGI_FORMAT_R16G16B16A16_UINT:
-			case DXGI_FORMAT_R16G16B16A16_SINT:
-			case DXGI_FORMAT_R32G32_UINT:
-			case DXGI_FORMAT_R32G32_SINT:
-			case DXGI_FORMAT_R10G10B10A2_UINT:
-			case DXGI_FORMAT_R8G8B8A8_UINT:
-			case DXGI_FORMAT_R8G8B8A8_SINT:
-			case DXGI_FORMAT_R16G16_UINT:
-			case DXGI_FORMAT_R16G16_SINT:
-			case DXGI_FORMAT_R32_UINT:
-			case DXGI_FORMAT_R32_SINT:
-			case DXGI_FORMAT_R8G8_UINT:
-			case DXGI_FORMAT_R8G8_SINT:
-			case DXGI_FORMAT_R16_UINT:
-			case DXGI_FORMAT_R16_SINT:
-			case DXGI_FORMAT_R8_UINT:
-			case DXGI_FORMAT_R8_SINT:
-				return true;
-			default:
-				return false;
-			}
+			const auto type = DirectX::FormatDataType(a_format);
+			return type == DirectX::FORMAT_TYPE_UINT || type == DirectX::FORMAT_TYPE_SINT;
 		}
 
 		using RenderGraph::DxgiFormats::HasStencil;
@@ -666,37 +635,28 @@ namespace RenderGraph::Engine::Skeleton
 				fmt::format("a run of the skeleton's {} did not execute (run status {})", a_what, static_cast<int>(a_status)));
 		}
 
-		/** @brief False when the view is not one mip-0 slice. */
-		bool ViewShape(ID3D11View* a_view, bool a_depth, DXGI_FORMAT& a_format, std::uint32_t& a_slice)
+		/** @brief Fills the fact's format, slice and whether the view is one mip-0 slice. */
+		void DescribeView(ID3D11View* a_view, TargetFacts& a_fact)
 		{
-			if (a_depth) {
+			const auto describe = [&](const auto& a_desc, auto a_single, auto a_array) {
+				a_fact.format = a_desc.Format;
+				if (a_desc.ViewDimension == a_single)
+					a_fact.shaped = a_desc.Texture2D.MipSlice == 0;
+				if (a_desc.ViewDimension == a_array) {
+					a_fact.slice = a_desc.Texture2DArray.FirstArraySlice;
+					a_fact.shaped = a_desc.Texture2DArray.MipSlice == 0 && a_desc.Texture2DArray.ArraySize == 1;
+				}
+			};
+			if (a_fact.target.Depth()) {
 				D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
 				static_cast<ID3D11DepthStencilView*>(a_view)->GetDesc(&desc);
-				a_format = desc.Format;
-				if (desc.Flags != 0)
-					return false;
-				if (desc.ViewDimension == D3D11_DSV_DIMENSION_TEXTURE2D) {
-					a_slice = 0;
-					return desc.Texture2D.MipSlice == 0;
-				}
-				if (desc.ViewDimension == D3D11_DSV_DIMENSION_TEXTURE2DARRAY) {
-					a_slice = desc.Texture2DArray.FirstArraySlice;
-					return desc.Texture2DArray.MipSlice == 0 && desc.Texture2DArray.ArraySize == 1;
-				}
-				return false;
+				describe(desc, D3D11_DSV_DIMENSION_TEXTURE2D, D3D11_DSV_DIMENSION_TEXTURE2DARRAY);
+				a_fact.shaped &= desc.Flags == 0;
+			} else {
+				D3D11_RENDER_TARGET_VIEW_DESC desc{};
+				static_cast<ID3D11RenderTargetView*>(a_view)->GetDesc(&desc);
+				describe(desc, D3D11_RTV_DIMENSION_TEXTURE2D, D3D11_RTV_DIMENSION_TEXTURE2DARRAY);
 			}
-			D3D11_RENDER_TARGET_VIEW_DESC desc{};
-			static_cast<ID3D11RenderTargetView*>(a_view)->GetDesc(&desc);
-			a_format = desc.Format;
-			if (desc.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2D) {
-				a_slice = 0;
-				return desc.Texture2D.MipSlice == 0;
-			}
-			if (desc.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2DARRAY) {
-				a_slice = desc.Texture2DArray.FirstArraySlice;
-				return desc.Texture2DArray.MipSlice == 0 && desc.Texture2DArray.ArraySize == 1;
-			}
-			return false;
 		}
 
 		std::vector<Target> KnownTargets()
@@ -747,8 +707,7 @@ namespace RenderGraph::Engine::Skeleton
 		void Describe(GroupFacts& a_facts)
 		{
 			for (auto& fact : a_facts) {
-				const bool depth = fact.target.kind == Kind::Depth;
-				fact.shaped = ViewShape(ViewOf(fact.target), depth, fact.format, fact.slice);
+				DescribeView(ViewOf(fact.target), fact);
 				D3D11_TEXTURE2D_DESC desc{};
 				TextureOf(fact.target)->GetDesc(&desc);
 				fact.width = desc.Width;
@@ -759,7 +718,7 @@ namespace RenderGraph::Engine::Skeleton
 		/** @brief The flag sets the engine clears a view with. */
 		std::vector<std::uint32_t> ClearFlagsOf(const TargetFacts& a_fact)
 		{
-			if (a_fact.target.kind != Kind::Depth)
+			if (!a_fact.target.Depth())
 				return { 0u };
 			if (HasStencil(a_fact.format))
 				return { D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, D3D11_CLEAR_STENCIL };
@@ -784,14 +743,8 @@ namespace RenderGraph::Engine::Skeleton
 				return nullptr;
 			}
 			auto spec = std::make_shared<ClearSpec>();
-			spec->target = target;
+			static_cast<TargetFacts&>(*spec) = a_fact;
 			spec->resource = std::move(resource);
-			spec->view = a_fact.view;
-			spec->texture = a_fact.texture;
-			spec->slice = a_fact.slice;
-			spec->depth = target.kind == Kind::Depth;
-			spec->width = a_fact.width;
-			spec->height = a_fact.height;
 			for (const auto flags : ClearFlagsOf(a_fact))
 				spec->draws.push_back({ .flags = flags });
 			Skel().noClearPass.erase(target);
@@ -1711,8 +1664,9 @@ namespace RenderGraph::Engine::Skeleton
 					flags &= D3D11_CLEAR_DEPTH;
 			}
 			// No flags left: the D3D11 call does nothing either.
-			return flags && Take(*target, a_view, flags, Pending{ .depth = true }, a_engineSite);
+			return flags && Take(*target, a_view, flags, {}, a_engineSite);
 		}
+
 		/** @brief Before each epoch's submission. */
 		void EpochStarting(RenderGraphRuntime::Segment a_segment)
 		{
