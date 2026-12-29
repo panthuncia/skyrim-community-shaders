@@ -64,7 +64,6 @@ namespace DCLF::Diagnostics::ObjectPicture
 			std::shared_ptr<org::Buffer> arguments;  // both phases' slots
 			std::uint32_t width = 0, height = 0;
 			std::uint32_t slots = 0;
-			std::uint32_t phaseSlots = 0;
 
 			std::atomic<bool> built{ false };
 			PicturePipelines pipelines;  // before built

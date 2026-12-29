@@ -112,10 +112,7 @@ namespace DCLF::Diagnostics
 			static auto* state = new CullCounterState();
 			return *state;
 		}
-	}
 
-	namespace
-	{
 		/**
 		 * @brief The foliage check (CS_DCLF_FOLIAGE_CHECK): adds a colour commit's counts to the sums, and logs them every
 		 * kCheckedFrames frames that show trees. Every frame counts, so a scene drawn slowly or for a moment is checked too.
@@ -259,66 +256,63 @@ namespace DCLF::Diagnostics
 			}
 			if (sample->cpu && !sample->cpu->done.load(std::memory_order_acquire))
 				return;
-			{
-				const auto& words = sample->words;
-				a_stats.cullDrawn = words[kCountDrawnWord];
-				a_stats.cullRejected = words[kCountCulledWord];
-				a_stats.cullTested = words[kCountTestedWord];
-				a_stats.cullOccluded = words[kCountOccludedWord];
-				a_stats.hzbNear = words[kCountHzbNearWord];
-				a_stats.hzbFar = words[kCountHzbFarWord];
-				a_stats.hzbSampled = words[kCountHzbSampledWord];
-				if (words[kSampleTakenWord]) {
-					a_stats.hzbSample.valid = true;
-					std::memcpy(&a_stats.hzbSample.farthest, &words[kSampleFarthestWord], sizeof(float));
-					std::memcpy(&a_stats.hzbSample.nearestZ, &words[kSampleNearestZWord], sizeof(float));
-					a_stats.hzbSample.uvMin[0] = (words[kSampleUvMinWord] & 0xFFFF) / 65535.0f;
-					a_stats.hzbSample.uvMin[1] = (words[kSampleUvMinWord] >> 16) / 65535.0f;
-					a_stats.hzbSample.uvMax[0] = (words[kSampleUvMaxWord] & 0xFFFF) / 65535.0f;
-					a_stats.hzbSample.uvMax[1] = (words[kSampleUvMaxWord] >> 16) / 65535.0f;
-					a_stats.hzbSample.mip = words[kSampleMipWord];
-				} else {
-					a_stats.hzbSample.valid = false;
-				}
-				a_stats.cullDrawnPhaseTwo = words[kCountDrawnPhaseTwoWord];
-				a_stats.cullRescuedByPhaseTwo = words[kCountRescuedByPhaseTwoWord];
-				a_stats.cullRetests = words[kCountRetestsWord];
-				a_stats.foliageNumbers = words[kCountFoliageNumbersWord];
-				a_stats.foliagePoseGroups = words[kCountFoliagePoseGroupsWord];
-				a_stats.foliageRaster = words[kCountFoliageRasterWord];
-				a_stats.foliagePixels = words[kCountFoliagePixelsWord];
-				a_stats.foliageBadIds = words[kCountFoliageBadIdsWord];
-				std::copy_n(words.begin() + kCountFoliageBadIdWord, a_stats.foliageBadId.size(), a_stats.foliageBadId.begin());
-				a_stats.foliageUnlit = words[kCountFoliageUnlitWord];
-				a_stats.decalsCulled = words[kCountDecalsCulledWord];
-				a_stats.decalsTested = words[kCountDecalsTestedWord];
-				a_stats.sunTested = words[kCountSunTestedWord];
-				a_stats.sunMissed = words[kCountSunMissedWord];
-				a_stats.fadeTested = words[kCountFadeTestedWord];
-				a_stats.fadeHidden = words[kCountFadeHiddenWord];
-				if (impl.scene) {
-					if (const auto* fades = Features::Fades::SceneOf(*impl.scene))
-						a_stats.fadeRoots = fades->fadeRootCount;
-				}
-				a_stats.sunCpu = sample->cpu != nullptr;
-				if (const auto& cpu = sample->cpu) {
-					a_stats.sunCpuTested = cpu->sunTested;
-					a_stats.sunCpuMissed = cpu->sunMissed;
-					a_stats.sunBorderMissed = cpu->sunBorderMissed;
-					a_stats.sunBorderMet = cpu->sunBorderMet;
-					a_stats.terrainCpuTested = cpu->terrainTested;
-					a_stats.terrainCpuNear = cpu->terrainNearCount;
-				}
-				a_stats.terrainNearTested = words[kCountTerrainNearTestedWord];
-				a_stats.terrainNear = words[kCountTerrainNearWord];
-				a_stats.terrainCpu = sample->terrainCpu;
-				a_stats.unplannedDraws = words[kCountUnplannedWord];
-				a_stats.bucketOverflow = words[kCountBucketOverflowWord];
-				a_stats.deferredTested = words[kCountDeferredTestedWord];
-				a_stats.deferredInView = words[kCountDeferredInViewWord];
-				a_stats.deferredOccluded = words[kCountDeferredOccludedWord];
-				a_stats.deferredDropped = words[kCountDeferredDroppedWord];
+			const auto& words = sample->words;
+			a_stats.cullDrawn = words[kCountDrawnWord];
+			a_stats.cullRejected = words[kCountCulledWord];
+			a_stats.cullTested = words[kCountTestedWord];
+			a_stats.cullOccluded = words[kCountOccludedWord];
+			a_stats.hzbNear = words[kCountHzbNearWord];
+			a_stats.hzbFar = words[kCountHzbFarWord];
+			a_stats.hzbSampled = words[kCountHzbSampledWord];
+			auto& hzb = a_stats.hzbSample;
+			hzb.valid = words[kSampleTakenWord] != 0;
+			if (hzb.valid) {
+				hzb.farthest = std::bit_cast<float>(words[kSampleFarthestWord]);
+				hzb.nearestZ = std::bit_cast<float>(words[kSampleNearestZWord]);
+				hzb.uvMin[0] = (words[kSampleUvMinWord] & 0xFFFF) / 65535.0f;
+				hzb.uvMin[1] = (words[kSampleUvMinWord] >> 16) / 65535.0f;
+				hzb.uvMax[0] = (words[kSampleUvMaxWord] & 0xFFFF) / 65535.0f;
+				hzb.uvMax[1] = (words[kSampleUvMaxWord] >> 16) / 65535.0f;
+				hzb.mip = words[kSampleMipWord];
 			}
+			a_stats.cullDrawnPhaseTwo = words[kCountDrawnPhaseTwoWord];
+			a_stats.cullRescuedByPhaseTwo = words[kCountRescuedByPhaseTwoWord];
+			a_stats.cullRetests = words[kCountRetestsWord];
+			a_stats.foliageNumbers = words[kCountFoliageNumbersWord];
+			a_stats.foliagePoseGroups = words[kCountFoliagePoseGroupsWord];
+			a_stats.foliageRaster = words[kCountFoliageRasterWord];
+			a_stats.foliagePixels = words[kCountFoliagePixelsWord];
+			a_stats.foliageBadIds = words[kCountFoliageBadIdsWord];
+			std::copy_n(words.begin() + kCountFoliageBadIdWord, a_stats.foliageBadId.size(), a_stats.foliageBadId.begin());
+			a_stats.foliageUnlit = words[kCountFoliageUnlitWord];
+			a_stats.decalsCulled = words[kCountDecalsCulledWord];
+			a_stats.decalsTested = words[kCountDecalsTestedWord];
+			a_stats.sunTested = words[kCountSunTestedWord];
+			a_stats.sunMissed = words[kCountSunMissedWord];
+			a_stats.fadeTested = words[kCountFadeTestedWord];
+			a_stats.fadeHidden = words[kCountFadeHiddenWord];
+			if (impl.scene) {
+				if (const auto* fades = Features::Fades::SceneOf(*impl.scene))
+					a_stats.fadeRoots = fades->fadeRootCount;
+			}
+			a_stats.sunCpu = sample->cpu != nullptr;
+			if (const auto& cpu = sample->cpu) {
+				a_stats.sunCpuTested = cpu->sunTested;
+				a_stats.sunCpuMissed = cpu->sunMissed;
+				a_stats.sunBorderMissed = cpu->sunBorderMissed;
+				a_stats.sunBorderMet = cpu->sunBorderMet;
+				a_stats.terrainCpuTested = cpu->terrainTested;
+				a_stats.terrainCpuNear = cpu->terrainNearCount;
+			}
+			a_stats.terrainNearTested = words[kCountTerrainNearTestedWord];
+			a_stats.terrainNear = words[kCountTerrainNearWord];
+			a_stats.terrainCpu = sample->terrainCpu;
+			a_stats.unplannedDraws = words[kCountUnplannedWord];
+			a_stats.bucketOverflow = words[kCountBucketOverflowWord];
+			a_stats.deferredTested = words[kCountDeferredTestedWord];
+			a_stats.deferredInView = words[kCountDeferredInViewWord];
+			a_stats.deferredOccluded = words[kCountDeferredOccludedWord];
+			a_stats.deferredDropped = words[kCountDeferredDroppedWord];
 			sample.reset();
 			return;
 		}

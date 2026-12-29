@@ -83,6 +83,11 @@ namespace DCLF::CaptureSections
 				a_files.push_back({ a_folder + name, std::move(text) });
 		}
 
+		/** @brief Runs a_make on a_thread and keeps its text as the file a_name. */
+		void AddFile(Context& a_context, Capture::Thread a_thread, const std::string& a_name, std::function<std::string()> a_make)
+		{
+			a_context.RunOn(a_thread, a_name, [a_name, make = std::move(a_make)](Capture::Answer& a_answer) { a_answer.File(a_name, make()); });
+		}
 
 		using LaneJob = std::function<void()>;
 		::RenderGraph::Frame::EventQueue<LaneJob, 64>& LaneJobs()
@@ -180,11 +185,10 @@ namespace DCLF::CaptureSections
 			void End(Context& a_context) override
 			{
 				Take(a_context, "end");
-				a_context.RunOn(Capture::Thread::Game, "end/actor-shapes.tsv", [](Capture::Answer& a_answer) { a_answer.File("end/actor-shapes.tsv", ActorShapes::Text()); });
-				a_context.RunOn(Capture::Thread::Game, "end/face-tints.tsv", [](Capture::Answer& a_answer) { a_answer.File("end/face-tints.tsv", Snapshot::FaceTint::Text()); });
+				AddFile(a_context, Capture::Thread::Game, "end/actor-shapes.tsv", &ActorShapes::Text);
+				AddFile(a_context, Capture::Thread::Game, "end/face-tints.tsv", &Snapshot::FaceTint::Text);
 				if (auto tables = Installed() ? Scene::FrameView::Get().AcceptedTables() : nullptr)
-					a_context.RunOn(Capture::Thread::Game, "end/slots.txt",
-						[tables = std::move(tables)](Capture::Answer& a_answer) { a_answer.File("end/slots.txt", Diagnostics::SlotTableText(*tables)); });
+					AddFile(a_context, Capture::Thread::Game, "end/slots.txt", [tables = std::move(tables)] { return Diagnostics::SlotTableText(*tables); });
 				else
 					a_context.Note("end/slots.txt", fmt::format("skipped: {}", kNoSceneWork));
 			}
@@ -192,15 +196,11 @@ namespace DCLF::CaptureSections
 		private:
 			static void Take(Context& a_context, std::string a_label)
 			{
-				a_context.RunOn(Capture::Thread::Render, a_label + "/snapshot.txt", [&](Capture::Answer& a_answer) { a_answer.File(a_label + "/snapshot.txt", FrameState(a_label)); });
-				if (Installed())
-					a_context.RunOn(Capture::Thread::Render, a_label + "/drawn-audit.txt",
-						[&](Capture::Answer& a_answer) { a_answer.File(a_label + "/drawn-audit.txt", Diagnostics::AuditDrawnValues()); });
-				if (Installed())
-					a_context.RunOn(Capture::Thread::Game, a_label + "/game-growth.txt",
-						[a_label](Capture::Answer& a_answer) { a_answer.File(a_label + "/game-growth.txt", JoinLines(Integrations::AdvancedSkin::GrowthLines())); });
+				AddFile(a_context, Capture::Thread::Render, a_label + "/snapshot.txt", [&] { return FrameState(a_label); });
 				if (!Installed())
 					return a_context.Note(a_label + "/scene", fmt::format("skipped: {}", kNoSceneWork));
+				AddFile(a_context, Capture::Thread::Render, a_label + "/drawn-audit.txt", [] { return Diagnostics::AuditDrawnValues(); });
+				AddFile(a_context, Capture::Thread::Game, a_label + "/game-growth.txt", [] { return JoinLines(Integrations::AdvancedSkin::GrowthLines()); });
 				a_context.RunOn(Capture::Thread::SceneLane, a_label + "/scene", [a_label](Capture::Answer& a_answer) {
 					auto& coordinator = Scene::Coordinator::Get();
 					a_answer.File(a_label + "/fades.json", coordinator.FadeCensus().dump(1));
