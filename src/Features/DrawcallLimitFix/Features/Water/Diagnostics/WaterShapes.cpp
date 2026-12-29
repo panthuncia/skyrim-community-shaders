@@ -1,4 +1,3 @@
-// The diagnostic capture's water shapes. See WaterShapes.h.
 
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterShapes.h"
 
@@ -38,12 +37,11 @@ namespace DCLF::Features::Water::Shapes
 	{
 
 		constexpr std::size_t kMaxShapes = 1u << 16;
-		// Not-drawn shapes listed by name in shapes.txt, nearest first: of the distant water, and of the rest.
+		// The not-drawn shapes listed by name in shapes.txt, nearest first.
 		constexpr std::size_t kListedDistant = 30, kListedOther = 10;
 
 		constexpr std::array<const char*, static_cast<std::size_t>(Placement::Count)> kPlacementNames{ "LOD tile", "LOD", "procedural", "cell or static" };
 
-		// What a verdict means for a deferred range object.
 		constexpr std::uint32_t kDeferredOccluded = Draws::kVisibilityOccludedRetest, kDeferredVisible = Draws::kVisibilityVisible,
 								kDeferredFrustum = Draws::kVisibilityRejectedFinal, kDeferredUndrawable = Draws::kVisibilityUnpublished;
 		constexpr std::uint32_t kNoSlot = ~0u;
@@ -76,7 +74,7 @@ namespace DCLF::Features::Water::Shapes
 				a_to = from;
 		}
 
-		/** @brief The terrain LOD level in a block's name (<worldspace>.<level>.<x>.<y>), 0 without one. */
+		/** @brief From a block's name (<worldspace>.<level>.<x>.<y>), 0 without one. */
 		std::uint32_t LevelIn(std::string_view a_text)
 		{
 			const auto number = [&](std::size_t& a_at, bool a_signed) -> std::optional<long> {
@@ -109,7 +107,7 @@ namespace DCLF::Features::Water::Shapes
 			return 0;
 		}
 
-		/** @brief BuildDrawsCS's Culled with the colour latch: the planes, then the bound's corners against the view's clip volume. */
+		/** @brief BuildDrawsCS's Culled with the colour latch. */
 		bool FrustumCulled(const ::SceneRenderer::Draws::BuildDrawsLatch& a_latch, const float a_bound[4])
 		{
 			const float radius = a_bound[3], margin = a_latch.cullEye[3];
@@ -139,7 +137,6 @@ namespace DCLF::Features::Water::Shapes
 			return std::ranges::any_of(sides, std::identity{}) || std::ranges::any_of(depths, std::identity{});
 		}
 
-		/** @brief What the window's end found of one shape. */
 		struct Row
 		{
 			const void* geometry = nullptr;
@@ -154,10 +151,10 @@ namespace DCLF::Features::Water::Shapes
 			bool drawn = false;
 		};
 
-		/** @brief The GPU's side, read once at the window's end. */
+		/** @brief Read once at the window's end. */
 		struct Gpu
 		{
-			std::string note;  // why there are no words, empty when there are
+			std::string note;  // why there are no words
 			std::shared_ptr<::RenderGraph::HostCopy> copy;
 			std::vector<std::uint32_t> words;
 			::SceneRenderer::Draws::BuildDrawsLatch latch{};
@@ -220,7 +217,7 @@ namespace DCLF::Features::Water::Shapes
 			return fmt::format("LOD gate {}, {} after {:.0f} ms", a_token, view.forced ? "forced" : "retired", view.ageMs);
 		}
 
-		/** @brief Fills a_row's outcome: the first reason, in the order the frame meets them, that the shape is not drawn. */
+		/** @brief The first reason, in the order the frame meets them, that the shape is not drawn. */
 		void Judge(Row& a_row, const Gpu& a_gpu)
 		{
 			const auto& record = *a_row.record;
@@ -347,7 +344,7 @@ namespace DCLF::Features::Water::Shapes
 		std::uint32_t maxSlot = 0;
 		bool anySlot = false;
 		{
-			// The scene lane may still finish a walk it started before the flag fell; it takes the lock, and the records are read under it.
+			// The scene lane may still finish a walk it started before the flag fell.
 			std::scoped_lock lock(state.mutex);
 			for (const auto& [geometry, record] : state.shapes)
 				for (const std::uint32_t slot : { record.last.slot, record.last.layerSlot })
@@ -420,7 +417,6 @@ namespace DCLF::Features::Water::Shapes
 		std::string csv =
 			"geometry,name,placement,lod_level,distance,radius,centre_x,centre_y,centre_z,in_view_cpu,gpu,outcome,detail,refusal,verdict,slot,layer_slot,veto,"
 			"waiting,resident,classified,hidden,hidden_depth,lod_gate,lod_gate_side,walks,hidden_walks,held_walks,parent,reference,chain\n";
-		// Outcome counts per placement.
 		std::map<std::string, std::array<std::uint32_t, static_cast<std::size_t>(Placement::Count)>> counts;
 		std::string listedDistant, listedOther;
 		std::size_t distantListed = 0, otherListed = 0, distantShapes = 0;

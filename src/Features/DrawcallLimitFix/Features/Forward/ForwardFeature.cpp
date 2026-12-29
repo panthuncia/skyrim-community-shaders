@@ -1,4 +1,3 @@
-// Forward feature registration: object classes, the trigger and report lines.
 
 #include "Features/DrawcallLimitFix/Features/Forward/Forward.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -9,7 +8,7 @@ namespace DCLF::Features::Forward
 	{
 		void Install(Api::InstallContext& a_context)
 		{
-			// Blended Lighting geometry, culled and sorted back to front on the CPU, drawn at the main pass's blended draw point.
+			// Blended Lighting geometry.
 			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::Forward });
 			// Refraction geometry's only main pass is a Utility RENDER_NORMAL pass into kREFRACTION_NORMALS.
 			a_context.RegisterObjectClass({ .objectClass = Api::ObjectClass::Refraction });

@@ -1,5 +1,4 @@
-// The first-person view's points, which the frame driver calls: the culled bits, the depth range and the colour epoch. And the hook on
-// Main::RenderPlayerView's call of Main::ClearMasks, which the driver makes as well.
+// The first-person view's points, which the frame driver calls, and the hook on Main::ClearMasks, which it makes as well.
 
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPersonView.h"
 #include "Snapshot/EngineReads.h"
@@ -24,10 +23,9 @@ namespace DCLF::Features::FirstPerson
 		std::uintptr_t ClearMasksSite() { return REL::RelocationID(35560, 36559).address() + Util::VersionedRelocation::Select(0x8BE, 0x8CE, 0x8EB); }
 
 		/**
-		* @brief Main::ClearMasks registers the first-person list culling process's entries into the first-person accumulator, unhides
-		* the first-person root and sets the accumulator's +0x160. Nothing of it is needed: the list cull does not run (so the
-		* list is empty), nothing draws from the accumulator, and the driver unhides the root just before.
-		*/
+		 * @brief It registers the first-person list cull's entries into an accumulator that nothing draws from, and unhides the first-person root,
+		 * which the driver does just before. So nothing of it is needed.
+		 */
 		struct ClearMasks
 		{
 			static void thunk() { NativeHooks::Fired<ClearMasks>(); }
@@ -44,7 +42,7 @@ namespace DCLF::Features::FirstPerson
 
 	void CullPoint()
 	{
-		// The hidden bits as the first-person cull saw them. Next frame's member chains read these.
+		// As the first-person cull saw them, for the next frame's member chains.
 		if (Extensions::ViewRegistered(gView))
 			if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))
 				FrameGlobals::NoteFirstPersonCulled(player->Get3D(true));

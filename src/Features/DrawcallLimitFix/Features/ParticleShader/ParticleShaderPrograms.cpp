@@ -1,4 +1,3 @@
-// The particle shader port's program family, built from Particle.hlsl's DCLF build.
 
 #include "Features/DrawcallLimitFix/Features/ParticleShader/ParticleShader.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -10,7 +9,7 @@ namespace DCLF::Features::ParticleShader
 	{
 		inline constexpr Engine::Offset kParticleShader{ { 415316 }, { 528370 } };  // BSParticleShader*
 
-		/** @brief Null before the shader exists or when the global is not a Particle shader. Safe from any thread. */
+		/** @brief Null before the shader exists. Any thread. */
 		const void* ParticleShader()
 		{
 			static const REL::Relocation<RE::BSShader**> instance{ REL::Offset(kParticleShader) };
@@ -21,8 +20,7 @@ namespace DCLF::Features::ParticleShader
 
 	void RegisterPrograms(Api::InstallContext& a_context)
 	{
-		// Must register after the port. The vertex and pixel stages read everything per frame from the palette block's header, so the
-		// family packs no technique or PerGeometry rows.
+		// After the port. The stages read everything per frame from the palette block's header, so the family packs no technique or PerGeometry rows.
 		a_context.RegisterProgramFamily({
 			.family = Api::ProgramFamily::ParticleShader,
 			.shaderType = static_cast<std::uint8_t>(RE::BSShader::Type::Particle),

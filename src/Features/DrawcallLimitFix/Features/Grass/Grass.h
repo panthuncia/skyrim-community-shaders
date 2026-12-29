@@ -1,11 +1,8 @@
 #pragma once
 
-// Grass draws the engine's grass in its place, from mirrored instance records, as the grass draw family.
-// GrassShared's capture feeds the render thread's mirror. GrassTables.cpp uploads it,
-// GrassPasses.cpp culls it on the GPU and GrassDraws.cpp draws it.
-//
-// No engine grass pass runs, and with it nothing hooked on BSGrassShader::SetupGeometry. Grass Optimizations' settings and Grass
-// Collision's wind and constants come through GrassShared/GrassFrame.h.
+// Draws the engine's grass from mirrored instance records. GrassShared's capture feeds the mirror, GrassTables.cpp uploads it, GrassPasses.cpp
+// culls it on the GPU and GrassDraws.cpp draws it. No engine grass pass runs, nor anything hooked on BSGrassShader::SetupGeometry. Grass
+// Optimizations' settings and Grass Collision's wind come through GrassShared/GrassFrame.h.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
@@ -15,7 +12,6 @@
 
 namespace DCLF::Features::Grass
 {
-	// Address Library ids.
 	namespace Address
 	{
 		inline constexpr Engine::Offset kGrassShader{ { 414752 }, { 527801 } };          // BSGrassShader*: the singleton (DistantTree's is 0x33dcd10)
@@ -31,14 +27,14 @@ namespace DCLF::Features::Grass
 
 	Api::Feature Feature();
 
-	// Installs the sink on GrassShared's capture once at PostPostLoad.
+	// Once, at PostPostLoad.
 	void InstallHooks();
-	// Checks the call sites before any hook is written. The thunks chain, so the sites must be CALLs.
+	// Before any hook is written. The thunks chain, so the sites must be CALLs.
 	void PreflightHooks();
 
 	void RegisterTables(Api::InstallContext& a_context);
 	void RegisterPasses(Api::InstallContext& a_context);
-	// Must register after the tables, which it uses.
+	// After the tables, which it uses.
 	void RegisterFamily(Api::InstallContext& a_context);
 	void RegisterReport(Api::InstallContext& a_context);
 }

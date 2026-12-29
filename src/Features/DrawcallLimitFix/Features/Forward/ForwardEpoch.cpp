@@ -1,4 +1,3 @@
-// Submits the forward epoch at the main pass's blended draw. It shares the colour epoch's shape.
 
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "Features/DrawcallLimitFix/Features/Forward/Forward.h"
@@ -31,14 +30,14 @@ namespace DCLF::Features::Forward
 		};
 		RefractionStats refraction;
 
-		// The first call must come after InstallFeatures has resolved the schedule.
+		// Only after InstallFeatures has resolved the schedule.
 		std::uint32_t ForwardEpoch()
 		{
 			static const std::uint32_t epoch = Draws::EpochById("forward");
 			return epoch;
 		}
 
-		// Returns whether this recording draws the refraction normals.
+		// Whether this recording draws the refraction normals.
 		bool PrepareRefraction(const Draws::Resources* a_resources, const Draws::PassFrame* a_shape)
 		{
 			bool drawn = false;

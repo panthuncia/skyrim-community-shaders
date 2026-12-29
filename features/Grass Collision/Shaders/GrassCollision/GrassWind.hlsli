@@ -6,8 +6,8 @@
 #include "Common/Math.hlsli"
 #include "Common/Random.hlsli"
 
-// The includer, DCLF's grass cull (GrassCullCS.hlsl), fills these from its wind row (GrassCollision::GrassWindCB) and defines GustSample:
-// sample a_index of the gust envelope at now - 8 s .. now + 8 s, 64 samples (kGustTableSize / kGustTableHalfWindow in GrassCollision.h).
+// GrassCullCS.hlsl fills these from its wind row and defines GustSample: sample a_index of the gust envelope at now - 8 s .. now + 8 s, 64 samples
+// (kGustTableSize / kGustTableHalfWindow in GrassCollision.h).
 static float Gust, Flutter, FlutterPhase, FlutterPrevPhase;
 static float3 FrontParams;
 static float RippleScale, StormWave, StormVariation, GustPrevSeconds;

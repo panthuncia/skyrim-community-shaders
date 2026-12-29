@@ -1,7 +1,6 @@
 #pragma once
 
-// Skins: which skinned shapes are DCLF's. Registers the object class contributions and the report line. Core keeps the path a
-// skinned shape takes once its class is on, shared with every feature that reads skins. Included by the feature's sources only.
+// Which skinned shapes are DCLF's. Core keeps the path a skinned shape takes once its class is on.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"

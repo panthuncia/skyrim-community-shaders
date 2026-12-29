@@ -1,5 +1,3 @@
-// Water: the engine's BSWaterShader draws drawn by the render graph.
-// The batches are in WaterBatches.cpp and WaterNative.cpp, the graph side is WaterDraws.cpp.
 
 #include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
 #include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
@@ -15,7 +13,7 @@ namespace DCLF::Features::Water
 {
 	namespace
 	{
-		/** @brief The water shader's objects. What the scene side does not draw, the family's batches do. */
+		/** @brief What the scene side does not draw, the family's batches do. */
 		bool ClaimsGeometry(const Api::GeometryClaimFacts& a_facts)
 		{
 			static const REL::Relocation<const RE::NiRTTI*> waterRtti{ RE::BSWaterShaderProperty::Ni_RTTI };
@@ -25,12 +23,9 @@ namespace DCLF::Features::Water
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterGeometryClaim({ .family = "water", .claims = &ClaimsGeometry });
-			// What the scene side does not claim, the family's batches compute and draw.
 			WaterScene::Install(a_context);
-			// The water program family, its deferred ranges and their report.
 			Indirect::Register(a_context);
 			Indirect::RegisterReport(a_context);
-			// The batches read the tracked shapes from the frame ticket.
 			Native::RegisterSceneCapture();
 			Family::AddSetup("water", &WaterDraws::Setup);
 			logger::info("[DCLF] water: plain water and the rest are drawn at the EngineDraws anchor, in the deferred+water stage (under water the surface in the sun stage)");

@@ -1,4 +1,3 @@
-// Blood splatter: the screen blood drawn by the render graph.
 
 #include "Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatter.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

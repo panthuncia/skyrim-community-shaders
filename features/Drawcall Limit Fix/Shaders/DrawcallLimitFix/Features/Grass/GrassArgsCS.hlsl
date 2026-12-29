@@ -1,10 +1,8 @@
-// Drawcall Limit Fix. Grass draw arguments. One thread per draw slot, bucket * 3 + tier, packs the slot's DrawIndexedInstanced into
-// one of the draws buffer's arrays, counted for ExecuteIndirect. Empty slots, and meshes without a range of the index arena, pack
-// nothing. The vertex offset carries the draw slot above the 16 bits of a mesh's vertex (RunGrass.hlsl reads it back).
-// Mode 1 packs phase 1's depth draws, mode 2 phase 2's, and mode 3 counts the slots each colour program has to resolve. The depth commit zeroes the counts.
-// A count is clamped to the bucket's range capacity, as GrassCullCS's Append stores nothing past it.
-// firstInstance is the start of the draw's visible range. D3D12's SV_InstanceID does not count from it, so each draw's arguments
-// follow a word with its first instance, which D3D12's signature writes into the push data.
+// Packs one draw per non-empty draw slot (bucket * 3 + tier) into the draws buffer, counted for ExecuteIndirect. The vertex offset carries the
+// slot above the 16 bits of a mesh's vertex (RunGrass.hlsl reads it back).
+// Mode 1 packs phase 1's depth draws, mode 2 phase 2's, and mode 3 counts the slots each colour program has to resolve.
+// A count is clamped to the bucket's range, as GrassCullCS's Append stores nothing past it. firstInstance is the start of the draw's visible
+// range. D3D12's SV_InstanceID does not count from it, so the word before the arguments goes into the push data.
 
 #include "DrawcallLimitFix/Features/Grass/GrassLayout.hlsli"
 
@@ -53,7 +51,7 @@ void Pack(RWByteAddressBuffer a_draws, uint a_counter, uint a_array, uint2 a_mes
 	if (firstIndex == kNoIndices)
 		return;
 	const uint2 indices = uint2(indexCount, firstIndex);
-	// Tiers 0 and 1 fill up from their base, tier 2 down from its own, as GrassCullCS's Append does.
+	// As GrassCullCS's Append fills them.
 	const uint base = buckets.Load(bucketBase + kBucketVisibleBase + tier * 4);
 	const uint first = tier == 2 ? base - count : base;
 	if (Mode == 1) {

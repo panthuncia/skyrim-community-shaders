@@ -1,6 +1,5 @@
-// The scene coordinator component for dynamic shapes: NPC faces, their hair and beards, and overlays made of them under any node. It
-// tracks the shapes per parent, gives each a region of the positions buffer, and on each new snapshot of a parent updates the
-// shapes' vertex streams in place instead of rewriting them. A parent is called a head here, since it nearly always is one.
+// The coordinator component for dynamic shapes. It gives each a region of the positions buffer, and on each new snapshot of a parent updates
+// the shapes' vertex streams in place instead of rewriting them. A parent is called a head here, since it nearly always is one.
 
 #include "Features/DrawcallLimitFix/Features/Faces/FaceSnapshots.h"
 #include "Features/DrawcallLimitFix/Features/Faces/Faces.h"
@@ -82,7 +81,7 @@ namespace DCLF::Features::Faces
 			FaceSnapshots::Get().Release(head);
 		}
 
-		// Existing streams take a new snapshot in place. Shapes that are waiting, mismatched or under a stale head are rewritten.
+		// Shapes that are waiting, mismatched or under a stale head are rewritten instead.
 		void ApplyFacePublications(const Api::CoordinatorComponentContext& a_context, FaceShapes& a_state, Api::WalkScheduling& a_scheduling)
 		{
 			auto& tables = a_context.tables;
@@ -131,7 +130,7 @@ namespace DCLF::Features::Faces
 			a_state.facePublished.clear();
 		}
 
-		// Freed records' engine references go back through the retirement chain, to be released on the main thread.
+		// Freed records' engine references are released on the main thread, through the retirement chain.
 		void WalkBegun(const Api::CoordinatorComponentContext& a_context)
 		{
 			auto& state = a_context.State<FaceShapes>();
@@ -140,12 +139,12 @@ namespace DCLF::Features::Faces
 			FaceSnapshots::Get().TakeReleased(released);
 			for (auto* object : released) {
 				RE::NiPointer<RE::NiRefObject> reference(object);
-				object->DecRefCount();  // drop the count TakeReleased handed over, which the NiPointer now holds
+				object->DecRefCount();  // the count TakeReleased handed over
 				a_context.HandBack(std::move(reference));
 			}
 		}
 
-		// After a reset, a load or a live toggle, kept streams cannot be trusted, so the publications are dropped.
+		// After a reset, a load or a live toggle, kept streams cannot be trusted.
 		void Scheduling(const Api::CoordinatorComponentContext& a_context, Api::WalkScheduling& a_scheduling)
 		{
 			auto& state = a_context.State<FaceShapes>();
@@ -215,7 +214,7 @@ namespace DCLF::Features::Faces
 		{
 			const RE::NiNode* head = a_write.source;
 			auto& state = a_context.State<FaceShapes>();
-			// A shape detached and attached again in one batch stays tracked, and can be under another head.
+			// It may have been detached and attached again in one batch, also under another head.
 			if (const auto it = state.listedHeads.find(&a_write.geometry); it != state.listedHeads.end()) {
 				if (it->second == head)
 					return;

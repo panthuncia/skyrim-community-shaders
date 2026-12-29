@@ -1,5 +1,3 @@
-// The texture transforms' pass, first in the depth segment. It copies the installed payload's animated material rows into the frame's
-// copy, then stores this frame's TexcoordOffset and frame variables into that copy. The installed rows are only read.
 
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TextureTransforms.h"
 #include "SceneRenderer/Extensions/PassContext.h"
@@ -27,7 +25,7 @@ namespace SceneRenderer::Draws
 {
 	namespace
 	{
-		// Two fixed dispatches: the copy (phase 0), then the stores (phase 1).
+		// Two fixed dispatches: the copy, then the stores.
 		constexpr const char* kShader = "DrawcallLimitFix/Features/TextureTransforms/TextureTransformsCS.hlsl";
 		struct Constants
 		{
@@ -38,13 +36,13 @@ namespace SceneRenderer::Draws
 		static_assert(sizeof(Constants) == 16);
 		constexpr std::uint32_t kConstantWords = sizeof(Constants) / 4;
 		constexpr std::uint32_t kGroupThreads = 64;  // TextureTransformsCS's numthreads
-		// A thread waits for each word it loads, so the copy of the rows, a few MB, needs many threads. The entries are few.
+		// A thread waits for each word it loads, so the rows, a few MB, need many threads. The entries are few.
 		constexpr std::uint32_t kCopyGroups = 512, kEntryGroups = 32;
 	}
 
 	struct TextureTransformsBindings
 	{
-		RenderGraph::DeclaredRefs copy;  // the frame's copy it writes, with the ref the main-rows latches carry (animatedRows)
+		RenderGraph::DeclaredRefs copy;  // the frame's copy, with the ref the main-rows latches carry (animatedRows)
 	};
 
 	struct TextureTransformsPrepared
@@ -54,9 +52,8 @@ namespace SceneRenderer::Draws
 	};
 
 	/**
-	 * @brief Copies the animated material rows into the frame's copy, then stores the frame's values, which DCLF's draws then read.
-	 * The draws declare the copy with the other row sets they read, so the graph orders them after this pass. The pass places a barrier
-	 * only between its own two dispatches.
+	 * @brief Copies the installed payload's animated material rows into the frame's copy, then stores the frame's values there. The draws declare
+	 * the copy with the other row sets they read, so the graph orders them after this pass.
 	 */
 	class TextureTransformsPass final : public org::TypedRenderGraphPass<TextureTransformsPass, TextureTransformsPrepared, TextureTransformsBindings>
 	{
@@ -96,7 +93,7 @@ namespace SceneRenderer::Draws
 			auto& commands = a_recording.Commands();
 			const rhi::GlobalBarrier global = rhi::FullMemoryBarrier();
 			const rhi::BarrierBatch batch{ {}, {}, { &global, 1 } };
-			// Copy every animated row before storing any entry, because an entry's row may belong to another group.
+			// Every row before any entry, because an entry's row may belong to another group.
 			constants.phase = 0;
 			constants.threads = kCopyGroups * kGroupThreads;
 			RecordDispatch(a_recording, *a_frame.program, constants, kCopyGroups);
@@ -104,7 +101,7 @@ namespace SceneRenderer::Draws
 			constants.phase = 1;
 			constants.threads = kEntryGroups * kGroupThreads;
 			RecordDispatch(a_recording, *a_frame.program, constants, kEntryGroups);
-			// Draws that bind a row of the copy read it as a constant buffer, and the graph's barrier for its readers names only shader reads.
+			// A bound row is read as a constant buffer, and the graph's barrier names only shader reads.
 			if (::RenderGraph::Backend::BoundDrawRows())
 				commands.Barriers(batch);
 		}
@@ -137,7 +134,7 @@ namespace DCLF::Features::TextureTransforms
 
 	void RegisterPass(Api::InstallContext& a_context)
 	{
-		// The depth latch's stage word names the row set's rows. 0 means no producer this frame, and the shader writes nothing.
+		// The depth latch's word is 0 without a producer this frame, and the shader then writes nothing.
 		a_context.RegisterPass({ .key = "texture-transforms.apply", .passName = "cs.dclf.z.texture-transforms", .make = &MakePass, .setup = &Setup, .latchWord = &RowsIndex, .animatedRows = &AnimatedRowsAddress, .cpuPipeline = true });
 	}
 }

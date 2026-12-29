@@ -1,4 +1,3 @@
-// Tree wind's pass: next frame's wind (TreeWindCS) on the compute queue in the depth epoch, beside its raster work.
 
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
 #include "SceneRenderer/Extensions/PassContext.h"
@@ -34,8 +33,8 @@ namespace SceneRenderer::Draws
 	};
 
 	/**
-	 * @brief Advances each tree's clock and writes its wind into this frame's buffer, which next frame's draws read.
-	 * Nothing this frame reads it, so it overlaps the raster work and readers need not declare it.
+	 * @brief Writes this frame's wind buffer, which next frame's draws read, on the compute queue in the depth epoch. Nothing this frame reads it,
+	 * so it overlaps the raster work and readers need not declare it.
 	 */
 	class TreeWindPass final : public org::TypedRenderGraphPass<TreeWindPass, TreeWindFramePrepared, TreeWindBindings>
 	{
@@ -64,7 +63,6 @@ namespace SceneRenderer::Draws
 			if (!scene->treeWind || !scene->treeFrameBuffer)
 				return prepared;
 			prepared.program = scene->treeWind;
-			// Full capacity. The shader stops at the count.
 			const std::uint64_t trees = std::min({ NamedUnitsOf(a_preparation, scene->trees), NamedUnitsOf(a_preparation, scene->treeClocks),
 				NamedUnitsOf(a_preparation, scene->treeWindRows[0]), NamedUnitsOf(a_preparation, scene->treeWindRows[1]) });
 			constexpr std::uint32_t group = DCLF::Features::TreeWind::kTreeWindGroup;

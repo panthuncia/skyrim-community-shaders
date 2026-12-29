@@ -1,4 +1,3 @@
-// Reflection: DCLF draws the water reflection's cube map faces as a view of the one scene.
 
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionView.h"
@@ -19,15 +18,13 @@ namespace DCLF::Features::Reflection
 			a_text += Report();
 		}
 
-		/** @brief The faces reflect the LOD: only slots of a LOD Lighting technique, with their own descriptors. */
+		/** @brief Only slots of a LOD Lighting technique, with their own descriptors. */
 		bool LodPipelines(const Api::ViewSetSlot& a_slot, Api::ViewSetPipeline&)
 		{
 			return SceneRenderer::LodLightingTechnique(a_slot.passDescriptor);
 		}
 
-		/**
-		 * @brief The view's contribution: the main set's LOD techniques, six faces with tree LOD, the engine's cube with DCLF's own depth.
-		 */
+		/** @brief The main set's LOD techniques and tree LOD on the engine's cube, with DCLF's own depth. */
 		Api::ViewContribution Contribution()
 		{
 			return { .phase = kSetReflection,
@@ -51,7 +48,7 @@ namespace DCLF::Features::Reflection
 				.pipelines = &LodPipelines };
 		}
 
-		/** @brief Installs the water reflection's hooks first of the early hooks, before Core's observers. */
+		/** @brief First of the early hooks, before Core's observers. */
 		void InstallHooks()
 		{
 			ReflectionFaces::Install();
@@ -69,7 +66,7 @@ namespace DCLF::Features::Reflection
 
 		void Install(Api::InstallContext& a_context)
 		{
-			// DCLF draws the LOD the water's cube map reflects from its own tables on the GPU; the sky family draws the faces' sky.
+			// The sky family draws the faces' sky.
 			gView = a_context.RegisterView(Contribution());
 			a_context.RegisterViewWork({ .view = gView, .point = Api::ViewPoint::FrameStartAfterTreeLod, .run = &Prepare });
 			a_context.RegisterViewWork({ .view = gView, .point = Api::ViewPoint::DepthCommitted, .run = &Execute });

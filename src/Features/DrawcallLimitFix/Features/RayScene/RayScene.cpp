@@ -1,4 +1,3 @@
-// Ray scene feature registration: its switches, and whether the device can hold it.
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"
 
@@ -19,7 +18,7 @@ namespace DCLF::Features::RayScene
 	{
 		Api::SwitchId wantedSwitch, verifySwitch, budgetSwitch, posedSwitch;  // install
 
-		/** @brief Why the device has no ray scene. Empty when it can have one. */
+		/** @brief Empty when it can have one. */
 		std::string WhyUnavailable(rhi::Device a_device)
 		{
 			::RayTracingFeatureInfo info{};

@@ -1,4 +1,3 @@
-// FirstPerson feature registration: the view's contribution, hooks and report lines.
 
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 
@@ -17,7 +16,7 @@ namespace DCLF::Features::FirstPerson
 			a_text += Report();
 		}
 
-		/** @brief Forward slots are left to the view's forward part, which draws them with the main set's colour pipelines. */
+		/** @brief The view's forward part draws forward slots with the main set's colour pipelines. */
 		bool BucketPipelines(const Api::ViewSetSlot& a_slot, Api::ViewSetPipeline&)
 		{
 			return !SceneRenderer::RasterForward(a_slot.rasterFlags);
@@ -39,9 +38,8 @@ namespace DCLF::Features::FirstPerson
 					.labels = { "first-person bucket map", "first-person bucket table", "first-person culling latch", "first-person per-frame data",
 						"first-person tree rows" },
 					.depthRange = 0.1f,
-					// The skinned weapon's bound can fail the frustum test at some angles.
-					// The view holds a handful of objects that are always in front of the camera, so it skips the test.
-					// Its depth goes into the main depth, and its colour tests LESS_EQUAL over it.
+					// No cull: the view holds a handful of objects in front of the camera, and the skinned weapon's bound can fail the test at some angles.
+					// The depth goes into the main depth, and the colour tests LESS_EQUAL over it.
 					.pipeline = { .cull = Api::ViewPipeline::Cull::None, .depth = Api::ViewPipeline::Depth::Main } },
 				.life = Api::ViewShapeLife::DropWhenNone,
 				.area = Api::ViewArea::MainColourViewport,
@@ -56,7 +54,7 @@ namespace DCLF::Features::FirstPerson
 		void Install(Api::InstallContext& a_context)
 		{
 			gView = a_context.RegisterView(Contribution());
-			// The game half reads the engine; the render half's start must run before the coverage, which decides whether the members are drawn.
+			// The render half's start must run before the coverage, which decides whether the members are drawn.
 			a_context.RegisterViewWork({ .view = gView, .point = Api::ViewPoint::FrameStartGame, .run = &BeginGameFrame });
 			RegisterTicketPart(TicketPart::FirstPerson, &TakeTicketPart);
 			a_context.RegisterViewWork({ .view = gView, .point = Api::ViewPoint::FrameStartBeforeCoverage, .run = &BeginFrame });

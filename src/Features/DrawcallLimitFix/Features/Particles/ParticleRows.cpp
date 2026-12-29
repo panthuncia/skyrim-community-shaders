@@ -1,5 +1,4 @@
-// The particle systems' palette rows class: five rows per particle of the capacity bucket, plus placement rows. Each
-// render expands them with the camera it draws with (Expand below), from the copies the sampling job holds.
+// Five rows per particle of the capacity bucket, plus placement rows. Each render expands them for its own camera (Expand).
 
 #include "Features/DrawcallLimitFix/Features/Particles/Particles.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -12,13 +11,12 @@ namespace DCLF::Features::Particles
 {
 	namespace
 	{
-		// A particle's vertices are pulled from the system's palette block, by the quads the engine's own index list names (AE 77401).
+		// The quads are those the engine's own index list names (AE 77401).
 		bool GeometrySource(Api::PaletteGeometrySource& a_source)
 		{
 			return Extensions::QuadPatternSource(a_source.units, a_source);
 		}
 
-		// Follow is the producer's alone.
 		void BeginRun(const Api::PaletteRowsRun& a_run)
 		{
 			auto& snapshots = ParticleSnapshots::Get();
@@ -26,8 +24,7 @@ namespace DCLF::Features::Particles
 				item.state = snapshots.Follow(item.geometry);
 		}
 
-		// Particle data is never read here. The quads are left to the renders: the write holds the snapshot and places the row.
-		// Without a snapshot the block's rows stay zero: no quads.
+		// The write holds the snapshot and places the row, and the renders make the quads. Without a snapshot the block's rows stay zero.
 		void SampleChunk(const Api::PaletteRowsChunk& a_chunk)
 		{
 			auto& snapshots = ParticleSnapshots::Get();
@@ -41,7 +38,7 @@ namespace DCLF::Features::Particles
 				std::memcpy(write.world, expanded.world, sizeof(write.world));
 				std::memcpy(write.bound, expanded.bound, sizeof(write.bound));
 				write.placed = true;
-				// The quads are relative to the bound's centre, which is no part of the system's motion.
+				// The bound's centre, which the quads are relative to, is no part of the system's motion.
 				write.blends = !expanded.worldSpace;
 			}
 		}
@@ -56,7 +53,7 @@ namespace DCLF::Features::Particles
 			ParticleSnapshots::Camera camera;
 			if (!a_camera.valid)
 				return camera;
-			// The world rotation's columns: forward first, up second, right third (SetCameraData's view data).
+			// Forward, up, right (SetCameraData's view data).
 			const auto& r = a_camera.rotation;
 			for (int i = 0; i < 3; ++i) {
 				camera.forward[i] = r[i * 3 + 0];
@@ -68,7 +65,6 @@ namespace DCLF::Features::Particles
 			return camera;
 		}
 
-		// A render's expansion of the held snapshots, each faced to its block's camera.
 		void Expand(const Api::PaletteRowsExpand& a_expand)
 		{
 			auto& snapshots = ParticleSnapshots::Get();

@@ -1,4 +1,3 @@
-// Effects report lines for the Effect port's members, materials and pipelines.
 
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/Effects/Effects.h"

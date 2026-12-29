@@ -1,4 +1,3 @@
-// Foliage feature registration.
 
 #include "Features/DrawcallLimitFix/Features/Foliage/Foliage.h"
 
@@ -19,12 +18,12 @@ namespace DCLF::Features::Foliage
 		};
 		static_assert(sizeof(SamplerTable) == 96);
 
-		// Compute has no SampleBias, and a gradient scaled by the bias is not the same: some GPUs then also take the anisotropic samples
-		// closer together. A sampler's own bias acts as SampleBias does on every GPU.
+		// Compute has no SampleBias. Some GPUs take the anisotropic samples closer together for a gradient scaled by the bias, but a sampler's own bias
+		// acts as SampleBias does on every GPU.
 		std::span<const std::byte> Samplers()
 		{
 			static SamplerTable table;
-			// The twins are never freed, so they come in steps. The rest of the bias, at most half a step, is in the gradients.
+			// The twins are never freed, so they come in steps. The rest of the bias is in the gradients.
 			constexpr float kStep = 1.0f / 16.0f;
 			const float bias = globals::state->lastSharedData.MipBias;
 			const float stepped = std::round(bias / kStep) * kStep;

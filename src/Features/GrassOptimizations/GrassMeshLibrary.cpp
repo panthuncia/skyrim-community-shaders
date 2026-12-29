@@ -249,7 +249,7 @@ void GrassMeshLibrary::LoadLODMesh(LODMesh& entry, const std::string& stem, LODT
 				entry.indexBuffer = reinterpret_cast<ID3D11Buffer*>(rd->indexBuffer);
 				// Match the source grass instancing flags while retaining the LOD vertex format.
 				entry.vertexDesc = *reinterpret_cast<const uint64_t*>(&grd.vertexDesc) | 0x8000000000000080ull;
-				// The descriptor holds the stride in four-byte units.
+				// In four-byte units.
 				const auto vertexStride = static_cast<uint32_t>((4 * entry.vertexDesc) & 0x3C);
 				entry.indexCount = 3u * ts->GetTrishapeRuntimeData().triangleCount;
 				entry.vertexCount = ts->GetTrishapeRuntimeData().vertexCount;

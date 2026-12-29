@@ -1,5 +1,3 @@
-// Texture transforms: the materials' TexcoordOffset and the ports' declared frame variables, patched into the installed payload's
-// material rows every frame, since the rows hold their records' captured value.
 
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TextureTransforms.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

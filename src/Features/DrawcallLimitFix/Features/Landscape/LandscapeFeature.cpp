@@ -1,4 +1,3 @@
-// Landscape feature registration.
 
 #include "Features/DrawcallLimitFix/Features/Landscape/Landscape.h"
 

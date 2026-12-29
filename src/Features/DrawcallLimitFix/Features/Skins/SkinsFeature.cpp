@@ -1,4 +1,3 @@
-// Skins: the skinned shapes DCLF draws.
 
 #include "Features/DrawcallLimitFix/Features/Skins/Skins.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

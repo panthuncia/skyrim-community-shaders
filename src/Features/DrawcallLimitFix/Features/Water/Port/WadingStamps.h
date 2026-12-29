@@ -1,6 +1,6 @@
 #pragma once
 
-// Which claimed water a wading mask can read a water-type bit of. No engine types, so tests/DrawcallLimitFixCPU checks it without the game.
+// No engine types, so tests/DrawcallLimitFixCPU checks it without the game.
 
 #include <algorithm>
 #include <array>
@@ -14,10 +14,7 @@ namespace DCLF::Features::Water::Port
 		float radius = 0.0f;
 	};
 
-	/**
-	 * @brief Whether any pixel can show a part of both spheres, seen from a_eye. Holds for every camera rotation and lens.
-	 * Each sphere fills a cone around the direction to its centre. They share a pixel only where the cones meet.
-	 */
+	/** @brief Whether any pixel can show a part of both spheres, whatever the camera's rotation and lens: their cones from a_eye meet. */
 	inline bool ShareAPixel(const Sphere& a_left, const Sphere& a_right, const std::array<float, 3>& a_eye)
 	{
 		std::array<double, 3> left{}, right{};
@@ -33,7 +30,7 @@ namespace DCLF::Features::Water::Port
 		// From inside a sphere it can be anywhere on the screen.
 		if (leftSquared <= leftRadius * leftRadius || rightSquared <= rightRadius * rightRadius)
 			return true;
-		// The angle between the centres is at most the sum of the cones' half angles, compared by cosine and without the divisions.
+		// The angle between the centres is at most the sum of the cones' half angles. By cosine and without the divisions.
 		const double leftTangent = std::sqrt(leftSquared - leftRadius * leftRadius);
 		const double rightTangent = std::sqrt(rightSquared - rightRadius * rightRadius);
 		const double limit = leftTangent * rightTangent - leftRadius * rightRadius;

@@ -1,5 +1,4 @@
-// The grass draw family. Decides each frame whether DCLF draws grass, and records the
-// indexed indirect draws, one per bucket and LOD tier, in the two depth phases. The colour is a full-screen resolve.
+// The grass draw family: indexed indirect draws, one per bucket and LOD tier, in the two depth phases. The colour is a full-screen resolve.
 
 #include "Features/DrawcallLimitFix/Features/Grass/GrassMirror.h"
 #include "Features/DrawcallLimitFix/Features/Grass/GrassTables.h"
@@ -31,7 +30,7 @@ namespace DCLF::Features::Grass
 		// The engine's grass colour passes use the opaque write mode.
 		constexpr std::uint8_t kWriteMode = 1;
 
-		// Drained every frame, even when DCLF does not own grass.
+		// Every frame, also when DCLF does not own grass.
 		void Serve(const Api::DrawFamilyFrame&)
 		{
 			RenderMirror().Drain(TakenFadeClock());
@@ -40,7 +39,7 @@ namespace DCLF::Features::Grass
 		// Out of the world no grass frame runs, so the render side drains the removals the world's unload sends.
 		[[maybe_unused]] const bool g_grassOutOfWorld = Snapshot::Holders::AddOutOfWorldDrain(Snapshot::Holders::Side::Render, [] { RenderMirror().Drain(TakenFadeClock()); });
 
-		/** @brief Game half. Whether the engine shows its grass: the tg console command hides BGSGrassManager's grass node (+0xF4 bit 0). */
+		/** @brief The tg console command hides BGSGrassManager's grass node (+0xF4 bit 0). Game half. */
 		bool GrassShown()
 		{
 			CS_ENGINE_READ_MARK(Scene, CapturePoint);
@@ -49,7 +48,7 @@ namespace DCLF::Features::Grass
 			return node && (*reinterpret_cast<const std::uint32_t*>(node + 0xF4) & 1u) == 0;
 		}
 
-		// The game half decides beside a render. It reads the engine, not the rendered ticket, which the render thread replaces meanwhile.
+		// Beside a render, so it reads the engine, not the rendered ticket, which the render thread replaces meanwhile.
 		bool Decide(const Api::DrawFamilyFrame& a_frame)
 		{
 			if (!a_frame.scene || !TablesOf(*a_frame.scene) || !RenderMirror().HasBuckets())
@@ -57,14 +56,13 @@ namespace DCLF::Features::Grass
 			return a_frame.Pipelines(GrassShown());
 		}
 
-		// The shader's constructor sets the global, when the engine makes its shaders at start-up (BSShaderManager::InitializeResources).
-		// Null before that, and the family then has no program yet.
+		// Set by the shader's constructor at start-up (BSShaderManager::InitializeResources). Null before, and the family then has no program yet.
 		const void* ProgramSource()
 		{
 			return Engine::Global<RE::BSShader*>(Address::kGrassShader);
 		}
 
-		// Colour has no AlphaTest because the Z-prepass's IDs already decide coverage. Grass has no forward program.
+		// No AlphaTest, because the Z-prepass's IDs already decide coverage.
 		using GrassTechnique = SIE::ShaderCache::GrassShaderTechniques;
 		constexpr std::uint32_t kGrassColour = 0x3;
 		constexpr Api::DrawFamilyProgram kProgram{ .shaderType = static_cast<std::uint8_t>(RE::BSShader::Type::Grass),
@@ -84,7 +82,7 @@ namespace DCLF::Features::Grass
 						  (kProgram.descriptors.colour & static_cast<std::uint32_t>(SIE::ShaderCache::GrassShaderFlags::AlphaTest)) == 0,
 			"grass's descriptors are not the engine's (RenderDepth, TruePbr; the colour program without AlphaTest)");
 
-		// Matches DCLFGrassPush in RunGrass.hlsl (b190).
+		// DCLFGrassPush in RunGrass.hlsl (b190).
 		void Push(rhi::CommandList& a_commands, RenderGraph::BufferRef a_draw, std::uint32_t a_phase)
 		{
 			std::uint32_t words[kDrawPushWords]{ a_draw.viewSlot, a_draw.byteOffset, a_phase };

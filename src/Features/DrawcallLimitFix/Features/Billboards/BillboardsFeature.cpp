@@ -1,4 +1,3 @@
-// Registers the billboards feature: the billboard parent.
 
 #include "Features/DrawcallLimitFix/Features/Billboards/Billboards.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

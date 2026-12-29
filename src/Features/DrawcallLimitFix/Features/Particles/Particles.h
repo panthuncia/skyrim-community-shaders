@@ -1,11 +1,8 @@
 #pragma once
 
-// Particles (dclf-architecture.md, "Particles"): DCLF draws NiParticleSystem geometry with a
-// BSEffectShaderProperty in the forward epoch's sort, with quads built from snapshots taken at the engine's particle update,
-// and BSStripParticleSystem geometry with the strips its particles trail.
-// The feature registers the particle geometry types, the snapshot store and hooks (ParticleSnapshots.h), the palette rows classes
-// (ParticleRows.cpp, StripRows.cpp) and its parity and report lines. Core keeps the item class, the deferral of its items in FrameValues' chunks,
-// and the Effect port's particle eligibility. Included by the feature's sources only.
+// DCLF draws NiParticleSystem geometry with a BSEffectShaderProperty, and BSStripParticleSystem geometry, in the forward epoch's sort, from
+// snapshots taken at the engine's particle update (dclf-architecture.md, "Particles"). Core keeps the item class, its deferral in FrameValues'
+// chunks, and the Effect port's particle eligibility.
 
 #include "Features/DrawcallLimitFix/Features/Particles/ParticleSnapshots.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

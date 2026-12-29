@@ -1,4 +1,3 @@
-// The Effect port's program family, built from Effect.hlsl.
 
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/Effects/Effects.h"
@@ -8,7 +7,7 @@ namespace DCLF::Features::Effects
 {
 	namespace
 	{
-		/** @brief Null before the shader exists or when the global is not an Effect shader. Safe from any thread. */
+		/** @brief Null before the shader exists. Any thread. */
 		const void* EffectShader()
 		{
 			static const REL::Relocation<RE::BSShader**> instance{ REL::Offset(Address::kEffectShader) };
@@ -19,7 +18,7 @@ namespace DCLF::Features::Effects
 
 	void RegisterPrograms(Api::InstallContext& a_context)
 	{
-		// A first-person view draws effects forward only. Must register after the port.
+		// After the port. A first-person view draws effects forward only.
 		a_context.RegisterProgramFamily({
 			.family = Api::ProgramFamily::Effect,
 			.shaderType = static_cast<std::uint8_t>(RE::BSShader::Type::Effect),

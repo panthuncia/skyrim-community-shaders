@@ -1,4 +1,3 @@
-// The Grass feature's entry. Registers the object class, capture sink, tables, passes, draw family and diagnostics.
 
 #include "Features/DrawcallLimitFix/Features/Grass/Grass.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -7,7 +6,6 @@ namespace DCLF::Features::Grass
 {
 	namespace
 	{
-		/** @brief The grass shader's instance shapes, drawn from the mirrored instance records. */
 		bool ClaimsGeometry(const Api::GeometryClaimFacts& a_facts)
 		{
 			static const REL::Relocation<const RE::NiRTTI*> grassRtti{ RE::BSGrassShaderProperty::Ni_RTTI };

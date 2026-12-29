@@ -1,5 +1,3 @@
-// Sky: the engine's BSSkyShader draws drawn by the render graph.
-// The draws are computed in SkyBatches.cpp and SkyNative.cpp, the graph side is SkyDraws.cpp.
 
 #include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
 #include "Features/DrawcallLimitFix/Features/Sky/SkyNative.h"
@@ -12,7 +10,7 @@ namespace DCLF::Features::Sky
 {
 	namespace
 	{
-		/** @brief The sky's geometry: anything under the sky root ("Sky"), and the sky shader's objects elsewhere, such as the sun glare. */
+		/** @brief Anything under the sky root, and the sky shader's objects elsewhere, such as the sun glare. */
 		bool ClaimsGeometry(const Api::GeometryClaimFacts& a_facts)
 		{
 			static const REL::Relocation<const RE::NiRTTI*> skyRtti{ RE::BSSkyShaderProperty::Ni_RTTI };

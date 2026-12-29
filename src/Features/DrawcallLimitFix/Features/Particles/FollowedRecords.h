@@ -1,7 +1,5 @@
 #pragma once
 
-// The records of the geometries the engine's update writers capture, found by address without a lock.
-
 #include <atomic>
 #include <bit>
 #include <cstddef>
@@ -14,26 +12,25 @@
 namespace DCLF::Features
 {
 	/**
-	 * @brief Records by geometry address: one producer follows, prunes and publishes them, and writers on any thread look them up.
-	 *
-	 * The table the writers read is immutable and republished on change. Writers count themselves in, so a replaced table or a retired
-	 * record is freed only after the count is seen at zero. Neither side waits, and no engine reference is held.
+	 * @brief The records of the geometries the engine's update writers capture, by address. One producer follows, prunes and publishes them, and
+	 * writers on any thread look them up. The table they read is immutable. Writers count themselves in, so a replaced table or a retired record is
+	 * freed only after the count is seen at zero. Neither side waits, and no engine reference is held.
 	 */
 	template <class Record>
 	class FollowedRecords
 	{
 	public:
-		/** @brief A record no run followed for this many runs leaves the table. */
+		/** @brief A record not followed for this many runs leaves the table. */
 		static constexpr std::uint32_t kPruneRuns = 8;
 
-		/** @brief A writer's lookup. The record stays alive while this does. */
+		/** @brief The record stays alive while this does. */
 		class Lookup
 		{
 		public:
 			Lookup(FollowedRecords& a_owner, const void* a_key) :
 				owner(a_owner)
 			{
-				// Count in before reading the table. A replaced table is not freed until EndRun sees the count at zero.
+				// Before reading the table: a replaced one is not freed until EndRun sees the count at zero.
 				owner.writersInside.fetch_add(1, std::memory_order_seq_cst);
 				if (const Table* table = owner.current.load(std::memory_order_seq_cst))
 					record = table->Find(a_key);
@@ -48,7 +45,7 @@ namespace DCLF::Features
 			FollowedRecords& owner;
 		};
 
-		/** @brief a_key's record, followed from now on. Null without a key. Producer only. */
+		/** @brief Null without a key. Producer only. */
 		Record* Follow(const void* a_key)
 		{
 			if (!a_key)
@@ -62,7 +59,7 @@ namespace DCLF::Features
 			return entry.record.get();
 		}
 
-		/** @brief Prunes records, publishes a changed table and frees what no writer can hold. Producer, after its items. */
+		/** @brief Prunes records and frees what no writer can hold. Producer, after its items. */
 		void EndRun()
 		{
 			const std::uint32_t run = Runs() + 1;
@@ -95,7 +92,7 @@ namespace DCLF::Features
 				replaced = true;
 				published.fetch_add(1, std::memory_order_relaxed);
 			}
-			// With no writer inside after the store, every later writer reads the newest table, so older tables and retired records are free.
+			// With no writer inside after the store, every later writer reads the newest table.
 			if ((replaced || tables.size() > 1 || !retired.empty()) && writersInside.load(std::memory_order_seq_cst) == 0) {
 				if (tables.size() > 1)
 					tables.erase(tables.begin(), tables.end() - 1);
@@ -106,7 +103,7 @@ namespace DCLF::Features
 			runs.store(run, std::memory_order_relaxed);
 		}
 
-		/** @brief The runs ended so far. Any thread. */
+		/** @brief Any thread. */
 		std::uint32_t Runs() const { return runs.load(std::memory_order_relaxed); }
 
 		std::atomic<std::uint64_t> published{ 0 }, pruned{ 0 };  // since the report last took them
@@ -150,7 +147,7 @@ namespace DCLF::Features
 		std::atomic<const Table*> current{ nullptr };
 		std::atomic<std::uint32_t> writersInside{ 0 };
 		std::unordered_map<const void*, Entry> records;
-		std::vector<std::unique_ptr<const Table>> tables;  // the published one last; the older ones until no writer can hold them
+		std::vector<std::unique_ptr<const Table>> tables;  // the published one last
 		std::vector<std::unique_ptr<Record>> retired;
 		bool dirty = false;
 		std::atomic<std::uint32_t> runs{ 0 };

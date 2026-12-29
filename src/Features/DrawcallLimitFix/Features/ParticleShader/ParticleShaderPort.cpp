@@ -1,6 +1,5 @@
-// The particle shader material port. Its "material" is the BSParticleShaderProperty itself (MaterialPortRules::propertySnapshot):
-// the property holds the technique, the textures and the values the draw reads. The values the engine animates every update (colours,
-// fVars, alpha) come from the geometry's snapshot through its palette block header, so the record holds only the textures.
+// The port's "material" is the BSParticleShaderProperty itself (MaterialPortRules::propertySnapshot). The values the engine animates every
+// update (colours, fVars, alpha) come from the geometry's snapshot, so the record holds only the textures.
 
 #include "Features/DrawcallLimitFix/Features/ParticleShader/ParticleShader.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -21,11 +20,11 @@ namespace DCLF::Features::ParticleShader
 		using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
 		constexpr std::uint64_t Bit(Flag a_flag) { return static_cast<std::uint64_t>(a_flag); }
 
-		// The property bytes the port snapshots: all of BSParticleShaderProperty.
+		// All of BSParticleShaderProperty.
 		constexpr std::uint32_t kPropertyBytes = 0x198;
 		constexpr std::uint16_t kTextureFields[] = { kSourceTexture, kGreyscaleTexture };
 
-		// The engine's sampler filters for these draws (address mode 0 on both): t0 the texture, t1 the greyscale palette.
+		// The engine's, with address mode 0: t0 the texture, t1 the greyscale palette.
 		constexpr std::uint32_t kFilterTexture = 2, kFilterPalette = 1;
 
 		void CaptureParticleShader(const Api::MaterialPortCapture& a_capture)
@@ -44,12 +43,12 @@ namespace DCLF::Features::ParticleShader
 				a_derivation.reason = Ineligible::NotLightingShader;
 				return;
 			}
-			// The engine draws them in the grouped alphas, after its blended draw: DCLF's forward epoch.
+			// The engine draws them in the grouped alphas, after its blended draw.
 			if (!Extensions::ObjectClassOn(Api::ObjectClass::Forward)) {
 				a_derivation.reason = Ineligible::AlphaBlend;
 				return;
 			}
-			// The Particle shader's descriptor is its technique, 0-3 (ShaderCache's Particle techniques).
+			// The descriptor is the Particle technique, 0-3.
 			const std::uint32_t technique = property.feature & kFeatureTechnique;
 			auto& out = *a_derivation.out;
 			out = {};
@@ -65,13 +64,12 @@ namespace DCLF::Features::ParticleShader
 			out.forwardBlendMode = a_derivation.leaf.AlphaBlending() ? AlphaBlendModeOf(*a_derivation.leaf.alpha) : 0u;
 			out.forwardDepthTest = (property.flags & Bit(Flag::kZBufferTest)) != 0;
 			out.forwardDepthWrite = (property.flags & Bit(Flag::kZBufferWrite)) != 0;
-			// The engine culls back faces (cull index 1), but its quads face the camera, so both faces draw the same. DCLF's quad pattern
-			// does not claim the engine's winding.
+			// The engine culls back faces, but its quads face the camera. DCLF's quad pattern does not claim the engine's winding.
 			out.twoSided = true;
 			a_derivation.reason = Ineligible::None;
 		}
 
-		// Returns false for a greyscale technique without a palette, which the engine would draw with no t1.
+		// False for a greyscale technique without a palette, which the engine would draw with no t1.
 		bool EvaluateParticleShader(Api::MaterialPortEvaluation& a_port)
 		{
 			if (a_port.Port() != kMaterialKindParticleShader || a_port.Size() < kPropertyBytes)

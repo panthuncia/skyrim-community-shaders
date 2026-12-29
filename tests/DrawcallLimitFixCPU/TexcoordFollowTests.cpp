@@ -1,5 +1,4 @@
-// The game half's kept texcoord values, against a read of every entry: with writers in either buffer, controllers that stop, readers a
-// flip behind, materials that come and go, and lists that change.
+// The game half's kept texcoord values, against a read of every entry.
 
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TexcoordFollow.h"
 #include "SceneRenderer/Gpu/TexcoordRecords.h"
@@ -66,7 +65,7 @@ namespace
 		std::shared_ptr<const List> last;
 		Values kept;
 
-		/** @brief One frame start: returns how many materials it read, after a compare with the read of every entry. */
+		/** @brief One frame start, compared with a read of every entry. Returns how many materials it read. */
 		std::size_t Step(Engine& a_engine, const std::shared_ptr<const List>& a_list, std::uint32_t a_buffer, std::uint64_t a_flips)
 		{
 			Values out(3);  // a reused vector holds old values
@@ -135,7 +134,7 @@ namespace
 		Require(reader.Step(engine, list, engine.Buffer(), ++engine.flips) == 0, "materials that came to rest are read again");
 	}
 
-	/** @brief Writes with no flip between them, as in a paused game: each must ask for a read, also of a material that is read again anyway. */
+	/** @brief Writes with no flip between them: each must ask for a read, also of a material that is read again anyway. */
 	void Paused()
 	{
 		Engine engine;
@@ -222,7 +221,7 @@ namespace
 		}
 	}
 
-	/** @brief Writers on other threads: the last values are read once they are done. */
+	/** @brief The writers are on other threads: the last values are read once they are done. */
 	void Threads()
 	{
 		Engine engine;

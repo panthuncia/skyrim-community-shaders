@@ -1,4 +1,4 @@
-// The texture transforms pool's stats line (CS_DCLF_STATS), called by the frame's producer.
+// CS_DCLF_STATS.
 
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TextureTransformsPool.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -12,7 +12,6 @@ namespace DCLF::Features::TextureTransforms
 		std::uint64_t lineFrames = 0, lineEntries = 0, lineChanged = 0, lineUnread = 0;
 	}
 
-	// What the rows carrying TexcoordOffset or a declared frame variable cost a frame and how many moved.
 	void CountPoolLine(std::size_t a_count, std::uint64_t a_changed, std::uint64_t a_unread)
 	{
 		++lineFrames;

@@ -1,6 +1,6 @@
 #pragma once
 
-// Parts of the frame row set that its stats line shares. Included by TextureTransformsPool.cpp and the report only.
+// What the pool's stats line shares with TextureTransformsPool.cpp.
 
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TextureTransforms.h"
 #include "Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h"
@@ -15,8 +15,7 @@
 
 namespace DCLF::Features::TextureTransforms
 {
-	// A declared frame variable, read off the material by the game half at a ticket's frame start: the publication the render installed
-	// holds the materials, released no earlier than the next capture. a_space is Linear Lighting's working space this frame, null while it is off.
+	// Game half, at a ticket's frame start: the publication the render installed holds the materials. a_space is null while Linear Lighting is off.
 	inline void ReadVariable(const TextureTransformList::Entry& a_entry, const Integrations::LinearLighting::WorkingSpace* a_space, float (&a_values)[4])
 	{
 		const auto* components = a_entry.components;
@@ -35,6 +34,6 @@ namespace DCLF::Features::TextureTransforms
 		}
 	}
 
-	// The line's counts every frame, at the end of the producer's sample.
+	// Every frame, at the end of the producer's sample.
 	void CountPoolLine(std::size_t a_count, std::uint64_t a_changed, std::uint64_t a_unread);
 }

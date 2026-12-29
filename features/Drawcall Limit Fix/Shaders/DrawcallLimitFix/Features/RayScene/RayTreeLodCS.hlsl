@@ -1,7 +1,5 @@
-// Drawcall Limit Fix. The ray scene's tree LOD: an instance for each tree of the game's tree LOD, after the object slots' and the grass's
-// (RayTreeLod.cpp). It reads the tables the tree LOD draws read, through the refs of their draw row.
-//
-// The trees stand as DistantTree.hlsl places them, without Tree Wind.
+// The ray scene's tree LOD: an instance for each tree, after the object slots' and the grass's (RayTreeLod.cpp), from the tables the tree LOD
+// draws read. The trees stand as DistantTree.hlsl places them, without Tree Wind.
 //
 
 #include "Common/DeviceRef.hlsli"

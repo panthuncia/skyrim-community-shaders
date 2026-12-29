@@ -1,4 +1,3 @@
-// The first-person view's scene diagnostics, subscribed to Core's root view events (Diagnostics/Scene/RootViewEvents.h).
 
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 
