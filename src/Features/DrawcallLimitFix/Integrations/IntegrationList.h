@@ -1,7 +1,5 @@
 #pragma once
 
-// The CS features DCLF supports, in install order.
-
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
 
@@ -11,7 +9,7 @@
 
 namespace DCLF::Integrations
 {
-	/** @brief Any thread. Every integration, in order. */
+	/** @brief Any thread. In install order. */
 	std::span<const Api::Feature> List();
 
 	/** @brief Any thread. One "name: status" line per integration. */

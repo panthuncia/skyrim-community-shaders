@@ -1,5 +1,3 @@
-// Screen Space Shadows: its shadow texture and its local lights' contact shadows, frame textures on its graph path.
-
 #include "Features/DrawcallLimitFix/Integrations/ScreenSpaceShadows/ScreenSpaceShadows.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
@@ -22,7 +20,7 @@ namespace DCLF::Integrations::ScreenSpaceShadows
 			return ScreenSpaceShadowsPasses::Get().IsActive() ? ScreenSpaceShadowsPasses::kShadowTextureId : std::string_view{};
 		}
 
-		// Both are traced in the drawn view's depth, so they have no view and the faces, which are other views, read null.
+		// Both are traced in the drawn view's depth, so the reflection's faces read null.
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterFrameTexture({ .name = "screen space shadows", .textureRegister = kShadowTextureRegister, .graphResources = { ScreenSpaceShadowsPasses::kShadowTextureId }, .graphId = &ShadowTextureId });

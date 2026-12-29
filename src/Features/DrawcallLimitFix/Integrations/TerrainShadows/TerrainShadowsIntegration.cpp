@@ -1,5 +1,3 @@
-// Terrain Shadows: its shadow height map (t60), a frame texture. The render thread's callback reads the feature live.
-
 #include "Features/DrawcallLimitFix/Integrations/TerrainShadows/TerrainShadows.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
@@ -11,8 +9,7 @@ namespace DCLF::Integrations::TerrainShadows
 {
 	namespace
 	{
-		// The map while terrain shadows are on. It is already this frame's at the faces' commit, which follows the shadow maps. None while
-		// they are off, which the shaders test, or before the first heightmap.
+		// The faces' commit follows the shadow maps, so the map is this frame's there too.
 		std::string_view ShadowHeightId()
 		{
 			const auto& terrainShadows = globals::features::terrainShadows;

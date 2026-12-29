@@ -1,4 +1,4 @@
-// See StormReplacement.h. The component is the scene lane's. Without an active storm it does nothing per object.
+// The component is the scene lane's. Without an active storm it does nothing per object.
 
 #include "Features/DrawcallLimitFix/Integrations/PhysicalSky/StormReplacement.h"
 
@@ -31,7 +31,7 @@ namespace DCLF::Integrations::PhysicalSky::StormReplacement
 
 		struct State
 		{
-			std::shared_ptr<const Replacement> replacement;                    // as of the last change taken, null without one
+			std::shared_ptr<const Replacement> replacement;                    // null without a storm
 			ankerl::unordered_dense::map<std::uint32_t, const void*> heldOut;  // by slot, the geometry held out of the drawn set
 			bool logged = false;                                               // the log's last line says that objects are held out
 		};

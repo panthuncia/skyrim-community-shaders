@@ -1,5 +1,5 @@
-// The height map of each material Extended Materials displaces: a material contributor that names its slot and channel, so the
-// material's row gets the texture's height bounds (HeightBounds) and Lighting.hlsl traces through them.
+// Names the height map of each material that Extended Materials displaces, so its row gets the texture's height bounds
+// (HeightBounds) and Lighting.hlsl traces through them.
 
 #include "EnginePorts/Textures/HeightBounds.h"
 #include "Features/DrawcallLimitFix/Integrations/ExtendedMaterials/ExtendedMaterials.h"

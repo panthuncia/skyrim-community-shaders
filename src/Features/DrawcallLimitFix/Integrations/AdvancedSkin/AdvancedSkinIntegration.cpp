@@ -1,4 +1,4 @@
-// Advanced Skin's wetness field: its membership hook and its capture with the frame values' inputs (the game half). Its material table is in SkinMaterials.cpp.
+// Advanced Skin's wetness field. Its material table is in SkinMaterials.cpp.
 
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/OwnerValues.h"
@@ -16,7 +16,6 @@ namespace DCLF::Integrations::AdvancedSkin
 {
 	namespace
 	{
-		// The capture's actor index. Membership comes from the coordinator's walks through the log. Values and fan-out are the game half's.
 		OwnerValues& Owners()
 		{
 			static OwnerValues owners;
@@ -39,12 +38,10 @@ namespace DCLF::Integrations::AdvancedSkin
 
 		void Capture(Api::ShadingFieldCapture& a_capture)
 		{
-			// Skin::GetWetness reads the adopted snapshot's wetness block: the game side took every loaded actor's wetness and
-			// stepped its fades once per update.
 			DCLF_ZONE("CS.DCLF.Capture.Wetness");
 			auto& skin = globals::features::skin;
 			const bool wetness = skin.loaded && skin.settings.EnableSkin;
-			// Use the capture's own membership index and the newest publication's geometries, never the coordinator's tables.
+			// The newest publication's geometries. The coordinator's tables are the scene lane's.
 			const auto geometry = a_capture.objectGeometry;
 			const auto wetnessStats = Owners().Update([&](std::uint32_t o) -> std::optional<OwnerValues::Value> {
 				if (!wetness)
@@ -59,7 +56,6 @@ namespace DCLF::Integrations::AdvancedSkin
 
 		void Install(Api::InstallContext& a_context)
 		{
-			// Features/Actors' class, registered published whatever its toggle.
 			a_context.RegisterShadingField({ .name = "wetness", .field = Api::ShadingRowField::SkinPerGeometry, .members = Api::EntryClass::ActorOwned, .membership = &Membership, .capture = &Capture });
 			InstallMaterials(a_context);
 		}

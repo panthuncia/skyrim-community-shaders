@@ -1,5 +1,3 @@
-// Cloud Shadows: its occlusion cubemap (t25) and self-shadowing input (t26) as frame textures. Callbacks read the feature live.
-
 #include "Features/DrawcallLimitFix/Integrations/CloudShadows/CloudShadows.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "Snapshot/CoreFrame.h"
@@ -17,20 +15,18 @@ namespace DCLF::Integrations::CloudShadows
 {
 	namespace
 	{
-		// The occlusion on a frame whose water reflection ran ReflectionsPrepass with the full sky and a climate, while the capture window
-		// is current. The faces read only this.
+		// What the reflection's faces read: the occlusion, when this frame's ReflectionsPrepass ran with the full sky and a climate.
 		std::string_view OcclusionId()
 		{
 			auto& cloudShadows = globals::features::cloudShadows;
 			if (!cloudShadows.loaded || !globals::state->activeReflections || !cloudShadows.OcclusionCurrent())
 				return {};
-			// The sky's mode and climate as the update's capture took them.
 			const auto& snapshot = Snapshot::Current();
 			const auto* frame = snapshot ? snapshot->Block<::CloudShadows::Block>() : nullptr;
 			return frame && Snapshot::Core().fullSky && frame->climate ? CloudShadowsPasses::kOcclusionId : std::string_view{};
 		}
 
-		// The main view reads the last copy on any frame while the capture window is current.
+		// The main view reads the last copy on any other frame too.
 		std::string_view StandingOcclusionId()
 		{
 			auto& cloudShadows = globals::features::cloudShadows;

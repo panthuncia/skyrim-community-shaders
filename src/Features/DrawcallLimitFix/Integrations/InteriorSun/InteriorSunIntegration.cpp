@@ -1,5 +1,5 @@
-// Interior Sun: identifies window panes by their material's rule code and their reference's mesh class. The rules are Interior Sun's, loaded at
-// DataLoaded and read-only after, so the captures read them on any thread.
+// Identifies window panes by their material's rule code and their reference's mesh class. The rules are loaded at DataLoaded and
+// read-only after, so the captures read them on any thread.
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/InteriorSun.h"
@@ -21,7 +21,7 @@ namespace DCLF::Integrations::InteriorSun
 	{
 		static_assert(InteriorSunWindows::kRuleCodes - 1 == (kPaneRule >> kPaneRuleShift), "a rule code does not fit its property bits");
 
-		// The mesh class in the low bits, then whether the base object is a static. Set at install before any capture.
+		// The reference fact holds the mesh class in the low bits, then whether the base object is a static.
 		constexpr std::uint32_t kStaticBase = 1u << InteriorSunWindows::kMeshClassBits;
 		Api::ReferenceFactId referenceFact;
 		Api::GeometryExtraId ownEmitExtra;
@@ -41,7 +41,6 @@ namespace DCLF::Integrations::InteriorSun
 
 		std::uint32_t RuleCodeOf(const Api::LightingJoinView& a_view) { return (a_view.contributorBits & kPaneRule) >> kPaneRuleShift; }
 
-		// Rigid shapes only.
 		bool Pane(const Api::LightingJoinView& a_view)
 		{
 			const std::uint32_t code = RuleCodeOf(a_view);
@@ -81,8 +80,8 @@ namespace DCLF::Integrations::InteriorSun
 			return sun.loaded && sun.settings.StabilizeShadows.Adopted() && sun.isInteriorWithSun.load(std::memory_order_relaxed);
 		}
 
-		// Force Double-Sided Rendering. A sunlit interior keeps both sets of pipelines, so the setting changes without a hitch there, and
-		// other cells need neither. The load hold waits for them.
+		// Force Double-Sided Rendering. A sunlit interior keeps both sets of pipelines, so the setting changes without a hitch there.
+		// Other cells need neither.
 		Extensions::CasterCulling CullCasters()
 		{
 			const auto* block = Snapshot::CurrentBlock<::InteriorSun::Block>();
@@ -108,7 +107,7 @@ namespace DCLF::Integrations::InteriorSun
 			::DCLF::Features::Shadows::Native::SetSunCascadeHold(&HoldCascades);
 			a_context.RegisterPropertyBits({ .name = "window rule", .bits = kPaneRule, .capture = &CaptureRule, .ports = true });
 			ownEmitExtra = a_context.DeclareGeometryExtra(InteriorSunWindows::kOwnEmitExtra);
-			// Class 0 for a node without a reference: what a mesh no list names passes, as Interior Sun's glow test reads it.
+			// Class 0 is a mesh that no list names.
 			referenceFact = a_context.RegisterReferenceFact(
 				{ .name = "window mesh class and static base", .width = InteriorSunWindows::kMeshClassBits + 1, .noneValue = 0, .value = &ReferenceFactOf });
 			a_context.RegisterFeatureObjectBit({ .bit = kFeaturePane, .applies = &Pane, .ports = true });

@@ -37,9 +37,8 @@ namespace DCLF::Integrations::ExtendedMaterials
 		// The depth range around the world's zero height: more than any worldspace's land.
 		constexpr float kHeightRange = 262144.0f;
 
-		// The bake's view set, from its registration at install. Read-only after.
+		// Set at install.
 		Api::ViewSetId gView;
-		// The fact of a reference that moves over the ground. Set at install before any capture.
 		Api::ReferenceFactId movableFact;
 
 		enum Skip : std::uint32_t
@@ -51,11 +50,10 @@ namespace DCLF::Integrations::ExtendedMaterials
 			kSkips,
 		};
 
-		/** @brief The view's state. */
 		struct BakeState
 		{
 			IndirectDraws::ViewDrawsSeen seen;
-			// The page lane's: read and written only by the land it was told of (TerrainPages::SeeLand), one scene at a time.
+			// The page lane's: only TerrainPages::SeeLand's callback uses it, one scene at a time.
 			std::shared_ptr<IndirectDraws::ViewBounds> bounds = std::make_shared<IndirectDraws::ViewBounds>();
 			// Since the last report.
 			std::uint32_t slots = 0, ready = 0, epochs = 0, pages = 0, scenes = 0;
@@ -67,7 +65,6 @@ namespace DCLF::Integrations::ExtendedMaterials
 			return state;
 		}
 
-		/** @brief Only landscape slots, with their own descriptors: the engine's two landscape techniques. */
 		bool LandPipelines(const Api::ViewSetSlot& a_slot, Api::ViewSetPipeline&)
 		{
 			using Technique = SIE::ShaderCache::LightingShaderTechniques;
@@ -95,10 +92,7 @@ namespace DCLF::Integrations::ExtendedMaterials
 				.pipelines = &LandPipelines };
 		}
 
-		/**
-		 * @brief The page's camera: orthographic, straight down, with the page's minimum corner at the tile's first texel in both
-		 * axes, as TerrainVTLodBake.ps.hlsl maps texels.
-		 */
+		/** @brief Orthographic, straight down, with the page's minimum corner at the tile's first texel, as TerrainVTLodBake.ps.hlsl maps them. */
 		ShadowCameras::Camera PageCamera(const TerrainVT::WorldRect& rect)
 		{
 			ShadowCameras::Camera camera;
@@ -115,7 +109,6 @@ namespace DCLF::Integrations::ExtendedMaterials
 			return camera;
 		}
 
-		/** @brief At the frame's start: the faces' targets and pipelines while the texture is on, none otherwise. */
 		void Prepare(const Api::ViewPointContext& a_context)
 		{
 			auto& draws = IndirectDraws::Get();
@@ -142,7 +135,6 @@ namespace DCLF::Integrations::ExtendedMaterials
 				draws.ImportViewTarget(gView);
 		}
 
-		/** @brief After the depth pass: draws the loaded land of this frame's pages, a face per page. */
 		void Execute(const Api::ViewPointContext&)
 		{
 			auto& feature = globals::features::extendedMaterials;
@@ -221,7 +213,6 @@ namespace DCLF::Integrations::ExtendedMaterials
 			state.skipped = {};
 		}
 
-		// The published ids, so commits read the graph resources, ordered after the bake at Prepass.
 		template <const std::string_view& Id>
 		std::string_view VirtualTextureId()
 		{
@@ -240,7 +231,7 @@ namespace DCLF::Integrations::ExtendedMaterials
 			a_context.RegisterFrameTexture({ .name = a_name, .textureRegister = a_register, .faces = true, .graphResources = { Id }, .facesGraphResources = { Id }, .graphId = &VirtualTextureId<Id>, .depth = a_depth, .declared = a_declared });
 		}
 
-		// Copy group member. As TerrainBlending's hook tells the passes that draw over the ground without fading into it.
+		// Copy group member. As TerrainBlending's hook tells what draws over the ground without fading into it.
 		bool MovesOverGround(const RE::TESObjectREFR& a_reference)
 		{
 			if (a_reference.IsActor())

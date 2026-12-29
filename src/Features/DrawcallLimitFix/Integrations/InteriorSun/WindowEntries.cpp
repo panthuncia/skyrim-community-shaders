@@ -1,5 +1,3 @@
-// Interior Sun's window entry maps on the render graph. See WindowEntries.h.
-
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/InteriorSun.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/Openings.h"
@@ -56,14 +54,14 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		constexpr std::string_view kOwner = "Interior Sun";
 		constexpr std::string_view kVarWriter = "interior sun windows";
 
-		// The maps' format (Common/WindowShadow.hlsli packs and reads them).
+		// Common/WindowShadow.hlsli packs and reads it.
 		constexpr DXGI_FORMAT kEntryFormat = DXGI_FORMAT_R16_UNORM;
 		constexpr std::uint32_t kEntryBytes = 2;
-		// Up to this size a map is as large as its cascade. The bars of a window are a few texels of such a cascade, and half its size
-		// would blur them into one patch of light.
+		// Up to this size a map is as large as its cascade, else half as large. The bars of a window are a few texels of such a cascade, and
+		// half its size would blur them into one patch of light.
 		constexpr std::uint32_t kFullSizeCascade = 2048;
 
-		/** @brief The cascade texels a side to one of its map's, for a cascade slice of a_width by a_height. */
+		/** @brief The cascade texels a side to one of its map's. */
 		constexpr std::uint32_t EntryStep(std::uint32_t a_width, std::uint32_t a_height) { return std::max(a_width, a_height) > kFullSizeCascade ? 2u : 1u; }
 		constexpr std::uint32_t EntrySize(std::uint32_t a_cascade, std::uint32_t a_step) { return std::max((a_cascade + a_step - 1) / a_step, 1u); }
 
@@ -109,7 +107,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			std::uint32_t indexCount = 0;
 		};
 
-		/** @brief A sun cascade's view in the shadow commit. */
 		struct Cascade
 		{
 			bool valid = false;
@@ -117,7 +114,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			std::uint32_t x = 0, y = 0, width = 0, height = 0;
 		};
 
-		/** @brief What a run draws: the frame's panes and its sun cascades. Owners keep the panes' textures until the run retires. */
 		struct RunData
 		{
 			std::vector<Pane> panes;
@@ -125,14 +121,12 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			bool detected = false;  // the cell detects openings, whether it has any
 			std::array<Cascade, kCascades> cascades{};
 			std::uint32_t step = 1;  // EntryStep
-			// The maps' size.
-			std::uint32_t width = 0;
+			std::uint32_t width = 0;  // the maps' size
 			std::uint32_t height = 0;
 			std::uint32_t maps = 0;
 			std::uint64_t frame = 0;
 		};
 
-		/** @brief Made at setup, read by the passes and the commit. */
 		struct Resources
 		{
 			std::array<RenderGraph::Frame::DeclaredTexture2D, kCascades> entries;
@@ -142,19 +136,19 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			RenderGraph::Programs::Fixed<RasterProgram> depth;
 			RenderGraph::Programs::Fixed<RasterProgram> close;
 			org::RunSlots<RunData> runs;
-			// The last frame whose entries were recorded. Written where the pass records, read by the next commit.
+			// The last frame whose entries were recorded, for the next commit.
 			mutable std::atomic<std::uint64_t> drawnFrame{ 0 };
 		};
 		std::shared_ptr<Resources> resources;
 
-		// Render thread. Whether the last shadow commit wrote entries, which the colour commit binds; and the cell's state.
-		bool entriesThisFrame = false;
+		// Render thread.
+		bool entriesThisFrame = false;  // the last shadow commit wrote entries, which the colour commit binds
 		bool windowsSet = false;
 		std::uint32_t panesSeen = 0;
 		std::array<std::uint32_t, 3> drawnSeen{};  // panes drawn, panes, cascades
 		const char* skippedSeen = nullptr;         // a literal
 
-		/** @brief How many of the entry maps a cascade can use: one per slice of the engine's cascade maps, which are two without the distant one. */
+		/** @brief How many entry maps are used: one per slice of the engine's cascade maps, which are two without the distant one. */
 		std::uint32_t MapsOf(const RenderGraph::Frame::Vars::ShadowMapShape& a_shape) { return std::min(a_shape.slices, kCascades); }
 
 		bool Active()
@@ -164,7 +158,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			return sun.loaded && sun.IsActiveInteriorSun() && block && block->windows;
 		}
 
-		/** @brief Render thread. The window variable, which makes the maps and passes exist; a change is a frame revision. */
+		/** @brief Render thread. Sets the variable that makes the maps and passes exist. A change is a frame revision. */
 		void SetWindows(bool a_on)
 		{
 			if (windowsSet == a_on)
@@ -185,10 +179,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		// Render thread. The panes' texcoords by material (a key) as the last commit drew them, and as this one does.
 		ankerl::unordered_dense::map<const RE::BSShaderMaterial*, std::array<float, 4>> lastTexcoords, texcoords;
 
-		/**
-		 * @brief a_material's texcoords (offset in xy, scale in zw) for this commit: the last commit's while a writer holds the record.
-		 * Null when it has them, else why not.
-		 */
+		/** @brief Offset in xy, scale in zw: the last commit's while a writer holds the record. Null when it has them, else why not. */
 		const char* TexcoordsOf(const RE::BSShaderMaterial* a_material, std::array<float, 4>& a_out)
 		{
 			// Texcoord buffer 0: the panes do not follow the engine's flips.
@@ -205,7 +196,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			return nullptr;
 		}
 
-		/** @brief The pane's draw values from the adopted tables. Null when made, else why it cannot draw. */
+		/** @brief Null when made, else why the pane cannot draw. */
 		const char* MakePane(const SceneTables& a_tables, std::uint32_t a_object, std::uint32_t a_placements, Pane& a_out, std::vector<std::shared_ptr<const void>>& a_owners)
 		{
 			const auto& object = a_tables.objects[a_object];
@@ -421,7 +412,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			return frame;
 		}
 
-		/** @brief The part of an entry map that a_cascade's viewport covers. */
 		RasterProgram::Viewport EntryViewport(const Cascade& a_cascade, std::uint32_t a_step)
 		{
 			return { .x = a_cascade.x / a_step, .y = a_cascade.y / a_step, .width = EntrySize(a_cascade.width, a_step), .height = EntrySize(a_cascade.height, a_step) };
@@ -483,9 +473,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 					// Nothing reads those maps.
 					if (a_frame.maps[c].width != run->width || a_frame.maps[c].height != run->height)
 						continue;
-					// The whole map starts cleared: no pane anywhere, so every receiver of the cascade is shut in. The clear's render area is
-					// the map, since a cascade's viewport can be a part of its slice. The openings are MIN-blended, so they start from the
-					// deepest entry, a closed one.
+					// The whole map starts cleared, since a cascade's viewport can be a part of its slice: no pane, so every receiver is shut
+					// in. The openings are MIN-blended, so they start from the deepest entry, a closed one.
 					constexpr float kDeepestClosed = 65520.0f / 65535.0f;
 					const float start = run->openings.empty() ? 0.0f : kDeepestClosed;
 					const RasterProgram::Colour clear{ .view = &a_bindings.targets[c], .load = rhi::LoadOp::Clear, .clear = { start, start, start, start } };
@@ -661,7 +650,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		};
 
 		// Every interior build has the passes: a cell's windows are only known once its scene is, and finding some rebuilds no epoch.
-		// A frame that stored no entries skips them.
 		bool PassesWanted(const Api::PassContext& a_context)
 		{
 			return resources && a_context.Interior();
@@ -695,7 +683,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			return entriesThisFrame ? kEntryIds[Cascade] : std::string_view{};
 		}
 
-		/** @brief The sun map's depth from an entry map. a_format: the map's. */
 		RasterProgram::Desc DepthDesc(rhi::Format a_format)
 		{
 			return { .pixelSource = kShader,
@@ -707,8 +694,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		}
 
 		namespace H = ::Snapshot::Holders;
-		// The entry maps exist while the cell is a windowed interior: leaving the world sets the variable off, and the next
-		// revision makes them one texel again.
 		[[maybe_unused]] const bool g_entryHolders = H::Register({ .name = "InteriorSun.WindowEntries", .bound = H::Bound::World, .side = H::Side::Render, .count = [] { return H::Count{ .items = windowsSet ? kCascades : 0u }; }, .holds = "the sun cascades' window entry maps (R16_UNORM, at most the cascade's size each)", .end = [] { SetWindows(false); Extensions::SetSunWindowClip(false); Extensions::SetSunWindowMapsPending(false); }, .endSide = H::Side::Render });
 	}
 
@@ -725,9 +710,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			CD3D11_TEXTURE2D_DESC d(kEntryFormat, used ? EntrySize(shape.size.width, step) : 1u, used ? EntrySize(shape.size.height, step) : 1u, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
 			return d;
 		};
-		// Only graph readers: DCLF's colour commit, the sun's mask and the sun's window-clip casters read the published ids. The shadow
-		// draws declare them in every graph, also on frames that draw no entries, so they are born zero: no pane, every receiver shut in.
-		// Outside a windowed interior each is one texel.
+		// The shadow draws declare the maps in every graph, also on frames that draw no entries, so they are born zero: no pane, every
+		// receiver shut in.
 		const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::Persistent, .versioned = true, .birth = Birth::Zero() };
 		for (std::uint32_t c = 0; c < kCascades; ++c) {
 			made->entries[c] = DeclareTexture2D(std::string(kEntryIds[c]), DependsOn(Vars::ShadowCascades()), [descOf, c](const Inputs& a_in) { return descOf(a_in, c); }, options, ExistsWhen(Vars::InteriorSunWindows()));

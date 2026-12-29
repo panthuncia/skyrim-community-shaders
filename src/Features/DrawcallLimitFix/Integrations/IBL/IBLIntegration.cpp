@@ -1,5 +1,3 @@
-// Image Based Lighting: its SH (t76, t77) and static cubemaps (t78, t79) as frame textures. Callbacks read the feature live.
-
 #include "Features/DrawcallLimitFix/Integrations/IBL/IBL.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
@@ -13,7 +11,7 @@ namespace DCLF::Integrations::IBL
 {
 	namespace
 	{
-		// The SH is read unless IBL is off for the scene. Then the textures are null, and the shared data turns IBL off, so no shader samples them.
+		// While IBL is off for the scene the shared data turns it off, so no shader samples the null textures.
 		bool ShBinds()
 		{
 			const auto& ibl = globals::features::ibl;

@@ -1,8 +1,8 @@
 #pragma once
 
-// Extended Materials' terrain virtual texture in Drawcall Limit Fix's draws. DCLF draws the loaded land of each page Extended Materials
-// asks for, as a view set of its own: a face per page, looking straight down on the page's rectangle, into TerrainVTPasses' land array.
-// Its land, LOD land and the objects that fade into the ground then sample the pages through six frame textures.
+// Extended Materials' terrain virtual texture. DCLF draws the loaded land of each page that Extended Materials asks for, as a view set
+// with a face per page that looks straight down on it, into TerrainVTPasses' land array. Land, LOD land and the objects that fade into
+// the ground sample the pages through frame textures.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
@@ -20,15 +20,12 @@ namespace DCLF::Integrations::ExtendedMaterials
 	inline constexpr std::uint32_t kLodConstantsRegister = 33;
 	// The bake faces' ForwardPipelineKey bit. Core's are 1 and 2, first person's 4.
 	inline constexpr std::uint32_t kForwardKeyTerrainBake = 8;
-	/** @brief The feature bit of an object that does not fade into the ground: actors, loose items and meshes that opt out. */
+	/** @brief An object that does not fade into the ground: actors, loose items and meshes that opt out. */
 	inline constexpr std::uint32_t kFeatureNoGroundBlend = 1u << 7;
 	/** @brief Its record's bit, which Lighting.hlsl reads. A refraction draw's record has another meaning for it. */
 	inline constexpr std::uint32_t kRecordNoGroundBlend = 1u << 4;
 
-	/** @brief Registers the material contributor of multilayer parallax under a projected material (ProjectedMultilayer.cpp). */
 	void InstallProjectedMultilayer(Api::InstallContext& a_context);
-
-	/** @brief Registers the material contributor that names each material's height map, and its report line (ParallaxHeights.cpp). */
 	void InstallParallaxHeights(Api::InstallContext& a_context);
 
 	Api::Feature Integration();

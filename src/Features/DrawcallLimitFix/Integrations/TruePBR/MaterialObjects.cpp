@@ -1,6 +1,5 @@
-// TruePBR's hybrid material objects: a non-PBR mesh whose projected material has a PBR configuration. TruePBR marks the mesh's
-// geometry with the configuration's index when it clones the model. The join reads the mark, the object's projected colour row
-// carries the index, and the values are a table every colour draw can read at t28.
+// TruePBR's hybrid material objects: a non-PBR mesh whose projected material has a PBR configuration. TruePBR marks the mesh's geometry
+// with the configuration's index when it clones the model. The object's projected colour row carries the index into a table at t28.
 
 #include "Features/DrawcallLimitFix/Integrations/TruePBR/TruePBRIntegration.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
@@ -47,7 +46,6 @@ namespace DCLF::Integrations::TruePBR
 				rows.resize(count, Row{});
 				producedRows.MarkRange(first, count - first);
 			}
-			// Each menu edit publishes a new table.
 			if (!table)
 				return;
 			for (std::size_t i = 0; i < table->size(); ++i) {

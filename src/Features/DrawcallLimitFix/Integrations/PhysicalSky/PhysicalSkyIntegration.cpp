@@ -1,6 +1,3 @@
-// Physical Sky: its pixel-stage resources as frame textures, and as the engine draw families' handles. The render thread's
-// callbacks read the feature live.
-
 #include "Features/DrawcallLimitFix/Integrations/PhysicalSky/PhysicalSky.h"
 #include "Features/DrawcallLimitFix/Integrations/PhysicalSky/StormReplacement.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
@@ -25,11 +22,10 @@ namespace DCLF::Integrations::PhysicalSky
 	{
 		using PhysSkyKind = GpuTextures::ViewKind;
 
-		/** @brief A register's published texture, and whether it is one of the clouds' outputs. */
 		struct PhysSkySlot
 		{
 			std::string_view id;
-			bool cloud = false;
+			bool cloud = false;  // one of the clouds' outputs
 		};
 
 		// kLatchedTextureRegisters' textures, in that order. The two cloud targets of the main view are the filtered ones.
@@ -51,8 +47,7 @@ namespace DCLF::Integrations::PhysicalSky
 			{ VolumetricCloudsPasses::kVolCubeLumId, true },
 		} };
 
-		// The id a draw reads for a slot now, empty for a zero view of its kind. The clouds' outputs hold nothing before the cloud
-		// client's first run writes them.
+		// Empty for a zero view. The clouds' outputs hold nothing before the cloud client's first run.
 		std::string_view PhysSkyIdOf(const PhysSkySlot& a_slot)
 		{
 			const auto& sky = globals::features::physicalSky;
@@ -75,7 +70,6 @@ namespace DCLF::Integrations::PhysicalSky
 			return PhysSkyIdOf(kPhysSkySlots[PhysSkySlotOf(Register)]);
 		}
 
-		/** @brief What a frame texture reads while its id is empty or not published. */
 		template <PhysSkyKind Kind>
 		void* PhysSkyNullView()
 		{
@@ -89,7 +83,6 @@ namespace DCLF::Integrations::PhysicalSky
 			                                          org::runtime::NullViewKind::Texture2D;
 		}
 
-		// The view medium's cloud depth: the clouds' filtered depth target.
 		std::string_view PhysSkyMediumCloudDepthId()
 		{
 			const auto& sky = globals::features::physicalSky;
@@ -111,7 +104,6 @@ namespace DCLF::Integrations::PhysicalSky
 				{ .name = a_name, .textureRegister = Register, .view = &PhysSkyNullView<kLatchedTextureKinds[slot]>, .graphResources = { kPhysSkySlots[slot].id }, .graphId = &PhysSkyFrameId<Register>, .declared = NullKindOf(kLatchedTextureKinds[slot]) });
 		}
 
-		// Commits read the LUTs ordered after the LUT passes at EarlyPrepass.
 		void Install(Api::InstallContext& a_context)
 		{
 			RegisterPhysSkySlot<kTransmittanceRegister>(a_context, "physical sky transmittance");
@@ -153,11 +145,7 @@ namespace DCLF::Integrations::PhysicalSky
 
 	namespace
 	{
-		/**
-		 * @brief The medium's handles, as DCLF's frame textures at t104, t107 and t108 pick them: the main medium while it is published,
-		 * the reflection medium (published at setup, its parameters saying no medium on runs it does not run) for the faces, else null
-		 * views, which read as no medium.
-		 */
+		/** @brief As DCLF's frame textures at t104, t107 and t108 (ViewAtmosphereIntegration.cpp). Null views read as no medium. */
 		bool ResolveMedium(LatchedHandles& a_out, std::vector<std::shared_ptr<const void>>& a_owners, const ReadPublished& a_read, std::string& a_why, bool a_faces)
 		{
 			const bool published = a_faces ? PublishedResources::IsPublished(ViewAtmosphereReflection::kParametersId) : ViewAtmospherePasses::Get().MediumPublished();
@@ -189,7 +177,7 @@ namespace DCLF::Integrations::PhysicalSky
 			return true;
 		}
 
-		/** @brief A register's handle: a_id while it is published, else the null view of a_kind. */
+		/** @brief a_id while it is published, else the null view of a_kind. */
 		bool ResolveTexture(std::string_view a_id, PhysSkyKind a_kind, std::uint32_t a_register, std::uint32_t& a_out, std::vector<std::shared_ptr<const void>>& a_owners,
 			const ReadPublished& a_read, std::string& a_why)
 		{

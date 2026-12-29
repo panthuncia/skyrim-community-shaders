@@ -1,7 +1,5 @@
 #pragma once
 
-// Advanced Skin's owner index: one wetness value per actor, copied to its meshes. Game half.
-
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <algorithm>
 #include <array>
@@ -14,8 +12,8 @@
 
 namespace DCLF::Integrations::AdvancedSkin
 {
-	// Actor-owned slots grouped by actor, with one sampled value per actor copied to its slots. Built from published membership changes.
-	// Ids include incarnations, and nothing here stores engine pointers. Consume only after a writer batch.
+	// Actor-owned slots grouped by actor, with one sampled value per actor copied to its slots. Game half, after a writer batch.
+	// Ids include incarnations, and nothing here stores engine pointers.
 	class OwnerValues
 	{
 	public:
@@ -30,7 +28,6 @@ namespace DCLF::Integrations::AdvancedSkin
 			groupIndex.clear();
 			slots.clear();
 		}
-		/** @brief Sizes for the diagnostic capture: actors and indexed slots. */
 		std::size_t GroupCount() const { return groups.size(); }
 		std::size_t SlotCount() const { return slots.size(); }
 		void Set(std::uint32_t slot, std::uint64_t group, std::uint64_t identity)
@@ -89,7 +86,7 @@ namespace DCLF::Integrations::AdvancedSkin
 				const Value next = sampled.value_or(entry.value);
 				const bool changed = !entry.valid || std::memcmp(next.data(), entry.value.data(), sizeof(Value)) != 0;
 				stats.changed += changed;
-				// Only changed actors copy to all meshes. Joining or reinitialized meshes still need the current value even if it did not change.
+				// A mesh that just joined needs the value even if it did not change.
 				for (const auto slot : changed ? entry.members : entry.pending) {
 					apply(slot, next);
 					++stats.visited;
@@ -117,7 +114,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			bool valid = false;
 		};
 		std::vector<Binding> slots;
-		// Dense capture and fan-out storage. Hash lookups and membership upkeep only happen on writer events, never in the per-actor loop.
+		// Dense, so that Update looks nothing up. The map is only for Set.
 		std::vector<Group> groups;
 		std::unordered_map<std::uint64_t, std::size_t> groupIndex;
 	};

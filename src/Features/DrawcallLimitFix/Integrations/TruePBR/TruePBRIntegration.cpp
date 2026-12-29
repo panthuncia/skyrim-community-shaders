@@ -1,5 +1,3 @@
-// TruePBR: its material contributor, glints property bits, glints noise frame texture and Lighting pass rules. Capture and derive callbacks are pure.
-
 #include "Features/DrawcallLimitFix/Integrations/TruePBR/TruePBRIntegration.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
@@ -26,8 +24,7 @@ namespace DCLF::Integrations::TruePBR
 		// CS's pixel split keeps bits 3-5, TruePbr and Deferred. Only the shadow light count in bits 6-8 is dropped.
 		constexpr std::uint32_t kPixelKeep = 0x38u;
 
-		// The property capture: the PBR test, then the glint test: the material's own glint, or for a
-		// projected property its material object's (projected snow that glints on a surface that does not).
+		// A projected property also glints by its material object, such as snow that glints on a surface that does not.
 		std::uint16_t CaptureMaterial(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material)
 		{
 			if (!a_property.flags.any(Flag::kVertexLighting))
@@ -55,7 +52,7 @@ namespace DCLF::Integrations::TruePBR
 			return true;
 		}
 
-		// PBR swaps Specular for TruePbr, and glint adds AnisoLighting. A non-PBR mesh under a PBR material object is hybrid.
+		// PBR swaps Specular for TruePbr, and glint adds AnisoLighting.
 		std::uint32_t DerivePass(std::uint32_t a_pass, const Api::LightingJoinView& a_view)
 		{
 			const bool landscape = (a_view.contributorBits & kPbrLandscape) != 0;
@@ -76,7 +73,6 @@ namespace DCLF::Integrations::TruePBR
 			return d;
 		}
 
-		// The glints noise, once its fill was submitted. Commits read it ordered after the fill.
 		std::string_view GlintsNoiseId()
 		{
 			return globals::features::truePBR.loaded && GlintsNoise::Get().Filled() ? GlintsNoise::kNoiseId : std::string_view{};
@@ -84,7 +80,6 @@ namespace DCLF::Integrations::TruePBR
 
 		void Install(Api::InstallContext& a_context)
 		{
-			// Its materials: its classes, its landscape layers at t80-t91, and the TruePbr pass bit takesPass branches on.
 			a_context.RegisterMaterialContributor({ .name = "TruePBR",
 				.stage = Api::MaterialStage::Replace,
 				.order = 0,
@@ -96,9 +91,8 @@ namespace DCLF::Integrations::TruePBR
 				.evaluate = &EvaluatePBR });
 			a_context.RegisterPropertyBits({ .name = "true pbr", .bits = kGlints | kPbrObject | kPbrLandscape, .capture = &CaptureMaterial });
 			a_context.RegisterFrameTexture({ .name = "true pbr glints noise", .textureRegister = kGlintsNoiseRegister, .graphResources = { GlintsNoise::kNoiseId }, .facesGraphResources = { GlintsNoise::kNoiseId }, .graphId = &GlintsNoiseId });
-			// The pass changes apply whether or not it is loaded:
-			// the GetRenderPasses swap, the GetPixelTechnique split, and SetupGeometry's raw technique.
-			// GetPixelTechnique moves the hybrid bit: in a pixel descriptor its place is Deferred's.
+			// The GetRenderPasses swap, the GetPixelTechnique split and SetupGeometry's raw technique. GetPixelTechnique moves the hybrid bit,
+			// because its place in a pixel descriptor is Deferred's.
 			a_context.RegisterLightingPassRules({ .pixelKeep = kPixelKeep,
 				.pixelMoveFrom = ::TruePBR::PassPbrMato,
 				.pixelMoveTo = Bit(LightingFlag::PbrMato),

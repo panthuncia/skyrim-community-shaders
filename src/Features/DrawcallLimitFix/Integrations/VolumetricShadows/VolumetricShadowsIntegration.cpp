@@ -1,5 +1,3 @@
-// Volumetric Shadows: its shared shadow map (t18), a frame texture. The render thread's callback reads the feature live.
-
 #include "Features/DrawcallLimitFix/Integrations/VolumetricShadows/VolumetricShadows.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
@@ -11,8 +9,7 @@ namespace DCLF::Integrations::VolumetricShadows
 {
 	namespace
 	{
-		// The shared map while the last shadow mask was drawn with directional shadows. At the faces' commit it still holds the last frame's
-		// shadows, since it precedes this frame's mask.
+		// The map as the last shadow mask left it. The faces' commit comes before this frame's mask, so they read the last frame's shadows.
 		std::string_view SharedShadowMapId()
 		{
 			const auto& shadows = globals::features::volumetricShadows;

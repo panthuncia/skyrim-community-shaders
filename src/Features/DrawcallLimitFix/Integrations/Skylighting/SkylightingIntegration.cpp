@@ -1,5 +1,3 @@
-// Skylighting: its probe array (t50), roof coverage (t51, t52) and shadow visibility (t53), frame textures. The render thread's callbacks read the feature live, the sky from the adopted snapshot.
-
 #include "Features/DrawcallLimitFix/Integrations/Skylighting/Skylighting.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "Snapshot/CoreFrame.h"
@@ -21,7 +19,6 @@ namespace DCLF::Integrations::Skylighting
 		{
 			if (!globals::features::skylighting.loaded || globals::state->isMapMenuOpen)
 				return false;
-			// The sky's mode as the update's capture took it.
 			return Snapshot::Core().fullSky;
 		}
 
@@ -40,7 +37,6 @@ namespace DCLF::Integrations::Skylighting
 			return skylighting.loaded && !globals::state->isMapMenuOpen && skylighting.ProbeVolumesStand() ? Id : std::string_view{};
 		}
 
-		// Commits read the published volumes ordered after the update at the Prepass anchor.
 		void Install(Api::InstallContext& a_context)
 		{
 			const auto add = [&]<const std::string_view & Id>(std::string_view a_name, std::uint32_t a_register, org::runtime::NullViewKind a_declared) {

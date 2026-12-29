@@ -1,4 +1,4 @@
-// TruePBR's material contributor: its pure evaluation in SetupMaterial's place, its classes' capture, and its frame sample at the frame's start.
+// TruePBR's material contributor, which evaluates PBR passes in SetupMaterial's place.
 
 #include "Features/DrawcallLimitFix/Integrations/TruePBR/TruePBRIntegration.h"
 #include "SceneRenderer/Extensions/Materials.h"
@@ -35,7 +35,6 @@ namespace DCLF::Integrations::TruePBR
 
 		static_assert(sizeof(PBR) <= kMaxMaterialBytes);
 		static_assert(sizeof(PBRLandscape) <= kMaxMaterialBytes);
-		// Its registers are TruePBR's extended textures, in register order.
 		static_assert(kTextureRegisters.size() == ::TruePBR::NumExtendedTextures && kTextureRegisters.front() == ::TruePBR::FirstExtendedTexture &&
 					  kTextureRegisters.back() == ::TruePBR::FirstExtendedTexture + ::TruePBR::NumExtendedTextures - 1);
 
@@ -52,7 +51,7 @@ namespace DCLF::Integrations::TruePBR
 		constexpr std::uint32_t kCharacterLightSlot = 11;
 		constexpr std::uint32_t kNormalStart = 7;  // TruePBR's landscape normals, t7..t12
 
-		// Fields. The classes are this repo's, so offsetof gives what TruePBR's compiled code reads.
+		// The classes are this repo's, so offsetof gives what TruePBR's compiled code reads.
 		constexpr std::uint16_t Off(std::size_t a_offset) { return static_cast<std::uint16_t>(a_offset); }
 		constexpr std::uint16_t kTexCoordOffset = Off(offsetof(RE::BSShaderMaterial, texCoordOffset));
 		constexpr std::uint16_t kTexCoordScale = Off(offsetof(RE::BSShaderMaterial, texCoordScale));
@@ -164,12 +163,10 @@ namespace DCLF::Integrations::TruePBR
 			return glint;
 		}
 
-		// The textures and constants of MTLand and MTLandLODBlend.
 		void Landscape(const Evaluation& a_snapshot, const MaterialPort::VanillaFrame& a_frame, Writer& a_write)
 		{
 			const auto& ps = ShaderConstants::LightingPS::Get();
-			// Every tile's slots, with defaults for missing textures. The black displacement and white RMAOS layers go to t80-t91 as views only, sampled through s0.
-			// Without them a full-PBR tile samples no RMAOS, giving AO 0 and roughness 0.
+			// Without a default a full-PBR tile samples no RMAOS, giving AO 0 and roughness 0.
 			const auto orDefault = [&](std::uint16_t a_offset, ID3D11ShaderResourceView* a_default) {
 				return a_snapshot.HasTexture(a_offset) ? a_snapshot.View(a_offset) : a_default;
 			};
@@ -209,7 +206,7 @@ namespace DCLF::Integrations::TruePBR
 			a_write.PS(ps.LODTexParams, lodTexParams, 4);
 		}
 
-		// The textures and constants of None and TreeAnim, with the textures checked present.
+		// None and TreeAnim, with the textures checked present.
 		void Object(const Evaluation& a_snapshot, std::uint32_t a_lightingFlags, const MaterialPort::VanillaFrame& a_frame, Writer& a_write)
 		{
 			const auto& ps = ShaderConstants::LightingPS::Get();
@@ -403,7 +400,6 @@ namespace DCLF::Integrations::TruePBR
 			add(kLandNoise);
 			return;
 		}
-		// The base class's four, then the PBR maps TruePBR binds.
 		add(kDiffuse);
 		add(kNormal);
 		add(kRimSoft);
@@ -421,6 +417,5 @@ namespace DCLF::Integrations::TruePBR
 		                                                                                  static_cast<std::uint32_t>(sizeof(PBR));
 	}
 
-	// Landscape has 4 per tile plus the overlay and noise. PBR has the base four plus five maps.
 	static_assert(4 * PBRLandscape::NumTiles + 2 <= kMaxTextureFields);
 }

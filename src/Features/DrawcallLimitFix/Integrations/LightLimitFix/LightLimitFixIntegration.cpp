@@ -1,6 +1,3 @@
-// Light Limit Fix: the classify input, the room index, the light buffers at t35-t37, the local shadow cache at t102 and t103,
-// StrictLightData at PS b3 as a per-draw buffer, and the particle lights' sprites (ParticleLightSprites.h). Callbacks read the feature live.
-
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LightLimitFix.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/ParticleLightSprites.h"
@@ -24,16 +21,14 @@ namespace DCLF::Integrations::LightLimitFix
 {
 	namespace
 	{
-		// PS b3: StrictLightData, a per-draw buffer.
 		constexpr std::uint32_t kStrictLightDataRegister = 3;
 
-		// Any thread. Whether Light Limit Fix is loaded.
 		bool Loaded()
 		{
 			return globals::features::lightLimitFix.loaded;
 		}
 
-		// LLF's GetParentRoomNode: the nearest BSMultiBoundRoom or BSPortalSharedNode up the chain, by RTTI.
+		// As Light Limit Fix's GetParentRoomNode: the nearest BSMultiBoundRoom or BSPortalSharedNode up the chain.
 		const void* RoomRtti()
 		{
 			return REL::Relocation<const RE::NiRTTI*>{ RE::NiRTTI_BSMultiBoundRoom }.get();
@@ -49,7 +44,7 @@ namespace DCLF::Integrations::LightLimitFix
 			return globals::features::lightLimitFix.GetRoomMapGeneration();
 		}
 
-		// LLF swaps its map on the render thread at its own point, so only a copy is posted.
+		// A copy, since Light Limit Fix swaps its map on the render thread at its own point.
 		void RoomMap(Api::AncestorMapSink& a_map)
 		{
 			const auto& lightFix = globals::features::lightLimitFix;
@@ -58,10 +53,8 @@ namespace DCLF::Integrations::LightLimitFix
 				a_map.Put(node, index);
 		}
 
-		// Its lights, light index list and light grid, while its ORG culling is active.
 		bool GraphBufferIndices(std::span<std::uint32_t> a_out)
 		{
-			// Each reader declares the same ids, so the graph orders its reads after the culling.
 			static constexpr std::array<std::string_view, 3> kIds{ LightCulling::kLightsId, LightCulling::kLightIndexListId, LightCulling::kLightGridId };
 			return LightCulling::Get().IsActive() && Extensions::PublishedIndices(kIds, a_out);
 		}
@@ -77,16 +70,12 @@ namespace DCLF::Integrations::LightLimitFix
 		{
 			// While loaded, its clusters light the effects and its rooms key the room index.
 			const auto loaded = a_context.RegisterClassifyInput({ .name = "light limit fix", .sample = &Loaded });
-			// The room's index in its map, looked up at a join while the map's generation is behind.
 			a_context.RegisterAncestorValue({ .name = "Light Limit Fix's room index", .recordWord = kRoomRecordWord, .none = kNoRoom, .ancestorRtti = { &RoomRtti, &PortalRtti }, .whileOn = loaded, .generation = &RoomMapGeneration, .fill = &RoomMap });
-			// t35-t37, which the colour passes declare.
 			a_context.RegisterFrameGraphBuffers({ .name = "light limit fix", .firstRegister = kLightsRegister, .resources = { LightCulling::kLightsId, LightCulling::kLightIndexListId, LightCulling::kLightGridId }, .indices = &GraphBufferIndices });
-			// The local shadow cache. EarlyPrepass updates it after the reflection's faces, which read null.
+			// EarlyPrepass updates the local shadow cache after the reflection's faces, which read null.
 			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow data", .textureRegister = kLocalShadowDataRegister, .graphResources = { LocalShadowsPasses::kDataId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kDataId>, .declared = org::runtime::NullViewKind::StructuredBuffer });
 			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow maps", .textureRegister = kLocalShadowMapsRegister, .graphResources = { LocalShadowsPasses::kCacheId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kCacheId>, .declared = org::runtime::NullViewKind::Texture2DArray });
-			// The effect sprites that give lights.
 			ParticleSprites::Install(a_context);
-			// StrictLightData, bound per draw, so frame blocks leave PS b3 out.
 			a_context.DeclarePerDrawBuffer({ .name = "StrictLightData", .stage = Api::ShaderStage::Pixel, .constantRegister = kStrictLightDataRegister });
 		}
 	}

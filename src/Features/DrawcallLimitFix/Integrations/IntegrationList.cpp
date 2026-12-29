@@ -1,5 +1,4 @@
-// The one ordered list of DCLF's integrations: CS features DCLF supports, written against Api/ like features.
-// They install after every feature, so they may name what a feature registered. List order is registration order.
+// DCLF's integrations in registration order. They install after every feature, so they may name what a feature registered.
 
 #include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"

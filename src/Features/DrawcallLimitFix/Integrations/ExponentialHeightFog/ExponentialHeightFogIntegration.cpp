@@ -1,5 +1,3 @@
-// Exponential Height Fog: its light scattering volumes (t19 near, t22 far) as frame textures. Callbacks read the feature live.
-
 #include "Features/DrawcallLimitFix/Integrations/ExponentialHeightFog/ExponentialHeightFog.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
@@ -13,8 +11,8 @@ namespace DCLF::Integrations::ExponentialHeightFog
 {
 	namespace
 	{
-		// The volumes while the fog runs and a run wrote them. Prepass runs after the faces' commit, so the faces read last frame's.
-		// The shared data turns the volumetric fog off when there are none, so no shader samples the null texture then.
+		// Prepass writes the volumes after the faces' commit, so the faces read last frame's. The shared data turns the volumetric fog off
+		// while there are none, so no shader samples the null texture.
 		bool Reads()
 		{
 			return ExponentialHeightFogPasses::Get().Readable();

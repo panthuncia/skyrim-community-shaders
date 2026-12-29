@@ -1,5 +1,3 @@
-// Water Effects: its caustics texture (t65), a frame texture. The render thread's callbacks read the feature live.
-
 #include "Features/DrawcallLimitFix/Integrations/WaterEffects/WaterEffects.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
