@@ -120,8 +120,6 @@ namespace
 		return descs;
 	}
 
-	constexpr float KilometersToGameUnits(float a_value) { return a_value / Util::Units::GAME_UNIT_TO_KM; }
-
 	/** @brief The screen targets' extent for a revision's values: the render size while the sky and its clouds are on, else one texel. */
 	std::array<std::uint32_t, 2> CloudScreenExtent(const RenderGraph::Frame::Inputs& a_in)
 	{
@@ -495,7 +493,7 @@ void CloudFrameStager::StageShadowVolume()
 {
 	{
 		constexpr auto W = PhysicalSky::kShadowVolW, H = PhysicalSky::kShadowVolH, D = PhysicalSky::kShadowVolD;
-		const float shadowRangeGu = KilometersToGameUnits(f.settings.shadowVolumeRange);
+		const float shadowRangeGu = f.settings.shadowVolumeRange / Util::Units::GAME_UNIT_TO_KM;
 		const float shadowThicknessGu = std::max(c.shadowVolumeTop - c.shadowVolumeBottom, 1.f);
 		float3 ray = { -c.dirlightDir.x, -c.dirlightDir.y, -c.dirlightDir.z };
 		ray.x *= W / shadowRangeGu;

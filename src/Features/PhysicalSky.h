@@ -605,7 +605,7 @@ struct PhysicalSky final : public Feature
 	float2 CloudVolumeRangeKm() const;
 	/// cbData's cloud altitudes, for the bound placement.
 	void SetCloudAltitudes();
-	/// Works out the frame's cloud constants and stages them for the cloud passes (VolumetricCloudsRender.cpp).
+	/// Works out the frame's cloud constants and stages them for the cloud passes.
 	void RenderVolumetricClouds();
 	/// Rebuilds the low-cloud slab preview used by DrawCloudLayerProfile().
 	void RenderCloudCrossSection();
