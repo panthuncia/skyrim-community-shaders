@@ -1,4 +1,3 @@
-// The constants' upload ring and the engine's pool buffers. See EngineConstants.h.
 
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "RenderGraph/Fatal.h"
@@ -40,7 +39,7 @@ namespace RenderGraph::Engine::Constants
 			return block.get();
 		}
 
-		/** @brief An upload ring chunk that shaders read as a ByteAddressBuffer: a frame arena staging region, kept for the process. */
+		/** @brief A frame arena staging region that shaders read as a ByteAddressBuffer, kept for the process. */
 		struct ConstantsChunk final : Buffers::UploadRing::Chunk
 		{
 			RenderGraph::Staging region;
@@ -63,9 +62,8 @@ namespace RenderGraph::Engine::Constants
 		}
 
 		/**
-		* @brief The engine's pool buffers, answered from CS memory. Each has two copies: a discard map takes the other
-		* one, so the last mapping stays readable until the map after next, as DCLF's mirror expects.
-		* Runs on whichever thread drives the immediate context, under Renderer::Lock.
+		* @brief The engine's pool buffers. Each has two copies: a discard map takes the other one, so the last mapping stays readable until the
+		* map after next, as DCLF's mirror expects. Runs on whichever thread drives the immediate context, under Renderer::Lock.
 		*/
 		class EnginePools
 		{
@@ -83,7 +81,6 @@ namespace RenderGraph::Engine::Constants
 					return false;
 				Pool* pool = Find(a_resource);
 				if (!pool) {
-					// The native context keeps no service for the pool buffers: these maps answer every one of them.
 					if (!built.load(std::memory_order_acquire) && InEngineBlock(a_resource))
 						RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::EngineWork, RenderGraph::Frame::SegmentId::Count,
 							"the engine mapped a pool constant buffer before the pools exist, so the map reached the native context");
@@ -112,7 +109,6 @@ namespace RenderGraph::Engine::Constants
 			}
 
 		private:
-			/** @brief kEngineBlockSlots buffers in a list this short: a sorted array of their keys. */
 			struct Pool
 			{
 				const void* key = nullptr;
@@ -122,14 +118,10 @@ namespace RenderGraph::Engine::Constants
 				std::array<std::unique_ptr<std::byte[]>, 2> copies;
 			};
 
-			/** @brief Whether a_resource is one of the engine's pool buffers, before the index exists. */
+			/** @brief For before the index exists. */
 			static bool InEngineBlock(const ID3D11Resource* a_resource)
 			{
-				ID3D11Buffer* const* block = EngineBlock();
-				for (std::uint32_t i = 0; i < kEngineBlockSlots; ++i)
-					if (block[i] && block[i] == a_resource)
-						return true;
-				return false;
+				return a_resource && std::ranges::contains(std::span(EngineBlock(), kEngineBlockSlots), a_resource);
 			}
 
 			/** @brief Null for any other resource. The pools exist before the first frame, so the index is built once. */
@@ -163,10 +155,8 @@ namespace RenderGraph::Engine::Constants
 					Pool pool;
 					pool.key = buffer;
 					pool.byteWidth = desc.ByteWidth;
-					for (auto& copy : pool.copies) {
+					for (auto& copy : pool.copies)
 						copy = std::make_unique<std::byte[]>(desc.ByteWidth);
-						std::memset(copy.get(), 0, desc.ByteWidth);
-					}
 					made.push_back(std::move(pool));
 				}
 				std::ranges::sort(made, {}, &Pool::key);
@@ -186,10 +176,7 @@ namespace RenderGraph::Engine::Constants
 			return EnginePools::Get().Map(a_resource, a_subresource, a_type, a_out);
 		}
 
-		bool UnmapEnginePool(ID3D11Resource* a_resource, UINT a_subresource)
-		{
-			return EnginePools::Get().Unmap(a_resource, a_subresource);
-		}
+		bool UnmapEnginePool(ID3D11Resource* a_resource, UINT a_subresource) { return EnginePools::Get().Unmap(a_resource, a_subresource); }
 	}
 
 	bool Active() { return RenderGraphRuntime::Get().IsActive(); }
@@ -208,10 +195,7 @@ namespace RenderGraph::Engine::Constants
 		return { region, region->srvIndex, static_cast<std::uint32_t>(region->offset) + at->offset, size, region->ConstantView(at->offset) };
 	}
 
-	void InstallGameHooks()
-	{
-		Tripwire::SetMapHooks({ .map = &MapEnginePool, .unmap = &UnmapEnginePool });
-	}
+	void InstallGameHooks() { Tripwire::SetMapHooks({ .map = &MapEnginePool, .unmap = &UnmapEnginePool }); }
 
 	void EndFrame()
 	{

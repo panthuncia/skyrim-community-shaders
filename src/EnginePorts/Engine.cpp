@@ -60,11 +60,11 @@ namespace RenderGraph::Engine
 
 	void PostSetup()
 	{
-		// After HDR made its UI texture.
 		Scaleform::Passes::Setup();
-		// After SetupResources so HDR's UI texture is in the client from the start, and the startup logo needs no refresh.
+		// So HDR's UI texture is in the client from the start, and the startup logo needs no refresh.
 		Bink::Graph::Setup();
-		// After SetupResources, which make Terrain and Cloud Shadows' inputs.
+		// The features' SetupResources made Terrain and Cloud Shadows' inputs.
+
 		(void)VolumetricLightingPasses::Get().Setup();
 		if (RenderGraphRuntime::Get().IsActive()) {
 			// The setup batch: every program queued at setup is built before the setup graphs that read it.

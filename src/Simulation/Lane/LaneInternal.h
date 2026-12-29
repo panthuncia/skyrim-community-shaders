@@ -1,6 +1,4 @@
-// Declarations shared by the simulation lane's files: Lane.cpp (state, pass rule, public API), LaneSites.cpp (Main::Update's
-// call sites and the install), LaneTail.cpp (the overlapped tail), LaneTailReads.cpp (the tail's frame-delta read caves),
-// LaneWindows.cpp (the plugins' read windows) and LaneDiagnostics.cpp (reports, watch and probe). Internal to src/Simulation.
+// Declarations shared by the simulation lane's files. Internal to src/Simulation.
 
 #pragma once
 
@@ -24,11 +22,11 @@ namespace Simulation::Lane
 		using Simulation::detail::g_delta;
 		using Simulation::detail::g_realDelta;
 
-		/** @brief The current pass. Main thread, except the two atomics, which the frame jobs read. */
+		/** @brief The current pass. Main thread. */
 		struct Pass
 		{
-			bool active = false;  // an unpaused pass (Main::Update's clear call ran)
-			bool lane = false;    // the pass runs the lane step
+			bool active = false;  // unpaused
+			bool lane = false;    // runs the lane step
 			float mainGame = 0.0f, mainReal = 0.0f;
 			float laneGame = 0.0f, laneReal = 0.0f;
 			RE::Main* main = nullptr;
@@ -40,16 +38,14 @@ namespace Simulation::Lane
 		extern thread_local bool t_inline3D;
 		extern bool g_flipOwed;
 		/**
-		* @brief Main thread, at a lane step's end, its jobs done and before its sync point: its controllers wrote the texture transforms' other
-		* buffer. With the overlapped tail the index flips to it here, so there is one flip a step and none beside a running step, whose
-		* controllers pick their buffer from the index. Without it the next pass keeps Main::Update's flip.
-		*/
+		 * @brief Main thread, at a lane step's end: its controllers wrote the texture transforms' other buffer. With the overlapped tail the index flips
+		 * to it here, so none flips beside a running step, whose controllers pick their buffer from the index.
+		 */
 		void TexturesWritten();
 
 		extern std::atomic<std::uint64_t> g_totalPasses, g_totalLane, g_totalMainOnly;
 		extern std::atomic<std::uint64_t> g_skips, g_chainSkips;
 
-		// The engine's timer and time globals (Lane.cpp).
 		extern float* g_frameAnimTime;
 		extern std::uint32_t* g_complex;
 		extern float* g_havokFrameDelta;
@@ -64,12 +60,10 @@ namespace Simulation::Lane
 		std::uintptr_t InMainUpdate(std::ptrdiff_t a_se, std::ptrdiff_t a_ae, std::ptrdiff_t a_ae17);
 
 		/**
-		* @brief CS_SIM_LANE_WATCH=1: which threads read the engine's frame-delta globals while a lane pass waits for its frame jobs
-		* (race 5 of the overlapped lane). Hardware data breakpoints (DR0-DR2, read or write, 4 bytes) on BSTimer.delta,
-		* realTimeDelta and QFrameAnimTime are set on every thread but the main one once the game runs; a vectored handler counts each
-		* hit by the instruction after the access, and only while the main thread waits at the frame-job wait of a lane pass. Those are
-		* the lane's readers that an overlapped lane step would race with the main iteration's own delta. Diagnostic only.
-		*/
+		 * @brief CS_SIM_LANE_WATCH=1: counts which instructions of other threads touch BSTimer.delta, realTimeDelta and QFrameAnimTime during the lane's
+		 * frame-job wait, with hardware data breakpoints (DR0-DR2) and a vectored handler. An overlapped step would race those with the main pass's
+		 * own delta.
+		 */
 		struct DeltaWatch
 		{
 			bool on = false;
@@ -84,13 +78,12 @@ namespace Simulation::Lane
 		void ArmDeltaWatch();
 		std::string DeltaWatchLines();
 
-		// The overlapped tail (LaneTail.cpp, LaneTailReads.cpp, LaneWindows.cpp).
 		namespace Tail
 		{
 			extern bool g_available;
 			extern std::atomic<bool> g_step;
 			extern std::atomic<bool> g_outstanding;
-			extern std::atomic<std::uint64_t> g_joins;  // tails joined, stepped after g_outstanding clears
+			extern std::atomic<std::uint64_t> g_joins;  // stepped after g_outstanding clears
 			extern void* g_stages;
 			extern bool g_resetSkipped;
 			extern float g_laneGame, g_laneReal;
@@ -111,9 +104,8 @@ namespace Simulation::Lane
 			};
 			extern std::array<std::atomic<std::uint64_t>, kJobs> g_skipped;
 
-			// The read window and the writers in one word: bit 31 is the open window, bits 16-30 the open window's number, bits 0-15 the
-			// writers in flight. A window's id is its open bit and number. A close names the window it ends, so a copy group that ends on a
-			// worker after the main thread opened the next window does not close that one.
+			// The read window and the writers in one word: bit 31 is the open window, bits 16-30 its number, bits 0-15 the writers in flight. A close names
+			// the window it ends (bit and number), so a copy group that ends on a worker does not close the main thread's next window.
 			constexpr std::uint32_t kOpen = 0x80000000u;
 			constexpr std::uint32_t kNumberMask = 0x7FFF0000u, kNumberOne = 0x00010000u, kCountMask = 0x0000FFFFu;
 			constexpr std::uint32_t kIdMask = kOpen | kNumberMask;
@@ -134,29 +126,24 @@ namespace Simulation::Lane
 				std::atomic<std::uint64_t> joinWaitNs{ 0 }, joinWorkNs{ 0 }, list4WaitNs{ 0 }, headNs{ 0 };
 				std::atomic<std::uint64_t> resetsSkipped{ 0 }, passesBeside{ 0 }, windows{ 0 }, windowWaits{ 0 }, windowWaitNs{ 0 }, windowWaitMaxNs{ 0 };
 				std::atomic<std::uint64_t> writers{ 0 }, writerWaits{ 0 }, writerWaitNs{ 0 }, uiPumps{ 0 }, mountedJoins{ 0 };
-				// Writers that entered while a window was open: must stay 0.
+				// Writers that entered while a window was open. Must stay 0.
 				std::atomic<std::uint64_t> windowBreaches{ 0 };
-				// By window site (WindowSite): windows opened, the main thread's waits for the writers in flight, writers that waited for a window.
+				// By WindowSite.
 				std::array<std::atomic<std::uint64_t>, 3> siteWindows{}, siteWaits{}, siteWaitNs{}, siteWriterWaits{}, siteWriterWaitNs{};
-				// The tail's last writer's end, after the lane pass released it, summed over steps (how long the tail ran beside main passes).
+				// How long the tail ran after the lane pass released it.
 				std::atomic<std::uint64_t> tailNs{ 0 }, tailMaxNs{ 0 };
-				// Head jobs at a tick or a join and their delay after list 4's end, the step proper's writer span taken back.
 				std::atomic<std::uint64_t> headsAtTick{ 0 }, headsAtJoin{ 0 }, headDelayNs{ 0 }, headDelayMaxNs{ 0 }, joinList4Waits{ 0 }, joinList4Ns{ 0 };
 				std::atomic<std::uint64_t> stepPauses{ 0 }, stepResumeWaits{ 0 }, stepResumeNs{ 0 }, playerRagdolls{ 0 }, flipsAtJoin{ 0 };
-				// The housekeeping round robin's FaceGen case put off to the join beside a tail.
 				std::atomic<std::uint64_t> faceGenDeferred{ 0 }, faceGenAtJoin{ 0 };
-				// Main::Update's entry batch end put off beside a tail, and the joins that ended the batches.
 				std::atomic<std::uint64_t> batchEndsDeferred{ 0 }, batchEndsAtJoin{ 0 };
-				// Constraints and actions waiting to be added that a remove flush left queued, and those removed before they were added.
 				std::atomic<std::uint64_t> queuedAddsKept{ 0 }, queuedAddsCancelled{ 0 };
-				// The water collision update the tail left to the join, and the joins that ran it.
 				std::atomic<std::uint64_t> waterDeferred{ 0 }, waterAtJoin{ 0 };
 			};
 			extern Stats g_stats;
 			extern std::atomic<std::uint64_t> g_releaseNs, g_lastWriterEndNs;
 
 			bool OnMainThread();
-			/** @brief Keeps the world's remove flushes from dropping queued adds (LaneBatchQueues.cpp). False if a function could not be detoured. */
+			/** @brief Keeps the world's remove flushes from dropping queued adds (LaneBatchQueues.cpp). */
 			bool InstallBatchQueues();
 			bool Finished();
 
@@ -204,7 +191,7 @@ namespace Simulation::Lane
 						if ((s & kOpen) && (s & kCountMask) == 0)
 							g_gate.notify_all();
 					}
-					// Outside the span: a reader of what the writer wrote does not hold the read window.
+					// Outside the span, so a reader of what the writer wrote does not hold the read window.
 					if (g_afterWriter)
 						g_afterWriter();
 				}
@@ -212,14 +199,12 @@ namespace Simulation::Lane
 				WriterScope& operator=(const WriterScope&) = delete;
 			};
 
-			/**
-			* @brief Where the main thread opens a read window: only where another plugin writes engine state the tail reads.
-			*/
+			/** @brief Where the main thread opens a read window, because another plugin writes engine state there that the tail reads. */
 			enum class WindowSite : std::uint32_t
 			{
-				Entry,        // Main::Update's entry to its stage reset: CBPC's bone writes
-				TempEffects,  // the temp effects call (AE +0x8E6, 1.7.104 +0x8F8) to the capture: HDT-SMP's bone writes at +0x9DC come before the capture
-				Epilogue      // Main::Update's last call (AE +0xC37, 1.7.104 +0xC49) to its return: IED's and SDS's actor 3D writes at the epilogue (+0xC3C, +0xC4E)
+				Entry,        // Main::Update's entry to its stage reset, for CBPC's bone writes
+				TempEffects,  // the temp effects call (AE +0x8E6) to the capture, for HDT-SMP's bone writes at +0x9DC
+				Epilogue      // Main::Update's last call to its return, for IED's and SDS's actor 3D writes
 			};
 
 			std::uint32_t OpenWindow(WindowSite a_site);
@@ -251,25 +236,24 @@ namespace Simulation::Lane
 
 			enum class JoinReason
 			{
-				LanePass,  // the next lane pass's start
+				LanePass,  // a lane pass's start
 				Done,      // a pass's start found the tail done
 				Special,   // work that needs the engine to itself: a save, a load, a queued move, a pause, the game's reset or end
-				Idle,      // a tick whose idle callbacks were skipped too long, or that found the tail done
+				Idle,      // MainTick's idle join
 				Other      // a test command, a mounted player
 			};
 
 			void Join(JoinReason a_reason);
 
 			/**
-			 * @brief Main::Update's stage event reset (its first call, SE 35565 +0x1E / AE 36564 +0x3E): kept from a tail that still waits
-			 * on its events. A detour on the reset function (SE 68163 / AE 69510), whose only caller that is, so a plugin's hook on the
-			 * call (.NET Script Framework's frame event rewrites it into a jump) runs around it every pass.
+			 * @brief Main::Update's stage event reset, its first call. It must not clear events a running tail still waits on. The function is detoured, not
+			 * its only call, since plugins hook the call (.NET Script Framework's frame event turns it into a jump) and still run around it every pass.
 			 */
 			struct StageReset
 			{
 				static void thunk(void* a_stages)
 				{
-					// The entry's window ends at the body's first call: the plugins' entry work is done.
+					// The plugins' work at the entry is done.
 					if (const auto id = std::exchange(g_entryWindow, 0u))
 						CloseWindow(id);
 					g_stages = a_stages;
@@ -290,7 +274,7 @@ namespace Simulation::Lane
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
 
-			/** @brief Main thread, in Main::Update: joins the last step's tail, then resets the stage events if this pass's start kept them for it. */
+			/** @brief Main thread, in Main::Update: joins the last step's tail, then resets the stage events if this pass's start kept them. */
 			inline void JoinAndReset(JoinReason a_reason)
 			{
 				Join(a_reason);
@@ -315,7 +299,7 @@ namespace Simulation::Lane
 		void LeaveLaneTime();
 		void BeginPass();
 
-		/** @brief CS_SIM_LANE_PROBE=1: hit events counted for the correctness tour (hits on the player, by projectiles, on NPCs). */
+		/** @brief CS_SIM_LANE_PROBE=1: counts hit events, to compare a lane run with one without. */
 		struct HitProbe : RE::BSTEventSink<RE::TESHitEvent>
 		{
 			std::atomic<std::uint64_t> onPlayer{ 0 }, byProjectile{ 0 }, onNpcs{ 0 }, byPlayer{ 0 };

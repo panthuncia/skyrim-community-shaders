@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Snapshot/Events.h"
+#include "Snapshot/Holders.h"
 #include "Snapshot/Retire.h"
 #include "Snapshot/Ticks.h"
 
@@ -18,62 +19,42 @@ namespace Simulation::Publication
 }
 
 /**
-* @brief The frame snapshot contract.
-*
-* A FrameSnapshot is everything a produced frame reads of the game, copied out of the game on the game thread. It is
-* immutable once published and handed around as std::shared_ptr<const FrameSnapshot>. It holds no pointer into live engine
-* state the game may change.
-*
-* Life of a snapshot (Snapshot/Publication.h):
-* - Built: the publication hook runs the builder once per game update, at Main::Update's call of Main::DrawFrame (the boundary
-*   between the game update and its render half). It fills the core fields from game data and asks every registered feature
-*   capture for its block. A render frame no game update stands for (a loading screen's on the serving thread, a Bink movie's,
-*   a main-thread frame outside Main::Update) gets a frame-only snapshot from Snapshot::CaptureFrame at its Begin.
-* - Published: latest wins. A published snapshot the render side never adopted is replaced by the next one, and its events and
-*   counters are merged into that newer one first, so no event is lost.
-* - Adopted: at the render frame's start (Renderer::Begin, before the frame driver's OnBegin), on the thread that renders it.
-*   Recording code reads only Snapshot::Current(). A render frame that finds nothing new keeps the snapshot it had: a repeat.
-*   The render side's frame kind is the adopted snapshot's kind.
-*
-* - Retired: the render side never lets a snapshot go itself. It hands the one it rendered last to the retire queue
-*   (Snapshot/Retire.h), whose frame lane lets it go on the main thread at MainTick, after the frame-job wait. Producers let go only on the main
-*   thread too. So engine references a block holds (Snapshot::EngineRef) are always released where the engine allows it.
-*
-* Game identity (id, gameTime, gameDelta) is the snapshot's. Render identity (render frame index, render delta) is the render
-* side's (Snapshot::Render()). Anything that means "a new game frame" keys by the snapshot id, never by a render counter.
-*/
+ * @brief Everything a produced frame reads of the game, copied out on the game thread and immutable once published. It holds no pointer into
+ * live engine state the game may change.
+ *
+ * - Built once per game update (Snapshot/Publication.h): the core fields, then a block from each registered feature capture. A frame no
+ *   game update stands for gets a frame-only snapshot from Snapshot::CaptureFrame.
+ * - Published: the latest wins. The events of one that was never adopted are merged into its successor, so none is lost.
+ * - Adopted at the render frame's start, on the thread that renders. Recording code reads only Snapshot::Current(). A frame that finds
+ *   nothing new repeats the snapshot it had.
+ * - Retired through Snapshot/Retire.h, so engine references a block holds are released where the engine allows it.
+ *
+ * Anything that means "a new game frame" keys by the snapshot's id, never by a render counter.
+ */
 namespace Snapshot
 {
-	/**
-	* @brief What kind of frame the game asked for, decided by the snapshot's producer. The render side's frame kind
-	* (RenderGraph::Frame::Kind) is the adopted snapshot's.
-	*/
+	/** @brief What kind of frame the game asked for. */
 	enum class FrameKind : std::uint8_t
 	{
-		World,          // main thread: no menu freezes the background and the player has 3D (also under a loading menu held open)
-		MenuOverWorld,  // main thread: a menu freezes the background (MenuManager's kFreezeFrameBackground test)
-		MainMenu,       // main thread: no menu freezes the background and the player has no 3D (the main menu, startup)
-		Loading,        // a loading screen's frame, on the serving thread
-		Movie,          // a Bink movie frame (BSMoviePlayer::Tick), on any thread
+		World,          // no menu freezes the background and the player has 3D (also under a loading menu held open)
+		MenuOverWorld,  // a menu freezes the background
+		MainMenu,       // neither, also at startup
+		Loading,        // on the serving thread
+		Movie,          // BSMoviePlayer::Tick, on any thread
 		Count
 	};
 
-	/** @brief "world", "menu over world", ... */
 	const char* FrameKindName(FrameKind a_kind);
 
-	/**
-	* @brief The engine values the frame driver observes as frame variables (Interior, VolumetricLightingSize), taken on the
-	* game thread: by a game update's capture and a main-thread frame-only one. A loading screen's or a movie's keeps the last.
-	*/
+	/** @brief What the frame driver observes as frame variables. A loading screen's or a movie's snapshot keeps the last. */
 	struct EngineValues
 	{
 		bool taken = false;
-		bool interior = false;                                  // TES::interiorCell is set
+		bool interior = false;
 		bool volumetricLighting = false;                        // the VL descriptor (SE 100297, AE 107014) exists
-		std::array<std::uint32_t, 3> volumetricLightingSize{};  // its width, height and depth (+0x30, +0x34, +0x38)
+		std::array<std::uint32_t, 3> volumetricLightingSize{};  // width, height and depth (+0x30)
 	};
 
-	/** @brief The menu states the frame reads. Captured from RE::UI once per game update. */
 	struct MenuStates
 	{
 		bool main = false;
@@ -81,21 +62,13 @@ namespace Snapshot
 		bool map = false;
 		bool stats = false;
 		bool console = false;
-		bool freezesBackground = false;  // MenuManager's own test (kFreezeFrameBackground), as Main::DrawFrame asks it
-		bool paused = false;             // UI::GameIsPaused
-		std::uint32_t open = 0;          // menus on the stack
+		bool freezesBackground = false;  // MenuManager's test, as Main::DrawFrame asks it
+		bool paused = false;
+		std::uint32_t open = 0;  // menus on the stack
 
 		bool operator==(const MenuStates&) const = default;
 	};
 
-	/** @brief The views a snapshot carries cameras for. The capture fills Main. Cube faces and shadow views get rows when ported. */
-	enum class ViewId : std::uint8_t
-	{
-		Main,
-		Count
-	};
-
-	/** @brief One view's camera as the game set it: world-to-camera, placement, frustum and viewport. */
 	struct CameraView
 	{
 		bool valid = false;
@@ -104,50 +77,38 @@ namespace Snapshot
 		RE::NiMatrix3 rotation{};
 		RE::NiFrustum frustum{};
 		RE::NiRect<float> port{};
-		// BSGraphics::State::SetCameraData's matrices from this camera, row-major and unjittered (Snapshot/FrameCamera.h).
+		// As BSGraphics::State::SetCameraData makes them, row-major and unjittered.
 		std::array<float, 16> view{}, proj{}, viewProj{};
 	};
 
-	/** @brief The cameras by view. */
-	struct Cameras
-	{
-		std::array<CameraView, static_cast<std::size_t>(ViewId::Count)> current{};
-
-		const CameraView& Current(ViewId a_view) const { return current[static_cast<std::size_t>(a_view)]; }
-	};
-
-	/** @brief How the main camera is placed, for the presentation blend (Snapshot/FrameCamera.cpp). */
+	/** @brief How the presentation blend places the main camera. */
 	enum class CameraMode : std::uint8_t
 	{
-		Locked,       // a state that does not follow look input (furniture, vanity, killcam, free camera, transitions): position and rotation blend
+		Locked,       // a state that does not follow look input (furniture, vanity, killcam, transitions): position and rotation blend
 		FirstPerson,  // the eye blends
-		ThirdPerson   // third person or mounted: the pivot and the eye's offset from it in camera space blend
+		ThirdPerson   // also mounted: the pivot and the eye's offset from it in camera space blend
 	};
 
-	/** @brief The main camera at one capture, with what the presentation blend needs beside it. */
 	struct CameraSample
 	{
 		bool valid = false;
-		std::uint64_t id = 0;     // the game update's snapshot id it was captured in
-		std::int64_t timeNs = 0;  // steady_clock (QPC) nanoseconds at the capture
+		std::uint64_t id = 0;     // the snapshot's
+		std::int64_t timeNs = 0;  // steady_clock at the capture
 		CameraView view{};
 		CameraMode mode = CameraMode::Locked;
-		std::uint32_t shot = 0;  // the killcam's camera shot (a form id), 0 outside one: a new shot is a cut, however near it stands
-		bool hasPivot = false;   // third person: the camera's orbit pivot (GameCameraAccess::OrbitPivot) was captured
+		std::uint32_t shot = 0;  // the killcam's camera shot (a form id), or 0. A new shot is a cut, however near it stands
+		bool hasPivot = false;   // third person (GameCameraAccess::OrbitPivot)
 		RE::NiPoint3 pivot{};
-		// First person: the first-person eye, FirstPersonState::firstPersonCameraObj's world position. The engine draws the first-person
-		// view from it (PlayerCamera::GetFirstPersonNodePosition, Main::DrawWorld's eye). It is a node of the first-person skeleton, so it
-		// moves with the skeleton's last world update while the world camera has the update's movement already: running, the eye trails
-		// the camera by about one update's step.
+		// FirstPersonState::firstPersonCameraObj's world position, which the engine draws the first-person view from. It moves with the
+		// skeleton's last world update, so while running it trails the world camera by about one update's step.
 		bool hasFirstPersonEye = false;
 		RE::NiPoint3 firstPersonEye{};
 	};
 
 	/**
-	* @brief The per-feature block ids, one line per block. A block is a struct with `static constexpr BlockId kId` and an
-	* operator==, copied from game data by its feature's capture (Snapshot::RegisterCapture). Blocks are values: no engine
-	* pointers, nothing the game may change.
-	*/
+	 * @brief One line per block: a struct with `static constexpr BlockId kId` and an operator==, copied from game data by its feature's capture.
+	 * Blocks are values: no engine pointers, nothing the game may change.
+	 */
 	enum class BlockId : std::uint16_t
 	{
 		Wind,       // Wind.h, Wind::Block
@@ -197,45 +158,38 @@ namespace Snapshot
 							   { a == b } -> std::convertible_to<bool>;
 						   };
 
-	/** @brief The UI command stream (Snapshot/UiCommandStream.h). */
 	struct UiCommandStream;
 
 	/**
-	* @brief One render frame's game data. Immutable once published.
-	*
-	* Ids: a game update's snapshot takes the next id (1, 2, ...) with sub 0. A frame-only snapshot (Snapshot::CaptureFrame) keeps
-	* the last game update's id and takes the next sub (1, 2, ...), so (id, sub) orders every snapshot and "a new game frame" is
-	* still a new id. It copies the last snapshot's world data (blocks, cameras, game time) and has its
-	* own kind, menus, load epoch, events (gameUpdates 0, game delta 0) and UI stream.
-	*/
+	 * @brief One render frame's game data. A frame-only snapshot keeps the last game update's id and world data and takes the next sub, so (id, sub)
+	 * orders every snapshot. It has its own kind, menus, load epoch, events and UI stream.
+	 */
 	struct FrameSnapshot
 	{
-		std::uint64_t id = 0;    // 1 for the first game update's snapshot, then one more per game update (0 before the first)
-		std::uint32_t sub = 0;   // 0 for a game update's snapshot; 1, 2, ... for the frame-only snapshots published since it
-		double gameTime = 0.0;   // game seconds since the session started, not advancing while paused
-		float gameDelta = 0.0f;  // this update's game seconds (RE::GetSecondsSinceLastFrame); 0 while paused
-		// The game ran in this update: it was not paused when the update began, nor at the capture. False in the update that closes a
-		// pausing menu, whose camera is still the paused one: in third person it can stand elsewhere than the running game's.
-		// A frame-only snapshot keeps the last update's, as it keeps its camera, unless a menu pauses by then.
+		std::uint64_t id = 0;    // one more per game update, 0 before the first
+		std::uint32_t sub = 0;   // 0 for a game update's snapshot
+		double gameTime = 0.0;   // seconds since the session started, less the paused ones
+		float gameDelta = 0.0f;  // seconds, 0 while paused
+		// Not paused when the update began, nor at the capture. False in the update that closes a pausing menu, whose camera is still the paused one.
 		bool gameRan = false;
-		float gameDaysPassed = 0.0f;  // the calendar's days passed (time of day in the fraction), 0 without a calendar
+		float gameDaysPassed = 0.0f;  // the calendar's, with the time of day in the fraction
 		FrameKind kind = FrameKind::MainMenu;
 		std::uint64_t loadEpoch = 0;  // loading screens begun this session
 		MenuStates menus{};
-		bool interior = false;                                     // the main view shows the player's cell and it is an interior (Util::ShowsInterior)
-		bool worldLoaded = false;                                  // the player has 3D and a parent cell: a frozen menu can draw the world behind it
-		bool firstPersonShown = false;                             // the player's first-person root is not hidden at the capture's start (Main::RenderPlayerView's test)
-		bool thirdPersonShown = false;                             // the player's third-person root is not hidden at the capture's start (a pov switch hides it)
-		bool motionInterp = false;                                 // presentation interpolation on at this capture (PresentationClock::LatchCapture)
-		EngineValues engine{};                                     // what the frame driver sets its engine variables from at the adoption
-		std::shared_ptr<const UiCommandStream> ui;                 // the UI command stream (set at the update's DrawInterface end)
+		bool interior = false;          // Util::ShowsInterior
+		bool worldLoaded = false;       // the player has 3D and a cell, so a frozen menu can draw the world behind it
+		bool firstPersonShown = false;  // the player's first-person root is not hidden (Main::RenderPlayerView's test)
+		bool thirdPersonShown = false;  // the third-person root's
+		bool motionInterp = false;      // PresentationClock::LatchCapture
+		EngineValues engine{};
+		std::shared_ptr<const UiCommandStream> ui;                 // set at the update's DrawInterface end
 		std::shared_ptr<const void> nativeFrame;                   // a routed update's render payload (Native/RenderThread.h), else null
-		std::shared_ptr<const Simulation::Publication::Step> sim;  // the simulation publication's newest step
-		std::chrono::steady_clock::time_point published{};         // when Publish posted it (the render thread's latency counts)
+		std::shared_ptr<const Simulation::Publication::Step> sim;  // the newest simulation step
+		std::chrono::steady_clock::time_point published{};
 		Events events{};
-		Retire::LiveCount live;  // counts snapshots alive for the leak check (Snapshot/Retire.h)
+		Holders::Live<FrameSnapshot> live;  // the Retire.Snapshots row
 
-		/** @brief a_T's block, or null when its feature captured none. Shared by pointer with the snapshots it did not change in. */
+		/** @brief Null when its feature captured none. */
 		template <FeatureBlock T>
 		const T* Block() const
 		{
@@ -246,71 +200,51 @@ namespace Snapshot
 		friend class Builder;
 		friend struct GameCameraAccess;
 		std::array<std::shared_ptr<const void>, kBlocks> blocks{};
-		// The game's camera at this capture: what the game updated with, not what a render frame draws. Render frames draw from
-		// FrameCamera::View(), this camera placed by the presentation blend and turned by late look. Private so that render-side code
-		// cannot place things by the wrong eye: capture code reads it through Builder::GameCamera(), the presentation through
-		// Snapshot/GameCamera.h.
-		Cameras cameras{};
-		CameraSample camera{};          // the main camera's sample at this capture (its view is cameras.Current(Main))
-		CameraSample previousCamera{};  // the previous game update's sample: the camera blend's pair (invalid if the game did not run in it)
+		// The camera the game updated with, not the one a render frame draws (FrameCamera::View()). Private so that render-side code cannot place
+		// things by the wrong eye. Snapshot/GameCamera.h reads it.
+		CameraView mainCamera{};
+		CameraSample camera{};
+		CameraSample previousCamera{};  // of the previous game update, invalid if the game did not run in it
 	};
 
-	/**
-	* @brief Fills one FrameSnapshot on the game thread, inside the capture scope. Features add their blocks with Set; an equal
-	* block keeps the previous snapshot's pointer, so an unchanged feature costs one comparison and no allocation.
-	*/
+	/** @brief Fills one FrameSnapshot on the game thread. An unchanged block costs one comparison and no allocation. */
 	class Builder
 	{
 	public:
 		Builder(FrameSnapshot& a_snapshot, const FrameSnapshot* a_previous) :
 			snapshot(a_snapshot), previous(a_previous) {}
 
-		/** @brief The snapshot being built (core fields already filled when feature captures run). */
+		/** @brief The snapshot being built. Its core fields are filled when feature captures run. */
 		const FrameSnapshot& Built() const { return snapshot; }
 
-		/** @brief The previous published snapshot, or null for the first. */
+		/** @brief Null for the first. */
 		const FrameSnapshot* Previous() const { return previous; }
 
 		/**
-		* @brief The game's main camera at this capture, for capture code that culls, selects or samples around the player. Render
-		* frames draw from a different eye (FrameCamera::View(): the presentation blend and late look move it), so a capture's output
-		* must stay absolute: world positions, world-space grids keyed by world cells. Anything made relative to this camera here is
-		* wrong in every render drawn from elsewhere. The render side makes it relative to FrameCamera::DrawnEye() per render.
-		*/
-		const CameraView& GameCamera() const { return snapshot.cameras.Current(ViewId::Main); }
+		 * @brief The game's main camera, for captures that cull, select or sample around the player. Render frames draw from a different eye, so a
+		 * capture's output must stay absolute. The render side makes it relative to FrameCamera::DrawnEye().
+		 */
+		const CameraView& GameCamera() const { return snapshot.mainCamera; }
 
-		/** @brief Sets a_T's block. Shares the previous snapshot's block when equal. */
-		template <FeatureBlock T>
-		void Set(const T& a_block)
-		{
-			constexpr auto index = static_cast<std::size_t>(T::kId);
-			if (previous)
-				if (const auto* before = previous->Block<T>(); before && *before == a_block) {
-					snapshot.blocks[index] = previous->blocks[index];
-					++shared;
-					return;
-				}
-			snapshot.blocks[index] = std::make_shared<const T>(a_block);
-			++made;
-		}
-
-		/** @brief Sets a_T's block, moving it when the previous snapshot's is not equal. For blocks with heap members. */
-		template <FeatureBlock T>
+		/** @brief Shares the previous snapshot's block when equal. */
+		template <class T>
+			requires FeatureBlock<std::remove_cvref_t<T>>
 		void Set(T&& a_block)
 		{
-			constexpr auto index = static_cast<std::size_t>(T::kId);
+			using Block = std::remove_cvref_t<T>;
+			constexpr auto index = static_cast<std::size_t>(Block::kId);
 			if (previous)
-				if (const auto* before = previous->Block<T>(); before && *before == a_block) {
+				if (const auto* before = previous->Block<Block>(); before && *before == a_block) {
 					snapshot.blocks[index] = previous->blocks[index];
 					++shared;
 					return;
 				}
-			snapshot.blocks[index] = std::make_shared<const T>(std::move(a_block));
+			snapshot.blocks[index] = std::make_shared<const Block>(std::forward<T>(a_block));
 			++made;
 		}
 
-		std::uint32_t shared = 0;  // blocks kept by pointer
-		std::uint32_t made = 0;    // blocks allocated
+		std::uint32_t shared = 0;
+		std::uint32_t made = 0;
 
 	private:
 		FrameSnapshot& snapshot;

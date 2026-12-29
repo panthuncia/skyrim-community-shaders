@@ -1,4 +1,4 @@
-// The simulation step: which variant runs, and the state both share. See Step.h.
+// Which simulation variant runs, and the state both share.
 
 #include "Simulation/Step.h"
 
@@ -23,7 +23,6 @@ namespace Simulation
 		std::uint64_t g_steps = 0;                                       // main thread
 		std::vector<SimulationInterface::StepCallback> g_stepCallbacks;  // main thread
 
-		/** @brief The variant to run: CS_SIM_LANE (off or decoupled), or the setting. */
 		Variant Choose()
 		{
 			const auto value = Switches::Value("CS_SIM_LANE");
@@ -41,20 +40,13 @@ namespace Simulation
 		float* g_delta = nullptr;
 		float* g_realDelta = nullptr;
 
-		void SetFrameSeconds(float a_game) noexcept
-		{
-			g_frameSeconds.store(a_game, std::memory_order_relaxed);
-		}
+		void SetFrameSeconds(float a_game) noexcept { g_frameSeconds.store(a_game, std::memory_order_relaxed); }
 
-		void NoteTextureFlip() noexcept
-		{
-			g_textureFlips.fetch_add(1, std::memory_order_release);
-		}
+		void NoteTextureFlip() noexcept { g_textureFlips.fetch_add(1, std::memory_order_release); }
 
 		void SyncPoint(float a_game, float a_real)
 		{
 			++g_steps;
-			// The step's writers are done: the publication seals their records.
 			Publication::Seal(a_game, a_real);
 			const SimulationStep step{ .step = g_steps, .seconds = a_game, .realSeconds = a_real };
 			for (const auto callback : g_stepCallbacks)
@@ -62,20 +54,11 @@ namespace Simulation
 		}
 	}
 
-	Variant Setting() noexcept
-	{
-		return g_setting.load(std::memory_order_relaxed);
-	}
+	Variant Setting() noexcept { return g_setting.load(std::memory_order_relaxed); }
 
-	void SetSetting(Variant a_variant) noexcept
-	{
-		g_setting.store(a_variant, std::memory_order_relaxed);
-	}
+	void SetSetting(Variant a_variant) noexcept { g_setting.store(a_variant, std::memory_order_relaxed); }
 
-	Variant Running() noexcept
-	{
-		return g_running;
-	}
+	Variant Running() noexcept { return g_running; }
 
 	void Install()
 	{
@@ -120,18 +103,9 @@ namespace Simulation
 		return detail::g_delta ? *detail::g_delta : 0.0f;
 	}
 
-	bool InUnpausedPass() noexcept
-	{
-		return g_running == Variant::Lane ? Lane::InPass() : detail::UpdateStepping();
-	}
+	bool InUnpausedPass() noexcept { return g_running == Variant::Lane ? Lane::InPass() : detail::UpdateStepping(); }
 
-	std::uint64_t TextureFlips() noexcept
-	{
-		return g_textureFlips.load(std::memory_order_acquire);
-	}
+	std::uint64_t TextureFlips() noexcept { return g_textureFlips.load(std::memory_order_acquire); }
 
-	Snapshot::LaneStep NpcGeneration() noexcept
-	{
-		return { g_steps + 1 };
-	}
+	Snapshot::LaneStep NpcGeneration() noexcept { return { g_steps + 1 }; }
 }

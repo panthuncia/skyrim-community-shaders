@@ -1,6 +1,3 @@
-// The engine call sites of the frame skeleton. Each patch replaces a vtable call on the immediate context. The thunk either
-// hands the clear to the skeleton or makes the call on the context.
-
 #include "EnginePorts/Skeleton/Skeleton.h"
 #include "EnginePorts/Skeleton/SkeletonSites.h"
 #include "RenderGraph/Fatal.h"
@@ -99,7 +96,7 @@ namespace RenderGraph::Engine::Skeleton
 
 	void Install()
 	{
-		// A site another plugin patched is fatal, since there is no engine path for its clears. All are checked before the first patch.
+		// All are checked before the first patch. A site another plugin patched is fatal, since the engine has no path for its clears.
 		const auto& sites = PatchSites();
 		for (const auto& site : sites) {
 			if (!Matches(site))

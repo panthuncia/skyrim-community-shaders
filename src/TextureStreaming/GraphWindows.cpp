@@ -11,6 +11,7 @@
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "Utils/AtomicStats.h"
 #include "Utils/D3D.h"
 #include "Vram/Attribution.h"
 
@@ -23,7 +24,6 @@
 #include <rhi_helpers.h>
 
 #include <atomic>
-#include <chrono>
 #include <format>
 #include <mutex>
 
@@ -31,7 +31,6 @@ namespace TextureStreaming::GraphWindows
 {
 	namespace
 	{
-		/** @brief Done once its window is installed. */
 		class Completion final : public PendingWindow
 		{
 		public:
@@ -73,20 +72,13 @@ namespace TextureStreaming::GraphWindows
 			std::vector<std::function<void()>> wakes;
 		};
 
-		/** @brief D3D11 objects go first, then the graph texture and memory once D3D11 is past them. */
+		/** @brief FrameTick lets go of the D3D11 objects first, then ReleaseAfterGpu takes the rest. Members go in reverse: descriptors, then memory. */
 		struct Retired
 		{
+			std::shared_ptr<org::memory::AllocatedResource> image;
+			std::shared_ptr<org::ExternalTextureResource> texture;
 			winrt::com_ptr<ID3D11ShaderResourceView> view;
 			winrt::com_ptr<ID3D11Resource> d3d11;
-			std::shared_ptr<org::ExternalTextureResource> texture;
-			std::shared_ptr<org::memory::AllocatedResource> image;
-		};
-
-		/** @brief Handed to ReleaseAfterGpu. Members go in reverse, descriptors then memory. */
-		struct GpuParts
-		{
-			std::shared_ptr<org::memory::AllocatedResource> image;
-			std::shared_ptr<org::ExternalTextureResource> texture;
 		};
 
 		struct Staged
@@ -107,8 +99,6 @@ namespace TextureStreaming::GraphWindows
 			std::atomic<std::uint64_t> serial{ 0 };
 			std::atomic<std::uint64_t> made{ 0 }, installFrames{ 0 }, installMicros{ 0 }, installMaxMicros{ 0 };
 			std::atomic<std::uint64_t> frameTicks{ 0 };
-			// Re-versions (Window::PrepareReversion, the relocation mover): prepared, shown in place of their window, refused for a
-			// window no texture shows, and the bytes shown.
 			std::atomic<std::uint64_t> movesPrepared{ 0 }, movesShown{ 0 }, movesUnshown{ 0 }, movedBytes{ 0 };
 		};
 
@@ -137,10 +127,8 @@ namespace TextureStreaming::GraphWindows
 	}
 
 	/**
-	* @brief One window: its memory, D3D11's wrap and view of it, and its graph texture with its bindless index. Immutable once shown.
-	* The relocation mover moves it by a re-version (org::relocation::IReversion): a new window in new memory, copied on the GPU in the
-	* frame boundary's relocation batch and then shown by the shell in place of this one, which goes once its imports let go of it, as a
-	* window the streamer replaced does.
+	* @brief Immutable once shown. The relocation mover moves it by a re-version: a new window in new memory, copied on the GPU in the frame
+	* boundary's relocation batch, which the shell then shows in place of this one.
 	*/
 	class Window final : public org::relocation::IReversion, public std::enable_shared_from_this<Window>
 	{
@@ -149,19 +137,18 @@ namespace TextureStreaming::GraphWindows
 		winrt::com_ptr<ID3D11Resource> d3d11;
 		winrt::com_ptr<ID3D11ShaderResourceView> view;
 		std::shared_ptr<org::ExternalTextureResource> texture;
-		// The texture's bindless index. The texture never moves in place, so it holds for the window's life.
+		// The texture never moves in place, so its bindless index holds for the window's life.
 		std::uint32_t index = 0;
-		// What a re-version makes again: the window's description, path and owner label, and the streamer's shell.
+		// What a re-version makes again.
 		D3D11_TEXTURE2D_DESC desc{};
 		std::string path;
 		Shell shell;
-		// When its shell stopped showing it (steady clock, ms), or 0.
+		// Steady clock, or 0 while its shell shows it.
 		mutable std::atomic<std::int64_t> hiddenAtMs{ 0 };
 
-		/** @brief The mover's worker. See IReversion: a copy of this window in new memory, shown at the commit if the shell still shows this one. */
 		std::unique_ptr<org::relocation::Relocation> PrepareReversion(org::relocation::IgnoreReason& a_why) override;
 
-		/** @brief Render thread, once nothing writes it any more: shown, or copied into. The mover may move it from now on. */
+		/** @brief Render thread, once nothing writes it any more. The mover may move it from now on. */
 		void Seal()
 		{
 			texture->SetContentLifetime(rhi::ContentLifetime::Static);
@@ -169,25 +156,22 @@ namespace TextureStreaming::GraphWindows
 				record->SetClass(org::relocation::Class::ReadOnly);
 		}
 
-		// Any thread. The render thread releases it in FrameTick.
+		// Any thread.
 		~Window()
 		{
 			// No import may find the texture after this.
 			RenderGraph::ImageRegistry::Retire(texture.get());
 			auto& state = S();
 			std::scoped_lock lock(state.mutex);
-			state.retired.push_back({ std::move(view), std::move(d3d11), std::move(texture), std::move(image) });
+			state.retired.push_back({ std::move(image), std::move(texture), std::move(view), std::move(d3d11) });
 		}
 	};
 
 	namespace
 	{
-		std::string GraphName(std::uint64_t a_serial)
-		{
-			return std::format("cs.texstream.window-{}", a_serial);
-		}
+		std::string GraphName(std::uint64_t a_serial) { return std::format("cs.texstream.window-{}", a_serial); }
 
-		/** @brief The window's memory from ORG's allocator, with an owner record so the mover sees it. Any thread. */
+		/** @brief With an owner record, so the mover sees it. Any thread. */
 		std::shared_ptr<org::memory::AllocatedResource> AllocateWindow(const D3D11_TEXTURE2D_DESC& a_desc, const std::string& a_path, bool a_compact)
 		{
 			const auto format = rhi::helpers::ToRHI(a_desc.Format);
@@ -219,9 +203,8 @@ namespace TextureStreaming::GraphWindows
 		}
 
 		/**
-		* @brief The wrap submits the mips' upload, so no graph pass copies them and the graph never rebuilds. Without mips
-		* (a re-version) the image is left Undefined for the relocation batch's copy to discard. Any thread. The import is safe off the render thread, the same path
-		* engine textures take.
+		* @brief Any thread. The wrap submits the mips' upload, so no graph pass copies them and the graph never rebuilds. Without mips
+		* (a re-version) the image is left Undefined for the relocation batch's copy to discard.
 		*/
 		std::shared_ptr<Window> MakeWindow(const std::string& a_path, const D3D11_TEXTURE2D_DESC& a_desc, std::shared_ptr<org::memory::AllocatedResource> a_image,
 			const std::vector<D3D11_SUBRESOURCE_DATA>* a_mips, Shell a_shell)
@@ -247,8 +230,7 @@ namespace TextureStreaming::GraphWindows
 			window->shell = std::move(a_shell);
 			// From here on the wrap's work may touch the image, so it goes only through the window's release.
 			window->image = std::move(a_image);
-			// A wrap without data would zero the image; the copy gives it its contents instead. With mips, FrameTick shows the window once
-			// they are in.
+			// A wrap without data would zero the image, and the copy fills it instead.
 			const auto flags = !a_mips ? RenderGraph::Engine::Native::WrapFlags::DeferInitialize : RenderGraph::Engine::Native::WrapFlags::ReadyLater;
 			window->d3d11 = runtime.WrapTexture(window->image->Resource(), wrap, info, a_path.c_str(), a_mips ? a_mips->data() : nullptr, flags);
 			if (!window->d3d11)
@@ -264,11 +246,10 @@ namespace TextureStreaming::GraphWindows
 			desc.format = format;
 			desc.hasSRV = true;
 			desc.srvFormat = format;
-			// Read by its index alone, which names the whole chain. One descriptor slot a window, where a device may have only 65,535.
+			// Read by its index alone. One descriptor slot a window, where a device may have only 65,535.
 			desc.wholeChainSrvOnly = true;
 			for (UINT mip = 0; mip < a_desc.MipLevels; ++mip)
 				desc.imageDimensions.push_back({ (std::max)(a_desc.Width >> mip, 1u), (std::max)(a_desc.Height >> mip, 1u), 0, 0 });
-			// No graph pass names it, so the graph never moves it out of its resting layout.
 			window->texture = RenderGraph::ImportGraphTexture(org::host::Device(*host), info.image, desc, name.c_str());
 			// Without a view its index would be another texture's.
 			if (!window->texture || !window->texture->HasSRV())
@@ -277,10 +258,9 @@ namespace TextureStreaming::GraphWindows
 			if (flags == RenderGraph::Engine::Native::WrapFlags::DeferInitialize)
 				window->texture->SeedInitialLayout(rhi::ResourceLayout::Undefined);
 			window->index = window->texture->GetSRVInfo(0).slot.index;
-			// An import of the window's texture returns this one.
 			RenderGraph::ImageRegistry::Register(reinterpret_cast<std::uint64_t>(info.image.image), { window->texture, nullptr,
 																										std::make_shared<const org::TextureDescription>(desc), "ORGWindows", name, RenderGraph::ImageRegistry::Kind::Made });
-			// The mover finds the window through its memory's record: the texture is the owner, and the window re-versions it.
+			// The mover finds the window through its memory's record.
 			if (auto* record = window->image->Record()) {
 				record->SetResourceID(window->texture->GetGlobalResourceID());
 				record->SetOwner(window->texture);
@@ -308,10 +288,9 @@ namespace TextureStreaming::GraphWindows
 			}
 			auto& runtime = RenderGraphRuntime::Get();
 			for (auto& parts : retired) {
-				// The D3D11 objects go first, so ReleaseAfterGpu counts from after their last use.
 				parts.view = nullptr;
 				parts.d3d11 = nullptr;
-				runtime.ReleaseAfterGpu(std::make_shared<GpuParts>(GpuParts{ std::move(parts.image), std::move(parts.texture) }));
+				runtime.ReleaseAfterGpu(std::make_shared<Retired>(std::move(parts)));
 			}
 		}
 	}
@@ -319,46 +298,40 @@ namespace TextureStreaming::GraphWindows
 	std::unique_ptr<org::relocation::Relocation> Window::PrepareReversion(org::relocation::IgnoreReason& a_why)
 	{
 		using org::relocation::IgnoreReason;
+		const auto ignore = [&](IgnoreReason a_reason) {
+			a_why = a_reason;
+			return nullptr;
+		};
 		auto& state = S();
-		if (!Available()) {
-			a_why = IgnoreReason::Unsupported;
-			return nullptr;
-		}
+		if (!Available())
+			return ignore(IgnoreReason::Unsupported);
 		// Only a window a shell shows can be shown again elsewhere. One the streamer replaced waits for its imports to let it go.
-		if (!shell.shows || !shell.replace || !shell.shows(*this)) {
+		if (!shell.shows(*this)) {
 			state.movesUnshown.fetch_add(1, std::memory_order_relaxed);
-			a_why = IgnoreReason::Stale;
-			return nullptr;
+			return ignore(IgnoreReason::Stale);
 		}
 		std::shared_ptr<Window> next;
 		try {
 			auto memory = AllocateWindow(desc, path, true);
-			if (!memory) {
-				a_why = IgnoreReason::NoRoom;
-				return nullptr;
-			}
+			if (!memory)
+				return ignore(IgnoreReason::NoRoom);
 			next = MakeWindow(path, desc, std::move(memory), nullptr, shell);
 		} catch (const std::exception& e) {
 			// A full descriptor heap. The window stays where it is.
 			static std::atomic_flag logged;
 			if (!logged.test_and_set())
 				logger::warn("[TextureStreaming] {}: could not be moved: {} (logged once)", path, e.what());
-			a_why = IgnoreReason::NoRoom;
-			return nullptr;
+			return ignore(IgnoreReason::NoRoom);
 		}
-		if (!next) {
-			a_why = IgnoreReason::Failed;
-			return nullptr;
-		}
+		if (!next)
+			return ignore(IgnoreReason::Failed);
 		auto relocation = std::make_unique<org::relocation::Relocation>();
 		relocation->resource = texture;
 		relocation->copyTarget = next->texture;
-		// The copy is queued behind this commit's work and runs later. The texture doesn't keep its memory, so a window let go meanwhile
-		// must not take it along.
+		// The copy runs later, and the texture doesn't keep its memory, so a window let go meanwhile must not take it along.
 		relocation->retired = image;
 		relocation->sizeBytes = image->Size();
-		// Render thread, at a commit after the one that queued the copy: the shell shows the copy if it still shows this window, and DCLF re-imports it
-		// as it does any new window. This window goes once its imports let go of it.
+		// Render thread, at a commit after the one that queued the copy.
 		relocation->adopt = [from = weak_from_this(), to = next]() {
 			const auto self = from.lock();
 			if (!self || !self->shell.replace(self, to))
@@ -392,65 +365,37 @@ namespace TextureStreaming::GraphWindows
 		}
 		std::vector<std::shared_ptr<Staged>> staged;
 		{
-			// The others stay for a later tick: a window is read by its index on any queue, so its mips must be in.
+			// A window is read by its index on any queue, so its mips must be in.
 			std::scoped_lock lock(state.mutex);
 			const auto waiting = std::ranges::stable_partition(state.staged,
-				[](const auto& a_item) { return !a_item->window || !RenderGraph::Engine::Native::ContentsReady(a_item->window->d3d11.get()); });
+				[](const auto& a_item) { return !RenderGraph::Engine::Native::ContentsReady(a_item->window->d3d11.get()); });
 			staged.assign(std::make_move_iterator(waiting.begin()), std::make_move_iterator(waiting.end()));
 			state.staged.erase(waiting.begin(), waiting.end());
 		}
 		if (staged.empty())
 			return;
-		const auto start = std::chrono::steady_clock::now();
-		// Their mips are in, so the shells may name them now.
+		const auto start = Util::SteadyNowNs();
 		for (const auto& item : staged) {
-			if (item->install)
-				item->install(item->window);
-			// Nothing writes it again.
-			if (item->window)
-				item->window->Seal();
+			item->install(item->window);
+			item->window->Seal();
 			item->completion->Finish();
 		}
 		state.made.fetch_add(staged.size(), std::memory_order_relaxed);
 		state.installFrames.fetch_add(1, std::memory_order_relaxed);
-		const auto micros = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
+		const auto micros = (Util::SteadyNowNs() - start) / 1000;
 		state.installMicros.fetch_add(micros, std::memory_order_relaxed);
-		if (micros > state.installMaxMicros.load(std::memory_order_relaxed))
-			state.installMaxMicros.store(micros, std::memory_order_relaxed);
+		Util::AtomicMax(state.installMaxMicros, micros);
 	}
 
-	std::uint64_t FrameTicks()
-	{
-		return S().frameTicks.load(std::memory_order_relaxed);
-	}
+	std::uint64_t FrameTicks() { return S().frameTicks.load(std::memory_order_relaxed); }
 
-	bool Available()
-	{
-		return S().ready.load(std::memory_order_acquire);
-	}
+	bool Available() { return S().ready.load(std::memory_order_acquire); }
 
-	ID3D11ShaderResourceView* ViewOf(const Window& a_window)
-	{
-		return a_window.view.get();
-	}
+	ID3D11ShaderResourceView* ViewOf(const Window& a_window) { return a_window.view.get(); }
 
-	std::uint32_t IndexOf(const Window& a_window)
-	{
-		return a_window.index;
-	}
+	std::uint32_t IndexOf(const Window& a_window) { return a_window.index; }
 
-	namespace
-	{
-		std::int64_t NowMs()
-		{
-			return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-		}
-	}
-
-	void NoteHidden(const Window& a_window)
-	{
-		a_window.hiddenAtMs.store(NowMs(), std::memory_order_relaxed);
-	}
+	void NoteHidden(const Window& a_window) { a_window.hiddenAtMs.store(Util::ClockNs() / 1'000'000, std::memory_order_relaxed); }
 
 	std::vector<LiveWindow> LiveWindows()
 	{
@@ -464,12 +409,12 @@ namespace TextureStreaming::GraphWindows
 					held.push_back(std::move(live));
 		}
 		// Out of the lock: shows takes the texture's, and a window this list held last takes the state's as it goes.
-		const auto now = NowMs();
+		const auto now = Util::ClockNs() / 1'000'000;
 		std::vector<LiveWindow> out;
 		out.reserve(held.size());
 		for (const auto& window : held) {
 			const auto hidden = window->hiddenAtMs.load(std::memory_order_relaxed);
-			out.push_back({ window->path, window->image ? window->image->Size() : 0, window->shell.shows && window->shell.shows(*window),
+			out.push_back({ window->path, window->image->Size(), window->shell.shows(*window),
 				hidden ? static_cast<double>(now - hidden) / 1000.0 : -1.0, window.use_count() - 1 });
 		}
 		return out;
@@ -482,7 +427,7 @@ namespace TextureStreaming::GraphWindows
 		Waiting waiting;
 		for (const auto& parts : state.retired) {
 			++waiting.count;
-			waiting.bytes += parts.image ? parts.image->Size() : 0;
+			waiting.bytes += parts.image->Size();
 		}
 		return waiting;
 	}

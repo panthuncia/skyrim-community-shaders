@@ -1,5 +1,4 @@
-// The Havok world split: its state, the input set, the world word that orders the tail's step against the main thread, and the public
-// API. See Physics.h. The hooks are in PhysicsHooks.cpp, the report in PhysicsReport.cpp.
+// The Havok world split: its state, the input set, the world word that orders the tail's step against the main thread, and the public API.
 
 #include "Simulation/Lane/Physics.h"
 #include "Simulation/Lane/PhysicsInternal.h"
@@ -25,10 +24,10 @@ namespace Simulation::Physics
 	namespace detail
 	{
 		bool g_installed = false;
-		std::atomic<bool> g_tailStep{ false };  // the split is installed and no unchecked Havok plugin is loaded (kDataLoaded)
+		std::atomic<bool> g_tailStep{ false };
 
-		// The Havok step's time globals: the time the next step advances, which is bhkWorld::SetFrameDelta's frame delta up to
-		// the cap, the psi-step size, the time over the cap and uMaxNumPhysicsStepsPerUpdate:HAVOK's value.
+		// The Havok step's time globals: the time the next step advances (bhkWorld::SetFrameDelta's delta up to the cap), the psi-step size, the time over
+		// the cap and uMaxNumPhysicsStepsPerUpdate:HAVOK's value.
 		float* g_stepTime = nullptr;                // SE 512261 / AE 389089
 		float* g_stepSize = nullptr;                // SE 512263 / AE 389091
 		float* g_carry = nullptr;                   // SE 525047 / AE 411517
@@ -38,14 +37,12 @@ namespace Simulation::Physics
 
 		std::atomic<DWORD> g_stepThread{ 0 };  // the thread running a step, or 0
 
-		/** @brief A step runs on another thread. */
+		/** @brief Whether a step runs on another thread. */
 		bool Beside() noexcept
 		{
 			const auto stepping = g_stepThread.load(std::memory_order_acquire);
 			return stepping != 0 && stepping != ::GetCurrentThreadId();
 		}
-
-		// ---- the segment ----
 
 		Stats g_stats;
 
@@ -57,8 +54,6 @@ namespace Simulation::Physics
 		double g_segmentSeconds = 0.0;
 
 		bool Counting() noexcept { return g_counting.load(std::memory_order_relaxed); }
-
-		// ---- the input set ----
 
 		std::mutex g_setLock;
 		std::vector<Entry> g_set;
@@ -73,7 +68,7 @@ namespace Simulation::Physics
 			return hk ? hk->world : nullptr;
 		}
 
-		/** @brief The step time the call would read now: an overlapped tail reads the lane step's copy (Lane's caves), others the global. */
+		/** @brief What the engine's call would read now. An overlapped tail reads the lane step's copy, others the global. */
 		float StepTimeNow()
 		{
 			if (!::FrameAnchors::IsMainThread() && Lane::TailOutstanding())
@@ -84,8 +79,7 @@ namespace Simulation::Physics
 		bool Record(RE::bhkRigidBody* a_body, const float* a_position, const float* a_rotation)
 		{
 			if (!WorldOf(a_body)) {
-				if (Counting())
-					g_stats.direct.fetch_add(1, std::memory_order_relaxed);
+				Tally(g_stats.direct);
 				return false;
 			}
 			Entry entry{ .body = a_body, .stepTime = StepTimeNow() };
@@ -93,33 +87,26 @@ namespace Simulation::Physics
 			std::copy_n(a_rotation, 4, entry.rotation);
 			std::scoped_lock lock(g_setLock);
 			if (const auto it = g_setIndex.find(a_body); it != g_setIndex.end()) {
-				// The last drive wins: a drive sets velocities from the body's current place, which only a step moves.
-				auto& kept = g_set[it->second];
-				std::copy_n(entry.position, 4, kept.position);
-				std::copy_n(entry.rotation, 4, kept.rotation);
-				kept.stepTime = entry.stepTime;
-				if (Counting())
-					g_stats.replaced.fetch_add(1, std::memory_order_relaxed);
+				// The last drive wins, since a drive sets velocities from the body's current place, which only a step moves.
+				g_set[it->second] = entry;
+				Tally(g_stats.replaced);
 				return true;
 			}
 			a_body->IncRefCount();
 			g_setIndex.emplace(a_body, static_cast<std::uint32_t>(g_set.size()));
 			g_set.push_back(entry);
-			if (Counting())
-				g_stats.queued.fetch_add(1, std::memory_order_relaxed);
+			Tally(g_stats.queued);
 			return true;
 		}
 
-		/** @brief The step's time inputs from the lane step's set. The stepping thread, before the step; nothing else runs then. */
+		/** @brief On the stepping thread, before the step, when nothing else runs. */
 		void RestoreStepTime()
 		{
 			if (!g_time.valid.exchange(false, std::memory_order_acq_rel))
 				return;
-			if (Counting())
-				g_stats.timeKept.fetch_add(1, std::memory_order_relaxed);
+			Tally(g_stats.timeKept);
 			if (*g_stepTime != g_time.frameDelta || *g_stepSize != g_time.stepSize) {
-				if (Counting())
-					g_stats.timeRestored.fetch_add(1, std::memory_order_relaxed);
+				Tally(g_stats.timeRestored);
 				*g_stepTime = g_time.frameDelta;
 				*g_stepSize = g_time.stepSize;
 			}
@@ -139,30 +126,23 @@ namespace Simulation::Physics
 				a->store(0, std::memory_order_relaxed);
 		}
 
-		// ---- the tail's step and the main thread ----
+		// One word holds who uses the world: the main thread's player phase (kWorldFront), its tick (kWorldTick: Player3D and the equip queue) or a short
+		// read (kWorldQuiet), a plugin's main-thread work (kWorldPlugin), a waiting join (kWorldJoining) and the tail's step proper (kWorldStep). Those
+		// of the main thread and the step proper exclude each other, but a waiting join lets the step go first.
 		//
-		// One word holds who uses the world: the main thread's player phase (kWorldFront), its main tick (kWorldTick, Player3D and the
-		// equip queue) or a short read (kWorldQuiet), a plugin's main-thread world work (kWorldPlugin), a join that waits for the tail
-		// (kWorldJoining), and the tail's step proper with its input set (kWorldStep). The Cell animations job holds the step until a player
-		// phase has ended after the lane pass released it, or the main thread idles 0.5 ms after its tick or sleeps in the
-		// update-rate cap (kWorldIdle), or a join waits: the step then runs beside the middle of a main pass (cull, capture, game frame),
-		// where the main thread does not use the world. The step proper itself waits while a player phase, tick, read or plugin's work
-		// runs, unless a join waits; a player phase, tick or plugin's work that finds it running waits for its end.
+		// The Cell animations job also holds the step until the next player phase has ended, a join waits or the main thread idles (kWorldIdle: it
+		// sleeps in the update-rate cap). The step then runs beside the middle of a main pass (cull, capture), which does not use the world.
 		constexpr std::uint32_t kWorldFront = 1, kWorldQuiet = 2, kWorldStep = 4, kWorldJoining = 8, kWorldTick = 16, kWorldIdle = 32, kWorldPlugin = 64;
 		std::atomic<std::uint32_t> g_world{ 0 };
 		std::atomic<std::uint64_t> g_frontEnds{ 0 };
-		// The main tick's end, counted and timed: a main thread that starts no player phase soon after it (a capped rate waits there,
-		// or the next pass is a lane pass, which joins first) lets the step start.
+		// A main thread that starts no player phase soon after its tick (a capped rate, or a lane pass next, which joins first) lets the step start.
 		std::atomic<std::uint64_t> g_tickEnds{ 0 }, g_tickEndNs{ 0 };
-		// A guess that the main thread is idle, and too early is safe: a player phase and the step still take turns by the bits above.
+		// A guess, and too early is safe: a player phase and the step still take turns by the bits above.
 		constexpr std::uint64_t kIdleAfterTickNs = 500'000;
 
-		void WakeWorld() noexcept
-		{
-			::WakeByAddressAll(&g_world);
-		}
+		void WakeWorld() noexcept { ::WakeByAddressAll(&g_world); }
 
-		/** @brief Waits while a_mask is set in the word; true if it waited. a_ns gets the time. Every clear of a bit wakes the word. */
+		/** @brief Waits while a_mask is set in the word. True if it waited, for a_ns. Every clear of a bit wakes the word. */
 		bool WaitWhile(std::uint32_t a_mask, std::uint64_t& a_ns) noexcept
 		{
 			auto s = g_world.load(std::memory_order_acquire);
@@ -178,7 +158,7 @@ namespace Simulation::Physics
 			return true;
 		}
 
-		/** @brief Main thread: sets a_bit once the step proper is not running; true if it waited (a_ns). */
+		/** @brief Main thread: sets a_bit once the step proper is not running. True if it waited, for a_ns. */
 		bool AcquireMain(std::uint32_t a_bit, std::uint64_t& a_ns) noexcept
 		{
 			bool waited = false;
@@ -198,7 +178,7 @@ namespace Simulation::Physics
 
 	namespace detail
 	{
-		/** @brief The tail's stepping thread: the step proper starts once no player phase, tick or read runs, or a join waits. */
+		/** @brief The tail's stepping thread: waits until the step proper may start. */
 		void AcquireStep() noexcept
 		{
 			std::uint64_t start = 0;
@@ -206,7 +186,7 @@ namespace Simulation::Physics
 				if ((s & (kWorldFront | kWorldTick | kWorldQuiet | kWorldPlugin)) && !(s & kWorldJoining)) {
 					if (!start)
 						start = Util::SteadyNowNs();
-					// FrontEnd, AtTickEnd, QuietEnd and PluginEnd clear their bits, and JoinBegin sets the join's, each with a wake.
+					// Whoever clears one of these bits or sets the join's wakes the word.
 					::WaitOnAddress(&g_world, &s, sizeof(s), INFINITE);
 					s = g_world.load(std::memory_order_acquire);
 					continue;
@@ -214,45 +194,33 @@ namespace Simulation::Physics
 				if (g_world.compare_exchange_weak(s, s | kWorldStep, std::memory_order_acq_rel, std::memory_order_acquire))
 					break;
 			}
-			if (start && Counting()) {
-				const auto ns = Util::SteadyNowNs() - start;
-				g_stats.stepStartWaits.fetch_add(1, std::memory_order_relaxed);
-				g_stats.stepStartNs.fetch_add(ns, std::memory_order_relaxed);
-				Util::AtomicMax(g_stats.stepStartMaxNs, ns);
-			}
+			if (start)
+				TallyWait(g_stats.stepStartWaits, g_stats.stepStartNs, g_stats.stepStartMaxNs, Util::SteadyNowNs() - start);
 		}
 
-		/** @brief The step's hold ends: the main thread's player phase and tick may go on. */
 		void EndStepHold() noexcept
 		{
 			if (g_world.fetch_and(~kWorldStep, std::memory_order_acq_rel) & kWorldStep)
 				WakeWorld();
 		}
 
-		/** @brief After the frame-job wait, before the lane's sync point (main thread). */
+		/** @brief Main thread, after the frame-job wait and before the lane's sync point. */
 		void AtTickFront()
 		{
-			// The tick's Player3D reads the player's controller and bodies, and its equip queue adds bodies: not beside the step.
+			// The tick's Player3D reads the player's controller and bodies, and its equip queue adds bodies.
 			if (g_tailStep.load(std::memory_order_relaxed)) {
 				std::uint64_t ns = 0;
 				const bool waited = AcquireMain(kWorldTick, ns);
-				if (Counting()) {
-					g_stats.ticks.fetch_add(1, std::memory_order_relaxed);
-					if (waited) {
-						g_stats.tickWaits.fetch_add(1, std::memory_order_relaxed);
-						g_stats.tickWaitNs.fetch_add(ns, std::memory_order_relaxed);
-						Util::AtomicMax(g_stats.tickWaitMaxNs, ns);
-					}
-				}
+				Tally(g_stats.ticks);
+				if (waited)
+					TallyWait(g_stats.tickWaits, g_stats.tickWaitNs, g_stats.tickWaitMaxNs, ns);
 			}
-			if (!Counting())
-				return;
-			g_stats.passes.fetch_add(1, std::memory_order_relaxed);
+			Tally(g_stats.passes);
 			if (Lane::MainOnlyPass())
-				g_stats.mainOnly.fetch_add(1, std::memory_order_relaxed);
+				Tally(g_stats.mainOnly);
 		}
 
-		/** @brief After the frame-job wait, after the lane's and CS's callbacks (main thread): the next pass's front begins. */
+		/** @brief Main thread, after the callbacks of the frame-job wait. */
 		void AtTickEnd()
 		{
 			if (g_tailStep.load(std::memory_order_relaxed)) {
@@ -272,8 +240,6 @@ namespace Simulation::Physics
 
 	bool WaitStepEnd() noexcept
 	{
-		if (!g_installed)
-			return false;
 		bool waited = false;
 		for (auto stepping = g_stepThread.load(std::memory_order_acquire); stepping != 0 && stepping != ::GetCurrentThreadId();
 			stepping = g_stepThread.load(std::memory_order_acquire)) {
@@ -284,15 +250,9 @@ namespace Simulation::Physics
 		return waited;
 	}
 
-	bool InSegment() noexcept
-	{
-		return g_counting.load(std::memory_order_relaxed);
-	}
+	bool InSegment() noexcept { return g_counting.load(std::memory_order_relaxed); }
 
-	bool TailStepAllowed() noexcept
-	{
-		return g_tailStep.load(std::memory_order_relaxed);
-	}
+	bool TailStepAllowed() noexcept { return g_tailStep.load(std::memory_order_relaxed); }
 
 	void FrontBegin() noexcept
 	{
@@ -300,14 +260,9 @@ namespace Simulation::Physics
 			return;
 		std::uint64_t waitedNs = 0;
 		const bool waited = AcquireMain(kWorldFront, waitedNs);
-		if (!Counting())
-			return;
-		g_stats.fronts.fetch_add(1, std::memory_order_relaxed);
-		if (waited) {
-			g_stats.frontWaits.fetch_add(1, std::memory_order_relaxed);
-			g_stats.frontWaitNs.fetch_add(waitedNs, std::memory_order_relaxed);
-			Util::AtomicMax(g_stats.frontWaitMaxNs, waitedNs);
-		}
+		Tally(g_stats.fronts);
+		if (waited)
+			TallyWait(g_stats.frontWaits, g_stats.frontWaitNs, g_stats.frontWaitMaxNs, waitedNs);
 	}
 
 	void FrontEnd() noexcept
@@ -321,17 +276,11 @@ namespace Simulation::Physics
 
 	void JoinBegin() noexcept
 	{
-		if (!g_installed)
-			return;
 		g_world.fetch_or(kWorldJoining, std::memory_order_acq_rel);
 		WakeWorld();
 	}
 
-	void JoinEnd() noexcept
-	{
-		if (g_installed)
-			g_world.fetch_and(~kWorldJoining, std::memory_order_acq_rel);
-	}
+	void JoinEnd() noexcept { g_world.fetch_and(~kWorldJoining, std::memory_order_acq_rel); }
 
 	void StepWindowOpen() noexcept
 	{
@@ -351,30 +300,23 @@ namespace Simulation::Physics
 				break;
 			}
 			waited = true;
-			// A pass with no player phase joins (loads, saves, pauses and moves are special passes, Lane::Join) or idles, and each wakes
-			// the word. After a tick's end the wait lasts until kIdleAfterTickNs has passed, rounded up to whole milliseconds.
+			// Every way a pass without a player phase goes on wakes the word. After a tick's end the wait lasts until kIdleAfterTickNs has passed.
 			DWORD timeout = INFINITE;
 			if (ticked && !idle)
 				timeout = static_cast<DWORD>((kIdleAfterTickNs - sinceTick + 999'999) / 1'000'000);
 			::WaitOnAddress(&g_world, &s, sizeof(s), timeout);
 			s = g_world.load(std::memory_order_acquire);
 		}
-		if (!Counting() || !waited)
+		if (!waited)
 			return;
-		const auto ns = Util::SteadyNowNs() - start;
-		g_stats.gateWaits.fetch_add(1, std::memory_order_relaxed);
-		g_stats.gateNs.fetch_add(ns, std::memory_order_relaxed);
-		Util::AtomicMax(g_stats.gateMaxNs, ns);
+		TallyWait(g_stats.gateWaits, g_stats.gateNs, g_stats.gateMaxNs, Util::SteadyNowNs() - start);
 		if (joined)
-			g_stats.gateAtJoin.fetch_add(1, std::memory_order_relaxed);
+			Tally(g_stats.gateAtJoin);
 		if (idled)
-			g_stats.gateIdle.fetch_add(1, std::memory_order_relaxed);
+			Tally(g_stats.gateIdle);
 	}
 
-	void StepWindowClose() noexcept
-	{
-		EndStepHold();
-	}
+	void StepWindowClose() noexcept { EndStepHold(); }
 
 	bool QuietBegin() noexcept
 	{
@@ -382,8 +324,7 @@ namespace Simulation::Physics
 			return true;
 		for (auto s = g_world.load(std::memory_order_acquire);;) {
 			if (s & kWorldStep) {
-				if (Counting())
-					g_stats.quietMisses.fetch_add(1, std::memory_order_relaxed);
+				Tally(g_stats.quietMisses);
 				return false;
 			}
 			if (g_world.compare_exchange_weak(s, s | kWorldQuiet, std::memory_order_acq_rel, std::memory_order_acquire))
@@ -432,12 +373,9 @@ namespace Simulation::Physics
 		/**
 		 * @brief Gives a lane step its whole time in the Havok step.
 		 *
-		 * Why it exists: Havok splits each step into at most uMaxNumPhysicsStepsPerUpdate psi steps, each no longer than the step
-		 * size. SSE Display Tweaks sets that size (fMaxTime) from the main passes' frame time. A lane step covers several
-		 * main passes, so its time is longer than the cap allows: Havok drops the rest into the carry, and the main-only passes'
-		 * own SetFrameDelta calls spend it, so physics would run 20-25% slow.
-		 * The lane step takes its whole time in the same number of psi steps, as the engine would at the lane's rate, with each
-		 * psi step at most 1/30 s.
+		 * Havok splits a step into at most uMaxNumPhysicsStepsPerUpdate psi steps no longer than the step size, which SSE Display Tweaks sets (fMaxTime)
+		 * from the main passes' frame time. A lane step covers several main passes, so the rest of its time would go to the carry, which the main-only
+		 * passes' SetFrameDelta calls spend, and physics would run 20-25% slow. So its psi steps get longer, up to 1/30 s.
 		 */
 		void KeepLaneStepTime() noexcept
 		{
@@ -450,15 +388,13 @@ namespace Simulation::Physics
 			*g_stepSize = (std::max)(*g_stepSize, size);
 			*g_stepTime = want;
 			*g_carry = 0.0f;
-			if (Counting())
-				g_stats.capRaised.fetch_add(1, std::memory_order_relaxed);
+			Tally(g_stats.capRaised);
 		}
 	}
 
 	void OnLaneStepTime() noexcept
 	{
-		if (Counting())
-			g_stats.laneUs.fetch_add(static_cast<std::uint64_t>(g_stepTime[1] * 1e6f), std::memory_order_relaxed);
+		Tally(g_stats.laneUs, static_cast<std::uint64_t>(g_stepTime[1] * 1e6f));
 		KeepLaneStepTime();
 		g_laneFrameDelta.store(*g_stepTime, std::memory_order_relaxed);
 		g_time.frameDelta = *g_stepTime;

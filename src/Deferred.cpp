@@ -79,9 +79,7 @@ namespace
 
 void Deferred::SetupResources()
 {
-	// The composite on the render graph.
 	DeferredComposite::Get().Setup();
-	// The GBuffer clears at the Prepass anchor, once the targets exist.
 	DeferredClears::Get().Setup();
 }
 
@@ -119,7 +117,6 @@ void Deferred::EarlyPrepasses()
 
 	globals::state->UpdateSharedData(false);
 
-	// The shadow maps have just been rendered.
 	CopyShadowLightData();
 
 	Feature::ForEachLoadedFeature("EarlyPrepass", [](Feature* feature) { feature->EarlyPrepass(); }, &Feature::FrameCallbacks::earlyPrepass);
@@ -163,7 +160,6 @@ void Deferred::DeferredPasses()
 	// samples this copy for edge fade and refraction.
 	RenderGraph::Engine::Native::Access::MustTake(RenderGraph::Engine::Skeleton::CopyPostZPrepassDepth(), "the finished opaque depth's copy");
 	sceneDepthFinal = true;
-	// The render graph's passes here, before the features' work below.
 	FrameAnchors::Run(FrameAnchors::Anchor::DeferredPasses);
 
 	bool interior = Util::IsInterior();
@@ -216,7 +212,6 @@ void Deferred::DeferredPasses()
 		globals::features::effects11.DrawSunRays();
 	}
 
-	// The render graph's passes here, after the composite: Effects11's rays.
 	FrameAnchors::Run(FrameAnchors::Anchor::PostComposite);
 }
 
@@ -316,7 +311,7 @@ void Deferred::ResetBlendStates()
 
 namespace
 {
-	/** @brief The sun's cascade record. a_transform gives a descriptor's light transform. */
+	/** @brief a_transform gives a descriptor's light transform. */
 	Deferred::DirectionalShadowLightData CascadeRecord(const float* a_start, const float* a_end, std::size_t a_descriptors, std::size_t a_maps, auto&& a_transform)
 	{
 		Deferred::DirectionalShadowLightData dd{};
@@ -339,7 +334,7 @@ namespace
 bool Deferred::GetDirectionalShadowLightData(DirectionalShadowLightData& a_out)
 {
 	ZoneScoped;
-	// CS's render side reads the casters' light set, made on the game side after the maps' bookkeeping.
+	// Made on the game side after the maps' bookkeeping.
 	if (const auto* set = DCLF::Features::Shadows::Native::RenderSet(); set && !Snapshot::EngineReads::InCapture()) {
 		if (!set->sun.light)
 			return false;
@@ -375,7 +370,6 @@ Deferred::DirectionalShadowLatch Deferred::LatchDirectionalShadow()
 
 namespace
 {
-	// The last sun shadow record, which a frame with no sun shadow light keeps.
 	Deferred::DirectionalShadowLightData g_lastDirectionalShadow{};
 }
 
@@ -459,14 +453,12 @@ void Deferred::Hooks::Main_RenderShadowMaps::thunk()
 	if (PluginsOnly::active)
 		return;
 	NativeHooks::Fired<Main_RenderShadowMaps>();
-	// DCLF's pre-hook: the scene graph and the main culling are final here, the shadow views are drawn
-	// inside the call, and the main accumulator's passes are complete only once it returns.
+	// The scene graph and the main culling are final here, and the shadow views are drawn inside the call.
 	globals::features::drawcallLimitFix.BeforeShadowMaps();
-	// The occlusion maps DCLF draws this frame, set up and cleared before the engine's shadow maps (whose state
-	// setup follows): DCLF's shadow epoch below draws them with the shadow views.
+	// Set up and cleared before the shadow maps' own state. DCLF's shadow epoch below draws them with the shadow views.
 	globals::features::skylighting.RenderOcclusionAtShadowMaps();
 	globals::features::drawcallLimitFix.RenderPrecipitationAtShadowMaps();
-	// CS renders the kept lights' shadow maps itself (DCLF's Features/Shadows/Native); the engine's function is not entered.
+	// CS renders the kept lights' shadow maps itself; the engine's function is not entered.
 	DCLF::Features::Shadows::Native::RenderShadowMaps();
 	globals::features::drawcallLimitFix.AfterShadowMaps();
 	globals::deferred->EarlyPrepasses();
@@ -498,8 +490,7 @@ void Deferred::WorldStart()
 void Deferred::WorldOpaqueEnd()
 {
 	if (globals::state->inWorld) {
-		// The opaque batches are done: DCLF draws its objects where the engine would have, before anything
-		// that blends onto or tests against them.
+		// DCLF draws its objects where the engine would have, before anything that blends onto or tests against them.
 		if (globals::features::drawcallLimitFix.loaded)
 			globals::features::drawcallLimitFix.AfterOpaquePass();
 
@@ -510,7 +501,7 @@ void Deferred::WorldOpaqueEnd()
 
 	EndDeferred();
 
-	// The main pass's membrane group (AE 106587) follows the blended decals. DCLF draws the world's membranes here.
+	// The main pass's membrane group (AE 106587) follows the blended decals.
 	if (globals::state->inWorld && globals::features::drawcallLimitFix.loaded)
 		globals::features::drawcallLimitFix.DrawMembranes();
 }

@@ -14,7 +14,7 @@ namespace Compat::LocalMapUpgrade
 		constexpr const char* kSender = "LocalMapUpgrade";
 		constexpr const char* kSettings = "Data\\SKSE\\Plugins\\LocalMapUpgrade.ini";
 
-		/** @brief The message's data: the mod's functions to set and get its look. */
+		/** @brief The message's data. */
 		struct Functions
 		{
 			void (*set)(std::int32_t a_shape, std::int32_t a_style) = nullptr;
@@ -51,10 +51,7 @@ namespace Compat::LocalMapUpgrade
 			logger::warn("[Compat] Local Map Upgrade: its messages can't be read; the local map is drawn as without it");
 	}
 
-	bool Heard()
-	{
-		return g_functions.get != nullptr;
-	}
+	bool Heard() { return g_functions.get != nullptr; }
 
 	LocalMapLook Read()
 	{

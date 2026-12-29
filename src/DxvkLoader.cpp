@@ -10,11 +10,8 @@ namespace DxvkLoader
 {
 	namespace
 	{
-		/** @brief DXVK's foreign object resolver: the DXVK object a Tripwire handle wraps, null for a native one. Any thread. */
-		IUnknown* __stdcall ResolveForeignObject(IUnknown* a_object)
-		{
-			return RenderGraph::Engine::Tripwire::UnwrapObject(a_object);
-		}
+		/** @brief The DXVK object a Tripwire handle wraps, null for a native one. Any thread. */
+		IUnknown* __stdcall ResolveForeignObject(IUnknown* a_object) { return RenderGraph::Engine::Tripwire::UnwrapObject(a_object); }
 
 		std::string ModuleNameAt(const void* a_address)
 		{
@@ -28,14 +25,11 @@ namespace DxvkLoader
 		}
 
 		/**
-		 * @brief An export's address read from the module's own export table, not through GetProcAddress.
+		 * @brief An export's address from the module's own export table.
 		 *
-		 * Capture tools that hook D3D11 (RenderDoc, loaded in-process by the RenderDoc feature) hook
-		 * GetProcAddress too, and match the libraries they hook by name substring: `dxvk_d3d11.dll` counts
-		 * as `d3d11.dll` and `dxvk_dxgi.dll` as `dxgi.dll`. GetProcAddress on the DXVK DLLs then returns the
-		 * tool's own entry point, which forwards to the *system* runtime, and the call fails later on whatever
-		 * only DXVK supports. The export table is data in the mapped image and cannot be redirected. A mismatch with GetProcAddress
-		 * is logged with the module that answered, so an interposer is named in the log instead of guessed.
+		 * Capture tools that hook D3D11 (RenderDoc) hook GetProcAddress too, and match the libraries by name substring, so `dxvk_d3d11.dll`
+		 * counts as `d3d11.dll`. GetProcAddress then returns the tool's own entry point, which forwards to the system's runtime. The log names
+		 * the module that answered.
 		 */
 		FARPROC ResolveExport(HMODULE a_module, const char* a_name)
 		{
@@ -71,7 +65,7 @@ namespace DxvkLoader
 		}
 	}
 
-	// Resolve relative to the plugin for mod-manager VFS compatibility.
+	// Relative to the plugin, for the mod managers' virtual file systems.
 	std::filesystem::path GetRuntimeDir()
 	{
 		HMODULE self = nullptr;
@@ -101,19 +95,17 @@ namespace DxvkLoader
 				::SetEnvironmentVariableW(L"DXVK_LOG_PATH", logDir->wstring().c_str());
 			// path::string() throws on a letter the ANSI code page doesn't have.
 			const auto dirText = Util::PathHelpers::ToUtf8(dir);
-			const auto dxgiPath = (dir / L"dxvk_dxgi.dll").wstring();
-			const auto d3d11Path = (dir / L"dxvk_d3d11.dll").wstring();
 			// dxvk_d3d11.dll imports dxvk_dxgi.dll by base name.
-			if (!::LoadLibraryExW(dxgiPath.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) {
-				logger::error("[DXVK] other plugins' device: dxvk_dxgi.dll did not load from '{}' (error {})", dirText, ::GetLastError());
+			const auto load = [&](const char* a_name) {
+				const HMODULE loaded = ::LoadLibraryExW((dir / a_name).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+				if (!loaded)
+					logger::error("[DXVK] other plugins' device: {} did not load from '{}' (error {})", a_name, dirText, ::GetLastError());
+				return loaded;
+			};
+			const HMODULE module = load("dxvk_dxgi.dll") ? load("dxvk_d3d11.dll") : nullptr;
+			if (!module)
 				return nullptr;
-			}
-			const HMODULE module = ::LoadLibraryExW(d3d11Path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-			if (!module) {
-				logger::error("[DXVK] other plugins' device: dxvk_d3d11.dll did not load from '{}' (error {})", dirText, ::GetLastError());
-				return nullptr;
-			}
-			// A plugin that passes an engine handle to the device's contexts gets null in its place (a native handle wraps nothing).
+			// A plugin that passes an engine handle to the device's contexts gets null in its place.
 			if (const auto resolver = reinterpret_cast<void(__stdcall*)(IUnknown * (__stdcall*)(IUnknown*))>(ResolveExport(module, "dxvkSetForeignObjectResolver")))
 				resolver(&ResolveForeignObject);
 			else

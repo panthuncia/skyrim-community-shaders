@@ -1,4 +1,3 @@
-// Occlusion queries the render graph counts. See OcclusionQueries.h.
 
 #include "EnginePorts/Queries/OcclusionQueries.h"
 #include "RenderGraph/Fatal.h"
@@ -29,7 +28,6 @@ namespace RenderGraph::Engine::OcclusionQueries
 {
 	namespace
 	{
-		// The first answers are logged one by one, then a summary per slot every kSummaryReads answers.
 		constexpr std::uint32_t kLoggedAnswers = 12;
 		constexpr std::uint32_t kSummaryReads = 100;
 
@@ -37,31 +35,26 @@ namespace RenderGraph::Engine::OcclusionQueries
 
 		struct Slot
 		{
-			bool begun = false;  // a Bracket began it
+			bool begun = false;
 			bool ready = false;
-			bool taken = false;  // its answer was taken (Take)
+			bool taken = false;  // by Take
 			std::uint64_t tag = 0;
 			std::uint32_t value = 0;
 			std::uint32_t last = 0;
-			std::shared_ptr<Ring> ring;  // possibly the last reference; see Globals::mutex
+			std::shared_ptr<Ring> ring;  // possibly the last reference. See Globals::mutex
 			std::uint32_t range = 0;
 			std::uint64_t generation = 0;
 			std::uint32_t reads = 0, notReady = 0, minimum = UINT32_MAX, maximum = 0;
 			std::uint64_t sum = 0;
 		};
 
-		struct Counters
-		{
-			std::atomic<std::uint64_t> answers{ 0 }, notReady{ 0 }, skipped{ 0 };
-		};
-
 		struct Globals
 		{
-			// The order is RunSlotsRegistry's lock, this one, a ring's chunkMutex: the registry calls MoveRun and DropRun under its own.
-			// ~State takes the registry's lock, so a slot's ring is let go only after this one, and never below MoveRun or DropRun.
+			// Taken after RunSlotsRegistry's lock and before a ring's chunkMutex: the registry calls MoveRun and DropRun under its own. ~State takes the
+			// registry's lock, so a slot's ring is let go only after this one, and never below MoveRun or DropRun.
 			std::mutex mutex;
 			std::array<Slot, kSlots> slots;
-			Counters counters;
+			std::atomic<std::uint64_t> answers{ 0 }, notReady{ 0 }, skipped{ 0 };
 			std::uint32_t logged = 0;
 		};
 
@@ -77,7 +70,9 @@ namespace RenderGraph::Engine::OcclusionQueries
 			return log;
 		}
 
-		/** @brief Mutex held. The ring stays in the slot until Take or the next Bracket lets it go outside the locks. */
+		// These need Globals::mutex.
+
+		/** @brief The ring stays in the slot until Take or the next Bracket lets it go outside the locks. */
 		void Deliver(Slot& a_slot, std::uint32_t a_value)
 		{
 			a_slot.value = a_value;
@@ -85,7 +80,6 @@ namespace RenderGraph::Engine::OcclusionQueries
 			a_slot.ready = true;
 		}
 
-		/** @brief Mutex held. */
 		void NoteAnswer(Globals& a_globals, std::int32_t a_index, Slot& a_slot)
 		{
 			++a_slot.reads;
@@ -106,16 +100,12 @@ namespace RenderGraph::Engine::OcclusionQueries
 			}
 		}
 
-		/** @brief Mutex held. */
 		void SkipSlot(Globals& a_globals, Slot& a_slot, std::string_view a_why)
 		{
 			Deliver(a_slot, a_slot.last);
-			a_globals.counters.skipped.fetch_add(1, std::memory_order_relaxed);
+			a_globals.skipped.fetch_add(1, std::memory_order_relaxed);
 			Skips().Report(a_why);
 		}
-
-		/** @brief Mutex held. Reads a range's counts once its work is done, either at the lease's next commit or when its GPU point is reached. */
-		bool Harvest(Globals& a_globals, Ring& a_ring, std::uint32_t a_range, bool a_retired);
 	}
 
 	struct QueryRing::State
@@ -127,10 +117,10 @@ namespace RenderGraph::Engine::OcclusionQueries
 			std::uint64_t generation = 0;
 			std::uint64_t frame = 0;  // the render frame of its last commit
 			bool committed = false, submitted = false, harvested = false;
-			bool unresolved = false;  // its pass had not declared the readback, so nothing was resolved into it
+			bool unresolved = false;  // its pass had not declared the readback
 			org::GpuPoint point;
 			std::uint64_t seals = 0;
-			bool sealed = false;  // point is a seal's, taken after the run was submitted (Harvest)
+			bool sealed = false;  // point is a seal's, taken after the run was submitted
 		};
 
 		struct Chunk
@@ -140,13 +130,13 @@ namespace RenderGraph::Engine::OcclusionQueries
 		};
 
 		std::string name;
-		mutable rhi::Device device;  // ChunkOf makes pools from a const ring
+		rhi::Device device;
 		std::uint32_t perRun = 0;
 		std::uint64_t stride = 8;
-		// Grown at commit on the render thread and read at record time on any thread. A chunk never moves.
+		// Grown on the render thread and read at record time on any thread. A chunk never moves.
 		mutable std::mutex chunkMutex;
-		mutable std::vector<std::unique_ptr<Chunk>> chunks;
-		std::vector<Run> runs;  // by lease index, guarded by the globals' mutex
+		std::vector<std::unique_ptr<Chunk>> chunks;
+		std::vector<Run> runs;  // by lease index, under Globals::mutex
 		std::uint32_t lastCommitted = ~0u;
 		std::uint64_t generations = 0;
 
@@ -170,41 +160,41 @@ namespace RenderGraph::Engine::OcclusionQueries
 
 		static std::uint32_t ChunkIndex(std::uint32_t a_range) { return a_range / QueryRing::kRunsPerChunk; }
 
-		/** @brief With a_make, on the render thread at commit, makes a new chunk. Null if not made or on failure, logged once. */
-		Chunk* ChunkOf(std::uint32_t a_range, bool a_make = false, bool* a_made = nullptr) const
+		Chunk* ChunkOf(std::uint32_t a_range) const
 		{
 			const std::uint32_t index = ChunkIndex(a_range);
 			const std::scoped_lock lock(chunkMutex);
-			if (chunks.size() <= index) {
-				if (!a_make)
-					return nullptr;
-				chunks.resize(static_cast<std::size_t>(index) + 1);
+			return index < chunks.size() ? chunks[index].get() : nullptr;
+		}
+
+		/** @brief Render thread. Makes every chunk up to a_range's. Returns whether it made one. */
+		bool MakeChunks(std::uint32_t a_range)
+		{
+			const std::scoped_lock lock(chunkMutex);
+			const auto before = chunks.size();
+			while (chunks.size() <= ChunkIndex(a_range)) {
+				const auto index = chunks.size();
+				auto& chunk = *chunks.emplace_back(std::make_unique<Chunk>());
+				rhi::QueryPoolDesc desc{};
+				desc.type = rhi::QueryType::Occlusion;
+				desc.count = QueryRing::kRunsPerChunk * perRun;
+				if (device.CreateQueryPool(desc, chunk.pool) == rhi::Result::Ok && chunk.pool) {
+					chunk.pool->SetName(std::format("{}.pool{}", name, index).c_str());
+					chunk.readback = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, rhi::HeapType::Readback, stride * desc.count);
+					if (chunk.readback)
+						chunk.readback->SetName(std::format("{}.readback{}", name, index));
+				}
+				if (!chunk.pool || !chunk.readback)
+					RenderGraph::Fatal("occlusion queries", std::format("{}: no query pool or readback for lease indices from {}", name, index * QueryRing::kRunsPerChunk));
 			}
-			auto& chunk = chunks[index];
-			if (chunk || !a_make)
-				return chunk.get();
-			auto made = std::make_unique<Chunk>();
-			rhi::QueryPoolDesc desc{};
-			desc.type = rhi::QueryType::Occlusion;
-			desc.count = QueryRing::kRunsPerChunk * perRun;
-			if (device.CreateQueryPool(desc, made->pool) == rhi::Result::Ok && made->pool) {
-				made->pool->SetName(std::format("{}.pool{}", name, index).c_str());
-				made->readback = org::Buffer::CreateShared(rhi::ContentLifetime::Transient, rhi::HeapType::Readback, stride * desc.count);
-				if (made->readback)
-					made->readback->SetName(std::format("{}.readback{}", name, index));
-			}
-			if (!made->pool || !made->readback)
-				RenderGraph::Fatal("occlusion queries", std::format("{}: no query pool or readback for lease indices from {}", name, index * QueryRing::kRunsPerChunk));
-			chunk = std::move(made);
-			if (a_made)
-				*a_made = true;
-			return chunk.get();
+			return chunks.size() != before;
 		}
 		std::uint32_t First(std::uint32_t a_range) const { return (a_range % QueryRing::kRunsPerChunk) * perRun; }
 	};
 
 	namespace
 	{
+		/** @brief Mutex held. Reads a range's counts once its work is done, either at the lease's next commit or when its GPU point is reached. */
 		bool Harvest(Globals& a_globals, Ring& a_ring, std::uint32_t a_range, bool a_retired)
 		{
 			if (a_range >= a_ring.runs.size())
@@ -218,7 +208,7 @@ namespace RenderGraph::Engine::OcclusionQueries
 				auto& slot = a_globals.slots[a_index];
 				return !slot.ready && slot.ring.get() == &a_ring && slot.range == a_range && slot.generation == run.generation ? &slot : nullptr;
 			};
-			// A stage run not yet submitted is not ready until the stage submits it or its lease comes round.
+			// A stage run is not ready until the stage submits it or its lease comes round.
 			if (!run.submitted && !run.unresolved && !a_retired)
 				return false;
 			if (!run.submitted || run.unresolved) {
@@ -229,7 +219,7 @@ namespace RenderGraph::Engine::OcclusionQueries
 				run.harvested = true;
 				return true;
 			}
-			// The first seal after Executed covers the run, and its point is the run's.
+			// The first seal after Executed covers the run.
 			if (!a_retired && !run.sealed) {
 				auto* host = RenderGraphRuntime::Get().Host();
 				if (!host || host->Seals() <= run.seals)
@@ -245,25 +235,16 @@ namespace RenderGraph::Engine::OcclusionQueries
 			if (chunk)
 				chunk->readback->GetAPIResource().Map(&mapped);
 			const auto* counts = static_cast<const std::uint64_t*>(mapped);
-			// A slot several queries count answers their sum.
 			std::array<std::uint64_t, kSlots> sums{};
-			std::array<bool, kSlots> named{};
-			for (std::uint32_t i = 0; i < run.slots.size(); ++i) {
-				const auto index = run.slots[i];
-				if (!bound(index))
-					continue;
-				named[index] = true;
-				if (counts)
+			for (std::uint32_t i = 0; i < run.slots.size(); ++i)
+				if (const auto index = run.slots[i]; counts && bound(index))
 					sums[index] += counts[(std::uint64_t(a_ring.First(a_range)) + i) * a_ring.stride / sizeof(std::uint64_t)];
-			}
 			for (std::uint32_t index = 0; index < kSlots; ++index) {
-				if (!named[index])
-					continue;
-				auto& slot = a_globals.slots[index];
-				if (counts)
-					Deliver(slot, static_cast<std::uint32_t>((std::min)(sums[index], std::uint64_t{ UINT32_MAX })));
-				else
-					SkipSlot(a_globals, slot, "its readback could not be mapped");
+				auto* slot = bound(static_cast<std::int32_t>(index));
+				if (slot && counts)
+					Deliver(*slot, static_cast<std::uint32_t>((std::min)(sums[index], std::uint64_t{ UINT32_MAX })));
+				else if (slot)
+					SkipSlot(a_globals, *slot, "its readback could not be mapped");
 			}
 			if (mapped)
 				chunk->readback->GetAPIResource().Unmap(0, 0);
@@ -281,20 +262,16 @@ namespace RenderGraph::Engine::OcclusionQueries
 		state->name = std::string(a_name);
 		state->device = host->Device();
 		state->perRun = a_perRun;
-		// A pool that cannot be made at all fails the client's setup.
-		{
-			rhi::QueryPoolDesc desc{};
-			desc.type = rhi::QueryType::Occlusion;
-			desc.count = kRunsPerChunk * a_perRun;
-			rhi::QueryPoolPtr probe;
-			if (state->device.CreateQueryPool(desc, probe) != rhi::Result::Ok || !probe)
-				RenderGraph::Fatal("occlusion queries", std::format("{}: no occlusion query pool of {}", state->name, desc.count));
-			state->stride = (std::max)(probe->GetQueryResultInfo().elementSize, 8u);
-		}
-		// Make every chunk play reaches now, so the first build declares their readbacks and no commit forces a rebuild mid-play.
-		for (std::uint32_t chunk = 0; chunk < kSetupChunks; ++chunk)
-			if (!state->ChunkOf(chunk * kRunsPerChunk, true))
-				return nullptr;
+		// Only asked for the size of a result.
+		rhi::QueryPoolDesc desc{};
+		desc.type = rhi::QueryType::Occlusion;
+		desc.count = kRunsPerChunk * a_perRun;
+		rhi::QueryPoolPtr probe;
+		if (state->device.CreateQueryPool(desc, probe) != rhi::Result::Ok || !probe)
+			RenderGraph::Fatal("occlusion queries", std::format("{}: no occlusion query pool of {}", state->name, desc.count));
+		state->stride = (std::max)(probe->GetQueryResultInfo().elementSize, 8u);
+		// Every chunk play reaches is made now, so the first build declares their readbacks and no commit forces a rebuild mid-play.
+		state->MakeChunks(kSetupChunks * kRunsPerChunk - 1);
 		logger::info("[ORG] occlusion queries: {}: {} queries a run, in pools of {} runs; {} lease indices made at setup", state->name, a_perRun, kRunsPerChunk,
 			kSetupChunks * kRunsPerChunk);
 		return std::make_shared<QueryRing>(std::move(state));
@@ -306,12 +283,8 @@ namespace RenderGraph::Engine::OcclusionQueries
 	{
 		const std::scoped_lock lock(state->chunkMutex);
 		std::vector<std::shared_ptr<org::Resource>> readbacks;
-		// Chunks are made in lease order, so the made ones are a prefix.
-		for (const auto& chunk : state->chunks) {
-			if (!chunk)
-				break;
+		for (const auto& chunk : state->chunks)
 			readbacks.push_back(chunk->readback);
-		}
 		return readbacks;
 	}
 
@@ -350,7 +323,7 @@ namespace RenderGraph::Engine::OcclusionQueries
 		if (!chunk)
 			return;
 		if (State::ChunkIndex(a_run.lease) >= a_declared) {
-			// The pass was built before the chunk existed, so its readback is not declared.
+			// The pass was built before the chunk existed.
 			auto& globals = Get();
 			const std::scoped_lock lock(globals.mutex);
 			if (a_run.lease < state->runs.size())
@@ -371,13 +344,10 @@ namespace RenderGraph::Engine::OcclusionQueries
 	bool QueryRing::Commit(const org::RunRef& a_run, std::span<const std::int32_t> a_slots, std::uint32_t a_first)
 	{
 		const std::uint32_t range = a_run.lease;
-		// Make the chunk here, never at record time, so every readback a pass writes is one it declared.
-		bool made = false;
-		for (std::uint32_t chunk = 0; chunk <= State::ChunkIndex(range); ++chunk)
-			state->ChunkOf(chunk * kRunsPerChunk, true, &made);
-		// A stage commits into its staging run and records the run it submits: the registry moves this run there only when told the
-		// ring stored at this lease index (RunSlotsRegistry::MoveAll asks only those). Before the globals' lock, which MoveRun takes
-		// under the registry's.
+		// Made here, never at record time, so every readback a pass writes is one it declared.
+		const bool made = state->MakeChunks(range);
+		// The registry moves a staging run's commit only for a ring that stored at its lease index. Before the globals' lock, which MoveRun takes under the
+		// registry's.
 		::RenderGraph::RunSlotsRegistry::NoteStored(&state->mover, range);
 		auto& globals = Get();
 		std::array<std::shared_ptr<State>, kSlots> replaced;  // let go after the lock
@@ -385,8 +355,8 @@ namespace RenderGraph::Engine::OcclusionQueries
 		if (state->runs.size() <= range)
 			state->runs.resize(static_cast<std::size_t>(range) + 1);
 		auto& run = state->runs[range];
-		// Another tap of the same run adds its queries. A run dropped before its submission left its record here, so the frame tells
-		// a stage's next tap from a later frame's use of the same staging run.
+		// Another tap of the same run adds its queries. A run dropped before its submission left its record here, so the frame tells a stage's next tap
+		// from a later frame's use of the same staging run.
 		const auto frame = RenderGraph::FrameClock::BeginFrame();
 		const bool same = run.committed && !run.harvested && run.ref == a_run && !run.submitted && run.frame == frame;
 		if (!same) {
@@ -430,8 +400,7 @@ namespace RenderGraph::Engine::OcclusionQueries
 				return;
 		}
 		// Record time never makes a chunk, so make it now.
-		for (std::uint32_t chunk = 0; chunk <= State::ChunkIndex(a_to.lease); ++chunk)
-			ring.ChunkOf(chunk * QueryRing::kRunsPerChunk, true);
+		ring.MakeChunks(a_to.lease);
 		const std::scoped_lock lock(globals.mutex);
 		if (ring.runs.size() <= a_to.lease)
 			ring.runs.resize(static_cast<std::size_t>(a_to.lease) + 1);
@@ -448,8 +417,7 @@ namespace RenderGraph::Engine::OcclusionQueries
 
 	void QueryRing::State::Mover::DropRun(const org::RunRef& a_run) const
 	{
-		// A run the ring did not commit this time. The record there is an earlier run's, whose GPU work is done, since the host
-		// drops it only once it may write the lease again: it is harvested now and the record cleared.
+		// The record is an earlier run's, whose GPU work is done, since the host drops the lease only once it may write it again.
 		auto& ring = *state;
 		auto& globals = Get();
 		const std::scoped_lock lock(globals.mutex);
@@ -495,13 +463,9 @@ namespace RenderGraph::Engine::OcclusionQueries
 		auto& entry = globals.slots[slot];
 		if (entry.ready)
 			return;
-		bool submitted = false;
+		const auto* run = entry.ring ? &entry.ring->runs[entry.range] : nullptr;
 		// A stage run is submitted at the stage's commit, after the bracket. Its count comes then, or the slot skips when the lease comes round.
-		if (entry.ring) {
-			const auto& run = entry.ring->runs[entry.range];
-			submitted = run.generation == entry.generation && run.committed;
-		}
-		if (!submitted)
+		if (!run || run->generation != entry.generation || !run->committed)
 			SkipSlot(globals, entry, "its bracket's draw was not submitted");
 	}
 
@@ -534,10 +498,10 @@ namespace RenderGraph::Engine::OcclusionQueries
 			Harvest(globals, *entry.ring, entry.range, false);
 		if (!entry.ready) {
 			++entry.notReady;
-			globals.counters.notReady.fetch_add(1, std::memory_order_relaxed);
+			globals.notReady.fetch_add(1, std::memory_order_relaxed);
 			return false;
 		}
-		globals.counters.answers.fetch_add(1, std::memory_order_relaxed);
+		globals.answers.fetch_add(1, std::memory_order_relaxed);
 		NoteAnswer(globals, a_slot, entry);
 		entry.taken = true;
 		released = std::move(entry.ring);
@@ -548,7 +512,7 @@ namespace RenderGraph::Engine::OcclusionQueries
 
 	std::string Status()
 	{
-		const auto& c = Get().counters;
+		const auto& c = Get();
 		return std::format("{} answers, {} not-ready polls, {} skipped", c.answers.load(), c.notReady.load(), c.skipped.load());
 	}
 }

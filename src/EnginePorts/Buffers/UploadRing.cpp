@@ -1,4 +1,3 @@
-// The upload ring. See UploadRing.h.
 
 #include "EnginePorts/Buffers/UploadRing.h"
 

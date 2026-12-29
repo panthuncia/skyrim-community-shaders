@@ -1,5 +1,4 @@
-// The simulation lane's reports and diagnostics: the tail's exit report, the CS_SIM_LANE_WATCH data
-// breakpoints on the frame-delta globals and the CS_SIM_LANE_PROBE hit counts.
+// The simulation lane's exit report, the CS_SIM_LANE_WATCH data breakpoints and the CS_SIM_LANE_PROBE hit counts.
 
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Lane/LaneInternal.h"
@@ -50,7 +49,7 @@ namespace Simulation::Lane
 
 	namespace detail
 	{
-		/** @brief Sets the data breakpoints on every thread of the process but the main one. Main thread, once. */
+		/** @brief Every thread of the process but the main one. Main thread, once. */
 		void ArmDeltaWatch()
 		{
 			g_watch.armed = true;
@@ -75,7 +74,7 @@ namespace Simulation::Lane
 					context.ContextFlags = CONTEXT_DEBUG_REGISTERS;
 					if (GetThreadContext(thread, &context)) {
 						context.Dr0 = reinterpret_cast<DWORD64>(g_delta);
-						// realTimeDelta has no reader in the tail; the Havok world's step time (just below its frame delta) is watched instead.
+						// realTimeDelta has no reader in the tail, so the Havok world's step time (just below its frame delta) is watched instead.
 						context.Dr1 = reinterpret_cast<DWORD64>(g_havokFrameDelta ? g_havokFrameDelta - 1 : g_realDelta);
 						context.Dr2 = reinterpret_cast<DWORD64>(g_frameAnimTime);
 						context.Dr3 = reinterpret_cast<DWORD64>(g_havokFrameDelta);
@@ -123,7 +122,6 @@ namespace Simulation::Lane
 			constexpr const char* kJobNames[kJobs] = { "Garbage", "Ref movement", "Havok reset", "Poll controls", "Post process", "Face morphing", "Post reset", "VM render-safe", "IO" };
 			constexpr const char* kSiteNames[] = { "entry", "temp effects", "epilogue" };
 
-			/** @brief The read windows by site, for the sites that opened one. */
 			std::string SiteWindows()
 			{
 				const auto& s = g_stats;
@@ -139,40 +137,34 @@ namespace Simulation::Lane
 				return out;
 			}
 		}
-	}
 
-	namespace detail
-	{
-		namespace Tail
+		std::string StatsLine()
 		{
-			std::string StatsLine()
-			{
-				const auto& s = g_stats;
-				const auto steps = (std::max<std::uint64_t>)(s.steps.load(), 1);
-				const auto joins = (std::max<std::uint64_t>)(s.joins.load(), 1);
-				const auto windows = (std::max<std::uint64_t>)(s.windows.load(), 1);
-				std::string skipped;
-				for (std::uint32_t j = 0; j < kJobs; ++j)
-					skipped += fmt::format("{}{} {}", j ? ", " : "", kJobNames[j], g_skipped[j].load());
-				return fmt::format(
-						   "[Lane] tail: {} overlapped steps ({} read patches); list 4 wait {:.3f} ms a step, head jobs {:.3f} ms; the tail ran {:.3f} ms a step after its release "
-						   "(at most {:.3f}); {} joins ({} at the lane pass, {} done at a pass start, {} special, {} for idle callbacks, {} other; {} waited), join wait {:.3f} ms, join work {:.3f} ms; "
-						   "{} stage resets kept; {} UI pumps on the main thread; read windows {} ({} waited, {:.4f} ms a window, at most {:.3f} ms); writers {} ({} waited, {:.3f} ms "
-						   "in all); writers inside a window {}; mounted joins {}; jobs deferred or skipped: {}",
-						   s.steps.load(), g_cavesPatched, s.list4WaitNs.load() / 1e6 / steps, s.headNs.load() / 1e6 / steps, s.tailNs.load() / 1e6 / steps, s.tailMaxNs.load() / 1e6,
-						   s.joins.load(), s.joinsAtLane.load(), s.joinsDone.load(), s.joinsSpecial.load(), s.joinsIdle.load(), s.joinsOther.load(), s.joinsWaited.load(), s.joinWaitNs.load() / 1e6 / joins,
-						   s.joinWorkNs.load() / 1e6 / joins, s.resetsSkipped.load(), s.uiPumps.load(), s.windows.load(), s.windowWaits.load(), s.windowWaitNs.load() / 1e6 / windows,
-						   s.windowWaitMaxNs.load() / 1e6, s.writers.load(), s.writerWaits.load(), s.writerWaitNs.load() / 1e6, s.windowBreaches.load(), s.mountedJoins.load(), skipped) +
-				       fmt::format(
-						   "; head jobs at a tick or pass start {} and at a join {} ({:.3f} ms after list 4's end on average, at most {:.3f}), joins that waited for "
-						   "list 4 {} ({:.3f} ms), step proper outside the writer span {} times ({} waited {:.3f} ms to take it back), player ragdoll post physics at the join {}, "
-						   "texture flips owed at the join {}",
-						   s.headsAtTick.load(), s.headsAtJoin.load(),
-						   s.headDelayNs.load() / 1e6 / (std::max<std::uint64_t>)(s.headsAtTick.load() + s.headsAtJoin.load(), 1), s.headDelayMaxNs.load() / 1e6,
-						   s.joinList4Waits.load(), s.joinList4Ns.load() / 1e6, s.stepPauses.load(), s.stepResumeWaits.load(), s.stepResumeNs.load() / 1e6,
-						   s.playerRagdolls.load(), s.flipsAtJoin.load()) +
-				       fmt::format("; FaceGen housekeeping put off {}, run at the join {}; world batch ends put off {}, ended at a join {}; queued constraint and action adds kept over a remove flush {}, cancelled {}; water collision updates put off {}, run at a join {}", s.faceGenDeferred.load(), s.faceGenAtJoin.load(), s.batchEndsDeferred.load(), s.batchEndsAtJoin.load(), s.queuedAddsKept.load(), s.queuedAddsCancelled.load(), s.waterDeferred.load(), s.waterAtJoin.load()) + SiteWindows();
-			}
+			const auto& s = g_stats;
+			const auto steps = (std::max<std::uint64_t>)(s.steps.load(), 1);
+			const auto joins = (std::max<std::uint64_t>)(s.joins.load(), 1);
+			const auto windows = (std::max<std::uint64_t>)(s.windows.load(), 1);
+			std::string skipped;
+			for (std::uint32_t j = 0; j < kJobs; ++j)
+				skipped += fmt::format("{}{} {}", j ? ", " : "", kJobNames[j], g_skipped[j].load());
+			return fmt::format(
+					   "[Lane] tail: {} overlapped steps ({} read patches); list 4 wait {:.3f} ms a step, head jobs {:.3f} ms; the tail ran {:.3f} ms a step after its release "
+					   "(at most {:.3f}); {} joins ({} at the lane pass, {} done at a pass start, {} special, {} for idle callbacks, {} other; {} waited), join wait {:.3f} ms, join work {:.3f} ms; "
+					   "{} stage resets kept; {} UI pumps on the main thread; read windows {} ({} waited, {:.4f} ms a window, at most {:.3f} ms); writers {} ({} waited, {:.3f} ms "
+					   "in all); writers inside a window {}; mounted joins {}; jobs deferred or skipped: {}",
+					   s.steps.load(), g_cavesPatched, s.list4WaitNs.load() / 1e6 / steps, s.headNs.load() / 1e6 / steps, s.tailNs.load() / 1e6 / steps, s.tailMaxNs.load() / 1e6,
+					   s.joins.load(), s.joinsAtLane.load(), s.joinsDone.load(), s.joinsSpecial.load(), s.joinsIdle.load(), s.joinsOther.load(), s.joinsWaited.load(), s.joinWaitNs.load() / 1e6 / joins,
+					   s.joinWorkNs.load() / 1e6 / joins, s.resetsSkipped.load(), s.uiPumps.load(), s.windows.load(), s.windowWaits.load(), s.windowWaitNs.load() / 1e6 / windows,
+					   s.windowWaitMaxNs.load() / 1e6, s.writers.load(), s.writerWaits.load(), s.writerWaitNs.load() / 1e6, s.windowBreaches.load(), s.mountedJoins.load(), skipped) +
+			       fmt::format(
+					   "; head jobs at a tick or pass start {} and at a join {} ({:.3f} ms after list 4's end on average, at most {:.3f}), joins that waited for "
+					   "list 4 {} ({:.3f} ms), step proper outside the writer span {} times ({} waited {:.3f} ms to take it back), player ragdoll post physics at the join {}, "
+					   "texture flips owed at the join {}",
+					   s.headsAtTick.load(), s.headsAtJoin.load(),
+					   s.headDelayNs.load() / 1e6 / (std::max<std::uint64_t>)(s.headsAtTick.load() + s.headsAtJoin.load(), 1), s.headDelayMaxNs.load() / 1e6,
+					   s.joinList4Waits.load(), s.joinList4Ns.load() / 1e6, s.stepPauses.load(), s.stepResumeWaits.load(), s.stepResumeNs.load() / 1e6,
+					   s.playerRagdolls.load(), s.flipsAtJoin.load()) +
+			       fmt::format("; FaceGen housekeeping put off {}, run at the join {}; world batch ends put off {}, ended at a join {}; queued constraint and action adds kept over a remove flush {}, cancelled {}; water collision updates put off {}, run at a join {}", s.faceGenDeferred.load(), s.faceGenAtJoin.load(), s.batchEndsDeferred.load(), s.batchEndsAtJoin.load(), s.queuedAddsKept.load(), s.queuedAddsCancelled.load(), s.waterDeferred.load(), s.waterAtJoin.load()) + SiteWindows();
 		}
 	}
 }

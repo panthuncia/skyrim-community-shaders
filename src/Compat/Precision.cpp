@@ -20,7 +20,7 @@ namespace Compat::Precision
 		};
 		Stats g_stats;
 
-		/** @brief Precision's call in Main::Update (its main update): the tail's step proper does not run beside it, and its trails are followed. */
+		/** @brief Precision's main update. */
 		struct MainUpdateCall
 		{
 			static void thunk()
@@ -43,13 +43,10 @@ namespace Compat::Precision
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief Precision's call after the Ragdoll post physics job's per-actor jobs (the game's hit jobs, then Precision's world work). */
+		/** @brief The Ragdoll post physics job's hit jobs, then Precision's world work. */
 		struct HitJobsCall
 		{
-			static void Run(void* a_jobs)
-			{
-				func(a_jobs);
-			}
+			static void Run(void* a_jobs) { func(a_jobs); }
 
 			static void thunk(void* a_jobs)
 			{
@@ -64,7 +61,7 @@ namespace Compat::Precision
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief The site holds a 5-byte call whose target is outside the game's image (a plugin's hook). */
+		/** @brief The site holds a call whose target is outside the game's image. */
 		bool PluginCall(std::uintptr_t a_site)
 		{
 			const auto* bytes = reinterpret_cast<const std::uint8_t*>(a_site);

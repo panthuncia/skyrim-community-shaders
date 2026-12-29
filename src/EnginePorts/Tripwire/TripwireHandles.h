@@ -1,6 +1,6 @@
 #pragma once
 
-// The tripwire handle classes. Only the tripwire's own sources include this. Ports use Tripwire.h.
+// The handle classes, for the tripwire's own files. Ports use Tripwire.h.
 
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
@@ -20,7 +20,7 @@ namespace RenderGraph::Engine::Tripwire
 {
 	namespace Detail
 	{
-		/** @brief The device handle every handle answers GetDevice with, without a reference: the first one paired with a context. */
+		/** @brief What every handle answers GetDevice with, without a reference: the first device paired with a context. */
 		extern std::atomic<ID3D11Device*> pairedDevice;
 
 		extern std::atomic<ContextObserver> contextObserver;
@@ -30,7 +30,7 @@ namespace RenderGraph::Engine::Tripwire
 		extern std::atomic<const MapHooks*> mapHooks;
 	}
 
-	/** @brief What a handle stands for besides its wrapped object. Immutable; Retarget swaps in a new one and retires the old. */
+	/** @brief Immutable; Retarget swaps in a new one and retires the old. */
 	struct HandleState
 	{
 		std::shared_ptr<org::Resource> graph;
@@ -44,13 +44,12 @@ namespace RenderGraph::Engine::Tripwire
 		HandleCore() = default;
 		HandleCore(const HandleCore&) = delete;
 		HandleCore& operator=(const HandleCore&) = delete;
-		/** @brief Releases the wrapped object and queues the ORG resource and owner for ServiceRetired. */
 		~HandleCore();
 
 		/** @brief Set once by the factory, before the handle is handed out. */
 		void Init(Kind a_kind, Options&& a_options, IUnknown* a_wrap);
 
-		/** @brief Starts every tripwire method: returns whether to forward the call, and records one that is not. */
+		/** @brief Whether to forward the call. Records one that is not. */
 		bool Enter(std::uint16_t a_slot, const char* a_method, void* a_caller)
 		{
 			const bool forward = Wrapped() != nullptr;
@@ -59,7 +58,7 @@ namespace RenderGraph::Engine::Tripwire
 			return forward;
 		}
 
-		/** @brief A context call that reaches nothing. The observer sees it first, then it is recorded. */
+		/** @brief A context call that reaches nothing. */
 		void Trip(std::uint16_t a_slot, const char* a_method, void* a_caller) const
 		{
 			if (const auto observer = Detail::contextObserver.load(std::memory_order_relaxed))
@@ -67,47 +66,31 @@ namespace RenderGraph::Engine::Tripwire
 			Record(a_slot, a_method, a_caller, false, {});
 		}
 
-		/** @brief Counts a call at a_caller. The first one from there is logged with a_detail. */
+		/** @brief Counts a call at a_caller and logs the first one. */
 		void Record(std::uint16_t a_slot, const char* a_method, void* a_caller, bool a_forwarded, std::string_view a_detail) const;
 
 		std::string Name() const;
 		void SetName(std::string a_name);
 
 		/**
-		* @brief The wrapped object. Retarget may swap it. The old one, like an old state, goes through ServiceRetired and is freed once the
-		* GPU finished the work submitted by then. That is a grace period and not a hold: nothing counts the readers. It is enough for
-		* a reader that loads and takes its reference in a few instructions, as those below do. A thread suspended between the two for
-		* several frames would read freed memory, so a caller must not keep the raw pointer.
+		* @brief The wrapped object, which Retarget may swap. The old one is freed through ServiceRetired once the GPU finished the work submitted by
+		* then. That is a grace period and not a hold, enough for a reader that takes its reference in a few instructions. A thread suspended for
+		* several frames in between would read freed memory, so don't keep the raw pointer.
 		*/
 		IUnknown* Wrapped() const { return wrapped.load(std::memory_order_acquire); }
-		/** @brief The ORG resource the handle stands for now. */
-		std::shared_ptr<org::Resource> Graph() const
-		{
-			const auto* current = state.load(std::memory_order_acquire);
-			return current ? current->graph : nullptr;
-		}
-		/** @brief The geometry object the handle stands for now. */
-		std::shared_ptr<org::RangeItem> Geometry() const
-		{
-			const auto* current = state.load(std::memory_order_acquire);
-			return current ? current->geometry : nullptr;
-		}
-		/** @brief What the handle keeps alive now. */
-		std::shared_ptr<const void> Owner() const
-		{
-			const auto* current = state.load(std::memory_order_acquire);
-			return current ? current->owner : nullptr;
-		}
+		std::shared_ptr<org::Resource> Graph() const { return Held(&HandleState::graph); }
+		std::shared_ptr<org::RangeItem> Geometry() const { return Held(&HandleState::geometry); }
+		std::shared_ptr<const void> Owner() const { return Held(&HandleState::owner); }
 
 		Kind kind = Kind::Count;
 		std::atomic<ULONG> refs{ 1 };
 		std::atomic<IUnknown*> wrapped{ nullptr };
-		/** @brief Null when the handle has no graph resource, geometry object or owner. Owned by the core; a replaced one is retired. */
+		/** @brief Null when the handle has no graph resource, geometry object or owner. */
 		std::atomic<const HandleState*> state{ nullptr };
-		/** @brief Nothing is behind the handle (CreateUnbacked*, or Retarget to null). */
+		/** @brief Nothing is behind the handle. */
 		std::atomic<bool> unbacked{ false };
 
-		/** @brief One entry of a native handle's private data: an interface, held until the handle goes or the GUID is set again, or bytes. */
+		/** @brief One entry of a native handle's private data: an interface or bytes. */
 		struct PrivateData
 		{
 			GUID guid{};
@@ -118,6 +101,13 @@ namespace RenderGraph::Engine::Tripwire
 		std::mutex privateLock;
 
 	private:
+		template <class T>
+		std::shared_ptr<T> Held(std::shared_ptr<T> HandleState::* a_member) const
+		{
+			const auto* current = state.load(std::memory_order_acquire);
+			return current ? current->*a_member : nullptr;
+		}
+
 		mutable std::shared_mutex nameLock;
 		std::string name;
 	};
@@ -170,7 +160,7 @@ namespace RenderGraph::Engine::Tripwire
 			void* caller = nullptr;
 		};
 
-		/** @brief One argument of another plugin's call, as its own device takes it: the object a handle wraps, null for a native handle. */
+		/** @brief One argument of a plugin's call, as its own device takes it. */
 		template <class T>
 		T* UnwrapAt(T* a_object, const CallSite& a_site)
 		{
@@ -182,26 +172,20 @@ namespace RenderGraph::Engine::Tripwire
 			return plain;
 		}
 
-		/**
-		 * @brief Registers a handle class's vtable so IsHandle recognises its objects. The first registration of a kind also keeps a
-		 * copy of its a_slots entries, taken before any other plugin can reach a handle of it (ThroughPatches).
-		 */
+		/** @brief So IsHandle recognises the class. A kind's first registration also copies its vtable, before a plugin can reach a handle of it. */
 		void RegisterHandleClass(Kind a_kind, const void* a_vtable, HandleCore* (*a_core)(void*), std::size_t a_slots);
 
 		/**
-		 * @brief The caller to judge a call by, from a_caller (a return address). Another plugin may patch a slot of the device's
-		 * or the context's vtable (or detour CS's method there) and forward to it: every call through the slot then returns into
-		 * the patch, and the engine's and CS's own calls would be judged as that plugin's (made on the side device).
-		 * When a_caller is inside the function such a patch leads to, this is the patch's own caller, the next frame up the stack;
-		 * otherwise a_caller. A plugin's own call through its patch stays its own. Handle methods and OuterCaller judge by it. Where
-		 * the patches lead is worked out once per state of the two vtables and CS's methods there, and a call site's verdict once
-		 * per thread, so a repeat call from another plugin costs a lookup. Any thread.
+		 * @brief The caller to judge a call by, from its return address. Another plugin may patch a slot of the device's or the context's vtable, or
+		 * detour CS's method there. Every call through the slot then returns into the patch, so the engine's and CS's own would be judged as that
+		 * plugin's. For an a_caller inside such a patch this is the patch's own caller, the next frame up the stack, else a_caller. A repeat call
+		 * from another plugin costs a lookup. Any thread.
 		 */
 		const void* ThroughPatches(const void* a_caller);
 
 		HandleCore* CoreOf(const void* a_object);
 
-		/** @brief For the self-test. The calls counted for a_kind's a_method, after which every site is cleared. */
+		/** @brief For the self-test. */
 		std::uint64_t Calls(Kind a_kind, std::string_view a_method);
 		void ClearSites();
 		void SetSelfTestRunning(bool a_running);
@@ -218,8 +202,7 @@ namespace RenderGraph::Engine::Tripwire
 
 #define TW_SLOT_ENUM(Ret, Name, Params, Args, Fail) Name,
 #define TW_SLOT_NAME(Ret, Name, Params, Args, Fail) #Name,
-// Recorded as Enter decides, forwarded when an object is wrapped, else failed. The wrapped object may be a handle too: it hears
-// who called, so a call it cannot answer is noted as that plugin's.
+// A wrapped object may be a handle too. It hears who called, so a call it cannot answer is noted as that plugin's.
 #define TW_TRIP(Ret, Name, Params, Args, Fail)                                                         \
 	Ret STDMETHODCALLTYPE Name Params override                                                         \
 	{                                                                                                  \
@@ -233,7 +216,7 @@ namespace RenderGraph::Engine::Tripwire
 		TW_STRIP Fail return ::RenderGraph::Engine::Tripwire::Detail::Failure<Ret>();                  \
 	}
 
-// The device and the swap chain wrap nothing: recorded, then failed.
+// The device and the swap chain wrap nothing.
 #define TW_TRIP_NATIVE(Ret, Name, Params, Args, Fail)                                                  \
 	Ret STDMETHODCALLTYPE Name Params override                                                         \
 	{                                                                                                  \
@@ -241,9 +224,7 @@ namespace RenderGraph::Engine::Tripwire
 		TW_STRIP Fail return ::RenderGraph::Engine::Tripwire::Detail::Failure<Ret>();                  \
 	}
 
-// The context answers only what it implements itself. Another plugin's call goes to its thread's
-// deferred context (ForeignDraws), with handle arguments unwrapped (Args' TW_UNWRAP, null for a native handle). Its
-// getters of bound state are answered there too.
+// Another plugin's call goes to its thread's deferred context (ForeignDraws), its getters of bound state too.
 #define TW_TRIP_CONTEXT(Ret, Name, Params, Args, Fail)                                                                \
 	Ret STDMETHODCALLTYPE Name Params override                                                                        \
 	{                                                                                                                 \
@@ -313,7 +294,6 @@ namespace RenderGraph::Engine::Tripwire
 #pragma warning(disable: 4100)
 	TW_DECLARE_TRIPS_AS(ID3D11DeviceContext, TW_TRIP_CONTEXT)
 #pragma warning(pop)
-	// Theirs name parameters they never read.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-parameter"
 	TW_DECLARE_TRIPS_AS(ID3D11Device, TW_TRIP_NATIVE)
@@ -330,7 +310,7 @@ namespace RenderGraph::Engine::Tripwire
 		HRESULT GetPrivateData(HandleCore& a_core, std::uint16_t a_slot, REFGUID a_guid, UINT* a_size, void* a_data, void* a_caller);
 	}
 
-	/** @brief IUnknown and the debug name for every handle class. Self is the final class and is deleted through it. */
+	/** @brief IUnknown and the private data for every handle class. */
 	template <class Self, class Trips, Kind K>
 	class Handle : public Trips
 	{
@@ -383,10 +363,7 @@ namespace RenderGraph::Engine::Tripwire
 		Handle() = default;
 	};
 
-	/**
-	 * @brief A handle that a device makes. Plugins ask an engine object for its device and create their own objects there, so
-	 * GetDevice answers the paired device handle. A wrapping handle forwards it.
-	 */
+	/** @brief A handle that a device makes. Plugins ask an engine object for its device and create their own objects there. */
 	template <class Self, class Trips, Kind K>
 	class ChildHandle : public Handle<Self, Trips, K>
 	{
@@ -414,29 +391,17 @@ namespace RenderGraph::Engine::Tripwire
 		ChildHandle() = default;
 	};
 
-	template <class Trips, Kind K, class Desc, D3D11_RESOURCE_DIMENSION Dimension>
-	class ResourceHandle final : public ChildHandle<ResourceHandle<Trips, K, Desc, Dimension>, Trips, K>
+	/** @brief What GetDesc answers, which Retarget swaps. */
+	template <class Desc>
+	class SwappedDesc
 	{
 	public:
-		explicit ResourceHandle(const Desc& a_desc) :
+		explicit SwappedDesc(const Desc& a_desc) :
 			descs{ a_desc, a_desc } {}
-		void STDMETHODCALLTYPE GetDesc(Desc* a_out) override
-		{
-			if (!a_out)
-				return;
-			*a_out = CurrentDesc();
-			if constexpr (K == Kind::Texture2D)
-				ForeignDraws::DescribeForPlugin(_ReturnAddress(), this, *a_out);
-		}
-		void STDMETHODCALLTYPE GetType(D3D11_RESOURCE_DIMENSION* a_out) override
-		{
-			if (a_out)
-				*a_out = Dimension;
-		}
 
-		Desc CurrentDesc() const { return descs[current.load(std::memory_order_acquire)]; }
-		/** @brief Render owner only. Fills the spare copy, then flips to it. Two retargets while one CurrentDesc copies could tear it: they are a frame apart, and the copy takes a few instructions. */
-		void SetDesc(const Desc& a_desc)
+		Desc Get() const { return descs[current.load(std::memory_order_acquire)]; }
+		/** @brief Render owner only. Two calls while one Get copies could tear it: they are a frame apart, and the copy takes a few instructions. */
+		void Set(const Desc& a_desc)
 		{
 			const std::uint8_t next = current.load(std::memory_order_relaxed) ^ 1u;
 			descs[next] = a_desc;
@@ -448,20 +413,42 @@ namespace RenderGraph::Engine::Tripwire
 		std::atomic<std::uint8_t> current{ 0 };
 	};
 
-	/** @brief Views answer GetResource when made with their resource. */
+	template <class Trips, Kind K, class Desc, D3D11_RESOURCE_DIMENSION Dimension>
+	class ResourceHandle final : public ChildHandle<ResourceHandle<Trips, K, Desc, Dimension>, Trips, K>
+	{
+	public:
+		explicit ResourceHandle(const Desc& a_desc) :
+			desc(a_desc) {}
+		void STDMETHODCALLTYPE GetDesc(Desc* a_out) override
+		{
+			if (!a_out)
+				return;
+			*a_out = desc.Get();
+			if constexpr (K == Kind::Texture2D)
+				ForeignDraws::DescribeForPlugin(_ReturnAddress(), this, *a_out);
+		}
+		void STDMETHODCALLTYPE GetType(D3D11_RESOURCE_DIMENSION* a_out) override
+		{
+			if (a_out)
+				*a_out = Dimension;
+		}
+
+		SwappedDesc<Desc> desc;
+	};
+
 	template <class Trips, Kind K, class Desc>
 	class ViewHandle final : public ChildHandle<ViewHandle<Trips, K, Desc>, Trips, K>
 	{
 	public:
 		ViewHandle(ID3D11Resource* a_resource, const Desc& a_desc) :
-			descs{ a_desc, a_desc }
+			desc(a_desc)
 		{
 			resource.copy_from(a_resource);
 		}
 		void STDMETHODCALLTYPE GetDesc(Desc* a_out) override
 		{
 			if (a_out)
-				*a_out = CurrentDesc();
+				*a_out = desc.Get();
 		}
 		void STDMETHODCALLTYPE GetResource(ID3D11Resource** a_out) override
 		{
@@ -477,21 +464,9 @@ namespace RenderGraph::Engine::Tripwire
 			Detail::Zero(a_out);
 		}
 
-		Desc CurrentDesc() const { return descs[current.load(std::memory_order_acquire)]; }
-		/** @brief Render owner only. Fills the spare copy, then flips to it. Two retargets while one CurrentDesc copies could tear it: they are a frame apart, and the copy takes a few instructions. */
-		void SetDesc(const Desc& a_desc)
-		{
-			const std::uint8_t next = current.load(std::memory_order_relaxed) ^ 1u;
-			descs[next] = a_desc;
-			current.store(next, std::memory_order_release);
-		}
-
-		/** @brief The texture handle GetResource answers. Retarget leaves it: it is the field's stable texture handle. */
+		SwappedDesc<Desc> desc;
+		/** @brief What GetResource answers. Retarget leaves it: it is the field's stable texture handle. */
 		winrt::com_ptr<ID3D11Resource> resource;
-
-	private:
-		std::array<Desc, 2> descs;
-		std::atomic<std::uint8_t> current{ 0 };
 	};
 
 	template <class Trips, Kind K, class Desc>
@@ -523,7 +498,6 @@ namespace RenderGraph::Engine::Tripwire
 		std::vector<D3D11_INPUT_ELEMENT_DESC> elements;
 	};
 
-	/** @brief The device. GetImmediateContext answers the paired context handle, so readers get the engine's. */
 	class DeviceHandle final : public Handle<DeviceHandle, ID3D11DeviceTrips, Kind::Device>
 	{
 	public:
@@ -531,7 +505,7 @@ namespace RenderGraph::Engine::Tripwire
 		void STDMETHODCALLTYPE GetImmediateContext(ID3D11DeviceContext** a_out) override;
 		HRESULT STDMETHODCALLTYPE CreateTexture2D(const D3D11_TEXTURE2D_DESC* a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11Texture2D** a_out) override;
 
-		/** @name Answered through the native services, tripwires otherwise. */
+		/** @name Answered through the native services. */
 		/** @{ */
 		HRESULT STDMETHODCALLTYPE QueryInterface(REFIID a_riid, void** a_out) override;
 		HRESULT STDMETHODCALLTYPE CreateBuffer(const D3D11_BUFFER_DESC* a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11Buffer** a_out) override;
@@ -565,7 +539,7 @@ namespace RenderGraph::Engine::Tripwire
 		HRESULT STDMETHODCALLTYPE CreateDeferredContext(UINT a_flags, ID3D11DeviceContext** a_out) override;
 		/** @} */
 
-		/** @name Another plugin's only, on its own device (ForeignDraws). The engine calls none of them. */
+		/** @name Another plugin's only, on its own device. */
 		/** @{ */
 		HRESULT STDMETHODCALLTYPE CreateGeometryShader(const void* a_bytecode, SIZE_T a_length, ID3D11ClassLinkage* a_linkage, ID3D11GeometryShader** a_out) override;
 		HRESULT STDMETHODCALLTYPE CreateGeometryShaderWithStreamOutput(const void* a_bytecode, SIZE_T a_length, const D3D11_SO_DECLARATION_ENTRY* a_entries, UINT a_entryCount,
@@ -582,22 +556,17 @@ namespace RenderGraph::Engine::Tripwire
 		UINT STDMETHODCALLTYPE GetExceptionMode() override;
 		/** @} */
 
-		/** @brief The paired context, set once by PairDeviceAndContext. */
+		/** @brief Set once by PairDeviceAndContext. */
 		winrt::com_ptr<ID3D11DeviceContext> immediate;
 	};
 
-	/**
-	 * @brief The context. It keeps the engine's binds and answers its getters, and drops draws, dispatches and
-	 * everything else it does not implement. Another plugin's calls go to its thread's deferred context (ForeignDraws). Map, Unmap,
-	 * UpdateSubresource, the copies, the clears, GenerateMips, Begin, End, GetData and Flush are answered through the native services.
-	 * GetDevice answers the paired device handle.
-	 */
+	/** @brief It keeps the engine's binds and answers its getters, and drops draws and dispatches. */
 	class DeviceContextHandle final : public Handle<DeviceContextHandle, ID3D11DeviceContextTrips, Kind::DeviceContext>
 	{
 	public:
 		void STDMETHODCALLTYPE GetDevice(ID3D11Device** a_out) override;
 
-		/** @name Answered through the native services, tripwires otherwise. */
+		/** @name Answered through the native services. */
 		/** @{ */
 		HRESULT STDMETHODCALLTYPE QueryInterface(REFIID a_riid, void** a_out) override;
 		HRESULT STDMETHODCALLTYPE Map(ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out) override;
@@ -674,7 +643,7 @@ namespace RenderGraph::Engine::Tripwire
 		void STDMETHODCALLTYPE IAGetIndexBuffer(ID3D11Buffer** a_buffer, DXGI_FORMAT* a_format, UINT* a_offset) override;
 		void STDMETHODCALLTYPE ClearState() override;
 		/** @} */
-		/** @name Another plugin's only, on its thread's deferred context (ForeignDraws). The engine calls none of them. */
+		/** @name Another plugin's only, on its thread's deferred context. */
 		/** @{ */
 		void STDMETHODCALLTYPE ExecuteCommandList(ID3D11CommandList* a_list, BOOL a_restore) override;
 		void STDMETHODCALLTYPE OMSetRenderTargetsAndUnorderedAccessViews(UINT a_count, ID3D11RenderTargetView* const* a_views, ID3D11DepthStencilView* a_depth,
@@ -690,19 +659,17 @@ namespace RenderGraph::Engine::Tripwire
 		void STDMETHODCALLTYPE DSSetConstantBuffers(UINT a_start, UINT a_count, ID3D11Buffer* const* a_items) override;
 		void STDMETHODCALLTYPE DSSetSamplers(UINT a_start, UINT a_count, ID3D11SamplerState* const* a_items) override;
 		/** @} */
-		/** @brief Succeeds silently, since every native operation is submitted when made. */
+		/** @brief Does nothing, since every native operation is submitted when made. */
 		void STDMETHODCALLTYPE Flush() override;
-		/** @brief The engine's context is the immediate one. Plugins ask before they draw on it. */
 		D3D11_DEVICE_CONTEXT_TYPE STDMETHODCALLTYPE GetType() override { return D3D11_DEVICE_CONTEXT_IMMEDIATE; }
-		/** @brief An immediate context has no creation flags. */
 		UINT STDMETHODCALLTYPE GetContextFlags() override { return 0; }
 		/** @} */
 
-		/** @brief The paired device without a reference, since the device holds this context. Cleared by the device's destructor. */
+		/** @brief The paired device without a reference, since it holds this context. Cleared by its destructor. */
 		std::atomic<ID3D11Device*> device{ nullptr };
 
-		/** @brief What the engine bound, for readers that ask the context. Nothing draws with it. */
-		struct Bindings
+		/** @brief What the engine bound, for readers that ask the context. */
+		struct BoundState
 		{
 			struct Stage
 			{
@@ -710,7 +677,6 @@ namespace RenderGraph::Engine::Tripwire
 				std::array<winrt::com_ptr<ID3D11Buffer>, D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT> cbs;
 				std::array<winrt::com_ptr<ID3D11SamplerState>, D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT> samplers;
 			};
-			std::mutex lock;
 			Stage vs, ps, cs;
 			winrt::com_ptr<ID3D11VertexShader> vsShader;
 			winrt::com_ptr<ID3D11PixelShader> psShader;
@@ -739,8 +705,10 @@ namespace RenderGraph::Engine::Tripwire
 			winrt::com_ptr<ID3D11Buffer> indexBuffer;
 			DXGI_FORMAT indexFormat = DXGI_FORMAT_UNKNOWN;
 			UINT indexOffset = 0;
-
-			void Reset();
+		};
+		struct Bindings : BoundState
+		{
+			std::mutex lock;
 		};
 		Bindings bindings;
 
@@ -767,7 +735,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 	};
 
-	/** @brief The swap chain. It goes to ORG's swap chain, and fullscreen calls succeed without changing anything. */
+	/** @brief Goes to ORG's swap chain. Fullscreen calls succeed without changing anything. */
 	class SwapChainHandle final : public Handle<SwapChainHandle, IDXGISwapChainTrips, Kind::SwapChain>
 	{
 	public:

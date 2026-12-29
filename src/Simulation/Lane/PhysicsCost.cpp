@@ -15,28 +15,24 @@ namespace Simulation::PhysicsCost
 {
 	namespace
 	{
-		/** @brief CS_HAVOK_TIMING=1: the ragdoll loop's timings, for baselines. */
+		/** @brief CS_HAVOK_TIMING=1. */
 		bool Timing()
 		{
 			static const bool timing = Switches::On("CS_HAVOK_TIMING");
 			return timing;
 		}
 
-		// ---- the counters ----
-
 		struct Stats
 		{
-			// The Ragdoll animation loop.
 			std::atomic<std::uint64_t> ragdollLoops{ 0 }, ragdollActors{ 0 }, ragdollNs{ 0 }, ragdollMaxNs{ 0 };
-			// The lease: waits at HUDMenu::PostDisplay.
+			// Waits at HUDMenu::PostDisplay.
 			std::atomic<std::uint64_t> leaseChecks{ 0 }, leaseWaits{ 0 }, leaseWaitNs{ 0 }, leaseMaxNs{ 0 };
 		};
 		Stats g_stats;
 
-		/** @brief Inside a counted segment (Physics' marks). */
 		bool Count() noexcept { return Physics::InSegment(); }
 
-		// ---- the Ragdoll animation loop (SE 40360 / AE 41373), timed ----
+		// SE 40360 / AE 41373.
 
 		struct RagdollLoop
 		{
@@ -56,8 +52,6 @@ namespace Simulation::PhysicsCost
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		// ---- the plugin lease ----
-
 		void CountLease(std::uint64_t a_waitedNs)
 		{
 			g_stats.leaseChecks.fetch_add(1, std::memory_order_relaxed);
@@ -68,13 +62,13 @@ namespace Simulation::PhysicsCost
 			Util::AtomicMax(g_stats.leaseMaxNs, a_waitedNs);
 		}
 
-		/** @brief HUDMenu::PostDisplay (vtable slot 6), wrapping Improved Camera's hook there: its bumper builds the player's shape. */
+		/** @brief HUDMenu::PostDisplay (vtable slot 6), around Improved Camera's hook there, whose bumper builds the player's shape. */
 		struct PostDisplay
 		{
 			static void thunk(RE::IMenu* a_menu)
 			{
-				// The tail's step starts whenever the main thread leaves the world alone, so a wait for the running one would not keep the
-				// next from starting inside the hook. Without a tail the step runs inside the pass, and only a running one is waited for.
+				// The tail's step may start whenever the main thread leaves the world alone, so waiting for the running one is not enough. Without a tail the
+				// step runs inside the pass, and it is.
 				std::uint64_t waitedNs = 0;
 				const bool held = Physics::PluginBegin(waitedNs);
 				if (!held) {

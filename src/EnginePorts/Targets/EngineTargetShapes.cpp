@@ -1,7 +1,4 @@
-/**
-* @brief The engine target set's formats and descriptions, every target's shape from the recorded properties and the plans, the
-* engine's size in BSGraphics::State, and the shape variables the features read.
-*/
+/** @brief Every target's description and shape, the engine's size in BSGraphics::State, and the shape variables. */
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
 #include "Utils/GameThread.h"
 
@@ -9,23 +6,14 @@ namespace RenderGraph::Engine::Targets
 {
 	namespace detail
 	{
-		// --- Formats and descriptions ---
-
-		/** @brief 32-bit float depth, 16-bit with use16BitsDepth, D24S8 with a stencil, which wins. */
+		/** @brief A stencil means D24S8. */
 		DxgiFormats::DepthFormats FormatsOf(const DepthStencilTargetProperties& a_props)
 		{
 			return DxgiFormats::DepthFormatsOf(a_props.stencil ? DXGI_FORMAT_R24G8_TYPELESS : a_props.use16BitsDepth ? DXGI_FORMAT_R16_TYPELESS :
 																													   DXGI_FORMAT_R32_TYPELESS);
 		}
-	}
-
-	namespace detail
-	{
-		/** @brief The back buffer's format without sRGB. */
-		DXGI_FORMAT SwapChainFormat()
-		{
-			return Native::DeclaredBackBufferFormat();
-		}
+		/** @brief Without sRGB. */
+		DXGI_FORMAT SwapChainFormat() { return Native::DeclaredBackBufferFormat(); }
 
 		D3D11_TEXTURE2D_DESC Desc2D(const Shape& a_shape)
 		{
@@ -67,7 +55,7 @@ namespace RenderGraph::Engine::Targets
 
 	namespace
 	{
-		/** @brief The engine's properties with the plan on top. Only the extent may change between sets. */
+		/** @brief The engine's properties with the plan on top. */
 		Shape ColourShape(std::uint32_t a_index, const SetState& a_state, const Extent2D& a_display)
 		{
 			const auto& record = a_state.colours[a_index];
@@ -77,7 +65,7 @@ namespace RenderGraph::Engine::Targets
 			Shape shape{ props.width, props.height, 1, 1, static_cast<DXGI_FORMAT>(props.format.underlying()),
 				D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET | (props.supportUnorderedAccess ? static_cast<std::uint32_t>(D3D11_BIND_UNORDERED_ACCESS) : 0u),
 				props.copyable, false, false };
-			// The camera depth is declared with a fixed mip count (kNativeCameraZLevels), and its mip views follow its extent.
+			// Declared with a fixed mip count (kNativeCameraZLevels). Its mip views follow its extent.
 			if (a_index == kSaoCameraZ || (a_index >= kSaoMipFirst && a_index < kSaoMipFirst + kSaoMipCount)) {
 				const auto& camera = a_state.colours[kSaoCameraZ].props;
 				const auto extent = NativeCameraZExtent(camera.width, camera.height);
@@ -89,7 +77,6 @@ namespace RenderGraph::Engine::Targets
 				return shape;
 			}
 			if (a_index == kFramebuffer) {
-				// The scene back buffer, which present copies into the swap chain.
 				shape.width = a_display.width;
 				shape.height = a_display.height;
 				shape.format = static_cast<DXGI_FORMAT>(g_framebufferFormat.load(std::memory_order_acquire));
@@ -133,7 +120,6 @@ namespace RenderGraph::Engine::Targets
 
 	namespace detail
 	{
-		/** @brief Every target's shape from the recorded properties and the plans. */
 		ShapeTable BuildTable(const Extent2D& a_display)
 		{
 			auto& state = Set();
@@ -157,14 +143,8 @@ namespace RenderGraph::Engine::Targets
 
 		EngineSize ReadEngineSize()
 		{
-			EngineSize size;
-			if (const auto* state = CS_ENGINE_READ(GraphicsState, RecordTime, RE::BSGraphics::State::GetSingleton())) {
-				size.width = state->screenWidth;
-				size.height = state->screenHeight;
-				size.viewport[0] = state->frameBufferViewport[0];
-				size.viewport[1] = state->frameBufferViewport[1];
-			}
-			return size;
+			const auto* state = CS_ENGINE_READ(GraphicsState, RecordTime, RE::BSGraphics::State::GetSingleton());
+			return state ? EngineSize{ state->screenWidth, state->screenHeight, { state->frameBufferViewport[0], state->frameBufferViewport[1] } } : EngineSize{};
 		}
 
 		void WriteEngineSize(const EngineSize& a_size)
@@ -178,11 +158,9 @@ namespace RenderGraph::Engine::Targets
 		}
 
 		/**
-		* @brief Game thread: the engine's screen size after a resize, and the menu cursor's bounds with it. The engine sets the bounds
-		* from the screen size only at startup and when the map opens or closes, so after a resize the cursor would keep the old size
-		* while menus opened since lay out at the new one. As MapMenu does, the bounds become the screen; the position and the cursor's
-		* speed (in proportion to the bounds' width) scale with them, and MenuCursor::SetPosition (SE 80430, AE 82542) tells the movies.
-		*/
+		 * @brief Game thread: the engine's screen size after a resize, and the menu cursor's bounds with it, which the engine sets only at startup and when
+		 * the map opens or closes. As MapMenu does, the bounds become the screen. The position and speed scale with them.
+		 */
 		void WriteGameScreenSize(const EngineSize& a_size)
 		{
 			GameThread::ExpectWritable("the engine's screen size after a resize");
@@ -196,7 +174,7 @@ namespace RenderGraph::Engine::Targets
 				return;
 			const float width = static_cast<float>(a_size.width), height = static_cast<float>(a_size.height);
 			const float x = (data.cursorPosX - data.safeZoneX) / oldWidth * width, y = (data.cursorPosY - data.safeZoneY) / oldHeight * height;
-			data.defaultMouseSpeed *= width / oldWidth;  // MenuCursor + 0x28, which SetBounds makes from the bounds' width
+			data.defaultMouseSpeed *= width / oldWidth;  // SetBounds makes it from the bounds' width
 			data.safeZoneX = 0.0f;
 			data.safeZoneY = 0.0f;
 			data.screenWidthX = width;
@@ -206,7 +184,6 @@ namespace RenderGraph::Engine::Targets
 			setPosition(cursor, x, y);
 		}
 
-		/** @brief The shape variables the features read, from the table. */
 		void RaiseShapeVariables(const ShapeTable& a_table, const Extent2D& a_display)
 		{
 			namespace Vars = Frame::Vars;
@@ -223,7 +200,7 @@ namespace RenderGraph::Engine::Targets
 				Vars::Set(Vars::ReflectionCubemap(), { shape.width }, kWriter);
 		}
 
-		/** @brief The first set, before the graph: the variables from the engine's fields. */
+		/** @brief From the engine's fields, for the first set, before the graph. */
 		void RaiseFromFields()
 		{
 			namespace Vars = Frame::Vars;
@@ -232,14 +209,14 @@ namespace RenderGraph::Engine::Targets
 			if (!renderer)
 				return;
 			D3D11_TEXTURE2D_DESC desc{};
-			if (auto* shadows = REX::W32::AsReal(DepthData(static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS)).texture)) {
-				shadows->GetDesc(&desc);
-				Vars::Set(Vars::EngineShadowMap(), { { desc.Width, desc.Height }, static_cast<std::uint32_t>(desc.Format), desc.ArraySize }, kWriter);
-			}
-			if (auto* cascades = REX::W32::AsReal(DepthData(static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM)).texture)) {
-				cascades->GetDesc(&desc);
-				Vars::Set(Vars::ShadowCascades(), { { desc.Width, desc.Height }, static_cast<std::uint32_t>(desc.Format), desc.ArraySize }, kWriter);
-			}
+			const auto raiseShadow = [&](std::uint32_t a_target, const auto& a_variable) {
+				if (auto* texture = REX::W32::AsReal(DepthData(a_target).texture)) {
+					texture->GetDesc(&desc);
+					Vars::Set(a_variable, { { desc.Width, desc.Height }, static_cast<std::uint32_t>(desc.Format), desc.ArraySize }, kWriter);
+				}
+			};
+			raiseShadow(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS, Vars::EngineShadowMap());
+			raiseShadow(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM, Vars::ShadowCascades());
 			if (auto* cube = REX::W32::AsReal(CubeData(static_cast<std::uint32_t>(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS)).texture)) {
 				cube->GetDesc(&desc);
 				Vars::Set(Vars::ReflectionCubemap(), { desc.Width }, kWriter);

@@ -10,16 +10,15 @@
 
 namespace TextureStreaming
 {
-	/** @brief An upgrade to build: a texture's id, and the mip its new window starts at. */
 	struct Upgrade
 	{
-		std::uint64_t texture = 0;
-		std::uint32_t top = 0;
+		std::uint64_t texture = 0;  // its id
+		std::uint32_t top = 0;      // the mip its new window starts at
 	};
 
 	/**
-	 * @brief The upgrades one tick chose, in order, of which only a few are with the streaming workers at a time. A build that ends starts the next one,
-	 * so the workers don't stand idle until the next tick. The tick and the workers call it, on any thread; the render thread doesn't.
+	 * @brief One tick's upgrades, of which only a few are with the streaming workers at a time. A build that ends starts the next one, so the
+	 * workers don't stand idle until the next tick. Any thread except the render thread.
 	 */
 	class UpgradeQueue
 	{
@@ -27,7 +26,7 @@ namespace TextureStreaming
 		explicit UpgradeQueue(std::size_t a_limit) :
 			limit(a_limit) {}
 
-		/** @brief The tick, before it chooses again: drops what still waits. Returns what Finished handed out since the last call. */
+		/** @brief Drops what still waits. Returns what Finished handed out since the last call. */
 		std::vector<Upgrade> Recall()
 		{
 			std::scoped_lock lock(mutex);
@@ -36,7 +35,7 @@ namespace TextureStreaming
 			return std::exchange(started, {});
 		}
 
-		/** @brief The tick: a_upgrades, the first to start first, are what waits now. Returns those to post at once. */
+		/** @brief Replaces what waits, the first to start first. Returns those to post at once. */
 		std::vector<Upgrade> Offer(std::vector<Upgrade> a_upgrades)
 		{
 			std::scoped_lock lock(mutex);
@@ -50,7 +49,7 @@ namespace TextureStreaming
 			return out;
 		}
 
-		/** @brief A build of a_texture has ended. Returns the upgrade to post in its place, if it was one and another waits. */
+		/** @brief Returns the upgrade to post in place of a_texture's build, if that was one and another waits. */
 		std::optional<Upgrade> Finished(std::uint64_t a_texture)
 		{
 			std::scoped_lock lock(mutex);
@@ -62,7 +61,7 @@ namespace TextureStreaming
 			return upgrade;
 		}
 
-		/** @brief The tick: a_texture's upgrade no longer holds a place. It arrived, takes too long, or its texture is gone. */
+		/** @brief a_texture's upgrade no longer holds a place: it arrived, takes too long, or its texture is gone. */
 		void Forget(std::uint64_t a_texture)
 		{
 			std::scoped_lock lock(mutex);

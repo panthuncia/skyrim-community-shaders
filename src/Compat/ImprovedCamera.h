@@ -1,11 +1,9 @@
 #pragma once
 
-// Improved Camera SE (ImprovedCameraSE.dll) widens the player's character controller shape (its collision bumpers) once per controller,
-// and tells a new controller from the old one only by its address. A load frees the player's controller and makes another, and the
-// allocator often hands out the same address again. Then the plugin leaves the new controller's narrow shape alone, and the player
-// slides off ledges the wide shape stands on, until the next load. Which address comes back depends on what else allocates
-// during the load, so each run can differ. This file keeps the player's last controllers referenced, so a new
-// one never has an address the plugin knows.
+// Improved Camera SE widens the player's character controller shape (its collision bumpers) once per controller, and tells a new
+// controller from the old one only by its address. After a load the allocator often hands out the same address again. Then the plugin
+// leaves the new controller's narrow shape alone, and the player slides off ledges the wide shape stands on, until the next load. This
+// file keeps the player's last controllers referenced, so a new one never has an address the plugin knows.
 //
 // It also makes the engine call the plugin sets the camera's near distance in, which CS doesn't need for itself.
 

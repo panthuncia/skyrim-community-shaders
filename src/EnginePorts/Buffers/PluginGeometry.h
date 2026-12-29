@@ -25,7 +25,7 @@ namespace RenderGraph::Engine::Buffers::PluginGeometry
 	/** @brief Whether a_desc is a vertex or index buffer whose bytes only the CPU sends. */
 	bool Followed(const D3D11_BUFFER_DESC& a_desc);
 
-	/** @brief A plugin made a_buffer, a followed one it can map, with a_contents (null: none yet). Before the plugin has it. */
+	/** @brief A plugin made a_buffer, a followed one it can map, with a_contents (or null). Before the plugin has it. */
 	void Created(ID3D11Buffer* a_buffer, const D3D11_BUFFER_DESC& a_desc, const void* a_contents);
 
 	/** @brief A plugin's map for writing succeeded. Points a_mapped at our memory when a_resource is a followed buffer. Any thread. */
@@ -37,6 +37,6 @@ namespace RenderGraph::Engine::Buffers::PluginGeometry
 	/** @brief A plugin updates a_size bytes at a_offset of its a_buffer, which has no pool copy. Any thread. */
 	void Updated(ID3D11Buffer* a_buffer, std::uint64_t a_offset, const void* a_data, std::uint64_t a_size);
 
-	/** @brief The scene wants a_buffer: its pool copy, made at the first call. Null for a buffer that is not followed or was never written. Any thread. */
+	/** @brief The scene wants a_buffer's pool copy, made at the first call. Null when it is not followed or was never written. Any thread. */
 	std::shared_ptr<org::RangeItem> Want(ID3D11Buffer* a_buffer);
 }

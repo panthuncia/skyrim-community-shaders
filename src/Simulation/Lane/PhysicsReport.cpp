@@ -1,4 +1,4 @@
-// The Havok world split's segment report: the counters of Stats, at each test mark and at exit.
+// The Havok world split's segment report.
 
 #include "Simulation/Lane/Physics.h"
 #include "Simulation/Lane/PhysicsInternal.h"

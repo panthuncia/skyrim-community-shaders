@@ -1,7 +1,5 @@
-// The texture registry, the import lane and the samplers.
-
 #include "Snapshot/Holders.h"
-// volk must precede every Vulkan header in this translation unit.
+// volk must come before every Vulkan header.
 #include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/Async/Lanes.h"
@@ -61,36 +59,24 @@ namespace DCLF
 
 	namespace
 	{
-		// Indexed by the shadow state's PSTextureAddressMode and PSTextureFilterMode. The engine's table is [6][5] on AE 1.6.1170 and
-		// SE 1.5.97 alike. DCLF uses the first four address modes.
+		// Indexed by the shadow state's PSTextureAddressMode and PSTextureFilterMode. The engine's table is [6][5], and DCLF uses the first four rows.
 		constexpr std::uint32_t kAddressModes = 4;
 		constexpr std::uint32_t kFilterModes = 5;
 		const REL::RelocationID kSamplerTable{ 524751, 411366 };
 		static_assert(kAddressModes * kFilterModes == GpuTextures::kEngineSamplerCount);
-		// Alpha-tested foliage fills most of a shadow map, and each extra anisotropic sample costs fill there. Two keep nearly the
-		// coverage of the engine's full anisotropy. Trilinear is cheaper still, but blurs the mask and darkens shadows under trees.
+		// Alpha-tested foliage fills most of a shadow map, so each anisotropic sample costs there. Two keep nearly the coverage of the engine's full
+		// anisotropy. Trilinear blurs the mask and darkens shadows under trees.
 		constexpr UINT kShadowAlphaAnisotropy = 2;
 
 		// 0 is the identity mapping.
 		rhi::ComponentMapping MappingOf(const VkComponentMapping& a_components)
 		{
 			auto source = [](VkComponentSwizzle a_swizzle, std::uint32_t a_identity) -> std::uint32_t {
-				switch (a_swizzle) {
-				case VK_COMPONENT_SWIZZLE_IDENTITY:
+				if (a_swizzle == VK_COMPONENT_SWIZZLE_IDENTITY)
 					return a_identity;
-				case VK_COMPONENT_SWIZZLE_R:
-					return 0;
-				case VK_COMPONENT_SWIZZLE_G:
-					return 1;
-				case VK_COMPONENT_SWIZZLE_B:
-					return 2;
-				case VK_COMPONENT_SWIZZLE_A:
-					return 3;
-				case VK_COMPONENT_SWIZZLE_ZERO:
-					return 4;
-				default:
-					return 5;
-				}
+				if (a_swizzle >= VK_COMPONENT_SWIZZLE_R && a_swizzle <= VK_COMPONENT_SWIZZLE_A)
+					return a_swizzle - VK_COMPONENT_SWIZZLE_R;
+				return a_swizzle == VK_COMPONENT_SWIZZLE_ZERO ? 4 : 5;
 			};
 			const std::uint32_t r = source(a_components.r, 0), g = source(a_components.g, 1), b = source(a_components.b, 2), a = source(a_components.a, 3);
 			if (r == 0 && g == 1 && b == 2 && a == 3)
@@ -98,7 +84,7 @@ namespace DCLF
 			return r | (g << 3) | (b << 6) | (a << 9) | (1u << 12);
 		}
 
-		/** @brief Log a refused format once. Nothing that reads such a view is drawn. */
+		/** @brief Logged once per format. Nothing that reads such a view is drawn. */
 		void NoteRefusedMapping(rhi::Format a_format, const char* a_why, const rhi::FormatSupport& a_support, VkFormat a_viewFormat, rhi::ComponentMapping a_viewSwizzle)
 		{
 			static std::mutex mutex;
@@ -112,8 +98,8 @@ namespace DCLF
 		}
 
 		/**
-		 * @brief The swizzle the view must add on top of BasicRHI's own. The D3D11 device stores some formats as others, such as A8 as
-		 * R8. BasicRHI does the same, so usually nothing is added. False when the two disagree.
+		 * @brief The swizzle to add on top of BasicRHI's own, usually none, since BasicRHI stores a format such as A8 the way the D3D11 device does.
+		 * False when the two disagree.
 		 */
 		bool ViewMappingOf(const rhi::Device& a_device, rhi::Format a_format, const VkComponentMapping& a_viewComponents, VkFormat a_viewFormat,
 			rhi::ComponentMapping& a_out)
@@ -182,32 +168,31 @@ namespace DCLF
 
 	struct GpuTextures::Impl
 	{
-		// NullOf's binding per view kind. It runs on the render thread and on the families' preparation jobs, so each is swapped whole.
+		// Swapped whole, since preparation jobs read them too.
 		std::array<org::async::PublishedValue<const Binding>, 4> nullOf;
 
 		struct Entry;
 		struct Registry
 		{
 			/**
-			 * @brief A view's import. Rejections are permanent, except of a streamed texture that had not loaded
-			 * (Reopen), and kept by key without holding the view.
-			 * The view is tagged with the slot's serial, so a new view at a freed address is not mistaken for it.
+			 * @brief A view's import. A rejection is kept without holding the view, and lasts unless a streamed texture had not loaded (Reopen).
+			 * The view is tagged with the serial, so a new view at a freed address is not mistaken for it.
 			 */
 			struct Slot
 			{
 				std::weak_ptr<Entry> live;
 				bool rejected = false;
-				bool retry = false;  // a rejection's: its texture had not loaded, and may still
-				std::string why;     // a rejection's
+				bool retry = false;  // its texture may still load
+				std::string why;
 				std::uint64_t serial = 0;
 			};
 			std::mutex mutex;
 			ankerl::unordered_dense::map<ID3D11ShaderResourceView*, Slot> entries;
 			std::atomic<std::uint32_t> liveCount{ 0 };
 			std::uint64_t nextSerial = 0;
-			// Imports that read a graph texture's own image, by its ID. ORG's moves reach them through FollowMovedTextures.
+			// Imports of a graph texture's own image, by its ID, for FollowMovedTextures.
 			ankerl::unordered_dense::map<std::uint64_t, std::vector<std::weak_ptr<Entry>>> byTexture;
-			// Superseded imports of streamed windows, for DescribeSuperseded. Expired ones go when it doubles.
+			// Superseded imports of streamed windows, for DescribeSuperseded.
 			std::vector<std::weak_ptr<Entry>> oldWindows;
 			std::size_t oldWindowsPruneAt = 256;
 			// Superseded views, oldest first, covering [logEnd - log.size(), logEnd).
@@ -225,10 +210,9 @@ namespace DCLF
 			winrt::com_ptr<ID3D11ShaderResourceView> view;
 			rhi::ResourcePtr image;
 			std::shared_ptr<const RenderGraph::Engine::Textures::Texture> engineTexture;
-			// Set when the graph moves the image between layouts, so the descriptor must read the graph's own image.
+			// Set when the graph changes the image's layout, so the descriptor must read the graph's own image.
 			std::shared_ptr<org::Resource> graphResource;
-			// The memory of engineTexture or graphResource the descriptor reads. Held, it stays after a move until the import's owners let
-			// go. A frame target gets other memory under the same ID when it leaves its placement.
+			// Keeps the memory the descriptor reads after a move, until the import's owners let go.
 			std::shared_ptr<const org::BackingVersion> graphMemory;
 		};
 		struct Work
@@ -247,8 +231,8 @@ namespace DCLF
 			org::OwnedDescriptorBinding binding;
 			std::uint32_t index = kInvalid;
 			Reject reject = Reject::None;
-			bool retry = false;  // rejected for want of a window, which the streamer still tries to load
-			std::string why;     // what rejected it, and the state it met
+			bool retry = false;  // rejected for want of a window that may still load
+			std::string why;
 			std::weak_ptr<Registry> registry;
 			ID3D11ShaderResourceView* key = nullptr;
 			ViewKind kind = ViewKind::Texture2D;
@@ -258,7 +242,7 @@ namespace DCLF
 			std::shared_ptr<const void> graphWindow;
 			std::uint32_t sourceTag = ~0u;  // diagnostics
 			std::weak_ptr<ImportedBacking> backing;
-			// The fields above belong to the importing thread until it stores state with release. Readers load state first.
+			// The importing thread owns the fields above until it stores state with release. Readers load state first.
 			std::atomic<State> state{ State::Pending };
 			std::atomic<bool> superseded{ false };  // under the registry's lock
 			std::vector<Work> waiters;              // requests that met it while pending, under the registry's lock
@@ -278,31 +262,28 @@ namespace DCLF
 				}
 			}
 		};
-		// Written by both the import lane and the render thread.
 		struct Counters
 		{
 			std::array<std::atomic<std::uint32_t>, static_cast<std::size_t>(Reject::Count)> rejected{};
 			std::atomic<std::uint32_t> unsupportedLayouts{ 0 };
 			std::atomic<std::uint64_t> importedAsync{ 0 };
-			// CS_DCLF_STATS: the longest queue wait and answer since the last take, and the slowest answers' steps, under timesLock.
+			// For CS_DCLF_STATS, under timesLock.
 			std::mutex timesLock;
 			float queuedMax = 0, answerMax = 0;
 			std::vector<std::pair<float, std::string>> slowest;
 		};
-		// The import lane's step times in ms for the answer in progress, on the thread that runs its pass.
 		struct ImportSteps
 		{
 			float window = 0, describe = 0, wrap = 0, view = 0;
 		};
 		static thread_local ImportSteps t_importSteps;  // defined after Impl: Clang needs its member initializers complete
-		/** @brief Adds the scope's time to a step of t_importSteps. */
 		struct StepTimer
 		{
 			float& step;
 			std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 			~StepTimer() { step += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count(); }
 		};
-		// The descriptor service here is retained from the graph, not the epoch's, so imports can run outside any epoch.
+		// Retained from the graph, not the epoch, so imports can run outside any epoch.
 		struct ImportContext
 		{
 			std::shared_ptr<org::runtime::IDescriptorService> service;
@@ -310,7 +291,6 @@ namespace DCLF
 			rhi::Device device;
 			std::shared_ptr<const void> deviceOwner;
 		};
-		// Published by the render thread, immutable.
 		struct Published
 		{
 			ImportContext context;
@@ -318,28 +298,25 @@ namespace DCLF
 			std::shared_ptr<Counters> counters;
 			std::shared_ptr<const FixedBindings> fixed;  // never null
 		};
-		// The import lane shares this, so the last owner only stops it and never waits.
+		// Shared with the import lane, so the last owner only stops it and never waits.
 		struct Importer
 		{
 			RenderGraph::Frame::EventQueue<Work, 1024> queue;
-			// The lane: one drain at a time on the preparation pool. Not on the blocking lane: that is a short queue in push order, and
-			// at a load it holds hundreds of window builds that read files. A request whose base window is ready would wait behind all
-			// of them while its material is not drawn. An answer is short: a gated request finds its window made. Only a request
-			// whose window went away builds one here. Wakes coalesce. Never destroyed, as the drain may still be queued when the last
-			// owner goes.
+			// One drain at a time on the preparation pool. The blocking lane would keep a ready request behind hundreds of window builds that read
+			// files. Never destroyed, since a drain may still be queued when the last owner goes.
 			org::async::SerializedTaskPump* lane = nullptr;
 			std::atomic<bool> stop{ false };
-			// Requests that came before a context was published. The drain's alone.
+			// Requests from before a context was published. Only the drain touches them.
 			std::vector<Work> parked;
 			org::async::PublishedValue<const Published> published;
 			std::atomic<std::uint32_t> requestsPending{ 0 };
 			std::atomic<std::uint64_t> requestsAnswered{ 0 };
-			// Requests not answered yet, oldest first, for DescribeWaiting. An entry goes before its request lets go of the view.
+			// Requests not answered yet, for DescribeWaiting. An entry goes before its request lets go of the view.
 			enum class Stage : std::uint8_t
 			{
-				Gated,     // waiting for the streamed texture's base window
-				Queued,    // waiting for the import lane
-				Importing  // the import lane is on it
+				Gated,  // on its base window
+				Queued,
+				Importing
 			};
 			struct Waiting
 			{
@@ -347,7 +324,7 @@ namespace DCLF
 				std::uint32_t sourceTag = ~0u;
 				Stage stage = Stage::Queued;
 				std::chrono::steady_clock::time_point since;
-				std::string path;  // a streamed texture's file
+				std::string path;
 			};
 			std::mutex waitingLock;
 			std::map<std::uint64_t, Waiting> waiting;
@@ -362,10 +339,7 @@ namespace DCLF
 				}
 			}
 
-			void Notify()
-			{
-				(void)lane->Notify();
-			}
+			void Notify() { (void)lane->Notify(); }
 		};
 		enum class Found
 		{
@@ -375,13 +349,12 @@ namespace DCLF
 			Retrying,  // rejected for now: NoteViewChanged reopens it when its texture loads
 			Rejected
 		};
-		// Resolve imports inline on any thread that resolves (the render thread, preparation jobs), so these two are swapped atomically.
+		// Any thread that resolves imports inline, so these two are swapped atomically.
 		org::async::PublishedValue<Registry> registry;
 		std::shared_ptr<Counters> counters = std::make_shared<Counters>();
 		std::shared_ptr<Importer> importer;
 		std::atomic<std::weak_ptr<org::runtime::ResourceCleanupQueue>> cleanup;
 
-		/** @brief Any thread. The registry, made in a_cleanup if there is none yet. Racing callers all get the one that was stored. */
 		std::shared_ptr<Registry> RegistryOrMake(org::runtime::ResourceCleanupQueue& a_cleanup)
 		{
 			return registry.LoadOrPublish([&] { return a_cleanup.Make<Registry>(); });
@@ -395,11 +368,11 @@ namespace DCLF
 			std::array<org::OwnedDescriptorBinding, kEngineSamplerCount> bindings{};
 		};
 		std::map<float, BiasedSamplerSet> biasedSamplers;
-		/** @brief The engine's state at a_tableKey, or false while it has none. */
+		/** @brief False while the engine has none. */
 		static bool EngineSamplerDesc(std::size_t a_tableKey, D3D11_SAMPLER_DESC& a_out);
-		/** @brief Makes the sampler at a key once, from the engine's state at a_tableKey with its anisotropy capped. */
+		/** @brief Made once, with the anisotropy of the engine's state at a_tableKey capped. */
 		std::uint32_t SamplerAt(std::size_t a_key, std::size_t a_tableKey, UINT a_maxAnisotropy, Stats& a_stats);
-		// The null views by NullViewKind, made when any thread first asks for one, and never replaced.
+		// By NullViewKind. Never replaced.
 		std::array<org::async::PublishedValue<const org::OwnedDescriptorBinding>, static_cast<std::size_t>(org::runtime::NullViewKind::Count)> nullViews;
 
 		~Impl()
@@ -410,7 +383,7 @@ namespace DCLF
 			}
 		}
 
-		// The epoch's descriptor service while one prepares, else the graph's retained one for imports outside any epoch.
+		// The epoch's service while one prepares, else the graph's.
 		static org::runtime::IDescriptorService* ServiceNow(std::shared_ptr<org::runtime::IDescriptorService>& a_retained)
 		{
 			if (auto* active = org::runtime::GetActiveDescriptorService())
@@ -435,19 +408,16 @@ namespace DCLF
 			return a_context.service && a_context.cleanup && a_context.deviceOwner;
 		}
 
-		// {8B1E3F52-6C0D-4E2A-9A61-3D5C2F7B4E10} tags a view DCLF rejected with a RejectedToken.
+		// Tags a rejected view with its RejectedToken.
 		static constexpr GUID kRejectedTag = { 0x8b1e3f52, 0x6c0d, 0x4e2a, { 0x9a, 0x61, 0x3d, 0x5c, 0x2f, 0x7b, 0x4e, 0x10 } };
-		// Set while MarkRejected tags a view under the registry lock: a token the tag replaces must not take the lock again.
+		// Set while a view is tagged under the registry lock: a token the tag replaces must not take the lock again.
 		static inline thread_local bool t_tagging = false;
-		/**
-		 * @brief A rejected view's private data: its slot's serial, so a new view at a freed address is not mistaken for it. The view
-		 * releases it when it dies, which erases the slot, so a rejection lasts as long as its view.
-		 */
+		/** @brief A rejected view's private data. The view releases it when it dies, which erases the slot. */
 		struct RejectedToken final : IUnknown
 		{
 			std::atomic<ULONG> references{ 1 };
 			std::weak_ptr<Registry> registry;
-			ID3D11ShaderResourceView* key = nullptr;  // an address only
+			ID3D11ShaderResourceView* key = nullptr;  // an identity
 			std::uint64_t serial = 0;
 
 			HRESULT STDMETHODCALLTYPE QueryInterface(REFIID a_iid, void** a_out) override
@@ -478,7 +448,7 @@ namespace DCLF
 				return left;
 			}
 		};
-		/** @brief Record a rejection by tagging the view, without holding the entry. Call under the registry lock. */
+		/** @brief Under the registry lock. */
 		static void MarkRejected(Registry::Slot& a_slot, const Entry& a_entry)
 		{
 			if (a_slot.rejected)
@@ -486,8 +456,6 @@ namespace DCLF
 			a_slot.rejected = true;
 			a_slot.retry = a_entry.retry;
 			a_slot.why = a_entry.why;
-			if (!a_entry.view)
-				return;
 			auto* token = new RejectedToken();
 			token->registry = a_entry.registry;
 			token->key = a_entry.key;
@@ -499,8 +467,6 @@ namespace DCLF
 		}
 		static bool Tagged(ID3D11ShaderResourceView* a_view, std::uint64_t a_serial)
 		{
-			if (!a_view)
-				return false;
 			winrt::com_ptr<IUnknown> stored;
 			UINT size = sizeof(IUnknown*);
 			if (FAILED(a_view->GetPrivateData(kRejectedTag, &size, stored.put_void())) || size != sizeof(IUnknown*) || !stored)
@@ -511,8 +477,8 @@ namespace DCLF
 		static constexpr std::size_t kRelocationLogEntries = std::size_t(1) << 14;
 
 		/**
-		 * @brief The entry's storage moved, or its window changed. The view leaves the registry, so the next lookup imports it again.
-		 * The entry stays valid for its owners: its backing holds the old memory. Call under the registry lock.
+		 * @brief Takes the view out of the registry, so the next lookup imports it again. The entry's owners keep the old memory through its backing.
+		 * Under the registry lock.
 		 */
 		static void Supersede(Registry& a_registry, Entry& a_entry)
 		{
@@ -530,7 +496,7 @@ namespace DCLF
 			LogChanged(a_registry, a_entry.key);
 		}
 
-		/** @brief Tells RelocatedViews' readers to resolve a view again. Call under the registry lock. */
+		/** @brief For RelocatedViews. Under the registry lock. */
 		static void LogChanged(Registry& a_registry, ID3D11ShaderResourceView* a_key)
 		{
 			a_registry.log.push_back(a_key);
@@ -539,7 +505,7 @@ namespace DCLF
 				a_registry.log.pop_front();
 		}
 
-		/** @brief Forgets the rejection of a view whose texture has loaded after all, so the next lookup imports it. Call under the registry lock. */
+		/** @brief Forgets a rejection whose texture loaded after all. Under the registry lock. */
 		static void Reopen(Registry& a_registry, ID3D11ShaderResourceView* a_key)
 		{
 			const auto found = a_registry.entries.find(a_key);
@@ -549,7 +515,6 @@ namespace DCLF
 			LogChanged(a_registry, a_key);
 		}
 
-		/** @brief Whether the graph texture the entry reads has other memory since it was imported. */
 		static bool GraphTextureMoved(const Entry& a_entry)
 		{
 			const auto backing = a_entry.backing.lock();
@@ -561,7 +526,7 @@ namespace DCLF
 			return true;
 		}
 
-		/** @brief After a relocation commit: the imports of the graph textures it moved are superseded. Not complete: every import is checked. */
+		/** @brief After a relocation commit. When not a_complete, every import is checked. */
 		static void FollowMovedTextures(Registry& a_registry, std::span<const std::uint64_t> a_ids, bool a_complete)
 		{
 			// Entries locked here may be the last references: they end after the lock.
@@ -585,10 +550,7 @@ namespace DCLF
 					follow(found->second);
 		}
 
-		/**
-		 * @brief Lists a settled import that reads a graph texture's own image for FollowMovedTextures. A move after its capture
-		 * supersedes it, now if the move came before this. Call under the registry lock.
-		 */
+		/** @brief Lists the import of a graph texture for FollowMovedTextures. Under the registry lock. */
 		static void Register(Registry& a_registry, const std::shared_ptr<Entry>& a_entry)
 		{
 			if (!a_entry->textureId)
@@ -605,6 +567,10 @@ namespace DCLF
 			if (found == a_registry.entries.end())
 				return Found::Unknown;
 			auto& slot = found->second;
+			const auto rejected = [&] {
+				a_binding = { kInvalid, {} };
+				return slot.retry && TextureStreaming::TriesAgain(a_view) ? Found::Retrying : Found::Rejected;
+			};
 			if (auto live = slot.live.lock()) {
 				switch (live->state.load(std::memory_order_acquire)) {
 				case State::Pending:
@@ -614,8 +580,7 @@ namespace DCLF
 					return Found::Pending;
 				case State::Rejected:
 					MarkRejected(slot, *live);
-					a_binding = { kInvalid, {} };
-					return slot.retry && TextureStreaming::TriesAgain(a_view) ? Found::Retrying : Found::Rejected;
+					return rejected();
 				case State::Ready:
 					a_binding.index = live->index;
 					a_binding.owner = live->index == kInvalid ? std::shared_ptr<const void>{} : std::move(live);
@@ -623,19 +588,16 @@ namespace DCLF
 				}
 			}
 			if (slot.rejected) {
-				if (Tagged(a_view, slot.serial)) {
-					a_binding = { kInvalid, {} };
-					return slot.retry && TextureStreaming::TriesAgain(a_view) ? Found::Retrying : Found::Rejected;
-				}
+				if (Tagged(a_view, slot.serial))
+					return rejected();
 				// Another view at a released one's address.
 				a_registry.entries.erase(found);
 			}
 			return Found::Unknown;
 		}
 
-		// A streamed shell has no storage of its own, so import its current window. False if no window exists. A worker makes the base of an
-		// ungated view. A frame thread never reads the file: without a window there, the load has failed, and the streamer tries it again.
-		// a_graph gets an owner when the render graph owns the window.
+		// A streamed shell has no storage, so its current window is imported. A worker makes a missing base window. A frame thread never reads the
+		// file: without a window there the load has failed, and the streamer tries again. a_graph gets an owner when the render graph owns the window.
 		static bool StreamedWindow(Entry& a_entry, winrt::com_ptr<ID3D11ShaderResourceView>& a_window, TextureStreaming::GraphWindow& a_graph)
 		{
 			a_window.attach(TextureStreaming::CurrentWindow(a_entry.view.get(), a_graph));
@@ -659,7 +621,6 @@ namespace DCLF
 			TracyPlot("CS.DCLF.Texture.ImportSource", static_cast<std::int64_t>(a_sourceTag));
 		}
 
-		/** @brief A texture for a log line: its file or name, and its shape. */
 		struct TextureText
 		{
 			std::string name, shape;
@@ -722,7 +683,6 @@ namespace DCLF
 			return { name.empty() ? "unnamed texture" : std::move(name), std::move(shape) };
 		}
 
-		/** @brief The Vulkan image of a D3D11 texture, for a log line. */
 		static std::string Describe(const NativeImageInfo& a_image)
 		{
 			return std::format("image {:#x}, Vulkan format {} viewed as {}, {}x{}x{}, {} mips, {} layers, usage {:#x}, flags {:#x}, layout {}",
@@ -731,10 +691,7 @@ namespace DCLF
 				static_cast<std::uint32_t>(a_image.flags), static_cast<int>(a_image.layout));
 		}
 
-		/**
-		 * @brief Why a_image got no descriptor. The descriptor service does not return the error, so the same view is tried again in a slot of
-		 * its own, which nothing reads.
-		 */
+		/** @brief The descriptor service does not return the error, so the same view is tried again in a spare slot. */
 		static std::string DescriptorError(const ImportContext& a_context, const rhi::Resource& a_image, const rhi::SrvDesc& a_srv)
 		{
 			const auto slot = a_context.service->AllocateDescriptorSlot(rhi::DescriptorHeapType::CbvSrvUav, true);
@@ -747,11 +704,7 @@ namespace DCLF
 				a_srv.dimension == rhi::SrvDim::Texture2D ? a_srv.tex2D.mipLevels : 0, static_cast<std::uint32_t>(a_srv.componentMapping));
 		}
 
-		/**
-		 * @brief Records why the import was rejected, for DescribeFailure, with the streaming and video memory state at that moment: a
-		 * rejection lasts, so a later report would show a state that had no part in it. Also logged here, since the draw that
-		 * reports it may come much later, or never.
-		 */
+		/** @brief Records and logs why, with the streaming and video memory state now: a rejection lasts, and its draw may be reported much later. */
 		static Reject Refused(Entry& a_entry, Reject a_reject, std::string a_why)
 		{
 			if (const auto streamed = TextureStreaming::DescribeState(a_entry.view.get()); !streamed.empty())
@@ -771,7 +724,6 @@ namespace DCLF
 			return a_reject;
 		}
 
-		/** @brief An engine texture ORG owns. ORG may move one written once (FollowMovedTextures). */
 		static Reject ImportEngineTexture(Entry& a_entry, std::shared_ptr<const RenderGraph::Engine::Textures::Texture> a_texture,
 			const ImportContext& a_context, std::uint32_t a_sourceTag)
 		{
@@ -784,7 +736,7 @@ namespace DCLF
 				static_cast<VkComponentSwizzle>(a_texture->components[2]), static_cast<VkComponentSwizzle>(a_texture->components[3]) };
 			if (!ViewMappingOf(a_context.device, srv.formatOverride, components, VK_FORMAT_UNDEFINED, srv.componentMapping))
 				return Refused(a_entry, Reject::View, "BasicRHI cannot read its format the way the engine does");
-			// The image and what keeps it, from one capture: a commit may move the texture on another thread at any point here.
+			// Both from one capture: a commit may move the texture on another thread at any point here.
 			auto memory = org::CaptureBackingVersion(*a_texture->graph);
 			const auto image = memory ? memory->allocation.resource : a_texture->graph->GetAPIResource();
 			auto backing = a_context.cleanup->Make<ImportedBacking>();
@@ -805,7 +757,7 @@ namespace DCLF
 			return Reject::None;
 		}
 
-		// Imports what the view names. The entry is the caller's until Settle.
+		// The entry is the caller's until Settle.
 		static Reject Import(Entry& a_entry, const ImportContext& a_context, Counters& a_counters, [[maybe_unused]] std::uint32_t a_sourceTag)
 		{
 			a_entry.sourceTag = a_sourceTag;
@@ -835,7 +787,6 @@ namespace DCLF
 				NoteImported(a_sourceTag);
 				return Reject::None;
 			}
-			// The device's own view, behind a tripwire handle.
 			auto* view = RenderGraph::Engine::Tripwire::Unwrap(window ? window.get() : a_entry.view.get());
 			D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
 			view->GetDesc(&viewDesc);
@@ -851,8 +802,7 @@ namespace DCLF
 				buffer->GetDesc(&desc);
 				if (!desc.StructureByteStride || desc.StructureByteStride % 4)
 					return Refused(a_entry, Reject::View, "its structure size is not a multiple of 4 bytes");
-				// Vulkan structured and raw SRVs both use storage-buffer descriptors. The range is in words so the buffer's own offset
-				// need not be a multiple of the structure stride.
+				// Vulkan reads structured and raw views alike. The range is in words, so the buffer's own offset need not be a multiple of the stride.
 				srv.dimension = rhi::SrvDim::Buffer;
 				srv.buffer.kind = rhi::BufferViewKind::Raw;
 				srv.buffer.firstElement = std::uint64_t(viewDesc.Buffer.FirstElement) * desc.StructureByteStride / 4;
@@ -868,7 +818,7 @@ namespace DCLF
 			{
 				DCLF_ZONE("CS.DCLF.Texture.Import.DescribeResource");
 				StepTimer timer{ t_importSteps.describe };
-				// Images are described through their view, buffers through the resource itself.
+				// WhyNotDescribed and DescribeResource take an image's view but the buffer itself.
 				IUnknown* object = structured ? static_cast<IUnknown*>(bufferResource.get()) : view;
 				if (!RenderGraphRuntime::Get().DescribeResource(object, info))
 					return Refused(a_entry, Reject::NotImage,
@@ -906,11 +856,10 @@ namespace DCLF
 					return Refused(a_entry, Reject::Import, std::format("its image is in Vulkan layout {}, which BasicRHI cannot import", static_cast<int>(image.layout)));
 				}
 
-				// Aftermath reports Vulkan object names at a fault, so name imports by image and game SRV.
+				// Aftermath reports Vulkan object names at a fault.
 				const auto importName = std::format("DCLF texture image {:#x} SRV {:#x}",
 					reinterpret_cast<std::uintptr_t>(image.image), reinterpret_cast<std::uintptr_t>(view));
-				// A raw import of a GENERAL image names GENERAL, but the graph holds it in a read-only layout during the read.
-				// So the view is made on the graph resource's own image instead.
+				// A raw import of a GENERAL image names GENERAL, but the graph reads it in a read-only layout, so the graph's own image is viewed.
 				if (image.layout == VK_IMAGE_LAYOUT_GENERAL)
 					if (auto entry = RenderGraph::ImageRegistry::Find(reinterpret_cast<std::uint64_t>(image.image));
 						entry && entry->resource && !entry->resource->CommonLayoutOnly())
@@ -930,7 +879,6 @@ namespace DCLF
 			backing->view.copy_from(view);
 			backing->image = std::move(a_entry.image);
 			if (graphResource) {
-				// The image and what keeps it, from one capture, as for an engine texture.
 				backing->graphMemory = org::CaptureBackingVersion(*graphResource);
 				if (backing->graphMemory)
 					a_entry.textureId = graphResource->GetGlobalResourceID();
@@ -952,7 +900,6 @@ namespace DCLF
 			return Reject::None;
 		}
 
-		// Store the fields first, then the state with release.
 		static void Settle(Entry& a_entry, Reject a_reject, Counters& a_counters)
 		{
 			a_entry.reject = a_reject;
@@ -977,16 +924,12 @@ namespace DCLF
 				std::scoped_lock lock(a_importer.waitingLock);
 				a_importer.waiting.erase(a_serial);
 			}
-			Reply reply;
-			reply.view = a_view;
-			reply.cookie = a_cookie;
-			reply.binding = std::move(a_binding);
-			a_replies.Push(std::move(reply));
+			a_replies.Push(Reply{ .view = a_view, .cookie = a_cookie, .binding = std::move(a_binding) });
 			a_importer.requestsPending.fetch_sub(1, std::memory_order_relaxed);
 			a_importer.requestsAnswered.fetch_add(1, std::memory_order_relaxed);
 		}
 
-		/** @brief What a_view's import reads now: a streamed texture's window or a plugin texture's copy, or null. An identity. */
+		/** @brief What a_view's import would read now, as an identity, or null. */
 		static const void* WindowOf(ID3D11ShaderResourceView* a_view)
 		{
 			if (const auto copy = SideTextures::Current(a_view))
@@ -1018,22 +961,21 @@ namespace DCLF
 			}
 		}
 
-		/** @brief An entry for a_view that the registry's lookups do not find. Call under the registry lock. */
+		/** @brief Outside the registry's lookups. Under the registry lock. */
 		static std::shared_ptr<Entry> MakeEntry(const std::shared_ptr<Registry>& a_registry, const ImportContext& a_context, ID3D11ShaderResourceView* a_view)
 		{
 			auto entry = a_context.cleanup->Make<Entry>();
-			entry->view.copy_from(a_view);  // keeps the SRV alive, so its address is not reused, while imported
+			entry->view.copy_from(a_view);  // so its address is not reused
 			entry->registry = a_registry;
 			entry->key = a_view;
-			if (a_view)
-				entry->kind = KindOfView(*a_view);
+			entry->kind = KindOfView(*a_view);
 			entry->serial = ++a_registry->nextSerial;
 			return entry;
 		}
 
 		/**
-		 * @brief Puts a pending entry for a_view, which Find did not know, in the registry: whoever asks from here on finds the import being
-		 * done rather than making another. The caller passes it to ImportAndRegister. Call under the registry lock.
+		 * @brief Puts a pending entry in the registry, so whoever asks from here on waits for this import. The caller passes it to ImportAndRegister.
+		 * Under the registry lock.
 		 */
 		static std::shared_ptr<Entry> Begin(const std::shared_ptr<Registry>& a_registry, const ImportContext& a_context, ID3D11ShaderResourceView* a_view)
 		{
@@ -1045,10 +987,7 @@ namespace DCLF
 			return entry;
 		}
 
-		/**
-		 * @brief The one way a view is imported, on the lane and inline: makes the import, settles the entry, registers it for what may
-		 * supersede it, and puts the requests that met it while pending back in the lane's queue. Not under the registry lock.
-		 */
+		/** @brief The one way a view is imported, on the lane and inline. Requests that met the pending entry go back in the lane's queue. */
 		static Reject ImportAndRegister(Importer& a_importer, Registry& a_registry, const ImportContext& a_context, Counters& a_counters,
 			const std::shared_ptr<Entry>& a_entry, std::uint32_t a_sourceTag)
 		{
@@ -1067,13 +1006,13 @@ namespace DCLF
 				if (reject != Reject::None) {
 					if (const auto found = a_registry.entries.find(a_entry->key); found != a_registry.entries.end() && found->second.serial == a_entry->serial) {
 						MarkRejected(found->second, *a_entry);
-						// The texture loaded between the import and here, so NoteViewChanged found nothing to reopen.
+						// It loaded since the import, when NoteViewChanged found nothing to reopen.
 						if (a_entry->retry && HasWindow(a_entry->key))
 							Reopen(a_registry, a_entry->key);
 					}
 				} else {
 					Register(a_registry, a_entry);
-					// The window changed between the import and here, so no listener could supersede the entry.
+					// The window changed since the import, when no listener could supersede the entry.
 					if (a_entry->window && WindowOf(a_entry->key) != a_entry->window)
 						Supersede(a_registry, *a_entry);
 				}
@@ -1091,7 +1030,6 @@ namespace DCLF
 			DCLF_ZONE("CS.DCLF.Texture.Answer");
 			const auto started = std::chrono::steady_clock::now();
 			t_importSteps = {};
-			// Records the answer's times when it took long, after the reply is pushed.
 			struct Timing
 			{
 				const Work& work;
@@ -1127,14 +1065,14 @@ namespace DCLF
 			auto& table = *a_published.registry;
 			Binding binding{ kInvalid, {} };
 			std::shared_ptr<Entry> entry;
-			// Held past the reply: the check after it reads the view.
+			// Held past the reply, for the check after it.
 			const auto view = a_work.view;
 			bool retrying = false;
 			{
 				std::scoped_lock lock(table.mutex);
 				const auto found = Find(table, key, binding);
 				if (found == Found::Pending) {
-					// A thread that resolves is importing it right now. It puts the request back in the queue when it is done.
+					// A resolving thread is importing it. It puts the request back when done.
 					if (const auto importing = table.entries.find(key)->second.live.lock()) {
 						a_importer.Enter(a_work.serial, Importer::Stage::Queued);
 						importing->waiters.push_back(std::move(a_work));
@@ -1153,14 +1091,13 @@ namespace DCLF
 				retrying = reject != Reject::None && entry->retry;
 			}
 			Answered(a_importer, a_work.serial, *a_work.replies, key, a_work.cookie, std::move(binding));
-			// The texture may have loaded before the reply was out, when its asker had nothing to match the log's line with yet.
+			// It may have loaded before the reply was out, when its asker could not match the log's line yet.
 			if (retrying && HasWindow(key)) {
 				std::scoped_lock lock(table.mutex);
 				LogChanged(table, key);
 			}
 		}
 
-		// One pass of the import lane: what was parked once a context is published, then what is queued.
 		static void DrainImports(Importer& a_importer)
 		{
 			if (a_importer.stop.load(std::memory_order_acquire))
@@ -1171,7 +1108,6 @@ namespace DCLF
 					Answer(a_importer, work, *published);
 				a_importer.parked.clear();
 			}
-			// References the requests held are let go here, on the lane.
 			a_importer.queue.Drain([&](Work&& a_work) {
 				if (published)
 					Answer(a_importer, a_work, *published);
@@ -1192,7 +1128,6 @@ namespace DCLF
 		impl(std::make_unique<Impl>())
 	{
 		impl->samplers.fill(kInvalid);
-		impl->samplerFailed.fill(false);
 		// Started up front so Request never races a lazy start.
 		impl->importer = std::make_shared<Impl::Importer>();
 		impl->importer->lane = &RenderGraph::Frame::MakeLane({ "DCLF texture import", RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu },
@@ -1207,7 +1142,7 @@ namespace DCLF
 
 	std::string GpuTextures::SourceName(std::uint32_t a_tag)
 	{
-		// Highest first, since a tag is its source's first value plus a slot.
+		// Highest first: a tag is its source's first value plus an offset.
 		static constexpr std::pair<Source, const char*> kSources[] = { { Source::DeferredComposite, "deferred composite" },
 			{ Source::VolumetricClouds, "volumetric clouds" }, { Source::PhysicalSky, "physical sky" }, { Source::CloudMaps, "cloud maps" },
 			{ Source::Scaleform, "Scaleform" }, { Source::ImGui, "ImGui" },
@@ -1237,7 +1172,7 @@ namespace DCLF
 
 	Util::Resolved<GpuTextures::Binding> GpuTextures::ResolveFollowingWindow(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, std::source_location a_where)
 	{
-		// The first window is loaded in the background. An import without one would read its file here.
+		// An import without a window would read its file here.
 		if (a_view && !TextureStreaming::BaseReady(a_view)) {
 			TextureStreaming::RequestBase(a_view);
 			return Util::Resolved<Binding>::Pending(Util::Wake::WindowInstalled, "it is streaming in");
@@ -1249,11 +1184,9 @@ namespace DCLF
 	{
 		if (!a_view)
 			return Util::Resolved<Binding>::Empty();
-		// A frame's resolves mostly repeat (the reflection faces, the sky's layers, a family's shared textures), so a ready binding is
-		// kept for the rest of the frame. It is found again only while its import lives, which holds its view, so a freed view's address
-		// cannot name another texture. The cache holds no import itself: a worker thread may not resolve again for a long time, and what
-		// it held would keep replaced textures and their memory blocks. Entries are per call site, so the undeclared access check still
-		// sees each site's first resolve.
+		// A frame's resolves mostly repeat, so a ready binding is kept for the frame. It is held weakly: a worker may not resolve again for a long
+		// time, and would keep replaced textures. A live import holds its view, so the address names no other texture. Entries are per call site
+		// for the undeclared access check.
 		struct FrameCached
 		{
 			const ID3D11ShaderResourceView* view = nullptr;  // an identity
@@ -1274,10 +1207,8 @@ namespace DCLF
 			if (entry.view == a_view && entry.line == a_where.line() && entry.file == a_where.file_name() && entry.pinFull == a_pinFull)
 				if (auto owner = entry.owner.lock(); owner && !Superseded(owner.get()))
 					return Util::Resolved<Binding>::Ready({ entry.index, std::move(owner) });
-		// A cached answer has no zone, so a capture counts only the resolves that do work.
 		DCLF_ZONE("CS.DCLF.Texture.ResolveBinding");
-		// The caller, so a capture shows who resolves: "Grass/GrassTables.cpp" and its line as the zone's value. Not formatted, since
-		// this runs a few dozen times a frame.
+		// Shows who resolves, as "Grass/GrassTables.cpp" and the line. Not formatted, since this runs a few dozen times a frame.
 		if (TracyIsConnected) {
 			std::string_view file = a_where.file_name();
 			const auto slash = file.find_last_of("/\\");
@@ -1289,25 +1220,18 @@ namespace DCLF
 			ZoneValue(a_where.line());
 		}
 		const auto keep = [&](const Binding& a_binding) {
-			if (a_binding.index != kInvalid && a_binding.owner && !a_binding.pending && t_frameCache.size() < 256) {
-				auto& entry = t_frameCache.emplace_back();
-				entry.view = a_view;
-				entry.file = a_where.file_name();
-				entry.line = a_where.line();
-				entry.pinFull = a_pinFull;
-				entry.index = a_binding.index;
-				entry.owner = a_binding.owner;
-			}
+			if (a_binding.index != kInvalid && a_binding.owner && !a_binding.pending && t_frameCache.size() < 256)
+				t_frameCache.push_back({ a_view, a_where.file_name(), a_where.line(), a_pinFull, a_binding.index, a_binding.owner });
 			return a_binding;
 		};
 		// A second import means no pass declared what the index reads.
 		if (RenderGraph::UndeclaredAccess::On())
 			RenderGraph::UndeclaredAccess::NoteView(a_view, SourceName(a_sourceTag), a_where);
-		// ResolveBinding's holders keep the full window and do not follow a swap. They ask again until it exists.
+		// ResolveBinding's holders do not follow a new window, so they wait for the full one.
 		if (a_pinFull && !TextureStreaming::PinFull(a_view, a_where.file_name()))
 			return Util::Resolved<Binding>::Pending(Util::Wake::WindowInstalled, "it is still loading at full size");
 		using Result = Util::Resolved<Binding>;
-		// An answer the registry has. False for a view it does not know.
+		// False for a view the registry does not know.
 		const auto known = [&](Impl::Found a_found, const Binding& a_binding, Result& a_out) {
 			switch (a_found) {
 			case Impl::Found::Unknown:
@@ -1333,13 +1257,12 @@ namespace DCLF
 			DCLF_ZONE("CS.DCLF.Texture.RegistryLookup");
 			Binding binding;
 			std::scoped_lock lock(registry->mutex);
-			// A pending import is not waited for. The caller asks again.
 			if (known(impl->Find(*registry, a_view, binding), binding, answer))
 				return answer;
 		}
 		if (SideTextures::Waiting(a_view))
 			return Result::Pending(Util::Wake::CopyMade, "another plugin made it, and its copy is not there yet");
-		// Without the graph's host, descriptor service and cleanup queue nothing can be imported yet. That is not cached as a rejection.
+		// Not cached as a rejection.
 		Impl::ImportContext context;
 		if (!Impl::MakeContext(context))
 			return Result::Pending(Util::Wake::ContextPublished, "the render graph's host or services are not there yet");
@@ -1352,7 +1275,6 @@ namespace DCLF
 			{
 				Binding binding;
 				std::scoped_lock lock(registry->mutex);
-				// Another thread may have begun the import since the lookup.
 				if (known(impl->Find(*registry, a_view, binding), binding, answer))
 					return answer;
 				entry = Impl::Begin(registry, context, a_view);
@@ -1367,7 +1289,7 @@ namespace DCLF
 	{
 		if (a_kind == ViewKind::Buffer)
 			return nullptr;
-		// Made once on the render thread. The null descriptor is a 2D view.
+		// The null descriptor is a 2D view, so each other kind needs a texture.
 		struct NullViews
 		{
 			winrt::com_ptr<ID3D11ShaderResourceView> texture2D, texture2DArray, texture3D, cube;
@@ -1427,8 +1349,7 @@ namespace DCLF
 	{
 		if (a_kind == ViewKind::Buffer)
 			return { .index = NullIndex(org::runtime::NullViewKind::StructuredBuffer) };
-		// The null views never change: an empty slot of every draw reuses the one binding.
-		// Two threads that miss together both resolve; either result is valid, and the last one stored stays.
+		// Two threads that miss together both resolve, and either result is valid.
 		auto& cached = impl->nullOf[static_cast<std::size_t>(a_kind)];
 		if (const auto hit = cached.Read(); hit && !Superseded(hit->owner.get()))
 			return *hit;
@@ -1440,7 +1361,7 @@ namespace DCLF
 		const auto registry = impl->RegistryOrMake(*context.cleanup);
 		std::shared_ptr<Impl::Entry> entry;
 		{
-			// An entry of its own, which no other thread can meet while it is pending: a null view is never waited for.
+			// Outside the registry, so nobody ever waits for a null view.
 			std::scoped_lock lock(registry->mutex);
 			entry = Impl::MakeEntry(registry, context, view);
 		}
@@ -1481,7 +1402,7 @@ namespace DCLF
 	void GpuTextures::Request(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, Replies& a_replies, std::uint64_t a_cookie)
 	{
 		Impl::Work work;
-		work.view.copy_from(a_view);  // held until the import takes it or the request is answered
+		work.view.copy_from(a_view);
 		work.sourceTag = a_sourceTag;
 		work.replies = &a_replies;
 		work.cookie = a_cookie;
@@ -1501,29 +1422,17 @@ namespace DCLF
 			work.serial = ++importer.nextSerial;
 			importer.waiting.emplace(work.serial, std::move(waiting));
 		}
-		// A streamed texture is answered once its base window exists, another plugin's once its copy does. Until then its objects are not admitted.
-		if (gate) {
+		if (!gate && !sideGate)
+			return impl->Queue(std::move(work));
+		// A streamed texture is answered once its base window exists, another plugin's once its copy does.
+		const auto queue = [impl = impl.get(), gated = std::make_shared<Impl::Work>(std::move(work))] {
+			impl->importer->Enter(gated->serial, Impl::Importer::Stage::Queued);
+			impl->Queue(std::move(*gated));
+		};
+		if (gate)
 			TextureStreaming::RequestBase(a_view);
-			auto gated = std::make_shared<Impl::Work>(std::move(work));
-			const auto gateRun = [impl = impl.get(), gated] {
-				impl->importer->Enter(gated->serial, Impl::Importer::Stage::Queued);
-				impl->Queue(std::move(*gated));
-			};
-			if (GpuTextures::sceneHooks.postGate && GpuTextures::sceneHooks.postGate(streamed, TextureStreaming::kBaseRevision, gateRun))
-				return;
-			work = std::move(*gated);
-			importer.Enter(work.serial, Impl::Importer::Stage::Queued);
-		} else if (sideGate) {
-			auto gated = std::make_shared<Impl::Work>(std::move(work));
-			if (SideTextures::WhenSettled(a_view, [impl = impl.get(), gated] {
-					impl->importer->Enter(gated->serial, Impl::Importer::Stage::Queued);
-					impl->Queue(std::move(*gated));
-				}))
-				return;
-			work = std::move(*gated);
-			importer.Enter(work.serial, Impl::Importer::Stage::Queued);
-		}
-		impl->Queue(std::move(work));
+		if (gate ? !sceneHooks.postGate || !sceneHooks.postGate(streamed, TextureStreaming::kBaseRevision, queue) : !SideTextures::WhenSettled(a_view, queue))
+			queue();
 	}
 
 	void GpuTextures::PublishImportContext()
@@ -1531,12 +1440,12 @@ namespace DCLF
 		Impl::ImportContext context;
 		if (!Impl::MakeContext(context))
 			return;
-		// Must run before any material row is packed. A row is written once and names the feedback buffer.
+		// Before any material row is packed: a row is written once and names the feedback buffer.
 		if (TextureStreaming::Enabled())
 			TextureFeedback::Ensure();
 		impl->cleanup.store(context.cleanup, std::memory_order_release);
 		const auto registry = impl->RegistryOrMake(*context.cleanup);
-		// The samplers read the engine's table, which is a render thread read. The scene work only takes these from Fixed.
+		// Reads the engine's sampler table, so this is the render thread's. Scene work takes the samplers from Fixed.
 		FixedBindings fixed;
 		fixed.null = NullBinding();
 		fixed.nullCube = NullBinding(org::runtime::NullViewKind::TextureCube);
@@ -1558,7 +1467,7 @@ namespace DCLF
 		next->counters = impl->counters;
 		next->fixed = sameFixed ? current->fixed : std::make_shared<const FixedBindings>(std::move(fixed));
 		importer.published.Publish(std::move(next));
-		// Wake requests parked for want of a context.
+		// Requests may be parked for want of a context.
 		importer.Notify();
 	}
 
@@ -1572,14 +1481,11 @@ namespace DCLF
 	{
 		const auto published = impl->importer->published.Load();
 		if (!published)
-			return {};  // nothing was answered yet, so nothing holds an owner
+			return {};
 		return org::ExecutionResourceLease::Create(published->context.cleanup, std::move(a_owners)).Owner();
 	}
 
-	std::uint32_t GpuTextures::NullIndex(org::runtime::NullViewKind a_kind)
-	{
-		return NullBinding(a_kind).index;
-	}
+	std::uint32_t GpuTextures::NullIndex(org::runtime::NullViewKind a_kind) { return NullBinding(a_kind).index; }
 
 	GpuTextures::Binding GpuTextures::NullBinding(org::runtime::NullViewKind a_kind)
 	{
@@ -1596,9 +1502,7 @@ namespace DCLF
 			}
 			return std::make_shared<const org::OwnedDescriptorBinding>(std::move(made));
 		});
-		if (!binding)
-			return {};
-		return { binding->Index(), binding->Owner() };
+		return binding ? Binding{ binding->Index(), binding->Owner() } : Binding{};
 	}
 
 	bool GpuTextures::Impl::EngineSamplerDesc(std::size_t a_tableKey, D3D11_SAMPLER_DESC& a_out)
@@ -1620,7 +1524,7 @@ namespace DCLF
 		D3D11_SAMPLER_DESC desc{};
 		if (!service || !EngineSamplerDesc(a_tableKey, desc))
 			return kInvalid;
-		// A sampler the backend cannot create is never handed out, so its draws are skipped. Not retried, since the engine's table is fixed.
+		// Not retried, since the engine's table is fixed.
 		if (samplerFailed[a_key])
 			return kInvalid;
 		desc.MaxAnisotropy = (std::min)(desc.MaxAnisotropy, a_maxAnisotropy);
@@ -1681,7 +1585,7 @@ namespace DCLF
 	bool GpuTextures::RelocatedViews(std::uint64_t& a_cursor, std::vector<ID3D11ShaderResourceView*>& a_out) const
 	{
 		const auto published = impl->importer->published.Load();
-		if (!published || !published->registry)
+		if (!published)
 			return true;
 		auto& registry = *published->registry;
 		std::scoped_lock lock(registry.mutex);
@@ -1696,11 +1600,11 @@ namespace DCLF
 	void GpuTextures::NoteViewChanged(const ID3D11ShaderResourceView* a_view)
 	{
 		const auto published = impl->importer->published.Load();
-		if (!published || !published->registry)
+		if (!published)
 			return;
 		auto& registry = *published->registry;
 		auto* key = const_cast<ID3D11ShaderResourceView*>(a_view);
-		// Before the lock: this may be the last reference, and it ends after the lock.
+		// Maybe the last reference: it ends after the lock.
 		std::shared_ptr<Impl::Entry> entry;
 		std::scoped_lock lock(registry.mutex);
 		const auto found = registry.entries.find(key);
@@ -1720,15 +1624,9 @@ namespace DCLF
 
 	GpuTextures::ViewKind GpuTextures::KindOf(const void* a_owner) { return static_cast<const Impl::Entry*>(a_owner)->kind; }
 
-	const void* GpuTextures::ImportedWindow(const void* a_owner)
-	{
-		return a_owner ? static_cast<const Impl::Entry*>(a_owner)->window : nullptr;
-	}
+	const void* GpuTextures::ImportedWindow(const void* a_owner) { return a_owner ? static_cast<const Impl::Entry*>(a_owner)->window : nullptr; }
 
-	std::uint32_t GpuTextures::ImportedIndex(const void* a_owner)
-	{
-		return a_owner ? static_cast<const Impl::Entry*>(a_owner)->index : kInvalid;
-	}
+	std::uint32_t GpuTextures::ImportedIndex(const void* a_owner) { return a_owner ? static_cast<const Impl::Entry*>(a_owner)->index : kInvalid; }
 
 	std::string GpuTextures::DescribeSuperseded() const
 	{
@@ -1738,7 +1636,7 @@ namespace DCLF
 		std::map<std::uint32_t, std::uint32_t> counts;
 		std::uint32_t total = 0;
 		std::map<std::string, std::uint32_t> windows;
-		std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> shells;  // of the replaced windows, a few to name
+		std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> shells;  // a few to name
 		{
 			std::scoped_lock lock(registry->mutex);
 			for (const auto& weak : registry->oldWindows)
@@ -1808,8 +1706,7 @@ namespace DCLF
 				window = std::format("; base ready {}, {}", TextureStreaming::BaseReady(waiting.view), (GpuTextures::sceneHooks.describeWindow ? GpuTextures::sceneHooks.describeWindow(streamed) : std::string("no scene gate")));
 			listed += std::format("{}[{}] {} ({}) {} for {} ms{}", listed.empty() ? "" : "; ", serial, texture, SourceName(waiting.sourceTag), kStages[stage], ms, window);
 		}
-		// Where the import lane stands, and the queues ahead of the requests: the lane's own pool for queued ones, and the streaming
-		// workers (the window builds) for those waiting for a base window.
+		// Queued requests also wait behind the lane's own pool, and gated ones behind the streaming workers.
 		const auto lane = importer.lane->GetStats();
 		const auto scheduler = ::RenderGraph::Frame::SharedExecutor().GetStatistics();
 		const auto jobs = [&](org::async::TaskClass a_class) {

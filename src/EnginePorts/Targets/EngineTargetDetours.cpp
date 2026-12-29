@@ -1,18 +1,25 @@
-/**
-* @brief The engine's side of the set (EngineTargets.h): the four create detours and their install, and the end of the engine's set.
-*/
+/** @brief The create detours and their install. */
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
 
 namespace RenderGraph::Engine::Targets
 {
 	namespace
 	{
-		// --- The create detours ---
-
-		/** @brief The engine's fields hold the set's handles for the session, and a window resize goes through Resize, so nothing makes a target again. */
-		[[noreturn]] void MadeAgain(const std::string& a_name)
+		/** @brief Records the first set's targets, made with D3D11 before the graph exists, for DeclareSet. Nothing makes a target again after that. */
+		template <class Hook, class Records, class Properties>
+		void CreateTarget(Records& a_records, std::string (*a_nameOf)(std::uint32_t), RE::BSGraphics::Renderer* a_renderer, std::uint32_t a_target, const char* a_name,
+			Properties* a_properties)
 		{
-			RenderGraph::Fatal("engine targets", fmt::format("{} was made again after the set was declared", a_name));
+			if (a_properties && a_target < a_records.size()) {
+				if (g_declared.load(std::memory_order_acquire))
+					RenderGraph::Fatal("engine targets", fmt::format("{} was made again after the set was declared", a_nameOf(a_target)));
+				auto& record = a_records[a_target];
+				record.props = *a_properties;
+				record.known = true;
+				if constexpr (requires { record.made; })
+					record.made = true;
+			}
+			Hook::func(a_renderer, a_target, a_name, a_properties);
 		}
 
 		struct CreateRenderTarget
@@ -24,20 +31,7 @@ namespace RenderGraph::Engine::Targets
 						g_probe->colours[a_target] = { a_properties->width, a_properties->height };
 					return;
 				}
-				if (!a_properties || a_target >= kColourSlots) {
-					func(a_renderer, a_target, a_name, a_properties);
-					return;
-				}
-				auto& record = Set().colours[a_target];
-				if (!g_declared.load(std::memory_order_acquire)) {
-					// The first set, made with D3D11 before the graph exists. DeclareSet takes it over.
-					record.props = *a_properties;
-					record.known = true;
-					record.made = true;
-					func(a_renderer, a_target, a_name, a_properties);
-					return;
-				}
-				MadeAgain(ColourName(a_target));
+				CreateTarget<CreateRenderTarget>(Set().colours, &ColourName, a_renderer, a_target, a_name, a_properties);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -51,18 +45,7 @@ namespace RenderGraph::Engine::Targets
 						g_probe->depths[a_target] = { a_properties->width, a_properties->height };
 					return;
 				}
-				if (!a_properties || a_target >= kDepthSlots) {
-					func(a_renderer, a_target, a_name, a_properties);
-					return;
-				}
-				auto& record = Set().depths[a_target];
-				if (!g_declared.load(std::memory_order_acquire)) {
-					record.props = *a_properties;
-					record.known = true;
-					func(a_renderer, a_target, a_name, a_properties);
-					return;
-				}
-				MadeAgain(DepthName(a_target));
+				CreateTarget<CreateDepthStencilTarget>(Set().depths, &DepthName, a_renderer, a_target, a_name, a_properties);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -72,26 +55,14 @@ namespace RenderGraph::Engine::Targets
 			static void thunk(RE::BSGraphics::Renderer* a_renderer, std::uint32_t a_target, const char* a_name, CubeMapRenderTargetProperties* a_properties)
 			{
 				// The cubemap's size does not follow the screen.
-				if (g_probe)
-					return;
-				if (!a_properties || a_target >= kCubeSlots) {
-					func(a_renderer, a_target, a_name, a_properties);
-					return;
-				}
-				auto& record = Set().cubes[a_target];
-				if (!g_declared.load(std::memory_order_acquire)) {
-					record.props = *a_properties;
-					record.known = true;
-					func(a_renderer, a_target, a_name, a_properties);
-					return;
-				}
-				MadeAgain(CubeName(a_target));
+				if (!g_probe)
+					CreateTarget<CreateCubeMapRenderTarget>(Set().cubes, &CubeName, a_renderer, a_target, a_name, a_properties);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		// 3D targets are made when volumetric lighting first renders, inside a frame. The set declared them at setup, so this
-		// only checks the engine's arguments and fills the fields.
+		// The engine makes the 3D targets inside a frame, when volumetric lighting first renders. The set declared them at setup, so this only checks the
+		// engine's arguments and fills the fields.
 		struct Create3DRenderTarget
 		{
 			static void thunk(RE::BSGraphics::Renderer* a_renderer, std::uint32_t a_target, const char* a_name, std::uint32_t a_width, std::uint32_t a_height,
@@ -113,8 +84,7 @@ namespace RenderGraph::Engine::Targets
 					MakeUnbackedVolume(a_target, asked);
 					logger::info("[ORG] engine target set: {} has no memory ({}x{}x{}): {}", name, a_width, a_height, a_depth, kUnbackedVolume);
 				} else if (!(record.shape == asked) && UnbackedVolume(a_target)) {
-					// A new volumetric lighting quality makes the volume again at another size. It has no memory and nothing draws
-					// through it (the port's VolumetricLighting::Volume follows the setting), so its handles stay.
+					// A new volumetric lighting quality makes the volume again at another size. It has no memory, so its handles stay.
 					logger::info("[ORG] engine target set: {} made again at {}x{}x{}; it has no memory, so its handles stay", name, a_width, a_height, a_depth);
 				} else if (!(record.shape == asked)) {
 					RenderGraph::Fatal("engine targets", fmt::format("the engine made the 3D target {} as {}x{}x{} format {}, but it is declared as {}x{}x{} format {}", name, a_width, a_height, a_depth,
@@ -135,9 +105,5 @@ namespace RenderGraph::Engine::Targets
 		stl::detour_thunk<CreateCubeMapRenderTarget>(REL::RelocationID(75471, 77257));
 	}
 
-	void OnEngineSet()
-	{
-		// The variables from the engine's own fields. DeclareSet writes the table.
-		RaiseFromFields();
-	}
+	void OnEngineSet() { RaiseFromFields(); }
 }

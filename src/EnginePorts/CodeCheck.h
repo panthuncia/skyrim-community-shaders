@@ -11,21 +11,16 @@
 #include <string_view>
 
 /**
-* @brief Checks of the engine code a port patches or reads, before it patches. A call-site thunk that calls on takes another
-* plugin's hook at its site (RequireChainedCall) and logs it. A thunk that skips its call takes the hook too and skips it with the
-* call, logged once per site (RequireSkippingCall, NoteSkippedHook). Otherwise, when the bytes are not the engine's (another plugin
-* patched them, or the runtime differs), the game stops at startup with a message that names the port, what it checked and the
-* address relative to the module. A port that can do without a patch another plugin's hook covers says so where it checks.
-*/
+ * @brief Checks of the engine code a port patches or reads, before it patches. A thunk that calls on takes another plugin's hook at its site
+ * (RequireChainedCall). A thunk that skips its call skips the hook with it (RequireSkippingCall, NoteSkippedHook). Both log the hook. When the bytes
+ * are neither the engine's nor a hook, the game stops at startup with a message that names the port, what it checked and the address.
+ */
 namespace RenderGraph::Engine::CodeCheck
 {
-	/** @brief a_site relative to the game module, for messages. */
-	inline std::uintptr_t Offset(std::uintptr_t a_site) noexcept
-	{
-		return a_site - REL::Module::get().base();
-	}
+	/** @brief Relative to the game module, for messages. */
+	inline std::uintptr_t Offset(std::uintptr_t a_site) noexcept { return a_site - REL::Module::get().base(); }
 
-	/** @brief Where a rel32 call or jump at a_site goes. The caller has checked for E8 or E9; Util::VersionedRelocation::GetCallTarget checks by itself. */
+	/** @brief Where a rel32 call or jump at a_site goes. The caller has checked for E8 or E9. */
 	inline std::uintptr_t BranchTarget(std::uintptr_t a_site) noexcept
 	{
 		std::int32_t relative = 0;
@@ -33,7 +28,7 @@ namespace RenderGraph::Engine::CodeCheck
 		return a_site + 5 + relative;
 	}
 
-	/** @brief Whether a_address is in committed memory that may run. */
+	/** @brief Committed memory that may run. */
 	inline bool IsExecutable(std::uintptr_t a_address) noexcept
 	{
 		MEMORY_BASIC_INFORMATION info{};
@@ -41,7 +36,6 @@ namespace RenderGraph::Engine::CodeCheck
 		       (info.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
 	}
 
-	/** @brief Whether the a_size bytes at a_address can be read. */
 	inline bool IsReadable(std::uintptr_t a_address, std::size_t a_size) noexcept
 	{
 		for (const auto at : { a_address, a_address + a_size - 1 }) {
@@ -54,10 +48,9 @@ namespace RenderGraph::Engine::CodeCheck
 	}
 
 	/**
-	* @brief Where code at a_address leads, through JMP rel32 (E9), JMP rel8 (EB) and absolute-jump trampolines (FF 25), a few hops at
-	* most: the first instruction that is not one of them. a_address may be any number, as a scan takes bytes that only look like a
-	* branch: a jump out of readable code is not followed further.
-	*/
+	 * @brief Where code at a_address leads, through E9, EB and FF 25 jumps, a few hops at most. a_address may be any number, since a scan takes bytes that
+	 * only look like a branch.
+	 */
 	inline std::uintptr_t FollowJumps(std::uintptr_t a_address) noexcept
 	{
 		// The longest jump read here.
@@ -83,20 +76,15 @@ namespace RenderGraph::Engine::CodeCheck
 
 	using ::Util::ModuleAt;
 
-	/** @brief Community Shaders' own module. */
 	inline HMODULE OwnModule() noexcept
 	{
 		static const HMODULE own = ModuleAt(reinterpret_cast<std::uintptr_t>(&OwnModule));
 		return own;
 	}
 
-	/** @brief Whether a_address lies in a_module. */
-	inline bool InModule(std::uintptr_t a_address, HMODULE a_module) noexcept
-	{
-		return a_module && ModuleAt(a_address) == a_module;
-	}
+	inline bool InModule(std::uintptr_t a_address, HMODULE a_module) noexcept { return a_module && ModuleAt(a_address) == a_module; }
 
-	/** @brief The file name of the module a_address leads to (through FollowJumps), or the address when it is in no module. */
+	/** @brief The file name of the module a_address leads to, or the address when it is in no module. */
 	inline std::string ModuleName(std::uintptr_t a_address)
 	{
 		a_address = FollowJumps(a_address);
@@ -105,7 +93,6 @@ namespace RenderGraph::Engine::CodeCheck
 		return fmt::format("{:#x} ({})", a_address, IsExecutable(a_address) ? "generated code" : "no module");
 	}
 
-	/** @brief Whether a_address lies in the game's code section. */
 	inline bool InGameCode(std::uintptr_t a_address) noexcept
 	{
 		const auto text = REL::Module::get().segment(REL::Segment::textx);
@@ -113,10 +100,9 @@ namespace RenderGraph::Engine::CodeCheck
 	}
 
 	/**
-	* @brief Whether a_address is another module's hook: it leads, through FollowJumps, into a loaded module that is not the game, or
-	* into code made at run time, as a plugin that fixes registers before its own function writes into its trampoline.
-	* Community Shaders' own module counts too, since its hooks call on like any other plugin's.
-	*/
+	 * @brief Whether a_address leads to another module's hook: into a loaded module that is not the game (CS's own counts too), or into code made at run
+	 * time, as a plugin that fixes registers before its own function writes into its trampoline.
+	 */
 	inline bool IsHook(std::uintptr_t a_address) noexcept
 	{
 		const auto address = FollowJumps(a_address);
@@ -124,17 +110,14 @@ namespace RenderGraph::Engine::CodeCheck
 		return module ? reinterpret_cast<std::uintptr_t>(module) != REL::Module::get().base() : IsExecutable(address);
 	}
 
-	/** @brief Whether code at a_address starts with a jump (E9, or FF 25) to another module's hook. */
+	/** @brief Whether code at a_address starts with a jump to another module's hook. */
 	inline bool StartsWithHook(std::uintptr_t a_address) noexcept
 	{
 		const auto* code = reinterpret_cast<const std::uint8_t*>(a_address);
 		return (code[0] == 0xE9 || (code[0] == 0xFF && code[1] == 0x25)) && IsHook(a_address);
 	}
 
-	/**
-	* @brief The first rel32 call or jump in [a_begin, a_end) that goes to another module's hook, or 0. A scan for patches inside a
-	* function: a plugin that rewrote an instruction there jumps to its own code. CS's own hooks are skipped.
-	*/
+	/** @brief The first rel32 call or jump in [a_begin, a_end) that goes to another plugin's module, or 0. */
 	inline std::uintptr_t ForeignBranchIn(std::uintptr_t a_begin, std::uintptr_t a_end) noexcept
 	{
 		for (auto at = a_begin; at + 5 <= a_end; ++at) {
@@ -142,10 +125,8 @@ namespace RenderGraph::Engine::CodeCheck
 			if (op != 0xE8 && op != 0xE9)
 				continue;
 			const auto target = BranchTarget(at);
-			if (InGameCode(target))
-				continue;
 			// A target that is not committed code is just bytes that look like a branch.
-			if (!IsExecutable(target))
+			if (InGameCode(target) || !IsExecutable(target))
 				continue;
 			// Code in no module is left out: CS puts stubs of its own there, and nothing tells them from a plugin's.
 			const auto module = ModuleAt(FollowJumps(target));
@@ -165,18 +146,14 @@ namespace RenderGraph::Engine::CodeCheck
 	}
 
 	/**
-	* @brief A call-site thunk that chains: CS's thunk will call whatever the call at a_site holds. Fatal unless a_site is a rel32 CALL
-	* to a_engine (with 0: to any function in the game's code), or to another module's hook. A hook is logged with its module, and
-	* the thunk calls through it. A call to some other engine function, or to memory that is not code, is a real mismatch.
-	* Returns whether the call goes to a hook.
-	*/
+	 * @brief For a call-site thunk that calls whatever the call at a_site holds. Fatal unless that is a_engine (with 0: any function in the game's code) or
+	 * another module's hook, which is logged. Returns whether it is a hook.
+	 */
 	inline bool RequireChainedCall(std::string_view a_port, std::string_view a_what, std::uintptr_t a_site, std::uintptr_t a_engine = 0)
 	{
 		RequireOpcode(a_port, a_what, a_site, 0xE8);
 		const auto target = BranchTarget(a_site);
-		if (a_engine ? target == a_engine : InGameCode(target))
-			return false;
-		if (a_engine && FollowJumps(target) == a_engine)
+		if (a_engine ? target == a_engine || FollowJumps(target) == a_engine : InGameCode(target))
 			return false;
 		if (IsHook(target)) {
 			logger::info("[{}] {} at {:#x} is hooked by {}; CS's hook calls through it", a_port, a_what, Offset(a_site), ModuleName(target));
@@ -188,9 +165,9 @@ namespace RenderGraph::Engine::CodeCheck
 	}
 
 	/**
-	* @brief Logs another module's hook that CS's hook at a_site skips, once per site: a_target is where the site leads (a call's or
-	* jump's target, a vtable slot, a function entry). CS skips it a_when, so the hook a_effect. Returns whether a_target is a hook.
-	*/
+	 * @brief Logs another module's hook that CS's hook at a_site skips: a_target is where the site leads. CS skips it a_when, so the hook a_effect. Call it
+	 * once per site. Returns whether a_target is a hook.
+	 */
 	inline bool NoteSkippedTarget(std::string_view a_port, std::string_view a_what, std::uintptr_t a_site, std::uintptr_t a_target, std::string_view a_when,
 		std::string_view a_effect)
 	{
@@ -200,11 +177,7 @@ namespace RenderGraph::Engine::CodeCheck
 		return true;
 	}
 
-	/**
-	* @brief For a call-site thunk that skips its call on some passes. When the call or jump at a_site goes to another module's hook,
-	* CS's thunk wraps that hook, so the skip skips the hook too. Logs it, naming the module and the site: CS skips the call a_when,
-	* so the hook a_effect. Call it once per site, where the thunk is written. Returns whether a hook is there.
-	*/
+	/** @brief NoteSkippedTarget for the call or jump at a_site, for a thunk that skips its call on some passes. */
 	inline bool NoteSkippedHook(std::string_view a_port, std::string_view a_what, std::uintptr_t a_site, std::string_view a_when, std::string_view a_effect)
 	{
 		const auto op = *reinterpret_cast<const std::uint8_t*>(a_site);
@@ -214,10 +187,9 @@ namespace RenderGraph::Engine::CodeCheck
 	}
 
 	/**
-	* @brief A call-site thunk that skips its call a_when (or replaces it always). Fatal unless a_site is a rel32 CALL to a_engine, or to
-	* another module's hook, which the skip skips too: that is logged once, with the module. A call to some other engine function, or to
-	* memory that is not code, is a real mismatch. Returns whether the call goes to a hook. A thunk that calls on calls through the hook.
-	*/
+	 * @brief For a call-site thunk that skips its call a_when. Fatal unless a_site is a rel32 CALL to a_engine or to another module's hook, which is logged.
+	 * Returns whether it is a hook.
+	 */
 	inline bool RequireSkippingCall(std::string_view a_port, std::string_view a_what, std::uintptr_t a_site, std::uintptr_t a_engine, std::string_view a_when,
 		std::string_view a_effect = "does not run then")
 	{
@@ -231,10 +203,7 @@ namespace RenderGraph::Engine::CodeCheck
 										 Offset(a_site), InGameCode(target) ? fmt::format("{:#x}", Offset(target)) : ModuleName(target), Offset(a_engine)));
 	}
 
-	/**
-	* @brief For a patch that jumps over engine code in [a_begin, a_end): logs each call or jump in it that goes to another module's
-	* hook, once at install. CS skips that code a_when, so those hooks do not run then. Returns how many it found.
-	*/
+	/** @brief Logs each hook of another module in engine code that a patch jumps over a_when. Returns how many it found. */
 	inline std::size_t NoteSkippedBranchesIn(std::string_view a_port, std::string_view a_what, std::uintptr_t a_begin, std::uintptr_t a_end, std::string_view a_when)
 	{
 		std::size_t found = 0;
@@ -247,9 +216,9 @@ namespace RenderGraph::Engine::CodeCheck
 	}
 
 	/**
-	* @brief A function entry CS's detour or replacement takes. When it already jumps to another module's hook, logs that CS skips the
-	* hook a_when (a Detours detour relocates the jump, so the hook still runs whenever CS calls on). Returns whether a hook is there.
-	*/
+	 * @brief Logs another module's hook at a function entry that CS's detour skips a_when. A Detours detour relocates the hook's jump, so it still runs
+	 * whenever CS calls on. Returns whether a hook is there.
+	 */
 	inline bool NoteSkippedEntry(std::string_view a_port, std::string_view a_what, std::uintptr_t a_function, std::string_view a_when)
 	{
 		if (!StartsWithHook(a_function))
@@ -258,7 +227,6 @@ namespace RenderGraph::Engine::CodeCheck
 		return true;
 	}
 
-	/** @brief Fatal unless a_site holds a_bytes. */
 	inline void RequireBytes(std::string_view a_port, std::string_view a_what, std::uintptr_t a_site, std::span<const std::uint8_t> a_bytes)
 	{
 		if (std::memcmp(reinterpret_cast<const void*>(a_site), a_bytes.data(), a_bytes.size()) != 0)

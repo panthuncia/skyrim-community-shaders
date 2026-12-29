@@ -1,4 +1,4 @@
-// The one detour of the renderer's ReleaseTriShape. It names the meshes that other plugins release.
+// The one detour of the renderer's ReleaseTriShape.
 
 #include "EnginePorts/Buffers/BufferBacking.h"
 #include "EnginePorts/Buffers/EngineBuffers.h"
@@ -30,16 +30,10 @@ namespace RenderGraph::Engine::Buffers
 		};
 	}
 
-	void SetPluginReleaseHandler(PluginReleaseHandler a_handler)
-	{
-		g_onPluginRelease.store(a_handler, std::memory_order_release);
-	}
+	void SetPluginReleaseHandler(PluginReleaseHandler a_handler) { g_onPluginRelease.store(a_handler, std::memory_order_release); }
 
 	namespace detail
 	{
-		void InstallTriShapeReleaseHook()
-		{
-			stl::detour_thunk<ReleaseTriShape>(REL::RelocationID(75480, 77267));
-		}
+		void InstallTriShapeReleaseHook() { stl::detour_thunk<ReleaseTriShape>(REL::RelocationID(75480, 77267)); }
 	}
 }

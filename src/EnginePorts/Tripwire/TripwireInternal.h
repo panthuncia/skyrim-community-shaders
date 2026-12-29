@@ -1,4 +1,4 @@
-// Helpers shared by the tripwire's files (Tripwire*.cpp). Not for other users.
+// Shared by the tripwire's own files.
 
 #pragma once
 
@@ -25,7 +25,7 @@ namespace RenderGraph::Engine::Tripwire
 			return std::find(std::begin(kIids), std::end(kIids), a_riid) != std::end(kIids);
 		}
 
-		/** @brief Notes a later interface a plugin asked for and did not get. A plugin must cope with that, as on an older system. */
+		/** @brief Notes a later interface a plugin asked for. It must cope with the refusal, as on an older system. */
 		inline void NoteUpgradeRefused(const HandleCore& a_core, REFIID a_riid, const void* a_caller)
 		{
 			// CS's own code probes these often.
@@ -35,7 +35,7 @@ namespace RenderGraph::Engine::Tripwire
 				fmt::format("{:08X}", a_riid.Data1));
 		}
 
-		/** @brief The native services for a native handle. Null for a wrapping handle or before they are set. */
+		/** @brief Null for a wrapping handle or before the services are set. */
 		inline const NativeServices* NativeOf(const HandleCore& a_core)
 		{
 			return a_core.Wrapped() ? nullptr : Detail::nativeServices.load(std::memory_order_acquire);

@@ -1,4 +1,3 @@
-// Keyed values blended to presentation time on the render side. See PresentationTrack.h.
 
 #include "Snapshot/PresentationTrack.h"
 
@@ -9,7 +8,7 @@ namespace Snapshot
 {
 	namespace
 	{
-		// The rows' break: a point that moved further than this between two samples draws the newest (FrameValues' Discontinuous).
+		// The rows' limit too (FrameValues' Discontinuous).
 		constexpr float kJump = 1024.0f;
 	}
 
@@ -34,7 +33,7 @@ namespace Snapshot
 	void PresentationTrack::BeginRender(const PresentationClock::Frame& a_frame)
 	{
 		frame = a_frame;
-		// Motion Interpolation off: nothing is held, so turning it on starts from fresh samples.
+		// So turning it on starts from fresh samples.
 		if (!a_frame.enabled) {
 			Clear();
 			epoch = a_frame.epoch;
@@ -42,7 +41,6 @@ namespace Snapshot
 		}
 		if (std::exchange(epoch, a_frame.epoch) == a_frame.epoch)
 			return;
-		// A reset: every key draws its newest sample from here.
 		for (auto& [key, entry] : entries)
 			entry.samples.Collapse();
 	}
@@ -83,11 +81,7 @@ namespace Snapshot
 	{
 		if (!std::exchange(feeding, false))
 			return;
-		for (auto it = entries.begin(); it != entries.end();)
-			if (it->second.fed != sets)
-				it = entries.erase(it);
-			else
-				++it;
+		std::erase_if(entries, [&](const auto& a_item) { return a_item.second.fed != sets; });
 	}
 
 	bool PresentationTrack::Evaluate(std::uint64_t a_key, std::span<float> a_out)
@@ -100,7 +94,6 @@ namespace Snapshot
 		auto& entry = it->second;
 		if (entry.samples.Count() < 2 || entry.width != a_out.size())
 			return false;
-		// The pair whose start is at or before the presentation time; at its newest sample the caller keeps its newest value.
 		if (entry.samples.Evaluate(frame.present[static_cast<std::size_t>(entry.clock)], true, scratch))
 			return false;
 		std::memcpy(a_out.data(), scratch.data(), a_out.size() * sizeof(float));

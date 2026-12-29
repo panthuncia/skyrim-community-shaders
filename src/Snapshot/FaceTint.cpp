@@ -37,12 +37,12 @@ namespace Snapshot::FaceTint
 		{
 			std::vector<std::shared_ptr<Bake>> pending;  // serial order
 			std::uint64_t serial = 0;
-			std::deque<std::string> history;  // the last kHistory bakes' layers, for a capture (Text)
+			std::deque<std::string> history;  // the last bakes' layers, for Text
 		};
 		constexpr std::size_t kHistory = 32;
 		Game& GameSide()
 		{
-			// Never destroyed: a pending bake holds engine textures, which must not be released while the process ends.
+			// Never destroyed: engine textures must not be released while the process ends.
 			static auto& game = *new Game;
 			return game;
 		}
@@ -63,7 +63,7 @@ namespace Snapshot::FaceTint
 		};
 		Stats stats;
 
-		/** @brief Frees a job as UpdatePending does: the head's reference, the param, the masks, then the job's memory. */
+		/** @brief As UpdatePending frees it. */
 		void FreeJob(std::byte* a_job)
 		{
 			reinterpret_cast<RE::NiPointer<RE::NiSourceTexture>*>(a_job + kJobHead)->reset();
@@ -76,37 +76,31 @@ namespace Snapshot::FaceTint
 			RE::free(a_job);
 		}
 
-		/** @brief The head's texture (unwrapped) when it is a 2D texture of the tint target's size, RGBA8, one mip. Else null and why not. */
+		/** @brief Unwrapped, when it is a 2D texture of the tint target's size, RGBA8, one mip. Else null and why not. */
 		ID3D11Texture2D* UsableHeadTexture(const RE::NiSourceTexture& a_head, std::uint32_t a_width, std::uint32_t a_height, std::string& a_why)
 		{
+			const auto unusable = [&](std::string a_reason) {
+				a_why = std::move(a_reason);
+				return nullptr;
+			};
 			const auto* data = a_head.rendererTexture;
-			if (!data) {
-				a_why = "it has no renderer texture";
-				return nullptr;
-			}
-			if (!data->texture) {
-				a_why = "its renderer texture has no D3D11 texture";
-				return nullptr;
-			}
+			if (!data)
+				return unusable("it has no renderer texture");
+			if (!data->texture)
+				return unusable("its renderer texture has no D3D11 texture");
 			auto* resource = Tripwire::Unwrap(data->texture);
-			if (!resource) {
-				a_why = "its D3D11 texture is a native handle with nothing to unwrap";
-				return nullptr;
-			}
+			if (!resource)
+				return unusable("its D3D11 texture is a native handle with nothing to unwrap");
 			D3D11_RESOURCE_DIMENSION dimension = D3D11_RESOURCE_DIMENSION_UNKNOWN;
 			resource->GetType(&dimension);
-			if (dimension != D3D11_RESOURCE_DIMENSION_TEXTURE2D) {
-				a_why = fmt::format("its D3D11 texture is not 2D (dimension {})", static_cast<int>(dimension));
-				return nullptr;
-			}
+			if (dimension != D3D11_RESOURCE_DIMENSION_TEXTURE2D)
+				return unusable(fmt::format("its D3D11 texture is not 2D (dimension {})", static_cast<int>(dimension)));
 			auto* texture = static_cast<ID3D11Texture2D*>(resource);
 			D3D11_TEXTURE2D_DESC desc{};
 			texture->GetDesc(&desc);
-			if (desc.Width != a_width || desc.Height != a_height || desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || desc.MipLevels != 1 || desc.ArraySize != 1) {
-				a_why = fmt::format("its texture is {}x{}, format {}, {} mips, {} layers", desc.Width, desc.Height, static_cast<int>(desc.Format), desc.MipLevels,
-					desc.ArraySize);
-				return nullptr;
-			}
+			if (desc.Width != a_width || desc.Height != a_height || desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || desc.MipLevels != 1 || desc.ArraySize != 1)
+				return unusable(fmt::format("its texture is {}x{}, format {}, {} mips, {} layers", desc.Width, desc.Height, static_cast<int>(desc.Format), desc.MipLevels,
+					desc.ArraySize));
 			return texture;
 		}
 
@@ -121,10 +115,9 @@ namespace Snapshot::FaceTint
 		[[maybe_unused]] const bool g_playerTextureHolder = Holders::Register({ .name = "FaceTint.PlayerTexture", .bound = Holders::Bound::Process, .side = Holders::Side::Game, .count = [] { return Holders::Count{ .items = PlayerTexture() ? 1u : 0u }; }, .limit = "one", .varies = "whether the race menu was open", .holds = "the player's own face tint texture" });
 
 		/**
-		* @brief The texture a job with no head draws for, or null. The race menu's tint changes (SE 51521, AE 52396) queue such a job and
-		* point the player's face material at a new NiSourceTexture named kPlayerFaceTint, whose only view is kPLAYER_FACEGEN_TINT's: the
-		* engine's face reads the shared target. That target only holds a bake until the next one, so the face gets one texture
-		* of its own, which stays the material's through every later change.
+		* @brief The texture a job with no head draws for, or null. The race menu's tint changes (SE 51521, AE 52396) queue such a job and point
+		* the player's face material at a new NiSourceTexture that shows kPLAYER_FACEGEN_TINT itself. That target only holds a bake until the
+		* next one, so the face gets one texture of its own, which stays the material's through every later change.
 		*/
 		RE::NiSourceTexture* PlayerFaceTint(std::uint32_t a_width, std::uint32_t a_height)
 		{
@@ -156,7 +149,7 @@ namespace Snapshot::FaceTint
 			return found ? kept.get() : nullptr;
 		}
 
-		/** @brief A bake's layers with an opacity above 0, a row each: its mask and what native has of it, and its colour. */
+		/** @brief A row for each layer with an opacity above 0. */
 		std::string LayersText(const Bake& a_bake, const std::byte* a_job, const RE::NiSourceTexture& a_target, const char* a_kind)
 		{
 			const auto* masks = reinterpret_cast<const RE::ImageSpaceTexture*>(a_job);
@@ -183,21 +176,19 @@ namespace Snapshot::FaceTint
 		}
 
 		/**
-		* @brief A job's bake: its masks, its rows, and the head's own texture as the result. UpdatePending gave the head a new
-		* texture instead, but Drawcall Limit Fix keeps the view a material named when it was captured, so a new texture would
-		* never be drawn and the face would read the empty texture the head was made with.
+		* @brief A bake into the head's own texture. A new one, as UpdatePending gave, would never be drawn: Drawcall Limit Fix keeps the view a
+		* material named when it was captured.
 		*
-		* A head that PrepareHeadPartForShaders did not make (another plugin's, say) can lack a usable texture. It is given a new one
-		* from CreateRenderTexture, as PrepareHeadPartForShaders makes it, and is added to a_replaced so the materials naming it are
-		* captured again. Its old renderer texture is left alive: the plugin that gave it to the head may hold it too, and materials
-		* captured with it are drawn until they have been captured again, which nothing reports here.
+		* A head another plugin made can lack a usable texture. It is given a new one, as PrepareHeadPartForShaders makes it, and is added to
+		* a_replaced so the materials naming it are captured again. Its old renderer texture stays alive: that plugin may hold it too, and
+		* materials captured with it are drawn until they have been captured again.
 		*/
 		std::shared_ptr<Bake> MakeBake(std::byte* a_job, std::vector<RE::NiPointer<RE::NiSourceTexture>>& a_replaced)
 		{
 			auto* head = reinterpret_cast<RE::NiPointer<RE::NiSourceTexture>*>(a_job + kJobHead)->get();
 			const auto& properties = RE::BSGraphics::RenderTargetManager::GetSingleton()->GetRenderTargetProperties(RE::RENDER_TARGET::kPLAYER_FACEGEN_TINT);
-			// A plugin can queue a job of its own after a menu tint change, for the texture the player's face material names. That is the
-			// texture PlayerFaceTint takes the material away from, so the job draws for the one the face keeps, or it would never show.
+			// After a menu tint change, a plugin can queue a job for the texture the player's face material named then. PlayerFaceTint takes the
+			// material away from that one, so the job draws for the texture the face keeps.
 			const bool menuTexture = head && head->name == kPlayerFaceTint && (!head->rendererTexture || !head->rendererTexture->texture);
 			bool playerFace = !head;
 			if (playerFace || menuTexture)
@@ -253,7 +244,7 @@ namespace Snapshot::FaceTint
 			return bake;
 		}
 
-		/** @brief The game half, in every capture: done bakes are let go, then the engine's queue becomes bakes. */
+		/** @brief Done bakes are let go, then the engine's queue becomes bakes. */
 		void CaptureBlock(Builder& a_builder)
 		{
 			auto& game = GameSide();
@@ -268,8 +259,7 @@ namespace Snapshot::FaceTint
 			}
 			game.pending.erase(game.pending.begin(), game.pending.begin() + static_cast<std::ptrdiff_t>(finished));
 
-			// The queue's lock is the one AE 27040 and UpdatePending take. Loader threads that fill the queue spin on it, so the jobs are only
-			// taken out under it. They belong to whoever took them off the queue.
+			// Loader threads that fill the queue spin on its lock, so the jobs are only taken out under it.
 			static REL::Relocation<RE::BSSpinLock*> lock{ REL::RelocationID(515577, 401752) };
 			static REL::Relocation<RE::BSTArray<std::byte*>*> queue{ REL::RelocationID(515574, 401749) };
 			std::vector<std::byte*> jobs;
@@ -295,17 +285,14 @@ namespace Snapshot::FaceTint
 			a_builder.Set(block);
 		}
 
-		/** @brief In place of a call of FaceGen::UpdatePending (SE 26455, AE 27041): nothing. The capture drains its queue instead. */
+		/** @brief In place of a call of FaceGen::UpdatePending: the capture drains its queue instead. */
 		struct SkipUpdatePending
 		{
 			static void thunk() {}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/**
-		* @brief Points a call of the engine's UpdatePending at SkipUpdatePending. Another plugin's hook on the call is skipped with it, which
-		* is logged; any other call there is fatal.
-		*/
+		/** @brief Another plugin's hook on the call is skipped with it, which is logged. Any other call there is fatal. */
 		void RemoveCall(const char* a_what, std::uintptr_t a_site)
 		{
 			RenderGraph::Engine::CodeCheck::RequireSkippingCall("face tint", a_what, a_site, REL::RelocationID(26455, 27041).address(), "while CS draws the game");
@@ -339,7 +326,7 @@ namespace Snapshot::FaceTint
 						return bake.get();
 			return nullptr;
 		};
-		// The bake drawn in an earlier frame: that frame's pre-depth stage is submitted, so the copy reads what it drew.
+		// That frame's pre-depth stage is submitted, so the copy reads what it drew.
 		if (render.staged && frame > render.stagedFrame) {
 			if (const auto* bake = find(render.staged)) {
 				// The copy's extent is the source's, so a smaller destination would be written past its end.

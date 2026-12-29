@@ -12,18 +12,16 @@
 namespace RenderGraph::Engine::Buffers
 {
 	/**
-	* @brief Host-visible upload memory handed out front to back, one current chunk at a time.
+	* @brief Host-visible upload memory handed out front to back, one current chunk at a time, for the engine constants. A chunk is parked when
+	* the next request does not fit, and comes back once the GPU is done with the frame's work.
 	*
-	* The engine constants' uploads go through one. A chunk is parked when the next request does not fit, since work later in the
-	* same frame may still read it. EndFrame hands the frame's chunks to ReleaseAfterGpu, so a chunk comes back for reuse once the
-	* work issued by then is done. Nothing waits for the GPU.
-	* Chunks are kept for the process. Allocate may run on any thread; the ring locks. A ring must never be destroyed, since released
-	* chunks come back to it from ReleaseAfterGpu's service, also during shutdown.
+	* Any thread may Allocate. A ring must never be destroyed, since released chunks come back to it from ReleaseAfterGpu's service, also
+	* during shutdown.
 	*/
 	class UploadRing
 	{
 	public:
-		/** @brief One chunk. A client derives from it to keep its own views of the memory. */
+		/** @brief A client derives from it to keep its own views of the memory. */
 		struct Chunk
 		{
 			virtual ~Chunk() = default;
@@ -32,7 +30,7 @@ namespace RenderGraph::Engine::Buffers
 			std::uint32_t size = 0;
 		};
 
-		/** @brief Makes a chunk of at least a_bytes. Null when it cannot. Called with the ring's lock, so it must not use the ring. */
+		/** @brief At least a_bytes, or null. Called with the ring's lock, so it must not use the ring. */
 		using MakeChunk = std::function<std::unique_ptr<Chunk>(std::uint32_t a_bytes)>;
 
 		struct Desc
@@ -54,14 +52,14 @@ namespace RenderGraph::Engine::Buffers
 		UploadRing(const UploadRing&) = delete;
 		UploadRing& operator=(const UploadRing&) = delete;
 
-		/** @brief a_bytes from the current chunk, or from the next one when it does not fit. Nullopt when no chunk can be made. */
+		/** @brief Nullopt when no chunk can be made. */
 		std::optional<Allocation> Allocate(std::uint32_t a_bytes);
 
-		/** @brief After Present: releases every chunk the frame used behind the work issued so far. The next Allocate takes another. */
+		/** @brief After Present. Releases the frame's chunks behind the work issued so far. */
 		void EndFrame();
 
 	private:
-		/** @brief A free chunk of at least a_bytes, or a new one. Null when none can be made. Call with the ring's lock. */
+		/** @brief Call with the ring's lock. */
 		Chunk* Take(std::uint32_t a_bytes);
 
 		Desc desc;

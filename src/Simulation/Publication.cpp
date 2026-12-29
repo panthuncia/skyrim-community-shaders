@@ -1,14 +1,13 @@
-// The simulation publication: writer families publish, a step is sealed whole, readers take the newest. See Publication.h.
 
 #include "Simulation/Publication.h"
 
 #include "Diagnostics/Capture/Helpers.h"
 #include "Testing/Testing.h"
+#include "Utils/AtomicStats.h"
 
 #include <ORGModuleServices/Async/PublishedValue.h>
 
 #include <atomic>
-#include <chrono>
 
 namespace Simulation::Publication
 {
@@ -18,10 +17,10 @@ namespace Simulation::Publication
 
 		std::array<Hooks, kFamilies> g_hooks{};
 		void (*g_beforeCapture)() = nullptr;
-		std::atomic<std::uint64_t> g_sealed{ 0 };  // stepped on the main thread
+		std::atomic<std::uint64_t> g_sealed{ 0 };
 		// Main thread.
 		std::uint64_t g_version = 0;
-		// The sealed lane step's times (Step::time, seconds, sealNs).
+		// The sealed step's (Step::time, seconds, sealNs).
 		double g_laneTime = 0.0;
 		float g_laneSeconds = 0.0f;
 		std::int64_t g_sealAt = 0;
@@ -29,7 +28,7 @@ namespace Simulation::Publication
 		org::async::PublishedValue<const Step> g_newest;
 		std::atomic<std::uint64_t> g_seals{ 0 }, g_takes{ 0 }, g_made{ 0 }, g_sealNs{ 0 }, g_takeNs{ 0 };
 
-		/** @brief The families' tables for a new step; a_current's pointers when none changed. */
+		/** @brief A new step, or g_current when no table changed. */
 		std::shared_ptr<const Step> Make(bool a_seal)
 		{
 			const auto sealed = g_sealed.load(std::memory_order_relaxed);
@@ -60,7 +59,6 @@ namespace Simulation::Publication
 			g_newest.Publish(std::move(a_step));
 		}
 
-		/** @brief The seals, the takes and each family's counts. Main thread. */
 		std::string StatsLine()
 		{
 			const auto seals = g_seals.load(std::memory_order_relaxed);
@@ -75,51 +73,37 @@ namespace Simulation::Publication
 		}
 	}
 
-	void RegisterFamily(Family a_family, const Hooks& a_hooks)
-	{
-		g_hooks[static_cast<std::size_t>(a_family)] = a_hooks;
-	}
+	void RegisterFamily(Family a_family, const Hooks& a_hooks) { g_hooks[static_cast<std::size_t>(a_family)] = a_hooks; }
 
 	void Seal(float a_game, float a_real)
 	{
-		const auto start = std::chrono::steady_clock::now();
+		const auto start = Util::SteadyNowNs();
 		g_laneTime += a_real;
 		g_laneSeconds = a_game;
-		g_sealAt = std::chrono::duration_cast<std::chrono::nanoseconds>(start.time_since_epoch()).count();
+		g_sealAt = static_cast<std::int64_t>(start);
 		for (std::size_t f = 0; f < kFamilies; ++f)
 			if (g_hooks[f].beforeSeal)
 				g_hooks[f].beforeSeal();
 		g_sealed.fetch_add(1, std::memory_order_release);
 		Store(Make(true));
 		g_seals.fetch_add(1, std::memory_order_relaxed);
-		const auto ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
-		g_sealNs.fetch_add(ns, std::memory_order_relaxed);
+		g_sealNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
 	}
 
 	std::shared_ptr<const Step> Take()
 	{
-		const auto start = std::chrono::steady_clock::now();
+		const auto start = Util::SteadyNowNs();
 		g_takes.fetch_add(1, std::memory_order_relaxed);
 		Store(Make(false));
-		g_takeNs.fetch_add(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
-			std::memory_order_relaxed);
+		g_takeNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
 		return g_current;
 	}
 
-	std::uint64_t SealedStep() noexcept
-	{
-		return g_sealed.load(std::memory_order_acquire);
-	}
+	std::uint64_t SealedStep() noexcept { return g_sealed.load(std::memory_order_acquire); }
 
-	std::shared_ptr<const Step> Newest()
-	{
-		return g_newest.Load();
-	}
+	std::shared_ptr<const Step> Newest() { return g_newest.Load(); }
 
-	void SetBeforeCapture(void (*a_callback)())
-	{
-		g_beforeCapture = a_callback;
-	}
+	void SetBeforeCapture(void (*a_callback)()) { g_beforeCapture = a_callback; }
 
 	void CaptureBegins()
 	{

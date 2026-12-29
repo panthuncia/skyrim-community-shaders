@@ -8,13 +8,11 @@
 #include <vector>
 
 /**
- * @brief The log's account of the memory file textures take: what is streamed and why each window has its size, what was left to the
- * engine and why, and what is alive that no texture shows. It ends with what the allocator holds beyond all of that, so memory left
- * behind shows up as a number of its own.
+ * @brief The log's account of the memory file textures take. It ends with what the allocator holds beyond the textures it lists, so memory
+ * left behind shows up as a number of its own.
  */
 namespace TextureStreaming::Report
 {
-	/** @brief One streamed texture. */
 	struct Streamed
 	{
 		std::string path;
@@ -25,12 +23,9 @@ namespace TextureStreaming::Report
 		std::uint64_t fullBytes = 0;
 	};
 
-	/**
-	 * @brief The engine's own load took this file, for a_reason (a literal). a_name is the name of the stream, as the engine's texture is
-	 * named after it. Any thread.
-	 */
+	/** @brief The engine's own load took this file, for a_reason (a literal). a_name is the stream's, as the engine names its texture. Any thread. */
 	void NoteLeft(std::string_view a_name, const char* a_reason);
 
-	/** @brief Writes the report. a_why says what it was written for. Any thread; visits every texture and memory block, so not every frame. */
+	/** @brief Any thread. Visits every texture and memory block, so not every frame. */
 	void Write(std::string_view a_why, const Stats& a_stats, const std::vector<Streamed>& a_streamed);
 }

@@ -51,7 +51,7 @@ namespace Snapshot::EngineReads
 		}
 #endif
 
-		/** @brief The path below src/, with forward slashes. */
+		/** @brief Below src/, with forward slashes. */
 		std::string SourcePath(const char* a_file)
 		{
 			std::string path(a_file);
@@ -60,7 +60,7 @@ namespace Snapshot::EngineReads
 			return at == std::string::npos ? path : path.substr(at + 5);
 		}
 
-		/** @brief The feature a source path belongs to: Features/<Name>, the first directory, or the file's stem at src/'s top. */
+		/** @brief Features/<Name>, the first directory, or the file's stem at src/'s top. */
 		std::string FeatureOf(const std::string& a_path)
 		{
 			std::string_view rest(a_path);
@@ -73,11 +73,7 @@ namespace Snapshot::EngineReads
 			return std::string(rest.substr(0, dot));
 		}
 
-		/**
-		* @brief Engine memory only render code writes: the target tables,
-		* BSGraphics::State, the shadow state, the shader state, the bound state and the current accumulator. Reading it is not a read
-		* of game state once the game thread runs no engine render code. Every other object is game-mutated.
-		*/
+		/** @brief Engine memory only render code writes. Every other object is game-mutated. */
 		constexpr bool RenderOwned(Object a_object)
 		{
 			switch (a_object) {
@@ -95,9 +91,8 @@ namespace Snapshot::EngineReads
 
 #ifndef CS_RELEASE_PROFILE
 		/**
-		* @brief A live read of the game's camera while native records a world frame. The frame draws from FrameCamera::View(), which
-		* the presentation blend and late look move off the game camera, so placing, culling or fading by the game's camera there is
-		* wrong in every render drawn from elsewhere. Logged once per site.
+		* @brief The frame draws from FrameCamera::View(), which the presentation blend and late look move off the game camera, so placing,
+		* culling or fading by the game's camera is wrong there.
 		*/
 		void WarnCameraRead(const Site& a_site)
 		{
@@ -105,7 +100,6 @@ namespace Snapshot::EngineReads
 				SourcePath(a_site.where.file_name()), a_site.where.line());
 		}
 
-		/** @brief A site's first misplaced read. */
 		void WarnMisplaced(const Site& a_site)
 		{
 			const bool game = ::FrameAnchors::IsMainThread();
@@ -157,7 +151,7 @@ namespace Snapshot::EngineReads
 			return false;
 		if (RenderThread::OnRenderThread() || org::runtime::OnLateRecordingWorker())
 			return !RenderOwned(object);
-		// A frame the game thread draws itself, such as a menu's 3D scene, makes that thread the render owner: it records there rightly.
+		// A frame the game thread draws itself, such as a menu's 3D scene, makes that thread the render owner.
 		return ::FrameAnchors::IsMainThread() && !::FrameAnchors::IsRenderOwner() && (category == Category::RecordTime || category == Category::BoundState);
 	}
 
@@ -170,15 +164,9 @@ namespace Snapshot::EngineReads
 		return total;
 	}
 
-	CaptureScope::CaptureScope() noexcept
-	{
-		++t_captureDepth;
-	}
+	CaptureScope::CaptureScope() noexcept { ++t_captureDepth; }
 
-	CaptureScope::~CaptureScope()
-	{
-		--t_captureDepth;
-	}
+	CaptureScope::~CaptureScope() { --t_captureDepth; }
 
 	RenderHalfScope::RenderHalfScope(Half a_half) noexcept :
 		outer(t_half)
@@ -186,40 +174,19 @@ namespace Snapshot::EngineReads
 		t_half = static_cast<std::uint8_t>(a_half);
 	}
 
-	RenderHalfScope::~RenderHalfScope()
-	{
-		t_half = outer;
-	}
+	RenderHalfScope::~RenderHalfScope() { t_half = outer; }
 
-	bool InCapture() noexcept
-	{
-		return t_captureDepth != 0;
-	}
+	bool InCapture() noexcept { return t_captureDepth != 0; }
 
-	FrameStartScope::FrameStartScope() noexcept
-	{
-		++t_frameStartDepth;
-	}
+	FrameStartScope::FrameStartScope() noexcept { ++t_frameStartDepth; }
 
-	FrameStartScope::~FrameStartScope()
-	{
-		--t_frameStartDepth;
-	}
+	FrameStartScope::~FrameStartScope() { --t_frameStartDepth; }
 
-	void EnterUiFrame() noexcept
-	{
-		++t_uiDepth;
-	}
+	void EnterUiFrame() noexcept { ++t_uiDepth; }
 
-	void LeaveUiFrame() noexcept
-	{
-		--t_uiDepth;
-	}
+	void LeaveUiFrame() noexcept { --t_uiDepth; }
 
-	bool InUiFrame() noexcept
-	{
-		return t_uiDepth != 0;
-	}
+	bool InUiFrame() noexcept { return t_uiDepth != 0; }
 
 	void BeginFrame(std::uint8_t a_kind) noexcept
 	{
@@ -230,15 +197,9 @@ namespace Snapshot::EngineReads
 			observer(previous, a_kind);
 	}
 
-	const std::atomic<std::uint8_t>* CurrentKindAddress() noexcept
-	{
-		return &g_kind;
-	}
+	const std::atomic<std::uint8_t>* CurrentKindAddress() noexcept { return &g_kind; }
 
-	std::uint32_t ThreadIndex() noexcept
-	{
-		return ::GetCurrentThreadId() == g_renderThread.load(std::memory_order_relaxed) ? 0u : 1u;
-	}
+	std::uint32_t ThreadIndex() noexcept { return ::GetCurrentThreadId() == g_renderThread.load(std::memory_order_relaxed) ? 0u : 1u; }
 
 	bool Logging()
 	{
@@ -307,7 +268,7 @@ namespace Snapshot::EngineReads
 		nlohmann::json byCategory = nlohmann::json::object();
 		for (std::size_t c = 0; c < all.worldBy.size(); ++c)
 			byCategory[kCategoryNames[c]] = all.worldBy[c] / worldFrames;
-		// The render halves count only native world frames (RecordFrame and the Present hook run in world frames there).
+		// Only world frames count.
 		nlohmann::json halves = nlohmann::json::object();
 		constexpr std::array<const char*, kHalves> kHalfKeys{ "record", "frame_end" };
 		for (std::uint32_t h = 0; h < kHalves; ++h) {
@@ -320,7 +281,7 @@ namespace Snapshot::EngineReads
 			half["game_mutated"] = game;
 			halves[kHalfKeys[h]] = half;
 		}
-		// Live reads of the game's camera in the record half: each one is a render-side reader of the wrong camera.
+		// Each one is a render-side reader of the wrong camera.
 		nlohmann::json cameraReads = nlohmann::json::array();
 		for (const auto& row : rows)
 			if (row.site->object == Object::Camera)

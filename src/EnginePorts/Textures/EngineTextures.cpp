@@ -37,7 +37,6 @@ namespace RenderGraph::Engine::Textures
 	{
 		std::atomic<std::uint64_t> g_created{ 0 }, g_live{ 0 }, g_handles{ 0 }, g_left{ 0 }, g_failed{ 0 };
 
-		// Held weakly, so the engine's references decide the lifetime.
 		std::shared_mutex g_registryMutex;
 		std::unordered_map<const org::Resource*, std::weak_ptr<const Texture>> g_registry;
 
@@ -45,7 +44,7 @@ namespace RenderGraph::Engine::Textures
 		{
 			~Record() override
 			{
-				// The graph texture stays unique until here, so no other record has the key.
+				// No other record has the key until here.
 				if (graph) {
 					std::unique_lock lock(g_registryMutex);
 					g_registry.erase(graph.get());
@@ -64,13 +63,6 @@ namespace RenderGraph::Engine::Textures
 			a_texture = nullptr;
 		}
 
-		void LogOnce(std::atomic<bool>& a_logged, std::string_view a_name, std::string_view a_why)
-		{
-			if (!a_logged.exchange(true, std::memory_order_relaxed))
-				logger::warn("[ORG] engine textures: {} left to the engine: {} (logged once)", a_name, a_why);
-		}
-
-		/** @brief Its graph views: an SRV, and a UAV when it binds one, all in its format. */
 		RenderGraph::TextureViews ViewsOf(const CreateInfo& a_info, rhi::Format a_format, unsigned short a_channels)
 		{
 			RenderGraph::TextureViews views;
@@ -95,7 +87,7 @@ namespace RenderGraph::Engine::Textures
 			return perSlice * a_info.Slices();
 		}
 
-		/** @brief The VRAM owner of a texture named "Engine::<path>": its folder's. */
+		/** @brief The VRAM owner of "Engine::<path>": its folder's. */
 		std::string OwnerOf(std::string_view a_name)
 		{
 			constexpr std::string_view kPrefix = "Engine::";
@@ -106,7 +98,7 @@ namespace RenderGraph::Engine::Textures
 			return Vram::GameTextureOwner(path);
 		}
 
-		/** @brief Null when it can. */
+		/** @brief Why a texture cannot be made here, or null. */
 		const char* Unsupported(const CreateInfo& a_info)
 		{
 			if (a_info.dimension != D3D11_RESOURCE_DIMENSION_TEXTURE2D && !a_info.Is3D())
@@ -128,17 +120,14 @@ namespace RenderGraph::Engine::Textures
 			g_loggedInactive{ false };
 	}
 
-	bool Active()
-	{
-		return RenderGraphRuntime::Get().IsActive();
-	}
+	bool Active() { return RenderGraphRuntime::Get().IsActive(); }
 
 	namespace
 	{
 		/**
-		* @brief An ORG texture (persistent, never aliased) under a native handle. Its contents go through the graphs' upload
-		* service, which copies them ahead of the next work that can use it, so nothing waits here. Without contents the handle's wrap
-		* zeroes it. Empty on success, else why not. Throws org::OutOfMemory, with a_record untouched.
+		* @brief An ORG texture (persistent, never aliased) under a native handle. The graphs' upload service copies its contents ahead of the next
+		* work that can use it; without contents the handle's wrap zeroes it. Empty on success, else why not. Throws org::OutOfMemory, with
+		* a_record untouched.
 		*/
 		std::string MakeNative(const CreateInfo& a_info, rhi::Format a_format, const NativeTextureWrap& a_wrap, NativeResourceInfo& a_out,
 			Record& a_record, winrt::com_ptr<ID3D11Resource>& a_texture)
@@ -198,17 +187,16 @@ namespace RenderGraph::Engine::Textures
 		a_out = {};
 		auto& runtime = RenderGraphRuntime::Get();
 		auto* host = runtime.Host();
-		if (!Active() || !host) {
-			// Made before the render graph started.
+		const auto leave = [&](std::atomic<bool>& a_logged, std::string_view a_why) {
 			g_left.fetch_add(1, std::memory_order_relaxed);
-			LogOnce(g_loggedInactive, a_info.name, "the render graph cannot wrap images with their contents yet");
+			if (!a_logged.exchange(true, std::memory_order_relaxed))
+				logger::warn("[ORG] engine textures: {} left to the engine: {} (logged once)", a_info.name, a_why);
 			return false;
-		}
-		if (const char* why = Unsupported(a_info)) {
-			g_left.fetch_add(1, std::memory_order_relaxed);
-			LogOnce(g_loggedUnsupported, a_info.name, why);
-			return false;
-		}
+		};
+		if (!Active() || !host)
+			return leave(g_loggedInactive, "the render graph cannot wrap images with their contents yet");
+		if (const char* why = Unsupported(a_info))
+			return leave(g_loggedUnsupported, why);
 		const auto fail = [&](std::atomic<bool>& a_logged, std::string_view a_why) {
 			g_failed.fetch_add(1, std::memory_order_relaxed);
 			if (!a_logged.exchange(true, std::memory_order_relaxed))
@@ -217,18 +205,15 @@ namespace RenderGraph::Engine::Textures
 			return false;
 		};
 
-		// BasicRHI stores formats the device lacks as others, such as A8 as R8. What it cannot sample, or store to for a UAV, stays the engine's.
+		// BasicRHI stores formats the device lacks as others, such as A8 as R8.
 		const auto format = rhi::helpers::ToRHI(a_info.format);
 		rhi::FormatSupport support{};
 		const std::uint32_t needed = rhi::FU_ShaderResource | ((a_info.bindFlags & D3D11_BIND_UNORDERED_ACCESS) ? rhi::FU_UnorderedAccess : rhi::FU_None);
-		if (org::host::Device(*host).QueryFormatSupport(format, support) != rhi::Result::Ok || (support.usage & needed) != needed) {
-			g_left.fetch_add(1, std::memory_order_relaxed);
-			LogOnce(g_loggedFormat, a_info.name, "the device cannot sample (or store to) its format");
-			return false;
-		}
+		if (org::host::Device(*host).QueryFormatSupport(format, support) != rhi::Result::Ok || (support.usage & needed) != needed)
+			return leave(g_loggedFormat, "the device cannot sample (or store to) its format");
 		if (std::string why; !Native::CanWrapGraphTexture(a_info.format, a_info.bindFlags, why)) {
 			g_left.fetch_add(1, std::memory_order_relaxed);
-			// Once per format: one format's texture says nothing about another's.
+			// Once per format.
 			static Util::ReasonLog s_formats("[ORG] engine textures: textures of this format stay on the engine's own path, which is not an error", spdlog::level::info);
 			s_formats.Report(why, std::format("first seen in {} ({}x{}, {} mips)", a_info.name, a_info.width, a_info.height, a_info.MipCount()));
 			return false;
@@ -247,7 +232,6 @@ namespace RenderGraph::Engine::Textures
 		}
 		if (!why.empty())
 			return fail(g_loggedImage, why);
-		// An import of this texture returns this resource instead of importing it again.
 		RenderGraph::ImageRegistry::Register(reinterpret_cast<std::uint64_t>(info.image.image), { record->graph, nullptr,
 																									std::make_shared<const org::TextureDescription>(graphDesc), "EngineTextures", a_info.name, RenderGraph::ImageRegistry::Kind::Made });
 		record->name = a_info.name;
@@ -275,7 +259,7 @@ namespace RenderGraph::Engine::Textures
 		}
 		Util::SetResourceName(view.get(), "%s SRV", a_info.name.c_str());
 
-		// Attach before anything else holds the objects. The record is freed once both are destroyed and the GPU is past them.
+		// Before anything else holds the objects. The record is freed once both are destroyed and the GPU is past them.
 		if (!Tripwire::AttachGraphResource(view.get(), record->graph, record)) {
 			view = nullptr;
 			DropWithTexture(texture, std::move(record));
@@ -309,7 +293,7 @@ namespace RenderGraph::Engine::Textures
 			std::unique_lock lock(g_registryMutex);
 			g_registry[record->graph.get()] = record;
 		}
-		// Made with contents and SRV-only, so immutable from here. A zeroed texture gets filled later, so it is not.
+		// Made with contents and SRV-only, so immutable from here.
 		if (RenderGraph::UndeclaredAccess::On() && a_info.initialData && a_info.initialData->pSysMem && a_info.bindFlags == D3D11_BIND_SHADER_RESOURCE)
 			RenderGraph::UndeclaredAccess::NoteImmutable(record->graph);
 		g_created.fetch_add(1, std::memory_order_relaxed);
@@ -343,13 +327,13 @@ namespace RenderGraph::Engine::Textures
 
 	Stats GetStats()
 	{
-		Stats stats;
-		stats.created = g_created.load(std::memory_order_relaxed);
-		stats.live = g_live.load(std::memory_order_relaxed);
-		stats.handles = g_handles.load(std::memory_order_relaxed);
-		stats.left = g_left.load(std::memory_order_relaxed);
-		stats.failed = g_failed.load(std::memory_order_relaxed);
-		return stats;
+		return {
+			.created = g_created.load(std::memory_order_relaxed),
+			.live = g_live.load(std::memory_order_relaxed),
+			.handles = g_handles.load(std::memory_order_relaxed),
+			.left = g_left.load(std::memory_order_relaxed),
+			.failed = g_failed.load(std::memory_order_relaxed),
+		};
 	}
 
 	std::vector<LiveTexture> Live()
@@ -367,16 +351,16 @@ namespace RenderGraph::Engine::Textures
 		std::vector<LiveTexture> out;
 		out.reserve(held.size());
 		for (const auto& texture : held) {
-			LiveTexture live;
-			live.name = texture->name;
-			live.resourceId = texture->graph ? texture->graph->GetGlobalResourceID() : 0;
-			live.bytes = texture->bytes;
-			live.ageSeconds = std::chrono::duration<double>(now - texture->created).count();
-			live.dimension = texture->dimension;
-			live.desc = texture->desc;
-			live.recordReferences = texture.use_count() - 1;  // without this list's own
-			live.graphReferences = texture->graph.use_count();
-			out.push_back(std::move(live));
+			out.push_back({
+				.name = texture->name,
+				.resourceId = texture->graph ? texture->graph->GetGlobalResourceID() : 0,
+				.bytes = texture->bytes,
+				.ageSeconds = std::chrono::duration<double>(now - texture->created).count(),
+				.dimension = texture->dimension,
+				.desc = texture->desc,
+				.recordReferences = texture.use_count() - 1,  // without this list's own
+				.graphReferences = texture->graph.use_count(),
+			});
 		}
 		return out;
 	}

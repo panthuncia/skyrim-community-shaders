@@ -8,20 +8,16 @@
 // plugin, wins it. RenderGraph::Frame::SharedExecutor is CS's scheduler on top.
 namespace Scheduling::TaskFramework
 {
-	/**
-	* @brief Sets the embedded copy up: its log, its thread names and CS's switches. Main thread, at plugin load: another plugin's election may
-	* activate this copy before CS hears of kPostLoad.
-	*/
+	/** @brief Main thread, at plugin load: another plugin's election may activate the embedded copy before CS hears of kPostLoad. */
 	void Prepare();
 
 	/**
-	* @brief Runs the election and connects CS as the renderer. Main thread, at kPostLoad, when every plugin is loaded and Main's init has not made
-	* the JobThreads. Fatal when the provider is older than CS needs, when another plugin is the renderer, or when Skyrim's job lists
-	* could not be taken over on a game version CS supports.
+	* @brief Runs the election and connects CS as the renderer. Main thread, at kPostLoad, before Main's init makes the JobThreads. Fatal when
+	* the provider is older than CS needs, when another plugin is the renderer, or when Skyrim's job lists could not be taken over.
 	*/
 	void Connect();
 
-	/** @brief The elections of the other plugins still count on this copy when CS itself does not start. Main thread, at kPostLoad. */
+	/** @brief For the other plugins' elections, which still count on this copy when CS itself does not start. Main thread, at kPostLoad. */
 	void ElectOnly();
 
 	struct Connection
@@ -31,9 +27,6 @@ namespace Scheduling::TaskFramework
 		const TSF_EngineJobsApi* engineJobs = nullptr;
 		unsigned hotThreads = 0;  // CS's own, without the main thread
 	};
-	/**
-	* @brief CS's connection. A use before kPostLoad connects at that moment, among the copies loaded so far, and logs it: nothing is held back
-	* for the election, so nothing can wait for it. Any thread.
-	*/
+	/** @brief A use before kPostLoad connects then, among the copies loaded so far, and logs it. Any thread. */
 	const Connection& Get();
 }

@@ -21,12 +21,12 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideObjects
 		constexpr std::size_t kGetDeviceSlot = 3;  // ID3D11DeviceChild's first method after IUnknown's
 		constexpr std::size_t kMaxClasses = 64;    // D3D11 has about 30 kinds of device children
 
-		/** @brief One patched class. Written before its slot is patched, then never changed. */
+		/** @brief Written before its slot is patched, then never changed. */
 		struct PatchedClass
 		{
 			std::atomic<void**> vtable{ nullptr };
 			GetDeviceFn original = nullptr;
-			HMODULE module = nullptr;  // whose image holds the vtable: the side device's own code
+			HMODULE module = nullptr;  // of the side device's own code
 		};
 
 		struct PatchedClasses
@@ -42,7 +42,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideObjects
 			return *patched;
 		}
 
-		/** @brief Whether a_module was loaded from the Windows folder: D3D11, DXGI, Direct2D, video and the drivers. */
+		/** @brief D3D11, DXGI, Direct2D, video and the drivers. */
 		bool IsSystemCode(HMODULE a_module)
 		{
 			static const std::wstring windows = [] {
@@ -59,8 +59,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideObjects
 		}
 
 		/**
-		 * @brief Whether the code at a_caller belongs to another plugin. The verdict of a call site never changes, so it is kept: an
-		 * entry holds the address shifted left by one and the verdict in the low bit.
+		 * @brief The verdict of a call site never changes, so it is kept: an entry holds the address shifted left by one and the verdict in the
+		 * low bit.
 		 */
 		bool IsPluginCode(const void* a_caller)
 		{
@@ -84,7 +84,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideObjects
 			return plugin;
 		}
 
-		/** @brief The patched GetDevice of class Index. Each class has its own, so an object whose vtable another tool copied still finds its original. */
+		/** @brief Each class has its own, so an object whose vtable another tool copied still finds its original. */
 		template <std::size_t Index>
 		void STDMETHODCALLTYPE GetDeviceHook(ID3D11DeviceChild* a_this, ID3D11Device** a_out)
 		{
@@ -131,8 +131,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideObjects
 		std::lock_guard guard(patched.lock);
 		if (IsAdopted(patched, vtable) || patched.full)
 			return;
-		// The system's contexts carry a vtable of their own on the heap, which a patch would not outlive. A plugin gets no context
-		// of the side device there.
+		// The system's contexts carry a vtable of their own on the heap, which a patch would not outlive.
 		MEMORY_BASIC_INFORMATION memory{};
 		if (!::VirtualQuery(vtable, &memory, sizeof(memory)) || memory.Type != MEM_IMAGE)
 			return;

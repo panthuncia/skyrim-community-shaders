@@ -9,7 +9,7 @@ namespace RenderGraph::Engine::Tripwire
 {
 	namespace
 	{
-		/** @brief The installed handles. Never released, since the engine uses them until the process ends. */
+		/** @brief Never released, since the engine uses them until the process ends. */
 		struct Handles
 		{
 			std::atomic<ID3D11Device*> device{ nullptr };
@@ -26,7 +26,6 @@ namespace RenderGraph::Engine::Tripwire
 	void InstallNativeDevice(ID3D11Device* a_device, ID3D11DeviceContext* a_context)
 	{
 		auto& installed = Installed();
-		// The reference taken here is never dropped, so an engine Release at shutdown frees nothing still in use.
 		KeepEngineObject(a_device);
 		KeepEngineObject(a_context);
 		installed.device.store(a_device, std::memory_order_release);
@@ -34,10 +33,7 @@ namespace RenderGraph::Engine::Tripwire
 		logger::info("[ORG] tripwire: the engine's device and immediate context are native handles ({} / {})", static_cast<const void*>(a_device), static_cast<const void*>(a_context));
 	}
 
-	ID3D11Device* EngineDevice()
-	{
-		return Installed().device.load(std::memory_order_acquire);
-	}
+	ID3D11Device* EngineDevice() { return Installed().device.load(std::memory_order_acquire); }
 
 	ID3D11DeviceContext* EngineContext()
 	{

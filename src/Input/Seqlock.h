@@ -11,11 +11,9 @@
 namespace Input
 {
 	/**
-	* @brief A value with one writer and any number of readers that never block.
-	*
-	* The writer bumps the sequence to odd, stores the words, and bumps it to even. A reader copies the words and retries when the
-	* sequence was odd or changed meanwhile. The words are atomics, so a torn copy is never undefined behaviour, only discarded.
-	*/
+	 * @brief A value with one writer and any number of readers that never block the writer. The sequence is odd during a store, and a reader whose copy
+	 * saw it odd or changed copies again. The words are atomics, so a torn copy is only discarded, never undefined behaviour.
+	 */
 	template <class T>
 	class Seqlock
 	{
@@ -23,7 +21,7 @@ namespace Input
 		static constexpr std::size_t kWords = (sizeof(T) + 7) / 8;
 
 	public:
-		/** @brief Publishes a_value. The one writer thread only. */
+		/** @brief The one writer thread only. */
 		void Store(const T& a_value)
 		{
 			std::array<std::uint64_t, kWords> raw{};
@@ -36,7 +34,7 @@ namespace Input
 			sequence_.store(sequence + 2, std::memory_order_release);
 		}
 
-		/** @brief The newest published value. Any thread. */
+		/** @brief The newest value. Any thread. */
 		T Load() const
 		{
 			std::array<std::uint64_t, kWords> raw;

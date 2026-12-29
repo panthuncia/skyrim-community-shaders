@@ -6,7 +6,7 @@
 
 namespace Snapshot::PresentationClock
 {
-	/** @brief One source's clock: it maps source time to wall time from arrivals (PresentationClock.h). Render owner. */
+	/** @brief Maps one source's time to wall time from arrivals (PresentationClock.h). Render owner. */
 	struct Source
 	{
 		// A gap longer than this between two samples (a hitch, a pause the events missed) re-anchors the clock.
@@ -60,7 +60,6 @@ namespace Snapshot::PresentationClock
 			newest = a_source;
 		}
 
-		/** @brief This render's delay, eased toward the target. */
 		void Ease()
 		{
 			const double target = Target();

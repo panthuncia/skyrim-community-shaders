@@ -8,19 +8,13 @@
 #include <utility>
 
 /**
-* @brief Values shown at presentation time.
-*
-* One rule, written once: a value holds a few timed samples on one time axis (a presentation clock's source seconds, or game time).
-* A render takes the pair whose start is at or before its presentation time and blends it by the factor the time gives. The factor is
-* clamped to [0, 1], so nothing is extrapolated past the newest sample. A value a break separates from its last sample starts again
-* from the new one, and so draws the newest.
+* @brief Values shown at presentation time. A value holds a few timed samples on one time axis. A render blends the pair its presentation
+* time falls in, and never extrapolates past the newest sample. A value that a break separates from its last sample starts again from the
+* new one.
 */
 namespace Snapshot
 {
-	/**
-	* @brief The pair rule: the index of the first sample of the pair a_present falls in. a_times ascend; a_count is at least 2. Before
-	* the oldest sample it is the oldest pair; past the newest it is the newest pair.
-	*/
+	/** @brief The first sample of the pair a_present falls in, or of the pair nearest to it. a_times ascend; a_count is at least 2. */
 	inline std::size_t PairStart(const double* a_times, std::size_t a_count, double a_present)
 	{
 		std::size_t i = 0;
@@ -29,7 +23,7 @@ namespace Snapshot
 		return i;
 	}
 
-	/** @brief The blend factor of a_present between a_from and a_to, clamped to [0, 1]. 1 when a_to is not after a_from. */
+	/** @brief Clamped to [0, 1]. 1 when a_to is not after a_from. */
 	inline float PairAlpha(double a_present, double a_from, double a_to)
 	{
 		if (!(a_to > a_from))
@@ -37,7 +31,6 @@ namespace Snapshot
 		return static_cast<float>(std::clamp((a_present - a_from) / (a_to - a_from), 0.0, 1.0));
 	}
 
-	/** @brief Default traits: a component-wise lerp, and no break. */
 	template <class T>
 	struct LerpTraits
 	{
@@ -45,18 +38,14 @@ namespace Snapshot
 		static bool Discontinuous(const T&, const T&) { return false; }
 	};
 
-	/**
-	* @brief A clock value (a timer that only runs forward): lerped; a step back is a break (the clock was reset).
-	*/
+	/** @brief A timer that only runs forward. A step back is a break: the clock was reset. */
 	struct ClockTraits
 	{
 		static void Lerp(double a_a, double a_b, float a_t, double& a_out) { a_out = a_a + (a_b - a_a) * static_cast<double>(a_t); }
 		static bool Discontinuous(double a_a, double a_b) { return a_b < a_a; }
 	};
 
-	/**
-	* @brief A value with a period of 1 (a texture offset that wraps): lerped the short way round, kept in the newest sample's turn.
-	*/
+	/** @brief A value with a period of 1 (a texture offset that wraps), lerped the short way round, in the newest sample's turn. */
 	struct WrappedTraits
 	{
 		static void Lerp(float a_a, float a_b, float a_t, float& a_out)
@@ -68,9 +57,8 @@ namespace Snapshot
 	};
 
 	/**
-	* @brief A value shown at presentation time: up to N timed samples, oldest first, and the value the last render drew (the previous
-	* value of motion vectors). Traits give Lerp(a, b, t, out) and Discontinuous(a, b). A Traits object is held, so traits can carry
-	* state (a width, a stride). Owned by one thread.
+	* @brief Up to N timed samples, oldest first, and the value the last render drew (the previous value of motion vectors). A Traits object is
+	* held, so traits can carry state (a width, a stride). Owned by one thread.
 	*/
 	template <class T, class Traits = LerpTraits<T>, std::size_t N = 3>
 	class Presented
@@ -82,13 +70,10 @@ namespace Snapshot
 		explicit Presented(Traits a_traits) :
 			traits(std::move(a_traits)) {}
 
-		/**
-		* @brief Adds a sample at a_time. The same time again replaces the newest (a later capture republished it). A time before the
-		* newest, or a value the traits call discontinuous from the newest, starts again from this sample. The oldest goes when full.
-		*/
+		/** @brief The same time again replaces the newest sample. A time before it, or a value discontinuous from it, starts again from this one. */
 		void Push(double a_time, const T& a_value)
 		{
-			// A replacement is compared with the sample before the one it replaces: a break can arrive this way too.
+			// A replacement is compared with the sample before the one it replaces, since a break can arrive this way too.
 			if (count && a_time == time[count - 1])
 				--count;
 			if (count && (a_time < time[count - 1] || traits.Discontinuous(value[count - 1], a_value)))
@@ -101,9 +86,8 @@ namespace Snapshot
 		}
 
 		/**
-		* @brief The value at a_present into a_out. Samples before the pair a_present falls in go. Inactive (a_active false) or with one
-		* sample, the newest. Returns true when a_out is the newest sample's value, false when it is a blend or there are no samples
-		* (a_out untouched then; Count() tells them apart). a_alpha, when given, gets the pair's factor (1 for the newest).
+		* @brief The value at a_present into a_out, or the newest one when not a_active. Older samples than the pair's go. Returns true for the
+		* newest sample's value, false for a blend or without samples (a_out is untouched then). a_alpha gets the pair's factor, 1 for the newest.
 		*/
 		bool Evaluate(double a_present, bool a_active, T& a_out, float* a_alpha = nullptr)
 		{
@@ -128,7 +112,7 @@ namespace Snapshot
 			return false;
 		}
 
-		/** @brief Keeps only the newest sample: a reset draws it from here. */
+		/** @brief Keeps only the newest sample. */
 		void Collapse()
 		{
 			if (count > 1)
@@ -146,9 +130,9 @@ namespace Snapshot
 		const T& Sample(std::size_t a_index) const { return value[a_index]; }
 		double Time(std::size_t a_index) const { return time[a_index]; }
 
-		/** @brief The value the last render drew: what motion vectors take as previous. */
+		/** @brief What motion vectors take as previous. */
 		const T& Drawn() const { return drawn; }
-		/** @brief Records what this render drew; returns the previous drawn value (a_value itself the first time). */
+		/** @brief Returns the previous drawn value (a_value itself the first time). */
 		T Draw(const T& a_value)
 		{
 			T previous = haveDrawn ? drawn : a_value;
