@@ -34,6 +34,7 @@ namespace Snapshot
 		WindowSize windowSize{};        // the newest at the capture
 
 		bool Has(Event a_event) const { return (flags & static_cast<std::uint32_t>(a_event)) != 0; }
+		bool BreaksHistory() const { return Has(Event::CameraCut | Event::Teleport | Event::LoadStarted | Event::FirstAfterLoad); }
 		void Add(Event a_event) { flags |= static_cast<std::uint32_t>(a_event); }
 		void MergeOlder(const Events& a_older)
 		{
