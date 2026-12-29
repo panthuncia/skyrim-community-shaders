@@ -916,6 +916,16 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		return "unknown";
 	}
 
+	namespace
+	{
+		/** @brief Under the registry's lock. */
+		TextureState StateOf(const Texture& a_texture)
+		{
+			return { a_texture.serial, a_texture.made, a_texture.failed, a_texture.updates.load(std::memory_order_relaxed),
+				a_texture.unmaps.load(std::memory_order_relaxed), a_texture.lastUploadSequence.load(std::memory_order_relaxed) };
+		}
+	}
+
 	bool ReadTextureState(const void* a_texture, TextureState& a_out)
 	{
 		auto& live = Live();
@@ -923,12 +933,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		const auto* texture = static_cast<const Texture*>(a_texture);
 		if (!live.textures.contains(texture))
 			return false;
-		a_out.serial = texture->serial;
-		a_out.made = texture->made;
-		a_out.failed = texture->failed;
-		a_out.updates = texture->updates.load(std::memory_order_relaxed);
-		a_out.unmaps = texture->unmaps.load(std::memory_order_relaxed);
-		a_out.lastUploadSequence = texture->lastUploadSequence.load(std::memory_order_relaxed);
+		a_out = StateOf(*texture);
 		return true;
 	}
 
@@ -954,16 +959,13 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		// What is read of each texture under the registry's lock.
 		struct Row
 		{
-			std::uint64_t serial;
+			TextureState state;
 			const Texture* object;
 			std::int32_t refs;
-			std::uint8_t made, failed;
 			D3D11_TEXTURE2D_DESC desc;
 			winrt::com_ptr<ID3D11Texture2D> texture;
 			bool view;
 			bool mapped;
-			std::uint32_t updates, unmaps;
-			std::uint64_t lastUpload;
 		};
 		std::vector<Row> rows;
 		{
@@ -971,28 +973,27 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			std::scoped_lock lock(live.mutex);
 			rows.reserve(live.textures.size());
 			for (const auto* texture : live.textures) {
-				Row row{ texture->serial, texture, Ref(texture), texture->made, texture->failed, texture->desc, nullptr, texture->view != nullptr, texture->mapped != nullptr,
-					texture->updates.load(std::memory_order_relaxed), texture->unmaps.load(std::memory_order_relaxed),
-					texture->lastUploadSequence.load(std::memory_order_relaxed) };
+				Row row{ StateOf(*texture), texture, Ref(texture), texture->desc, nullptr, texture->view != nullptr, texture->mapped != nullptr };
 				row.texture.copy_from(texture->texture);
 				rows.push_back(std::move(row));
 			}
 		}
-		std::ranges::sort(rows, {}, &Row::serial);
+		std::ranges::sort(rows, {}, [](const Row& a_row) { return a_row.state.serial; });
 		std::string out =
 			"serial,object,refs,made,failed,width,height,mips,format,usage,bind,cpu,has_texture,has_view,mapped,updates,unmaps,last_upload_stream,pending_uploads,"
 			"tripwire_wraps,native,native_serial,native_initial_data,native_written,native_ownership,native_promoted,native_graph_owned,native_stored_format,"
 			"native_view_format,native_swizzle\n";
 		static constexpr const char* kMade[] = { "none", "image", "dynamic", "external", "side copy" };
 		for (const auto& row : rows) {
+			const auto& state = row.state;
 			RenderGraph::Engine::Native::ResourceFacts facts{};
 			const bool native = row.texture && RenderGraph::Engine::Native::DescribeFacts(row.texture.get(), facts);
 			// A native handle wraps nothing; a handle that wraps an object hands out another device's texture.
 			const bool wraps = row.texture && RenderGraph::Engine::Tripwire::WrappedOf(row.texture.get());
-			out += fmt::format("{},{:#x},{},{},\"{}\",{},{},{},{},{},{:#x},{:#x},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:#010x}\n", row.serial,
-				reinterpret_cast<std::uintptr_t>(row.object), row.refs, row.made < std::size(kMade) ? kMade[row.made] : "?", FailureName(row.failed), row.desc.Width, row.desc.Height,
+			out += fmt::format("{},{:#x},{},{},\"{}\",{},{},{},{},{},{:#x},{:#x},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{:#010x}\n", state.serial,
+				reinterpret_cast<std::uintptr_t>(row.object), row.refs, state.made < std::size(kMade) ? kMade[state.made] : "?", FailureName(state.failed), row.desc.Width, row.desc.Height,
 				row.desc.MipLevels, static_cast<int>(row.desc.Format), static_cast<int>(row.desc.Usage), row.desc.BindFlags, row.desc.CPUAccessFlags, row.texture ? 1 : 0,
-				row.view ? 1 : 0, row.mapped ? 1 : 0, row.updates, row.unmaps, row.lastUpload, row.texture ? PendingUploads(row.texture.get()) : 0, wraps ? 1 : 0,
+				row.view ? 1 : 0, row.mapped ? 1 : 0, state.updates, state.unmaps, state.lastUploadSequence, row.texture ? PendingUploads(row.texture.get()) : 0, wraps ? 1 : 0,
 				native ? 1 : 0, facts.serial, facts.initialData ? 1 : 0, facts.written ? 1 : 0, facts.ownership, facts.promoted ? 1 : 0, facts.graphOwned ? 1 : 0,
 				facts.storedFormat, facts.viewFormat, facts.components);
 		}
