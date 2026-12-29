@@ -222,6 +222,7 @@ private:
 	RE::FormID workerWorldSpace = 0;
 	uint32_t formGeneration = 0;  // Util::FormReload::Generation() of what follows
 	std::unordered_map<RE::TESFile*, RE::TESFile*> duplicates;
+	uint64_t duplicateBytes = 0;  // of their buffers, each as large as its file
 	std::array<uint32_t, kPaletteSize> paletteRefs{};
 	std::array<LayerKey, kPaletteSize> paletteOwner{};
 	std::unordered_map<LayerKey, uint8_t> paletteSlots;

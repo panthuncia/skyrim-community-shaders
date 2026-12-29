@@ -244,6 +244,8 @@ The waits come from the import tables of the game, the plugins and the C++ runti
 - **Since when?** `history/memory.csv` has the whole session: a row every few seconds and at each load, at most 720 rows, thinned out as the session
   grows. The log has a `[Memory]` line at each load's end and every ten minutes, so a crash's zip tells it too.
 - **Who?** `end/memory-owners.json`, from a walk of the address space after the window. `address-space.csv` lists the allocations.
+  `countedBySystems` is what systems of CS count themselves, a part of the owners' figures. A system that keeps much memory adds itself with a
+  static `Util::HeldBytes` (`src/Utils/HeldBytes.h`).
 
 | Owner                                           | What it is                                                                                                                            |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |

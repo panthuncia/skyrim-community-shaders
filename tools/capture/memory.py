@@ -42,6 +42,8 @@ def owners(files):
     rows.append(["charged, without an address", *(round(f["totals"]["privateBytesMB"] - f["totals"]["walkedPrivateMB"]) for f in files), ""])
     rows.append(["all of it", *(round(f["totals"]["privateBytesMB"]) for f in files), round(files[-1]["totals"]["workingSetMB"])])
     lines = table(rows, ["owner", *("private MB" for _ in files), "in RAM"])
+    for name, held in sorted(files[-1].get("countedBySystems", {}).items(), key=lambda item: -item[1]):
+        lines.append(f"of it, counted by CS: {held:.0f} MB {name}")
     for heap in files[-1].get("heaps", []):
         if heap["committedMB"] >= 16:
             lines.append(f"{'the process heap' if heap['processHeap'] else 'heap ' + heap['handle']}: {heap['committedMB']:.0f} MB, {heap['freeMB']:.0f} of it freed blocks it keeps")

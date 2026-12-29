@@ -5,6 +5,7 @@
 #include "Utils/Clocks.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
+#include "Utils/HeldBytes.h"
 #include "Utils/Modules.h"
 
 #include <BasicTelemetry/ProcessMemory.h>
@@ -340,6 +341,9 @@ namespace Diagnostics::Memory
 		for (const auto& owner : a_space.owners)
 			owners.push_back({ { "name", owner.name }, { "privateMB", owner.privateBytes / kMiB }, { "committedMB", owner.committed / kMiB }, { "residentMB", owner.resident / kMiB },
 				{ "reservedMB", owner.reserved / kMiB }, { "allocations", owner.allocations }, { "note", owner.note } });
+		// Part of the owners above, mostly of the process heap and the game's allocator.
+		auto& counted = j["countedBySystems"] = nlohmann::json::object();
+		Util::HeldBytes::ForEach([&](std::string_view a_name, std::uint64_t a_bytes) { counted[std::string(a_name)] = a_bytes / kMiB; });
 		auto& heaps = j["heaps"] = nlohmann::json::array();
 		for (const auto& heap : a_heaps)
 			if (heap.summed)
