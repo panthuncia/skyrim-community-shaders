@@ -419,7 +419,7 @@ namespace SceneRenderer
 		SampleShadingRows(a_job, a_job.shadingSlots);
 		part.emplace(StallProbe::GroupPart::SampleRegistered, t_partSnapshot);
 		DCLF_ZONE_NAMED(sRegistered, "CS.DCLF.FV.S.Registered", true);
-		ForEachRegistered(a_job, Pools::GameSide, [](const Extensions::FrameRowSetEntry& a_entry, Api::FrameRowSetProducer& a_producer) {
+		ForEachRegistered(a_job, Pools::GameSide, [](const Api::FrameRowSet& a_entry, Api::FrameRowSetProducer& a_producer) {
 			a_entry.sample(a_producer);
 		});
 	}

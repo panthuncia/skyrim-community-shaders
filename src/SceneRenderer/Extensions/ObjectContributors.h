@@ -247,21 +247,9 @@ namespace SceneRenderer::Extensions
 	inline constexpr std::uint32_t kLightingPixelSplitBits = 0x1f8u;
 	inline constexpr std::uint32_t kLightingKeySpareBits = 3;
 
-	struct ReferenceFactEntry
+	struct ReferenceFactEntry : Api::ReferenceFact
 	{
-		std::string name;
-		bool none = true;
-		decltype(Api::ReferenceFact::sample) sample = nullptr;
-		decltype(Api::ReferenceFact::value) value = nullptr;
-		std::uint32_t first = 0;
-		std::uint32_t width = 1;
-	};
-	struct PropertyBitsEntry
-	{
-		std::string name;
-		std::uint16_t bits = 0;
-		decltype(Api::PropertyBits::capture) capture = nullptr;
-		bool ports = false;
+		std::uint32_t first = 0;  // its first bit
 	};
 	// The pass rules' masks, ORed across registrations.
 	struct LightingPassMasks
@@ -279,7 +267,7 @@ namespace SceneRenderer::Extensions
 		std::array<std::string, SceneCapture::kGeometryExtraSlots> geometryExtras{};  // by GeometryExtraId::index
 		std::uint32_t geometryExtraCount = 0;
 		float (*projectedValue)(const Api::LightingJoinView& a_view) = nullptr;  // null means 0
-		std::array<PropertyBitsEntry, kPropertyBitsSlots> propertyBits{};
+		std::array<Api::PropertyBits, kPropertyBitsSlots> propertyBits{};
 		std::uint32_t propertyBitsCount = 0;
 		std::uint16_t propertyBitsTaken = 0;
 		std::array<Api::LightingObjectFlag, kLightingObjectFlagSlots> objectFlags{};

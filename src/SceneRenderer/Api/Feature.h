@@ -42,7 +42,8 @@ namespace SceneRenderer::Api
 {
 	/**
 	 * @brief What a feature registers with. Valid only during install, which runs once on the main thread before DCLF's threads start.
-	 * Registrations are copied and their callbacks run in registration order. A clash with Core or another registration is fatal.
+	 * Registrations are copied and their callbacks run in registration order. Their strings and spans are not copied, so they must be
+	 * static. A clash with Core or another registration is fatal.
 	 */
 	class InstallContext
 	{

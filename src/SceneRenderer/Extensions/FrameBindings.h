@@ -124,14 +124,13 @@ namespace SceneRenderer::Extensions
 	bool GraphTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, std::string_view a_name, const ID3D11ShaderResourceView* a_view,
 		std::span<const std::string_view> a_ids, std::uint32_t& a_index);
 
-	struct FrameTextureEntry;
 	// Render thread. What the main view's draws read of a_texture now, or null.
-	ID3D11ShaderResourceView* MainViewOf(const FrameTextureEntry& a_texture);
+	ID3D11ShaderResourceView* MainViewOf(const Api::FrameTexture& a_texture);
 	// Render thread. a_texture's graphId, or its standingGraphId when that is empty.
-	std::string_view MainGraphIdOf(const FrameTextureEntry& a_texture);
+	std::string_view MainGraphIdOf(const Api::FrameTexture& a_texture);
 	// Render thread. GraphTextureIndex for a registered frame texture. With Api::FrameTexture::graphId, reads the id it names if a graph build
 	// declared it and it is published, matching no view, so the producer needs no D3D11 export. An empty id reads no graph resource.
-	bool FrameTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, const FrameTextureEntry& a_texture, const ID3D11ShaderResourceView* a_view,
+	bool FrameTextureIndex(GraphTextureReader a_reader, std::uint32_t a_register, const Api::FrameTexture& a_texture, const ID3D11ShaderResourceView* a_view,
 		std::uint32_t& a_index);
 
 	// Render thread. For a per-epoch view (Api::FrameTexture::facesGraphResources): the index of the first of a_ids a graph build declared

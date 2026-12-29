@@ -182,7 +182,7 @@ namespace SceneRenderer
 		/** @brief A registered row set, made with the built-in ones (the features' row sets are all registered at install). */
 		struct Registered
 		{
-			const Extensions::FrameRowSetEntry* entry = nullptr;
+			const Api::FrameRowSet* entry = nullptr;
 			Sent sent;
 			std::optional<std::uint64_t> sampleFloor;  // chain: the floor a game-side sample opens its build at
 		};

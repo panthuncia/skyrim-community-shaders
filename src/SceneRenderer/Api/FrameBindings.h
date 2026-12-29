@@ -56,6 +56,8 @@ namespace SceneRenderer::Api
 		std::string_view (*standingGraphId)() = nullptr;
 		bool depth = false;
 		org::runtime::NullViewKind declared{};
+
+		bool FacesOwnIds() const { return facesGraphResources != decltype(facesGraphResources){}; }
 	};
 
 	/**

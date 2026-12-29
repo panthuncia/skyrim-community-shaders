@@ -221,7 +221,7 @@ namespace SceneRenderer
 				const auto begin = id ? Util::ClockNs() : 0;
 				entry.frameStart(start);
 				if (id)
-					StallProbe::OnGroupPart(StallProbe::GroupPart::KickStep, begin, Util::ClockNs(), id, 100, 0, entry.name.c_str());
+					StallProbe::OnGroupPart(StallProbe::GroupPart::KickStep, begin, Util::ClockNs(), id, 100, 0, entry.name.data());
 			}
 	}
 
@@ -984,7 +984,7 @@ namespace SceneRenderer
 		for (std::size_t part = 0; part < out.size(); ++part) {
 			auto& sent = part < kBuiltInPools ? s.builtInSent[part] : s.registered[part - kBuiltInPools].sent;
 			auto& stats = out[part];
-			stats.name = part < kBuiltInPools ? Impl::kPartNames[part] : s.registered[part - kBuiltInPools].entry->name.c_str();
+			stats.name = part < kBuiltInPools ? Impl::kPartNames[part] : s.registered[part - kBuiltInPools].entry->name.data();
 			stats.runs = sent.runs.exchange(0, std::memory_order_relaxed);
 			stats.bytes = sent.bytes.exchange(0, std::memory_order_relaxed);
 		}

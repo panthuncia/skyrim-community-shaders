@@ -55,22 +55,22 @@ namespace SceneRenderer::Extensions
 		// Written only during InstallFeatures.
 		struct Lists
 		{
-			std::vector<FrameRowSetEntry> pools;
-			std::vector<PayloadProductEntry> products;
+			std::vector<Api::FrameRowSet> pools;
+			std::vector<Api::PayloadProduct> products;
 			std::vector<SceneResourcesEntry> sceneResources;
 			std::uint32_t sceneResourceInputs = 0;
-			std::vector<CommitHookEntry> commitHooks;
-			std::vector<FrameBindingEntry> frameBindings;
-			std::vector<ReportLinesEntry> reportLines;
+			std::vector<Api::CommitHook> commitHooks;
+			std::vector<Api::FrameBinding> frameBindings;
+			std::vector<Api::ReportLines> reportLines;
 			std::vector<Api::OwnedRootsObserver> ownedRootsObservers;
-			std::vector<EngineChannelEntry> engineChannels;
+			std::vector<Api::EngineChannel> engineChannels;
 			std::vector<std::string> engineChannelNeeds;
 			// Its address stays fixed for the session.
 			Api::ShowVeto showVeto{ &kShowVetoClosed, &NoShowVeto };
 			bool showVetoRegistered = false;
 			std::uint32_t reservedHiddenSites = 0;
-			std::vector<TableFamilyEntry> tableFamilies;
-			std::vector<CoordinatorComponentEntry> coordinatorComponents;
+			std::vector<Api::TableFamily> tableFamilies;
+			std::vector<Api::CoordinatorComponent> coordinatorComponents;
 			// Per entry class, whether the component that follows it takes it.
 			std::array<bool, static_cast<std::size_t>(Api::EntryClass::Count)> entryClassesTaken{};
 			TechniqueEntries techniques{};
@@ -88,7 +88,7 @@ namespace SceneRenderer::Extensions
 			Api::UnheldRootsContribution unheldRoots{};
 			std::vector<std::pair<const void*, Api::GeometryRootContribution>> geometryRoots;  // by class
 			std::vector<Api::GeometryClaimContribution> geometryClaims;
-			std::vector<ShadingContributionEntry> shadingContributions;
+			std::vector<Api::ShadingContribution> shadingContributions;
 			std::vector<FrameGlobalsEntry> frameGlobals;
 			std::uint32_t frameGlobalsFloats = 0;
 			// A set's id is its index.
@@ -105,10 +105,10 @@ namespace SceneRenderer::Extensions
 			std::vector<HeldGroupEntry> heldGroups;
 			NearTwinEntry nearTwin;
 			std::array<Api::DeferredRangeContribution, kDeferredRanges> deferredRanges{};
-			std::vector<ClassifyInputEntry> classifyInputs;
+			std::vector<Api::ClassifyInputContribution> classifyInputs;
 			std::vector<std::string> classifyInputNeeds;
 			std::vector<FrameGraphBuffersEntry> frameGraphBuffers;
-			std::vector<FrameDataEntry> frameData;
+			std::vector<Api::FrameData> frameData;
 			Api::LightVolumesContribution lightVolumes{};
 			Api::SunVolumeContribution sunVolume{};
 			Api::AncestorValueContribution ancestorValue{};
@@ -131,8 +131,8 @@ namespace SceneRenderer::Extensions
 			std::size_t materialPortCount = 0;
 			std::array<Api::ProgramFamilyContribution, kProgramFamilies> programFamilies{};
 			// Sorted by row at the end.
-			std::vector<FrameConstantRowEntry> frameConstantRows;
-			std::vector<FrameTextureEntry> frameTextures;
+			std::vector<Api::FrameConstantRow> frameConstantRows;
+			std::vector<Api::FrameTexture> frameTextures;
 			std::array<std::uint8_t, kTextureRegisters> frameTextureIndices = [] {
 				std::array<std::uint8_t, kTextureRegisters> indices{};
 				indices.fill(kNoFrameTexture);
@@ -270,8 +270,7 @@ namespace SceneRenderer::Extensions
 				// A GPU-written row set has no sample or send.
 				if (a_pool.name.empty() || !a_pool.stride || !a_pool.kick || !a_pool.require || (!a_pool.gpuWritten && (!a_pool.sample || !a_pool.send)))
 					Refuse("{} registered an incomplete frame row set", feature);
-				lists.pools.push_back({ std::string(a_pool.name), a_pool.stride, a_pool.perRender, a_pool.gpuWritten, a_pool.frameStart, a_pool.kick, a_pool.sample,
-					a_pool.send, a_pool.require, a_pool.postRows, a_pool.startsCulls });
+				lists.pools.push_back(a_pool);
 				return { static_cast<std::uint32_t>(lists.pools.size() - 1) };
 			}
 
@@ -282,7 +281,7 @@ namespace SceneRenderer::Extensions
 			{
 				if (a_product.name.empty() || !a_product.build || !a_product.install)
 					Refuse("{} registered an incomplete payload product", feature);
-				lists.products.push_back({ std::string(a_product.name), a_product.build, a_product.install });
+				lists.products.push_back(a_product);
 			}
 
 			Api::SceneResourcesId RegisterSceneResources(const Api::SceneResources& a_resources) override
@@ -291,8 +290,7 @@ namespace SceneRenderer::Extensions
 					Refuse("{} registered incomplete scene resources", feature);
 				if (lists.sceneResourceInputs + a_resources.inputWords > kSceneResourceInputWords)
 					Refuse("{}'s scene resources {} post words past kSceneResourceInputWords: grow it first", feature, a_resources.name);
-				lists.sceneResources.push_back({ std::string(a_resources.name), a_resources.setup, a_resources.registerGraph, a_resources.require, a_resources.fit,
-					a_resources.postInputs, lists.sceneResourceInputs, a_resources.inputWords, a_resources.latched, a_resources.sealed });
+				lists.sceneResources.push_back({ a_resources, lists.sceneResourceInputs });
 				lists.sceneResourceInputs += a_resources.inputWords;
 				return { static_cast<std::uint32_t>(lists.sceneResources.size() - 1) };
 			}
@@ -301,7 +299,7 @@ namespace SceneRenderer::Extensions
 			{
 				if (a_hook.name.empty() || !a_hook.commit)
 					Refuse("{} registered an incomplete commit hook", feature);
-				lists.commitHooks.push_back({ std::string(a_hook.name), a_hook.commit });
+				lists.commitHooks.push_back(a_hook);
 			}
 
 			void RegisterFrameBinding(const Api::FrameBinding& a_binding) override
@@ -312,7 +310,7 @@ namespace SceneRenderer::Extensions
 				if (lists.frameBindings.size() >= kFrameBindingSlots)
 					Refuse("{}'s frame binding {} is one past kFrameBindingSlots: grow it first", feature, a_binding.name);
 				lists.frameNullKinds[a_binding.textureRegister] = org::runtime::NullViewKind::StructuredBuffer;
-				lists.frameBindings.push_back({ std::string(a_binding.name), a_binding.textureRegister, a_binding.select });
+				lists.frameBindings.push_back(a_binding);
 			}
 
 			Api::SwitchId RegisterSwitch(const Api::FeatureSwitch& a_switch) override
@@ -329,7 +327,7 @@ namespace SceneRenderer::Extensions
 				for (const auto& input : lists.classifyInputs)
 					if (input.name == a_input.name)
 						Refuse("{}'s classify input {} has a name another input has", feature, a_input.name);
-				lists.classifyInputs.push_back({ std::string(a_input.name), a_input.sample });
+				lists.classifyInputs.push_back(a_input);
 				return { static_cast<std::uint32_t>(lists.classifyInputs.size() - 1) };
 			}
 
@@ -372,7 +370,7 @@ namespace SceneRenderer::Extensions
 					Refuse("{} registered incomplete frame data", feature);
 				RequireFreeRegister(lists, feature, fmt::format("frame data {}", a_data.name), r);
 				lists.frameNullKinds[r] = org::runtime::NullViewKind::StructuredBuffer;
-				lists.frameData.push_back({ std::string(a_data.name), r, a_data.stride, a_data.elements, a_data.contents });
+				lists.frameData.push_back(a_data);
 			}
 
 			void RegisterLightVolumes(const Api::LightVolumesContribution& a_volumes) override
@@ -427,7 +425,7 @@ namespace SceneRenderer::Extensions
 												text   ? !a_lines.text || a_lines.lines || a_lines.componentText :
 														 !a_lines.lines || a_lines.text || a_lines.componentText))
 					Refuse("{} registered incomplete report lines", feature);
-				lists.reportLines.push_back({ std::string(a_lines.name), a_lines.point, a_lines.lines, a_lines.text, a_lines.component, a_lines.componentText });
+				lists.reportLines.push_back(a_lines);
 			}
 
 			bool RegisterOwnedRootsObserver(const Api::OwnedRootsObserver& a_observer) override
@@ -444,12 +442,11 @@ namespace SceneRenderer::Extensions
 				// A SceneStack channel's events live on the scene's stack, so there is no queue to drain.
 				if (a_channel.name.empty() || (a_channel.kind != Api::ChannelKind::SceneStack && !a_channel.drain))
 					Refuse("{} registered an incomplete engine channel", feature);
-				if (std::ranges::find(lists.engineChannels, a_channel.name, &EngineChannelEntry::name) != lists.engineChannels.end())
+				if (std::ranges::find(lists.engineChannels, a_channel.name, &Api::EngineChannel::name) != lists.engineChannels.end())
 					Refuse("{}'s engine channel {} has a name another channel has", feature, a_channel.name);
 				if (lists.engineChannels.size() >= kEngineChannelSlots)
 					Refuse("{}'s engine channel {} is one past kEngineChannelSlots: grow it first", feature, a_channel.name);
-				lists.engineChannels.push_back({ std::string(a_channel.name), a_channel.kind, a_channel.apply, a_channel.wake, a_channel.namesKeys,
-					a_channel.drain, a_channel.push });
+				lists.engineChannels.push_back(a_channel);
 				return { static_cast<std::uint32_t>(lists.engineChannels.size() - 1) };
 			}
 
@@ -482,8 +479,7 @@ namespace SceneRenderer::Extensions
 				// The row needs a bit above its shift, and a shifted or biased row needs a record word to ride in.
 				if (a_family.recordShift >= 32 || ((a_family.recordShift || a_family.recordBias || !a_family.recordTag) && a_family.recordWord == ~0u))
 					Refuse("{}'s table family {} packs its record reference past the word, or into none", feature, a_family.name);
-				lists.tableFamilies.push_back({ std::string(a_family.name), a_family.make, a_family.assign, a_family.assignRow, a_family.clear, a_family.recycle, a_family.rowsEnd,
-					a_family.recordWord, a_family.recordShift, a_family.recordBias, a_family.recordTag, a_family.journaled, a_family.rows });
+				lists.tableFamilies.push_back(a_family);
 				return { static_cast<std::uint32_t>(lists.tableFamilies.size() - 1) };
 			}
 
@@ -496,8 +492,7 @@ namespace SceneRenderer::Extensions
 					for (const auto& component : lists.coordinatorComponents)
 						if (component.entryClass.follows == followed.follows)
 							Refuse("{}'s component {} follows entry class {}, which {} follows", feature, a_component.name, fmt::underlying(followed.follows), component.name);
-				lists.coordinatorComponents.push_back({ std::string(a_component.name), a_component.make, a_component.slots, a_component.residency, a_component.accumulate, a_component.walk,
-					a_component.retirement, followed, a_component.events, a_component.commit, a_component.adoption });
+				lists.coordinatorComponents.push_back(a_component);
 				if (followed.follows != Api::EntryClass::None)
 					lists.entryClassesTaken[static_cast<std::size_t>(followed.follows)] = followed.takes;
 				return { static_cast<std::uint32_t>(lists.coordinatorComponents.size() - 1) };
@@ -625,8 +620,7 @@ namespace SceneRenderer::Extensions
 					for (const auto& other : lists.shadingContributions)
 						if (other.blockWords)
 							Refuse("{}'s shading contribution {} claims the feature block, which {} has", feature, a_shading.name, other.name);
-				lists.shadingContributions.push_back({ std::string(a_shading.name), a_shading.propertyFlags, a_shading.derive, a_shading.objectFlags,
-					a_shading.blockWords, a_shading.vsVariables });
+				lists.shadingContributions.push_back(a_shading);
 			}
 
 			Api::FrameGlobalsSlot RegisterFrameGlobals(const Api::FrameGlobalsContribution& a_globals) override
@@ -636,7 +630,7 @@ namespace SceneRenderer::Extensions
 				if (lists.frameGlobalsFloats + a_globals.floats > kFrameGlobalsFloats)
 					Refuse("{}'s frame globals {} are past kFrameGlobalsFloats: grow it first", feature, a_globals.name);
 				const std::uint32_t first = lists.frameGlobalsFloats;
-				lists.frameGlobals.push_back({ std::string(a_globals.name), first, a_globals.floats, a_globals.capture });
+				lists.frameGlobals.push_back({ a_globals, first });
 				lists.frameGlobalsFloats += a_globals.floats;
 				return { first };
 			}
@@ -856,7 +850,7 @@ namespace SceneRenderer::Extensions
 				for (const auto& row : lists.frameConstantRows)
 					if (row.row == a_row.row)
 						Refuse("{}'s frame constant row {} takes c{}, which {} has", feature, a_row.name, a_row.row, row.name);
-				lists.frameConstantRows.push_back({ std::string(a_row.name), a_row.row, a_row.sample });
+				lists.frameConstantRows.push_back(a_row);
 			}
 
 			void RegisterFrameTexture(const Api::FrameTexture& a_texture) override
@@ -871,8 +865,8 @@ namespace SceneRenderer::Extensions
 					Refuse("{}'s frame texture {} is one past kFrameTextureSlots: grow it first", feature, a_texture.name);
 				lists.frameTextureIndices[r] = static_cast<std::uint8_t>(lists.frameTextures.size());
 				lists.frameNullKinds[r] = a_texture.declared;
-				lists.frameTextures.push_back({ std::string(a_texture.name), r, a_texture.view, a_texture.faces || a_texture.view, a_texture.graphResources,
-					a_texture.facesGraphResources, a_texture.graphId, a_texture.standingGraphId, a_texture.depth });
+				lists.frameTextures.push_back(a_texture);
+				lists.frameTextures.back().faces |= a_texture.view != nullptr;
 			}
 
 			void RegisterShadingField(const Api::ShadingFieldContribution& a_field) override
@@ -998,7 +992,7 @@ namespace SceneRenderer::Extensions
 				const std::uint32_t mask = (1u << a_fact.width) - 1u;
 				if (valued && (a_fact.noneValue & ~mask))
 					Refuse("{}'s reference fact {} has a none value past its width", feature, a_fact.name);
-				rules.facts[rules.factCount++] = { std::string(a_fact.name), a_fact.none, a_fact.sample, a_fact.value, first, a_fact.width };
+				rules.facts[rules.factCount++] = { a_fact, first };
 				rules.factBits += a_fact.width;
 				rules.factsNone |= (valued ? a_fact.noneValue : (a_fact.none ? 1u : 0u)) << first;
 				return { first, a_fact.width };
@@ -1035,7 +1029,7 @@ namespace SceneRenderer::Extensions
 					Refuse("{}'s property bits {} ({:#x}) take bits another registration has", feature, a_bits.name, a_bits.bits);
 				if (rules.propertyBitsCount >= kPropertyBitsSlots)
 					Refuse("{}'s property bits {} are one past kPropertyBitsSlots: grow it first", feature, a_bits.name);
-				rules.propertyBits[rules.propertyBitsCount++] = { std::string(a_bits.name), a_bits.bits, a_bits.capture, a_bits.ports };
+				rules.propertyBits[rules.propertyBitsCount++] = a_bits;
 				rules.propertyBitsTaken = static_cast<std::uint16_t>(rules.propertyBitsTaken | a_bits.bits);
 			}
 
@@ -1212,28 +1206,28 @@ namespace SceneRenderer::Extensions
 		ResolveMaterialContributors(lists.materialContributors);
 		ResolveProgramFamilies(lists.programFamilies);
 		ResolveDeferredRanges(lists.deferredRanges);
-		std::ranges::sort(lists.frameConstantRows, {}, &FrameConstantRowEntry::row);
+		std::ranges::sort(lists.frameConstantRows, {}, &Api::FrameConstantRow::row);
 		// A schedule key that nobody registered fails the install.
 		Draws::ResolveSchedule(a_schedule);
 	}
 
-	std::span<const FrameRowSetEntry> RegisteredRowSets() { return Registered().pools; }
-	std::span<const PayloadProductEntry> RegisteredProducts() { return Registered().products; }
+	std::span<const Api::FrameRowSet> RegisteredRowSets() { return Registered().pools; }
+	std::span<const Api::PayloadProduct> RegisteredProducts() { return Registered().products; }
 	std::span<const SceneResourcesEntry> RegisteredSceneResources() { return Registered().sceneResources; }
-	std::span<const CommitHookEntry> RegisteredCommitHooks() { return Registered().commitHooks; }
-	std::span<const FrameBindingEntry> RegisteredFrameBindings() { return Registered().frameBindings; }
-	std::span<const FrameConstantRowEntry> RegisteredFrameConstantRows() { return Registered().frameConstantRows; }
-	std::span<const FrameTextureEntry> RegisteredFrameTextures() { return Registered().frameTextures; }
+	std::span<const Api::CommitHook> RegisteredCommitHooks() { return Registered().commitHooks; }
+	std::span<const Api::FrameBinding> RegisteredFrameBindings() { return Registered().frameBindings; }
+	std::span<const Api::FrameConstantRow> RegisteredFrameConstantRows() { return Registered().frameConstantRows; }
+	std::span<const Api::FrameTexture> RegisteredFrameTextures() { return Registered().frameTextures; }
 	std::span<const FrameGraphBuffersEntry> RegisteredFrameGraphBuffers() { return Registered().frameGraphBuffers; }
-	std::span<const FrameDataEntry> RegisteredFrameData() { return Registered().frameData; }
+	std::span<const Api::FrameData> RegisteredFrameData() { return Registered().frameData; }
 	std::span<const std::uint8_t> FrameTextureIndices() { return Registered().frameTextureIndices; }
 	org::runtime::NullViewKind FrameNullKind(std::uint32_t a_register) { return Registered().frameNullKinds[a_register]; }
-	std::span<const ReportLinesEntry> RegisteredReportLines() { return Registered().reportLines; }
+	std::span<const Api::ReportLines> RegisteredReportLines() { return Registered().reportLines; }
 	std::span<const Api::OwnedRootsObserver> RegisteredOwnedRootsObservers() { return Registered().ownedRootsObservers; }
-	std::span<const EngineChannelEntry> RegisteredEngineChannels() { return Registered().engineChannels; }
+	std::span<const Api::EngineChannel> RegisteredEngineChannels() { return Registered().engineChannels; }
 	const Api::ShowVeto& RegisteredShowVeto() { return Registered().showVeto; }
-	std::span<const TableFamilyEntry> RegisteredTableFamilies() { return Registered().tableFamilies; }
-	std::span<const CoordinatorComponentEntry> RegisteredCoordinatorComponents() { return Registered().coordinatorComponents; }
+	std::span<const Api::TableFamily> RegisteredTableFamilies() { return Registered().tableFamilies; }
+	std::span<const Api::CoordinatorComponent> RegisteredCoordinatorComponents() { return Registered().coordinatorComponents; }
 	const TechniqueEntries& RegisteredTechniques() { return Registered().techniques; }
 	const GeometryTypesPorted& RegisteredGeometryTypes() { return Registered().geometryTypes; }
 	const GeometryTypeContributions& RegisteredGeometryTypeContributions() { return Registered().geometryTypeContributions; }
@@ -1261,9 +1255,9 @@ namespace SceneRenderer::Extensions
 	}
 	const ParentsTaken& RegisteredParents() { return Registered().parents; }
 	const ObjectClassesTaken& RegisteredObjectClasses() { return Registered().objectClasses; }
-	std::span<const ShadingContributionEntry> RegisteredShadingContributions() { return Registered().shadingContributions; }
+	std::span<const Api::ShadingContribution> RegisteredShadingContributions() { return Registered().shadingContributions; }
 	std::span<const FrameGlobalsEntry> RegisteredFrameGlobals() { return Registered().frameGlobals; }
-	std::span<const ClassifyInputEntry> RegisteredClassifyInputs() { return Registered().classifyInputs; }
+	std::span<const Api::ClassifyInputContribution> RegisteredClassifyInputs() { return Registered().classifyInputs; }
 	std::span<const HeldGroupEntry> HeldGroups() { return Registered().heldGroups; }
 	const NearTwinEntry& NearTwin() { return Registered().nearTwin; }
 	const LightingJoinRules& RegisteredLightingJoinRules() { return Registered().lightingJoinRules; }

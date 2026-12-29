@@ -50,12 +50,7 @@ namespace SceneRenderer::Extensions
 	};
 	static_assert(kClassifyInputSlots <= sizeof(ClassifyInputSet::bits) * 8);
 
-	struct ClassifyInputEntry
-	{
-		std::string name;
-		decltype(Api::ClassifyInputContribution::sample) sample = nullptr;
-	};
-	std::span<const ClassifyInputEntry> RegisteredClassifyInputs();
+	std::span<const Api::ClassifyInputContribution> RegisteredClassifyInputs();
 	// After every install. Binds each need to the input registered under its name.
 	void BindClassifyInputNeeds(std::span<const std::string> a_needs);
 
