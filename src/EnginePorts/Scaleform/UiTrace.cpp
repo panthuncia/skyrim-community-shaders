@@ -31,32 +31,10 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 		constexpr std::uint32_t kMaxDumpEdge = 4096;
 		constexpr std::uint64_t kMaxDumpBytes = 128ull << 20;
 
-		const char* OpName(UiOp a_op)
-		{
-			static constexpr const char* kNames[] = { "BeginDisplay", "EndDisplay", "SetMatrix", "SetUserMatrix", "SetCxform", "PushBlendMode", "PopBlendMode",
-				"SetPerspective3D", "SetView3D", "SetWorld3D", "SetVertexData", "SetIndexData", "DrawIndexedTriList", "DrawLineStrip", "LineStyleDisable",
-				"LineStyleColor", "FillStyleDisable", "FillStyleColor", "FillStyleBitmap", "FillStyleGouraud", "DrawBitmaps", "BeginSubmitMask", "EndSubmitMask",
-				"DisableMask", "DrawBlurRect", "DrawColorMatrixRect", "PushRenderTarget", "PopRenderTarget", "SetDisplayRenderTarget", "Texture",
-				"ForeignLayer" };
-			const auto index = static_cast<std::size_t>(a_op);
-			return index < std::size(kNames) ? kNames[index] : "?";
-		}
-
 		const char* StencilName(Stencil a_stencil)
 		{
-			switch (a_stencil) {
-			case Stencil::Off:
-				return "off";
-			case Stencil::Clear:
-				return "clear";
-			case Stencil::Increment:
-				return "increment";
-			case Stencil::Decrement:
-				return "decrement";
-			case Stencil::Test:
-				return "test";
-			}
-			return "?";
+			static constexpr const char* kNames[] = { "off", "clear", "increment", "decrement", "test" };
+			return kNames[static_cast<std::size_t>(a_stencil)];
 		}
 
 		std::string TextureSlot(std::int32_t a_texture)
@@ -414,7 +392,7 @@ Tracing a missing element or a white box
 		}
 		++rec.drawRows;
 		if (a_command.kind == Command::Kind::ClearStencil) {
-			rec.draws += fmt::format("{},{},{},{},{},{},stencil clear,,,,,,,,,,,,,,\n", rec.present, rec.stream, rec.display, rec.segment, rec.command, OpName(rec.op));
+			rec.draws += fmt::format("{},{},{},{},{},{},stencil clear,,,,,,,,,,,,,,\n", rec.present, rec.stream, rec.display, rec.segment, rec.command, magic_enum::enum_name(rec.op));
 			return;
 		}
 		const auto& s = a_command.state;
@@ -425,7 +403,7 @@ Tracing a missing element or a white box
 						if (auto found = rec.viewed.find(row.info.view.get()); found != rec.viewed.end())
 							++found->second.draws;
 		rec.draws += fmt::format("{},{},{},{},{},{},drawn,,{},{},{},{},{},{},{},{},{},{},{},{},{}\n", rec.present, rec.stream, rec.display, rec.segment, rec.command,
-			OpName(rec.op), s.vertexKind, s.pixelKind, s.blend, StencilName(s.stencil), a_command.stencilRef, s.filter, s.lines, a_command.noColour ? 1 : 0,
+			magic_enum::enum_name(rec.op), s.vertexKind, s.pixelKind, s.blend, StencilName(s.stencil), a_command.stencilRef, s.filter, s.lines, a_command.noColour ? 1 : 0,
 			a_command.vertexCount, TextureSlot(a_command.textures[0]), a_command.samplers[0], TextureSlot(a_command.textures[1]), a_command.samplers[1]);
 	}
 
@@ -441,7 +419,7 @@ Tracing a missing element or a white box
 			return;
 		}
 		++rec.drawRows;
-		rec.draws += fmt::format("{},{},{},{},{},{},left out,{},,,,,,,,,,,,,\n", rec.present, rec.stream, rec.display, rec.segment, rec.command, OpName(rec.op), Util::CsvField(a_reason));
+		rec.draws += fmt::format("{},{},{},{},{},{},left out,{},,,,,,,,,,,,,\n", rec.present, rec.stream, rec.display, rec.segment, rec.command, magic_enum::enum_name(rec.op), Util::CsvField(a_reason));
 	}
 
 	void Surface(const char* a_name, std::int32_t a_scratch, std::uint32_t a_colourFormat, std::uint32_t a_depthFormat, std::uint32_t a_width, std::uint32_t a_height,
