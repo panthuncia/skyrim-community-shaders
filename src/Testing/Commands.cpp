@@ -1108,6 +1108,7 @@ namespace Testing
 			RegisterCommand("cast", Cast::Start);
 			RegisterCommand("attack", Cast::StartAttack);
 			RegisterPlayerInputCommands();
+			RegisterBipedCopiesCommand();
 			RegisterIedProbeCommands();
 			RegisterUnreportedWritesCommand();
 			RegisterCkMarkersCommand();

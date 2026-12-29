@@ -204,6 +204,10 @@ namespace Testing
 	/** @brief The "ied" node watch's sample, queued to the main thread. Once per step clock frame. */
 	void TickIedProbe();
 
+	/** @brief The "biped-copies" command (BipedCopies.cpp): "<label>" lists the addons the engine attached more than once, "keep:0" and "keep:1" show only the
+	 * player's copy in the lowest biped slot or only the others. */
+	void RegisterBipedCopiesCommand();
+
 	/** @brief The "unreported-writes" command (UnreportedWrites.cpp): plugins' direct stores into attached 3D, logged or reported. */
 	void RegisterUnreportedWritesCommand();
 
