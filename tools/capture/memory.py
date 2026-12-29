@@ -38,8 +38,9 @@ def owners(files):
     names.sort(key=lambda name: -of[-1].get(name, {}).get("privateMB", 0))
     rows = [[name, *(round(each.get(name, {}).get("privateMB", 0)) for each in of), round(of[-1].get(name, {}).get("residentMB", 0))] for name in names]
     rows = [row for row in rows if any(row[1:])]
-    rows.append(["all of it, by the walk", *(round(f["totals"]["walkedPrivateMB"]) for f in files), ""])
-    rows.append(["all of it, by Windows", *(round(f["totals"]["privateBytesMB"]) for f in files), round(files[-1]["totals"]["workingSetMB"])])
+    # Windows charges some memory to the process that has no address in it, such as page tables and what drivers allocate in the kernel.
+    rows.append(["charged, without an address", *(round(f["totals"]["privateBytesMB"] - f["totals"]["walkedPrivateMB"]) for f in files), ""])
+    rows.append(["all of it", *(round(f["totals"]["privateBytesMB"]) for f in files), round(files[-1]["totals"]["workingSetMB"])])
     lines = table(rows, ["owner", *("private MB" for _ in files), "in RAM"])
     for heap in files[-1].get("heaps", []):
         if heap["committedMB"] >= 16:
