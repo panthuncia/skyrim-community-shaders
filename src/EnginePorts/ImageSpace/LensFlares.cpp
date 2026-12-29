@@ -1,22 +1,16 @@
-// Native's lens flares (the engine's gather, SE 100274 / AE 106988, and its parts: AE 106989 the visible flares and their history
-// slots, AE 106993 a flare's screen position and fade, AE 106994 a sprite's constants), computed by CS and staged as the lens flare
-// steps with no engine call. The game inputs come from the snapshot's ImageSpace block; the lights from the shadow light set the native
-// caster selection made (Shadows/Native/LightSet.h): each kept light with lens flare data, as values. A flare's history (how many frames
-// in a row it was seen, and its texel in kLENSFLAREVIS) is kept per light here, by render frame, where the engine kept it in the light
-// and counted game frames. Addresses without a version are AE 1.6.1170's.
+// The lens flares: the engine's gather (SE 100274 / AE 106988) computed by CS and staged as the lens flare steps. The lights come from the shadow
+// light set. A flare's history (its frames in a row and its texel in kLENSFLAREVIS) is kept here by render frame, where the engine keeps it in the
+// light by game frame. Addresses without a version are AE 1.6.1170's.
 
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "EnginePorts/ImageSpace/LensFlareData.h"
-#include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
-#include "EnginePorts/ImageSpace/StartSteps.h"
 #include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
-#include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "RE/B/BSLensFlareRenderData.h"
@@ -42,14 +36,14 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			namespace
 			{
-				constexpr std::uint32_t kSlots = 16;         // kLENSFLAREVIS's texels, one per flare seen
+				constexpr std::uint32_t kSlots = 16;         // kLENSFLAREVIS's texels, one a flare
 				constexpr std::uint32_t kNewFlares = 15;     // the gather stops taking flares that need a texel at this many
 				constexpr std::uint32_t kMostFlares = 16;    // and stops after this many flares seen
 				constexpr float kEpsilon = 1.0e-6f;          // NiPoint3::Unitize's
 				constexpr float kScreenTolerance = 1.0e-5f;  // WorldPtToScreenPt3's
 				constexpr float kAngularFadeBase = 255.0f;
-				// The sprites' history weights (AE 391126, SE 513347; the same table on both): row (rotation + 4 * (frames seen - 1, at most 3)),
-				// one weight per kLENSFLAREVIS channel, so a flare's visibility averages the frames it was seen in.
+				// The history weights (AE 391126, SE 513347), a weight per kLENSFLAREVIS channel. The row is rotation + 4 * (frames seen - 1, at most
+				// 3).
 				constexpr std::array<std::array<float, 4>, 16> kHistoryWeights{ {
 					{ 1.0f, 0.0f, 0.0f, 0.0f },
 					{ 0.0f, 1.0f, 0.0f, 0.0f },
@@ -73,7 +67,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 				using Light = DCLF::Features::Shadows::Native::ShadowLight;
 
-				/** @brief A flare's history: the render frame it was last seen in, how many frames in a row, and its texel. */
 				struct History
 				{
 					const RE::BSShadowLight* light = nullptr;  // a key, null for the sun
@@ -87,8 +80,8 @@ namespace RenderGraph::Engine::ImageSpace
 				{
 					std::vector<History> lights;  // the lights seen last frame
 					History sun;
-					std::array<Float4, kSlots> slots{};  // the visibility pass's texel positions; a texel not used this frame keeps its last
-					std::uint32_t rotation = 0;          // the kLENSFLAREVIS channel this frame's visibility pass writes
+					std::array<Float4, kSlots> slots{};  // the visibility pass's texel positions
+					std::uint32_t rotation = 0;          // the channel this frame's visibility pass writes
 				};
 
 				State& S()
@@ -108,7 +101,7 @@ namespace RenderGraph::Engine::ImageSpace
 					return {};
 				}
 
-				/** @brief NiCamera::WorldPtToScreenPt3 with the snapshot camera's matrix and port, at the engine's tolerance. */
+				/** @brief NiCamera::WorldPtToScreenPt3. */
 				bool WorldToScreen(const Snapshot::CameraView& a_camera, const RE::NiPoint3& a_p, float& a_x, float& a_y, float& a_z)
 				{
 					RE::NiPoint3 screen;
@@ -120,7 +113,7 @@ namespace RenderGraph::Engine::ImageSpace
 					return true;
 				}
 
-				/** @brief The camera's view direction (its world rotation's first column), unitized as the engine does. */
+				/** @brief The first column of the camera's world rotation. */
 				RE::NiPoint3 ViewDirection(const Snapshot::CameraView& a_camera)
 				{
 					const auto& r = a_camera.rotation.entry;
@@ -128,15 +121,14 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 
 				/**
-				* @brief One frame's flares as the gather (AE 106989) finds them: a flare in view and close enough continues its texel when it
-				* was seen the frame before, else waits for a free one. a_lights are the set's lights in the selection's order; those with lens
-				* flare data are the engine's queue. Returns how many flares were seen. a_s.lights becomes this frame's lights.
+				* @brief One frame's flares as the gather (AE 106989) finds them. A flare that was seen the frame before keeps its texel, others wait
+				* for a free one. Returns how many were seen.
 				*/
 				std::uint32_t Gather(State& a_s, const LensFlareInputs& a_in, const Snapshot::CameraView& a_camera, std::uint64_t a_frame, std::span<const Light> a_lights)
 				{
 					std::uint32_t seen = 0;
 					std::array<bool, kSlots> used{};
-					// The flares that wait for a texel: their position, and their history (0 the sun's, i + 1 that of lights[i]).
+					// The flares that wait for a texel. history is 0 for the sun, i + 1 for lights[i].
 					struct Waiting
 					{
 						Float4 position{};
@@ -189,7 +181,6 @@ namespace RenderGraph::Engine::ImageSpace
 						if (!(0.0f < view.x * toLight.x + view.y * toLight.y + view.z * toLight.z) || !(fade < 1.0f))
 							continue;
 						position[1] = 1.0f - position[1];
-						// The light's history from last frame, if it was seen then.
 						const auto previous = std::ranges::find_if(a_s.lights, [&](const History& a_h) { return a_h.light == light.light; });
 						lights.push_back(previous != a_s.lights.end() ? *previous : History{ .light = light.light });
 						auto& now = lights.back();
@@ -205,7 +196,7 @@ namespace RenderGraph::Engine::ImageSpace
 						if (++seen > kMostFlares)
 							break;
 					}
-					// The waiting flares take the free texels in order. The last texel is never handed out; a flare with none starts again next frame.
+					// The last texel is never handed out. A flare without one starts again next frame.
 					std::uint32_t cursor = 0;
 					for (std::uint32_t i = 0; i < waitingCount; ++i) {
 						while (cursor < kSlots && used[cursor])
@@ -224,7 +215,7 @@ namespace RenderGraph::Engine::ImageSpace
 					return seen;
 				}
 
-				/** @brief A flare's place this frame (AE 106993): its sprites' screen position and rotation, colour, fade and view factor. */
+				/** @brief A flare's place this frame (AE 106993). */
 				struct Placement
 				{
 					Float4 position{};       // the sprites' vertex row: screen x, y and z (1 for the sun)
@@ -275,7 +266,7 @@ namespace RenderGraph::Engine::ImageSpace
 					return true;
 				}
 
-				/** @brief A sprite's constants (AE 106994) as the param's groups hold them: vertex constants 0 and 1, pixel constants 0 to 3. */
+				/** @brief A sprite's constants (AE 106994). */
 				struct SpriteConstants
 				{
 					std::array<float, 2 * 4> vertex{};
@@ -308,11 +299,11 @@ namespace RenderGraph::Engine::ImageSpace
 					return c;
 				}
 
-				/** @brief Stages one lens flare step from NativeSteps' rows (and sprite), as a native draw of a_shader's effect would. */
+				/** @brief Stages one step from NativeSteps' rows and sprite. */
 				void Stage(std::size_t a_effect, const RE::BSImagespaceShader* a_shader)
 				{
 					auto& state = IS();
-					// The batch stays open, so the frame's sprites run in one pass. The composites' scope, next in the chain, runs it.
+					// The batch stays open, so the frame's sprites run in one pass.
 					EnterScope(true);
 					if (state.scopeDepth == 0)
 						return;
@@ -320,7 +311,7 @@ namespace RenderGraph::Engine::ImageSpace
 					state.current = EffectScope{ .effect = a_effect, .covered = true };
 					NativeSteps::Get().rowsAt = {};
 					{
-						const ArmedStep armed(a_effect, a_shader);
+						const ArmedStep armed(a_shader);
 						if (Chain().group.Registered())
 							TakeLensFlareStep(a_effect);
 						else
@@ -343,7 +334,7 @@ namespace RenderGraph::Engine::ImageSpace
 				continue;
 			auto& out = flare.sprites.emplace_back();
 			std::memcpy(&out.values, bytes + 0x10, sizeof(out.values));
-			// NiTexture +0x48, the renderer's texture, whose view is at +0x10.
+			// The renderer's texture, whose view is at +0x10.
 			if (const auto* renderer = *reinterpret_cast<const std::byte* const*>(texture + 0x48))
 				out.view.copy_from(Tripwire::Unwrap(*reinterpret_cast<ID3D11ShaderResourceView* const*>(renderer + 0x10)));
 		}
@@ -355,10 +346,10 @@ namespace RenderGraph::Engine::ImageSpace
 		LensFlareInputs ReadLensFlares()
 		{
 			LensFlareInputs in;
-			in.on = *At<const bool>(513349, 391128);                               // ToggleLensFlare's flag
+			in.on = *At<const bool>(513349, 391128);                                                          // ToggleLensFlare's flag
 			if (const auto* sun = *At<const RE::BSLensFlareRenderData* const>(527915, 414867); sun && in.on)  // the weather's sun lens flare
 				in.sun = ReadLensFlare(*sun);
-			const auto* direction = At<const float>(527924, 414871);               // Sun::Update's direction to the sun
+			const auto* direction = At<const float>(527924, 414871);  // Sun::Update's direction to the sun
 			in.sunDirection = { direction[0], direction[1], direction[2] };
 			in.sunVisibility = *At<const float>(527933, 414878);  // Sun::Update
 			const auto* tint = At<const float>(527934, 414879);   // the sky's sun flare colour
@@ -376,19 +367,17 @@ namespace RenderGraph::Engine::ImageSpace
 			const std::span<const Light> lights = set ? std::span<const Light>(set->lights) : std::span<const Light>{};
 			const auto& snapshot = Snapshot::Current();
 			const auto* block = snapshot ? snapshot->Block<Block>() : nullptr;
-			// The drawn camera (the snapshot's, placed by the presentation blend and turned by late look): the flares sit on the image the
-			// world was drawn with, and the snapshot's own camera would place them where the update left it.
+			// The drawn camera, not the snapshot's: the flares sit on the image the world was drawn with.
 			const auto* camera = snapshot ? &Snapshot::FrameCamera::View() : nullptr;
 			if (block && block->lensFlares.on && camera && camera->valid) {
 				const auto& in = block->lensFlares;
 				if (Gather(s, in, *camera, Snapshot::Render().frame, lights) != 0) {
-					// The sprites draw into kMAIN.
 					const auto [width, height] = OutputExtent({ WorldScope::LensFlare, Effects::ISLensFlare, 0 });
 					const auto* visibility = ManagerShader(Effects::ISLensFlareVisibility);
 					const auto* sprites = ManagerShader(Effects::ISLensFlare);
 					const auto visibilityEffect = EffectIndexOf(Effects::ISLensFlareVisibility);
 					const auto spriteEffect = EffectIndexOf(Effects::ISLensFlare);
-					// The sprites' quad (AE 414874, SE 527927), made with the lens flares.
+					// The sprites' quad.
 					const auto* quad = *REL::Relocation<const RE::BSGeometry**>{ REL::RelocationID(527927, 414874) }.get();
 					if (!visibility || !sprites || visibilityEffect < 0 || spriteEffect < 0 || !quad)
 						RenderGraph::Fatal("lens flares", "the ImageSpace manager has no lens flare effects or sprite quad");
@@ -404,7 +393,7 @@ namespace RenderGraph::Engine::ImageSpace
 						Placement place;
 						if (!data || !Place(in, block->world, *camera, a_light, *data, width, height, place))
 							return;
-						// A light the gather did not reach this frame has no history: one frame seen, texel 0.
+						// The gather may stop before a light.
 						static const History kNone{ .seen = 1 };
 						const History* history = &s.sun;
 						if (a_light) {
@@ -416,7 +405,7 @@ namespace RenderGraph::Engine::ImageSpace
 							const auto c = SpriteRows(in, place, sprite.values, sun, history->seen, history->slot, s.rotation, width, height);
 							if (const char* why = NativeSteps::BuildRowsFrom(*sprites, c.pixel.data(), static_cast<std::uint32_t>(c.pixel.size() / 4), native.rows))
 								RenderGraph::Fatal("lens flares", std::format("a sprite's pixel rows: {}", why));
-							if (const char* why = NativeSteps::BuildSpriteFrom(*sprites, { width, height }, c.vertex.data(), static_cast<std::uint32_t>(c.vertex.size() / 4), quad, -1, sprite.view.get(),
+							if (const char* why = NativeSteps::BuildSpriteFrom(*sprites, { width, height }, c.vertex.data(), static_cast<std::uint32_t>(c.vertex.size() / 4), quad, sprite.view.get(),
 									native.sprite))
 								RenderGraph::Fatal("lens flares", std::format("a sprite: {}", why));
 							Stage(static_cast<std::size_t>(spriteEffect), sprites);

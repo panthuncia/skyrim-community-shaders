@@ -16,63 +16,53 @@ namespace RenderGraph::Engine
 {
 	namespace
 	{
-		/** @brief The engine's own targets, when CS's chain draws no tonemap. */
+		/** @brief When CS's chain draws no tonemap. */
 		TonemapTargets EngineTargets(std::uint32_t a_input, std::uint32_t a_output)
 		{
 			TonemapTargets targets;
-			// Unknown for a target the engine never made.
-			const auto formatOf = [](std::uint32_t a_target) { return rhi::helpers::ToRHI(Engine::Targets::ViewFormat(Engine::Targets::Colour(a_target))); };
-			// An engine target with no memory is not named, so the tonemap outside CS's chain draws nothing there.
-			const auto unbacked = [](std::uint32_t a_target) {
-				if (!Engine::Targets::Unbacked(Engine::Targets::Colour(a_target)))
-					return false;
+			// Unknown for a target the engine never made, or that has no memory.
+			const auto formatOf = [](std::uint32_t a_target) {
+				const auto colour = Engine::Targets::Colour(a_target);
+				const auto format = rhi::helpers::ToRHI(Engine::Targets::ViewFormat(colour));
+				if (format == rhi::Format::Unknown || !Engine::Targets::Unbacked(colour))
+					return format;
 				static std::atomic_flag logged;
 				if (!logged.test_and_set())
 					logger::info("[ORG] Tonemap anchor: the engine's tonemap names {}, which has no memory (the engine target set); the anchor names no target for it (logged once)",
 						magic_enum::enum_name(static_cast<RE::RENDER_TARGET>(a_target)));
-				return true;
+				return rhi::Format::Unknown;
 			};
-			if (const auto format = formatOf(a_input); format != rhi::Format::Unknown && !unbacked(a_input)) {
-				// The tonemap is after the upscale: kMAIN is at the render size, its display twin holds the scene.
+			targets.inputFormat = formatOf(a_input);
+			if (targets.inputFormat != rhi::Format::Unknown) {
+				// After the upscale the display twin holds the scene, not kMAIN.
 				const auto twin = Engine::Targets::DisplayTwinOf(FrameAnchors::Colour(a_input));
 				targets.input = twin ? twin : FrameAnchors::EngineTexture(FrameAnchors::Colour(a_input));
-				targets.inputFormat = format;
 			}
-			if (const auto format = formatOf(a_output); format != rhi::Format::Unknown && !unbacked(a_output)) {
+			targets.outputFormat = formatOf(a_output);
+			if (targets.outputFormat != rhi::Format::Unknown)
 				targets.output = a_output == static_cast<std::uint32_t>(RE::RENDER_TARGETS::kFRAMEBUFFER) ? Engine::UiTargets::With(false).backBuffer :
 				                                                                                            FrameAnchors::EngineTexture(FrameAnchors::Colour(a_output));
-				targets.outputFormat = format;
-			}
 			return targets;
-		}
-	}
-
-	namespace
-	{
-		void RunTonemapAnchor(std::uint32_t a_input, std::uint32_t a_output)
-		{
-			TonemapTargets targets;
-			if (!ImageSpace::ChainTonemapTargets(targets))
-				targets = EngineTargets(a_input, a_output);
-			// Effects11 replaces the chain's tonemap step, so it reads and writes what that step does while CS's steps draw the chain: the
-			// scene in kMAIN, and the final target the chain's later steps read. The engine's own targets there hold nothing CS's steps use.
-			TonemapTargets fx = targets;
-			if (!targets.chain && !ImageSpace::ChainSceneTargets(fx))
-				fx = targets;
-			// The FX runtime settles its passes before the anchor runs them.
-			FxRuntime::Get().Prepare(fx);
-			if (globals::features::postProcessing.loaded)
-				PostProcessingPasses::Get().BeforeTonemap(targets);
-			FrameAnchors::Run({ .anchor = FrameAnchors::Anchor::Tonemap, .input = static_cast<std::int32_t>(a_input), .output = static_cast<std::int32_t>(a_output) });
 		}
 	}
 
 	bool TonemapCallSite(std::uint32_t a_input, std::uint32_t a_output)
 	{
+		TonemapTargets targets;
+		if (!ImageSpace::ChainTonemapTargets(targets))
+			targets = EngineTargets(a_input, a_output);
+		// Effects11 replaces the chain's tonemap step, so it reads and writes that step's images while CS's steps draw the chain, not the
+		// engine's targets.
+		TonemapTargets fx = targets;
+		if (!targets.chain && !ImageSpace::ChainSceneTargets(fx))
+			fx = targets;
+		// Before the anchor runs its passes.
+		FxRuntime::Get().Prepare(fx);
+		if (globals::features::postProcessing.loaded)
+			PostProcessingPasses::Get().BeforeTonemap(targets);
+		FrameAnchors::Run({ .anchor = FrameAnchors::Anchor::Tonemap, .input = static_cast<std::int32_t>(a_input), .output = static_cast<std::int32_t>(a_output) });
+
 		auto* state = globals::state;
-		// The ORG FX runtime, Post Processing's graph chain and the Tonemap anchor's epoch.
-		RunTonemapAnchor(a_input, a_output);
-		// Effects 11 replaces the pass outright.
 		if (state->GetTonemapOwner() == State::TonemapOwner::kEffects11 && globals::features::effects11.RenderTonemap())
 			return false;
 		state->PublishTonemapOwner();

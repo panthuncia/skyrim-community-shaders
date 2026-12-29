@@ -10,9 +10,9 @@
  */
 namespace RenderGraph::Engine::DrawCensus
 {
-	/** @brief Must run before any other DispatchCSShader detour. */
+	/** @brief Before any other DispatchCSShader detour. */
 	void Install();
 
-	/** @brief Install time: a_take is asked first in every Renderer::SubmitAccumulator. When it returns true the engine's submit does not run. */
+	/** @brief Install time. a_take is asked first in every Renderer::SubmitAccumulator. When it returns true the engine's submit does not run. */
 	void SetForeignSubmit(bool (*a_take)(const void* a_caller, void* a_camera, void* a_accumulator));
 }

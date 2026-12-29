@@ -1,16 +1,9 @@
-// The step groups' shared machinery (Steps.h).
-
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/Constants/EngineConstants.h"
-#include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
-#include "EnginePorts/ImageSpace/Draws.h"
-#include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
-#include "EnginePorts/ImageSpace/StartSteps.h"
 #include "EnginePorts/ImageSpace/StepSource.h"
-#include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/Targets/TargetRef.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
@@ -23,15 +16,12 @@
 #include "State.h"
 #include "Utils/Logging.h"
 
-#include <rhi_helpers.h>
-
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
-#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -40,20 +30,6 @@
 
 namespace RenderGraph::Engine::ImageSpace
 {
-	namespace
-	{
-		/** @brief The format of an engine depth-stencil target's view, or Unknown before the engine made it. */
-		rhi::Format DepthViewFormatOf(std::uint32_t a_index)
-		{
-			auto* view = REX::W32::AsReal(globals::game::renderer->GetDepthStencilData().depthStencils[a_index].views[0]);
-			if (!view)
-				return rhi::Format::Unknown;
-			D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
-			view->GetDesc(&desc);
-			return rhi::helpers::ToRHI(desc.Format);
-		}
-	}
-
 	std::int32_t EffectIndexOf(Effects::ImageSpaceEffectEnum a_effect)
 	{
 		for (std::size_t i = 0; i < kEffects.size(); ++i)
@@ -89,7 +65,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	namespace
 	{
-		/** @brief a_texture's adopted size at the mip a_name views. */
+		/** @brief The adopted size at the mip a_name views. */
 		Extent ExtentAt(const FrameAnchors::Texture& a_texture, std::int32_t a_name)
 		{
 			if (!a_texture)
@@ -113,7 +89,6 @@ namespace RenderGraph::Engine::ImageSpace
 #if !defined(CS_RELEASE_PROFILE)
 	namespace
 	{
-		/** @brief Which of a step's textures a row of sizes describes. */
 		enum class SizeOf : std::uint8_t
 		{
 			Input,  // t0
@@ -121,7 +96,7 @@ namespace RenderGraph::Engine::ImageSpace
 			Either,  // t0 or the output, by the draw
 		};
 
-		/** @brief Where an effect's constants hold a size: two floats at the start of a row, one over the size or the size itself. */
+		/** @brief Two floats at the start of a row: one over the size, or the size itself. */
 		struct SizeRow
 		{
 			Effects::ImageSpaceEffectEnum effect;
@@ -131,7 +106,7 @@ namespace RenderGraph::Engine::ImageSpace
 		};
 
 		constexpr auto kSizeRows = std::to_array<SizeRow>({
-			// The full-screen blur's upsample takes its target's texel, every other draw its source's.
+			// The full-screen blur's upsample takes its target's texel, other draws their source's.
 			{ Effects::ISHDRDownSample4, 1, SizeOf::Either },
 			{ Effects::ISHDRDownSample4RGB2Lum, 1, SizeOf::Input },
 			{ Effects::ISHDRDownSample16Lum, 1, SizeOf::Input },
@@ -155,7 +130,7 @@ namespace RenderGraph::Engine::ImageSpace
 			{ Effects::ISMinifyContrast, 0, SizeOf::Input, false },
 		});
 
-		/** @brief Development builds: an error, once per effect, when a step's rows hold another size than the texture it binds. */
+		/** @brief Development builds: an error, once per effect, when the rows hold another size than the bound texture's. */
 		void CheckSizeRows(const Spec& a_spec, std::size_t a_effect)
 		{
 			const auto& native = NativeSteps::Get();
@@ -201,6 +176,10 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto format = [&](const StepTexture& a_texture, const FrameAnchors::Texture& a_import) {
 			return a_texture.owned ? a_texture.owned->format : RtvFormatOf(a_texture.engine, a_import);
 		};
+		const auto fail = [&](std::string a_why) {
+			a_error = std::move(a_why);
+			return nullptr;
+		};
 		auto spec = std::make_shared<Spec>();
 		spec->entry = a_entry;
 		spec->name = a_desc.name;
@@ -211,55 +190,28 @@ namespace RenderGraph::Engine::ImageSpace
 		key.output1 = a_desc.output1 ? name(a_desc.output1) : -1;
 		key.output2 = a_desc.output2 ? name(a_desc.output2) : -1;
 		spec->output = texture(a_desc.output);
-		if (!spec->output) {
-			a_error = "its output could not be resolved";
-			return nullptr;
-		}
-		// The output may still have its last version's extent. The registration is for the extent the revision adopts with it.
+		spec->output1 = texture(a_desc.output1);
+		spec->output2 = texture(a_desc.output2);
+		if (!spec->output)
+			return fail("its output could not be resolved");
+		if (a_desc.output1 && !spec->output1)
+			return fail("its second output could not be resolved");
+		if (a_desc.output2 && !spec->output2)
+			return fail("its third output could not be resolved");
+		// The output may still have its last version's extent.
 		std::tie(spec->width, spec->height) = StepOutputExtent(a_desc.output, spec->output);
-		if (a_desc.output1) {
-			spec->output1 = texture(a_desc.output1);
-			if (!spec->output1) {
-				a_error = "its second output could not be resolved";
-				return nullptr;
-			}
-		}
-		if (a_desc.output2) {
-			spec->output2 = texture(a_desc.output2);
-			if (!spec->output2) {
-				a_error = "its third output could not be resolved";
-				return nullptr;
-			}
-		}
-		if (a_desc.depth) {
-			key.depth = a_desc.depth.engine;
-			key.depthMode = a_desc.depthMode;
-			key.stencilMode = a_desc.stencilMode;
-			key.stencilRef = a_desc.stencilRef;
-			spec->depth = texture(a_desc.depth);
-			spec->depthFormat = DepthViewFormatOf(IndexOfName(a_desc.depth.engine));
-			if (!spec->depth || spec->depthFormat == rhi::Format::Unknown) {
-				a_error = "its depth-stencil target could not be resolved";
-				return nullptr;
-			}
-		}
 		for (std::uint32_t slot = 0; slot < kMaxSlots; ++slot) {
-			if (a_desc.latched & (1u << slot)) {
-				key.inputs[slot] = kLatchSourceInput;
-				key.address[slot] = a_desc.samplers[slot].address;
-				key.filter[slot] = a_desc.samplers[slot].filter;
+			const bool latched = a_desc.latched & (1u << slot);
+			if (!latched && !a_desc.inputs[slot])
 				continue;
-			}
-			if (!a_desc.inputs[slot])
-				continue;
-			key.inputs[slot] = name(a_desc.inputs[slot]);
 			key.address[slot] = a_desc.samplers[slot].address;
 			key.filter[slot] = a_desc.samplers[slot].filter;
+			key.inputs[slot] = latched ? kLatchSourceInput : name(a_desc.inputs[slot]);
+			if (latched)
+				continue;
 			spec->inputs[slot] = texture(a_desc.inputs[slot]);
-			if (!spec->inputs[slot]) {
-				a_error = fmt::format("its input t{} could not be resolved", slot);
-				return nullptr;
-			}
+			if (!spec->inputs[slot])
+				return fail(fmt::format("its input t{} could not be resolved", slot));
 		}
 		if (!info.compute) {
 			key.blend = a_desc.blend;

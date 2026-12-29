@@ -1,9 +1,6 @@
 #pragma once
 
-/**
-* @brief The one entry from CS's startup into the engine-on-graph subsystems (Hooks.cpp and State.cpp call it). Device-time hooks stay
-* where the device is made, and per-call seams at their call sites.
-*/
+/** @brief CS's startup calls these (Hooks.cpp, State.cpp). Device-time hooks stay where the device is made. */
 namespace RenderGraph::Engine
 {
 	/** @brief Main thread, from Hooks::Install. The install order matters for nested detours. */
@@ -13,8 +10,8 @@ namespace RenderGraph::Engine
 	void Setup();
 
 	/**
-	* @brief State::Setup, after the features' SetupResources, so HDR's UI texture exists. Builds every pending graph so the
-	* primary-path clients are in place before the first frame. Render thread, between frames.
+	* @brief State::Setup, after the features' SetupResources, so HDR's UI texture exists. Builds every pending graph before the first frame. Render
+	* thread.
 	*/
 	void PostSetup();
 }

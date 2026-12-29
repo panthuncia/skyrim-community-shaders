@@ -1,6 +1,6 @@
 #pragma once
 
-// What identifies a step: its scope, its effect and its variant (StepVariants.h).
+// What identifies a step.
 
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/StepVariants.h"
@@ -12,7 +12,7 @@ namespace RenderGraph::Engine::ImageSpace
 {
 	static_assert(RE::RENDER_TARGET::kTOTAL <= 0x7e, "Variant::InOut has seven bits for the read target, and its 0x7e is kLoadedSource");
 
-	/** @brief Where a step is drawn: the engine scope or call whose draws it takes. Set by the scopes' hooks. */
+	/** @brief The engine scope or call whose draws a step takes, set by the hooks. */
 	enum class WorldScope : std::uint8_t
 	{
 		None,

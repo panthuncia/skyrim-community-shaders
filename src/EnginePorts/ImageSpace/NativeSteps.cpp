@@ -1,16 +1,10 @@
-// ImageSpace steps without the engine's draw: a covered draw is staged from rows computed from the engine's param, and the engine's
-// Render returns at once.
+// A step's rows, computed from the engine's param.
 
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/Constants/EngineConstants.h"
-#include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
-#include "EnginePorts/ImageSpace/Draws.h"
-#include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
-#include "EnginePorts/ImageSpace/StartSteps.h"
 #include "EnginePorts/ImageSpace/Steps.h"
-#include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -28,17 +22,14 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		namespace
 		{
-			/** @brief Whether a_param is an ImageSpaceShaderParam (its vtable), whose constant groups the generic SetupGeometry reads. */
+			/** @brief By its vtable. */
 			bool IsShaderParam(const void* a_param)
 			{
 				static const auto vtable = RE::VTABLE_ImageSpaceShaderParam[0].address();
 				return a_param && *static_cast<const std::uintptr_t*>(a_param) == vtable;
 			}
 		}
-	}
 
-	namespace NativeSteps
-	{
 		State& Get()
 		{
 			static State state;
@@ -119,9 +110,11 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		const char* BuildSpriteFrom(const RE::BSImagespaceShader& a_shader, const std::pair<float, float>& a_output, const float* a_constants, std::uint32_t a_rows,
-			const void* a_geometry, std::int32_t a_target, ID3D11ShaderResourceView* a_view, State::Sprite& a_out)
+			const void* a_geometry, ID3D11ShaderResourceView* a_view, State::Sprite& a_out)
 		{
-			a_out = {};
+			if (const char* why = BuildShape(a_geometry, a_out))
+				return why;
+			a_out.view = a_view;
 			const auto* base = reinterpret_cast<const std::byte*>(&a_shader);
 			const RE::BSGraphics::VertexShader* vertex = nullptr;
 			for (const auto& entry : a_shader.vertexShaders) {
@@ -154,15 +147,6 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 				a_out.vertex.count = count;
 			}
-			const auto* geometry = static_cast<const RE::BSGeometry*>(a_geometry);
-			if (!geometry || geometry->GetType().get() != RE::BSGeometry::Type::kTriShape)
-				return "a sprite that is not a TriShape";
-			a_out.shape = geometry->GetGeometryRuntimeData().rendererData;
-			a_out.triangles = static_cast<const RE::BSTriShape*>(geometry)->GetTrishapeRuntimeData().triangleCount;
-			if (a_target >= 0)
-				a_out.target = a_target;
-			else
-				a_out.view = a_view;
 			return nullptr;
 		}
 

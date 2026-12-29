@@ -14,7 +14,7 @@ namespace RenderGraph::Engine::ImageSpace
 		Heightmap,
 	};
 
-	/** @brief Which texture of the displacement pair a slot's passes write: the second for an even slot, the first for an odd one. */
+	/** @brief Even slots write the second texture of the displacement pair, odd ones the first. */
 	constexpr bool SlotWritesSecond(std::uint32_t a_slot) { return a_slot % 2 == 0; }
 
 	/** @brief The displacement slots a frame's steps took so far. */
@@ -24,7 +24,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t slot = 0;
 		int pass = -1;  // the slot's last pass taken, or -1
 
-		/** @brief Moves to the next a_pass that writes the pair's second (a_second) or first texture. False when the build has none left. */
+		/** @brief Moves to the next a_pass that writes the pair's second or first texture. False when the build has none left. */
 		constexpr bool Take(DisplacementPass a_pass, bool a_second)
 		{
 			const int wanted = static_cast<int>(a_pass);

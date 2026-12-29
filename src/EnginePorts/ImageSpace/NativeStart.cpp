@@ -1,17 +1,13 @@
-// Native's water work as start steps: the displacement simulation, the flow copies and the underwater mask the game side planned
-// (Native/WaterEffects.h), staged with CS's rows and no engine call.
+// Stages the water work the game side planned (Native/WaterEffects.h) as start steps.
 
-#include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/DisplacementSlots.h"
 #include "EnginePorts/ImageSpace/Draws.h"
-#include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/StartSteps.h"
 #include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
-#include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -45,7 +41,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 			}
 
-			/** @brief A quad step's rows: the effect's PS rows with every id the param holds, in id order, as BuildRows copies the param. */
+			/** @brief The effect's PS rows with every id the param holds, in id order. */
 			NativeSteps::Rows RowsOf(const Step& a_step, std::size_t a_effect)
 			{
 				auto rows = NativePost::RowsOf(a_effect);
@@ -54,13 +50,10 @@ namespace RenderGraph::Engine::ImageSpace
 				return rows;
 			}
 
-			/** @brief The ripples one draw takes: its rows go up in one Constants::Upload (4 KiB), an unused first row and two a ripple. */
+			/** @brief One draw's rows are one Constants::Upload (4 KiB): an unused first row and two a ripple. */
 			constexpr std::size_t kRipplesPerDraw = (4096 / 16 - 1) / 2;
 
-			/**
-			* @brief Sets the rows of a ripple draw: each ripple's two vertex rows (TranslationMatrix0 and 1, ISWaterDisplacement.hlsl) from
-			* c1 on, which the vertex stage reads by ripple.
-			*/
+			/** @brief TranslationMatrix0 and 1 (ISWaterDisplacement.hlsl) of each ripple, from c1 on. */
 			void SetRippleRows(std::span<const Step> a_ripples)
 			{
 				StepSource::SetRows({});
@@ -83,7 +76,7 @@ namespace RenderGraph::Engine::ImageSpace
 				                                                                                                      DisplacementPass::Heightmap;
 			}
 
-			/** @brief The most quad steps that wait for a frame. Past it the oldest go: a simulation further behind would catch up too late. */
+			/** @brief Past this the oldest go: a simulation further behind would catch up too late. */
 			constexpr std::size_t kMostWaiting = 64;
 
 			void BoundWaiting(std::vector<Step>& a_steps)
@@ -96,9 +89,8 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief The simulation's waiting steps in order: the restart's clear, then the steps. A quad step writes the texture of the pair that
-			* does not hold the newest state, which it reads, and then does; the ripples draw onto the newest. What the frame's build has no
-			* pass or slot for waits for the next render.
+			* @brief The waiting steps in order. A quad step reads the pair's newest state and writes the other texture. The ripples draw onto the
+			* newest. What the build has no pass or slot for waits for the next render.
 			*/
 			void StageDisplacement(Native::WaterEffects::Simulation& a_simulation)
 			{
@@ -115,7 +107,7 @@ namespace RenderGraph::Engine::ImageSpace
 				if (waiting.clear) {
 					const auto effect = NativePost::EffectIndex(Effects::ISWaterDisplacementClearSimulation);
 					StepSource::SetRows(NativePost::RowsOf(effect));
-					const ArmedStep armed(effect, ShaderOf(effect));
+					const ArmedStep armed(ShaderOf(effect));
 					TakeStartStep(effect, {});
 					if (start.outcome != StartOutcome::Waits) {
 						waiting.clear = false;
@@ -142,7 +134,7 @@ namespace RenderGraph::Engine::ImageSpace
 					} else
 						StepSource::SetRows(RowsOf(step, effect));
 					start.quads = static_cast<std::uint32_t>(count);
-					const ArmedStep armed(effect, ShaderOf(effect));
+					const ArmedStep armed(ShaderOf(effect));
 					if (ripple) {
 						if (const char* why = NativeSteps::BuildShape(waiting.rippleGeometry, NativeSteps::Get().sprite)) {
 							Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::PreDepth, fmt::format("a native water ripple has no quad: {}", why));
@@ -163,8 +155,8 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief The flow copies (ISCopySubRegionCS): the CS b0 block is the region, one group per 8x8 pixels. What the frame has no pass
-			* for, or whose source is still loading, waits for a later render. The staged steps hold their sources.
+			* @brief ISCopySubRegionCS: b0 is the region, with one group per 8x8 pixels. A copy without a pass, or whose source is still loading,
+			* waits for a later render. The staged steps hold their sources.
 			*/
 			void StageFlowCopies(std::vector<Native::WaterEffects::FlowCopy>& a_copies)
 			{
@@ -177,7 +169,7 @@ namespace RenderGraph::Engine::ImageSpace
 					for (std::uint32_t i = 0; i < 8; ++i)
 						NativePost::SetBits(rows, i / 4, i % 4, copy.region[i]);
 					StepSource::SetRows(rows);
-					const ArmedStep armed(effect, ShaderOf(effect));
+					const ArmedStep armed(ShaderOf(effect));
 					NativeSteps::Get().flowSource = copy.source.get();
 					TakeStartStep(effect, { (copy.region[2] + 7) >> 3, (copy.region[3] + 7) >> 3, 1 });
 					return start.outcome != StartOutcome::Waits;
@@ -186,7 +178,7 @@ namespace RenderGraph::Engine::ImageSpace
 				LeaveScope();
 			}
 
-			/** @brief The underwater mask (ISUnderwaterMask) over the quad the game half made, into kUNDERWATER_MASK, as the mask render draws it. */
+			/** @brief ISUnderwaterMask over the game side's quad, into kUNDERWATER_MASK. */
 			void StageUnderwaterMask(const Native::WaterEffects::UnderwaterMask& a_mask)
 			{
 				auto& start = Start();
@@ -195,7 +187,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto effect = NativePost::EffectIndex(Effects::ISUnderwaterMask);
 				StepSource::SetRows(NativePost::RowsOf(effect));
 				{
-					const ArmedStep armed(effect, ShaderOf(effect));
+					const ArmedStep armed(ShaderOf(effect));
 					if (const char* why = NativeSteps::BuildShape(a_mask.quad.get(), NativeSteps::Get().sprite))
 						Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::PreDepth, fmt::format("the native underwater mask has no quad: {}", why));
 					else {
@@ -209,31 +201,29 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 	}
 
-	namespace NativeStart
+	void StageNativeWater(const Native::WaterEffects::Work& a_work, Native::WaterEffects::Simulation& a_simulation)
 	{
-		void Stage(const Native::WaterEffects::Work& a_work, Native::WaterEffects::Simulation& a_simulation)
-		{
-			ZoneScopedN("CS.PostNative.Water");
-			auto& waiting = a_simulation.waiting;
-			BoundWaiting(waiting.steps);
-			if (!Usable() || !IS().on || !Start().group.Registered() || !FrameAnchors::IsRenderOwner()) {
-				static Util::ReasonLog log("[ORG native] water effects: the water work is not staged");
-				log.Report(!IS().on ? "the ImageSpace steps are off" : !Start().group.Registered() ? "the start steps are not registered" :
-																									 "not the render owner");
-				return;
-			}
-			// The water update reads the displacement pair, the flow map and the timer the shape holds. Their change is an event.
-			const auto raised = RaisedShape();
-			auto water = raised;
-			WaterShapeNow(water);
-			if (!(water == raised))
-				RaiseShape("ImageSpace: the water update's textures or timer changed");
-			if (waiting.clear || !waiting.steps.empty())
-				StageDisplacement(a_simulation);
-			if (!a_simulation.copies.empty())
-				StageFlowCopies(a_simulation.copies);
-			if (a_work.mask && a_work.mask->quad)
-				StageUnderwaterMask(*a_work.mask);
+		using namespace NativeStart;
+		ZoneScopedN("CS.PostNative.Water");
+		auto& waiting = a_simulation.waiting;
+		BoundWaiting(waiting.steps);
+		if (!Usable() || !IS().on || !Start().group.Registered() || !FrameAnchors::IsRenderOwner()) {
+			static Util::ReasonLog log("[ORG native] water effects: the water work is not staged");
+			log.Report(!IS().on ? "the ImageSpace steps are off" : !Start().group.Registered() ? "the start steps are not registered" :
+																								 "not the render owner");
+			return;
 		}
+		// A change of the pair, the flow map or the timer in the shape is an event.
+		const auto raised = RaisedShape();
+		auto water = raised;
+		WaterShapeNow(water);
+		if (!(water == raised))
+			RaiseShape("ImageSpace: the water update's textures or timer changed");
+		if (waiting.clear || !waiting.steps.empty())
+			StageDisplacement(a_simulation);
+		if (!a_simulation.copies.empty())
+			StageFlowCopies(a_simulation.copies);
+		if (a_work.mask && a_work.mask->quad)
+			StageUnderwaterMask(*a_work.mask);
 	}
 }

@@ -1,5 +1,3 @@
-// The armed step and what it reads (StepSource.h).
-
 #include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/MenuSteps.h"
@@ -9,11 +7,9 @@
 
 namespace RenderGraph::Engine::ImageSpace
 {
-	ArmedStep::ArmedStep(std::size_t a_effect, const RE::BSImagespaceShader* a_shader)
+	ArmedStep::ArmedStep(const RE::BSImagespaceShader* a_shader)
 	{
-		auto& native = NativeSteps::Get();
-		native.effect = a_effect;
-		native.shader = a_shader;
+		NativeSteps::Get().shader = a_shader;
 	}
 
 	ArmedStep::~ArmedStep()
@@ -42,19 +38,6 @@ namespace RenderGraph::Engine::ImageSpace
 				a_view = (*native.masks)[a_slot];
 			else if (native.shader && !NativeSteps::SlotTexture(*native.shader, a_slot, a_target, a_view))
 				a_view = nullptr;
-		}
-
-		Geometry DrawGeometry()
-		{
-			const auto& sprite = NativeSteps::Get().sprite;
-			return { .shape = sprite.shape, .triangles = sprite.triangles };
-		}
-
-		void SpriteTexture(std::int32_t& a_target, ID3D11ShaderResourceView*& a_view)
-		{
-			const auto& sprite = NativeSteps::Get().sprite;
-			a_view = sprite.view;
-			a_target = sprite.target;
 		}
 
 		const char* SpriteConstants(Constants::Location& a_pixel, Constants::Location& a_vertex)

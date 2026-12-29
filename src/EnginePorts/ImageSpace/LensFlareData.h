@@ -34,8 +34,8 @@ namespace RenderGraph::Engine::ImageSpace
 	};
 
 	/**
-	* @brief A lens flare's values as the capture found them. The engine drops the sprites' textures (SE 25757) when the weather picks
-	* another sun flare or a light with the flare goes, while a frame with the flare may still be drawn. So the views are held.
+	* @brief A lens flare's values from the capture. The engine drops the sprites' textures (SE 25757) when the weather or a light goes, while a
+	* frame may still draw them, so the views are held.
 	*/
 	struct LensFlareData
 	{

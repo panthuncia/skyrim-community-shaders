@@ -24,23 +24,21 @@ namespace RenderGraph::Engine::MainTick
 
 		struct Ticks
 		{
-			std::vector<Callback> callbacks;                   // added at plugin load only, so a callback's nested frame may walk it again
-			std::size_t firstCount = 0;                        // the AddFirst callbacks at the front
-			bool ranAtPassStart = false;                       // RunIdle ran in this update
-			std::chrono::steady_clock::time_point lastIdle{};  // the last tick that ran the idle callbacks
+			std::vector<Callback> callbacks;  // fixed after plugin load, so a callback's nested frame may walk it again
+			std::size_t firstCount = 0;
+			bool ranAtPassStart = false;                       // RunIdle ran
+			std::chrono::steady_clock::time_point lastIdle{};  // the last run
 		};
 
 		WaitHook g_waitHook = nullptr;
 		BusyTest g_busy = nullptr;
 		IdleJoin g_idleJoin = nullptr;
 
-		/** @brief Whether this tick runs the idle callbacks. It ends the jobs beside it when they are done or the callbacks were skipped too long. */
+		/** @brief Whether this tick runs the idle callbacks. */
 		bool IdleTick(Ticks& a_ticks)
 		{
 			const auto now = std::chrono::steady_clock::now();
-			bool idle = !g_busy || !g_busy();
-			if (!idle)
-				idle = g_idleJoin && g_idleJoin(now - a_ticks.lastIdle >= std::chrono::milliseconds(kIdleStarvedMs));
+			const bool idle = !g_busy || !g_busy() || (g_idleJoin && g_idleJoin(now - a_ticks.lastIdle >= std::chrono::milliseconds(kIdleStarvedMs)));
 			if (idle)
 				a_ticks.lastIdle = now;
 			return idle;
@@ -59,12 +57,11 @@ namespace RenderGraph::Engine::MainTick
 			a_callback.run();
 		}
 
-		/** @brief Called only by Main::Update, on the main thread. */
 		struct WaitForFrameJobs
 		{
 			static void thunk()
 			{
-				// A callback's nested frame reaches the wait again, inside the update that runs the callback.
+				// A callback's nested frame reaches the wait again.
 				static int depth = 0;
 				++depth;
 				{
@@ -74,7 +71,7 @@ namespace RenderGraph::Engine::MainTick
 				}
 				const StallProbe::Scope probe(StallProbe::CsPart::MainTick);
 				auto& ticks = Get();
-				// Decided at the first idle callback, after the callbacks before it (the lane's sync point among them).
+				// Decided at the first idle callback, after the lane's sync point.
 				std::optional<bool> idle;
 				for (const auto& callback : ticks.callbacks) {
 					if (callback.idle) {

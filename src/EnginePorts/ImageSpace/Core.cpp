@@ -1,17 +1,12 @@
-// The ImageSpace steps' core: the effects CS covers, how a step's pass is described (Spec) and made, its programs and states, and
-// the batches that open the passes a frame drew.
+// The effects CS covers, a step's pass, its programs and states, and the batches that open the passes a frame drew.
 
 #include "EnginePorts/ImageSpace/Core.h"
-#include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Draws.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
-#include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
-#include "EnginePorts/ImageSpace/StartSteps.h"
 #include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
-#include "EnginePorts/ImageSpace/WorldSteps.h"
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Pipeline/StateConversion.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
@@ -68,14 +63,11 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		constexpr std::uint32_t kFeatureWords = 7;
 
-		/** @brief The VL and lens flare composites list Physical Sky's transmittance LUT after their samplers, in every form. */
+		/** @brief This source lists Physical Sky's transmittance LUT after its samplers in every form. */
 		bool ListsSkyTransmittance(const EffectInfo& a_effect)
 		{
 			return std::string_view(a_effect.source) == "ISCompositeLensFlareVolumetricLighting.hlsl";
 		}
-
-		/** @brief As BlendDescOf, for a depth-stencil table index (depth mode * kStencilModes + stencil mode). */
-		bool DepthDescOf(std::uint32_t a_index, D3D11_DEPTH_STENCIL_DESC& a_out);
 
 		ID3D11BlendState* BlendStateOf(std::uint32_t a_blend)
 		{
@@ -84,20 +76,10 @@ namespace RenderGraph::Engine::ImageSpace
 			return Pipeline::EngineBlendState(a_blend & 0xFF, (a_blend >> 8) & 0xFF, (a_blend >> 16) & 0xFF, (a_blend >> 24) & 0xFF);
 		}
 
-		bool DepthWrites(const D3D11_DEPTH_STENCIL_DESC& a_desc)
-		{
-			const auto writes = [](const D3D11_DEPTH_STENCILOP_DESC& a_face) {
-				return a_face.StencilFailOp != D3D11_STENCIL_OP_KEEP || a_face.StencilDepthFailOp != D3D11_STENCIL_OP_KEEP || a_face.StencilPassOp != D3D11_STENCIL_OP_KEEP;
-			};
-			return (a_desc.DepthEnable && a_desc.DepthWriteMask == D3D11_DEPTH_WRITE_MASK_ALL) ||
-			       (a_desc.StencilEnable && a_desc.StencilWriteMask != 0 && (writes(a_desc.FrontFace) || writes(a_desc.BackFace)));
-		}
-
-		constexpr std::uint32_t kStencilModes = 40;
 		static_assert(sizeof(ConstantsAt) == 64);
 		static_assert(sizeof(SourcesAt) == 64);
 
-		/** @brief The engine target a field handle is (Targets::Identify). Empty for anything else: a loaded texture, a CS texture. */
+		/** @brief Empty for anything but an engine target. */
 		std::optional<Targets::TargetRef> IdentifyField(const ID3D11View* a_view)
 		{
 			if (!a_view || !Tripwire::IsHandle(a_view))
@@ -105,7 +87,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return Targets::Identify(a_view);
 		}
 
-		/** @brief BSGraphics::State's black, white, grey and flat normal map. */
 		constexpr std::uint32_t kDefaultTextures = 4;
 
 		RE::BSGraphics::Texture* DefaultTextureOf(std::uint32_t a_index)
@@ -113,24 +94,10 @@ namespace RenderGraph::Engine::ImageSpace
 			auto* state = CS_ENGINE_READ(GraphicsState, RecordTime, globals::game::graphicsState);
 			if (!state)
 				return nullptr;
-			auto& data = state->GetRuntimeData();
-			RE::NiSourceTexture* texture = nullptr;
-			switch (a_index) {
-			case 0:
-				texture = data.defaultTextureBlack.get();
-				break;
-			case 1:
-				texture = data.defaultTextureWhite.get();
-				break;
-			case 2:
-				texture = data.defaultTextureGrey.get();
-				break;
-			case 3:
-				texture = data.defaultTextureNormalMap.get();
-				break;
-			default:
-				break;
-			}
+			const auto& data = state->GetRuntimeData();
+			const std::array<const RE::NiPointer<RE::NiSourceTexture>*, kDefaultTextures> textures{ &data.defaultTextureBlack, &data.defaultTextureWhite,
+				&data.defaultTextureGrey, &data.defaultTextureNormalMap };
+			auto* texture = a_index < textures.size() ? textures[a_index]->get() : nullptr;
 			return texture ? texture->rendererTexture : nullptr;
 		}
 
@@ -152,18 +119,16 @@ namespace RenderGraph::Engine::ImageSpace
 		constexpr std::uint32_t kSamplerFilterModes = 5;
 
 		/**
-		* @brief Effect, the first two output formats, packed blend, depth-stencil format (Unknown for none), depth-stencil table index,
-		* the feature define permutation (Spec::permutation), whether the vertex stage takes its viewport from the latch, and the
-		* third output's format (Unknown for none).
+		* @brief Effect, output formats (Unknown for none), packed blend, Spec::permutation, and whether the vertex stage takes its viewport from the
+		* latch.
 		*/
-		using ProgramKey = std::tuple<std::size_t, rhi::Format, rhi::Format, std::uint32_t, rhi::Format, std::uint32_t, std::uint32_t, bool, rhi::Format>;
+		using ProgramKey = std::tuple<std::size_t, rhi::Format, rhi::Format, rhi::Format, std::uint32_t, std::uint32_t, bool>;
 
-		/** @brief The fullscreen vertex stage that draws a quad in the viewport its latch holds (ConstantsAt::viewport). */
+		/** @brief Draws a quad in the viewport its latch holds (ConstantsAt::viewport). */
 		constexpr const char* kLatchViewportVertexShader = "RenderGraph/FullscreenLatchViewportVS.hlsl";
 
 		/**
-		* @brief The engine's sampler for an address and filter mode, built as the renderer builds its table (SE 75831 / AE 77653).
-		* Made from the modes alone, so a pass has its sampler before the engine fills its table.
+		* @brief Built as the renderer builds its sampler table (SE 75831 / AE 77653), so a pass has its sampler before the engine fills the table.
 		*/
 		bool EngineSamplerDesc(std::uint32_t a_address, std::uint32_t a_filter, D3D11_SAMPLER_DESC& a_out)
 		{
@@ -209,21 +174,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return binding ? binding.Index() : UINT32_MAX;
 		}
 
-		bool DepthDescOf(std::uint32_t a_index, D3D11_DEPTH_STENCIL_DESC& a_out)
-		{
-			auto& state = IS();
-			if (auto* object = Pipeline::EngineDepthStencilState(a_index / kStencilModes, a_index % kStencilModes)) {
-				object->GetDesc(&a_out);
-				state.depthDescs[a_index] = a_out;
-				return true;
-			}
-			const auto kept = state.depthDescs.find(a_index);
-			if (kept == state.depthDescs.end())
-				return false;
-			a_out = kept->second;
-			return true;
-		}
-
 		bool BlendFor(std::uint32_t a_blend, std::uint32_t a_targets, std::array<rhi::BlendAttachment, kMaxTargets>& a_out, std::string& a_error)
 		{
 			D3D11_BLEND_DESC desc{};
@@ -263,7 +213,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return defines;
 		}
 
-		/** @brief The effect's defines as they are now: the engine's and the features'. None for an effect of CS's own. */
+		/** @brief Those of the engine and the features. None for an effect of CS's own. */
 		std::vector<std::pair<std::string, std::string>> LiveDefinesOf(std::size_t a_effect)
 		{
 			auto defines = EngineDefinesOf(a_effect);
@@ -274,10 +224,12 @@ namespace RenderGraph::Engine::ImageSpace
 			return defines;
 		}
 
-		/**
-		* @brief The engine's defines, those of the registration's key in a_permutation, and the features' as they are at each build. ENABLESSR is
-		* one of the key's, so the SSR raymarch's program is the one its revision's EnabledSSR selects.
-		*/
+		bool Defined(const std::vector<std::pair<std::string, std::string>>& a_defines, std::string_view a_name)
+		{
+			return std::ranges::any_of(a_defines, [&](const auto& a_define) { return a_define.first == a_name; });
+		}
+
+		/** @brief The engine's, those of a_permutation, and the features' as they are at each build. */
 		std::vector<std::pair<std::wstring, std::wstring>> DefinesOf(std::size_t a_effect, std::uint32_t a_permutation = 0)
 		{
 			auto defines = EngineDefinesOf(a_effect);
@@ -293,15 +245,11 @@ namespace RenderGraph::Engine::ImageSpace
 			return wide;
 		}
 
-		/**
-		* @brief Binds for an effect that reads CS's feature headers. Each included header reads its feature's published output,
-		* which orders the pass after that feature.
-		*/
+		/** @brief Each header the effect includes reads its feature's published output, which orders the pass after that feature. */
 		void FeatureBinds(std::size_t a_effect, std::vector<AnchorPasses::Bind>& a_out)
 		{
 			auto& state = IS();
-			const auto defines = LiveDefinesOf(a_effect);
-			const auto has = [&](std::string_view a_name) { return std::ranges::any_of(defines, [&](const auto& a_define) { return a_define.first == a_name; }); };
+			const auto has = [defines = LiveDefinesOf(a_effect)](std::string_view a_name) { return Defined(defines, a_name); };
 			const bool fog = has("EXP_HEIGHT_FOG") && has("APPLY_FOG");
 			// CS binds nothing at s9 here, so D3D11 reads its default linear clamp sampler.
 			if (!state.defaultSampler) {
@@ -323,37 +271,21 @@ namespace RenderGraph::Engine::ImageSpace
 			read(fog, ExponentialHeightFogPasses::kNearIntegratedId);
 			read(fog, ExponentialHeightFogPasses::kFarIntegratedId);
 			read(fog && has("DYNAMIC_CUBEMAPS"), DynamicCubemapsPasses::kEnvBC6HId);
-			// The fog header reads Physical Sky's transmittance LUT for the directional light's inscattering.
+			// The fog header takes the directional light's inscattering from it.
 			read(fog && has("PHYSICAL_SKY"), PhysicalSkyPasses::kTransmittanceLutId);
 		}
 
-		/**
-		* @brief The composite's transmittance LUT handle. Only a form that draws the rays with Physical Sky reads it, and reading the
-		* published LUT orders the pass after its writer.
-		*/
+		/** @brief Only a form that draws the rays with Physical Sky reads the LUT. */
 		void SkyTransmittanceBind(std::size_t a_effect, std::vector<AnchorPasses::Bind>& a_out)
 		{
-			const auto defines = LiveDefinesOf(a_effect);
-			const auto has = [&](std::string_view a_name) { return std::ranges::any_of(defines, [&](const auto& a_define) { return a_define.first == a_name; }); };
+			const auto has = [defines = LiveDefinesOf(a_effect)](std::string_view a_name) { return Defined(defines, a_name); };
 			a_out.push_back(has("VOLUMETRIC_LIGHTING") && has("PHYSICAL_SKY") ? AnchorPasses::Bind::Published(PhysicalSkyPasses::kTransmittanceLutId) : AnchorPasses::Bind::Unused());
 		}
 
-		/** @brief False when the engine's table has not had the entry yet. */
-		bool DepthStateFor(std::uint32_t a_index, rhi::DepthStencilState& a_out, bool* a_writes = nullptr)
-		{
-			D3D11_DEPTH_STENCIL_DESC desc{};
-			if (!DepthDescOf(a_index, desc))
-				return false;
-			a_out = Pipeline::DepthStencilFromD3D11(desc);
-			if (a_writes)
-				*a_writes = DepthWrites(desc);
-			return true;
-		}
-
-		/** @brief Needs the engine's effect object. Blend and depth-stencil must already be checked. */
+		/** @brief The effect object must exist, and StatesKnown must hold. */
 		RasterProgram::Desc DescribeRaster(const ProgramKey& a_key)
 		{
-			const auto& [effectIndex, format, format1, blendBits, depthFormat, depthIndex, permutation, latchViewport, format2] = a_key;
+			const auto& [effectIndex, format, format1, format2, blendBits, permutation, latchViewport] = a_key;
 			const auto& effect = kEffects[effectIndex];
 			std::array<rhi::BlendAttachment, kMaxTargets> blend{};
 			std::string error;
@@ -380,10 +312,6 @@ namespace RenderGraph::Engine::ImageSpace
 				desc.targets.push_back({ .format = format1, .blend = blend[1] });
 			if (format2 != rhi::Format::Unknown)
 				desc.targets.push_back({ .format = format2, .blend = blend[2] });
-			if (depthFormat != rhi::Format::Unknown) {
-				desc.depthFormat = depthFormat;
-				DepthStateFor(depthIndex, desc.depth);
-			}
 			return desc;
 		}
 
@@ -401,29 +329,16 @@ namespace RenderGraph::Engine::ImageSpace
 
 		ProgramKey KeyOf(const Spec& a_spec)
 		{
-			const auto depthIndex = a_spec.depth ? a_spec.key.depthMode * kStencilModes + a_spec.key.stencilMode : 0u;
-			return { a_spec.key.effect, a_spec.format, a_spec.format1, a_spec.key.blend, a_spec.depth ? a_spec.depthFormat : rhi::Format::Unknown, depthIndex,
-				a_spec.permutation, a_spec.latchViewport, a_spec.format2 };
+			return { a_spec.key.effect, a_spec.format, a_spec.format1, a_spec.format2, a_spec.key.blend, a_spec.permutation, a_spec.latchViewport };
 		}
 
-		/** @brief Whether the blend and depth-stencil states are known yet. a_error says which is not. */
 		bool StatesKnown(const Spec& a_spec, std::string& a_error)
 		{
 			std::array<rhi::BlendAttachment, kMaxTargets> blend{};
-			if (!BlendFor(a_spec.key.blend, kEffects[a_spec.key.effect].targets, blend, a_error))
-				return false;
-			rhi::DepthStencilState depth{};
-			if (a_spec.depth && !DepthStateFor(std::get<5>(KeyOf(a_spec)), depth)) {
-				a_error = "no engine depth-stencil state";
-				return false;
-			}
-			return true;
+			return BlendFor(a_spec.key.blend, kEffects[a_spec.key.effect].targets, blend, a_error);
 		}
 
-		/**
-		* @brief The programs, by key. A step group build wants them as it makes its specs (WantSpecProgram). Made at the first step
-		* group's setup, on the render owner.
-		*/
+		/** @brief Made at the first step group's setup, on the render owner. */
 		Frame::ProgramSet<ProgramKey, RasterProgram>& RasterPrograms()
 		{
 			static Frame::ProgramSet<ProgramKey, RasterProgram> programs{ "ImageSpace.Programs", [](const ProgramKey& a_key) { return DescribeRaster(a_key); } };
@@ -437,24 +352,22 @@ namespace RenderGraph::Engine::ImageSpace
 			return programs;
 		}
 
-		/** @brief Taps the anchor for a_count withheld step draws. A tap that did not draw them is an error. */
+		/** @brief Runs the anchor for a_count staged draws. */
 		void RunAnchor(std::size_t a_count)
 		{
 			auto& state = IS();
-			const auto count = a_count;
 			state.tapped = false;
 			state.flushing = true;
 			const auto result = FrameAnchors::Run(Anchor::ImageSpace);
 			state.flushing = false;
 			if (!result || !state.tapped) {
 				static Util::ReasonLog s_lost("[ORG] ImageSpace: a batch the anchor could run did not draw", spdlog::level::err);
-				s_lost.Report(result ? "its graph did not hold the client" : "no stage took the anchor's run", fmt::format("{} draws missed this frame", count));
+				s_lost.Report(result ? "its graph did not hold the client" : "no stage took the anchor's run", fmt::format("{} draws missed this frame", a_count));
 				return;
 			}
-			state.taken += count;
-			++state.batches;
-			if (state.batches == 1)
-				logger::info("[ORG] ImageSpace: the first batch ({} draws) ran on the graph", count);
+			state.taken += a_count;
+			if (++state.batches == 1)
+				logger::info("[ORG] ImageSpace: the first batch ({} draws) ran on the graph", a_count);
 		}
 		static_assert(sizeof(IS().post) / sizeof(PostClient) == static_cast<std::size_t>(PostPart::Count), "a post client per part");
 	}
@@ -527,7 +440,7 @@ namespace RenderGraph::Engine::ImageSpace
 		for (std::size_t i = 0; i < kEffects.size(); ++i)
 			if (!kEffects[i].own && ShaderOf(i) == a_shader) {
 				state.effectOf.emplace(a_shader, static_cast<std::int32_t>(i));
-				// The first sight of an effect object is the engine's creation event for it. Its pass needs a build with it.
+				// Its pass needs a build with the new effect.
 				if (state.on)
 					RaiseShape("ImageSpace: the engine made an effect");
 				return static_cast<std::int32_t>(i);
@@ -545,7 +458,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return target->view == Targets::View::Srv ? kDepthInput | static_cast<std::int32_t>(target->index) : -1;
 			if (target->kind != Targets::Kind::Colour || target->view != Targets::View::Srv)
 				return -1;
-			// The source's own SRV reads every mip. A mip view target's SRV is another field naming the same source.
+			// A mip view target's SRV is another field that names the same source.
 			const auto index = static_cast<std::int32_t>(target->index);
 			if (REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[target->index].SRV) == a_view)
 				return index;
@@ -575,7 +488,7 @@ namespace RenderGraph::Engine::ImageSpace
 	ID3D11Texture2D* FlowCopyTexture()
 	{
 		const auto* map = FlowMap();
-		return map && map->UAV && map->texture ? static_cast<ID3D11Texture2D*>(REX::W32::AsReal(map->texture)) : nullptr;
+		return map && map->UAV ? FlowMapTexture() : nullptr;
 	}
 
 	void MakeFlowMap()
@@ -609,7 +522,7 @@ namespace RenderGraph::Engine::ImageSpace
 		source->IncRefCount();
 		source->rendererTexture = texture;
 		FlowMapSlot() = source;
-		// The graph's import names this texture for the whole session, also after Unified Water's takes the slot.
+		// The graph's import names this texture for the whole session, even after Unified Water's takes the slot.
 		source->IncRefCount();
 		IS().setupFlowMap = source;
 		logger::info("[ORG] ImageSpace: made the water's flow map ({0}x{0}) for the flow copies' pass", size);
@@ -749,98 +662,79 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		const auto& spec = *a_spec;
 		const auto& effect = kEffects[spec.key.effect];
-		// The cases below that leave a pass out are states not reached yet. The engine shape counts the effects and blend states
-		// the engine has made, and a publish rebuilds every graph, so a later build has the pass. Until then the engine cannot
-		// draw the effect either, or the step's draw is a NoPass tap error.
+		// The cases below that leave a pass out are states not reached yet. When the engine makes an effect or blend state, the shape changes and a
+		// later build has the pass.
 		if (!EffectReady(spec.key.effect)) {
 			logger::info("[ORG] ImageSpace: {}: the engine has not made its effect yet; its pass is left out of this build", spec.name);
 			return nullptr;
 		}
-		// The engine fills its blend and depth-stencil tables after Setup, so read them here.
 		if (!effect.compute) {
 			std::string error;
 			if (!StatesKnown(spec, error)) {
-				logger::info("[ORG] ImageSpace: {}: its blend or depth-stencil state has no ORG form at the graph's build ({}); its pass is left out", spec.name,
+				logger::info("[ORG] ImageSpace: {}: its blend state has no ORG form at the graph's build ({}); its pass is left out", spec.name,
 					error);
 				return nullptr;
 			}
 		}
-		std::array<std::uint32_t, kMaxSlots> samplers{};
-		for (std::uint32_t slot = 0; slot < effect.samplers; ++slot) {
-			if (!SlotRead(spec, slot))
-				continue;
-			samplers[slot] = SamplerFor(spec.key.address[slot], spec.key.filter[slot]);
-			if (samplers[slot] == UINT32_MAX) {
-				RenderGraph::Fatal("ImageSpace", fmt::format("{}: sampler {} (address {}, filter {}) could not be made", spec.name, slot,
-													 spec.key.address[slot], spec.key.filter[slot]));
-			}
-		}
-		// Never built here. The spec read it from its build's revision, and its clients registered once it was built.
-		const std::shared_ptr<const RasterProgram> raster = effect.compute ? nullptr : spec.raster;
-		const std::shared_ptr<const ComputeProgram> compute = effect.compute ? spec.compute : nullptr;
-		if (!raster && !compute) {
+		// Never built here: the spec took its program from its build's revision.
+		if (!spec.raster && !spec.compute) {
 			logger::error("[ORG] ImageSpace: {} has no program (its effect or states were not known when its spec was made); its pass is left out of the graph",
 				spec.name);
 			return nullptr;
 		}
-		// Resource list order: shared constants, t0.., s0.., u0.., constants location.
+		const auto sampler = [&](std::uint32_t a_slot) {
+			const auto address = spec.key.address[a_slot], filter = spec.key.filter[a_slot];
+			const auto index = SamplerFor(address, filter);
+			if (index == UINT32_MAX)
+				RenderGraph::Fatal("ImageSpace", fmt::format("{}: sampler {} (address {}, filter {}) could not be made", spec.name, a_slot, address, filter));
+			return index;
+		};
+		// The order of the shader's resource list: shared constants, t0.., s0.., u0.., latch.
 		std::vector<AnchorPasses::Bind> bindings;
 		bindings.push_back(AnchorPasses::Bind::Shared());
-		// A latched slot is read by heap index and has no SRV entry.
+		// A latched slot has no SRV entry.
 		const auto latched = LatchedSlots(spec.key.effect, spec.permutation);
 		for (std::uint32_t slot = 0; slot < effect.slots; ++slot)
 			if (!(latched & (1u << slot)))
 				bindings.push_back(spec.inputs[slot] ? AnchorPasses::Bind::Srv(spec.inputs[slot], MipOfName(spec.key.inputs[slot])) : AnchorPasses::Bind::Unused());
 		for (std::uint32_t slot = 0; slot < effect.samplers; ++slot)
-			bindings.push_back(SlotRead(spec, slot) ? AnchorPasses::Bind::Handle(samplers[slot]) : AnchorPasses::Bind::Unused());
-		if (ListsSkyTransmittance(effect)) {
+			bindings.push_back(SlotRead(spec, slot) ? AnchorPasses::Bind::Handle(sampler(slot)) : AnchorPasses::Bind::Unused());
+		if (ListsSkyTransmittance(effect))
 			SkyTransmittanceBind(spec.key.effect, bindings);
-		}
-		if (effect.features) {
+		if (effect.features)
 			FeatureBinds(spec.key.effect, bindings);
-		}
-		if (effect.compute) {
-			// Every compute effect writes one target.
-			bindings.push_back(AnchorPasses::Bind::Uav(spec.output, MipOfName(spec.key.output)));
-		}
+		const auto mip = MipOfName(spec.key.output);
+		// Every compute effect writes one target.
+		if (effect.compute)
+			bindings.push_back(AnchorPasses::Bind::Uav(spec.output, mip));
 		bindings.push_back(AnchorPasses::Bind::Latch(spec.entry * kLatchStride));
 		if (latched)
 			bindings.push_back(AnchorPasses::Bind::Latch(spec.entry * kLatchStride + static_cast<std::uint32_t>(sizeof(ConstantsAt))));
+		// The passes may not write: each runs only when its step is staged, whatever later draws read.
 		AnchorPasses::Builder builder(Anchor::ImageSpace, a_clientId, static_cast<std::int32_t>(spec.entry), a_latch, a_gate);
 		if (effect.compute) {
 			AnchorPasses::Dispatch dispatch{};
 			dispatch.name = spec.name;
-			dispatch.program = compute;
+			dispatch.program = spec.compute;
 			dispatch.bindings = std::move(bindings);
 			dispatch.gate = spec.entry;
-			// The engine's draw: it runs only when the engine makes it, whatever later draws read.
 			dispatch.mayNotWrite = true;
 			builder.Add(std::move(dispatch));
 		} else {
 			AnchorPasses::Draw draw{};
 			draw.name = spec.name;
-			draw.program = raster;
+			draw.program = spec.raster;
 			draw.bindings = std::move(bindings);
 			draw.target = spec.output;
-			draw.mip = MipOfName(spec.key.output);
+			draw.mip = mip;
 			if (spec.output1)
 				draw.extraTargets.push_back(spec.output1);
 			if (spec.output2)
 				draw.extraTargets.push_back(spec.output2);
-			const auto mip = MipOfName(spec.key.output);
 			const auto shift = mip == AnchorPasses::kAllMips ? 0u : mip;
 			draw.viewport = { .x = 0, .y = 0, .width = (std::max)(spec.width >> shift, 1u), .height = (std::max)(spec.height >> shift, 1u), .minDepth = 0.0f, .maxDepth = 1.0f };
-			if (spec.depth) {
-				bool writes = false;
-				rhi::DepthStencilState depth{};
-				DepthStateFor(std::get<5>(KeyOf(spec)), depth, &writes);
-				draw.depth = spec.depth;
-				draw.depthReadOnly = !writes;
-				draw.stencilReference = spec.key.stencilRef;
-			}
 			draw.load = rhi::LoadOp::Load;
 			draw.gate = spec.entry;
-			// The engine's draw: it runs only when the engine makes it, whatever later draws read.
 			draw.mayNotWrite = true;
 			builder.Add(std::move(draw));
 		}
@@ -854,13 +748,14 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		auto& state = IS();
 		const org::RunRef run = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
-		// Batches of the same run share one list. A new run of the index drops the previous one's.
-		std::shared_ptr<std::vector<std::shared_ptr<const void>>> held;
+		// Batches of one run share a list.
+		using Held = std::vector<std::shared_ptr<const void>>;
+		std::shared_ptr<Held> held;
 		for (const auto& pending : a_batch)
 			if (pending.source) {
 				if (!held) {
 					const auto earlier = state.heldSources.Find(run);
-					held = earlier ? std::make_shared<std::vector<std::shared_ptr<const void>>>(*earlier) : std::make_shared<std::vector<std::shared_ptr<const void>>>();
+					held = earlier ? std::make_shared<Held>(*earlier) : std::make_shared<Held>();
 				}
 				held->push_back(pending.source);
 			}
@@ -912,7 +807,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return;
 		Flush();
 		state.frame = frame;
-		// Last frame's post segments were submitted at their end taps, so their constant chunks are no longer read.
+		// Last frame's segments are submitted, so nothing reads their constant chunks any more.
 		state.postKeep.clear();
 	}
 }
