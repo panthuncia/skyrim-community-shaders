@@ -1149,8 +1149,8 @@ namespace DCLF::Features::Sky::Native
 			auto* property = geometry ? geometry->GetGeometryRuntimeData().shaderProperty.get() : nullptr;
 			if (!property)
 				return;
-			// Physical Sky's storm replacement keeps the geometry it replaces out of the engine's culls (its AppendVirtual and
-			// GetRenderPasses hooks), so none of its passes register.
+			// An object that one of Physical Sky's storms replaces is captured without a pass, so it is not drawn. This covers the sky
+			// root's objects only. The scene leaves out the world's (Integrations/PhysicalSky/StormReplacement.h).
 			if (globals::features::physicalSky.IsReplacedSkyGeometry(geometry))
 				return;
 			if (!netimmerse_cast<RE::BSSkyShaderProperty*>(property)) {

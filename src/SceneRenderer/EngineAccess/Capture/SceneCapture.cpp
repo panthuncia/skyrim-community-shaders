@@ -438,7 +438,7 @@ namespace SceneRenderer::SceneCapture
 			}
 		} else if (const std::uint8_t port = Extensions::PortOfRtti(r.rtti)) {
 			r.port = port;
-			Extensions::CapturePort(port, a_property, held, r.emissive, r.feature, r.projected);
+			Extensions::CapturePort(port, a_property, held, r.emissive, r.feature, r.projected, r.sourcePath);
 			if (a_readMaterial) {
 				r.materialAlpha = Extensions::PortMaterialAlpha(port, reinterpret_cast<const std::byte*>(a_material));
 				r.contributorBits = Extensions::CapturePropertyBits(a_property, held, true);

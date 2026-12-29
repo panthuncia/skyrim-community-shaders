@@ -577,17 +577,20 @@ struct PhysicalSky final : public Feature
 	Snapshot::PresentationClock::GameClock gameClock;  ///< the game time Reset last stepped to
 	/// Resolves the worldspace-scoped storm and rejects invalid authored parameters.
 	void UpdateCloudStorm(const std::string& worldspace);
-	/// Identifies geometry owned by the configured reference while its cloud replacement is ready. Any thread: the culls call it.
+	/// Whether an active storm replaces a_geometry, an object under the sky root. It reads the object, so only a capture calls it. The
+	/// world's objects are judged by their records (DCLF::Integrations::PhysicalSky::StormReplacement).
 	bool IsReplacedSkyGeometry(const RE::BSGeometry* geometry) const;
 	CloudStormManager cloudStormManager;
 	/// The storm replacement while the sky draws, none otherwise. Reset (render side) publishes it once a frame, whole, with its
 	/// references as form ids.
 	org::async::PublishedValue<const CloudStormManager::Replacement> skyReplacementSpec;
-	/// skyReplacementSpec with its references looked up, for the culls' hooks on the game thread. Published whole.
+	/// skyReplacementSpec with its references looked up, for the sky's capture and the scene lane. Published whole.
 	org::async::PublishedValue<const CloudStormManager::Replacement> skyReplacement;
 	std::shared_ptr<const CloudStormManager::Replacement> resolvedSpec;  ///< the spec skyReplacement was made from. Game side.
 	/// Looks up the newest spec's references and publishes skyReplacement when the spec changed. Game side, at the capture.
 	void ResolveSkyReplacement();
+	/// Publishes skyReplacement and tells the scene. Game side.
+	void PublishReplacement(std::shared_ptr<const CloudStormManager::Replacement> a_replacement);
 	VoxelCloudManager voxelCloudManager;
 	/// Where the frame's local clouds, storms and voxel clouds are. All per-frame values come from it, not from the managers.
 	CloudPlacement cloudPlacement;

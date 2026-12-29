@@ -100,8 +100,8 @@ private:
 /// World-placed storm instances and supercell NDF generation.
 struct CloudStormManager
 {
-	/// What the active storms hide of the engine's sky. Built whole on the render side and never changed, so the culls
-	/// (the game thread's shadow cull) can hold one while the next is built. The render side names references by form id; the
+	/// What the active storms hide of the engine's sky and world. Built whole on the render side and never changed, so the
+	/// sky's capture and the scene lane can hold one while the next is built. The render side names references by form id; the
 	/// game side looks them up (PhysicalSky::ResolveSkyReplacement), so the render side never reads the form table.
 	struct Replacement
 	{
@@ -110,6 +110,10 @@ struct CloudStormManager
 		std::vector<RE::BSFixedString> nodes;
 		std::vector<std::string> textures;
 		bool Replaces(const RE::BSGeometry* geometry) const;
+		/// The rules one by one, for a reader that has an object's records instead of the object. Any thread.
+		bool NamesNode(const RE::BSFixedString& name) const { return std::ranges::find(nodes, name) != nodes.end(); }
+		bool NamesReference(RE::FormID formID) const { return formID && std::ranges::find(referenceIds, formID) != referenceIds.end(); }
+		bool NamesTexture(std::string_view path) const;
 	};
 
 	void LoadInstances();

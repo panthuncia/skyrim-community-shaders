@@ -30,6 +30,7 @@ namespace DCLF::Features::Effects
 			const auto* bytes = reinterpret_cast<const std::byte*>(material);
 			const auto pathAt = [&](std::size_t a_offset) { return *reinterpret_cast<const char* const*>(bytes + a_offset) != nullptr; };
 			a_capture.feature = (pathAt(0x70) ? kEffectHasSourcePath : 0u) | (pathAt(0x78) ? kEffectHasGreyscalePath : 0u);
+			a_capture.sourcePath = static_cast<const RE::BSEffectShaderMaterial*>(material)->sourceTexturePath;  // lifetime-ok: held by the caller
 			// An effect the engine lights itself gives none.
 			if (!a_capture.property.lightData)
 				if (const auto* config = LightConfigOf(*static_cast<const RE::BSEffectShaderMaterial*>(material)))  // lifetime-ok: held by the caller
