@@ -42,28 +42,21 @@ public:
 	// a layout change here must change both, plus the byte counts ORG and DCLF keep for this record.
 	static_assert(sizeof(DirectionalShadowLightData) == 5 * sizeof(float4x4) + 2 * sizeof(float4));
 
-	/** @brief The targets the deferred pass draws into, in slot order: kMAIN, motion vectors, then CS's G-buffer from slot 2. */
+	/** @brief In slot order: kMAIN, motion vectors, then CS's G-buffer from slot 2. */
 	static constexpr std::array<RE::RENDER_TARGET, 8> kTargets{ RE::RENDER_TARGET::kMAIN, RE::RENDER_TARGET::kMOTION_VECTOR, NORMALROUGHNESS, ALBEDO, SPECULAR,
 		REFLECTANCE, MASKS, MASKS2 };
 
 	/** @brief Sets up the G-buffer clears and the deferred composite on the render graph. */
 	void SetupResources();
 
-	/**
-	 * @brief Tells the engine targets which of the engine's render targets have CS's own format, so ORG makes them that way from the
-	 * start. Called once at hook install, before the render graph exists.
-	 */
+	/** @brief Tells the engine targets which formats CS gives them, once at hook install, before the render graph makes them. */
 	static void PlanTargets();
 
 	/** @brief Runs feature reflection prepasses. */
 	void ReflectionsPrepasses();
 
-	/**
-	 * @brief What CS does around one reflection face render: the reflection prepasses and the IsReflections bit before it.
-	 * Drawcall Limit Fix's reflection faces read the prepasses once a frame, so a_prepasses is false after the frame's first.
-	 */
+	/** @brief The reflection prepasses and the IsReflections bit. DCLF's faces read the prepasses once a frame, so a_prepasses is false after the first. */
 	void BeginReflectionFace(bool a_prepasses);
-	/** @brief Ends what BeginReflectionFace began. */
 	void EndReflectionFace();
 
 	/** @brief Runs early feature prepasses and keeps the sun shadow record after shadow map rendering. */
@@ -87,28 +80,16 @@ public:
 	/** @brief Runs feature prepasses between StartDeferred and geometry rendering. */
 	void PrepassPasses();
 
-	/**
-	* @brief Where the main pass's first opaque batch starts (the engine's pre-resolve: its first RenderBatches, SE 99938 +0x8E,
-	* AE 106583 +0x84): StartDeferred and Drawcall Limit Fix's BeforeOpaquePass. CS's RenderWorld calls it.
-	*/
+	/** @brief The main pass's first opaque batch starts (the engine's pre-resolve: its first RenderBatches, SE 99938 +0x8E, AE 106583 +0x84). */
 	void WorldStart();
 
-	/**
-	* @brief Where the opaque batches end (the pre-resolve's RenderOpaqueDecals, SE 99938 +0x319, AE 106583 +0x308): Drawcall Limit
-	* Fix's AfterOpaquePass, terrain blending, EndDeferred and the world's membranes. CS's RenderWorld calls it.
-	*/
+	/** @brief The opaque batches end (the pre-resolve's RenderOpaqueDecals, SE 99938 +0x319, AE 106583 +0x308). */
 	void WorldOpaqueEnd();
 
-	/**
-	 * @brief The defines of the deferred composite's build (DeferredCompositeCS.hlsl) besides the common ones: INTERIOR, and the
-	 * loaded features it reads. DeferredComposite builds with them.
-	 */
+	/** @brief The defines of DeferredCompositeCS.hlsl besides the common ones: INTERIOR, and the loaded features it reads. */
 	static std::vector<std::pair<const char*, const char*>> CompositeDefines(bool a_interior, bool a_ssgiSpecular);
 
-	/**
-	 * @brief Keeps the sun shadow light's cascade splits and world-to-shadow projections (LastDirectionalShadowLightData). Called during
-	 * EarlyPrepasses once shadow maps have been rendered.
-	 */
+	/** @brief Keeps the sun's cascade splits and projections (LastDirectionalShadowLightData), once the shadow maps are rendered. */
 	void CopyShadowLightData();
 
 	/** @brief Retains the engine's directional shadow array (the shadow mask's t4) for later medium passes. */
@@ -117,28 +98,23 @@ public:
 	/** @brief Returns the directional shadow array only with current-frame cascade data; in a sunlit interior without a shadow mask pass, the cascade depth itself. */
 	ID3D11ShaderResourceView* GetDirectionalShadowMap() const;
 
-	/**
-	 * @brief The directional shadow parameters as of now, for passes that latch them: false, a_out untouched, when there is no sun
-	 * shadow light.
-	 */
+	/** @brief The directional shadow parameters as of now. False, a_out untouched, without a sun shadow light. */
 	bool GetDirectionalShadowLightData(DirectionalShadowLightData& a_out);
 
-	/** @brief Render thread. The record CopyShadowLightData kept last: a frame with no sun shadow light leaves the one before. Zero before the first. */
+	/** @brief Render thread. What CopyShadowLightData kept last: a frame with no sun shadow light leaves the one before. Zero before the first. */
 	static const DirectionalShadowLightData& LastDirectionalShadowLightData();
 
-	/** @brief The directional shadow as a graph pass latches it (LatchDirectionalShadow). */
 	struct DirectionalShadowLatch
 	{
-		DirectionalShadowLightData light{};       // zero without a sun shadow light
-		bool lit = false;                         // a sun shadow light this frame
+		DirectionalShadowLightData light{};  // zero without a sun shadow light
+		bool lit = false;
 		ID3D11ShaderResourceView* map = nullptr;  // GetDirectionalShadowMap, null unless lit
 	};
 
-	/** @brief The sun shadow light's parameters and shadow map as of now, for passes that latch them. Empty before Deferred exists. */
+	/** @brief As of now, for passes that latch it. Empty before Deferred exists. */
 	static DirectionalShadowLatch LatchDirectionalShadow();
 
-	// The engine's blend states as the deferred pass draws with them (OverrideBlendStates, made once on its first call; null
-	// until then), and the forward ones they replace for its duration.
+	// The engine's blend states as the deferred pass draws with them, null until OverrideBlendStates' first call, and the forward ones.
 	ID3D11BlendState* deferredBlendStates[7][2][13][2]{};
 	ID3D11BlendState* forwardBlendStates[7][2][13][2]{};
 

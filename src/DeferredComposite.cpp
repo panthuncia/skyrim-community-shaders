@@ -57,7 +57,7 @@ namespace
 
 	using Null = DCLF::NullTextures::Kind;
 
-	/** @brief Another feature's output: the producer's published id, and the dimension the shader declares. */
+	/** @brief A producer's published id, and the dimension the shader declares. */
 	struct SlotSource
 	{
 		std::string_view id;
@@ -78,7 +78,7 @@ namespace
 		{ SkylightingPasses::kZenithId },
 	} };
 
-	/** @brief The producer's published resource, ordered after its writes. Without one, the null descriptor. */
+	/** @brief Empty when nothing is published, which reads the null descriptor. */
 	struct SlotInput
 	{
 		std::string_view published;
@@ -91,7 +91,7 @@ namespace
 	constexpr std::array<std::uint32_t, 2> kNormalsTargets{ RE::RENDER_TARGETS::kNORMAL_TAAMASK_SSRMASK,
 		RE::RENDER_TARGETS::kNORMAL_TAAMASK_SSRMASK_SWAP };
 
-	/** @brief Imported once. A null reflectance is not read. */
+	/** @brief The engine's are the same for the session. Reflectance is read only with Dynamic Cubemaps. */
 	struct Targets
 	{
 		FrameAnchors::Texture specular, albedo, normalRoughness, masks, masks2, reflectance, depth;
@@ -102,7 +102,7 @@ namespace
 		bool operator==(const Targets&) const = default;
 	};
 
-	/** @brief What SetFrame sees that is no variable yet: which main target the engine composites into, and the inputs' producers. */
+	/** @brief What SetFrame sees that is no variable yet. */
 	struct Seen
 	{
 		std::uint32_t main = 0;
@@ -128,7 +128,6 @@ namespace
 		Targets targets;
 		// By run. The pass may record on the submission thread after the render thread chose the next frame's.
 		::RenderGraph::RunSlots<Execution> executions;
-		// Gated so the pass can run in a frame phase.
 		std::shared_ptr<const RenderGraph::RunGate> gate;
 	};
 
@@ -186,7 +185,7 @@ namespace
 		// What changes between frames is the run's execution, which Record reads.
 		void Revision(std::vector<std::uint64_t>&) const {}
 
-		// A late recording worker may record it: Record reads its run's gate and execution, and the targets fixed at registration.
+		// Record reads only its run's gate and execution, and the targets fixed at registration.
 		static constexpr bool kRecordOnWorker = true;
 
 		// The prepared frame outlives the frame it was made in, across changes of render size, so it holds no execution.
@@ -195,7 +194,6 @@ namespace
 			return { shared, static_cast<bool>(shared->targets.reflectance) };
 		}
 
-		// A run that chose no execution records only barriers.
 		static bool SkipsAtExecution(const CompositeBindings&, const CompositeFrame& a_frame, const org::PassRecordContext& a_recording)
 		{
 			return a_frame.shared && a_frame.shared->gate && !a_frame.shared->gate->IsOpen(a_recording.Run(), 0);
@@ -244,7 +242,7 @@ namespace
 		std::shared_ptr<Shared> shared;
 	};
 
-	/** @brief The composite's own defines. ComputeProgram adds the common ones. */
+	/** @brief ComputeProgram adds the common ones. */
 	std::vector<std::pair<std::wstring, std::wstring>> CompositeDefines(bool a_interior, bool a_ssgiSpecular)
 	{
 		const auto wide = [](const char* a_text) { return a_text ? std::wstring(a_text, a_text + std::strlen(a_text)) : std::wstring(); };
@@ -258,21 +256,19 @@ namespace
 struct DeferredComposite::Impl
 {
 	std::shared_ptr<Shared> shared;
-	// Queued at Setup. Hot reload swaps their pipelines in place (RenderGraphRuntime::RequestShaderReload).
 	// By interior, then by Screen Space GI's specular, which a setting switches without a new revision.
 	std::array<std::array<RenderGraph::Programs::Fixed<ComputeProgram>, 2>, 2> programs;
 	org::OwnedDescriptorBinding sampler;
 	std::shared_ptr<DCLF::NullTextures> nulls = std::make_shared<DCLF::NullTextures>(DeferredComposite::kName);
-	// What SetFrame last saw, which the declared client's key reads. The engine targets are stable slots.
+	// The declared client's key.
 	RenderGraph::Frame::Observed<Seen> seen{ "DeferredComposite.Targets" };
 	RenderGraph::Frame::DeclaredClient client;
 
 	Frame frame{};
 	std::uint32_t normals = 0;
 	bool frameReady = false;
-	// Why SetFrame could not give the graph this frame. Empty when it could.
+	// Empty when SetFrame could give the graph this frame.
 	std::string_view refusal;
-	// The engine alternates normals targets, so each frame reuses one of these.
 	std::array<std::shared_ptr<const Execution>, 2> byNormals;
 	bool composited = false;
 	std::shared_ptr<RenderGraph::RunGate> gate;
@@ -291,7 +287,6 @@ struct DeferredComposite::Impl
 		}
 	}
 
-	/** @brief The main target of a_frame, and the inputs whose producer published. A feature that is not loaded publishes nothing. */
 	static Seen SeenOf(const Frame& a_frame)
 	{
 		Seen seen{ .main = a_frame.main };
@@ -302,7 +297,7 @@ struct DeferredComposite::Impl
 		return seen;
 	}
 
-	/** @brief Nothing when one cannot be imported. The engine targets' slots are the same for the session. */
+	/** @brief Nothing when one cannot be imported. */
 	static std::optional<Targets> TargetsFor(const Seen& a_seen)
 	{
 		Targets t;
@@ -316,7 +311,6 @@ struct DeferredComposite::Impl
 			t.normals[i] = FrameAnchors::EngineTexture(FrameAnchors::Colour(kNormalsTargets[i]));
 		t.motionVectors = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMOTION_VECTOR));
 		t.depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY));
-		// The shader reads reflectance only with Dynamic Cubemaps.
 		if (globals::features::dynamicCubemaps.loaded) {
 			t.reflectance = FrameAnchors::EngineTexture(FrameAnchors::Colour(REFLECTANCE));
 			if (!t.reflectance)
@@ -328,7 +322,7 @@ struct DeferredComposite::Impl
 		return t;
 	}
 
-	/** @brief The registration for a_targets, made when a revision starts. The commit of the registration the frame holds sets shared. */
+	/** @brief Made when a revision starts. The commit of the one the frame's graph holds sets shared. */
 	bool Make(const Targets& a_targets, FrameAnchors::ClientDesc& a_client)
 	{
 		if (!gate)
@@ -348,7 +342,6 @@ struct DeferredComposite::Impl
 				// The commit chooses the execution, so record then.
 				.atExecution = true } },
 			.commit = [this, next](const FrameAnchors::Point&) {
-				// The registration that commits is the one the frame's graph holds.
 				if (shared != next) {
 					shared = next;
 					// Recordings that read the old executions keep them.
@@ -368,7 +361,6 @@ struct DeferredComposite::Impl
 		return true;
 	}
 
-	/** @brief Setup. The client follows what SetFrame saw. */
 	void Declare()
 	{
 		client = RenderGraph::Frame::DeclareClient<Targets>(
@@ -449,7 +441,7 @@ void DeferredComposite::SetFrame(const Frame& a_frame)
 		impl->refusal = "an engine target could not be imported";
 		return;
 	}
-	// A new main target or producer registers the client again when the next revision starts. Until it switches in, the held one composites.
+	// The client registers again when the next revision starts. Until it switches in, the held one composites.
 	if (impl->seen.Observe(seen))
 		logger::info("[ORG] Deferred composite: new inputs (main target {}); the client is made again at the next revision", a_frame.main);
 	if (!impl->client.Registered())

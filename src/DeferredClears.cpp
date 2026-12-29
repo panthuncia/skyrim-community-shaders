@@ -25,7 +25,6 @@ namespace
 	// CS's G-buffer: slots 2-7 of Deferred::kTargets.
 	constexpr std::array<RE::RENDER_TARGET, 6> kTargets{ NORMALROUGHNESS, ALBEDO, SPECULAR, REFLECTANCE, MASKS, MASKS2 };
 
-	// Last at the anchor, right before the world's opaque draws.
 	constexpr std::int32_t kOrder = std::numeric_limits<std::int32_t>::max();
 
 	// The passes read this state, so Impl only marks that setup finished.
@@ -51,7 +50,7 @@ namespace
 		std::uint32_t width = 0, height = 0;
 	};
 
-	/** @brief Loads each target as a clear to zero and draws nothing. The composite reads zero as no surface: no reflection, no vertex AO. */
+	/** @brief Draws nothing. The composite reads zero as no surface: no reflection, no vertex AO. */
 	class ClearPass final : public org::TypedRenderGraphPass<ClearPass, ClearFrame, ClearBindings>
 	{
 	public:
@@ -66,8 +65,7 @@ namespace
 			return bindings;
 		}
 
-		// The size of the versions the preparation binds: a resize is a new version of each target, and a revision may be prepared
-		// while the old ones are adopted. The extent follows the bound versions, which a kept recording checks itself.
+		// The extent follows the bound versions, since a revision may be prepared for a new size while the old targets are adopted.
 		void Revision(std::vector<std::uint64_t>&) const {}
 		ClearFrame Prepare(const ClearBindings&, const org::PassPrepareContext& a_context) const
 		{
@@ -82,10 +80,9 @@ namespace
 
 		// A kept late batch keeps its list while SkipsAtExecution's answer holds.
 		static constexpr bool kRecordKeyedBySkip = true;
-		// A late recording worker may record it: Record reads only its run, bindings and frame data.
+		// Record reads only its run, bindings and frame data.
 		static constexpr bool kRecordOnWorker = true;
 
-		// A run that left the gate closed records only barriers.
 		static bool SkipsAtExecution(const ClearBindings&, const ClearFrame&, const org::PassRecordContext& a_recording)
 		{
 			const auto& gate = SharedState().gate;
@@ -121,7 +118,6 @@ namespace
 
 struct DeferredClears::Impl
 {
-	// Registered at the first revision start, which waits for the stage builds that hold it.
 	RenderGraph::Frame::DeclaredClient client;
 };
 
