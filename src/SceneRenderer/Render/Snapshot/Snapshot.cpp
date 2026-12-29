@@ -680,9 +680,8 @@ namespace SceneRenderer
 		for (const std::size_t j : { kAsyncZPrepass, kAsyncColour })
 			complete = complete && b.draws->payloads[j] && b.draws->payloads[j]->inputs.addresses.identity == inputs.main.get();
 		snapshot->drawsComplete = complete && snapshot->revision != nullptr;
-		if (!snapshot->drawsComplete)
-			snapshotsWithoutDraws.fetch_add(1, std::memory_order_relaxed);
 		if (!snapshot->drawsComplete) {
+			snapshotsWithoutDraws.fetch_add(1, std::memory_order_relaxed);
 			// Builder lane.
 			static std::uint64_t s_loggedWorld = ~std::uint64_t{ 0 };
 			if (std::exchange(s_loggedWorld, b.stamp) != b.stamp) {

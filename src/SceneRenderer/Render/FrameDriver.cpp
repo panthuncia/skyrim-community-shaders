@@ -46,7 +46,6 @@
 #include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
-#include "SceneRenderer/Render/Epochs/Segments.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/Coordinator/Coordinator.h"
 #include "SceneRenderer/Scene/Model/Publication.h"
@@ -199,36 +198,23 @@ namespace SceneRenderer
 		Revision::FragmentSource source;
 		source.name = "DCLF's scene";
 		// The GPU traces add an epoch to the feature its label names.
-		const auto label = [](RenderGraphRuntime::Segment a_segment) -> std::pair<std::string, std::string> {
-			using S = RenderGraphRuntime::Segment;
-			switch (a_segment) {
-			case S::ZPrepass:
-				return { "CS DCLF: Z-prepass", "CS DCLF: Z-prepass inputs" };
-			case S::MainOpaque:
-				return { "CS DCLF: main opaque", "CS DCLF: main opaque inputs" };
-			case S::ShadowView:
-				return { "CS DCLF: shadow view", "CS DCLF: shadow view inputs" };
-			case S::SkyOcclusion:
-				return { "CS DCLF: Skylighting occlusion", "CS DCLF: Skylighting occlusion inputs" };
-			case S::Reflection:
-				return { "CS DCLF: reflection faces", "CS DCLF: reflection faces inputs" };
-			case S::Forward:
-				return { "CS DCLF: forward", "CS DCLF: forward inputs" };
-			case S::FirstPersonDepth:
-				return { "CS DCLF: first-person depth", "CS DCLF: first-person depth inputs" };
-			case S::FirstPerson:
-				return { "CS DCLF: first person", "CS DCLF: first-person inputs" };
-			case S::TerrainBake:
-				return { "CS DCLF: terrain bake", "CS DCLF: terrain bake inputs" };
-			default:
-				return { "CS DCLF", "CS DCLF: inputs" };
-			}
+		// In the order of DCLF's segments, which come first in the enum.
+		static constexpr std::pair<const char*, const char*> kLabels[]{
+			{ "CS DCLF: Z-prepass", "CS DCLF: Z-prepass inputs" },
+			{ "CS DCLF: main opaque", "CS DCLF: main opaque inputs" },
+			{ "CS DCLF: shadow view", "CS DCLF: shadow view inputs" },
+			{ "CS DCLF: Skylighting occlusion", "CS DCLF: Skylighting occlusion inputs" },
+			{ "CS DCLF: reflection faces", "CS DCLF: reflection faces inputs" },
+			{ "CS DCLF: forward", "CS DCLF: forward inputs" },
+			{ "CS DCLF: first-person depth", "CS DCLF: first-person depth inputs" },
+			{ "CS DCLF: first person", "CS DCLF: first-person inputs" },
+			{ "CS DCLF: terrain bake", "CS DCLF: terrain bake inputs" },
 		};
-		for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(RenderGraphRuntime::Segment::Count); ++segment)
-			if (IsDclfSegment(static_cast<RenderGraphRuntime::Segment>(segment))) {
-				source.segments.push_back(segment);
-				source.labels.push_back(label(static_cast<RenderGraphRuntime::Segment>(segment)));
-			}
+		static_assert(std::size(kLabels) == static_cast<std::size_t>(RenderGraphRuntime::Segment::Declared));
+		for (std::uint32_t segment = 0; segment < std::size(kLabels); ++segment) {
+			source.segments.push_back(segment);
+			source.labels.emplace_back(kLabels[segment]);
+		}
 		source.taken = [](const std::shared_ptr<const void>& a_scene) {
 			IndirectDraws::Get().SceneTaken(a_scene);
 			NoteTaken(IndirectDraws::SerialOf(a_scene));
