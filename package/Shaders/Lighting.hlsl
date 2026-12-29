@@ -3045,7 +3045,8 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 			const float aboveGround = height - (edgeNoise - 0.5) * band;
 			[branch] if (aboveGround < band)
 			{
-				const TerrainVT::Result ground = TerrainVT::Sample(absolutePosition.xy + groundFold * clamp(height, 0.0, band), groundDX, groundDY);
+				const float2 groundPoint = absolutePosition.xy + groundFold * clamp(height, 0.0, band);
+				const TerrainVT::Result ground = TerrainVT::Sample(groundPoint, groundDX, groundDY);
 				// Height blend with the object's luminance against its local mean (a coarse mip) as height: bright relief
 				// stands above the ground and dark crevices fill first, so high-contrast surfaces keep their shapes.
 				const float localMean = Color::RGBToLuminance(LIGHTING_SAMPLE_BIAS(TexColorSampler, SampColorSampler, diffuseUv, 6.0).rgb);
@@ -3060,7 +3061,15 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #			else
 					const float baseBlend = blend;
 #			endif
-					baseColor.rgb = lerp(baseColor.rgb, Color::Albedo(TerrainVT::DecodeAlbedo(ground.albedo.rgb / ground.albedo.a)), baseBlend);
+					float3 groundAlbedo = Color::Albedo(TerrainVT::DecodeAlbedo(ground.albedo.rgb / ground.albedo.a));
+					const float groundPbr = TerrainVT::PbrShare(ground.normalGloss.z);
+					// TruePBR land is darkened by the brightness of its vertex colour (GetPBRVertexColor). Legacy land is not.
+					[branch] if (groundPbr > 0.0 && !SharedData::lodBlendingSettings.DisableTerrainVertexColors)
+					{
+						const float3 vertexAO = ColorManagement::PBRVertexColorToLinear(LodTerrainVertexBrightness(groundPoint).xxx);
+						groundAlbedo *= lerp(1.0, Color::LinearToPBRMaterial(lerp(1.0, vertexAO, SharedData::truePBRSettings.VertexAOStrength)), groundPbr);
+					}
+					baseColor.rgb = lerp(baseColor.rgb, groundAlbedo, baseBlend);
 					// The page albedo carries the land's vertex tint in place of the object's.
 					input.Color.rgb = lerp(input.Color.rgb, 1.0, baseBlend);
 					// The page normal is tangent space on the land's basis (tangent +x, bitangent +y), rebuilt around the ground normal.
@@ -3079,7 +3088,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 					shininess = lerp(shininess, groundShininess, baseBlend);
 					glossiness = lerp(glossiness, groundGloss, baseBlend);
 					pagePbrRmaos = ground.rmaos;
-					pagePbrWeight = TerrainVT::PbrShare(ground.normalGloss.z) * baseBlend;
+					pagePbrWeight = groundPbr * baseBlend;
 #			endif
 				}
 			}
