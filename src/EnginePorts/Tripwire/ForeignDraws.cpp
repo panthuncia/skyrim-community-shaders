@@ -936,12 +936,11 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		/** @brief The calling thread's record when the call is another plugin's, else null. */
 		ThreadRecord* RecordFor(const void* a_caller)
 		{
-			a_caller = JudgedCaller(a_caller);
-			if (IsGameCode(a_caller) || IsOwnCode(a_caller) || !Enabled())
+			if (!IsForeign(a_caller))
 				return nullptr;
 			auto* record = Record();
 			if (record && record->firstCaller.empty()) {
-				record->firstCaller = DescribeCaller(a_caller);
+				record->firstCaller = DescribeCaller(JudgedCaller(a_caller));
 				logger::info("[ORG] foreign draws: thread {} records {} on the engine's context into a deferred context", ::GetCurrentThreadId(), record->firstCaller);
 			}
 			return record;
@@ -981,9 +980,6 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		// A list can't end with a map open, nor run while it reads mirrors, which only the present refreshes.
 		if (record->drew || !record->maps.empty() || !record->mirrors.empty() || record->onceWaiting->load(std::memory_order_acquire) != 0)
 			return;
-		auto* const side = Side();
-		if (!side)
-			return;
 		// TRUE keeps the binds, so the next calls record with the state the plugin set.
 		winrt::com_ptr<ID3D11CommandList> list;
 		if (FAILED(record->context->FinishCommandList(TRUE, list.put())))
@@ -997,7 +993,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		record->bytes = 0;
 		if (poisoned)
 			return;
-		side->immediate->ExecuteCommandList(list.get(), TRUE);
+		Side()->immediate->ExecuteCommandList(list.get(), TRUE);
 		for (auto* written : record->writes)
 			NoteSideWrite(written);
 		record->ranCompute = true;
@@ -1015,7 +1011,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 	{
 		auto* const side = Side();
 		// A mirror stands for its engine texture, which plugins can read and not write.
-		if (!side || (a_destination && (IsHandle(a_destination) || EngineMirrors::OfTexture(a_destination))))
+		if (a_destination && (IsHandle(a_destination) || EngineMirrors::OfTexture(a_destination)))
 			return;
 		EngineMirrors::MirrorPtr mirror;
 		if (a_source && IsHandle(a_source)) {
@@ -1138,7 +1134,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			if (a_depth) {
 				EngineMirrors::MirrorPtr used = IsHandle(a_depth) ? nullptr : EngineMirrors::UsedBy(a_depth);
 				if (IsHandle(a_depth))
-					depth = Side() ? EngineMirrors::DepthStencil(*Side(), a_depth, used) : nullptr;
+					depth = EngineMirrors::DepthStencil(*Side(), a_depth, used);
 				UseMirror(t_record.get(), used);
 			}
 			a_out.depth = depth;
@@ -1278,13 +1274,10 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 	bool Map(const void* a_caller, ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out,
 		HRESULT& a_result)
 	{
-		a_caller = JudgedCaller(a_caller);
-		if (IsGameCode(a_caller) || IsOwnCode(a_caller) || !Enabled())
+		if (!IsForeign(a_caller))
 			return false;
-		if (a_type == D3D11_MAP_READ) {
-			auto* const side = Side();
-			return side && !IsHandle(a_resource) && Readbacks::Map(*side, a_caller, a_resource, a_subresource, a_type, a_flags, a_out, a_result);
-		}
+		if (a_type == D3D11_MAP_READ)
+			return !IsHandle(a_resource) && Readbacks::Map(*Side(), JudgedCaller(a_caller), a_resource, a_subresource, a_type, a_flags, a_out, a_result);
 		if ((a_type != D3D11_MAP_WRITE_DISCARD && a_type != D3D11_MAP_WRITE_NO_OVERWRITE) || !OwnDynamic(a_resource))
 			return false;
 		auto* record = Record();
@@ -1307,9 +1300,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	bool Unmap(ID3D11Resource* a_resource, UINT a_subresource)
 	{
-		if (a_resource && !IsHandle(a_resource) && Enabled())
-			if (auto* const side = Side(); side && Readbacks::Unmap(*side, a_resource, a_subresource))
-				return true;
+		if (a_resource && !IsHandle(a_resource) && Enabled() && Readbacks::Unmap(*Side(), a_resource, a_subresource))
+			return true;
 		auto* record = t_record.get();
 		if (!record || record->maps.empty())
 			return false;
@@ -1394,8 +1386,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		// As the game's present would, so the plugin's next readback finds the compute done.
 		RunCompute();
 		if (std::exchange(record->ranCompute, false))
-			if (auto* const side = Side())
-				side->immediate->Flush();
+			Side()->immediate->Flush();
 		if (!record->maps.empty())
 			return;
 		winrt::com_ptr<ID3D11CommandList> list;
@@ -1739,10 +1730,9 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			return Plain(a_view);
 		EngineMirrors::MirrorPtr used;
 		ID3D11ShaderResourceView* view = a_view;
-		if (IsHandle(a_view)) {
-			auto* side = Side();
-			view = side ? EngineMirrors::ShaderResource(*side, a_view, used) : nullptr;
-		} else
+		if (IsHandle(a_view))
+			view = EngineMirrors::ShaderResource(*Side(), a_view, used);
+		else
 			used = EngineMirrors::UsedBy(a_view);
 		UseMirror(t_record.get(), used);
 		return view;
@@ -1750,14 +1740,12 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	HRESULT CreateSideShaderResourceView(ID3D11Resource* a_resource, const D3D11_SHADER_RESOURCE_VIEW_DESC* a_desc, ID3D11ShaderResourceView** a_out)
 	{
-		auto* side = Side();
-		return side ? EngineMirrors::CreateShaderResourceView(*side, a_resource, a_desc, a_out) : E_FAIL;
+		return EngineMirrors::CreateShaderResourceView(*Side(), a_resource, a_desc, a_out);
 	}
 
 	HRESULT CreateSideDepthStencilView(ID3D11Resource* a_resource, const D3D11_DEPTH_STENCIL_VIEW_DESC* a_desc, ID3D11DepthStencilView** a_out)
 	{
-		auto* side = Side();
-		return side ? EngineMirrors::CreateDepthStencilView(*side, a_resource, a_desc, a_out) : E_FAIL;
+		return EngineMirrors::CreateDepthStencilView(*Side(), a_resource, a_desc, a_out);
 	}
 
 	bool DescribeSideTexture(ID3D11Texture2D* a_texture, D3D11_TEXTURE2D_DESC& a_desc)
