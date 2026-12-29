@@ -356,15 +356,9 @@ namespace Snapshot
 			// The last reference to a node with children would free its whole subtree at once, tens of ms for a detached cell. The children go back to the lane
 			// instead, so the subtree is let go a level at a time. The node's destructor clears their parent.
 			if (auto* node = skyrim_cast<RE::NiNode*>(a_object); node && !node->GetChildren().empty()) {
-				struct Children
-				{
-					std::vector<RE::NiPointer<RE::NiRefObject>> objects;
-					~Children()
-					{
-						for (auto& object : objects)
-							ReleaseEngine(object);
-					}
-				};
+				// Its own type, for the stall probe's names.
+				struct Children : LastReferences
+				{};
 				auto children = std::make_shared<Children>();
 				for (const auto& child : node->GetChildren())
 					if (child)
