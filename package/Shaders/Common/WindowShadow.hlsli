@@ -2,8 +2,7 @@
 #define WINDOW_SHADOW_HLSLI
 
 #if !defined(INTERIOR_SUN_WINDOWS)
-// The builds without window shadows (no Interior Sun): there are no window entry maps. Every cascade reads as an unwritten map does:
-// inactive, and fully visible.
+// Without Interior Sun every cascade reads as an unwritten map does: inactive, and fully visible.
 namespace WindowShadow
 {
 	bool Active(uint cascade) { return false; }
@@ -12,15 +11,13 @@ namespace WindowShadow
 	float ActiveVisibility(uint cascade, float3 positionLS, bool filtered = true) { return 0; }
 }
 #else
-// The window entry maps' declarations, by build:
-// - Drawcall Limit Fix's Lighting (the includer defines WINDOW_SHADOW_FRAME_TEXTURES): its frame textures t34, t40 and t41
-//   (DCLF::Integrations::InteriorSun).
+// Where the window entry maps come from:
+// - DCLF's Lighting (WINDOW_SHADOW_FRAME_TEXTURES): frame textures t34, t40 and t41 (DCLF::Integrations::InteriorSun).
 // - The native shadow mask (UTILITY_ORG): heap indices of its draw's spare texture slots t1, t3 and t7.
 // - The native volumetric lighting (ISVolumetricLightingAccumulateCS): its own resources.
-// - Every other build reads none: every cascade reads as an unwritten map does, inactive and fully visible.
-// A cascade the frame wrote no entries for reads as at most one texel: the graph's null texture, or an entry map that does not exist
-// (1 by 1). So Active and ReceiverVisibility take a map of one texel or less as none.
-// Pulled shadow casters (DCLF_PULLED) take their caster entries from their view (ClipSunwardCaster's argument).
+// - Pulled shadow casters (DCLF_PULLED): their view (ClipSunwardCaster's argument).
+// - Any other build has none.
+// A cascade without entries this frame reads as a map of one texel or less: the graph's null texture, or a 1 by 1 map.
 #	if defined(DCLF_BINDLESS) && defined(WINDOW_SHADOW_FRAME_TEXTURES)
 #		define WINDOW_SHADOW_RECEIVERS
 namespace WindowShadow
@@ -49,15 +46,15 @@ namespace WindowShadow
 
 namespace WindowShadow
 {
-	// The graph's entry maps are R16_UNORM, one texel to one of the cascade's, or to 2x2 of a large cascade's. A texel holds
-	// 12 bits of depth over 4 bits of coverage, so MAX blending keeps the furthest pane with its own coverage. Depth 0 is no pane.
+	// R16_UNORM, one texel to one of the cascade's, or to 2x2 of a large cascade's. 12 bits of depth over 4 bits of coverage, so MAX blending
+	// keeps the furthest pane with its own coverage. Depth 0 is no pane.
 	static const float EntryMax = 65535.0;
 	static const float DepthCodes = 4095.0;
 	// The first codes order the panes sunward of the cascade's near plane; the rest cover its depth range.
 	static const float SunwardCodes = 63.0;
 	// Coverage codes 0 to 11 are an ordinary pane's, from closed to open. 12 is an opening's, which is open. 12 plus 1 to 3 are a
-	// transmit-only pane's, whose own geometry keeps casting; a closed one is code 0, since no light reaches a caster there. The upper
-	// half of a pane's levels passes the alpha test.
+	// transmit-only pane's, whose own geometry keeps casting; a closed one is code 0. The upper half of a pane's levels passes the alpha
+	// test.
 	static const uint PlainLevels = 11u;
 	static const uint OpeningCode = 12u;
 	static const uint TransmitOnlyLevels = 3u;

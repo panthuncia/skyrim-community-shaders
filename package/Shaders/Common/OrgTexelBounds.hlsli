@@ -1,14 +1,12 @@
 #ifndef __ORG_TEXEL_BOUNDS_DEPENDENCY_HLSL__
 #define __ORG_TEXEL_BOUNDS_DEPENDENCY_HLSL__
 
-// Texel loads and stores that keep D3D's rules outside a texture on every backend. D3D reads 0 there and drops the store.
-// Vulkan promises neither, so the texel is tested first. Some of the engine's effects rely on those
-// rules at their edges.
+// D3D's rules outside a texture on every backend: a load reads 0 and a store is dropped. Vulkan promises neither, and some of the engine's
+// effects rely on them at their edges.
 //
 //   const float4 fetched = ORG_LOAD_OR_ZERO(InputTex, int3(x, y, mip));
 //   ORG_STORE_INSIDE(OutputTex, uint2(x, y), value);
 
-/** The texel at a_texel (x, y, mip), or 0 when the mip or the texel is outside the texture. */
 float4 OrgLoadOrZero(Texture2D<float4> a_texture, int3 a_texel)
 {
 	uint width, height, levels;
@@ -21,7 +19,6 @@ float4 OrgLoadOrZero(Texture2D<float4> a_texture, int3 a_texel)
 	return a_texture.Load(a_texel);
 }
 
-/** Stores a_value at a_texel when it is inside the texture. */
 void OrgStoreInside(RWTexture2D<float4> a_texture, uint2 a_texel, float4 a_value)
 {
 	uint width, height;

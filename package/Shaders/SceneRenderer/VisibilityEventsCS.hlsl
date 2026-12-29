@@ -1,14 +1,14 @@
-// Drawcall Limit Fix. The main camera's visibility as change events.
+// The main camera's visibility as change events.
 //
-// The engine's cull leaves kAccumulated, NiAVObject flag bit 26, on roots and geometries it found in view. Animation updates,
-// dynamic light receivers and the tree clock read it, so it must still be written once the engine's culls stop.
-// DCLF has both verdicts on the GPU. A fade root's is FadeStateCS's kFadeVerdictInView, and a geometry's is depth phase 1's
-// frustum stamp. HZB occlusion is not part of it, since the engine's cull does not make that test.
-// This pass compares them once a frame with what it last reported per slot and appends only the changes. The host reads the
-// list back asynchronously and decodes it on DCLF's executor.
-// A root's word is keyed by its listing's generation. An object slot has no generation, so the host resolves its occupant with
-// the tables of the event's frame. A change that does not fit stays unreported and is appended next frame, so none is dropped.
-// Both kinds of word also carry the reset epoch they were reported in. The host raises it when its decoder starts again (a new
+// The engine's cull leaves kAccumulated, NiAVObject flag bit 26, on roots and geometries it found in view. Animation updates, dynamic
+// light receivers and the tree clock read it, so it must still be written where the engine's culls do not run.
+// A fade root's verdict is FadeStateCS's kFadeVerdictInView, a geometry's is depth phase 1's frustum stamp. HZB occlusion is no part
+// of it, since the engine's cull does not make that test.
+// This pass appends what changed since it last reported per slot. The host reads the list back asynchronously. A change that does not
+// fit stays unreported and is appended next frame.
+// A root's word is keyed by its listing's generation. An object slot has none, so the host resolves its occupant with the tables of the
+// event's frame. Both words carry the reset epoch they were reported in, which the host raises when its decoder starts again (a new
+// world, grown words): a word of an earlier epoch counts as never reported.
 // world, grown words), and a word of an earlier epoch counts as never reported.
 
 #include "SceneRenderer/BuildDrawsLatch.hlsli"
@@ -35,12 +35,12 @@ static const uint kNoObject = 0xFFFFFFFFu;  // Mirrors Fades::kNoObject
 // The stamp in the low 28 bits, the fade drop in bit 31.
 static const uint kFrustumStampMask = 0x0FFFFFFFu;   // Mirrors kFrustumStampMask
 static const uint kFrustumFadeHidden = 0x80000000u;  // Mirrors kFrustumFadeHidden
-// A four-word header with the appended count, which may pass capacity, the run's stamp and the reset epoch, which the host writes.
-// Then four words per event.
+// A header: the appended count, which may pass capacity, the run's stamp, and the reset epoch, which the host writes. Then four words
+// per event.
 static const uint kHeaderWords = 4;  // Mirrors kVisibilityEventHeaderWords
 static const uint kKindRoot = 0;     // Mirrors kVisibilityKindRoot
 static const uint kKindObject = 1;   // Mirrors kVisibilityKindObject
-// The fade track's events (Readbacks.h, FadeTrack). A root's drawn fade, and once a frame the fade eye.
+// The fade track's (Readbacks.h, FadeTrack): a root's drawn fade, and once a frame the fade eye.
 static const uint kKindRootFade = 2;         // Mirrors kVisibilityKindRootFade
 static const uint kKindFrame = 3;            // Mirrors kVisibilityKindFrame
 static const uint kBitVisible = 1u << 0;     // Mirrors kVisibilityBitVisible. Root InView, or an object stamped and not fade-hidden
@@ -53,7 +53,7 @@ static const uint kReportedBits = (1u << kReportedEpochShift) - 1u;
 static uint SceneFrame;
 static uint ResetEpoch;
 
-// Appends an event. False when it does not fit, so the caller keeps its word and it is appended next frame.
+// False when it does not fit: the caller keeps its word, so it is appended next frame.
 bool Append(uint a_slot, uint a_generation, uint a_kind, uint a_bits)
 {
 	RWStructuredBuffer<uint> events = ResourceDescriptorHeap[EventsIndex];
@@ -69,15 +69,14 @@ bool Append(uint a_slot, uint a_generation, uint a_kind, uint a_bits)
 	return true;
 }
 
-// The fade track word: the drawn fade in 1/65535ths, then where it came from (1 FadeStateCS's state, 2 the seed, 3 the listed row),
-// then the state's InView, Serviced and Drawn verdicts.
+// The drawn fade in 1/65535ths, then where it came from (1 FadeStateCS's state, 2 the seed, 3 the listed row), then the state's verdicts.
 static const uint kTrackSourceShift = 16;     // Mirrors kTrackSourceShift
 static const uint kTrackInView = 1u << 18;    // Mirrors kTrackInView
 static const uint kTrackServiced = 1u << 19;  // Mirrors kTrackServiced
 static const uint kTrackDrawn = 1u << 20;     // Mirrors kTrackDrawn
 
-// The fade the frame's draws read for the root, as BuildDrawsCS's RootState and DCLFAlphaFade take it, as a track word. Appends an
-// event when it moved a 64th or its source or verdicts changed since a_last, and returns the word now reported.
+// The fade the frame's draws read for the root (BuildDrawsCS's RootState, DCLFAlphaFade) as a track word. Appends an event when it moved
+// a 64th or its source or verdicts changed since a_last, and returns the word now reported.
 uint TrackFade(uint a_slot, FadeRootStatic a_root, uint a_last)
 {
 	ByteAddressBuffer latch = ResourceDescriptorHeap[TrackLatchIndex];
@@ -119,10 +118,9 @@ uint TrackFade(uint a_slot, FadeRootStatic a_root, uint a_last)
 	return a_last;
 }
 
-// A root slot's InView this frame against what was reported for its listing.
 void RootSlot(uint a_slot, FadeFrame a_frame)
 {
-	// Rows past the frame's count are not the installed listings. The fade track follows every listed root the draws read.
+	// Rows past the frame's count are not the installed listings.
 	if (a_slot >= a_frame.RootCount)
 		return;
 	StructuredBuffer<FadeRootStatic> roots = ResourceDescriptorHeap[RootsIndex];
@@ -131,14 +129,12 @@ void RootSlot(uint a_slot, FadeFrame a_frame)
 		return;
 	RWStructuredBuffer<uint4> reported = ResourceDescriptorHeap[RootReportedIndex];
 	uint4 last = reported[a_slot];
-	// A listing with no report yet has no verdict as far as the host knows.
 	const uint lastBits = (last.x == root.Generation && last.w == ResetEpoch) ? last.y : 0u;
 	last.y = lastBits;
-	// No camera this frame means FadeStateCS updated nothing, so the words stand.
+	// Without a camera this frame FadeStateCS updated nothing, so the words stand.
 	if (a_frame.LodAdjust != 0.0f) {
 		StructuredBuffer<FadeNodeState> states = ResourceDescriptorHeap[StatesIndex];
 		const FadeNodeState state = states[a_slot];
-		// A listing not updated this frame has no verdict.
 		const bool updated = state.Generation == root.Generation && state.Frame == SceneFrame;
 		const uint bits = updated ? (kBitVerdict | ((state.Verdict & kFadeVerdictInView) != 0 ? kBitVisible : 0u)) : 0u;
 		if (lastBits == bits)
@@ -153,7 +149,6 @@ void RootSlot(uint a_slot, FadeFrame a_frame)
 	reported[a_slot] = last;
 }
 
-// An object slot's verdict against what was reported for the slot.
 void ObjectSlot(uint a_slot)
 {
 	ByteAddressBuffer frustum = ResourceDescriptorHeap[FrustumIndex];
@@ -167,7 +162,7 @@ void ObjectSlot(uint a_slot)
 	const bool stamped = (stamp & kFrustumStampMask) == (SceneFrame & kFrustumStampMask);
 	const uint bits = stamped ? ((stamp & kFrustumFadeHidden) == 0 ? kBitVisible : kBitFadeHidden) : 0u;
 	const uint last = reported[a_slot];
-	// A slot with no report yet was out of view as far as the host knows.
+	// Never reported: out of view as far as the host knows.
 	const uint lastBits = (last >> kReportedEpochShift) == ResetEpoch ? (last & kReportedBits) : 0u;
 	const uint word = (ResetEpoch << kReportedEpochShift) | bits;
 	if (lastBits == bits) {
@@ -185,7 +180,7 @@ void ObjectSlot(uint a_slot)
 	RWStructuredBuffer<uint> events = ResourceDescriptorHeap[EventsIndex];
 	ResetEpoch = events[2];
 	const uint index = dispatchID.x;
-	// The fade track's frame mark: the frame's time step, the shorter fade time, and the roots FadeStateCS stepped.
+	// The fade track's frame mark: the time step, the shorter fade time, and the roots FadeStateCS stepped.
 	if (index == 0u && TrackLatchIndex != 0u)
 		Append(asuint(frame.DeltaTime), asuint(min(frame.FadeInTime, frame.FadeOutTime)), kKindFrame, frame.RootCount);
 	if (index < RootSlots)

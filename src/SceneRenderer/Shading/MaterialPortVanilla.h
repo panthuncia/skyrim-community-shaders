@@ -7,32 +7,28 @@ struct ID3D11ShaderResourceView;
 
 namespace SceneRenderer::MaterialPort
 {
-	/**
-	 * @brief Render target slots SetupMaterial can index, SRVs at AE 411399 + 0x30 * index: 116 in AE, 114 in SE.
-	 * kVanillaRenderTargetCapacity sizes the arrays. VanillaRenderTargets() is the running runtime's count.
-	 */
+	/** @brief The render targets SetupMaterial can index (SRVs at AE 411399 + 0x30 * index) in either runtime. */
 	inline constexpr std::uint32_t kVanillaRenderTargetCapacity = 116;
 	inline std::uint32_t VanillaRenderTargets() { return REL::Module::IsSE() ? 114u : 116u; }
 
 	/**
-	 * @brief The per-frame engine sources SetupMaterial and Community Shaders' hooks on it read, sampled in the frame's capture.
-	 * Floats are the engine's bits, copied and never computed. A contributor's own frame state is in its sample, not here.
-	 * SceneRenderer/Extensions/Materials.h forward-declares this by name, so it must stay a struct, never an alias.
+	 * @brief The per-frame engine sources that SetupMaterial and Community Shaders' hooks on it read. Floats are the engine's own bits.
+	 * Extensions/Materials.h forward-declares this, so it must stay a struct.
 	 */
 	struct VanillaFrame
 	{
 		bool sampled = false;
 
-		// The bytes at AE 390937 and AE 391632, which TechniqueDescriptor remaps by.
+		// AE 390937 and AE 391632, which TechniqueDescriptor remaps by.
 		std::uint8_t techniqueByte12 = 0;
 		std::uint8_t techniqueByte7 = 0;
 
-		// SparkleParams for a plain material at MultiIndexSparkle: the Snow class's default, or zeros.
+		// For a plain material at MultiIndexSparkle: the Snow class's default SparkleParams, or zeros.
 		bool plainSnowSparkle = true;
 
-		// The texture-transform buffer the frame reads, AE 391006, which Main::Update flips.
+		// AE 391006, which Main::Update flips.
 		std::uint32_t textureTransformBuffer = 0;
-		// Simulation::TextureFlips() read with it: the texcoord records' stamp a reader of this buffer takes.
+		// Simulation::TextureFlips() read with it, which stamps the texcoord records of this buffer.
 		std::uint64_t textureFlips = 0;
 
 		// LODTexParams.z: 1 when the byte at AE 390936 is set, else 0.
@@ -49,14 +45,14 @@ namespace SceneRenderer::MaterialPort
 		std::uint8_t fullBright = 0;
 
 		// IBLParams (PS 29): x is shader +0xcc, yzw shader +0xd0 if the byte at +0xf0 is set, else +0xe0.
-		// False while the lighting shader is not known yet, which fails EvaluateVanilla.
+		// False until the lighting shader is known, which fails EvaluateVanilla.
 		bool shaderKnown = false;
 		std::array<float, 4> ibl{};
 
-		// The view t5 takes when an envmap material has no mask: the default texture global at AE 411503.
+		// For t5 when an envmap material has no mask: the default texture at AE 411503.
 		ID3D11ShaderResourceView* envMaskDefaultView = nullptr;
 
-		// BSGraphics::State's default textures: their NiSourceTexture pointers, compared with material fields, and their views.
+		// BSGraphics::State's default NiSourceTextures, which material fields are compared with, and their views.
 		const void* defaultBlack = nullptr;
 		const void* defaultWhite = nullptr;
 		const void* defaultNormalMap = nullptr;
@@ -64,26 +60,22 @@ namespace SceneRenderer::MaterialPort
 		ID3D11ShaderResourceView* defaultWhiteView = nullptr;
 		ID3D11ShaderResourceView* defaultNormalMapView = nullptr;
 
-		// The world map's rock and snow normals, t12 and t13 of WorldMap passes: BSShaderManager::State +0x70 and +0x78.
+		// t12 and t13 of WorldMap passes, rock and snow normals: BSShaderManager::State +0x70 and +0x78.
 		std::array<ID3D11ShaderResourceView*, 2> worldMapOverlayViews{};
 
-		// Every render target's SRV, for t0.
+		// For t0.
 		std::array<ID3D11ShaderResourceView*, kVanillaRenderTargetCapacity> renderTargetViews{};
 	};
 
-	/** @brief Part of SampleFrame. */
 	VanillaFrame SampleVanillaFrame();
 
-	/** @brief Render target a_index's view in a_frame, or null. The engine indexes unchecked. An index past the array has no defined view. */
+	/** @brief Null outside the array. The engine indexes unchecked. */
 	inline ID3D11ShaderResourceView* RenderTargetView(const VanillaFrame& a_frame, std::int32_t a_index)
 	{
 		return a_index >= 0 && static_cast<std::uint32_t>(a_index) < kVanillaRenderTargetCapacity ? a_frame.renderTargetViews[static_cast<std::size_t>(a_index)] : nullptr;
 	}
 
-	/**
-	 * @brief The +0x94 the draw has, after SetupTechnique's remap (AE 107297): 0x12 -> 9 and 7 -> 0, each unless its byte is set.
-	 * Idempotent, so an already remapped descriptor passes unchanged.
-	 */
+	/** @brief The descriptor after SetupTechnique's remap (AE 107297): 0x12 -> 9 and 7 -> 0, each unless its byte is set. Idempotent. */
 	inline std::uint32_t TechniqueDescriptor(std::uint32_t a_pass, const VanillaFrame& a_frame)
 	{
 		const std::uint32_t technique = a_pass & 0x3f000000u;

@@ -4,17 +4,13 @@
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Utils/Hash.h"
 
 namespace SceneRenderer
 {
 	namespace
 	{
-		/**
-		 * @brief A material port member's main pass as its property's GetRenderPasses would register it.
-		 * Not cached, because the derivation witnesses miss the alpha property and texture paths, and it is cheap.
-		 */
+		/** @brief As the property's GetRenderPasses would register it. Not cached: the witnesses miss the alpha property and texture paths. */
 		bool PortPass(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord& a_port, AccumulatedPass& a_out, std::uint32_t* a_derived)
 		{
 			LightingDescriptors descriptors;
@@ -33,7 +29,7 @@ namespace SceneRenderer
 			return true;
 		}
 
-		/** @brief The main pass GetRenderPasses would register. a_settled asks for the pass once a fade has settled. False for cases not modelled. */
+		/** @brief a_settled asks for the pass once a fade has settled. False for cases not modelled. */
 		bool LightingPass(const SceneCapture::LeafView& a_leaf, std::uint32_t a_derivedPass, bool a_settled, AccumulatedPass& a_out,
 			const SceneCapture::PropertyRecord* a_layer = nullptr)
 		{
@@ -44,29 +40,28 @@ namespace SceneRenderer
 				return false;
 			const std::uint64_t flags = lighting->flags;
 			const bool blended = a_leaf.AlphaBlending();
-			// Settled state, not the current fade. GetRenderPasses (AE 106516) draws a screen-door fade of an opaque material as the plain
-			// opaque pass. A blended fade (hint 9) is handled below.
+			// Without the current fade: GetRenderPasses (AE 106516) draws a screen-door fade of an opaque material as the plain opaque pass.
 			const bool translucent = lighting->materialAlpha < 1.0f || blended;
-			// The ShadowDir and DefShadow bits (13, 14), for the settled state, because a member's fade is the GPU's. BuildDraws drops them on a
-			// cascade miss. A layer takes none, since registrations write light masks on the main property alone (AE 106567).
+			// The ShadowDir and DefShadow bits (13, 14) as settled: a member's fade is the GPU's, and BuildDraws drops them on a cascade miss.
+			// Registrations write light masks on the main property alone (AE 106567), so a layer takes none.
 			std::uint32_t sun = a_layer ? 0u : StaticShadowBits(a_leaf, true);
 			std::uint32_t hint = 0;
 			bool fading = false;
 			if (a_layer) {
-				// Every pass of a layer is hint 12 (AE 106570), whose draw applies no alpha property and does not blend.
+				// AE 106570. Its draw applies no alpha property and does not blend.
 				hint = kLayerHint;
 			} else if (flags & 0x8004ull) {
-				// Refraction is one Utility RENDER_NORMAL pass, hint 4, whatever the alpha.
+				// One Utility RENDER_NORMAL pass, hint 4, whatever the alpha.
 				if (!Extensions::ObjectClassOn(Api::ObjectClass::Refraction) ||
 					!Extensions::ObjectClassOn(Api::ObjectClass::Forward))
 					return false;
 				hint = 4;
 			} else if (flags & 0xc000000ull) {
-				// The decal groups. A fading node's opaque decals are blended while the fade lasts.
+				// A fading node's opaque decals are blended while the fade lasts.
 				fading = !a_settled && DecalFading(a_leaf, lighting);
 				hint = translucent || fading ? 3 : 2;
 			} else if (!a_settled && BlendFading(a_leaf, lighting) && Extensions::ObjectClassOn(Api::ObjectClass::Forward)) {
-				// The engine's fading pass (hint 9), drawn by the forward epoch while the fade lasts. Translucent, so no shadow bits.
+				// The engine's fading pass (hint 9), drawn by the forward epoch. Translucent, so no shadow bits.
 				hint = kFadingHint;
 				fading = true;
 				sun = 0;
@@ -80,7 +75,7 @@ namespace SceneRenderer
 				hint = 11;  // TreeAnim
 			else if (!(sun & 0x2000u))
 				hint = 15;  // opaque with no sun shadow work
-			// The hint is the engine's, which does not know the sun lights the interior.
+			// The engine's hint does not know that the sun lights the interior.
 			const std::uint32_t sunlit = SunlitInteriorBits();
 			a_out = {};
 			a_out.subPass = SubPassOf(a_leaf.AlphaTesting(), flags);
@@ -155,7 +150,6 @@ namespace SceneRenderer
 		std::uint32_t witness = Util::Fnv1a32::kOffset;
 		const auto mix = [&](std::uint32_t a_value) { witness = (witness ^ a_value) * Util::Fnv1a32::kPrime; };
 		mix(a_g.noSunShadowDir | (a_g.accumulator && a_g.accumulatorDeferredShadow ? 2u : 0u) | (a_g.screenDoorFades ? 4u : 0u) | (a_g.sunlitInterior ? 8u : 0u));
-		// The root test's globals, such as the fade distances.
 		Extensions::RootStatesGlobalsKey(a_g, witness);
 		return witness;
 	}

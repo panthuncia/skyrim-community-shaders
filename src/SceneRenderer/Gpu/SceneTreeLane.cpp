@@ -1,5 +1,3 @@
-// The scene tree's messages from the engine hooks, and its passes on the composer's lane. See SceneTreeLane.h.
-
 #include "SceneRenderer/Gpu/SceneTreeLane.h"
 #include "Snapshot/Holders.h"
 
@@ -9,10 +7,6 @@
 #include "SceneRenderer/Gpu/SceneValueLane.h"
 
 #include <ORGModuleServices/Async/SingleConsumerInbox.h>
-
-#include <atomic>
-#include <chrono>
-#include <deque>
 
 namespace SceneRenderer::ScenePublish::TreeLane
 {
@@ -33,15 +27,14 @@ namespace SceneRenderer::ScenePublish::TreeLane
 			Tree tree;
 			std::unique_ptr<PlainScene> plain;  // the check's
 			std::uint64_t plainFloor = 0;       // the floor at the last Compare
-			// The lane's.
 			std::deque<Edit> waiting;
 		};
-		Lane* g_lane = nullptr;  // set at install and never changed or destroyed: nothing may release engine objects at the process's end
+		Lane* g_lane = nullptr;  // never destroyed: nothing may release engine objects at the process's end
 		void (*g_wake)() = nullptr;
 		std::atomic<std::uint64_t> g_applied{ 0 };
 		char g_roots[static_cast<std::size_t>(Root::kCount)];  // the named roots' keys
 
-		// The tree's sizes after the last pass, for the holder rows.
+		// For the holder rows.
 		std::atomic<std::uint64_t> g_kept{ 0 }, g_held{ 0 }, g_entries{ 0 };
 
 		void Send(Edit&& a_edit)
@@ -50,7 +43,7 @@ namespace SceneRenderer::ScenePublish::TreeLane
 			g_wake();
 		}
 
-		/** @brief a_node's part in the portal culls, as the engine's OnVisible of its exact class acts: its cull mode and whether its shape is tested. */
+		/** @brief As the engine's OnVisible of a_node's exact class acts: its cull mode and whether its shape is tested. */
 		TreeGate GateOf(const RE::NiAVObject& a_node, std::uint32_t a_at)
 		{
 			constexpr std::uint32_t kAlwaysDraw = 1u << 11;
@@ -61,7 +54,7 @@ namespace SceneRenderer::ScenePublish::TreeLane
 			return { a_at, static_cast<std::uint8_t>(data.cullingMode), *kind == GateNode::Kind::MultiBound && data.multiBound && !(Engine::FlagsOf(&a_node) & kAlwaysDraw) };
 		}
 
-		/** @brief The gates of a_records as they act now. They have no write hook, so this is when their values are taken. */
+		/** @brief As they act now: gates have no write hook. */
 		std::vector<TreeGate> GatesOf(const SceneCapture::Records& a_records)
 		{
 			std::vector<TreeGate> gates;
@@ -199,8 +192,8 @@ namespace SceneRenderer::ScenePublish::TreeLane
 		if (waiting.empty() && a_tidy) {
 			const auto now = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 			while (!tree.Collect(a_floor, kShare, now) && a_more()) {}
-			// The rest of the kept objects' round. A share a pass would take minutes over a few thousand objects, and the subtrees that
-			// left go a level a round.
+			// The rest of the kept objects' round. A share a pass would take minutes over a few thousand objects, and the subtrees that left go a level a
+			// round.
 			while (!tree.TidyKept(kShare, now) && a_more()) {}
 		}
 		std::vector<RE::NiPointer<RE::NiRefObject>> gone;

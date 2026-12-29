@@ -1,4 +1,3 @@
-// DCLF's settings for OMS's graph host backing pools.
 #include "SceneRenderer/Gpu/PooledBackings.h"
 
 #include "RenderGraph/Relocation/Holders.h"
@@ -12,8 +11,6 @@
 #include <ORGModuleServices/GraphHostBackings.h>
 #include <OpenRenderGraph/DeviceMemory.h>
 #include <Resources/Buffers/Buffer.h>
-
-#include <cstdlib>
 
 namespace SceneRenderer::PooledBackings
 {
@@ -39,7 +36,7 @@ namespace SceneRenderer::PooledBackings
 		hooks.allocate = [allocate = std::move(hooks.allocate)](const org::services::BackingRequest& a_request) {
 			auto allocation = allocate(a_request);
 			if (a_request.flags.deviceAddress && allocation.buffer) {
-				// The pool keeps no address, which would go stale if the backing moved. Readers ask the buffer (DeviceAddressOf).
+				// An address kept here would go stale if the backing moved. Readers ask the buffer (DeviceAddressOf).
 				::RenderGraph::Relocation::FollowAtIdle(*allocation.buffer);
 				allocation.address = 0;
 			}
@@ -52,11 +49,11 @@ namespace SceneRenderer::PooledBackings
 	{
 		auto hooks = org::services::GraphHostBackingHooks(Host());
 		hooks.allocate = [allocate = std::move(hooks.allocate)](const org::services::BackingRequest& a_request) {
-			// Every backing of the pool is made this way, so the pool's reuse by equal flags is unchanged.
+			// For all of them, so the pool's reuse by equal flags is unchanged.
 			auto request = a_request;
 			request.flags.perFrame = true;
 			auto allocation = allocate(request);
-			// ORG never moves a per-frame backing. The pin says the same for the address it hands out (Backing::address).
+			// ORG never moves a per-frame backing. The pin says the same for the address it hands out.
 			if (request.flags.deviceAddress && allocation.buffer)
 				::RenderGraph::Relocation::Pin(*allocation.buffer);
 			return allocation;
@@ -66,7 +63,7 @@ namespace SceneRenderer::PooledBackings
 
 	std::uint32_t PerFrameSpares()
 	{
-		// The newest frame's backing is still bound when the next is acquired. With one fewer, a backing is made again every few frames.
+		// The newest frame's backing is still bound when the next is acquired. With one fewer, one is made again every few frames.
 		return org::services::PerFrameSpares(RenderGraphRuntime::kGameFramesInFlight);
 	}
 
@@ -85,7 +82,6 @@ namespace SceneRenderer::PooledBackings
 
 	bool RoomFor(std::uint64_t a_bytes)
 	{
-		// Without the allocator's figures nothing says that it is full.
 		rhi::ma::Budget local{}, system{};
 		return !org::memory::AllocatorBudget(local, system) || Draws::TableSizes::Fits(local.usageBytes, Vram::Target().Highest(local.budgetBytes), a_bytes);
 	}

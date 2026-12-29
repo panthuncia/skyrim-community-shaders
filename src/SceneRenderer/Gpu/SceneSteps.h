@@ -9,20 +9,16 @@
 #include <utility>
 #include <vector>
 
-// How a job's scene table gets from the main thread's cut to its readers: the main thread sends a cut and runs on, the lane that owns the
-// composed state makes the table, and the readers are called with it. No engine types.
+// How a job's scene table gets from the main thread's cut to its readers: the lane makes it, and calls the readers with it.
 namespace SceneRenderer::ScenePublish
 {
-	/** @brief Where the tests stop a thread between two steps. Nothing in the plugin. */
+	/** @brief Tests stop a thread at these points. Nothing in the plugin. */
 	struct NoStops
 	{
 		static void At() noexcept {}
 	};
 
-	/**
-	* @brief A value that one thread makes once and others are called with. There is no way to ask for it or to wait for it, so a reader can't
-	* use it too early or hold up its thread. Who has it const can only read.
-	*/
+	/** @brief A value one thread makes once and others are called with. Nobody can ask or wait for it, so no reader uses it early or blocks. */
 	template <class T, class Points = NoStops>
 	class Promised
 	{
@@ -39,7 +35,7 @@ namespace SceneRenderer::ScenePublish
 				delete std::exchange(node, node->next);
 		}
 
-		/** @brief Any thread: a_reader is called with the value, here when it is made already, else on the thread that makes it. */
+		/** @brief Any thread. a_reader is called here when the value is made already, else on the thread that makes it. */
 		void WhenMade(Reader a_reader) const
 		{
 			// Acquire, here and below: pairs with Make's exchange, so a reader that finds the value made sees it.
@@ -62,7 +58,7 @@ namespace SceneRenderer::ScenePublish
 			a_reader(value);
 		}
 
-		/** @brief The owner, once. The readers so far are called here. The caller keeps the promise alive until this returns. */
+		/** @brief The owner, once. The caller keeps the promise alive until this returns. */
 		void Make(Value a_value)
 		{
 			value = std::move(a_value);
@@ -94,10 +90,9 @@ namespace SceneRenderer::ScenePublish
 	};
 
 	/**
-	* @brief The lane: one table for all the cuts that wait, so a lane that is late has one table to make and not one for each cut. Cut has
-	* `table`, which points to the promised one. a_make(cuts) gives the table. It is called after the cuts were taken, so the table has every
-	* write before each of them. False when none waited.
-	*/
+	 * @brief The lane: one table for all the cuts that wait, each with a `table` that points to its promise. a_make(cuts) is called after the
+	 * cuts were taken, so the table has every write before each of them. False when none waited.
+	 */
 	template <class Cut, class Make>
 	bool ShareTable(org::async::InboxQueue<Cut>& a_cuts, Make&& a_make)
 	{
@@ -107,24 +102,23 @@ namespace SceneRenderer::ScenePublish
 		if (cuts.empty())
 			return false;
 		const auto table = a_make(std::as_const(cuts));
-		// Oldest first: their readers are dispatched in the order of the cuts.
+		// Oldest first: their readers are dispatched in that order.
 		for (const auto& cut : cuts)
 			cut.table->Make(table);
 		return true;
 	}
 
 	/**
-	* @brief Runs a_lane on this thread, or asks the thread that runs it for one more pass. Never waits. What was sent to the lane before the call
-	* is taken without a worker having to come for the lane's own wake, which may wait behind other jobs.
-	*/
+	 * @brief Runs a_lane here, or asks the thread that runs it for one more pass. Never waits. The lane's own wake may wait behind other jobs.
+	 */
 	template <class Points = NoStops>
 	void RunLaneNow(org::async::SerializedTaskPump& a_lane)
 	{
 		if (a_lane.TryRunInline())
 			return;
 		Points::At();
-		// The running pass may have looked for work before ours was sent, so it has to look again. If it ended meanwhile, the request left a
-		// wake that nobody may come for: run it here.
+		// The running pass may have looked for work before ours was sent. If it ended meanwhile, the request left a wake that nobody may
+		// come for: run it here.
 		if (a_lane.Notify()) {
 			Points::At();
 			(void)a_lane.TryRunInline();

@@ -1,51 +1,14 @@
-// The shadow set: the shadow views' rasterizer states, pipelines, set versions and indirect state.
-
-#include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/LatestSlot.h"
-#include "SceneRenderer/Extensions/DrawFamilies.h"
-#include "SceneRenderer/Extensions/MaterialPorts.h"
-#include "SceneRenderer/Extensions/Materials.h"
-#include "SceneRenderer/Extensions/ProgramFamilies.h"
-#include "SceneRenderer/Extensions/Views.h"
-#include "SceneRenderer/Gpu/BuildExecutor.h"
 #include "SceneRenderer/Gpu/Pipelines/DeclaredTargets.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
-#include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
-#include "SceneRenderer/Scene/SceneWake.h"
-#include "SceneRenderer/Settings/Switches.h"
-
-#include "RenderGraph/RenderGraphRuntime.h"
-#include "SceneRenderer/Gpu/Pipelines/SpirvReflection.h"
-#include "SceneRenderer/Scene/Model/Lookups.h"
-#include "SceneRenderer/Shading/EngineShaders.h"
-#include "SceneRenderer/Shading/LightingConstants.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "SceneRenderer/Shading/VertexInput.h"
-#include "ShaderCache.h"
-
-#include <Tracy/Tracy.hpp>
-
-#include <ORGModuleServices/PipelineRegistry.h>
-#include <rhi_helpers.h>
 
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
-#include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Observe/Policy.h"
 #include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
-#include <algorithm>
-#include <atomic>
-#include <limits>
-#include <stdexcept>
-#include <string_view>
 
 namespace SceneRenderer
 {
 	namespace
 	{
-		/** @brief A shadow request's casters, for the on-demand warnings. */
 		std::string DescribeShadowCasters(const ShadowPipelineKey& a_casterKey, std::uint32_t a_occlusion)
 		{
 			return fmt::format("for the casters of key technique {:08X}, raster {:X}, vertex layout {:016X} ({})", a_casterKey.technique, a_casterKey.rasterFlags,
@@ -55,7 +18,7 @@ namespace SceneRenderer
 
 	inline namespace DrawPipelinesDetail
 	{
-		// The draw's words name its material row. The view's push words and frame record give the rest.
+		// The draw's words name its material row; the view's push words and frame record give the rest.
 		std::vector<rhi::LayoutBindingRange> ShadowLayoutRanges()
 		{
 			const auto index = rhi::LayoutRangeSource::IndirectIndex;
@@ -80,7 +43,6 @@ namespace SceneRenderer
 						shadowRanges.push_back(PushedRange(b, stage, 1, kShadowPushZeros));
 				}
 			}
-			// The diffuse t0 from the draw's row. Everything else from the frame record.
 			shadowRanges.push_back(FromMaterialRow(LayoutRange(kBindingShiftT, 1, pixelStage, index, kShadowRowDiffuseOffset)));
 			shadowRanges.push_back(fromShadowFrameRecord(LayoutRange(kBindingShiftT + 1, kTextureRegisters - 1, pixelStage, index, offsetof(DrawBindings, textures) + 4)));
 			shadowRanges.push_back(fromShadowFrameRecord(LayoutRange(kBindingShiftS, kSamplerRegisters, pixelStage, index, offsetof(DrawBindings, samplers), true)));
@@ -101,7 +63,6 @@ namespace SceneRenderer
 		auto& input = impl->renderInput;
 		if (a_format == DXGI_FORMAT_UNKNOWN || a_occlusionFormat == DXGI_FORMAT_UNKNOWN)
 			::RenderGraph::Fatal("Drawcall Limit Fix", "the engine's shadow map or its precipitation map has no declared format");
-		// A second call with the same formats does nothing.
 		if (input.shadowFormat != DXGI_FORMAT_UNKNOWN) {
 			if (input.shadowFormat != a_format || input.occlusionFormat != a_occlusionFormat)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the shadow map format changed ({} -> {}); it is fixed for the session",
@@ -121,13 +82,13 @@ namespace SceneRenderer
 		auto& s = lane.shadow;
 		if (s.entries.contains(a_key))
 			return;  // requested, or failed for good
-		// An inexpressible rasterizer state has id 0, so its views are not drawn.
+		// An inexpressible rasterizer state.
 		if (a_key.viewState == 0) {
 			s.FailForGood(a_key);
 			lane.dirty = true;
 			return;
 		}
-		// The view's rasterizer state reaches the lane with the inputs after the render thread registers it.
+		// The rasterizer state reaches the lane with the inputs, after the render thread registers it.
 		const auto* input = lane.input.get();
 		if (!input || !input->utility || input->shadowFormat == DXGI_FORMAT_UNKNOWN || !input->shadowStates || a_key.viewState > input->shadowStates->size() ||
 			!shadowLayout || !shadowDrawSignature || !shadowViewDrawSignature) {
@@ -136,12 +97,12 @@ namespace SceneRenderer
 		}
 		const auto asked = s.asked.find(a_key);
 		const std::string casters = asked != s.asked.end() ? DescribeShadowCasters(asked->second.casterKey, asked->second.occlusion) : std::string("for no recorded caster");
-		// The startup pipeline step's keys build before play, so they are not logged as on demand.
+		// Built before play, so not logged as on demand.
 		const bool startup = precompile.shadow.keys.contains(a_key);
 		std::uint8_t onDemand = 0;
 		ProgramFailure programFailed;
 		const ShadowRasterState rasterState = (*input->shadowStates)[a_key.viewState - 1];
-		// A window-clip state's views draw their casters with the program that clips them at the window entries.
+		// A window-clip state's casters are clipped at the window entries by their program.
 		const std::uint32_t programTechnique = a_key.technique | (rasterState.windowClip ? kShadowWindowCasterTechnique : 0u);
 		const auto program = ShaderPrograms::Get().FindShadow(programTechnique, *input->utility, &onDemand, &programFailed);
 		if (onDemand && startup)
@@ -170,27 +131,22 @@ namespace SceneRenderer
 		};
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->utility), *program, [technique = programTechnique, utility = input->utility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) { ShaderPrograms::Get().RebuildShadow(technique, *utility, std::move(a_done)); }, build);
 		s.entries.try_emplace(a_key);
-		// A built key is listed in the pipeline manifest for the next startup, and a failed one is dropped from it. An expanded key
-		// is listed only once it is built and play asked for it (Promote).
-		// The startup step's build queues behind play's until play asks for its key.
+		// The manifest lists a built key for the next startup and drops a failed one. An expanded key is listed only once play asked for it too
+		// (Promote). The startup step's build queues behind play's until play asks for its key.
 		std::shared_ptr<BackgroundBuild> background;
 		if (startup && !precompile.shadow.playAsked.contains(a_key))
 			background = precompile.shadow.Background(a_key);
 		RequestBuild([build, program] { return build(*program); },
 			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity),
 				expanded = precompile.shadow.expanded.contains(a_key)](Artifact a_artifact) {
-				if (!a_artifact)
-					PipelineManifest::Get().Forget(std::string(kShadowPipelineTag), manifestIdentity);
-				else if (!expanded)
-					PipelineManifest::Get().Record(std::string(kShadowPipelineTag), manifestIdentity, {});
+				NoteBuild(a_artifact, std::string(kShadowPipelineTag), manifestIdentity, {}, !expanded);
 				completions->shadow.Push({ key, a_artifact, live });
 				WakePipelineLane();
 			},
 			std::move(background));
 		s.counters.requested.fetch_add(1, std::memory_order_relaxed);
 		if (!startup)
-			logger::warn("[DCLF] on-demand pipeline build: shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {}, format {}, {}", a_key.technique,
-				a_key.rasterFlags, a_key.vertexLayout, a_key.viewState, static_cast<int>(rasterState.depthFormat), casters);
+			logger::warn("[DCLF] on-demand pipeline build: {}, format {}, {}", DescribeKey(a_key), static_cast<int>(rasterState.depthFormat), casters);
 	}
 
 	void DrawPipelines::Impl::AdmitShadow()
@@ -245,12 +201,11 @@ namespace SceneRenderer
 		auto built = std::make_shared<Built>();
 		AddUsage(vertex, false, built->usage[kColorVariant]);
 		AddUsage(pixel, true, built->usage[kColorVariant]);
-		// No vertex input state: the vertex stage pulls its attributes.
+		// The vertex stage pulls its attributes.
 		PipelineDesc desc(a_layout, a_program->vertex, a_program->pixel, a_state.depthFormat);
 		desc.raster.rs.cull = (a_key.rasterFlags & kRasterTwoSided) ? rhi::CullMode::None : a_state.cull;
 		desc.raster.rs.frontCCW = a_state.frontCCW;
-		// The integer DepthBias passes through as the constant factor. Vulkan's default representation matches the engine's D3D11 bias
-		// for D16_UNORM and for D32_FLOAT, the formats of the shadow maps.
+		// Vulkan's default representation matches the engine's D3D11 bias for D16_UNORM and D32_FLOAT, the shadow maps' formats.
 		desc.raster.rs.depthBias = a_state.depthBias;
 		desc.raster.rs.depthBiasClamp = a_state.depthBiasClamp;
 		desc.raster.rs.slopeScaledDepthBias = a_state.slopeScaledDepthBias;
@@ -265,8 +220,7 @@ namespace SceneRenderer
 
 	std::uint32_t DrawPipelines::ShadowRasterStateId(const D3D11_RASTERIZER_DESC& a_desc, std::uint32_t a_renderMode)
 	{
-		// The epoch's pass is bounded by the viewport, so no scissor. Depth clipping off becomes depth clamp.
-		// Setup fails on a device without depth clamp.
+		// The viewport bounds the epoch's pass, so no scissor. Depth clipping off becomes depth clamp, without which setup fails.
 		const bool clampable = Enabled();
 		if (a_desc.FillMode != D3D11_FILL_SOLID || (!a_desc.DepthClipEnable && !clampable)) {
 			if (impl->loggedShadowRasterFailures++ < kMaxLoggedFailures)
@@ -290,7 +244,7 @@ namespace SceneRenderer
 		logger::info("[DCLF] shadow view rasterizer state {} (mode {:#x}): depth bias {} (clamp {}, slope {}), cull {}, front {}, depth {}, format {}", id, a_renderMode,
 			state.depthBias, state.depthBiasClamp, state.slopeScaledDepthBias, static_cast<int>(a_desc.CullMode), a_desc.FrontCounterClockwise ? "CCW" : "CW",
 			state.depthClip ? "clipped" : "clamped", static_cast<int>(state.depthFormat));
-		// Keys of this id wait in the lane until it arrives with the frame's inputs.
+		// Keys of this id wait in the lane until it arrives with the inputs.
 		if (Enabled())
 			impl->PostInput(*this);
 		return id;
@@ -344,7 +298,6 @@ namespace SceneRenderer
 
 	ShadowIndirectState GetShadowIndirectState(const PipelineCatalog& a_catalog, DXGI_FORMAT a_shadowFormat)
 	{
-		// Invalid once the shadow map format differs from the set's.
 		const auto& pipelines = DrawPipelines::Get();
 		const auto& impl = *pipelines.impl;
 		ShadowIndirectState state;

@@ -1,10 +1,9 @@
 #ifndef __RAY_SCENE_DEPENDENCY_HLSL__
 #define __RAY_SCENE_DEPENDENCY_HLSL__
 
-// Tracing the ray scene: the acceleration structure of the world Drawcall Limit Fix draws (docs/development/ray-scene.md).
+// Tracing the ray scene, the acceleration structure of the world DCLF draws (docs/development/ray-scene.md).
 //
-// A pass declares one buffer, "RayScene::Frame", and runs only in a frame that has a ray scene (DrawcallLimitFix::GetRayScene).
-// Everything else is reached through that buffer:
+// A pass declares one buffer, "RayScene::Frame", and runs only in a frame that has a ray scene (DrawcallLimitFix::GetRayScene):
 //
 //   const RaySceneFrame scene = RayScene_Load(frameIndex);
 //   RaySceneHit hit;
@@ -13,18 +12,12 @@
 //
 // Rays are relative to the frame's anchor, in world units. An instance is an object slot.
 //
-// Cutouts (alpha-tested surfaces) are not opaque to a ray: RayScene_Trace and RayScene_Occluded look up each candidate's alpha.
-// The mip follows from the ray's width at the hit (RayScene_Lod), and the sampler keeps it within the mips the texture has loaded.
+// A ray finds solid surfaces, with or without holes, unless it asks for others by their mask. A blended surface or an effect is hit where
+// its opacity is above nothing (RayScene_SurfaceAt gives it). To see through it, trace on from the hit.
 // A ray never asks texture streaming for more: a surface only rays see keeps the mips it has.
-//
-// A ray finds solid surfaces, with or without holes, unless it asks for others by their mask: blended surfaces, effects, water, what only
-// shadow maps draw, and the first person's arms. A blended surface or an effect is hit where its opacity is above nothing, and
-// RayScene_SurfaceAt gives the opacity there. To see through it, trace on from the hit. RaySceneObject::Flags says which kind an object is.
-//
 
 #include "Common/DeviceRef.hlsli"
 
-// Instance masks.
 static const uint kRaySceneOpaque = 0x01;
 static const uint kRaySceneCutout = 0x02;
 static const uint kRaySceneAll = kRaySceneOpaque | kRaySceneCutout;  // of the solid surfaces
@@ -35,7 +28,7 @@ static const uint kRaySceneShadowOnly = 0x20;   // the player's body in first pe
 static const uint kRaySceneFirstPerson = 0x40;  // placed for the first-person camera, whose field of view is another
 static const uint kRaySceneGrass = 0x80;        // around the eye, as planted: the wind does not move it here. Only with CS_DCLF_RAY_SCENE_GRASS.
 
-// The kinds of surface: Surface in RayEligibility.h.
+// Surface in RayEligibility.h.
 static const uint kRaySceneSurfaceSolid = 0;        // Mirrors Surface::Solid
 static const uint kRaySceneSurfaceBlended = 1;      // Mirrors Surface::Blended
 static const uint kRaySceneSurfaceEffect = 2;       // Mirrors Surface::Effect
@@ -47,7 +40,6 @@ static const uint kRaySceneSurfaceGrass = 6;        // Mirrors Surface::Grass
 // RaySceneObject::Geometry of grass and of tree LOD: this, and the mesh's slot.
 static const uint kRaySceneGrassGeometry = 0x100000, kRaySceneTreeLodGeometry = 0x200000;
 
-// The instance mask that finds a kind of surface.
 uint RayScene_MaskOf(uint a_surface)
 {
 	switch (a_surface) {
@@ -68,7 +60,7 @@ uint RayScene_MaskOf(uint a_surface)
 	}
 }
 
-// The first words of RayScene::Frame. Must match FrameRow in RayStructures.h.
+// Must match FrameRow in RayStructures.h.
 struct RaySceneFrame
 {
 	float3 Anchor;  // the world position rays are relative to
@@ -84,7 +76,7 @@ struct RaySceneFrame
 	uint Parts;             // StructuredBuffer<RayScenePart>: the partitions of the deformed objects
 };
 
-// An object slot's row. Must match ObjectRow in RayStructures.h.
+// Must match ObjectRow in RayStructures.h.
 struct RaySceneObject
 {
 	uint2 Vertices, Indices;  // refs (Common/DeviceRef.hlsli). The indices are 16-bit, from the object's first,
@@ -233,8 +225,8 @@ RaySceneTriangle RayScene_FetchTriangle(RaySceneFrame a_scene, RaySceneObject a_
 float2 RayScene_Interpolate(float2 a_values[3], float2 a_bary) { return a_values[0] * (1.0f - a_bary.x - a_bary.y) + a_values[1] * a_bary.x + a_values[2] * a_bary.y; }
 float RayScene_Interpolate(float a_values[3], float2 a_bary) { return a_values[0] * (1.0f - a_bary.x - a_bary.y) + a_values[1] * a_bary.x + a_values[2] * a_bary.y; }
 
-// The mip whose texels are as wide on the triangle as the ray is there. a_width is the ray's width at the hit in world units. How
-// slanted the surface is does not count, as with an anisotropic sampler.
+// The mip whose texels are as wide on the triangle as the ray is there. a_width is the ray's width at the hit in world units. The
+// surface's slant does not count, as with an anisotropic sampler.
 float RayScene_Lod(RaySceneTriangle a_triangle, float3x4 a_toWorld, float2 a_size, float a_width)
 {
 	const float3 a = mul((float3x3)a_toWorld, a_triangle.Position[1] - a_triangle.Position[0]);
@@ -244,7 +236,7 @@ float RayScene_Lod(RaySceneTriangle a_triangle, float3x4 a_toWorld, float2 a_siz
 	return max(0.0f, 0.5f * log2(max(texels, 1.0e-12f) / max(area, 1.0e-12f)) + log2(max(a_width, 1.0e-6f)));
 }
 
-// How far a cutout's alpha is above its reference at a point of a triangle. The surface is there where this is not negative.
+// How far a cutout's alpha is above its reference. The surface is there where this is not negative.
 float RayScene_AlphaMargin(RaySceneObject a_object, RaySceneTriangle a_triangle, float2 a_bary, float a_lod, float2 a_offset)
 {
 	Texture2D<float4> colour = ResourceDescriptorHeap[NonUniformResourceIndex(a_object.Texture)];
@@ -269,9 +261,8 @@ bool RayScene_Covers(RaySceneFrame a_scene, uint a_slot, uint a_range, uint a_pr
 	return RayScene_AlphaMargin(object, triangle_, a_bary, lod, 0.0f) >= 0.0f;
 }
 
-// The nearest hit. a_flags takes the culling flags; objects drawn two-sided are never culled. a_mask is what the ray looks for: any of
-// kRaySceneAll, kRaySceneEffects and so on. a_spread is the ray's width per unit of distance: a pixel's angle for a camera's ray, more
-// for a rough reflection or a diffuse bounce.
+// The nearest hit. a_flags takes the culling flags; objects drawn two-sided are never culled. a_mask is any of the instance masks.
+// a_spread is the ray's width per unit of distance: a pixel's angle for a camera's ray, more for a rough reflection or a diffuse bounce.
 bool RayScene_Trace(RaySceneFrame a_scene, RayDesc a_ray, uint a_flags, uint a_mask, float a_spread, out RaySceneHit a_hit)
 {
 	RaytracingAccelerationStructure tlas = ResourceDescriptorHeap[a_scene.Tlas];
@@ -295,8 +286,7 @@ bool RayScene_Trace(RaySceneFrame a_scene, RayDesc a_ray, uint a_flags, uint a_m
 	return true;
 }
 
-// The nearest hit without a texture lookup. a_mask says what cutouts are: kRaySceneOpaque leaves them out, kRaySceneAll takes them as
-// solid.
+// Without a texture lookup: kRaySceneOpaque in a_mask leaves cutouts out, kRaySceneAll takes them as solid.
 bool RayScene_TraceOpaque(RaySceneFrame a_scene, RayDesc a_ray, uint a_flags, uint a_mask, out RaySceneHit a_hit)
 {
 	RaytracingAccelerationStructure tlas = ResourceDescriptorHeap[a_scene.Tlas];
@@ -316,7 +306,7 @@ bool RayScene_TraceOpaque(RaySceneFrame a_scene, RayDesc a_ray, uint a_flags, ui
 	return true;
 }
 
-// Whether anything a_mask names is in the way. It stops at the first hit, so it is cheaper than RayScene_Trace.
+// Stops at the first hit, so it is cheaper than RayScene_Trace.
 bool RayScene_Occluded(RaySceneFrame a_scene, RayDesc a_ray, uint a_flags, uint a_mask, float a_spread)
 {
 	RaytracingAccelerationStructure tlas = ResourceDescriptorHeap[a_scene.Tlas];
@@ -334,7 +324,7 @@ bool RayScene_Occluded(RaySceneFrame a_scene, RayDesc a_ray, uint a_flags, uint 
 bool RayScene_Trace(RaySceneFrame a_scene, RayDesc a_ray, uint a_flags, float a_spread, out RaySceneHit a_hit) { return RayScene_Trace(a_scene, a_ray, a_flags, kRaySceneAll, a_spread, a_hit); }
 bool RayScene_Occluded(RaySceneFrame a_scene, RayDesc a_ray, uint a_flags, float a_spread) { return RayScene_Occluded(a_scene, a_ray, a_flags, kRaySceneAll, a_spread); }
 
-// What a hit's surface is like, as far as the ray scene knows. The rest of the material is in DCLF's row of RaySceneObject::Material.
+// As far as the ray scene knows. The rest of the material is in DCLF's row of RaySceneObject::Material.
 struct RaySceneSurface
 {
 	uint Kind;              // kRaySceneSurface*

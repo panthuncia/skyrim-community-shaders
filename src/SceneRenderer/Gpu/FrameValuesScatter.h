@@ -1,13 +1,8 @@
 #pragma once
 
-// The frame values' scatter: the upload job's staged rows copied into the scene set's frame value buffers on the GPU.
-// FrameValues.cpp writes the header and staging, FrameValuesScatter.cpp records the pass, FrameValuesScatterCS.hlsl copies.
+// Copies the upload job's staged rows into the scene set's frame value buffers (FrameValuesScatterCS.hlsl).
 
 #include "RenderGraph/BufferRef.h"
-
-#include <cstddef>
-#include <cstdint>
-#include <memory>
 
 namespace org
 {
@@ -21,19 +16,17 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::FrameValuesScatter
 {
-	/** @brief The scatter pass, or null before the scene's set is made. Core registers it in the shadow and depth epochs. */
+	/** @brief Null before the scene's set is made. For the shadow and depth epochs. */
 	std::shared_ptr<org::RenderPass> MakePass(const Api::PassContext& a_context);
 
 	// Must match FrameValuesScatterCS.hlsl.
 	inline constexpr std::uint32_t kChunkBytes = 16384;
-	inline constexpr std::uint32_t kGroups = 256;     // of 64 threads; each group copies every kGroups-th chunk
+	inline constexpr std::uint32_t kGroups = 256;     // of 64 threads. Each group copies every kGroups-th chunk
 	inline constexpr std::uint32_t kLatchBytes = 16;  // the header's view and offset, 0 when the run copies nothing
 
 	/**
-	 * @brief The start of the upload's own staging region. Kick writes it with the targets and no chunks. The upload job writes the
-	 * table and the rows, in its own region or in the lent overflow region, then their view, the table's place and the chunk count,
-	 * before it signals. A run reads it once its batch's frame wait passed. A BufferRef per target (FrameValueBuffers order) follows it.
-	 * view and table name the region with the chunk table; each chunk names the region holding its rows.
+	 * @brief The start of the upload's own staging region, followed by a BufferRef per target. Kick writes it with the targets and no chunks.
+	 * The upload job writes the table and rows, in its own or the lent overflow region, then view, table and chunks, before it signals.
 	 */
 	struct Header
 	{
@@ -43,13 +36,9 @@ namespace SceneRenderer::FrameValuesScatter
 		std::uint32_t targets = 0;
 	};
 	static_assert(sizeof(Header) == 16 && sizeof(RenderGraph::BufferRef) == 8);
-	/** @brief The header's bytes with a_targets refs. */
 	inline constexpr std::uint64_t HeaderBytes(std::size_t a_targets) { return sizeof(Header) + a_targets * sizeof(RenderGraph::BufferRef); }
 
-	/**
-	 * @brief Where a staging region holds the chunk table and the rows, and what each holds at most. Kick makes the regions and sizes
-	 * them, so the job never makes memory: the scatter's batch is submitted before the job runs (FrameArena).
-	 */
+	/** @brief The places in a staging region. Kick sizes and makes the regions, because the scatter's batch is submitted before the job runs. */
 	struct Layout
 	{
 		std::uint32_t tableAt = 0, tableEntries = 0;
@@ -57,11 +46,7 @@ namespace SceneRenderer::FrameValuesScatter
 		std::uint64_t Bytes() const { return dataAt + dataBytes; }
 	};
 
-	/**
-	 * @brief One copy of at most kChunkBytes, 16-byte aligned at both ends, from the staging region whose view it names. srcByte
-	 * counts from that view's start. A staging area larger than kStagingPartBytes is split in several regions (FrameValues'
-	 * AcquireParts), so each chunk names its own.
-	 */
+	/** @brief One copy of at most kChunkBytes, 16-byte aligned at both ends, from the staging region view (FrameValues' AcquireParts). */
 	struct Chunk
 	{
 		std::uint32_t target = 0;
@@ -74,10 +59,9 @@ namespace SceneRenderer::FrameValuesScatter
 	static_assert(sizeof(Chunk) == 32);
 
 	/**
-	 * @brief The largest staging region the scatter takes: a staging area larger than this is split in regions of this size. On
-	 * D3D12 an arena chunk this size or larger is a committed buffer of its own, which the render thread releases in the free slices,
-	 * in a time that grows with its size, so it must fit a frame's slack. Smaller chunks
-	 * would share the arena's 32 MB blocks, whose release costs as much as a large chunk's.
+	 * @brief The largest staging region; a larger area is split. On D3D12 an arena chunk of this size or more is a committed buffer, which the
+	 * render thread releases in the free slices, so its release must fit a frame's slack. Smaller chunks would share the arena's 32 MB
+	 * blocks, whose release costs as much as a large chunk's.
 	 */
 	inline constexpr std::uint64_t kStagingPartBytes = 4ull << 20;
 }

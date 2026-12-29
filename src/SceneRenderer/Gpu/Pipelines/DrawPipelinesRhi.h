@@ -1,7 +1,5 @@
 #pragma once
 
-// BasicRHI view of DrawPipelines for the graph pass.
-
 #include <array>
 #include <cstddef>
 #include <memory>
@@ -21,53 +19,47 @@
 
 namespace SceneRenderer
 {
-	/** @brief What an ExecuteIndirect of DCLF's draws binds. Invalid until the first pipeline is in the set. */
+	/** @brief What DCLF's draws bind. Invalid until the first pipeline is in the set. */
 	struct IndirectState
 	{
 		rhi::PipelineLayoutHandle layout{};
-		// Z-prepass groups by set index, each group's pulled depth pipeline, and the plain draw layout and signature.
+		// Z-prepass groups by set index. The vectors named z* are by group, the others by set index.
 		std::vector<std::uint32_t> zGroups;
 		std::vector<rhi::PipelineHandle> zPipelines;
-		// By Z-prepass group, whether its depth pipeline has the alpha test's pixel stage.
 		std::vector<std::uint8_t> zAlphaTested;
-		// By Z-prepass group, the focus mark variant of its depth pipeline: LessEqual, no depth write, stencil replaced by the reference.
+		// For the focus marks: LessEqual, no depth write, stencil replaced by the reference.
 		std::vector<rhi::PipelineHandle> zMarkPipelines;
-		// By Z-prepass group, the variant of its depth pipeline that writes foliage IDs, null for a group not drawn as IDs. By set index,
-		// the compute pipelines that pose and light its draws then, and their layouts (FoliageVisibility.h).
+		// The foliage's ID, pose and lighting pipelines (FoliageVisibility.h), null where it is not drawn as IDs.
 		std::vector<rhi::PipelineHandle> zFoliageIds, foliagePose, foliageLight;
 		rhi::PipelineLayoutHandle foliagePoseLayout{}, foliageLightLayout{};
-		bool foliageFrontCCW = false;  // the ID pipelines' front faces, which the lighting finds a pixel's side by
-		// By set index, the plain colour pipeline. Null for a deferred family key.
+		bool foliageFrontCCW = false;  // for the side of a pixel in the foliage lighting
+		// Null for a deferred family key.
 		std::vector<rhi::PipelineHandle> plainColour;
-		// By set index, the colour pipeline for the CPU pipeline's pushed colour draws.
+		// For the CPU pipeline's pushed colour draws.
 		std::vector<rhi::PipelineHandle> colour;
 		std::vector<rhi::PipelineHandle> depth;
-		// By set index, the plain depth pipeline for the decal depth pass.
+		// For the decal depth pass.
 		std::vector<rhi::PipelineHandle> plainDepth;
-		// Per deferred range and by set index, a deferred family key's plain pipeline there. Null for every other key.
+		// A deferred family key's per range, and null for every other key.
 		std::array<std::vector<rhi::PipelineHandle>, Api::kDeferredRanges> deferred;
-		// The same keys' pipelines in the frames that draw the range's alternate programs: the pipeline above for a key with one program.
+		// The same in the frames that draw the range's alternate programs. A key with one program repeats it here.
 		std::array<std::vector<rhi::PipelineHandle>, Api::kDeferredRanges> deferredAlternate;
-		// The same keys' stencil references there (DeferredDrawsOf), for the CPU pipeline's water sites.
 		std::array<std::vector<std::uint8_t>, Api::kDeferredRanges> deferredStencil;
 		rhi::PipelineLayoutHandle zLayout{};
 		rhi::CommandSignatureHandle zDrawSignature{};
-		// The signature of the plain colour and decal depth pipelines' draws (plainColour, plainDepth). With bound rows
-		// it also binds each draw's rows (kSequenceBoundRowsOffset), else it is zDrawSignature.
+		// For plainColour and plainDepth. With bound rows it also binds each draw's rows, else it is zDrawSignature.
 		rhi::CommandSignatureHandle colourDrawSignature{};
 		// Null while it waits or once it failed.
 		rhi::PipelineHandle refraction{};
-		rhi::PipelineHandle refractionLines{};  // for line lists, null until one asks for it
+		rhi::PipelineHandle refractionLines{};  // for line lists
 		DXGI_FORMAT refractionFormat = DXGI_FORMAT_UNKNOWN;
 		rhi::PipelineLayoutHandle refractionLayout{};
 		rhi::CommandSignatureHandle refractionDrawSignature{};
-		// While any copy of this state lives, the version's pipelines do. Hold it for as long as the handles are recorded with.
+		// Keeps the pipelines. Hold it for as long as the handles are recorded with.
 		std::shared_ptr<const void> version;
 		bool valid = false;
 
-		/**
-		 * @brief What a recording is made with (ShapeFields.h). The handles by set index are compared too: one can appear, or go null.
-		 */
+		/** @brief What a recording is made with. A handle by set index can appear, or go null, so those are compared too. */
 		auto Fields() const
 		{
 			using enum FieldUse;
@@ -92,14 +84,13 @@ namespace SceneRenderer
 	};
 
 	/**
-	 * @brief A record of the frame slot's draw buffer: a prefix, then an IndirectDraw (Direct/Recorder.h) of kIndirectDrawBytes. The
-	 * prefix is what a command signature may set before the draw. With bound rows, the pipeline and material rows' device addresses.
-	 * Else the instance word, for D3D12 below Shader Model 6.8. The pulled stages get the stride as DCLF_DRAW_RECORD_STRIDE.
+	 * @brief What a command signature may set before an IndirectDraw in the frame slot's draw buffer: the pipeline and material rows'
+	 * addresses with bound rows, else the instance word. The shaders get the stride as DCLF_DRAW_RECORD_STRIDE.
 	 */
 	inline std::uint32_t IndirectDrawPrefix() { return ::RenderGraph::Backend::BoundDrawRows() ? 16u : 4u; }
 	inline std::uint32_t IndirectDrawStride() { return IndirectDrawPrefix() + kIndirectDrawBytes; }
 
-	/** @brief With bound rows, the arguments of a draw that binds them: the pipeline row's address, the material row's, then the draw's own. */
+	/** @brief The pipeline row's address, the material row's, then the draw's own arguments. */
 	inline std::array<rhi::IndirectArg, FrameSource::kBoundRows + 1> BoundRowsDrawArguments()
 	{
 		std::array<rhi::IndirectArg, FrameSource::kBoundRows + 1> arguments{};
@@ -111,35 +102,28 @@ namespace SceneRenderer
 		return arguments;
 	}
 
-	/**
-	 * @brief Any thread. The main set version of a_catalog. The main targets' formats are fixed at setup, so a published set
-	 * version is always for them.
-	 */
+	/** @brief Any thread. */
 	IndirectState GetIndirectState(const PipelineCatalog& a_catalog);
-	/** @brief GetIndirectState's zGroups alone. */
 	std::vector<std::uint32_t> ZGroupsOf(const PipelineCatalog& a_catalog);
-	/** @brief Whether GetIndirectState would be valid, without building it. */
 	bool IndirectStateValid(const PipelineCatalog& a_catalog);
-	/** @brief Whether a set index's Z-prepass group has a depth pipeline, without building the state. */
 	bool ZGroupPipelineReady(const PipelineCatalog& a_catalog, std::uint32_t a_setIndex);
 
-	/** @brief Variants of the Z-prepass pipelines that test EQUAL against the finished depth and write one colour target. */
+	/** @brief The Z-prepass pipelines, but testing EQUAL against the finished depth and writing one colour target. For the capture's object picture. */
 	struct PicturePipelines
 	{
 		std::vector<std::pair<rhi::PipelineHandle, rhi::PipelinePtr>> pipelines;  // the Z-prepass pipeline, its variant
 		std::shared_ptr<const void> version;                                      // keeps the Z-prepass pipelines
 		std::uint32_t failed = 0;
-		std::string error;             // the first failure
-		std::uint64_t stageBytes = 0;  // the vertex stages kept for this, each once
+		std::string error;
+		std::uint64_t stageBytes = 0;  // of the vertex stages kept for this
 	};
-	/** @brief Any thread, and it takes a while: builds every pipeline here. For the capture's object picture. */
+	/** @brief Any thread. Builds every pipeline here, which takes a while. */
 	PicturePipelines MakePicturePipelines(const PipelineCatalog& a_catalog, rhi::Device a_device, std::span<const std::byte> a_pixel, DXGI_FORMAT a_target);
 
-	/** @brief The shadow views' pipelines from a catalog's shadow set version. */
 	struct ShadowIndirectState
 	{
 		rhi::PipelineLayoutHandle layout{};
-		// By index, in the set version held below. Discarding pipelines draw after the other class.
+		// Discarding pipelines draw after the others.
 		std::span<const rhi::PipelineHandle> pipelines;
 		std::span<const std::uint64_t> vertexLayouts;
 		std::span<const std::uint8_t> discards;
@@ -147,7 +131,7 @@ namespace SceneRenderer
 		std::shared_ptr<const void> version;
 		bool valid = false;
 
-		/** @brief What a recording is made with (ShapeFields.h). The version covers the pipelines the buckets bind. */
+		/** @brief What a recording is made with. The version covers the pipelines. */
 		auto Fields() const
 		{
 			using enum FieldUse;
@@ -158,45 +142,39 @@ namespace SceneRenderer
 		}
 	};
 
-	/** @brief Any thread. The shadow set version of a_catalog. Invalid once the format differs from the set's. */
+	/** @brief Any thread. Invalid if the format is not the set's. */
 	ShadowIndirectState GetShadowIndirectState(const PipelineCatalog& a_catalog, DXGI_FORMAT a_shadowFormat);
 
-	/** @brief Render thread. Whether the frame catalog's indirect state is valid, without building it. */
+	/** @brief Render thread. */
 	bool FrameIndirectStateValid();
 	ShadowIndirectState FrameShadowIndirectState();
 
-	/** @brief The layouts the plain draws bind (IndirectState::zLayout; ShadowIndirectState::layout and refractionLayout), made once at setup. */
+	/** @brief The layouts the plain draws bind, made once at setup. */
 	struct DirectDrawLayouts
 	{
 		rhi::PipelineLayoutHandle main{}, shadow{};
 	};
-	/** @brief Render thread. Invalid handles before the pipelines are set up. */
+	/** @brief Render thread. Null handles before setup. */
 	DirectDrawLayouts GetDirectDrawLayouts();
 
-	/**
-	 * @brief A forward view's pipeline for the given targets, or null while it waits or after it failed.
-	 * Every forward build is kept for the process, so a handle stays valid.
-	 */
+	/** @brief Null while it waits or after it failed. Forward builds are kept for the process, so a handle stays valid. */
 	rhi::PipelineHandle ForwardPipelineOf(const PipelineCatalog* a_catalog, const ForwardPipelineKey& a_key, const ForwardTargets& a_targets);
 
-	/** @brief The ID target of a draw family built VisibilityThenResolve. */
 	inline constexpr DXGI_FORMAT kFamilyIdFormat = DXGI_FORMAT_R32G32_UINT;
 
-	/** @brief A draw family's depth and colour pipelines and its draws' signature. */
 	struct FamilyPipelines
 	{
 		rhi::PipelineHandle depth{}, colour{}, colour2{};
 		// 16 bytes, or 20 with a first instance word before them (24 indexed).
 		rhi::CommandSignatureHandle drawSignature{};
-		// 4 for the instance word signatures past the word (Vulkan, and D3D12 with Shader Model 6.8), else 0.
+		// 4 where the signature skips the record's instance word, else 0.
 		std::uint64_t argumentsOffset = 0;
-		std::uint32_t frontCCW = 0;  // the depth pipeline's front faces, for a resolve (VisibilityThenResolve)
+		std::uint32_t frontCCW = 0;  // for a resolve (VisibilityThenResolve)
 		std::uint32_t pad = 0;
 		bool operator==(const FamilyPipelines&) const = default;
 	};
-	// The remake key hashes its bytes.
 	static_assert(std::has_unique_object_representations_v<FamilyPipelines>);
 
-	/** @brief a_family's pipelines in a_catalog. False while waiting or after failure. Any thread. */
+	/** @brief Any thread. False while waiting or after failure. */
 	bool CatalogFamilyPipelines(const PipelineCatalog* a_catalog, Api::DrawFamily a_family, FamilyPipelines& a_out);
 }

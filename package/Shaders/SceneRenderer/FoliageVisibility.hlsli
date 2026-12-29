@@ -1,8 +1,8 @@
 #ifndef __SCENE_RENDERER_FOLIAGE_VISIBILITY_DEPENDENCY_HLSL__
 #define __SCENE_RENDERER_FOLIAGE_VISIBILITY_DEPENDENCY_HLSL__
 
-// Drawcall Limit Fix's foliage visibility path: the main view's trees are drawn as IDs in the Z-prepass, and compute passes light the
-// pixels from them. The layouts its shaders share. Must match SceneRenderer/Render/Resources/FoliageLayout.h.
+// DCLF's foliage visibility path: the main view's trees are drawn as IDs in the Z-prepass, and compute passes light the pixels from them.
+// Must match SceneRenderer/Render/Resources/FoliageLayout.h.
 
 // A pixel's ID. x: this bit, the draw's number and the triangle's first vertex; y: its second vertex, then its third. Grass writes the
 // same target and never sets the bit.
@@ -11,7 +11,7 @@ static const uint kFoliageNumbers = 32768;  // Mirrors FoliageLayout::kNumbers. 
 uint FoliageIdWord(uint a_number, uint a_vertex) { return kFoliageIdBit | (a_number << 16) | (a_vertex & 0xFFFFu); }
 uint FoliageNumberOf(uint a_id) { return (a_id >> 16) & (kFoliageNumbers - 1); }
 
-// A draw's record is a DrawSequence, so that the stages read it as any plain draw's. The words of its draw arguments hold these instead.
+// A DrawSequence, so that the stages read it as any plain draw's. These replace its draw arguments.
 static const uint kFoliageRecordStride = 136;    // Mirrors sizeof(DrawSequence)
 static const uint kFoliageRecordObject = 116;    // Mirrors offsetof(DrawSequence, indexCount). The object's index, by which the colour segment knows the record as this frame's
 static const uint kFoliageRecordPose = 120;      // Mirrors offsetof(DrawSequence, instanceCount). The first group of its posed vertices
@@ -20,11 +20,10 @@ static const uint kFoliageRecordPoser = 128;     // Mirrors offsetof(DrawSequenc
 static const uint kFoliageRecordBucket = 132;    // Mirrors offsetof(DrawSequence, firstInstance). Its main bucket plus one, 0 until the colour segment has filled the record in
 static const uint kFoliageNoObject = 0xFFFFFFFFu;
 
-// Posed vertices, in groups of 64.
 static const uint kFoliagePoseGroup = 64;      // Mirrors FoliageLayout::kPoseGroupVertices
 static const uint kFoliagePoseGroups = 32768;  // Mirrors FoliageLayout::kPoseGroups
 static const uint kFoliagePosedStride = 48;    // Mirrors FoliageLayout::kPosedBytes. World position, previous one, three axes, texture coordinates, colour
-// An object with more draws than this draws as before.
+// An object with more draws than this is drawn as triangles.
 static const uint kFoliageMaxLinks = 16;
 
 // The lists' tables, in bytes.

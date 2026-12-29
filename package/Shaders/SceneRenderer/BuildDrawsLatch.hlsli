@@ -1,8 +1,7 @@
 #ifndef DCLF_BUILD_DRAWS_LATCH_HLSLI
 #define DCLF_BUILD_DRAWS_LATCH_HLSLI
 
-// Byte offsets into BuildDrawsLatch (GpuLayouts.h), which says what each field holds.
-// The first three words are the dispatch's groups. BuildDrawsCS reads drawCount and the three words after it at once.
+// GpuLayouts.h says what each field holds. BuildDrawsCS reads drawCount and the three words after it at once.
 static const uint kLatchDrawCount = 12;                 // Mirrors offsetof(BuildDrawsLatch, drawCount)
 static const uint kLatchCullFlags = 16;                 // Mirrors offsetof(BuildDrawsLatch, cullFlags)
 static const uint kLatchVisibilityStamp = 20;           // Mirrors offsetof(BuildDrawsLatch, visibilityStamp)
@@ -40,7 +39,7 @@ static const uint kLatchMinPixels = 408;                // Mirrors offsetof(Buil
 static const uint kLatchPyramidCamera = 416;            // Mirrors offsetof(BuildDrawsLatch, pyramidCameraOffset), then viewExcludedFeatureBits
 static const uint kLatchBytes = 432;                    // Mirrors sizeof(BuildDrawsLatch)
 
-// The latch's cullFlags, named as in GpuLayouts.h. The mode is in bits 0-3, the phase in bits 4-7 and the view's key word from kCullKeyShift.
+// cullFlags: the mode in bits 0-3, the phase in bits 4-7 and the view's key word from kCullKeyShift.
 static const uint kCullNoNearPlane = 0x200;            // Mirrors kCullNoNearPlane
 static const uint kCullNoCasters = 0x800;              // Mirrors kCullNoCasters
 static const uint kCullSunEntry = 0x1000;              // Mirrors kCullSunEntry

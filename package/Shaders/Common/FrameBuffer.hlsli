@@ -68,7 +68,6 @@ namespace FrameBuffer
 		return ClampDynamicResolutionAdjustedScreenPosition(screenPosition);
 	}
 
-	/** @brief float3 overload, which preserves Z unchanged. */
 	float3 GetDynamicResolutionAdjustedScreenPosition(float3 screenPosition)
 	{
 		return float3(GetDynamicResolutionAdjustedScreenPosition(screenPosition.xy), screenPosition.z);

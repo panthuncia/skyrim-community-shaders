@@ -1,17 +1,15 @@
 #ifndef SCENERENDERER_LIGHTINGPIXELSTAGES_HLSLI
 #define SCENERENDERER_LIGHTINGPIXELSTAGES_HLSLI
 
-// Lighting.hlsl's pulled pixel entry points, and the foliage's light stage, around its DCLFShade.
-
 #if !defined(DCLF_BOUND_ROWS)
-// The draw's rows as refs, from its sequence's: the pipeline row's, then the material row's.
+// Refs: the pipeline row's, then the material row's.
 void DCLFSetRows(uint4 a_rows)
 {
 	DCLFPipelineRowAddress = a_rows.xy;
 	DCLFMaterialRowAddress.ref = a_rows.zw;
 }
 #endif
-// The blocks the pulled source reads from the draw's rows (ShaderPrograms.cpp, PulledLightingSource), before anything reads them.
+// Before anything reads the rows' blocks (PulledSource.cpp).
 void DCLFRowStatics()
 {
 	DCLFPerTechniqueStatics();
@@ -21,14 +19,14 @@ void DCLFRowStatics()
 #if defined(EMAT) && defined(LANDSCAPE)
 	DCLFTerrainHelperFlags = DCLFRowUint(DCLFMaterialRowAddress, kDCLFMaterialFeatureFlags);
 #endif
-	// A reflection face's draws are reflection draws: the pipeline row is shared with the main view's.
+	// A reflection face's draws share the main view's pipeline row.
 	if (DCLFViewBits.x & kDCLFViewReflection)
 		Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
 }
 
 #if defined(DCLF_DEPTH_ALPHA)
-// The Z-prepass's alpha test alone (DCLF_DEPTH_ALPHA): the colour stage's alpha and tests (TestedAlpha), from the draw's values its
-// vertex stage passed and the object's row. A parallax surface's alpha is the texture's at the unshifted coordinates (DCLFShadePS).
+// The colour stage's alpha and tests (TestedAlpha), from what the vertex stage passed and the object's row. A parallax surface's alpha is the
+// texture's at the unshifted coordinates (DCLFShadePS).
 #	if defined(DCLF_FOLIAGE_ID)
 uint2 main(DCLF_DEPTH_ALPHA_VS_OUTPUT a_input) : SV_Target0
 {
@@ -55,7 +53,7 @@ void main(DCLF_DEPTH_ALPHA_VS_OUTPUT input)
 #	endif
 }
 #else
-// The object's values the DCLF_BINDLESS build's statics hold, assigned once this draw's object word is known.
+// Assigned once the draw's object word is known.
 void DCLFPixelObjectStatics()
 {
 	const DCLFPixelObjectRow row = DCLF_PIXEL_ROW;
@@ -68,14 +66,12 @@ void DCLFPixelObjectStatics()
 	AlphaTestRefRS = row.AlphaTestRef;
 }
 
-// Drawcall Limit Fix's plain draws (DCLF_PULLED): the draw's object word and rows are its sequence's, as its vertex stage read them,
-// by each lane's own instance. A wave can hold quads of several draws, so every texture's and sampler's descriptor index (the
-// material row's, read where used) is NonUniformResourceIndex (DCLF_ROW_INDEX). A quad's four lanes are one primitive's, so one
-// draw's, and their derivatives hold.
-// DCLF_KEYED_DRAWS shades one draw of the wave at a time, so its rows and indices are uniform and are marked so: AMD's and Intel's Vulkan
-// drivers wrap every read marked non-uniform in a loop over the wave's distinct indices, hundreds of them in a terrain stage. Each pass
-// takes at least one lane, so 64 passes are enough for any wave, and the bound keeps a miscompiled exit from losing the device.
-// One call site, and the exit is one compare (AGENTS.md).
+// A wave can hold quads of several draws, so each lane reads the rows of its own instance and the descriptor indices are non-uniform
+// (DCLF_ROW_INDEX). A quad's four lanes are one draw's, so their derivatives hold.
+// DCLF_KEYED_DRAWS shades one draw of the wave at a time, with uniform rows and indices: AMD's and Intel's Vulkan drivers wrap every
+// non-uniform read in a loop over the wave's distinct indices, hundreds of them in a terrain stage. Each pass takes at least one lane, so
+// 64 passes are enough for any wave, and the bound keeps a miscompiled exit from losing the device. One call site, and the exit is one
+// compare (AGENTS.md).
 #	if defined(DCLF_TERRAIN_BAKE)
 #		define DCLF_PULLED_OUTPUT uint4
 #		define DCLF_PULLED_SEMANTIC : SV_Target0
@@ -112,8 +108,8 @@ float3 FoliageUnpackAxis(uint a_packed)
 	return normalize(n);
 }
 
-// The homogeneous edge functions of the triangle's clip vertices at a pixel position. Over their sum they are the vertices' weights,
-// perspective-correct, and a triangle that crosses the near plane needs no clipping.
+// Homogeneous edge functions: over their sum they are the vertices' perspective-correct weights, and a triangle that crosses the near plane
+// needs no clipping.
 float3 FoliageEdges(float4 a_clip[3], float2 a_pixel, float2 a_size)
 {
 	const float2 ndc = float2(a_pixel.x / a_size.x * 2.0 - 1.0, 1.0 - a_pixel.y / a_size.y * 2.0);
@@ -127,8 +123,8 @@ float3 FoliageWeights(float3 a_edges)
 	return a_edges / (sum == 0.0 ? 1.0 : sum);
 }
 
-// One pixel a thread. A group's pixels are one list's, so one pipeline row's and one material row's: the rows, textures and samplers are
-// uniform in it. Every channel is written, as the alpha-tested pipelines' write masks have it.
+// One pixel a thread. A group's pixels are one list's, so the rows, textures and samplers are uniform in it. Every channel is written, as
+// the alpha-tested pipelines' write masks have it.
 [numthreads(64, 1, 1)] void main(uint3 a_group : SV_GroupID, uint a_lane : SV_GroupIndex) {
 	ByteAddressBuffer tables = ResourceDescriptorHeap[FoliageTablesIndex];
 	const uint2 groups = tables.Load2(FoliageBucket * kFoliageBucketStride + kFoliageBucketLightArgs + kFoliageDispatchFirst);
@@ -166,9 +162,9 @@ float3 FoliageWeights(float3 a_edges)
 	const float3 weights10 = FoliageWeights(FoliageEdges(clip, quad + float2(1, 0), size));
 	const float3 weights01 = FoliageWeights(FoliageEdges(clip, quad + float2(0, 1), size));
 
-	// Something drawn after the IDs can own the pixel's depth: the triangle's depth is then not the pixel's. The rasterizer snaps vertices to
-	// 1/256 of a pixel, which moves the depth by that much of its slope. The test allows 1/16 of a pixel, and a few steps of the depth
-	// format. What it lets through is drawn over by the pixel's owner. A triangle nearer than the depth has no owner over it.
+	// Something drawn after the IDs can own the pixel's depth. The rasterizer snaps vertices to 1/256 of a pixel, which moves the depth by that
+	// much of its slope, so the test allows 1/16 of a pixel and a few steps of the depth format. What it lets through is drawn over by the
+	// pixel's owner. A triangle nearer than the depth has no owner over it.
 	Texture2D<float> depthTexture = ResourceDescriptorHeap[FoliageDepthIndex];
 	const float depth = depthTexture.Load(int3(pixel, 0));
 	const float3 clipZ = float3(clip[0].z, clip[1].z, clip[2].z), clipW = float3(clip[0].w, clip[1].w, clip[2].w);
@@ -244,11 +240,10 @@ float3 FoliageWeights(float3 a_edges)
 	input.Color = FOLIAGE_INTERPOLATE(colour, weights);
 	input.ModelPosition = FOLIAGE_INTERPOLATE(model, weights);
 	input.DCLFDrawInstance = number;
-	// The triangle's winding on the screen, from the determinant of its clip vertices.
 	const PS_OUTPUT output = DCLFPulledPixel(input, (dot(edges, clipW) > 0.0) == (FoliageFrontCCW != 0), number);
 	const float4 values[8] = { output.Diffuse, output.MotionVectors, output.NormalGlossiness, output.Albedo, output.Specular, output.Reflectance, output.Masks, output.Masks2 };
 #		if defined(DCLF_FOLIAGE_CHECK)
-	// The raster draws shaded the pixel too, before this. The motion is compared in pixels, the rest relative to the larger value.
+	// The raster draws shaded the pixel before this. The motion is compared in pixels, the rest relative to the larger value.
 	RWByteAddressBuffer differences = ResourceDescriptorHeap[FoliageCountsIndex];
 	uint apartTargets = 0;
 	[unroll] for (uint t = 0; t < 8; ++t)
@@ -259,7 +254,7 @@ float3 FoliageWeights(float3 a_edges)
 		const float4 value = t == 1 ? clamp(values[t], -65504.0, 65504.0) : values[t];
 		const float4 apart = t == 1 ? max(abs(drawn - value) - max(abs(drawn), abs(value)) / 1024.0, 0.0) : abs(drawn - value);
 		const float4 relative = apart / max(max(abs(drawn), abs(values[t])), 0.125);
-		// Not the alpha, which some of the formats don't hold: each target has the same.
+		// Not the alpha, which some of the formats don't hold.
 		const float difference = t == 1 ? max(apart.x * size.x, apart.y * size.y) : max(max(relative.x, relative.y), relative.z);
 		uint ignored;
 		if (!(difference <= 1.0 / 16.0))
@@ -289,9 +284,9 @@ float3 FoliageWeights(float3 a_edges)
 	DCLF_PULLED_OUTPUT main(PS_INPUT input, bool frontFace : SV_IsFrontFace) DCLF_PULLED_SEMANTIC {
 #		if defined(DCLF_KEYED_DRAWS)
 		DCLF_PULLED_OUTPUT psout = (DCLF_PULLED_OUTPUT)0;
-		// Not DCLF_FOR_EACH_DRAW: on its last pass each lane takes its own draw, so a compiler may treat the draw as one that differs
-		// between lanes. This build marks the draw's rows and textures as uniform, and it exists to have them read once a wave. So
-		// drawInstance is the first lane's on every pass, and a lane that no pass served would write zero.
+		// Not DCLF_FOR_EACH_DRAW: on its last pass each lane takes its own draw, so a compiler may treat the draw as non-uniform, and this build
+		// exists to have the rows and textures read once a wave. So drawInstance is the first lane's on every pass, and a lane that no pass
+		// served would write zero.
 		[loop] for (uint pass = 0; pass < DCLF_MAX_WAVE_LANES; ++pass)
 		{
 			const uint drawInstance = WaveReadLaneFirst(input.DCLFDrawInstance);

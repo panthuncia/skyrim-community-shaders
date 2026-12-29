@@ -1,29 +1,24 @@
 #ifndef __NAMESPACED_CBUFFER_DEPENDENCY_HLSL__
 #define __NAMESPACED_CBUFFER_DEPENDENCY_HLSL__
 
-// DXC puts the members of a cbuffer declared inside a namespace at global scope: NS::member does not resolve, and names can collide
-// with other globals. Members of such cbuffers are therefore declared as NSCB(NS, name), which gives them the namespace as a prefix,
-// and NSCB_ALIAS / NSCB_ARRAY_ALIAS, placed in the namespace after the cbuffer, give them back their names there.
+// DXC puts the members of a cbuffer declared inside a namespace at global scope: NS::member does not resolve, and names can collide. So
+// they are declared as NSCB(NS, name), with the namespace as a prefix, and NSCB_ALIAS / NSCB_ARRAY_ALIAS after the cbuffer give them
+// back their names there.
 #define NSCB(ns, name) ns##_##name
 #define NSCB_ALIAS(ns, type, name) static const type name = ns##_##name;
 #define NSCB_ARRAY_ALIAS(ns, type, name, count) static const type name[count] = ns##_##name;
 
-// CS's shared constant buffers (FrameBuffer b12, SharedData b5, FeatureData b6, Permutation b4) are declared with the
-// ORG_SHARED_* macros below. By default they are the cbuffers above. An ORG pass shader
-// (CS_ORG_BINDLESS) that defines ORG_SHARED_CONSTANTS reads them from the descriptor heap instead: each becomes a
-// struct, read as a ConstantBuffer through the handle its push block holds (a SHARED entry in
-// Common/OrgResources.hlsli), and the aliases give its members back their names in the namespace. Shader bodies
-// read SharedData::BufferDim and the rest unchanged in both forms.
+// CS's shared constant buffers (FrameBuffer b12, SharedData b5, FeatureData b6, Permutation b4). By default they are cbuffers as above. An
+// ORG pass shader that defines ORG_SHARED_CONSTANTS reads each as a ConstantBuffer from the descriptor heap instead, through the handle
+// in its push block (the SHARED entry, Common/OrgResources.hlsli). Shader bodies are the same in both forms.
 // - ORG_SHARED_CBUFFER(cbuffer, view, register): opens the cbuffer, or the view's struct.
 // - ORG_SHARED_PACKOFFSET(c#): a member's packoffset; none in the struct, whose members are in order.
 // - ORG_SHARED_VIEW(view): after the closing "};". The ConstantBuffer the aliases read.
 // - ORG_SHARED_ALIAS(view, namespace, type, name): as NSCB_ALIAS, reading the view under ORG_SHARED_CONSTANTS.
-// - ORG_SHARED_BOOL: a bool member, a uint in the struct. DXC 1.9 emits invalid SPIR-V for a bool read from a
-//   ConstantBuffer<T>; the aliases still give it as a bool.
+// - ORG_SHARED_BOOL: a uint in the struct, as DXC 1.9 emits invalid SPIR-V for a bool read from a ConstantBuffer<T>.
 #if defined(CS_ORG_BINDLESS) && defined(ORG_SHARED_CONSTANTS)
-// A D3D12 program build (ORG_BOUND_PUSH_TABLES, ORGModuleServices' ComputeProgram) reads each block as a bound constant buffer in space
-// 11, at the register of the push word holding its handle (the SHARED entry is first, so words 0-3). A bound constant buffer's values
-// are free operands on NVIDIA, where a heap-indexed one's cost a register each.
+// A D3D12 program build (ORG_BOUND_PUSH_TABLES) reads each block as a bound constant buffer in space 11, at the register of the push word
+// holding its handle. A bound constant buffer's values are free operands on NVIDIA, where a heap-indexed one's cost a register each.
 #	if defined(ORG_BOUND_PUSH_TABLES)
 #		define ORG_SHARED_HEAP_VIEW(view) ConstantBuffer<OrgSharedValues_##view> OrgSharedView_##view : register(ORG_SHARED_REGISTER_##view, space11);
 #		define ORG_SHARED_REGISTER_FrameBuffer b0
@@ -37,11 +32,9 @@
 #	define ORG_SHARED_PACKOFFSET(c)
 #	define ORG_SHARED_BOOL uint
 #	if defined(ORG_SHARED_FRAMEBUFFER_AT)
-// An ORG pass that draws an engine draw in its place (EnginePorts/ImageSpace) reads FrameBuffer from the bytes that
-// draw had bound at b12, which the engine-constants capture copied: ORG_SHARED_FRAMEBUFFER_AT names the shader's latched
-// location (OrgEngineConstantsAt: FrameSrv, FrameOffset). The struct is loaded raw. DXIL keeps its members' row_major in a
-// templated raw load, but DXC's SPIR-V ignores it and reads each matrix column by column, so on SPIR-V the aliases transpose
-// the matrices back: every backend then reads the matrices the cbuffer would hold.
+// An ORG pass that draws an engine draw in its place reads FrameBuffer from the bytes that draw had bound at b12:
+// ORG_SHARED_FRAMEBUFFER_AT names the shader's latched OrgEngineConstantsAt. DXIL keeps the members' row_major in a templated raw load,
+// but DXC's SPIR-V reads each matrix column by column, so there the aliases transpose the matrices back.
 float4 OrgSharedRawValue(float4 a_value) { return a_value; }
 float4x4 OrgSharedRawValue(float4x4 a_value)
 {
@@ -54,7 +47,7 @@ float4x4 OrgSharedRawValue(float4x4 a_value)
 #		define ORG_SHARED_FIX_FrameBuffer(value) OrgSharedRawValue(value)
 #		define ORG_SHARED_VIEW(view) ORG_SHARED_VIEW_##view
 #		if defined(ORG_ENGINE_CONSTANT_VIEWS) && !defined(ORG_SHARED_FRAMEBUFFER_RAW)
-// The same bytes through their constant buffer view, which D3D12 reads faster (Common/OrgEngineConstants.hlsli).
+// D3D12 reads the same bytes faster through their constant buffer view (Common/OrgEngineConstants.hlsli).
 #			define ORG_SHARED_VIEW_FrameBuffer static ConstantBuffer<OrgSharedValues_FrameBuffer> OrgSharedView_FrameBuffer = ResourceDescriptorHeap[ORG_SHARED_FRAMEBUFFER_AT.FrameView];
 #		else
 #			define ORG_SHARED_VIEW_FrameBuffer                                                                                  \

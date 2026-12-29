@@ -15,20 +15,16 @@ namespace SceneRenderer
 	struct BindlessPlacement;
 
 	/**
-	 * @brief Placement rows for geometry under NiBillboardNodes, which DCLF turns to the camera each render draws with.
-	 *
-	 * The engine turns a billboard during culling (NiBillboardNode::OnVisible, AE 71063), so the worlds below one are those of
-	 * whichever camera culled it last. DCLF reads none of them. A sample holds what the turn starts from, and the frame values' upload
-	 * turns it, after the presentation blend and with the render's drawn camera, so every pass reads one finished row.
-	 *
-	 * Only a camera's cull turns a billboard in the engine, never a light's, so shadows use the main camera's turn there too.
+	 * @brief Rows for geometry under NiBillboardNodes, which the engine turns to whichever camera culls them (NiBillboardNode::OnVisible,
+	 * AE 71063). DCLF samples what the turn starts from, and the frame values' upload turns it after the presentation blend, to the render's
+	 * drawn camera. Shadows use the main camera's turn, since a light's cull turns none in the engine either.
 	 */
 	namespace PlacementRows
 	{
-		/** @brief An NiBillboardNode's face mode, userFlags (+0x128) & 7. */
+		/** @brief userFlags (+0x128) & 7. */
 		std::uint32_t BillboardFaceMode(const void* a_node);
 
-		/** @brief A camera's world axes and position, as AE 71061 reads them: its rotation's columns are forward, up and right. */
+		/** @brief As AE 71061 reads a camera: its rotation's columns are forward, up and right. */
 		struct Viewer
 		{
 			RE::NiPoint3 forward, up, right, eye;
@@ -40,36 +36,33 @@ namespace SceneRenderer
 			}
 		};
 
-		/** @brief A billboard node's rotation as AE 71061 turns it to a camera, from its rotation and place before the turn. */
+		/** @brief A billboard's rotation turned to a camera, as AE 71061 does it. */
 		RE::NiMatrix3 TurnedRotation(const RE::NiMatrix3& a_base, const RE::NiPoint3& a_pivot, std::uint32_t a_mode, const Viewer& a_camera);
 
 		/**
-		 * @brief What a geometry under n billboards is turned from, as rows of four floats with no padding, so it compares and hashes by
-		 * its bytes: n + 1 matrices of three rows (the outermost billboard's world before its turn, then from each billboard to the next
-		 * one below it, and from the last to the geometry), for a skin whose bones hang under the last billboard two matrices a bone
-		 * (from that billboard to the skin's space with every lag at rest, then the lag as a translation in the world), the model bound, and
-		 * a row for each billboard whose x is its face mode and whose y is n.
+		 * @brief What a geometry under n billboards is turned from, as rows of four floats without padding, so it hashes by its bytes:
+		 * - n + 1 matrices of three rows: the outermost billboard's world before its turn, each billboard to the next, the last to the geometry.
+		 * - For a skin whose bones hang under the last billboard, two matrices a bone: that billboard to the skin's space with every lag at rest,
+		 *   and the lag as a translation in the world.
+		 * - The model bound, then a row per billboard: x its face mode, y n.
 		 */
 		using TurnRows = std::vector<std::array<float, 4>>;
 		using Turn = std::shared_ptr<const TurnRows>;
 		inline std::uint32_t TurnBillboards(const TurnRows& a_turn) { return static_cast<std::uint32_t>(a_turn.back()[1]); }
-		/** @brief The rows that blend, all of them matrices. */
+		/** @brief The matrices' rows, which blend. */
 		inline std::uint32_t TurnBlendedRows(const TurnRows& a_turn) { return static_cast<std::uint32_t>(a_turn.size()) - 1 - TurnBillboards(a_turn); }
 		inline std::uint32_t TurnBones(const TurnRows& a_turn) { return (TurnBlendedRows(a_turn) - 3 * (TurnBillboards(a_turn) + 1)) / 6; }
-		/** @brief The palette rows a_turn gives, three a bone. 0 when the geometry has no skin or its bones don't all hang under its last billboard. */
+		/** @brief Three a bone. 0 without a skin whose bones all hang under the last billboard. */
 		inline std::uint32_t TurnPaletteRows(const TurnRows& a_turn) { return 3 * TurnBones(a_turn); }
 		inline bool SameTurn(const Turn& a_a, const Turn& a_b) { return a_a == a_b || (a_a && a_b && *a_a == *a_b); }
 
 		/**
-		 * @brief A geometry's turn, or null when no billboard is above it or it is a particle system, which is not placed by its own world.
-		 * With one, a_out's world and bound are the unturned ones, which no cull changes. Reads the engine.
+		 * @brief Reads the engine. Null when no billboard is above the geometry or it is a particle system, which isn't placed by its own world.
+		 * With a turn, a_out's world and bound are the unturned ones.
 		 */
 		Turn SampleTurn(const RE::BSGeometry& a_geometry, BindlessPlacement& a_out);
 
-		/**
-		 * @brief The world and bound of a_turn's geometry seen from a_camera, and its TurnPaletteRows rows in a_palette (four floats each).
-		 * a_rows: its TurnBlendedRows rows, or blended ones in their place.
-		 */
+		/** @brief The world, bound and TurnPaletteRows rows seen from a_camera. a_rows: a_turn's TurnBlendedRows rows, or blended ones. */
 		void TurnTo(const TurnRows& a_turn, const float* a_rows, const Viewer& a_camera, float (&a_world)[12], float (&a_bound)[4], float* a_palette);
 	}
 }

@@ -1,10 +1,4 @@
-// FrameValues: which drawn rows each upload changed (DrawnChanges.h).
-
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
-
-#include "Utils/Zones.h"
-
-#include <algorithm>
 
 namespace SceneRenderer
 {
@@ -29,7 +23,7 @@ namespace SceneRenderer
 	void DrawnChanges::Rows::Follow(const Kept& a_rows, std::uint64_t a_upload)
 	{
 		changed.resize(a_rows.Size(), static_cast<std::uint32_t>(a_upload));
-		// Without a journal to follow, any row may be another one than before.
+		// Without a journal any row may be another one than before.
 		if (!journal)
 			all = a_upload;
 		else
@@ -57,7 +51,7 @@ namespace SceneRenderer
 		c.placements.Follow(drawn.rows, a_job.seq);
 		c.palettes.Follow(drawn.palettes, a_job.seq);
 		c.shading.Follow(drawn.shading, a_job.seq);
-		// The late poses replace these in this render only. The next upload marks them again.
+		// In this render only: the next upload marks them again.
 		if (late) {
 			for (const std::uint32_t slot : lateRows.placementSlots)
 				c.placements.Mark(slot, 1, a_job.seq);
@@ -74,7 +68,7 @@ namespace SceneRenderer
 	{
 		auto& s = *impl;
 		s.changesWanted = true;
-		// The uploads follow the changes from the next one on. Until then any row may be a new one.
+		// Until the next upload, any row may be a new one.
 		static const DrawnChanges unknown;
 		if (!s.kicked || !s.changesReady) {
 			a_then(unknown);

@@ -1,4 +1,3 @@
-// The engine's state tables and the decal depth-bias selection.
 
 #include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -50,7 +49,7 @@ namespace SceneRenderer
 
 	std::uint32_t DecalDepthBiasMode(std::uint32_t a_decalGroup, bool a_variant)
 	{
-		// The byte the ToggleDepthBias console command flips, read by AE 106586. The same logic on SE 1.5.97.
+		// The byte the ToggleDepthBias console command flips, read by AE 106586.
 		static const REL::Relocation<std::uint8_t*> depthBiasEnabled{ REL::Offset(Engine::Address::kDepthBiasEnabled) };
 		const std::uint32_t variant = a_variant ? 1u : 0u;
 		switch (a_decalGroup) {

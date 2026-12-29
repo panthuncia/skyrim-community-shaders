@@ -1,5 +1,3 @@
-// GeometryPort.h's SetupGeometry port: the game half's PipelineFrame sample and the pure block writers.
-
 #include "SceneRenderer/Shading/GeometryPort.h"
 #include "Snapshot/EngineReads.h"
 
@@ -8,11 +6,6 @@
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Snapshot/CopyGroup.h"
-
-#include <algorithm>
-#include <bit>
-#include <cstring>
-#include <type_traits>
 
 #include "Features/LinearLighting.h"
 #include "Globals.h"
@@ -26,7 +19,7 @@ namespace SceneRenderer::GeometryPort
 
 		static_assert(std::is_same_v<FrameLighting, std::array<float, 24>>);
 
-		// Address Library ids SetupGeometry (AE 107300) reads.
+		// Read by SetupGeometry (AE 107300).
 		constexpr Engine::Offset kVec3NormalizeImport{ { 417053 }, { 228300 } };  // D3DXVec3Normalize's IAT slot (the thunk at AE 109818)
 		constexpr std::size_t kImageSpaceHdr = 0xe0;
 		constexpr std::size_t kBSLightNiLight = 0x48;  // BSLight -> NiLight*
@@ -41,16 +34,16 @@ namespace SceneRenderer::GeometryPort
 		constexpr Engine::Offset kAmbientSpecularGlobal{ { 390997 }, { 513256 } };  // BSShaderManager::State+0xfc: tint xyz, Fresnel power w
 
 		/**
-		 * @brief Whether SSE Engine Fixes' BSLightingAmbientSpecular fix is in SetupGeometry. The fix jmp5s over the Specular test
-		 * `test dword [r13+0x94], 0x200` (41 F7 85 94 00 00 00 00 02 00 00), at a build-dependent offset: AE 107300 + 0x1271 on 1.6.1170.
-		 * It then copies the ambient specular at AE 390997 into PerGeometry PS 6. Found by the instruction: the whole test means absent,
-		 * the jmp5 plus the test's last six bytes means present. Checked after load, since SKSE plugins patch at load.
+		 * @brief Whether SSE Engine Fixes' BSLightingAmbientSpecular fix is in SetupGeometry. It jmp5s over the Specular test
+		 * `test dword [r13+0x94], 0x200` (41 F7 85 94 00 00 00 00 02 00 00), at a build-dependent offset (AE 107300 + 0x1271 on 1.6.1170), and
+		 * copies AE 390997 into PerGeometry PS 6. The whole test means absent, a jmp5 plus the test's last six bytes means present. Checked
+		 * after load, since SKSE plugins patch at load.
 		 */
 		bool AmbientSpecularFixInstalled()
 		{
 			static const bool installed = [] {
 				constexpr std::uint8_t kTest[] = { 0x41, 0xf7, 0x85, 0x94, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00 };
-				const std::size_t kScan = REL::Module::IsSE() ? 0xc66 : 0x1600;  // SetupGeometry's length. SE outlines much of it.
+				const std::size_t kScan = REL::Module::IsSE() ? 0xc66 : 0x1600;  // SetupGeometry's length. SE outlines much of it
 				const auto* code = reinterpret_cast<const std::uint8_t*>(REL::RelocationID(100565, 107300).address());
 				int vanilla = 0, patched = 0;
 				for (std::size_t i = 0; i + sizeof(kTest) <= kScan; ++i) {
@@ -66,29 +59,25 @@ namespace SceneRenderer::GeometryPort
 			return installed;
 		}
 
-		// Lighting variable indices LightingConstants.h does not name.
 		constexpr std::uint32_t kVSWorldMapOverlay = VSVariable("WorldMapOverlayParameters");
 		constexpr std::uint32_t kPSDirLightColor = PSVariable("DirLightColor");
 		constexpr std::uint32_t kPSDirectionalAmbient = PSVariable("DirectionalAmbient");
 		constexpr std::uint32_t kPSWorldMapOverlay = PSVariable("WorldMapOverlayParametersPS");
 		constexpr std::uint32_t kPSAmbientSpecular = PSVariable("AmbientSpecularTintAndFresnelPower");
 
-		// Pass descriptor flags (ShaderCache.h LightingShaderFlags).
+		// ShaderCache.h LightingShaderFlags.
 		constexpr std::uint32_t kSpecular = 1u << 9;
 		constexpr std::uint32_t kAmbientSpecular = 1u << 17;
 		constexpr std::uint32_t kWorldMap = 1u << 18;
 		constexpr std::uint32_t kEyeFlags = 0x21c00u;  // SoftLighting, RimLighting, BackLighting, AmbientSpecular
 
-		/**
-		 * @brief The descriptor SetupGeometry reads at BSLightingShader+0x94: SetupTechnique's, then the pass rules' raw rule,
-		 * with bits 3-5, the lights past the sun, 0 for the template pass.
-		 */
+		/** @brief What SetupGeometry reads at BSLightingShader+0x94 for the template pass, with bits 3-5, the lights past the sun, 0. */
 		std::uint32_t RawTechniqueOf(std::uint32_t a_passDescriptor)
 		{
 			return Extensions::LightingRawTechnique(SetupTechniqueDescriptor(a_passDescriptor)) & ~0x38u;
 		}
 
-		/** @brief Whether SetupGeometry writes EyePosition for a raw technique (its bVar13): Envmap, MultilayerParallax, Eye, Specular, 0x21c00. */
+		/** @brief SetupGeometry's bVar13: Envmap, MultilayerParallax, Eye, Specular, 0x21c00. */
 		bool WritesEye(std::uint32_t a_raw)
 		{
 			const std::uint32_t technique = (a_raw >> 24) & 0x3f;
@@ -100,19 +89,17 @@ namespace SceneRenderer::GeometryPort
 			return &a_block.floats[a_layout.offset[a_variable]];
 		}
 
-		/** @brief Writes the frame's lighting and eye into a block for a raw technique. These are the parts that move every frame. */
+		/** @brief The lighting and eye, which move every frame. */
 		void WriteFrameValues(std::uint32_t a_raw, const PipelineFrame& a_frame, GeometryConstants& a_out)
 		{
 			const auto& vsLayout = LightingVSLayout();
 			const auto& psLayout = LightingPSLayout();
-			// The sun and the ambient for every pass, xyz only. The engine leaves w.
+			// xyz only. The engine leaves w.
 			std::memcpy(VariableAt(a_out.ps, psLayout, kPSDirLightColor), a_frame.dirLightColor, sizeof(a_frame.dirLightColor));
 			std::memcpy(VariableAt(a_out.ps, psLayout, kPSDirLightDirection), a_frame.dirLightDirection, sizeof(a_frame.dirLightDirection));
 			std::memcpy(VariableAt(a_out.ps, psLayout, kPSDirectionalAmbient), a_frame.directionalAmbient, sizeof(a_frame.directionalAmbient));
-			// EyePosition xyz, for the passes that write it, True PBR's AmbientSpecular included.
 			if (WritesEye(a_raw))
 				std::memcpy(VariableAt(a_out.vs, vsLayout, kVSEyePosition), a_frame.eyePosition, sizeof(a_frame.eyePosition));
-			// AmbientSpecularTintAndFresnelPower, all four, for AmbientSpecular passes where Engine Fixes' patch writes it.
 			if ((a_raw & kAmbientSpecular) && a_frame.ambientSpecularFix)
 				std::memcpy(VariableAt(a_out.ps, psLayout, kPSAmbientSpecular), a_frame.ambientSpecular, sizeof(a_frame.ambientSpecular));
 		}
@@ -126,7 +113,7 @@ namespace SceneRenderer::GeometryPort
 
 	PipelineFrame SamplePipelineFrame()
 	{
-		// The sun: ShadowSceneNode[0]->sunLight. SetupGeometry reads it through BSLight+0x48.
+		// SetupGeometry reads it through BSLight+0x48.
 		const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
 		auto* sceneNode = shaderState ? shaderState->shadowSceneNode[0] : nullptr;
 		return SamplePipelineFrame(sceneNode ? sceneNode->GetRuntimeData().sunLight : nullptr);
@@ -135,7 +122,6 @@ namespace SceneRenderer::GeometryPort
 	PipelineFrame SamplePipelineFrame(const RE::BSLight* a_sun, const float* a_hdr, Units a_units)
 	{
 		Snapshot::CopyGroup::Touch("SamplePipelineFrame");
-		// The sun, the DALC and ambient specular, read from engine globals.
 		CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
 		PipelineFrame frame;
 		const RE::BSLight* sun = a_sun;
@@ -143,13 +129,13 @@ namespace SceneRenderer::GeometryPort
 		const auto* imageSpace = Global<const std::byte* const>(Engine::Address::kImageSpaceManager);
 		if (light && imageSpace) {
 			frame.sun = true;
-			// DirLightColor (AE 107300 + 0x595): the fade times the HDR multiplier, then each channel.
+			// AE 107300 + 0x595: the fade times the HDR multiplier, then each channel.
 			const float fade = At<const float>(light, kNiLightFade);
 			const float scale = fade * (a_hdr ? *a_hdr : At<const float>(imageSpace, kImageSpaceHdr));
 			const auto& linearLighting = globals::features::linearLighting;
 			const auto* niLight = reinterpret_cast<const RE::NiLight*>(light);
-			// Linear Lighting's LightingGeometryUpload rewrites it while it is on or overrides the sun: the colour in the working space,
-			// and an overridden sun's without the HDR multiplier.
+			// Linear Lighting's LightingGeometryUpload rewrites it while it is on or overrides the sun: the colour in the working space, and an overridden
+			// sun's without the HDR multiplier.
 			const bool overridden = linearLighting.IsSunlightOverridden(niLight);
 			const bool working = a_units == Units::Scene && linearLighting.loaded && (linearLighting.IsLinearLightingActive() || overridden);
 			const auto colour = working ? linearLighting.LightColorToWorking(niLight) * (overridden ? fade : scale) :
@@ -157,8 +143,8 @@ namespace SceneRenderer::GeometryPort
 			frame.dirLightColor[0] = colour.red;
 			frame.dirLightColor[1] = colour.green;
 			frame.dirLightColor[2] = colour.blue;
-			// DirLightDirection (AE 107300 + 0x5e2): the direction negated with a sign flip (xorps AE 187065; SE's multiply by -1.0 gives the same bits),
-			// then normalized through the engine's own D3DXVec3Normalize import, so the bits match on this machine.
+			// AE 107300 + 0x5e2: negated with a sign flip (xorps AE 187065; SE's multiply by -1.0 gives the same bits), then normalized through the
+			// engine's own D3DXVec3Normalize import, so the bits match.
 			const float negated[3] = { -At<const float>(light, kNiLightDirection), -At<const float>(light, kNiLightDirection + 4),
 				-At<const float>(light, kNiLightDirection + 8) };
 			using Vec3Normalize = float* (*)(float*, const float*);
@@ -166,7 +152,7 @@ namespace SceneRenderer::GeometryPort
 			normalize(frame.dirLightDirection, negated);
 		}
 
-		// DirectionalAmbient (AE 107300 + 0x917): row r is the 3x3's row r with the column's entry r (floats 9-11) as w.
+		// AE 107300 + 0x917: row r is the 3x3's row r with the column's entry r (floats 9-11) as w.
 		std::optional<::LinearLighting::EngineAmbient> engineAmbient;
 		if (a_units == Units::Engine)
 			engineAmbient = globals::features::linearLighting.GetEngineAmbient();
@@ -178,16 +164,16 @@ namespace SceneRenderer::GeometryPort
 			frame.directionalAmbient[r * 4 + 3] = ambient[9 + r];
 		}
 
-		// SSRParams.xyz (AE 107300 + 0x1243): x, then y + x, then the auxiliary-target switch. addss gives the same bits either way round.
+		// AE 107300 + 0x1243: x, then y + x, then the auxiliary-target switch. addss gives the same bits either way round.
 		frame.ssrParams[0] = Global<const float>(kSsrX);
 		frame.ssrParams[1] = Global<const float>(kSsrY) + Global<const float>(kSsrX);
 		frame.ssrParams[2] = Global<const float>(kSsrAuxiliary);
 
-		// The world map rows (AE 77477: a float4 copy each).
+		// AE 77477: a float4 copy each.
 		std::memcpy(frame.worldMapVS, &Global<const float>(kWorldMapVS), sizeof(frame.worldMapVS));
 		std::memcpy(frame.worldMapPS, &Global<const float>(kWorldMapPS), sizeof(frame.worldMapPS));
 
-		// AmbientSpecularTintAndFresnelPower: Engine Fixes' patch copies the 16 bytes as they are (movups).
+		// Engine Fixes' patch copies the 16 bytes as they are (movups).
 		frame.ambientSpecularFix = AmbientSpecularFixInstalled();
 		std::memcpy(frame.ambientSpecular, engineAmbient ? &engineAmbient->specular.red : &Global<const float>(kAmbientSpecularGlobal), sizeof(frame.ambientSpecular));
 		return frame;
@@ -205,21 +191,21 @@ namespace SceneRenderer::GeometryPort
 
 		WriteFrameValues(raw, a_frame, a_out);
 
-		// NumLightNumShadowLight.xy (AE 107300 + 0xa3c): the raw technique's light counts in bits 3-5 and 6-8. Both point light arrays are then zeroed.
-		// The point light routine (AE 107313) only runs for a light count above 0, so ShadowLightMaskSelect stays unwritten.
+		// AE 107300 + 0xa3c: the raw technique's light counts in bits 3-5 and 6-8. The point light routine (AE 107313) only runs for a light count
+		// above 0, so ShadowLightMaskSelect stays unwritten.
 		float* counts = VariableAt(a_out.ps, psLayout, kPSNumLights);
 		counts[0] = static_cast<float>(static_cast<std::int32_t>((raw >> 3) & 7));
 		counts[1] = static_cast<float>(static_cast<std::int32_t>((raw >> 6) & 7));
 		for (const std::uint32_t v : { kPSPointLightPosition, kPSPointLightColor })
 			std::fill_n(VariableAt(a_out.ps, psLayout, v), psLayout.size[v], 0.0f);
 
-		// The world map rows (AE 107300 + 0x1071), WorldMap passes only.
+		// AE 107300 + 0x1071.
 		if (raw & kWorldMap) {
 			std::memcpy(VariableAt(a_out.vs, vsLayout, kVSWorldMapOverlay), a_frame.worldMapVS, sizeof(a_frame.worldMapVS));
 			std::memcpy(VariableAt(a_out.ps, psLayout, kPSWorldMapOverlay), a_frame.worldMapPS, sizeof(a_frame.worldMapPS));
 		}
 
-		// SSRParams.xyz for every pass. w is the object's specular LOD fade.
+		// For every pass. w is the object's specular LOD fade.
 		float* ssr = VariableAt(a_out.ps, psLayout, kPSSSRParams);
 		std::memcpy(ssr, a_frame.ssrParams, sizeof(a_frame.ssrParams));
 		if (a_forward)

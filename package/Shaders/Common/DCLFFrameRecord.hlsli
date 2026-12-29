@@ -1,26 +1,22 @@
 #ifndef __DCLF_FRAME_RECORD_DEPENDENCY_HLSL__
 #define __DCLF_FRAME_RECORD_DEPENDENCY_HLSL__
 
-// Drawcall Limit Fix's frame record (DrawPipelines.h, DrawBindings) as a stage reads it itself, by its buffer view ref.
+// DCLF's frame record (DrawPipelines.h, DrawBindings) as a stage reads it itself, by its buffer view ref.
 //
-// On Vulkan the pipeline layout maps each register to its entry in the pass's frame record through VK_EXT_descriptor_heap, from the
-// record's device address in the pass's push data. Those addresses, and the block addresses in the record and in a draw's sequence,
-// stay device addresses: the layout reads them. A stage that reads through one turns it into a ref with the record's backings
-// (DCLFRefFromBacking): each is a buffer such an address points into, by its ref and its address.
+// On Vulkan the pipeline layout maps each register to its entry in the record (VK_EXT_descriptor_heap), so the block addresses in it and in
+// a draw's sequence are device addresses. A stage that reads through one turns it into a ref with the record's backings
+// (DCLFRefFromBacking), the buffers such addresses point into.
 //
-// D3D12's layouts hold root constants and tables of the pass's views, so DCLF's FrameSource rewrite (DrawcallLimitFix, SceneRenderer/Gpu/Pipelines/FrameSource.h) turns
-// every register declaration a pulled build has left into one of these: a texture in the pass's bound texture table (space11,
-// FrameTextureTables), a sampler from the heap at the record's index, a constant buffer as the pass's view of its block. A shadow view's
-// layout has no tables, so its textures are read from the heap at the record's index. ShaderPrograms puts this header first in the source of a D3D12 pulled build,
-// before it preprocesses and rewrites it.
+// On D3D12 FrameSource.h's rewrite turns every register a pulled build has left into one of these: a texture in the pass's bound table
+// (space11, FrameTextureTables), a sampler from the heap at the record's index, a constant buffer as the pass's view of its block. A
+// shadow view's layout has no tables, so its textures come from the heap at the record's index. ShaderPrograms puts this header first in
+// such a build's source.
 
 #include "Common/DeviceRef.hlsli"
 
-// The pass's push data after the draw's (DrawPipelines.h, kFramePushBinding): the frame record's device address in words 0 and 1
-// (kFramePushRecord, kShadowPushFrameRecord: the layout's), its ref in words 2 and 3 (kFramePushRecordRef, kShadowPushFrameRecordRef).
-// Only the first row is declared: the shadow views' push words are fewer than the main layout's. A D3D12 shadow view's build
-// (DCLF_D3D12_SHADOW_FRAME) declares its other push words too (DrawPipelines.h, kShadowPushWords: 14), which name its blocks; D3D12
-// checks the block against the layout's root constants, so it ends at word 13.
+// The pass's push data after the draw's (DrawPipelines.h, kFramePushBinding): the frame record's device address for the layout, then its
+// ref. The shadow views push fewer words than the main layout, so only the first row is declared. D3D12 checks the block against the
+// layout's root constants, so a D3D12 shadow view's (kShadowPushWords: 14) ends at word 13.
 cbuffer DCLFFramePush : register(b191)
 {
 	uint2 DCLFFrameRecordWords : packoffset(c0.x);
@@ -35,14 +31,12 @@ cbuffer DCLFFramePush : register(b191)
 #endif
 };
 
-// DrawBindings' parts (DrawPipelines.h): 14 VS and 14 PS block addresses, 128 texture indices, 16 sampler indices, the pass-wide
-// blocks' view indices, then the backings (RecordBacking: ref, address, bytes; 32 bytes each).
+// DrawPipelines.h. A backing (RecordBacking) is its ref, address and bytes in 32 bytes.
 static const uint kDCLFRecordVertexConstants = 0;   // Mirrors offsetof(DrawBindings, vertexConstants)
 static const uint kDCLFRecordPixelConstants = 112;  // Mirrors offsetof(DrawBindings, pixelConstants)
 static const uint kDCLFRecordTextures = 224;        // Mirrors offsetof(DrawBindings, textures)
 static const uint kDCLFRecordSamplers = 736;        // Mirrors offsetof(DrawBindings, samplers)
 static const uint kDCLFRecordBackings = 864;        // Mirrors offsetof(DrawBindings, backings)
-// RecordBackingIndex (DrawPipelines.h).
 static const uint kDCLFBackingFrameConstants = 0;  // Mirrors kBackingFrameConstants
 static const uint kDCLFBackingPipelineRows = 1;    // Mirrors kBackingPipelineRows
 static const uint kDCLFBackingMaterialRows = 2;    // Mirrors kBackingMaterialRows
@@ -50,10 +44,9 @@ static const uint kDCLFBackingAnimatedRows = 3;    // Mirrors kBackingAnimatedRo
 static const uint kDCLFBackingShadowRows = 4;      // Mirrors kBackingShadowRows
 
 #if defined(DCLF_D3D12_FRAME) && !defined(__spirv__)
-// A D3D12 build reads the record as a constant buffer: a main layout's is bound, after the pass-wide blocks in their table
-// (DrawPipelines.h, kFrameTableRecord), and a shadow view's is in the heap at a push word's index (kShadowPushRecordView). Its heap
-// indices are then constants of the draw: a raw load of each would hold a register from the stage's start to the texture's last read,
-// and a shadow view's alpha-tested pixel stage would wait for it before its only sample.
+// A D3D12 build reads the record as a constant buffer: bound in a main layout (kFrameTableRecord), in the heap at a push word's index in a
+// shadow view (kShadowPushRecordView). Its heap indices are then constants of the draw. A raw load of each would hold a register until
+// the texture's last read, and a shadow view's alpha test would wait for it.
 struct DCLFFrameRecordBlock
 {
 	uint4 Rows[64];  // DrawBindings
@@ -66,22 +59,21 @@ ConstantBuffer<DCLFFrameRecordBlock> DCLFFrameRecordView : register(b16, space9)
 // a_byte and a_backing are literals, or uniform.
 uint DCLFFrameRecordWord(uint a_byte) { return DCLFFrameRecordView.Rows[a_byte >> 4][(a_byte >> 2) & 3u]; }
 
-// Backing a_backing's ref (xy) and device address (zw).
+// Its ref (xy) and device address (zw).
 uint4 DCLFRecordBacking(uint a_backing) { return DCLFFrameRecordView.Rows[(kDCLFRecordBackings >> 4) + 2 * a_backing]; }
 #else
-// The record is the pass's (its ref pushed), the same for every lane: its loads are uniform (DeviceLoadUniform).
+// The same for every lane, so its loads are uniform.
 uint DCLFFrameRecordWord(uint a_byte) { return DeviceLoadUniform(uint, DeviceRefAdd(DCLFFrameRecordRef, a_byte)); }
 
-// Backing a_backing's ref (xy) and device address (zw).
+// Its ref (xy) and device address (zw).
 uint4 DCLFRecordBacking(uint a_backing) { return DeviceLoadUniform(uint4, DeviceRefAdd(DCLFFrameRecordRef, kDCLFRecordBackings + 32 * a_backing)); }
 #endif
-// A device address into backing a_backing as a ref (the null ref for 0).
+// The null ref for 0.
 DeviceRef DCLFRefFromBacking(uint a_backing, uint2 a_address)
 {
 	const uint4 backing = DCLFRecordBacking(a_backing);
 	return DeviceRefFromVA(backing.xy, backing.zw, a_address);
 }
-// Whether a_address is in backing a_backing (its bytes after its address).
 bool DCLFInBacking(uint a_backing, uint2 a_address)
 {
 	const uint4 backing = DCLFRecordBacking(a_backing);
@@ -89,8 +81,7 @@ bool DCLFInBacking(uint a_backing, uint2 a_address)
 	const uint64_t at = ((uint64_t(a_address.y) << 32) | uint64_t(a_address.x)) - ((uint64_t(backing.w) << 32) | uint64_t(backing.z));
 	return any(backing.zw != 0) && at < uint64_t(bytes);
 }
-// A material row's device address (a sequence's: BuildDrawsCS's MaterialRowAddress) as a ref: in the frame's copy of the animated rows
-// when it is there, else in the installed material rows.
+// The address is a sequence's: in the frame's copy of the animated rows, else in the installed ones.
 DeviceRef DCLFMaterialRowRef(uint2 a_address)
 {
 	return DCLFRefFromBacking(DCLFInBacking(kDCLFBackingAnimatedRows, a_address) ? kDCLFBackingAnimatedRows : kDCLFBackingMaterialRows, a_address);
@@ -101,7 +92,7 @@ DeviceRef DCLFMaterialRowRef(uint2 a_address)
 uint DCLFFrameTextureIndex(uint a_register) { return DCLFFrameRecordWord(kDCLFRecordTextures + 4 * a_register); }
 uint DCLFFrameSamplerIndex(uint a_register) { return DCLFFrameRecordWord(kDCLFRecordSamplers + 4 * a_register); }
 
-// A block the pass gives by address only (DrawBindings' vertexConstants or pixelConstants, in the frame constants): its ref.
+// For a block the pass gives by address only (DrawBindings' vertexConstants or pixelConstants).
 DeviceRef DCLFFrameBlockSpan(bool a_pixel, uint a_register)
 {
 	const uint at = (a_pixel ? kDCLFRecordPixelConstants : kDCLFRecordVertexConstants) + 8 * a_register;
@@ -109,20 +100,19 @@ DeviceRef DCLFFrameBlockSpan(bool a_pixel, uint a_register)
 }
 float4 DCLFSpanRegister(DeviceRef a_block, uint a_register)
 {
-	// A pass block's ref, from the record: uniform.
 	return asfloat(DeviceLoadUniform(uint4, DeviceRefAdd(a_block, 16 * a_register)));
 }
 
-// A block read register by register (its members placed with packoffset): the largest constant buffer.
+// Read register by register (packoffset): the largest constant buffer.
 struct DCLFRawBlock
 {
 	float4 r[4096];
 };
 
 #	if defined(DCLF_D3D12_SHADOW_FRAME)
-// A shadow view's blocks (FrameSource's shadow rewrite), as its layout maps them on Vulkan (ShadowLayoutRanges): PerTechnique (b0) the
-// view block, VS_PerFrame (b12) its copy, any other register the zero block, by ref; SharedData (b5) and FeatureData (b6) by view.
-// The register is a literal, so each folds to one push word.
+// As a shadow view's layout maps them on Vulkan (ShadowLayoutRanges): PerTechnique (b0) the view block, VS_PerFrame (b12) its copy, any
+// other register the zero block, by ref; SharedData (b5) and FeatureData (b6) by view. The register is a literal, so each folds to one
+// push word.
 DeviceRef DCLFShadowBlockRef(uint a_register)
 {
 	return a_register == 0 ? DCLFShadowPushViewBlocks.xy : (a_register == 12 ? DCLFShadowPushViewBlocks.zw : DCLFShadowPushArena.xy);

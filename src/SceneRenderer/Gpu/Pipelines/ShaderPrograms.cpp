@@ -1,5 +1,3 @@
-// The stage cache, the compile requests and the pipeline lane's program entries.
-
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/ShaderDebugInfo.h"
@@ -12,25 +10,6 @@
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Shadow/ShadowTechniques.h"
 #include "Utils/Zones.h"
-
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <bit>
-#include <cctype>
-#include <chrono>
-#include <cstring>
-#include <fstream>
-#include <iterator>
-#include <mutex>
-#include <regex>
-#include <span>
-#include <sstream>
-#include <string_view>
-#include <tuple>
-#include <unordered_set>
-
-#include <Tracy/Tracy.hpp>
 
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -54,16 +33,15 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		/** @brief The kind of program entry waiting for a stage. */
 		enum class StageUser : std::uint8_t
 		{
 			Lighting,
 			Shadow,
 			Forward,
-			// A draw family's user is DrawFamily or DrawFamilyForward plus its index.
+			// DrawFamily or DrawFamilyForward plus the draw family's index.
 			DrawFamily,
 			DrawFamilyForward = DrawFamily + kDrawFamilyLanes,
-			Family = DrawFamilyForward + kDrawFamilyLanes  // a family's is Family + its index
+			Family = DrawFamilyForward + kDrawFamilyLanes  // plus the program family's index
 		};
 
 		StageUser FamilyUser(Api::ProgramFamily a_family) { return static_cast<StageUser>(static_cast<std::uint8_t>(StageUser::Family) + static_cast<std::uint8_t>(a_family)); }
@@ -86,7 +64,6 @@ namespace SceneRenderer
 		constexpr const char* kUtilitySourcePath = "Data/Shaders/Utility.hlsl";
 		constexpr const char* kShaderDirectory = RenderGraphRuntime::kShaderDirectory;
 
-		/** @brief Which file a stage compiles from: Lighting's, Utility's, or one of a family's own. */
 		enum class SourceKind : std::uint8_t
 		{
 			Lighting,
@@ -100,15 +77,14 @@ namespace SceneRenderer
 			return std::wstring(a_value.begin(), a_value.end());
 		}
 
-		// Debug info only in developer mode on a dev build, or with CS_DCLF_SHADER_DEBUG=1 (RenderGraph::ShaderDebugInfo), still optimized.
-		// There is deliberately no -Od form. Unoptimized code reads per-frame constant buffers the epochs do not supply, so DCLF would draw nothing.
+		// Developer mode on a dev build, or CS_DCLF_SHADER_DEBUG=1. Still optimized: unoptimized code reads per-frame constant buffers the
+		// epochs do not supply, so DCLF would draw nothing.
 		bool ShaderDebug()
 		{
 			return ::RenderGraph::ShaderDebugInfo();
 		}
 
-		// Copy the shader tree out of MO2's virtual file system so a debugger outside it can find the sources.
-		// Keeps the Data/Shaders layout and only writes files newer than their copy.
+		// Copies the shader tree out of MO2's virtual file system, so a debugger outside it can find the sources.
 		void SnapshotSources(const std::vector<std::filesystem::path>& a_files)
 		{
 			auto root = std::filesystem::path(SwitchValue(Switch::ShaderSourceDir));
@@ -123,7 +99,7 @@ namespace SceneRenderer
 			for (const auto& file : a_files) {
 				std::error_code ec;
 				const auto destination = root / file.lexically_normal();
-				// copy_options::update_existing fails every file through the VFS, so compare size and time by hand.
+				// copy_options::update_existing fails every file through the VFS.
 				std::error_code sizeError, timeError;
 				const auto size = std::filesystem::file_size(destination, sizeError);
 				const auto written = std::filesystem::last_write_time(destination, timeError);
@@ -144,7 +120,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/** @brief A stage's key in the stage cache: its kind and descriptor, then the runtime descriptors it takes as literals. */
+		/** @brief A stage's kind and descriptor, then the runtime descriptors it takes as literals. */
 		struct StageKey
 		{
 			std::uint64_t base = 0;
@@ -160,13 +136,13 @@ namespace SceneRenderer
 			return held;
 		}
 
-		/** @brief One stage's compile. Kept for the process, as the programs are. */
+		/** @brief Kept for the process, as the programs are. */
 		struct Stage
 		{
 			StageKey key;
 			std::shared_ptr<const org::services::ShaderArtifact> artifact;  // written once, before done
 			std::atomic<bool> done{ false };
-			// A pulled vertex stage's attributes, written before the stage is shared. 0 otherwise.
+			// Written before the stage is shared. 0 for an unpulled one.
 			std::uint32_t vertexAttributes = 0;
 			std::uint64_t sourcesGeneration = 0;
 
@@ -178,10 +154,10 @@ namespace SceneRenderer
 		};
 		using StagePtr = std::shared_ptr<Stage>;
 
-		/** @brief Completed stage keys, pushed from any thread and drained by the pipeline lane. */
+		/** @brief Pushed from any thread, drained by the pipeline lane. */
 		RenderGraph::Frame::EventQueue<StageKey>& StageCompletions()
 		{
-			// Never destroyed, because a compile may complete while the process tears down.
+			// Never destroyed: a compile may complete while the process tears down.
 			static auto* queue = new RenderGraph::Frame::EventQueue<StageKey>;
 			return *queue;
 		}
@@ -197,10 +173,10 @@ namespace SceneRenderer
 	struct ShaderPrograms::ProgramEntry
 	{
 		std::array<StagePtr, N> stages;
-		std::uint8_t remaining = 0;  // stages not completed when requested
+		std::uint8_t remaining = 0;
 		std::shared_ptr<P> program;  // shared with the builds made from it
 		bool failed = false;
-		std::string error;          // a failed stage's name and messages; empty without a compiler
+		std::string error;          // a failed stage's name and messages. Empty without a compiler
 		std::uint8_t onDemand = 0;  // stages no precompile had asked for
 		std::chrono::steady_clock::time_point requested;
 	};
@@ -235,10 +211,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/**
-		 * @brief CS_DCLF_STAGE_DUMP=<dir> writes stages.jsonl, with what is needed to compile the same stages offline.
-		 * Any thread. The file is truncated at a launch's first line.
-		 */
+		/** @brief CS_DCLF_STAGE_DUMP=<dir>: stages.jsonl, to compile the same stages offline. Any thread. Truncated at a launch's first line. */
 		void DumpStageLine(const std::string& a_line)
 		{
 			static const std::string directory = SwitchValue(Switch::StageDump);
@@ -293,7 +266,6 @@ namespace SceneRenderer
 			return bytes;
 		}
 
-		// The rewrite's game inputs: the material textures, the shadow mask and the rows' samplers.
 		static_assert(PulledSource::kEngineTextures == kPixelTextureSlots && PulledSource::kFeatureTextures == Extensions::kFeatureTextureSlots);
 		PulledSource::Options PulledOptions(const std::unordered_set<std::string>& a_eager)
 		{
@@ -306,8 +278,8 @@ namespace SceneRenderer
 		}
 
 		/**
-		 * @brief Reads the file a_path into a_source, and with a_pulled also its form for the pulled builds. DCLF ships these files with CS and
-		 * can't draw without them, so a first read that fails ends the game. On a reload both keep what they hold, the last that worked.
+		 * @brief Reads a_path into a_source, and its pulled form into a_pulled. DCLF ships these files and can't draw without them, so a first read
+		 * that fails ends the game. On a reload both keep what they hold.
 		 */
 		void ReadSource(std::string_view a_path, bool a_first, std::vector<std::byte>& a_source, std::vector<std::byte>* a_pulled = nullptr,
 			const PulledSource::Options& a_options = {})
@@ -333,10 +305,10 @@ namespace SceneRenderer
 		}
 	}
 
-	/** @brief The shader files of one sources generation. Includes are not listed, since the compiler records what each stage opens. Immutable. */
+	/** @brief The shader files of one sources generation, without includes, which the compiler records per stage. Immutable. */
 	struct ShaderPrograms::Sources
 	{
-		/** @brief Reads the files. a_previous is the generation before, null for the first. */
+		/** @brief a_previous is null for the first. */
 		Sources(std::uint64_t a_generation, const Sources* a_previous);
 
 		std::uint64_t generation = 0;
@@ -346,7 +318,6 @@ namespace SceneRenderer
 		std::array<std::vector<std::byte>, kDrawFamilyLanes> drawFamilySources;
 		std::array<std::vector<std::byte>, Extensions::kProgramFamilies> familySources, familyPulledSources;
 
-		/** @brief Where a stage compiles from, and its name for logs. */
 		struct Resolved
 		{
 			std::span<const std::byte> source;
@@ -354,7 +325,6 @@ namespace SceneRenderer
 			SourceKind kind = SourceKind::Lighting;
 			bool pulled = false;
 		};
-		/** @brief a_stage's source in this generation. */
 		Resolved Resolve(const RE::BSShader& a_shader, const ShaderStageSpec& a_stage) const;
 	};
 
@@ -377,7 +347,6 @@ namespace SceneRenderer
 		}
 		ReadSource(kSourcePath, first, source, &pulledSource, pulledOptions);
 		ReadSource(kUtilitySourcePath, first, utilitySource);
-		// Draw families' sources first, then the program families'.
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f) {
 			const auto& family = Extensions::DrawFamilies()[f];
 			if (family.taken)
@@ -395,7 +364,6 @@ namespace SceneRenderer
 
 	namespace
 	{
-		// The logs' name of a source.
 		const char* SourceLogName(SourceKind a_kind, const RE::BSShader& a_shader)
 		{
 			const auto type = static_cast<std::uint8_t>(a_shader.shaderType.get());
@@ -421,9 +389,8 @@ namespace SceneRenderer
 			return a_family == Api::DrawFamily::Count ? 0ull : DrawFamilyLaneSlotOf(a_family).stageKeyBit;
 		}
 
-		// The attributes a pulled vertex stage reads, from its defines. Kept by hand to match DCLFPulledInput in LightingVertexStages.hlsli and
-		// Effect.hlsl, and WaterPulledInput in Water.hlsl, so change both together. Lighting.hlsl defines VC itself under TREE_ANIM or
-		// LANDSCAPE. Particle.hlsl's DCLF build reads its vertices from the palette block, so it reads no stream.
+		// Must match DCLFPulledInput in LightingVertexStages.hlsli and Effect.hlsl, and WaterPulledInput in Water.hlsl. Lighting.hlsl defines VC
+		// itself under TREE_ANIM or LANDSCAPE. Particle.hlsl's DCLF build reads its vertices from the palette block, so it reads no stream.
 		std::uint32_t VertexAttributesOf(std::span<const org::services::ShaderDefine> a_defines, bool a_lighting, RE::BSShader::Type a_type)
 		{
 			if (a_type == RE::BSShader::Type::Particle)
@@ -444,15 +411,14 @@ namespace SceneRenderer
 					attributes |= kEyeData;
 				return attributes;
 			}
-			// A particle system's quads and strips read no stream.
+			// Quads and strips read no stream.
 			if (has(L"PARTICLES") || has(L"STRIP_PARTICLES"))
 				return 0;
-			// Water: the texture coordinate only for the techniques whose input has it.
 			if (has(L"WATER")) {
 				attributes = kPosition;
 				if (has(L"NORMAL_TEXCOORD") && (has(L"SPECULAR") || has(L"UNDERWATER") || has(L"STENCIL") || has(L"SIMPLE")))
 					attributes |= kTexcoord0;
-				// Water.hlsl reads the colour's alpha as the depth, and nothing else of it.
+				// Water.hlsl reads only the colour's alpha, as the depth.
 				if (has(L"VC") && has(L"VERTEX_ALPHA_DEPTH"))
 					attributes |= kColor;
 				return attributes;
@@ -471,7 +437,7 @@ namespace SceneRenderer
 			return attributes;
 		}
 
-		/** @brief A stage's compile request. The lane and the registry's rebuilds share it, so one request means one compiler key. */
+		/** @brief Shared by the lane and the registry's rebuilds, so one request means one compiler key. */
 		org::services::ShaderCompileRequest MakeStageRequest(std::span<const std::byte> a_source, const RE::BSShader& a_lighting, const ShaderStageSpec& a_stage, bool a_pulled,
 			SourceKind a_kind, const char* a_sourceName, std::uint32_t& a_vertexAttributes)
 		{
@@ -484,13 +450,12 @@ namespace SceneRenderer
 			request.sourceName = a_sourceName;
 			request.source = a_source;
 			request.entryPoint = L"main";
-			// D3D12 with Shader Model 6.8: the vertex stages add SV_StartInstanceLocation to their instance (DCLF_START_INSTANCE below).
+			// Shader Model 6.8 for SV_StartInstanceLocation (DCLF_START_INSTANCE).
 			const bool startInstance = ::RenderGraph::Backend::IsD3D12() && !::RenderGraph::Backend::D3D12InstanceWord();
 			const bool compute = a_stage.foliage == FoliageStage::Pose || a_stage.foliage == FoliageStage::Light;
 			request.target = std::wstring(compute ? L"cs" : a_pixel ? L"ps" :
 																	  L"vs") +
 			                 (startInstance ? L"_6_8" : L"_6_6");
-			// SPIR-V on Vulkan, DXIL on D3D12.
 			::RenderGraph::ShaderTarget::Apply(request);
 			request.warningsAsErrors = false;
 			request.debugInfo = ShaderDebug();
@@ -500,7 +465,7 @@ namespace SceneRenderer
 				for (const auto& argument : s_arguments)
 					request.arguments.push_back(Widen(argument));
 			}
-			// The stage cache and the program builds hold each artifact; a second copy in the compiler would only double them.
+			// The stage cache and the program builds hold each artifact.
 			request.keepInMemory = false;
 			request.includeDirectories = { kShaderDirectory };
 			// The window caster bit is CS's own, so the engine's defines come from the technique without it.
@@ -511,119 +476,77 @@ namespace SceneRenderer
 			if (windowCaster)
 				request.defines.push_back({ L"INTERIOR_WINDOW_CASTER", L"1" });
 			const std::size_t communityShadersDefines = request.defines.size();
-			request.defines.push_back({ L"DCLF_ORG", L"1" });
-			// Both stages: the pixel stages also read a pulled draw's sequence by its instance (DCLFDrawSequence).
-			if (startInstance)
-				request.defines.push_back({ L"DCLF_START_INSTANCE", L"1" });
-			// The Z-prepass pixel build compiles away everything past the alpha test, so it reads none of the per-frame pixel bindings.
-			if (a_depthOnly)
-				request.defines.push_back({ L"DCLF_DEPTH_ONLY", L"1" });
-			// Per-object values come from a GPU table indexed by the draw's object index, so the binding record is not per-object.
-			request.defines.push_back({ L"DCLF_BINDLESS", L"1" });
-			request.defines.push_back({ L"DCLF_BINDLESS_DRAW", L"1" });
-			// The point light table's size without Light Limit Fix. Must match the CPU's.
-			request.defines.push_back({ L"DCLF_POINT_LIGHT_TABLE_LIGHTS", std::to_wstring(Draws::kPointLightTableLights) });
-			// Plain indirect draws fetch their own indices, vertices and per-draw words.
-			if (a_pulled)
-				request.defines.push_back({ L"DCLF_PULLED", L"1" });
-			if (a_pulled && (lighting || family))
-				request.defines.push_back({ L"DCLF_PULLED_ROWS", L"1" });
-			// The pipeline key's runtime descriptors as literals, in place of the pipeline row's words (DCLFObjects.hlsli,
-			// DCLFPermutationVertexDescriptor), so the compiler folds the permutation branches.
-			if (a_pulled && (a_stage.literals & kLiteralVertex))
-				request.defines.push_back({ L"DCLF_RUNTIME_VS_DESCRIPTOR", Widen(fmt::format("0x{:08X}u", a_stage.runtimeVertex)) });
-			if (a_pulled && (a_stage.literals & kLiteralPixel))
-				request.defines.push_back({ L"DCLF_RUNTIME_PS_DESCRIPTOR", Widen(fmt::format("0x{:08X}u", a_stage.runtimePixel)) });
-			// The Z-prepass's alpha test reads its texture indices from the vertex stage (ShaderStageSpec::depthTex).
-			if (a_pulled && a_stage.depthTex)
-				request.defines.push_back({ L"DCLF_DEPTH_TEX", L"1" });
-			if (a_pulled && a_stage.depthAlpha)
-				request.defines.push_back({ L"DCLF_DEPTH_ALPHA", L"1" });
-			switch (a_stage.foliage) {
-			case FoliageStage::None:
-				break;
-			case FoliageStage::Id:
-				request.defines.push_back({ L"DCLF_FOLIAGE_ID", L"1" });
-				break;
-			case FoliageStage::Pose:
-				request.defines.push_back({ L"DCLF_FOLIAGE", L"1" });
-				request.defines.push_back({ L"DCLF_FOLIAGE_POSE", L"1" });
-				break;
-			case FoliageStage::Light:
-				request.defines.push_back({ L"DCLF_FOLIAGE", L"1" });
-				request.defines.push_back({ DxilStages::kFoliageLightDefine, L"1" });
-				if (FoliageVisibility::Checked())
-					request.defines.push_back({ L"DCLF_FOLIAGE_CHECK", L"1" });
-				break;
-			}
-			// A colour stage of a pipeline that writes depth and may drop fragments keeps the late depth test (ShaderStageSpec::lateDepth).
-			if (a_pixel && !a_depthOnly && a_stage.lateDepth)
-				request.defines.push_back({ L"DCLF_LATE_DEPTH", L"1" });
-			// The view set's own build of the pixel stage (ViewKeyRule::pixelDefine).
+			const bool colourPixel = a_pixel && !a_depthOnly;
+			const auto addDefine = [&](bool a_on, std::wstring a_name, std::wstring a_value = L"1") {
+				if (a_on)
+					request.defines.push_back({ std::move(a_name), std::move(a_value) });
+			};
+			addDefine(true, L"DCLF_ORG");
+			// Pixel stages too: they read a pulled draw's sequence by its instance (DCLFDrawSequence).
+			addDefine(startInstance, L"DCLF_START_INSTANCE");
+			// Compiles away everything past the alpha test, and so every per-frame pixel binding.
+			addDefine(a_depthOnly, L"DCLF_DEPTH_ONLY");
+			addDefine(true, L"DCLF_BINDLESS");
+			addDefine(true, L"DCLF_BINDLESS_DRAW");
+			// Without Light Limit Fix.
+			addDefine(true, L"DCLF_POINT_LIGHT_TABLE_LIGHTS", std::to_wstring(Draws::kPointLightTableLights));
+			addDefine(a_pulled, L"DCLF_PULLED");
+			addDefine(a_pulled && (lighting || family), L"DCLF_PULLED_ROWS");
+			// The runtime descriptors as literals (DCLFObjects.hlsli, DCLFPermutationVertexDescriptor), so the compiler folds the branches.
+			addDefine(a_pulled && (a_stage.literals & kLiteralVertex), L"DCLF_RUNTIME_VS_DESCRIPTOR", Widen(fmt::format("0x{:08X}u", a_stage.runtimeVertex)));
+			addDefine(a_pulled && (a_stage.literals & kLiteralPixel), L"DCLF_RUNTIME_PS_DESCRIPTOR", Widen(fmt::format("0x{:08X}u", a_stage.runtimePixel)));
+			addDefine(a_pulled && a_stage.depthTex, L"DCLF_DEPTH_TEX");
+			addDefine(a_pulled && a_stage.depthAlpha, L"DCLF_DEPTH_ALPHA");
+			addDefine(a_stage.foliage == FoliageStage::Id, L"DCLF_FOLIAGE_ID");
+			addDefine(compute, L"DCLF_FOLIAGE");
+			addDefine(a_stage.foliage == FoliageStage::Pose, L"DCLF_FOLIAGE_POSE");
+			addDefine(a_stage.foliage == FoliageStage::Light, DxilStages::kFoliageLightDefine);
+			addDefine(a_stage.foliage == FoliageStage::Light && FoliageVisibility::Checked(), L"DCLF_FOLIAGE_CHECK");
+			addDefine(colourPixel && a_stage.lateDepth, L"DCLF_LATE_DEPTH");
 			if (a_pixel && a_stage.pixelView)
-				request.defines.push_back({ Widen(std::string(Extensions::ViewEntryOf(Api::ViewSetAt(a_stage.pixelView - 1u)).keys.pixelDefine)), L"1" });
-			// On D3D12, a pulled build also reads the pass's bindings itself, rewritten by DxilStages before it compiles.
-			// Other builds keep their registers.
-			if (a_pulled && !::RenderGraph::ShaderTarget::IsSpirv()) {
-				request.defines.push_back({ DxilStages::kFrameDefine, L"1" });
-				if (utility)
-					request.defines.push_back({ DxilStages::kShadowFrameDefine, L"1" });
-			}
-			// The CPU pipeline's draw records also hold the rows' addresses then (DrawPipelinesRhi.h, IndirectDrawPrefix), and Lighting's colour
-			// pixel stage reads the rows its draw binds. The other families' stages share those draws and keep their raw reads.
+				addDefine(true, Widen(std::string(Extensions::ViewEntryOf(Api::ViewSetAt(a_stage.pixelView - 1u)).keys.pixelDefine)));
+			// On D3D12 a pulled build also reads the pass's bindings itself, rewritten by DxilStages before it compiles.
+			const bool spirv = ::RenderGraph::ShaderTarget::IsSpirv();
+			addDefine(a_pulled && !spirv, DxilStages::kFrameDefine);
+			addDefine(a_pulled && !spirv && utility, DxilStages::kShadowFrameDefine);
+			// The CPU pipeline's draw records also hold the rows' addresses then (IndirectDrawPrefix), and Lighting's colour pixel stage reads the
+			// rows its draw binds.
 			if (a_pulled && ::RenderGraph::Backend::BoundDrawRows()) {
-				request.defines.push_back({ L"DCLF_DRAW_RECORD_STRIDE", std::to_wstring(IndirectDrawStride()) });
-				if (a_pixel && !a_depthOnly && lighting && !compute)
-					request.defines.push_back({ L"DCLF_BOUND_ROWS", L"1" });
+				addDefine(true, L"DCLF_DRAW_RECORD_STRIDE", std::to_wstring(IndirectDrawStride()));
+				addDefine(colourPixel && lighting && !compute, L"DCLF_BOUND_ROWS");
 			}
-			// D3D12 indexes device refs as uniform. Pushed refs and backing slots are constants, and per-sequence refs come from the
-			// draw's sequence, so a ref's buffer slot is uniform while a wave's lanes are one draw's. Texture and sampler indices
-			// do not rely on that and keep NonUniformResourceIndex (PulledSource.cpp, and the stages' own per-draw indices), and so do the
-			// material rows, which are in two buffers (DCLFObjects.hlsli, DCLFMaterialBuffer). Drivers
-			// wrap every non-uniform load in a loop, which slows the colour pass on both vendors.
-			// NVIDIA's Effect, Water and Particle pixel stages shade every draw of a wave together (DCLF_UNKEYED_DRAWS). Their D3D12 driver
-			// compiles a stage inside the loop over a wave's draws to much slower code. The draw's instance is an interpolant there, so nothing
-			// makes it uniform, and an animated material's row is in another buffer than the rest. Correctness comes from the shader alone:
-			// the refs, textures and samplers are all marked non-uniform, so these builds leave DEVICE_REF_ASSUME_UNIFORM out. Every other
-			// vendor keeps the loop. Lighting has its own rule: it is unkeyed without DCLF_KEYED_DRAWS, on any vendor.
+			// D3D12 indexes device refs as uniform, since drivers wrap every non-uniform load in a slow loop. Pushed refs and backing slots are
+			// constants, and per-sequence refs come from the draw's sequence, so they are uniform while a wave's lanes are one draw's. Texture and
+			// sampler indices don't rely on that and keep NonUniformResourceIndex, and so do the material rows, which are in two buffers.
+			//
+			// NVIDIA's Effect, Water and Particle pixel stages shade every draw of a wave together (DCLF_UNKEYED_DRAWS), because its D3D12 driver
+			// compiles a stage inside the loop over a wave's draws to much slower code. Their refs are then not uniform, so they leave
+			// DEVICE_REF_ASSUME_UNIFORM out. Lighting is unkeyed without DCLF_KEYED_DRAWS, on any vendor.
 			constexpr std::uint32_t kNvidia = 0x10DE;
 			const std::string_view stageFile = std::string_view(a_sourceName).substr(std::string_view(a_sourceName).find_last_of('/') + 1);
 			const bool effectStage = stageFile == "Effect.hlsl" || stageFile == "Water.hlsl" || stageFile == "Particle.hlsl";
-			const bool unkeyed = a_pixel && !a_depthOnly && a_pulled && effectStage && RenderGraphRuntime::VendorId() == kNvidia;
-			if (unkeyed)
-				request.defines.push_back({ L"DCLF_UNKEYED_DRAWS", L"1" });
-			if (!::RenderGraph::ShaderTarget::IsSpirv() && !unkeyed)
-				request.defines.push_back({ L"DEVICE_REF_ASSUME_UNIFORM", L"1" });
-			// AMD's and Intel's Vulkan drivers loop over the distinct indices of every read marked non-uniform. These pixel stages shade one draw
-			// of a wave at a time (Lighting.hlsl only with this define), so their refs and texture indices are marked uniform there (DCLF_ROW_INDEX).
+			const bool unkeyed = colourPixel && a_pulled && effectStage && RenderGraphRuntime::VendorId() == kNvidia;
+			addDefine(unkeyed, L"DCLF_UNKEYED_DRAWS");
+			addDefine(!spirv && !unkeyed, L"DEVICE_REF_ASSUME_UNIFORM");
+			// AMD's and Intel's Vulkan drivers loop over the distinct indices of every non-uniform read. These pixel stages shade one draw of a wave at
+			// a time (Lighting.hlsl only with this define), so their refs and texture indices are marked uniform there (DCLF_ROW_INDEX).
 			constexpr std::uint32_t kAmd = 0x1002, kIntel = 0x8086;
-			const std::uint32_t vulkanVendor = ::RenderGraph::ShaderTarget::IsSpirv() ? RenderGraphRuntime::VendorId() : 0;
-			const bool amdVulkan = vulkanVendor == kAmd;
-			if (a_stage.foliage == FoliageStage::Light) {
-				// A group's pixels are of one pipeline row and one material row on every vendor (FoliageListsCS.hlsl).
-				request.defines.push_back({ L"DCLF_KEYED_DRAWS", L"1" });
-				if (::RenderGraph::ShaderTarget::IsSpirv())
-					request.defines.push_back({ L"DEVICE_REF_ASSUME_UNIFORM", L"1" });
-			} else if (a_pixel && !a_depthOnly && a_pulled && (amdVulkan || vulkanVendor == kIntel)) {
-				if (stageFile == "Lighting.hlsl" || effectStage) {
-					request.defines.push_back({ L"DCLF_KEYED_DRAWS", L"1" });
-					request.defines.push_back({ L"DEVICE_REF_ASSUME_UNIFORM", L"1" });
-				}
-			}
-			// An AMD vertex wave holds one draw's vertices: the draw's first instance is a scalar register, set per draw. Every pulled draw
-			// has one instance, so the instance is the same in all its lanes, which the compiler can't tell. Other vendors may mix draws.
-			if (!a_pixel && a_pulled && amdVulkan)
-				request.defines.push_back({ L"DCLF_VERTEX_WAVE_ONE_DRAW", L"1" });
-			// The unpulled vertex stages, for the CPU pipeline's pushed draws, take their buffers from the draw's push data. No pipeline has
-			// input assembly.
+			const std::uint32_t vulkanVendor = spirv ? RenderGraphRuntime::VendorId() : 0;
+			// The foliage's: a group's pixels are of one pipeline row and one material row (FoliageListsCS.hlsl).
+			const bool keyed = a_stage.foliage == FoliageStage::Light ||
+			                   (colourPixel && a_pulled && (vulkanVendor == kAmd || vulkanVendor == kIntel) && (stageFile == "Lighting.hlsl" || effectStage));
+			addDefine(keyed, L"DCLF_KEYED_DRAWS");
+			addDefine(keyed && spirv, L"DEVICE_REF_ASSUME_UNIFORM");
+			// An AMD vertex wave holds one draw's vertices, and a pulled draw has one instance, which the compiler can't tell. Other vendors may mix draws.
+			addDefine(!a_pixel && a_pulled && vulkanVendor == kAmd, L"DCLF_VERTEX_WAVE_ONE_DRAW");
+			// For the CPU pipeline's pushed draws, which take their buffers from the push data. No pipeline has input assembly.
 			if (!a_pixel && !a_pulled && (lighting || family)) {
-				request.defines.push_back({ L"DCLF_PULLED_VERTICES", L"1" });
+				addDefine(true, L"DCLF_PULLED_VERTICES");
 				a_vertexAttributes = VertexAttributesOf(request.defines, lighting, a_lighting.shaderType.get());
 			}
-			// A define, so a run without streaming keeps the shaders and pipelines it had.
-			if (a_pixel && !a_depthOnly && (lighting || std::string_view(a_sourceName).ends_with("/RunGrass.hlsl")) && TextureStreaming::Enabled())
-				request.defines.push_back({ L"DCLF_TEX_FEEDBACK", L"1" });
-			// Log the first few define sets, to reproduce builds with the DXC command line.
+			// A define, so a run without streaming keeps its shaders and pipelines.
+			addDefine(colourPixel && (lighting || std::string_view(a_sourceName).ends_with("/RunGrass.hlsl")) && TextureStreaming::Enabled(), L"DCLF_TEX_FEEDBACK");
+			// To reproduce builds with the DXC command line.
 			static std::atomic<std::uint32_t> logged = 0;
 			if (logged.fetch_add(1) < 4) {
 				std::string text;
@@ -635,8 +558,8 @@ namespace SceneRenderer
 			const auto shift = [&](const wchar_t* a_flag, std::uint32_t a_value) {
 				request.arguments.insert(request.arguments.end(), { a_flag, std::to_wstring(a_value), L"0" });
 			};
-			// SPIR-V only. On D3D12 a stage keeps its HLSL registers.
-			if (::RenderGraph::ShaderTarget::IsSpirv()) {
+			// On D3D12 a stage keeps its HLSL registers.
+			if (spirv) {
 				shift(L"-fvk-b-shift", kBindingShiftB);
 				shift(L"-fvk-t-shift", kBindingShiftT);
 				shift(L"-fvk-s-shift", kBindingShiftS);
@@ -654,10 +577,9 @@ namespace SceneRenderer
 			return request;
 		}
 
-		/** @brief Compiles a_request. A D3D12 pulled build is preprocessed and rewritten in its compile, unless the store keeps its text. */
 		void CompileStage(org::services::ShaderCompiler& a_compiler, org::services::ShaderCompileRequest a_request, org::services::ShaderCompiler::CompletionCallback a_done)
 		{
-			// The capture's stages.csv: what compiles the stage again, under its module's hash.
+			// For the capture's stages.csv.
 			{
 				PipelineCensus::StageNote note{ a_request.sourceName, Util::WStringToString(a_request.target), {} };
 				for (const auto& define : a_request.defines)
@@ -679,14 +601,12 @@ namespace SceneRenderer
 		void RequestStage(org::services::ShaderCompiler& a_compiler, const StagePtr& a_stage, org::services::ShaderCompileRequest a_request)
 		{
 			stagesRequested.fetch_add(1, std::memory_order_relaxed);
-			// The future is not kept. The stage holds the artifact.
 			CompileStage(a_compiler, std::move(a_request), [a_stage](const org::services::ShaderArtifact& a_artifact) {
 				a_stage->artifact = std::make_shared<const org::services::ShaderArtifact>(a_artifact);
 				StageBinaryBytes().Add(a_artifact.binary.size());
 				a_stage->done.store(true, std::memory_order_release);
 				a_stage->done.notify_all();
 				stagesFinished.fetch_add(1, std::memory_order_release);
-				// A stage two kinds share is waited on by both, and UpdateLane tells each.
 				StageCompletions().Push(a_stage->key);
 				WakePipelineLane();
 			});
@@ -695,10 +615,10 @@ namespace SceneRenderer
 		// StageKeyOf's first word: the descriptor, then these fields and the families' bits (ProgramFamilySlots.h, DrawFamilyLaneSlots.h).
 		constexpr std::uint32_t kStagePixelBit = 32, kStageDepthBit = 33, kStageUtilityBit = 34, kStagePulledBit = 35, kStageLiteralsShift = 40, kStageDepthTexBit = 48,
 								kStageDepthAlphaBit = 49, kStageLateDepthBit = 50, kStagePixelViewShift = 51, kStageFoliageShift = 57;
-		// The largest pixel view: a view set's index plus one.
+		// Up to a view set's index plus one.
 		constexpr std::uint64_t kStagePixelViewMask = std::bit_ceil(std::uint64_t{ Api::kMaxViewSets } + 1) - 1;
 
-		/** @brief Whether no two fields of a stage key share a bit. Two stages that did would take each other's shader. */
+		/** @brief Two stages whose fields shared a bit would take each other's shader. */
 		constexpr bool StageKeyFieldsApart()
 		{
 			std::uint64_t taken = 0xFFFFFFFFull;
@@ -720,7 +640,7 @@ namespace SceneRenderer
 		}
 		static_assert(StageKeyFieldsApart(), "two fields of a stage key share a bit");
 
-		/** @brief A stage's key in the stage cache, and whether it is a pulled build. Only a pulled build takes literals. */
+		/** @brief Only a pulled build takes literals. */
 		StageKey StageKeyOf(const RE::BSShader& a_shader, const ShaderStageSpec& a_stage, bool& a_pulled)
 		{
 			const bool utility = a_shader.shaderType.get() == RE::BSShader::Type::Utility;
@@ -740,19 +660,17 @@ namespace SceneRenderer
 				runtime };
 		}
 
-		/** @brief Mixes a stage binary into a program's fingerprint. */
 		std::uint64_t MixBinary(std::uint64_t a_seed, const std::vector<std::byte>& a_binary)
 		{
 			return ankerl::unordered_dense::detail::wyhash::mix(a_seed ^ ankerl::unordered_dense::detail::wyhash::hash(a_binary.data(), a_binary.size()),
 				0x9E3779B97F4A7C15ull);
 		}
 
-		// Each kind's stage list, shared by the lane's Find* and the registry's Rebuild*, so both make the same requests and fingerprints.
-		// Pulled pixel stages take both runtime descriptors as literals (ShaderPrograms::LightingStages). A family's pulled vertex
-		// stage takes the vertex one, which Water's reads.
+		// The stage lists, shared by the lane's Find* and the registry's Rebuild*, so both make the same requests and fingerprints. Pulled pixel
+		// stages take both runtime descriptors as literals, and a family's pulled vertex stage the vertex one, which Water's reads.
 		std::array<ShaderStageSpec, 6> FamilyStages(const PipelineKey& a_key)
 		{
-			// Program's order with the depth slots repeating the pixel stages. A stage listed twice is waited for twice, harmlessly.
+			// In Program's order. The depth slots repeat the pixel stages: a stage listed twice is waited for twice, harmlessly.
 			const std::uint32_t v = a_key.vertexDescriptor, p = a_key.pixelDescriptor, rv = a_key.runtimeVertex, rp = a_key.runtimePixel;
 			const ShaderStageSpec pulledPixel{ true, p, false, true, kLiteralBoth, rv, rp };
 			return { ShaderStageSpec{ false, v }, ShaderStageSpec{ true, p }, ShaderStageSpec{ true, p }, ShaderStageSpec{ false, v, false, true, kLiteralVertex, rv, rp },
@@ -760,19 +678,18 @@ namespace SceneRenderer
 		}
 		std::array<ShaderStageSpec, 2> ShadowStages(std::uint32_t a_technique)
 		{
-			// Utility's descriptor is the technique itself, so both stages take it.
+			// Utility's descriptor is the technique itself.
 			return { ShaderStageSpec{ false, a_technique }, ShaderStageSpec{ true, a_technique } };
 		}
 		std::array<ShaderStageSpec, 6> DrawFamilyStages(Api::DrawFamily a_family)
 		{
-			// Colour, depth, then the second colour pair. With one colour program the first repeats and KeepColourPrograms empties it.
+			// With one colour program the second pair repeats the first, and KeepColourPrograms empties it.
 			const auto& program = Extensions::DrawFamilyOf(a_family).contribution.program;
 			const auto& descriptors = program.descriptors;
 			const std::uint32_t colour2 = program.colours == 2 ? descriptors.colour2 : descriptors.colour;
 			return { ShaderStageSpec{ false, descriptors.colour }, ShaderStageSpec{ true, descriptors.colour }, ShaderStageSpec{ false, descriptors.depth },
 				ShaderStageSpec{ true, descriptors.depth }, ShaderStageSpec{ false, colour2 }, ShaderStageSpec{ true, colour2 } };
 		}
-		/** @brief Keeps the second colour pair only with two colour programs. */
 		void KeepColourPrograms(Api::DrawFamily a_family, ShaderPrograms::DrawProgram& a_program)
 		{
 			if (Extensions::DrawFamilyOf(a_family).contribution.program.colours == 2)
@@ -782,15 +699,15 @@ namespace SceneRenderer
 		}
 		std::array<ShaderStageSpec, 2> ForwardStages(const ProgramDescriptors& a_descriptors)
 		{
-			// The pulled vertex stage is the Z-prepass's. The pixel stage is the colour one, with the runtime literals. A forward
-			// pipeline writes depth (BuildForward), so a pixel stage that can discard keeps the late depth test.
+			// The Z-prepass's vertex stage and the colour pixel stage. A forward pipeline writes depth (BuildForward), so a pixel stage that can
+			// discard keeps the late depth test.
 			return { ShaderStageSpec{ false, a_descriptors.vertex, false, true },
 				ShaderStageSpec{ true, a_descriptors.pixel, false, true, kLiteralBoth, a_descriptors.runtimeVertex, a_descriptors.runtimePixel, false,
 					ShaderPrograms::LightingPixelDiscards(a_descriptors.pixel), false, static_cast<std::uint8_t>(a_descriptors.pixelView) } };
 		}
 		std::array<ShaderStageSpec, 2> DrawFamilyForwardStages(Api::DrawFamily a_family)
 		{
-			// A forward pipeline writes depth (BuildForward), so its pixel stage keeps the late depth test.
+			// Writes depth (BuildForward), so the pixel stage keeps the late depth test.
 			const std::uint32_t forward = Extensions::DrawFamilyOf(a_family).contribution.program.descriptors.forward;
 			return { ShaderStageSpec{ false, forward }, ShaderStageSpec{ true, forward, false, false, 0, 0, 0, false, true } };
 		}
@@ -798,7 +715,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/** @brief Empties the foliage stages of a program that has none, whose places repeat its first stage. */
+		/** @brief A program without foliage stages has its first stage repeated in their places. */
 		void KeepFoliageStages(ShaderPrograms::Program& a_program, bool a_has)
 		{
 			if (!a_has)
@@ -808,10 +725,8 @@ namespace SceneRenderer
 
 	std::array<ShaderStageSpec, ShaderPrograms::kLightingStages> ShaderPrograms::LightingStages(const PipelineKey& a_key)
 	{
-		// Lighting.hlsl's vertex stage reads neither runtime descriptor, so its pulled builds take no literals and stay shared
-		// between keys and Z-prepass groups. The pulled pixel builds take both. The pulled depth pixel stage reads its texture indices
-		// from the pulled depth texture vertex stage, which an alpha-tested Z-prepass pipeline pairs it with.
-		// The colour pixel stages of a key whose pipeline writes depth and may drop fragments are late depth builds (LateDepthOf).
+		// Lighting.hlsl's vertex stage reads neither runtime descriptor, so its pulled builds take no literals and are shared between keys. The
+		// pulled depth pixel stage reads its texture indices from the pulled depth texture vertex stage.
 		const std::uint32_t v = a_key.vertexDescriptor, p = a_key.pixelDescriptor, rv = a_key.runtimeVertex, rp = a_key.runtimePixel;
 		const bool late = LateDepthOf(a_key), alpha = LightingDepthAlpha(p);
 		// vertex, pixel, depth pixel, pulled vertex, pulled depth pixel, pulled pixel, pulled depth vertex, pulled depth texture vertex
@@ -826,7 +741,7 @@ namespace SceneRenderer
 			list[8].foliage = list[9].foliage = FoliageStage::Id;
 			list[10] = list[3];
 			list[10].foliage = FoliageStage::Pose;
-			// Never a late depth build: a compute stage tests no depth of its own.
+			// A compute stage tests no depth of its own.
 			list[11] = ShaderStageSpec{ true, p, false, true, kLiteralBoth, rv, rp };
 			list[11].foliage = FoliageStage::Light;
 		}
@@ -848,25 +763,18 @@ namespace SceneRenderer
 	{
 		const bool utility = a_shader.shaderType.get() == RE::BSShader::Type::Utility;
 		const auto drawFamily = Extensions::DrawFamilyOfShader(static_cast<std::uint8_t>(a_shader.shaderType.get()));
-		const bool drawBuild = drawFamily != Api::DrawFamily::Count;
-		const auto d = static_cast<std::size_t>(drawFamily);
 		const auto family = Extensions::FamilyOfShader(static_cast<std::uint8_t>(a_shader.shaderType.get()));
-		const bool familyBuild = family != Api::ProgramFamily::Count;
-		const auto f = static_cast<std::size_t>(family);
-		bool pulled = false;
-		(void)StageKeyOf(a_shader, a_stage, pulled);
-		Resolved out;
-		out.source = utility ? utilitySource : drawBuild ? drawFamilySources[d] :
-		                                   familyBuild   ? (pulled ? familyPulledSources[f] : familySources[f]) :
-		                                   pulled        ? pulledSource :
-		                                                   source;
-		out.name = utility ? kUtilitySourcePath : drawBuild ? Extensions::DrawFamilyOf(drawFamily).sourcePath.c_str() :
-		                                      familyBuild   ? Extensions::ProgramFamilyOf(family).sourcePath.c_str() :
-		                                                      kSourcePath;
-		out.kind = utility ? SourceKind::Utility : drawBuild ? SourceKind::DrawFamily :
-		                                       familyBuild   ? SourceKind::ProgramFamily :
-		                                                       SourceKind::Lighting;
-		out.pulled = pulled;
+		Resolved out{ source, kSourcePath, SourceKind::Lighting };
+		(void)StageKeyOf(a_shader, a_stage, out.pulled);
+		if (utility)
+			out = { utilitySource, kUtilitySourcePath, SourceKind::Utility, out.pulled };
+		else if (drawFamily != Api::DrawFamily::Count)
+			out = { drawFamilySources[static_cast<std::size_t>(drawFamily)], Extensions::DrawFamilyOf(drawFamily).sourcePath.c_str(), SourceKind::DrawFamily, out.pulled };
+		else if (family != Api::ProgramFamily::Count)
+			out = { (out.pulled ? familyPulledSources : familySources)[static_cast<std::size_t>(family)], Extensions::ProgramFamilyOf(family).sourcePath.c_str(),
+				SourceKind::ProgramFamily, out.pulled };
+		else if (out.pulled)
+			out.source = pulledSource;
 		return out;
 	}
 
@@ -882,17 +790,15 @@ namespace SceneRenderer
 			std::uint32_t descriptor;
 		};
 		std::vector<Pending> pending;
-		// The Utility shader the derived stage batch compiles with, once the engine loaded it. Null before.
+		// For the derived stage batch. Null until the engine loaded it.
 		const RE::BSShader* derivedUtility = nullptr;
 		ankerl::unordered_dense::map<StageKey, StagePtr, StageKeyHash> stages;
-		// The compiler we pointed at DCLF's build executor. A runtime restart replaces it.
+		// The compiler pointed at DCLF's build executor. A runtime restart replaces it.
 		org::services::ShaderCompiler* configured = nullptr;
-		// The lane's waiters by stage key.
 		ankerl::unordered_dense::map<StageKey, std::vector<StageWaiter>, StageKeyHash> waiting;
 		std::vector<StageWaiter> ready;
 
-		// a_created is set when this call made the request. Null without a compiler.
-		// A stage belongs to one sources generation, so an earlier one is not found.
+		// a_created: this call made the request. Null without a compiler. Stages belong to one sources generation.
 		StagePtr Request(ShaderPrograms& owner, const RE::BSShader& shader, const ShaderStageSpec& spec, bool* a_created = nullptr)
 		{
 			bool effectivePulled = false;
@@ -916,7 +822,7 @@ namespace SceneRenderer
 				return {};
 			const auto resolved = current->Resolve(shader, spec);
 			if (configured != compiler) {
-				// Every DCLF request takes requestMutex, so none is submitted before this.
+				// Every request takes requestMutex, so none is submitted before this.
 				compiler->Configure(BuildSubmitter(BuildKind::Stage), BuildSubmitter(BuildKind::Reload));
 				configured = compiler;
 			}
@@ -943,8 +849,8 @@ namespace SceneRenderer
 		}
 
 		/**
-		 * @brief The pipeline lane. Registers a new entry's stages. False when a stage could not be requested, failing the entry.
-		 * A stage's done is set before its key is pushed, so a stage read as not done still has a completion to drain.
+		 * @brief The pipeline lane. False when a stage could not be requested. A stage's done is set before its key is pushed, so a stage read as
+		 * not done still has a completion to drain.
 		 */
 		template <std::size_t N>
 		bool Await(StageUser a_user, std::uint64_t a_id, const std::array<StagePtr, N>& a_stages, std::uint8_t& a_remaining)
@@ -972,7 +878,7 @@ namespace SceneRenderer
 		const std::uint64_t generation = CurrentSourcesGeneration();
 		if (!sources || sources->generation != generation) {
 			sources = std::make_shared<const Sources>(generation, sources.get());
-			// Old stages stay with the entries and builds that hold them, but no request finds them again.
+			// Old stages stay with the entries and builds that hold them.
 			std::lock_guard lock(stages->mutex);
 			stages->stages.clear();
 		}
@@ -987,7 +893,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		// The engine shader per program family, as NoteFamilyShader last saw it (FamilyShader).
+		// As NoteFamilyShader last saw them (FamilyShader).
 		std::array<std::atomic<const RE::BSShader*>, Extensions::kProgramFamilies> precompileFamilyShaders{};
 		std::atomic<const RE::BSShader*> loadedLightingShader{ nullptr };
 	}
@@ -1398,19 +1304,21 @@ namespace SceneRenderer
 		}
 
 		// Report how an on-demand stage turned out: compiled, or found in the disk cache.
-		void OnDemandOutcome(const char* a_what, std::uint8_t a_stages, std::chrono::steady_clock::time_point a_requested,
-			std::initializer_list<std::pair<std::uint8_t, const org::services::ShaderArtifact*>> a_artifacts)
+		// An entry's onDemand bit i is its stage i.
+		template <class E>
+		void OnDemandOutcome(const std::string& a_what, const E& a_entry)
 		{
-			if (!a_stages)
+			if (!a_entry.onDemand)
 				return;
 			std::uint8_t compiled = 0, cached = 0, failed = 0;
-			for (const auto& [bit, artifact] : a_artifacts) {
-				if (!(a_stages & bit))
-					continue;
-				(!*artifact ? failed : artifact->fromCache ? cached :
-															 compiled) |= bit;
+			for (std::size_t i = 0; i < std::min<std::size_t>(a_entry.stages.size(), 8); ++i) {
+				const auto bit = static_cast<std::uint8_t>(1u << i);
+				const auto& artifact = ArtifactOf(a_entry.stages[i]);
+				if (a_entry.onDemand & bit)
+					(!artifact ? failed : artifact.fromCache ? cached :
+															   compiled) |= bit;
 			}
-			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a_requested).count();
+			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a_entry.requested).count();
 			logger::warn("[DCLF] on-demand SPIR-V {} done after {:.0f} ms: compiled now [{}], from the disk cache [{}], failed [{}]", a_what, ms,
 				ShaderPrograms::OnDemandStages(compiled), ShaderPrograms::OnDemandStages(cached), ShaderPrograms::OnDemandStages(failed));
 		}
@@ -1459,7 +1367,7 @@ namespace SceneRenderer
 			if (!artifact) {
 				a_entry.failed = true;
 				a_failed.fetch_add(1, std::memory_order_relaxed);
-				a_entry.error = a_describe(i, artifact);
+				a_entry.error = fmt::format("{}:\n{}", a_describe(i), artifact.diagnostics.substr(0, 1500));
 				logger::error("[DCLF] {}", a_entry.error);
 				return;
 			}
@@ -1481,16 +1389,16 @@ namespace SceneRenderer
 		const auto f = DrawFamilyIndexOf(user);
 		const auto& family = Extensions::DrawFamilies()[f];
 		if (IsDrawFamilyForward(user)) {
-			FinishEntry(*drawFamilyForwardEntries[f], nullptr, laneStats.failed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
-				return fmt::format("SPIR-V build of the forward {} {} failed:\n{}", family.name, a_stage ? "PS" : "VS", a_artifact.diagnostics.substr(0, 1500));
+			FinishEntry(*drawFamilyForwardEntries[f], nullptr, laneStats.failed, [&](std::size_t a_stage) {
+				return fmt::format("SPIR-V build of the forward {} {} failed", family.name, a_stage ? "PS" : "VS");
 			});
 			a_finished.drawFamilyForward[f] = true;
 			return;
 		}
 		auto& entry = *drawFamilyEntries[f];
-		FinishEntry(entry, nullptr, laneStats.failed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
+		FinishEntry(entry, nullptr, laneStats.failed, [&](std::size_t a_stage) {
 			static constexpr const char* kStages[] = { "VS", "PS", "VS (depth)", "PS (depth)", "VS (colour 2)", "PS (colour 2)" };
-			return fmt::format("SPIR-V build of {} {} failed; it {}:\n{}", family.name, kStages[a_stage], LeftOutPhrase(false), a_artifact.diagnostics.substr(0, 1500));
+			return fmt::format("SPIR-V build of {} {} failed; it {}", family.name, kStages[a_stage], LeftOutPhrase(false));
 		});
 		if (entry.program) {
 			KeepColourPrograms(static_cast<Api::DrawFamily>(f), *entry.program);
@@ -1538,18 +1446,15 @@ namespace SceneRenderer
 				{
 					const auto technique = static_cast<std::uint32_t>(id);
 					auto& entry = *shadowEntries.find(technique)->second;
-					OnDemandOutcome(fmt::format("Utility technique {:08X}", technique).c_str(), entry.onDemand, entry.requested,
-						{ { kOnDemandVertex, &ArtifactOf(entry.stages[0]) }, { kOnDemandPixel, &ArtifactOf(entry.stages[1]) } });
-					FinishEntry(entry, &laneStats.shadowReady, laneStats.shadowFailed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
-						return fmt::format("SPIR-V build of Utility {} {:08X} failed:\n{}", a_stage ? "PS" : "VS", technique, a_artifact.diagnostics.substr(0, 1500));
-					});
+					OnDemandOutcome(fmt::format("Utility technique {:08X}", technique), entry);
+					FinishEntry(entry, &laneStats.shadowReady, laneStats.shadowFailed,
+						[&](std::size_t a_stage) { return fmt::format("SPIR-V build of Utility {} {:08X} failed", a_stage ? "PS" : "VS", technique); });
 					a_finished.shadow.push_back(technique);
 				}
 				continue;
 			case StageUser::Forward:
-				FinishEntry(*forwardEntries.find(id)->second, nullptr, laneStats.failed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
-					return fmt::format("SPIR-V build of the forward {} {} failed:\n{}", fmt::format("Lighting VS {:08X} PS {:08X}", vertex, pixel), a_stage ? "PS" : "VS",
-						a_artifact.diagnostics.substr(0, 1500));
+				FinishEntry(*forwardEntries.find(id)->second, nullptr, laneStats.failed, [&](std::size_t a_stage) {
+					return fmt::format("SPIR-V build of the forward Lighting VS {:08X} PS {:08X} {} failed", vertex, pixel, a_stage ? "PS" : "VS");
 				});
 				a_finished.forward.push_back(id);
 				continue;
@@ -1564,10 +1469,10 @@ namespace SceneRenderer
 					const auto f = FamilyIndexOf(waiter.user);
 					const auto& family = Extensions::ProgramFamilies()[f];
 					auto& entry = *familyEntries[f].find(id)->second;
-					FinishEntry(entry, &laneStats.ready, laneStats.failed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
-						return fmt::format("SPIR-V build of {} {}{} {:08X} failed; its objects {}:\n{}", family.name, a_stage == 0 || a_stage == 3 ? "VS" : "PS",
-							a_stage >= 3 ? " (pulled)" : "", a_stage == 0 || a_stage == 3 ? vertex : pixel,
-							LeftOutPhrase(true), a_artifact.diagnostics.substr(0, 1500));
+					FinishEntry(entry, &laneStats.ready, laneStats.failed, [&](std::size_t a_stage) {
+						const bool vertexStage = a_stage == 0 || a_stage == 3;
+						return fmt::format("SPIR-V build of {} {}{} {:08X} failed; its objects {}", family.name, vertexStage ? "VS" : "PS", a_stage >= 3 ? " (pulled)" : "",
+							vertexStage ? vertex : pixel, LeftOutPhrase(true));
 					});
 					if (entry.program)
 						entry.program->vertexAttributes = entry.stages[0]->vertexAttributes;
@@ -1577,18 +1482,13 @@ namespace SceneRenderer
 			}
 			auto& entry = *entries.find(id)->second;
 			a_finished.lighting.push_back(id);
-			OnDemandOutcome(fmt::format("Lighting VS {:08X} PS {:08X}", vertex, pixel).c_str(), entry.onDemand, entry.requested,
-				{ { kOnDemandVertex, &ArtifactOf(entry.stages[0]) }, { kOnDemandPixel, &ArtifactOf(entry.stages[1]) }, { kOnDemandDepthPixel, &ArtifactOf(entry.stages[2]) },
-					{ kOnDemandPulledVertex, &ArtifactOf(entry.stages[3]) }, { kOnDemandPulledDepthPixel, &ArtifactOf(entry.stages[4]) },
-					{ kOnDemandPulledPixel, &ArtifactOf(entry.stages[5]) }, { kOnDemandPulledDepthVertex, &ArtifactOf(entry.stages[6]) },
-					{ kOnDemandPulledDepthTexVertex, &ArtifactOf(entry.stages[7]) } });
-			FinishEntry(entry, &laneStats.ready, laneStats.failed, [&](std::size_t a_stage, const org::services::ShaderArtifact& a_artifact) {
+			OnDemandOutcome(fmt::format("Lighting VS {:08X} PS {:08X}", vertex, pixel), entry);
+			FinishEntry(entry, &laneStats.ready, laneStats.failed, [&](std::size_t a_stage) {
 				static constexpr const char* kStages[] = { "VS", "PS", "PS (depth)", "VS (pulled)", "PS (pulled depth)", "PS (pulled)", "VS (pulled depth)",
 					"VS (pulled depth texture)", "VS (foliage IDs)", "PS (foliage IDs)", "CS (foliage pose)", "CS (foliage lighting)" };
 				static_assert(std::size(kStages) == kLightingStages);
 				const bool vertexStage = a_stage == 0 || a_stage == 3 || (a_stage >= 6 && a_stage <= 8) || a_stage == 10;
-				return fmt::format("SPIR-V build of Lighting {} {:08X} failed:\n{}", kStages[a_stage], vertexStage ? vertex : pixel,
-					a_artifact.diagnostics.substr(0, 1500));
+				return fmt::format("SPIR-V build of Lighting {} {:08X} failed", kStages[a_stage], vertexStage ? vertex : pixel);
 			});
 			// DrawPipelines checks the key's vertex layout has these attributes.
 			if (entry.program) {

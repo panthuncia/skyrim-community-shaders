@@ -15,14 +15,12 @@
 #include <utility>
 #include <vector>
 
-// The scene's values as of one cut, for as long as a job keeps them, while the lane that owns them writes the next ones. No engine types.
+// The scene's values as of one cut, kept for a job while the lane that owns them writes the next ones.
 namespace SceneRenderer::ScenePublish
 {
-	/** @brief Values of several kinds by key, and what changed of them. */
 	template <class... Kinds>
 	struct KeyedValues
 	{
-		/** @brief Keys by kind, written or removed. */
 		struct Changes
 		{
 			std::array<std::vector<const void*>, sizeof...(Kinds)> keys;
@@ -43,11 +41,10 @@ namespace SceneRenderer::ScenePublish
 		struct Held
 		{
 			V value;
-			std::uint64_t listed = 0;  // the newest version that has it among its changes
+			std::uint64_t listed = 0;  // the newest version whose changes name it
 		};
 		std::tuple<ankerl::unordered_dense::map<const void*, Held<Kinds>>...> maps;
 
-		/** @brief a_key's value, or null. */
 		template <std::size_t Kind>
 		const auto* Find(const void* a_key) const
 		{
@@ -59,7 +56,6 @@ namespace SceneRenderer::ScenePublish
 		{
 			return std::apply([](const auto&... a_map) { return (a_map.size() + ...); }, maps);
 		}
-		/** @brief What a_changes names becomes a_from's. */
 		void Copy(const Changes& a_changes, const KeyedValues& a_from) { Copy(a_changes, a_from, std::index_sequence_for<Kinds...>{}); }
 
 	private:
@@ -79,9 +75,8 @@ namespace SceneRenderer::ScenePublish
 
 	/**
 	* @brief A few copies of Values (KeyedValues), so that one owner writes while any thread reads, and neither waits. The owner writes in a
-	* copy that nobody else has. Sealing it gives it to readers, who can keep it as long as they like. A copy that its last reader let go of
-	* is written again once what changed meanwhile is copied to it from the newest.
-	*/
+	 * copy that nobody else has and seals it for readers. A copy its last reader let go of is brought up to date from the newest and written again.
+	 */
 	template <class Values, class Points = NoStops>
 	class ValueCopies
 	{
@@ -93,14 +88,14 @@ namespace SceneRenderer::ScenePublish
 		ValueCopies(const ValueCopies&) = delete;
 		ValueCopies& operator=(const ValueCopies&) = delete;
 
-		/** @brief What was sealed, and what the owner wrote in it: each key once, or more often if it was removed. */
+		/** @brief changes names each key once, or more often if it was removed. */
 		struct Version
 		{
 			Sealed values;
 			std::shared_ptr<const Changes> changes;
 		};
 
-		/** @brief The owner: a value for the next version. */
+		// The rest is the owner's.
 		template <std::size_t Kind, class V>
 		void Write(const void* a_key, V&& a_value)
 		{
@@ -109,18 +104,16 @@ namespace SceneRenderer::ScenePublish
 			if (std::exchange(held.listed, number + 1) != number + 1)
 				changes.keys[Kind].push_back(a_key);
 		}
-		/** @brief The owner: the next version has no value for a_key. */
 		template <std::size_t Kind>
 		void Remove(const void* a_key)
 		{
 			if (std::get<Kind>(Next().maps).erase(a_key))
 				changes.keys[Kind].push_back(a_key);
 		}
-		/** @brief The owner: the next version as it is now. */
+		/** @brief The next version so far. */
 		const Values& Written() { return Next(); }
-		/** @brief The owner: whether it wrote since the last version. */
 		bool Changed() const { return !changes.Empty(); }
-		/** @brief The owner: what it wrote becomes the newest version, one number higher. */
+		/** @brief Makes what was written the newest version, one number higher. */
 		Version Seal()
 		{
 			(void)Next();
@@ -139,7 +132,7 @@ namespace SceneRenderer::ScenePublish
 		}
 		std::uint64_t Number() const { return number; }
 		std::size_t Copies() const { return copies.size(); }
-		/** @brief How often a copy was made whole, and how many values were copied in all. */
+		/** @brief Copies made whole, and values copied in all. */
 		std::uint64_t wholes = 0, copied = 0;
 
 	private:
@@ -149,21 +142,19 @@ namespace SceneRenderer::ScenePublish
 			std::uint64_t number = 0;
 			std::atomic<bool> read{ false };  // a reader may have it
 		};
-		// A copy further behind than this is made whole: the changes it lacks aren't known any more.
+		// Further behind, a copy is made whole: the changes it lacks aren't known any more.
 		static constexpr std::size_t kMostBehind = 64;
 
-		/** @brief The copy to write in. */
 		Values& Next()
 		{
 			if (!writing)
 				writing = Free();
 			return writing->values;
 		}
-		/** @brief A copy that nobody reads, with the newest values. */
+		/** @brief A copy that nobody reads, brought up to date. */
 		Copy* Free()
 		{
-			// One that fell too far behind would be copied whole, so it goes: readers that held many at once leave no more than a few. Acquire:
-			// see Seal.
+			// One that fell too far behind goes, so readers that held many at once leave no more than a few. Acquire: see Seal.
 			std::erase_if(copies, [&](const auto& a_copy) { return number - a_copy->number > kMostBehind && !a_copy->read.load(std::memory_order_acquire); });
 			Copy* next = nullptr;
 			// The one with the least to copy.
@@ -195,17 +186,14 @@ namespace SceneRenderer::ScenePublish
 		}
 
 		std::vector<std::unique_ptr<Copy>> copies;
-		std::deque<std::shared_ptr<const Changes>> history;  // of the last versions
-		Changes changes;                                     // of the next one
+		std::deque<std::shared_ptr<const Changes>> history;
+		Changes changes;
 		Copy* writing = nullptr;
 		Sealed newest;  // before the copies go
 		std::uint64_t number = 0;
 	};
 
-	/**
-	* @brief What changed for a reader that saw the version numbered a_seen last and now has a_number, whose a_changes are since the one before
-	* it: a_change(a_changes), or a_all() when it missed one. Nothing when it saw this one.
-	*/
+	/** @brief Calls a_change(a_changes) for a reader that last saw the version before a_number, a_all() when it missed one, or nothing. */
 	template <class Changes, class Change, class All>
 	void SinceSeen(std::uint64_t a_number, std::uint64_t& a_seen, const Changes& a_changes, Change&& a_change, All&& a_all)
 	{
@@ -219,9 +207,9 @@ namespace SceneRenderer::ScenePublish
 	}
 
 	/**
-	* @brief The write a row was last sampled from. A row that finds the same write again has come to rest: the engine's next update copied its
-	* world to its previous world. Each row has its own, because two rows, or two jobs with one version, may read one write.
-	*/
+	 * @brief The write a row was last sampled from. Finding it again means the row rests: the engine's next update copied its world to its
+	 * previous world. Each row has its own, because two rows, or two jobs with one version, may read one write.
+	 */
 	struct SampledWrite
 	{
 		std::uint64_t write = 0;

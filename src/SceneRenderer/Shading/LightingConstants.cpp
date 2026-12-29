@@ -1,5 +1,3 @@
-// LightingConstants.h's implementations: frame block merges, the frame samples, the object rows and constant-group packing.
-
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h"
 #include "Features/LinearLighting.h"
@@ -7,22 +5,17 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
-#include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "ShaderCache.h"
 #include "Snapshot/EngineReads.h"
 
-#include <bit>
-
-#include <cstring>
-
 namespace SceneRenderer
 {
 	namespace
 	{
-		// The land blend's globals in BSShaderManager::State (AE 390951, SE 513211), and AE's 0.2.
+		// BSShaderManager::State (AE 390951, SE 513211), and AE's 0.2.
 		constexpr Engine::Offset kStateTimer{ { 390953 }, { 513213 } };            // State+0x20: timerValues[0]
 		constexpr Engine::Offset kStateLandFadeSeconds{ { 390972 }, { 513232 } };  // State+0x98: landLOFadeSeconds
 		constexpr Engine::Offset kStateOldGridCenterX{ { 390976 }, { 513236 } };   // State+0xa8: oldGridArrayCenter
@@ -30,10 +23,10 @@ namespace SceneRenderer
 		constexpr Engine::Offset kStateGridCenterX{ { 390978 }, { 513238 } };  // State+0xb0: gridArrayCenter
 		constexpr Engine::Offset kStateGridCenterY{ { 390979 }, { 513238, 0x4 } };
 		constexpr Engine::Offset kStateGridLerpStart{ { 390980 }, { 513239 } };  // State+0xb8: gridArrayLerpStart
-		constexpr Engine::Offset kLandFadeFraction{ { 470010 }, {} };            // float 0.2, AE only. SE's code divides by 5.
+		constexpr Engine::Offset kLandFadeFraction{ { 470010 }, {} };            // AE only. SE's code divides by 5
 
-		// A variable's dword offset in the shader's cbuffer, or ~0 when the permutation lacks it.
-		// Reflection also gives 0 for missing variables, so offset 0 only counts for the group's first.
+		// In dwords, or ~0 when the permutation lacks it. Reflection also gives 0 for missing variables, so offset 0 only counts for the group's
+		// first.
 		std::uint32_t OffsetOf(std::span<const std::uint8_t> a_table, std::uint32_t a_variable, std::uint32_t a_firstVariable)
 		{
 			if (a_variable >= a_table.size())
@@ -98,7 +91,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/** @brief Each fog float's stage, block float and FrameFog index. FogColor has none. */
+		/** @brief a_visit(stage, block float, FrameFog index). FogColor has none. */
 		template <class F>
 		void ForEachFogFloat(F&& a_visit)
 		{
@@ -134,18 +127,17 @@ namespace SceneRenderer
 
 	void CaptureExtrasInputs(std::array<float, 2>& a_landBlend, std::array<float, 4>& a_projectedGlobals)
 	{
-		// Shader timer 0 and the grid centres, read from engine globals.
 		CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
 		auto at = [](std::uintptr_t a_offset) { return *reinterpret_cast<const float*>(REL::Offset(a_offset).address()); };
-		// SetupGeometry for techniques 8 and 19 blends two BSShaderManager::State positions by its clock. Each runtime's own arithmetic, to match bits:
-		// AE multiplies by 0.2 (AE 470010) over the fade seconds, SE (SE 100583) divides by fade seconds times 5.
+		// SetupGeometry for techniques 8 and 19 blends two positions by its clock. Each runtime's own arithmetic, to match bits: AE multiplies by 0.2
+		// (AE 470010) over the fade seconds, SE (SE 100583) divides by fade seconds times 5.
 		const float elapsed = at(kStateTimer) - at(kStateGridLerpStart);
 		float t = REL::Module::IsSE() ? elapsed / (at(kStateLandFadeSeconds) * 5.0f) : elapsed * (at(kLandFadeFraction) / at(kStateLandFadeSeconds));
 		t = t <= 0.0f ? 0.0f : 1.0f <= t ? 1.0f :
 		                                   t;
 		a_landBlend[0] = (at(kStateGridCenterX) - at(kStateOldGridCenterX)) * t + at(kStateOldGridCenterX);
 		a_landBlend[1] = (at(kStateGridCenterY) - at(kStateOldGridCenterY)) * t + at(kStateOldGridCenterY);
-		// The pixel parameters' globals from AE 107327: the two tilings and the projected-normals switch.
+		// From AE 107327: the two tilings and the projected-normals switch.
 		a_projectedGlobals[0] = at(Engine::Address::kProjectedTiling);
 		a_projectedGlobals[1] = at(Engine::Address::kProjectedTiling2);
 		a_projectedGlobals[2] = 0.0f;
@@ -200,17 +192,14 @@ namespace SceneRenderer
 	{
 		const auto& object = a_tables.objects[a_objectIndex];
 		a_out.ancestorValue = a_tables.ancestorValue[a_objectIndex].value;
-		// The fade root reference in bits 9-31 comes from the root states' family, ORed in with the families' words below.
+		// Its fade root reference in bits 9-31 comes from the root states' family, ORed in below.
 		a_out.recordFlags = RecordFlagsOf(object.flags, kNoFadeRoot);
-		// The native AlphaTestRefBuffer value: threshold / 255, or 0 when not alpha tested since the test is then compiled out.
-		// A Blood effect uses its threshold whatever its alpha test.
+		// The native AlphaTestRefBuffer value. 0 when not alpha tested, since the test is then compiled out.
 		a_out.alphaTestRef = AlphaTestRefOf(object.flags, object.pipelineIndex < a_tables.pipelines.size() ? &a_tables.pipelines[object.pipelineIndex] : nullptr);
-		// The feature block is zero apart from the family's record word below.
 		std::fill(std::begin(a_out.featureBlock), std::end(a_out.featureBlock), 0u);
-		// The table families' references, ORed into their record words, such as TreeWind's tree slot and generation, which is never 0.
+		// Such as TreeWind's tree slot and generation, which is never 0.
 		for (const auto& family : a_tables.families.All())
 			family.WriteRecordWords(reinterpret_cast<std::uint32_t*>(&a_out), a_objectIndex);
-		// Skinning: the palette block's rows.
 		const bool skinned = (object.flags & kObjectPaletteBlock) && a_objectIndex < a_tables.boneOffset.size();
 		const auto palette = skinned ? PaletteRowsOf(a_tables.boneOffset[a_objectIndex], a_tables.boneRows[a_objectIndex]) : PaletteRows{};
 		a_out.boneOffset = palette.current;
@@ -218,18 +207,17 @@ namespace SceneRenderer
 		a_out.boneRows = skinned ? a_tables.boneRows[a_objectIndex] : 0u;
 		const bool extras = a_objectIndex < a_tables.extraOffset.size() && a_tables.extraOffset[a_objectIndex] != kNoExtraRows;
 		a_out.extraOffset = extras ? a_tables.extraOffset[a_objectIndex] : 0u;
-		// The LOD fades the pass draws with, which the draw fades while the object's fade node has them apply.
+		// The draw applies these while the object's fade node has them apply.
 		std::uint32_t fades = 0;
 		if (!(object.flags & kObjectNoBindings) && object.pipelineIndex < a_tables.pipelines.size()) {
 			const std::uint32_t pass = a_tables.pipelines[object.pipelineIndex].passDescriptor;
 			fades = ((pass & 0x200u) ? kLodFadeSpecular | kLodFadeSsr : 0u) | (((pass >> 24) & 0x3f) == 1 ? kLodFadeEnvmap : 0u);
 		}
 		a_out.lodFades = fades;
-		// Refraction variant bits from the key, the program family's bits, and a decal's nudge.
 		if (!(object.flags & kObjectNoBindings) && object.pipelineIndex < a_tables.pipelines.size()) {
 			const auto& key = a_tables.pipelines[object.pipelineIndex];
 			a_out.recordFlags |= RefractionRecordFlagsOf(key) | FamilyRecordFlagsOf(key, object.flags) | DecalRecordFlagsOf(key);
-			// The feature object bits' flags, which share the refraction variants' bits. Only Lighting keys' objects have feature bits.
+			// The feature bits share the refraction variants' bits. Only Lighting keys' objects have them.
 			if (!(key.rasterFlags & kRasterRefraction))
 				a_out.recordFlags |= Extensions::FeatureRecordFlagsOf(a_tables.featureBits[a_objectIndex]);
 		}
@@ -260,8 +248,8 @@ namespace SceneRenderer
 		void ReadLightingInputs(const RE::BSLightingShaderProperty& a_property, LightingShadingInputs& a_in)
 		{
 			auto& in = a_in;
-			// GetRenderPasses computes the LOD fades from the fade node. Without one the property holds whatever an earlier node left, so
-			// the object is drawn with full fades, as a new property has them.
+			// GetRenderPasses computes the LOD fades from the fade node. Without one the property holds whatever an earlier node left, so the object gets
+			// full fades, as a new property has.
 			const bool fadeNode = a_property.fadeNode != nullptr;  // lifetime-ok: a null test
 			in.envmapLODFade = fadeNode ? a_property.envmapLODFade : 1.0f;
 			in.specularLODFade = fadeNode ? a_property.specularLODFade : 1.0f;
@@ -312,7 +300,6 @@ namespace SceneRenderer
 		bool a_engineUnits)
 	{
 		const EmissiveUnits units = a_engineUnits ? EmissiveUnits{} : UnitsIn(DCLF::Integrations::LinearLighting::LiveWorkingSpace());
-		// A material port's property gets the port's shading row.
 		if (const std::uint8_t port = Extensions::PortOfRtti(a_base.GetRTTI())) {
 			Extensions::SamplePortShading(port, a_base, a_pass, a_member, a_out, units);
 			return;
@@ -326,32 +313,31 @@ namespace SceneRenderer
 	{
 		using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
 		// Which components SetupGeometry writes depends on the pass.
-		const bool specular = (a_pass & 0x200u) != 0;  // the pass descriptor's Specular bit
+		const bool specular = (a_pass & 0x200u) != 0;
 		// MaterialData.x is envmapLODFade at property +0x104, written for Envmap, MultilayerParallax and Eye (AE 107300).
 		const std::uint32_t technique = (a_pass >> 24) & 0x3f;
 		const bool envmap = technique == 1 || technique == 0xb || technique == 0x10;
 		auto& shading = a_out.shading;
-		// Refraction has no Lighting pass, but its draw reads MaterialData.x, the refraction LOD fade GetRenderPasses leaves at +0x104,
-		// and MaterialData.w, the material's refractionPower. Neither is in written, since no engine Lighting constant compares with them.
+		// Refraction has no Lighting pass, but its draw reads MaterialData.x, the refraction LOD fade GetRenderPasses leaves at +0x104, and
+		// MaterialData.w, the material's refractionPower.
 		const bool refraction = (a_inputs.flags & (static_cast<std::uint64_t>(Flag::kRefraction) | static_cast<std::uint64_t>(Flag::kTempRefraction))) != 0;
 		shading.materialData[0] = (envmap || refraction) ? a_inputs.envmapLODFade : 0.0f;
 		shading.materialData[1] = specular ? a_inputs.specularLODFade : 0.0f;
-		// GetRenderPasses leaves materialAlpha times the fade node's currentFade, for whichever camera called it last.
-		// A member uses the material's alone, because the draw multiplies its root's fade in.
+		// GetRenderPasses leaves materialAlpha times the fade node's currentFade, for whichever camera called it last. A member uses the material's
+		// alone, because the draw multiplies its root's fade in.
 		shading.materialData[2] = a_member && a_inputs.hasMaterial ? a_inputs.materialAlpha : a_inputs.alpha;
 		shading.materialData[3] = refraction && a_inputs.hasMaterial ? a_inputs.refractionPower : 0.0f;
 		const bool hasEmissive = a_inputs.hasEmissive;
 		a_out.written = (envmap ? 1u : 0u) | (specular ? 2u : 0u) | 4u | (hasEmissive ? 0x70u : 0u) | 0x80u;
 		for (std::size_t c = 0; c < 3; ++c)
 			shading.emitColor[c] = hasEmissive ? a_inputs.emissive[c] : 0.0f;
-		// Linear Lighting's LightingGeometryUpload: the colour in the working space, times its emissive multiplier too.
+		// As Linear Lighting's LightingGeometryUpload, times its emissive multiplier too.
 		if (a_units.space && hasEmissive)
 			DCLF::Integrations::LinearLighting::ToWorking(*a_units.space, shading.emitColor);
 		for (float& c : shading.emitColor)
 			c *= a_inputs.emissiveMult * a_units.scale;
 		shading.ssrSpecular = specular ? a_inputs.specularLODFade : 0.0f;
 		a_out.padding = 0u;
-		// The feature block as its contribution derives it now. The rest is zero.
 		float block[Api::kShadingBlockWords]{};
 		Extensions::DeriveShading(a_property, a_inputs.flags, a_fadeNode, block);
 		const std::uint32_t words = Extensions::ShadingBlockRule().blockWords;

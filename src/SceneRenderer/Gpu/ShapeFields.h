@@ -1,7 +1,6 @@
 #pragma once
 
-// One field list per recorded shape. Whether a kept shape still serves, the key that asks for a remake and the development
-// audit all read the shape's Fields(), so a field cannot be in one of them and missing from another.
+// One field list per recorded shape, read by the comparison, the remake key and the development audit, so none can miss a field.
 
 #include <algorithm>
 #include <array>
@@ -14,18 +13,17 @@
 
 namespace SceneRenderer
 {
-	/** @brief What a shape's field takes part in. */
 	enum class FieldUse
 	{
 		Compared,   // equal by its own ==, and mixed into the remake key
-		Contents,   // a table behind a pointer, compared by value: a revision makes it anew each time, mostly with the same contents
-		Versioned,  // compared, but the remake key mixes the KeyOnly version that moves with it
-		KeyOnly,    // mixed into the remake key and not compared: a new version with the same handles records the same
-		Implied,    // not compared, because a compared field implies it. The audit checks that it does.
-		Ignored     // in no comparison
+		Contents,   // a table behind a pointer, compared by value: a revision makes it anew, mostly with the same contents
+		Versioned,  // compared, but the key mixes the KeyOnly version that moves with it
+		KeyOnly,    // in the key alone: a new version with the same handles records the same
+		Implied,    // not compared, because a compared field implies it. The audit checks that
+		Ignored
 	};
 
-	/** @brief One field of a shape. It refers to the shape, so it must not outlive it. */
+	/** @brief It refers to the shape, so it must not outlive it. */
 	template <FieldUse Use, class T>
 	struct ShapeField
 	{
@@ -66,17 +64,14 @@ namespace SceneRenderer
 	{
 		return std::ranges::equal(a_left, a_right);
 	}
-	// The same object, whether or not it still lives.
+	// The same object, alive or not.
 	template <class T>
 	bool SameValue(const std::weak_ptr<T>& a_left, const std::weak_ptr<T>& a_right)
 	{
 		return !a_left.owner_before(a_right) && !a_right.owner_before(a_left);
 	}
 
-	/**
-	 * @brief The name of the first field in which two shapes differ, or null when one serves for the other. With a_implied, the
-	 * implied fields too.
-	 */
+	/** @brief The first field in which two shapes differ, or null. With a_implied, the implied fields too. */
 	template <class Shape>
 	const char* DifferingField(const Shape& a_left, const Shape& a_right, bool a_implied = false)
 	{

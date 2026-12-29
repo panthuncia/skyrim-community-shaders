@@ -1,4 +1,3 @@
-// MaterialWrites: hooks on controller and material writes, which run on the engine's update thread, and their lock-free queues.
 // Also defines the material-write sink in Api/MaterialWrites.h.
 
 #include "SceneRenderer/Shading/MaterialWrites.h"
@@ -6,7 +5,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 
-#include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
@@ -22,37 +20,24 @@
 
 #include <ankerl/unordered_dense.h>
 
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <cstddef>
-#include <cstring>
-#include <memory>
-#include <mutex>
-#include <span>
-#include <vector>
-
 namespace SceneRenderer::MaterialWrites
 {
 	namespace
 	{
 		RenderGraph::Frame::EventQueue<const void*, 8192>& ShadingQueue()
 		{
-			// The scene pass drains this for the next frame's shading sample. It is per frame, so it wakes no pass.
+			// Drained by the scene pass for the next frame's shading sample. It is per frame, so it wakes no pass.
 			static RenderGraph::Frame::EventQueue<const void*, 8192> queue;
 			return queue;
 		}
-		/**
-		 * @brief In a write hook: a_property's shading inputs changed. Its scene record takes them before the sample is queued, and the
-		 * material's alpha, which is among them, for the forward sort.
-		 */
+		/** @brief In a write hook. The scene record takes the inputs before the sample is queued, and the material's alpha for the forward sort. */
 		void QueueShading(const RE::BSShaderProperty* a_property)
 		{
 			ScenePublish::PublishShading(a_property);
 			ScenePublish::NoteMaterialAlpha(*a_property);
 			ShadingQueue().Push(a_property);
 		}
-		// The transform moves, for the kept shadow build.
+		// For the kept shadow build.
 		constexpr std::size_t kTransformMoves = 8192;
 		using TransformMoveQueue = RenderGraph::Frame::EventQueue<const RE::BSShaderMaterial*, kTransformMoves>;
 		TransformMoveQueue& TransformMoves()
@@ -60,8 +45,8 @@ namespace SceneRenderer::MaterialWrites
 			static TransformMoveQueue queue;
 			return queue;
 		}
-		// The kept shadow build only runs while DCLF draws shadows. A push past the queue's room would allocate, so a full queue
-		// takes no more, and the next drain is told that moves were lost.
+		// The kept shadow build only runs while DCLF draws shadows. A push past the queue's room would allocate, so a full queue takes no more and
+		// the next drain is told that moves were lost.
 		std::atomic<bool> transformMovesLost{ false };
 		std::atomic<std::uint64_t> transformMovesDropped{ 0 };
 		void PushTransformMove(const RE::BSShaderMaterial* a_material)
@@ -75,7 +60,7 @@ namespace SceneRenderer::MaterialWrites
 		}
 
 		// ---- Hooks.
-		// A controller's type field at +0x50: which member of the property or material it writes.
+		// Which member of the property or material the controller writes, at +0x50.
 		std::uint32_t ControllerType(const RE::NiTimeController* a_controller)
 		{
 			return *reinterpret_cast<const std::uint32_t*>(reinterpret_cast<const std::byte*>(a_controller) + 0x50);
@@ -83,15 +68,15 @@ namespace SceneRenderer::MaterialWrites
 
 		void NoteTarget(const RE::NiTimeController* a_controller)
 		{
-			// NiTimeController::target. These controllers only attach to a BSLightingShaderProperty and write through its material at +0x78.
+			// These controllers only attach to a BSLightingShaderProperty and write through its material at +0x78.
 			auto* property = static_cast<const RE::BSShaderProperty*>(a_controller->target);
 			if (property && property->material)
 				NoteWritten(property->material);
 		}
 
-		// Controller destination tables for AE 1.6.1170 and SE 1.5.97: float Update AE 108364 and colour Update AE 108398,
-		// SE 101371 and SE 101405. Float tables hold indices, colour tables byte offsets. The GOG build's tables hold
-		// 1.6.1170's values. Other runtimes keep the conservative notification.
+		// Controller destination tables for AE 1.6.1170 and SE 1.5.97: float Update AE 108364 / SE 101371, whose tables hold indices, and colour
+		// Update AE 108398 / SE 101405, with byte offsets. The GOG build's hold 1.6.1170's values. Other runtimes keep the conservative
+		// notification.
 		const std::uint32_t* FloatDestinations()
 		{
 			return reinterpret_cast<const std::uint32_t*>(REL::Offset(Engine::Address::kFloatControllerTargets).address());
@@ -107,20 +92,18 @@ namespace SceneRenderer::MaterialWrites
 			return reinterpret_cast<const std::uint32_t*>(REL::Offset(Engine::Address::kColorControllerTargets).address());
 		}
 
-		// The writes are SceneWriterFramework call hooks. Each controller handler records its case on PRE, with scratch[0] the case,
-		// [6] the type and [7] the property, and finishes that case on POST.
+		// Each controller handler records its case on PRE, with scratch[0] the case, [6] the type and [7] the property, and finishes it on POST.
 		enum ControllerCase : std::uintptr_t
 		{
-			kEmissive = 1,  // the property's emissive multiplier or colour (per-object shading)
-			kTransforms,    // the texture transforms (float controller types above 0x13)
+			kEmissive = 1,  // the property's emissive multiplier or colour
+			kTransforms,    // float controller types above 0x13
 			kDestination,   // a material member the AE destination tables name
-			kOther,         // anything else: the conservative notification
+			kOther,         // the conservative notification
 		};
 
-		// BSLightingShaderPropertyFloatController::Update (AE 108364, vtable slot 0x27). Type 0xb writes the emissive multiplier,
-		// types above 0x13 the texture-transform buffers, every other type a material field.
-		// While a feature patches the frame VS variable, a write that moved only the transforms captures nothing.
-		// The kept shadow build still hears of it, because its rows read the transform themselves.
+		// BSLightingShaderPropertyFloatController::Update (AE 108364, vtable slot 0x27). Type 0xb writes the emissive multiplier, types above 0x13
+		// the texture-transform buffers, every other type a material field. While a feature patches the frame VS variable, a write that moved
+		// only the transforms captures nothing, but the kept shadow build, whose rows read the transform themselves, still hears of it.
 		void OnFloatController(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			auto* controller = SceneWriter::Arg<RE::NiTimeController*>(a_event, 0);
@@ -159,13 +142,13 @@ namespace SceneRenderer::MaterialWrites
 			case kTransforms:
 				{
 					auto* material = reinterpret_cast<RE::BSLightingShaderMaterialBase*>(a_scratch[1]);
-					// A swap during the update belongs to the property, so capture its current material, which the property keeps alive.
+					// After a swap during the update, the current material is captured, which the property keeps alive.
 					if (property->material != material && property->material)
 						MaterialPort::PushCaptureOf(*property);
 					const bool moved = property->material != material ||
 					                   std::memcmp(&a_scratch[2], material->texCoordOffset, sizeof(material->texCoordOffset)) != 0 ||
 					                   std::memcmp(&a_scratch[4], material->texCoordScale, sizeof(material->texCoordScale)) != 0;
-					// Unless a feature patches the frame's variable, the transforms belong to the records, so capture.
+					// Unless a feature patches the frame's variable, the transforms belong to the records.
 					if (moved && property->material == material && !Extensions::FrameVSVariablePatched())
 						NoteWritten(material);
 					if (moved)
@@ -176,9 +159,8 @@ namespace SceneRenderer::MaterialWrites
 				{
 					auto* material = reinterpret_cast<RE::BSShaderMaterial*>(a_scratch[1]);
 					const auto offset = std::size_t(FloatDestinations()[type]) * sizeof(float);
-					// A swap during the update may have released the old material, so it is not read: the property's current one,
-					// which the property keeps alive, is captured instead. A member's shading takes the material's alpha, so resample its
-					// dependents too.
+					// After a swap the old material may be gone, so the current one is captured instead. A member's shading takes the material's alpha, so its
+					// dependents are resampled too.
 					if (property->material != material) {
 						NoteWritten(property->material);
 						QueueShading(property);
@@ -198,7 +180,7 @@ namespace SceneRenderer::MaterialWrites
 			}
 		}
 
-		// BSLightingShaderPropertyColorController::Update (AE 108398, slot 0x27). Type 1 writes the emissive colour, every other type a material colour.
+		// BSLightingShaderPropertyColorController::Update (AE 108398, slot 0x27). Type 1 writes the emissive colour, every other type a material's.
 		void OnColorController(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			constexpr std::size_t kColour = 12;
@@ -230,7 +212,7 @@ namespace SceneRenderer::MaterialWrites
 			case kDestination:
 				{
 					auto* material = reinterpret_cast<RE::BSShaderMaterial*>(a_scratch[1]);
-					// As the float controller's: after a swap the current material is captured, never the old one.
+					// As the float controller's.
 					if (property->material != material)
 						NoteWritten(property->material);
 					else if (std::memcmp(&a_scratch[2], reinterpret_cast<const std::byte*>(material) + ColourDestinations()[type], kColour) != 0)
@@ -244,7 +226,7 @@ namespace SceneRenderer::MaterialWrites
 			}
 		}
 
-		// The material's in-place rewrites on the 14 Lighting material classes: BSShaderMaterial 02 and BSLightingShaderMaterialBase 08-0A.
+		// The in-place rewrites of the 14 Lighting material classes: BSShaderMaterial 02 and BSLightingShaderMaterialBase 08-0A.
 		void OnMaterialRewrite(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			const auto* material = SceneWriter::Arg<RE::BSShaderMaterial*>(a_event, 0);
@@ -253,9 +235,8 @@ namespace SceneRenderer::MaterialWrites
 		}
 
 		/**
-		 * @brief Captures again every material under a_root that names one of a_textures, whose renderer texture the engine replaced.
-		 * The material's bytes did not change, but the view its texture field resolves to did. A null in a_textures stands for any
-		 * texture named FaceTint::kPlayerFaceTint. Returns how many it found.
+		 * @brief Captures again every material under a_root that names one of a_textures, whose renderer texture the engine replaced. A null stands
+		 * for any texture named FaceTint::kPlayerFaceTint. Returns how many it found.
 		 */
 		std::uint32_t NoteTexturesReplaced(RE::NiAVObject* a_root, std::span<const RE::NiPointer<RE::NiSourceTexture>> a_textures)
 		{
@@ -283,9 +264,9 @@ namespace SceneRenderer::MaterialWrites
 			return found;
 		}
 
-		bool installed = false;  // set by Install; NoteFaceTintsReplaced does nothing before it
+		bool installed = false;
 
-		/** @brief Texture objects captured with no renderer view, by identity. Each is let go when its load hook runs. */
+		/** @brief Texture objects captured with no renderer view, by identity, until their load hook runs. */
 		struct LoadWatch
 		{
 			std::mutex lock;
@@ -299,9 +280,8 @@ namespace SceneRenderer::MaterialWrites
 		}
 
 		/**
-		 * @brief BSShaderResourceManager vfunc 0xd0 (SE 101532, AE 108531), LoadTexture(NiSourceTexture*): makes the renderer texture
-		 * and stores it at the texture's +0x48, so it is the writer of the view a texture field resolves to. Engine Fixes replaces
-		 * the slot with its own loader at plugin load; this wraps whichever is there. Extra register arguments pass through.
+		 * @brief BSShaderResourceManager vfunc 0xd0 (SE 101532, AE 108531), LoadTexture(NiSourceTexture*): stores the renderer texture at +0x48, which a
+		 * texture field's view comes from. Engine Fixes replaces the slot with its own loader at plugin load; this wraps whichever is there.
 		 */
 		struct LoadTexture
 		{
@@ -321,7 +301,6 @@ namespace SceneRenderer::MaterialWrites
 					watch.count.store(static_cast<std::uint32_t>(watch.textures.size()), std::memory_order_release);
 				}
 				for (auto* loads : watchers) {
-					// The writer's thread, right after the store: the texture is alive and its view is the one the engine binds from now on.
 					TextureLoaded loaded;
 					loaded.texture = a_texture;
 					loaded.view.copy_from(MaterialPort::ViewOf(a_texture));
@@ -376,7 +355,7 @@ namespace SceneRenderer::MaterialWrites
 		auto* tasks = SKSE::GetTaskInterface();
 		if (!tasks)
 			return;
-		// A task on the main thread walks the player's 3D: the callers may run on the loading loop's thread or under the tint queue's lock.
+		// The callers may run on the loading loop's thread or under the tint queue's lock.
 		tasks->AddTask([heads = std::move(a_heads)] {
 			auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
 			const std::uint32_t found = player ? NoteTexturesReplaced(player->Get3D1(false), heads) + NoteTexturesReplaced(player->Get3D1(true), heads) : 0;
@@ -404,13 +383,13 @@ namespace SceneRenderer::MaterialWrites
 
 	namespace
 	{
-		/** @brief A material or property a setter's hook named, held until ReadAfterSetters reads it again. */
+		/** @brief Held until ReadAfterSetters reads it again. */
 		struct SetterWrite
 		{
 			RE::NiPointer<RE::BSShaderProperty> property;  // null for a material rewrite
-			RE::BSShaderMaterial* material = nullptr;      // one count, from MaterialPort::TakeMaterial or TakeReference
-			std::uint64_t materialHash = 0;                // the material as the last hook that captured it saw it; 0 when none did
-			std::uint64_t propertyHash = 0;                // the property's per-object values as the last hook saw them
+			RE::BSShaderMaterial* material = nullptr;      // one count (MaterialPort::TakeMaterial, TakeReference)
+			std::uint64_t materialHash = 0;                // as the last hook that captured it saw it, 0 when none did
+			std::uint64_t propertyHash = 0;                // the per-object values as the last hook saw them
 			std::uint64_t update = 0;                      // the read points passed before the newest note
 			bool mainThread = true;                        // every note came from the main thread
 		};
@@ -451,7 +430,7 @@ namespace SceneRenderer::MaterialWrites
 			return a_hash;
 		}
 
-		/** @brief The material's fields as a capture takes them, without its count and the texture transforms, which a frame reads itself. */
+		/** @brief Without the count and the texture transforms, which a frame reads itself. */
 		std::uint64_t MaterialHash(const RE::BSShaderMaterial& a_material)
 		{
 			thread_local auto snapshot = std::make_unique<MaterialPort::MaterialSnapshot>();
@@ -463,7 +442,7 @@ namespace SceneRenderer::MaterialWrites
 			return size > from ? Mix(hash, snapshot->bytes.data() + from, size - from) : hash;
 		}
 
-		/** @brief The property values a writer stores beside a setter: its flags, material, and emissive multiple and colour. */
+		/** @brief What a writer stores beside a setter: flags, material, and emissive multiple and colour. */
 		std::uint64_t PropertyHash(const RE::BSShaderProperty& a_property)
 		{
 			const auto flags = a_property.flags.underlying();
@@ -474,8 +453,7 @@ namespace SceneRenderer::MaterialWrites
 				hash = Mix(hash, &lighting->emissiveMult, sizeof(lighting->emissiveMult));
 				const auto* emissive = lighting->emissiveColor;
 				hash = Mix(hash, &emissive, sizeof(emissive));
-				// Only its own colour lives as long as the property. An external emittance's may be gone by the second read, and its
-				// changes have hooks of their own.
+				// Only its own colour lives as long as the property. An external emittance's changes have hooks of their own.
 				if (emissive && a_property.flags.any(RE::BSShaderProperty::EShaderPropertyFlag::kOwnEmit))
 					hash = Mix(hash, emissive, sizeof(*emissive));
 			}
@@ -483,7 +461,7 @@ namespace SceneRenderer::MaterialWrites
 		}
 
 		using EffectProperty = RE::NiPointer<RE::BSShaderProperty>;
-		/** @brief The effect properties a plugin's update gave a material, while its later runs may still store into it. Main thread. */
+		/** @brief The effect properties a plugin's update gave a material, into which its later runs may still store. Main thread. */
 		struct RepeatedWriter
 		{
 			bool running = false;                                          // between BeginRepeatedWriter and EndRepeatedWriter
@@ -511,7 +489,7 @@ namespace SceneRenderer::MaterialWrites
 		// The writer does not run out of the world, and an effect of an object that stays loaded is followed on after it.
 		[[maybe_unused]] const bool g_followedDrain = Snapshot::Holders::AddOutOfWorldDrain(Snapshot::Holders::Side::Game, [] { Repeated().followed.DropUnused(&OnlyFollowed, &ReleaseEffect); });
 
-		/** @brief Whether the scene work captures a_property's material through an effect port that is on. */
+		/** @brief Whether an effect port that is on captures a_property's material. */
 		bool EffectWithMaterial(const RE::BSShaderProperty& a_property)
 		{
 			auto& property = const_cast<RE::BSShaderProperty&>(a_property);
@@ -529,15 +507,14 @@ namespace SceneRenderer::MaterialWrites
 	{
 		RE::BSShaderMaterial* referenced = nullptr;
 		if (a_property) {
-			// A property nothing holds yet is still being made (its constructor calls SetMaterial before it sets the emissive colour) and is
-			// captured whole when its geometry is attached.
+			// A property nothing holds yet is still being made: its constructor calls SetMaterial before it sets the emissive colour. Its attach captures
+			// it whole.
 			if (a_property->GetRefCount() == 0)
 				return;
-			// Lighting's own materials, which the vanilla port reads field by field, and the effect port's.
 			const bool effect = EffectWithMaterial(*a_property);
 			if ((!effect && !netimmerse_cast<const RE::BSLightingShaderProperty*>(a_property)) || !MaterialPort::NamesMaterial(*a_property))
 				return;
-			// The writer is compared itself, after this run and each later one.
+			// Compared itself, after this run and each later one.
 			if (effect && a_material && ::FrameAnchors::IsMainThread() && Repeated().running) {
 				Repeated().followed.Follow(EffectProperty(const_cast<RE::BSShaderProperty*>(a_property)), Seen(*a_property));
 				return;
@@ -548,7 +525,7 @@ namespace SceneRenderer::MaterialWrites
 			referenced = taken.material;
 		} else if (!(referenced = MaterialPort::TakeReference(a_material)))
 			return;
-		// SetFlags captures no material, so only SetMaterial and the rewrites say what the scene work holds.
+		// SetFlags captures no material.
 		const bool captured = !a_property || a_material;
 		const std::uint64_t materialHash = captured ? MaterialHash(*referenced) : 0;
 		const bool mainThread = ::FrameAnchors::IsMainThread();
@@ -583,8 +560,8 @@ namespace SceneRenderer::MaterialWrites
 			std::lock_guard guard(writes.lock);
 			if (writes.entries.empty())
 				return;
-			// A job thread's note waits for the update it ran in to end: the engine joins that update's frame jobs before the next one,
-			// and a lane tail joins at a later lane pass.
+			// A job thread's note waits for the update it ran in to end: the engine joins that update's frame jobs before the next one, and a lane tail
+			// joins at a later lane pass.
 			std::erase_if(writes.entries, [&](auto& a_pair) {
 				auto& entry = a_pair.second;
 				if (!entry.mainThread && (entry.update + 1 >= now || tail))
@@ -605,7 +582,7 @@ namespace SceneRenderer::MaterialWrites
 				const bool material = !entry.materialHash || MaterialHash(*entry.material) != entry.materialHash;
 				const bool values = property && PropertyHash(*property) != entry.propertyHash;
 				if (material || values) {
-					// Without a hash from the hook the capture is only a refresh, and says nothing about an unhooked writer.
+					// Without a hash from the hook the capture is only a refresh.
 					if ((values || entry.materialHash) && writes.taken.fetch_add(1, std::memory_order_relaxed) < 8)
 						logger::info("[DCLF] material {:p} changed after a setter's hook, with no hook of its own: captured again", static_cast<const void*>(entry.material));
 					NoteWritten(entry.material);
@@ -626,14 +603,13 @@ namespace SceneRenderer::MaterialWrites
 {
 	namespace
 	{
-		// The face tint bakes (Snapshot/FaceTint.h) report what they replaced here.
+		// The face tint bakes report what they replaced here.
 		[[maybe_unused]] const bool faceTintHookSet = (Snapshot::FaceTint::tintsReplaced = &NoteFaceTintsReplaced, true);
 	}
 }
 
 namespace SceneRenderer::Extensions
 {
-	// The transform moves' consumer side.
 	bool DrainTransformMoves(std::vector<const RE::BSShaderMaterial*>& a_out)
 	{
 		using namespace MaterialWrites;
@@ -652,7 +628,6 @@ namespace SceneRenderer::Extensions
 
 namespace SceneRenderer::Api
 {
-	// The material-write sink a feature's hooks reach the write queues through.
 	void NoteMaterialWritten(const RE::BSShaderMaterial* a_material)
 	{
 		MaterialWrites::NoteWritten(a_material);
