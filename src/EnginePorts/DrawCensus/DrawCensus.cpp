@@ -102,14 +102,6 @@ namespace RenderGraph::Engine::DrawCensus
 
 		thread_local int t_dispatchScope = 0;
 
-		struct DispatchScope
-		{
-			DispatchScope() { ++t_dispatchScope; }
-			~DispatchScope() { --t_dispatchScope; }
-			DispatchScope(const DispatchScope&) = delete;
-			DispatchScope& operator=(const DispatchScope&) = delete;
-		};
-
 		// Between the logged counts, in main-thread frames.
 		constexpr std::uint64_t kReportFrames = 600;
 
@@ -471,8 +463,9 @@ namespace RenderGraph::Engine::DrawCensus
 			static void thunk(RE::BSGraphics::Renderer* a_renderer, RE::BSGraphics::ComputeShader* a_shader, std::uint32_t a_x, std::uint32_t a_y,
 				std::uint32_t a_z)
 			{
-				DispatchScope dispatch;
+				++t_dispatchScope;
 				func(a_renderer, a_shader, a_x, a_y, a_z);
+				--t_dispatchScope;
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
