@@ -803,10 +803,6 @@ namespace SceneRenderer::Scene
 
 	void InstallSceneEvents()
 	{
-		static bool installed = false;
-		if (installed)
-			return;
-		installed = true;
 		// PostPostLoad required these families before any hook was written.
 		for (const auto& call : kCalls)
 			SceneWriter::FollowCall(call.hook, call.handler, call.phases);

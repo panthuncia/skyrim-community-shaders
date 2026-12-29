@@ -63,7 +63,6 @@ namespace SceneRenderer
 		static SceneTracker& Get();
 
 		void Install();
-		bool IsInstalled() const { return installed; }
 
 		/** @brief Oldest first. The caller owns the list. */
 		Event* Drain();
@@ -127,16 +126,7 @@ namespace SceneRenderer
 		static void RetireCategoryNodes();
 
 		/** @brief Any thread. Held from before a load of a published set to after its last use, so a replaced set outlives its readers. */
-		class SetRead
-		{
-		public:
-			SetRead() = default;
-			SetRead(const SetRead&) = delete;
-			SetRead& operator=(const SetRead&) = delete;
-
-		private:
-			org::async::ReaderEpochs::Pin pin;
-		};
+		using SetRead = org::async::ReaderEpochs::Pin;
 		/** @brief Game thread, after the replacement's seq_cst store. */
 		static void RetireSet(std::unique_ptr<const std::vector<const void*>> a_set);
 

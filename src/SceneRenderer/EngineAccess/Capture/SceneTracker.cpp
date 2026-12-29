@@ -162,8 +162,6 @@ namespace SceneRenderer
 
 	void SceneTracker::Install()
 	{
-		if (installed)
-			return;
 		SceneWriter::Follow(SWF_EVENT_CHILD_ATTACHED, &OnChildAttached);
 		SceneWriter::Follow(SWF_EVENT_CHILD_DETACHING, &OnChildDetaching);
 		SceneWriter::Follow(SWF_EVENT_CHILD_DETACHED, &OnChildDetached);

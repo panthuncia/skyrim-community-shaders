@@ -39,10 +39,6 @@ namespace SceneRenderer::AlwaysRender
 
 	void Install()
 	{
-		static bool installed = false;
-		if (installed)
-			return;
-		installed = true;
 		SceneWriter::Follow(SWF_EVENT_ALWAYS_RENDER, &OnAlwaysRender);
 		logger::info("[DCLF] always-render lists followed from SceneWriterFramework's portal graph writers");
 	}
