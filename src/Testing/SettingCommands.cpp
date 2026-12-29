@@ -52,7 +52,6 @@ namespace Testing
 {
 	bool SetFeature(const std::string& a_arg, std::string& a_error)
 	{
-		// "<ShortName>=0|1".
 		const auto equals = a_arg.rfind('=');
 		if (equals == std::string::npos)
 			return Refuse(a_error, "'{}' is not <ShortName>=0|1", a_arg);
@@ -67,9 +66,8 @@ namespace Testing
 
 	namespace
 	{
-		// A key segment names an object member, or with "[n]" an array element. A member name matches with its spaces
-		// dropped ("CODBloom" names "COD Bloom"). A segment absent from an object passes through the object's "settings"
-		// member, which is where PostProcessing keeps each sub-effect's settings.
+		// A key segment names an object member, with or without its spaces, or with "[n]" an array element. One that is absent passes through
+		// the object's "settings" member, where PostProcessing keeps each sub-effect's settings.
 		json* FindSettingMember(json& a_object, std::string_view a_name, std::string& a_path)
 		{
 			if (!a_object.is_object())
@@ -105,7 +103,6 @@ namespace Testing
 		}
 	}
 
-	/** @brief The value a_key ("a.b[3].c") names inside a_settings, or null. a_path gets the key with the names as stored. */
 	json* FindSettingByKey(json& a_settings, std::string_view a_key, std::string& a_path)
 	{
 		json* current = &a_settings;
@@ -203,9 +200,7 @@ namespace Testing
 
 	bool SetSetting(const std::string& a_arg, std::string& a_error)
 	{
-		// "<ShortName>.<key>=<JSON value>", one setting written as a menu widget writes it (through the feature's settings JSON).
-		// The key may be a path into nested objects and arrays, "PostProcessing.CODBloom.MipBlendFactor[3]=0.2".
-		// "<ShortName>={...}" writes several settings at once, as a preset button does: the object is merged into the settings.
+		// The key may be a path, "PostProcessing.CODBloom.MipBlendFactor[3]=0.2". "<ShortName>={...}" writes several settings at once.
 		const auto equals = a_arg.find('=');
 		if (const auto dot = a_arg.find('.'); equals != std::string::npos && (dot == std::string::npos || dot > equals))
 			return SetSettings(a_arg.substr(0, equals), a_arg.substr(equals + 1), a_error);

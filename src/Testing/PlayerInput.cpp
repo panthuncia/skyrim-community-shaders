@@ -1,5 +1,5 @@
-// The test runner's player input: the move, turn, look, mouse, route and fly commands, the held keys, and the player update hook.
-// Release builds (CS_RELEASE_PROFILE) have none of it (Commands.cpp holds their stubs).
+// The test runner's player input commands: move, turn, look, stick, mouse, route and fly. Not in Release builds (Commands.cpp holds
+// their stubs).
 #include "Testing/Internal.h"
 
 #if !defined(CS_RELEASE_PROFILE)
@@ -66,13 +66,10 @@ namespace Testing
 		std::atomic<std::int32_t> g_lookAngle{ 0 };
 
 		/**
-		 * @brief "look": <x>[,<y>] each input poll from now on (0 stops), or step:<x>[,<y>] in the next poll only. Mouse counts (x right,
-		 * y down) added to the look vector the poll's events left (an unfocused game drops its mouse events), as the mouse would set it,
-		 * so the next player update turns the player or the camera by its own rules. With Camera Latency Fix's late look they go
-		 * through its input tap, so the render side sees them as the game does. Background-safe: no OS input.
-		 * The stall probe logs each step's poll time (stall-looks.csv), so the step can be timed to the first Present that shows it.
-		 * angle:<counts> adds the same counts' yaw (0.00025 radians a count) straight to the player's angle at the next
-		 * PlayerCharacter::Update's start; it needs the stall probe's look hops.
+		 * @brief "look": <x>[,<y>] mouse counts (x right, y down) in each input poll from now on, 0 to stop; or step:<x>[,<y>] in the next
+		 * poll only. They join the look vector the poll left, as the mouse would set it, and need no focus. The stall probe logs each step's
+		 * poll time (stall-looks.csv). angle:<counts> goes straight to the player's yaw at the next PlayerCharacter::Update, through the
+		 * stall probe's look hops.
 		 */
 		bool StartLook(const std::string& a_arg, std::string& a_error)
 		{
@@ -102,8 +99,7 @@ namespace Testing
 			return true;
 		}
 
-		// The "mouse sweep": a yaw (or pitch) sweep back and forth about the heading it starts from, a fixed count each game frame
-		// (TickCommands).
+		// The "mouse sweep": back and forth about the heading it starts from, a fixed count each game frame.
 		struct MouseSweep
 		{
 			std::int32_t counts = 0;          // a frame, signed: the first half pass's direction
@@ -116,12 +112,9 @@ namespace Testing
 		} sweep;
 
 		/**
-		 * @brief "mouse sweep:<counts>:<frames>:<passes>": from the current heading, a half pass of <frames>/2 game frames, then <passes>
-		 * full passes of <frames> frames alternating direction, then a half pass back, each frame adding <counts> mouse counts (the sign
-		 * is the first direction). "mouse sweep-pitch:..." is the same in y counts, positive down. It runs on the game frames by itself,
-		 * so a step that waits (a burst's files, a shot) never stretches a pass, and it ends where it began. 35 counts a frame is about
-		 * 1.6 degrees at the default sensitivity. sweep:0 stops either. Without the input thread the counts go
-		 * through "look"'s one-poll step instead, so they join the look vector the poll leaves rather than the mouse read.
+		 * @brief "mouse sweep:<counts>:<frames>:<passes>": half a pass, <passes> full ones of <frames> game frames in alternating directions,
+		 * then half a pass back to the start. The sign of <counts> is the first direction. "sweep-pitch:" is the same in y counts. A step that
+		 * waits never stretches a pass. sweep:0 stops it. Without the input thread the counts go through "look"'s one-poll step.
 		 */
 		bool StartMouseSweep(std::string_view a_arg, bool a_pitch, std::string& a_error)
 		{
@@ -162,8 +155,7 @@ namespace Testing
 				sweep = {};
 				return;
 			}
-			// The next leg turns the other way: a full pass, or once the passes are done, the half pass back to the start (the last
-			// pass ended at the side the flip points away from).
+			// The next leg turns the other way: a full pass, or after the last one the half pass back to the start.
 			sweep.counts = -sweep.counts;
 			if (sweep.passesLeft) {
 				--sweep.passesLeft;
@@ -192,11 +184,9 @@ namespace Testing
 		}
 
 		/**
-		 * @brief "mouse": <x>[,<y>] adds mouse counts to the input thread's totals once, as the device would (x right, y down),
-		 * rate:<x>[,<y>] adds them continuously, in counts a second (0 stops), or sweep:<counts>:<frames>:<passes> sweeps back and forth
-		 * by itself (StartMouseSweep). Unlike "look", the counts reach the game through its mouse read, so the render side sees them
-		 * before the game's next poll. A rate runs until a later step stops it, so a step that waits (after a burst) lets it run on: use
-		 * a sweep for a bounded turn. Native only (the input thread) but for a sweep, which falls back to "look"; background-safe.
+		 * @brief "mouse": <x>[,<y>] mouse counts once; rate:<x>[,<y>], counts a second until a later step stops them; or a sweep. Unlike
+		 * "look" they reach the game through its mouse read, so the render side sees them before the game's next poll. All but a sweep need
+		 * the input thread (native). A step that waits lets a rate run on: use a sweep for a bounded turn.
 		 */
 		bool StartMouse(const std::string& a_arg, std::string& a_error)
 		{
@@ -247,8 +237,8 @@ namespace Testing
 		constexpr float kRouteReach = 300.0f;
 
 		/**
-		 * @brief "route": <signal>:x,y;x,y;... The player runs through the points on the game's auto-move, steering at the next one, and
-		 * stops at the last, which gives the signal (wait = "signal:<signal>"). The same path and distance at any frame or update rate.
+		 * @brief "route": <signal>:x,y;x,y;... The player runs through the points on the game's auto-move and gives the signal at the last:
+		 * the same path at any frame or update rate.
 		 */
 		bool StartRoute(const std::string& a_arg, std::string& a_error)
 		{
@@ -268,7 +258,7 @@ namespace Testing
 			}
 			if (points.empty())
 				return Refuse(a_error, "a route needs a point");
-			// The main thread owns the run once it starts; no steering task is queued while no route runs.
+			// The main thread owns the run once it starts.
 			AddTask([points = std::move(points), signal = a_arg.substr(0, colon)]() mutable {
 				auto& run = Route();
 				run.points = std::move(points);
@@ -361,18 +351,13 @@ namespace Testing
 		}
 
 		/**
-		 * @brief "fly": <signal>:<speed>:<height>:x,y;x,y;... or <signal>:<speed>:<height>:random:<seed>:<legs>, then optional
-		 * :key=value options. The player is carried in straight lines through the points at <speed> units a second, <height> units above
-		 * the ground or water, facing the way it goes, and stops at the last point, which gives the signal. The position is set in each
-		 * player update from its game seconds, so the path is the same at any frame rate, and cells attach as the grid shifts. Use it with
-		 * "tcl", so nothing collides or falls.
+		 * @brief "fly": <signal>:<speed>:<height>:x,y;x,y;... or <signal>:<speed>:<height>:random:<seed>:<legs>, then :key=value options. The
+		 * player is carried in straight lines at <speed> units a second and <height> units over the ground or water, by game time, so the
+		 * path is the same at any frame rate. The last point gives the signal. Use it with "tcl", so nothing collides or falls.
 		 *
-		 * The flight time is the distance along the planned path over the speed. Options: from=<s> warps the player to the path's point
-		 * at that flight time, holds it there until its cell is attached with land and then settle=<s> seconds more (default 10), and
-		 * flies on from there; for=<s> ends the flight (and gives the signal) after that much flight time; start=<signal> is given when
-		 * the player starts moving; marks=<signal>@<s>,<signal>@<s>,... gives each signal once the player has flown that many seconds of
-		 * the segment, so that steps can depend on the place and not on the machine's pace. A random path comes from the player's position when the step runs, so a segment of a config's
-		 * flight follows the full flight's path.
+		 * Options, in seconds of flight: from=<s> starts there, once that cell is attached with land and settle=<s> (default 10) have passed;
+		 * for=<s> ends the flight after that long; start=<signal> is given when the player starts moving;
+		 * marks=<signal>@<s>,... gives each signal that far into the segment. A random path starts at the player's position.
 		 */
 		bool StartFly(const std::string& a_arg, std::string& a_error)
 		{
@@ -555,7 +540,7 @@ namespace Testing
 		}
 		using Dispatch = void (*)(RE::BSTEventSource<RE::InputEvent*>*, RE::InputEvent* const*);
 		const auto target = reinterpret_cast<Dispatch>(site + 5 + *reinterpret_cast<const std::int32_t*>(bytes + 1));
-		// Left to the heap, as "key" leaves its events. A release carries a held time, as the engine's own does.
+		// The event is left to the heap, as the input queue owns its own. A release carries a held time, as the engine's does.
 		RE::InputEvent* event = RE::ButtonEvent::Create(RE::INPUT_DEVICE::kKeyboard, RE::BSFixedString(a_userEvent.c_str()), a_code, a_value, a_held);
 		if (!event)
 			return;
@@ -630,10 +615,7 @@ namespace Testing
 
 	namespace
 	{
-		/**
-		 * @brief One player update of a flight: the player moves along the leg by the update's game seconds, at the flight's height over
-		 * the ground. Main thread, inside the player's update, where the engine moves the player's character controller itself.
-		 */
+		/** @brief One player update of a flight. Main thread, inside the player's update, where the engine moves the player's controller itself. */
 		void StepFly(RE::PlayerCharacter* a_player, float a_delta)
 		{
 			auto& fly = Fly();
@@ -656,7 +638,6 @@ namespace Testing
 				else
 					give(fly.startSignal);
 			}
-			// A segment's start: held at the warp point, at the flight's height once the land under it is known, facing the leg.
 			if (fly.holding) {
 				position.x = fly.x, position.y = fly.y;
 				const auto target = fly.points[fly.next];
@@ -683,7 +664,7 @@ namespace Testing
 				}
 				return;
 			}
-			// A border region holds the player back. After 120 updates of that the leg is given up, from where the player is.
+			// A border region holds the player back. After 120 updates of that the leg is given up.
 			fly.blocked = std::hypot(position.x - fly.x, position.y - fly.y) > 1000.0f ? fly.blocked + 1 : 0u;
 			if (fly.blocked > 120) {
 				logger::info("[Testing] fly: held at ({:.0f}, {:.0f}) short of point {} of {}, going on to the next", position.x, position.y, fly.next + 1, fly.points.size());
@@ -759,8 +740,7 @@ namespace Testing
 			}
 		}
 
-		// PlayerCharacter::Update (VTABLE_PlayerCharacter[0] slot 0xAD), called from Main::UpdatePlayer once a game update while the game
-		// is not paused. A running flight steps here, before the engine's own update of the player reads the position.
+		// PlayerCharacter::Update, slot 0xAD, once a game update while the game is not paused. A flight steps before it reads the position.
 		struct PlayerUpdate
 		{
 			static void thunk(RE::PlayerCharacter* a_player, float a_delta)
@@ -792,14 +772,13 @@ namespace Testing
 		const auto now = std::chrono::steady_clock::now();
 		const float step = std::chrono::duration<float>(now - last).count();
 		last = now;
-		// One chain, as a poll sends its events: the player's controls take their movement vector from each dispatch's events anew.
+		// One chain, as a poll sends: the player's controls take their movement vector anew from each dispatch.
 		RE::InputEvent* first = nullptr;
 		RE::InputEvent** link = &first;
 		for (auto& key : keys) {
-			// The first event is the press (no held time) or the release; a held key's later ones carry the time since the press.
+			// The first event is the press or the release. The later ones of a held key carry the time since the press.
 			if (key.sent && key.down)
 				key.held += step;
-			// Left to the heap, as "key" leaves its events.
 			if (RE::InputEvent* event = RE::ButtonEvent::Create(RE::INPUT_DEVICE::kKeyboard, RE::BSFixedString(key.userEvent.c_str()), key.code, key.down ? 1.0f : 0.0f, key.held)) {
 				*link = event;
 				link = &event->next;

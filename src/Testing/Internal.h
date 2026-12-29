@@ -138,10 +138,7 @@ namespace Testing
 	/** @brief Lifecycle: the phase timeouts, from the status thread and from Present. */
 	void CheckPhaseTimeouts();
 
-	/**
-	 * @brief Lifecycle: native, and the render thread did not run at any frame since the last world-ready (the world was drawn on
-	 * Main::DrawFrame, for example under a menu that stayed open). Caller holds the run's lock.
-	 */
+	/** @brief Lifecycle: whether native drew the world only on Main::DrawFrame since the last world-ready, as under a menu that stays open. Caller holds the mutex. */
 	bool WorldNeverRouted();
 
 	/** @brief Steps: per game update, and per Present outside a game update. a_frame is the step clock (game frames). */
@@ -183,10 +180,9 @@ namespace Testing
 	void SteerRoute();
 
 	/**
-	 * @brief Commands: runs a_task on the main thread, through the game-thread queue after the frame's jobs (MainTick). There the
-	 * engine is on one thread and its serving thread is idle, so a coc shows the loading screen as the console's does. SKSE's
-	 * tasks run in a frame job ("Main render end"): a coc there loads the cells inside the frame-job wait, with no loading
-	 * screen and no Present.
+	 * @brief Commands: runs a_task on the main thread, through the game-thread queue after the frame's jobs. The engine is on one
+	 * thread there, so a coc shows the loading screen as the console's does. SKSE's tasks run in a frame job, where a coc loads the
+	 * cells with no loading screen and no Present.
 	 */
 	void AddTask(std::function<void()> a_task);
 
@@ -202,10 +198,10 @@ namespace Testing
 	/** @brief Commands: gives a_signal, which a "signal:" wait takes. Any thread. */
 	void GiveSignal(const std::string& a_signal);
 
-	/** @brief Player input (PlayerInput.cpp): registers the move, turn, look, mouse, route and fly commands. */
+	/** @brief The commands with a file of their own (PlayerInput.cpp, IedProbe.cpp, ...), described there. */
 	void RegisterPlayerInputCommands();
 
-	/** @brief Player input: the frame's share of a mouse sweep, a move, a turn and a route. Once per step clock frame. */
+	/** @brief The share of a step clock frame of those that work over several. What touches the engine is queued to the main thread. */
 	void TickPlayerInput();
 
 	/** @brief The "ied" command (IedProbe.cpp): Immersive Equipment Displays driven through its Papyrus API, and a node watch. */
