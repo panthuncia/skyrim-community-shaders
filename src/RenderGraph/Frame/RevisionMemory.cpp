@@ -43,19 +43,15 @@ namespace RenderGraph::Frame::Revision
 				std::erase_if(a_coordinator.adoptedPayloads, [](const auto& a_entry) { return a_entry.second.buffer.expired(); });
 			// Past this a version is held by more than its retiring revision, the recordings that bound it and the frames that ran it.
 			constexpr std::uint64_t kHeldFrames = 600;
-			std::uint32_t released = 0;
 			std::uint64_t bytes = 0;
-			std::erase_if(a_coordinator.replaced, [&](const ReplacedVersion& a_version) {
-				if (!a_version.resource.expired())
-					return false;
-				++released;
-				bytes += a_version.bytes;
-				return true;
+			const auto released = std::erase_if(a_coordinator.replaced, [&](const ReplacedVersion& a_version) {
+				const bool gone = a_version.resource.expired();
+				if (gone)
+					bytes += a_version.bytes;
+				return gone;
 			});
-			std::uint32_t held = 0;
 			std::uint64_t heldBytes = 0;
 			for (auto& version : a_coordinator.replaced) {
-				++held;
 				heldBytes += version.bytes;
 				if (version.reported || a_frame < version.replaced + kHeldFrames)
 					continue;
@@ -79,7 +75,7 @@ namespace RenderGraph::Frame::Revision
 			a_coordinator.replacedReleased += released;
 			a_coordinator.replacedReleasedBytes += bytes;
 			logger::info("[ORG] versions released: {} ({:.1f} MB) at frame {}; {} replaced versions still held ({:.1f} MB); {} released this session ({:.1f} MB)",
-				released, static_cast<double>(bytes) / (1024.0 * 1024.0), a_frame, held, static_cast<double>(heldBytes) / (1024.0 * 1024.0),
+				released, static_cast<double>(bytes) / (1024.0 * 1024.0), a_frame, a_coordinator.replaced.size(), static_cast<double>(heldBytes) / (1024.0 * 1024.0),
 				a_coordinator.replacedReleased, static_cast<double>(a_coordinator.replacedReleasedBytes) / (1024.0 * 1024.0));
 		}
 	}

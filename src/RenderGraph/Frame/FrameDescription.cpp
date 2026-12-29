@@ -3,42 +3,23 @@
 
 #include <fmt/format.h>
 
+#include <algorithm>
+#include <iterator>
+
 namespace RenderGraph::Frame
 {
 	const char* KindName(Kind a_kind)
 	{
-		switch (a_kind) {
-		case Kind::World:
-			return "world";
-		case Kind::FrozenWorld:
-			return "frozen world";
-		case Kind::MainMenu:
-			return "main menu";
-		case Kind::Loading:
-			return "loading screen";
-		case Kind::Bink:
-			return "Bink movie";
-		default:
-			return "?";
-		}
+		static constexpr const char* kKinds[] = { "world", "frozen world", "main menu", "loading screen", "Bink movie", "?" };
+		static_assert(std::size(kKinds) == static_cast<std::size_t>(Kind::Count) + 1);
+		return kKinds[static_cast<std::size_t>(std::min(a_kind, Kind::Count))];
 	}
 
 	const char* SegmentName(SegmentId a_segment)
 	{
-		switch (a_segment) {
-		case SegmentId::PreDepth:
-			return "pre-depth";
-		case SegmentId::PreMain:
-			return "pre-main";
-		case SegmentId::Deferred:
-			return "deferred+water";
-		case SegmentId::Sun:
-			return "sun";
-		case SegmentId::Ui:
-			return "post+UI";
-		default:
-			return "?";
-		}
+		static constexpr const char* kSegmentNames[] = { "pre-depth", "pre-main", "deferred+water", "sun", "post+UI", "?" };
+		static_assert(std::size(kSegmentNames) == kSegments + 1);
+		return kSegmentNames[static_cast<std::size_t>(std::min(a_segment, SegmentId::Count))];
 	}
 
 	std::uint64_t FieldsHash(const SegmentFields& a_fields)

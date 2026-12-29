@@ -31,8 +31,6 @@ namespace RenderGraph::Frame
 
 		Observed(const Observed&) = delete;
 		Observed& operator=(const Observed&) = delete;
-		Observed(Observed&&) = delete;
-		Observed& operator=(Observed&&) = delete;
 
 		/** @brief Writes what the caller saw. Returns whether it changed. */
 		bool Observe(const T& a_value)

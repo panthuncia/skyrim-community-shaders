@@ -15,22 +15,7 @@ namespace RenderGraph::Frame::Transients
 
 		constexpr std::uint32_t Pos(StageId a_stage) { return static_cast<std::uint32_t>(a_stage); }
 
-		struct State
-		{
-			std::atomic<bool> on{ false };
-			org::GraphHost* host = nullptr;
-		};
-
-		State& Get()
-		{
-			static State state;
-			return state;
-		}
-
-		Span FromAlias(org::AliasSpan a_span) { return { a_span.first, a_span.last }; }
-
-		/** @brief Set by Install. */
-		bool On() { return Get().on.load(std::memory_order_acquire); }
+		std::atomic<org::GraphHost*> arenaHost{ nullptr };  // set by Install
 	}
 
 	std::string Describe(Span a_span)
@@ -54,9 +39,7 @@ namespace RenderGraph::Frame::Transients
 				own ? "" : ", shared arena");
 		}
 		a_host.SetFramePositions(std::move(positions));
-		auto& state = Get();
-		state.host = &a_host;
-		state.on.store(true, std::memory_order_release);
+		arenaHost.store(&a_host, std::memory_order_release);
 		logger::info(
 			"[ORG] frame arena: epochs by their place in the frame (CS stages' transients share one arena by it; every graph counts for "
 			"the frame transients' derived spans): {}",
@@ -65,12 +48,12 @@ namespace RenderGraph::Frame::Transients
 
 	std::optional<std::pair<std::string, Span>> FrameTransientOf(std::string_view a_name)
 	{
-		auto& state = Get();
-		if (!On() || !state.host)
+		const auto* host = arenaHost.load(std::memory_order_acquire);
+		if (!host)
 			return std::nullopt;
-		const auto found = state.host->FrameTransientOf(a_name);
+		const auto found = host->FrameTransientOf(a_name);
 		if (!found)
 			return std::nullopt;
-		return std::pair{ found->label, FromAlias(found->span) };
+		return std::pair{ found->label, Span{ found->span.first, found->span.last } };
 	}
 }

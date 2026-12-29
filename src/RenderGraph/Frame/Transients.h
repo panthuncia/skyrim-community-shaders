@@ -12,7 +12,6 @@
 namespace org
 {
 	class GraphHost;
-	class PixelBuffer;
 }
 
 /**

@@ -38,14 +38,10 @@ namespace RenderGraph::Frame::Boundary
 			void Add(std::string_view a_key)
 			{
 				++total;
-				if (const auto it = byKey.find(a_key); it != byKey.end()) {
-					++it->second;
-					return;
-				}
-				if (byKey.size() < kBoundaryKeys)
-					byKey.emplace(std::string(a_key), 1);
-				else
-					++byKey["(other)"];
+				auto it = byKey.find(a_key);
+				if (it == byKey.end())
+					it = byKey.try_emplace(std::string(byKey.size() < kBoundaryKeys ? a_key : "(other)")).first;
+				++it->second;
 			}
 
 			/** @brief Up to a_most keys, the most counted first. */
