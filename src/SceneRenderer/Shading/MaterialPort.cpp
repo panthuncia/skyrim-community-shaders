@@ -34,7 +34,7 @@ namespace SceneRenderer::MaterialPort
 				if (!contributors[c].textures)
 					continue;
 				std::array<const void*, Extensions::kFeatureTextureSlots> own{};
-				const auto count = static_cast<std::uint32_t>(contributors[c].registers.size());
+				const auto count = static_cast<std::uint32_t>(contributors[c].textureRegisters.size());
 				a_owners[c] = contributors[c].textures(a_material, std::span(own).first(count));
 				const std::uint32_t first = (a_out.size + 7u) & ~7u;
 				const std::uint32_t end = first + count * static_cast<std::uint32_t>(sizeof(void*));

@@ -52,9 +52,6 @@ namespace SceneRenderer::Extensions
 			entry.sourcePath = registered.sourcePath;
 			entry.kind = kind;
 			entry.contribution = registered;
-			entry.contribution.name = entry.name;
-			entry.contribution.keyName = entry.keyName;
-			entry.contribution.sourcePath = entry.sourcePath;
 			const auto& slot = kProgramFamilySlots[f];
 			auto& rules = table.rules[f];
 			rules.keyBit = slot.keyBit;

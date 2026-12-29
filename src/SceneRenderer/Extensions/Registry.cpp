@@ -155,7 +155,7 @@ namespace SceneRenderer::Extensions
 		const MaterialContributorEntry* MaterialRegisterAt(const Lists& a_lists, std::uint32_t a_register)
 		{
 			for (const auto& contributor : a_lists.materialContributors)
-				if (std::ranges::find(contributor.registers, a_register) != contributor.registers.end())
+				if (std::ranges::find(contributor.textureRegisters, a_register) != contributor.textureRegisters.end())
 					return &contributor;
 			return nullptr;
 		}
@@ -956,7 +956,7 @@ namespace SceneRenderer::Extensions
 					RequireFreeRegister(lists, feature, fmt::format("material contributor {}", a_contributor.name), r);
 				if (!registers.empty())
 					for (const auto& other : lists.materialContributors)
-						if (!other.registers.empty() && registers.front() <= other.registers.back() && other.registers.front() <= registers.back())
+						if (!other.textureRegisters.empty() && registers.front() <= other.textureRegisters.back() && other.textureRegisters.front() <= registers.back())
 							Refuse("{}'s material contributor {} takes t{}-t{}, which overlap {}'s", feature, a_contributor.name, registers.front(), registers.back(), other.name);
 				// The feature texture slots are frozen by the row header and the HLSL decode.
 				constexpr std::uint32_t first = PulledSource::kFirstFeatureTexture, end = first + kFeatureTextureSlots;
@@ -971,19 +971,7 @@ namespace SceneRenderer::Extensions
 					Refuse("{}'s material contributor {} is one past kMaterialContributorSlots: grow it first", feature, a_contributor.name);
 				lists.materialTextureRegisters += static_cast<std::uint32_t>(registers.size());
 				lists.materialWitnessWords += a_contributor.witnessWords;
-				auto& entry = lists.materialContributors.emplace_back();
-				entry.name = std::string(a_contributor.name);
-				entry.stage = a_contributor.stage;
-				entry.order = a_contributor.order;
-				entry.registers = registers;
-				entry.witnessWords = a_contributor.witnessWords;
-				entry.signatureBits = a_contributor.signatureBits;
-				entry.materialClass = a_contributor.materialClass;
-				entry.textures = a_contributor.textures;
-				entry.sample = a_contributor.sample;
-				entry.takesPass = a_contributor.takesPass;
-				entry.covers = a_contributor.covers;
-				entry.evaluate = a_contributor.evaluate;
+				lists.materialContributors.push_back({ a_contributor });
 			}
 
 			Api::ReferenceFactId RegisterReferenceFact(const Api::ReferenceFact& a_fact) override

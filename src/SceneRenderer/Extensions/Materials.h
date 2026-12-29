@@ -167,22 +167,11 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	struct MaterialContributorEntry
+	struct MaterialContributorEntry : Api::MaterialContributor
 	{
-		std::string name;
-		Api::MaterialStage stage = Api::MaterialStage::After;
-		std::uint8_t order = 0;
-		std::span<const std::uint32_t> registers;
 		std::uint32_t firstSlot = 0;
-		std::uint32_t witnessWords = 0, firstWord = 0;
-		std::uint32_t signatureBits = 0;
-		Api::MaterialClass materialClass;
+		std::uint32_t firstWord = 0;
 		std::uint8_t classIndex = kNoMaterialClass;
-		decltype(Api::MaterialContributor::textures) textures = nullptr;
-		decltype(Api::MaterialContributor::sample) sample = nullptr;
-		decltype(Api::MaterialContributor::takesPass) takesPass = nullptr;
-		decltype(Api::MaterialContributor::covers) covers = nullptr;
-		decltype(Api::MaterialContributor::evaluate) evaluate = nullptr;
 	};
 
 	struct MaterialContributorTable

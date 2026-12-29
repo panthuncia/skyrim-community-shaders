@@ -169,7 +169,6 @@ namespace SceneRenderer::Extensions
 		bool taken = false;
 		Api::DrawFamilyContribution contribution;
 		std::string colourRange;
-		// The contribution's string views point into these.
 		std::string name, label, keyName, sourcePath;
 		std::string rowName, listName;
 		DrawFamilyFaceLayout faceLayout;

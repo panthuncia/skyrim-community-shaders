@@ -17,53 +17,6 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		ViewEntry& EntryOf(ViewSet& a_set, Api::ViewSetId a_view) { return a_set.views[a_view.index]; }
-		auto& WorkAt(ViewEntry& a_entry, Api::ViewPoint a_point) { return a_entry.work[static_cast<std::size_t>(a_point)]; }
-
-		// Copies the shape and its strings. PointShape points the views at them once the entry is in place.
-		void SetShape(ViewEntry& a_entry, const Api::ViewShape& a_shape)
-		{
-			a_entry.shape = a_shape;
-			a_entry.name = a_shape.name;
-			a_entry.prefix = a_shape.prefix;
-			a_entry.blocks = a_shape.blocks;
-			a_entry.target = a_shape.target;
-			a_entry.labels = { std::string(a_shape.labels.map), std::string(a_shape.labels.tables), std::string(a_shape.labels.latches),
-				std::string(a_shape.labels.blocks), std::string(a_shape.labels.trees) };
-		}
-
-		void PointShape(ViewEntry& a_entry)
-		{
-			auto& shape = a_entry.shape;
-			shape.name = a_entry.name;
-			shape.prefix = a_entry.prefix;
-			shape.blocks = a_entry.blocks;
-			shape.target = a_entry.target;
-			a_entry.keys.pixelDefine = a_entry.pixelDefine;
-			shape.labels = { a_entry.labels[0], a_entry.labels[1], a_entry.labels[2], a_entry.labels[3], a_entry.labels[4] };
-		}
-
-		void FillRegistered(ViewEntry& a_entry, const Api::ViewContribution& a_view)
-		{
-			a_entry.registered = true;
-			a_entry.forwardDecals = a_view.forwardDecals;
-			a_entry.phase = a_view.phase;
-			// Without a phase the set owns no bit: its view bits only query other owners' bits.
-			a_entry.viewBit = a_view.phase ? a_view.shape.viewBits : 0u;
-			a_entry.membership = a_view.membership;
-			a_entry.keys = a_view.keys;
-			a_entry.pixelDefine = a_view.keys.pixelDefine;
-			SetShape(a_entry, a_view.shape);
-			a_entry.life = a_view.life;
-			a_entry.area = a_view.area;
-			a_entry.targetImport = a_view.targetImport;
-			a_entry.coveredInitially = a_view.coveredInitially;
-			a_entry.covered = a_view.covered;
-			a_entry.captureRoot = a_view.captureRoot;
-			a_entry.cpuPipeline = a_view.cpuPipeline;
-			a_entry.pipelines = a_view.pipelines;
-		}
-
 		void DeriveViewPhases(ViewSet& a_set)
 		{
 			for (const auto& entry : a_set.views) {
@@ -77,19 +30,15 @@ namespace SceneRenderer::Extensions
 		// CategoryRoot views are decided first.
 		void DeriveOrders(ViewSet& a_set)
 		{
-			for (std::size_t v = 0; v < a_set.views.size(); ++v) {
-				const auto& entry = a_set.views[v];
-				const auto view = Api::ViewSetAt(v);
-				if (!entry.phase)
-					continue;
-				if (entry.membership == Api::ViewMembership::CategoryRoot) {
-					a_set.rootViews[a_set.rootCount++] = view;
-					a_set.decideOrder[a_set.decideCount++] = view;
-				}
-			}
-			for (std::size_t v = 0; v < a_set.views.size(); ++v)
-				if (a_set.views[v].phase && a_set.views[v].membership != Api::ViewMembership::CategoryRoot)
+			for (const bool root : { true, false })
+				for (std::size_t v = 0; v < a_set.views.size(); ++v) {
+					const auto& entry = a_set.views[v];
+					if (!entry.phase || (entry.membership == Api::ViewMembership::CategoryRoot) != root)
+						continue;
+					if (root)
+						a_set.rootViews[a_set.rootCount++] = Api::ViewSetAt(v);
 					a_set.decideOrder[a_set.decideCount++] = Api::ViewSetAt(v);
+				}
 		}
 
 		// Finds the view whose forward keys carry no view bits.
@@ -118,11 +67,9 @@ namespace SceneRenderer::Extensions
 		std::span<const Api::ViewRootContribution, kViewRoots> a_roots, std::span<const Api::CullHiddenSource> a_cullHidden)
 	{
 		ViewSet set;
-		if (a_views.size() > kViewSets)
-			Refuse("{} view sets were registered, past Api::kMaxViewSets ({}): grow it first", a_views.size(), kViewSets);
 		set.count = static_cast<std::uint32_t>(a_views.size());
 		for (std::uint32_t v = 0; v < set.count; ++v)
-			FillRegistered(set.views[v], a_views[v]);
+			set.views[v] = { a_views[v], true, a_views[v].phase ? a_views[v].shape.viewBits : 0u };
 		// The CPU pipeline draws a set with a depth pass at the first-person site, which has room for one. A set drawn face by face
 		// needs an imported target: an owned one is made by the graph, which CPU frames do not record.
 		std::uint32_t cpuDepthPasses = 0;
@@ -134,15 +81,12 @@ namespace SceneRenderer::Extensions
 				Refuse(
 					"view set {} asks for the CPU pipeline, which draws only one set with a depth pass and "
 					"draws faces only into a colour target the feature imports",
-					entry.name);
+					entry.shape.name);
 		}
 		for (const auto& work : a_work) {
 			if (work.view.index >= set.count)
 				Refuse("work was registered for view set {}, which no feature registered", work.view.index);
-			auto& entry = EntryOf(set, work.view);
-			if (!entry.registered)
-				Refuse("work was registered for view set {}, which no feature contributes", work.view.index);
-			WorkAt(entry, work.point).push_back(work.run);
+			set.views[work.view.index].work[static_cast<std::size_t>(work.point)].push_back(work.run);
 		}
 		DeriveViewPhases(set);
 		DeriveOrders(set);
@@ -151,8 +95,6 @@ namespace SceneRenderer::Extensions
 			set.rootOwned[r] = a_roots[r].root < Api::ViewRoot::Count ? a_roots[r].owned : nullptr;
 		set.cullHiddenSources.assign(a_cullHidden.begin(), a_cullHidden.end());
 		Detail::resolvedViews = std::move(set);
-		for (auto& entry : Detail::resolvedViews.views)
-			PointShape(entry);
 	}
 
 	void CollectCullHidden(std::vector<std::pair<const RE::NiAVObject*, bool>>& a_list)

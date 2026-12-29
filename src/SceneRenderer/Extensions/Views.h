@@ -87,26 +87,11 @@ namespace SceneRenderer::Extensions
 	inline constexpr std::size_t kViewPoints = static_cast<std::size_t>(Api::ViewPoint::Count);
 	inline constexpr std::size_t kViewRoots = static_cast<std::size_t>(Api::ViewRoot::Count);
 
-	struct ViewEntry
+	struct ViewEntry : Api::ViewContribution
 	{
 		bool registered = false;
-		bool forwardDecals = false;
-		std::uint8_t phase = 0;     // the feature's own SetPhase bit
-		std::uint32_t viewBit = 0;  // the feature's own kView* bit
-		Api::ViewMembership membership = Api::ViewMembership::LodTechniques;
-		Api::ViewKeyRule keys;
-		Api::ViewShape shape;  // its string views, and Core's ViewTraits, point into the strings owned here
-		std::string name, prefix, blocks, target;
-		std::string pixelDefine;            // keys.pixelDefine, owned
-		std::array<std::string, 5> labels;  // map, tables, latches, blocks, trees
-		Api::ViewShapeLife life = Api::ViewShapeLife::KeepLast;
-		Api::ViewArea area = Api::ViewArea::Target;
-		Api::ViewTargetImport targetImport = Api::ViewTargetImport::ColourWithOwnDepth;
-		bool coveredInitially = false;
-		bool (*covered)(const Api::ViewCoverage&) = nullptr;
-		void (*captureRoot)(Api::ViewRootCapture&) = nullptr;
-		bool cpuPipeline = false;
-		Api::ViewSetPipelineRule pipelines = nullptr;
+		// The feature's own kView* bit. Without a phase the set owns no bit: its view bits only query other owners' bits.
+		std::uint32_t viewBit = 0;
 		std::array<std::vector<void (*)(const Api::ViewPointContext&)>, kViewPoints> work;
 	};
 	struct ViewSet
@@ -148,7 +133,7 @@ namespace SceneRenderer::Extensions
 	inline Api::ViewSetId ViewSetNamed(std::string_view a_name)
 	{
 		for (std::uint32_t v = 0; v < Views().count; ++v)
-			if (Views().views[v].name == a_name)
+			if (Views().views[v].shape.name == a_name)
 				return Api::ViewSetAt(v);
 		return Api::kNoViewSet;
 	}

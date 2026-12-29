@@ -76,7 +76,7 @@ namespace SceneRenderer::Scene
 				return;
 		}
 		const auto leaf = mirror.Leaf(geometry);
-		NoteDropped(Extensions::ViewEntryOf(ViewRootOfSlot(a_slot)).name, a_reason, leaf ? leaf.node->name.c_str() : "");
+		NoteDropped(Extensions::ViewEntryOf(ViewRootOfSlot(a_slot)).shape.name, a_reason, leaf ? leaf.node->name.c_str() : "");
 	}
 
 	Api::ViewSetId Coordinator::ViewRootOfSlot(std::uint32_t a_slot) const

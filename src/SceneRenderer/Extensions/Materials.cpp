@@ -54,14 +54,14 @@ namespace SceneRenderer::Extensions
 		// In ascending order from slot 0. Ranges cannot overlap, so each contributor's slots are consecutive.
 		std::uint32_t slots = 0;
 		for (std::size_t c = 0; c < count; ++c)
-			for (const std::uint32_t r : table.entries[c].registers)
+			for (const std::uint32_t r : table.entries[c].textureRegisters)
 				table.featureTextureRegisters[slots++] = r;
 		std::sort(table.featureTextureRegisters.begin(), table.featureTextureRegisters.begin() + slots);
 		table.featureTextures = slots;
 		for (std::size_t c = 0; c < count; ++c) {
 			auto& entry = table.entries[c];
-			if (!entry.registers.empty())
-				entry.firstSlot = static_cast<std::uint32_t>(FeatureTextureSlotOf(entry.registers.front()));
+			if (!entry.textureRegisters.empty())
+				entry.firstSlot = static_cast<std::uint32_t>(FeatureTextureSlotOf(entry.textureRegisters.front()));
 		}
 	}
 
@@ -179,7 +179,7 @@ namespace SceneRenderer::Api
 	std::uint16_t MaterialContributorEvaluation::OwnOffset(std::uint32_t a_local) const
 	{
 		const std::uint16_t first = snapshot.ownTextures[contributor];
-		const bool named = first && a_local < Extensions::MaterialContributors().entries[contributor].registers.size();
+		const bool named = first && a_local < Extensions::MaterialContributors().entries[contributor].textureRegisters.size();
 		return named ? static_cast<std::uint16_t>(first + a_local * sizeof(void*)) : std::uint16_t(0);
 	}
 
@@ -230,7 +230,7 @@ namespace SceneRenderer::Api
 	void MaterialContributorEvaluation::FeatureTexture(std::uint32_t a_local, ID3D11ShaderResourceView* a_view)
 	{
 		const auto& entry = Extensions::MaterialContributors().entries[contributor];
-		if (a_local < entry.registers.size())
+		if (a_local < entry.textureRegisters.size())
 			out->featureTextures[entry.firstSlot + a_local] = a_view;
 	}
 

@@ -30,24 +30,6 @@ namespace SceneRenderer::Extensions
 			return bytes;
 		}
 
-		// Moves the strings into the entry and points the contribution's views at them.
-		void OwnStrings(DrawFamilyEntry& a_entry)
-		{
-			auto& program = a_entry.contribution.program;
-			a_entry.name = program.name;
-			a_entry.label = program.label;
-			a_entry.keyName = program.keyName;
-			a_entry.sourcePath = program.sourcePath;
-			program.name = a_entry.name;
-			program.label = a_entry.label;
-			program.keyName = a_entry.keyName;
-			program.sourcePath = a_entry.sourcePath;
-			auto& faces = a_entry.contribution.faces;
-			a_entry.rowName = faces.rowName;
-			a_entry.listName = faces.listName;
-			faces.rowName = a_entry.rowName;
-			faces.listName = a_entry.listName;
-		}
 	}
 
 	void ResolveDrawFamilies(const std::array<Api::DrawFamilyContribution, kDrawFamilies>& a_registered)
@@ -62,8 +44,12 @@ namespace SceneRenderer::Extensions
 			entry.taken = true;
 			entry.contribution = registered;
 			entry.colourRange = registered.colourRange;
-			entry.contribution.colourRange = entry.colourRange;
-			OwnStrings(entry);
+			entry.name = registered.program.name;
+			entry.label = registered.program.label;
+			entry.keyName = registered.program.keyName;
+			entry.sourcePath = registered.program.sourcePath;
+			entry.rowName = registered.faces.rowName;
+			entry.listName = registered.faces.listName;
 			ShaderFamilies()[registered.program.shaderType] = registered.family;
 			// A family with faces places its row and list header after the face block and earlier families.
 			if (registered.faces.face) {

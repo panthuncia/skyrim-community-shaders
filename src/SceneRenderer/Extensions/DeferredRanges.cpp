@@ -29,7 +29,6 @@ namespace SceneRenderer::Extensions
 			entry.name = registered.name;
 			entry.colourRange = "cs.dclf.deferred." + entry.name;
 			entry.contribution = registered;
-			entry.contribution.name = entry.name;
 		}
 	}
 
