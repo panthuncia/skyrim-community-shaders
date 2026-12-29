@@ -68,7 +68,7 @@ namespace DCLF::Integrations::ExtendedMaterials
 		bool LandPipelines(const Api::ViewSetSlot& a_slot, Api::ViewSetPipeline&)
 		{
 			using Technique = SIE::ShaderCache::LightingShaderTechniques;
-			const auto technique = static_cast<Technique>((a_slot.passDescriptor >> 24) & 0x3Fu);
+			const auto technique = SIE::ShaderCache::GetLightingTechnique(a_slot.passDescriptor);
 			return technique == Technique::MTLand || technique == Technique::MTLandLODBlend;
 		}
 

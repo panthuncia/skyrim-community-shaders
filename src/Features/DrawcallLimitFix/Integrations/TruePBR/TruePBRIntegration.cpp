@@ -44,7 +44,7 @@ namespace DCLF::Integrations::TruePBR
 		bool MatchesTechnique(std::uint32_t a_pass, bool a_landscape)
 		{
 			using enum SIE::ShaderCache::LightingShaderTechniques;
-			const auto technique = static_cast<SIE::ShaderCache::LightingShaderTechniques>((a_pass >> 24) & 0x3f);
+			const auto technique = SIE::ShaderCache::GetLightingTechnique(a_pass);
 			if (technique == MTLand || technique == MTLandLODBlend)
 				return a_landscape;
 			if (technique == None || technique == TreeAnim)
@@ -55,22 +55,19 @@ namespace DCLF::Integrations::TruePBR
 		// PBR swaps Specular for TruePbr, and glint adds AnisoLighting.
 		std::uint32_t DerivePass(std::uint32_t a_pass, const Api::LightingJoinView& a_view)
 		{
-			const bool landscape = (a_view.contributorBits & kPbrLandscape) != 0;
-			const bool isPbr = (a_view.contributorBits & (kPbrObject | kPbrLandscape)) && MatchesTechnique(a_pass, landscape);
-			std::uint32_t d = a_pass;
-			if (isPbr) {
-				d |= Bit(LightingFlag::TruePbr);
-				d &= ~Bit(LightingFlag::Specular);
-				if (a_view.contributorBits & kGlints)
-					d |= Bit(LightingFlag::AnisoLighting);
-			} else if ((d & Bit(LightingFlag::ProjectedUV)) && !(a_view.contributorBits & (kPbrObject | kPbrLandscape)) && MaterialObjectOf(a_view) >= 0) {
-				// A non-PBR mesh under a PBR material object. Parallax and multilayer techniques use the projection's texture slots themselves.
-				using enum SIE::ShaderCache::LightingShaderTechniques;
-				const auto technique = static_cast<SIE::ShaderCache::LightingShaderTechniques>((a_pass >> 24) & 0x3f);
-				if (technique == None || technique == Glowmap || technique == Envmap || technique == TreeAnim || technique == LODObjects || technique == LODObjectHD)
-					d |= ::TruePBR::PassPbrMato;
+			if (a_view.contributorBits & (kPbrObject | kPbrLandscape)) {
+				if (!MatchesTechnique(a_pass, (a_view.contributorBits & kPbrLandscape) != 0))
+					return a_pass;
+				const auto pass = (a_pass | Bit(LightingFlag::TruePbr)) & ~Bit(LightingFlag::Specular);
+				return a_view.contributorBits & kGlints ? pass | Bit(LightingFlag::AnisoLighting) : pass;
 			}
-			return d;
+			if (!(a_pass & Bit(LightingFlag::ProjectedUV)) || MaterialObjectOf(a_view) < 0)
+				return a_pass;
+			// A non-PBR mesh under a PBR material object. Parallax and multilayer techniques use the projection's texture slots themselves.
+			using enum SIE::ShaderCache::LightingShaderTechniques;
+			const auto technique = SIE::ShaderCache::GetLightingTechnique(a_pass);
+			const bool projects = technique == None || technique == Glowmap || technique == Envmap || technique == TreeAnim || technique == LODObjects || technique == LODObjectHD;
+			return projects ? a_pass | ::TruePBR::PassPbrMato : a_pass;
 		}
 
 		std::string_view GlintsNoiseId()

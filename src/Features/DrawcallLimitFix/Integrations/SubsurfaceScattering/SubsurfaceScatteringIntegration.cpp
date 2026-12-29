@@ -69,7 +69,7 @@ namespace DCLF::Integrations::SubsurfaceScattering
 				if ((object.flags & (kObjectFree | kObjectNoBindings | kObjectForward)) || object.pipelineIndex >= a_tables.pipelines.size())
 					return false;
 				const auto descriptor = a_tables.pipelines[object.pipelineIndex].pixelDescriptor;
-				const auto technique = static_cast<Technique>((descriptor >> 24) & 0x3fu);
+				const auto technique = SIE::ShaderCache::GetLightingTechnique(descriptor);
 				return (descriptor & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::Deferred)) &&
 				       (technique == Technique::Facegen || technique == Technique::FacegenRGBTint);
 			}
