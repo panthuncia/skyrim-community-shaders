@@ -177,57 +177,6 @@ namespace SceneRenderer::Extensions
 			entry = a_range;
 		}
 
-		void AddHeldGroup(Lists& a_lists, std::string_view a_who, const Api::HeldGroupContribution& a_group)
-		{
-			if (a_group.slot < Api::MainRangeSlot::Appended0 || a_group.slot >= Api::MainRangeSlot::Count || a_group.name.empty() || !a_group.propertyFlags ||
-				a_group.heldWhile.index >= a_lists.classifyInputs.size())
-				Refuse("{} registered an incomplete held group", a_who);
-			AddMainRange(a_lists, a_who, { .slot = a_group.slot, .name = a_group.name, .order = a_group.order }, true);
-			const auto group = static_cast<std::uint32_t>(a_group.slot) - static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + 1;
-			a_lists.heldGroups.push_back({ a_group.heldWhile, group, a_group.propertyFlags });
-		}
-
-		void SetNearTwin(Lists& a_lists, std::string_view a_who, const Api::NearTwinContribution& a_twin)
-		{
-			if (a_twin.name.empty() || a_twin.resource.empty() || !a_twin.nearTest || !a_twin.graph)
-				Refuse("{} registered an incomplete near twin", a_who);
-			if (a_lists.nearTwin.graph)
-				Refuse("{} registered near twin {}, which {} has", a_who, a_twin.name, a_lists.nearTwin.name);
-			a_lists.nearTwin = { std::string(a_twin.name), std::string(a_twin.resource), a_twin.nearTest, a_twin.graph };
-		}
-
-		// Returns the port's material kind.
-		std::uint8_t AddMaterialPort(Lists& a_lists, std::string_view a_who, const Api::MaterialPortContribution& a_port)
-		{
-			const auto spaceValid = [](const Api::MaterialStageSpace& a_stage) {
-				return a_stage.variables <= kMaxStageVariables && (a_stage.names.empty() || a_stage.names.size() == a_stage.variables);
-			};
-			const bool classValid = a_port.objectClass < Api::ObjectClass::Count && a_lists.objectClasses[static_cast<std::size_t>(a_port.objectClass)];
-			if (a_port.shaderType == RE::BSShader::Type::Lighting || a_port.shaderType >= RE::BSShader::Type::Total || !classValid || a_port.name.empty() || !a_port.propertyRtti ||
-				!a_port.materialVtable || !a_port.capture || !a_port.derive || !a_port.evaluate || !a_port.shading || !spaceValid(a_port.vs) || !spaceValid(a_port.ps))
-				Refuse("{} registered an incomplete material port", a_who);
-			// Each frame variable must name a variable of its stage and read only bytes its material has.
-			const auto readable = [&](const std::array<Api::MaterialFrameComponent, 4>& a_components) {
-				return std::all_of(a_components.begin(), a_components.end(), [&](const Api::MaterialFrameComponent& a_component) {
-					return a_component.source + 4u <= a_port.materialBytes &&
-					       (a_component.scale == Api::MaterialFrameComponent::kNoScale || a_component.scale + 4u <= a_port.materialBytes);
-				});
-			};
-			if (a_port.frameVariables.size() > Api::kMaxMaterialFrameVariables)
-				Refuse("{}'s material port declares more than kMaxMaterialFrameVariables frame variables: grow it first", a_who);
-			for (const auto& variable : a_port.frameVariables)
-				if (variable.variable >= (variable.pixel ? a_port.ps.variables : a_port.vs.variables) || variable.first >= variable.end ||
-					variable.end > a_port.materialBytes || !readable(variable.components) || !readable(variable.alternate))
-					Refuse("{}'s material port declares a frame variable outside its space or material", a_who);
-			for (std::size_t kind = 1; kind < a_lists.materialPortCount; ++kind)
-				if (a_lists.materialPorts[kind].shaderType == a_port.shaderType)
-					Refuse("{}'s material port takes shader type {}, which another port has", a_who, a_port.shaderType);
-			if (a_lists.materialPortCount >= kMaterialKinds)
-				Refuse("{}'s material port is one past kMaterialKinds: grow it first", a_who);
-			a_lists.materialPorts[a_lists.materialPortCount] = a_port;
-			return static_cast<std::uint8_t>(a_lists.materialPortCount++);
-		}
-
 		bool ProgramShaderTaken(const Lists& a_lists, std::uint8_t a_shaderType)
 		{
 			for (const auto& family : a_lists.drawFamilies)
@@ -256,29 +205,6 @@ namespace SceneRenderer::Extensions
 			const int data = (a_faces.rowBytes ? 1 : 0) + (a_faces.headerBytes ? 1 : 0) + (a_faces.unitWords ? 1 : 0) + (a_faces.cullGroup ? 1 : 0) +
 			                 (a_faces.rowName.empty() ? 0 : 1) + (a_faces.listName.empty() ? 0 : 1) + (a_faces.root < Api::ViewRoot::Count ? 1 : 0);
 			return callbacks == 0 ? data == 0 : callbacks == 5 && data == 7;
-		}
-
-		void AddProgramFamily(Lists& a_lists, std::string_view a_who, const Api::ProgramFamilyContribution& a_family)
-		{
-			if (a_family.family >= Api::ProgramFamily::Count || a_family.shaderType == RE::BSShader::Type::Lighting || a_family.shaderType >= RE::BSShader::Type::Total ||
-				a_family.name.empty() || a_family.keyName.empty() || a_family.sourcePath.empty() || !a_family.programSource)
-				Refuse("{} registered an incomplete program family", a_who);
-			auto& entry = a_lists.programFamilies[static_cast<std::size_t>(a_family.family)];
-			if (entry.family != Api::ProgramFamily::Count)
-				Refuse("{} contributes program family {}, which {} has", a_who, a_family.name, entry.name);
-			if (ProgramShaderTaken(a_lists, a_family.shaderType))
-				Refuse("{}'s program family {} takes shader type {}, which another family has", a_who, a_family.name, a_family.shaderType);
-			entry = a_family;
-		}
-
-		void AddFrameConstantRow(Lists& a_lists, std::string_view a_who, const Api::FrameConstantRow& a_row)
-		{
-			if (a_row.name.empty() || !a_row.sample || a_row.row < kFrameConstantRowFirst || a_row.row >= kFrameConstantRowsEnd)
-				Refuse("{} registered an incomplete frame constant row", a_who);
-			for (const auto& row : a_lists.frameConstantRows)
-				if (row.row == a_row.row)
-					Refuse("{}'s frame constant row {} takes c{}, which {} has", a_who, a_row.name, a_row.row, row.name);
-			a_lists.frameConstantRows.push_back({ std::string(a_row.name), a_row.row, a_row.sample });
 		}
 
 		const FrameGraphBuffersEntry* GraphBuffersAt(const Lists& a_lists, std::uint32_t a_register)
@@ -311,59 +237,6 @@ namespace SceneRenderer::Extensions
 				Refuse("{}'s {} takes t{}, which {} has", a_who, a_what, a_register, holder);
 		}
 
-		void AddFrameGraphBuffers(Lists& a_lists, std::string_view a_who, const Api::FrameGraphBuffers& a_buffers)
-		{
-			std::uint32_t count = 0;
-			while (count < a_buffers.resources.size() && !a_buffers.resources[count].empty())
-				++count;
-			bool gap = false;
-			for (std::size_t r = count; r < a_buffers.resources.size(); ++r)
-				gap = gap || !a_buffers.resources[r].empty();
-			const auto first = a_buffers.firstRegister;
-			if (a_buffers.name.empty() || !a_buffers.indices || !count || gap || first < kPixelTextureSlots || first >= kTextureRegisters ||
-				count > kTextureRegisters - first)
-				Refuse("{} registered incomplete frame graph buffers", a_who);
-			for (std::uint32_t r = first; r < first + count; ++r) {
-				RequireFreeRegister(a_lists, a_who, fmt::format("frame graph buffers {}", a_buffers.name), r);
-				a_lists.frameNullKinds[r] = org::runtime::NullViewKind::StructuredBuffer;
-			}
-			if (a_lists.frameGraphBuffers.size() >= kFrameGraphBufferSlots)
-				Refuse("{}'s frame graph buffers {} are one past kFrameGraphBufferSlots: grow it first", a_who, a_buffers.name);
-			auto& entry = a_lists.frameGraphBuffers.emplace_back();
-			entry.name = std::string(a_buffers.name);
-			entry.firstRegister = first;
-			entry.count = count;
-			for (std::uint32_t r = 0; r < count; ++r)
-				entry.resources[r] = std::string(a_buffers.resources[r]);
-			entry.indices = a_buffers.indices;
-		}
-
-		void AddFrameTexture(Lists& a_lists, std::string_view a_who, const Api::FrameTexture& a_texture)
-		{
-			const auto r = a_texture.textureRegister;
-			const bool graphIds = std::ranges::any_of(a_texture.graphResources, [](std::string_view a_id) { return !a_id.empty(); });
-			if (a_texture.name.empty() || (!a_texture.view && !a_texture.graphId && !a_texture.faces) || (a_texture.graphId && !graphIds) || (a_texture.standingGraphId && !a_texture.graphId) ||
-				r < kPixelTextureSlots || r >= kTextureRegisters)
-				Refuse("{} registered an incomplete frame texture", a_who);
-			RequireFreeRegister(a_lists, a_who, fmt::format("frame texture {}", a_texture.name), r);
-			if (a_lists.frameTextures.size() >= kFrameTextureSlots)
-				Refuse("{}'s frame texture {} is one past kFrameTextureSlots: grow it first", a_who, a_texture.name);
-			a_lists.frameTextureIndices[r] = static_cast<std::uint8_t>(a_lists.frameTextures.size());
-			a_lists.frameNullKinds[r] = a_texture.declared;
-			a_lists.frameTextures.push_back({ std::string(a_texture.name), r, a_texture.view, a_texture.faces || a_texture.view, a_texture.graphResources,
-				a_texture.facesGraphResources, a_texture.graphId, a_texture.standingGraphId, a_texture.depth });
-		}
-
-		void AddFrameData(Lists& a_lists, std::string_view a_who, const Api::FrameData& a_data)
-		{
-			const auto r = a_data.textureRegister;
-			if (a_data.name.empty() || !a_data.contents || !a_data.stride || !a_data.elements || r < kPixelTextureSlots || r >= kTextureRegisters)
-				Refuse("{} registered incomplete frame data", a_who);
-			RequireFreeRegister(a_lists, a_who, fmt::format("frame data {}", a_data.name), r);
-			a_lists.frameNullKinds[r] = org::runtime::NullViewKind::StructuredBuffer;
-			a_lists.frameData.push_back({ std::string(a_data.name), r, a_data.stride, a_data.elements, a_data.contents });
-		}
-
 		// Its registers must ascend, within t16-t127.
 		bool MaterialContributorComplete(const Api::MaterialContributor& a_contributor)
 		{
@@ -378,155 +251,6 @@ namespace SceneRenderer::Extensions
 				registersValid = registersValid && registers[i] >= kPixelTextureSlots && registers[i] < kTextureRegisters && (i == 0 || registers[i] > registers[i - 1]);
 			return !a_contributor.name.empty() && a_contributor.sample && a_contributor.evaluate && stageValid && (classCallbacks == 0 || classCallbacks == 3) &&
 			       registersValid && (!a_contributor.textures || !registers.empty());
-		}
-
-		// Each contributor's registers take consecutive feature texture slots.
-		void AddMaterialContributor(Lists& a_lists, std::string_view a_who, const Api::MaterialContributor& a_contributor)
-		{
-			if (!MaterialContributorComplete(a_contributor))
-				Refuse("{} registered an incomplete material contributor", a_who);
-			const auto registers = a_contributor.textureRegisters;
-			for (const std::uint32_t r : registers)
-				RequireFreeRegister(a_lists, a_who, fmt::format("material contributor {}", a_contributor.name), r);
-			if (!registers.empty())
-				for (const auto& other : a_lists.materialContributors)
-					if (!other.registers.empty() && registers.front() <= other.registers.back() && other.registers.front() <= registers.back())
-						Refuse("{}'s material contributor {} takes t{}-t{}, which overlap {}'s", a_who, a_contributor.name, registers.front(), registers.back(), other.name);
-			// The feature texture slots are frozen by the row header and the HLSL decode.
-			constexpr std::uint32_t first = PulledSource::kFirstFeatureTexture, end = first + kFeatureTextureSlots;
-			if (!registers.empty() && (registers.front() < first || registers.back() >= end))
-				Refuse("{}'s material contributor {} takes t{}-t{}, outside the features' t{}-t{}", a_who, a_contributor.name,
-					registers.front(), registers.back(), first, end - 1);
-			if (a_lists.materialTextureRegisters + registers.size() > kFeatureTextureSlots)
-				Refuse("{}'s material contributor {} takes registers past kFeatureTextureSlots", a_who, a_contributor.name);
-			if (a_lists.materialWitnessWords + a_contributor.witnessWords > kMaterialContributorWitnessWords)
-				Refuse("{}'s material contributor {} writes witness words past kMaterialContributorWitnessWords: grow it first", a_who, a_contributor.name);
-			if (a_lists.materialContributors.size() >= kMaterialContributorSlots)
-				Refuse("{}'s material contributor {} is one past kMaterialContributorSlots: grow it first", a_who, a_contributor.name);
-			a_lists.materialTextureRegisters += static_cast<std::uint32_t>(registers.size());
-			a_lists.materialWitnessWords += a_contributor.witnessWords;
-			auto& entry = a_lists.materialContributors.emplace_back();
-			entry.name = std::string(a_contributor.name);
-			entry.stage = a_contributor.stage;
-			entry.order = a_contributor.order;
-			entry.registers = registers;
-			entry.witnessWords = a_contributor.witnessWords;
-			entry.signatureBits = a_contributor.signatureBits;
-			entry.materialClass = a_contributor.materialClass;
-			entry.textures = a_contributor.textures;
-			entry.sample = a_contributor.sample;
-			entry.takesPass = a_contributor.takesPass;
-			entry.covers = a_contributor.covers;
-			entry.evaluate = a_contributor.evaluate;
-		}
-
-		Api::ReferenceFactId AddReferenceFact(Lists& a_lists, std::string_view a_who, const Api::ReferenceFact& a_fact)
-		{
-			auto& rules = a_lists.lightingJoinRules;
-			const bool valued = a_fact.value != nullptr;
-			if (a_fact.name.empty() || valued == (a_fact.sample != nullptr) || (valued ? a_fact.width == 0 || a_fact.width > 16 : a_fact.width != 1))
-				Refuse("{} registered an incomplete reference fact", a_who);
-			if (rules.factCount >= kReferenceFactSlots)
-				Refuse("{}'s reference fact {} is one past kReferenceFactSlots: grow it first", a_who, a_fact.name);
-			if (rules.factBits + a_fact.width > 32)
-				Refuse("{}'s reference fact {} does not fit the node record's 32 fact bits", a_who, a_fact.name);
-			const std::uint32_t first = rules.factBits;
-			const std::uint32_t mask = (1u << a_fact.width) - 1u;
-			if (valued && (a_fact.noneValue & ~mask))
-				Refuse("{}'s reference fact {} has a none value past its width", a_who, a_fact.name);
-			rules.facts[rules.factCount++] = { std::string(a_fact.name), a_fact.none, a_fact.sample, a_fact.value, first, a_fact.width };
-			rules.factBits += a_fact.width;
-			rules.factsNone |= (valued ? a_fact.noneValue : (a_fact.none ? 1u : 0u)) << first;
-			return { first, a_fact.width };
-		}
-
-		void AddPropertyBits(Lists& a_lists, std::string_view a_who, const Api::PropertyBits& a_bits)
-		{
-			auto& rules = a_lists.lightingJoinRules;
-			if (a_bits.name.empty() || !a_bits.bits || !a_bits.capture)
-				Refuse("{} registered incomplete property bits", a_who);
-			if (a_bits.bits & rules.propertyBitsTaken)
-				Refuse("{}'s property bits {} ({:#x}) take bits another registration has", a_who, a_bits.name, a_bits.bits);
-			if (rules.propertyBitsCount >= kPropertyBitsSlots)
-				Refuse("{}'s property bits {} are one past kPropertyBitsSlots: grow it first", a_who, a_bits.name);
-			rules.propertyBits[rules.propertyBitsCount++] = { std::string(a_bits.name), a_bits.bits, a_bits.capture, a_bits.ports };
-			rules.propertyBitsTaken = static_cast<std::uint16_t>(rules.propertyBitsTaken | a_bits.bits);
-		}
-
-		void AddLightingObjectFlag(Lists& a_lists, std::string_view a_who, const Api::LightingObjectFlag& a_flag)
-		{
-			auto& rules = a_lists.lightingJoinRules;
-			if (!std::has_single_bit(a_flag.objectFlag) || !std::has_single_bit(a_flag.recordFlag) || !a_flag.applies)
-				Refuse("{} registered an incomplete Lighting object flag", a_who);
-			for (std::uint32_t i = 0; i < rules.objectFlagCount; ++i)
-				if (rules.objectFlags[i].objectFlag == a_flag.objectFlag || rules.objectFlags[i].recordFlag == a_flag.recordFlag)
-					Refuse("{}'s Lighting object flag {:#x} (record flag {:#x}) is another registration's", a_who, a_flag.objectFlag, a_flag.recordFlag);
-			if (rules.objectFlagCount >= kLightingObjectFlagSlots)
-				Refuse("{}'s Lighting object flag {:#x} is one past kLightingObjectFlagSlots: grow it first", a_who, a_flag.objectFlag);
-			rules.objectFlags[rules.objectFlagCount++] = a_flag;
-		}
-
-		void AddFeatureObjectBit(Lists& a_lists, std::string_view a_who, const Api::FeatureObjectBit& a_bit)
-		{
-			auto& rules = a_lists.lightingJoinRules;
-			// An exclusion is below 1 << 8: the CPU pipeline's Sun lanes carry them in 8 lane flag bits (Direct::kLaneSunCasterExclusionMask).
-			if (!std::has_single_bit(a_bit.bit) || (a_bit.excludesSunCasters && a_bit.bit >= (1u << 8)) || !a_bit.applies || (a_bit.recordFlag && !std::has_single_bit(a_bit.recordFlag)))
-				Refuse("{} registered an incomplete feature object bit", a_who);
-			if (rules.featureBitsTaken & a_bit.bit)
-				Refuse("{}'s feature object bit {:#x} is another registration's", a_who, a_bit.bit);
-			if (rules.featureBitCount >= kFeatureObjectBitSlots)
-				Refuse("{}'s feature object bit {:#x} is one past kFeatureObjectBitSlots: grow it first", a_who, a_bit.bit);
-			for (std::uint32_t i = 0; i < rules.featureBitCount; ++i)
-				if (a_bit.recordFlag && rules.featureBits[i].recordFlag == a_bit.recordFlag)
-					Refuse("{}'s feature object bit {:#x} has the record flag {:#x} of another", a_who, a_bit.bit, a_bit.recordFlag);
-			rules.featureBits[rules.featureBitCount++] = a_bit;
-			rules.featureBitsTaken |= a_bit.bit;
-			if (a_bit.excludesSunCasters)
-				rules.sunCasterExclusions |= a_bit.bit;
-			if (a_bit.emissiveScale) {
-				if (rules.emissiveScale)
-					Refuse("{} registered a second emissive scale", a_who);
-				rules.emissiveScale = a_bit.emissiveScale;
-				rules.emissiveScaleBit = a_bit.bit;
-			}
-		}
-
-		void AddLightingPassRules(Lists& a_lists, std::string_view a_who, const Api::LightingPassRules& a_rules)
-		{
-			auto& rules = a_lists.lightingJoinRules;
-			auto& masks = rules.passMasks;
-			const bool empty = !a_rules.pixelKeep && !a_rules.pixelMoveFrom && !a_rules.rawWhen && !a_rules.rawSet && !a_rules.rawFlip && !a_rules.derivePass;
-			if (empty || (a_rules.pixelKeep & ~kLightingPixelSplitBits) || (a_rules.pixelMoveTo && !a_rules.pixelMoveFrom) || ((a_rules.rawSet || a_rules.rawFlip) && !a_rules.rawWhen))
-				Refuse("{} registered incomplete Lighting pass rules", a_who);
-			// SetupGeometry's raw technique takes only one rule.
-			if (a_rules.rawWhen && masks.rawWhen)
-				Refuse("{}'s Lighting pass rules give a raw technique rule, which another registration has", a_who);
-			if (a_rules.derivePass && rules.deriveCount >= kLightingPassDeriveSlots)
-				Refuse("{}'s Lighting pass rules' derivePass is one past kLightingPassDeriveSlots: grow it first", a_who);
-			masks.pixelKeep |= a_rules.pixelKeep;
-			if (a_rules.rawWhen)
-				masks.rawWhen = a_rules.rawWhen, masks.rawSet = a_rules.rawSet, masks.rawFlip = a_rules.rawFlip;
-			if (a_rules.pixelMoveFrom) {
-				if (masks.pixelMoveFrom || !std::has_single_bit(a_rules.pixelMoveFrom) || !std::has_single_bit(a_rules.pixelMoveTo))
-					Refuse("{}'s Lighting pass rules move a pixel bit twice, or not one bit to one bit", a_who);
-				masks.pixelMoveFrom = a_rules.pixelMoveFrom;
-				masks.pixelMoveTo = a_rules.pixelMoveTo;
-			}
-			if (a_rules.derivePass)
-				rules.derives[rules.deriveCount++] = a_rules.derivePass;
-		}
-
-		void AddPerDrawBuffer(Lists& a_lists, std::string_view a_who, const Api::PerDrawBuffer& a_buffer)
-		{
-			const auto stage = static_cast<std::size_t>(a_buffer.stage);
-			if (a_buffer.name.empty() || stage >= a_lists.perDrawMasks.size() || a_buffer.constantRegister >= kConstantBufferRegisters)
-				Refuse("{} declared an incomplete per-draw buffer", a_who);
-			const std::uint32_t bit = 1u << a_buffer.constantRegister;
-			if (CorePerDrawMask(a_buffer.stage) & bit)
-				Refuse("{}'s per-draw buffer {} takes b{}, which Core binds per draw", a_who, a_buffer.name, a_buffer.constantRegister);
-			if (a_lists.perDrawMasks[stage] & bit)
-				Refuse("{}'s per-draw buffer {} takes b{}, which another declaration has", a_who, a_buffer.name, a_buffer.constantRegister);
-			a_lists.perDrawMasks[stage] |= bit;
 		}
 
 		Lists& Registered()
@@ -611,22 +335,45 @@ namespace SceneRenderer::Extensions
 
 			Api::ClassifyInputId NeedClassifyInput(std::string_view a_name) override
 			{
-				if (a_name.empty())
-					Refuse("{} needs a classify input without a name", feature);
-				std::size_t slot = 0;
-				while (slot < lists.classifyInputNeeds.size() && lists.classifyInputNeeds[slot] != a_name)
-					++slot;
-				if (slot == lists.classifyInputNeeds.size()) {
-					if (slot >= kClassifyInputNeedSlots)
-						Refuse("{}'s need of classify input {} is one past kClassifyInputNeedSlots: grow it first", feature, a_name);
-					lists.classifyInputNeeds.emplace_back(a_name);
-				}
-				return { kClassifyInputNeedBit | static_cast<std::uint32_t>(slot) };
+				return { kClassifyInputNeedBit | NeedSlot(lists.classifyInputNeeds, a_name, "classify input", kClassifyInputNeedSlots, "kClassifyInputNeedSlots") };
 			}
 
-			void RegisterFrameGraphBuffers(const Api::FrameGraphBuffers& a_buffers) override { AddFrameGraphBuffers(lists, feature, a_buffers); }
+			void RegisterFrameGraphBuffers(const Api::FrameGraphBuffers& a_buffers) override
+			{
+				std::uint32_t count = 0;
+				while (count < a_buffers.resources.size() && !a_buffers.resources[count].empty())
+					++count;
+				bool gap = false;
+				for (std::size_t r = count; r < a_buffers.resources.size(); ++r)
+					gap = gap || !a_buffers.resources[r].empty();
+				const auto first = a_buffers.firstRegister;
+				if (a_buffers.name.empty() || !a_buffers.indices || !count || gap || first < kPixelTextureSlots || first >= kTextureRegisters ||
+					count > kTextureRegisters - first)
+					Refuse("{} registered incomplete frame graph buffers", feature);
+				for (std::uint32_t r = first; r < first + count; ++r) {
+					RequireFreeRegister(lists, feature, fmt::format("frame graph buffers {}", a_buffers.name), r);
+					lists.frameNullKinds[r] = org::runtime::NullViewKind::StructuredBuffer;
+				}
+				if (lists.frameGraphBuffers.size() >= kFrameGraphBufferSlots)
+					Refuse("{}'s frame graph buffers {} are one past kFrameGraphBufferSlots: grow it first", feature, a_buffers.name);
+				auto& entry = lists.frameGraphBuffers.emplace_back();
+				entry.name = std::string(a_buffers.name);
+				entry.firstRegister = first;
+				entry.count = count;
+				for (std::uint32_t r = 0; r < count; ++r)
+					entry.resources[r] = std::string(a_buffers.resources[r]);
+				entry.indices = a_buffers.indices;
+			}
 
-			void RegisterFrameData(const Api::FrameData& a_data) override { AddFrameData(lists, feature, a_data); }
+			void RegisterFrameData(const Api::FrameData& a_data) override
+			{
+				const auto r = a_data.textureRegister;
+				if (a_data.name.empty() || !a_data.contents || !a_data.stride || !a_data.elements || r < kPixelTextureSlots || r >= kTextureRegisters)
+					Refuse("{} registered incomplete frame data", feature);
+				RequireFreeRegister(lists, feature, fmt::format("frame data {}", a_data.name), r);
+				lists.frameNullKinds[r] = org::runtime::NullViewKind::StructuredBuffer;
+				lists.frameData.push_back({ std::string(a_data.name), r, a_data.stride, a_data.elements, a_data.contents });
+			}
 
 			void RegisterLightVolumes(const Api::LightVolumesContribution& a_volumes) override
 			{
@@ -708,17 +455,7 @@ namespace SceneRenderer::Extensions
 
 			Api::EngineChannelId NeedEngineChannel(std::string_view a_name) override
 			{
-				if (a_name.empty())
-					Refuse("{} needs an engine channel without a name", feature);
-				std::size_t slot = 0;
-				while (slot < lists.engineChannelNeeds.size() && lists.engineChannelNeeds[slot] != a_name)
-					++slot;
-				if (slot == lists.engineChannelNeeds.size()) {
-					if (slot >= kEngineChannelNeedSlots)
-						Refuse("{}'s need of engine channel {} is one past kEngineChannelNeedSlots: grow it first", feature, a_name);
-					lists.engineChannelNeeds.emplace_back(a_name);
-				}
-				return { kEngineChannelNeedBit | static_cast<std::uint32_t>(slot) };
+				return { kEngineChannelNeedBit | NeedSlot(lists.engineChannelNeeds, a_name, "engine channel", kEngineChannelNeedSlots, "kEngineChannelNeedSlots") };
 			}
 
 			void RegisterShowVeto(const Api::ShowVeto& a_veto) override
@@ -1009,8 +746,25 @@ namespace SceneRenderer::Extensions
 			}
 
 			void RegisterMainRange(const Api::MainRangeContribution& a_range) override { AddMainRange(lists, feature, a_range, false); }
-			void RegisterHeldGroup(const Api::HeldGroupContribution& a_group) override { AddHeldGroup(lists, feature, a_group); }
-			void RegisterNearTwin(const Api::NearTwinContribution& a_twin) override { SetNearTwin(lists, feature, a_twin); }
+
+			void RegisterHeldGroup(const Api::HeldGroupContribution& a_group) override
+			{
+				if (a_group.slot < Api::MainRangeSlot::Appended0 || a_group.slot >= Api::MainRangeSlot::Count || a_group.name.empty() || !a_group.propertyFlags ||
+					a_group.heldWhile.index >= lists.classifyInputs.size())
+					Refuse("{} registered an incomplete held group", feature);
+				AddMainRange(lists, feature, { .slot = a_group.slot, .name = a_group.name, .order = a_group.order }, true);
+				const auto group = static_cast<std::uint32_t>(a_group.slot) - static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + 1;
+				lists.heldGroups.push_back({ a_group.heldWhile, group, a_group.propertyFlags });
+			}
+
+			void RegisterNearTwin(const Api::NearTwinContribution& a_twin) override
+			{
+				if (a_twin.name.empty() || a_twin.resource.empty() || !a_twin.nearTest || !a_twin.graph)
+					Refuse("{} registered an incomplete near twin", feature);
+				if (lists.nearTwin.graph)
+					Refuse("{} registered near twin {}, which {} has", feature, a_twin.name, lists.nearTwin.name);
+				lists.nearTwin = { std::string(a_twin.name), std::string(a_twin.resource), a_twin.nearTest, a_twin.graph };
+			}
 
 			void RegisterDeferredRange(const Api::DeferredRangeContribution& a_range) override
 			{
@@ -1050,10 +804,76 @@ namespace SceneRenderer::Extensions
 				entry = a_rows;
 			}
 
-			std::uint8_t RegisterMaterialPort(const Api::MaterialPortContribution& a_port) override { return AddMaterialPort(lists, feature, a_port); }
-			void RegisterProgramFamily(const Api::ProgramFamilyContribution& a_family) override { AddProgramFamily(lists, feature, a_family); }
-			void RegisterFrameConstantRow(const Api::FrameConstantRow& a_row) override { AddFrameConstantRow(lists, feature, a_row); }
-			void RegisterFrameTexture(const Api::FrameTexture& a_texture) override { AddFrameTexture(lists, feature, a_texture); }
+			// Returns the port's material kind.
+			std::uint8_t RegisterMaterialPort(const Api::MaterialPortContribution& a_port) override
+			{
+				const auto spaceValid = [](const Api::MaterialStageSpace& a_stage) {
+					return a_stage.variables <= kMaxStageVariables && (a_stage.names.empty() || a_stage.names.size() == a_stage.variables);
+				};
+				const bool classValid = a_port.objectClass < Api::ObjectClass::Count && lists.objectClasses[static_cast<std::size_t>(a_port.objectClass)];
+				if (a_port.shaderType == RE::BSShader::Type::Lighting || a_port.shaderType >= RE::BSShader::Type::Total || !classValid || a_port.name.empty() || !a_port.propertyRtti ||
+					!a_port.materialVtable || !a_port.capture || !a_port.derive || !a_port.evaluate || !a_port.shading || !spaceValid(a_port.vs) || !spaceValid(a_port.ps))
+					Refuse("{} registered an incomplete material port", feature);
+				// Each frame variable must name a variable of its stage and read only bytes its material has.
+				const auto readable = [&](const std::array<Api::MaterialFrameComponent, 4>& a_components) {
+					return std::all_of(a_components.begin(), a_components.end(), [&](const Api::MaterialFrameComponent& a_component) {
+						return a_component.source + 4u <= a_port.materialBytes &&
+						       (a_component.scale == Api::MaterialFrameComponent::kNoScale || a_component.scale + 4u <= a_port.materialBytes);
+					});
+				};
+				if (a_port.frameVariables.size() > Api::kMaxMaterialFrameVariables)
+					Refuse("{}'s material port declares more than kMaxMaterialFrameVariables frame variables: grow it first", feature);
+				for (const auto& variable : a_port.frameVariables)
+					if (variable.variable >= (variable.pixel ? a_port.ps.variables : a_port.vs.variables) || variable.first >= variable.end ||
+						variable.end > a_port.materialBytes || !readable(variable.components) || !readable(variable.alternate))
+						Refuse("{}'s material port declares a frame variable outside its space or material", feature);
+				for (std::size_t kind = 1; kind < lists.materialPortCount; ++kind)
+					if (lists.materialPorts[kind].shaderType == a_port.shaderType)
+						Refuse("{}'s material port takes shader type {}, which another port has", feature, a_port.shaderType);
+				if (lists.materialPortCount >= kMaterialKinds)
+					Refuse("{}'s material port is one past kMaterialKinds: grow it first", feature);
+				lists.materialPorts[lists.materialPortCount] = a_port;
+				return static_cast<std::uint8_t>(lists.materialPortCount++);
+			}
+
+			void RegisterProgramFamily(const Api::ProgramFamilyContribution& a_family) override
+			{
+				if (a_family.family >= Api::ProgramFamily::Count || a_family.shaderType == RE::BSShader::Type::Lighting || a_family.shaderType >= RE::BSShader::Type::Total ||
+					a_family.name.empty() || a_family.keyName.empty() || a_family.sourcePath.empty() || !a_family.programSource)
+					Refuse("{} registered an incomplete program family", feature);
+				auto& entry = lists.programFamilies[static_cast<std::size_t>(a_family.family)];
+				if (entry.family != Api::ProgramFamily::Count)
+					Refuse("{} contributes program family {}, which {} has", feature, a_family.name, entry.name);
+				if (ProgramShaderTaken(lists, a_family.shaderType))
+					Refuse("{}'s program family {} takes shader type {}, which another family has", feature, a_family.name, a_family.shaderType);
+				entry = a_family;
+			}
+
+			void RegisterFrameConstantRow(const Api::FrameConstantRow& a_row) override
+			{
+				if (a_row.name.empty() || !a_row.sample || a_row.row < kFrameConstantRowFirst || a_row.row >= kFrameConstantRowsEnd)
+					Refuse("{} registered an incomplete frame constant row", feature);
+				for (const auto& row : lists.frameConstantRows)
+					if (row.row == a_row.row)
+						Refuse("{}'s frame constant row {} takes c{}, which {} has", feature, a_row.name, a_row.row, row.name);
+				lists.frameConstantRows.push_back({ std::string(a_row.name), a_row.row, a_row.sample });
+			}
+
+			void RegisterFrameTexture(const Api::FrameTexture& a_texture) override
+			{
+				const auto r = a_texture.textureRegister;
+				const bool graphIds = std::ranges::any_of(a_texture.graphResources, [](std::string_view a_id) { return !a_id.empty(); });
+				if (a_texture.name.empty() || (!a_texture.view && !a_texture.graphId && !a_texture.faces) || (a_texture.graphId && !graphIds) || (a_texture.standingGraphId && !a_texture.graphId) ||
+					r < kPixelTextureSlots || r >= kTextureRegisters)
+					Refuse("{} registered an incomplete frame texture", feature);
+				RequireFreeRegister(lists, feature, fmt::format("frame texture {}", a_texture.name), r);
+				if (lists.frameTextures.size() >= kFrameTextureSlots)
+					Refuse("{}'s frame texture {} is one past kFrameTextureSlots: grow it first", feature, a_texture.name);
+				lists.frameTextureIndices[r] = static_cast<std::uint8_t>(lists.frameTextures.size());
+				lists.frameNullKinds[r] = a_texture.declared;
+				lists.frameTextures.push_back({ std::string(a_texture.name), r, a_texture.view, a_texture.faces || a_texture.view, a_texture.graphResources,
+					a_texture.facesGraphResources, a_texture.graphId, a_texture.standingGraphId, a_texture.depth });
+			}
 
 			void RegisterShadingField(const Api::ShadingFieldContribution& a_field) override
 			{
@@ -1124,8 +944,65 @@ namespace SceneRenderer::Extensions
 				lists.rootStates = a_states;
 			}
 
-			void RegisterMaterialContributor(const Api::MaterialContributor& a_contributor) override { AddMaterialContributor(lists, feature, a_contributor); }
-			Api::ReferenceFactId RegisterReferenceFact(const Api::ReferenceFact& a_fact) override { return AddReferenceFact(lists, feature, a_fact); }
+			// Each contributor's registers take consecutive feature texture slots.
+			void RegisterMaterialContributor(const Api::MaterialContributor& a_contributor) override
+			{
+				if (!MaterialContributorComplete(a_contributor))
+					Refuse("{} registered an incomplete material contributor", feature);
+				const auto registers = a_contributor.textureRegisters;
+				for (const std::uint32_t r : registers)
+					RequireFreeRegister(lists, feature, fmt::format("material contributor {}", a_contributor.name), r);
+				if (!registers.empty())
+					for (const auto& other : lists.materialContributors)
+						if (!other.registers.empty() && registers.front() <= other.registers.back() && other.registers.front() <= registers.back())
+							Refuse("{}'s material contributor {} takes t{}-t{}, which overlap {}'s", feature, a_contributor.name, registers.front(), registers.back(), other.name);
+				// The feature texture slots are frozen by the row header and the HLSL decode.
+				constexpr std::uint32_t first = PulledSource::kFirstFeatureTexture, end = first + kFeatureTextureSlots;
+				if (!registers.empty() && (registers.front() < first || registers.back() >= end))
+					Refuse("{}'s material contributor {} takes t{}-t{}, outside the features' t{}-t{}", feature, a_contributor.name,
+						registers.front(), registers.back(), first, end - 1);
+				if (lists.materialTextureRegisters + registers.size() > kFeatureTextureSlots)
+					Refuse("{}'s material contributor {} takes registers past kFeatureTextureSlots", feature, a_contributor.name);
+				if (lists.materialWitnessWords + a_contributor.witnessWords > kMaterialContributorWitnessWords)
+					Refuse("{}'s material contributor {} writes witness words past kMaterialContributorWitnessWords: grow it first", feature, a_contributor.name);
+				if (lists.materialContributors.size() >= kMaterialContributorSlots)
+					Refuse("{}'s material contributor {} is one past kMaterialContributorSlots: grow it first", feature, a_contributor.name);
+				lists.materialTextureRegisters += static_cast<std::uint32_t>(registers.size());
+				lists.materialWitnessWords += a_contributor.witnessWords;
+				auto& entry = lists.materialContributors.emplace_back();
+				entry.name = std::string(a_contributor.name);
+				entry.stage = a_contributor.stage;
+				entry.order = a_contributor.order;
+				entry.registers = registers;
+				entry.witnessWords = a_contributor.witnessWords;
+				entry.signatureBits = a_contributor.signatureBits;
+				entry.materialClass = a_contributor.materialClass;
+				entry.textures = a_contributor.textures;
+				entry.sample = a_contributor.sample;
+				entry.takesPass = a_contributor.takesPass;
+				entry.covers = a_contributor.covers;
+				entry.evaluate = a_contributor.evaluate;
+			}
+
+			Api::ReferenceFactId RegisterReferenceFact(const Api::ReferenceFact& a_fact) override
+			{
+				auto& rules = lists.lightingJoinRules;
+				const bool valued = a_fact.value != nullptr;
+				if (a_fact.name.empty() || valued == (a_fact.sample != nullptr) || (valued ? a_fact.width == 0 || a_fact.width > 16 : a_fact.width != 1))
+					Refuse("{} registered an incomplete reference fact", feature);
+				if (rules.factCount >= kReferenceFactSlots)
+					Refuse("{}'s reference fact {} is one past kReferenceFactSlots: grow it first", feature, a_fact.name);
+				if (rules.factBits + a_fact.width > 32)
+					Refuse("{}'s reference fact {} does not fit the node record's 32 fact bits", feature, a_fact.name);
+				const std::uint32_t first = rules.factBits;
+				const std::uint32_t mask = (1u << a_fact.width) - 1u;
+				if (valued && (a_fact.noneValue & ~mask))
+					Refuse("{}'s reference fact {} has a none value past its width", feature, a_fact.name);
+				rules.facts[rules.factCount++] = { std::string(a_fact.name), a_fact.none, a_fact.sample, a_fact.value, first, a_fact.width };
+				rules.factBits += a_fact.width;
+				rules.factsNone |= (valued ? a_fact.noneValue : (a_fact.none ? 1u : 0u)) << first;
+				return { first, a_fact.width };
+			}
 
 			Api::GeometryExtraId DeclareGeometryExtra(std::string_view a_extraName) override
 			{
@@ -1149,9 +1026,56 @@ namespace SceneRenderer::Extensions
 				value = a_value;
 			}
 
-			void RegisterPropertyBits(const Api::PropertyBits& a_bits) override { AddPropertyBits(lists, feature, a_bits); }
-			void RegisterLightingObjectFlag(const Api::LightingObjectFlag& a_flag) override { AddLightingObjectFlag(lists, feature, a_flag); }
-			void RegisterFeatureObjectBit(const Api::FeatureObjectBit& a_bit) override { AddFeatureObjectBit(lists, feature, a_bit); }
+			void RegisterPropertyBits(const Api::PropertyBits& a_bits) override
+			{
+				auto& rules = lists.lightingJoinRules;
+				if (a_bits.name.empty() || !a_bits.bits || !a_bits.capture)
+					Refuse("{} registered incomplete property bits", feature);
+				if (a_bits.bits & rules.propertyBitsTaken)
+					Refuse("{}'s property bits {} ({:#x}) take bits another registration has", feature, a_bits.name, a_bits.bits);
+				if (rules.propertyBitsCount >= kPropertyBitsSlots)
+					Refuse("{}'s property bits {} are one past kPropertyBitsSlots: grow it first", feature, a_bits.name);
+				rules.propertyBits[rules.propertyBitsCount++] = { std::string(a_bits.name), a_bits.bits, a_bits.capture, a_bits.ports };
+				rules.propertyBitsTaken = static_cast<std::uint16_t>(rules.propertyBitsTaken | a_bits.bits);
+			}
+
+			void RegisterLightingObjectFlag(const Api::LightingObjectFlag& a_flag) override
+			{
+				auto& rules = lists.lightingJoinRules;
+				if (!std::has_single_bit(a_flag.objectFlag) || !std::has_single_bit(a_flag.recordFlag) || !a_flag.applies)
+					Refuse("{} registered an incomplete Lighting object flag", feature);
+				for (std::uint32_t i = 0; i < rules.objectFlagCount; ++i)
+					if (rules.objectFlags[i].objectFlag == a_flag.objectFlag || rules.objectFlags[i].recordFlag == a_flag.recordFlag)
+						Refuse("{}'s Lighting object flag {:#x} (record flag {:#x}) is another registration's", feature, a_flag.objectFlag, a_flag.recordFlag);
+				if (rules.objectFlagCount >= kLightingObjectFlagSlots)
+					Refuse("{}'s Lighting object flag {:#x} is one past kLightingObjectFlagSlots: grow it first", feature, a_flag.objectFlag);
+				rules.objectFlags[rules.objectFlagCount++] = a_flag;
+			}
+
+			void RegisterFeatureObjectBit(const Api::FeatureObjectBit& a_bit) override
+			{
+				auto& rules = lists.lightingJoinRules;
+				// An exclusion is below 1 << 8: the CPU pipeline's Sun lanes carry them in 8 lane flag bits (Direct::kLaneSunCasterExclusionMask).
+				if (!std::has_single_bit(a_bit.bit) || (a_bit.excludesSunCasters && a_bit.bit >= (1u << 8)) || !a_bit.applies || (a_bit.recordFlag && !std::has_single_bit(a_bit.recordFlag)))
+					Refuse("{} registered an incomplete feature object bit", feature);
+				if (rules.featureBitsTaken & a_bit.bit)
+					Refuse("{}'s feature object bit {:#x} is another registration's", feature, a_bit.bit);
+				if (rules.featureBitCount >= kFeatureObjectBitSlots)
+					Refuse("{}'s feature object bit {:#x} is one past kFeatureObjectBitSlots: grow it first", feature, a_bit.bit);
+				for (std::uint32_t i = 0; i < rules.featureBitCount; ++i)
+					if (a_bit.recordFlag && rules.featureBits[i].recordFlag == a_bit.recordFlag)
+						Refuse("{}'s feature object bit {:#x} has the record flag {:#x} of another", feature, a_bit.bit, a_bit.recordFlag);
+				rules.featureBits[rules.featureBitCount++] = a_bit;
+				rules.featureBitsTaken |= a_bit.bit;
+				if (a_bit.excludesSunCasters)
+					rules.sunCasterExclusions |= a_bit.bit;
+				if (a_bit.emissiveScale) {
+					if (rules.emissiveScale)
+						Refuse("{} registered a second emissive scale", feature);
+					rules.emissiveScale = a_bit.emissiveScale;
+					rules.emissiveScaleBit = a_bit.bit;
+				}
+			}
 
 			void RegisterLightingKeyBits(const Api::LightingKeyBits& a_bits) override
 			{
@@ -1161,13 +1085,63 @@ namespace SceneRenderer::Extensions
 				keyBits = a_bits;
 			}
 
-			void RegisterLightingPassRules(const Api::LightingPassRules& a_rules) override { AddLightingPassRules(lists, feature, a_rules); }
-			void DeclarePerDrawBuffer(const Api::PerDrawBuffer& a_buffer) override { AddPerDrawBuffer(lists, feature, a_buffer); }
+			void RegisterLightingPassRules(const Api::LightingPassRules& a_rules) override
+			{
+				auto& rules = lists.lightingJoinRules;
+				auto& masks = rules.passMasks;
+				const bool empty = !a_rules.pixelKeep && !a_rules.pixelMoveFrom && !a_rules.rawWhen && !a_rules.rawSet && !a_rules.rawFlip && !a_rules.derivePass;
+				if (empty || (a_rules.pixelKeep & ~kLightingPixelSplitBits) || (a_rules.pixelMoveTo && !a_rules.pixelMoveFrom) || ((a_rules.rawSet || a_rules.rawFlip) && !a_rules.rawWhen))
+					Refuse("{} registered incomplete Lighting pass rules", feature);
+				// SetupGeometry's raw technique takes only one rule.
+				if (a_rules.rawWhen && masks.rawWhen)
+					Refuse("{}'s Lighting pass rules give a raw technique rule, which another registration has", feature);
+				if (a_rules.derivePass && rules.deriveCount >= kLightingPassDeriveSlots)
+					Refuse("{}'s Lighting pass rules' derivePass is one past kLightingPassDeriveSlots: grow it first", feature);
+				masks.pixelKeep |= a_rules.pixelKeep;
+				if (a_rules.rawWhen)
+					masks.rawWhen = a_rules.rawWhen, masks.rawSet = a_rules.rawSet, masks.rawFlip = a_rules.rawFlip;
+				if (a_rules.pixelMoveFrom) {
+					if (masks.pixelMoveFrom || !std::has_single_bit(a_rules.pixelMoveFrom) || !std::has_single_bit(a_rules.pixelMoveTo))
+						Refuse("{}'s Lighting pass rules move a pixel bit twice, or not one bit to one bit", feature);
+					masks.pixelMoveFrom = a_rules.pixelMoveFrom;
+					masks.pixelMoveTo = a_rules.pixelMoveTo;
+				}
+				if (a_rules.derivePass)
+					rules.derives[rules.deriveCount++] = a_rules.derivePass;
+			}
+
+			void DeclarePerDrawBuffer(const Api::PerDrawBuffer& a_buffer) override
+			{
+				const auto stage = static_cast<std::size_t>(a_buffer.stage);
+				if (a_buffer.name.empty() || stage >= lists.perDrawMasks.size() || a_buffer.constantRegister >= kConstantBufferRegisters)
+					Refuse("{} declared an incomplete per-draw buffer", feature);
+				const std::uint32_t bit = 1u << a_buffer.constantRegister;
+				if (CorePerDrawMask(a_buffer.stage) & bit)
+					Refuse("{}'s per-draw buffer {} takes b{}, which Core binds per draw", feature, a_buffer.name, a_buffer.constantRegister);
+				if (lists.perDrawMasks[stage] & bit)
+					Refuse("{}'s per-draw buffer {} takes b{}, which another declaration has", feature, a_buffer.name, a_buffer.constantRegister);
+				lists.perDrawMasks[stage] |= bit;
+			}
 
 			std::string_view feature;
 			const Api::FrameSchedule* schedule = nullptr;
 
 		private:
+			// The slot of a_name in a_needs. A name needed twice has one slot.
+			std::uint32_t NeedSlot(std::vector<std::string>& a_needs, std::string_view a_name, std::string_view a_what, std::size_t a_slots, std::string_view a_limit)
+			{
+				if (a_name.empty())
+					Refuse("{} needs an unnamed {}", feature, a_what);
+				const auto at = std::ranges::find(a_needs, a_name);
+				const auto slot = static_cast<std::uint32_t>(at - a_needs.begin());
+				if (at == a_needs.end()) {
+					if (slot >= a_slots)
+						Refuse("{}'s need of {} {} is one past {}: grow it first", feature, a_what, a_name, a_limit);
+					a_needs.emplace_back(a_name);
+				}
+				return slot;
+			}
+
 			Lists& lists;
 		};
 	}
