@@ -885,6 +885,61 @@ namespace RenderGraph::Engine::Scaleform
 		using BookPreDisplay = OffscreenPreDisplay<Frame::MemoryDemand::Use::Book>;
 		using MapPreDisplay = OffscreenPreDisplay<Frame::MemoryDemand::Use::LocalMap>;
 
+		/** @brief Marks the thread's allocations as the UI's, as DrawInterface does: the context id in the executable's TLS block. */
+		class UiMemoryContext
+		{
+		public:
+			UiMemoryContext()
+			{
+				constexpr std::uint32_t kUiContext = 0x46;
+				constexpr std::size_t kContextInTls = 0x768;
+				static const REL::Relocation<std::uint32_t*> tlsIndex{ RELOCATION_ID(528600, 415542) };
+				auto* const* tls = reinterpret_cast<std::byte* const*>(__readgsqword(0x58));  // the thread's TLS blocks, one a module
+				context = reinterpret_cast<std::uint32_t*>(tls[*tlsIndex.get()] + kContextInTls);
+				saved = std::exchange(*context, kUiContext);
+			}
+			~UiMemoryContext() { *context = saved; }
+			UiMemoryContext(const UiMemoryContext&) = delete;
+			UiMemoryContext& operator=(const UiMemoryContext&) = delete;
+
+		private:
+			std::uint32_t* context;
+			std::uint32_t saved;
+		};
+
+		/**
+		 * @brief MenuManager::DrawInterface's display loop (SE 79947 / AE 82084) without its render state: the binds, ApplyState, the viewports
+		 * and the closing ISCopy. ReplaySnapshotUi applies the binds' rule. It ends with the returns of the render pass free list.
+		 */
+		void DisplayMenus(void* a_ui)
+		{
+			auto* ui = static_cast<RE::UI*>(a_ui);
+			if (!ui->GetRuntimeData().menuSystemVisible)
+				return;
+			const UiMemoryContext context;
+			static const REL::Relocation<RE::BSSpinLock*> stackLock{ RELOCATION_ID(525557, 412033) };
+			{
+				const MovieLock movies;
+				const RE::BSSpinLockGuard guard(*stackLock.get());
+				auto& stack = ui->menuStack;
+				if (!stack.empty()) {
+					std::uint32_t first = stack.size() - 1;
+					while (first > 0 && !stack[first]->TopmostRenderedMenu())
+						--first;
+					for (std::uint32_t i = first; i < stack.size(); ++i)
+						if (const auto& menu = stack[i]) {
+							// A plugin's PostDisplay hook may also draw from its Present hook, which can run on another thread.
+							constexpr std::size_t kPostDisplay = 6;
+							const auto* postDisplay = (*reinterpret_cast<void* const* const*>(menu.get()))[kPostDisplay];
+							const auto serial = Tripwire::ForeignDraws::SerializeForeignHook(postDisplay);
+							menu->PostDisplay();
+						}
+				}
+			}
+			static const REL::Relocation<void (*)()> returnPasses{ RELOCATION_ID(100722, 107502) };
+			returnPasses();
+		}
+
 		/** @brief The UI point's scope: Upscaling's PostDisplay (the full resolution viewport and camera), and temporal off. Render owner. */
 		struct UiPoint
 		{
@@ -905,13 +960,29 @@ namespace RenderGraph::Engine::Scaleform
 
 		void (*g_offscreenDraw)(bool) = nullptr;
 
-		bool RecordOnlyFrame(const Snapshot::FrameSnapshot& a_snapshot);
-
 		/**
 		 * @brief The menus' 3D scenes the engine lists (UI3DSceneManager's light schemes) and the menus on the stack, as one number. 0
 		 * without a current scheme and for a loading screen's.
 		 */
-		std::uint64_t MenuScenesKey();
+		std::uint64_t MenuScenesKey()
+		{
+			const auto* manager = CS_ENGINE_READ(UI, CapturePoint, RE::UI3DSceneManager::GetSingleton());
+			const auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
+			if (!manager || !ui)
+				return 0;
+			const auto& schemes = manager->GetSchemeData();
+			if (schemes.currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kJournal || schemes.currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kLoading)
+				return 0;
+			std::uint64_t key = 0xcbf29ce484222325ull;
+			const auto add = [&key](std::uint64_t a_value) { key = (key ^ a_value) * 0x100000001b3ull; };
+			add(static_cast<std::uint64_t>(schemes.currentlightScheme));
+			add(schemes.lightSchemes.size());
+			for (const auto scheme : schemes.lightSchemes)
+				add(static_cast<std::uint64_t>(scheme));
+			for (const auto& menu : ui->menuStack)
+				add(reinterpret_cast<std::uintptr_t>(menu.get()));
+			return key ? key : 1;
+		}
 
 		/**
 		 * @brief Which listed menu scenes are really drawn. When a plugin starts a second scene inside a menu, the engine can leave a scheme
@@ -926,6 +997,22 @@ namespace RenderGraph::Engine::Scaleform
 		};
 		MenuSceneUse g_menuSceneUse;
 
+		/**
+		 * @brief Whether a menu's 3D scene can draw in this DrawInterface. A menu's light scheme is current while the menu exists, but the
+		 * loading menu never takes the Mist Menu's back, so there the Mist Menu itself answers. It can be open some updates before a load
+		 * pauses the game.
+		 */
+		bool MenuSceneUp()
+		{
+			const auto* manager = CS_ENGINE_READ(UI, CapturePoint, RE::UI3DSceneManager::GetSingleton());
+			if (!manager)
+				return false;
+			const auto scheme = manager->GetSchemeData().currentlightScheme;
+			if (scheme == RE::INTERFACE_LIGHT_SCHEME::kLoading)
+				return RE::MistMenu::GetSingleton() != nullptr;
+			return scheme != RE::INTERFACE_LIGHT_SCHEME::kJournal && MenuScenesKey() != g_menuSceneUse.leftover;
+		}
+
 		struct DrawInterface
 		{
 			/** @brief MenuManager::DrawInterface (SE 79947 / AE 82084). */
@@ -937,7 +1024,7 @@ namespace RenderGraph::Engine::Scaleform
 				if (!FrameAnchors::IsRenderOwner())
 					return func(a_manager);
 				const auto snapshot = Snapshot::InGameUpdate() ? Snapshot::Building() : Snapshot::Current();
-				if (snapshot && RecordOnlyFrame(*snapshot)) {
+				if (snapshot && RecordsUiOnly(*snapshot)) {
 					RecordOnly(a_manager, *snapshot);
 					ReplaySnapshotUi(*snapshot);
 					return;
@@ -1014,53 +1101,6 @@ namespace RenderGraph::Engine::Scaleform
 
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-
-		std::uint64_t MenuScenesKey()
-		{
-			const auto* manager = CS_ENGINE_READ(UI, CapturePoint, RE::UI3DSceneManager::GetSingleton());
-			const auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
-			if (!manager || !ui)
-				return 0;
-			const auto& schemes = manager->GetSchemeData();
-			if (schemes.currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kJournal || schemes.currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kLoading)
-				return 0;
-			std::uint64_t key = 0xcbf29ce484222325ull;
-			const auto add = [&key](std::uint64_t a_value) { key = (key ^ a_value) * 0x100000001b3ull; };
-			add(static_cast<std::uint64_t>(schemes.currentlightScheme));
-			add(schemes.lightSchemes.size());
-			for (const auto scheme : schemes.lightSchemes)
-				add(static_cast<std::uint64_t>(scheme));
-			for (const auto& menu : ui->menuStack)
-				add(reinterpret_cast<std::uintptr_t>(menu.get()));
-			return key ? key : 1;
-		}
-
-		/**
-		 * @brief Whether a menu's 3D scene can draw in this DrawInterface. A menu's light scheme is current while the menu exists, but the
-		 * loading menu never takes the Mist Menu's back, so there the Mist Menu itself answers. It can be open some updates before a load
-		 * pauses the game.
-		 */
-		bool MenuSceneUp()
-		{
-			const auto* manager = CS_ENGINE_READ(UI, CapturePoint, RE::UI3DSceneManager::GetSingleton());
-			if (!manager)
-				return false;
-			const auto scheme = manager->GetSchemeData().currentlightScheme;
-			if (scheme == RE::INTERFACE_LIGHT_SCHEME::kLoading)
-				return RE::MistMenu::GetSingleton() != nullptr;
-			return scheme != RE::INTERFACE_LIGHT_SCHEME::kJournal && MenuScenesKey() != g_menuSceneUse.leftover;
-		}
-
-		bool RecordOnlyFrame(const Snapshot::FrameSnapshot& a_snapshot)
-		{
-			if (!Snapshot::InGameUpdate() || a_snapshot.kind != Snapshot::FrameKind::World || a_snapshot.menus.paused || a_snapshot.menus.map ||
-				BookPreDisplay::due || MapPreDisplay::due)
-				return false;
-			// A menu the update's UI jobs opened after the capture draws in this DrawInterface already (its first frame), so the menus
-			// are asked again here. The UI is game state and DrawInterface's start is a capture point.
-			auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
-			return ui && !ui->GameIsPaused() && !ui->IsMenuOpen(RE::MapMenu::MENU_NAME) && !MenuSceneUp();
-		}
 
 		/** @brief Fatal when a slot holds another function of the game. A plugin's hook passes. */
 		void CheckRenderer(void* const* a_vtable)
@@ -1231,64 +1271,6 @@ namespace RenderGraph::Engine::Scaleform
 		return out;
 	}
 
-	namespace
-	{
-		/** @brief Marks the thread's allocations as the UI's, as DrawInterface does: the context id in the executable's TLS block. */
-		class UiMemoryContext
-		{
-		public:
-			UiMemoryContext()
-			{
-				constexpr std::uint32_t kUiContext = 0x46;
-				constexpr std::size_t kContextInTls = 0x768;
-				static const REL::Relocation<std::uint32_t*> tlsIndex{ RELOCATION_ID(528600, 415542) };
-				auto* const* tls = reinterpret_cast<std::byte* const*>(__readgsqword(0x58));  // the thread's TLS blocks, one a module
-				context = reinterpret_cast<std::uint32_t*>(tls[*tlsIndex.get()] + kContextInTls);
-				saved = std::exchange(*context, kUiContext);
-			}
-			~UiMemoryContext() { *context = saved; }
-			UiMemoryContext(const UiMemoryContext&) = delete;
-			UiMemoryContext& operator=(const UiMemoryContext&) = delete;
-
-		private:
-			std::uint32_t* context;
-			std::uint32_t saved;
-		};
-
-		/**
-		 * @brief MenuManager::DrawInterface's display loop (SE 79947 / AE 82084) without its render state: the binds, ApplyState, the viewports
-		 * and the closing ISCopy. ReplaySnapshotUi applies the binds' rule. It ends with the returns of the render pass free list.
-		 */
-		void DisplayMenus(void* a_ui)
-		{
-			auto* ui = static_cast<RE::UI*>(a_ui);
-			if (!ui->GetRuntimeData().menuSystemVisible)
-				return;
-			const UiMemoryContext context;
-			static const REL::Relocation<RE::BSSpinLock*> stackLock{ RELOCATION_ID(525557, 412033) };
-			{
-				const MovieLock movies;
-				const RE::BSSpinLockGuard guard(*stackLock.get());
-				auto& stack = ui->menuStack;
-				if (!stack.empty()) {
-					std::uint32_t first = stack.size() - 1;
-					while (first > 0 && !stack[first]->TopmostRenderedMenu())
-						--first;
-					for (std::uint32_t i = first; i < stack.size(); ++i)
-						if (const auto& menu = stack[i]) {
-							// A plugin's PostDisplay hook may also draw from its Present hook, which can run on another thread.
-							constexpr std::size_t kPostDisplay = 6;
-							const auto* postDisplay = (*reinterpret_cast<void* const* const*>(menu.get()))[kPostDisplay];
-							const auto serial = Tripwire::ForeignDraws::SerializeForeignHook(postDisplay);
-							menu->PostDisplay();
-						}
-				}
-			}
-			static const REL::Relocation<void (*)()> returnPasses{ RELOCATION_ID(100722, 107502) };
-			returnPasses();
-		}
-	}
-
 	void ProduceUi(RE::UI* a_ui)
 	{
 		const auto& snapshot = Snapshot::Building();
@@ -1299,7 +1281,13 @@ namespace RenderGraph::Engine::Scaleform
 
 	bool RecordsUiOnly(const Snapshot::FrameSnapshot& a_snapshot)
 	{
-		return RecordOnlyFrame(a_snapshot);
+		if (!Snapshot::InGameUpdate() || a_snapshot.kind != Snapshot::FrameKind::World || a_snapshot.menus.paused || a_snapshot.menus.map ||
+			BookPreDisplay::due || MapPreDisplay::due)
+			return false;
+		// A menu the update's UI jobs opened after the capture draws in this DrawInterface already (its first frame), so the menus
+		// are asked again here. The UI is game state and DrawInterface's start is a capture point.
+		auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
+		return ui && !ui->GameIsPaused() && !ui->IsMenuOpen(RE::MapMenu::MENU_NAME) && !MenuSceneUp();
 	}
 
 	void ReplaySnapshotUi(const Snapshot::FrameSnapshot& a_snapshot, RE::RENDER_TARGET a_target)
