@@ -2,7 +2,6 @@
 // alongside the depth raster work. Then the write-back events are copied to the host.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
-#include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -48,7 +47,7 @@ namespace SceneRenderer::Draws
 	class FadeStatePass final : public org::TypedRenderGraphPass<FadeStatePass, FadeStatePrepared, FadeStateBindings>
 	{
 	public:
-		FadeStatePass(std::shared_ptr<Resources> a_resources, RenderGraphRuntime::Segment a_segment, bool a_queries = false) :
+		FadeStatePass(std::shared_ptr<Resources> a_resources, RenderGraphRuntime::Segment a_segment, bool a_queries) :
 			resources(std::move(a_resources)), fades(DCLF::Features::Fades::SharedSceneOf(*resources->scene)), segment(a_segment), queryStage(a_queries) {}
 
 		FadeStateBindings Declare(org::PassBuilder& a_builder)
@@ -153,13 +152,15 @@ namespace DCLF::Features::Fades
 		// Null keeps the pass out of the graph.
 		std::shared_ptr<const void> SetUpFadeState(const Api::PassSetup& a_setup) { return SharedSceneOf(a_setup.scene); }
 
+		template <bool a_queries>
 		std::shared_ptr<org::RenderPass> MakeFadeStateStage(const Api::PassContext& a_context)
 		{
-			return std::make_shared<Draws::FadeStatePass>(a_context.Main(), a_context.segment);
+			return std::make_shared<Draws::FadeStatePass>(a_context.Main(), a_context.segment, a_queries);
 		}
-		std::shared_ptr<org::RenderPass> MakeFadeQueryStage(const Api::PassContext& a_context)
+
+		std::shared_ptr<org::RenderPass> MakePortalBatchStage(const Api::PassContext& a_context)
 		{
-			return std::make_shared<Draws::FadeStatePass>(a_context.Main(), a_context.segment, true);
+			return Portals::MakeBatchPass(a_context.Main(), a_context.State<FadeScene>()->portalBatch, a_context.segment);
 		}
 
 		std::shared_ptr<const void> SetUpFadeEvents(const Api::PassSetup& a_setup)
@@ -177,9 +178,9 @@ namespace DCLF::Features::Fades
 
 	void RegisterPasses(Api::InstallContext& a_context)
 	{
-		RegisterPortalBatchPasses(a_context);
-		a_context.RegisterPass({ .key = "fades.portal-queries", .passName = "cs.dclf.z.fade-portal-queries", .queue = Api::PassQueue::Compute, .make = &MakeFadeQueryStage, .setup = &SetUpFadeState });
-		a_context.RegisterPass({ .key = "fades.state", .passName = "cs.dclf.z.fade-state", .queue = Api::PassQueue::Compute, .make = &MakeFadeStateStage, .setup = &SetUpFadeState });
+		a_context.RegisterPass({ .key = "fades.portal-evaluate", .passName = "cs.dclf.z.fade-portal-evaluate", .queue = Api::PassQueue::Compute, .make = &MakePortalBatchStage, .setup = &SetUpFadeState });
+		a_context.RegisterPass({ .key = "fades.portal-queries", .passName = "cs.dclf.z.fade-portal-queries", .queue = Api::PassQueue::Compute, .make = &MakeFadeStateStage<true>, .setup = &SetUpFadeState });
+		a_context.RegisterPass({ .key = "fades.state", .passName = "cs.dclf.z.fade-state", .queue = Api::PassQueue::Compute, .make = &MakeFadeStateStage<false>, .setup = &SetUpFadeState });
 		a_context.RegisterPass({ .key = "fades.events", .passName = "cs.dclf.z.fade-events", .kind = Api::PassKind::Copy, .make = &MakeFadeEventsStage, .setup = &SetUpFadeEvents });
 	}
 }

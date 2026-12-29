@@ -10,7 +10,6 @@ namespace DCLF::Features::Fades
 {
 	void RegisterScene(Api::InstallContext& a_context);
 	void RegisterRender(Api::InstallContext& a_context);
-	void RegisterPortalBatchPasses(Api::InstallContext& a_context);
 	// Snaps register before amounts.
 	void RegisterEngine(Api::InstallContext& a_context, Api::EngineChannelId& a_snaps, Api::EngineChannelId& a_amounts);
 	// Must be last, to keep the order of work at Main::Update's entry.
