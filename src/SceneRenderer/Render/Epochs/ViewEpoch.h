@@ -139,10 +139,7 @@ namespace SceneRenderer::Draws
 		{
 			rhi::PipelineHandle depth{}, colour{};
 			std::uint32_t first = 0, capacity = 0;
-			bool operator==(const Bucket& o) const
-			{
-				return depth == o.depth && colour == o.colour && first == o.first && capacity == o.capacity;
-			}
+			bool operator==(const Bucket&) const = default;
 		};
 		std::vector<Bucket> buckets;
 		bool forward = false;  // it has blended slots, which the CPU pipeline draws, so they have no bucket
@@ -155,7 +152,7 @@ namespace SceneRenderer::Draws
 			rhi::PipelineHandle pipeline{};
 			rhi::CommandSignatureHandle signature{};
 			std::uint32_t groups = 0;
-			bool operator==(const Faces& o) const { return pipeline == o.pipeline && signature == o.signature && groups == o.groups; }
+			bool operator==(const Faces&) const = default;
 		};
 		std::array<Faces, Extensions::kDrawFamilies> faces;
 		// Unwritten copies are zeroed apart from the faces' values.

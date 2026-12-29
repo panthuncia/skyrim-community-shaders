@@ -38,11 +38,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t set = 0, first = 0, capacity = 0, countWord = 0;
 		std::uint8_t stencilRef = 0;
 		rhi::PipelineHandle pipeline{}, alternate{};
-		bool operator==(const DeferredCall& o) const
-		{
-			return set == o.set && first == o.first && capacity == o.capacity && countWord == o.countWord && stencilRef == o.stencilRef && pipeline == o.pipeline &&
-			       alternate == o.alternate;
-		}
+		bool operator==(const DeferredCall&) const = default;
 	};
 
 	/**
@@ -77,11 +73,7 @@ namespace SceneRenderer::Draws
 			bool terrainNear = false;
 			// Writes IDs beside the depth, for the foliage visibility path.
 			rhi::PipelineHandle foliageIds{};
-			bool operator==(const ZCall& o) const
-			{
-				return bucket == o.bucket && first == o.first && capacity == o.capacity && pipeline == o.pipeline && terrainNear == o.terrainNear &&
-				       foliageIds == o.foliageIds;
-			}
+			bool operator==(const ZCall&) const = default;
 		};
 		std::vector<ZCall> zCalls;
 		LatchedList latched;
