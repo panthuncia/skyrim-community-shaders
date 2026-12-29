@@ -44,6 +44,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <source_location>
 #include <string>
@@ -881,15 +882,20 @@ namespace RenderGraph::Engine::Skeleton
 			return a_target == ColourTarget::kTEMPORAL_AA_MASK || a_target == ColourTarget::kMOTION_VECTOR || a_target == ColourTarget::kMAIN_ONLY_ALPHA;
 		}
 
+		/** @brief "<group>@<place>" for every group. The ids are asked for at every clear, so they are made once. */
+		template <std::size_t N>
+		std::array<std::array<std::string, N>, kGroups> GroupIdsAt(const auto& a_nameOf)
+		{
+			std::array<std::array<std::string, N>, kGroups> table;
+			for (std::size_t group = 0; group < kGroups; ++group)
+				for (std::size_t place = 0; place < N; ++place)
+					table[group][place] = fmt::format("{}@{}", kGroupIds[group], a_nameOf(place));
+			return table;
+		}
+
 		const std::string& HostedClientId(std::size_t a_group, Host a_host)
 		{
-			static const auto ids = [] {
-				std::array<std::array<std::string, kHosts>, kGroups> table;
-				for (std::size_t group = 0; group < kGroups; ++group)
-					for (std::size_t host = 0; host < kHosts; ++host)
-						table[group][host] = fmt::format("{}@{}", kGroupIds[group], kHostInfo[host].name);
-				return table;
-			}();
+			static const auto ids = GroupIdsAt<kHosts>([](std::size_t a_index) { return kHostInfo[a_index].name; });
 			return ids[a_group][HostIndex(a_host)];
 		}
 
@@ -1025,32 +1031,24 @@ namespace RenderGraph::Engine::Skeleton
 				logger::info("[ORG] engine skeleton: a world frame's {} clears run in their hosts' epochs (views by host: {})", kGroupNames[a_group], summary);
 		}
 
-		void HostedClient(const GroupBuild& a_build, Host a_host, FrameAnchors::ClientDesc& a_client)
+		/** @brief A client of clear passes on a_gate. The engine's call stages the entry and colour before the stage's commit, so it has no tap. */
+		void ClearClient(const auto& a_specs, Anchor a_anchor, std::int32_t a_firstOrder, const std::shared_ptr<RunGate>& a_gate, FrameAnchors::ClientDesc& a_client)
 		{
-			const auto h = HostIndex(a_host);
-			for (const auto& spec : a_build.hosted[h]) {
-				std::shared_ptr<const ClearSpec> pass = spec;
+			for (const std::shared_ptr<const ClearSpec>& spec : a_specs)
 				a_client.passes.push_back({ .name = spec->name,
-					.anchor = kHostInfo[h].anchor,
-					.order = std::numeric_limits<std::int32_t>::min() + static_cast<std::int32_t>(spec->draws.front().entry),
+					.anchor = a_anchor,
+					.order = a_firstOrder + static_cast<std::int32_t>(spec->draws.front().entry),
 					.kind = FrameAnchors::PassKind::Render,
-					.make = [pass] { return std::static_pointer_cast<org::RenderPass>(std::make_shared<ClearPass>(pass)); },
+					.make = [spec] { return std::static_pointer_cast<org::RenderPass>(std::make_shared<ClearPass>(spec)); },
 					.atExecution = true });
-			}
 			a_client.active = [] { return false; };
 			a_client.segmentOnly = true;
-			a_client.gates = { a_build.gate };
+			a_client.gates = { a_gate };
 		}
 
 		const std::string& PlaceClientId(std::size_t a_group, std::size_t a_place)
 		{
-			static const auto ids = [] {
-				std::array<std::array<std::string, kPlaces>, std::size(kGroupIds)> table;
-				for (std::size_t group = 0; group < table.size(); ++group)
-					for (std::size_t place = 0; place < kPlaces; ++place)
-						table[group][place] = fmt::format("{}@{}", kGroupIds[group], kPlaceNames[place]);
-				return table;
-			}();
+			static const auto ids = GroupIdsAt<kPlaces>([](std::size_t a_index) { return kPlaceNames[a_index]; });
 			return ids[a_group][a_place];
 		}
 
@@ -1119,22 +1117,6 @@ namespace RenderGraph::Engine::Skeleton
 			}
 			if (!summary.empty())
 				logger::info("[ORG] engine skeleton: a menu scene's {} clears run in the UI stage (views by place: {})", kGroupNames[a_group], summary);
-		}
-
-		void PlaceClient(const GroupBuild& a_build, std::size_t a_place, FrameAnchors::ClientDesc& a_client)
-		{
-			for (const auto& [target, placed] : a_build.placeSpecs[a_place]) {
-				const std::shared_ptr<const ClearSpec> pass = placed;
-				a_client.passes.push_back({ .name = placed->name,
-					.anchor = Anchor::EngineFrameClear,
-					.order = static_cast<std::int32_t>(placed->draws.front().entry),
-					.kind = FrameAnchors::PassKind::Render,
-					.make = [pass] { return std::static_pointer_cast<org::RenderPass>(std::make_shared<ClearPass>(pass)); },
-					.atExecution = true });
-			}
-			a_client.active = [] { return false; };
-			a_client.segmentOnly = true;
-			a_client.gates = { a_build.placeGate };
 		}
 
 		/** @brief Has a new gate and colours, so an older recording never clears the wrong view. */
@@ -1698,8 +1680,9 @@ namespace RenderGraph::Engine::Skeleton
 							return std::nullopt;
 						return BuildKey{ std::move(build) };
 					},
-					[host](const BuildKey& a_key, FrameAnchors::ClientDesc& a_client) {
-						HostedClient(*a_key.build, host, a_client);
+					[h](const BuildKey& a_key, FrameAnchors::ClientDesc& a_client) {
+						// First at the anchor, since the host's own passes write the views after it.
+						ClearClient(a_key.build->hosted[h], kHostInfo[h].anchor, std::numeric_limits<std::int32_t>::min(), a_key.build->gate, a_client);
 						return a_key.build;
 					});
 			}
@@ -1713,7 +1696,7 @@ namespace RenderGraph::Engine::Skeleton
 						return BuildKey{ std::move(build) };
 					},
 					[place](const BuildKey& a_key, FrameAnchors::ClientDesc& a_client) {
-						PlaceClient(*a_key.build, place, a_client);
+						ClearClient(a_key.build->placeSpecs[place] | std::views::values, Anchor::EngineFrameClear, 0, a_key.build->placeGate, a_client);
 						return a_key.build;
 					});
 			}
