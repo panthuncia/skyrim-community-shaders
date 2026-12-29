@@ -16,6 +16,9 @@ from .collect import newest_capture
 
 TYPES = {"updates": int, "wait_ms": int, "wait_call": str, "wait_owner": str}
 
+# Every file a capture's engine folder holds (Diagnostics/Sections/EngineWaits.cpp).
+ENGINE_FILES = ("summary.txt", "updates.csv", "spans.csv", "list-rounds.csv", "list-waits.csv", "entries.csv", "functions.csv", "waits.csv", "slow-stacks.csv", "threads.csv")
+
 
 def check_expect(expect):
     """expect.capture_engine's types; returns the error text, or ''."""
@@ -60,7 +63,7 @@ def check_run(harness, run_dir):
         rows = enginewaits.updates(opened)
     except (CaptureError, ValueError) as error:
         return {"checked": True, "capture": capture.name, "failures": [f"capture_engine: {error}"]}
-    failures = [f"capture_engine: no engine/{name}" for name in enginewaits.FILES if f"engine/{name}" not in opened]
+    failures = [f"capture_engine: no engine/{name}" for name in ENGINE_FILES if f"engine/{name}" not in opened]
     if len(rows) < expect.get("updates", 1):
         failures.append(f"capture_engine: {len(rows)} whole updates, not {expect.get('updates', 1)}")
     failures += [f"capture_engine: {text}" for text in enginewaits.problems(rows)[:3]]
