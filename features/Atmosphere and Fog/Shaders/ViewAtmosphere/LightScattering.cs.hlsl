@@ -2,22 +2,13 @@
 #	define COMPUTESHADER
 #endif
 #define PS_LINEAR_SHADOW_SAMPLER
-
-// ViewAtmosphereVolume.cpp writes the table (MediumTableList.hlsli) and the push block.
-#define ORG_SHARED_CONSTANTS
-#define ORG_HEADER_RESOURCES
-#define VIEW_ATMOSPHERE_ORG_HANDLES
-#define VIEW_ATMOSPHERE_CONSTANT_DATA
 #define PS_CLOUD_TRANSPORT_EXTERN
-#include "Common/OrgResources.hlsli"
-#include "ViewAtmosphere/MediumTableList.hlsli"
+#include "ViewAtmosphere/MediumTable.hlsli"
 
-#define VIEW_ATMOSPHERE_TABLE_FIELD(N) uint OrgHandle_##N;
 struct ViewAtmosphereInjectTable
 {
 	VIEW_ATMOSPHERE_INJECT_TABLE(VIEW_ATMOSPHERE_TABLE_FIELD)
 };
-#undef VIEW_ATMOSPHERE_TABLE_FIELD
 // 4 LightLimitFix::LocalShadowData (448 bytes), read by offset.
 struct ViewAtmosphereEngineShadows
 {
@@ -41,24 +32,8 @@ struct ViewAtmosphereDepthPyramid
 ORG_PUSH_BLOCK(VIEW_ATMOSPHERE_INJECT_PUSH(ORG_HANDLE))
 ORG_RESOURCE(LATCH, ViewAtmosphereInjectTable, MediumTable, 0)
 ORG_RESOURCE(LATCH, ViewAtmosphereDepthPyramid, DepthPyramid, 2)
-#define VIEW_ATMOSPHERE_TABLE_STATIC(N) static uint OrgHandle_##N = MediumTable.OrgHandle_##N;
 VIEW_ATMOSPHERE_INJECT_TABLE(VIEW_ATMOSPHERE_TABLE_STATIC)
-#undef VIEW_ATMOSPHERE_TABLE_STATIC
-// Declared by the headers, never read here.
-ORG_RESOURCE(UNREAD, Texture3D<float4>, ViewAtmosphereLuminance, 125)
-ORG_RESOURCE(UNREAD, Texture3D<float4>, ViewAtmosphereTransmittance, 126)
-ORG_RESOURCE(UNREAD, Texture2D<float4>, DepthTexture, 17)
-ORG_RESOURCE(UNREAD, Texture2D<float4>, TexSvLut, 62)
-ORG_RESOURCE(UNREAD, Texture3D<float4>, TexApLut, 63)
-ORG_RESOURCE(UNREAD, Texture2D<unorm float>, TexApShadow, 64)
-ORG_RESOURCE(UNREAD, Texture2D<float4>, TexSkyTail, 66)
-ORG_RESOURCE(UNREAD, TextureCube<float4>, TexVolCubeDepth, 67)
-ORG_RESOURCE(UNREAD, TextureCube<float4>, TexLightningReflection, 109)
-ORG_RESOURCE(UNREAD, Texture2D<float>, TexVolTr, 110)
-ORG_RESOURCE(UNREAD, Texture2D<float4>, TexVolLum, 111)
-ORG_RESOURCE(UNREAD, Texture2D<float4>, TexLightningChannels, 113)
-ORG_RESOURCE(UNREAD, TextureCube<float>, TexVolCubeTr, 114)
-ORG_RESOURCE(UNREAD, TextureCube<float4>, TexVolCubeLum, 115)
+// Declared by the headers, never read here, as those of MediumTable.hlsli.
 ORG_RESOURCE(UNREAD, TextureCube<float>, CloudSelfShadowTexture, 26)
 ORG_RESOURCE(UNREAD_LATCH, StrictLightDataValues, StrictLightData, 3)
 static uint FarthestDepthMips = DepthPyramid.Mips;
