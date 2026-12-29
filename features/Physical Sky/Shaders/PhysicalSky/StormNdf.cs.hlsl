@@ -1,5 +1,4 @@
-// Community Shaders. Supercell NDF generation from a back template and mesocyclone core. The graph
-// reads the storm data from a latch.
+// Community Shaders. Supercell NDF generation from a back template and mesocyclone core.
 #include "Common/OrgResources.hlsli"
 #include "PhysicalSky/StormData.hlsli"
 

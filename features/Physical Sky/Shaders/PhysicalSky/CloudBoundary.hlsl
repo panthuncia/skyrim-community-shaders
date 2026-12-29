@@ -1,5 +1,4 @@
-// The parameters are a latch region, and the draw has no index buffer: the vertex stage derives each vertex from
-// SV_VertexID in the order an index buffer would give.
+// The draw has no index buffer: the vertex stage derives each vertex from SV_VertexID in an index buffer's order.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 
@@ -79,8 +78,7 @@ BoundaryVertex vertexMain(uint vertexId : SV_VertexID, uint instanceId : SV_Inst
 	const float2 scale = frameDimensions.xy / (stride * frameDimensions.zw);
 	const float2 offset = (scale - 1.0 + (stride - 1.0 - 2.0 * phase) / (stride * frameDimensions.zw)) * float2(1, -1);
 	output.position.xy = output.position.xy * scale + output.position.w * offset;
-	// The clouds use the active low-resolution rectangle at the target's top left. The pass's render area is the whole
-	// target, which is the full-resolution frame's quarter rounded up, so shrink the frame onto that rectangle.
+	// The clouds use the active low-resolution rectangle at the top left of the target, so shrink the frame onto it.
 	const float2 area = frameDimensions.zw / floor((frameDimensions.xy + 3.0) / 4.0);
 	output.position.xy = (output.position.xy + output.position.w * float2(1, -1)) * area - output.position.w * float2(1, -1);
 	// Cloud boundaries extend beyond the scene projection's far plane.

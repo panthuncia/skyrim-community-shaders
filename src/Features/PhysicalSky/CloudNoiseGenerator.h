@@ -37,7 +37,7 @@ class CloudNoiseGenerator
 {
 public:
 	void SetupResources();
-	/** @brief Submits the next slices of a tile the settings changed. @return True when Shape and Adjustment became a new, finished pair. */
+	/** @brief Submits the next slices of a changed tile. @return Whether Shape and Adjustment are a new, finished pair. */
 	bool Update(const CloudNoiseSettings& settings, ID3D11ShaderResourceView* adjustment);
 	void DrawSettings(CloudNoiseSettings& settings);
 	CloudTexture Shape() const { return shape; }
@@ -56,10 +56,6 @@ private:
 		float warpCorrelation;
 	};
 	static_assert(sizeof(Parameters) == 208);
-	/** @brief Hands Update's work to CloudMaps as steps. */
-	void Submit(Parameters data, ID3D11ShaderResourceView* source, uint32_t width, uint32_t height, uint32_t mipCount);
-	/** @brief Makes the pending pair the one the clouds read. */
-	void Publish();
 	Parameters requested = {};
 	Parameters generated = {};
 	bool pending = false;

@@ -3,8 +3,8 @@
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 
-#include "Features/PhysicalSky/VolumetricCloudsInternal.h"
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
+#include "Features/ViewAtmosphere.h"
 #include "Globals.h"
 #include "RenderGraph/GraphResources.h"
 #include "Snapshot/Holders.h"
@@ -20,10 +20,7 @@
 
 namespace
 {
-	using VolumetricCloudsDetail::CloudMiePhase;
-	using VolumetricCloudsDetail::CloudMsCoefficients;
-	using VolumetricCloudsDetail::CloudVelocity;
-	using VolumetricCloudsDetail::KilometersToGameUnits;
+	constexpr float KilometersToGameUnits(float value) { return value / Util::Units::GAME_UNIT_TO_KM; }
 
 	struct CloudMsQuadrature
 	{
@@ -52,10 +49,69 @@ namespace
 			}
 		}
 	};
-}
 
-namespace VolumetricCloudsDetail
-{
+	struct CloudMiePhase
+	{
+		float4 coefficients;
+
+		explicit CloudMiePhase(float diameter)
+		{
+			const float d = std::isfinite(diameter) ? std::clamp(diameter, 5.f, 50.f) : 20.f;
+			// Jendersie and d'Eon (2023), mean water-droplet diameter in micrometers.
+			coefficients = float4{
+				std::exp(-0.0990567f / (d - 1.67154f)),
+				std::exp(-2.20679f / (d + 3.91029f) - 0.428934f),
+				std::exp(3.62489f - 8.29288f / (d + 5.52825f)),
+				std::exp(-0.599085f / (d - 0.641583f) - 0.665888f)
+			};
+		}
+
+		double MeanCosine() const
+		{
+			const double g = coefficients.y;
+			const double alpha = coefficients.z;
+			const double meanDraine = g * (1.0 + alpha * (3.0 + 2.0 * g * g) / 5.0) /
+			                          (1.0 + alpha * (1.0 + 2.0 * g * g) / 3.0);
+			return std::lerp(static_cast<double>(coefficients.x), meanDraine, static_cast<double>(coefficients.w));
+		}
+
+		float4 AmbientPhase(float albedo) const
+		{
+			const double g = coefficients.y;
+			const double g2 = g * g;
+			const double alpha = coefficients.z;
+			const double secondDraine = (g2 + alpha * (2.0 / 15.0 + 11.0 * g2 / 21.0 + 12.0 * g2 * g2 / 35.0)) /
+			                            (1.0 + alpha * (1.0 + 2.0 * g2) / 3.0);
+			const double first = MeanCosine();
+			const double second = std::lerp(double(coefficients.x) * coefficients.x, secondDraine, double(coefficients.w));
+			double fraction = first * first;
+			double a = (first - fraction) / (1.0 - fraction);
+			double b = (second - fraction) / (1.0 - fraction);
+			const double vertex = b > 0.0 ? std::clamp(-a / (5.0 * b), -1.0, 1.0) : -1.0;
+			if (b < 0.0 || 1.0 + 3.0 * a * vertex + 2.5 * b * (3.0 * vertex * vertex - 1.0) < 0.0) {
+				fraction = std::max(0.0, (3.0 * first - 1.0) / 2.0);
+				a = (first - fraction) / (1.0 - fraction);
+				b = 0.0;
+			}
+			const double extinction = 1.0 - albedo * fraction;
+			return { float(extinction), float(albedo * (1.0 - fraction) / extinction), float(std::sqrt(a)), float(std::sqrt(b)) };
+		}
+
+		double Evaluate4Pi(double cosine) const
+		{
+			const auto hg = [cosine](double g) {
+				const double complement = 1.0 - g;
+				const double denominator = complement * complement + 2.0 * g * (1.0 - cosine);
+				return complement * (1.0 + g) / (denominator * std::sqrt(denominator));
+			};
+			const double g = coefficients.y;
+			const double alpha = coefficients.z;
+			const double draine = hg(g) * (1.0 + alpha * cosine * cosine) /
+			                      (1.0 + alpha * (1.0 + 2.0 * g * g) / 3.0);
+			return std::lerp(hg(coefficients.x), draine, static_cast<double>(coefficients.w));
+		}
+	};
+
 	const std::array<float4, PhysicalSky::kCloudMsCalibrationSize>& CloudMsCoefficients(float albedo, const CloudMiePhase& phase)
 	{
 		static const CloudMsQuadrature quadrature;
@@ -167,10 +223,7 @@ namespace VolumetricCloudsDetail
 			return {};
 		return velocity * (speed > 80.f ? 80.f / speed : 1.f);
 	}
-}
 
-namespace
-{
 	float CloudUnitParameter(float value)
 	{
 		return std::isfinite(value) ? std::clamp(value, 0.f, 1.f) : 0.f;
@@ -187,7 +240,6 @@ namespace
 
 	constexpr DXGI_FORMAT kHistoryRadianceFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
-	/** @brief Creates a single-mip 2D texture, published under a_id when given. */
 	const GraphResources::Texture2D* CreateCloudTexture(uint32_t a_width, uint32_t a_height, DXGI_FORMAT a_format, const char* a_name, std::string_view a_id = {})
 	{
 		D3D11_TEXTURE2D_DESC tex_desc = {
@@ -298,15 +350,14 @@ void PhysicalSky::AdoptCloudTextures()
 	cloudCrossSectionDirty = true;
 }
 
-/** @brief Full-resolution cloud targets. */
 static constexpr struct
 {
 	const GraphResources::Texture2D* PhysicalSky::* texture;
 	DXGI_FORMAT format;
 	const char* name;
-	std::string_view id = {};    // the published id (VolumetricCloudsPasses)
-	bool transmittance = false;  // neutral is kClearTransmittance, else kClearLuminance
-	bool lightning = false;      // it has memory only around strikes (MemoryDemand::Use::Lightning)
+	std::string_view id = {};
+	bool transmittance = false;  // else neutral is kClearLuminance
+	bool lightning = false;      // has memory only around strikes
 } kScreenTargets[] = {
 	{ &PhysicalSky::texLightningMask, DXGI_FORMAT_R16G16_FLOAT, "PhysicalSky::LightningMask", {}, false, true },
 	{ &PhysicalSky::texLightningHistory, DXGI_FORMAT_R16G16_FLOAT, "PhysicalSky::LightningHistory", {}, false, true },
@@ -324,10 +375,7 @@ static constexpr struct
 
 namespace
 {
-	/**
-	* @brief The full-resolution cloud targets that hold memory. A target of one texel (while the clouds are off or idle)
-	* holds none.
-	*/
+	/** @brief The cloud targets that hold memory, which one-texel targets do not. */
 	::Snapshot::Holders::Count CloudScreenTargetCount()
 	{
 		::Snapshot::Holders::Count count;
@@ -381,7 +429,7 @@ void PhysicalSky::SetupVolumetricResources()
 	texVolCloudAmbientSH = CreateCloudTexture(6, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::VolumetricCloudAmbientSH");
 	texCloudAmbientPartial = CreateCloudTexture(8, 8, DXGI_FORMAT_R32G32B32A32_FLOAT, "PhysicalSky::CloudAmbientPartial");
 
-	// A trace target, or one texel per a_tile x a_tile tile of it. It follows the render size.
+	// One texel per a_tile x a_tile tile of a trace target.
 	const auto createTrace = [&](DXGI_FORMAT a_format, const char* a_name, uint32_t a_tile = 1, const float (&a_neutral)[4] = kClearLuminance,
 								 UINT a_output = D3D11_BIND_UNORDERED_ACCESS) {
 		const D3D11_TEXTURE2D_DESC desc{ .MipLevels = 1,
@@ -464,7 +512,6 @@ void PhysicalSky::SetupVolumetricResources()
 	const auto createShadowVolume = [&](const char* name, std::string_view id = {}) {
 		return createVolume(kShadowVolW, kShadowVolH, kShadowVolD, DXGI_FORMAT_R16_FLOAT, name, id);
 	};
-	// The published volume is copied into the history each frame.
 	texShadowVolume = createShadowVolume("PhysicalSky::VolumetricCloudShadowVolume", VolumetricCloudsPasses::kShadowVolumeId);
 	texShadowVolumeHistory = createShadowVolume("PhysicalSky::VolumetricCloudShadowVolumeHistory");
 	texShadowVolumeRaw = createShadowVolume("PhysicalSky::CloudShadowIntegration");
@@ -480,8 +527,7 @@ void PhysicalSky::SetupVolumetricResources()
 	midCloudMapManager.SetupResources();
 	cloudNoiseGenerator.SetupResources();
 
-	// The full-resolution targets are one texel while the clouds are off, so their ids are published before any reader declares
-	// them. They are declared on the render size and the toggles, born neutral.
+	// They have one texel while the clouds are off, so their ids are published before any reader declares them.
 	for (const auto& target : kScreenTargets) {
 		const D3D11_TEXTURE2D_DESC desc{ .MipLevels = 1,
 			.ArraySize = 1,
@@ -493,7 +539,6 @@ void PhysicalSky::SetupVolumetricResources()
 		this->*target.texture = VolumetricCloudsPasses::MakeScreenTarget(desc, target.name, target.id, { neutral[0], neutral[1], neutral[2], neutral[3] }, target.lightning);
 	}
 
-	// The ambient transport.
 	texCloudAmbientLighting = CreateCloudTexture(512, 7, DXGI_FORMAT_R32G32B32A32_FLOAT, "PhysicalSky::CloudAmbientLighting");
 	texCloudAmbientBoundary = CreateCloudTexture(26, 15, DXGI_FORMAT_R32G32B32A32_FLOAT, "PhysicalSky::CloudAmbientBoundary");
 	for (uint32_t i = 0; i < texCloudAmbientLayout.size(); ++i)
@@ -562,7 +607,6 @@ void CloudStormManager::UpdateLighting(float dropletDiameter)
 
 void PhysicalSky::UpdateCloudWind()
 {
-	// The game time the render moved by (Reset): 0 while paused.
 	const double elapsed = frameGameDelta;
 	if (!std::isfinite(elapsed) || elapsed <= 0.0)
 		return;
@@ -597,4 +641,265 @@ std::array<float, 12> PhysicalSky::DiskPhaseParameters() const
 		std::clamp(lighting.phaseForwardG, 0.f, .95f), std::clamp(lighting.phaseBackwardG, -.95f, 0.f),
 		std::clamp(settings.aerosolPhaseG, -.999f, .999f), std::lerp(.82f, .94f, std::clamp(1.f - std::abs(settings.silverLiningSpread), 0.f, 1.f))
 	};
+}
+
+namespace
+{
+	/** @brief The captured directional light's, or the sun's. */
+	float3 CloudLightDirection(const float3& a_sunDir, bool a_useSun)
+	{
+		// Ground shadow directions may be elevation-clamped or switched to a moon
+		// while elevated clouds are still sunlit. Trace their actual solar column.
+		if (a_useSun)
+			return a_sunDir;
+		const auto* block = Snapshot::CurrentBlock<PhysicalSky::Block>();
+		if (!block || !block->sunLight)
+			return a_sunDir;
+		const auto& direction = block->sunLightDirection;
+		const float3 light{ -direction.x, -direction.y, -direction.z };
+		const float lengthSq = light.x * light.x + light.y * light.y + light.z * light.z;
+		if (!(lengthSq > 1e-6f))
+			return a_sunDir;
+		const float invLength = 1.0f / std::sqrt(lengthSq);
+		return { light.x * invLength, light.y * invLength, light.z * invLength };
+	}
+}
+
+void PhysicalSky::BindCloudPlacement()
+{
+	const auto adopted = VolumetricCloudsPasses::AdoptedMapSets();
+	cloudPlacement.Bind(localNdfManager, cloudStormManager, voxelCloudManager, adopted ? &*adopted : nullptr, cloudAmbientWorldspace);
+}
+
+float2 PhysicalSky::CloudVolumeRangeKm() const
+{
+	auto range = settings.cloudLayer.low.GetNdfAltitudeRangeKm();
+	const auto include = [&](float a_bottom, float a_top) {
+		range.x = std::min(range.x, a_bottom * 0.001f);
+		range.y = std::max(range.y, a_top * 0.001f);
+	};
+	if (const auto& local = cloudPlacement.Local().altitude; local.y > 0.f)
+		include(local.x, local.x + local.y);
+	if (const auto& storms = cloudPlacement.Storms(); !storms.Empty())
+		include(storms.altitude.x, storms.altitude.y);
+	if (const auto& voxels = cloudPlacement.Voxels(); !voxels.Empty())
+		include(voxels.altitude.x, voxels.altitude.y);
+	if (const auto& middle = settings.cloudLayer.middle; middle.enabled) {
+		const auto altitude = middle.GetAltitudeRange();
+		include(altitude.x, altitude.y);
+	}
+	return range;
+}
+
+void PhysicalSky::SetCloudAltitudes()
+{
+	const auto& layers = settings.cloudLayer;
+	const auto range = CloudVolumeRangeKm();
+	const float shadowBottomKm = layers.low.GetShadowBottomKm(range.x, settings.shadowVolumeRange, kShadowVolW);
+	const float traceBottomKm = layers.cirrus.enabled ? std::min(range.x, layers.cirrus.GetAltitudeKm()) : range.x;
+	const float traceTopKm = layers.cirrus.enabled ? std::max(range.y, layers.cirrus.GetAltitudeKm()) : range.y;
+	cbData.lowestCloudAltitude = KilometersToGameUnits(traceBottomKm);
+	cbData.highestCloudAltitude = KilometersToGameUnits(traceTopKm);
+	cbData.volCloudLowBottom = KilometersToGameUnits(shadowBottomKm);
+	cbData.volCloudLowThickness = KilometersToGameUnits(range.y - shadowBottomKm);
+}
+
+void PhysicalSky::RenderVolumetricClouds()
+{
+	const bool unified = globals::features::viewAtmosphere.IsPrepared();
+	if (unified != volHistoryUnifiedMedium) {
+		volMainHistoryValid = false;
+		volHistoryUnifiedMedium = unified;
+	}
+	volumetricNeutralCleared = false;
+
+	const float3 cloudLightDir = CloudLightDirection(cbData.sunDir, cbData.volCloudUseSun != 0);
+	// The world's targets are the render size, so textureDim and frameDim are the same.
+	const auto render = Util::RenderSize();
+	const float2 textureDim(std::round(render.x), std::round(render.y));
+	const float2 frameDim = { std::max(textureDim.x, 1.0f), std::max(textureDim.y, 1.0f) };
+	const uint32_t renderW = static_cast<uint32_t>(frameDim.x);
+	const uint32_t renderH = static_cast<uint32_t>(frameDim.y);
+
+	auto& low = settings.cloudLayer.low;
+	auto& cirrus = settings.cloudLayer.cirrus;
+	const auto& middle = settings.cloudLayer.middle;
+	const bool hasMiddleWeather = middle.enabled && midCloudMapManager.Weather();
+	const auto middleAltitude = middle.GetAltitudeRange();
+	const auto bandValue = [](float value, float lo, float hi, float fallback) {
+		return std::isfinite(value) ? std::clamp(value, lo, hi) : fallback;
+	};
+	const float bandAngle = (bandValue(middle.bands.direction, -360.f, 360.f, 0.f) + 90.f) * (std::numbers::pi_v<float> / 180.f);
+	const float bandWavelength = bandValue(middle.bands.wavelength, 500.f, 16000.f, 2000.f) / Util::Units::GAME_UNIT_TO_M;
+	const float bandCoverage = bandValue(middle.bands.coverage, 0.f, 1.f, 0.f);
+	const float bandThickness = bandValue(middle.bands.thickness, 0.f, 1.f, 0.f);
+	const float bandLift = bandValue(middle.bands.displacement, 0.f, .5f, 0.f) * bandValue(middle.thickness, 100.f, 4000.f, 800.f) / Util::Units::GAME_UNIT_TO_M;
+	auto& lighting = settings.cloudLayer.lighting;
+
+	low.ndfScale.x = std::clamp(low.ndfScale.x, 1.0f, 50.0f);
+	low.ndfScale.y = std::clamp(low.ndfScale.y, 1.0f, 50.0f);
+
+	const auto& previousWind = volMainHistoryValid ? volHistoryWind : volWind;
+	auto offset = [](const std::array<double, 2>& value) -> float2 {
+		return { static_cast<float>(value[0] / Util::Units::GAME_UNIT_TO_M), static_cast<float>(value[1] / Util::Units::GAME_UNIT_TO_M) };
+	};
+	auto delta = [](const std::array<double, 2>& current, const std::array<double, 2>& previous) -> float2 {
+		return { static_cast<float>((current[0] - previous[0]) / Util::Units::GAME_UNIT_TO_M), static_cast<float>((current[1] - previous[1]) / Util::Units::GAME_UNIT_TO_M) };
+	};
+	const float2 noiseWindOffset = offset(volWind.lowOffset);
+	const float2 windDelta = delta(volWind.lowOffset, previousWind.lowOffset);
+	constexpr double phasePeriod = 6.283185307179586;
+	const float2 lowAltitudeRange = low.GetNdfAltitudeRangeKm();
+	const float lowCloudBaseKm = lowAltitudeRange.x;
+	const float lowCloudTopKm = lowAltitudeRange.y;
+	const float cloudCurvatureRadius = KilometersToGameUnits(low.GetCurvatureRadiusKm());
+	const auto& local = cloudPlacement.Local();
+	const float lowCloudTraceBottomKm = local.altitude.y > 0.f ? std::min(lowCloudBaseKm, local.altitude.x * 0.001f) : lowCloudBaseKm;
+	const float lowCloudTraceTopKm = local.altitude.y > 0.f ? std::max(lowCloudTopKm, (local.altitude.x + local.altitude.y) * 0.001f) : lowCloudTopKm;
+	const auto volumeRangeKm = CloudVolumeRangeKm();
+	const auto& storms = cloudPlacement.Storms();
+	const auto& voxels = cloudPlacement.Voxels();
+
+	const uint32_t traceScale = settings.cloudHalfResTrace ? 2u : 1u;
+	const uint32_t traceStride = 4u * traceScale;
+	const uint32_t lowW = (renderW + traceStride - 1u) / traceStride;
+	const uint32_t lowH = (renderH + traceStride - 1u) / traceStride;
+
+	const auto cameraPosition = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
+	const float2 boundaryExtent = { KilometersToGameUnits(low.ndfScale.x * 2.f), KilometersToGameUnits(low.ndfScale.y * 2.f) };
+	const float2 boundarySpacing = boundaryExtent / static_cast<float>(kCloudBoundaryCells);
+	const float2 boundaryOrigin = {
+		std::floor(cameraPosition.x / boundarySpacing.x) * boundarySpacing.x - boundaryExtent.x * 0.5f,
+		std::floor(cameraPosition.y / boundarySpacing.y) * boundarySpacing.y - boundaryExtent.y * 0.5f
+	};
+	const auto cirrusTextures = cirrusMapManager.GetTextures();
+	const bool renderCirrus = cirrus.enabled && bool(cirrusTextures);
+	const CloudMiePhase lowCloudPhase(lighting.dropletDiameter);
+	auto* ndfVoxelNoise = settings.cloudNoise.useVoxelNoise ? voxelCloudManager.Noise() : nullptr;
+
+	VolumetricCloudCB cloudData = {
+		.rayMarchRange = KilometersToGameUnits(std::clamp(settings.rayMarchRange, 1.f, 64.f)),
+		.shadowVolumeRange = KilometersToGameUnits(settings.shadowVolumeRange),
+		.marchStepScale = std::clamp(settings.marchStepScale, 0.0625f, 4.f),
+		.cloudFrameIndex = volFrameIndex,
+
+		.rcpFrameDim = float2(1.0f) / textureDim,
+		.activeFrameDim = { static_cast<float>(renderW), static_cast<float>(renderH) },
+		.lowFrameDim = { static_cast<float>(lowW), static_cast<float>(lowH) },
+		.previousFrameDim = volHistoryFrameDim,
+
+		.dirlightDir = cloudLightDir,
+		.bottomZ = cbData.zBottom,
+		.previousCamera = volHistoryCamera,
+		.planetRadius = cbData.rPlanet,
+
+		.lowestCloudAltitude = KilometersToGameUnits(volumeRangeKm.x),
+		.highestCloudAltitude = KilometersToGameUnits(volumeRangeKm.y),
+		.lowCloudBaseAltitude = KilometersToGameUnits(lowCloudBaseKm),
+		.lowCloudTopAltitude = KilometersToGameUnits(lowCloudTopKm),
+
+		.lowCloudTraceBottomAltitude = KilometersToGameUnits(lowCloudTraceBottomKm),
+		.lowCloudTraceTopAltitude = KilometersToGameUnits(lowCloudTraceTopKm),
+		.cloudCurvatureRadius = cloudCurvatureRadius,
+		.cloudEvolutionDelta = static_cast<float>((volWind.phase - previousWind.phase) / (phasePeriod * 0.0034834063 * Util::Units::GAME_UNIT_TO_M)),
+
+		.shadowVolumeBottom = KilometersToGameUnits(low.GetShadowBottomKm(volumeRangeKm.x, settings.shadowVolumeRange, kShadowVolW)),
+		.shadowVolumeTop = KilometersToGameUnits(volumeRangeKm.y),
+		.historyValid = volMainHistoryValid ? 1u : 0u,
+		.cirrusEnabled = renderCirrus ? 1u : 0u,
+
+		.lowNdfFrequency = { Util::Units::GAME_UNIT_TO_KM / low.ndfScale.x, Util::Units::GAME_UNIT_TO_KM / low.ndfScale.y },
+		.noiseWindOffset = noiseWindOffset,
+		.cloudWindDelta = windDelta,
+		.cloudShapeShear = volWind.shear / Util::Units::GAME_UNIT_TO_M,
+		.previousShapeShear = previousWind.shear / Util::Units::GAME_UNIT_TO_M,
+		.cirrusWindOffset = offset(volWind.highOffset),
+
+		.cirrusWindDelta = delta(volWind.highOffset, previousWind.highOffset),
+		.cirrusAltitude = KilometersToGameUnits(cirrus.GetAltitudeKm()),
+		.cirrusUvInvSize = 1.f / cirrus.GetUvSize(),
+
+		.cirrusDensityScale = std::max(cirrus.densityScale, 0.f),
+		.cirrusLightThickness = std::max(lighting.cirrusLightThickness, 1.f),
+		.phaseForwardG = std::clamp(lighting.phaseForwardG, 0.f, 0.95f),
+		.phaseBackwardG = std::clamp(lighting.phaseBackwardG, -0.95f, 0.f),
+
+		.lowDensityScale = std::max(low.densityScale, 0.f),
+		.coverageBottomPower = 1.f - 0.75f * std::clamp(low.bottomSpreadScale, 0.f, 1.f),
+		.coverageHeightRange = std::clamp(low.bottomSpreadHeight, 0.001f, 1.f),
+		.bottomDensityPower = 2.f + 4.f * std::clamp(low.bottomSoftness, 0.f, 1.f),
+
+		.bottomDensityWidth = 10.f * std::clamp(low.bottomSoftnessHeight, 0.f, 1.f),
+		.topExpansion = std::clamp(low.topExpansionScale, 0.f, 1.f),
+		.scatterDensityThreshold = std::max(lighting.scatterDensityThreshold, 0.001f),
+		.scatterDensityPower = std::max(lighting.scatterDensityPower, 0.01f),
+
+		.cloudLightingScale = std::max(lighting.brightness, 0.f),
+		.sunExtinction = std::max(lighting.sunExtinction, 0.f),
+		.viewExtinction = std::max(lighting.viewExtinction, 0.f),
+		.ambientStrength = std::max(lighting.ambientStrength, 0.f),
+
+		.msAlbedo = std::clamp(lighting.msAlbedo, 0.f, 0.9999f),
+		.msStrength = std::max(lighting.msStrength, 0.f),
+
+		.cloudEvolution = { static_cast<float>(std::fmod(volWind.phase, phasePeriod)), volWind.disturbance,
+			static_cast<float>(std::fmod(previousWind.phase, phasePeriod)), previousWind.disturbance },
+		.previousViewProj = volHistoryViewProj,
+
+		.ndfBoundaryRect = { boundaryOrigin.x, boundaryOrigin.y, boundaryOrigin.x + boundaryExtent.x, boundaryOrigin.y + boundaryExtent.y },
+		.localNdfRect = local.rect,
+		.localNdfAltitude = local.altitude,
+		.localNdfAuxiliary = ndfManager.GetHeightAuxiliaryRange(),
+		.lowCloudPhase = lowCloudPhase.coefficients,
+		.stormCount = storms.Count(),
+		.voxelCount = voxels.Count(),
+		.voxelAltitude = voxels.altitude,
+		.skipShapeNoise = settings.cloudNoise.skipShapeNoise ? 1u : 0u,
+		.useVoxelNoise = ndfVoxelNoise ? 1u : 0u,
+		.noisePadding = { volMainHistoryValid ? volHistoryCurvatureRadius : cloudCurvatureRadius, cloudWeatherChanged ? 1.f / 32.f : 0.f },
+		.middleLayer = { KilometersToGameUnits(middleAltitude.x * .001f), KilometersToGameUnits(middleAltitude.y * .001f),
+			hasMiddleWeather && std::isfinite(middle.densityScale) ? std::clamp(middle.densityScale, 0.f, 1.f) : 0.f,
+			Util::Units::GAME_UNIT_TO_M / (16384.f * (std::isfinite(middle.uvSize) ? std::clamp(middle.uvSize, .01f, 100.f) : 1.f)) },
+		.middleShape = { std::isfinite(middle.edgeSoftness) ? std::clamp(middle.edgeSoftness, .01f, .49f) : .1f,
+			0.f,
+			Util::Units::GAME_UNIT_TO_M / (std::isfinite(middle.detailScale) ? std::clamp(middle.detailScale, 200.f, 4000.f) : 256.f),
+			static_cast<float>(std::min(middle.detailMode, 1u)) },
+		.middleCells = { std::isfinite(middle.cellFrequency) ? std::clamp(middle.cellFrequency, .25f, 16.f) : 2.f,
+			std::isfinite(middle.cellStrength) ? std::clamp(middle.cellStrength, 0.f, 1.f) : .9f,
+			std::isfinite(middle.stratusCellStrength) ? std::clamp(middle.stratusCellStrength, 0.f, 1.f) : .1f,
+			std::isfinite(middle.warpStrength) ? std::clamp(middle.warpStrength, 0.f, .5f) : .1f },
+		.middleBands = { std::cos(bandAngle) / bandWavelength, std::sin(bandAngle) / bandWavelength,
+			bandValue(middle.bands.warp, 0.f, 1.f, .25f), bandCoverage },
+		.middleBandShape = { bandThickness, bandLift, bandWavelength, bandCoverage + bandThickness + bandLift > 0.f ? 1.f : 0.f },
+		.cloudTraceScale = traceScale,
+		.cloudAmbientSHOnly = settings.cloudAmbientSHOnly ? 1u : 0u,
+		.cloudCascadeShadows = settings.cloudCascadeShadows ? 1u : 0u,
+	};
+	cloudStormManager.UpdateLighting(lighting.dropletDiameter);
+	// The storms kept for older maps move too, as they may be the ones drawn.
+	const auto moveStorms = [&](auto& a_storms) {
+		a_storms.UpdateMotion(volWind.stormTime, previousWind.stormTime,
+			CloudVelocity(settings.cloudLayer.wind.lowVelocity), CloudVelocity(settings.cloudLayer.wind.highVelocity),
+			(lowAltitudeRange.x + lowAltitudeRange.y) * 500.f, settings.cloudLayer.cirrus.GetAltitudeKm() * 1000.f);
+	};
+	moveStorms(cloudStormManager.Storms());
+	moveStorms(cloudPlacement);
+	cloudData.msTransportExtinction = 1.f - cloudData.msAlbedo * static_cast<float>(lowCloudPhase.MeanCosine());
+	cloudData.msBoundaryWidth = std::clamp(lighting.msBoundaryWidth, 1.f, 200.f);
+	cloudData.msCalibration = CloudMsCoefficients(cloudData.msAlbedo, lowCloudPhase);
+	const VolumetricCloudsPasses::Frame frame{ .cloud = &cloudData,
+		.textureDim = textureDim,
+		.frameDim = frameDim,
+		.renderW = renderW,
+		.renderH = renderH,
+		.lowW = lowW,
+		.lowH = lowH,
+		.camera = { cameraPosition.x, cameraPosition.y, cameraPosition.z },
+		.boundaryOrigin = boundaryOrigin,
+		.boundarySpacing = boundarySpacing,
+		.noiseWindOffset = noiseWindOffset,
+		.ambientPhase = lowCloudPhase.AmbientPhase(cloudData.msAlbedo),
+		.renderCirrus = renderCirrus,
+		.voxelActive = !voxels.Empty() };
+	VolumetricCloudsPasses::Get().Stage(*this, frame);
 }

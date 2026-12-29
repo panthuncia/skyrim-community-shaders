@@ -77,7 +77,7 @@ NdfTextureSet LocalNdfManager::GetTextures() const
 	return { height, modeling };
 }
 
-bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& textures, const std::string& worldspace)
+bool LocalNdfManager::Update(const NdfSettings& settings, TextureManager& textures, const std::string& worldspace)
 {
 	struct Layer
 	{
@@ -120,7 +120,7 @@ bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& tex
 			textures.EnsureLoaded(heightPath);
 		textures.EnsureLoaded(modelingPath);
 		textures.EnsureLoaded(maskPath, true);
-		// The cloud joins once its textures were read.
+		// The cloud joins once its textures are read.
 		if ((heightWeight > 0.f && textures.Waiting(heightPath)) || textures.Waiting(modelingPath) || textures.Waiting(maskPath))
 			continue;
 		const bool hasMask = !textures.Absent(maskPath);
@@ -196,7 +196,7 @@ bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& tex
 	}
 	using Input = CloudMaps::Input;
 	CloudMaps::Work work;
-	// Each layer writes its own slice through the whole-array views. The shader clears every texel it covers.
+	// Each layer writes its own slice, and the shader clears every texel it covers.
 	const auto add = [&](std::string a_step, const Parameters& a_data, const std::array<CloudTexture, 3>& a_sources, uint32_t a_slice) {
 		CloudMaps::Dispatch step{ .step = std::move(a_step),
 			.order = CloudMaps::kLocalOrder + static_cast<std::int32_t>(a_slice),
@@ -208,21 +208,19 @@ bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& tex
 		step.Constants(a_data);
 		work.dispatches.push_back(std::move(step));
 	};
-	std::vector<std::string> nextActive;
 	for (size_t index = 0; index < layers.size(); ++index) {
 		auto& layer = layers[index];
 		layer.data.rect = placement.rect;
 		layer.data.altitude = placement.altitude;
 		layer.data.dimension = dimension;
 		add(std::format("local.{}", index), layer.data, layer.sources, static_cast<uint32_t>(index));
-		nextActive.push_back(layer.asset);
+		activeAssets.push_back(layer.asset);
 	}
 	// No layer: zero weights write zeros.
 	if (layers.empty())
 		add("local.empty", Parameters{ .dimension = dimension }, {}, 0);
 	work.owner = "local";
 	CloudMaps::Get().Submit(std::move(work));
-	activeAssets = std::move(nextActive);
 	textureRevision = textures.revision;
 	key = std::move(nextKey);
 	return true;

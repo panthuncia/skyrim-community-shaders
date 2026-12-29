@@ -1,8 +1,7 @@
-// The cloud programs' constants, as Common/ConstantFields.hlsli's field lists. HLSL (Volumetrics.cs.hlsl) and C++
-// (PhysicalSky::VolumetricCloudCB) both include this file, so keep it to these macros.
+// The cloud programs' constants. HLSL and C++ (PhysicalSky::VolumetricCloudCB) both include this file, so keep it to macros.
 #define PHYSSKY_CLOUD_MS_CALIBRATION 49
 
-// VolumetricCloudData: what the shader reads as VolumetricCloudBuffer[0].
+// VolumetricCloudBuffer[0].
 #define PHYSSKY_CLOUD_DATA_FIELDS(M, A)                                                                       \
 	M(float, rayMarchRange)                                                                                   \
 	M(float, shadowVolumeRange)                                                                               \

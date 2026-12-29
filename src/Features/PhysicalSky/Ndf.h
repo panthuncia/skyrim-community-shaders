@@ -6,16 +6,12 @@
 #include "Utils/SceneBlend.h"
 #include "Utils/Serialize.h"
 
-/** @brief The lane Physical Sky reads its textures and instance files on. */
+/** @brief The lane that reads Physical Sky's textures and instance files. */
 Util::FileLane& PhysicalSkyFiles();
 
-/**
- * @brief The clouds' file textures by path. A worker reads and decodes them. The render side asks for them, takes the finished ones
- * in TakeLoaded, and counts revision up when one arrives.
- */
-struct NdfTextureManager
+/** @brief The clouds' file textures by path. A worker reads them, TakeLoaded takes them, and revision counts the arrivals. */
+struct TextureManager
 {
-	/** @brief What a worker made of one file. */
 	struct Loaded
 	{
 		winrt::com_ptr<ID3D11ShaderResourceView> view;
@@ -25,19 +21,18 @@ struct NdfTextureManager
 	std::string name;
 	uint64_t revision = 0;
 	ankerl::unordered_dense::map<std::string, winrt::com_ptr<ID3D11ShaderResourceView>> texList;
-	/** @brief The finished loads. S_FALSE: an optional file that does not exist, or a texture the player removed. */
+	// S_FALSE: a missing optional file, or a texture the player removed.
 	ankerl::unordered_dense::map<std::string, HRESULT> loadResults;
 
-	/** @brief Reads the file, again if it was read before. The old texture stays until the new one is there. A missing optional file is no failure. */
+	/** @brief Reads the file, even if it was read before. The old texture stays until the new one is there. */
 	void LoadTexture(const std::filesystem::path& path, bool optional = false);
-	/** @brief Asks for the file once. */
 	void EnsureLoaded(const std::string& path, bool optional = false);
 	void Reload();
 	/** @brief Once a frame, before the textures are used. */
 	void TakeLoaded();
-	/** @brief The file's first read has not finished. */
+	/** @brief Whether the file's first read is still under way. */
 	bool Waiting(const std::string& path) const;
-	/** @brief The file is optional and does not exist. */
+	/** @brief Whether the file is optional and does not exist. */
 	bool Absent(const std::string& path) const;
 	static std::string Key(const std::filesystem::path& path);
 
@@ -65,13 +60,13 @@ struct NdfTextureManager
 		Util::FileRead<Loaded> read;
 		bool optional = false;
 	};
-	ankerl::unordered_dense::map<std::string, Load> loads;  // the reads under way
+	ankerl::unordered_dense::map<std::string, Load> loads;  // under way
 };
 
 namespace nlohmann
 {
-	void to_json(json&, const NdfTextureManager&);
-	void from_json(const json&, NdfTextureManager&);
+	void to_json(json&, const TextureManager&);
+	void from_json(const json&, TextureManager&);
 }
 
 struct TexNdfSettings
@@ -108,8 +103,7 @@ struct NdfNoiseInput
 	bool operator==(const NdfNoiseInput&) const = default;
 };
 
-/// The parts of the noise inputs that decide the generated noise's shape (its texture, type, seed and frequencies), not its
-/// contrast, bias or response: a change here invalidates cloud history, a change of the rest only regenerates the noise.
+// What gives the generated noise its shape. A change invalidates cloud history. Contrast, bias and response only regenerate it.
 struct NdfNoiseTopology
 {
 	struct Input
@@ -141,11 +135,7 @@ struct NdfNoiseTopology
 
 	bool operator==(const std::array<NdfNoiseInput, 4>& a_inputs) const
 	{
-		for (size_t i = 0; i < inputs.size(); ++i) {
-			if (!(inputs[i] == a_inputs[i]))
-				return false;
-		}
-		return true;
+		return std::equal(inputs.begin(), inputs.end(), a_inputs.begin());
 	}
 };
 
@@ -265,19 +255,18 @@ struct NdfManager
 	static const char* GetSettingsHint(const NdfSettings& settings);
 
 	/// Global map source: procedural versus texture pair, plus the texture pair slots.
-	static void DrawNdfSource(NdfSettings& settings, NdfTextureManager& textures);
+	static void DrawNdfSource(NdfSettings& settings, TextureManager& textures);
 
 	/// Scene-authorable weather shape: coverage, types, heights and remap intervals.
 	static void DrawNdfShape(NdfGenerationParameters& parameters);
 
 	/// The repeating global overlay and the scene-authorable local influence weights.
-	static void DrawNdfOverlay(NdfSettings& settings, NdfTextureManager& textures);
+	static void DrawNdfOverlay(NdfSettings& settings, TextureManager& textures);
 
 	/// Global noise slots that feed the weather shape.
-	static void DrawNdfNoise(NdfSettings& settings, NdfTextureManager& textures);
+	static void DrawNdfNoise(NdfSettings& settings, TextureManager& textures);
 
-	bool UpdateNdf(const NdfSettings& settings, NdfTextureManager& textures);
-	/** @brief The maps UpdateNdf last made, none before the first. */
+	bool UpdateNdf(const NdfSettings& settings, TextureManager& textures);
 	NdfTextureSet GetNdf() const;
 
 	const std::array<CloudTexture, 4>& GetNoiseInputs() const { return noiseInputs; }
@@ -288,7 +277,7 @@ struct NdfManager
 	uint64_t GetWeatherNoiseRevision() const { return weatherNoiseRevision; }
 	float2 GetWeatherOffset() const { return generatedData.windOffset; }
 	float4 GetHeightAuxiliaryRange() const { return generatedData.heightAuxiliaryRange; }
-	/// Picks the component of the generated weather map that the preview texture holds.
+	/// Channel picker plus a preview of the generated weather map.
 	void DrawPreview();
 
 	static bool IsTextureNdf(ID3D11ShaderResourceView* srv, uint32_t channels);
@@ -296,7 +285,7 @@ struct NdfManager
 	static bool IsTexturePair(const NdfTextureSet& maps);
 
 private:
-	static NdfTextureSet QueryTextures(const TexNdfSettings& settings, NdfTextureManager& textures);
+	static NdfTextureSet QueryTextures(const TexNdfSettings& settings, TextureManager& textures);
 	std::array<CloudMap2D, 4> noiseTextures;
 	std::array<NdfNoiseParameters, 4> generatedNoise = {};
 	std::array<bool, 4> noiseValid = {};
@@ -464,9 +453,9 @@ struct MidCloudMapManager
 	/// Allocate the weather-map accumulation pair.
 	void SetupResources();
 	/// Regenerate changed scene/noise inputs; returns true when the map changes.
-	bool Update(const MidCloudSettings& settings, NdfTextureManager& textures, const NdfManager& ndf);
+	bool Update(const MidCloudSettings& settings, TextureManager& textures, const NdfManager& ndf);
 	/// Draw middle-layer and scene weather controls.
-	static void DrawSettings(MidCloudSettings& settings, NdfTextureManager& textures);
+	static void DrawSettings(MidCloudSettings& settings, TextureManager& textures);
 	/// Return the generated map, or null when generation is unavailable.
 	CloudTexture Weather() const { return valid ? output : CloudTexture(); }
 
@@ -481,9 +470,6 @@ private:
 		float4 shape;
 	};
 	static_assert(sizeof(Parameters) == 192);
-	/** @brief Hands the weather states to CloudMaps as steps. */
-	void Submit(const MidCloudSettings& settings, NdfTextureManager& textures, const NdfManager& ndf,
-		const std::vector<std::pair<MidCloudWeatherState, float>>& states);
 	std::array<CloudMap2D, 2> maps;
 	CloudTexture output;
 	Util::ChangeKey<SceneBlend, float, float> key;  // weather, heightPower, bands.displacement
@@ -510,8 +496,8 @@ struct CirrusTextureSet
 struct CirrusMapManager
 {
 	void SetupResources();
-	static void DrawSettings(CirrusSettings& settings, CloudLightingSettings& lighting, NdfTextureManager& textures);
-	bool Update(const CirrusSettings& settings, NdfTextureManager& textures, const NdfManager& ndf);
+	static void DrawSettings(CirrusSettings& settings, CloudLightingSettings& lighting, TextureManager& textures);
+	bool Update(const CirrusSettings& settings, TextureManager& textures, const NdfManager& ndf);
 	CirrusTextureSet GetTextures() const;
 
 private:
@@ -528,9 +514,6 @@ private:
 		float padding = 0.f;
 	};
 	static_assert(sizeof(GenerationParameters) == 96);
-	/** @brief Hands the weather states to CloudMaps as steps, then the mips. */
-	void Submit(const std::vector<CirrusWeatherState>& states, const std::vector<float>& weights, float2 wind, NdfTextureManager& textures,
-		const NdfManager& ndf);
 	std::array<CloudMap2D, 2> texWeather;
 	Util::ChangeKey<SceneBlend, float> generatedKey;  // weather, uv size
 	float2 generatedWind = {};

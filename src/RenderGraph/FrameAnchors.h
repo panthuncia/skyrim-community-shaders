@@ -322,9 +322,6 @@ namespace FrameAnchors
 	/** @brief A D3D11 texture that a feature or the engine still owns. A feature names its own "cs.d3d11.<name>". Null for an empty id. */
 	Texture ImportTexture(std::string_view a_id, const ImportSource& a_source, const std::source_location& a_caller = std::source_location::current());
 
-	/** @brief Which engine depth target a_view is, or UINT32_MAX. Render thread. */
-	std::uint32_t EngineDepthOf(ID3D11ShaderResourceView* a_view);
-
 	/** @brief A depth view that is no engine target, such as a shadow map. Null for a null view. */
 	Texture ImportDepthView(std::string_view a_id, ID3D11ShaderResourceView* a_view, const std::source_location& a_caller = std::source_location::current());
 

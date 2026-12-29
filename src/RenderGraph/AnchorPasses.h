@@ -78,6 +78,8 @@ namespace RenderGraph::AnchorPasses
 		std::shared_ptr<org::VersionedTexture> slot;
 		std::shared_ptr<org::VersionedBuffer> buffer;  // Srv: the same for a buffer
 
+		bool operator==(const Bind&) const = default;
+
 		static Bind Srv(const FrameAnchors::Texture& a_texture, std::uint32_t a_mip = kAllMips) { return Of(Kind::Srv, a_texture, a_mip); }
 		/** @brief The whole-array view, for a shader that declares Texture2DArray. */
 		static Bind SrvArray(const FrameAnchors::Texture& a_texture, std::uint32_t a_mip = kAllMips);

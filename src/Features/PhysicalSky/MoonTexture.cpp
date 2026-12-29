@@ -68,26 +68,24 @@ namespace
 
 namespace
 {
-	/** @brief A queued measurement: the resource path and the decode mode. */
 	struct MeasureJob
 	{
 		std::string resourcePath;
 		bool linearLighting = false;
 	};
 
-	/** @brief A finished measurement, on its way back to the render side. */
 	struct MeasuredMean
 	{
 		MeasureJob job;
 		std::optional<float3> color;
 	};
 
-	/** @brief The measurements by mode and path, which the render side owns, and the lane that makes them. */
+	/** @brief The render side's measurements, and the lane that makes them. */
 	struct MeanCache
 	{
-		RenderGraph::Frame::EventQueue<MeasuredMean, 16> finished;                // the lane's results, taken at the next request
-		std::array<std::unordered_map<std::string, MoonTexture::Mean>, 2> means;  // a queued path holds a mean that is not ready
-		RenderGraph::Frame::JobLane<MeasureJob>* lane = nullptr;                  // made on first use, lives as long as the process
+		RenderGraph::Frame::EventQueue<MeasuredMean, 16> finished;                // from the lane, taken at the next request
+		std::array<std::unordered_map<std::string, MoonTexture::Mean>, 2> means;  // by mode and path; not ready while queued
+		RenderGraph::Frame::JobLane<MeasureJob>* lane = nullptr;
 	};
 
 	MeanCache& Cache()
@@ -96,7 +94,6 @@ namespace
 		return s_cache;
 	}
 
-	/** @brief Runs one measurement on the lane and posts it. */
 	void RunMeasure(MeasureJob& a_job)
 	{
 		const auto mean = Measure(a_job.resourcePath, a_job.linearLighting);
@@ -119,7 +116,7 @@ MoonTexture::Mean MoonTexture::GetMeanColor(std::string_view path, bool linearLi
 	const auto [found, added] = cache.means[linearLighting].try_emplace(ResourcePath(path));
 	if (!added)
 		return found->second;
-	// Reading an archive blocks on the disk, so the decode runs on the streaming lane.
+	// Reading an archive blocks on the disk.
 	if (!cache.lane)
 		cache.lane = new RenderGraph::Frame::JobLane<MeasureJob>({ "Physical Sky moon textures", RenderGraph::Frame::Executor::Streaming }, RunMeasure);
 	if (!cache.lane->Post(MeasureJob{ found->first, linearLighting }))

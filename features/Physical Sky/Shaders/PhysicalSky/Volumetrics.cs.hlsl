@@ -15,9 +15,7 @@
 #	define PS_LINEAR_SHADOW_SAMPLER
 #endif
 
-// Every program of this file has the same push block, and reads every resource handle from one table
-// (PhysicalSky/CloudTableList.hlsli). The constant buffers and the per-frame structured buffers are latch regions. The one
-// that every sample reads is a constant buffer view. The C++ side fills the table and the regions.
+// Every program of this file has one push block, and reads the other handles from the table in CloudTableList.hlsli.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #define PS_CLOUD_TRANSPORT_EXTERN
@@ -26,17 +24,9 @@
 #include "PhysicalSky/CloudConstants.hlsli"
 #include "PhysicalSky/CloudTableList.hlsli"
 
-// The push block (25 words, 24 with CLOUD_CONSTANT_TABLE). Each latch is a handle and a byte offset.
-// - CloudTable: the handle table, one uint per PHYSSKY_CLOUD_TABLE entry, at offset 0 of the pass's own buffer. With
-//   CLOUD_CONSTANT_TABLE it is a constant buffer view: one handle, no offset.
-// - CloudConstants: VolumetricCloudCB (1344 bytes), a constant buffer view: one handle, no offset.
-// - CloudDispatch: one uint4 (StormScreenRect, or VoxelScreenRect in the voxel view).
-// - CloudAmbientVolumeConstants: CloudAmbientVolumeCB (32 bytes).
-// - StormInstanceConstants: SINGLE_CLOUD_STORM's one CloudStormData (1840 bytes).
-// - VoxelLightingUpdate: the voxel lighting update's one uint4.
-// - ApShadowLight: the AP shadow's light (PhysicalSky/ApShadow.hlsli).
-// - CloudStorms, LocalNdfWeights, VoxelClouds, LightningSegments: arrays of elements, packed at their strides
-//   (1840, 16, 96 and 32 bytes). Every program lists all of them, read or not.
+// 25 words, or 24 with CLOUD_CONSTANT_TABLE. Each latch is a handle and a byte offset, and a constant buffer view is one handle.
+// CloudDispatch is one uint4 (StormScreenRect, or VoxelScreenRect in the voxel view). The last four latches are arrays packed at
+// their strides: 1840, 16, 96 and 32 bytes. Every program lists all of them, read or not.
 #if defined(CLOUD_CONSTANT_TABLE)
 #	define PHYSSKY_CLOUD_TABLE_ENTRY(X) X(CBUFFER, PhysSkyCloudTable, CloudTable, 0)
 #else
@@ -72,7 +62,6 @@ PHYSSKY_CLOUD_TABLE_ENTRY(ORG_RESOURCE)
 PHYSSKY_CLOUD_TABLE(PHYSSKY_CLOUD_TABLE_STATIC)
 #undef PHYSSKY_CLOUD_TABLE_STATIC
 
-// The latches this file reads by hand: each one's buffer.
 #define PHYSSKY_CLOUD_LATCH(N) static ByteAddressBuffer OrgLatch_##N = ResourceDescriptorHeap[OrgHandle_##N];
 PHYSSKY_CLOUD_LATCH(StormInstanceConstants)
 PHYSSKY_CLOUD_LATCH(CloudStorms)
@@ -210,7 +199,7 @@ ORG_HEADER_SRV(TextureCube<float4>, TexCubeTraceAux, 28)
 ORG_HEADER_SRV(Texture2DArray<float4>, TexLocalNdfHeight, 32)
 ORG_HEADER_SRV(Texture2DArray<float4>, TexLocalNdfModeling, 33)
 ORG_HEADER_SRV(Texture2DArray<float4>, TexLocalNdfMaximum, 34)
-// The weights latch: one float4 per local NDF layer, localNdfAltitude.w of them.
+// One float4 per local NDF layer, localNdfAltitude.w of them.
 struct OrgLocalNdfWeights
 {
 	float4 operator[](uint a_index) { return asfloat(OrgLatch_LocalNdfWeights.Load4(OrgOffset_LocalNdfWeights + a_index * 16u)); }
@@ -229,9 +218,8 @@ uint CloudStormCount()
 
 ORG_HEADER_SRV(Texture2DArray<float4>, TexStormHeight, 55)
 ORG_HEADER_SRV(Texture2DArray<float4>, TexStormModeling, 56)
-// The storms: the storm list latch, or the single storm's latch with SINGLE_CLOUD_STORM. CloudStormData's parcels and
-// calibration rows are read by a dynamic index through CloudStormParcelAt and CloudStormMsCalibration, which load one
-// element; indexing the struct a whole-struct read returns would copy all 1840 bytes into function memory.
+// CloudStormParcelAt and CloudStormMsCalibration load one element. A dynamic index into the whole struct would copy all 1840 bytes
+// into function memory.
 static const uint kCloudStormStride = 1840u;              // Mirrors sizeof(CloudStormData)
 static const uint kCloudStormMsCalibrationOffset = 112u;  // Mirrors offsetof(CloudStormData, msCalibration)
 static const uint kCloudStormParcelsOffset = 896u;        // Mirrors offsetof(CloudStormData, parcels)
@@ -422,8 +410,8 @@ float3 SampleCloudAmbientRadiance()
 /** @brief True when Atmosphere and Fog's post-water composite puts the air in front of the clouds, so the cloud passes leave it out. */
 bool CloudAirFromViewAtmosphere()
 {
-	// The graph's cloud programs do not bind the view medium, so ViewAtmosphere::Enabled() is always false in them.
-	// The composite runs for the fog alone too, and then puts no air in front of the clouds. Bit 1 is the shared volume's.
+	// The cloud programs do not bind the view medium, so ViewAtmosphere::Enabled() is always false here. Bit 1 is the shared volume's:
+	// the composite also runs for the fog alone, which puts no air in front of the clouds.
 	return (SharedData::PostWaterComposite & 2u) != 0u;
 }
 
@@ -1024,7 +1012,6 @@ struct VolumetricCloudResult
 #endif
 };
 
-// Each handle's place in the cloud table, in words.
 #define PHYSSKY_CLOUD_SLOT(N) kCloudSlot_##N,
 enum CloudTableSlot : uint
 {

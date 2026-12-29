@@ -2,9 +2,7 @@
 #	define COMPUTESHADER
 #endif
 
-// Every handle this program reads comes from one table (ViewAtmosphere/MediumTableList.hlsli), written by
-// ViewAtmosphereVolume. The push block holds the shared constants, the table, the grid the dispatch works on and the medium's
-// parameters.
+// ViewAtmosphereVolume.cpp writes the table (MediumTableList.hlsli) and the push block.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #define VIEW_ATMOSPHERE_ORG_HANDLES

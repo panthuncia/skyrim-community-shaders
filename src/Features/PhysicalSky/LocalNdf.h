@@ -2,28 +2,25 @@
 
 #include "Ndf.h"
 
-/** @brief Where the local cloud maps lie in the world, and each layer's weight. */
 struct LocalNdfPlacement
 {
 	float4 rect = {};
 	float4 altitude = {};
 	std::vector<float4> layerWeights = std::vector<float4>(1);
 
-	/** @brief No layer is placed: the shaders read no local map. */
 	bool Empty() const { return altitude.z <= 0.f; }
 };
 
 struct LocalNdfManager
 {
 	void SetupResources();
-	bool Update(const NdfSettings& settings, NdfTextureManager& textures, const std::string& worldspace);
+	bool Update(const NdfSettings& settings, TextureManager& textures, const std::string& worldspace);
 	void DrawSettings(NdfSettings& settings, const std::string& worldspace, float2 cameraMeters);
 	void DrawDebug();
-	/** @brief Lists the asset folders on a worker. The menu shows the last list until then. */
+	/** @brief Lists the asset folders on a worker. */
 	void RefreshAssets();
 	static std::filesystem::path AssetPath(const std::string& asset);
 	const LocalNdfPlacement& Placement() const { return placement; }
-	/** @brief Counts the sets of maps made (CloudMapSets). */
 	uint64_t MapSet() const { return mapSet; }
 	NdfTextureSet GetTextures() const;
 	CloudTexture GetMaximum() const { return maximum; }

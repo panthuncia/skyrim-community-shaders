@@ -14,18 +14,17 @@ private:
 public:
 	static constexpr int kMaxCloudLayers = 32;
 
-	/** @brief The sky's state and its cloud layers' geometry. The layer keys are addresses that nothing dereferences. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::CloudShadows;
 
-		bool climate = false;                                       // the sky has a current climate
-		std::uint32_t layerCount = 0;                               // the cloud layers that draw, at most kMaxCloudLayers
-		std::array<Snapshot::EngineRef, kMaxCloudLayers> layers{};  // each layer's geometry, held as a key (never dereferenced)
+		bool climate = false;
+		std::uint32_t layerCount = 0;                               // those that draw
+		std::array<Snapshot::EngineRef, kMaxCloudLayers> layers{};  // keys, never dereferenced
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
+	/** @brief Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 	struct alignas(16) Settings
@@ -38,7 +37,7 @@ public:
 	struct alignas(16) GpuSettings
 	{
 		float opacity = 0.0f;
-		float occlusionCurrent = 0.0f;  // 1 while the occlusion cubemap is current (OcclusionCurrent), else 0
+		float occlusionCurrent = 0.0f;  // OcclusionCurrent
 		float pad[2]{};
 	};
 	static_assert(sizeof(GpuSettings) == 16);
@@ -73,7 +72,7 @@ public:
 
 	uint32_t renderedLayersMask[6] = {};
 	uint32_t globalRenderedMask = 0;
-	/** @brief A bit per face drawn since the last EarlyPrepass, whose layers it still has to propagate. */
+	/** @brief A bit per face drawn since the last EarlyPrepass, whose layers are not propagated yet. */
 	uint32_t drawnSides = 0;
 	bool occlusionClearedWithoutClouds = false;
 	RenderGraph::Frame::OneShot cloudlessClear{ "the cloud occlusion's clear without clouds" };
@@ -86,12 +85,9 @@ public:
 
 	/** @brief Counts render frames that adopted a new snapshot. A repeated render draws no faces, so it is not a gap. Render thread. */
 	uint32_t CaptureFrame();
-	/** @brief Whether the occlusion holds a full cube of the current sky. Every reader must ask this or OcclusionCurrent in SharedData. Render thread. */
+	/** @brief Whether the occlusion holds a full cube of the current sky. Every reader must ask this or OcclusionCurrent in SharedData. */
 	bool OcclusionCurrent() { return captureWindow.IsCopyCurrent(CaptureFrame()); }
 	bool occlusionChanged = true;
-
-public:
-	using LayerOpPoint = CloudShadowsPasses::LayerOpPoint;
 
 private:
 	Util::FrameChecker frameChecker;
@@ -99,10 +95,10 @@ private:
 	uint32_t captureFrame = 0;
 	uint64_t captureFrameRender = UINT64_MAX;
 
-	/** @brief Clears a face of a layer in the next run of a_point's anchor. */
-	void ClearLayerFace(int a_layer, int a_face, LayerOpPoint a_point);
-	/** @brief Copies a face of layer a_from into layer a_to in the next run of a_point's anchor. */
-	void CopyLayerFace(int a_to, int a_from, int a_face, LayerOpPoint a_point);
+	/** @brief In the next run of a_anchor. */
+	void ClearLayerFace(int a_layer, int a_face, FrameAnchors::Anchor a_anchor);
+	/** @brief In the next run of a_anchor. */
+	void CopyLayerFace(int a_to, int a_from, int a_face, FrameAnchors::Anchor a_anchor);
 
 public:
 	virtual void SetupResources() override;
@@ -121,7 +117,7 @@ public:
 	 * @param side Cubemap face index (0-5).
 	 */
 	void CheckResourcesSide(int side);
-	/** @brief Copies a finished face's layers into the faces that have not drawn them, and its top layer into the last layer. */
+	/** @brief Copies a drawn face's layers to the faces without them, and its top layer to the last layer. */
 	void PropagateToCompletion(int side);
 
 	int FindCloudLayer(const void* a_geometry);

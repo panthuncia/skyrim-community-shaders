@@ -48,7 +48,6 @@ namespace
 	using AtmosphereCpu = ViewAtmosphere::Settings;
 	using AtmosphereGpu = ViewAtmosphere::GpuSettings;
 
-	// Every GPU field comes from the setting of the same name.
 	using AtmosphereGpuBlock = CS::GpuBlock<AtmosphereGpu,
 		CS::GpuField<&AtmosphereCpu::enabled, &AtmosphereGpu::enabled>,
 		CS::GpuField<&AtmosphereCpu::nearPixelSize, &AtmosphereGpu::nearPixelSize>,
@@ -135,7 +134,6 @@ void ViewAtmosphere::DrawSettings()
 		settings.middlePixelSize = std::max(settings.middlePixelSize.Get(), settings.nearPixelSize.Get());
 		settings.distantPixelSize = std::max(settings.distantPixelSize.Get(), settings.nearPixelSize.Get());
 	}
-	// The later grids are never finer than the near grid.
 	const uint32_t nearPixels = settings.nearPixelSize;
 	Util::SliderInt(T(TKEY("near_slices"), "Near Grid Depth Slices"), settings.nearSlices, minSlices, maxSlices, "%d", ImGuiSliderFlags_AlwaysClamp);
 	Util::SliderInt(T(TKEY("middle_pixels"), "Middle Grid Pixel Size"), settings.middlePixelSize, static_cast<int>(nearPixels), maxPixels, "%d", ImGuiSliderFlags_AlwaysClamp);
@@ -208,7 +206,7 @@ std::uint32_t ViewAtmosphere::InputFlags::Bits() const
 	       (engineShadows ? 128u : 0u) | (terrain ? 256u : 0u) | (cloudLayer ? 512u : 0u) | (environment ? 1024u : 0u);
 }
 
-ViewAtmosphere::Parameters ViewAtmosphere::ParametersFor(const AtlasLayout& a_layout, bool a_useFog, bool a_continuous) const
+ViewAtmosphere::Parameters ViewAtmosphere::ParametersFor(const AtlasLayout& a_layout, bool a_useFog) const
 {
 	const float maxDistance = 40000.0f / Util::Units::GAME_UNIT_TO_M;
 	const float nearEnd = std::clamp(settings.nearRange, 1000.0f, maxDistance * 0.1f);
@@ -226,7 +224,7 @@ ViewAtmosphere::Parameters ViewAtmosphere::ParametersFor(const AtlasLayout& a_la
 	next.flags = { 1u, uint32_t(a_useFog), 0u, 0u };
 	const bool temporal = Util::GetTemporal();
 	const float historyWeight = std::clamp(settings.historyWeight, 0.0f, 0.99f);
-	next.history = float4{ a_continuous && temporal ? historyWeight : 0.0f,
+	next.history = float4{ temporal ? historyWeight : 0.0f,
 		temporal && historyWeight > 0.0f ? 1.0f : 0.0f,
 		temporal && historyWeight > 0.0f ? std::clamp(settings.sampleJitter, 0.0f, 1.0f) : 0.0f, 0 };
 	next.clipToWorld = Snapshot::FrameCamera::Main().GetCameraViewProjUnjittered().Invert();
@@ -240,7 +238,7 @@ void ViewAtmosphere::Prepare()
 	prepared = graph.SharedVolumeActive();
 }
 
-std::array<std::uint32_t, 64> ViewAtmosphere::ReflectionParameters(const ReflectionFlags& a_flags)
+std::array<std::uint32_t, 64> ViewAtmosphere::ReflectionParameters(bool a_useFog, const InputFlags& a_inputs)
 {
 	Parameters reflection{};
 	reflection.grids[0].size = { 32, 32, 32, 0 };
@@ -248,8 +246,7 @@ std::array<std::uint32_t, 64> ViewAtmosphere::ReflectionParameters(const Reflect
 	const float distance = 40000.0f / Util::Units::GAME_UNIT_TO_M;
 	reflection.grids[0].depth = float4{ 0, distance, offset, std::log2(1.0f + distance / offset) };
 	reflection.atlas = { 32, 32, 32, 0 };
-	reflection.flags = { 1u, uint32_t(a_flags.fog),
-		(a_flags.ibl ? 4u : 0u) | (a_flags.probes ? 8u : 0u) | (a_flags.terrain ? 256u : 0u) | (a_flags.cloudLayer ? 512u : 0u), 1u };
+	reflection.flags = { 1u, uint32_t(a_useFog), a_inputs.Bits(), 1u };
 	std::array<std::uint32_t, 64> words{};
 	static_assert(sizeof(words) == sizeof(reflection));
 	std::memcpy(words.data(), &reflection, sizeof(reflection));

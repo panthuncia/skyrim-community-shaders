@@ -2,9 +2,7 @@
 #	define COMPUTESHADER
 #endif
 
-// The ORG pass (PhysicalSkyPasses, cs.physical-sky) gives every handle. The headers' own resources are EXTERN entries, and the
-// ones this shader never reads are UNREAD. The directional shadow light is in the pass's latch (ApShadowLight,
-// PhysicalSky/ApShadow.hlsli), with a clear flag after the light count.
+// The directional shadow light is in the pass's latch, with a clear flag after the light count.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #include "Common/OrgResources.hlsli"
