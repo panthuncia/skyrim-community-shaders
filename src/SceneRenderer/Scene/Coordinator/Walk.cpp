@@ -568,21 +568,7 @@ namespace SceneRenderer::Scene
 		tables.objectIdentity[objectId] = trackedEntry->identity;
 		tables.objectGroup[objectId] = trackedEntry->groupIdentity;
 		const std::uint32_t keptPipeline = tables.draws[objectId].pipelineIndex;
-		if (keepHalf) {
-			// The scene bits the accumulate phase keeps come from this write. Everything else is the patch's.
-			const auto& kept = tables.objects[objectId];
-			object.flags = (object.flags & kSceneKeptFlags) | (kept.flags & ~kSceneKeptFlags);
-			object.materialIndex = kept.materialIndex;
-			object.pipelineIndex = kept.pipelineIndex;
-			tables.objects[objectId] = object;
-		} else {
-			// The accumulate phase allocates extras rows, since it derives the descriptors that need them.
-			tables.FreeExtras(objectId);
-			tables.objects[objectId] = object;
-			tables.ancestorValue[objectId] = ObjectAncestorValue{};
-			tables.fadeDistance[objectId] = 0.0f;
-			tables.featureBits[objectId] = 0;
-		}
+		tables.WriteObject(objectId, object, keepHalf);
 		tables.SetClassMembers(objectId, trackedEntry->owner.ownerClass, trackedEntry->owner.published ? trackedEntry->groupIdentity : 0,
 			trackedEntry->identity);
 		if (trackedEntry->owner.published)
@@ -648,19 +634,7 @@ namespace SceneRenderer::Scene
 		if (std::exchange(tables.layerOf[a_base], slot) != slot)
 			tables.NotePublished(a_base);
 		const std::uint32_t keptPipeline = tables.draws[slot].pipelineIndex;
-		if (keepMember) {
-			const auto& kept = tables.objects[slot];
-			object.flags = (object.flags & kSceneKeptFlags) | (kept.flags & ~kSceneKeptFlags);
-			object.materialIndex = kept.materialIndex;
-			object.pipelineIndex = kept.pipelineIndex;
-			tables.objects[slot] = object;
-		} else {
-			tables.FreeExtras(slot);
-			tables.objects[slot] = object;
-			tables.ancestorValue[slot] = ObjectAncestorValue{};
-			tables.fadeDistance[slot] = 0.0f;
-			tables.featureBits[slot] = 0;
-		}
+		tables.WriteObject(slot, object, keepMember);
 		tables.SetClassMembers(slot, Api::EntryClass::None, 0, a_tracked.identity);
 		tables.drawnRanges[slot] = ranges;
 		tables.draws[slot] = DrawTemplateOf(tables.geometries[geometrySlot], keepMember ? keptPipeline : 0);

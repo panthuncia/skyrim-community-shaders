@@ -196,6 +196,23 @@ namespace SceneRenderer
 		NoteWrite(a_slot, before);
 	}
 
+	void SceneTables::WriteObject(std::uint32_t a_slot, ObjectRecord a_object, bool a_kept)
+	{
+		if (a_kept) {
+			const auto& kept = objects[a_slot];
+			a_object.flags = (a_object.flags & kSceneKeptFlags) | (kept.flags & ~kSceneKeptFlags);
+			a_object.materialIndex = kept.materialIndex;
+			a_object.pipelineIndex = kept.pipelineIndex;
+		} else {
+			// The accumulate phase allocates extras rows, since it derives the descriptors that need them.
+			FreeExtras(a_slot);
+			ancestorValue[a_slot] = ObjectAncestorValue{};
+			fadeDistance[a_slot] = 0.0f;
+			featureBits[a_slot] = 0;
+		}
+		objects[a_slot] = a_object;
+	}
+
 	void SceneTables::SetStreamRow(std::uint32_t a_slot, Api::VertexStreamRow a_row)
 	{
 		a_row.object = a_slot;

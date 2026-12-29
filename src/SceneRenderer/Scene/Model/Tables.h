@@ -234,6 +234,9 @@ namespace SceneRenderer
 				extraOffset[a_slot] = kNoExtraRows;
 			}
 		}
+		/** @brief Writes a walked slot's record. A kept member's flags outside kSceneKeptFlags, its material and its pipeline are the accumulate patch's. */
+		void WriteObject(std::uint32_t a_slot, ObjectRecord a_object, bool a_kept);
+
 		// The caster's Utility technique, or why the engine would not draw it into a shadow map. The scene phase decides it, because the shadow
 		// views are drawn before the accumulate phase.
 		std::vector<std::uint32_t> shadowTechnique;  // parallel to objects
