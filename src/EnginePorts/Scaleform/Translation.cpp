@@ -33,28 +33,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		return s_counters;
 	}
 
-	namespace
-	{
-		void NoteLost(const char* a_reason)
-		{
-			auto& counters = Count();
-			std::scoped_lock lock(counters.mutex);
-			if (counters.reasons[a_reason]++ == 0)
-				logger::warn("[ORG] Scaleform: not drawn on the graph: {}", a_reason);
-		}
-
-		void CountEmpty()
-		{
-			Count().graph.fetch_add(1, std::memory_order_relaxed);
-		}
-
-		void CountLost(const char* a_reason)
-		{
-			NoteLost(a_reason);
-			Count().lost.fetch_add(1, std::memory_order_relaxed);
-		}
-	}
-
 	Capture& Current()
 	{
 		static Capture s_capture;
@@ -66,16 +44,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		return Current().active && FrameAnchors::IsRenderOwner();
 	}
 
-	namespace
-	{
-		std::int32_t UseArray(const void* a_source, std::int32_t a_count, std::uint32_t a_elementSize)
-		{
-			auto& arrays = Current().arrays;
-			arrays.push_back({ a_source, a_count, a_elementSize, kNoOffset });
-			return static_cast<std::int32_t>(arrays.size() - 1);
-		}
-	}
-
 	std::uint32_t IndexSize(std::uint32_t a_dxgiFormat)
 	{
 		return a_dxgiFormat == DXGI_FORMAT_R16_UINT ? 2 : 4;
@@ -83,6 +51,14 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	namespace
 	{
+		void NoteLost(const char* a_reason)
+		{
+			auto& counters = Count();
+			std::scoped_lock lock(counters.mutex);
+			if (counters.reasons[a_reason]++ == 0)
+				logger::warn("[ORG] Scaleform: not drawn on the graph: {}", a_reason);
+		}
+
 		/** @brief Starts a new segment. The texgen rows carry over, as in D3D11. */
 		void ClearSegment()
 		{
@@ -108,6 +84,16 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		{
 			if (FrameAnchors::HeldByStage(FrameAnchors::Anchor::Interface))
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::Refused, Frame::SegmentId::Count, fmt::format("a Scaleform display: {}", a_reason));
+		}
+
+		/** @brief Counts a whole display that is not drawn. */
+		void RefuseDisplay(const char* a_lost, const char* a_reason)
+		{
+			NoteLost(a_lost);
+			Count().lost.fetch_add(1, std::memory_order_relaxed);
+			NoteRefused(a_reason);
+			if (UiTrace::On())
+				UiTrace::RefusedDisplay(a_reason);
 		}
 	}
 
@@ -143,12 +129,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	namespace
 	{
-		void FinishDisplay()
-		{
-			auto& counters = Count();
-			(Current().leftOut == 0 ? counters.graph : counters.mixed).fetch_add(1, std::memory_order_relaxed);
-		}
-
 		std::uint8_t BlendState()
 		{
 			const auto& capture = Current();
@@ -208,11 +188,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 			return {};
 		}
 
-		bool IsPlainTexture(const RendererState& a_state, const RE::GTexture* a_texture)
-		{
-			return a_texture && InfoOf(a_state, a_texture).plain;
-		}
-
 		const Capture::Redirect* FindRedirect(const RE::GTexture* a_texture)
 		{
 			for (const auto& redirect : Current().redirects)
@@ -252,7 +227,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		/** @brief ApplyFillTexture for one stage. False when the graph can't read the texture. */
 		bool BindTexture(const RendererState& a_state, const FillTexture& a_fill, std::uint32_t a_stage, Command& a_command)
 		{
-			if (!IsPlainTexture(a_state, a_fill.texture)) {
+			if (!InfoOf(a_state, a_fill.texture).plain) {
 				NoteLeftOut("a draw of a fill texture that is not a plain GTextureD3D1x (video)");
 				return false;
 			}
@@ -411,8 +386,11 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		std::uint32_t StageArray(std::int32_t& a_use, const void* a_source, std::int32_t a_count, std::uint32_t a_elementSize)
 		{
 			auto& capture = Current();
-			if (a_use < 0 || capture.arrays[a_use].source != a_source || capture.arrays[a_use].count != a_count || capture.arrays[a_use].elementSize != a_elementSize)
-				a_use = UseArray(a_source, a_count, a_elementSize);  // GFx set another array since the last draw
+			if (a_use < 0 || capture.arrays[a_use].source != a_source || capture.arrays[a_use].count != a_count || capture.arrays[a_use].elementSize != a_elementSize) {
+				// GFx set another array since the last draw.
+				a_use = static_cast<std::int32_t>(capture.arrays.size());
+				capture.arrays.push_back({ a_source, a_count, a_elementSize, kNoOffset });
+			}
 			auto& use = capture.arrays[a_use];
 			if (use.staging == kNoOffset)
 				use.staging = capture.display.Append(a_source, static_cast<std::size_t>(std::max(a_count, 0)) * a_elementSize, 4);
@@ -606,17 +584,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	bool ReadTargets(DisplayTargets& a_out, bool a_renderTexture)
 	{
-		if (a_renderTexture)
-			return ReadCurrentTarget(a_out);
-		switch (ReadEngineTargets(a_out, false)) {
-		case EngineTargets::Read:
-			return true;
-		case EngineTargets::Renderer:
-			return ReadCurrentTarget(a_out);
-		case EngineTargets::None:
-			break;
-		}
-		return false;
+		const auto found = a_renderTexture ? EngineTargets::Renderer : ReadEngineTargets(a_out, false);
+		return found == EngineTargets::Read || (found == EngineTargets::Renderer && ReadCurrentTarget(a_out));
 	}
 
 	namespace
@@ -650,7 +619,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		auto& capture = Current();
 		Flush();
 		capture.active = false;
-		FinishDisplay();
+		(capture.leftOut == 0 ? Count().graph : Count().mixed).fetch_add(1, std::memory_order_relaxed);
 	}
 
 	namespace
@@ -742,14 +711,11 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		if (a_state.videoModeSet)
 			a_state.world3D = false;
 		if (!Passes::Ready()) {
-			CountLost("a whole display while the graph path is not set up");
-			NoteRefused("the graph path is not set up");
-			if (UiTrace::On())
-				UiTrace::RefusedDisplay("the graph path is not set up");
+			RefuseDisplay("a whole display while the graph path is not set up", "the graph path is not set up");
 			return;
 		}
 		if (!a_state.videoModeSet) {
-			CountEmpty();
+			Count().graph.fetch_add(1, std::memory_order_relaxed);
 			if (UiTrace::On())
 				UiTrace::RefusedDisplay("no video mode set (the engine's renderer draws nothing either)");
 			return;
@@ -757,10 +723,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 		ClearDisplay();
 		if (!a_targets) {
-			CountLost("a whole display with no render target bound");
-			NoteRefused("no render target bound");
-			if (UiTrace::On())
-				UiTrace::RefusedDisplay("no render target bound");
+			RefuseDisplay("a whole display with no render target bound", "no render target bound");
 			return;
 		}
 		SetDisplayTargets(capture.display, *a_targets);
@@ -965,18 +928,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		capture.maskLevel = frame.maskLevel;
 		capture.stencil = frame.stencil;
 		capture.stencilRef = frame.stencilRef;
-	}
-
-	namespace
-	{
-		bool CaptureBlur(RendererState& a_state, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const void* a_params);
-	}
-
-	void TranslateBlurRect(RendererState& a_state, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const void* a_params)
-	{
-		Count().blurs.fetch_add(1, std::memory_order_relaxed);
-		if (!a_source || !a_sourceRect || !a_destRect || !a_params || !CaptureBlur(a_state, a_source, a_sourceRect, a_destRect, a_params))
-			NoteLeftOut("a blur, shadow, glow or bevel filter of a texture the graph cannot read");
 	}
 
 	void CaptureColorMatrix(RendererState& a_state, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const float* a_matrix)
@@ -1233,6 +1184,13 @@ namespace RenderGraph::Engine::Scaleform::Translation
 				source, blend);
 			return true;
 		}
+	}
+
+	void TranslateBlurRect(RendererState& a_state, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const void* a_params)
+	{
+		Count().blurs.fetch_add(1, std::memory_order_relaxed);
+		if (!a_source || !a_sourceRect || !a_destRect || !a_params || !CaptureBlur(a_state, a_source, a_sourceRect, a_destRect, a_params))
+			NoteLeftOut("a blur, shadow, glow or bevel filter of a texture the graph cannot read");
 	}
 
 	void TranslateDrawIndexedTriList(RendererState& a_state, std::int32_t a_base, std::int32_t a_start, std::int32_t a_triangles)
