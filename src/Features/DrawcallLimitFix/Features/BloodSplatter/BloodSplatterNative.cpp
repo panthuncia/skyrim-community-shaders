@@ -56,7 +56,6 @@ namespace DCLF::Features::BloodSplatter
 		bool TakeDraws(Block& a_block, std::string& a_why)
 		{
 			auto& out = a_block.draws;
-			const Block* block = &a_block;
 			auto* splatter = RE::ScreenSplatter::GetSingleton();
 			if (!splatter || !splatter->root || !splatter->camera) {
 				a_why = "no ScreenSplatter root or camera";
@@ -83,14 +82,14 @@ namespace DCLF::Features::BloodSplatter
 				draw.triangles = static_cast<RE::BSTriShape*>(geometry)->GetTrishapeRuntimeData().triangleCount;
 				const auto* world = reinterpret_cast<const float*>(reinterpret_cast<const std::byte*>(geometry) + kWorld);
 				Family::MultiplyTranspose(Family::MatrixOf(world, camera.eye.data()).data(), camera.viewProj.data(), &draw.worldViewProj[0][0]);
-				std::memcpy(draw.lightLoc, block->lightLoc.data(), sizeof(draw.lightLoc));
-				draw.ctrl = block->ctrl;
+				std::memcpy(draw.lightLoc, a_block.lightLoc.data(), sizeof(draw.lightLoc));
+				draw.ctrl = a_block.ctrl;
 				float propertyAlpha = 0.0f;
 				std::memcpy(&propertyAlpha, reinterpret_cast<const std::byte*>(property) + kPropertyAlpha, sizeof(float));
-				draw.alpha = (property->alphaSource ? *property->alphaSource : 0.0f) * propertyAlpha * block->alphaScale;
+				draw.alpha = (property->alphaSource ? *property->alphaSource : 0.0f) * propertyAlpha * a_block.alphaScale;
 				if (draw.flare) {
-					draw.alphaBeforeFlare = draw.alpha * block->flareAlphaScale;
-					draw.alpha = draw.alphaBeforeFlare * block->flareScale;
+					draw.alphaBeforeFlare = draw.alpha * a_block.flareAlphaScale;
+					draw.alpha = draw.alphaBeforeFlare * a_block.flareScale;
 					draw.views[2] = Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kFlareColor].get());
 					out.push_back(draw);
 				} else {
@@ -221,10 +220,9 @@ namespace DCLF::Features::BloodSplatter
 			}
 			if (inputs.empty())
 				return nullptr;
-			auto* shader = *reinterpret_cast<RE::BSShader**>(REL::Offset(Address::kShader).address());
-			auto* state = globals::state;
-			if (!shader || !state) {
-				Refusals().Report("no BSBloodSplatterShader or CS state");
+			auto* shader = Engine::Global<RE::BSShader*>(Address::kShader);
+			if (!shader) {
+				Refusals().Report("no BSBloodSplatterShader");
 				return nullptr;
 			}
 			// HDR's scene texture keeps the world a menu froze, with its blood, so drawing again would darken it frame by frame. Without HDR each frame
@@ -275,7 +273,7 @@ namespace DCLF::Features::BloodSplatter
 				if (!prepared.tried) {
 					prepared.tried = true;
 					std::uint32_t vertexDescriptor = technique, pixelDescriptor = technique;
-					state->ModifyShaderLookup(*shader, vertexDescriptor, pixelDescriptor);
+					globals::state->ModifyShaderLookup(*shader, vertexDescriptor, pixelDescriptor);
 					prepared.key.descriptor = pixelDescriptor;
 					prepared.key.defineStage = Family::DefineStage::Pixel;
 					if (!Family::DescribeStates(prepared.key, Pipeline::EngineBlendState(input.flare ? kFlareBlend : kSplatterBlend, 0, kWriteMode, 0), nullptr,
