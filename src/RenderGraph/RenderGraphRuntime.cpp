@@ -120,7 +120,7 @@ void RenderGraphRuntime::Initialize()
 		return org::capture::Stamp{ globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0, render.width, render.height, display.width, display.height };
 	});
 
-	if (!frameConfigured)
+	if (epochOrder.empty())
 		CouldNotStart("Drawcall Limit Fix did not configure the frame's epochs");
 	auto state = std::make_unique<Impl>();
 	DescribeDevice(state);
@@ -231,10 +231,9 @@ void RenderGraphRuntime::MakeGraphHost(std::unique_ptr<Impl>& state)
 		// The build manager rebuilds these off the render thread.
 		desc.reportStaleAliasPlacements = true;
 		// DCLF's schedule, then the CS stages.
-		desc.epochOrder = frameConfig.epochOrder;
-		FrameAnchors::AddToFrame(desc.epochOrder);
-		if (!desc.epochOrder.empty())
-			logger::info("[ORG] epoch order: {}", fmt::format("{}", fmt::join(desc.epochOrder, ",")));
+		FrameAnchors::AddToFrame(epochOrder);
+		desc.epochOrder = epochOrder;
+		logger::info("[ORG] epoch order: {}", fmt::format("{}", fmt::join(desc.epochOrder, ",")));
 		state->graphRuntime = RenderGraph::Engine::Native::TakeGraphRuntime();
 		if (!state->graphRuntime)
 			CouldNotStart("no ORG runtime was made with the device");
@@ -314,12 +313,7 @@ void RenderGraphRuntime::InstallHostCallbacks(std::unique_ptr<Impl>& state)
 void RenderGraphRuntime::ConfigureAsyncEpochs(std::unique_ptr<Impl>& state)
 {
 	try {
-		// Revision-driven epochs submit their revision's recording and need no live ticket.
-		std::vector<std::uint32_t> epochs = frameConfig.epochOrder;
-		std::vector<std::uint32_t> revisionEpochs = frameConfig.revisionEpochs;
-		FrameAnchors::AddToFrame(epochs);
 		if (const auto segments = FrameAnchors::SegmentEpochs(); !segments.empty()) {
-			revisionEpochs.insert(revisionEpochs.end(), segments.begin(), segments.end());
 			// Each stage submission writes its staging run whole (FrameAnchors' commit), so the host skips its clear.
 			state->host->SetStagedEpochs(segments);
 			// Each stage has a range of its own in the frame arena, so alias plans repeat every frame. In a shared arena another epoch would
@@ -327,7 +321,6 @@ void RenderGraphRuntime::ConfigureAsyncEpochs(std::unique_ptr<Impl>& state)
 			RenderGraph::Frame::Transients::Install(*state->host);
 			logger::info("[ORG] frame segments: epochs {} are revision-driven and open", fmt::format("{}", fmt::join(segments, ",")));
 		}
-		logger::info("[ORG] async epochs: {}; revision-driven: {}", fmt::format("{}", fmt::join(epochs, ",")), fmt::format("{}", fmt::join(revisionEpochs, ",")));
 		state->host->SetInlineAtExecution(true);
 		logger::info(
 			"[ORG] every epoch submits directly, and passes recorded at execution are recorded "
@@ -343,7 +336,8 @@ void RenderGraphRuntime::ConfigureAsyncEpochs(std::unique_ptr<Impl>& state)
 		org::SetLateRecordingStrict(strict ? +[](std::string_view a_what) { RenderGraph::Fatal("late recording", a_what); } : nullptr);
 		logger::info("[ORG] late batches are recorded on {} late recording worker(s){}", workers,
 			strict ? "; a batch recorded elsewhere is fatal (CS_ORG_LATE_RECORD_STRICT)" : "");
-		state->host->SetAsyncEpochs(std::move(epochs), std::move(revisionEpochs));
+		// Every epoch is revision-driven: it submits its revision's recording and needs no live ticket.
+		state->host->SetAsyncEpochs(epochOrder, epochOrder);
 		logger::info("[ORG] Async epochs: each epoch is prepared and recorded ahead on the graph host's thread; the render thread submits (the fragment sources' from their fragments)");
 	} catch (const std::exception& e) {
 		CouldNotStart(std::string("async epochs unavailable: ") + e.what());
@@ -361,11 +355,6 @@ void RenderGraphRuntime::MakeBuildManager(std::unique_ptr<Impl>& state)
 			if (std::ranges::find(builds.laneOnly, epoch) == builds.laneOnly.end())
 				builds.laneOnly.push_back(epoch);
 		}
-	// Staged builds are recorded first and switch in whole, so they never blank a stage.
-	builds.staged = FrameAnchors::SegmentEpochs();
-	for (const auto epoch : builds.laneOnly)
-		if (std::ranges::find(builds.staged, epoch) == builds.staged.end())
-			builds.staged.push_back(epoch);
 	builds.label = [](std::uint32_t a_epoch) -> std::string {
 		return a_epoch < static_cast<std::uint32_t>(Segment::Count) ? std::string(Impl::SegmentLabel(static_cast<Segment>(a_epoch))) :
 		                                                              fmt::format("epoch {}", a_epoch);
@@ -459,9 +448,7 @@ RenderGraph::BuildManager* RenderGraphRuntime::Builds()
 	return impl ? impl->builds.get() : nullptr;
 }
 
-void RenderGraphRuntime::ConfigureFrame(FrameConfig a_config)
+void RenderGraphRuntime::ConfigureFrame(std::vector<std::uint32_t> a_epochOrder)
 {
-	auto& runtime = Get();
-	runtime.frameConfig = std::move(a_config);
-	runtime.frameConfigured = true;
+	Get().epochOrder = std::move(a_epochOrder);
 }

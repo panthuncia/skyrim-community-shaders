@@ -166,8 +166,8 @@ namespace SceneRenderer
 			a_missing = "its target is not on the graph";
 			return false;
 		}
-		if (auto* host = RenderGraphRuntime::Get().Host(); !host || RenderGraphRuntime::Get().RebuildRequestedUnstaged()) {
-			a_missing = "it waits for an unstaged graph rebuild";
+		if (!RenderGraphRuntime::Get().Host()) {
+			a_missing = "there is no graph host";
 			return false;
 		}
 		const std::uint32_t epoch = EpochOfShape(ShapeKind::Shadow, kShadowShape);

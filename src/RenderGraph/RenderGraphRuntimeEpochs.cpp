@@ -61,11 +61,6 @@ bool RenderGraphRuntime::BuildsSettled() const
 	return !impl || impl->builds->Settled();
 }
 
-bool RenderGraphRuntime::RebuildRequestedUnstaged() const
-{
-	return impl && impl->builds->UnstagedRebuildRequested();
-}
-
 bool RenderGraphRuntime::BuildSetupGraphs(std::string_view a_caller)
 {
 	return IsActive() && GuardedBuild([&] { return impl->builds->BuildSetupGraphs(a_caller); });

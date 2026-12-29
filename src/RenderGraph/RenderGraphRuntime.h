@@ -96,13 +96,8 @@ public:
 	};
 	static void SetEpochHooks(EpochHooks a_hooks);
 
-	/** @brief The frame's epochs as Segment values: in frame order, and those that are revision-driven. */
-	struct FrameConfig
-	{
-		std::vector<std::uint32_t> epochOrder, revisionEpochs;
-	};
-	/** @brief From DCLF's schedule, once before Initialize, which stops the game without it. */
-	static void ConfigureFrame(FrameConfig a_config);
+	/** @brief The scene renderer's epochs as Segment values, in frame order. Once before Initialize, which stops the game without it. */
+	static void ConfigureFrame(std::vector<std::uint32_t> a_epochOrder);
 
 	/** @brief Safe to call repeatedly. A failure stops the game. */
 	void Initialize();
@@ -155,9 +150,6 @@ public:
 
 	/** @brief Owner thread. Whether no DCLF epoch is requested or building, and each has a graph once builds have an input. True while inactive. */
 	bool BuildsSettled() const;
-
-	/** @brief Owner thread. Whether a requested rebuild leaves frames without the graph until built. */
-	bool RebuildRequestedUnstaged() const;
 
 	/** @brief Owner thread. Before the first present, builds every requested graph now; later it is a build point. */
 	bool BuildSetupGraphs(std::string_view a_caller);
@@ -219,7 +211,7 @@ public:
 	static org::services::PipelineRegistry* PipelineRegistry();
 	/** @brief Any thread. Rebuilds the live pipelines that use a_changedFile, or all, off the render thread (RenderGraph/PipelineVersions.h). */
 	static void RequestShaderReload(std::string_view a_changedFile = {}, bool a_force = false);
-	/** @brief Any thread. No defines reload is pending or running, and frames bind the newest pipeline versions. */
+	/** @brief Any thread. No shader reload is pending or running, and frames bind the newest pipeline versions. */
 	static bool DefinesReloadSettled();
 	/** @brief Any thread. The next a_epochs completed epochs log each graphics timestamp range in GPU order ("[TSDUMP]"). */
 	static void RequestTimestampDump(std::uint32_t a_epochs);
@@ -310,8 +302,6 @@ public:
 	~RenderGraphRuntime();
 
 private:
-	/** @brief Render thread. Rebuilds the live pipelines that read a define changed between two of State's defines revisions. */
-	static void RequestDefinesReload(std::uint64_t a_from, std::uint64_t a_to);
 	RenderGraphRuntime() = default;
 	/** @brief Render thread, every frame: serves the reload, raises ShaderGeneration for new versions and releases unpinned ones. */
 	void ServicePipelineReload();
@@ -341,6 +331,5 @@ private:
 	std::uint64_t pipelineGenerationRaised = 0;     // the last ShaderGeneration written
 	double reloadProgressLoggedAt = 0.0;            // the running reload's age then
 	std::uint64_t definesRevisionSeen = 0;          // State's, at the last ServicePipelineReload
-	FrameConfig frameConfig;
-	bool frameConfigured = false;
+	std::vector<std::uint32_t> epochOrder;  // ConfigureFrame's; empty before
 };

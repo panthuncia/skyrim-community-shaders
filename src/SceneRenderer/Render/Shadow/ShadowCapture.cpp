@@ -135,9 +135,8 @@ namespace SceneRenderer
 		// The engine target set keeps the maps' textures for the session.
 		if (Scene::FrameView::Get().NotDrawingYet())
 			return 0;
-		// With a staged rebuild the attached graph keeps running.
-		if (auto* host = RenderGraphRuntime::Get().Host(); !host || RenderGraphRuntime::Get().RebuildRequestedUnstaged()) {
-			LoadHold::NoteUndrawable(LoadHold::View::Shadow, host ? "the shadow views wait for an unstaged graph rebuild" : "the shadow views have no graph host");
+		if (!RenderGraphRuntime::Get().Host()) {
+			LoadHold::NoteUndrawable(LoadHold::View::Shadow, "the shadow views have no graph host");
 			return 0;
 		}
 		return UINT32_MAX;
