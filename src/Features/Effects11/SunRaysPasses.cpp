@@ -35,7 +35,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -120,18 +119,9 @@ namespace
 	};
 	static_assert(sizeof(SunRaysBlock) == 40);
 
-	/** @brief A published texture's id, empty for none. */
-	struct Source
+	org::DeclaredViewToken Read(org::PassBuilder& a_builder, const std::string& a_id)
 	{
-		std::string name;
-
-		explicit operator bool() const { return !name.empty(); }
-		bool operator==(const Source&) const = default;
-	};
-
-	org::DeclaredViewToken Read(org::PassBuilder& a_builder, const Source& a_source)
-	{
-		return a_builder.ShaderResource(org::ResourceIdentifier(a_source.name)).View();
+		return a_builder.ShaderResource(org::ResourceIdentifier(a_id)).View();
 	}
 
 	/** @brief The seven programs for one kMAIN format. Built on the programs lane. */
@@ -145,7 +135,7 @@ namespace
 	/** @brief What the programs are built from: kMAIN's format, and the shader cache clears so far. */
 	struct ProgramKey
 	{
-		std::uint32_t format = 0;
+		rhi::Format format = rhi::Format::Unknown;
 		std::uint32_t clears = 0;
 
 		bool operator==(const ProgramKey&) const = default;
@@ -169,7 +159,7 @@ namespace
 	{
 		SunRaysPasses::Sizes sizes;
 		FrameAnchors::Texture main;
-		Source depth, shadowHeights, cloudShadows;
+		std::string depth, shadowHeights, cloudShadows;  // published textures' ids, empty for none
 		std::shared_ptr<const RaysPrograms> programs;
 		bool volumetric = false;  // the volumetric rays' passes are in the client
 		bool sun = false;         // the sun rays' passes are
@@ -231,7 +221,6 @@ namespace
 	{
 		SharedConstants::Bindings shared;
 		org::DeclaredViewToken scattering, depthOut, depth, shadowHeights, cloudShadows;
-		bool hasShadowHeights = false, hasCloudShadows = false;
 	};
 
 	/** @brief Its own pass, since it has two targets and reads other clients' textures by name, which AnchorPasses::Draw does not cover. */
@@ -249,14 +238,10 @@ namespace
 			b.scattering = a_builder.RenderTarget(Slot(s.fixed->vlScattering)).View();
 			b.depthOut = a_builder.RenderTarget(Slot(s.fixed->vlDepth)).View();
 			b.depth = Read(a_builder, s.shape.depth);
-			if (s.shape.shadowHeights) {
+			if (!s.shape.shadowHeights.empty())
 				b.shadowHeights = Read(a_builder, s.shape.shadowHeights);
-				b.hasShadowHeights = true;
-			}
-			if (s.shape.cloudShadows) {
+			if (!s.shape.cloudShadows.empty())
 				b.cloudShadows = Read(a_builder, s.shape.cloudShadows);
-				b.hasCloudShadows = true;
-			}
 			return b;
 		}
 
@@ -271,8 +256,8 @@ namespace
 			block.shared = SharedConstants::Index(a_recording, a_bindings.shared);
 			block.sampler = s.fixed->linearSampler.Index();
 			block.depth = a_recording.Index(a_bindings.depth);
-			block.shadowHeights = a_bindings.hasShadowHeights ? a_recording.Index(a_bindings.shadowHeights) : 0;
-			block.cloudShadows = a_bindings.hasCloudShadows ? a_recording.Index(a_bindings.cloudShadows) : 0;
+			block.shadowHeights = s.shape.shadowHeights.empty() ? 0 : a_recording.Index(a_bindings.shadowHeights);
+			block.cloudShadows = s.shape.cloudShadows.empty() ? 0 : a_recording.Index(a_bindings.cloudShadows);
 			// The raymarch writes every texel of the area, so nothing to keep.
 			const std::array<RasterProgram::Colour, 2> colours{ { { .view = &a_bindings.scattering, .load = rhi::LoadOp::DontCare },
 				{ .view = &a_bindings.depthOut, .load = rhi::LoadOp::DontCare } } };
@@ -345,7 +330,6 @@ namespace
 	{
 		SharedConstants::Bindings shared;
 		org::DeclaredViewToken target, rays, depth, cloudShadows;
-		bool hasRays = false, hasCloudShadows = false;
 	};
 
 	/** @brief The mask into A, the blurs A to B to A to B, or the composite adding B to kMAIN. Each reads its own SunRaysData. */
@@ -365,15 +349,11 @@ namespace
 			SunRaysBindings b{};
 			b.shared = SharedConstants::Declare(a_builder);
 			b.target = composite ? a_builder.RenderTarget(s.shape.main).View() : a_builder.RenderTarget(Slot(written)).View();
-			if (pass != 0) {
+			if (pass != 0)
 				b.rays = a_builder.ShaderResource(Slot(read)).View();
-				b.hasRays = true;
-			}
 			b.depth = Read(a_builder, s.shape.depth);
-			if (pass == 0 && s.shape.cloudShadows) {
+			if (pass == 0 && !s.shape.cloudShadows.empty())
 				b.cloudShadows = Read(a_builder, s.shape.cloudShadows);
-				b.hasCloudShadows = true;
-			}
 			return b;
 		}
 
@@ -399,10 +379,10 @@ namespace
 			SunRaysBlock block{};
 			block.shared = SharedConstants::Index(a_recording, a_bindings.shared);
 			block.sampler = s.fixed->linearSampler.Index();
-			block.rays = a_bindings.hasRays ? a_recording.Index(a_bindings.rays) : 0;
+			block.rays = pass != 0 ? a_recording.Index(a_bindings.rays) : 0;
 			block.data = ShaderBindings::LatchOf(*s.fixed->latch, a_recording.Run(), SunOffset(pass));
 			block.depth = a_recording.Index(a_bindings.depth);
-			block.cloudShadows = a_bindings.hasCloudShadows ? a_recording.Index(a_bindings.cloudShadows) : 0;
+			block.cloudShadows = pass == 0 && !s.shape.cloudShadows.empty() ? a_recording.Index(a_bindings.cloudShadows) : 0;
 			// The half-res passes write every texel. The composite adds to kMAIN.
 			const RasterProgram::Colour colour{ .view = &a_bindings.target, .load = composite ? rhi::LoadOp::Load : rhi::LoadOp::DontCare };
 			const auto& program = pass == 0 ? programs.sunMask : (composite ? programs.sunComposite : programs.sunBlur);
@@ -427,7 +407,7 @@ namespace
 		std::vector<std::pair<std::string, std::string>> defines;
 		for (const auto& name : a_names)
 			defines.emplace_back(name, "");
-		return RenderGraph::AnchorPasses::Defines(defines);
+		return AP::Defines(defines);
 	}
 
 	/**
@@ -531,7 +511,7 @@ namespace
 	std::shared_ptr<const RaysPrograms> BuildPrograms(rhi::Device a_device, const ProgramDescs& a_descs, const ProgramKey& a_key)
 	{
 		auto programs = std::make_shared<RaysPrograms>();
-		programs->mainFormat = static_cast<rhi::Format>(a_key.format);
+		programs->mainFormat = a_key.format;
 		auto apply = a_descs.apply;
 		auto composite = a_descs.sunComposite;
 		apply.targets[0].format = programs->mainFormat;
@@ -544,16 +524,10 @@ namespace
 		programs->sunBlur = RasterProgram::Load(a_device, a_descs.sunBlur);
 		programs->sunComposite = RasterProgram::Load(a_device, composite);
 		if (!programs->raymarch || !programs->apply || !programs->blurH || !programs->blurV || !programs->sunMask || !programs->sunBlur || !programs->sunComposite) {
-			logger::error("[ORG] Effects11 rays: a program could not be built for kMAIN format {}", a_key.format);
+			logger::error("[ORG] Effects11 rays: a program could not be built for kMAIN format {}", static_cast<std::uint32_t>(a_key.format));
 			return nullptr;
 		}
 		return programs;
-	}
-
-	/** @brief kMAIN's size under a revision's values (Vars::WorldSize). The engine target set writes it before the first declaration. */
-	RF::Vars::Extent2D DisplayOf(const RF::Inputs& a_in)
-	{
-		return RF::Vars::WorldSize(a_in);
 	}
 
 	/**
@@ -562,7 +536,7 @@ namespace
 	*/
 	SunRaysPasses::Sizes SizesFor(const RF::Inputs& a_in)
 	{
-		const auto display = DisplayOf(a_in);
+		const auto display = RF::Vars::WorldSize(a_in);
 		const auto render = a_in.Get(RF::Vars::RenderSize());
 		SunRaysPasses::Sizes sizes;
 		sizes.halfTexWidth = (display.width + 1) / 2;
@@ -577,9 +551,8 @@ namespace
 	/** @brief A half-size texture's description: half of kMAIN, rounded up. */
 	D3D11_TEXTURE2D_DESC HalfDesc(const RF::Inputs& a_in, DXGI_FORMAT a_format, UINT a_bindFlags)
 	{
-		const auto display = DisplayOf(a_in);
-		CD3D11_TEXTURE2D_DESC desc(a_format, (display.width + 1) / 2, (display.height + 1) / 2, 1, 1, a_bindFlags);
-		return desc;
+		const auto display = RF::Vars::WorldSize(a_in);
+		return CD3D11_TEXTURE2D_DESC(a_format, (display.width + 1) / 2, (display.height + 1) / 2, 1, 1, a_bindFlags);
 	}
 
 	/** @brief One blur's thread groups over the drawn area. */
@@ -593,25 +566,17 @@ namespace
 	/** @brief What the last frame that wanted rays found. Not frame variables: the client's key reads it from the revision. */
 	struct RaysSeen
 	{
-		Source depth, shadowHeights, cloudShadows;
-		bool ready = false;  // every source was found, so the graph can draw
+		std::string depth, shadowHeights, cloudShadows;  // as in Shape. No depth: nothing was observed yet
 
 		bool operator==(const RaysSeen&) const = default;
 	};
 
-	/** @brief One frame's look at the sources, and the input that is missing (null when none is). A missing one is fatal. */
-	struct Observation
-	{
-		RaysSeen seen;
-		const char* missing = nullptr;
-	};
-
 	/** @brief kMAIN's RTV format, fixed for the session. R16G16B16A16_FLOAT when the target is unknown. */
-	std::uint32_t MainFormat()
+	rhi::Format MainFormat()
 	{
 		namespace Targets = RenderGraph::Engine::Targets;
 		const auto format = rhi::helpers::ToRHI(Targets::ViewFormat(Targets::Colour(static_cast<std::uint32_t>(RE::RENDER_TARGETS::kMAIN), Targets::View::Rtv)));
-		return static_cast<std::uint32_t>(format != rhi::Format::Unknown ? format : rhi::Format::R16G16B16A16_Float);
+		return format != rhi::Format::Unknown ? format : rhi::Format::R16G16B16A16_Float;
 	}
 }
 
@@ -628,27 +593,12 @@ struct SunRaysPasses::Impl
 	RF::Observed<RaysSeen> observed{ "Effects11.Rays.Sources" };
 	// What this frame's schedule holds, found once per frame: its registration, or none while the rays' client lags.
 	std::shared_ptr<const RaysState> frameState;
-	bool noStage = false;  // this frame kind has no stage for the rays, so it draws none
 	// Gathered by VolumetricRays and SunRays, latched by the commit of the registration the run holds.
 	LatchData pending{};
 	bool pendingVolumetric = false, pendingSun = false;
 	std::uint32_t preparedFrame = UINT32_MAX;
 	// Why a frame drew no rays, each reason logged once.
 	Util::ReasonLog frameReasons{ "[ORG] Effects11 rays" };
-
-	/**
-	* @brief The registration this frame's schedule holds, as the post chain finds its build. With none, the frame draws no rays:
-	* the client lags behind a revision, or the frame kind has no stage for them. A stage that will never hold them is fatal.
-	*/
-	void FindHeld()
-	{
-		const auto held = client.Held(FrameAnchors::Anchor::PostComposite);
-		// No stage of this frame kind holds the rays. Without a registration the client comes with the next revision.
-		noStage = held.Reason() != FrameAnchors::Reason::Unregistered && !held.Placement().InStage();
-		if (held.Lagging() && !held.Placement().MayLag())
-			RenderGraph::Fatal(SunRaysPasses::kName, fmt::format("the stage will never hold the rays ({})", FrameAnchors::ReasonName(held.Reason())));
-		frameState = held.Shared();
-	}
 
 	/** @brief The run's values, at the areas of the registration the run holds. */
 	void Commit(const std::shared_ptr<const RaysState>& a_state)
@@ -661,8 +611,8 @@ struct SunRaysPasses::Impl
 			return;
 		const auto& sizes = shape.sizes;
 		LatchData data = pending;
-		data.vl = { static_cast<std::int32_t>(sizes.halfWidth), static_cast<std::int32_t>(sizes.halfHeight), static_cast<std::int32_t>(sizes.halfWidth) - 1,
-			static_cast<std::int32_t>(sizes.halfHeight) - 1 };
+		const auto width = static_cast<std::int32_t>(sizes.halfWidth), height = static_cast<std::int32_t>(sizes.halfHeight);
+		data.vl = { width, height, width - 1, height - 1 };
 		// The passes draw these areas, which can be a revision behind the frame's.
 		for (auto& pass : data.sun) {
 			pass.uvScale = float2{ static_cast<float>(sizes.halfWidth) / static_cast<float>(sizes.halfTexWidth),
@@ -745,7 +695,7 @@ struct SunRaysPasses::Impl
 			"[ORG] Effects11 rays: client for the next revision (volumetric {}, sun {}, half-res {}x{}, kMAIN format {}, terrain shadows {}, cloud "
 			"shadows {})",
 			a_shape.volumetric ? "on" : "off", a_shape.sun ? "on" : "off", sizes.halfTexWidth, sizes.halfTexHeight, static_cast<std::uint32_t>(shapePrograms.mainFormat),
-			a_shape.shadowHeights ? "on" : "off", a_shape.cloudShadows ? "on" : "off");
+			a_shape.shadowHeights.empty() ? "off" : "on", a_shape.cloudShadows.empty() ? "off" : "on");
 		return shared;
 	}
 
@@ -760,7 +710,7 @@ struct SunRaysPasses::Impl
 			return std::nullopt;
 		// The inputs come from the last frame that wanted rays. Before one could read them, no rays are drawn.
 		const auto* seen = observed.Get(a_in);
-		if (!seen || !seen->ready || !seen->depth)
+		if (!seen || seen->depth.empty())
 			return std::nullopt;
 		// kMAIN's slot is stable for the session.
 		shape.main = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMAIN));
@@ -776,31 +726,24 @@ struct SunRaysPasses::Impl
 		return shape;
 	}
 
-	/** @brief This frame's inputs. A missing one leaves the sources empty. */
-	static Observation Observe()
+	/** @brief This frame's inputs. A missing one is fatal. */
+	static RaysSeen Observe()
 	{
-		Observation result;
-		const auto missing = [&](const char* a_why) {
-			result.seen = {};
-			result.missing = a_why;
-			return result;
-		};
-		auto& now = result.seen;
+		RaysSeen now;
 		if (!FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMAIN)))
-			return missing("kMAIN has no slot");
-		now.depth = { std::string(VanillaBinding::LastSceneDepthId()) };
-		if (!now.depth)
-			return missing("the scene depth at t17 is missing or not published");
+			Fatal("an input is missing: kMAIN has no slot");
+		now.depth = VanillaBinding::LastSceneDepthId();
+		if (now.depth.empty())
+			Fatal("an input is missing: the scene depth at t17 is missing or not published");
 		auto& terrainShadows = globals::features::terrainShadows;
 		// Before a heightmap there are no heights, and the shared constants turn terrain shadows off (EnableTerrainShadow), so the
 		// raymarch reads nothing.
 		if (terrainShadows.loaded && TerrainShadowsPasses::Get().HasHeightmap())
-			now.shadowHeights = { std::string(TerrainShadowsPasses::kShadowHeightId) };
+			now.shadowHeights = TerrainShadowsPasses::kShadowHeightId;
 		// Cloud Shadows publishes its occlusion cubemap at setup, for the session (CloudShadowsPasses).
 		if (globals::features::cloudShadows.loaded)
-			now.cloudShadows = { std::string(CloudShadowsPasses::kOcclusionId) };
-		now.ready = true;
-		return result;
+			now.cloudShadows = CloudShadowsPasses::kOcclusionId;
+		return now;
 	}
 };
 
@@ -879,13 +822,13 @@ void SunRaysPasses::PrepareFrame()
 	impl->pendingVolumetric = impl->pendingSun = false;
 
 	// Not frame variables: a change of the inputs is an event, and the next revision registers the client again.
-	const auto now = Impl::Observe();
-	if (now.missing)
-		Fatal(fmt::format("an input is missing: {}", now.missing));
-	impl->observed.Observe(now.seen);
-	impl->FindHeld();
-	// No stage: no rays, as the post chain in a frame kind without a post stage.
-	if (impl->noStage)
+	impl->observed.Observe(Impl::Observe());
+	const auto held = impl->client.Held(FrameAnchors::Anchor::PostComposite);
+	if (held.Lagging() && !held.Placement().MayLag())
+		Fatal(fmt::format("the stage will never hold the rays ({})", FrameAnchors::ReasonName(held.Reason())));
+	impl->frameState = held.Shared();
+	// Without a registration the client comes with the next revision.
+	if (held.Reason() != FrameAnchors::Reason::Unregistered && !held.Placement().InStage())
 		impl->frameReasons.Report("this frame draws no rays (no stage holds them)");
 	else if (!impl->frameState)
 		impl->frameReasons.Report("this frame draws no rays (the client lags behind a revision)");
