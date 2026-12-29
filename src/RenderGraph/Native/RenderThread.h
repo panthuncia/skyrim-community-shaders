@@ -14,172 +14,125 @@ namespace Snapshot
 }
 
 /**
-* @brief Native's routed game updates and their render half.
+* @brief Routed game updates (docs/development/render-thread.md). For an update that draws the world, the game thread runs GameFrame in
+* place of Main::DrawFrame, and the snapshot carries its FramePayload to the render half. That draws on CS's render thread,
+* without Renderer::Lock unless it has to run engine code (volumetric lighting, or an interface drawn inline). It draws the newest
+* published snapshot, or the last one again, and never waits for the game.
 *
-* A routed update (one that draws the world to the screen, also under a menu that pauses or the map) does not call Main::DrawFrame.
-* The game thread runs CS's game frame in its place (GameFrame): DrawFrame's game items in its order (the menus' PreDisplay, the
-* WorldPtToScreenPt3 camera, the driver's game half between the scrap heap's mark and release, the volumetric lighting flag, the
-* frame jobs, the UI recorded without render state, the save screenshot request, the scene graph's and the render passes' upkeep),
-* and hands the render half a FramePayload, which the snapshot carries. The render half (RenderHalf) draws it from the payload. Of
-* the engine it touches only the renderer's own state: Begin's CS part (adoption and frame start) and the part of its body a routed
-* render needs, DCLF's render half from the payload's ticket and the driver's render half, the UI point's replay and Renderer::End
-* (CS's Present hook: the render side's frame end only), all without Renderer::Lock. Only a render that runs engine code (volumetric
-* lighting, the interface drawn inline) takes the lock, around the engine's Begin body and around that code and End. A window resize
-* runs no engine code (ApplyWindowResize). A repeated render draws the same payload again.
-*
-* The render half runs on CS's render thread, created at the first routed update's publish. Its loop renders the newest published
-* snapshot, or the adopted one again when none is new, and never waits for the game. A producer that must render on its own thread
-* (Main::DrawFrame for an unrouted update or a frame outside Main::Update, the loading screen's serving loop, a Bink tick, a routed
-* update whose interface the render half must draw on the producer) parks the render thread first: it finishes its frame and stops.
-* That wait, at a route change, is the only one between the threads. The next routed update's publish wakes it.
+* A producer that must render on its own thread (an unrouted update, a loading screen, a Bink tick) parks the render thread first.
 */
 namespace RenderGraph::Engine::Native::RenderThread
 {
-	/** @brief What a routed update's game frame leaves for its render half. Values only (and the driver's handed objects). */
+	/** @brief What a routed update's game frame leaves for its render half. */
 	struct FramePayload
 	{
-		Scene::Prepared prepared;         // the driver's game half
+		Scene::Prepared prepared;
 		bool volumetricLighting = false;  // the console's TVL flags: RenderEffect 0x22 after the world
 		std::uint32_t volumetricTarget = 0;
-		// The UI could not be recorded alone (a menu that pauses, the map or a book is open): the render half calls DrawInterface itself,
-		// on the render owner, where Main::DrawFrame called it.
+		// The UI could not be recorded alone (a menu that pauses, the map or a book), so the render half calls DrawInterface itself.
 		bool interfaceInline = false;
 	};
 
-	/**
-	* @brief Game thread, after the update's capture: whether native routes this update.
-	*/
+	/** @brief Game thread, after the update's capture. */
 	bool Routes(const Snapshot::FrameSnapshot& a_snapshot);
 
-	/**
-	* @brief Whether the calling thread is inside GameFrame's call of another plugin's redirect of DrawFrame's interface call. The
-	* interface is recorded already, so DrawInterface returns at once (Scaleform's DrawInterface hook).
-	*/
+	/** @brief Whether this thread is in a plugin's redirect of DrawFrame's interface call. DrawInterface then returns at once: it is recorded. */
 	bool InInterfaceRedirect();
 
-	/** @brief Whether the calling thread is inside GameFrame's call of the menus' PreDisplay, whose draws wait for the render half. */
+	/** @brief Whether this thread is in GameFrame's call of the menus' PreDisplay, whose draws wait for the render half. */
 	bool InPreDisplay();
 
-	/** @brief Game thread: CS's game frame in place of Main::DrawFrame, for a routed update. Returns its render half's payload. */
+	/** @brief Game thread, in place of Main::DrawFrame. */
 	std::shared_ptr<const FramePayload> GameFrame(RE::Main* a_main, const Snapshot::FrameSnapshot& a_snapshot);
 
-	/**
-	* @brief The render half of the newest published routed snapshot (adopted at its Begin), or of the adopted one again. Renders on the
-	* calling thread, which becomes the render owner at its Begin.
-	*/
+	/** @brief Draws the newest published routed snapshot, or the adopted one again. The calling thread becomes the render owner. */
 	void RenderHalf();
 
-	/** @brief Native only: the producers' park hooks (Main::DrawFrame's entry). Snapshot::InstallHooks calls it. */
+	/** @brief The producers' park hooks. */
 	void InstallHooks();
 
 	/**
-	* @brief Native without the Upscaling feature: builds the render frame's camera at Renderer::Begin's jitter call. Goes in with the
-	* features' own hooks, because the legacy adapters check that call site first.
+	* @brief Without the Upscaling feature: builds the frame's camera at Renderer::Begin's jitter call. Goes in with the features' own
+	* hooks, because the legacy adapters check that call site first.
 	*/
 	void InstallFrameCamera();
 	/** @brief Game thread, at every routed update's end: another plugin's hook on Main::DrawFrame's call of Renderer::End. */
 	void RunEndCallHook();
 
-	/**
-	 * @brief Game thread, at a routed update's end that the render thread renders: other plugins' hooks on Renderer::End's timer call,
-	 * which the render thread's End does not run (where Main::DrawFrame would have called End).
-	 */
+	/** @brief Game thread, at a routed update's end: other plugins' hooks on Renderer::End's timer call, which the render thread doesn't run. */
 	void RunEndTimerHooks();
 
-	/**
-	* @brief Game thread, after a routed update's publish: starts the render thread at the first, wakes it when parked. The render thread
-	* renders the published snapshot from then on.
-	*/
+	/** @brief Game thread, after a routed update's publish: starts or wakes the render thread. */
 	void OnPublished();
 
 	/**
-	* @brief A producer that renders on its own thread: the render thread finishes its frame and stops until the next routed publish.
-	* Returns at once on the render thread, before it exists, or while it stands. Several threads may ask at once: each waits until the
-	* frame has ended (ParkGate). It keeps the render thread away, not another producer. Hold no lock that a render
-	* takes.
+	* @brief For a producer that renders on its own thread: waits until the render thread has finished its frame, which then stands until the
+	* next routed publish. Doesn't keep other producers away. Hold no lock that a render takes.
 	*/
 	void Park();
 
 	/**
-	* @brief Main thread, as the game closes: runs a_work while the render thread stands. It finishes its frame first. That ends, since
-	* a frame waits only for the GPU and a lost device ends that wait. A thread that waits for the player in a dialog
-	* counts as standing, and does not leave the dialog before a_work returns. The next routed publish wakes a parked thread.
+	* @brief Main thread, as the game closes: runs a_work while the render thread stands. A thread that waits for the player in a dialog
+	* counts as standing, and does not leave the dialog before a_work returns.
 	*/
 	void StopForClose(const std::function<void()>& a_work);
 
-	/** @brief Around a dialog that waits for the player (Util::DialogOwner). For StopForClose. No-ops off the render thread. */
+	/** @brief Around a dialog that waits for the player, for StopForClose. No-ops off the render thread. */
 	void EnterDialog();
 	void LeaveDialog();
 
-	/** @brief Whether the render thread exists and is not parked: the game thread's update-rate cap applies. Any thread. */
+	/** @brief Whether the render thread exists and is not parked. Any thread. */
 	bool Running();
 
-	/** @brief Whether the calling thread is CS's render thread. */
 	bool OnRenderThread();
 
 	/**
-	* @brief Native, at a Present: whether another plugin made it beside the frame the render owner draws. PGLite's Apply does, once per
-	* progress frame, from its redirect of DrawFrame's interface call. It ends no frame: a frame end there would reset the state the
-	* render thread is drawing with. Any thread.
+	* @brief Whether another plugin makes this Present beside the render owner's frame, as PGLite's Apply does per progress frame. It must not
+	* end a frame, which would reset the state the render thread draws with. Any thread.
 	*/
 	bool IsForeignPresent();
 
-	/**
-	* @brief A foreign Present in place of the frame end: the calling thread's D3D11 draws go to the next real present, which this waits
-	* for, so a plugin's loop runs at the render thread's pace. The wait is bounded, as a parked render thread presents nothing. Lockstep has
-	* no render thread, so it does not wait.
-	*/
+	/** @brief Hands a foreign Present's D3D11 draws to the next real present and waits for it, up to a limit, since a parked thread presents nothing. */
 	void ServeForeignPresent();
 
-	/**
-	 * @brief The Present hook's entry, after CS's own wait there: the time since the render thread entered Renderer::End is what other
-	 * plugins waited before the Present, and moves to before the next frame (EndWaitMover). Nothing on other threads.
-	 */
+	/** @brief After CS's own wait in the Present hook: moves other plugins' waits before the Present to before the next frame (EndWaitMover). */
 	void NotePresentEntered();
 
-	/** @brief The Present hook, after a frame's real present: releases the threads in ServeForeignPresent. */
+	/** @brief After a frame's real present: releases the threads in ServeForeignPresent. */
 	void NotePresented();
 
 	/**
-	* @brief Game thread, the engine's WindowProc asking for a resize (Hooks.cpp). Native never runs the engine's resize. This takes the
-	* window's client size, writes what game code reads of it (the render target manager's screen size) and puts the size in the next
-	* snapshot (Events::windowSize). A minimized window (an empty client area) keeps its size.
+	* @brief Game thread, in place of the engine's own resize. Writes the client size where game code reads it and into the next snapshot
+	* (Events::windowSize). A minimized window keeps its size.
 	*/
 	void NoteWindowResize(RE::BSGraphics::Renderer* a_renderer);
 
-	/**
-	* @brief Render owner, at the frame start that adopts a snapshot's resize event (Frame::Driver::StartRendererFrame): the render side
-	* of the engine's resize, with CS's own resources. The engine target set takes the new size (Targets::Resize; the next revision makes
-	* the versions) and the swap chain follows. Nothing at the size the set already has. No engine code and no Renderer::Lock.
-	*/
+	/** @brief Render owner, at the frame start that adopts the resize event: resizes the engine target set and the swap chain. */
 	void ApplyWindowResize(std::uint32_t a_width, std::uint32_t a_height);
 
-	/** @brief Renderer::Begin's detour, right after the adoption: a routed render names its payload's DCLF ticket. */
+	/** @brief In Renderer::Begin's detour, right after the adoption: a routed render names its payload's DCLF ticket. */
 	void OnAdopted();
 
-	/**
-	 * @brief Game thread, at a publish: a_old (dropped by the cadence, or replaced before a render took it) is never rendered. Its DCLF
-	 * scene fragment goes on in a_fresh's ticket when that one took none.
-	 */
+	/** @brief Game thread, at a publish: a_old will never render. Its DCLF scene fragment goes to a_fresh's ticket when that has none. */
 	void Superseded(const Snapshot::FrameSnapshot& a_old, const Snapshot::FrameSnapshot& a_fresh);
 
-	/** @brief The waits in the stats line: the game thread's and the render thread's, by what they wait on. */
+	/** @brief The waits in the stats line. */
 	enum class Wait : std::uint8_t
 	{
-		UpdateCap,    // game thread: the update-rate cap (Snapshot::PaceGameUpdate)
-		FrameJobs,    // game thread: the game frame's wait for the UI jobs
-		ReflexSleep,  // render thread: Reflex's sleep before a render's adoption (the input poll's without the render thread)
-		RenderLock,   // render thread: taking Renderer::Lock
-		Park,         // a producer: the render thread's stop (Park)
+		UpdateCap,    // game thread: Snapshot::PaceGameUpdate
+		FrameJobs,    // game thread: the UI jobs
+		ReflexSleep,  // render thread, before a render's adoption
+		RenderLock,   // render thread: Renderer::Lock
+		Park,         // a producer: until the render thread stands
 		Count
 	};
 
-	/** @brief Keeps a_wait's longest a_duration for the stats line. Any thread. */
+	/** @brief Keeps the longest of each. Any thread. */
 	void CountWait(Wait a_wait, std::chrono::steady_clock::duration a_duration);
 
-	/** @brief Whether this thread is inside a routed render half: its Present belongs to no game update. */
+	/** @brief Whether this thread is inside a routed render half, whose Present belongs to no game update. */
 	bool InRoutedRender();
 
-	/** @brief One line for the snapshot log, since the last line: routed and unrouted updates, renders and repeats, each wait's longest. */
+	/** @brief For the snapshot log: updates, renders, repeats and the longest waits since the last line. */
 	std::string TakeStatsLine();
 }
