@@ -111,7 +111,7 @@ namespace DCLF::Features::Sky::SkyDraws
 			std::array<org::DeclaredViewToken, kFaces> faces{};
 			std::array<std::array<org::DeclaredViewToken, kFaces>, kCloudLayers> layers{};
 			org::DeclaredViewToken depth{}, sceneDepth{}, cloudShadows{};
-			bool hasDepth = false, hasSceneDepth = false, hasCloudShadows = false, hasLayers = false;
+			bool hasCloudShadows = false;
 			std::size_t queryReadbacks = 0;  // the sun's part: the query ring's readbacks declared (QueryRing::Resolve)
 		};
 
@@ -139,9 +139,7 @@ namespace DCLF::Features::Sky::SkyDraws
 				if (part == Part::Sun) {
 					bindings.colours[0] = a_builder.RenderTarget(c.colours[0]).View();
 					bindings.depth = a_builder.DepthReadWrite(c.depth).View();
-					bindings.hasDepth = true;
 					bindings.sceneDepth = a_builder.ShaderResource(c.sceneDepth).View();
-					bindings.hasSceneDepth = true;
 					for (const auto& readback : c.queries->Readbacks()) {
 						a_builder.CopyDestination(readback);
 						++bindings.queryReadbacks;
@@ -161,17 +159,12 @@ namespace DCLF::Features::Sky::SkyDraws
 					for (std::uint32_t l = 0; l < kCloudLayers; ++l)
 						for (std::uint32_t f = 0; f < kFaces; ++f)
 							bindings.layers[l][f] = a_builder.RenderTarget(c.layers[l], org::RtvView{ UINT32_MAX, 0, f }).View();
-					bindings.hasLayers = true;
 					// Read, not tested, as Cloud Shadows binds it.
 					bindings.sceneDepth = a_builder.ShaderResource(c.depth).View();
-					bindings.hasSceneDepth = true;
 				} else {
 					bindings.depth = a_builder.DepthReadWrite(c.depth).View();
-					bindings.hasDepth = true;
-					if ((part == Part::Main || part == Part::Glare) && c.sceneDepth) {
+					if (part != Part::FaceSky)
 						bindings.sceneDepth = a_builder.ShaderResource(c.sceneDepth).View();
-						bindings.hasSceneDepth = true;
-					}
 				}
 				client->inputs.Declare(a_builder);
 				if (c.cloudShadows) {
@@ -233,11 +226,11 @@ namespace DCLF::Features::Sky::SkyDraws
 				const Part part = a_frame.part;
 				SkyBlock block{};
 				block.shared = SharedConstants::Index(a_recording, a_bindings.shared);
-				block.depth = part == Part::FaceClouds && a_bindings.hasSceneDepth ? a_recording.Index(a_bindings.sceneDepth) :
-				              run.sceneDepthNull                                   ? c.null2D :
-				              run.sceneDepthIndex != GpuTextures::kInvalid         ? run.sceneDepthIndex :
-				              a_bindings.hasSceneDepth                             ? a_recording.Index(a_bindings.sceneDepth) :
-				                                                                     c.null2D;
+				block.depth = part == Part::FaceClouds                     ? a_recording.Index(a_bindings.sceneDepth) :
+				              run.sceneDepthNull                           ? c.null2D :
+				              run.sceneDepthIndex != GpuTextures::kInvalid ? run.sceneDepthIndex :
+				              part == Part::FaceSky                        ? c.null2D :
+				                                                             a_recording.Index(a_bindings.sceneDepth);
 				block.sharedDepth = block.depth;
 				block.cloudShadows = a_bindings.hasCloudShadows ? a_recording.Index(a_bindings.cloudShadows) : c.nullCube;
 				block.headers = run.headerIndices;
@@ -263,7 +256,7 @@ namespace DCLF::Features::Sky::SkyDraws
 					if (clears && !colours.empty())
 						colours[0].load = rhi::LoadOp::Clear;
 					return a_program.Draw(passes, { .colours = { colours.data(), a_colours.size() },
-													  .depth = a_bindings.hasDepth ? &depth : nullptr,
+													  .depth = part == Part::FaceClouds ? nullptr : &depth,
 													  .viewport = { .x = latched.viewport.rect[0], .y = latched.viewport.rect[1], .width = latched.viewport.rect[2], .height = latched.viewport.rect[3], .minDepth = latched.viewport.depthRange[0], .maxDepth = latched.viewport.depthRange[1] },
 													  .constants = effect ? ShaderBindings::Data(effectBlock) : ShaderBindings::Data(block),
 													  .debugName = effect ? "SkyEffect" : "Sky",
@@ -305,16 +298,9 @@ namespace DCLF::Features::Sky::SkyDraws
 					if (part == Part::Main) {
 						for (const auto& token : a_bindings.colours)
 							colours[count++] = { .view = &token };
-						draw(program, i, { colours.data(), count });
-						continue;
-					}
-					if (part == Part::Glare) {
-						colours[count++] = { .view = &a_bindings.colours[0] };
-						draw(program, i, { colours.data(), count });
-						continue;
-					}
-					colours[count++] = { .view = &a_bindings.faces[face] };
-					if (part != Part::FaceClouds || !a_bindings.hasLayers || latched.layer < 0) {
+					} else
+						colours[count++] = { .view = part == Part::Glare ? &a_bindings.colours[0] : &a_bindings.faces[face] };
+					if (part != Part::FaceClouds) {
 						draw(program, i, { colours.data(), count });
 						continue;
 					}
@@ -600,8 +586,6 @@ namespace DCLF::Features::Sky::SkyDraws
 
 	bool Submit(std::shared_ptr<Run> a_run)
 	{
-		if (!a_run)
-			return false;
 		const auto view = static_cast<std::size_t>(a_run->view);
 		// Each 16-byte aligned, after every draw's constants.
 		std::size_t bytes = a_run->draws.size() * kDrawStride;
