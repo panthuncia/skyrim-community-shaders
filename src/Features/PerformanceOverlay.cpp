@@ -243,8 +243,7 @@ void PerformanceOverlay::DrawSettings()
 		columns.Next();
 		ImGui::Checkbox(T(TKEY("show_vram"), "Show VRAM Usage"), &this->settings.ShowVRAM);
 		ImGui::Checkbox(T(TKEY("show_pass_breakdown"), "Show Pass Breakdown"), &this->settings.ShowPassBreakdown);
-		if (auto _tt = Util::HoverTooltipWrapper())
-			ImGui::Text("%s", T(TKEY("show_pass_breakdown_tooltip"), "Times every render pass on the GPU and shows each one's cost in the overlay."));
+		Util::HoverTip(T(TKEY("show_pass_breakdown_tooltip"), "Times every render pass on the GPU and shows each one's cost in the overlay."));
 		if (this->settings.ShowPassBreakdown)
 			ImGui::Checkbox(T(TKEY("show_cs_passes"), "Show CS Render Passes"), &this->settings.ShowCSPasses);
 		columns.Next();
@@ -263,12 +262,10 @@ void PerformanceOverlay::DrawSettings()
 		}
 		if (this->settings.ShowFPS) {
 			ImGui::Checkbox(T(TKEY("show_update_graph"), "Show Game Update Graph"), &this->settings.ShowUpdateGraph);
-			if (auto _tt = Util::HoverTooltipWrapper())
-				ImGui::Text("%s", T(TKEY("show_update_graph_tooltip"), "The time between game updates (passes of the game's main loop), with the update rate. Uneven updates show as spikes even when the frame rate is steady."));
+			Util::HoverTip(T(TKEY("show_update_graph_tooltip"), "The time between game updates (passes of the game's main loop), with the update rate. Uneven updates show as spikes even when the frame rate is steady."));
 			if (Input::Thread::Running()) {
 				ImGui::Checkbox(T(TKEY("show_input_graph"), "Show Input Rate Graph"), &this->settings.ShowInputGraph);
-				if (auto _tt = Util::HoverTooltipWrapper())
-					ImGui::Text("%s", T(TKEY("show_input_graph_tooltip"), "Mouse events a second as the input thread reads them, at each rendered frame. The mouse reports only while it moves; a steady line at the mouse's polling rate is what late look draws from."));
+				Util::HoverTip(T(TKEY("show_input_graph_tooltip"), "Mouse events a second as the input thread reads them, at each rendered frame. The mouse reports only while it moves; a steady line at the mouse's polling rate is what late look draws from."));
 			}
 		}
 		weatherPicker();
@@ -559,8 +556,7 @@ void PerformanceOverlay::DrawFrameTiming(float a_width)
 	const auto row = [](const char* a_label, const char* a_tooltip, const std::string& a_value, const std::string& a_detail) {
 		ImGui::TableNextColumn();
 		ImGui::TextUnformatted(a_label);
-		if (auto _tt = Util::HoverTooltipWrapper())
-			ImGui::TextUnformatted(a_tooltip);
+		Util::HoverTip(a_tooltip);
 		ImGui::TableNextColumn();
 		ImGui::TextUnformatted(a_value.c_str());
 		ImGui::TableNextColumn();
@@ -1398,8 +1394,7 @@ std::vector<ColumnConfig> PerformanceOverlay::BuildDrawCallTableColumns(const Me
 			[](const DrawCallRow& row, int) {
 				ImGui::TextUnformatted(row.label.c_str());
 				if (!row.tooltip.empty() && ImGui::IsItemHovered())
-					if (auto _tt = Util::HoverTooltipWrapper())
-						ImGui::TextUnformatted(row.tooltip.c_str());
+					Util::HoverTip(row.tooltip.c_str());
 			},
 			[](const DrawCallRow& a, const DrawCallRow& b, bool asc) { return asc ? (a.label < b.label) : (a.label > b.label); },
 			[legends]() {

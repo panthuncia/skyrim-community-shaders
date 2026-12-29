@@ -225,8 +225,7 @@ void RenderDoc::DrawSettings()
 {
 	ImGui::Checkbox(T(TKEY("enable_capture"), "Enable RenderDoc Capture"), &enableRenderDocCapture);
 
-	if (auto _tt = Util::HoverTooltipWrapper())
-		ImGui::Text("%s", T(TKEY("enable_capture_tooltip"), "Enable RenderDoc frame capture for providing debug captures to the Community Shaders team."));
+	Util::HoverTip(T(TKEY("enable_capture_tooltip"), "Enable RenderDoc frame capture for providing debug captures to the Community Shaders team."));
 
 	bool renderDocCaptureEnabled = enableRenderDocCapture;
 	bool renderDocActive = IsAvailable();

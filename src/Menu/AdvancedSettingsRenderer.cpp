@@ -526,10 +526,9 @@ void AdvancedSettingsRenderer::RenderTestingSection()
 		ImGui::Spacing();
 		if (Util::Button(T("menu.advanced.vram_attribution", "VRAM Attribution")))
 			RenderGraphMemory::OpenWindow();
-		if (auto _tt = Util::HoverTooltipWrapper())
-			ImGui::TextUnformatted(T("menu.advanced.vram_attribution_tooltip",
-				"Every render graph resource with its owner and size, by owner, source or heap, reconciled against the driver's "
-				"heap usage."));
+		Util::HoverTip(T("menu.advanced.vram_attribution_tooltip",
+			"Every render graph resource with its owner and size, by owner, source or heap, reconciled against the driver's "
+			"heap usage."));
 		ImGui::SameLine();
 		if (Util::Button(T("menu.advanced.vram_dump", "Dump VRAM Attribution"))) {
 			const auto path = Vram::WriteJson(::Switches::Directory());
@@ -538,17 +537,15 @@ void AdvancedSettingsRenderer::RenderTestingSection()
 			else
 				logger::info("[VRAM] Wrote VRAM attribution to {}", path.string());
 		}
-		if (auto _tt = Util::HoverTooltipWrapper())
-			ImGui::TextUnformatted(T("menu.advanced.vram_dump_tooltip",
-				"Writes every resource, heap and reconciliation line as JSON next to the Community Shaders log, for comparing runs."));
+		Util::HoverTip(T("menu.advanced.vram_dump_tooltip",
+			"Writes every resource, heap and reconciliation line as JSON next to the Community Shaders log, for comparing runs."));
 		ImGui::SameLine();
 		if (Util::Button(T("menu.advanced.memory_dump", "Dump System Memory Owners")))
 			RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "MemoryOwners",
 				[] { logger::info("[Memory] who holds the process's memory: {}", Diagnostics::Memory::WriteFiles()); });
-		if (auto _tt = Util::HoverTooltipWrapper())
-			ImGui::TextUnformatted(T("menu.advanced.memory_dump_tooltip",
-				"Writes who holds the game's system memory next to the Community Shaders log: allocators, modules, mapped files and video "
-				"memory. With the switch CS_MEMORY_PROFILE=1 also whose code allocated it."));
+		Util::HoverTip(T("menu.advanced.memory_dump_tooltip",
+			"Writes who holds the game's system memory next to the Community Shaders log: allocators, modules, mapped files and video "
+			"memory. With the switch CS_MEMORY_PROFILE=1 also whose code allocated it."));
 
 		ImGui::Spacing();
 		if (Util::LabeledButton("##TestConditions", Icons::TI(MenuIcons::kTestScene), T("menu.advanced.test_conditions", "Test Conditions")))

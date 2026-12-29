@@ -56,10 +56,9 @@ namespace CaptureControls
 			ImGui::TextWrapped("%s", LastSessionText(*end));
 			if (Util::Button(T(TKEY("last_session_package"), "Package its logs")))
 				(void)Recovery::Package();
-			if (auto _tt = Util::HoverTooltipWrapper())
-				ImGui::TextUnformatted(T(TKEY("last_session_tooltip"),
-					"Writes one zip to send to the developer, with that session's logs, crash and hang reports, and a capture that was cut off. "
-					"A crash dump holds small parts of the game's memory, which can include your Windows user name and folder names. Send it only to someone you trust."));
+			Util::HoverTip(T(TKEY("last_session_tooltip"),
+				"Writes one zip to send to the developer, with that session's logs, crash and hang reports, and a capture that was cut off. "
+				"A crash dump holds small parts of the game's memory, which can include your Windows user name and folder names. Send it only to someone you trust."));
 			ImGui::SameLine();
 			if (Util::Button(T(TKEY("last_session_discard"), "Discard")))
 				Recovery::Discard();
@@ -76,11 +75,10 @@ namespace CaptureControls
 			{
 				if (Util::LabeledButton("##Capture", Icons::TI(ICON_TI_FILE_EXPORT), T(TKEY("button"), "Create diagnostic capture")))
 					Capture::Request(static_cast<float>(seconds), false);
-				if (auto _tt = Util::HoverTooltipWrapper())
-					ImGui::TextUnformatted(T(TKEY("button_tooltip"),
-						"Records what Community Shaders is doing for a few seconds and writes one zip to send to the developer. Press it while the "
-						"problem is visible (slow frames, see-through characters), then close the menu: the capture starts two seconds later. The zip "
-						"holds your logs, settings, load order, the programs' DLLs loaded in the game, your hardware and place in the game, and a screenshot."));
+				Util::HoverTip(T(TKEY("button_tooltip"),
+					"Records what Community Shaders is doing for a few seconds and writes one zip to send to the developer. Press it while the "
+					"problem is visible (slow frames, see-through characters), then close the menu: the capture starts two seconds later. The zip "
+					"holds your logs, settings, load order, the programs' DLLs loaded in the game, your hardware and place in the game, and a screenshot."));
 				ImGui::SameLine();
 				ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
 				ImGui::SliderInt("##CaptureSeconds", &seconds, 5, 30, T(TKEY("seconds"), "%d s"));
@@ -122,8 +120,7 @@ namespace CaptureControls
 			globals::menu->GetSettings().LastSettingsSection = std::string(SettingsSectionIds::kCapture);
 			globals::menu->SelectFeatureMenu(std::string(MenuPageIds::kSettings));
 		}
-		if (auto _tt = Util::HoverTooltipWrapper())
-			ImGui::TextUnformatted(T(TKEY("open_tooltip"), "Opens the page that records a problem into one zip to send to the developer."));
+		Util::HoverTip(T(TKEY("open_tooltip"), "Opens the page that records a problem into one zip to send to the developer."));
 	}
 
 	void RequestNow() { Capture::Request(static_cast<float>(seconds), true); }
