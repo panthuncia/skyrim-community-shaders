@@ -36,22 +36,15 @@ def system_times():
 
 def process_time(pid):
     """A process's kernel + user time in 100 ns units, or None."""
-    if not procs.IS_WINDOWS:
-        return None
-    import ctypes
-    from ctypes import wintypes
-    kernel32 = ctypes.windll.kernel32
-    kernel32.OpenProcess.restype = wintypes.HANDLE
-    handle = kernel32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not handle:
-        return None
-    try:
+    with procs.opened(pid) as handle:
+        if not handle:
+            return None
+        import ctypes
+        from ctypes import wintypes
         times = [wintypes.FILETIME() for _ in range(4)]
-        if not kernel32.GetProcessTimes(wintypes.HANDLE(handle), *(ctypes.byref(t) for t in times)):
+        if not ctypes.windll.kernel32.GetProcessTimes(wintypes.HANDLE(handle), *(ctypes.byref(t) for t in times)):
             return None
         return _filetime(times[2]) + _filetime(times[3])
-    finally:
-        kernel32.CloseHandle(wintypes.HANDLE(handle))
 
 
 def busy_tools(game):
