@@ -12,14 +12,13 @@
 namespace SceneRenderer::EngineReleases
 {
 	/**
-	 * DCLF's engine references go through the snapshot retire queue's engine lane (Snapshot/Retire.h). The main
-	 * thread's drain takes them after the update's frame jobs, once the GPU finished the newest render frame begun when they were
-	 * pushed, and hands them to a worker, which only decrements. Dropping the last reference to a scene graph object runs the engine's
-	 * destructors, which belong on its main thread with no engine job running beside them: the last ones go back to the lane.
+	 * DCLF's engine references go through the snapshot retire queue's engine lane (Snapshot/Retire.h). The main thread's drain takes them after
+	 * the update's frame jobs, once the GPU finished the newest render frame begun when they were pushed, and a worker only decrements. A last
+	 * reference runs the engine's destructors, which belong on the main thread with no engine job beside them, so it goes back to the lane.
 	 */
 
-	// Scene work references go back through the retirement chain. A batch arrives here once no publication up to its node lives.
-	// A reader that keeps only a publication's data, not its node, asks Alive. These are the newest publications pushed and released.
+	// A scene work batch arrives here once no publication up to its node lives. These are the newest publications pushed and released, for a
+	// reader that keeps only a publication's data (Alive).
 	inline std::atomic<std::uint64_t> pushedThrough{ 0 };
 	inline std::atomic<std::uint64_t> releasedThrough{ 0 };
 
@@ -31,16 +30,15 @@ namespace SceneRenderer::EngineReleases
 	}
 
 	/**
-	 * @brief Any thread. For a reference held only across an engine job's span (a writer's PRE to its POST), which nothing reads
-	 * afterwards (Snapshot::Retire::Release). Animated cell roots are updated every frame, and their writers' holds would otherwise put
-	 * hundreds of entries a frame on the lane.
+	 * @brief Any thread. For a reference held only across an engine job's span, which nothing reads afterwards (Snapshot::Retire::Release).
+	 * Animated cell roots are updated every frame, and their writers' holds would otherwise put hundreds of entries a frame on the lane.
 	 */
 	inline void Release(RE::NiPointer<RE::NiRefObject>&& a_reference)
 	{
 		Snapshot::Retire::Release(std::move(a_reference));
 	}
 
-	/** @brief Any thread. Many engine references at once. */
+	/** @brief Any thread. */
 	inline void PushReferences(std::vector<RE::NiPointer<RE::NiRefObject>>&& a_references)
 	{
 		struct References
@@ -72,17 +70,15 @@ namespace SceneRenderer::EngineReleases
 	}
 
 	/**
-	 * @brief Any thread. A retired batch's engine references and owners. a_stamp was the last publication that held its node: once
-	 * any of them is let go, releasedThrough covers it. a_plain are owners of memory that holds no engine reference.
-	 * The references and the plain owners are one entry on the lane, which hands them to the worker. The owners, whose release may run
-	 * the engine's destructors, go in slices of kSlice, so the lane's budget can spread them over updates.
-	 * The first entry moves releasedThrough before it lets go of anything, and the lane lets go of a batch's entries in order.
+	 * @brief Any thread. A retired batch. a_stamp was the last publication that held its node. a_plain are owners of memory without engine
+	 * references, which go on one entry with a_references. a_owners go in slices of kSlice, so the lane's budget can spread their destructors
+	 * over updates. The first entry moves releasedThrough before it lets go of anything, and a batch's entries go in order.
 	 */
 	inline void PushRetired(std::uint64_t a_stamp, std::vector<RE::NiPointer<RE::NiRefObject>>&& a_references, std::vector<std::shared_ptr<void>>&& a_owners,
 		std::vector<std::shared_ptr<void>>&& a_plain)
 	{
 		constexpr std::size_t kSlice = 64;
-		/** @brief Moves releasedThrough (the first entry), then lets go of what it holds. Destroyed by the engine lane's drain. */
+		/** @brief Destroyed by the engine lane's drain. */
 		struct Retired
 		{
 			std::uint64_t stamp = 0;  // the first entry's
@@ -115,10 +111,8 @@ namespace SceneRenderer::EngineReleases
 	}
 
 	/**
-	 * @brief Whether no object a_publication names was released. A batch is stamped with the last publication that names its objects, so
-	 * the publication releasedThrough itself is gone. Read in a copy group member or on the main thread: releasedThrough
-	 * moves only after the update's frame jobs, on the main thread, after the update's copy group has ended, and no reference it covers
-	 * is dropped before that. A reader that saw it alive reads before the worker's first decrement.
+	 * @brief Whether no object a_publication names was released. Read in a copy group member or on the main thread: releasedThrough moves only
+	 * after the update's frame jobs, on the main thread, after the copy group has ended, and no reference it covers is dropped before that.
 	 */
 	inline bool Alive(std::uint64_t a_publication) { return releasedThrough.load(std::memory_order_acquire) < a_publication; }
 }

@@ -120,13 +120,15 @@ namespace SceneRenderer::Api
 	struct PaletteRowsExpandWrite
 	{
 		const void* held = nullptr;  // the copy its latest write handed over, valid for the call
-									 // The camera its rows face, valid for the call: the drawn one. For a first-person block, its sample's anchor, from which the render
-		// moves the placement row, and with it the quads' facing and order, to the view it draws.
+
+		// The drawn camera, valid for the call. For a first-person block its sample's anchor, from which the render moves the placement row, and
+		// with it the quads' facing and order, to the view it draws.
 		const PaletteRowsCamera* camera = nullptr;
 		std::uint32_t rows = 0;
 		float* palette = nullptr;  // rows float4s, the block's drawn rows
-								   // In: the rows past which the block's drawn rows are all zero (rows when not known). Out: the same once written. The class writes
-		// rows [0, max(in, out)) only, so a block's unused capacity is not written or sent every render.
+
+		// In and out: the rows past which the drawn rows are all zero (rows when not known). The class writes rows [0, max(in, out)) only, so
+		// a block's unused capacity is not written or sent every render.
 		std::uint32_t liveRows = 0;
 	};
 

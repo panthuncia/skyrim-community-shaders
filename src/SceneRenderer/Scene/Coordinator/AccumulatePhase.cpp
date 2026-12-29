@@ -662,10 +662,10 @@ namespace SceneRenderer::Scene
 		for (const auto* geometry : residentJoining) {
 			++residentStats.failed;
 			const auto entry = tracked.find(const_cast<RE::BSGeometry*>(geometry));
-			const auto cause = entry == tracked.end() || entry->second.objectStamp != objectStamp ? 0u :  // no record
-			                       entry->second.accumulateReasonPass == passSerial ? 1u :
-			                                                                          // a verdict of this pass
-			                                                                          2u;  // material, or extras rows
+			// No record, a verdict of this pass, or else the material or extras rows.
+			const auto cause = entry == tracked.end() || entry->second.objectStamp != objectStamp ? 0u :
+			                   entry->second.accumulateReasonPass == passSerial                   ? 1u :
+			                                                                                        2u;
 			++residentStats.failedBy[cause];
 			if (entry != tracked.end() && entry->second.slot != kNoObjectSlot && IsResidentSlot(entry->second.slot))
 				DropResidentSlot(entry->second.slot, true, "join failed");

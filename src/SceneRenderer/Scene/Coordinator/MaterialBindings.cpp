@@ -1,5 +1,3 @@
-// Coordinator::UpdateMaterialBindings and its helpers. Scene lane.
-
 #include "Internal.h"
 #include "Utils/Zones.h"
 
@@ -36,7 +34,7 @@ namespace SceneRenderer::Scene
 				waiting.insert(waiting.end(), it->second.begin(), it->second.end());
 				mb.inFlight.erase(it);
 			}
-			// The import was superseded by a move meanwhile, so the waiting slots ask again.
+			// A move superseded the import meanwhile, so the waiting slots ask again.
 			if (a_reply.view && DCLF::GpuTextures::Superseded(a_reply.binding.owner.get())) {
 				++mb.stats.superseded;
 				return;
@@ -56,8 +54,8 @@ namespace SceneRenderer::Scene
 			}
 			mb.arrived[a_reply.view] = std::move(a_reply.binding);
 		});
-		// The null bindings are published with the import context that any answer needs, so after the drain every answer taken finds them.
-		// Bind needs them to tell a cube slot from a flat one.
+		// The null bindings are published with the import context that any answer needs, so every answer drained above finds them. Bind needs them
+		// to tell a cube slot from a flat one.
 		TakeFixedBindings();
 		for (const std::uint32_t slot : waiting)
 			ResolveMaterialBinding(slot);
@@ -85,7 +83,6 @@ namespace SceneRenderer::Scene
 
 	struct Coordinator::MaterialTextureBinder
 	{
-		/** @brief One texture or feature slot whose binding changes. */
 		struct Change
 		{
 			std::uint32_t* index = nullptr;
@@ -99,7 +96,7 @@ namespace SceneRenderer::Scene
 		Coordinator& self;
 		std::uint32_t slot;
 		bool wasResolved;
-		const Lookups::MaterialOwners* owners;  // the owners held now (the entry's block, immutable)
+		const Lookups::MaterialOwners* owners;  // the entry's immutable block
 		// Gathered first and applied together, so a material never draws a mix of its previous and new textures.
 		std::array<Change, kPixelTextureSlots + Extensions::kFeatureTextureSlots> changes{};
 		std::uint32_t count = 0;
@@ -125,9 +122,8 @@ namespace SceneRenderer::Scene
 				pending = true;
 				holdable = holdable && owner && a_index != Lookups::kNone;
 			} else if (a_view && !a_feature && fixed && binding.owner) {
-				// Some meshes name a file of another kind than the slot's: the Ebony Mail has a flat picture as its environment map. The shader's
-				// read of such a descriptor is undefined, so the slot reads zero, as it does in D3D11. The slot remembers no view then, since
-				// the owner of a null binding is not a view's import.
+				// Some meshes name a file of another kind than the slot's: the Ebony Mail has a flat picture as its environment map. Such a read is
+				// undefined, so the slot reads zero, as in D3D11. It remembers no view, since the owner of a null binding is not a view's import.
 				using enum DCLF::GpuTextures::ViewKind;
 				if (DCLF::GpuTextures::KindOf(binding.owner.get()) != (a_cube ? Cube : Texture2D)) {
 					binding = a_cube ? fixed->nullCube : fixed->null;
@@ -144,10 +140,10 @@ namespace SceneRenderer::Scene
 			changes[count++] = { &a_index, &a_seen, nullptr, {}, a_feature, true, a_at };
 		}
 
-		/** @brief Whether the entry keeps its whole previous binding: a resolved material waiting on a view each of whose slots had one. */
+		/** @brief A resolved material that waits on views keeps its whole previous binding when each of their slots had one. */
 		bool Hold() const { return pending && holdable && wasResolved; }
 
-		/** @brief Writes every change into the entry. The owners that change go to a_next, marked in the moved masks. */
+		/** @brief The owners that change go to a_next, marked in the moved masks. */
 		void Apply(bool& a_changed, bool& a_ownersChanged, Lookups::MaterialOwners& a_next, std::uint32_t& a_texturesMoved, std::uint32_t& a_featuresMoved)
 		{
 			for (std::uint32_t i = 0; i < count; ++i) {
@@ -236,14 +232,14 @@ namespace SceneRenderer::Scene
 		auto& entry = lookups.materials.Mutable(a_slot);
 		bool changed = false;
 		if (entry.key != key) {
-			entry = {};  // a predecessor incarnation contributes no binding
+			entry = {};
 			entry.key = key;
 			entry.textureIndex.fill(Lookups::kNone);
 			entry.featureIndex.fill(Lookups::kNone);
 			mb.held[a_slot] = 0;
 			changed = true;
 		}
-		// A member joined because its material resolved. It keeps its previous views until the new ones are answered, since nothing else draws it.
+		// A member keeps its previous views until the new ones are answered, since nothing else draws it.
 		const bool wasResolved = entry.resolved;
 		MaterialTextureBinder binder{ *this, a_slot, wasResolved, entry.bindingBlock.get() };
 		const std::uint32_t textureWritten = material.textureWritten & ~(MaterialSources::FrameCharacterLight(key.second) ? 1u << kCharacterLightTexture : 0u);
@@ -260,8 +256,7 @@ namespace SceneRenderer::Scene
 			else
 				binder.Clear(entry.featureIndex[f], true, f, entry.featureViews[f]);
 		}
-		// The material draws its previous binding whole until every view it now names is answered, then switches all its slots at once.
-		// The answers so far are kept, or the cache would let them go while the rest are asked.
+		// It draws its previous binding whole until every view is answered. The answers so far are kept, or the cache would let them go.
 		if (binder.Hold()) {
 			auto& kept = mb.heldAnswers[a_slot];
 			kept.clear();
@@ -273,10 +268,9 @@ namespace SceneRenderer::Scene
 		}
 		mb.heldAnswers.erase(a_slot);
 		bool ownersChanged = false;
-		Lookups::MaterialOwners next;  // the owners that change, sealed into a new block after
+		Lookups::MaterialOwners next;  // the owners that change
 		std::uint32_t texturesMoved = 0, featuresMoved = 0;
 		binder.Apply(changed, ownersChanged, next, texturesMoved, featuresMoved);
-		// It is not drawn until the answer resolves it.
 		const bool pending = binder.pending;
 		if (entry.resolved == pending) {
 			changed = true;
@@ -365,7 +359,6 @@ namespace SceneRenderer::Scene
 		}
 		if (!any)
 			return nullptr;
-		// A material's passes often name the same textures, so its slots share one block.
 		auto& shared = mb.sealed[a_material];
 		if (auto block = shared.lock(); block && block->textures == a_next.textures && block->features == a_next.features && block->height == a_next.height) {
 			++mb.work.sealShared;
@@ -402,7 +395,7 @@ namespace SceneRenderer::Scene
 			}
 			mb.cache.erase(it);
 		}
-		// The material does not keep its textures' views alive, so the slot pins each view. The request takes its own reference at once.
+		// The material does not keep its textures' views alive, so the slot pins each view.
 		auto [waiters, asked] = mb.inFlight.try_emplace(a_view);
 		if (asked) {
 			DCLF::GpuTextures::Get().Request(a_view, a_sourceTag, mb.replies, mb.cookie);
@@ -460,7 +453,6 @@ namespace SceneRenderer::Scene
 			mb.changedMark[slot] = 0;
 			if (slot >= lookups.materials.size())
 				continue;
-			// A retired slot's empty entry has no version, as before it resolved.
 			const std::uint32_t version = lookups.materials[slot].key.first ? lookups.NextVersion() : 0u;
 			lookups.materials.Mutable(slot).version = version;
 			lookups.materialVersions[slot] = version;
