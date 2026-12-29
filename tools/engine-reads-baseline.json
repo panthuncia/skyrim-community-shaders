@@ -67,7 +67,7 @@
   "src/Snapshot/FaceTint.cpp": 2,
   "src/Snapshot/Publication.cpp": 1,
   "src/Snapshot/Retire.cpp": 1,
-  "src/Snapshot/SideEffects.cpp": 14,
+  "src/Snapshot/SideEffects.cpp": 13,
   "src/Snapshot/StealthLights.cpp": 2,
   "src/StallProbe.cpp": 6,
   "src/Testing/ForeignDepth.cpp": 2,
