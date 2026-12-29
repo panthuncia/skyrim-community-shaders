@@ -1178,71 +1178,48 @@ namespace SceneRenderer
 			return state;
 		auto version = std::static_pointer_cast<const DrawPipelines::Impl::SetVersion>(a_catalog.setVersion);
 		state.zGroups = version->zGroupOf;
+		using Built = DrawPipelines::Impl::Built;
+		const auto handleOf = [](const rhi::PipelinePtr& a_pipeline) { return a_pipeline ? a_pipeline->GetHandle() : rhi::PipelineHandle{}; };
+		const auto depthOf = [](const Built& a_built) { return a_built.z ? a_built.z->depth->GetHandle() : rhi::PipelineHandle{}; };
+		// Free indices and groups get null handles, which keeps the arrays by index.
+		const Built none{};
+		const auto builtAt = [&](std::uint32_t a_index) -> const Built& {
+			const auto* built = a_index < version->pipelines.size() ? static_cast<const Built*>(version->pipelines[a_index].get()) : nullptr;
+			return built ? *built : none;
+		};
 		state.zPipelines.reserve(version->zGroupFirst.size());
 		state.zAlphaTested.reserve(version->zGroupFirst.size());
 		for (const auto first : version->zGroupFirst) {
-			// A free group, which no index names.
-			const auto* built = first < version->pipelines.size() ? static_cast<const DrawPipelines::Impl::Built*>(version->pipelines[first].get()) : nullptr;
-			if (!built) {
-				state.zPipelines.emplace_back();
-				state.zAlphaTested.push_back(0);
-				state.zMarkPipelines.emplace_back();
-				state.zFoliageIds.emplace_back();
-				continue;
-			}
-			// Effect pipelines have none.
-			state.zPipelines.push_back(built->z ? built->z->depth->GetHandle() : rhi::PipelineHandle{});
-			state.zAlphaTested.push_back(built->zKey.pixel != 0 ? 1 : 0);
-			state.zMarkPipelines.push_back(built->z ? built->z->mark->GetHandle() : rhi::PipelineHandle{});
-			state.zFoliageIds.push_back(built->foliageIds ? built->foliageIds->GetHandle() : rhi::PipelineHandle{});
+			const auto& built = builtAt(first);
+			state.zPipelines.push_back(depthOf(built));  // effect pipelines have none
+			state.zAlphaTested.push_back(built.zKey.pixel != 0 ? 1 : 0);
+			state.zMarkPipelines.push_back(built.z ? built.z->mark->GetHandle() : rhi::PipelineHandle{});
+			state.zFoliageIds.push_back(handleOf(built.foliageIds));
 		}
-		state.plainColour.reserve(version->pipelines.size());
-		state.plainDepth.reserve(version->pipelines.size());
+		const auto count = static_cast<std::uint32_t>(version->pipelines.size());
 		// Without a deferred family's key these stay empty.
 		bool anyDeferred = false;
-		for (const auto& payload : version->pipelines)
-			if (payload)
-				for (const auto& pipeline : static_cast<const DrawPipelines::Impl::Built*>(payload.get())->pulledDeferred)
-					anyDeferred = anyDeferred || pipeline;
-		state.colour.reserve(version->pipelines.size());
-		state.depth.reserve(version->pipelines.size());
-		for (const auto& payload : version->pipelines) {
-			// Null handles keep the arrays by index.
-			if (!payload) {
-				state.colour.emplace_back();
-				state.depth.emplace_back();
-				state.plainColour.emplace_back();
-				state.plainDepth.emplace_back();
-				state.foliagePose.emplace_back();
-				state.foliageLight.emplace_back();
-				if (anyDeferred)
-					for (std::size_t r = 0; r < Api::kDeferredRanges; ++r) {
-						state.deferred[r].emplace_back();
-						state.deferredAlternate[r].emplace_back();
-						state.deferredStencil[r].push_back(0);
-					}
-				continue;
-			}
-			const auto* built = static_cast<const DrawPipelines::Impl::Built*>(payload.get());
-			const auto& colour = built->pipelines[kColorVariant];
-			state.colour.push_back(colour ? colour->GetHandle() : decltype(colour->GetHandle()){});
-			const auto& depth = built->pipelines[kDepthVariant];
-			state.depth.push_back(depth ? depth->GetHandle() : decltype(depth->GetHandle()){});
-			const auto& pulledColour = built->pulledColour;
-			state.plainColour.push_back(pulledColour ? pulledColour->GetHandle() : decltype(pulledColour->GetHandle()){});
-			state.foliagePose.push_back(built->foliagePose ? built->foliagePose->GetHandle() : rhi::PipelineHandle{});
-			state.foliageLight.push_back(built->foliageLight ? built->foliageLight->GetHandle() : rhi::PipelineHandle{});
-			if (built->foliageLight)
-				state.foliageFrontCCW = built->z->raster.rs.frontCCW;
-			state.plainDepth.push_back(built->pulledDecalDepth ? built->pulledDecalDepth->GetHandle() : built->z ? built->z->depth->GetHandle() :
-																												   rhi::PipelineHandle{});
+		for (std::uint32_t i = 0; i < count; ++i)
+			for (const auto& pipeline : builtAt(i).pulledDeferred)
+				anyDeferred = anyDeferred || pipeline;
+		for (auto* handles : { &state.plainColour, &state.plainDepth, &state.colour, &state.depth })
+			handles->reserve(count);
+		for (std::uint32_t i = 0; i < count; ++i) {
+			const auto& built = builtAt(i);
+			state.colour.push_back(handleOf(built.pipelines[kColorVariant]));
+			state.depth.push_back(handleOf(built.pipelines[kDepthVariant]));
+			state.plainColour.push_back(handleOf(built.pulledColour));
+			state.foliagePose.push_back(handleOf(built.foliagePose));
+			state.foliageLight.push_back(handleOf(built.foliageLight));
+			if (built.foliageLight)
+				state.foliageFrontCCW = built.z->raster.rs.frontCCW;
+			state.plainDepth.push_back(built.pulledDecalDepth ? built.pulledDecalDepth->GetHandle() : depthOf(built));
 			if (anyDeferred)
 				for (std::size_t r = 0; r < Api::kDeferredRanges; ++r) {
-					const auto& deferred = built->pulledDeferred[r];
-					state.deferred[r].push_back(deferred ? deferred->GetHandle() : decltype(deferred->GetHandle()){});
-					const auto& alternate = built->pulledDeferredAlternate[r] ? built->pulledDeferredAlternate[r] : deferred;
-					state.deferredAlternate[r].push_back(alternate ? alternate->GetHandle() : decltype(alternate->GetHandle()){});
-					state.deferredStencil[r].push_back(built->deferredStencil[r]);
+					const auto& alternate = built.pulledDeferredAlternate[r];
+					state.deferred[r].push_back(handleOf(built.pulledDeferred[r]));
+					state.deferredAlternate[r].push_back(handleOf(alternate ? alternate : built.pulledDeferred[r]));
+					state.deferredStencil[r].push_back(built.deferredStencil[r]);
 				}
 		}
 		state.zLayout = impl.zLayout->GetHandle();
