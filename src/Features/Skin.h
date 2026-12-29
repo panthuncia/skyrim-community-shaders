@@ -21,12 +21,7 @@
 
 struct Skin : Feature
 {
-	static Skin* GetSingleton()
-	{
-		static Skin singleton;
-		return &singleton;
-	}
-	/** @brief At start-up: the row in the holder table (Snapshot/Holders.h). */
+	/** @brief Start-up: Skin's rows in the holder table (Snapshot/Holders.h). */
 	static bool RegisterHolders();
 	/** @brief Main thread, at the world's end: drops the geometry entries. */
 	static void LeaveWorld();
