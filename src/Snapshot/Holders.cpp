@@ -26,6 +26,9 @@ namespace Snapshot::Holders
 		constexpr std::uint64_t kSettleDeadlineTicks = 3600;
 		constexpr std::size_t kScopes = 2;
 
+		std::size_t Index(Side a_side) { return static_cast<std::size_t>(a_side); }
+		std::size_t Index(Scope a_scope) { return static_cast<std::size_t>(a_scope); }
+
 		// Rows are only appended: a registration fills its place, then publishes the count, so a count reads the rows it sees without a lock.
 		constexpr std::size_t kMaxRows = 512;
 		struct Table
@@ -65,7 +68,7 @@ namespace Snapshot::Holders
 			std::array<std::atomic<bool>, kSides> answered{};
 			std::atomic<bool> finished{ false };  // one thread evaluates it
 
-			bool Answered(Side a_side) const { return answered[static_cast<std::size_t>(a_side)].load(std::memory_order_acquire); }
+			bool Answered(Side a_side) const { return answered[Index(a_side)].load(std::memory_order_acquire); }
 			bool AllAnswered() const
 			{
 				return std::ranges::all_of(answered, [](const auto& a_side) { return a_side.load(std::memory_order_acquire); });
@@ -131,10 +134,6 @@ namespace Snapshot::Holders
 		std::array<Watch, kMaxRows> g_watches{};
 		std::array<std::uint64_t, kSides> g_watchCalls{};
 
-		std::size_t Index(Side a_side) { return static_cast<std::size_t>(a_side); }
-
-		std::size_t Index(Scope a_scope) { return static_cast<std::size_t>(a_scope); }
-
 		/** @brief A settle request counts only the rows bound to the world. */
 		void CountSide(Request& a_request, Side a_side)
 		{
@@ -158,14 +157,8 @@ namespace Snapshot::Holders
 			for (std::size_t i = 0; i < a_request.counts.size(); ++i) {
 				const auto& row = Rows().rows[i];
 				const auto count = answered[Index(row.side)] ? a_request.counts[i] : Count{};
-				nlohmann::json entry{
-					{ "name", row.name },
-					{ "bound", Name(row.bound) },
-					{ "side", Name(row.side) },
-					{ "items", count.items },
-					{ "bytes", count.bytes },
-					{ "oldest", count.oldest },
-				};
+				nlohmann::json entry{ { "name", row.name }, { "bound", Name(row.bound) }, { "side", Name(row.side) }, { "items", count.items }, { "bytes", count.bytes },
+					{ "oldest", count.oldest } };
 				if (row.limit)
 					entry["limit"] = row.limit;
 				if (row.maxItems)
@@ -282,6 +275,14 @@ namespace Snapshot::Holders
 			return epoch & 1 ? epoch - 1 : epoch;
 		}
 
+		/** @brief The scope's newest end if a_side has still to run its ends for it, else 0. The other sides wait for the Game side's. */
+		std::uint64_t DueEnd(Scope a_scope, Side a_side)
+		{
+			const auto newest = NewestEnd(a_scope);
+			const bool due = Ended(a_scope, a_side) < newest && (a_side == Side::Game || Ended(a_scope, Side::Game) >= newest);
+			return due ? newest : 0;
+		}
+
 		void FinishSettle()
 		{
 			g_settled[Index(Scope::World)].store(g_settle.epoch, std::memory_order_release);
@@ -354,25 +355,7 @@ namespace Snapshot::Holders
 				WakeSides();
 			}
 		}
-	}
 
-	bool Register(const Row& a_row)
-	{
-		auto& table = Rows();
-		const std::scoped_lock held(table.lock);
-		const std::size_t at = table.size.load(std::memory_order_relaxed);
-		if (at >= kMaxRows) {
-			// Never at start-up, where the logger may not exist yet: only a table grown past its size gets here.
-			logger::error("[HOLDERS] the table is full: {} was not registered", a_row.name);
-			return false;
-		}
-		table.rows[at] = a_row;
-		table.size.store(at + 1, std::memory_order_release);
-		return true;
-	}
-
-	namespace
-	{
 		/** @brief Logs a watched queue whose oldest item stays, and a row past its maxItems. */
 		void WatchRows(Side a_side)
 		{
@@ -404,6 +387,21 @@ namespace Snapshot::Holders
 				}
 			}
 		}
+	}
+
+	bool Register(const Row& a_row)
+	{
+		auto& table = Rows();
+		const std::scoped_lock held(table.lock);
+		const std::size_t at = table.size.load(std::memory_order_relaxed);
+		if (at >= kMaxRows) {
+			// Never at start-up, where the logger may not exist yet: only a table grown past its size gets here.
+			logger::error("[HOLDERS] the table is full: {} was not registered", a_row.name);
+			return false;
+		}
+		table.rows[at] = a_row;
+		table.size.store(at + 1, std::memory_order_release);
+		return true;
 	}
 
 	void Service(Side a_side)
@@ -516,23 +514,15 @@ namespace Snapshot::Holders
 
 	bool RunEnds(Scope a_scope, Side a_side)
 	{
-		const auto newest = NewestEnd(a_scope);
-		auto& ended = g_ended[Index(a_scope)][Index(a_side)];
-		if (!newest || ended.load(std::memory_order_acquire) >= newest)
-			return false;
-		// End runs the Game side's ends after it raises the epoch, and the others follow them.
-		if (a_side != Side::Game && Ended(a_scope, Side::Game) < newest)
+		const auto due = DueEnd(a_scope, a_side);
+		if (!due)
 			return false;
 		RunSideEnds(a_side);
-		ended.store(newest, std::memory_order_release);
+		g_ended[Index(a_scope)][Index(a_side)].store(due, std::memory_order_release);
 		return true;
 	}
 
-	bool EndsDue(Scope a_scope, Side a_side)
-	{
-		const auto newest = NewestEnd(a_scope);
-		return newest && Ended(a_scope, a_side) < newest && (a_side == Side::Game || Ended(a_scope, Side::Game) >= newest);
-	}
+	bool EndsDue(Scope a_scope, Side a_side) { return DueEnd(a_scope, a_side) != 0; }
 
 	std::uint64_t Ended(Scope a_scope, Side a_side) { return g_ended[Index(a_scope)][Index(a_side)].load(std::memory_order_acquire); }
 
