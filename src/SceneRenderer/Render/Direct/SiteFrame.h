@@ -59,14 +59,13 @@ namespace SceneRenderer::Direct::detail
 		return a_left.index == a_right.index && a_left.generation == a_right.generation;
 	}
 
-	/** @brief DCLF's own views of the main targets. */
-	struct TargetViews
+	/** @brief The main targets, with DCLF's own views of them. */
+	struct TargetImages
 	{
 		// Keys, and holds for as long as the views live: a Resources address can be reused, and a view of a released image draws into freed
 		// memory.
 		std::array<std::shared_ptr<org::GloballyIndexedResource>, Draws::kColorTargets> native{};
 		std::shared_ptr<org::GloballyIndexedResource> nativeDepth, taaMask, refractionNormals;
-		rhi::DescriptorHeapPtr rtvHeap, dsvHeap;
 		std::uint32_t count = 0;
 		std::array<rhi::DescriptorSlot, Draws::kColorTargets> colours{};
 		std::array<rhi::ResourceHandle, Draws::kColorTargets> colourResources{};
@@ -76,25 +75,17 @@ namespace SceneRenderer::Direct::detail
 		rhi::ResourceHandle maskResource{};
 		rhi::DescriptorSlot refraction{};
 		rhi::ResourceHandle refractionResource{};
+	};
+	struct TargetViews : TargetImages
+	{
+		rhi::DescriptorHeapPtr rtvHeap, dsvHeap;
 		// The views made at commit, with their heaps, when a recording rebinds some to ORG's slots (SiteImages).
 		std::shared_ptr<const void> keep;
 
 		static std::shared_ptr<TargetViews> RebindOf(const std::shared_ptr<const TargetViews>& a_views)
 		{
 			auto views = std::make_shared<TargetViews>();
-			views->native = a_views->native;
-			views->nativeDepth = a_views->nativeDepth;
-			views->taaMask = a_views->taaMask;
-			views->refractionNormals = a_views->refractionNormals;
-			views->count = a_views->count;
-			views->colours = a_views->colours;
-			views->colourResources = a_views->colourResources;
-			views->depth = a_views->depth;
-			views->depthResource = a_views->depthResource;
-			views->mask = a_views->mask;
-			views->maskResource = a_views->maskResource;
-			views->refraction = a_views->refraction;
-			views->refractionResource = a_views->refractionResource;
+			static_cast<TargetImages&>(*views) = *a_views;
 			views->keep = a_views;
 			return views;
 		}
