@@ -161,10 +161,7 @@ uint LodLevel(uint a_root, bool a_main, out bool a_copy)
 		return 3;
 	StructuredBuffer<FadeRootStatic> fadeRoots = ResourceDescriptorHeap[FadeRootsIndex];
 	const FadeRootStatic row = fadeRoots[a_root];
-	StructuredBuffer<FadeNodeState> fadeStates = ResourceDescriptorHeap[FadeStatesIndex];
-	FadeNodeState state = fadeStates[a_root];
-	if (state.Generation != row.Generation)
-		state = SeedState(a_root, row);
+	const FadeNodeState state = RootState(a_root, row);
 	const uint level = min(state.Levels & 0xFu, 3u);
 	a_copy = a_main && ((state.Levels >> 8) & 0x70u) != 0x20u && level < 3 && int(state.Blend * 31.0) > 0;
 	return level;
@@ -359,6 +356,21 @@ void LoadLatch()
 	LoadViewLatch();
 }
 
+// Whether the bound meets every active plane of two sets of six. a_masks holds each set's active planes.
+bool InsidePlaneSets(ByteAddressBuffer a_latch, uint2 a_masks, uint a_planes, float3 a_centre, float a_radius)
+{
+	bool inside = true;
+	[loop] for (uint p = 0; p < 12 && inside; ++p)
+	{
+		const uint mask = p < 6 ? a_masks.x : a_masks.y;
+		if ((mask & (1u << (p % 6))) == 0)
+			continue;
+		const float4 plane = asfloat(a_latch.Load4(a_planes + p * 16));
+		inside = dot(plane.xyz, a_centre) - plane.w >= -a_radius;
+	}
+	return inside;
+}
+
 // Light Limit Fix's shadow mask, as the main pass selects it: lights whose sphere and planes contain the bound, less those that skip
 // landscape and portal-strict lights whose gate the object does not pass.
 uint LocalShadowMask(float3 a_centre, float a_radius, bool a_landscape, uint a_object)
@@ -378,15 +390,7 @@ uint LocalShadowMask(float3 a_centre, float a_radius, bool a_landscape, uint a_o
 		const float reach = sphere.w + a_radius;
 		if (dot(offset, offset) > reach * reach)
 			continue;
-		bool inside = true;
-		[loop] for (uint p = 0; p < 12 && inside; ++p)
-		{
-			const uint planeMask = p < 6 ? head.x : head.y;
-			if ((planeMask & (1u << (p % 6))) == 0)
-				continue;
-			const float4 plane = asfloat(latch.Load4(record + 32 + p * 16));
-			inside = dot(plane.xyz, a_centre) - plane.w >= -a_radius;
-		}
+		bool inside = InsidePlaneSets(latch, head.xy, record + 32, a_centre, a_radius);
 		const uint portalContext = latch.Load(record + 224);
 		if (inside && portalContext != 0 && StrictGateRejects(StrictGatesIndex, LightContextsIndex, ObjectGatesIndex, portalContext - 1, a_object, a_centre, a_radius))
 			inside = false;
@@ -404,17 +408,7 @@ bool InSunCascades(float3 a_centre, float a_radius)
 	[loop] for (uint c = 0; c < cascades; ++c)
 	{
 		const uint record = SunCascadeOffset + kSunRegionHeader + c * kSunCascadeBytes;
-		const uint2 masks = latch.Load2(record);
-		bool inside = true;
-		[loop] for (uint p = 0; p < 12 && inside; ++p)
-		{
-			const uint mask = p < 6 ? masks.x : masks.y;
-			if ((mask & (1u << (p % 6))) == 0)
-				continue;
-			const float4 plane = asfloat(latch.Load4(record + 16 + p * 16));
-			inside = dot(plane.xyz, a_centre) - plane.w >= -a_radius;
-		}
-		if (inside)
+		if (InsidePlaneSets(latch, latch.Load2(record), record + 16, a_centre, a_radius))
 			return true;
 	}
 	return false;
@@ -941,33 +935,26 @@ bool StampFrustum(ByteAddressBuffer a_inputs, uint a_inputOffset, uint a_flags, 
 	RWByteAddressBuffer frustumStamps = ResourceDescriptorHeap[FrustumIndex];
 	// The previous OnVisible verdict, as the engine's cull decides whether to recurse.
 	const uint fadeRoot = a_inputs.Load(a_inputOffset + 48);
-	bool serviced = false;
+	bool decided = false;
 	// Without a state binding the distance test below decides.
-	if (min(~fadeRoot, min(FadeRootsIndex, FadeStatesIndex)) != 0) {
-		serviced = RootDecides(fadeRoot, fadeHidden);
-		if (serviced) {
-			if (a_count) {
-				count.InterlockedAdd(kCountFadeTested, 1, scratch);
-				if (fadeHidden)
-					count.InterlockedAdd(kCountFadeHidden, 1, scratch);
-			}
-		}
-	}
+	if (min(~fadeRoot, min(FadeRootsIndex, FadeStatesIndex)) != 0)
+		decided = RootDecides(fadeRoot, fadeHidden);
 	// OnVisible snaps the fade of a root not in view last frame to 0 past its fade-out distance. Last frame is the last render that stamped, not
 	// stamp - 1: repeat renders and the game half share the step counter.
 	const float4 fade = float4(ObjectRow(a_objectIndex, kObjectFadeNodeRow).xyz, asfloat(a_inputs.Load(a_inputOffset + 60)));
-	if (!serviced && (a_flags & kObjectFadeTest) != 0 && fade.w != 0.0 && FadeEye.w != 0.0) {
+	if (!decided && (a_flags & kObjectFadeTest) != 0 && fade.w != 0.0 && FadeEye.w != 0.0) {
 		const uint previous = frustumStamps.Load(a_objectIndex * 4);
 		const bool wasInView = (previous & kFrustumStampMask) == PreviousVisibilityStamp;
 		const bool wasHidden = wasInView && (previous & kFrustumFadeHidden) != 0;
 		// AE 105506 scales the distance by the camera's LOD factor for a positive fade distance, or by a constant for a negative one.
 		const float distance = length(fade.xyz - FadeEye.xyz) * (fade.w > 0.0 ? FadeEye.w : 1.0);
 		fadeHidden = distance > abs(fade.w) && (!wasInView || wasHidden);
-		if (a_count) {
-			count.InterlockedAdd(kCountFadeTested, 1, scratch);
-			if (fadeHidden)
-				count.InterlockedAdd(kCountFadeHidden, 1, scratch);
-		}
+		decided = true;
+	}
+	if (a_count && decided) {
+		count.InterlockedAdd(kCountFadeTested, 1, scratch);
+		if (fadeHidden)
+			count.InterlockedAdd(kCountFadeHidden, 1, scratch);
 	}
 	frustumStamps.Store(a_objectIndex * 4, VisibilityStamp | (fadeHidden ? kFrustumFadeHidden : 0));
 	return fadeHidden;
@@ -1339,9 +1326,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 			visibility.Store(objectIndex * 4, (VisibilityStamp << kVisibilityStampShift) | kVisibilityColourDrawn | kVisibilityUnpublished);
 	}
 
-	if (cullRejected)
-		return;
-	if (!drawable)
+	if (!draws)
 		return;
 	const uint pipeline = DrawPipeline(drawKey);  // for a shadow view, the draw's bucket
 	// A shadow view's bucket is its pipeline map entry; with a slot map, the pipeline slot's entry.
