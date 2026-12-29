@@ -1,10 +1,8 @@
 // A plugin that goes on storing into the materials it gave: every store is seen after the run that made it, once, and a property is let go
 // as soon as nothing else holds it.
-
+#include "Check.h"
 #include "SceneRenderer/Shading/FollowedWrites.h"
 
-#include <cstdio>
-#include <cstdlib>
 #include <memory>
 #include <vector>
 
@@ -12,14 +10,6 @@ namespace
 {
 	using SceneRenderer::MaterialWrites::FollowedWrites;
 	using SceneRenderer::MaterialWrites::ValuesSeen;
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "FollowedWritesTests: %s\n", a_what);
-		std::abort();
-	}
 
 	/** @brief A property with its material's alpha and its own flags. */
 	struct Property
@@ -99,6 +89,4 @@ int main()
 	Require(dropUnused() == 0 && followed.Size() == 1, "a property the game still holds was dropped");
 	other.reset();
 	Require(dropUnused() == 1 && followed.Size() == 0, "a property only the list held stayed out of the world");
-	std::puts("FollowedWritesTests: passed");
-	return 0;
 }

@@ -1,6 +1,6 @@
 // A capture taken at the load and used at the attach, against hooked writes in every order: WriteStamps and LoadedTable.
 // "LoadedCaptureTests bench" times a write hook's mark.
-
+#include "Check.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedKeys.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedTable.h"
 #include "SceneRenderer/EngineAccess/Capture/WriteStamps.h"
@@ -11,7 +11,6 @@
 #include <barrier>
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -22,14 +21,6 @@
 
 namespace
 {
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "LoadedCaptureTests: %s\n", a_what);
-		std::abort();
-	}
-
 	using Stamps = SceneRenderer::WriteStamps<10>;
 
 	// ---- One object, its hooks, a loader and an attach, as steps that a test can put in any order.
@@ -527,6 +518,4 @@ int main(int a_count, char** a_args)
 	Table();
 	TableLoad();
 	TableRace();
-	std::puts("LoadedCaptureTests: ok");
-	return 0;
 }

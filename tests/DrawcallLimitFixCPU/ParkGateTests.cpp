@@ -1,12 +1,11 @@
 // The render thread's park handshake (RenderGraph/Native/ParkGate.h) with several parkers and a main thread that keeps letting it go on.
+#include "Check.h"
 #include "RenderGraph/Native/ParkGate.h"
 
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <thread>
 
 using RenderGraph::Engine::Native::ParkGate;
@@ -14,14 +13,6 @@ using namespace std::chrono_literals;
 
 namespace
 {
-	void Check(bool a_ok, const char* a_what)
-	{
-		if (a_ok)
-			return;
-		std::fprintf(stderr, "ParkGateTests: %s\n", a_what);
-		std::exit(1);
-	}
-
 	/** Stands in for the render thread: frames without a pause, until it is told to stop. */
 	struct Renderer
 	{
@@ -56,8 +47,8 @@ namespace
 	void NothingToWaitFor()
 	{
 		ParkGate gate;
-		Check(gate.Stands(), "a thread that does not exist stands");
-		Check(!gate.Running(), "a thread that does not exist does not run");
+		Require(gate.Stands(), "a thread that does not exist stands");
+		Require(!gate.Running(), "a thread that does not exist does not run");
 		gate.Park();
 	}
 
@@ -71,14 +62,14 @@ namespace
 			for (auto& parker : parkers)
 				parker = std::thread([&] {
 					renderer.gate.Park();
-					Check(!renderer.inFrame.load(), "a parker returned while the frame still ran");
+					Require(!renderer.inFrame.load(), "a parker returned while the frame still ran");
 				});
 			for (auto& parker : parkers)
 				parker.join();
-			Check(renderer.gate.Stands() && !renderer.gate.Running(), "the thread runs on after a park");
+			Require(renderer.gate.Stands() && !renderer.gate.Running(), "the thread runs on after a park");
 			const auto frames = renderer.frames.load();
 			renderer.gate.Park();
-			Check(renderer.frames.load() == frames, "a frame was drawn while the thread stood");
+			Require(renderer.frames.load() == frames, "a frame was drawn while the thread stood");
 			renderer.Publish();
 		}
 		renderer.Stop();
@@ -129,7 +120,7 @@ namespace
 		gate.Park();  // a later producer does not wait for the dialog either
 		answered.store(true);
 		std::this_thread::sleep_for(20ms);
-		Check(!left.load(), "the thread left the dialog during the close's work");
+		Require(!left.load(), "the thread left the dialog during the close's work");
 		gate.EndClose();
 		while (!left.load())
 			std::this_thread::yield();
@@ -146,5 +137,4 @@ int main()
 	ParkersTogether();
 	PublishesMeanwhile();
 	CloseInDialog();
-	std::puts("ParkGateTests passed");
 }

@@ -989,6 +989,4 @@ int main(int a_count, char** a_arguments)
 		return 0;
 	if (a_count == 1)
 		MutationsAreNoticed();
-	std::puts("SceneWritesTests: passed");
-	return 0;
 }

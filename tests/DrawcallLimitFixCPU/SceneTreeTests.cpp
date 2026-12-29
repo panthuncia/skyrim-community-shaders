@@ -1,10 +1,8 @@
 // Whatever order the hooks' messages arrive in, the tree ends as a small engine's graph.
-
+#include "Check.h"
 #include "SceneRenderer/Gpu/SceneTree.h"
 #include "SceneRenderer/Gpu/SceneTreeCheck.h"
 
-#include <cstdio>
-#include <cstdlib>
 #include <functional>
 #include <map>
 #include <random>
@@ -16,17 +14,6 @@ namespace
 {
 	using namespace SceneRenderer;
 	using namespace SceneRenderer::ScenePublish;
-
-	std::string g_case;
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "SceneTreeTests: %s (%s)\n", a_what, g_case.c_str());
-		std::fflush(stderr);
-		std::abort();
-	}
 
 	struct Types
 	{
@@ -812,5 +799,4 @@ int main()
 	LeftStaysKnown();
 	GatesNumber();
 	RandomRuns();
-	std::puts("SceneTreeTests: passed");
 }

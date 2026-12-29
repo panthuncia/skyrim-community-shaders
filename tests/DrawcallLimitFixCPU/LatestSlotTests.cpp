@@ -2,7 +2,6 @@
 #include "Check.h"
 #include "RenderGraph/Async/LatestSlot.h"
 
-#include <cstdio>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -65,7 +64,5 @@ int main()
 	Joins();
 	Replaces();
 	Threads();
-	if (!failures)
-		std::printf("all passed\n");
 	return failures ? 1 : 0;
 }

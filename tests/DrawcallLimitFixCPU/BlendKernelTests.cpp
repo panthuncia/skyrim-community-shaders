@@ -1,6 +1,6 @@
 // The presentation blend's kernels against the scalar reference, bit for bit, on every instruction set the CPU has. Only the matrices a
 // kernel leaves to the caller (a turn that may need the slerp, a hidden bound) may differ.
-
+#include "Check.h"
 #include "SceneRenderer/Gpu/Blend/Reference.h"
 #include "SceneRenderer/Gpu/Blend/Tracks.h"
 
@@ -8,7 +8,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <random>
 #include <string>
@@ -18,14 +17,6 @@ using namespace SceneRenderer::Blend;
 
 namespace
 {
-#define CHECK(a_condition)                                                \
-	do {                                                                  \
-		if (!(a_condition)) {                                             \
-			std::printf("%s:%d: %s\n", __FILE__, __LINE__, #a_condition); \
-			std::exit(1);                                                 \
-		}                                                                 \
-	} while (false)
-
 	// The kernels one value at a time: what every instruction set has to match. It leaves only hidden rows to redo.
 
 	/** @brief Matrix a_lane of a_group: its 3x3 part and its translation. */
@@ -555,5 +546,4 @@ int main(int a_count, char** a_args)
 		for (const Level level : levels)
 			Time(Of(level), org::cpu::NameOf(level));
 	}
-	std::puts("ok");
 }

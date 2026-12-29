@@ -1,11 +1,10 @@
 // DecrementUnlessLast (Snapshot/SharedCount.h) beside other droppers: the worker never frees an object, and none is leaked or freed twice.
-
+#include "Check.h"
 #include "Snapshot/SharedCount.h"
 
 #include <atomic>
 #include <barrier>
 #include <cstdio>
-#include <cstdlib>
 #include <thread>
 #include <vector>
 
@@ -32,14 +31,6 @@ namespace
 			a_object.freedBy.store(a_who);
 			a_object.freed.fetch_add(1);
 		}
-	}
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "SharedCountTests: %s\n", a_what);
-		std::abort();
 	}
 }
 
@@ -97,5 +88,4 @@ int main()
 	Require(handedBack && droppedByWorker, "the race never went both ways");
 	std::printf("SharedCountTests passed (%llu dropped by the worker, %llu handed back)\n", static_cast<unsigned long long>(droppedByWorker),
 		static_cast<unsigned long long>(handedBack));
-	return 0;
 }

@@ -80,5 +80,4 @@ int main()
 		return EXIT_FAILURE;
 	}
 	std::printf("water passes: every frame draws what GetRenderPasses picks\n");
-	return EXIT_SUCCESS;
 }

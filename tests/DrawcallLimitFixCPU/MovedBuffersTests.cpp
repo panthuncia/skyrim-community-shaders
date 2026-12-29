@@ -1,13 +1,12 @@
 // A buffer's move must reach every user that keeps its place across frames, whenever it gets to look, and the index pool must never copy
 // from a place nobody leases any more.
-
+#include "Check.h"
 #include "SceneRenderer/Gpu/MovedBuffers.h"
 #include "SceneRenderer/Render/Resources/IndexRanges.h"
 #include "SceneRenderer/Scene/Coordinator/State/BufferSlots.h"
 
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
 #include <optional>
 #include <set>
 #include <unordered_map>
@@ -21,14 +20,6 @@ namespace
 {
 	using SceneRenderer::MovedBuffers;
 	using SceneRenderer::Draws::IndexRanges;
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "MovedBuffersTests: %s\n", a_what);
-		std::abort();
-	}
 
 	struct Place
 	{
@@ -473,5 +464,4 @@ int main()
 	MoveAndRelayout();
 	LargeIndexBuffer();
 	Cost();
-	return 0;
 }

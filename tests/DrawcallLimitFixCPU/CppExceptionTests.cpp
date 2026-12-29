@@ -1,9 +1,7 @@
 // What an unhandled C++ exception says, read from its exception record as the crash handler's filter does.
-
-#undef NDEBUG
+#include "Check.h"
 #include "Utils/CppException.h"
 
-#include <cassert>
 #include <stdexcept>
 #include <string>
 
@@ -49,16 +47,15 @@ namespace
 int main()
 {
 	Run([] { throw std::runtime_error("Out of descriptor heap space"); });
-	assert(described && std::string(text.what) == "Out of descriptor heap space" && std::string(text.type).find("runtime_error") != std::string::npos);
+	CHECK(described && std::string(text.what) == "Out of descriptor heap space" && std::string(text.type).find("runtime_error") != std::string::npos);
 	Run([] { throw Second(); });
-	assert(described && std::string(text.what) == "second base's message" && std::string(text.type).find("Second") != std::string::npos);
+	CHECK(described && std::string(text.what) == "second base's message" && std::string(text.type).find("Second") != std::string::npos);
 	Run([] { throw Virtual(); });
-	assert(described && std::string(text.what) == "a virtual base's message");
+	CHECK(described && std::string(text.what) == "a virtual base's message");
 	Run([] { throw std::runtime_error(std::string(5000, 'x')); });
-	assert(described && std::string(text.what) == std::string(sizeof(text.what) - 1, 'x'));
+	CHECK(described && std::string(text.what) == std::string(sizeof(text.what) - 1, 'x'));
 	Run([] { throw 5; });
-	assert(described && !*text.what && std::string(text.type) == ".H");
+	CHECK(described && !*text.what && std::string(text.type) == ".H");
 	Run([] { *static_cast<volatile int*>(nullptr) = 0; });
-	assert(!described);
-	return 0;
+	CHECK(!described);
 }

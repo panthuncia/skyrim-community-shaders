@@ -1,11 +1,9 @@
 // When an upscaler that was switched off is freed (UpscalerMemory): never while an evaluate of it can still run.
-
+#include "Check.h"
 #include "Features/Upscaling/UpscalerMemory.h"
 
 #include <array>
 #include <atomic>
-#include <cstdio>
-#include <cstdlib>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -18,14 +16,6 @@
 namespace
 {
 	using Kind = UpscalerMemory::Kind;
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "UpscalerMemoryTests: %s\n", a_what);
-		std::abort();
-	}
 
 	struct Ended
 	{
@@ -199,5 +189,4 @@ int main()
 {
 	Orders();
 	Threads();
-	return 0;
 }

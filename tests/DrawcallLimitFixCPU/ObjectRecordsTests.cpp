@@ -1,6 +1,6 @@
 // The object records (ObjectRecords.h) with the repeats left out against the same records with every one of them sent: whatever the threads do
 // between each other's steps, each table gives its readers the same values, and the readers that go by the list of changes miss none.
-
+#include "Check.h"
 // The engine types the records' billboard rows name.
 namespace RE
 {
@@ -18,7 +18,6 @@ namespace RE
 
 #include <array>
 #include <cstdio>
-#include <cstdlib>
 #include <deque>
 #include <functional>
 #include <map>
@@ -32,17 +31,6 @@ namespace
 	using namespace SceneRenderer::WriterPublish;
 	using Clock = Simulation::Publication::Clock;
 	using Geometry = const RE::BSGeometry*;
-
-	unsigned g_seed = 0;
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "ObjectRecordsTests: %s (seed %u)\n", a_what, g_seed);
-		std::fflush(stderr);
-		std::abort();
-	}
 
 	// The rows of a geometry under one billboard. What they hold doesn't matter here.
 	const SceneRenderer::PlacementRows::Turn kTurn = std::make_shared<const SceneRenderer::PlacementRows::TurnRows>(8);
@@ -329,9 +317,10 @@ int main()
 {
 	std::uint64_t leftOut = 0;
 	constexpr unsigned kRuns = 400;
-	for (g_seed = 1; g_seed <= kRuns; ++g_seed)
-		leftOut += Game(g_seed).Run();
+	for (unsigned seed = 1; seed <= kRuns; ++seed) {
+		g_case = "seed " + std::to_string(seed);
+		leftOut += Game(seed).Run();
+	}
 	Require(leftOut / kRuns > 20, "too few repeats to tell anything");
 	std::printf("ObjectRecordsTests: passed, %llu%% of the records left out\n", static_cast<unsigned long long>(leftOut / kRuns));
-	return 0;
 }

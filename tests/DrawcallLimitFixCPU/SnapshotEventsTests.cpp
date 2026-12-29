@@ -2,8 +2,6 @@
 #include "Check.h"
 #include "Snapshot/Events.h"
 
-#include <cstdio>
-
 using Snapshot::Event;
 using Snapshot::Events;
 
@@ -72,7 +70,5 @@ int main()
 	FlagsJoinAndCountsAdd();
 	TheNewerSizeWins();
 	ThreeInARow();
-	if (!failures)
-		std::printf("all passed\n");
 	return failures ? 1 : 0;
 }

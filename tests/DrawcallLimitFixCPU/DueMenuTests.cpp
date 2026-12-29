@@ -1,9 +1,7 @@
 // A menu's call that is made later in the frame goes to a menu that is still open, never to one closed in between (DueMenu).
-
+#include "Check.h"
 #include "EnginePorts/Scaleform/DueMenu.h"
 
-#include <cstdio>
-#include <cstdlib>
 #include <memory>
 #include <new>
 #include <vector>
@@ -11,14 +9,6 @@
 namespace
 {
 	using RenderGraph::Engine::Scaleform::DueMenu;
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "DueMenuTests: %s\n", a_what);
-		std::abort();
-	}
 
 	struct Menu
 	{
@@ -65,5 +55,4 @@ int main()
 	stack.pop_back();
 	stack.push_back(MadeAt<Other>(place));
 	Require(!due.Take(stack), "another menu at the same address gets no call");
-	return 0;
 }

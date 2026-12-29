@@ -1,7 +1,7 @@
+#include "Check.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBytecode.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalContextAtlas.h"
 
-#include <cassert>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -44,7 +44,7 @@ namespace
 			}
 			pc = result ? op.yes : op.no;
 		}
-		assert(false);
+		CHECK(false);
 		return false;
 	}
 
@@ -76,14 +76,14 @@ namespace
 			for (std::uint32_t i = 0; i < compact.instructions.size(); ++i) {
 				const auto& op = compact.instructions[i];
 				if (op.kind == kPortal || op.kind == kOccluder)
-					assert(op.yes > i && op.no > i);
+					CHECK(op.yes > i && op.no > i);
 			}
 			for (unsigned q = 0; q < 200; ++q) {
 				const float c[]{ value(random), value(random), value(random) };
 				const float r = std::abs(value(random));
 				const auto expected = OneByOne(ops, sets, c, r);
-				assert(expected == Run<Set>(compact, sets, c, r));
-				assert(expected == Run<Set>(compact, sets, c, r, true));
+				CHECK(expected == Run<Set>(compact, sets, c, r));
+				CHECK(expected == Run<Set>(compact, sets, c, r, true));
 			}
 		}
 	}
@@ -102,8 +102,8 @@ namespace
 					const float c[]{ x, 0, 0 };
 					for (float r : { 0.0f, 1.0f }) {
 						const auto expected = OneByOne(ops, std::span(&set, 1), c, r);
-						assert(expected == Run<Set>(compact, std::span(&set, 1), c, r));
-						assert(expected == Run<Set>(compact, std::span(&set, 1), c, r, true));
+						CHECK(expected == Run<Set>(compact, std::span(&set, 1), c, r));
+						CHECK(expected == Run<Set>(compact, std::span(&set, 1), c, r, true));
 					}
 				}
 			}
@@ -119,7 +119,7 @@ namespace
 			} catch (const std::logic_error&) {
 				rejected = true;
 			}
-			assert(rejected);
+			CHECK(rejected);
 		};
 		invalid({}, 0);
 		invalid({ { kPortal, 0, 2 }, { 0 }, { kReject } }, 1);
@@ -132,14 +132,14 @@ namespace
 			deep[2 * i] = { kPortal, 2 * i + 2, 2 * i + 2 };
 		deep.back().word = kAccept;
 		const auto compact = Lower<Op>(deep, 0, 1);
-		assert(compact.maxSteps == 1025);
+		CHECK(compact.maxSteps == 1025);
 		const Set empty;
 		const float c[]{ 0, 0, 0 };
-		assert(Run<Set>(compact, std::span(&empty, 1), c, 1));
+		CHECK(Run<Set>(compact, std::span(&empty, 1), c, 1));
 		// A rejected stream's published replacement accepts every bound, in both traversals, without plane sets.
 		const auto accept = AcceptAll();
-		assert(accept.instructions.size() == 1 && accept.maxSteps == 1);
-		assert(Run<Set>(accept, {}, c, 1) && Run<Set>(accept, {}, c, 0, true));
+		CHECK(accept.instructions.size() == 1 && accept.maxSteps == 1);
+		CHECK(Run<Set>(accept, {}, c, 1) && Run<Set>(accept, {}, c, 0, true));
 	}
 }
 
@@ -160,7 +160,7 @@ int main()
 		light->walkSphere = { 1, 2, 3, 4 };
 		const std::array<ContextHold, 2> contexts{ camera, light };
 		const auto atlas = EncodeContexts(contexts, 0x12345678abcdef01ull);
-		assert(ValidateContexts(atlas, 17) == 0x12345678abcdef01ull);
+		CHECK(ValidateContexts(atlas, 17) == 0x12345678abcdef01ull);
 		const auto malformed = [&](std::vector<std::uint32_t> words, std::uint32_t frame = 17) {
 			bool failed = false;
 			try {
@@ -168,7 +168,7 @@ int main()
 			} catch (const std::logic_error&) {
 				failed = true;
 			}
-			assert(failed);
+			CHECK(failed);
 		};
 		malformed(atlas, 18);
 		auto broken = atlas;
@@ -193,40 +193,40 @@ int main()
 		broken[20]++;
 		malformed(broken);
 		malformed({ 0, 0, 0 });
-		assert(ValidateContexts(EncodeContexts({}, 7), 17) == 7);
+		CHECK(ValidateContexts(EncodeContexts({}, 7), 17) == 7);
 		auto newer = EncodeContexts(contexts, 0x12345678abcdef02ull);
-		assert(ValidateContexts(newer, 17) != ValidateContexts(atlas, 17));
+		CHECK(ValidateContexts(newer, 17) != ValidateContexts(atlas, 17));
 		broken = atlas;
 		broken[broken[4 + 6] / 4 + DCLF::kPortalSetBytes / 4 + 1] = UINT32_MAX;
 		malformed(broken);
 		auto noGraph = std::make_shared<Context>();
 		noGraph->frame = 17;
 		noGraph->programs.resize(DCLF::kPortalHeaderBytes / 4);
-		assert(ValidateContexts(EncodeContexts(std::array<ContextHold, 1>{ noGraph }, 9), 17) == 9);
+		CHECK(ValidateContexts(EncodeContexts(std::array<ContextHold, 1>{ noGraph }, 9), 17) == 9);
 
-		assert(atlas[0] == 2 && atlas[1] == 2);
+		CHECK(atlas[0] == 2 && atlas[1] == 2);
 		std::array<std::uint32_t, 16> words;
 		std::copy_n(atlas.begin() + 4, 16, words.begin());
 		const auto first = std::bit_cast<ContextEntry>(words);
-		assert(first.frame == 17 && first.firstBucket == 0 && first.programsBase == 16 + 2 * 64);
-		assert(first.generationLo == 0x9abcdef0 && first.generationHi == 0x12345678);
-		assert(first.roomsGenerationLo == 0x10123456 && first.roomsGenerationHi == 0x98765432);
+		CHECK(first.frame == 17 && first.firstBucket == 0 && first.programsBase == 16 + 2 * 64);
+		CHECK(first.generationLo == 0x9abcdef0 && first.generationHi == 0x12345678);
+		CHECK(first.roomsGenerationLo == 0x10123456 && first.roomsGenerationHi == 0x98765432);
 		std::copy_n(atlas.begin() + 20, 16, words.begin());
 		const auto second = std::bit_cast<ContextEntry>(words);
-		assert(second.firstBucket == 1 && second.flags == (kContextPoint | kContextStrict));
-		assert(second.walkSphere == light->walkSphere);
-		assert(second.programsBase == first.programsBase + camera->programs.size() * 4);
-		assert(std::equal(light->programs.begin(), light->programs.end(), atlas.begin() + second.programsBase / 4));
+		CHECK(second.firstBucket == 1 && second.flags == (kContextPoint | kContextStrict));
+		CHECK(second.walkSphere == light->walkSphere);
+		CHECK(second.programsBase == first.programsBase + camera->programs.size() * 4);
+		CHECK(std::equal(light->programs.begin(), light->programs.end(), atlas.begin() + second.programsBase / 4));
 		camera->programs[0] = 123;  // Published atlas owns its words independently of future snapshots.
-		assert(atlas[first.programsBase / 4] == 0);
-		assert(EncodeContexts({}).size() == 4);
+		CHECK(atlas[first.programsBase / 4] == 0);
+		CHECK(EncodeContexts({}).size() == 4);
 		bool rejected = false;
 		try {
 			(void)EncodeContexts(std::array<ContextHold, 1>{ nullptr });
 		} catch (const std::logic_error&) {
 			rejected = true;
 		}
-		assert(rejected);
+		CHECK(rejected);
 		auto incomplete = std::make_shared<Context>();
 		incomplete->programs.resize(DCLF::kPortalHeaderBytes / 4);
 		incomplete->programs[DCLF::kPortalSetBytes / 4] = 1;
@@ -236,7 +236,7 @@ int main()
 		} catch (const std::logic_error&) {
 			rejected = true;
 		}
-		assert(rejected);
+		CHECK(rejected);
 	}
 	Differential();
 	Boundaries();

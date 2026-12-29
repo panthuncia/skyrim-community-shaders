@@ -2,7 +2,6 @@
 #include "Check.h"
 #include "EnginePorts/ImageSpace/DisplacementSlots.h"
 
-
 using RenderGraph::Engine::ImageSpace::DisplacementPass;
 using RenderGraph::Engine::ImageSpace::SlotCursor;
 using RenderGraph::Engine::ImageSpace::SlotWritesSecond;

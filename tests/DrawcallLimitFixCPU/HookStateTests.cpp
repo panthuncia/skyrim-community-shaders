@@ -1,5 +1,5 @@
 // What the write hooks share without a lock: the numbers they hold open (NumberHolds.h), the listed objects (KeyCounts.h) and the scene's lights (SceneLights.h).
-
+#include "Check.h"
 #include "SceneRenderer/EngineAccess/Capture/ChangeOrder.h"
 #include "SceneRenderer/EngineAccess/Capture/KeyCounts.h"
 #include "SceneRenderer/EngineAccess/Capture/NumberHolds.h"
@@ -12,8 +12,6 @@
 #include <Windows.h>
 
 #include <array>
-#include <cstdio>
-#include <cstdlib>
 #include <functional>
 #include <random>
 #include <set>
@@ -24,17 +22,6 @@ namespace
 {
 	using namespace SceneRenderer;
 	using namespace SceneRenderer::ScenePublish;
-
-	std::string g_case;
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "HookStateTests: %s (%s)\n", a_what, g_case.c_str());
-		std::fflush(stderr);
-		std::abort();
-	}
 
 	// ---- NumberHolds ----
 
@@ -722,6 +709,4 @@ int main()
 	ADetachedLightIsNoDifference();
 	ALightWrittenWithNoHookIsFollowed();
 	LightsEndWithWhatTheEngineHolds();
-	std::puts("HookStateTests: passed");
-	return 0;
 }

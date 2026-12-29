@@ -1,11 +1,9 @@
 // The rewrites that turn the engine's shaders into the pulled builds' (PulledSource.cpp, and FrameSource.cpp on D3D12). A shader line they
 // don't know has to be an error with that line, never a wrong read or a source that is cut short.
-
+#include "Check.h"
 #include "SceneRenderer/Gpu/Pipelines/FrameSource.h"
 #include "SceneRenderer/Gpu/Pipelines/PulledSource.h"
 
-#include <cstdio>
-#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -13,14 +11,6 @@
 namespace
 {
 	using namespace SceneRenderer;
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "SourceRewriteTests: %s\n", a_what);
-		std::abort();
-	}
 
 	bool Has(const std::string& a_text, std::string_view a_part) { return a_text.find(a_part) != std::string::npos; }
 
@@ -81,5 +71,4 @@ int main()
 	PulledResources();
 	PulledErrors();
 	Frame();
-	std::printf("SourceRewriteTests passed\n");
 }

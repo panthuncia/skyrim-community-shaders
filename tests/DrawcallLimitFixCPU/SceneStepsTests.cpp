@@ -1,6 +1,6 @@
 // The hand-overs around a step's scene table, in every order of their steps: a cut from the main thread to the lane (RunLaneNow), the lane to
 // its readers (Promised), the sampling jobs on the frame values' chain (ValuesChain.h), and what a job finds in its values (SceneValues.h).
-
+#include "Check.h"
 #include "SceneRenderer/Gpu/SceneSteps.h"
 #include "SceneRenderer/Gpu/SceneValues.h"
 #include "SceneRenderer/Gpu/ValuesChain.h"
@@ -11,7 +11,6 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <functional>
 #include <map>
 #include <memory>
@@ -25,17 +24,6 @@
 namespace
 {
 	using namespace SceneRenderer;
-
-	std::string g_order;  // for a failure's message
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "SceneStepsTests: %s (order %s)\n", a_what, g_order.c_str());
-		std::fflush(stderr);
-		std::abort();
-	}
 
 	/** @brief Runs two threads one step at a time, up to the code's Points::At. Bit n of the order says which side takes the n-th step. */
 	class Turns
@@ -97,7 +85,7 @@ namespace
 	{
 		int most = 0;
 		for (std::uint32_t order = 0; order < (1u << a_turns); ++order) {
-			g_order = std::string(a_name) + " " + std::to_string(order);
+			g_case = std::string(a_name) + " " + std::to_string(order);
 			most = (std::max)(most, a_test(order));
 		}
 		Require(most <= a_turns, "the test doesn't reach every order: raise its turns");
@@ -207,7 +195,7 @@ namespace
 	void CutWhileAWakeWaits()
 	{
 		Lane lane;
-		g_order = "a waiting wake";
+		g_case = "a waiting wake";
 		Require(lane.pump.Notify() && lane.queued.size() == 1, "the lane's wake is queued");
 		lane.Send(1);
 		lane.Send(2);
@@ -271,7 +259,7 @@ namespace
 	void CutsShareATable()
 	{
 		for (std::size_t count = 1; count <= 5; ++count) {
-			g_order = std::to_string(count) + " cuts";
+			g_case = std::to_string(count) + " cuts";
 			Sharing s;
 			for (std::size_t i = 0; i < count; ++i)
 				s.Cut();
@@ -283,7 +271,7 @@ namespace
 			Require(s.called.size() == count + 2 && std::ranges::is_sorted(s.called), "the readers are called in the order of the cuts");
 			Require(!s.Make([] {}) && s.tables.size() == 2, "no table without a cut");
 		}
-		g_order = "a slow lane";
+		g_case = "a slow lane";
 		Sharing s;
 		s.Cut();
 		for (int table = 0; table < 100; ++table) {
@@ -322,7 +310,7 @@ namespace
 	{
 		using Condition = ValuesChain::Condition;
 		for (const bool tableFirst : { false, true }) {
-			g_order = tableFirst ? "table, then group" : "group, then table";
+			g_case = tableFirst ? "table, then group" : "group, then table";
 			Chain c;
 			c.chain.PushSampling(1, c.Job("s1"));
 			Require(c.ran.empty(), "a pushed sampling job waits");
@@ -333,7 +321,7 @@ namespace
 			Require(!c.chain.Meet(1, Condition::Table), "a job that ran is not on the chain");
 		}
 		{
-			g_order = "a later job is ready first";
+			g_case = "a later job is ready first";
 			Chain c;
 			c.chain.PushSampling(1, c.Job("s1"));
 			c.chain.PushSampling(2, c.Job("s2"));
@@ -345,7 +333,7 @@ namespace
 			Require(c.Ran({ "s1", "s2" }), "they run in kick order");
 		}
 		{
-			g_order = "uploads";
+			g_case = "uploads";
 			Chain c;
 			c.chain.PushSampling(1, c.Job("s1"));
 			c.chain.PushUpload(1, c.Job("u1"));
@@ -363,7 +351,7 @@ namespace
 			Require(c.Ran({ "s1", "u1", "u1b", "s2", "u2", "u1c" }), "the rest runs in order");
 		}
 		{
-			g_order = "the table's wait";
+			g_case = "the table's wait";
 			Chain c;
 			c.chain.PushSampling(1, c.Job("s1"));
 			(void)c.chain.Meet(1, Condition::Table);
@@ -389,7 +377,7 @@ namespace
 	/** @brief A version never changes under its reader, and each is what was written up to it. */
 	void ValuesAtRandom()
 	{
-		g_order = "random";
+		g_case = "random";
 		std::mt19937 random(7);
 		ScenePublish::ValueCopies<Values> copies;
 		std::map<const void*, int> numbers;
@@ -446,7 +434,7 @@ namespace
 
 	void UnusedCopiesGo()
 	{
-		g_order = "unused copies";
+		g_case = "unused copies";
 		ScenePublish::ValueCopies<Values> copies;
 		std::vector<ScenePublish::ValueCopies<Values>::Sealed> held;
 		const auto write = [&](int a_value) {
@@ -536,7 +524,7 @@ namespace
 				missing += std::ranges::any_of(plans, [&](int a_object) { return !written.values->Find<0>(Key(static_cast<std::size_t>(a_object))); });
 				return turns;
 			});
-			g_order = cutLast ? "adopt, then cut" : "cut, then adopt";
+			g_case = cutLast ? "adopt, then cut" : "cut, then adopt";
 			Require((missing == 0) == cutLast, cutLast ? "a plan names an object that its values lack" : "the test doesn't show the fault of the other order");
 		}
 	}
@@ -588,10 +576,10 @@ namespace
 				lost += row != 12;
 				return turns;
 			});
-			g_order = byValues ? "due by the values' changes" : "due by the writers' keys";
+			g_case = byValues ? "due by the values' changes" : "due by the writers' keys";
 			Require((lost == 0) == byValues, byValues ? "a row stays at an old value" : "the test doesn't show the fault of the keys");
 		}
-		g_order = "a missed version";
+		g_case = "a missed version";
 		std::uint64_t seen = 3;
 		int all = 0, some = 0;
 		const auto since = [&](std::uint64_t a_number) { ScenePublish::SinceSeen(a_number, seen, 0, [&](int) { ++some; }, [&] { ++all; }); };
@@ -606,7 +594,7 @@ namespace
 	/** @brief Each row moves once for a write, whoever else reads it and however many jobs get one version. */
 	void RowsComeToRest()
 	{
-		g_order = "rest";
+		g_case = "rest";
 		// Two rows of one object, as a mover and as a written item.
 		ScenePublish::SampledWrite one, two;
 		Require(!one.Rests(5) && !two.Rests(5), "a row rests though it never showed the write");
@@ -633,6 +621,4 @@ int main()
 	TwoSenders();
 	CutsShareATable();
 	ChainConditions();
-	std::puts("SceneStepsTests passed");
-	return 0;
 }

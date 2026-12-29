@@ -1,7 +1,7 @@
 // The fade update's two texts, FadeUpdate.cpp and FadeUpdate.hlsli, to the bit, over long runs of random roots. The shader's text is built
 // as C++: CMake turns its inout and out parameters into references and drops its includes. Then a few updates against values worked
 // out by hand, so that the two can't be wrong together.
-
+#include "Check.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeUpdate.h"
 
 #include <bit>
@@ -34,14 +34,6 @@ namespace Shader
 
 namespace
 {
-#define CHECK(a_condition)                                                \
-	do {                                                                  \
-		if (!(a_condition)) {                                             \
-			std::printf("%s:%d: %s\n", __FILE__, __LINE__, #a_condition); \
-			std::exit(1);                                                 \
-		}                                                                 \
-	} while (false)
-
 	using namespace SceneRenderer;
 	namespace FadeState = DCLF::FadeState;
 
