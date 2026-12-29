@@ -1,15 +1,10 @@
-// Drawcall Limit Fix. Sorts a decal bucket. BuildDrawsCS staged each visible draw with its sort key in three words.
-// Each thread ranks one staged draw in the engine's blended order and writes it to that rank of the sorted half,
-// restoring the three words. Every sorted slot below the count is written exactly once.
+// Sorts a decal bucket. BuildDrawsCS staged each visible draw with its sort key in three words. Each thread ranks one draw in the engine's
+// blended order, O(n^2), and writes it to that rank of the sorted half, restoring the three words.
 //
-// The engine's order (AE 106585) sorts the blended list by view distance, farthest first (AE 107494, stable), and merges
-// in ordered node groups by their node's distance (AE 107675). A group draws whole in child order, before a nearer list pass
-// and after one at its distance or farther (AE 107673). Ties break by group, ordinal, object index and first index, so the
-// order is the same every frame whatever the atomic append gave. Draws equal in all of those take their staged order: each needs a
-// rank of its own, or a sorted slot stays unwritten.
-//
-// The rank is O(n^2) with no cap, reading keys through groupshared memory a tile of 64 at a time. A much larger class would need
-// a radix or bitonic sort with the same contract. Each bucket sorts in its own dispatch, so order across buckets is the buckets'.
+// The engine sorts the blended list by view distance, farthest first (AE 106585, AE 107494, stable), and merges in ordered node groups by
+// their node's distance (AE 107675). A group draws whole in child order, before a nearer list pass and after one at its distance or
+// farther (AE 107673). Ties break by group, ordinal, object index and first index, whatever order the atomic append gave, then by staged
+// slot: each draw needs a rank of its own, or a sorted slot stays unwritten.
 
 // Must match ForwardSortConstants in Main/FrameLayout.h.
 cbuffer ForwardSortConstants : register(b0)
@@ -53,7 +48,6 @@ SortKey LoadKey(RWByteAddressBuffer a_sequences, uint a_slot)
 	return key;
 }
 
-// Whether draw a comes before draw b in the blended order.
 bool Before(SortKey a, SortKey b)
 {
 	if (a.depth != b.depth)
@@ -81,7 +75,7 @@ groupshared uint sharedFirst[kTile];
 	ByteAddressBuffer counts = ResourceDescriptorHeap[CountIndex];
 	const uint count = min(counts.Load(CountOffset), Capacity);
 	if (groupID.x * kTile >= count)
-		return;  // the whole group is past the count, uniform, so before any barrier
+		return;  // uniform for the group, so before any barrier
 	RWByteAddressBuffer sequences = ResourceDescriptorHeap[SequencesIndex];
 	const uint index = dispatchID.x;
 	const bool staged = index < count;
@@ -123,7 +117,7 @@ groupshared uint sharedFirst[kTile];
 
 	const uint source = (StagingBase + index) * SequenceStride;
 	const uint target = (StagingBase + Capacity + rank) * SequenceStride;
-	// The sorted draw's first instance is its rank, so the bucket's plain draw finds its sequence by its instance.
+	// The first instance is the rank, so the bucket's plain draw finds its sequence by its instance.
 	[loop] for (uint word = 0; word + 4 <= SequenceStride; word += 4)
 	{
 #if defined(__spirv__) || defined(DCLF_BOUND_ROWS)

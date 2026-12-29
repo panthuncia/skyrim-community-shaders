@@ -1,6 +1,3 @@
-// MaterialPort's vanilla part: BSLightingShader::SetupMaterial for the vanilla material classes, and the VanillaFrame sample
-// taken in the game half. Evaluation is pure.
-
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 
@@ -12,16 +9,11 @@
 #include "Snapshot/CopyGroup.h"
 #include "Snapshot/EngineReads.h"
 
-#include <array>
-#include <bit>
-#include <cstring>
-#include <initializer_list>
-
 namespace SceneRenderer::MaterialPort
 {
 	namespace
 	{
-		// BSLightingShader technique flags (+0x94) SetupMaterial (AE 107298) tests.
+		// Technique flags (+0x94) that SetupMaterial (AE 107298) tests.
 		constexpr std::uint32_t kModelSpaceNormals = 1u << 2;
 		constexpr std::uint32_t kSpecular = 1u << 9;
 		constexpr std::uint32_t kSoftLighting = 1u << 10;
@@ -31,7 +23,7 @@ namespace SceneRenderer::MaterialPort
 		constexpr std::uint32_t kSnow = 1u << 21;
 		constexpr std::uint32_t kCharacterLight = 1u << 22;
 
-		// Lighting variable indices (kLightingVSNames, kLightingPSNames). VS through AE 388906 +0x50 +i, PS through AE 388907 +0x40 +i.
+		// VS variables go through AE 388906 +0x50 +i, PS through AE 388907 +0x40 +i.
 		constexpr std::uint32_t kVSLeftEyeCenter = VSVariable("LeftEyeCenter");
 		constexpr std::uint32_t kVSRightEyeCenter = VSVariable("RightEyeCenter");
 		constexpr std::uint32_t kPSEnvmapData = PSVariable("EnvmapData");
@@ -49,7 +41,7 @@ namespace SceneRenderer::MaterialPort
 		constexpr std::uint32_t kPSSnowRimLightParameters = PSVariable("SnowRimLightParameters");
 		constexpr std::uint32_t kPSCharacterLightParams = PSVariable("CharacterLightParams");
 
-		// BSLightingShaderMaterialBase fields SetupMaterial reads (offsets verified in AE 107298).
+		// BSLightingShaderMaterialBase fields SetupMaterial reads (AE 107298).
 		constexpr std::uint16_t kDiffuse = 0x48;
 		constexpr std::uint16_t kDiffuseRenderTarget = 0x50;  // int, -1: the diffuse texture
 		constexpr std::uint16_t kNormal = 0x58;
@@ -57,7 +49,7 @@ namespace SceneRenderer::MaterialPort
 		constexpr std::uint16_t kSpecularBackLighting = 0x68;
 		constexpr std::uint16_t kTextureClampMode = 0x70;
 
-		// Module globals SampleVanillaFrame reads, for AE 1.6.1170 and SE 1.5.97. VanillaFrame's comments name each by its AE id.
+		// For AE 1.6.1170 and SE 1.5.97. VanillaFrame's comments name each by its AE id.
 		constexpr Engine::Offset kTechniqueByte12{ { 390937 }, { 513196 } };
 		constexpr Engine::Offset kTechniqueByte7{ { 391632 }, { 513692 } };
 		constexpr Engine::Offset kTextureTransformBuffer{ { 391006 }, { 513265 } };  // BSShaderManager::State+0x120
@@ -71,12 +63,12 @@ namespace SceneRenderer::MaterialPort
 		constexpr Engine::Offset kCharacterLightGlobal{ { 391001 }, { 513260 } };  // BSShaderManager::State+0x10c
 		constexpr Engine::Offset kFullBright{ { 390964 }, { 513224 } };            // BSShaderManager::State+0x46
 		constexpr Engine::Offset kEnvMaskDefault{ { 411503 }, { 525021 } };
-		constexpr Engine::Offset kRenderTargetViews{ { 411399 }, { 524913 } };  // the renderer's render targets' SRVs, 0x30 apart
+		constexpr Engine::Offset kRenderTargetViews{ { 411399 }, { 524913 } };  // the render targets' SRVs, 0x30 apart
 
 		constexpr std::uint32_t kOneBits = 0x3f800000u;  // gFloatOne, AE 186482
 		constexpr std::uint32_t kZeroBits = 0u;
 
-		/** @brief A vanilla material class: its vtable, its size from its Create's allocation, and its NiSourceTexture fields. */
+		/** @brief A class's vtable, its size from its Create's allocation, and its NiSourceTexture fields. */
 		struct VanillaClass
 		{
 			std::uintptr_t vtable = 0;
@@ -86,10 +78,8 @@ namespace SceneRenderer::MaterialPort
 
 			bool IsTexture(std::uint16_t a_offset) const
 			{
-				for (std::uint32_t i = 0; i < textureCount; ++i)
-					if (textures[i] == a_offset)
-						return true;
-				return false;
+				const auto end = textures.begin() + textureCount;
+				return std::find(textures.begin(), end, a_offset) != end;
 			}
 		};
 
@@ -107,9 +97,8 @@ namespace SceneRenderer::MaterialPort
 
 		const std::array<VanillaClass, 14>& Classes()
 		{
-			// Sizes come from each Create: Landscape (AE 106811) allocates 0x158 and LODLandscape (AE 106819) 200.
-			// CommonLib puts LODLandscape's floats at 0xb4, but SetupMaterial reads them at 0xb8..0xc0, with the noise texture at 0xb0.
-			// In Engine::LightingMaterialVtables' order.
+			// In Engine::LightingMaterialVtables' order. Landscape's Create (AE 106811) allocates 0x158 and LODLandscape's (AE 106819) 200. CommonLib puts
+			// LODLandscape's floats at 0xb4, but SetupMaterial reads them at 0xb8..0xc0, with the noise texture at 0xb0.
 			const auto& v = Engine::LightingMaterialVtables();
 			static const std::array<VanillaClass, 14> classes{
 				MakeClass(v[0], 0xa0, {}),                                                                             // BSLightingShaderMaterial
@@ -140,8 +129,8 @@ namespace SceneRenderer::MaterialPort
 		}
 
 		/**
-		 * @brief SetupMaterial's writes against a snapshot. Constants land at the variable's StageLayout offset plus component.
-		 * Any read the engine would make outside the class, or through a null texture it dereferences, fails the evaluation.
+		 * @brief SetupMaterial's writes against a snapshot. A read the engine would make outside the class, or through a null texture it
+		 * dereferences, fails the evaluation.
 		 */
 		struct Port
 		{
@@ -164,7 +153,7 @@ namespace SceneRenderer::MaterialPort
 			}
 			float Float(std::size_t a_offset) { return std::bit_cast<float>(Bits(a_offset)); }
 
-			// A texture field the engine tests for null first.
+			// For a texture field the engine tests for null first.
 			bool Has(std::uint16_t a_offset)
 			{
 				if (!c.IsTexture(a_offset)) {
@@ -173,8 +162,7 @@ namespace SceneRenderer::MaterialPort
 				}
 				return m.HasTexture(a_offset);
 			}
-			// A texture field the engine dereferences without a null test (AE 107329, AE 107346, the inline binds).
-			// The view comes from rendererTexture +0x48, then +0x10. Null when there is no renderer texture.
+			// For one it dereferences without a test (AE 107329, AE 107346, the inline binds): rendererTexture +0x48, then +0x10.
 			ID3D11ShaderResourceView* Texture(std::uint16_t a_offset)
 			{
 				if (!Has(a_offset)) {
@@ -195,33 +183,41 @@ namespace SceneRenderer::MaterialPort
 				const std::uint32_t bits = Bits(a_offset);
 				std::memcpy(&out.vs.floats[vs.offset[a_variable] + a_component], &bits, sizeof(bits));
 			}
+			/** @brief The first a_count components, from consecutive fields. */
+			void PSCopies(std::uint32_t a_variable, std::uint32_t a_count, std::size_t a_offset)
+			{
+				for (std::uint32_t i = 0; i < a_count; ++i)
+					PSCopy(a_variable, i, a_offset + 4 * i);
+			}
+			void VSCopies(std::uint32_t a_variable, std::uint32_t a_count, std::size_t a_offset)
+			{
+				for (std::uint32_t i = 0; i < a_count; ++i)
+					VSCopy(a_variable, i, a_offset + 4 * i);
+			}
 
 			void SetTexture(std::uint32_t a_slot, ID3D11ShaderResourceView* a_view)
 			{
 				out.textures[a_slot] = a_view;
 				out.textureWritten |= 1u << a_slot;
 			}
-			void SetAddress(std::uint32_t a_slot, std::uint32_t a_mode)
-			{
-				out.addressModes[a_slot] = a_mode;
-			}
+			void SetAddress(std::uint32_t a_slot, std::uint32_t a_mode) { out.addressModes[a_slot] = a_mode; }
 			void SetFilter(std::uint32_t a_slot, std::uint32_t a_mode) { out.filterModes[a_slot] = a_mode; }
 
-			/** @brief AE 107329(slot, texture, material): the texture's view, with the material's textureClampMode at +0x70. */
+			/** @brief AE 107329, with the material's textureClampMode at +0x70. */
 			void Bind(std::uint32_t a_slot, std::uint16_t a_offset)
 			{
 				SetTexture(a_slot, Texture(a_offset));
 				SetAddress(a_slot, Bits(kTextureClampMode));
 			}
-			/** @brief AE 107346: the envmap cube in t4, with textureClampMode. */
+			/** @brief AE 107346: the envmap cube. */
 			void BindCube(std::uint16_t a_offset) { Bind(4, a_offset); }
-			/** @brief NiSourceTexture__sub (AE 107347): the envmap mask in t5, or the default texture (AE 411503) without one. */
+			/** @brief AE 107347: the envmap mask, or the default texture (AE 411503) without one. */
 			void BindMask(std::uint16_t a_offset)
 			{
 				SetTexture(5, Has(a_offset) ? m.View(a_offset) : frame.envMaskDefaultView);
 				SetAddress(5, Bits(kTextureClampMode));
 			}
-			/** @brief A render target's SRV at AE 411399 + 0x30 * index. An index outside the array fails. */
+			/** @brief An index outside the array fails. */
 			ID3D11ShaderResourceView* RenderTarget(std::int32_t a_index)
 			{
 				if (a_index < 0 || static_cast<std::uint32_t>(a_index) >= VanillaRenderTargets()) {
@@ -248,19 +244,18 @@ namespace SceneRenderer::MaterialPort
 		/** @brief Techniques 8 (MTLand) and 0x13 (MTLandLODBlend). False when the engine would read past the layer arrays. */
 		bool EvaluateLandscape(Port& p, std::uint32_t d, const VanillaFrame& a_frame)
 		{
-			p.PSCopy(kPSLODTexParams, 0, 0x148);
-			p.PSCopy(kPSLODTexParams, 1, 0x14c);
+			p.PSCopies(kPSLODTexParams, 2, 0x148);
 			p.PS(kPSLODTexParams, 2, a_frame.lodTexParamsZ ? kOneBits : kZeroBits);
 			p.PSCopy(kPSLODTexParams, 3, 0x150);
-			// Base diffuse t0 and normal t7, inline with no address mode, because SetupTechnique (AE 107297) set every slot's to 3 just before.
+			// Bound inline with no address mode, because SetupTechnique (AE 107297) set every slot's to 3 just before.
 			p.SetTexture(0, p.Texture(kDiffuse));
 			p.SetAddress(0, 3);
 			p.SetTexture(7, p.Texture(kNormal));
 			p.SetAddress(7, 3);
-			// Layers: diffuse[i] at +0xa8 to t(i+1) and normal[i] at +0xd0 to t(i+8), clamp mode 3. numLandscapeTextures at +0xa0.
+			// diffuse[i] at +0xa8 to t(i+1) and normal[i] at +0xd0 to t(i+8), clamp mode 3. numLandscapeTextures at +0xa0.
 			const std::uint32_t count = p.Bits(0xa0);
 			if (count > 5)
-				return false;  // the engine would read past the arrays, since diffuse[5] is normal[0]
+				return false;  // diffuse[5] is normal[0]
 			for (std::uint32_t i = 0; i < count; ++i) {
 				p.SetTexture(i + 1, p.Texture(static_cast<std::uint16_t>(0xa8 + 8 * i)));
 				p.SetAddress(i + 1, 3);
@@ -271,33 +266,25 @@ namespace SceneRenderer::MaterialPort
 				p.SetTexture(13, p.m.View(0xf8));
 				p.SetAddress(13, 0);
 			}
-			if (p.Has(0x100))  // noise in t15 through AE 107329
+			if (p.Has(0x100))  // noise in t15
 				p.Bind(15, 0x100);
 			// LandscapeTexture1to4IsSpecPower is +0x130..+0x13c. 5to6 is (+0x140, +0x144, 0, 0).
-			p.PSCopy(kPSLandscape1to4IsSpecPower, 1, 0x134);
-			p.PSCopy(kPSLandscape1to4IsSpecPower, 2, 0x138);
-			p.PSCopy(kPSLandscape1to4IsSpecPower, 3, 0x13c);
-			p.PSCopy(kPSLandscape1to4IsSpecPower, 0, 0x130);
-			p.PSCopy(kPSLandscape5to6IsSpecPower, 1, 0x144);
-			p.PSCopy(kPSLandscape5to6IsSpecPower, 0, 0x140);
+			p.PSCopies(kPSLandscape1to4IsSpecPower, 4, 0x130);
+			p.PSCopies(kPSLandscape5to6IsSpecPower, 2, 0x140);
 			p.PS(kPSLandscape5to6IsSpecPower, 2, kZeroBits);
 			p.PS(kPSLandscape5to6IsSpecPower, 3, kZeroBits);
 			if (d & kSnow) {
 				// 1to4IsSnow is +0x118..+0x124. 5to6IsSnow is (+0x128, +0x12c, byte AE 391641, 1 / (float)int AE 391662).
-				p.PSCopy(kPSLandscape1to4IsSnow, 1, 0x11c);
-				p.PSCopy(kPSLandscape1to4IsSnow, 2, 0x120);
-				p.PSCopy(kPSLandscape1to4IsSnow, 3, 0x124);
-				p.PSCopy(kPSLandscape1to4IsSnow, 0, 0x118);
-				p.PSCopy(kPSLandscape5to6IsSnow, 1, 0x12c);
+				p.PSCopies(kPSLandscape1to4IsSnow, 4, 0x118);
+				p.PSCopies(kPSLandscape5to6IsSnow, 2, 0x128);
 				p.PS(kPSLandscape5to6IsSnow, 2, a_frame.landSnowZ ? kOneBits : kZeroBits);
-				p.PSCopy(kPSLandscape5to6IsSnow, 0, 0x128);
 				// cvtdq2ps then divss, as at AE 107298 + 0x5c9.
 				p.PSFloat(kPSLandscape5to6IsSnow, 3, std::bit_cast<float>(kOneBits) / static_cast<float>(a_frame.landSnowDivisor));
 			}
 			return true;
 		}
 
-		/** @brief The technique's own textures and constants. a_bindBase binds t0/t1 at the end. False when the landscape's layer count is past its arrays. */
+		/** @brief a_bindBase binds t0/t1 at the end. False when the landscape's layer count is past its arrays. */
 		bool EvaluateTechnique(Port& p, std::uint32_t d, const VanillaFrame& a_frame, bool& a_bindBase)
 		{
 			const std::uint32_t technique = (d >> 24) & 0x3f;
@@ -321,9 +308,7 @@ namespace SceneRenderer::MaterialPort
 				break;
 			case 5:  // FaceGenRGBTint
 			case 6:  // Hair: TintColor.xyz = +0xa0..+0xa8 (w unwritten)
-				p.PSCopy(kPSTintColor, 2, 0xa8);
-				p.PSCopy(kPSTintColor, 1, 0xa4);
-				p.PSCopy(kPSTintColor, 0, 0xa0);
+				p.PSCopies(kPSTintColor, 3, 0xa0);
 				break;
 			case 7:  // ParallaxOcc: ParallaxOccData.xy = (+0xac scale, +0xa8 max passes)
 				p.Bind(3, 0xa0);
@@ -338,8 +323,7 @@ namespace SceneRenderer::MaterialPort
 				break;
 			case 9:     // LODLand
 			case 0x12:  // LODLandNoise: LODTexParams = (+0xb8, +0xbc, byte AE 390936, +0xc0)
-				p.PSCopy(kPSLODTexParams, 0, 0xb8);
-				p.PSCopy(kPSLODTexParams, 1, 0xbc);
+				p.PSCopies(kPSLODTexParams, 2, 0xb8);
 				p.PS(kPSLODTexParams, 2, a_frame.lodTexParamsZ ? kOneBits : kZeroBits);
 				p.PSCopy(kPSLODTexParams, 3, 0xc0);
 				if ((d & 0x3f000000u) == 0x12000000u) {
@@ -352,10 +336,7 @@ namespace SceneRenderer::MaterialPort
 				break;
 			case 0xb:  // MultilayerParallax: layer t8; MultiLayerParallaxData = +0xb8..+0xc4; cube, mask; EnvmapData.xy = (+0xc8, mask exists)
 				p.Bind(8, 0xa0);
-				p.PSCopy(kPSMultiLayerParallaxData, 1, 0xbc);
-				p.PSCopy(kPSMultiLayerParallaxData, 2, 0xc0);
-				p.PSCopy(kPSMultiLayerParallaxData, 3, 0xc4);
-				p.PSCopy(kPSMultiLayerParallaxData, 0, 0xb8);
+				p.PSCopies(kPSMultiLayerParallaxData, 4, 0xb8);
 				p.BindCube(0xa8);
 				p.BindMask(0xb0);
 				p.PS(kPSEnvmapData, 1, p.Has(0xb0) ? kOneBits : kZeroBits);
@@ -363,28 +344,21 @@ namespace SceneRenderer::MaterialPort
 				break;
 			case 0xe:  // MultiIndexSparkle: SparkleParams = +0xa0..+0xac
 				// The engine reads these on any class. A plain material under kMultiIndexSnow | kProjectedUV, such as vanilla glaciers and ice, ends at 0xa0,
-				// so the engine reads the next heap object and the sparkle is almost always off by accident.
-				// DCLF uses the Snow class's constructor default (1, 1, 1, 1; SE 100118), or zeros with the toggle off.
+				// so the engine reads the next heap object and the sparkle is almost always off by accident. DCLF uses the Snow class's constructor
+				// default (1, 1, 1, 1; SE 100118), or zeros with the toggle off.
 				if (p.c.size < 0xb0) {
 					const float sparkle = a_frame.plainSnowSparkle ? 1.0f : 0.0f;
 					for (std::uint32_t i = 0; i < 4; ++i)
 						p.PSFloat(kPSSparkleParams, i, sparkle);
 					break;
 				}
-				p.PSCopy(kPSSparkleParams, 2, 0xa8);
-				p.PSCopy(kPSSparkleParams, 3, 0xac);
-				p.PSCopy(kPSSparkleParams, 1, 0xa4);
-				p.PSCopy(kPSSparkleParams, 0, 0xa0);
+				p.PSCopies(kPSSparkleParams, 4, 0xa0);
 				break;
 			case 0x10:  // Eye: cube, mask; Left/RightEyeCenter.xyz = +0xb4.., +0xc0..; EnvmapData.xy = (+0xb0, mask exists)
 				p.BindCube(0xa0);
 				p.BindMask(0xa8);
-				p.VSCopy(kVSLeftEyeCenter, 1, 0xb8);
-				p.VSCopy(kVSLeftEyeCenter, 2, 0xbc);
-				p.VSCopy(kVSLeftEyeCenter, 0, 0xb4);
-				p.VSCopy(kVSRightEyeCenter, 1, 0xc4);
-				p.VSCopy(kVSRightEyeCenter, 2, 0xc8);
-				p.VSCopy(kVSRightEyeCenter, 0, 0xc0);
+				p.VSCopies(kVSLeftEyeCenter, 3, 0xb4);
+				p.VSCopies(kVSRightEyeCenter, 3, 0xc0);
 				p.PS(kPSEnvmapData, 1, p.Has(0xa8) ? kOneBits : kZeroBits);
 				p.PSCopy(kPSEnvmapData, 0, 0xb0);
 				break;
@@ -395,12 +369,12 @@ namespace SceneRenderer::MaterialPort
 		}
 
 		/**
-		 * @brief After the technique: texcoord offset, the feature flags' writes, the base textures and the IBL colour, in SetupMaterial's order.
-		 * Without its AmbientSpecular write: the draws read that colour from the frame's lighting, not from a material row.
+		 * @brief What follows the technique, in SetupMaterial's order. Without its AmbientSpecular write: the draws read that colour from the
+		 * frame's lighting.
 		 */
 		void EvaluateFeatures(Port& p, std::uint32_t d, const VanillaFrame& a_frame, bool a_bindBase)
 		{
-			// TexcoordOffset: offset (+0xc/+0x10) and scale (+0x1c/+0x20) of the buffer the frame reads, 8 bytes per buffer.
+			// Offset (+0xc/+0x10) and scale (+0x1c/+0x20) of the buffer the frame reads, 8 bytes per buffer.
 			const std::size_t buffer = static_cast<std::size_t>(a_frame.textureTransformBuffer) * 8;
 			p.VSCopy(kVSTexcoordOffset, 0, 0xc + buffer);
 			p.VSCopy(kVSTexcoordOffset, 1, 0x10 + buffer);
@@ -408,27 +382,26 @@ namespace SceneRenderer::MaterialPort
 			p.VSCopy(kVSTexcoordOffset, 3, 0x20 + buffer);
 
 			if (d & kSpecular) {
-				// SpecularColor = specularColor (+0x38..+0x40) times specularColorScale (+0x8c), with specularPower (+0x88).
+				// specularColor (+0x38..+0x40) times specularColorScale (+0x8c), with specularPower (+0x88).
 				const float scale = p.Float(0x8c);
 				p.PSFloat(kPSSpecularColor, 0, p.Float(0x38) * scale);
 				p.PSFloat(kPSSpecularColor, 1, p.Float(0x3c) * scale);
 				p.PSFloat(kPSSpecularColor, 2, p.Float(0x40) * scale);
 				p.PSCopy(kPSSpecularColor, 3, 0x88);
 				if (d & kModelSpaceNormals) {
-					// The specular map in t2, filter mode 3.
+					// The specular map.
 					p.Bind(2, kSpecularBackLighting);
 					p.SetFilter(2, 3);
 				}
 			}
-			// Soft and rim lighting: the texture in t12 with textureClampMode, and LightingEffectParams.xy from +0x90 and +0x94.
+			// The texture in t12, and LightingEffectParams.xy from +0x90 and +0x94.
 			for (const auto flag : { kSoftLighting, kRimLighting }) {
 				if (!(d & flag))
 					continue;
 				p.Bind(12, kRimSoftLighting);
-				p.PSCopy(kPSLightingEffectParams, 0, 0x90);
-				p.PSCopy(kPSLightingEffectParams, 1, 0x94);
+				p.PSCopies(kPSLightingEffectParams, 2, 0x90);
 			}
-			if (d & kBackLighting)  // the back-lighting texture in t9, inline
+			if (d & kBackLighting)
 				p.Bind(9, kSpecularBackLighting);
 			if (d & kSnow) {
 				for (std::uint32_t i = 0; i < 3; ++i)
@@ -436,7 +409,7 @@ namespace SceneRenderer::MaterialPort
 				p.PS(kPSSnowRimLightParameters, 3, a_frame.snowRimW ? kOneBits : kZeroBits);
 			}
 			if (a_bindBase) {
-				// t0 is the diffuse texture, or the render target the material names at +0x50. t1 is the normal map. Both use textureClampMode.
+				// t0 is the diffuse texture, or the render target the material names at +0x50. t1 is the normal map.
 				const auto target = static_cast<std::int32_t>(p.Bits(kDiffuseRenderTarget));
 				if (target == -1) {
 					p.Bind(0, kDiffuse);
@@ -449,14 +422,14 @@ namespace SceneRenderer::MaterialPort
 			for (std::uint32_t i = 0; i < 4; ++i)
 				p.PSFloat(kPSIBLParams, i, a_frame.ibl[i]);
 			if (d & kCharacterLight) {
-				// t11 is the adapted luminance, clamp mode 0. The draws read it from the frame's register, so the record has no view.
+				// The adapted luminance, clamp mode 0. The draws read it from the frame's register, so the record has no view.
 				p.SetTexture(11, nullptr);
 				p.SetAddress(11, 0);
 				for (std::uint32_t i = 0; i < 4; ++i)
 					p.PSFloat(kPSCharacterLightParams, i, a_frame.fullBright ? a_frame.characterLight[i] : 0.0f);
 			}
-			// SetupGeometry binds the world map's normals (AE 107300 + 0x1071). It runs after SetupMaterial, so they replace a soft light texture in t12.
-			// The engine sets no filter mode there, so the slots keep the land's or the default, both anisotropic.
+			// SetupGeometry binds the world map's normals (AE 107300 + 0x1071) after SetupMaterial, so they replace a soft light texture in t12. It sets
+			// no filter mode there, so the slots keep the land's or the default, both anisotropic.
 			if (d & kWorldMap)
 				for (std::uint32_t i = 0; i < 2; ++i) {
 					p.SetTexture(12 + i, a_frame.worldMapOverlayViews[i]);
@@ -469,7 +442,6 @@ namespace SceneRenderer::MaterialPort
 	VanillaFrame SampleVanillaFrame()
 	{
 		Snapshot::CopyGroup::Touch("SampleVanillaFrame");
-		// The UV-scroll index, ambient specular and the character light, read from engine globals.
 		CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
 		VanillaFrame frame;
 		auto raw = [](std::uintptr_t a_offset) { return reinterpret_cast<const std::byte*>(REL::Offset(a_offset).address()); };
@@ -491,7 +463,7 @@ namespace SceneRenderer::MaterialPort
 		readBytes(frame.characterLight.data(), kCharacterLightGlobal, sizeof(float) * 4);
 		frame.fullBright = readByte(kFullBright);
 
-		// The shader object's IBL colour: x at +0xcc, then +0xd0 or +0xe0 by the byte at +0xf0. SetupMaterial reads 16 bytes and writes 3.
+		// x at +0xcc, then +0xd0 or +0xe0 by the byte at +0xf0. SetupMaterial reads 16 bytes and writes 3.
 		if (const auto* shader = reinterpret_cast<const std::byte*>(EngineShaders::Lighting())) {
 			frame.shaderKnown = true;
 			std::memcpy(&frame.ibl[0], shader + 0xcc, sizeof(float));
@@ -510,7 +482,7 @@ namespace SceneRenderer::MaterialPort
 		frame.envMaskDefaultView = ViewOf(*reinterpret_cast<const void* const*>(raw(kEnvMaskDefault)));
 		const auto& shaderState = RE::BSShaderManager::State::GetSingleton();
 		frame.worldMapOverlayViews = { ViewOf(shaderState.worldMapOverlayNormal.get()), ViewOf(shaderState.worldMapOverlayNormalSnow.get()) };
-		// SetupMaterial reads the render target SRV at AE 411399 + 0x30 * index (AE 107298 + 0xab9, AE 107298 + 0xbd8).
+		// As SetupMaterial reads them (AE 107298 + 0xab9, AE 107298 + 0xbd8).
 		for (std::uint32_t i = 0, count = VanillaRenderTargets(); i < count; ++i)
 			frame.renderTargetViews[i] = *reinterpret_cast<ID3D11ShaderResourceView* const*>(raw(kRenderTargetViews + 0x30 * i));
 		frame.sampled = true;
@@ -519,7 +491,7 @@ namespace SceneRenderer::MaterialPort
 
 	ID3D11ShaderResourceView* ViewOf(const void* a_texture)
 	{
-		// NiSourceTexture +0x48 is the renderer texture, then +0x10 its SRV, as AE 107329 and the inline binds read them.
+		// The renderer texture at +0x48, then its SRV at +0x10, as AE 107329 and the inline binds read them.
 		if (!a_texture)
 			return nullptr;
 		const auto* rendererTexture = *reinterpret_cast<const std::byte* const*>(static_cast<const std::byte*>(a_texture) + 0x48);
@@ -528,12 +500,10 @@ namespace SceneRenderer::MaterialPort
 
 	void VanillaTextureFields(const RE::BSShaderMaterial& a_material, std::uint16_t* a_out, std::uint32_t& a_count)
 	{
-		a_count = 0;
 		const auto* c = ClassOf(*reinterpret_cast<const void* const*>(&a_material));
-		if (!c)
-			return;
-		for (std::uint32_t i = 0; i < c->textureCount && i < kMaxTextureFields; ++i)
-			a_out[a_count++] = c->textures[i];
+		a_count = c ? c->textureCount : 0;
+		if (c)
+			std::copy_n(c->textures.begin(), a_count, a_out);
 	}
 
 	std::uint32_t VanillaClassSize(const RE::BSShaderMaterial& a_material)
@@ -546,15 +516,11 @@ namespace SceneRenderer::MaterialPort
 	{
 		if (!a_frame.sampled || !a_frame.shaderKnown)
 			return false;
-		// A contributor's class gets here when its Replace hands the pass back, as TruePBR's CHECK_PBR_TEXTURE does.
-		// Vanilla code runs on a Base-derived object: texture fields from the base, size from the class.
+		// A contributor's class gets here when its Replace hands the pass back, as TruePBR's CHECK_PBR_TEXTURE does. Vanilla code runs on a
+		// Base-derived object: texture fields from the base, size from the class.
 		const bool asBase = Extensions::MaterialClassVanillaAsBase(a_snapshot.materialClass);
-		VanillaClass pbrBase;
-		if (asBase) {
-			pbrBase.size = a_snapshot.size;
-			for (const auto offset : { kDiffuse, kNormal, kRimSoftLighting, kSpecularBackLighting })
-				pbrBase.textures[pbrBase.textureCount++] = offset;
-		}
+		VanillaClass pbrBase = Classes()[1];
+		pbrBase.size = a_snapshot.size;
 		const auto* c = asBase ? &pbrBase : ClassOf(a_snapshot.vtable);
 		if (!c || a_snapshot.size < c->size)
 			return false;
@@ -563,7 +529,7 @@ namespace SceneRenderer::MaterialPort
 
 		const std::uint32_t d = TechniqueDescriptor(a_passDescriptor, a_frame);
 		Port p(a_snapshot, *c, a_frame, a_out);
-		bool bindBase = true;  // t0/t1 at the end for every technique but MTLand
+		bool bindBase = true;  // every technique but MTLand
 		if (!EvaluateTechnique(p, d, a_frame, bindBase))
 			return false;
 		EvaluateFeatures(p, d, a_frame, bindBase);

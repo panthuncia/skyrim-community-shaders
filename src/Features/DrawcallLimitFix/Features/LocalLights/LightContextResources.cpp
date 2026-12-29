@@ -5,7 +5,6 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalContextAtlas.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/Features/Portals/StrictGates.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Async/Retirement.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
@@ -75,8 +74,7 @@ namespace DCLF::Features::LocalLights
 			}
 		};
 
-		// Readers declare these late-bound buffers. Each publication's backing becomes a version of one, so a reader on
-		// another queue waits for the upload that fills it.
+		// Late-bound, with each publication's backing a version of one, so a reader on another queue waits for the upload that fills it.
 		constexpr const char* kAtlasStandInName = "cs.dclf.light-contexts.atlas.stand-in";
 		constexpr const char* kGatesStandInName = "cs.dclf.light-contexts.gates.stand-in";
 
@@ -90,7 +88,6 @@ namespace DCLF::Features::LocalLights
 			Gates gates;
 		};
 
-		// Each version holds the lease that keeps its words on the GPU.
 		struct PublicationBackings
 		{
 			std::shared_ptr<const org::BufferVersion> atlas, gates;
@@ -125,13 +122,12 @@ namespace DCLF::Features::LocalLights
 
 		void Fit(Api::SceneResourcesFit& a_fit)
 		{
-			// A set sealed before any revision required the column names none of it. Then no object fits, and nothing throws.
+			// A set sealed before any revision required the column names none of it, and then no object fits.
 			const auto units = Draws::NamedUnits(a_fit.sealed, a_fit.State<Scene>().objectGates);
 			a_fit.fit.objects = std::min(a_fit.fit.objects, static_cast<std::uint32_t>(std::min<std::uint64_t>(units, UINT32_MAX)));
 		}
 
-		// An object takes its fade root's gate. An object without a root gets its own chain. Both chains come from the scene family's
-		// records (Portals::ChainOf), so the render thread reads no engine memory here.
+		// An object takes its fade root's gate, or its own chain's without a root. The chains are the scene family's records, so this reads no engine memory.
 		void BuildColumn(Gates& a_gates, const SceneTables& a_tables)
 		{
 			const auto roots = Extensions::RootListOf(a_tables);
@@ -190,8 +186,7 @@ namespace DCLF::Features::LocalLights
 				return;
 			const auto& version = a_commit.adopted.Of(*a_scene.objectGates);
 			const auto& column = a_scene.gates.column;
-			// The adopted version can be older than these tables and hold fewer objects while the scene grows. Fit keeps the objects past
-			// it from drawing, so only the part it holds is sent. A larger version has its own serial and is filled whole.
+			// While the scene grows the adopted version can hold fewer objects than the tables. Fit keeps the rest from drawing.
 			const auto fitting = static_cast<std::size_t>(std::min<std::uint64_t>(column.size(), version.units));
 			const auto filled = a_scene.objectGatesFilled.Since(version.serial);
 			if (filled && *filled == a_scene.gates.columnKey)
@@ -251,7 +246,7 @@ namespace DCLF::Features::LocalLights
 				throw std::runtime_error("missing GPU descriptor");
 			a_descriptor = (*lease)->srvIndex;
 			a_commit.uploads((*lease)->buffer, a_words.data(), a_words.size() * sizeof(std::uint32_t), 0);
-			// Copy the buffer first, because the lease moves into the version.
+			// Copied first, because the lease moves into the version.
 			auto buffer = (*lease)->buffer;
 			return a_buffer.PublishLate(std::move(buffer), std::move(lease));
 		}
@@ -267,30 +262,27 @@ namespace DCLF::Features::LocalLights
 				return;
 			}
 			const auto& words = selection->portalContexts;
-			// Commit hooks run unguarded on the render thread. Without a publication every reader takes the frustum alone, which draws more and
-			// hides nothing, so a rejected or unallocated atlas is not fatal.
+			// Without a publication every reader takes the frustum alone, which draws more and hides nothing, so a rejected atlas is not fatal.
 			if (!scene->current || scene->current->frame != a_commit.frame ||
 				scene->current->generation != (words.size() >= 4 ? std::uint64_t(words[2]) | (std::uint64_t(words[3]) << 32) : 0)) {
 				scene->current.reset();
 				try {
 					auto publication = std::make_shared<LightContextPublication>();
 					publication->frame = a_commit.frame;
-					// The contexts carry the step of the walks that made them: the selection's. That is the ticket's game half,
-					// which a repeated render or a render after another step does not share.
+					// The contexts carry the selection's step, which a repeated render does not share.
 					publication->generation = DCLF::Portals::ValidateContexts(words, selection->sceneFrame);
 					publication->words = words;
 					auto backings = std::make_shared<PublicationBackings>();
 					backings->atlas = Upload(*scene, a_commit, words, "cs.dclf.light-contexts.atlas", *scene->atlasVersions, publication->descriptor);
 					// The column must come first, because it interns the chains the verdicts cover.
 					if (std::any_of(selection->frameLights.begin(), selection->frameLights.end(), [](const auto& a_entry) { return a_entry.portalContext && a_entry.portalContext->strict; })) {
-						// Only here: the frame's later commits still use this publication's verdicts, which are by gate id.
+						// Only here: the frame's later commits still use this publication's gate ids.
 						if (scene->gates.chains.size() > kMaxGates)
 							scene->gates.Reset();
 						UploadColumn(*scene, a_commit);
 						publication->gateWords = EncodeVerdicts(scene->gates, *selection);
-						if (!publication->gateWords.empty()) {
+						if (!publication->gateWords.empty())
 							backings->gates = Upload(*scene, a_commit, publication->gateWords, "cs.dclf.light-contexts.gates", *scene->gateVersions, publication->gatesDescriptor);
-						}
 					}
 					publication->owner = std::move(backings);
 					scene->current = std::move(publication);
@@ -302,7 +294,6 @@ namespace DCLF::Features::LocalLights
 				}
 			} else if (scene->current->gatesDescriptor)
 				UploadColumn(*scene, a_commit);  // The column is versioned, so a later commit's version must be filled too.
-			// Each execution retains the lease until GPU retirement, including executions sharing this frame's atlas.
 			a_commit.executionOwners.push_back(scene->current);
 		}
 
@@ -320,10 +311,7 @@ namespace DCLF::Features::LocalLights
 			if (auto* scene = Extensions::SceneResourcesOf<Scene>(a_select.scene, sceneId))
 				a_select.Versioned(scene->objectGates);
 		}
-	}
 
-	namespace
-	{
 		// Gives the CPU pipeline the same gates the GPU path binds.
 		Direct::StrictGates FrameStrictGatesOf(const Draws::SceneBuffers& a_scene, std::uint32_t a_frame)
 		{

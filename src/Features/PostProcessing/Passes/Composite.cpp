@@ -14,7 +14,6 @@ namespace PostChain
 {
 	namespace
 	{
-
 		// COMPOSITE_RESOURCES order.
 		struct CompositeBlock
 		{
@@ -32,8 +31,7 @@ namespace PostChain
 			ShaderBindings::Latch diffraction;
 		};
 
-		// The fused outputs' entries follow either list (composite.ps.hlsl): Color Grading's LUT and constants, whose sampler is
-		// LinearSampler, or the output conversion constants.
+		// The fused outputs' entries follow either list (composite.ps.hlsl).
 		template <class Block>
 		struct GradedBlock
 		{
@@ -63,10 +61,8 @@ namespace PostChain
 			}
 		}
 
-		// The grading's output, which the graded Composite writes.
 		constexpr DXGI_FORMAT kGradedFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
-		/** @brief One build's draw: its constants region and the contributors it binds. Not drawn: the image passes through. */
 		class CompositeRun final : public Run
 		{
 		public:
@@ -83,7 +79,6 @@ namespace PostChain
 					physicalLens = lens->compositeReads.cameraMap;
 				}
 				auto data = composite.Constants(size, hasBloom, hasFlare, physicalFlare, physicalLens);
-				// The size of the image Lens Flare published.
 				if (hasFlare) {
 					data.FlareSize[0] = flareSize.x;
 					data.FlareSize[1] = flareSize.y;
@@ -104,7 +99,7 @@ namespace PostChain
 			bool drawn = false;
 		};
 
-		/** @brief Which contributors this chain has: what earlier effects publish, and linear lighting. Plan and build read the same. */
+		/** @brief What this chain's earlier effects publish, and linear lighting. The plan and the build see the same. */
 		struct Contributors
 		{
 			bool bloom = false, flare = false, glare = false, exposure = false, localExposure = false, physical = false, preExposed = false;
@@ -121,7 +116,6 @@ namespace PostChain
 				c.exposure = a_chain.Published(Published::kAdaptation) && a_chain.Published(Published::kAutoExposureConstants);
 				c.localExposure = a_chain.Published(Published::kLogLuminance) && a_chain.Published(Published::kLuminanceGrid) &&
 				                  a_chain.Published(Published::kBlurredLuminance) && a_chain.Published(Published::kLocalExposureConstants);
-				// Physical Lens publishes these only while one of its parts is on (its key), so its permutation follows them.
 				c.physical = a_chain.Published(Published::kPhysicalLensMapping) && a_chain.Published(Published::kPhysicalLensDiffraction);
 				c.preExposed = a_chain.Linear();
 				return c;
@@ -134,7 +128,7 @@ namespace PostChain
 			return a_contributors.preExposed ? DXGI_FORMAT_R32G32B32A32_FLOAT : DXGI_FORMAT_R16G16B16A16_FLOAT;
 		}
 
-		/** @brief One permutation per set of contributors and fused output. a_main: a graded Composite writes kMAIN. Null when nothing is drawn. */
+		/** @brief a_main: a graded Composite writes kMAIN. Null when nothing is drawn. */
 		std::shared_ptr<const RasterProgram> CompositeProgram(ProgramSource& a_programs, const Contributors& a_contributors, bool a_main)
 		{
 			if (!a_contributors.Drawn())
@@ -160,9 +154,8 @@ namespace PostChain
 		}
 
 		/**
-		* @brief A contributor whose published outputs are missing is left out. With none the image passes
-		* through, unless linear lighting stores the scene pre-exposed: then the draw still divides the pre-exposure out.
-		* Physical Lens's permutation is built whenever it published, and its parts are switched per frame by the constants.
+		* @brief Leaves out a contributor whose outputs are not published. With none the image passes through, unless linear lighting stores the
+		* scene pre-exposed: then the draw still divides the pre-exposure out.
 		*/
 		class CompositeEffect final : public Effect
 		{
@@ -197,10 +190,10 @@ namespace PostChain
 				const auto waveSources = a_builder.Find(Published::kPhysicalLensWaveSources);
 				const auto waveTiles = a_builder.Find(Published::kPhysicalLensWaveTiles);
 				const auto waveTail = a_builder.Find(Published::kPhysicalLensWaveTail);
+
 				if (a_builder.Failed())
 					return nullptr;
 
-				// The same contributors the plan saw (Programs), from what this build's earlier effects published.
 				const auto contributors = Contributors::Of(a_builder);
 				const bool hasBloom = run->hasBloom = contributors.bloom;
 				const bool hasFlare = run->hasFlare = contributors.flare;
@@ -212,24 +205,11 @@ namespace PostChain
 				if (!contributors.Drawn())
 					return run;
 
-				if (!linearSampler || !borderSampler) {
-					// Linear clamp for Local Exposure and Lens Flare, linear border for COD Bloom.
-					linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-					borderSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearBorder);
-					if (!linearSampler || !borderSampler) {
-						a_builder.Fail("its samplers could not be made");
-						return nullptr;
-					}
-				}
-
-				// Fused, Composite writes the grading's output, or as the last effect the posted scene or kMAIN (Fusion).
 				const auto fusion = a_builder.GetFusion();
 				const bool last = fusion == Fusion::Converted || fusion == Fusion::GradedLast;
 				const bool posted = last && a_builder.Posted();
 				const bool intoMain = last && !posted && !a_builder.ReadsMain();
 				auto program = CompositeProgram(a_builder, contributors, intoMain || posted);
-				if (!program)
-					return nullptr;
 				Image image;
 				if (posted)
 					image = a_builder.Posted();
@@ -241,23 +221,22 @@ namespace PostChain
 					image = a_builder.CreateImage("PostProcessing::Composite::Output", CompositeFormat(contributors), D3D11_BIND_RENDER_TARGET);
 				const auto constants = run->constants = a_builder.ConstantLatch<Composite::CompositeCB>();
 
-				// Left-out contributors' entries are never read, so they get placeholders.
+				// The shader never reads a left-out contributor's entry.
 				const auto srvOrUnused = [](bool a_on, const Image& a_image) { return a_on ? Bind::Srv(a_image) : Bind::Unused(); };
 				const auto unusedConstants = Bind::Constants(constants);
 				std::vector<Bind> bindings{ Bind::Shared(), Bind::Srv(a_builder.Current()), srvOrUnused(hasBloom, bloom), srvOrUnused(hasFlare, flare),
 					srvOrUnused(hasGlare, glare), srvOrUnused(hasExposure, adaptation), srvOrUnused(hasLocalExposure, logLuminance),
-					srvOrUnused(hasLocalExposure, grid), srvOrUnused(hasLocalExposure, blurred), Bind::Handle(linearSampler.Index()),
-					Bind::Handle(borderSampler.Index()), hasExposure ? Bind::Constants(*autoExposure) : unusedConstants,
+					srvOrUnused(hasLocalExposure, grid), srvOrUnused(hasLocalExposure, blurred), Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp),
+					Bind::Sampler(ShaderBindings::SamplerPreset::LinearBorder), hasExposure ? Bind::Constants(*autoExposure) : unusedConstants,
 					hasLocalExposure ? Bind::Constants(*localExposure) : unusedConstants, Bind::Constants(constants) };
 				if (hasPhysical) {
-					// Without the lens's ghosts or starburst their branches stay off (HasPhysicalFlare, DiffractionEnabled), so they get placeholders.
+					// Without the lens's ghosts or starburst, HasPhysicalFlare and DiffractionEnabled keep their branches off.
 					const auto arrayOrUnused = [](const Image& a_image) { return a_image ? Bind::SrvArray(a_image) : Bind::Unused(); };
 					const auto bufferOrUnused = [](const Image& a_image) { return a_image ? Bind::Srv(a_image) : Bind::Unused(); };
 					bindings.insert(bindings.end(), { arrayOrUnused(lensGhosts), Bind::SrvArray(lensMapping), bufferOrUnused(waveKernel), bufferOrUnused(waveRegions),
 														bufferOrUnused(waveSources), bufferOrUnused(waveTiles), arrayOrUnused(waveTail), Bind::Latch(*lensDiffraction) });
 				}
 				if (Grades(fusion)) {
-					// Color Grading built first and published its LUT and this frame's constants.
 					const auto lut = a_builder.Find(Published::kColorGradingLUT);
 					const auto grading = a_builder.FindLatch<ColorGrading::ColorCB>(Published::kColorGradingConstants);
 					if (!lut || !grading) {
@@ -277,9 +256,6 @@ namespace PostChain
 				run->drawn = true;
 				return run;
 			}
-
-		private:
-			org::OwnedDescriptorBinding linearSampler, borderSampler;
 		};
 	}
 

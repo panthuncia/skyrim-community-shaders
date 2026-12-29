@@ -1,5 +1,5 @@
-// DCLF classifies a water shape once, with a neutral frame, and draws it in every frame. What GetRenderPasses would pick in a frame
-// must be what the draw comes to (FrameDescriptors): an input that changes a descriptor any other way draws the wrong shader.
+// DCLF classifies a water shape once, with a neutral frame, and draws it in every frame. What GetRenderPasses would pick in a frame must be
+// what the draw comes to (FrameDescriptors).
 
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPasses.h"
 
@@ -80,5 +80,4 @@ int main()
 		return EXIT_FAILURE;
 	}
 	std::printf("water passes: every frame draws what GetRenderPasses picks\n");
-	return EXIT_SUCCESS;
 }

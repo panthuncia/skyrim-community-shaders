@@ -84,7 +84,6 @@ void SceneSettingsManager::ResolveAndApply(bool force, bool allowLocationTransit
 	if (globals::state && globals::state->isMapMenuOpen)
 		return;
 
-	// The game is read through the frame snapshot's copy (Capture).
 	const auto* context = CapturedContext();
 	if (!context || !context->hasPlayerCell) {
 		RestoreAppliedSettings();

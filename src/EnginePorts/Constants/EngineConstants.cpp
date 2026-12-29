@@ -1,9 +1,7 @@
-// The constants' upload ring and the engine's pool buffers. See EngineConstants.h.
 
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "RenderGraph/Fatal.h"
 
-#include "EnginePorts/Buffers/UploadRing.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -14,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -40,32 +39,88 @@ namespace RenderGraph::Engine::Constants
 			return block.get();
 		}
 
-		/** @brief An upload ring chunk that shaders read as a ByteAddressBuffer: a frame arena staging region, kept for the process. */
-		struct ConstantsChunk final : Buffers::UploadRing::Chunk
+		/**
+		* @brief Upload memory handed out front to back, one current chunk at a time. A chunk is a frame arena staging region that shaders read as a
+		* ByteAddressBuffer, kept for the process. It is parked when the next request does not fit, and comes back once the GPU is done with the
+		* frame's work. Any thread.
+		*/
+		class ConstantsRing
 		{
-			RenderGraph::Staging region;
+		public:
+			static ConstantsRing& Get()
+			{
+				// Never destroyed, because retired chunks may come back during shutdown.
+				static auto* ring = new ConstantsRing;
+				return *ring;
+			}
+
+			/** @brief The chunk and the offset in it. No chunk when one can't be made. */
+			std::pair<RenderGraph::Staging, std::uint32_t> Allocate(std::uint32_t a_bytes)
+			{
+				std::scoped_lock lock(mutex);
+				std::uint32_t at = Util::AlignUp(offset, kAlignment);
+				if (!current || at > current->size || a_bytes > current->size - at) {
+					if (current)
+						parked.push_back(std::move(current));
+					current = Take(a_bytes);
+					if (!current)
+						return {};
+					at = 0;
+				}
+				offset = at + a_bytes;
+				return { current, at };
+			}
+
+			/** @brief Releases the frame's chunks behind the work issued so far. */
+			void EndFrame()
+			{
+				std::scoped_lock lock(mutex);
+				if (current)
+					parked.push_back(std::move(current));
+				current = nullptr;
+				offset = 0;
+				auto& runtime = RenderGraphRuntime::Get();
+				for (const auto& chunk : parked)
+					runtime.ReleaseAfterGpu(std::shared_ptr<const void>(chunk.get(), [this, chunk](const void*) {
+						std::scoped_lock free(freeMutex);
+						freeChunks.push_back(chunk);
+					}));
+				parked.clear();
+			}
+
+		private:
+			/** @brief Call with the ring's lock. */
+			RenderGraph::Staging Take(std::uint32_t a_bytes)
+			{
+				{
+					std::scoped_lock free(freeMutex);
+					const auto it = std::ranges::find_if(freeChunks, [&](const auto& a_chunk) { return a_chunk->size >= a_bytes; });
+					if (it != freeChunks.end()) {
+						auto chunk = std::move(*it);
+						freeChunks.erase(it);
+						return chunk;
+					}
+				}
+				auto made = RenderGraph::AcquireStaging("engine constants", (std::max)(kChunkBytes, a_bytes));
+				if (!made->mapped || made->size < a_bytes)
+					return nullptr;
+				if (++count > 4 && std::has_single_bit(count))
+					logger::info("[ORG] engine constants: the upload ring has {} chunks", count);
+				return made;
+			}
+
+			std::mutex mutex;      // everything but the free list
+			std::mutex freeMutex;  // the free list, also taken by ReleaseAfterGpu's service
+			std::vector<RenderGraph::Staging> freeChunks;
+			std::vector<RenderGraph::Staging> parked;
+			RenderGraph::Staging current;
+			std::uint32_t offset = 0;
+			std::uint32_t count = 0;  // chunks made
 		};
 
-		std::unique_ptr<Buffers::UploadRing::Chunk> MakeConstantsChunk(std::uint32_t a_bytes)
-		{
-			auto chunk = std::make_unique<ConstantsChunk>();
-			chunk->region = RenderGraph::AcquireStaging("engine constants", a_bytes);
-			chunk->data = chunk->region->mapped;
-			chunk->size = chunk->region->size;
-			return chunk;
-		}
-
-		/** @brief Never destroyed, because retired chunks may come back during shutdown. */
-		Buffers::UploadRing& Ring()
-		{
-			static auto* ring = new Buffers::UploadRing({ .name = "engine constants", .chunkBytes = kChunkBytes, .alignment = kAlignment, .make = &MakeConstantsChunk });
-			return *ring;
-		}
-
 		/**
-		* @brief The engine's pool buffers, answered from CS memory. Each has two copies: a discard map takes the other
-		* one, so the last mapping stays readable until the map after next, as DCLF's mirror expects.
-		* Runs on whichever thread drives the immediate context, under Renderer::Lock.
+		* @brief The engine's pool buffers. Each has two copies: a discard map takes the other one, so the last mapping stays readable until the
+		* map after next, as DCLF's mirror expects. Runs on whichever thread drives the immediate context, under Renderer::Lock.
 		*/
 		class EnginePools
 		{
@@ -83,7 +138,6 @@ namespace RenderGraph::Engine::Constants
 					return false;
 				Pool* pool = Find(a_resource);
 				if (!pool) {
-					// The native context keeps no service for the pool buffers: these maps answer every one of them.
 					if (!built.load(std::memory_order_acquire) && InEngineBlock(a_resource))
 						RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::EngineWork, RenderGraph::Frame::SegmentId::Count,
 							"the engine mapped a pool constant buffer before the pools exist, so the map reached the native context");
@@ -112,7 +166,6 @@ namespace RenderGraph::Engine::Constants
 			}
 
 		private:
-			/** @brief kEngineBlockSlots buffers in a list this short: a sorted array of their keys. */
 			struct Pool
 			{
 				const void* key = nullptr;
@@ -122,14 +175,10 @@ namespace RenderGraph::Engine::Constants
 				std::array<std::unique_ptr<std::byte[]>, 2> copies;
 			};
 
-			/** @brief Whether a_resource is one of the engine's pool buffers, before the index exists. */
+			/** @brief For before the index exists. */
 			static bool InEngineBlock(const ID3D11Resource* a_resource)
 			{
-				ID3D11Buffer* const* block = EngineBlock();
-				for (std::uint32_t i = 0; i < kEngineBlockSlots; ++i)
-					if (block[i] && block[i] == a_resource)
-						return true;
-				return false;
+				return a_resource && std::ranges::contains(std::span(EngineBlock(), kEngineBlockSlots), a_resource);
 			}
 
 			/** @brief Null for any other resource. The pools exist before the first frame, so the index is built once. */
@@ -163,10 +212,8 @@ namespace RenderGraph::Engine::Constants
 					Pool pool;
 					pool.key = buffer;
 					pool.byteWidth = desc.ByteWidth;
-					for (auto& copy : pool.copies) {
+					for (auto& copy : pool.copies)
 						copy = std::make_unique<std::byte[]>(desc.ByteWidth);
-						std::memset(copy.get(), 0, desc.ByteWidth);
-					}
 					made.push_back(std::move(pool));
 				}
 				std::ranges::sort(made, {}, &Pool::key);
@@ -186,10 +233,7 @@ namespace RenderGraph::Engine::Constants
 			return EnginePools::Get().Map(a_resource, a_subresource, a_type, a_out);
 		}
 
-		bool UnmapEnginePool(ID3D11Resource* a_resource, UINT a_subresource)
-		{
-			return EnginePools::Get().Unmap(a_resource, a_subresource);
-		}
+		bool UnmapEnginePool(ID3D11Resource* a_resource, UINT a_subresource) { return EnginePools::Get().Unmap(a_resource, a_subresource); }
 	}
 
 	bool Active() { return RenderGraphRuntime::Get().IsActive(); }
@@ -199,25 +243,22 @@ namespace RenderGraph::Engine::Constants
 		if (!Active() || !FrameAnchors::IsRenderOwner() || a_bytes.empty() || a_bytes.size() > kMaxUploadBytes)
 			return {};
 		const auto size = static_cast<std::uint32_t>(Util::AlignUp<std::size_t>(a_bytes.size(), kRowBytes));
-		const auto at = Ring().Allocate(size);
-		if (!at)
+		const auto [region, offset] = ConstantsRing::Get().Allocate(size);
+		if (!region)
 			RenderGraph::Fatal("engine constants", "a ring chunk could not be made");
-		std::memcpy(at->data, a_bytes.data(), a_bytes.size());
-		std::memset(at->data + a_bytes.size(), 0, size - a_bytes.size());
-		const auto& region = static_cast<ConstantsChunk*>(at->chunk)->region;
-		return { region, region->srvIndex, static_cast<std::uint32_t>(region->offset) + at->offset, size, region->ConstantView(at->offset) };
+		auto* const data = region->mapped + offset;
+		std::memcpy(data, a_bytes.data(), a_bytes.size());
+		std::memset(data + a_bytes.size(), 0, size - a_bytes.size());
+		return { region, region->srvIndex, static_cast<std::uint32_t>(region->offset) + offset, size, region->ConstantView(offset) };
 	}
 
-	void InstallGameHooks()
-	{
-		Tripwire::SetMapHooks({ .map = &MapEnginePool, .unmap = &UnmapEnginePool });
-	}
+	void InstallGameHooks() { Tripwire::SetMapHooks({ .map = &MapEnginePool, .unmap = &UnmapEnginePool }); }
 
 	void EndFrame()
 	{
 		if (!FrameAnchors::IsRenderOwner())
 			return;
 		// Every execution of the frame has been submitted, so its chunks go behind the work issued by now.
-		Ring().EndFrame();
+		ConstantsRing::Get().EndFrame();
 	}
 }

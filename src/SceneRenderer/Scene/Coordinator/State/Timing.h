@@ -2,26 +2,24 @@
 
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 
-// The parts a scene pass is timed by under CS_DCLF_PROFILE and CS_DCLF_STATS, with their report names.
-
 namespace SceneRenderer
 {
 	enum class BuildPart : std::uint32_t
 	{
-		Walk,            // the setup before the loop (the walk's prologue, the joins' BindByMembership)
-		PassLookup,      // the loop's order built (the joins' passes looked up)
+		Walk,            // the setup before the loop
+		PassLookup,      // the loop's order
 		ClassifyStatic,  // type, skin, property, material alpha, DeriveLightingDescriptors
-		ClassifyFrame,   // the parent chain (hidden, actor) and the fade
+		ClassifyFrame,   // the parent chain and the fade
 		Resolve,         // GpuResources::Resolve for the vertex and index buffers
-		Dedup,           // the geometry, pipeline and material map probes
-		PipelineEval,    // the new-pipeline body: its technique row and constants
-		MaterialEval,    // the new-material body: the material port
-		Record,          // the record's writes, and the joins' patch bookkeeping
+		Dedup,           // the geometry, pipeline and material map probes that miss
+		PipelineEval,    // a new pipeline's technique row and constants
+		MaterialEval,    // a new material's port
+		Record,          // the record's writes, and the joins' bookkeeping
 		CapturePatch,    // the joins' room index and tree wind
-		ApplyPatch,      // the joins' patch into the tables (ApplyAccumulatePatch)
-		DedupHit,        // the three map probes on the HIT path (Dedup measures the misses)
-		LoopTail,        // per tracked object: a rejected one's continue path, and the iteration itself
-		Skinning,        // skinned objects: their palette rows counted
+		ApplyPatch,      // ApplyAccumulatePatch
+		DedupHit,        // the map probes that hit
+		LoopTail,        // a rejected object's path, and the iteration itself
+		Skinning,        // palette rows counted
 		Count
 	};
 
@@ -31,35 +29,35 @@ namespace SceneRenderer
 		"dedup-hit", "loop-tail", "skinning"
 	};
 
-	/** @brief Each part is a Tracy zone and a Stats::scenePartMs sum. */
+	/** @brief Each is a Tracy zone and a Stats::scenePartMs sum. */
 	enum class ScenePart : std::uint32_t
 	{
-		CategoryNodes,     // the attach queue's drain and RefreshCategoryNodes
-		AttachDetach,      // MergeSubtree per attach, EraseTracked per detach
+		CategoryNodes,  // with the attach queue's drain
+		AttachDetach,
 		StructuralEvents,  // the fade, property, node and switch queues' drains
 		Prologue,          // used sets, change log trim, LOD fade settings, GpuResources::BeginFrame
-		SweepSlots,        // UpdateSlotReferences and the slot expiry
-		Schedule,          // BeginWalk and the order: the per-frame set and the events' dependents
-		SwitchEvents,      // ApplySwitchesSelected
-		Evaluate,          // the first round: per-frame entries and those the events scheduled
-		GeometryScan,      // FinishDeltaWalk's geometry slot touches and the stale-slot object scan
-		LaterRounds,       // the rounds for stale and refreshed geometry slots
-		ShadowSets,        // RefreshShadowSets
-		ObjectSweep,       // SweepObjectSlots (a full walk only)
-		EntryCandidates,   // UpdateEntryCandidates
-		FaceWalk,          // the components' walk end (ComponentsWalkEnded: Features/Faces' regions)
-		Shading,           // NameShadingEvents: the shading events' slots named for FrameValues
-		Placements,        // PublishPlacementPlan: the roots taken, and the walk's plan for FrameValues
-		Joins,             // BindObjects, new pipelines' blocks, bindings, lookups
-		Commit,            // CommitSet, after the joins
-		Publish,           // PublishScene: set applied, claims checked, tables and lookups published
-		// Nested in the parts above, the two halves of each fan-out.
-		EvaluateFanout,  // EvaluateEntry over the round (the pool from 128 entries)
-		EvaluateMerge,   // MergeEntry over the round, in order
-		JoinsFanout,     // EvaluateJoinPre and EvaluateJoin
-		JoinsMerge,      // their merges, in order
-		SubtreesFanout,  // PrepareSubtrees (the pool from 16 roots)
-		SubtreesMerge,   // MergeSubtree, in event order
+		SweepSlots,        // and UpdateSlotReferences
+		Schedule,          // BeginWalk and the order
+		SwitchEvents,
+		Evaluate,      // the first round
+		GeometryScan,  // FinishDeltaWalk's slot touches and stale-slot scan
+		LaterRounds,   // for stale and refreshed geometry slots
+		ShadowSets,
+		ObjectSweep,  // a full walk only
+		EntryCandidates,
+		FaceWalk,    // ComponentsWalkEnded
+		Shading,     // NameShadingEvents
+		Placements,  // PublishPlacementPlan
+		Joins,       // BindObjects, new pipelines' blocks, bindings, lookups
+		Commit,
+		Publish,
+		// Nested in the parts above: the halves of each fan-out.
+		EvaluateFanout,
+		EvaluateMerge,
+		JoinsFanout,
+		JoinsMerge,
+		SubtreesFanout,
+		SubtreesMerge,
 		Count
 	};
 
@@ -70,7 +68,7 @@ namespace SceneRenderer
 		"evaluate (fan-out)", "evaluate merge", "joins (fan-out)", "joins merge", "subtrees (fan-out)", "subtrees merge"
 	};
 
-	/** @brief Measured inside another part, so left out of the parts' sum. */
+	/** @brief Left out of the parts' sum. */
 	inline constexpr bool ScenePartNested(std::size_t a_part)
 	{
 		return a_part >= static_cast<std::size_t>(ScenePart::EvaluateFanout);
@@ -79,12 +77,12 @@ namespace SceneRenderer
 	enum class EvaluateKind : std::uint32_t
 	{
 		Light,          // the light path kept or moved it
-		LightMissed,    // the light path tried and fell through to the full write
-		Owned,          // written in full: an owner class's (kTraitOwnerClass: an actor's) whose verdict lets it have a record
-		OwnedNoRecord,  // written in full: an owner class's whose verdict gives it none (hidden, fading, ...)
-		EntryClass,     // written in full: an entry class's (a face shape; the report's "face")
-		PerFrame,       // written in full: any other per-frame entry
-		Event,          // written in full: scheduled by an event, a pending evaluation or a full walk
+		LightMissed,    // the light path fell through to the full write
+		Owned,          // an owner class's, such as an actor's, with a record
+		OwnedNoRecord,  // an owner class's without one (hidden, fading, ...)
+		EntryClass,     // an entry class's, such as a face shape
+		PerFrame,       // any other per-frame entry
+		Event,          // scheduled by an event, a pending evaluation or a full walk
 		Count
 	};
 

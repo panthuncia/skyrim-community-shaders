@@ -108,7 +108,7 @@ void CloudStormManager::TakeInstances()
 	++storms.revision;
 }
 
-void CloudStormManager::Update(NdfTextureManager& textures, const CloudTexture& pattern, uint64_t noiseRevision,
+void CloudStormManager::Update(TextureManager& textures, const CloudTexture& pattern, uint64_t noiseRevision,
 	const std::string& worldspace, bool enabled, const SceneBlend& selection, double time, float transitionSeconds)
 {
 	TakeInstances();
@@ -206,7 +206,7 @@ void CloudStormManager::Update(NdfTextureManager& textures, const CloudTexture& 
 		const auto patternPath = std::filesystem::path(kStormsDirectory) / id / "Pattern.dds";
 		if (!coreMaps) {
 			textures.EnsureLoaded(patternPath.string(), true);
-			// Its arrival counts the textures' revision up, which runs this again.
+			// Its arrival raises the textures' revision, which runs this again.
 			if (textures.Waiting(patternPath.string()))
 				continue;
 			if (!textures.Absent(patternPath.string())) {
@@ -275,7 +275,6 @@ void CloudStormManager::Update(NdfTextureManager& textures, const CloudTexture& 
 	}
 	using Input = CloudMaps::Input;
 	CloudMaps::Work work;
-	// Each instance writes its own slice through the whole-array views.
 	for (uint32_t i = 0; i < count; ++i) {
 		CloudMaps::Dispatch dispatch{ .step = std::format("storm.{}", i),
 			.order = CloudMaps::kStormOrder + static_cast<std::int32_t>(i),
@@ -433,7 +432,7 @@ bool CloudStormManager::Replacement::Replaces(const RE::BSGeometry* geometry) co
 	if (!geometry)
 		return false;
 	for (const RE::NiAVObject* node = geometry; node; node = node->parent) {
-		if (std::ranges::find(nodes, node->name) != nodes.end())
+		if (NamesNode(node->name))
 			return true;
 		for (const auto* reference : references)
 			if (reference && node == reference->Get3D())
@@ -444,16 +443,18 @@ bool CloudStormManager::Replacement::Replaces(const RE::BSGeometry* geometry) co
 		auto* material = property ? property->GetBaseMaterial() : nullptr;
 		if (material && material->GetType() == RE::BSShaderMaterial::Type::kEffect) {
 			const auto* effect = static_cast<const RE::BSEffectShaderMaterial*>(material);
-			const std::string_view actual = effect->sourceTexturePath.c_str();
-			for (const auto& expected : textures) {
-				const auto normalize = [](char c) { return c == '/' ? '\\' : static_cast<char>(std::tolower(static_cast<unsigned char>(c))); };
-				if (actual.size() == expected.size() && std::equal(actual.begin(), actual.end(), expected.begin(),
-															[&](char a, char b) { return normalize(a) == normalize(b); }))
-					return true;
-			}
+			return NamesTexture(effect->sourceTexturePath.c_str());
 		}
 	}
 	return false;
+}
+
+bool CloudStormManager::Replacement::NamesTexture(std::string_view path) const
+{
+	const auto normalize = [](char c) { return c == '/' ? '\\' : static_cast<char>(std::tolower(static_cast<unsigned char>(c))); };
+	return std::ranges::any_of(textures, [&](const std::string& expected) {
+		return std::ranges::equal(path, expected, {}, normalize, normalize);
+	});
 }
 
 Util::ScreenRect CloudStormSet::ScreenRect(float bottomZ, uint32_t width, uint32_t viewHeight, float2 weatherAltitude, float curvatureRadius) const

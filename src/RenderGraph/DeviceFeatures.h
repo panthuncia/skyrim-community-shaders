@@ -10,16 +10,11 @@ namespace rhi
 namespace RenderGraph
 {
 	/**
-	 * @brief Stops the game when the render graph's device lacks a feature that nothing stands in for
-	 * (rhi::Device::MissingRequiredFeatures, with CS's own requirements). The message names the GPU, the graphics mode and each
-	 * missing feature, and says how to switch modes. Logs one line when every check passes.
-	 * Call once per device, right after it is created and before any graph work.
+	 * @brief Stops the game when the render graph's device lacks a feature that nothing stands in for. The message names the GPU, the mode
+	 * and each missing feature, and says how to switch modes. Call right after the device is created.
 	 */
 	void RequireDeviceFeatures(const rhi::Device& a_device);
 
-	/**
-	 * @brief Stops the game when the graphics mode could not create its device on a_gpu, with a_why and the same advice as
-	 * RequireDeviceFeatures.
-	 */
+	/** @brief Stops the game when the graphics mode could not create its device, with the same advice. */
 	[[noreturn]] void DeviceCreationFailed(std::string_view a_gpu, std::string_view a_why);
 }

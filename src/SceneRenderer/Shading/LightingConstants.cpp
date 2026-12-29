@@ -1,5 +1,3 @@
-// LightingConstants.h's implementations: frame block merges, the frame samples, the object rows and constant-group packing.
-
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h"
 #include "Features/LinearLighting.h"
@@ -7,22 +5,17 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
-#include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "ShaderCache.h"
 #include "Snapshot/EngineReads.h"
 
-#include <bit>
-
-#include <cstring>
-
 namespace SceneRenderer
 {
 	namespace
 	{
-		// The land blend's globals in BSShaderManager::State (AE 390951, SE 513211), and AE's 0.2.
+		// BSShaderManager::State (AE 390951, SE 513211), and AE's 0.2.
 		constexpr Engine::Offset kStateTimer{ { 390953 }, { 513213 } };            // State+0x20: timerValues[0]
 		constexpr Engine::Offset kStateLandFadeSeconds{ { 390972 }, { 513232 } };  // State+0x98: landLOFadeSeconds
 		constexpr Engine::Offset kStateOldGridCenterX{ { 390976 }, { 513236 } };   // State+0xa8: oldGridArrayCenter
@@ -30,13 +23,13 @@ namespace SceneRenderer
 		constexpr Engine::Offset kStateGridCenterX{ { 390978 }, { 513238 } };  // State+0xb0: gridArrayCenter
 		constexpr Engine::Offset kStateGridCenterY{ { 390979 }, { 513238, 0x4 } };
 		constexpr Engine::Offset kStateGridLerpStart{ { 390980 }, { 513239 } };  // State+0xb8: gridArrayLerpStart
-		constexpr Engine::Offset kLandFadeFraction{ { 470010 }, {} };            // float 0.2, AE only. SE's code divides by 5.
+		constexpr Engine::Offset kLandFadeFraction{ { 470010 }, {} };            // AE only. SE's code divides by 5
 
-		// A variable's dword offset in the shader's cbuffer, or ~0 when the permutation lacks it.
-		// Reflection also gives 0 for missing variables, so offset 0 only counts for the group's first.
-		std::uint32_t OffsetOf(std::span<const std::uint8_t> a_table, std::uint32_t a_variable, std::uint32_t a_firstVariable)
+		// In dwords, or ~0 when the permutation or a_variables lacks it. Reflection also gives 0 for missing variables, so offset 0 only counts for the
+		// group's first.
+		std::uint32_t OffsetOf(std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_variable, std::uint32_t a_firstVariable)
 		{
-			if (a_variable >= a_table.size())
+			if (!((a_variables >> a_variable) & 1) || a_variable >= a_table.size())
 				return ~0u;
 			const std::uint32_t offset = a_table[a_variable];
 			return (offset == 0 && a_variable != a_firstVariable) ? ~0u : offset;
@@ -98,7 +91,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/** @brief Each fog float's stage, block float and FrameFog index. FogColor has none. */
+		/** @brief a_visit(stage, block float, FrameFog index). FogColor has none. */
 		template <class F>
 		void ForEachFogFloat(F&& a_visit)
 		{
@@ -116,9 +109,7 @@ namespace SceneRenderer
 	{
 		static_assert(std::tuple_size_v<FrameFog> <= 32);
 		ForEachFogFloat([&](bool a_pixel, std::uint32_t a_float, std::uint32_t a_index) {
-			if (a_pixel)
-				return;
-			if (!((a_written >> a_index) & 1) && a_technique.vs.Written(a_float)) {
+			if (!a_pixel && !((a_written >> a_index) & 1) && a_technique.vs.Written(a_float)) {
 				a_out[a_index] = a_technique.vs.floats[a_float];
 				a_written |= 1u << a_index;
 			}
@@ -134,18 +125,17 @@ namespace SceneRenderer
 
 	void CaptureExtrasInputs(std::array<float, 2>& a_landBlend, std::array<float, 4>& a_projectedGlobals)
 	{
-		// Shader timer 0 and the grid centres, read from engine globals.
 		CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
 		auto at = [](std::uintptr_t a_offset) { return *reinterpret_cast<const float*>(REL::Offset(a_offset).address()); };
-		// SetupGeometry for techniques 8 and 19 blends two BSShaderManager::State positions by its clock. Each runtime's own arithmetic, to match bits:
-		// AE multiplies by 0.2 (AE 470010) over the fade seconds, SE (SE 100583) divides by fade seconds times 5.
+		// SetupGeometry for techniques 8 and 19 blends two positions by its clock. Each runtime's own arithmetic, to match bits: AE multiplies by 0.2
+		// (AE 470010) over the fade seconds, SE (SE 100583) divides by fade seconds times 5.
 		const float elapsed = at(kStateTimer) - at(kStateGridLerpStart);
 		float t = REL::Module::IsSE() ? elapsed / (at(kStateLandFadeSeconds) * 5.0f) : elapsed * (at(kLandFadeFraction) / at(kStateLandFadeSeconds));
 		t = t <= 0.0f ? 0.0f : 1.0f <= t ? 1.0f :
 		                                   t;
 		a_landBlend[0] = (at(kStateGridCenterX) - at(kStateOldGridCenterX)) * t + at(kStateOldGridCenterX);
 		a_landBlend[1] = (at(kStateGridCenterY) - at(kStateOldGridCenterY)) * t + at(kStateOldGridCenterY);
-		// The pixel parameters' globals from AE 107327: the two tilings and the projected-normals switch.
+		// From AE 107327: the two tilings and the projected-normals switch.
 		a_projectedGlobals[0] = at(Engine::Address::kProjectedTiling);
 		a_projectedGlobals[1] = at(Engine::Address::kProjectedTiling2);
 		a_projectedGlobals[2] = 0.0f;
@@ -156,8 +146,7 @@ namespace SceneRenderer
 	{
 		ExtrasFrame frame;
 		const auto& globals = FrameGlobals::Current();
-		frame.landBlend[0] = globals.landBlend[0];
-		frame.landBlend[1] = globals.landBlend[1];
+		std::ranges::copy(globals.landBlend, frame.landBlend);
 		std::memcpy(frame.projectedGlobals, globals.projectedGlobals.data(), sizeof(frame.projectedGlobals));
 		return frame;
 	}
@@ -169,12 +158,9 @@ namespace SceneRenderer
 		// A multi-index shape's passes take the shape's own projection.
 		if (multiIndex) {
 			float* proj = a_rows.data() + kExtraRowTextureProj * 4;
-			for (std::uint32_t r = 0; r < 3; ++r) {
-				proj[r * 4 + 0] = m[0 * 4 + r];  // materialProjection.m[column][row], as stored
-				proj[r * 4 + 1] = m[1 * 4 + r];
-				proj[r * 4 + 2] = m[2 * 4 + r];
-				proj[r * 4 + 3] = m[3 * 4 + r];
-			}
+			for (std::uint32_t r = 0; r < 3; ++r)
+				for (std::uint32_t c = 0; c < 4; ++c)
+					proj[r * 4 + c] = m[c * 4 + r];  // materialProjection.m[column][row], as stored
 		}
 		const std::array<float, 4> params = multiIndex ? std::array<float, 4>{ m[16], m[17], m[18], m[19] } :
 		                                                 std::array<float, 4>{ a_property.projected[0], a_property.projected[1], a_property.projected[2], a_property.projected[3] };
@@ -200,17 +186,15 @@ namespace SceneRenderer
 	{
 		const auto& object = a_tables.objects[a_objectIndex];
 		a_out.ancestorValue = a_tables.ancestorValue[a_objectIndex].value;
-		// The fade root reference in bits 9-31 comes from the root states' family, ORed in with the families' words below.
+		// Its fade root reference in bits 9-31 comes from the root states' family, ORed in below.
 		a_out.recordFlags = RecordFlagsOf(object.flags, kNoFadeRoot);
-		// The native AlphaTestRefBuffer value: threshold / 255, or 0 when not alpha tested since the test is then compiled out.
-		// A Blood effect uses its threshold whatever its alpha test.
-		a_out.alphaTestRef = AlphaTestRefOf(object.flags, object.pipelineIndex < a_tables.pipelines.size() ? &a_tables.pipelines[object.pipelineIndex] : nullptr);
-		// The feature block is zero apart from the family's record word below.
+		const auto* key = object.pipelineIndex < a_tables.pipelines.size() ? &a_tables.pipelines[object.pipelineIndex] : nullptr;
+		// The native AlphaTestRefBuffer value. 0 when not alpha tested, since the test is then compiled out.
+		a_out.alphaTestRef = AlphaTestRefOf(object.flags, key);
 		std::fill(std::begin(a_out.featureBlock), std::end(a_out.featureBlock), 0u);
-		// The table families' references, ORed into their record words, such as TreeWind's tree slot and generation, which is never 0.
+		// Such as TreeWind's tree slot and generation, which is never 0.
 		for (const auto& family : a_tables.families.All())
 			family.WriteRecordWords(reinterpret_cast<std::uint32_t*>(&a_out), a_objectIndex);
-		// Skinning: the palette block's rows.
 		const bool skinned = (object.flags & kObjectPaletteBlock) && a_objectIndex < a_tables.boneOffset.size();
 		const auto palette = skinned ? PaletteRowsOf(a_tables.boneOffset[a_objectIndex], a_tables.boneRows[a_objectIndex]) : PaletteRows{};
 		a_out.boneOffset = palette.current;
@@ -218,25 +202,30 @@ namespace SceneRenderer
 		a_out.boneRows = skinned ? a_tables.boneRows[a_objectIndex] : 0u;
 		const bool extras = a_objectIndex < a_tables.extraOffset.size() && a_tables.extraOffset[a_objectIndex] != kNoExtraRows;
 		a_out.extraOffset = extras ? a_tables.extraOffset[a_objectIndex] : 0u;
-		// The LOD fades the pass draws with, which the draw fades while the object's fade node has them apply.
-		std::uint32_t fades = 0;
-		if (!(object.flags & kObjectNoBindings) && object.pipelineIndex < a_tables.pipelines.size()) {
-			const std::uint32_t pass = a_tables.pipelines[object.pipelineIndex].passDescriptor;
-			fades = ((pass & 0x200u) ? kLodFadeSpecular | kLodFadeSsr : 0u) | (((pass >> 24) & 0x3f) == 1 ? kLodFadeEnvmap : 0u);
-		}
-		a_out.lodFades = fades;
-		// Refraction variant bits from the key, the program family's bits, and a decal's nudge.
-		if (!(object.flags & kObjectNoBindings) && object.pipelineIndex < a_tables.pipelines.size()) {
-			const auto& key = a_tables.pipelines[object.pipelineIndex];
-			a_out.recordFlags |= RefractionRecordFlagsOf(key) | FamilyRecordFlagsOf(key, object.flags) | DecalRecordFlagsOf(key);
-			// The feature object bits' flags, which share the refraction variants' bits. Only Lighting keys' objects have feature bits.
-			if (!(key.rasterFlags & kRasterRefraction))
+		a_out.lodFades = 0u;
+		if (key && !(object.flags & kObjectNoBindings)) {
+			// The draw applies these while the object's fade node has them apply.
+			a_out.lodFades = ((key->passDescriptor & 0x200u) ? kLodFadeSpecular | kLodFadeSsr : 0u) | (LightingTechniqueOf(key->passDescriptor) == 1 ? kLodFadeEnvmap : 0u);
+			a_out.recordFlags |= RefractionRecordFlagsOf(*key) | FamilyRecordFlagsOf(*key, object.flags) | DecalRecordFlagsOf(*key);
+			// The feature bits share the refraction variants' bits. Only Lighting keys' objects have them.
+			if (!(key->rasterFlags & kRasterRefraction))
 				a_out.recordFlags |= Extensions::FeatureRecordFlagsOf(a_tables.featureBits[a_objectIndex]);
 		}
 	}
 
 	namespace
 	{
+		void ReadEmissive(const RE::NiColor* a_colour, LightingShadingInputs& a_in)
+		{
+			if (!a_colour)
+				return;
+			a_in.hasEmissive = true;
+			a_in.emissiveKey = a_colour;
+			a_in.emissive[0] = a_colour->red;
+			a_in.emissive[1] = a_colour->green;
+			a_in.emissive[2] = a_colour->blue;
+		}
+
 		void ReadEffectInputs(const RE::BSEffectShaderProperty& a_property, LightingShadingInputs& a_in)
 		{
 			const MaterialPort::ScopedMaterial held(a_property);
@@ -248,20 +237,14 @@ namespace SceneRenderer
 						colourOf(a_property, *material, a_in.portColour);
 			}
 			// AE 105659 re-points emittanceColor as it does a Lighting property's emissiveColor.
-			if (const auto* colour = a_property.emittanceColor) {
-				a_in.hasEmissive = true;
-				a_in.emissiveKey = colour;
-				a_in.emissive[0] = colour->red;
-				a_in.emissive[1] = colour->green;
-				a_in.emissive[2] = colour->blue;
-			}
+			ReadEmissive(a_property.emittanceColor, a_in);
 		}
 
 		void ReadLightingInputs(const RE::BSLightingShaderProperty& a_property, LightingShadingInputs& a_in)
 		{
 			auto& in = a_in;
-			// GetRenderPasses computes the LOD fades from the fade node. Without one the property holds whatever an earlier node left, so
-			// the object is drawn with full fades, as a new property has them.
+			// GetRenderPasses computes the LOD fades from the fade node. Without one the property holds whatever an earlier node left, so the object gets
+			// full fades, as a new property has.
 			const bool fadeNode = a_property.fadeNode != nullptr;  // lifetime-ok: a null test
 			in.envmapLODFade = fadeNode ? a_property.envmapLODFade : 1.0f;
 			in.specularLODFade = fadeNode ? a_property.specularLODFade : 1.0f;
@@ -272,13 +255,7 @@ namespace SceneRenderer
 				in.materialAlpha = material->materialAlpha;
 				in.refractionPower = material->refractionPower;
 			}
-			if (const auto* colour = a_property.emissiveColor) {
-				in.hasEmissive = true;
-				in.emissiveKey = colour;
-				in.emissive[0] = colour->red;
-				in.emissive[1] = colour->green;
-				in.emissive[2] = colour->blue;
-			}
+			ReadEmissive(a_property.emissiveColor, in);
 		}
 	}
 
@@ -312,7 +289,6 @@ namespace SceneRenderer
 		bool a_engineUnits)
 	{
 		const EmissiveUnits units = a_engineUnits ? EmissiveUnits{} : UnitsIn(DCLF::Integrations::LinearLighting::LiveWorkingSpace());
-		// A material port's property gets the port's shading row.
 		if (const std::uint8_t port = Extensions::PortOfRtti(a_base.GetRTTI())) {
 			Extensions::SamplePortShading(port, a_base, a_pass, a_member, a_out, units);
 			return;
@@ -326,32 +302,31 @@ namespace SceneRenderer
 	{
 		using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
 		// Which components SetupGeometry writes depends on the pass.
-		const bool specular = (a_pass & 0x200u) != 0;  // the pass descriptor's Specular bit
+		const bool specular = (a_pass & 0x200u) != 0;
 		// MaterialData.x is envmapLODFade at property +0x104, written for Envmap, MultilayerParallax and Eye (AE 107300).
 		const std::uint32_t technique = (a_pass >> 24) & 0x3f;
 		const bool envmap = technique == 1 || technique == 0xb || technique == 0x10;
 		auto& shading = a_out.shading;
-		// Refraction has no Lighting pass, but its draw reads MaterialData.x, the refraction LOD fade GetRenderPasses leaves at +0x104,
-		// and MaterialData.w, the material's refractionPower. Neither is in written, since no engine Lighting constant compares with them.
+		// Refraction has no Lighting pass, but its draw reads MaterialData.x, the refraction LOD fade GetRenderPasses leaves at +0x104, and
+		// MaterialData.w, the material's refractionPower.
 		const bool refraction = (a_inputs.flags & (static_cast<std::uint64_t>(Flag::kRefraction) | static_cast<std::uint64_t>(Flag::kTempRefraction))) != 0;
 		shading.materialData[0] = (envmap || refraction) ? a_inputs.envmapLODFade : 0.0f;
 		shading.materialData[1] = specular ? a_inputs.specularLODFade : 0.0f;
-		// GetRenderPasses leaves materialAlpha times the fade node's currentFade, for whichever camera called it last.
-		// A member uses the material's alone, because the draw multiplies its root's fade in.
+		// GetRenderPasses leaves materialAlpha times the fade node's currentFade, for whichever camera called it last. A member uses the material's
+		// alone, because the draw multiplies its root's fade in.
 		shading.materialData[2] = a_member && a_inputs.hasMaterial ? a_inputs.materialAlpha : a_inputs.alpha;
 		shading.materialData[3] = refraction && a_inputs.hasMaterial ? a_inputs.refractionPower : 0.0f;
 		const bool hasEmissive = a_inputs.hasEmissive;
 		a_out.written = (envmap ? 1u : 0u) | (specular ? 2u : 0u) | 4u | (hasEmissive ? 0x70u : 0u) | 0x80u;
 		for (std::size_t c = 0; c < 3; ++c)
 			shading.emitColor[c] = hasEmissive ? a_inputs.emissive[c] : 0.0f;
-		// Linear Lighting's LightingGeometryUpload: the colour in the working space, times its emissive multiplier too.
+		// As Linear Lighting's LightingGeometryUpload, times its emissive multiplier too.
 		if (a_units.space && hasEmissive)
 			DCLF::Integrations::LinearLighting::ToWorking(*a_units.space, shading.emitColor);
 		for (float& c : shading.emitColor)
 			c *= a_inputs.emissiveMult * a_units.scale;
 		shading.ssrSpecular = specular ? a_inputs.specularLODFade : 0.0f;
 		a_out.padding = 0u;
-		// The feature block as its contribution derives it now. The rest is zero.
 		float block[Api::kShadingBlockWords]{};
 		Extensions::DeriveShading(a_property, a_inputs.flags, a_fadeNode, block);
 		const std::uint32_t words = Extensions::ShadingBlockRule().blockWords;
@@ -367,7 +342,7 @@ namespace SceneRenderer
 			const std::uint32_t end = first + a_layout.size[i];
 			if (!((a_variables >> i) & 1) || a_float < first || a_float >= end)
 				continue;
-			const auto offset = OffsetOf(a_table, i, a_firstVariable);
+			const auto offset = OffsetOf(a_table, a_variables, i, a_firstVariable);
 			return offset == ~0u ? ~0u : offset + (a_float - first);
 		}
 		return ~0u;
@@ -376,24 +351,18 @@ namespace SceneRenderer
 	std::size_t ConstantGroupSize(const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_firstVariable)
 	{
 		std::size_t end = 0;
-		for (std::uint32_t i = 0; i < a_layout.count; ++i) {
-			if (!((a_variables >> i) & 1))
-				continue;
-			if (const auto offset = OffsetOf(a_table, i, a_firstVariable); offset != ~0u)
+		for (std::uint32_t i = 0; i < a_layout.count; ++i)
+			if (const auto offset = OffsetOf(a_table, a_variables, i, a_firstVariable); offset != ~0u)
 				end = std::max<std::size_t>(end, (offset + a_layout.size[i]) * 4);
-		}
 		return (end + 15) & ~std::size_t(15);
 	}
 
 	bool ConstantGroupServes(const StageLayout& a_layout, std::span<const std::uint8_t> a_packed, std::span<const std::uint8_t> a_read, std::uint64_t a_variables,
 		std::uint32_t a_firstVariable)
 	{
-		for (std::uint32_t i = 0; i < a_layout.count; ++i) {
-			if (!((a_variables >> i) & 1))
-				continue;
-			if (const auto offset = OffsetOf(a_read, i, a_firstVariable); offset != ~0u && OffsetOf(a_packed, i, a_firstVariable) != offset)
+		for (std::uint32_t i = 0; i < a_layout.count; ++i)
+			if (const auto offset = OffsetOf(a_read, a_variables, i, a_firstVariable); offset != ~0u && OffsetOf(a_packed, a_variables, i, a_firstVariable) != offset)
 				return false;
-		}
 		return true;
 	}
 
@@ -405,15 +374,12 @@ namespace SceneRenderer
 			return 0;
 		std::memset(a_out.data(), 0, size);
 		for (std::uint32_t i = 0; i < a_layout.count; ++i) {
-			if (!((a_variables >> i) & 1))
-				continue;
-			const auto offset = OffsetOf(a_table, i, a_firstVariable);
+			const auto offset = OffsetOf(a_table, a_variables, i, a_firstVariable);
 			if (offset == ~0u)
 				continue;
-			for (std::uint32_t c = 0; c < a_layout.size[i]; ++c) {
+			for (std::uint32_t c = 0; c < a_layout.size[i]; ++c)
 				if (a_block.Written(a_layout.offset[i] + c))
 					std::memcpy(a_out.data() + (offset + c) * 4, &a_block.floats[a_layout.offset[i] + c], 4);
-			}
 		}
 		return size;
 	}

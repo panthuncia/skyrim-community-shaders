@@ -6,9 +6,8 @@
 namespace RenderGraph::Frame
 {
 	/**
-	 * @brief The hand-over of three slots between one writer and one reader, neither of which waits: the writer owns one, the reader
-	 * owns one, and the third holds the newest value. The values are the user's, in an array of three. A newer value replaces one
-	 * the reader has not taken.
+	 * @brief The hand-over of three slots between one writer and one reader, neither of which waits: each owns one and the third holds the
+	 * newest value. The values are the user's, in an array of three.
 	 */
 	class TripleSlots
 	{
@@ -20,24 +19,21 @@ namespace RenderGraph::Frame
 			Refused  // the newest value stays for a later take
 		};
 
-		/** @brief The slot the writer fills. Writer. */
 		std::uint32_t WriteSlot() const { return writeSlot; }
-		/** @brief The slot the reader reads. Its value was never written until a take returned Newest. Reader. */
+		/** @brief Its value was never written until a take returned Newest. */
 		std::uint32_t ReadSlot() const { return readSlot; }
 
-		/** @brief Hands over the write slot. a_note goes with it, for TakeIf (at most 29 bits). Writer. */
+		/** @brief Writer. Hands over the write slot. a_note goes with it, for TakeIf (at most 29 bits). */
 		void Publish(std::uint32_t a_note = 0) { writeSlot = latest.exchange(writeSlot | kFresh | (a_note << kNoteShift), std::memory_order_acq_rel) & kSlotMask; }
 
-		/** @brief Moves the read slot to the newest value. Reader. */
+		/** @brief Reader. */
 		Taken Take()
 		{
 			return TakeIf([](std::uint32_t) { return true; });
 		}
 
-		/**
-		 * @brief Take, when a_fits accepts the newest value's note. The writer may publish again between the test and the take, so only
-		 * the tested word is taken, and the reader never looks into a slot the writer may take back. Reader.
-		 */
+		/** @brief Reader. Take, when a_fits accepts the newest value's note. Only the tested word is taken, as the writer may publish again
+		*  in between. */
 		template <class Fits>
 		Taken TakeIf(Fits&& a_fits)
 		{

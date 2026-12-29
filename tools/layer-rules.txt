@@ -71,9 +71,7 @@ except SceneRenderer/Shading/LightingConstants.cpp -> Features/LinearLighting.h
 because CS features read DCLF's native shadow light set and local shadow views: needs an Api/ shadow lights contract.
 except Features/LightLimitFix.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h
 except Features/LightLimitFix.cpp -> Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h
-except Features/LightLimitFix/LocalShadows.cpp -> Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h
-except Features/LightLimitFix/LocalShadows.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h
-except Features/LightLimitFix/LocalShadows.cpp -> Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h
+except Features/LightLimitFix.cpp -> Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h
 except Features/VolumetricLighting/VolumetricLightingPasses.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h
 except EnginePorts/ImageSpace/LensFlares.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h
 
@@ -156,3 +154,7 @@ except Snapshot/CoreFrame.cpp -> Features/LinearLighting.h
 except Snapshot/CoreFrame.cpp -> Features/SkySync.h
 except Snapshot/FrameCamera.cpp -> Features/CameraLatencyFix/LateLook.h
 except Snapshot/SideEffects.cpp -> Features/SubsurfaceScattering.h
+
+because two features tell a port of theirs one thing: a storm has other rules, and which rooms a light may reach
+except Features/PhysicalSky.cpp -> Features/DrawcallLimitFix/Integrations/PhysicalSky/StormReplacement.h
+except Features/LightLimitFix.cpp -> Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h

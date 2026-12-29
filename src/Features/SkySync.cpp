@@ -228,7 +228,7 @@ void SkySync::DataLoaded()
 		gWeatherFlashDirectional = collection->GetSetting("fWeatherFlashDirectional");
 	}
 
-	// In BSVolumetricLightingRenderData's order: intensity, custom colour, density (4), phase (2), range.
+	// In BSVolumetricLightingRenderData's order.
 	constexpr std::array<const char*, 9> names{ "fVolumetricLightingIntensity:Display", "fVolumetricLightingCustomColorContribution:Display",
 		"fVolumetricLightingDensityContribution:Display", "fVolumetricLightingDensityScale:Display", "fVolumetricLightingWindSpeedScale:Display",
 		"fVolumetricLightingWindFallingSpeed:Display", "fVolumetricLightingPhaseContribution:Display", "fVolumetricLightingPhaseScattering:Display",
@@ -269,7 +269,7 @@ std::string SkySync::DescribeState() const
 
 namespace
 {
-	/** @brief The phase a_moon's texture shows. None without a texture. */
+	/** @brief None without a texture. */
 	std::optional<RE::Moon::Phases::Phase> TexturePhase(const RE::Moon* a_moon)
 	{
 		if (!a_moon || !a_moon->moonMesh)
@@ -293,6 +293,7 @@ void SkySync::Capture(Snapshot::Builder& a_builder)
 	}
 	block.blend = skySync.GetDirectionalLightBlend(sky);
 	block.active = skySync.active;
+	block.lightColors = skySync.appliedLightColors;
 	const auto& fader = skySync.shadowFader;
 	block.debug = {
 		.masser = { skySync.colors[static_cast<std::size_t>(Caster::Masser)], TexturePhase(sky ? sky->masser : nullptr) },
@@ -389,7 +390,7 @@ float SkySync::GetDirectionalFlash(const RE::Sky* sky)
 
 RE::BSVolumetricLightingRenderData SkySync::GetDefaultVolumetricLighting()
 {
-	// Resolved at DataLoaded, read live: the console can change them. Runs in Sky::Update's colour hooks, on the game thread.
+	// Read live, as the console can change them.
 	auto value = [](std::size_t a_index) {
 		const RE::Setting* setting = gDefaultVolumetricLighting[a_index];
 		return setting ? setting->GetFloat() : 0.0f;
@@ -430,8 +431,7 @@ RE::BSVolumetricLightingRenderData SkySync::BlendNightVolumetricLighting(const R
 
 void SkySync::Sky_Update::thunk(RE::Sky* sky, float deltaTime)
 {
-	// Sky::Update is the game's update, on the game thread before the snapshot capture: Sky Sync's work here is game-side
-	// logic, so its engine reads count as captures. Its results reach the frame through SkySync::Block.
+	// Sky::Update runs on the game thread before the snapshot capture, so its engine reads count as captures.
 	const Snapshot::EngineReads::CaptureScope scope;
 	auto& lightning = globals::features::physicalSky.lightning;
 	lightning.SuppressVanilla(sky);
@@ -464,10 +464,10 @@ void SkySync::PreparePendingTransitions()
 
 bool SkySync::Update(const RE::Sky* sky)
 {
-	// Game-side state: Capture copies it into the block the render side reads.
 	ThreadSide::ExpectGame("Sky Sync's sky state");
 	std::fill(std::begin(rawDirections), std::end(rawDirections), RE::NiPoint3{});
 	active = false;
+	appliedLightColors.reset();
 	currentDim = 1.0f;
 
 	if (!settings.Enabled.Adopted()) {
@@ -484,7 +484,7 @@ bool SkySync::Update(const RE::Sky* sky)
 	if (!sun || !climate || !player)
 		return false;
 
-	// The world map opened in an interior shows the worldspace outside: no cell, and the worldspace's north.
+	// The world map opened in an interior shows the worldspace outside.
 	const auto playerCell = player->GetParentCell();
 	const bool mapFromInterior = playerCell && playerCell->IsInteriorCell() && !Util::ShowsInterior(playerCell);
 	const auto cell = mapFromInterior ? nullptr : playerCell;
@@ -497,7 +497,7 @@ bool SkySync::Update(const RE::Sky* sky)
 		                                     (cell->IsInteriorCell() != currentCellInterior ||
 												 cell->GetRuntimeData().worldSpace != currentCellWorldspace);
 		// Crossing exterior cells must not cut a sun/moon fade short; only a new space or a first cell snaps it.
-		// The map is a new space too, and its one Sky::Update must end the fade, as the game is paused after it.
+		// The map is a new space too, and its one Sky::Update must end the fade.
 		resetTransition = !prevCell || resetFaderForCellChange || mapFromInterior;
 		if (!cell)
 			currentCell = nullptr;  // keep the cache in sync so a cell-less frame doesn't reset every frame
@@ -545,7 +545,7 @@ bool SkySync::Update(const RE::Sky* sky)
 		HoldLowSunDirection(climate->timing, hour, sunDir, directions[static_cast<int>(Caster::Sun)]);
 
 	const auto calendar = CS_ENGINE_READ(Calendar, CapturePoint, globals::game::calendar);
-	// The main iteration's seconds (the simulation lane's step holds the global delta on its passes).
+	// The main iteration's seconds, as the simulation lane's step holds the global delta.
 	const float deltaTime = CS_ENGINE_READ(Timer, CapturePoint, Simulation::FrameSeconds());
 	float fadeAdvance = calendar ? std::max(deltaTime * calendar->GetTimescale(), 0.0f) : 0.0f;
 
@@ -576,7 +576,8 @@ bool SkySync::Update(const RE::Sky* sky)
 
 void SkySync::PublishWorkingLightColors(const std::optional<std::array<RE::NiColor, 3>>& a_colors)
 {
-	if (WorkingLightColors() == a_colors)
+	const auto published = workingLightColors.Read();
+	if (published ? a_colors == *published : !a_colors)
 		return;
 	workingLightColors.Publish(a_colors ? std::make_shared<const std::array<RE::NiColor, 3>>(*a_colors) : nullptr);
 	GameThread::Write(GameWrite::kSkySyncLightColors, [this] {
@@ -588,16 +589,11 @@ void SkySync::PublishWorkingLightColors(const std::optional<std::array<RE::NiCol
 	});
 }
 
-std::optional<std::array<RE::NiColor, 3>> SkySync::WorkingLightColors() const
-{
-	const auto colors = workingLightColors.Read();
-	return colors ? std::optional(*colors) : std::nullopt;
-}
-
-void SkySync::ApplyLightColor(const RE::Sky* sky) const
+void SkySync::ApplyLightColor(const RE::Sky* sky)
 {
 	// Without an override the sun light keeps the weather sunlight, already cleared for this frame in Sky_Update
-	const auto workingColors = WorkingLightColors();
+	const auto workingColors = workingLightColors.Read();
+	appliedLightColors = workingColors ? std::optional(*workingColors) : std::nullopt;
 	if (!workingColors)
 		return;
 

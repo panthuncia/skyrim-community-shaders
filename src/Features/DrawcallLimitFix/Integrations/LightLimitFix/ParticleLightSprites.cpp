@@ -1,9 +1,8 @@
-// See ParticleLightSprites.h. The component and the lists it publishes are the scene lane's, the blocks the composer lane's.
+// The component and the lists it publishes are the scene lane's, the blocks the composer lane's.
 
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/ParticleLightSprites.h"
 
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/LightLimitFix.h"
 #include "Features/LightLimitFix/SpriteLights.h"
 #include "SceneRenderer/Api/EntryRanges.h"
@@ -58,8 +57,6 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 			return rtti.get();
 		}
 
-		// ---- The vertex colours, copied with the geometry's record.
-
 		struct TintCopy final : Api::GeometryCopy
 		{
 			VertexTint tint;
@@ -70,7 +67,7 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 			}
 		};
 
-		/** @brief The capture of every tri-shape: null for all but a possible light with vertex colours. */
+		/** @brief Runs for every tri-shape: null for all but a possible light with vertex colours. */
 		std::shared_ptr<const Api::GeometryCopy> CopyTint(const void* a_geometry)
 		{
 			const auto& geometry = *static_cast<const RE::BSGeometry*>(a_geometry);  // lifetime-ok: the capture holds the geometry
@@ -117,8 +114,6 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 			return copy;
 		}
 
-		// ---- The sprites in the scene. Scene lane.
-
 		struct Sprite
 		{
 			const void* geometry = nullptr;
@@ -145,10 +140,10 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 		Api::ClassifyInputId hidesInput;  // install
 		org::async::PublishedValue<const std::vector<Sprite>> published;
 		org::async::PublishedValue<const Block> newest;
-		// The report line's: the sprites listed, and those held out of the drawn set.
+		// For the report line.
 		std::atomic<std::uint32_t> listedCount{ 0 }, heldCount{ 0 };
 
-		/** @brief Any thread. Whether culled sprites are not drawn. */
+		/** @brief Any thread. */
 		bool HidesSprites()
 		{
 			const auto& feature = globals::features::lightLimitFix;
@@ -291,8 +286,6 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 			state.dirty = true;
 		}
 
-		// ---- The blocks.
-
 		/** @brief a_sprite's values in a_table. False when it has none there: it left the world, or came after the cut. */
 		bool ReadSprite(const ScenePublish::SceneTable& a_table, const Sprite& a_sprite, Light& a_out)
 		{
@@ -352,7 +345,7 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 
 		std::shared_ptr<const Block> Newest() { return newest.Load(); }
 
-		/** @brief The place and radius a_turn gives a sprite for a camera, its outermost billboard at a_place. Render thread. */
+		/** @brief Render thread. The place and radius a_turn gives a sprite for a camera, its outermost billboard at a_place. */
 		std::array<float, 4> Turned(const LLFSprites::Turn& a_turn, const std::array<float, 3>& a_place, const RE::NiMatrix3& a_rotation, const RE::NiPoint3& a_eye)
 		{
 			namespace Rows = SceneRenderer::PlacementRows;

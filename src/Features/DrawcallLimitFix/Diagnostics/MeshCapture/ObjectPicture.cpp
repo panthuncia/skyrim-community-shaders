@@ -1,5 +1,3 @@
-// The capture's object picture. See ObjectPicture.h.
-
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/ObjectPicture.h"
 #include "Diagnostics/Sections/Anchor.h"
 #include "SceneRenderer/Render/Main/Resources.h"
@@ -10,6 +8,7 @@
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 #include "SceneRenderer/Render/Resources/IndexPool.h"
@@ -66,7 +65,6 @@ namespace DCLF::Diagnostics::ObjectPicture
 			std::shared_ptr<org::Buffer> arguments;  // both phases' slots
 			std::uint32_t width = 0, height = 0;
 			std::uint32_t slots = 0;
-			std::uint32_t phaseSlots = 0;
 
 			std::atomic<bool> built{ false };
 			PicturePipelines pipelines;  // before built
@@ -89,7 +87,6 @@ namespace DCLF::Diagnostics::ObjectPicture
 		State state = State::Idle;
 		std::string why;
 
-		/** @brief The frame's calls of both phases, as the Z-prepass recorded them. */
 		struct Call
 		{
 			std::uint32_t first = 0, capacity = 0, bucket = 0, phase = 0;
@@ -374,7 +371,7 @@ namespace DCLF::Diagnostics::ObjectPicture
 			const auto start = std::chrono::steady_clock::now();
 			if (const auto pixel = CompilePixelStage(shared->error); !pixel.empty())
 				shared->pipelines = MakePicturePipelines(*catalog, device, pixel, kTarget);
-			shared->pipelineMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+			shared->pipelineMs = MillisecondsSince(start);
 			shared->built.store(true, std::memory_order_release);
 		});
 		if (!posted) {

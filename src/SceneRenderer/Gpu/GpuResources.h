@@ -29,38 +29,30 @@ namespace RenderGraph::Engine::Buffers
 namespace SceneRenderer
 {
 	/**
-	 * @brief The game's buffers as the render graph sees them.
+	 * @brief The game's buffers as the render graph sees them, handed out as leases. An entry lives as long as some lease on it.
 	 *
-	 * A buffer is described once and handed out as a lease that holds a reference on it. An entry lives exactly as long as some lease
-	 * does. Buffers the game can map cannot be described and are not remembered.
-	 *
-	 * There is one instance per thread domain, and each is its maps' only user, so there is no lock. Scene() is the scene pass's
-	 * thread and Frame() is the render thread. Leases may be released on any thread.
-	 *
-	 * Each description is taken under a reference on the buffer, because the key is the game's pointer and a successor may reuse it.
-	 * The engine's static geometry lies in the geometry pool. Its lease holds the range the bytes lie in, and BeginFrame reads
-	 * from the pool which objects have another range or other bytes now.
+	 * One instance per thread domain, each its maps' only user, so there is no lock. Leases may be released on any thread.
+	 * Static geometry lies in the geometry pool: its lease holds the range, and BeginFrame reads from the pool which ranges moved.
 	 */
 	class GpuResources
 	{
 	public:
 		struct Buffer
 		{
-			std::uint64_t vkBuffer = 0;  // VkBuffer or ID3D12Resource; 0 for a buffer of the graph's, whose ref is made from it
-			std::uint64_t offset = 0;    // offset of the game's buffer within vkBuffer
+			std::uint64_t vkBuffer = 0;  // VkBuffer or ID3D12Resource. 0 for a graph buffer
+			std::uint64_t offset = 0;    // of the game's buffer within vkBuffer
 			std::uint64_t size = 0;
-			std::uint64_t address = 0;   // device address of the first byte
-			RenderGraph::BufferRef ref;  // null if none
+			std::uint64_t address = 0;  // of the first byte
+			RenderGraph::BufferRef ref;
 		};
 		struct LeasedBuffer
 		{
 			Buffer buffer;
-			std::uint64_t generation = 0;       // unique on successful import, including pointer reuse
-			std::uint64_t contents = 0;         // names the bytes: the same after the pool moves them, another after a write. Unique as generation is
-			std::shared_ptr<const void> owner;  // pins the game's buffer and its range, and keeps the entry
+			std::uint64_t generation = 0;       // unique per successful import
+			std::uint64_t contents = 0;         // names the bytes: kept when the pool moves them, new after a write
+			std::shared_ptr<const void> owner;  // pins the game's buffer and its range
 		};
 
-		/** @brief Totals since the instance started. */
 		struct Stats
 		{
 			std::uint32_t cached = 0;
@@ -70,57 +62,53 @@ namespace SceneRenderer
 			double resolveMsMax = 0.0;
 		};
 
-		/** @brief The scene work's instance, used on the pass's thread. */
+		/** @brief For the scene pass's thread. */
 		static GpuResources& Scene();
-		/** @brief The render thread's instance, for tree LOD meshes. */
+		/** @brief For the render thread: tree LOD meshes. */
 		static GpuResources& Frame();
 
-		/** @brief Any thread. Whether resolution is possible, which needs the render graph. */
+		/** @brief Any thread. */
 		bool Enabled() const;
 
-		/** @brief A lease on the buffer's Vulkan view, resolving it if needed. nullopt if it cannot be described. */
+		/** @brief nullopt for a buffer that cannot be described, such as one the game can map. */
 		std::optional<LeasedBuffer> Acquire(ID3D11Buffer* a_buffer, std::source_location a_where = std::source_location::current());
 
 		struct MeshLease
 		{
 			LeasedBuffer vertex, index;
 		};
-		/**
-		 * @brief Leases on both of a mesh's buffers, with refs a shader can read. Only the start waits, for the graph to come up.
-		 * A mesh's static buffer that cannot be leased after that never can.
-		 */
+		/** @brief Both of a mesh's buffers. Waits only until the graph is up: a buffer that cannot be leased after that never can. */
 		Util::Resolved<MeshLease> LeaseMesh(ID3D11Buffer* a_vertex, ID3D11Buffer* a_index);
 
-		/** @brief Call before leases are taken. Removes entries whose last lease went. */
+		/** @brief Before leases are taken. Removes entries whose last lease went. */
 		void BeginFrame();
 
 		/**
-		 * @brief The owner's thread, after BeginFrame. The buffers moved or written since a_cursor last read, for users that keep refs, or
-		 * something made from the bytes, across frames to acquire again. False: the log no longer reaches back that far, so the user checks everything it keeps.
+		 * @brief The owner's thread, after BeginFrame. The buffers moved or written since a_cursor last read. False when the log no longer reaches
+		 * back that far: check everything kept.
 		 */
 		bool MovedSince(MovedBuffers::Cursor& a_cursor, std::vector<ID3D11Buffer*>& a_moved) const { return moves.Read(a_cursor, a_moved); }
 
-		/** @brief The memory a lease keeps. a_owner must be a LeasedBuffer's. Any thread. */
+		/** @brief For a LeasedBuffer's owner, on any thread. */
 		static Buffer PlaceOf(const std::shared_ptr<const void>& a_owner);
-		/** @brief Static geometry: the pool's range a lease keeps. Null for any other buffer. a_owner must be a LeasedBuffer's. Any thread. */
+		/** @brief The same: static geometry's range, null for any other buffer. */
 		static std::shared_ptr<const org::Range> RangeOf(const std::shared_ptr<const void>& a_owner);
-		/** @brief The lease's LeasedBuffer::contents. a_owner must be a LeasedBuffer's. Any thread. */
+		/** @brief The same: LeasedBuffer::contents. */
 		static std::uint64_t ContentsOf(const std::shared_ptr<const void>& a_owner);
 
-		/** @brief Any thread. The counters as the owner last wrote them. */
+		/** @brief Any thread. */
 		Stats GetStats() const;
 
-		/** @brief The owner's thread. Releases everything. */
 		void Clear();
 
 	private:
-		// A lease's owner. Its last release ends the import.
+		// Its last release ends the import.
 		struct Held
 		{
 			winrt::com_ptr<ID3D11Buffer> reference;
 			Buffer place;
 			std::shared_ptr<const org::Range> range;  // static geometry's
-			std::uint64_t contents = 0;               // LeasedBuffer::contents
+			std::uint64_t contents = 0;
 			std::shared_ptr<const void> refKeep;
 		};
 		struct Entry
@@ -129,11 +117,10 @@ namespace SceneRenderer
 			std::uint64_t generation = 0;
 			std::uint64_t contents = 0;
 			std::weak_ptr<Held> owner;
-			bool graphMade = false;  // one of the engine's buffers on the graph, whose passes are checked where its ref is made
+			bool graphMade = false;  // on the graph: its passes are checked where its ref is made
 		};
-		// Keys whose last lease went, pushed by whichever thread released it and drained by BeginFrame.
+		// Keys whose last lease went, from any thread, for BeginFrame.
 		using Released = RenderGraph::Frame::EventQueue<ID3D11Buffer*, 1024>;
-		// Written by the owner alone with relaxed load and store, read by any thread.
 		struct Counters
 		{
 			std::atomic<std::uint32_t> cached{ 0 }, rejected{ 0 };
@@ -141,18 +128,17 @@ namespace SceneRenderer
 			std::atomic<double> resolveMsTotal{ 0.0 }, resolveMsMax{ 0.0 };
 		};
 
-		/** @brief A new entry for a resolved buffer, held by a_reference, and its first lease. */
 		LeasedBuffer Insert(ID3D11Buffer* a_buffer, winrt::com_ptr<ID3D11Buffer> a_reference, const Buffer& a_resolved,
 			RenderGraph::Engine::Buffers::Direct* a_direct = nullptr);
-		/** @brief Called by BeginFrame. The entry of each static geometry the pool moved or wrote goes. Its leases still read the range they hold. */
+		/** @brief Drops the entries of static geometry the pool moved or wrote. Their leases still read the range they hold. */
 		void TakeRangeMoves();
 		using Entries = ankerl::unordered_dense::map<ID3D11Buffer*, Entry>;
 		void Erase(Entries::iterator a_entry);
 		void NoteResolve(double a_ms, std::uint64_t a_buffers);
 		Entries entries;
-		// The static geometry among the entries, by contents, as the pool names what it moved.
+		// Static geometry by contents, as the pool names what it moved.
 		ankerl::unordered_dense::map<std::uint64_t, ID3D11Buffer*> geometry;
-		std::uint64_t rangeMoves = 0;  // what of the pool's moves was read
+		std::uint64_t rangeMoves = 0;  // how far the pool's moves were read
 		std::shared_ptr<Released> released = std::make_shared<Released>();
 		MovedBuffers moves;
 		Counters counters;

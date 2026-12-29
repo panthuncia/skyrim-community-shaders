@@ -8,6 +8,7 @@
 #include "Effects11/SettingManager.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Globals.h"
+#include "RenderGraph/FrameAnchors.h"
 #include "Utils/D3D.h"
 
 #define I18N_KEY_PREFIX "feature.cloud_shadows."
@@ -22,7 +23,7 @@ void CloudShadows::DrawSettings()
 	const Util::LockedSection enbLock(managedByEffects11,
 		T("common.settings_managed_by_enb", "This setting is managed by Effects 11."));
 	Util::DefaultsWhileActive<Settings> shownSettings(settings, managedByEffects11);
-	auto& settings = shownSettings.Shown();  // hides the member, which the page must not touch while it is managed
+	auto& settings = shownSettings.Shown();  // hides the member
 
 	ImGui::SliderFloat(T(TKEY("opacity"), "Opacity"), &settings.Opacity, 0.0f, 4.0f, "%.1f");
 	if (auto _tt = Util::HoverTooltipWrapper()) {
@@ -68,16 +69,16 @@ CloudShadows::GpuSettings CloudShadows::GetCommonBufferData()
 	return data;
 }
 
-void CloudShadows::ClearLayerFace(int a_layer, int a_face, LayerOpPoint a_point)
+void CloudShadows::ClearLayerFace(int a_layer, int a_face, FrameAnchors::Anchor a_anchor)
 {
 	const CloudShadowsPasses::LayerOp op{ static_cast<std::uint8_t>(a_layer), CloudShadowsPasses::kClearOp, static_cast<std::uint8_t>(a_face) };
-	CloudShadowsPasses::Get().QueueLayerOp(a_point, op);
+	CloudShadowsPasses::Get().QueueLayerOp(a_anchor, op);
 }
 
-void CloudShadows::CopyLayerFace(int a_to, int a_from, int a_face, LayerOpPoint a_point)
+void CloudShadows::CopyLayerFace(int a_to, int a_from, int a_face, FrameAnchors::Anchor a_anchor)
 {
 	const CloudShadowsPasses::LayerOp op{ static_cast<std::uint8_t>(a_to), static_cast<std::uint8_t>(a_from), static_cast<std::uint8_t>(a_face) };
-	CloudShadowsPasses::Get().QueueLayerOp(a_point, op);
+	CloudShadowsPasses::Get().QueueLayerOp(a_anchor, op);
 }
 
 void CloudShadows::CheckResourcesSide(int side)
@@ -87,7 +88,7 @@ void CloudShadows::CheckResourcesSide(int side)
 
 	drawnSides |= 1u << side;
 
-	ClearLayerFace(0, side, LayerOpPoint::SkyReflections);
+	ClearLayerFace(0, side, FrameAnchors::Anchor::SkyReflections);
 	renderedLayersMask[side] = 0;
 	occlusionChanged = true;
 }
@@ -112,7 +113,7 @@ void CloudShadows::PropagateToCompletion(int side)
 				uint32_t belowMask = renderedLayersMask[otherSide] & ((1u << newLayer) - 1);
 				unsigned long nearestBit;
 				int srcLayer = _BitScanReverse(&nearestBit, belowMask) ? static_cast<int>(nearestBit) : 0;
-				CopyLayerFace(newLayer, srcLayer, otherSide, LayerOpPoint::EarlyPrepass);
+				CopyLayerFace(newLayer, srcLayer, otherSide, FrameAnchors::Anchor::EarlyPrepass);
 				renderedLayersMask[otherSide] |= (1u << newLayer);
 			}
 			remaining &= ~(1u << bit);
@@ -121,7 +122,7 @@ void CloudShadows::PropagateToCompletion(int side)
 	}
 
 	if (fromLayer < kMaxCloudLayers - 1)
-		CopyLayerFace(kMaxCloudLayers - 1, fromLayer, side, LayerOpPoint::EarlyPrepass);
+		CopyLayerFace(kMaxCloudLayers - 1, fromLayer, side, FrameAnchors::Anchor::EarlyPrepass);
 	occlusionChanged = true;
 }
 
@@ -129,10 +130,9 @@ void CloudShadows::NoteGraphCloudLayer(int side, int layer)
 {
 	if (side < 0 || side >= 6 || layer < 0 || layer >= kMaxCloudLayers)
 		return;
-	// The layer starts empty, and the graph draws the face's earlier layers into it again. The clears are layer operations of the
-	// SkyReflections run that draws this face, before its draws.
+	// The graph draws the face's earlier layers again. The clears run before its draws.
 	CheckResourcesSide(side);
-	ClearLayerFace(layer, side, LayerOpPoint::SkyReflections);
+	ClearLayerFace(layer, side, FrameAnchors::Anchor::SkyReflections);
 	renderedLayersMask[side] |= (1u << layer);
 	captureWindow.Record(CaptureFrame());
 	occlusionChanged = true;
@@ -190,9 +190,8 @@ void CloudShadows::ReflectionsPrepass()
 			if (!std::exchange(occlusionClearedWithoutClouds, true))
 				cloudlessClear.Request();
 			if (cloudlessClear.Due()) {
-				// Layer operations of the ReflectionsPrepass run that follows, before its occlusion copy.
 				for (int face = 0; face < 6; ++face)
-					ClearLayerFace(kMaxCloudLayers - 1, face, LayerOpPoint::ReflectionsPrepass);
+					ClearLayerFace(kMaxCloudLayers - 1, face, FrameAnchors::Anchor::ReflectionsPrepass);
 				CloudShadowsPasses::Get().TakeWithLayerOps(cloudlessClear);
 				occlusionChanged = true;
 			}
@@ -200,8 +199,7 @@ void CloudShadows::ReflectionsPrepass()
 			occlusionClearedWithoutClouds = false;
 		}
 
-		// The ReflectionsPrepass anchor, which follows, copies the last layer into the occlusion cubemap. It copies only a changed
-		// occlusion while the window is current, since nothing reads it otherwise.
+		// Nothing reads the occlusion cubemap while the window is not current.
 		if (occlusionChanged && captureWindow.IsCurrent(CaptureFrame())) {
 			CloudShadowsPasses::Get().QueueOcclusionCopy();
 			captureWindow.Copied();
@@ -212,7 +210,7 @@ void CloudShadows::ReflectionsPrepass()
 
 uint32_t CloudShadows::CaptureFrame()
 {
-	// A game update's faces are drawn once, and its repeated renders draw none.
+	// The faces are drawn once a game update. Repeated renders draw none.
 	const auto& render = Snapshot::Render();
 	if (std::exchange(captureFrameRender, render.frame) != render.frame && !render.repeat)
 		++captureFrame;
@@ -226,8 +224,7 @@ void CloudShadows::PostPostLoad()
 
 void CloudShadows::EarlyPrepass()
 {
-	// Layer operations of the EarlyPrepass run that follows the features' EarlyPrepass. The faces' own stage has no place for them:
-	// it runs the layer operations of all its faces before the first face's clouds are drawn.
+	// The faces' own stage would run these before the first face's clouds are drawn.
 	for (int side = 0; side < 6; ++side)
 		if (drawnSides & (1u << side))
 			PropagateToCompletion(side);

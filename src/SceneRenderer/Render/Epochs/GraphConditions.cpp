@@ -1,7 +1,6 @@
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BuildManager.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
@@ -26,16 +25,16 @@ namespace SceneRenderer::Draws
 {
 	namespace
 	{
-		// The adoption point's thread: the defaults until the first UpdateGraphConditions.
+		// The adoption point's thread. The defaults until the first UpdateGraphConditions.
 		std::shared_ptr<const GraphConditions> requested = std::make_shared<const GraphConditions>();
-		// Every attached value is kept, so a reference AttachedGraphConditions handed out stays valid while another thread swaps it.
+		// Every attached value is kept, so a reference that AttachedGraphConditions gave out stays valid.
 		std::mutex attachedMutex;
 		std::vector<std::shared_ptr<const GraphConditions>> attachedKept;  // attachedMutex
 		std::atomic<const GraphConditions*> attachedConditions{ nullptr };
 		std::atomic<bool> builtForCpu{ false };
-		// The adoption point's thread: whether the first conditions were made. Until DCLF's first build point a Begin leaves them alone.
+		// The adoption point's thread.
 		bool firstMade = false;
-		// The adoption point's thread: DCLF's first build point ran, so the next adoption point makes the first conditions.
+		// DCLF's first build point ran, so the next adoption point makes the first conditions.
 		bool firstWanted = false;
 
 	}
@@ -55,7 +54,7 @@ namespace SceneRenderer::Draws
 		::ShaderFeatureInfo features{};
 		if (!pipelines.Enabled() || !host || !rhi::IsOk(host->Device().QueryFeatureInfo(&features.header)))
 			return GpuPipelineSupport::Unknown;
-		// Vulkan: Pascal reports unbounded tables, but without mutable descriptors BasicRHI runs it on the descriptor-sets model.
+		// Pascal reports unbounded tables, but without mutable descriptors BasicRHI runs it on the descriptor-sets model.
 		const bool legacy = ::RenderGraph::Backend::IsD3D12() ?
 		                        !features.unifiedResourceHeaps :
 		                        (!features.unboundedDescriptorTables ||
@@ -83,27 +82,24 @@ namespace SceneRenderer::Draws
 		if (firstMade)
 			return;
 		firstWanted = true;
-		// Builds are asked for only at a boundary: outside the adoption point the first conditions wait for the next Begin's
-		// UpdateGraphConditions.
+		// Builds are asked for only at the adoption point, so otherwise the next Begin makes the first conditions.
 		if (RenderGraph::Frame::Boundary::InAdoptionPoint())
 			UpdateGraphConditions();
 	}
 
 	void UpdateGraphConditions()
 	{
-		// Before DCLF's first build point nothing of DCLF runs, so its builds are not asked for (a main menu Begin).
+		// Before DCLF's first build point nothing of DCLF runs (a main menu Begin).
 		if (!firstMade) {
 			if (!firstWanted)
 				return;
 			firstMade = true;
 		}
-		// Made from the adopted values at every call. Only a change asks for builds.
 		GraphConditions next;
 		next.interior = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::Interior());
 		const auto toggles = Toggles::Get().Active();
 		next.twoPassOcclusion = toggles.cullMode == CullMode::Occlusion;
-		// A pipeline change rebuilds DCLF's graphs. Frames keep the old ones until a Begin adopts a scene recorded on the new ones,
-		// with these conditions (its build state's). Entering or leaving an interior rebuilds the graph anyway.
+		// Frames keep the old graphs until a Begin adopts a scene recorded on the new ones, with these conditions.
 		next.cpuPipeline = CpuPipelineForCell(toggles, next.interior);
 		next.objectPicture = !next.cpuPipeline && DCLF::Diagnostics::objectPicture.wanted && DCLF::Diagnostics::objectPicture.wanted();
 		if (next == *requested)
@@ -111,8 +107,7 @@ namespace SceneRenderer::Draws
 		logger::info("[DCLF] graph conditions: {} cell, {}, {} pipeline{}; the graph is rebuilt", next.interior ? "interior" : "exterior",
 			next.twoPassOcclusion ? "two-pass occlusion" : "no occlusion pass (portal and frustum culling)", next.cpuPipeline ? "CPU" : "GPU", next.objectPicture ? ", with a capture's object picture" : "");
 		requested = std::make_shared<const GraphConditions>(std::move(next));
-		// The frame takes the new conditions with the snapshot recorded on the new graphs, at a Begin (PublishAttachedBuildState).
-		// Only DCLF's epochs are rebuilt. A hosted segment has no graph of its own.
+		// Only DCLF's epochs. A hosted segment has no graph of its own.
 		RenderGraph::Builds::Wanted rebuild;
 		for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(RenderGraphRuntime::Segment::Count); ++segment)
 			if (SceneRenderer::IsDclfSegment(static_cast<RenderGraphRuntime::Segment>(segment)))

@@ -10,8 +10,6 @@
 
 #include "PostProcessing/PhysicalGlare/glare.hlsli"
 
-// The chain (Passes/PhysicalGlare.cpp) gives heap handles in the push block and the constants (PhysicalGlare::GlareCB)
-// from its latch.
 #define MULTIPLY_RESOURCES(X)                     \
 	X(SRV, Texture2D<float2>, TexSceneFFT_R, 0)   \
 	X(SRV, Texture2D<float2>, TexPSF_FFT_R, 1)    \

@@ -1,7 +1,7 @@
 #pragma once
 
-// The exports of our DXVK build (dxvk_d3d11.dll) that the side device uses, and their types. DXVK compiles the same declarations
-// from extern/dxvk/src/d3d11/d3d11_org_interop.h: keep the names, layouts and version equal.
+// The exports of our DXVK build (dxvk_d3d11.dll) that the side device uses. DXVK compiles the same declarations from
+// extern/dxvk/src/d3d11/d3d11_org_interop.h: keep the names, layouts and version equal.
 //
 // volk brings the Vulkan headers: it must be the first of them in every file, whatever order the includes have.
 
@@ -10,7 +10,6 @@
 
 #include <volk.h>
 
-// The version DXVK expects in a resource description.
 #define DXVK_ORG_INTEROP_VERSION 8u
 
 extern "C"
@@ -57,9 +56,8 @@ extern "C"
 	typedef void (*PFN_dxvkOrgInteropQueueCallback)(void* user, VkQueue queue);
 	typedef HRESULT(__stdcall* PFN_dxvkEnqueueQueueCallback)(ID3D11Device* pDevice, PFN_dxvkOrgInteropQueueCallback pCallback, void* pUser);
 
-	// A Vulkan device DXVK adopts for a D3D11 device of its own (dxvkCreateDeviceOnVkDevice). The client made the instance and the
-	// device and keeps them. DXVK submits to the one queue given and calls lockQueue around every access to it. enabledFeatures is
-	// the pNext chain the device was made with; DXVK uses only what it enables.
+	// The client made the instance and the device and keeps them. DXVK submits to the one queue given and calls lockQueue around every access
+	// to it. enabledFeatures is the pNext chain the device was made with; DXVK uses only what it enables.
 	struct DxvkOrgImportDeviceInfo
 	{
 		uint32_t version;  // 1
@@ -78,7 +76,7 @@ extern "C"
 		void (*lockQueue)(void* user, BOOL lock);
 		void* user;
 	};
-	// A D3D11 device (feature level 11_1 at most) and its immediate context on the client's Vulkan device. It has no DXGI adapter.
+	// A D3D11 device (feature level 11_1 at most) and its immediate context. It has no DXGI adapter.
 	typedef HRESULT(__stdcall* PFN_dxvkCreateDeviceOnVkDevice)(const DxvkOrgImportDeviceInfo* pInfo, ID3D11Device** ppDevice,
 		ID3D11DeviceContext** ppImmediateContext);
 }

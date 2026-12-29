@@ -10,99 +10,84 @@
 #include <vector>
 
 /**
-* @brief Camera Latency Fix's late look.
+* @brief CS applies look input itself: at each update's early poll, Apply turns the camera by the counts the poll consumed and clears the
+* game's look vector, so nothing in the game or a camera mod applies the same input again. While the camera does not follow look input
+* (menus, scenes, other camera states, a seat, a stagger, a package that walks the player), the game applies its look vector as always.
 *
-* CS applies look input itself. At each update's early poll (UpdateChain), Apply turns the camera by the input tap's counts the poll
-* consumed, with fixed gains: the heading of the camera's target, its pitch, or third person's free rotation. It then clears the
-* game's look vector, so neither the movement agent, the camera states nor a camera mod applies the same input again. While the camera
-* does not follow look input (menus, scenes, other camera states, a seat, a stagger, a package that walks the player), the game applies
-* its look vector as it always did.
+* The snapshot carries a LookCamera block, and each render turns the drawn camera by what the game's camera lags CS's angles plus the counts
+* read since. What the game puts on top of the look (a camera shake, an animation) stays (LookMath.h).
 *
-* The game half captures a LookCamera block: whether CS drives the camera, the counts applied through, the gains, the angles the
-* camera stands at by CS's reckoning (the target's heading and pitch, with free rotation), and the look angles the game built its camera
-* from. Each render turns the drawn camera by the difference of the two plus the counts read since, times the same gains. So the
-* engine's own lag behind the heading (first person's 3D root, third person's chase) drops out, and what the game puts on top of the
-* look (a camera shake, an animation) stays (LookMath.h).
-*
-* Third person's yaw unlock (the setting, or True Directional Movement loaded): the camera keeps free rotation always, so yaw input
-* turns the camera alone and the character's heading is left to the game and its mods.
+* With third person's yaw unlocked (the setting, or True Directional Movement loaded), free rotation is always on: yaw input turns the
+* camera alone, and the character's heading is left to the game and its mods.
 */
 namespace CameraLatency::LateLook
 {
-	/**
-	* @brief The largest game-driven turn the presentation blend spreads over a main pass (radians, heading and elevation together). A
-	* capture that turns further by itself starts a new run and is drawn at once.
-	*/
+	/** @brief The largest game-driven turn the presentation blend spreads (radians). A capture that turns further is drawn at once. */
 	inline constexpr float kMaxGameTurnBlend = 0.2f;
 
 	/** @brief Why a snapshot carries no correction. */
 	enum class LookLock : std::uint8_t
 	{
-		None,      // CS drives the camera from look input
+		None,
 		Off,       // the setting is off
 		NotWorld,  // not a world frame, or paused
-		Menu,      // a menu or CS's UI owns the mouse (MenuOwnsLook), or the console or dialogue is open
+		Menu,      // a menu or CS's UI owns the mouse, or the console or dialogue is open
 		Camera,    // a camera state that does not follow look input (vanity, furniture, killcam, free camera, transitions)
 		Input,     // the player's controls or looking are disabled (scenes, dialogue, scripts)
 		Count
 	};
 
-	/**
-	* @brief Every reason a capture found against correcting, as bits: LookCamera::lock names only the first by the order above, so a
-	* frame that is both in a menu and in another camera state says so here.
-	*/
+	/** @brief Every reason against correcting, as bits. LookCamera::lock names only the first, by the order above. */
 	enum LockWhy : std::uint16_t
 	{
-		kWhyNotWorldFrame = 1u << 0,      // not a world frame (loading, main menu)
-		kWhyPaused = 1u << 1,             // a menu pauses the game
+		kWhyNotWorldFrame = 1u << 0,  // loading, main menu
+		kWhyPaused = 1u << 1,
 		kWhyNoView = 1u << 2,             // the snapshot has no main camera
-		kWhyMenuOwnsLook = 1u << 3,       // the last poll gave its look input to a menu, not the camera (OnPollLookOwner)
+		kWhyMenuOwnsLook = 1u << 3,       // OnPollLookOwner
 		kWhyUiTakesInput = 1u << 4,       // CS's UI swallows the game's input
-		kWhyConsoleOrDialogue = 1u << 5,  // the console or dialogue menu is open
-		kWhyNotApplied = 1u << 6,         // the update's Apply left look input to the game (the camera followed only from the capture on)
-		kWhyHeadingHeld = 1u << 7,        // the game does not turn the camera's target by look input now (LookTurnsHeading), or the target is neither the player nor the mount
+		kWhyConsoleOrDialogue = 1u << 5,
+		kWhyNotApplied = 1u << 6,         // the update's Apply left look input to the game
+		kWhyHeadingHeld = 1u << 7,        // look input does not turn the camera's target now, or the target is neither the player nor the mount
 		kWhyNoCamera = 1u << 8,           // no PlayerCamera, player, camera state or camera target
 		kWhyCameraState = 1u << 9,        // the camera state is neither first nor third person (nor mounted)
-		kWhyKillMove = 1u << 10,          // the player is in a kill move
-		kWhyAnimCam = 1u << 11,           // third person's animation camera (toggleAnimCam)
+		kWhyKillMove = 1u << 10,
+		kWhyAnimCam = 1u << 11,           // ThirdPersonState::toggleAnimCam
 		kWhyNoControls = 1u << 12,        // no PlayerControls or ControlMap
 		kWhyInputBlocked = 1u << 13,      // PlayerControls::blockPlayerInput
-		kWhyLookingDisabled = 1u << 14,   // ControlMap's looking controls are disabled
-		kWhyZoom = 1u << 15,              // third person with Toggle POV held: look input zooms (PlayerControlsData::fovSlideMode)
+		kWhyLookingDisabled = 1u << 14,   // ControlMap
+		kWhyZoom = 1u << 15,              // Toggle POV held in third person: look input zooms (PlayerControlsData::fovSlideMode)
 	};
 
-	/** @brief LookCamera::cameraState without a camera state. */
 	inline constexpr std::uint8_t kNoCameraState = 0xFF;
 
-	/** @brief The camera's look state at the capture. A snapshot block; values only. */
+	/** @brief The camera's look state at the capture. A snapshot block. */
 	struct LookCamera
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::LookCamera;
 
 		LookLock lock = LookLock::Off;
-		std::uint16_t lockWhy = 0;                  // LockWhy bits, all the capture found, whatever the setting
-		std::uint8_t cameraState = kNoCameraState;  // RE::CameraState of PlayerCamera's current state
+		std::uint16_t lockWhy = 0;                  // LockWhy bits, whatever the setting
+		std::uint8_t cameraState = kNoCameraState;  // RE::CameraState
 		bool thirdPerson = false;
-		bool follows = false;                            // CS drives the camera from look input (lock None with the setting on)
-		bool mounted = false;                            // the camera's target is the player's mount: look input turns the mount
-		bool freeRotation = false;                       // third person's free rotation: look input turns the camera, not its target
-		bool yawUnlocked = false;                        // third person's yaw unlock was on (free rotation kept on)
+		bool follows = false;       // CS drives the camera from look input
+		bool mounted = false;       // look input turns the player's mount
+		bool freeRotation = false;  // third person: look input turns the camera, not its target
+		bool yawUnlocked = false;
 		bool orbit = false;                              // third person: rotate around the pivot, not the eye
-		InputTap::TapCounts consumed{};                  // the counts CS applied through: x for yaw, y for pitch
+		InputTap::TapCounts consumed{};                  // the counts CS applied through
 		float yawPerCount = 0.0f;                        // radians of heading a count of x (positive turns right)
 		float pitchPerCount = 0.0f;                      // radians of elevation a count of y (positive looks up)
-		float yaw = 0.0f, elevation = 0.0f;              // the camera's angles by CS's reckoning: the target's heading and pitch, free rotation added
+		float yaw = 0.0f, elevation = 0.0f;              // the camera's angles by CS's reckoning (TargetAngles)
 		float cameraYaw = 0.0f, cameraElevation = 0.0f;  // the snapshot camera's angles
-		// The look angles the game built the snapshot camera from, before its shake and animation: they can lag yaw and elevation.
+		// The look angles the game built the snapshot camera from, before its shake and animation.
 		float baseYaw = 0.0f, baseElevation = 0.0f;
 		std::array<float, 3> pivot{};
-		// The game-driven turn: the heading and elevation change CS's look application did not make (the game turning the player, a
-		// scripted angle, a mod turning the character under free rotation, a camera shake). Summed over the captures of one run, so the presentation
-		// blend can spread it over a main pass while look input stays immediate. Run 0: unknown at this capture.
+		// The heading and elevation change that Apply did not make: a scripted angle, a mod turning the character, a camera shake. It is summed
+		// over a run of captures, so the presentation blend can spread it while look input stays immediate. Run 0: unknown.
 		std::uint64_t gameTurnRun = 0;
-		std::array<double, 2> gameTurn{};      // radians of heading and elevation, summed since the run started
-		std::array<double, 2> gameTurnStep{};  // this capture's part: gameTurn minus the previous capture's
-		std::uint64_t gameTurnPrevious = 0;    // the previous capture's snapshot id when it is in this run, else 0
+		std::array<double, 2> gameTurn{};      // radians of heading and elevation since the run started
+		std::array<double, 2> gameTurnStep{};  // this capture's part
+		std::uint64_t gameTurnPrevious = 0;    // the previous capture's snapshot id when it is in this run
 
 		bool operator==(const LookCamera&) const = default;
 	};
@@ -112,110 +97,88 @@ namespace CameraLatency::LateLook
 	{
 		float sensitivity = 0.0125f, xScale = 0.02f, yScale = 0.85f, horseMult = 1.0f, fov = 70.0f;
 		float lookingSpeed = 0.1f, defaultFov = 80.0f, freeRotationSpeed = 3.0f;
-		// Radians a second a look vector of 1 turns the camera's target or, in free rotation, the camera. ReadGains leaves the default.
+		// Radians a second a look vector of 1 turns the target or, in free rotation, the camera. ReadGains leaves the default.
 		float headingSpeed = 3.14159265f;
 		bool invertY = false;
 		bool mounted = false;
 	};
 	LookGains ReadGains();
 
-	/** @brief Registers the capture and finds whether True Directional Movement is loaded. At load. */
+	/** @brief At load. */
 	void Install();
 
-	/** @brief Late look's own hooks, for LookHooks. Any thread, after Install. */
+	/** @brief For LookHooks. Any thread, after Install. */
 	std::vector<LookHooks::OwnHook> OwnHooks();
 
-	/** @brief Whether third person's yaw is unlocked: the setting, or True Directional Movement is loaded. Any thread. */
+	/** @brief The setting is on, or True Directional Movement is loaded. Any thread. */
 	bool YawUnlocked();
 
-	/** @brief Whether True Directional Movement's DLL was loaded at Install. Any thread. */
+	/** @brief At Install. Any thread. */
 	bool TrueDirectionalMovementLoaded();
 
-	/**
-	* @brief Applies the look input the update's poll consumed: turns the camera's target, its pitch or third person's free rotation by
-	* the counts since the last Apply, and clears the game's look vector. Leaves the look vector to the game while the camera does not
-	* follow look input. Game thread, in PlayerCharacter::Update after the update's poll.
-	*/
+	/** @brief Applies the look input the update's poll consumed, or leaves it to the game. Game thread, in PlayerCharacter::Update after the poll. */
 	void Apply();
 
-	/**
-	* @brief The game's poll dispatched its events: the gamepad's look, as the counts that would turn as far, is consumed now. Game
-	* poll, after PlayerControls set the look vector.
-	*/
+	/** @brief Consumes the gamepad's look as the counts that would turn as far. Game poll, after PlayerControls set the look vector. */
 	void OnPollDispatched(RE::InputEvent* const* a_events);
 
 	/**
-	* @brief The game's poll dispatched its events, or CS's UI took them (a_uiTook: the dispatch got none). Decides who owns
-	* look input: the camera when the game took the poll's mouse counts or right stick as look (PlayerControls set a look vector), a menu
-	* when it left mouse counts or CS's UI took them. A poll without either leaves the camera the owner only while the open menus and
-	* input contexts are the ones it last had look input under. Counts a menu owned are dropped from the input tap, so neither Apply nor a render turns by them. Game
-	* poll.
+	* @brief Decides who owns look input once a poll dispatched its events, or CS's UI took them (a_uiTook). The camera owns it when the
+	* poll set a look vector, a menu when the poll read counts and set none. Without either, the camera keeps it only while the same menus and
+	* input contexts are open as when it last had look input. A menu's counts are dropped from the tap. Game poll.
 	*/
 	void OnPollLookOwner(bool a_uiTook);
 
-	/** @brief Whether a menu or CS's UI owns look input: the last poll's owner, or CS's UI taking input now. Any thread. */
+	/** @brief The last poll's owner was a menu, or CS's UI takes input now. Any thread. */
 	bool MenuOwnsLook();
 
-	/**
-	* @brief a_rotation turned by a_elevation radians about its own right axis, then by a_yaw radians about world up (positive turns
-	* right and up). The camera's heading and elevation change by exactly those amounts while it has no roll.
-	*/
+	/** @brief a_rotation turned by a_elevation about its own right axis, then by a_yaw about world up (radians, positive right and up). */
 	RE::NiMatrix3 Turn(const RE::NiMatrix3& a_rotation, float a_yaw, float a_elevation);
 
 	/**
-	* @brief The drawn main camera for this render: a_view (a_snapshot's main camera, placed by the presentation blend) turned by what
-	* the angles the game built it from lag CS's, plus the counts read since the capture. Third person orbits a_pivot when given (the blended
-	* pivot, which goes with a_view's blended position), else the block's. Returns false (a_out untouched) when there is nothing to
-	* correct. Render owner, once a render frame.
+	* @brief Turns a_view, the snapshot's main camera as the presentation blend placed it. Third person orbits a_pivot when given (the
+	* blended pivot, which goes with a_view's position), else the block's. False, with a_out untouched, when there is nothing to correct.
+	* Render owner, once a render frame.
 	*/
 	bool Correct(const Snapshot::FrameSnapshot& a_snapshot, bool a_historyBreak, const Snapshot::CameraView& a_view, Snapshot::CameraView& a_out,
 		const RE::NiPoint3* a_pivot = nullptr);
 
-	/** @brief Late look's counters for the Debug section. Any thread. */
 	struct LateLookStats
 	{
 		std::uint64_t renders = 0, corrected = 0, historyResets = 0;
 		std::array<std::uint64_t, static_cast<std::size_t>(LookLock::Count)> locked{};
-		/** @brief Renders the lock a_lock kept from a correction. */
 		std::uint64_t LockedBy(LookLock a_lock) const { return locked[static_cast<std::size_t>(a_lock)]; }
-		// Renders not corrected for another reason than a lock: no look block in the snapshot, no main camera to turn, nothing to
-		// turn, a camera rotation without a right axis.
+		// Renders not corrected for another reason than a lock (LateLook.cpp's Outcome).
 		std::uint64_t noBlock = 0, noView = 0, noInput = 0, degenerate = 0;
-		std::uint64_t pitchAtLimit = 0;  // corrected renders whose elevation was held at the limit
+		std::uint64_t pitchAtLimit = 0;  // corrected renders held at the pitch limit
 		double meanCorrectionDeg = 0.0, maxCorrectionDeg = 0.0;
-		double meanLagDeg = 0.0, maxLagDeg = 0.0;  // how far the snapshot cameras' look was behind CS's angles (the engine's lag)
-		// Game thread: updates whose Apply turned the camera, and those that left look input to the game.
+		double meanLagDeg = 0.0, maxLagDeg = 0.0;  // how far the snapshot cameras were behind CS's angles
+		// Updates whose Apply turned the camera, and those that left look input to the game.
 		std::uint64_t applied = 0, leftToGame = 0;
 	};
 	LateLookStats GetStats();
 
-	/** @brief Logs the counters now, whether or not they changed since the last line. Any thread. */
+	/** @brief Any thread. */
 	void LogStatsNow();
 
-	/**
-	* @brief Starts recording a row per render (Correct), per Apply and per new snapshot for the diagnostic capture. Drops any earlier
-	* recording. Any thread.
-	*/
+	/** @brief Starts recording a row per render, Apply and new snapshot for the diagnostic capture. Drops any earlier one. Any thread. */
 	void BeginTrace();
 
 	/** @brief The recording as CSV text, one file a table. */
 	struct Trace
 	{
-		std::string renders;  // late-look/renders.csv: what each render turned, or why not
-		std::string applies;  // late-look/applies.csv: what each update's Apply turned, or why it left look input to the game
-		std::string updates;  // late-look/updates.csv: each new snapshot's look state
+		std::string renders;  // late-look/renders.csv
+		std::string applies;  // late-look/applies.csv
+		std::string updates;  // late-look/updates.csv
 		std::uint64_t rendersDropped = 0, appliesDropped = 0, updatesDropped = 0;
 	};
 
-	/** @brief Stops recording and returns it. Any thread. */
+	/** @brief Any thread. */
 	Trace EndTrace();
 
-	/** @brief Whether a recording runs. Any thread. */
+	/** @brief Any thread. */
 	bool Recording();
 
-	/**
-	* @brief late-look.txt: the settings as adopted, every counter of late look, the early poll, the input thread and the tap, the game's
-	* look settings, the last snapshot's look state with its lock reasons and, with a_hooks, LookHooks' scan. Any thread.
-	*/
+	/** @brief late-look.txt: settings, counters, the game's look settings, the last look state and, with a_hooks, LookHooks' scan. Any thread. */
 	std::string Report(bool a_hooks);
 }

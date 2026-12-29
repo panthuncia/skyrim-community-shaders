@@ -34,9 +34,8 @@ namespace RenderGraph::Engine::ImageSpace
 	};
 
 	/**
-	* @brief A lens flare's values as the capture found them. The render side can't read them from the form's data: the engine drops the
-	* sprites' textures (SE 25757) when the weather picks another sun flare or a light with the flare goes, which can be while a frame
-	* with the flare is still drawn. The views are held for that reason.
+	* @brief A lens flare's values from the capture. The engine drops the sprites' textures (SE 25757) when the weather or a light goes, while a
+	* frame may still draw them, so the views are held.
 	*/
 	struct LensFlareData
 	{
@@ -48,6 +47,6 @@ namespace RenderGraph::Engine::ImageSpace
 		bool operator==(const LensFlareData&) const = default;
 	};
 
-	/** @brief The values of a_form. Game thread, in a capture. */
+	/** @brief Game thread, in a capture. */
 	LensFlareData ReadLensFlare(const RE::BSLensFlareRenderData& a_form);
 }

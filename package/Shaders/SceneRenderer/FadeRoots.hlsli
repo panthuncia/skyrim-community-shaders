@@ -3,7 +3,7 @@
 
 #include "SceneRenderer/FadeRows.hlsli"
 
-// The frame the fade roots are stepped in. Must match Records.h.
+// Must match Records.h.
 struct FadeFrame
 {
 	float3 Eye;
@@ -37,7 +37,7 @@ struct FadeFrame
 	float TreeHeightLimit;
 	uint Updates;  // the game updates this render stands for, 1 at least
 	float4 Divisors[4];
-	// Per-frame values. The pass is prepared before the commit that writes this row.
+	// The pass is prepared before the commit that writes this row.
 	uint RootCount;
 	uint SceneFrame;
 	uint OutSlot;     // the published states this render writes
@@ -52,7 +52,7 @@ struct FadeFrame
 };
 
 static const uint kFadeFlagLodInUpdate = 1u << 27;  // Mirrors kFadeFlagLodInUpdate
-// The node's byte +0x153 (FadeNodeState::Levels bits 8-15). Must match Records.h, which says what each means.
+// The node's byte +0x153 (FadeNodeState::Levels bits 8-15). Records.h says what each means.
 static const uint kFadeLodTypeMask = 0xFu;           // Mirrors kFadeLodTypeMask
 static const uint kFadeTransitionMask = 0x70u;       // Mirrors kFadeTransitionMask
 static const uint kFadeTransitionDownNext = 0x00u;   // Mirrors kFadeTransitionDownNext

@@ -77,10 +77,9 @@ namespace
 	constexpr double kStoreUsageRefreshSeconds = 5.0;
 	constexpr double kBytesPerMB = 1024.0 * 1024.0;
 
-	/// Location and size of the shader store and the pipeline caches beside it, with the store's size limit.
 	void DrawShaderStoreDetails(SIE::ShaderCache* a_cache)
 	{
-		// Measuring walks the whole store, so it runs on the blocking lane every few seconds instead of in the frame.
+		// Measuring walks the whole store, so it runs on the blocking lane every few seconds.
 		static SIE::ShaderCache::ShaderStoreUsage usage;
 		static RenderGraph::Frame::LatestSlot<SIE::ShaderCache::ShaderStoreUsage, RenderGraph::Frame::WholeValue> measured;
 		static std::atomic<bool> measuring{ false };
@@ -423,10 +422,7 @@ void AdvancedSettingsRenderer::RenderDeveloperSection()
 	}
 }
 
-/**
- * @brief True while in a loaded game (not the main menu) with a menu open, the things the console needs. The ImGui frame may run off
- * the main thread, so the main menu comes from the menu event flags, not the UI's menu map.
- */
+/** @brief The console needs a loaded game with a menu open. This may run off the main thread, so it reads the menu event flags. */
 static bool CanRunConsoleCommands()
 {
 	auto ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton());
@@ -436,7 +432,7 @@ static bool CanRunConsoleCommands()
 
 void AdvancedSettingsRenderer::RunTestConditions()
 {
-	// Console commands and the engine state they read run on the game thread.
+	// Console commands and the engine state they read belong to the game thread.
 	GameThread::Write(GameWrite::kTestConditions, [] {
 		if (!CanRunConsoleCommands())
 			return;
@@ -476,7 +472,7 @@ void AdvancedSettingsRenderer::ResetDevelopmentConditionsState()
 
 void AdvancedSettingsRenderer::RunDevelopmentConditions()
 {
-	// As RunTestConditions: on the game thread, which also owns freezeTogglesApplied.
+	// On the game thread, which also owns freezeTogglesApplied.
 	GameThread::Write(GameWrite::kDevelopmentConditions, [] {
 		auto player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
 		if (!player || !player->GetParentCell())
@@ -530,10 +526,9 @@ void AdvancedSettingsRenderer::RenderTestingSection()
 		ImGui::Spacing();
 		if (Util::Button(T("menu.advanced.vram_attribution", "VRAM Attribution")))
 			RenderGraphMemory::OpenWindow();
-		if (auto _tt = Util::HoverTooltipWrapper())
-			ImGui::TextUnformatted(T("menu.advanced.vram_attribution_tooltip",
-				"Every render graph resource with its owner and size, by owner, source or heap, reconciled against the driver's "
-				"heap usage."));
+		Util::HoverTip(T("menu.advanced.vram_attribution_tooltip",
+			"Every render graph resource with its owner and size, by owner, source or heap, reconciled against the driver's "
+			"heap usage."));
 		ImGui::SameLine();
 		if (Util::Button(T("menu.advanced.vram_dump", "Dump VRAM Attribution"))) {
 			const auto path = Vram::WriteJson(::Switches::Directory());
@@ -542,17 +537,15 @@ void AdvancedSettingsRenderer::RenderTestingSection()
 			else
 				logger::info("[VRAM] Wrote VRAM attribution to {}", path.string());
 		}
-		if (auto _tt = Util::HoverTooltipWrapper())
-			ImGui::TextUnformatted(T("menu.advanced.vram_dump_tooltip",
-				"Writes every resource, heap and reconciliation line as JSON next to the Community Shaders log, for comparing runs."));
+		Util::HoverTip(T("menu.advanced.vram_dump_tooltip",
+			"Writes every resource, heap and reconciliation line as JSON next to the Community Shaders log, for comparing runs."));
 		ImGui::SameLine();
 		if (Util::Button(T("menu.advanced.memory_dump", "Dump System Memory Owners")))
 			RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "MemoryOwners",
 				[] { logger::info("[Memory] who holds the process's memory: {}", Diagnostics::Memory::WriteFiles()); });
-		if (auto _tt = Util::HoverTooltipWrapper())
-			ImGui::TextUnformatted(T("menu.advanced.memory_dump_tooltip",
-				"Writes who holds the game's system memory next to the Community Shaders log: allocators, modules, mapped files and video "
-				"memory. With the switch CS_MEMORY_PROFILE=1 also whose code allocated it."));
+		Util::HoverTip(T("menu.advanced.memory_dump_tooltip",
+			"Writes who holds the game's system memory next to the Community Shaders log: allocators, modules, mapped files and video "
+			"memory. With the switch CS_MEMORY_PROFILE=1 also whose code allocated it."));
 
 		ImGui::Spacing();
 		if (Util::LabeledButton("##TestConditions", Icons::TI(MenuIcons::kTestScene), T("menu.advanced.test_conditions", "Test Conditions")))

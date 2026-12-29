@@ -1,13 +1,11 @@
-// TruePBR: its material contributor, glints property bits, glints noise frame texture and Lighting pass rules. Capture and derive callbacks are pure.
-
 #include "Features/DrawcallLimitFix/Integrations/TruePBR/TruePBRIntegration.h"
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 
 #include <cstdint>
 #include <string_view>
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "ShaderCache.h"
 #include "TruePBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBR.h"
@@ -26,8 +24,7 @@ namespace DCLF::Integrations::TruePBR
 		// CS's pixel split keeps bits 3-5, TruePbr and Deferred. Only the shadow light count in bits 6-8 is dropped.
 		constexpr std::uint32_t kPixelKeep = 0x38u;
 
-		// The property capture: the PBR test, then the glint test: the material's own glint, or for a
-		// projected property its material object's (projected snow that glints on a surface that does not).
+		// A projected property also glints by its material object, such as snow that glints on a surface that does not.
 		std::uint16_t CaptureMaterial(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material)
 		{
 			if (!a_property.flags.any(Flag::kVertexLighting))
@@ -47,7 +44,7 @@ namespace DCLF::Integrations::TruePBR
 		bool MatchesTechnique(std::uint32_t a_pass, bool a_landscape)
 		{
 			using enum SIE::ShaderCache::LightingShaderTechniques;
-			const auto technique = static_cast<SIE::ShaderCache::LightingShaderTechniques>((a_pass >> 24) & 0x3f);
+			const auto technique = SIE::ShaderCache::GetLightingTechnique(a_pass);
 			if (technique == MTLand || technique == MTLandLODBlend)
 				return a_landscape;
 			if (technique == None || technique == TreeAnim)
@@ -55,28 +52,24 @@ namespace DCLF::Integrations::TruePBR
 			return true;
 		}
 
-		// PBR swaps Specular for TruePbr, and glint adds AnisoLighting. A non-PBR mesh under a PBR material object is hybrid.
+		// PBR swaps Specular for TruePbr, and glint adds AnisoLighting.
 		std::uint32_t DerivePass(std::uint32_t a_pass, const Api::LightingJoinView& a_view)
 		{
-			const bool landscape = (a_view.contributorBits & kPbrLandscape) != 0;
-			const bool isPbr = (a_view.contributorBits & (kPbrObject | kPbrLandscape)) && MatchesTechnique(a_pass, landscape);
-			std::uint32_t d = a_pass;
-			if (isPbr) {
-				d |= Bit(LightingFlag::TruePbr);
-				d &= ~Bit(LightingFlag::Specular);
-				if (a_view.contributorBits & kGlints)
-					d |= Bit(LightingFlag::AnisoLighting);
-			} else if ((d & Bit(LightingFlag::ProjectedUV)) && !(a_view.contributorBits & (kPbrObject | kPbrLandscape)) && MaterialObjectOf(a_view) >= 0) {
-				// A non-PBR mesh under a PBR material object. Parallax and multilayer techniques use the projection's texture slots themselves.
-				using enum SIE::ShaderCache::LightingShaderTechniques;
-				const auto technique = static_cast<SIE::ShaderCache::LightingShaderTechniques>((a_pass >> 24) & 0x3f);
-				if (technique == None || technique == Glowmap || technique == Envmap || technique == TreeAnim || technique == LODObjects || technique == LODObjectHD)
-					d |= ::TruePBR::PassPbrMato;
+			if (a_view.contributorBits & (kPbrObject | kPbrLandscape)) {
+				if (!MatchesTechnique(a_pass, (a_view.contributorBits & kPbrLandscape) != 0))
+					return a_pass;
+				const auto pass = (a_pass | Bit(LightingFlag::TruePbr)) & ~Bit(LightingFlag::Specular);
+				return a_view.contributorBits & kGlints ? pass | Bit(LightingFlag::AnisoLighting) : pass;
 			}
-			return d;
+			if (!(a_pass & Bit(LightingFlag::ProjectedUV)) || MaterialObjectOf(a_view) < 0)
+				return a_pass;
+			// A non-PBR mesh under a PBR material object. Parallax and multilayer techniques use the projection's texture slots themselves.
+			using enum SIE::ShaderCache::LightingShaderTechniques;
+			const auto technique = SIE::ShaderCache::GetLightingTechnique(a_pass);
+			const bool projects = technique == None || technique == Glowmap || technique == Envmap || technique == TreeAnim || technique == LODObjects || technique == LODObjectHD;
+			return projects ? a_pass | ::TruePBR::PassPbrMato : a_pass;
 		}
 
-		// The glints noise, once its fill was submitted. Commits read it ordered after the fill.
 		std::string_view GlintsNoiseId()
 		{
 			return globals::features::truePBR.loaded && GlintsNoise::Get().Filled() ? GlintsNoise::kNoiseId : std::string_view{};
@@ -84,7 +77,6 @@ namespace DCLF::Integrations::TruePBR
 
 		void Install(Api::InstallContext& a_context)
 		{
-			// Its materials: its classes, its landscape layers at t80-t91, and the TruePbr pass bit takesPass branches on.
 			a_context.RegisterMaterialContributor({ .name = "TruePBR",
 				.stage = Api::MaterialStage::Replace,
 				.order = 0,
@@ -95,10 +87,9 @@ namespace DCLF::Integrations::TruePBR
 				.takesPass = &PBRTakesPass,
 				.evaluate = &EvaluatePBR });
 			a_context.RegisterPropertyBits({ .name = "true pbr", .bits = kGlints | kPbrObject | kPbrLandscape, .capture = &CaptureMaterial });
-			a_context.RegisterFrameTexture({ .name = "true pbr glints noise", .textureRegister = kGlintsNoiseRegister, .graphResources = { GlintsNoise::kNoiseId }, .facesGraphResources = { GlintsNoise::kNoiseId }, .graphId = &GlintsNoiseId });
-			// The pass changes apply whether or not it is loaded:
-			// the GetRenderPasses swap, the GetPixelTechnique split, and SetupGeometry's raw technique.
-			// GetPixelTechnique moves the hybrid bit: in a pixel descriptor its place is Deferred's.
+			a_context.RegisterFrameTexture({ .name = "true pbr glints noise", .textureRegister = 20, .graphResources = { GlintsNoise::kNoiseId }, .facesGraphResources = { GlintsNoise::kNoiseId }, .graphId = &GlintsNoiseId });
+			// The GetRenderPasses swap, the GetPixelTechnique split and SetupGeometry's raw technique. GetPixelTechnique moves the hybrid bit,
+			// because its place in a pixel descriptor is Deferred's.
 			a_context.RegisterLightingPassRules({ .pixelKeep = kPixelKeep,
 				.pixelMoveFrom = ::TruePBR::PassPbrMato,
 				.pixelMoveTo = Bit(LightingFlag::PbrMato),

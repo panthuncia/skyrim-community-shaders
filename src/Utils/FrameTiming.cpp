@@ -1,5 +1,7 @@
 #include "Utils/FrameTiming.h"
 
+#include "Utils/Clocks.h"
+
 #include <array>
 #include <atomic>
 #include <intrin.h>
@@ -8,7 +10,6 @@ namespace FrameTiming
 {
 	namespace
 	{
-		// A power of two. The reader drains it every render frame.
 		constexpr std::size_t kRing = 1024;
 		constexpr std::size_t kThreads = static_cast<std::size_t>(Thread::Count);
 
@@ -22,22 +23,15 @@ namespace FrameTiming
 
 			void Stamp()
 			{
-				LARGE_INTEGER now;
-				QueryPerformanceCounter(&now);
+				const auto now = Util::ClockTicks();
 				const auto slot = written.load(std::memory_order_relaxed);
-				times[slot % kRing].store(now.QuadPart, std::memory_order_relaxed);
+				times[slot % kRing].store(now, std::memory_order_relaxed);
 				written.store(slot + 1, std::memory_order_release);
 			}
 
 			std::size_t TakeIntervals(std::span<float> a_out)
 			{
-				static const double qpcToMs = [] {
-					LARGE_INTEGER f;
-					QueryPerformanceFrequency(&f);
-					return 1000.0 / static_cast<double>(f.QuadPart);
-				}();
 				const auto end = written.load(std::memory_order_acquire);
-				// Keep the newest a_out.size() stamps of a longer burst.
 				const std::uint64_t keep = (std::min<std::uint64_t>)(kRing, a_out.size() + 1);
 				if (end - read > keep) {
 					read = end - keep;
@@ -47,7 +41,7 @@ namespace FrameTiming
 				for (; read < end; ++read) {
 					const auto t = times[read % kRing].load(std::memory_order_relaxed);
 					if (last != 0 && t > last && count < a_out.size())
-						a_out[count++] = static_cast<float>(static_cast<double>(t - last) * qpcToMs);
+						a_out[count++] = static_cast<float>(Util::TicksToMs(t - last));
 					last = t;
 				}
 				return count;
@@ -78,16 +72,13 @@ namespace FrameTiming
 		double TscToMs()
 		{
 			static const double rate = [] {
-				LARGE_INTEGER f, a, b;
-				QueryPerformanceFrequency(&f);
-				QueryPerformanceCounter(&a);
+				const auto start = Util::ClockTicks();
 				const auto t0 = __rdtsc();
+				double ms = 0.0;
 				do
-					QueryPerformanceCounter(&b);
-				while (static_cast<double>(b.QuadPart - a.QuadPart) / static_cast<double>(f.QuadPart) < 0.02);
-				const auto t1 = __rdtsc();
-				const double ms = static_cast<double>(b.QuadPart - a.QuadPart) * 1000.0 / static_cast<double>(f.QuadPart);
-				return ms / static_cast<double>(t1 - t0);
+					ms = Util::TicksToMs(Util::ClockTicks() - start);
+				while (ms < 20.0);
+				return ms / static_cast<double>(__rdtsc() - t0);
 			}();
 			return rate;
 		}
@@ -107,7 +98,7 @@ namespace FrameTiming
 		s.ids[index].store(id, std::memory_order_relaxed);
 		s.handles[index].store(handle, std::memory_order_release);
 		// Profilers outside the game pick the thread out by this id.
-		static constexpr std::array<const char*, static_cast<std::size_t>(Thread::Count)> kNames{ "main", "render", "submit" };
+		static constexpr std::array<const char*, kThreads> kNames{ "main", "render", "submit" };
 		logger::info("[FrameTiming] {} thread: {}", kNames[index], id);
 	}
 

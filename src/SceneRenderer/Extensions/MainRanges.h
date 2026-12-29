@@ -1,7 +1,6 @@
 #pragma once
 
-// Core's side of Api/MainRanges.h: the second pass's ranges in draw order, resolved once at install, plus held groups and the near twin.
-// A slot nobody registers is never drawn. Each slot's arguments, count word and capacity are Core's, in GpuLayouts.h.
+// The second pass's ranges in draw order. A slot nobody registers is never drawn.
 
 #include "SceneRenderer/Api/MainRanges.h"
 
@@ -16,11 +15,10 @@ namespace SceneRenderer::Extensions
 {
 	inline constexpr std::size_t kMainRangeSlots = static_cast<std::size_t>(Api::MainRangeSlot::Count);
 
-	/** @brief A range's entry: its slot, its full nvperf range name, and whether it draws a depth prepass. */
 	struct MainRangeEntry
 	{
 		std::uint32_t slot = 0;
-		std::string colourRange;
+		std::string colourRange;  // the full nvperf range name
 		bool depthPrepass = false;
 		Api::ObjectClass objectClass = Api::ObjectClass::Count;
 	};
@@ -31,28 +29,18 @@ namespace SceneRenderer::Extensions
 		bool anyDepthPrepass = false;
 	};
 
-	/** @brief Main thread, at the end of InstallFeatures. */
 	void ResolveMainRanges(const std::array<Api::MainRangeContribution, kMainRangeSlots>& a_registered);
-	/** @brief Any thread, after InstallFeatures. */
 	const MainRangeTable& MainRanges();
 
-	/** @brief A registered held group. group is its slot's terrain group bits: 1 for Appended0, 2 for Appended1. */
 	struct HeldGroupEntry
 	{
 		Api::ClassifyInputId heldWhile;
-		std::uint32_t group = 0;
+		std::uint32_t group = 0;  // its slot's terrain group bits: 1 for Appended0, 2 for Appended1
 		std::uint64_t propertyFlags = 0;
 	};
-	/** @brief Any thread, after InstallFeatures. In registration order, where the first whose flags match takes the object. */
+	// In registration order. The first whose flags match takes the object.
 	std::span<const HeldGroupEntry> HeldGroups();
 
-	/** @brief The registered near twin, with its strings owned. A null graph means none. */
-	struct NearTwinEntry
-	{
-		std::string name, resource;
-		decltype(Api::NearTwinContribution::nearTest) nearTest = nullptr;
-		decltype(Api::NearTwinContribution::graph) graph = nullptr;
-	};
-	/** @brief Any thread, after InstallFeatures. */
-	const NearTwinEntry& NearTwin();
+	// A null graph means none.
+	const Api::NearTwinContribution& NearTwin();
 }

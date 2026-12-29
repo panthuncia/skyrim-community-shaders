@@ -1,5 +1,5 @@
-// The CPU pipeline's view batches. Each view gets a list of fixed-size SoA batches built from the scene list. The resident
-// sequences are what BuildDrawsCS would store for each drawn range, kept in a pooled buffer version of their own.
+// Each view's list of fixed-size SoA batches, built from the scene list. The resident sequences are what BuildDrawsCS would store for
+// each drawn range.
 
 #include "SceneRenderer/Render/Snapshot/ViewBatches.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
@@ -32,7 +32,7 @@ namespace SceneRenderer::Draws
 
 	namespace
 	{
-		/** @brief A sequences version's ref at byte 0, or null without a backing or a graph host. */
+		/** @brief Null without a backing or a graph host. */
 		RenderGraph::BufferRef SequencesRefOf(const org::services::PublishedBufferVersion& a_version)
 		{
 			auto* host = RenderGraphRuntime::Get().Host();
@@ -41,13 +41,13 @@ namespace SceneRenderer::Draws
 			                        RenderGraph::BufferRef{};
 		}
 
-		/** @brief a_lanes rounded up to a multiple of 8, within [8, 65528], because a lane index is 16 bits. */
+		/** @brief A multiple of 8 within [8, 65528], since a lane index is 16 bits. */
 		std::uint32_t RoundedLanes(unsigned long a_lanes)
 		{
 			return std::max<std::uint32_t>(8, (static_cast<std::uint32_t>(std::min<unsigned long>(a_lanes, 65528)) + 7) & ~7u);
 		}
 
-		/** @brief The live lane setting, seeded from CS_DCLF_CPU_BATCH. */
+		/** @brief Seeded from CS_DCLF_CPU_BATCH. */
 		std::atomic<std::uint32_t>& LiveLanes()
 		{
 			static std::atomic<std::uint32_t> lanes{ [] {
@@ -59,7 +59,7 @@ namespace SceneRenderer::Draws
 			return lanes;
 		}
 
-		/** @brief Builder thread. Make a_in's forward-only set and write its sequences to a_sequences. Its few lanes are all movers. */
+		/** @brief Builder thread. The set's few lanes are all movers. */
 		std::shared_ptr<Direct::ViewBatchSet> MakeForwardBatches(const ViewBatchInputs& a_in, std::vector<DrawSequence>& a_sequences)
 		{
 			DCLF_ZONE("CS.DCLF.ViewBatches");
@@ -83,7 +83,7 @@ namespace SceneRenderer::Draws
 				SortList(scratch.lanes[v], set->buckets[v], bucketOf);
 				batches += (scratch.lanes[v].size() + set->lanes - 1) / set->lanes;
 			}
-			// One allocation for every batch's columns. Not zeroed, because nothing past a batch's count is read.
+			// Not zeroed, since nothing past a batch's count is read.
 			const std::size_t batchBytes = std::size_t(set->lanes) * kLaneBytes;
 			set->storage = StoragePool::Get().Take(batches * batchBytes);
 			std::size_t next = 0;
@@ -96,7 +96,7 @@ namespace SceneRenderer::Draws
 		}
 	}
 
-	// ---- The sequences' version. Same rules as the payload: written into a backing no frame reads, GPU ready before posting.
+	// As the payload's versions: written into a backing no frame reads, GPU ready before posting.
 
 	struct ViewBatchBuilder::Pending
 	{
@@ -109,19 +109,19 @@ namespace SceneRenderer::Draws
 
 	namespace
 	{
-		/** @brief The sequences' backing pool. Never destroyed, because a lease may return late. */
+		/** @brief Never destroyed, since a lease may return late. */
 		const std::shared_ptr<org::services::BackingPool>& SequencesPool()
 		{
 			static const auto* pool = new std::shared_ptr<org::services::BackingPool>(org::services::BackingPool::Create(PooledBackings::PerFrameHooks(), ::RenderGraph::Frame::Retirement::Clock(),
 				{ .name = "cs.dclf.cpu.sequences",
-					// A frame in flight's set, the installed one's, the one being built, and a set a site still holds per frame slot.
+					// The frames in flight, the installed set, the one being built, and one a site still holds per frame slot.
 					.maxPerClass = RenderGraphRuntime::kGameFramesInFlight + 3,
 					.framesInFlight = RenderGraphRuntime::kGameFramesInFlight,
 					.spareFree = 1 }));
 			return *pool;
 		}
 
-		/** @brief Post a set's sequence upload. False when refused, and then a_pending never completes. */
+		/** @brief False when refused, and then a_pending never completes. */
 		bool PostSequences(SequencesUpload a_upload, const std::shared_ptr<org::runtime::IUploadService>& a_uploads, std::uint64_t a_version,
 			const std::shared_ptr<ViewBatchBuilder::Pending>& a_pending);
 	}
@@ -150,7 +150,6 @@ namespace SceneRenderer::Draws
 
 	bool ViewBatchBuilder::Ready(const ViewBatchInputs& a_in)
 	{
-		// A new payload or a lane count change remakes the set.
 		if (const std::uint32_t want = BatchLanes(); payload != a_in.payload || lanes != want || forwardOnly != a_in.forwardOnly) {
 			Reset();
 			payload = a_in.payload;
@@ -218,11 +217,11 @@ namespace SceneRenderer::Draws
 		if (done->lists && lists)
 			lists->Posted(done->write, done->version);
 		if (!done->version) {
-			// As for the payload's parts: no frame can draw without it.
+			// No frame can draw without it.
 			::RenderGraph::Fatal("DCLF view batches", fmt::format("version {} of the sequences failed: {}", done->write, done->error));
 		}
 		building->sequencesVersion = done->version;
-		// Not a raw ref, because the CPU sites declare the sequences and the frame publishes their version.
+		// The CPU sites declare the sequences and the frame publishes their version.
 		building->sequencesRef = SequencesRefOf(*done->version);
 		set = std::move(building);
 		return true;
@@ -245,7 +244,7 @@ namespace SceneRenderer::Draws
 			input.shrink = PooledBackings::Shrink();
 			input.flags.deviceAddress = true;
 			input.backingPool = SequencesPool();
-			// Never patch a backing in place. An incremental version copies its predecessor on the GPU, then adds its own writes.
+			// An incremental version copies its predecessor on the GPU, then adds its own writes.
 			input.previous = std::move(a_upload.previous);
 			input.keep = std::move(a_upload.keep);
 			input.changedSince = a_upload.changedSince ? std::move(a_upload.changedSince) :

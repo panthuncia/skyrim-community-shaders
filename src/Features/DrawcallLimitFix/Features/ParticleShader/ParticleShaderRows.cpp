@@ -1,9 +1,9 @@
-// The particle shader geometries' palette rows class. A geometry's block is one header unit and one unit per quad of its allocation,
-// filled each frame from the geometry's newest snapshot, so the draw reads no engine memory:
-// - header rows 0-10: SetupGeometry's VS PerGeometry fVars0-4, Color1-3, Velocity, Acceleration and Wind (Particle.hlsl's order),
-// - header row 11: SetupTechnique's ScaleAdjust.xy, SetupGeometry's PS ColorScale, and the snapshot's quad count (asuint),
-// - from row 12: the quads' vertices as the engine wrote them, 0x30 bytes (three rows) each.
-// The draw's geometry is a quad pattern (QuadPattern.h): its indices name the vertices, the shader pulls them from the block.
+// The palette rows class. A geometry's block has one header unit and one unit per quad of its allocation, filled each frame from its newest
+// snapshot:
+// - rows 0-10: SetupGeometry's VS PerGeometry fVars0-4, Color1-3, Velocity, Acceleration and Wind (Particle.hlsl's order),
+// - row 11: SetupTechnique's ScaleAdjust.xy, SetupGeometry's PS ColorScale, and the snapshot's quad count (asuint),
+// - from row 12: the quads' vertices as the engine wrote them, 0x30 bytes each.
+// The draw's geometry is a quad pattern (QuadPattern.h), whose indices name the vertices the shader pulls.
 
 #include "Features/DrawcallLimitFix/Features/ParticleShader/ParticleShader.h"
 #include "Features/DrawcallLimitFix/Features/ParticleShader/ParticleShaderSnapshots.h"
@@ -22,26 +22,25 @@ namespace DCLF::Features::ParticleShader
 {
 	namespace
 	{
-		constexpr std::uint32_t kRowsPerUnit = kQuadBytes / 16;  // a quad's vertices: 12 rows
+		constexpr std::uint32_t kRowsPerUnit = kQuadBytes / 16;
 		static_assert(kRowsPerUnit == 12);
-		constexpr std::uint32_t kHeaderRows = kRowsPerUnit;  // one unit
+		constexpr std::uint32_t kHeaderRows = kRowsPerUnit;
 		constexpr std::uint32_t kRowsPerVertex = kVertexBytes / 16;
 
-		// Rounding to four sizes an octave keeps the slots few. The maximum only keeps a block's rows inside 32 bits (a power of two, as
-		// pow2 rules need).
+		// Four sizes an octave keep the slots few. The maximum keeps a block's rows inside 32 bits (a power of two, as pow2 rules need).
 		constexpr Api::PaletteRowsContribution::BlockRule kBlockRule{ .rowsPerUnit = kRowsPerUnit,
 			.minUnits = 2,
 			.maxUnits = std::bit_floor(std::numeric_limits<std::uint32_t>::max() / kRowsPerUnit),
 			.pow2 = true,
 			.octaveSteps = 4 };
 
-		// The most quads the engine gives a glow: the quad writer (AE 107058, SE 100342) grows the allocation up to this and no further.
+		// The quad writer (AE 107058, SE 100342) grows the allocation up to this.
 		constexpr std::uint32_t kEngineMaxQuads = 0x3FFF;
 		static_assert(kEngineMaxQuads <= Extensions::kIndexedQuads, "a glow the engine can make must fit one quad pattern");
 
 		namespace Address
 		{
-			// SetupTechnique's ScaleAdjust: the render target manager's screen width and height, and a BSShaderManager::State scale.
+			// SetupTechnique's ScaleAdjust: the render target manager's screen size, and a BSShaderManager::State scale.
 			inline constexpr Engine::Offset kScreenWidth{ { 411453 }, { 524972 } };
 			inline constexpr Engine::Offset kScreenHeight{ { 411454 }, { 524973 } };
 			inline constexpr Engine::Offset kParticleScale{ { 391777 }, { 513786 } };
@@ -73,9 +72,8 @@ namespace DCLF::Features::ParticleShader
 
 		std::uint32_t PaletteUnits(const void* a_geometry)
 		{
-			// The allocation, not the vertex count: the engine grows it in the update and never shrinks it. A geometry is captured when
-			// it attaches, before its first update allocates, so it gets a block for one quad: with a block the rows class follows it,
-			// and its writer asks for a bigger block once the allocation outgrows it.
+			// The allocation, not the vertex count. A geometry is captured before its first update allocates, so it gets a block for one quad: with that
+			// the rows class follows it, and its writer asks for a bigger block once the allocation outgrows it.
 			const auto& geometry = *static_cast<const RE::BSGeometry*>(a_geometry);  // lifetime-ok: in a_geometry's capture
 			Snapshots::Get().NoteCaptured(geometry);
 			const std::uint32_t quads = AllocatedQuads(geometry);
@@ -84,8 +82,7 @@ namespace DCLF::Features::ParticleShader
 
 		bool GeometrySource(Api::PaletteGeometrySource& a_source)
 		{
-			// The first unit is the header. Past the engine's maximum a block cannot come from its quad writer, and has no pattern: its
-			// record waits for a geometry slot and nothing is drawn cut short.
+			// One unit is the header. A block past the engine's maximum has no pattern, so its record waits for a geometry slot and nothing is cut short.
 			return a_source.units >= 2 && Extensions::QuadPatternSource(a_source.units - 1, a_source);
 		}
 
@@ -108,10 +105,10 @@ namespace DCLF::Features::ParticleShader
 				item.state = snapshots.Follow(item.geometry);
 		}
 
-		/** @brief Whether the particles lie in world space: the geometry's world does not carry them. */
+		/** @brief The geometry's world does not carry such particles. */
 		bool WorldSpace(const Snapshots::Slot& a_slot) { return Engine::At<std::uint8_t>(a_slot.property.data(), 0x88 - kPropertyStart) != 0; }
 
-		/** @brief The header rows from the snapshot's property values, as SetupGeometry writes its constants. */
+		/** @brief As SetupGeometry writes its constants. */
 		void WriteHeader(const Snapshots::Slot& a_slot, const FrameInput& a_input, float* a_rows)
 		{
 			const auto P = [&](std::size_t a_offset) { return Engine::At<float>(a_slot.property.data(), a_offset - kPropertyStart); };
@@ -124,7 +121,7 @@ namespace DCLF::Features::ParticleShader
 				row[3] = a_w;
 			};
 			const bool worldSpace = WorldSpace(a_slot);
-			const float* w = a_slot.world;  // row-major 3x4, rotation times scale
+			const float* w = a_slot.world;
 			set(0, 0.0f, P(0x8C), P(0x94), P(0x9C));
 			set(1, P(0xF4), P(0xF8), P(0xFC), 0.0f);
 			set(2, P(0x130), P(0x134), P(0x138), P(0x13C));
@@ -158,7 +155,7 @@ namespace DCLF::Features::ParticleShader
 				const std::uint32_t blockQuads = write.rows / kRowsPerUnit - 1;
 				const auto* slot = snapshots.Take(*record, blockQuads);
 				if (!slot) {
-					// No snapshot yet: a header with no quads, so every vertex degenerates.
+					// No quads, so every vertex degenerates.
 					std::memset(write.palette, 0, kHeaderRows * 16);
 					continue;
 				}

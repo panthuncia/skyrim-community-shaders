@@ -11,7 +11,6 @@ private:
 	static constexpr std::string_view MOD_ID = "180146";
 
 public:
-	/** @brief Binds the shape settings to their frame variables. The global is the only instance. */
 	ExponentialHeightFog();
 
 	virtual inline std::string GetName() override { return "Exponential Height Fog"; }
@@ -33,9 +32,7 @@ public:
 
 	/** @brief Draws the ImGui settings UI for fog parameters and volumetric fog options. */
 	virtual void DrawSettings() override;
-	/** @brief Sets up the volumetric fog on the render graph. */
 	virtual void SetupResources() override;
-	/** @brief Stages the volumetric fog's frame (ExponentialHeightFogPasses::Prepass). */
 	virtual void Prepass() override;
 
 	virtual void RestoreDefaultSettings() override;
@@ -130,12 +127,11 @@ public:
 	static constexpr bool kDefaultDisableInWorldMap = true;  // Weather fog over map-camera distances hides the map.
 	bool disableInWorldMap = kDefaultDisableInWorldMap;
 
-	/** @brief The GPU block built from the settings, with the colours in the working space. */
 	GpuSettings GetCommonBufferData() const;
 	/** @brief Reports whether height fog contributes in the current scene. */
 	bool IsActive() const { return loaded && settings.enabled && !IsSuppressed() && !IsHiddenInWorldMap(); }
 
-	/** @brief The inputs a volumetric fog pass may sample: the bits of a grid's flags. The VolumetricFogHas... macros in VolumetricFogCSCommon.hlsli test the same bits. */
+	/** @brief The bits of a grid's flags: the inputs a pass may sample. Must match VolumetricFogHas... in VolumetricFogCSCommon.hlsli. */
 	enum VolumetricFogInput : std::uint32_t
 	{
 		kFogDirectionalShadowMap = 1u << 0,
@@ -152,7 +148,7 @@ public:
 		kFogPhysSkyShadowVolume = 1u << 11,
 	};
 
-	/** @brief The volumetric fog passes' constants, latched (the shaders' VolumetricFogConstants). */
+	/** @brief Must match the shaders' VolumetricFogConstants. */
 	struct VolumetricFogCB
 	{
 		DirectX::XMUINT4 gridSizeAndFlags = {};
@@ -169,7 +165,7 @@ public:
 	};
 	STATIC_ASSERT_ALIGNAS_16(VolumetricFogCB);
 
-	/** @brief The two volumes' grid sizes (x, y, slices) and whether their conservative depth reduces a cell per thread group. */
+	/** @brief x, y and slices, and whether a volume's conservative depth reduces a cell per thread group. */
 	struct GridSizes
 	{
 		DirectX::XMUINT4 nearSize = {};
@@ -178,18 +174,15 @@ public:
 		bool farGroupReduce = false;
 	};
 
-	/** @brief What a frame's constants depend on besides the settings: the inputs present and the history state. */
 	struct ConstantInputs
 	{
 		GridSizes sizes;
 		bool directionalShadow = false;
-		bool depth = false;
 		bool ibl = false;
 		bool skylighting = false;
 		bool localLights = false;
 		bool localShadows = false;
 		bool engineLocalShadows = false;
-		// The world shadow inputs the scattering reads only while bound (flags 256 to 2048).
 		bool terrainShadows = false;
 		bool cloudShadows = false;
 		bool physSkyTransmittance = false;
@@ -197,27 +190,20 @@ public:
 		bool temporal = false;
 		bool historyValid = false;
 		bool historyValidFar = false;
-		bool depthHistory = false;
-		bool depthHistoryFar = false;
 	};
 
-	/** @brief The directional shadow map's comparison sampler, for this fog's passes and Atmosphere and Fog's. */
 	static D3D11_SAMPLER_DESC ShadowSamplerDesc();
 
-	/** @brief The local lights that drew shadow maps this frame (LightLimitFix::DrawnShadowLights). Atmosphere and Fog's volume reads the same data. */
+	/** @brief LightLimitFix::DrawnShadowLights. */
 	using EngineLocalShadows = std::array<LightLimitFix::LocalShadowData, LightLimitFix::SHADOW_MASK_CHANNEL_COUNT>;
 
-	/** @brief The shadow map array EngineLocalShadows' lights index (kSHADOWMAPS), or null before the engine made it. */
+	/** @brief The array EngineLocalShadows' lights index (kSHADOWMAPS), or null before the engine made it. */
 	static ID3D11ShaderResourceView* EngineLocalShadowMaps();
 
 private:
 	friend class ExponentialHeightFogPasses;
 
-	/** @brief The volumes' grid sizes for a_size (the area the grid covers) and the grid settings. */
 	static GridSizes GridSizesFor(float2 a_size, uint32_t a_nearPixelSize, uint32_t a_nearSlices, uint32_t a_middlePixelSize, uint32_t a_middleSlices);
-
-	/** @brief Whether the volumetric fog's volumes exist for these settings. */
-	static bool VolumesOn(uint32_t a_enabled, uint32_t a_volumetricFogEnabled, float a_extinctionScale, float a_fogDensity, float a_fogDensity2);
 
 	/** @brief The frame's volumetric fog constants; a_farGridEnabled says whether the far volume covers any depth. */
 	VolumetricFogCB BuildConstants(const ConstantInputs& a_inputs, bool& a_farGridEnabled) const;

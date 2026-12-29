@@ -1,5 +1,4 @@
-// The water port's captures: the engine state BSWaterShader's setup reads each frame, and a water shape's own fields.
-// CaptureFrame is the render thread's; CaptureGameFrame the game half's. EffectFrame.cpp samples the Effect port's frame values the same way.
+// The engine state BSWaterShader's setup reads each frame, and a water shape's own fields.
 
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
@@ -51,9 +50,9 @@ namespace DCLF::Features::Water::Port
 		constexpr std::size_t kSsrShaderEnabled = 0x10;
 
 		/**
-		 * @brief The timer SetupMaterial loads into ReflectionColor.w. SSE Engine Fixes (bWaterflowAnimation) replaces that load with a jump to
-		 * code of its own, which loads a timer that runs with real time and not with the timescale. SetupMaterial never runs here, so the
-		 * plugin's timer is found in that code: `mov r9, [rip+x]`, x being where the timer's address is kept.
+		 * @brief The timer SetupMaterial loads into ReflectionColor.w. SSE Engine Fixes (bWaterflowAnimation) replaces that load with a jump to code
+		 * that loads its own timer, which runs with real time and not with the timescale. That timer is found in the code: `mov r9, [rip+x]`,
+		 * x being where the timer's address is kept.
 		 */
 		const float* ReflectionTimer()
 		{
@@ -88,12 +87,11 @@ namespace DCLF::Features::Water::Port
 		}
 	}
 
-	/** @brief The FrameInputs fields that are the game's: fog, sun, water and SSR settings, the underwater and interior tests. */
 	void ReadGame(FrameInputs& f)
 	{
 		if (const auto* sm = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState)) {
 			f.invFrameBufferRange = sm->invFrameBufferRange;
-			// Its own global, not BSShaderManager::State's timerValues[0], which runs on a different clock.
+			// Not BSShaderManager::State's timerValues[0], which runs on a different clock.
 			if (const auto* timer = ReflectionTimer())
 				f.timer = *timer;
 			f.interior = sm->interior;
@@ -140,10 +138,8 @@ namespace DCLF::Features::Water::Port
 
 	namespace
 	{
-		/** @brief The FrameInputs fields CS's own features set: Linear Lighting, Unified Water and the map menu. */
 		void ReadHooks(FrameInputs& f)
 		{
-			// DCLF draws the water with CS's shader, so Linear Lighting always applies.
 			f.linearLighting = globals::features::linearLighting.IsLinearLightingActive();
 			const auto uw = globals::features::unifiedWater.GetFlowRewrite();
 			f.unifiedWater = { uw.active, uw.width, uw.height, uw.offsetX, uw.offsetY };
@@ -166,34 +162,29 @@ namespace DCLF::Features::Water::Port
 
 	FrameInputs CaptureFrame()
 	{
-		// The game's values as the update's capture took them; the view's values come from the render side below.
 		const auto* block = Snapshot::CurrentBlock<GameBlock>();
 		FrameInputs f = block ? block->inputs : FrameInputs{};
 		if (const auto& snapshot = Snapshot::Current(); block && snapshot) {
-			// The reflection timer at the render's game time, between the snapshots' timers (PresentationClock::AtGameTime).
+			// At the render's game time, between the snapshots' timers.
 			static Snapshot::Presented<double, Snapshot::ClockTraits> timer;
 			f.timer = static_cast<float>(Snapshot::PresentationClock::AtGameTime(timer, snapshot->gameTime, static_cast<double>(f.timer)));
 		}
 		f.frame = globals::state ? globals::state->frameCount : 0;
-		// The frame camera, with the render side's last drawn camera as the previous one.
 		const auto& camera = Snapshot::FrameCamera::Main().data;
 		f.posAdjust = { camera.CameraPosAdjust.x, camera.CameraPosAdjust.y, camera.CameraPosAdjust.z };
 		f.previousPosAdjust = { camera.CameraPreviousPosAdjust.x, camera.CameraPreviousPosAdjust.y, camera.CameraPreviousPosAdjust.z };
-		// SetupGeometry: the jittered view-projection when the flag is set, the unjittered one otherwise.
 		f.viewProj = Snapshot::FrameCamera::RowMajor(f.viewProjJittered ? &camera.CameraViewProj : &camera.CameraViewProjUnjittered);
 		const auto proj = Snapshot::FrameCamera::RowMajor(&camera.CameraProj);
 		f.proj00 = proj[0];
 		f.proj11 = proj[5];
-		// The world camera's planes, nearer far plane inside the resolve functions' depth shift windows, as the engine's current camera
-		// holds them at the water batches (and outside the driver's RenderWorld, at the frame's start).
+		// The far plane is nearer inside the resolve functions' depth shift windows, as in the engine's current camera at the water batches.
 		const auto planes = ::RenderGraph::Engine::Native::WorldPass::CameraPlanes(::RenderGraph::Engine::Native::WorldPass::InShiftWindow());
 		f.cameraNear = planes[0];
 		f.cameraFar = planes[1];
-		// The render target manager's size, which is kMAIN's shape in the adopted revision.
+		// kMAIN's shape in the adopted revision.
 		const auto shapes = ::RenderGraph::Frame::Vars::Adopted(::RenderGraph::Frame::Vars::EngineTargetShapes());
 		f.renderWidth = shapes.colours[RE::RENDER_TARGET::kMAIN].width;
 		f.renderHeight = shapes.colours[RE::RENDER_TARGET::kMAIN].height;
-		// The main accumulator's eye is the world camera's position, the frame camera's eye.
 		f.eyePosition = f.posAdjust;
 		f.rawWater = ::RenderGraph::Engine::Native::WorldPass::RawWater();
 		ReadHooks(f);
@@ -202,7 +193,7 @@ namespace DCLF::Features::Water::Port
 
 	FrameInputs CaptureGameFrame()
 	{
-		// The render thread adopts and renders snapshots of its own meanwhile, so nothing here reads the render side.
+		// Nothing here may read the render side, which renders snapshots of its own meanwhile.
 		const auto& building = Snapshot::Building();
 		const auto* block = building ? building->Block<GameBlock>() : nullptr;
 		FrameInputs f = block ? block->inputs : FrameInputs{};

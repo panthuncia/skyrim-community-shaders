@@ -45,8 +45,8 @@ namespace Diagnostics::Memory::Profile
 			std::array<std::uintptr_t, kFrames> stack{};
 		};
 
-		// A thread's place by its id. Two threads that share one only share the distance to the next sample. A thread_local would not do: a
-		// heap call can come before a thread has this module's TLS.
+		// By thread id: a heap call can come before a thread has this module's thread_locals. Two threads that share one only share the distance
+		// to the next sample.
 		struct alignas(64) Thread
 		{
 			std::atomic<std::uint32_t> inside{ 0 };  // the id of the thread whose hook runs
@@ -81,7 +81,7 @@ namespace Diagnostics::Memory::Profile
 			return x ^ x >> 31;
 		}
 
-		/** @brief Marks this thread as inside a hook. False: it already is, so the call is the allocator's own or this file's. */
+		/** @brief Marks this thread as inside a hook. False: it already is, so the call is the allocator's own. */
 		class Guard
 		{
 		public:
@@ -100,7 +100,7 @@ namespace Diagnostics::Memory::Profile
 			Guard& operator=(const Guard&) = delete;
 			explicit operator bool() const { return entered; }
 
-			/** @brief Whether an allocation of a_size is the one to keep, and the bytes it stands for then. */
+			/** @brief The bytes an allocation of a_size stands for, 0 when it is not sampled. */
 			double Take(std::uint64_t a_size)
 			{
 				thread.left -= static_cast<std::int64_t>(a_size);
@@ -148,7 +148,7 @@ namespace Diagnostics::Memory::Profile
 		{
 			std::array<void*, kFrames + 8> frames{};
 			const auto count = ::RtlCaptureStackBackTrace(0, static_cast<DWORD>(frames.size()), frames.data(), nullptr);
-			// The hook's own frames go: the caller is the first one that counts.
+			// Without the hook's own frames.
 			const auto* const caller = std::find(frames.data(), frames.data() + count, a_caller);
 			const auto skipped = caller == frames.data() + count ? 0 : caller - frames.data();
 			const auto hash = Hash(a_address);
@@ -178,7 +178,7 @@ namespace Diagnostics::Memory::Profile
 			state.filter[hash >> 20 & (kFilter - 1)].fetch_add(1, std::memory_order_relaxed);
 		}
 
-		/** @brief Before the memory is let go of, since another thread may get the address right after. */
+		/** @brief Call before the memory is freed: another thread may get the address right after. */
 		void Forget(std::uintptr_t a_address)
 		{
 			const auto hash = Hash(a_address);
@@ -199,10 +199,7 @@ namespace Diagnostics::Memory::Profile
 				}
 		}
 
-		/**
-		 * @brief One allocation through a_allocate. What the allocator asks another one for meanwhile is part of it, so it is not kept again: a
-		 * heap's segments, TBB's regions.
-		 */
+		/** @brief One allocation through a_allocate. What the allocator asks another one for meanwhile is part of it and not kept again. */
 		template <class F>
 		void* Allocate(std::uint64_t a_size, Source a_source, const void* a_caller, F&& a_allocate)
 		{
@@ -243,7 +240,7 @@ namespace Diagnostics::Memory::Profile
 		LONG Reserve(HANDLE a_process, void** a_base, ULONG_PTR a_zeroBits, SIZE_T* a_size, ULONG a_type, ULONG a_protect)
 		{
 			const auto result = g_reserve(a_process, a_base, a_zeroBits, a_size, a_type, a_protect);
-			// Every large one is kept, whole. Its committed part is asked for when the profile is written.
+			// Its committed part is asked for when the profile is written.
 			if (result >= 0 && a_type & MEM_RESERVE && a_process == ::GetCurrentProcess() && *a_size >= kSmallestRegion)
 				if (Guard guard; guard)
 					Keep(reinterpret_cast<std::uintptr_t>(*a_base), *a_size, static_cast<double>(*a_size), kRegion, _ReturnAddress());
@@ -284,7 +281,7 @@ namespace Diagnostics::Memory::Profile
 			return result == NO_ERROR;
 		}
 
-		/** @brief Modules that allocate for others: who called them is asked instead. */
+		/** @brief Modules whose callers count as the owner. */
 		bool AllocatesForOthers(std::string_view a_module)
 		{
 			static constexpr std::string_view kNames[] = { "ntdll.dll", "kernelbase.dll", "kernel32.dll", "ucrtbase.dll", "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll",
@@ -294,7 +291,6 @@ namespace Diagnostics::Memory::Profile
 			});
 		}
 
-		/** @brief Frames as text, each module asked for once. */
 		class Names
 		{
 		public:
@@ -350,7 +346,6 @@ namespace Diagnostics::Memory::Profile
 		auto* const state = static_cast<State*>(::VirtualAlloc(nullptr, sizeof(State), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
 		if (!state)
 			return;
-		// The block is zero, which is every part's start but this.
 		for (std::uint32_t i = 0; i < kShards; ++i) {
 			state->shards[i].unused = std::max(1u, i * (kSamples / kShards));
 			state->shards[i].end = (i + 1) * (kSamples / kShards);

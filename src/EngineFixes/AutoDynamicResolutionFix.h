@@ -3,33 +3,26 @@
 #include "EngineFix.h"
 
 /**
- * @brief Keeps the engine's automatic dynamic resolution off.
+ * @brief Keeps the engine's automatic dynamic resolution off: CS upscalers render at a fixed fraction of the display size.
  *
- * Main::DrawFrame (SE 35556 / AE 36555) calls two pieces of it every frame. At +0x2D, Main::SetDRS (SE 75706 / AE 77515) moves the current
- * ratios into the previous ones and steps them toward the frame-time target. Near its end, when bEnableAutoDynamicResolution:Display
- * is set, it computes a new scale (SE 75579 / AE 77385) and applies it (SE 75708 / AE 77517). Both calls are removed. The INI bool's
- * only other writer is the DynamicResolution console command, which then changes nothing.
- *
- * CS has no dynamic resolution of its own: an upscaler's render size is a fixed fraction of the display size.
+ * Main::DrawFrame (SE 35556 / AE 36555) calls Main::SetDRS (SE 75706 / AE 77515) at +0x2D every frame, which steps the ratios toward the
+ * frame-time target. Near its end, with bEnableAutoDynamicResolution:Display set, it computes a scale (SE 75579 / AE 77385) and applies it
+ * (SE 75708 / AE 77517). The first and the last call are removed. The DynamicResolution console command then changes nothing.
  */
 struct AutoDynamicResolutionFix : EngineFix
 {
 	std::string GetName() override { return "Auto Dynamic Resolution Off"; }
 
-	/** @brief Removes both calls from Main::DrawFrame. */
 	Result Install() override;
 };
 
 /**
- * @brief Clears bEnableAutoDynamicResolution:Display once the INIs are read.
- *
- * CS writes the engine's ratios only here: they are set to 1 if they are not, so the engine code that still runs (FaceGen
- * texture updates, engine viewports) draws at full size.
+ * @brief Clears bEnableAutoDynamicResolution:Display once the INIs are read, and sets the engine's ratios to 1, so the engine code
+ * that still reads them (FaceGen texture updates, engine viewports) draws at full size.
  */
 struct AutoDynamicResolutionIniFix : EngineFix
 {
 	std::string GetName() override { return "Auto Dynamic Resolution INI"; }
 
-	/** @brief Clears the INI bool and sets the engine's ratios to 1. */
 	Result Install() override;
 };

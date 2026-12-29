@@ -1,6 +1,5 @@
-// Drawcall Limit Fix: turns the main view's foliage IDs into what the compute passes that pose and light them run over. The pixels are
-// sorted into lists, one per pipeline row and material row, so that a lighting group binds one set of textures. One pass runs the
-// kernels in this order, each after a full barrier.
+// Sorts the pixels of the main view's foliage IDs into lists, one per pipeline row and material row, so that a lighting group binds one set
+// of textures. One pass runs the kernels in this order, each after a full barrier.
 
 #include "Common/LinearDispatch.hlsli"
 #include "SceneRenderer/FoliageVisibility.hlsli"
@@ -33,14 +32,13 @@ uint DrawNumbers()
 	return min(count.Load(kCountFoliageNumbers), kFoliageNumbers);
 }
 
-// The buckets, the totals and the hash.
 [numthreads(64, 1, 1)] void Clear(uint a_thread : SV_DispatchThreadID) {
 	RWByteAddressBuffer tables = ResourceDescriptorHeap[TablesIndex];
 	if (a_thread * 16 < kFoliageLists)
 		tables.Store4(a_thread * 16, uint4(0, 0, 0, 0));
 }
 
-	// Finds each draw's list. Draws whose rows and bucket are the same share the one of the first draw to take the slot.
+	// Draws whose rows and bucket are the same share the list of the first draw to take the slot.
 	[numthreads(64, 1, 1)] void Setup(uint a_number : SV_DispatchThreadID)
 {
 	if (a_number >= DrawNumbers())
@@ -136,8 +134,8 @@ ListedPixel ReadPixel(uint2 a_pixel, uint a_numbers)
 	return pixel;
 }
 
-// Each list's pixels, and the draws whose vertices they need. A wave takes the lists its lanes hold one by one, and all its lanes stay in
-// the loop until the last is done: NVIDIA's Vulkan driver loses pixels when lanes leave it at different times.
+// Each list's pixels, and the draws whose vertices they need. All lanes stay in the loop until the last is done: NVIDIA's Vulkan driver
+// loses pixels when lanes leave it at different times.
 [numthreads(8, 8, 1)] void Count(uint2 a_pixel : SV_DispatchThreadID) {
 	RWByteAddressBuffer tables = ResourceDescriptorHeap[TablesIndex];
 	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
@@ -199,7 +197,6 @@ void StoreDispatch(RWByteAddressBuffer a_tables, uint a_args, uint a_total)
 	a_tables.Store4(a_args, uint4(one ? groups : kMaxGroupsPerAxis, one ? min(groups, 1u) : (groups + kMaxGroupsPerAxis - 1) / kMaxGroupsPerAxis, min(groups, 1u), first));
 }
 
-// The buckets' dispatches.
 [numthreads(64, 1, 1)] void Buckets(uint a_bucket : SV_DispatchThreadID) {
 	if (a_bucket >= kFoliageBuckets)
 		return;
@@ -234,7 +231,6 @@ void StoreDispatch(RWByteAddressBuffer a_tables, uint a_args, uint a_total)
 	}
 }
 
-// The pixels, each in its list's range, and the lighting groups over them.
 [numthreads(8, 8, 1)] void Scatter(uint2 a_pixel : SV_DispatchThreadID) {
 	RWByteAddressBuffer tables = ResourceDescriptorHeap[TablesIndex];
 	RWByteAddressBuffer pixels = ResourceDescriptorHeap[PixelsIndex];

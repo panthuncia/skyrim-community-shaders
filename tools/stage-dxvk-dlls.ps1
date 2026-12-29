@@ -29,14 +29,7 @@ function Resolve-DxvkDll {
 function Write-IfDifferent {
     param([string]$Path, [byte[]]$Bytes)
     if (Test-Path -LiteralPath $Path) {
-        $existing = [System.IO.File]::ReadAllBytes($Path)
-        if ($existing.Length -eq $Bytes.Length) {
-            $same = $true
-            for ($i = 0; $i -lt $Bytes.Length; $i++) {
-                if ($existing[$i] -ne $Bytes[$i]) { $same = $false; break }
-            }
-            if ($same) { Write-Host "  unchanged: $Path"; return }
-        }
+        if ([System.Linq.Enumerable]::SequenceEqual([System.IO.File]::ReadAllBytes($Path), $Bytes)) { Write-Host "  unchanged: $Path"; return }
     }
     [System.IO.File]::WriteAllBytes($Path, $Bytes)
     Write-Host "  wrote:     $Path"

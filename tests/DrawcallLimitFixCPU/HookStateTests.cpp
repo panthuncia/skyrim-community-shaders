@@ -1,21 +1,14 @@
 // What the write hooks share without a lock: the numbers they hold open (NumberHolds.h), the listed objects (KeyCounts.h) and the scene's lights (SceneLights.h).
-
+#include "Check.h"
 #include "SceneRenderer/EngineAccess/Capture/ChangeOrder.h"
 #include "SceneRenderer/EngineAccess/Capture/KeyCounts.h"
 #include "SceneRenderer/EngineAccess/Capture/NumberHolds.h"
 #include "SceneRenderer/Gpu/SceneLights.h"
 #include "Utils/WhileHeld.h"
 
-#ifndef NOMINMAX
-#	define NOMINMAX
-#endif
-#include <Windows.h>
+#include "Fibers.h"
 
 #include <array>
-#include <cstdio>
-#include <cstdlib>
-#include <functional>
-#include <random>
 #include <set>
 #include <string>
 #include <thread>
@@ -24,17 +17,6 @@ namespace
 {
 	using namespace SceneRenderer;
 	using namespace SceneRenderer::ScenePublish;
-
-	std::string g_case;
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "HookStateTests: %s (%s)\n", a_what, g_case.c_str());
-		std::fflush(stderr);
-		std::abort();
-	}
 
 	// ---- NumberHolds ----
 
@@ -184,44 +166,28 @@ namespace
 		}
 	};
 
-	void EachKeyHasOneFirstAndOneLast()
+	constexpr int kCounting = 8, kRounds = 400;
+
+	/** @brief a_body(thread, counts, meet) on kCounting threads at once, while their owner folds. A meet returns once every thread is there. */
+	void Count(const std::function<void(int, KeyCounts<Yields>&, const std::function<void()>&)>& a_body)
 	{
-		g_case = "counts";
-		constexpr int kThreads = 8, kRounds = 400;
 		KeyCounts<Yields> counts;
-		static int keys[kThreads + 1];
 		std::atomic<bool> stop{ false };
-		std::atomic<int> firsts{ 0 }, lasts{ 0 }, arrived{ 0 };
+		std::atomic<int> arrived{ 0 };
 		std::thread owner([&] {
 			for (std::size_t most = 0; !stop.load(); most = (most + 1) % 7)
 				counts.Fold(most);
 		});
-		const auto meet = [&](int a_phase) {
-			arrived.fetch_add(1);
-			while (arrived.load() < a_phase * kThreads)
-				std::this_thread::yield();
-		};
 		std::vector<std::thread> threads;
-		for (int t = 0; t < kThreads; ++t)
+		for (int t = 0; t < kCounting; ++t)
 			threads.emplace_back([&, t] {
-				const void* const own = &keys[t];
-				const void* const all = &keys[kThreads];
 				int phase = 0;
-				for (int round = 0; round < kRounds; ++round) {
-					Require(!counts.Remove(own), "one that isn't there went");
-					Require(counts.Add(own) && counts.Has(own), "an own key's first");
-					Require(!counts.Add(own), "an own key's second");
-					Require(!counts.Remove(own) && counts.Has(own), "one of two went");
-					firsts += counts.Add(all);
-					meet(++phase);
-					Require(firsts.load() == round + 1 && counts.Has(all), "a shared key has one first");
-					meet(++phase);
-					lasts += counts.Remove(all);
-					meet(++phase);
-					Require(lasts.load() == round + 1 && !counts.Has(all), "a shared key has one last");
-					Require(counts.Remove(own) && !counts.Has(own), "an own key's last");
-					meet(++phase);
-				}
+				a_body(t, counts, [&] {
+					++phase;
+					arrived.fetch_add(1);
+					while (arrived.load() < phase * kCounting)
+						std::this_thread::yield();
+				});
 			});
 		for (auto& thread : threads)
 			thread.join();
@@ -229,39 +195,46 @@ namespace
 		owner.join();
 	}
 
+	void EachKeyHasOneFirstAndOneLast()
+	{
+		g_case = "counts";
+		static int keys[kCounting + 1];
+		std::atomic<int> firsts{ 0 }, lasts{ 0 };
+		Count([&](int a_thread, auto& a_counts, const auto& a_meet) {
+			const void* const own = &keys[a_thread];
+			const void* const all = &keys[kCounting];
+			for (int round = 0; round < kRounds; ++round) {
+				Require(!a_counts.Remove(own), "one that isn't there went");
+				Require(a_counts.Add(own) && a_counts.Has(own), "an own key's first");
+				Require(!a_counts.Add(own), "an own key's second");
+				Require(!a_counts.Remove(own) && a_counts.Has(own), "one of two went");
+				firsts += a_counts.Add(all);
+				a_meet();
+				Require(firsts.load() == round + 1 && a_counts.Has(all), "a shared key has one first");
+				a_meet();
+				lasts += a_counts.Remove(all);
+				a_meet();
+				Require(lasts.load() == round + 1 && !a_counts.Has(all), "a shared key has one last");
+				Require(a_counts.Remove(own) && !a_counts.Has(own), "an own key's last");
+				a_meet();
+			}
+		});
+	}
+
 	void AKeyIsSetOnce()
 	{
 		g_case = "set keys";
-		constexpr int kThreads = 8, kRounds = 400;
-		KeyCounts<Yields> counts;
 		static int key;
-		std::atomic<bool> stop{ false };
-		std::atomic<int> changes{ 0 }, arrived{ 0 };
-		std::thread owner([&] {
-			for (std::size_t most = 0; !stop.load(); most = (most + 1) % 7)
-				counts.Fold(most);
+		std::atomic<int> changes{ 0 };
+		Count([&](int, auto& a_counts, const auto& a_meet) {
+			for (int round = 0; round < 2 * kRounds; ++round) {
+				const bool listed = round % 2 == 0;
+				changes += a_counts.Set(&key, listed);
+				a_meet();
+				Require(changes.load() == round + 1 && a_counts.Has(&key) == listed, "threads that set one key change it once");
+				a_meet();
+			}
 		});
-		const auto meet = [&](int a_phase) {
-			arrived.fetch_add(1);
-			while (arrived.load() < a_phase * kThreads)
-				std::this_thread::yield();
-		};
-		std::vector<std::thread> threads;
-		for (int t = 0; t < kThreads; ++t)
-			threads.emplace_back([&] {
-				int phase = 0;
-				for (int round = 0; round < 2 * kRounds; ++round) {
-					const bool listed = round % 2 == 0;
-					changes += counts.Set(&key, listed);
-					meet(++phase);
-					Require(changes.load() == round + 1 && counts.Has(&key) == listed, "threads that set one key change it once");
-					meet(++phase);
-				}
-			});
-		for (auto& thread : threads)
-			thread.join();
-		stop = true;
-		owner.join();
 	}
 
 	// ---- SceneLights, against a small engine whose threads are fibers that stop between their steps ----
@@ -289,7 +262,7 @@ namespace
 	};
 	using Lights = SceneLights<Types>;
 
-	struct World
+	struct World : Fibers
 	{
 		struct Object
 		{
@@ -314,7 +287,7 @@ namespace
 		};
 		using Log = std::vector<Record>;
 
-		explicit World(unsigned a_seed, Wrong a_wrong) : random(a_seed), wrong(a_wrong)
+		World(unsigned a_seed, Wrong a_wrong) : Fibers(a_seed, 2), wrong(a_wrong)
 		{
 			for (int i = 0; i < 4; ++i) {
 				lights[i].id = i;
@@ -326,7 +299,6 @@ namespace
 					objects[i].own = &references[i / 2];
 		}
 
-		std::mt19937 random;
 		const Wrong wrong;
 		std::array<Object, 12> objects;  // the last four are the lights'
 		std::array<Light, 4> lights;
@@ -336,53 +308,6 @@ namespace
 		std::uint64_t number = 0, order = 0;
 		std::multiset<std::uint64_t> held;
 		bool cutting = false;
-
-		int Pick(int a_below) { return static_cast<int>(random() % static_cast<unsigned>(a_below)); }
-
-		struct Fiber
-		{
-			World* world = nullptr;
-			void* fiber = nullptr;
-			std::function<void()> runs;
-			bool done = false;
-		};
-		std::vector<std::unique_ptr<Fiber>> running;
-		void* scheduler = nullptr;
-		bool inside = false;
-
-		static void __stdcall Run(void* a_fiber)
-		{
-			auto& fiber = *static_cast<Fiber*>(a_fiber);
-			fiber.runs();
-			fiber.done = true;
-			SwitchToFiber(fiber.world->scheduler);
-		}
-		void Step()
-		{
-			if (inside && Pick(2) == 0)
-				SwitchToFiber(scheduler);
-		}
-		void Threads(int a_count)
-		{
-			scheduler = GetCurrentFiber();
-			while (a_count || !running.empty()) {
-				if (a_count && (running.empty() || (running.size() < 5 && Pick(4) == 0))) {
-					auto& fiber = *running.emplace_back(std::make_unique<Fiber>());
-					fiber.world = this;
-					fiber.runs = [this] { One(); };
-					fiber.fiber = CreateFiber(64 * 1024, &Run, &fiber);
-					--a_count;
-				}
-				auto& fiber = *running[static_cast<std::size_t>(Pick(static_cast<int>(running.size())))];
-				inside = true;
-				SwitchToFiber(fiber.fiber);
-				inside = false;
-				if (fiber.done) {
-					DeleteFiber(fiber.fiber);
-					std::erase_if(running, [&](const auto& a_one) { return a_one.get() == &fiber; });
-				}
-			}
-		}
 
 		// ---- The hooks ----
 
@@ -609,7 +534,7 @@ namespace
 	{
 		World world(a_seed, a_wrong);
 		for (int round = 0; round < 6; ++round) {
-			world.Threads(20);
+			world.Threads(20, [&] { world.One(); });
 			world.Cut();
 			world.Cut();
 			if (const char* what = world.Differs())
@@ -722,6 +647,4 @@ int main()
 	ADetachedLightIsNoDifference();
 	ALightWrittenWithNoHookIsFollowed();
 	LightsEndWithWhatTheEngineHolds();
-	std::puts("HookStateTests: passed");
-	return 0;
 }

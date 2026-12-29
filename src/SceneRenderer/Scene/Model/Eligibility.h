@@ -1,7 +1,6 @@
 #pragma once
 
-// The eligibility rules: pure verdicts over the scene's records and a tracked entry's verdict. The coordinator classifies with
-// them and the observers recompute with them. No state, and no engine read beyond the records passed in.
+// Pure verdicts over the scene's records. The coordinator classifies with them and the observers recompute with them.
 
 #include <cstdint>
 
@@ -12,8 +11,8 @@
 
 namespace SceneRenderer::Eligibility
 {
-	// Geometry under a billboard turns to the drawn camera, so its rows need a turn. A switch draws one child at a time.
-	// An ordered node orders its leaves' blended passes, and that order does not survive DCLF's own sorting.
+	// Geometry under a billboard turns to the drawn camera, so its rows need a turn. A switch draws one child at a time. An ordered node's order
+	// of its leaves' blended passes does not survive DCLF's own sorting.
 	inline Ineligible ParentReasonOf(const SceneCapture::NodeRecord& a_record)
 	{
 		return (a_record.kind & SceneCapture::kKindSwitch)    ? Ineligible::Switch :
@@ -31,20 +30,14 @@ namespace SceneRenderer::Eligibility
 		return Ineligible::None;
 	}
 
-	/**
-	 * @brief Whether a BSOrderedNode above a_leaf orders its draws. The engine gives the ordered group only to blended passes
-	 * (AE 106570), so an opaque leaf draws in the normal opaque path and DCLF can take it.
-	 */
+	/** @brief The engine gives the ordered group only to blended passes (AE 106570), so DCLF can take an opaque leaf under a BSOrderedNode. */
 	inline bool OrderedLeaf(const SceneCapture::LeafView& a_leaf)
 	{
 		const auto* lighting = SceneCapture::LeafView::Lighting(a_leaf.property);
 		return a_leaf.AlphaBlending() || (lighting && lighting->materialAlpha < 1.0f);
 	}
 
-	/**
-	 * @brief Whether an object the main pass cannot take is still a shadow caster DCLF can draw. What it can't take under a billboard has
-	 * no turned place to cast from either.
-	 */
+	/** @brief The object is still a shadow caster DCLF can draw. One under a billboard has no turned place to cast from either. */
 	inline bool ShadowOnlyReason(Ineligible a_reason)
 	{
 		return a_reason == Ineligible::Technique || a_reason == Ineligible::UnsupportedParent || a_reason == Ineligible::MultiIndex;
@@ -55,13 +48,10 @@ namespace SceneRenderer::Eligibility
 		return ShadowOnlyReason(a_reason) && ShadowCasterReject(a_leaf) == ShadowReject::None;
 	}
 
-	/**
-	 * @brief Static eligibility of a geometry, without the per-frame checks. a_rootAdmitted: its geometry type's contribution takes it
-	 * without the property flags, as it hangs under the contribution's class root (Coordinator::RootAdmitted).
-	 */
+	/** @brief Without the per-frame checks. a_rootAdmitted: it hangs under its contribution's class root, so no property flag is needed. */
 	Ineligible Static(const SceneCapture::LeafView& a_leaf, LightingDescriptors* a_descriptors, const AccumulatedPass* a_accumulated = nullptr,
 		bool a_rootAdmitted = false);
-	/** @brief Whether a multi-index shape's layer draws nothing: it has no triangles, or a material alpha of 0, for which GetRenderPasses registers no pass. */
+	/** @brief It has no triangles, or a material alpha of 0, for which GetRenderPasses registers no pass. */
 	inline bool EmptyLayer(const SceneCapture::LeafView& a_leaf)
 	{
 		if (a_leaf.geometry && !a_leaf.geometry->Layer())
@@ -69,14 +59,14 @@ namespace SceneRenderer::Eligibility
 		const auto* layer = SceneCapture::LeafView::Lighting(a_leaf.layer);
 		return layer && layer->materialAlpha <= 0.0f;
 	}
-	/** @brief Static eligibility of a geometry's main-pass layer, drawn as decal group 3. */
+	/** @brief Drawn as decal group 3. */
 	Ineligible Layer(const SceneCapture::LeafView& a_leaf, LightingDescriptors* a_descriptors, const AccumulatedPass* a_accumulated);
 
 	struct EntryVerdict
 	{
 		bool record = false;                   // it holds an object slot
-		bool classified = false;               // a classification ran (Tracked::candidateFrame != 0)
-		Ineligible reason = Ineligible::None;  // that classification's (Tracked::candidateReason)
+		bool classified = false;               // Tracked::candidateFrame != 0
+		Ineligible reason = Ineligible::None;  // Tracked::candidateReason
 	};
 
 	inline constexpr std::uint8_t kEntryNotOurs = 0, kEntryMember = 1, kEntryHiddenStatic = 2;
@@ -84,20 +74,16 @@ namespace SceneRenderer::Eligibility
 	/** @brief A hidden leaf whose hidden bit changes only by events. An actor's parts change it through the behaviour graph instead. */
 	inline bool HiddenStatic(const SceneCapture::LeafView& a_leaf) { return !(a_leaf.node && Extensions::OwnerClassOf(*a_leaf.node).everyFrame); }
 
-	/**
-	 * @brief Whether a tracked geometry lets its scene entry be a candidate (EntrySpace): DCLF draws it, or no cascade draws it. a_leaf()
-	 * is called only where a rule reads it.
-	 */
+	/** @brief DCLF draws the geometry or no cascade does, so its scene entry can be a candidate. a_leaf() is called only where a rule reads it. */
 	template <class Leaf>
 	bool Candidate(const EntryVerdict& a_entry, bool a_switchNodes, Leaf&& a_leaf)
 	{
-		// A table object's shadow belongs to the shadow epoch.
 		if (a_entry.record)
 			return true;
 		if (!a_entry.classified)
 			return false;
-		// The answer must hold for a frame or two. An actor's hidden part's does not: the behaviour graph can
-		// show it during Main::Draw, as it does a shield.
+		// The answer must hold for a frame or two. An actor's hidden part's does not: the behaviour graph can show it during Main::Draw, as it does
+		// a shield.
 		switch (a_entry.reason) {
 		case Ineligible::NotLightingShader:  // no class but Lighting casts into the cascades
 		case Ineligible::AlphaBlend:         // the caster rule: no pass for an alpha-blended property
@@ -113,8 +99,8 @@ namespace SceneRenderer::Eligibility
 	}
 
 	/**
-	 * @brief Whether a refusal leaves an object undrawn until it changes. A hidden, unselected or loading one is drawn again by
-	 * itself, the water, grass, sky and other shaders' objects are their own families' to draw, and an empty overlay shows nothing.
+	 * @brief Whether a refusal leaves an object undrawn until it changes. Hidden, unselected and loading ones are drawn again by themselves,
+	 * other shaders' objects are their own families', and an empty overlay shows nothing.
 	 */
 	inline bool LastingReason(Ineligible a_reason)
 	{
@@ -132,10 +118,7 @@ namespace SceneRenderer::Eligibility
 		}
 	}
 
-	/**
-	 * @brief Whether a tracked geometry lets DCLF own its scene entry. Only a main-pass table object whose main pass the synthetic pass
-	 * reproduces.
-	 */
+	/** @brief Only a main-pass table object whose main pass the synthetic pass reproduces lets DCLF own its scene entry. */
 	bool Owned(const EntryVerdict& a_entry, const SceneCapture::LeafView& a_leaf);
 
 	/** @brief A hidden static's unhiding is an event that changes this verdict, so its entry is planned again. */

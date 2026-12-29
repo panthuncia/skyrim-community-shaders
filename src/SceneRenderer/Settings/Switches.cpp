@@ -73,21 +73,17 @@ namespace SceneRenderer
 			return true;
 		}());
 
-		/** @brief The switch table's row for a Core switch. A missing row is a programming error. */
-		const SwitchRegistry::Row& CoreSwitchRow(const Entry& a_entry)
+		struct CoreValue
 		{
-			const auto* row = SwitchRegistry::Find(a_entry.name);
-			if (!row)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the switch {} has no row in src/Utils/SwitchTable.h", a_entry.name));
-			return *row;
-		}
+			std::string text;
+			bool enabled = false;
+			Kind kind{};  // from the switch table
+		};
 
 		struct Values
 		{
-			std::array<std::string, static_cast<std::size_t>(Switch::Count)> value;
-			std::array<bool, static_cast<std::size_t>(Switch::Count)> enabled{};
-			std::array<Kind, static_cast<std::size_t>(Switch::Count)> kind{};  // from the switch table
-			std::vector<std::string> unknown;                                  // CS_DCLF_* names set in the file or environment that no row names
+			std::array<CoreValue, static_cast<std::size_t>(Switch::Count)> core;  // by Switch
+			std::vector<std::string> unknown;                                      // CS_DCLF_* names set in the file or environment that no row names
 		};
 
 		const Values& Read()
@@ -95,10 +91,11 @@ namespace SceneRenderer
 			static const Values values = [] {
 				Values v;
 				for (const auto& entry : kCore) {
-					v.kind[static_cast<std::size_t>(entry.id)] = CoreSwitchRow(entry).kind;
-					auto& value = v.value[static_cast<std::size_t>(entry.id)];
-					value = ::Switches::Value(entry.name);
-					v.enabled[static_cast<std::size_t>(entry.id)] = value == "1";
+					const auto* row = SwitchRegistry::Find(entry.name);
+					if (!row)
+						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the switch {} has no row in src/Utils/SwitchTable.h", entry.name));
+					const std::string value(::Switches::Value(entry.name));
+					v.core[static_cast<std::size_t>(entry.id)] = { value, value == "1", row->kind };
 				}
 				// Known: a row of the switch table, Core's or another reader's.
 				auto known = [](std::string_view a_name) { return SwitchRegistry::Find(a_name) != nullptr; };
@@ -145,7 +142,7 @@ namespace SceneRenderer
 		void ForEachRow(Row&& a_row)
 		{
 			for (const auto& entry : kCore)
-				a_row(entry.name, Read().kind[static_cast<std::size_t>(entry.id)], entry.reduced, SwitchValue(entry.id));
+				a_row(entry.name, Read().core[static_cast<std::size_t>(entry.id)].kind, entry.reduced, SwitchValue(entry.id));
 			for (const auto& entry : RegisteredSwitches())
 				a_row(std::string_view(entry.name), entry.kind, entry.reduced, entry.value);
 		}
@@ -169,12 +166,12 @@ namespace SceneRenderer
 
 	const std::string& SwitchValue(Switch a_switch)
 	{
-		return Read().value[static_cast<std::size_t>(a_switch)];
+		return Read().core[static_cast<std::size_t>(a_switch)].text;
 	}
 
 	bool SwitchEnabled(Switch a_switch)
 	{
-		return Read().enabled[static_cast<std::size_t>(a_switch)];
+		return Read().core[static_cast<std::size_t>(a_switch)].enabled;
 	}
 
 	Api::SwitchId RegisterSwitch(const Api::FeatureSwitch& a_switch, std::string_view a_feature)

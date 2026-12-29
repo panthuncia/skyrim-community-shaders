@@ -245,7 +245,7 @@ void TerrainPages::Run()
 	if (state.view.worldSpace)
 		for (const auto& page : bake.TakeGraphPages(residency, state.landCells, state.contentKey))
 			next->pages.push_back({ page, page.RectWithBorder(), bake.GraphQuadsUnder(page) });
-	residency.FlushPageTable();
+	residency.UploadPageTable();
 	next->content = contentWrites.Stage();
 	next->window = windowWrites.Stage();
 	next->table = tableWrites.Stage();

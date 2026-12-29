@@ -1,6 +1,4 @@
-// The ORG build (Drawcall Limit Fix's blood splatter family, Features/DrawcallLimitFix/Features/BloodSplatter). One push block
-// serves both stages: a draw's latch region, which holds the constants the engine's SetupGeometry wrote (VS b2 c0-c5, PS b2 c0),
-// the textures' and samplers' heap indices and the geometry.
+// DCLF's blood splatter family.
 #include "Common/OrgResources.hlsli"
 
 struct BloodSplatterOrgDraw
@@ -66,12 +64,10 @@ VS_OUTPUT BloodSplatterVertex(VS_INPUT input)
 #	define DCLF_PULLED_VERTICES
 #	include "Common/DCLFVertexPull.hlsli"
 
-/** @brief The draw's vertex a_vertexID, pulled as the input assembler reads it: its 16-bit index, then its attributes. */
-VS_INPUT BloodSplatterPullVertex(uint a_vertexID)
+VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	DCLFDrawVertexLayout = BloodDraw.VertexLayout;
-	const uint indexNumber = BloodDraw.FirstIndex + a_vertexID;
-	const uint index = DCLFPullIndex16(BloodDraw.IndexAddress, indexNumber);
+	const uint index = DCLFPullIndex16(BloodDraw.IndexAddress, BloodDraw.FirstIndex + a_vertexID);
 	DCLFStream first = { BloodDraw.VertexAddress, BloodDraw.VertexStride };
 	DCLFStream second = { DeviceRef(0, 0), 0u };
 	DCLFStreamsAt(index, first, second);
@@ -79,12 +75,7 @@ VS_INPUT BloodSplatterPullVertex(uint a_vertexID)
 	VS_INPUT input;
 	input.Position = DCLFPullPosition(first, second);
 	input.TexCoord = DCLFPullHalf2(1, first, second);
-	return input;
-}
-
-VS_OUTPUT main(uint a_vertexID : SV_VertexID)
-{
-	return BloodSplatterVertex(BloodSplatterPullVertex(a_vertexID));
+	return BloodSplatterVertex(input);
 }
 #endif
 

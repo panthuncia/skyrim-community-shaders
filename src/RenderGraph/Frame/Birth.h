@@ -8,16 +8,8 @@
 #include <Render/Runtime/StreamingUploadTypes.h>
 
 /**
-* @brief What a declared texture's version holds before its first writer runs.
-*
-* The revision lane applies it to every version: the first one too, and exported ones. A version is ready only once its birth
-* is done, so no frame ever binds one that is not. Nothing in the frame clears or fills a version for its first contents.
-* - Undefined: nothing. The first writer writes the whole texture. The only birth a depth or multisampled texture may have.
-* - Zero: every texel zero.
-* - Value: every texel one value, given as floats and encoded in the texture's format (OMS's EncodeTexel).
-* - Fill: every subresource written by an org::TextureFillWriter on the lane, from CPU data.
-*
-* Of ORG this header includes only its fill writer type.
+* @brief What a declared texture's version holds before its first writer runs. The revision lane applies it to every version, exported
+* ones too, and a version is ready only once its birth is done. Nothing in the frame clears or fills a version for its first contents.
 */
 namespace RenderGraph::Frame
 {
@@ -27,10 +19,10 @@ namespace RenderGraph::Frame
 		enum class Kind : std::uint8_t
 		{
 			Unset,  // not given: History is born Zero, everything else Undefined
-			Undefined,
+			Undefined,  // the first writer writes the whole texture; the only birth a depth or multisampled texture may have
 			Zero,
-			Value,
-			Fill,
+			Value,  // every texel one value, given as floats and encoded in the texture's format
+			Fill,   // every subresource written on the lane, from CPU data
 		};
 
 		static Birth Undefined() { return Birth(Kind::Undefined); }
@@ -41,10 +33,7 @@ namespace RenderGraph::Frame
 			birth.value = a_value;
 			return birth;
 		}
-		/**
-		* @brief a_fill runs on any thread (the revision lane) and writes one subresource: depth slices of rows texels, each row
-		* rowPitch bytes apart. False is fatal.
-		*/
+		/** @brief a_fill runs on any thread and writes one subresource: depth slices of rows texels, rows rowPitch bytes apart. False is fatal. */
 		static Birth Fill(org::TextureFillWriter a_fill)
 		{
 			Birth birth(Kind::Fill);
@@ -58,10 +47,7 @@ namespace RenderGraph::Frame
 		const std::array<float, 4>& GetValue() const { return value; }
 		const std::shared_ptr<const org::TextureFillWriter>& GetFill() const { return fill; }
 
-		/**
-		* @brief The birth when none was given: Zero for a History texture the lane can write (a_writable: single-sampled colour),
-		* else Undefined.
-		*/
+		/** @brief Unset becomes Zero for a History texture the lane can write (a_writable: single-sampled colour), else Undefined. */
 		Birth Resolved(bool a_history, bool a_writable) const
 		{
 			if (kind != Kind::Unset)
@@ -69,7 +55,7 @@ namespace RenderGraph::Frame
 			return a_history && a_writable ? Zero() : Undefined();
 		}
 
-		/** @brief Whether the lane writes the version: Zero, Value or Fill. */
+		/** @brief Whether the lane writes the version. */
 		bool Writes() const { return kind == Kind::Zero || kind == Kind::Value || kind == Kind::Fill; }
 
 	private:

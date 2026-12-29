@@ -201,12 +201,7 @@ Look here before you write a queue, a cache or a thread.
 
 ## Shaders
 
-The rules are in [shader-rules.md](./shader-rules.md). These cause the most trouble:
-
-- Every shader must build to SPIR-V and to DXIL. Check it with `python tools/check-dual-target-shaders.py <file>`.
-- Every texel a pass declares as written must be written, or cleared first. Memory is aliased, so an unwritten texel holds another texture's data.
-- Mark an index that differs between pixels or threads with `NonUniformResourceIndex`.
-- On AMD's RDNA2, an early return on `a == X || b == Y` can be miscompiled. [AGENTS.md](../../AGENTS.md) gives the form to use.
+The rules are in [shader-rules.md](./shader-rules.md). Read its short list before you write a shader.
 
 ## Before you hand over a change
 
@@ -223,12 +218,11 @@ The rules are in [shader-rules.md](./shader-rules.md). These cause the most trou
 
 All of them must pass.
 
-For the game check:
+For the game check, look at one thing at a time and at consecutive frames ([Flicker](./debugging.md#flicker)). Turn on the check for your kind of change:
 
-- **Check one thing at a time.** One load, one place. Use more only for different scenes or code paths.
-- **A flicker lasts one frame.** A single screenshot misses it: look at consecutive frames. The usual cause is CS state that the game and
-  render threads both touch.
-- **Turn on the check for your kind of change:** `CS_DCLF_MIRROR_STRICT=1` for engine reads, `CS_ORG_NATIVE_VALIDATION=1` for barriers and
-  descriptors, `CS_ORG_SHUFFLE_PASSES=<seed>` for missing declarations, `ORG_LATCH_OWNER_CHECK=1` for latch writes.
+- `CS_DCLF_MIRROR_STRICT=1` for engine reads;
+- `CS_ORG_NATIVE_VALIDATION=1` for barriers and descriptors;
+- `CS_ORG_SHUFFLE_PASSES=<seed>` for missing declarations;
+- `ORG_LATCH_OWNER_CHECK=1` for latch writes.
 
 [debugging.md](./debugging.md) picks a tool for each symptom.

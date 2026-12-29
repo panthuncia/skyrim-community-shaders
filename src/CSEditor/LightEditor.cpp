@@ -32,24 +32,24 @@
 
 namespace
 {
-	/** @brief One light of the scene, with what the editor's list shows of it as the game thread read it. */
+	/** @brief What the list shows of a light, as the game thread read it. */
 	struct SceneLight
 	{
 		RE::NiPointer<RE::BSLight> light;  // holder: LightEditor.SceneLights
-		RE::NiLight* niLight = nullptr;    // the light's own, alive with it
-		const void* owner = nullptr;       // the reference it belongs to: a key, never followed
-		RE::ObjectRefHandle ownerHandle;   // the same reference, to follow
-		bool ownerHasBase = false;         // the owner has a base object: the three below are of it
+		RE::NiLight* niLight = nullptr;    // alive with light
+		const void* owner = nullptr;       // a key, never followed
+		RE::ObjectRefHandle ownerHandle;   // the same reference
+		bool ownerHasBase = false;         // the three below are of its base object
 		RE::FormID ownerId = 0;
 		std::string ownerBaseEditorId;
-		bool ownerIsLight = false;          // the base object is a light form
-		RE::TESObjectLIGH* form = nullptr;  // the light form it was made from
-		std::string name;                   // the NiLight's
+		bool ownerIsLight = false;
+		RE::TESObjectLIGH* form = nullptr;
+		std::string name;
 		bool hasPosition = false;
 		RE::NiPoint3 position;
 	};
 
-	/** @brief The scene's active lights, then its active shadow lights, as the game thread copied them. The references keep them alive. */
+	/** @brief The active lights, then the active shadow lights. */
 	struct SceneLights
 	{
 		std::vector<SceneLight> lights;
@@ -59,17 +59,16 @@ namespace
 		SceneLights& operator=(const SceneLights&) = delete;
 		~SceneLights()
 		{
-			// The menu's thread may drop the last reference to a light the scene let go of. Its destructor belongs on the game thread.
+			// This may drop the last reference on the menu's thread, but a light's destructor belongs on the game thread.
 			for (auto& entry : lights) {
 				RE::NiPointer<RE::NiRefObject> reference(std::move(entry.light));
-				// Most lights are still in the scene, so this is seldom the last reference.
 				if (!Snapshot::Retire::ReleaseUnlessLast(reference))
 					Snapshot::Retire::Gather(std::move(reference));
 			}
 		}
 	};
 
-	/** @brief The editor's list of scene lights. The engine's arrays grow and move on the game thread, beside the menu's frame. */
+	/** @brief The engine's light arrays grow and move on the game thread, beside the menu's frame, so the menu reads copies. */
 	struct SceneLightList
 	{
 		org::async::PublishedValue<const SceneLights> newest;
@@ -78,7 +77,7 @@ namespace
 
 	SceneLightList& SceneLightsKept()
 	{
-		// Never destroyed: a release at process exit would come after the retire queue's own end.
+		// Never destroyed: the retire queue may end first at process exit.
 		static auto& list = *new SceneLightList;
 		return list;
 	}
@@ -91,7 +90,7 @@ namespace
 		.varies = "the lights near the player",
 		.holds = "a reference to an active light" });
 
-	/** @brief Game thread: adds a_light with its values, unless it has no NiLight or its reference is disabled. */
+	/** @brief Game thread. Skips a light without a NiLight and one whose reference is disabled. */
 	void CopySceneLight(RE::BSLight* a_light, std::vector<SceneLight>& a_out)
 	{
 		auto* niLight = a_light ? a_light->light.get() : nullptr;
@@ -131,7 +130,7 @@ namespace
 		a_out.push_back(std::move(entry));
 	}
 
-	/** @brief Game thread: copies the scene's light arrays. */
+	/** @brief Game thread. */
 	void CopySceneLights()
 	{
 		auto& kept = SceneLightsKept();
@@ -151,7 +150,7 @@ namespace
 			kept.newest.Publish(nullptr);
 	}
 
-	/** @brief Menu thread, each editor frame: the newest copy, null before the first. The game's ticks keep making them. */
+	/** @brief Menu thread: the newest copy, null before the first. */
 	std::shared_ptr<const SceneLights> TakeSceneLights()
 	{
 		auto& kept = SceneLightsKept();
@@ -159,10 +158,7 @@ namespace
 		return kept.newest.Load();
 	}
 
-	/**
-	* @brief What the editor puts over the lights' own values. The main thread's alone: the menu changes it through GameThread::Write, so
-	* its changes stay in order with the writes that put a light back.
-	*/
+	/** @brief What the editor puts over the lights' own values. Main thread only, so changes stay in order with the writes that put a light back. */
 	struct Overrides
 	{
 		RE::NiPointer<RE::NiLight> edited;  // holder: LightEditor.Overrides
@@ -186,7 +182,7 @@ namespace
 		.varies = "the editor's selection",
 		.holds = "a reference to a light" });
 
-	/// Writes that put something back or move something, and have not landed. The menu reads no light until they have.
+	/// Writes still queued that put back or move something. The menu reads no light until they have landed.
 	std::atomic<std::uint32_t> g_unlanded{ 0 };
 
 	/** @brief GameThread::Write, counted in g_unlanded until a_task has run. */
@@ -200,12 +196,12 @@ namespace
 		});
 	}
 
-	/** @brief Main thread: enables a_handle's reference once its old 3D is gone. Enabling it sooner can lose the new 3D to the old one's removal. */
+	/** @brief Main thread. Enabling the reference before its old 3D is gone can lose the new 3D to the old one's removal. */
 	void EnableOnceGone(const RE::ObjectRefHandle& a_handle)
 	{
 		WriteAndCount(GameWrite::kLightEnableReference, [a_handle] {
 			auto refr = a_handle.get();
-			// Another rebuild of the same reference may have enabled it already.
+			// Another rebuild may have enabled it already.
 			if (!refr || !refr->IsDisabled())
 				return;
 			if (refr->Get3D())
@@ -2138,7 +2134,7 @@ void LightEditor::GatherLights()
 	}
 	TakeLPConfigs();
 
-	// What is read before a light is put back would be the edit, not the light's own state.
+	// Until then a read would give the edit, not the light's own state.
 	if (g_unlanded.load() != 0)
 		return;
 
@@ -2150,7 +2146,7 @@ void LightEditor::GatherLights()
 	}
 
 	const auto sceneLights = TakeSceneLights();
-	// The first copy comes with the next game update. Until then the selection stays as it is.
+	// The first copy comes with the next game update.
 	if (!sceneLights)
 		return;
 
@@ -2216,7 +2212,6 @@ void LightEditor::GatherLights()
 
 		// Capture the NiLight for hover-flash on the first frame this light is hovered.
 		if (comboHoveredLight.id != 0 && info == comboHoveredLight && !hoverFlashNiLight) {
-			// Read live, as in UpdateSelectedLight.
 			const float fade = LLFCommon::RuntimeLightDataExt::Get(niLight)->fade;
 			hoverFlashNiLight.reset(niLight);
 			hoverFlashOriginalFade = fade > 0.f ? fade : 1.f;
@@ -2403,7 +2398,7 @@ void LightEditor::ApplyShadowDepthBias()
 
 void LightEditor::UpdateSelectedLight(RE::TESObjectREFR* refr, RE::TESObjectLIGH* ligh, RE::NiLight* niLight, RE::BSLight* bsLight)
 {
-	// Read live, beside the game that may write it: the selection holds the light, and a half written value lasts one frame of the menu.
+	// Read live beside the game: the selection holds the light, and a half written value lasts one frame of the menu.
 	const auto runtimeData = LLFCommon::RuntimeLightDataExt::Get(niLight);
 	auto tesFlags = ligh ? &ligh->data.flags : nullptr;
 
@@ -2413,7 +2408,7 @@ void LightEditor::UpdateSelectedLight(RE::TESObjectREFR* refr, RE::TESObjectLIGH
 		RestoreOriginal();
 		// The last light's undo steps belong to edits RestoreOriginal just took back.
 		EditorWindow::GetSingleton()->undoHistory.Forget("light:");
-		// The last light may share this one's base form or reference: read them once they are put back.
+		// The last light may share this one's base form or reference.
 		if (g_unlanded.load() != 0) {
 			previous = {};
 			return;
@@ -2617,7 +2612,6 @@ bool LightEditor::ApplyOverrides(RE::NiLight* niLight)
 		else
 			runtimeData->flags.reset(LightLimitFix::LightFlags::Linear);
 	} else if (niLight == overrides.flashed.get()) {
-		// Hovered (not selected) light: blink its fade so it flashes in the combo list.
 		runtimeData->fade = overrides.flashFade;
 	} else {
 		return false;

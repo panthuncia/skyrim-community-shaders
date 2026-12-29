@@ -6,60 +6,50 @@
 #include <sl.h>
 
 #include <atomic>
+#include <utility>
 
 namespace
 {
-	template <class F>
-	F* Export(const char* a_name)
+	/** @brief Calls the interposer's export, which a_function keeps once it is found. */
+	template <class F, class... Args>
+	sl::Result Forward(std::atomic<F*>& a_function, const char* a_name, Args&&... a_args)
 	{
-		const HMODULE interposer = ::GetModuleHandleW(L"sl.interposer.dll");
-		return interposer ? reinterpret_cast<F*>(::GetProcAddress(interposer, a_name)) : nullptr;
-	}
-
-	template <class F>
-	F* Cached(std::atomic<F*>& a_slot, const char* a_name)
-	{
-		F* function = a_slot.load(std::memory_order_acquire);
+		F* function = a_function.load(std::memory_order_acquire);
 		if (!function) {
-			function = Export<F>(a_name);
-			a_slot.store(function, std::memory_order_release);
+			if (const HMODULE interposer = ::GetModuleHandleW(L"sl.interposer.dll"))
+				function = reinterpret_cast<F*>(::GetProcAddress(interposer, a_name));
+			a_function.store(function, std::memory_order_release);
 		}
-		return function;
+		return function ? function(std::forward<Args>(a_args)...) : sl::Result::eErrorNotInitialized;
 	}
-
-	std::atomic<PFun_slInit*> g_init{ nullptr };
-	std::atomic<PFun_slShutdown*> g_shutdown{ nullptr };
-	std::atomic<PFun_slSetD3DDevice*> g_setD3DDevice{ nullptr };
-	std::atomic<PFun_slUpgradeInterface*> g_upgradeInterface{ nullptr };
-	std::atomic<PFun_slGetNativeInterface*> g_getNativeInterface{ nullptr };
 }
 
 extern "C" sl::Result slInit(const sl::Preferences& a_pref, uint64_t a_sdkVersion)
 {
-	auto* function = Cached(g_init, "slInit");
-	return function ? function(a_pref, a_sdkVersion) : sl::Result::eErrorNotInitialized;
+	static std::atomic<PFun_slInit*> s_function{ nullptr };
+	return Forward(s_function, "slInit", a_pref, a_sdkVersion);
 }
 
 extern "C" sl::Result slShutdown()
 {
-	auto* function = Cached(g_shutdown, "slShutdown");
-	return function ? function() : sl::Result::eErrorNotInitialized;
+	static std::atomic<PFun_slShutdown*> s_function{ nullptr };
+	return Forward(s_function, "slShutdown");
 }
 
 extern "C" sl::Result slSetD3DDevice(void* a_device)
 {
-	auto* function = Cached(g_setD3DDevice, "slSetD3DDevice");
-	return function ? function(a_device) : sl::Result::eErrorNotInitialized;
+	static std::atomic<PFun_slSetD3DDevice*> s_function{ nullptr };
+	return Forward(s_function, "slSetD3DDevice", a_device);
 }
 
 extern "C" sl::Result slUpgradeInterface(void** a_interface)
 {
-	auto* function = Cached(g_upgradeInterface, "slUpgradeInterface");
-	return function ? function(a_interface) : sl::Result::eErrorNotInitialized;
+	static std::atomic<PFun_slUpgradeInterface*> s_function{ nullptr };
+	return Forward(s_function, "slUpgradeInterface", a_interface);
 }
 
 extern "C" sl::Result slGetNativeInterface(void* a_proxy, void** a_native)
 {
-	auto* function = Cached(g_getNativeInterface, "slGetNativeInterface");
-	return function ? function(a_proxy, a_native) : sl::Result::eErrorNotInitialized;
+	static std::atomic<PFun_slGetNativeInterface*> s_function{ nullptr };
+	return Forward(s_function, "slGetNativeInterface", a_proxy, a_native);
 }

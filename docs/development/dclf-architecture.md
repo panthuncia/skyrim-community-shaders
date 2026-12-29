@@ -43,8 +43,7 @@ publishes nothing.
    triangles of one grass mesh) are in the feature's layout header, and what is past one is logged as not drawn.
 4. **Events, not polls.** State that mirrors the engine's follows the engine's writers. A change that no event reports is a defect to find. Re-reading
    on a timer would hide it.
-5. **Lock-free by construction.** Threads exchange immutable publications, messages and pooled buffer versions.
-6. **One owner, one code path.** DCLF owns the data of what it draws. There is no second way to get the same result, and no switch back to an old one.
+5. **One owner, one code path.** DCLF owns the data of what it draws. There is no second way to get the same result, and no switch back to an old one.
    Water has two evaluations: the scene set's in `Water.hlsl`, and `Water/Port` for water outside the set. A change to one goes into the other.
 
 The [CPU-driven pipeline](#the-cpu-driven-pipeline), used in interiors, is the exception to "on the GPU" and to policy 2.
@@ -116,8 +115,6 @@ DCLF is persistent. Once a frame has installed claims, no later frame withdraws 
 - **Adoption.** DCLF's scene is part of the **frame revision** (`RenderGraph/Frame/Revision.h`), the unit in which settings, graphs and scenes switch
   together. A snapshot is adopted with the graphs its recordings were made on. One that no longer fits is dropped and made again.
 - **First frame.** The first claims are installed one render after the first frame whose epochs all had recordings.
-- **Shader reload.** Every graph build pins the pipelines it binds. A reload builds new graphs beside the old ones, and a later revision adopts
-  them with a scene recorded on them ([dclf-hot-reload.md](./dclf-hot-reload.md)).
 
 ### Main::Update's entry
 
@@ -157,17 +154,13 @@ DCLF starts no threads. Its work runs on CS's shared executor (`RenderGraph/Asyn
 **The state graph** (`SceneRenderer/Runtime/SceneGraph.h`) is where DCLF states "this when that is ready". Four kinds of artifact have producers: a buffer that
 grows (`BufferVersion`), a payload part's next version (`PayloadPart`), and a streamed texture's window and gate (`TextureWindow`, `TextureGate`).
 
-What passes between threads outside a publication is a message: a `LatestSlot` when only the newest matters, an `EventQueue` when each one does. `EventQueue`
-is a bounded ring that spills to a list when full. It never drops an event, because no consumer could rebuild what a lost one would have told it.
-
 ### Engine references
 
 - **A pin is a reference on an engine object** that a capture takes so the object lives as long as DCLF may name it. Only objects in the
   world are pinned. Outside it an object may have no reference at all: the engine keeps a clone's root at a count of 0 while it builds it, and
   a pin would free it when let go.
-- **The last reference is dropped on the main thread.** Engine destructors run physics teardown and crash elsewhere. DCLF hands references
-  back through the retire queue (`Snapshot/Retire.h`), which waits until the GPU is done and no engine job runs. A worker may drop a reference that is not
-  the last: the test and the decrement are one compare-and-swap.
+- **The last reference is dropped on the main thread**, through the retire queue (`Snapshot/Retire.h`). Engine destructors run physics teardown and crash
+  elsewhere. A worker may drop a reference that is not the last: the test and the decrement are one compare-and-swap.
 - **An address is no identity.** A freed address is reused at once. What is keyed by an engine pointer holds the object, and index pool ranges
   belong to geometry slots, not to buffer addresses.
 - **Materials are released through the engine's material manager** (`Coordinator::MaterialReference`). A plain smart pointer would delete the material and leave it in the
@@ -213,15 +206,8 @@ The hooks push from any thread, and each push wakes the scene lane. What they re
 record arrived would leave the object classified by the old value. Records go on a stack, where every finished push is visible. In a ring queue, a thread
 stopped in the middle of a push hides the finished ones behind it.
 
-**Plugins that write scene objects directly** can report it through [Scene writer framework](#scene-writer-framework) ([mod-compatibility.md](./mod-compatibility.md#reporting-writes-through-swf)). Some
-writes that are common and not reported are handled here:
-
-- **RaceMenu's body morphs** store a copied skin partition into the skin instance. `SkinPartitionWatch` notes each partition being copied, and compares the skins that hold
-  its source until one has the copy.
-- **XPMF's mesh swaps** store a new TriShape into a geometry and release the old one through the game. `MeshReleaseWatch` takes the release as the event:
-  the shapes whose records name that mesh are compared on the main thread, and captured again when they have another one.
-- **Buffers that a plugin maps and rewrites** draw from a copy that follows each write (`EnginePorts/Buffers/PluginGeometry.h`).
-- **Hidden bits** that plugins store themselves are found by the hidden sweep.
+**Plugins that write scene objects directly** can report it through [Scene writer framework](#scene-writer-framework) ([mod-compatibility.md](./mod-compatibility.md#reporting-writes-through-swf)). That page
+also lists the common mods whose unreported writes are followed: RaceMenu's morphs, XPMF's mesh swaps, buffers a plugin maps, and hidden bits.
 
 ### Movers by event
 
@@ -242,7 +228,6 @@ between job threads.
   `kObjectMapHidden`, and `FrameGlobals::mapHidesWorld` (`SceneRenderer/EngineAccess/Capture/MapScene.h`) makes every view, the fades and the ray scene skip them. So
   nothing joins again when the map closes, and the world shows in that frame. When the map opens, the views wait for the first publication that was judged with the map open
   (`FrameView::MapHidesWorld`).
-- **Plugins' own stores** are seen by no stub. The [hidden sweep](./engine-rules.md#the-one-exception-to-rule-6) finds them and makes them ordinary hidden events.
 
 ### Scene writer framework
 
@@ -339,7 +324,9 @@ A publication (`ScenePublication`, `SceneRenderer/Scene/Model/Publication.h`) is
 - **The publication log** carries what must not be lost when the builder skips a publication: joins and leaves, movers that came and went, switches applied. The frame start
   walks it up to the newest.
 - **A pooled copy, not a new one.** Publishing brings an older copy of the tables up to date by replaying the logs.
-- **Pace.** A pass publishes when the builder has taken the last publication. Otherwise its changes go out with the next.
+- **Pace.** A pass publishes when the builder has taken the last publication. Otherwise its changes go out with the next, and the builder's take wakes the
+  scene lane for it. The builder starts on a publication when a render has taken the snapshot of the one before, or passed over it. That render wakes it.
+  Between two worlds no pass publishes, since no frame would adopt it. The next world's first frame input brings the changes.
 
 **Retirement.** Slots, references and buffers that a publication names return to use once no publication up to it lives (`RetirementChain`). GPU memory has
 [its own clock](#pooled-versions-and-the-retirement-clock).
@@ -537,13 +524,15 @@ the update gate of animated references, the tree clock and the dynamic lights.
 #### The visibility events
 
 A pass at the end of the depth epoch (`core.z.visibility-events`) compares each verdict with the one it last reported, and appends only changes to a list. The list is copied to the CPU
-(`SceneRenderer/Render/Readback/Readbacks.h`), and a task decodes the batches in order.
+(`SceneRenderer/Render/Readback/Readbacks.h`), and a lane decodes the batches in frame order. On CPU frames the last cull makes the list itself.
+Whoever has a list pushes it and wakes the lane, so no list waits for a render.
 
 - A region of the readback is read only when its copy holds the stamp of the run last committed there, so nothing waits for the GPU.
 - A region holds its frame's tables until it is read. It is read when its frame's GPU work completes, also when no later run uses the region
   (a pipeline switch, a load, a graph rebuild).
 - A change that does not fit stays unreported on the GPU and comes again in the next frame, while the list grows.
-- Both sides start again together when a world ends, and when the reported words grow (`resetEpoch`).
+- Both sides start again together when a world ends, and when the reported words grow (`resetEpoch`). The lane also drops lists of frames up to the end
+  (`endedFrame`), which a late cull may still push.
 
 #### kAccumulated written by DCLF
 
@@ -725,8 +714,8 @@ and the animated fade update are detoured. For such a node they keep the engine'
 patches, because the port compares vtable slots with the engine's addresses.
 
 The engine still reads the nodes: tree LOD hiding, animation gates. So the pass reports milestones (faded out, fading, faded in, a LOD step) as events in a
-buffer (`cs.dclf.fade-events`). A task reads them back, and the game thread writes them onto the nodes at `Main::Update`'s entry
-(`Features/Fades/FadeWriteBack.cpp`).
+buffer (`cs.dclf.fade-events`), and the CPU stage as a list. Each list wakes a lane, which looks its roots up, and the game thread writes the results onto
+the nodes at `Main::Update`'s entry (`Features/Fades/FadeWriteBack.cpp`).
 
 A plugin that writes a fade reports it through SceneWriterFramework. That seeds the root again.
 
@@ -748,147 +737,112 @@ draws them as one mesh (`SceneRenderer/EngineAccess/SkinMesh.h`).
 
 ## Object classes
 
-Each class is a feature under `Features/`, built on Core's contracts ([dclf-layout.md](./dclf-layout.md), "The extension points").
+Each class is a feature under `Features/`, built on Core's contracts ([dclf-layout.md](./dclf-layout.md), "The extension points"). The feature's header says
+how it is built. This part says what a reader of one feature would miss.
 
 ### Opaque Lighting objects
 
-The base class: geometry with a Lighting property, opaque or alpha tested, drawn in the Z-prepass and the colour pass and cast into every shadow view the
-[caster rule](#the-caster-rule) admits.
-
-- The rarer shape types are drawn as the engine's dispatcher draws them: LOD tri-shapes by level, sub-index shapes by segment, line lists with line pipelines.
-- A multi-index shape's second pass is a pass layer ([Decals and pass layers](#decals-and-pass-layers)).
-- Hair with projected UV is drawn without the projection. The engine does not write the projection's constants for the Hair technique.
+Geometry with a Lighting property, opaque or alpha tested, drawn in the Z-prepass and the colour pass and cast into every shadow view the
+[caster rule](#the-caster-rule) admits. The rarer shape types are drawn as the engine's dispatcher draws them. Hair with projected UV is drawn without the
+projection, since the engine does not write its constants for the Hair technique.
 
 ### Ordered nodes
 
 A `BSOrderedNode` orders only the blended leaves under it (waterfalls, for example). Its opaque leaves are ordinary objects. A blended leaf's sort key is the
-node's live centre and the leaf's place under the node (`BindlessPlacement::forwardSort`). The node's centre moves when another child moves, so such a leaf
-is sampled as a mover even when it is still.
+node's live centre and the leaf's place under the node (`BindlessPlacement::forwardSort`). The centre moves when another child moves, so such a leaf is sampled
+as a mover even when it is still.
 
 ### The forward epoch
 
-Blended objects are drawn after the opaque ones, sorted back to front (`Features/Forward`, epoch `forward`). The post-resolve reaches the epoch's point after
-the water, or before it while the camera is under water.
+Blended objects (Lighting, effects, particles, particle shader geometry, billboards) and refraction are drawn after the opaque ones, sorted back to front
+(`Features/Forward`, epoch `forward`). The epoch's point is after the water, or before it while the camera is under water.
 
-- **What goes in:** blended Lighting, blended effects, particles, particle shader geometry, billboards, and refraction.
-- **Pipelines.** The engine's blend and depth flags. Two colour targets: the main colour and the TAA mask, which TAA and the upscalers read. Lighting and
-  particle shaders write the mask as the engine's do; effects do not.
-- **Always culled, sorted and recorded on the CPU**, also in a GPU-driven frame. Why: a GPU sort can only sort within one pipeline's range, and flames, smoke
-  and logs of different pipelines interleave. Pool jobs cull and the render thread sorts and records in the late pass `core.forward-direct`.
-- **In a GPU-driven frame** the forward family has its own view lists (`ViewBatchInputs::forwardOnly`) and steps its roots' fades in states of its own. It
-  reports nothing back: `FadeStateCS` stays the authority there. It has no occlusion test, so hidden objects cost a depth test.
-- **The fog's flag.** Lighting's forward stage applies fog and fade only with `FrameParams.z` set, which the engine raises for its blended draws. DCLF always sets it
-  in the colour commit's block, which the forward draws share (`MainEpochs.cpp`). The colour pass's own Lighting does not read it.
-- **Block-out hosts.** Some effects cut holes into their host, such as a dissolving body. The holes' depth is drawn right before the epoch, a little nearer than
-  the host, and the host then fails its depth test in them. The epoch draws the hosts first (`kLaneBlockOutHost`).
+- **Targets.** The main colour and the TAA mask, which TAA and the upscalers read. Lighting and particle shaders write the mask as the engine's do; effects do
+  not.
+- **Always culled, sorted and recorded on the CPU**, also in a GPU-driven frame. A GPU sort can only sort within one pipeline's range, and flames, smoke and
+  logs of different pipelines interleave. Pool jobs cull and the render thread sorts and records in the late pass `core.forward-direct`.
+- **In a GPU-driven frame** the family has its own view lists (`ViewBatchInputs::forwardOnly`) and steps its roots' fades in states of its own. `FadeStateCS`
+  stays the authority. There is no occlusion test, so hidden objects cost a depth test.
+- **The fog's flag.** Lighting's forward stage applies fog and fade only with `FrameParams.z` set, which the engine raises for its blended draws. DCLF always
+  sets it in the colour commit's block, which the forward draws share (`MainEpochs.cpp`). The colour pass's own Lighting does not read it.
+- **Block-out hosts.** Some effects cut holes into their host, such as a dissolving body. The holes' depth is drawn right before the epoch, a little nearer
+  than the host, which then fails its depth test in them. The epoch draws the hosts first (`kLaneBlockOutHost`).
 
 ### Refraction
 
-Refracting geometry (heat haze, invisibility) has no colour pass. The engine draws its normals into `kREFRACTION_NORMALS`, and the image-space pass
-`ISRefraction.hlsl` warps the image with them. DCLF draws the normals in the forward epoch, after the blended draws, with Utility's `RenderNormal` technique
-(`DCLF_REFRACTION`). The target is cleared to (0.5, 0.5, 0, 0), depth is tested and not written. First person's refraction follows in its own view.
+Refracting geometry (heat haze, invisibility) has no colour pass. DCLF draws its normals into `kREFRACTION_NORMALS` after the blended draws, with Utility's
+`RenderNormal` technique (`DCLF_REFRACTION`), and the image-space pass `ISRefraction.hlsl` warps the image with them. The target is cleared to
+(0.5, 0.5, 0, 0), depth is tested and not written. First person's refraction follows in its own view.
 
 ### The Effect shader in the forward epoch
 
-`Features/Effects` ports `BSEffectShaderProperty`: material, descriptors, program family (`Effect.hlsl`), and hooks on the controllers that animate its values.
+`Features/Effects` ports `BSEffectShaderProperty`. Its controllers write `BaseColor` and the falloff every frame, so these are frame variables and change no
+material record. The variant with lighting reads Light Limit Fix's clusters, or the point light table without it. Some skins have an effect whose descriptor is
+not skinned (dogs' eyes) and draw with the geometry's own transform, as in the engine.
 
-- Static, skinned, decal, projected and wireframe effects are drawn, and weapon blood.
-- The controllers write `BaseColor` and the falloff every frame. They are frame variables, so those writes change no material record.
-- The variant with lighting reads Light Limit Fix's clusters, or the point light table without it.
-- Effect decals draw in the [decal groups](#decals-and-pass-layers).
-- Some skins have an effect whose descriptor is not skinned (dogs' eyes). They draw with the geometry's own transform, as in the engine.
-
-#### Particle lights
-
-Light Limit Fix turns glow sprites with a config in `Data\ParticleLights` into lights. No engine pass draws them, so
-`Integrations/LightLimitFix/ParticleLightSprites.*` lists the resident sprites. The lane that makes the frame's rows copies their placement and colour, and
-`LightLimitFix::UpdateLights` reads the newest copy. A sprite whose config says `Cull=true` stays tracked but is not drawn (`kVetoHold`).
+- **Particle lights.** Light Limit Fix turns glow sprites with a config in `Data\ParticleLights` into lights. No engine pass draws them, so
+  `Integrations/LightLimitFix/ParticleLightSprites.*` lists the resident sprites, and `LightLimitFix::UpdateLights` reads the copy made with the frame's rows. A
+  sprite whose config says `Cull=true` stays tracked but is not drawn (`kVetoHold`).
+- **Storm plumes.** The world objects that Physical Sky's storms replace are held out the same way (`Integrations/PhysicalSky/StormReplacement.*`).
+- **Material alpha.** A material whose base alpha is below one is blended, whatever the alpha property says. A controller can move the alpha in every frame, so
+  the record holds only whether it is below one, and a write that crosses one has the object classified again.
+- **Falloff without blending** is still a forward draw, with blending off. While it fades the engine blends it, and DCLF does not.
 
 #### Opaque effects
 
 An effect with no blending draws through the first decal group with blending off, and the decal depth pass writes its depth. One that does not test or write
 depth draws in the forward sort instead.
 
-#### Material alpha
-
-A material whose base alpha is below one is blended, whatever the alpha property says. A controller can move the alpha in every frame, so the record holds only
-whether it is below one. A write that crosses one has the object classified again.
-
-#### Falloff without blending
-
-An effect with falloff and no blending is still a forward draw, with blending off. While it fades the engine blends it, and DCLF does not.
-
 ### Particles
 
-Effect-shaded particle systems are drawn in the forward sort (`Features/Particles`).
+Effect-shaded particle systems are drawn in the forward sort (`Features/Particles`). A thunk after a system's update copies its particles into a triple-buffered
+record, without a lock, a wait or an engine reference. FrameValues' producer expands the newest record into the frame's palettes, five rows a particle, faced to
+the frame's camera with the engine's sort and fade. This stays on the CPU because the quads are sorted for blending, and aligned ones take their axes from the
+particle before.
 
-- **Writer.** A thunk after the system's update copies its particles into a triple-buffered record. It takes no lock, waits for nothing and holds no engine
-  reference.
-- **Reader.** FrameValues' producer expands the newest record into the frame's palettes, faced to the frame's camera with the engine's sort and fade: five rows
-  a particle. `Effect.hlsl` reads the corners from there (`DCLF_PARTICLE_PULL`). It stays on the CPU because the quads are sorted for blending, and
-  aligned ones take their axes from the particle before.
-- **Strip systems** (`StripRows.cpp`): the same, with a ribbon's points. They do not face the camera.
+- **Strip systems** (`StripRows.cpp`) do the same with a ribbon's points, which do not face the camera.
 - **Master systems** (`MasterParticles.cpp`: torches, mist, blood sprays) hang under no parent. The particle manager lists them and removes one whose
   reference count falls below 3, so DCLF tracks them by key and holds no reference.
-- **Mesh systems** (`MeshParticles.cpp`): each particle is a mesh under a node that the system's data holds. DCLF draws the meshes as ordinary objects.
-
-### Particle shader geometry
-
-The glow of a `TESEffectShader` on an actor (`Features/ParticleShader`). Its writer copies the quads, the property and the transform after each update. It
-draws last in the forward epoch (`kLaneForwardLast`), as in the engine. Rain and snow are `Features/Precipitation`'s.
-
-With Linear Lighting on, a draw that blends by a source alpha that is not premultiplied has its alpha decoded (`LinearLighting::DecodesSourceAlpha`,
-`kRasterSourceAlphaBlend`).
+- **Mesh systems** (`MeshParticles.cpp`): each particle is a mesh under a node that the system's data holds, drawn as an ordinary object.
+- **Particle shader geometry** (`Features/ParticleShader`), the glow of a `TESEffectShader` on an actor, draws last in the forward epoch
+  (`kLaneForwardLast`), as in the engine. With Linear Lighting on, a draw that blends by a source alpha that is not premultiplied has its alpha decoded
+  (`LinearLighting::DecodesSourceAlpha`, `kRasterSourceAlphaBlend`).
 
 ### Billboards and aligned particles
 
-What hangs under an `NiBillboardNode` is turned on the CPU to the camera the render draws with (`SceneRenderer/Gpu/PlacementRows/BillboardRow.h`). Every pass
-then reads a finished placement row.
-
-- The sample holds the transforms before and between the billboards. The turn is each upload's last step, after the presentation blend. So the blend
-  interpolates unturned transforms, and a still object is sampled once.
-- Shadows read the same row: the main camera's turn, as in the engine.
-- A skin under a billboard has its bones turned with it.
+What hangs under an `NiBillboardNode` is turned on the CPU to the camera the render draws with, bones included. The turn is each upload's last step, after the
+presentation blend, so the blend interpolates unturned transforms and a still object is sampled once. Shadows read the same row: the main camera's turn, as in the
+engine.
 
 ### Deferred ranges
 
-Objects that the colour epoch culls once and the passes of a CS stage draw later (`SceneRenderer/Api/DeferredRanges.h`). Water uses both ranges: range 0 is its mask
-and range 1 its surface. The deferred+water stage draws them, and under water the sun stage draws the surface.
-
-- A water object is in no depth pass, so it is not in the depth pyramid either.
-- The draws are plain indirect draws, one per pipeline and stencil reference, because the reference cannot change inside one indirect draw.
-- A registration can name several target sets and a second program (water's surface seen from below). All pipelines are built before the object joins, and the
-  water batch chooses.
+Objects that the colour epoch culls once and the passes of a CS stage draw later (`SceneRenderer/Api/DeferredRanges.h`). Water uses both: range 0 is its mask and
+range 1 its surface. A water object is in no depth pass, so it is not in the depth pyramid either. The draws are plain indirect draws, one per pipeline and stencil
+reference, because the reference cannot change inside one indirect draw.
 
 ### Decals and pass layers
 
-Decals and the second passes of multi-index shapes are drawn after the opaque objects, in three groups: opaque, blended, layers (`Features/Decals`).
+Decals and the second passes of multi-index shapes are drawn after the opaque objects, in three groups: opaque, blended, layers (`Features/Decals`). They are
+never in the depth pyramid.
 
-- **No occluders.** A decal is never in the depth pyramid. It is culled once, in the colour epoch.
 - **Order** (`Features/Decals/DecalOrder.cpp`). Overlapping decals need a fixed order. DCLF derives it from the scene's structure and sorts again only when the
   member decals change. It does not copy the engine's order of the frame, which changes when an earlier root is hidden.
-- **The decal depth pass** draws opaque decals' depth first. The host's fragments under them then fail the EQUAL test before they are shaded.
-- **Depth bias.** Decals keep the engine's bias mode. Their vertex stages also move them a little toward the eye (`DCLFDecalNudged`). The bias covers grazing
-  views, and the offset covers head-on views far from the origin.
+- **The decal depth pass** draws opaque decals' depth first, so the host's fragments under them fail the EQUAL test before they are shaded.
+- **Depth bias.** Decals keep the engine's bias mode, which covers grazing views. Their vertex stages also move them a little toward the eye
+  (`DCLFDecalNudged`), which covers head-on views far from the origin.
 - **Pass layers.** A shape's base and its layer join together. If the layer cannot be drawn, the shape is refused (`Ineligible::MultiIndex`).
-
-### Skinned objects
-
-DCLF runs no skeleton. The engine updates each skin's `boneMatrices` once a frame. FrameValues samples them into the palettes, where they stay absolute. A
-palette holds up to 256 bones.
 
 ### Trees and actors
 
-Most trees are skins under a `BSTreeNode`, with a switch node that selects the LOD level ([Switch nodes](#switch-nodes)).
+DCLF runs no skeleton. The engine updates each skin's `boneMatrices` once a frame, and FrameValues samples them into the palettes, where they stay absolute. A
+palette holds up to 256 bones. Most trees are skins under a `BSTreeNode`, with a switch node that selects the LOD level ([Switch nodes](#switch-nodes)).
 
 #### Tree wind on the GPU
 
 In the engine the tree manager advances each tree's clock, and `SetupGeometry` makes the wind parameters from it. DCLF does both in a compute pass
 (`Features/TreeWind`, `TreeWindCS.hlsl`).
 
-- Each tree node has a static row, seeded from the node when a member first draws under it. The pass keeps its clock and advances it once a frame.
-- It writes one of two buffers by frame parity, and the draws read the other. So the Z-prepass and the colour pass read the same wind.
-- A record holds its slot and the listing's generation. When the generations differ it uses the values it joined with.
+- The pass writes one of two buffers by frame parity and the draws read the other, so the Z-prepass and the colour pass read the same wind.
 - **Only references whose base form is a tree form sway.** Never read the tree form's fields on another form: statics can use tree models, their forms are
   smaller, and the read returns another allocation's bytes. A garbage scale stretches the leaves over the whole view.
 - The distance uses the engine's fast inverse square root, bit for bit.
@@ -896,28 +850,20 @@ In the engine the tree manager advances each tree's clock, and `SetupGeometry` m
 
 #### Owned trees off the tree manager's animation list
 
-DCLF takes the trees it draws off the tree manager's animation list (`Features/TreeWind/TreeAnimation.*`), under the manager's lock. They stay on the tree list,
-because its loop also selects LOD levels and updates the bones that DCLF's draws read. Around that loop DCLF gives each tree its own visibility verdict and
-puts the engine's value back afterwards (`TreeList.*`).
-
-#### Actors
-
-`Features/Actors` admits bodies, armour, heads and the actor techniques. It also owns the actors' engine events (alpha writes, moves) and the animation stamp:
-an actor off screen animates at full rate only when a shadow view sees it, and the engine's shadow culls that set the stamp no longer run
-(`ActorRate.cpp`).
+DCLF takes the trees it draws off the tree manager's animation list. They stay on the tree list, because its loop also selects LOD levels and updates the bones
+that DCLF's draws read. `Features/TreeWind/TreeAnimation.h` says how.
 
 #### NPC faces: positions published by the engine's own writer
 
 Face shapes are `BSDynamicTriShape`s: the engine's morph job writes their positions on the CPU (`Features/Faces`).
 
-- A detour around the job copies the head's shapes into a triple buffer on the job's thread. All shapes of a head come from one run.
+- A detour around the job copies the head's shapes into a triple buffer on the job's thread, so all shapes of a head come from one run.
 - Overlays that plugins hang elsewhere on the skeleton have no job of their own. They are compared with their last copy after the morph stage.
-- One buffer holds all positions (`cs.dclf.face-positions`), and a draw reads it as its second vertex stream.
-- A face shape without positions is not drawn.
+- One buffer holds all positions (`cs.dclf.face-positions`), and a draw reads it as its second vertex stream. A face shape without positions is not drawn.
 
 ### Terrain and ProjectedUV
 
-- **Landscape** (`Features/Landscape`): the landscape techniques. TruePBR's and Terrain Helper's per-layer textures are feature textures of the material row.
+- **Landscape** (`Features/Landscape`): TruePBR's and Terrain Helper's per-layer textures are feature textures of the material row.
 - **Terrain Blending** (`Integrations/TerrainBlending`): the near terrain is drawn into two depths, one of them offset, and the feature blends the two. In
   colour the blended terrain draws after the opaque decals and before the blended ones.
 - **Terrain Variation** marks meshes that share a texture with the landscape.
@@ -927,22 +873,16 @@ Face shapes are `BSDynamicTriShape`s: the engine's morph job writes their positi
 ### LOD
 
 Object and terrain LOD are `Features/Lod`, tree LOD is `Features/TreeLod`. Classification reads the property's LOD flags, never names, because LOD generators
-name their files differently.
+name their files differently. LOD casts no shadow, the water reflection draws LOD only, and occlusion maps take no terrain LOD.
 
-- LOD casts no shadow.
-- The water reflection draws LOD only.
-- Occlusion maps take no terrain LOD.
+Terrain LOD is lowered under the loaded cells whose land is drawn (`HighDetailRange`). That moves vertices, so both passes read one value, sampled at the frame's
+start. `Features/Lod/LodCovers.h` says what stands in for a cell's LOD, and when it hides.
 
 #### Object LOD: segments
 
 An object LOD block is a `BSSubIndexTriShape` with a segment per cell. The engine shows and hides segments through three functions. Their call sites are
 patched (`LodSegmentHooks.cpp`), and each write is an event that gives the shape its drawn ranges again. A shape with several ranges has a chain of geometry
 slots.
-
-#### Terrain LOD
-
-The engine lowers terrain LOD under the loaded cells (`HighDetailRange`). It moves vertices, so both passes read one value, sampled at the frame's start. The
-noise texture is stored into the material by `BGSTerrainChunk::Prepare`, which no material setter sees. `Features/Lod` hooks it.
 
 #### Tree LOD: what the engine does
 
@@ -956,9 +896,8 @@ An instance is hidden while the full tree is shown. The engine's block update ta
 
 #### Tree LOD: the draws
 
-- A mirror (`TreeLodMirror`, `TreeLodHooks.cpp`) copies the instance records as the engine writes them. The engine's own instance buffers are not made.
-- `TreeLodCullCS.hlsl` culls instances in two phases, like the objects.
-- One instanced draw per pass, with `DistantTree.hlsl`: the Z-prepass, then colour with EQUAL.
+A mirror (`TreeLodMirror`, `TreeLodHooks.cpp`) copies the instance records as the engine writes them, and the engine's own instance buffers are not made.
+`TreeLodCullCS.hlsl` culls instances in two phases, like the objects. `DistantTree.hlsl` draws one instanced draw per pass: the Z-prepass, then colour with EQUAL.
 
 #### Grass: a visibility buffer
 
@@ -968,37 +907,24 @@ Dense grass is bound by its vertices, so the main view runs them once (`Features
   triangles of a mesh start with the same vertex. `SV_PrimitiveID` would also name the triangle, but it stops the hardware from sharing vertices.
 - A resolve pass shades each pixel once. It takes derivatives from the triangle, because neighbour pixels can belong to other triangles.
 - Each LOD tier has a texture row in its bucket's entry (`GrassInstances::BucketEntry`), so all tiers share the programs. A LOD mesh with a diffuse of its own
-  is drawn with its own textures, any other with the full mesh's. The vertex, resolve and feedback stages read the same row. The ray scene takes the full mesh.
+  is drawn with its own textures, any other with the full mesh's. The ray scene takes the full mesh.
 - The light's slow terms are computed once per instance (`GrassLightingPass`), for up to `kLitInstances` instances. The rest are lit per pixel.
 - A later draw can cover a pixel and leave its ID. The resolve compares the triangle's depth with the depth buffer and skips such a pixel.
 
 #### Foliage: trees lit from IDs
 
-The main view's alpha-tested trees are lit in compute from IDs too (`Features/Foliage`, `FoliageVisibility.h`), because their leaves overlap many times.
+The main view's alpha-tested trees are lit in compute from IDs too (`Features/Foliage/Foliage.h`), because their leaves overlap many times.
 
-- The Z-prepass's ID stages write the draw's number and the triangle's three vertices. They need shader barycentrics. The path is decided once at startup and
-  logged (`[DCLF] foliage visibility`). Without it trees draw as other objects do. `CS_DCLF_FOLIAGE_VISBUF=0` turns it off.
-- `foliage.lists` sorts the pixels by pipeline and material, `foliage.pose` runs the vertex stage for the visible draws, and `foliage.light` runs the pixel
-  stage's code.
+- The ID stages need shader barycentrics. The path is decided once at startup and logged (`[DCLF] foliage visibility`). Without it trees draw as other objects
+  do. `CS_DCLF_FOLIAGE_VISBUF=0` turns it off, and `CS_DCLF_FOLIAGE_CHECK=1` draws both ways and compares.
 - A draw that finds no room in the records or the posed vertices is drawn as an ordinary object. The posed vertices grow to what the frames asked for, which
   is read back without a wait (`FoliageDemand.h`).
 - Interiors, other views and trees with projected or PBR materials do not use it.
 
 #### LOD gates: the scene side
 
-The engine swaps LOD blocks at once. DCLF needs some frames to bind the new ones, and the swap would show a hole. A gate holds the swap
-(`Features/Lod/LodGates.h`): the incoming blocks attach hidden, and the outgoing ones stay shown. When the scene publishes claims for all incoming geometry, the
-frame that adopts the publication flips the gate. The next LOD update releases the outgoing blocks through the engine's own functions. Each gate is one atomic.
-
-#### LOD covers: loaded cells over LOD
-
-A cover is what stands in for a cell's LOD: its references, its large references, or its land (`Features/Lod/LodCovers.*`).
-
-- The engine hides object LOD a fixed time after the cell loaded, and draws both meanwhile. DCLF hides it when every part of the cover is drawn.
-- Until then the cover's references are held at fade amount 0. A reference that waits for its textures does not show beside its LOD.
-- Terrain LOD is lowered only under cells whose land is drawn.
-- The cover closes before the cell detaches, so its LOD shows again first.
-- The engine drops LOD blocks that its precomputed data calls hidden from the player's cell. That data is for a camera near the ground, so DCLF keeps the blocks.
+The engine swaps LOD blocks at once, and DCLF needs some frames to bind the new ones. `Features/Lod/LodGates.h` holds the swap: the frame that adopts a
+publication with claims for all incoming geometry flips the gate.
 
 ## Views
 

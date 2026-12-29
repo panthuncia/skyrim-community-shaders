@@ -47,12 +47,7 @@ namespace RenderGraph::Engine::Scaleform
 	{
 		using namespace Translation;
 
-		// ---------------------------------------------------------------------------------------------------------------------
-		// The replay: applies a UI stream's commands to the renderer state CS keeps and draws them through the translation
-		// (Translation.cpp).
-
-		// Streams the recorder finished, replays started (a repeated render replays its stream again), and GFx calls dropped on a
-		// thread that produces no UI. For the capture's UI trace (DescribeCensus).
+		// For DescribeCensus. The last are GFx calls dropped on a thread that produces no UI.
 		std::atomic<std::uint64_t> g_streamsFinished{ 0 }, g_streamsReplayed{ 0 }, g_offProducerCalls{ 0 };
 
 		struct Replay
@@ -61,9 +56,8 @@ namespace RenderGraph::Engine::Scaleform
 			std::unordered_map<const RE::GTexture*, std::uint32_t> textures;
 			std::shared_ptr<const UiStream> stream;
 			std::size_t cursor = 0;
-			// Where the arrays that state names are in the stream's payload.
-			std::optional<std::size_t> vertexAt, indexAt;
-			// The target the replayed frame left bound (ReplaySnapshotUi's a_target), or kNONE to read the engine's shadow state.
+			std::optional<std::size_t> vertexAt, indexAt;  // where state's arrays are in the stream's payload
+			// ReplaySnapshotUi's a_target.
 			RE::RENDER_TARGET target = RE::RENDER_TARGET::kNONE;
 		};
 
@@ -95,20 +89,12 @@ namespace RenderGraph::Engine::Scaleform
 					std::memcpy(&viewport, args.viewport, sizeof(viewport));
 					state.videoModeSet = display.videoModeSet;
 					const DisplayTargets* targets = display.targets >= 0 ? &a_stream.targets[display.targets] : nullptr;
-					// A record-only stream reads the engine's targets here: its recorded entry is GFx's current target, for a
-					// shadow state that names none.
+					// A record-only stream holds GFx's current target, for when the engine's shadow state names none.
 					DisplayTargets engine;
 					if (display.readsEngineTargets) {
-						switch (ReadEngineTargets(engine, true, a_replay.target)) {
-						case EngineTargets::Read:
-							targets = &engine;
-							break;
-						case EngineTargets::None:
-							targets = nullptr;
-							break;
-						case EngineTargets::Renderer:
-							break;
-						}
+						const auto found = ReadEngineTargets(engine, true, a_replay.target);
+						if (found != EngineTargets::Renderer)
+							targets = found == EngineTargets::Read ? &engine : nullptr;
 					}
 					TranslateBeginDisplay(state, args.background, viewport, args.x0, args.x1, args.y0, args.y1, targets);
 					break;
@@ -116,46 +102,20 @@ namespace RenderGraph::Engine::Scaleform
 			case UiOp::EndDisplay:
 				TranslateEndDisplay();
 				break;
-			case UiOp::SetMatrix:
-				std::memcpy(state.matrix, a_stream.At(c), sizeof(state.matrix));
-				break;
-			case UiOp::SetUserMatrix:
-				std::memcpy(state.userMatrix, a_stream.At(c), sizeof(state.userMatrix));
-				break;
-			case UiOp::SetCxform:
-				std::memcpy(state.cxform, a_stream.At(c), sizeof(state.cxform));
-				break;
 			case UiOp::PushBlendMode:
-				TranslatePushBlendMode(static_cast<std::uint32_t>(c.Get<UiOp::PushBlendMode>().mode));
+				BlendStackPush(Current().blendMode, Current().blendStack, static_cast<std::uint32_t>(c.Get<UiOp::PushBlendMode>().mode));
 				break;
 			case UiOp::PopBlendMode:
-				TranslatePopBlendMode();
-				break;
-			case UiOp::SetPerspective3D:
-				state.SetPerspective3D(PayloadAs<float[16]>(a_stream, c));
-				break;
-			case UiOp::SetView3D:
-				state.SetView3D(PayloadAs<float[16]>(a_stream, c));
-				break;
-			case UiOp::SetWorld3D:
-				state.world3D = c.size != 0;
-				if (state.world3D)
-					std::memcpy(state.worldMatrix, a_stream.At(c), sizeof(state.worldMatrix));
+				BlendStackPop(Current().blendMode, Current().blendStack);
 				break;
 			case UiOp::SetVertexData:
-				{
-					const auto array = c.Get<UiOp::SetVertexData>();
-					state.SetVertexData(array.present ? a_stream.At(c) : nullptr, array.count, array.format);
-					a_replay.vertexAt = array.present ? std::optional<std::size_t>(c.payload) : std::nullopt;
-					break;
-				}
+				state.Apply(a_stream, c);
+				a_replay.vertexAt = c.Get<UiOp::SetVertexData>().present ? std::optional<std::size_t>(c.payload) : std::nullopt;
+				break;
 			case UiOp::SetIndexData:
-				{
-					const auto array = c.Get<UiOp::SetIndexData>();
-					state.SetIndexData(array.present ? a_stream.At(c) : nullptr, array.count, array.format);
-					a_replay.indexAt = array.present ? std::optional<std::size_t>(c.payload) : std::nullopt;
-					break;
-				}
+				state.Apply(a_stream, c);
+				a_replay.indexAt = c.Get<UiOp::SetIndexData>().present ? std::optional<std::size_t>(c.payload) : std::nullopt;
+				break;
 			case UiOp::DrawIndexedTriList:
 				if (Capturing()) {
 					const auto draw = c.Get<UiOp::DrawIndexedTriList>();
@@ -168,28 +128,6 @@ namespace RenderGraph::Engine::Scaleform
 					TranslateDrawLineStrip(state, draw.base, draw.lines);
 				}
 				break;
-			case UiOp::LineStyleDisable:
-				state.LineStyleDisable();
-				break;
-			case UiOp::LineStyleColor:
-				state.LineStyleColor(c.Get<UiOp::LineStyleColor>().colour);
-				break;
-			case UiOp::FillStyleDisable:
-				state.FillStyleDisable();
-				break;
-			case UiOp::FillStyleColor:
-				state.FillStyleColor(c.Get<UiOp::FillStyleColor>().colour);
-				break;
-			case UiOp::FillStyleBitmap:
-				state.FillStyleBitmap(PayloadAs<FillTexture>(a_stream, c));
-				break;
-			case UiOp::FillStyleGouraud:
-				{
-					const auto* textures = &PayloadAs<FillTexture>(a_stream, c);
-					const auto gouraud = c.Get<UiOp::FillStyleGouraud>();
-					state.FillStyleGouraud(gouraud.type, gouraud.texture0 ? &textures[0] : nullptr, gouraud.texture1 ? &textures[1] : nullptr, gouraud.texture2);
-					break;
-				}
 			case UiOp::DrawBitmaps:
 				if (Capturing()) {
 					const auto count = c.Get<UiOp::DrawBitmaps>().count;
@@ -244,16 +182,15 @@ namespace RenderGraph::Engine::Scaleform
 				}
 				break;
 			case UiOp::ForeignLayer:
-				// Other plugins' draws made before the next display, which draws them under its movie.
 				QueueForeignLayer(Tripwire::ForeignDraws::UiLayerView(c.Get<UiOp::ForeignLayer>().layer));
+				break;
+			default:
+				state.Apply(a_stream, c);
 				break;
 			}
 		}
 
-		/**
-		 * @brief Starts replaying a_stream from its header, so the replay reads nothing the streams before it left. A
-		 * display the stream before left open is drawn first.
-		 */
+		/** @brief Starts replaying a_stream from its header. A display the stream before left open is drawn first. */
 		void StartReplay(Replay& a_replay, const std::shared_ptr<const UiStream>& a_stream)
 		{
 			auto& capture = Current();
@@ -261,7 +198,7 @@ namespace RenderGraph::Engine::Scaleform
 				FinishCapture();
 				ClearDisplay();
 			}
-			// The stream replayed before goes to the retire queue: the GPU may still read the views it holds.
+			// The GPU may still read the views the stream before holds.
 			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::exchange(a_replay.stream, a_stream));
 			g_streamsReplayed.fetch_add(1, std::memory_order_relaxed);
 			Diagnostics::History::MenuTimes::NoteUiDrawn(a_stream->begun);
@@ -274,10 +211,7 @@ namespace RenderGraph::Engine::Scaleform
 			std::memset(capture.texgen, 0, sizeof(capture.texgen));
 		}
 
-		/**
-		 * @brief Replays a_stream's commands not replayed yet, through the next EndDisplay when a_oneDisplay. The uploads of this stream
-		 * and the ones before it, replayed or not, are applied first. Render owner.
-		 */
+		/** @brief Replays a_stream's commands not replayed yet, through the next EndDisplay when a_oneDisplay. Render owner. */
 		void RunReplay(const std::shared_ptr<const UiStream>& a_stream, bool a_oneDisplay = false)
 		{
 			auto& replay = Replayer();
@@ -288,8 +222,7 @@ namespace RenderGraph::Engine::Scaleform
 				UiTrace::Stream(*a_stream, applied);
 			replay.state.stream = a_stream.get();
 			replay.state.textures = &replay.textures;
-			// The display replayed before may have left its arrays set, and the payload may have moved since: a stream drawn display by display
-			// is still being recorded.
+			// A stream drawn display by display is still being recorded, so its payload may have moved since the arrays were set.
 			if (replay.vertexAt)
 				replay.state.vertexData = a_stream->payload.data() + *replay.vertexAt;
 			if (replay.indexAt)
@@ -304,11 +237,10 @@ namespace RenderGraph::Engine::Scaleform
 			}
 		}
 
-		// ---------------------------------------------------------------------------------------------------------------------
-		// The recorder: every GRenderer call on the thread that produces the UI becomes a UI stream command, with what
-		// it points at copied. Vertex and index arrays and the world matrix are copied at the first draw that reads them, since GFx's
-		// memory is valid while set and GFx may write it until the draw.
-
+		/**
+		 * @brief Turns the UI producer's GRenderer calls into the UI stream. Arrays and the world matrix are copied at the first draw that reads
+		 * them, since GFx may write them until then.
+		 */
 		struct Recorder
 		{
 			std::shared_ptr<UiStream> stream;
@@ -320,9 +252,9 @@ namespace RenderGraph::Engine::Scaleform
 			const float* world = nullptr;
 			bool worldPending = false;
 			float worldValues[16]{};
-			// A repeated render's stream: GFx's calls are not recorded, and this stream is replayed in their place.
+			// For a repeated render: GFx's calls are not recorded, and this stream is replayed in their place.
 			std::shared_ptr<const UiStream> repeat;
-			// The last finished stream's sizes: a new stream reserves them, so it does not grow from empty every frame.
+			// The last finished stream's sizes, which a new one reserves.
 			std::size_t commands = 0, payload = 0, textures = 0;
 		};
 
@@ -342,7 +274,7 @@ namespace RenderGraph::Engine::Scaleform
 
 		thread_local UiMode t_uiMode = UiMode::None;
 
-		/** @brief The UI mode for a DrawInterface, which is also the scope of other plugins' UI layers (ForeignDraws::BeginUiLayers). */
+		/** @brief The UI mode for a DrawInterface, which is also the scope of other plugins' UI layers. */
 		struct UiModeScope
 		{
 			explicit UiModeScope(UiMode a_mode) :
@@ -371,16 +303,12 @@ namespace RenderGraph::Engine::Scaleform
 			return false;
 		}
 
-		/** @brief Whether GFx's calls are recorded: mirroring, outside a repeated render. */
 		bool Recording()
 		{
 			return Mirroring() && !Rec().repeat;
 		}
 
-		/**
-		 * @brief The open stream, opened with the header the last one left. Streams are per DrawInterface: its end finishes the one it
-		 * opened. UI producer.
-		 */
+		/** @brief The open stream, opened if there is none. UI producer. */
 		UiStream& Stream()
 		{
 			auto& recorder = Rec();
@@ -401,7 +329,7 @@ namespace RenderGraph::Engine::Scaleform
 			return *recorder.stream;
 		}
 
-		/** @brief Finishes the open stream: it is immutable from here. Null when none is open. UI producer; nothing is replayed. */
+		/** @brief Finishes the open stream. Null when none is open. UI producer. */
 		std::shared_ptr<const UiStream> FinishStream()
 		{
 			auto& recorder = Rec();
@@ -458,25 +386,14 @@ namespace RenderGraph::Engine::Scaleform
 				a_stream.NoteTexture(a_style.textures[1].texture);
 		}
 
-		/** @brief The setter or call with no data. */
-		UiCommand& RecordPlain(UiOp a_op)
-		{
-			return Stream().Add(a_op);
-		}
-
-		// ---------------------------------------------------------------------------------------------------------------------
-		// The vtable slots. CS takes every D3D1x slot but the destructor: it records every call into the
-		// UI stream, draws the stream's replay, and keeps GFx's textures, render targets, target stack and video mode itself
-		// (UiResources). The slots
-		// that are GFx's base class code (frame and user-data no-ops, event handlers, MakeViewAndPersp3D) stay GFx's.
+		// The vtable slots. Those of GFx's base class (frame and user-data no-ops, event handlers, MakeViewAndPersp3D) stay GFx's.
 
 		void BeginDisplay(void*, const std::uint32_t* a_background, const Viewport* a_viewport, float a_x0, float a_x1, float a_y0, float a_y1)
 		{
 			const bool renderTexture = (a_viewport->flags & kViewportRenderTexture) != 0;
 			if (!Mirroring())
 				return;
-			// Other plugins' draws made since the last display go under this one. A repeated render cuts them too, and its stream
-			// already places the layers.
+			// Other plugins' draws made since the last display go under this one. A repeated render cuts them too, but its stream has the layers.
 			const int foreignLayer = renderTexture ? -1 : Tripwire::ForeignDraws::CutUiLayer();
 			const bool videoMode = UiResources::VideoModeSet();
 			if (videoMode)
@@ -488,8 +405,6 @@ namespace RenderGraph::Engine::Scaleform
 				stream.Add<UiOp::ForeignLayer>({ .layer = foreignLayer });
 			DisplayTargets targets;
 			std::int32_t targetIndex = -1;
-			// A record-only producer reads no engine state: the replay reads the engine's targets, and the stream keeps GFx's
-			// current target for a shadow state that names none.
 			const bool targetsAtReplay = !renderTexture && t_uiMode == UiMode::RecordOnly;
 			if (targetsAtReplay ? ReadCurrentTarget(targets) : ReadTargets(targets, renderTexture)) {
 				targetIndex = static_cast<std::int32_t>(stream.targets.size());
@@ -502,25 +417,22 @@ namespace RenderGraph::Engine::Scaleform
 
 		void EndDisplay(void*)
 		{
-			// CS's textures need no release queue: GFx's references and the streams' own keep them.
 			if (!Mirroring())
 				return;
 			auto& recorder = Rec();
 			const bool perDisplay = t_uiMode == UiMode::PerDisplay;
 			if (recorder.repeat) {
-				// A repeated render draws the snapshot's display where GFx ends its own.
 				if (perDisplay)
 					RunReplay(recorder.repeat, true);
 				return;
 			}
-			RecordPlain(UiOp::EndDisplay);
+			Stream().Add(UiOp::EndDisplay);
 			if (perDisplay)
 				RunReplay(recorder.stream);
 		}
 
 		void SetDisplayRenderTarget(void*, void* a_target, bool)
 		{
-			// SE 82919 sets +0x740 and binds the target's views. CS keeps the target; the replay draws onto it.
 			NativeTargets().current = a_target;
 			if (!Recording())
 				return;
@@ -577,7 +489,7 @@ namespace RenderGraph::Engine::Scaleform
 		void PopBlendMode(void*)
 		{
 			if (Recording())
-				RecordPlain(UiOp::PopBlendMode);
+				Stream().Add(UiOp::PopBlendMode);
 		}
 
 		void DrawIndexedTriList(void*, std::int32_t a_base, std::int32_t, std::int32_t, std::int32_t a_start, std::int32_t a_triangles)
@@ -628,16 +540,16 @@ namespace RenderGraph::Engine::Scaleform
 		void EndSubmitMask(void*)
 		{
 			if (Recording())
-				RecordPlain(UiOp::EndSubmitMask);
+				Stream().Add(UiOp::EndSubmitMask);
 		}
 
 		void DisableMask(void*)
 		{
 			if (Recording())
-				RecordPlain(UiOp::DisableMask);
+				Stream().Add(UiOp::DisableMask);
 		}
 
-		// The pure setters: the recorder's mirror follows GFx (repeated renders too) and the calls are recorded. Nothing is forwarded.
+		// The setters. The recorder's mirror follows GFx in repeated renders too.
 
 		template <UiOp Op, std::size_t Floats>
 		void SetFloats(void*, const float* a_values)
@@ -675,7 +587,7 @@ namespace RenderGraph::Engine::Scaleform
 			if (a_world)
 				recorder.worldPending = true;
 			else if (Recording())
-				RecordPlain(UiOp::SetWorld3D);
+				Stream().Add(UiOp::SetWorld3D);
 		}
 
 		void SetVertexData(void*, const void* a_data, std::int32_t a_count, std::int32_t a_format, void*)
@@ -700,7 +612,7 @@ namespace RenderGraph::Engine::Scaleform
 				return;
 			Rec().mirror.LineStyleDisable();
 			if (Recording())
-				RecordPlain(UiOp::LineStyleDisable);
+				Stream().Add(UiOp::LineStyleDisable);
 		}
 
 		void LineStyleColor(void*, const std::uint32_t* a_color)
@@ -718,7 +630,7 @@ namespace RenderGraph::Engine::Scaleform
 				return;
 			Rec().mirror.FillStyleDisable();
 			if (Recording())
-				RecordPlain(UiOp::FillStyleDisable);
+				Stream().Add(UiOp::FillStyleDisable);
 		}
 
 		void FillStyleColor(void*, const std::uint32_t* a_color)
@@ -755,14 +667,6 @@ namespace RenderGraph::Engine::Scaleform
 				{ .type = a_type, .texture0 = a_texture0 != nullptr, .texture1 = a_texture1 != nullptr, .texture2 = a_texture2 != nullptr }, textures, sizeof(textures));
 		}
 
-		// The D3D1x renderer's own slots past drawing, which are CS's.
-
-		/** @brief CreateTexture (SE 82832 / AE 84953). */
-		RE::GTexture* CreateTexture(void* a_renderer)
-		{
-			return UiResources::CreateTexture(a_renderer);
-		}
-
 		/** @brief CreateTextureYUV (SE 82833 / AE 84954): only GFx's video player asks, and Skyrim does not link it. */
 		RE::GTexture* CreateTextureYUV(void*)
 		{
@@ -772,19 +676,12 @@ namespace RenderGraph::Engine::Scaleform
 			return nullptr;
 		}
 
-		/** @brief CreateRenderTarget (SE 82830 / AE 84951). */
-		void* CreateRenderTarget(void* a_renderer)
-		{
-			return UiResources::CreateRenderTarget(a_renderer);
-		}
-
-		/** @brief ReleaseTempRenderTargets (SE 82895 / AE 85012). */
 		void ReleaseTempRenderTargets(void*, std::uint32_t a_keepPixels)
 		{
 			UiResources::ReleaseTempTargets(a_keepPixels);
 		}
 
-		/** @brief GetRenderCaps (SE 82852 / AE 84973): the D3D1x renderer's caps once a video mode is set. */
+		/** @brief GetRenderCaps (SE 82852 / AE 84973). */
 		bool GetRenderCaps(void*, std::uint32_t* a_caps)
 		{
 			if (!UiResources::VideoModeSet())
@@ -808,14 +705,14 @@ namespace RenderGraph::Engine::Scaleform
 			return (passes > 1 || kOnePassArea < blurY * blurX) ? 3u : 1u;
 		}
 
-		/** @brief GetRenderStats (SE 82853): CS keeps no D3D1x statistics, so they read zero. */
+		/** @brief GetRenderStats (SE 82853). CS keeps none. */
 		void GetRenderStats(void*, std::uint8_t* a_stats, bool)
 		{
 			if (a_stats)
 				std::memset(a_stats, 0, 0x14);
 		}
 
-		/** @brief ReleaseResources (SE 82893): CS's objects need no device reset, so nothing is let go. */
+		/** @brief ReleaseResources (SE 82893), for a device reset, which CS never has. */
 		void ReleaseResources(void*)
 		{
 			static std::atomic_flag logged;
@@ -823,7 +720,7 @@ namespace RenderGraph::Engine::Scaleform
 				logger::info("[ORG] Scaleform: GFx asked the renderer to release its resources; CS's UI objects stay valid (the device is never reset)");
 		}
 
-		/** @brief SetDependentVideoMode (SE 82918 / AE 85033): keeps the engine's device and context, and the video mode is set. */
+		/** @brief SetDependentVideoMode (SE 82918 / AE 85033). */
 		void SetDependentVideoMode(void*, ID3D11Device* a_device, ID3D11DeviceContext* a_context, std::uint32_t)
 		{
 			UiResources::SetVideoMode(a_device, a_context);
@@ -836,27 +733,13 @@ namespace RenderGraph::Engine::Scaleform
 			return true;
 		}
 
-		/** @brief GetDisplayStatus (SE 82824): 1 (no video mode) until one is set, then 0. */
+		/** @brief GetDisplayStatus (SE 82824): 1 until a video mode is set. */
 		std::uint32_t GetDisplayStatus(void*)
 		{
 			return UiResources::VideoModeSet() ? 0u : 1u;
 		}
 
-		ID3D11Device* GetDevice(void*)
-		{
-			return UiResources::Device();
-		}
-
-		ID3D11DeviceContext* GetContext(void*)
-		{
-			return UiResources::Context();
-		}
-
-		/**
-		 * @brief PushRenderTarget, in place of the engine's (SE 82887): the frame is saved and the target becomes current, then the
-		 * D3D1x push's vtable calls are made the same way (a camera for the target's frame through GFx's MakeViewAndPersp3D, then
-		 * SetView3D, SetPerspective3D and no world matrix), so the stream gets the same commands.
-		 */
+		/** @brief PushRenderTarget (SE 82887): makes the target current, with a camera for its frame and no world matrix. */
 		void PushRenderTarget(void* a_renderer, const float* a_frame, void* a_target)
 		{
 			if (!a_frame || !a_target)
@@ -889,7 +772,6 @@ namespace RenderGraph::Engine::Scaleform
 			SetWorld3D(a_renderer, nullptr);
 		}
 
-		/** @brief PushTempRenderTarget: CS's port of the D3D1x pool, then the push. */
 		RE::GTexture* PushTempRenderTarget(void* a_renderer, const float* a_frame, std::uint32_t a_width, std::uint32_t a_height, bool a_stencil)
 		{
 			auto* target = UiResources::AcquireTempTarget(a_renderer, a_width, a_height, a_stencil);
@@ -897,10 +779,7 @@ namespace RenderGraph::Engine::Scaleform
 			return target->target;
 		}
 
-		/**
-		 * @brief PopRenderTarget, in place of the engine's (SE 82882): a pooled target lets its depth-stencil go (the flag
-		 * PushTempRenderTarget set), the saved target becomes current again and its 3D matrices are set back through the slots.
-		 */
+		/** @brief PopRenderTarget (SE 82882). A pooled target lets its depth-stencil go. */
 		void PopRenderTarget(void* a_renderer)
 		{
 			auto& targets = NativeTargets();
@@ -917,7 +796,7 @@ namespace RenderGraph::Engine::Scaleform
 			targets.pushed.pop_back();
 			targets.current = frame.target;
 			if (Recording())
-				RecordPlain(UiOp::PopRenderTarget);
+				Stream().Add(UiOp::PopRenderTarget);
 			SetFloats<UiOp::SetView3D, 16>(a_renderer, frame.view);
 			SetFloats<UiOp::SetPerspective3D, 16>(a_renderer, frame.perspective);
 			SetWorld3D(a_renderer, frame.world);
@@ -946,18 +825,14 @@ namespace RenderGraph::Engine::Scaleform
 		};
 
 		/**
-		* @brief An offscreen menu's PreDisplay. The frame calls it before the world, through the offscreen menus' loop (SE 79948 /
-		* AE 82085). It runs at DrawInterface's start instead, inside the UI stage, where its draws are
-		* CS's steps. Nothing in the world reads the targets they draw, so the move changes no image.
-		* - BookMenu::PreDisplay (SE 50121 / AE 51052): the page copies into kBOOK_TEXT_n and the pages' displays.
-		* - MapMenu::PreDisplay (SE 52216 / AE 53103, vtable slot 7): the local map's render while the local map shows (LocalMapRenderer::
-		*   Render, SE 16094 / AE 16335): its land and objects and its fog of war into kLOCAL_MAP_SWAP, and ISLocalMap into kLOCAL_MAP.
-		*
-		* The targets have memory only while their menu is open (MemoryDemand). Both functions draw everything again in every call, and
-		* the loop calls them in every frame, so a call before the memory is there is left out and a later one draws it all.
-		*
-		* In an unpaused update the UI job handles the UI's messages between the loop and DrawInterface, and may close the menu (DueMenu).
-		*/
+		 * @brief An offscreen menu's PreDisplay. The engine calls it before the world, through the offscreen menus' loop (SE 79948 / AE 82085).
+		 * It runs at DrawInterface's start instead, inside the UI stage. Nothing in the world reads what it draws.
+		 * - BookMenu::PreDisplay (SE 50121 / AE 51052): the book's pages into kBOOK_TEXT_n.
+		 * - MapMenu::PreDisplay (SE 52216 / AE 53103, vtable slot 7): the local map into kLOCAL_MAP, while it shows.
+		 *
+		 * The targets have memory only while their menu is open (MemoryDemand). Every call draws everything again, so one before the memory is
+		 * there can be left out.
+		 */
 		template <Frame::MemoryDemand::Use Memory>
 		struct OffscreenPreDisplay
 		{
@@ -969,10 +844,7 @@ namespace RenderGraph::Engine::Scaleform
 				due.Set(a_menu);
 			}
 
-			/**
-			 * @brief DrawInterface's start: the call the loop left, under the movie lock its loop takes, with the target and depth put back.
-			 * a_repeat: a repeated render, whose displays come from the first one's stream.
-			 */
+			/** @brief Makes the call the loop left, at DrawInterface's start. a_repeat: a repeated render, whose displays come from a stream. */
 			static void RunDue(bool a_repeat = false)
 			{
 				// The UI job is joined and this is the thread that would handle messages, so the stack stays as it is through the call.
@@ -1013,10 +885,62 @@ namespace RenderGraph::Engine::Scaleform
 		using BookPreDisplay = OffscreenPreDisplay<Frame::MemoryDemand::Use::Book>;
 		using MapPreDisplay = OffscreenPreDisplay<Frame::MemoryDemand::Use::LocalMap>;
 
+		/** @brief Marks the thread's allocations as the UI's, as DrawInterface does: the context id in the executable's TLS block. */
+		class UiMemoryContext
+		{
+		public:
+			UiMemoryContext()
+			{
+				constexpr std::uint32_t kUiContext = 0x46;
+				constexpr std::size_t kContextInTls = 0x768;
+				static const REL::Relocation<std::uint32_t*> tlsIndex{ RELOCATION_ID(528600, 415542) };
+				auto* const* tls = reinterpret_cast<std::byte* const*>(__readgsqword(0x58));  // the thread's TLS blocks, one a module
+				context = reinterpret_cast<std::uint32_t*>(tls[*tlsIndex.get()] + kContextInTls);
+				saved = std::exchange(*context, kUiContext);
+			}
+			~UiMemoryContext() { *context = saved; }
+			UiMemoryContext(const UiMemoryContext&) = delete;
+			UiMemoryContext& operator=(const UiMemoryContext&) = delete;
+
+		private:
+			std::uint32_t* context;
+			std::uint32_t saved;
+		};
+
 		/**
-		 * @brief The UI point's render-side work: Upscaling's PostDisplay (the full resolution viewport and camera),
-		 * then temporal off until the scope ends. Render owner.
+		 * @brief MenuManager::DrawInterface's display loop (SE 79947 / AE 82084) without its render state: the binds, ApplyState, the viewports
+		 * and the closing ISCopy. ReplaySnapshotUi applies the binds' rule. It ends with the returns of the render pass free list.
 		 */
+		void DisplayMenus(void* a_ui)
+		{
+			auto* ui = static_cast<RE::UI*>(a_ui);
+			if (!ui->GetRuntimeData().menuSystemVisible)
+				return;
+			const UiMemoryContext context;
+			static const REL::Relocation<RE::BSSpinLock*> stackLock{ RELOCATION_ID(525557, 412033) };
+			{
+				const MovieLock movies;
+				const RE::BSSpinLockGuard guard(*stackLock.get());
+				auto& stack = ui->menuStack;
+				if (!stack.empty()) {
+					std::uint32_t first = stack.size() - 1;
+					while (first > 0 && !stack[first]->TopmostRenderedMenu())
+						--first;
+					for (std::uint32_t i = first; i < stack.size(); ++i)
+						if (const auto& menu = stack[i]) {
+							// A plugin's PostDisplay hook may also draw from its Present hook, which can run on another thread.
+							constexpr std::size_t kPostDisplay = 6;
+							const auto* postDisplay = (*reinterpret_cast<void* const* const*>(menu.get()))[kPostDisplay];
+							const auto serial = Tripwire::ForeignDraws::SerializeForeignHook(postDisplay);
+							menu->PostDisplay();
+						}
+				}
+			}
+			static const REL::Relocation<void (*)()> returnPasses{ RELOCATION_ID(100722, 107502) };
+			returnPasses();
+		}
+
+		/** @brief The UI point's scope: Upscaling's PostDisplay (the full resolution viewport and camera), and temporal off. Render owner. */
 		struct UiPoint
 		{
 			UiPoint()
@@ -1034,45 +958,64 @@ namespace RenderGraph::Engine::Scaleform
 			bool temporal = false;
 		};
 
-		/** @brief SetOffscreenDraw's, from install on. */
 		void (*g_offscreenDraw)(bool) = nullptr;
 
 		/**
-		 * @brief Whether the render owner's DrawInterface for a_snapshot records only and the UI point replays after it: a game update's
-		 * unpaused world frame without the map or a menu's 3D scene, by the snapshot and by the UI at DrawInterface's start, and no
-		 * offscreen PreDisplay due. In those only GFx records inside DrawInterface. Other
-		 * frames (menus that pause, the map, the book, loading screens, frame-only snapshots) have menu scenes, ImageSpace effects or
-		 * PreDisplay draws recorded inline, so each display is replayed at its EndDisplay to keep their order.
+		 * @brief The menus' 3D scenes the engine lists (UI3DSceneManager's light schemes) and the menus on the stack, as one number. 0
+		 * without a current scheme and for a loading screen's.
 		 */
-		bool RecordOnlyFrame(const Snapshot::FrameSnapshot& a_snapshot);
+		std::uint64_t MenuScenesKey()
+		{
+			const auto* manager = CS_ENGINE_READ(UI, CapturePoint, RE::UI3DSceneManager::GetSingleton());
+			const auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
+			if (!manager || !ui)
+				return 0;
+			const auto& schemes = manager->GetSchemeData();
+			if (schemes.currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kJournal || schemes.currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kLoading)
+				return 0;
+			std::uint64_t key = 0xcbf29ce484222325ull;
+			const auto add = [&key](std::uint64_t a_value) { key = (key ^ a_value) * 0x100000001b3ull; };
+			add(static_cast<std::uint64_t>(schemes.currentlightScheme));
+			add(schemes.lightSchemes.size());
+			for (const auto scheme : schemes.lightSchemes)
+				add(static_cast<std::uint64_t>(scheme));
+			for (const auto& menu : ui->menuStack)
+				add(reinterpret_cast<std::uintptr_t>(menu.get()));
+			return key ? key : 1;
+		}
 
 		/**
-		 * @brief The menus' 3D scenes the engine lists (UI3DSceneManager's light schemes, the last one current) and the menus on the stack,
-		 * as one number. 0 without a current scheme, and for a loading screen's, which MenuSceneUp answers for itself.
-		 */
-		std::uint64_t MenuScenesKey();
-
-		/**
-		 * @brief Which listed menu scenes are really drawn. A plugin that starts a second scene inside a menu makes the engine forget the
-		 * menu's own when both end, and that scheme stays current with nothing left to draw it. Every menu with a scene calls
-		 * UI3DSceneManager::Render from each DrawInterface, so an inline DrawInterface without a call says the list is a leftover, until the
-		 * list or the menus change. Game updates only, on the game thread.
+		 * @brief Which listed menu scenes are really drawn. When a plugin starts a second scene inside a menu, the engine can leave a scheme
+		 * current that nothing draws. Every menu with a scene calls UI3DSceneManager::Render from each DrawInterface, so an inline one without
+		 * a call says the list is a leftover, until the list or the menus change. Game thread, in game updates.
 		 */
 		struct MenuSceneUse
 		{
 			std::uint64_t leftover = 0;  // MenuScenesKey's value that drew no scene. 0: none
-			std::uint64_t drawn = 0;     // the last value that drew one. It is never a leftover, so a scene drawn now and then keeps its frames
+			std::uint64_t drawn = 0;     // the last value that drew one, which is never a leftover
 			bool asked = false;          // a scene was asked for in the DrawInterface that runs
 		};
 		MenuSceneUse g_menuSceneUse;
 
+		/**
+		 * @brief Whether a menu's 3D scene can draw in this DrawInterface. A menu's light scheme is current while the menu exists, but the
+		 * loading menu never takes the Mist Menu's back, so there the Mist Menu itself answers. It can be open some updates before a load
+		 * pauses the game.
+		 */
+		bool MenuSceneUp()
+		{
+			const auto* manager = CS_ENGINE_READ(UI, CapturePoint, RE::UI3DSceneManager::GetSingleton());
+			if (!manager)
+				return false;
+			const auto scheme = manager->GetSchemeData().currentlightScheme;
+			if (scheme == RE::INTERFACE_LIGHT_SCHEME::kLoading)
+				return RE::MistMenu::GetSingleton() != nullptr;
+			return scheme != RE::INTERFACE_LIGHT_SCHEME::kJournal && MenuScenesKey() != g_menuSceneUse.leftover;
+		}
+
 		struct DrawInterface
 		{
-			/**
-			 * @brief MenuManager::DrawInterface (SE 79947 / AE 82084). Its UI stream goes into the snapshot being built in a
-			 * game update (Snapshot::Building), else into the frame-only snapshot the frame adopted (a loading screen's on the serving
-			 * thread, a main-thread frame outside Main::Update).
-			 */
+			/** @brief MenuManager::DrawInterface (SE 79947 / AE 82084). */
 			static void thunk(void* a_manager)
 			{
 				// Another plugin's redirect of DrawFrame's interface call, called by CS's game frame after the interface's record.
@@ -1081,7 +1024,7 @@ namespace RenderGraph::Engine::Scaleform
 				if (!FrameAnchors::IsRenderOwner())
 					return func(a_manager);
 				const auto snapshot = Snapshot::InGameUpdate() ? Snapshot::Building() : Snapshot::Current();
-				if (snapshot && RecordOnlyFrame(*snapshot)) {
+				if (snapshot && RecordsUiOnly(*snapshot)) {
 					RecordOnly(a_manager, *snapshot);
 					ReplaySnapshotUi(*snapshot);
 					return;
@@ -1089,10 +1032,7 @@ namespace RenderGraph::Engine::Scaleform
 				PerDisplay(a_manager, snapshot.get());
 			}
 
-			/**
-			 * @brief Records GFx's calls into a_snapshot's holder and replays nothing. A snapshot whose stream is set already is a
-			 * repeated render: GFx draws again and nothing is recorded. UI producer.
-			 */
+			/** @brief Records GFx's calls into a_snapshot's holder. When that has a stream this is a repeated render, and nothing is recorded. */
 			static void RecordOnly(void* a_manager, const Snapshot::FrameSnapshot& a_snapshot, void (*a_body)(void*) = nullptr)
 			{
 				const auto body = a_body ? a_body : func.get();
@@ -1116,9 +1056,8 @@ namespace RenderGraph::Engine::Scaleform
 			}
 
 			/**
-			 * @brief The render owner records and replays each display at its EndDisplay, the tail at the end, inside the UI point. A
-			 * repeated render (the snapshot's stream is set) records nothing and draws each display from the snapshot's stream where GFx
-			 * ends its own. Menu scenes and the interface's ImageSpace effects run where DrawInterface calls them, between the displays.
+			 * @brief The render owner records and replays each display at its EndDisplay, so menu scenes and ImageSpace effects draw between them.
+			 * A repeated render draws each display from the snapshot's stream instead.
 			 */
 			static void PerDisplay(void* a_manager, const Snapshot::FrameSnapshot* a_snapshot)
 			{
@@ -1130,7 +1069,6 @@ namespace RenderGraph::Engine::Scaleform
 				const auto repeat = holder ? holder->Get() : nullptr;
 				if (repeat) {
 					recorder.repeat = repeat;
-					// The replay starts again from the stream's header.
 					Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::exchange(replay.stream, nullptr));
 				}
 				{
@@ -1164,56 +1102,7 @@ namespace RenderGraph::Engine::Scaleform
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		std::uint64_t MenuScenesKey()
-		{
-			const auto* manager = CS_ENGINE_READ(UI, CapturePoint, RE::UI3DSceneManager::GetSingleton());
-			const auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
-			if (!manager || !ui)
-				return 0;
-			const auto& schemes = manager->GetSchemeData();
-			if (schemes.currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kJournal || schemes.currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kLoading)
-				return 0;
-			std::uint64_t key = 0xcbf29ce484222325ull;
-			const auto add = [&key](std::uint64_t a_value) { key = (key ^ a_value) * 0x100000001b3ull; };
-			add(static_cast<std::uint64_t>(schemes.currentlightScheme));
-			add(schemes.lightSchemes.size());
-			for (const auto scheme : schemes.lightSchemes)
-				add(static_cast<std::uint64_t>(scheme));
-			for (const auto& menu : ui->menuStack)
-				add(reinterpret_cast<std::uintptr_t>(menu.get()));
-			return key ? key : 1;
-		}
-
-		/**
-		 * @brief Whether a menu's 3D scene can draw in this DrawInterface: UI3DSceneManager::Render draws only the current light scheme's
-		 * scene, and a menu makes its scheme current when it is made and takes it back when it is destroyed (0 is none). The loading
-		 * menu also pushes the Mist Menu's scheme and never takes it back, so after a load that scheme stays current without a scene, and
-		 * the Mist Menu itself answers for it. The pause count is no answer: a load door opens the Mist Menu, which doesn't pause, some
-		 * updates before its load starts. A scheme that a plugin left behind is told by what the menus draw (MenuSceneUse).
-		 */
-		bool MenuSceneUp()
-		{
-			const auto* manager = CS_ENGINE_READ(UI, CapturePoint, RE::UI3DSceneManager::GetSingleton());
-			if (!manager)
-				return false;
-			const auto scheme = manager->GetSchemeData().currentlightScheme;
-			if (scheme == RE::INTERFACE_LIGHT_SCHEME::kLoading)
-				return RE::MistMenu::GetSingleton() != nullptr;
-			return scheme != RE::INTERFACE_LIGHT_SCHEME::kJournal && MenuScenesKey() != g_menuSceneUse.leftover;
-		}
-
-		bool RecordOnlyFrame(const Snapshot::FrameSnapshot& a_snapshot)
-		{
-			if (!Snapshot::InGameUpdate() || a_snapshot.kind != Snapshot::FrameKind::World || a_snapshot.menus.paused || a_snapshot.menus.map ||
-				BookPreDisplay::due || MapPreDisplay::due)
-				return false;
-			// A menu the update's UI jobs opened after the capture draws in this DrawInterface already (its first frame), so the menus
-			// are asked again here. The UI is game state and DrawInterface's start is a capture point.
-			auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
-			return ui && !ui->GameIsPaused() && !ui->IsMenuOpen(RE::MapMenu::MENU_NAME) && !MenuSceneUp();
-		}
-
-		/** @brief Stops the game when a slot holds another function of the game: the slots CS replaces are then not the ones it knows. A plugin's hook passes. */
+		/** @brief Fatal when a slot holds another function of the game. A plugin's hook passes. */
 		void CheckRenderer(void* const* a_vtable)
 		{
 			const std::pair<Slot, REL::RelocationID> checks[] = {
@@ -1228,7 +1117,7 @@ namespace RenderGraph::Engine::Scaleform
 					RenderGraph::Fatal("Scaleform", fmt::format("the renderer is not the GRendererD3D1x CS knows: its {} is another function", magic_enum::enum_name(slot)));
 		}
 
-		/** @brief Puts CS's vtable on the renderer, a copy of its own with CS's slots. */
+		/** @brief Puts CS's vtable on the renderer. */
 		void Wrap(void* a_renderer)
 		{
 			auto** vtable = *static_cast<void***>(a_renderer);
@@ -1272,12 +1161,11 @@ namespace RenderGraph::Engine::Scaleform
 			set(kFillStyleColor, &FillStyleColor);
 			set(kFillStyleBitmap, &FillStyleBitmap);
 			set(kFillStyleGouraud, &FillStyleGouraud);
-			// And the renderer's own slots: textures, targets and the video mode are CS's.
 			UiResources::Install();
 			set(kGetRenderCaps, &GetRenderCaps);
-			set(kCreateTexture, &CreateTexture);
+			set(kCreateTexture, &UiResources::CreateTexture);
 			set(kCreateTextureYUV, &CreateTextureYUV);
-			set(kCreateRenderTarget, &CreateRenderTarget);
+			set(kCreateRenderTarget, &UiResources::CreateRenderTarget);
 			set(kReleaseTempRenderTargets, &ReleaseTempRenderTargets);
 			set(kCheckFilterSupport, &CheckFilterSupport);
 			set(kGetRenderStats, &GetRenderStats);
@@ -1285,8 +1173,8 @@ namespace RenderGraph::Engine::Scaleform
 			set(kSetDependentVideoMode, &SetDependentVideoMode);
 			set(kResetVideoMode, &ResetVideoMode);
 			set(kGetDisplayStatus, &GetDisplayStatus);
-			set(kGetDevice, &GetDevice);
-			set(kGetContext, &GetContext);
+			set(kGetDevice, +[](void*) { return UiResources::Device(); });
+			set(kGetContext, +[](void*) { return UiResources::Context(); });
 			*static_cast<void***>(a_renderer) = g_vtable.data() + 1;
 			logger::info("[ORG] Scaleform: the renderer has CS's vtable; it records the UI stream, whose replay is drawn on the render graph");
 		}
@@ -1377,67 +1265,6 @@ namespace RenderGraph::Engine::Scaleform
 		return out;
 	}
 
-	namespace
-	{
-		/** @brief Marks the thread's allocations as the UI's for a scope, as DrawInterface does: the context id in the executable's TLS block. */
-		class UiMemoryContext
-		{
-		public:
-			UiMemoryContext()
-			{
-				constexpr std::uint32_t kUiContext = 0x46;
-				constexpr std::size_t kContextInTls = 0x768;
-				static const REL::Relocation<std::uint32_t*> tlsIndex{ RELOCATION_ID(528600, 415542) };
-				auto* const* tls = reinterpret_cast<std::byte* const*>(__readgsqword(0x58));  // the thread's TLS blocks, one a module
-				context = reinterpret_cast<std::uint32_t*>(tls[*tlsIndex.get()] + kContextInTls);
-				saved = std::exchange(*context, kUiContext);
-			}
-			~UiMemoryContext() { *context = saved; }
-			UiMemoryContext(const UiMemoryContext&) = delete;
-			UiMemoryContext& operator=(const UiMemoryContext&) = delete;
-
-		private:
-			std::uint32_t* context;
-			std::uint32_t saved;
-		};
-
-		/**
-		* @brief MenuManager::DrawInterface's display loop (AE 82084) without its render state. The engine's loop: the TLS memory
-		* context of the UI, the movie lock, the menu stack lock (SE 525557 / AE 412033), then from the topmost menu that hides the ones below
-		* it (kTopmostRenderedMenu) or the bottom up to the top, each menu's PostDisplay (vfunc +0x30), then the render pass free list's returns
-		* (SE 100722 / AE 107502). Left out: the per-frame buffers, the target and depth binds, ApplyState, each menu's viewport, VParams
-		* at 1, and the ISCopy into the framebuffer when the bound target is not it (ReplaySnapshotUi ports the binds' rule).
-		*/
-		void DisplayMenus(void* a_ui)
-		{
-			auto* ui = static_cast<RE::UI*>(a_ui);
-			if (!ui->GetRuntimeData().menuSystemVisible)
-				return;
-			const UiMemoryContext context;
-			static const REL::Relocation<RE::BSSpinLock*> stackLock{ RELOCATION_ID(525557, 412033) };
-			{
-				const MovieLock movies;
-				const RE::BSSpinLockGuard guard(*stackLock.get());
-				auto& stack = ui->menuStack;
-				if (!stack.empty()) {
-					std::uint32_t first = stack.size() - 1;
-					while (first > 0 && !stack[first]->TopmostRenderedMenu())
-						--first;
-					for (std::uint32_t i = first; i < stack.size(); ++i)
-						if (const auto& menu = stack[i]) {
-							// A plugin's PostDisplay hook may also draw from its Present hook, which can run on another thread.
-							constexpr std::size_t kPostDisplay = 6;
-							const auto* postDisplay = (*reinterpret_cast<void* const* const*>(menu.get()))[kPostDisplay];
-							const auto serial = Tripwire::ForeignDraws::SerializeForeignHook(postDisplay);
-							menu->PostDisplay();
-						}
-				}
-			}
-			static const REL::Relocation<void (*)()> returnPasses{ RELOCATION_ID(100722, 107502) };
-			returnPasses();
-		}
-	}
-
 	void ProduceUi(RE::UI* a_ui)
 	{
 		const auto& snapshot = Snapshot::Building();
@@ -1448,7 +1275,13 @@ namespace RenderGraph::Engine::Scaleform
 
 	bool RecordsUiOnly(const Snapshot::FrameSnapshot& a_snapshot)
 	{
-		return RecordOnlyFrame(a_snapshot);
+		if (!Snapshot::InGameUpdate() || a_snapshot.kind != Snapshot::FrameKind::World || a_snapshot.menus.paused || a_snapshot.menus.map ||
+			BookPreDisplay::due || MapPreDisplay::due)
+			return false;
+		// A menu the update's UI jobs opened after the capture draws in this DrawInterface already (its first frame), so the menus
+		// are asked again here. The UI is game state and DrawInterface's start is a capture point.
+		auto* ui = CS_ENGINE_READ(UI, CapturePoint, RE::UI::GetSingleton());
+		return ui && !ui->GameIsPaused() && !ui->IsMenuOpen(RE::MapMenu::MENU_NAME) && !MenuSceneUp();
 	}
 
 	void ReplaySnapshotUi(const Snapshot::FrameSnapshot& a_snapshot, RE::RENDER_TARGET a_target)
@@ -1456,7 +1289,7 @@ namespace RenderGraph::Engine::Scaleform
 		if (!FrameAnchors::IsRenderOwner())
 			RenderGraph::Fatal("Scaleform", "the UI point's replay off the render owner");
 		const UiPoint point;
-		// DrawInterface's binds before its displays: no bound target means kMAIN. The record-only stream reads the targets here.
+		// As DrawInterface binds: no bound target means kMAIN.
 		if (auto* shadow = globals::game::shadowState; shadow && a_target == RE::RENDER_TARGET::kNONE) {
 			auto& rss = shadow->GetRuntimeData();
 			if (static_cast<std::int32_t>(rss.renderTargets[0]) == -1) {
@@ -1465,14 +1298,14 @@ namespace RenderGraph::Engine::Scaleform
 				rss.stateUpdateFlags.set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);
 			}
 		}
-		// The map menu's frames are never recorded alone (RecordOnlyFrame).
+		// The map menu's frames are never recorded alone.
 		if (g_offscreenDraw)
 			g_offscreenDraw(false);
 		const auto stream = a_snapshot.ui ? a_snapshot.ui->Get() : nullptr;
 		if (!stream)
 			return;
 		auto& replay = Replayer();
-		// The replay starts from the stream's header, a repeated render's too.
+		// So that a repeated render's replay starts from the header again.
 		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Render, std::exchange(replay.stream, nullptr));
 		replay.target = a_target;
 		RunReplay(stream);

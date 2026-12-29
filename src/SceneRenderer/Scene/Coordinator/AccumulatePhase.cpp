@@ -1,5 +1,4 @@
-// The coordinator's accumulate phase on the scene lane: membership joins bound, residency kept or dropped, pipeline constants
-// made from the posted pipeline frame, and the shadow dependency index refreshed.
+// The accumulate phase on the scene lane: joins bound, residency kept or dropped, pipeline constants made and shadow indices refreshed.
 
 #include "Features/LinearLighting.h"
 #include "Internal.h"
@@ -32,7 +31,6 @@ namespace SceneRenderer::Scene
 			return Extensions::TechniqueObjectFlags(techniques, a_technique);
 		}
 
-		// Read once, like the techniques.
 		std::uint64_t LandscapeLightFlags()
 		{
 			static const std::uint64_t flags = Extensions::LightVolumes().landscapeFlags;
@@ -102,7 +100,7 @@ namespace SceneRenderer::Scene
 			stats.landBlend += a_patch.landBlend ? 1 : 0;
 			if (tables.extraOffset[objectId] == kNoExtraRows)
 				tables.extraOffset[objectId] = tables.AllocateExtras();
-			// Rows rewritten in a kept block change no offset, so they are noted below or the uploads would never send them.
+			// Rows rewritten in a kept block change no offset, so without this the uploads would never send them.
 			extrasWritten = WriteObjectExtras(objectId);
 		} else {
 			tables.FreeExtras(objectId);
@@ -141,17 +139,13 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::TakeAccumulateInputs()
 	{
-		// Latest wins. Neither post holds engine references.
+		// Latest wins. The post holds no engine references.
 		if (auto posted = channels.ancestorMapPosted.Take()) {
 			ancestorMap = posted->map;
 			ancestorMapGeneration = posted->generation;
 			channels.accumulateInputs.ancestorMapsTaken.fetch_add(1, std::memory_order_relaxed);
 			if (Extensions::AncestorValueOn())
 				RefreshAncestorValues();
-		}
-		if (auto posted = channels.pipelineFramePosted.Take()) {
-			scenePipelineFrame = std::shared_ptr<const GeometryPort::PipelineFrame>(std::move(posted));
-			channels.accumulateInputs.pipelineFramesTaken.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
 
@@ -194,8 +188,6 @@ namespace SceneRenderer::Scene
 		AccumulateInputStats s;
 		s.ancestorMapsPosted = c.ancestorMapsPosted.exchange(0, std::memory_order_relaxed);
 		s.ancestorMapsTaken = c.ancestorMapsTaken.exchange(0, std::memory_order_relaxed);
-		s.pipelineFramesPosted = c.pipelineFramesPosted.exchange(0, std::memory_order_relaxed);
-		s.pipelineFramesTaken = c.pipelineFramesTaken.exchange(0, std::memory_order_relaxed);
 		s.pipelineBlocksMade = c.pipelineBlocksMade.exchange(0, std::memory_order_relaxed);
 		s.pipelineBlocksWaited = c.pipelineBlocksWaited.exchange(0, std::memory_order_relaxed);
 		s.ancestorValuesMoved = c.ancestorValuesMoved.exchange(0, std::memory_order_relaxed);
@@ -238,12 +230,12 @@ namespace SceneRenderer::Scene
 		PipelineKey key{};
 	};
 
-	/** @brief The accumulate phase of a pass: patches in what the main pass draws the objects with. */
+	/** @brief Patches in what the main pass draws the objects with. */
 	void Coordinator::BindObjects()
 	{
 		DCLF_ZONE("CS.DCLF.Accumulate.Tables");
 		if (!sceneBuilt)
-			return;  // a load screen, or the feature installed mid-frame: nothing to patch
+			return;  // a load screen, or the feature installed mid-frame
 		ShardScope passScope(*this, false);
 		PartTimer timer(stats.partMs, &stats.accumulatePartMs);
 		TracyCZoneN(captureZone, "CS.DCLF.Accumulate.Capture", true);
@@ -259,7 +251,7 @@ namespace SceneRenderer::Scene
 		const bool ancestorValueOn = Extensions::AncestorValueOn();
 		JoinFrame frame{ timer, frameInterior, DecalBiasWitness(), ancestorValueOn };
 
-		// Only the joins. Every other record keeps its binding, or has none and is only a culling candidate.
+		// Every other record keeps its binding, or has none and is only a culling candidate.
 		accumulateOrder.clear();
 		TracyCZoneN(orderZone, "CS.DCLF.Accumulate.Order", true);
 		accumulateOrder.reserve(accumulatedPasses.size());
@@ -332,14 +324,13 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::MergeJoin(const OrderEntry& a_entry, JoinResult& a_result, JoinFrame& a_frame)
 	{
-		// Runs in order and does everything that reads or writes slots. EvaluateJoin ran before.
+		// Runs in order and does everything that reads or writes slots.
 		Tracked* trackedEntry = a_entry.tracked;
 		const bool layer = a_entry.layer;
 		auto& timer = a_frame.timer;
 		timer.Add(BuildPart::LoopTail);
 		if (a_result.kind == JoinResult::Kind::Skip)
 			return;
-		// Only records written this frame with verdict None, never shadow-only.
 		const std::uint32_t objectId = layer ? trackedEntry->layerSlot : trackedEntry->objectId;
 		auto& object = tables.objects[objectId];
 		// Earlier joins in this loop may have re-keyed the cached derivation's slots.
@@ -420,7 +411,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::RequestSettledPipeline(const OrderEntry& a_entry, const JoinResult& a_result)
 	{
-		// Build the pipeline for the settled fade now, so that rebind finds it ready.
+		// So the settled fade's rebind finds its pipeline ready.
 		const auto settled = MakeSettledMembershipPass(mirror.Leaf(a_entry.geometry), a_entry.tracked->membershipDerived);
 		if (!settled.ok)
 			return;
@@ -463,7 +454,7 @@ namespace SceneRenderer::Scene
 		const auto& rules = Extensions::PortRules(descriptors.port);
 		tables.pipelineTechnique[slot] = TechniqueRowFor(rules.techniqueRows ? descriptors.pass : 0u);
 
-		// The key's runtime descriptors, which its pulled stages are compiled for.
+		// Its pulled stages are compiled for them.
 		PipelinePermutation permutation;
 		permutation.vertexShaderDescriptor = key.runtimeVertex;
 		permutation.pixelShaderDescriptor = key.runtimePixel;
@@ -481,7 +472,7 @@ namespace SceneRenderer::Scene
 																				State::ExtraShaderDescriptors::HairNormalFlow);
 		tables.permutations[slot] = permutation;
 		tables.pipelineBindingVersion[slot] = tables.NextVersion();
-		// A slot keyed again may keep its used bit, so mark its mask for lookup.
+		// A slot keyed again may keep its used bit.
 		sharedBindings.MarkMask(slot);
 		return slot;
 	}
@@ -508,8 +499,8 @@ namespace SceneRenderer::Scene
 		auto materialIt = materialIndex.find(std::pair{ material, descriptors.pass });
 		if (materialIt == materialIndex.end()) {
 			a_timer.Add(BuildPart::Dedup);
-			// The capture comes from the material's hooks: an in-world attach, a swap or a write, each pushed before the event that names
-			// the material and drained before the batch's events. A join that finds none is a coverage gap, and it waits.
+			// The material's hooks push its capture before the event that names it, and it is drained first. So a join that finds none is a coverage
+			// gap, and it waits.
 			auto& ms = materialSnapshotStats;
 			const auto held = materialSnapshots.find(material);
 			if (held == materialSnapshots.end() || !held->second.held) {
@@ -665,10 +656,10 @@ namespace SceneRenderer::Scene
 		for (const auto* geometry : residentJoining) {
 			++residentStats.failed;
 			const auto entry = tracked.find(const_cast<RE::BSGeometry*>(geometry));
-			const auto cause = entry == tracked.end() || entry->second.objectStamp != objectStamp ? 0u :  // no record
-			                       entry->second.accumulateReasonPass == passSerial ? 1u :
-			                                                                          // a verdict of this pass
-			                                                                          2u;  // material, or extras rows
+			// No record, a verdict of this pass, or else the material or extras rows.
+			const auto cause = entry == tracked.end() || entry->second.objectStamp != objectStamp ? 0u :
+			                   entry->second.accumulateReasonPass == passSerial                   ? 1u :
+			                                                                                        2u;
 			++residentStats.failedBy[cause];
 			if (entry != tracked.end() && entry->second.slot != kNoObjectSlot && IsResidentSlot(entry->second.slot))
 				DropResidentSlot(entry->second.slot, true, "join failed");
@@ -702,7 +693,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::PrepareJoinMaterials(std::size_t a_count)
 	{
-		// Each (material, pass) no slot holds is evaluated once here, so the merges only allocate and store.
+		// Evaluated here once each, so the merges only allocate and store.
 		auto& r = materialRecordStats;
 		auto& items = joinMaterialItems;
 		items.clear();
@@ -751,10 +742,9 @@ namespace SceneRenderer::Scene
 
 	bool Coordinator::RefractionGroupWaits(std::uint32_t a_slot, const void* a_group, std::uint32_t a_pipeline) const
 	{
-		// SetRefraction changes every part of a reference at once. A part whose binding is ready waits while another part of the same
-		// reference still waits on its own, so the reference turns at once, as the engine draws it. Otherwise the skin under the armour
-		// shows until its pipelines build. It waits only on what a build or a load will settle (StagedWaitSettles): a part that can
-		// never be ready does not hold the rest.
+		// SetRefraction changes every part of a reference at once, so its parts switch together, or the skin under the armour would show until
+		// its pipelines build. A part waits only for what a build or a load will settle (StagedWaitSettles), so one that can never be ready does
+		// not hold the rest.
 		const auto refraction = [&](std::uint32_t a_p) { return a_p < tables.pipelines.size() && RasterRefraction(tables.pipelines[a_p].rasterFlags); };
 		if (!a_group || stagedBindings.empty() || (!refraction(a_pipeline) && !refraction(tables.objects[a_slot].pipelineIndex)))
 			return false;
@@ -773,9 +763,8 @@ namespace SceneRenderer::Scene
 
 	bool Coordinator::StagedWaitSettles(std::uint32_t a_slot, std::uint32_t a_pipeline, WaitReason a_why) const
 	{
-		// A pipeline settles when its build ends; the catalog marks a failed one for good. A material settles when its textures are
-		// answered, a failed load with the null view. The shadow mask, samplers and geometry buffers are lookups the next publication
-		// fills. A decal's ordered slots and the indirect draw's room are limits no event promises to lift.
+		// A pipeline settles when its build ends or fails, a material when its textures are answered, and the lookups with the next publication.
+		// No event promises to lift the limits on a decal's ordered slots and the indirect draw's room.
 		switch (a_why) {
 		case WaitReason::Pipeline:
 		case WaitReason::Constants:
@@ -807,7 +796,7 @@ namespace SceneRenderer::Scene
 	void Coordinator::BindByMembership()
 	{
 		DCLF_ZONE("CS.DCLF.Accumulate.BindByMembership");
-		// The frame globals a membership pass reads changed, so every resident rebinds. Each keeps drawing until its new binding is ready.
+		// Every resident rebinds. Each keeps drawing until its new binding is ready.
 		if (const std::uint32_t witness = sceneInputs.membershipWitness; witness != membershipWitness) {
 			for (const std::uint32_t slot : residents)
 				if (const auto it = slot < tables.objectGeometry.size() ? tracked.find(const_cast<RE::BSGeometry*>(tables.objectGeometry[slot])) : tracked.end(); it != tracked.end())
@@ -824,7 +813,7 @@ namespace SceneRenderer::Scene
 		// A slot may be queued twice. Evaluations read the state before the merges, and each merge handles what earlier merges changed.
 		auto merge = [&](std::uint32_t a_slot, JoinPre& a_pre) {
 			const std::uint32_t slot = a_slot;
-			// Its partner failed after it was evaluated, so evaluate again.
+			// Its partner failed after it was evaluated.
 			if (a_pre.kind == JoinPre::Kind::Kept && !IsResidentSlot(slot))
 				EvaluateJoinPre(slot, a_pre);
 			if (a_pre.kind == JoinPre::Kind::Skip)
@@ -839,7 +828,7 @@ namespace SceneRenderer::Scene
 			auto& entry = tracked.find(geometry)->second;
 			(layer ? entry.membershipLayerDerived : entry.membershipDerived) = a_pre.derived;
 			if (a_pre.kind == JoinPre::Kind::Failed) {
-				// Unbind, or the commit would keep it with a binding it no longer has.
+				// Or the commit would keep it with a binding it no longer has.
 				if (IsResidentSlot(slot))
 					DropResidentSlot(slot, true, "join pre failed");
 				(void)LeaveOut(geometry, layer ? "the pass of its extra layer is not modelled" : "its main pass is not modelled");
@@ -1077,7 +1066,6 @@ namespace SceneRenderer::Scene
 	void Coordinator::RefreshShadowSets()
 	{
 		DCLF_ZONE("CS.DCLF.Capture.ShadowSets");
-		// The dependency index holds membership across frames. Each index keeps its keys ordered by their lowest member.
 		shadowTextureNet.clear();
 		const bool rebuild = shadowIndexNeedsRebuild;
 		std::vector<std::uint32_t> changed = std::move(shadowDirtySlots);
@@ -1124,7 +1112,6 @@ namespace SceneRenderer::Scene
 		auto& net = shadowTextureNet;
 		auto& changed = a_changed;
 		++shadowSetStats.rebuilds;
-		// Only the difference is noted.
 		for (const auto& entry : shadowTextureMembers)
 			--net[entry.first];
 		shadowIndexedInputs.clear();
@@ -1173,7 +1160,6 @@ namespace SceneRenderer::Scene
 		auto& net = shadowTextureNet;
 		const bool rebuild = a_rebuild;
 		const std::uint32_t moved = a_moved;
-		// Each list is made again only when its order moved.
 		if (moved & kTextureOrder) {
 			shadowEmittedTextures.clear();
 			shadowEmittedTextures.reserve(shadowTextureOrder.size());

@@ -290,11 +290,11 @@ namespace
 		bool operator==(const Control&) const = default;
 	};
 
-	// Only the main thread touches this: the scene graph, the donor, the map coverage and the settings it received.
+	// Main thread only.
 	struct WaterSkirt final : RE::BSTEventSink<RE::MenuOpenCloseEvent>
 	{
 		Control control;
-		float farWaterDistance = 0.0f;       // the radius while the skirt is shown, read by the snapshot's capture
+		float farWaterDistance = 0.0f;       // the radius while the skirt is shown
 		RE::TESWorldSpace* world = nullptr;  // the exterior the skirt was built for
 		const RE::TESWorldSpace* checkedWorld = nullptr;
 		bool checkedAllowed = false;
@@ -313,7 +313,7 @@ namespace
 		bool loading = false;
 		std::chrono::steady_clock::time_point nextSearch{};
 
-		/** @brief Whether the list holds the world itself, not its LOD parent: walled cities can inherit Tamriel's water. */
+		/** @brief The world itself, not its LOD parent: walled cities can inherit Tamriel's water. */
 		bool IsAllowed(const RE::TESWorldSpace* a_world)
 		{
 			if (a_world != checkedWorld) {
@@ -495,7 +495,7 @@ namespace
 				if (!tile)
 					return false;
 				tile->name = ExtendedHorizon::kTileName;
-				// Any bound test would use the short game frustum, so the tiles pass them all.
+				// A bound test would use the short game frustum.
 				tile->GetFlags().set(RE::NiAVObject::Flag::kAlwaysDraw);
 				tile->GetModelData().modelBound.radius = 1.0e9f;
 				root->AttachChild(tile, false);
@@ -569,8 +569,7 @@ namespace
 
 			auto coverage = map;
 			coverage.AddWater(originX, originY);
-			// Only the coverage hides a tile. The drawn camera is a later one than this update's, so culling with this one would leave
-			// gaps at the screen's edge in a fast turn.
+			// Only the coverage hides a tile: the drawn camera is later than this update's, so culling here would leave gaps in a fast turn.
 			const auto& children = root->GetChildren();
 			for (uint16_t i = 0; i < tiles.size(); ++i) {
 				const bool hide = tiles[i].Covered(coverage);
@@ -589,10 +588,9 @@ namespace
 			const bool map = event->menuName == RE::MapMenu::MENU_NAME;
 			const bool mainMenu = event->menuName == RE::MainMenu::MENU_NAME;
 			if (map || mainMenu || event->menuName == RE::LoadingMenu::MENU_NAME) {
-				// The sink runs on the UI job's thread, beside the update that uses the skirt.
+				// The sink runs on the UI job's thread.
 				GameThread::Write(GameWrite::kExtendedHorizonMenus, [this, map, mainMenu, opening = event->opening] {
-					// The map pauses sky updates and renders the local map with its own camera.
-					// Only show the root again after checking the fast-travel destination.
+					// The map renders with its own camera and pauses sky updates. The root shows again once the fast-travel destination is checked.
 					(map ? mapOpen : mainMenu ? mainMenuOpen :
 												loading) = opening;
 					if (!opening)
@@ -623,7 +621,7 @@ void ExtendedHorizon::GameReset()
 
 void ExtendedHorizon::Reset()
 {
-	// Scene Manager applies the resolved settings on the render thread. Send only changes.
+	// Scene Manager applies the resolved settings on the render thread.
 	static Control sent;
 	Control next;
 	if (userSettings.Enabled) {

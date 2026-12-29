@@ -1,8 +1,8 @@
 #ifndef __TREE_WIND_HLSLI__
 #define __TREE_WIND_HLSLI__
 
-// Wind sway for tree LOD. The draws fill the block below from their draw row or the tree LOD wind buffer before any use.
-// Lighting's draws also define TREE_WIND_BEND_ROW, which reads an object LOD tree shape's bend data.
+// The draws fill the block below from their draw row or the tree LOD wind buffer before any use. Lighting's also define TREE_WIND_BEND_ROW,
+// which reads an object LOD tree shape's bend data.
 namespace TreeWind
 {
 	static float4 Wind;    // phase, previous phase, wind speed 0-1, wind angle (radians)
@@ -42,9 +42,8 @@ namespace TreeWind
 	}
 
 #if defined(TREE_WIND_BEND_ROW)
-	// A vertex's bend weight, tree random, tree scale and distance from the trunk, worked out from its position and its tree.
-	// Must match TreeShapes::BendRows (src/Features/TreeWind/TreeShapes.h). A shape's trees hold consecutive vertices, so the tree's
-	// row is the one before this group of 32 plus the trees that start in the group up to this vertex.
+	// A vertex's bend weight, tree random, tree scale and distance from the trunk. Must match TreeShapes::BendRows. A shape's trees hold consecutive
+	// vertices, so the tree's row is the one before this group of 32 plus the trees that start in the group up to this vertex.
 	float4 GetBendData(float3 positionMS, uint vertexID)
 	{
 		const uint4 starts = TREE_WIND_BEND_ROW(vertexID >> 6);
@@ -61,7 +60,7 @@ namespace TreeWind
 		return result;
 	}
 
-	// precise throughout: Drawcall Limit Fix's depth and colour builds must compute the same offset to the bit
+	// precise throughout, as in GetNearScale
 	float2 GetOffset(float3 positionMS, float phase, uint vertexID, float nearScale)
 	{
 		precise float4 data = GetBendData(positionMS, vertexID);

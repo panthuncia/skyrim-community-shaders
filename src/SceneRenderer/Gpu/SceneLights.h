@@ -14,23 +14,21 @@
 #include <vector>
 
 /**
-* The scene's lights: which there are, the keys their writers move them under, and their newest values. No engine types, no engine reads and no locks.
-*
-* One owner keeps them. A hook finds the lights that it wrote in the newest index, a version that doesn't change, reads them and logs the reads. Each read takes the next of one
-* order for all lights, after the engine's write and before it reads, so of two reads the one with the higher order has seen both writes, and it stays.
-*
-* A hook that came before the index with a light, or with the keys that the light has now, doesn't find it. So the owner reads what is new in an index itself, after it published that
-* one: whoever wrote before finds the index too late, but is seen by that read. Whoever writes after finds the light. Those reads follow the light's parents, so they wait until
-* nothing else changes the graph (ReadFresh).
-*
-* A writer that no hook sees leaves an old value. Whoever comes by such a light says so (Doubt), and the owner reads it itself while no writer runs (ReadDoubted), for as
-* long as each read finds another value. A light that keeps its value is not read.
-*
-* What a value takes from the objects above the light is right only in a read with keys (Types::KeepAbove).
-*/
+ * The scene's lights, the keys their writers move them under, and their newest values. No engine types and no locks.
+ *
+ * One owner keeps them. A hook finds the lights it wrote in the newest index, an immutable version, reads them and logs the reads. Each read
+ * takes the next of one order after the engine's write and before it reads, so of two reads the one with the higher order has seen
+ * both writes, and it stays.
+ *
+ * A hook that ran before the index had a light, or its present keys, doesn't find it. So after publishing an index the owner reads what is
+ * new in it (ReadFresh). Those reads follow the light's parents, so they wait until nothing else changes the graph.
+ *
+ * A writer that no hook sees leaves an old value. Whoever comes by such a light calls Doubt, and the owner reads it while no writer runs
+ * (ReadDoubted), for as long as each read finds another value.
+ */
 namespace SceneRenderer::ScenePublish
 {
-	/** @brief A hook's read of a light. With keys: those its writers publish it under, and after them the objects above it, come as bytes. */
+	/** @brief With keyed, the keys its writers publish it under and then the objects above it come as bytes. */
 	template <class Value>
 	struct LightRead
 	{
@@ -41,7 +39,7 @@ namespace SceneRenderer::ScenePublish
 		std::uint32_t keys = 0;
 		bool keyed = false;
 	};
-	/** @brief A light was queued for the scene. The log holds a reference on it. */
+	/** @brief The log holds a reference on the light. */
 	struct LightAdded
 	{
 		const void* light = nullptr;
@@ -55,10 +53,10 @@ namespace SceneRenderer::ScenePublish
 	};
 
 	/**
-	* @brief Types: Value, what is read of a light, comparable. Hold, a shared owner of a reference on a light, and Adopt(light), a Hold of the reference that a LightAdded came with.
-	* KeepAbove(value, from) gives value the parts of from that come from the objects above the light.
-	* Everything but Read is the owner's.
-	*/
+	 * @brief Types has Value, comparable, Hold, a shared owner of a reference on a light, Adopt(light), a Hold of a LightAdded's reference, and
+	 * KeepAbove(value, from), which copies what depends on the objects above the light. Only a keyed read has that part right.
+	 * Everything but Read is the owner's.
+	 */
 	template <class Types, class Points = org::async::NoPinStops>
 	class SceneLights
 	{
@@ -72,12 +70,11 @@ namespace SceneRenderer::ScenePublish
 			const void* cell = nullptr;
 			Hold hold;
 		};
-		/** @brief What the hooks look in. */
 		struct Index
 		{
 			std::vector<Light> lights;
 			using Lists = ankerl::unordered_dense::map<const void*, std::vector<std::uint32_t>>;
-			Lists keys;   // the lights whose writers publish this key. A light's own node is one
+			Lists keys;   // the lights whose writers publish this key, a light's own node included
 			Lists above;  // the lights under this object
 
 			template <class Visit>
@@ -141,7 +138,7 @@ namespace SceneRenderer::ScenePublish
 			state.fresh = indexChanged = true;
 		}
 
-		/** @brief The lights that a_gone(light's hold) says nothing else needs any more go. */
+		/** @brief Drops the lights whose hold a_gone says nothing else needs. */
 		template <class Gone>
 		std::size_t Sweep(Gone&& a_gone)
 		{
@@ -154,9 +151,7 @@ namespace SceneRenderer::ScenePublish
 			return gone.size();
 		}
 
-		/**
-		* @brief After the logs were taken: a new index when what it holds changed. a_floor: every removal numbered below it was taken, and every add that came before one.
-		*/
+		/** @brief After the logs were taken. a_floor: every removal numbered below it was taken, and every add that came before one. */
 		void Publish(std::uint64_t a_floor)
 		{
 			std::erase_if(removed, [&](const auto& a_one) { return a_one.second < a_floor; });
@@ -181,10 +176,7 @@ namespace SceneRenderer::ScenePublish
 			if (before)
 				retired.Add(epoch, std::move(before));
 		}
-		/**
-		* @brief After Publish, while nothing else changes the graph: a_read(light) for each light that was new in an index since the last call or had other keys. It has to Take a read
-		* with keys made in this call.
-		*/
+		/** @brief After Publish, while nothing else changes the graph: a_read(light) for each light new in an index. It must Take a keyed read made now. */
 		template <class ReadAgain>
 		void ReadFresh(ReadAgain&& a_read)
 		{
@@ -198,17 +190,13 @@ namespace SceneRenderer::ScenePublish
 				a_read(light);
 		}
 
-		/** @brief a_light may have another value than its newest one here. */
+		/** @brief a_light may have changed without a hook. */
 		void Doubt(const void* a_light)
 		{
 			if (const auto it = states.find(a_light); it != states.end() && !std::exchange(it->second.doubted, true))
 				doubted.push_back(a_light);
 		}
-		/**
-		* @brief After the logs were taken, while no writer runs: a_read(light) for each doubted light. It has to Take a read made in this call. A light that had another value stays
-		* doubted: its writer is likely to go on. The others leave.
-		* @return How many were read.
-		*/
+		/** @brief While no writer runs: a_read(light) must Take a read made now. A light whose value changed stays doubted. Returns the number of reads. */
 		template <class ReadAgain>
 		std::size_t ReadDoubted(ReadAgain&& a_read)
 		{
@@ -227,19 +215,18 @@ namespace SceneRenderer::ScenePublish
 			return reads;
 		}
 
-		/** @brief Whether a light came or went or has another value since the last call. */
+		/** @brief Whether a light came, went or changed since the last call. */
 		bool TakeChanged() { return std::exchange(changed, false); }
-		/** @brief a_light's newest value, null for one that isn't here. */
+		/** @brief Null when it isn't here. */
 		const Value* Find(const void* a_light) const
 		{
 			const auto it = states.find(a_light);
 			return it != states.end() && it->second.order ? &it->second.value : nullptr;
 		}
 		/**
-		* @brief For a check: 0 when a_read's light has its value and can be found by all its keys, or isn't here. Else the order of the newest read it has. a_read was
-		* made with keys, sorted ones, and not taken. A light that was detached with what is above it keeps the keys and the cell it had in the world:
-		* the engine may drop it later without a call, and until the owner sweeps it, its writers find it by more than it has.
-		*/
+		 * @brief For a check with a keyed read of sorted keys: 0 when the light has its value and can be found by all its keys, or isn't here. Else
+		 * the order of its newest read. A detached light may keep more keys than it has, since the engine may drop it later without a call.
+		 */
 		std::uint64_t Differs(const LightRead<Value>& a_read, std::span<const void* const> a_keys) const
 		{
 			const auto it = states.find(a_read.light);
@@ -248,7 +235,7 @@ namespace SceneRenderer::ScenePublish
 			const auto& state = it->second;
 			return state.value == a_read.value && !*Unfound(a_read, a_keys) ? 0 : state.order;
 		}
-		/** @brief For a check: which of a_read's places a writer looks in and doesn't find its light. Empty when there is none. */
+		/** @brief For a check: which of a_read's places lacks the light. Empty for none. */
 		const char* Unfound(const LightRead<Value>& a_read, std::span<const void* const> a_keys) const
 		{
 			const auto it = states.find(a_read.light);
@@ -260,7 +247,6 @@ namespace SceneRenderer::ScenePublish
 			       !std::ranges::equal(state.above | std::views::take(a_keys.size() - a_read.keys), a_keys.subspan(a_read.keys)) ? "objects above it" :
 			                                                                                                                       "";
 		}
-		/** @brief a_visit(light, node, value). */
 		template <class Visit>
 		void ForEach(Visit&& a_visit) const
 		{
@@ -279,8 +265,8 @@ namespace SceneRenderer::ScenePublish
 			Value value{};
 			std::uint64_t added = 0, order = 0, keysOrder = 0;
 			std::vector<const void*> keys, above;
-			bool fresh = false;  // its keys aren't in the index that the hooks read
-			bool owed = false;   // they are, and the owner hasn't read it since
+			bool fresh = false;  // its keys aren't in the index yet
+			bool owed = false;   // they are, but the owner hasn't read it since
 			bool doubted = false;
 		};
 		void SetValue(State& a_state, const Value& a_value)
@@ -297,7 +283,7 @@ namespace SceneRenderer::ScenePublish
 		}
 
 		ankerl::unordered_dense::map<const void*, State> states;
-		ankerl::unordered_dense::map<const void*, std::uint64_t> removed;  // the last removals: an add of another thread may come after one
+		ankerl::unordered_dense::map<const void*, std::uint64_t> removed;  // the last removals, since another thread's add may come after one
 		std::unique_ptr<const Index> current;
 		org::async::PinnedVersion<Index, Points> index;
 		org::async::Retired<std::unique_ptr<const Index>, Points> retired;

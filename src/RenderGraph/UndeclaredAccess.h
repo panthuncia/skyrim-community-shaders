@@ -14,40 +14,34 @@ namespace org
 }
 
 /**
-* @brief The undeclared-access check, on in development builds. A raw bindless index or buffer ref CS hands a shader
-* for a resource the graph should track is logged as an undeclared access.
-*
-* A raw index bypasses the declarations, so the graph neither transitions the resource nor orders it after its writers.
-* Immutable resources, host feedback buffers and IMMUTABLE D3D11 resources are exempt. Views noted inside a
-* DeclaredViewScope are reads the caller declared and pass.
-* The warning names the epoch running on the thread, else capture, else another thread.
+* @brief The undeclared-access check of development builds. A raw bindless index or buffer ref bypasses the declarations, so the graph
+* neither transitions the resource nor orders it after its writers; one of a resource the graph should track is logged. Immutable
+* resources, host feedback buffers and views noted inside a DeclaredViewScope pass. Any thread.
 */
 namespace RenderGraph::UndeclaredAccess
 {
-	/** @brief Whether the check runs: a development build. Release builds never run it. Any thread. */
+	/** @brief Never in release builds. */
 	bool On();
 
-	/** @brief A raw index of a_view's resource, made by a_what at a_where. Any thread. */
+	/** @brief A raw index of a_view's resource. */
 	void NoteView(ID3D11ShaderResourceView* a_view, std::string_view a_what, std::source_location a_where);
 
-	/** @brief A raw ref of a D3D11 buffer, made at a_where. Any thread. */
+	/** @brief A raw ref of a D3D11 buffer. */
 	void NoteBuffer(ID3D11Buffer* a_buffer, std::string_view a_what, std::source_location a_where);
 
-	/** @brief A raw index or ref of an ORG resource, made at a_where. ExternalImmutableShaderResource is exempt. Any thread. */
+	/** @brief A raw index or ref of an ORG resource. */
 	void NoteResource(const org::Resource& a_resource, std::string_view a_what, std::source_location a_where);
 
-	/** @brief A raw ref of a BasicRHI buffer by handle, at a_where. Any thread. */
+	/** @brief A raw ref of a BasicRHI buffer by handle. */
 	void NoteRhiBuffer(std::uint32_t a_index, std::uint32_t a_generation, std::source_location a_where);
 
-	/** @brief Notes a_resource as immutable after creation, made with its contents and only read. Its creator calls it while On(). */
+	/** @brief a_resource was made with its contents and is only read. Its creator calls it while On(). */
 	void NoteImmutable(const std::shared_ptr<org::Resource>& a_resource);
 
-	/** @brief Notes a_resource as a feedback buffer, written by shaders unordered and read by the CPU or a copy whose words need no ordering.
-	*  Only for buffers made for that use. Its creator calls it while On(). */
+	/** @brief Shaders write a_resource unordered, and the CPU or a copy reads words that need no ordering. Its creator calls it while On(). */
 	void NoteHostFeedback(const std::shared_ptr<org::Resource>& a_resource);
 
-	/** @brief For the scope, raw views noted on this thread are fallbacks for reads the caller's pass declares.
-	*  Only for callers that declared the read themselves. */
+	/** @brief For the scope, raw views noted on this thread are fallbacks for reads the caller's pass declares. */
 	class DeclaredViewScope
 	{
 	public:
@@ -60,7 +54,7 @@ namespace RenderGraph::UndeclaredAccess
 		bool previous = false;
 	};
 
-	/** @brief Names epoch a_label in the warnings logged on this thread for the scope. */
+	/** @brief Names the epoch in the warnings logged on this thread. */
 	class EpochScope
 	{
 	public:

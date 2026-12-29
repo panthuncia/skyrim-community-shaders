@@ -1,26 +1,16 @@
-// The world's and the menu scenes' shadow masks: their clear, and the draws computed from the shadow lights (ShadowMaskNative.cpp) run at
-// the anchor. Render thread.
-
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
-#include "Snapshot/EngineReads.h"
 #include "Utils/Zones.h"
 
 #include "EnginePorts/Skeleton/Skeleton.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "State.h"
-#include "Utils/Logging.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <format>
-#include <string>
-#include <vector>
 
 namespace DCLF::Features::ShadowMask
 {
@@ -37,10 +27,22 @@ namespace DCLF::Features::ShadowMask
 			}
 		}
 
+		/** @brief Clears kSHADOW_MASK for a batch of a_view and makes its run, or null when the batch is not taken. */
+		std::shared_ptr<Run> BeginMasks(View a_view, const float a_clear[4])
+		{
+			Family::BeginBatch();
+			if (!::RenderGraph::Engine::Skeleton::ClearColour(RE::RENDER_TARGET::kSHADOW_MASK, a_clear))
+				::RenderGraph::Fatal("shadow masks", std::format("kSHADOW_MASK's clear at the {} masks was not taken", NameOf(a_view)));
+			if (!ShadowMaskDraws::CanTake(a_view))
+				return nullptr;
+			auto run = std::make_shared<Run>();
+			run->view = a_view;
+			return run;
+		}
+
 		/** @brief Main::RenderPlayerView's call of Main::RenderShadowMasks (SE 100422, AE 107140). */
 		struct RenderShadowMasks
 		{
-			// CS's frame does Main::RenderShadowMasks' work itself; the engine's function is not entered.
 			static void thunk(bool)
 			{
 				NativeHooks::Fired<RenderShadowMasks>();
@@ -55,16 +57,9 @@ namespace DCLF::Features::ShadowMask
 	void DrawWorldMasks(const float a_clear[4])
 	{
 		DCLF_ZONE("CS.DCLF.ShadowMask.Native");
-		Family::BeginBatch();
-		// SetCurrentRenderTarget(0, kSHADOW_MASK, SRTM_CLEAR) with the clear colour RenderShadowMasks set: the clear lands before the
-		// anchor's run.
-		if (!::RenderGraph::Engine::Skeleton::ClearColour(RE::RENDER_TARGET::kSHADOW_MASK, a_clear))
-			::RenderGraph::Fatal("shadow masks", "kSHADOW_MASK's clear at the world's masks was not taken");
-		if (!ShadowMaskDraws::CanTake(View::World))
+		auto run = BeginMasks(View::World, a_clear);
+		if (!run)
 			return;
-		auto run = std::make_shared<Run>();
-		run->view = View::World;
-		// The light set the render half adopted. Its lights gave their maps back on the game side once it was made.
 		static const Shadows::Native::LightSet kNoSet;
 		const auto* set = Shadows::Native::RenderSet();
 		const auto& lights = set ? *set : kNoSet;
@@ -80,16 +75,10 @@ namespace DCLF::Features::ShadowMask
 	void DrawMenuMasks(const RE::NiPoint3& a_eye)
 	{
 		DCLF_ZONE("CS.DCLF.ShadowMask.Native");
-		Family::BeginBatch();
-		// SetCurrentRenderTarget(0, kSHADOW_MASK, SRTM_CLEAR): each light then writes its own channel, the only one its passes read.
 		constexpr float kClear[4]{ 1.0f, 1.0f, 1.0f, 1.0f };
-		if (!::RenderGraph::Engine::Skeleton::ClearColour(RE::RENDER_TARGET::kSHADOW_MASK, kClear))
-			::RenderGraph::Fatal("shadow masks", "kSHADOW_MASK's clear at a native menu scene render was not taken");
-		if (!ShadowMaskDraws::CanTake(View::Menu))
+		auto run = BeginMasks(View::Menu, kClear);
+		if (!run)
 			return;
-		auto run = std::make_shared<Run>();
-		run->view = View::Menu;
-		// A menu scene renders where its lights are kept: they are read here.
 		const auto* node = Native::MenuSceneNode();
 		const auto lights = Shadows::Native::ReadLights(node);
 		std::string why = node ? "" : "no shadow scene node";

@@ -114,12 +114,7 @@ namespace SceneRenderer::Scene
 				auto& cached = sb.cache[a_reply.view];
 				cached.owner = a_reply.binding.owner;
 				cached.index = a_reply.binding.index;
-				// Amortized cleanup of entries whose import nobody holds.
-				for (std::uint32_t i = 0; i < 2 && !sb.cache.empty(); ++i) {
-					sb.cacheSweep = (sb.cacheSweep + 1) % sb.cache.size();
-					if (const auto swept = sb.cache.begin() + static_cast<std::ptrdiff_t>(sb.cacheSweep); swept->second.owner.expired())
-						sb.cache.erase(swept);
-				}
+				SweepExpired(sb.cache, sb.cacheSweep, [](const auto& a_cached) { return a_cached.owner.expired(); });
 			}
 			sb.arrived[a_reply.view] = std::move(a_reply.binding);
 		});
@@ -138,20 +133,20 @@ namespace SceneRenderer::Scene
 			for (std::uint32_t i = 0; i < DCLF::GpuTextures::kSamplerCount; ++i)
 				samplers[i] = sb.fixed ? sb.fixed->samplers[i].index : Lookups::kNone;
 			const bool samplersResolved = sb.fixed != nullptr;
-			if (lookups.nullTexture != nullTexture) {
-				lookups.nullTexture = nullTexture;
+			const auto noteWritten = [&] {
 				lookups.sharedVersion = lookups.NextVersion();
 				++lookups.generation;
 				++lookups.shadowGeneration;
 				++sb.stats.writtenShared;
+			};
+			if (lookups.nullTexture != nullTexture) {
+				lookups.nullTexture = nullTexture;
+				noteWritten();
 			}
 			if (lookups.samplersResolved != samplersResolved || !std::equal(samplers.begin(), samplers.end(), lookups.samplers.begin())) {
 				std::copy(samplers.begin(), samplers.end(), lookups.samplers.begin());
 				lookups.samplersResolved = samplersResolved;
-				lookups.sharedVersion = lookups.NextVersion();
-				++lookups.generation;
-				++lookups.shadowGeneration;
-				++sb.stats.writtenShared;
+				noteWritten();
 			}
 			sb.sharedChanged = true;
 			++sb.stats.fixedPublished;
@@ -179,13 +174,7 @@ namespace SceneRenderer::Scene
 			sweep |= r < rowsSeen && sb.techniqueSeen[r] != version;
 			sb.techniqueSeen[r] = version;
 		}
-		const auto& used = tables.usedPipelineBits;
-		sb.usedSeen.resize(used.size(), 0);
-		for (std::size_t word = 0; word < used.size(); ++word) {
-			for (std::uint64_t added = used[word] & ~sb.usedSeen[word]; added; added &= added - 1)
-				sb.MarkMask(static_cast<std::uint32_t>(word * 64 + std::countr_zero(added)));
-			sb.usedSeen[word] = used[word];
-		}
+		ForEachAddedBit(sb.usedSeen, tables.usedPipelineBits, [&](std::uint32_t a_slot) { sb.MarkMask(a_slot); });
 		auto stands = [&](std::uint32_t a_slot) {
 			const auto& mask = sb.masks[a_slot];
 			const auto& technique = tables.TechniqueOf(a_slot).value;
@@ -320,10 +309,7 @@ namespace SceneRenderer::Scene
 			const bool indexChanged = lookups.projectedTextures[i] != binding.index;
 			if (!ownerChanged && !indexChanged)
 				continue;
-			if (ownerChanged)
-				++lookups.generation;
-			if (indexChanged)
-				++lookups.generation;
+			++lookups.generation;
 			lookups.sharedVersion = lookups.NextVersion();
 			lookups.projectedTextures[i] = binding.index;
 			lookups.projectedOwners[i] = std::move(binding.owner);
@@ -374,12 +360,9 @@ namespace SceneRenderer::Scene
 		const bool indexChanged = written.shadowMaskIndex != binding.index;
 		if (!ownerChanged && !indexChanged)
 			return true;
-		if (ownerChanged) {
-			++lookups.generation;
+		++lookups.generation;
+		if (ownerChanged)
 			written.shadowMaskOwner = std::move(binding.owner);
-		}
-		if (indexChanged)
-			++lookups.generation;
 		written.shadowMaskIndex = binding.index;
 		written.version = lookups.NextVersion();
 		++sb.stats.writtenMasks;
@@ -430,10 +413,7 @@ namespace SceneRenderer::Scene
 		written.shadowMaskIndex = Lookups::kNone;
 		if (!ownerChanged && !indexChanged)
 			return;
-		if (ownerChanged)
-			++lookups.generation;
-		if (indexChanged)
-			++lookups.generation;
+		++lookups.generation;
 		written.version = lookups.NextVersion();
 		++sharedBindings.stats.writtenMasks;
 	}

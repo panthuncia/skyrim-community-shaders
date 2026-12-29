@@ -5,25 +5,16 @@
 #include <string_view>
 
 /**
-* @brief The frame boundary check. The adoption rule: what a recording binds changes only at the adoption point.
-*
-* The adoption point is Frame::Driver::OnBegin, marked with a Scope. On the render thread, outside it, these are tap errors:
-* - late versions: every versioned resource adoption ORG reports (VersionedResource::SetAdoptionObserver), except a new
-*   resource's first version (TapError::OutsideAdoption);
-* - late attaches: graph builds attached or staged graphs switched in (TapError::OutsideAdoption);
-* - late changes: client registrations and structural build requests made inside the frame (TapError::LateChange). Other build
-*   requests are kept until the adoption point (Builds::Ask), so they are never late.
-* All are fatal in development builds (Driver::MismatchFatal). In the others the first of each kind is logged and raises the
-* DCLF menu's warning (Driver::NoteTapError). There are no exceptions.
-* The render thread is the render owner (FrameAnchors::IsRenderOwner), the thread that began the frame. Other threads are not
-* checked.
+* @brief The boundary check. What a recording binds may change only at the adoption point, inside Frame::Driver::OnBegin. On the render
+* owner outside it, versions adopted and graphs attached (TapError::OutsideAdoption), and client registrations and structural build
+* requests (TapError::LateChange) are tap errors. A new resource's first version is no error.
 */
 namespace RenderGraph::Frame::Boundary
 {
-	/** @brief Whether the calling thread is inside the adoption point (a Scope is open). Engine imports change only there. */
+	/** @brief Whether this thread is inside the adoption point. */
 	bool InAdoptionPoint();
 
-	/** @brief Marks the adoption point on the calling thread. Frame::Driver::OnBegin opens it around its body. */
+	/** @brief Marks the adoption point on this thread. */
 	class Scope
 	{
 	public:
@@ -36,7 +27,7 @@ namespace RenderGraph::Frame::Boundary
 		bool outer;
 	};
 
-	/** @brief Names who adopts versions or attaches builds on the calling thread while it lives. a_tag must outlive it. */
+	/** @brief Names who adopts versions or attaches builds on this thread while it lives. a_tag must outlive it. */
 	class Caller
 	{
 	public:
@@ -49,13 +40,10 @@ namespace RenderGraph::Frame::Boundary
 		std::string_view outer;
 	};
 
-	/** @brief Sets ORG's adoption observer. Every build with the render graph. */
+	/** @brief Sets ORG's adoption observer. */
 	void Install();
 
-	/**
-	* @brief A registration or structural build request. Made on the render thread outside the adoption point, it is a late change,
-	* a tap error that names a_where. Changes it makes while it lives are part of it and not reported again.
-	*/
+	/** @brief A registration or structural build request. Changes made while it lives are part of it and not reported again. */
 	class Change
 	{
 	public:
@@ -65,6 +53,6 @@ namespace RenderGraph::Frame::Boundary
 		Change& operator=(const Change&) = delete;
 	};
 
-	/** @brief A graph attached for a_epoch. A tap error when made on the render thread outside the adoption point. */
+	/** @brief A graph was attached for a_epoch. */
 	void NoteAttach(std::string_view a_epoch);
 }

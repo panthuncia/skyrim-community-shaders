@@ -1,6 +1,4 @@
-// Interop with graphs and ports: describing native resources for imports (DescribeResource, DescribeFacts), exempt textures
-// as graph resources, native handles over a port's BasicRHI resources and over ORG textures, texture streaming shells, and
-// native images for vendor SDK commands.
+// Native resources handed to graphs, ports' resources and ORG textures wrapped in D3D11 handles, and texture streaming shells.
 
 #include "RenderGraph/Native/NativeDeviceInternal.h"
 #include "Utils/D3D.h"
@@ -12,13 +10,13 @@
 #include <Resources/Buffers/Buffer.h>
 #include <Resources/RangePool.h>
 
+#include <optional>
+
 namespace RenderGraph::Engine::Native
 {
 	namespace
 	{
 		using ::RenderGraph::DxgiFormats::FullMipCount;
-
-		// ---- Wrapping a port's BasicRHI resources ----------------------------------------------------------------------------
 
 		/** @brief A record that only describes an image or buffer the port keeps alive. */
 		std::shared_ptr<NativeResource> MakeWrapRecord(const char* a_name)
@@ -28,7 +26,19 @@ namespace RenderGraph::Engine::Native
 			return record;
 		}
 
-		/** @brief Who asked for a static buffer's memory: the first module on the stack that is not Community Shaders'. Logged once each. */
+		std::shared_ptr<NativeResource> MakeWrapRecord(const char* a_name, const D3D11_BUFFER_DESC& a_desc)
+		{
+			auto record = MakeWrapRecord(a_name);
+			record->kind = NativeResource::Kind::Buffer;
+			record->size = a_desc.ByteWidth;
+			record->bufferDesc = a_desc;
+			record->bindFlags = a_desc.BindFlags;
+			record->d3dUsage = a_desc.Usage;
+			record->dimension = D3D11_RESOURCE_DIMENSION_BUFFER;
+			return record;
+		}
+
+		/** @brief Logs once each module that asks for a static buffer's memory: the first on the stack that is not Community Shaders'. */
 		void NoteGeometryAsked(const NativeResource& a_record)
 		{
 			void* frames[32]{};
@@ -49,7 +59,7 @@ namespace RenderGraph::Engine::Native
 				CodeCheck::ModuleName(caller), a_record.name, a_record.size);
 		}
 
-		/** @brief Fills a static buffer's description from its object's range, once. False when it cannot be described. */
+		/** @brief Fills a static buffer's description from its range, once. */
 		bool DescribeGeometry(NativeResource& a_record)
 		{
 			NoteGeometryAsked(a_record);
@@ -74,49 +84,58 @@ namespace RenderGraph::Engine::Native
 			return record && record->kind == NativeResource::Kind::Image ? record : nullptr;
 		}
 
-		/** @brief The texture handle over a wrap record, in the request's dimension. The handle keeps the record. */
-		winrt::com_ptr<ID3D11Resource> WrapHandle(const std::shared_ptr<NativeResource>& a_record, const TextureRequest& a_request, uint32_t a_depth, uint32_t a_layers)
+		/** @brief The texture handle over a wrap record, which it keeps. */
+		winrt::com_ptr<ID3D11Resource> WrapHandle(const std::shared_ptr<NativeResource>& a_record, const TextureRequest& a_request)
 		{
-			Tripwire::Options options;
-			options.name = a_request.name;
-			options.owner = a_record;
-			winrt::com_ptr<ID3D11Resource> result;
-			switch (a_request.dimension) {
-			case D3D11_RESOURCE_DIMENSION_TEXTURE3D:
-				{
-					const D3D11_TEXTURE3D_DESC desc{ a_request.width, a_request.height, a_depth, a_request.mips, a_request.format, D3D11_USAGE_DEFAULT,
-						a_request.bindFlags, 0, a_request.miscFlags };
-					result.copy_from(Tripwire::CreateTexture3D(desc, std::move(options)).get());
-					break;
-				}
-			case D3D11_RESOURCE_DIMENSION_TEXTURE1D:
-				{
-					const D3D11_TEXTURE1D_DESC desc{ a_request.width, a_request.mips, a_layers, a_request.format, D3D11_USAGE_DEFAULT, a_request.bindFlags, 0,
-						a_request.miscFlags };
-					result.copy_from(Tripwire::CreateTexture1D(desc, std::move(options)).get());
-					break;
-				}
-			default:
-				{
-					const D3D11_TEXTURE2D_DESC desc{ a_request.width, a_request.height, a_request.mips, a_layers, a_request.format, { a_request.samples, 0 },
-						D3D11_USAGE_DEFAULT, a_request.bindFlags, 0, a_request.miscFlags };
-					result.copy_from(Tripwire::CreateTexture2D(desc, std::move(options)).get());
-					break;
-				}
+			Tripwire::Options options{ .name = a_request.name, .owner = a_record };
+			if (a_request.Is3D())
+				return Tripwire::CreateTexture3D({ a_request.width, a_request.height, a_request.Depth(), a_request.mips, a_request.format, D3D11_USAGE_DEFAULT,
+													 a_request.bindFlags, 0, a_request.miscFlags },
+					std::move(options));
+			if (a_request.Is1D())
+				return Tripwire::CreateTexture1D({ a_request.width, a_request.mips, a_request.Slices(), a_request.format, D3D11_USAGE_DEFAULT, a_request.bindFlags, 0,
+													 a_request.miscFlags },
+					std::move(options));
+			return Tripwire::CreateTexture2D({ a_request.width, a_request.height, a_request.mips, a_request.Slices(), a_request.format, { a_request.samples, 0 },
+												 D3D11_USAGE_DEFAULT, a_request.bindFlags, 0, a_request.miscFlags },
+				std::move(options));
+		}
+
+		struct Wrapped
+		{
+			TextureRequest request;
+			std::shared_ptr<NativeResource> record;
+		};
+
+		/** @brief The record of an image to wrap (a_graph: an ORG texture's). Nothing, logged once for each of the two, when BasicRHI can't
+		*  describe it. */
+		std::optional<Wrapped> DescribeWrapped(const rhi::Resource& a_image, const NativeTextureWrap& a_wrap, const D3D11_SUBRESOURCE_DATA* a_data,
+			const char* a_name, bool a_graph)
+		{
+			static std::atomic<bool> loggedFormat[2]{}, loggedDescribe[2]{};
+			const char* what = a_graph ? "the ORG texture" : "the image";
+			Wrapped wrapped;
+			wrapped.record = MakeWrapRecord(a_name);
+			wrapped.request = { ::RenderGraph::TextureShape::Of(a_wrap), a_data, wrapped.record->name };
+			const auto& request = wrapped.request;
+			NoteRequest(*wrapped.record, request);
+			const DXGI_FORMAT dxgiFormat = ResolveTypeless(request.format, request.bindFlags);
+			const rhi::Format format = rhi::helpers::ToRHI(dxgiFormat);
+			rhi::FormatSupport support{};
+			if (g_device->Rhi().QueryFormatSupport(format, support) != rhi::Result::Ok) {
+				LogOnce(loggedFormat[a_graph], request.name, fmt::format("BasicRHI does not know the format of {} to wrap", what));
+				return std::nullopt;
 			}
-			return result;
+			if (!NativeState::FillImage(*wrapped.record, a_image, request, dxgiFormat, format, support, VK_IMAGE_LAYOUT_GENERAL)) {
+				LogOnce(loggedDescribe[a_graph], request.name, fmt::format("BasicRHI did not describe {} to wrap", what));
+				return std::nullopt;
+			}
+			return wrapped;
 		}
 
-		/** @brief A wrap's request: the texture as D3D11 describes it, with no CPU access. */
-		TextureRequest WrapRequestOf(const NativeTextureWrap& a_wrap, const D3D11_SUBRESOURCE_DATA* a_data, const char* a_name)
-		{
-			return { ::RenderGraph::TextureShape::Of(a_wrap), a_data, a_name ? a_name : "Native::Wrapped" };
-		}
-
-		// Private-data slot for a shell SRV's gone tag.
 		constexpr GUID kStreamGoneGuid = { 0x7d1e2c44, 0x9b3a, 0x4f61, { 0x8e, 0x25, 0x3c, 0x6a, 0x0b, 0x9d, 0x4f, 0x12 } };
 
-		/** @brief Held as a shell SRV's private data. Releasing the view runs the streamer's gone callback. */
+		/** @brief Held as a shell SRV's private data, so releasing the view runs the streamer's gone callback. */
 		class StreamGoneTag final : public IUnknown
 		{
 		public:
@@ -154,7 +173,7 @@ namespace RenderGraph::Engine::Native
 			std::uint64_t user = 0;
 		};
 
-		/** @brief Vulkan views for external commands, destroyed with their last owner once the GPU is past them. */
+		/** @brief Vulkan views for external commands. */
 		struct ImageViews
 		{
 			VkDevice device = VK_NULL_HANDLE;
@@ -163,22 +182,20 @@ namespace RenderGraph::Engine::Native
 			~ImageViews()
 			{
 				for (auto view : views)
-					if (view && destroy)
-						destroy(device, view, nullptr);
+					destroy(device, view, nullptr);
 			}
 		};
 
-		/** @brief The native list and each image's handle, view and state for external commands. False with a_why when one is missing. */
-		bool DescribeImages(rhi::CommandList& a_list, std::span<const rhi::Resource> a_handles, std::span<const std::uint64_t> a_states,
-			std::span<const std::string> a_names, void*& a_nativeList, std::vector<ExternalImageInfo>& a_infos, ImageViews& a_views, std::string& a_why)
+		/** @brief The native list and each image's handle, view and state. False with a_why when one is missing. */
+		bool DescribeImages(rhi::CommandList& a_list, std::span<const rhi::Resource> a_handles, void*& a_nativeList, std::vector<ExternalImageInfo>& a_infos,
+			ImageViews& a_views, std::string& a_why)
 		{
 			const bool d3d12 = OnD3D12();
 			a_infos.assign(a_handles.size(), {});
 			a_nativeList = nullptr;
-			const auto nameOf = [&](std::size_t a_index) { return a_index < a_names.size() ? a_names[a_index] : fmt::format("image {}", a_index); };
 #if defined(CS_ORG_HAS_D3D12)
 			if (d3d12) {
-				// Use rhi_interop.h's getters because that header's d3d12.h is not this file's.
+				// Through rhi_interop.h, whose d3d12.h is not this file's.
 				rhi::D3D12CmdListInfo list{};
 				if (rhi::QueryNativeCmdList(a_list, rhi::RHI_IID_D3D12_STREAMLINE_CMD_LIST, &list, sizeof(list)) && list.cmdList)
 					a_nativeList = list.cmdList;
@@ -187,12 +204,12 @@ namespace RenderGraph::Engine::Native
 				for (std::size_t i = 0; i < a_infos.size(); ++i) {
 					rhi::D3D12ResourceInfo native{};
 					if (!rhi::QueryNativeResource(a_handles[i], rhi::RHI_IID_D3D12_RESOURCE, &native, sizeof(native)) || !native.resource) {
-						a_why = fmt::format("'{}' has no D3D12 resource", nameOf(i));
+						a_why = fmt::format("image {} has no D3D12 resource", i);
 						return false;
 					}
 					auto* resource = static_cast<ID3D12Resource*>(native.resource);
 					const auto desc = resource->GetDesc();
-					a_infos[i] = { resource, 0, a_states[i], static_cast<std::uint32_t>(desc.Format), static_cast<std::uint32_t>(desc.Width), desc.Height, desc.MipLevels,
+					a_infos[i] = { resource, 0, 0, static_cast<std::uint32_t>(desc.Format), static_cast<std::uint32_t>(desc.Width), desc.Height, desc.MipLevels,
 						desc.DepthOrArraySize, 0 };
 				}
 			}
@@ -211,7 +228,7 @@ namespace RenderGraph::Engine::Native
 				for (std::size_t i = 0; i < a_infos.size(); ++i) {
 					rhi::VulkanResourceInfo info{};
 					if (!rhi::vulkan::get_resource_info(a_handles[i], info) || !info.resource) {
-						a_why = fmt::format("image {} ('{}'): its graph resource has no Vulkan image (handle valid {})", i, nameOf(i), a_handles[i].IsValid());
+						a_why = fmt::format("image {}: its graph resource has no Vulkan image (handle valid {})", i, a_handles[i].IsValid());
 						return false;
 					}
 					const auto format = static_cast<VkFormat>(info.nativeFormat);
@@ -225,11 +242,11 @@ namespace RenderGraph::Engine::Native
 						info.arrayLayers };
 					VkImageView view = VK_NULL_HANDLE;
 					if (const VkResult made = create(device, &viewInfo, nullptr, &view); made != VK_SUCCESS) {
-						a_why = fmt::format("image {} ('{}', VkFormat {}): vkCreateImageView failed ({})", i, nameOf(i), static_cast<int>(format), static_cast<int>(made));
+						a_why = fmt::format("image {} (VkFormat {}): vkCreateImageView failed ({})", i, static_cast<int>(format), static_cast<int>(made));
 						return false;
 					}
 					a_views.views.push_back(view);
-					a_infos[i] = { info.resource, reinterpret_cast<std::uint64_t>(view), a_states[i], info.nativeFormat, info.width, info.height, info.mipLevels,
+					a_infos[i] = { info.resource, reinterpret_cast<std::uint64_t>(view), VK_IMAGE_LAYOUT_GENERAL, info.nativeFormat, info.width, info.height, info.mipLevels,
 						info.arrayLayers, info.usage };
 				}
 			}
@@ -248,18 +265,17 @@ namespace RenderGraph::Engine::Native
 			return nullptr;
 		const rhi::Format asked = a_srvFormat != DXGI_FORMAT_UNKNOWN ? rhi::helpers::ToRHI(a_srvFormat) : rhi::Format::Unknown;
 		std::lock_guard guard(record->graphLock);
-		// Made on the first call, and found through the registry after it.
 		std::shared_ptr<org::ExternalTextureResource> made;
 		if (const auto entry = ::RenderGraph::ImageRegistry::Find(reinterpret_cast<std::uint64_t>(record->image.image)))
 			made = std::dynamic_pointer_cast<org::ExternalTextureResource>(entry->resource);
 		if (made) {
 			if (asked == rhi::Format::Unknown || made->GetDescription().srvFormat == asked)
 				return made;
-			// Its view reads the texels in another format. No ledger follows an exempt texture, so it can have a resource per format.
+			// Its view reads another format. No ledger follows an exempt texture, so it can have a resource per format.
 			for (const auto& [format, resource] : record->exemptFormats)
 				if (format == asked)
 					return resource;
-			// A written one is followed by the ledger of its one resource.
+			// A written one is followed by its one resource's ledger.
 			if (record->promoted.load(std::memory_order_acquire)) {
 				static std::atomic_flag logged;
 				if (!logged.test_and_set())
@@ -275,18 +291,15 @@ namespace RenderGraph::Engine::Native
 		}
 		const auto& shape = record->shape;
 		const bool cube = record->image.viewType == VK_IMAGE_VIEW_TYPE_CUBE || record->image.viewType == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
-		::RenderGraph::TextureShape texture;
-		texture.dimension = shape.dimension;
-		texture.width = shape.width;
-		texture.height = shape.height;
-		texture.depthOrArraySize = shape.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D ? shape.depth : shape.layers;
-		texture.mips = shape.mips;
-		texture.miscFlags = cube && shape.layers % 6 == 0 ? D3D11_RESOURCE_MISC_TEXTURECUBE : 0u;
-		::RenderGraph::TextureViews views;
-		views.image = asked != rhi::Format::Unknown ? asked : shape.viewFormat;
-		views.srv = views.image;
-		views.channels = 4;
-		auto desc = ::RenderGraph::DescribeTexture(rhi::ContentLifetime::Persistent, texture, views, ::RenderGraph::ImageEntries::PerMip);
+		const ::RenderGraph::TextureShape texture{ .dimension = shape.dimension,
+			.width = shape.width,
+			.height = shape.height,
+			.depthOrArraySize = shape.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D ? shape.depth : shape.layers,
+			.mips = shape.mips,
+			.miscFlags = cube && shape.layers % 6 == 0 ? static_cast<UINT>(D3D11_RESOURCE_MISC_TEXTURECUBE) : 0u };
+		const rhi::Format format = asked != rhi::Format::Unknown ? asked : shape.viewFormat;
+		auto desc = ::RenderGraph::DescribeTexture(rhi::ContentLifetime::Persistent, texture, { .image = format, .srv = format, .channels = 4 },
+			::RenderGraph::ImageEntries::PerMip);
 		desc.initialLayout = rhi::ResourceLayout::ShaderResource;
 		const std::string id = made ? fmt::format("cs.native.texture.{}.format{}", record->serial, static_cast<int>(a_srvFormat)) : fmt::format("cs.native.texture.{}", record->serial);
 		auto image = ::RenderGraph::ImportRawImage(g_device->Rhi(), record->image, id.c_str());
@@ -298,7 +311,7 @@ namespace RenderGraph::Engine::Native
 		try {
 			resource = org::ExternalTextureResource::CreateShared(std::move(image), desc, false);
 			resource->SetName(id);
-			// A texture already promoted is tracked from the start, with shader-read as its home.
+			// A promoted texture is tracked from the start.
 			if (!record->promoted.load(std::memory_order_acquire))
 				resource->SetGraphOwnership(org::Resource::GraphOwnership::ExternalImmutableShaderResource);
 		} catch (const std::exception& e) {
@@ -310,7 +323,7 @@ namespace RenderGraph::Engine::Native
 			return resource;
 		}
 		record->exemptResource = std::move(resource);
-		// Registered so a read-only import returns this resource instead of importing the image again.
+		// Registered so a read-only import finds this resource.
 		::RenderGraph::ImageRegistry::Register(reinterpret_cast<std::uint64_t>(record->image.image),
 			{ record->exemptResource, nullptr, std::make_shared<const org::TextureDescription>(desc), "native", id, ::RenderGraph::ImageRegistry::Kind::Made });
 		return record->exemptResource;
@@ -334,8 +347,7 @@ namespace RenderGraph::Engine::Native
 	{
 		auto record = a_object ? Resolve(a_object) : nullptr;
 		if (record && record->kind == NativeResource::Kind::Shell) {
-			// A shell has no storage. Shaders read its window, so the window is described.
-			record = WindowOf(*record);
+			record = WindowOf(*record);  // shaders read the window
 			a_out.streamed = true;
 		}
 		if (!record)
@@ -367,7 +379,7 @@ namespace RenderGraph::Engine::Native
 
 	bool DescribeResource(const IUnknown* a_object, NativeResourceInfo& a_info)
 	{
-		// An engine target the set keeps without memory is a tripwire unbacked handle, which no graph may import.
+		// An engine target kept without memory.
 		if (Tripwire::IsUnbacked(a_object)) {
 			const auto name = Tripwire::Describe(a_object).name;
 			::RenderGraph::Frame::Driver::NoteUnbackedUse(name,
@@ -378,25 +390,18 @@ namespace RenderGraph::Engine::Native
 		const auto record = Resolve(a_object);
 		if (!record)
 			return false;
-		// A shell is read through its window, as binds read it.
 		if (record->kind == NativeResource::Kind::Shell) {
-			winrt::com_ptr<ID3D11ShaderResourceView> window;
-			{
-				std::lock_guard guard(record->windowLock);
-				window = record->window;
-			}
+			const auto window = record->Window();
 			return window && DescribeResource(window.get(), a_info);
 		}
 		a_info = {};
-		// Its reader may be on another queue, which does not come after the contents by itself. An exempt texture's graph resource
-		// waits in ImmutableTextureOf instead.
+		// Its reader may be on another queue. An exempt texture waits in ImmutableTextureOf.
 		if (record->ownership != NativeResource::Ownership::Exempt && !g_device->creations.Wait(record->readyValue))
 			return false;
 		if (record->kind == NativeResource::Kind::Buffer) {
 			if (record->geometry && !DescribeGeometry(*record))
 				return false;
-			// From now on a CPU access waits for the graph's work.
-			record->graphShared.store(true, std::memory_order_release);
+			record->graphShared.store(true, std::memory_order_release);  // CPU accesses wait for the graph's work from now on
 			a_info.kind = NativeResourceKind::Buffer;
 			a_info.buffer = { record->nativeBuffer, record->offset, record->size, record->address, record->usage };
 			return true;
@@ -405,29 +410,21 @@ namespace RenderGraph::Engine::Native
 			return false;
 		a_info.kind = NativeResourceKind::Image;
 		a_info.image = record->image;
-		// An SRV is described with its mips and slices, and only the depth aspect for a depth image.
+		// An SRV is described with its own mips and slices, and only the depth aspect of a depth image.
 		if (Tripwire::KindOf(a_object) == Tripwire::Kind::ShaderResourceView) {
 			D3D11_SHADER_RESOURCE_VIEW_DESC view{};
 			static_cast<ID3D11ShaderResourceView*>(const_cast<IUnknown*>(a_object))->GetDesc(&view);
 			auto& range = a_info.image.subresourceRange;
 			range.aspectMask = record->shape.copyAspect;
-			switch (view.ViewDimension) {
-			case D3D11_SRV_DIMENSION_TEXTURE2D:
-				range.baseMipLevel = view.Texture2D.MostDetailedMip;
-				range.levelCount = view.Texture2D.MipLevels == UINT(-1) ? record->shape.mips - range.baseMipLevel : view.Texture2D.MipLevels;
-				range.baseArrayLayer = 0;
-				range.layerCount = 1;
-				a_info.image.viewType = VK_IMAGE_VIEW_TYPE_2D;
-				break;
-			case D3D11_SRV_DIMENSION_TEXTURE2DARRAY:
-				range.baseMipLevel = view.Texture2DArray.MostDetailedMip;
-				range.levelCount = view.Texture2DArray.MipLevels == UINT(-1) ? record->shape.mips - range.baseMipLevel : view.Texture2DArray.MipLevels;
-				range.baseArrayLayer = view.Texture2DArray.FirstArraySlice;
-				range.layerCount = view.Texture2DArray.ArraySize;
-				a_info.image.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-				break;
-			default:
-				break;  // cubes, 3D and 1D views cover the whole image
+			// Cubes, 3D and 1D views cover the whole image.
+			const bool array = view.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
+			if (array || view.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2D) {
+				const auto slices = array ? view.Texture2DArray : D3D11_TEX2D_ARRAY_SRV{ view.Texture2D.MostDetailedMip, view.Texture2D.MipLevels, 0, 1 };
+				range.baseMipLevel = slices.MostDetailedMip;
+				range.levelCount = slices.MipLevels == UINT(-1) ? record->shape.mips - range.baseMipLevel : slices.MipLevels;
+				range.baseArrayLayer = slices.FirstArraySlice;
+				range.layerCount = slices.ArraySize;
+				a_info.image.viewType = array ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
 			}
 		}
 		return true;
@@ -441,7 +438,7 @@ namespace RenderGraph::Engine::Native
 			return "it is an engine target kept without memory";
 		const auto record = Resolve(a_object);
 		if (!record) {
-			// Its vtable's module says whose object it is: another D3D11 device's, or a plugin's wrapper.
+			// The vtable's module says whose object it is.
 			if (!Tripwire::IsHandle(a_object))
 				return fmt::format("native did not make it (an object of {})", CodeCheck::ModuleName(*reinterpret_cast<const std::uintptr_t*>(a_object)));
 			return fmt::format("its handle \"{}\" {}", Tripwire::Describe(a_object).name,
@@ -450,11 +447,7 @@ namespace RenderGraph::Engine::Native
 		switch (record->kind) {
 		case NativeResource::Kind::Shell:
 			{
-				winrt::com_ptr<ID3D11ShaderResourceView> window;
-				{
-					std::lock_guard guard(record->windowLock);
-					window = record->window;
-				}
+				const auto window = record->Window();
 				return window ? "it is a streamed texture's shell, and of its window: " + WhyNotDescribed(window.get()) :
 				                "it is a streamed texture's shell with no window set";
 			}
@@ -473,42 +466,27 @@ namespace RenderGraph::Engine::Native
 		if (!g_device)
 			return nullptr;
 		const bool deferred = a_flags == WrapFlags::DeferInitialize;
-		// Deferred contents come from the version's birth on the graph, so there is nothing to upload here.
+		// Deferred contents come from the graph.
 		if (deferred && a_data) {
 			static std::atomic<bool> logged = false;
 			LogOnce(logged, a_name ? a_name : "Native::Wrapped", "a deferred wrap was given initial data, which it cannot upload");
 			return nullptr;
 		}
-		const auto dimension = static_cast<D3D11_RESOURCE_DIMENSION>(a_wrap.dimension);
-		const TextureRequest request = WrapRequestOf(a_wrap, a_data, a_name);
-		const DXGI_FORMAT dxgiFormat = ResolveTypeless(request.format, request.bindFlags);
-		const rhi::Format format = rhi::helpers::ToRHI(dxgiFormat);
-		const uint32_t depth = dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D ? request.depthOrArraySize : 1;
-		const uint32_t layers = dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D ? 1 : request.depthOrArraySize;
-		auto record = MakeWrapRecord(a_name);
-		NoteRequest(*record, request);
-		static std::atomic<bool> loggedDescribe = false, loggedInitialize = false, loggedFormat = false;
-		rhi::FormatSupport support{};
-		if (g_device->Rhi().QueryFormatSupport(format, support) != rhi::Result::Ok) {
-			LogOnce(loggedFormat, request.name, "BasicRHI does not know the format of the image to wrap");
+		const auto wrapped = DescribeWrapped(a_image, a_wrap, a_data, a_name, false);
+		if (!wrapped)
 			return nullptr;
-		}
-		if (!NativeState::FillImage(*record, a_image, request, dxgiFormat, format, support, request.mips, layers, depth, VK_IMAGE_LAYOUT_GENERAL)) {
-			LogOnce(loggedDescribe, request.name, "BasicRHI did not describe the image to wrap");
-			return nullptr;
-		}
-		// Zeroed when there is no data, as D3D11 zeroes a new texture. A deferred wrap leaves both to the graph (WrapFlags::DeferInitialize).
-		if (!deferred && !g_device->Initialize(*record, a_image, request, format, request.mips, layers, depth)) {
+		const auto& [request, record] = *wrapped;
+		// Zeroed without data, as D3D11 does. A deferred wrap leaves it to the graph.
+		if (!deferred && !g_device->Initialize(*record, a_image, request)) {
+			static std::atomic<bool> loggedInitialize = false;
 			LogOnce(loggedInitialize, request.name, "the image to wrap could not be moved into GENERAL or given its contents");
 			return nullptr;
 		}
 		// The caller may use the image on any queue at once, unless it said that it asks first.
 		if (!deferred && a_flags != WrapFlags::ReadyLater && !g_device->creations.Wait(record->readyValue))
 			return nullptr;
-		a_info = {};
-		a_info.kind = NativeResourceKind::Image;
-		a_info.image = record->image;
-		return WrapHandle(record, request, depth, layers);
+		a_info = { .kind = NativeResourceKind::Image, .image = record->image };
+		return WrapHandle(record, request);
 	}
 
 	bool CanWrapGraphTexture(DXGI_FORMAT a_format, UINT a_bindFlags, std::string& a_why)
@@ -523,7 +501,7 @@ namespace RenderGraph::Engine::Native
 			a_why = fmt::format("BasicRHI has no format for {}", Util::FormatName(a_format));
 			return false;
 		}
-		// The record's views would need a swizzle the ORG texture's views do not have (as MakeGraphOwned keeps such textures host-made).
+		// Render graph views have no swizzle.
 		if (support.srvSwizzle) {
 			a_why = fmt::format("{} needs a channel swizzle, which render graph textures do not support here", Util::FormatName(a_format));
 			return false;
@@ -536,44 +514,26 @@ namespace RenderGraph::Engine::Native
 	{
 		if (!g_device || !a_texture)
 			return nullptr;
-		// The texture may move (callers pin those that must not): ORG's mover leaves the new image in Common, as the
-		// record's users take it, and FollowGraphTextures points the record at it. Frame placement places it again; that too is
-		// followed every frame.
+		// The texture may move. FollowGraphTextures points the record at the new image, which ORG leaves in Common.
 		const bool deferred = a_flags == WrapFlags::DeferInitialize;
-		const auto dimension = static_cast<D3D11_RESOURCE_DIMENSION>(a_wrap.dimension);
-		const TextureRequest request = WrapRequestOf(a_wrap, nullptr, a_name);
-		const DXGI_FORMAT dxgiFormat = ResolveTypeless(request.format, request.bindFlags);
-		const rhi::Format format = rhi::helpers::ToRHI(dxgiFormat);
-		const uint32_t depth = dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D ? request.depthOrArraySize : 1;
-		const uint32_t layers = dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D ? 1 : request.depthOrArraySize;
-		static std::atomic<bool> loggedDescribe = false, loggedImport = false, loggedInitialize = false;
-		auto record = MakeWrapRecord(a_name);
-		NoteRequest(*record, request);
-		rhi::FormatSupport support{};
-		if (g_device->Rhi().QueryFormatSupport(format, support) != rhi::Result::Ok) {
-			static std::atomic<bool> loggedFormat = false;
-			LogOnce(loggedFormat, request.name, "BasicRHI does not know the format of the ORG texture to wrap");
+		const auto wrapped = DescribeWrapped(a_texture->GetAPIResource(), a_wrap, nullptr, a_name, true);
+		if (!wrapped)
 			return nullptr;
-		}
-		// The record describes the texture's image as a tracked texture's does: GENERAL, the layout ORG's ledger names Common.
-		if (!NativeState::FillImage(*record, a_texture->GetAPIResource(), request, dxgiFormat, format, support, request.mips, layers, depth,
-				VK_IMAGE_LAYOUT_GENERAL)) {
-			LogOnce(loggedDescribe, request.name, "BasicRHI did not describe the ORG texture to wrap");
-			return nullptr;
-		}
-		// The context's import of the image. Operations name the ledger's own handle; this one is for work outside the ledgers.
+		const auto& [request, record] = *wrapped;
+		static std::atomic<bool> loggedImport = false, loggedInitialize = false;
+		// For work outside the ledgers, which name their own handle.
 		record->resource = ::RenderGraph::ImportRawImage(g_device->Rhi(), record->image, request.name.c_str());
 		if (!record->resource) {
 			LogOnce(loggedImport, request.name, "the ORG texture's image could not be imported for the context");
 			return nullptr;
 		}
-		// Tracked only once graphOwned holds its final value, as FollowRelocations reads them in that order.
+		// graphOwned first: FollowRelocations reads them in that order.
 		record->graphOwned = a_texture;
 		record->ownership = NativeResource::Ownership::Tracked;
 		if (!deferred) {
-			// Registered as owned so the first contents go through the ledger. The caller registers it again with its slot.
+			// Registered so the first contents go through the ledger. The caller registers it again with its slot.
 			NoteOwnedImage(*record);
-			if (!g_device->InitializeTracked(*record, request, format, request.mips, layers, depth)) {
+			if (!g_device->InitializeTracked(*record, request)) {
 				LogOnce(loggedInitialize, request.name, "the ORG texture's first layout could not be written");
 				return nullptr;
 			}
@@ -583,10 +543,8 @@ namespace RenderGraph::Engine::Native
 			std::lock_guard guard(textures.lock);
 			textures.records.push_back(record);
 		}
-		a_info = {};
-		a_info.kind = NativeResourceKind::Image;
-		a_info.image = record->image;
-		return WrapHandle(record, request, depth, layers);
+		a_info = { .kind = NativeResourceKind::Image, .image = record->image };
+		return WrapHandle(record, request);
 	}
 
 	std::uint64_t FollowGraphTexture(const IUnknown* a_texture)
@@ -603,42 +561,23 @@ namespace RenderGraph::Engine::Native
 	{
 		if (!g_device)
 			return nullptr;
-		auto record = MakeWrapRecord(a_name);
-		record->kind = NativeResource::Kind::Buffer;
+		// Filled through ORG, where no census sees it, so it counts as made without data.
+		const auto record = MakeWrapRecord(a_name, a_desc);
 		if (!NativeState::DescribeBuffer(*record, a_buffer)) {
 			static std::atomic<bool> logged = false;
 			LogOnce(logged, a_name ? a_name : "a buffer", "BasicRHI did not describe the buffer to wrap");
 			return nullptr;
 		}
-		record->size = a_desc.ByteWidth;
-		record->bufferDesc = a_desc;
-		// Its owner fills it through ORG (an upload, or a ring chunk's mapping) where no census sees it, so it counts as made without data.
-		record->bindFlags = a_desc.BindFlags;
-		record->d3dUsage = a_desc.Usage;
-		record->dimension = D3D11_RESOURCE_DIMENSION_BUFFER;
-		Tripwire::Options options;
-		options.name = record->name;
-		options.owner = record;
-		return Tripwire::CreateBuffer(a_desc, std::move(options));
+		return Tripwire::CreateBuffer(a_desc, { .name = record->name, .owner = record });
 	}
 
 	winrt::com_ptr<ID3D11Buffer> WrapGeometry(std::shared_ptr<org::RangeItem> a_item, const D3D11_BUFFER_DESC& a_desc, const char* a_name)
 	{
 		if (!g_device || !a_item)
 			return nullptr;
-		auto record = MakeWrapRecord(a_name);
-		record->kind = NativeResource::Kind::Buffer;
-		record->size = a_desc.ByteWidth;
-		record->bufferDesc = a_desc;
-		record->bindFlags = a_desc.BindFlags;
-		record->d3dUsage = a_desc.Usage;
-		record->dimension = D3D11_RESOURCE_DIMENSION_BUFFER;
+		const auto record = MakeWrapRecord(a_name, a_desc);
 		record->geometry = a_item;
-		Tripwire::Options options;
-		options.name = record->name;
-		options.owner = std::move(record);
-		options.geometry = std::move(a_item);
-		return Tripwire::CreateBuffer(a_desc, std::move(options));
+		return Tripwire::CreateBuffer(a_desc, { .name = record->name, .owner = record, .geometry = std::move(a_item) });
 	}
 
 	bool CreateStreamShell(const D3D11_TEXTURE2D_DESC& a_desc, ID3D11Texture2D** a_texture, ID3D11ShaderResourceView** a_view)
@@ -653,10 +592,7 @@ namespace RenderGraph::Engine::Native
 		D3D11_TEXTURE2D_DESC desc = a_desc;
 		if (!desc.MipLevels)
 			desc.MipLevels = FullMipCount(desc.Width, desc.Height, 1);
-		Tripwire::Options options;
-		options.name = record->name;
-		options.owner = std::move(record);
-		auto texture = Tripwire::CreateTexture2D(desc, std::move(options));
+		auto texture = Tripwire::CreateTexture2D(desc, { .name = record->name, .owner = record });
 		winrt::com_ptr<ID3D11ShaderResourceView> view;
 		if (!texture || FAILED(g_device->deviceHandle->CreateShaderResourceView(texture.get(), nullptr, view.put())) || !view)
 			return false;
@@ -675,7 +611,6 @@ namespace RenderGraph::Engine::Native
 			if (std::exchange(record->streamEnabled, true))
 				return E_FAIL;  // already enabled
 		}
-		// The gone callback runs with the view's last reference, before anything could name it again.
 		winrt::com_ptr<IUnknown> tag;
 		tag.attach(new StreamGoneTag(a_gone, a_user));
 		return a_shell->SetPrivateDataInterface(kStreamGoneGuid, tag.get());
@@ -694,11 +629,7 @@ namespace RenderGraph::Engine::Native
 		const auto record = Resolve(a_shell);
 		if (!record || record->kind != NativeResource::Kind::Shell)
 			return nullptr;
-		std::lock_guard guard(record->windowLock);
-		ID3D11ShaderResourceView* window = nullptr;
-		if (record->window)
-			record->window.copy_to(&window);
-		return window;
+		return record->Window().detach();
 	}
 
 	bool DescribeForCommands(rhi::CommandList& a_list, const std::string& a_work, std::span<const rhi::Resource> a_images, void*& a_nativeList, std::vector<ExternalImageInfo>& a_infos,
@@ -708,9 +639,8 @@ namespace RenderGraph::Engine::Native
 			a_why = "no render graph host";
 			return false;
 		}
-		const std::vector<std::uint64_t> states(a_images.size(), OnD3D12() ? 0u : static_cast<std::uint64_t>(VK_IMAGE_LAYOUT_GENERAL));
 		auto views = std::make_shared<ImageViews>();
-		const bool described = DescribeImages(a_list, a_images, states, {}, a_nativeList, a_infos, *views, a_why);
+		const bool described = DescribeImages(a_list, a_images, a_nativeList, a_infos, *views, a_why);
 		a_views = std::move(views);
 		if (described && rhi::notes::For(a_list)) {
 			std::vector<rhi::ResourceHandle> touched;

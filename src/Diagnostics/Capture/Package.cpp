@@ -18,15 +18,14 @@ namespace Diagnostics::Capture
 {
 	namespace
 	{
-		// The files the redaction reads: what a section writes itself, without the Writer.
+		// What the redaction reads of the files a section wrote itself.
 		constexpr std::array<std::string_view, 9> kTextFiles{ ".txt", ".csv", ".tsv", ".json", ".jsonl", ".log", ".ini", ".env", ".md" };
 
 		/**
-		 * @brief Zips a_dir with Windows' tar.exe, from Windows 10 1803. a_zip is beside a_dir. Returns empty on success, or why not.
+		 * @brief Zips a_dir with Windows' tar.exe (Windows 10 1803). a_zip is beside a_dir. Returns empty on success, or why not.
 		 * tar.exe turns its arguments into the system's code page and cannot open a path with other letters, such as those of a user
-		 * name. So it starts in the parent folder, and gets only the capture's own names, which are ASCII.
-		 * The folder is archived by its name from its parent, so every entry is under "<capture name>/". Archived as "." from inside
-		 * it, every entry started with "./", and Windows' Explorer cannot open a zip whose root folder is named ".".
+		 * name. So it starts in the parent folder and gets only the capture's own names, which are ASCII.
+		 * The folder is archived by its name: archived as ".", every entry starts with "./", which Windows' Explorer cannot open.
 		 */
 		std::string Zip(const std::filesystem::path& a_dir, const std::filesystem::path& a_zip)
 		{
@@ -45,7 +44,7 @@ namespace Diagnostics::Capture
 			PROCESS_INFORMATION process{};
 			if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, parent.c_str(), &startup, &process))
 				return std::format("tar.exe did not start (error {})", GetLastError());
-			// It ends with the game, so that nothing holds the folder and the zip at the next start.
+			// It ends with the game, so that nothing holds the files at the next start.
 			const HANDLE job = CreateJobObjectW(nullptr, nullptr);
 			JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
 			limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -114,7 +113,7 @@ namespace Diagnostics::Capture
 			}
 		}
 
-		/** @brief Redacts the text files that were not written through Text. False when a file that may name the user is still in the folder. */
+		/** @brief Redacts the text files that sections wrote themselves. False when a file that may name the user is still in the folder. */
 		bool RedactTheRest()
 		{
 			std::error_code error;
@@ -169,7 +168,7 @@ namespace Diagnostics::Capture
 		}
 
 	private:
-		/** @brief False when the file could not be written. What there is of it is removed. */
+		/** @brief On failure, what there is of the file is removed. */
 		static bool WriteFile(const std::filesystem::path& a_path, std::string_view a_bytes)
 		{
 			std::error_code error;
@@ -223,7 +222,7 @@ namespace Diagnostics::Capture
 		const bool redacted = packager.RedactTheRest();
 		packager.WriteManifest({});
 		const auto zip = std::filesystem::path(s.Dir()).concat(".zip");
-		// It gets its name once it is whole: a game that ends meanwhile leaves the folder and no zip that looks finished.
+		// It gets its name once it is whole, so a game that ends meanwhile leaves no zip that looks finished.
 		const auto unfinished = UnfinishedZip(s.Dir());
 		auto zipError = redacted ? Zip(s.Dir(), unfinished) : std::string("a file that may hold your user name could not be cleaned");
 		std::error_code error;

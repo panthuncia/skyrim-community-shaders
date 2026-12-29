@@ -1,7 +1,6 @@
 #pragma once
 
-// The walk: the frame state both halves read, the per-frame set, the evaluation rounds' results and counters, and the fan-out.
-// A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
+// The frame state both halves read, the per-frame set, and the evaluation rounds' results and counters.
 
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Scene/Coordinator/State/Mirror.h"
@@ -15,60 +14,60 @@ namespace SceneRenderer::Scene
 {
 	struct CoordinatorWalk
 	{
-		// Per-frame entries are walked once per frame input.
+		// They are walked once per frame input.
 		std::uint32_t perFrameFrame = ~0u;
 		bool perFrameWalked = true;
-		// Read once by the walk and reused by the joins, so both halves agree.
-		bool sceneBuilt = false;  // the walk ran: the records are this frame's
+		// Read once by the walk, so the joins agree with it.
+		bool sceneBuilt = false;  // the walk ran
 		bool frameInterior = false;
 		std::array<std::uint32_t, 4> frameDecalBias{};
-		/** @brief The objects whose binding may hold a decal bias mode. A view's forward decals carry only the forward flag. */
+		/** @brief Bindings that may hold a decal bias mode. A view's forward decals carry only the forward flag. */
 		static constexpr std::uint32_t kDecalBindings = kObjectDecal | kObjectForward;
-		/** @brief frameDecalBias in one value, for a binding to compare with. */
+		/** @brief frameDecalBias in one value. */
 		std::uint32_t DecalBiasWitness() const { return frameDecalBias[1] | (frameDecalBias[2] << 8) | (frameDecalBias[3] << 16); }
 		enum PerFrameTrait : std::uint32_t
 		{
-			kTraitEntryClass = 1u << 0,  // a per-frame entry class's entry (a face shape; the report's "face")
-			kTraitOwnerClass = 1u << 1,  // a per-frame owner class's entry (EntryClassContribution::everyFrame; the report's "actor")
+			kTraitEntryClass = 1u << 0,  // a per-frame entry class's, such as a face shape
+			kTraitOwnerClass = 1u << 1,  // a per-frame owner class's, such as an actor (EntryClassContribution::everyFrame)
 			kTraitSkin = 1u << 2,
-			kTraitAnimatedShading = 1u << 3,  // a controller on its shader or alpha property: its shading is named by events, never per frame
-			kTraitMoves = 1u << 4,            // a controller or a non-fixed rigid body on its chain, or a geometry type contribution's mover (its toggle on)
-			kTraitRootMoves = 1u << 5,        // its reference root's subtree moves (RootMoves)
+			kTraitAnimatedShading = 1u << 3,  // a controller on its shader or alpha property. Events name its shading
+			kTraitMoves = 1u << 4,            // a controller or non-fixed rigid body on its chain, or a geometry type contribution's mover
+			kTraitRootMoves = 1u << 5,        // RootMoves
 		};
 		static constexpr std::size_t kFanoutGrain = 64;
 		static constexpr std::size_t kFanoutMinEntries = 128;
-		/** @brief A chunk's counters, merged in chunk order so first-named strings match the serial walk. */
+		/** @brief Merged in chunk order, so first-named strings match the serial walk. */
 		struct EvalCounters
 		{
 			std::array<std::uint32_t, static_cast<std::size_t>(Ineligible::Count)> ineligible{};
 			std::array<std::uint32_t, 64> techniqueRejects{};
-			std::array<std::uint32_t, 16> notTriShapeByType{};                        // NotTriShape verdicts by the geometry's type byte (+0x150)
-			std::uint32_t rootAdmitted = 0;                                           // records of objects Coordinator::RootAdmitted takes without their flags
-			std::uint64_t leafMissing = 0;                                            // leafStats.missing
-			std::array<double, static_cast<std::size_t>(BuildPart::Count)> partMs{};  // the chunk's PartTimer (CS_DCLF_PROFILE)
+			std::array<std::uint32_t, 16> notTriShapeByType{};  // by the geometry's type byte (+0x150)
+			std::uint32_t rootAdmitted = 0;
+			std::uint64_t leafMissing = 0;
+			std::array<double, static_cast<std::size_t>(BuildPart::Count)> partMs{};
 			std::array<double, static_cast<std::size_t>(EvaluateKind::Count)> evaluateKindMs{};
-			CoordinatorMirror::MirrorReadStats mirror;                             // mirrorReadSink
+			CoordinatorMirror::MirrorReadStats mirror;
 			ankerl::unordered_dense::map<const RE::NiAVObject*, bool> rootMotion;  // RootMovesNow's answers
 		};
 		struct TrackedDelta
 		{
-			bool entryClassSet = false;  // resolved once
+			bool entryClassSet = false;
 			Api::EntryClass entryClass = Api::EntryClass::None;
-			bool ownerSet = false;  // resolved once
+			bool ownerSet = false;
 			Extensions::OwnerClassRule owner;
 			bool candidateSet = false;  // classified, or its frame verdict changed
 			std::uint32_t candidateFrame = 0;
 			Ineligible candidateReason = Ineligible::None;
 		};
-		/** @brief Reads only the frozen mirror, the entry's own Tracked and the pass snapshot. Never a table, slot or other entry. */
+		/** @brief Made from the frozen mirror, the entry's own Tracked and the pass snapshot alone. */
 		struct EvalResult
 		{
 			enum class Write : std::uint8_t
 			{
-				None,      // kept by the light path
-				NoLeaf,    // leafWaiting
-				Rejected,  // its verdict gives it no record
-				Record,    // the merge resolves the face, the geometry and the slots
+				None,
+				NoLeaf,
+				Rejected,
+				Record,
 			};
 			EvaluateKind kind = EvaluateKind::Event;
 			bool light = false;
@@ -78,18 +77,18 @@ namespace SceneRenderer::Scene
 			Write write = Write::None;
 			TrackedDelta delta;
 			SceneCapture::LeafView leaf;
-			Ineligible reason = Ineligible::None;  // its bucket
+			Ineligible reason = Ineligible::None;
 			bool shadowOnly = false;
-			bool focusOnly = false;   // with shadowOnly: a hidden actor part, drawn only by focus views (kObjectFocusOnly)
-			bool entryTaken = false;  // a taken entry class's: its snapshot is the merge's (ComponentsResolve)
+			bool focusOnly = false;   // a hidden actor part that only focus views draw (kObjectFocusOnly)
+			bool entryTaken = false;  // a taken entry class's, which the merge resolves (ComponentsResolve)
 			std::uint16_t drawnRanges = 0;
 			bool lodChain = false;
-			bool mapHidden = false;          // under a node the world map hides (kObjectMapHidden)
-			std::uint32_t boneRows = 0;      // 0 without a palette, or with one that does not fit
-			std::uint32_t particleRows = 0;  // a particle member's block of the frame's palettes (its palette rows class's rule)
+			bool mapHidden = false;          // kObjectMapHidden
+			std::uint32_t boneRows = 0;      // 0 without a palette that fits
+			std::uint32_t particleRows = 0;  // its block's, for a particle member
 			std::uint8_t shadowReject = 0;
 			std::uint32_t shadowTechnique = 0;
-			const RE::BSShaderMaterial* shadowMaterial = nullptr;  // the alpha-tested techniques' diffuse
+			const RE::BSShaderMaterial* shadowMaterial = nullptr;  // for the alpha-tested techniques' diffuse
 			ID3D11ShaderResourceView* shadowDiffuse = nullptr;
 			std::array<std::uint32_t, kOcclusionViews> occlusion{};
 			bool classified = false;
@@ -100,27 +99,27 @@ namespace SceneRenderer::Scene
 			const void* moveKey = nullptr;
 			const void* moveKeyOuter = nullptr;
 		};
-		/** @brief What a pass's evaluations read in place of the live toggles and classify inputs, bound over the whole pass. */
+		/** @brief What a pass's evaluations read in place of the live toggles and classify inputs. */
 		struct PassSnapshot
 		{
 			ToggleSet toggles;
 			Extensions::ClassifyInputSet inputs;
 		};
 		PassSnapshot passSnapshot;
-		std::shared_ptr<const FrameGlobals> passGlobals;  // the frame globals the pass binds, on the pool too
+		std::shared_ptr<const FrameGlobals> passGlobals;
 		std::vector<EvalResult> evalResults;
 		std::vector<EvalCounters> evalCounters;
 		struct FanoutStats
 		{
 			std::uint64_t rounds = 0, parallelRounds = 0, entries = 0, parallelEntries = 0, chunks = 0;
 			std::uint64_t joinRounds = 0, joinParallelRounds = 0, joinEntries = 0;
-			std::uint64_t lightMissed = 0;  // light-path entries rewritten in full at the merge
+			std::uint64_t lightMissed = 0;  // rewritten in full at the merge
 			std::uint64_t subtreeRounds = 0, subtreeParallelRounds = 0, subtreeRoots = 0, subtreeParallelRoots = 0, subtreeGeometries = 0;
 			double subtreePrepareMs = 0.0, subtreeMergeMs = 0.0;
 		} fanoutStats;
-		bool fullEvaluation = true;  // a reset, a load or a live toggle: the next delta walk evaluates everything
+		bool fullEvaluation = true;  // after a reset, a load or a live toggle
 		std::uint32_t walkSerial = 0;
-		/** @brief The per-frame entries with their addresses, trusted only while trackedLayout equals perFrameLayout. */
+		/** @brief Its addresses are trusted only while trackedLayout equals perFrameLayout. */
 		struct PerFrameItem
 		{
 			RE::BSGeometry* geometry = nullptr;

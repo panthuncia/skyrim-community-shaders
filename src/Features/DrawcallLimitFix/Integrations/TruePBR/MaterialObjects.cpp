@@ -1,6 +1,6 @@
-// TruePBR's hybrid material objects: a non-PBR mesh whose projected material has a PBR configuration. TruePBR marks the mesh's
-// geometry with the configuration's index when it clones the model. The join reads the mark, the object's projected colour row
-// carries the index, and the values are a table every colour draw can read at t28.
+// TruePBR's hybrid material objects: a non-PBR mesh whose projected material has a PBR configuration. TruePBR marks the mesh's geometry
+// with the configuration's index when it clones the model. The object's projected colour row carries the index into a table
+// (Lighting.hlsl, DCLFMaterialObjects).
 
 #include "Features/DrawcallLimitFix/Integrations/TruePBR/TruePBRIntegration.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
@@ -9,7 +9,6 @@
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Runtime/KeptState.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
 #include "TruePBR.h"
 
@@ -47,7 +46,6 @@ namespace DCLF::Integrations::TruePBR
 				rows.resize(count, Row{});
 				producedRows.MarkRange(first, count - first);
 			}
-			// Each menu edit publishes a new table.
 			if (!table)
 				return;
 			for (std::size_t i = 0; i < table->size(); ++i) {
@@ -87,6 +85,6 @@ namespace DCLF::Integrations::TruePBR
 			.send = &Send,
 			.require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; },
 			.postRows = [] { return RowCount(globals::features::truePBR.hybridMaterials.load().get()); } });
-		a_context.RegisterFrameBinding({ .name = "pbr material objects SRV", .textureRegister = kMaterialObjectsRegister, .select = &Select });
+		a_context.RegisterFrameBinding({ .name = "pbr material objects SRV", .textureRegister = 28, .select = &Select });
 	}
 }

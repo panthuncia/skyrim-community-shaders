@@ -1,6 +1,5 @@
-// The CPU-driven pipeline's shadow site. It draws the shadow views and occlusion maps at shadow-maps.after, as the GPU
-// path's shadows.view pass does. Each view's casters go into its map's slice, which is loaded and stored. Bias and cull state come from each lane's
-// pipeline.
+// The CPU-driven pipeline's shadow site, at shadow-maps.after. Each view's casters go into its map's slice, with the bias and cull state
+// of each lane's pipeline.
 
 #include "SceneRenderer/Render/Direct/ShadowSite.h"
 #include "RenderGraph/Backend.h"
@@ -11,7 +10,6 @@
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
-#include "SceneRenderer/Settings/Toggles.h"
 #include "Utils/Zones.h"
 
 #include <Resources/Buffers/Buffer.h>
@@ -32,13 +30,10 @@ namespace SceneRenderer::Direct::detail
 {
 	namespace
 	{
-		/**
-		 * @brief A DSV per slice of each imported shadow map, in DCLF's own heap. Made once per import set, and the old ones
-		 * are kept alive by the frame slot that replaced them.
-		 */
+		/** @brief A DSV per slice of each imported shadow map. The frame slot that replaced old ones keeps them alive. */
 		struct ShadowTargets
 		{
-			// Held as long as the views and used as their key, since an import's address can be reused by the next one.
+			// Held as the views' key too, since the next import can reuse an address.
 			std::array<std::shared_ptr<org::GloballyIndexedResource>, Draws::kShadowDepthTargets> depth{};
 			std::array<std::uint32_t, Draws::kShadowDepthTargets> layers{};
 			std::array<std::uint32_t, Draws::kShadowDepthTargets> first{};  // its slice 0's DSV in the heap
@@ -47,7 +42,6 @@ namespace SceneRenderer::Direct::detail
 			rhi::DescriptorHeapPtr dsvHeap;
 		};
 
-		/** @brief One view's rendering: its map's slice and its viewport there. */
 		struct ShadowPass
 		{
 			SiteView* view = nullptr;
@@ -56,28 +50,28 @@ namespace SceneRenderer::Direct::detail
 			std::uint32_t x = 0, y = 0, width = 0, height = 0;
 			float minDepth = 0.0f, maxDepth = 1.0f;
 			bool occlusion = false;
-			bool clear = false;  // the engine's occlusion mask target: nothing clears it before this pass
+			bool clear = false;  // for the engine's occlusion mask target, which nothing clears before this pass
 		};
 
-		/** @brief A shadow run's own state, released with the run. */
+		/** @brief Released with the run. */
 		struct ShadowState
 		{
 			std::shared_ptr<const Draws::ShadowFrame> shape;  // the bindings point into it
 			std::shared_ptr<const Draws::ShadowResources> resources;
 			std::shared_ptr<const ShadowTargets> targets;
 			std::vector<Draws::SunEntryProcess> sunEntry;  // the sun views' full-frustum processes
-			std::shared_ptr<const StrictGates> strict;     // null for none
+			std::shared_ptr<const StrictGates> strict;
 			// Per view, never moved, because the bindings and site views point into them.
 			std::deque<std::vector<std::uint32_t>> mapRows;
 			std::deque<RecordBindings> bindings;
 			std::vector<ShadowPass> passes;  // in the latch's order, placement views then occlusion maps
 		};
 
-		/** @brief Render thread: the shadow maps' DSVs, made once per import set. */
+		/** @brief Render thread. */
 		std::shared_ptr<const ShadowTargets> ShadowTargetsOf(FrameSlot& a_slot, const Draws::ShadowResources& a_resources)
 		{
 			static std::shared_ptr<const ShadowTargets> current;
-			// A new version of an engine target's slot is a new image, so it gets new views.
+			// A new version of an engine target's slot is a new image.
 			std::array<std::shared_ptr<org::GloballyIndexedResource>, Draws::kShadowDepthTargets> depths{};
 			for (std::size_t t = 0; t < depths.size(); ++t)
 				depths[t] = a_resources.depth[t].Current();
@@ -109,7 +103,6 @@ namespace SceneRenderer::Direct::detail
 					continue;
 				targets->formats[t] = a_resources.depth[t].Format();
 				targets->resources[t] = depth->GetAPIResource().GetHandle();
-				// A DSV per array layer, matching the graph's declared views.
 				const std::uint32_t layers = std::max(1u, targets->layers[t]);
 				for (std::uint32_t slice = 0; made && slice < layers; ++slice) {
 					rhi::DsvDesc desc{};
@@ -126,10 +119,7 @@ namespace SceneRenderer::Direct::detail
 			return current;
 		}
 
-		/**
-		 * @brief A view's map row: each key slot's pipeline under the view's mode and rasterizer state. ~0u for a pipeline past the
-		 * published set, whose draws are skipped as the GPU path's buckets leave them out.
-		 */
+		/** @brief A view's map row: each key slot's pipeline under the view's mode and state. ~0u for one past the published set, not drawn. */
 		void MapRowOf(const Draws::RowBuckets& a_row, std::vector<std::uint32_t>& a_out)
 		{
 			a_out.assign(a_row.bucketOfSlot.size(), ~0u);
@@ -146,7 +136,6 @@ namespace SceneRenderer::Direct::detail
 		const auto* state = static_cast<const ShadowState*>(a_run.shadowState.get());
 		if (!state)
 			return;
-		// Each view gets its own rendering in the latch's order, its slice loaded and stored.
 		for (const auto& pass : state->passes) {
 			rhi::DepthAttachment depth{};
 			depth.dsv = pass.dsv;
@@ -184,7 +173,6 @@ namespace SceneRenderer::Direct
 			return;
 		const auto& shape = *a_inputs.shape;
 		const auto& resources = *a_inputs.resources;
-		// Every site of the frame draws with the pool's first indices from the frame's first drawing commit.
 		TakePoolFirsts(*slot, resources.pool.get());
 		TracyCZoneN(sState, "CS.DCLF.Cpu.Shadow.State", true);
 		auto& run = NewBareRun(*slot, Site::Shadow);
@@ -196,7 +184,6 @@ namespace SceneRenderer::Direct
 		if (resources.scene)
 			state->strict = FrameStrictGates(*resources.scene, slot->sceneFrame);
 		run.shadowState = state;
-		// What every view's recordings bind: the shape's heaps and shadow set, the index pool and the slot's first indices.
 		RecordBindings common{};
 		common.resourceHeap = shape.resourceHeap;
 		common.samplerHeap = shape.samplerHeap;
@@ -212,7 +199,6 @@ namespace SceneRenderer::Direct
 		const auto& targets = *state->targets;
 		const bool drawable = shape.indirect.valid && common.indexPool.valid() && shape.rows;
 		// D3D12's layout holds root constants only, so a view's push words name its blocks by ref and by view.
-		// Vulkan's layout reads the shape's addresses.
 		const bool d3d12 = ::RenderGraph::Backend::IsD3D12();
 		RenderGraph::BufferRef viewBlocksRef{};
 		if (d3d12 && drawable) {
@@ -241,7 +227,6 @@ namespace SceneRenderer::Direct
 			auto& mapRow = state->mapRows.emplace_back();
 			MapRowOf((*shape.rows)[latched.index], mapRow);
 			auto& bindings = state->bindings.emplace_back(common);
-			// The view's own push words, so its recording stays valid as long as the shape.
 			static_assert(std::tuple_size_v<decltype(view.push)> == std::tuple_size_v<decltype(bindings.shadowPush)>);
 			std::copy(view.push.begin(), view.push.end(), bindings.shadowPush.begin());
 			if (d3d12) {
@@ -280,13 +265,7 @@ namespace SceneRenderer::Direct
 			state->passes.push_back(pass);
 		}
 		DCLF_ZONE_NAMED(sCull, "CS.DCLF.Cpu.Shadow.OnCullFrame", true);
-		OnCullFrame(*slot, [slot, run = &run](const std::shared_ptr<const CullFrame>& a_frame) {
-			run->cullFrame = a_frame;
-			DispatchSiteCulls(*slot, [slot, run, a_frame] {
-				for (auto* view : run->views)
-					DispatchCulls(*slot, *run, *view, a_frame);
-			});
-		});
+		CullWithFrame(*slot, run);
 		SetPending(run);
 	}
 }

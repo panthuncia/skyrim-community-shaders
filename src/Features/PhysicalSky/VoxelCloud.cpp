@@ -141,7 +141,7 @@ void VoxelCloudManager::TakeLoaded()
 	if (auto files = assetRead.Take()) {
 		assets = std::move(files->assets);
 		error = std::move(files->error);
-		// The volumes may have changed too. The old ones draw until the new ones are there.
+		// The volumes may have changed too. The old ones draw until then.
 		std::erase_if(resources, [this](const auto& item) { return !assets.contains(item.first); });
 		for (auto& [id, resource] : resources)
 			resource.attempted = false;
@@ -166,7 +166,6 @@ void VoxelCloudManager::TakeLoaded()
 			fail(volumes->error);
 		changed = true;
 	}
-	// The placements are set up again.
 	if (changed) {
 		key.clear();
 		lightingValid = false;
@@ -183,7 +182,6 @@ VoxelCloudManager::Resource& VoxelCloudManager::LoadResource(const std::string& 
 			try {
 				volumes.views = { LoadVolume(AssetPath(id, modeling), true), LoadVolume(AssetPath(id, distance), true) };
 			} catch (const std::exception& exception) {
-				volumes.views = {};
 				volumes.error = exception.what();
 			}
 			return volumes;
@@ -306,8 +304,19 @@ void VoxelCloudManager::Update(const SceneBlend& selection, const std::string& w
 	}
 	if (clouds.active.empty())
 		return;
-	// The lighting cache exists before the first cloud pass, which reads it as an input.
-	EnsureLighting();
+	// Made before the first cloud pass, which reads it.
+	const UINT slices = clouds.Count() * 32u;
+	if (!lighting || lighting->Desc().ArraySize != slices) {
+		D3D11_TEXTURE2D_DESC desc{};
+		desc.Width = desc.Height = 256;
+		desc.ArraySize = slices;
+		desc.MipLevels = desc.SampleDesc.Count = 1;
+		desc.Format = DXGI_FORMAT_R16_FLOAT;
+		desc.Usage = D3D11_USAGE_DEFAULT;
+		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		lighting = CloudMaps::MakeTexture2D(desc, "PhysicalSky::VoxelCloudLighting", true);
+		lightingValid = false;
+	}
 	if (bindings != previousBindings || lighting != previousLighting)
 		++mapSet;
 }
@@ -326,7 +335,7 @@ std::optional<std::array<uint32_t, 2>> VoxelCloudManager::PlanLighting(const Vox
 	}
 	const bool changed = geometry.size() != lightingGeometry.size() ||
 	                     std::memcmp(geometry.data(), lightingGeometry.data(), geometry.size() * sizeof(VoxelCloudData)) != 0;
-	// A new array size is a new lighting texture, whose contents are not valid yet.
+	// A new array size means a new texture.
 	const uint32_t slices = drawn.Count() * 32u;
 	if (plannedSlices != slices) {
 		plannedSlices = slices;
@@ -347,24 +356,6 @@ std::optional<std::array<uint32_t, 2>> VoxelCloudManager::PlanLighting(const Vox
 	lightingRemaining -= count;
 	lightingValid = true;
 	return update;
-}
-
-void VoxelCloudManager::EnsureLighting()
-{
-	if (clouds.active.empty())
-		return;
-	const UINT slices = clouds.Count() * 32u;
-	if (!lighting || lighting->Desc().ArraySize != slices) {
-		D3D11_TEXTURE2D_DESC desc{};
-		desc.Width = desc.Height = 256;
-		desc.ArraySize = slices;
-		desc.MipLevels = desc.SampleDesc.Count = 1;
-		desc.Format = DXGI_FORMAT_R16_FLOAT;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		lighting = CloudMaps::MakeTexture2D(desc, "PhysicalSky::VoxelCloudLighting", true);
-		lightingValid = false;
-	}
 }
 
 Util::ScreenRect VoxelCloudSet::ScreenRect(float bottomZ, uint32_t width, uint32_t height) const

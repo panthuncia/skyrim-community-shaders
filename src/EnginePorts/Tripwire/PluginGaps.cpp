@@ -35,7 +35,6 @@ namespace RenderGraph::Engine::Tripwire::PluginGaps
 			}
 		};
 
-		/** @brief One kind of call one plugin did not get, from any of its call sites. */
 		struct Gap
 		{
 			std::string what;

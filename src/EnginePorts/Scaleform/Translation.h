@@ -1,7 +1,6 @@
 #pragma once
 
-// The translation of GRenderer calls into the graph's display list, which the renderer's vtable slots (Renderer.cpp) drive. For
-// Renderer.cpp and Translation.cpp only.
+// Turns the UI stream's GRenderer calls into the graph's display list on the render owner. For Renderer.cpp and Translation.cpp only.
 
 #include "EnginePorts/Scaleform/Display.h"
 #include "EnginePorts/Scaleform/GRendererLayout.h"
@@ -113,23 +112,19 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		return reinterpret_cast<Fn>(g_original[a_slot + 1]);
 	}
 
-	/**
-	 * @brief The census of what became of each display, with left-out draws and segments counted by reason. A refused display is
-	 * not drawn. Any thread.
-	 */
+	/** @brief What became of the displays since start. Any thread. */
 	struct Counters
 	{
-		std::atomic<std::uint64_t> graph{ 0 }, mixed{ 0 }, lost{ 0 }, segments{ 0 };
-		std::atomic<std::uint64_t> scratchSegments{ 0 };  // into a scratch image, for a GFx render target or a filter pass
-		std::mutex mutex;                                 // guards reasons
-		std::map<std::string, std::uint64_t> reasons;     // a whole display counts once
-		// Seen counts: translated 3D draws, filter draws, pushed targets and display target switches inside displays.
+		std::atomic<std::uint64_t> graph{ 0 }, mixed{ 0 }, lost{ 0 }, segments{ 0 };  // mixed: with draws left out
+		std::atomic<std::uint64_t> scratchSegments{ 0 };                              // into a scratch image
+		std::mutex mutex;                                                             // guards reasons
+		std::map<std::string, std::uint64_t> reasons;                                 // a whole display counts once
 		std::atomic<std::uint64_t> draws3D{ 0 }, blurs{ 0 }, colorMatrices{ 0 }, pushes{ 0 }, displayTargets{ 0 };
 	};
 
 	Counters& Count();
 
-	/** @brief A vertex or index array a segment sets. GFx's memory is valid only while set, so it is copied at its first draw. */
+	/** @brief A vertex or index array a segment sets. It is staged at its first draw. */
 	struct ArrayUse
 	{
 		const void* source = nullptr;
@@ -143,11 +138,10 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		bool active = false;
 		Display display;
 		std::vector<ArrayUse> arrays;
-		std::int32_t vertexArray = -1;  // the ArrayUse the renderer's vertex fields hold now
-		std::int32_t indexArray = -1;   // and its index fields
+		std::int32_t vertexArray = -1;  // indices into arrays
+		std::int32_t indexArray = -1;
 		std::uint32_t blendMode = 0;
-		// The renderer's blend stack at +0x728, holding the mode before each push.
-		std::vector<std::uint32_t> blendStack;
+		std::vector<std::uint32_t> blendStack;  // the mode before each push
 		bool inMask = false;
 		std::int32_t maskLevel = 0;
 		Stencil stencil = Stencil::Off;
@@ -155,7 +149,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		float viewMatrix[6]{};
 		float texgen[4][4]{};  // the renderer keeps these between draws and displays
 		std::unordered_map<ID3D11ShaderResourceView*, std::int32_t> textureIndex;
-		/** @brief A render target GFx pushed inside the display, drawn into a scratch image. Holds what PopRenderTarget restores. */
+		/** @brief What PopRenderTarget restores. */
 		struct TargetFrame
 		{
 			float viewport[4];
@@ -178,12 +172,11 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		std::vector<Redirect> redirects;
 		std::uint64_t redirectSerial = 0;
 		std::uint32_t pinnedScratch = 0;  // one bit per scratch image a filter holds between its passes
-		// One bit per scratch image a segment was drawn into since AcquireScratch gave it out. Without it the image holds what an earlier
-		// target or frame left, so nothing may read it, and the next segment into it clears it.
+		// One bit per scratch image a segment was drawn into since AcquireScratch gave it out. The others hold what an earlier target left, so
+		// nothing may read them, and the next segment into one clears it.
 		std::uint32_t scratchFilled = 0;
 		std::uint32_t leftOut = 0;
-		// The pixel stage last bound, for a draw with the fill off, since ApplyFillStyle sets nothing then.
-		// pixelKind 0 means none known yet.
+		// The pixel stage last bound, which a draw with the fill off uses again. pixelKind 0: none yet.
 		struct BoundFill
 		{
 			std::uint8_t pixelKind = 0;
@@ -196,20 +189,16 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		std::uint8_t boundVertexKind = 1;  // DrawIndexedTriList keeps it for some draws
 	};
 
-	/** @brief The display the UI stream's replay is in. */
 	Capture& Current();
 
 	bool Capturing();
 
 	std::uint32_t IndexSize(std::uint32_t a_dxgiFormat);
 
-	/** @brief Draws the segment on the graph, or counts it left out. A refusal not caused by schedule lag is a mismatch. */
+	/** @brief Draws the segment on the graph, or counts it left out. */
 	void Flush();
 
-	/**
-	 * @brief A pushed target's frame as CS keeps it: the D3D1x push saves the target and the 3D matrices (SE 82887),
-	 * and the pop sets them back (SE 82882).
-	 */
+	/** @brief What the D3D1x push saves (SE 82887) and the pop sets back (SE 82882). */
 	struct PushedFrame
 	{
 		void* target = nullptr;
@@ -218,7 +207,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		const float* world = nullptr;
 	};
 
-	/** @brief GFx's render target stack, which the D3D1x renderer keeps at +0x740 and +0x748. Any thread GFx renders on. */
+	/** @brief GFx's render target stack, on the UI producer. */
 	struct NativeTargetStack
 	{
 		void* current = nullptr;
@@ -227,13 +216,12 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	NativeTargetStack& NativeTargets();
 
-	/** @brief A GFx render target's views: the RTV at +0x50 and the DSV at +0x58. */
+	/** @brief A GFx render target's views. */
 	bool ReadTargetViews(void* a_target, DisplayTargets& a_out);
 
-	/** @brief The views of GFx's current render target (NativeTargets). */
+	/** @brief The views of GFx's current render target. */
 	bool ReadCurrentTarget(DisplayTargets& a_out);
 
-	/** @brief What ReadEngineTargets found. */
 	enum class EngineTargets : std::uint8_t
 	{
 		Read,      // the shadow state's target and depth
@@ -242,10 +230,8 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	};
 
 	/**
-	 * @brief The targets UI::DrawInterface bound, read from the engine's shadow state where DrawInterface
-	 * leaves its target. At record time DrawInterface is a game-side producer, so those are capture-point reads. A
-	 * record-only stream reads them at its replay instead (a_atReplay), on the render owner. a_target is the colour target when the
-	 * caller knows it, and kNONE to read it from the shadow state.
+	 * @brief The targets UI::DrawInterface bound, from the engine's shadow state: at record time, a capture point, or at the replay of a
+	 * record-only stream (a_atReplay), on the render owner. a_target is the colour target when the caller knows it.
 	 */
 	EngineTargets ReadEngineTargets(DisplayTargets& a_out, bool a_atReplay, RE::RENDER_TARGET a_target = RE::RENDER_TARGET::kNONE);
 
@@ -254,37 +240,31 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	void ClearDisplay();
 
-	/** @brief Ends the display in progress. */
+	/** @brief Draws the last segment and ends the display in progress. */
 	void FinishCapture();
 
 	/**
-	 * @brief BeginDisplay (SE 82819 / AE 84942) on the render owner. a_targets is null when no target is bound, and the display
-	 * is then counted lost. Draws the background, which leaves the identity matrix set.
+	 * @brief BeginDisplay (SE 82819 / AE 84942). a_targets is null when no target is bound, and the display is then counted lost. Draws
+	 * the background, which leaves the identity matrix set.
 	 */
 	void TranslateBeginDisplay(RendererState& a_state, std::uint32_t a_background, const Viewport& a_viewport, float a_x0, float a_x1, float a_y0, float a_y1,
 		const DisplayTargets* a_targets);
 
 	/**
-	 * @brief Render owner: a texture of other plugins' draws (a UI layer, ForeignDraws::UiLayerView) that the next BeginDisplay draws
-	 * first, under its background and movie, as the engine would have shown draws made before that display. It covers the screen:
-	 * the display's viewport reads the matching part of it. The texture holds premultiplied colour at the swap chain's size. A null
-	 * view, a display that is refused, empty or a render texture's, drops it.
+	 * @brief Other plugins' draws made before the next display (ForeignDraws::UiLayerView), which draws them under its background. The
+	 * texture covers the screen and holds premultiplied colour. A display that is refused or a render texture's drops it.
 	 */
 	void QueueForeignLayer(winrt::com_ptr<ID3D11ShaderResourceView> a_view);
 
-	/** @brief EndDisplay on the render owner: the last segment is drawn. */
 	void TranslateEndDisplay();
 
 	/** @brief Whether SetDisplayRenderTarget splits the display: inside a captured display, outside any pushed target. */
 	bool TakesDisplayTarget();
 
-	/**
-	 * @brief SetDisplayRenderTarget inside a display, after the segment so far was drawn. The rest draws onto the new target,
-	 * a_targets, or is left out when it has no view.
-	 */
+	/** @brief Call after Flush. The rest of the display draws onto a_targets, or is left out when that is null. */
 	void TranslateSetDisplayTarget(const DisplayTargets* a_targets);
 
-	/** @brief A pushed render target: its texture and the size its pusher asked for (+0x38, +0x60, +0x64). */
+	/** @brief A pushed render target: its texture and the size its pusher asked for. */
 	struct PushedTarget
 	{
 		RE::GTexture* texture = nullptr;
@@ -294,28 +274,21 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	PushedTarget ReadPushedTarget(void* a_target);
 
-	/**
-	 * @brief PushRenderTarget (SE 82887 / AE 85004) inside a captured display, after the segment so far was drawn. Draws until
-	 * the matching pop go into a cleared scratch image on the graph.
-	 */
+	/** @brief PushRenderTarget (SE 82887 / AE 85004), after Flush. Draws until the matching pop go into a cleared scratch image. */
 	void TranslatePushRenderTarget(const RendererState& a_state, const float* a_frame, const PushedTarget& a_target);
 
 	/** @brief Whether PopRenderTarget pops a target the capture pushed. */
 	bool TakesPop();
 
-	/** @brief PopRenderTarget (SE 82882 / AE 85001), after the pushed segment was drawn. Resumes the interrupted one. */
+	/** @brief PopRenderTarget (SE 82882 / AE 85001), after Flush. */
 	void TranslatePopRenderTarget();
 
-	/** @brief DrawBlurRect inside a captured display. */
 	void TranslateBlurRect(RendererState& a_state, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const void* a_params);
 
-	/**
-	 * @brief DrawColorMatrixRect as a graph draw with FILTER 23, or 24 for Multiply and Darken. The constants match what the
-	 * D3D1x renderer writes at SE 82837. A source the graph cannot read is left out.
-	 */
+	/** @brief DrawColorMatrixRect (SE 82837). */
 	void CaptureColorMatrix(RendererState& a_state, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const float* a_matrix);
 
-	/** @brief GRenderer::BlurFilterParams, 17 dwords. DrawBlurRect (SE 82836) reads them from its fifth argument. */
+	/** @brief GRenderer::BlurFilterParams. */
 	struct BlurParams
 	{
 		std::uint32_t flags;
@@ -328,12 +301,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		float cxform[8];  // rMul, rAdd, gMul, gAdd, bMul, bAdd, aMul, aAdd
 	};
 	static_assert(sizeof(BlurParams) == 0x44);
-
-	/** @brief PushBlendMode inside a captured display (BlendStackPush). */
-	void TranslatePushBlendMode(std::uint32_t a_mode);
-
-	/** @brief PopBlendMode inside a captured display (BlendStackPop). */
-	void TranslatePopBlendMode();
 
 	void TranslateDrawIndexedTriList(RendererState& a_state, std::int32_t a_base, std::int32_t a_start, std::int32_t a_triangles);
 

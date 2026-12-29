@@ -1,24 +1,18 @@
-// The write hooks' values (SceneWrites.h) against a small engine: whatever one thread does between two steps of another, the lane ends with what
-// the engine holds.
+// The write hooks' values (SceneWrites.h): whatever one thread does between two steps of another, the lane ends with what the engine holds.
 
 #include "SceneRenderer/Gpu/SceneTree.h"
 #include "SceneRenderer/Gpu/SceneWrites.h"
 
 #include <ORGModuleServices/Async/ThreadLogs.h>
 
-#ifndef NOMINMAX
-#	define NOMINMAX
-#endif
-#include <Windows.h>
+#include "Fibers.h"
+
 #include <process.h>
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
-#include <functional>
 #include <map>
-#include <memory>
-#include <random>
 #include <set>
 #include <string>
 #include <thread>
@@ -29,20 +23,15 @@ namespace
 	using namespace SceneRenderer;
 	using namespace SceneRenderer::ScenePublish;
 
-	std::string g_case;
 	bool g_mutated = false;
 	// The exit code of a mutated run that a check stopped. A crash has another one.
 	constexpr int kNoticed = 2;
 
-	void Require(bool a_holds, const char* a_what)
+	void Expect(bool a_holds, const char* a_what)
 	{
-		if (a_holds)
-			return;
-		if (g_mutated)
+		if (!a_holds && g_mutated)
 			std::_Exit(kNoticed);
-		std::fprintf(stderr, "SceneWritesTests: %s (%s)\n", a_what, g_case.c_str());
-		std::fflush(stderr);
-		std::abort();
+		Require(a_holds, a_what);
 	}
 
 	struct TreeTypes
@@ -54,7 +43,7 @@ namespace
 	};
 	using Tree = SceneTree<TreeTypes>;
 
-	// What the hooks log. A property has two parts, whose writers report one each.
+	// A property has two parts, whose writers report one each.
 	struct NodeWrite
 	{
 		int bound = 0;
@@ -138,7 +127,7 @@ namespace
 		static void Put(Property& a_value, const AlphaWrite& a_write, Bytes) { a_value.alpha = a_write.alpha; }
 	};
 
-	/** @brief What a reader of the values has: it must never miss a change. */
+	/** @brief A reader of the values, which must never miss a change. */
 	struct Out
 	{
 		std::map<const void*, int> nodes;
@@ -169,7 +158,7 @@ namespace
 		}
 	};
 
-	// The mutations that the tests have to notice. main runs each in a process of its own.
+	// The mutations to notice. main runs each in a process of its own.
 	enum class Wrong
 	{
 		None,
@@ -201,7 +190,7 @@ namespace
 		std::uint32_t kind = 0;
 	};
 
-	struct World
+	struct World : Fibers
 	{
 		struct Property
 		{
@@ -248,7 +237,6 @@ namespace
 		struct Tag;
 		using Logs = org::async::ThreadLogs<Tag, KeyWrite, ObjectWrite<NodeWrite>, ObjectWrite<PlaceWrite>, ObjectWrite<PointersWrite>, ObjectWrite<FlagsWrite>, ObjectWrite<AlphaWrite>>;
 
-		std::mt19937 random;
 		std::vector<std::unique_ptr<Object>> objects;
 		std::vector<std::unique_ptr<Property>> properties;
 		std::uint64_t number = 0;
@@ -263,16 +251,16 @@ namespace
 		LatestValues<Types> values;
 		Out out;
 		std::vector<LatestValues<Types>::OwedRead> owed;
-		int next = 2;          // the next value written
+		int next = 2;
 		bool editing = false;  // a thread edits the graph
 		int walks = 0;         // threads that update a subtree: the engine doesn't take one apart meanwhile
 		bool cutting = false;  // the main thread is at its cut
 		std::uint64_t time = 0;
 
-		const bool narrow;  // all that happens, happens to two objects, so that many threads meet at one value
+		const bool narrow;  // everything happens to two objects, so that many threads meet at one value
 
 		World(unsigned a_seed, bool a_narrow) :
-			random(a_seed), narrow(a_narrow)
+			Fibers(a_seed, 3), narrow(a_narrow)
 		{
 			for (int n = 0; n < 4; ++n)
 				properties.push_back(std::make_unique<Property>());
@@ -297,7 +285,6 @@ namespace
 			(void)Logs::TakeAll([](const auto&, auto) {});
 		}
 		int Any() { return narrow ? 1 + Pick(2) : 1 + Pick(13); }
-		int Pick(int a_count) { return static_cast<int>(random() % static_cast<unsigned>(a_count)); }
 		bool InWorld(const Object& a_object)
 		{
 			const Object* top = &a_object;
@@ -313,78 +300,18 @@ namespace
 				Under(*child, a_visit);
 		}
 
-		// ---- The engine's threads: fibers, each of which may stop at any Step while others go on ----
-
-		struct Thread
-		{
-			World* world = nullptr;
-			void* fiber = nullptr;
-			std::function<void()> runs;
-			bool done = false;
-		};
-		std::vector<std::unique_ptr<Thread>> running;
-		Thread* current = nullptr;  // null: the test itself, or nothing runs beside it
-		void* scheduler = nullptr;
-		bool forced = false;  // the test says who goes on: every Step stops
-
-		static void __stdcall Run(void* a_thread)
-		{
-			auto& thread = *static_cast<Thread*>(a_thread);
-			thread.runs();
-			thread.done = true;
-			thread.world->Stop();
-		}
-		void Stop() { SwitchToFiber(scheduler); }
-		/** @brief Between two steps of a thread: others may go on meanwhile. */
-		void Step()
-		{
-			if (current && (forced || Pick(3) == 0))
-				Stop();
-		}
-		Thread& Start(std::function<void()> a_runs)
-		{
-			scheduler = GetCurrentFiber();
-			auto& thread = *running.emplace_back(std::make_unique<Thread>());
-			thread.world = this;
-			thread.runs = std::move(a_runs);
-			thread.fiber = CreateFiber(64 * 1024, &Run, &thread);
-			Require(thread.fiber, "no fiber");
-			return thread;
-		}
-		/** @brief a_thread goes on to its next stop. */
-		void Resume(Thread& a_thread)
-		{
-			current = &a_thread;
-			SwitchToFiber(a_thread.fiber);
-			current = nullptr;
-			if (!a_thread.done)
-				return;
-			DeleteFiber(a_thread.fiber);
-			std::erase_if(running, [&](const auto& a_one) { return a_one.get() == &a_thread; });
-		}
-		/** @brief a_thread goes on until a_holds, or to its end without one. */
+		/** @brief To its end without a_holds. */
 		void Until(Thread& a_thread, const std::function<bool()>& a_holds)
 		{
 			while (!a_holds()) {
-				Require(std::ranges::any_of(running, [&](const auto& a_one) { return a_one.get() == &a_thread; }), "a thread ended before its stop");
+				Expect(Runs(a_thread), "a thread ended before its stop");
 				Resume(a_thread);
 			}
 		}
 		void Finish(Thread& a_thread)
 		{
-			while (std::ranges::any_of(running, [&](const auto& a_one) { return a_one.get() == &a_thread; }))
+			while (Runs(a_thread))
 				Resume(a_thread);
-		}
-		/** @brief a_count threads, a few at a time, in any order of their steps. */
-		void Threads(int a_count)
-		{
-			while (a_count || !running.empty()) {
-				if (a_count && (running.empty() || (running.size() < 5 && Pick(4) == 0))) {
-					(void)Start([this] { One(); });
-					--a_count;
-				}
-				Resume(*running[static_cast<std::size_t>(Pick(static_cast<int>(running.size())))]);
-			}
 		}
 		void One()
 		{
@@ -428,7 +355,7 @@ namespace
 
 		// ---- The hooks ----
 
-		/** @brief a_read() as a_key's next read: its write, and whether it repeats the one before it. */
+		/** @brief a_key's next read: its write, and whether it repeats the one before it. */
 		template <class ReadValue>
 		auto Ordered(const void* a_key, std::uint64_t a_number, bool& a_repeats, ReadValue&& a_read)
 		{
@@ -558,7 +485,7 @@ namespace
 			const auto taken = Number();
 			LogProperty(a_geometry.property, taken);
 			Step();
-			// Another swap may have come since: that one logs its property.
+			// A later swap logs its own property.
 			Log(&a_geometry, taken, false, [&] { return PointersWrite{ a_geometry.property }; });
 			LetGo(hold);
 		}
@@ -604,7 +531,7 @@ namespace
 			for (const auto& [key, end, geometry, watched] : attached.objects) {
 				Step();
 				const auto& object = *static_cast<const Object*>(key);
-				Require(watched || !object.Watched(), "an attach doesn't know a watched object");
+				Expect(watched || !object.Watched(), "an attach doesn't know a watched object");
 				const auto seed = [&](auto& a_out, const void* a_of, auto&& a_read) {
 					bool repeats = false;
 					const auto write = Ordered(a_of, a_number, repeats, a_read);
@@ -653,7 +580,7 @@ namespace
 			if (a_own)
 				*a_own = { a_number, std::move(attached) };
 		}
-		/** @brief The engine hangs a_object under a_above, and the hook after it. Whether that brought it into the world. */
+		/** @brief Whether that brought it into the world. */
 		bool Attach(Object& a_object, Object& a_above, std::uint32_t a_thread, OwnAttach& a_own)
 		{
 			a_above.children.push_back(&a_object);
@@ -681,7 +608,6 @@ namespace
 			inbox.push_back({ { TreeMessage::Kind::Left, ++number, &a_object, &parent }, {} });
 			Step();
 		}
-		/** @brief An attach, a detach or a move, with its hooks. */
 		void Edit()
 		{
 			editing = true;
@@ -755,7 +681,7 @@ namespace
 					const auto* held = values.Find<Types::kPlace>(a_write.key);
 					const auto before = held ? held->place : 0;
 					values.Log(a_write, a_bytes, tree.Last(), !tree.Ending() || g_wrong == Wrong::NoEnds, out);
-					Require(!held || !entry || tree.Last().InWorld(*entry) || before == values.Find<Types::kPlace>(a_write.key)->place, "an object that left moves");
+					Expect(!held || !entry || tree.Last().InWorld(*entry) || before == values.Find<Types::kPlace>(a_write.key)->place, "an object that left moves");
 				}
 			});
 			if (g_wrong == Wrong::FloorLater)
@@ -767,7 +693,7 @@ namespace
 			owed.insert(owed.end(), fresh.begin(), fresh.end());
 			passing = false;
 		}
-		/** @brief The main thread's cut: what is owed is read. */
+		/** @brief What is owed is read. */
 		void Cut()
 		{
 			const auto keys = std::exchange(owed, {});
@@ -782,7 +708,7 @@ namespace
 
 		void Check()
 		{
-			Require(running.empty() && holds.empty() && !editing && !walks, "the test is over early");
+			Expect(running.empty() && holds.empty() && !editing && !walks, "the test is over early");
 			Pass();
 			Cut();
 			Pass();
@@ -792,7 +718,7 @@ namespace
 			for (const void* key : tree.TakeApart())
 				values.Gone(key, out);
 			Pass();
-			Require(!values.Owed() && !values.Waits(), "something is still owed or waits");
+			Expect(!values.Owed() && !values.Waits(), "something is still owed or waits");
 			std::set<const void*> used;
 			for (const auto& object : objects) {
 				const bool inWorld = InWorld(*object);
@@ -800,42 +726,42 @@ namespace
 				const auto* place = values.Find<Types::kPlace>(object.get());
 				const auto* pointers = values.Find<Types::kPointers>(object.get());
 				if (!inWorld) {
-					Require(!node && !place && !pointers, "an object that left has values");
+					Expect(!node && !place && !pointers, "an object that left has values");
 					continue;
 				}
 				if (object->Watched())
-					Require(node && *node == object->bound, "a bound is old");
+					Expect(node && *node == object->bound, "a bound is old");
 				if (!object->Geometry())
 					continue;
-				Require(place && place->place == object->place, "a place is old");
+				Expect(place && place->place == object->place, "a place is old");
 				bool updated = true;
 				for (const auto* at = object.get(); at != objects[0].get(); at = at->parent)
 					updated &= at->updated;
-				Require(place->updated || !updated, "a place that the world update made is taken for an older one");
-				Require(object->updated || !place->updated, "a place from before the world update is taken for its own");
-				Require(place->bytes.size() == static_cast<std::size_t>(object->place % 4), "a place's bytes are another's");
-				Require(pointers && pointers->property == object->property, "a property isn't the geometry's");
+				Expect(place->updated || !updated, "a place that the world update made is taken for an older one");
+				Expect(object->updated || !place->updated, "a place from before the world update is taken for its own");
+				Expect(place->bytes.size() == static_cast<std::size_t>(object->place % 4), "a place's bytes are another's");
+				Expect(pointers && pointers->property == object->property, "a property isn't the geometry's");
 				if (!object->property)
 					continue;
 				used.insert(object->property);
 				const auto* property = values.Find<Types::kProperty>(object->property);
-				Require(property && property->flags == object->property->flags && property->alpha == object->property->alpha, "a property's values are old");
+				Expect(property && property->flags == object->property->flags && property->alpha == object->property->alpha, "a property's values are old");
 			}
-			Require(values.Size<Types::kProperty>() == used.size() && out.properties.size() == used.size(), "a property that nothing uses has values");
+			Expect(values.Size<Types::kProperty>() == used.size() && out.properties.size() == used.size(), "a property that nothing uses has values");
 			for (const auto& [key, value] : out.nodes)
-				Require(values.Find<Types::kNode>(key) && *values.Find<Types::kNode>(key) == value, "a reader missed a bound");
+				Expect(values.Find<Types::kNode>(key) && *values.Find<Types::kNode>(key) == value, "a reader missed a bound");
 			for (const auto& [key, value] : out.places)
-				Require(values.Find<Types::kPlace>(key) && values.Find<Types::kPlace>(key)->place == value.place, "a reader missed a place");
+				Expect(values.Find<Types::kPlace>(key) && values.Find<Types::kPlace>(key)->place == value.place, "a reader missed a place");
 			for (const auto& [key, value] : out.properties)
-				Require(values.Find<Types::kProperty>(key)->alpha == value.alpha && values.Find<Types::kProperty>(key)->flags == value.flags, "a reader missed a property");
-			Require(out.places.size() == values.Size<Types::kPlace>() && out.pointers.size() == values.Size<Types::kPointers>(), "a reader has more or less");
+				Expect(values.Find<Types::kProperty>(key)->alpha == value.alpha && values.Find<Types::kProperty>(key)->flags == value.flags, "a reader missed a property");
+			Expect(out.places.size() == values.Size<Types::kPlace>() && out.pointers.size() == values.Size<Types::kPointers>(), "a reader has more or less");
 		}
 	};
 
 	/**
-	* @brief A hook takes its number and stops. An attach with a later number reads the old value. Another write comes, and the first hook reads and
-	* logs it. The lane has no object for it yet. The second hook finds what the first one did and logs nothing.
-	*/
+	 * @brief A hook takes its number and stops. An attach with a later number reads the old value, another write comes, and the first hook logs it
+	 * before the lane has the object. The second hook finds it done and logs nothing.
+	 */
 	void LateRead()
 	{
 		g_case = "a late read";
@@ -860,9 +786,9 @@ namespace
 	}
 
 	/**
-	* @brief A node with two geometries moves to another parent. Its attach finds that the first one isn't placed yet, and then the engine's world
-	* update places both. The lane still has them from before, so the update's hook reads them, before the attach reads the second one.
-	*/
+	 * @brief A node with two geometries moves. Its attach finds the first one not placed yet, then the engine places both. The lane still has them
+	 * from before, so the update's hook reads them, before the attach reads the second one.
+	 */
 	void PlacedMeanwhile()
 	{
 		g_case = "placed during the attach";
@@ -883,7 +809,6 @@ namespace
 			world.forced = true;
 			auto& moves = world.Start([&] {
 				world.Detach(node, [] {});
-				// They lie at the node's origin, so their places agree with the node's old one.
 				for (auto* child : node.children)
 					child->updated = true;
 				attach();
@@ -897,16 +822,16 @@ namespace
 		}
 	}
 
-	/** @brief A thread whose number an ended one had would pass for the one that sent that one's attach (Wrong::NotItsOwn). */
+	/** @brief A thread given an ended one's number would pass for it (Wrong::NotItsOwn). */
 	void ThreadNumbers()
 	{
 		g_case = "thread numbers";
 		std::set<std::uint32_t> numbers{ ThreadNumber() };
-		// Enough that the system gives ids again.
+		// Enough that the system reuses ids.
 		for (int n = 0; n < 4000; ++n)
 			std::thread([&] {
 				const auto number = ThreadNumber();
-				Require(number == ThreadNumber() && numbers.insert(number).second, "two threads have one number");
+				Expect(number == ThreadNumber() && numbers.insert(number).second, "two threads have one number");
 			}).join();
 	}
 
@@ -931,10 +856,10 @@ namespace
 				return objects;
 			};
 			for (std::size_t n = 0; n < count; ++n)
-				Require(found(key(n)) == count - n, "an object's key doesn't find what is below it");
-			Require(found(key(101)) == (count > 2 ? count : 0), "a reference doesn't find its objects");
-			Require(found(key(100)) == count && found(key(102)) == count, "what is above doesn't find the objects");
-			Require(!found(key(103)) && !found(nullptr), "a key that isn't there finds objects");
+				Expect(found(key(n)) == count - n, "an object's key doesn't find what is below it");
+			Expect(found(key(101)) == (count > 2 ? count : 0), "a reference doesn't find its objects");
+			Expect(found(key(100)) == count && found(key(102)) == count, "what is above doesn't find the objects");
+			Expect(!found(key(103)) && !found(nullptr), "a key that isn't there finds objects");
 		}
 	}
 
@@ -946,7 +871,7 @@ namespace
 			g_case = (a_narrow ? "narrow seed " : "seed ") + std::to_string(seed);
 			World world(seed, a_narrow);
 			for (int round = 0; round < 4; ++round) {
-				world.Threads(24);
+				world.Threads(24, [&] { world.One(); });
 				world.Check();
 			}
 			all.owed += world.values.counts.owed;
@@ -960,18 +885,18 @@ namespace
 		if (g_wrong == Wrong::None) {
 			std::printf("owed %llu, waited %llu, refused %llu, older %llu, same %llu, left out %llu, no attach under way %llu\n", static_cast<unsigned long long>(all.owed), static_cast<unsigned long long>(all.waited),
 				static_cast<unsigned long long>(all.refused), static_cast<unsigned long long>(all.older), static_cast<unsigned long long>(all.same), static_cast<unsigned long long>(leftOut), static_cast<unsigned long long>(whole));
-			Require(a_narrow || (all.owed && all.waited && all.refused && all.older && all.same && leftOut && whole), "the orders don't reach every case");
+			Expect(a_narrow || (all.owed && all.waited && all.refused && all.older && all.same && leftOut && whole), "the orders don't reach every case");
 		}
 	}
 
 	void MutationsAreNoticed()
 	{
 		char* program = nullptr;
-		Require(!_get_pgmptr(&program), "the program's own path");
+		Expect(!_get_pgmptr(&program), "the program's own path");
 		for (int wrong = 1; wrong < static_cast<int>(Wrong::Count); ++wrong) {
 			const auto number = std::to_string(wrong);
 			g_case = "mutation " + number;
-			Require(_spawnl(_P_WAIT, program, "SceneWritesTests", number.c_str(), nullptr) == kNoticed, "a mutation isn't noticed");
+			Expect(_spawnl(_P_WAIT, program, "SceneWritesTests", number.c_str(), nullptr) == kNoticed, "a mutation isn't noticed");
 		}
 	}
 }
@@ -993,6 +918,4 @@ int main(int a_count, char** a_arguments)
 		return 0;
 	if (a_count == 1)
 		MutationsAreNoticed();
-	std::puts("SceneWritesTests: passed");
-	return 0;
 }

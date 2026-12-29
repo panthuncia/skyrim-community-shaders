@@ -11,7 +11,6 @@
 struct TerrainShadows : public Feature
 {
 public:
-	/** @brief Binds the settings that shape the frame. */
 	TerrainShadows();
 
 	virtual inline std::string GetName() override { return "Terrain Shadows"; }
@@ -69,20 +68,19 @@ public:
 	/** @brief Builds the per-frame constant buffer data with terrain shadow scale, offset, and z-range. */
 	PerFrame GetCommonBufferData();
 
-	/** @brief Terrain Shadows' snapshot block: the land worldspace and the sun light's direction, captured on the game thread. */
+	/** @brief What the game thread captures. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::TerrainShadows;
 
-		std::string landWorldspace;        // the editor ID of the worldspace that provides the land data, empty for none
-		bool sunLight = false;             // the shadow scene node has a directional sun light
-		RE::NiPoint3 sunLightDirection{};  // its world direction (NiDirectionalLight::GetWorldDirection)
+		std::string landWorldspace;  // editor ID, empty for none
+		bool sunLight = false;
+		RE::NiPoint3 sunLightDirection{};  // world direction
 		// How many jumps of the sky's time were complete, so that a refresh for one uses the direction after it.
 		std::uint32_t timeJumps = 0;
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Fills the block. Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 	/** @brief Checks whether a valid heightmap is loaded for the current worldspace. */
@@ -90,7 +88,6 @@ public:
 	/** @brief Checks whether shadows are enabled and the shadow height texture is computed for the current heightmap. */
 	bool IsShadowMapReady();
 
-	/** @brief Discovers heightmaps and sets up the render graph's update. */
 	virtual void SetupResources() override;
 
 	/** @brief Draws the ImGui settings panel for Terrain Shadows configuration. */
@@ -100,7 +97,7 @@ public:
 
 	/** @brief Loads the worldspace's heightmap and queues this frame's shadow update. */
 	virtual void EarlyPrepass() override;
-	/** @brief What the feature decided and from what, for a diagnostic capture. Render thread. */
+	/** @brief For a diagnostic capture. Render thread. */
 	std::string DescribeState() const;
 	/** @brief Installs event-driven time-change hooks. */
 	virtual void PostPostLoad() override;

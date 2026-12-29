@@ -1,15 +1,8 @@
-// The render thread's per-frame write counters.
-
 #include "SceneRenderer/Gpu/FrameData.h"
 
 #include "SceneRenderer/Observe/Observation.h"
 
 #include <Render/LatchBlock.h>
-
-#include <atomic>
-#include <cstring>
-#include <map>
-#include <vector>
 
 namespace SceneRenderer
 {
@@ -21,7 +14,7 @@ namespace SceneRenderer
 		std::uint64_t frames = 0;
 		std::atomic<std::uint32_t> renderThread{ 0 };
 
-		// The names seen, so a repeated one makes no string.
+		// So a repeated name makes no string.
 		struct Seen
 		{
 			std::string name;  // without the prefix

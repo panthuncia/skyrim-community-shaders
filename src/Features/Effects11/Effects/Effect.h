@@ -74,7 +74,7 @@ public:
 
 	std::unordered_map<std::string, std::vector<TechniqueInfo>> techniques;
 
-	/** @brief The pictures of the ResourceName textures, by that name. The ORG FX runtime makes graph textures of them, then drops them. */
+	/** @brief The ResourceName textures' pictures, by that name. The ORG FX runtime makes graph textures of them, then drops them. */
 	std::unordered_map<std::string, std::shared_ptr<const DirectX::ScratchImage>> textureFiles;
 
 	// UI Variable System
@@ -214,19 +214,13 @@ public:
 	bool filePresent = false;
 	std::vector<std::string> errors;
 
-	/**
-	 * @brief The preprocessed text (patches, extender syntax, includes, stringify macros, #line stripped) after the DXC rewrites
-	 * (FxRewrite.h), which desc was parsed from and the ORG FX runtime lowers.
-	 */
+	/** @brief The preprocessed text after the DXC rewrites (FxRewrite.h), which the ORG FX runtime lowers. */
 	std::string preprocessedSource;
 
-	/** @brief What the effect declares, parsed from preprocessedSource. The UI, techniques and bindings read it. Null until the effect loads. */
+	/** @brief What the effect declares, parsed from preprocessedSource. Null until the effect loads. */
 	std::shared_ptr<const org::services::fx::EffectDesc> desc;
 
-	/**
-	 * @brief The uniforms' values: the UI, the common variables and the effect's own write them, and the ORG FX runtime copies them
-	 * into each pass's region. A reload makes a new one.
-	 */
+	/** @brief The uniforms' values, which the ORG FX runtime copies into each pass's region. A reload makes a new object. */
 	std::shared_ptr<org::services::fx::Values> values;
 
 	// Source-parsed group map and declaration order (the parsed effect lists its variables by kind)
@@ -285,12 +279,9 @@ public:
 
 private:
 	bool LoadFXFile();
-	/** @brief Builds variable, texture, technique and UI state from desc. */
-	void ReadDescription();
-
 	std::unordered_map<std::string, org::services::fx::ValueRef> valueCache;
 
-	/** @brief Reads the files the effect's textures name (ResourceName). A file that cannot be read is logged, and its texture is black. */
+	/** @brief A file that cannot be read is logged, and its texture is black. */
 	void LoadTextureFiles();
 
 	void LoadTechniques();

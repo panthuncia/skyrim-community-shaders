@@ -1,9 +1,7 @@
 #pragma once
 
-// Profiling zones for DCLF and the code it drives: BasicTelemetry's tally zones (BT_TALLY_ZONE), so a telemetry phase's
-// capture holds DCLF's CPU time by scope and thread in any build, at one relaxed load on top of Tracy outside a phase.
-// Use DCLF_ZONE("CS.DCLF.Name") and DCLF_ZONE_NAMED(variable, "CS.DCLF.Name", true). The name must be a string literal,
-// since the callsite keeps a view of it.
+// Profiling zones for DCLF and the code it drives, in any build: a telemetry phase's capture holds their CPU time by scope and thread.
+// The name must be a string literal ("CS.DCLF.Name"), since the callsite keeps a view of it.
 
 #include <BasicTelemetry/Tracy.h>
 

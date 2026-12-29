@@ -1,5 +1,3 @@
-// What the game runs with: environment.json, features.json, settings.json, the loaded DLLs, the load order and the player's place.
-
 #include "SectionsInternal.h"
 
 #include "Feature.h"
@@ -9,6 +7,8 @@
 #include "State.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
+#include "Utils/Modules.h"
+#include "Utils/WinApi.h"
 
 #include <Psapi.h>
 
@@ -46,7 +46,6 @@ namespace Diagnostics::Sections
 			return Capture::JsonText(j);
 		}
 
-		/** @brief Every feature, loaded or not. */
 		std::string Features()
 		{
 			json list = json::array();
@@ -72,21 +71,7 @@ namespace Diagnostics::Sections
 			return Capture::JsonText(settings);
 		}
 
-		std::string FileVersion(const std::wstring& a_path)
-		{
-			DWORD handle = 0;
-			const auto size = GetFileVersionInfoSizeW(a_path.c_str(), &handle);
-			if (!size)
-				return {};
-			std::vector<std::byte> data(size);
-			VS_FIXEDFILEINFO* info = nullptr;
-			UINT length = 0;
-			if (!GetFileVersionInfoW(a_path.c_str(), 0, size, data.data()) || !VerQueryValueW(data.data(), L"\\", reinterpret_cast<void**>(&info), &length) || !info)
-				return {};
-			return fmt::format("{}.{}.{}.{}", HIWORD(info->dwFileVersionMS), LOWORD(info->dwFileVersionMS), HIWORD(info->dwFileVersionLS), LOWORD(info->dwFileVersionLS));
-		}
-
-		/** @brief The loaded DLLs, with game-folder paths shown relative. */
+		/** @brief The game folder's DLLs are shown relative to it. */
 		std::string Modules()
 		{
 			std::vector<HMODULE> modules(1024);
@@ -95,18 +80,17 @@ namespace Diagnostics::Sections
 			if (!EnumProcessModules(process, modules.data(), static_cast<DWORD>(modules.size() * sizeof(HMODULE)), &needed))
 				return "EnumProcessModules failed\n";
 			modules.resize(std::min<std::size_t>(modules.size(), needed / sizeof(HMODULE)));
-			wchar_t exe[MAX_PATH]{};
-			GetModuleFileNameW(nullptr, exe, MAX_PATH);
-			const auto gameDir = Util::ToLower(Util::PathHelpers::ToUtf8(std::filesystem::path(exe).parent_path())) + "\\";
+			const auto gameDir = Util::ToLower(Util::PathHelpers::ToUtf8(std::filesystem::path(Util::ModulePath(GetModuleHandleW(nullptr))).parent_path())) + "\\";
 			std::vector<std::string> lines;
 			for (auto module : modules) {
-				wchar_t path[MAX_PATH]{};
-				if (!GetModuleFileNameW(module, path, MAX_PATH))
+				const auto path = Util::ModulePath(module);
+				if (path.empty())
 					continue;
 				auto text = Util::PathHelpers::ToUtf8(path);
 				if (Util::ToLower(text).starts_with(gameDir))
 					text = text.substr(gameDir.size());
-				lines.push_back(fmt::format("{}  {}", text, FileVersion(path)));
+				const auto version = Util::GetDllVersion(path);
+				lines.push_back(fmt::format("{}  {}", text, version ? version->string(".") : std::string{}));
 			}
 			std::ranges::sort(lines);
 			std::string out;
@@ -144,7 +128,7 @@ namespace Diagnostics::Sections
 					j["worldspace"] = { { "formId", fmt::format("{:08X}", world->GetFormID()) }, { "editorId", world->GetFormEditorID() ? world->GetFormEditorID() : "" },
 						{ "flags", fmt::format("{:02X}", world->flags.underlying()) } };
 			}
-			// Whether the place shows a sky. CS takes interior cells and worldspaces flagged 0x20 or 0x40 as having none (Util::IsInterior).
+			// CS takes interior cells and worldspaces flagged 0x20 or 0x40 as having no sky (Util::IsInterior).
 			if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky))
 				j["sky"] = { { "mode", sky->mode.underlying() }, { "hideSky", sky->flags.any(RE::Sky::Flags::kHideSky) },
 					{ "rootCulled", sky->root && sky->root->GetAppCulled() } };

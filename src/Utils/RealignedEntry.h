@@ -1,8 +1,7 @@
 #pragma once
 
-// An entry point for code that may call with a misaligned stack. The x64 ABI has rsp at a multiple of 16 at a call, and compiled code
-// spills xmm registers with aligned moves that fault otherwise. The system's functions mostly tolerate such a caller, so plugins'
-// hand-written hook stubs get away with it until their call lands in a replacement of ours.
+// An entry point for callers with a misaligned stack, as some plugins' hand-written hook stubs have. The x64 ABI wants rsp at a multiple of
+// 16 at a call, and compiled code that spills xmm registers faults otherwise. The system's functions mostly tolerate such a caller.
 
 #include <intrin.h>
 

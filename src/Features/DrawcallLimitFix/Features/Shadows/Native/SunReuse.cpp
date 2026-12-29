@@ -16,7 +16,7 @@ namespace DCLF::Features::Shadows::Native
 	namespace
 	{
 		constexpr float kMargin = 0.15f;  // the box's extra half side, as a fraction of the slice's bounding sphere
-		// The same along the sun. Smaller, because the depth bias is a share of the map's depth range: a deeper box lights thin casters' backs.
+		// The same along the sun. Smaller, because the depth bias is a share of the map's depth range, and a deeper box lights thin casters' backs.
 		constexpr float kDepthMargin = 0.05f;
 		constexpr float kFilterTexels = 4.0f;  // kept free inside the box's sides, for the masks' filter taps
 		constexpr float kDepthPad = 20.0f;     // units past the slice's depth range, as the engine pads a cascade's
@@ -38,7 +38,6 @@ namespace DCLF::Features::Shadows::Native
 			std::array<float, 3> low{ FLT_MAX, FLT_MAX, FLT_MAX }, high{ -FLT_MAX, -FLT_MAX, -FLT_MAX };
 		};
 
-		/** @brief A cascade's map, as it was last drawn. */
 		struct Map
 		{
 			bool valid = false;
@@ -86,8 +85,8 @@ namespace DCLF::Features::Shadows::Native
 		}
 
 		/**
-		 * @brief The slice's bounding sphere: its centre's distance along the view, and its radius. A turning camera keeps the radius, so
-		 * the map's texels keep their size. The centre is where the near and far corners are equally far, at most the far plane.
+		 * @brief The slice's bounding sphere: its centre's distance along the view, where the near and far corners are equally far or the far
+		 * plane, and its radius. A turning camera keeps the radius, so the map's texels keep their size.
 		 */
 		std::pair<float, float> SliceSphere(const RE::NiFrustum& a_frustum, float a_near, float a_far)
 		{
@@ -116,7 +115,7 @@ namespace DCLF::Features::Shadows::Native
 			return 1.0f - a_axis.Dot(AxesOf(a_map.rotation).view) <= 0.5f * turn * turn;
 		}
 
-		/** @brief The planes that keep the casters of the map's box: its sides and its far plane. None toward the sun, where casters are flattened. */
+		/** @brief The sides and the far plane of the map's box. No plane toward the sun, where casters are flattened. */
 		ShadowCameras::Planes BoxPlanes(const Axes& a_light, const Range& a_box)
 		{
 			ShadowCameras::Planes planes;
@@ -133,7 +132,7 @@ namespace DCLF::Features::Shadows::Native
 			return planes;
 		}
 
-		/** @brief Places a cascade's map for the slice a_slice around a_centre: the box, its camera and its light transform. */
+		/** @brief Places a cascade's map around the slice: its box, camera and light transform. */
 		void Place(Map& a_map, const Sun::SunFrame::Fit& a_fit, std::size_t a_cascade, const Range& a_slice, const RE::NiPoint3& a_centre, float a_radius)
 		{
 			const auto& fitted = a_fit.cascades[a_cascade];
@@ -216,7 +215,7 @@ namespace DCLF::Features::Shadows::Native
 		for (std::uint32_t i = 1; i < count; ++i) {
 			auto& map = state.maps[i];
 			const auto light = AxesOf(fit.cascades[i].world.rotate);
-			// The slice is measured along the axes of the box it is tested against.
+			// Measured along the axes of the box it is tested against.
 			slices[i] = SliceRange(a_drawn, map.valid ? AxesOf(map.rotation) : light, fit.start[i], fit.end[i]);
 			reusable[i] = a_board.cascades[i].valid && map.valid && Covers(map, slices[i]) && SameSun(map, light.view);
 			redraw |= !reusable[i];
@@ -227,7 +226,7 @@ namespace DCLF::Features::Shadows::Native
 				map.valid = false;
 				continue;
 			}
-			// A cascade whose frames just ran out waits one frame when another is drawn in this one.
+			// One whose frames just ran out waits a frame when another is drawn in this one.
 			if (reusable[i] && (map.frames < kSunReuseFrames[i] || (redraw && map.frames == kSunReuseFrames[i]))) {
 				++map.frames;
 				result.reused[i] = true;
@@ -240,7 +239,7 @@ namespace DCLF::Features::Shadows::Native
 				map.valid = map.drawing = true;
 				result.placed[i] = true;
 			}
-			// The colour pass and the actors' animation test this frame's slice, which the refitted cull planes hold.
+			// The colour pass and the actors' animation test this frame's slice, so the refitted cull planes stay.
 			const auto cull = a_board.cascades[i].cull;
 			a_board.cascades[i] = map.camera;
 			a_board.cascades[i].cull = cull;

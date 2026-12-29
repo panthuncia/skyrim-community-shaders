@@ -1,5 +1,4 @@
-// The view epochs' recording: their passes (cull, a trees view's draw family, draws), their PassDefs and
-// graph extension.
+// The view epochs' passes, their PassDefs and graph extension.
 
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/PassContext.h"
@@ -24,7 +23,7 @@ namespace SceneRenderer
 				return nullptr;
 			}
 
-			/** @brief The build state's part of the view a pass is made for. Passes are gathered only for a view of the build whose passes are ready. */
+			/** @brief Passes are gathered only for a view of the build whose passes are ready. */
 			ViewBuild ViewBuildOf(const Api::PassContext& a_context)
 			{
 				if (a_context.build)
@@ -37,7 +36,7 @@ namespace SceneRenderer
 			{
 				org::DeclaredViewToken sequences, count, visibility, poolFirsts;
 				org::DeclaredViewToken bucketCounts;
-				org::DeclaredViewToken objectGates;  // the objects' strict-light gates, for a set that takes shadow volumes
+				org::DeclaredViewToken objectGates;  // for a set that takes shadow volumes
 			};
 
 			struct BuildPrepared
@@ -48,10 +47,7 @@ namespace SceneRenderer
 				BuildDrawsConstants constants{};
 			};
 
-			/**
-			 * @brief A view's cull: BuildDrawsCS's ViewFaces, one scan of the inputs that tests each against every face and writes the
-			 * faces' bucket counts face-major. A face not drawn tests nothing.
-			 */
+			/** @brief One scan of the inputs (BuildDrawsCS's ViewFaces) tests each against every drawn face and writes face-major bucket counts. */
 			class ViewBuildDrawsPass final : public org::TypedRenderGraphPass<ViewBuildDrawsPass, BuildPrepared, BuildBindings>
 			{
 			public:
@@ -65,7 +61,6 @@ namespace SceneRenderer
 					BuildBindings bindings{};
 					bindings.sequences = a_builder.UnorderedAccess(*resources->sequences).View();
 					bindings.count = a_builder.UnorderedAccess(resources->count).View();
-					// Only read, never written.
 					bindings.visibility = a_builder.UnorderedAccess(*main.visibility).View();
 					bindings.poolFirsts = a_builder.ShaderResource(*main.scene->pool->firsts).View();
 					bindings.bucketCounts = a_builder.UnorderedAccess(*resources->bucketCounts).View();
@@ -77,7 +72,6 @@ namespace SceneRenderer
 					return bindings;
 				}
 
-				// The view's shape and the pool's version come from the revision.
 				void Revision(std::vector<std::uint64_t>&) const {}
 
 				BuildPrepared Prepare(const BuildBindings&, const org::PassPrepareContext& a_preparation) const
@@ -122,7 +116,6 @@ namespace SceneRenderer
 				std::shared_ptr<Resources> mainResources;
 			};
 
-			/** @brief What a view's draw pass draws into. */
 			enum class DrawMode : std::uint8_t
 			{
 				Faces,
@@ -149,15 +142,12 @@ namespace SceneRenderer
 				std::array<std::array<RenderGraph::BufferRef, kMaxViewFaces>, Extensions::kDrawFamilies> faceRows{};  // by draw family
 			};
 
-			/**
-			 * @brief A view's draws, a pass per face and a plain indirect draw per bucket. Faces load the cube slice because the engine's
-			 * sky is there. Colour uses kPOST_ZPREPASS_COPY, AE 107129's depth target 7, and the first-person depth range.
-			 */
+			/** @brief A render pass per face, with a plain indirect draw per bucket. */
 			class DrawPass final : public org::TypedRenderGraphPass<DrawPass, DrawPrepared, DrawBindings>
 			{
 			public:
 				DrawPass(ViewBuild a_view, DrawMode a_mode) :
-					resources(a_view.resources), view(std::move(a_view)), mode(a_mode) {}
+					view(std::move(a_view)), resources(view.resources), mode(a_mode) {}
 
 				DrawBindings Declare(org::PassBuilder& a_builder)
 				{
@@ -178,29 +168,28 @@ namespace SceneRenderer
 					} else {
 						bindings.depth = a_builder.DepthReadWrite(main.nativeDepth).View();
 					}
-					// The sequences are both the draw arguments and what the vertex stage reads by device address.
+					// The vertex stage reads them by device address too.
 					bindings.sequences = a_builder.IndirectArguments(*resources->sequences).Resource();
 					a_builder.ShaderResource(*resources->sequences, noViews);
 					bindings.pool = a_builder.IndexBuffer(*scene.pool->indices);
 					bindings.bucketCounts = a_builder.IndirectArguments(*resources->bucketCounts).Resource();
-					// Read through device addresses, but declared so the graph orders them after their uploads.
+					// Read by device address, and declared to order them after their uploads.
 					a_builder.ShaderResource(resources->frameConstants ? resources->frameConstants : main.frameConstants, noViews);
-					// A view with its own frame constants also has its own copies of the main frame buffers.
 					if (const auto& frameBuffers = view.frameBuffers)
 						for (const auto& frameBuffer : *frameBuffers)
 							a_builder.ShaderResource(frameBuffer.copy, noViews);
 					if (scene.vertexStream)
 						a_builder.ShaderResource(*scene.vertexStream, noViews);
 					a_builder.ShaderResource(resources->blocks, noViews);
-					// Every mode draws through a frame record, whose shaders read t117 and t121-t123 and the payload's rows.
+					// The frame record's shaders read t117 and t121-t123 and the payload's rows.
 					FrameValues::Get().DeclareReads(a_builder);
 					DeclarePayloadReads(a_builder);
 					if (mode == DrawMode::Colour)
 						DeclareFrameBuffers(a_builder, main);
-					// The faces read the published textures their frame textures' views export. Only a frame texture with a view can be read there.
+					// Only a frame texture with a view can be read by the faces.
 					else if (mode == DrawMode::Faces) {
 						Extensions::DeclareGraphTextures(a_builder, Extensions::FacesGraphTextureIds());
-						// And the character light's noise, an HDR downsample level.
+						// The character light's noise, an HDR downsample level.
 						Extensions::DeclareGraphTextures(a_builder, Extensions::CharacterLightGraphTextureIds());
 					}
 					for (std::size_t d = 0; d < Extensions::kDrawFamilies && mode == DrawMode::Faces; ++d)
@@ -217,7 +206,7 @@ namespace SceneRenderer
 				{
 					DrawPrepared prepared{};
 					auto frame = CurrentViewFrame(a_preparation, resources->traits->kind);
-					// The faces' pass also clears its targets, so it runs with nothing to draw.
+					// The faces' pass clears its targets even with nothing to draw.
 					if (!frame || !frame->indirect.valid || !frame->width || !frame->height || (mode != DrawMode::Faces && frame->buckets.empty()))
 						return prepared;
 					prepared.faces = resources->traits->faces;
@@ -248,49 +237,31 @@ namespace SceneRenderer
 					static const std::shared_ptr<const void> kNothing;  // the face's pipeline is the shape's
 					for (std::uint32_t f = 0; f < a_prepared.faces; ++f) {
 						std::array<rhi::ColorAttachment, 2> colours{};
-						rhi::PassBeginInfo begin{};
+						auto depth = LoadedDepth(a_recording, a_bindings.depth);
+						rhi::PassBeginInfo begin{ .depth = &depth, .width = frame.width, .height = frame.height, .maxDepth = frame.depthRange };
 						if (mode == DrawMode::Faces) {
+							begin.debugName = "DCLF view face";
 							colours[0].rtv = a_recording.View(a_bindings.colours[f]);
-							// An engine target holds the engine's sky, so it is loaded. An owned one starts clear.
-							colours[0].loadOp = a_prepared.clearColour ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
+							// An engine target holds the engine's sky, so only the depth is cleared.
 							if (a_prepared.clearColour) {
+								colours[0].loadOp = rhi::LoadOp::Clear;
 								colours[0].resource = a_recording.Resolve(a_bindings.colours[f].Resource()).GetHandle();
 								colours[0].clear.type = rhi::ClearValueType::Color;
 								colours[0].clear.rgba[3] = 0.0f;  // uncovered texels hold nothing
 							}
-							colours[0].storeOp = rhi::StoreOp::Store;
 							begin.colors = { colours.data(), 1 };
-						} else if (mode == DrawMode::Colour) {
-							for (std::uint32_t i = 0; i < 2; ++i) {
-								colours[i].rtv = a_recording.View(a_bindings.colours[i]);
-								colours[i].loadOp = rhi::LoadOp::Load;
-								colours[i].storeOp = rhi::StoreOp::Store;
-								colours[i].resource = a_recording.Resolve(a_bindings.colours[i].Resource()).GetHandle();
-							}
-							begin.colors = { colours.data(), 2 };
-						}
-						rhi::DepthAttachment depth{};
-						// Each face starts with a clear depth. The main depth and first person's copy hold the main view's.
-						const bool clearsDepth = mode == DrawMode::Faces;
-						depth.dsv = a_recording.View(a_bindings.depth);
-						depth.depthLoad = clearsDepth ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
-						depth.depthStore = rhi::StoreOp::Store;
-						if (clearsDepth) {
+							depth = { .dsv = depth.dsv, .depthLoad = rhi::LoadOp::Clear };
 							depth.clear.type = rhi::ClearValueType::DepthStencil;
 							depth.clear.format = a_prepared.depthFormat;
 							depth.clear.depthStencil = { 1.0f, 0 };
+						} else if (mode == DrawMode::Colour) {
+							for (std::uint32_t i = 0; i < 2; ++i)
+								colours[i] = { .rtv = a_recording.View(a_bindings.colours[i]), .resource = a_recording.Resolve(a_bindings.colours[i].Resource()).GetHandle() };
+							begin.colors = { colours.data(), 2 };
+							begin.debugName = "DCLF first person";
 						} else {
-							depth.stencilLoad = rhi::LoadOp::Load;
-							depth.stencilStore = rhi::StoreOp::Store;
+							begin.debugName = "DCLF first-person depth";
 						}
-						begin.depth = &depth;
-						begin.width = frame.width;
-						begin.height = frame.height;
-						begin.minDepth = 0.0f;
-						begin.maxDepth = frame.depthRange;
-						begin.debugName = mode == DrawMode::Faces  ? "DCLF view face" :
-						                  mode == DrawMode::Colour ? "DCLF first person" :
-						                                             "DCLF first-person depth";
 						commands.BeginPass(begin);
 						commands.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 						commands.BindLayout(frame.indirect.zLayout);
@@ -305,7 +276,7 @@ namespace SceneRenderer
 								PushBucketDrawWords(a_list, sequencesRef, a_record);
 								return true;
 							});
-						// The faces' tree LOD, one instanced draw of the face's list with the shape's pipeline.
+						// Tree LOD: one instanced draw of the face's list.
 						for (std::size_t d = 0; d < Extensions::kDrawFamilies && mode == DrawMode::Faces; ++d) {
 							const auto& faces = families[d].contribution.faces;
 							const auto& drawn = frame.faces[d];
@@ -319,8 +290,8 @@ namespace SceneRenderer
 				}
 
 			private:
-				std::shared_ptr<ViewResources> resources;
 				ViewBuild view;
+				std::shared_ptr<ViewResources> resources;
 				DrawMode mode;
 			};
 
@@ -332,7 +303,7 @@ namespace SceneRenderer
 
 				void PrepareForBuild(org::RenderGraph& a_graph) override
 				{
-					// The main pass's resources, under the main extension's identifiers.
+					// Under the main extension's identifiers.
 					const auto& main = *view.main;
 					Register(a_graph, org::ResourceIdentifier("cs.dclf.visibility"), main.visibility);
 					RegisterSceneBuffers(a_graph, *main.scene);
@@ -340,13 +311,11 @@ namespace SceneRenderer
 					const auto id = [&](std::string_view a_name) { return org::ResourceIdentifier(fmt::format("{}.{}", traits.prefix, a_name)); };
 					Register(a_graph, id("draw-count"), resources->count);
 					Register(a_graph, id(traits.blocks), resources->blocks);
-					if (resources->frameConstants)
-						Register(a_graph, id("frame-constants"), resources->frameConstants);
+					Register(a_graph, id("frame-constants"), resources->frameConstants);
 					if (const auto& frameBuffers = view.frameBuffers)
 						for (const auto& frameBuffer : *frameBuffers)
 							Register(a_graph, id(fmt::format("frame-buffer.t{}", frameBuffer.textureRegister)), frameBuffer.copy);
-					if (view.depth)
-						Register(a_graph, id("depth"), view.depth);
+					Register(a_graph, id("depth"), view.depth);
 					Register(a_graph, id(traits.target), view.target);
 					for (std::size_t d = 0; d < Extensions::kDrawFamilies && traits.trees; ++d)
 						if (Extensions::DrawFamilyHasFaces(static_cast<Api::DrawFamily>(d)))
@@ -358,7 +327,7 @@ namespace SceneRenderer
 				{
 					if (!view.main || !ViewPassesReady(view, *view.main))
 						return;
-					// A hosted epoch gets no passes here, since its host's extension adds them.
+					// A hosted epoch's passes are in its host's extension.
 					Api::PassContext context{};
 					context.main = &view.main;
 					context.view = &resources;
@@ -387,7 +356,7 @@ namespace SceneRenderer
 				return std::make_shared<ViewBuildDrawsPass>(a_context.View(), std::move(view.main));
 			}
 
-			/** @brief The set's draw pass in a_mode when a_stage is one of its stages (Api::ViewPipelineStages), else none. */
+			/** @brief None when a_stage is not one of the set's stages (Api::ViewPipelineStages). */
 			std::shared_ptr<org::RenderPass> StageDraw(const Api::PassContext& a_context, std::string_view a_stage, DrawMode a_mode)
 			{
 				if (!HasViewStage(*a_context.View()->traits, a_stage))
@@ -395,12 +364,9 @@ namespace SceneRenderer
 				return std::make_shared<DrawPass>(ViewBuildOf(a_context), a_mode);
 			}
 
-			// A set without a depth stage, the reflection, draws its faces in one epoch. First person draws its depth in the depth
-			// epoch after the HZB and both depth phases, then its colour in the colour epoch.
 			std::shared_ptr<org::RenderPass> FacesDraw(const Api::PassContext& a_context) { return StageDraw(a_context, "view.faces", DrawMode::Faces); }
 			std::shared_ptr<org::RenderPass> DepthDraw(const Api::PassContext& a_context) { return StageDraw(a_context, "view.depth", DrawMode::Depth); }
 			std::shared_ptr<org::RenderPass> ColourDraw(const Api::PassContext& a_context) { return StageDraw(a_context, "view.colour", DrawMode::Colour); }
-			// Named with the view's prefix.
 			constexpr Api::PassDef kViewPasses[] = {
 				{ .key = "view.latched-copies", .passName = "{view}.latched-copies", .kind = PassKind::Copy, .make = &ViewLatchedCopies },
 				{ .key = "view.build-draws", .passName = "{view}.build-draws", .make = &ViewBuildDraws },
@@ -430,17 +396,13 @@ namespace SceneRenderer
 			if (const auto& frameBuffers = a_build.frameBuffers)
 				for (const auto& frameBuffer : *frameBuffers)
 					out.push_back({ frameBuffer.copy, nullptr });
-			std::array<bool, Extensions::kDrawFamilies> families{};
-			for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d)
-				families[d] = FamilySetUp(a_scene, static_cast<Api::DrawFamily>(d)) && view.faceLists[d][0];
 			out.push_back({ nullptr, view.bucketCounts });
-			for (std::uint32_t f = 0; f < view.traits->faces; ++f) {
+			for (std::uint32_t f = 0; f < view.traits->faces; ++f)
 				for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d)
-					if (families[d]) {
+					if (FamilySetUp(a_scene, static_cast<Api::DrawFamily>(d)) && view.faceLists[d][0]) {
 						out.push_back({ view.faceRows[d][f], nullptr });
 						out.push_back({ nullptr, view.faceLists[d][f] });
 					}
-			}
 			return out;
 		}
 

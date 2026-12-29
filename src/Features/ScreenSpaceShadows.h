@@ -9,7 +9,6 @@
 struct ScreenSpaceShadows : Feature
 {
 public:
-	/** @brief Binds the shape settings to their frame variables. The global is the only instance. */
 	ScreenSpaceShadows();
 
 	virtual inline std::string GetName() override { return "Screen Space Shadows"; }
@@ -101,7 +100,6 @@ public:
 	};
 	STATIC_ASSERT_ALIGNAS_16(RaymarchCB);
 
-	/** @brief Sets up both graph clients. */
 	virtual void SetupResources() override;
 
 	/** @brief Draws the ImGui settings UI for screen-space shadow configuration. */
@@ -110,7 +108,7 @@ public:
 	/** @brief The quantized sample count for a_multiplier (the setting, clamped to 1-4) at a_renderSize. */
 	static uint ScaleSampleCount(uint a_multiplier, float2 a_renderSize);
 
-	/** @brief Bend's dispatch list for this frame: each dispatch's constants and thread-group counts. */
+	/** @brief The thread-group counts are the frame's own. */
 	struct Dispatches
 	{
 		static constexpr uint32_t kMax = 8;  // Bend::DispatchList's capacity
@@ -121,14 +119,11 @@ public:
 
 	/**
 	* @brief Whether a shader reads the sun's or moon's contact shadows, in the adopted snapshot: under a full sky, outside interior
-	* cells. An interior cell that shows its sky has a full one too, but there every reader skips them (SharedData::InInterior). A
-	* worldspace without a sky keeps them, for its distant trees (DistantTree.hlsl).
+	* cells. A worldspace without a sky keeps them, for its distant trees (DistantTree.hlsl).
 	*/
 	static bool SunShadowsRead();
 
-	/**
-	 * @brief This frame's raymarch dispatches, from the sun's direction and the render size (Util::RenderSize).
-	 */
+	/** @brief This frame's raymarch dispatches. */
 	Dispatches BuildDispatches() const;
 
 	virtual void LoadSettings(json& o_json) override;

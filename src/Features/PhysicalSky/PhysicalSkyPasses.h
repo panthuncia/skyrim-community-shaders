@@ -1,9 +1,10 @@
 #pragma once
 
+#include "Deferred.h"
 #include "RenderGraph/Port.h"
-#include "Utils/Setting.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <d3d11.h>
 #include <memory>
@@ -14,24 +15,17 @@ struct PhysicalSky;
 /**
 * @brief Physical Sky on the render graph.
 *
-* Three clients, declared at setup (Frame/Declare.h), so they switch in with frame revisions:
-* - cs.physical-sky.luts at EarlyPrepass: the disk phase, transmittance, multiscatter, sky-view and aerial perspective LUTs.
-*   It has no dependencies and is registered from the first revision on.
-* - cs.physical-sky at Prepass: the aerial perspective shadow (ShadowAccum) and the sky tail (LutGen SKY_TAIL). Declared on
-*   the feature's toggle; its key adds the inputs the last Prepass found.
-* - cs.physical-sky.composite at DeferredComposite, after cs.deferred: the aerial perspective and cloud composite on kMAIN,
-*   which the graph's deferred composite leaves out (ApplyAerialPerspectiveCS.hlsl). Declared on the toggle and the clouds.
-* The LUTs (no dependencies) and the AP shadow (on the render size) are declared graph textures, published, so DCLF and other
-* graph passes read them after the writes.
-* Run gates hold the dispatches: a frame with the feature off dispatches nothing, and the disk phase LUT only on a change.
-* Any setup failure is fatal. Render thread throughout.
+* - cs.physical-sky.luts at EarlyPrepass: the LUTs.
+* - cs.physical-sky at Prepass: the aerial perspective shadow and the sky tail.
+* - cs.physical-sky.composite at DeferredComposite, after cs.deferred: the aerial perspective and clouds on kMAIN.
+* Run gates hold the dispatches, so a frame with the feature off dispatches nothing. A setup failure is fatal. Render thread.
 */
 class PhysicalSkyPasses : public RenderGraph::Port<PhysicalSkyPasses>
 {
 public:
 	static constexpr std::string_view kName = "Physical Sky";
 
-	/** @brief The published ids. */
+	// Published ids.
 	static constexpr std::string_view kDiskPhaseLutId = "PhysicalSky::DiskPhaseLut";
 	static constexpr std::string_view kDirLightTransmittanceId = "PhysicalSky::DirLightTr";
 	static constexpr std::string_view kTransmittanceLutId = "PhysicalSky::TransmittanceLut";
@@ -41,7 +35,7 @@ public:
 	static constexpr std::string_view kApShadowId = "PhysicalSky::ApShadow";
 	static constexpr std::string_view kSkyTailId = "PhysicalSky::SkyTail";
 
-	/** @brief The LUTs, in LutGen's LUTGEN order, then the disk phase LUT and the sun's transmittance at the camera (one texel, written with the sky view). */
+	// LutGen's LUTGEN order, then the LUTs made elsewhere. DirLightTransmittance is one texel, written with the sky view.
 	enum class Lut : std::uint32_t
 	{
 		Transmittance,
@@ -53,25 +47,22 @@ public:
 		Count
 	};
 
-	/**
-	* @brief Any thread. A toggle's value for this frame: the adopted one (CS::Setting::Adopted), so the frame and the clients
-	* declared on it switch at one Begin. The setting's own value until the frame driver is installed.
-	*/
-	static bool FrameValue(const CS::Setting<bool>& a_setting);
+	/** @brief ShadowAccum's latch, and a region of the clouds' own. */
+	struct ShadowLatch
+	{
+		Deferred::DirectionalShadowLightData light{};
+		std::uint32_t lightCount = 0;
+		std::uint32_t clear = 0;
+		std::uint32_t pad[2]{};
+	};
+	static_assert(sizeof(ShadowLatch) == 368 && offsetof(ShadowLatch, lightCount) == 352, "PhysicalSky/ApShadow.hlsli's latch layout");
 
-	/** @brief At SetupResources, before Setup. Declares and publishes every texture. The AP shadow is as large as a_main, the main target. */
+	/** @brief Before Setup. The AP shadow is as large as a_main, the main target. */
 	static void MakeTextures(const D3D11_TEXTURE2D_DESC& a_main);
 
-	/** @brief At SetupResources, after MakeTextures. A failure is fatal. */
 	void Setup();
 
-	/**
-	* @brief At the feature's first hook of each frame (ReflectionsPrepass, EarlyPrepass or Prepass), after the frame's Begin.
-	* An adoption that switched the sky or its clouds off since Reset clears the flags the shaders read. Once a frame.
-	*/
-	void BeginFrame(PhysicalSky& a_feature);
-
-	/** @brief The samplers of the LUT passes, all linear, in this order. */
+	// All linear.
 	enum class Sampler : std::uint32_t
 	{
 		Transmittance,  // clamps
@@ -80,32 +71,20 @@ public:
 	};
 	static constexpr std::uint32_t kNoSampler = ~0u;
 
-	/**
-	* @brief Render thread. A sampler's heap index for graph draws, or kNoSampler while inactive.
-	* a_owner, when given, gets what keeps the descriptor alive, for a run that latches the index.
-	*/
+	/** @brief A sampler's heap index for graph draws, or kNoSampler while inactive. a_owner gets what keeps the descriptor alive. */
 	std::uint32_t SamplerIndex(Sampler a_sampler, std::shared_ptr<const void>* a_owner = nullptr) const;
 
-	/**
-	* @brief At the feature's EarlyPrepass with the feature on. Queues the four LUTs, and the disk phase LUT when its constants changed.
-	* A run of the client takes them.
-	*/
+	/** @brief Queues the LUTs at EarlyPrepass. The disk phase LUT only when its constants changed. */
 	void GenerateLuts(PhysicalSky& a_feature);
 
-	/**
-	* @brief At the feature's Prepass. Stages the AP shadow for the Prepass anchor, and notes what it
-	* reads: a change registers the client again with the next revision.
-	*/
+	/** @brief Stages the AP shadow at the feature's Prepass. A change of what it reads registers the client again. */
 	void AccumShadow(const PhysicalSky& a_feature);
 
-	/**
-	* @brief At the feature's Prepass with the feature on. Stages the AP composite, which runs right after the graph's deferred
-	* composite. Notes what it reads, as AccumShadow does.
-	*/
-	void StageComposite(const PhysicalSky& a_feature);
+	/** @brief Stages the AP composite at the feature's Prepass, and notes what it reads as AccumShadow does. */
+	void StageComposite();
 
-	/** @brief At the feature's Prepass, when ViewAtmosphere's composite asks for the sky tail. */
-	void GenerateSkyTail(const PhysicalSky& a_feature);
+	/** @brief When ViewAtmosphere's composite asks for the sky tail. */
+	void GenerateSkyTail();
 	~PhysicalSkyPasses();
 
 	struct Impl;

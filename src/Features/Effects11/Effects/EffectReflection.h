@@ -7,18 +7,17 @@
 #include <vector>
 
 /**
- * @brief What Effects11 reads of an effect's parsed model (org::services::fx::EffectDesc): its globals with their types and
- * annotations, its techniques and fxgroups. Lookups and orders are those of Direct3D's effects framework (FX11), which presets
- * and their saved settings are written against.
+ * @brief What Effects11 reads of an effect's parsed model. Lookups and orders are those of Direct3D's effects framework (FX11), which
+ * presets and their saved settings are written against.
  */
 namespace EffectReflection
 {
 	namespace fx = org::services::fx;
 
-	/** @brief A variable's annotation as FX11's GetUIAnnotation reads it: by name, else the first that matches without case. */
+	/** @brief A variable's annotation by name, else the first that matches without case. */
 	std::string VariableAnnotation(const fx::Annotations& a_annotations, std::string_view a_name);
 
-	/** @brief A technique's or group's annotation by exact name, as FX11's GetAnnotationByName. Empty when it has none. */
+	/** @brief A technique's or group's annotation by exact name. */
 	std::string ObjectAnnotation(const fx::Annotations& a_annotations, std::string_view a_name);
 
 	/** @brief A vector type ("float3", "float1"); a scalar names no width ("float"). */

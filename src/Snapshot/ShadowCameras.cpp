@@ -1,4 +1,3 @@
-// The engine's camera, plane and viewport math, in the engine's operation order, so results match its own bit for bit.
 
 #include "Snapshot/ShadowCameras.h"
 
@@ -14,13 +13,13 @@ namespace DCLF::ShadowCameras
 {
 	void FrustumPlanes(const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world, Planes& a_out)
 	{
-		// Gives NiFrustumPlanes' planes as its setup does (AE 70808), so culling agrees with the engine. The view direction is rotation column 0, up is column 1 and right is column 2.
+		// NiFrustumPlanes' setup (AE 70808). The view direction is rotation column 0, up is column 1 and right is column 2.
 		const auto& r = a_world.rotate.entry;
 		const float dir[3] = { r[0][0], r[1][0], r[2][0] };
 		const float up[3] = { r[0][1], r[1][1], r[2][1] };
 		const float right[3] = { r[0][2], r[1][2], r[2][2] };
 		const float eye[3] = { a_world.translate.x, a_world.translate.y, a_world.translate.z };
-		// The same bits as NiPlane from a normal and a point (AE 70803), which sums in this order: d = (p.y * n.y + n.x * p.x) + p.z * n.z.
+		// NiPlane from a normal and a point (AE 70803) sums in this order: d = (p.y * n.y + n.x * p.x) + p.z * n.z.
 		auto plane = [&](std::uint32_t a_index, const float (&a_n)[3], const float (&a_p)[3]) {
 			auto& p = a_out.plane[a_index];
 			p[0] = a_n[0];
@@ -40,7 +39,6 @@ namespace DCLF::ShadowCameras
 				a_out3[i] = -a_v[i];
 		};
 		float point[3], normal[3];
-		// The near plane faces along the view direction. The far plane faces against it.
 		along(dir, a_frustum.fNear, point);
 		plane(0, dir, point);
 		along(dir, a_frustum.fFar, point);
@@ -75,11 +73,6 @@ namespace DCLF::ShadowCameras
 			plane(5, up, point);
 		}
 		a_out.mask = 0x3F;  // NiCullingProcess::SetFrustum
-	}
-
-	Corners FrustumCorners(const RE::NiCamera& a_camera)
-	{
-		return FrustumCorners(const_cast<RE::NiCamera&>(a_camera).GetRuntimeData2().viewFrustum, a_camera.world);
 	}
 
 	Corners FrustumCorners(const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world)
@@ -146,12 +139,8 @@ namespace DCLF::ShadowCameras
 
 	bool FrustaIntersect(const RE::NiCamera& a_view, const RE::NiCamera& a_light)
 	{
-		return FrustaIntersect(const_cast<RE::NiCamera&>(a_view).GetRuntimeData2().viewFrustum, a_view.world, a_light);
-	}
-
-	bool FrustaIntersect(const RE::NiFrustum& a_viewFrustum, const RE::NiTransform& a_viewWorld, const RE::NiCamera& a_light)
-	{
-		return FrustaIntersect(a_viewFrustum, a_viewWorld, const_cast<RE::NiCamera&>(a_light).GetRuntimeData2().viewFrustum, a_light.world);
+		return FrustaIntersect(const_cast<RE::NiCamera&>(a_view).GetRuntimeData2().viewFrustum, a_view.world,
+			const_cast<RE::NiCamera&>(a_light).GetRuntimeData2().viewFrustum, a_light.world);
 	}
 
 	bool FrustaIntersect(const RE::NiFrustum& a_viewFrustum, const RE::NiTransform& a_viewWorld, const RE::NiFrustum& a_lightFrustum,
@@ -182,7 +171,6 @@ namespace DCLF::ShadowCameras
 		const float dx = a_position.x - a_view.world.translate.x;
 		const float dy = a_position.y - a_view.world.translate.y;
 		const float dz = a_position.z - a_view.world.translate.z;
-		// Each class sums in its own order. Keep it, so float results match the engine.
 		const float squared = a_frustumOrder ? (dy * dy + dx * dx) + dz * dz : (dx * dx + dy * dy) + dz * dz;
 		const float lodAdjust = const_cast<RE::NiCamera&>(a_view).GetRuntimeData2().lodAdjust;
 		return (squared - a_radius * a_radius) * lodAdjust >= *reinterpret_cast<const float*>(REL::RelocationID(528316, 415264).address());  // the shadow lights' UpdateCamera lodFade cutoff
@@ -190,7 +178,6 @@ namespace DCLF::ShadowCameras
 
 	void CullPlanes(const RE::NiCullingProcess* a_process, const RE::NiCamera& a_camera, Planes& a_out)
 	{
-		// As in Process2, custom cull planes replace all six planes and the active mask.
 		if (a_process && a_process->doCustomCullPlanes) {
 			const auto& planes = a_process->customCullPlanes;
 			for (std::uint32_t p = 0; p < 6; ++p)
@@ -203,7 +190,7 @@ namespace DCLF::ShadowCameras
 
 	void CameraMatrices(const RE::NiCamera& a_camera, Camera& a_out)
 	{
-		// NiRect<float> members are protected. The order is left, right, top, bottom.
+		// NiRect<float> members are protected: left, right, top, bottom.
 		auto& data = const_cast<RE::NiCamera&>(a_camera).GetRuntimeData2();
 		static_assert(sizeof(data.port) == sizeof(float) * 4);
 		std::array<float, 4> port;
@@ -213,7 +200,6 @@ namespace DCLF::ShadowCameras
 
 	void CameraMatrices(const RE::NiTransform& a_world, const RE::NiFrustum& a_frustum, const std::array<float, 4>& a_port, Camera& a_out)
 	{
-		// The matrices the engine draws a camera with (AE 77510, called by AE 77520), in the same order of operations.
 		const auto& r = a_world.rotate.entry;
 		auto& v = a_out.view;
 		v = { r[0][2], r[0][1], r[0][0], 0.0f, r[1][2], r[1][1], r[1][0], 0.0f, r[2][2], r[2][1], r[2][0], 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };
@@ -250,7 +236,7 @@ namespace DCLF::ShadowCameras
 
 	std::array<float, 16> Multiply(const std::array<float, 16>& a_a, const std::array<float, 16>& a_b)
 	{
-		// The engine's 4x4 product (AE 30067). Each row is (x * B0 + z * B2) + (y * B1 + w * B3), in that order.
+		// AE 30067: each row is (x * B0 + z * B2) + (y * B1 + w * B3), in that order.
 		std::array<float, 16> out;
 		for (std::uint32_t row = 0; row < 4; ++row) {
 			const float* a = a_a.data() + row * 4;
@@ -266,7 +252,7 @@ namespace DCLF::ShadowCameras
 	RE::NiFrustum ShadowmapFrustum(const RE::NiFrustum& a_frustum, const std::array<std::int32_t, 4>& a_port, bool a_parabolic, std::uint32_t a_width,
 		std::uint32_t a_height, bool& a_toTexture)
 	{
-		// What RenderShadowmap (AE 107604) does to the frustum once it has set its target. The port's differences are unsigned, as the engine converts them.
+		// As RenderShadowmap (AE 107604), whose port differences are unsigned.
 		RE::NiFrustum frustum = a_frustum;
 		a_toTexture = frustum.bOrtho && !a_parabolic;
 		float top = frustum.fTop, bottom = frustum.fBottom;
@@ -300,7 +286,7 @@ namespace DCLF::ShadowCameras
 			static constexpr std::array<float, 16> kTexture{ 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.5f, 0.5f, 0.0f, 1.0f };
 			projection = Multiply(projection, kTexture);
 		}
-		// The view's translation row: the eye through the rotation's columns, negated, each sum in the engine's order.
+		// The view's translation row, each sum in the engine's order.
 		auto view = camera.view;
 		const auto& r = a_world.rotate.entry;
 		const auto& e = a_world.translate;
@@ -326,8 +312,7 @@ namespace DCLF::ShadowCameras
 
 	std::array<std::uint32_t, 4> Viewport(const std::array<float, 4>& a_port, std::uint32_t a_width, std::uint32_t a_height)
 	{
-		// As Renderer::UpdateViewPort: x = left * W, y = (1 - top) * H, width = (right - left) * W, height = (top - bottom) * H.
-		// The capture truncates each value to an integer.
+		// x = left * W, y = (1 - top) * H, width = (right - left) * W, height = (top - bottom) * H, each truncated to an integer.
 		const float w = static_cast<float>(a_width), h = static_cast<float>(a_height);
 		const float x = a_port[0] * w;
 		const float y = (1.0f - a_port[2]) * h;

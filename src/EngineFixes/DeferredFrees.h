@@ -66,10 +66,8 @@ namespace EngineFixes
 
 	/**
 	 * @brief The blocks that wait for the runs that may hold them, a lock-free stack. Entry has `Entry* next` and `std::uint64_t stamp`.
-	 * Only the dropping threads touch it, never a reader, which shares only the epochs with them. Only whole chains are pushed and only
-	 * the whole stack is taken, never one entry: a push links to whatever the head is when its exchange succeeds, so a head freed and
-	 * allocated again in between does no harm (no ABA). What is left at process end stays: the entries hold engine blocks, which nothing
-	 * may free then.
+	 * Only the dropping threads touch it. Whole chains are pushed and the whole stack is taken, never one entry, so a head freed and
+	 * allocated again in between does no harm (no ABA). What is left at process end stays: nothing may free engine blocks then.
 	 */
 	template <class Entry>
 	class DeferredFrees
@@ -84,14 +82,13 @@ namespace EngineFixes
 
 		/**
 		 * @brief Takes the whole stack, calls a_free(Entry&) for the entries no running reader can still hold, and pushes the rest back.
-		 * Each entry is this thread's alone in between; a drain that runs meanwhile does not see it and leaves it to the next one.
+		 * A drain that runs meanwhile does not see them and leaves them to the next one.
 		 *
-		 * Why a free is safe: say a run found the block. Its Begin's exchange came before that read, and the read came before the unlink was
-		 * visible, so the exchange came before the unlink, which came before Stamp's increment and the push. Taking the entry (acquire,
-		 * against the push's release) puts the slot loads below after all of them, on whichever thread drains. So the loads see the run's
-		 * epoch, which is at most the stamp and keeps the entry, or what the reader stored there later. That is kIdle or a later run's epoch,
-		 * stored after the run's last read, and the load acquires it, so the free comes after that read. The exchange and the increment are
-		 * locked instructions, which keep the engine's plain accesses around them on their side on x86.
+		 * Why a free is safe: when a run found the block, its Begin's exchange came before that read, the read before the unlink was visible,
+		 * and the unlink before Stamp's increment and the push. Taking the entry (acquire, against the push's release) puts the slot loads
+		 * below after all of them. They see the run's epoch, which is at most the stamp and keeps the entry, or what the reader stored later,
+		 * after its last read, and the load acquires that. The exchange and the increment are locked instructions, which keep the engine's
+		 * plain accesses around them on their side on x86.
 		 */
 		template <class Free>
 		void Drain(const ReaderEpochs& a_epochs, Free&& a_free)

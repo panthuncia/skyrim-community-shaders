@@ -1,7 +1,6 @@
 #pragma once
 
-// The ray scene on the render thread: the memory of its acceleration structures, what each depth commit builds, and what the passes of
-// that commit's run record. Nothing here waits: a run's results are read once the GPU is done with the run.
+// The ray scene on the render thread. Nothing here waits: a run's results are read once the GPU is done with it.
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayGrass.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayRegistry.h"
@@ -35,7 +34,7 @@ namespace SceneRenderer::Draws
 
 namespace DCLF::Features::RayScene
 {
-	/** @brief RayScene::Frame, as the shaders read it (Common/RayScene.hlsli). RayInstancesCS.hlsl writes it with the instances. */
+	/** @brief RayScene::Frame in Common/RayScene.hlsli. RayInstancesCS.hlsl writes it. */
 	struct FrameRow
 	{
 		float anchor[3] = {};           // the world position the instances are relative to
@@ -59,7 +58,7 @@ namespace DCLF::Features::RayScene
 				  offsetof(FrameRow, movingInstances) == 40 && offsetof(FrameRow, treeLods) == 52 && offsetof(FrameRow, surfacesActive) == 64 &&
 				  offsetof(FrameRow, surfacesMissing) == 96);
 
-	/** @brief An object slot's row for the shaders that trace: RaySceneObject in Common/RayScene.hlsli. Only the GPU writes it. */
+	/** @brief RaySceneObject in Common/RayScene.hlsli. Only the GPU writes it. */
 	struct ObjectRow
 	{
 		RenderGraph::BufferRef vertices, indices;
@@ -87,7 +86,6 @@ namespace DCLF::Features::RayScene
 	inline constexpr std::uint32_t kUploadRegionBytes = kUploadRangesAt + kMaxBatchRanges * 4;
 	inline constexpr std::uint32_t kReadbackBytes = sizeof(FrameRow) + kMaxBuilds * kSizeBytes;
 
-	/** @brief One acceleration structure build as a pass records it. */
 	struct BuildRecord
 	{
 		rhi::AccelerationStructureHandle structure;
@@ -99,7 +97,7 @@ namespace DCLF::Features::RayScene
 		rhi::AccelerationStructureHandle from, to;
 	};
 
-	/** @brief One dispatch that writes the positions of a deformed object's vertex buffer: RayDeformCS.hlsl's constants. */
+	/** @brief RayDeformCS.hlsl's constants, a dispatch per vertex buffer. */
 	struct DeformJob
 	{
 		RenderGraph::BufferRef vertices;
@@ -123,7 +121,7 @@ namespace DCLF::Features::RayScene
 	inline constexpr std::uint32_t kDeformClear = 1u << 1;  // with results: sets the rows [0, vertexCount) to 0
 	inline constexpr std::uint32_t kDeformWeigh = 1u << 2;  // likewise: finds what PoseRun::weighings are for
 	inline constexpr std::uint32_t kDeformRowShift = 8;     // the object's row in the results
-	/** @brief The build or the refit of a deformed object's structure, or the build of a mesh set's. Those of one wave share the scratch memory. */
+	/** @brief A build or a refit. Those of one wave share the scratch memory. */
 	struct BodyBuild
 	{
 		rhi::AccelerationStructureHandle structure;
@@ -133,7 +131,7 @@ namespace DCLF::Features::RayScene
 		bool update = false;
 	};
 
-	/** @brief A copy of a geometry's first indices into RayScene::Ranges, in 32-bit words. */
+	/** @brief In 32-bit words. */
 	struct RangeRecord
 	{
 		std::uint32_t from = 0, to = 0, count = 0;  // from: in the upload region's ranges
@@ -175,7 +173,6 @@ namespace DCLF::Features::RayScene
 		mutable std::atomic<bool> dropped{ false };   // the run was let go without it
 	};
 
-	/** @brief The GPU resources, made once with the scene's. */
 	struct Resources
 	{
 		rhi::Device device;
@@ -203,22 +200,18 @@ namespace DCLF::Features::RayScene
 		org::RunSlots<Run> runs;
 	};
 
-	/** @brief Install. The buffers and the commit hook. */
+	/** @brief Install. */
 	void RegisterStructures(Api::InstallContext& a_context);
-	/** @brief The resources of a_scene, or null when the ray scene is unavailable. */
+	/** @brief Null when the ray scene is unavailable. */
 	std::shared_ptr<const Resources> ResourcesOf(const Draws::SceneBuffers& a_scene);
-	/** @brief Install. The build, instance, top level and readback passes. */
+	/** @brief Install. */
 	void RegisterPasses(Api::InstallContext& a_context);
 
-	/** @brief Likewise, of a deformed object's. */
 	rhi::AccelerationStructureBuildInputs BodyInputs(rhi::Span<rhi::RayTracingGeometryDesc> a_geometries);
-	/** @brief The build inputs of a bottom level structure over a_geometries. */
 	rhi::AccelerationStructureBuildInputs BottomInputs(rhi::Span<rhi::RayTracingGeometryDesc> a_geometries);
-	/** @brief Appends the triangles of each of a_ranges. */
 	void AppendTriangles(std::vector<rhi::RayTracingGeometryDesc>& a_out, const GeometryKey& a_key, const std::vector<IndexRange>& a_ranges, const GeometryInputs& a_inputs);
-	/** @brief Of the top level structure over a_count instances in a_instances. */
 	rhi::AccelerationStructureBuildInputs TopInputs(rhi::RayTracingGeometryDesc& a_geometry, rhi::ResourceHandle a_instances, std::uint32_t a_count);
 
-	/** @brief Appends a geometry per partition of a_skin, over its positions at a_offset of a_positions. */
+	/** @brief A geometry per partition of a_skin, over its positions at a_offset. */
 	void AppendBodyParts(std::vector<rhi::RayTracingGeometryDesc>& a_out, const Skin& a_skin, rhi::ResourceHandle a_positions, std::uint64_t a_offset);
 }

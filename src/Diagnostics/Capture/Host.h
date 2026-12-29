@@ -1,6 +1,5 @@
 #pragma once
 
-// What the capture's core needs of the program it runs in.
 
 #include <cstdint>
 #include <filesystem>
@@ -10,7 +9,7 @@
 
 namespace Diagnostics::Capture
 {
-	/** @brief The keys rows and files name, so that sections can be joined. */
+	/** @brief The keys that rows and files name, so that sections can be joined. */
 	struct Keys
 	{
 		std::uint32_t frame = 0;        // the scene's step, or the Presents counted without one
@@ -24,12 +23,11 @@ namespace Diagnostics::Capture
 	{
 		Render,     // where the capture runs
 		Game,       // the only one that may read engine memory
-		SceneLane,  // the scene renderer's scene work
+		SceneLane,
 		Worker,     // blocking work: files, long walks, driver calls
 		Count
 	};
 
-	/** @brief How grave a line of the core's is. */
 	enum class Severity : std::uint8_t
 	{
 		Info,
@@ -41,15 +39,15 @@ namespace Diagnostics::Capture
 	{
 		/** @brief Where the captures go. Empty: none can be taken. Render thread. */
 		std::function<std::filesystem::path()> folder;
-		/** @brief The keys now. Render thread. */
+		/** @brief Render thread. */
 		std::function<Keys()> keys;
-		/** @brief Whether a menu covers the frame. Render thread. */
+		/** @brief Render thread. */
 		std::function<bool()> menuOpen;
 		/** @brief One line for the log. Any thread. */
 		std::function<void(Severity, std::string_view)> log;
 		/**
-		 * @brief Copies every line logged from now on into a_file, until the returned function is called. It throws when it cannot.
-		 * Render thread.
+		 * @brief Copies every line logged from now on into a_file, until the returned function is called. Throws when it cannot. Render
+		 * thread.
 		 */
 		std::function<std::function<void()>(const std::filesystem::path& a_file)> copyLog;
 		/** @brief A finished zip the player asked for from the menu. Worker. */

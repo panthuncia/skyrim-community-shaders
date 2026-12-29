@@ -1,11 +1,8 @@
 #ifndef __LENSFLARE_CONSTANTS_HLSLI__
 #define __LENSFLARE_CONSTANTS_HLSLI__
 
-// LensFlareConstants (LensFlare::LensFlareCB), for lensflare.cs.hlsl and lensflare_fft.cs.hlsl. The including shader defines
-// NUM_GHOSTS and lists the LATCH entry LensFlareFrame in its push block, after its own resources.
-//
-// Each field of the LATCH entry LensFlareFrame (filled by Passes/LensFlare.cpp) is copied into a static of the same name
-// (ORG_GLOBAL_LATCH_BEGIN). The fields are listed once: M(type, name) for a value, A(type, name, count) for an array.
+// LensFlare::LensFlareCB, each field copied into a static of the same name. The including shader defines NUM_GHOSTS and lists the
+// LATCH entry LensFlareFrame after its own resources. M(type, name) is a value, A(type, name, count) an array.
 #define LENS_FLARE_CB_FIELDS(M, A)     \
 	M(float, OutputWidth)              \
 	M(float, OutputHeight)             \

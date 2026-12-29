@@ -1,15 +1,13 @@
 #ifndef __DCLF_POINT_LIGHTS_DEPENDENCY_HLSL__
 #define __DCLF_POINT_LIGHTS_DEPENDENCY_HLSL__
 
-// Drawcall Limit Fix without Light Limit Fix: a draw's point lights. The engine gives each pass its own lights in PerGeometry
-// (SetupGeometry's PointLightPosition, PointLightColor, ShadowLightMaskSelect), but a DCLF pipeline's PerGeometry block is shared by
-// every object it draws. So DCLF latches the frame's point lights into one table at PS b3 (Light Limit Fix's StrictLightData register,
-// unused without it; SceneRenderer/Render/Resources/FrameRecords.cpp, Api::PointLight), and each draw picks its own from the table, as the
-// engine's light selection (AE 107784) does for a pass: the shadow lights its object takes (the draw's shadow mask), then the plain
-// lights whose sphere meets its bound, at most seven, in the table's order. Requires Common/DCLFObjects.hlsli.
+// A draw's point lights without Light Limit Fix. The engine gives each pass its own in PerGeometry, which a DCLF pipeline's objects share.
+// So DCLF latches the frame's point lights into one table at PS b3 (FrameRecords.cpp, Api::PointLight), and each draw picks as the
+// engine's light selection (AE 107784) does: the shadow lights in its shadow mask, then the plain lights whose sphere meets its bound,
+// at most seven, in the table's order. Requires Common/DCLFObjects.hlsli.
 #if defined(DCLF_BINDLESS_DRAW)
 
-// The table's size: the CPU's (GpuLayouts.h, kPointLightTableLights), defined by DCLF's program build (ShaderPrograms.cpp). A light's flags.
+// The CPU's table size (GpuLayouts.h, kPointLightTableLights).
 #	if !defined(DCLF_POINT_LIGHT_TABLE_LIGHTS)
 #		error "DCLF_POINT_LIGHT_TABLE_LIGHTS is DCLF's program build's (ShaderPrograms.cpp)"
 #	endif
@@ -30,7 +28,7 @@ cbuffer DCLFPointLights : register(b3)
 	DCLFPointLight DCLFPointLightTable[kDCLFMaxPointLights];
 };
 
-// A draw's lights: how many, how many of them are shadow lights (the first ones), and their table indices, a byte each.
+// The shadow lights come first. The table indices are a byte each.
 struct DCLFPointLightSelection
 {
 	uint Count;
@@ -38,8 +36,7 @@ struct DCLFPointLightSelection
 	uint2 Indices;
 };
 
-// The draw's lights from the table: a shadow light when its channel is in a_shadowMask, a plain light when its sphere meets a_bound
-// (the object's world bound: centre, radius). The same for every pixel of the draw.
+// a_bound is the object's world bound: centre, radius. The same for every pixel of the draw.
 DCLFPointLightSelection DCLFSelectPointLights(uint a_shadowMask, float4 a_bound)
 {
 	DCLFPointLightSelection selection;
@@ -76,7 +73,6 @@ DCLFPointLightSelection DCLFSelectPointLights(uint a_shadowMask, float4 a_bound)
 	return selection;
 }
 
-// The table index of a selection's light a_light.
 uint DCLFPointLightIndex(DCLFPointLightSelection a_selection, uint a_light)
 {
 	const uint word = a_light < 4 ? a_selection.Indices.x : a_selection.Indices.y;

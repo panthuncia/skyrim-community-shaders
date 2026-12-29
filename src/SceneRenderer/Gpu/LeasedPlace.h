@@ -8,7 +8,7 @@
 
 namespace SceneRenderer
 {
-	/** @brief a_bytes bytes at a_ref lie in a_place, which has a ref, an address and a size. */
+	/** @brief Whether a_bytes bytes at a_ref lie in a_place, which has a ref, an address and a size. */
 	template <class Place>
 	bool RefIn(const Place& a_place, RenderGraph::BufferRef a_ref, std::uint64_t a_bytes)
 	{
@@ -22,7 +22,7 @@ namespace SceneRenderer
 		return a_address && a_address >= a_place.address && a_address - a_place.address + a_bytes <= a_place.size;
 	}
 
-	/** @brief What of a geometry slot lies outside its leases, or null. a_row is the GPU's row, a_record the tables' record of the slot. */
+	/** @brief What of a geometry slot lies outside its leases, or null. a_row is the GPU's row, a_record the tables'. */
 	template <class Row, class Record, class Place>
 	const char* GeometryOutsideLease(const Row& a_row, const Record& a_record, const Place& a_vertices, const Place& a_indices)
 	{
@@ -40,7 +40,7 @@ namespace SceneRenderer
 		return nullptr;
 	}
 
-	/** @brief The same for a mesh row that names its buffers by ref only, without their sizes: their first vertex and index. */
+	/** @brief The same for a mesh row, which names its buffers by ref without sizes: their first vertex and index. */
 	template <class Row, class Place>
 	const char* MeshOutsideLease(const Row& a_row, const Place& a_vertices, const Place& a_indices)
 	{

@@ -17,13 +17,8 @@ namespace RenderGraph::Engine::Scaleform
 }
 
 /**
- * @brief The UI trace for the DCLF capture's ui/ folder: what became of every UI draw of a few presents.
- *
- * While it records, the replay (Renderer.cpp) and the graph path (Passes.cpp) report each stream, display, draw, left-out draw,
- * texture and segment, and the commit reports what each texture resolved to. Write() turns that into CSV tables, a summary,
- * the CS UI texture census and image dumps of the textures the traced draws read, with a README on how to read them.
- * Off, each hook site costs one relaxed atomic load. While it records, every entry takes the trace's lock, so none
- * depends on its caller's thread.
+ * @brief The UI trace for the DCLF capture's ui/ folder: what became of every UI draw of a few presents. kReadme (UiTrace.cpp) explains the
+ * tables. Any thread. Except for On(), every entry takes the trace's lock, so check On() before a report.
  */
 namespace RenderGraph::Engine::Scaleform::UiTrace
 {
@@ -32,13 +27,12 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 		inline std::atomic<bool> on{ false };
 	}
 
-	/** @brief Whether the trace records now. Any thread. */
 	inline bool On() { return Detail::on.load(std::memory_order_relaxed); }
 
 	/** @brief Records the UI replays of the next a_presents presents. */
 	void Begin(std::uint32_t a_presents);
 
-	/** @brief Counts a present while recording. Returns true at the present that ends the recording. */
+	/** @brief Counts a present. True at the one that ends the recording. */
 	bool OnPresent();
 
 	/** @brief Whether a recording ended and waits for Write. */
@@ -48,42 +42,34 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 	void Cancel();
 
 	/**
-	 * @brief Writes the trace into a_dir (ui/): the tables, summary.txt, resources.csv, the texture dumps and README.txt, and
-	 * drops the recording. Returns each file's note for the manifest ("ok", "skipped: ...", "failed: ..."). The dumps read
-	 * textures back through the UI's device, so the render owner calls it.
+	 * @brief Writes the trace into a_dir (ui/) and drops the recording. Returns each file's note for the manifest. Render owner, since it
+	 * reads textures back through the UI's device.
 	 */
 	std::vector<std::pair<std::string, std::string>> Write(const std::filesystem::path& a_dir);
 
-	/** @name The replay's reports (Renderer.cpp). Called only while On(). */
-	/** @{ */
-	/** @brief A stream's replay starts; a_applied uploads were applied for it. */
+	// The replay's reports.
+	/** @brief A stream's replay starts, after a_applied uploads. */
 	void Stream(const UiStream& a_stream, std::size_t a_applied);
 	/** @brief The replay is at command a_index of the stream. */
 	void At(std::size_t a_index, UiOp a_op);
-	/** @brief A display began and is captured onto a_display's target. */
 	void BeginDisplay(const Display& a_display, bool a_videoMode);
-	/** @brief A display was refused at BeginDisplay (a_reason). */
 	void RefusedDisplay(const char* a_reason);
 	/** @brief The segment's display texture a_index is a_key's view, as the stream named it. */
 	void Texture(std::int32_t a_index, const RE::GTexture* a_key, const TextureInfo& a_info);
-	/** @brief A draw went into the segment. */
 	void Draw(const Command& a_command);
 	/** @brief A draw, or the rest of a display, was left out. */
 	void LeftOut(const char* a_reason);
-	/** @brief The segment was submitted: a_drawn, or refused for a_reason (a_lagged: schedule lag, drawn later). */
+	/** @brief The segment was submitted. a_reason says why it was refused, which a_lagged calls schedule lag. */
 	void Segment(const Display& a_display, bool a_drawn, const char* a_reason, bool a_lagged);
-	/** @brief A new segment starts (the display's texture indices start again). */
+	/** @brief A new segment starts, and with it the texture indices. */
 	void NewSegment();
-	/** @} */
 
-	/** @name The graph path's reports (Passes.cpp). Called only while On(). */
-	/** @{ */
+	// The graph path's reports.
 	/** @brief The surface the segment draws onto. */
 	void Surface(const char* a_name, std::int32_t a_scratch, std::uint32_t a_colourFormat, std::uint32_t a_depthFormat, std::uint32_t a_width,
 		std::uint32_t a_height, bool a_masks);
 	/** @brief Display texture a_index resolved at the commit: how its read is declared, its descriptor index or why there is none. */
 	void Resolved(std::size_t a_index, const char* a_read, std::uint32_t a_binding, std::string a_failure);
-	/** @brief Draw a_command of the segment has no pipeline in the adopted revision, so its gate stays shut. */
+	/** @brief The pipeline of the segment's a_command has no draw signature, so it draws nothing. */
 	void NoProgram(std::size_t a_command);
-	/** @} */
 }

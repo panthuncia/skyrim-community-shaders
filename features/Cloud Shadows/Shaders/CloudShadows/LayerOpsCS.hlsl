@@ -1,15 +1,9 @@
-// Cloud Shadows' layer clears and copies on the render graph (src/Features/CloudShadows/CloudShadowsPasses.cpp, "Layer
-// operations"). Two passes, one dispatch per tap each, through the client's run gate:
-// - LAYER_GATHER: the layer faces that copies read, from their layer into the scratch array's slot the entry names.
-// - otherwise (scatter): each layer face that a clear or copy writes, from its scratch slot, or zero for a clear. The row
-//   is the tap's list of entries. A group's z picks its entry, and the gate's z count is the list's length, so only faces
-//   with work get groups.
+// Clears and copies cloud layer faces (CloudShadowsPasses.cpp). LAYER_GATHER reads faces into scratch slots, and the scatter writes
+// faces from a slot, or zero for a clear. A group's z picks its entry of the row, so only faces with work get groups.
 //
 // An entry is one word: the layer in bits 24 to 28, the face in bits 16 to 18, the scratch slot (or zero) in the low half.
-// Every layer is bound by its whole-array unordered access view, so one dispatch reaches any layer. The push block is written
-// by hand (CloudShadowsPasses.cpp, LayerOpsBlock): the 32 layer handles packed in 24 words, the scratch's handle, and the row's
-// latch handle and offset. The packing keeps the block within 32 words. Layer i below 24 is the low 24 bits of word i. Layer
-// 24 + j is the top bytes of words 3j, 3j + 1 and 3j + 2, low byte first.
+// Mirrors LayerOpsBlock: the 32 layer handles packed in 24 words, so the block fits 32 words. Layer i below 24 is the low 24 bits of
+// word i. Layer 24 + j is the top bytes of words 3j to 3j + 2, low byte first.
 
 cbuffer OrgBindings : register(b0)
 {

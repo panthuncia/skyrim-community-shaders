@@ -2,7 +2,6 @@
 
 #include <cstdint>
 
-/** @brief The window the game shows now: the world, a menu, a loading screen or the map. */
 namespace RenderGraph::CensusWindow
 {
 	enum class Kind : std::uint8_t
@@ -13,6 +12,6 @@ namespace RenderGraph::CensusWindow
 		Map,
 	};
 
-	/** @brief The window now, from State's menu flags, which the render owner writes at Renderer::Begin. Render owner. */
+	/** @brief What the game shows now, from State's menu flags. Render owner. */
 	Kind Current();
 }

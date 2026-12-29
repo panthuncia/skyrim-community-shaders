@@ -1,13 +1,12 @@
-// The presentation blend's kernels against the scalar reference, bit for bit, on every instruction set the CPU has. The matrices a kernel
-// leaves to the caller (a turn that may need the slerp, a hidden bound) are the only ones that may differ.
-
+// The presentation blend's kernels against the scalar reference, bit for bit, on every instruction set the CPU has. Only the matrices a
+// kernel leaves to the caller (a turn that may need the slerp, a hidden bound) may differ.
+#include "Check.h"
 #include "SceneRenderer/Gpu/Blend/Reference.h"
 #include "SceneRenderer/Gpu/Blend/Tracks.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <random>
 #include <vector>
@@ -16,14 +15,6 @@ using namespace SceneRenderer::Blend;
 
 namespace
 {
-#define CHECK(a_condition)                                                \
-	do {                                                                  \
-		if (!(a_condition)) {                                             \
-			std::printf("%s:%d: %s\n", __FILE__, __LINE__, #a_condition); \
-			std::exit(1);                                                 \
-		}                                                                 \
-	} while (false)
-
 	// The kernels one value at a time: what every instruction set has to match. It leaves only hidden rows to redo.
 
 	/** @brief Matrix a_lane of a_group: its 3x3 part and its translation. */
@@ -153,7 +144,6 @@ namespace
 	float Real(float a_from, float a_to) { return std::uniform_real_distribution<float>(a_from, a_to)(rng); }
 	std::uint32_t Pick(std::uint32_t a_count) { return std::uniform_int_distribution<std::uint32_t>(0, a_count - 1)(rng); }
 
-	/** @brief A rotation about a random axis by a_angle, times a scale, at a_at. */
 	void Matrix(float a_angle, float a_scale, const float (&a_at)[3], const float (&a_axis)[3], float* a_out)
 	{
 		const float c = std::cos(a_angle), s = std::sin(a_angle), t = 1.0f - c;
@@ -166,7 +156,7 @@ namespace
 		}
 	}
 
-	/** @brief Two samples of one matrix: mostly small steps, some large turns, zero or mirrored scales and equal samples. */
+	/** @brief Mostly small steps, some large turns, zero or mirrored scales and equal samples. */
 	void Pair(float* a_a, float* a_b, float a_world = 80000.0f)
 	{
 		float axis[3]{ Real(-1, 1), Real(-1, 1), Real(-1, 1) };
@@ -432,7 +422,7 @@ namespace
 		CHECK(presented.Evaluate(1.5, true, drawn) && drawn == 100.0f);
 	}
 
-	/** @brief How many of the reference's large turns there are, so that the test is known to reach the slerp. */
+	/** @brief So that the test is known to reach the slerp. */
 	void CountSlerps()
 	{
 		std::vector<float> b;
@@ -479,5 +469,4 @@ int main()
 		std::printf("%s: exact, %llu matrices, %.2f%% left to the slerp\n", org::cpu::NameOf(level), static_cast<unsigned long long>(matricesChecked),
 			100.0 * static_cast<double>(matricesRedone) / static_cast<double>(matricesChecked));
 	}
-	std::puts("ok");
 }

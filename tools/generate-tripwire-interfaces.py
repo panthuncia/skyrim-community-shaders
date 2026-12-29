@@ -21,6 +21,8 @@ import pathlib
 import re
 import sys
 
+from cpp_code import split_top
+
 # Interfaces with a handle, and the ones they derive from. Order here is the order in the output.
 D3D11 = [
     "ID3D11DeviceChild",
@@ -77,23 +79,6 @@ FORWARD_NOTHING = ["ID3D11Device", "IDXGIObject", "IDXGIDeviceSubObject", "IDXGI
 INTERFACE_RE = re.compile(r'MIDL_INTERFACE\("[^"]+"\)\s*(\w+)\s*:\s*public\s+(\w+)\s*\{\s*public:(.*?)\n    \};', re.S)
 METHOD_RE = re.compile(r"virtual\s+(.+?)\s+STDMETHODCALLTYPE\s+(\w+)\(\s*(.*?)\)\s*=\s*0;", re.S)
 COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
-
-
-def split_top(text):
-    parts, depth, cur = [], 0, ""
-    for ch in text:
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-        if ch == "," and depth == 0:
-            parts.append(cur)
-            cur = ""
-        else:
-            cur += ch
-    if cur.strip():
-        parts.append(cur)
-    return [p.strip() for p in parts]
 
 
 def take_sal(text):

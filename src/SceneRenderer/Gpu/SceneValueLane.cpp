@@ -1,5 +1,3 @@
-// The write hooks' reads of the scene's values and the logs that take them to the composer's lane. See SceneValueLane.h.
-
 #include "SceneRenderer/Gpu/SceneValueLane.h"
 
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
@@ -16,10 +14,6 @@
 
 #include <ORGModuleServices/Async/SingleConsumerInbox.h>
 
-#include <algorithm>
-#include <atomic>
-#include <cmath>
-
 namespace SceneRenderer::ScenePublish::ValueLane
 {
 	namespace
@@ -34,27 +28,31 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		AttachesUnderWay g_attaching;
 		org::async::SingleConsumerInbox<std::vector<Latest::OwedRead>> g_owed;  // the main thread takes it
 
-		/** @brief A skin outside an actor's body that HDT-SMP may move, by its geometry's key, and the number of the attach that brought it. */
+		/** @brief A skin outside an actor's body that HDT-SMP may move. attach: the attach that brought it. */
 		struct PlacedSkin
 		{
 			const void* geometry = nullptr;
 			std::uint64_t attach = 0;
-			bool updated = false;  // the engine's world update has written its place since
+			bool updated = false;  // by the engine's world update since
 		};
-		org::async::SingleConsumerInbox<std::vector<PlacedSkin>> g_placedSkins;  // the main thread takes it, only with HDT-SMP
-		std::atomic<std::uint64_t> g_followedSkins{ 0 }, g_waitingSkins{ 0 }, g_physicsSkins{ 0 };  // followed now, those of them with no world update yet, and reads that found moved bones
+		org::async::SingleConsumerInbox<std::vector<PlacedSkin>> g_placedSkins;                     // for the main thread, only with HDT-SMP
+		std::atomic<std::uint64_t> g_followedSkins{ 0 }, g_waitingSkins{ 0 }, g_physicsSkins{ 0 };  // followed now, those without a world update yet, and reads that found moved bones
 
 		struct
 		{
 			std::atomic<std::uint64_t> keys{ 0 }, under{ 0 }, keysLogged{ 0 }, nodes{ 0 }, places{ 0 }, palettes{ 0 }, logged{ 0 }, own{ 0 }, unreadable{ 0 };
 			std::atomic<std::uint64_t> beforeUpdate{ 0 }, owedRead{ 0 }, owedGone{ 0 };
 			std::atomic<std::uint64_t> checks{ 0 }, checked{ 0 }, unreported{ 0 }, missing{ 0 };
-			// The lane's, copied after its passes.
+			// Copied after the lane's passes.
 			std::atomic<std::uint64_t> taken{ 0 }, same{ 0 }, older{ 0 }, waited{ 0 }, refused{ 0 }, keysChecked{ 0 }, owed{ 0 }, waits{ 0 }, owes{ 0 };
 			std::array<std::atomic<std::uint64_t>, std::tuple_size_v<ValueTypes::Values>> held{};
 		} g_stats;
+		void CountTo(std::atomic<std::uint64_t>& a_stat, std::uint64_t a_by = 1)
+		{
+			if (a_by)
+				a_stat.fetch_add(a_by, std::memory_order_relaxed);
+		}
 
-		/** @brief A value's newest read, so far with no one told of it. */
 		template <class W>
 		struct Found
 		{
@@ -62,7 +60,6 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			Bytes bytes;  // until this thread's next read
 			bool repeats = false;
 		};
-		/** @brief a_read(bytes) as the next read of a_key's value. */
 		template <class Read>
 		auto Next(const void* a_key, std::uint64_t a_number, Read&& a_read)
 		{
@@ -74,7 +71,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			found.repeats = g_orders->Repeats(a_key, slot, found.write.order, ValueTypes::Hash(found.write.value, found.bytes));
 			return found;
 		}
-		/** @brief The hook's value to the lane. a_always: the lane may have nothing for it yet. Whether it was logged. */
+		/** @brief Whether it was logged. a_always: the lane may have nothing for it yet. */
 		template <class Read>
 		bool Log(const void* a_key, std::uint64_t a_number, bool a_always, Read&& a_read)
 		{
@@ -96,7 +93,6 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		{
 			if (!netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property))
 				return {};
-			// Another thread may swap the material meanwhile and free it.
 			const MaterialPort::ScopedMaterial held(a_property);
 			const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(held.Get());  // lifetime-ok: held
 			return material ? MaterialAlpha{ material->materialAlpha } : MaterialAlpha{};
@@ -107,13 +103,10 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			return { data.shaderProperty.get(), data.alphaProperty.get(), LayerPropertyOf(a_geometry) };
 		}
 
-		/**
-		* @brief Whether HDT-SMP may move the skin a_geometry, which no actor owns: a node above it names the physics file, up to its reference's 3D.
-		* An actor's skins come from its record. In a write hook, on a geometry in the world.
-		*/
+		/** @brief In a write hook, for a skin no actor owns: whether a node above it, up to its reference's 3D, names the HDT-SMP physics file. */
 		bool PlacedPhysicsSkin(const RE::BSGeometry& a_geometry)
 		{
-			static const RE::BSFixedString marker("HDT Skinned Mesh Physics Object");  // the text data HDT-SMP itself looks for
+			static const RE::BSFixedString marker("HDT Skinned Mesh Physics Object");  // the extra data HDT-SMP itself looks for
 			const RE::TESObjectREFR* owner = nullptr;
 			bool marked = false;
 			std::uint32_t depth = 0;
@@ -127,10 +120,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			return marked && (!owner || owner->GetFormType() != RE::FormType::ActorCharacter);
 		}
 
-		/**
-		* @brief Whether a_geometry's skin bones may be read. The tree may still have one that left the world, whose bones are freed with its
-		* old skeleton. A skin kept from its reference's earlier 3D names bones in that 3D's freed skeleton too.
-		*/
+		/** @brief False for bones freed with their old skeleton: of a geometry that left the world, or kept from its reference's earlier 3D. */
 		bool PaletteReadable(const RE::BSGeometry& a_geometry)
 		{
 			if (!SceneCapture::InWorld(&a_geometry))
@@ -145,7 +135,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		std::uint64_t PaletteHash(std::span<const std::array<float, 4>> a_rows) { return ValueTypes::HashOf(a_rows.data(), a_rows.size_bytes()); }
 		std::uint64_t PaletteHash(const Placement& a_of) { return a_of.palette ? PaletteHash(*a_of.palette) : 0; }
 
-		/** @brief a_geometry's placement, its turn's and palette's rows in a_bytes. a_worldUpdated: the engine's world update has written the place. */
+		/** @brief a_bytes takes the turn's and palette's rows. a_worldUpdated: the engine's world update has written the place. */
 		PlacementWrite ReadPlacement(const RE::BSGeometry& a_geometry, PlacementSampler a_sample, bool a_worldUpdated, Bytes& a_bytes)
 		{
 			static thread_local Palette palette;
@@ -159,7 +149,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 				if (PaletteReadable(a_geometry) && WriterPublish::SamplePaletteRows(a_geometry, palette))
 					a_bytes = std::as_bytes(std::span(palette));
 				else
-					g_stats.unreadable.fetch_add(1, std::memory_order_relaxed);
+					CountTo(g_stats.unreadable);
 			}
 			if (turn) {
 				palette.insert(palette.begin(), turn->begin(), turn->end());
@@ -172,20 +162,17 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			return write;
 		}
 
-		/**
-		* @brief Whether anything holds a_property. Its constructor calls the hooked setters while other members, the colour's pointer among them,
-		* still are whatever the memory held, and nothing holds it then. What names it later reads it.
-		*/
+		/** @brief False in its constructor, which calls the hooked setters while other members still hold whatever the memory held. */
 		bool Named(const RE::BSShaderProperty& a_property) { return a_property.GetRefCount() != 0; }
 
-		/** @brief What one hook read and logged: counted once at its end, which wakes the lane for what it logged. */
+		/** @brief What one hook read and logged. Its end counts it and wakes the lane. */
 		struct HookReads
 		{
 			const std::uint64_t number;
 			const bool always;
 			const PlacementSampler sample = g_sampler.load(std::memory_order_acquire);
 			std::uint32_t nodes = 0, places = 0, logged = 0;
-			const void* under = nullptr;  // a parent that Under found to be
+			const void* under = nullptr;  // the last parent that Under accepted
 
 			explicit HookReads(std::uint64_t a_number, bool a_always = false) :
 				number(a_number), always(a_always) {}
@@ -193,11 +180,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			HookReads& operator=(const HookReads&) = delete;
 			~HookReads()
 			{
-				const auto add = [](auto& a_to, std::uint32_t a_count) {
-					if (a_count)
-						a_to.fetch_add(a_count, std::memory_order_relaxed);
-				};
-				add(g_stats.nodes, nodes), add(g_stats.places, places), add(g_stats.logged, logged);
+				CountTo(g_stats.nodes, nodes), CountTo(g_stats.places, places), CountTo(g_stats.logged, logged);
 				if (logged)
 					g_wake();
 			}
@@ -213,7 +196,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 				++places;
 				logged += Log(&a_geometry, number, always, [&](Bytes& a_bytes) { return ReadPlacement(a_geometry, sample, true, a_bytes); });
 			}
-			/** @brief What answers to a_under, by the tree. */
+			/** @brief For what answers to a_under by the tree. */
 			void Object(const void* a_key, bool a_geometry, bool a_watched, const void* a_under)
 			{
 				if (!Under(At(a_key), a_under))
@@ -224,9 +207,9 @@ namespace SceneRenderer::ScenePublish::ValueLane
 					Node(At(a_key));
 			}
 			/**
-			* @brief Whether a_object still hangs under the node a_key, or a node of that reference. The tree may list one that left, and whoever works on
-			* that now swaps its properties with no regard to this thread.
-			*/
+			 * @brief Whether a_object still hangs under the node a_key, or a node of that reference. The tree may list one that left, whose properties
+			 * another thread may be swapping.
+			 */
 			bool Under(const RE::NiAVObject& a_object, const void* a_key)
 			{
 				const auto is = [&](const RE::NiAVObject* a_at) { return a_at == a_key || a_at->GetUserData() == a_key; };
@@ -234,7 +217,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 					return true;
 				const auto* const parent = a_object.parent;  // lifetime-ok: in a write hook
 				if (parent && parent == under)
-					return true;                                    // as the last one
+					return true;
 				for (const auto* at = parent; at; at = at->parent)  // lifetime-ok: in a write hook
 					if (is(at)) {
 						under = parent;
@@ -260,17 +243,16 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			}
 		};
 
-		/** @brief An attach of this thread that the tree may not have yet. */
 		struct OwnAttach
 		{
 			std::uint64_t number = 0;
-			std::weak_ptr<const SceneCapture::Records> records;  // the lane lets go of them once the tree has the attach. They keep the objects alive
+			std::weak_ptr<const SceneCapture::Records> records;  // the lane lets go of them once the tree has the attach
 			AttachedObjects objects;
 		};
 		thread_local std::vector<OwnAttach> t_attaches;
-		thread_local std::vector<AttachedObjects> t_spare;  // the memory of those let go of
+		thread_local std::vector<AttachedObjects> t_spare;
 
-		/** @brief Lets go of the attaches that the tree's newest version has. a_held keeps the objects of the others. */
+		/** @brief Drops the attaches that the tree's newest version has. a_held keeps the others' objects. */
 		void DropTaken(std::vector<std::shared_ptr<const SceneCapture::Records>>* a_held)
 		{
 			if (t_attaches.empty())
@@ -296,7 +278,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			std::atomic_thread_fence(std::memory_order_acquire);
 		}
 
-		/** @brief Whether a_world is a_parent's world times a_local, up to the float error of the engine's multiply. */
+		/** @brief Whether a_world is a_parent's world times a_local, up to the engine's float error. */
 		bool ComposedWorld(const RE::NiTransform& a_parent, const RE::NiTransform& a_local, const RE::NiTransform& a_world)
 		{
 			const RE::NiTransform composed = a_parent * a_local;
@@ -308,16 +290,15 @@ namespace SceneRenderer::ScenePublish::ValueLane
 				for (int j = 0; j < 3; ++j)
 					if (std::abs(composed.rotate.entry[i][j] - a_world.rotate.entry[i][j]) > kRotate)
 						return false;
-			const float t[3]{ composed.translate.x - a_world.translate.x, composed.translate.y - a_world.translate.y, composed.translate.z - a_world.translate.z };
-			const float reach = (std::max)({ std::abs(composed.translate.x), std::abs(composed.translate.y), std::abs(composed.translate.z) });
-			const float limit = 0.05f + 1e-5f * reach;
-			return std::abs(t[0]) <= limit && std::abs(t[1]) <= limit && std::abs(t[2]) <= limit;
+			const auto& t = composed.translate;
+			const float limit = 0.05f + 1e-5f * (std::max)({ std::abs(t.x), std::abs(t.y), std::abs(t.z) });
+			return std::abs(t.x - a_world.translate.x) <= limit && std::abs(t.y - a_world.translate.y) <= limit && std::abs(t.z - a_world.translate.z) <= limit;
 		}
 
 		/**
-		* @brief Placed's question. A subtree attached before its update still holds the worlds it was loaded with (identity at the origin) or
-		* an earlier place. A cull turns a billboard node's world to its camera, so its own world is not compared.
-		*/
+		 * @brief False for a subtree attached before its update, which still holds the worlds it was loaded with or an earlier place. A billboard
+		 * node isn't compared, since a cull turns its world to the camera.
+		 */
 		bool ComposedWorld(const RE::NiAVObject& a_object)
 		{
 			static const REL::Relocation<const RE::NiRTTI*> billboard{ RE::NiBillboardNode::Ni_RTTI };
@@ -325,9 +306,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			return !parent || const_cast<RE::NiAVObject&>(a_object).GetRTTI() == billboard.get() || ComposedWorld(parent->world, a_object.local, a_object.world);
 		}
 
-		// ---- The check ----
-
-		/** @brief Everything in the world as the main thread read it, each with its order. */
+		/** @brief For Check. */
 		struct Reads
 		{
 			std::uint64_t version = 0;  // of the tree that named them
@@ -344,9 +323,9 @@ namespace SceneRenderer::ScenePublish::ValueLane
 				std::uint32_t slot;
 			};
 			std::vector<Link> links;
-			std::uint64_t linksNumber = 0;  // before the first was read
+			std::uint64_t linksNumber = 0;
 		};
-		org::async::SingleConsumerInbox<std::unique_ptr<Reads>> g_reads;  // the lane takes it
+		org::async::SingleConsumerInbox<std::unique_ptr<Reads>> g_reads;  // for the lane
 	}
 
 	void Install(void (*a_wake)())
@@ -359,10 +338,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 	{
 		NodeValues values;
 		const auto& bound = a_node.worldBound;
-		values.bound[0] = bound.center.x;
-		values.bound[1] = bound.center.y;
-		values.bound[2] = bound.center.z;
-		values.bound[3] = bound.radius;
+		std::ranges::copy(std::array{ bound.center.x, bound.center.y, bound.center.z, bound.radius }, values.bound);
 		if (const_cast<RE::NiAVObject&>(a_node).AsFadeNode()) {
 			const auto* bytes = reinterpret_cast<const std::byte*>(&a_node);
 			values.currentFade = *reinterpret_cast<const float*>(bytes + 0x130);
@@ -395,11 +371,9 @@ namespace SceneRenderer::ScenePublish::ValueLane
 				g_wake();
 			keysLeftOut += whole; });
 		held.clear();
-		(a_under ? g_stats.under : g_stats.keys).fetch_add(1, std::memory_order_relaxed);
-		if (!keysLeftOut)
-			g_stats.keysLogged.fetch_add(1, std::memory_order_relaxed);
-		if (own)
-			g_stats.own.fetch_add(own, std::memory_order_relaxed);
+		CountTo(a_under ? g_stats.under : g_stats.keys);
+		CountTo(g_stats.keysLogged, !keysLeftOut);
+		CountTo(g_stats.own, own);
 	}
 
 	void PublishNode(const RE::NiAVObject& a_node) { HookReads(SceneCapture::NextSequence()).Node(a_node); }
@@ -446,7 +420,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 
 	void PublishPointers(const RE::BSGeometry& a_geometry)
 	{
-		// Until the pointers are logged: the lane keeps the values of a property that nothing names yet while the floor is below their number.
+		// Until the pointers are logged: the lane keeps the values of a property nothing names yet while the floor is below their number.
 		SceneCapture::HoldSequence("a geometry's properties", &a_geometry, [&] {
 			HookReads reads(SceneCapture::NextSequence(), true);
 			const auto now = ReadPointers(a_geometry);
@@ -457,37 +431,33 @@ namespace SceneRenderer::ScenePublish::ValueLane
 				}
 			if (now.alpha)
 				reads.Blend(*static_cast<const RE::NiAlphaProperty*>(now.alpha));  // lifetime-ok: as above
-			// Read again: another swap may have come since, and that one's hook logs what it brought.
+			// Again: another swap may have come since, and that one's hook logs what it brought.
 			reads.logged += Log(&a_geometry, reads.number, false, [&](Bytes&) { return ReadPointers(a_geometry); });
 		});
 	}
 
 	std::shared_ptr<const AttachValues> ReadAttached(const RE::NiAVObject& a_root, std::uint64_t a_number, const std::shared_ptr<const SceneCapture::Records>& a_records)
 	{
-		// An attach is a write hook.
 		const Engine::LiveReads::HookScope hook;
 		g_attaching.Begin(a_number);
 		auto out = std::make_shared<AttachValues>();
 		const auto seed = [&](const void* a_key, auto&& a_read) {
-			// The lane may hold nothing for it, so also what repeats the last read goes.
+			// The lane may hold nothing for it, so what repeats the last read goes too.
 			const auto found = Next(a_key, a_number, a_read);
 			out->Add(found.write, found.bytes);
 			return found.write.value;
 		};
-		AttachedObjects objects = [&] {
-			AttachedObjects all;
-			if (!t_spare.empty()) {
-				all = std::move(t_spare.back());
-				t_spare.pop_back();
-			}
-			all.Assign(a_records->nodes);
-			for (const RE::NiAVObject* at = a_root.parent; at; at = at->parent) {  // lifetime-ok: in the attach's hook
-				all.AddAbove(at);
-				if (const void* reference = at->GetUserData())  // lifetime-ok: a key, in the attach's hook
-					all.AddAbove(reference);
-			}
-			return all;
-		}();
+		AttachedObjects objects;
+		if (!t_spare.empty()) {
+			objects = std::move(t_spare.back());
+			t_spare.pop_back();
+		}
+		objects.Assign(a_records->nodes);
+		for (const RE::NiAVObject* at = a_root.parent; at; at = at->parent) {  // lifetime-ok: in the attach's hook
+			objects.AddAbove(at);
+			if (const void* reference = at->GetUserData())  // lifetime-ok: a key, in the attach's hook
+				objects.AddAbove(reference);
+		}
 		const auto sample = g_sampler.load(std::memory_order_acquire);
 		static thread_local ankerl::unordered_dense::set<const RE::NiAVObject*> placed;
 		static thread_local ankerl::unordered_dense::set<const void*> shared;  // copies of a model share their properties
@@ -528,8 +498,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			if (pointers.alpha && shared.insert(pointers.alpha).second)
 				(void)seed(pointers.alpha, [&](Bytes&) { return AlphaValues{ static_cast<const RE::NiAlphaProperty*>(pointers.alpha)->alphaFlags }; });  // lifetime-ok: as above
 		}
-		if (before)
-			g_stats.beforeUpdate.fetch_add(before, std::memory_order_relaxed);
+		CountTo(g_stats.beforeUpdate, before);
 		if (!skins.empty())
 			g_placedSkins.Push(std::move(skins));
 		DropTaken(nullptr);
@@ -544,7 +513,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		(void)g_owed.TakeAll([&](std::vector<Latest::OwedRead>&& a_owed) { owed.insert(owed.end(), a_owed.begin(), a_owed.end()); });
 		if (owed.empty())
 			return;
-		// For the hook that could not: the object is held by the tree's version.
+		// For the hook that could not. The tree's version holds the object.
 		const Engine::LiveReads::HookScope hook;
 		HookReads reads(SceneCapture::NextSequence(), true);
 		std::uint64_t gone = 0;
@@ -558,13 +527,13 @@ namespace SceneRenderer::ScenePublish::ValueLane
 						reads.Node(At(key));
 				} else
 					++gone; });
-		g_stats.owedRead.fetch_add(owed.size() - gone, std::memory_order_relaxed);
-		g_stats.owedGone.fetch_add(gone, std::memory_order_relaxed);
+		CountTo(g_stats.owedRead, owed.size() - gone);
+		CountTo(g_stats.owedGone, gone);
 	}
 
 	void PublishPhysicsSkins()
 	{
-		static ankerl::unordered_dense::map<const void*, PlacedSkin> followed;  // the main thread's
+		static ankerl::unordered_dense::map<const void*, PlacedSkin> followed;
 		(void)g_placedSkins.TakeAll([&](std::vector<PlacedSkin>&& a_skins) {
 			for (const auto& skin : a_skins)
 				if (auto& last = followed[skin.geometry]; last.attach < skin.attach)
@@ -596,13 +565,13 @@ namespace SceneRenderer::ScenePublish::ValueLane
 						++waiting;
 					++it;
 				} else if (applied > skin.attach)
-					it = followed.erase(it);  // it left the world. Its next attach names it again
+					it = followed.erase(it);  // it left the world
 				else
 					++it;
 			} });
 		g_followedSkins.store(followed.size(), std::memory_order_relaxed);
 		g_waitingSkins.store(waiting, std::memory_order_relaxed);
-		g_physicsSkins.fetch_add(reads.logged, std::memory_order_relaxed);
+		CountTo(g_physicsSkins, reads.logged);
 	}
 
 	void SendOwed(std::vector<Latest::OwedRead>&& a_owed)
@@ -663,7 +632,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 					PlacementWrite write;
 					sample(geometry, row, write.moving, write.drawnIsWorld);
 					std::memcpy(write.transform, &row, sizeof(write.transform));
-					// Here the hash is the palette's alone, 0 without one to compare.
+					// Here the hash is the palette's alone, 0 without one.
 					static thread_local Palette palette;
 					if (geometry.GetGeometryRuntimeData().skinInstance && PaletteReadable(geometry) && WriterPublish::SamplePaletteRows(geometry, palette))
 						write.hash = PaletteHash(palette);
@@ -686,7 +655,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 
 	void Check(const Latest& a_latest, const TreeLane::Tree& a_tree, const std::function<const PlacementEntry*(const void*)>& a_placement)
 	{
-		// A hook that had yet to read when the main thread did has told the lane by the time of the next reads.
+		// Compared at the next reads: a hook that had yet to read when the main thread did has told the lane by then.
 		static std::unique_ptr<Reads> last;
 		std::unique_ptr<Reads> next;
 		(void)g_reads.TakeAll([&](std::unique_ptr<Reads>&& a_reads) { next = std::move(a_reads); });
@@ -695,7 +664,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		const auto reads = std::exchange(last, std::move(next));
 		if (!reads)
 			return;
-		g_stats.checks.fetch_add(1, std::memory_order_relaxed);
+		CountTo(g_stats.checks);
 		const auto& tree = a_tree.Last();
 		static std::array<ankerl::unordered_dense::set<const void*>, std::tuple_size_v<ValueTypes::Writes>> logged;
 		const auto name = [&](const void* a_key) -> std::string {
@@ -716,7 +685,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		const auto compare = [&](const auto& a_reads, const char* a_what, auto&& a_same, auto&& a_text) {
 			using W = std::remove_cvref_t<decltype(a_reads.front().value)>;
 			for (const auto& read : a_reads) {
-				g_stats.checked.fetch_add(1, std::memory_order_relaxed);
+				CountTo(g_stats.checked);
 				bool newer = false;
 				const auto* held = [&] {
 					if constexpr (std::is_same_v<W, PlacementWrite>)
@@ -732,13 +701,13 @@ namespace SceneRenderer::ScenePublish::ValueLane
 						continue;
 				} else if (!held)
 					continue;  // its geometry left or took another
-				(held ? g_stats.unreported : g_stats.missing).fetch_add(1, std::memory_order_relaxed);
+				CountTo(held ? g_stats.unreported : g_stats.missing);
 				if (auto& of = logged[ValueTypes::kSlot<W>]; of.size() < 60 && of.insert(read.key).second)
 					logger::error("[SimPub] value check: {} of {} {:p}: {}", a_what, name(read.key), read.key, held ? a_text(*held, read.value) : std::string("the lane has none"));
 			}
 		};
 		static ankerl::unordered_dense::set<const void*> loggedLinks;
-		// Where the next reads found the objects. Made when an object is missing: most checks have none.
+		// Made when an object is missing, which is seldom.
 		ankerl::unordered_dense::map<const void*, const Reads::Link*> later;
 		const auto stillThere = [&](const Reads::Link& a_link) {
 			if (later.empty())
@@ -748,17 +717,17 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			return it != later.end() && it->second->parent == a_link.parent && it->second->slot == a_link.slot;
 		};
 		for (const auto& link : reads->links) {
-			g_stats.checked.fetch_add(1, std::memory_order_relaxed);
+			CountTo(g_stats.checked);
 			const auto* entry = tree.Find(link.key);
 			if (entry && (entry->link > reads->linksNumber || !tree.InWorld(*entry)))
 				continue;
-			// One that left since may be forgotten already: what takes the subtree apart names it again, out of the world.
+			// One that left since may be forgotten already.
 			if (!entry && !stillThere(link))
 				continue;
 			const void* parent = entry ? tree.entries[entry->parent].key : nullptr;
 			if (parent == link.parent && entry->slot == link.slot)
 				continue;
-			(entry ? g_stats.unreported : g_stats.missing).fetch_add(1, std::memory_order_relaxed);
+			CountTo(entry ? g_stats.unreported : g_stats.missing);
 			if (loggedLinks.size() < 60 && loggedLinks.insert(link.key).second)
 				logger::error("[SimPub] value check: the place of {} {:p} in the scene: has slot {} of {:p}, is slot {} of {:p}", entry ? name(link.key) : std::string("an unknown object"), link.key,
 					entry ? entry->slot : 0u, parent, link.slot, link.parent);
@@ -769,7 +738,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			[&](const NodeValues& a_held, const NodeValues& a_read) {
 				return fmt::format("has {} fade {} {:02X} {}, is {} fade {} {:02X} {}", four(a_held.bound), a_held.currentFade, a_held.lodType, a_held.ignoreFade, four(a_read.bound), a_read.currentFade, a_read.lodType, a_read.ignoreFade);
 			});
-		// Its world, its bound and its bones' palette. The previous world comes to rest without a write that a hook sees.
+		// The previous world comes to rest without a write that a hook sees.
 		compare(
 			reads->places, "the placement",
 			[](const PlacementEntry& a_held, const PlacementWrite& a_read) {
@@ -838,7 +807,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			out += fmt::format("; {} skins of placed objects followed for HDT-SMP, {} of them before their first world update, {} reads found moved bones", followed, load(g_waitingSkins), load(g_physicsSkins));
 		if (const auto checks = load(g_stats.checks))
 			out += fmt::format("; value checks: {} ({} values), {} changed with no hook, {} missing", checks, load(g_stats.checked), load(g_stats.unreported), load(g_stats.missing));
-		// A hook holds its numbers for microseconds, so one that is held from report to report is stuck, and nothing that waits can go.
+		// A hook holds its numbers for microseconds, so one held from report to report is stuck, and nothing that waits can go.
 		static std::atomic<std::uint64_t> heldBefore{ 0 };
 		const auto hold = SceneCapture::LowestHold();
 		if (heldBefore.exchange(hold.number, std::memory_order_relaxed) == hold.number && hold.number && load(g_stats.waits))

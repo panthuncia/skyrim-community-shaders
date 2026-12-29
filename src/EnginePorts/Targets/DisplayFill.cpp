@@ -23,7 +23,7 @@ namespace RenderGraph::Engine::Targets::DisplayFill
 		{
 			std::shared_ptr<RunGate> gate = RunGate::Create("Engine::DisplayFill", kEntries);
 			Frame::OneShot depth{ "the display depth's first copy", [] { return DisplayDepth().Version(); } };
-			std::string client;  // the last client that took the copies: only one of its kind is declared
+			std::string client;  // the last client that took the copies. Only one of its kind is declared
 
 			State() { depth.Request(); }
 		};

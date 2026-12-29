@@ -1,7 +1,6 @@
 #pragma once
 
-// SetupGeometry's per-pipeline and per-frame PerGeometry values: PipelineFrame, sampled in the game half,
-// and the pure functions that write a pipeline's block from it. Per-object values live in LightingConstants.
+// BSLightingShader::SetupGeometry's PerGeometry values per pipeline and frame. Per-object values are in LightingConstants.
 
 #include <array>
 #include <cstdint>
@@ -17,13 +16,12 @@ namespace SceneRenderer::GeometryPort
 {
 
 	/**
-	 * @brief The per-frame inputs of a pipeline's PerGeometry block, as BSLightingShader::SetupGeometry (AE 107300) would compute them now.
-	 * Sampled once per game half. After that nothing of the engine is read.
+	 * @brief What a pipeline's PerGeometry block takes per frame, as SetupGeometry (AE 107300) would compute it now. Sampled in the game half.
 	 * Assumes Community Shaders' world-space patch at AE SetupGeometry+0x71, so the model-space branches never run.
 	 */
 	struct PipelineFrame
 	{
-		// ShadowSceneNode[0]->sunLight. Without it nothing below is meaningful.
+		// ShadowSceneNode[0]->sunLight. Without it nothing below holds.
 		bool sun = false;
 		// PS DirLightDirection (3): D3DXVec3Normalize(-NiDirectionalLight+0x140), through the engine's own import (AE 417053).
 		float dirLightDirection[3]{};
@@ -39,39 +37,33 @@ namespace SceneRenderer::GeometryPort
 		// VS WorldMapOverlayParameters (8) and PS WorldMapOverlayParametersPS (17) for WorldMap passes: AE 414639 and AE 414642.
 		float worldMapVS[4]{};
 		float worldMapPS[4]{};
-		// PS AmbientSpecularTintAndFresnelPower (6) for AmbientSpecular passes, which include every True PBR pass.
-		// Vanilla SetupGeometry does not write it. SSE Engine Fixes patches it in around AE 107300 + 0xb1c, copying BSShaderManager::State+0xfc.
-		// ambientSpecularFix is set when that patch is present.
+		// PS AmbientSpecularTintAndFresnelPower (6) for AmbientSpecular passes, every True PBR pass among them: BSShaderManager::State+0xfc.
+		// Vanilla doesn't write it. SSE Engine Fixes patches that in around AE 107300 + 0xb1c, and ambientSpecularFix says so.
 		bool ambientSpecularFix = false;
 		float ambientSpecular[4]{};
 
-		/** @brief Whether two frames give every pipeline the same block in what a bindless draw reads. If so, no pipeline's posted constants change. */
+		/** @brief Whether both frames give every pipeline the same block in what a bindless draw reads. */
 		bool SamePipelineInputs(const PipelineFrame& a_other) const;
 	};
 
-	/** @brief The units lighting colours are in. */
+	/** @brief The units of light colours. */
 	enum class Units : std::uint8_t
 	{
 		Scene,   // what the world is lit in: Linear Lighting's working space while it is on, Sky Sync's physical sun
 		Engine,  // the engine's own, for a target that shows the shader's output with no exposure or tonemapping after it
 	};
 
-	/** @brief The world's sun (ShadowSceneNode 0). The frame start's game half takes it (FrameGlobals::pipeline). */
+	/** @brief The world's sun (ShadowSceneNode 0). */
 	PipelineFrame SamplePipelineFrame();
-	/**
-	 * @brief The same for another scene's sun, such as a menu scene node's. a_hdr, when given, is the HDR multiplier DirLightColor scales
-	 * by in place of the ImageSpace manager's current one. a_units chooses the colours' units for the sun and the ambient.
-	 */
+	/** @brief Another scene's sun, such as a menu's. a_hdr, when given, scales DirLightColor in place of the ImageSpace manager's multiplier. */
 	PipelineFrame SamplePipelineFrame(const RE::BSLight* a_sun, const float* a_hdr = nullptr, Units a_units = Units::Scene);
 
 	/**
-	 * @brief What SetupGeometry on a pipeline's template pass, the sun alone, writes into its PerGeometry block. kUnwrittenBits mark the rest.
-	 * Per-object variables are left unwritten rather than taken from a template object.
-	 * a_forward: the pipeline draws in the engine's blended draw, where the auxiliary-target switch is 1, so the shader marks the TAA mask.
-	 * Returns false without a sun, since the template pass would not exist.
+	 * @brief What SetupGeometry writes for a pipeline's template pass with the sun alone. kUnwrittenBits mark the rest, per-object ones included.
+	 * a_forward: drawn in the engine's blended draw, where the auxiliary-target switch is 1 and the shader marks the TAA mask. False without a sun.
 	 */
 	bool PipelineGeometryConstants(std::uint32_t a_passDescriptor, const PipelineFrame& a_frame, GeometryConstants& a_out, bool a_forward = false);
 
-	/** @brief Writes a_frame's lighting into a_out (FrameLighting). Leaves what no Lighting stage reads. a_frame has a sun. */
+	/** @brief a_frame has a sun. */
 	void WriteFrameLighting(const PipelineFrame& a_frame, std::array<float, 24>& a_out);
 }

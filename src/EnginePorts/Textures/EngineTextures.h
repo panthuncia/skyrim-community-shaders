@@ -16,19 +16,16 @@ namespace org
 }
 
 /**
-* @brief The engine's textures as ORG textures.
-*
-* Hooks the DDS loader's CreateD3DResources (SE 75724, AE 77538), which runs on loader threads with no lock, and
-* Renderer::CreateTexture2D (SE 75511, AE 77303) for DEFAULT one-mip textures. The engine gets a native handle over an ORG
-* texture, whose contents go through the graphs' upload service. So the contents are ready before first use, from any thread,
-* with no wait. When this cannot make a texture the engine's own call runs.
+* @brief The engine's textures as ORG textures, from the DDS loader's CreateD3DResources (SE 75724, AE 77538), which runs on loader threads
+* with no lock, and Renderer::CreateTexture2D (SE 75511, AE 77303). The engine gets a native handle over an ORG texture whose contents go
+* through the graphs' upload service, so they are ready before first use from any thread, with no wait.
 *
 * Releases come from any thread. The D3D11 texture and view hold the record until they are destroyed, then it goes to
 * ReleaseAfterGpu, so the image outlives every use of it issued before the release.
 */
 namespace RenderGraph::Engine::Textures
 {
-	/** @brief Whether the render graph runs, so it can wrap images with their contents. Any thread. */
+	/** @brief Whether the render graph can wrap images with their contents. Any thread. */
 	bool Active();
 
 	/** @brief Main thread, at plugin load. */
@@ -41,7 +38,7 @@ namespace RenderGraph::Engine::Textures
 
 		/** @brief "Engine::<file>" for a file texture, "Engine::Texture2D <w>x<h>" for the others. */
 		std::string name;
-		/** @brief In the layout the image rests in. Its GetAPIResource is the image, which may move (CreateInfo::writtenOnce). */
+		/** @brief The image may move (CreateInfo::writtenOnce). */
 		std::shared_ptr<org::Resource> graph;
 		/** @brief A 3D texture keeps its depth in ArraySize. */
 		D3D11_RESOURCE_DIMENSION dimension = D3D11_RESOURCE_DIMENSION_UNKNOWN;
@@ -50,7 +47,6 @@ namespace RenderGraph::Engine::Textures
 		std::int32_t components[4]{};
 		/** @brief Every mip and slice in its format, 0 when DirectXTex cannot size the format. */
 		std::uint64_t bytes = 0;
-		/** @brief When Create made it. */
 		std::chrono::steady_clock::time_point created{};
 	};
 
@@ -63,10 +59,7 @@ namespace RenderGraph::Engine::Textures
 		const D3D11_SUBRESOURCE_DATA* initialData = nullptr;
 		D3D11_SHADER_RESOURCE_VIEW_DESC srv{};
 		std::string name;
-		/**
-		 * @brief The engine fills it here and only reads it after: a texture loaded from a file. ORG may then move it to
-		 * empty its block (org::MemoryGroup::StaticTextures), so whoever keeps its image or its index follows the moves.
-		 */
+		/** @brief A file's texture: the engine only reads it after this. ORG may then move it, so whoever keeps its image or index follows. */
 		bool writtenOnce = false;
 	};
 
@@ -77,13 +70,10 @@ namespace RenderGraph::Engine::Textures
 		winrt::com_ptr<ID3D11ShaderResourceView> view;
 	};
 
-	/**
-	* @brief The one path a texture takes onto ORG. Any thread, never waits.
-	* @return False, logged once per reason, when it cannot. The caller then makes the texture as the engine would.
-	*/
+	/** @brief Any thread, never waits. False (logged once per reason) when it cannot; the caller then makes the texture as the engine would. */
 	bool Create(const CreateInfo& a_info, Created& a_out);
 
-	/** @brief Also finds views made later on the texture. Any thread, and a_view must be alive. Null if none. */
+	/** @brief Also finds views made later on the texture. Any thread; a_view must be alive. */
 	std::shared_ptr<const Texture> Find(const ID3D11ShaderResourceView* a_view);
 
 	struct Stats
@@ -91,29 +81,26 @@ namespace RenderGraph::Engine::Textures
 		std::uint64_t created = 0;
 		std::uint64_t live = 0;  // released ones wait for the GPU
 		std::uint64_t handles = 0;
-		std::uint64_t left = 0;    // a format, dimension or usage this does not take
-		std::uint64_t failed = 0;  // failed here and fell back to the engine
+		std::uint64_t left = 0;    // not one this takes
+		std::uint64_t failed = 0;  // fell back to the engine
 	};
 	Stats GetStats();
 
-	/** @brief One live texture and what holds it, for the VRAM dump. */
+	/** @brief For the VRAM dump. */
 	struct LiveTexture
 	{
 		std::string name;
-		std::uint64_t resourceId = 0;  // the graph texture's global ID: the VRAM ledger's ORG rows carry it as their uid
+		std::uint64_t resourceId = 0;  // the VRAM ledger's uid for its ORG rows
 		std::uint64_t bytes = 0;
 		double ageSeconds = 0.0;
 		D3D11_RESOURCE_DIMENSION dimension = D3D11_RESOURCE_DIMENSION_UNKNOWN;
 		D3D11_TEXTURE2D_DESC desc{};
-		/** @brief Holders of the record: the D3D11 texture's and view's tags, the handles, and any caller of Find that kept it. */
+		/** @brief The D3D11 texture's and view's tags, the handles, and any caller of Find that kept it. */
 		long recordReferences = 0;
-		/** @brief Holders of the graph texture: the record, the tags, the handles, and anything the graph or a feature still binds. */
+		/** @brief The record, the tags, the handles, and anything the graph or a feature still binds. */
 		long graphReferences = 0;
 	};
 
-	/**
-	* @brief Every texture still alive, with its holder counts. A texture the engine has let go of but something else still holds
-	* has more references than usual. Any thread; the last holder may release a texture on this thread.
-	*/
+	/** @brief One the engine let go of and something else still holds has more references than usual. Any thread; may release a texture here. */
 	std::vector<LiveTexture> Live();
 }

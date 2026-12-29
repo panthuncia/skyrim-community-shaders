@@ -112,7 +112,7 @@ void SceneSettingsManager::CaptureLocation(ContextBlock& a_block)
 	a_block.cellId = cell->GetFormID();
 	a_block.worldspaceId = worldspace ? worldspace->GetFormID() : 0;
 	a_block.regionId = GetActiveRegionId(cell);
-	// The chain lasts until the player changes place, so snapshots share it. Game thread only.
+	// Lasts until the player changes place, so snapshots share it. Game thread only.
 	static std::tuple<RE::FormID, RE::FormID, RE::FormID> place;
 	static std::shared_ptr<const std::vector<LocationTarget>> chain;
 	if (const std::tuple now{ a_block.locationId, a_block.cellId, a_block.regionId }; !chain || place != now) {
@@ -124,7 +124,6 @@ void SceneSettingsManager::CaptureLocation(ContextBlock& a_block)
 
 const std::vector<SceneSettingsManager::LocationTarget>& SceneSettingsManager::GetCurrentLocationTargetKeys() const
 {
-	// The chain the capture built on the game thread.
 	const auto* context = CapturedContext();
 	if (!context || !context->hasPlayerCell) {
 		cachedTargetLocationId = 0;

@@ -1,10 +1,9 @@
-// Drawcall Limit Fix. Grass's index arena. A group per mesh slot writes the mesh's R16 indices from its leased index buffer to its range
-// of the arena, which the grass draws bind as their index buffer. A slot without a mesh or without a range writes nothing.
+// A group per mesh slot writes the mesh's R16 indices to its range of the arena, which the grass draws bind.
 //
-// The visibility pass names a pixel's triangle by a flat value from the triangle's first vertex (SV_PrimitiveID costs the vertex reuse), so
-// no two triangles of a mesh may start with the same index: that index is the triangle's lead. Rotating a triangle keeps its winding, so
-// each triangle takes one of its three vertices as its lead if it can. One that gets none starts with an index past the mesh's vertices,
-// which stands for a copy of its first vertex. The words behind the indices tell a lead's triangle, and a copy's vertex.
+// The visibility pass names a pixel's triangle by a flat value from the triangle's first vertex (SV_PrimitiveID costs the vertex reuse), so no
+// two triangles of a mesh may start with the same index: the triangle's lead. Rotating a triangle keeps its winding, so each takes one of its
+// three vertices if it can. One that gets none starts with an index past the mesh's vertices, which stands for a copy of its first vertex. The
+// words behind the indices tell a lead's triangle, and a copy's vertex.
 
 #include "Common/DeviceRef.hlsli"
 #include "DrawcallLimitFix/Features/Grass/GrassLayout.hlsli"
@@ -22,7 +21,6 @@ static const uint kThreads = 64;
 
 groupshared uint Copies;
 
-// Triangle a_triangle's three R16 indices, in the two words that hold them.
 uint3 SourceTriangle(DeviceRef a_source, uint a_triangle, uint a_vertices)
 {
 	const uint first = 3 * a_triangle;
@@ -55,8 +53,8 @@ uint3 SourceTriangle(DeviceRef a_source, uint a_triangle, uint a_vertices)
 		arena.Store(leadBytes + lead * 4, 0xFFFFFFFFu);
 	AllMemoryBarrierWithGroupSync();
 
-	// Each round, the triangles without a lead ask for their next vertex. The word is the round over the triangle, so the smallest keeps a
-	// vertex with the triangle that took it in an earlier round, and gives a free one to one triangle of this round's.
+	// Each round, the triangles without a lead ask for their next vertex. The word has the round above the triangle, so that the minimum leaves a
+	// vertex with an earlier round's triangle.
 	[loop] for (round = 0; round < 3; ++round)
 	{
 		[loop] for (triangle_ = thread; triangle_ < triangles; triangle_ += kThreads)

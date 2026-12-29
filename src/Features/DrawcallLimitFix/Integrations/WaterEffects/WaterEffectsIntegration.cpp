@@ -1,9 +1,6 @@
-// Water Effects: its caustics texture (t65), a frame texture. The render thread's callbacks read the feature live.
-
-#include "Features/DrawcallLimitFix/Integrations/WaterEffects/WaterEffects.h"
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/WaterEffects.h"
 
 namespace DCLF::Integrations::WaterEffects
@@ -14,7 +11,7 @@ namespace DCLF::Integrations::WaterEffects
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "water effects caustics", .textureRegister = kCausticsRegister, .faces = true, .graphResources = { ::WaterEffects::kCausticsId }, .graphId = &CausticsId });
+			a_context.RegisterFrameTexture({ .name = "water effects caustics", .textureRegister = 65, .faces = true, .graphResources = { ::WaterEffects::kCausticsId }, .graphId = &CausticsId });
 		}
 	}
 

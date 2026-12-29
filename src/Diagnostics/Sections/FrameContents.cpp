@@ -1,5 +1,4 @@
-// The capture's anchor frame (Anchor.h): frame/contents.*, what every pass of it wrote, copied right after the pass
-// (org::capture::ContentsRequest), and frame/b/, the submissions that made it.
+// The capture's anchor frame (Anchor.h): frame/contents.*, what every pass of it wrote, and frame/b/, the submissions that made it.
 
 #include "Anchor.h"
 #include "ContentsFile.h"
@@ -12,6 +11,7 @@
 #include "RenderGraph/Frame/SizeHistory.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "Utils/Clocks.h"
 #include "Utils/Switches.h"
 
 #include <Render/RenderGraph/ScheduleTrace.h>
@@ -51,10 +51,9 @@ namespace Diagnostics::Sections
 		// For the clients, and then for every epoch's recording with copies. An epoch without one by then is reported.
 		constexpr std::chrono::milliseconds kClientPatience{ 20000 }, kPatience{ 8000 };
 		constexpr std::uint64_t kMegabyte = 1ull << 20;
-		// Of the host memory for the copies: a picture for each pass that runs and of what each epoch leaves, and some buffers. A tester uploads
-		// what it leaves in the zip, and more of it goes to whole textures and to the later pictures of passes that write several.
+		// Of host memory for the copies. A tester uploads what it leaves in the zip.
 		constexpr std::uint64_t kBudget = 512 * kMegabyte;
-		// A buffer up to this size is taken whole, when there is room.
+		// Larger buffers are not taken.
 		constexpr std::uint64_t kWholeBuffer = 4 * kMegabyte;
 
 		// The order of the full copies (org::capture::CopyChoice). The first number comes before the reduced pictures.
@@ -71,7 +70,7 @@ namespace Diagnostics::Sections
 			std::string unknown;
 		};
 
-		/** @brief CS_CAPTURE_CONTENTS: epoch names, and full:<part of a texture's name> or full:* for the textures copied whole, with ; between. */
+		/** @brief CS_CAPTURE_CONTENTS, split at ";": epoch names, and full:<part of a texture's name> or full:* for textures copied whole. */
 		Chosen Choose(std::string_view a_text)
 		{
 			Chosen chosen;
@@ -116,10 +115,7 @@ namespace Diagnostics::Sections
 			return { a_program->CurrentLayout(), a_program->CurrentPipeline(), a_program };
 		}
 
-		/**
-		 * @brief What the passes read that wrote the deferred composite's inputs, and what those read, by the stages' schedules. A shading
-		 * pattern starts in one of them: the shadow mask, its screen-space shadows and depth, the ambient occlusion, the normals.
-		 */
+		/** @brief What the passes read that wrote the composite's inputs, and what those read. A shading pattern starts in one of them. */
 		std::set<std::string, std::less<>> CompositeFeeds()
 		{
 			std::vector<std::pair<std::set<std::string>, std::set<std::string>>> passes;  // what each reads and writes, up to the composite
@@ -158,13 +154,13 @@ namespace Diagnostics::Sections
 			return feeds;
 		}
 
-		/** @brief What to take of each write. Asked on the render graph's host thread. */
+		/** @brief What to take of each write. The render graph's host thread. */
 		struct Policy
 		{
 			Chosen chosen;
 			std::set<std::string, std::less<>> feeds;
 			std::uint32_t displayWidth = 0, displayHeight = 0;
-			// Whole textures around the composite, not only their middle: with more room than the default gives.
+			// With more room than the default: whole textures around the composite, not only their middle.
 			bool whole = false;
 
 			/** @brief A reduced grid's worth of display pixels at the middle of the screen, in a_info's texels. */
@@ -230,7 +226,7 @@ namespace Diagnostics::Sections
 			return family;
 		}
 
-		/** @brief Which passes did not run in a_played, the frame of frame/, nor the other half of their pair. Null without that frame. */
+		/** @brief Tells the passes of which neither half of the pair ran in a_played. Null without that frame. */
 		std::function<bool(std::string_view)> IdleSince(const Contents::FrameRecord* a_played)
 		{
 			if (!a_played || a_played->ran.empty())
@@ -251,9 +247,7 @@ namespace Diagnostics::Sections
 		public:
 			std::string Unavailable() const override
 			{
-				if (!RenderGraphRuntime::Get().Host())
-					return "the render graph is not running";
-				return {};
+				return RenderGraphRuntime::Get().Host() ? std::string{} : "the render graph is not running";
 			}
 
 			void Begin(Capture::Context&) override
@@ -468,7 +462,6 @@ namespace Diagnostics::Sections
 	{
 		if (Switches::Off("CS_CAPTURE_CONTENTS"))
 			return;
-		// First of its stage: the others there read it, or change the frames.
 		Capture::Register({ .name = "frame/contents", .stage = Capture::Stage::Contents, .perturbs = Capture::Perturbs::Yes, .maxBytes = 2ull << 30, .deadline = std::chrono::milliseconds(45000), .order = Capture::kOrderFrameContents },
 			std::make_unique<AnchorFrame>());
 	}

@@ -1,5 +1,4 @@
-// Terrain Helper's material contributor: its height maps, from the material's capture.
-
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/Integrations/TerrainHelper/TerrainHelper.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "SceneRenderer/Extensions/Materials.h"

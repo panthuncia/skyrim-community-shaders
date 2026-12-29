@@ -7,7 +7,6 @@
 struct InteriorSun : Feature
 {
 public:
-	/** @brief Binds the settings the game side reads. */
 	InteriorSun();
 
 	virtual inline std::string GetName() override { return "Interior Sun"; }
@@ -33,9 +32,9 @@ public:
 	virtual void RestoreDefaultSettings() override;
 	/** @brief Installs the hooks and patches that give interiors a sun. */
 	virtual void PostPostLoad() override;
-	/** @brief Updates the interior sun state based on the current cell during the early prepass. */
-	virtual void EarlyPrepass() override;
-	/** @brief INTERIOR_SUN_WINDOWS (InteriorSunWindows::Wanted). Utility takes it from the shader cache. */
+	/** @brief Takes whether the render's cell has the sun from its snapshot. */
+	virtual void BeginRender() override;
+	/** @brief Utility takes the define from the shader cache. */
 	std::string_view GetShaderDefineName() override { return InteriorSunWindows::Wanted() ? "INTERIOR_SUN_WINDOWS" : ""; }
 	bool HasShaderDefine(RE::BSShader::Type a_type) override
 	{
@@ -44,12 +43,8 @@ public:
 	/** @brief Declares Drawcall Limit Fix's window entry maps on the render graph. */
 	void SetupResources() override;
 
-	/** @brief Registers the menu open/close event handler and loads the window texture mappings. */
-	virtual void DataLoaded() override
-	{
-		MenuOpenCloseEventHandler::Register();
-		LoadWindowTextures();
-	}
+	/** @brief Loads the window texture mappings. */
+	virtual void DataLoaded() override { LoadWindowTextures(); }
 
 	struct Settings
 	{
@@ -79,7 +74,7 @@ public:
 
 	Settings settings;
 
-	// The render side's: set at EarlyPrepass from the snapshot it draws.
+	// The render side's: set at BeginRender from the snapshot it draws.
 	std::atomic<bool> isInteriorWithSun = false;
 
 	/** @brief Hook that intercepts world space queries to enable/disable interior sun based on cell flags. */
@@ -89,29 +84,6 @@ public:
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	/** @brief Event handler that resets interior sun state when the main menu opens. */
-	class MenuOpenCloseEventHandler : public RE::BSTEventSink<RE::MenuOpenCloseEvent>
-	{
-	public:
-		/** @brief Processes menu open/close events to reset interior sun state on main menu. */
-		virtual RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*);
-
-		/** @brief Registers the singleton event handler with the UI event source. */
-		static bool Register()
-		{
-			static MenuOpenCloseEventHandler singleton;
-			auto ui = CS_ENGINE_READ(UI, Other, globals::game::ui);
-			if (!ui) {
-				logger::error("UI event source not found");
-				return false;
-			}
-			ui->GetEventSource<RE::MenuOpenCloseEvent>()->AddEventSink(&singleton);
-
-			logger::info("Registered {}", typeid(singleton).name());
-			return true;
-		}
-	};
-
 	/**
 	 * @brief Checks whether a cell is an interior with sunlight shadow flags enabled.
 	 * @param cell The cell to check.
@@ -119,7 +91,6 @@ public:
 	 */
 	static bool CellHasSun(const RE::TESObjectCELL* cell);
 
-	/** @brief Interior Sun's snapshot block: the TES's interior cell and its flags, captured on the game thread. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::InteriorSun;
@@ -138,7 +109,7 @@ public:
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Fills the block. Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
+	/** @brief Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 	/** @brief Returns whether this feature is loaded and the current cell has interior sun enabled. */
 	bool IsActiveInteriorSun() const { return loaded && isInteriorWithSun.load(); }
@@ -153,7 +124,7 @@ public:
 private:
 	/** @brief Reads Data/SKSE/Plugins/CommunityShaders/InteriorSun/InteriorSunWindows.json. */
 	void LoadWindowTextures();
-	// Gives the loaded rules their mesh groups and pane textures for Drawcall Limit Fix (InteriorSunWindows.h).
+	// Gives the loaded rules their codes, mesh classes and pane textures (InteriorSunWindows.h).
 	void IndexWindowRules();
 
 	enum class CellFlagExt : uint16_t
@@ -167,6 +138,6 @@ private:
 	static RE::TESWorldSpace* enableInteriorSun;
 	static RE::TESWorldSpace* disableInteriorSun;
 
-	/** @brief Game thread, at each capture: queues a write of the interior shadow distance setting when the engine's values are not it. */
+	/** @brief Game thread, at each capture. */
 	void UpdateInteriorShadowDistance(bool a_sunlitInterior);
 };

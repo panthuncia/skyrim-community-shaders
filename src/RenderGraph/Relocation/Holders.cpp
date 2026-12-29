@@ -38,7 +38,7 @@ namespace RenderGraph::Relocation
 	void Pin(const org::Resource& a_resource)
 	{
 		auto* backed = BackedOf(a_resource);
-		// Hot callers (buffer refs, device addresses) pin the same buffers again and again. The class is an atomic load.
+		// The fast path of hot callers (buffer refs, device addresses).
 		if (!backed || backed->GetRelocationClass() == org::relocation::Class::Pinned)
 			return;
 		(void)backed->PinBacking();
@@ -56,7 +56,6 @@ namespace RenderGraph::Relocation
 		auto* backed = BackedOf(a_resource);
 		if (!backed)
 			return;
-		// Hot callers (buffer refs, device addresses) mark the same buffers again and again. The class is an atomic load.
 		const auto current = backed->GetRelocationClass();
 		if (current == org::relocation::Class::Pinned || current == org::relocation::Class::Written)
 			return;
@@ -68,7 +67,7 @@ namespace RenderGraph::Relocation
 			(void)backed->PinBacking();
 			return;
 		}
-		// A ReadOnly resource comes back to Written too: once its address went out it must not move while the GPU runs.
+		// ReadOnly too: once its address went out it must not move while the GPU runs.
 		backed->SetRelocationClass(org::relocation::Class::Written);
 	}
 
@@ -80,19 +79,19 @@ namespace RenderGraph::Relocation
 		if (!backed)
 			return;
 		const auto current = backed->GetRelocationClass();
-		// Only FollowAtIdle sets Written on a resource. Its followers cannot follow a move while the GPU runs.
+		// Written means FollowAtIdle: its followers cannot follow a move while the GPU runs.
 		if (current == org::relocation::Class::Pinned || current == org::relocation::Class::ReadOnly || current == org::relocation::Class::Written)
 			return;
-		// Without an owner record (no backing yet, or placed in an alias heap) nothing could move it.
+		// No backing yet, or placed in an alias heap.
 		if (!backed->CurrentRelocationRecord())
 			return;
-		// Sealed contents are kept as they are: a resource declared Transient or History is rewritten, so it is not sealed.
+		// Transient and History resources are rewritten.
 		const auto lifetime = a_resource->GetContentLifetime();
 		if (lifetime != rhi::ContentLifetime::Persistent && lifetime != rhi::ContentLifetime::Static) {
 			logger::warn("[ORG] relocation: not sealing '{}': its contents are {}", a_resource->GetName(), rhi::ContentLifetimeName(lifetime));
 			return;
 		}
-		// Nothing may write sealed contents, so a resource with a writable view is not sealed (the sealed-write check).
+		// Nothing may write sealed contents.
 		if (const auto* indexed = dynamic_cast<const org::GloballyIndexedResource*>(a_resource.get());
 			indexed && (indexed->HasUAVShaderVisible() || indexed->HasUAVNonShaderVisible() || indexed->HasRTV() || indexed->HasDSV())) {
 			logger::warn("[ORG] relocation: not sealing '{}': it has a writable view", a_resource->GetName());
@@ -116,8 +115,6 @@ namespace RenderGraph::Relocation
 
 	void AddBufferMovesListener(std::function<void()> a_listener)
 	{
-		if (!a_listener)
-			return;
 		auto& listeners = Listeners();
 		std::scoped_lock lock(listeners.mutex);
 		listeners.buffers.push_back(std::move(a_listener));
@@ -125,8 +122,6 @@ namespace RenderGraph::Relocation
 
 	void AddTextureMovesListener(std::function<void(std::span<const std::uint64_t> a_resourceIDs, bool a_complete)> a_listener)
 	{
-		if (!a_listener)
-			return;
 		auto& listeners = Listeners();
 		std::scoped_lock lock(listeners.mutex);
 		listeners.textures.push_back(std::move(a_listener));
@@ -143,7 +138,6 @@ namespace RenderGraph::Relocation
 		const bool complete = journal.Read(cursor, entries);
 		static std::vector<std::uint64_t> textures;
 		textures.clear();
-		// A texture has no address, so its entry carries 0 for both. A replaced buffer keeps its own.
 		for (const auto& entry : entries)
 			if (!entry.replacementID && !entry.oldAddress && !entry.newAddress)
 				textures.push_back(entry.resourceID);

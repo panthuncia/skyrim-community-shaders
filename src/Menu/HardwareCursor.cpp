@@ -18,9 +18,8 @@ namespace HardwareCursor
 	{
 		using Handles = std::array<HCURSOR, ImGuiMouseCursor_COUNT>;
 
-		constexpr int kOff = ImGuiMouseCursor_None - 1;  // the menu shows no cursor; ImGuiMouseCursor_None is a menu cursor that is hidden
+		constexpr int kOff = ImGuiMouseCursor_None - 1;  // no cursor at all, unlike ImGuiMouseCursor_None, which is a hidden one
 
-		/** @brief The theme's images and the scale to make cursors of them at. */
 		struct Theme
 		{
 			std::shared_ptr<const Images> images;
@@ -30,7 +29,7 @@ namespace HardwareCursor
 		struct Shared
 		{
 			std::atomic<int> wanted{ kOff };
-			std::mutex mutex;            // held to move theme in or out, never while a cursor is made or the system is called
+			std::mutex mutex;            // guards theme, never held while a cursor is made or the system is called
 			std::optional<Theme> theme;  // the newest one the window thread has not taken
 		};
 
@@ -42,7 +41,7 @@ namespace HardwareCursor
 			float scale = 0.0f;
 			HWND window = nullptr;
 			std::optional<std::chrono::steady_clock::time_point> hiddenSince;
-			bool drawn = false;  // the caller draws the cursor, because Windows keeps it hidden
+			bool drawn = false;  // Windows keeps it hidden, so the caller draws it
 		};
 
 		// The window thread's side.
@@ -54,17 +53,8 @@ namespace HardwareCursor
 			int raised = 0;  // ShowCursor(TRUE) calls to undo
 		};
 
-		Shared& GetShared()
-		{
-			static Shared shared;
-			return shared;
-		}
-
-		Frame& GetFrame()
-		{
-			static Frame frame;
-			return frame;
-		}
+		Shared g_shared;
+		Frame g_frame;
 
 		UINT ApplyMessage()
 		{
@@ -72,17 +62,10 @@ namespace HardwareCursor
 			return message;
 		}
 
-		void DestroyAll(const Handles& a_handles)
-		{
-			for (const auto handle : a_handles)
-				if (handle)
-					DestroyCursor(handle);
-		}
-
-		/** @brief a_image scaled, as BGRA with straight alpha. Colours are weighted by alpha, so clear pixels leave no fringe. */
+		/** @brief As BGRA with straight alpha. Colours are weighted by alpha, so clear pixels leave no fringe. */
 		std::vector<std::uint8_t> Scale(const Image& a_image, int a_width, int a_height)
 		{
-			constexpr int kSamples = 4;  // a side, in each pixel: shrinking then averages instead of skipping pixels
+			constexpr int kSamples = 4;  // a side, in each pixel, so shrinking averages
 			const bool same = a_width == a_image.width && a_height == a_image.height;
 			std::vector<std::uint8_t> out(static_cast<std::size_t>(a_width) * a_height * 4);
 			const auto texel = [&](int a_x, int a_y) {
@@ -146,7 +129,7 @@ namespace HardwareCursor
 			info.bmiHeader.biCompression = BI_RGB;
 			void* bits = nullptr;
 			const HBITMAP color = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-			// The image's alpha decides what shows; the mask must exist all the same. Its rows are 16-bit aligned.
+			// Unused with an alpha channel but required. Its rows are 16-bit aligned.
 			const std::vector<std::uint8_t> maskBits(static_cast<std::size_t>((width + 15) / 16 * 2) * height);
 			const HBITMAP mask = CreateBitmap(width, height, 1, 1, maskBits.data());
 			HCURSOR cursor = nullptr;
@@ -169,54 +152,30 @@ namespace HardwareCursor
 			return cursor;
 		}
 
-		HCURSOR SystemCursor(int a_cursor)
-		{
-			LPCWSTR name = MAKEINTRESOURCEW(32512);  // IDC_ARROW
-			switch (a_cursor) {
-			case ImGuiMouseCursor_TextInput:
-				name = MAKEINTRESOURCEW(32513);  // IDC_IBEAM
-				break;
-			case ImGuiMouseCursor_ResizeAll:
-				name = MAKEINTRESOURCEW(32646);  // IDC_SIZEALL
-				break;
-			case ImGuiMouseCursor_ResizeNS:
-				name = MAKEINTRESOURCEW(32645);  // IDC_SIZENS
-				break;
-			case ImGuiMouseCursor_ResizeEW:
-				name = MAKEINTRESOURCEW(32644);  // IDC_SIZEWE
-				break;
-			case ImGuiMouseCursor_ResizeNESW:
-				name = MAKEINTRESOURCEW(32643);  // IDC_SIZENESW
-				break;
-			case ImGuiMouseCursor_ResizeNWSE:
-				name = MAKEINTRESOURCEW(32642);  // IDC_SIZENWSE
-				break;
-			case ImGuiMouseCursor_Hand:
-				name = MAKEINTRESOURCEW(32649);  // IDC_HAND
-				break;
-			case ImGuiMouseCursor_Wait:
-				name = MAKEINTRESOURCEW(32514);  // IDC_WAIT
-				break;
-			case ImGuiMouseCursor_Progress:
-				name = MAKEINTRESOURCEW(32650);  // IDC_APPSTARTING
-				break;
-			case ImGuiMouseCursor_NotAllowed:
-				name = MAKEINTRESOURCEW(32648);  // IDC_NO
-				break;
-			default:
-				break;
-			}
-			return LoadCursorW(nullptr, name);
-		}
+		/** @brief Windows' cursor id for each ImGuiMouseCursor. The IDC_ names are pointers, so the ids are written as numbers. */
+		constexpr std::array<WORD, ImGuiMouseCursor_COUNT> kSystemCursors = {
+			32512,  // Arrow: IDC_ARROW
+			32513,  // TextInput: IDC_IBEAM
+			32646,  // ResizeAll: IDC_SIZEALL
+			32645,  // ResizeNS: IDC_SIZENS
+			32644,  // ResizeEW: IDC_SIZEWE
+			32643,  // ResizeNESW: IDC_SIZENESW
+			32642,  // ResizeNWSE: IDC_SIZENWSE
+			32649,  // Hand: IDC_HAND
+			32514,  // Wait: IDC_WAIT
+			32650,  // Progress: IDC_APPSTARTING
+			32648,  // NotAllowed: IDC_NO
+		};
+		static_assert(kSystemCursors.back() != 0);
 
 		void Want(int a_cursor)
 		{
-			const int before = GetShared().wanted.exchange(a_cursor, std::memory_order_acq_rel);
+			const int before = g_shared.wanted.exchange(a_cursor, std::memory_order_acq_rel);
 			if (before == a_cursor)
 				return;
 			Input::Thread::SetMenuCursor(a_cursor != kOff);
 			// WM_SETCURSOR comes only when the mouse moves.
-			if (const auto window = GetFrame().window)
+			if (const auto window = g_frame.window)
 				PostMessageW(window, ApplyMessage(), 0, 0);
 		}
 
@@ -229,18 +188,16 @@ namespace HardwareCursor
 			return GetClientRect(a_window, &client) && PtInRect(&client, point);
 		}
 
-		/** @brief Brings the window thread's cursor to what the frame wants. a_overClient: the cursor is the game's to set. */
+		/** @brief Window thread. a_overClient: the cursor is the game's to set. */
 		void Apply(bool a_overClient)
 		{
-			static Window s_window;
-			auto& window = s_window;
-			auto& shared = GetShared();
+			static Window window;
 			std::optional<Theme> theme;
 			{
-				std::scoped_lock lock(shared.mutex);
-				theme.swap(shared.theme);
+				std::scoped_lock lock(g_shared.mutex);
+				theme.swap(g_shared.theme);
 			}
-			// Built here and not by the frame that asks: scaling the images takes long, and that frame is the render thread's.
+			// Built here because scaling takes long, and the frame that asks is the render thread's.
 			Handles replaced{};
 			if (theme) {
 				replaced = std::exchange(window.handles, {});
@@ -249,11 +206,11 @@ namespace HardwareCursor
 						window.handles[i] = Build(image, theme->scale);
 			}
 
-			const int wanted = shared.wanted.load(std::memory_order_acquire);
+			const int wanted = g_shared.wanted.load(std::memory_order_acquire);
 			if (wanted != kOff) {
 				if (!std::exchange(window.showing, true))
 					window.gameCursor = GetCursor();
-				// The game hides its cursor through the display count, and may lower it again (a focus change), so it is checked each time.
+				// The game hides its cursor through the display count and may lower it again, so it is checked each time.
 				constexpr int kMaxRaises = 32;
 				while (window.raised < kMaxRaises) {
 					const int count = ShowCursor(TRUE);
@@ -267,8 +224,11 @@ namespace HardwareCursor
 				}
 				if (a_overClient) {
 					HCURSOR cursor = nullptr;
-					if (wanted >= 0 && wanted < ImGuiMouseCursor_COUNT)
-						cursor = window.handles[static_cast<std::size_t>(wanted)] ? window.handles[static_cast<std::size_t>(wanted)] : SystemCursor(wanted);
+					if (wanted >= 0 && wanted < ImGuiMouseCursor_COUNT) {
+						cursor = window.handles[static_cast<std::size_t>(wanted)];
+						if (!cursor)
+							cursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(kSystemCursors[static_cast<std::size_t>(wanted)]));
+					}
 					SetCursor(cursor);
 				}
 				static std::once_flag s_logged;
@@ -284,31 +244,31 @@ namespace HardwareCursor
 					SetCursor(window.gameCursor);
 			}
 
-			// After SetCursor: a cursor in use must not be destroyed.
-			DestroyAll(replaced);
+			// A cursor in use must not be destroyed.
+			for (const auto handle : replaced)
+				if (handle)
+					DestroyCursor(handle);
 		}
 	}
 
 	void SetImages(Images a_images)
 	{
-		auto& frame = GetFrame();
-		frame.images = std::make_shared<const Images>(std::move(a_images));
-		frame.dirty = true;
+		g_frame.images = std::make_shared<const Images>(std::move(a_images));
+		g_frame.dirty = true;
 	}
 
 	bool Publish(HWND a_window, ImGuiMouseCursor a_cursor, float a_scale)
 	{
 		if (!a_window)
 			return false;
-		auto& frame = GetFrame();
-		auto& shared = GetShared();
+		auto& frame = g_frame;
 		frame.window = a_window;
 
 		if (frame.dirty || frame.scale != a_scale) {
 			std::optional<Theme> theme(Theme{ .images = frame.images, .scale = a_scale });
 			{
-				std::scoped_lock lock(shared.mutex);
-				theme.swap(shared.theme);
+				std::scoped_lock lock(g_shared.mutex);
+				theme.swap(g_shared.theme);
 			}
 			frame.dirty = false;
 			frame.scale = a_scale;
@@ -316,7 +276,7 @@ namespace HardwareCursor
 		}
 		Want(std::clamp<int>(a_cursor, ImGuiMouseCursor_None, ImGuiMouseCursor_COUNT - 1));
 
-		// The window thread needs a moment to apply a new cursor, so only a cursor that stays hidden counts.
+		// The window thread needs a moment to apply a new cursor.
 		constexpr auto kGrace = std::chrono::milliseconds(250);
 		CURSORINFO info{ sizeof(CURSORINFO) };
 		const bool hidden = GetForegroundWindow() == a_window && GetCursorInfo(&info) && !(info.flags & CURSOR_SHOWING);
@@ -338,9 +298,8 @@ namespace HardwareCursor
 
 	void Hide()
 	{
-		auto& frame = GetFrame();
-		frame.hiddenSince.reset();
-		frame.drawn = false;
+		g_frame.hiddenSince.reset();
+		g_frame.drawn = false;
 		Want(kOff);
 	}
 
@@ -350,7 +309,7 @@ namespace HardwareCursor
 			Apply(OverClient(a_window));
 			return true;
 		}
-		const bool wanted = GetShared().wanted.load(std::memory_order_acquire) != kOff;
+		const bool wanted = g_shared.wanted.load(std::memory_order_acquire) != kOff;
 		if (!wanted)
 			return false;
 		if (a_message == WM_SETCURSOR && reinterpret_cast<HWND>(a_wParam) == a_window && LOWORD(a_lParam) == HTCLIENT) {

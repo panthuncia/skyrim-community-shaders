@@ -1,5 +1,4 @@
-// Submission and presentation: debug labels, commands outside the graphs (EmitCommands), the swap chain and its handle's
-// methods, kFRAMEBUFFER's slot and back buffer, and the present itself (queued on the submission thread, paced, timed).
+// Presentation: the swap chain and its handle's methods, kFRAMEBUFFER's slot, and the queued, paced present. Also EmitCommands.
 
 #include "I18n/I18n.h"
 #include "RenderGraph/Fatal.h"
@@ -13,10 +12,7 @@ namespace RenderGraph::Engine::Native
 {
 	namespace
 	{
-		/**
-		 * @brief Whether Discord's overlay is in the game, for the error when no swap chain can be made. Its capture can keep the
-		 * replaced swap chain alive, which still holds the window, and then the window takes no new one.
-		 */
+		/** @brief For the error when no swap chain can be made: Discord's capture can keep the replaced one alive, and it still holds the window. */
 		std::string_view DiscordOverlayNote()
 		{
 			return ::GetModuleHandleW(L"DiscordHook64.dll") ? "Discord overlay: RUNNING (DiscordHook64.dll is loaded), a known cause of this error; quit Discord and try again" :
@@ -26,7 +22,7 @@ namespace RenderGraph::Engine::Native
 
 	namespace detail
 	{
-		/** @brief Starts a debug label so crash markers name the work. A no-op where unsupported. */
+		/** @brief Crash markers name the work by it. */
 		void BeginLabel(rhi::CommandList& a_list, const std::string& a_label)
 		{
 			static constexpr float kColor[4] = { 0.4f, 0.7f, 1.0f, 1.0f };
@@ -87,7 +83,7 @@ namespace RenderGraph::Engine::Native
 			desc.frameLatencyWait = OnD3D12();
 			desc.timeCopies = GpuTimingSource::Collecting();
 			desc.name = "CS native present";
-			// False once the client shut down at the window's close: nothing is shown any more.
+			// False once the client shut down at the window's close.
 			desc.submit = [](std::span<const org::ExternalClient::Access> a_accesses, const std::function<void(rhi::CommandList&)>& a_record,
 							  std::shared_ptr<const void> a_keepAlive, std::span<const rhi::TimelinePoint> a_signals) {
 				return ::RenderGraph::ExternalWork::Submit("native present copy", a_accesses, a_record, std::move(a_keepAlive), a_signals);
@@ -107,16 +103,15 @@ namespace RenderGraph::Engine::Native
 				}
 			};
 			hooks.fatal = [](const std::string& a_text) { RenderGraph::Fatal("native device", a_text); };
-			// The present's own waits are over: from here the submission thread records the copy and presents.
 			hooks.waitsDone = [this] { LeaveWaiting(); };
 			hooks.afterPresent = [this](const org::services::Presenter::Presented& a_presented) {
 				presentCallStats.Add(a_presented.call);
-				// The overlay's present interval and the submission thread's CPU time (FrameTiming).
+				// The overlay's present interval and the submission thread's CPU time.
 				FrameTiming::RegisterThread(FrameTiming::Thread::Submit);
 				FrameTiming::OnPresented();
 				if (a_presented.presents == 1)
 					Stage("first present", fmt::format("{}x{}, result {}", width, height, static_cast<int>(a_presented.result)));
-				// BasicRHI only queues validation messages. They reach the log when drained.
+				// BasicRHI only queues validation messages.
 				if (validation)
 					Rhi().CheckDebugMessages();
 			};
@@ -124,7 +119,7 @@ namespace RenderGraph::Engine::Native
 				GpuTimingSource::Range range;
 				range.name = "native present copy";
 				range.queue = GpuTimingSource::Queue::Graphics;
-				// A sub-range keeps it out of the queue's walk, so it adds a row and changes no other range's self time.
+				// A sub-range adds a row without changing another range's self time.
 				range.kind = GpuTimingSource::RangeKind::Sub;
 				range.beginTick = a_beginTick;
 				range.endTick = a_endTick;
@@ -162,14 +157,9 @@ namespace RenderGraph::Engine::Native
 			if (!a_field)
 				RenderGraph::Fatal("native device", "the engine target set adopted the back buffer slot without a field");
 			setAdopted = true;
-			// The engine released its views of the startup version at DeclareSet. A present still queued holds that version until it ran.
+			// The engine released its views at DeclareSet. A queued present still holds the startup version.
 			backBuffer = std::move(a_field);
 			logger::info("[ORG native] the engine target set adopted kFRAMEBUFFER's slot; it makes the slot's versions from now on");
-		}
-
-		void NativeState::WaitPresents()
-		{
-			(void)presenter->WaitPresents();
 		}
 
 		HRESULT NativeState::Resize(uint32_t a_count, uint32_t a_width, uint32_t a_height, DXGI_FORMAT a_format, ResizeRequest& a_request)
@@ -185,7 +175,6 @@ namespace RenderGraph::Engine::Native
 			const DXGI_FORMAT previousFormat = format;
 			if (a_format != DXGI_FORMAT_UNKNOWN)
 				format = a_format == substitutedFormat ? previousFormat : a_format;
-			// Every version of the slot has the first one's format.
 			if (format != previousFormat)
 				RenderGraph::Fatal("native device", fmt::format("the swap chain was resized to DXGI format {} from {}; kFRAMEBUFFER cannot change its format",
 														static_cast<int>(format), static_cast<int>(previousFormat)));
@@ -193,26 +182,23 @@ namespace RenderGraph::Engine::Native
 			width = a_width;
 			height = a_height;
 			a_request = { bufferCount, width, height, resizesAsked.fetch_add(1, std::memory_order_acq_rel) + 1 };
-			// The engine target set makes kFRAMEBUFFER's next version on the revision lane, so only the swap chain follows.
+			// The engine target set makes kFRAMEBUFFER's next version and writes DisplaySize.
 			if (setAdopted) {
-				// The set writes DisplaySize from the engine's new targets.
 				logger::info("[ORG native] the engine resized to {}x{}; the swap chain follows after the queued presents, kFRAMEBUFFER with the engine target set",
 					width, height);
 				return S_OK;
 			}
-			// Nothing the frame binds changes when the size and format stay: the engine takes the same back buffer again.
+			// The engine takes the same back buffer again.
 			if (keepBackBuffer) {
 				logger::info("[ORG native] the engine resized at its size {}x{}; the back buffer is kept", width, height);
 				return S_OK;
 			}
-			// Before the set adopted the slot: the engine released its views before ResizeBuffers, so the old version's handle goes now.
-			// A present still queued holds the old version until it ran.
+			// The engine released its views before ResizeBuffers. A queued present still holds the old version.
 			backBuffer = nullptr;
 			if (!MakeBackBuffer()) {
 				logger::error("[ORG native] kFRAMEBUFFER's next version could not be made at {}x{}", width, height);
 				return E_OUTOFMEMORY;
 			}
-			// DisplaySize is the set's to write (DeclareSet), so nothing reads this size before it.
 			logger::info("[ORG native] kFRAMEBUFFER's next version is made at {}x{}; the swap chain follows after the queued presents", width, height);
 			return S_OK;
 		}
@@ -223,21 +209,16 @@ namespace RenderGraph::Engine::Native
 				std::lock_guard guard(presentLock);
 				if (resizesAsked.load(std::memory_order_acquire) != a_request.serial)
 					return;
-				ResizeSwapchain(a_request.count, a_request.width, a_request.height);
+				NotePresenterOutcome(presenter->Resize(a_request.count, a_request.width, a_request.height));
 				resizesDone.store(a_request.serial, std::memory_order_release);
 			});
-		}
-
-		void NativeState::ResizeSwapchain(uint32_t a_count, uint32_t a_width, uint32_t a_height)
-		{
-			NotePresenterOutcome(presenter->Resize(a_count, a_width, a_height));
 		}
 
 		void NativeState::NotePresenterOutcome(org::services::Presenter::Outcome a_outcome)
 		{
 			using Outcome = org::services::Presenter::Outcome;
 			if (a_outcome == Outcome::ColorSpaceLost) {
-				// HDR Display then writes SDR for the composite and the swap chain, and one frame revision switches both.
+				// HDR Display then writes SDR, and one frame revision switches the composite and the swap chain.
 				hdr10Refused = true;
 				if (hdr10Supported.exchange(false, std::memory_order_relaxed))
 					logger::warn("[ORG native] the display no longer takes HDR10: nothing is shown until a frame revision switches to SDR");
@@ -267,7 +248,7 @@ namespace RenderGraph::Engine::Native
 			outputReadAt = presenter->Remakes();
 			if (presenter->Swapchain()->ColorSpace() == rhi::SwapchainColorSpace::Hdr10St2084)
 				hdr10Refused = false;
-			// HDR10's images are 10-bit, and the present copies kFRAMEBUFFER bit for bit: a kFRAMEBUFFER the surface made 8-bit has no HDR10.
+			// HDR10's images are 10-bit, and the present copies kFRAMEBUFFER bit for bit.
 			const bool hdr10 = !hdr10Refused && presenter->Hdr10Usable(format == DXGI_FORMAT_R10G10B10A2_UNORM);
 			if (hdr10Supported.exchange(hdr10, std::memory_order_relaxed) != hdr10)
 				logger::info("[ORG native] the display {} HDR10 now", hdr10 ? "takes" : "does not take");
@@ -278,25 +259,26 @@ namespace RenderGraph::Engine::Native
 			const uint64_t waiting = waitingPresent.load(std::memory_order_relaxed);
 			if (!waiting)
 				return;
-			leftWaitingNs[(waiting - 1) % kPacedPresents].store(
-				Util::ClockNs(), std::memory_order_relaxed);
+			leftWaitingNs[(waiting - 1) % kPacedPresents].store(Util::ClockNs(), std::memory_order_relaxed);
 			waitingPresent.store(0, std::memory_order_release);
 		}
 
 		void NativeState::PublishPresentation(uint64_t a_serial, bool a_vsync)
 		{
-			// Another swap chain or vsync: the render thread's waits before a frame change length.
+			// The render thread's waits before a frame change length.
 			FreeSlice::ResetHistory();
 			auto& swapchain = presenter->Swapchain();
 			const bool hdr10 = swapchain->ColorSpace() == rhi::SwapchainColorSpace::Hdr10St2084;
 			const bool layer = swapchain->Caps().presentationLayer;
 			ReadHdr10Support();
 			std::lock_guard guard(presentationLock);
-			adoptedPresentation.serial = a_serial;
-			adoptedPresentation.format = static_cast<std::uint32_t>(hdr10 ? rhi::Format::R10G10B10A2_UNorm : swapchainFormat);
-			adoptedPresentation.hdr10 = hdr10;
-			adoptedPresentation.presentationLayer = layer;
-			adoptedPresentation.vsync = a_vsync;
+			adoptedPresentation = {
+				.serial = a_serial,
+				.format = static_cast<std::uint32_t>(hdr10 ? rhi::Format::R10G10B10A2_UNorm : swapchainFormat),
+				.hdr10 = hdr10,
+				.presentationLayer = layer,
+				.vsync = a_vsync
+			};
 		}
 
 		void NativeState::ReplacePresentation(const FrameGen::PresentationConfig& a_config, uint64_t a_serial)
@@ -308,32 +290,27 @@ namespace RenderGraph::Engine::Native
 			};
 			if (Lost())
 				return;
-			// The newest request. An older one that still waits is superseded.
 			waitingReplacement.reset();
 			const auto start = std::chrono::steady_clock::now();
-			WaitPresents();
+			(void)presenter->WaitPresents();
 			if (Lost())
 				return;
-			// HDR10 the output cannot show presents SDR, and so does a kFRAMEBUFFER the surface made 8-bit: HDR10's images are 10-bit,
-			// and the present copies bit for bit. HDR Display only asks for HDR10 while the output takes it, so this is an output that
-			// changed since. The frames composed for HDR10 are not shown, and hdr10Supported makes HDR Display ask for SDR. Without a
-			// swap chain to ask (an earlier try found the window without a client area), making it tells.
+			// HDR10 needs an output that takes it (it may have changed since HDR Display asked) and a 10-bit kFRAMEBUFFER, else this presents SDR.
+			// The frames composed for HDR10 are not shown, and hdr10Supported makes HDR Display ask for SDR. Without a swap chain to ask,
+			// making one tells.
 			const bool tenBit = format == DXGI_FORMAT_R10G10B10A2_UNORM;
 			bool hdr = a_config.hdr && (presenter->Swapchain() ? presenter->Hdr10Usable(tenBit) : tenBit);
-			// The presenter keeps the window, size, image count and format.
 			rhi::SwapchainDesc desc{};
 			desc.presentationLayer = a_config.method != FrameGen::Method::kNone;
-			// A layer bakes the present mode in (FidelityFX's swap chain does), so make it with the mode the vsync asks for.
-			// BasicRHI picks the first mode from allowTearing. Otherwise tearing is always allowed: a present with vsync does not tear, and
-			// the player can switch vsync off without a new swap chain.
+			// BasicRHI picks the first present mode from allowTearing, and FidelityFX's layer bakes that mode in. Otherwise tearing stays allowed: a
+			// present with vsync does not tear, and the player can switch vsync without a new swap chain.
 			desc.allowTearing = !(desc.presentationLayer && a_config.vsync);
-			// The step gets this request's method: the render thread may already want a frame generation plugin for a later request, and a
-			// plugin loaded now would wrap a swap chain that BasicRHI was not told has a layer.
+			// With this request's method: the render thread may already want a plugin for a later one, and a plugin loaded now would wrap a swap
+			// chain that BasicRHI was not told has a layer.
 			const auto tornDown = [&] {
 				if (!Streamline::CompleteSwapchainTeardown(a_config.method))
 					RenderGraph::Fatal("native device", fmt::format("the presentation's torn-down step failed for {}", describe()));
 			};
-			// A presentation layer keeps the vsync it was made for in its presents.
 			rhi::Result created = rhi::Result::Ok;
 			using Outcome = org::services::Presenter::Outcome;
 			const auto replace = [&] {
@@ -341,7 +318,7 @@ namespace RenderGraph::Engine::Native
 				return presenter->Replace(desc, desc.presentationLayer ? std::optional<bool>(a_config.vsync) : std::nullopt, tornDown, &created);
 			};
 			auto replaced = replace();
-			// The output changed between the question and the creation.
+			// The output changed since it was asked.
 			const bool refused = replaced == Outcome::ColorSpaceLost;
 			if (refused) {
 				hdr10Refused = true;
@@ -375,20 +352,19 @@ namespace RenderGraph::Engine::Native
 		{
 			if (a_flags & DXGI_PRESENT_TEST)
 				return S_OK;
-			// Once a frame, what finished context work kept goes.
 			if (g_device) {
 				g_device->immediate.ReleaseDone();
 				g_device->creations.ReleaseDone();
 			}
 			if (RenderGraphRuntime::Get().QueuesPresent())
 				return QueuePresent(a_syncInterval);
-			// The render owner's epochs must reach the queue before this present, and so must what they wait for. Nothing is queued
-			// before the graph host exists.
+			// What the present waits for must reach the queue first. Nothing is queued before the graph host exists.
 			RenderGraphRuntime::Get().DrainSubmissions("the present", true);
 			for (const auto& wait : RenderGraphRuntime::Get().TakePresentWaits())
 				wait();
 			std::lock_guard guard(presentLock);
-			return PresentLocked(a_syncInterval, CurrentSource());
+			PresentLocked(a_syncInterval, CurrentSource());
+			return S_OK;
 		}
 
 		bool NativeState::SetSwapchainLatency()
@@ -398,56 +374,38 @@ namespace RenderGraph::Engine::Native
 
 		void NativeState::PaceQueuedPresent(bool a_freeSlice)
 		{
-			// Pace before taking presentLock. The previous present holds it through its frame latency wait.
+			// Before presentLock, which the previous present holds through its frame latency wait.
 			const uint64_t queued = queuedPresents.load(std::memory_order_relaxed);
 			if (donePresents.load(std::memory_order_acquire) < queued) {
-				// The wait's first part frees queued driver memory while the submission thread is still in the present's own waits. Once
-				// it starts the present's copy, a free would delay that copy: the slice stops there.
-				const bool slice = a_freeSlice;
-				if (slice) {
+				// The wait frees queued driver memory until the submission thread starts the present's copy, which a free would delay.
+				if (a_freeSlice) {
 					FreeSlice::Begin(FreeSlice::Window::PresentWait);
-					struct Ready
-					{
-						NativeState* state;
-						uint64_t queued;
-					} ready{ this, queued };
-					FreeSlice::Run([](void* a_ctx) {
-						const auto& r = *static_cast<Ready*>(a_ctx);
-						return r.state->donePresents.load(std::memory_order_acquire) >= r.queued || r.state->waitingPresent.load(std::memory_order_acquire) != r.queued;
+					FreeSlice::Run([this, queued] {
+						return donePresents.load(std::memory_order_acquire) >= queued || waitingPresent.load(std::memory_order_acquire) != queued;
 					},
-						&ready, true);
+						true);
 				}
 				{
 					ZoneScopedN("CS.Native.PresentPace");
 					for (auto done = donePresents.load(std::memory_order_acquire); done < queued; done = donePresents.load(std::memory_order_acquire))
 						donePresents.wait(done, std::memory_order_acquire);
 				}
-				if (slice)
+				if (a_freeSlice)
 					FreeSlice::End(leftWaitingNs[(queued - 1) % kPacedPresents].load(std::memory_order_acquire));
 			} else if (a_freeSlice) {
 				FreeSlice::NoWait(FreeSlice::Window::PresentWait);
 			}
-			// Without presentLock: the submission thread holds it while it replaces or resizes the swap chain.
+			// Without presentLock, which the submission thread holds while it changes the swap chain.
 			const uint32_t latency = (std::min)(frameLatency.load(std::memory_order_relaxed), kPacedPresents - 2);
 			if (queued > latency) {
 				const uint64_t paced = queued - 1 - latency;
 				const uint64_t copy = pacedCopies[paced % kPacedPresents].load(std::memory_order_acquire);
-				// The wait's first part frees queued driver memory, in a budget under the wait the slice predicts. The submission
-				// thread has finished the previous present by now, so the frees overlap no present recording.
+				// The previous present is recorded by now, so these frees overlap none.
 				auto& presentTimeline = presenter->Timeline();
 				const bool slice = a_freeSlice && copy && presentTimeline;
 				if (slice) {
 					FreeSlice::Begin(FreeSlice::Window::Pace);
-					struct Ready
-					{
-						rhi::Timeline* timeline;
-						uint64_t copy;
-					} ready{ &presentTimeline.Get(), copy };
-					FreeSlice::Run([](void* a_ctx) {
-						const auto& r = *static_cast<Ready*>(a_ctx);
-						return r.timeline->GetCompletedValue() >= r.copy;
-					},
-						&ready);
+					FreeSlice::Run([&presentTimeline, copy] { return presentTimeline->GetCompletedValue() >= copy; });
 				}
 				if (copy && presentTimeline && presentTimeline->GetCompletedValue() < copy) {
 					ZoneScopedN("CS.Native.FrameLatencyWait");
@@ -461,12 +419,12 @@ namespace RenderGraph::Engine::Native
 		HRESULT NativeState::QueuePresent(UINT a_syncInterval)
 		{
 			PaceQueuedPresent();
-			// This frame's, taken also when nothing presents: a later present must not wait for them.
+			// Taken also when nothing presents: a later present must not wait for them.
 			auto waits = RenderGraphRuntime::Get().TakePresentWaits();
 			const uint64_t queued = queuedPresents.load(std::memory_order_relaxed);
 			if (Lost() && presenter && !windowCloses.load(std::memory_order_acquire)) {
-				// Frame generation can answer that the device is lost while it is not, and then nothing else ever fails: the picture would
-				// stand still with no word. A device that is lost fails this frame's submissions first, which run before this task and report it.
+				// Frame generation can report a lost device that is not lost, and then nothing else fails and the picture stands still with no word.
+				// On a real loss this frame's submissions fail first and report it.
 				RenderGraphRuntime::Get().QueueOnSubmitThread([] {
 					RenderGraph::Fatal("Presentation", "the swap chain no longer takes frames",
 						{ .what = T("ui.fatal.present", "The game's picture can no longer be shown on the screen."),
@@ -476,7 +434,7 @@ namespace RenderGraph::Engine::Native
 			}
 			if (Lost() || !backBuffer)
 				return S_OK;
-			// The version current now, since the render thread may adopt the next one before this present runs.
+			// The render thread may adopt the next version before this present runs.
 			PresentSource source = CurrentSource();
 			if (!source.graph)
 				return S_OK;
@@ -493,10 +451,10 @@ namespace RenderGraph::Engine::Native
 				{
 					std::lock_guard guard(presentLock);
 					const uint64_t before = presenter->PresentValue();
-					// Reflex and DLSS-G read the present's frame from PresentStart: set here, where the frame presents.
+					// Reflex and DLSS-G read the present's frame from PresentStart.
 					if (markerFrame)
 						Streamline::GetSingleton()->SetPCLMarkerForFrame(Streamline::PclMarker::PresentStart, markerFrame);
-					(void)PresentLocked(a_syncInterval, source);
+					PresentLocked(a_syncInterval, source);
 					if (markerFrame)
 						Streamline::GetSingleton()->SetPCLMarkerForFrame(Streamline::PclMarker::PresentEnd, markerFrame);
 					presentTaskStats.Add(std::chrono::steady_clock::now() - start);
@@ -526,30 +484,25 @@ namespace RenderGraph::Engine::Native
 				static_cast<double>(count) / seconds, presentCallStats.Take(), task, lag);
 		}
 
-		HRESULT NativeState::PresentLocked(UINT a_syncInterval, const PresentSource& a_source)
+		void NativeState::PresentLocked(UINT a_syncInterval, const PresentSource& a_source)
 		{
-			// A replacement that waited for the window, before this frame is shown.
 			if (waitingReplacement && presenter->WindowDrawable()) {
-				// A copy: ReplacePresentation clears it. A newer request is queued behind this present and replaces the swap chain itself.
+				// A copy, since ReplacePresentation clears it. A newer request is queued behind this present.
 				if (const Replacement waiting = *waitingReplacement; waiting.serial == FrameGen::NativePresenter::Get().RequestedSerial())
 					ReplacePresentation(waiting.config, waiting.serial);
 				else
 					waitingReplacement.reset();
 			}
-			// The picture and the swap chain have to agree on the colour space, or the frame would show HDR10's values as SDR ones or the
-			// other way round. The screen keeps the last frame until they do: until the revision that waits for this swap chain is
-			// adopted, or the one that HDR Display's next answer to hdr10Supported makes.
+			// With another colour space the picture would show HDR10's values as SDR ones or the other way round, so the screen keeps the last
+			// frame until a revision brings both together.
 			auto& shown = presenter->Swapchain();
 			const bool agrees = shown && (shown->ColorSpace() == rhi::SwapchainColorSpace::Hdr10St2084) == a_source.hdr10;
-			// The slot is the graph's, so the copy always goes through the ledger. A lost device is already reported, and the game's
-			// frame still ends.
-			const auto outcome = presenter->Present(backBuffer && agrees ? a_source.graph.get() : nullptr, a_source.graph, a_source.width, a_source.height,
-				a_syncInterval > 0);
-			NotePresenterOutcome(outcome);
-			// The vendor's present makes and shows frames of its own, on its own queues.
+			// A lost device is already reported, and the game's frame still ends.
+			NotePresenterOutcome(presenter->Present(backBuffer && agrees ? a_source.graph.get() : nullptr, a_source.graph, a_source.width, a_source.height,
+				a_syncInterval > 0));
+			// The layer makes and shows frames of its own, on its own queues.
 			if (auto&& chain = presenter->Swapchain(); chain && chain->Caps().presentationLayer)
 				org::capture::NoteOpaque("frame generation", {});
-			return S_OK;
 		}
 
 		void NativeState::FillDesc(DXGI_SWAP_CHAIN_DESC& a_out) const
@@ -567,7 +520,7 @@ namespace RenderGraph::Engine::Native
 			a_out.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
 		}
 
-		/** @brief The swap chain's format without sRGB, so the present's copy is between equal formats. */
+		/** @brief Without sRGB, so the present copies between equal formats. */
 		DXGI_FORMAT BackBufferFormat(DXGI_FORMAT a_format)
 		{
 			switch (a_format) {
@@ -591,7 +544,7 @@ namespace RenderGraph::Engine::Native
 			if (!a_out)
 				return E_POINTER;
 			*a_out = nullptr;
-			// FLIP_DISCARD allows only buffer 0, as with DXGI.
+			// FLIP_DISCARD allows only buffer 0.
 			if (a_buffer != 0 || !g_device->backBuffer)
 				return DXGI_ERROR_INVALID_CALL;
 			return g_device->backBuffer->QueryInterface(a_riid, a_out);
@@ -600,7 +553,6 @@ namespace RenderGraph::Engine::Native
 		HRESULT SwapChainResizeBuffers(UINT a_count, UINT a_width, UINT a_height, DXGI_FORMAT a_format, UINT)
 		{
 			Streamline::GetSingleton()->TurnDLSSGOffBeforeSwapchainChange();
-			// The render thread only takes the new size. The submission thread resizes the swap chain after the queued presents.
 			NativeState::ResizeRequest request;
 			HRESULT result;
 			{
@@ -620,7 +572,7 @@ namespace RenderGraph::Engine::Native
 
 		namespace
 		{
-			/** @brief a_adapter's output that shows a_monitor, null when it has none. a_first gets its first output when it is empty. */
+			/** @brief a_adapter's output that shows a_monitor, or null. An empty a_first gets its first output. */
 			winrt::com_ptr<IDXGIOutput> OutputOf(IDXGIAdapter& a_adapter, HMONITOR a_monitor, winrt::com_ptr<IDXGIOutput>& a_first)
 			{
 				winrt::com_ptr<IDXGIOutput> output;
@@ -640,7 +592,6 @@ namespace RenderGraph::Engine::Native
 			if (!a_out)
 				return E_POINTER;
 			*a_out = nullptr;
-			// Prefer the output whose monitor holds most of the window.
 			const HMONITOR monitor = ::MonitorFromWindow(g_device->window, MONITOR_DEFAULTTONEAREST);
 			winrt::com_ptr<IDXGIOutput> first;
 			if (g_device->adapter)
@@ -648,8 +599,8 @@ namespace RenderGraph::Engine::Native
 					*a_out = output.detach();
 					return S_OK;
 				}
-			// Laptops and PCs with several GPUs: the monitor hangs on another one, and Windows copies the frames there. Its size, refresh rate
-			// and HDR state are what counts. A new factory also lists what was plugged in since the start.
+			// With several GPUs the monitor can hang on another one, whose output has the right size, refresh rate and HDR state. A new factory also
+			// lists what was plugged in since the start.
 			winrt::com_ptr<IDXGIFactory1> factory;
 			if (SUCCEEDED(::CreateDXGIFactory1(IID_PPV_ARGS(factory.put())))) {
 				winrt::com_ptr<IDXGIAdapter> adapter;
@@ -661,8 +612,7 @@ namespace RenderGraph::Engine::Native
 					}
 				}
 			}
-			// No GPU lists the window's monitor: the caller gets one of this GPU's, whose size, refresh rate and HDR state may differ. Logged
-			// once per monitor.
+			// No GPU lists the window's monitor: one of this GPU's outputs has to do. Logged once per monitor.
 			static std::atomic<HMONITOR> logged{ nullptr };
 			if (logged.exchange(monitor, std::memory_order_relaxed) != monitor)
 				logger::warn("[Display] the game asked for the window's output, and got {}: {}",
@@ -692,9 +642,8 @@ namespace RenderGraph::Engine::Native
 
 	void AdoptBackBufferSlot(const std::shared_ptr<org::VersionedTexture>& a_slot, winrt::com_ptr<ID3D11Texture2D> a_field)
 	{
-		if (!g_device)
-			return;
-		g_device->AdoptBackBufferSlot(a_slot, std::move(a_field));
+		if (g_device)
+			g_device->AdoptBackBufferSlot(a_slot, std::move(a_field));
 	}
 
 	DXGI_FORMAT DeclaredBackBufferFormat()
@@ -704,7 +653,7 @@ namespace RenderGraph::Engine::Native
 
 	void ResizeSwapChain(std::uint32_t a_width, std::uint32_t a_height)
 	{
-		// The engine's ResizeBuffers path at the size given: kept count and format.
+		// 0 and UNKNOWN keep the count and format.
 		if (FAILED(SwapChainResizeBuffers(0, a_width, a_height, DXGI_FORMAT_UNKNOWN, 0)))
 			RenderGraph::Fatal("native device", fmt::format("the swap chain could not take the window's size {}x{}", a_width, a_height));
 	}
@@ -726,12 +675,7 @@ namespace RenderGraph::Engine::Native
 		if (!g_device)
 			return false;
 		const std::string label = a_label ? a_label : "CS native commands";
-		Immediate::Work work;
-		work.waits = { a_waits, a_waitCount };
-		work.signals = { a_signals, a_signalCount };
-		// a_record starts with nothing bound.
-		work.bindHeaps = false;
-		// Full barriers make every access before and after visible.
+		const Immediate::Work work{ .waits = { a_waits, a_waitCount }, .signals = { a_signals, a_signalCount }, .bindHeaps = false };
 		const auto record = [&](rhi::CommandList& a_list, const Immediate::Descriptors&) {
 			auto full = rhi::FullMemoryBarrier();
 			rhi::BarrierBatch barriers{};
@@ -741,14 +685,12 @@ namespace RenderGraph::Engine::Native
 				a_record(a_user, a_list);
 			a_list.Barriers(barriers);
 		};
-		// The render owner's commands go onto the submission thread's queue, after its epochs, so it does not wait for them. They use
-		// no context slot: no descriptors, and no value on the context's timeline.
+		// The render owner's commands follow its epochs on the submission thread, and use no context slot.
 		if (RenderGraphRuntime::Get().QueuesSubmissions())
 			return ::RenderGraph::ExternalWork::SubmitInOrder(label, {}, [&](rhi::CommandList& a_list) {
 				BeginLabel(a_list, label);
 				record(a_list, {});
 				EndLabel(a_list); }, {}, work.signals, work.waits);
-		// a_record runs exactly once on true and never on false.
 		return g_device->immediate.Run(label, work, record, {}) != 0;
 	}
 }

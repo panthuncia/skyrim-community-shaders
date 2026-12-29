@@ -40,13 +40,10 @@ changes. So a pass's commands must not contain per-frame values. Those reach the
 2. **A hidden dependency is declared, not timed.** When a pass hands another a value while recording, or uses a resource through a raw descriptor,
    declare the use, or call `KeepOrder()` on both. Never fix an ordering fault with a frame count or a delay. Find the hook, event or declaration that
    is missing.
-3. **`Record` reads only its arguments and its run.** No engine state, settings or globals. A value that changes per frame goes through a latch or a
-   gate.
-4. **Name everything.** Resources are `"Feature::Name"`, clients `"cs.<feature>"`, passes `"cs.<feature>.<step>"`. RenderDoc, the schedule window and
+3. **Name everything.** Resources are `"Feature::Name"`, clients `"cs.<feature>"`, passes `"cs.<feature>.<step>"`. RenderDoc, the schedule window and
    the logs show the names.
-5. **A setup failure is fatal.** `Port<T>::BeginSetup` and every setup factory end the game with the port's name, so don't check them.
-6. **Latches and gates have one writer**, the client's commit.
-7. **Clamp settings when they load.** They become part of a client's key or a program's defines, and a broken `.ini` must not crash the game.
+4. **A setup failure is fatal.** `Port<T>::BeginSetup` and every setup factory end the game with the port's name, so don't check them.
+5. **Clamp settings when they load.** They become part of a client's key or a program's defines, and a broken `.ini` must not crash the game.
 
 ## 3. Writing a pass
 
@@ -321,19 +318,16 @@ See [view-sets.md](./view-sets.md).
 
 ## 12. Debugging
 
-- **Validation:** `CS_ORG_NATIVE_VALIDATION=1`.
-- **A missing declaration:** `CS_ORG_SHUFFLE_PASSES=<seed>` and the `undeclared access` warnings in `CommunityShaders.log`
-  ([render-graph-schedule.md](./render-graph-schedule.md)).
-- **What a pass wrote:** the menu's Texture Viewer, or a diagnostic capture, which has pictures of every pass of one frame
-  (`tools/capture/capture.py contents <zip> <pass> --pictures <dir>`).
-- **Time:** `CS_GPU_EVENT_TIMERS=<frames>` logs each pass's GPU time. Tracy zones (`ZoneScopedN`) mark CPU work.
+[debugging.md](./debugging.md) picks the tool, and shows [how to look at what a pass wrote](./debugging.md#looking-at-gpu-data).
+[Finding a missing declaration](./render-graph-schedule.md#finding-a-missing-declaration) covers accesses you did not declare.
+`CS_GPU_EVENT_TIMERS=<frames>` logs each pass's GPU time. Tracy zones (`ZoneScopedN`) mark CPU work.
 
 ## 13. Worked examples
 
 - **A fullscreen pass:** `src/Features/PostProcessing/Passes/Vignette.cpp`, a whole effect in one function: an output image, a latch region for the
   constants, one draw. The pass class behind it is `FullscreenPass` in `src/RenderGraph/AnchorPasses.cpp`.
-- **Compute passes of your own:** `src/Features/LightLimitFix/LightCulling.cpp`. `BuildClustersPass` writes the cluster buffers and
-  `CullLightsPass` reads them; the graph places the barrier between them. The buffers follow the render size (`DeclareClusterBuffer`), matrices are in
+- **Compute passes that depend on each other:** `src/Features/LightLimitFix/LightCulling.cpp`. `build-clusters` writes the cluster buffers and
+  `cull-lights` reads them; the graph places the barrier between them. The buffers follow the render size (`DeclareClusterBuffer`), matrices are in
   the latch, group counts are in the gate, and the results are published for DCLF.
 - **A result from the last frame:** `src/Features/PostProcessing/Passes/HistogramAutoExposure.cpp`. The adaptation is a `History` buffer. Its first
   fill and its restart are `Frame::OneShot`s that open a reset dispatch. A readback shows the histogram in the menu.

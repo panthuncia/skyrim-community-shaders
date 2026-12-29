@@ -19,22 +19,22 @@ struct ID3D11ShaderResourceView;
 namespace DCLF
 {
 	/**
-	 * @brief The height bounds Extended Materials' mesh parallax traces through: a pyramid of (min, max) cells per height texture
-	 * (ExtendedMaterialsHeightPyramidLayout.hlsli), built on the graph once the texture is imported.
+	 * @brief What Extended Materials' mesh parallax traces through: a pyramid of (min, max) cells per height texture
+	 * (ExtendedMaterialsHeightPyramidLayout.hlsli), from the finest mip loaded in one import of it.
 	 *
-	 * A pyramid belongs to one import (GpuTextures' owner), so it holds the bounds of the window that import reads, from its finest
-	 * loaded mip. Another window is another import and gets its own. Every material that names the texture shares the pyramid.
-	 *
-	 * The scene lane asks (Request) and owns the storage: buffers of kChunkPlaces places, added as textures join. The render owner
-	 * builds what was asked for, a few textures a frame, and answers once the run that built them was submitted. Nothing waits: until
-	 * then, and for a texture without a pyramid, a draw has a null ref, which the shaders read as the full range.
+	 * The scene lane asks and owns the storage. The render owner builds a few textures a frame and answers once that run was submitted.
+	 * Nothing waits: until then, and for a texture without a pyramid, a draw has a null ref, which the shaders read as the full range.
 	 */
 	class HeightBounds
 	{
 	public:
 		struct Chunk;
 
-		/** @brief One pyramid. Its place in the storage is free again when the last holder goes, so whoever hands out its ref holds it. */
+		class Pyramid;
+		/** @brief Pyramids that were built, or whose texture went before that. An identity: the asker knows whether it still holds it. */
+		using Replies = RenderGraph::Frame::EventQueue<const Pyramid*, 1024>;
+
+		/** @brief Its place in the storage is free again when the last holder goes, so whoever hands out its ref holds it. */
 		class Pyramid
 		{
 		public:
@@ -42,11 +42,10 @@ namespace DCLF
 			Pyramid(const Pyramid&) = delete;
 			Pyramid& operator=(const Pyramid&) = delete;
 
-			/** @brief Whether the run that built it was submitted, so every draw recorded into a later frame may read it. Any thread. */
+			/** @brief The run that built it was submitted, so every draw recorded into a later frame may read it. Any thread. */
 			bool Built() const { return built.load(std::memory_order_acquire); }
-			/** @brief Where the shaders find it. Any thread. */
 			RenderGraph::BufferRef Ref() const { return ref; }
-			/** @brief Whether it bounds this view's channel. The view is an identity. */
+			/** @brief a_view is only compared. */
 			bool Of(const ID3D11ShaderResourceView* a_view, std::uint32_t a_channel) const { return view == a_view && channel == a_channel; }
 
 		private:
@@ -61,36 +60,33 @@ namespace DCLF
 			std::weak_ptr<const void> source;  // the import
 			std::uint32_t sourceIndex = 0;     // its heap slot
 			std::uint64_t texels = 0;          // of its finest loaded mip, for the frame's budget
-			RenderGraph::Frame::EventQueue<const Pyramid*, 1024>* replies = nullptr;
+			Replies* replies = nullptr;
 			std::atomic<bool> built{ false };
 		};
-		/** @brief Pyramids that were built, or whose texture went before that. An identity: the asker knows whether it still holds it. */
-		using Replies = RenderGraph::Frame::EventQueue<const Pyramid*, 1024>;
 
 		static HeightBounds& Get();
 
-		/** @brief Extended Materials' setup. Makes the build pass's client. Without it Request answers null. */
+		/** @brief Makes the build pass's client. Without it Request answers null. */
 		void Setup();
 
-		/** @brief Any thread. Whether the parallax textures (red) and the environment masks (alpha) get pyramids. */
+		/** @brief Any thread. Pyramids for the parallax textures (red) and for the environment masks (alpha). */
 		void SetWanted(bool a_parallax, bool a_masks);
 		/** @brief Any thread. Moves when SetWanted changed something, so the askers ask again. */
 		std::uint32_t WantedSerial() const { return wantedSerial.load(std::memory_order_acquire); }
 
 		/**
-		 * @brief Scene lane. The pyramid of a_view's channel (0 or 3) for the import a_owner at heap slot a_index. A new one is queued to be
-		 * built and answered into a_replies, which must outlive it. a_view is alive, held by a_owner. Null when the texture can't have
-		 * one (not a 2D texture, no such channel in its format), its kind is not wanted, or there is no storage.
+		 * @brief Scene lane. The pyramid of a_view's channel (0 or 3) for the import a_owner at heap slot a_index, which holds a_view. A new one is
+		 * answered into a_replies, which must outlive it. Null when the texture can't have one, its kind is not wanted, or there is no storage.
 		 */
 		std::shared_ptr<const Pyramid> Request(ID3D11ShaderResourceView* a_view, const std::shared_ptr<const void>& a_owner, std::uint32_t a_index,
 			std::uint32_t a_channel, Replies& a_replies);
 
-		/** @brief The report's line. Any thread. */
+		/** @brief Any thread. */
 		std::string Describe() const;
 
 	private:
 		HeightBounds() = default;
-		/** @brief Scene lane. A free place, in a new chunk when the others are full. Null when the buffer can't be made. */
+		/** @brief Scene lane. Null when a new buffer can't be made. */
 		std::shared_ptr<Chunk> Place(std::uint32_t& a_place);
 
 		std::atomic<std::uint32_t> wanted{ 0b1001 };  // a bit per channel

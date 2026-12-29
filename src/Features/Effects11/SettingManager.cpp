@@ -69,14 +69,11 @@ static bool TryParseWeatherID(const std::string& a_key, uint32_t& a_out)
 
 namespace
 {
-	/**
-	* @brief Tells Effects11 its settings were written, which raises the variables the render graph's declarations follow.
-	* Call it with the manager's lock released, since it reads settings.
-	*/
-	void NoteEffects11SettingsWrite()
+	/** @brief Tells Effects11 at the end of the scope that its settings were written. Declare it before the lock, since Effects11 reads settings. */
+	struct SettingsWriteNotice
 	{
-		globals::features::effects11.NoteSettingsWrite();
-	}
+		~SettingsWriteNotice() { globals::features::effects11.NoteSettingsWrite(); }
+	};
 }
 
 SettingManager& SettingManager::GetSingleton()
@@ -98,6 +95,10 @@ void SettingManager::RegisterSettingInternal(Setting& setting)
 	if (it == cat.settings.end()) {
 		setting.id = static_cast<uint32_t>(allSettings.size());
 		setting.lastSavedValue = setting.currentValue;
+		// Every lookup trusts the hash, so two settings must not share one
+		if (!settingIDs.emplace(NameHash(setting.key, setting.category), setting.id).second)
+			stl::report_and_fail(std::format("Effects 11 setting {}:{} has the name hash of another setting. Rename it.", setting.category, setting.key));
+		settingCategories.push_back(&cat);
 		cat.settings[setting.key] = setting.id;
 		cat.settingOrder.push_back(setting.key);
 		allSettings.push_back(setting);
@@ -116,13 +117,11 @@ void SettingManager::RegisterSettingInternal(Setting& setting)
 			setting.lastSavedValue = setting.currentValue;
 			// Cached weather buckets would otherwise keep the old-typed variant at this ID, and
 			// safeGet<T>() would silently return T{} instead of falling back to the new default.
-			for (auto& [weatherID, data] : weatherData) {
-				if (existingID < data.size())
-					data[existingID] = setting.currentValue;
-			}
-			for (auto& [weatherID, data] : lastSavedWeatherData) {
-				if (existingID < data.size())
-					data[existingID] = setting.currentValue;
+			for (auto* map : { &weathers, &lastSavedWeathers }) {
+				for (auto& [weatherID, weather] : *map) {
+					if (existingID < weather.values.size())
+						weather.values[existingID] = setting.currentValue;
+				}
 			}
 		}
 		allSettings[existingID] = setting;
@@ -140,11 +139,18 @@ bool SettingManager::IsWeatherSystemEnabledInternal() const
 	return enabled && *enabled;
 }
 
-/** @brief The weather's defined-period mask for the setting, 0 if it has none. */
-static uint8_t DefinedMaskIn(const std::unordered_map<uint32_t, std::vector<uint8_t>>& a_defined, uint32_t weatherID, uint32_t settingID)
+const SettingManager::WeatherSettings* SettingManager::FindWeather(const WeatherMap& map, uint32_t weatherID)
 {
-	auto definedIt = a_defined.find(weatherID);
-	return definedIt != a_defined.end() && settingID < definedIt->second.size() ? definedIt->second[settingID] : uint8_t{ 0 };
+	const auto it = map.find(weatherID);
+	return it != map.end() ? &it->second : nullptr;
+}
+
+/** @brief The value a_value holds, or T{} when it holds another type. */
+template <typename T>
+static T ValueAs(const SettingValue& a_value)
+{
+	const auto* value = std::get_if<T>(&a_value);
+	return value ? *value : T{};
 }
 
 template <typename T>
@@ -158,13 +164,12 @@ static constexpr uint8_t PeriodBit(int a_period)
 
 /** @brief Bitmask of the periods where a_after differs from a_before; scalars report every period. */
 template <typename T>
-static uint8_t ChangedPeriods(const SettingValue& a_before, const T& a_after)
+static uint8_t ChangedPeriods(const T& a_before, const T& a_after)
 {
 	if constexpr (isTimeOfDayType<T>) {
-		const auto* before = std::get_if<T>(&a_before);
 		uint8_t mask = 0;
 		for (int i = 0; i < T::Total; ++i) {
-			if (!before || !(before->values[i] == a_after.values[i]))
+			if (!(a_before.values[i] == a_after.values[i]))
 				mask |= PeriodBit(i);
 		}
 		return mask;
@@ -173,55 +178,50 @@ static uint8_t ChangedPeriods(const SettingValue& a_before, const T& a_after)
 	}
 }
 
-uint8_t SettingManager::GetWeatherDefinedMask(uint32_t weatherID, uint32_t settingID) const
+/** @brief a_from moved towards a_to by a_t; a bool switches halfway. */
+template <typename T>
+static T BlendValues(const T& a_from, const T& a_to, float a_t)
 {
-	return DefinedMaskIn(weatherDefined, weatherID, settingID);
+	if constexpr (std::is_same_v<T, bool>) {
+		return a_t > 0.5f ? a_to : a_from;
+	} else if constexpr (isTimeOfDayType<T>) {
+		T result;
+		for (int i = 0; i < T::Total; ++i)
+			result.values[i] = a_from.values[i] + a_t * (a_to.values[i] - a_from.values[i]);
+		return result;
+	} else {
+		return a_from + a_t * (a_to - a_from);
+	}
 }
 
-SettingValue SettingManager::ResolveWeatherValue(uint32_t weatherID, uint32_t settingID) const
+template <typename T>
+T SettingManager::ResolveWeatherValue(const WeatherSettings* weather, uint32_t settingID) const
 {
-	assert(settingID < allSettings.size());
 	const SettingValue& base = allSettings[settingID].currentValue;
-	auto weatherIt = weatherData.find(weatherID);
-	const uint8_t definedMask = GetWeatherDefinedMask(weatherID, settingID);
-	if (weatherIt == weatherData.end() || settingID >= weatherIt->second.size() || !definedMask)
-		return base;
+	const uint8_t definedMask = weather ? weather->DefinedMask(settingID) : uint8_t{ 0 };
+	if (!definedMask)
+		return ValueAs<T>(base);
 
-	const SettingValue& weather = weatherIt->second[settingID];
-	if (definedMask == AllPeriodsMask || base.index() != weather.index())
-		return weather;
-
-	return std::visit([&](const auto& baseValue) -> SettingValue {
-		using T = std::decay_t<decltype(baseValue)>;
-		if constexpr (isTimeOfDayType<T>) {
-			T merged = baseValue;
-			const T& weatherValue = std::get<T>(weather);
+	T value = ValueAs<T>(weather->values[settingID]);
+	if constexpr (isTimeOfDayType<T>) {
+		if (definedMask != AllPeriodsMask) {
+			const T baseValue = ValueAs<T>(base);
 			for (int i = 0; i < T::Total; ++i) {
-				if (definedMask & PeriodBit(i))
-					merged.values[i] = weatherValue.values[i];
+				if (!(definedMask & PeriodBit(i)))
+					value.values[i] = baseValue.values[i];
 			}
-			return merged;
-		} else {
-			return weather;
 		}
-	},
-		base);
+	}
+	return value;
 }
 
-std::vector<SettingValue>& SettingManager::WeatherValuesFor(uint32_t weatherID)
+SettingManager::WeatherSettings& SettingManager::WeatherSettingsFor(uint32_t weatherID)
 {
-	auto& data = weatherData[weatherID];
-	for (size_t i = data.size(); i < allSettings.size(); ++i)
-		data.push_back(allSettings[i].currentValue);
-	return data;
-}
-
-std::vector<uint8_t>& SettingManager::WeatherDefinedFor(uint32_t weatherID)
-{
-	auto& defined = weatherDefined[weatherID];
-	if (defined.size() < allSettings.size())
-		defined.resize(allSettings.size(), 0);
-	return defined;
+	auto& weather = weathers[weatherID];
+	for (size_t i = weather.values.size(); i < allSettings.size(); ++i)
+		weather.values.push_back(allSettings[i].currentValue);
+	weather.defined.resize(allSettings.size(), 0);
+	return weather;
 }
 
 const Setting* SettingManager::GetSettingInfo(uint32_t id) const
@@ -236,30 +236,29 @@ SettingManager::StoredValue SettingManager::GetStoredValue(uint32_t id, uint32_t
 	assert(id < allSettings.size());
 	if (!weatherID)
 		return { allSettings[id].currentValue, AllPeriodsMask };
-	const auto weatherIt = weatherData.find(weatherID);
-	if (weatherIt == weatherData.end() || id >= weatherIt->second.size())
+	const auto* weather = FindWeather(weathers, weatherID);
+	if (!weather || id >= weather->values.size())
 		return { allSettings[id].currentValue, 0 };
-	return { weatherIt->second[id], GetWeatherDefinedMask(weatherID, id) };
+	return { weather->values[id], weather->DefinedMask(id) };
 }
 
 void SettingManager::SetStoredValue(uint32_t id, uint32_t weatherID, const StoredValue& stored)
 {
-	[&] {
-		std::unique_lock lock(mutex);
-		assert(id < allSettings.size());
-		if (!weatherID) {
-			allSettings[id].currentValue = stored.value;
-			return;
-		}
-		const auto* entry = WeatherManager::GetSingleton().FindWeatherEntry(weatherID);
-		if (!entry)
-			return;
-		for (uint32_t linkedID : entry->weatherIDs) {
-			WeatherValuesFor(linkedID)[id] = stored.value;
-			WeatherDefinedFor(linkedID)[id] = stored.definedMask;
-		}
-	}();
-	NoteEffects11SettingsWrite();
+	const SettingsWriteNotice notice;
+	std::unique_lock lock(mutex);
+	assert(id < allSettings.size());
+	if (!weatherID) {
+		allSettings[id].currentValue = stored.value;
+		return;
+	}
+	const auto* entry = WeatherManager::GetSingleton().FindWeatherEntry(weatherID);
+	if (!entry)
+		return;
+	for (uint32_t linkedID : entry->weatherIDs) {
+		auto& weather = WeatherSettingsFor(linkedID);
+		weather.values[id] = stored.value;
+		weather.defined[id] = stored.definedMask;
+	}
 }
 
 /** @brief A bool setting ready for RegisterSettingInternal. */
@@ -350,7 +349,7 @@ void SettingManager::RegisterColorTimeOfDaySetting(const std::string& key, const
 }
 
 template <typename T>
-T SettingManager::GetValue(std::string_view key, std::string_view category, bool rawValue)
+T SettingManager::GetValue(SettingName key, SettingName category, bool rawValue)
 {
 	std::shared_lock lock(mutex);
 	uint32_t id = GetSettingIDInternal(key, category);
@@ -368,64 +367,43 @@ T SettingManager::GetValue(uint32_t id, bool rawValue)
 }
 
 template <typename T>
-T SettingManager::GetValueInternal(uint32_t id, bool rawValue, float weatherBlendOverride) const
+T SettingManager::GetValueInternal(uint32_t id, bool rawValue) const
 {
 	if (id >= allSettings.size()) {
 		return T{};
 	}
 
 	const auto& setting = allSettings[id];
+	if (!setting.hasWeatherSupport || !IsWeatherSystemEnabledInternal())
+		return ValueAs<T>(setting.currentValue);
 
-	auto safeGet = [](const SettingValue& v) -> T {
-		if (auto* p = std::get_if<T>(&v))
-			return *p;
-		return T{};
-	};
+	const auto& categorySettings = *settingCategories[id];
+	const float* timeOfDay2 = threadFactors ? threadFactors->timeOfDay2.data() : this->timeOfDay2;
+	const bool isInterior = (timeOfDay2[2] + timeOfDay2[3]) > 0.5f;
+	if (isInterior ? categorySettings.ignoreWeatherSystemInterior : categorySettings.ignoreWeatherSystem)
+		return ValueAs<T>(setting.currentValue);
 
-	if (setting.hasWeatherSupport && IsWeatherSystemEnabledInternal()) {
-		const auto& categorySettings = categories.at(setting.category);
-		const float* tod2 = threadFactors ? threadFactors->timeOfDay2.data() : timeOfDay2;
-		bool isInterior = (tod2[2] + tod2[3]) > 0.5f;
-		bool shouldIgnoreWeather = isInterior ?
-		                               categorySettings.ignoreWeatherSystemInterior :
-		                               categorySettings.ignoreWeatherSystem;
+	const uint32_t currentWeatherID = threadFactors ? threadFactors->currentWeatherID : this->currentWeatherID;
+	const uint32_t lastWeatherID = threadFactors ? threadFactors->lastWeatherID : this->lastWeatherID;
+	const T currentValue = ResolveWeatherValue<T>(FindWeather(weathers, currentWeatherID), id);
+	// Outside a transition both are one weather, and there is nothing to blend
+	if (currentWeatherID == lastWeatherID)
+		return currentValue;
+	const T lastValue = ResolveWeatherValue<T>(FindWeather(weathers, lastWeatherID), id);
 
-		if (shouldIgnoreWeather) {
-			return safeGet(setting.currentValue);
-		}
-
-		const uint32_t current = threadFactors ? threadFactors->currentWeatherID : currentWeatherID;
-		const uint32_t last = threadFactors ? threadFactors->lastWeatherID : lastWeatherID;
-		auto currentIt = weatherData.find(current);
-		auto lastIt = weatherData.find(last);
-
-		if (currentIt != weatherData.end() || lastIt != weatherData.end()) {
-			SettingValue currentValue = ResolveWeatherValue(current, id);
-			SettingValue lastValue = ResolveWeatherValue(last, id);
-
-			const float sharedBlend = threadFactors ? threadFactors->weatherBlend : weatherBlendFactor;
-			const float liveBlend = threadWeatherBlend >= 0.0f ? threadWeatherBlend : sharedBlend;
-			const float blend = weatherBlendOverride >= 0.0f ? weatherBlendOverride : liveBlend;
-			if (rawValue) {
-				return safeGet(blend > 0.5f ? currentValue : lastValue);
-			}
-
-			SettingValue blendedValue = InterpolateValues(lastValue, currentValue, blend);
-			return safeGet(blendedValue);
-		}
-	}
-
-	return safeGet(setting.currentValue);
+	const float weatherBlendFactor = threadFactors ? threadFactors->weatherBlend : this->weatherBlendFactor;
+	const float blend = threadWeatherBlend >= 0.0f ? threadWeatherBlend : weatherBlendFactor;
+	if (rawValue)
+		return blend > 0.5f ? currentValue : lastValue;
+	return BlendValues(lastValue, currentValue, blend);
 }
 
 template <typename T>
 void SettingManager::SetValue(uint32_t id, const T& value)
 {
-	{
-		std::unique_lock lock(mutex);
-		SetValueInternal<T>(id, value);
-	}
-	NoteEffects11SettingsWrite();
+	const SettingsWriteNotice notice;
+	std::unique_lock lock(mutex);
+	SetValueInternal<T>(id, value);
 }
 
 template <typename T>
@@ -438,7 +416,7 @@ void SettingManager::SetValueInternal(uint32_t id, const T& value)
 	auto& setting = allSettings[id];
 
 	if (setting.hasWeatherSupport && IsWeatherSystemEnabledInternal()) {
-		const auto& categorySettings = categories.at(setting.category);
+		const auto& categorySettings = *settingCategories[id];
 		bool isInterior = (timeOfDay2[2] + timeOfDay2[3]) > 0.5f;
 		bool shouldIgnoreWeather = isInterior ?
 		                               categorySettings.ignoreWeatherSystemInterior :
@@ -460,10 +438,11 @@ void SettingManager::SetValueInternal(uint32_t id, const T& value)
 		}
 
 		// Only the periods the edit changed become weather-defined; the rest keep following enbseries.ini
-		const uint8_t editedPeriods = ChangedPeriods(ResolveWeatherValue(targetWeatherID, id), value);
+		const uint8_t editedPeriods = ChangedPeriods(ResolveWeatherValue<T>(FindWeather(weathers, targetWeatherID), id), value);
 		for (uint32_t linkedID : entry->weatherIDs) {
-			WeatherValuesFor(linkedID)[id] = value;
-			WeatherDefinedFor(linkedID)[id] |= editedPeriods;
+			auto& weather = WeatherSettingsFor(linkedID);
+			weather.values[id] = value;
+			weather.defined[id] |= editedPeriods;
 		}
 		return;
 	}
@@ -471,25 +450,19 @@ void SettingManager::SetValueInternal(uint32_t id, const T& value)
 	setting.currentValue = value;
 }
 
-uint32_t SettingManager::GetSettingID(std::string_view key, std::string_view category) const
+uint32_t SettingManager::GetSettingID(SettingName key, SettingName category) const
 {
 	std::shared_lock lock(mutex);
 	return GetSettingIDInternal(key, category);
 }
 
-uint32_t SettingManager::GetSettingIDInternal(std::string_view key, std::string_view category) const
+uint32_t SettingManager::GetSettingIDInternal(SettingName key, SettingName category) const
 {
-	auto catIt = categories.find(category);
-	if (catIt != categories.end()) {
-		auto setIt = catIt->second.settings.find(key);
-		if (setIt != catIt->second.settings.end()) {
-			return setIt->second;
-		}
-	}
-	return 0xFFFFFFFF;
+	const auto it = settingIDs.find(NameHash(key, category));
+	return it != settingIDs.end() ? it->second : 0xFFFFFFFF;
 }
 
-float SettingManager::GetInterpolatedTimeOfDayValue(std::string_view key, std::string_view category)
+float SettingManager::GetInterpolatedTimeOfDayValue(SettingName key, SettingName category)
 {
 	std::shared_lock lock(mutex);
 	uint32_t id = GetSettingIDInternal(key, category);
@@ -499,7 +472,7 @@ float SettingManager::GetInterpolatedTimeOfDayValue(std::string_view key, std::s
 	return ComputeTimeOfDayInterpolation(timeOfDayValue);
 }
 
-float3 SettingManager::GetInterpolatedColorTimeOfDayValue(std::string_view key, std::string_view category)
+float3 SettingManager::GetInterpolatedColorTimeOfDayValue(SettingName key, SettingName category)
 {
 	std::shared_lock lock(mutex);
 	uint32_t id = GetSettingIDInternal(key, category);
@@ -509,7 +482,7 @@ float3 SettingManager::GetInterpolatedColorTimeOfDayValue(std::string_view key, 
 	return ComputeColorTimeOfDayInterpolation(colorTimeOfDayValue, GetValueInternal<bool>(allSettings[id].hdrWeightingID));
 }
 
-const Setting* SettingManager::GetSettingInfo(std::string_view key, std::string_view category) const
+const Setting* SettingManager::GetSettingInfo(SettingName key, SettingName category) const
 {
 	std::shared_lock lock(mutex);
 	uint32_t id = GetSettingIDInternal(key, category);
@@ -671,16 +644,15 @@ void SettingManager::LoadWeatherSettings(const std::vector<uint32_t>& weatherIDs
 	}
 
 	// Do all file I/O without holding any lock
-	std::vector<SettingValue> loadedValues(settingsCopy.size());
-	std::vector<uint8_t> definedValues(settingsCopy.size(), 0);
+	WeatherSettings loaded{ std::vector<SettingValue>(settingsCopy.size()), std::vector<uint8_t>(settingsCopy.size(), 0) };
 	for (size_t i = 0; i < settingsCopy.size(); ++i) {
-		loadedValues[i] = settingsCopy[i].currentValue;
+		loaded.values[i] = settingsCopy[i].currentValue;
 	}
 	for (auto& setting : settingsCopy) {
 		if (setting.hasWeatherSupport) {
 			setting.defaultValue = setting.currentValue;
-			definedValues[setting.id] = LoadSettingFromFile(filePath, setting.category, setting.key, setting);
-			loadedValues[setting.id] = setting.currentValue;
+			loaded.defined[setting.id] = LoadSettingFromFile(filePath, setting.category, setting.key, setting);
+			loaded.values[setting.id] = setting.currentValue;
 		}
 	}
 
@@ -688,10 +660,8 @@ void SettingManager::LoadWeatherSettings(const std::vector<uint32_t>& weatherIDs
 	{
 		std::unique_lock lock(mutex);
 		for (uint32_t weatherID : weatherIDs) {
-			weatherData[weatherID] = loadedValues;
-			lastSavedWeatherData[weatherID] = loadedValues;
-			weatherDefined[weatherID] = definedValues;
-			lastSavedWeatherDefined[weatherID] = definedValues;
+			weathers[weatherID] = loaded;
+			lastSavedWeathers[weatherID] = loaded;
 		}
 	}
 }
@@ -709,43 +679,39 @@ bool SettingManager::SaveWeatherSettings(const std::string& weatherKey, const st
 	std::string absPathStr = absPath.string();
 
 	std::vector<std::tuple<std::string, std::string, Setting, uint8_t>> settingsToWrite;
-	std::vector<SettingValue> writtenValues;
-	std::vector<uint8_t> writtenDefined;
+	WeatherSettings written;
 
 	{
 		std::shared_lock lock(mutex);
-		auto weatherIt = weatherData.find(weatherID);
-		if (weatherIt == weatherData.end()) {
+		const auto* weather = FindWeather(weathers, weatherID);
+		if (!weather) {
 			return true;
 		}
 
-		auto lastIt = lastSavedWeatherData.find(weatherID);
-		const auto& weatherValues = weatherIt->second;
+		const auto* lastSaved = FindWeather(lastSavedWeathers, weatherID);
 
 		for (const auto& setting : allSettings) {
 			// Only write what the weather defines; the rest belongs to enbseries.ini
-			const uint8_t definedMask = GetWeatherDefinedMask(weatherID, setting.id);
-			if (setting.hasWeatherSupport && definedMask && setting.id < weatherValues.size()) {
+			const uint8_t definedMask = weather->DefinedMask(setting.id);
+			if (setting.hasWeatherSupport && definedMask) {
 				bool changed = true;
 				// Newly defined periods must be written even if they match the snapshot, which held the enbseries.ini value
-				const bool newlyDefined = (definedMask & ~DefinedMaskIn(lastSavedWeatherDefined, weatherID, setting.id)) != 0;
-				if (!newlyDefined && lastIt != lastSavedWeatherData.end() && setting.id < lastIt->second.size()) {
-					if (weatherValues[setting.id] == lastIt->second[setting.id]) {
+				const bool newlyDefined = (definedMask & ~(lastSaved ? lastSaved->DefinedMask(setting.id) : 0)) != 0;
+				if (!newlyDefined && lastSaved && setting.id < lastSaved->values.size()) {
+					if (weather->values[setting.id] == lastSaved->values[setting.id]) {
 						changed = false;
 					}
 				}
 
 				if (changed) {
 					Setting tempSetting = setting;
-					tempSetting.currentValue = weatherValues[setting.id];
+					tempSetting.currentValue = weather->values[setting.id];
 					settingsToWrite.emplace_back(setting.category, setting.key, tempSetting, definedMask);
 				}
 			}
 		}
 
-		writtenValues = weatherValues;
-		if (const auto definedIt = weatherDefined.find(weatherID); definedIt != weatherDefined.end())
-			writtenDefined = definedIt->second;
+		written = *weather;
 	}
 
 	// Perform IO outside of lock to prevent deadlocks
@@ -765,8 +731,7 @@ bool SettingManager::SaveWeatherSettings(const std::string& weatherKey, const st
 	}
 
 	std::unique_lock lock(mutex);
-	lastSavedWeatherData[weatherID] = std::move(writtenValues);
-	lastSavedWeatherDefined[weatherID] = std::move(writtenDefined);
+	lastSavedWeathers[weatherID] = std::move(written);
 	return true;
 }
 
@@ -794,8 +759,7 @@ void SettingManager::ReloadAllWeatherSettings()
 {
 	{
 		std::unique_lock lock(mutex);
-		weatherData.clear();
-		weatherDefined.clear();
+		weathers.clear();
 	}
 	auto& weatherManager = WeatherManager::GetSingleton();
 	weatherManager.Initialize();
@@ -887,8 +851,7 @@ void SettingManager::LoadFromFile(const std::string& filePath)
 			catData.lastSavedIgnoreWeatherSystemInterior = catData.ignoreWeatherSystemInterior;
 		}
 
-		lastSavedWeatherData = weatherData;
-		lastSavedWeatherDefined = weatherDefined;
+		lastSavedWeathers = weathers;
 	}
 }
 
@@ -964,59 +927,27 @@ bool SettingManager::SaveToFile(const std::string& filePath)
 	return true;
 }
 
-SettingValue SettingManager::InterpolateValues(const SettingValue& a, const SettingValue& b, float t) const
-{
-	if (a.index() != b.index()) {
-		return t > 0.5f ? b : a;
-	}
-
-	return std::visit([&](auto&& valA) -> SettingValue {
-		using T = std::decay_t<decltype(valA)>;
-		const T& valB = std::get<T>(b);
-
-		if constexpr (std::is_same_v<T, bool>) {
-			return t > 0.5f ? valB : valA;
-		} else if constexpr (std::is_same_v<T, float>) {
-			return valA + t * (valB - valA);
-		} else if constexpr (std::is_same_v<T, TimeOfDayValue>) {
-			TimeOfDayValue result;
-			for (int i = 0; i < 8; ++i) {
-				result.values[i] = valA.values[i] + t * (valB.values[i] - valA.values[i]);
-			}
-			return result;
-		} else if constexpr (std::is_same_v<T, ColorTimeOfDayValue>) {
-			ColorTimeOfDayValue result;
-			for (int i = 0; i < 8; ++i) {
-				result.values[i] = valA.values[i] + t * (valB.values[i] - valA.values[i]);
-			}
-			return result;
-		}
-		return valB;
-	},
-		a);
-}
-
 float SettingManager::ComputeTimeOfDayInterpolation(const TimeOfDayValue& value) const
 {
-	const float* tod1 = threadFactors ? threadFactors->timeOfDay1.data() : timeOfDay1;
-	const float* tod2 = threadFactors ? threadFactors->timeOfDay2.data() : timeOfDay2;
-	return tod1[0] * value.values[TimeOfDayValue::Dawn] +
-	       tod1[1] * value.values[TimeOfDayValue::Sunrise] +
-	       tod1[2] * value.values[TimeOfDayValue::Day] +
-	       tod1[3] * value.values[TimeOfDayValue::Sunset] +
-	       tod2[0] * value.values[TimeOfDayValue::Dusk] +
-	       tod2[1] * value.values[TimeOfDayValue::Night] +
-	       tod2[2] * value.values[TimeOfDayValue::InteriorDay] +
-	       tod2[3] * value.values[TimeOfDayValue::InteriorNight];
+	const float* timeOfDay1 = threadFactors ? threadFactors->timeOfDay1.data() : this->timeOfDay1;
+	const float* timeOfDay2 = threadFactors ? threadFactors->timeOfDay2.data() : this->timeOfDay2;
+	return timeOfDay1[0] * value.values[TimeOfDayValue::Dawn] +
+	       timeOfDay1[1] * value.values[TimeOfDayValue::Sunrise] +
+	       timeOfDay1[2] * value.values[TimeOfDayValue::Day] +
+	       timeOfDay1[3] * value.values[TimeOfDayValue::Sunset] +
+	       timeOfDay2[0] * value.values[TimeOfDayValue::Dusk] +
+	       timeOfDay2[1] * value.values[TimeOfDayValue::Night] +
+	       timeOfDay2[2] * value.values[TimeOfDayValue::InteriorDay] +
+	       timeOfDay2[3] * value.values[TimeOfDayValue::InteriorNight];
 }
 
 float3 SettingManager::ComputeColorTimeOfDayInterpolation(const ColorTimeOfDayValue& value, bool hdrWeighting) const
 {
 	static const float3 rec709Luminance{ 0.2126f, 0.7152f, 0.0722f };
-	const float* tod1 = threadFactors ? threadFactors->timeOfDay1.data() : timeOfDay1;
-	const float* tod2 = threadFactors ? threadFactors->timeOfDay2.data() : timeOfDay2;
-	const float periodWeights[ColorTimeOfDayValue::Total] = { tod1[0], tod1[1], tod1[2], tod1[3],
-		tod2[0], tod2[1], tod2[2], tod2[3] };
+	const float* timeOfDay1 = threadFactors ? threadFactors->timeOfDay1.data() : this->timeOfDay1;
+	const float* timeOfDay2 = threadFactors ? threadFactors->timeOfDay2.data() : this->timeOfDay2;
+	const float periodWeights[ColorTimeOfDayValue::Total] = { timeOfDay1[0], timeOfDay1[1], timeOfDay1[2], timeOfDay1[3],
+		timeOfDay2[0], timeOfDay2[1], timeOfDay2[2], timeOfDay2[3] };
 
 	float3 blended{};
 	float weightSum = 0.0f;
@@ -1277,7 +1208,7 @@ void SettingManager::Load()
 	Overlays::Manager::GetSingleton().RestoreBeforeReload();
 	LoadFromFile(PresetManager::GetSingleton().GetENBSeriesIniPath().string());
 	ReloadAllWeatherSettings();
-	NoteEffects11SettingsWrite();
+	globals::features::effects11.NoteSettingsWrite();
 }
 
 bool SettingManager::Save()
@@ -1287,10 +1218,10 @@ bool SettingManager::Save()
 }
 
 // Explicit template instantiations
-template bool SettingManager::GetValue<bool>(std::string_view key, std::string_view category, bool rawValue);
-template float SettingManager::GetValue<float>(std::string_view key, std::string_view category, bool rawValue);
-template TimeOfDayValue SettingManager::GetValue<TimeOfDayValue>(std::string_view key, std::string_view category, bool rawValue);
-template ColorTimeOfDayValue SettingManager::GetValue<ColorTimeOfDayValue>(std::string_view key, std::string_view category, bool rawValue);
+template bool SettingManager::GetValue<bool>(SettingName key, SettingName category, bool rawValue);
+template float SettingManager::GetValue<float>(SettingName key, SettingName category, bool rawValue);
+template TimeOfDayValue SettingManager::GetValue<TimeOfDayValue>(SettingName key, SettingName category, bool rawValue);
+template ColorTimeOfDayValue SettingManager::GetValue<ColorTimeOfDayValue>(SettingName key, SettingName category, bool rawValue);
 
 template bool SettingManager::GetValue<bool>(uint32_t id, bool rawValue);
 template float SettingManager::GetValue<float>(uint32_t id, bool rawValue);
@@ -1302,10 +1233,10 @@ template void SettingManager::SetValue<float>(uint32_t id, const float& value);
 template void SettingManager::SetValue<TimeOfDayValue>(uint32_t id, const TimeOfDayValue& value);
 template void SettingManager::SetValue<ColorTimeOfDayValue>(uint32_t id, const ColorTimeOfDayValue& value);
 
-template bool SettingManager::GetValueInternal<bool>(uint32_t id, bool rawValue, float weatherBlendOverride) const;
-template float SettingManager::GetValueInternal<float>(uint32_t id, bool rawValue, float weatherBlendOverride) const;
-template TimeOfDayValue SettingManager::GetValueInternal<TimeOfDayValue>(uint32_t id, bool rawValue, float weatherBlendOverride) const;
-template ColorTimeOfDayValue SettingManager::GetValueInternal<ColorTimeOfDayValue>(uint32_t id, bool rawValue, float weatherBlendOverride) const;
+template bool SettingManager::GetValueInternal<bool>(uint32_t id, bool rawValue) const;
+template float SettingManager::GetValueInternal<float>(uint32_t id, bool rawValue) const;
+template TimeOfDayValue SettingManager::GetValueInternal<TimeOfDayValue>(uint32_t id, bool rawValue) const;
+template ColorTimeOfDayValue SettingManager::GetValueInternal<ColorTimeOfDayValue>(uint32_t id, bool rawValue) const;
 
 template void SettingManager::SetValueInternal<bool>(uint32_t id, const bool& value);
 template void SettingManager::SetValueInternal<float>(uint32_t id, const float& value);

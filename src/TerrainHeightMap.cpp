@@ -13,7 +13,7 @@
 
 namespace
 {
-	/** @brief A height map's file, read on the streaming lane. The image is empty when it could not be read. */
+	/** @brief A height map's file, read on the streaming lane. An empty image could not be read. */
 	struct ReadMap
 	{
 		std::string worldspace;

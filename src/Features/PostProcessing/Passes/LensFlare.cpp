@@ -90,13 +90,6 @@ namespace PostChain
 			return a_data;
 		}
 
-		/** @brief A build made while a debug switch is on: it has no passes, so it commits nothing. */
-		class NoFlareRun final : public Run
-		{
-		public:
-			void Commit(const CommitContext&, PostProcessFeature&) override {}
-		};
-
 		/** @brief One build's latch regions, sizes and kernels. A new build bakes its kernels again. */
 		class LensFlareRun final : public Run
 		{
@@ -154,7 +147,7 @@ namespace PostChain
 				}
 			}
 
-			void Executed(PostProcessFeature&) override
+			void Executed() override
 			{
 				for (auto& kernel : kernels) {
 					if (kernel.pending)
@@ -166,10 +159,8 @@ namespace PostChain
 		};
 
 		/**
-		* @brief Threshold, then the Fast path or the FFT path, into the published ghosts-and-halo image.
-		* Every pass has its own latch copy of LensFlareCB, since the sizes and masks differ between them.
-		* The kernel spectra are persistent and declared on the FFT size and the ghost mode. Their bake is gated, and Commit keeps
-		* opening it until a baking frame reached the GPU with this build.
+		* @brief Every pass has its own latch copy of LensFlareCB, since the sizes and masks differ between them. The kernel spectra are
+		* persistent, and Commit keeps opening their gated bake until a baking frame reached the GPU with this build.
 		*/
 		class LensFlareEffect final : public Effect
 		{
@@ -185,7 +176,6 @@ namespace PostChain
 				// rest in Ultra only. One texel otherwise, and while the effect is off.
 				const auto dependencies = DependsOn(flare.settings.FFTResolution);
 				for (int i = 0; i < LensFlare::MAX_KERNEL_GROUPS; ++i) {
-					// The existence rule: the effect on and a mode that uses the group.
 					const auto used = ExistsWhen(DependsOn(flare.settings.GhostModeInt, flare.enabled), [i](const Inputs& a_in) {
 						const auto& live = Live();
 						const int mode = a_in.Get(live.settings.GhostModeInt);
@@ -193,8 +183,7 @@ namespace PostChain
 					});
 					spectra[static_cast<std::size_t>(i)] = DeclareTexture2D(std::format("PostProcessing::LensFlare::BokehFFT{}", i), dependencies, [](const Inputs& a_in) {
 							const UINT size = LensFlare::NormaliseFFTResolution(a_in.Get(Live().settings.FFTResolution));
-							CD3D11_TEXTURE2D_DESC desc(kComplexFormat, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-							return desc; }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent }, used);
+							return CD3D11_TEXTURE2D_DESC(kComplexFormat, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent }, used);
 				}
 			}
 
@@ -221,8 +210,7 @@ namespace PostChain
 
 			void Programs(ProgramSource& a_programs, const EffectInputs& a_inputs) override
 			{
-				// The build fails on another key.
-				if (a_inputs.key.size() != 2 || a_inputs.observed.size() != 3 || a_inputs.observed[0])
+				if (a_inputs.observed[0])
 					return;
 				LoadPrograms(a_programs, ShapeFor(a_inputs));
 				a_programs.Publishes(Published::kLensFlareOutput);
@@ -230,13 +218,9 @@ namespace PostChain
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
 			{
-				if (a_inputs.key.size() != 2 || a_inputs.observed.size() != 3) {
-					a_builder.Fail("its key is not the one Key gives");
-					return nullptr;
-				}
 				// A debug switch builds no passes and publishes nothing.
 				if (a_inputs.observed[0])
-					return std::make_shared<NoFlareRun>();
+					return MakeRun([](const CommitContext&, PostProcessFeature&) {});
 				auto run = std::make_shared<LensFlareRun>();
 				run->shape = ShapeFor(a_inputs);
 				const auto& shape = run->shape;
@@ -247,11 +231,6 @@ namespace PostChain
 				run->halfHeight = (std::max)(run->fullHeight / 2, 1u);
 				run->quarterWidth = (std::max)(run->fullWidth / 4, 1u);
 				run->quarterHeight = (std::max)(run->fullHeight / 4, 1u);
-
-				if (!MakeSamplers()) {
-					a_builder.Fail("its samplers could not be made");
-					return nullptr;
-				}
 
 				constexpr UINT uav = D3D11_BIND_UNORDERED_ACCESS;
 				const auto threshold = a_builder.CreateImage("PostProcessing::LensFlare::Threshold", kColorFormat, uav, run->halfWidth, run->halfHeight);
@@ -268,13 +247,10 @@ namespace PostChain
 					BuildFast(a_builder, programs, *run, threshold, ghostHalo);
 
 				a_builder.Publish(Published::kLensFlareOutput, ghostHalo);
-				if (a_builder.Failed())
-					return nullptr;
 				return run;
 			}
 
 		private:
-			/** @brief The programs one build's passes use. Those of the other path stay null. */
 			struct FlarePrograms
 			{
 				std::shared_ptr<const ComputeProgram> threshold;
@@ -284,7 +260,6 @@ namespace PostChain
 				std::shared_ptr<const ComputeProgram> fftThreshold, rowForward, colForward, rowInverse, colInverse, multiply, prepare, compose, composeFirst;
 			};
 
-			/** @brief The build's passes, from Key's 2 words and Update's 3. */
 			static PassShape ShapeFor(const EffectInputs& a_inputs)
 			{
 				PassShape shape;
@@ -300,7 +275,6 @@ namespace PostChain
 				return shape;
 			}
 
-			/** @brief Listed in Programs and built on the programs lane, for the path a_shape takes. */
 			static FlarePrograms LoadPrograms(ProgramSource& a_programs, const PassShape& a_shape)
 			{
 				FlarePrograms programs;
@@ -351,30 +325,21 @@ namespace PostChain
 				return static_cast<std::uint32_t>(std::clamp(a_flare.debugsettings.blurIterations, 0, 4));
 			}
 
-			/** @brief Linear, clamped or with a transparent black border. */
-			bool MakeSamplers()
+			static std::vector<Bind> FlareBindings(Bind a_input, Bind a_output, const LatchRegion<CB>& a_constants)
 			{
-				if (!colorSampler)
-					colorSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-				if (!borderSampler)
-					borderSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearBorder);
-				return colorSampler && borderSampler;
-			}
-
-			std::vector<Bind> FlareBindings(Bind a_input, Bind a_output, const LatchRegion<CB>& a_constants) const
-			{
-				return { Bind::Shared(), std::move(a_input), Bind::Handle(colorSampler.Index()), Bind::Handle(borderSampler.Index()), std::move(a_output), Bind::Latch(a_constants) };
+				return { Bind::Shared(), std::move(a_input), Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp), Bind::Sampler(ShaderBindings::SamplerPreset::LinearBorder),
+					std::move(a_output), Bind::Latch(a_constants) };
 			}
 
 			/** @brief Entries left out are unused by that entry point. */
-			std::vector<Bind> FFTBindings(const LatchRegion<CB>& a_constants, Bind a_input, Bind a_complexA, Bind a_complexB, Bind a_complexOut,
-				Bind a_colorOut) const
+			static std::vector<Bind> FFTBindings(const LatchRegion<CB>& a_constants, Bind a_input, Bind a_complexA, Bind a_complexB, Bind a_complexOut,
+				Bind a_colorOut)
 			{
-				return { std::move(a_input), Bind::Unused(), Bind::Handle(colorSampler.Index()), Bind::Handle(borderSampler.Index()), std::move(a_complexA),
+				return { std::move(a_input), Bind::Unused(), Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp), Bind::Sampler(ShaderBindings::SamplerPreset::LinearBorder), std::move(a_complexA),
 					std::move(a_complexB), std::move(a_complexOut), std::move(a_colorOut), Bind::Latch(a_constants) };
 			}
 
-			/** @brief The fast mode: ghosts and halo, then Kawase blurs through a quarter-resolution image. */
+			/** @brief Ghosts and halo, then Kawase blurs through a quarter-resolution image. */
 			void BuildFast(Builder& a_builder, const FlarePrograms& a_programs, LensFlareRun& a_run, const Image& a_threshold, const Image& a_ghostHalo)
 			{
 				a_run.ghostConstants = a_builder.Latch<CB>();
@@ -387,34 +352,23 @@ namespace PostChain
 				if (a_run.shape.blurPasses == 0)
 					return;
 				const auto blur = a_builder.CreateImage("PostProcessing::LensFlare::BlurTemp", kColorFormat, D3D11_BIND_UNORDERED_ACCESS, a_run.quarterWidth, a_run.quarterHeight);
-				const auto& down = a_programs.down;
-				const auto& up = a_programs.up;
 				for (std::uint32_t pass = 0; pass < a_run.shape.blurPasses; ++pass) {
 					a_builder.Dispatch({ .name = std::format("blur-down-{}", pass),
-						.program = down,
+						.program = a_programs.down,
 						.bindings = FlareBindings(Bind::Srv(a_ghostHalo), Bind::Uav(blur), a_run.downConstants),
 						.groups = { Tiles(a_run.quarterWidth), Tiles(a_run.quarterHeight), 1 } });
 					a_builder.Dispatch({ .name = std::format("blur-up-{}", pass),
-						.program = up,
+						.program = a_programs.up,
 						.bindings = FlareBindings(Bind::Srv(blur), Bind::Uav(a_ghostHalo), a_run.upConstants),
 						.groups = { Tiles(a_run.halfWidth), Tiles(a_run.halfHeight), 1 } });
 				}
 			}
 
-			/** @brief The quality mode: the scene's spectrum once, then per kernel group the convolution and compose. */
+			/** @brief The scene's spectrum once, then per kernel group the convolution and compose. */
 			void BuildFFT(Builder& a_builder, const FlarePrograms& a_programs, LensFlareRun& a_run, const Image& a_threshold, const Image& a_ghostHalo)
 			{
 				const std::uint32_t n = a_run.shape.fftSize;
-				const auto& rowForward = a_programs.rowForward;
-				const auto& colForward = a_programs.colForward;
-				const auto& rowInverse = a_programs.rowInverse;
-				const auto& colInverse = a_programs.colInverse;
-				const auto& multiply = a_programs.multiply;
-				const auto& prepare = a_programs.prepare;
-				const auto& compose = a_programs.compose;
-				const auto& composeFirst = a_programs.composeFirst;
 
-				// Per frame, so chain images.
 				constexpr UINT uav = D3D11_BIND_UNORDERED_ACCESS;
 				const auto fftA = a_builder.CreateImage("PostProcessing::LensFlare::FFT0", kComplexFormat, uav, n, n);
 				const auto fftB = a_builder.CreateImage("PostProcessing::LensFlare::FFT1", kComplexFormat, uav, n, n);
@@ -425,18 +379,10 @@ namespace PostChain
 				for (std::size_t i = 0; i < kernels.size(); ++i) {
 					auto& kernel = kernels[i];
 					kernel.spectrum = &spectra[i];
-					if (!*kernel.spectrum || !**kernel.spectrum) {
-						a_builder.Fail("its kernel spectra could not be created");
-						return;
-					}
 					a_builder.Register(**kernel.spectrum);
 					kernel.constants = a_builder.Latch<CB>();
 					kernel.prepareGate = a_builder.Gate();
 					kernel.fftGate = a_builder.Gate();
-				}
-				if (kernels.empty()) {
-					a_builder.Fail("it has no kernel group");
-					return;
 				}
 
 				const auto none = Bind::Unused();
@@ -444,26 +390,25 @@ namespace PostChain
 				const std::array<std::uint32_t, 3> lines{ n, 1, 1 };
 				const auto& first = kernels.front().constants;
 				a_builder.Dispatch({ .name = "fft-threshold", .program = a_programs.fftThreshold, .bindings = FFTBindings(first, Bind::Srv(a_threshold), none, none, Bind::Uav(fftA), none), .groups = tiles });
-				a_builder.Dispatch({ .name = "scene-rows", .program = rowForward, .bindings = FFTBindings(first, none, Bind::Srv(fftA), none, Bind::Uav(fftB), none), .groups = lines });
-				a_builder.Dispatch({ .name = "scene-columns", .program = colForward, .bindings = FFTBindings(first, none, Bind::Srv(fftB), none, Bind::Uav(scene), none), .groups = lines });
+				a_builder.Dispatch({ .name = "scene-rows", .program = a_programs.rowForward, .bindings = FFTBindings(first, none, Bind::Srv(fftA), none, Bind::Uav(fftB), none), .groups = lines });
+				a_builder.Dispatch({ .name = "scene-columns", .program = a_programs.colForward, .bindings = FFTBindings(first, none, Bind::Srv(fftB), none, Bind::Uav(scene), none), .groups = lines });
 
 				for (std::size_t i = 0; i < kernels.size(); ++i) {
 					const auto& kernel = kernels[i];
 					const auto& spectrum = **kernel.spectrum;
 					const auto step = [i](const char* a_name) { return std::format("group{}-{}", i, a_name); };
 					// Group counts are zero except on the frames the kernel is baked.
-					a_builder.Dispatch({ .name = step("bokeh"), .program = prepare, .bindings = FFTBindings(kernel.constants, none, none, none, Bind::Uav(fftA), none), .gate = kernel.prepareGate });
-					a_builder.Dispatch({ .name = step("bokeh-rows"), .program = rowForward, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftA), none, Bind::Uav(fftB), none), .gate = kernel.fftGate });
-					a_builder.Dispatch({ .name = step("bokeh-columns"), .program = colForward, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftB), none, Bind::Uav(spectrum), none), .gate = kernel.fftGate });
-					a_builder.Dispatch({ .name = step("multiply"), .program = multiply, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(scene), Bind::Srv(spectrum), Bind::Uav(fftB), none), .groups = tiles });
-					a_builder.Dispatch({ .name = step("inverse-rows"), .program = rowInverse, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftB), none, Bind::Uav(fftA), none), .groups = lines });
-					a_builder.Dispatch({ .name = step("inverse-columns"), .program = colInverse, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftA), none, Bind::Uav(fftB), none), .groups = lines });
+					a_builder.Dispatch({ .name = step("bokeh"), .program = a_programs.prepare, .bindings = FFTBindings(kernel.constants, none, none, none, Bind::Uav(fftA), none), .gate = kernel.prepareGate });
+					a_builder.Dispatch({ .name = step("bokeh-rows"), .program = a_programs.rowForward, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftA), none, Bind::Uav(fftB), none), .gate = kernel.fftGate });
+					a_builder.Dispatch({ .name = step("bokeh-columns"), .program = a_programs.colForward, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftB), none, Bind::Uav(spectrum), none), .gate = kernel.fftGate });
+					a_builder.Dispatch({ .name = step("multiply"), .program = a_programs.multiply, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(scene), Bind::Srv(spectrum), Bind::Uav(fftB), none), .groups = tiles });
+					a_builder.Dispatch({ .name = step("inverse-rows"), .program = a_programs.rowInverse, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftB), none, Bind::Uav(fftA), none), .groups = lines });
+					a_builder.Dispatch({ .name = step("inverse-columns"), .program = a_programs.colInverse, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftA), none, Bind::Uav(fftB), none), .groups = lines });
 					// The first group writes the image, the others add to it.
-					a_builder.Dispatch({ .name = step("compose"), .program = i == 0 ? composeFirst : compose, .bindings = FFTBindings(kernel.constants, Bind::Srv(fftB), none, none, none, Bind::Uav(a_ghostHalo)), .groups = { Tiles(a_run.halfWidth), Tiles(a_run.halfHeight), 1 } });
+					a_builder.Dispatch({ .name = step("compose"), .program = i == 0 ? a_programs.composeFirst : a_programs.compose, .bindings = FFTBindings(kernel.constants, Bind::Srv(fftB), none, none, none, Bind::Uav(a_ghostHalo)), .groups = { Tiles(a_run.halfWidth), Tiles(a_run.halfHeight), 1 } });
 				}
 			}
 
-			org::OwnedDescriptorBinding colorSampler, borderSampler;
 			// Declared once. A build uses the first of them, one per kernel group.
 			std::array<RenderGraph::Frame::DeclaredTexture2D, LensFlare::MAX_KERNEL_GROUPS> spectra;
 		};

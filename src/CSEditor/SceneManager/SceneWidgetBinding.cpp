@@ -1514,8 +1514,7 @@ void SceneWidgetBinding::Guard::SetTombstoned(bool a_tombstoned)
 
 bool SceneWidgetBinding::Guard::Finish(bool a_changed)
 {
-	// The widget and this guard write the bound address directly, which Setting::Set never sees.
-	// A setting bound there raises its event once its bytes differ from the ones last raised.
+	// The widget and this guard write the bound address directly, so a setting there raises its event here once its bytes differ.
 	const SKSE::stl::scope_exit raiseSettingWrite([this]() noexcept { CS::SettingRegistry::RaiseAt(value.data); });
 	if (mixedFlagPushed) {
 		ImGui::PopItemFlag();

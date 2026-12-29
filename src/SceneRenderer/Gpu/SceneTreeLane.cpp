@@ -1,5 +1,3 @@
-// The scene tree's messages from the engine hooks, and its passes on the composer's lane. See SceneTreeLane.h.
-
 #include "SceneRenderer/Gpu/SceneTreeLane.h"
 #include "Snapshot/Holders.h"
 
@@ -9,10 +7,6 @@
 #include "SceneRenderer/Gpu/SceneValueLane.h"
 
 #include <ORGModuleServices/Async/SingleConsumerInbox.h>
-
-#include <atomic>
-#include <chrono>
-#include <deque>
 
 namespace SceneRenderer::ScenePublish::TreeLane
 {
@@ -31,15 +25,14 @@ namespace SceneRenderer::ScenePublish::TreeLane
 		{
 			org::async::SingleConsumerInbox<Edit> inbox;
 			Tree tree;
-			// The lane's.
 			std::deque<Edit> waiting;
 		};
-		Lane* g_lane = nullptr;  // set at install and never changed or destroyed: nothing may release engine objects at the process's end
+		Lane* g_lane = nullptr;  // never destroyed: nothing may release engine objects at the process's end
 		void (*g_wake)() = nullptr;
 		std::atomic<std::uint64_t> g_applied{ 0 };
 		char g_roots[static_cast<std::size_t>(Root::kCount)];  // the named roots' keys
 
-		// The tree's sizes after the last pass, for the holder rows.
+		// For the holder rows.
 		std::atomic<std::uint64_t> g_kept{ 0 }, g_held{ 0 }, g_entries{ 0 };
 
 		void Send(Edit&& a_edit)
@@ -48,7 +41,7 @@ namespace SceneRenderer::ScenePublish::TreeLane
 			g_wake();
 		}
 
-		/** @brief a_node's part in the portal culls, as the engine's OnVisible of its exact class acts: its cull mode and whether its shape is tested. */
+		/** @brief As the engine's OnVisible of a_node's exact class acts: its cull mode and whether its shape is tested. */
 		TreeGate GateOf(const RE::NiAVObject& a_node, std::uint32_t a_at)
 		{
 			constexpr std::uint32_t kAlwaysDraw = 1u << 11;
@@ -59,7 +52,7 @@ namespace SceneRenderer::ScenePublish::TreeLane
 			return { a_at, static_cast<std::uint8_t>(data.cullingMode), *kind == GateNode::Kind::MultiBound && data.multiBound && !(Engine::FlagsOf(&a_node) & kAlwaysDraw) };
 		}
 
-		/** @brief The gates of a_records as they act now. They have no write hook, so this is when their values are taken. */
+		/** @brief As they act now: gates have no write hook. */
 		std::vector<TreeGate> GatesOf(const SceneCapture::Records& a_records)
 		{
 			std::vector<TreeGate> gates;
@@ -67,21 +60,6 @@ namespace SceneRenderer::ScenePublish::TreeLane
 				if (a_records.nodes[at].gate)
 					gates.push_back(GateOf(*static_cast<const RE::NiAVObject*>(a_records.nodes[at].key), at));  // lifetime-ok: in the attach's hook
 			return gates;
-		}
-
-		void SendAttached(const RE::NiAVObject& a_root, const void* a_parent, std::uint32_t a_slot, std::uint64_t a_number, std::shared_ptr<const SceneCapture::Records>&& a_captured,
-			std::shared_ptr<const AttachValues>&& a_values)
-		{
-			Edit edit;
-			edit.gates = GatesOf(*a_captured);
-			edit.records = std::move(a_captured);
-			edit.values = std::move(a_values);
-			edit.message.number = a_number;
-			edit.message.root = &a_root;
-			edit.message.parent = a_parent;
-			edit.message.slot = a_slot;
-			edit.message.thread = ThreadNumber();
-			Send(std::move(edit));
 		}
 	}
 
@@ -104,49 +82,41 @@ namespace SceneRenderer::ScenePublish::TreeLane
 		return Share(std::move(records));
 	}
 
-	void Attached(const RE::NiAVObject& a_root, const RE::NiAVObject& a_parent, std::uint32_t a_slot, std::uint64_t a_number, std::shared_ptr<const SceneCapture::Records> a_captured,
+	void Attached(const RE::NiAVObject& a_root, const void* a_parent, std::uint32_t a_slot, std::uint64_t a_number, std::shared_ptr<const SceneCapture::Records> a_captured,
 		std::shared_ptr<const AttachValues> a_values)
 	{
-		SendAttached(a_root, &a_parent, a_slot, a_number, std::move(a_captured), std::move(a_values));
+		auto gates = GatesOf(*a_captured);
+		Send({ .message = { .number = a_number, .root = &a_root, .parent = a_parent, .slot = a_slot, .thread = ThreadNumber() },
+			.records = std::move(a_captured),
+			.values = std::move(a_values),
+			.gates = std::move(gates) });
 	}
 
 	void Attached(const RE::NiAVObject& a_root, Root a_under, std::uint64_t a_number, std::shared_ptr<const SceneCapture::Records> a_captured, std::shared_ptr<const AttachValues> a_values)
 	{
-		SendAttached(a_root, &g_roots[static_cast<std::size_t>(a_under)], 0, a_number, std::move(a_captured), std::move(a_values));
+		Attached(a_root, &g_roots[static_cast<std::size_t>(a_under)], 0, a_number, std::move(a_captured), std::move(a_values));
 	}
 
 	void Leaving(const RE::NiAVObject& a_child, bool a_listed)
 	{
 		// The list is a parent: no object goes as ended before this arrived.
 		const SceneCapture::SequenceHold hold;
-		Edit edit;
-		edit.message.kind = TreeMessage::Kind::Leaving;
-		edit.message.number = SceneCapture::NextSequence();
-		edit.message.root = &a_child;
-		edit.message.parent = a_listed ? &g_roots[static_cast<std::size_t>(Root::Listed)] : nullptr;
-		Send(std::move(edit));
+		const void* parent = a_listed ? &g_roots[static_cast<std::size_t>(Root::Listed)] : nullptr;
+		Send({ .message = { .kind = TreeMessage::Kind::Leaving, .number = SceneCapture::NextSequence(), .root = &a_child, .parent = parent } });
 	}
 
 	void Left(const RE::NiAVObject& a_child, const RE::NiAVObject& a_parent)
 	{
-		Edit edit;
-		edit.message.kind = TreeMessage::Kind::Left;
-		edit.message.number = SceneCapture::NextSequence();
-		edit.message.root = &a_child;
-		edit.message.parent = &a_parent;
-		// The caller's hold may end as the last one, and the engine's destructors would run in its hook.
-		edit.held.reset(const_cast<RE::NiAVObject*>(&a_child));
-		Send(std::move(edit));
+		// Held: the caller's hold may end as the last one, and the engine's destructors would run in its hook.
+		Send({ .message = { .kind = TreeMessage::Kind::Left, .number = SceneCapture::NextSequence(), .root = &a_child, .parent = &a_parent },
+			.held{ const_cast<RE::NiAVObject*>(&a_child) } });
 	}
 
 	void Slots(const RE::NiNode& a_node)
 	{
 		// It names a parent, as an attach.
 		SceneCapture::HoldSequence("a child list's capture", &a_node, [&] {
-			Edit edit;
-			edit.message.kind = TreeMessage::Kind::Slots;
-			edit.message.number = SceneCapture::NextSequence();
-			edit.message.root = edit.message.parent = &a_node;
+			Edit edit{ .message = { .kind = TreeMessage::Kind::Slots, .number = SceneCapture::NextSequence(), .root = &a_node, .parent = &a_node } };
 			const auto children = Engine::Children(a_node);
 			for (std::uint32_t slot = 0; slot < children.size(); ++slot)
 				if (const auto* child = children[slot].get(); child && child->parent == &a_node)  // lifetime-ok: in the writer's hook
@@ -190,8 +160,8 @@ namespace SceneRenderer::ScenePublish::TreeLane
 		if (waiting.empty() && a_tidy) {
 			const auto now = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 			while (!tree.Collect(a_floor, kShare, now) && a_more()) {}
-			// The rest of the kept objects' round. A share a pass would take minutes over a few thousand objects, and the subtrees that
-			// left go a level a round.
+			// The rest of the kept objects' round. A share a pass would take minutes over a few thousand objects, and the subtrees that left go a level a
+			// round.
 			while (!tree.TidyKept(kShare, now) && a_more()) {}
 		}
 		std::vector<RE::NiPointer<RE::NiRefObject>> gone;

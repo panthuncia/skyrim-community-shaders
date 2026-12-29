@@ -31,7 +31,6 @@ namespace PostChain
 			ShaderBindings::Latch autoExposure;
 		};
 
-		// The two parts of the readback.
 		enum Part : std::uint32_t
 		{
 			kHistogramPart,
@@ -40,54 +39,25 @@ namespace PostChain
 
 		D3D11_BUFFER_DESC StructuredDesc(UINT a_count, UINT a_stride)
 		{
-			CD3D11_BUFFER_DESC desc(a_count * a_stride, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, a_stride);
-			return desc;
+			return CD3D11_BUFFER_DESC(a_count * a_stride, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, a_stride);
 		}
 
-		class HistogramAutoExposureEffect;
-
-		/** @brief One build's constants region, its readback stamp and the reset's gate entry. */
-		class HistogramAutoExposureRun final : public Run
-		{
-		public:
-			HistogramAutoExposureRun(HistogramAutoExposureEffect& a_effect, LatchRegion<HistogramAutoExposure::AutoExposureCB> a_constants,
-				LatchRegion<org::RunReadback::Stamp> a_stamp, GateEntry a_resetGate) :
-				effect(a_effect), constants(a_constants), stamp(a_stamp), resetGate(a_resetGate) {}
-
-			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override;
-			void Executed(PostProcessFeature& a_feature) override;
-
-		private:
-			HistogramAutoExposureEffect& effect;
-			LatchRegion<HistogramAutoExposure::AutoExposureCB> constants;
-			LatchRegion<org::RunReadback::Stamp> stamp;
-			GateEntry resetGate;
-		};
-
-		/**
-		* @brief The histogram and adaptation are history buffers owned here, for the session.
-		* They are declared buffers of a fixed size, made once at Declare, so they follow no variable and get no version. Their first
-		* frame opens a gated CS_Reset, until a frame with it was submitted. After a shader reload the adaptation starts over the same
-		* way, through the constants. The readback stays a per-frame, late-bound value: its passes copy every run, so a kept recording
-		* replays them, and the pre-exposure takes what arrived.
-		*/
+		/** @brief The histogram and adaptation are kept for the session, and their first frame opens a gated CS_Reset. The readback copies every run. */
 		class HistogramAutoExposureEffect final : public Effect
 		{
 		public:
 			void Declare(PostProcessFeature&, RenderGraph::Frame::Dependencies&) override
 			{
 				using namespace RenderGraph::Frame;
-				// The chain binds their graph resources, so they keep one version for the session (no one-element version while off).
+				// The chain binds their graph resources, so they keep one version for the session.
 				const GraphResources::Options history{ .lifetime = GraphResources::Lifetime::History };
 				histogram = DeclareBuffer("PostProcessing::HistogramAutoExposure::Histogram", {}, [](const Inputs&) { return StructuredDesc(kBins, sizeof(std::uint32_t)); }, history);
 				adaptation = DeclareBuffer("PostProcessing::HistogramAutoExposure::Adaptation", {}, [](const Inputs&) { return StructuredDesc(1, sizeof(float)); }, history);
-				// New buffers hold nothing yet.
 				fill.Request();
 			}
 
 			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>&) override
 			{
-				// The adaptation starts over after a shader recompile.
 				if (std::exchange(static_cast<HistogramAutoExposure&>(a_feature).restartRequested, false))
 					restart.Request();
 				return nullptr;
@@ -102,10 +72,6 @@ namespace PostChain
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs&) override
 			{
-				if (!histogram || !adaptation) {
-					a_builder.Fail("its history buffers could not be made");
-					return nullptr;
-				}
 				if (!readback)
 					readback = RunReadback::Create("PostProcessing::HistogramAutoExposure::Readback",
 						{ kBins * static_cast<std::uint32_t>(sizeof(std::uint32_t)), static_cast<std::uint32_t>(sizeof(float)) });
@@ -119,7 +85,7 @@ namespace PostChain
 				const auto shape = a_builder.GetShape();
 				const auto groups = HistogramAutoExposure::HistogramGroups(shape.width, shape.height);
 
-				// Gated, so it runs only on a committed frame that opened it: the buffers' first frame. It reads no constants.
+				// Open on the buffers' first frame only.
 				const auto resetGate = a_builder.Gate();
 				a_builder.Dispatch({ .name = "reset",
 					.program = std::move(programs.reset),
@@ -137,18 +103,32 @@ namespace PostChain
 				readback->AddBuffer(a_builder, "adaptation-readback", kAdaptationPart, adaptation->Graph());
 				a_builder.Publish(Published::kAdaptation, Image{ adaptation->Graph(), DXGI_FORMAT_UNKNOWN });
 				a_builder.PublishLatch(Published::kAutoExposureConstants, constants);
-				return std::make_shared<HistogramAutoExposureRun>(*this, constants, stamp, resetGate);
+				return MakeRun(
+					[this, constants, stamp, resetGate](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+						auto& exposure = static_cast<HistogramAutoExposure&>(a_feature);
+						const bool filling = fill.Due(), restarting = restart.Due();
+						if (filling) {
+							a_commit.Open(resetGate, 1);
+							fill.Take();
+						}
+						if (restarting)
+							restart.Take();
+						// A menu keeps one picture of the world, the last one drawn before the load hold ends. The eye must be adapted in it, as
+						// it cannot adapt later: the map opened in a dark room would stay overexposed.
+						const bool stillPicture = RenderGraph::Frame::Driver::Current().kind == RenderGraph::Frame::Kind::FrozenWorld && DrawcallLimitFix::PresentsHeld();
+						a_commit.Write(constants, exposure.Constants(filling || restarting || stillPicture));
+						readback->Commit(a_commit, stamp);
+						TakeReadbacks(exposure);
+					},
+					[this] { readback->Executed(); });
 			}
 
 		private:
-			friend class HistogramAutoExposureRun;
-
 			struct ExposurePrograms
 			{
 				std::shared_ptr<const ComputeProgram> reset, histogram, average;
 			};
 
-			/** @brief Listed in Programs and built on the programs lane. */
 			static ExposurePrograms LoadPrograms(ProgramSource& a_programs)
 			{
 				const auto words = ShaderBindings::Words<HistogramBlock>();
@@ -157,10 +137,7 @@ namespace PostChain
 					.average = a_programs.Compute(kShader, words, {}, L"CS_Average") };
 			}
 
-			/**
-			* @brief Moves arrived readbacks into the UI values and the pre-exposure metering. Every run copies both parts.
-			* Only what the settings UI or the metering under linear lighting wants is taken.
-			*/
+			/** @brief Moves arrived readbacks into the menu's values and the pre-exposure metering, whichever wants them. */
 			void TakeReadbacks(HistogramAutoExposure& a_exposure)
 			{
 				const auto wanted = a_exposure.WantedReadbacks();
@@ -172,8 +149,7 @@ namespace PostChain
 				if ((wanted.adaptation || metering) && adapted.size() >= sizeof(float)) {
 					float value = 0.0f;
 					std::memcpy(&value, adapted.data(), sizeof(value));
-					// The adaptation meters the next frames' pre-exposure.
-					// A per-frame value: it reaches the frame through State::UpdateSharedData, never a revision.
+					// Meters the next frames' pre-exposure, through State::UpdateSharedData.
 					if (std::isfinite(value) && value > 0.0f)
 						a_exposure.preExposureLuminance = value;
 					a_exposure.adaptationValue = value;
@@ -183,33 +159,10 @@ namespace PostChain
 
 			RenderGraph::Frame::DeclaredBuffer histogram;
 			RenderGraph::Frame::DeclaredBuffer adaptation;
-			std::shared_ptr<RunReadback> readback;  // kept across builds
+			std::shared_ptr<RunReadback> readback;
 			RenderGraph::Frame::OneShot fill{ "the auto exposure buffers' first fill" };
-			RenderGraph::Frame::OneShot restart{ "the auto exposure's restart" };  // the adaptation starts over
+			RenderGraph::Frame::OneShot restart{ "the auto exposure's restart" };  // the adaptation starts over, as after a shader recompile
 		};
-
-		void HistogramAutoExposureRun::Commit(const CommitContext& a_commit, PostProcessFeature& a_feature)
-		{
-			auto& exposure = static_cast<HistogramAutoExposure&>(a_feature);
-			const bool fill = effect.fill.Due(), restart = effect.restart.Due();
-			if (fill) {
-				a_commit.Open(resetGate, 1);
-				effect.fill.Take();
-			}
-			if (restart)
-				effect.restart.Take();
-			// A menu keeps one picture of the world, the last one drawn before the load hold ends. The eye must be adapted in it, as
-			// it cannot adapt later: the map opened in a dark room would stay overexposed.
-			const bool stillPicture = RenderGraph::Frame::Driver::Current().kind == RenderGraph::Frame::Kind::FrozenWorld && DrawcallLimitFix::PresentsHeld();
-			a_commit.Write(constants, exposure.Constants(fill || restart || stillPicture));
-			effect.readback->Commit(a_commit, stamp);
-			effect.TakeReadbacks(exposure);
-		}
-
-		void HistogramAutoExposureRun::Executed(PostProcessFeature&)
-		{
-			effect.readback->Executed();
-		}
 	}
 
 	std::unique_ptr<Effect> MakeHistogramAutoExposure() { return std::make_unique<HistogramAutoExposureEffect>(); }

@@ -15,13 +15,12 @@
 #include "PhysicalSky/Ndf.h"
 #include "PhysicalSky/Storm.h"
 #include "PhysicalSky/VoxelCloud.h"
-// The cloud constants, from the field list the shader includes.
 #include "../../features/Physical Sky/Shaders/PhysicalSky/CloudConstants.hlsli"
 #include <ORGModuleServices/Async/PublishedValue.h>
 
 struct PhysicalSky final : public Feature
 {
-	/** @brief Binds the toggles to their frame variables. The global is the only instance. */
+	/** @brief Binds the toggles to their frame variables, so there can be only one instance. */
 	PhysicalSky();
 
 	////////////////////////////////////////////////// Boilerplate
@@ -51,7 +50,6 @@ struct PhysicalSky final : public Feature
 
 	// Settings & UI
 	void DataLoaded() override;
-	/// The storms' replaced references are looked up again.
 	void FormsUnloading() override;
 	void FormsReloaded() override;
 	void RestoreDefaultSettings() override;
@@ -59,21 +57,13 @@ struct PhysicalSky final : public Feature
 	void SaveSettings(json& o_json) override;
 	json GetSettingMapEntrySchemas() const override;
 
-	/**
-	* @brief Whether Physical Sky can run with the current lighting mode and cell settings.
-	* "enabled" is the adopted revision's, so the frame and the graph's clients switch together.
-	*/
+	/** @brief Whether the adopted revision has the sky on, and the lighting mode and the cell allow it. */
 	bool IsActive() const;
 	/** @brief Whether Physical Sky rendered this frame. */
 	bool IsRendering() const { return loaded && cbData.enabled; }
-	/** @brief Whether Physical Sky rendered this frame and Sky Sync steers the directional light, not the scene's own. */
-	bool OwnsDirectionalLight() const { return IsRendering() && cbData.directionalLightEnabled; }
-	/** @brief Whether volumetric clouds are enabled in the adopted revision. */
+	/** @brief Whether the adopted revision has the volumetric clouds on. */
 	bool VolumetricCloudsEnabled() const;
-	/**
-	* @brief Whether the sky would render this frame if it were enabled: everything Reset checks but the toggle.
-	* Atmosphere and Fog's composite key reads it with the toggle. Render thread.
-	*/
+	/** @brief Whether the sky would render this frame if it were enabled, for Atmosphere and Fog's composite key. Render thread. */
 	bool RendersWhenEnabled() const { return rendersWhenEnabled; }
 	void DrawSettings() override;
 	bool HasDebugSection() const override { return true; }
@@ -101,40 +91,36 @@ struct PhysicalSky final : public Feature
 
 	// Resources
 	void SetupResources() override;
-	/** @brief Whether the clouds' file textures and cloud maps are loaded, which the cloud passes read. */
+	/** @brief Whether the clouds' file textures and maps are loaded. */
 	bool CloudInputsReady() const;
 
-	/**
-	* @brief Physical Sky's snapshot block: the game data Reset and Prepass read, captured on the game thread. Lightning and the
-	* cloud wind step by the snapshot's game time, once per new snapshot.
-	*/
+	/** @brief Physical Sky's snapshot block. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::PhysicalSky;
 
-		std::string worldspace;         // the current worldspace's editor ID (the TES worldspace, else the player cell's), empty for none
-		bool interior = false;          // the view shows an interior (Util::ShowsInterior), for the settings page
-		std::uint32_t screenWidth = 0;  // BSGraphics::State's screen size
+		std::string worldspace;  // the current worldspace's editor ID, or empty
+		bool interior = false;   // for the settings page
+		std::uint32_t screenWidth = 0;
 		std::uint32_t screenHeight = 0;
-		bool skyRoot = false;  // the sky has a root node: the billboard tangents below are set
-		float sunTan = 0.f;    // the sun, Masser and Secunda billboards' half tangents as seen from the sky root, 0 for none
+		bool skyRoot = false;  // the billboard tangents below are set
+		float sunTan = 0.f;    // billboards' half tangents as seen from the sky root, 0 for none
 		float masserTan = 0.f;
 		float secundaTan = 0.f;
-		// Masser and Secunda: the texture the moon mesh has bound and the full-moon texture, empty for none (MoonPhotometry)
+		// Masser and Secunda: the texture the mesh has bound, and the full-moon texture. Empty for none.
 		std::array<std::string, 2> moonBoundTexture{};
 		std::array<std::string, 2> moonFullTexture{};
-		bool sunLight = false;             // the shadow scene node has a directional sun light
-		RE::NiPoint3 sunLightDirection{};  // its world direction (NiDirectionalLight::GetWorldDirection)
+		bool sunLight = false;             // the shadow scene node has one
+		RE::NiPoint3 sunLightDirection{};  // in the world
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Fills the block. Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
+	/** @brief Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 	// Draw
-	void Reset() override;
+	void BeginRender() override;
 	void EarlyPrepass() override;
-	void ReflectionsPrepass() override;
 	void Prepass() override;
 	void PostPostLoad() override;
 
@@ -173,12 +159,12 @@ struct PhysicalSky final : public Feature
 	constexpr static CloudQualityPreset kCloudQualityMedium = { 10.f, 8.f, 0.8f, 1, true, false, true, true };
 	constexpr static CloudQualityPreset kCloudQualityHigh = { 32.f, 8.f, 0.5f, 1, false, false, false, true };
 
-	/** @brief The CPU settings. The toggles change which graph clients and textures exist, so they are CS::Setting. */
+	// The toggles change which graph clients and textures exist, so they are CS::Setting.
 	struct Settings
 	{
 		CS::Setting<bool> enabled = true;
 		bool enableAllExteriorCells = false;
-		CS::Setting<bool> forceEnableAllInteriorCells = false;  // read adopted by Sky Sync and Interior Sun on the game thread
+		CS::Setting<bool> forceEnableAllInteriorCells = false;  // read by Sky Sync and Interior Sun on the game thread
 		bool overrideDirLight = true;
 		bool lightSkyStatics = true;
 		float skyStaticsBrightness = 1.0f;
@@ -384,14 +370,11 @@ struct PhysicalSky final : public Feature
 	constexpr static uint32_t kDiskPhaseLutSize = 2048;
 	std::array<float, 12> diskPhaseParameters = {};
 	bool diskPhaseValid = false;
-	/**
-	* @brief The disk phase LUT's constants (DiskPhaseLut.cs.hlsl's DiskPhaseConstants): normalized finite-disc scattering responses,
-	* which change with the angular radii and the particle optics.
-	*/
+	/** @brief DiskPhaseLut.cs.hlsl's DiskPhaseConstants: finite-disc scattering, from the angular radii and the particle optics. */
 	std::array<float, 12> DiskPhaseParameters() const;
 	PhysicalSkyLut::AtmosphereLutCache atmosphereLutCache;
 
-	// Volumetric cloud resources. VolumetricCloudsPasses makes the textures and keeps them for the session.
+	// Volumetric cloud resources, which VolumetricCloudsPasses keeps for the session.
 	constexpr static uint16_t kShadowVolW = 256;
 	constexpr static uint16_t kShadowVolH = 256;
 	constexpr static uint16_t kShadowVolD = 64;
@@ -448,7 +431,7 @@ struct PhysicalSky final : public Feature
 	const GraphResources::Texture2D *texLightningChannels = nullptr, *texLightningCubeLum = nullptr;
 	const GraphResources::Texture3D* texShadowVolume = nullptr;  // cloud shadow volume 3D
 	const GraphResources::Texture3D* texShadowVolumeRaw = nullptr;
-	const GraphResources::Texture3D* texShadowVolumeHistory = nullptr;  // the previous frame's texShadowVolume
+	const GraphResources::Texture3D* texShadowVolumeHistory = nullptr;  // the previous frame's
 
 	constexpr static float kShadowVolumeMaxDriftVoxels = 0.25f;  ///< Sun-direction drift, in voxels along a ray, that forces a fresh march
 	const GraphResources::Texture2D* texCloudShadowMean = nullptr;
@@ -461,9 +444,10 @@ struct PhysicalSky final : public Feature
 	CloudTexture cloudAdjustmentLut;
 	winrt::com_ptr<ID3D11ShaderResourceView> importedShapeNoiseSrv = nullptr;
 	winrt::com_ptr<ID3D11ShaderResourceView> importedAdjustmentLutSrv = nullptr;
-	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 3> adoptedCloudTextures;  // the files' views, before the checks that may refuse one
+	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 3> adoptedCloudTextures;  // before the checks that may refuse one
+	uint64_t adoptedCloudRevision = 0;  // ndfTexManager's at the last adoption
 	CloudNoiseGenerator cloudNoiseGenerator;
-	NdfTextureManager ndfTexManager{ "Cloud Map" };
+	TextureManager ndfTexManager{ "Cloud Map" };
 	NdfManager ndfManager;
 	LocalNdfManager localNdfManager;
 	CirrusMapManager cirrusMapManager;
@@ -535,13 +519,11 @@ struct PhysicalSky final : public Feature
 	CloudWindState volHistoryWind;
 	float4x4 volHistoryViewProj = {};
 	float3 volHistoryCamera = {};
-	// What the clouds' weather bounds depend on: the cloud map (less its local clouds), the noise switches, the layers, the
-	// storms, the march, the froxels, the planet and the world's bottom. A change refreshes the bounds and keeps history.
+	// What the clouds' weather bounds depend on. A change refreshes the bounds and keeps history.
 	Util::ChangeKey<NdfType, TexNdfSettings, ProceduralNdfSettings, float, bool, bool, LowCloudSettings, MidCloudSettings,
 		CirrusSettings, CloudLightingSettings, uint64_t, float, float, bool, float, float>
 		volCloudSettingsKey;
-	// What cloud history depends on: the map's source and noise topology, the textures, the trace modes, the layer
-	// switches, the storms, the froxels, the planet, the world's bottom and the worldspace. A change drops history.
+	// What cloud history depends on. A change drops it.
 	Util::ChangeKey<NdfType, TexNdfSettings, NdfNoiseTopology, uint64_t, bool, bool, bool, bool, bool, bool, uint32_t, bool,
 		uint64_t, bool, float, float, std::string>
 		volCloudHistoryKey;
@@ -569,40 +551,39 @@ struct PhysicalSky final : public Feature
 	bool middleBoundsDirty = true;
 	// Volumetric cloud methods
 	void SetupVolumetricResources();
-	bool rendersWhenEnabled = false;        ///< Reset's checks but the toggle, for RendersWhenEnabled
-	bool volumetricNeutralCleared = false;  ///< The neutral clears were asked for since the clouds last rendered.
-	/** @brief Asks for the shared cloud textures, which AdoptCloudTextures takes over once a worker read them. */
+	bool rendersWhenEnabled = false;        ///< BeginRender's checks but the toggle
+	bool volumetricNeutralCleared = false;  ///< asked for since the clouds last rendered
+	/** @brief A worker reads them, and AdoptCloudTextures takes them over. */
 	void LoadCloudTextures();
 	void AdoptCloudTextures();
-	/** @brief The profile or the adjustment texture is not read yet. */
 	bool CloudTexturesWaiting() const;
 	void UpdateCloudWind();
-	/// The game seconds the presentation time moved since the last Reset, 0 while paused. Lightning and the wind step by it.
+	/// The game seconds since the last render, 0 while paused. Lightning and the wind step by it.
 	double frameGameDelta = 0.0;
-	Snapshot::PresentationClock::GameClock gameClock;  ///< the game time Reset last stepped to
+	Snapshot::PresentationClock::GameClock gameClock;  ///< at the last BeginRender
 	/// Resolves the worldspace-scoped storm and rejects invalid authored parameters.
 	void UpdateCloudStorm(const std::string& worldspace);
-	/// Identifies geometry owned by the configured reference while its cloud replacement is ready. Any thread: the culls call it.
+	/// Whether an active storm replaces an object under the sky root. For the capture only, as it reads the object.
+	/// StormReplacement judges the world's objects by their records.
 	bool IsReplacedSkyGeometry(const RE::BSGeometry* geometry) const;
 	CloudStormManager cloudStormManager;
-	/// The storm replacement while the sky draws, none otherwise. Reset (render side) publishes it once a frame, whole, with its
-	/// references as form ids.
+	/// The storm replacement while the sky draws. BeginRender publishes it once a render, with its references as form ids.
 	org::async::PublishedValue<const CloudStormManager::Replacement> skyReplacementSpec;
-	/// skyReplacementSpec with its references looked up, for the culls' hooks on the game thread. Published whole.
+	/// skyReplacementSpec with its references looked up, for the sky's capture and the scene lane.
 	org::async::PublishedValue<const CloudStormManager::Replacement> skyReplacement;
-	std::shared_ptr<const CloudStormManager::Replacement> resolvedSpec;  ///< the spec skyReplacement was made from. Game side.
-	/// Looks up the newest spec's references and publishes skyReplacement when the spec changed. Game side, at the capture.
+	std::shared_ptr<const CloudStormManager::Replacement> resolvedSpec;  ///< what skyReplacement was made from; game side
+	/// Publishes skyReplacement again when the spec changed. Game side, at the capture.
 	void ResolveSkyReplacement();
+	/// Game side.
+	void PublishReplacement(std::shared_ptr<const CloudStormManager::Replacement> a_replacement);
 	VoxelCloudManager voxelCloudManager;
-	/// Where the frame's local clouds, storms and voxel clouds are. All per-frame values come from it, not from the managers.
+	/// All per-frame values of placed clouds come from it, not from the managers.
 	CloudPlacement cloudPlacement;
-	/// Binds cloudPlacement to the adopted cloud registration's maps. In Reset, and again after a revision was adopted.
+	/// Follows the adopted cloud registration's maps.
 	void BindCloudPlacement();
-	/// Altitude range (km) of everything the shadow volume covers: the low, middle and placed clouds.
+	/// The altitudes (km) the shadow volume covers: the low, middle and placed clouds.
 	float2 CloudVolumeRangeKm() const;
-	/// cbData's cloud altitudes, for the bound placement.
 	void SetCloudAltitudes();
-	/// Works out the frame's cloud constants and stages them for the cloud passes (VolumetricCloudsRender.cpp).
 	void RenderVolumetricClouds();
 	/// Rebuilds the low-cloud slab preview used by DrawCloudLayerProfile().
 	void RenderCloudCrossSection();

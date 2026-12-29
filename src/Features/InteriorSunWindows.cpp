@@ -31,15 +31,13 @@ namespace
 			       std::ranges::find(blacklist, mesh) == blacklist.end();
 		}
 
-		/** @brief Whether there is something to draw a pane with: the glass's own diffuse, or the mask file. */
 		bool HasMask() const { return useDiffuseMask || (mask && mask->rendererTexture && mask->rendererTexture->resourceView); }
 	};
 
 	struct WindowState
 	{
 		std::unordered_map<std::string, WindowTextureRule> masks;
-		// DCLF's view of the rules, built with them at DataLoaded and read-only after: each rule's source diffuse texture (held so its
-		// view stays the one materials bind), the views a pane draws by, and the listed rules by mesh group.
+		// DCLF's view of the rules (IndexWindowRules). The diffuses are held so their views stay the ones materials bind.
 		std::vector<RE::NiSourceTexturePtr> diffuses;
 		std::unordered_map<const ID3D11ShaderResourceView*, InteriorSunWindows::PaneTexture> paneTextures;
 		std::unordered_map<std::string, std::uint8_t> meshClasses;                                         // by mesh path; a mesh no list names is class 0
@@ -61,6 +59,15 @@ namespace
 		if (!normalized.starts_with(directory))
 			normalized.insert(0, directory);
 		return normalized;
+	}
+
+	/** @brief A DDS file the game loads and keeps, or null. */
+	RE::NiSourceTexturePtr LoadTexture(const std::string& path)
+	{
+		RE::NiPointer<RE::NiTexture> texture;
+		if (RE::BSResourceNiBinaryStream(path).good())
+			RE::BSShaderManager::GetTexture(path.c_str(), true, texture, false);
+		return RE::NiSourceTexturePtr(texture && texture->GetRTTI() == globals::rtti::NiSourceTextureRTTI.get() ? static_cast<RE::NiSourceTexture*>(texture.get()) : nullptr);
 	}
 
 	bool ReadMeshList(const json& list, std::vector<std::string>& meshes)
@@ -166,25 +173,18 @@ void InteriorSun::LoadWindowTextures()
 			continue;
 		}
 		auto replacement = (original.parent_path() / file).make_preferred().string();
-		RE::NiPointer<RE::NiTexture> texture;
-		if (RE::BSResourceNiBinaryStream(replacement).good())
-			RE::BSShaderManager::GetTexture(replacement.c_str(), true, texture, false);
-		if (!texture || texture->GetRTTI() != globals::rtti::NiSourceTextureRTTI.get()) {
+		rule.mask = LoadTexture(replacement);
+		if (!rule.mask)
 			logger::warn("[Interior Sun] Could not load window shadow texture {}", replacement);
-		} else {
-			rule.mask.reset(static_cast<RE::NiSourceTexture*>(texture.get()));
-		}
 		windows.masks.emplace(key, std::move(rule));
 	}
 	logger::info("[Interior Sun] Loaded {} window texture mappings", windows.masks.size());
-	if (InteriorSunWindows::Wanted())
-		IndexWindowRules();
+	IndexWindowRules();
 }
 
 void InteriorSun::SetupResources()
 {
-	if (InteriorSunWindows::Wanted())
-		DCLF::Integrations::InteriorSun::WindowEntries::Setup();
+	DCLF::Integrations::InteriorSun::WindowEntries::Setup();
 }
 
 void InteriorSun::IndexWindowRules()
@@ -241,7 +241,7 @@ void InteriorSun::IndexWindowRules()
 				auto& last = classPasses.back();
 				for (std::size_t r = 0; r < passes.size(); ++r)
 					if (passes[r] != last[r]) {
-						last[r] = last[r] || passes[r];
+						last[r] = true;
 						windows.inexactRules.push_back(*listed[r].first);
 					}
 				windows.meshClasses.emplace(mesh, std::uint8_t(W::kMeshClasses - 1));
@@ -265,23 +265,20 @@ void InteriorSun::IndexWindowRules()
 		logger::warn("[Interior Sun] Drawcall Limit Fix applies the mesh lists of {} window rules inexactly: a pane passes when its mesh passes any rule sharing its code or class",
 			windows.inexactRules.size());
 
-	// The diffuse a material binds is the texture the engine loaded from a rule's path, or from its PBR twin.
+	// A material binds the texture at a rule's path or its PBR twin.
 	for (auto& [key, rule] : rules) {
 		constexpr std::string_view textures = "textures/";
 		for (const auto& path : { *key, "textures/pbr/" + key->substr(textures.size()) }) {
-			auto file = std::filesystem::path(path).make_preferred().string();
-			RE::NiPointer<RE::NiTexture> texture;
-			if (RE::BSResourceNiBinaryStream(file).good())
-				RE::BSShaderManager::GetTexture(file.c_str(), true, texture, false);
-			if (!texture || texture->GetRTTI() != globals::rtti::NiSourceTextureRTTI.get())
+			const auto texture = LoadTexture(std::filesystem::path(path).make_preferred().string());
+			auto* diffuse = texture.get();
+			if (!diffuse)
 				continue;
-			auto* diffuse = static_cast<RE::NiSourceTexture*>(texture.get());
 			auto* mask = rule->useDiffuseMask ? diffuse : rule->mask.get();
 			auto* diffuseView = diffuse->rendererTexture ? REX::W32::AsReal(diffuse->rendererTexture->resourceView) : nullptr;
 			auto* maskView = mask && mask->rendererTexture ? REX::W32::AsReal(mask->rendererTexture->resourceView) : nullptr;
 			if (!diffuseView || !maskView)
 				continue;
-			windows.diffuses.emplace_back(diffuse);
+			windows.diffuses.push_back(texture);
 			windows.paneTextures.emplace(diffuseView, InteriorSunWindows::PaneTexture{ .mask = maskView, .transmitOnly = rule->transmitOnly });
 		}
 	}
@@ -360,7 +357,6 @@ namespace InteriorSunWindows
 namespace
 {
 	namespace H = ::Snapshot::Holders;
-	// The rules' masks and source diffuses, loaded at DataLoaded so a material's diffuse view finds its pane mask.
 	[[maybe_unused]] const bool g_windowRuleHolders = H::Register({ .name = "InteriorSun.WindowRules", .bound = H::Bound::Process, .side = H::Side::Any, .count = [] { return H::Count{ .items = static_cast<std::uint32_t>(windows.masks.size() + windows.diffuses.size()) }; }, .limit = "fixed: a mask and up to two diffuses per rule, loaded once", .holds = "the window rules' mask and diffuse textures" });
 }
 

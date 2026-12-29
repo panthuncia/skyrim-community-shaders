@@ -1,19 +1,14 @@
-// The shadow epoch's frame points, called by Core's FrameDriver: the shadow views' coverage, the shadow frame, the occlusion maps' readiness, and the shadow epoch under shadow-maps.after.
+// The shadow epoch's frame points, called by Core's FrameDriver.
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/Engine.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/Triggers.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
-#include "SceneRenderer/Settings/Toggles.h"
-
-#include <cstdint>
 
 namespace DCLF::Features::Shadows::Engine
 {
 	namespace
 	{
-		// Render thread, after the install: the epoch's trigger.
 		Api::TriggerId shadowMapsAfter;
 
 		void BeforeViewCoverage() { IndirectDraws::Get().DecideShadowCoverage(); }

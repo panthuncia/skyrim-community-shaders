@@ -3,8 +3,7 @@
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
-// Attach and detach: the attached subtrees' prepares and merges, their fan-out and the attach burst's counters.
-// A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
+// The attached subtrees' prepares and merges, their fan-out and the attach burst's counters.
 
 namespace SceneRenderer::Scene
 {
@@ -15,11 +14,10 @@ namespace SceneRenderer::Scene
 			AttachEvent,
 			CategoryWalk,
 		};
-		std::uint64_t subtreesUnmirrored = 0;       // since the last report: a category walk's subtrees with a record missing (Miss::Unmirrored)
-		std::uint64_t geometriesUnmirrored = 0;     // tracked geometries with no mirror record (Miss::Unmirrored)
-		std::uint64_t categoryChildrenMissing = 0;  // a new category node with no mirror record (Miss::Unmirrored)
-		// A prepare is pure over the batch's frozen mirror and runs on any thread. The merge runs in event order.
-		/** @brief Pure, since the mirror and batchPins are frozen while a batch's adds prepare. */
+		std::uint64_t subtreesUnmirrored = 0;       // a category walk's subtrees with a record missing (Miss::Unmirrored)
+		std::uint64_t geometriesUnmirrored = 0;     // tracked geometries without a mirror record
+		std::uint64_t categoryChildrenMissing = 0;  // new category nodes without a mirror record
+		/** @brief Prepares run on any thread, since the mirror and batchPins are frozen while they do. The merge runs in event order. */
 		struct HeldKeys
 		{
 			const void* property = nullptr;
@@ -29,14 +27,14 @@ namespace SceneRenderer::Scene
 			RE::NiRefObject* layerPin = nullptr;
 			RE::NiRefObject* fadeNodePin = nullptr;
 		};
-		/** @brief Everything AddGeometry reads for one geometry, so the merge only stores. */
+		/** @brief What AddGeometry reads, so the merge only stores. */
 		struct GeometryPrep
 		{
 			RE::BSGeometry* geometry = nullptr;
-			Ineligible reason = Ineligible::None;               // what the nodes between the category node and it make of it (MirrorSubtree's)
-			const RE::TESObjectREFR* ownerReference = nullptr;  // its owner class's reference (Extensions::OwnerClassOf), or null
-			const void* ancestorKey = nullptr;                  // AncestorKeyOf
-			const RE::NiNode* source = nullptr;                 // its entry class's held parent (EntryRule::holdsParent: a face shape's head)
+			Ineligible reason = Ineligible::None;               // what the nodes up to the category node make of it
+			const RE::TESObjectREFR* ownerReference = nullptr;  // Extensions::OwnerClassOf, or null
+			const void* ancestorKey = nullptr;
+			const RE::NiNode* source = nullptr;  // its entry class's held parent, such as a face shape's head (EntryRule::holdsParent)
 			bool mirrored = false;
 			bool ranged = false;
 			const void* sunEntry = nullptr;
@@ -52,16 +50,16 @@ namespace SceneRenderer::Scene
 			RE::NiAVObject* root = nullptr;
 			SubtreeSource source = SubtreeSource::AttachEvent;
 			RE::NiNode* category = nullptr;
-			bool unmirrored = false;  // FindCategoryNode found a record missing on the way up
+			bool unmirrored = false;  // FindCategoryNode found a record missing
 			std::vector<GeometryPrep> geometries;
 		};
-		// A subtree's prepare walks one root to hundreds of geometries, so chunks are a few roots.
+		// Roots. A root has one to hundreds of geometries.
 		static constexpr std::size_t kSubtreeGrain = 4;
 		static constexpr std::size_t kSubtreeFanoutMin = 16;
-		// Geometry chunks let a few large attaches use the pool even below kSubtreeFanoutMin roots.
+		// Geometries. Lets a few large attaches use the pool below kSubtreeFanoutMin roots.
 		static constexpr std::size_t kGeometryGrain = 32;
 		static constexpr std::size_t kGeometryFanoutMin = 64;
 		std::vector<SubtreePrep> subtreePreps;
-		std::vector<std::pair<std::uint32_t, std::uint32_t>> subtreeGeometryIndex;  // PrepareSubtrees' scratch: (prep, geometry) flattened
+		std::vector<std::pair<std::uint32_t, std::uint32_t>> subtreeGeometryIndex;  // PrepareSubtrees' scratch: (prep, geometry)
 	};
 }

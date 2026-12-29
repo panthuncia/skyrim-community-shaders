@@ -1,14 +1,9 @@
-// Samples the local shadow lights from DCLF's selection and light views. Render thread. The lights' values are
-// the shadow light set's (Shadows/Native/LightSet.h), the plain lights' the game half's capture (CapturePlainLights).
-
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalShadowLights.h"
 #include "Snapshot/EngineReads.h"
 
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
-#include "Features/DrawcallLimitFix/Features/LocalLights/LocalLights.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/NearestLights.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
@@ -31,7 +26,7 @@ namespace DCLF
 	{
 		using Features::Shadows::Native::ShadowLight;
 
-		/** @brief a_light's values in the light set the render half adopted. Null when it is not there. */
+		/** @brief a_light's values in the adopted light set, or null. */
 		const ShadowLight* ValuesOf(const RE::BSShadowLight* a_light)
 		{
 			const auto* set = Features::Shadows::Native::RenderSet();
@@ -40,14 +35,13 @@ namespace DCLF
 
 		using Clock = ::Simulation::Publication::Clock;
 
-		/** @brief The plain lights the world render adopted. Render thread. */
 		std::shared_ptr<const PlainLights>& AdoptedPlainLights()
 		{
 			static ThreadSide::OwnedBy<ThreadSide::Side::Render, std::shared_ptr<const PlainLights>> adopted("the point light table's plain lights");
 			return adopted.Get();
 		}
 
-		/** @brief The plain lights' positions, so a light on an actor moves with the body, which blends on the same clocks. Render thread. */
+		/** @brief Blends the plain lights' positions on the bodies' clocks, so a light on an actor moves with it. Render thread. */
 		::Snapshot::PresentationTrack& PlainLightTrack()
 		{
 			static ::Snapshot::PresentationTrack track;
@@ -92,14 +86,12 @@ namespace DCLF
 		auto* sceneNode = state ? state->shadowSceneNode[0] : nullptr;
 		if (!sceneNode)
 			return out;
-		// ShadowSceneNode's active lights (+0x130).
 		for (const auto& entry : sceneNode->GetRuntimeData().activeLights) {
 			const auto* light = entry.get();
 			const auto* niLight = light ? light->light.get() : nullptr;
 			if (!niLight || light->frustrumCull == 0xFFu)
 				continue;
-			// A light the simulation's step writes takes its values from the step's record. The main thread's lights (the player's,
-			// projectiles') are read here on it.
+			// The simulation's step publishes the lights it writes. The main thread's (the player's, projectiles') are read here.
 			ScenePublish::LightRecord record{};
 			const bool published = ScenePublish::ReadLight(*light, record);
 			if (!published) {
@@ -112,7 +104,6 @@ namespace DCLF
 			auto& to = out->lights.emplace_back();
 			to.key = reinterpret_cast<std::uintptr_t>(light);
 			to.radius = record.radius;
-			// Diffuse times the NiLight's fade times the BSLight's lodDimmer (+0x14).
 			const float scale = record.fade * light->lodDimmer;
 			for (std::size_t c = 0; c < 3; ++c) {
 				to.position[c] = record.position[c];
@@ -132,7 +123,6 @@ namespace DCLF
 	LocalShadowLights LocalShadowLights::Sample()
 	{
 		LocalShadowLights out;
-		// Each light appears once. Its volumes are the planes each descriptor's cull tests (Process2).
 		const std::uint32_t sceneFrame = Scene::FrameView::Get().SceneStep();
 		const auto* selection = LightSelection::Get().Current(sceneFrame);
 		if (!selection)
@@ -146,13 +136,10 @@ namespace DCLF
 			Light sampled;
 			sampled.maskBit = 1u << (selected.maskIndex & 31);
 			sampled.affectsLand = values->affectsLand;
-			// Gated only when the atlas holding its context was encoded.
 			if (selected.portalContext && selected.portalContextIndex != ~0u && !selection->portalContexts.empty())
 				sampled.portalContext = selected.portalContextIndex + 1;
 			if (values->hasNiLight) {
-				sampled.center[0] = values->position[0];
-				sampled.center[1] = values->position[1];
-				sampled.center[2] = values->position[2];
+				std::ranges::copy(values->position, sampled.center);
 				sampled.radius = values->radius;
 			}
 			const auto source = values->kind == Features::Shadows::Native::LightKind::Parabolic ? Api::ShadowSource::Point : Api::ShadowSource::Spot;
@@ -164,8 +151,7 @@ namespace DCLF
 				if (!view)
 					continue;
 				Light::Volume volume;
-				for (std::uint32_t q = 0; q < 6; ++q)
-					volume.planes[q] = view->cull.plane[q];
+				volume.planes = view->cull.plane;
 				volume.mask = view->cull.mask & 0x3Fu;
 				sampled.volumes.push_back(volume);
 			}
@@ -177,30 +163,22 @@ namespace DCLF
 	std::uint32_t LocalShadowLights::SamplePointLights(Api::PointLight* a_out, std::uint32_t a_capacity)
 	{
 		std::uint32_t count = 0;
-		// A shadow light's values come from the light set.
-		const auto putShadow = [&](const RE::BSShadowLight* a_light, std::uint32_t a_maskIndex) {
-			const auto* values = ValuesOf(a_light);
-			if (count >= a_capacity || !values || !values->hasNiLight || values->hidden)
-				return;
-			auto& out = a_out[count++];
-			out.position[0] = values->position[0];
-			out.position[1] = values->position[1];
-			out.position[2] = values->position[2];
-			out.radius = values->radius;
-			const float scale = values->fade * values->lodDimmer;
-			out.color[0] = scale * values->diffuse[0];
-			out.color[1] = scale * values->diffuse[1];
-			out.color[2] = scale * values->diffuse[2];
-			out.shadowMaskIndex = a_maskIndex;
-			out.affectsLand = values->affectsLand;
-		};
 		if (const auto* selection = LightSelection::Get().Current(Scene::FrameView::Get().SceneStep()))
-			for (const auto& selected : selection->locals)
-				if (selected.light != selection->sun)
-					putShadow(selected.light, selected.maskIndex);
+			for (const auto& selected : selection->locals) {
+				const auto* values = ValuesOf(selected.light);
+				if (selected.light == selection->sun || count >= a_capacity || !values || !values->hasNiLight || values->hidden)
+					continue;
+				auto& out = a_out[count++];
+				std::ranges::copy(values->position, out.position);
+				out.radius = values->radius;
+				const float scale = values->fade * values->lodDimmer;
+				for (std::size_t c = 0; c < 3; ++c)
+					out.color[c] = scale * values->diffuse[c];
+				out.shadowMaskIndex = selected.maskIndex;
+				out.affectsLand = values->affectsLand;
+			}
 		auto plain = AdoptedPlainLights();
 		const bool blends = plain && SyncPlainLightTrack(*plain);
-		// Off the render thread, with none adopted yet, the lights are read where they are used.
 		if (!plain && !::RenderGraph::Engine::Native::RenderThread::OnRenderThread())
 			plain = CapturePlainLights(nullptr);
 		if (!plain)
@@ -219,7 +197,6 @@ namespace DCLF
 			std::ranges::for_each(plain->lights, put);
 			return count;
 		}
-		// The engine has no limit for the scene, so a full table leaves out the lights farthest from the eye.
 		const auto drawnEye = ::Snapshot::FrameCamera::DrawnEye();
 		const float eye[3]{ drawnEye.x, drawnEye.y, drawnEye.z };
 		for (const auto index : NearestLights(std::span<const PlainLights::Light>(plain->lights), eye, room))

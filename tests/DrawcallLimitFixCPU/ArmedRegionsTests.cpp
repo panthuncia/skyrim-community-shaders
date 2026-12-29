@@ -1,21 +1,12 @@
 // The readback regions' entries: each leaves once its own run is done, also when that run never commits again.
+#include "Check.h"
 #include "SceneRenderer/Render/Readback/ArmedRegions.h"
 
-#include <cstdio>
 #include <memory>
 #include <vector>
 
 namespace
 {
-	int failures = 0;
-	void Check(bool a_ok, const char* a_what)
-	{
-		if (!a_ok) {
-			std::printf("FAILED: %s\n", a_what);
-			++failures;
-		}
-	}
-
 	using Held = std::shared_ptr<int>;
 	using Regions = SceneRenderer::Draws::ArmedRegions<Held>;
 

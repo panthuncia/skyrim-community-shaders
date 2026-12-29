@@ -1,5 +1,3 @@
-// The choice of the deformed objects a run poses (RayPoses.h).
-
 #include "SceneRenderer/Render/Main/Resources.h"
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayPoses.h"
@@ -16,12 +14,11 @@
 
 namespace DCLF::Features::RayScene
 {
-	// A name of its own, because a unity build puts other files' anonymous namespaces beside this one.
 	namespace PoseChoice
 	{
 		constexpr std::uint32_t kPositionBytes = 12;
-		// Bones are blended around the eye. A vertex whose weights do not sum to one is pulled toward it or pushed away, by the error's share of the
-		// distance, as in the raster. So its pose is another one once the eye moved. It may be off by this share of the distance, which is a tenth of a pixel.
+		// Bones are blended around the eye. When weights do not sum to one, the vertex shifts by the error's share of its distance, as in the raster,
+		// so the pose changes as the eye moves. It may be off by this share of the distance, a tenth of a pixel.
 		constexpr float kMostOff = 1.0e-4f;
 
 		float Distance(const std::array<float, 3>& a_left, const float* a_right)
@@ -36,10 +33,7 @@ namespace DCLF::Features::RayScene
 			       a_left.lowered == a_right.lowered && (a_left.skin == a_right.skin || *a_left.skin == *a_right.skin);
 		}
 
-		/**
-		 * @brief Whether the wind's fade leaves nothing of it for the tree of a_body. The fade is measured from the tree's node, and what is known
-		 * here is its object, which has the node's place. A node somewhat nearer would have that small a part of the wind.
-		 */
+		/** @brief The fade is measured from the tree's node. Its object is all that is known here, which has the node's place. */
 		bool PastWind(const DrawnChanges& a_changes, const PoseRun& a_poses, const PoseCandidate& a_body)
 		{
 			const auto* placement = a_changes.Placement(a_body.key.skin->slot);
@@ -51,7 +45,6 @@ namespace DCLF::Features::RayScene
 			return Distance(a_poses.windEye, origin) > reach && Distance(a_poses.windEye, placement->bound) - placement->bound[3] > reach;
 		}
 
-		/** @brief Whether the wind's fade takes nothing from it for the tree of a_body. */
 		bool InFullWind(const DrawnChanges& a_changes, const PoseRun& a_poses, const PoseCandidate& a_body)
 		{
 			const auto* placement = a_changes.Placement(a_body.key.skin->slot);
@@ -62,7 +55,7 @@ namespace DCLF::Features::RayScene
 			return Distance(a_poses.windEye, origin) < full && Distance(a_poses.windEye, placement->bound) + placement->bound[3] < full;
 		}
 
-		/** @brief Whether nothing advances the clock of the job's tree. Trees that are not tree forms have the wind's shading too, and it holds them bent. */
+		/** @brief Trees that are not tree forms have the wind's shading too, and it holds them bent. */
 		bool ClockStands(const std::vector<std::uint32_t>& a_still, const DeformJob& a_job)
 		{
 			// The entry is the tree's slot plus one.
@@ -70,7 +63,7 @@ namespace DCLF::Features::RayScene
 			return a_job.tree && row + 1 < a_still.size() && (a_still[row] == a_job.generation || a_still[row + 1] == a_job.generation);
 		}
 
-		/** @brief How far the nearest part of a_body can be from the eye. 0 while it is not known. */
+		/** @brief The nearest a_body can be to the eye. 0 while it is not known. */
 		float NearestOf(const DrawnChanges& a_changes, const PoseRun& a_poses, const PoseCandidate& a_body)
 		{
 			const auto* placement = a_changes.Placement(a_body.key.skin->slot);
@@ -79,7 +72,6 @@ namespace DCLF::Features::RayScene
 			return std::max(0.0f, Distance(a_poses.eye, placement->bound) - placement->bound[3]);
 		}
 
-		/** @brief Whether a_body's bones have to be blended around the eye where it is now. */
 		bool EyeLeft(const DrawnChanges& a_changes, const PoseRun& a_poses, const PoseCandidate& a_body)
 		{
 			const float moved = Distance(a_body.pose->eye, a_poses.eye.data());
@@ -89,7 +81,6 @@ namespace DCLF::Features::RayScene
 			return error < 0.0f || moved * error > NearestOf(a_changes, a_poses, a_body) * kMostOff;
 		}
 
-		/** @brief Whether this run's pose of a_body may be another one than its positions have. */
 		bool Changed(const DrawnChanges& a_changes, const PoseRun& a_poses, const PoseCandidate& a_body)
 		{
 			const auto& pose = *a_body.pose;
@@ -113,7 +104,7 @@ namespace DCLF::Features::RayScene
 			return (radius + 1.0f) / (NearestOf(a_changes, a_poses, a_body) + 1.0f) * static_cast<float>(a_poses.stamp - a_body.pose->posed);
 		}
 
-		/** @brief Adds the build or the refit of a_body's structure to the run, in the last wave or a new one. */
+		/** @brief Adds the job to the last wave or a new one. */
 		void AppendBuild(PoseRun& a_poses, const PoseCandidate& a_body, bool a_update, std::uint64_t& a_scratch, std::uint32_t& a_wave)
 		{
 			const std::uint64_t bytes = a_update ? a_body.updateScratch : a_body.buildScratch;
@@ -168,13 +159,12 @@ namespace DCLF::Features::RayScene
 	{
 		DCLF_ZONE("CS.DCLF.RayScene.ChoosePoses");
 		using namespace PoseChoice;
-		// A refit keeps the tree of the pose it was built in, which serves another pose worse. So each run builds one anew, in turn, until
-		// none was refit since it was built.
+		// A refit keeps the tree of the pose it was built in, which serves another pose worse. So each run builds one refitted structure anew.
 		const PoseCandidate* oldest = nullptr;
 		const auto still = TreeWind::StillListings();
 		for (auto& body : a_poses.candidates) {
 			auto& pose = *body.pose;
-			// Dead trees have the wind's shading too, and no vertex that takes any of it.
+			// Dead trees have the wind's shading, but no vertex that takes any of it.
 			if (body.key.skin->sways && (pose.swayWeight.load(std::memory_order_relaxed) == 0.0f || (body.key.wind >= PoseKey::kCounts && PastWind(a_changes, a_poses, body)))) {
 				body.key.wind = PoseKey::kRest;
 				body.key.listing = 0;
@@ -188,8 +178,7 @@ namespace DCLF::Features::RayScene
 			if (body.proven && pose.refit && (!oldest || pose.built < oldest->pose->built))
 				oldest = &body;
 		}
-		// Those with a pose wait when there are more than the run takes: the ones that look smallest and waited least. What waits grows more
-		// urgent with every run, so none waits forever.
+		// When there are more than the run takes, those that look smallest and waited least wait. They grow more urgent, so none waits forever.
 		std::vector<std::pair<float, std::uint32_t>> due;
 		std::vector<std::uint8_t> late(a_poses.candidates.size()), changed(a_poses.candidates.size());
 		std::uint64_t wanted = 0;
@@ -235,7 +224,7 @@ namespace DCLF::Features::RayScene
 			pose.held = true;
 			pose.posed = a_poses.stamp;
 		}
-		// The poses name the runs that make them, and a run must not name them in turn.
+		// The poses name the runs that make them, so a run must not name them.
 		a_poses.candidates.clear();
 		a_poses.chosen.Open();
 	}

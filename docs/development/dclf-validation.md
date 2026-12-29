@@ -152,6 +152,7 @@ layer reads its own settings from the environment:
 
 - `VK_KHRONOS_VALIDATION_VALIDATE_CORE`, `VK_KHRONOS_VALIDATION_VALIDATE_SYNC` and `VK_KHRONOS_VALIDATION_GPUAV_ENABLE`, each `=1`, turn on core,
   synchronization and GPU-assisted validation.
+- On D3D12, `SARP_D3D12_GPU_VALIDATION=1` as well as `CS_ORG_NATIVE_VALIDATION=1` turns on GPU-based validation.
 - It stops after 10 reports of one id, which hides how many places have the fault. `VK_KHRONOS_VALIDATION_DUPLICATE_MESSAGE_LIMIT=400` raises that.
 
 Core validation must be clean. Check the menus, upscalers, frame generation, a resize and cell loads. Synchronization

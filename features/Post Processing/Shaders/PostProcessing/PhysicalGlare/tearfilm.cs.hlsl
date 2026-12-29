@@ -2,8 +2,6 @@
 
 #include "PostProcessing/PhysicalGlare/glare.hlsli"
 
-// The chain (Passes/PhysicalGlare.cpp) gives heap handles in the push block and the constants (PhysicalGlare::GlareCB)
-// from its latch.
 #define TEAR_FILM_RESOURCES(X)                    \
 	X(SRV, Texture2D<float2>, TexApertureBase, 0) \
 	X(UAV, RWTexture2D<float2>, RWTexAperture, 0) \

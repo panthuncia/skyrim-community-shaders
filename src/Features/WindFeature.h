@@ -52,25 +52,16 @@ struct WindFeature : Feature
 	/** @brief True when storm wind shifts are on (the page is loaded and enabled, and Shifts is on). */
 	[[nodiscard]] bool ShiftsActive() const { return loaded && settings.Enabled && settings.Shifts; }
 
-	/** @brief Whether snow and rain take an added drift: a setting asks for one, or one has built up. */
 	[[nodiscard]] bool DriftsPrecipitation() const { return PrecipitationActive() || hasDrift; }
 
 	/**
-	 * @brief Adds the shared wind's drift to a snow or rain emitter's values: the difference between our wind and the engine's, plus
-	 * the gust push, integrated over game time. Render thread.
-	 * @param a_rain True for rain, false for snow.
-	 * @param a_windVelocity The emitter's own wind, as the engine set it.
+	 * @brief Render thread. Adds the shared wind's drift to a snow or rain emitter: our wind minus the engine's, plus the gust push.
 	 * @param a_compositeOffset The emitter's scroll offset. Wraps at a_cubeSize.
 	 * @param a_frameVelocity The emitter's movement in the frame, the rain streaks' direction.
 	 */
 	void DriftPrecipitation(bool a_rain, const RE::NiPoint3& a_windVelocity, float a_cubeSize, RE::NiPoint3& a_compositeOffset, RE::NiPoint3& a_frameVelocity);
 
-	/**
-	 * @brief Advances the drift of the snow or rain to this render's game time and returns its velocity, world units per game second.
-	 * More calls at one time change nothing. Render thread.
-	 * @param a_rain True for rain, false for snow.
-	 * @param a_windVelocity The emitter's own wind, as the engine set it.
-	 */
+	/** @brief Render thread. Advances the drift to this render's game time and returns its velocity, in world units per game second. */
 	float2 StepPrecipitationDrift(bool a_rain, const RE::NiPoint3& a_windVelocity);
 
 private:
@@ -84,6 +75,6 @@ private:
 		double total[2]{};
 	};
 	Drift drifts[2];  // snow, rain
-	// An offset that has built up stays applied when the settings are turned off, so the snow and rain pattern does not jump.
+	// Stays applied when the settings are turned off, so the pattern does not jump.
 	bool hasDrift = false;
 };

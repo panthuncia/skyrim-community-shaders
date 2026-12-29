@@ -1,12 +1,12 @@
 // When an upscaler that was switched off is freed (UpscalerMemory): never while an evaluate of it can still run.
-
+#include "Check.h"
 #include "Features/Upscaling/UpscalerMemory.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
-#include <cstdio>
-#include <cstdlib>
 #include <deque>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -18,14 +18,6 @@
 namespace
 {
 	using Kind = UpscalerMemory::Kind;
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "UpscalerMemoryTests: %s\n", a_what);
-		std::abort();
-	}
 
 	struct Ended
 	{
@@ -111,52 +103,46 @@ namespace
 		std::deque<Ended> frees;
 		std::atomic<bool> stop{ false };
 		std::atomic<int> freed{ 0 };
-		const auto pop = [&](auto& a_queue, auto& a_out) {
-			const std::scoped_lock lock(mutex);
-			if (a_queue.empty())
-				return false;
-			a_out = std::move(a_queue.front());
-			a_queue.pop_front();
-			return true;
+		// Hands a queue's items on until the test stops and the queue is empty.
+		const auto serve = [&](auto& a_queue, auto&& a_handle) {
+			while (true) {
+				std::unique_lock lock(mutex);
+				if (a_queue.empty()) {
+					if (stop)
+						return;
+					lock.unlock();
+					std::this_thread::yield();
+					continue;
+				}
+				auto item = std::move(a_queue.front());
+				a_queue.pop_front();
+				lock.unlock();
+				a_handle(item);
+			}
 		};
 		std::vector<std::thread> threads;
 		for (int i = 0; i < 2; ++i)
 			threads.emplace_back([&] {
-				std::pair<Kind, std::shared_ptr<const UpscalerMemory::Use>> work;
-				while (true) {
-					if (!pop(queue, work)) {
-						if (stop)
-							return;
-						std::this_thread::yield();
-						continue;
-					}
-					auto& feature = features[static_cast<std::size_t>(work.first)];
-					work.second->Record([&] {
+				serve(queue, [&](auto& a_work) {
+					auto& feature = features[static_cast<std::size_t>(a_work.first)];
+					a_work.second->Record([&] {
 						feature.made = true;
 						++feature.gpu;
 					});
 					std::this_thread::yield();
 					Require(feature.made, "the feature stays while the GPU runs an evaluate of it");
 					--feature.gpu;
-					work.second.reset();
-				}
+				});
 			});
 		threads.emplace_back([&] {
-			Ended ended{};
-			while (true) {
-				if (!pop(frees, ended)) {
-					if (stop)
-						return;
-					std::this_thread::yield();
-					continue;
-				}
-				memory.Free(ended.kind, ended.use, [&] {
-					auto& feature = features[static_cast<std::size_t>(ended.kind)];
+			serve(frees, [&](const Ended& a_ended) {
+				memory.Free(a_ended.kind, a_ended.use, [&] {
+					auto& feature = features[static_cast<std::size_t>(a_ended.kind)];
 					Require(feature.gpu == 0, "nothing is freed while the GPU runs an evaluate of it");
 					feature.made = false;
 					++freed;
 				});
-			}
+			});
 		});
 		std::minstd_rand random(7);
 		for (int frame = 0; frame < 50000; ++frame) {
@@ -186,8 +172,7 @@ namespace
 			thread.join();
 		Require(freed > 0, "something was freed");
 		memory.KeepOnly(std::nullopt);
-		for (const auto& ended : Take(memory))
-			memory.Free(ended.kind, ended.use, [&] { features[static_cast<std::size_t>(ended.kind)].made = false; });
+		std::ranges::copy(Take(memory), std::back_inserter(frees));
 		for (const auto& ended : frees)
 			memory.Free(ended.kind, ended.use, [&] { features[static_cast<std::size_t>(ended.kind)].made = false; });
 		for (const auto& feature : features)
@@ -199,5 +184,4 @@ int main()
 {
 	Orders();
 	Threads();
-	return 0;
 }

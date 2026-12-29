@@ -1,5 +1,3 @@
-// The simulation publication's scene family: the scene's records, kept from events, and the tables a lane makes of them. See ScenePublish.h.
-
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/SceneLightLane.h"
 #include "SceneRenderer/Gpu/SceneTreeLane.h"
@@ -24,7 +22,6 @@
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Simulation/Lane/Lane.h"
-#include "Simulation/Publication.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/MenuState.h"
@@ -33,31 +30,18 @@
 #include <ORGModuleServices/Async/InboxQueue.h>
 #include <ORGModuleServices/Async/ThreadLogs.h>
 
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <bit>
-#include <chrono>
-#include <cmath>
-#include <cstring>
-#include <deque>
-#include <limits>
-#include <mutex>
-#include <thread>
-
 namespace SceneRenderer::ScenePublish
 {
 	namespace
 	{
 		using Simulation::Publication::Family;
 
-		// The numbers of the [SimPub] line.
+		// For the [SimPub] line.
 		struct
 		{
 			std::atomic<std::uint64_t> passes{ 0 }, passNs{ 0 }, passMaxNs{ 0 };
-			// The tables' cuts, and how long one waits for its table.
 			std::atomic<std::uint64_t> cuts{ 0 }, tableNs{ 0 }, tableMaxNs{ 0 };
-			std::array<std::atomic<std::uint64_t>, 3> readMissing{};  // rows without another half, by ReadKind
+			std::array<std::atomic<std::uint64_t>, 3> readMissing{};  // by ReadKind: rows without another half
 			std::atomic<std::uint64_t> lightsMissing{ 0 };
 		} g_stats;
 
@@ -71,7 +55,6 @@ namespace SceneRenderer::ScenePublish
 		return a_reference == player || (a_type >= RE::FormType::ProjectileMissile && a_type <= RE::FormType::ProjectileBarrier);
 	}
 
-	/** @brief What composing reads of a geometry. */
 	struct GeometryInputs
 	{
 		GeometryValues pointers;
@@ -87,15 +70,15 @@ namespace SceneRenderer::ScenePublish
 			kAlphas,
 			kGeometries,
 			kPlacements,
-			kColours  // the shared ones that external emittance points at
+			kColours  // that external emittance points at
 		};
 	};
 
 	namespace
 	{
-		// ---- Composing an entry's other half from the values (no engine reads) ----
+		// ---- Composing an entry's other half, without engine reads ----
 
-		/** @brief The keys an entry's other half reads, by role. */
+		/** @brief By role, the keys an entry's other half reads. */
 		struct EntryKeys
 		{
 			enum Role : std::size_t
@@ -119,7 +102,7 @@ namespace SceneRenderer::ScenePublish
 		bool Fades(const PropertyValues& a_property) { return a_property.material.alpha < 1.0f; }
 		bool Blends(const AlphaValues& a_alpha) { return (a_alpha.flags & 1) != 0; }
 
-		/** @brief Finds nodes of values that don't change meanwhile. The parts of one object, which come together, ask for the same few. */
+		/** @brief The parts of one object come together and ask for the same few nodes. */
 		struct NodeReads
 		{
 			const SceneValues& values;
@@ -136,7 +119,7 @@ namespace SceneRenderer::ScenePublish
 			std::size_t next = 0;
 		};
 
-		/** @brief The fade node row of a property (LodFadeNodeOf). False when its fade node has no values. */
+		/** @brief LodFadeNodeOf's row. False when the fade node has no values. */
 		bool FadeRow(NodeReads& a_nodes, const PropertyValues* a_property, float (&a_out)[4])
 		{
 			// The engine's readers treat its shared empty node as none.
@@ -155,9 +138,9 @@ namespace SceneRenderer::ScenePublish
 		}
 
 		/**
-		* @brief An entry's other half from a_values: false when one it needs is missing. Mirrors FrameValues' StoreListedRoot, StoreFadeNode
-		* and StoreForwardSort, which still read the engine for the first person. CS_DCLF_VALUE_CHECK=n compares the two at every n-th cut.
-		*/
+		 * @brief An entry's other half: false when a value it needs is missing. Mirrors FrameValues' StoreListedRoot, StoreFadeNode and
+		 * StoreForwardSort, which read the engine for the first person. CS_DCLF_VALUE_CHECK=n compares the two at every n-th cut.
+		 */
 		bool Compose(const SceneValues& a_values, NodeReads& a_nodes, const void* a_geometry, const void* a_listedRoot, bool a_layer, OtherHalf& a_out, EntryKeys& a_keys)
 		{
 			a_keys = {};
@@ -170,7 +153,6 @@ namespace SceneRenderer::ScenePublish
 			const auto& geometry = inputs->pointers;
 			a_keys.keys[EntryKeys::kProperty] = geometry.property;
 			a_keys.keys[EntryKeys::kAlpha] = geometry.alpha;
-			// The sun entry: the listed root's bound, or an unbounded sphere.
 			const auto* root = a_listedRoot ? a_nodes.Find(a_listedRoot) : nullptr;
 			if (a_listedRoot && !root)
 				return false;
@@ -178,7 +160,6 @@ namespace SceneRenderer::ScenePublish
 				std::memcpy(a_out.half, root->bound, sizeof(root->bound));
 			else
 				std::ranges::copy(kUnboundedSunEntry, a_out.half);
-			// The fade node.
 			const auto* property = geometry.property ? a_values.Find<SceneValues::kProperties>(geometry.property) : nullptr;
 			if (geometry.property && !property)
 				return false;
@@ -188,8 +169,7 @@ namespace SceneRenderer::ScenePublish
 			if (!FadeRow(a_nodes, property, fadeRow))
 				return false;
 			std::memcpy(a_out.half + 4, fadeRow, sizeof(fadeRow));
-			// The forward sort: a blended or fading part sorts at its ordered node's centre, or with its root's parts at the fade node's
-			// centre, last child first.
+			// A blended or fading part sorts at its ordered node's centre, or with its root's parts at the fade node's centre, last child first.
 			bool blended = false;
 			if (geometry.alpha) {
 				const auto* alpha = a_values.Find<SceneValues::kAlphas>(geometry.alpha);
@@ -230,7 +210,6 @@ namespace SceneRenderer::ScenePublish
 				}
 			} else
 				a_keys.keys[EntryKeys::kSort] = inputs->place.ordered;
-			// The layer's fade node.
 			if (a_layer && geometry.layer) {
 				a_keys.keys[EntryKeys::kLayer] = geometry.layer;
 				const auto* layer = a_values.Find<SceneValues::kProperties>(geometry.layer);
@@ -247,41 +226,40 @@ namespace SceneRenderer::ScenePublish
 
 		// ---- The lane's state: its copy of the values, and the kept set composed from it ----
 
-		/** @brief An entry of the kept set, and its other half as it was composed last. */
 		struct KeptEntry
 		{
 			EntryKey key;
 			EntryKeys keys;
 			OtherHalf value;
-			std::uint64_t install = 0;  // the last set that had it. 0: none here
+			std::uint64_t install = 0;  // the last set that had it, 0 for none
 			bool layer = false;
 			bool valid = false;
 		};
 
-		/** @brief The lane's own: only its pass has one (ComposerPass), and everything that reads or changes it takes it from there. */
+		/** @brief The lane's own. Only its pass has one (ComposerPass) and hands it down. */
 		struct State
 		{
 			ValueCopies<SceneValues> copies;
-			std::shared_ptr<const SceneValues> sealed;  // the last one
-			std::shared_ptr<const Kept> kept;           // the installed set, which holds the objects that its entries name
-			// Its entries. One that the next set has as well keeps its place.
+			std::shared_ptr<const SceneValues> sealed;
+			std::shared_ptr<const Kept> kept;  // the installed set, which holds the objects its entries name
+			// An entry that the next set has too keeps its place.
 			std::vector<KeptEntry> entries;
-			std::vector<std::uint32_t> free;  // places without an entry
+			std::vector<std::uint32_t> free;
 			ankerl::unordered_dense::map<EntryKey, std::uint32_t, EntryKeyHash> at;
 			ankerl::unordered_dense::map<const void*, std::vector<std::uint32_t>> index;  // a value's key -> the entries that read it
 			std::uint64_t installs = 0;
 			ankerl::unordered_dense::set<const void*> changed;  // move keys of entries whose value changed since the last table
 			std::uint64_t number = 0;                           // the last table's
-			std::uint64_t placementWrites = 0;                  // Placement::write of the last one
-			std::shared_ptr<const SceneTable> newest;           // the last table
+			std::uint64_t placementWrites = 0;                  // the last Placement::write
+			std::shared_ptr<const SceneTable> newest;
 			ValueLane::Latest latest;
 			std::vector<const void*> written;                                  // what latest changed that other halves read, not composed yet
-			ankerl::unordered_dense::map<const void*, std::uint64_t> colours;  // Sky's, each with the order of the read it has
-			std::vector<const void*> placed;                                   // the geometries whose values came since their sort place was looked for
+			ankerl::unordered_dense::map<const void*, std::uint64_t> colours;  // Sky's, each with the order of its read
+			std::vector<const void*> placed;                                   // geometries whose values came since their sort place was looked for
 		};
-		// Messages for the tree or values from the hooks wait: a pass is wanted.
+		// Messages or values from the hooks wait.
 		std::atomic<bool> g_dirtyPending{ false };
-		// To the lane: the newest kept set that the sampling job handed over. To the main thread, for NewestTable: the newest table.
+		// To the lane, from the sampling job. The other slot gives the main thread the newest table (NewestTable).
 		RenderGraph::Frame::LatestSlot<std::shared_ptr<const Kept>, RenderGraph::Frame::WholeValue>& KeptSlot()
 		{
 			static auto* slot = new RenderGraph::Frame::LatestSlot<std::shared_ptr<const Kept>, RenderGraph::Frame::WholeValue>();
@@ -309,7 +287,6 @@ namespace SceneRenderer::ScenePublish
 			}
 		}
 
-		/** @brief One entry composed again, before it is applied to the state. */
 		struct Composed
 		{
 			OtherHalf value;
@@ -318,10 +295,9 @@ namespace SceneRenderer::ScenePublish
 		};
 
 		/**
-		* @brief a_composed into the state. True when the entry's value changed. One that can't be composed keeps its last value, as its rows
-		* do, and there is nothing to sample them again for yet. A row with no last value was sampled with neutral ones meanwhile, so the next
-		* value counts as a change even when it equals the last.
-		*/
+		 * @brief True when the entry's value changed. One that can't be composed keeps its last value, as its rows do. A row with no last value was
+		 * sampled with neutral ones meanwhile, so the next value counts as a change even when it equals the last.
+		 */
 		bool Apply(State& a_state, std::uint32_t a_entry, const Composed& a_composed)
 		{
 			auto& entry = a_state.entries[a_entry];
@@ -339,7 +315,7 @@ namespace SceneRenderer::ScenePublish
 			return changed;
 		}
 
-		/** @brief a_entries composed and applied, in parallel when many. a_changed(entry) for those whose value changed. */
+		/** @brief In parallel when many. a_changed(entry) for those whose value changed. */
 		template <class Changed>
 		void ComposeAll(State& a_state, const std::vector<std::uint32_t>& a_entries, Changed&& a_changed)
 		{
@@ -380,7 +356,6 @@ namespace SceneRenderer::ScenePublish
 			});
 		}
 
-		/** @brief The entries that read a_keys, composed again. */
 		void ComposeAgain(State& a_state, const std::vector<const void*>& a_keys)
 		{
 			static std::vector<std::uint32_t> entries;  // the lane's
@@ -394,13 +369,13 @@ namespace SceneRenderer::ScenePublish
 		}
 
 		/**
-		* @brief Installs a new kept set. An entry the last set held keeps its value unless a_keys has one of its records. The rest are
-		* composed, and count as changed: their rows may have been sampled from a table before this one.
-		*/
+		 * @brief Installs a new kept set. An entry the last set held keeps its value unless a_keys has one of its records. The others count as
+		 * changed: their rows may have been sampled from a table before this one.
+		 */
 		void Install(State& a_state, std::shared_ptr<const Kept> a_kept, const std::vector<const void*>& a_keys)
 		{
 			ComposeAgain(a_state, a_keys);
-			// The last set until its entries that this one drops are gone: it holds what they name.
+			// Kept until the entries this set drops are gone: it holds what they name.
 			const auto last = std::exchange(a_state.kept, std::move(a_kept));
 			const auto install = ++a_state.installs;
 			std::vector<std::uint32_t> fresh;
@@ -437,12 +412,10 @@ namespace SceneRenderer::ScenePublish
 			ComposeAll(a_state, fresh);
 		}
 
-		// ---- The lane: takes the hooks' messages and values, composes what reads them and makes the tables, off the main thread ----
+		// ---- The lane: composes what reads the hooks' messages and values, and makes the tables, off the main thread ----
 
-		// A pass is queued.
 		std::atomic<bool> g_woken{ false };
-		// The last pass's start. Writes within kPassGapNs of it wait for a later write or the next cut, so a burst of writes
-		// makes a few passes, not one per write.
+		// Writes within kPassGapNs of the last pass's start wait for a later write or the next cut, so a burst makes a few passes.
 		std::atomic<std::uint64_t> g_lastPassNs{ 0 };
 		constexpr std::uint64_t kPassGapNs = 250'000;
 
@@ -456,19 +429,19 @@ namespace SceneRenderer::ScenePublish
 			return lane;
 		}
 
-		/** @brief A delayed wake or a pass with more to do: a pass for what waits, whatever the gap. */
+		/** @brief A pass for what waits, whatever the gap. */
 		void WakeWaiting()
 		{
 			if (g_dirtyPending.load(std::memory_order_acquire) && !g_woken.exchange(true, std::memory_order_acq_rel))
 				(void)ComposerLane().Notify();
 		}
 
-		// A wake is posted for the gap's end: the last writes of a burst are composed then, not at the next cut.
+		// Posted for the gap's end, so the last writes of a burst are composed then, not at the next cut.
 		std::atomic<bool> g_delayedWake{ false };
-		// A wake is posted while the scene tree keeps objects that left the world.
+		// Posted while the scene tree keeps objects that left the world.
 		std::atomic<bool> g_tidyWake{ false };
 
-		/** @brief A hook sent a message or logged a value. Any thread. */
+		/** @brief Any thread, after a hook sent a message or logged a value. */
 		void Wake()
 		{
 			// Pairs with TakeWrites': either the lane finds what was sent before this, or the flag is seen down and goes up again.
@@ -491,7 +464,6 @@ namespace SceneRenderer::ScenePublish
 				(void)ComposerLane().Notify();
 		}
 
-		/** @brief The main thread's cut, on its way to the lane. */
 		struct Cut
 		{
 			std::shared_ptr<Promised<SceneTable>> table;
@@ -499,26 +471,25 @@ namespace SceneRenderer::ScenePublish
 		};
 		org::async::InboxQueue<Cut>& Cuts()
 		{
-			// Never destroyed, as the lane.
 			static auto* cuts = new org::async::InboxQueue<Cut>();
 			return *cuts;
 		}
-		// Cuts sent and not taken by the lane yet: its long work stops for them.
+		// Sent and not taken by the lane yet: its long work stops for them.
 		std::atomic<std::uint32_t> g_cutsWaiting{ 0 };
 		bool CutsWait() { return g_cutsWaiting.load(std::memory_order_relaxed) != 0; }
 
-		// The colours that external emittance points at (AE 105659): Sky's, regions' and light forms'. The engine writes them in place. A few fixed addresses.
+		// A colour that external emittance points at (AE 105659): Sky's, a region's or a light form's. The engine writes these few in place.
 		struct ColourWrite
 		{
 			const void* key = nullptr;
-			std::uint64_t order = 0;  // taken after the engine's write and before the read: the highest one has seen the last write
+			std::uint64_t order = 0;  // taken between the engine's write and the read: the highest has seen the last write
 			std::array<float, 3> colour{};
 		};
 		struct ColourTag;
 		using ColourLogs = org::async::ThreadLogs<ColourTag, ColourWrite>;
 		std::atomic<std::uint64_t> g_colourOrder{ 0 };
 
-		/** @brief The newest values' changes, into the copies that the tables are made of. */
+		/** @brief Writes the newest values' changes into the copies the tables are made of. */
 		struct Changes
 		{
 			State& state;
@@ -551,7 +522,7 @@ namespace SceneRenderer::ScenePublish
 			}
 
 		private:
-			/** @brief Whether Compose makes the same of both. A fade or a material's alpha that changes every update seldom does more than that. */
+			/** @brief Whether Compose makes the same of both. A fade or an alpha that changes every update seldom does more. */
 			static bool ComposesAlike(const NodeValues& a_one, const NodeValues& a_two)
 			{
 				return !std::memcmp(a_one.bound, a_two.bound, sizeof(a_one.bound)) && a_one.lodType == a_two.lodType && a_one.ignoreFade == a_two.ignoreFade && Fades(a_one) == Fades(a_two);
@@ -569,7 +540,7 @@ namespace SceneRenderer::ScenePublish
 			}
 		};
 
-		/** @brief Where the geometries sort that were moved, or whose values came, since the last call. One that left sorts where it did. */
+		/** @brief Sort places of the geometries that moved, or whose values came, since the last call. One that left keeps its place. */
 		void TakeSortPlaces(State& a_state)
 		{
 			auto& tree = TreeLane::LaneTree();
@@ -580,7 +551,6 @@ namespace SceneRenderer::ScenePublish
 				return;
 			auto& copies = a_state.copies;
 			tree.Last().SortPlaces(moved, [&](const void* a_geometry, const SortPlace& a_place) {
-				// One without values yet is in placed when they come.
 				const auto* held = copies.Written().Find<SceneValues::kGeometries>(a_geometry);
 				if (!held || held->place == a_place)
 					return;
@@ -601,16 +571,13 @@ namespace SceneRenderer::ScenePublish
 			});
 		}
 
-		/**
-		* @brief The messages and the values that came since the last call, into the lane's own, while a_more(). False with messages left. a_tidy:
-		* also what nobody waits for (TreeLane::Pass).
-		*/
+		/** @brief Takes the messages and values that came, while a_more(). False with messages left. a_tidy: as TreeLane::Pass. */
 		bool TakeWrites(State& a_state, const std::function<bool()>& a_more, bool a_tidy)
 		{
 			g_dirtyPending.store(false, std::memory_order_relaxed);
 			std::atomic_thread_fence(std::memory_order_seq_cst);  // see Wake
-			// In this order: every attach numbered below the floor is among the messages, and whatever an object's hooks logged before its detach's
-			// message was sent doesn't come before that message.
+			// In this order: every attach numbered below the floor is among the messages, and what an object's hooks logged before its detach's message
+			// was sent doesn't come before that message.
 			const auto floor = SceneCapture::SequenceFloor();
 			ValueLane::Logs::Mark();
 			Changes changes{ a_state };
@@ -629,7 +596,6 @@ namespace SceneRenderer::ScenePublish
 			return done;
 		}
 
-		/** @brief What was taken since the last call, composed. */
 		void ComposeWritten(State& a_state)
 		{
 			std::ranges::sort(a_state.written);
@@ -643,7 +609,7 @@ namespace SceneRenderer::ScenePublish
 
 		void MakeTables(State& a_state);
 
-		/** @brief One pass of the lane: the tables of the cuts that wait, then what the hooks sent since. */
+		/** @brief The tables of the cuts that wait, then what the hooks sent since. */
 		void ComposerPass()
 		{
 			// Never destroyed: nothing may release engine objects at the process's end.
@@ -664,8 +630,8 @@ namespace SceneRenderer::ScenePublish
 					WakeWaiting();
 				}
 			}
-			// What left the world is let go of only by a pass, a level of each subtree at a time (SceneTree::LookAtKept), and only hooks wake
-			// passes. Out of the world nothing sends, so while the tree keeps anything the lane wakes itself, or the menu keeps the world's objects.
+			// What left the world is let go of only by a pass, a level of each subtree at a time (SceneTree::TidyKept), and out of the world nothing
+			// sends. So the lane wakes itself while the tree keeps anything, or the menu keeps the world's objects.
 			if (const auto& tree = TreeLane::LaneTree(); (tree.Kept() || tree.Ending() || tree.Waiting()) && !g_tidyWake.exchange(true, std::memory_order_acq_rel))
 				RenderGraph::Frame::DetachAfter(std::chrono::milliseconds(TreeLane::Types::kRound), RenderGraph::Frame::Executor::Preparation, "CS.SimPub.Scene tidy", [] {
 					g_tidyWake.store(false, std::memory_order_release);
@@ -677,7 +643,6 @@ namespace SceneRenderer::ScenePublish
 			Util::AtomicMax(g_stats.passMaxNs, ns);
 		}
 
-		/** @brief The table of the writes before the cuts that were taken, and of any that came since. */
 		std::shared_ptr<const SceneTable> MakeTable(State& a_state)
 		{
 			(void)TakeWrites(a_state, [] { return true; }, false);
@@ -693,7 +658,6 @@ namespace SceneRenderer::ScenePublish
 				table->placed = { written, &written->keys[SceneValues::kPlacements] };
 				table->changed = std::make_shared<const std::vector<const void*>>(std::exchange(a_state.changed, {}).extract());
 			} else {
-				// The same one, with the later floor.
 				table->placed = last->placed;
 				table->changed = last->changed;
 			}
@@ -705,9 +669,9 @@ namespace SceneRenderer::ScenePublish
 			return table;
 		}
 
-		std::uint64_t g_checkValuesEvery = 0;  // CS_DCLF_VALUE_CHECK, set at install: at every so many seals
+		std::uint64_t g_checkValuesEvery = 0;  // CS_DCLF_VALUE_CHECK: at every so many seals
 
-		/** @brief The lane: one table for the cuts that wait. Their readers start from here. */
+		/** @brief One table for the cuts that wait. Their readers start from here. */
 		void MakeTables(State& a_state)
 		{
 			(void)ShareTable(Cuts(), [&](const std::vector<Cut>& a_cuts) {
@@ -727,9 +691,9 @@ namespace SceneRenderer::ScenePublish
 		std::atomic<std::uint64_t> g_cutNumber{ 0 };
 
 		/**
-		* @brief Main thread, at a take: the game is paused or its time is frozen, so no step comes that would seal, and none is out whose writers
-		* may be at the lights. Not under a loading screen, where other threads build the scene.
-		*/
+		 * @brief Main thread, at a take. Paused, or with its time frozen: no step comes that would seal, and none is out whose writers may be at the
+		 * lights. Not under a loading screen, where other threads build the scene.
+		 */
 		bool StandsStill()
 		{
 			auto* ui = CS_ENGINE_READ(UI, Other, RE::UI::GetSingleton());
@@ -738,9 +702,9 @@ namespace SceneRenderer::ScenePublish
 		}
 
 		/**
-		* @brief The family's part of a step (Publication::Hooks::take): the lights. Main thread, at the lane's seal and at the takes between
-		* seals. A game that stands still seals them at each take: a plugin's menu can change a light there.
-		*/
+		 * @brief The family's part of a step (Publication::Hooks::take): the lights. Main thread, at the lane's seal and at the takes between. While
+		 * the game stands still each take seals them, since a plugin's menu can change a light there.
+		 */
 		std::shared_ptr<const void> Take(bool a_seal, [[maybe_unused]] std::uint64_t a_step)
 		{
 			if (a_seal) {
@@ -794,7 +758,7 @@ namespace SceneRenderer::ScenePublish
 			return ChainState::Known;
 		if (Missing(a_geometry) == ChainState::OutOfWorld)
 			return ChainState::OutOfWorld;
-		// The geometry came to hang elsewhere, and its old root left: the next plan names the new one.
+		// The geometry hangs elsewhere now and its old root left: the next plan names the new one.
 		return a_listedRoot && !values->Find<SceneValues::kNodes>(a_listedRoot) ? Missing(a_listedRoot) : ChainState::Unknown;
 	}
 
@@ -844,8 +808,7 @@ namespace SceneRenderer::ScenePublish
 		const auto* placement = values->Find<SceneValues::kPlacements>(a_geometry);
 		if (!placement)
 			return Missing(a_geometry);
-		// Seeded before the world update: its transform is the one it was loaded with (identity at the origin) or an earlier place, and its
-		// bones were read before it too, so nothing is drawn from it.
+		// Seeded before the world update: its transform is the one it was loaded with or an earlier place, so nothing is drawn from it.
 		if (!placement->worldUpdated)
 			return ChainState::Pending;
 		a_out = &placement->values;
@@ -949,7 +912,7 @@ namespace SceneRenderer::ScenePublish
 				a_out.keys.push_back(a_out.owner);
 			return ChainState::OutOfWorld;
 		}
-		// No reference: its writers publish it under the nodes above it.
+		// Without a reference, its writers publish it under the nodes above it.
 		if (a_out.keys.size() == 1)
 			a_out.keys.insert(a_out.keys.end(), above.begin(), above.end());
 		if (ordered)
@@ -981,7 +944,7 @@ namespace SceneRenderer::ScenePublish
 	{
 		if (!a_node)
 			return;
-		// A write hook: its reads are on the writer's thread. So are those of the hooks below.
+		// These hooks' reads are on the writer's thread.
 		const Engine::LiveReads::HookScope hook;
 		ValueLane::PublishKey(a_node, true);
 		LightLane::Refresh(a_node);
@@ -1048,8 +1011,7 @@ namespace SceneRenderer::ScenePublish
 	void NearestGatesOf(std::span<const void* const> a_objects, std::uint32_t (*a_test)(const void* a_context, const void* a_node), const void* a_context,
 		std::span<NearestGate> a_out)
 	{
-		// What GateFactsOf's walk finds from an entry up: the nearest hit and the farthest node it visits (the entry included), the steps
-		// to the top, and whether the top is in the world.
+		// From an entry up, itself included: the nearest hit, the farthest node, the steps to the top and whether the top is in the world.
 		struct Above
 		{
 			const void* last = nullptr;
@@ -1060,7 +1022,6 @@ namespace SceneRenderer::ScenePublish
 		thread_local ankerl::unordered_dense::map<std::uint32_t, Above> memo;
 		thread_local std::vector<std::uint32_t> walk;
 		memo.clear();
-		// Before the version, as in GateFactsOf.
 		const bool applied = TreeLane::Applied() >= g_cutNumber.load(std::memory_order_acquire);
 		const auto tree = TreeLane::Read();
 		const auto testOf = [&](const auto& a_entry) { return a_entry.gate ? a_test(a_context, a_entry.key) : kNoGateHit; };
@@ -1103,7 +1064,7 @@ namespace SceneRenderer::ScenePublish
 				const Above up = aboveOf(entry->parent);  // lifetime-ok: a tree entry's index
 				world = up.world;
 				if (up.steps + 1 > Engine::kMaxParentDepth) {
-					// The chain is cut short of the top: walk it as GateFactsOf does.
+					// Cut short of the top: walk it as GateFactsOf does.
 					world = tree->Above(*entry, Engine::kMaxParentDepth, [&](const auto& a_node) {
 						if (out.hit == kNoGateHit)
 							out.hit = testOf(a_node);
@@ -1195,15 +1156,15 @@ namespace SceneRenderer::ScenePublish
 			}
 		};
 
-		// The Particles job: the keys its systems' updates named, published at its end.
+		// The keys that the Particles job's system updates named, published at its end.
 		std::atomic<std::uint32_t> g_inParticlesJob{ 0 };
 		struct ParticleTag;
 		using ParticleLogs = org::async::ThreadLogs<ParticleTag, ParticleKey>;
 
 		/**
-		* @brief What a particle system's update wrote: the bounds of its reference's objects or, without one, its own and those of the nodes above it.
-		* Under a root outside the world it is the particle manager's, which updates all that the root holds.
-		*/
+		 * @brief What a particle system's update wrote: the bounds of its reference's objects or, without one, its own and those of the nodes
+		 * above it. Under a root outside the world it is the particle manager's, which updates all that the root holds.
+		 */
 		void ParticleKeys(const RE::NiAVObject& a_system, std::vector<ParticleKey>& a_out)
 		{
 			const auto from = a_out.size();
@@ -1234,8 +1195,8 @@ namespace SceneRenderer::ScenePublish
 			if (g_inParticlesJob.fetch_sub(1, std::memory_order_acq_rel) != 1)
 				return;
 			std::vector<ParticleKey> keys;
-			// TakeAll allows one collector, and two jobs can't overlap: the engine starts an update's job lists only after its wait for the
-			// last update's has seen every list end (the lane's join is that wait), and Particles is one job of one list.
+			// TakeAll allows one collector, and two jobs can't overlap: the engine starts an update's job lists only after the last update's all ended
+			// (the lane's join is that wait), and Particles is one job of one list.
 			(void)ParticleLogs::TakeAll([&](const ParticleKey& a_key, std::span<const std::byte>) { keys.push_back(a_key); });
 			std::ranges::sort(keys);
 			keys.erase(std::ranges::unique(keys).begin(), keys.end());
@@ -1254,8 +1215,8 @@ namespace SceneRenderer::ScenePublish
 		if (g_inParticlesJob.load(std::memory_order_acquire)) {
 			for (const auto& key : t_keys)
 				(void)ParticleLogs::Append(key);
-			// The job may have taken its keys before these were in: then they are published here too. A read-modify-write, so that the job's
-			// end either comes later and sees the keys, or is seen here.
+			// The job may have taken its keys before these were in: then they are published here too. A read-modify-write, so that the job's end
+			// either comes later and sees the keys, or is seen here.
 			if (g_inParticlesJob.fetch_add(0, std::memory_order_acq_rel))
 				return;
 		}
@@ -1271,10 +1232,7 @@ namespace SceneRenderer::ScenePublish
 			return a_node && state && state->shadowSceneNode[0] == a_node;
 		}
 
-		/**
-		* @brief SWF_HOOK_PROPERTIES_SET_FADE_NODE's POST: the fade node of every shader property under the object was set (an arrow that sticks
-		* in an actor takes the actor's). The properties' fade nodes are taken now, on the writing thread.
-		*/
+		/** @brief SWF_HOOK_PROPERTIES_SET_FADE_NODE's POST: an arrow that sticks in an actor takes the actor's fade node. Taken on the writing thread. */
 		void OnPropertiesSetFadeNode(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			auto* object = SceneWriter::Arg<RE::NiAVObject*>(a_event, 1);
@@ -1294,7 +1252,7 @@ namespace SceneRenderer::ScenePublish
 		/** @brief SWF_HOOK_CELL_LIGHT_COLORS' POST, on the cell job's thread. */
 		void OnCellLightColors(const SWF_EventHeader* a_event, std::uintptr_t*, void*) { LightLane::CellColours(SceneWriter::Arg<void*>(a_event, 0)); }
 
-		/** @brief ShadowSceneNode::AddLight (NiLight, params) returned the light it queued. */
+		/** @brief ShadowSceneNode::AddLight (NiLight, params). */
 		void OnAddLight(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			if (!MainScene(SceneWriter::Arg<void*>(a_event, 0)))
@@ -1302,14 +1260,14 @@ namespace SceneRenderer::ScenePublish
 			LightLane::Track(reinterpret_cast<RE::BSLight*>(reinterpret_cast<const SWF_CallEvent*>(a_event)->result));
 		}
 
-		/** @brief ShadowSceneNode::AddLight (BSLight) queued an existing light. */
+		/** @brief ShadowSceneNode::AddLight (BSLight). */
 		void OnAddBSLight(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			if (MainScene(SceneWriter::Arg<void*>(a_event, 0)))
 				LightLane::Track(SceneWriter::Arg<RE::BSLight*>(a_event, 1));
 		}
 
-		/** @brief ShadowSceneNode::RemoveLight (BSLight): PRE notes whether the node takes removals now (allowLightRemoveQueues), POST forgets the light. */
+		/** @brief ShadowSceneNode::RemoveLight (BSLight): PRE notes whether the node takes removals now (allowLightRemoveQueues). */
 		void OnRemoveLight(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			auto* node = SceneWriter::Arg<std::byte*>(a_event, 0);
@@ -1387,7 +1345,7 @@ namespace SceneRenderer::ScenePublish
 
 	namespace
 	{
-		// The detach this thread is in takes a listed child from its parent.
+		// The listed child that this thread's detach takes from its parent.
 		thread_local const RE::NiAVObject* t_listedLeaves = nullptr;
 	}
 
@@ -1396,7 +1354,7 @@ namespace SceneRenderer::ScenePublish
 		if (!a_child)
 			return;
 		const Engine::LiveReads::HookScope hook;
-		// A child in a portal graph's always-render list stays in the world without a parent: the engine draws it from the list.
+		// The engine draws a child in a portal graph's always-render list from there, so it stays in the world without a parent.
 		const bool listed = AlwaysRender::Listed(a_child);
 		t_listedLeaves = listed ? a_child : nullptr;
 		// A child in a_parent's array that has another parent keeps that one. The particle manager's masters have none.
@@ -1411,8 +1369,8 @@ namespace SceneRenderer::ScenePublish
 			return;
 		const Engine::LiveReads::HookScope hook;
 		LightLane::Rekey(a_child);
-		// BSParticleSystemManager's AttachChild sets no parent, so a master particle system it takes looks out of the world at its attach.
-		// It is drawn as the world's, and its detach from the manager is seen in the world, so its attach is sent like one.
+		// BSParticleSystemManager's AttachChild sets no parent, so a master particle system it takes looks out of the world at its attach, though it
+		// is drawn as the world's and its detach is seen in the world.
 		static const REL::Relocation<const RE::NiRTTI*> managerRtti{ RE::BSParticleSystemManager::Ni_RTTI };
 		if (!a_inWorld && a_parent && const_cast<RE::NiAVObject*>(a_parent)->GetRTTI() == managerRtti.get())
 			a_inWorld = true;
@@ -1421,7 +1379,7 @@ namespace SceneRenderer::ScenePublish
 		const std::shared_ptr<const SceneCapture::Records> records = a_captured ? a_captured : TreeLane::Capture(*a_child);
 		auto values = ValueLane::ReadAttached(*a_child, a_ticket, records);
 		if (const auto* parent = a_child->parent)  // lifetime-ok: in the attach's hook
-			TreeLane::Attached(*a_child, *parent, a_slot, a_ticket, records, std::move(values));
+			TreeLane::Attached(*a_child, parent, a_slot, a_ticket, records, std::move(values));
 		else
 			TreeLane::Attached(*a_child, AlwaysRender::Listed(a_child) || GeometryRoots::Listed(a_child) ? TreeLane::Root::Listed : TreeLane::Root::Particles, a_ticket, records,
 				std::move(values));
@@ -1455,16 +1413,16 @@ namespace SceneRenderer::ScenePublish
 	{
 		const Engine::LiveReads::HookScope hook;
 		TreeLane::Left(a_child, a_parent);
-		// The list alone draws it now. Its subtree came into the world with this when the parent was out of it, and an attach above on another thread
-		// may have captured it under the parent since this detach began.
+		// Only the list draws it now. Its subtree came into the world with this when the parent was out of it, and an attach above on another
+		// thread may have captured it under the parent since this detach began.
 		if (std::exchange(t_listedLeaves, nullptr) == &a_child)
 			NoteAlwaysRender(a_child, true);
 	}
 
 	void NoteAlwaysRender(const RE::NiAVObject& a_root, bool a_listed)
 	{
-		// A root with a parent joins and leaves the world by its child edits: a cell's category nodes, which the list also holds, or a
-		// reference whose detach from its room is still queued (NoteDetaching keeps it in the world at that detach).
+		// A root with a parent joins and leaves the world by its child edits: a cell's category nodes, or a reference whose detach from its room is
+		// still queued (NoteDetaching keeps it in the world at that detach).
 		if (a_root.parent)  // lifetime-ok: in the list writer's event, which holds the root
 			return;
 		const Engine::LiveReads::HookScope hook;

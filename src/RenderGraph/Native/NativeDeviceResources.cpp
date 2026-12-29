@@ -1,5 +1,4 @@
-// The native device's resources: NativeResource records and their registry, textures (exempt, tracked as ORG textures, or
-// host-made), staging textures, buffers and their first contents, and following graph-owned textures to new images.
+// The native device's resource records: making textures and buffers with their first contents, and following textures to new images.
 
 #include "RenderGraph/Native/NativeDeviceInternal.h"
 #include "Vram/OwnImages.h"
@@ -16,15 +15,13 @@ namespace RenderGraph::Engine::Native
 {
 	namespace
 	{
-		// ---- Native resources ------------------------------------------------------------------------------------------------
-
 		void* D3D12ResourceOf(const rhi::Resource& a_resource)
 		{
 			rhi::D3D12ResourceInfo info{};
 			return rhi::QueryNativeResource(a_resource, rhi::RHI_IID_D3D12_RESOURCE, &info, sizeof(info)) ? info.resource : nullptr;
 		}
 
-		/** @brief A D3D12 buffer's resource and where the buffer starts in it: a small buffer may be a range of a shared resource. */
+		/** @brief A D3D12 buffer's resource and where the buffer starts in it, since a small buffer may be a range of a shared one. */
 		void* D3D12BufferRangeOf(const rhi::Resource& a_buffer, uint64_t& a_offset)
 		{
 			rhi::D3D12BufferRangeInfo info{};
@@ -35,7 +32,7 @@ namespace RenderGraph::Engine::Native
 			return info.resource;
 		}
 
-		/** @brief A D3D12 buffer's GPU virtual address. 0 for a texture or off D3D12. */
+		/** @brief 0 for a texture or off D3D12. */
 		uint64_t D3D12AddressOf(void* a_resource)
 		{
 #if defined(CS_ORG_HAS_D3D12)
@@ -55,7 +52,7 @@ namespace RenderGraph::Engine::Native
 			return ++next;
 		}
 
-		/** @brief The native image of a BasicRHI texture as the record keeps it: the VkImage, or on D3D12 the ID3D12Resource. Null on failure. */
+		/** @brief The VkImage, or on D3D12 the ID3D12Resource. Null on failure. */
 		VkImage NativeImageOf(const rhi::Resource& a_resource)
 		{
 			if (OnD3D12())
@@ -66,44 +63,25 @@ namespace RenderGraph::Engine::Native
 			return rhi::vulkan::from_native_void<VkImage>(info.resource);
 		}
 
-		/** @brief A typeless depth format's depth SRV format; any other format as it is. */
 		DXGI_FORMAT DepthSrvFormat(DXGI_FORMAT a_format)
 		{
 			const auto srv = ::RenderGraph::DxgiFormats::DepthFormatsOf(a_format).srv;
 			return srv != DXGI_FORMAT_UNKNOWN ? srv : a_format;
 		}
 
-		/** @brief Logs a refused texture with its reason. Only the first 32 are logged. */
-		void LogRefused(const TextureRequest& a_request, std::string_view a_why);
-
-		/** @brief A BasicRHI swizzle, in D3D12's 3-bit-per-channel encoding, as Vulkan components. */
+		/** @brief A BasicRHI swizzle has D3D12's 3 bits per channel. */
 		VkComponentMapping ComponentsOf(rhi::ComponentMapping a_mapping)
 		{
 			if (!a_mapping)
-				return { VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY, VK_COMPONENT_SWIZZLE_IDENTITY };
-			const auto channel = [&](uint32_t a_index) {
-				switch ((a_mapping >> (a_index * 3)) & 7u) {
-				case 0:
-					return VK_COMPONENT_SWIZZLE_R;
-				case 1:
-					return VK_COMPONENT_SWIZZLE_G;
-				case 2:
-					return VK_COMPONENT_SWIZZLE_B;
-				case 3:
-					return VK_COMPONENT_SWIZZLE_A;
-				case 4:
-					return VK_COMPONENT_SWIZZLE_ZERO;
-				default:
-					return VK_COMPONENT_SWIZZLE_ONE;
-				}
-			};
+				return {};  // the identity
+			static constexpr VkComponentSwizzle kChannels[] = { VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_G, VK_COMPONENT_SWIZZLE_B, VK_COMPONENT_SWIZZLE_A,
+				VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_ONE };
+			const auto channel = [&](uint32_t a_index) { return kChannels[(a_mapping >> (a_index * 3)) & 7u]; };
 			return { channel(0), channel(1), channel(2), channel(3) };
 		}
 
-		/**
-		 * @brief Whether a texture is exempt from tracking. It must be shader-only, made with contents, and without CPU access.
-		 * Only one such texture is written later, the loading screen's, which NoteWrite promotes.
-		 */
+		/** @brief Whether a texture is exempt from tracking. Only one such texture is written later, the loading screen's, which NoteWrite
+		*  promotes. */
 		bool IsExemptRequest(const TextureRequest& a_request)
 		{
 			return (a_request.bindFlags & ~UINT(D3D11_BIND_SHADER_RESOURCE)) == 0 && (a_request.bindFlags & D3D11_BIND_SHADER_RESOURCE) &&
@@ -111,7 +89,6 @@ namespace RenderGraph::Engine::Native
 			       a_request.data && a_request.data->pSysMem;
 		}
 
-		/** @brief Logs once per reason why a tracked texture stays host-made. */
 		void LogHostMade(std::string_view a_why, std::string_view a_name)
 		{
 			static std::mutex lock;
@@ -138,8 +115,6 @@ namespace RenderGraph::Engine::Native
 				a_request.miscFlags, a_request.data ? ", with data" : "");
 		}
 
-		// ---- The services the native handles call ----------------------------------------------------------------------------
-
 		template <class Desc, class Out>
 		HRESULT MakeTextureHandle(const TextureRequest& a_request, const Desc& a_desc, Out** a_out,
 			std::type_identity_t<winrt::com_ptr<Out> (*)(const Desc&, Tripwire::Options, Out*)> a_factory)
@@ -159,28 +134,21 @@ namespace RenderGraph::Engine::Native
 		}
 
 		/**
-	 * @brief Upload memory for new textures' initial data, kept mapped and reused. Streaming stages one texture after another, and a
-	 * buffer made for each would be a driver allocation and its drop a driver free, which take the driver's locks for long enough to
-	 * stall the render thread's recording.
-	 *
-	 * Segments: 64 MB upload buffers, each handing out ranges first fit. A request takes a range of a segment that has room, else a
-	 * new segment. A range comes back when its last holder drops it (after the GPU copy). An emptied segment stays while it is the only
-	 * empty one; a second empty one is freed. Requests over half a segment get a buffer of their own.
-	 */
+		 * @brief Upload memory for new textures' contents, kept mapped and reused. While textures stream, a buffer each would be a driver
+		 * allocation and a free, whose locks stall the render thread's recording. Ranges come first fit from 64 MB segments, and go back when
+		 * their last holder drops them, after the GPU copy. Larger requests get a buffer of their own.
+		 */
 		class TextureUploadPool
 		{
 		public:
 			static TextureUploadPool& Get()
 			{
-				// Never destroyed: the native device is not either, and buffers returned after exit would find a dead pool.
+				// Never destroyed: the native device is not either, and holders may return buffers after exit.
 				static auto* pool = new TextureUploadPool();
 				return *pool;
 			}
 
-			/**
-		 * @brief Mapped upload memory for a_bytes at a_offset in the returned buffer; a_mapped is the buffer's first byte. It comes
-		 * back here when the last holder drops it. Any thread.
-		 */
+			/** @brief Memory at a_offset in the returned buffer. a_mapped is the buffer's first byte. Any thread. */
 			std::shared_ptr<rhi::ResourcePtr> Take(rhi::Device a_device, uint64_t a_bytes, std::byte*& a_mapped, uint64_t& a_offset)
 			{
 				a_mapped = nullptr;
@@ -193,7 +161,7 @@ namespace RenderGraph::Engine::Native
 
 		private:
 			static constexpr uint64_t kSegmentBytes = 64ull << 20;
-			// D3D12's placement alignment for texture data, which every backend accepts.
+			// D3D12's placement alignment, which every backend accepts.
 			static constexpr uint64_t kRangeAlignment = 512;
 
 			struct Segment
@@ -221,7 +189,7 @@ namespace RenderGraph::Engine::Native
 				return a_mapped != nullptr;
 			}
 
-			/** @brief A range of a_bytes in a_segment, first fit. False when none is free. Under mutex. */
+			/** @brief First fit. False when no range is free. */
 			static bool AllocateLocked(Segment& a_segment, uint64_t a_bytes, uint64_t& a_offset)
 			{
 				for (auto it = a_segment.free.begin(); it != a_segment.free.end(); ++it) {
@@ -238,7 +206,6 @@ namespace RenderGraph::Engine::Native
 				return false;
 			}
 
-			/** @brief Gives a range back, merged with its free neighbours. Under mutex. */
 			static void FreeLocked(Segment& a_segment, uint64_t a_offset, uint64_t a_bytes)
 			{
 				a_segment.used -= a_bytes;
@@ -269,14 +236,14 @@ namespace RenderGraph::Engine::Native
 				const uint64_t bytes = (std::max)((a_bytes + kRangeAlignment - 1) & ~(kRangeAlignment - 1), kRangeAlignment);
 				{
 					std::scoped_lock lock(mutex);
-					// Newest first: an older segment is more likely to empty and go.
+					// Newest first, so an older segment empties and can go.
 					for (auto it = segments.rbegin(); it != segments.rend(); ++it) {
 						uint64_t offset = 0;
 						if (AllocateLocked(**it, bytes, offset))
 							return Lease(it->get(), offset, bytes, a_mapped, a_offset);
 					}
 				}
-				// A new segment: the driver allocation runs without the pool's lock, so other loader threads' takes don't wait for it.
+				// Without the lock, so other loader threads don't wait for the driver allocation.
 				auto segment = std::make_unique<Segment>();
 				if (!MakeBuffer(a_device, kSegmentBytes, "CS native texture upload segment", segment->buffer, segment->mapped))
 					return nullptr;
@@ -301,7 +268,7 @@ namespace RenderGraph::Engine::Native
 					FreeLocked(*a_segment, a_offset, a_bytes);
 					if (a_segment->used != 0)
 						return;
-					// At most one empty segment stays: the next burst takes it at once.
+					// One empty segment stays for the next burst.
 					const auto empties = std::ranges::count_if(segments, [](const auto& a_other) { return a_other->used == 0; });
 					if (empties <= 1)
 						return;
@@ -321,11 +288,8 @@ namespace RenderGraph::Engine::Native
 
 	namespace detail
 	{
-		/**
-		 * @brief Upload buffers for context writes (UpdateSubresource), as records, kept and reused: each
-		 * new one is a driver allocation and each drop a driver free. Sizes round up to a power of two; idle ones past a budget are
-		 * freed. A record's size is the size asked for; its buffer may be larger.
-		 */
+		/** @brief Upload records for context writes (UpdateSubresource), reused for the same reason. A record's buffer may be larger than its
+		*  size. */
 		class UploadRecordPool
 		{
 		public:
@@ -336,7 +300,7 @@ namespace RenderGraph::Engine::Native
 				return *pool;
 			}
 
-			/** @brief A record of at least a_bytes; a_make(record, capacity) makes a new one's buffer. Any thread. */
+			/** @brief a_make(record, capacity) makes a new record's buffer. Any thread. */
 			template <class Make>
 			std::shared_ptr<NativeResource> Take(uint64_t a_bytes, Make&& a_make)
 			{
@@ -362,7 +326,7 @@ namespace RenderGraph::Engine::Native
 
 		private:
 			static constexpr uint64_t kSmallest = 4ull << 10;
-			static constexpr uint32_t kClasses = 14;  // 4 KB to 32 MB; larger records are made and freed each time
+			static constexpr uint32_t kClasses = 14;  // 4 KB to 32 MB
 			static constexpr uint64_t kIdleBudget = 32ull << 20;
 
 			static uint32_t SizeClass(uint64_t a_bytes)
@@ -414,7 +378,7 @@ namespace RenderGraph::Engine::Native
 
 		NativeResource::~NativeResource()
 		{
-			// The exempt import does not own the image, so no lookup may find either graph resource after this record goes.
+			// The exempt import does not own the image, so no lookup may find it after this record goes.
 			::RenderGraph::ImageRegistry::Retire(exemptResource.get());
 			if (ownership == Ownership::Tracked)
 				::RenderGraph::ImageRegistry::Retire(graphOwned.get());
@@ -423,7 +387,7 @@ namespace RenderGraph::Engine::Native
 			registry.live.erase(this);
 		}
 
-		/** @brief Registers a tracked texture's ORG texture as its image's graph resource. An exempt one registers on its first lookup (ImmutableTextureOf). */
+		/** @brief An exempt texture registers on its first lookup instead (ImmutableTextureOf). */
 		void NoteOwnedImage(NativeResource& a_record)
 		{
 			if (a_record.ownership != NativeResource::Ownership::Tracked || !a_record.graphOwned)
@@ -438,59 +402,39 @@ namespace RenderGraph::Engine::Native
 				logger::error("[ORG native] {}: {}; resources like it are not made (logged once)", a_name, a_why);
 		}
 
-		/** @brief The format a typeless texture is made in. Depth if a depth-stencil binding implies it, else UNORM. */
 		DXGI_FORMAT ResolveTypeless(DXGI_FORMAT a_format, UINT a_bindFlags)
 		{
-			const bool depth = (a_bindFlags & D3D11_BIND_DEPTH_STENCIL) != 0;
-			switch (a_format) {
-			case DXGI_FORMAT_R24G8_TYPELESS:
-				return DXGI_FORMAT_D24_UNORM_S8_UINT;
-			case DXGI_FORMAT_R32G8X24_TYPELESS:
-				return DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
-			case DXGI_FORMAT_R32_TYPELESS:
-				return depth ? DXGI_FORMAT_D32_FLOAT : DXGI_FORMAT_R32_FLOAT;
-			case DXGI_FORMAT_R16_TYPELESS:
-				return depth ? DXGI_FORMAT_D16_UNORM : DXGI_FORMAT_R16_UNORM;
-			case DXGI_FORMAT_R8G8B8A8_TYPELESS:
-				return DXGI_FORMAT_R8G8B8A8_UNORM;
-			case DXGI_FORMAT_B8G8R8A8_TYPELESS:
-				return DXGI_FORMAT_B8G8R8A8_UNORM;
-			case DXGI_FORMAT_R10G10B10A2_TYPELESS:
-				return DXGI_FORMAT_R10G10B10A2_UNORM;
-			case DXGI_FORMAT_R16G16B16A16_TYPELESS:
-				return DXGI_FORMAT_R16G16B16A16_FLOAT;
-			case DXGI_FORMAT_R32G32B32A32_TYPELESS:
-				return DXGI_FORMAT_R32G32B32A32_FLOAT;
-			case DXGI_FORMAT_R16G16_TYPELESS:
-				return DXGI_FORMAT_R16G16_FLOAT;
-			case DXGI_FORMAT_R32G32B32_TYPELESS:
-				return DXGI_FORMAT_R32G32B32_FLOAT;
-			case DXGI_FORMAT_R32G32_TYPELESS:
-				return DXGI_FORMAT_R32G32_FLOAT;
-			case DXGI_FORMAT_R8_TYPELESS:
-				return DXGI_FORMAT_R8_UNORM;
-			case DXGI_FORMAT_R8G8_TYPELESS:
-				return DXGI_FORMAT_R8G8_UNORM;
-			case DXGI_FORMAT_BC1_TYPELESS:
-				return DXGI_FORMAT_BC1_UNORM;
-			case DXGI_FORMAT_BC2_TYPELESS:
-				return DXGI_FORMAT_BC2_UNORM;
-			case DXGI_FORMAT_BC3_TYPELESS:
-				return DXGI_FORMAT_BC3_UNORM;
-			case DXGI_FORMAT_BC4_TYPELESS:
-				return DXGI_FORMAT_BC4_UNORM;
-			case DXGI_FORMAT_BC5_TYPELESS:
-				return DXGI_FORMAT_BC5_UNORM;
-			case DXGI_FORMAT_BC6H_TYPELESS:
-				return DXGI_FORMAT_BC6H_UF16;
-			case DXGI_FORMAT_BC7_TYPELESS:
-				return DXGI_FORMAT_BC7_UNORM;
-			default:
-				return a_format;
-			}
+			const auto depth = ::RenderGraph::DxgiFormats::DepthFormatsOf(a_format);
+			if (depth.dsv != DXGI_FORMAT_UNKNOWN && ((a_bindFlags & D3D11_BIND_DEPTH_STENCIL) || ::RenderGraph::DxgiFormats::HasStencil(depth.dsv)))
+				return depth.dsv;
+			static constexpr std::pair<DXGI_FORMAT, DXGI_FORMAT> kTyped[] = {
+				{ DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_R32_FLOAT },
+				{ DXGI_FORMAT_R16_TYPELESS, DXGI_FORMAT_R16_UNORM },
+				{ DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM },
+				{ DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM },
+				{ DXGI_FORMAT_R10G10B10A2_TYPELESS, DXGI_FORMAT_R10G10B10A2_UNORM },
+				{ DXGI_FORMAT_R16G16B16A16_TYPELESS, DXGI_FORMAT_R16G16B16A16_FLOAT },
+				{ DXGI_FORMAT_R32G32B32A32_TYPELESS, DXGI_FORMAT_R32G32B32A32_FLOAT },
+				{ DXGI_FORMAT_R16G16_TYPELESS, DXGI_FORMAT_R16G16_FLOAT },
+				{ DXGI_FORMAT_R32G32B32_TYPELESS, DXGI_FORMAT_R32G32B32_FLOAT },
+				{ DXGI_FORMAT_R32G32_TYPELESS, DXGI_FORMAT_R32G32_FLOAT },
+				{ DXGI_FORMAT_R8_TYPELESS, DXGI_FORMAT_R8_UNORM },
+				{ DXGI_FORMAT_R8G8_TYPELESS, DXGI_FORMAT_R8G8_UNORM },
+				{ DXGI_FORMAT_BC1_TYPELESS, DXGI_FORMAT_BC1_UNORM },
+				{ DXGI_FORMAT_BC2_TYPELESS, DXGI_FORMAT_BC2_UNORM },
+				{ DXGI_FORMAT_BC3_TYPELESS, DXGI_FORMAT_BC3_UNORM },
+				{ DXGI_FORMAT_BC4_TYPELESS, DXGI_FORMAT_BC4_UNORM },
+				{ DXGI_FORMAT_BC5_TYPELESS, DXGI_FORMAT_BC5_UNORM },
+				{ DXGI_FORMAT_BC6H_TYPELESS, DXGI_FORMAT_BC6H_UF16 },
+				{ DXGI_FORMAT_BC7_TYPELESS, DXGI_FORMAT_BC7_UNORM },
+			};
+			for (const auto& [typeless, typed] : kTyped)
+				if (typeless == a_format)
+					return typed;
+			return a_format;
 		}
 
-		/** @brief D3D11 depth-stencil texel size. 4 for D24S8, 8 for D32S8X24, 0 without stencil. */
+		/** @brief 4 for D24S8, 8 for D32S8X24, 0 without stencil. */
 		uint32_t StencilTexelBytes(const Shape& a_shape)
 		{
 			return (a_shape.aspects & VK_IMAGE_ASPECT_STENCIL_BIT) ? a_shape.blockBytes : 0u;
@@ -513,8 +457,7 @@ namespace RenderGraph::Engine::Native
 				return E_NOTIMPL;
 			}
 			const DXGI_FORMAT dxgiFormat = ResolveTypeless(a_request.format, a_request.bindFlags);
-			// D3D12 keeps typeless depth typeless as D3D11 does, since a typed D24 or D32 resource cannot have an SRV there.
-			// Vulkan resolves it to the depth format because its views can reinterpret the aspect.
+			// A typed D24 or D32 resource cannot have an SRV on D3D12, so depth stays typeless there. Vulkan views can reinterpret the aspect.
 			const bool typelessDepth = OnD3D12() && (a_request.bindFlags & D3D11_BIND_DEPTH_STENCIL) && dxgiFormat != a_request.format;
 			const rhi::Format format = rhi::helpers::ToRHI(typelessDepth ? a_request.format : dxgiFormat);
 			const rhi::Format viewFormat = rhi::helpers::ToRHI(dxgiFormat);
@@ -536,7 +479,7 @@ namespace RenderGraph::Engine::Native
 					needed |= rhi::FU_ShaderResource;
 				if (a_request.bindFlags & D3D11_BIND_UNORDERED_ACCESS)
 					needed |= rhi::FU_UnorderedAccess;
-				// D3D12 checks every binding, as its resource creation does.
+				// D3D12's resource creation checks every binding.
 				if (OnD3D12() && (a_request.bindFlags & D3D11_BIND_RENDER_TARGET))
 					needed |= rhi::FU_RenderTarget;
 				if (OnD3D12() && (a_request.bindFlags & D3D11_BIND_DEPTH_STENCIL))
@@ -554,13 +497,9 @@ namespace RenderGraph::Engine::Native
 				return E_INVALIDARG;
 			}
 
-			const uint32_t depth = a_request.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D ? a_request.depthOrArraySize : 1;
-			const uint32_t layers = a_request.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D ? 1 : a_request.depthOrArraySize;
-			const uint32_t mips = a_request.MipCount();
 			const bool exempt = IsExemptRequest(a_request);
 			if (!exempt) {
-				std::shared_ptr<NativeResource> owned;
-				if (MakeGraphOwned(a_request, dxgiFormat, format, viewFormat, support, typelessDepth, mips, layers, depth, owned)) {
+				if (auto owned = MakeGraphOwned(a_request, dxgiFormat, format, viewFormat, support, typelessDepth)) {
 					a_out = std::move(owned);
 					return S_OK;
 				}
@@ -571,7 +510,7 @@ namespace RenderGraph::Engine::Native
 			auto record = std::make_shared<NativeResource>();
 			record->name = a_request.name;
 			NoteRequest(*record, a_request);
-			const bool placed = exempt && a_request.data && MakePlacedImage(*record, desc);
+			const bool placed = exempt && MakePlacedImage(*record, desc);
 			if (!placed &&
 				(org::memory::CreateCommittedResource(Rhi(), desc, record->resource) != rhi::Result::Ok || !record->resource)) {
 				LogRefused(a_request, fmt::format("BasicRHI could not create the image (resource format {}, flags {:#x})", static_cast<int>(format),
@@ -579,14 +518,13 @@ namespace RenderGraph::Engine::Native
 				return E_OUTOFMEMORY;
 			}
 
-			// An exempt image rests in shader-read and any other in Common.
-			if (!FillImage(*record, record->resource.Get(), a_request, dxgiFormat, format, support, mips, layers, depth,
+			if (!FillImage(*record, record->resource.Get(), a_request, dxgiFormat, format, support,
 					exempt ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL)) {
 				LogRefused(a_request, "BasicRHI did not describe the image it made");
 				return E_FAIL;
 			}
 			record->shape.viewFormat = viewFormat;
-			// The allocator already reports a placed image, under its owner label.
+			// The allocator reports a placed image itself.
 			if (!placed) {
 				rhi::ResourceAllocationInfo allocation{};
 				Rhi().GetResourceAllocationInfo(&desc, 1, &allocation);
@@ -594,7 +532,7 @@ namespace RenderGraph::Engine::Native
 			}
 
 			if (exempt) {
-				record->readyValue = InitializeShaderRead(*record, a_request, format, mips, layers, depth);
+				record->readyValue = InitializeShaderRead(*record, a_request);
 				if (!record->readyValue) {
 					LogOnce(loggedUpload, a_request.name, "its contents could not be transferred");
 					return E_FAIL;
@@ -604,48 +542,51 @@ namespace RenderGraph::Engine::Native
 				a_out = std::move(record);
 				return S_OK;
 			}
-			if (!Initialize(*record, record->resource.Get(), a_request, format, mips, layers, depth)) {
+			if (!Initialize(*record, record->resource.Get(), a_request)) {
 				LogOnce(loggedUpload, a_request.name, "its initial layout or contents could not be written");
 				return E_FAIL;
 			}
-			if (a_request.usage == D3D11_USAGE_DYNAMIC) {
-				TextureRequest cpu = a_request;
-				cpu.data = nullptr;
-				cpu.name = a_request.name + " (upload)";
-				if (const HRESULT hr = MakeStaging(cpu, true, record->upload); FAILED(hr))
-					return hr;
-			}
+			if (const HRESULT hr = MakeUploadSide(*record, a_request); FAILED(hr))
+				return hr;
 			a_out = std::move(record);
 			return S_OK;
 		}
 
-		bool NativeState::MakeGraphOwned(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format, rhi::Format a_viewFormat, const rhi::FormatSupport& a_support,
-			bool a_typelessDepth, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth, std::shared_ptr<NativeResource>& a_out)
+		HRESULT NativeState::MakeUploadSide(NativeResource& a_record, const TextureRequest& a_request)
 		{
-			// The engine's startup textures stay host-made until the graph is up. The back buffer is graph-owned from stage 3.
+			if (a_request.usage != D3D11_USAGE_DYNAMIC)
+				return S_OK;
+			TextureRequest cpu = a_request;
+			cpu.data = nullptr;
+			cpu.name = a_request.name + " (upload)";
+			return MakeStaging(cpu, true, a_record.upload);
+		}
+
+		std::shared_ptr<NativeResource> NativeState::MakeGraphOwned(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format,
+			rhi::Format a_viewFormat, const rhi::FormatSupport& a_support, bool a_typelessDepth)
+		{
+			// The engine's startup textures stay host-made until the graph is up, all but the back buffer.
 			if (!a_request.beforeGraph && !RenderGraphRuntime::Get().IsActive())
-				return false;
+				return nullptr;
 			const bool depthStencil = (a_request.bindFlags & D3D11_BIND_DEPTH_STENCIL) != 0;
 			const bool renderTarget = (a_request.bindFlags & D3D11_BIND_RENDER_TARGET) != 0;
 			const bool unordered = (a_request.bindFlags & D3D11_BIND_UNORDERED_ACCESS) != 0;
-			const bool volume = a_request.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D;
 			const char* kept = nullptr;
-			if (a_request.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE1D)
+			if (a_request.Is1D())
 				kept = "a 1D texture";
-			// GENERATE_MIPS only asks the context for mip generation, which works on any image.
 			else if (a_request.miscFlags & ~UINT(D3D11_RESOURCE_MISC_TEXTURECUBE | D3D11_RESOURCE_MISC_GENERATE_MIPS))
 				kept = "misc flags other than a cube or mip generation";
 			else if (a_support.srvSwizzle)
 				kept = "a format BasicRHI stores as another (read through a swizzle)";
 			else if (a_typelessDepth)
 				kept = "a typeless D3D12 depth texture";
-			else if (depthStencil && (volume || a_layers > 1 || renderTarget || unordered))
+			else if (depthStencil && (a_request.Is3D() || a_request.Slices() > 1 || renderTarget || unordered))
 				kept = "a depth texture that is not one 2D slice without RTVs or UAVs";
 			else if (unordered && rhi::helpers::IsSRGB(a_format))
 				kept = "an sRGB texture with a UAV";
 			if (kept) {
 				LogHostMade(kept, a_request.name);
-				return false;
+				return nullptr;
 			}
 
 			::RenderGraph::TextureViews views;
@@ -665,61 +606,37 @@ namespace RenderGraph::Engine::Native
 			record->name = a_request.name;
 			NoteRequest(*record, a_request);
 			try {
-				record->graphOwned = org::PixelBuffer::CreateShared(desc);
-				record->graphOwned->SetName(fmt::format("cs.native.texture.{}", record->serial));
-			} catch (const std::exception& e) {
-				LogHostMade(fmt::format("ORG could not make it ({})", e.what()), a_request.name);
-				return false;
-			}
-			if (!FinishGraphOwned(record, a_request, a_dxgiFormat, a_format, a_viewFormat, a_support, a_mips, a_layers, a_depth))
-				return false;
-			a_out = std::move(record);
-			return true;
-		}
-
-		bool NativeState::FinishGraphOwned(const std::shared_ptr<NativeResource>& a_record, const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format,
-			rhi::Format a_viewFormat, const rhi::FormatSupport& a_support, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth)
-		{
-			const auto& record = a_record;
-			try {
-				auto texture = record->graphOwned;
-				record->graphOwned = nullptr;
-				if (!FillImage(*record, texture->GetAPIResource(), a_request, a_dxgiFormat, a_format, a_support, a_mips, a_layers, a_depth, VK_IMAGE_LAYOUT_GENERAL)) {
+				auto texture = org::PixelBuffer::CreateShared(desc);
+				texture->SetName(fmt::format("cs.native.texture.{}", record->serial));
+				if (!FillImage(*record, texture->GetAPIResource(), a_request, a_dxgiFormat, a_format, a_support, VK_IMAGE_LAYOUT_GENERAL)) {
 					LogHostMade("BasicRHI did not describe the image ORG made", a_request.name);
-					return false;
+					return nullptr;
 				}
 				record->shape.viewFormat = a_viewFormat;
 				record->resource = ::RenderGraph::ImportRawImage(Rhi(), record->image, a_request.name.c_str());
 				if (!record->resource) {
 					LogHostMade("the image ORG made could not be imported for the context", a_request.name);
-					return false;
+					return nullptr;
 				}
 				record->graphOwned = std::move(texture);
 			} catch (const std::exception& e) {
 				LogHostMade(fmt::format("ORG could not make it ({})", e.what()), a_request.name);
-				return false;
+				return nullptr;
 			}
-			// Going through the external client lets the ledger move it out of Undefined and track it after.
-			if (!InitializeTracked(*record, a_request, a_format, a_mips, a_layers, a_depth)) {
+			// Through the external client, so the ledger moves it out of Undefined and tracks it after.
+			if (!InitializeTracked(*record, a_request)) {
 				LogOnce(loggedUpload, a_request.name, "its initial layout or contents could not be written");
-				return false;
+				return nullptr;
 			}
 			record->ownership = NativeResource::Ownership::Tracked;
 			NoteOwnedImage(*record);
-			if (a_request.usage == D3D11_USAGE_DYNAMIC) {
-				TextureRequest cpu = a_request;
-				cpu.data = nullptr;
-				cpu.name = a_request.name + " (upload)";
-				if (FAILED(MakeStaging(cpu, true, record->upload)))
-					return false;
-			}
-			return true;
+			return SUCCEEDED(MakeUploadSide(*record, a_request)) ? record : nullptr;
 		}
 
 		bool NativeState::FillImage(NativeResource& a_record, const rhi::Resource& a_resource, const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format,
-			const rhi::FormatSupport& a_support, uint32_t mips, uint32_t layers, uint32_t depth, VkImageLayout a_resting)
+			const rhi::FormatSupport& a_support, VkImageLayout a_resting)
 		{
-			// On D3D12 the VkImage field carries the ID3D12Resource, with no Vulkan format, flags or usage.
+			// On D3D12 the VkImage field carries the ID3D12Resource.
 			rhi::VulkanResourceInfo info{};
 			void* d3d12 = nullptr;
 			if (OnD3D12()) {
@@ -729,7 +646,9 @@ namespace RenderGraph::Engine::Native
 			} else if (!rhi::vulkan::get_resource_info(a_resource, info) || !info.resource) {
 				return false;
 			}
-			const bool cube = (a_request.miscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE) != 0;
+			a_record.kind = NativeResource::Kind::Image;
+			a_record.shape = ShapeOf(a_request, a_dxgiFormat, a_format);
+			const auto& shape = a_record.shape;
 			auto& image = a_record.image;
 			image.image = d3d12 ? reinterpret_cast<VkImage>(d3d12) : rhi::vulkan::from_native_void<VkImage>(info.resource);
 			image.type = a_request.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D ? VK_IMAGE_TYPE_3D :
@@ -737,36 +656,34 @@ namespace RenderGraph::Engine::Native
 			                                                                         VK_IMAGE_TYPE_2D;
 			image.format = static_cast<VkFormat>(info.nativeFormat);
 			image.flags = static_cast<VkImageCreateFlags>(info.flags);
-			image.extent = { a_request.width, a_request.height, depth };
-			image.mipLevels = mips;
-			image.arrayLayers = layers;
+			image.extent = { shape.width, shape.height, shape.depth };
+			image.mipLevels = shape.mips;
+			image.arrayLayers = shape.layers;
 			image.samples = VK_SAMPLE_COUNT_1_BIT;
 			image.usage = static_cast<VkImageUsageFlags>(info.usage);
 			image.layout = a_resting;
 			image.viewType = image.type == VK_IMAGE_TYPE_3D ? VK_IMAGE_VIEW_TYPE_3D :
-			                 cube                           ? (layers > 6 ? VK_IMAGE_VIEW_TYPE_CUBE_ARRAY : VK_IMAGE_VIEW_TYPE_CUBE) :
-			                 image.type == VK_IMAGE_TYPE_1D ? (layers > 1 ? VK_IMAGE_VIEW_TYPE_1D_ARRAY : VK_IMAGE_VIEW_TYPE_1D) :
-			                                                  (layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D);
+			                 a_request.IsCube()             ? (shape.layers > 6 ? VK_IMAGE_VIEW_TYPE_CUBE_ARRAY : VK_IMAGE_VIEW_TYPE_CUBE) :
+			                 image.type == VK_IMAGE_TYPE_1D ? (shape.layers > 1 ? VK_IMAGE_VIEW_TYPE_1D_ARRAY : VK_IMAGE_VIEW_TYPE_1D) :
+			                                                  (shape.layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D);
 			image.viewFormat = image.format;
-			// BasicRHI stores some formats as others, such as A8 as R8, so the swizzle makes readers see the channels the format names.
+			// BasicRHI stores some formats as others, such as A8 as R8.
 			image.components = ComponentsOf(a_support.srvSwizzle);
-			const bool depthFormat = (a_request.bindFlags & D3D11_BIND_DEPTH_STENCIL) != 0;
-			image.subresourceRange = { static_cast<VkImageAspectFlags>(depthFormat ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT), 0, mips, 0, layers };
-			a_record.kind = NativeResource::Kind::Image;
-			a_record.shape = ShapeOf(a_request, a_dxgiFormat, a_format, mips, layers, depth);
+			image.subresourceRange = { static_cast<VkImageAspectFlags>(a_request.IsDepth() ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT), 0, shape.mips, 0,
+				shape.layers };
 			return true;
 		}
 
-		Shape NativeState::ShapeOf(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth)
+		Shape NativeState::ShapeOf(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format)
 		{
 			Shape shape;
 			shape.dimension = a_request.dimension;
 			shape.format = a_format;
 			shape.width = a_request.width;
 			shape.height = a_request.height;
-			shape.depth = a_depth;
-			shape.mips = a_mips;
-			shape.layers = a_layers;
+			shape.depth = a_request.Depth();
+			shape.mips = a_request.MipCount();
+			shape.layers = a_request.Slices();
 			shape.viewFormat = a_format;
 			shape.blocks = rhi::helpers::IsBlockCompressed(a_format);
 			shape.blockBytes = (std::max)(rhi::helpers::BytesPerBlock(a_format), 1u);
@@ -794,18 +711,16 @@ namespace RenderGraph::Engine::Native
 				LogOnce(loggedFormat, a_request.name, fmt::format("native staging textures of DXGI format {} are not built", static_cast<int>(a_request.format)));
 				return E_INVALIDARG;
 			}
-			const uint32_t depth = a_request.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D ? a_request.depthOrArraySize : 1;
-			const uint32_t layers = a_request.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D ? 1 : a_request.depthOrArraySize;
-			const uint32_t mips = a_request.MipCount();
 			auto record = std::make_shared<NativeResource>();
 			record->kind = NativeResource::Kind::Staging;
 			record->name = a_request.name;
 			NoteRequest(*record, a_request);
-			record->shape = ShapeOf(a_request, dxgiFormat, format, mips, layers, depth);
+			record->shape = ShapeOf(a_request, dxgiFormat, format);
 			const auto& shape = record->shape;
+			const uint32_t mips = shape.mips;
 			record->layout.resize(shape.Subresources());
 			uint64_t offset = 0;
-			for (uint32_t slice = 0; slice < layers; ++slice) {
+			for (uint32_t slice = 0; slice < shape.layers; ++slice) {
 				for (uint32_t mip = 0; mip < mips; ++mip) {
 					auto& entry = record->layout[mip + slice * mips];
 					entry.offset = offset;
@@ -814,7 +729,7 @@ namespace RenderGraph::Engine::Native
 					offset = (offset + uint64_t(entry.depthPitch) * shape.Depth(mip) + 511) & ~uint64_t(511);
 				}
 			}
-			// Depth-stencil staging keeps room for the GPU's two planes after the CPU's texels. Copies to and from images go through them.
+			// Depth-stencil staging keeps room for the GPU's two planes after the CPU's texels. Image copies go through them.
 			if (StencilTexelBytes(shape)) {
 				for (auto& entry : record->layout) {
 					const uint32_t mip = static_cast<uint32_t>(&entry - record->layout.data()) % mips;
@@ -862,14 +777,10 @@ namespace RenderGraph::Engine::Native
 			desc.heapType = a_heap;
 			desc.resourceFlags = a_unorderedAccess ? rhi::RF_AllowUnorderedAccess : rhi::RF_None;
 			desc.debugName = a_record.name.c_str();
-			// Round up to whole words so a raw view reaches the last index of an odd-sized index list.
+			// Whole words, so a raw view reaches the last index of an odd-sized index list.
 			desc.buffer.sizeBytes = Util::AlignUp<uint64_t>(a_size, 4);
-			if (MakePlacedBuffer(a_record, desc)) {
-				a_record.size = a_size;
-				a_record.hostVisible = a_heap != rhi::HeapType::DeviceLocal;
-				return true;
-			}
-			if (org::memory::CreateCommittedResource(Rhi(), desc, a_record.resource) != rhi::Result::Ok || !a_record.resource || !DescribeBuffer(a_record, a_record.resource.Get())) {
+			if (!MakePlacedBuffer(a_record, desc) && (org::memory::CreateCommittedResource(Rhi(), desc, a_record.resource) != rhi::Result::Ok ||
+														 !a_record.resource || !DescribeBuffer(a_record, a_record.resource.Get()))) {
 				LogOnce(loggedCreate, a_record.name, "BasicRHI could not create the buffer");
 				return false;
 			}
@@ -878,11 +789,19 @@ namespace RenderGraph::Engine::Native
 			return true;
 		}
 
+		/** @brief A handle that keeps the placed memory, and gives it back at the end of the frame that drops it. */
+		static rhi::ResourcePtr HandleOfPlaced(rhi::Device a_device, std::shared_ptr<org::memory::AllocatedResource> a_placed)
+		{
+			const rhi::Resource resource = a_placed->Resource();
+			auto* allocated = a_placed.get();
+			std::shared_ptr<void> keep(allocated, [placed = std::move(a_placed)](void*) mutable { RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::move(placed)); });
+			return rhi::ResourcePtr(a_device, resource, nullptr, std::move(keep));
+		}
+
 		bool NativeState::MakePlacedBuffer(NativeResource& a_record, const rhi::ResourceDesc& a_desc)
 		{
 			constexpr uint64_t kPlacedBufferMaxBytes = 1ull << 20;
-			// Only engine buffers made with contents. A placed range is not zeroed as a new device allocation is, and a buffer made
-			// empty can be drawn before the engine fills it (it would flicker at interior loads).
+			// Only buffers with contents: a placed range is not zeroed, and the engine may draw a buffer before it fills it.
 			if (!a_record.initialData || a_desc.heapType == rhi::HeapType::Readback || a_desc.buffer.sizeBytes > kPlacedBufferMaxBytes)
 				return false;
 			rhi::ma::AllocationDesc allocation{};
@@ -898,10 +817,7 @@ namespace RenderGraph::Engine::Native
 			};
 			if (org::memory::CreateAllocatedResource(a_desc, allocation, placed) != rhi::Result::Ok || !placed)
 				return refused("the allocator could not place it");
-			rhi::Resource resource = placed->Resource();
-			auto* allocated = placed.get();
-			std::shared_ptr<void> keep(allocated, [placed = std::move(placed)](void*) mutable { RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::move(placed)); });
-			rhi::ResourcePtr handle(Rhi(), resource, nullptr, std::move(keep));
+			auto handle = HandleOfPlaced(Rhi(), std::move(placed));
 			if (!DescribeBuffer(a_record, handle.Get()))
 				return refused("its placed range has no address");
 			a_record.resource = std::move(handle);
@@ -910,13 +826,10 @@ namespace RenderGraph::Engine::Native
 
 		bool NativeState::MakePlacedImage(NativeResource& a_record, const rhi::ResourceDesc& a_desc)
 		{
-			// Streaming makes and drops engine textures all the time. An allocation of their own each is a driver allocation and a
-			// driver free, and NVIDIA's free holds a lock that command recording on every thread waits for. Only images made with
-			// contents: placed memory is not zeroed, and these are written whole by a copy before any read, which D3D12 also
-			// accepts as a placed texture's first use when it is neither a render target nor a depth target.
-			// They go in ORG's EngineTextures pool: blocks of their own (sampled textures only, which D3D12 resource heap tier 1
-			// needs), so a placed texture without a relocation record never keeps a shared block from being drained. Up to 16 MB,
-			// half a block (a 2k BC7 with mips is about 5.6 MB).
+			// Streaming makes and drops engine textures all the time, and NVIDIA's driver free holds a lock that recording on every thread
+			// waits for. Only images with contents, since placed memory is not zeroed. A whole copy is also a valid first use on D3D12 for
+			// a texture that is neither a render nor a depth target. The pool is their own: they cannot move, so they would keep a shared block
+			// from being drained. The limit is half a block.
 			constexpr uint64_t maxBytes = 16ull << 20;
 			if (a_desc.resourceFlags & (rhi::RF_AllowRenderTarget | rhi::RF_AllowDepthStencil))
 				return false;
@@ -937,10 +850,7 @@ namespace RenderGraph::Engine::Native
 						a_record.name, info.sizeInBytes);
 				return false;
 			}
-			rhi::Resource resource = placed->Resource();
-			auto* allocated = placed.get();
-			std::shared_ptr<void> keep(allocated, [placed = std::move(placed)](void*) mutable { RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::move(placed)); });
-			a_record.resource = rhi::ResourcePtr(Rhi(), resource, nullptr, std::move(keep));
+			a_record.resource = HandleOfPlaced(Rhi(), std::move(placed));
 			return true;
 		}
 
@@ -1088,93 +998,71 @@ namespace RenderGraph::Engine::Native
 				lists->Recycle(std::move(work.list), 0);
 				std::move(work.keep.begin(), work.keep.end(), std::back_inserter(kept));
 			}
-			// The kept objects' driver frees run on the runtime's deleter thread.
+			// Driver frees run on the runtime's deleter thread.
 			if (auto* runtime = org::Runtime::Current())
 				runtime->DestroyDetached(std::make_shared<std::vector<std::shared_ptr<const void>>>(std::move(kept)), "native creations");
 		}
 
-		bool NativeState::StageInitialData(rhi::ResourceHandle a_texture, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers,
-			uint32_t a_depth, std::shared_ptr<rhi::ResourcePtr>& a_upload, std::vector<InitialCopy>& a_copies, rhi::TextureSubresourceRange& a_all)
+		std::optional<NativeState::InitialData> NativeState::StageInitialData(rhi::ResourceHandle a_texture, const Shape& a_shape, const D3D11_SUBRESOURCE_DATA* a_data)
 		{
-			const rhi::ResourceHandle texture = a_texture;
-			a_copies.clear();
-			// D3D12 lays out stencil as a second plane with its own layout, so both planes must start defined.
-			const bool twoPlanes = OnD3D12() && (a_format == rhi::Format::D24_UNorm_S8_UInt || a_format == rhi::Format::R24G8_Typeless ||
-													a_format == rhi::Format::D32_Float_S8X24_UInt || a_format == rhi::Format::R32G8X24_Typeless);
-			a_all = { 0, a_mips, 0, a_layers, 0, twoPlanes ? 2u : 1u };
-			if (a_request.data) {
-				uint64_t offset = 0;
-				for (uint32_t slice = 0; slice < a_layers; ++slice) {
-					for (uint32_t mip = 0; mip < a_mips; ++mip) {
-						rhi::FootprintRangeDesc range{};
-						range.texture = texture;
-						range.firstMip = mip;
-						range.firstArraySlice = slice;
-						range.baseOffset = offset;
-						rhi::CopyableFootprint footprint{};
-						const auto placed = Rhi().GetCopyableFootprints(range, &footprint, 1);
-						if (placed.count != 1)
-							return false;
-						a_copies.push_back({ mip, slice, footprint });
-						// 512 is D3D12's placement alignment, which every backend accepts.
-						offset = (placed.totalBytes + range.baseOffset + 511) & ~uint64_t(511);
-					}
-				}
-				std::byte* mapped = nullptr;
-				uint64_t at = 0;
-				a_upload = TextureUploadPool::Get().Take(Rhi(), (std::max)(offset, uint64_t(1)), mapped, at);
-				if (!a_upload || !mapped)
-					return false;
-				// The footprints were laid out from 0: they move to the range's place in the upload buffer.
-				for (auto& copy : a_copies)
-					copy.footprint.offset += at;
-				const bool blocks = rhi::helpers::IsBlockCompressed(a_format);
-				const uint32_t blockBytes = rhi::helpers::BytesPerBlock(a_format);
-				for (const auto& copy : a_copies) {
-					const auto& source = a_request.data[copy.mip + copy.slice * a_mips];
-					if (!source.pSysMem)
-						return false;
-					const uint32_t width = (std::max)(a_request.width >> copy.mip, 1u);
-					const uint32_t height = (std::max)(a_request.height >> copy.mip, 1u);
-					const uint32_t depth = (std::max)(a_depth >> copy.mip, 1u);
-					const uint32_t rows = blocks ? (height + 3) / 4 : height;
-					const uint32_t rowBytes = blocks ? ((width + 3) / 4) * blockBytes : width * blockBytes;
-					for (uint32_t z = 0; z < depth; ++z) {
-						for (uint32_t row = 0; row < rows; ++row) {
-							const auto* from = static_cast<const std::byte*>(source.pSysMem) + static_cast<size_t>(z) * source.SysMemSlicePitch +
-							                   static_cast<size_t>(row) * source.SysMemPitch;
-							auto* to = mapped + copy.footprint.offset + (static_cast<uint64_t>(z) * rows + row) * copy.footprint.rowPitch;
-							std::memcpy(to, from, (std::min)(rowBytes, copy.footprint.rowPitch));
-						}
-					}
+			// D3D12 gives stencil a plane with its own layout, and both must start defined.
+			const bool twoPlanes = OnD3D12() && (a_shape.format == rhi::Format::D24_UNorm_S8_UInt || a_shape.format == rhi::Format::R24G8_Typeless ||
+													a_shape.format == rhi::Format::D32_Float_S8X24_UInt || a_shape.format == rhi::Format::R32G8X24_Typeless);
+			InitialData result{ .all = { 0, a_shape.mips, 0, a_shape.layers, 0, twoPlanes ? 2u : 1u } };
+			if (!a_data)
+				return result;
+			uint64_t offset = 0;
+			for (uint32_t slice = 0; slice < a_shape.layers; ++slice) {
+				for (uint32_t mip = 0; mip < a_shape.mips; ++mip) {
+					rhi::FootprintRangeDesc range{};
+					range.texture = a_texture;
+					range.firstMip = mip;
+					range.firstArraySlice = slice;
+					range.baseOffset = offset;
+					rhi::BufferTextureCopyFootprint copy{};
+					copy.texture = a_texture;
+					copy.mip = mip;
+					copy.arraySlice = slice;
+					const auto placed = Rhi().GetCopyableFootprints(range, &copy.footprint, 1);
+					if (placed.count != 1)
+						return std::nullopt;
+					result.copies.push_back(copy);
+					// D3D12's placement alignment.
+					offset = (placed.totalBytes + range.baseOffset + 511) & ~uint64_t(511);
 				}
 			}
-
-			return true;
+			std::byte* mapped = nullptr;
+			uint64_t at = 0;
+			result.upload = TextureUploadPool::Get().Take(Rhi(), (std::max)(offset, uint64_t(1)), mapped, at);
+			if (!result.upload || !mapped)
+				return std::nullopt;
+			for (auto& copy : result.copies) {
+				const auto& source = a_data[copy.mip + copy.arraySlice * a_shape.mips];
+				if (!source.pSysMem)
+					return std::nullopt;
+				copy.buffer = (*result.upload)->GetHandle();
+				copy.footprint.offset += at;
+				const uint32_t rowPitch = copy.footprint.rowPitch;
+				WriteSubresource(mapped, { copy.footprint.offset, rowPitch, rowPitch * a_shape.Rows(a_shape.Height(copy.mip)) }, a_shape, copy.mip, source);
+			}
+			return result;
 		}
 
-		void NativeState::RecordInitialize(rhi::CommandList& a_list, rhi::ResourceHandle a_texture, const rhi::TextureSubresourceRange& a_all,
-			const rhi::ResourcePtr& a_upload, const std::vector<InitialCopy>& a_copies, rhi::ResourceLayout a_layout, rhi::ResourceAccessType a_access)
+		void NativeState::RecordInitialize(rhi::CommandList& a_list, rhi::ResourceHandle a_texture, const InitialData& a_data, rhi::ResourceLayout a_layout,
+			rhi::ResourceAccessType a_access)
 		{
 			rhi::TextureBarrier toCopy{};
 			toCopy.texture = a_texture;
-			toCopy.range = a_all;
+			toCopy.range = a_data.all;
 			toCopy.beforeLayout = rhi::ResourceLayout::Undefined;
 			toCopy.discard = true;
-			if (!a_copies.empty()) {
+			if (!a_data.copies.empty()) {
 				toCopy.afterSync = rhi::ResourceSyncState::Copy;
 				toCopy.afterAccess = rhi::ResourceAccessType::CopyDest;
 				toCopy.afterLayout = rhi::ResourceLayout::CopyDest;
 				a_list.Barriers({ { &toCopy, 1 }, {}, {} });
-				for (const auto& copy : a_copies) {
-					rhi::BufferTextureCopyFootprint region{};
-					region.texture = a_texture;
-					region.buffer = a_upload->GetHandle();
-					region.mip = copy.mip;
-					region.arraySlice = copy.slice;
-					region.footprint = copy.footprint;
-					a_list.CopyBufferToTexture(region);
-				}
+				for (const auto& copy : a_data.copies)
+					a_list.CopyBufferToTexture(copy);
 				toCopy.beforeSync = rhi::ResourceSyncState::Copy;
 				toCopy.beforeAccess = rhi::ResourceAccessType::CopyDest;
 				toCopy.beforeLayout = rhi::ResourceLayout::CopyDest;
@@ -1186,44 +1074,36 @@ namespace RenderGraph::Engine::Native
 			a_list.Barriers({ { &toCopy, 1 }, {}, {} });
 		}
 
-		bool NativeState::Initialize(NativeResource& a_record, const rhi::Resource& a_texture, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips,
-			uint32_t a_layers, uint32_t a_depth)
+		bool NativeState::Initialize(NativeResource& a_record, const rhi::Resource& a_texture, const TextureRequest& a_request)
 		{
-			std::shared_ptr<rhi::ResourcePtr> upload;
-			std::vector<InitialCopy> copies;
-			rhi::TextureSubresourceRange all{};
 			const rhi::ResourceHandle handle = a_texture.GetHandle();
-			if (!StageInitialData(handle, a_request, a_format, a_mips, a_layers, a_depth, upload, copies, all))
+			const auto data = StageInitialData(handle, a_record.shape, a_request.data);
+			if (!data)
 				return false;
-			// Without contents it is zeroed in the same submission.
 			ZeroWork zero;
 			if (!a_request.data && !PrepareZero(a_record, handle, zero))
 				return false;
-			const std::string label = (copies.empty() ? "initial zeros " : "initial contents ") + a_request.name;
+			const std::string label = (a_request.data ? "initial contents " : "initial zeros ") + a_request.name;
 			a_record.readyValue = creations.Submit(
 				label, !a_request.data,
 				[&](rhi::CommandList& a_list, const Immediate::Descriptors& a_descriptors) {
-					const rhi::ResourcePtr none;
-					RecordInitialize(a_list, handle, all, upload ? *upload : none, copies, rhi::ResourceLayout::Common, rhi::ResourceAccessType::Common);
+					RecordInitialize(a_list, handle, *data, rhi::ResourceLayout::Common, rhi::ResourceAccessType::Common);
 					if (!a_request.data)
 						RecordZero(a_list, a_descriptors, a_record, a_texture, zero, rhi::ResourceAccessType::Common, rhi::ResourceSyncState::All);
 				},
-				{ upload, zero.source });
+				{ data->upload, zero.source });
 			if (!a_request.data)
 				NoteZeroed(zero);
 			return a_record.readyValue != 0;
 		}
 
-		bool NativeState::InitializeTracked(NativeResource& a_record, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth)
+		bool NativeState::InitializeTracked(NativeResource& a_record, const TextureRequest& a_request)
 		{
+			// Queued uploads run before the render owner's own work only. Another thread's would land after a write it makes next, so it
+			// copies now.
+			if (a_request.data)
+				return ::FrameAnchors::IsRenderOwner() || a_request.IsDepth() ? UploadTracked(a_record, a_request) : CopyTracked(a_record, a_request);
 			auto& texture = *a_record.graphOwned;
-			if (a_request.data) {
-				// Only the render owner takes queued uploads ahead of its own work. Contents another thread queued would be copied after a
-				// write that thread makes next, so there the copy is submitted now.
-				if (!::FrameAnchors::IsRenderOwner() && !(a_request.bindFlags & D3D11_BIND_DEPTH_STENCIL))
-					return CopyTracked(a_record, a_request, a_format, a_mips, a_layers, a_depth);
-				return UploadTracked(a_record, a_request, a_format, a_mips, a_layers, a_depth);
-			}
 			const rhi::Resource& resource = texture.GetAPIResource();
 			ZeroWork zero;
 			if (!PrepareZero(a_record, resource.GetHandle(), zero))
@@ -1231,11 +1111,8 @@ namespace RenderGraph::Engine::Native
 			const ::RenderGraph::ExternalWork::Access access{ &texture, {},
 				{ rhi::ResourceAccessType::CopyDest, rhi::ResourceLayout::Common, rhi::ResourceSyncState::Copy } };
 			NativeResource* const used[] = { &a_record };
-			Immediate::Work work;
-			work.accesses = { &access, 1 };
-			work.used = used;
 			const uint64_t value = immediate.Run(
-				"initial zeros " + a_request.name, work,
+				"initial zeros " + a_request.name, { .accesses = { &access, 1 }, .used = used },
 				[&](rhi::CommandList& a_list, const Immediate::Descriptors& a_descriptors) {
 					RecordZero(a_list, a_descriptors, a_record, resource, zero, rhi::ResourceAccessType::CopyDest, rhi::ResourceSyncState::Copy);
 				},
@@ -1280,7 +1157,7 @@ namespace RenderGraph::Engine::Native
 					copy.mip = mip;
 					copy.arraySlice = slice;
 					copy.footprint = { 0, footprint.rowPitch, footprint.width, footprint.height, 1 };
-					// Whole depth slices when one fits, else bands of rows (whole blocks for compressed formats).
+					// Whole depth slices when one fits, else bands of whole block rows.
 					const uint64_t sliceBytes = uint64_t{ footprint.rowPitch } * footprint.height;
 					if (sliceBytes <= kZeroBytes) {
 						const uint32_t perCopy = static_cast<uint32_t>((std::min<uint64_t>)(footprint.depth, kZeroBytes / sliceBytes));
@@ -1338,11 +1215,11 @@ namespace RenderGraph::Engine::Native
 				counts.ways[3].load(std::memory_order_relaxed), counts.copies.load(std::memory_order_relaxed), static_cast<double>(bytes) / (1024.0 * 1024.0));
 		}
 
-		bool NativeState::UploadTracked(NativeResource& a_record, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth)
+		bool NativeState::UploadTracked(NativeResource& a_record, const TextureRequest& a_request)
 		{
 			static std::atomic<bool> loggedService = false, loggedDepth = false;
-			// A depth texture's stencil is a plane of its own, which the service's layout does not cover. D3D11 hardly makes one with contents.
-			if (a_request.bindFlags & D3D11_BIND_DEPTH_STENCIL) {
+			// The upload service's layout does not cover the stencil plane.
+			if (a_request.IsDepth()) {
 				LogOnce(loggedDepth, a_request.name, "a depth texture with contents is not graph-owned");
 				return false;
 			}
@@ -1352,74 +1229,67 @@ namespace RenderGraph::Engine::Native
 				LogOnce(loggedService, a_request.name, "the graphs have no upload service");
 				return false;
 			}
-			// D3D11's subresource order, mip-major within each slice, as the service takes it.
+			const auto& shape = a_record.shape;
 			std::vector<rhi::helpers::SubresourceData> sources;
-			sources.reserve(size_t(a_mips) * a_layers);
-			for (uint32_t i = 0; i < a_mips * a_layers; ++i) {
+			sources.reserve(shape.Subresources());
+			for (uint32_t i = 0; i < shape.Subresources(); ++i) {
 				const auto& source = a_request.data[i];
 				if (!source.pSysMem)
 					return false;
 				sources.push_back({ source.pSysMem, source.SysMemPitch, source.SysMemSlicePitch });
 			}
-			uploads->UploadTextureSubresources(org::runtime::UploadTarget::FromShared(a_record.graphOwned), a_format,
-				a_request.width, a_request.height, a_depth > 1 ? a_depth : 1, a_mips, a_layers, sources.data(), static_cast<uint32_t>(sources.size()),
-				__FILE__, __LINE__);
+			uploads->UploadTextureSubresources(org::runtime::UploadTarget::FromShared(a_record.graphOwned), shape.format, shape.width, shape.height, shape.depth,
+				shape.mips, shape.layers, sources.data(), static_cast<uint32_t>(sources.size()), __FILE__, __LINE__);
 			return true;
 		}
 
-		bool NativeState::CopyTracked(NativeResource& a_record, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth)
+		bool NativeState::CopyTracked(NativeResource& a_record, const TextureRequest& a_request)
 		{
 			auto& texture = *a_record.graphOwned;
-			const rhi::ResourceHandle handle = texture.GetAPIResource().GetHandle();
-			std::shared_ptr<rhi::ResourcePtr> upload;
-			std::vector<InitialCopy> copies;
-			rhi::TextureSubresourceRange all{};
-			if (!StageInitialData(handle, a_request, a_format, a_mips, a_layers, a_depth, upload, copies, all) || copies.empty())
+			const auto data = StageInitialData(texture.GetAPIResource().GetHandle(), a_record.shape, a_request.data);
+			if (!data)
 				return false;
-			// The layouts the context's copies use (RunOp).
+			// The layout the context's copies use (RunOp).
 			const ::RenderGraph::ExternalWork::Access access{ &texture, {},
 				{ rhi::ResourceAccessType::CopyDest, OnD3D12() ? rhi::ResourceLayout::Common : rhi::ResourceLayout::CopyDest, rhi::ResourceSyncState::Copy } };
 			NativeResource* const used[] = { &a_record };
-			Immediate::Work work;
-			work.accesses = { &access, 1 };
-			work.used = used;
-			return immediate.Run(
-					   "initial contents " + a_request.name, work,
-					   [&](rhi::CommandList& a_list, const Immediate::Descriptors&) {
-						   for (const auto& copy : copies) {
-							   rhi::BufferTextureCopyFootprint region{};
-							   region.texture = handle;
-							   region.buffer = (*upload)->GetHandle();
-							   region.mip = copy.mip;
-							   region.arraySlice = copy.slice;
-							   region.footprint = copy.footprint;
-							   a_list.CopyBufferToTexture(region);
-						   }
-					   },
-					   { upload }) != 0;
+			const auto record = [&](rhi::CommandList& a_list, const Immediate::Descriptors&) {
+				for (const auto& copy : data->copies)
+					a_list.CopyBufferToTexture(copy);
+			};
+			return immediate.Run("initial contents " + a_request.name, { .accesses = { &access, 1 }, .used = used }, record, { data->upload }) != 0;
 		}
 
-		uint64_t NativeState::InitializeShaderRead(NativeResource& a_record, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers,
-			uint32_t a_depth)
+		uint64_t NativeState::InitializeShaderRead(NativeResource& a_record, const TextureRequest& a_request)
 		{
 			const rhi::ResourceHandle texture = a_record.resource->GetHandle();
-			std::shared_ptr<rhi::ResourcePtr> upload;
-			std::vector<InitialCopy> copies;
-			rhi::TextureSubresourceRange all{};
-			if (!StageInitialData(texture, a_request, a_format, a_mips, a_layers, a_depth, upload, copies, all) || copies.empty())
+			const auto data = StageInitialData(texture, a_record.shape, a_request.data);
+			if (!data)
 				return 0;
 			return creations.Submit(
 				"exempt transfer " + a_request.name, false,
 				[&](rhi::CommandList& a_list, const Immediate::Descriptors&) {
-					RecordInitialize(a_list, texture, all, *upload, copies, rhi::ResourceLayout::ShaderResource, rhi::ResourceAccessType::ShaderResource);
+					RecordInitialize(a_list, texture, *data, rhi::ResourceLayout::ShaderResource, rhi::ResourceAccessType::ShaderResource);
 				},
-				{ upload });
+				{ data->upload });
+		}
+
+		/** @brief False when the buffer can't be mapped. */
+		static bool WriteMapped(rhi::ResourcePtr& a_buffer, const void* a_data, uint32_t a_bytes)
+		{
+			void* mapped = nullptr;
+			a_buffer->Map(&mapped);
+			if (!mapped)
+				return false;
+			std::memcpy(mapped, a_data, a_bytes);
+			a_buffer->Unmap(0, a_bytes);
+			return true;
 		}
 
 		HRESULT NativeState::MakeBuffer(const D3D11_BUFFER_DESC& a_desc, const D3D11_SUBRESOURCE_DATA* a_data, std::shared_ptr<NativeResource>& a_out)
 		{
 			const bool contents = a_data && a_data->pSysMem;
-			// A buffer shaders write lives in device memory, whatever it starts with: upload memory takes no unordered access.
+			// Upload memory takes no unordered access.
 			const bool shaderWritten = a_desc.Usage == D3D11_USAGE_DEFAULT && !a_desc.CPUAccessFlags && (a_desc.BindFlags & D3D11_BIND_UNORDERED_ACCESS);
 			const bool hostVisible = a_desc.Usage != D3D11_USAGE_DEFAULT || a_desc.CPUAccessFlags || (contents && !shaderWritten);
 			auto record = std::make_shared<NativeResource>();
@@ -1437,13 +1307,8 @@ namespace RenderGraph::Engine::Native
 			if (contents && !hostVisible) {
 				record->initialData = true;
 				const auto upload = MakeUpload(a_desc.ByteWidth);
-				void* mapped = nullptr;
-				if (upload)
-					upload->resource->Map(&mapped);
-				if (!mapped)
+				if (!upload || !WriteMapped(upload->resource, a_data->pSysMem, a_desc.ByteWidth))
 					return E_OUTOFMEMORY;
-				std::memcpy(mapped, a_data->pSysMem, a_desc.ByteWidth);
-				upload->resource->Unmap(0, a_desc.ByteWidth);
 				const auto barrier = [](const NativeResource& a_buffer, rhi::ResourceAccessType a_access, bool a_leave) {
 					rhi::BufferBarrier result{};
 					result.buffer = a_buffer.resource->GetHandle();
@@ -1468,14 +1333,8 @@ namespace RenderGraph::Engine::Native
 				if (!record->readyValue)
 					return E_FAIL;
 			}
-			if (contents && hostVisible) {
-				void* mapped = nullptr;
-				record->resource->Map(&mapped);
-				if (!mapped)
-					return E_FAIL;
-				std::memcpy(mapped, a_data->pSysMem, a_desc.ByteWidth);
-				record->resource->Unmap(0, a_desc.ByteWidth);
-			}
+			if (contents && hostVisible && !WriteMapped(record->resource, a_data->pSysMem, a_desc.ByteWidth))
+				return E_FAIL;
 			a_out = std::move(record);
 			return S_OK;
 		}
@@ -1500,8 +1359,7 @@ namespace RenderGraph::Engine::Native
 
 		void NameResource(const void* a_owner, const std::string& a_name)
 		{
-			// A graph-owned texture keeps its serial name until its first debug name. Features name a texture right after they
-			// make it, before any graph uses it, so the rename does not race a reader of the name.
+			// Features name a texture right after they make it, before a graph can read the name.
 			std::shared_ptr<org::PixelBuffer> texture;
 			{
 				auto& registry = GetRegistry();
@@ -1529,11 +1387,8 @@ namespace RenderGraph::Engine::Native
 			return S_OK;
 		}
 
-		/**
-		 * @brief Points a tracked record at its texture's current image, when the texture's backing moved. The ORG texture keeps
-		 * its identity and its bindless indices. Only the native image and the context's import of it change. False when nothing
-		 * changed.
-		 */
+		/** @brief Points a record at its texture's current image after a move. The texture keeps its identity and bindless indices. False
+		*  when nothing changed. */
 		bool FollowMovedImage(NativeResource& a_record, std::vector<std::pair<std::uint64_t, std::uint64_t>>* a_rekeys)
 		{
 			const auto texture = a_record.graphOwned;
@@ -1546,12 +1401,11 @@ namespace RenderGraph::Engine::Native
 			NativeImageInfo image = a_record.image;
 			image.image = current;
 			auto import = ::RenderGraph::ImportRawImage(g_device->Rhi(), image, a_record.name.c_str());
-			// An import only wraps an image that exists, so neither short memory nor a freed texture fails it. Going on would draw with the
-			// old image, which is about to be freed.
+			// An import only wraps an image that exists, so this is no memory shortage. Going on would draw with an image about to be freed.
 			if (!import)
 				::RenderGraph::Fatal("native textures", fmt::format("{}: its texture moved, and the new image could not be imported for the context", a_record.name));
 			auto old = a_record.Rebind(std::move(import), image);
-			// A batch rekeys together, since one record may move into an image another record of the batch left.
+			// A batch rekeys together: a record may move into an image another one left.
 			if (a_rekeys)
 				a_rekeys->emplace_back(reinterpret_cast<std::uint64_t>(previous), reinterpret_cast<std::uint64_t>(current));
 			else
@@ -1564,7 +1418,7 @@ namespace RenderGraph::Engine::Native
 
 		GraphTextureRecords& GraphTextures()
 		{
-			// Never destroyed, since records can go during static destruction.
+			// Never destroyed: records can go during static destruction.
 			static auto* records = new GraphTextureRecords;
 			return *records;
 		}
@@ -1572,10 +1426,7 @@ namespace RenderGraph::Engine::Native
 
 	namespace
 	{
-		/**
-		 * @brief Points the live WrapGraphTexture records of the moved textures (all of them when a_moved is null) at their textures'
-		 * current images. Render thread.
-		 */
+		/** @brief Follows the live WrapGraphTexture records of the moved textures, or all when a_moved is null. Render thread. */
 		void FollowGraphTextures(const std::unordered_set<std::uint64_t>* a_moved, std::vector<std::pair<std::uint64_t, std::uint64_t>>& a_rekeys)
 		{
 			std::vector<std::shared_ptr<NativeResource>> live;
@@ -1611,7 +1462,7 @@ namespace RenderGraph::Engine::Native
 		if (!g_device)
 			return;
 		const auto& journal = org::relocation::Service::Get().Journal();
-		// From 0, so the first read covers every move before it.
+		// From 0, to cover every move before the first read.
 		static std::uint64_t cursor = 0;
 		if (!journal.MovedInPlace(cursor))
 			return;
@@ -1621,23 +1472,21 @@ namespace RenderGraph::Engine::Native
 		for (const auto& entry : entries)
 			if (!entry.replacementID)  // a replaced texture keeps its image
 				moved.insert(entry.resourceID);
-		// Every record rekeys in one batch.
 		std::vector<std::pair<std::uint64_t, std::uint64_t>> rekeys;
 		FollowGraphTextures(complete ? &moved : nullptr, rekeys);
-		// The tracked records whose texture moved. Without a complete journal, every tracked record is checked.
 		std::vector<std::shared_ptr<NativeResource>> records;
 		{
 			auto& registry = GetRegistry();
 			std::lock_guard guard(registry.lock);
 			for (const void* live : registry.live) {
 				auto* record = static_cast<NativeResource*>(const_cast<void*>(live));
-				// ownership is set to Tracked only after graphOwned holds its final value (FinishGraphOwned).
+				// Set to Tracked only after graphOwned holds its final value (MakeGraphOwned).
 				if (record->ownership != NativeResource::Ownership::Tracked)
 					continue;
 				const auto* texture = record->graphOwned.get();
 				if (!texture || (complete && !moved.contains(texture->GetGlobalResourceID())))
 					continue;
-				// A record whose last reference is going is skipped. Its destructor waits for this lock.
+				// A record whose last reference is going waits for this lock in its destructor.
 				if (auto owned = record->weak_from_this().lock())
 					records.push_back(std::move(owned));
 			}
@@ -1668,8 +1517,9 @@ namespace RenderGraph::Engine::Native
 			if (!bytes)
 				continue;
 			const auto& shape = record.shape;
-			images.push_back({ record.debugName.empty() && record.name.starts_with("Native::") ? std::string() : record.debugName.empty() ? record.name :
-																																			record.debugName,
+			// Native:: names say nothing about the image.
+			const std::string name = record.debugName.empty() && !record.name.starts_with("Native::") ? record.name : record.debugName;
+			images.push_back({ name,
 				fmt::format("{}x{}x{} mips {} layers {} format {}", shape.width, shape.height, shape.depth, shape.mips, shape.layers, static_cast<int>(shape.format)),
 				bytes });
 		}

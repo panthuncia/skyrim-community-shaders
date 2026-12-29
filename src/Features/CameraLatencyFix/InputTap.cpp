@@ -27,7 +27,7 @@ namespace CameraLatency::InputTap
 		};
 		static_assert(sizeof(MouseState) == 0x14);
 
-		// What the game's polls took. Written only at the game's poll (one poll at a time: the serving thread's job or the early poll).
+		// What the game's polls took. Written only at the game's poll, of which one runs at a time (the job's or the early poll).
 		struct GameSide
 		{
 			std::int64_t givenX = 0, givenY = 0, givenZ = 0;  // the input thread's totals at the game's last read
@@ -58,10 +58,7 @@ namespace CameraLatency::InputTap
 			return static_cast<std::int32_t>(std::clamp<std::int64_t>(a_value, std::numeric_limits<std::int32_t>::min(), std::numeric_limits<std::int32_t>::max()));
 		}
 
-		/**
-		* @brief The game's window, whether the input thread may confine the cursor (not with bBackgroundMouse), and the mouse source
-		* setting as adopted. Game poll.
-		*/
+		/** @brief The game's window, whether the cursor may be confined to it (not with bBackgroundMouse), and the mouse source. Game poll. */
 		void PublishGameState()
 		{
 			static RE::Setting* backgroundMouse = [] {
@@ -77,8 +74,8 @@ namespace CameraLatency::InputTap
 			Input::Thread::SetRawInput(globals::features::cameraLatencyFix.settings.RawInput.Adopted());
 		}
 
-		// BSWin32MouseDevice::Poll's call of BSDirectInputManager::GetDeviceState(manager, device, 0x14, &dInputNextState). That wrapper
-		// is the engine's only caller of the mouse's Acquire, so with this thunk the game never acquires the mouse.
+		// BSWin32MouseDevice::Poll's call of BSDirectInputManager::GetDeviceState(manager, device, 0x14, &dInputNextState), the engine's only
+		// caller of the mouse's Acquire.
 		struct MouseRead
 		{
 			static void thunk(void* a_manager, void* a_device, std::uint32_t a_size, void* a_state)
@@ -93,16 +90,12 @@ namespace CameraLatency::InputTap
 				PublishGameState();
 				const auto sample = Input::Thread::Read();
 				auto& game = tap.writer;
-				// The game gets every count since it last read, and the newest buttons while it has the foreground.
-				MouseState out;
-				out.x = Narrow(sample.x - game.givenX);
-				out.y = Narrow(sample.y - game.givenY);
-				out.z = Narrow(sample.wheel - game.givenZ);
+				game.lastX = sample.x - game.givenX;
+				game.lastY = sample.y - game.givenY;
+				MouseState out{ .x = Narrow(game.lastX), .y = Narrow(game.lastY), .z = Narrow(sample.wheel - game.givenZ) };
 				if (sample.foreground)
 					for (std::size_t i = 0; i < 5; ++i)
 						out.buttons[i] = (sample.buttons >> i) & 1 ? 0x80 : 0;
-				game.lastX = sample.x - game.givenX;
-				game.lastY = sample.y - game.givenY;
 				game.givenX = sample.x;
 				game.givenY = sample.y;
 				game.givenZ = sample.wheel;
@@ -112,11 +105,8 @@ namespace CameraLatency::InputTap
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-	}
 
-	namespace
-	{
-		/** @brief BSWin32MouseDevice::Poll's device read. GOG's poll has no Steam overlay check before it, so it sits where SE's does. */
+		// GOG's poll has no Steam overlay check before the read, so its site is where SE's is.
 		std::uintptr_t MouseReadSite()
 		{
 			return REL::RelocationID(67491, 68802).address() + (Util::Runtime::IsGog() ? 0x5F : REL::Relocate(0x5F, 0x74));
@@ -179,7 +169,6 @@ namespace CameraLatency::InputTap
 		const auto game = tap.published.Load();
 		tap.renderReads.fetch_add(1, std::memory_order_relaxed);
 		TapCounts counts{ static_cast<double>(sample.x - game.droppedX) + game.virtualX, static_cast<double>(sample.y - game.droppedY) + game.virtualY };
-		// The gamepad between polls: the game's gain at its last poll times the stick's integral since then.
 		if (game.padValid && sample.padConnected) {
 			double x, y;
 			Input::Thread::StickIntegralAt(sample, Util::ClockTicks(), x, y);
@@ -198,15 +187,13 @@ namespace CameraLatency::InputTap
 		if (sample.padConnected)
 			Input::Thread::StickIntegralAt(sample, Util::ClockTicks(), x, y);
 		const bool valid = sample.padConnected && game.padValid;
-		// The render side already turned by the last gain times the stick's integral since the last poll, so exactly that is consumed:
-		// taking the game's own turn instead would step the drawn camera back when the stick is released or reversed. The first poll
-		// of a push has no gain yet and takes the game's turn.
+		// The render side already turned by the last gain times the stick's integral, so that is consumed. The game's own turn would step the
+		// drawn camera back when the stick is released or reversed. A push's first poll has no gain yet and takes the game's turn.
 		const auto consume = [valid](double a_gain, double a_integral, double a_game) { return valid && a_gain != 0.0 ? a_gain * a_integral : a_game; };
 		game.virtualX += consume(game.padGainX, x - game.padIntegralX, a_counts.x);
 		game.virtualY += consume(game.padGainY, y - game.padIntegralY, a_counts.y);
-		// The gain is the poll's turn rate over the stick's position now, not over its integral since the last poll: a stick that just
-		// left the centre has almost no integral yet. Too near the centre, the stick has moved on since the game
-		// read it, and there is no gain until the next poll.
+		// The turn rate over the stick's position, not over its integral: a stick that just left the centre has almost no integral yet.
+		// Too near the centre the stick has moved on since the game read it, so there is no gain until the next poll.
 		const auto gain = [&](double a_turn, double a_stick) {
 			constexpr double kMinStick = 0.1;
 			return sample.padConnected && a_turn != 0.0 && std::abs(a_stick) > kMinStick ? a_turn / (std::max(a_seconds, 1e-4) * a_stick) : 0.0;

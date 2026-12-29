@@ -423,18 +423,6 @@ void PostProcessing::ApplyContextualDefaults(json& a_defaults) const
 	}
 }
 
-void PostProcessing::BindPipelineSettings(PostProcessFeature& a_feature, FeaturePipelineIndex a_index)
-{
-	// One name per pipeline slot in FeaturePipelineIndex order. A new instance takes the same variable.
-	static constexpr std::array<std::string_view, static_cast<size_t>(FeaturePipelineIndex::COUNT)> kSlotNames = {
-		"DoF", "Vignette", "LocalExposure", "AutoExposure", "MotionBlur", "PhysicalGlare", "CODBloom", "LensFlare", "PhysicalLens", "Composite",
-		"ColorGrading", "Camera", "Border"
-	};
-	const auto slot = static_cast<size_t>(a_index);
-	if (slot < kSlotNames.size())
-		a_feature.enabled.Bind(CS::SettingRegistry::Declare(std::format("PostProcessing.{}.enabled", kSlotNames[slot])));
-}
-
 void PostProcessing::BuildPipeline()
 {
 	// Spelled out: the scene settings catalog generator discovers the sub-features from these assignments.
@@ -451,9 +439,13 @@ void PostProcessing::BuildPipeline()
 	pipeline[static_cast<size_t>(FeaturePipelineIndex::Vignette)] = std::make_unique<Vignette>();
 	pipeline[static_cast<size_t>(FeaturePipelineIndex::Camera)] = std::make_unique<Camera>();
 	pipeline[static_cast<size_t>(FeaturePipelineIndex::Border)] = std::make_unique<Border>();
+	// In FeaturePipelineIndex order. A new instance takes the same variable.
+	static constexpr std::array<std::string_view, static_cast<size_t>(FeaturePipelineIndex::COUNT)> kSlotNames = {
+		"DoF", "Vignette", "LocalExposure", "AutoExposure", "MotionBlur", "PhysicalGlare", "CODBloom", "LensFlare", "PhysicalLens", "Composite",
+		"ColorGrading", "Camera", "Border"
+	};
 	for (size_t index = 0; index < pipeline.size(); ++index)
-		if (pipeline[index])
-			BindPipelineSettings(*pipeline[index], static_cast<FeaturePipelineIndex>(index));
+		pipeline[index]->enabled.Bind(CS::SettingRegistry::Declare(std::format("PostProcessing.{}.enabled", kSlotNames[index])));
 	ApplyDefaultEnabledStates();
 }
 
@@ -558,9 +550,8 @@ bool PostProcessing::WantsTonemapOwnership(bool a_mainOrLoadingOpen) const
 {
 	if (globals::features::linearLighting.IsLinearLightingActive())
 		return !a_mainOrLoadingOpen;
-	// On the render graph the chain runs only at the world's post stage. The main menu's and loading screen's models tonemap after
-	// it, so no chain runs for them. ISHDR passes the scene through untonemapped while Post Processing owns the tonemap, so there the
-	// vanilla tonemap keeps it.
+	// The chain runs only at the world's post stage, and the main menu's and loading screen's models tonemap after it. ISHDR passes the
+	// scene through untonemapped while Post Processing owns the tonemap, so there the vanilla tonemap keeps it.
 	if (a_mainOrLoadingOpen && PostProcessingPasses::Get().IsActive())
 		return false;
 	return !bypass;
@@ -625,7 +616,6 @@ void PostProcessing::Prepass()
 		UpdateVanillaEffects(globals::state->GetTonemapOwner() == State::TonemapOwner::kPostProcessing);
 	}
 
-	// The frame's ImageSpace data, from the adopted snapshot.
 	if (const Block* block = Snapshot::CurrentBlock<Block>())
 		imageSpaceManager->gameISData = block->imageSpace;
 }
@@ -654,7 +644,6 @@ void PostProcessing::Capture(Snapshot::Builder& a_builder)
 			block.imageSpace.baseData = *runtime.currentBaseData;
 	}
 
-	// The Cinematic Camera writes the game's world FOV, so it updates here, once per game update.
 	{
 		const auto* graphicsState = CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState);
 		const float aspect = graphicsState && graphicsState->screenHeight > 0 ?
@@ -671,8 +660,7 @@ void PostProcessing::Capture(Snapshot::Builder& a_builder)
 		block.cameraFov = self.cinematicCamera.fovState;
 	}
 
-	// The focus targets, by the DoF console-selection preference. The settings are read by name, since the DoF instance is the render
-	// thread's.
+	// Read by name, since the DoF instance is the render thread's.
 	static const CS::AdoptedSetting<bool> consoleSelection{ "PostProcessing.DoF.consoleSelection" };
 	static const CS::AdoptedSetting<bool> targetFocus{ "PostProcessing.DoF.targetFocus" };
 	const bool console = consoleSelection.Get();

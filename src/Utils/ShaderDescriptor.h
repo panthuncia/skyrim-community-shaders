@@ -23,7 +23,7 @@ namespace Util::ShaderDescriptor
 	/** @brief Property flag of hair whose normal map also holds the flow (HairSpecular::NormalFlowFlag). Weapons alone use it otherwise. */
 	inline constexpr auto kHairNormalFlowFlag = RE::BSShaderProperty::EShaderPropertyFlag::kWeaponBlood;
 
-	/** @brief Whether a Lighting property's flag bits take State::ExtraShaderDescriptors::HairNormalFlow. */
+	/** @brief Whether a Lighting property takes State::ExtraShaderDescriptors::HairNormalFlow. */
 	[[nodiscard]] constexpr bool HasHairNormalFlow(std::uint64_t a_propertyFlags)
 	{
 		constexpr auto marked = static_cast<std::uint64_t>(RE::BSShaderProperty::EShaderPropertyFlag::kHairTint) | static_cast<std::uint64_t>(kHairNormalFlowFlag);

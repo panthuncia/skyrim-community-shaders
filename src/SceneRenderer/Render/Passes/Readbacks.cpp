@@ -1,5 +1,3 @@
-// The GPU-to-host copies: the fade and visibility event lists and the culling counters.
-
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Passes/PassesInternal.h"
 
@@ -10,7 +8,7 @@ namespace SceneRenderer::Draws
 {
 	std::shared_ptr<org::RenderPass> MakeEventReadbackPass(std::shared_ptr<SceneBuffers> a_scene, Versioned a_events, std::shared_ptr<org::RunReadback> a_list)
 	{
-		// The source holds the scene, so the pass keeps it alive as long as it may copy its list.
+		// The pass keeps the scene alive as long as it may copy its list.
 		auto source = [scene = std::move(a_scene), events = a_events](org::PassBuilder& a_builder) { return a_builder.CopySource(*events); };
 		auto items = [events = std::move(a_events)](const org::PassPrepareContext& a_preparation) {
 			return static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, events));
@@ -20,7 +18,7 @@ namespace SceneRenderer::Draws
 
 	namespace
 	{
-		// Weak, so only the graph's pass keeps each readback and its host buffers alive.
+		// Weak, so the graph's pass alone keeps a readback and its host buffers alive.
 		std::array<std::atomic<std::weak_ptr<CounterReadback>>, static_cast<std::size_t>(CullCounterView::kCount)> counterReadbacks;
 	}
 
@@ -32,7 +30,6 @@ namespace SceneRenderer::Draws
 	std::shared_ptr<org::RenderPass> MakeCounterReadbackPass(CullCounterView a_view, std::vector<std::shared_ptr<org::Buffer>> a_counts,
 		std::function<CounterSource(const org::PassPrepareContext&)> a_source)
 	{
-		// Each drawn source's count words and its latch's stamp go into the run's region.
 		const auto sources = static_cast<std::uint32_t>(a_counts.size());
 		auto readback = std::make_shared<CounterReadback>(sources);
 		org::RunReadbackPassDesc desc;
@@ -59,7 +56,7 @@ namespace SceneRenderer::Draws
 
 	std::shared_ptr<org::RenderPass> MakeShadowCullCounterPass(std::shared_ptr<ShadowResources> a_resources)
 	{
-		// Every view slot's count buffer, with each drawn view's latch at its slot within the region.
+		// Each drawn view's latch is at its slot within the region.
 		return MakeCounterReadbackPass(CullCounterView::kShadow, a_resources->count, [](const org::PassPrepareContext& a_preparation) {
 			CounterSource out;
 			const auto* shapes = RevisionShapesOf(a_preparation);

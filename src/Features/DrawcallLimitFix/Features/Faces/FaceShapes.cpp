@@ -1,6 +1,5 @@
-// The scene coordinator component for dynamic shapes: NPC faces, their hair and beards, and overlays made of them under any node. It
-// tracks the shapes per parent, gives each a region of the positions buffer, and on each new snapshot of a parent updates the
-// shapes' vertex streams in place instead of rewriting them. A parent is called a head here, since it nearly always is one.
+// The coordinator component for dynamic shapes. It gives each a region of the positions buffer, and on each new snapshot of a parent updates
+// the shapes' vertex streams in place instead of rewriting them. A parent is called a head here, since it nearly always is one.
 
 #include "Features/DrawcallLimitFix/Features/Faces/FaceSnapshots.h"
 #include "Features/DrawcallLimitFix/Features/Faces/Faces.h"
@@ -32,18 +31,22 @@ namespace DCLF::Features::Faces
 			{
 				std::uint32_t first = 0, count = 0;
 			};
-			using FaceRegions = ankerl::unordered_dense::map<const RE::BSGeometry*, FaceRegion>;
-			FaceRegions faceRegions;
+			ankerl::unordered_dense::map<const RE::BSGeometry*, FaceRegion> faceRegions;
 			org::buffers::FreeRuns faceRegionFree;
 			std::uint32_t faceRegionTop = 0;
 			ankerl::unordered_dense::map<const RE::NiNode*, std::vector<RE::BSGeometry*>> faceHeads;
 			std::vector<const RE::NiNode*> facePublished, faceStale;
-			ankerl::unordered_dense::map<const RE::BSGeometry*, const RE::NiNode*> listedHeads;
+			ankerl::unordered_dense::map<const RE::BSGeometry*, const RE::NiNode*> listedHeads;  // each is in its head's list in faceHeads
 			struct Counts
 			{
 				std::uint64_t walks = 0, published = 0, updated = 0, written = 0;
 			} counts;
 		};
+
+		std::uint32_t StreamRowOf(const SceneTables& a_tables, std::uint32_t a_slot)
+		{
+			return a_slot < a_tables.streamRow.size() ? a_tables.streamRow[a_slot] : kNoStreamRow;
+		}
 
 		std::shared_ptr<void> Make() { return std::make_shared<FaceShapes>(); }
 
@@ -67,11 +70,7 @@ namespace DCLF::Features::Faces
 				return;
 			const auto* head = listed->second;
 			a_state.listedHeads.erase(listed);
-			if (!head)
-				return;
 			const auto it = a_state.faceHeads.find(head);
-			if (it == a_state.faceHeads.end())
-				return;
 			std::erase(it->second, a_geometry);
 			if (!it->second.empty()) {
 				// Rewriting the siblings rebuilds the head's record without this shape.
@@ -82,7 +81,7 @@ namespace DCLF::Features::Faces
 			FaceSnapshots::Get().Release(head);
 		}
 
-		// Existing streams take a new snapshot in place. Shapes that are waiting, mismatched or under a stale head are rewritten.
+		// Shapes that are waiting, mismatched or under a stale head are rewritten instead.
 		void ApplyFacePublications(const Api::CoordinatorComponentContext& a_context, FaceShapes& a_state, Api::WalkScheduling& a_scheduling)
 		{
 			auto& tables = a_context.tables;
@@ -105,8 +104,7 @@ namespace DCLF::Features::Faces
 					const auto entry = a_context.TrackedWriteOf(geometry);
 					if (!entry.tracked)
 						continue;
-					const std::uint32_t slot = entry.slot;
-					const std::uint32_t index = slot != kNoObjectSlot && slot < tables.streamRow.size() ? tables.streamRow[slot] : kNoStreamRow;
+					const std::uint32_t index = StreamRowOf(tables, entry.slot);
 					if (index == kNoStreamRow) {
 						if (entry.streamWaiting) {
 							a_context.ScheduleWrite(geometry);
@@ -131,7 +129,7 @@ namespace DCLF::Features::Faces
 			a_state.facePublished.clear();
 		}
 
-		// Freed records' engine references go back through the retirement chain, to be released on the main thread.
+		// Freed records' engine references are released on the main thread, through the retirement chain.
 		void WalkBegun(const Api::CoordinatorComponentContext& a_context)
 		{
 			auto& state = a_context.State<FaceShapes>();
@@ -140,12 +138,12 @@ namespace DCLF::Features::Faces
 			FaceSnapshots::Get().TakeReleased(released);
 			for (auto* object : released) {
 				RE::NiPointer<RE::NiRefObject> reference(object);
-				object->DecRefCount();  // drop the count TakeReleased handed over, which the NiPointer now holds
+				object->DecRefCount();  // the count TakeReleased handed over
 				a_context.HandBack(std::move(reference));
 			}
 		}
 
-		// After a reset, a load or a live toggle, kept streams cannot be trusted, so the publications are dropped.
+		// After a reset, a load or a live toggle, kept streams cannot be trusted.
 		void Scheduling(const Api::CoordinatorComponentContext& a_context, Api::WalkScheduling& a_scheduling)
 		{
 			auto& state = a_context.State<FaceShapes>();
@@ -179,12 +177,9 @@ namespace DCLF::Features::Faces
 				const auto it = state.faceRegions.find(geometry);
 				if (it == state.faceRegions.end() || it->second.first != first)
 					continue;
-				if (const auto entry = a_context.TrackedWriteOf(geometry); entry.tracked) {
-					const std::uint32_t slot = entry.slot;
-					if (slot != kNoObjectSlot && slot < tables.streamRow.size() && tables.streamRow[slot] != kNoStreamRow &&
-						tables.streamRows[tables.streamRow[slot]].first == first)
+				if (const auto entry = a_context.TrackedWriteOf(geometry); entry.tracked)
+					if (const std::uint32_t row = StreamRowOf(tables, entry.slot); row != kNoStreamRow && tables.streamRows[row].first == first)
 						continue;
-				}
 				a_context.RetireRange(it->second.first, it->second.count);
 				state.faceRegions.erase(it);
 			}
@@ -215,7 +210,7 @@ namespace DCLF::Features::Faces
 		{
 			const RE::NiNode* head = a_write.source;
 			auto& state = a_context.State<FaceShapes>();
-			// A shape detached and attached again in one batch stays tracked, and can be under another head.
+			// It may have been detached and attached again in one batch, also under another head.
 			if (const auto it = state.listedHeads.find(&a_write.geometry); it != state.listedHeads.end()) {
 				if (it->second == head)
 					return;
@@ -248,14 +243,11 @@ namespace DCLF::Features::Faces
 					}
 				});
 			}
-			std::uint32_t region = kNoFaceRegion;
-			if (face.positions)
-				region = FaceRegionOf(a_context, a_context.State<FaceShapes>(), &a_write.geometry, face.vertexCount);
+			a_write.region = face.positions ? FaceRegionOf(a_context, a_context.State<FaceShapes>(), &a_write.geometry, face.vertexCount) : kNoFaceRegion;
 			a_write.positions = face.positions;
 			a_write.vertexCount = face.vertexCount;
 			a_write.generation = face.generation;
 			a_write.owner = std::move(face.owner);
-			a_write.region = region;
 			if (face.positions)
 				return Resolution::Ready;
 			return face.waiting ? Resolution::Waiting : Resolution::Refused;

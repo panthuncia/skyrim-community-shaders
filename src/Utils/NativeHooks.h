@@ -9,11 +9,9 @@
 * CS drives the frame itself, so most of the engine's render functions, Main::RenderScene and what it calls among them, are never
 * entered. A hook on one of those installs without an error and then never runs: port its work and don't install it.
 *
-* A hook that does run says so where it is installed, with Reached, and its thunk calls Fired. One that never ran although the world
-* was drawn is reported in the log at exit.
-*
-* tools/check-native-hooks.py fails on a hook without a declaration, and on a declared one whose thunk does not call Fired.
-* Release builds keep nothing of this: every call is empty.
+* A hook that does run says so where it is installed, with Reached, and its thunk calls Fired (tools/check-native-hooks.py checks both).
+* One that never ran although the world was drawn is reported in the log at exit.
+* Release builds keep nothing of this.
 */
 namespace NativeHooks
 {

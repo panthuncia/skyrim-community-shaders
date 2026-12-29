@@ -1,74 +1,55 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 
 /**
- * @brief Native: driver memory frees run in the time the thread that presents would otherwise wait.
+ * @brief Runs driver memory frees in time the presenting thread would otherwise wait. On NVIDIA a free takes a driver lock that command
+ * recording on every thread needs, so BasicRHI queues them (Device::SetDeferredFrees) and the render thread frees them in its own
+ * waits, inside a budget a little under the predicted wait.
  *
- * BasicRHI queues every driver memory free (Device::SetDeferredFrees): Vulkan's vkFreeMemory, D3D12's last release of a heap or a
- * committed resource. On NVIDIA such a free takes a driver lock that command recording on every other thread needs, so a free on
- * the deleter thread would stall the render thread's recording for as long as it takes. Here the render thread frees the queue
- * itself, in the waits before its next frame, inside a time budget a little under the wait it predicts: the wait for the previous
- * present while the submission thread is still in that present's own waits, the frame latency wait for the GPU, a frame limiter's
- * sleep, Reflex's sleep, and the deactivated game's 50 ms pace. A thread that presents without the render thread (menus, loading
- * screens) frees in a fixed budget after its present.
- *
- * Levels, chosen at each window from the queue's size and age and from memory pressure:
- * - Slack: the queue is small. The budget is the predicted wait less a margin, and the slice stops once the wait is over. A
- *   predicted wait under 0.5 ms gives no slack: Floor then.
- * - Floor: no slack. Only items estimated to fit kFloorMs (0.25 ms) are freed, so the queue still moves when the
- *   render thread never waits.
- * - Force: the queue is large or its oldest entry old (60 presents). As Floor or Slack, and the oldest
- *   entry goes even when it does not fit: one item a window.
- * - Drain: over the VRAM target, a loading screen, or a very large queue. Everything goes at once.
- *
- * Kept-for-reuse memory stays in the pools' own small byte caps; the queue is the only place freed memory waits, and the
- * levels bound it. A failed allocation frees the queue in BasicRHI.
+ * Each window picks a level from the queue's size and age and from memory pressure:
+ * - Slack: the predicted wait less a margin, until the wait is over.
+ * - Floor: a predicted wait under 0.5 ms. Only items that fit kFloorMs, so that the queue still moves.
+ * - Force: a large or old (60 presents) queue. As Floor or Slack, plus its oldest entry whatever its size.
+ * - Drain: over the VRAM target, in a loading screen, or a very large queue. Frees everything.
  */
 namespace RenderGraph::Engine::Native::FreeSlice
 {
 	enum class Window : std::uint8_t
 	{
-		Pace,         // the render thread's frame latency wait (NativeState::PaceQueuedPresent)
-		Limiter,      // a frame limiter's sleep moved before the render thread's next frame (exact length)
+		Pace,         // the frame latency wait (NativeState::PaceQueuedPresent)
+		Limiter,      // a frame limiter's sleep, of known length
 		Unrouted,     // after a present the render thread did not make (menus, loading screens)
-		Present,      // after a routed present when no Pace window ran since the last (a present not queued): Floor, Force or Drain only
-		PresentWait,  // the render thread's wait for the previous present, while the submission thread is still in that present's own
-					  // waits (its frame latency on D3D12, the swap chain slot). It ends when the submission thread starts the present's copy.
-		Reflex,       // before Reflex's sleep: its wake time is absolute, so the sleep is shorter by what the slice took
-		Inactive,     // the deactivated game's 50 ms pace (exact length)
+		Present,      // after a routed present without a Pace window since the last: never Slack
+		PresentWait,  // the wait for the previous present while the submission thread is in its own waits. Ends when its copy starts
+		Reflex,       // shortens Reflex's sleep, whose wake time is absolute
+		Inactive,     // the deactivated game's 50 ms pace, of known length
 		Count
 	};
 
-	/** @brief Whether frees are deferred to the slices: while native renders. The first true turns BasicRHI's queue on. Any thread. */
+	/** @brief Whether frees are deferred. The first true turns BasicRHI's queue on. Any thread. */
 	bool On();
 
-	/**
-	 * @brief Starts a window on the calling thread: reads the queue, chooses the level and the budget. a_exactMs is a window's
-	 * known length (Limiter). Drain frees everything here. Pair with End on the same thread.
-	 */
+	/** @brief Chooses the level and budget. a_exactMs is the window's known length. Drain frees everything here. End on the same thread. */
 	void Begin(Window a_window, double a_exactMs = -1.0);
 	/**
-	 * @brief Frees queued items while they fit the budget. a_ready (with a_ctx) is the wait's own condition: once true the wait is
-	 * over, so Slack stops; Floor and Force still spend their budget, unless a_stopWhenReady (the PresentWait window, where freeing
-	 * after its end would delay the present's copy). Null: no condition (a fixed-length window).
+	 * @brief Frees items while they fit the budget. a_ready tells whether the wait is over: Slack then stops, and Floor and Force only with
+	 * a_stopWhenReady, for a window whose end must not be delayed.
 	 */
-	void Run(bool (*a_ready)(void*) = nullptr, void* a_ctx = nullptr, bool a_stopWhenReady = false);
-	/**
-	 * @brief Ends the window, after the wait that followed the slice. Records the would-be wait and plots. Returns the slice's ms.
-	 * a_readyAtNs: when the wait's condition turned true (steady_clock nanoseconds), if the caller knows and the slice did not see it.
-	 */
+	void Run(const std::function<bool()>& a_ready = {}, bool a_stopWhenReady = false);
+	/** @brief After the wait that followed. Returns the slice's ms. a_readyAtNs: when the wait's condition turned true (steady_clock), if known. */
 	double End(std::int64_t a_readyAtNs = 0);
-	/** @brief A window that had nothing to wait for this frame: its history records a wait of 0. The consuming thread. */
+	/** @brief The window had nothing to wait for this frame. The consuming thread. */
 	void NoWait(Window a_window);
-	/** @brief The waits change (a new swap chain, vsync, a parked render thread): the windows' histories start again. Any thread. */
+	/** @brief When the waits change (a new swap chain, vsync, a parked render thread). Any thread. */
 	void ResetHistory();
 
-	/** @brief After every present, on the presenting thread: the queue's epoch, the pending bytes the VRAM target's readers subtract, the stats line. a_unrouted runs an Unrouted window. */
+	/** @brief After every present, on the presenting thread. a_unrouted runs an Unrouted window. */
 	void AfterPresent(bool a_unrouted);
 
-	/** @brief The next window drains the queue (pressure seen elsewhere). Any thread. */
+	/** @brief The next window drains the queue. Any thread. */
 	void RequestDrain();
-	/** @brief The driver budget the Drain size limit is a share of. Any thread. */
+	/** @brief The driver budget, of which Drain's size limit is a share. Any thread. */
 	void NoteBudget(std::uint64_t a_bytes);
 }

@@ -1,6 +1,6 @@
 // The CPU cull's wide kernels against the scalar form, on every instruction set the CPU has. The spheres sit on the boundaries as often
 // as beside them, since that is where a fused multiply or another order of the sums changes a verdict.
-
+#include "Check.h"
 #include "SceneRenderer/Render/Direct/CullSimd.h"
 
 #include <cmath>
@@ -16,14 +16,6 @@ using namespace SceneRenderer::Direct::Simd;
 
 namespace
 {
-#define CHECK(a_condition)                                                \
-	do {                                                                  \
-		if (!(a_condition)) {                                             \
-			std::printf("%s:%d: %s\n", __FILE__, __LINE__, #a_condition); \
-			std::exit(1);                                                 \
-		}                                                                 \
-	} while (false)
-
 	constexpr float kInfinity = std::numeric_limits<float>::infinity();
 
 	/** @brief a_value, or one of its two neighbours. */

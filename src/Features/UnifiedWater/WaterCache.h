@@ -66,16 +66,13 @@ public:
 	static void GenerateTamrielPrecache();
 	/** @brief Loads caches from disk, or generates them if not found. */
 	bool LoadOrGenerateCaches();
-	/** @brief Deletes existing caches, regenerates, and reloads them. a_atStart: the game's start waits for the build, so it takes every worker. */
+	/** @brief a_atStart: the game's start waits for the build, so it takes every worker. */
 	bool RegenerateCaches(bool a_atStart);
 	/** @brief Generates disk caches for all valid worldspaces asynchronously. */
 	bool GenerateCaches(bool a_atStart);
 
-	/**
-	 * @brief Main thread, before the game frees its forms: ends a running build, waits for its jobs, and forgets the caches, which
-	 * point at water forms. Water is placed as the game does it until caches are loaded again.
-	 * @return True if the last build did not complete, so neither are the files on disk.
-	 */
+	/** @brief Main thread, before the game frees its forms: ends a running build and forgets the caches.
+	 * @return True if the last build did not complete, so neither are the files on disk. */
 	bool DropForms();
 
 	/** @brief Returns whether an asynchronous cache build is currently running. */
@@ -83,10 +80,8 @@ public:
 	/** @brief Returns whether the last asynchronous cache build failed. */
 	bool HasBuildFailed() const { return async.failed.load(); }
 
-	/**
-	 * @brief Main thread, at the game's start, after the build ended: gives the plugin files the build read ordinary buffers. The engine
-	 * keeps a copy of a file for each thread that read it, with a buffer as large as the file, until it unloads its data.
-	 */
+	/** @brief Main thread, after the build at the game's start. The engine keeps a copy of a plugin file for each thread that read it, with a
+	 * buffer as large as the file; this gives them ordinary buffers. */
 	void ShrinkPluginCopies();
 	/** @brief Returns a thread-safe snapshot of the current build progress. */
 	BuildProgressSnapshot GetBuildProgressSnapshot() const { return buildProgress.Snapshot(); }
@@ -149,7 +144,7 @@ private:
 
 	struct AsyncBuild
 	{
-		// The world spaces' jobs not finished yet, plus one the dispatch holds: the last to finish loads the caches.
+		// Plus one the dispatch holds. The last to finish loads the caches.
 		std::atomic<uint32_t> remaining{ 0 };
 		std::atomic<bool> running{ false };
 		std::atomic<bool> failed{ false };
@@ -218,7 +213,7 @@ private:
 	std::string currentWorldSpace;
 
 	AsyncBuild async;
-	// The jobs' threads' copies of the plugins. Each job adds its own at its end.
+	// Each job adds its thread's copy at its end.
 	std::mutex pluginCopiesMutex;
 	ankerl::unordered_dense::set<RE::TESFile*> pluginCopies;
 
@@ -226,7 +221,7 @@ private:
 	bool SetCurrentWorldSpaceLocked(const RE::TESWorldSpace* worldSpace);
 
 	bool LoadCaches();
-	/** @brief A build job ended (or the dispatch did): the last one loads the caches and ends the build. */
+	/** @brief The last one loads the caches and ends the build. */
 	void FinishBuildJob();
 
 	using PluginCopies = ankerl::unordered_dense::set<RE::TESFile*>;

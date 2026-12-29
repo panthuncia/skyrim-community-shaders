@@ -1,6 +1,6 @@
 #pragma once
 
-// What the presentation blend keeps per moving thing: up to three timed samples, by reference, and dense lists of them. Chain owned.
+// What the presentation blend keeps per moving thing. Chain owned.
 
 #include "SceneRenderer/Gpu/Blend/Kernels.h"
 #include "Snapshot/Presented.h"
@@ -17,17 +17,14 @@
 
 namespace SceneRenderer::Blend
 {
-	/**
-	 * @brief A growing array of plain values on 64-byte lines. New elements are not cleared: whoever grows it writes them. It keeps its
-	 * storage, so a recycled one takes no fresh pages.
-	 */
+	/** @brief A growing array on 64-byte lines, whose new elements are not cleared. A recycled one keeps its storage. */
 	template <class T>
 	class PlainBuffer
 	{
 		static_assert(std::is_trivially_copyable_v<T>);
 
 	public:
-		/** @brief Adds a_count elements and returns the first one's index. */
+		/** @brief Returns the first new element's index. */
 		std::size_t Grow(std::size_t a_count)
 		{
 			const std::size_t first = count;
@@ -42,7 +39,7 @@ namespace SceneRenderer::Blend
 			count += a_count;
 			return first;
 		}
-		/** @brief Empty again. Lets go of storage that is much larger than what the last use took. */
+		/** @brief Lets go of storage much larger than the last use took. */
 		void Clear()
 		{
 			constexpr std::size_t kKeepBytes = std::size_t(4) << 20;
@@ -69,7 +66,7 @@ namespace SceneRenderer::Blend
 		std::size_t count = 0, capacity = 0;
 	};
 
-	/** @brief What a track draws: its newest sample as it is, or its first pair at a factor. */
+	/** @brief The newest sample as it is, or the first pair at a factor. */
 	struct Drawn
 	{
 		bool pair = false;
@@ -77,8 +74,7 @@ namespace SceneRenderer::Blend
 	};
 
 	/**
-	 * @brief Up to three timed samples, oldest first. A sample is a reference to values that never change, so taking one, or dropping the
-	 * older ones, moves no values. S has Take() and Drop(), which count its uses.
+	 * @brief Up to three timed samples, oldest first, each a reference to values that never change. S has Take() and Drop(), which count uses.
 	 */
 	template <class S>
 	struct Track
@@ -86,13 +82,12 @@ namespace SceneRenderer::Blend
 		std::array<S, 3> sample{};
 		std::array<double, 3> time{};
 		std::uint8_t count = 0;
-		std::uint8_t clock = 0;          // the row clock's bits (FrameValues::Impl::RowClock)
-		bool drewNewest = false;         // the last render drew the newest sample as it is
-		std::array<Camera, 3> camera{};  // first person: each sample's anchor. Not set otherwise
+		std::uint8_t clock = 0;  // FrameValues::Impl::RowClock
+		bool drewNewest = false;
+		std::array<Camera, 3> camera{};  // first person only: each sample's anchor
 
 		const S& Newest() const { return sample[count - 1]; }
 
-		/** @brief Drops the a_count oldest samples. */
 		void DropOldest(std::size_t a_count, bool a_cameras)
 		{
 			for (std::size_t i = 0; i < a_count; ++i)
@@ -107,7 +102,7 @@ namespace SceneRenderer::Blend
 		}
 		void Clear() { DropOldest(count, false); }
 
-		/** @brief Adds a_sample, whose use is already counted, after the others. */
+		/** @brief a_sample's use is already counted. */
 		void Add(S a_sample, double a_time, const Camera* a_camera)
 		{
 			if (count == sample.size())
@@ -119,7 +114,7 @@ namespace SceneRenderer::Blend
 			++count;
 		}
 
-		/** @brief Puts a_sample, whose use is already counted, in the newest one's place: values beside the blended ones changed. */
+		/** @brief The same, in the newest one's place: values beside the blended ones changed. */
 		void ReplaceNewest(S a_sample)
 		{
 			sample[count - 1].Drop();
@@ -127,18 +122,17 @@ namespace SceneRenderer::Blend
 			drewNewest = false;
 		}
 
-		/** @brief What Push did. */
 		enum class Pushed : std::uint8_t
 		{
 			Added,
-			Broke,     // a_jumps: the track starts again from the sample
-			Replaced,  // the same source time again (a later pass republished it): the newer value took its place
+			Broke,     // a_jumps: the track starts again
+			Replaced,  // the same source time again: the newer value took its place
 		};
 		/**
-		 * @brief The track's next sample, at a_time on its clock.
+		 * @brief The track's next sample.
 		 * @param a_before the clock's sample time before a_time. A value held since an older sample holds until then, then moves to the new one.
-		 * @param a_camera the sample's anchor for a first-person member, else null.
-		 * @param a_jumps (last, next): whether the step between them is too large to blend. The last is the one at count - 1 then.
+		 * @param a_camera a first-person member's anchor, else null.
+		 * @param a_jumps (last, next): whether the step is too large to blend. last is the sample at count - 1 then.
 		 */
 		template <class Jumps>
 		Pushed Push(S a_sample, double a_time, double a_before, const Camera* a_camera, Jumps&& a_jumps)
@@ -146,7 +140,7 @@ namespace SceneRenderer::Blend
 			drewNewest = false;
 			auto pushed = Pushed::Added;
 			if (count && a_time <= time[count - 1]) {
-				// It is compared with the sample before the one it replaces: a teleport can arrive this way too.
+				// Compared with the sample before the one it replaces: a teleport can arrive this way too.
 				a_time = time[count - 1];
 				sample[--count].Drop();
 				pushed = Pushed::Replaced;
@@ -166,8 +160,7 @@ namespace SceneRenderer::Blend
 		}
 
 		/**
-		 * @brief What a render at a_present draws. Samples older than the pair go: the pair is the one whose start is at or before a_present
-		 * (Snapshot/Presented.h). Without a_active, or with one sample, it is the newest.
+		 * @brief The pair whose start is at or before a_present (Snapshot/Presented.h). Older samples go. The newest without a_active or a pair.
 		 */
 		Drawn At(double a_present, bool a_active, bool a_cameras)
 		{
@@ -181,11 +174,11 @@ namespace SceneRenderer::Blend
 			return { true, alpha };
 		}
 
-		/** @brief Notes what was drawn. True when the newest sample was drawn twice running: it is still, and so is its previous value. */
+		/** @brief True when the newest sample was drawn twice running: it is still, and so is its previous value. */
 		bool NoteDrawn(bool a_newest) { return std::exchange(drewNewest, a_newest) && a_newest; }
 	};
 
-	/** @brief Tracks side by side, found by a number each names: its slot, or any of the palette rows its block covers. */
+	/** @brief Dense tracks, found by the numbers they name: a slot, or the palette rows of a block. */
 	template <class T>
 	class TrackList
 	{
@@ -197,7 +190,7 @@ namespace SceneRenderer::Blend
 		T* Find(std::uint32_t a_key) { return a_key < at.size() && at[a_key] ? &tracks[at[a_key] - 1] : nullptr; }
 		const T* Find(std::uint32_t a_key) const { return a_key < at.size() && at[a_key] ? &tracks[at[a_key] - 1] : nullptr; }
 
-		/** @brief A new track of the numbers [a_first, a_first + a_count), which no track may name yet. */
+		/** @brief No track may name one of the numbers yet. */
 		T& Make(std::uint32_t a_first, std::uint32_t a_count)
 		{
 			if (at.size() < std::size_t(a_first) + a_count)
@@ -208,7 +201,7 @@ namespace SceneRenderer::Blend
 			Name(track, static_cast<std::uint32_t>(tracks.size()));
 			return track;
 		}
-		/** @brief Ends a track. The last one takes its place in All(). */
+		/** @brief The last track takes its place in All(). */
 		void Remove(T& a_track)
 		{
 			a_track.Clear();
@@ -219,7 +212,6 @@ namespace SceneRenderer::Blend
 			}
 			tracks.pop_back();
 		}
-		/** @brief Ends every track that names one of [a_first, a_first + a_count). */
 		void RemoveRange(std::uint32_t a_first, std::uint32_t a_count)
 		{
 			if (tracks.empty())

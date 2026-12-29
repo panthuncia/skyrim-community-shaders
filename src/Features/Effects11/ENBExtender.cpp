@@ -65,19 +65,13 @@ namespace ENBExtender
 		return variable.type.cls == org::services::fx::TypeClass::String ? variable.initializerText : std::string();
 	}
 
-	/** @brief A variable's annotation, by name, else the first that matches without case. */
-	static std::string GetAnnotation(const org::services::fx::Variable& variable, const char* name)
-	{
-		return EffectReflection::VariableAnnotation(variable.annotations, name);
-	}
-
 	int SafeStoi(const std::string& s, int fallback)
 	{
 		try {
 			return std::stoi(s);
 		} catch (...) {
 			if (!s.empty())
-				logger::warn("[ENBEXTENDER] Failed to parse int from '{}'", s);
+				logger::warn("[ENBExtender] Failed to parse int from '{}'", s);
 			return fallback;
 		}
 	}
@@ -88,7 +82,7 @@ namespace ENBExtender
 			return std::stof(s);
 		} catch (...) {
 			if (!s.empty())
-				logger::warn("[ENBEXTENDER] Failed to parse float from '{}'", s);
+				logger::warn("[ENBExtender] Failed to parse float from '{}'", s);
 			return fallback;
 		}
 	}
@@ -354,7 +348,7 @@ namespace ENBExtender
 		org::services::fx::SourceText::ExpandStringifyMacros(source, macroNames);
 	}
 
-	// Source-based group scoping (the parsed effect lists its variables by kind, so source text is the ground truth for declaration order)
+	// Source-based group scoping (source text is the ground truth for declaration order: the parsed effect lists its variables by kind)
 
 	static bool IsHLSLType(const std::string& s)
 	{
@@ -438,7 +432,7 @@ namespace ENBExtender
 		if (groupPath.empty())
 			return;
 		auto& gm = effect.groupMeta[groupPath];
-		auto get = [&](const char* name) { return GetAnnotation(variable, name); };
+		auto get = [&](const char* name) { return EffectReflection::VariableAnnotation(variable.annotations, name); };
 		if (gm.displayName.empty()) {
 			auto s = get("UIGroupName");
 			if (!s.empty())
@@ -468,7 +462,7 @@ namespace ENBExtender
 	static void ApplyAnnotations(Effect::UIVariable& uiVar, const org::services::fx::Variable& variable,
 		const std::vector<std::string>& groupStack, Effect& effect)
 	{
-		auto get = [&](const char* name) { return GetAnnotation(variable, name); };
+		auto get = [&](const char* name) { return EffectReflection::VariableAnnotation(variable.annotations, name); };
 
 		auto explicitGroup = get("UIGroup");
 		uiVar.group = ResolveGroup(uiVar.name, explicitGroup, groupStack, effect);
@@ -548,7 +542,7 @@ namespace ENBExtender
 		const std::vector<std::string>& groupStack, Effect& effect)
 	{
 		namespace fx = org::services::fx;
-		auto get = [&](const char* name) { return GetAnnotation(variable, name); };
+		auto get = [&](const char* name) { return EffectReflection::VariableAnnotation(variable.annotations, name); };
 
 		std::string uiName = get("UIName");
 		if (uiName.empty())
@@ -637,7 +631,7 @@ namespace ENBExtender
 
 	bool ProcessExtenderStringVariable(const org::services::fx::Variable& variable, std::vector<std::string>& groupStack, Effect& effect)
 	{
-		auto get = [&](const char* name) { return GetAnnotation(variable, name); };
+		auto get = [&](const char* name) { return EffectReflection::VariableAnnotation(variable.annotations, name); };
 
 		if (IsTruthy(get("UIGroupBegin"))) {
 			std::string groupName = GetStringVariableValue(variable);
@@ -936,14 +930,8 @@ namespace ENBExtender
 	{
 		const std::string_view name(pFileName);
 		const auto fullPath = PresetPath::FindInside(basePath, includeDirs, name);
-		if (fullPath.empty()) {
+		if (fullPath.empty())
 			logger::warn("[ENBEXTENDER] Include path leaves the preset's folder: '{}'", name);
-			auto* buf = new char[1];
-			buf[0] = '\n';
-			*ppData = buf;
-			*pBytes = 1;
-			return S_OK;
-		}
 
 		std::ifstream file(fullPath, std::ios::binary | std::ios::ate);
 		if (!file.is_open()) {

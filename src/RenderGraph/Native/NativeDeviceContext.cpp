@@ -1,6 +1,5 @@
-// The D3D11 device and immediate context as native emulates them: format and feature queries, Map and Unmap,
-// UpdateSubresource, copies, GenerateMips, clears, queries and the annotation interface. Each operation runs as BasicRHI
-// commands through the immediate context (RunOp), through a graph resource's ledger when it has one.
+// The D3D11 device and immediate context as native emulates them. Each operation runs as BasicRHI commands through the immediate
+// context (RunOp), through a graph resource's ledger when it has one.
 
 #include "RenderGraph/Native/NativeDeviceInternal.h"
 
@@ -13,10 +12,8 @@ namespace RenderGraph::Engine::Native
 {
 	namespace
 	{
-		/**
-		 * @brief Converts one subresource between D3D11's interleaved depth-stencil texels and the GPU's separate planes.
-		 * Depth is 4 bytes a texel, float or 24-bit UNORM. Stencil is 1 byte.
-		 */
+		/** @brief Converts one subresource between D3D11's interleaved depth-stencil texels and the GPU's planes: 4 bytes of depth (float or
+		*  24-bit UNORM) and 1 of stencil. */
 		void RepackDepthStencil(bool a_unpack, uint32_t a_texel, bool a_float, std::byte* a_main, uint32_t a_mainPitch, std::byte* a_depth, uint32_t a_depthPitch,
 			std::byte* a_stencil, uint32_t a_stencilPitch, uint32_t a_width, uint32_t a_rows)
 		{
@@ -64,9 +61,7 @@ namespace RenderGraph::Engine::Native
 			}
 		}
 
-		// ---- The device's queries --------------------------------------------------------------------------------------------
-
-		/** @brief What BasicRHI can use a format for (rhi::FormatUsage), or nothing for a format it does not know. */
+		/** @brief rhi::FormatUsage bits, none for a format BasicRHI does not know. */
 		std::uint32_t UsageOf(DXGI_FORMAT a_format)
 		{
 			const rhi::Format format = rhi::helpers::ToRHI(ResolveTypeless(a_format, 0));
@@ -76,7 +71,6 @@ namespace RenderGraph::Engine::Native
 			return support.usage;
 		}
 
-		/** @brief D3D11_FORMAT_SUPPORT bits from what BasicRHI can do with a format. */
 		UINT FormatSupportOf(DXGI_FORMAT a_format)
 		{
 			const auto usage = UsageOf(a_format);
@@ -94,9 +88,7 @@ namespace RenderGraph::Engine::Native
 			return bits;
 		}
 
-		// ---- The immediate context -------------------------------------------------------------------------------------------
-
-		/** @brief Marks a_record written since it was made, for the undeclared-access check's exemptions and the mover. Any thread. */
+		/** @brief For the undeclared-access check's exemptions and the mover. Any thread. */
 		void MarkWritten(NativeResource& a_record)
 		{
 			a_record.written.store(true, std::memory_order_relaxed);
@@ -105,27 +97,26 @@ namespace RenderGraph::Engine::Native
 				::RenderGraph::Relocation::Unseal(*a_record.graphOwned);
 		}
 
-		/**
-		 * @brief An operation on untracked resources outside every graph pass while the graph is active: no graph pass or graph
-		 * resource orders it. Logged once per operation and resource. Loading-screen uploads and some feature clears run this way,
-		 * so it is only logged.
-		 */
+		/** @brief Whether a_key comes for the first time, for lines logged once. */
+		bool FirstTime(const std::string& a_key)
+		{
+			static std::mutex s_mutex;
+			static std::set<std::string> s_logged;
+			std::scoped_lock lock(s_mutex);
+			return s_logged.insert(a_key).second;
+		}
+
+		/** @brief An operation on an untracked resource, which nothing in the graph orders. Loading-screen uploads and some feature clears
+		*  run this way, so it is only logged. */
 		void NoteRaw(const char* a_operation, const NativeResource& a_record)
 		{
 			if (!RenderGraphRuntime::Get().IsActive())
 				return;
-			static std::mutex s_mutex;
-			static std::set<std::string> s_logged;
-			auto key = fmt::format("{} on \"{}\"", a_operation, a_record.name);
-			{
-				std::scoped_lock lock(s_mutex);
-				if (!s_logged.insert(key).second)
-					return;
-			}
-			logger::info("[ORG native] {} runs outside the ledgers (no graph pass or graph resource orders it; logged once per operation and resource)", key);
+			const auto key = fmt::format("{} on \"{}\"", a_operation, a_record.name);
+			if (FirstTime(key))
+				logger::info("[ORG native] {} runs outside the ledgers (no graph pass or graph resource orders it; logged once per operation and resource)", key);
 		}
 
-		/** @brief After a write RunOp ran: it marks its resource, and work nothing routed is outside the ledgers. */
 		void NoteRun(const char* a_operation, NativeResource& a_record, bool a_routed)
 		{
 			MarkWritten(a_record);
@@ -133,10 +124,7 @@ namespace RenderGraph::Engine::Native
 				NoteRaw(a_operation, a_record);
 		}
 
-		/**
-		 * @brief The graph resource whose ledger an operation on a_record follows, or null when none does.
-		 * Commands must name this resource's own handle, since its barriers name that one.
-		 */
+		/** @brief The graph resource whose ledger an operation on a_record follows, or null. Commands must name its handle, since its barriers do. */
 		std::shared_ptr<org::Resource> LedgerResourceOf(NativeResource& a_record)
 		{
 			if (a_record.kind != NativeResource::Kind::Image)
@@ -144,18 +132,15 @@ namespace RenderGraph::Engine::Native
 			// An exempt texture follows a ledger only once a write promoted it.
 			if (a_record.ownership == NativeResource::Ownership::Exempt && !a_record.promoted.load(std::memory_order_acquire))
 				return nullptr;
-			// A tracked texture's own. Not looked up by its image, which the mover may be changing.
+			// Not looked up by its image, which the mover may be changing.
 			if (a_record.ownership == NativeResource::Ownership::Tracked && a_record.graphOwned)
 				return a_record.graphOwned->IsRenderGraphManaged() ? a_record.graphOwned : nullptr;
-			// The image's one graph resource: a promoted exempt texture's, or a host image's import.
+			// A promoted exempt texture's, or a host image's import.
 			const auto entry = ::RenderGraph::ImageRegistry::Find(reinterpret_cast<std::uint64_t>(a_record.image.image));
 			return entry && entry->resource->IsRenderGraphManaged() ? entry->resource : nullptr;
 		}
 
-		/**
-		 * @brief Promotes an exempt texture to tracked before its first context write. The change goes through the build manager at the
-		 * next poll, never synchronously. Logged once per texture.
-		 */
+		/** @brief Promotes an exempt texture to tracked before its first context write. The build manager makes the change at its next poll. */
 		void NoteWrite(NativeResource& a_record)
 		{
 			if (a_record.ownership != NativeResource::Ownership::Exempt || a_record.promoted.exchange(true, std::memory_order_acq_rel))
@@ -171,10 +156,9 @@ namespace RenderGraph::Engine::Native
 				fmt::format("native texture '{}' written after creation", a_record.name));
 		}
 
-		/** @brief Logs once per operation that its object was not made by the native device. */
-		void Unknown(std::atomic_flag& a_logged, const char* a_operation, const void* a_object)
+		void Unknown(const char* a_operation, const void* a_object)
 		{
-			if (!a_logged.test_and_set())
+			if (FirstTime(a_operation))
 				logger::warn("[ORG native] {} on \"{}\", which native did not make; nothing happens (logged once)", a_operation,
 					a_object ? Tripwire::Describe(a_object).name : std::string("null"));
 		}
@@ -184,9 +168,7 @@ namespace RenderGraph::Engine::Native
 			return { a_shape.Width(a_mip), a_shape.Height(a_mip), a_shape.Depth(a_mip) };
 		}
 
-		// ---- The context's work as BasicRHI commands -------------------------------------------------------------------------------
-
-		/** @brief One resource an operation uses, with the layout, access and stages its command needs. */
+		/** @brief One resource an operation uses, as its command needs it. */
 		struct Use
 		{
 			NativeResource* record = nullptr;
@@ -196,7 +178,7 @@ namespace RenderGraph::Engine::Native
 			rhi::ResourceSyncState sync = rhi::ResourceSyncState::All;
 		};
 
-		/** @brief Two planes for a depth-stencil image, since D3D12 transitions each plane. */
+		/** @brief D3D12 transitions each plane of a depth-stencil image. */
 		uint32_t PlanesOf(const NativeResource& a_record)
 		{
 			return (a_record.shape.aspects & VK_IMAGE_ASPECT_STENCIL_BIT) ? 2u : 1u;
@@ -207,15 +189,13 @@ namespace RenderGraph::Engine::Native
 			return { 0, a_record.shape.mips, 0, a_record.shape.layers, 0, PlanesOf(a_record) };
 		}
 
-		/** @brief One subresource by D3D11 index, mip + layer * mips. */
+		/** @brief a_sub is D3D11's index, mip + layer * mips. */
 		rhi::TextureSubresourceRange SubresourceOf(const NativeResource& a_record, uint32_t a_sub)
 		{
 			return { a_sub % a_record.shape.mips, 1, a_sub / a_record.shape.mips, 1, 0, PlanesOf(a_record) };
 		}
 
-		/**
-		 * @brief Moves each resource from Common into its use, or back. These barriers order the operation with the graph's epochs.
-		 */
+		/** @brief Moves each resource from Common into its use, or back. */
 		void Transition(rhi::CommandList& a_list, std::span<const Use> a_uses, bool a_leave)
 		{
 			std::vector<rhi::TextureBarrier> textures;
@@ -258,7 +238,6 @@ namespace RenderGraph::Engine::Native
 			return { &a_record, a_range, rhi::ResourceLayout::CopyDest, rhi::ResourceAccessType::CopyDest, rhi::ResourceSyncState::Copy };
 		}
 
-		/** @brief An image's range for ORG's external client. */
 		org::RangeSpec RangeOf(const NativeResource& a_record, const rhi::TextureSubresourceRange& a_range)
 		{
 			org::RangeSpec spec{};
@@ -274,18 +253,16 @@ namespace RenderGraph::Engine::Native
 			return spec;
 		}
 
-		/** @brief An operation's commands. The resources come in the uses' order. */
+		/** @brief The resources come in the uses' order. */
 		using OpRecord = std::function<void(rhi::CommandList&, const Immediate::Descriptors&, std::span<const rhi::Resource>)>;
 
-		/**
-		 * @brief Runs one context operation with BasicRHI commands through the external client. Uses with a graph resource go through
-		 * its ledger, others move from Common and back. Returns 0 only after the client's shutdown.
-		 */
+		/** @brief Runs one context operation. Uses with a graph resource go through its ledger, others move from Common and back. Returns 0
+		*  only after the client's shutdown. */
 		uint64_t RunOp(const std::string& a_label, std::span<const Use> a_uses, const OpRecord& a_record, std::vector<std::shared_ptr<const void>> a_keep,
 			bool* a_routed = nullptr)
 		{
 			std::vector<rhi::Resource> handles;
-			std::vector<std::shared_ptr<org::Resource>> ledgers;  // by use, null for one with no ledger
+			std::vector<std::shared_ptr<org::Resource>> ledgers;  // null for a use without one
 			std::vector<Use> moved;
 			std::vector<NativeResource*> used, untracked;
 			std::vector<::RenderGraph::ExternalWork::Access> accesses, backToShaderRead;
@@ -297,8 +274,7 @@ namespace RenderGraph::Engine::Native
 					a_into.push_back(a_record);
 			};
 			for (const auto& use : a_uses) {
-				// A texture wrapped over a graph image (WrapTexture), such as kFRAMEBUFFER, has no import of its own: only its ledger
-				// has a handle.
+				// A texture wrapped over a graph image, such as kFRAMEBUFFER, has no import of its own: only its ledger has a handle.
 				auto ledger = use.record ? LedgerResourceOf(*use.record) : nullptr;
 				if (!use.record || (!ledger && !use.record->resource)) {
 					// BasicRHI skips a command with an empty handle without a word.
@@ -314,10 +290,9 @@ namespace RenderGraph::Engine::Native
 				if (ledger) {
 					handles.emplace_back();
 					ledgers.push_back(ledger);
-					// A copy leaves a tracked image in the layout its access names. Drawcall Limit Fix may read the image through a
-					// raw view made while it rested in shader-read (an exempt texture a write promoted), which no graph pass moves
-					// back. D3D12's Common layout takes copies and shader reads, so copies name it there and the raw view stays valid.
-					// No Vulkan layout takes both, so on Vulkan a second submission moves a promoted exempt texture back to shader-read.
+					// A copy leaves a tracked image in the copy layout. Drawcall Limit Fix may read it through a raw view made while it rested in
+					// shader-read (an exempt texture a write promoted), which no graph pass moves back. D3D12's Common layout takes both copies and
+					// shader reads. No Vulkan layout does, so there a second submission moves the texture back.
 					const bool copy = use.layout == rhi::ResourceLayout::CopyDest || use.layout == rhi::ResourceLayout::CopySource;
 					const rhi::ResourceLayout layout = copy && OnD3D12() ? rhi::ResourceLayout::Common : use.layout;
 					accesses.push_back({ ledger.get(), RangeOf(*use.record, use.range), { use.access, layout, use.sync } });
@@ -346,34 +321,28 @@ namespace RenderGraph::Engine::Native
 				a_record(a_list, a_descriptors, handles);
 				Transition(a_list, moved, true);
 			};
-			Immediate::Work work;
-			work.accesses = accesses;
-			work.untracked = untracked;
-			work.used = used;
-			const uint64_t value = g_device->immediate.Run(a_label, work, body, std::move(a_keep));
+			const uint64_t value =
+				g_device->immediate.Run(a_label, { .accesses = accesses, .untracked = untracked, .used = used }, body, std::move(a_keep));
 			if (!value || backToShaderRead.empty())
 				return value;
-			// No commands: the client's barriers move each image from where the operation left it.
+			// No commands: the client's barriers move each image.
 			static std::atomic_flag s_logged;
 			if (!s_logged.test_and_set())
 				logger::info(
 					"[ORG native] {}: a context write left a promoted exempt texture outside shader-read; a second submission moves it back "
 					"for Drawcall Limit Fix's raw view (logged once)",
 					a_label);
-			Immediate::Work back;
-			back.accesses = backToShaderRead;
-			back.used = used;
-			back.bindHeaps = false;
+			const Immediate::Work back{ .accesses = backToShaderRead, .used = used, .bindHeaps = false };
 			return g_device->immediate.Run(a_label + " (back to shader-read)", back, [](rhi::CommandList&, const Immediate::Descriptors&) {}, std::move(backKeep));
 		}
 
-		/** @brief A footprint extent, in whole blocks for block-compressed formats. */
+		/** @brief In whole blocks for block-compressed formats. */
 		uint32_t FootprintExtent(const Shape& a_shape, uint32_t a_texels)
 		{
 			return a_shape.blocks ? (a_texels + 3u) & ~3u : a_texels;
 		}
 
-		/** @brief Whether a region lies inside one mip of a_shape. Block-compressed extents count in whole blocks. */
+		/** @brief Block-compressed extents count in whole blocks. */
 		bool RegionInside(const Shape& a_shape, uint32_t a_mip, uint32_t a_x, uint32_t a_y, uint32_t a_z, uint32_t a_width, uint32_t a_height, uint32_t a_depth)
 		{
 			const uint32_t block = a_shape.BlockSize();
@@ -382,23 +351,35 @@ namespace RenderGraph::Engine::Native
 			       fits(a_z, a_depth, a_shape.Depth(a_mip));
 		}
 
-		/** @brief The regions of one subresource copy between two images. A null a_box copies the whole source subresource. */
+		/** @brief The texels a copy takes from a subresource: a_box, or all of it. */
+		VkExtent3D CopyExtent(const Shape& a_source, uint32_t a_sub, const D3D11_BOX* a_box)
+		{
+			return a_box ? VkExtent3D{ a_box->right - a_box->left, a_box->bottom - a_box->top, a_box->back - a_box->front } : MipExtent(a_source, a_sub % a_source.mips);
+		}
+
+		/** @brief Where a copy starts in its source: a_box's corner, or the subresource's. */
+		std::array<uint32_t, 3> OriginOf(const D3D11_BOX* a_box)
+		{
+			return a_box ? std::array<uint32_t, 3>{ a_box->left, a_box->top, a_box->front } : std::array<uint32_t, 3>{};
+		}
+
+		/** @brief The destination's and the source's region. A null a_box copies the whole source subresource. */
 		std::pair<rhi::TextureCopyRegion, rhi::TextureCopyRegion> ImageCopyRegions(const NativeResource& a_destination, rhi::ResourceHandle a_destinationHandle,
 			uint32_t a_destinationSub, uint32_t a_x, uint32_t a_y, uint32_t a_z, const NativeResource& a_source, rhi::ResourceHandle a_sourceHandle,
 			uint32_t a_sourceSub, const D3D11_BOX* a_box)
 		{
 			const Shape& sourceShape = a_source.shape;
-			const uint32_t sourceMip = a_sourceSub % sourceShape.mips;
+			const auto extent = CopyExtent(sourceShape, a_sourceSub, a_box);
 			rhi::TextureCopyRegion from{};
 			from.texture = a_sourceHandle;
-			from.mip = sourceMip;
+			from.mip = a_sourceSub % sourceShape.mips;
 			from.arraySlice = a_sourceSub / sourceShape.mips;
 			from.x = a_box ? a_box->left : 0;
 			from.y = a_box ? a_box->top : 0;
 			from.z = a_box ? a_box->front : 0;
-			from.width = a_box ? a_box->right - a_box->left : sourceShape.Width(sourceMip);
-			from.height = a_box ? a_box->bottom - a_box->top : sourceShape.Height(sourceMip);
-			from.depth = a_box ? a_box->back - a_box->front : sourceShape.Depth(sourceMip);
+			from.width = extent.width;
+			from.height = extent.height;
+			from.depth = extent.depth;
 			rhi::TextureCopyRegion to = from;
 			to.texture = a_destinationHandle;
 			to.mip = a_destinationSub % a_destination.shape.mips;
@@ -409,7 +390,7 @@ namespace RenderGraph::Engine::Native
 			return { to, from };
 		}
 
-		/** @brief Whether the depth plane holds floats in a buffer copy. True for D32S8X24, and for D24 where BasicRHI stores it as D32S8. */
+		/** @brief Whether the depth plane holds floats in a buffer copy: D32S8X24, and D24 where BasicRHI stores it as D32S8. */
 		bool DepthPlaneFloat(const NativeResource& a_image)
 		{
 			if (a_image.shape.blockBytes == 8)
@@ -436,7 +417,7 @@ namespace RenderGraph::Engine::Native
 			uint64_t At(uint32_t a_z, uint32_t a_row) const { return start + uint64_t(a_z) * depthPitch + uint64_t(a_row) * rowPitch; }
 		};
 
-		StagingRows RowsOf(const NativeResource& a_staging, uint32_t a_sub, uint32_t a_x, uint32_t a_y, uint32_t a_z, uint32_t a_width, uint32_t a_height, uint32_t a_depth)
+		StagingRows RowsOf(const NativeResource& a_staging, uint32_t a_sub, const std::array<uint32_t, 3>& a_at, uint32_t a_width, uint32_t a_height, uint32_t a_depth)
 		{
 			const auto& shape = a_staging.shape;
 			const auto& entry = a_staging.layout[a_sub];
@@ -447,30 +428,26 @@ namespace RenderGraph::Engine::Native
 			rows.depth = a_depth;
 			rows.rowPitch = entry.rowPitch;
 			rows.depthPitch = entry.depthPitch;
-			rows.start = entry.offset + uint64_t(a_z) * entry.depthPitch + uint64_t(a_y / block) * entry.rowPitch + uint64_t(a_x / block) * shape.blockBytes;
+			rows.start = entry.offset + uint64_t(a_at[2]) * entry.depthPitch + uint64_t(a_at[1] / block) * entry.rowPitch + uint64_t(a_at[0] / block) * shape.blockBytes;
 			return rows;
 		}
 
-		/**
-		 * @brief Whether a footprint of a_height rows steps from slice to slice as a_staging does. A footprint has no slice pitch: its
-		 * slices follow each other at its own height, which is short of the staging's when a box takes a part of it.
-		 */
+		/** @brief Whether a footprint of a_height rows steps from slice to slice as a_staging does. A footprint has no slice pitch: its
+		*  slices follow each other at its own height. */
 		bool SlicesLineUp(const NativeResource& a_staging, uint32_t a_sub, uint32_t a_height, uint32_t a_depth)
 		{
 			const auto& shape = a_staging.shape;
 			return a_depth <= 1 || shape.Rows(a_height) == shape.Rows(shape.Height(a_sub % shape.mips));
 		}
 
-		/** @brief The bounce buffer's row pitch, with rows aligned to 256 bytes as every backend's footprints require. */
+		/** @brief Every backend's footprints require rows aligned to 256 bytes. */
 		uint32_t BouncePitch(const StagingRows& a_rows)
 		{
 			return (a_rows.rowBytes + 255u) & ~255u;
 		}
 
-		/**
-		 * @brief Records one subresource region copy between any two of buffer, image and staging texture. Footprints need aligned
-		 * offsets, so a staging region inside a subresource goes through a_bounce. False when the pair cannot be copied.
-		 */
+		/** @brief Records one subresource region copy between buffers, images and staging textures. Footprints need aligned offsets, so a
+		*  staging region inside a subresource goes through a_bounce. False when the pair cannot be copied. */
 		bool RecordCopyRhi(rhi::CommandList& a_list, const NativeResource& a_destination, rhi::ResourceHandle a_destinationHandle, uint32_t a_destinationSub,
 			uint32_t a_x, uint32_t a_y, uint32_t a_z, const NativeResource& a_source, rhi::ResourceHandle a_sourceHandle, uint32_t a_sourceSub, const D3D11_BOX* a_box,
 			const NativeResource* a_bounce)
@@ -492,17 +469,11 @@ namespace RenderGraph::Engine::Native
 			const Shape& destinationShape = a_destination.shape;
 			if (a_sourceSub >= sourceShape.Subresources() || a_destinationSub >= destinationShape.Subresources())
 				return false;
-			const uint32_t sourceMip = a_sourceSub % sourceShape.mips;
-			const uint32_t sourceLayer = a_sourceSub / sourceShape.mips;
-			const uint32_t destinationMip = a_destinationSub % destinationShape.mips;
-			const uint32_t destinationLayer = a_destinationSub / destinationShape.mips;
-			const uint32_t width = a_box ? a_box->right - a_box->left : sourceShape.Width(sourceMip);
-			const uint32_t height = a_box ? a_box->bottom - a_box->top : sourceShape.Height(sourceMip);
-			const uint32_t depth = a_box ? a_box->back - a_box->front : sourceShape.Depth(sourceMip);
+			const auto [width, height, depth] = CopyExtent(sourceShape, a_sourceSub, a_box);
 			if (a_source.kind == Kind::Image && a_destination.kind == Kind::Image) {
 				auto [to, from] = ImageCopyRegions(a_destination, a_destinationHandle, a_destinationSub, a_x, a_y, a_z, a_source, a_sourceHandle, a_sourceSub, a_box);
-				// A region past either subresource would read or write past its image, and a write there loses the device. D3D11's
-				// runtime drops such a copy. Formats of different block sizes copy in blocks, which this check does not cover.
+				// D3D11's runtime drops a copy past either subresource, and such a write loses the device. Formats of different block sizes
+				// copy in blocks, which this check does not cover.
 				if (sourceShape.blocks == destinationShape.blocks &&
 					(!RegionInside(sourceShape, from.mip, from.x, from.y, from.z, from.width, from.height, from.depth) ||
 						!RegionInside(destinationShape, to.mip, to.x, to.y, to.z, to.width, to.height, to.depth))) {
@@ -516,133 +487,108 @@ namespace RenderGraph::Engine::Native
 							from.depth, to.x, to.y, to.z);
 					return false;
 				}
-				// No extent names the whole subresource. D3D12 takes no box of a block-compressed mip smaller than a block.
+				// No extent names the whole subresource: D3D12 takes no box of a block-compressed mip smaller than a block.
 				if (!a_box)
 					from.width = from.height = from.depth = 0;
 				a_list.CopyTextureRegion(to, from);
 				return true;
 			}
-			if (a_source.kind == Kind::Image && a_destination.kind == Kind::Staging) {
+			const std::array<uint32_t, 3> origin = OriginOf(a_box), target{ a_x, a_y, a_z };
+			const bool toStaging = a_source.kind == Kind::Image;
+			if (toStaging || a_destination.kind == Kind::Image) {
+				const auto& image = toStaging ? a_source : a_destination;
+				const auto& staging = toStaging ? a_destination : a_source;
+				const uint32_t imageSub = toStaging ? a_sourceSub : a_destinationSub;
+				const uint32_t stagingSub = toStaging ? a_destinationSub : a_sourceSub;
+				const auto stagingHandle = toStaging ? a_destinationHandle : a_sourceHandle;
+				const auto& entry = staging.layout[stagingSub];
 				rhi::BufferTextureCopyFootprint copy{};
-				copy.texture = a_sourceHandle;
-				copy.buffer = a_destinationHandle;
-				copy.mip = sourceMip;
-				copy.arraySlice = sourceLayer;
-				const auto& entry = a_destination.layout[a_destinationSub];
-				if (sourceShape.aspects != VK_IMAGE_ASPECT_COLOR_BIT) {
-					// D3D11 copies a depth subresource whole. With stencil each plane goes to its own area.
-					if (a_box || a_x || a_y || a_z)
-						return false;
-					copy.footprint = { entry.offset, entry.rowPitch, sourceShape.Width(sourceMip), sourceShape.Height(sourceMip), 1 };
-					if (!StencilTexelBytes(sourceShape)) {
+				copy.texture = toStaging ? a_sourceHandle : a_destinationHandle;
+				copy.buffer = stagingHandle;
+				copy.mip = imageSub % image.shape.mips;
+				copy.arraySlice = imageSub / image.shape.mips;
+				const auto record = [&] {
+					if (toStaging)
 						a_list.CopyTextureToBuffer(copy);
-						return true;
-					}
-					if (!StencilTexelBytes(destinationShape))
-						return false;
-					copy.footprint.offset = entry.depthOffset;
-					copy.footprint.rowPitch = entry.depthRowPitch;
-					copy.plane = 0;
-					a_list.CopyTextureToBuffer(copy);
-					copy.footprint.offset = entry.stencilOffset;
-					copy.footprint.rowPitch = entry.stencilRowPitch;
-					copy.plane = 1;
-					a_list.CopyTextureToBuffer(copy);
-					return true;
-				}
-				copy.x = a_box ? a_box->left : 0;
-				copy.y = a_box ? a_box->top : 0;
-				copy.z = a_box ? a_box->front : 0;
-				copy.footprint = { entry.offset, entry.rowPitch, FootprintExtent(sourceShape, width), FootprintExtent(sourceShape, height), depth };
-				if (!a_x && !a_y && !a_z && SlicesLineUp(a_destination, a_destinationSub, height, depth)) {
-					a_list.CopyTextureToBuffer(copy);
-					return true;
-				}
-				if (!a_bounce)
-					return false;
-				const auto rows = RowsOf(a_destination, a_destinationSub, a_x, a_y, a_z, width, height, depth);
-				const uint32_t pitch = BouncePitch(rows);
-				copy.buffer = a_bounce->resource->GetHandle();
-				copy.footprint.offset = 0;
-				copy.footprint.rowPitch = pitch;
-				BounceBarrier(a_list, *a_bounce, rhi::ResourceAccessType::Common, rhi::ResourceAccessType::CopyDest);
-				a_list.CopyTextureToBuffer(copy);
-				BounceBarrier(a_list, *a_bounce, rhi::ResourceAccessType::CopyDest, rhi::ResourceAccessType::CopySource);
-				for (uint32_t z = 0; z < rows.depth; ++z)
-					for (uint32_t row = 0; row < rows.rows; ++row)
-						a_list.CopyBufferRegion(a_destinationHandle, rows.At(z, row), copy.buffer, (uint64_t(z) * rows.rows + row) * pitch, rows.rowBytes);
-				return true;
-			}
-			if (a_source.kind == Kind::Staging && a_destination.kind == Kind::Image) {
-				rhi::BufferTextureCopyFootprint copy{};
-				copy.texture = a_destinationHandle;
-				copy.buffer = a_sourceHandle;
-				copy.mip = destinationMip;
-				copy.arraySlice = destinationLayer;
-				copy.x = a_x;
-				copy.y = a_y;
-				copy.z = a_z;
-				const auto& entry = a_source.layout[a_sourceSub];
-				if (destinationShape.aspects != VK_IMAGE_ASPECT_COLOR_BIT) {
+					else
+						a_list.CopyBufferToTexture(copy);
+				};
+				if (image.shape.aspects != VK_IMAGE_ASPECT_COLOR_BIT) {
+					// D3D11 copies a depth subresource whole.
 					if (a_box || a_x || a_y || a_z)
 						return false;
-					copy.footprint = { entry.offset, entry.rowPitch, destinationShape.Width(destinationMip), destinationShape.Height(destinationMip), 1 };
-					if (!StencilTexelBytes(destinationShape)) {
-						a_list.CopyBufferToTexture(copy);
-						return true;
+					copy.footprint = { entry.offset, entry.rowPitch, image.shape.Width(copy.mip), image.shape.Height(copy.mip), 1 };
+					if (StencilTexelBytes(image.shape)) {
+						if (!StencilTexelBytes(staging.shape))
+							return false;
+						copy.footprint.offset = entry.depthOffset;
+						copy.footprint.rowPitch = entry.depthRowPitch;
+						record();
+						copy.footprint.offset = entry.stencilOffset;
+						copy.footprint.rowPitch = entry.stencilRowPitch;
+						copy.plane = 1;
 					}
-					if (!StencilTexelBytes(sourceShape))
-						return false;
-					copy.footprint.offset = entry.depthOffset;
-					copy.footprint.rowPitch = entry.depthRowPitch;
-					copy.plane = 0;
-					a_list.CopyBufferToTexture(copy);
-					copy.footprint.offset = entry.stencilOffset;
-					copy.footprint.rowPitch = entry.stencilRowPitch;
-					copy.plane = 1;
-					a_list.CopyBufferToTexture(copy);
+					record();
 					return true;
 				}
+				const auto& inImage = toStaging ? origin : target;
+				copy.x = inImage[0];
+				copy.y = inImage[1];
+				copy.z = inImage[2];
 				copy.footprint = { entry.offset, entry.rowPitch, FootprintExtent(sourceShape, width), FootprintExtent(sourceShape, height), depth };
-				if ((!a_box || (!a_box->left && !a_box->top && !a_box->front)) && SlicesLineUp(a_source, a_sourceSub, height, depth)) {
-					a_list.CopyBufferToTexture(copy);
+				const auto& inStaging = toStaging ? target : origin;
+				if (inStaging == std::array<uint32_t, 3>{} && SlicesLineUp(staging, stagingSub, height, depth)) {
+					record();
 					return true;
 				}
 				if (!a_bounce)
 					return false;
-				const auto rows = RowsOf(a_source, a_sourceSub, a_box ? a_box->left : 0, a_box ? a_box->top : 0, a_box ? a_box->front : 0, width, height, depth);
+				const auto rows = RowsOf(staging, stagingSub, inStaging, width, height, depth);
 				const uint32_t pitch = BouncePitch(rows);
 				const auto bounce = a_bounce->resource->GetHandle();
-				BounceBarrier(a_list, *a_bounce, rhi::ResourceAccessType::Common, rhi::ResourceAccessType::CopyDest);
-				for (uint32_t z = 0; z < rows.depth; ++z)
-					for (uint32_t row = 0; row < rows.rows; ++row)
-						a_list.CopyBufferRegion(bounce, (uint64_t(z) * rows.rows + row) * pitch, a_sourceHandle, rows.At(z, row), rows.rowBytes);
-				BounceBarrier(a_list, *a_bounce, rhi::ResourceAccessType::CopyDest, rhi::ResourceAccessType::CopySource);
 				copy.buffer = bounce;
 				copy.footprint.offset = 0;
 				copy.footprint.rowPitch = pitch;
-				a_list.CopyBufferToTexture(copy);
+				const auto copyRows = [&] {
+					for (uint32_t z = 0; z < rows.depth; ++z)
+						for (uint32_t row = 0; row < rows.rows; ++row) {
+							const uint64_t packed = (uint64_t(z) * rows.rows + row) * pitch;
+							if (toStaging)
+								a_list.CopyBufferRegion(stagingHandle, rows.At(z, row), bounce, packed, rows.rowBytes);
+							else
+								a_list.CopyBufferRegion(bounce, packed, stagingHandle, rows.At(z, row), rows.rowBytes);
+						}
+				};
+				BounceBarrier(a_list, *a_bounce, rhi::ResourceAccessType::Common, rhi::ResourceAccessType::CopyDest);
+				if (toStaging)
+					record();
+				else
+					copyRows();
+				BounceBarrier(a_list, *a_bounce, rhi::ResourceAccessType::CopyDest, rhi::ResourceAccessType::CopySource);
+				if (toStaging)
+					copyRows();
+				else
+					record();
 				return true;
 			}
-			// Texel sizes must match for a staging to staging copy.
 			if (sourceShape.blockBytes != destinationShape.blockBytes || sourceShape.BlockSize() != destinationShape.BlockSize())
 				return false;
 			const auto& sourceEntry = a_source.layout[a_sourceSub];
 			const auto& destinationEntry = a_destination.layout[a_destinationSub];
 			if (!a_box && !a_x && !a_y && !a_z && sourceEntry.rowPitch == destinationEntry.rowPitch && sourceEntry.depthPitch == destinationEntry.depthPitch) {
 				a_list.CopyBufferRegion(a_destinationHandle, destinationEntry.offset, a_sourceHandle, sourceEntry.offset,
-					uint64_t(sourceEntry.depthPitch) * sourceShape.Depth(sourceMip));
+					uint64_t(sourceEntry.depthPitch) * sourceShape.Depth(a_sourceSub % sourceShape.mips));
 				return true;
 			}
-			const auto from = RowsOf(a_source, a_sourceSub, a_box ? a_box->left : 0, a_box ? a_box->top : 0, a_box ? a_box->front : 0, width, height, depth);
-			const auto to = RowsOf(a_destination, a_destinationSub, a_x, a_y, a_z, width, height, depth);
+			const auto from = RowsOf(a_source, a_sourceSub, origin, width, height, depth);
+			const auto to = RowsOf(a_destination, a_destinationSub, target, width, height, depth);
 			for (uint32_t z = 0; z < from.depth; ++z)
 				for (uint32_t row = 0; row < from.rows; ++row)
 					a_list.CopyBufferRegion(a_destinationHandle, to.At(z, row), a_sourceHandle, from.At(z, row), from.rowBytes);
 			return true;
 		}
 
-		/** @brief Converts depth-stencil staging between CPU texels and plane areas. The caller must have waited for the GPU. */
+		/** @brief Converts depth-stencil staging between CPU texels and planes. The caller must have waited for the GPU. */
 		void RepackStaging(NativeResource& a_staging, bool a_unpack, bool a_float, uint32_t a_sub = UINT32_MAX)
 		{
 			const uint32_t texel = StencilTexelBytes(a_staging.shape);
@@ -664,22 +610,20 @@ namespace RenderGraph::Engine::Native
 			a_staging.resource->Unmap(0, a_unpack ? 0 : a_staging.size);
 		}
 
-		/** @brief Rebuilds the CPU texels from the planes if a copy wrote them since. */
+		/** @brief Rebuilds the CPU texels if a copy wrote the planes since. */
 		void UnpackStagingIfNewer(NativeResource& a_staging)
 		{
 			if (a_staging.planesNewer.exchange(false, std::memory_order_acq_rel))
 				RepackStaging(a_staging, true, a_staging.planeFloat);
 		}
 
-		/**
-		 * @brief A copy through RunOp, of one subresource or with a_all every shared one. a_recorded is false when native cannot
-		 * make that copy. Returns 0 when nothing was submitted.
-		 */
+		/** @brief A copy through RunOp, of one subresource or with a_all every shared one. a_recorded is false when native cannot make that
+		*  copy. Returns 0 when nothing was submitted. */
 		uint64_t CopyRhi(const std::string& a_label, const std::shared_ptr<NativeResource>& a_destination, const std::shared_ptr<NativeResource>& a_source, bool a_all,
 			uint32_t a_destinationSub, uint32_t a_x, uint32_t a_y, uint32_t a_z, uint32_t a_sourceSub, const D3D11_BOX* a_box, bool& a_recorded, bool* a_routed)
 		{
 			using Kind = NativeResource::Kind;
-			a_recorded = true;
+			a_recorded = false;
 			const bool buffers = a_destination->kind == Kind::Buffer || a_source->kind == Kind::Buffer;
 			const uint32_t count = buffers || !a_all ? 1u : (std::min)(a_destination->shape.Subresources(), a_source->shape.Subresources());
 			const auto rangeOf = [&](NativeResource& a_record, uint32_t a_sub) {
@@ -687,17 +631,12 @@ namespace RenderGraph::Engine::Native
 					return rhi::TextureSubresourceRange{};
 				return a_all ? AllOf(a_record) : SubresourceOf(a_record, a_sub);
 			};
-			if (!buffers && !a_all && (a_sourceSub >= a_source->shape.Subresources() || a_destinationSub >= a_destination->shape.Subresources())) {
-				a_recorded = false;
+			if (!buffers && !a_all && (a_sourceSub >= a_source->shape.Subresources() || a_destinationSub >= a_destination->shape.Subresources()))
 				return 0;
-			}
 			std::vector<std::shared_ptr<const void>> keep{ a_destination, a_source };
 			std::shared_ptr<NativeResource> bounce;
 			if (!buffers && !a_all) {
-				const uint32_t mip = a_sourceSub % a_source->shape.mips;
-				const uint32_t width = a_box ? a_box->right - a_box->left : a_source->shape.Width(mip);
-				const uint32_t height = a_box ? a_box->bottom - a_box->top : a_source->shape.Height(mip);
-				const uint32_t depth = a_box ? a_box->back - a_box->front : a_source->shape.Depth(mip);
+				const auto [width, height, depth] = CopyExtent(a_source->shape, a_sourceSub, a_box);
 				const bool intoStaging = a_source->kind == Kind::Image && a_destination->kind == Kind::Staging &&
 				                         (a_x || a_y || a_z || !SlicesLineUp(*a_destination, a_destinationSub, height, depth));
 				const bool fromStaging = a_source->kind == Kind::Staging && a_destination->kind == Kind::Image &&
@@ -705,36 +644,31 @@ namespace RenderGraph::Engine::Native
 				if (intoStaging || fromStaging) {
 					const auto& staging = intoStaging ? *a_destination : *a_source;
 					const uint32_t sub = intoStaging ? a_destinationSub : a_sourceSub;
-					const auto rows = RowsOf(staging, sub, 0, 0, 0, width, height, depth);
+					const auto rows = RowsOf(staging, sub, {}, width, height, depth);
 					bounce = g_device->MakeBounce(uint64_t(BouncePitch(rows)) * rows.rows * rows.depth);
-					if (!bounce) {
-						a_recorded = false;
+					if (!bounce)
 						return 0;
-					}
 					keep.push_back(bounce);
 				}
 			}
-			// Depth-stencil staging must have its planes made from the CPU texels before a copy reads them.
+			// The planes must be made from the CPU texels before a copy reads them.
 			const bool stencilSource = a_source->kind == Kind::Staging && StencilTexelBytes(a_source->shape);
 			const bool stencilDestination = a_destination->kind == Kind::Staging && StencilTexelBytes(a_destination->shape);
 			if (stencilSource) {
-				if (!g_device->immediate.Wait(a_source->lastUse.load(std::memory_order_acquire))) {
-					a_recorded = false;
+				if (!g_device->immediate.Wait(a_source->lastUse.load(std::memory_order_acquire)))
 					return 0;
-				}
 				UnpackStagingIfNewer(*a_source);
 				if (a_destination->kind == Kind::Image)
 					RepackStaging(*a_source, false, DepthPlaneFloat(*a_destination), a_all ? UINT32_MAX : a_sourceSub);
 			}
 			if (stencilDestination && a_source->kind == Kind::Staging) {
-				// Make the destination's CPU texels from its planes first, so a partial region keeps the rest.
-				if (!g_device->immediate.Wait(a_destination->lastUse.load(std::memory_order_acquire))) {
-					a_recorded = false;
+				// The CPU texels first, so a partial region keeps the rest.
+				if (!g_device->immediate.Wait(a_destination->lastUse.load(std::memory_order_acquire)))
 					return 0;
-				}
 				UnpackStagingIfNewer(*a_destination);
 			}
 			const std::array uses{ CopySource(*a_source, rangeOf(*a_source, a_sourceSub)), CopyDest(*a_destination, rangeOf(*a_destination, a_destinationSub)) };
+			a_recorded = true;
 			const uint64_t value = RunOp(
 				a_label, uses,
 				[&](rhi::CommandList& a_list, const Immediate::Descriptors&, std::span<const rhi::Resource> a_handles) {
@@ -755,10 +689,7 @@ namespace RenderGraph::Engine::Native
 			return value;
 		}
 
-		/**
-		 * @brief The use a clear outside a pass writes, as render target or as depth on both planes. The clear layouts, not the attachment ones:
-		 * Vulkan clears the image as a transfer. D3D12 maps both to the same state.
-		 */
+		/** @brief The use a clear outside a pass writes. The clear layouts, not the attachment ones: Vulkan clears the image as a transfer. */
 		Use ClearUse(NativeResource& a_record, const rhi::TextureSubresourceRange& a_range, bool a_depth)
 		{
 			const rhi::TextureSubresourceRange range{ a_range.baseMip, a_range.mipCount, a_range.baseLayer, a_range.layerCount, 0, PlanesOf(a_record) };
@@ -772,7 +703,7 @@ namespace RenderGraph::Engine::Native
 			return { &a_record, a_range, rhi::ResourceLayout::UnorderedAccess, rhi::ResourceAccessType::UnorderedAccessClear, rhi::ResourceSyncState::ClearUnorderedAccessView };
 		}
 
-		/** @brief Clears image subresources through an RTV or DSV. The image must already be in its clear state. */
+		/** @brief Clears image subresources through an RTV or DSV, one view per mip. */
 		void ClearImageRhi(rhi::CommandList& a_list, const Immediate::Descriptors& a_descriptors, const NativeResource& a_record, rhi::ResourceHandle a_handle,
 			const rhi::TextureSubresourceRange& a_range, const float a_color[4], bool a_depth, bool a_clearDepth, bool a_clearStencil, float a_depthValue,
 			uint8_t a_stencil)
@@ -780,7 +711,6 @@ namespace RenderGraph::Engine::Native
 			const auto& shape = a_record.shape;
 			const bool layered = shape.layers > 1;
 			const bool volume = shape.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D;
-			// One mip at a time, since a view names one mip.
 			for (uint32_t mip = a_range.baseMip; mip < a_range.baseMip + a_range.mipCount; ++mip) {
 				const rhi::TextureSubresourceRange range{ mip, 1, a_range.baseLayer, a_range.layerCount, 0, PlanesOf(a_record) };
 				if (a_depth) {
@@ -788,7 +718,7 @@ namespace RenderGraph::Engine::Native
 					desc.dimension = layered ? rhi::DsvDim::Texture2DArray : rhi::DsvDim::Texture2D;
 					desc.range = range;
 					desc.formatOverride = shape.viewFormat;
-					// Reusing the slot's DSV is safe because D3D12 and Vulkan both read it when the clear is recorded.
+					// D3D12 and Vulkan both read the DSV when the clear is recorded, so its slot can be used again.
 					if (g_device->Rhi().CreateDepthStencilView(a_descriptors.dsv, a_handle, desc) != rhi::Result::Ok)
 						continue;
 					a_list.ClearDepthStencilView(a_descriptors.dsv, a_clearDepth, a_clearStencil, a_depthValue, a_stencil);
@@ -812,14 +742,32 @@ namespace RenderGraph::Engine::Native
 			}
 		}
 
-		/** @brief Clears image subresources or a buffer range through a UAV, one view per mip. The resource must be in UAV state. */
+		/** @brief One mip of a 2D texture or array. UavDesc{} zeroes only its union's first member, so every field is set. */
+		rhi::UavDesc MipUav(const Shape& a_shape, uint32_t a_mip, uint32_t a_firstLayer, uint32_t a_layers)
+		{
+			rhi::UavDesc desc{};
+			if (a_shape.layers > 1) {
+				desc.dimension = rhi::UavDim::Texture2DArray;
+				desc.texture2DArray.mipSlice = a_mip;
+				desc.texture2DArray.firstArraySlice = a_firstLayer;
+				desc.texture2DArray.arraySize = a_layers;
+				desc.texture2DArray.planeSlice = 0;
+			} else {
+				desc.dimension = rhi::UavDim::Texture2D;
+				desc.texture2D.mipSlice = a_mip;
+				desc.texture2D.planeSlice = 0;
+			}
+			return desc;
+		}
+
+		/** @brief Clears image subresources, one view per mip, or a buffer range through a UAV. */
 		void ClearUnorderedRhi(rhi::CommandList& a_list, const Immediate::Descriptors& a_descriptors, const NativeResource& a_record, const rhi::Resource& a_resource,
 			const rhi::TextureSubresourceRange& a_range, uint64_t a_offset, uint64_t a_size, const uint32_t a_uints[4], const float a_floats[4])
 		{
 			static_assert(Immediate::kUavsPerSlot >= D3D11_REQ_MIP_LEVELS, "a slot holds a UAV per mip of any D3D11 texture");
 			const bool image = a_record.kind == NativeResource::Kind::Image;
 			const auto handle = a_resource.GetHandle();
-			// Each clear needs its own descriptor pair, since D3D12 reads a UAV clear's descriptor when the list executes.
+			// D3D12 reads a UAV clear's descriptor when the list executes, so each clear needs its own pair.
 			uint32_t next = 0;
 			const auto clear = [&](const rhi::UavDesc& a_desc) {
 				if (next >= Immediate::kUavsPerSlot)
@@ -852,29 +800,19 @@ namespace RenderGraph::Engine::Native
 			}
 			const auto& shape = a_record.shape;
 			for (uint32_t mip = a_range.baseMip; mip < a_range.baseMip + a_range.mipCount; ++mip) {
-				rhi::UavDesc desc{};
-				if (shape.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D) {
+				if (shape.dimension != D3D11_RESOURCE_DIMENSION_TEXTURE3D) {
+					clear(MipUav(shape, mip, a_range.baseLayer, a_range.layerCount));
+				} else {
+					rhi::UavDesc desc{};
 					desc.dimension = rhi::UavDim::Texture3D;
 					desc.texture3D.mipSlice = mip;
 					desc.texture3D.firstWSlice = 0;
 					desc.texture3D.wSize = shape.Depth(mip);
-				} else if (shape.layers > 1) {
-					desc.dimension = rhi::UavDim::Texture2DArray;
-					desc.texture2DArray.mipSlice = mip;
-					desc.texture2DArray.firstArraySlice = a_range.baseLayer;
-					desc.texture2DArray.arraySize = a_range.layerCount;
-					// desc{} zeroes only the union's first member, the buffer's.
-					desc.texture2DArray.planeSlice = 0;
-				} else {
-					desc.dimension = rhi::UavDim::Texture2D;
-					desc.texture2D.mipSlice = mip;
-					desc.texture2D.planeSlice = 0;
+					clear(desc);
 				}
-				clear(desc);
 			}
 		}
 
-		/** @brief A Vulkan subresource range as BasicRHI's, with both planes of a depth-stencil range. */
 		rhi::TextureSubresourceRange ToRhiRange(const VkImageSubresourceRange& a_range)
 		{
 			const uint32_t planes = (a_range.aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT) && (a_range.aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) ? 2u : 1u;
@@ -888,17 +826,14 @@ namespace RenderGraph::Engine::Native
 			return cpu && cpu->hostVisible ? cpu : nullptr;
 		}
 
-		/** @brief Whether Map keeps a_record mapped for its whole life. Staging, readback and image memory is mapped per call. */
+		/** @brief Staging, readback and image memory is mapped per call. */
 		bool MappedForLife(const NativeResource& a_record)
 		{
 			return a_record.kind == NativeResource::Kind::Buffer && a_record.hostVisible && !a_record.readback;
 		}
 
-		/**
-		 * @brief An upload buffer's memory, mapped on first use and never unmapped. The engine writes some constants after Unmap,
-		 * but vkUnmapMemory may take the address away (Mesa's drivers do). Upload memory is coherent, so nothing needs the Unmap.
-		 * Null when the memory cannot be mapped.
-		 */
+		/** @brief An upload buffer's memory, mapped on first use and never unmapped: the engine writes some constants after Unmap, but
+		*  vkUnmapMemory may take the address away (Mesa's drivers do). Upload memory is coherent. */
 		void* MapForLife(NativeResource& a_record)
 		{
 			if (void* const mapping = a_record.lifeMapping.load(std::memory_order_acquire))
@@ -915,11 +850,8 @@ namespace RenderGraph::Engine::Native
 			return first;
 		}
 
-		/**
-		 * @brief Before the CPU touches a buffer the graph imported, waits for graph work up to the last sealed frame boundary.
-		 * A mid-frame wait must name only sealed work, since later work of the frame may be queued behind this thread.
-		 * Buffers the graph never imported need no wait.
-		 */
+		/** @brief Before the CPU touches a buffer the graph imported, waits for graph work up to the last sealed frame boundary. It must name
+		*  only sealed work: later work may be queued behind this thread. */
 		HRESULT WaitGraphReaders(const NativeResource& a_record, bool a_doNotWait)
 		{
 			if (a_record.kind != NativeResource::Kind::Buffer || !a_record.graphShared.load(std::memory_order_acquire))
@@ -943,7 +875,7 @@ namespace RenderGraph::Engine::Native
 			return S_OK;
 		}
 
-		/** @brief The UNORM twin of an sRGB format, since GenerateMips' scratch UAVs cannot be sRGB. */
+		/** @brief The scratch UAVs of GenerateMips cannot be sRGB. */
 		rhi::Format LinearTwin(rhi::Format a_format)
 		{
 			switch (a_format) {
@@ -972,44 +904,31 @@ namespace RenderGraph::Engine::Native
 			a_list.Barriers({ { &barrier, 1 }, {}, {} });
 		}
 
-		/**
-		 * @brief GenerateMips with a compute shader in a UAV scratch texture, since BasicRHI has no blit and engine textures have no UAVs.
-		 * sRGB textures are averaged in linear space. False, logged once per reason, when the mips cannot be built.
-		 */
+		/** @brief GenerateMips with a compute shader in a UAV scratch texture, since BasicRHI has no blit and engine textures have no UAVs.
+		*  sRGB textures are averaged in linear space. */
 		bool GenerateMipsRhi(const std::shared_ptr<NativeResource>& a_record, bool& a_routed)
 		{
 			const Shape& shape = a_record->shape;
-			const auto refuse = [&](std::atomic_flag& a_logged, const char* a_why) {
-				if (!a_logged.test_and_set())
+			const auto refuse = [&](const char* a_why) {
+				if (FirstTime(a_why))
 					logger::warn("[ORG native] GenerateMips on \"{}\": {}; its mips stay as they are (logged once)", a_record->name, a_why);
 				return false;
 			};
-			if (shape.dimension != D3D11_RESOURCE_DIMENSION_TEXTURE2D) {
-				static std::atomic_flag logged;
-				return refuse(logged, "native builds mip chains of 2D textures, arrays and cubes only");
-			}
-			if (shape.blocks) {
-				static std::atomic_flag logged;
-				return refuse(logged, "a block-compressed texture has no mip chain to build");
-			}
-			const bool array = shape.layers > 1;
-			const auto& program = array ? g_device->mipsArray : g_device->mips2D;
-			if (!program) {
-				static std::atomic_flag logged;
-				return refuse(logged, "the GenerateMips compute shader is not loaded");
-			}
+			if (shape.dimension != D3D11_RESOURCE_DIMENSION_TEXTURE2D)
+				return refuse("native builds mip chains of 2D textures, arrays and cubes only");
+			if (shape.blocks)
+				return refuse("a block-compressed texture has no mip chain to build");
+			const auto& program = shape.layers > 1 ? g_device->mipsArray : g_device->mips2D;
+			if (!program)
+				return refuse("the GenerateMips compute shader is not loaded");
 			const rhi::Format format = LinearTwin(shape.format);
 			if (!a_record->mipScratch) {
 				rhi::FormatSupport support{};
-				if (g_device->Rhi().QueryFormatSupport(format, support) != rhi::Result::Ok || !(support.usage & rhi::FU_UnorderedLoad) || support.srvSwizzle) {
-					static std::atomic_flag logged;
-					return refuse(logged, "the compute shader cannot read and write its format through an unordered access view");
-				}
+				if (g_device->Rhi().QueryFormatSupport(format, support) != rhi::Result::Ok || !(support.usage & rhi::FU_UnorderedLoad) || support.srvSwizzle)
+					return refuse("the compute shader cannot read and write its format through an unordered access view");
 				a_record->mipScratch = g_device->MakeMipScratch(*a_record, format);
-				if (!a_record->mipScratch) {
-					static std::atomic_flag logged;
-					return refuse(logged, "its scratch texture could not be made");
-				}
+				if (!a_record->mipScratch)
+					return refuse("its scratch texture could not be made");
 			}
 			const auto scratch = a_record->mipScratch;
 			const auto scratchHandle = scratch->resource->GetHandle();
@@ -1037,28 +956,15 @@ namespace RenderGraph::Engine::Native
 				for (uint32_t layer = 0; layer < layers; ++layer)
 					copy(scratchHandle, image, 0, layer);
 				ScratchBarrier(a_list, *scratch, copyDest, unordered);
-				// The shader reads the scratch mips' UAVs by index from the bound heap.
 				const uint32_t first = a_descriptors.uavShaderVisible.index;
 				for (uint32_t mip = 0; mip < mips; ++mip) {
-					rhi::UavDesc desc{};
+					auto desc = MipUav(shape, mip, 0, layers);
 					desc.formatOverride = format;
-					if (array) {
-						desc.dimension = rhi::UavDim::Texture2DArray;
-						desc.texture2DArray.mipSlice = mip;
-						desc.texture2DArray.firstArraySlice = 0;
-						desc.texture2DArray.arraySize = layers;
-						desc.texture2DArray.planeSlice = 0;
-					} else {
-						desc.dimension = rhi::UavDim::Texture2D;
-						desc.texture2D.mipSlice = mip;
-						desc.texture2D.planeSlice = 0;
-					}
 					(void)g_device->Rhi().CreateUnorderedAccessView({ a_descriptors.uavShaderVisible.heap, first + mip }, scratchHandle, desc);
 				}
 				a_list.BindLayout(program->CurrentLayout());
 				a_list.BindPipeline(program->CurrentPipeline());
 				for (uint32_t mip = 1; mip < mips; ++mip) {
-					// The previous dispatch wrote this one's source.
 					if (mip > 1)
 						ScratchBarrier(a_list, *scratch, unordered, unordered);
 					const std::array<uint32_t, 7> constants{ first + mip - 1, first + mip, shape.Width(mip - 1), shape.Height(mip - 1), shape.Width(mip), shape.Height(mip),
@@ -1075,15 +981,14 @@ namespace RenderGraph::Engine::Native
 			return RunOp("generate mips " + a_record->name, uses, record, { a_record, scratch }, &a_routed) != 0;
 		}
 
-		/** @brief Logs once per operation that it named a streamed texture's shell, which has no storage. */
-		void RefuseShell(std::atomic_flag& a_logged, const char* a_operation, const NativeResource& a_shell)
+		/** @brief A streamed texture's shell has no storage. */
+		void RefuseShell(const char* a_operation, const NativeResource& a_shell)
 		{
-			if (!a_logged.test_and_set())
+			if (FirstTime(a_operation))
 				logger::error("[ORG native] {} \"{}\", a streamed texture: it has no storage of its own, so that is not done (logged once)", a_operation,
 					a_shell.debugName.empty() ? a_shell.name : a_shell.debugName);
 		}
 
-		/** @brief A shell's window for a copy that reads it. */
 		struct ShellWindow
 		{
 			std::shared_ptr<NativeResource> record;  // null when it has none, or none that is an image
@@ -1093,28 +998,23 @@ namespace RenderGraph::Engine::Native
 
 		ShellWindow ReadWindow(NativeResource& a_shell, ID3D11Resource* a_texture)
 		{
-			ShellWindow window;
-			window.record = WindowOf(a_shell);
-			if (window.record && window.record->kind != NativeResource::Kind::Image)
-				window.record = nullptr;
+			auto record = WindowOf(a_shell);
 			// Every shell is a 2D texture (CreateStreamShell).
 			winrt::com_ptr<ID3D11Texture2D> texture;
-			if (!window.record || FAILED(a_texture->QueryInterface(IID_PPV_ARGS(texture.put()))))
+			if (!record || record->kind != NativeResource::Kind::Image || FAILED(a_texture->QueryInterface(IID_PPV_ARGS(texture.put()))))
 				return {};
 			D3D11_TEXTURE2D_DESC desc{};
 			texture->GetDesc(&desc);
-			window.shellMips = (std::max)(desc.MipLevels, 1u);
-			window.missing = window.shellMips > window.record->shape.mips ? window.shellMips - window.record->shape.mips : 0;
-			return window;
+			const uint32_t shellMips = (std::max)(desc.MipLevels, 1u), held = record->shape.mips;
+			return { std::move(record), shellMips, shellMips > held ? shellMips - held : 0 };
 		}
 
-		/** @brief The image subresources an RTV, DSV or UAV covers. */
 		template <class ViewDesc>
 		VkImageSubresourceRange ViewRange(const ViewDesc& a_desc, const Shape& a_shape, VkImageAspectFlags a_aspects)
 		{
 			VkImageSubresourceRange range{ a_aspects, 0, 1, 0, a_shape.layers };
-			// RTVs and UAVs number BUFFER 1 and textures from 2, and DSVs have no buffer. After the shift all three number TEXTURE1D 1,
-			// TEXTURE1DARRAY 2, TEXTURE2D 3, TEXTURE2DARRAY 4, TEXTURE2DMS 5, TEXTURE2DMSARRAY 6 and TEXTURE3D 7, as far as each has them.
+			// DSV dimensions are RTV and UAV ones less one. After the shift all three number 1D 1, 1DARRAY 2, 2D 3, 2DARRAY 4, 2DMS 5,
+			// 2DMSARRAY 6 and 3D 7, as far as each has them.
 			int dimension = static_cast<int>(a_desc.ViewDimension);
 			if constexpr (!std::is_same_v<ViewDesc, D3D11_DEPTH_STENCIL_VIEW_DESC>)
 				--dimension;
@@ -1152,7 +1052,7 @@ namespace RenderGraph::Engine::Native
 						}
 					}
 					if constexpr (!std::is_same_v<ViewDesc, D3D11_DEPTH_STENCIL_VIEW_DESC>) {
-						// The mip's slices are no array layers, so a view of some of them covers them all.
+						// A volume's slices are no array layers, so a view of some covers them all.
 						if (dimension == 7) {
 							range.baseMipLevel = a_desc.Texture3D.MipSlice;
 							known = true;
@@ -1166,7 +1066,6 @@ namespace RenderGraph::Engine::Native
 			return range;
 		}
 
-		/** @brief A buffer UAV's byte range. */
 		bool UavBytes(const NativeResource& a_record, const D3D11_UNORDERED_ACCESS_VIEW_DESC& a_desc, VkDeviceSize& a_offset, VkDeviceSize& a_size)
 		{
 			if (a_desc.ViewDimension != D3D11_UAV_DIMENSION_BUFFER)
@@ -1184,13 +1083,12 @@ namespace RenderGraph::Engine::Native
 			return a_size != 0;
 		}
 
-		/** @brief A UAV clear of the view's subresources or buffer range. */
-		void ClearUnorderedAccess(ID3D11UnorderedAccessView* a_view, const VkClearColorValue& a_value, const char* a_operation, bool a_float)
+		/** @brief With one of the two values. */
+		void ClearUnorderedAccess(ID3D11UnorderedAccessView* a_view, const char* a_operation, const UINT* a_uints, const FLOAT* a_floats)
 		{
 			const auto record = Resolve(a_view);
 			if (!record) {
-				static std::atomic_flag logged;
-				Unknown(logged, a_operation, a_view);
+				Unknown(a_operation, a_view);
 				return;
 			}
 			D3D11_UNORDERED_ACCESS_VIEW_DESC desc{};
@@ -1202,17 +1100,24 @@ namespace RenderGraph::Engine::Native
 			else if (record->kind != NativeResource::Kind::Buffer || !UavBytes(*record, desc, offset, size))
 				return;
 			const std::array uses{ UnorderedUse(*record, range) };
+			// The caller's array may change before the clear is recorded.
+			std::array<UINT, 4> uints{};
+			std::array<FLOAT, 4> floats{};
+			if (a_floats)
+				std::copy_n(a_floats, 4, floats.begin());
+			else
+				std::copy_n(a_uints, 4, uints.begin());
 			bool routed = false;
 			RunOp(
-				std::string(a_float ? "clear (float) " : "clear (uint) ") + record->name, uses,
+				std::string(a_floats ? "clear (float) " : "clear (uint) ") + record->name, uses,
 				[&](rhi::CommandList& a_list, const Immediate::Descriptors& a_descriptors, std::span<const rhi::Resource> a_handles) {
-					ClearUnorderedRhi(a_list, a_descriptors, *record, a_handles[0], range, offset, size, a_value.uint32, a_float ? a_value.float32 : nullptr);
+					ClearUnorderedRhi(a_list, a_descriptors, *record, a_handles[0], range, offset, size, a_floats ? nullptr : uints.data(), a_floats ? floats.data() : nullptr);
 				},
 				{ record }, &routed);
 			NoteRun(a_operation, *record, routed);
 		}
 
-		/** @brief The context's ID3DUserDefinedAnnotation. Native has no D3D11 capture tool, so it records nothing. */
+		/** @brief Native has no D3D11 capture tool, so it records nothing. */
 		class Annotation final : public ID3DUserDefinedAnnotation
 		{
 		public:
@@ -1257,7 +1162,7 @@ namespace RenderGraph::Engine::Native
 			return *a_support ? S_OK : E_FAIL;
 		}
 
-		/** @brief Answers D3D11 feature queries as a feature level 11.1 device would. Other features are refused and logged once. */
+		/** @brief Answers as a feature level 11.1 device would. */
 		HRESULT CheckFeatureSupport(D3D11_FEATURE a_feature, void* a_data, UINT a_size)
 		{
 			if (!a_data)
@@ -1311,7 +1216,6 @@ namespace RenderGraph::Engine::Native
 			}
 		}
 
-		/** @brief The native record behind a resource or view handle, or null. */
 		std::shared_ptr<NativeResource> Resolve(const void* a_object)
 		{
 			if (auto owner = Tripwire::OwnerOf(a_object)) {
@@ -1328,11 +1232,7 @@ namespace RenderGraph::Engine::Native
 
 		std::shared_ptr<NativeResource> WindowOf(NativeResource& a_shell)
 		{
-			winrt::com_ptr<ID3D11ShaderResourceView> window;
-			{
-				std::lock_guard guard(a_shell.windowLock);
-				window = a_shell.window;
-			}
+			const auto window = a_shell.Window();
 			return window ? Resolve(window.get()) : nullptr;
 		}
 
@@ -1378,7 +1278,6 @@ namespace RenderGraph::Engine::Native
 			a_list.Barriers({ { &barrier, 1 }, {}, {} });
 		}
 
-		/** @brief Logs the first write that got no CPU memory: its contents are missing from what the GPU reads. */
 		void NoMemory(const char* a_operation, const NativeResource& a_record)
 		{
 			static std::atomic_flag logged;
@@ -1393,14 +1292,12 @@ namespace RenderGraph::Engine::Native
 			*a_out = {};
 			const auto record = Resolve(a_resource);
 			if (!record) {
-				static std::atomic_flag logged;
-				Unknown(logged, "Map", a_resource);
+				Unknown("Map", a_resource);
 				return E_INVALIDARG;
 			}
 			NativeResource* cpu = CpuSide(*record);
 			if (!cpu) {
-				static std::atomic_flag logged;
-				if (!logged.test_and_set())
+				if (FirstTime("Map without CPU access"))
 					logger::warn("[ORG native] Map on \"{}\", which has no CPU access (DEFAULT usage); refused as D3D11 does (logged once)", record->name);
 				return E_INVALIDARG;
 			}
@@ -1408,8 +1305,7 @@ namespace RenderGraph::Engine::Native
 				return E_INVALIDARG;
 			if (a_type != D3D11_MAP_READ)
 				MarkWritten(*record);
-			// A read waits for the GPU's writes and a write for its reads. NO_OVERWRITE promises not to touch what is in use.
-			// DYNAMIC buffers are not renamed.
+			// A read waits for the GPU's writes and a write for its reads. DYNAMIC buffers are not renamed.
 			if (a_type != D3D11_MAP_WRITE_NO_OVERWRITE) {
 				const uint64_t use = cpu->lastUse.load(std::memory_order_acquire);
 				if (!g_device->immediate.Done(use)) {
@@ -1421,7 +1317,6 @@ namespace RenderGraph::Engine::Native
 				if (const HRESULT graph = WaitGraphReaders(*cpu, (a_flags & D3D11_MAP_FLAG_DO_NOT_WAIT) != 0); FAILED(graph))
 					return graph;
 			}
-			// The copy is done by now, so the staging texels can be rebuilt from the planes.
 			if (cpu->kind == NativeResource::Kind::Staging && a_type != D3D11_MAP_WRITE_NO_OVERWRITE)
 				UnpackStagingIfNewer(*cpu);
 			void* data = nullptr;
@@ -1453,15 +1348,12 @@ namespace RenderGraph::Engine::Native
 			NativeResource* cpu = CpuSide(*record);
 			if (!cpu || MappedForLife(*record))
 				return;
-			// Readback memory flushes nothing back. Upload memory flushes what the CPU wrote.
 			cpu->resource->Unmap(0, cpu->readback ? 0 : cpu->size);
 			// A DYNAMIC texture's written subresource goes to the image now, in the context's order.
 			if (record->kind == NativeResource::Kind::Image && record->upload && a_subresource < record->shape.Subresources()) {
-				const auto image = record;
-				const auto upload = record->upload;
 				bool recorded = false, routed = false;
-				CopyRhi("unmap (dynamic upload) " + image->name, image, upload, false, a_subresource, 0, 0, 0, a_subresource, nullptr, recorded, &routed);
-				NoteRun("Unmap (dynamic upload)", *image, routed);
+				CopyRhi("unmap (dynamic upload) " + record->name, record, record->upload, false, a_subresource, 0, 0, 0, a_subresource, nullptr, recorded, &routed);
+				NoteRun("Unmap (dynamic upload)", *record, routed);
 			}
 		}
 
@@ -1479,16 +1371,14 @@ namespace RenderGraph::Engine::Native
 				return static_cast<std::byte*>(data);
 			};
 			if (!record) {
-				static std::atomic_flag logged;
-				Unknown(logged, "UpdateSubresource", a_resource);
+				Unknown("UpdateSubresource", a_resource);
 				return;
 			}
 			if (record->kind == NativeResource::Kind::Shell) {
-				static std::atomic_flag logged;
-				RefuseShell(logged, "UpdateSubresource into", *record);
+				RefuseShell("UpdateSubresource into", *record);
 				return;
 			}
-			// Image updates are noted where they run, in NoteRun.
+			// Image updates are noted by NoteRun.
 			if (record->kind != NativeResource::Kind::Image)
 				MarkWritten(*record);
 			if (record->kind == NativeResource::Kind::Buffer) {
@@ -1496,7 +1386,7 @@ namespace RenderGraph::Engine::Native
 				const uint64_t size = a_box ? a_box->right - a_box->left : record->size;
 				if (!size || from + size > record->size)
 					return;
-				// Write directly when the GPU is done with the buffer, else through an upload buffer in the context's order.
+				// Written directly when the GPU is done with the buffer, else through an upload buffer in the context's order.
 				if (record->hostVisible && !record->readback && g_device->immediate.Done(record->lastUse.load(std::memory_order_acquire)) &&
 					WaitGraphReaders(*record, false) == S_OK) {
 					if (auto* const data = map(record.get())) {
@@ -1526,19 +1416,17 @@ namespace RenderGraph::Engine::Native
 			if (a_subresource >= shape.Subresources())
 				return;
 			const uint32_t mip = a_subresource % shape.mips;
-			const VkOffset3D at = a_box ? VkOffset3D{ static_cast<int32_t>(a_box->left), static_cast<int32_t>(a_box->top), static_cast<int32_t>(a_box->front) } :
-			                              VkOffset3D{ 0, 0, 0 };
-			const VkExtent3D extent = a_box ? VkExtent3D{ a_box->right - a_box->left, a_box->bottom - a_box->top, a_box->back - a_box->front } : MipExtent(shape, mip);
+			const auto at = OriginOf(a_box);
+			const VkExtent3D extent = CopyExtent(shape, a_subresource, a_box);
 			if (!extent.width || !extent.height || !extent.depth)
 				return;
 			const uint32_t rows = shape.Rows(extent.height);
 			const uint32_t rowBytes = shape.RowBytes(extent.width);
 			const uint32_t rowPitch = (rowBytes + 255u) & ~255u;
-			const auto writeRows = [&](std::byte* a_base) {
+			const auto writeRows = [&](std::byte* a_to, uint64_t a_toRow, uint64_t a_toSlice) {
 				for (uint32_t z = 0; z < extent.depth; ++z)
 					for (uint32_t row = 0; row < rows; ++row)
-						std::memcpy(a_base + (uint64_t(z) * rows + row) * rowPitch, static_cast<const std::byte*>(a_data) + size_t(z) * a_depthPitch + size_t(row) * a_rowPitch,
-							rowBytes);
+						std::memcpy(a_to + z * a_toSlice + row * a_toRow, static_cast<const std::byte*>(a_data) + size_t(z) * a_depthPitch + size_t(row) * a_rowPitch, rowBytes);
 			};
 			if (record->kind == NativeResource::Kind::Staging) {
 				if (!g_device->immediate.Wait(record->lastUse.load(std::memory_order_acquire)))
@@ -1548,17 +1436,12 @@ namespace RenderGraph::Engine::Native
 				if (!data)
 					return;
 				const auto& entry = record->layout[a_subresource];
-				const uint32_t block = shape.BlockSize();
-				for (uint32_t z = 0; z < extent.depth; ++z)
-					for (uint32_t row = 0; row < rows; ++row)
-						std::memcpy(data + entry.offset + uint64_t(at.z + z) * entry.depthPitch + uint64_t(at.y / block + row) * entry.rowPitch +
-										uint64_t(at.x / block) * shape.blockBytes,
-							static_cast<const std::byte*>(a_data) + size_t(z) * a_depthPitch + size_t(row) * a_rowPitch, rowBytes);
+				writeRows(data + RowsOf(*record, a_subresource, at, extent.width, extent.height, extent.depth).start, entry.rowPitch, entry.depthPitch);
 				record->resource->Unmap(0, record->size);
 				return;
 			}
 			NoteWrite(*record);
-			// D3D11 takes no box for depth-stencil, so the whole subresource is split into the two planes.
+			// D3D11 takes no box for depth-stencil.
 			if (const uint32_t texel = StencilTexelBytes(shape)) {
 				const uint32_t width = shape.Width(mip), height = shape.Height(mip);
 				const uint32_t depthPitch = (width * 4u + 255u) & ~255u, stencilPitch = (width + 255u) & ~255u;
@@ -1567,7 +1450,7 @@ namespace RenderGraph::Engine::Native
 				auto* const base = map(planes.get());
 				if (!base)
 					return;
-				// Packing only reads the D3D11 texels, so the cast is safe.
+				// Packing only reads the D3D11 texels.
 				RepackDepthStencil(false, texel, DepthPlaneFloat(*record), const_cast<std::byte*>(static_cast<const std::byte*>(a_data)), a_rowPitch, base, depthPitch,
 					base + stencilOffset, stencilPitch, width, height);
 				planes->resource->Unmap(0, planes->size);
@@ -1596,7 +1479,7 @@ namespace RenderGraph::Engine::Native
 			auto* const data = map(upload.get());
 			if (!data)
 				return;
-			writeRows(data);
+			writeRows(data, rowPitch, uint64_t(rows) * rowPitch);
 			upload->resource->Unmap(0, upload->size);
 			bool routed = false;
 			const std::array uses{ CopySource(*upload, {}), CopyDest(*record, SubresourceOf(*record, a_subresource)) };
@@ -1608,14 +1491,26 @@ namespace RenderGraph::Engine::Native
 					copy.buffer = a_handles[0].GetHandle();
 					copy.mip = mip;
 					copy.arraySlice = a_subresource / shape.mips;
-					copy.x = static_cast<uint32_t>(at.x);
-					copy.y = static_cast<uint32_t>(at.y);
-					copy.z = static_cast<uint32_t>(at.z);
+					copy.x = at[0];
+					copy.y = at[1];
+					copy.z = at[2];
 					copy.footprint = { 0, rowPitch, FootprintExtent(shape, extent.width), FootprintExtent(shape, extent.height), extent.depth };
 					a_list.CopyBufferToTexture(copy);
 				},
 				{ upload, record }, &routed);
 			NoteRun("UpdateSubresource (texture)", *record, routed);
+		}
+
+		/** @brief CopyRhi for a D3D11 copy call. */
+		static void RunCopy(const char* a_operation, const char* a_label, const std::shared_ptr<NativeResource>& a_destination, const std::shared_ptr<NativeResource>& a_source,
+			bool a_all, uint32_t a_destinationSub, uint32_t a_x, uint32_t a_y, uint32_t a_z, uint32_t a_sourceSub, const D3D11_BOX* a_box)
+		{
+			bool recorded = false, routed = false;
+			CopyRhi(a_label + a_source->name + " to " + a_destination->name, a_destination, a_source, a_all, a_destinationSub, a_x, a_y, a_z, a_sourceSub, a_box, recorded,
+				&routed);
+			NoteRun(a_operation, *a_destination, routed);
+			if (!recorded && FirstTime(std::string(a_operation) + ": no such copy"))
+				logger::warn("[ORG native] {} from \"{}\" to \"{}\" is not a copy native makes (logged once)", a_operation, a_source->name, a_destination->name);
 		}
 
 		void ContextCopySubresourceRegion(ID3D11Resource* a_destination, UINT a_destinationSub, UINT a_x, UINT a_y, UINT a_z, ID3D11Resource* a_source,
@@ -1624,20 +1519,17 @@ namespace RenderGraph::Engine::Native
 			const auto destination = Resolve(a_destination);
 			auto source = Resolve(a_source);
 			if (!destination || !source) {
-				static std::atomic_flag logged;
-				Unknown(logged, "CopySubresourceRegion", destination ? static_cast<const void*>(a_source) : a_destination);
+				Unknown("CopySubresourceRegion", destination ? static_cast<const void*>(a_source) : a_destination);
 				return;
 			}
 			if (destination->kind == NativeResource::Kind::Shell) {
-				static std::atomic_flag logged;
-				RefuseShell(logged, "CopySubresourceRegion into", *destination);
+				RefuseShell("CopySubresourceRegion into", *destination);
 				return;
 			}
 			if (source->kind == NativeResource::Kind::Shell) {
 				const auto window = ReadWindow(*source, a_source);
 				if (!window.record || a_sourceSub % window.shellMips < window.missing) {
-					static std::atomic_flag logged;
-					RefuseShell(logged, "CopySubresourceRegion of a level not loaded from", *source);
+					RefuseShell("CopySubresourceRegion of a level not loaded from", *source);
 					return;
 				}
 				a_sourceSub = a_sourceSub % window.shellMips - window.missing + a_sourceSub / window.shellMips * window.record->shape.mips;
@@ -1647,15 +1539,7 @@ namespace RenderGraph::Engine::Native
 			if (destination == source && a_destinationSub == a_sourceSub)
 				return;
 			NoteWrite(*destination);
-			bool recorded = false, routed = false;
-			CopyRhi("copy region " + source->name + " to " + destination->name, destination, source, false, a_destinationSub, a_x, a_y, a_z, a_sourceSub, a_box, recorded,
-				&routed);
-			NoteRun("CopySubresourceRegion", *destination, routed);
-			if (!recorded) {
-				static std::atomic_flag logged;
-				if (!logged.test_and_set())
-					logger::warn("[ORG native] CopySubresourceRegion from \"{}\" to \"{}\" is not a copy native makes (logged once)", source->name, destination->name);
-			}
+			RunCopy("CopySubresourceRegion", "copy region ", destination, source, false, a_destinationSub, a_x, a_y, a_z, a_sourceSub, a_box);
 		}
 
 		void ContextCopyResource(ID3D11Resource* a_destination, ID3D11Resource* a_source)
@@ -1663,20 +1547,17 @@ namespace RenderGraph::Engine::Native
 			const auto destination = Resolve(a_destination);
 			auto source = Resolve(a_source);
 			if (!destination || !source) {
-				static std::atomic_flag logged;
-				Unknown(logged, "CopyResource", destination ? static_cast<const void*>(a_source) : a_destination);
+				Unknown("CopyResource", destination ? static_cast<const void*>(a_source) : a_destination);
 				return;
 			}
 			if (destination->kind == NativeResource::Kind::Shell) {
-				static std::atomic_flag logged;
-				RefuseShell(logged, "CopyResource into", *destination);
+				RefuseShell("CopyResource into", *destination);
 				return;
 			}
 			if (source->kind == NativeResource::Kind::Shell) {
 				const auto window = ReadWindow(*source, a_source);
 				if (!window.record || window.missing) {
-					static std::atomic_flag logged;
-					RefuseShell(logged, "CopyResource of levels not loaded from", *source);
+					RefuseShell("CopyResource of levels not loaded from", *source);
 					if (!window.record)
 						return;
 					// What is loaded still goes to its place.
@@ -1692,27 +1573,18 @@ namespace RenderGraph::Engine::Native
 			if (destination == source)
 				return;
 			NoteWrite(*destination);
-			// The skeleton's static copy pass takes this copy on the graph.
 			if (Skeleton::Sites::TakeContextCopy(a_destination, a_source)) {
 				MarkWritten(*destination);
 				return;
 			}
-			bool recorded = false, routed = false;
-			CopyRhi("copy " + source->name + " to " + destination->name, destination, source, true, 0, 0, 0, 0, 0, nullptr, recorded, &routed);
-			NoteRun("CopyResource", *destination, routed);
-			if (!recorded) {
-				static std::atomic_flag logged;
-				if (!logged.test_and_set())
-					logger::warn("[ORG native] CopyResource from \"{}\" to \"{}\" is not a copy native makes (logged once)", source->name, destination->name);
-			}
+			RunCopy("CopyResource", "copy ", destination, source, true, 0, 0, 0, 0, 0, nullptr);
 		}
 
 		void ContextGenerateMips(ID3D11ShaderResourceView* a_view)
 		{
 			const auto record = Resolve(a_view);
 			if (!record || record->kind != NativeResource::Kind::Image) {
-				static std::atomic_flag logged;
-				Unknown(logged, "GenerateMips", a_view);
+				Unknown("GenerateMips", a_view);
 				return;
 			}
 			NoteWrite(*record);
@@ -1728,11 +1600,9 @@ namespace RenderGraph::Engine::Native
 		{
 			const auto record = Resolve(a_view);
 			if (!record || record->kind != NativeResource::Kind::Image || !a_color) {
-				static std::atomic_flag logged;
-				Unknown(logged, "ClearRenderTargetView", a_view);
+				Unknown("ClearRenderTargetView", a_view);
 				return;
 			}
-			// The skeleton's static clear pass takes this clear on the graph.
 			if (Skeleton::Sites::TakeContextColourClear(a_view, a_color)) {
 				MarkWritten(*record);
 				return;
@@ -1740,8 +1610,8 @@ namespace RenderGraph::Engine::Native
 			D3D11_RENDER_TARGET_VIEW_DESC desc{};
 			a_view->GetDesc(&desc);
 			const auto range = ToRhiRange(ViewRange(desc, record->shape, VK_IMAGE_ASPECT_COLOR_BIT));
-			const std::array<float, 4> color{ a_color[0], a_color[1], a_color[2], a_color[3] };
 			const std::array uses{ ClearUse(*record, range, false) };
+			const std::array color{ a_color[0], a_color[1], a_color[2], a_color[3] };
 			bool routed = false;
 			RunOp(
 				"clear " + record->name, uses,
@@ -1754,31 +1624,23 @@ namespace RenderGraph::Engine::Native
 
 		void ContextClearUnorderedAccessViewUint(ID3D11UnorderedAccessView* a_view, const UINT a_values[4])
 		{
-			if (!a_values)
-				return;
-			VkClearColorValue value{};
-			std::memcpy(value.uint32, a_values, sizeof(value.uint32));
-			ClearUnorderedAccess(a_view, value, "ClearUnorderedAccessViewUint", false);
+			if (a_values)
+				ClearUnorderedAccess(a_view, "ClearUnorderedAccessViewUint", a_values, nullptr);
 		}
 
 		void ContextClearUnorderedAccessViewFloat(ID3D11UnorderedAccessView* a_view, const FLOAT a_values[4])
 		{
-			if (!a_values)
-				return;
-			VkClearColorValue value{};
-			std::memcpy(value.float32, a_values, sizeof(value.float32));
-			ClearUnorderedAccess(a_view, value, "ClearUnorderedAccessViewFloat", true);
+			if (a_values)
+				ClearUnorderedAccess(a_view, "ClearUnorderedAccessViewFloat", nullptr, a_values);
 		}
 
 		void ContextClearDepthStencilView(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil)
 		{
 			const auto record = Resolve(a_view);
 			if (!record || record->kind != NativeResource::Kind::Image) {
-				static std::atomic_flag logged;
-				Unknown(logged, "ClearDepthStencilView", a_view);
+				Unknown("ClearDepthStencilView", a_view);
 				return;
 			}
-			// The skeleton's static clear pass takes this clear on the graph.
 			if (Skeleton::Sites::TakeContextDepthClear(a_view, a_flags, a_depth, a_stencil)) {
 				MarkWritten(*record);
 				return;
@@ -1807,12 +1669,10 @@ namespace RenderGraph::Engine::Native
 			NoteRun("ClearDepthStencilView", *record, routed);
 		}
 
-		// ---- Queries ---------------------------------------------------------------------------------------------------------
-
-		/** @brief The engine's occlusion queries are detoured, and another plugin's queries measure nothing here: they get the answers below. */
+		/** @brief The engine's occlusion queries are detoured. Another plugin's queries measure nothing here. */
 		void ContextEnd(ID3D11Asynchronous*) {}
 
-		/** @brief Answers at once with zeros, so a reader that polls never waits: occlusion says hidden, timestamps are disjoint. */
+		/** @brief Answers at once, so a reader that polls never waits: occlusion says hidden, timestamps are disjoint. */
 		HRESULT ContextGetData(ID3D11Asynchronous* a_query, void* a_data, UINT a_size, UINT)
 		{
 			if (!a_query)
@@ -1842,7 +1702,7 @@ namespace RenderGraph::Engine::Native
 			*a_out = nullptr;
 			if (a_riid != __uuidof(ID3DUserDefinedAnnotation))
 				return E_NOINTERFACE;
-			static Annotation* s_annotation = new Annotation();  // kept for the process, as the context is
+			static Annotation* s_annotation = new Annotation();  // kept for the process
 			return s_annotation->QueryInterface(a_riid, a_out);
 		}
 
@@ -1876,11 +1736,10 @@ namespace RenderGraph::Engine::Native
 			desc.texture.sampleCount = 1;
 			if (org::memory::CreateCommittedResource(Rhi(), desc, record->resource) != rhi::Result::Ok || !record->resource)
 				return nullptr;
-			const rhi::TextureSubresourceRange all{ 0, shape.mips, 0, shape.layers, 0, 1 };
 			const auto handle = record->resource->GetHandle();
 			NativeResource* const used[] = { record.get() };
 			const auto initialize = [&](rhi::CommandList& a_list, const Immediate::Descriptors&) {
-				RecordInitialize(a_list, handle, all, {}, {}, rhi::ResourceLayout::Common, rhi::ResourceAccessType::Common);
+				RecordInitialize(a_list, handle, { .all = { 0, shape.mips, 0, shape.layers, 0, 1 } }, rhi::ResourceLayout::Common, rhi::ResourceAccessType::Common);
 			};
 			return immediate.RunUntracked("mip scratch " + a_image.name, initialize, {}, used) ? record : nullptr;
 		}

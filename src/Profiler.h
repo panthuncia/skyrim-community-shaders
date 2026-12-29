@@ -98,10 +98,8 @@ public:
 
 	/**
 	 * @brief Records a zero sample for a pass skipped on purpose this frame, so its row reads 0 instead of its last cost.
-	 * @param name Pass identifier, as given to AddExternalSample. Ignored if that pass has an external sample waiting for the next
-	 * collection, or has no row yet.
-	 * @note Needs an active profiler: a mark made while no profiling frame is open is dropped. Zero samples do not keep a row alive, so a
-	 * pass that stays skipped still retires.
+	 * @param name Pass identifier, as given to AddExternalSample. Ignored if that pass has a sample waiting, or has no row yet.
+	 * @note Dropped while no profiling frame is open. Zero samples do not keep a row alive.
 	 */
 	void MarkPassSkipped(std::string_view name);
 
@@ -121,8 +119,8 @@ public:
 		}
 	}
 	/**
-	 * @brief True while a consumer asked for timings within its KeepActive window. Never before the first KeepActive: frame 0
-	 * would otherwise read as inside an empty window, and the render graph would time every kept recording while a session loads.
+	 * @brief True while a consumer asked for timings within its KeepActive window. Never before the first KeepActive, or the render
+	 * graph would time every kept recording while a session loads.
 	 */
 	bool IsActive() const
 	{
@@ -131,11 +129,8 @@ public:
 	}
 
 	/**
-	 * @brief Adds a GPU time from the render graph's pass timestamps.
-	 *
-	 * These timings are read back a frame or more late, several frames' at once or none in a frame. Each sample therefore names
-	 * the render frame its work was submitted in, and the samples of one render frame make one history sample, taken once
-	 * samples of kExternalSettleFrames later frames arrived. Times of one name within a frame add up.
+	 * @brief Adds a GPU time from the render graph's pass timestamps, which arrive late, several frames' at once or none in a frame.
+	 * The samples of one render frame make one history sample, taken once it settled. Times of one name within a frame add up.
 	 * @param a_frame The render frame (State::frameCount) the work was submitted in.
 	 */
 	void AddExternalSample(std::string_view a_name, float a_gpuMs, uint64_t a_frame);
@@ -214,13 +209,8 @@ private:
 	void BeginFrame();
 	/** @brief Takes the ended frame's skip marks and the settled samples, then rebuilds the results. */
 	void CollectResults();
-	/**
-	 * @brief Pushes one history sample per name for each settled render frame of external samples, and leaves the newest one's times in
-	 * activeTimers. False when none settled.
-	 */
+	/** @brief Pushes one history sample per name for each settled frame; the newest one's times stay in activeTimers. False when none settled. */
 	bool CollectExternalFrames(std::unordered_map<std::string, float>& activeTimers);
-	/** @brief Whether an external sample of this name waits for its frame to settle. */
-	bool ExternalPending(const std::string& a_name) const;
 	/** @brief The timer of this name, made on first use. */
 	KnownTimer& Known(const std::string& a_name);
 

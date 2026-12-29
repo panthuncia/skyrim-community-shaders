@@ -17,7 +17,7 @@ namespace Diagnostics::Capture
 	{
 		constexpr auto kMenuClosedDelay = std::chrono::seconds(2);
 
-		// Written by the render thread. Other threads read it.
+		// Written by the render thread, read by others.
 		std::atomic<Phase> phase{ Phase::Idle };
 
 		Host host;
@@ -33,19 +33,8 @@ namespace Diagnostics::Capture
 		std::filesystem::path lastResult;
 		std::string lastError;
 
-		const char* ThreadName(Thread a_thread)
-		{
-			switch (a_thread) {
-			case Thread::Render:
-				return "render thread";
-			case Thread::Game:
-				return "game thread";
-			case Thread::SceneLane:
-				return "scene lane";
-			default:
-				return "worker";
-			}
-		}
+		// By Thread.
+		constexpr std::array<const char*, static_cast<std::size_t>(Thread::Count)> kThreadNames{ "render thread", "game thread", "scene lane", "worker" };
 
 		std::string Stamp(std::chrono::system_clock::time_point a_time)
 		{
@@ -75,7 +64,6 @@ namespace Diagnostics::Capture
 			Log(std::format("[Capture] {}: {} could not be cancelled: {}", session->id, a_section.entry->section.name, why), Severity::Error);
 		}
 
-		/** @brief Ends a section that cannot go on: its note, and everything of it turned off. */
 		void Drop(Running& a_section, std::string a_state)
 		{
 			const auto& name = a_section.entry->section.name;
@@ -123,23 +111,18 @@ namespace Diagnostics::Capture
 			if (a_section.state != Running::State::Begun)
 				return true;
 			const bool late = Clock::now() > a_section.deadline;
-			const auto poll = [&](bool a_last) {
-				return Guarded(a_section, "Poll", false, [&](Contributor& a_contributor) {
-					Context context(*session, a_section, a_last);
-					return a_contributor.Poll(context);
-				});
-			};
-			const bool answered = !a_answers || Session::Answered(a_section);
-			if (!late && !answered)
+			if (!late && a_answers && !Session::Answered(a_section))
 				return false;
-			const bool done = poll(late);
+			const bool done = Guarded(a_section, "Poll", false, [&](Contributor& a_contributor) {
+				Context context(*session, a_section, late);
+				return a_contributor.Poll(context);
+			});
 			if (a_section.state == Running::State::Dropped)
 				return true;
-			if (!done && !late)
-				return false;
 			if (!done) {
-				Drop(a_section, std::format("timed out: not done after {} ms", a_section.entry->section.deadline.count()));
-				return true;
+				if (late)
+					Drop(a_section, std::format("timed out: not done after {} ms", a_section.entry->section.deadline.count()));
+				return late;
 			}
 			if (a_answers)
 				session->NoteLate(a_section);
@@ -160,7 +143,7 @@ namespace Diagnostics::Capture
 			phase.store(Phase::Recording, std::memory_order_release);
 		}
 
-		/** @brief The stages before the window. Contents sections run one at a time: each may change what the next would see. */
+		/** @brief Contents sections run one at a time: each may change what the next would see. */
 		void Prime()
 		{
 			auto& sections = session->sections;
@@ -248,7 +231,6 @@ namespace Diagnostics::Capture
 				StartPackaging();
 		}
 
-		/** @brief Ends the capture whose packaging is done. */
 		void Close()
 		{
 			auto done = std::exchange(session, {});
@@ -272,7 +254,7 @@ namespace Diagnostics::Capture
 			phase.store(Phase::Idle, std::memory_order_release);
 		}
 
-		/** @brief A new session with its folder made, or null when it was refused. */
+		/** @brief Null when it was refused. */
 		std::shared_ptr<Session> Open()
 		{
 			const auto root = host.folder();
@@ -432,7 +414,7 @@ namespace Diagnostics::Capture
 			answer->Done();
 		});
 		if (!posted) {
-			answer->Note(a_name, std::format("failed: the {} refused the work", ThreadName(a_thread)));
+			answer->Note(a_name, std::format("failed: the {} refused the work", kThreadNames[static_cast<std::size_t>(a_thread)]));
 			answer->Done();
 		}
 	}
@@ -481,7 +463,7 @@ namespace Diagnostics::Capture
 			return;
 		Log(std::format("[Capture] {}: cancelled", session->id));
 		session->folder->cancelled.store(true, std::memory_order_release);
-		// The worker has it: it stops at the next section, and Close follows. Nothing of a section is on by now.
+		// The worker has it: it stops at the next section, and Close follows. No section has anything on by now.
 		if (now == Phase::Packaging)
 			return;
 		for (auto& section : session->sections)

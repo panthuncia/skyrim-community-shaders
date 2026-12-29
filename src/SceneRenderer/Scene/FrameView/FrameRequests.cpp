@@ -1,6 +1,5 @@
-// FrameView's service of the coordinator's requests and its engine captures: switch catch-ups,
-// the category capture and the mirror's capture requests.
-// Game thread, in the game half, since these read or write live engine state. PostAccumulateInputs runs on the render thread.
+// FrameView's service of the coordinator's requests and its engine captures. Game thread, in the game half, since these read or write live
+// engine state, but for PostAccumulateInputs on the render thread.
 
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 
@@ -40,12 +39,12 @@ namespace SceneRenderer::Scene
 {
 	namespace
 	{
-		// The Actor node holds an exterior's actors. It is walked whatever the actors' toggle says, since ClassifyFrame decides that live.
+		// The Actor node is walked whatever the actors' toggle says, since ClassifyFrame decides that live.
 		constexpr std::array<std::uint32_t, 4> kDrawnCategories{ 0 /*Actor*/, 3 /*Static*/, 4 /*Dynamic*/, 5 /*MultiBound*/ };
 
 		constexpr std::uint32_t kObjectClasses = static_cast<std::uint32_t>(Api::ObjectClass::Count);
 
-		/** @brief One bit per object class taken that lists a category root, by categoryRoot or categoryRoots. */
+		/** @brief One bit per object class taken that lists a category root. */
 		std::uint32_t RootListing()
 		{
 			const auto& roots = Extensions::RegisteredCategoryRoots();
@@ -57,7 +56,7 @@ namespace SceneRenderer::Scene
 			return listing;
 		}
 
-		/** @brief Calls a_add for each root a contributor hands to a Sink, but not for null. */
+		/** @brief Skips null. */
 		template <class Sink, class AddFn>
 		class RootVisitor final : public Sink
 		{
@@ -74,7 +73,6 @@ namespace SceneRenderer::Scene
 			AddFn& add;
 		};
 
-		/** @brief Every root the classes in a_listing gather through categoryRoots. */
 		template <class AddFn>
 		void ForEachGatheredRoot(std::uint32_t a_listing, AddFn&& a_add)
 		{
@@ -86,7 +84,7 @@ namespace SceneRenderer::Scene
 				}
 		}
 
-		/** @brief The caller must be inside UnheldRootsScope. */
+		/** @brief Only inside UnheldRootsScope. */
 		template <class AddFn>
 		void ForEachUnheldRoot(AddFn&& a_add)
 		{
@@ -97,7 +95,7 @@ namespace SceneRenderer::Scene
 			unheld.gather(visitor);
 		}
 
-		/** @brief Keeps the unheld roots' owner from removing roots between their gather and their mirror pushes. */
+		/** @brief Keeps the unheld roots' owner from removing any between their gather and their mirror pushes. */
 		class UnheldRootsScope
 		{
 		public:
@@ -138,17 +136,14 @@ namespace SceneRenderer::Scene
 			}
 		}
 
-		/**
-		 * @brief The exterior's own portal graph. A worldspace such as the Karthspire's keeps its rooms on itself: its cells have no graph,
-		 * and the engine moves their references into those rooms as the cells attach.
-		 */
+		/** @brief For a worldspace that keeps its rooms on itself, such as the Karthspire's: the engine moves its cells' references there. */
 		RE::BSPortalGraph* WorldspaceGraph(const RE::TES& a_tes)
 		{
 			const auto* world = a_tes.interiorCell ? nullptr : a_tes.GetRuntimeData2().worldSpace;
 			return world ? world->portalGraph.get() : nullptr;
 		}
 
-		/** @brief The signature inputs that cost O(1) to read, compared every frame. The rest is read only after a watched edit or a change here. */
+		/** @brief The inputs cheap enough to compare every frame. */
 		std::uint64_t CategoryInputs()
 		{
 			Util::Fnv1a hash;
@@ -184,11 +179,9 @@ namespace SceneRenderer::Scene
 		}
 
 		/**
-		 * @brief A cheap check that the category nodes may have changed. A missed change means geometry under a new node is never tracked,
-		 * so it folds in everything CaptureCategories reads to find nodes.
-		 * The exception is a cell that loads and isn't attached yet. The capture only takes its category nodes to hide them from the world map
-		 * (CategoryCapture::mapHidden). Following each such cell here would capture again for every one that streams in, so what arrives under it
-		 * joins at the next capture, at the latest when the cell attaches.
+		 * @brief Folds in everything CaptureCategories reads to find nodes, since geometry under a missed node is never tracked. Not a cell that is
+		 * loaded but not attached: the capture takes its nodes only for the world map (CategoryCapture::mapHidden), and following each would
+		 * capture again for every cell that streams in.
 		 */
 		std::uint64_t ReadCategorySignature(std::vector<const void*>* a_watch)
 		{
@@ -248,7 +241,7 @@ namespace SceneRenderer::Scene
 			}
 			if (const auto& unheld = Extensions::RegisteredUnheldRoots(); unheld.owner)
 				mix(unheld.owner());
-			// Watched whether or not a cell is loaded yet.
+			// Also without a loaded cell.
 			for (auto* sceneNode : CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton()).shadowSceneNode)
 				watch(sceneNode);
 			return hash.value;
@@ -258,13 +251,12 @@ namespace SceneRenderer::Scene
 		{
 			bool read = false;
 			std::uint64_t edits = 0, inputs = 0, signature = 0;
-			std::uint64_t unheldEdits = 0;  // SceneTracker::UnheldEdits at the last gather of the unheld roots
+			std::uint64_t unheldEdits = 0;  // at the last gather
 		} categoryWatch;
 
-		/** @brief Read again on a forced capture, a watched edit or a moved input. */
 		std::uint64_t RefreshCategorySignature(bool a_force)
 		{
-			// Take the edits first. An edit made during the read moves them again, and the next frame reads again.
+			// Before the read, so an edit during it makes the next frame read again.
 			auto& watch = categoryWatch;
 			const std::uint64_t edits = SceneTracker::CategoryEdits();
 			const std::uint64_t inputs = CategoryInputs();
@@ -282,8 +274,8 @@ namespace SceneRenderer::Scene
 		}
 
 		/**
-		 * @brief The particle manager's master particle systems. The engine frees a master whose count drops below 3, so the capture
-		 * keeps no reference past its first application. Gathered before any other list, so a root another list names stays unheld.
+		 * @brief The particle manager's master systems. The engine frees a master whose count drops below 3, so the capture keeps no reference
+		 * past its first application. Gathered first, so a root that another list names stays unheld.
 		 */
 		void GatherUnheldRoots(CategoryCapture& a_capture)
 		{
@@ -299,7 +291,7 @@ namespace SceneRenderer::Scene
 				add(root.get());
 		}
 
-		/** @brief Must run inside UnheldRootsScope. */
+		/** @brief Only inside UnheldRootsScope. */
 		void GatherCategoryNodes(CategoryCapture& a_capture)
 		{
 			auto& current = a_capture.nodes;
@@ -316,7 +308,7 @@ namespace SceneRenderer::Scene
 				}
 				if (auto* shared = a_graph->portalSharedNode.get()) {
 					current.insert(shared);
-					// Parentless references the graph draws, such as Bleak Falls Barrow's chamber pieces. Held, so a root that leaves the list can still be walked.
+					// Parentless references, such as Bleak Falls Barrow's chamber pieces. Held, so one that leaves the list can still be walked.
 					for (const auto& child : a_graph->alwaysRenderChildren) {
 						if (child && !child->parent)
 							currentRoots.try_emplace(child.get(), CategoryCapture::Root{ child, shared, child.get() });
@@ -328,7 +320,7 @@ namespace SceneRenderer::Scene
 				if (!loaded || !loaded->cell3D)
 					return;
 				auto& children = loaded->cell3D->GetChildren();
-				// Also of a cell that is not attached yet: its land is in the scene through the cell's own node.
+				// Also for a cell that is not attached yet, whose land is in the scene through the cell's own node.
 				for (const auto index : MapScene::kHiddenCategories)
 					if (index < children.free_idx() && children[index])
 						a_capture.mapHidden.insert(children[index].get());
@@ -354,7 +346,7 @@ namespace SceneRenderer::Scene
 							current.insert(multiBound);
 					}
 				}
-				// A root two classes list is one node.
+				// Two classes may list one root.
 				if (const std::uint32_t rootListing = RootListing()) {
 					const auto& roots = Extensions::RegisteredCategoryRoots();
 					for (std::uint32_t c = 0; c < kObjectClasses; ++c)
@@ -368,8 +360,8 @@ namespace SceneRenderer::Scene
 				addGraph(WorldspaceGraph(*tes));
 				Engine::ForEachLoadedCell(*tes, addCell);
 			}
-			// The first-person skeleton (PlayerCharacter +0x8F8) has no parent. As a category node and parentless root, its equipment attaches
-			// reach the tracker as events. Its kHidden is view-scoped, so ClassifyFrame stops at it.
+			// The first-person skeleton (PlayerCharacter +0x8F8) has no parent. As a category node its equipment's attaches come as events. Its
+			// kHidden is view-scoped, so ClassifyFrame stops at it.
 			{
 				const auto& views = Extensions::Views();
 				for (std::uint32_t i = 0; i < views.rootCount; ++i) {
@@ -387,7 +379,7 @@ namespace SceneRenderer::Scene
 			}
 		}
 
-		/** @brief A capture that differs from a_previous only by its unheld roots. No cell or portal graph is walked. */
+		/** @brief For a change of the unheld roots alone, which walks no cell or portal graph. */
 		void DeriveUnheldCapture(const CategoryCapture& a_previous, CategoryCapture& a_out)
 		{
 			a_out.viewRoots = a_previous.viewRoots;
@@ -403,8 +395,8 @@ namespace SceneRenderer::Scene
 		}
 
 		/**
-		 * @brief Pushes new parentless roots and detaches gone ones onto the tracker's stack, mirror-only. Each is read and pushed at once,
-		 * since other threads attach and detach while the copy group runs. A gone unheld root is left to its own hooked detach.
+		 * @brief Pushes new parentless roots and detaches gone ones, for the mirror only. Each is read and pushed at once, since other threads
+		 * attach and detach meanwhile. A gone unheld root is left to its own hooked detach.
 		 */
 		void PushCategoryRootsHeld(const CategoryCapture& a_capture, const CategoryCapture* a_previous, std::uint64_t& a_records, std::uint64_t& a_captures)
 		{
@@ -435,8 +427,7 @@ namespace SceneRenderer::Scene
 						++a_captures;
 						auto* event = new SceneTracker::Event{};
 						event->type = SceneTracker::EventType::Attached;
-						// Named as an attach's is: a scene pass can drain this before the category capture is posted, and the coordinator then
-						// keeps the pins of the named root's subtree for the pass that walks it.
+						// Named as an attach's is, so a pass that drains this before the category capture keeps the pins of the subtree.
 						event->node.reset(const_cast<RE::NiAVObject*>(root));
 						event->captured = std::move(records);
 						tracker.PushCaptured(event, root);
@@ -444,7 +435,6 @@ namespace SceneRenderer::Scene
 		}
 		void PushCategoryRoots(const CategoryCapture& a_capture, const CategoryCapture* a_previous, std::uint64_t& a_records, std::uint64_t& a_captures)
 		{
-			// Until the captures' pushes.
 			SceneCapture::HoldSequence("the parentless roots' capture", nullptr, [&] { PushCategoryRootsHeld(a_capture, a_previous, a_records, a_captures); });
 		}
 	}
@@ -453,7 +443,6 @@ namespace SceneRenderer::Scene
 	{
 		DCLF_ZONE("CS.DCLF.FrameRequests");
 		RenderThreadBudget::Part budget(RenderThreadBudget::Bucket::SceneCaptures);
-		// Engine writes, before the culls. The requests' references are dropped here.
 		{
 			std::vector<std::shared_ptr<SwitchCatchUp>> requests;
 			channels.switchCatchUps.Drain([&requests](std::shared_ptr<SwitchCatchUp>&& a_request) {
@@ -472,15 +461,15 @@ namespace SceneRenderer::Scene
 							node = at;
 							break;
 						}
-				// Out of the world, the root's event carries no capture and the mirror lets go of its records.
+				// Out of the world, the event has no capture and the mirror drops the root's records.
 				SceneTracker::Get().PushAttached(node, node->parent);  // lifetime-ok: as above
-				// The game may have taken it out since the test above, and its detach found no geometry root to take out then.
+				// The game may have taken it out since the test, and its detach found no geometry root to take out.
 				if (!SceneCapture::InWorld(node))
 					GeometryRoots::Leaving(*node);
 			});
 		});
 		{
-			// Forced after a detach, which can take a category node before the signature sees its cell go, or after a load.
+			// A detach can take a category node before the signature sees its cell go.
 			const bool detached = channels.categoryDetachSeen.exchange(false, std::memory_order_acq_rel);
 			CaptureCategories(std::exchange(categoryCapturePending, false) || detached);
 			DCLF::Diagnostics::Notify<DCLF::Diagnostics::ScenePoint::MirrorProbePoint>();
@@ -490,8 +479,7 @@ namespace SceneRenderer::Scene
 	void FrameView::CatchUpSwitches(const SwitchCatchUp& a_request)
 	{
 		DCLF_ZONE("CS.DCLF.Ingest.SwitchCatchUps");
-		// The write NiSwitchNode::OnVisible makes, in the game half: its own writer, so it reads the held switch's
-		// state here. The coordinator listed the switches and judged them in the world from its mirror.
+		// Makes the write of NiSwitchNode::OnVisible, so it reads the held switch's state as a hook does.
 		const Engine::LiveReads::HookScope hook;
 		const auto start = std::chrono::steady_clock::now();
 		std::uint64_t caughtUp = 0;
@@ -502,9 +490,8 @@ namespace SceneRenderer::Scene
 			if (CatchUpSwitch(*switchNode))
 				++caughtUp;
 			else {
-				// The engine's own update of the switch may have made the child current first (a harvested plant's), and it raises no event.
-				// So this does what the event's handler does: until its placements are published and the mirror has the switch, the
-				// child stays out of the scene.
+				// The engine's own update may have made the child current first, as for a harvested plant, and raises no event. So this does what the
+				// event's handler does: the child stays out of the scene until its placements are published and the mirror has the switch.
 				if (const auto selection = Engine::SelectionOf(*switchNode, Engine::ReadSwitch(*switchNode)); selection.child && selection.current) {
 					ScenePublish::PublishPlacementsUnder(selection.child);
 					WriterPublish::OnSubtreeUpdated(selection.child);
@@ -519,8 +506,8 @@ namespace SceneRenderer::Scene
 
 	bool FrameView::CatchUpSwitch(RE::NiSwitchNode& a_switch)
 	{
-		// NiSwitchNode::OnVisible's write, which native's cull leaves out. SWF makes it and raises SWF_HOOK_SWITCH_CHILD_UPDATE as for the
-		// engine's cull, whose handler (SceneEvents) publishes the child's placements.
+		// The write of NiSwitchNode::OnVisible, which the native cull leaves out. SWF raises SWF_HOOK_SWITCH_CHILD_UPDATE for it, whose handler
+		// (SceneEvents) publishes the child's placements.
 		const auto selection = Engine::SelectionOf(a_switch, Engine::ReadSwitch(a_switch));
 		if (!selection.child || selection.current)
 			return false;
@@ -537,14 +524,13 @@ namespace SceneRenderer::Scene
 
 	void FrameView::LeaveWorldCategories()
 	{
-		// Out of the world no cell is attached, but no world frame captures that. The last capture would keep the world's cells
-		// tracked, since their detaches look like moves under category nodes still in the set, and its nodes would stay held.
+		// No world frame captures the empty set, and the last capture would keep the world's cells tracked and its nodes held.
 		auto capture = std::make_shared<CategoryCapture>();
 		capture->generation = ++categoryCaptures;
 		SceneCoverage::SetCategories({});
 		channels.categoryPosted.Post(std::make_unique<std::shared_ptr<const CategoryCapture>>(capture));
 		WakeScenePass(SceneWake::Capture);
-		// The held captures name the world's cell nodes. The engine lane lets go of them on the main thread.
+		// The engine lane lets go of the held captures' nodes on the main thread.
 		for (auto& held : categoryCapturesHeld)
 			SceneRenderer::EngineReleases::PushOwner(std::move(held));
 		categoryCapturesHeld.clear();
@@ -555,27 +541,26 @@ namespace SceneRenderer::Scene
 
 	void FrameView::CaptureCategories(bool a_force)
 	{
-		// The set changes only when a cell attaches or detaches. The signature is read again only after a watched edit or an input move.
-		// The unheld roots come and go every few frames apart from it.
+		// The signature is read again only after a watched edit or an input move. The unheld roots change every few frames apart from it.
 		DCLF_ZONE("CS.DCLF.Ingest.CaptureCategories");
 		const auto start = std::chrono::steady_clock::now();
 		const auto timed = [&] { categoryCaptureNs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()); };
 		SceneTracker::RetireCategoryNodes();
-		// The coordinator let go of its copy before moving the generation, so these engine references are released here.
+		// The coordinator dropped its copy before it moved the generation, so the references are released here.
 		const std::uint64_t applied = channels.categoryAppliedGeneration.load(std::memory_order_acquire);
 		while (categoryCapturesHeld.size() > 1 && categoryCapturesHeld.front()->generation < applied) {
-			// Perhaps the last reference to a geometry's root and the meshes under it, which are freed on the main thread.
+			// Perhaps the last reference to a root and its meshes, which are freed on the main thread.
 			if (!categoryCapturesHeld.front()->geometryRoots.empty())
 				SceneRenderer::EngineReleases::PushOwner(std::move(categoryCapturesHeld.front()));
 			categoryCapturesHeld.pop_front();
 		}
-		// Otherwise every node under the captured cells would be held until the next cell change.
+		// Otherwise the captured cells' nodes would be held until the next cell change.
 		const std::uint64_t pinsReleased = channels.categoryPinsReleased.load(std::memory_order_acquire);
 		for (const auto& held : categoryCapturesHeld)
 			if (held->generation <= pinsReleased && !held->pins.empty())
 				std::exchange(held->pins, {});
 		const std::uint64_t signature = RefreshCategorySignature(a_force);
-		// Read before the gather. An edit made during it moves them again.
+		// Before the gather, so an edit during it counts as new.
 		const std::uint64_t unheldEdits = SceneTracker::UnheldEdits();
 		const bool full = a_force || loadSinceCapture || !categoryCapture || signature != categoryCapture->signature;
 		if (!full && unheldEdits == categoryWatch.unheldEdits)
@@ -601,8 +586,8 @@ namespace SceneRenderer::Scene
 		for (const auto& [root, entry] : capture->roots)
 			keys.push_back(root);
 		SceneCoverage::SetCategories(std::move(keys));
-		// Posted latest-wins after the roots' pushes, so the pass that takes it, or one before it, drains them. A new category node's content comes from
-		// the mirror and its references from the record pins the coordinator keeps (Coordinator::PinRecords).
+		// After the roots' pushes, so the pass that takes it has drained them. A new node's content comes from the mirror, its references from the
+		// record pins (Coordinator::PinRecords).
 		channels.categoryPosted.Post(std::make_unique<std::shared_ptr<const CategoryCapture>>(capture));
 		WakeScenePass(SceneWake::Capture);
 		categoryCapturesHeld.push_back(capture);
@@ -619,7 +604,7 @@ namespace SceneRenderer::Scene
 
 	void FrameView::PostAncestorMap()
 	{
-		// Light Limit Fix swaps its room map at its own point, so only a copy is posted.
+		// Light Limit Fix swaps its map at its own point, so a copy is posted.
 		if (!Extensions::AncestorValueOn())
 			return;
 		const auto& value = *Extensions::AncestorValue();
@@ -637,15 +622,9 @@ namespace SceneRenderer::Scene
 		channels.accumulateInputs.ancestorMapsPosted.fetch_add(1, std::memory_order_relaxed);
 	}
 
-	void FrameView::PostPipelineFrame(const GeometryPort::PipelineFrame& a_frame)
-	{
-		channels.pipelineFramePosted.Post(std::make_unique<GeometryPort::PipelineFrame>(a_frame));
-		channels.accumulateInputs.pipelineFramesPosted.fetch_add(1, std::memory_order_relaxed);
-	}
-
 	void FrameView::CaptureLightingShader()
 	{
-		// The engine's BSLightingShader instance (AE 415094). Read before the frame inputs' post, so the scene lane reads only what was set before it.
+		// AE 415094. Read before the frame inputs' post, so the scene lane reads only what was set before it.
 		if (EngineShaders::Lighting())
 			return;
 		static const REL::Relocation<RE::BSShader**> lightingShader{ REL::Offset(Engine::Address::kLightingShader) };

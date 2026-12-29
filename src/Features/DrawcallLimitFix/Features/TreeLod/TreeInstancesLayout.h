@@ -2,8 +2,7 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// GPU layout of the TreeInstances draw family: records, rows and the list header its draws read. TreeLodCullCS.hlsl and
-// DistantTree.hlsl mirror it, so it stays compile-time. Included by the feature's sources only.
+// GPU layout of the TreeInstances draw family. TreeLodCullCS.hlsl and DistantTree.hlsl mirror it.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"

@@ -4,7 +4,6 @@
 #include <format>
 #include <string_view>
 
-// What the swap chain presents with. The frame variables (RenderGraph/Frame/Variables.h) carry it.
 namespace FrameGen
 {
 	enum class Method : uint8_t
@@ -14,16 +13,14 @@ namespace FrameGen
 		kDLSSG,
 	};
 
-	/**
-	 * @brief What the swap chain presents with. A change replaces the swap chain at a present boundary. It is the frame variable
-	 * PresentationConfig, and a frame revision that changes it waits until the swap chain has it.
-	 */
+	/** @brief What the swap chain presents with. A change replaces the swap chain at a present boundary, and the frame revision that carries
+	*  it waits until then. */
 	struct PresentationConfig
 	{
 		Method method = Method::kNone;
 		bool hdr = false;
 		bool vsync = false;
-		// The frame generation controller's request count. A request with unchanged settings still replaces the swap chain.
+		// A frame generation request with unchanged settings still replaces the swap chain.
 		std::uint32_t request = 0;
 
 		friend bool operator==(const PresentationConfig&, const PresentationConfig&) = default;

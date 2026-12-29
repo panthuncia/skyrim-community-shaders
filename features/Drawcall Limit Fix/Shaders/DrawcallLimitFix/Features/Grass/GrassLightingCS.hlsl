@@ -1,8 +1,5 @@
-// Drawcall Limit Fix. The sun's attenuation and the skylighting of each visible grass instance.
-//
-// Both are taken at one point of the instance, so its pixels share them: the resolve (RunGrass.hlsl) reads them here instead of sampling
-// the fog, clouds, shadows and probes per pixel. It runs right before the resolve, after the frame's probes and cloud shadows are made.
-// The cull lists the visible instances. One past the list's room (kLitInstances) is lit by the resolve itself.
+// The sun's attenuation and the skylighting of each visible grass instance, taken at one point, so its pixels share them. It runs right before
+// the resolve (RunGrass.hlsl), after the frame's probes and cloud shadows are made. The resolve itself lights an instance past kLitInstances.
 #ifndef COMPUTESHADER
 #	define COMPUTESHADER
 #endif
@@ -11,8 +8,7 @@
 #define ORG_HEADER_RESOURCES
 #include "Common/OrgResources.hlsli"
 
-// Must match GrassLightingConstants (Features/Grass/GrassTables.h). The shared handles are the frame record's views, so the camera and the
-// settings are the ones the resolve reads.
+// Must match GrassLightingConstants (Features/Grass/GrassTables.h). The shared handles are the frame record's views, as the resolve reads.
 #define GRASS_LIGHTING_PUSH(X) X(SHARED, ConstantBuffer, Shared, 0)
 cbuffer OrgBindings : register(b0)
 {
@@ -27,7 +23,7 @@ cbuffer OrgBindings : register(b0)
 #include "Common/DeviceRef.hlsli"
 #include "DrawcallLimitFix/Features/Grass/GrassLayout.hlsli"
 
-// The resolve's own textures, by its registers, from the frame record.
+// The resolve's own, by its registers, from the frame record.
 #define GRASS_FRAME_TEXTURE(N, R) static uint OrgHandle_##N = DeviceLoad(uint, DeviceRefAdd(RecordRef, 224 + 4 * R), 4);
 GRASS_FRAME_TEXTURE(CloudShadowsTexture, 25)
 GRASS_FRAME_TEXTURE(SkylightingProbeArray, 50)

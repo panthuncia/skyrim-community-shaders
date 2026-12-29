@@ -1,5 +1,4 @@
-// RenderGraphRuntime's GPU timings: ORG's pass timestamps read back per completed epoch, aggregated per segment for the
-// profiler and the menu.
+// RenderGraphRuntime's GPU timings: ORG's pass timestamps per completed epoch, for the profiler and the menu.
 
 #include "RenderGraphRuntimeInternal.h"
 #include "State.h"
@@ -15,7 +14,7 @@ void RenderGraphRuntime::Impl::Aggregate(CompletedEpoch& a_epoch)
 		return;
 	const auto epochSegment = static_cast<Segment>(a_epoch.segment);
 	std::vector<std::string> reported;
-	// Leave out passes with nothing to do, which cost a few microseconds of empty timestamps.
+	// Passes with nothing to do cost a few microseconds.
 	const auto report = [&](const std::string& a_pass, double a_ms) {
 		if (!globals::profiler || a_ms < kProfilerMinPassMs)
 			return;
@@ -27,7 +26,6 @@ void RenderGraphRuntime::Impl::Aggregate(CompletedEpoch& a_epoch)
 		report(completed.name + " [compute]", completed.inclusiveMs);
 	for (const auto& completed : a_epoch.passes)
 		report(completed.name, completed.exclusiveMs);
-	// An epoch may have timed async compute passes only, or none any more.
 	if (globals::profiler) {
 		auto& absent = profiledPasses[a_epoch.segment];
 		for (auto& [name, epochs] : absent)
@@ -82,13 +80,12 @@ void RenderGraphRuntime::Impl::ReadCompletedEpoch(std::uint64_t a_frameNumber, c
 	const auto segmentIndex = static_cast<std::size_t>(frameSegments[a_frameNumber % kSegmentRing].load(std::memory_order_acquire));
 	a_out.segment = segmentIndex;
 	a_out.timestampFrame = frameTimestampFrames[a_frameNumber % kSegmentRing].exchange(0, std::memory_order_acq_rel);
-	// Every timestamp pair the run's completion read: the graph's per-frame passes (the shared pool, graphics queue)
-	// and the recordings kept across frames (their own queries, every queue, and their barrier batches).
+	// The graph's per-frame passes and the recordings kept across frames, on every queue.
 	const auto& timestamps = a_stats.GetCompletedTimestamps();
 	const double toMs = a_stats.GetGpuTicksToMilliseconds();
 	if (toMs > 0.0)
 		msPerTick.store(toMs, std::memory_order_relaxed);
-	// The first three host frames, three more while a timestamp trace collects, and one in every 8192 for the steady state.
+	// The first three host frames, three more while a timestamp trace collects, and one in 8192.
 	static std::uint32_t described = 0;
 	if (described < 3 || (a_out.timestampFrame && described < 6) || a_frameNumber % 8192 == 0) {
 		++described;
@@ -119,16 +116,9 @@ void RenderGraphRuntime::Impl::ReadCompletedEpoch(std::uint64_t a_frameNumber, c
 			a_out.ranges.push_back(std::move(range));
 		}
 	}
-	struct Sample
-	{
-		std::string_view name;
-		std::uint64_t begin;
-		std::uint64_t end;
-	};
-	std::vector<Sample> samples;
+	std::vector<const org::runtime::CompletedTimestamp*> samples;
 	const bool capture = captureTiming.load(std::memory_order_relaxed);
 	for (const auto& timestamp : timestamps) {
-		// A capture keeps the graphics queue's sub-ranges and barrier batches too.
 		if (capture && timestamp.queueKind == rhi::QueueKind::Graphics && timestamp.beginTick && timestamp.endTick >= timestamp.beginTick) {
 			if (timestamp.kind == org::runtime::TimestampRangeKind::Sub)
 				a_out.subPasses.push_back({ std::string(timestamp.name), timestamp.milliseconds, timestamp.milliseconds, double(timestamp.beginTick) * toMs });
@@ -138,24 +128,24 @@ void RenderGraphRuntime::Impl::ReadCompletedEpoch(std::uint64_t a_frameNumber, c
 		if (timestamp.kind != org::runtime::TimestampRangeKind::Pass || !timestamp.beginTick || timestamp.endTick < timestamp.beginTick)
 			continue;
 		if (timestamp.queueKind == rhi::QueueKind::Graphics)
-			samples.push_back({ timestamp.name, timestamp.beginTick, timestamp.endTick });
+			samples.push_back(&timestamp);
 		else
 			a_out.otherQueuePasses.push_back({ std::string(timestamp.name), timestamp.milliseconds, timestamp.milliseconds, double(timestamp.beginTick) * toMs });
 	}
 	if (samples.empty() || toMs <= 0.0)
 		return;
-	std::sort(samples.begin(), samples.end(), [](const Sample& a, const Sample& b) { return a.begin < b.begin; });
-	std::uint64_t previousEnd = samples.front().begin;
-	for (const auto& sample : samples) {
-		CompletedPass pass{ std::string(sample.name) };
-		pass.inclusiveMs = double(sample.end - sample.begin) * toMs;
-		pass.beginMs = double(sample.begin) * toMs;
-		const std::uint64_t from = (std::max)(previousEnd, sample.begin);
-		pass.exclusiveMs = sample.end > from ? double(sample.end - from) * toMs : 0.0;
-		previousEnd = (std::max)(previousEnd, sample.end);
+	std::sort(samples.begin(), samples.end(), [](const auto* a, const auto* b) { return a->beginTick < b->beginTick; });
+	std::uint64_t previousEnd = samples.front()->beginTick;
+	for (const auto* sample : samples) {
+		CompletedPass pass{ std::string(sample->name) };
+		pass.inclusiveMs = double(sample->endTick - sample->beginTick) * toMs;
+		pass.beginMs = double(sample->beginTick) * toMs;
+		const std::uint64_t from = (std::max)(previousEnd, sample->beginTick);
+		pass.exclusiveMs = sample->endTick > from ? double(sample->endTick - from) * toMs : 0.0;
+		previousEnd = (std::max)(previousEnd, sample->endTick);
 		a_out.passes.push_back(std::move(pass));
 	}
-	a_out.spanMs = double(previousEnd - samples.front().begin) * toMs;
+	a_out.spanMs = double(previousEnd - samples.front()->beginTick) * toMs;
 	a_out.timed = true;
 }
 
@@ -203,37 +193,29 @@ const char* RenderGraphRuntime::FeatureOf(std::string_view a_name)
 
 std::string RenderGraphRuntime::Impl::ProfilerName(Segment a_segment, const std::string& a_pass)
 {
-	switch (a_segment) {
-	case Segment::ZPrepass:
-		return "DrawcallLimitFix::Z-prepass / " + a_pass;
-	case Segment::MainOpaque:
-		return "DrawcallLimitFix::Main opaque / " + a_pass;
-	case Segment::ShadowView:
-		return "DrawcallLimitFix::Shadow views / " + a_pass;
-	case Segment::SkyOcclusion:
-		return "DrawcallLimitFix::Skylighting occlusion / " + a_pass;
-	case Segment::Reflection:
-		return "DrawcallLimitFix::Reflection faces / " + a_pass;
-	case Segment::Forward:
-		return "DrawcallLimitFix::Forward / " + a_pass;
-	case Segment::FirstPersonDepth:
-		return "DrawcallLimitFix::First-person depth / " + a_pass;
-	case Segment::FirstPerson:
-		return "DrawcallLimitFix::First person / " + a_pass;
-	case Segment::TerrainBake:
-		return "DrawcallLimitFix::Terrain bake / " + a_pass;
-	default:
-		if (const auto* anchor = FrameAnchors::NamesOf(static_cast<std::uint32_t>(a_segment))) {
-			// "FrameAnchors::Tonemap / " becomes "PostProcessing::Tonemap / " for a Post Processing pass.
-			const std::string_view profiler = anchor->profiler;
-			const auto separator = profiler.find("::");
-			if (const char* feature = FeatureOf(a_pass); feature && separator != std::string_view::npos)
-				return std::format("{}::{}{}", feature, profiler.substr(separator + 2), a_pass);
-			return anchor->profiler + a_pass;
-		}
-		break;
-	}
-	return "RenderGraph::" + a_pass;
+	static constexpr std::pair<Segment, const char*> kSceneRenderer[] = {
+		{ Segment::ZPrepass, "Z-prepass" },
+		{ Segment::MainOpaque, "Main opaque" },
+		{ Segment::ShadowView, "Shadow views" },
+		{ Segment::SkyOcclusion, "Skylighting occlusion" },
+		{ Segment::Reflection, "Reflection faces" },
+		{ Segment::Forward, "Forward" },
+		{ Segment::FirstPersonDepth, "First-person depth" },
+		{ Segment::FirstPerson, "First person" },
+		{ Segment::TerrainBake, "Terrain bake" },
+	};
+	for (const auto& [segment, label] : kSceneRenderer)
+		if (segment == a_segment)
+			return std::format("DrawcallLimitFix::{} / {}", label, a_pass);
+	const auto* anchor = FrameAnchors::NamesOf(static_cast<std::uint32_t>(a_segment));
+	if (!anchor)
+		return "RenderGraph::" + a_pass;
+	// "FrameAnchors::Tonemap / " becomes "PostProcessing::Tonemap / ".
+	const std::string_view profiler = anchor->profiler;
+	const auto separator = profiler.find("::");
+	if (const char* feature = FeatureOf(a_pass); feature && separator != std::string_view::npos)
+		return std::format("{}::{}{}", feature, profiler.substr(separator + 2), a_pass);
+	return anchor->profiler + a_pass;
 }
 
 void RenderGraphRuntime::Impl::MarkEpoch(std::uint64_t a_hostFrame, Segment a_segment)
@@ -267,7 +249,7 @@ void RenderGraphRuntime::ReportGpuTimings(std::uint32_t a_frames, bool a_log)
 		std::string detail;
 		for (const auto& [name, time] : passes) {
 			exclusiveTotal += time.exclusiveMs;
-			// Every epoch runs every pass; the ones with nothing to do in this segment cost ~nothing.
+			// Every epoch runs every pass, also those with nothing to do in this segment.
 			if (time.exclusiveMs / frames >= 0.005)
 				detail += fmt::format("{}{} {:.3f} ({:.3f} incl)", detail.empty() ? "" : ", ", name, time.exclusiveMs / frames, time.inclusiveMs / frames);
 		}

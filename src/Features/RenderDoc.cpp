@@ -40,7 +40,7 @@ namespace
 		return a_entry.is_regular_file() && _wcsicmp(a_entry.path().extension().c_str(), L".rdc") == 0;
 	}
 
-	/** @brief Any thread. The capture files in a_folder, newest first. */
+	/** @brief Any thread. Newest first. */
 	std::vector<CaptureFileInfo> ScanCaptureFiles(const std::filesystem::path& a_folder)
 	{
 		std::vector<CaptureFileInfo> files;
@@ -178,10 +178,10 @@ void RenderDoc::Load()
 		logger::warn("[RenderDoc] Failed to prepare capture directory/template: {}", e.what());
 	}
 
-	// Shaders reach most resources by an index into the descriptor heap, which RenderDoc's list of a frame's used resources can miss.
+	// Most resources are reached by an index into the descriptor heap, which RenderDoc's list of used resources can miss.
 	const bool refAll = !Switches::Off("CS_RENDERDOC_REF_ALL");
 	renderDocApi->SetCaptureOptionU32(eRENDERDOC_Option_RefAllResources, refAll ? 1 : 0);
-	// Reused command lists may have been recorded before capture begins.
+	// Reused command lists may have been recorded before the capture begins.
 	renderDocApi->SetCaptureOptionU32(eRENDERDOC_Option_CaptureAllCmdLists, 1);
 	logger::info("[RenderDoc] Capture options: RefAllResources={}, CaptureAllCmdLists=1", refAll ? 1 : 0);
 
@@ -203,9 +203,8 @@ void RenderDoc::Load()
 	// Initialize capture count tracking
 	lastCaptureCount = renderDocApi->GetNumCaptures();
 
-	// Other plugins' overlays draw through DXVK on the game's Vulkan device, and RenderDoc replay requires DXVK's classic descriptor
-	// and conservative barrier paths. DXVK reads only the environment, so these are its variables as the environment holds them, not
-	// switches.
+	// Other plugins' overlays draw through DXVK, and RenderDoc's replay needs DXVK's classic descriptor and conservative barrier paths.
+	// DXVK reads only the environment, so these are not switches.
 	if (GetEnvironmentVariableA("DXVK_CONFIG", nullptr, 0) == 0) {
 		SetEnvironmentVariableA("DXVK_CONFIG",
 			"dxvk.enableDescriptorBuffer = False; dxvk.enableDescriptorHeap = False; "
@@ -226,8 +225,9 @@ void RenderDoc::DrawSettings()
 {
 	ImGui::Checkbox(T(TKEY("enable_capture"), "Enable RenderDoc Capture"), &enableRenderDocCapture);
 
-	if (auto _tt = Util::HoverTooltipWrapper())
+	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("enable_capture_tooltip"), "Enable RenderDoc frame capture for providing debug captures to the Community Shaders team."));
+	}
 
 	bool renderDocCaptureEnabled = enableRenderDocCapture;
 	bool renderDocActive = IsAvailable();
@@ -619,7 +619,7 @@ std::filesystem::path RenderDoc::GetRenderDocDllPath() const
 	if (auto overridePath = Switches::Path("CS_RENDERDOC_DLL"); !overridePath.empty())
 		return overridePath;
 
-	// Bind the same DLL as the Vulkan layer to avoid two RenderDoc instances.
+	// The same DLL as the Vulkan layer's, to avoid two RenderDoc instances.
 	if (auto layerDll = FindRegisteredRenderDocLayerDll(); !layerDll.empty()) {
 		return layerDll;
 	}

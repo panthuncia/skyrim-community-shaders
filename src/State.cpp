@@ -58,38 +58,19 @@
 #include "Wind.h"
 
 #ifdef TRACY_ENABLE
-// The thread's open perf events. Empty for one that began with no Tracy client connected, so that its end stays paired if a client
-// connects or leaves in between.
+// The thread's open perf events. One that began with no Tracy client connected is empty, so ends stay paired if a client comes or goes.
 static thread_local std::vector<std::optional<TracyCZoneCtx>> s_perfEventZones;
 #endif
 
 namespace
 {
-	/**
-	 * @brief Whether CS_DISABLE_FEATURES (a comma-separated list of short names, for test runs) names a_featureName. Such a feature is
-	 * disabled at boot for this run only: the saved "Disable at Boot" settings are not changed. Read from the environment alone (a
-	 * run's own setting: the switches file outlives the run).
-	 */
-	bool DisabledByEnvironment(const std::string& a_featureName)
+	/** @brief Whether a_switch (CS_DISABLE_FEATURES or CS_ENABLE_FEATURES, short names) sets this feature at boot, for this run only. */
+	bool ListedInSwitch(std::string_view a_switch, const std::string& a_featureName)
 	{
-		static const std::vector<std::string> names = Switches::List("CS_DISABLE_FEATURES");
-		return std::ranges::find(names, a_featureName) != names.end();
+		return std::ranges::contains(Switches::List(a_switch), a_featureName);
 	}
 
-	/**
-	 * @brief Whether CS_ENABLE_FEATURES (short names, for test runs) names a_featureName. Such a feature loads at boot for this run
-	 * even when the saved "Disable at Boot" settings disable it, and the settings stay as they are.
-	 */
-	bool EnabledByEnvironment(const std::string& a_featureName)
-	{
-		static const std::vector<std::string> names = Switches::List("CS_ENABLE_FEATURES");
-		return std::ranges::find(names, a_featureName) != names.end();
-	}
-
-	/**
-	 * @brief Shaders compile on demand when a run turns a feature with shader defines on or off, because its startup precompile of a
-	 * cold cache would hold the main menu far longer than a test run. A feature without defines keeps the precompile.
-	 */
+	/** @brief Precompiling a cold cache would hold the main menu far longer than a test run, so a change of shader defines compiles on demand. */
 	void CompileOnDemandForRunFeatureSet(Feature* a_feature, const char* a_switch)
 	{
 		const bool changesDefines = !a_feature->GetShaderDefineName().empty() || !a_feature->GetCommonShaderDefines().empty();
@@ -137,7 +118,6 @@ void State::OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap)
 
 State::TonemapOwner State::GetTonemapOwner()
 {
-	// The owner belongs to the render frame whose menus it was resolved with (AdoptMenus).
 	const auto frame = Snapshot::Render().Tick();
 	if (tonemapOwner && tonemapOwnerFrame == frame)
 		return *tonemapOwner;
@@ -166,13 +146,7 @@ State::TonemapOwner State::TonemapOwnerFor(bool a_mainOrLoadingOpen) const
 
 void State::PublishTonemapOwner()
 {
-	const auto owner = static_cast<uint>(GetTonemapOwner());
-	if (sharedData.TonemapOwner == owner)
-		return;
-
-	sharedData.TonemapOwner = owner;
-	// Drawcall Limit Fix and the render graph read lastSharedData.
-	lastSharedData.TonemapOwner = owner;
+	lastSharedData.TonemapOwner = static_cast<uint>(GetTonemapOwner());
 }
 
 State::TonemapOwner State::PeekTonemapOwner() const
@@ -182,18 +156,12 @@ State::TonemapOwner State::PeekTonemapOwner() const
 	return TonemapOwnerFor(IsMainOrLoadingMenuOpen());
 }
 
-/**
- * @brief The render frame's end: resets per-frame state and publishes the render frame counter to off-thread readers.
- *
- * Ends the current profiler frame, resets all loaded features, and increments and atomically publishes the frame count.
- */
 void State::Reset()
 {
 	globals::profiler->EndFrame();
 	DevBenchBridge::RunRenderJobs();
 
-	// Scene settings resolve here, from the adopted snapshot's context (SceneSettingsManager::Capture), before the features' Reset
-	// reads them.
+	// From the adopted snapshot's context, for the next render's BeginRender.
 	if (globals::features::sceneManager.loaded)
 		globals::features::sceneManager.Update();
 	Diagnostics::Sections::OnPresent();
@@ -208,16 +176,19 @@ void State::Reset()
 	activeReflections = false;
 }
 
+void State::BeginRender()
+{
+	Feature::ForEachLoadedFeature("BeginRender", [](Feature* feature) { feature->BeginRender(); }, &Feature::FrameCallbacks::beginRender);
+}
+
 void State::WriteCsEngineState()
 {
 	// Landscape Seams Fix releases land geometry the engine dropped (DecRefCount runs engine destructors).
 	LandscapeSeamsFix::GetInstance().Reset();
 	// Reflections are applied to water only: the console's ToggleAR is the engine's only writer of ApplyReflections' flag.
 	if (auto* manager = CS_ENGINE_READ(ImageSpace, Other, RE::ImageSpaceManager::GetSingleton())) {
-		// CommonLib types the field as the effect itself, but the engine keeps a 16-byte struct there: the effect and its flag.
-		// The handler of the ToggleAR console command flips the byte at +8 of the object
-		// ImageSpaceManager +0x168 points to, so that byte is the flag. Writing the effect's own `active` (+0x98) through the
-		// pointer would land in the next heap block.
+		// CommonLib types this field as the effect, but the engine keeps a 16-byte struct there. The effect's own `active` (+0x98)
+		// would land in the next heap block.
 		struct ApplyReflectionsParams
 		{
 			RE::ImageSpaceEffect* effect;  // 00
@@ -257,11 +228,10 @@ void State::Setup()
 	globals::features::truePBR.SetupResources();
 	SetupResources();
 
-	// The programs' builds read them.
 	PublishCommonDefines();
-	// The render graph starts before features create resources, since they make theirs through it.
+	// Features make their resources through the graph.
 	RenderGraphRuntime::Get().Initialize();
-	// Effects11's preset decides CS's common defines (Effects11::SetupPreset), which the programs set up from here on compile with.
+	// Effects11's preset decides common defines, which the programs set up from here on compile with.
 	if (auto& effects11 = globals::features::effects11; effects11.loaded) {
 		effects11.SetupPreset();
 		PublishCommonDefines();
@@ -273,7 +243,6 @@ void State::Setup()
 	globals::deferred->SetupResources();
 	Feature::ForEachLoadedFeature("PostSetupResources", [](Feature* feature) { feature->PostSetupResources(); });
 	featuresSetUp = true;
-	// The engine subsystems that read features' resources, then the setup's graph build: the primary-path clients join here.
 	RenderGraph::Engine::PostSetup();
 	PostProcessingMode::ApplyPending();
 	tonemapOwner.reset();
@@ -354,8 +323,8 @@ void State::Load(bool a_allowReload)
 	} else {
 		logger::info("No usable user config at: {}", userConfigFilePath.string());
 	}
-	// A file that is there but can't be read (a stray comma, a file cut short) may hold all of the user's settings. The next save replaces
-	// it, so keep a copy, and don't let this start be the one that saves.
+	// A file that can't be parsed (a stray comma) may hold all of the user's settings. The next save replaces it, so keep a copy, and
+	// don't save during this start.
 	std::error_code fileError;
 	const bool unreadable = userSettings.empty() && std::filesystem::file_size(userConfigFilePath, fileError) > 2 && !fileError;
 	if (unreadable) {
@@ -466,11 +435,12 @@ void State::Load(bool a_allowReload)
 					logger::info("Feature '{}' is disabled by default", featureName);
 				}
 				bool isDisabled = !feature->IsAlwaysEnabled() && disabledFeatures.contains(featureName) && disabledFeatures[featureName];
-				if (!isDisabled && !feature->IsAlwaysEnabled() && DisabledByEnvironment(featureName)) {
+				const bool disabledForRun = ListedInSwitch("CS_DISABLE_FEATURES", featureName);
+				if (!isDisabled && !feature->IsAlwaysEnabled() && disabledForRun) {
 					isDisabled = true;
 					logger::info("Feature '{}' is disabled at boot by CS_DISABLE_FEATURES (this run only)", featureName);
 					CompileOnDemandForRunFeatureSet(feature, "CS_DISABLE_FEATURES");
-				} else if (isDisabled && feature->installed && !DisabledByEnvironment(featureName) && EnabledByEnvironment(featureName)) {
+				} else if (isDisabled && feature->installed && !disabledForRun && ListedInSwitch("CS_ENABLE_FEATURES", featureName)) {
 					isDisabled = false;
 					logger::info("Feature '{}' is enabled at boot by CS_ENABLE_FEATURES (this run only)", featureName);
 					CompileOnDemandForRunFeatureSet(feature, "CS_ENABLE_FEATURES");
@@ -1101,13 +1071,13 @@ void State::PublishShaderDefines()
 void State::PublishCommonDefines()
 {
 	Defines defines;
-	for (auto* feature : Feature::GetFeatureList())
-		if (feature->loaded)
-			for (const auto& [name, value] : feature->GetCommonShaderDefines())
-				defines.emplace_back(name, value);
 	Defines imageSpace;
 	for (auto* feature : Feature::GetFeatureList()) {
-		if (!feature->loaded || !feature->HasShaderDefine(RE::BSShader::Type::ImageSpace))
+		if (!feature->loaded)
+			continue;
+		for (const auto& [name, value] : feature->GetCommonShaderDefines())
+			defines.emplace_back(name, value);
+		if (!feature->HasShaderDefine(RE::BSShader::Type::ImageSpace))
 			continue;
 		imageSpace.emplace_back(feature->GetShaderDefineName(), "");
 		for (const auto& [name, value] : feature->GetShaderDefineOptions())
@@ -1189,9 +1159,7 @@ void State::ModifyRenderTarget(RE::RENDER_TARGETS::RENDER_TARGET a_target, RE::B
 
 void State::SetupResources()
 {
-	auto [data, size] = GetFeatureBufferData(false);
-	(void)data;
-	featureDataBytes = static_cast<std::uint32_t>(size);
+	featureDataBytes = static_cast<std::uint32_t>(GetFeatureBufferData(false, true).size());
 	lastFeatureData.clear();
 
 	globals::profiler->Initialize();
@@ -1399,16 +1367,11 @@ float4 State::SharedBufferDim()
 
 void State::RefreshBufferDim()
 {
-	const auto dim = SharedBufferDim();
-	if (dim == lastSharedData.BufferDim)
-		return;
-	sharedData.BufferDim = dim;
-	lastSharedData.BufferDim = dim;
+	lastSharedData.BufferDim = SharedBufferDim();
 }
 
-void State::UpdateSharedData(bool a_inWorld)
+void State::MakeSharedData()
 {
-	ZoneScopedN("CS.State.UpdateSharedData");
 	if (preExposureFrame != frameCount) {
 		preExposureFrame = frameCount;
 		previousPreExposure = preExposure;
@@ -1424,128 +1387,139 @@ void State::UpdateSharedData(bool a_inWorld)
 			preExposure = std::clamp(preExposure, 1e-20f, 65504.0f);
 		}
 	}
-	{
-		auto& data = sharedData;
-		data = {};
-		data.PreExposure = preExposure;
-		data.RcpPreExposure = 1.0f / preExposure;
-		data.PreviousPreExposure = previousPreExposure;
-		data.PreExposureHistoryRatio = preExposure / previousPreExposure;
-		// Game data comes from the adopted snapshot's core block (Snapshot::CoreFrame), captured once per game update.
+	auto& data = lastSharedData;
+	data = {};
+	data.PreExposure = preExposure;
+	data.RcpPreExposure = 1.0f / preExposure;
+	data.PreviousPreExposure = previousPreExposure;
+	data.PreExposureHistoryRatio = preExposure / previousPreExposure;
+	// Game data comes from the adopted snapshot's core block (Snapshot::CoreFrame), captured once per game update.
+	const auto& core = Snapshot::Core();
+	SharedLighting lighting{};
+	lighting.directionalOverridden = core.dirLightOverridden;
+	lighting.directional.color = core.dirLightColor;
+	lighting.directional.intensity = core.dirLightFade * core.sunlightScale;
+	lighting.directional.alpha = lighting.directional.intensity;
+
+	// Menu frames reach this while a load has the sun light torn down; a zero direction would normalize to NaN in shaders.
+	if (core.dirLightDirection.SqrLength() == 0.0f)
+		data.DirLightDirection = float4{ 0.0f, 0.0f, 1.0f, 0.0f };
+	else
+		data.DirLightDirection = float4{ -core.dirLightDirection.x, -core.dirLightDirection.y, -core.dirLightDirection.z, 0.0f };
+	data.DirLightDirection.Normalize();
+
+	data.CameraData = Util::GetCameraData();
+	data.Timer = Timer();
+
+	data.FrameCountAlwaysActive = frameCount;
+	data.ResetHistory = ShouldResetHistory();
+	// Every world render comes here, so no break goes uncounted while the histories' producers are off.
+	(void)HistoryBreaks();
+
+	data.InInterior = core.noSky;
+	data.HasDirectionalShadows = HasDirectionalShadows();
+	data.HideSky = core.hideSky;
+	data.InMapMenu = isMapMenuOpen;
+
+	data.SunDirection = core.sunDirection;
+	data.MasserDirection = core.masserDirection;
+	data.SecundaDirection = core.secundaDirection;
+	lighting.sun = core.sun;
+	lighting.masser = core.masser;
+	lighting.secunda = core.secunda;
+
+	// DALC to SH
+	const auto& dalc = core.dalc;
+	const auto m = [&](int a_row, int a_column) { return dalc[a_row * 3 + a_column]; };
+	const float3 t{ dalc[9], dalc[10], dalc[11] };
+	float3 dalcColors[6];
+	dalcColors[0] = float3{ m(0, 0) + t.x, m(1, 0) + t.y, m(2, 0) + t.z };     // +X
+	dalcColors[1] = float3{ -m(0, 0) + t.x, -m(1, 0) + t.y, -m(2, 0) + t.z };  // -X
+	dalcColors[2] = float3{ m(0, 1) + t.x, m(1, 1) + t.y, m(2, 1) + t.z };     // +Y
+	dalcColors[3] = float3{ -m(0, 1) + t.x, -m(1, 1) + t.y, -m(2, 1) + t.z };  // -Y
+	dalcColors[4] = float3{ m(0, 2) + t.x, m(1, 2) + t.y, m(2, 2) + t.z };     // +Z
+	dalcColors[5] = float3{ -m(0, 2) + t.x, -m(1, 2) + t.y, -m(2, 2) + t.z };  // -Z
+
+	SphericalHarmonics::SH2Color dalcSH = SphericalHarmonics::DALCToSH(dalcColors);
+	data.AmbientSHR = float4{ dalcSH.r.c0, dalcSH.r.c1[0], dalcSH.r.c1[1], dalcSH.r.c1[2] };
+	data.AmbientSHG = float4{ dalcSH.g.c0, dalcSH.g.c1[0], dalcSH.g.c1[1], dalcSH.g.c1[2] };
+	data.AmbientSHB = float4{ dalcSH.b.c0, dalcSH.b.c1[0], dalcSH.b.c1[1], dalcSH.b.c1[2] };
+
+	data.HDRData = globals::features::hdrDisplay.GetSharedDataHDR();
+
+	Wind::Update();
+
+	for (auto* feature : Feature::GetFeatureList())
+		if (feature->loaded)
+			feature->ModifySharedLighting(lighting);
+	data.DirLightColor = lighting.directional.GetColor();
+	data.SunColor = lighting.sun.GetColor();
+	data.MasserColor = lighting.masser.GetColor();
+	data.SecundaColor = lighting.secunda.GetColor();
+	data.TonemapOwner = static_cast<uint>(GetTonemapOwner());
+}
+
+void State::UpdateLateSharedData(bool a_inWorld)
+{
+	auto& data = lastSharedData;
+	data.BufferDim = SharedBufferDim();
+	const auto temporal = Util::GetTemporal();
+	data.FrameCount = frameCount * temporal;
+
+	std::ranges::fill(data.WaterData, float4{});
+	if (a_inWorld) {
 		const auto& core = Snapshot::Core();
-		SharedLighting lighting{};
-		lighting.directionalOverridden = core.dirLightOverridden;
-		lighting.directional.color = core.dirLightColor;
-		lighting.directional.intensity = core.dirLightFade * core.sunlightScale;
-		lighting.directional.alpha = lighting.directional.intensity;
-
-		// Menu frames reach this while a load has the sun light torn down; a zero direction would normalize to NaN in shaders.
-		if (core.dirLightDirection.SqrLength() == 0.0f)
-			data.DirLightDirection = float4{ 0.0f, 0.0f, 1.0f, 0.0f };
-		else
-			data.DirLightDirection = float4{ -core.dirLightDirection.x, -core.dirLightDirection.y, -core.dirLightDirection.z, 0.0f };
-		data.DirLightDirection.Normalize();
-
-		data.CameraData = Util::GetCameraData();
-		const auto display = Util::DisplaySize();
-		data.BufferDim = SharedBufferDim();
-		data.Timer = Timer();
-
-		auto temporal = Util::GetTemporal();
-
-		data.FrameCount = frameCount * temporal;
-		data.FrameCountAlwaysActive = frameCount;
-		data.ResetHistory = ShouldResetHistory();
-		// Every world render comes here, so no break goes uncounted while the histories' producers are off.
-		(void)HistoryBreaks();
-
-		if (a_inWorld) {
-			// The shaders count WaterData's cells from the drawn eye's (SharedData::GetWaterData) and compare its heights with positions
-			// relative to that eye. Late look draws from an eye the snapshot never had, which can stand a cell away from the snapshot's,
-			// so the 5x5 is taken here around the drawn eye's cell and its heights made relative to it.
-			const auto eye = Util::GetEyePosition();
-			const int shiftX = static_cast<int>(std::floor(eye.x / 4096.0f)) - core.waterCell[0];
-			const int shiftY = static_cast<int>(std::floor(eye.y / 4096.0f)) - core.waterCell[1];
-			constexpr int reach = Snapshot::kWaterCells / 2;
-			for (int k = -2; k <= 2; ++k)
-				for (int i = -2; i <= 2; ++i) {
-					const int x = i + shiftX, y = k + shiftY;
-					float4 cell(1.0f, 1.0f, 1.0f, -FLT_MAX);
-					if (std::abs(x) <= reach && std::abs(y) <= reach) {
-						cell = core.water[(x + reach) + (y + reach) * Snapshot::kWaterCells];
-						cell.w -= eye.z;
-					}
-					data.WaterData[(i + 2) + (k + 2) * 5] = cell;
+		// The shaders count WaterData's cells from the drawn eye's (SharedData::GetWaterData) and compare its heights with positions
+		// relative to that eye. Late look draws from an eye the snapshot never had, which can stand a cell away from the snapshot's,
+		// so the 5x5 is taken here around the drawn eye's cell and its heights made relative to it.
+		const auto eye = Util::GetEyePosition();
+		const int shiftX = static_cast<int>(std::floor(eye.x / 4096.0f)) - core.waterCell[0];
+		const int shiftY = static_cast<int>(std::floor(eye.y / 4096.0f)) - core.waterCell[1];
+		constexpr int reach = Snapshot::kWaterCells / 2;
+		for (int k = -2; k <= 2; ++k)
+			for (int i = -2; i <= 2; ++i) {
+				const int x = i + shiftX, y = k + shiftY;
+				float4 cell(1.0f, 1.0f, 1.0f, -FLT_MAX);
+				if (std::abs(x) <= reach && std::abs(y) <= reach) {
+					cell = core.water[(x + reach) + (y + reach) * Snapshot::kWaterCells];
+					cell.w -= eye.z;
 				}
-		}
-
-		data.PostWaterComposite = a_inWorld ? globals::features::viewAtmosphere.CompositeState() : 0u;
-
-		data.InInterior = core.noSky;
-		data.HasDirectionalShadows = HasDirectionalShadows();
-		data.HideSky = core.hideSky;
-		data.InMapMenu = isMapMenuOpen;
-
-		auto& upscaling = globals::features::upscaling;
-
-		if (upscaling.loaded) {
-			auto upscaleMethod = upscaling.FrameUpscaleMethod();
-			if (temporal && upscaleMethod != Upscaling::UpscaleMethod::kTAA) {
-				// Only a frame that draws the world renders below the display size.
-				const auto renderSize = Upscaling::FrameRendersWorld() ? Util::RenderSize() : display;
-				data.MipBias = std::log2f(renderSize.x / display.x) - 1.0f;
-			} else {
-				data.MipBias = 0;
+				data.WaterData[(i + 2) + (k + 2) * 5] = cell;
 			}
+	}
+
+	data.PostWaterComposite = a_inWorld ? globals::features::viewAtmosphere.CompositeState() : 0u;
+
+	auto& upscaling = globals::features::upscaling;
+
+	if (upscaling.loaded) {
+		auto upscaleMethod = upscaling.FrameUpscaleMethod();
+		const auto display = Util::DisplaySize();
+		if (temporal && upscaleMethod != Upscaling::UpscaleMethod::kTAA) {
+			// Only a frame that draws the world renders below the display size.
+			const auto renderSize = Upscaling::FrameRendersWorld() ? Util::RenderSize() : display;
+			data.MipBias = std::log2f(renderSize.x / display.x) - 1.0f;
 		} else {
 			data.MipBias = 0;
 		}
-
-		data.SunDirection = core.sunDirection;
-		data.MasserDirection = core.masserDirection;
-		data.SecundaDirection = core.secundaDirection;
-		lighting.sun = core.sun;
-		lighting.masser = core.masser;
-		lighting.secunda = core.secunda;
-
-		// DALC to SH
-		const auto& dalc = core.dalc;
-		const auto m = [&](int a_row, int a_column) { return dalc[a_row * 3 + a_column]; };
-		const float3 t{ dalc[9], dalc[10], dalc[11] };
-		float3 dalcColors[6];
-		dalcColors[0] = float3{ m(0, 0) + t.x, m(1, 0) + t.y, m(2, 0) + t.z };     // +X
-		dalcColors[1] = float3{ -m(0, 0) + t.x, -m(1, 0) + t.y, -m(2, 0) + t.z };  // -X
-		dalcColors[2] = float3{ m(0, 1) + t.x, m(1, 1) + t.y, m(2, 1) + t.z };     // +Y
-		dalcColors[3] = float3{ -m(0, 1) + t.x, -m(1, 1) + t.y, -m(2, 1) + t.z };  // -Y
-		dalcColors[4] = float3{ m(0, 2) + t.x, m(1, 2) + t.y, m(2, 2) + t.z };     // +Z
-		dalcColors[5] = float3{ -m(0, 2) + t.x, -m(1, 2) + t.y, -m(2, 2) + t.z };  // -Z
-
-		SphericalHarmonics::SH2Color dalcSH = SphericalHarmonics::DALCToSH(dalcColors);
-		data.AmbientSHR = float4{ dalcSH.r.c0, dalcSH.r.c1[0], dalcSH.r.c1[1], dalcSH.r.c1[2] };
-		data.AmbientSHG = float4{ dalcSH.g.c0, dalcSH.g.c1[0], dalcSH.g.c1[1], dalcSH.g.c1[2] };
-		data.AmbientSHB = float4{ dalcSH.b.c0, dalcSH.b.c1[0], dalcSH.b.c1[1], dalcSH.b.c1[2] };
-
-		data.HDRData = globals::features::hdrDisplay.GetSharedDataHDR();
-
-		Wind::Update();
-
-		for (auto* feature : Feature::GetFeatureList())
-			if (feature->loaded)
-				feature->ModifySharedLighting(lighting);
-		data.DirLightColor = lighting.directional.GetColor();
-		data.SunColor = lighting.sun.GetColor();
-		data.MasserColor = lighting.masser.GetColor();
-		data.SecundaColor = lighting.secunda.GetColor();
-		data.TonemapOwner = static_cast<uint>(GetTonemapOwner());
-		lastSharedData = data;
+	} else {
+		data.MipBias = 0;
 	}
+}
+
+void State::UpdateSharedData(bool a_inWorld)
+{
+	ZoneScopedN("CS.State.UpdateSharedData");
+	const auto render = RenderGraph::FrameClock::BeginFrame();
+	const bool newRender = std::exchange(sharedDataRender, render) != render;
+	if (newRender)
+		MakeSharedData();
+	UpdateLateSharedData(a_inWorld);
 
 	{
 		ZoneScopedN("CS.State.SharedData.FeatureData");
-		auto [data, size] = GetFeatureBufferData(a_inWorld);
-
-		lastFeatureData.resize(size);
-		std::memcpy(lastFeatureData.data(), data, size);
+		const auto data = GetFeatureBufferData(a_inWorld, newRender);
+		lastFeatureData.assign(data.begin(), data.end());
 	}
 
 	VanillaBinding::NoteSceneDepth();

@@ -1,43 +1,6 @@
-// Forward pipelines and the refraction pipeline, built for their targets and bound by handle.
-
-#include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/LatestSlot.h"
-#include "SceneRenderer/Extensions/DrawFamilies.h"
-#include "SceneRenderer/Extensions/MaterialPorts.h"
-#include "SceneRenderer/Extensions/Materials.h"
-#include "SceneRenderer/Extensions/ProgramFamilies.h"
-#include "SceneRenderer/Extensions/Views.h"
-#include "SceneRenderer/Gpu/BuildExecutor.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
-#include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
-#include "SceneRenderer/Scene/SceneWake.h"
-#include "SceneRenderer/Settings/Switches.h"
-
-#include "RenderGraph/RenderGraphRuntime.h"
-#include "SceneRenderer/Gpu/Pipelines/SpirvReflection.h"
-#include "SceneRenderer/Scene/Model/Lookups.h"
-#include "SceneRenderer/Shading/EngineShaders.h"
-#include "SceneRenderer/Shading/LightingConstants.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "SceneRenderer/Shading/VertexInput.h"
-#include "ShaderCache.h"
-
-#include <Tracy/Tracy.hpp>
-
-#include <ORGModuleServices/PipelineRegistry.h>
-#include <rhi_helpers.h>
-
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
-#include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Observe/Policy.h"
 #include "SceneRenderer/Render/Dropped.h"
-#include <algorithm>
-#include <atomic>
-#include <limits>
-#include <stdexcept>
-#include <string_view>
 
 namespace SceneRenderer
 {
@@ -98,7 +61,7 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::TryRequestRefraction()
 	{
 		TryRequestRefraction(lane.refraction, false);
-		// After the triangles', whose inputs, program and startup verdict it shares. The manifest doesn't list it: its Lighting keys ask.
+		// It shares the triangles' inputs, program and startup verdict. The manifest doesn't list it: its Lighting keys ask.
 		if (lane.refraction.built)
 			TryRequestRefraction(lane.refractionLines, true);
 	}
@@ -108,7 +71,6 @@ namespace SceneRenderer
 		auto& r = a_entry;
 		if (!r.asked || r.requested || r.built || r.failed)
 			return;
-		// Missing inputs arrive later, and DrainLane retries each pass.
 		const auto* input = lane.input.get();
 		if (!input || !input->refractionUtility || input->refractionFormat == DXGI_FORMAT_UNKNOWN || input->targets.depth == DXGI_FORMAT_UNKNOWN || !input->frontCCW ||
 			!shadowLayout)
@@ -128,20 +90,16 @@ namespace SceneRenderer
 		auto manifestIdentity = RefractionManifestIdentity(format, depthFormat, writeMask, frontCCW);
 		const std::string id = a_lines ? "dclf.refraction.lines" : "dclf.refraction";
 		const auto build = [device = device, layout = ShadowLayout(), format, depthFormat, writeMask, frontCCW, a_lines](const ShaderPrograms::ShadowProgram& a_program) {
-			return BuildRefraction(device, layout, &a_program, format, depthFormat, writeMask, frontCCW, a_lines);
+			const auto own = ProgramForBuild(a_program);
+			return BuildRefraction(device, layout, &own, format, depthFormat, writeMask, frontCCW, a_lines);
 		};
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->refractionUtility), *program, [utility = input->refractionUtility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) { ShaderPrograms::Get().RebuildShadow(kRefractionTechnique, *utility, std::move(a_done)); }, build);
 		r.requested = true;
 		r.format = format;
-		// A built pipeline is listed in the pipeline manifest for the next startup, and a failed one is dropped from it.
 		RequestBuild([build, program] { return build(*program); },
 			[completions = completions, a_lines, generation = r.generation, format, live = std::move(live), manifestIdentity = std::move(manifestIdentity)](Artifact a_artifact) {
-				if (!a_lines) {
-					if (a_artifact)
-						PipelineManifest::Get().Record(std::string(kRefractionPipelineTag), manifestIdentity, {});
-					else
-						PipelineManifest::Get().Forget(std::string(kRefractionPipelineTag), manifestIdentity);
-				}
+				if (!a_lines)
+					NoteBuild(a_artifact, std::string(kRefractionPipelineTag), manifestIdentity);
 				completions->refraction.Push({ a_lines, generation, format, a_artifact, live });
 				WakePipelineLane();
 			});
@@ -171,7 +129,7 @@ namespace SceneRenderer
 			return;
 		}
 		ProgramFailure programFailed;
-		const std::uint32_t pixelView = Extensions::ViewEntryOf(view).pixelDefine.empty() ? 0u : view.index + 1u;
+		const std::uint32_t pixelView = Extensions::ViewEntryOf(view).keys.pixelDefine.empty() ? 0u : view.index + 1u;
 		const ProgramDescriptors descriptors{ a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.runtimeVertex, a_key.runtimePixel, 0, pixelView };
 		const auto program = familyKey ? ShaderPrograms::Get().FindDrawFamilyForward(family, *source, &programFailed) :
 		                                 ShaderPrograms::Get().FindForward(descriptors, *source, &programFailed);
@@ -193,7 +151,8 @@ namespace SceneRenderer
 											   a_key.runtimePixel);
 		const auto build = [device = device, zLayout = zLayout->GetHandle(), forwardTargets, cull, frontCCW = *input->frontCCW,
 							   lines = (a_key.flags & ForwardPipelineKey::kForwardLines) != 0](const ShaderPrograms::ForwardProgram& a_program) {
-			return BuildForward(device, zLayout, &a_program, forwardTargets, cull, frontCCW, lines);
+			const auto own = ProgramForBuild(a_program);
+			return BuildForward(device, zLayout, &own, forwardTargets, cull, frontCCW, lines);
 		};
 		const RE::BSShader* shader = source;
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *program, [family, familyKey, shader, descriptors](ShaderPrograms::Rebuilt<ShaderPrograms::ForwardProgram> a_done) {
@@ -202,8 +161,7 @@ namespace SceneRenderer
 				else
 					ShaderPrograms::Get().RebuildForward(descriptors, *shader, std::move(a_done)); }, build);
 		f.entries.try_emplace(a_key).first->second.requested = true;
-		// A built key is listed in the pipeline manifest for the next startup, and a failed one is dropped from it. An expanded key
-		// is listed only once it is built and play asked for it (Promote), and until then its build queues behind play's.
+		// Listed in the manifest as the shadow set's keys. Until play asks for an expanded key, its build queues behind play's.
 		const bool expanded = precompile.forward.expanded.contains(a_key);
 		std::shared_ptr<BackgroundBuild> background;
 		if (expanded && precompile.forward.keys.contains(a_key) && !precompile.forward.playAsked.contains(a_key))
@@ -211,20 +169,16 @@ namespace SceneRenderer
 		RequestBuild([build, program] { return build(*program); },
 			[completions = completions, key = a_key, live = std::move(live), manifestIdentity = std::move(manifestIdentity),
 				expanded](Artifact a_artifact) {
-				if (!a_artifact)
-					PipelineManifest::Get().Forget(std::string(kForwardPipelineTag), manifestIdentity);
-				else if (!expanded)
-					PipelineManifest::Get().Record(std::string(kForwardPipelineTag), manifestIdentity, {});
+				NoteBuild(a_artifact, std::string(kForwardPipelineTag), manifestIdentity, {}, !expanded);
 				completions->forward.Push({ key, a_artifact, live });
 				WakePipelineLane();
 			},
 			std::move(background));
 		f.counters.requested.fetch_add(1, std::memory_order_relaxed);
-		lane.dirty = true;
+		(StartupOnly(a_key) ? lane.dirtyUnasked : lane.dirty) = true;
 		if (!precompile.forward.keys.contains(a_key))
-			logger::warn("[DCLF] on-demand pipeline build: forward VS {:08X} PS {:08X} flags {:X} runtime VS {:08X} PS {:08X}, colour {} colour 2 {} depth {}",
-				a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.flags, a_key.runtimeVertex, a_key.runtimePixel, static_cast<int>(forwardTargets.colour),
-				static_cast<int>(forwardTargets.colour2), static_cast<int>(forwardTargets.depth));
+			logger::warn("[DCLF] on-demand pipeline build: {} runtime VS {:08X} PS {:08X}, colour {} colour 2 {} depth {}", DescribeKey(a_key), a_key.runtimeVertex,
+				a_key.runtimePixel, static_cast<int>(forwardTargets.colour), static_cast<int>(forwardTargets.colour2), static_cast<int>(forwardTargets.depth));
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildRefraction(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, const ShaderPrograms::ShadowProgram* a_program,
@@ -259,11 +213,11 @@ namespace SceneRenderer
 		desc.raster.rs.cull = a_cull;
 		desc.raster.rs.frontCCW = a_frontCCW;
 		desc.Lines(a_lines);
-		// The engine's depth mode 3 for the face's LOD: test and write, LESS_EQUAL.
+		// The engine's depth mode 3, for the face's LOD.
 		desc.depth.ds.depthEnable = true;
 		desc.depth.ds.depthWrite = true;
 		desc.depth.ds.depthFunc = rhi::CompareOp::LessEqual;
-		// No blending. The engine's write mask here is stale state, and the cube's alpha is not read.
+		// The engine's write mask here is stale state, and the cube's alpha is not read.
 		desc.Colour(a_targets.colour);
 		if (a_targets.colour2 != DXGI_FORMAT_UNKNOWN)
 			desc.Colour(a_targets.colour2);

@@ -6,11 +6,11 @@
 #include <memory>
 #include <utility>
 
-/** @brief A generated cloud map (CloudMaps::MakeTexture2D and MakeTexture3D). The managers share it; the graph lets go of a map no one holds. */
+/** @brief A generated cloud map. The graph drops a map that no one holds. */
 using CloudMap2D = std::shared_ptr<const GraphResources::Texture2D>;
 using CloudMap3D = std::shared_ptr<const GraphResources::Texture3D>;
 
-/** @brief A texture Physical Sky's clouds read: a generated map, or a file texture by its view. It holds what it names. An empty one reads zero. */
+/** @brief A generated map or a file texture's view, which it holds. An empty one reads zero. */
 struct CloudTexture
 {
 	std::shared_ptr<const GraphResources::Resource> map;

@@ -1,5 +1,3 @@
-// The NiNode child edits and the event stack they and the hooks push onto.
-
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/Capture/AlwaysRender.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
@@ -28,18 +26,33 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		// SWF reports every child edit, including subclass overrides and the remove-all (AE 70295). Detaches arrive before the engine's,
-		// attaches after. A move is pushed whole at its attach, so no scene pass takes its detach alone and erases what the attach keeps.
-		struct MoveGroup
+		constexpr std::uint32_t WakeBit(SceneWake a_wake) { return 1u << static_cast<std::uint32_t>(a_wake); }
+
+		/** @brief Events of one child, linked as the stack links them: the newest first. */
+		struct ChildEvents
 		{
 			const RE::NiAVObject* child = nullptr;
 			SceneTracker::Event* oldest = nullptr;
 			SceneTracker::Event* newest = nullptr;
+
+			void Add(SceneTracker::Event* a_event)
+			{
+				a_event->next = newest;
+				newest = a_event;
+				if (!oldest)
+					oldest = a_event;
+			}
+		};
+
+		// SWF reports every child edit, including subclass overrides and the remove-all (AE 70295). A move is pushed whole at its attach, so no
+		// scene pass takes its detach alone and erases what the attach keeps.
+		struct MoveGroup : ChildEvents
+		{
 			std::uint32_t wakes = 0;
 		};
 		thread_local MoveGroup t_move;
 
-		/** @brief Skins that go to the mirror: their partitions need no watch any more. A capture taken for something else ends none. */
+		/** @brief A capture taken for something else than the mirror ends none. */
 		void EndPartitionWatches(const SceneCapture::GeometryRecord& a_geometry)
 		{
 			// A skinned decal's record has none to give (SceneCapture::CaptureGeometry).
@@ -53,28 +66,20 @@ namespace SceneRenderer
 					EndPartitionWatches(geometry);
 		}
 
-		// Plain detaches by child. Each waits for an attach of the same child or the game update's capture.
-		struct HeldDetach
-		{
-			const RE::NiAVObject* child = nullptr;
-			SceneTracker::Event* oldest = nullptr;
-			SceneTracker::Event* newest = nullptr;
-		};
-		// The one lock in the tracker. A held detach must be taken back by its attach, which a push-only stack can't do. Held for one search of
-		// the detaches of a single game update. The render thread never takes it.
+		// The one lock in the tracker, since an attach must take its held detach back, which a push-only stack can't do. It covers one search of a
+		// single game update's detaches. The render thread never takes it.
 		std::mutex heldDetachLock;
-		std::vector<HeldDetach> heldDetaches;
+		std::vector<ChildEvents> heldDetaches;  // each waits for an attach of the same child or the game update's capture
 		std::atomic<std::uint32_t> heldDetachCount{ 0 };
 		std::atomic<std::uint64_t> heldDetachRounds{ 0 };
 
-		/** @brief Takes a_child's held detach, if any. */
-		HeldDetach TakeHeldDetach(const RE::NiAVObject* a_child)
+		ChildEvents TakeHeldDetach(const RE::NiAVObject* a_child)
 		{
-			HeldDetach detach;
+			ChildEvents detach;
 			if (!heldDetachCount.load(std::memory_order_acquire))
 				return detach;
 			std::scoped_lock lock(heldDetachLock);
-			if (const auto held = std::ranges::find(heldDetaches, a_child, &HeldDetach::child); held != heldDetaches.end()) {
+			if (const auto held = std::ranges::find(heldDetaches, a_child, &ChildEvents::child); held != heldDetaches.end()) {
 				detach = *held;
 				heldDetaches.erase(held);
 				heldDetachCount.fetch_sub(1, std::memory_order_release);
@@ -134,7 +139,7 @@ namespace SceneRenderer
 		// Compared by the hooks, never dereferenced except for descendants' parent chains.
 		std::atomic<const RE::NiAVObject*> watchedRoot{ nullptr };
 
-		/** @brief Whether a_object is a_root or under it. Call on the hook's thread, where the chain is alive. */
+		/** @brief a_root itself counts. Call on the hook's thread, where the chain is alive. */
 		bool Under(const RE::NiAVObject* a_object, const RE::NiAVObject* a_root)
 		{
 			for (std::uint32_t depth = 0; a_object && depth <= Engine::kMaxParentDepth; ++depth, a_object = a_object->parent)
@@ -143,17 +148,36 @@ namespace SceneRenderer
 			return false;
 		}
 
-		// An immutable sorted set the hooks read lock-free inside a SetRead. The game thread frees a replaced set once no SetRead can have it.
-		std::atomic<const std::vector<const void*>*> categoryNodes{ nullptr };
-		// Read and retired like categoryNodes.
-		std::atomic<const std::vector<const void*>*> subtreeMembers{ nullptr };
-		std::unique_ptr<const std::vector<const void*>> subtreeCurrent;
+		PublishedSet categoryNodes;
+		PublishedSet subtreeMembers;
+		org::async::Retired<std::unique_ptr<const std::vector<const void*>>> retiredSets;  // game thread: replaced, maybe still read
 		std::atomic<std::uint64_t> categoryEdits{ 0 };
-		std::unique_ptr<const std::vector<const void*>> categoryCurrent;                       // game thread
-		org::async::Retired<std::unique_ptr<const std::vector<const void*>>> categoryRetired;  // game thread: replaced, maybe still read
 		// Compared by the hooks, never dereferenced.
 		std::atomic<const RE::NiAVObject*> unheldOwner{ nullptr };
 		std::atomic<std::uint64_t> unheldEdits{ 0 };
+	}
+
+	void PublishedSet::Publish(std::vector<const void*> a_keys)
+	{
+		std::erase(a_keys, nullptr);
+		std::ranges::sort(a_keys);
+		a_keys.erase(std::unique(a_keys.begin(), a_keys.end()), a_keys.end());
+		if (current ? *current == a_keys : a_keys.empty())
+			return;
+		auto set = std::make_unique<const std::vector<const void*>>(std::move(a_keys));
+		shown.store(set.get(), std::memory_order_seq_cst);
+		// The seq_cst store comes before this epoch, so a reader pinned at it or later loads the replacement.
+		if (current)
+			retiredSets.Add(org::async::ReaderEpochs::Advance(), std::move(current));
+		current = std::move(set);
+	}
+
+	bool PublishedSet::Has(const void* a_key, const void* a_other) const
+	{
+		// From before the load to after the last use, so a replaced set outlives its readers.
+		const org::async::ReaderEpochs::Pin pin;
+		const auto* set = shown.load(std::memory_order_seq_cst);
+		return set && (std::ranges::binary_search(*set, a_key) || (a_other && std::ranges::binary_search(*set, a_other)));
 	}
 
 	SceneTracker& SceneTracker::Get()
@@ -164,8 +188,6 @@ namespace SceneRenderer
 
 	void SceneTracker::Install()
 	{
-		if (installed)
-			return;
 		SceneWriter::Follow(SWF_EVENT_CHILD_ATTACHED, &OnChildAttached);
 		SceneWriter::Follow(SWF_EVENT_CHILD_DETACHING, &OnChildDetaching);
 		SceneWriter::Follow(SWF_EVENT_CHILD_DETACHED, &OnChildDetached);
@@ -180,8 +202,8 @@ namespace SceneRenderer
 
 	void SceneTracker::Push(Event* a_event)
 	{
-		// Only edits that should reach the frame at once wake the pump and are stamped for latency: world attaches, detaches, hidden bits,
-		// leaf swaps, a switch's selection, property and alpha values. Per-frame node and geometry values wake nothing.
+		// Only edits that should reach the frame at once wake the pump and are stamped for latency. Per-frame node and geometry values wake
+		// nothing.
 		SceneWake source = SceneWake::Count;
 		switch (a_event->type) {
 		case EventType::Attached:
@@ -212,16 +234,13 @@ namespace SceneRenderer
 		if (source != SceneWake::Count)
 			StampWoken(a_event);
 		if (!t_move.child) {
-			PushChain(a_event, a_event, source != SceneWake::Count ? 1u << static_cast<std::uint32_t>(source) : 0u);
+			PushChain(a_event, a_event, source != SceneWake::Count ? WakeBit(source) : 0u);
 			return;
 		}
 		// A move open on this thread holds its events until its attach pushes them all.
-		a_event->next = t_move.newest;
-		t_move.newest = a_event;
-		if (!t_move.oldest)
-			t_move.oldest = a_event;
+		t_move.Add(a_event);
 		if (source != SceneWake::Count)
-			t_move.wakes |= 1u << static_cast<std::uint32_t>(source);
+			t_move.wakes |= WakeBit(source);
 		if (a_event->type != EventType::Attached || a_event->node.get() != t_move.child)
 			return;
 		const MoveGroup move = std::exchange(t_move, {});
@@ -239,14 +258,14 @@ namespace SceneRenderer
 	void SceneTracker::PushHeldDetaches()
 	{
 		if (heldDetachCount.load(std::memory_order_acquire)) {
-			std::vector<HeldDetach> taken;
+			std::vector<ChildEvents> taken;
 			{
 				std::scoped_lock lock(heldDetachLock);
 				taken.swap(heldDetaches);
 				heldDetachCount.store(0, std::memory_order_release);
 			}
 			for (const auto& held : taken)
-				PushChain(held.oldest, held.newest, 1u << static_cast<std::uint32_t>(SceneWake::Detach));
+				PushChain(held.oldest, held.newest, WakeBit(SceneWake::Detach));
 		}
 		heldDetachRounds.fetch_add(1, std::memory_order_release);
 	}
@@ -265,8 +284,8 @@ namespace SceneRenderer
 			EndPartitionWatches(*a_event->captured);
 		// A held detach of the root goes first, so the scene pass applies it before the capture, never after.
 		if (a_root && a_event->type == EventType::Attached)
-			if (const HeldDetach detach = TakeHeldDetach(a_root); detach.oldest)
-				PushChain(detach.oldest, detach.newest, 1u << static_cast<std::uint32_t>(SceneWake::Detach));
+			if (const ChildEvents detach = TakeHeldDetach(a_root); detach.oldest)
+				PushChain(detach.oldest, detach.newest, WakeBit(SceneWake::Detach));
 		Push(a_event);
 	}
 
@@ -282,7 +301,7 @@ namespace SceneRenderer
 
 	void SceneTracker::PushWorldRoot()
 	{
-		// Every other node in the world came by an attach, which captured it. The world root has none of its own.
+		// Every other node in the world came by an attach, which captured it.
 		static std::atomic<const RE::NiAVObject*> pushed{ nullptr };
 		auto* root = const_cast<RE::NiAVObject*>(SceneCapture::WorldRoot());
 		// Relaxed: the numbers order this capture among the others, so a second thread need not wait for it.
@@ -319,8 +338,8 @@ namespace SceneRenderer
 		// Until the push: the capture names materials whose captures it pushes on their own queue.
 		Util::WhileHeld([] { return SceneCapture::SequenceHold(); }, [&](const SceneCapture::SequenceHold&) { PushAttachedHeld(a_child, a_parent); },
 			[&] {
-				// The attach's reads come before its message to the tree and its event, so a fault in them leaves neither. The mirror then goes
-				// without the subtree, and a detach that waited for this attach takes out what it had of it.
+				// The attach's reads come before its message to the tree and its event, so a fault in them leaves neither. The mirror goes without the
+				// subtree, and a detach that waited for this attach takes out what it had of it.
 				AbandonMove(a_child);
 				SceneCapture::NoteAbandoned("an attach's capture", a_child);
 			});
@@ -354,31 +373,27 @@ namespace SceneRenderer
 		}
 		// The nodes the captured geometries draw join after this event: the geometries are in the world then.
 		const auto rootOwners = event->captured ? GeometryRoots::OwnersIn(*event->captured) : std::vector<const RE::BSGeometry*>{};
-		// The child's parent now, or for a parentless root the node whose array took it. A category edit is counted after the push, so a
-		// category capture that sees it is taken after the event is on the stack, and the pass that applies the capture has the event.
+		// For a parentless root the node whose array took it. A category edit is counted after the push, so the pass that applies a category
+		// capture that saw it has the event too.
 		bool categoryEdit = false;
 		NoteEdit(a_child, a_parent ? a_parent : a_child->parent, event->captured != nullptr, true, ticket, event->captured, event->update.childSlot, &categoryEdit);
 		if (const auto* root = watchedRoot.load(std::memory_order_acquire); root && a_child != root && Under(a_child, root))
 			SubtreeEvents().Push(SubtreeEvent{ a_child, SubtreeEvent::Kind::Attached });
 		// The held detach of this child goes with its attach, so the scene pass applies them together as a move.
-		const HeldDetach detach = TakeHeldDetach(a_child);
-		if (detach.oldest) {
-			if (!t_move.child) {
-				std::uint32_t wakes = 1u << static_cast<std::uint32_t>(SceneWake::Detach);
-				if (event->captured) {
-					StampWoken(event);
-					wakes |= 1u << static_cast<std::uint32_t>(SceneWake::Attach);
-				}
-				event->next = detach.newest;
-				PushChain(detach.oldest, event, wakes);
-				if (categoryEdit)
-					CountCategoryEdit();
-				GeometryRoots::Joined(rootOwners);
-				return;
+		const ChildEvents detach = TakeHeldDetach(a_child);
+		if (detach.oldest && !t_move.child) {
+			std::uint32_t wakes = WakeBit(SceneWake::Detach);
+			if (event->captured) {
+				StampWoken(event);
+				wakes |= WakeBit(SceneWake::Attach);
 			}
-			PushChain(detach.oldest, detach.newest, 1u << static_cast<std::uint32_t>(SceneWake::Detach));
+			event->next = detach.newest;
+			PushChain(detach.oldest, event, wakes);
+		} else {
+			if (detach.oldest)
+				PushChain(detach.oldest, detach.newest, WakeBit(SceneWake::Detach));
+			Push(event);
 		}
-		Push(event);
 		if (categoryEdit)
 			CountCategoryEdit();
 		GeometryRoots::Joined(rootOwners);
@@ -398,15 +413,15 @@ namespace SceneRenderer
 
 	void SceneTracker::PushDetachedInHook(RE::NiAVObject* a_child, const RE::NiAVObject* a_parent)
 	{
-		// Before the engine's store, unlike every other write. Only a capture being taken now could miss it, and no other thread reaches
-		// a subtree that is still on its loader's.
+		// Before the engine's store, unlike every other write. Only a capture being taken now could miss it, and no other thread reaches a
+		// subtree that is still on its loader's.
 		LoadedCapture::NoteWrite(a_parent ? a_parent : a_child->parent);  // lifetime-ok: in its hook
-		// Before the engine's detach, so the child's parent is still the node it leaves.
+		// The child's parent is still the node it leaves.
 		const bool inWorld = SceneCapture::InWorld(a_child);
 		if (inWorld)
 			GeometryRoots::Leaving(*a_child);
 		const bool unheldExit = NoteEdit(a_child, a_parent ? a_parent : a_child->parent, inWorld, false, 0);
-		// Name each watched key it takes away before the engine can free any of them.
+		// Before the engine can free any of them.
 		if (const auto* root = watchedRoot.load(std::memory_order_acquire); root && a_child != root && Under(a_child, root))
 			Engine::ForEachLive(a_child, [](RE::NiAVObject& a_object, std::uint32_t) { SubtreeEvents().Push(SubtreeEvent{ &a_object, SubtreeEvent::Kind::Removed }); });
 		// A subtree outside the world left it with a node above, whose detach takes it out of the mirror too.
@@ -419,25 +434,21 @@ namespace SceneRenderer
 		CollectAncestors(a_child, event->ancestors);
 		// A local will do: from here on only the scene's own memory is written, and the child's count, which the hook's caller keeps alive.
 		const SceneCapture::SequenceHold hold;
-		// Numbered at the hook, so a capture of the subtree back in the world outranks it however late a held detach is pushed. Numbered last,
-		// since another thread's capture still finds the subtree in place until the hook returns, and one numbered later than this would keep it.
+		// Numbered at the hook, so a capture of the subtree back in the world outranks it however late a held detach is pushed. Numbered last, since
+		// another thread's capture still finds the subtree in place until the hook returns, and one numbered later than this would keep it.
 		event->sequence = SceneCapture::NextSequence();
-		// The engine re-equips with a detach and attach of the same child, which no scene pass may split. So a plain detach waits for
-		// that attach or the game update's capture, pinned so no new object takes its address.
-		// A load's detaches are not held, since no capture runs until it ends.
+		// The engine re-equips with a detach and attach of the same child, which no scene pass may split. So a plain detach waits for that attach
+		// or the game update's capture, pinned so no new object takes its address. No capture runs until a load ends, so its detaches don't wait.
 		if (!t_move.child && !Scene::FrameView::LoadingMenuOpen()) {
 			event->pins.emplace_back(a_child);
 			StampWoken(event);
 			std::scoped_lock lock(heldDetachLock);
-			auto held = std::ranges::find(heldDetaches, static_cast<const RE::NiAVObject*>(a_child), &HeldDetach::child);
+			auto held = std::ranges::find(heldDetaches, static_cast<const RE::NiAVObject*>(a_child), &ChildEvents::child);
 			if (held == heldDetaches.end()) {
-				held = heldDetaches.insert(held, HeldDetach{ a_child });
+				held = heldDetaches.insert(held, ChildEvents{ a_child });
 				heldDetachCount.fetch_add(1, std::memory_order_release);
 			}
-			event->next = held->newest;
-			held->newest = event;
-			if (!held->oldest)
-				held->oldest = event;
+			held->Add(event);
 			return;
 		}
 		Push(event);
@@ -453,7 +464,7 @@ namespace SceneRenderer
 		event->stackedChannel = a_channel;
 		event->stackedWakes = a_wakes;
 		event->stackedToken = a_token;
-		// Pinned roots are pinned here while the pusher holds them, and released through the retire queue on the main thread. Named roots are keys only.
+		// Pinned while the pusher holds them, and released through the retire queue on the main thread. Named roots are keys only.
 		event->stackedPinned.reserve(a_pinned.size());
 		event->pins.reserve(a_pinned.size());
 		for (auto* root : a_pinned)
@@ -477,21 +488,10 @@ namespace SceneRenderer
 			EndPartitionWatches(*geometry);
 		if (a_update.leaf)
 			EndPartitionWatches(*a_update.leaf);
-		if (a_update.hiddenSite != ~0u)
-			if (watchedRoot.load(std::memory_order_acquire))
-				if (const auto* record = std::get_if<SceneCapture::NodeRecord>(&a_update.record)) {
-					// Look the member up, because the stored object may be under construction with no parent yet.
-					const auto* node = static_cast<const RE::NiAVObject*>(record->key);
-					bool member = false;
-					{
-						const SetRead read;
-						const auto* members = subtreeMembers.load(std::memory_order_seq_cst);
-						member = node && members && std::ranges::binary_search(*members, static_cast<const void*>(node));
-					}
-					if (member)
-						SubtreeEvents().Push(SubtreeEvent{ node, (record->flags & 1u) ? SubtreeEvent::Kind::Hidden : SubtreeEvent::Kind::Shown });
-				}
-		// The simulation publication's scene family takes the values the update carries.
+		if (a_update.hiddenSite != ~0u && watchedRoot.load(std::memory_order_acquire))
+			// The stored object may be under construction with no parent yet.
+			if (const auto* record = std::get_if<SceneCapture::NodeRecord>(&a_update.record); record && subtreeMembers.Has(record->key))
+				SubtreeEvents().Push(SubtreeEvent{ static_cast<const RE::NiAVObject*>(record->key), (record->flags & 1u) ? SubtreeEvent::Kind::Hidden : SubtreeEvent::Kind::Shown });
 		ScenePublish::NoteUpdate(a_update);
 		auto* event = new Event{};
 		event->type = EventType::Updated;
@@ -522,7 +522,6 @@ namespace SceneRenderer
 	bool SceneTracker::NoteEdit(const RE::NiAVObject* a_child, const RE::NiAVObject* a_parent, bool a_inWorld, bool a_attached, std::uint64_t a_ticket,
 		const std::shared_ptr<SceneCapture::Records>& a_captured, std::uint32_t a_slot, bool* a_categoryEdit)
 	{
-		// The simulation publication's scene family.
 		if (a_attached)
 			ScenePublish::NoteAttached(a_child, a_parent, a_inWorld, a_ticket, a_captured, a_slot);
 		else
@@ -532,16 +531,11 @@ namespace SceneRenderer
 		const bool unheld = owner && a_parent == owner;
 		if (unheld)
 			unheldEdits.fetch_add(1, std::memory_order_release);
-		{
-			const SetRead read;
-			if (const auto* set = categoryNodes.load(std::memory_order_seq_cst))
-				if (std::ranges::binary_search(*set, static_cast<const void*>(a_child)) ||
-					(!unheld && a_parent && std::ranges::binary_search(*set, static_cast<const void*>(a_parent)))) {
-					if (a_categoryEdit)
-						*a_categoryEdit = true;
-					else
-						categoryEdits.fetch_add(1, std::memory_order_release);
-				}
+		if (categoryNodes.Has(a_child, unheld ? nullptr : a_parent)) {
+			if (a_categoryEdit)
+				*a_categoryEdit = true;
+			else
+				CountCategoryEdit();
 		}
 		return unheld;
 	}
@@ -553,14 +547,7 @@ namespace SceneRenderer
 
 	void SceneTracker::WatchSubtreeMembers(std::vector<const void*> a_members)
 	{
-		std::erase(a_members, nullptr);
-		std::ranges::sort(a_members);
-		if (subtreeCurrent && *subtreeCurrent == a_members)
-			return;
-		auto set = std::make_unique<const std::vector<const void*>>(std::move(a_members));
-		subtreeMembers.store(set.get(), std::memory_order_seq_cst);
-		RetireSet(std::move(subtreeCurrent));
-		subtreeCurrent = std::move(set);
+		subtreeMembers.Publish(std::move(a_members));
 	}
 
 	PushStack<SceneTracker::SubtreeEvent>& SceneTracker::SubtreeEvents()
@@ -571,15 +558,7 @@ namespace SceneRenderer
 
 	void SceneTracker::WatchCategoryNodes(std::vector<const void*> a_nodes)
 	{
-		std::erase(a_nodes, nullptr);
-		std::ranges::sort(a_nodes);
-		a_nodes.erase(std::unique(a_nodes.begin(), a_nodes.end()), a_nodes.end());
-		if (categoryCurrent && *categoryCurrent == a_nodes)
-			return;
-		auto set = std::make_unique<const std::vector<const void*>>(std::move(a_nodes));
-		categoryNodes.store(set.get(), std::memory_order_seq_cst);
-		RetireSet(std::move(categoryCurrent));
-		categoryCurrent = std::move(set);
+		categoryNodes.Publish(std::move(a_nodes));
 	}
 
 	std::uint64_t SceneTracker::CategoryEdits()
@@ -589,14 +568,7 @@ namespace SceneRenderer
 
 	void SceneTracker::RetireCategoryNodes()
 	{
-		categoryRetired.Collect([](std::unique_ptr<const std::vector<const void*>>&&) {});
-	}
-
-	void SceneTracker::RetireSet(std::unique_ptr<const std::vector<const void*>> a_set)
-	{
-		// The replacement's seq_cst store comes before this epoch, so a SetRead pinned at it or later loads the replacement.
-		if (a_set)
-			categoryRetired.Add(org::async::ReaderEpochs::Advance(), std::move(a_set));
+		retiredSets.Collect([](std::unique_ptr<const std::vector<const void*>>&&) {});
 	}
 
 	void SceneTracker::WatchUnheldOwner(const RE::NiAVObject* a_owner)

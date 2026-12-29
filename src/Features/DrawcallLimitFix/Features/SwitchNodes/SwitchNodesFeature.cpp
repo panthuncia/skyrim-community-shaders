@@ -1,7 +1,7 @@
-// Switch nodes: the leaves under an NiSwitchNode DCLF draws while every switch on their path selects them.
+// DCLF draws the leaves under an NiSwitchNode, such as trees' and harvestables', on frames when every switch on their path selects their
+// branch (dclf-architecture.md, "Switch nodes"). Core keeps the selections, since the entry ownership follows every switch below a root.
 
-#include "Features/DrawcallLimitFix/Features/SwitchNodes/SwitchNodes.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Features/DrawcallLimitFix/Features/FeatureList.h"
 
 namespace DCLF::Features::SwitchNodes
 {
@@ -9,7 +9,6 @@ namespace DCLF::Features::SwitchNodes
 	{
 		void Install(Api::InstallContext& a_context)
 		{
-			// A leaf under an NiSwitchNode, in the frames every switch on its path selects it (trees, harvestables).
 			a_context.RegisterParent({ .parent = Api::EngineParent::Switch, .leaves = Api::ParentLeaves::SelectedLeaves });
 		}
 	}

@@ -1,7 +1,4 @@
-/**
-* @brief The engine targets' declaration: the plans, DeclareSet (every target declared, version 0's objects in the engine's fields),
-* InstallHandles (the tripwire handles in the fields) and CheckFields.
-*/
+/** @brief The engine targets' declaration: the plans, DeclareSet, InstallHandles and CheckFields. */
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
 
@@ -9,22 +6,6 @@ namespace RenderGraph::Engine::Targets
 {
 	namespace
 	{
-		const UnbackedColour* FindUnbacked(std::uint32_t a_target)
-		{
-			for (const auto& entry : kUnbackedColours)
-				if (entry.target == a_target)
-					return &entry;
-			return nullptr;
-		}
-
-		bool DeviceIsHandle()
-		{
-			const auto& data = Renderer()->GetRuntimeData();
-			return Tripwire::IsHandle(static_cast<const void*>(data.context)) && Tripwire::IsHandle(static_cast<const void*>(data.forwarder));
-		}
-
-		// --- DeclareSet ---
-
 		GraphResources::Export ExportsOf(std::uint32_t a_bindFlags)
 		{
 			auto exports = GraphResources::Export::SRV;
@@ -38,29 +19,18 @@ namespace RenderGraph::Engine::Targets
 		}
 
 		/**
-		* @brief Every engine target is exported: the export is the marker for a user outside the graphs. Each version is an ORG
-		* texture and its D3D11 texture a native handle over it (Options::nativeOwned), which follows ORG's moves and placements.
-		* kFRAMEBUFFER joins native's swap chain slot and keeps native's own images.
-		*
-		* Each target's lifetime comes from one table (ColourLifetime, DepthLifetime):
-		* - Transient: contents that live within one frame, so the frame placement may place their versions: the
-		*   G-buffer (kINDIRECT, kINDIRECT_DOWNSCALED, kRAWINDIRECT, kRAWINDIRECT_DOWNSCALED, kRAWINDIRECT_PREVIOUS and its
-		*   DOWNSCALED), kSHADOW_MASK, kSNOW_SWAP, the kMAIN, kREFRACTION_NORMALS and kUNDERWATER_MASK copies, and depth
-		*   kPOST_ZPREPASS_COPY.
-		* - History: read in a later frame. kMAIN_COPY, kREFRACTION_NORMALS, kUNDERWATER_MASK, kWATER_DISPLACEMENT and its SWAP,
-		*   depth kMAIN_COPY (the next frame reads them); kNORMAL_TAAMASK_SSRMASK
-		*   and its SWAP (parity); kTEMPORAL_AA_WATER_1/2, kWATER_1/2, and the _PREVIOUS targets kSAO_RAWAO_PREVIOUS_DOWNSCALED
-		*   and kIMAGESPACE_VOLUMETRIC_LIGHTING_PREVIOUS. The engine writes each before it reads
-		*   it in a new frame, so a new version's birth asks for no contents, as a Persistent one's does. A colour version is zeroed
-		*   all the same, since it is exported. Depth kMAIN_COPY is born undefined.
-		* - Persistent: everything else. Kept frames (kMENUBG, kSHADOWMAPS_ESRAM, kBOOK_TEXT depth), users outside the graphs
-		*   (kSAVE_GAME_SCREENSHOT, a D3D11 readback; kRAW_WATER, its clear on the native context), kMOTION_VECTOR and depth kMAIN
-		*   (an SDK upscaler's evaluate uses them through legacy interop, which the frame placement never places, and each frame's
-		*   first write to them is the engine's clear, which may not write), and targets whose use the table does not single out.
-		* History and Persistent targets keep memory of their own, and both carry their contents across a move.
-		* The engine's own clears, copies and ImageSpace draws that write these are marked MayNotWrite, since each runs only when
-		* the engine makes it. The frame placement leaves out a target whose first use in the frame is such a write.
-		*/
+		 * @brief Every engine target is exported for users outside the graphs. Each version is an ORG texture, and its D3D11 texture a native handle over
+		 * it (Options::nativeOwned), which follows ORG's moves and placements. kFRAMEBUFFER keeps native's own images.
+		 *
+		 * - Transient: contents that live within one frame, so the frame placement may place their versions.
+		 * - History: read in a later frame, but the engine writes each before it reads it in a new frame, so a new version's birth asks for no contents.
+		 * - Persistent: everything else. Kept frames (kMENUBG, kSHADOWMAPS_ESRAM, kBOOK_TEXT depth), users outside the graphs (kSAVE_GAME_SCREENSHOT,
+		 *   a D3D11 readback, and kRAW_WATER, its clear on the native context), and kMOTION_VECTOR and depth kMAIN, which an SDK upscaler uses through
+		 *   legacy interop and whose first write in a frame is a clear that may not run.
+		 *
+		 * The engine's own clears, copies and ImageSpace draws are marked MayNotWrite, since each runs only when the engine makes it. The frame
+		 * placement leaves out a target whose first use in the frame is such a write.
+		 */
 		GraphResources::Options TwinOptions(std::uint32_t a_bindFlags, GraphResources::Lifetime a_lifetime = GraphResources::Lifetime::Persistent)
 		{
 			using GraphResources::Lifetime;
@@ -70,7 +40,7 @@ namespace RenderGraph::Engine::Targets
 			return options;
 		}
 
-		/** @brief A colour target's lifetime (TwinOptions). a_copy: its textureCopy twin. */
+		/** @brief See TwinOptions. a_copy: its textureCopy twin. */
 		GraphResources::Lifetime ColourLifetime(std::uint32_t a_index, bool a_copy)
 		{
 			using GraphResources::Lifetime;
@@ -105,21 +75,20 @@ namespace RenderGraph::Engine::Targets
 			}
 		}
 
-		/** @brief A depth target's lifetime (TwinOptions). */
+		/** @brief See TwinOptions. */
 		GraphResources::Lifetime DepthLifetime(std::uint32_t a_index)
 		{
 			using Depth = RE::RENDER_TARGETS_DEPTHSTENCIL;
-			if (a_index == static_cast<std::uint32_t>(Depth::kPOST_ZPREPASS_COPY))
-				return GraphResources::Lifetime::Transient;
-			if (a_index == static_cast<std::uint32_t>(Depth::kMAIN_COPY))
-				return GraphResources::Lifetime::History;
-			return GraphResources::Lifetime::Persistent;
+			using GraphResources::Lifetime;
+			return a_index == Depth::kPOST_ZPREPASS_COPY ? Lifetime::Transient :
+			       a_index == Depth::kMAIN_COPY          ? Lifetime::History :
+			                                               Lifetime::Persistent;
 		}
 
 		/**
-		* @brief What a colour target's memory waits for, or nothing for a target that always has it. A menu redraws these whole in every
-		* frame it shows them, so nothing in them has to last. Their shape in EngineTargetShapes stays the full one.
-		*/
+		 * @brief What a colour target's memory waits for, or nothing for one that always has it. A menu redraws these whole in every frame it shows them,
+		 * so nothing in them has to last. Their shape in EngineTargetShapes stays the full one.
+		 */
 		std::optional<Frame::MemoryDemand::Use> ColourDemand(std::uint32_t a_index)
 		{
 			using Use = Frame::MemoryDemand::Use;
@@ -130,13 +99,12 @@ namespace RenderGraph::Engine::Targets
 			return std::nullopt;
 		}
 
-		/** @brief ColourDemand for a depth target: the book's displays mask in kBOOK_TEXT. */
+		/** @brief The book's displays mask in kBOOK_TEXT. */
 		std::optional<Frame::MemoryDemand::Use> DepthDemand(std::uint32_t a_index)
 		{
 			return a_index == static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kBOOK_TEXT) ? std::optional(Frame::MemoryDemand::Use::Book) : std::nullopt;
 		}
 
-		/** @brief The existence rule for a_demand. Without one the target always exists. */
 		Frame::Existence ExistenceFor(const std::optional<Frame::MemoryDemand::Use>& a_demand)
 		{
 			return a_demand ? Frame::MemoryDemand::ExistsFor(*a_demand, {}) : Frame::Existence{};
@@ -147,18 +115,15 @@ namespace RenderGraph::Engine::Targets
 		{
 			if (!a_twin)
 				RenderGraph::Fatal("engine targets", fmt::format("{} could not be declared", a_name));
-			// Published at setup, so no reader's first ask publishes it inside a frame.
+			// Now, so no reader's first ask publishes it inside a frame.
 			PublishedResources::Publish(a_name, *a_twin);
 		}
 
-		/** @brief The display pair (DisplayColour, DisplayDepth). */
 		Frame::DeclaredTexture2D g_displayColour;
 		Frame::DeclaredTexture2D g_displayDepth;
 
-		/** @brief The local map's depth (LocalMapDepth). */
 		Frame::DeclaredTexture2D g_localMapDepth;
 
-		/** @brief a_shape at the display size. */
 		Shape AtDisplay(Shape a_shape, Frame::Vars::Extent2D a_display)
 		{
 			if (a_shape.width && a_display.width && a_display.height) {
@@ -169,14 +134,12 @@ namespace RenderGraph::Engine::Targets
 		}
 
 		/**
-		* @brief The display pair: kMAIN's and main depth's formats at the display size. Everything after the upscale reads and draws
-		* the scene in them, so the world's targets can follow the render size alone.
-		*
-		* Both are Persistent, with memory of their own. A world frame fills them at the Upscale anchor, where an SDK upscaler
-		* evaluates straight into DisplayColour (so it takes UAV) and the display client fills the rest. The frame that opens or closes
-		* a menu can read them before it writes them, so they must keep what the frame before wrote. Placed, their memory holds other
-		* targets in between, and on D3D12 the first barrier that reads them after a menu opens or closes then never finishes.
-		*/
+		 * @brief The display pair: kMAIN's and main depth's formats at the display size. Everything after the upscale reads and draws the scene in them, so
+		 * the world's targets can follow the render size alone. An SDK upscaler evaluates straight into DisplayColour, so it takes UAV.
+		 *
+		 * Both are Persistent, since the frame that opens or closes a menu can read them before it writes them. Placed, their memory holds other targets
+		 * in between, and on D3D12 the first barrier that reads them after a menu opens or closes then never finishes.
+		 */
 		void DeclareDisplayPair(const ShapeTable& a_table)
 		{
 			using GraphResources::Lifetime;
@@ -193,7 +156,6 @@ namespace RenderGraph::Engine::Targets
 				TwinOptions(colourFlags, Lifetime::Persistent));
 			Publish(g_displayColour, colourName);
 			const auto depthName = std::string("Engine::DisplayDepth");
-			constexpr auto kMainDepth = static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN);
 			g_displayDepth = Frame::DeclareTexture2D(
 				depthName, Frame::DependsOn(Vars::EngineTargetShapes(), Vars::DisplaySize()),
 				[](const Frame::Inputs& a_in) { return Desc2D(AtDisplay(a_in.Get(Vars::EngineTargetShapes()).depths[kMainDepth], a_in.Get(Vars::DisplaySize()))); },
@@ -201,11 +163,10 @@ namespace RenderGraph::Engine::Targets
 			Publish(g_displayDepth, depthName);
 		}
 
-		/** @brief The local map's depth. Its pass clears it before its draws, so nothing in it has to last. */
+		/** @brief Its pass clears it before its draws, so nothing in it has to last. */
 		void DeclareLocalMapDepth(const ShapeTable& a_table)
 		{
 			namespace Vars = Frame::Vars;
-			constexpr auto kMainDepth = static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN);
 			constexpr auto kMap = static_cast<std::uint32_t>(RT::kLOCAL_MAP_SWAP);
 			g_localMapDepth = Frame::DeclareTexture2D(
 				"Engine::LocalMapDepth", Frame::DependsOn(Vars::EngineTargetShapes()),
@@ -221,10 +182,7 @@ namespace RenderGraph::Engine::Targets
 				RenderGraph::Fatal("engine targets", "the local map's depth could not be declared");
 		}
 
-		/**
-		* @brief A colour target's twin. a_join is a slot its versions join (native's kFRAMEBUFFER), or null for its own. A joined twin
-		* keeps native's images, so it is neither native-owned nor placed.
-		*/
+		/** @brief A colour target's twin. a_join is a slot its versions join (kFRAMEBUFFER's), whose images are native's own. */
 		Frame::DeclaredTexture2D DeclareColour(std::uint32_t a_index, bool a_copy, DXGI_FORMAT a_copyFormat, std::uint32_t a_bindFlags,
 			std::shared_ptr<org::VersionedTexture> a_join = nullptr)
 		{
@@ -235,7 +193,7 @@ namespace RenderGraph::Engine::Targets
 				options.nativeOwned = false;
 			options.joinSlot = std::move(a_join);
 			const auto demand = ColourDemand(a_index);
-			// The map's displays can read the target some frames before its memory is there: they show nothing then.
+			// The map's displays can read the target some frames before its memory is there, and must show nothing then.
 			if (demand)
 				options.birth = Birth::Zero();
 			auto twin = DeclareTexture2D(
@@ -250,13 +208,10 @@ namespace RenderGraph::Engine::Targets
 		}
 
 		/**
-		* @brief Records for the screen-sized chains' targets the first set did not make: the luminance chain's later steps and
-		* kSAO_CAMERAZ's later mip views. A larger screen adds them (a display resolution change, a window grown past its start, a
-		* monitor waking up), and a native resize then finds them declared. A luminance step takes the last made
-		* step's properties at 1x1 until a resize sizes it; a mip view takes mip 0's properties at its level. The luminance targets swap
-		* roles as the chain's length changes (the last step's 2x2 pair is made with UAV, the 1x1 pair without), so every one of them
-		* takes UAV when any made one has it, and its flags never change.
-		*/
+		 * @brief Records for the screen-sized chains' targets the first set did not make, which a larger screen adds: the luminance chain's later steps and
+		 * kSAO_CAMERAZ's later mip views. A native resize then finds them declared, and sizes them. The luminance targets swap roles as the
+		 * chain's length changes (the last step's 2x2 pair is made with UAV, the 1x1 pair without), so every one takes UAV when any made one has it.
+		 */
 		void AddChainTargets()
 		{
 			auto& state = Set();
@@ -301,7 +256,7 @@ namespace RenderGraph::Engine::Targets
 				logger::info("[ORG] engine target set: declared for a larger screen, which adds them: {}", added);
 		}
 
-		/** @brief Which colour targets are declared, unbacked, or views of another. */
+		/** @brief Sets every colour target's mode. */
 		void SortColours()
 		{
 			auto& state = Set();
@@ -309,14 +264,13 @@ namespace RenderGraph::Engine::Targets
 				auto& record = state.colours[i];
 				if (!record.known)
 					continue;
-				// The camera depth is declared (kNativeCameraZLevels), so it follows the render size with the world's targets.
 				if (i != kFramebuffer && record.props.allowMipGeneration && i != kSaoCameraZ)
 					RenderGraph::Fatal("engine targets", fmt::format("{} generates mips, which the engine asks for only on {}; another plugin changed it", ColourName(i), ColourName(kSaoCameraZ)));
 				if (i != kFramebuffer && record.props.mipLevel != -1)
-					record.mode = Mode::MipView;  // settled below, once every source is sorted
-				else if (const auto* unbacked = FindUnbacked(i)) {
+					record.mode = Mode::MipView;  // checked below, once every source is sorted
+				else if (const auto unbacked = std::ranges::find(kUnbackedColours, i, &UnbackedColour::target); unbacked != kUnbackedColours.end()) {
 					record.mode = Mode::Unbacked;
-					record.unbacked = unbacked;
+					record.unbacked = &*unbacked;
 				} else
 					record.mode = Mode::Backed;
 			}
@@ -346,40 +300,6 @@ namespace RenderGraph::Engine::Targets
 		}
 	}
 
-	namespace
-	{
-		void ReleaseEngineColour(RE::BSGraphics::RenderTargetData& a_data, bool a_viewsOnly)
-		{
-			ReleaseField(a_data.UAV);
-			ReleaseField(a_data.RTV);
-			ReleaseField(a_data.SRV);
-			if (a_viewsOnly)
-				return;
-			ReleaseField(a_data.SRVCopy);
-			ReleaseField(a_data.textureCopy);
-			ReleaseField(a_data.texture);
-		}
-
-		void ReleaseEngineDepth(RE::BSGraphics::DepthStencilData& a_data)
-		{
-			for (auto& view : a_data.views)
-				ReleaseField(view);
-			for (auto& view : a_data.readOnlyViews)
-				ReleaseField(view);
-			ReleaseField(a_data.depthSRV);
-			ReleaseField(a_data.stencilSRV);
-			ReleaseField(a_data.texture);
-		}
-
-		void ReleaseEngineCube(RE::BSGraphics::CubemapRenderTargetData& a_data)
-		{
-			for (auto& view : a_data.cubeSideRTV)
-				ReleaseField(view);
-			ReleaseField(a_data.SRV);
-			ReleaseField(a_data.texture);
-		}
-	}
-
 	void PlanTarget(std::uint32_t a_target, const Plan& a_plan)
 	{
 		if (a_target >= kColourSlots)
@@ -398,7 +318,6 @@ namespace RenderGraph::Engine::Targets
 		state.storageCheck = a_check;
 	}
 
-	/** @brief Puts tripwire handles in the fields and fills Identify's map. */
 	static void InstallHandles();
 
 	void DeclareSet()
@@ -410,16 +329,14 @@ namespace RenderGraph::Engine::Targets
 		auto& state = Set();
 		if (!state.colours[kMain].known)
 			RenderGraph::Fatal("engine targets", "the engine's first set did not reach the create detours (kMAIN is unknown)");
-		g_framebufferFormat.store(static_cast<std::uint32_t>(SwapChainFormat()), std::memory_order_release);
-		// The engine makes kFRAMEBUFFER from the swap chain's buffer, not through the create detour, so its record is never seen
-		// there. The set declares it anyway: its shape comes from the display size and the swap chain's format (ColourShape).
+		g_framebufferFormat.store(static_cast<std::uint32_t>(Native::DeclaredBackBufferFormat()), std::memory_order_release);
+		// The engine makes kFRAMEBUFFER from the swap chain's buffer, not through the create detour. ColourShape gives its shape.
 		if (auto& framebuffer = state.colours[kFramebuffer]; !framebuffer.known) {
 			framebuffer.props = {};
 			framebuffer.props.mipLevel = -1;
 			framebuffer.known = true;
 		}
-		// Deferred reuses slots the PC engine never makes (the indirect targets). Their plan gives the whole shape. A plan that
-		// only changes the engine's shape (HDR's) leaves a target the engine never made unknown.
+		// Deferred reuses slots the PC engine never makes (the indirect targets), with a plan that gives the whole shape.
 		for (std::uint32_t i = 0; i < kColourSlots; ++i) {
 			auto& record = state.colours[i];
 			const auto& plan = state.plans[i];
@@ -452,11 +369,11 @@ namespace RenderGraph::Engine::Targets
 		}
 		AddChainTargets();
 		SortColours();
-		// Resizes size the set with SizesFor, never running the engine's set again.
+		// Resizes size the set with SizesFor.
 		state.sizeSettings = ReadSizeSettings();
 		CheckSizes(ScreenSize());
 
-		// The variables first: the declarations read the newest written values.
+		// The variables first, since the declarations read the newest written values.
 		const auto display = ScreenSize();
 		auto& noise = state.volumes[kNoiseVolume];
 		noise.shape = NoiseShape();
@@ -469,9 +386,10 @@ namespace RenderGraph::Engine::Targets
 		for (std::uint32_t i = 0; i < kColourSlots; ++i) {
 			auto& record = state.colours[i];
 			const auto& shape = table.colours[i];
-			if (record.mode == Mode::Backed) {
+			if (record.mode == Mode::Backed || record.mode == Mode::Unbacked)
 				record.copyFormat = static_cast<DXGI_FORMAT>(record.props.format.underlying());
-				// Native made kFRAMEBUFFER's slot with the swap chain, and the present copies it. The twin's versions join it.
+			if (record.mode == Mode::Backed) {
+				// Native made kFRAMEBUFFER's slot with the swap chain, and the present copies it.
 				std::shared_ptr<org::VersionedTexture> join;
 				if (i == kFramebuffer) {
 					join = Native::BackBufferSlot();
@@ -486,7 +404,6 @@ namespace RenderGraph::Engine::Targets
 					logger::info("[ORG] {}: declared in format {}, as {} plans it (the engine asks for {})", ColourName(i), static_cast<int>(shape.format), plan->owner,
 						static_cast<int>(record.copyFormat));
 			} else if (record.mode == Mode::Unbacked) {
-				record.copyFormat = static_cast<DXGI_FORMAT>(record.props.format.underlying());
 				++unbacked;
 			}
 		}
@@ -504,7 +421,7 @@ namespace RenderGraph::Engine::Targets
 			++declared;
 		}
 		DeclareDisplayPair(table);
-		if (table.colours[RT::kLOCAL_MAP_SWAP].width && table.depths[static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN)].width)
+		if (table.colours[RT::kLOCAL_MAP_SWAP].width && table.depths[kMainDepth].width)
 			DeclareLocalMapDepth(table);
 		for (std::uint32_t i = 0; i < kCubeSlots; ++i) {
 			auto& record = state.cubes[i];
@@ -518,84 +435,20 @@ namespace RenderGraph::Engine::Targets
 			++declared;
 		}
 		if (noise.shape.width) {
-			// The 3D targets are made inside a frame, when volumetric lighting first renders. Declared now, so nothing is declared then.
+			// The engine makes the 3D targets inside a frame, when volumetric lighting first renders. Nothing may be declared then.
 			const auto name = VolumeName(kNoiseVolume);
 			const auto desc = Desc3D(noise.shape);
 			noise.main = Frame::DeclareTexture3D(
 				name, Frame::Dependencies{}, [desc](const Frame::Inputs&) { return desc; },
 				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV | GraphResources::Export::UAV, .versioned = true });
 			Publish(noise.main, name);
-			TakeObject(noise.texture, noise.main->D3D11(), name);
-			TakeObject(noise.srv, noise.main->SRV(), name + " SRV");
-			TakeObject(noise.uav, noise.main->UAV(), name + " UAV");
-			noise.known = true;
+			TakeVolume(kNoiseVolume);
 			++declared;
 		} else {
 			logger::warn("[ORG] engine target set: the noise volume's INI size (iVolumetricLightingNoiseTexture*:Display) is not readable; it is not declared");
 		}
 
-		// Version 0's objects, in place of the engine's first objects.
-		for (std::uint32_t i = 0; i < kColourSlots; ++i)
-			if (state.colours[i].mode == Mode::Backed || state.colours[i].mode == Mode::Unbacked)
-				BuildColour(i, table.colours[i]);
-		for (std::uint32_t i = 0; i < kColourSlots; ++i)
-			if (state.colours[i].mode == Mode::MipView)
-				BuildColour(i, table.colours[i]);
-		for (std::uint32_t i = 0; i < kDepthSlots; ++i)
-			if (state.depths[i].main)
-				BuildDepth(i);
-		for (std::uint32_t i = 0; i < kCubeSlots; ++i)
-			if (state.cubes[i].main)
-				BuildCube(i);
-
-		for (std::uint32_t i = 0; i < kColourSlots; ++i) {
-			auto& record = state.colours[i];
-			if (record.mode != Mode::Backed && record.mode != Mode::Unbacked && record.mode != Mode::MipView)
-				continue;
-			auto& data = ColourData(i);
-			const auto name = ColourName(i);
-			const auto graph = GraphOf(record.main);
-			ReleaseEngineColour(data, record.mode == Mode::MipView);
-			if (record.mode != Mode::MipView) {
-				PutObject(data.texture, record.texture, name, graph);
-				PutObject(data.textureCopy, record.textureCopy, name + " Copy", GraphOf(record.copy));
-				PutObject(data.SRVCopy, record.srvCopy, name + " Copy SRV", GraphOf(record.copy));
-			}
-			PutObject(data.RTV, record.rtv, name + " RTV", graph);
-			PutObject(data.SRV, record.srv, name + " SRV", graph);
-			PutObject(data.UAV, record.uav, name + " UAV", graph);
-		}
-		AliasWindowViews();
-		for (std::uint32_t i = 0; i < kDepthSlots; ++i) {
-			auto& record = state.depths[i];
-			if (!record.main)
-				continue;
-			auto& data = DepthData(i);
-			const auto name = DepthName(i);
-			const auto graph = GraphOf(record.main);
-			ReleaseEngineDepth(data);
-			PutObject(data.texture, record.texture, name, graph);
-			for (std::uint32_t slice = 0; slice < kMaxDepthSlices; ++slice) {
-				PutObject(data.views[slice], record.views[slice], name, graph);
-				PutObject(data.readOnlyViews[slice], record.readOnlyViews[slice], name, graph);
-			}
-			PutObject(data.depthSRV, record.depthSrv, name, graph);
-			PutObject(data.stencilSRV, record.stencilSrv, name, graph);
-		}
-		for (std::uint32_t i = 0; i < kCubeSlots; ++i) {
-			auto& record = state.cubes[i];
-			if (!record.main)
-				continue;
-			auto& data = CubeData(i);
-			const auto name = CubeName(i);
-			const auto graph = GraphOf(record.main);
-			ReleaseEngineCube(data);
-			PutObject(data.texture, record.texture, name, graph);
-			for (std::uint32_t face = 0; face < 6; ++face)
-				PutObject(data.cubeSideRTV[face], record.faces[face], name, graph);
-			PutObject(data.SRV, record.srv, name, graph);
-		}
-
+		PutObjects(table);
 		state.adopted = table;
 		state.wanted = ReadEngineSize();
 		Frame::Revision::OnVersionsAdopted([] { OnVersionsAdopted(); });
@@ -611,33 +464,12 @@ namespace RenderGraph::Engine::Targets
 
 	static void InstallHandles()
 	{
-		if (!DeviceIsHandle())
+		const auto& renderer = Renderer()->GetRuntimeData();
+		if (!Tripwire::IsHandle(static_cast<const void*>(renderer.context)) || !Tripwire::IsHandle(static_cast<const void*>(renderer.forwarder)))
 			RenderGraph::Fatal("engine targets", "the engine's device and context are not tripwire handles, so the target fields cannot hold handles");
 		auto& state = Set();
-		for (std::uint32_t i = 0; i < kColourSlots; ++i)
-			if (state.colours[i].mode == Mode::Backed || state.colours[i].mode == Mode::Unbacked)
-				ColourHandles(i);
-		for (std::uint32_t i = 0; i < kColourSlots; ++i)
-			if (state.colours[i].mode == Mode::MipView)
-				ColourHandles(i);
-		for (std::uint32_t i = 0; i < kDepthSlots; ++i)
-			if (state.depths[i].main)
-				DepthHandles(i);
-		for (std::uint32_t i = 0; i < kCubeSlots; ++i)
-			if (state.cubes[i].main)
-				CubeHandles(i);
-		if (auto& noise = state.volumes[kNoiseVolume]; noise.known) {
-			const auto name = VolumeName(kNoiseVolume);
-			const auto graph = GraphOf(noise.main);
-			MakeHandle(noise.texture, name, graph);
-			MakeHandle(noise.srv, noise.texture.handle.get(), name + " SRV", graph);
-			MakeHandle(noise.uav, noise.texture.handle.get(), name + " UAV", graph);
-			const auto index = static_cast<std::uint16_t>(kNoiseVolume);
-			Note(noise.texture.handle.get(), { Kind::Volume, index, View::Texture });
-			Note(noise.srv.handle.get(), { Kind::Volume, index, View::Srv });
-			Note(noise.uav.handle.get(), { Kind::Volume, index, View::Uav });
-		}
-		// The set adopts native's kFRAMEBUFFER slot, so GetBuffer answers the field from now on.
+		PutHandles();
+		// GetBuffer answers the field from now on.
 		const auto& framebuffer = state.colours[kFramebuffer];
 		if (framebuffer.mode != Mode::Backed || !framebuffer.main)
 			RenderGraph::Fatal("engine targets", "kFRAMEBUFFER is not declared, so native present has no back buffer slot");
@@ -647,44 +479,24 @@ namespace RenderGraph::Engine::Targets
 		logger::info("[ORG] engine target set: tripwire handles in the fields ({} handles known to Identify)", state.identify.size());
 	}
 
-	FrameAnchors::Texture DisplayColour()
-	{
-		if (!SetDeclared())
-			return {};
-		if (!g_displayColour)
-			return Slot(Colour(kMain));
-		return FrameAnchors::Texture(g_displayColour->Name(), g_displayColour->Versioned());
-	}
+	FrameAnchors::Texture DisplayColour() { return SetDeclared() ? SlotOf(g_displayColour) : FrameAnchors::Texture{}; }
 
-	FrameAnchors::Texture DisplayDepth()
-	{
-		if (!SetDeclared())
-			return {};
-		if (!g_displayDepth)
-			return Slot(Depth(static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN)));
-		return FrameAnchors::Texture(g_displayDepth->Name(), g_displayDepth->Versioned());
-	}
+	FrameAnchors::Texture DisplayDepth() { return SetDeclared() ? SlotOf(g_displayDepth) : FrameAnchors::Texture{}; }
 
-	ID3D11Texture2D* DisplayColourTexture()
-	{
-		return g_displayColour ? g_displayColour->D3D11() : nullptr;
-	}
+	ID3D11Texture2D* DisplayColourTexture() { return g_displayColour ? g_displayColour->D3D11() : nullptr; }
 
 	FrameAnchors::Texture DisplayTwinOf(TargetRef a_target)
 	{
-		if (!g_displayColour || a_target.mip != 0)
+		if (a_target.mip != 0)
 			return {};
 		if (a_target.kind == Kind::Colour && a_target.index == kMain)
 			return DisplayColour();
-		if (a_target.kind == Kind::Depth && a_target.index == static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN))
+		if (a_target.kind == Kind::Depth && a_target.index == kMainDepth)
 			return DisplayDepth();
 		return {};
 	}
 
-	FrameAnchors::Texture LocalMapDepth()
-	{
-		return g_localMapDepth ? FrameAnchors::Texture(g_localMapDepth->Name(), g_localMapDepth->Versioned()) : FrameAnchors::Texture{};
-	}
+	FrameAnchors::Texture LocalMapDepth() { return SlotOf(g_localMapDepth); }
 
 	std::optional<DemandTarget> DemandTargetOf(const ID3D11Resource* a_texture)
 	{
@@ -695,7 +507,7 @@ namespace RenderGraph::Engine::Targets
 		const auto use = colour ? ColourDemand(ref->index) : DepthDemand(ref->index);
 		if (!use)
 			return std::nullopt;
-		// The render thread's adopted shapes are its own. The newest written ones differ from them only during a resize.
+		// The adopted shapes are the render thread's. The newest written ones differ from them only during a resize.
 		const auto table = std::make_unique<const ShapeTable>(Frame::Vars::Written(Frame::Vars::EngineTargetShapes()));
 		const auto& shape = colour ? table->colours[ref->index] : table->depths[ref->index];
 		if (!shape.width || !shape.height)
@@ -714,7 +526,7 @@ namespace RenderGraph::Engine::Targets
 		};
 		for (std::uint32_t i = 0; i < kColourSlots; ++i) {
 			const auto& record = state.colours[i];
-			if (record.mode != Mode::Backed && record.mode != Mode::Unbacked && record.mode != Mode::MipView)
+			if (record.mode == Mode::Unknown)
 				continue;
 			const auto& data = ColourData(i);
 			check(data.texture, record.texture.handle.get(), i, "texture");

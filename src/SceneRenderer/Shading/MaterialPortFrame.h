@@ -14,36 +14,31 @@
 namespace SceneRenderer::MaterialPort
 {
 	/**
-	 * @brief A witness of everything the signature-sourced frame components read, and the gates their evaluation passes.
-	 * Two frames with equal witnesses give every signature the same frame components, so signatures are only re-probed when it moves.
-	 * Values that alternate every frame, the transform buffer and the character light's target, are left out on purpose.
+	 * @brief Everything the frame components read. Frames with equal witnesses give every signature the same components. The values that
+	 * alternate every frame, the transform buffer and the character light's target, are left out on purpose.
 	 */
 	struct FrameComponentsWitness
 	{
-		// 9 vanilla words, the contributors' active bits and their witness words.
+		// 9 vanilla words, the contributors' active bits and their witness words
 		std::array<std::uint32_t, 10 + Extensions::kMaterialContributorWitnessWords> words{};
 		bool operator==(const FrameComponentsWitness&) const = default;
 	};
 
-	/**
-	 * @brief References on every view the frame's sources hand an evaluation, taken where the game half samples them.
-	 * Records name those views as bare pointers, so whatever keeps the record keeps this. Shared between frames while unchanged.
-	 */
+	/** @brief References on the views a frame's sources hand out. Records name them as bare pointers, so what keeps a record keeps this. */
 	struct FrameViewHold
 	{
 		std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> views;
 		std::vector<std::shared_ptr<const void>> contributors;  // the samples' held tables
 	};
 
-	/** @brief The per-frame sources SetupMaterial reads, sampled in the game half. */
+	/** @brief What SetupMaterial reads per frame, sampled in the game half. */
 	struct MaterialFrame
 	{
 		VanillaFrame vanilla;
 		Extensions::MaterialContributorSamples contributors;
 		FrameComponentsWitness components;
-		std::shared_ptr<const FrameViewHold> held;  // the references on the views above
+		std::shared_ptr<const FrameViewHold> held;
 	};
 
-	/** @brief Pure. a_frame's witness. */
 	FrameComponentsWitness WitnessOf(const VanillaFrame& a_vanilla, const Extensions::MaterialContributorSamples& a_contributors);
 }

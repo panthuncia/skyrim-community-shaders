@@ -234,7 +234,7 @@ public:
 	 */
 	void Load(bool showNotification = true);
 
-	/** @brief Whether the user has a saved JSON file for this widget, as of the last read of the editor's files. */
+	/** @brief As of the last read of the editor's files. */
 	bool HasSavedFile() const;
 
 	/** @brief Delete this widget's saved JSON file from disk. */
@@ -258,9 +258,8 @@ public:
 	virtual void SaveSettings() = 0;
 
 	/**
-	 * @brief Applies a copy of the widget's settings to its form on the game thread: now on a game hook or task, else through the
-	 * game-thread queue. The queued apply does not hold the widget: whoever destroys one while the game runs sends it through the
-	 * queue too (EditorWindow::OpenCellLighting).
+	 * @brief Applies a copy of the settings to the form through GameThread::Write. A queued apply does not hold the widget: whoever
+	 * destroys one while the game runs sends it through the queue too (EditorWindow::OpenCellLighting).
 	 */
 	virtual void RequestApply() = 0;
 
@@ -555,7 +554,7 @@ public:
 	}
 	void RequestApply() override
 	{
-		GameThread::Write(GameWrite::kEditorApplyWidget, [this, edits = settings] { ApplyChanges(edits); });
+		GameThread::Write(GameWrite::kEditorApplyWidget, [this, edits = settings]() mutable { ApplyChanges(edits); });
 	}
 	bool HasUnsavedChanges() const override { return !(settings == originalSettings); }
 	UndoHistory::SnapshotPtr CaptureEdits() const override { return UndoHistory::Capture(settings); }
@@ -566,8 +565,8 @@ public:
 	}
 
 protected:
-	/** @brief Game thread. Writes edits to the live game form. The menu may be changing settings meanwhile: read only edits. */
-	virtual void ApplyChanges(const Settings& edits) = 0;
+	/** @brief Game thread. Writes a copy of the settings to the live game form. The parameter hides the member, which the menu may be changing. */
+	virtual void ApplyChanges(Settings& settings) = 0;
 
 	/** @brief Records the form's current settings as both its vanilla and its saved state. Call once the
 	 *  constructor has read them from the game. */

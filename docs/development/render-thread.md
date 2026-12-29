@@ -116,9 +116,11 @@ Three names that don't explain themselves:
 
 1. **Pace the present**: wait until the GPU has finished an earlier frame, then the Reflex sleep.
 2. **Adopt** the newest snapshot or keep the current one, take the newest settings and graphs, and run the frame clock.
-3. **Record and submit** the frame: DCLF's frame start from the ticket, then shadows, depth, world, post-processing.
-4. **Replay the interface.**
-5. **Present.**
+3. **Make the render's state**: the camera, then each feature's `BeginRender`. The first shared constants of the render come after it. Later points of
+   the render write only the fields that change within it (`State::UpdateSharedData`).
+4. **Record and submit** the frame: DCLF's frame start from the ticket, then shadows, depth, world, post-processing.
+5. **Replay the interface.**
+6. **Present.** Each feature's `Reset` runs after it. State for the next render does not belong there: the next snapshot is not adopted yet.
 
 ## 4. The rules that keep it correct
 
@@ -146,18 +148,13 @@ whole engine. These are the ones about the two threads.
 | 17  | Window calls from the render thread are asynchronous (`ShowWindowAsync`, `SWP_ASYNCWINDOWPOS`).                                                                                                            | The game thread owns the window, and a synchronous call waits for it.                        |
 | 18  | A run's latches and gates are written only by the thread that holds the run's write window.                                                                                                                | Latch writes take no lock. `ORG_LATCH_OWNER_CHECK=1` finds a second writer.                  |
 
-When you add a feature:
-
-- Put its game inputs in a snapshot block (`RegisterCapture`) or a ticket part (`RegisterTicketPart`). Read them with `CurrentBlock<T>()` or `TicketPartOf`.
-- Ask of every value: what happens when this render repeats, and when a snapshot was skipped?
-- State written on one thread and read on the other is published whole. Mark who owns it with `ThreadSide`.
+For every value a feature reads, ask what happens when this render repeats, and when a snapshot was skipped.
 
 ## 5. Testing and debugging
 
 [debugging.md](./debugging.md) has the general workflow. For threading in particular:
 
 - **Force repeats and skips** with the "Update Rate Cap" at 30 or 240. Lockstep hides cross-thread races.
-- **Look at consecutive frames.** One screenshot misses a one-frame glitch.
 - **Look at the first frames after a load**, and at the menus, which render on another thread.
 
 | Check                             | How to turn it on        | What it says                                                                                                                      |

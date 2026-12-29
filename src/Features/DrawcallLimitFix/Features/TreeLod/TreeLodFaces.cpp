@@ -35,13 +35,6 @@ namespace SceneRenderer::Draws
 	{
 		constexpr std::size_t kFamily = static_cast<std::size_t>(Api::DrawFamily::TreeInstances);
 
-		std::shared_ptr<const ViewFrame> CurrentViewFrame(const org::PassPrepareContext& a_preparation, ViewKind a_kind)
-		{
-			if (const auto* shapes = RevisionShapesOf(a_preparation))
-				return shapes->views[ViewIndex(a_kind)];
-			return nullptr;
-		}
-
 		struct TreeBindings
 		{
 			org::DeclaredViewToken shapes, instances;
@@ -82,7 +75,8 @@ namespace SceneRenderer::Draws
 			TreePrepared Prepare(const TreeBindings&, const org::PassPrepareContext& a_preparation) const
 			{
 				TreePrepared prepared{};
-				const auto frame = CurrentViewFrame(a_preparation, resources->traits->kind);
+				const auto* shapes = RevisionShapesOf(a_preparation);
+				const auto frame = shapes ? shapes->views[ViewIndex(resources->traits->kind)] : nullptr;
 				if (!frame || !frame->latch || !frame->faces[kFamily].groups || !tables->cull)
 					return prepared;
 				prepared.program = tables->cull;
@@ -97,20 +91,18 @@ namespace SceneRenderer::Draws
 
 			static void Record(const TreeBindings& a_bindings, const TreePrepared& a_prepared, org::PassRecordContext& a_recording)
 			{
-				if (!a_prepared.program || !a_prepared.groups || !a_prepared.latch)
+				if (!a_prepared.program)
 					return;
-				auto viewed = a_prepared.constants;
-				viewed.shapesIndex = a_recording.Index(a_bindings.shapes);
-				viewed.instancesIndex = a_recording.Index(a_bindings.instances);
+				auto constants = a_prepared.constants;
+				constants.shapesIndex = a_recording.Index(a_bindings.shapes);
+				constants.instancesIndex = a_recording.Index(a_bindings.instances);
 				auto& commands = a_recording.Commands();
 				commands.BindLayout(a_prepared.program->Layout(a_recording));
 				commands.BindPipeline(a_prepared.program->Pipeline(a_recording));
 				const auto at = a_prepared.latch->At(a_recording.Run());
-				const auto region = static_cast<std::uint32_t>(at.offset);
+				constants.latchIndex = at.srvIndex;
 				for (std::uint32_t f = 0; f < a_prepared.faces; ++f) {
-					auto constants = viewed;
-					constants.latchIndex = at.srvIndex;
-					constants.latchOffset = region + f * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch));
+					constants.latchOffset = static_cast<std::uint32_t>(at.offset) + f * static_cast<std::uint32_t>(sizeof(BuildDrawsLatch));
 					constants.drawIndex = a_recording.Index(a_bindings.rows[f]);
 					constants.visibleIndex = a_recording.Index(a_bindings.visible[f]);
 					commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, DCLF::Features::TreeLod::kTreeLodCullConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
@@ -129,14 +121,15 @@ namespace DCLF::Features::TreeLod
 {
 	namespace
 	{
+		constexpr std::size_t kTreeFamily = static_cast<std::size_t>(Api::DrawFamily::TreeInstances);
+
 		// Only a trees view with the faces' lists gets this cull.
 		std::shared_ptr<org::RenderPass> FacesCull(const Api::PassContext& a_context)
 		{
 			if (a_context.Interior())  // no tree LOD in an interior: its passes are left out
 				return nullptr;
 			const auto& resources = a_context.View();
-			constexpr std::size_t family = static_cast<std::size_t>(Api::DrawFamily::TreeInstances);
-			if (!resources->traits->trees || !resources->faceLists[family][0])
+			if (!resources->traits->trees || !resources->faceLists[kTreeFamily][0])
 				return nullptr;
 			auto tables = SharedTablesOf(*a_context.Main()->scene);  // the build state's main resources (the view's live main may be replaced)
 			if (!tables)
@@ -148,17 +141,16 @@ namespace DCLF::Features::TreeLod
 		{
 			const auto* tables = TablesOf(a_declare.scene);
 			const auto& view = *a_declare.view;
-			constexpr std::size_t family = static_cast<std::size_t>(Api::DrawFamily::TreeInstances);
-			if (!tables || !view.faceLists[family][0])
+			if (!tables || !view.faceLists[kTreeFamily][0])
 				return;
 			const std::span<const org::SrvView> noViews{};
 			auto& builder = a_declare.builder;
 			for (const auto& table : { tables->shapes, tables->instances, tables->meshes })
 				builder.ShaderResource(*table, noViews);
 			for (std::uint32_t f = 0; f < view.traits->faces; ++f) {
-				builder.ShaderResource(view.faceRows[family][f], noViews);
-				a_declare.arguments[f] = builder.IndirectArguments(*view.faceLists[family][f]).Resource();
-				builder.ShaderResource(*view.faceLists[family][f], noViews);
+				builder.ShaderResource(view.faceRows[kTreeFamily][f], noViews);
+				a_declare.arguments[f] = builder.IndirectArguments(*view.faceLists[kTreeFamily][f]).Resource();
+				builder.ShaderResource(*view.faceLists[kTreeFamily][f], noViews);
 			}
 		}
 
@@ -207,11 +199,11 @@ namespace DCLF::Features::TreeLod
 
 		void FacesFace(Api::DrawFamilyFaceWrite& a_face)
 		{
-			TreeInstances::DrawRow commitRow{};
-			std::memcpy(&commitRow, a_face.commitRow.data(), sizeof(commitRow));
-			TreeInstances::DrawRow row = commitRow;
+			TreeInstances::DrawRow row{};
+			std::memcpy(&row, a_face.commitRow.data(), sizeof(row));
 			row.visible = a_face.listRef + TreeInstances::kVisibleHeaderWords * sizeof(std::uint32_t);
-			row.shapeSlots = a_face.drawn ? commitRow.shapeSlots : 0u;
+			if (!a_face.drawn)
+				row.shapeSlots = 0;
 			std::memcpy(a_face.row.data(), &row, sizeof(row));
 			TreeInstances::VisibleHeader header{};
 			header.phaseOne[0] = header.phaseTwo[0] = header.colour[0] = std::max(row.maxIndices, 1u);

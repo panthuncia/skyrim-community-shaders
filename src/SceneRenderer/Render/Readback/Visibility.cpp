@@ -1,8 +1,8 @@
-// The visibility readback. VisibilityEventsCS reports main-camera visibility changes as GPU events.
-// The depth commit arms and harvests them on the render thread, and a task on DCLF's executor decodes them into verdicts.
-// The main thread then writes them as kAccumulated at Main::Update's entry, on the roots DCLF lists and their geometry.
-// See dclf-architecture.md, "The visibility events".
+// VisibilityEventsCS reports main-camera visibility changes, which the render thread harvests. On CPU frames the last cull reports them
+// instead. Both wake a lane that decodes them into verdicts, and Main::Update's entry writes those as kAccumulated on the roots DCLF lists
+// and their geometry. See dclf-architecture.md, "The visibility events".
 
+#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
@@ -14,6 +14,7 @@
 #include "Snapshot/EngineReads.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/Zones.h"
+#include <ORGModuleServices/Async/PublishedValue.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <bit>
 
@@ -25,15 +26,42 @@ namespace SceneRenderer
 	{
 		using Readback = VisibilityReadback;
 
-		// Lock-free stack of CPU batches. Any thread pushes, and the frame start takes it whole.
-		org::runtime::IntrusiveStack<Readback::Batch, &Readback::Batch::next, org::runtime::QueueTeardown::Leak> cpuVisibility;
+		// Weak, so it goes with its scene.
+		org::async::PublishedValue<const std::weak_ptr<Readback>> currentReadback;
+
+		std::shared_ptr<Readback> CurrentReadback()
+		{
+			const auto known = currentReadback.Load();
+			return known ? known->lock() : nullptr;
+		}
+
+		void DecodePending();
+
+		/** @brief Any thread. */
+		void DropWrites(Readback& a_readback)
+		{
+			a_readback.writes.Drain([](Readback::Writes* a_list) { delete a_list; });
+		}
+
+		/** @brief Any thread. In one push, so that a pass takes all of a_batches or none, and never a frame before an older one of them. */
+		void PostVisibility(Readback& a_readback, std::span<Readback::Batch*> a_batches)
+		{
+			static auto& lane = ::RenderGraph::Frame::MakeLane({ "visibility decode", ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu },
+				[] { DecodePending(); });
+			if (a_batches.empty())
+				return;
+			std::ranges::sort(a_batches, std::greater{}, &Readback::Batch::frame);
+			for (std::size_t i = 0; i + 1 < a_batches.size(); ++i)
+				a_batches[i]->next = a_batches[i + 1];
+			a_readback.inbox.PushChain(a_batches.front(), a_batches.back());
+			(void)lane.Notify();
+		}
 
 		inline constexpr std::uint32_t kUnlisted = ~0u;
 		// An object's share in its plain entry.
 		inline constexpr std::uint8_t kShareListed = 1, kShareVisible = 2, kShareResidue = 4;
 
-		/** @brief The decode task's state. A pass visits only slots that can have changed, plus the objects those changes reach.
-		 * Only a reset, a camera cut or a refresh visits everything. */
+		/** @brief A pass visits only slots that can have changed and the objects those reach, except after a reset, a camera cut or a refresh. */
 		struct VisibilityDecode
 		{
 			struct Expiry
@@ -54,23 +82,23 @@ namespace SceneRenderer
 			std::uint32_t passedFrame = 0;                 // the newest frame a write pass was made for
 			bool restarted = false;                        // the verdicts began again since that pass
 			std::shared_ptr<const EntrySpace> candidates;  // the snapshot entryMembers indexes into
-			// Per root slot: class as last judged (0 not written, 1 owned, 2 wide), node, and the object slots under it.
+			// Per root slot: class as last judged (0 not written, 1 owned, 2 wide), node, and object slots.
 			std::vector<std::uint8_t> rootClass;
 			std::vector<const void*> rootNode;
 			std::vector<std::vector<std::uint32_t>> rootMembers;
-			// Per object slot: its root and plain entry with its place in each list, its share in the entry, and its last judged occupant.
+			// Per object slot: its root and plain entry with its place in each list, its share, and its last judged occupant.
 			std::vector<std::uint32_t> objectRoot, objectRootAt, objectEntry, objectEntryAt;
 			std::vector<std::uint8_t> objectShare;
 			std::vector<const void*> objectGeometry;
 			ankerl::unordered_dense::map<const void*, std::uint32_t> geometrySlot;
-			// Per plain entry: its object slots, and how many count as listed, in view, or engine residue.
+			// Per plain entry: its object slots, and how many count as each share.
 			std::vector<std::vector<std::uint32_t>> entryMembers;
 			std::vector<std::uint32_t> entryListed, entryVisible, entryResidue;
-			// CS_DCLF_STATS counters since the last line.
+			// CS_DCLF_STATS, since the last line.
 			std::uint64_t passes = 0, prepareNs = 0, visits = 0, wholePasses = 0;
 		};
 
-		/** @brief The decode task's state, made on first use. Only the decode task touches it. */
+		/** @brief Decode lane. */
 		VisibilityDecode& DecodeOf(Readback& a_readback)
 		{
 			if (!a_readback.decodeState)
@@ -78,7 +106,7 @@ namespace SceneRenderer
 			return *static_cast<VisibilityDecode*>(a_readback.decodeState.get());
 		}
 
-		/** @brief Clears the verdicts at a new reset epoch, whose first frame reports everything in view again. */
+		/** @brief A new reset epoch, whose first frame reports everything in view again. */
 		void StartAgain(Readback& a_readback, VisibilityDecode& a_decode)
 		{
 			a_readback.roots.assign(a_readback.roots.size(), {});
@@ -89,14 +117,14 @@ namespace SceneRenderer
 			a_decode.expiries.clear();
 		}
 
-		/** @brief Judge a_slot again once the window reaches a_frame, the frame it went out of view. */
+		/** @brief Judges a_slot again once the window reaches a_frame, when it went out of view. */
 		void Expire(VisibilityDecode& a_decode, std::uint32_t a_frame, std::uint32_t a_slot, bool a_root)
 		{
 			a_decode.expiries.push_back({ a_frame, a_slot, a_root });
 			std::push_heap(a_decode.expiries.begin(), a_decode.expiries.end(), std::greater<>{});
 		}
 
-		/** @brief Applies one batch to the verdicts, against its frame's tables. Each slot it touches is visited. True when they started again. */
+		/** @brief Applies a batch against its frame's tables and visits each slot it touches. True when the verdicts started again. */
 		bool Apply(Readback& a_readback, VisibilityDecode& a_decode, const Readback::Batch& a_batch)
 		{
 			const auto& tables = *a_batch.tables;
@@ -121,7 +149,7 @@ namespace SceneRenderer
 			for (const VisibilityEvent& event : a_batch.events) {
 				const bool visible = (event.bits & kVisibilityBitVisible) != 0;
 				if (event.kind == kVisibilityKindRoot) {
-					// Must match its listing in its frame's tables and be no older than the last applied event.
+					// It must match its listing in its frame's tables and be no older than the last applied event.
 					if (event.slot >= rootList.rows.size() || rootList.rows[event.slot].generation != event.generation || !rootList.nodes[event.slot] ||
 						frame < a_readback.rootApplied[event.slot]) {
 						++stale;
@@ -138,7 +166,7 @@ namespace SceneRenderer
 					root.visible = visible;
 					a_decode.roots.Add(event.slot);
 				} else {
-					// Also for a slot whose object is gone: the event that says so comes once, and the slot's next object starts from it.
+					// Also for a slot whose object is gone: that event comes once, and the slot's next object starts from it.
 					if (event.slot >= tables.objects.size() || frame < a_readback.objectApplied[event.slot]) {
 						++stale;
 						continue;
@@ -177,7 +205,7 @@ namespace SceneRenderer
 			Readback::Writes& list;
 		};
 
-		/** @brief Takes a_slot out of its owner's list. a_of holds each slot's owner and a_at its place there. */
+		/** @brief a_of holds each slot's owner and a_at its place in the owner's list. */
 		void Unlist(std::vector<std::vector<std::uint32_t>>& a_lists, std::vector<std::uint32_t>& a_of, std::vector<std::uint32_t>& a_at, std::uint32_t a_slot)
 		{
 			const std::uint32_t owner = a_of[a_slot];
@@ -234,7 +262,7 @@ namespace SceneRenderer
 				a_decode.entryMembers.resize(a_count);
 		}
 
-		/** @brief Sets an object's share in its plain entry. The entry is visited when its counts move. */
+		/** @brief The entry is visited when its counts move. */
 		void Share(VisibilityDecode& a_decode, std::uint32_t a_object, std::uint8_t a_share)
 		{
 			const std::uint8_t previous = a_decode.objectShare[a_object];
@@ -258,7 +286,7 @@ namespace SceneRenderer
 			a_decode.entries.Add(entry);
 		}
 
-		/** @brief Writes a root slot when it differs from the last ask. A changed class or node visits the objects under it. */
+		/** @brief A changed class or node visits the objects under it. */
 		void JudgeRoot(Pass& a_pass, std::uint32_t a_root)
 		{
 			auto& readback = a_pass.readback;
@@ -268,7 +296,7 @@ namespace SceneRenderer
 			const void* node = a_root < a_pass.roots ? rootList.nodes[a_root] : nullptr;
 			std::uint8_t rootClass = 0;
 			if (!node || a_root >= rootList.rows.size()) {
-				// Forget the last write so the slot writes again if it returns.
+				// So the slot writes again if it returns.
 				node = nullptr;
 				if (a_root < readback.rootWritten.size())
 					readback.rootWritten[a_root] = Readback::kWrittenNone;
@@ -292,7 +320,7 @@ namespace SceneRenderer
 			}
 			if (rootClass == decode.rootClass[a_root] && node == decode.rootNode[a_root])
 				return;
-			// Its geometry takes its class. Listing or unlisting a node as a fade root also flips its plain entry's geometry.
+			// Its geometry takes its class, and listing a node as a fade root flips its plain entry's geometry.
 			for (const std::uint32_t object : decode.rootMembers[a_root])
 				decode.objects.Add(object);
 			if (a_pass.candidates)
@@ -305,7 +333,6 @@ namespace SceneRenderer
 			decode.rootNode[a_root] = node;
 		}
 
-		/** @brief Indexes an object slot's geometry by node and records its place under its root. */
 		inline void IndexObject(VisibilityDecode& a_decode, std::uint32_t a_object, RE::BSGeometry* a_geometry, bool a_drawn, std::uint32_t a_root)
 		{
 			if (a_decode.objectGeometry[a_object] != a_geometry) {
@@ -367,12 +394,11 @@ namespace SceneRenderer
 			return out;
 		}
 
-		/** @brief Moves an object slot to its plain entry's list. A move takes its share out first. */
+		/** @brief A move takes its share out first. */
 		inline void ListUnderEntry(Pass& a_pass, std::uint32_t a_object, std::uint32_t a_entryOf)
 		{
 			auto& readback = a_pass.readback;
 			auto& decode = a_pass.decode;
-			// The cached entry holds only while the object is listed under it.
 			if (a_entryOf == kUnlisted && a_object < readback.objectEntryGeometry.size())
 				readback.objectEntryGeometry[a_object] = nullptr;
 			if (a_entryOf != decode.objectEntry[a_object]) {
@@ -385,7 +411,6 @@ namespace SceneRenderer
 			}
 		}
 
-		/** @brief Writes an object slot when it differs from the last ask, and lists it under its root and plain entry. */
 		void JudgeObject(Pass& a_pass, std::uint32_t a_object)
 		{
 			auto& readback = a_pass.readback;
@@ -400,8 +425,7 @@ namespace SceneRenderer
 			IndexObject(decode, a_object, geometry, drawn, root);
 			auto [objectClass, rootNode, entry, entryOf] = ClassifyObject(a_pass, a_object, geometry, drawn, root);
 			ListUnderEntry(a_pass, a_object, entryOf);
-			// A wide geometry DCLF does not draw in the main view, such as engine residue or shadow-only, gets no verdict.
-			// Its bit stays the engine cull's.
+			// A wide geometry DCLF does not draw in the main view (engine residue, shadow-only) keeps the engine cull's bit.
 			std::uint8_t share = 0;
 			if (objectClass == 2 && a_object < tables.objects.size() &&
 				(!(tables.objects[a_object].flags & kObjectMember) || (tables.objects[a_object].flags & (kObjectNoBindings | kObjectShadowOnly | kObjectFree)))) {
@@ -457,11 +481,11 @@ namespace SceneRenderer
 			a_pass.list.writes.push_back({ const_cast<void*>(node), node, visible, Readback::kWriteEntry, true });
 		}
 
-		/** @brief Visits the object slots changed since the last pass. Returns whether the pass must visit everything. */
+		/** @brief True when the pass must visit everything. */
 		bool VisitChangedObjects(VisibilityDecode& a_decode, const SceneTables& a_tables, bool a_full, std::uint32_t a_cut, bool a_cutPending)
 		{
 			bool everything = a_full;
-			// The log is invalidated whenever the slots are cleared, so the cursor can follow the log alone.
+			// Clearing the slots invalidates the log, so the cursor can follow it alone.
 			if (!a_decode.changes.Continues(a_tables.changeLog, 0u)) {
 				everything = true;
 				a_decode.changes.Restart(0u);
@@ -477,7 +501,7 @@ namespace SceneRenderer
 			return everything;
 		}
 
-		/** @brief Visits the plain entries the candidates moved, with their members before and after. */
+		/** @brief With their members before and after. */
 		void VisitMovedEntries(Readback& a_readback, VisibilityDecode& a_decode, const Readback::Batch& a_newest, std::uint32_t a_entries, bool& a_everything)
 		{
 			const EntrySpace* candidates = a_newest.candidates.get();
@@ -516,7 +540,7 @@ namespace SceneRenderer
 			}
 		}
 
-		/** @brief Visits the root rows the journal marked since the classes were judged. */
+		/** @brief The rows the journal marked since the classes were judged. */
 		void VisitMarkedRoots(VisibilityDecode& a_decode, const SceneTables& a_tables, const Api::RootListView& a_rootList, std::size_t a_roots, bool& a_everything)
 		{
 			if (a_everything || !a_decode.rootsHeld) {
@@ -541,7 +565,7 @@ namespace SceneRenderer
 			}
 		}
 
-		/** @brief Every root, object and plain entry slot, including those only the decoder still has state for. */
+		/** @brief Includes slots only the decoder still has state for. */
 		void VisitEverything(VisibilityDecode& a_decode, std::size_t a_roots, std::size_t a_objects, std::uint32_t a_entries)
 		{
 			for (std::size_t r = 0, end = std::max(a_roots, a_decode.rootClass.size()); r < end; ++r)
@@ -552,7 +576,7 @@ namespace SceneRenderer
 				a_decode.entries.Add(static_cast<std::uint32_t>(e));
 		}
 
-		/** @brief Logs the decode line every 300 passes (CS_DCLF_STATS) and resets its counters. */
+		/** @brief Every 300 passes (CS_DCLF_STATS). */
 		void ReportDecode(VisibilityDecode& a_decode)
 		{
 			if (++a_decode.passes >= 300) {
@@ -564,9 +588,10 @@ namespace SceneRenderer
 			}
 		}
 
-		/** @brief The kAccumulated writes that differ from the last ask, or all of them on a full write. Null when there is nothing to write.
-		 * A slot is visible if in view in either of the last two decoded frames or during an unanswered camera cut.
-		 * A root without a verdict yet is visible, an object without one is not. */
+		/**
+		 * @brief The kAccumulated writes that differ from the last ask, or all on a full write. Null for none. A slot is visible if in view in
+		 * either of the last two decoded frames or during an unanswered camera cut. A root without a verdict is visible, an object is not.
+		 */
 		Readback::Writes* PrepareWrites(Readback& a_readback, VisibilityDecode& a_decode, const Readback::Batch& a_newest, bool a_reset)
 		{
 			DCLF_ZONE("CS.DCLF.VisibilityPrepare");
@@ -574,7 +599,7 @@ namespace SceneRenderer
 			const auto& tables = *a_newest.tables;
 			const std::uint32_t cut = a_readback.cutFrame.load(std::memory_order_acquire);
 			const bool cutPending = cut && a_readback.decodedFrame < cut;
-			// The first batch at or after a cut rewrites everything. The main thread set every root at the cut and held back older clears.
+			// The main thread set every root at the cut and held back older clears, so the first batch after it rewrites everything.
 			const bool cutAnswered = cut && !cutPending && a_readback.cutAnswered != cut;
 			const bool full = a_reset || cutAnswered || a_readback.refreshWanted.exchange(false, std::memory_order_acq_rel);
 			if (cutAnswered)
@@ -611,7 +636,7 @@ namespace SceneRenderer
 			auto* list = new Readback::Writes();
 			list->frame = a_newest.frame;
 			Pass pass{ a_readback, a_decode, tables, rootList, candidates, entries, roots, objects, window, cutPending, full, *list };
-			// Roots first, since objects take their class. Objects next, since entries count their shares.
+			// In this order, since objects take their root's class and entries count their objects' shares.
 			for (const std::uint32_t r : a_decode.roots.list)
 				JudgeRoot(pass, r);
 			for (std::size_t k = 0; k < a_decode.objects.list.size(); ++k)
@@ -643,7 +668,7 @@ namespace SceneRenderer
 		using Engine::kFlagHidden;
 		using Engine::kObjectFlags;
 
-		/** @brief Main thread. Sets or clears one node's kAccumulated atomically, skipping the write when it is already right. */
+		/** @brief Main thread. Atomic, and no write when the bit is already right. */
 		void Store(Readback& a_readback, void* a_node, bool a_set, bool a_wide = false)
 		{
 			std::atomic_ref<std::uint32_t> flags(*reinterpret_cast<std::uint32_t*>(static_cast<std::byte*>(a_node) + kObjectFlags));
@@ -660,8 +685,10 @@ namespace SceneRenderer
 			}
 		}
 
-		/** @brief Main thread. Sets kAccumulated on the nodes between a visible geometry and its root, since receivers test every level.
-		 * Set only, as a stale bit above an out-of-view geometry is harmless. Written only if the chain reaches the root. */
+		/**
+		 * @brief Main thread. Sets kAccumulated from a visible geometry up to its root, since receivers test every level. Never clears, as a stale
+		 * bit above an out-of-view geometry is harmless. Writes only if the chain reaches the root.
+		 */
 		void SetChain(Readback& a_readback, RE::NiAVObject* a_geometry, const void* a_root)
 		{
 			auto& chain = a_readback.chain;
@@ -682,7 +709,7 @@ namespace SceneRenderer
 			}
 		}
 
-		/** @brief Main thread. Sets kAccumulated on the object root's non-hidden children, as DrawWorld_BuildSceneLists does each frame. */
+		/** @brief Main thread, each frame, as DrawWorld_BuildSceneLists does (AE 36643). */
 		void CellRoots(Readback& a_readback)
 		{
 			const auto* shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
@@ -693,8 +720,8 @@ namespace SceneRenderer
 			auto* objectRoot = root ? root->AsNode() : nullptr;
 			if (!objectRoot || Engine::IsHidden(objectRoot))
 				return;
-			// Matches DrawWorld_BuildSceneLists (AE 36643). In an exterior it sets every non-hidden child from the third on.
-			// Children 0 and 1 are list entries whose bit the list cull owns. In an interior only the cell's 3D is a cell root.
+			// In an exterior every non-hidden child of the object root from the third on, since the list cull owns the bits of 0 and 1. In an
+			// interior only the cell's 3D.
 			const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
 			auto* interior = tes ? tes->interiorCell : nullptr;
 			const auto* loaded = interior ? interior->GetRuntimeData().loadedData : nullptr;
@@ -716,11 +743,10 @@ namespace SceneRenderer
 			}
 		}
 
-		/** @brief Render thread, once a region's run is done and before the next one is submitted. Copies the region's events into a
-		 * batch if its copy was found. */
-		void Harvest(Readback& a_readback, Readback::Armed&& a_armed, const org::RunReadback::ListRead& a_read)
+		/** @brief Render thread, once a region's run is done and before the next one is submitted. */
+		void Harvest(std::vector<Readback::Batch*>& a_harvested, Readback::Armed&& a_armed, const org::RunReadback::ListRead& a_read)
 		{
-			// Events past the list's end are appended again next frame, and the list grows.
+			// Events past the list's end come again next frame, and the list grows.
 			if (a_read.words) {
 				auto* batch = new Readback::Batch();
 				batch->frame = a_armed.frame;
@@ -732,77 +758,64 @@ namespace SceneRenderer
 				batch->complete = a_read.count <= a_read.capacity;
 				const auto* list = reinterpret_cast<const VisibilityEvent*>(a_read.words + kVisibilityEventHeaderWords);
 				batch->events.assign(list, list + std::min(a_read.count, a_read.capacity));
-				a_readback.pending.push_back(batch);
+				a_harvested.push_back(batch);
 			}
-			// Without words no readback ran for that frame, so the GPU reports its changes next frame.
+			// Without words the GPU reports the frame's changes next frame.
 		}
 
-		/** @brief Render thread. Harvests the regions whose GPU work is done, so none keeps its scene until its run commits again. */
+		/** @brief Render thread. So no region keeps its scene until its run commits again. */
 		void HarvestCompleted(Readback& a_readback)
 		{
 			a_readback.armed.Submitted([] { return ::RenderGraph::Frame::Retirement::SubmittedPoint(); });
+			std::vector<Readback::Batch*> harvested;
 			a_readback.armed.TakeCompleted(::RenderGraph::Frame::Retirement::Clock()->Completed(), [&](std::uint32_t a_region, Readback::Armed&& a_armed) {
-				a_readback.list->ReadList(a_region, [&](const org::RunReadback::ListRead& a_read) { Harvest(a_readback, std::move(a_armed), a_read); });
+				a_readback.list->ReadList(a_region, [&](const org::RunReadback::ListRead& a_read) { Harvest(harvested, std::move(a_armed), a_read); });
 			});
+			PostVisibility(a_readback, harvested);
 		}
 	}
 
 	namespace
 	{
-		/** @brief Render thread. Releases the last task's decoded batches. */
-		void ReleaseDecoded(Readback& a_readback)
+		/** @brief The decode lane's pass. */
+		void DecodePending()
 		{
-			auto* batch = a_readback.decoded.TakeAll();
-			while (batch) {
-				auto* following = batch->next;
-				delete batch;
-				batch = following;
-			}
-		}
-
-		/** @brief Render thread. Hands the harvested batches to one decode task on DCLF's executor. Only one runs at a time. */
-		void Dispatch(const std::shared_ptr<Readback>& a_readback)
-		{
-			auto& readback = *a_readback;
-			if (bool idle = false; !readback.running.compare_exchange_strong(idle, true, std::memory_order_acq_rel)) {
-				readback.busy.fetch_add(1, std::memory_order_relaxed);
+			const auto held = CurrentReadback();
+			if (!held)
 				return;
-			}
-			if (readback.pending.empty()) {
-				readback.running.store(false, std::memory_order_release);
-				readback.running.notify_all();
+			auto& readback = *held;
+			std::vector<std::unique_ptr<Readback::Batch>> batches;
+			readback.inbox.Drain([&](Readback::Batch* a_batch) { batches.emplace_back(a_batch); });
+			const std::uint32_t ended = readback.endedFrame.load(std::memory_order_acquire);
+			std::erase_if(batches, [&](const auto& a_batch) { return a_batch->frame <= ended; });
+			if (batches.empty())
 				return;
+			DCLF_ZONE("CS.DCLF.VisibilityDecode");
+			std::ranges::stable_sort(batches, {}, [](const auto& a_batch) { return a_batch->frame; });
+			auto& state = DecodeOf(readback);
+			const auto start = std::chrono::steady_clock::now();
+			for (const auto& batch : batches) {
+				// A GPU frame's batch can arrive after the CPU batch that began the verdicts again.
+				if (batch->frame < state.startedFrame)
+					readback.stale.fetch_add(batch->events.size(), std::memory_order_relaxed);
+				else
+					state.restarted = Apply(readback, state, *batch) || state.restarted;
 			}
-			auto batches = std::exchange(readback.pending, {});
-			std::stable_sort(batches.begin(), batches.end(), [](const auto* a_a, const auto* a_b) { return a_a->frame < a_b->frame; });
-			auto decode = [readback = a_readback, batches = std::move(batches)] {
-				DCLF_ZONE("CS.DCLF.VisibilityDecode");
-				auto& state = DecodeOf(*readback);
-				const auto start = std::chrono::steady_clock::now();
-				for (auto* batch : batches) {
-					// A GPU frame's batch can arrive after the CPU batch that began the verdicts again. Its verdicts are over.
-					if (batch->frame < state.startedFrame)
-						readback->stale.fetch_add(batch->events.size(), std::memory_order_relaxed);
-					else
-						state.restarted = Apply(*readback, state, *batch) || state.restarted;
+			// Never back to older tables: the next newer pass judges what a late batch marked.
+			if (batches.back()->frame >= state.passedFrame) {
+				state.passedFrame = batches.back()->frame;
+				if (auto* writes = PrepareWrites(readback, state, *batches.back(), std::exchange(state.restarted, false))) {
+					const std::uint32_t frame = writes->frame;
+					readback.writes.Push(writes);
+					// The world may have ended since the check above. Then either this or LeaveWorldVisibility sees the other's part, and no list
+					// holds the old world's tables through a load.
+					std::atomic_thread_fence(std::memory_order_seq_cst);
+					if (frame <= readback.endedFrame.load(std::memory_order_relaxed))
+						DropWrites(readback);
 				}
-				// A pass never goes back to older tables: what a late batch marked is judged by the next newer one.
-				if (batches.back()->frame >= state.passedFrame) {
-					state.passedFrame = batches.back()->frame;
-					if (auto* writes = PrepareWrites(*readback, state, *batches.back(), std::exchange(state.restarted, false)))
-						readback->writes.Push(writes);
-				}
-				// Back to the render thread, which releases their tables.
-				for (auto* batch : batches)
-					readback->decoded.Push(batch);
-				readback->decodeNs.fetch_add(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
-					std::memory_order_relaxed);
-				readback->running.store(false, std::memory_order_release);
-				readback->running.notify_all();
-			};
-			if (!::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu, "visibility decode",
-					[decode = std::move(decode)](const auto&) { decode(); }))
-				::RenderGraph::Fatal("Drawcall Limit Fix", "the visibility decode was refused by DCLF's executor");
+			}
+			readback.decodeNs.fetch_add(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
+				std::memory_order_relaxed);
 		}
 	}
 
@@ -814,16 +827,17 @@ namespace SceneRenderer
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host)
 			return;
-		// Reads the run's region if its last run was not harvested yet (it is done: the lease retired), and stamps this run.
-		const std::size_t harvested = readback.pending.size();
+		// Reads the region if its last run was not harvested yet. The lease retired, so that run is done.
+		std::vector<Readback::Batch*> harvested;
 		const auto commit = readback.list->CommitList(org::host::CurrentRun(*host), [&](const org::RunReadback::ListRead& a_read) {
 			if (auto last = readback.armed.Take(a_read.region))
-				Harvest(readback, std::move(*last), a_read);
+				Harvest(harvested, std::move(*last), a_read);
 		});
+		PostVisibility(readback, harvested);
 		const std::uint32_t frameSlot = commit.region;
 		if (frameSlot >= readback.armed.Size())
 			return;
-		// A reported-words version the decoder has not followed is zero-filled from growth. Only one of the two may be new, so both start again.
+		// A version the decoder has not followed is zero-filled from growth. Both start again, even if only one is new.
 		auto& followed = a_scene.visibilityReportedFollowed;
 		const auto &roots = Adopted().Of(a_scene.visibilityRootReported), &objects = Adopted().Of(a_scene.visibilityObjectReported);
 		if (!followed[0].Holds(roots) || !followed[1].Holds(objects)) {
@@ -831,10 +845,10 @@ namespace SceneRenderer
 			followed[1].Filled(objects);
 			++readback.resetEpoch;
 		}
-		// After CPU frames the reported words are of the last GPU frame, not of what the decoder last heard.
-		if (std::exchange(readback.cpuReported, false))
+		// After CPU frames the reported words are the last GPU frame's.
+		if (readback.cpuReported.exchange(false, std::memory_order_acq_rel))
 			++readback.resetEpoch;
-		// A zero count, the run's stamp, which the read matches, and the reset epoch, which the pass reads.
+		// A zero count, the run's stamp, which the read matches, and the reset epoch for the pass.
 		const std::uint32_t header[kVisibilityEventHeaderWords]{ 0u, commit.stamp, readback.resetEpoch, 0u };
 		a_uploads(a_scene.visibilityEvents, header, sizeof(header), 0);
 		VisibilityReadback::Armed armed;
@@ -845,35 +859,29 @@ namespace SceneRenderer
 		armed.retirement = Scene::FrameView::Get().InstalledRetirement();
 		armed.candidates = Scene::FrameView::Get().GetEntryCandidates();
 		readback.armed.Arm(frameSlot, std::move(armed));
-		// Decode a harvested batch now so its writes reach the next Main::Update, a frame sooner.
-		if (readback.pending.size() > harvested)
-			Dispatch(a_scene.visibilityReadback);
 	}
 
 	void Draws::PostCpuVisibility(VisibilityReadback::Batch* a_batch)
 	{
-		cpuVisibility.Push(a_batch);
+		// Without a readback nobody reads the verdicts.
+		const auto readback = CurrentReadback();
+		if (!readback) {
+			delete a_batch;
+			return;
+		}
+		readback->cpuReported.store(true, std::memory_order_release);
+		PostVisibility(*readback, { &a_batch, 1 });
+	}
+
+	void Draws::AdoptVisibilityReadback(const std::shared_ptr<VisibilityReadback>& a_readback)
+	{
+		currentReadback.Publish(std::make_shared<const std::weak_ptr<Readback>>(a_readback));
 	}
 
 	void IndirectDraws::KickVisibilityReadback()
 	{
-		// CPU batches join the harvested ones. Without a readback they are freed here.
-		for (auto* batch = cpuVisibility.TakeAll(); batch;) {
-			auto* following = batch->next;
-			batch->next = nullptr;
-			if (impl->scene && impl->scene->visibilityReadback) {
-				impl->scene->visibilityReadback->pending.push_back(batch);
-				impl->scene->visibilityReadback->cpuReported = true;
-			} else {
-				delete batch;
-			}
-			batch = following;
-		}
-		if (!impl->scene || !impl->scene->visibilityReadback)
-			return;
-		HarvestCompleted(*impl->scene->visibilityReadback);
-		ReleaseDecoded(*impl->scene->visibilityReadback);
-		Dispatch(impl->scene->visibilityReadback);
+		if (impl->scene && impl->scene->visibilityReadback)
+			HarvestCompleted(*impl->scene->visibilityReadback);
 	}
 
 	void IndirectDraws::LeaveWorldVisibility()
@@ -881,19 +889,16 @@ namespace SceneRenderer
 		if (!impl->scene || !impl->scene->visibilityReadback)
 			return;
 		auto& r = *impl->scene->visibilityReadback;
-		// The next world gives the slots to other objects, and what the frames below reported is dropped unread.
+		// The next world gives the slots to other objects.
 		++r.resetEpoch;
 		Direct::RestartCpuVisibility();
 		r.armed.Clear();
-		for (auto* batch : r.pending)
-			delete batch;
-		r.pending.clear();
-		ReleaseDecoded(r);
-		for (auto* batch = cpuVisibility.TakeAll(); batch;) {
-			auto* following = batch->next;
-			delete batch;
-			batch = following;
-		}
+		// Before the drain, so a batch that a late cull posts after it is dropped by the lane.
+		r.endedFrame.store(Scene::FrameView::Get().SceneStep(), std::memory_order_release);
+		std::atomic_thread_fence(std::memory_order_seq_cst);
+		r.inbox.Drain([](Readback::Batch* a_batch) { delete a_batch; });
+		// The lane may have decoded the last frame after LeaveWorldWrites. The next world's first list is a full one.
+		DropWrites(r);
 	}
 
 	void IndirectDraws::LeaveWorldWrites()
@@ -901,15 +906,10 @@ namespace SceneRenderer
 		if (!impl->scene || !impl->scene->visibilityReadback)
 			return;
 		auto& r = *impl->scene->visibilityReadback;
-		for (auto* list = r.writes.TakeInOrder(); list;) {
-			auto* following = list->next;
-			delete list;
-			list = following;
-		}
+		DropWrites(r);
 		r.writtenTables.reset();
 		r.writtenRoots = {};
 		r.writtenCandidates.reset();
-		// The writes dropped here are wanted again in full.
 		r.refreshWanted.store(true, std::memory_order_release);
 	}
 
@@ -917,7 +917,7 @@ namespace SceneRenderer
 	{
 		if (!impl->scene || !impl->scene->visibilityReadback)
 			return;
-		// The two halves note cuts, and the render half may be an update behind.
+		// Both halves note cuts, and the render half may be an update behind.
 		Util::AtomicMax(impl->scene->visibilityReadback->cutFrame, a_frame);
 		impl->scene->visibilityReadback->cuts.fetch_add(1, std::memory_order_relaxed);
 	}
@@ -928,17 +928,19 @@ namespace SceneRenderer
 			return;
 		auto& r = *impl->scene->visibilityReadback;
 		const auto start = std::chrono::steady_clock::now();
-		// In push order, which is frame order.
+		// In frame order.
 		Readback::Writes* ordered = r.writes.TakeInOrder();
 		const std::uint32_t cut = r.cutFrame.load(std::memory_order_acquire);
 		const bool wrote = ordered != nullptr;
 		for (auto* list = ordered; list;) {
-			// A batch older than the last cut applies sets only. The full write after the cut restores the clears.
+			// Sets only. The full write after the cut restores the clears.
 			const bool beforeCut = cut && list->frame < cut;
-			// Its nodes stay alive while it holds its publication's retirement node. If the publication was released anyway, which is a defect,
-			// it writes nothing and asks for a full write.
+			// Its nodes live while it holds its publication's retirement node. If the publication was released anyway (a defect), it writes nothing
+			// and asks for a full write.
 			const bool alive = EngineReleases::Alive(list->publication);
-			const std::uint32_t age = Scene::FrameView::Get().SceneStep() - list->frame;
+			// The render thread may have begun the next frame already, whose verdict is not late.
+			const auto step = Scene::FrameView::Get().SceneStep();
+			const std::uint32_t age = step > list->frame ? step - list->frame : 0;
 			Util::AtomicMax(r.writeAgeMax, age);
 			if (!alive) {
 				static std::uint32_t expiredLogged = 0;
@@ -959,7 +961,7 @@ namespace SceneRenderer
 				Store(r, write.node, write.set, write.wide);
 				if (write.kind != Readback::kWriteGeometry) {
 					r.rootVerdicts.insert_or_assign(write.node, write.set);
-					// An owned root with controllers, such as a water wheel or windmill: the animation gate reads this bit.
+					// A root with controllers, such as a water wheel: the animation gate reads this bit.
 					if (const auto* root = static_cast<const RE::NiAVObject*>(write.node); !write.wide && root->GetControllers())
 						(write.set ? r.animatedSet : r.animatedCleared).fetch_add(1, std::memory_order_relaxed);
 				} else if (write.set) {
@@ -971,11 +973,11 @@ namespace SceneRenderer
 			delete list;
 			list = following;
 		}
-		// The installed publication's tables and candidates, alive while installed. Replaced every call, so nothing older is kept past a frame.
+		// Replaced every call, so nothing older is kept past a frame.
 		r.writtenTables = Scene::FrameView::Get().AcceptedTables();
 		r.writtenRoots = r.writtenTables ? Extensions::RootListOf(*r.writtenTables) : Api::RootListView{};
 		r.writtenCandidates = Scene::FrameView::Get().GetEntryCandidates();
-		// On a new camera cut, set every listed root, its geometry and the plain entry roots visible now.
+		// Everything listed is visible at a new camera cut.
 		if (cut && r.cutWritten != cut && r.writtenTables) {
 			r.cutWritten = cut;
 			const auto& tables = *r.writtenTables;
@@ -1015,7 +1017,7 @@ namespace SceneRenderer
 				SetChain(r, geometry, entryNode);
 			}
 		}
-		// Every 60th write pass, forget verdicts of roots no longer listed.
+		// Forget verdicts of roots no longer listed.
 		if (wrote && ++r.verdictPrunes >= 60) {
 			r.verdictPrunes = 0;
 			for (auto it = r.rootVerdicts.begin(); it != r.rootVerdicts.end();)
@@ -1046,7 +1048,7 @@ namespace SceneRenderer
 		const auto it = r.rootVerdicts.find(a_root);
 		if (it == r.rootVerdicts.end())
 			return false;
-		// Must still be listed, so a kept verdict for a freed node cannot answer for another at its address.
+		// Still listed, so a kept verdict for a freed node cannot answer for another at its address.
 		if (!(r.writtenTables && r.writtenRoots.Contains(a_root)) &&
 			!(r.writtenCandidates && r.writtenCandidates->entries.contains(static_cast<const RE::NiAVObject*>(a_root))))
 			return false;

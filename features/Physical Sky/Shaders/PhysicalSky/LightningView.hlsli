@@ -6,7 +6,7 @@ struct LightningSegment
 	float4 start;
 	float4 end;
 };
-// The segments latch: LightningSegment at a 32-byte stride, physSkyData.lightningControl.z of them (at most 128).
+// LightningSegment at a 32-byte stride, lightningControl.z of them (at most 128).
 struct OrgLightningSegments
 {
 	LightningSegment operator[](uint a_index) { return OrgLatch_LightningSegments.Load<LightningSegment>(OrgOffset_LightningSegments + a_index * 32u); }

@@ -89,9 +89,7 @@ From the least effort to the most:
    placement rows, palettes and textures the frame draws with.
 4. **A readback of your own,** for a value no report has. Write the value to a small buffer in the shader and copy it out with
    `org::RunReadback` (`extern/OpenRenderGraph/include/Render/RunReadback.h`).
-    - The copy belongs to the graph's kept recordings, and the CPU reads it when the same slot runs again, some frames later.
-      Nothing waits for the GPU. Never add a map or a flush that waits: it hides the timing faults you are looking for.
-    - Every result has a stamp that says which run wrote it. Compare it before you believe a value.
+    - [Readback](./org-passes.md#10-readback) has the rules. Never add a map or a flush that waits: it hides the timing faults you are looking for.
     - Examples: `Diagnostics/Draws/CullCounters.cpp` (DCLF) and the wrapper in `PostProcessing/PostEffect.h`.
     - Keep it in your branch only, or behind a switch.
 5. **RenderDoc** captures the next frame from its panel in the menu, if your version supports the device's descriptor extensions.
@@ -161,38 +159,21 @@ resource` names the pass, the binding and the slot: a kept list was not recorded
 
 ## Address Library audit
 
-`tools/re/address_audit.py` checks every Address Library id the source uses against each runtime's library before a game runs.
-CommonLib stops the game at the lookup of an id the running library lacks, and a 1.7.104 id that is only missing on 1.7.104
-shows up on that runtime alone. The GOG build (1.6.1179) takes every AE branch, so it looks up every AE id; its library names a few
-functions by other ids.
+CommonLib stops the game at the lookup of an id that the running game version's library lacks. `tools/re/address_audit.py` checks every id the source uses
+against each version's library before a game runs:
 
 ```bash
 python tools/re/address_audit.py --library-dir "<MO2 instance>/mods/Address Library for SKSE Plugins/SKSE/Plugins"
-python tools/re/address_audit.py --se version-1-5-97-0.bin --ae versionlib-1-6-1170-0.bin --ae17 versionlib-1-7-104-0.bin \
-    --gog versionlib-1-6-1179-0.bin
-python tools/re/address_audit.py --forms-only   # no libraries: only that every id use is in a form the tool reads
+python tools/re/address_audit.py --forms-only    # no libraries: only that every id use is in a form the tool reads
 ```
 
-`CS_ADDRESS_LIBRARY` (folders separated by `;` on Windows) also names where the bins are. A runtime with no library is skipped
-with a note, `--require se,ae,ae17,gog` makes that an error, and `--list` prints every id use with its runtimes.
+The comment at its top lists the options, the forms it reads and the runtimes each id is looked up on. It reports an id it can't read, so add a new form to
+the tool. The `address-audit` pre-commit hook and `tests/test_address_audit.py` check the forms everywhere, and the ids where `CS_ADDRESS_LIBRARY` names
+the libraries. CI has none: they are not in the repository.
 
-- **What it reads.** `REL::RelocationID`/`RELOCATION_ID` (SE, AE; AE 1.7.104 looks up the AE id), `REL::VariantID`, DCLF's
-  `Engine::Offset { {ae}, {se}, {ae17} }` (1.7.104 falls back to the AE id when `ae17` is empty), helpers whose integer
-  parameters are named `a_se`/`a_ae`/`a_ae1799` (or template parameters `Se`/`Ae`) and reach a lookup, the struct tables in its
-  `TABLES` list, bare `REL::ID(n)` with the runtimes `BARE_IDS` gives it, and SceneWriterFramework's per-runtime hook tables.
-- **Unread uses fail.** A lookup with an id the tool cannot read (a non-literal argument outside a helper or a listed table, a
-  bare `REL::ID` not in `BARE_IDS`, an `Engine::Offset` id that is not a literal or a file constant) is reported as unread, so a
-  new form is added to the tool before it can hide a miss. Helper calls whose ids are not literals (or a literal plus a bounded
-  loop index) are not read.
-- **Where it runs.** The `address-audit` pre-commit hook and `tests/test_address_audit.py`
-  (PR Python tests) check the forms everywhere, and the ids too where `CS_ADDRESS_LIBRARY` is set. CI has no libraries: they
-  are not in the repo.
-- **A miss.** Find the function or global on that runtime (Ghidra, or a byte match against the other
-  runtime's code) and give its id: `Engine::Offset`'s third slot, or `Util::VersionedRelocation::ResolveID(se, ae, ae1799)`.
-  There is no exemption list; a bare `REL::ID` behind a runtime branch lists only the runtimes that reach it in `BARE_IDS`.
-  A miss on GOG alone: pick the GOG id in the source when `Util::Runtime::IsGog()`, and name the pair in `GOG_RENAMED`.
-- `--commonlib` also lists CommonLib's own ids that a library lacks. It is information only: most of those functions are never
-  called, and as many are missing from AE 1.6.1170's library as from 1.7.104's.
+**A miss.** Find the function or global on that runtime (Ghidra, or a byte match against the other runtime's code) and give its id: `Engine::Offset`'s third
+slot, or `Util::VersionedRelocation::ResolveID(se, ae, ae1799)`. There is no exemption list; a bare `REL::ID` behind a runtime branch lists only the runtimes
+that reach it in `BARE_IDS`. A miss on GOG alone: pick the GOG id in the source when `Util::Runtime::IsGog()`, and name the pair in `GOG_RENAMED`.
 
 ## Reporting a result
 

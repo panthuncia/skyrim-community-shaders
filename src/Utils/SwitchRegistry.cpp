@@ -51,18 +51,9 @@ namespace SwitchRegistry
 
 	std::string_view KindName(Kind a_kind)
 	{
-		switch (a_kind) {
-		case Kind::Feature:
-			return "feature";
-		case Kind::Parity:
-			return "parity";
-		case Kind::Diagnostic:
-			return "diagnostic";
-		case Kind::Test:
-			return "test";
-		default:
-			return "other";
-		}
+		static constexpr std::string_view kNames[] = { "feature", "parity", "diagnostic", "test", "other" };
+		static_assert(std::size(kNames) == static_cast<std::size_t>(Kind::Other) + 1);
+		return kNames[static_cast<std::size_t>(a_kind)];
 	}
 
 	Known Check(std::string_view a_name)

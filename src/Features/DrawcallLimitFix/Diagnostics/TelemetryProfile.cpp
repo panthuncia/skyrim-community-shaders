@@ -1,5 +1,4 @@
-// The diagnostic capture's frames as a BasicTelemetry session. Nothing else starts a session, so the graph's scopes record nothing without
-// this. It writes capture.frames.csv, .scopes.csv, .threads.csv and .stalls.csv, and logs a frame time summary.
+// Nothing else starts a BasicTelemetry session, so the graph's scopes record nothing without this.
 
 #include "TelemetryProfile.h"
 #include "Utils/Zones.h"
@@ -82,7 +81,6 @@ namespace DCLF::Diagnostics
 				logger::warn("[DCLF] telemetry: dropped {} stall events and {} contended scope samples", a_snapshot.droppedEvents, a_snapshot.droppedContendedScopeSamples);
 		}
 
-		/** @brief DCLF's zones by thread, to capture.threads.csv and the log. */
 		void WriteThreads(const std::filesystem::path& a_dir)
 		{
 			auto rows = basic_telemetry::TakeTallies();

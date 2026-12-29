@@ -17,8 +17,7 @@ namespace GpuTimingSource
 {
 	namespace
 	{
-		// Ranges below this average time a frame are left out of the event log.
-		constexpr double kMinLoggedMs = 0.003;
+		constexpr double kMinLoggedMs = 0.003;  // average ms a frame
 
 		struct Totals
 		{
@@ -27,25 +26,43 @@ namespace GpuTimingSource
 			double inclusive = 0.0;
 			double self = 0.0;
 			std::uint64_t count = 0;
+
+			void Add(double a_inclusive, double a_self)
+			{
+				inclusive += a_inclusive;
+				self += a_self;
+				++count;
+			}
 		};
 
-		// The event timers' graph view. Render thread only.
-		struct Events
+		struct TotalsByName
 		{
-			std::uint32_t interval = 0;
 			std::vector<std::string> names;  // in the order first seen
 			std::unordered_map<std::string, std::size_t> index;
 			std::vector<Totals> totals;
-			// Per stage and queue, the self time along the queue and the summed range time.
-			std::vector<std::string> stageNames;
-			std::unordered_map<std::string, std::size_t> stageIndex;
-			std::vector<Totals> stageTotals;
+
+			Totals& Of(const std::string& a_name, Queue a_queue, RangeKind a_kind)
+			{
+				const auto [at, inserted] = index.try_emplace(a_name, names.size());
+				if (inserted) {
+					names.push_back(a_name);
+					totals.push_back({ a_queue, a_kind });
+				}
+				return totals[at->second];
+			}
+		};
+
+		/** @brief The event timers' graph view. Render thread. */
+		struct Events
+		{
+			std::uint32_t interval = 0;
+			TotalsByName ranges;
+			TotalsByName stages;  // per stage and queue
 			std::array<double, 3> busyMs{};
 			double graphicsSpanMs = 0.0;
 			std::uint32_t frames = 0;
 			std::uint64_t dropped = 0;
-			// Window 0 is the interval's. A window labelled "-" is not logged.
-			std::vector<std::string> labels{ std::string{} };
+			std::vector<std::string> labels{ std::string{} };  // 0 is the interval's; "-" is not logged
 			std::uint32_t collecting = 0;
 		};
 
@@ -79,7 +96,6 @@ namespace GpuTimingSource
 			}
 		}
 
-		/** @brief From a range with a length, else a_fallback. */
 		double MsPerTick(const std::vector<const Range*>& a_ranges, double a_fallback)
 		{
 			for (const auto* range : a_ranges)
@@ -90,14 +106,9 @@ namespace GpuTimingSource
 
 		void ResetEvents(Events& a_events)
 		{
-			for (auto& total : a_events.totals) {
-				total.inclusive = total.self = 0.0;
-				total.count = 0;
-			}
-			for (auto& total : a_events.stageTotals) {
-				total.inclusive = total.self = 0.0;
-				total.count = 0;
-			}
+			for (auto* byName : { &a_events.ranges, &a_events.stages })
+				for (auto& total : byName->totals)
+					total = { total.queue, total.kind };
 			a_events.busyMs = {};
 			a_events.graphicsSpanMs = 0.0;
 			a_events.frames = 0;
@@ -114,21 +125,21 @@ namespace GpuTimingSource
 				label.empty() ? std::string{} : fmt::format("window '{}': ", label), a_events.frames, a_events.dropped, a_events.graphicsSpanMs / frames,
 				a_events.busyMs[0] / frames, a_events.busyMs[1] / frames, a_events.busyMs[2] / frames);
 			double stageSelf = 0.0;
-			for (std::size_t i = 0; i < a_events.stageNames.size(); ++i) {
-				const auto& total = a_events.stageTotals[i];
+			for (std::size_t i = 0; i < a_events.stages.names.size(); ++i) {
+				const auto& total = a_events.stages.totals[i];
 				if (!total.count)
 					continue;
 				stageSelf += total.queue == Queue::Graphics ? total.self : 0.0;
 				text += fmt::format("\n    stage {:>6.3f} {:>6.3f} {:>5.1f}  [{}] {}", total.self / frames, total.inclusive / frames,
-					static_cast<double>(total.count) / frames, QueueName(total.queue), a_events.stageNames[i]);
+					static_cast<double>(total.count) / frames, QueueName(total.queue), a_events.stages.names[i]);
 			}
 			text += fmt::format("\n    stages on the graphics queue, self: {:.3f} ms a frame", stageSelf / frames);
-			for (std::size_t i = 0; i < a_events.names.size(); ++i) {
-				const auto& total = a_events.totals[i];
+			for (std::size_t i = 0; i < a_events.ranges.names.size(); ++i) {
+				const auto& total = a_events.ranges.totals[i];
 				if (total.inclusive / frames < kMinLoggedMs)
 					continue;
 				text += fmt::format("\n    {:>6.2f} {:>6.2f} {:>5.1f}  {}[{}{}] {}", total.inclusive / frames, total.self / frames, static_cast<double>(total.count) / frames,
-					total.kind == RangeKind::Sub ? "  " : "", QueueName(total.queue), total.kind == RangeKind::Barrier ? " barriers" : "", a_events.names[i]);
+					total.kind == RangeKind::Sub ? "  " : "", QueueName(total.queue), total.kind == RangeKind::Barrier ? " barriers" : "", a_events.ranges.names[i]);
 			}
 			logger::info("{}", text);
 			ResetEvents(a_events);
@@ -136,14 +147,6 @@ namespace GpuTimingSource
 
 		void AddEventFrame(Events& a_events, const Frame& a_frame)
 		{
-			auto totalOf = [&](const Range& a_range) -> Totals& {
-				const auto [at, inserted] = a_events.index.try_emplace(a_range.name, a_events.names.size());
-				if (inserted) {
-					a_events.names.push_back(a_range.name);
-					a_events.totals.push_back({ a_range.queue, a_range.kind });
-				}
-				return a_events.totals[at->second];
-			};
 			for (std::uint32_t q = 0; q < 3; ++q) {
 				const auto queue = static_cast<Queue>(q);
 				std::vector<const Range*> ranges;
@@ -153,17 +156,13 @@ namespace GpuTimingSource
 				if (ranges.empty())
 					continue;
 				const double msPerTick = MsPerTick(ranges, a_frame.graphicsMsPerTick);
-				// Sub-ranges sit inside their pass's range, so they get their own row and stay out of the queue's walk.
+				// Sub-ranges sit inside their pass's range, so they stay out of the queue's walk.
 				std::vector<const Range*> top;
 				for (const auto* range : ranges) {
-					if (range->kind == RangeKind::Sub) {
-						auto& total = totalOf(*range);
-						total.inclusive += range->ms;
-						total.self += range->ms;
-						++total.count;
-					} else {
+					if (range->kind == RangeKind::Sub)
+						a_events.ranges.Of(range->name, queue, range->kind).Add(range->ms, range->ms);
+					else
 						top.push_back(range);
-					}
 				}
 				if (top.empty())
 					continue;
@@ -171,24 +170,12 @@ namespace GpuTimingSource
 				std::uint64_t previousEnd = top.front()->beginTick;
 				double busy = 0.0;
 				for (const auto* range : top) {
-					auto& total = totalOf(*range);
 					const std::uint64_t from = std::max(previousEnd, range->beginTick);
 					const double self = range->endTick > from ? static_cast<double>(range->endTick - from) * msPerTick : 0.0;
-					total.inclusive += static_cast<double>(range->endTick - range->beginTick) * msPerTick;
-					total.self += self;
-					++total.count;
-					{
-						const std::string stage = fmt::format("{}{}", range->stage ? range->stage : "(no stage)", queue == Queue::Graphics ? "" : " (async)");
-						const auto [at, inserted] = a_events.stageIndex.try_emplace(stage, a_events.stageNames.size());
-						if (inserted) {
-							a_events.stageNames.push_back(stage);
-							a_events.stageTotals.push_back({ queue, RangeKind::Pass });
-						}
-						auto& stageTotal = a_events.stageTotals[at->second];
-						stageTotal.inclusive += static_cast<double>(range->endTick - range->beginTick) * msPerTick;
-						stageTotal.self += self;
-						++stageTotal.count;
-					}
+					const double inclusive = static_cast<double>(range->endTick - range->beginTick) * msPerTick;
+					a_events.ranges.Of(range->name, queue, range->kind).Add(inclusive, self);
+					const auto stage = fmt::format("{}{}", range->stage ? range->stage : "(no stage)", queue == Queue::Graphics ? "" : " (async)");
+					a_events.stages.Of(stage, queue, RangeKind::Pass).Add(inclusive, self);
 					busy += self;
 					previousEnd = std::max(previousEnd, range->endTick);
 				}
@@ -209,7 +196,7 @@ namespace GpuTimingSource
 			}
 			events.dropped += a_dropped;
 			for (const auto& frame : a_state.completed) {
-				// Frames come in order, so a later window's first frame means the one before is complete.
+				// Frames come in order, so the window before is complete.
 				if (frame.window != events.collecting) {
 					if (events.labels[events.collecting] != "-")
 						LogEvents(events);
@@ -270,7 +257,7 @@ namespace GpuTimingSource
 	void StartWindow(std::string_view a_label)
 	{
 		auto& state = Get();
-		// The window's plain frame time, which the timestamps themselves add to, is logged with the timers off too.
+		// The plain frame time, which the timestamps add to, is logged with the timers off too.
 		const auto now = std::chrono::steady_clock::now();
 		const auto presents = std::exchange(state.windowPresents, 0);
 		if (!state.windowLabel.empty() && state.windowLabel != "-" && presents)

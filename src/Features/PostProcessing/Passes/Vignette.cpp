@@ -15,24 +15,6 @@ namespace PostChain
 			ShaderBindings::Latch vignette;
 		};
 
-		/** @brief One build's latch region. */
-		class VignetteRun final : public Run
-		{
-		public:
-			explicit VignetteRun(LatchRegion<Vignette::VignetteCB> a_constants) :
-				constants(a_constants) {}
-
-			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
-			{
-				// The display size is this frame's, so it goes to the constants.
-				a_commit.Write(constants, static_cast<Vignette&>(a_feature).Constants(a_commit.DisplaySize()));
-			}
-
-		private:
-			LatchRegion<Vignette::VignetteCB> constants;
-		};
-
-		/** @brief The vignette draw. */
 		class VignetteEffect final : public Effect
 		{
 		public:
@@ -40,7 +22,6 @@ namespace PostChain
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs&) override
 			{
-				// The output takes kMAIN_COPY's format.
 				const auto format = a_builder.GetShape().mainCopyFormat;
 				auto program = LoadProgram(a_builder);
 				auto image = a_builder.CreateImage("PostProcessing::Vignette::Output", format, D3D11_BIND_RENDER_TARGET);
@@ -48,16 +29,14 @@ namespace PostChain
 				a_builder.Draw({ .name = "draw",
 					.program = std::move(program),
 					.bindings = { Bind::Srv(a_builder.Current()), Bind::Latch(constants) },
-					.target = image,
-					.viewport = a_builder.FullViewport() });
+					.target = image });
 				a_builder.SetCurrent(image);
-				if (a_builder.Failed())
-					return nullptr;
-				return std::make_shared<VignetteRun>(constants);
+				return MakeRun([constants](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+					a_commit.Write(constants, static_cast<Vignette&>(a_feature).Constants(a_commit.DisplaySize()));
+				});
 			}
 
 		private:
-			/** @brief Listed in Programs and built on the programs lane. */
 			static std::shared_ptr<const RasterProgram> LoadProgram(ProgramSource& a_programs)
 			{
 				return a_programs.Raster("PostProcessing/Vignette/vignette.ps.hlsl", ShaderBindings::Words<VignetteBlock>(), { a_programs.GetShape().mainCopyFormat });

@@ -3,34 +3,27 @@
 
 #include "Common/DeviceRef.hlsli"
 
-// Index a_number of a 16-bit index buffer. Loads are 32-bit words, and a word holds two indices, the even one in its low half.
+// A word holds two indices, the even one in its low half.
 uint DCLFPullIndex16(DeviceRef a_indices, uint a_number)
 {
 	const uint word = DeviceLoad(uint, DeviceRefAdd(a_indices, (a_number * 2) & ~3u));
 	return (a_number & 1) ? (word >> 16) : (word & 0xFFFF);
 }
 
-// Drawcall Limit Fix's vertex pulling: no DCLF pipeline has input assembly, so every DCLF vertex stage loads its vertex's attributes
-// itself, decoded as the engine's input layout for the vertex layout has them. Its own header,
-// apart from the object rows (DCLFObjects.hlsli, which includes it), so that a draw family's stage that binds none of those rows and
-// declares its own push data (RunGrass.hlsl) can pull its vertices too.
+// No DCLF pipeline has input assembly. Apart from the object rows, so that a stage that binds none of them (RunGrass.hlsl) can pull too.
 #if defined(DCLF_PULLED) || defined(DCLF_PULLED_VERTICES)
-// The draw's vertex layout, which DCLFAttribute decodes: set by the stage's main before any attribute is read, from the push
-// data (Utility.hlsl: a shadow view's call is one pipeline's, so one layout's) or from the draw's pipeline row (Lighting.hlsl:
-// a Z-prepass call draws every pipeline slot that shares its depth pipeline, so each draw has its slot's; Lighting.hlsl and
-// Effect.hlsl under DCLF_PULLED_VERTICES: the row's address is in the draw's push data) or from the instance's mesh row
-// (RunGrass.hlsl).
+// Set by the stage's main before any attribute is read: from the push data (Utility.hlsl, where a call is one pipeline's), the draw's
+// pipeline row (Lighting.hlsl, Effect.hlsl) or the instance's mesh row (RunGrass.hlsl).
 static uint2 DCLFDrawVertexLayout;
 
-// How the attributes below are loaded. A stage whose lanes read different geometries' buffers defines its own non-uniform load.
+// A stage whose lanes read different geometries' buffers defines its own non-uniform load.
 #	ifndef DCLFStreamLoad
 #		define DCLFStreamLoad(T, a_ref) DeviceLoad(T, a_ref)
 #	endif
 
-// D3D12's SV_InstanceID does not count the draw's first instance. With Shader Model 6.8 (DCLF_START_INSTANCE, D3D12 only) a vertex
-// entry also takes SV_StartInstanceLocation (DCLF_START_INSTANCE_INPUT, after its SV_InstanceID) and adds it to its instance
-// (DCLF_ADD_START_INSTANCE), so the draw needs no root constant for it. Without it both are empty: Vulkan counts the first
-// instance, and D3D12 below 6.8 reads it from a push word.
+// D3D12's SV_InstanceID does not count the draw's first instance. With Shader Model 6.8 a vertex entry also takes SV_StartInstanceLocation
+// (DCLF_START_INSTANCE_INPUT, after its SV_InstanceID) and adds it (DCLF_ADD_START_INSTANCE). Otherwise both are empty: Vulkan counts the
+// first instance, and D3D12 below 6.8 reads it from a push word.
 #	if defined(DCLF_START_INSTANCE)
 #		define DCLF_START_INSTANCE_INPUT , uint a_dclfStartInstance : SV_StartInstanceLocation
 #		define DCLF_ADD_START_INSTANCE(a_instance) a_instance += a_dclfStartInstance
@@ -39,30 +32,26 @@ static uint2 DCLFDrawVertexLayout;
 #		define DCLF_ADD_START_INSTANCE(a_instance)
 #	endif
 
-// A stream of the geometry: the vertex buffer (stream 0) or a dynamic shape's positions (stream 1), by its buffer view ref.
+// By its buffer view ref: the vertex buffer (stream 0) or a dynamic shape's positions (stream 1).
 struct DCLFStream
 {
 	DeviceRef address;
 	uint stride;
 };
 
-// The streams at vertex a_index (DCLFAttribute's): each stream's ref moved to the vertex once, so that an attribute adds only its
-// offset. The product is 32-bit: a geometry's buffer is under 4 GB (its sequence's and push data's size words are 32-bit).
+// Moves each stream's ref to vertex a_index once, so that an attribute adds only its offset.
 void DCLFStreamsAt(uint a_index, inout DCLFStream a_first, inout DCLFStream a_second)
 {
 	a_first.address = DeviceRefAdd(a_first.address, a_index * a_first.stride);
 	a_second.address = DeviceRefAdd(a_second.address, a_index * a_second.stride);
 }
 
-// Whether the draw's vertex layout has attribute a_attribute (BSGraphics::Vertex::Attribute) in either stream (bit 44 + a or
-// 54 + a). The input assembler reads an attribute the layout lacks as (0, 0, 0, 1), so the decoders below return that without a
-// load: nothing is read through a stream the attribute is not in.
+// Whether the layout has the attribute (BSGraphics::Vertex::Attribute) in either stream (bit 44 + a or 54 + a). The input assembler reads
+// a missing one as (0, 0, 0, 1), so the decoders below return that without a load.
 bool DCLFHasAttribute(uint a_attribute) { return ((DCLFDrawVertexLayout.y >> (12 + a_attribute)) & 0x401u) != 0; }
 
-// The ref of attribute a_attribute (BSGraphics::Vertex::Attribute) of the streams' vertex (DCLFStreamsAt): its stream as the
-// layout flags it (bit 44 + a in stream 0, else bit 54 + a), and its offset the layout's nibble times four, except the position's (0).
-// The nibble is bits 4a + 4 of the 64-bit layout: from the land data's (7) on it is in the high word, where a 32-bit shift by 32 or
-// more would wrap and read another attribute's nibble.
+// The attribute's ref: its stream as the layout flags it, and its offset the layout's nibble times four, except the position's (0). The
+// nibble is bits 4a + 4 of the 64-bit layout: from the land data's (7) on it is in the high word, where a 32-bit shift would wrap.
 DeviceRef DCLFAttribute(uint a_attribute, DCLFStream a_first, DCLFStream a_second)
 {
 	const bool first = ((DCLFDrawVertexLayout.y >> (12 + a_attribute)) & 1) != 0;
@@ -72,11 +61,8 @@ DeviceRef DCLFAttribute(uint a_attribute, DCLFStream a_first, DCLFStream a_secon
 	return DeviceRefAdd(first ? a_first.address : a_second.address, offset);
 }
 
-// An 8-bit UNORM as the input assembler converts it (the engine's draws read the same attributes through one): c / 255 correctly
-// rounded. A plain division is not (it compiles to a reciprocal and a multiply, half the values an ulp off), and a tree's vertex
-// moves along its normal by its colour: an ulp of either moves DCLF's depth off the native draws' (and, when the colour pass still
-// read its attributes through the input assembler, the Z-prepass's off the colour pass's, whose EQUAL test then failed in stripes
-// across the leaves). The product by 1/255 corrected by its fused remainder is exact for all 256 values.
+// c / 255 correctly rounded, as the input assembler converts it. A plain division compiles to a reciprocal and a multiply, half the values
+// an ulp off, and a tree's vertex moves along its normal by its colour. The product corrected by its fused remainder is exact for all 256.
 float4 DCLFUnorm4(uint a_word)
 {
 	precise float4 c = float4(a_word & 0xFF, (a_word >> 8) & 0xFF, (a_word >> 16) & 0xFF, a_word >> 24);
@@ -87,18 +73,15 @@ float4 DCLFUnorm4(uint a_word)
 }
 float2 DCLFHalf2(uint a_word) { return float2(f16tof32(a_word), f16tof32(a_word >> 16)); }
 
-// The position (attribute 0, R32G32B32A32_FLOAT), loaded whatever the layout says: every drawable geometry has one. AMD's driver
-// culls a vertex stage's triangles before rasterization (its primitive shader: back faces, small and off-screen triangles) only
-// when the position does not come from a conditional load, as a check of the layout would make it.
+// Loaded whatever the layout says: every drawable geometry has one. AMD's driver culls a vertex stage's triangles before rasterization
+// only when the position does not come from a conditional load.
 float4 DCLFPullPosition(DCLFStream a_first, DCLFStream a_second)
 {
 	return asfloat(DCLFStreamLoad(uint4, DCLFAttribute(0, a_first, a_second)));
 }
 
-// Attribute a_attribute of the streams' vertex (DCLFStreamsAt) in its input layout element's format, a_offset bytes into the
-// attribute for its second element (BLENDINDICES, TEXCOORD3), or the input assembler's
-// (0, 0, 0, 1) where the layout lacks it (DCLFHasAttribute). An `if`, not `?:`: HLSL 2018's conditional evaluates both sides, and the
-// load would run anyway.
+// In the format of the input layout's element, a_offset bytes into the attribute for its second one (BLENDINDICES, TEXCOORD3). An `if`,
+// not `?:`: HLSL 2018's conditional evaluates both sides, and the load would run anyway.
 float DCLFPullFloat(uint a_attribute, DCLFStream a_first, DCLFStream a_second)  // R32_FLOAT
 {
 	if (!DCLFHasAttribute(a_attribute))

@@ -18,7 +18,7 @@ namespace RenderGraph::Engine::Buffers::GeometryHistory
 {
 	namespace
 	{
-		// Records looked at per frame for geometry that is gone.
+		// Records checked per frame for geometry that is gone.
 		constexpr std::size_t kPrunedPerFrame = 64;
 
 		struct New
@@ -37,7 +37,7 @@ namespace RenderGraph::Engine::Buffers::GeometryHistory
 			bool started = false;
 			Costs costs;
 		};
-		// Lives as long as the process, like the queue in it.
+		// Never destroyed, like the queue in it.
 		Ledger& Get()
 		{
 			static auto* ledger = new Ledger();
@@ -66,7 +66,7 @@ namespace RenderGraph::Engine::Buffers::GeometryHistory
 			++a_record.moves;
 		}
 
-		/** @brief One object the pool named: a move is noted, and a written object is filed under its new number. */
+		/** @brief Notes a move, and files a written object under its new number. */
 		void Follow(Ledger& a_ledger, std::uint64_t a_contents, std::uint32_t a_frame, std::uint64_t a_batch)
 		{
 			const auto it = a_ledger.records.find(a_contents);
@@ -84,10 +84,7 @@ namespace RenderGraph::Engine::Buffers::GeometryHistory
 		}
 	}
 
-	std::uint64_t Checksum(const void* a_data, std::size_t a_bytes)
-	{
-		return XXH3_64bits(a_data, a_bytes);
-	}
+	std::uint64_t Checksum(const void* a_data, std::size_t a_bytes) { return XXH3_64bits(a_data, a_bytes); }
 
 	void Created(const std::shared_ptr<org::RangeItem>& a_item, const void* a_data, std::uintptr_t a_maker)
 	{
@@ -184,10 +181,7 @@ namespace RenderGraph::Engine::Buffers::GeometryHistory
 		return result;
 	}
 
-	std::vector<Move> Moves(std::uint64_t& a_lost)
-	{
-		return Get().moves.Read(a_lost);
-	}
+	std::vector<Move> Moves(std::uint64_t& a_lost) { return Get().moves.Read(a_lost); }
 
 	Costs GetCosts()
 	{

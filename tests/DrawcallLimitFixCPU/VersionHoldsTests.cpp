@@ -1,7 +1,7 @@
 // The names of who keeps an old scene version: counts through copies and moves, versions left behind, and records in use.
+#include "Check.h"
 #include "Snapshot/VersionHolds.h"
 
-#include <cstdio>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -11,15 +11,6 @@ namespace VH = Snapshot::VersionHolds;
 
 namespace
 {
-	int failures = 0;
-	void Check(bool a_ok, const char* a_what)
-	{
-		if (!a_ok) {
-			std::printf("FAILED: %s\n", a_what);
-			++failures;
-		}
-	}
-
 	struct Version
 	{
 		VH::Record* holds = nullptr;
@@ -114,7 +105,5 @@ int main()
 	TheOldestIsNamed();
 	FullTable();
 	Threads();
-	if (!failures)
-		std::printf("all passed\n");
 	return failures ? 1 : 0;
 }

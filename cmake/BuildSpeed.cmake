@@ -1,22 +1,15 @@
 # Compile-time settings for the plugin target. They change how the DLL is built, not what it does.
 # Reasons and rules: docs/development/build-speed.md.
 
-# The plugin has no C++20 modules. Without this, CMake scans every source for module imports
-# before compiling it, which is one extra preprocessor pass per source and a collation step.
 set_property(TARGET ${PROJECT_NAME} PROPERTY CXX_SCAN_FOR_MODULES OFF)
 
 # The render graph's heavy submodule headers join the precompiled header (include/PCHRenderGraph.h).
-# With them in it, an edit to any of them rebuilds every object. Turn it off in a build directory used to change the
-# submodules' headers: only the files that include them rebuild, and everything else there compiles somewhat slower.
+# Turn it off in a build directory used to change those headers: an edit to one then rebuilds only its users.
 option(SC_PCH_RENDER_GRAPH "Precompile the render graph's submodule headers" ON)
 if(SC_PCH_RENDER_GRAPH)
     target_precompile_headers(${PROJECT_NAME} PRIVATE include/PCHRenderGraph.h)
 endif()
 
-# Unity builds: several sources compile as one translation unit, so their shared headers are
-# parsed once per batch instead of once per file. Most of a file's compile time is header parsing
-# (the scene renderer, Drawcall Limit Fix, the engine ports and the render graph pull in most of their headers in every file).
-# Off by default; the Dev-Fast preset (and presets that inherit it) turn it on.
 option(
     SC_UNITY_BUILD
     "Compile the plugin's sources in batches (unity build), for dev builds"
@@ -28,9 +21,7 @@ set(SC_UNITY_BATCH_SIZE
     "Sources per unity batch with SC_UNITY_BUILD"
 )
 
-# The trees batched, under src/. They are where header parsing dominates: nearly every one of
-# their files includes most of its tree's headers and OpenRenderGraph's. The rest of src/ costs
-# little parsing per file and compiles one file per object.
+# The trees batched, under src/: those where header parsing dominates.
 set(SC_UNITY_DIRS
     "Features/DrawcallLimitFix;SceneRenderer;EnginePorts;RenderGraph"
 )
@@ -48,11 +39,8 @@ if(SC_UNITY_BUILD)
     list(FILTER _sc_unity_sources INCLUDE REGEX "${_sc_unity_regex}")
     list(SORT _sc_unity_sources)
 
-    # Batches follow the sorted path order, so neighbours in a directory share a batch and most
-    # of their headers. Each directory two levels under src/ (Features/DrawcallLimitFix,
-    # SceneRenderer/Render, EnginePorts/Native) is cut into batches of its own. A file starts a batch when a hash of its
-    # path says so, and the batch is named after it: a file added or removed changes its own batch
-    # and at most the next one, where batches cut by count would all shift.
+    # Batches follow the sorted path order, and each directory two levels under src/ has its own. A hash of a file's
+    # path says whether it starts a batch, which is named after it, so a new file changes at most two batches.
     math(
         EXPR _sc_unity_max
         "${SC_UNITY_BATCH_SIZE} + ${SC_UNITY_BATCH_SIZE} / 2"
@@ -103,14 +91,8 @@ if(SC_UNITY_BUILD)
         PROPERTIES UNITY_BUILD ON UNITY_BUILD_MODE GROUP
     )
 
-    # A batch is one translation unit, so each file's file-local names are visible to the files
-    # after it. Names that clash outright (two definitions in one namespace) must be renamed.
-
-    # volk must come before any other Vulkan header in a translation unit (volk.h stops the build
-    # otherwise). Alone, every file that uses volk includes it first; in a batch, an earlier file
-    # may have included vulkan.h on its own. Including volk at the top of each batch keeps the
-    # order. It defines VK_NO_PROTOTYPES; a batched file that calls Vulkan's exported functions
-    # directly would fail to compile, and would have to be marked SKIP_UNITY_BUILD_INCLUSION.
+    # volk must come before any other Vulkan header in a translation unit, and an earlier file of a batch may have included
+    # vulkan.h. It defines VK_NO_PROTOTYPES, so a file that calls Vulkan's exported functions must stay out of the batches.
     set_property(
         TARGET ${PROJECT_NAME}
         PROPERTY UNITY_BUILD_CODE_BEFORE_INCLUDE "#include <volk.h>"

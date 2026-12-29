@@ -1,4 +1,3 @@
-// The push block holds optics.hlsli's and exposure.hlsli's lists, then these.
 #include "PostProcessing/PhysicalLensFlare/resources.hlsli"
 #define PHYSICAL_LENS_WAVE_KERNEL_INPUT_RESOURCES(X) X(SRV, StructuredBuffer<float4>, SourceWaveKernel, 3)
 #define PHYSICAL_LENS_WAVE_SOURCE_RESOURCES(X) X(EXTERN_LATCH, DiffractionConstants, Diffraction, 2) X(SRV, Texture2DArray<float>, WaveMaxDensity, 4) X(SRV, Texture2DArray<float4>, WaveTileMapping, 1) X(SRV, StructuredBuffer<float4>, WaveTileRegions, 3) X(SRV, StructuredBuffer<Source>, WaveInputSources, 1) X(SRV, Texture2DArray<float4>, WaveMapping, 0) X(UAV, RWStructuredBuffer<float4>, WaveSourceOutput, 0) X(SRV, StructuredBuffer<float4>, WaveSourceInput, 2) X(UAV, RWStructuredBuffer<uint>, WaveTileOutput, 1) X(UAV, RWByteAddressBuffer, WaveDispatch, 2) X(UAV, RWStructuredBuffer<uint>, WaveWorkTiles, 3)

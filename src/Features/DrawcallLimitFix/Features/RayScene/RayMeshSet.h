@@ -21,7 +21,7 @@ namespace DCLF::Features::RayScene
 	struct Resources;
 	struct Run;
 
-	/** @brief A mesh as the passes read it, by its slot. RayGrassCS.hlsl and RayTreeLodCS.hlsl mirror it. */
+	/** @brief By mesh slot. RayGrassCS.hlsl and RayTreeLodCS.hlsl mirror it. */
 	struct MeshSetRow
 	{
 		std::uint64_t address = 0;  // its structure's, or 0
@@ -30,7 +30,7 @@ namespace DCLF::Features::RayScene
 	};
 	static_assert(sizeof(MeshSetRow) == 16);
 
-	/** @brief Built whole and left as they are: together they are a few megabytes at most. */
+	/** @brief Not compacted: together they are a few megabytes at most. */
 	class MeshSet
 	{
 	public:
@@ -40,7 +40,6 @@ namespace DCLF::Features::RayScene
 			std::uint64_t vertexDesc = 0;
 			std::uint32_t vertexStride = 0, indexCount = 0;
 		};
-		/** @brief A plan's surroundings. */
 		struct Planning
 		{
 			const Api::CommitContext& commit;
@@ -51,7 +50,6 @@ namespace DCLF::Features::RayScene
 			std::vector<std::shared_ptr<const GeometryInputs>>& inputs;
 		};
 
-		/** @brief a_name: the pages' and the structures'. */
 		MeshSet(const char* a_name, std::uint32_t a_mostMeshes);
 
 		/** @brief a_sources: by mesh slot, without a value for a free one. a_rows gets a MeshSetRow for each of the most meshes. */

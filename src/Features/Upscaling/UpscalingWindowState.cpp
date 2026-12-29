@@ -1,6 +1,4 @@
 // Window state for the Upscaling feature: minimized, focus, size/move and display power.
-// Each frame latches one answer at its Begin so every reader in the frame agrees.
-// It is kept apart from Upscaling.cpp because it only reads the OS window state.
 
 #include "Features/Upscaling.h"
 
@@ -8,7 +6,6 @@
 
 bool Upscaling::IsWindowMinimized()
 {
-	// Suspend all Streamline work while the swapchain cannot present.
 	static HWND s_window = nullptr;
 	if (!s_window && globals::d3d::swapChain) {
 		DXGI_SWAP_CHAIN_DESC desc{};
@@ -38,13 +35,11 @@ void Upscaling::NotifyDisplayState(bool a_on)
 
 namespace
 {
-	/** @brief The window state now: minimized, or being sized or moved. */
 	bool ReadUpscalerSuspended()
 	{
 		return Upscaling::IsWindowMinimized() || Upscaling::s_windowModifying.load(std::memory_order_relaxed);
 	}
 
-	/** @brief The window state now: minimized, unfocused, or being sized or moved. */
 	bool ReadWindowUnusable()
 	{
 		if (const auto foregroundWindow = GetForegroundWindow()) {
@@ -73,7 +68,6 @@ bool Upscaling::IsUpscalerSuspended()
 
 bool Upscaling::IsWindowUnusable()
 {
-	// Once frames begin, a frame reads one answer from its Begin to the next. Before the first Begin, the window is read now.
 	if (s_windowLatched.load(std::memory_order_acquire))
 		return s_windowUnusableLatched.load(std::memory_order_relaxed);
 	return ReadWindowUnusable();

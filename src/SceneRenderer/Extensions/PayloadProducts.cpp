@@ -1,5 +1,3 @@
-// The registered payload products' build, publication and install.
-
 #include "SceneRenderer/Extensions/PayloadProducts.h"
 #include "SceneRenderer/Extensions/Registry.h"
 

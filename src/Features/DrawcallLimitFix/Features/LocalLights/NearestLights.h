@@ -4,21 +4,18 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <span>
 #include <vector>
 
 namespace DCLF
 {
-	/**
-	 * @brief The a_room lights of a_lights whose spheres come nearest to a_eye, as indices in the list's order. A draw takes the first
-	 * lights that reach it in that order, so it is kept. A light needs position[3] and radius.
-	 */
+	/** @brief The a_room lights whose spheres come nearest to a_eye, as indices in the list's order, since a draw takes the first lights that reach it. */
 	template <class Light>
 	std::vector<std::uint32_t> NearestLights(std::span<const Light> a_lights, const float (&a_eye)[3], std::size_t a_room)
 	{
 		std::vector<std::uint32_t> kept(a_lights.size());
-		for (std::size_t i = 0; i < kept.size(); ++i)
-			kept[i] = static_cast<std::uint32_t>(i);
+		std::iota(kept.begin(), kept.end(), 0u);
 		if (kept.size() <= a_room)
 			return kept;
 		std::vector<float> gaps(a_lights.size());

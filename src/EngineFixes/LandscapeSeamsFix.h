@@ -111,7 +111,7 @@ struct LandscapeSeamsFix : EngineFix
 		size_t blendHash = 0;
 	};
 
-	/** @brief A quad of a cell whose land is not loaded: its layers and their weights at its border vertices. */
+	/** @brief A quad of a cell whose land is not loaded. */
 	struct BorderQuad
 	{
 		std::array<RE::TESLandTexture*, EngineLayers> slots{};
@@ -141,13 +141,12 @@ struct LandscapeSeamsFix : EngineFix
 	 * replaces its forms.
 	 */
 	void Forget();
-	/** @brief Holds a quad's immutable seam resources for a batched renderer's frame capture. */
 	std::shared_ptr<const Resources> CaptureResources(RE::BSGeometry* a_geometry);
-	/** @brief Any thread: a count that changes after any quad's resources or loaded geometry change. Read it before CaptureResources. */
+	/** @brief Any thread: changes after any quad's resources or loaded geometry do. Read it before CaptureResources. */
 	uint64_t ResourceChanges() const { return changes.load(std::memory_order_acquire); }
 	/** @brief Game thread: the scene renderer's seams, for what keeps a drawn copy of the land. */
 	void SetDrawn(std::shared_ptr<const LandscapeSeamsDrawn> a_drawn) { drawn = std::move(a_drawn); }
-	/** @brief Game thread: the last SetDrawn's, or null. */
+	/** @brief Game thread. */
 	const std::shared_ptr<const LandscapeSeamsDrawn>& GetDrawn() const { return drawn; }
 	/** @brief Reads a newly set up land record's quads and rebuilds them and the neighbours they change. */
 	void TESObjectLAND_SetupMaterial(RE::TESObjectLAND* a_land);
@@ -196,7 +195,7 @@ private:
 	void Rebuild(const std::vector<QuadKey>& a_keys);
 	/** @brief Queues a_keys for the build lane. Any thread. */
 	void QueueRebuild(const std::vector<QuadKey>& a_keys);
-	/** @brief The build lane's pass: rebuilds the queued quads. */
+	/** @brief The build lane's pass. */
 	void DrainRebuilds();
 
 	std::shared_mutex mutex;

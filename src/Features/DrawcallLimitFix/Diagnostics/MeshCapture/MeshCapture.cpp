@@ -1,5 +1,3 @@
-// The capture's mesh/ folder: the anchor frame's picture and scene, and the steps of the check after it. See MeshCapture.h.
-
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/MeshCheck.h"
 
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/MeshCapture.h"
@@ -10,6 +8,7 @@
 #include "Globals.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "SceneRenderer/Render/FrameDriver.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
@@ -187,11 +186,11 @@ namespace DCLF::Diagnostics::MeshCapture
 			j["check"] = { { "meshes", a_run.drawn.meshes.size() }, { "objectLod", lod }, { "failed", totals.failed }, { "leaveTheirBound", leaves },
 				{ "objectsCompared", a_run.scene.compared }, { "objectsStale", a_run.scene.stale.size() },
 				{ "withoutChecksum", unchecked }, { "bytesRead", totals.bytes }, { "bytesKept", totals.keptBytes }, { "leftOutOfBytes", totals.leftOut },
-				{ "copyMs", totals.copyMs }, { "checkMs", totals.checkMs }, { "ms", std::chrono::duration<double, std::milli>(Clock::now() - a_run.start).count() } };
+				{ "copyMs", totals.copyMs }, { "checkMs", totals.checkMs }, { "ms", MillisecondsSince(a_run.start) } };
 			return ::Diagnostics::Capture::JsonText(j);
 		}
 
-		/** @brief The folder's files. A worker's. */
+		/** @brief A worker's. */
 		void WriteFolder(Run& a_run)
 		{
 			const auto* picture = a_run.picture ? &*a_run.picture : nullptr;
@@ -237,7 +236,7 @@ namespace DCLF::Diagnostics::MeshCapture
 				logger::warn("[DCLF] capture: {} of {} objects are drawn with another mesh than their shape has: mesh/stale.tsv", run->scene.stale.size(), run->scene.compared);
 			run->notes.emplace_back("mesh/object-picture.bin", run->picture ? std::string("ok") : "skipped: " + run->noPicture);
 			logger::info("[DCLF] capture: checked {} drawn meshes ({:.0f} MB, {:.0f} ms from the frame to the files): {} failed{}{}{}", run->drawn.meshes.size(), run->totals.bytes / 1048576.0,
-				std::chrono::duration<double, std::milli>(Clock::now() - run->start).count(), run->totals.failed, run->picture ? "" : "; no object picture: ", run->picture ? "" : run->noPicture, failed);
+				MillisecondsSince(run->start), run->totals.failed, run->picture ? "" : "; no object picture: ", run->picture ? "" : run->noPicture, failed);
 			run->stage = Stage::Done;
 		}
 
@@ -257,11 +256,11 @@ namespace DCLF::Diagnostics::MeshCapture
 				if (!r.job) {
 					if (r.batch->copy && !r.batch->copy->Done())
 						return;
-					r.totals.copyMs += std::chrono::duration<double, std::milli>(Clock::now() - r.copyStart).count();
+					r.totals.copyMs += MillisecondsSince(r.copyStart);
 					return OnWorker("capture meshes", [](Run& a_run) {
 						const auto start = Clock::now();
 						CheckMeshes(a_run.scene, a_run.drawn.meshes, *a_run.batch, a_run.totals, a_run.files, a_run.suspects);
-						a_run.totals.checkMs += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+						a_run.totals.checkMs += MillisecondsSince(start);
 					});
 				}
 				if (JobDone())
@@ -274,7 +273,6 @@ namespace DCLF::Diagnostics::MeshCapture
 			}
 		}
 
-		/** @brief The object picture and the scene of the anchor frame. */
 		class Frame final : public ::Diagnostics::Anchor::Client
 		{
 		public:

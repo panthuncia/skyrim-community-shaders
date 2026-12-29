@@ -1,10 +1,8 @@
 #pragma once
 
-// TreeLod: draws the tree LOD instances in the engine's place as the TreeInstances draw family.
-// Early hooks feed an event channel (TreeLodHooks.cpp), the render thread keeps a mirror of the instance records (TreeLodMirror.h),
-// and the depth commit uploads them to GPU tables (TreeLodTables.cpp). TreeLodCullCS culls them in the depth segment's two phases.
+// TreeLod: draws the tree LOD instances in the engine's place as the TreeInstances draw family. Hooks feed a mirror on the render
+// thread, the depth commit uploads it to GPU tables, and TreeLodCullCS culls it in the depth segment's two phases.
 // Core keeps the family's slot: its pipelines, the ownership that withholds the engine's tree LOD passes, and trees views' lists.
-// Included by the feature's sources only.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"

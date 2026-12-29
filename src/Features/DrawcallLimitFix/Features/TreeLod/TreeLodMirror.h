@@ -1,7 +1,6 @@
 #pragma once
 
 // Tree LOD's event channel and the render thread's mirror of the engine's tree LOD groups, in slots for the TreeInstances tables.
-// Included by the feature's sources only.
 
 #include <array>
 #include <atomic>
@@ -55,10 +54,10 @@ namespace DCLF::Features::TreeLod
 		MeshSource mesh;
 	};
 
-	/** @brief The engine's tree LOD groups as events, pushed by the hooks on any thread and drained by the render thread. */
+	/** @brief Pushed by the hooks on any thread and drained by the render thread. */
 	inline RenderGraph::Frame::EventQueue<Event> events;
 
-	/** @brief Pushes a_event from a hook on any thread. Pushes off the drain's thread are counted. */
+	/** @brief Any thread. Pushes off the drain's thread are counted. */
 	void Push(Event&& a_event);
 
 	/** @brief Packs a group's records by the refill's rule (AE 31665), with the engine's own conversions. */
@@ -95,7 +94,7 @@ namespace DCLF::Features::TreeLod
 
 	/**
 	 * @brief Every tree LOD shape the engine has, with the records it draws, in slots for the GPU's tables. Render thread.
-	 * Drain applies events in push order. Changed slots and new meshes wait for the depth commit (TakeChanges).
+	 * Changed slots and new meshes wait for the depth commit (TakeChanges).
 	 */
 	class Mirror
 	{
@@ -119,10 +118,8 @@ namespace DCLF::Features::TreeLod
 		 * A new mesh that cannot be leased draws nothing, and its shapes' rows name a mesh slot with no indices.
 		 */
 		void TakeChanges(std::vector<std::uint32_t>& a_slots, std::vector<std::uint32_t>& a_meshes);
-		/** @brief A shape slot's row (count 0 when free) and records. */
-		const TreeInstances::ShapeRow& SlotRow(std::uint32_t a_slot) const;
-		const std::vector<TreeInstances::Instance>* SlotInstances(std::uint32_t a_slot) const;
-		const TreeInstances::MeshRow& MeshSlotRow(std::uint32_t a_slot) const;
+		/** @brief The slot's group, or null when it is free. */
+		const Group* GroupIn(std::uint32_t a_slot) const;
 		/** @brief The slot's mesh, or null when it is free. */
 		const Mesh* MeshIn(std::uint32_t a_slot) const;
 		/** @brief The largest index count of the meshes, the draw's vertices per instance. */

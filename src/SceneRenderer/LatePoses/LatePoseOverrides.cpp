@@ -1,5 +1,3 @@
-// The late poses' search, plans and rows.
-
 #include "SceneRenderer/LatePoses/LatePoseOverrides.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 
@@ -23,24 +21,24 @@ namespace SceneRenderer::LatePoses
 {
 	namespace
 	{
-		// A node is hidden when its world scale is below this share of its parent's. Improved Camera uses 0.001, and anything this small draws nothing.
+		// A node whose world scale is below this share of its parent's is hidden. Improved Camera uses 0.001.
 		constexpr float kHiddenRatio = 0.01f;
-		// A factor at or above this is no shrink: the node was already as small at the frame's start, so the sampled rows are already shrunk.
+		// Above this the node was already as small at the frame's start, so the sampled rows are already shrunk.
 		constexpr float kNoShrink = 0.5f;
-		// A plan's scale index is 16 bits, with 0 meaning none. No skeleton has this many outermost hidden nodes.
+		// A plan's scale index is 16 bits, with 0 for none.
 		constexpr std::size_t kMaxHidden = std::numeric_limits<std::uint16_t>::max();
 		using BoneEntry = RE::BSFlattenedBoneTree::BoneEntry;
 
-		// One search's result, holding the engine objects it names. The engine lane releases a replaced one.
+		// It holds the engine objects it names. The engine lane releases a replaced one.
 		struct Search
 		{
-			// Per hidden bone: the node holding it, its world transform, and its world scale as found.
-			// A bone that is only an entry in a flattened bone tree uses the tree node and the entry's transform.
+			// Per hidden bone: the node holding it, its world transform, and its world scale as found. A bone without a node, only an entry in a
+			// flattened bone tree, uses the tree node and the entry's transform.
 			std::vector<RE::NiPointer<RE::NiAVObject>> nodes;
 			std::vector<const RE::NiTransform*> worlds;
 			std::vector<float> worldScales;
-			// Per hidden bone, the tree entry array its world points into, or null for a node.
-			// The plan holds the tree, not the array, so the pointer is only used while the tree still has that array.
+			// The tree entry array its world points into, or null for a node. The plan holds the tree, not the array, so the pointer is only used
+			// while the tree still has that array.
 			std::vector<const BoneEntry*> entryArrays;
 			struct Skin
 			{
@@ -54,14 +52,13 @@ namespace SceneRenderer::LatePoses
 			bool Empty() const { return nodes.empty(); }
 		};
 
-		// The game half's.
 		struct State
 		{
 			std::uint64_t frame = 0;      // PrepareFrame's count
-			Search last;                  // the newest search
-			std::uint64_t lastFrame = 0;  // the frame it was taken in
-			Search inUse;                 // the search the frame's plan came from. Its objects outlive the frame's producer.
-			bool planned = false;         // this frame has a plan
+			Search last;
+			std::uint64_t lastFrame = 0;  // when it was taken
+			Search inUse;                 // what the frame's plan came from. Its objects outlive the frame's producer
+			bool planned = false;
 		};
 		State& S()
 		{
@@ -83,13 +80,13 @@ namespace SceneRenderer::LatePoses
 			return parent && parent->world.scale > 1e-4f && a_node.world.scale < kHiddenRatio * parent->world.scale;
 		}
 
-		// Every outermost hidden node under a_root, the skins with bones under them, and the unskinned geometry under them.
+		// The outermost hidden nodes under a_root, and the skins and unskinned geometry under them.
 		void SearchRoot(RE::NiAVObject* a_root, Search& a_out)
 		{
-			// First the nodes: each node's hidden ancestor as index + 1, and the geometry met on the way.
+			// Each node's hidden ancestor as index + 1.
 			ankerl::unordered_dense::map<const RE::NiAVObject*, std::uint16_t> hiddenOf;
 			std::vector<std::pair<RE::BSGeometry*, std::uint16_t>> geometry;
-			// Flattened bone trees, such as an actor's skeleton. Most of their bones are array entries with no node, so the node walk cannot see them hidden.
+			// Flattened bone trees, such as an actor's skeleton. Most of their bones have no node, so the node walk cannot see them hidden.
 			struct Tree
 			{
 				RE::BSFlattenedBoneTree* node = nullptr;
@@ -123,7 +120,7 @@ namespace SceneRenderer::LatePoses
 				if (hidden)
 					hiddenOf.emplace(object, hidden);
 				if (auto* tree = netimmerse_cast<RE::BSFlattenedBoneTree*>(object)) {
-					// numBones is the entry array's length. numPopulatedBones is not used, since what it counts is unconfirmed.
+					// numBones is the entry array's length. What numPopulatedBones counts is unconfirmed.
 					const auto& data = tree->GetRuntimeData();
 					if (data.boneEntries && data.numBones)
 						trees.push_back({ tree, data.boneEntries, data.numBones, hidden, {} });
@@ -134,7 +131,7 @@ namespace SceneRenderer::LatePoses
 			bool anyTreeHidden = false;
 			for (auto& tree : trees) {
 				tree.hiddenOf.assign(tree.count, 0);
-				// Entries are in parent-first order, which the tree's update relies on. A parent index not below the entry's own means a top bone under the tree node.
+				// Entries are in parent-first order, as the tree's update needs. A parent index not below the entry's own marks a top bone.
 				for (std::uint32_t i = 0; i < tree.count; ++i) {
 					const auto& entry = tree.entries[i];
 					const std::int16_t parent = entry.parentIndex;
@@ -143,7 +140,6 @@ namespace SceneRenderer::LatePoses
 					const float parentScale = parentEntry ? tree.entries[parent].world.scale : tree.node->world.scale;
 					std::uint16_t hidden = inherited;
 					if (!hidden && parentScale > 1e-4f && entry.world.scale < kHiddenRatio * parentScale) {
-						// A bone with a node found hidden takes that node's index. One without takes a new one on the tree.
 						const auto* node = entry.node;
 						const auto known = std::ranges::find_if(a_out.nodes, [&](const auto& a_node) { return node && a_node.get() == node; });
 						if (known != a_out.nodes.end())
@@ -162,7 +158,7 @@ namespace SceneRenderer::LatePoses
 			}
 			if (hiddenOf.empty() && !anyTreeHidden)
 				return;
-			// Then the geometry: a skin by its bones, since any skin may have bones in a hidden subtree, and the rest whole.
+			// A skin by its bones, since any skin may have bones in a hidden subtree, and the rest whole.
 			for (auto [shape, hidden] : geometry) {
 				auto* skin = shape->GetGeometryRuntimeData().skinInstance.get();
 				const auto* data = skin ? skin->skinData.get() : nullptr;
@@ -174,7 +170,7 @@ namespace SceneRenderer::LatePoses
 				const std::uint32_t bones = data->GetBoneCount();
 				std::vector<std::uint16_t> scaleOf(bones, 0);
 				bool any = false;
-				// A tree bone is known by its world transform's address, since skin bone pointers point into the tree's entries. Any other by its node.
+				// Skin bone pointers point into the tree's entries, so a tree bone is known by its world transform's address, any other by its node.
 				const auto* const* worlds = skin->boneWorldTransforms;
 				for (std::uint32_t b = 0; b < bones; ++b) {
 					const auto* world = reinterpret_cast<const std::byte*>(worlds ? worlds[b] : nullptr);
@@ -200,8 +196,7 @@ namespace SceneRenderer::LatePoses
 		Search SearchRoots()
 		{
 			Search search;
-			// No walk while a load shows. A load rebuilds the actors' 3D, the player's too, so a walk can read a freed child and crash.
-			// The player sees none of those frames, so there is nothing to hide.
+			// A load rebuilds the actors' 3D, so a walk can read a freed child and crash, and the player sees none of those frames.
 			if (Scene::FrameView::LoadShownNow())
 				return search;
 			for (const auto& pose : Extensions::LatePoses())
@@ -214,9 +209,9 @@ namespace SceneRenderer::LatePoses
 		}
 
 		/**
-		 * @brief Shrinks drawn matrices as their sample's node shrinks. A drawn matrix is blended to the render's presentation time, so
-		 * the node's sampled position is not where the render draws it. The center is taken into the sampled matrix's own space, and
-		 * each drawn matrix puts it where the part is drawn. All are 3x4: three float4 rows, translation in w.
+		 * @brief Shrinks drawn matrices as their sample's node shrinks. A drawn matrix is blended to the render's presentation time, so the
+		 * center goes into the sampled matrix's own space, and each drawn matrix puts it where the part is drawn. All are 3x4 with the
+		 * translation in w.
 		 */
 		class Shrink
 		{
@@ -232,7 +227,7 @@ namespace SceneRenderer::LatePoses
 					determinant += at(0, c) * (at(1, c1) * at(2, c2) - at(1, c2) * at(2, c1));
 					size += at(0, c) * at(0, c) + at(1, c) * at(1, c) + at(2, c) * at(2, c);
 				}
-				// A sample the plugin already shrank has no space to take the center into. Its rows are small as they are.
+				// A sample the plugin already shrank has no space to take the center into.
 				if (!(size > 3.0 * kHiddenRatio * kHiddenRatio) || std::abs(determinant) < 1e-12)
 					return;
 				for (int c = 0; c < 3; ++c) {
@@ -271,7 +266,7 @@ namespace SceneRenderer::LatePoses
 		auto& s = S();
 		const std::uint64_t previous = s.frame++;
 		s.planned = false;
-		// Release the last plan's objects. Their last references run the engine's destructors, so they go through the engine lane.
+		// The last references run the engine's destructors, so they go through the engine lane.
 		const auto release = [](Search& a_search) {
 			if (!a_search.nodes.empty() || !a_search.skins.empty() || !a_search.rigid.empty())
 				SceneRenderer::EngineReleases::PushOwner(std::make_shared<Search>(std::exchange(a_search, {})));
@@ -285,12 +280,11 @@ namespace SceneRenderer::LatePoses
 		}
 		s.inUse = std::move(s.last);
 		s.last = {};
-		// Scales about each hidden node's world position at the frame's start, by the share of its current world scale it was hidden to.
-		// A node already that small shrinks nothing, and its scale index stays 0.
+		// About each hidden node's world position at the frame's start, by the share of its current world scale it was hidden to.
 		auto plan = std::make_shared<FramePlan>();
 		std::vector<std::uint16_t> index(s.inUse.nodes.size() + 1, 0);
 		for (std::size_t i = 0; i < s.inUse.nodes.size(); ++i) {
-			// Use a tree entry's world only while the tree still has the array it was found in. A rebuilt skeleton gets a new one.
+			// A rebuilt skeleton gets a new entry array.
 			if (const auto* entries = s.inUse.entryArrays[i]) {
 				const auto* tree = netimmerse_cast<RE::BSFlattenedBoneTree*>(s.inUse.nodes[i].get());
 				if (!tree || tree->GetRuntimeData().boneEntries != entries)
@@ -332,7 +326,7 @@ namespace SceneRenderer::LatePoses
 			++counters.hidden;
 			Util::AtomicMax(counters.maxNodes, search.nodes.size());
 		}
-		// The plan holds only if each node it shrinks is still shrunk. Otherwise the plugin stopped hiding one, and the frame draws its own rows.
+		// Once the plugin stops hiding one of the nodes, the frame draws its own rows.
 		bool holds = s.planned;
 		for (std::size_t i = 0; holds && i < s.inUse.worlds.size(); ++i)
 			holds = std::ranges::find(search.worlds, s.inUse.worlds[i]) != search.worlds.end();
@@ -363,7 +357,7 @@ namespace SceneRenderer::LatePoses
 				++counters.missing;
 				continue;
 			}
-			// The whole block, current then previous, with its hidden bones shrunk in both.
+			// Current then previous.
 			const std::size_t first = a_out.palettes.size();
 			a_out.palettes.insert(a_out.palettes.end(), a_palettes.begin() + block.current, a_palettes.begin() + block.current + 2ull * at.boneRows);
 			for (std::size_t b = 0; b < skin.scaleOf.size(); ++b)
@@ -419,7 +413,7 @@ namespace SceneRenderer::LatePoses
 				const auto& s = S();
 				const auto refs = [](const Search& a_search) { return a_search.nodes.size() + a_search.skins.size() + a_search.rigid.size(); };
 				return Snapshot::Holders::Count{ .items = refs(s.last) + refs(s.inUse) }; }, .holds = "a hidden bone's node, a skin or a rigid geometry the late-pose search found",
-			// The last plan's producer may still read its search, and its references go on the main thread: the engine lane after the frame.
+			// The last plan's producer may still read its search.
 			.end = [] {
 				auto& s = S();
 				for (auto* search : { &s.last, &s.inUse })

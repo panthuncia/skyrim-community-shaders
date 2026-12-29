@@ -1,15 +1,12 @@
 #pragma once
 
-// Shared by engine views (Api/Views.h) and shadow views (Api/ShadowViews.h): the engine points view work runs at, and a view's own bits.
-
 #include <cstdint>
 
 namespace SceneRenderer::Api
 {
-	// Defined in SceneRenderer/Extensions/Views.h.
 	class ViewPointContext;
 
-	/** @brief The engine points a view's work runs at while DCLF runs: the render half's on the render thread, FrameStartGame in the game half. */
+	/** @brief The engine points a view's work runs at while DCLF runs: on the render thread, except FrameStartGame. */
 	enum class ViewPoint : std::uint8_t
 	{
 		FrameStartBeforeCoverage,  // the render half's frame start, before coverage is decided

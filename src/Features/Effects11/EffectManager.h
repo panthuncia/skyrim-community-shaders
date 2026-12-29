@@ -79,7 +79,6 @@ public:
 		float fieldOfView;
 		float tempInfo1[4];
 		float tempInfo2[4];
-		float lightParameters[4];
 	} commonData;
 	/** @brief Effective weather IDs; commonData.weather mirrors them as floats, which can't hold every form ID exactly. */
 	uint32_t currentWeatherID = 0;
@@ -87,11 +86,8 @@ public:
 	uint32_t frameCount = 0;
 
 	void UpdateCommonData();
-	/**
-	 * @brief The time-of-day factors (timeOfDay1, timeOfDay2, eNightDayFactor, eInteriorFactor) for a snapshot's sky. Any thread:
-	 * native's game side computes its own from the snapshot it last built.
-	 */
-	void TimeOfDayInto(const Effects11::Block& a_frame, bool a_interior, CommonVariableData& a_out) const;
+	/** @brief Sets commonData's time-of-day factors for a snapshot's sky. Any thread: the game side computes its own (Effects11::GameFactors). */
+	void TimeOfDayInto(const Effects11::Block& frame, bool interior, CommonVariableData& commonData) const;
 
 	struct SettingIDs
 	{
@@ -129,10 +125,7 @@ public:
 
 	bool performanceMode = false;
 
-	/**
-	 * @brief Writes this frame's values into the effect's variables: weather and time-of-day blending, the common ENB variables, the
-	 * extern bindings and the effect's own. The ORG FX runtime copies the values into its passes' regions.
-	 */
+	/** @brief Writes this frame's values into the effect's variables: the blended ones, the common ones, the extern bindings and its own. */
 	void UpdateEffectValues(EffectBase& effect);
 
 	/** @brief True if the effect is compiled and its enable setting (if any) is on. */
@@ -148,8 +141,11 @@ private:
 
 	/** @brief Fills ENB tempInfo1 (cursor position, menu flag, button mask) and tempInfo2 (last left/right click). */
 	void UpdateCursorData();
-	/** @brief Fills ENB LightParameters with the sun's screen position in NDC (xy, -1..1, y up) and visibility (w). */
-	void UpdateLightParameters();
+	/**
+	 * @brief ENB LightParameters: the sun's screen position in NDC (xy, -1..1, y up) and visibility (w). Not part of the common data: that is made
+	 * before the frame's jitter, and reading the frame camera there would build it too early.
+	 */
+	static std::array<float, 4> LightParameters();
 	bool initialized = false;
 
 	float averageFps = 60.0f;

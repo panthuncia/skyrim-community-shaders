@@ -1,5 +1,4 @@
-// Actors' engine events. SetAlpha fade writes go to the fade amounts channel. The actors' move writers fill reserved slots
-// next to Core's own move writers.
+// The actors' move writers fill reserved slots next to Core's own.
 
 #include "Features/DrawcallLimitFix/Features/Actors/Actors.h"
 
@@ -60,7 +59,6 @@ namespace DCLF::Features::Actors
 			const auto* handles = *reinterpret_cast<const RE::RefHandle* const*>(list + 0x30);
 			const auto count = *reinterpret_cast<const std::uint32_t*>(list + 0x40);
 			for (std::uint32_t i = 0; handles && i < count; ++i) {
-				// A handle that no longer resolves pushes nothing.
 				RE::NiPointer<RE::TESObjectREFR> reference;
 				const bool found = RE::LookupReferenceByHandle(handles[i], reference);
 				Extensions::PushReservedMove(ragdoll, found ? reference.get() : nullptr, Api::MoveReach::WithPlacements);

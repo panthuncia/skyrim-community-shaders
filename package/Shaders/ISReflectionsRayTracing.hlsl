@@ -1,6 +1,5 @@
-// The pixel stage (EnginePorts/ImageSpace): t0-t4 and s0-s3 from the heap (t4 is the reflection cubemap CS binds,
-// VanillaBinding.cpp), FrameBuffer and SharedData from the shared constants, PerGeometry from the engine-constants capture
-// through the pass's latch. FrameBuffer is CS's snapshot, not the draw's captured PerFrame.
+// Drawn by EnginePorts/ImageSpace. t4 is the reflection cubemap CS binds (VanillaBinding.cpp). FrameBuffer is CS's snapshot, not the
+// draw's captured PerFrame.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"

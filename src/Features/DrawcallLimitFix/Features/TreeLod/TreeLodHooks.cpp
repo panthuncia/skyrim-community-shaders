@@ -19,7 +19,6 @@ namespace DCLF::Features::TreeLod
 {
 	namespace
 	{
-		// The family's records (its layout: TreeInstancesLayout.h) and engine shapes.
 		namespace Layout = ::DCLF::TreeInstances;
 
 		// The refill AE 31665 and the shape's AddGroup and RemoveGroup (vfuncs 0x1E0, 0x1E8) are SceneWriterFramework's tree LOD calls.

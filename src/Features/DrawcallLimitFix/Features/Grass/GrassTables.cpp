@@ -1,6 +1,4 @@
-// Grass's GPU tables and programs, and the depth commit hook that uploads the mirror's changes and the per-frame draw row into them.
-// The draw row also carries the engine's per-frame grass values (wind, sun, fade, the camera), which DCLF's frame start takes on the
-// game side into the frame's globals; the commit reads them from there.
+// Grass's GPU tables and programs, and the depth commit that uploads the mirror's changes and the frame's draw row into them.
 
 #include "Features/DrawcallLimitFix/Features/Grass/GrassTables.h"
 #include "EnginePorts/Textures/GpuTextures.h"
@@ -68,12 +66,10 @@ namespace DCLF::Features::Grass
 
 		static_assert(TextureFeedback::kGrassSlots == kMaxDrawSlots);
 
-		// An instance slot's bytes in the four tables that have a row per slot.
 		constexpr std::uint64_t kInstanceSlotBytes = sizeof(Instance) + sizeof(std::uint32_t) + sizeof(InstanceFrame) + kVisibleUnitBytes;
 		constexpr std::uint32_t kInitialInstances = 256 * 1024, kInitialShapes = 4096, kInitialMeshes = 256;
 
-		// The engine's per-frame grass values in the frame's globals (game side, DCLF's frame start). The values are reverse-engineered
-		// from BSGrassShader::SetupGeometry and SetupTechnique.
+		// Taken at DCLF's frame start on the game side. From BSGrassShader::SetupGeometry and SetupTechnique.
 		enum GameValue : std::uint32_t
 		{
 			kWindTimer,     // the timer at AE 390957
@@ -120,37 +116,27 @@ namespace DCLF::Features::Grass
 			}
 			a_out[kAlphaParams] = Engine::Global<float>(Address::kAlphaParams);
 			a_out[kAlphaParams + 1] = Engine::Global<float>(Address::kAlphaParams + 4);
-			// Once per capture (each game update's frame start), so a repeated render or a ticket that is never rendered changes nothing.
-			// A double: after a day and a half a frame's time is below a float's step and the clock would stand still.
+			// Once per capture, so a repeated or a dropped render changes nothing. A double, since after a day and a half a frame's time is below a
+			// float's step.
 			static double fadeClock = 0.0;
 			if (state)
 				fadeClock += state->timerValues[1];
 			a_out[kFadeClock] = static_cast<float>(fadeClock);
 		}
 
-		/** @brief A game value as the frame's ticket took it. */
 		float Taken(std::uint32_t a_value)
 		{
 			return gameSlot ? FrameGlobals::Current().features[gameSlot.first + a_value] : 0.0f;
 		}
 
-		// The shader multiplies this by the shape's wave period. The timer scaled to 1/600 of a turn as the engine does, at the render's
-		// game time (PresentationClock::AtGameTime): it moves every render between the tickets' timers. Render owner.
+		// The engine's timer, 1/600 of a turn a unit, at the render's own game time, so it moves on every render. The shader multiplies it by the
+		// shape's wave period. Render owner.
 		float WindTimeBase()
 		{
 			static Snapshot::Presented<double, Snapshot::ClockTraits> timer;
 			const double ticket = Taken(kWindTimer);
 			const double presented = Snapshot::PresentationClock::AtGameTime(timer, FrameGlobals::Current().gameTime, ticket);
 			return static_cast<float>(presented) * (1.0f / 600.0f) * 6.28318f;
-		}
-
-		// The direction lives in each bucket row.
-		void SampleWind(float (&a_wind)[4])
-		{
-			a_wind[0] = 0.0f;
-			a_wind[1] = 0.0f;
-			a_wind[2] = Taken(kWindStrength);
-			a_wind[3] = 0.0f;
 		}
 
 		void WriteWind(const GrassTables& a_tables, DrawRow& a_row)
@@ -169,7 +155,7 @@ namespace DCLF::Features::Grass
 			}
 		}
 
-		// The sun as SetupGeometry reads it, from ShadowSceneNode 0's sun light.
+		// From ShadowSceneNode 0's sun light, as SetupGeometry reads it.
 		void SampleLight(DrawRow& a_row)
 		{
 			a_row.dirLightDirection[3] = Taken(kShadowClamp);
@@ -189,7 +175,7 @@ namespace DCLF::Features::Grass
 			return setting ? setting->GetFloat() : a_fallback;
 		}
 
-		// The cull values follow Grass Optimizations' CullParams. Returns false without a camera.
+		// Follows Grass Optimizations' CullParams. False without a camera.
 		bool SampleCull(DrawRow& a_row)
 		{
 			auto* renderer = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer);
@@ -265,8 +251,7 @@ namespace DCLF::Features::Grass
 
 		constexpr Util::Outcome kBound{ .answer = Util::Answer::Ready };
 
-		// A tier's texture. It follows a streamed texture's window (FollowRelocatedTextures), and waits for the first one to be loaded
-		// in the background rather than load it here.
+		// Follows a streamed texture's window, and waits for the first one to be loaded in the background.
 		Util::Outcome BindFollowing(OwnedRow<TextureRow>& a_row, DescriptorIndex TextureRow::* a_field, ID3D11ShaderResourceView* a_view)
 		{
 			if (!a_view)
@@ -290,14 +275,14 @@ namespace DCLF::Features::Grass
 
 		using TierViews = std::array<ID3D11ShaderResourceView*, kTierTextures>;
 
-		// A tier's own views, in kTextureFields' order. Null for a texture it has none of.
+		// In kTextureFields' order, null for a missing one.
 		TierViews OwnViews(const TierTextures& a_textures)
 		{
 			return { ViewOf(a_textures.diffuse), ViewOf(a_textures.normal), ViewOf(a_textures.rmaos), ViewOf(a_textures.features0), ViewOf(a_textures.features1),
 				ViewOf(a_textures.emissive), ViewOf(a_textures.displacement) };
 		}
 
-		// What the tier's row names. Without True PBR that is the diffuse only.
+		// Without True PBR a tier's row names the diffuse only.
 		TierViews BoundViews(const TierTextures& a_textures, bool a_pbr)
 		{
 			if (!a_pbr)
@@ -312,8 +297,7 @@ namespace DCLF::Features::Grass
 			return views;
 		}
 
-		// Rebinds when a texture's window changed. While a texture is not there, the outcome says why and
-		// the row keeps its last bindings, which own the windows they name.
+		// Rebinds when a texture's window changed. Until every texture is there, the row keeps its last bindings, which own their windows.
 		Util::Outcome BindTier(Bucket::Tier& a_tier, bool a_pbr)
 		{
 			if (a_tier.bound)
@@ -344,8 +328,7 @@ namespace DCLF::Features::Grass
 			if (a_bucket.samplersBound)
 				return kBound;
 			OwnedRow<BucketRow> row(a_bucket.row.Plain());
-			// Always clamp the diffuse, as BSGrassShader::SetupTechnique does. With wrap, the opposite edge's stems bleed into the
-			// card's corners and pass the alpha test.
+			// Clamped as BSGrassShader::SetupTechnique does. With wrap, the opposite edge's stems bleed into the card's corners.
 			constexpr std::uint32_t kDiffuseAddress = 0;
 			if (!BindSampler(row, &BucketRow::depthSampler, kDiffuseAddress, 2) || !BindSampler(row, &BucketRow::colourSampler, kDiffuseAddress, 3) ||
 				(a_bucket.key.pbr && !BindSampler(row, &BucketRow::pbrSampler, std::min(a_bucket.key.clampMode, 3u), 3)))
@@ -355,11 +338,10 @@ namespace DCLF::Features::Grass
 			return kBound;
 		}
 
-		// Binds the tiers that have a mesh. False when one of them has to be tried again.
+		// False when a tier has to be tried again.
 		bool BindBucket(Bucket& a_bucket)
 		{
 			const Util::Outcome samplers = BindSamplers(a_bucket);
-			// Without its map the scale is 0 and nothing is displaced.
 			a_bucket.row.Plain().pbrParams1[3] = ViewOf(a_bucket.tiers[0].textures.displacement) ? a_bucket.source.displacementScale : 0.0f;
 			bool bound = true;
 			for (std::uint32_t t = 0; t < kTiers; ++t) {
@@ -370,7 +352,6 @@ namespace DCLF::Features::Grass
 				if (outcome.Ready())
 					continue;
 				bound = false;
-				// Its last bindings still draw it if it has any.
 				if (!outcome.Waits() && !tier.drawable && !std::exchange(tier.reported, true)) {
 					const auto* diffuse = tier.textures.diffuse;
 					NoteDropped("grass", outcome.why, diffuse && diffuse->name.c_str() ? diffuse->name.c_str() : "a texture without a name");
@@ -379,8 +360,7 @@ namespace DCLF::Features::Grass
 			return bound;
 		}
 
-		// A tier is drawn once it has all its textures. Until then a more detailed one stands in for a LOD tier, and the
-		// bucket draws nothing without the full mesh's.
+		// Until a LOD tier has all its textures, a more detailed one stands in for it. Without the full mesh's, the bucket draws nothing.
 		void SendBucket(const Bucket& a_bucket, const GrassTables& a_tables, Draws::LatchedUploads& a_uploads, std::uint64_t a_offset)
 		{
 			OwnedRow<BucketRow> row = a_bucket.row;
@@ -405,7 +385,7 @@ namespace DCLF::Features::Grass
 			a_uploads(a_tables.buckets, row, a_offset);
 		}
 
-		// Rebind the tiers whose textures moved. A superseded import still holds its old storage until then.
+		// A superseded import still holds its old storage until its tier is bound again.
 		void FollowRelocatedTextures(GrassTables& a_tables, Mirror& a_mirror)
 		{
 			DCLF_ZONE("CS.DCLF.Grass.FollowRelocatedTextures");
@@ -433,7 +413,7 @@ namespace DCLF::Features::Grass
 			}
 		}
 
-		// Linear Lighting's emissive multiplier is in the rows, so a change sends the True PBR ones again.
+		// Linear Lighting's emissive multiplier is in the True PBR rows.
 		void FollowEmissiveScale(GrassTables& a_tables, Mirror& a_mirror)
 		{
 			const float scale = EmissiveUnitsOf(FrameGlobals::Current().material.contributors).scale;
@@ -461,7 +441,6 @@ namespace DCLF::Features::Grass
 				return desc;
 			} };
 
-		// The defines the lighting functions take, as the resolve's program has them.
 		const SetupPrograms::Compute kLightingProgram{ "DCLF grass lighting", [] {
 														  ComputeProgram::Desc desc{ .source = kGrassLightingShader, .constantWords = kGrassLightingConstantWords };
 														  for (auto* feature : Feature::GetFeatureList()) {
@@ -483,7 +462,7 @@ namespace DCLF::Features::Grass
 			tables->copyIndices = kIndicesProgram.Get();
 			tables->lighting = kLightingProgram.Get();
 			const std::uint32_t instances = kInitialInstances;
-			// Instance tables grow by a quarter, not to a power of two. Large lists reach millions of instances at 72 bytes each.
+			// By a quarter, not to a power of two: large lists reach millions of instances at 72 bytes each.
 			auto make = [](std::uint32_t a_units, std::uint32_t a_unitBytes, bool a_uav, const char* a_name, org::services::GrowthPolicy a_policy = {},
 							std::optional<org::services::ShrinkPolicy> a_shrink = std::nullopt) {
 				return Draws::MakeVersioned(Draws::CreateWords(std::uint64_t(a_units) * a_unitBytes / 4, a_uav, a_name), { .extent = { 0, a_unitBytes, 4 }, .policy = a_policy, .shrink = a_shrink });
@@ -502,7 +481,7 @@ namespace DCLF::Features::Grass
 			tables->light = Draws::CreateWords(kLightTableBytes / 4, true, "cs.dclf.grass-light");
 			tables->indexArena = make(kInitialArenaIndices / kArenaUnitIndices, 4, true, "cs.dclf.grass-indices");
 			auto device = a_setup.device;
-			// The versioned tables' refs are made here only to check that refs can be made. Each frame's draw row carries the real ones.
+			// Only checks that refs can be made. Each frame's draw row carries the real ones.
 			auto refOf = [&](org::Buffer& a_buffer) { return RenderGraph::DeclaredRefOf(device, a_buffer); };
 			tables->drawRef = refOf(*tables->draw);
 			tables->lightRef = refOf(*tables->light);
@@ -538,9 +517,8 @@ namespace DCLF::Features::Grass
 		}
 
 		/**
-		 * @brief The four tables with a row per instance slot. New ones get every instance from the mirror again, which is a long upload for the
-		 * thread that renders. So they shrink while a load's hold keeps the loading menu open: the old place's grass is gone then, and no frame
-		 * shows the upload. In play they shrink only when at most a quarter is used, which leaves little to upload.
+		 * @brief The tables with a row per instance slot. New ones need a long upload of every instance, so they shrink during a load, whose menu
+		 * hides it, and in play only when at most a quarter is used.
 		 */
 		void RequireInstances(Draws::GrowthBuild& a_build, const GrassTables& a_tables, std::uint64_t a_need)
 		{
@@ -553,8 +531,7 @@ namespace DCLF::Features::Grass
 				set.Require(a_build, *table, Draws::TableSizes::Ask(set.Units(a_build, *table), a_need, shrink));
 		}
 
-		// Never below the first capacity. Shrinking in an interior left the first exterior commits unable to fit grass, so none drew.
-		// The floors cost about 17 MB.
+		// Never below the first capacity (about 17 MB), or the first exterior commits after an interior cannot fit any grass.
 		void Require(const Api::SceneResourcesRequirements& a_requirements)
 		{
 			const auto& tables = a_requirements.State<GrassTables>();
@@ -584,7 +561,6 @@ namespace DCLF::Features::Grass
 			a_latch.Latch(tables.draws, sizeof(DrawsHeader));
 		}
 
-		/** @brief The R16 indices the named index arena holds. */
 		std::uint32_t ArenaIndices(const Draws::NamedVersions& a_sealed, const GrassTables& a_tables)
 		{
 			return static_cast<std::uint32_t>(std::min<std::uint64_t>(a_sealed.Of(*a_tables.indexArena).units * kArenaUnitIndices, kNoIndices));
@@ -599,7 +575,7 @@ namespace DCLF::Features::Grass
 			       a_mirror.MeshSlots() <= a_sealed.Of(*a_tables.meshes).units && a_mirror.IndexArenaEnd() <= ArenaIndices(a_sealed, a_tables);
 		}
 
-		/** @brief Tells the streaming worker which textures grass draws, so it asks for their resolution. */
+		/** @brief The streaming worker asks for the resolution of what grass draws. */
 		void PublishViews(Mirror& a_mirror)
 		{
 			auto views = std::make_shared<TextureFeedback::GrassViews>(std::size_t(a_mirror.BucketSlots()) * kTiers);
@@ -611,9 +587,8 @@ namespace DCLF::Features::Grass
 			TextureFeedback::PublishGrassViews(std::move(views));
 		}
 
-		// A new backing's contents are undefined, and GrassIndicesCS copies from every row up to its capacity, also in a frame that draws
-		// no grass. Rows from a_first on are made empty while the backing has no sent rows, so the copy never loads through an index ref left
-		// in the memory: a garbage heap slot can lose the device.
+		// Empties the rows from a_first on while the backing has no sent rows. GrassIndicesCS copies from every row up to its capacity, and an
+		// index ref from undefined memory can lose the device.
 		void ClearUnsentMeshes(const Draws::NamedVersions& a_sealed, const GrassTables& a_tables, Draws::LatchedUploads& a_uploads, std::uint32_t a_first)
 		{
 			const auto& meshes = a_sealed.Of(*a_tables.meshes);
@@ -623,8 +598,7 @@ namespace DCLF::Features::Grass
 			a_uploads(a_tables.meshes, none.data(), none.size() * sizeof(MeshRow), std::uint64_t(a_first) * sizeof(MeshRow));
 		}
 
-		// What a bucket has no textures for yet is not drawn (SendBucket) and is retried at the next commit. A tier whose texture only
-		// changed its window draws the old one until the new one binds.
+		// A bucket without its textures is not drawn and is tried again at the next commit.
 		void SendChanges(const Draws::NamedVersions& a_sealed, Mirror& a_mirror, GrassTables& a_tables, Draws::LatchedUploads& a_uploads)
 		{
 			auto& filled = a_tables.filled;
@@ -694,7 +668,6 @@ namespace DCLF::Features::Grass
 			       a_row.Bind(&DrawRow::collisionIndex, GpuTextures::Binding{ .index = index });
 		}
 
-		// Without the tile mask every tile counts as active.
 		void BindCollisionMask(OwnedRow<DrawRow>& a_row)
 		{
 			static constexpr std::string_view kIds[] = { GrassShared::kCollisionTileMaskGraphId };
@@ -724,13 +697,9 @@ namespace DCLF::Features::Grass
 				return false;
 			BindCollisionMask(a_row);
 			static auto* shadowsOnGrass = CS_ENGINE_READ(Ini, RecordTime, RE::GetINISetting("bShadowsOnGrass:Display"));
-			ID3D11ShaderResourceView* mask = DefaultView(Placeholder::White);
-			bool engineMask = false;
-			if ((!shadowsOnGrass || shadowsOnGrass->GetBool()) && CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)) {
-				mask = reinterpret_cast<ID3D11ShaderResourceView*>(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kSHADOW_MASK].SRV);
-				engineMask = true;
-			}
-			// The engine's mask is written this frame, so bind its graph texture rather than the view.
+			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
+			const bool engineMask = renderer && (!shadowsOnGrass || shadowsOnGrass->GetBool());
+			auto* mask = engineMask ? reinterpret_cast<ID3D11ShaderResourceView*>(renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kSHADOW_MASK].SRV) : DefaultView(Placeholder::White);
 			std::uint32_t maskIndex = 0;
 			if (engineMask && Extensions::EngineTargetTextureIndex(Extensions::GraphTextureReader::Grass, 1, "grass shadow mask", mask,
 								  Extensions::ShadowMaskGraphTextureIds(), maskIndex)) {
@@ -747,8 +716,7 @@ namespace DCLF::Features::Grass
 			return true;
 		}
 
-		// Every depth commit zeroes the header and both count arrays before the cull appends to them, so no pass that may not run
-		// owns the reset.
+		// Every depth commit zeroes the header and both count arrays, so no pass that may not run owns the reset.
 		void WriteDrawRow(const Draws::NamedVersions& a_sealed, const Mirror& a_mirror, GrassTables& a_tables, Draws::LatchedUploads& a_uploads, bool a_draw,
 			std::uint32_t a_frame)
 		{
@@ -764,13 +732,12 @@ namespace DCLF::Features::Grass
 			row.light = a_tables.lightRef;
 			row.feedback = TextureFeedback::Ref();
 			row.indexArena = DCLF::RefOf(a_sealed.Of(*a_tables.indexArena));
-			SampleWind(row.windVector);
-			// Each render's time is its own game time's, and the previous is what the last render drew. New tables start without motion.
+			row.windVector[2] = Taken(kWindStrength);
+			// The previous time is what the last render drew. New tables start without motion.
 			if (const auto last = std::exchange(a_tables.timeFrame, a_frame); last != a_frame) {
 				const float now = WindTimeBase();
 				a_tables.prevTimeBase = last == ~0u ? now : a_tables.timeBase;
 				a_tables.timeBase = now;
-				// Grass Optimizations' cull applies the grass wind, so without it grass keeps the engine's.
 				const float eye[3]{ Taken(kCameraPosition), Taken(kCameraPosition + 1), Taken(kCameraPosition + 2) };
 				a_tables.wind = {};
 				a_tables.windy = GrassShared::Settings().valid && GrassShared::StepWind(eye, a_tables.timeBase - a_tables.prevTimeBase, a_tables.wind);
@@ -797,8 +764,7 @@ namespace DCLF::Features::Grass
 				a_tables.ready.store(true, std::memory_order_release);
 		}
 
-		// Whether every table's current version holds the rows sent so far. A version made since then holds undefined memory, and a smaller one
-		// may have no room for the last sent instances in the tables the GPU fills.
+		// A version made since the last upload holds undefined memory, and a smaller one may have no room for the last sent instances.
 		bool HoldsSentRows(const Draws::NamedVersions& a_sealed, const GrassTables& a_tables)
 		{
 			const auto& filled = a_tables.filled;
@@ -808,8 +774,7 @@ namespace DCLF::Features::Grass
 			       a_tables.sentInstanceSlots <= std::min(a_sealed.Of(*a_tables.frame).units, a_sealed.Of(*a_tables.visible).units);
 		}
 
-		// When the mirror outgrows the tables, it keeps its changes and the commit draws the last sent state until growth is adopted.
-		// A table that was replaced and is outgrown again before a commit fit has no sent state, so that commit draws nothing.
+		// An outgrown mirror keeps its changes, and the commit draws the last sent state until the tables have grown.
 		void UploadGrass(const Draws::NamedVersions& a_sealed, Mirror& a_mirror, GrassTables& a_tables, Draws::LatchedUploads& a_uploads,
 			std::vector<std::shared_ptr<const void>>& a_owners, bool a_owned, std::uint32_t a_frame)
 		{
@@ -843,7 +808,7 @@ namespace DCLF::Features::Grass
 			auto& mirror = RenderMirror();
 			const bool owned = IndirectDraws::Get().DrawFamilyOwned(Api::DrawFamily::Grass);
 			UploadGrass(a_commit.adopted, mirror, *tables, *a_commit.latched, a_commit.executionOwners, owned, a_commit.frame);
-			// Nothing else draws grass, so what cannot draw here leaves a visible hole.
+			// Nothing else draws grass, so this leaves a visible hole.
 			if (owned && mirror.InstanceSlots() && !tables->ready.load(std::memory_order_acquire))
 				Diagnostics::Notify(GrassMissed{ a_commit.frame, mirror.InstanceSlots(), a_commit.adopted.Of(*tables->instances).units, mirror.BucketSlots(),
 					a_commit.adopted.Of(*tables->buckets).units, mirror.ShapeSlots(), a_commit.adopted.Of(*tables->shapes).units, mirror.MeshSlots(),

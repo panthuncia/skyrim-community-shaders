@@ -78,7 +78,6 @@ namespace PostChain
 		{
 			RenderGraph::Frame::DeclaredTexture2D apertureBase;
 			std::array<RenderGraph::Frame::DeclaredTexture2D, 3> psfSpectrum;
-			org::OwnedDescriptorBinding wrapSampler;
 			PhysicalGlare::PSFParams made{};
 			bool madeValid = false;
 		};
@@ -121,8 +120,8 @@ namespace PostChain
 					psfVersions[i] = adopted.Version(persistent.psfSpectrum[i]);
 
 				const uint fftSize = regions.fftSize;
-				const bool remakeAperture = !persistent.madeValid || PhysicalGlare::ApertureStale(persistent.made, effective, fftSize);
-				const bool remakePsf = remakeAperture || PhysicalGlare::PSFStale(persistent.made, effective, fftSize, useAP1);
+				const bool remakeAperture = !persistent.madeValid || PhysicalGlare::NeedsApertureRegeneration(persistent.made, effective, fftSize);
+				const bool remakePsf = remakeAperture || PhysicalGlare::NeedsPSFRegeneration(persistent.made, effective, fftSize, useAP1);
 				if (remakePsf)
 					pending = PhysicalGlare::CapturePSFParams(effective, fftSize, useAP1);
 
@@ -140,7 +139,7 @@ namespace PostChain
 				}
 			}
 
-			void Executed(PostProcessFeature&) override
+			void Executed() override
 			{
 				if (!pending)
 					return;
@@ -164,9 +163,8 @@ namespace PostChain
 		};
 
 		/**
-		* @brief The aperture and PSF spectrum are persistent, declared on the FFT size, and remade only
-		* when their settings change. Their passes are gated, so the recording stays the same, and a request repeats until a frame with
-		* it reached the GPU with this build. The glare is a published side output for Composite.
+		* @brief The aperture and PSF spectrum are persistent and remade only when their settings change, through gated passes. A request repeats
+		* until a frame with it reached the GPU with this build. The glare is a published side output for Composite.
 		*/
 		class PhysicalGlareEffect final : public Effect
 		{
@@ -178,11 +176,10 @@ namespace PostChain
 				a_dependencies.push_back(DependencyOf(glare.settings.FFTResolution));
 				a_dependencies.push_back(DependencyOf(glare.settings.ApertureMode));
 
-				// N x N at the FFT size, and one texel while the effect is off (the existence rule), so it holds no memory then.
+				// One texel while the effect is off, so it holds no memory then.
 				const auto desc = [](const Inputs& a_in) {
 					const uint size = PhysicalGlare::NormaliseFFTResolution(a_in.Get(Live().settings.FFTResolution));
-					CD3D11_TEXTURE2D_DESC result(kComplexFormat, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-					return result;
+					return CD3D11_TEXTURE2D_DESC(kComplexFormat, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 				};
 				const auto dependencies = DependsOn(glare.settings.FFTResolution);
 				const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::Persistent };
@@ -210,56 +207,23 @@ namespace PostChain
 
 			void Programs(ProgramSource& a_programs, const EffectInputs& a_inputs) override
 			{
-				// The build fails on another key.
-				if (a_inputs.key.size() != 2 || a_inputs.observed.size() != 1)
-					return;
 				LoadPrograms(a_programs, static_cast<uint>(a_inputs.key[0]), TearFilm(a_inputs));
 				a_programs.Publishes(Published::kGlare);
 			}
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
 			{
-				if (a_inputs.key.size() != 2 || a_inputs.observed.size() != 1) {
-					a_builder.Fail("its key is not the one Key gives");
-					return nullptr;
-				}
 				const uint size = static_cast<uint>(a_inputs.key[0]);
 				const bool tearFilm = TearFilm(a_inputs);
 				const auto& shape = a_builder.GetShape();
 
-				auto& wrapSampler = persistent.wrapSampler;
-				if (!wrapSampler) {
-					// Linear, wrapped, every mip.
-					wrapSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearWrap);
-					if (!wrapSampler) {
-						a_builder.Fail("its sampler could not be made");
-						return nullptr;
-					}
-				}
 				const auto& apertureBase = persistent.apertureBase;
 				const auto& psfSpectrum = persistent.psfSpectrum;
-				if (!apertureBase || !*apertureBase || !std::ranges::all_of(psfSpectrum, [](const auto& a_texture) { return a_texture && *a_texture; })) {
-					a_builder.Fail("its PSF textures could not be made");
-					return nullptr;
-				}
 				a_builder.Register(*apertureBase);
 				for (const auto& texture : psfSpectrum)
 					a_builder.Register(*texture);
 
 				const auto programs = LoadPrograms(a_builder, size, tearFilm);
-				const auto& threshold = programs.threshold;
-				const auto& aperture = programs.aperture;
-				const auto& tearFilmProgram = programs.tearFilm;
-				const auto& psf = programs.psf;
-				const auto& multiply = programs.multiply;
-				const auto& pack = programs.pack;
-				const auto& composite = programs.composite;
-				const auto& rowForward = programs.rowForward;
-				const auto& colForward = programs.colForward;
-				const auto& rowInverse = programs.rowInverse;
-				const auto& colInverse = programs.colInverse;
-				if (a_builder.Failed())
-					return nullptr;
 
 				// The FFT ping-pong pair per channel, the packed result, and the output.
 				Image work[3][2];
@@ -268,10 +232,7 @@ namespace PostChain
 						work[channel][side] = a_builder.CreateImage(std::format("PostProcessing::PhysicalGlare::FFT{}{}", kChannels[channel], side), kComplexFormat,
 							D3D11_BIND_UNORDERED_ACCESS, size, size);
 				const auto packed = a_builder.CreateImage("PostProcessing::PhysicalGlare::Packed", kPackedFormat, D3D11_BIND_UNORDERED_ACCESS, size, size);
-				// The output takes kMAIN_COPY's format.
 				const auto output = a_builder.CreateImage(Published::kGlare, shape.mainCopyFormat, D3D11_BIND_UNORDERED_ACCESS);
-				if (a_builder.Failed())
-					return nullptr;
 
 				PhysicalGlareRun::Regions regions;
 				regions.constants = a_builder.Latch<PhysicalGlare::GlareCB>();
@@ -284,75 +245,72 @@ namespace PostChain
 				regions.width = static_cast<float>(shape.width);
 				regions.height = static_cast<float>(shape.height);
 				const auto groups = regions.groups;
-				const auto psfFftGate = regions.psfFftGate;
 
 				const auto glareLatch = Bind::Latch(regions.constants);
 				const auto dispatchFft = [&](std::string a_name, const std::shared_ptr<const ComputeProgram>& a_program, const auto& a_input, const auto& a_output,
 											 bool a_psf) {
-					ComputeDispatch dispatch{ .name = std::move(a_name), .program = a_program, .bindings = { Bind::Srv(a_input), Bind::Uav(a_output) }, .groups = { size, 1, 1 } };
-					if (a_psf)
-						dispatch.gate = psfFftGate;
-					a_builder.Dispatch(std::move(dispatch));
+					a_builder.Dispatch({ .name = std::move(a_name),
+						.program = a_program,
+						.bindings = { Bind::Srv(a_input), Bind::Uav(a_output) },
+						.groups = { size, 1, 1 },
+						.gate = a_psf ? std::optional(regions.psfFftGate) : std::nullopt });
 				};
 
 				// The PSF: static aperture, tear film, FFT, chromatic blur, then each channel's FFT into the spectrum.
 				a_builder.Dispatch({ .name = "aperture",
-					.program = aperture,
+					.program = programs.aperture,
 					.bindings = { Bind::Uav(*apertureBase), Bind::Latch(regions.apertureConstants) },
 					.gate = regions.apertureGate });
 				if (tearFilm) {
 					a_builder.Dispatch({ .name = "tear-film",
-						.program = tearFilmProgram,
+						.program = programs.tearFilm,
 						.bindings = { Bind::Srv(*apertureBase), Bind::Uav(work[0][0]), glareLatch },
 						.gate = regions.psfGate });
-					dispatchFft("psf-aperture-row", rowForward, work[0][0], work[0][1], true);
+					dispatchFft("psf-aperture-row", programs.rowForward, work[0][0], work[0][1], true);
 				} else {
-					dispatchFft("psf-aperture-row", rowForward, *apertureBase, work[0][1], true);
+					dispatchFft("psf-aperture-row", programs.rowForward, *apertureBase, work[0][1], true);
 				}
-				dispatchFft("psf-aperture-col", colForward, work[0][1], work[0][0], true);
+				dispatchFft("psf-aperture-col", programs.colForward, work[0][1], work[0][0], true);
 				a_builder.Dispatch({ .name = "psf",
-					.program = psf,
-					.bindings = { Bind::Srv(work[0][0]), Bind::Uav(work[0][1]), Bind::Uav(work[1][1]), Bind::Uav(work[2][1]), Bind::Handle(wrapSampler.Index()), glareLatch },
+					.program = programs.psf,
+					.bindings = { Bind::Srv(work[0][0]), Bind::Uav(work[0][1]), Bind::Uav(work[1][1]), Bind::Uav(work[2][1]), Bind::Sampler(ShaderBindings::SamplerPreset::LinearWrap), glareLatch },
 					.gate = regions.psfGate });
 				for (int channel = 0; channel < 3; ++channel) {
-					dispatchFft(std::format("psf-row-{}", kChannels[channel]), rowForward, work[channel][1], work[channel][0], true);
-					dispatchFft(std::format("psf-col-{}", kChannels[channel]), colForward, work[channel][0], *psfSpectrum[channel], true);
+					dispatchFft(std::format("psf-row-{}", kChannels[channel]), programs.rowForward, work[channel][1], work[channel][0], true);
+					dispatchFft(std::format("psf-col-{}", kChannels[channel]), programs.colForward, work[channel][0], *psfSpectrum[channel], true);
 				}
 
 				// The glare: threshold, forward FFT, multiply by the PSF, inverse FFT, pack, composite.
 				a_builder.Dispatch({ .name = "threshold",
-					.program = threshold,
+					.program = programs.threshold,
 					.bindings = { Bind::Shared(), Bind::Srv(a_builder.Current()), Bind::Uav(work[0][0]), Bind::Uav(work[1][0]), Bind::Uav(work[2][0]), glareLatch },
 					.groups = { groups, groups, 1 } });
 				for (int channel = 0; channel < 3; ++channel) {
-					dispatchFft(std::format("row-{}", kChannels[channel]), rowForward, work[channel][0], work[channel][1], false);
-					dispatchFft(std::format("col-{}", kChannels[channel]), colForward, work[channel][1], work[channel][0], false);
+					dispatchFft(std::format("row-{}", kChannels[channel]), programs.rowForward, work[channel][0], work[channel][1], false);
+					dispatchFft(std::format("col-{}", kChannels[channel]), programs.colForward, work[channel][1], work[channel][0], false);
 				}
 				a_builder.Dispatch({ .name = "multiply",
-					.program = multiply,
+					.program = programs.multiply,
 					.bindings = { Bind::Srv(work[0][0]), Bind::Srv(*psfSpectrum[0]), Bind::Srv(work[1][0]), Bind::Srv(*psfSpectrum[1]), Bind::Srv(work[2][0]),
 						Bind::Srv(*psfSpectrum[2]), Bind::Uav(work[0][1]), Bind::Uav(work[1][1]), Bind::Uav(work[2][1]), glareLatch },
 					.groups = { groups, groups, 1 } });
 				for (int channel = 0; channel < 3; ++channel) {
-					dispatchFft(std::format("inverse-row-{}", kChannels[channel]), rowInverse, work[channel][1], work[channel][0], false);
-					dispatchFft(std::format("inverse-col-{}", kChannels[channel]), colInverse, work[channel][0], work[channel][1], false);
+					dispatchFft(std::format("inverse-row-{}", kChannels[channel]), programs.rowInverse, work[channel][1], work[channel][0], false);
+					dispatchFft(std::format("inverse-col-{}", kChannels[channel]), programs.colInverse, work[channel][0], work[channel][1], false);
 				}
 				a_builder.Dispatch({ .name = "pack",
-					.program = pack,
+					.program = programs.pack,
 					.bindings = { Bind::Srv(work[0][1]), Bind::Srv(work[1][1]), Bind::Srv(work[2][1]), Bind::Uav(packed) },
 					.groups = { groups, groups, 1 } });
 				a_builder.Dispatch({ .name = "composite",
-					.program = composite,
+					.program = programs.composite,
 					.bindings = { Bind::Shared(), Bind::Srv(a_builder.Current()), Bind::Srv(packed), Bind::Uav(output), glareLatch },
 					.groups = { (shape.width + 7) >> 3, (shape.height + 7) >> 3, 1 } });
 				a_builder.Publish(Published::kGlare, output);
-				if (a_builder.Failed())
-					return nullptr;
 				return std::make_shared<PhysicalGlareRun>(persistent, regions);
 			}
 
 		private:
-			/** @brief The programs one build's passes use. The tear film's stays null without its pass. */
 			struct GlarePrograms
 			{
 				std::shared_ptr<const ComputeProgram> threshold, aperture, tearFilm, psf, multiply, pack, composite;
@@ -362,7 +320,6 @@ namespace PostChain
 			/** @brief Whether the build has the tear film's pass: pupil mode (Key), and the strength Update observed. */
 			static bool TearFilm(const EffectInputs& a_inputs) { return a_inputs.key[1] != 0 && a_inputs.observed[0] != 0; }
 
-			/** @brief Listed in Programs and built on the programs lane, for FFT size a_size. */
 			static GlarePrograms LoadPrograms(ProgramSource& a_programs, uint a_size, bool a_tearFilm)
 			{
 				constexpr const char* kDir = "PostProcessing/PhysicalGlare/";

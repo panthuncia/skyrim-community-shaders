@@ -1,5 +1,3 @@
-// Fades' per-scene GPU resources: FadeStateCS's program and buffers, and the write-back's staging sets.
-
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
 #include "SceneRenderer/Extensions/PassContext.h"
@@ -27,9 +25,8 @@ namespace DCLF::Features::Fades
 	namespace
 	{
 		Api::SceneResourcesId sceneId;
-		// Revision input words. Posting the wanted event count here makes a growth trigger new requirements.
+		// A revision input, so a growth of the wanted event count triggers new requirements.
 		constexpr std::uint32_t kEventsWantedInput = 0, kInputWords = 1;
-		// Render thread. The scene owns the write-back.
 		std::weak_ptr<FadeWriteBack> postedWriteBack;
 
 		const SetupPrograms::Compute kFadeStateProgram{ "DCLF fade state",
@@ -40,16 +37,11 @@ namespace DCLF::Features::Fades
 		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
 		{
 			using org::services::GrowableContents;
-			auto fadeState = kFadeStateProgram.Get();
 			auto scene = std::make_shared<FadeScene>();
+			scene->fadeState = kFadeStateProgram.Get();
 			scene->portalBatch = Portals::CreateBatch(a_setup, "cs.dclf.portal");
 			scene->portalQueries = kPortalQueriesProgram.Get();
-			if (!scene->portalBatch) {
-				logger::error("[DCLF] Fade root portal query pipeline is not ready");
-				return nullptr;
-			}
-			scene->fadeState = std::move(fadeState);
-			// Indexed by root slot. New state is reseeded from the static rows. The published outputs are zero-filled.
+			// By root slot. New state is seeded from the static rows.
 			const std::uint32_t roots = Draws::kInitialFadeRoots;
 			scene->fadeRoots = Draws::MakeVersioned(a_setup.StructuredBuffer(roots, sizeof(FadeRootStatic), "cs.dclf.fade-roots"),
 				{ .extent = { 0, sizeof(FadeRootStatic), sizeof(FadeRootStatic) } });
@@ -71,6 +63,7 @@ namespace DCLF::Features::Fades
 				writeBack->list = Draws::MakeEventList("cs.dclf.fade-events-readback", sizeof(FadeEvent), events);
 				writeBack->armed.Resize(writeBack->list->Regions());
 				postedWriteBack = writeBack;
+				AdoptWriteBack(writeBack);
 				scene->fadeWriteBack = std::move(writeBack);
 			}
 			return scene;
@@ -96,14 +89,13 @@ namespace DCLF::Features::Fades
 		void Require(const Api::SceneResourcesRequirements& a_requirements)
 		{
 			const auto& s = a_requirements.State<FadeScene>();
-			// Every per-root buffer grows to the root family's row count.
 			Draws::UnitGroup roots;
 			roots.Add(s.fadeRoots).Add(s.fadeRootPrograms).Add(s.fadeAnimated).Add(s.fadeStates).Add(s.fadeReported);
 			roots.Add(s.fadeStatesOut[0]).Add(s.fadeStatesOut[1]);
 			const auto& batch = *s.portalBatch;
 			roots.Add(batch.queries).Add(batch.results);
 			roots.Require(a_requirements.build, Extensions::TableFamilyRows(a_requirements.tables.families, Extensions::RootStatesFamily()));
-			// Grow the event list to the most a frame wanted. Roots dropped by overflow append again next frame.
+			// The most a frame wanted. Roots that did not fit append again next frame.
 			if (s.fadeEvents && s.fadeWriteBack)
 				Draws::SceneBufferSet::Get().Require(a_requirements.build, s.fadeEvents, a_requirements.inputs[kEventsWantedInput]);
 		}
@@ -114,12 +106,12 @@ namespace DCLF::Features::Fades
 				a_words[kEventsWantedInput] = writeBack->list->Wanted();
 		}
 
-		// How many root rows the sealed versions hold. Rows past that wait for the buffers to grow.
+		// Root rows past the sealed versions wait for the buffers to grow.
 		void Fit(Api::SceneResourcesFit& a_fit)
 		{
 			const auto& fades = a_fit.State<FadeScene>();
 			const auto family = Extensions::RootStatesFamily();
-			if (!fades.fadeState || !fades.fadeRoots || family.index >= Extensions::kTableFamilySlots)
+			if (family.index >= Extensions::kTableFamilySlots)
 				return;
 			const auto units = [&](const Draws::Versioned& a_buffer) {
 				return static_cast<std::uint32_t>(std::min<std::uint64_t>(Draws::NamedUnits(a_fit.sealed, a_buffer), UINT32_MAX));
@@ -127,7 +119,7 @@ namespace DCLF::Features::Fades
 			a_fit.fit.familyRows[family.index] = std::min({ units(fades.fadeRoots), units(fades.fadeStatesOut[0]), units(fades.fadeStatesOut[1]) });
 		}
 
-		// Adds a staging set for the sealed capacity before any pass uses it.
+		// The staging set for the sealed capacity must exist before a pass uses it.
 		void Sealed(const Api::SceneResourcesSealed& a_sealed)
 		{
 			if (const auto& fades = a_sealed.State<FadeScene>(); fades.fadeEvents && fades.fadeWriteBack)

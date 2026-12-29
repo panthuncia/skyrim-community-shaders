@@ -9,24 +9,22 @@ namespace Scheduling::EngineJobs
 	{
 		using List = RE::BSJobs::JobListLocal;
 
-		// The framework's interface, once its provider runs the job lists. Set before the first list begins.
+		// Set before the first list begins, when its provider runs the job lists.
 		const TSF_EngineJobsApi* g_api = nullptr;
 
-		// The render-safe barrier. The serving lists are resolved once at kDataLoaded: list 1 counts the frame-job updates, list 4's
-		// entries before "Wait For Shadow Culling" make the barrier. Only the serving thread begins them.
+		// Resolved once at kDataLoaded. Only the serving thread begins these lists.
 		std::atomic<const List*> g_frameList{ nullptr };
 		std::atomic<const List*> g_sceneList{ nullptr };
-		std::uint32_t g_barrierEntries = 0;            // list 4's entries before the shadow-culling wait
+		std::uint32_t g_barrierEntries = 0;            // list 4's before the shadow-culling wait
 		std::atomic<std::uint32_t> g_barrierRan{ 0 };  // of those, run in the open round
 		std::atomic<bool> g_barrierOpen{ false };      // list 4's round is open and its barrier has not fired
 		std::atomic<std::uint64_t> g_frameRounds{ 0 };
 		std::atomic<std::uint64_t> g_renderSafeRounds{ 0 };
 		std::atomic<RenderSafeFn> g_renderSafeFn{ nullptr };
 
-		// The test runner's call for the next entry the barrier waits for (RunBeforeRenderSafe). The entry that takes it owns it.
+		// The entry that takes it owns it (RunBeforeRenderSafe).
 		std::atomic<std::function<void()>*> g_beforeRenderSafe{ nullptr };
 
-		// The runs of a list's entries that this thread is in.
 		thread_local std::uint32_t t_depth = 0;
 
 		[[noreturn]] void Fail(std::string_view a_why) { RenderGraph::Fatal("engine jobs", a_why); }
@@ -50,7 +48,7 @@ namespace Scheduling::EngineJobs
 					g_barrierRan.load(), g_barrierEntries));
 		}
 
-		/** @brief The serving thread has joined its lists, so the counts of the update's jobs are final. Main thread. */
+		/** @brief The serving thread has joined its lists, so the update's job counts are final. Main thread. */
 		bool ServingIdle()
 		{
 			const auto* serving = RE::JobListManager::ServingThread::GetSingleton();
@@ -64,10 +62,9 @@ namespace Scheduling::EngineJobs
 
 		void OnRunEnds(std::uintptr_t*, void*) { --t_depth; }
 
-		/** @brief After each entry. Any thread that runs a list. */
 		void OnEntry(const TSF_EngineEntry* a_entry, void*)
 		{
-			// The render-safe barrier: the last of list 4's entries before its shadow-culling wait. Each runs once per round.
+			// Each of the barrier's entries runs once per round.
 			if (a_entry->engineList == g_sceneList.load(std::memory_order_relaxed) && a_entry->index < g_barrierEntries) {
 				// Before this entry counts, so the barrier waits for the call.
 				if (g_beforeRenderSafe.load(std::memory_order_relaxed))
@@ -91,10 +88,7 @@ namespace Scheduling::EngineJobs
 			return a_fn + 13 + *reinterpret_cast<const std::int32_t*>(a_fn + 9) == wait;
 		}
 
-		/**
-		* @brief Finds the serving thread's seven lists (BSTArray of JobList*, SE 516843 / AE 403104) and list 4's shadow-culling
-		* wait. Fatal unless the array holds seven lists and list 4 has that wait exactly once, after at least one entry.
-		*/
+		/** @brief The serving thread's seven lists (BSTArray of JobList*). Fatal unless list 4 has its shadow-culling wait once, after an entry. */
 		void ResolveServingLists()
 		{
 			const auto at = REL::RelocationID(516843, 403104).address();
@@ -120,6 +114,19 @@ namespace Scheduling::EngineJobs
 			g_sceneList.store(scene, std::memory_order_release);
 			logger::info("[EngineJobs] render-safe barrier: list 4 ('{}') after its {} entries before 'Wait For Shadow Culling'; frame rounds counted at list 1 ('{}')",
 				NameOf(*scene), wait, NameOf(*frame));
+		}
+
+		/**
+		 * @brief Main thread, after the frame-job wait. Fatal unless every list 1 round had its barrier: a missed one would hold the copy group, and
+		 * everything behind it, forever.
+		 */
+		void CheckBarriers()
+		{
+			if (!Installed() || !ServingIdle())
+				return;
+			const auto frames = g_frameRounds.load(std::memory_order_acquire), barriers = g_renderSafeRounds.load(std::memory_order_acquire);
+			if (frames != barriers)
+				Fail(fmt::format("{} frame-job rounds began and {} render-safe barriers fired: an update's list 4 ran without its barrier", frames, barriers));
 		}
 	}
 
@@ -147,7 +154,7 @@ namespace Scheduling::EngineJobs
 		if (!Installed())
 			return;
 		ResolveServingLists();
-		if (!::RenderGraph::Engine::MainTick::Add("the render-safe barrier's check", [] { CheckBarriers(); }))
+		if (!::RenderGraph::Engine::MainTick::Add("the render-safe barrier's check", CheckBarriers))
 			Fail("the frame-job wait is not hooked, so a missed render-safe barrier would go unseen");
 	}
 
@@ -177,13 +184,4 @@ namespace Scheduling::EngineJobs
 	}
 
 	std::uint64_t RenderSafeRounds() noexcept { return g_renderSafeRounds.load(std::memory_order_acquire); }
-
-	void CheckBarriers()
-	{
-		if (!Installed() || !ServingIdle())
-			return;
-		const auto frames = g_frameRounds.load(std::memory_order_acquire), barriers = g_renderSafeRounds.load(std::memory_order_acquire);
-		if (frames != barriers)
-			Fail(fmt::format("{} frame-job rounds began and {} render-safe barriers fired: an update's list 4 ran without its barrier", frames, barriers));
-	}
 }

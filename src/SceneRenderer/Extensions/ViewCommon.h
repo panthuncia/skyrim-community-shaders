@@ -1,6 +1,6 @@
 #pragma once
 
-// Core's side of Api/ViewCommon.h: the phases and view bits of every feature view in both families, checked and resolved once at install.
+// The phases and view bits of every feature view of both families, resolved once at install.
 
 #include "SceneRenderer/Api/ViewCommon.h"
 
@@ -9,7 +9,6 @@
 
 namespace SceneRenderer::Extensions
 {
-	/** @brief The phases and view bits of both families, and what Core derives from them. */
 	struct ViewBitTable
 	{
 		std::uint8_t phases = 0;     // both families
@@ -24,16 +23,12 @@ namespace SceneRenderer::Extensions
 
 	namespace Detail
 	{
-		// Written only by ResolveViewBits on the main thread before DCLF's threads exist. Read-only after, so plain reads are safe.
 		inline ViewBitTable resolvedViewBits;
 	}
 
-	/** @brief Any thread, after InstallFeatures. */
 	inline const ViewBitTable& ResolvedViewBits() { return Detail::resolvedViewBits; }
 
-	/**
-	 * @brief Main thread, once, after ResolveViews and ResolveShadowViews. Builds the table.
-	 * Fails the install for a phase or view bit that is empty, has several bits, or clashes with Core's or another view's.
-	 */
+	// After ResolveViews and ResolveShadowViews. A phase or view bit that is empty, has several bits, or clashes with Core's or another
+	// view's is fatal.
 	void ResolveViewBits();
 }

@@ -37,41 +37,36 @@ namespace RenderGraph::Engine::ImageSpace
 	namespace Pipeline = RenderGraph::Engine::Pipeline;
 	using Effects = RE::ImageSpaceManager;
 
-	// One gate entry per pass.
 	inline constexpr std::uint32_t kGateEntries = 256;
 	// ISAlphaBlend reads all sixteen PS slots.
 	inline constexpr std::uint32_t kMaxSlots = 16;
-	// GpuTextures' log tag for ImageSpace's imports.
+	// GpuTextures' log tag
 	inline constexpr std::uint32_t kImageSpaceTag = ::DCLF::GpuTextures::Tag(::DCLF::GpuTextures::Source::FrameSlot, 0);
 
 	/**
-	* @brief A target's name is one std::int32_t: an engine table's index in bits 0-15, a kind in bits 16-19 or 24-27, and a mip in bits
-	* 20-23. Without a kind it is a render target. The kinds, in bit order:
+	* @brief A target's name is one std::int32_t: an engine table's index in bits 0-15, a kind in bits 16-19 or 24-27 (a render target without one),
+	* and a mip in bits 20-23.
 	*/
 	inline constexpr std::int32_t kInputIndexMask = 0xFFFF;
-	/** @brief A depth target's SRV, and a cubemap. */
 	inline constexpr std::int32_t kDepthInput = 1 << 16;
 	inline constexpr std::int32_t kCubeInput = 1 << 17;
-	/** @brief Names outside the engine's target tables: the water flow map, and a source read by the latched heap index. */
+	/** @brief The water flow map, and a source read by the latched heap index. */
 	inline constexpr std::int32_t kFlowMapOutput = 1 << 18;
 	inline constexpr std::int32_t kLatchSourceInput = 1 << 19;
-	/** @brief A render target that views one mip of another target's texture is named by that target plus mip + 1 in these bits. */
+	/** @brief A view of one mip of a target has that mip + 1 in these bits. */
 	inline constexpr std::int32_t kMipShift = 20;
 	inline constexpr std::int32_t kMipBits = 0xF << kMipShift;
 	inline constexpr std::uint32_t kMaxMip = 14;
-	/** @brief One of the engine's default textures, by DefaultTextureOf's index. ISTemporalAA's t5 gets one when Upscaling turns vanilla TAA off. */
+	/** @brief One of the engine's default textures, by DefaultTextureOf's index. */
 	inline constexpr std::int32_t kDefaultTextureInput = 1 << 24;
-	/** @brief HDR Display's float scene texture, the post chain's final target while HDR is on. */
+	/** @brief HDR Display's scene texture, the post chain's final target while HDR is on. */
 	inline constexpr std::int32_t kHdrSceneOutput = 1 << 25;
 	/**
-	* @brief The display pair (Engine::Targets::DisplayColour, DisplayDepth): the scene after the upscale. Named with kMAIN's index
-	* (DisplayMain) or, with kDepthInput, main depth's (DisplayMainDepth), so a lookup by index finds the target the pair copies.
+	* @brief The scene after the upscale (Targets::DisplayColour, DisplayDepth). It has the index of the target it copies, so a lookup by index finds
+	* that.
 	*/
 	inline constexpr std::int32_t kDisplayTarget = 1 << 26;
-	/**
-	* @brief HDR Display's UI texture, the interface's target while HDR is on (Engine::UiTargets). What a step hides of the scene goes
-	* in its alpha.
-	*/
+	/** @brief HDR Display's UI texture, the interface's target while HDR is on. Its alpha says how much of the scene a step hides. */
 	inline constexpr std::int32_t kHdrUiOutput = 1 << 27;
 	inline constexpr std::int32_t kKindBits = kDepthInput | kCubeInput | kFlowMapOutput | kLatchSourceInput | kDefaultTextureInput | kHdrSceneOutput | kHdrUiOutput |
 	                                          kDisplayTarget;
@@ -89,19 +84,19 @@ namespace RenderGraph::Engine::ImageSpace
 
 	constexpr std::int32_t ImportOfName(std::int32_t a_name) { return a_name < 0 ? a_name : (a_name & ~kMipBits); }
 
-	/** @brief The mip a name views, or AnchorPasses::kAllMips for the target's own view. */
+	/** @brief AnchorPasses::kAllMips for the target's own view. */
 	constexpr std::uint32_t MipOfName(std::int32_t a_name)
 	{
 		const auto bits = a_name < 0 ? 0u : static_cast<std::uint32_t>((a_name & kMipBits) >> kMipShift);
 		return bits ? bits - 1 : AnchorPasses::kAllMips;
 	}
 
-	/** @brief CS's own dispatch for the depth of field's focus distance. The engine has no effect for it. */
+	/** @brief CS's own dispatch. The engine has no effect for it. */
 	inline constexpr auto kFocusDepthEffect = static_cast<Effects::ImageSpaceEffectEnum>(0x7FFF0000);
 
 	/**
-	* @brief The level of the camera depth's chain whose first texel is the depth of field's focus distance, as the engine reads it. A
-	* screen under 1024 wide has none. CS computes that texel on its own (FocusDepthCS.hlsl) into the world's focus target.
+	* @brief The camera depth level whose first texel the engine takes as the depth of field's focus distance. A screen under 1024 wide has none. CS
+	* computes that texel into WorldSteps::focus.
 	*/
 	inline constexpr std::uint32_t kFocusLevel = 10;
 
@@ -116,14 +111,14 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t cubes = 0;    // bit per slot CS binds the reflection cubemap to itself
 		bool compute = false;       // UAVs from u0, constants at CS b0
 		std::uint32_t targets = 1;  // render targets, or a dispatch's UAVs
-		// SAO composite only. Adds s9 and the six feature resources CS headers read.
+		// SAO composite only: adds s9 and the feature resources that CS's headers read.
 		bool features = false;
-		// Draws its own geometry, not the quad. Its vertex stage pulls it by device address from the latch.
+		// Draws its own geometry, which the vertex stage pulls by device address from the latch.
 		bool geometry = false;
 		bool vertexStage = false;
-		// The vertex shader writes POSITION, not SV_Position, so the engine's draw rasterizes nothing. CS draws nothing.
+		// The vertex shader writes POSITION, not SV_Position, so the engine's draw rasterizes nothing and CS draws nothing.
 		bool rastersNothing = false;
-		// Bit per slot that holds a loaded texture, not an engine target. Read by the heap index in the draw's latch.
+		// Bit per slot that holds a loaded texture, read by the heap index in the draw's latch.
 		std::uint32_t latched = 0;
 		// CS's own effect: no engine object, so no feature defines.
 		bool own = false;
@@ -236,7 +231,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{ .id = Effects::ISNoiseNormalmap, .effectName = "ISNoiseNormalmap", .source = "ISNoise.hlsl", .slots = 0, .reads = 0, .samplers = 0, .rastersNothing = true },
 	});
 
-	/** @brief An engine blend state packed by value from its four blend-table fields. kNoBlend for a dispatch. */
+	/** @brief For a dispatch. */
 	inline constexpr std::uint32_t kNoBlend = UINT32_MAX;
 
 	constexpr std::uint32_t PackBlend(std::uint32_t a_mode, std::uint32_t a_alphaToCoverage, std::uint32_t a_writeMode, std::uint32_t a_extra)
@@ -251,7 +246,7 @@ namespace RenderGraph::Engine::ImageSpace
 		return inputs;
 	}
 
-	/** @brief What one pass is made for, by value. A compute shape's outputs are the targets behind its UAVs. */
+	/** @brief What a pass is made for. The outputs of a compute pass are the targets behind its UAVs. */
 	struct ShapeKey
 	{
 		std::uint32_t effect = 0;
@@ -262,8 +257,6 @@ namespace RenderGraph::Engine::ImageSpace
 		std::array<std::uint32_t, kMaxSlots> address{};
 		std::array<std::uint32_t, kMaxSlots> filter{};
 		std::uint32_t blend = kNoBlend;
-		std::int32_t depth = -1;
-		std::uint32_t depthMode = 0, stencilMode = 0, stencilRef = 0;
 	};
 
 	struct Spec
@@ -278,15 +271,13 @@ namespace RenderGraph::Engine::ImageSpace
 		rhi::Format format = rhi::Format::Unknown;
 		rhi::Format format1 = rhi::Format::Unknown;
 		rhi::Format format2 = rhi::Format::Unknown;
-		FrameAnchors::Texture depth;
-		rhi::Format depthFormat = rhi::Format::Unknown;
-		// The output's extent in this registration. A kept output's twin may hold the last version's until the revision adopts.
+		// The extent this registration is for. The output's import can still have the last version's.
 		std::uint32_t width = 0, height = 0;
-		// The feature defines its program is built with, from its registration's key (kSsrPermutation), not the live settings.
+		// kSsrPermutation and the like, from its registration's key and not the live settings.
 		std::uint32_t permutation = 0;
-		// A StepArea::Render step: its vertex stage reads the viewport from the latch (ConstantsAt::viewport).
+		// A StepArea::Render step: the viewport comes from ConstantsAt::viewport.
 		bool latchViewport = false;
-		// Its program, from the revision its build was made for (WantSpecProgram). Null when it has none.
+		// From the build's revision (WantSpecProgram). Null when it has none.
 		std::shared_ptr<const RasterProgram> raster;
 		std::shared_ptr<const ComputeProgram> compute;
 	};
@@ -302,13 +293,12 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t frameSize = 0;
 		std::uint32_t source = UINT32_MAX;
 		std::uint32_t padding = 0;
-		// The draw's viewport in its render area, as fractions: scale x and y, then offset x and y. A pass made with the latch
-		// viewport (Spec::latchViewport) draws its quad there.
+		// The draw's viewport as fractions of the target: scale xy, offset xy (Spec::latchViewport).
 		std::array<float, 4> viewport{ 1.0f, 1.0f, 0.0f, 0.0f };
-		// The same bytes as srv and frameSrv name, as constant buffer views. The D3D12 shaders read these.
+		// srv's and frameSrv's bytes as constant buffer views, which the D3D12 shaders read.
 		std::uint32_t rowsView = 0;
 		std::uint32_t frameView = 0;
-		// The jitter a display-size step takes off the UV it samples a render-size texture at (Upscaling::RenderJitterUv).
+		// What a display-size step takes off the UV of a render-size texture (Upscaling::RenderJitterUv).
 		std::array<float, 2> jitterUv{};
 	};
 	static_assert(offsetof(ConstantsAt, viewport) == 32);
@@ -318,7 +308,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 	inline constexpr std::uint32_t kLatchStride = static_cast<std::uint32_t>(sizeof(ConstantsAt) + sizeof(SourcesAt));
 
-	/** @brief One entry's whole latch region, as words. */
 	using LatchWords = std::array<std::uint32_t, kLatchStride / 4>;
 
 	struct Pending
@@ -330,11 +319,11 @@ namespace RenderGraph::Engine::ImageSpace
 		std::shared_ptr<const void> source;  // held until the run's GPU work retires
 		std::uint32_t vertices = 3;
 		std::optional<SourcesAt> sources;
-		// Written into the entry's latch region in place of at and sources. The lens flare sprites use it (ChainSteps.cpp).
+		// Replaces at and sources in the latch (the lens flare sprites).
 		std::optional<LatchWords> record;
-		// False for an entry that only holds latch words another entry's pass reads. Its gate entry stays closed.
+		// False for an entry that only holds latch words for another entry's pass.
 		bool open = true;
-		// The request this draw serves. Taken as its gate entry opens, so a dropped run leaves it due.
+		// Taken as the gate entry opens, so a dropped run leaves the request due.
 		Frame::OneShot* shot = nullptr;
 	};
 
@@ -342,10 +331,10 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		std::size_t effect = 0;
 		bool covered = false;
-		std::string_view refusal{};  // why a covered effect's call cannot be a step, a literal. Empty when it can
+		std::string_view refusal{};  // a literal: why a covered effect's call cannot be a step
 	};
 
-	/** @brief One CS-stage ImageSpace client, with its own gate and latch. Its passes' specs are in each build's step table. */
+	/** @brief One client of a CS stage. Its passes' specs are in each build's step table. */
 	struct PostClient
 	{
 		const char* id = nullptr;
@@ -360,13 +349,11 @@ namespace RenderGraph::Engine::ImageSpace
 		bool flushing = false;
 		std::unordered_map<const void*, std::int32_t> effectOf;
 		// Sources that latched draws read by heap index, held until the run's lease index runs again.
-		// A stage's commit moves its staging run's list onto the run that submits it.
 		RunSlots<std::vector<std::shared_ptr<const void>>> heldSources;
 		std::map<std::pair<std::uint32_t, std::uint32_t>, org::OwnedDescriptorBinding> samplers;  // (address, filter)
-		org::OwnedDescriptorBinding defaultSampler;                                               // D3D11's default sampler, for the SAO composite's s9
-		// Kept so a build still has the description when the engine's table entry is empty.
+		org::OwnedDescriptorBinding defaultSampler;                                               // for the SAO composite's s9
+		// Kept for a build that finds the engine's table entry empty.
 		std::map<std::uint32_t, D3D11_BLEND_DESC> blendDescs;
-		std::map<std::uint32_t, D3D11_DEPTH_STENCIL_DESC> depthDescs;
 		const ID3D11Texture2D* publishedFlowMap = nullptr;
 		const RE::NiSourceTexture* setupFlowMap = nullptr;  // MakeFlowMap's, with a reference of its own
 		bool keepOpen = false;                              // the outermost scope leaves its batch for the next flush
@@ -374,7 +361,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t scopeDepth = 0;
 		std::optional<EffectScope> current;
 		bool tapped = false;  // the anchor's run reached a part's commit
-		// The engine has made its ImageSpace manager, effects and blend states. Until then each Begin raises the shape (RaiseShape).
+		// The engine has made its manager, effects and blend states. Until then each Begin raises the shape.
 		bool shapeMade = false;
 		std::array<PostClient, 11> post{};
 		std::vector<std::shared_ptr<const void>> postKeep;
@@ -385,60 +372,52 @@ namespace RenderGraph::Engine::ImageSpace
 
 	std::string NameForLog(std::int32_t a_name);
 
-	/** @brief Any thread. The ImageSpace manager's shader object of an engine effect, or null before the manager made it. */
+	/** @brief Any thread. Null before the manager made it. */
 	const RE::BSImagespaceShader* ManagerShader(RE::ImageSpaceManager::ImageSpaceEffectEnum a_effect);
 
-	/**
-	* @brief Render owner. The engine's shader object of a covered effect, or null before the manager made it. The manager keeps an effect object
-	* for the session once it made it, so the first one found is kept.
-	*/
+	/** @brief Render owner. As ManagerShader, but keeps what it found: an effect object lives for the session. */
 	const RE::BSImagespaceShader* ShaderOf(std::size_t a_effect);
 
-	/** @brief Whether an effect's pass can be built: the engine has made its object, or it is CS's own. */
 	bool EffectReady(std::size_t a_effect);
 
-	/** @brief Render owner. The covered effect of an engine shader object, or -1. The capture looks a few effects up with ManagerShader. */
+	/** @brief Render owner. The kEffects index of an engine shader object, or -1. */
 	std::int32_t EffectOf(const RE::BSImagespaceShader* a_shader);
 
-	/**
-	* @brief The engine target an SRV reads, as an input name, or -1. A mip view target (a field view of one mip of another target)
-	* is named by its source with the mip. The default textures are not targets and are matched by pointer.
-	*/
+	/** @brief The name of the engine target or default texture an SRV reads, or -1. */
 	std::int32_t InputOfView(ID3D11ShaderResourceView* a_view);
 
-	/** @brief The colour target a UAV writes, as an input name, or -1. For the log. */
+	/** @brief As InputOfView, for the log. */
 	std::int32_t TargetOfUav(const ID3D11UnorderedAccessView* a_view);
 
 	RE::BSGraphics::Texture* FlowMap();
 
-	/** @brief The flow map the flow copies write, or null. Unified Water installs one without a UAV and removes the copies. */
+	/** @brief Null for Unified Water's map, which has no UAV and gets no copies. */
 	ID3D11Texture2D* FlowCopyTexture();
 
 	/**
-	* @brief Makes the water flow map at Setup, the way the engine does at the first cell with flowing water (SE 31234).
-	* The engine only makes it while the slot is empty, so it then uses ours and the pass can name it at registration. Main thread.
+	* @brief Main thread, at Setup. Makes the water flow map as the engine does at the first cell with flowing water (SE 31234), so the flow copies'
+	* pass can name it. The engine makes one only while the slot is empty.
 	*/
 	void MakeFlowMap();
 
 	ID3D11Texture2D* FlowMapTexture();
 
-	/** @brief Publishes the flow map's import with the view the water draws find at t8, so they read it by id. Main thread. */
+	/** @brief Main thread. The water draws read the map by this id. */
 	void PublishFlowMap();
 
-	/** @brief The graph's import of a ShapeKey name. Any mip resolves to its texture. */
+	/** @brief The import of a target name. Any mip gives the whole texture. */
 	FrameAnchors::Texture ImportOf(std::int32_t a_name);
 
 	rhi::Format RtvFormatOf(std::int32_t a_name, const FrameAnchors::Texture& a_import);
 
-	/** @brief ISReflectionsRayTracing with ENABLESSR (Dynamic Cubemaps' EnabledSSR). The only feature define an effect's key carries. */
+	/** @brief ISReflectionsRayTracing with ENABLESSR (Dynamic Cubemaps' EnabledSSR). */
 	inline constexpr std::uint32_t kSsrPermutation = 1;
-	/** @brief A copy whose t0 is a loaded texture read by the heap index the latch holds (ORG_LOADED_SOURCE), such as the book's page. */
+	/** @brief A copy whose t0 is a loaded texture (ORG_LOADED_SOURCE), such as a book's page. */
 	inline constexpr std::uint32_t kLoadedSourcePermutation = 2;
 
-	/** @brief A whole-screen image drawn into HDR's UI texture (ORG_HDR_UI): in SDR as the interface is, with alpha 1. */
+	/** @brief A whole-screen image drawn into HDR's UI texture (ORG_HDR_UI): in SDR, with alpha 1. */
 	inline constexpr std::uint32_t kHdrUiPermutation = 4;
 
-	/** @brief The slots an effect's program reads by latched heap index: its own, and t0 for a loaded-source copy. */
 	constexpr std::uint32_t LatchedSlots(std::size_t a_effect, std::uint32_t a_permutation)
 	{
 		return kEffects[a_effect].latched | ((a_permutation & kLoadedSourcePermutation) ? 1u : 0u);
@@ -449,25 +428,24 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief The most targets an effect writes: ISTemporalAA_Water's three. */
 	inline constexpr std::uint32_t kMaxTargets = 3;
 
-	/** @brief A cube slot CS binds with its own sampler does not count. */
+	/** @brief Whether the pass reads the slot through a sampler of its own. A cube slot doesn't count. */
 	bool SlotRead(const Spec& a_spec, std::uint32_t a_slot);
 
-	/** @brief One texel load per pixel, by target format: the post chain's capture (ChainSteps.cpp, CaptureProgram). */
+	/** @brief One texel load per pixel, by target format, for the post chain's capture. */
 	Frame::ProgramSet<rhi::Format, RasterProgram>& CapturePrograms();
 
-	/** @brief What a step group's clients depend on, so a build that missed a program is made again once it is built. */
+	/** @brief Makes a build that missed a program again once the program is built. */
 	Frame::Dependencies ProgramDependencies();
 
-	/** @brief The revision a step group build reads its programs for. Set by StepGroup::For while it builds. Render thread. */
+	/** @brief Render thread. The revision StepGroup::For builds for, null outside a build. */
 	const Frame::Inputs*& ProgramInputs();
 
-	/** @brief Render thread. Set while a step group is built and one of its programs is not in its revision (StepGroup::For). */
+	/** @brief Render thread. Set when a program of the running step group build is not in its revision. */
 	bool& SpecProgramsMissing();
 
 	/**
-	* @brief a_key's program in the revision a step group build reads. One the revision has not built is wanted for the next
-	* revision, and the build is dropped (SpecProgramsMissing). Outside a build (WantMenuPrograms) it is only wanted, so it
-	* builds ahead. Render thread.
+	* @brief Render thread. a_key's program in the build's revision. A missing one is wanted for the next revision, and the build is dropped
+	* (SpecProgramsMissing). Outside a build (WantMenuPrograms) it is only wanted.
 	*/
 	template <class Key, class P>
 	std::shared_ptr<const P> SpecProgram(Frame::ProgramSet<Key, P>& a_set, const std::type_identity_t<Key>& a_key)
@@ -483,27 +461,22 @@ namespace RenderGraph::Engine::ImageSpace
 	}
 
 	/**
-	* @brief Render thread, when a step's spec is made in a step group build. Sets its program from the build's revision. One the
-	* revision has not built drops the build (SpecProgram): no revision starts until it is built, which makes the group
-	* again. A spec whose effect or states the engine has not made yet wants nothing: its pass is left out, as MakePass logs.
+	* @brief Sets a new spec's program (SpecProgram). A spec whose effect or states the engine has not made yet wants nothing, and MakePass leaves
+	* its pass out.
 	*/
 	void WantSpecProgram(Spec& a_spec);
 
-	/**
-	* @brief Makes a spec's pass at a graph build on the render thread. Returns null to leave it out of that build.
-	* The gate entry then stays closed, so its draws are refused.
-	*/
+	/** @brief Render thread, at a graph build. Null leaves the pass out of the build. Its gate entry then stays closed. */
 	std::shared_ptr<org::RenderPass> MakePass(const std::shared_ptr<const Spec>& a_spec, const std::shared_ptr<const org::LatchBlock>& a_latch,
 		const std::shared_ptr<const RunGate>& a_gate, const char* a_clientId);
 
-	/** @brief Writes each pending draw's constants location into the latch and opens its gate entry. */
 	void CommitBatch(const std::vector<Pending>& a_batch, org::LatchBlock& a_latch, RunGate& a_gate);
 
 	bool Usable();
 
 	void Flush();
 
-	/** @brief Once a frame, on the render owner's first ImageSpace call. */
+	/** @brief Runs once a frame, at the render owner's first ImageSpace call. */
 	void BeginFrame();
 
 	/** @brief The CS stages' ImageSpace clients. */

@@ -33,9 +33,9 @@ namespace SceneRenderer::Scene
 			} else if (entry.candidateFrame != 0) {
 				missing("the hidden dependents, though it is classified");
 			}
-			if (entry.listedRoot && !rootDependentsAt.contains(DependentsAt::key_type{ entry.listedRoot, geometry }))
+			if (entry.listedRoot && !rootDependents.Contains(entry.listedRoot, geometry))
 				missing("the root dependents");
-			if (entry.categoryNode && !categoryMembersAt.contains(DependentsAt::key_type{ entry.categoryNode, geometry }))
+			if (entry.categoryNode && !categoryMembers.Contains(entry.categoryNode, geometry))
 				missing("the category members");
 		}
 
@@ -55,10 +55,12 @@ namespace SceneRenderer::Scene
 				return a_entry.hiddenChainEpoch == hiddenDependents.Epoch() && std::ranges::any_of(a_entry.hiddenChain, [&](const RE::NiAVObject* a_node) { return a_node == a_key; });
 			});
 		});
-		for (const auto& listed : rootDependentsAt)
-			named("the root dependents", listed.first.second, [&](const Tracked& a_entry) { return a_entry.listedRoot == listed.first.first; });
-		for (const auto& listed : categoryMembersAt)
-			named("the category members", listed.first.second, [&](const Tracked& a_entry) { return a_entry.categoryNode == listed.first.first; });
+		rootDependents.ForEach([&](const void* a_key, const RE::BSGeometry* a_geometry) {
+			named("the root dependents", a_geometry, [&](const Tracked& a_entry) { return a_entry.listedRoot == a_key; });
+		});
+		categoryMembers.ForEach([&](const void* a_key, const RE::BSGeometry* a_geometry) {
+			named("the category members", a_geometry, [&](const Tracked& a_entry) { return a_entry.categoryNode == a_key; });
+		});
 
 		// Each slot's count is the sum of its holders'.
 		const auto counts = [&](const char* a_table, const org::async::SlotTable& a_slots, auto&& a_holders) {

@@ -1,6 +1,3 @@
-// The Havok world split's hooks: the step, the keyframed drive and the input set's apply, and the collision
-// damage drain; and the install.
-
 #include "Simulation/Lane/Physics.h"
 #include "Simulation/Lane/PhysicsInternal.h"
 #include "Snapshot/Holders.h"
@@ -37,9 +34,7 @@ namespace Simulation::Physics
 
 		void ApplySet();
 
-		// ---- hooks ----
-
-		/** @brief The step, bhkWorld vtable slot 0x32 (SE 76018 / AE 77851): (world, flags), flags 1 for a warm start. */
+		/** @brief The step, bhkWorld vtable slot 0x32: (world, flags), flags 1 for a warm start. */
 		struct Step
 		{
 			static std::uintptr_t thunk(std::uintptr_t a_world, std::uintptr_t a_flags, std::uintptr_t a_c, std::uintptr_t a_d)
@@ -56,8 +51,7 @@ namespace Simulation::Physics
 					AcquireStep();
 				t_inStep = true;
 				g_stepThread.store(::GetCurrentThreadId(), std::memory_order_release);
-				// The tail's step reads its time through the lane's caves, so the globals stay the main passes' (their player phase reads them
-				// while the step runs).
+				// The tail's step reads its time through the lane's caves, so the globals stay the main passes'.
 				if (tailStep)
 					g_time.valid.store(false, std::memory_order_relaxed);
 				else if (!warm)
@@ -79,7 +73,7 @@ namespace Simulation::Physics
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief A keyframed body's drive to its node (SE 76268 / AE 78100): (body, position[3], rotation[4]). */
+		/** @brief A keyframed body's drive to its node: (body, position[3], rotation[4]). */
 		struct Drive
 		{
 			static void thunk(RE::bhkRigidBody* a_body, const float* a_position, const float* a_rotation)
@@ -110,7 +104,7 @@ namespace Simulation::Physics
 				g_release.push_back(entry.body);
 		}
 
-		/** @brief Main thread, when no step runs: the set's references dropped (destructors run here, as the Garbage job's do). */
+		/** @brief Main thread, when no step runs, since the last reference runs a destructor. */
 		void ReleaseApplied()
 		{
 			std::vector<RE::bhkRigidBody*> bodies;
@@ -122,15 +116,14 @@ namespace Simulation::Physics
 				body->DecRefCount();
 		}
 
-		/** @brief FOCollisionListener's collision damage drain (SE 25298 / AE 25818), from the end of the TES cell update (SE 13151 / AE 13291). */
 		std::atomic<std::uintptr_t> g_drainPending{ 0 };  // the listener whose drain waits for the join
 
+		/** @brief FOCollisionListener's collision damage drain, from the end of the TES cell update. */
 		struct DamageDrain
 		{
 			static void thunk(std::uintptr_t a_listener)
 			{
-				// In the tail the drain waits for the join: it applies collision damage, the player's included, which the main iteration
-				// reads. The array keeps filling until then; the next step comes after the join.
+				// It applies collision damage, the player's included, which the main pass reads, so it waits for the join. The array keeps filling until then.
 				if (a_listener && !::FrameAnchors::IsMainThread() && Lane::TailOutstanding()) {
 					g_drainPending.store(a_listener, std::memory_order_release);
 					return;
@@ -149,7 +142,6 @@ namespace Simulation::Physics
 
 	void Install()
 	{
-		// AE 1.7.104's detoured functions, their globals and the world lock's offset are AE 1.6.1170's.
 		// Before the lane, so the lease's tick wait runs before the lane's Player3D.
 		PhysicsLease::Install();
 		g_stepTime = reinterpret_cast<float*>(REL::RelocationID(512261, 389089).address());
@@ -167,10 +159,9 @@ namespace Simulation::Physics
 		detour(static_cast<DamageDrain*>(nullptr), REL::RelocationID(25298, 25818));
 		if (!ok)
 			RenderGraph::Fatal("Havok split", "a Havok hook could not be installed");
-		// Before the lane's sync point (Physics installs first): the pass's kind is still this pass's.
+		// Before the lane's sync point, since the pass's kind is still this pass's there.
 		RenderGraph::Engine::MainTick::AddFirst("the Havok split's tick front", AtTickFront);
 		RenderGraph::Engine::MainTick::Add("the Havok split's tick end", AtTickEnd);
-		// The input set's references drop where no tail runs beside the main thread.
 		RenderGraph::Engine::MainTick::AddIdle("the Havok input set's release", [] { ReleaseApplied(); });
 		g_installed = true;
 		logger::info(
@@ -189,21 +180,19 @@ namespace Simulation::Physics
 		logger::info("[Physics] iSimType:HAVOK {}, iNumThreads:HAVOK {}, bUseWorldLock:HAVOK {}", setting("iSimType:HAVOK"), setting("iNumThreads:HAVOK"),
 			RE::GetINISetting("bUseWorldLock:HAVOK") ? (RE::GetINISetting("bUseWorldLock:HAVOK")->GetBool() ? "1" : "0") : "?");
 		PhysicsLease::OnDataLoaded();
-		{
-			// Plugins that use the Havok world from their own threads or hooks and were not checked against a step beside the main passes.
-			std::string loaded;
-			for (const auto mod : Compat::UncheckedHavokMods()) {
-				if (Compat::IsLoaded(mod))
-					loaded += (loaded.empty() ? "" : ", ") + std::string(Compat::Name(mod));
-			}
-			// Precision runs beside the step only through its compat hooks (Compat/Precision.h).
-			if (Compat::IsLoaded(Compat::Mod::Precision) && !Compat::Precision::Install())
-				loaded += std::string(loaded.empty() ? "" : ", ") + "Precision (its compat hooks are not in)";
-			g_tailStep.store(loaded.empty(), std::memory_order_release);
-			if (loaded.empty())
-				logger::info("[Physics] no unchecked Havok plugin is loaded: an overlapped lane step runs its Havok step in the tail");
-			else
-				logger::warn("[Physics] {} use the Havok world and are not checked against a step beside the main passes: every lane step runs inside its pass, which costs frame time", loaded);
+		// Plugins that use the Havok world from their own threads or hooks and were not checked against a step beside the main passes.
+		std::string loaded;
+		for (const auto mod : Compat::UncheckedHavokMods()) {
+			if (Compat::IsLoaded(mod))
+				loaded += (loaded.empty() ? "" : ", ") + std::string(Compat::Name(mod));
 		}
+		// Precision runs beside the step only through its compat hooks (Compat/Precision.h).
+		if (Compat::IsLoaded(Compat::Mod::Precision) && !Compat::Precision::Install())
+			loaded += std::string(loaded.empty() ? "" : ", ") + "Precision (its compat hooks are not in)";
+		g_tailStep.store(loaded.empty(), std::memory_order_release);
+		if (loaded.empty())
+			logger::info("[Physics] no unchecked Havok plugin is loaded: an overlapped lane step runs its Havok step in the tail");
+		else
+			logger::warn("[Physics] {} use the Havok world and are not checked against a step beside the main passes: every lane step runs inside its pass, which costs frame time", loaded);
 	}
 }

@@ -130,9 +130,9 @@ public:
 	// Shared weather-control backend, used by both the feature page and the Weather Picker Window.
 	/** @brief Rebuilds the filtered weather list (and clears the selection) if the flag filter changed. */
 	static void SyncWeatherFilter();
-	/** @brief Switches to the weather at @p filteredIdx of the filtered list, honouring accelerate and the weather lock. The sky changes on the game thread. */
+	/** @brief Switches to the weather at @p filteredIdx of the filtered list on the game thread, honouring accelerate and the weather lock. */
 	static void SelectWeather(int filteredIdx);
-	/** @brief Returns the sky to its default weather, releasing the weather lock first so the reset can take hold. The sky changes on the game thread. */
+	/** @brief Returns the sky to its default weather on the game thread, releasing the weather lock first so the reset can take hold. */
 	static void ResetWeatherToDefault();
 	/**
 	 * Draws the transition progress bar for the current -> last weather blend.
@@ -150,9 +150,9 @@ public:
 	void DrawOverlay() override;
 	bool IsOverlayVisible() const override;
 
-	/** @brief Reads the form edits again after the active preset pack changed. The built widgets it affects load them once a worker is done. */
+	/** @brief The active preset pack changed: reads the form edits again on a worker. The widgets load them once they are read. */
 	static void ReloadFormEdits();
-	/** @brief Whether a form edit file exists, the user's or the active pack's. False until a worker has looked. */
+	/** @brief The user's or the active pack's. False until a worker has looked. */
 	static bool HasWidgetJsonFiles();
 
 private:
@@ -200,7 +200,7 @@ private:
 	static void DisplayWindInfo(RE::TESWeather* weather);
 
 	// Helper functions
-	/** @brief Takes over the editor's files a worker read, and has the built widgets load what changed. */
+	/** @brief Takes over what a worker read, and has the built widgets load what changed. */
 	static void TakeFormEdits();
 	static bool ShouldPreloadEditorResources();
 	static void EnsureWeatherListLoaded();

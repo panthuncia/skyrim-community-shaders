@@ -6,10 +6,8 @@
 
 #include "Common/OrgResources.hlsli"
 
-// The same constants and LUT are used by the standalone and fused pixel shaders. The standalone one (colorgrading.hlsl) declares
-// TexLUT and GradingSampler in its own resource list, with its push block, before it includes this file. The fused one (Composite)
-// declares them here. Its push block holds TexLUT and the ColorGradingFrame constants after its own entries, and the grading
-// samples with Composite's LinearSampler, the same linear clamp.
+// colorgrading.hlsl declares TexLUT and GradingSampler in its own resource list before it includes this file. Composite applies the
+// grading with the entries after its own list, and samples with its LinearSampler, the same linear clamp.
 #ifdef COMPOSITE_APPLY_LUT
 #	define OrgHandle_GradingSampler OrgHandle_LinearSampler
 ORG_RESOURCE(SRV, Texture3D<float4>, TexLUT, 15)
@@ -37,8 +35,7 @@ struct FinishingLutSlotCB
 	float4 dimsAndWeight;  // .xyz = LUT 3D dimensions, .w = effective weight (sceneWeight * strength)
 };
 
-// ColorGrading::ColorCB. The fields of the ColorGradingFrame constants are read through statics of the same names
-// (Common/OrgResources.hlsli).
+// ColorGrading::ColorCB. The fields are read through statics of the same names.
 #define COLOR_CB_FIELDS(M, A)                                                                    \
 	A(float4, asccdl, 3)                                                                         \
 	A(float4, liftgammagain, 3) /* lift，gamma，gain */                                          \
@@ -144,7 +141,7 @@ namespace NeutralGrading
 	static const uint TintFade = 1u << 4;
 }
 
-/** The NeutralGrading stages whose settings change nothing this draw, which the grading skips. */
+/** The NeutralGrading stages that change nothing this draw. */
 uint NeutralGradingControls()
 {
 	uint neutral = 0;

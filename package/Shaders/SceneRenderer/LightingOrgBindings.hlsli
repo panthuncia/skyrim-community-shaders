@@ -1,18 +1,11 @@
 #ifndef SCENERENDERER_LIGHTINGORGBINDINGS_HLSLI
 #define SCENERENDERER_LIGHTINGORGBINDINGS_HLSLI
 
-// The ORG build of the engine's Lighting draws, drawn by Drawcall Limit Fix's menu scenes family
-// (Features/DrawcallLimitFix/Features/MenuViews): a menu model's colour pass. A draw's engine constants (both stages' PerTechnique,
-// PerMaterial and PerGeometry, the alpha test reference), CS's permutation block, its textures' and samplers' heap indices and its
-// geometry are one latch region; a skinned draw's palettes are another (Common/Skinned.hlsli, ORG_LATCHED_BONES). FrameBuffer
-// (the engine's VS_PerFrame), SharedData and FeatureData are the shared constants, written at the anchor's run right after the
-// engine's batch, so they hold the camera the engine's draw would have read.
-// The features that need the world's frame are off in this build: a menu scene has no light clusters, skylighting, world shadows, fog,
-// wetness or Physical Sky LUTs.
-// LIGHTING_ORG_LINEAR (the menu models) keeps Linear Lighting's pipeline and the features that belong to a material: dynamic cubemaps,
-// static IBL, Extended Materials, Extended Translucency, CS skin and hair, and glints. The draw's latch holds what they read
-// (LIGHTING_ORG_FEATURES). The local map's land goes without all of them: its target shows the shader's output with no exposure or
-// tonemapping after it.
+// The ORG build of the engine's Lighting draws, for DCLF's menu scenes family (Features/DrawcallLimitFix/Features/MenuViews). A draw's
+// engine constants, permutation block, textures', samplers' heap indices and geometry are one latch region; a skinned draw's palettes
+// another (ORG_LATCHED_BONES). The features that need the world's frame are off.
+// LIGHTING_ORG_LINEAR (the menu models) keeps Linear Lighting and the features that belong to a material; the latch holds what they read
+// (LIGHTING_ORG_FEATURES). The local map's land goes without them: its target shows the output with no exposure or tonemapping after it.
 #define LIGHTING_ORG
 #if defined(LIGHTING_ORG_LINEAR) && !defined(LANDSCAPE)
 #	define LIGHTING_ORG_FEATURES
@@ -53,9 +46,8 @@
 #define ORG_LATCHED_PERMUTATION LightingDraw
 #include "Common/OrgResources.hlsli"
 
-// A draw's latched values (LightingSceneConstants in Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h): the rows of the
-// engine's constant buffers as SetupTechnique, SetupMaterial and SetupGeometry wrote them (row_major matrices: their rows are the
-// registers).
+// LightingSceneConstants (MenuScenes.h): the rows of the engine's constant buffers as SetupTechnique, SetupMaterial and SetupGeometry
+// wrote them (row_major matrices: their rows are the registers).
 struct LightingOrgDraw
 {
 	float4 VSTechnique[4];  // VS b0: HighDetailRange, FogParam, FogNearColor, FogFarColor
@@ -80,7 +72,7 @@ struct LightingOrgDraw
 	uint2 VertexLayout;
 	uint2 Padding2;
 #if defined(LIGHTING_ORG_FEATURES)
-	// LightingFeatureConstants (MenuScenes.h). Every index is valid: a texture the draw lacks is a null view of its kind.
+	// LightingFeatureConstants (MenuScenes.h). A texture the draw lacks is a null view of its kind.
 	float4 SkinPerGeometry;  // CS Skin's b7, from here to SkinProfile
 	float4 SkinMaterialFlags;
 	float4 SkinProfile[7];     // SharedData::SkinData
@@ -104,7 +96,6 @@ ORG_PUSH_BLOCK(LIGHTING_ORG_RESOURCES(ORG_HANDLE))
 LIGHTING_ORG_RESOURCES(ORG_RESOURCE)
 
 #if defined(LIGHTING_ORG_FEATURES)
-// The features' headers read these (ORG_HEADER_SRV, ORG_HEADER_SAMPLER).
 static uint OrgHandle_EnvReflectionsTexture = LightingDraw.CubemapTextures.x;
 static uint OrgHandle_EnvTexture = LightingDraw.CubemapTextures.y;
 static uint OrgHandle_StaticDiffuseIBLTexture = LightingDraw.CubemapTextures.z;
@@ -119,7 +110,7 @@ static uint OrgHandle_SkyIBLTexture = LightingDraw.MaterialTextures.w;
 
 #include "Common/OrgSceneDrawBindings.hlsli"
 
-/** @brief The heap index of texture register a_register: the latched slot below t16, else the null view (CS's registers, read only by the features this build turns off). */
+/** @brief The latched slot below t16, else the null view: CS's registers, read only by the features this build turns off. */
 uint LightingOrgTexture(uint a_register)
 {
 	return a_register < 16 ? LightingDraw.Textures[a_register >> 2][a_register & 3] : LightingDraw.NullTexture;
@@ -128,7 +119,6 @@ uint LightingOrgTexture(uint a_register)
 #define LIGHTING_SRV(T, N, R) static T N = ResourceDescriptorHeap[LightingOrgTexture(R)];
 #define LIGHTING_SAMPLER(T, N, R) static T N = SamplerDescriptorHeap[LightingDraw.Samplers[(R) >> 2][(R) & 3]];
 
-// The vertex pulling helpers (DCLFStream, DCLFAttribute): the ORG vertex stage reads its draw's vertex as the DCLF pulled stages do.
 #define DCLF_PULLED_VERTICES
 #include "Common/DCLFVertexPull.hlsli"
 #undef DCLF_PULLED_VERTICES

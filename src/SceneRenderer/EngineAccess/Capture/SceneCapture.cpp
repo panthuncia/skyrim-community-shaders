@@ -1,5 +1,3 @@
-// The record captures on the capturing thread, the drawn-roots set and the counters.
-
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/AlwaysRender.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
@@ -42,11 +40,11 @@ namespace SceneRenderer::SceneCapture
 		using Engine::At;
 
 		constexpr std::uint32_t kMaxDepth = 64;
-		// +0x109 bits written every frame: 0x40 by the cull (AE 70270), 0x20 by strip particles and the cell update pass (AE 18894).
+		// Bits of +0x109 written every frame: 0x40 by the cull (AE 70270), 0x20 by strip particles and the cell update pass (AE 18894).
 		constexpr std::uint8_t kFade109FrameBits = 0x60;
 
 		std::atomic<std::uint64_t> attaches{ 0 }, records{ 0 }, ns{ 0 }, mainThreadCaptures{ 0 }, mainThreadNs{ 0 }, outOfWorld{ 0 };
-		std::atomic<std::uint64_t> materialsFreed{ 0 }, materialsUncounted{ 0 };  // Counters
+		std::atomic<std::uint64_t> materialsFreed{ 0 }, materialsUncounted{ 0 };
 		std::atomic<std::uint32_t> mainThread{ 0 };
 
 		bool NonFixedBody(const RE::NiAVObject& a_object)
@@ -101,7 +99,7 @@ namespace SceneRenderer::SceneCapture
 			a_out.fadeDoor = At<std::uint8_t>(&a_node, 0x154);
 		}
 
-		/** @brief Whether a type keeps BSTriShape's vertex and primitive counts. A line list has its own in the same place. */
+		/** @brief A line list has its own counts in the same place. */
 		bool TriShapeType(std::uint8_t a_type)
 		{
 			using Type = RE::BSGeometry::Type;
@@ -109,12 +107,12 @@ namespace SceneRenderer::SceneCapture
 			       LineGeometryType(a_type);
 		}
 
-		// The triangle counts of a shape's levels: level l of BSMeshLODTriShape, and level l of index list i of BSLODMultiIndexTriShape
-		// (its lists' counts alternate). The base classes have one size on SE and AE.
+		// Level l of BSMeshLODTriShape, and level l of index list i of BSLODMultiIndexTriShape (its lists' counts alternate). The base classes have
+		// one size on SE and AE.
 		constexpr std::size_t kMeshLodCounts = 0x160, kMultiIndexLodCounts = 0x1D8;
 		constexpr std::uint32_t kShapeLevels = 3;
 
-		/** @brief The levels of an index list as the engine draws them: each level is the ones before it and its own triangles. Returns all. */
+		/** @brief As the engine draws them: each level is the ones before it and its own triangles. Returns all. */
 		std::uint32_t CaptureLevels(const RE::BSGeometry& a_geometry, std::uint8_t a_type, std::uint32_t a_list, std::array<std::uint32_t, 2>& a_ends)
 		{
 			const bool lists = MultiIndexGeometryType(a_type);
@@ -147,7 +145,7 @@ namespace SceneRenderer::SceneCapture
 	{
 		static_assert(Api::kNodeFieldCaptured == NodeRecord::kCaptured, "the Api's node fields are the capture's");
 
-		/** @brief A contributed node's list, captured in place of the children. */
+		/** @brief In place of the children. */
 		void CaptureContributed(const Extensions::NodeCaptureEntry& a_capture, const RE::NiAVObject& a_node, NodeRecord& r)
 		{
 			r.captured.clear();
@@ -162,15 +160,13 @@ namespace SceneRenderer::SceneCapture
 			const auto revID = At<std::uint32_t>(&a_node, 0x134);
 			const auto* childRevID = At<const std::uint32_t*>(&a_node, 0x140);
 			const auto capacity = At<std::uint16_t>(&a_node, 0x148);
-			r.switchCurrent = r.switchIndex >= 0 && childRevID && static_cast<std::uint32_t>(r.switchIndex) < capacity &&
-			                  static_cast<std::uint32_t>(r.switchIndex) < a_node.GetChildren().capacity() && childRevID[r.switchIndex] == revID;
-			r.switchChild = nullptr;
-			if (r.switchIndex >= 0 && static_cast<std::uint32_t>(r.switchIndex) < a_node.GetChildren().capacity())
-				r.switchChild = a_node.GetChildren()[static_cast<std::uint16_t>(r.switchIndex)].get();
+			const bool selects = r.switchIndex >= 0 && static_cast<std::uint32_t>(r.switchIndex) < a_node.GetChildren().capacity();
+			r.switchCurrent = selects && childRevID && static_cast<std::uint32_t>(r.switchIndex) < capacity && childRevID[r.switchIndex] == revID;
+			r.switchChild = selects ? a_node.GetChildren()[static_cast<std::uint16_t>(r.switchIndex)].get() : nullptr;
 		}
 	}
 
-	/** @brief Its flags. A geometry's own root has the geometry's hidden bit, which nothing above the root would carry. */
+	/** @brief A geometry's own root has the geometry's hidden bit, which nothing above the root would carry. */
 	static std::uint32_t FlagsOf(const RE::NiAVObject& a_object)
 	{
 		const auto flags = static_cast<std::uint32_t>(a_object.GetFlags().underlying());
@@ -260,7 +256,7 @@ namespace SceneRenderer::SceneCapture
 		static const REL::Relocation<const RE::NiRTTI*> orderedRtti{ RE::BSOrderedNode::Ni_RTTI };
 		r.kind |= r.rtti == orderedRtti.get() ? kKindOrdered : 0u;
 		r.kind |= netimmerse_cast<RE::BSMultiBoundNode*>(node) ? kKindMultiBound : 0u;
-		// Use the engine's own test, the AsFadeNode vtable call every fade writer uses, not the RTTI chain.
+		// The engine's own test, which every fade writer uses, not the RTTI chain.
 		if (node->AsFadeNode()) {
 			r.kind |= kKindFadeNode;
 			r.kind |= netimmerse_cast<RE::BSTreeNode*>(node) ? kKindTree : 0u;
@@ -332,9 +328,9 @@ namespace SceneRenderer::SceneCapture
 			r.skinPartition = partition;
 			r.skinData = skin->skinData.get();
 			r.boneCount = skin->skinData ? skin->skinData->GetBoneCount() : 0u;
-			// A skinned decal (BSSkinnedDecalTriShape, the blood on an actor) shares its target's skin instance, partitions and all, but
-			// draws its own renderer data once with the whole palette: its vfunc 0x1B0 sends SetupAndDrawPass (AE 107644) past the
-			// partition loop. So it has no skin mesh and no dismember flags.
+			// A skinned decal (BSSkinnedDecalTriShape, the blood on an actor) shares its target's skin instance but draws its own renderer data once
+			// with the whole palette: its vfunc 0x1B0 sends SetupAndDrawPass (AE 107644) past the partition loop. So it has no skin mesh and no
+			// dismember flags.
 			static const REL::Relocation<std::uintptr_t> skinnedDecalVtable{ RE::VTABLE_BSSkinnedDecalTriShape[0] };
 			const bool skinnedDecal = *reinterpret_cast<const std::uintptr_t*>(&a_geometry) == skinnedDecalVtable.address();
 			r.ownBuffers = skinnedDecal;
@@ -388,6 +384,12 @@ namespace SceneRenderer::SceneCapture
 		return path && Util::IEquals(path, emptyTexture);
 	}
 
+	bool CapturesMaterial(const RE::BSShaderProperty& a_property)
+	{
+		return netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property) ||
+		       Extensions::PortOn(Extensions::PortOfRtti(const_cast<RE::BSShaderProperty&>(a_property).GetRTTI()));
+	}
+
 	PropertyRecord CaptureProperty(const RE::BSShaderProperty& a_property)
 	{
 		return CaptureProperty(a_property, a_property.material);
@@ -406,7 +408,7 @@ namespace SceneRenderer::SceneCapture
 		r.material = a_material;
 		r.fadeNode = Engine::Lifetime::FadeNodeKeyOf(&a_property);
 		r.controllers = property.GetControllers() != nullptr;
-		// What the captures below may read. A port that snapshots its property has the property in the material's place (MaterialPort::TakeMaterial).
+		// A port that snapshots its property has the property in the material's place (MaterialPort::TakeMaterial).
 		const auto* held = a_readMaterial && static_cast<const void*>(a_material) != &a_property ? a_material : nullptr;
 		if (const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property)) {
 			r.lighting = true;
@@ -438,7 +440,7 @@ namespace SceneRenderer::SceneCapture
 			}
 		} else if (const std::uint8_t port = Extensions::PortOfRtti(r.rtti)) {
 			r.port = port;
-			Extensions::CapturePort(port, a_property, held, r.emissive, r.feature, r.projected);
+			Extensions::CapturePort(port, a_property, held, r.emissive, r.feature, r.projected, r.sourcePath);
 			if (a_readMaterial) {
 				r.materialAlpha = Extensions::PortMaterialAlpha(port, reinterpret_cast<const std::byte*>(a_material));
 				r.contributorBits = Extensions::CapturePropertyBits(a_property, held, true);
@@ -456,8 +458,7 @@ namespace SceneRenderer::SceneCapture
 		if (!netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property) && !Extensions::PortOfRtti(const_cast<RE::BSShaderProperty&>(a_property).GetRTTI()))
 			return { a_fields, CaptureProperty(a_property) };
 		const auto taken = MaterialPort::TakeMaterial(a_property);
-		// Without a reference the record keeps its values of the material: the hook of the swap that freed it, or that gives the property a
-		// finished one, brings the new ones.
+		// Without a reference the record keeps its values of the material, and the hook of the swap brings the new ones.
 		if (taken.material && !taken.referenced)
 			a_fields &= ~kRead;
 		Update update{ a_fields, CaptureProperty(a_property, taken.freed ? nullptr : taken.material, taken.referenced) };
@@ -521,17 +522,15 @@ namespace SceneRenderer::SceneCapture
 			for (const void* property : { takesProperty ? g.property : nullptr, takesLayer ? g.layerProperty : nullptr, takesAlpha ? g.alpha : nullptr })
 				if (property)
 					a_pins->emplace_back(static_cast<RE::NiRefObject*>(const_cast<void*>(property)));
-		// Pin the property's fade node too, but only when it is on the geometry's chain. One off the chain is not known to be alive.
+		// Only a fade node on the geometry's chain is known to be alive.
 		if (a_pins && g.property)
 			if (auto* fadeNode = Engine::Lifetime::FadeNodeOf(a_geometry, static_cast<const RE::BSShaderProperty*>(g.property)); first(fadeNode))
 				a_pins->emplace_back(fadeNode);
-		// Another thread may swap the property's material and free the old one meanwhile, such as the loading thread's texture swaps.
-		// So a pinning capture takes the material's reference first, under the material database's lock, and reads it only while held.
+		// Another thread may swap the property's material and free the old one meanwhile, such as the loading thread's texture swaps. So a pinning
+		// capture takes the material's reference first, under the material database's lock, and reads it only while held.
 		auto captureProperty = [&](const void* a_property) {
 			const auto& property = *static_cast<const RE::BSShaderProperty*>(a_property);
-			const bool pushed = a_pins && (netimmerse_cast<const RE::BSLightingShaderProperty*>(&property) ||
-											  Extensions::PortOn(Extensions::PortOfRtti(const_cast<RE::BSShaderProperty&>(property).GetRTTI())));
-			if (!pushed) {
+			if (!a_pins || !CapturesMaterial(property)) {
 				a_out.properties.push_back(CaptureProperty(property));
 				return;
 			}
@@ -569,7 +568,6 @@ namespace SceneRenderer::SceneCapture
 		const auto& g = records.geometries.back();
 		const RE::NiAVObject* parent = a_geometry.parent;
 		const auto* property = static_cast<const RE::BSShaderProperty*>(g.property);
-		// Only a fade node on the geometry's chain is read: one off it may be freed.
 		const RE::NiAVObject* fadeNode = Engine::Lifetime::FadeNodeOf(a_geometry, property);
 		const auto* layer = static_cast<const RE::BSShaderProperty*>(g.Layer());
 		const RE::NiAVObject* layerFadeNode = Engine::Lifetime::FadeNodeOf(a_geometry, layer);
@@ -579,7 +577,6 @@ namespace SceneRenderer::SceneCapture
 			records.nodes.push_back(CaptureNode(*fadeNode));
 		if (layerFadeNode)
 			records.nodes.push_back(CaptureNode(*layerFadeNode));
-		// The view, once the records hold still.
 		view.node = &records.nodes[0];
 		view.parent = parent ? &records.nodes[1] : nullptr;
 		view.fadeNode = fadeNode ? &records.nodes[parent ? 2 : 1] : nullptr;
@@ -594,20 +591,12 @@ namespace SceneRenderer::SceneCapture
 
 	namespace
 	{
-		// An immutable sorted set InWorld reads lock-free inside a SetRead, retired through SceneTracker::RetireSet.
-		std::atomic<const std::vector<const void*>*> drawnRoots{ nullptr };
-		std::unique_ptr<const std::vector<const void*>> drawnRootsCurrent;  // game thread
+		PublishedSet drawnRoots;
 	}
 
 	void SetDrawnRoots(std::vector<const void*> a_roots)
 	{
-		std::ranges::sort(a_roots);
-		if (drawnRootsCurrent ? *drawnRootsCurrent == a_roots : a_roots.empty())
-			return;
-		auto set = std::make_unique<const std::vector<const void*>>(std::move(a_roots));
-		drawnRoots.store(set.get(), std::memory_order_seq_cst);
-		SceneTracker::RetireSet(std::move(drawnRootsCurrent));
-		drawnRootsCurrent = std::move(set);
+		drawnRoots.Publish(std::move(a_roots));
 	}
 
 	const RE::NiAVObject* WorldRoot()
@@ -633,11 +622,7 @@ namespace SceneRenderer::SceneCapture
 		// A portal graph's parentless root: listed by the always-render writers' events, or by the category capture.
 		if (!top || top->parent)
 			return false;
-		if (AlwaysRender::Listed(top) || GeometryRoots::Listed(top))
-			return true;
-		const SceneTracker::SetRead read;
-		const auto* roots = drawnRoots.load(std::memory_order_seq_cst);
-		return roots && std::ranges::binary_search(*roots, static_cast<const void*>(top));
+		return AlwaysRender::Listed(top) || GeometryRoots::Listed(top) || drawnRoots.Has(top);
 	}
 
 	std::unique_ptr<Records> CaptureAttached(const RE::NiAVObject& a_root, bool a_loaded)

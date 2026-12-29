@@ -17,29 +17,25 @@ namespace org
 
 namespace SceneRenderer
 {
-	/**
-	 * @brief Counts the bytes the render thread writes for the GPU each frame, by destination. Fed from latched copies, staged
-	 * uploads and latch writes. Work sent from workers is not counted.
-	 */
+	/** @brief Counts the bytes the render thread writes for the GPU each frame, by destination. Work sent from workers is not counted. */
 	namespace FrameData
 	{
-		/** @brief Whether writes are counted, only under CS_DCLF_STATS. Check before building a name for Note, since names cost a string. */
+		/** @brief CS_DCLF_STATS. Check before building a name for Note, since names cost a string. */
 		bool Enabled();
-		/** @brief Render thread, at Present. Ends the frame. */
+		/** @brief Render thread, at Present. */
 		void EndFrame();
-		/** @brief Bytes the render thread wrote to a_where this frame. Ignored on any other thread. */
+		/** @brief Ignored on any thread but the render thread. */
 		void Note(std::string_view a_where, std::size_t a_bytes);
 		struct Counts
 		{
 			std::uint64_t bytes = 0, writes = 0;
 		};
-		/** @brief The counts since the last take, over a number of frames. */
 		struct Taken
 		{
 			std::uint64_t frames = 0;
 			std::map<std::string, Counts, std::less<>> counts;
 		};
-		/** @brief Takes and resets the counts. Returns nothing before a frame wrote. */
+		/** @brief Takes and resets. Empty before a frame wrote. */
 		Taken Take();
 	}
 

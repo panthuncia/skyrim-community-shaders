@@ -12,7 +12,7 @@ namespace Compat::ImprovedCamera
 	{
 		// The plugin looks at the controller at each camera update, so it remembers one of the newest few at most.
 		constexpr std::size_t kKept = 4;
-		// Never destroyed: the game's memory and physics are gone when CS is unloaded.
+		// Never destroyed: the game's physics are gone when CS is unloaded.
 		auto& g_kept = *new std::array<RE::NiPointer<RE::bhkCharacterController>, kKept>;  // holder: ImprovedCamera.Controllers
 		std::size_t g_next = 0;
 		const RE::bhkCharacterController* g_newest = nullptr;

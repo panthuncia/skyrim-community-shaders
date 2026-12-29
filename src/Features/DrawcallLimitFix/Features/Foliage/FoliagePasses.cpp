@@ -45,7 +45,7 @@ namespace SceneRenderer::Draws
 			Total
 		};
 
-		// FoliageListsCS.hlsl's push constants.
+		// FoliageListsCS.hlsl's.
 		struct ListsConstants
 		{
 			std::uint32_t tablesIndex = 0, pixelsIndex = 0, idsIndex = 0, countIndex = 0, recordsIndex = 0;
@@ -60,13 +60,13 @@ namespace SceneRenderer::Draws
 				},
 				&FoliageVisibility::Supported };
 		}
-		// By ListsKernel, in the order they run.
+		// In the order they run.
 		const std::array<SetupPrograms::Compute, static_cast<std::size_t>(ListsKernel::Total)> kListsPrograms{ ListsProgram(L"Clear"), ListsProgram(L"Setup"),
 			ListsProgram(L"Count"), ListsProgram(L"Ranges"), ListsProgram(L"Buckets"), ListsProgram(L"Groups"), ListsProgram(L"Scatter") };
 
 		org::ResourceResolverAndRange Slot(const ::RenderGraph::Frame::DeclaredBuffer& a_buffer) { return org::ResourceResolverAndRange(*a_buffer->BufferVersions()); }
 
-		/** @brief The frame, when it draws foliage as IDs: the path's buffers exist and a main bucket's foliage has the compute pipelines. */
+		/** @brief Null unless the path's buffers exist and a main bucket's foliage has the compute pipelines. */
 		std::shared_ptr<const PassFrame> FoliageFrame(const org::PassPrepareContext& a_preparation, RenderGraphRuntime::Segment a_segment, const org::DeclaredViewToken& a_records)
 		{
 			if (!HasFoliageBuffers(a_preparation, a_records))
@@ -81,7 +81,6 @@ namespace SceneRenderer::Draws
 			return frame;
 		}
 
-		/** @brief What the pose and lighting passes record against. */
 		struct FoliageStages
 		{
 			std::shared_ptr<const PassFrame> frame;
@@ -102,7 +101,7 @@ namespace SceneRenderer::Draws
 			return stages;
 		}
 
-		/** @brief One indirect dispatch per main bucket that lights foliage. a_words are DCLFPushData's (DCLFObjects.hlsli, DCLF_FOLIAGE). */
+		/** @brief One indirect dispatch per main bucket that lights foliage. a_words are DCLFPushData's (DCLF_FOLIAGE). */
 		void RecordStages(org::PassRecordContext& a_recording, const FoliageStages& a_stages, rhi::PipelineLayoutHandle a_layout, const std::vector<rhi::PipelineHandle>& a_pipelines,
 			rhi::ResourceHandle a_tables, std::uint32_t a_arguments, std::array<std::uint32_t, kDrawPushWords> a_words)
 		{
@@ -167,7 +166,6 @@ namespace SceneRenderer::Draws
 				return prepared;
 			for (std::size_t i = 0; i < kListsPrograms.size(); ++i)
 				prepared.programs[i] = kListsPrograms[i].Get();
-			// The pixel list has the target's size.
 			const auto ids = a_preparation.Describe(a_bindings.ids).texture;
 			prepared.constants.width = std::min(frame->width, ids.width);
 			prepared.constants.height = std::min(frame->height, ids.height);
@@ -204,7 +202,6 @@ namespace SceneRenderer::Draws
 				default:
 					break;
 				}
-				// Each step reads what the one before it wrote.
 				if (i)
 					commands.Barriers({ {}, {}, { &barrier, 1 } });
 				const auto& program = *a_prepared.programs[i];
@@ -288,8 +285,8 @@ namespace SceneRenderer::Draws
 	}
 
 	/**
-	 * @brief Lights the listed pixels into the main targets. It runs before the colour draws: a pixel whose ID is not its depth's owner any
-	 * more, but is as near as the ID test can tell, is then drawn over by the owner's EQUAL draw.
+	 * @brief Lights the listed pixels. Before the colour draws, so a pixel whose ID is no longer its depth's owner, but as near as the ID test can
+	 * tell, is then drawn over by the owner's EQUAL draw.
 	 */
 	class FoliageLightPass final : public org::TypedRenderGraphPass<FoliageLightPass, FoliageStages, LightBindings>
 	{
@@ -300,7 +297,7 @@ namespace SceneRenderer::Draws
 		LightBindings Declare(org::PassBuilder& a_builder)
 		{
 			a_builder.PreferQueue(org::QueueKind::Graphics);
-			const std::span<const org::SrvView> noViews{};  // Device-address reads need ordering, not a descriptor.
+			const std::span<const org::SrvView> noViews{};  // as in FoliagePosePass
 			const auto& foliage = *resources->scene->foliage;
 			LightBindings bindings{};
 			bindings.arguments = a_builder.IndirectArguments(Slot(foliage.tables));

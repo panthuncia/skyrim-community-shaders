@@ -35,9 +35,8 @@ namespace GameExit
 		}
 
 		/**
-		 * @brief Waits until the engine's save thread has written every queued save, and ends it. The save manager's destructor does the
-		 * same: the thread empties its queue before it looks at the flag. It waits for no other thread. No limit, as in the engine: a save
-		 * that is cut short is lost.
+		 * @brief Waits until the engine's save thread has written every queued save, as the save manager's destructor does: the thread empties
+		 * its queue before it looks at the flag. No time limit, since a save that is cut short is lost.
 		 */
 		void FinishEngineSaves()
 		{
@@ -55,7 +54,6 @@ namespace GameExit
 			::WaitForSingleObject(thread.thread, INFINITE);
 		}
 
-		/** @brief Writes the engine's preferences file, as its shutdown does. */
 		void WriteEnginePreferences()
 		{
 			auto* preferences = RE::INIPrefSettingCollection::GetSingleton();
@@ -65,7 +63,6 @@ namespace GameExit
 			preferences->CloseHandle();
 		}
 
-		/** @brief Engine::Shutdown (SE 35552 / AE 36551), WinMain's last call. */
 		struct EngineShutdown
 		{
 			static void thunk()

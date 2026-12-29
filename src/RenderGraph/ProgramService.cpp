@@ -43,34 +43,20 @@ namespace RenderGraph::Programs
 		};
 #endif
 		environment.requestDefines = [] {
-			// Dual-target shaders take their bindless declarations.
 			org::services::ProgramDefines defines{ { L"CS_ORG_BINDLESS", L"1" } };
-			// For AMD shader compiler workarounds, such as PortalPrograms.hlsli's interpreter.
+			// For AMD compiler workarounds, such as PortalPrograms.hlsli's interpreter.
 			if (RenderGraphRuntime::VendorId() == 0x1002)
 				defines.emplace_back(L"CS_GPU_AMD", L"1");
 			return defines;
 		};
 		environment.debugInfo = [] { return ::RenderGraph::ShaderDebugInfo(); };
-		// SPIR-V builds take bound push tables where BasicRHI binds them as uniform buffers (Pascal: descriptor-sets model with
-		// push descriptors). Elsewhere on Vulkan the shared blocks stay heap-indexed.
+		// Where BasicRHI binds push tables as uniform buffers (Pascal: descriptor sets with push descriptors).
 		environment.spirvBoundPushTables = [] {
 			const auto* host = RenderGraphRuntime::Get().Host();
 			return host && rhi::vulkan::BoundUniformBuffers(org::host::Device(*host));
 		};
 		environment.labelPipelines = [](const char* a_label) { rhi::vulkan::set_pipeline_statistics_label(a_label); };
-		environment.log = [](org::services::ProgramLogLevel a_level, std::string_view a_message) {
-			switch (a_level) {
-			case org::services::ProgramLogLevel::Info:
-				logger::info("[ORG] {}", a_message);
-				break;
-			case org::services::ProgramLogLevel::Warning:
-				logger::warn("[ORG] {}", a_message);
-				break;
-			case org::services::ProgramLogLevel::Error:
-				logger::error("[ORG] {}", a_message);
-				break;
-			}
-		};
+		environment.log = [](org::services::ProgramLogLevel a_level, std::string_view a_message) { LogAt(a_level, fmt::format("[ORG] {}", a_message)); };
 		org::services::SetProgramEnvironment(std::move(environment));
 	}
 
@@ -80,7 +66,7 @@ namespace RenderGraph::Programs
 
 		std::atomic<std::uint32_t> s_pendingBuilds{ 0 };
 
-		/** @brief Counts one build while it lives. The slot drops its build function, and so this, once the build ran or was refused. */
+		/** @brief Counts one build until the slot drops its build function. */
 		struct PendingBuild
 		{
 			PendingBuild() { s_pendingBuilds.fetch_add(1, std::memory_order_relaxed); }
@@ -89,7 +75,7 @@ namespace RenderGraph::Programs
 			PendingBuild& operator=(const PendingBuild&) = delete;
 		};
 
-		/** @brief OMS's fixed-program queue, through Detail::Queue so the build is counted. */
+		/** @brief OMS's fixed-program queue, with the build counted. */
 		template <class P, class Desc>
 		Fixed<P> QueueFixed(std::string_view a_owner, Desc a_desc)
 		{
@@ -121,7 +107,7 @@ namespace RenderGraph::Programs
 			auto* made = new org::services::ProgramService({
 				.scheduler = &Frame::SharedExecutor(),
 				.taskClass = Frame::Executor::Preparation,
-				// DCLF's build pump runs the builds' compiles on the preparation pool.
+				// DCLF's build pump compiles there.
 				.compileDomain = Frame::Executor::Preparation.domain,
 				.fallback = Frame::Executor::Streaming,
 				.laneName = "CS programs",
@@ -142,7 +128,6 @@ namespace RenderGraph::Programs
 
 	void Stop()
 	{
-		// A service never made has nothing to stop.
 		if (auto* service = s_madeService.load(std::memory_order_acquire))
 			service->Stop();
 	}

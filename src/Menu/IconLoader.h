@@ -71,9 +71,8 @@ namespace Util
 		[[nodiscard]] ID3D11ShaderResourceView* ViewForSize(ID3D11ShaderResourceView* texture, const ImVec2& drawSize);
 
 		/**
-		 * @brief An icon's view (its full view or one ViewForSize returned) as a descriptor of
-		 * the icon's ORG copy, made from its pixels on first use. org::services::imgui::kNoIndex for a view that is not an icon's, or before the graph is up.
-		 * Render thread, inside the overlay's epoch.
+		 * @brief The descriptor of the icon's ORG copy, made on first use. texture is the icon's full view or one ViewForSize returned.
+		 * kNoIndex for any other view, or before the graph is up. Render thread, inside the overlay's epoch.
 		 */
 		[[nodiscard]] ImGuiBasicRHI::Binding GraphBinding(ID3D11ShaderResourceView* texture);
 

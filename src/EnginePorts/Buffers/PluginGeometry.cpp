@@ -16,7 +16,7 @@ namespace RenderGraph::Engine::Buffers::PluginGeometry
 	{
 		constexpr GUID kWritesGuid = { 0x2f0d9b54, 0x7c1e, 0x4a63, { 0xb1, 0x8d, 0x46, 0xe2, 0x90, 0x3a, 0x7f, 0x15 } };
 
-		/** @brief The bytes a plugin wrote to one buffer. It hangs on the buffer and dies with it. */
+		/** @brief The bytes a plugin wrote to one buffer, which holds this. */
 		class Writes final : public IUnknown
 		{
 		public:
@@ -78,7 +78,7 @@ namespace RenderGraph::Engine::Buffers::PluginGeometry
 			return made;
 		}
 
-		/** @brief a_resource when it is a plugin's own followed buffer. */
+		/** @brief Null when it is not a plugin's own followed buffer. */
 		ID3D11Buffer* BufferOf(ID3D11Resource* a_resource, D3D11_BUFFER_DESC& a_desc)
 		{
 			if (!a_resource || Tripwire::IsHandle(a_resource))

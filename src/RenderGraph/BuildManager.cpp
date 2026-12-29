@@ -3,6 +3,7 @@
 #include "Diagnostics/History/History.h"
 #include "Diagnostics/History/MenuTimes.h"
 #include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/Recipe.h"
 #include "RenderGraph/HostHooks.h"
@@ -17,7 +18,6 @@ namespace RenderGraph
 {
 	namespace
 	{
-		/** @brief Tells the frame boundary check of the build manager's polls and attaches, and the history of its attaches and refusals. */
 		class BoundaryObserver final : public org::services::BuildObserver
 		{
 		public:
@@ -53,8 +53,7 @@ namespace RenderGraph
 			}
 		};
 
-		// The build manager's latch. It asks for the state until it holds, at a frame's end on the owner thread.
-		bool steadyBuilds = false;
+		bool steadyBuilds = false;  // set at a frame's end, on the owner thread
 
 		BoundaryObserver& Observer()
 		{
@@ -65,10 +64,9 @@ namespace RenderGraph
 
 	std::unique_ptr<BuildManager> MakeBuildManager(BuildManager::Desc a_desc)
 	{
-		// One build at a time, in request order, on the shared executor's preparation pool.
+		// One build at a time, in request order.
 		a_desc.scheduler = &Frame::SharedExecutor();
 		a_desc.lane = Frame::FatalOnRefusal({ "CS graph builds", Frame::Executor::Preparation, org::async::TaskDispatch::Cpu });
-		// The recipe check reads the schedule on the build thread and takes it at the attach.
 		auto* host = a_desc.host;
 		a_desc.afterBuild = [host](std::uint32_t a_epoch, org::RenderGraph& a_graph) {
 			if (!Frame::Recipes::Traced(a_epoch))
@@ -80,24 +78,14 @@ namespace RenderGraph
 				});
 			}
 		};
-		// Asked at each frame's end until it answers true, so the first present ends the setup.
+		// Asked at each frame's end, so the first present ends the setup.
 		a_desc.isSteadyState = [] { return steadyBuilds = true; };
 		a_desc.steadyStateName = "first present";
 		a_desc.observer = &Observer();
 		a_desc.log = [](org::services::BuildLogLevel a_level, std::string_view a_line) {
 			if (a_level != org::services::BuildLogLevel::Info)
 				Diagnostics::History::Note(Diagnostics::History::Kind::Build, a_level == org::services::BuildLogLevel::Error ? "error" : "warning", a_line);
-			switch (a_level) {
-			case org::services::BuildLogLevel::Info:
-				logger::info("{}", a_line);
-				break;
-			case org::services::BuildLogLevel::Warning:
-				logger::warn("{}", a_line);
-				break;
-			case org::services::BuildLogLevel::Error:
-				logger::error("{}", a_line);
-				break;
-			}
+			LogAt(a_level, a_line);
 		};
 		return std::make_unique<BuildManager>(std::move(a_desc));
 	}
@@ -113,10 +101,7 @@ namespace RenderGraph
 				auto& runtime = RenderGraphRuntime::Get();
 				return runtime.IsActive() ? runtime.Builds() : nullptr;
 			}
-		}
 
-		namespace
-		{
 			org::services::host::BuildRequests& Requests()
 			{
 				static org::services::host::BuildRequests s_requests([] {
@@ -124,8 +109,7 @@ namespace RenderGraph
 					desc.hooks = MakeHostHooks();
 					desc.builds = [] { return Manager(); };
 					desc.inAdoptionPoint = [] { return Frame::Boundary::InAdoptionPoint(); };
-					// A structural request inside the frame on the render thread is a late change, counted here once (a
-					// registration's own Change covers the requests it makes).
+					// Counted once here: a registration's own Change covers the requests it makes.
 					desc.lateChange = [](std::string_view a_why, const std::source_location& a_where) -> std::shared_ptr<void> {
 						return std::make_shared<Frame::Boundary::Change>(a_why, "structural rebuild", a_where);
 					};

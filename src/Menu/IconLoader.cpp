@@ -24,8 +24,7 @@ namespace Util
 		/// {6c1c5f0e-6f6e-4c8e-9a1d-3f0b7b2d5a11}: private data on an icon's full view, holding its per-level views.
 		constexpr GUID kIconMipViewsGuid = { 0x6c1c5f0e, 0x6f6e, 0x4c8e, { 0x9a, 0x1d, 0x3f, 0x0b, 0x7b, 0x2d, 0x5a, 0x11 } };
 
-		/// {0e6a3b4d-2f71-4c9a-8b52-6d1e9a7c3f20}: private data on an icon's single-level view: its IconMipViews (not a reference:
-		/// the full view's holder owns the level views) and its level.
+		/// Private data on an icon's single-level view: its IconMipViews, without a reference as the full view owns it, and its level.
 		constexpr GUID kIconLevelGuid = { 0x0e6a3b4d, 0x2f71, 0x4c9a, { 0x8b, 0x52, 0x6d, 0x1e, 0x9a, 0x7c, 0x3f, 0x20 } };
 
 		class IconMipViews;
@@ -35,10 +34,7 @@ namespace Util
 			std::uint32_t level;
 		};
 
-		/**
-		 * @brief One single-level view per mip of an icon, owned by the icon's full view through D3D private data. It also keeps the
-		 * icon's pixels until its ORG copy is made (GraphBinding).
-		 */
+		/** @brief One view per mip of an icon, owned by the full view through D3D private data. */
 		class IconMipViews final : public IUnknown
 		{
 		public:
@@ -71,7 +67,7 @@ namespace Util
 			std::vector<ID3D11ShaderResourceView*> views;
 			int width;
 			int height;
-			std::vector<std::vector<uint8_t>> levels;  // the pixels, per level, until the ORG copy is made
+			std::vector<std::vector<uint8_t>> levels;  // the pixels, until the ORG copy is made
 			std::shared_ptr<ImGuiBasicRHI::Texture> graphTexture;
 			bool graphFailed = false;
 
@@ -369,9 +365,9 @@ namespace Util::IconLoader
 		/** @brief Where one icon's picture may be, best first. */
 		struct IconSource
 		{
-			std::string themed;  // the theme's own, empty: it can't replace this icon
+			std::string themed;  // empty: the theme can't replace this icon
 			std::string base;
-			std::string coloured;  // for a monochrome icon that is missing
+			std::string coloured;  // when a monochrome icon is missing
 		};
 
 		struct LoadedIcon
@@ -380,7 +376,6 @@ namespace Util::IconLoader
 			ImVec2 size{};
 		};
 
-		/** @brief The sources of a_defs' icons, in their order. */
 		std::vector<IconSource> GetIconSources(const Menu& menu, const std::vector<IconDefinition>& a_defs)
 		{
 			const std::string basePath = Util::PathHelpers::GetIconsPath().string() + "\\";
@@ -402,7 +397,7 @@ namespace Util::IconLoader
 			return sources;
 		}
 
-		/** @brief Any thread. The icons of a_sources, in their order. One that can't be read has no texture. */
+		/** @brief Any thread. An icon that can't be read has no texture. */
 		std::vector<LoadedIcon> ReadIcons(const std::vector<IconSource>& a_sources)
 		{
 			std::vector<LoadedIcon> icons;
@@ -425,7 +420,7 @@ namespace Util::IconLoader
 			return icons;
 		}
 
-		/** @brief Replaces the icons the menu shows. False, and nothing changes, when none was read. */
+		/** @brief False, and nothing changes, when no icon was read. */
 		bool InstallIcons(const std::vector<IconDefinition>& a_defs, std::vector<LoadedIcon> a_icons)
 		{
 			if (std::ranges::none_of(a_icons, [](const LoadedIcon& a_icon) { return a_icon.texture != nullptr; }))

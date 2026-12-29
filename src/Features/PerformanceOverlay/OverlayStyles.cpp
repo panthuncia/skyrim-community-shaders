@@ -535,7 +535,6 @@ void PerformanceOverlay::DrawClassicStyle(const std::vector<DrawCallRow>& mainRo
 			                         source.postFG ? T(TKEY("classic_frametime_true"), "True frametime") :
 			                                         T(TKEY("classic_frametime_render"), "Render frametime");
 			ImGui::TextColored(dimColor, "%s", graphLabel);
-			// Slowest frame of the history, which is what a spike on the graph reads as
 			const float worstMs = source.postFG ? state.postFGWindowMaxFrameTimeMs : state.windowMaxFrameTimeMs;
 			if (worstMs > 0.0f) {
 				const std::string worst = I18n::GetSingleton()->Format(TKEY("classic_graph_worst"), { { "ms", std::format("{:.1f}", worstMs) } }, "worst {ms} ms");

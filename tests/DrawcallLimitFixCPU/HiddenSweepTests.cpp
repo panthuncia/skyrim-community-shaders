@@ -1,11 +1,9 @@
 // The hidden sweep's walk: every object is read once a round, in steps of any size, and whatever changes in the tree between two steps the walk
 // follows only what is in the tree now. The order of its reads against the scene mirror's writes is in SceneMirrorTests.
-
+#include "Check.h"
 #include "SceneRenderer/EngineAccess/Capture/HiddenSweepRules.h"
 
 #include <algorithm>
-#include <cstdio>
-#include <cstdlib>
 #include <map>
 #include <memory>
 #include <random>
@@ -14,14 +12,6 @@
 
 namespace
 {
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "HiddenSweepTests: %s\n", a_what);
-		std::abort();
-	}
-
 	struct Object
 	{
 		std::vector<Object*> children;
@@ -219,10 +209,7 @@ namespace
 			Require(read.size() == all.size() && std::ranges::all_of(all, [&](const auto& a_entry) { return read[a_entry.first] == 1; }), "a quiet round reads the tree");
 		}
 	}
-}
 
-namespace
-{
 	/** @brief The limit follows what the reads find: a world shown at once is followed fast, a few objects that flicker cost nothing. */
 	void TheLimitFollowsTheShare()
 	{
@@ -243,6 +230,4 @@ int main()
 	AnotherRoot();
 	DeeperThanTheCursor();
 	RandomEdits();
-	std::puts("hidden sweep tests passed");
-	return 0;
 }

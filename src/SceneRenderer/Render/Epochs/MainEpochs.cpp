@@ -1,5 +1,4 @@
-// The main epochs on the render thread: the Z-prepass and colour pass captures at their points in the frame, epochs that share
-// a main epoch's shape such as Forward's, each epoch's commit of the installed payload, and the frame blocks.
+// The main epochs on the render thread: the Z-prepass and colour pass, and the epochs that share a main shape, such as Forward.
 
 #include "Diagnostics/History/History.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
@@ -11,6 +10,7 @@
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Epochs/ExecutionOwners.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Shading/EngineShaders.h"
 #include "Snapshot/EngineReads.h"
@@ -39,7 +39,7 @@ namespace SceneRenderer
 	void IndirectDraws::CaptureDepthPass(const std::function<void()>& a_hostedWork)
 	{
 		impl->pending = CaptureTargets();
-		// The depth commit runs the hosted epochs' work, the reflection faces and first-person depth, inside its execution.
+		// The reflection faces and first-person depth run inside the depth commit's execution.
 		impl->hostedWork = a_hostedWork ? &a_hostedWork : nullptr;
 		RunEpoch(true);
 		impl->hostedWork = nullptr;
@@ -47,23 +47,22 @@ namespace SceneRenderer
 
 	void IndirectDraws::ExecuteColour()
 	{
-		// The colour epoch assembles from the main pass's own capture, which holds the deferred targets.
-		// Both draw the same tables with the same camera, so the depths agree and the colour pass can test EQUAL.
+		// The same tables and camera as the depth epoch, so the colour pass can test EQUAL. Its own capture holds the deferred targets.
 		RunEpoch(false);
 	}
 
 	SharedEpochResult IndirectDraws::SubmitSharedEpoch(std::uint32_t a_epoch, const SharedEpochSubmit& a_submit)
 	{
-		if (!impl || a_epoch >= EpochCount())
+		if (a_epoch >= EpochCount())
 			return {};
 		const auto& traits = EpochTraitsOf(a_epoch);
 		auto& f = impl->sharedEpochs[a_epoch];
 		const std::uint32_t frame = Scene::FrameView::Get().SceneStep();
-		// Once a frame: under water before the water, otherwise after it.
+		// Once a frame: before the water when under it, otherwise after it.
 		if (f.submittedFrame == frame)
 			return {};
 		++f.reached;
-		// It draws what this frame's commit of the shared epoch built and sorted. Without that commit there are no claims.
+		// Without this frame's commit of the shared epoch there are no claims.
 		const std::uint32_t source = traits.sharesWith;
 		const bool mainSource = source != kNoEpoch && EpochTraitsOf(source).shape == ShapeKind::Main;
 		const std::size_t jobIndex = mainSource && EpochTraitsOf(source).index == kColourShape ? kAsyncColour : kAsyncZPrepass;
@@ -82,7 +81,7 @@ namespace SceneRenderer
 			++f.empty;
 			return {};
 		}
-		// Held until this execution retires, since its draws read what the shared commit bound.
+		// Its draws read what the shared commit bound.
 		const std::array<const MainPayload*, 1> payloads{ shared };
 		auto owners = [&] {
 			DCLF_ZONE("CS.DCLF.Shared.Owners");
@@ -98,7 +97,7 @@ namespace SceneRenderer
 			result.optional = a_submit.prepare(impl->resources.get(), shape.get());
 		}
 		bool drawn = true;
-		// In the GPU-driven graph, the CPU draws the forward family. Its run is handed to the epoch's late pass ahead of its execution.
+		// The CPU draws the GPU-driven graph's forward family. Its run is handed to the epoch's late pass ahead of its execution.
 		const bool cpuForwardHandOff = a_submit.forwardSite && !revision.direct;
 		if (cpuForwardHandOff && ![&] {
 				DCLF_ZONE("CS.DCLF.Shared.ForwardReached");
@@ -132,13 +131,11 @@ namespace SceneRenderer
 	ColourCommit IndirectDraws::TakeColourCommit(std::uint32_t a_range)
 	{
 		ColourCommit out;
-		if (!impl)
-			return out;
 		const std::uint32_t frame = Scene::FrameView::Get().SceneStep();
 		const MainPayload* shared = impl->committedPayload[kAsyncColour];
 		if (!shared || impl->committedFrame[kAsyncColour] != frame || Scene::FrameView::Get().NotDrawingYet() || AttachedGraphConditions().cpuPipeline)
 			return out;
-		// The revision the colour epoch was submitted from: the frame adopts one only at its start.
+		// The one the colour epoch was submitted from, since a frame adopts only at its start.
 		using R = Impl::SceneRevisions;
 		const auto& active = impl->revisions.active;
 		const auto revision = impl->RevisionOf(EpochOfShape(ShapeKind::Main, static_cast<std::uint32_t>(kColourShape)));
@@ -150,7 +147,7 @@ namespace SceneRenderer
 			out.missing = ColourCommit::Missing::NoShape;
 			return out;
 		}
-		// Without buckets nothing is drawn, so nothing is held.
+		// No buckets, so nothing is drawn.
 		if (!out.shape->indirect.valid || !DeferredRangeDrawn(*out.shape, a_range)) {
 			out.missing = ColourCommit::Missing::Empty;
 			return out;
@@ -172,7 +169,6 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/** @brief Counts an epoch that draws nothing this frame, and notes why. */
 		void Skipped(IndirectDrawStats& a_stats, std::string_view a_why)
 		{
 			++a_stats.notReady;
@@ -186,25 +182,21 @@ namespace SceneRenderer
 		DCLF_ZONE("CS.DCLF.RunEpoch");
 		ScopedPerfEvent event(segment == RenderGraphRuntime::Segment::ZPrepass ? "CS DCLF: Z-prepass (CPU)" : "CS DCLF: main opaque (CPU)");
 		const auto start = std::chrono::steady_clock::now();
-		const bool depthOnly = a_depthOnly;
-		const std::size_t jobIndex = depthOnly ? kAsyncZPrepass : kAsyncColour;
-		if (!impl->pending) {
+		const std::size_t jobIndex = a_depthOnly ? kAsyncZPrepass : kAsyncColour;
+		if (!impl->pending)
 			return;
-		}
 		auto capture = std::move(*impl->pending);
 		impl->pending.reset();
 		auto& pipelines = DrawPipelines::Get();
 		auto* lighting = EngineShaders::Lighting();
-		if (!lighting || !pipelines.Enabled() || !FrameIndirectStateValid()) {
+		if (!lighting || !pipelines.Enabled() || !FrameIndirectStateValid())
 			return;
-		}
 		bool ready = false;
 		const auto resourcesBefore = impl->resources;
 		try {
-			// New main resources are made only before DCLF draws, so their graphs build like any other DCLF build.
-			ready = impl->Setup(capture, depthOnly);
+			ready = impl->Setup(capture, a_depthOnly);
 		} catch (const std::exception& e) {
-			// There is no engine fallback, so this stops the game.
+			// There is no engine fallback.
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the main pass's graph resources could not be created: {}", e.what()));
 		}
 		if (!ready) {
@@ -217,21 +209,20 @@ namespace SceneRenderer
 		stats.missingTextures = {};
 		stats.missingVertexConstants = stats.missingPixelConstants = 0;
 
-		// The per-frame constant blocks. Their slot mask feeds the build, and the commit uploads their bytes.
+		// Their slot mask feeds the build, and the commit uploads their bytes.
 		FrameBlocks blocks;
-		impl->PackFrameBlocks(depthOnly, blocks);
-		// Revision inputs only the capture has: the viewport, the depth range and the largest frame block sizes seen. A smaller block
-		// is zeroed past its bytes. Taken whether or not the epoch is submitted, so revisions never wait for a commit.
+		impl->PackFrameBlocks(a_depthOnly, blocks);
+		// Revision inputs only the capture has. Taken whether or not the epoch is submitted, so revisions never wait for a commit. The block
+		// sizes are the largest seen, since a smaller block is zeroed past its bytes.
 		{
 			auto& inputs = impl->mainEpochInputs;
-			const std::size_t shape = depthOnly ? kDepthShape : kColourShape;
-			const std::array<MainViewport, 2> viewportsBefore = { inputs.viewport[kDepthShape], inputs.viewport[kColourShape] };
+			const std::size_t shape = a_depthOnly ? kDepthShape : kColourShape;
+			const auto viewportsBefore = inputs.viewport;
 			const FrameBlockSizes sizesBefore = inputs.blockSizes[shape];
 			const bool knownBefore = inputs.known[shape];
-			// The colour epoch's EQUAL test passes only where it rasterises the Z-prepass's depths, so both shapes take one depth range,
-			// written together: posted one at a time, a revision could pair one frame's range with another's. The range is the
-			// snapshot's, the same for both epochs of a frame, and it moves while a plugin such as Improved Camera changes the near plane.
-			// The size comes from the revision the recordings name (PostRevisionInputs), never the engine's live viewport.
+			// Colour's EQUAL test needs both shapes to take one depth range. Posted one at a time, a revision could pair two frames' ranges, which
+			// move while a plugin such as Improved Camera changes the near plane. The size comes from the revision (PostRevisionInputs), never the
+			// engine's live viewport.
 			for (const std::size_t each : { kDepthShape, kColourShape }) {
 				inputs.viewport[each].minDepth = capture.minDepth;
 				inputs.viewport[each].maxDepth = capture.maxDepth;
@@ -242,32 +233,26 @@ namespace SceneRenderer
 				sizes.ps[slot] = std::max(sizes.ps[slot], static_cast<std::uint32_t>(blocks.ps[slot].size()));
 			}
 			inputs.known[shape] = true;
-			// Post revision inputs only when they moved.
-			const bool viewportsMoved = !(viewportsBefore[0] == inputs.viewport[kDepthShape]) || !(viewportsBefore[1] == inputs.viewport[kColourShape]);
-			if (!knownBefore || viewportsMoved || !(sizesBefore == inputs.blockSizes[shape]))
+			if (!knownBefore || viewportsBefore != inputs.viewport || sizesBefore != inputs.blockSizes[shape])
 				impl->PostRevisionInputs();
 		}
-		// The frame slots the builds ahead are made for. Taken on frames without claims too,
-		// so the first publication's payloads exist before any frame is DCLF's.
+		// The builds ahead are made for these. Taken without claims too, so the first payloads exist before any frame is DCLF's.
 		auto& masks = impl->epochMasks[jobIndex];
 		masks.vsMask = blocks.vsMask;
 		masks.psMask = blocks.psMask;
 		masks.known = true;
-		// Post new resources' context for the snapshot builder now, so the next frame's wait needs nothing posted after its adoption.
+		// Post it now, so the next frame's adoption has its context.
 		const bool newResources = resources != resourcesBefore && resourcesBefore;
 		if (newResources)
 			impl->PostResourcesAhead();
-		// Before DCLF's first covered frame there is nothing to draw, so nothing is submitted.
-		if (Scene::FrameView::Get().NotDrawingYet()) {
+		if (Scene::FrameView::Get().NotDrawingYet())
 			return;
-		}
-		// DecideCoverage already checked the revision and payload, so nothing is built or checked here. A payload built for
-		// other main resources names their buffers, so the epoch is not submitted.
-		const auto revision = impl->RevisionOf(EpochOfShape(ShapeKind::Main, static_cast<std::uint32_t>(depthOnly ? kDepthShape : kColourShape)));
+		// DecideCoverage has checked the revision and payload. A payload built for other main resources names their buffers.
+		const auto revision = impl->RevisionOf(EpochOfShape(ShapeKind::Main, static_cast<std::uint32_t>(a_depthOnly ? kDepthShape : kColourShape)));
 		std::shared_ptr<MainPayload> ahead = impl->installedDraws ? impl->installedDraws->payloads[jobIndex] : nullptr;
 		if (!revision || !ahead || ahead->inputs.addresses.identity != resources.get()) {
-			// Only resources made at this frame's Setup lead here. Adopting a new payload mid-frame would mismatch the claims, so this
-			// frame's colour epoch is not DCLF's, and a later Begin adopts a matching snapshot. Anything else is a defect.
+			// Only resources made at this frame's Setup lead here. A payload adopted mid-frame would not match the claims, so a later Begin adopts
+			// a matching snapshot. Anything else is a defect.
 			if (newResources)
 				logger::info(
 					"[DCLF] main resources made at frame {}'s colour pass ({}x{}): its colour epoch is not drawn (no revision of the frame's is for them); "
@@ -275,10 +260,10 @@ namespace SceneRenderer
 					Scene::FrameView::Get().SceneStep(), resources->width, resources->height);
 			else if (revision && resources == resourcesBefore && impl->unbuilt[jobIndex]++ == 0)
 				logger::warn("[DCLF] the {} epoch of frame {} has no payload for its resources in the installed publication: not submitted <- UNBUILT",
-					depthOnly ? "Z-prepass" : "colour", Scene::FrameView::Get().SceneStep());
+					a_depthOnly ? "Z-prepass" : "colour", Scene::FrameView::Get().SceneStep());
 			return;
 		}
-		MainInputs in = impl->PrepareMainInputs(depthOnly, *resources, blocks.vsMask, blocks.psMask);
+		MainInputs in = impl->PrepareMainInputs(a_depthOnly, *resources, blocks.vsMask, blocks.psMask);
 		auto& async = stats.async[jobIndex];
 		const MainPayload* committed = nullptr;
 
@@ -288,31 +273,25 @@ namespace SceneRenderer
 			return;
 		}
 		const bool ok = Direct::ExecuteEpoch(segment, [&] {
-			MainPayload* payload = ahead.get();
 			++async.used;
-			committed = payload;
-			// Copied, because a frame that keeps the publication commits the payload again.
-			owners.AddPayload(*payload);
+			committed = ahead.get();
+			// Copied, since a frame that keeps the publication commits the payload again.
+			owners.AddPayload(*ahead);
 			owners.Add(ahead);
-			// Keep the adopted snapshot until this execution retires. It is released through the cleanup queue after the GPU is done.
+			// Released through the cleanup queue after the GPU is done.
 			owners.Add(impl->adoptedSnapshot);
-			impl->CommitMainPayload(capture, blocks, in, *payload, resources, stats, owners.List(), revision);
-			// The rows this execution draws, which may have been latched by an earlier frame's depth commit.
+			impl->CommitMainPayload(capture, blocks, in, *ahead, resources, stats, owners.List(), revision);
+			// An earlier frame's depth commit may have latched them.
 			owners.Seal(impl->scene.get()); }, owners.Handle());
 		impl->committedPayload[jobIndex] = committed;
 		impl->committedFrame[jobIndex] = Scene::FrameView::Get().SceneStep();
 		++stats.epochs;
-		if (!committed) {
-			stats.cpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-			return;
+		// Both epochs write the same count buffer.
+		if (ok && committed) {
+			const MainPayload* depth = !a_depthOnly && impl->committedFrame[kAsyncZPrepass] == Scene::FrameView::Get().SceneStep() ? impl->committedPayload[kAsyncZPrepass] : nullptr;
+			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainEpochDone{ resources, *committed, depth, a_depthOnly, stats });
 		}
-		// Only the colour epoch reads back culling counters, since both epochs write the same count buffer.
-		if (ok) {
-			const MainPayload* depth = !depthOnly && impl->committedFrame[kAsyncZPrepass] == Scene::FrameView::Get().SceneStep() ? impl->committedPayload[kAsyncZPrepass] : nullptr;
-			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainEpochDone{ resources, *committed, depth, depthOnly, stats });
-		}
-
-		stats.cpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+		stats.cpuMs = MillisecondsSince(start);
 	}
 
 	const Draws::SceneBuffers* IndirectDraws::Scene() const
@@ -322,19 +301,18 @@ namespace SceneRenderer
 
 	namespace
 	{
-		// FrameParams.z in the game's PerFrame, FrameParams at c42.
+		// FrameParams (c42) in the game's PerFrame.
 		inline constexpr std::size_t kFrameParamsZOffset = 42 * 16 + 2 * sizeof(float);
 		inline constexpr float kBlendedFrameParamsZ = 1.0f;
 
-		/** @brief The blocks the epoch always supplies: the game's PerFrame (b12), CS SharedData (b5), feature data and DCLF's fog slot (VS b13). */
+		/** @brief The game's PerFrame (b12), CS SharedData (b5), feature data and DCLF's fog slot (VS b13). */
 		void SupplyFixedBlocks(FrameBlocks& a_out)
 		{
-			// The draws take the frame camera (render-owned jitter and previous camera), never the engine's b12.
+			// The frame camera (render-owned jitter and previous camera), never the engine's b12.
 			const auto camera = std::as_bytes(std::span(&Snapshot::FrameCamera::Main().data, 1));
 			a_out.vs[kPerFrameVertexRegister].assign(camera.begin(), camera.end());
 			a_out.ps[kPerFrameVertexRegister].assign(camera.begin(), camera.end());
-			// The shared data CS uploaded this frame.
-			// The Z-prepass needs these too, since its depth-only pixel stage reads them before the alpha test.
+			// The Z-prepass needs these too, for the alpha test.
 			if (auto* state = globals::state) {
 				const auto* shared = reinterpret_cast<const std::byte*>(&state->lastSharedData);
 				a_out.ps[kSharedDataRegister].assign(shared, shared + sizeof(State::SharedDataCB));
@@ -343,8 +321,7 @@ namespace SceneRenderer
 					a_out.ps[kFeatureDataRegister].assign(feature, feature + state->lastFeatureData.size());
 				}
 			}
-			// VS b13 is DCLF's own fog block, latched by the commit. It stays empty here but is in the mask, because a pipeline
-			// reading an unsupplied slot fails the constants check.
+			// Latched by the commit. In the mask, since a pipeline that reads an unsupplied slot fails the constants check.
 			a_out.vs[kFrameFogRegister].clear();
 			a_out.vsMask |= 1u << kFrameFogRegister;
 		}
@@ -354,9 +331,8 @@ namespace SceneRenderer
 	{
 		RenderThreadBudget::Part budget(RenderThreadBudget::Bucket::Capture);
 		SupplyFixedBlocks(a_out);
-		// The forward epoch draws at the blended draw, which the post-resolve (SE 99939, AE 106584) runs right after writing the per-frame
-		// block with flag 4 (AE 77258): FrameParams.z is 1 there. Lighting's forward stage needs it for fog and fade. The colour
-		// epoch's Lighting is all deferred, so it does not notice. A constant: no bound block is read.
+		// The post-resolve (SE 99939, AE 106584) runs the blended draw right after writing the per-frame block with flag 4 (AE 77258), which
+		// makes FrameParams.z 1. Lighting's forward stage needs it for fog and fade, and the deferred colour epoch does not notice.
 		if (auto& perFrame = a_out.ps[kPerFrameVertexRegister]; !a_depthOnly && perFrame.size() >= kFrameParamsZOffset + sizeof(float))
 			std::memcpy(perFrame.data() + kFrameParamsZOffset, &kBlendedFrameParamsZ, sizeof(float));
 		for (std::uint32_t slot = 0; slot < kConstantBufferRegisters; ++slot) {
@@ -375,7 +351,7 @@ namespace SceneRenderer
 		in.depthOnly = a_depthOnly;
 		in.vsFrameMask = a_vsMask;
 		in.psFrameMask = a_psMask;
-		// Buffer addresses, indices and capacities come from the sealed set and layout. Their contents come from the installed payload.
+		// From the sealed set and layout. Their contents are the installed payload's.
 		in.addresses.frameConstants = a_resources.frameConstantsAddress;
 		in.addresses.placementsIndex = FrameValues::Get().PlacementsIndex();
 		in.addresses.palettesIndex = FrameValues::Get().PalettesIndex();

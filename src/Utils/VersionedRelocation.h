@@ -37,10 +37,7 @@ namespace Util::VersionedRelocation
 		return REL::RelocationID(a_se, a_ae).address();
 	}
 
-	/**
-	 * @brief Renderer::Begin's call of Main::UpdateJitter (SE 75460 +0xE5, AE 77245 +0xE2). The GOG build and 1.7.99 inline more
-	 * of the function's start, which moves the call to +0x133.
-	 */
+	/** @brief Renderer::Begin's call of Main::UpdateJitter. The GOG build and 1.7.99 inline more of the function's start, which moves it. */
 	[[nodiscard]] inline std::uintptr_t RendererBeginJitterCall()
 	{
 		return REL::RelocationID(75460, 77245).address() + Select<std::uintptr_t>(0xE5, Util::Runtime::IsGog() ? 0x133 : 0xE2, 0x133);

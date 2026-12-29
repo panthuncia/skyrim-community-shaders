@@ -1540,7 +1540,7 @@ void FeatureListRenderer::DrawMenuVisitor::RenderFeatureHeader(Feature* feat, bo
 	// Offered while the user's edits hide values one of their Baseline packs sets.
 	const bool canUseBaselines = canRestore && globals::state->HasEditsUnderBaselines(feat);
 
-	// The boot toggle is labelled so it does not read as an on/off switch for the effect itself. A locked one shows why instead.
+	// Labelled so it does not read as an on/off switch for the effect itself. A locked one shows why instead.
 	const auto bootLock = feat->GetBootToggleLock();
 	const bool bootLocked = bootLock.note != nullptr;
 	const char* bootLabel = bootLocked ? bootLock.note : T("menu.features.load_at_boot", "Load at Boot");
@@ -1664,16 +1664,7 @@ void FeatureListRenderer::DrawMenuVisitor::RenderFeatureHeader(Feature* feat, bo
 
 		if (bootLocked) {
 			Util::AddTooltip(bootLock.why ? bootLock.why : bootLock.note, Util::kTooltipWhenDisabled);
-		} else if (auto _tt = Util::HoverTooltipWrapper(); _tt && feat->loaded && feat->AppliesBootToggleLive()) {
-			if (!layout.bootLabel)
-				ImGui::TextUnformatted(bootLabel);
-			ImGui::Text(
-				T("menu.features.live_toggle_tooltip",
-					"Toggle this feature.\n"
-					"Current state: %s\n"
-					"Applies immediately, and is remembered for the next launch."),
-				bootEnabled ? T("menu.features.enabled", "Enabled") : T("menu.features.disabled", "Disabled"));
-		} else if (_tt) {
+		} else if (auto _tt = Util::HoverTooltipWrapper()) {
 			if (!layout.bootLabel)
 				ImGui::TextUnformatted(bootLabel);
 			ImGui::Text(

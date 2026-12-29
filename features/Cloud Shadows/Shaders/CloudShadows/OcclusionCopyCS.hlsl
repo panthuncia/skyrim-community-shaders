@@ -1,8 +1,6 @@
 #include "Common/OrgResources.hlsli"
 
-// Cloud Shadows' occlusion copy on the render graph (src/Features/CloudShadows/CloudShadowsPasses.cpp): one mip of the last cloud
-// layer's six faces into the occlusion cubemap, one face a dispatch. Both views hold the face as their first slice. A dispatch goes
-// through the client's run gate, so a run that does not copy dispatches no groups.
+// Copies a face and mip of the last cloud layer into the occlusion cubemap. Both views hold the face as their first slice.
 #define OCCLUSION_COPY_RESOURCES(X)        \
 	X(SRV, Texture2DArray<float>, Face, 0) \
 	X(UAV, RWTexture2DArray<float>, Occlusion, 0)

@@ -137,7 +137,7 @@ namespace SceneRenderer::Scene
 		// a unit with nothing under it moving.
 		for (; movedKeysQueued < movedKeys.size(); ++movedKeysQueued) {
 			const auto it = referenceRoot.find(movedKeys[movedKeysQueued]);
-			if (it == referenceRoot.end() || movingRoots.contains(it->second) || !rootDependents.contains(it->second))
+			if (it == referenceRoot.end() || movingRoots.contains(it->second) || !rootDependents.Find(it->second))
 				continue;
 			if (stillRoots.insert(it->second).second) {
 				++placementStats.stillRoots;
@@ -187,7 +187,7 @@ namespace SceneRenderer::Scene
 	{
 		if (!movingRoots.contains(a_root) && !stillRoots.contains(a_root))
 			return false;
-		if (rootDependents.contains(a_root) && rootOwners.contains(a_root))
+		if (rootDependents.Find(a_root) && rootOwners.contains(a_root))
 			return true;
 		stillRoots.erase(a_root);
 		return false;
@@ -302,7 +302,7 @@ namespace SceneRenderer::Scene
 				continue;
 			auto& entry = rootEntry(root);
 			auto& dependents = plannedRoots[root];
-			for (auto* geometry : rootDependents.find(root)->second)
+			for (auto* geometry : *rootDependents.Find(root))
 				if (const auto key = PlannedDependentNow(root, geometry)) {
 					entry.dependents.push_back(dependentItem(*key));
 					dependents.insert_or_assign(geometry, *key);
@@ -342,6 +342,18 @@ namespace SceneRenderer::Scene
 	void Coordinator::PublishPlacementPlan()
 	{
 		DCLF_SCENE_PART(Placements, "CS.DCLF.Scene.Placements");
+		// Between two worlds no publication takes a plan. One made and dropped by each pass would also come back through the retirement chain,
+		// whose return wakes the next pass, without an end. The next world's first plan is a reset, which names every mover and root anew.
+		if (!::Snapshot::Holders::Current(passWorld)) {
+			placementDirty = true;
+			placementMoversTouched.clear();
+			placementRootsTouched.clear();
+			placementDependentsTouched.clear();
+			return;
+		}
+		// A pass that spanned the whole gap between two worlds never came through the return above.
+		if (std::exchange(plannedWorld, passWorld) != passWorld)
+			placementDirty = true;
 		// Only what changed since the last plan is compared, so motion alone needs no plan. The coordinator keeps keys and slots only,
 		// and copies references into a plan, so the pump never holds one across passes.
 		QueueRoots();

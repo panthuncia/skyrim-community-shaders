@@ -530,70 +530,68 @@ bool WeatherWidget::InheritsFromParent() const
 	return EditorWindow::GetSingleton()->settings.enableInheritFromParent && HasParent();
 }
 
-void WeatherWidget::ApplyChanges(const Settings& edits)
+void WeatherWidget::ApplyChanges(Settings& settings)
 {
-	const auto valueOf = [](const auto& map, const char* key) {
-		const auto found = map.find(key);
-		return found != map.end() ? found->second : typename std::remove_cvref_t<decltype(map)>::mapped_type{};
-	};
-	const auto property = [&](const char* key) { return valueOf(edits.weatherProperties, key); };
-	const auto fog = [&](const char* key) { return valueOf(edits.fogProperties, key); };
+	std::map<std::string, int>& weatherProps = settings.weatherProperties;
+	std::map<std::string, float3>& weatherColors = settings.weatherColors;
+	std::map<std::string, float>& fogProperties = settings.fogProperties;
 
 	auto& data = weather->data;
 	auto& colorData = weather->colorData;
 	auto& fogData = weather->fogData;
 
-	weather->data.transDelta = static_cast<uint8_t>(property("Trans Delta"));
+	weather->data.transDelta = static_cast<uint8_t>(weatherProps["Trans Delta"]);
 
 	// Sun
-	data.sunGlare = static_cast<uint8_t>(property("Sun Glare"));
-	data.sunDamage = static_cast<uint8_t>(property("Sun Damage"));
+	data.sunGlare = static_cast<uint8_t>(weatherProps["Sun Glare"]);
+	data.sunDamage = static_cast<uint8_t>(weatherProps["Sun Damage"]);
 
 	// Precipitation
-	data.precipitationBeginFadeIn = static_cast<uint8_t>(property("Precipitation Begin Fade In"));
-	data.precipitationEndFadeOut = static_cast<uint8_t>(property("Precipitation End Fade Out"));
+	data.precipitationBeginFadeIn = static_cast<uint8_t>(weatherProps["Precipitation Begin Fade In"]);
+	data.precipitationEndFadeOut = static_cast<uint8_t>(weatherProps["Precipitation End Fade Out"]);
 
 	// Lightning
-	data.thunderLightningBeginFadeIn = static_cast<uint8_t>(property("Thunder Lightning Begin Fade In"));
-	data.thunderLightningEndFadeOut = static_cast<uint8_t>(property("Thunder Lightning End Fade Out"));
-	const int thunderFrequency = std::clamp(property("Thunder Lightning Frequency"), kMinThunderLightningFrequency, static_cast<int>(UINT8_MAX));
+	data.thunderLightningBeginFadeIn = static_cast<uint8_t>(weatherProps["Thunder Lightning Begin Fade In"]);
+	data.thunderLightningEndFadeOut = static_cast<uint8_t>(weatherProps["Thunder Lightning End Fade Out"]);
+	auto& thunderFrequency = weatherProps["Thunder Lightning Frequency"];
+	thunderFrequency = std::clamp(thunderFrequency, kMinThunderLightningFrequency, static_cast<int>(UINT8_MAX));
 	data.thunderLightningFrequency = static_cast<int8_t>(static_cast<uint8_t>(thunderFrequency));
-	Float3ToColor(valueOf(edits.weatherColors, "Lightning Color"), weather->data.lightningColor);
+	Float3ToColor(weatherColors["Lightning Color"], weather->data.lightningColor);
 
 	// Visual Effects
-	data.visualEffectBegin = static_cast<uint8_t>(property("Visual Effect Begin"));
-	data.visualEffectEnd = static_cast<uint8_t>(property("Visual Effect End"));
+	data.visualEffectBegin = static_cast<uint8_t>(weatherProps["Visual Effect Begin"]);
+	data.visualEffectEnd = static_cast<uint8_t>(weatherProps["Visual Effect End"]);
 
 	// Wind
-	data.windSpeed = static_cast<uint8_t>(property("Wind Speed"));
-	data.windDirection = static_cast<uint8_t>(property("Wind Direction"));
-	data.windDirectionRange = static_cast<uint8_t>(property("Wind Direction Range"));
+	data.windSpeed = static_cast<uint8_t>(weatherProps["Wind Speed"]);
+	data.windDirection = static_cast<uint8_t>(weatherProps["Wind Direction"]);
+	data.windDirectionRange = static_cast<uint8_t>(weatherProps["Wind Direction Range"]);
 
 	// Fog
-	fogData.dayNear = fog("Day Near");
-	fogData.dayFar = fog("Day Far");
-	fogData.dayPower = fog("Day Power");
-	fogData.dayMax = fog("Day Max");
-	fogData.nightNear = fog("Night Near");
-	fogData.nightFar = fog("Night Far");
-	fogData.nightPower = fog("Night Power");
-	fogData.nightMax = fog("Night Max");
+	fogData.dayNear = fogProperties["Day Near"];
+	fogData.dayFar = fogProperties["Day Far"];
+	fogData.dayPower = fogProperties["Day Power"];
+	fogData.dayMax = fogProperties["Day Max"];
+	fogData.nightNear = fogProperties["Night Near"];
+	fogData.nightFar = fogProperties["Night Far"];
+	fogData.nightPower = fogProperties["Night Power"];
+	fogData.nightMax = fogProperties["Night Max"];
 
 	// Atmosphere colors
 	for (size_t i = 0; i < ColorTypes::kTotal; i++) {
 		for (size_t j = 0; j < ColorTimes::kTotal; j++) {
 			auto& color = colorData[i][j];
-			Float3ToColor(edits.atmosphereColors[i].colorTimes[j], color);
+			Float3ToColor(settings.atmosphereColors[i].colorTimes[j], color);
 		}
 	}
 
 	for (size_t i = 0; i < ColorTimes::kTotal; i++)
-		edits.dalc[i].Write(weather->directionalAmbientLightingColors[i]);
+		settings.dalc[i].Write(weather->directionalAmbientLightingColors[i]);
 
 	// Clouds
 	uint32_t disabledBits = 0;
 	for (size_t i = 0; i < TESWeather::kTotalLayers; i++) {
-		auto& settingsCloud = edits.clouds[i];
+		auto& settingsCloud = settings.clouds[i];
 
 		weather->cloudLayerSpeedX[i] = static_cast<int8_t>(settingsCloud.cloudLayerSpeedX);
 		weather->cloudLayerSpeedY[i] = static_cast<int8_t>(settingsCloud.cloudLayerSpeedY);
@@ -614,11 +612,11 @@ void WeatherWidget::ApplyChanges(const Settings& edits)
 
 	// Record form references
 	for (size_t i = 0; i < ColorTimes::kTotal; i++) {
-		weather->imageSpaces[i] = edits.imageSpaceRefs[i];
-		weather->volumetricLighting[i] = edits.volumetricLightingRefs[i];
+		weather->imageSpaces[i] = settings.imageSpaceRefs[i];
+		weather->volumetricLighting[i] = settings.volumetricLightingRefs[i];
 	}
-	weather->precipitationData = edits.precipitationData;
-	weather->referenceEffect = edits.referenceEffect;
+	weather->precipitationData = settings.precipitationData;
+	weather->referenceEffect = settings.referenceEffect;
 }
 
 void WeatherWidget::InitializeInheritFlags()

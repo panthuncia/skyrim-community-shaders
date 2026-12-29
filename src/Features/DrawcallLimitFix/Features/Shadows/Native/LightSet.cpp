@@ -1,5 +1,4 @@
-// The shadow light set's values and its hand-over from the game side to the render side (see LightSet.h). The capture itself is
-// NativeCasters.cpp's, next to the selection.
+// The capture itself is in NativeCasters.cpp, next to the selection.
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Features/Actors/Actors.h"
@@ -16,7 +15,6 @@
 #include "Snapshot/ShadowCameras.h"
 #include "Utils/Switches.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -52,9 +50,9 @@ namespace DCLF::Features::Shadows::Native
 		constexpr std::size_t kFarFlag = 0x63;         // bool
 		constexpr std::size_t kSpotFalloff = 0x568;    // float: BSShadowFrustumLight's falloff
 		constexpr std::size_t kSunSplitStart = 0x598;  // float[3]: BSShadowDirectionalLight's cascade starts
-		constexpr std::size_t kSunSplitEnd = 0x5A4;    // float[3]: and ends
+		constexpr std::size_t kSunSplitEnd = 0x5A4;    // float[3]
 
-		// Game side: the last set made. Render side: the set the render half adopted.
+		// Game side: the last set made. Render side: the one the render half adopted.
 		std::shared_ptr<const LightSet> made;
 		std::shared_ptr<const LightSet> adopted;
 	}
@@ -70,6 +68,17 @@ namespace DCLF::Features::Shadows::Native
 		auto& light = const_cast<RE::BSShadowLight&>(a_light);
 		return light.GetIsDirectionalLight() ? LightKind::Directional : light.GetIsParabolicLight() ? LightKind::Parabolic :
 		                                                                                              LightKind::Frustum;
+	}
+
+	/** @brief A descriptor's target, slice and light transform, without its culls. */
+	static MapValues ReadMapValues(const RE::BSShadowLight::ShadowmapDescriptor& a_descriptor)
+	{
+		MapValues values;
+		values.target = static_cast<std::int32_t>(a_descriptor.renderTarget);
+		values.slice = a_descriptor.shadowmapIndex;
+		static_assert(sizeof(values.lightTransform) == sizeof(a_descriptor.lightTransform));
+		std::memcpy(values.lightTransform.data(), &a_descriptor.lightTransform, sizeof(values.lightTransform));
+		return values;
 	}
 
 	ShadowLight ReadLight(const RE::BSShadowLight& a_light)
@@ -102,14 +111,8 @@ namespace DCLF::Features::Shadows::Native
 		if (out.drawFocusShadows) {
 			// AE 107764 projects one focus descriptor per focus target.
 			const auto count = (std::min)(SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount), 4u);
-			const auto& focus = data.focusShadowmapDescriptors;
-			out.focus.resize(count);
-			for (std::uint32_t i = 0; i < count; ++i) {
-				auto& values = out.focus[i];
-				values.target = static_cast<std::int32_t>(focus[i].renderTarget);
-				values.slice = focus[i].shadowmapIndex;
-				std::memcpy(values.lightTransform.data(), &focus[i].lightTransform, sizeof(values.lightTransform));
-			}
+			for (std::uint32_t i = 0; i < count; ++i)
+				out.focus.push_back(ReadMapValues(data.focusShadowmapDescriptors[i]));
 		}
 		return out;
 	}
@@ -119,14 +122,8 @@ namespace DCLF::Features::Shadows::Native
 		const auto& descriptors = const_cast<RE::BSShadowLight&>(a_light).GetRuntimeData().shadowmapDescriptors;
 		std::vector<MapValues> out;
 		out.reserve(descriptors.size());
-		for (const auto& descriptor : descriptors) {
-			auto& values = out.emplace_back();
-			values.target = static_cast<std::int32_t>(descriptor.renderTarget);
-			values.slice = descriptor.shadowmapIndex;
-			static_assert(sizeof(values.lightTransform) == sizeof(descriptor.lightTransform));
-			std::memcpy(values.lightTransform.data(), &descriptor.lightTransform, sizeof(values.lightTransform));
-			values.culls = descriptor.cullingProcess && descriptor.isEnabled;
-		}
+		for (const auto& descriptor : descriptors)
+			out.emplace_back(ReadMapValues(descriptor)).culls = descriptor.cullingProcess && descriptor.isEnabled;
 		return out;
 	}
 
@@ -136,7 +133,7 @@ namespace DCLF::Features::Shadows::Native
 		if (!a_node)
 			return lights;
 		const auto& casters = const_cast<RE::ShadowSceneNode*>(a_node)->GetRuntimeData().shadowLightsAccum;
-		// The masks' walk: each light takes as many slots as it has maps. A light with none ends it (the masks refuse it).
+		// The masks' walk: each light takes as many slots as it has maps, and one with none ends it.
 		for (std::uint32_t slot = 0; slot < casters.size();) {
 			const auto* light = casters[slot];
 			if (!light)
@@ -162,8 +159,8 @@ namespace DCLF::Features::Shadows::Native
 		out.biasScale = SceneRenderer::Engine::Global<float>(Address::kBiasScale);
 		out.sunBiasScale = SceneRenderer::Engine::Global<float>(Address::kSunBiasScale);
 		out.secondBiasScale = SceneRenderer::Engine::Global<float>(Address::kSecondBiasScale);
-		// SetupTechnique's FocusShadowFadeParam: each target's squared distance (the first float of its 16-byte entry) fades it out
-		// between start * far^2 and far^2. Past that it is negative, as in the engine, and the mask's min() then ignores the target.
+		// SetupTechnique's FocusShadowFadeParam: each target's squared distance (the first float of its 16-byte entry) fades it out between
+		// start * far^2 and far^2. Past that it is negative, as in the engine, and the mask's min() ignores the target.
 		out.focusCount = (std::min)(SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount), 4u);
 		if (out.focusCount) {
 			const float fadeEnd = SceneRenderer::Engine::Global<float>(Address::kFocusFadeFar);
@@ -206,10 +203,10 @@ namespace DCLF::Features::Shadows::Native
 	{
 		namespace History = DCLF::Features::Portals::History;
 
-		/** @brief Render thread: the shadow mask channel each local light took at the last render's pick. */
+		/** @brief The shadow mask channel each local light took at the last render's pick. Render thread. */
 		std::vector<std::pair<const RE::BSShadowLight*, std::uint32_t>> channels;
 
-		/** @brief Render thread, while a capture records: this render's pick, every candidate with its reason, for NotePicks. */
+		/** @brief This render's pick for NotePicks, while a capture records. Render thread. */
 		std::vector<History::ShadowPick> pickNotes;
 
 		History::ShadowPick PickNote(const ShadowLight& a_light, bool a_picked, std::string a_reason)
@@ -229,7 +226,7 @@ namespace DCLF::Features::Shadows::Native
 			return pick;
 		}
 
-		/** @brief Whether the drawn view (a_frustum, a_world, a_planes) meets a_light: a spot light's frustum, a point light's sphere. */
+		/** @brief Whether the drawn view meets a_light: a spot light's frustum, a point light's sphere. */
 		bool Sees(const ShadowLight& a_light, const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world, const DCLF::ShadowCameras::Planes& a_planes)
 		{
 			switch (a_light.kind) {
@@ -245,7 +242,7 @@ namespace DCLF::Features::Shadows::Native
 			}
 		}
 
-		/** @brief Under CS_DCLF_STATS: renders whose drawn view met a spot light the candidates' cap left out, and renders whose drawn view saw more lights than the masks hold. */
+		/** @brief CS_DCLF_STATS: how often a render's view meets a spot light the candidates' cap left out, or more lights than the masks hold. */
 		void CountPick(const LightSelection::Frame& a_selection, const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world, bool a_overflow,
 			bool a_unseen)
 		{
@@ -253,10 +250,8 @@ namespace DCLF::Features::Shadows::Native
 			if (!on)
 				return;
 			static std::uint32_t renders = 0, missed = 0, overflow = 0, unseen = 0;
-			bool any = false;
-			for (const auto& spot : a_selection.missedSpots)
-				any = any || DCLF::ShadowCameras::FrustaIntersect(a_frustum, a_world, spot.frustum, spot.world);
-			missed += any ? 1u : 0u;
+			const auto meets = [&](const auto& a_spot) { return DCLF::ShadowCameras::FrustaIntersect(a_frustum, a_world, a_spot.frustum, a_spot.world); };
+			missed += std::ranges::any_of(a_selection.missedSpots, meets) ? 1u : 0u;
 			overflow += a_overflow ? 1u : 0u;
 			unseen += a_unseen ? 1u : 0u;
 			if (++renders < 600)
@@ -267,11 +262,11 @@ namespace DCLF::Features::Shadows::Native
 		}
 
 		/**
-		 * @brief The candidates of a_set the drawn camera sees: at most four lights with the sun, in the engine's order (activeShadowLights),
-		 * or those Light Limit Fix's caster rotation picks while its local shadow cache is on (PickRotatedShadowLights). A light the
-		 * rotation leaves out keeps its cached map. The rest are dropped from the set, the selection's board and the view list. A light
-		 * keeps the mask channel it had at the last render while it stays kept; a newly kept light takes the lowest free channel. The local lights' kSHADOWMAPS slices are given out
-		 * again, since the game half gave its slices to more lights than the target holds.
+		 * @brief Keeps the candidates the drawn camera sees: at most four lights with the sun, in the engine's order (activeShadowLights), or
+		 * those Light Limit Fix's caster rotation picks. The rest leave the set, the selection's board and the view list.
+		 *
+		 * A light keeps its last render's mask channel while it stays kept, and a new one takes the lowest free channel. The kSHADOWMAPS slices
+		 * are given out again, since the game half gave them to more lights than the target holds.
 		 */
 		void PickLights(LightSet& a_set, const ::Snapshot::CameraView& a_drawn)
 		{
@@ -292,14 +287,13 @@ namespace DCLF::Features::Shadows::Native
 			std::ranges::stable_sort(seen, {}, &ShadowLight::order);
 			const std::uint32_t room = LightSelection::kMaxLights - (sun ? 1u : 0u);
 			const bool overflow = seen.size() > room;
-			// Light Limit Fix's rotation: the lights it picks lead, best first, and only they draw.
+			// The lights Light Limit Fix's rotation picks lead, best first, and only they draw.
 			std::size_t keep = room;
 			std::vector<const RE::BSShadowLight*> seenKeys, rotated;
 			seenKeys.reserve(seen.size());
 			for (const auto* light : seen)
 				seenKeys.push_back(light->light);
-			// The focus host the game half chose draws, as the engine's host is always among the lights it lets draw: the focus marks
-			// and the masks' focus test read its focus views.
+			// The focus host always draws, as in the engine: the focus marks and the masks' focus test read its focus views.
 			std::vector<const RE::BSShadowLight*> hosts;
 			for (const auto* host : selection->focusHosts)
 				if (host != selection->sun && std::ranges::find(seenKeys, host) != seenKeys.end())
@@ -325,7 +319,6 @@ namespace DCLF::Features::Shadows::Native
 				});
 				CountPick(*selection, a_drawn.frustum, world, overflow, unseen);
 			}
-			// The mask channels: the sun's stays, the kept lights keep theirs, the new ones take the lowest free.
 			std::vector<std::pair<const RE::BSShadowLight*, std::uint32_t>> picked;
 			std::uint32_t usedChannels = sun && sun->maskIndex < 4 ? 1u << sun->maskIndex : 0u;
 			for (const auto* light : seen)
@@ -343,7 +336,6 @@ namespace DCLF::Features::Shadows::Native
 				usedChannels |= 1u << channel;
 				picked.emplace_back(light->light, channel);
 			}
-			// The slices: a light keeps its own when it is free and no other kept light has it.
 			constexpr auto kShadowMaps = static_cast<std::int32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS);
 			const auto sliceOf = [&](const ShadowLight& a_light) {
 				return !a_light.descriptors.empty() && a_light.descriptors[0].target == kShadowMaps ? a_light.descriptors[0].slice : ~0u;
@@ -360,7 +352,6 @@ namespace DCLF::Features::Shadows::Native
 					continue;
 				const std::uint32_t free = a_set.freeSlices & ~usedSlices;
 				if (!free) {
-					// No slice left: the light is not drawn.
 					std::erase_if(picked, [&](const auto& a_entry) { return a_entry.first == light->light; });
 					continue;
 				}
@@ -427,7 +418,7 @@ namespace DCLF::Features::Shadows::Native
 			a_set.boards.selection = std::move(frame);
 		}
 
-		/** @brief The sun refits' counts, logged every kRefitLogEvery renders with CS_DCLF_STATS. Render thread. */
+		/** @brief The sun refits' counts under CS_DCLF_STATS. Render thread. */
 		struct RefitStats
 		{
 			std::uint64_t renders = 0, same = 0, refitted = 0, moved = 0, grown = 0, mismatched = 0;
@@ -464,19 +455,16 @@ namespace DCLF::Features::Shadows::Native
 		}
 
 		/**
-		 * @brief a_set as this render frame draws it. The render side draws with its own camera (Snapshot::FrameCamera::View),
-		 * which late look and the presentation blend move away from the camera the game half fitted the sun's cascades to. The copy
-		 * carries the cascades refitted to the drawn camera (RefitSun): the board the maps, the caster culls and the colour pass read,
-		 * and the light transforms the masks, Deferred and volumetric lighting read. A far cascade whose map is reused has the camera and
-		 * transform the map was drawn with instead, and is not drawn (ReuseSun). Of the candidates it keeps those the
-		 * drawn camera sees (PickLights). Every reader of the frame reads the one copy.
+		 * @brief a_set as this render frame draws it, with the drawn camera (Snapshot::FrameCamera::View): the sun's cascades refitted to it
+		 * (RefitSun), a far cascade whose map is reused given that map's camera and transform (ReuseSun), and only the candidates it sees
+		 * (PickLights). Every reader of the frame reads the one copy.
 		 */
 		std::shared_ptr<const LightSet> Drawn(std::shared_ptr<const LightSet> a_set)
 		{
 			if (!a_set)
 				return a_set;
 			const auto& drawn = Snapshot::FrameCamera::View();
-			std::shared_ptr<LightSet> set;
+			auto set = std::make_shared<LightSet>(*a_set);
 			if (a_set->boards.sun && a_set->boards.sun->fit.valid && a_set->sun.light && ::FrameAnchors::IsRenderOwner()) {
 				CascadeTransforms fitted{};
 				const auto transforms = static_cast<std::uint32_t>((std::min)(a_set->sun.descriptors.size(), fitted.size()));
@@ -487,8 +475,7 @@ namespace DCLF::Features::Shadows::Native
 				std::array<bool, 3> moved{};
 				const SunRefit result = RefitSun(*a_set->boards.sun, drawn, fitted, transforms, *board, refitted, moved);
 				NoteRefit(result, a_set->boards.sun->fit.resolution);
-				const bool refit = result.refitted;
-				if (!refit)
+				if (!result.refitted)
 					*board = *a_set->boards.sun;
 				SunReuse reuse;
 				using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
@@ -497,10 +484,9 @@ namespace DCLF::Features::Shadows::Native
 						std::ranges::any_of(sun->draws, [](const auto& a_draw) { return a_draw.target == T::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM; }));
 				else
 					ForgetSunMaps();
-				if (refit || reuse.Any()) {
-					// The next update's animation stamp tests the cascades this render draws (ActorRate.cpp).
+				if (result.refitted || reuse.Any()) {
+					// The next update's animation rates test the cascades this render draws (ActorRate.cpp).
 					Actors::PostDrawnSun(*board);
-					set = std::make_shared<LightSet>(*a_set);
 					set->boards.sun = std::move(board);
 					const auto sunLight = std::ranges::find(set->lights, set->sun.light, &ShadowLight::light);
 					for (std::uint32_t i = 0; i < transforms; ++i) {
@@ -518,8 +504,6 @@ namespace DCLF::Features::Shadows::Native
 			} else {
 				ForgetSunMaps();
 			}
-			if (!set)
-				set = std::make_shared<LightSet>(*a_set);
 			PickLights(*set, drawn);
 			return set;
 		}
@@ -532,7 +516,6 @@ namespace DCLF::Features::Shadows::Native
 
 	void NotePicks()
 	{
-		// The capture's portal history: this render's pick, with whether DCLF drew each picked light's maps.
 		if (pickNotes.empty() || !History::Active())
 			return;
 		auto notes = std::exchange(pickNotes, {});

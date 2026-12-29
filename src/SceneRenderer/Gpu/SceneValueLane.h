@@ -1,7 +1,5 @@
 #pragma once
 
-// Lane, half, ticket, cut and chain: docs/development/glossary.md.
-
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/SceneTreeLane.h"
 #include "SceneRenderer/Gpu/SceneWrites.h"
@@ -9,26 +7,12 @@
 
 #include <ORGModuleServices/Async/ThreadLogs.h>
 
-#include <array>
-#include <bit>
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
-#include <memory>
-#include <span>
-#include <string_view>
-#include <tuple>
-#include <type_traits>
-#include <vector>
-
 namespace SceneRenderer::ScenePublish
 {
-	// ---- What is kept, and what the hooks write of it. What is compared as bytes has no padding ----
-
-	/** @brief A watched node: its world bound and, for a BSFadeNode, its fade values. */
+	/** @brief A watched node's world bound and, for a BSFadeNode, its fade values. */
 	struct NodeValues
 	{
-		float bound[4]{ 0.0f, 0.0f, 0.0f, -1.0f };  // worldBound centre and radius
+		float bound[4]{ 0.0f, 0.0f, 0.0f, -1.0f };  // centre and radius
 		float currentFade = 1.0f;                   // BSFadeNode +0x130
 		std::uint8_t lodType = 0;                   // BSFadeNode +0x153
 		bool ignoreFade = false;                    // kIgnoreFade
@@ -40,7 +24,7 @@ namespace SceneRenderer::ScenePublish
 	{
 		std::uint64_t flags = 0;
 		const void* fadeNode = nullptr;  // a key
-		std::uint64_t lighting = 0;      // whether it is a Lighting property
+		std::uint64_t lighting = 0;
 	};
 	struct MaterialAlpha
 	{
@@ -50,14 +34,14 @@ namespace SceneRenderer::ScenePublish
 	{
 		PropertyFlags flags;
 		MaterialAlpha material;
-		LightingShadingInputs shading;  // for the shading rows
+		LightingShadingInputs shading;
 	};
 	struct AlphaValues
 	{
 		std::uint16_t flags = 0;
 	};
 
-	/** @brief A geometry's properties: shader, alpha and the layer (LayerPropertyOf). */
+	/** @brief A geometry's shader, alpha and layer property. */
 	struct GeometryValues
 	{
 		const void* property = nullptr;
@@ -71,19 +55,19 @@ namespace SceneRenderer::ScenePublish
 					  std::has_unique_object_representations_v<GeometryValues> && sizeof(MaterialAlpha) == sizeof(float),
 		"ValueTypes hashes and compares their bytes, so they have no padding");
 
-	/** @brief A geometry's transform half, as Placement has it. Its turn's rows and then its palette's come with it as bytes, none for a geometry without them. */
+	/** @brief A placement's transform half. The rows of its turn and then of its palette come with it as bytes. */
 	struct PlacementWrite
 	{
 		float transform[28]{};
-		std::uint16_t turnRows = 0;  // how many of the bytes' rows are its turn's
+		std::uint16_t turnRows = 0;  // of the bytes' rows
 		bool moving = false;
 		bool drawnIsWorld = false;
 		bool worldUpdated = false;
-		std::uint8_t unused[3]{};  // no padding: the bytes up to here are hashed
-		std::uint64_t hash = 0;    // and the rows'. The value check's reads have the palette's alone
+		std::uint8_t unused[3]{};  // no padding, because the bytes up to here are hashed
+		std::uint64_t hash = 0;    // with the rows'
 	};
 	static_assert(offsetof(PlacementWrite, unused) == 117 && sizeof(PlacementWrite) == 128);
-	/** @brief Which placement the lane has. The placement itself is in its readers' copies alone. */
+	/** @brief Which placement the lane has. Only its readers' copies hold the placement itself. */
 	struct PlacementSeen
 	{
 		std::uint64_t hash = 0;
@@ -91,7 +75,7 @@ namespace SceneRenderer::ScenePublish
 	struct PlacementEntry
 	{
 		PlacementEntry() = default;
-		/** @brief a_number is the write's: no two writes have the same one. */
+		/** @brief a_number is the write's, and unique. */
 		PlacementEntry(const PlacementWrite& a_write, std::span<const std::byte> a_rows, std::uint64_t a_number) :
 			worldUpdated(a_write.worldUpdated)
 		{
@@ -108,8 +92,7 @@ namespace SceneRenderer::ScenePublish
 		}
 
 		Placement values;
-		// The read found the place that the engine's world update wrote. An attach's read before that update doesn't: the placement is Pending
-		// until a write hook reads it again.
+		// False when an attach read the place before the engine's world update wrote it: Pending until a write hook reads it again.
 		bool worldUpdated = false;
 	};
 
@@ -136,7 +119,7 @@ namespace SceneRenderer::ScenePublish
 		static constexpr ValueTarget Of(std::type_identity<GeometryValues>) { return { kPointers }; }
 		static constexpr ValueTarget Of(std::type_identity<PlacementWrite>) { return { kPlace }; }
 
-		/** @brief The write's place in Writes: what ReadOrders counts apart. */
+		/** @brief The write's place in Writes, by which ReadOrders tells them apart. */
 		template <class W>
 		static constexpr std::size_t kSlot = []<std::size_t... At>(std::index_sequence<At...>) {
 			return ((std::is_same_v<W, std::tuple_element_t<At, Writes>> ? At : 0) + ...);
@@ -199,13 +182,13 @@ namespace SceneRenderer::ScenePublish
 	}
 
 	/**
-	* @brief The values that an attach's hook read of the objects it brings, in one piece of memory: there are some twenty thousand attaches in half a minute's
-	* flight, most of one or two geometries. They go to the lane with its message.
-	*/
+	 * @brief The values an attach's hook read of its objects, for the lane with its message. In one piece of memory, since there are some twenty
+	 * thousand attaches in half a minute's flight, most of one or two geometries.
+	 */
 	class AttachValues
 	{
 	public:
-		/** @brief Room for a_geometries geometries without skins, each with a property of its own. */
+		/** @brief For geometries without skins, each with a property of its own. */
 		void Expect(std::size_t a_geometries)
 		{
 			memory.reserve(a_geometries * (SizeOf<PlacementWrite> + SizeOf<GeometryValues> + SizeOf<PropertyFlags> + SizeOf<MaterialAlpha> + SizeOf<LightingShadingInputs> + SizeOf<AlphaValues>));
@@ -222,7 +205,7 @@ namespace SceneRenderer::ScenePublish
 			if (!a_bytes.empty())
 				std::memcpy(&memory[at + SizeOf<W>], a_bytes.data(), a_bytes.size());
 		}
-		/** @brief a_visit(const ObjectWrite<W>&, bytes) for each, in their order. */
+		/** @brief a_visit(const ObjectWrite<W>&, bytes), in their order. */
 		template <class Visit>
 		void ForEach(Visit&& a_visit) const
 		{
@@ -255,46 +238,38 @@ namespace SceneRenderer::ScenePublish
 		std::vector<std::byte> memory;
 	};
 
-	/** @brief The write hooks' reads of the engine, and their way to the composer's lane, which keeps the newest of each (SceneWrites.h). */
+	/** @brief The write hooks' reads of the engine, on their way to the composer's lane. */
 	namespace ValueLane
 	{
-		/** @brief Once, before any hook publishes. a_wake asks for a pass of the lane. */
+		/** @brief Before any hook publishes. a_wake asks for a pass of the lane. */
 		void Install(void (*a_wake)());
 		void SetSampler(PlacementSampler a_sample);
 
 		// ---- Write hooks, any thread, after the engine's write. What they are given is alive ----
 
-		/** @brief What answers to a_key (SceneTree::Version::Answering), or with a_under everything below the object a_key. */
+		/** @brief What answers to a_key (SceneTree::Version::Answering), or with a_under everything below the object. */
 		void PublishKey(const void* a_key, bool a_under);
 		void PublishNode(const RE::NiAVObject& a_node);
-		/** @brief a_object's own values, and nothing below it. It may have gone by now. */
+		/** @brief Only a_object's own values. It may have gone by now. */
 		void PublishObject(const void* a_object);
-		/** @brief As PublishNode, for an object that may be no fade node, or still under construction: it isn't followed until the tree knows it. */
+		/** @brief PublishNode for an object that may be no fade node or still under construction. It isn't followed until the tree knows it. */
 		void PublishIfFade(const void* a_object);
 		void PublishFlags(const RE::BSShaderProperty& a_property);
 		void PublishMaterialAlpha(const RE::BSShaderProperty& a_property);
 		void PublishShading(const RE::BSShaderProperty& a_property);
 		void PublishAlpha(const RE::NiAlphaProperty& a_alpha);
-		/** @brief a_geometry's properties, and the values of those properties: the lane may not have them yet. */
+		/** @brief With the values of the properties, which the lane may not have yet. */
 		void PublishPointers(const RE::BSGeometry& a_geometry);
-		/**
-		* @brief In the hook of the attach numbered a_number, with its SequenceHold open: the values of a_records' objects. This thread's publishes
-		* also know the objects from now on, until the tree has them.
-		*/
+		/** @brief In the hook of attach a_number, with its SequenceHold open. From now on this thread's publishes know the objects too. */
 		std::shared_ptr<const AttachValues> ReadAttached(const RE::NiAVObject& a_root, std::uint64_t a_number, const std::shared_ptr<const SceneCapture::Records>& a_records);
 
 		NodeValues ReadNode(const RE::NiAVObject& a_node);
 
-		// ---- The main thread ----
-
-		/** @brief Reads what a hook's publish named before the hook could know of it. */
+		/** @brief Main thread, as the next two. Reads what a hook's publish may have missed. */
 		void PublishOwed();
-		/**
-		* @brief At the capture, with HDT-SMP: reads the skins that no actor owns. Its solver stores bones' worlds and calls no engine writer, so
-		* nothing else reports a banner or a curtain that it, or a plugin built on it, moves. A skin that kept its pose costs its read alone.
-		*/
+		/** @brief At the capture, with HDT-SMP: reads the skins no actor owns. Its solver stores bones' worlds without calling an engine writer. */
 		void PublishPhysicsSkins();
-		/** @brief The check (CS_DCLF_VALUE_CHECK): everything in the world is read, for the lane to compare with what the hooks told it. */
+		/** @brief CS_DCLF_VALUE_CHECK: reads everything in the world, for the lane to compare. */
 		void ReadToCheck();
 
 		// ---- The lane ----
@@ -310,16 +285,15 @@ namespace SceneRenderer::ScenePublish
 		using Logs = typename LogsOf<ValueTypes::Writes>::Type;
 		using Latest = LatestValues<ValueTypes>;
 
-		/** @brief An attach's values, whose message the tree has. */
 		template <class Out>
 		void Seed(Latest& a_latest, const AttachValues& a_values, Out& a_out)
 		{
 			a_values.ForEach([&](const auto& a_write, std::span<const std::byte> a_bytes) { a_latest.Seed(a_write, a_bytes, a_out); });
 		}
 		/**
-		* @brief What was logged before the last Logs::Mark. a_tree has every message that was sent before that, and published. a_floor: every
-		* attach numbered below it is one of those. Gone was called for what a_tree took apart.
-		*/
+		 * @brief Takes what was logged before the last Logs::Mark. a_tree has every message sent before that, published, and Gone was called for
+		 * what it took apart. a_floor: every attach numbered below it is one of those messages.
+		 */
 		template <class Out>
 		void Take(Latest& a_latest, const TreeLane::Tree& a_tree, std::uint64_t a_floor, Out& a_out)
 		{
@@ -335,10 +309,10 @@ namespace SceneRenderer::ScenePublish
 		}
 		/** @brief To the main thread. */
 		void SendOwed(std::vector<Latest::OwedRead>&& a_owed);
-		/** @brief Compares the last reads for the check with a_latest, which has had every log since, and its placements, a_placement(key). */
+		/** @brief Compares ReadToCheck's reads with a_latest, which has had every log since, and with its placements. */
 		void Check(const Latest& a_latest, const TreeLane::Tree& a_tree, const std::function<const PlacementEntry*(const void*)>& a_placement);
 
-		/** @brief a_latest: read on the lane, for Stats on any thread. */
+		/** @brief The lane, for Stats on any thread. */
 		void NoteCounts(const Latest& a_latest);
 		std::string Stats();
 	}

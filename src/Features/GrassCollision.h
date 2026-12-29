@@ -8,10 +8,14 @@
 #include <numbers>
 #include <optional>
 
+namespace Simulation::Publication
+{
+	enum class Clock : std::uint8_t;
+}
+
 struct GrassCollision : Feature
 {
 public:
-	/** @brief Binds the settings that shape the frame. */
 	GrassCollision();
 
 	virtual inline std::string GetName() override { return "Grass Collision"; }
@@ -71,45 +75,36 @@ public:
 
 	Settings settings;
 
-	/**
-	* @brief The frame's colliders, gathered on the game thread from the actors near the main camera. Shapes are relative to the
-	* snapshot's main camera position, the eye the frame's update uses.
-	*/
+	/** @brief The colliders of the actors near the main camera, relative to eye. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::GrassCollision;
-		/** @brief A box's actor and the presentation clock of its bodies (Simulation::Publication::Clock, or kNoClock: not blended). */
 		struct Source
 		{
 			RE::FormID formID = 0;
-			std::uint8_t clock = kNoClock;
+			Simulation::Publication::Clock clock{};
 			bool operator==(const Source&) const = default;
 		};
-		static constexpr std::uint8_t kNoClock = 0xFF;
-		std::vector<BoundingBoxPacked> boxes;  // at most MAX_BOUNDING_BOXES
-		std::vector<float4> collisions;        // the shapes the boxes index: centre (relative to eye) and radius
+		std::vector<BoundingBoxPacked> boxes;
+		std::vector<float4> collisions;        // the shapes the boxes index: centre and radius
 		std::vector<Source> sources;           // by box
-		RE::NiPoint3 eye{};                    // the game camera's position at the capture, which the shapes and boxes are relative to
+		RE::NiPoint3 eye{};                    // the game camera at the capture
 
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Gathers the colliders into the block. Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
+	/** @brief Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 	/** @brief The adopted snapshot's block, or an empty one. */
 	static const Block& FrameBlock();
 
-	/**
-	* @brief Native with Motion Interpolation on: a_block with each actor's bodies at the render's presentation time, on its clock, as DCLF draws
-	* the actor's body. a_block itself when nothing blends. Render owner.
-	*/
+	/** @brief a_block with each actor's bodies at the render's presentation time, or a_block itself when nothing blends. Render owner. */
 	static const Block& PresentedBlock(const Block& a_block);
 
-	/** @brief Sets up the collision update on the render graph (GrassCollisionPasses). */
 	virtual void SetupResources() override;
 
-	/** @brief Stages this frame's per-frame values and colliders for the EarlyPrepass anchor that runs right after, and publishes the values for DCLF's grass. */
+	/** @brief Stages the frame for the anchor that runs right after, and publishes it for DCLF's grass. */
 	virtual void EarlyPrepass() override;
 
 	/** @brief Draws the ImGui settings UI for grass collision options. */
@@ -117,38 +112,36 @@ public:
 	/** @brief Draws the Wind section of the settings page. */
 	void DrawWindSettings();
 
-	/** @brief The frame's per-frame values for a_eye and a_block: what changed since the last submitted update. */
+	/** @brief What changed since the last submitted update. */
 	PerFrame NextPerFrame(const RE::NiPoint3& a_eye, const Block& a_block);
 
-	/** @brief The update with NextPerFrame's last values is submitted. One whose stage is dropped leaves its changes to the next. */
+	/** @brief A dropped stage leaves its changes to the next. */
 	void NoteUpdated();
 
 	/** @brief Logs the colliders of a_block every 120 frames when CS_GRASS_COLLISION_STATS=1. */
 	static void LogColliders(const Block& a_block);
 
-	/** @brief Where the collision texture lies: its centre cell, and the eye height its values count from. */
 	struct Placement
 	{
 		float2 cellID{ 0, 0 };
 		float eyeZ = 0.0f;
 	};
-	Placement staged;                      // the frame's
-	std::optional<Placement> updated;      // the last submitted update's
+	Placement staged;
+	std::optional<Placement> updated;      // the last submitted update
 	float unspentTime = 0.0f;              // the game time since that update
-	Snapshot::UpdateTick steppedSnapshot;  // the snapshot the collision decay last stepped for: a repeat does not step it
+	Snapshot::UpdateTick steppedSnapshot;  // a snapshot drawn again does not step the decay
 
 	/** @brief Grass wind strength multiplier: 1 in calm weather, up to 1 + Storm Sway Boost in a full storm. */
 	[[nodiscard]] float GetWindSwayScale() const;
 
 	using GrassWindCB = GrassShared::WindConstants;
-	/** @brief The grass wind constants for this frame, stepped from the last call's. Once per drawn frame. */
+	/** @brief Steps the wind. Once per drawn frame. */
 	GrassWindCB StepWindConstants(const RE::NiPoint3& eyePosition);
-	/** @brief GrassShared's wind source, for DCLF's grass draws. */
 	static bool StepSharedWind(const float (&a_eye)[3], float a_waveStep, GrassShared::WindFrame& a_out);
 	/** @brief Advances the storm wave time by the grass wave's own time step. */
 	void AdvanceStormTime(float a_step);
 
-	// Gust envelope samples for the gust front: this many, spanning +/- this many seconds around now. GrassWind.hlsli reads them with GustSample.
+	// Gust envelope samples for the gust front, over +/- this many seconds around now (GrassWind.hlsli, GustSample).
 	static constexpr uint32_t kGustTableSize = GrassShared::WindConstants::kGustSamples;
 	static constexpr float kGustTableHalfWindow = 8.0f;
 	// The shader hard-codes these two numbers in its table lookup (GrassWind.hlsli); change both together.
@@ -165,17 +158,16 @@ public:
 	// Extra storm wave time, now and last frame.
 	double stormTimeExtra = 0.0;
 	double stormTimeExtraPrev = 0.0;
-	// Seconds the gust table was shifted by the camera's distance along the front (StepWindConstants); the settings readout uses the same shift.
+	// How far the camera's distance along the front shifted the gust table, in seconds (StepWindConstants).
 	float frontCameraDelay = 0.0f;
 	// The camera's travel along the front, in seconds of delay, and where it was last measured.
 	double frontTravelDelay = 0.0;
 	RE::NiPoint3 frontEyePosition{};
-	double windSeconds = -1.0;  // Wind::GetSeconds() at the last StepWindConstants
+	double windSeconds = -1.0;  // at the last StepWindConstants
 
 	virtual void LoadSettings(json& o_json) override;
 	virtual void SaveSettings(json& o_json) override;
 	virtual void RestoreDefaultSettings() override;
 
-	/** @brief Registers the capture, the actors' bodies sampler and the grass wind. */
 	virtual void PostPostLoad() override;
 };

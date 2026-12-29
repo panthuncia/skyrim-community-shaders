@@ -1,7 +1,6 @@
 #pragma once
 
-// Core's side of Api/Passes.h: what a pass's setup gets, what a scheduled pass is made from, and where an anchor adds passes.
-// Also authoring helpers for passes and scene resources. A pass takes its epoch from its context, never a literal, because the schedule decides.
+// A pass takes its epoch from its context, never a literal, because the schedule decides.
 
 #include "SceneRenderer/Api/Passes.h"
 #include "SceneRenderer/Render/Revision/Epochs.h"
@@ -45,7 +44,7 @@ namespace SceneRenderer::Draws
 
 namespace SceneRenderer::Api
 {
-	/** @brief What a pass's setup gets on the render thread: the device and the scene's tables as far as they are made. */
+	// On the render thread. The scene's tables as far as they are made.
 	class PassSetup
 	{
 	public:
@@ -53,7 +52,7 @@ namespace SceneRenderer::Api
 		const Draws::SceneBuffers& scene;
 	};
 
-	/** @brief What a pass is made from at graph build: its epoch and its extension's resources. */
+	// What a pass is made from at graph build.
 	class PassContext
 	{
 	public:
@@ -63,10 +62,10 @@ namespace SceneRenderer::Api
 		const std::shared_ptr<Draws::Resources>* main = nullptr;          // Main shape, or a View shape's main resources
 		const std::shared_ptr<Draws::ShadowResources>* shadow = nullptr;  // Shadow shape
 		const std::shared_ptr<Draws::ViewResources>* view = nullptr;      // View shape, or a hosted epoch's view
-		// For a Main epoch that hosts view epochs, the resources of each hosted view, in epoch row order. Empty otherwise.
-		std::span<const std::shared_ptr<Draws::ViewResources>> hosted;
+		std::span<const std::shared_ptr<Draws::ViewResources>> hosted;    // in epoch row order, for a Main epoch that hosts view epochs
 		std::shared_ptr<const void> state;  // null when setup made none
-		// The build state. A make reads views and shadow slots from here, never from live fields the render thread changes.
+
+		// A make reads views and shadow slots from here, never from live fields the render thread changes.
 		const Draws::BuildState* build = nullptr;
 
 		const std::shared_ptr<Draws::Resources>& Main() const
@@ -90,10 +89,7 @@ namespace SceneRenderer::Api
 			return *build;
 		}
 
-		/**
-		 * @brief The conditions of the build that makes the pass. A pass that needs one at preparation or recording captures it
-		 * here, at its make, so it never reads the attached graphs' conditions.
-		 */
+		// A pass that needs a condition at preparation or recording captures it here, at its make, so it never reads the attached graphs'.
 		const Draws::GraphConditions& Conditions() const;
 
 		template <class T>
@@ -102,26 +98,22 @@ namespace SceneRenderer::Api
 			return std::static_pointer_cast<const T>(state);
 		}
 
-		/** @brief Whether the depth pyramid exists and the cull mode tests occlusion. The phase 2 block is added only then. */
+		// Whether the depth pyramid exists and the cull mode tests occlusion. The phase 2 block is added only then.
 		bool PhaseTwo() const;
 
-		/**
-		 * @brief Whether the graph is built for an interior cell, where exterior-only passes like grass and tree LOD are left out.
-		 * Their families decide nothing to draw there anyway.
-		 */
+		// Exterior-only passes like grass and tree LOD are left out of an interior's graph.
 		bool Interior() const;
 	};
 
-	/** @brief What an anchor adds to its epoch, in order. */
+	// Where an anchor adds passes to its epoch, in order.
 	class PassOut
 	{
 	public:
 		PassOut(std::vector<org::ExternalPassDesc>& a_out, std::uint32_t a_epoch) :
 			out(a_out), epoch(a_epoch) {}
 
-		/** @brief Adds a_pass to the anchor's epoch. A null pass is added as given. */
 		void Add(std::string a_name, PassKind a_kind, std::shared_ptr<org::RenderPass> a_pass, PassQueue a_queue = PassQueue::Default);
-		// Diagnostics observers append finished descs here, and the executor keeps their order.
+		// Diagnostics observers append finished descs here.
 		std::vector<org::ExternalPassDesc>& Descs() { return out; }
 
 	private:
@@ -132,10 +124,8 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Draws
 {
-	/**
-	 * @brief Registers a graph resource under a_id. The graph then holds it strongly, tracks it and tags its memory with the id.
-	 * Versioned buffers are not registered, because that would pin the registered version for the graph's life. Their passes declare them.
-	 */
+	// The graph then holds the resource strongly, tracks it and tags its memory with the id. Versioned buffers are not registered, because
+	// that would pin the registered version for the graph's life. Their passes declare them.
 	void RegisterPlain(org::RenderGraph& a_graph, org::ResourceIdentifier a_id, std::shared_ptr<org::Resource> a_resource);
 	template <class T>
 	void Register(org::RenderGraph& a_graph, org::ResourceIdentifier a_id, const std::shared_ptr<T>& a_resource)
@@ -145,10 +135,10 @@ namespace SceneRenderer::Draws
 				RegisterPlain(a_graph, std::move(a_id), a_resource);
 	}
 
-	/** @brief Register for an import handle. An engine target's slot resolves the id, so the id follows the slot's versions. */
+	// An engine target's slot resolves the id, so the id follows the slot's versions.
 	void Register(org::RenderGraph& a_graph, org::ResourceIdentifier a_id, const FrameAnchors::Texture& a_texture);
 
-	/** @brief One compute dispatch of a_program with its push constants. More than 65535 groups wrap into rows, which the shader folds back (LinearThread). */
+	// More than 65535 groups wrap into rows, which the shader folds back (LinearThread).
 	template <class Constants>
 	void RecordDispatch(org::RecordingContext& a_recording, const ComputeProgram& a_program, const Constants& a_constants, std::uint32_t a_groups)
 	{

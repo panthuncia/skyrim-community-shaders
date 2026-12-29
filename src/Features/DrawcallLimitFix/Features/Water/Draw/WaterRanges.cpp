@@ -1,8 +1,6 @@
-// DCLF's water at the main pass's mask and water batches: one deferred range each of what this frame's colour commit culled
-// (SceneRenderer/Render/Passes/DeferredRanges.cpp), range 0 the mask and range 1 the surface. WaterBatches.cpp reaches them first at each batch.
-// - The batch takes the range (Draws::TakeCpuRange or Draws::TakeGpuRange) for its run, and the water family's anchor pass draws it in
-//   the stage that holds the batch: deferred+water, under water the sun stage for the surface.
-// - Geometry group 10's batch, just before the water batch, reaches neither. Its water (the wading surface) is the water family's, before DCLF's surface.
+// DCLF's water at the main pass's mask and water batches: a deferred range each of what this frame's colour commit culled, range 0 the mask and
+// range 1 the surface. WaterBatches.cpp reaches them first at each batch, and the water family's anchor pass draws the range in the stage that
+// holds the batch: deferred+water, or under water the sun stage for the surface. The wading surface (geometry group 10) comes before both.
 
 #include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"

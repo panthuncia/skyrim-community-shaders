@@ -1,16 +1,9 @@
-// Water as scene objects: ObjectClass::Water and the roots water hangs under.
-//
 // Where drawn water hangs (SE 1.5.97 and AE 1.6.1170):
-// - Unified Water's tiles and vanilla LOD water: TES::objLODWaterRoot (TES +0x90), the NiNode "WaterLOD" under "LODRoot".
-//   It is the node BGSTerrainManager hands out (Address Library 516171 / 402322); TES's constructor takes it (SE 516930).
-//   TESWaterSystem::AddLODWater (SE 31404) attaches a terrain chunk's 'Water' BSMultiBoundNode under it after AddWater, and
-//   Unified Water's BGSTerrainBlock_Attach does the same with its tiles. Both are AttachChild calls, so they are structural events.
-// - Procedural water: TESWaterSystem::waterRoot (+0x90), a plain NiNode the water system's constructor (SE 31381)
-//   attaches under TES::objRoot ("ObjectLODRoot"). AddWater (SE 31388) attaches BGSAutoWater's clones under it.
-// - Cell water and water inside statics (a horse trough, 'Water1024'): under objRoot's BSMultiBoundNode children. Core already
-//   tracks those as category nodes, so they need no root here. An entry has one category node, the nearest, so nothing is
-//   tracked twice: the trough's Lighting shapes and its water shape are each one entry under the same multibound.
-// AddWater attaches no cell water shape. It writes the property's plane and flags, then SetMaterial, which is a property event.
+// - Unified Water's tiles and vanilla LOD water: TES::objLODWaterRoot (TES +0x90), the "WaterLOD" node BGSTerrainManager hands out
+//   (516171 / 402322). TESWaterSystem::AddLODWater (SE 31404) and Unified Water's BGSTerrainBlock_Attach use AttachChild.
+// - Procedural water: TESWaterSystem::waterRoot (+0x90), under TES::objRoot. AddWater (SE 31388) attaches BGSAutoWater's clones there.
+// - Cell water and water inside statics (a horse trough): under objRoot's BSMultiBoundNode children, which Core already tracks as category
+//   nodes. An entry has one category node, the nearest, so nothing is tracked twice.
 
 #include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -22,11 +15,11 @@ namespace DCLF::Features::Water::WaterScene
 {
 	namespace
 	{
-		// The game thread's last listing. Keys only: the census compares them, never dereferences them.
+		// Keys only: the census compares them, never dereferences them.
 		std::atomic<const void*> listedWaterLod{ nullptr };
 		std::atomic<const void*> listedWaterSystem{ nullptr };
 
-		/** @brief Game thread, every update and at each category capture. Two reads, so it costs nothing to repeat. */
+		/** @brief Game thread, every update and at each category capture. */
 		void GatherRoots(Api::CategoryRootSink& a_sink)
 		{
 			RE::NiNode* lod = nullptr;

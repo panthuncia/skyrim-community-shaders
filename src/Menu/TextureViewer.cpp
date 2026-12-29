@@ -32,12 +32,12 @@ namespace TextureViewer
 		namespace RF = RenderGraph::Frame;
 
 		constexpr auto kAnchor = FrameAnchors::Anchor::Overlay;
-		// The viewer, the CS Editor's viewport, and the weather maps the Physical Sky page and the CS Editor may show at once.
+		// The viewer, the CS Editor's viewport and the weather maps, which may all show at once.
 		constexpr std::size_t kMaxImages = 5;
 		constexpr std::uint32_t kTile = 2048;
 		constexpr std::string_view kImageName = "TextureViewer::Image";
 
-		/** @brief What a texture is, which decides its program and view. */
+		/** @brief Decides the program and view. */
 		enum class Kind : std::uint8_t
 		{
 			Flat,
@@ -53,7 +53,6 @@ namespace TextureViewer
 			std::uint32_t width = 0, height = 0, slices = 1, mips = 1;
 		};
 
-		/** @brief One tile's source, for the client's key. */
 		struct Source
 		{
 			FrameAnchors::Texture texture;
@@ -82,7 +81,7 @@ namespace TextureViewer
 			ViewConstants constants;
 		};
 
-		/** @brief One registration's sources, latch and gate, an entry of each per tile. */
+		/** @brief The vectors have an entry per tile. */
 		struct Registration
 		{
 			std::vector<Source> sources;
@@ -105,45 +104,24 @@ namespace TextureViewer
 		bool IsUnsigned(rhi::Format a_format)
 		{
 			using F = rhi::Format;
-			switch (a_format) {
-			case F::R32G32B32A32_UInt:
-			case F::R32G32B32_UInt:
-			case F::R16G16B16A16_UInt:
-			case F::R32G32_UInt:
-			case F::R10G10B10A2_UInt:
-			case F::R8G8B8A8_UInt:
-			case F::R16G16_UInt:
-			case F::R32_UInt:
-			case F::R8G8_UInt:
-			case F::R16_UInt:
-			case F::R8_UInt:
-				return true;
-			default:
-				return false;
-			}
+			static constexpr F kFormats[] = {
+				F::R32G32B32A32_UInt, F::R32G32B32_UInt, F::R16G16B16A16_UInt, F::R32G32_UInt, F::R10G10B10A2_UInt,
+				F::R8G8B8A8_UInt, F::R16G16_UInt, F::R32_UInt, F::R8G8_UInt, F::R16_UInt, F::R8_UInt
+			};
+			return std::ranges::contains(kFormats, a_format);
 		}
 
 		bool IsSigned(rhi::Format a_format)
 		{
 			using F = rhi::Format;
-			switch (a_format) {
-			case F::R32G32B32A32_SInt:
-			case F::R32G32B32_SInt:
-			case F::R16G16B16A16_SInt:
-			case F::R32G32_SInt:
-			case F::R8G8B8A8_SInt:
-			case F::R16G16_SInt:
-			case F::R32_SInt:
-			case F::R8G8_SInt:
-			case F::R16_SInt:
-			case F::R8_SInt:
-				return true;
-			default:
-				return false;
-			}
+			static constexpr F kFormats[] = {
+				F::R32G32B32A32_SInt, F::R32G32B32_SInt, F::R16G16B16A16_SInt, F::R32G32_SInt, F::R8G8B8A8_SInt,
+				F::R16G16_SInt, F::R32_SInt, F::R8G8_SInt, F::R16_SInt, F::R8_SInt
+			};
+			return std::ranges::contains(kFormats, a_format);
 		}
 
-		/** @brief The current version's shape. Nothing for a texture the shader has no variant for, or that has no shader view. */
+		/** @brief Nothing for a texture without a shader view or a variant of the shader. */
 		std::optional<Shape> ShapeOf(const FrameAnchors::Texture& a_texture)
 		{
 			const auto resource = a_texture.Current();
@@ -174,7 +152,7 @@ namespace TextureViewer
 			return shape;
 		}
 
-		/** @brief Queues the program for a source on its first use. The next revision waits for its build. */
+		/** @brief The next revision waits for the build. */
 		void QueueProgram(const Source& a_source)
 		{
 			auto& program = s_state->programs[{ a_source.kind, a_source.integer }];
@@ -196,7 +174,7 @@ namespace TextureViewer
 
 		std::uint32_t LatchOffset(std::size_t a_tile) { return static_cast<std::uint32_t>(a_tile * sizeof(ViewConstants)); }
 
-		/** @brief Opens the tiles the frame's UI asked for and the registration holds. */
+		/** @brief Opens the tiles that the frame's UI asked for. */
 		void Commit()
 		{
 			const auto held = s_state->client.Held(kAnchor);
@@ -263,7 +241,7 @@ namespace TextureViewer
 			image.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 			return image;
 		};
-		// Persistent, since the ImGui pass declares it on frames that write no tile too.
+		// Persistent, since the ImGui pass also declares it on frames that write no tile.
 		state.output = RF::DeclareTexture2D(std::string(kImageName), depends, desc, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 		state.client = RF::DeclareClient<std::vector<Source>, const Registration>(
 			std::string(kClientId), depends,
@@ -305,7 +283,6 @@ namespace TextureViewer
 		}
 		const std::uint32_t mip = (std::min)(a_view.mip, shape->mips - 1);
 		const std::uint32_t width = (std::max)(shape->width >> mip, 1u), height = (std::max)(shape->height >> mip, 1u);
-		// A tile holds the mip's texels, or as many as fit.
 		const float fit = (std::min)(static_cast<float>(kTile) / static_cast<float>((std::max)(width, height)), 1.0f);
 		const auto tileWidth = (std::max)(static_cast<std::uint32_t>(static_cast<float>(width) * fit), 1u);
 		const auto tileHeight = (std::max)(static_cast<std::uint32_t>(static_cast<float>(height) * fit), 1u);
@@ -324,7 +301,7 @@ namespace TextureViewer
 			ImGui::Dummy(size);
 			return;
 		}
-		// From the centre of the tile's first texel to the centre of its last, so the filter reads nothing outside the tile.
+		// Between the centres of the tile's outer texels, so the filter reads nothing outside the tile.
 		const float across = static_cast<float>(held->sources.size() * kTile);
 		const float left = static_cast<float>(request.constants.tile[0]);
 		const ImVec2 from{ (left + 0.5f) / across, 0.5f / kTile };
@@ -346,10 +323,10 @@ namespace TextureViewer
 			if (Util::Selectable(T(TKEY("none"), "None"), selected.empty()))
 				selected.clear();
 			for (const auto& [name, twin] : twins) {
-				// The viewer's own image is what its passes write, so they can't read it.
+				// The viewer's passes write this one.
 				if (name == kImageName || !filter.PassFilter(name.c_str()))
 					continue;
-				// Its bytes belong to other textures once its own stage has used it, so the interface stage can't read it.
+				// Its bytes belong to other textures once its own stage has used it.
 				const Util::DisableGuard disable(twin->Aliasable());
 				if (Util::Selectable(name.c_str(), name == selected)) {
 					selected = name;

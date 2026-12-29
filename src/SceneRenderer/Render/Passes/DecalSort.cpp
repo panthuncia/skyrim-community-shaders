@@ -1,4 +1,4 @@
-// The decal buckets' sort for the colour epoch, and the frame slot addresses that draw passes outside IndirectDraws push.
+// The decal buckets' sort for the colour epoch.
 
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Passes/PassesInternal.h"
@@ -7,10 +7,8 @@
 
 namespace SceneRenderer::Draws
 {
-	/*
-	 * The colour BuildDraws appends visible decals with their sort key to their bucket's staging half. The pass ranks each bucket
-	 * by engine ordinal into its sorted half, which the bucket's plain draw reads.
-	 */
+	// The colour BuildDraws appends visible decals with their sort key to their bucket's staging half. The pass ranks them by engine ordinal
+	// into the sorted half, which the bucket's plain draw reads.
 	namespace
 	{
 		struct DecalSortBindings
@@ -18,7 +16,6 @@ namespace SceneRenderer::Draws
 			org::DeclaredViewToken sequences, count;
 		};
 
-		// A dispatch per bucket.
 		struct DecalSortFrame
 		{
 			std::shared_ptr<const ComputeProgram> program;
@@ -70,7 +67,7 @@ namespace SceneRenderer::Draws
 				for (auto constants : a_frame.constants) {
 					constants.sequencesIndex = sequencesIndex;
 					constants.countIndex = countIndex;
-					// Full capacity. Threads past the count return.
+					// Threads past the count return.
 					RecordDispatch(a_recording, *a_frame.program, constants, (constants.capacity + kForwardSortGroup - 1) / kForwardSortGroup);
 				}
 			}
@@ -96,16 +93,15 @@ namespace SceneRenderer::Draws
 			a_words[0] = static_cast<std::uint32_t>(a_value);
 			a_words[1] = static_cast<std::uint32_t>(a_value >> 32);
 		};
-		const std::uint64_t constants = a_frameConstants;
-		split(a_out + kShadowPushFrameRecord, constants + std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes);
+		split(a_out + kShadowPushFrameRecord, a_frameConstants + std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes);
 		const RenderGraph::BufferRef recordRef = a_frameConstantsRef + std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes;
 		a_out[kShadowPushFrameRecordRef] = recordRef.viewSlot;
 		a_out[kShadowPushFrameRecordRef + 1] = recordRef.byteOffset;
-		split(a_out + kShadowPushViewBlock, constants + FrameSlotOffset(false, 0));
-		split(a_out + kShadowPushPerFrame, constants + FrameSlotOffset(false, kPerFrameVertexRegister));
-		split(a_out + kShadowPushZeros, constants + std::uint64_t(kFrameSlotSharedLight) * kFrameSlotBytes);
-		split(a_out + kShadowPushSharedData, constants + FrameSlotOffset(false, kSharedDataRegister));
-		split(a_out + kShadowPushFeatureData, constants + FrameSlotOffset(false, kFeatureDataRegister));
+		split(a_out + kShadowPushViewBlock, a_frameConstants + FrameSlotOffset(false, 0));
+		split(a_out + kShadowPushPerFrame, a_frameConstants + FrameSlotOffset(false, kPerFrameVertexRegister));
+		split(a_out + kShadowPushZeros, a_frameConstants + std::uint64_t(kFrameSlotSharedLight) * kFrameSlotBytes);
+		split(a_out + kShadowPushSharedData, a_frameConstants + FrameSlotOffset(false, kSharedDataRegister));
+		split(a_out + kShadowPushFeatureData, a_frameConstants + FrameSlotOffset(false, kFeatureDataRegister));
 	}
 
 	void MainShadowLayoutViews(RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews& a_blocks, std::uint32_t (&a_out)[kShadowPushWords])

@@ -5406,7 +5406,6 @@
     "menu.features.filter_unloaded": "Unloaded: missing, failed, or disabled at boot. Only these are listed while it is on",
     "menu.features.general": "General",
     "menu.features.home": "Home",
-    "menu.features.live_toggle_tooltip": "Toggle this feature.\nCurrent state: %s\nApplies immediately, and is remembered for the next launch.",
     "menu.features.load_at_boot": "Load at Boot",
     "menu.features.load_at_boot_tooltip": "Whether the game loads this feature at startup. Takes effect after a restart.",
     "menu.features.modified_chip": "Modified",

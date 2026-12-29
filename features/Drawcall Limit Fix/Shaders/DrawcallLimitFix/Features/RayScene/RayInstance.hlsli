@@ -1,4 +1,4 @@
-// Drawcall Limit Fix. What the shaders that write the ray scene's instances share (RayInstancesCS, RayGrassCS, RayTreeLodCS).
+// Shared by RayInstancesCS, RayGrassCS and RayTreeLodCS.
 
 #ifndef DCLF_RAY_INSTANCE_HLSLI
 #define DCLF_RAY_INSTANCE_HLSLI

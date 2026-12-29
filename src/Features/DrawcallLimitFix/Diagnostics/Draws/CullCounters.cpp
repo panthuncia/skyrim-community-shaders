@@ -1,6 +1,5 @@
-// The culling's own counters, always on. The colour epoch's count words are copied to the host every execution and sampled
-// every 120th epoch, then compared with the CPU's side of the sun test under
-// full statistics or set parity. Set parity adds the terrain near test.
+// The culling's counters, always on. The colour epoch's count words are copied to the host every execution and sampled every 120th
+// epoch. Under full statistics or set parity they are compared with the CPU's sun test. Set parity adds the terrain near test.
 
 #include "CullCounters.h"
 #include "CullHistory.h"
@@ -46,9 +45,8 @@ namespace DCLF::Diagnostics
 				DCLF_ZONE("CS.DCLF.CullCounters.CpuSide");
 				const RE::NiPoint3 eye{ terrainNear[0], terrainNear[1], terrainNear[2] };
 				const auto test = [&](const Draws::DrawInput& a_input) {
-					// The sun test covers the main list's colour inputs, checked first as BuildDrawsCS does.
+					// These conditions and their order match BuildDrawsCS.
 					const bool sun = sunOn && (a_input.view.mask & Draws::kColourViewBits) && (a_input.flags & kObjectSunTest);
-					// Terrain Blending's near test over terrain group 1 depth inputs, with the latch's eye and distance.
 					const bool nearTest = terrain && (a_input.view.mask & Draws::kDepthViewBits) && ObjectTerrainGroup(a_input.flags) == 1;
 					if ((!sun && !nearTest) || a_input.objectIndex >= rows->size())
 						return;
@@ -99,7 +97,7 @@ namespace DCLF::Diagnostics
 		/** @brief Render thread. Never destroyed, so nothing is released at exit. */
 		struct CullCounterState
 		{
-			// The colour commit's readback range and culling stamp, for the epoch's arm after it.
+			// The colour commit's readback range and culling stamp. ReadCullCounters arms a sample with them after the epoch.
 			std::uint32_t colourSlot = 0, colourStamp = 0;
 			bool colourNoted = false;
 			std::optional<ColourSample> sample;
@@ -113,10 +111,7 @@ namespace DCLF::Diagnostics
 			static auto* state = new CullCounterState();
 			return *state;
 		}
-	}
 
-	namespace
-	{
 		/** @brief Hands the range's last execution to the cull history, and holds this one's row until the range comes round again. */
 		void NoteHistory(CullCounterState& a_counters, const std::shared_ptr<Draws::CounterReadback>& a_readback, const Draws::BuildDrawsLatch& a_latch)
 		{
@@ -174,8 +169,7 @@ namespace DCLF::Diagnostics
 			return;
 		}
 		state.sunUpload = a_written.latch;
-		// Inside the colour commit the lease has retired, so this range's last execution is done and this one is not yet submitted.
-		// A sample armed in this range is read now.
+		// Inside the colour commit the lease has retired: this range's last execution is done, and this one is not yet submitted.
 		auto& counters = State();
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host)
@@ -215,66 +209,63 @@ namespace DCLF::Diagnostics
 			}
 			if (sample->cpu && !sample->cpu->done.load(std::memory_order_acquire))
 				return;
-			{
-				const auto& words = sample->words;
-				a_stats.cullDrawn = words[kCountDrawnWord];
-				a_stats.cullRejected = words[kCountCulledWord];
-				a_stats.cullTested = words[kCountTestedWord];
-				a_stats.cullOccluded = words[kCountOccludedWord];
-				a_stats.hzbNear = words[kCountHzbNearWord];
-				a_stats.hzbFar = words[kCountHzbFarWord];
-				a_stats.hzbSampled = words[kCountHzbSampledWord];
-				if (words[kSampleTakenWord]) {
-					a_stats.hzbSample.valid = true;
-					std::memcpy(&a_stats.hzbSample.farthest, &words[kSampleFarthestWord], sizeof(float));
-					std::memcpy(&a_stats.hzbSample.nearestZ, &words[kSampleNearestZWord], sizeof(float));
-					a_stats.hzbSample.uvMin[0] = (words[kSampleUvMinWord] & 0xFFFF) / 65535.0f;
-					a_stats.hzbSample.uvMin[1] = (words[kSampleUvMinWord] >> 16) / 65535.0f;
-					a_stats.hzbSample.uvMax[0] = (words[kSampleUvMaxWord] & 0xFFFF) / 65535.0f;
-					a_stats.hzbSample.uvMax[1] = (words[kSampleUvMaxWord] >> 16) / 65535.0f;
-					a_stats.hzbSample.mip = words[kSampleMipWord];
-				} else {
-					a_stats.hzbSample.valid = false;
-				}
-				a_stats.cullDrawnPhaseTwo = words[kCountDrawnPhaseTwoWord];
-				a_stats.cullRescuedByPhaseTwo = words[kCountRescuedByPhaseTwoWord];
-				a_stats.cullRetests = words[kCountRetestsWord];
-				a_stats.foliageNumbers = words[kCountFoliageNumbersWord];
-				a_stats.foliagePoseGroups = words[kCountFoliagePoseGroupsWord];
-				a_stats.foliageRaster = words[kCountFoliageRasterWord];
-				a_stats.foliagePixels = words[kCountFoliagePixelsWord];
-				a_stats.foliageBadIds = words[kCountFoliageBadIdsWord];
-				std::copy_n(words.begin() + kCountFoliageBadIdWord, a_stats.foliageBadId.size(), a_stats.foliageBadId.begin());
-				a_stats.foliageUnlit = words[kCountFoliageUnlitWord];
-				a_stats.decalsCulled = words[kCountDecalsCulledWord];
-				a_stats.decalsTested = words[kCountDecalsTestedWord];
-				a_stats.sunTested = words[kCountSunTestedWord];
-				a_stats.sunMissed = words[kCountSunMissedWord];
-				a_stats.fadeTested = words[kCountFadeTestedWord];
-				a_stats.fadeHidden = words[kCountFadeHiddenWord];
-				if (impl.scene) {
-					if (const auto* fades = Features::Fades::SceneOf(*impl.scene))
-						a_stats.fadeRoots = fades->fadeRootCount;
-				}
-				a_stats.sunCpu = sample->cpu != nullptr;
-				if (const auto& cpu = sample->cpu) {
-					a_stats.sunCpuTested = cpu->sunTested;
-					a_stats.sunCpuMissed = cpu->sunMissed;
-					a_stats.sunBorderMissed = cpu->sunBorderMissed;
-					a_stats.sunBorderMet = cpu->sunBorderMet;
-					a_stats.terrainCpuTested = cpu->terrainTested;
-					a_stats.terrainCpuNear = cpu->terrainNearCount;
-				}
-				a_stats.terrainNearTested = words[kCountTerrainNearTestedWord];
-				a_stats.terrainNear = words[kCountTerrainNearWord];
-				a_stats.terrainCpu = sample->terrainCpu;
-				a_stats.unplannedDraws = words[kCountUnplannedWord];
-				a_stats.bucketOverflow = words[kCountBucketOverflowWord];
-				a_stats.deferredTested = words[kCountDeferredTestedWord];
-				a_stats.deferredInView = words[kCountDeferredInViewWord];
-				a_stats.deferredOccluded = words[kCountDeferredOccludedWord];
-				a_stats.deferredDropped = words[kCountDeferredDroppedWord];
+			const auto& words = sample->words;
+			a_stats.cullDrawn = words[kCountDrawnWord];
+			a_stats.cullRejected = words[kCountCulledWord];
+			a_stats.cullTested = words[kCountTestedWord];
+			a_stats.cullOccluded = words[kCountOccludedWord];
+			a_stats.hzbNear = words[kCountHzbNearWord];
+			a_stats.hzbFar = words[kCountHzbFarWord];
+			a_stats.hzbSampled = words[kCountHzbSampledWord];
+			auto& hzb = a_stats.hzbSample;
+			hzb.valid = words[kSampleTakenWord] != 0;
+			if (hzb.valid) {
+				hzb.farthest = std::bit_cast<float>(words[kSampleFarthestWord]);
+				hzb.nearestZ = std::bit_cast<float>(words[kSampleNearestZWord]);
+				hzb.uvMin[0] = (words[kSampleUvMinWord] & 0xFFFF) / 65535.0f;
+				hzb.uvMin[1] = (words[kSampleUvMinWord] >> 16) / 65535.0f;
+				hzb.uvMax[0] = (words[kSampleUvMaxWord] & 0xFFFF) / 65535.0f;
+				hzb.uvMax[1] = (words[kSampleUvMaxWord] >> 16) / 65535.0f;
+				hzb.mip = words[kSampleMipWord];
 			}
+			a_stats.cullDrawnPhaseTwo = words[kCountDrawnPhaseTwoWord];
+			a_stats.cullRescuedByPhaseTwo = words[kCountRescuedByPhaseTwoWord];
+			a_stats.cullRetests = words[kCountRetestsWord];
+			a_stats.foliageNumbers = words[kCountFoliageNumbersWord];
+			a_stats.foliagePoseGroups = words[kCountFoliagePoseGroupsWord];
+			a_stats.foliageRaster = words[kCountFoliageRasterWord];
+			a_stats.foliagePixels = words[kCountFoliagePixelsWord];
+			a_stats.foliageBadIds = words[kCountFoliageBadIdsWord];
+			std::copy_n(words.begin() + kCountFoliageBadIdWord, a_stats.foliageBadId.size(), a_stats.foliageBadId.begin());
+			a_stats.foliageUnlit = words[kCountFoliageUnlitWord];
+			a_stats.decalsCulled = words[kCountDecalsCulledWord];
+			a_stats.decalsTested = words[kCountDecalsTestedWord];
+			a_stats.sunTested = words[kCountSunTestedWord];
+			a_stats.sunMissed = words[kCountSunMissedWord];
+			a_stats.fadeTested = words[kCountFadeTestedWord];
+			a_stats.fadeHidden = words[kCountFadeHiddenWord];
+			if (impl.scene) {
+				if (const auto* fades = Features::Fades::SceneOf(*impl.scene))
+					a_stats.fadeRoots = fades->fadeRootCount;
+			}
+			a_stats.sunCpu = sample->cpu != nullptr;
+			if (const auto& cpu = sample->cpu) {
+				a_stats.sunCpuTested = cpu->sunTested;
+				a_stats.sunCpuMissed = cpu->sunMissed;
+				a_stats.sunBorderMissed = cpu->sunBorderMissed;
+				a_stats.sunBorderMet = cpu->sunBorderMet;
+				a_stats.terrainCpuTested = cpu->terrainTested;
+				a_stats.terrainCpuNear = cpu->terrainNearCount;
+			}
+			a_stats.terrainNearTested = words[kCountTerrainNearTestedWord];
+			a_stats.terrainNear = words[kCountTerrainNearWord];
+			a_stats.terrainCpu = sample->terrainCpu;
+			a_stats.unplannedDraws = words[kCountUnplannedWord];
+			a_stats.bucketOverflow = words[kCountBucketOverflowWord];
+			a_stats.deferredTested = words[kCountDeferredTestedWord];
+			a_stats.deferredInView = words[kCountDeferredInViewWord];
+			a_stats.deferredOccluded = words[kCountDeferredOccludedWord];
+			a_stats.deferredDropped = words[kCountDeferredDroppedWord];
 			sample.reset();
 			return;
 		}
@@ -285,7 +276,6 @@ namespace DCLF::Diagnostics
 		const auto rows = compare ? FrameValues::Get().SharedRowsIfDone() : org::async::KeptElements<BindlessPlacement>{};
 		if (compare && !rows)
 			return;
-		// Armed on this execution's range and stamp.
 		readback->armed = { true, counters.colourSlot, 0, counters.colourStamp, 0, 0, {} };
 		auto& sample = counters.sample.emplace();
 		sample.on = readback;
@@ -293,7 +283,6 @@ namespace DCLF::Diagnostics
 			return;
 		const auto& terrainNearUpload = DrawsState::Get().terrainNearUpload;
 		sample.terrainCpu = Diagnostics::Observe().parity && terrainNearUpload[3] > 0.0f;
-		// The CPU side, off the render thread, in the collecting copy group or the next one.
 		auto cpu = std::make_shared<CpuSide>();
 		cpu->resident = a_payload.resident.elements;
 		cpu->inputs = a_payload.body->inputList;

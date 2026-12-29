@@ -6,17 +6,14 @@
 
 namespace RenderGraph::Frame
 {
-	/**
-	 * @brief The declared frame's segments, in frame order. PreDepth holds the frame's start (cubemap faces, face tint, water effects) and the EarlyPrepass clients. PreMain holds the depth
-	 * copy, Terrain Blending, the shadow mask, light culling and the Prepass clients.
-	 */
+	/** @brief The declared frame's segments, in frame order. */
 	enum class SegmentId : std::uint8_t
 	{
-		PreDepth,
-		PreMain,
+		PreDepth,  // the frame's start (cubemap faces, face tint, water effects) and the EarlyPrepass clients
+		PreMain,   // the depth copy, Terrain Blending, the shadow mask, light culling and the Prepass clients
 		Deferred,  // deferred passes, composite, water mask, RenderWorld scopes, kMAIN copy, water and the post-water composite
-		Sun,       // the precipitation, under water the water, the sun's occlusion query. After DCLF's forward epoch and before the first-person one
-		Ui,        // every frame kind: in world frames volumetric lighting through the tonemap first, then the menus, movies and overlay up to just before the present
+		Sun,       // precipitation, under water the water, the sun's occlusion query. Between DCLF's forward and first-person epochs
+		Ui,        // every frame kind: in world frames volumetric lighting through the tonemap first, then the menus, movies and overlay
 		Count
 	};
 	inline constexpr std::uint32_t kSegments = static_cast<std::uint32_t>(SegmentId::Count);

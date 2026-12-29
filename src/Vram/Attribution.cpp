@@ -39,8 +39,7 @@ namespace Vram
 			return aliases;
 		}
 
-		// A prefix's owner: the feature it names (by short name, case-insensitive, or an alias), else the prefix itself (CS's own
-		// subsystems: Main, Deferred, Menu, ...).
+		// The feature a prefix names, by short name or alias, else the prefix (CS's subsystems: Main, Deferred, Menu, ...).
 		std::string Resolve(std::string_view a_prefix)
 		{
 			const std::string lower = Util::ToLower(std::string(a_prefix));
@@ -70,7 +69,7 @@ namespace Vram
 		// The graph's own ("org.staged-uploads", "ORG frame arena", "UploadManager page").
 		if (a_name.starts_with("org.") || a_name.starts_with("ORG ") || a_name.starts_with("UploadManager"))
 			return "ORG/Internal";
-		// The engine's resources on the graph ("Engine::TriShape VB", "Engine::Skin bones"): by their kind, the name's first word.
+		// "Engine::TriShape VB", "Engine::Skin bones": by the name's first word.
 		if (constexpr std::string_view kEngine = "Engine::"; a_name.starts_with(kEngine)) {
 			const auto rest = a_name.substr(kEngine.size());
 			const auto kind = rest.substr(0, rest.find(' '));

@@ -1,6 +1,4 @@
-// The ORG build (Features/VolumetricLighting/VolumetricLightingPasses): the textures and samplers from the heap, FrameBuffer and
-// SharedData from the shared constants, PerGeometry (the engine's values, and the depth repartition's exponent) from the port's
-// latch. The repartition texture is computed (Common/VolumetricLightingRepartition.hlsli).
+// Drawn by Features/VolumetricLighting/VolumetricLightingPasses.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 #include "Common/VolumetricLightingRepartition.hlsli"

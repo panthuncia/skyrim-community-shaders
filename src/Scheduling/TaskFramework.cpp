@@ -76,7 +76,7 @@ namespace Scheduling::TaskFramework
 					"the shared task scheduler is {}, which is older than CS needs (ABI {}.{}). Remove PinHost and PinVersion from [Election] in "
 					"Data/SKSE/Plugins/SSETaskSchedulingFramework.ini",
 					NameOf(*provider), TSF_ABI_MAJOR, TSF_ABI_MINOR));
-			// The threads outside the scheduler that run most of the time, beside the main thread: the render thread.
+			// The render thread.
 			made.hotThreads = 1u;
 			const TSF_ClientDesc desc{
 				.size = sizeof(TSF_ClientDesc),
@@ -88,8 +88,7 @@ namespace Scheduling::TaskFramework
 			if (const auto result = made.api->CreateClient(&desc, &made.client); result != TSF_OK)
 				Fail(fmt::format("the shared task scheduler ({}) refused CS as its renderer ({}): {}", NameOf(*provider), result,
 					result == TSF_E_UNSUPPORTED ? "another plugin is the renderer already" : "its lines above may say why"));
-			// No world frame renders before the first one does: the startup compiles may take every worker. FrameDriver sets it from each
-			// render frame's snapshot from then on.
+			// The startup compiles may take every worker. FrameDriver sets this from each render frame's snapshot later.
 			made.api->SetBackgroundWide(made.client, 1);
 			made.engineJobs = static_cast<const TSF_EngineJobsApi*>(made.api->GetInterface(TSF_INTERFACE_ENGINE_JOBS, TSF_ENGINE_JOBS_MINOR));
 			CheckEngineJobs(made.engineJobs, *provider);
@@ -105,7 +104,7 @@ namespace Scheduling::TaskFramework
 	{
 		TSF_Embed_SetLogSink(&LogSink);
 		TSF_Embed_SetThreadPrefix("CS");
-		// CS_ENGINE_JOBS=0: Skyrim's JobThreads run its job lists, to tell a fault of the takeover from the engine's own.
+		// To tell a fault of the takeover from the engine's own.
 		if (Switches::Off("CS_ENGINE_JOBS"))
 			::SetEnvironmentVariableA("TSF_ENGINE_JOBS", "0");
 	}

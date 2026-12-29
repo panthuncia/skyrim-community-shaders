@@ -17,7 +17,6 @@
 
 namespace DCLF::Features::RayScene
 {
-	// A name of its own, because a unity build puts other files' anonymous namespaces beside this one.
 	namespace BodyBuilds
 	{
 		constexpr std::uint32_t kPositionBytes = 12;
@@ -25,7 +24,7 @@ namespace DCLF::Features::RayScene
 		constexpr std::uint64_t kStructurePage = 16ull << 20, kPositionPage = 8ull << 20;
 		constexpr auto kFlags = static_cast<rhi::RayTracingAccelerationStructureBuildFlags>(rhi::RTASBuild_AllowUpdate | rhi::RTASBuild_PreferFastBuild);
 
-		/** @brief The wind that moves a_job's object, as the draws find it (DCLFObjects.hlsli, DCLFTreeWindEntry), and which one it is. */
+		/** @brief Finds the wind as the draws do (DCLFObjects.hlsli, DCLFTreeWindEntry). */
 		void Sway(const BodyFrame& a_frame, DeformJob& a_job, PoseKey& a_key)
 		{
 			const auto& wind = a_frame.wind;
@@ -41,7 +40,7 @@ namespace DCLF::Features::RayScene
 			a_job.generation = nodeless ? TreeWind::kNodelessTree : tree < wind.listings->size() ? (*wind.listings)[tree] :
 			                                                                                       0;
 			a_key.listing = a_job.generation;
-			// A tree without a node has no clock. One that was listed since the rows were written sways by its shading row until they have it.
+			// A tree without a node has no clock. One listed since the rows were written sways by its shading row until they have it.
 			if (nodeless)
 				a_key.wind = PoseKey::kConstant;
 			else if (!a_job.generation || a_job.generation > wind.newestListing)
@@ -50,7 +49,7 @@ namespace DCLF::Features::RayScene
 				a_key.wind = PoseKey::kCounts + wind.changes;  // ChoosePoses knows whether it reaches the tree
 		}
 
-		/** @brief The generation of a_skin's rows in the second vertex stream, as the commit's uploads left them. 0 when they are not there. */
+		/** @brief The generation of a_skin's rows as the commit's uploads left them. 0 when they are not there. */
 		std::uint64_t StreamOf(const BodyFrame& a_frame, const Skin& a_skin)
 		{
 			const auto& tables = a_frame.commit.tables;
@@ -129,7 +128,6 @@ namespace DCLF::Features::RayScene
 			if (item.second.structure.place && item.second.distance > waiting->distance)
 				farther.push_back(&item);
 		std::sort(farther.begin(), farther.end(), [](const auto* a_left, const auto* a_right) { return a_left->second.distance > a_right->second.distance; });
-		// The driver's sizes go with the triangles.
 		std::uint64_t indices = 0;
 		for (auto* item : farther) {
 			if (indices >= waiting->skin->indexCount)
@@ -152,7 +150,7 @@ namespace DCLF::Features::RayScene
 			a_body.positions = positions.Allocate(std::uint64_t(a_body.skin->vertexCount) * kPositionBytes);
 			if (!a_body.positions)
 				return false;
-			// Not declared: the passes' full barriers order every use of these pages, which come and go without a graph build.
+			// Not declared, because these pages come and go without a graph build. The passes' full barriers order every use.
 			a_body.positionsRef = RenderGraph::MakeBufferRef(a_frame.device, a_body.positions.page->buffer->GetAPIResource().GetHandle(), a_body.positions.offset, std::source_location::current());
 		}
 		std::vector<rhi::RayTracingGeometryDesc> geometries;
@@ -168,10 +166,9 @@ namespace DCLF::Features::RayScene
 		if (!built || sizes.resultDataMaxSizeInBytes + a_body.positions.bytes > most / 2) {
 			a_body.refused = true;
 			positions.Free(std::exchange(a_body.positions, {}));
-			if (built)
-				return false;
-			logger::error("[RayScene] refused build: a deformed object of {} vertices and {} indices, {}", a_body.skin->vertexCount, a_body.skin->indexCount,
-				sized ? "larger than the scratch memory" : "for which the driver gives no size");
+			if (!built)
+				logger::error("[RayScene] refused build: a deformed object of {} vertices and {} indices, {}", a_body.skin->vertexCount, a_body.skin->indexCount,
+					sized ? "larger than the scratch memory" : "for which the driver gives no size");
 			return false;
 		}
 		structures.SetLimit(limit - std::min(limit, positions.Bytes()));
@@ -297,14 +294,14 @@ namespace DCLF::Features::RayScene
 			const bool noRows = skin.streamCount && std::uint64_t(skin.streamFirst) + skin.streamCount > streamVertices;
 			if (noRows || (!body.proven && triangles && triangles + skin.indexCount / 3 > kBodyTriangles)) {
 				run->late = true;
-				// The run that was to build it may have been let go, and its address went out all the same.
+				// The run that was to build it may have been let go after its address went out.
 				if (!body.proven && body.structure.place) {
 					a_addresses[index] = 0;
 					body.hidden = true;
 				}
 				continue;
 			}
-			// What is left of the room is kept for the nearest one that found too little.
+			// The rest of the room is kept for the nearest one that found too little.
 			if ((waiting && !body.structure.place) || !Make(a_frame, body)) {
 				if (!waiting && !body.refused)
 					waiting = &body;

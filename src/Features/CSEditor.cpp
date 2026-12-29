@@ -83,14 +83,14 @@ bool CSEditor::ShouldPreloadEditorResources()
 {
 	if (!s_dataAvailable || s_resourcesInitialized)
 		return false;
-	// Prepass is render side: the player and menus as the update's capture found them.
+	// Prepass is render side.
 	const auto& snapshot = Snapshot::Current();
 	return snapshot && snapshot->worldLoaded && !snapshot->menus.main && !snapshot->menus.loading && FormEditSources::HoldsDocuments() && FormEditSources::HasFormEdits();
 }
 
 void CSEditor::ReloadFormEdits()
 {
-	// Prepass takes them. It builds the widgets when the new pack is the first source of form edits.
+	// Prepass takes them, and builds the widgets when the new pack is the first source of form edits.
 	FormEditSources::RequestFiles();
 }
 
@@ -310,8 +310,7 @@ void CSEditor::RenderWeatherDetailsWindow(bool* open, bool showSectionHeaders)
 
 	ImGui::SetNextWindowSize(ImVec2(600 * scale, 800 * scale), ImGuiCond_FirstUseEver);
 	if (Util::BeginWithRoundedClose("Weather Details##Popup", open, ImGuiWindowFlags_None)) {
-		// Enable interactive elements when a menu is open. The ImGui frame may run off the main thread, so the cursor menu comes from
-		// the menu event flags, not the UI's menu map.
+		// The ImGui frame may run off the main thread, so the cursor menu comes from the menu event flags, not the UI's menu map.
 		auto shouldEnableInteractiveElements = []() -> bool {
 			if (Menu::GetSingleton()->ShouldSwallowInput())
 				return true;

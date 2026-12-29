@@ -1,5 +1,3 @@
-// The capture's host: its folder, keys and threads, and what a player sees of it.
-
 #include "SectionsInternal.h"
 
 #include "IntelPanel.h"
@@ -15,6 +13,7 @@
 #include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/Clipboard.h"
+#include "Utils/Clocks.h"
 #include "Utils/LogTee.h"
 #include "Utils/Notifications.h"
 #include "Utils/UI.h"
@@ -33,16 +32,14 @@ namespace Diagnostics::Sections
 
 		Capture::Keys ReadKeys()
 		{
-			LARGE_INTEGER now{};
-			QueryPerformanceCounter(&now);
 			const auto step = scene.step ? scene.step() : std::nullopt;
 			return { .frame = step.value_or(presents),
 				.renderFrame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0,
 				.snapshot = Snapshot::CurrentId(),
-				.qpc = now.QuadPart };
+				.qpc = Util::ClockTicks() };
 		}
 
-		/** @brief The log's copy. spdlog's own file sink takes a path in the system's code page, which lacks some folder names' letters. */
+		/** @brief spdlog's own file sink takes a path in the system's code page, which lacks some folder names' letters. */
 		struct LogCopy
 		{
 			explicit LogCopy(const std::filesystem::path& a_file) :
@@ -100,8 +97,8 @@ namespace Diagnostics::Sections
 						a_error.empty() ? Util::Colors::GetSuccess() : Util::Colors::GetWarning());
 				},
 		});
-		// Packaging blocks one of the Streaming class's threads until the zip is done, minutes with AMD's tool. The others go on, so never
-		// post a second blocking job of a capture beside it.
+		// Packaging blocks one of the Streaming class's threads, for minutes with AMD's tool. Never post a second blocking job of a capture
+		// beside it.
 		Capture::SetThread(Capture::Thread::Worker, [](std::string_view a_name, std::function<void()> a_job) {
 			return RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, a_name, std::move(a_job));
 		});

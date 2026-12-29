@@ -1,5 +1,3 @@
-// The registered commit hooks' calls.
-
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/Registry.h"
 

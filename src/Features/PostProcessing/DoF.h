@@ -26,7 +26,7 @@ struct DoF : public PostProcessFeature
 		float SensorWidthMM = 36.0f;
 		float FarPlaneMaxBlur = 1.0f;
 		float NearPlaneMaxBlur = 0.2f;
-		// These four set the render graph's pass list, so they are frame variables (CS::Setting).
+		// CS::Setting: these set the render graph's pass list.
 		CS::Setting<bool> UseAdaptiveGather = true;
 		CS::Setting<int> GatherQuality = 0;
 		CS::Setting<int> BokehMode = 0;
@@ -43,7 +43,7 @@ struct DoF : public PostProcessFeature
 		// Max blur disc radius, as a fraction of the screen width.
 		float MaxNearCoCRadius = 0.025f;
 		float MaxFarCoCRadius = 0.025f;
-		// Read adopted by Post Processing's capture on the game thread (the focus target search).
+		// CS::Setting: Post Processing's capture reads these on the game thread.
 		CS::Setting<bool> targetFocus = false;
 		float targetFocusFocalLength = 50.0f;
 		CS::Setting<bool> consoleSelection = true;
@@ -104,7 +104,6 @@ struct DoF : public PostProcessFeature
 	// C4324: the aligned constants pad the struct.
 #pragma warning(push)
 #pragma warning(disable: 4324)
-	/** @brief One frame of DoF (PrepareFrame). */
 	struct Frame
 	{
 		bool run = false;            // false: the image stays as it is this frame (Target Focus without a target)
@@ -115,16 +114,12 @@ struct DoF : public PostProcessFeature
 	};
 #pragma warning(pop)
 
-	/**
-	 * @brief This frame's lens, focus and bokeh: the Cinematic Camera or the settings, the focus target, the procedural sample table
-	 * brought up to date, and the constants for an a_width x a_height image. It resolves the focus target, so call it once a frame.
-	 */
+	/** @brief This frame's lens, focus and bokeh for an image of this size. It resolves the focus target, so call it once a frame. */
 	Frame PrepareFrame(float a_width, float a_height);
 
-	/** @brief a_frame's gather sample table: the custom shape's or the procedural one. */
+	/** @brief The custom shape's gather samples or the procedural ones. */
 	const std::array<BokehResources::ShapeSample, BokehResources::GATHER_SAMPLE_COUNT>& BokehSamples(const Frame& a_frame) const;
 
-	// The procedural table as last built.
 	std::array<BokehResources::ShapeSample, BokehResources::GATHER_SAMPLE_COUNT> proceduralSamples{};
 
 	float debugDistance = 0.0f;

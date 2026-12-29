@@ -1,8 +1,8 @@
 #ifndef __LOD_LANDSCAPE_DEPENDENCY_HLSL__
 #define __LOD_LANDSCAPE_DEPENDENCY_HLSL__
 
-// The depth and the colour vertex modules must give a vertex the same position, to the bit. It matches only when it is precise,
-// because the driver may contract each module differently. In SPIR-V a caller's `precise` does not reach into these functions.
+// The depth and the colour vertex modules must give a vertex the same position, to the bit, so it is precise. In SPIR-V a caller's `precise`
+// does not reach into these functions.
 
 namespace LodLandscape
 {

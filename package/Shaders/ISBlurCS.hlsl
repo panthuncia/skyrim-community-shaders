@@ -4,10 +4,10 @@
 //   Depth of field TEXTAP=5  BLUR_SCALE=1 SIGMA=1  DEPTH_THRESHOLD=0.04f (three channels)
 //
 // plus GRIDSIZE_X (horizontal) or GRIDSIZE_Y (vertical). The thread group sizes are vanilla's, because the game sizes the
-// dispatch for them. The weights are vanilla's numbers.
+// dispatch for them. The weights are vanilla's too.
+//
 
-// The pass (EnginePorts/ImageSpace): t0-t1, s0-s1 and u0 from the heap (t1 and s1 are read only with DEPTH_THRESHOLD), and the
-// constants the engine uploaded for this dispatch (CS b0) from the engine-constants capture through the pass's latch.
+// Dispatched by EnginePorts/ImageSpace. PerGeometry holds the constants the engine uploaded for the dispatch (CS b0).
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"

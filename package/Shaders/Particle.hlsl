@@ -3,8 +3,7 @@
 
 // Which build is which: docs/development/shader-workflow.md, "Dual-target shaders".
 
-// The ORG build is the precipitation family's: the ENVCUBE techniques (rain, snow). Drawcall Limit Fix's builds (DCLF_BINDLESS,
-// Features/ParticleShader) take the Particle techniques: a shader effect's particle shader geometry.
+// The ORG build takes the ENVCUBE techniques (rain, snow), and DCLF's pulled one the techniques of shader particle geometry.
 #if defined(CS_ORG_BINDLESS)
 #	define PARTICLE_ORG
 #endif
@@ -16,26 +15,18 @@
 #endif
 
 #if defined(PARTICLE_ORG)
-// The ORG build (Drawcall Limit Fix's precipitation family, Features/DrawcallLimitFix/Features/Precipitation): the ENVCUBE techniques
-// (rain, snow) drawn by the graph in the engine's place.
-// One push block serves both stages, laid out as Water.hlsl's (the same headers and the same latches): a draw's engine constants
-// (VS PerTechnique and PerGeometry, PS PerGeometry), its descriptors, its textures' and samplers' heap indices and its geometry are
-// one latch region; Light Limit Fix's strict lights (PS b3) and the directional shadow record (t98) follow it. The shared constants and
-// the headers' other resources come from the heap through the push block.
+// DCLF's precipitation family, laid out as Water.hlsl's.
 #	define ORG_SHARED_CONSTANTS
 #	define ORG_HEADER_RESOURCES
-// The permutation block is the draw's (ParticleOrgPermutation), not a shared buffer.
 #	define DCLF_PULLED_ROWS
 #	define SKYLIGHTING_PROBE_REGISTER t50
 #	define SKYLIGHTING_COVERAGE_REGISTER t51
 #	include "Common/OrgResources.hlsli"
 #	include "Common/PhysicalSkyOrgHandles.hlsli"
 
-// A draw's latched values, as the engine's SetupTechnique and SetupGeometry wrote its constant buffers (c rows in the engine's layout).
-// Matrices are rows: a latch is loaded with Load<T>, which does not keep row_major. 720 bytes. The vertex stage takes no shared view: DXC
-// 1.9's SPIR-V for a stage that pulls its vertices (raw buffer loads) and reads one (a static ConstantBuffer) fails validation. What it
-// needs of the shared constants belongs in this struct. Real Rain's part, 128 bytes: SharedData::realRainSettings' values the vertex
-// stage reads under the same names, and what it derives from the frame's constants. Zero for snow.
+// The engine's constant buffers. Matrices are rows, because Load<T> does not keep row_major. 720 bytes.
+// What the vertex stage needs of the shared constants belongs here: a stage that pulls its vertices and also reads a static ConstantBuffer
+// fails validation in DXC 1.9's SPIR-V. ParticleOrgRain (128 bytes, zero for snow) is Real Rain's part of that.
 struct ParticleOrgRain
 {
 	float4 TextureBounds;
@@ -62,7 +53,7 @@ struct ParticleOrgDraw
 	float4 VSTechnique[1];  // VS b0: ScaleAdjust
 	float4 VSGeometry[23];  // VS b2: WorldViewProj, WorldView, PrecipitationOcclusionWorldViewProj, fVars0-4, Color1-3, Velocity, Acceleration, Wind
 	float4 PSGeometry[2];   // PS b2: ColorScale, TextureSize
-	uint4 Descriptors;      // CS's permutation block: vertex, pixel, extra and extra feature descriptors
+	uint4 Descriptors;      // vertex, pixel, extra and extra feature descriptors
 	uint VertexStride;
 	uint FirstIndex;
 	uint2 VertexLayout;  // an ENVCUBE draw's VertexDesc
@@ -70,7 +61,7 @@ struct ParticleOrgDraw
 	uint4 Samplers;      // s0-s3 sampler heap indices
 	uint2 VertexAddress;
 	uint2 IndexAddress;
-	PhysSkyOrgHandles PhysSky;  // Physical Sky's resources and samplers, the same for every draw of a run
+	PhysSkyOrgHandles PhysSky;
 	ParticleOrgRain Rain;
 };
 
@@ -101,7 +92,6 @@ struct ParticleOrgDraw
 		X(EXTERN, Texture2DArray<float>, LocalShadowMaps, 103)
 ORG_PUSH_BLOCK(PARTICLE_ORG_RESOURCES(ORG_HANDLE))
 PARTICLE_ORG_RESOURCES(ORG_RESOURCE)
-// Physical Sky's header reads its resources through these.
 PHYS_SKY_ORG_HANDLES(ParticleDraw.PhysSky)
 #endif
 
@@ -200,7 +190,6 @@ static float2 ScaleAdjust = ParticleDraw.VSTechnique[0].xy;
 static float4x4 WorldViewProj = float4x4(ParticleDraw.VSGeometry[0], ParticleDraw.VSGeometry[1], ParticleDraw.VSGeometry[2], ParticleDraw.VSGeometry[3]);
 static float4x4 PrecipitationOcclusionWorldViewProj =
 	float4x4(ParticleDraw.VSGeometry[8], ParticleDraw.VSGeometry[9], ParticleDraw.VSGeometry[10], ParticleDraw.VSGeometry[11]);
-// The rows after the three matrices.
 #		define PARTICLE_ORG_ROW(N) ParticleDraw.VSGeometry[(N) + 12]
 static float4 fVars0 = PARTICLE_ORG_ROW(0);
 static float4 fVars1 = PARTICLE_ORG_ROW(1);
@@ -214,11 +203,10 @@ static float4 Velocity = PARTICLE_ORG_ROW(8);
 static float4 Acceleration = PARTICLE_ORG_ROW(9);
 static float4 Wind = PARTICLE_ORG_ROW(10);
 #	else
-// Drawcall Limit Fix's draws (Features/ParticleShader). The geometry's palette block holds what SetupGeometry and SetupTechnique write
-// (ParticleShaderRows.cpp): rows 0-10 fVars0-Wind, row 11 ScaleAdjust.xy, the pixel stage's ColorScale and the quad count (asuint w), then the quads' vertices.
-// WorldViewProj is the frame's ViewProj times the placement's world made relative to the eye, as SetupGeometry builds it.
+// The geometry's palette block (ParticleShaderRows.cpp): rows 0-10 fVars0-Wind, row 11 ScaleAdjust.xy, the pixel stage's ColorScale and the
+// quad count (asuint w), then the quads' vertices.
 #		if !defined(__spirv__)
-// DXIL refuses two blocks at one register, and FrameBuffer's PerFrame is b12 too (Effect.hlsl's VS_PerFrame).
+// DXIL refuses two blocks at one register, and FrameBuffer's PerFrame is b12 too.
 cbuffer VS_PerFrame : register(b12, space1)
 #		else
 cbuffer VS_PerFrame : register(b12)
@@ -246,7 +234,6 @@ static float4 Wind;
 static uint ParticleBlock;  // the block's first row in DCLFPalettes
 static uint ParticleQuads;  // the snapshot's quads: vertices past them degenerate
 
-/** @brief The draw's constants from its object's block and placement. Called first by each main. */
 void ParticleHeaderStatics()
 {
 	ParticleBlock = DCLFObjects[DCLFObjectIndex].DCLFBoneOffset;
@@ -272,7 +259,7 @@ void ParticleHeaderStatics()
 #	endif
 
 #	if defined(ENVCUBE) && defined(RAIN) && defined(REAL_RAIN)
-// The vertex stage's view of Real Rain's settings and the frame's constants, which the ORG build has in the draw's latch
+// The vertex stage's view of Real Rain's settings and the frame's constants
 #		define RAIN_SETTINGS ParticleDraw.Rain
 static uint IsDropCopy = 0;
 float2 RainProjectionScale() { return ParticleDraw.Rain.ProjectionScale; }
@@ -306,9 +293,8 @@ VS_OUTPUT ParticleVertex(VS_INPUT input)
 	if (RAIN_SETTINGS.Enable && IsDropCopy)
 		dropOffset = ((Random::pcg3d(uint3(input.InstanceID + 1, 0x5241u, 0x494Eu)) >> 8) / 16777216.0) * fVars2.x;
 	const Raindrop::Variant variant = Raindrop::GetVariant(input.Position.xyz + dropOffset);
-	// Each drop falls at its own terminal velocity: replace the engine's vertical offset with this drop's share of the fall phase.
-	// The volume is placed at the camera plus its forward offset (fVars1): both come off here, so a drop keeps its height in the
-	// world as the camera rises, falls or tilts
+	// Each drop falls at its own terminal velocity, so this replaces the engine's vertical offset. The volume is placed at the camera plus its
+	// forward offset (fVars1). Both come off here, so a drop keeps its height in the world as the camera moves or tilts.
 	if (RAIN_SETTINGS.Enable) {
 		dropOffset.z += variant.speedScale * RAIN_SETTINGS.FallPhase - RainEyeHeight() - fVars1.z - fVars0.z;
 		// Wind drift beyond the engine's, plus gust push
@@ -364,8 +350,8 @@ VS_OUTPUT ParticleVertex(VS_INPUT input)
 		float eyeArea = Math::PI * eyeRadius * eyeRadius + 2.0 * eyeRadius * motionLength;
 		vsout.RaindropData.z = saturate(RAIN_SETTINGS.RainVisibility * Math::PI * radius * radius / max(eyeArea, EPSILON_DIVISION));
 
-		// The quad's axes on the screen: along the streak towards its leading end, and across it. Fixed screen axes would thin a
-		// sideways streak to less than a pixel and mirror one that rises on the screen
+		// The quad runs along the streak towards its leading end. Fixed screen axes would thin a sideways streak to less than a pixel and mirror
+		// one that rises on the screen.
 		const float4 motionClip = leading - trailing;
 		const float2 projectedMotion = (motionClip.xy * dropPosition.w - dropPosition.xy * motionClip.w) * renderSize;
 		const float projectedLength = length(projectedMotion);
@@ -488,11 +474,9 @@ VS_OUTPUT ParticleVertex(VS_INPUT input)
 #		define DCLF_PULLED_VERTICES
 #		include "Common/DCLFVertexPull.hlsli"
 
-/** @brief The draw's vertex a_vertexID, pulled as the input assembler reads it: its 16-bit index, then its attributes. */
 VS_INPUT ParticlePullVertex(uint a_vertexID)
 {
-	const uint indexNumber = ParticleDraw.FirstIndex + a_vertexID;
-	const uint index = DCLFPullIndex16(ParticleDraw.IndexAddress, indexNumber);
+	const uint index = DCLFPullIndex16(ParticleDraw.IndexAddress, ParticleDraw.FirstIndex + a_vertexID);
 
 	VS_INPUT input = (VS_INPUT)0;
 	DCLFDrawVertexLayout = ParticleDraw.VertexLayout;
@@ -500,7 +484,7 @@ VS_INPUT ParticlePullVertex(uint a_vertexID)
 	DCLFStream second = { DeviceRef(0, 0), 0u };
 	DCLFStreamsAt(index, first, second);
 	input.Position = DCLFPullPosition(first, second);
-	// TEXCOORD0 is R16G16 (the input assembler gives z 0 and w 1), TEXCOORD1 R16G16B16A16.
+	// R16G16, for which the input assembler gives z 0 and w 1, and R16G16B16A16.
 	input.TexCoord0 = float4(DCLFPullHalf2(1, first, second), 0, 1);
 	input.TexCoord1 = DCLFPullHalf4(2, first, second);
 	return input;
@@ -509,7 +493,6 @@ VS_INPUT ParticlePullVertex(uint a_vertexID)
 VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 #		if defined(RAIN) && defined(REAL_RAIN)
-	// The draw repeats the rain volume's indices once per copy; the first is the engine's own
 	const uint volume = max(ParticleDraw.Rain.CopyIndexCount, 1u);
 	const uint copy = a_vertexID / volume;
 	VS_INPUT input = ParticlePullVertex(a_vertexID - copy * volume);
@@ -521,18 +504,12 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 #		endif
 }
 #	else
-/**
- * @brief The block's vertex a_vertex, as the engine's quad writer left it (three rows: POSITION, NORMAL, TEXCOORD0.xyz and TEXCOORD1
- * as R8G8B8A8_SINT in w), shaded by the engine's stage. The draw's indices are DCLF's quad pattern (ParticleShaderRows.cpp), so the
- * vertex is the index. A vertex past the snapshot's quads gives w = 0: its triangles are dropped.
- */
+/** Three rows a vertex: POSITION, NORMAL, TEXCOORD0.xyz with TEXCOORD1 as R8G8B8A8_SINT in w. Past the snapshot's quads w is 0: no triangle. */
 VS_OUTPUT DCLFParticleVertex(uint a_vertex)
 {
 	ParticleHeaderStatics();
 	[branch] if ((a_vertex >> 2) >= ParticleQuads)
-	{
 		return (VS_OUTPUT)0;
-	}
 	const uint row = ParticleBlock + 12 + a_vertex * 3;
 	VS_INPUT input;
 	input.Position = DCLFPalettes[row];
@@ -547,7 +524,6 @@ VS_OUTPUT DCLFParticleVertex(uint a_vertex)
 }
 
 #		if defined(DCLF_PULLED)
-// Drawcall Limit Fix's plain draws (Effect.hlsl's pulled vertex): the draw's object word comes from its sequence.
 VS_OUTPUT DCLFPulledVertex(uint a_vertex, uint a_instance)
 {
 	const DeviceRef sequence = DCLFDrawSequence(a_instance);
@@ -560,7 +536,7 @@ VS_OUTPUT DCLFPulledVertex(uint a_vertex, uint a_instance)
 	return vsout;
 }
 
-// Keyed on a wave-uniform instance (Effect.hlsl's pulled main): the draw's lookups are scalar.
+// Keyed on a wave-uniform instance, so the draw's lookups are scalar.
 VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID DCLF_START_INSTANCE_INPUT)
 {
 	DCLF_ADD_START_INSTANCE(a_instance);
@@ -630,17 +606,6 @@ Texture2D<float4> TexGrayscaleTexture : register(t1);
 
 #	if defined(IBL)
 #		include "IBL/IBL.hlsli"
-#	endif
-
-#	if defined(PARTICLE_ORG)
-/** @brief The draw's permutation block (Permutation.hlsli, DCLF_PULLED_ROWS), set by main before anything reads it. */
-void ParticleOrgPermutation()
-{
-	Permutation::VertexShaderDescriptor = ParticleDraw.Descriptors.x;
-	Permutation::PixelShaderDescriptor = ParticleDraw.Descriptors.y;
-	Permutation::ExtraShaderDescriptor = ParticleDraw.Descriptors.z;
-	Permutation::ExtraFeatureDescriptor = ParticleDraw.Descriptors.w;
-}
 #	endif
 
 #	if defined(DYNAMIC_CUBEMAPS)
@@ -808,8 +773,8 @@ PS_OUTPUT main(PS_INPUT input)
 		float4 posWS = mul(FrameBuffer::CameraViewProjInverse, posCS);
 		posWS.xyz /= posWS.w;
 
-		// Build worldspace TBN from screen-space derivatives. The billboard is camera-aligned, so dPdx/dPdy lie in its plane along
-		// screen X/Y and their cross product faces the camera. The tangent follows the texture's U axis, which turns with the streak.
+		// A TBN from screen-space derivatives. The billboard is camera-aligned, so their cross product faces the camera. The tangent follows the
+		// texture's U axis, which turns with the streak.
 		float3 positionDdx = ddx(posWS.xyz);
 		float3 positionDdy = ddy(posWS.xyz);
 		float3 N = normalize(cross(positionDdx, -positionDdy));
@@ -972,17 +937,19 @@ PS_OUTPUT main(PS_INPUT input)
 #	if defined(PARTICLE_ORG)
 PS_OUTPUT main(PS_INPUT input)
 {
-	ParticleOrgPermutation();
+	Permutation::VertexShaderDescriptor = ParticleDraw.Descriptors.x;
+	Permutation::PixelShaderDescriptor = ParticleDraw.Descriptors.y;
+	Permutation::ExtraShaderDescriptor = ParticleDraw.Descriptors.z;
+	Permutation::ExtraFeatureDescriptor = ParticleDraw.Descriptors.w;
 	return ParticlePixel(input);
 }
 #	elif defined(DCLF_PULLED)
-// The view's bits (Effect.hlsl's DCLFFrameLighting): x holds kDCLFViewReflection on a reflection face.
+// x holds kDCLFViewReflection on a reflection face.
 cbuffer DCLFFrameLighting : register(b13)
 {
 	uint4 DCLFViewBits : packoffset(c14);
 };
 
-// The draw's rows and permutation block, as its vertex stage's (Effect.hlsl's DCLFPulledPixel). The textures come from its material row.
 PS_OUTPUT DCLFPulledPixel(PS_INPUT input, uint a_instance)
 {
 	const DeviceRef sequence = DCLFDrawSequence(a_instance);

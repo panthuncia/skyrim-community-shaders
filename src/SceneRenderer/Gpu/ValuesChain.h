@@ -12,17 +12,14 @@
 namespace SceneRenderer
 {
 	/**
-	* @brief The order of the frame values' sampling and upload jobs. They run one at a time, so the rows they keep need no lock. A job takes its
-	* place on the chain when it is dispatched, in kick order, except that an upload of an older ticket passes a sampling job that still waits:
-	* a render's upload never waits for a newer update.
-	*
-	* A sampling job waits for two things, which may come in any order: its copy group has started, and its step's scene table is made.
-	* Any thread. No engine types.
-	*/
+	 * @brief The order of the frame values' sampling and upload jobs, which run one at a time, so the rows they keep need no lock. Jobs are
+	 * dispatched in kick order, except that an upload passes a sampling job newer than its ticket that still waits: a render never waits for
+	 * a newer update. A sampling job waits until its copy group started and its step's scene table is made, in either order. Any thread.
+	 */
 	class ValuesChain
 	{
 	public:
-		/** @brief Dispatches the job with its place, the first being 1. Called under the chain's lock: it must only dispatch. */
+		/** @brief Gets the job's place, from 1. Called under the lock: it must only dispatch. */
 		using Dispatch = std::function<void(std::uint64_t)>;
 
 		enum class Condition : std::uint8_t
@@ -31,17 +28,17 @@ namespace SceneRenderer
 			Table = 2
 		};
 
-		/** @brief Copy groups that had started before their job's scene table was made, and how long their jobs waited for it. */
+		/** @brief Copy groups that started before their job's scene table was made, and how long the jobs waited for it. */
 		struct Waits
 		{
 			std::uint64_t count = 0, ns = 0, maxNs = 0;
 		};
 
 		void PushSampling(std::uint64_t a_seq, Dispatch a_dispatch) { Push({ true, kBoth, a_seq, {}, std::move(a_dispatch) }); }
-		/** @brief a_ticketSample: the sampling job whose rows it sends. It waits for that one and the older ones. */
+		/** @brief a_ticketSample: the sampling job whose rows it sends, which it waits for. */
 		void PushUpload(std::uint64_t a_ticketSample, Dispatch a_dispatch) { Push({ false, 0, a_ticketSample, {}, std::move(a_dispatch) }); }
 
-		/** @brief One of sampling job a_seq's conditions holds now. False when no such job waits. */
+		/** @brief False when no such job waits. */
 		[[nodiscard]] bool Meet(std::uint64_t a_seq, Condition a_condition)
 		{
 			const std::scoped_lock guard(lock);
@@ -62,7 +59,6 @@ namespace SceneRenderer
 			return true;
 		}
 
-		/** @brief Since the last call. */
 		[[nodiscard]] Waits TakeTableWaits()
 		{
 			const std::scoped_lock guard(lock);
@@ -75,7 +71,7 @@ namespace SceneRenderer
 		{
 			bool sampling;
 			std::uint8_t missing;  // the conditions that don't hold yet
-			std::uint64_t seq;     // a sampling job's own, or an upload's ticket's
+			std::uint64_t seq;     // a sampling job's own, or its ticket's for an upload
 			std::chrono::steady_clock::time_point groupStarted;
 			Dispatch dispatch;
 		};
@@ -87,11 +83,11 @@ namespace SceneRenderer
 			Pump();
 		}
 
-		/** @brief Dispatches what may run, in kick order. The lock held. */
+		/** @brief The lock held. */
 		void Pump()
 		{
-			std::optional<std::uint64_t> waiting;  // the oldest sampling job that waits: every later one waits behind it
-			bool uploadHeld = false;               // an upload waits for it, so later uploads do too and keep their order
+			std::optional<std::uint64_t> waiting;  // the oldest sampling job that waits: later ones wait behind it
+			bool uploadHeld = false;               // an upload waits for it, so later uploads do too
 			for (auto it = queue.begin(); it != queue.end();) {
 				const bool run = it->sampling ? (!it->missing && !waiting) : (!uploadHeld && (!waiting || it->seq < *waiting));
 				if (!run) {
@@ -108,7 +104,7 @@ namespace SceneRenderer
 
 		std::mutex lock;
 		std::deque<Job> queue;     // in kick order
-		std::uint64_t placed = 0;  // the last place given
+		std::uint64_t placed = 0;
 		Waits waits;
 	};
 }

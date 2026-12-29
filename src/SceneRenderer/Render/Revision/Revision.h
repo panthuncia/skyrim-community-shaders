@@ -1,6 +1,7 @@
 #pragma once
 
-// The scene revision: the versions a scene snapshot was recorded with. What a frame adopts is the frame revision, RenderGraph/Frame/Revision.h.
+// The versions a scene snapshot was recorded with. Included by Internal.h, in its order. A frame adopts the frame revision
+// (RenderGraph/Frame/Revision.h).
 
 #include "SceneRenderer/Gpu/ShapeFields.h"
 #include "SceneRenderer/Render/Epochs/BuildState.h"
@@ -14,7 +15,6 @@
 
 #include <Render/RenderGraph/RenderGraphTypes.h>
 
-// What a scene revision is made from and what it holds. Included by Internal.h, in its order.
 
 namespace org
 {
@@ -23,16 +23,15 @@ namespace org
 
 namespace SceneRenderer::Draws
 {
-	/** @brief The shadow view slot sizes the revision code asks the frame to make buffers for. The latest request wins. */
+	/** @brief The shadow view slot sizes the revision code asks the frame to make buffers for. */
 	struct ShadowSlotsRequest
 	{
 		std::uint32_t slots = 0, sequenceDraws = 0, bucketCountWords = 0;
 	};
 
-	/** @brief A graph build number per segment. Compared whole: a sum can stay the same while two segments' builds change. */
+	/** @brief A graph build number per segment. Compared whole, since a sum can stay the same while two builds change. */
 	using SegmentBuilds = std::array<std::uint64_t, static_cast<std::size_t>(RenderGraphRuntime::Segment::Count)>;
 
-	/** @brief Whether any segment's build in a_now is newer than in a_then. */
 	inline bool AnyNewerBuild(const SegmentBuilds& a_now, const SegmentBuilds& a_then)
 	{
 		for (std::size_t segment = 0; segment < a_now.size(); ++segment)
@@ -41,21 +40,18 @@ namespace SceneRenderer::Draws
 		return false;
 	}
 
-	/**
-	 * @brief The frame state a scene revision reads, as the render thread last posted it. Immutable once posted, and the latest wins.
-	 * The revision reads only this copy, never the live frame state.
-	 */
+	/** @brief The frame state a scene revision reads, as the render thread last posted it. Immutable once posted. */
 	struct RevisionInputs
 	{
 		std::uint64_t generation = 0;
-		// Setup can replace the main resources mid-frame. mainGeneration moves when it does.
+		// Moves when Setup replaces the main resources, which can be mid-frame.
 		std::shared_ptr<Resources> main;
 		std::uint64_t mainGeneration = 0;
 		std::shared_ptr<ShadowResources> shadow;
 		std::shared_ptr<SceneBuffers> scene;
-		// Each segment's own build, which is what its recordings are of: its staged build while one is staged, else its attached one.
+		// The build each segment's recordings are of: its staged one if any, else its attached one.
 		SegmentBuilds epochBuilds{};
-		// The same for DCLF's segments only, 0 for the others, whose builds do not invalidate DCLF's recordings.
+		// The same for DCLF's segments, and 0 for the others, whose builds do not invalidate DCLF's recordings.
 		SegmentBuilds dclfBuilds{};
 		rhi::DescriptorHeapHandle resourceHeap{}, samplerHeap{};
 		std::uint32_t shadowRasterStates = 0;  // DrawPipelines::ShadowRasterStateCount
@@ -70,26 +66,26 @@ namespace SceneRenderer::Draws
 		std::array<MainViewport, 2> viewport{};
 		std::array<FrameBlockSizes, 2> blockSizes{};
 		std::array<ViewInputs, kViews> views;
-		// Feature scene resource sizes, such as TreeLod and Portals, that the scene tables also size by.
+		// Feature resource sizes, such as TreeLod's and Portals', that the scene tables also size by.
 		Extensions::SceneResourceInputs resourceInputs{};
-		// The frame row sets' posted rows, by registration (Extensions::PostFrameRowSetRows).
+		// The frame row sets' posted rows, by registration.
 		std::vector<std::uint32_t> poolRows;
 		std::shared_ptr<const ShadowSlotBuffers> shadowSlots;
 		bool asyncEpochs = false;
-		// What the recordings time. A switch makes every recording again, and the adopted revision runs its own until then.
+		// A switch makes every recording again, and the adopted revision runs its own until then.
 		org::RecordingTimestampMode timestampMode = org::RecordingTimestampMode::Off;
-		// Weak so that no posted input keeps a graph's uploader alive.
+		// Weak, so a posted input keeps no graph's uploader alive.
 		std::weak_ptr<org::runtime::IUploadService> uploads;
-		// With the CPU pipeline only some epochs have passes, so the revision records only those.
+		// Only some epochs have passes then, so the revision records only those.
 		bool cpuPipeline = false;
-		// A revision is made only once every build of this state is staged or attached. Before that, a recording would be of the old graphs.
+		// A revision is made only once every build of this state is staged or attached. Before that it would record the old graphs.
 		std::shared_ptr<const BuildState> build;
-		// The frame's versions the recordings name besides DCLF's buffers (Frame::Revision::NextFragmentVersions): a frame revision's
-		// pending ones while it has DCLF epochs in its closure, else null for the adopted ones. The serial tags the snapshot.
+		// The frame's versions the recordings name (Frame::Revision::NextFragmentVersions): a frame revision's pending ones while it has DCLF
+		// epochs in its closure, else null for the adopted ones. The serial tags the snapshot.
 		std::shared_ptr<const org::IResourceVersions> frameVersions;
 		std::uint64_t frameVersionsSerial = 0;
 
-		/** @brief What makes a post new (ShapeFields.h). A member added above must be added here; without it the structured binding does not compile. The generations only number the posts. */
+		/** @brief What makes a post new (ShapeFields.h). The structured binding doesn't compile until a new member is added here. The generations only number the posts. */
 		auto Fields() const
 		{
 			using enum FieldUse;
@@ -103,19 +99,16 @@ namespace SceneRenderer::Draws
 				FieldOf("views", views_), FieldOf("resourceInputs", resourceInputs_), FieldOf("poolRows", poolRows_), FieldOf("shadowSlots", shadowSlots_),
 				FieldOf("asyncEpochs", asyncEpochs_), FieldOf("timestampMode", timestampMode_), FieldOf("uploads", uploads_), FieldOf("cpuPipeline", cpuPipeline_), FieldOf("build", build_),
 				FieldOf("frameVersionsSerial", frameVersionsSerial_),
-				// The set goes once its revision is adopted, under the same serial. Kept here, it would hold every texture the revision made.
+				// It goes once its revision is adopted, under the same serial. Otherwise it would hold every texture the revision made.
 				FieldOf("frameVersions", frameVersions_), FieldOf<Ignored>("epochBuilds", epochBuilds_), FieldOf<Ignored>("generation", generation_),
 				FieldOf<Ignored>("mainGeneration", mainGeneration_));
 		}
 	};
 
-	/**
-	 * @brief A hash of the frame-moved values the requirement pass reads besides the inputs and the publication. The render thread
-	 * wakes the builder when it moves.
-	 */
+	/** @brief A hash of the other frame-moved values the requirement pass reads. The render thread wakes the builder when it moves. */
 	std::uint64_t VolatileInputs(const RevisionInputs& a_inputs);
 
-	/** @brief A latch layout's key in the scene's set. A different layout gets a different block. */
+	/** @brief A latch layout's key in the scene's set. */
 	template <class Layout>
 	std::uint64_t LatchLayoutKey(const Layout& a_layout)
 	{
@@ -128,13 +121,10 @@ namespace SceneRenderer::Draws
 		return key.Value();
 	}
 
-	/**
-	 * @brief The revision producer's latch blocks in the scene's set. A layout change gets a new block at the next seal, so a frame
-	 * in flight keeps the block it adopted.
-	 */
+	/** @brief The producer's latch blocks in the scene's set. A new layout gets a new block, so a frame in flight keeps the one it adopted. */
 	struct RevisionLatchHandles
 	{
-		// mainLatched is per segment, depth then colour.
+		// mainLatched: depth, then colour.
 		LatchHandle main;
 		std::array<LatchHandle, 2> mainLatched;
 		LatchHandle shadow, shadowZeros, shadowLatched;
@@ -142,7 +132,7 @@ namespace SceneRenderer::Draws
 		[[nodiscard]] explicit operator bool() const { return static_cast<bool>(main); }
 	};
 
-	/** @brief The revision producer's latch layouts. They only grow, and the blocks themselves belong to the sealed set. */
+	/** @brief The producer's latch layouts, which only grow. The sealed set owns the blocks. */
 	struct RevisionLatchLayouts
 	{
 		MainLatchLayout main;
@@ -153,19 +143,16 @@ namespace SceneRenderer::Draws
 		std::array<bool, kViews> viewsLaidOut{};
 	};
 
-	/** @brief The shapes the revision producer made last. */
+	/** @brief The shapes the producer made last. */
 	struct MadeShapes
 	{
 		std::array<std::shared_ptr<const PassFrame>, 2> main;  // per segment
-		// The shadow epoch's base shape first, then one variant per set of active views.
+		// The base shape, then one variant per set of active views.
 		std::vector<std::shared_ptr<const ShadowFrame>> shadow;
 		std::array<std::shared_ptr<const ViewFrame>, kViews> views;
 	};
 
-	/**
-	 * @brief Cached buckets per shadow map row and rasterizer state. Valid while the lookups and the shadow pipeline set are
-	 * unchanged.
-	 */
+	/** @brief Buckets per shadow map row and rasterizer state. Valid while the lookups and the shadow pipeline set are unchanged. */
 	struct RowBucketsCache
 	{
 		std::uint64_t lookups = 0;
@@ -175,9 +162,8 @@ namespace SceneRenderer::Draws
 	};
 
 	/**
-	 * @brief Host data for one epoch's recording: the revision's versions and the epoch's shape. composed names DCLF's buffers and
-	 * the frame's versions (RevisionInputs::frameVersions) when there are frame versions to name, so a CS texture's new version is
-	 * recorded against before the frame revision adopts it.
+	 * @brief Host data for one epoch's recording. composed names DCLF's buffers and the frame versions of the inputs, if any, so CS
+	 * textures' new versions are recorded against before the frame revision adopts them.
 	 */
 	struct EpochRevisionData final : org::IHostExecutionData
 	{
@@ -186,9 +172,8 @@ namespace SceneRenderer::Draws
 		RevisionShapes shapes;
 
 		/**
-		 * @brief Once everything asked for with it is recorded: lets go of the frame's versions. A recording keeps its data for as long as it
-		 * is used, and the frame's set names every texture its revision made, also those this epoch never binds. The recording itself
-		 * holds the versions it bound.
+		 * @brief Once everything asked for with it is recorded: drops the frame's set, which names every texture its revision made. The
+		 * recording itself holds the versions it bound.
 		 */
 		void Recorded() const { composed.reset(); }
 
@@ -204,7 +189,7 @@ namespace SceneRenderer::Draws
 		}
 	};
 
-	/** @brief Why a sealed revision names no recording for an epoch, per epoch. Empty where it names one. */
+	/** @brief Why a sealed revision has no recording, per epoch. Empty where it has one. */
 	struct EmptyRecordings
 	{
 		std::uint64_t sequence = 0;
@@ -217,33 +202,27 @@ namespace SceneRenderer::Draws
 		std::vector<std::shared_ptr<const ShadowFrame>> shapes;
 	};
 	/**
-	 * @brief An epoch's recordings for a revision, one per own variant times one per subset of absent hosted epochs.
-	 * Index 0 has every hosted epoch present. The depth epoch hosting two views has 2 x 4 = 8 recordings.
+	 * @brief An epoch's recordings for a revision: its own variants times the subsets of absent hosted epochs. Index 0 has every hosted
+	 * epoch present. The depth epoch hosting two views has 2 x 4 = 8.
 	 */
 	struct RevisionRecordings
 	{
 		std::vector<std::shared_ptr<const org::EpochRecording>> recordings;
 		std::uint32_t hosted = 0;
-		/** @brief The number of the host's own variants. */
 		std::size_t Variants() const { return recordings.size() >> std::popcount(hosted); }
-		/** @brief Whether the recordings include hosted epoch a_epoch's passes. */
 		bool Carries(std::uint32_t a_epoch) const { return a_epoch < 32 && ((hosted >> a_epoch) & 1); }
-		/** @brief The recording of own variant a_variant where only the hosted epochs in a_drawn record work. */
+		/** @brief Own variant a_variant where only the hosted epochs in a_drawn record work. */
 		std::size_t IndexOf(std::size_t a_variant, std::uint32_t a_drawn) const
 		{
 			return RecordingIndex(hosted, Variants(), a_variant, a_drawn);
 		}
 	};
-	/**
-	 * @brief An epoch's part of the selected revision. A commit trusts the shape and recording, because coverage was decided before
-	 * the engine drew.
-	 */
+	/** @brief An epoch's part of the selected revision. Coverage was decided before the engine drew, so a commit trusts it. */
 	struct EpochRevision
 	{
 		std::shared_ptr<const org::async::RevisionFragment> shape;
 		std::shared_ptr<const RevisionRecordings> recordings;
-		// With the CPU pipeline nothing is recorded and the direct sites draw from the shape.
-		// Without it the direct sites still draw the forward families.
+		// The CPU pipeline records nothing, and the direct sites draw from the shape. In the GPU pipeline they draw the forward families.
 		bool direct = false;
 		explicit operator bool() const { return shape && (direct || (recordings && !recordings->recordings.empty())); }
 	};

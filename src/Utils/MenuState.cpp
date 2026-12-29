@@ -56,7 +56,6 @@ namespace Util::MenuState
 		if (!ui)
 			return false;
 		ui->AddEventSink<RE::MenuOpenCloseEvent>(&sink);
-		// The main thread: the one live read of each menu, to start from the stack's state. Events after this keep the flags.
 		for (std::size_t i = 0; i < kCount; ++i)
 			g_open[i].store(ui->IsMenuOpen(kNames[i]), std::memory_order_release);
 		g_watched.store(true, std::memory_order_release);

@@ -16,7 +16,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 {
 	namespace
 	{
-		/** @brief DXVK's description of an image as native describes its own. */
 		NativeImageInfo ToNative(const DxvkOrgInteropImageInfo& a_image)
 		{
 			return {
@@ -37,40 +36,38 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 			};
 		}
 
-		/**
-		 * @brief DXVK on the native Vulkan device: DXVK adopts native's VkDevice and graphics queue, under native's queue lock. No
-		 * second device and no interop. DXVK keeps an image it describes in GENERAL from then on, so native imports ring textures
-		 * and engine mirrors as they are.
-		 */
+		/** @brief DXVK on native's VkDevice and graphics queue, under native's queue lock. It keeps an image it describes in GENERAL from then on. */
 		class VulkanBackend final : public Backend
 		{
 		public:
 			PFN_dxvkGetInteropResourceInfo resourceInfo = nullptr;
 			PFN_dxvkEnqueueQueueCallback enqueueQueueCallback = nullptr;
 
-			std::shared_ptr<RingTexture> MakeRingTexture(const char* a_name, UINT a_width, UINT a_height) override
+			/** @brief A texture DXVK made, with a_info DXVK's description of its image. Null on failure (logged). */
+			std::shared_ptr<RingTexture> MakeTexture(const char* a_name, const D3D11_TEXTURE2D_DESC& a_desc, DxvkOrgInteropResourceInfo& a_info)
 			{
-				D3D11_TEXTURE2D_DESC desc{};
-				desc.Width = a_width;
-				desc.Height = a_height;
-				desc.MipLevels = 1;
-				desc.ArraySize = 1;
-				desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-				desc.SampleDesc.Count = 1;
-				desc.Usage = D3D11_USAGE_DEFAULT;
-				desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-				auto ring = std::make_shared<RingTexture>();
-				if (FAILED(device->CreateTexture2D(&desc, nullptr, ring->texture.put()))) {
-					logger::warn("[ORG] foreign draws: DXVK could not make {} ({}x{})", a_name, a_width, a_height);
+				auto made = std::make_shared<RingTexture>();
+				if (const HRESULT result = device->CreateTexture2D(&a_desc, nullptr, made->texture.put()); FAILED(result)) {
+					logger::warn("[ORG] foreign draws: DXVK could not make {} ({}x{}, format {}, {:#x})", a_name, a_desc.Width, a_desc.Height,
+						static_cast<int>(a_desc.Format), static_cast<std::uint32_t>(result));
 					return nullptr;
 				}
-				Util::SetResourceName(ring->texture.get(), a_name);
-				DxvkOrgInteropResourceInfo info{};
-				info.version = DXVK_ORG_INTEROP_VERSION;
-				if (const HRESULT result = resourceInfo(device.get(), ring->texture.get(), &info); FAILED(result) || !info.image.image) {
+				Util::SetResourceName(made->texture.get(), a_name);
+				a_info.version = DXVK_ORG_INTEROP_VERSION;
+				if (const HRESULT result = resourceInfo(device.get(), made->texture.get(), &a_info); FAILED(result) || !a_info.image.image) {
 					logger::warn("[ORG] foreign draws: DXVK did not describe {} ({:#x})", a_name, static_cast<std::uint32_t>(result));
 					return nullptr;
 				}
+				return made;
+			}
+
+			std::shared_ptr<RingTexture> MakeRingTexture(const char* a_name, UINT a_width, UINT a_height) override
+			{
+				const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, a_width, a_height, 1, 1, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
+				DxvkOrgInteropResourceInfo info{};
+				const auto ring = MakeTexture(a_name, desc, info);
+				if (!ring)
+					return nullptr;
 				ring->image = ::RenderGraph::ImportRawImage(Native::Device()->Get(), ToNative(info.image), a_name);
 				if (!ring->image) {
 					logger::warn("[ORG] foreign draws: {} could not be imported (layout {})", a_name, static_cast<int>(info.image.layout));
@@ -98,21 +95,11 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 																  a_desc.BindFlags & D3D11_BIND_RENDER_TARGET ? D3D11_BIND_RENDER_TARGET :
 																												0u);
 				desc.MiscFlags = a_desc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE;
-				auto mirror = std::make_shared<RingTexture>();
-				if (const HRESULT result = device->CreateTexture2D(&desc, nullptr, mirror->texture.put()); FAILED(result)) {
-					logger::warn("[ORG] foreign draws: DXVK could not make {} ({}x{}, format {}, {:#x})", a_name, desc.Width, desc.Height,
-						static_cast<int>(desc.Format), static_cast<std::uint32_t>(result));
-					return nullptr;
-				}
-				Util::SetResourceName(mirror->texture.get(), a_name);
 				DxvkOrgInteropResourceInfo info{};
-				info.version = DXVK_ORG_INTEROP_VERSION;
-				if (const HRESULT result = resourceInfo(device.get(), mirror->texture.get(), &info); FAILED(result) || !info.image.image) {
-					logger::warn("[ORG] foreign draws: DXVK did not describe {} ({:#x})", a_name, static_cast<std::uint32_t>(result));
+				const auto mirror = MakeTexture(a_name, desc, info);
+				if (!mirror)
 					return nullptr;
-				}
-				// The copy moves bytes as they are: DXVK must have picked the engine image's own format (a depth format it does not
-				// support becomes another).
+				// The copy moves bytes as they are, and DXVK gives a depth format it does not support another one.
 				if (static_cast<std::uint32_t>(info.image.format) != source.nativeFormat || info.image.extent.width != desc.Width ||
 					info.image.extent.height != desc.Height) {
 					logger::warn("[ORG] foreign draws: {}: DXVK's image (format {}, {}x{}) does not match the engine's (format {}, {}x{})", a_name,
@@ -126,9 +113,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 					return nullptr;
 				}
 				mirror->rest = *rest;
-				// DXVK clears a new texture in its own stream, which would reach the queue with the plugin's lists, after native's first
-				// copy into it. The callback flushes that stream now and runs once the clear is on the queue. DXVK skips a flush with
-				// nothing recorded on the context, and does not count its own clear, so an event is recorded first.
+				// DXVK clears a new texture in its own stream, which could reach the queue after native's first copy. The callback flushes the stream and
+				// runs once the clear is on the queue. DXVK doesn't count its own clear as work, so an event is recorded first or the flush is skipped.
 				winrt::com_ptr<ID3D11Query> event;
 				constexpr D3D11_QUERY_DESC kEvent{ D3D11_QUERY_EVENT, 0 };
 				if (const HRESULT result = device->CreateQuery(&kEvent, event.put()); FAILED(result)) {

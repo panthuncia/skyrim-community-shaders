@@ -160,8 +160,7 @@ void BakePlan(uint path, uint row, uint lane)
 		PlanOutput[(row * PathCount + path) * 6 + 2 + lane] = float4(PupilPDF[lane * 2], PupilPDF[lane * 2 + 1]);
 }
 
-// Zeroes the plan status when the lens model or sensor changes. A gated dispatch, so a kept recording does
-// nothing on runs that did not ask for it.
+// Zeroes the plan status when the lens model or sensor changes.
 [numthreads(64, 1, 1)] void ClearPlanStatus(uint3 id : SV_DispatchThreadID) {
 	uint count, stride;
 	PlanStatus.GetDimensions(count, stride);

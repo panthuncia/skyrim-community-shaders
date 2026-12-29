@@ -1,6 +1,7 @@
-// Switches Core's depth pyramids on and rebuilds the main view's from the main depth in the depth epoch, with OMS's HZB pass.
+// Switches Core's depth pyramids on and rebuilds the main view's from the main depth, with OMS's HZB pass. Core's two-phase occlusion test
+// reads them (Api/DepthPyramid.h). Without this feature culling is frustum-only.
 
-#include "Features/DrawcallLimitFix/Features/GpuOcclusion/GpuOcclusion.h"
+#include "Features/DrawcallLimitFix/Features/FeatureList.h"
 #include "SceneRenderer/Extensions/DepthPyramid.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
@@ -8,7 +9,6 @@
 #include "SceneRenderer/Render/Resources/Helpers.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include <ORGModuleServices/Passes/HzbPass.h>
@@ -23,12 +23,6 @@
 
 namespace DCLF::Features::GpuOcclusion
 {
-	// The SPD finished-group counter is zeroed by the first depth commit, then reset by each dispatch's last group.
-	struct HzbState
-	{
-		std::shared_ptr<const ComputeProgram> program;
-	};
-
 	namespace
 	{
 		// The HZB holds raw NDC depth. Skyrim's z_ndc = A - B/w grows with distance and the test only compares order, so
@@ -40,28 +34,24 @@ namespace DCLF::Features::GpuOcclusion
 		const SetupPrograms::Compute kHzbProgram{ "DCLF HZB",
 			[] { return ComputeProgram::Desc{ .source = org::services::kHzbShader, .constantWords = org::services::kHzbConstantWords }; } };
 
-		// The kernel for Core's main pyramid, which Core makes with the main view's resources.
 		std::shared_ptr<const void> Setup(const Api::DepthPyramidSetup&)
 		{
-			auto state = std::make_shared<HzbState>();
-			state->program = kHzbProgram.Get();
-			return state;
+			return kHzbProgram.Get();
 		}
 
-		// Runs after DCLF's depth draws, so it holds their occluders. The first-person depth comes later, which only means fewer occluders.
-		// SPD avoids a full barrier per level.
+		// The first-person depth comes later, which only means fewer occluders.
 		std::shared_ptr<org::RenderPass> MakePass(const Api::PassContext& a_context)
 		{
 			if (!a_context.PhaseTwo())
 				return nullptr;
 			const std::shared_ptr<Draws::Resources> resources = a_context.Main();
-			const auto state = Extensions::DepthPyramidState<HzbState>(a_context);
 			const auto segment = a_context.segment;
 			org::services::HzbDesc desc{};
-			desc.program.kernel = state ? state->program : nullptr;
+			desc.program.kernel = Extensions::DepthPyramidState<ComputeProgram>(a_context);
 			desc.program.reduction = org::services::HzbReduction::Max;
 			desc.declareDepth = [resources](org::RenderPassBuilder& a_builder) { return a_builder.ShaderResource(resources->nativeDepth).View(); };
 			desc.hzb = resources->hzb;
+			// The first depth commit zeroes the counter, then each dispatch's last group resets it.
 			desc.counter = resources->hzbScratch;
 			desc.layout = { resources->hzbWidth, resources->hzbHeight, resources->hzbMips };
 			desc.farValue = kHzbPadding;
@@ -75,11 +65,16 @@ namespace DCLF::Features::GpuOcclusion
 			desc.revision = [segment](std::vector<std::uint64_t>& a_out) { a_out.push_back(static_cast<std::uint64_t>(segment)); };
 			return org::services::MakeHzbPass(std::move(desc));
 		}
+
+		void Install(Api::InstallContext& a_context)
+		{
+			a_context.RegisterDepthPyramid({ .resource = "cs.dclf.hzb", .scratchResource = "cs.dclf.hzb-counter", .setup = &Setup });
+			a_context.RegisterPass({ .key = "gpu-occlusion.hzb", .passName = "cs.dclf.hzb", .make = &MakePass });
+		}
 	}
 
-	void RegisterPyramid(Api::InstallContext& a_context)
+	Api::Feature Feature()
 	{
-		a_context.RegisterDepthPyramid({ .resource = "cs.dclf.hzb", .scratchResource = "cs.dclf.hzb-counter", .setup = &Setup });
-		a_context.RegisterPass({ .key = "gpu-occlusion.hzb", .passName = "cs.dclf.hzb", .make = &MakePass });
+		return { "gpu-occlusion", &Install };
 	}
 }

@@ -18,7 +18,7 @@ namespace DevBenchBridge
 	// devbench is not present or the bridge was built disabled. Safe to call always.
 	void Install();
 
-	/** @brief Runs what the tools asked of the render thread, which owns the settings and the profiler. Render thread, the frame's end. */
+	/** @brief Runs the tools' jobs for the render thread. Render thread, the frame's end. */
 	void RunRenderJobs();
 
 	/** @brief One tool call devbench routed to Community Shaders. */
@@ -28,7 +28,7 @@ namespace DevBenchBridge
 		std::filesystem::file_time_type time; /**< @brief When it arrived (file clock, for Util::FormatTimeAgo). */
 	};
 
-	/** @brief A call of a_tool arrived. Thread-safe. */
+	/** @brief Records a call of a_tool as the last request. Thread-safe. */
 	void NoteRequest(const char* a_tool);
 
 	/** @brief The most recent tool call; nothing before the first one or when the bridge is not built. Thread-safe. */

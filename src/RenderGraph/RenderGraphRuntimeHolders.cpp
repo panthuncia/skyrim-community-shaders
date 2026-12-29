@@ -1,28 +1,17 @@
-// The render graph runtime's rows in the holder table: CS's GPU release queues, and adapters for what ORG and BasicRHI hold
-// (their deferred deletions, upload pages, geometry pages and memory blocks). The submodules only expose statistics; the rows
-// that read them live here.
+// The holder table's rows for CS's GPU release queues and for what ORG and BasicRHI hold.
 
 #include "RenderGraphRuntimeInternal.h"
 #include "Snapshot/Holders.h"
 
 #include <OpenRenderGraph/DeviceMemory.h>
 #include <OpenRenderGraph/GpuLedger.h>
-#include <OpenRenderGraph/Runtime.h>
 #include <Resources/MemoryGroup.h>
-#include <Resources/RangePool.h>
-
-#include <array>
-#include <chrono>
-#include <mutex>
 
 namespace
 {
 	namespace H = ::Snapshot::Holders;
 
-	/**
-	 * @brief The memory groups' blocks, visited once per census rather than once per row: every group's rows read the same visit.
-	 * A visit older than a quarter second is taken again.
-	 */
+	/** @brief The memory groups' blocks. Every group's rows read the same visit, taken again after a quarter second. */
 	const org::memory::GroupBlocks& GroupBlocks(org::MemoryGroup a_group)
 	{
 		static std::mutex lock;
@@ -68,7 +57,7 @@ namespace
 
 bool RenderGraphRuntime::RegisterHolders()
 {
-	// CS's own GPU release queues: the render owner drains the first two each frame, any thread fills the third.
+	// The render owner drains the first two each frame. Any thread fills the third.
 	H::Register({ .name = "RenderGraph.Releases.Native", .bound = H::Bound::Frame, .side = H::Side::Render, .count = [] {
 					 auto* impl = Get().impl.get();
 					 if (!impl)
@@ -86,7 +75,6 @@ bool RenderGraphRuntime::RegisterHolders()
 				 },
 		.holds = "placed native memory released at the frame's end behind the frame's work" });
 
-	// ORG's deferred deletions and descriptor releases, gated by every queue's submitted work.
 	H::Register({ .name = "ORG.Deletions", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] {
 					 auto* impl = Get().impl.get();
 					 if (!impl || !impl->graphRuntime)
@@ -123,7 +111,7 @@ bool RenderGraphRuntime::RegisterHolders()
 		.holds = "a driver free queued until the GPU is past its memory" });
 
 #if ORG_ENABLE_GPU_LEDGER
-	// ORG's GPU memory ledger mirrors every live placed or committed resource, and keeps freed ones for its checks.
+	// The ledger keeps freed resources for its checks.
 	H::Register({ .name = "ORG.GpuLedger.Occupants", .bound = H::Bound::Process, .side = H::Side::Any, .count = [] {
 					 const auto* ledger = org::GpuMemoryLedger::Get();
 					 if (!ledger)
@@ -143,7 +131,7 @@ bool RenderGraphRuntime::RegisterHolders()
 		.holds = "the ledger's record of a freed GPU resource, kept so later uses of its bytes can be checked" });
 #endif
 
-	// The engine's static geometry: its pages hold the world's meshes, so at the main menu only the menu's own remain.
+	// The world's meshes, so at the main menu only the menu's own remain.
 	H::Register({ .name = "ORG.GeometryPool.Pages", .bound = H::Bound::Process, .side = H::Side::Any, .count = [] {
 					 auto* impl = Get().impl.get();
 					 if (!impl || !impl->geometry)

@@ -1,24 +1,14 @@
 // AdoptedSettingCell (Utils/AdoptedSettingCell.h): a reader beside the writer gets each value whole, and never an older one than before.
-
+#include "Check.h"
 #include "Utils/AdoptedSettingCell.h"
 
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <thread>
 
 namespace
 {
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "AdoptedSettingCellTests: %s\n", a_what);
-		std::abort();
-	}
-
 	// Every word of a value holds the same number, so a value made of two stores shows.
 	template <std::size_t Words>
 	void WriterBesideReader()
@@ -76,5 +66,4 @@ int main()
 	WriterBesideReader<2>();
 	WriterBesideReader<3>();
 	WriterBesideReader<8>();
-	return 0;
 }

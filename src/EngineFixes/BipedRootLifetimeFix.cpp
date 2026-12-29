@@ -6,14 +6,14 @@
 
 namespace
 {
-	/** @brief What a queued biped's destructor may read of its actor's 3D. The same node twice when no fade node is above the skeleton root. */
+	/** @brief The same node twice when no fade node is above the skeleton root. */
 	struct Pin
 	{
 		RE::NiPointer<RE::NiAVObject> root3D;
 		RE::NiPointer<RE::NiNode> skeletonRoot;
 	};
 
-	/** @brief The pins of the bipeds in the GarbageCollector's queue, each held until its biped's destruction. */
+	/** @brief By the bipeds in the GarbageCollector's queue. */
 	struct Pins
 	{
 		std::mutex lock;
@@ -33,10 +33,7 @@ namespace
 																				   },
 		.holds = "a queued biped's 3D root and skeleton root, held until the biped is destroyed" });
 
-	/**
-	 * @brief The actor's 3D root for a biped: the nearest fade node at or above its skeleton root, or the skeleton root when there
-	 * is none. The walk stops there because the 3D may still be attached to its cell.
-	 */
+	/** @brief The nearest fade node at or above the skeleton root, or the skeleton root. Not the topmost node: the 3D may still be in its cell. */
 	RE::NiAVObject* Root3D(RE::NiNode* a_skeletonRoot)
 	{
 		for (RE::NiAVObject* node = a_skeletonRoot; node; node = node->parent)
@@ -45,7 +42,7 @@ namespace
 		return a_skeletonRoot;
 	}
 
-	/** @brief GarbageCollector's biped queue add (SE 35497 / AE 36464), from Character::SetBiped. Takes the slot's biped. */
+	/** @brief GarbageCollector's biped queue add (SE 35497 / AE 36464), from Character::SetBiped. */
 	struct QueueBiped
 	{
 		static void thunk(void* a_collector, RE::BSTSmartPointer<RE::BipedAnim>* a_biped)
@@ -64,9 +61,8 @@ namespace
 	};
 
 	/**
-	 * @brief BipedAnim::RemoveAllParts (SE 15494 / AE 15659), the start of every way to destroy a biped: the pins on its 3D go after it.
-	 * The destructor is no place for this, because the compiler copied it into the smart pointer's release. A biped that is still
-	 * referenced only loses its parts here and keeps its pins.
+	 * @brief BipedAnim::RemoveAllParts (SE 15494 / AE 15659), which starts every way to destroy a biped. The compiler copied the destructor
+	 * into the smart pointer's release, so it can't be hooked. A biped that is still referenced only loses its parts here and keeps its pins.
 	 */
 	struct RemoveAllParts
 	{
@@ -86,7 +82,7 @@ namespace
 				}
 			}
 			func(a_biped);
-			// The pins' release can run the 3D's destructor here, outside the lock, as the Garbage job's NiObject queue would.
+			// The pins' release can run the 3D's destructor here, outside the lock.
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};

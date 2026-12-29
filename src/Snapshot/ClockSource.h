@@ -6,7 +6,7 @@
 
 namespace Snapshot::PresentationClock
 {
-	/** @brief One source's clock: it maps source time to wall time from arrivals (PresentationClock.h). Render owner. */
+	/** @brief Maps one source's time to wall time from arrivals (PresentationClock.h). Render owner. */
 	struct Source
 	{
 		// A gap longer than this between two samples (a hitch, a pause the events missed) re-anchors the clock.
@@ -37,7 +37,7 @@ namespace Snapshot::PresentationClock
 			settle = true;
 		}
 
-		/** @brief A new sample: a_source seconds, arrived at a_arrival (wall seconds), a_steps source steps after the last one. */
+		/** @brief a_source seconds, arrived at a_arrival (wall seconds), a_steps source steps after the last one. */
 		void Feed(double a_source, double a_arrival, std::uint64_t a_steps)
 		{
 			if (have && a_source <= newest)
@@ -60,7 +60,6 @@ namespace Snapshot::PresentationClock
 			newest = a_source;
 		}
 
-		/** @brief This render's delay, eased toward the target. */
 		void Ease()
 		{
 			const double target = Target();

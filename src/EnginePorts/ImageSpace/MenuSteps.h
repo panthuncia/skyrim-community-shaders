@@ -1,17 +1,12 @@
 #pragma once
 
-// The menu and loading screen composites as CS passes.
-//
-// Outside the world chain the engine draws a few ImageSpace effects of its own:
-// - a menu's 3D scene runs the HDR effect and its tonemap into the framebuffer when its light scheme has an ImageSpace override,
-// - otherwise, and after a menu drawn into kMAIN, kMAIN is copied into the framebuffer,
+// The ImageSpace effects outside the world chain, each a step of the UI stage in every frame kind:
+// - a menu's 3D scene runs the HDR effect into the framebuffer when its light scheme has an ImageSpace override, else kMAIN is copied there,
 // - under a menu that freezes the world, the frozen frame (kMENUBG) is composited into the framebuffer,
-// - the book menu copies its page texture into each kBOOK_TEXT target before Scaleform draws the page's text there.
-// - the local map runs ISLocalMap from kLOCAL_MAP_SWAP, which its batches drew, into kLOCAL_MAP, which the map menu's displays read.
-// The framebuffer here is the interface's target (Engine::UiTargets): HDR Display's UI texture while HDR is on. The frozen frame then
-// draws nothing, as the HDR composite reads the scene texture, which still holds it.
-// Each is a step of the UI stage in every frame kind. The player's face tint at a load is a step of the pre-depth stage in a
-// world frame and of the UI stage in a loading screen. Hooks only stage, and the stage records at execution.
+// - the book menu copies its page texture into each kBOOK_TEXT target before Scaleform draws the text,
+// - the local map runs ISLocalMap from kLOCAL_MAP_SWAP into kLOCAL_MAP.
+// The framebuffer is the interface's target (Engine::UiTargets): HDR Display's UI texture while HDR is on. The frozen frame then draws nothing, as
+// the HDR composite reads the scene texture, which still holds it. The player's face tint is a step of the pre-depth stage too.
 
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
@@ -28,7 +23,7 @@
 
 namespace RenderGraph::Engine::ImageSpace
 {
-	/** @brief What the composites' registration is a function of. Their clients are declared on these variables (Frame/Declare.h). */
+	/** @brief What the composites' registration is a function of (StepGroup). */
 	struct MenuKey
 	{
 		Frame::Vars::Extent2D display{};
@@ -38,13 +33,10 @@ namespace RenderGraph::Engine::ImageSpace
 	};
 
 	/**
-	* @brief The composites' build for a key. Part 0 is the menu client's steps. The frozen composite and the face tint are entry 0 of
-	* parts 1 and 2, their own clients. Part 3 holds the book page copies, and part 4 the local map's effect as its entry 0.
+	* @brief Part 0 is the menu client's steps, part 1 the frozen composite, part 2 the face tint, part 3 the book page copies and part 4 the local
+	* map's effect.
 	*/
-	struct MenuBuild : StepBuild<MenuKey, 5>
-	{
-		std::uint32_t levels = 0;
-	};
+	using MenuBuild = StepBuild<MenuKey, 5>;
 
 	struct MenuSteps
 	{
@@ -56,39 +48,34 @@ namespace RenderGraph::Engine::ImageSpace
 			std::int32_t source = -1, destination = -1;
 		};
 		std::vector<EffectCall> calls;
-		std::uint64_t lagged = 0;  // draws withheld before the UI stage's first build held the client
+		std::uint64_t lagged = 0;  // draws withheld before the first build
 	};
 
 	MenuSteps& Menu();
 
-	/**
-	* @brief Setup. The composites' clients, declared on their variables. The first revision registers them, so the build is
-	* ready for the main menu.
-	*/
+	/** @brief Setup. The first revision registers the clients, for the main menu. */
 	void DeclareMenuSteps();
 
-	/** @brief The source a book page copy names in its key: a loaded texture, not an engine target. No engine target has this index. */
+	/** @brief The source in a book page copy's key: a loaded texture. No engine target has this index. */
 	inline constexpr std::int32_t kLoadedSource = 0x7e;
 
 	/**
-	* @brief Render thread, at each Begin. Wants the composites' programs once the engine has made their effects and blend states,
-	* which it does after CS's setup. So they build while the game starts, and the first revision with the composites finds them
-	* built. Once per new shape. Makes the specs only for their programs and keeps nothing.
+	* @brief Render thread, at each Begin. Wants the composites' programs once the engine has made their effects and blend states, which is after
+	* CS's setup. So the first revision with the composites finds them built. Once per new shape.
 	*/
 	void WantMenuPrograms(const Frame::Vars::ImageSpaceShape& a_shape);
 
 	bool MenuStepNow(std::size_t a_effect);
 
 	/**
-	* @brief Stages the step's constants, matched by effect and by a variant from the call's arguments and the luminance parity, in the
-	* build the frame runs. A draw with no pass, or with no open stage holding the client, is a mismatch. Before the stage's first
-	* build it is lag.
+	* @brief Stages the step of an engine draw, matched by effect and a variant from the call's arguments and the luminance parity. A draw with no
+	* pass is a mismatch, or lag before the stage's first build.
 	*/
 	void TakeMenuStep(std::size_t a_effect);
 
 	void StageMenuKey(const StepKey& a_key, bool a_known, std::size_t a_effect);
 
-	/** @brief RenderEffect's arguments, for the key of a copy outside the world chain. */
+	/** @brief RenderEffect's arguments. */
 	struct MenuEffectCall
 	{
 		MenuEffectCall(std::uint32_t a_effect, std::int32_t a_source, std::int32_t a_destination) : active(IS().on && FrameAnchors::IsRenderOwner())

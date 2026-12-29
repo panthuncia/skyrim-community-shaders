@@ -1,7 +1,5 @@
 #pragma once
 
-// Records only Fades uses. The root-state rows the cull also reads are in SceneRenderer/Scene/Model/Records.h.
-
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 
@@ -9,7 +7,7 @@
 
 namespace DCLF
 {
-	/** @brief One animation update's inputs, as the fade writers record them. */
+	/** @brief One animation update's inputs. */
 	struct AnimatedFadeInputs
 	{
 		float eye[3]{};
@@ -21,8 +19,8 @@ namespace DCLF
 	};
 
 	/**
-	 * @brief A root whose fade crossed a milestone or whose leaf LOD changed. The host writes these onto the nodes in frame order.
-	 * The list starts with a header of count, the run's readback stamp and two padding words. The depth commit writes the stamp.
+	 * @brief A root whose fade crossed a milestone or whose leaf LOD changed, for the host to write onto the node.
+	 * The list starts with a header: the count, the run's readback stamp and two padding words.
 	 */
 	struct FadeEvent
 	{

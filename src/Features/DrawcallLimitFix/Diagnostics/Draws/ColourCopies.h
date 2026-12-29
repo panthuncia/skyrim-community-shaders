@@ -25,8 +25,8 @@ namespace DCLF::Diagnostics
 	 * @brief Copies some buffers of the main resources to the host after every colour epoch of the GPU-driven graph. Nothing waits:
 	 * a run's copy is read when its lease comes round again, inside the next colour commit that takes it.
 	 *
-	 * The buffers grow without a graph build. So the snapshot builder makes a readback for each size a revision names (Grow), before the
-	 * revision is recorded. Both the recording and the commit find the readback by the sizes their revision names.
+	 * The buffers grow without a graph build, so the snapshot builder makes a readback for each size a revision names (Grow) before the
+	 * revision is recorded. The recording and the commit find it by those sizes.
 	 */
 	class ColourCopies
 	{
@@ -38,7 +38,6 @@ namespace DCLF::Diagnostics
 			std::shared_ptr<org::Buffer> fixed;  // when it has no versions
 		};
 		using SourcesOf = std::vector<Source> (*)(const Draws::Resources&);
-		/** @brief The readback for one set of sizes. */
 		struct Set;
 		/** @brief A colour run's copy. Its words are the epoch's of `stamp`. */
 		struct Ticket

@@ -3,17 +3,17 @@
 #include "RenderGraph/Async/EventQueue.h"
 #include "SceneRenderer/Render/Impl/SnapshotBuilder.h"
 
-// IndirectDraws::Impl's report counters. Included by Impl.h after Impl/SnapshotBuilder.h, which defines SnapshotTiming.
+// Included by Impl.h after Impl/SnapshotBuilder.h, which defines SnapshotTiming.
 
 namespace SceneRenderer
 {
-	// Report counters, each since the last report unless noted.
+	// Since the last report unless noted.
 	struct ImplStats
 	{
 		std::uint64_t shadowUnbuilt = 0;  // covered frames whose publication had no shadow payload
-		// Frames whose views were not drawn because there was no shape or payload yet.
+		// Frames whose views had no shape or payload yet.
 		std::uint64_t shadowUnrecorded = 0;
-		// Atomic because the report exchanges them.
+		// The report exchanges them.
 		std::atomic<std::uint64_t> snapshotsBuilt{ 0 }, snapshotsCoalesced{ 0 }, snapshotsWithoutDraws{ 0 };
 		std::atomic<std::uint64_t> payloadsInstalled{ 0 };
 		RenderGraph::Frame::EventQueue<ImplSnapshotBuilder::SnapshotTiming, 256> snapshotTimings;

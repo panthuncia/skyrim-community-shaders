@@ -104,7 +104,7 @@ namespace
 		return path;
 	}
 
-	/** @brief Any thread. The LUT files in the LUTs folders and in a_packRoots, relative to their folder and sorted. */
+	/** @brief Any thread. The LUT files in the LUTs folders and in a_packRoots, relative to their folder. */
 	std::vector<std::string> ScanLuts(const std::vector<std::filesystem::path>& a_packRoots)
 	{
 		std::set<std::string> uniquePaths;
@@ -136,7 +136,7 @@ namespace
 		return { uniquePaths.begin(), uniquePaths.end() };
 	}
 
-	/** @brief Any thread. A LUT's file: in the LUTs folders, then in the given packs. The LUTs folder's path when there is none. */
+	/** @brief Any thread. A LUT's file in the LUTs folders, then in the packs. The LUTs folder's path when there is none. */
 	std::filesystem::path ResolveLutFilePath(const std::string& relativePath, const std::string& activePackId, const std::vector<std::string>& scenePackIds)
 	{
 		const auto normalized = NormalizeRelativeLutPath(relativePath);
@@ -162,7 +162,6 @@ namespace
 		return Util::PathHelpers::GetLutsPath() / relFs;
 	}
 
-	/** @brief ResolveLutFilePath with the packs that are on now. */
 	std::filesystem::path ResolveLutFilePath(const std::string& relativePath)
 	{
 		const auto& catalog = UnifiedPresetCatalog::GetSingleton();
@@ -273,7 +272,6 @@ namespace
 		return std::nullopt;
 	}
 
-	/** @brief Formats the CPU copy keeps as loaded. */
 	bool KeepsLutVolumeFormat(DXGI_FORMAT format)
 	{
 		switch (format) {
@@ -288,10 +286,13 @@ namespace
 		}
 	}
 
-	/**
-	 * @brief Mip 0 of a 3D LUT as ColorGrading::LutVolume. Other formats become RGBA16F, which holds 8- and 10-bit texels
-	 *        exactly. Null when the conversion fails.
-	 */
+	std::shared_ptr<ColorGrading::LutVolume> MakeLutVolume(DXGI_FORMAT format, size_t width, size_t height, size_t depth, size_t rowPitch, size_t slicePitch)
+	{
+		return std::make_shared<ColorGrading::LutVolume>(ColorGrading::LutVolume{ format, static_cast<uint32_t>(width), static_cast<uint32_t>(height),
+			static_cast<uint32_t>(depth), static_cast<uint32_t>(rowPitch), static_cast<uint32_t>(slicePitch), std::vector<uint8_t>(slicePitch * depth) });
+	}
+
+	/** @brief Mip 0 of a 3D LUT. Other formats become RGBA16F, which holds 8- and 10-bit texels exactly. Null when the conversion fails. */
 	std::shared_ptr<const ColorGrading::LutVolume> CopyLutVolume(const DirectX::ScratchImage& a_source)
 	{
 		const auto& meta = a_source.GetMetadata();
@@ -307,14 +308,7 @@ namespace
 		const DirectX::Image* first = from->GetImage(0, 0, 0);
 		if (!first)
 			return nullptr;
-		auto volume = std::make_shared<ColorGrading::LutVolume>();
-		volume->format = fromMeta.format;
-		volume->width = static_cast<uint32_t>(fromMeta.width);
-		volume->height = static_cast<uint32_t>(fromMeta.height);
-		volume->depth = static_cast<uint32_t>(fromMeta.depth);
-		volume->rowPitch = static_cast<uint32_t>(first->rowPitch);
-		volume->slicePitch = static_cast<uint32_t>(first->slicePitch);
-		volume->bytes.resize(static_cast<size_t>(volume->slicePitch) * volume->depth);
+		auto volume = MakeLutVolume(fromMeta.format, fromMeta.width, fromMeta.height, fromMeta.depth, first->rowPitch, first->slicePitch);
 		for (uint32_t z = 0; z < volume->depth; ++z) {
 			const DirectX::Image* slice = from->GetImage(0, 0, z);
 			if (!slice || slice->slicePitch != volume->slicePitch)
@@ -356,7 +350,7 @@ struct ColorGrading::LutLoad
 	std::filesystem::path knownPath;
 	std::filesystem::file_time_type knownWriteTime{};
 
-	// The lane writes these, then done. The render thread reads them once it sees done.
+	// The lane writes these, then done, which the render thread reads first.
 	Result result = Result::DecodeFailed;
 	std::filesystem::path resolvedPath;
 	std::filesystem::file_time_type writeTime{};
@@ -366,9 +360,8 @@ struct ColorGrading::LutLoad
 	uint32_t imageHeight = 0;
 	std::atomic<bool> done{ false };
 
-	/** @brief Lane. Finds the file and decodes it into volume. */
 	Result Run();
-	/** @brief Lane. A 2D strip or grid as a volume. */
+	/** @brief A 2D strip or grid as a volume. */
 	Result Unpack2D(const DirectX::ScratchImage& a_image);
 };
 
@@ -389,11 +382,8 @@ ColorGrading::LutLoad::Result ColorGrading::LutLoad::Run()
 
 	DirectX::ScratchImage loaded;
 	const auto ext = Util::ToLower(resolvedPath.extension().string());
-	HRESULT hr = E_FAIL;
-	if (ext == ".dds")
-		hr = DirectX::LoadFromDDSFile(resolvedPath.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, loaded);
-	else
-		hr = DirectX::LoadFromWICFile(resolvedPath.c_str(), DirectX::WIC_FLAGS_IGNORE_SRGB, nullptr, loaded);
+	const HRESULT hr = ext == ".dds" ? DirectX::LoadFromDDSFile(resolvedPath.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, loaded) :
+	                                   DirectX::LoadFromWICFile(resolvedPath.c_str(), DirectX::WIC_FLAGS_IGNORE_SRGB, nullptr, loaded);
 	if (FAILED(hr)) {
 		logger::warn("ColorGrading LUT '{}': decode failed (0x{:08X})", relativePath, static_cast<uint32_t>(hr));
 		return Result::DecodeFailed;
@@ -457,7 +447,7 @@ ColorGrading::LutLoad::Result ColorGrading::LutLoad::Unpack2D(const DirectX::Scr
 	constexpr size_t kPixelBytes = sizeof(uint16_t) * 4;
 	const size_t rowPitch = static_cast<size_t>(dimX) * kPixelBytes;
 	const size_t slicePitch = rowPitch * dimY;
-	std::vector<uint8_t> volumeBytes(slicePitch * dimZ);
+	auto made = MakeLutVolume(kVolumeFormat, dimX, dimY, dimZ, rowPitch, slicePitch);
 
 	for (uint32_t z = 0; z < dimZ; ++z) {
 		const uint32_t tileX = z % layout->tilesX;
@@ -466,19 +456,11 @@ ColorGrading::LutLoad::Result ColorGrading::LutLoad::Unpack2D(const DirectX::Scr
 		const uint32_t srcOffsetY = tileY * dimY;
 		for (uint32_t y = 0; y < dimY; ++y) {
 			const uint8_t* srcRow = srcImg->pixels + static_cast<size_t>(srcOffsetY + y) * srcImg->rowPitch + static_cast<size_t>(srcOffsetX) * kPixelBytes;
-			uint8_t* dstRow = volumeBytes.data() + static_cast<size_t>(z) * slicePitch + static_cast<size_t>(y) * rowPitch;
+			uint8_t* dstRow = made->bytes.data() + static_cast<size_t>(z) * slicePitch + static_cast<size_t>(y) * rowPitch;
 			std::memcpy(dstRow, srcRow, rowPitch);
 		}
 	}
 
-	auto made = std::make_shared<LutVolume>();
-	made->format = kVolumeFormat;
-	made->width = dimX;
-	made->height = dimY;
-	made->depth = dimZ;
-	made->rowPitch = static_cast<uint32_t>(rowPitch);
-	made->slicePitch = static_cast<uint32_t>(slicePitch);
-	made->bytes = std::move(volumeBytes);
 	volume = std::move(made);
 	from2D = true;
 	return Result::Loaded;
@@ -935,8 +917,7 @@ void ColorGrading::DrawSettings()
 
 			// Tonemapping curve visualization (GPU-evaluated, RGB overlay)
 			if (ImGui::TreeNode(T(TKEY("curve_preview"), "Curve Preview"))) {
-				curveReadbackRequested = true;
-				curveReadbackRequestFrame = static_cast<int64_t>(globals::state->frameCount);
+				curvePreviewFrame = static_cast<int64_t>(globals::state->frameCount);
 
 				if (settings.skipLUT) {
 					ImGui::TextDisabled(T(TKEY("curve_preview_requires_lut"), "Enable LUT generation to see curve preview (uncheck 'Skip LUT')"));
@@ -1024,8 +1005,6 @@ void ColorGrading::DrawSettings()
 					ImGui::TextDisabled(T(TKEY("curve_preview_axis"), "Pre: 0 - %.1f (HDR linear)  |  Post: 0 - %.1f%s"), CurveMaxInput, yMax, hdrActive ? T(TKEY("curve_preview_hdr_suffix"), " (HDR)") : "");
 				}
 				ImGui::TreePop();
-			} else {
-				curveReadbackRequested = false;
 			}
 		}
 	}

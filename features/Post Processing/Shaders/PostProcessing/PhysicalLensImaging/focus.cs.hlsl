@@ -1,5 +1,4 @@
-// The chain (Passes/PhysicalLens.cpp) gives heap handles and latches the parameters. The previous focus is the
-// output texel itself, so no copy follows.
+// The previous focus is the output texel itself, so no copy follows.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 

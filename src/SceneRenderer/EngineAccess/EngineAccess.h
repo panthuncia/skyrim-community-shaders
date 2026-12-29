@@ -1,7 +1,6 @@
 #pragma once
 
-// Raw access to the engine for the hooks and the engine state DCLF reads without CommonLib declarations.
-// Every address is an Offset of Address Library ids, resolved to the running runtime's module offset.
+// Raw access to engine state that CommonLib does not declare. Every address is an Offset of Address Library ids.
 
 #include <array>
 #include <atomic>
@@ -21,10 +20,7 @@ namespace SceneRenderer::Engine
 
 	inline Runtime Running() { return Util::Runtime::Running(); }
 
-	/**
-	 * @brief An Address Library id, plus a place `at` bytes into the function it names. Built at compile time only. It rejects ids at or
-	 * above 2^20 and places 0x4000 or more in, which catches a module offset pair written where an id belongs.
-	 */
+	/** @brief `at` is bytes into the function. It rejects ids from 2^20 and places from 0x4000 on, which catches a module offset pair in an id's place. */
 	struct Id
 	{
 		std::uint64_t id = 0;
@@ -41,7 +37,7 @@ namespace SceneRenderer::Engine
 
 	namespace detail
 	{
-		/** @brief An id's module offset, looked up once, because CommonLib's lookup is a binary search and some offsets are read per object. */
+		/** @brief Looked up once, because CommonLib's lookup is a binary search and some offsets are read per object. */
 		inline std::uintptr_t Resolve(std::uint64_t a_id)
 		{
 			constexpr std::uint64_t kCached = 1u << 20;  // above every id SE (847307) and AE 1.7.104 (565758) have
@@ -62,9 +58,8 @@ namespace SceneRenderer::Engine
 	}
 
 	/**
-	 * @brief An engine address on each supported runtime: AE, SE, and AE 1.7.104 where it differs. An empty id means not found for
-	 * that runtime, and whatever uses it must not install there: ask Known() or Get() first. The conversion ends the game, since a read
-	 * at offset 0 would take the module's header for data.
+	 * @brief An engine address on each supported runtime. An empty id means not found there, and whatever uses it must not install: ask
+	 * Known() or Get() first. The conversion ends the game, since a read at offset 0 would take the module's header for data.
 	 */
 	struct Offset
 	{
@@ -101,29 +96,26 @@ namespace SceneRenderer::Engine
 		}
 	};
 
-	/** @brief A module global at a_offset. */
 	template <class T>
 	T& Global(std::uintptr_t a_offset)
 	{
 		return *reinterpret_cast<T*>(REL::Module::get().base() + a_offset);
 	}
 
-	/** @brief The field of type T at a_offset into a_base. */
 	template <class T>
 	T& At(const void* a_base, std::size_t a_offset)
 	{
 		return *reinterpret_cast<T*>(const_cast<std::byte*>(static_cast<const std::byte*>(a_base)) + a_offset);
 	}
 
-	/** @brief The performance counter, for the hooks' timings. */
 	inline std::int64_t Now()
 	{
 		return Util::ClockTicks();
 	}
 
 	/**
-	 * @brief The engine's "no fade node", a parentless BSFadeNode (AE 414561) alive for the whole process. Every shader property's
-	 * fadeNode starts pointing at it, and the engine's readers treat it as null. Terrain, object LOD and non-fade-root references keep it.
+	 * @brief The engine's "no fade node", a parentless BSFadeNode (AE 414561) alive for the whole process, which readers treat as null. Every
+	 * shader property's fadeNode starts at it. Terrain, object LOD and non-fade-root references keep it.
 	 */
 	inline constexpr Offset kEmptyFadeNode{ { 414561 }, { 527632 } };  // NiPointer<BSFadeNode>
 	inline const void* EmptyFadeNode()
@@ -131,7 +123,7 @@ namespace SceneRenderer::Engine
 		return Global<const void*>(kEmptyFadeNode);
 	}
 
-	// Engine addresses DCLF reads or calls. AE numbers in the comments are Address Library ids too.
+	// AE numbers in the comments are Address Library ids too.
 	namespace Address
 	{
 		inline constexpr Offset kMainAccumulator{ { 415009 }, { 528064 } };         // BSShaderAccumulator*: the main camera's (render mode 0)
@@ -182,10 +174,7 @@ namespace SceneRenderer::Engine
 		inline constexpr Offset kDepthBiasEnabled{ { 390939 }, { 513197 } };        // byte: ToggleDepthBias (read by AE 106586)
 	}
 
-	/**
-	 * @brief Sets the thread's allocation context id (+0x768 in its TLS block) for a scope and restores it after, as the engine does around
-	 * some allocations and releases, so its memory accounting treats them as its own.
-	 */
+	/** @brief The thread's allocation context id (+0x768 in its TLS block), set as the engine does so its memory accounting takes these as its own. */
 	class ScopedMemoryContext
 	{
 	public:
@@ -206,34 +195,30 @@ namespace SceneRenderer::Engine
 		std::uint32_t saved = 0;
 	};
 
-	// NiAVObject::flags and the bits DCLF reads and writes.
 	constexpr std::size_t kObjectFlags = 0xF4;
 	constexpr std::uint32_t kFlagHidden = 1u << 0;        // kHidden (app-culled)
 	constexpr std::uint32_t kFlagFadedIn = 1u << 14;      // a fade node's: its fade's target is in
 	constexpr std::uint32_t kFlagFadeSettled = 1u << 15;  // a fade node's: its fade no longer changes
 	constexpr std::uint32_t kFlagAccumulated = 1u << 26;  // kAccumulated: passed the last cull that reached it
 
-	/**
-	 * @brief A node's flags, read atomically because engine threads store other bits of the same dword. Any thread. a_node must be alive.
-	 */
+	/** @brief Any thread. Atomic, because engine threads store other bits of the same dword. a_node must be alive. */
 	inline std::uint32_t FlagsOf(const void* a_node)
 	{
 		return std::atomic_ref<std::uint32_t>(At<std::uint32_t>(a_node, kObjectFlags)).load(std::memory_order_relaxed);
 	}
-	/** @brief Whether a node is app-culled. */
 	inline bool IsHidden(const void* a_node) { return (FlagsOf(a_node) & kFlagHidden) != 0; }
 
 	// BSStripPSysData's members by offset: CommonLib's class leaves out its base's members in a build that also targets VR.
 	constexpr std::size_t kStripDataStrips = 0xA8;     // StripData*: one per particle
 	constexpr std::size_t kStripDataMaxPoints = 0xBC;  // std::uint16_t: the most points a strip holds
 
-	/** @brief Whether the node is a BSTreeNode. By class, because a plugin may replace a class's vtable slots. */
+	/** @brief By class, because a plugin may replace a class's vtable slots. */
 	inline bool IsTreeNode(const RE::NiAVObject& a_node)
 	{
 		return a_node.GetRTTI() == reinterpret_cast<const RE::NiRTTI*>(REL::Module::get().base() + Address::kTreeRtti);
 	}
 
-	/** @brief A BSTreeNode's LOD switch (+0x180), or null for a node of another class. */
+	/** @brief +0x180, or null for a node of another class. */
 	inline const RE::NiAVObject* TreeLodSwitch(const RE::NiAVObject& a_node)
 	{
 		if (!IsTreeNode(a_node))
@@ -241,7 +226,7 @@ namespace SceneRenderer::Engine
 		return At<const RE::NiAVObject*>(&a_node, 0x180);
 	}
 
-	/** @brief A ShadowSceneNode's object root, its child 3 and the cells' parent, or null. The tree must be held. */
+	/** @brief Its child 3 and the cells' parent, or null. The tree must be held. */
 	inline RE::NiAVObject* ObjectRoot(const RE::NiNode& a_sceneNode)
 	{
 		const auto& children = a_sceneNode.GetChildren();
@@ -261,7 +246,7 @@ namespace SceneRenderer::Engine
 				a_visit(*cell);
 	}
 
-	/** @brief The loaded cells TES draws: the interior cell, else every grid cell, empty slots passed as null. */
+	/** @brief The interior cell, else every grid cell, empty slots passed as null. */
 	template <class Visit>
 	void ForEachLoadedCell(const RE::TES& a_tes, Visit&& a_visit)
 	{
@@ -274,20 +259,20 @@ namespace SceneRenderer::Engine
 		}
 	}
 
-	/** @brief Whether an NiObject's exact class is named a_name. */
+	/** @brief The exact class. */
 	inline bool RttiIs(const void* a_object, const char* a_name)
 	{
 		const auto* rtti = static_cast<const RE::NiObject*>(a_object)->GetRTTI();
 		return rtti && rtti->name && std::strcmp(rtti->name, a_name) == 0;
 	}
 
-	/** @brief Whether an object's exact class has vtable a_vtable. */
+	/** @brief The exact class. */
 	inline bool VtableIs(const void* a_object, std::uintptr_t a_vtable)
 	{
 		return a_object && *static_cast<const std::uintptr_t*>(a_object) == a_vtable;
 	}
 
-	/** @brief BSLightingShaderMaterial and its 13 subclasses' vtables, in a fixed order. */
+	/** @brief BSLightingShaderMaterial and its 13 subclasses, in a fixed order. */
 	inline const std::array<REL::VariantID, 14>& LightingMaterialVtables()
 	{
 		static const std::array<REL::VariantID, 14> vtables{ RE::VTABLE_BSLightingShaderMaterial[0], RE::VTABLE_BSLightingShaderMaterialBase[0],
@@ -298,10 +283,7 @@ namespace SceneRenderer::Engine
 		return vtables;
 	}
 
-	/**
-	 * @brief An NiSwitchNode's own fields at their AE offsets. CommonLib declares them after NiNode, whose size in a multi-runtime
-	 * build is VR's, so its members read the wrong memory.
-	 */
+	/** @brief By AE offsets, since CommonLib declares them after NiNode, whose size in a multi-runtime build is VR's. */
 	struct SwitchState
 	{
 		std::uint16_t flags = 0;  // bit 0: the update pass updates only the selected child
@@ -311,8 +293,8 @@ namespace SceneRenderer::Engine
 		std::uint16_t childRevCapacity = 0;
 	};
 	/**
-	 * @brief The child a switch selects, bounded by capacity since Gamebryo arrays are indexed by slot. It is current when
-	 * childRevID[index] == revID. Otherwise NiSwitchNode::OnVisible updates it before culling.
+	 * @brief Bounded by capacity, since Gamebryo arrays are indexed by slot. The child is current when childRevID[index] == revID. Otherwise
+	 * NiSwitchNode::OnVisible updates it before culling.
 	 */
 	struct SwitchSelection
 	{
@@ -346,8 +328,8 @@ namespace SceneRenderer::Engine
 
 	inline bool SwitchSelects(const RE::NiSwitchNode& a_switch, const RE::NiAVObject* a_child)
 	{
-		// NiSwitchNode::OnVisible (AE 70590) brings a newly selected child up to date in the cull, after this walk read its transforms. So it
-		// does not count as selected for that frame.
+		// NiSwitchNode::OnVisible (AE 70590) brings a newly selected child up to date in the cull, after this walk read its transforms, so it does
+		// not count as selected for that frame.
 		const auto selection = SelectionOf(a_switch, ReadSwitch(a_switch));
 		return selection.child && selection.child == a_child && selection.current;
 	}

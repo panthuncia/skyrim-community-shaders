@@ -1,5 +1,3 @@
-// Landscape feature registration.
-
 #include "Features/DrawcallLimitFix/Features/Landscape/Landscape.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

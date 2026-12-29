@@ -1,4 +1,3 @@
-// Buffer view refs from the graph host's device. Built with OpenRenderGraph only.
 
 #include "RenderGraph/BufferRefs.h"
 #include "RenderGraph/Relocation/Holders.h"
@@ -21,11 +20,9 @@
 
 namespace RenderGraph
 {
-	namespace logger = SKSE::log;
-
 	namespace
 	{
-		/** @brief The ref of a_buffer's current backing. It names the backing, so whoever keeps it must hold the buffer still or follow its moves. */
+		/** @brief The ref names the current backing, so its keeper must hold the buffer still or follow its moves. */
 		BufferRef CurrentRef(const org::Buffer& a_buffer, std::uint64_t a_offset)
 		{
 			const auto version = org::CaptureBackingVersion(const_cast<org::Buffer&>(a_buffer));
@@ -35,21 +32,16 @@ namespace RenderGraph
 
 	BufferRef BufferRefOf(const org::Buffer& a_buffer, std::uint64_t a_offset, std::source_location a_where)
 	{
-		// The validator judges an ORG buffer by the graph's own rule, not as a handle.
 		if (UndeclaredAccess::On())
 			UndeclaredAccess::NoteResource(a_buffer, "BufferRefOf", a_where);
-		auto* host = RenderGraphRuntime::Get().Host();
-		if (!host)
-			return {};
-		// The ref names a slot whose descriptors name this native buffer, so the buffer must not move while the ref is out.
-		Relocation::FollowAtIdle(a_buffer);
-		return CurrentRef(a_buffer, a_offset);
+		return DeclaredRefOf(a_buffer, a_offset);
 	}
 
 	BufferRef DeclaredRefOf(const org::Buffer& a_buffer, std::uint64_t a_offset, std::source_location)
 	{
 		if (!RenderGraphRuntime::Get().Host())
 			return {};
+		// The buffer must not move while the ref is out.
 		Relocation::FollowAtIdle(a_buffer);
 		return CurrentRef(a_buffer, a_offset);
 	}
@@ -62,7 +54,7 @@ namespace RenderGraph
 
 	namespace
 	{
-		/** @brief One site's and buffer's latch checks, kept across graph builds. */
+		/** @brief One site's and buffer's checks, kept across graph builds. */
 		struct MismatchCounts
 		{
 			std::string site, what;
@@ -97,7 +89,7 @@ namespace RenderGraph
 			return *made;
 		}
 
-		// Every 10 seconds, the sites whose counts grew. A real mismatch grows every frame, a race between frames in flight shows as skips.
+		// Every 10 seconds, the sites whose counts grew. A real mismatch grows every frame.
 		void SummarizeMismatches()
 		{
 			auto& registry = Mismatches();
@@ -175,12 +167,10 @@ namespace RenderGraph
 
 	BufferRef LateRefBuffer::Publish(const std::shared_ptr<org::Buffer>& a_backing, std::shared_ptr<const void> a_owner, BufferRef a_used)
 	{
-		auto* host = RenderGraphRuntime::Get().Host();
-		if (!a_backing || !host) {
+		if (!a_backing || !RenderGraphRuntime::Get().Host()) {
 			latch->Set({});
 			return {};
 		}
-		// The same backing again keeps its version.
 		if (buffer->Get() != a_backing)
 			buffer->PublishLate(a_backing, std::move(a_owner));
 		Relocation::FollowAtIdle(*a_backing);
@@ -196,10 +186,9 @@ namespace RenderGraph
 
 	namespace
 	{
-		/** @brief The ref of the declared buffer's bound backing. A late-bound buffer resolves to its stand-in. */
+		/** @brief The ref of the declared buffer's bound backing, or a late-bound one's stand-in. */
 		BufferRef DeclaredBufferRef(const org::FramePreparationContext& a_preparation, const org::ResourceBindingToken& a_binding)
 		{
-			// The preparation's bindings hold the version a versioned buffer binds this frame.
 			const auto resource = a_preparation.ResolveCapturedResource(a_preparation.CaptureResource(a_binding));
 			rhi::Device device = a_preparation.device;
 			if (!device)
@@ -214,21 +203,19 @@ namespace RenderGraph
 		if (!a_refs.entries)
 			return;
 		for (const auto& entry : *a_refs.entries) {
-			// Read the frame before the latch, so a frame that ends during the check makes it a skip.
+			// Read before the latch, so a frame that ends during the check makes it a skip.
 			const std::uint64_t frame = RefFrame();
 			const auto latched = entry.latch->Take();
 			if (!latched.ref)
 				continue;
-			// By site and buffer, across builds.
 			auto& counts = CountsOf(a_site, entry.what);
 			BufferRef declared{};
 			bool matched = false;
 			try {
 				if (entry.late) {
-					// The current version and the latch must both be this frame's. Otherwise it is a race between frames in flight, not a mismatch.
+					// Both must be this frame's, or it is a race between frames in flight.
 					const auto current = entry.late->Get();
-					auto* host = RenderGraphRuntime::Get().Host();
-					if (!current || !host)
+					if (!current || !RenderGraphRuntime::Get().Host())
 						continue;  // no version published yet
 					declared = CurrentRef(*current, 0);
 					if (latched.frame != frame || RefFrame() != frame) {
@@ -237,7 +224,7 @@ namespace RenderGraph
 					}
 					matched = declared.viewSlot == latched.ref.viewSlot;
 				} else {
-					// The version bound to this preparation, which may be older than the latch's latest.
+					// The preparation's version may be older than the latch's latest.
 					declared = DeclaredBufferRef(a_preparation, entry.binding);
 					matched = declared.viewSlot == latched.ref.viewSlot ||
 					          std::ranges::any_of(latched.history, [&](const BufferRef& a_ref) { return a_ref && a_ref.viewSlot == declared.viewSlot; });
@@ -262,5 +249,4 @@ namespace RenderGraph
 		}
 		SummarizeMismatches();
 	}
-
 }

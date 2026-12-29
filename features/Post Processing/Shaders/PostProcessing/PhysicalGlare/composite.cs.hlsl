@@ -19,9 +19,7 @@
 #define ORG_SHARED_CONSTANTS
 #include "PostProcessing/PhysicalGlare/glare.hlsli"
 
-// The chain (Passes/PhysicalGlare.cpp) gives heap handles in the push block and the constants (PhysicalGlare::GlareCB)
-// from its latch. The scene pre-exposure is read from SharedData, so the push block comes before the header that
-// declares it.
+// The push block holds the shared constants' handles, so it comes before the header that declares them.
 #define COMPOSITE_RESOURCES(X)                  \
 	X(SHARED, ConstantBuffer, Shared, 0)        \
 	X(SRV, Texture2D<float4>, TexScene, 0)      \

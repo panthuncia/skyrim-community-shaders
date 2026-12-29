@@ -19,7 +19,6 @@ namespace RenderGraph::Engine::SideTextures
 	{
 		namespace ForeignDraws = Tripwire::ForeignDraws;
 
-		/** @brief One view's copy. */
 		struct SideCopy
 		{
 			const ID3D11ShaderResourceView* view = nullptr;  // an identity
@@ -48,8 +47,8 @@ namespace RenderGraph::Engine::SideTextures
 		constexpr GUID kCopyTag{ 0x5c0e7b1d, 0x93a4, 0x4f6e, { 0x8d, 0x27, 0x61, 0xb0, 0xf2, 0xc9, 0xa3, 0x5e } };
 
 		/**
-		 * @brief A followed view's private data, which holds its copy until the view dies. The copy then ends on the lane: the view may die
-		 * under the side device's lock, and the end of a watch takes a lock under which that device is used.
+		 * @brief A followed view's private data. The copy ends on the lane, since the view may die under the side device's lock, and the end of a
+		 * watch takes a lock under which that device is used.
 		 */
 		struct CopyToken final : IUnknown
 		{
@@ -80,17 +79,14 @@ namespace RenderGraph::Engine::SideTextures
 			}
 		};
 
-		/**
-		 * @brief The native texture for a_contents, which keeps its D3D11 handles too. Create copies the mapped bytes before it returns. Null
-		 * when it cannot be made (logged by Create).
-		 */
+		/** @brief Keeps the texture's D3D11 handles too. Create copies the mapped bytes before it returns. Null when it cannot (logged by Create). */
 		std::shared_ptr<const Textures::Texture> Make(const ForeignDraws::SideTextureMapping& a_contents, const D3D11_SHADER_RESOURCE_VIEW_DESC& a_view)
 		{
 			Textures::CreateInfo info;
 			info.width = a_contents.desc.Width;
 			info.height = a_contents.desc.Height;
 			info.mips = a_contents.desc.MipLevels;
-			// The view's own format: a typeless texture has the same bytes in it.
+			// A typeless texture has the same bytes in the view's own format.
 			info.format = a_view.Format;
 			info.initialData = a_contents.levels.data();
 			info.srv = a_view;
@@ -109,7 +105,7 @@ namespace RenderGraph::Engine::SideTextures
 			return texture ? std::shared_ptr<const Textures::Texture>(std::move(kept), texture) : nullptr;
 		}
 
-		/** @brief The lane: makes the copy of a_contents (null: they could not be read), then answers who waited for the first one. */
+		/** @brief The lane. Null contents could not be read. Then answers who waited for the first copy. */
 		void Update(SideCopy& a_copy, const ForeignDraws::SideTextureMapping* a_contents)
 		{
 			auto made = a_contents ? Make(*a_contents, a_copy.desc) : nullptr;
@@ -142,12 +138,6 @@ namespace RenderGraph::Engine::SideTextures
 			if (FAILED(a_view->GetPrivateData(kCopyTag, &size, stored.put_void())) || size != sizeof(IUnknown*) || !stored)
 				return nullptr;
 			return static_cast<CopyToken*>(stored.get())->copy;
-		}
-
-		/** @brief A view's copy if it is followed. Engine views are handles, so this costs them one check. */
-		std::shared_ptr<SideCopy> Existing(ID3D11ShaderResourceView* a_view)
-		{
-			return a_view && !Tripwire::IsHandle(a_view) ? Tagged(a_view) : nullptr;
 		}
 
 		std::shared_ptr<SideCopy> CopyOf(ID3D11ShaderResourceView* a_view)
@@ -191,10 +181,7 @@ namespace RenderGraph::Engine::SideTextures
 		}
 	}
 
-	bool Follow(ID3D11ShaderResourceView* a_view)
-	{
-		return CopyOf(a_view) != nullptr;
-	}
+	bool Follow(ID3D11ShaderResourceView* a_view) { return CopyOf(a_view) != nullptr; }
 
 	bool Waiting(ID3D11ShaderResourceView* a_view)
 	{
@@ -219,7 +206,8 @@ namespace RenderGraph::Engine::SideTextures
 
 	std::shared_ptr<const Textures::Texture> Current(ID3D11ShaderResourceView* a_view)
 	{
-		const auto copy = Existing(a_view);
+		// Engine views are handles, so this costs them one check.
+		const auto copy = a_view && !Tripwire::IsHandle(a_view) ? Tagged(a_view) : nullptr;
 		if (!copy)
 			return nullptr;
 		std::scoped_lock lock(copy->lock);

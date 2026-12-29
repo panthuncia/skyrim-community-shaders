@@ -221,7 +221,6 @@ void GrassOptimizations::DrawSettings()
 		}
 	}
 
-	// The sliders edit the settings in place, so republish after every draw of the panel.
 	PublishSettings();
 }
 

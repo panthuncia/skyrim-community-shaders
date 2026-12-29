@@ -11,34 +11,26 @@ namespace RenderGraph::Engine::MainTick
 		struct Callback
 		{
 			std::function<void()> run;
-			bool idle = false;  // runs only when the engine's frame jobs are joined (AddIdle)
+			bool idle = false;  // AddIdle
 		};
 
 		struct Ticks
 		{
-			std::vector<Callback> callbacks;  // added at plugin load only, so a callback's nested frame may walk it again
-			std::size_t firstCount = 0;       // the AddFirst callbacks at the front
-			bool installed = false;
-			bool failed = false;
-			bool ranAtPassStart = false;                       // RunIdle ran the idle callbacks in this update: the tick skips them
-			std::chrono::steady_clock::time_point lastIdle{};  // the last tick that ran the idle callbacks
+			std::vector<Callback> callbacks;  // fixed after plugin load, so a callback's nested frame may walk it again
+			std::size_t firstCount = 0;
+			bool ranAtPassStart = false;                       // RunIdle ran
+			std::chrono::steady_clock::time_point lastIdle{};  // the last run
 		};
 
-		// The simulation lane's hooks: the wait's replacement and the test for jobs still running after it.
 		WaitHook g_waitHook = nullptr;
 		BusyTest g_busy = nullptr;
 		IdleJoin g_idleJoin = nullptr;
 
-		/**
-		* @brief Whether this tick runs the idle callbacks. With jobs beside it, it ends them when they are done, or waits for them
-		* when the idle callbacks were skipped too long; otherwise they are skipped again.
-		*/
+		/** @brief Whether this tick runs the idle callbacks. */
 		bool IdleTick(Ticks& a_ticks)
 		{
 			const auto now = std::chrono::steady_clock::now();
-			bool idle = !g_busy || !g_busy();
-			if (!idle)
-				idle = g_idleJoin && g_idleJoin(now - a_ticks.lastIdle >= std::chrono::milliseconds(kIdleStarvedMs));
+			const bool idle = !g_busy || !g_busy() || (g_idleJoin && g_idleJoin(now - a_ticks.lastIdle >= std::chrono::milliseconds(kIdleStarvedMs)));
 			if (idle)
 				a_ticks.lastIdle = now;
 			return idle;
@@ -50,7 +42,6 @@ namespace RenderGraph::Engine::MainTick
 			return s_ticks;
 		}
 
-		/** @brief Called only by Main::Update, on the main thread. */
 		struct WaitForFrameJobs
 		{
 			static void thunk()
@@ -58,10 +49,9 @@ namespace RenderGraph::Engine::MainTick
 				if (!g_waitHook || !g_waitHook())
 					func();
 				auto& ticks = Get();
-				// Decided at the first idle callback, after the callbacks before it (the lane's sync point among them).
+				// Decided at the first idle callback, after the lane's sync point.
 				std::optional<bool> idle;
 				for (const auto& callback : ticks.callbacks) {
-					// An idle callback waits for a tick with no engine job running beside it.
 					if (callback.idle) {
 						// The idle join can wait for the simulation lane's tail.
 						if (!idle)
@@ -75,21 +65,18 @@ namespace RenderGraph::Engine::MainTick
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-	}
 
-	namespace
-	{
 		bool Insert(std::string_view a_name, std::function<void()> a_callback, bool a_first, bool a_idle = false)
 		{
 			auto& ticks = Get();
-			if (!ticks.installed && !ticks.failed) {
+			static const bool installed = [] {
 				stl::detour_thunk<WaitForFrameJobs>(REL::RelocationID(34554, 35409));
-				ticks.installed = WaitForFrameJobs::func.address() != 0;
-				ticks.failed = !ticks.installed;
-				if (ticks.installed)
-					logger::info("[Main tick] hooked the frame-job wait (Main::Update), the main thread's point after the frame's jobs");
-			}
-			if (!ticks.installed) {
+				if (!WaitForFrameJobs::func.address())
+					return false;
+				logger::info("[Main tick] hooked the frame-job wait (Main::Update), the main thread's point after the frame's jobs");
+				return true;
+			}();
+			if (!installed) {
 				logger::error("[Main tick] the frame-job wait is not hooked; {} does not run", a_name);
 				return false;
 			}
@@ -101,20 +88,11 @@ namespace RenderGraph::Engine::MainTick
 		}
 	}
 
-	bool Add(std::string_view a_name, std::function<void()> a_callback)
-	{
-		return Insert(a_name, std::move(a_callback), false);
-	}
+	bool Add(std::string_view a_name, std::function<void()> a_callback) { return Insert(a_name, std::move(a_callback), false); }
 
-	bool AddFirst(std::string_view a_name, std::function<void()> a_callback)
-	{
-		return Insert(a_name, std::move(a_callback), true);
-	}
+	bool AddFirst(std::string_view a_name, std::function<void()> a_callback) { return Insert(a_name, std::move(a_callback), true); }
 
-	bool AddIdle(std::string_view a_name, std::function<void()> a_callback)
-	{
-		return Insert(a_name, std::move(a_callback), false, true);
-	}
+	bool AddIdle(std::string_view a_name, std::function<void()> a_callback) { return Insert(a_name, std::move(a_callback), false, true); }
 
 	void SetWaitHook(WaitHook a_hook, BusyTest a_busy, IdleJoin a_join)
 	{
@@ -126,14 +104,11 @@ namespace RenderGraph::Engine::MainTick
 	void RunIdle()
 	{
 		auto& ticks = Get();
-		if (!ticks.installed)
-			return;
 		ticks.lastIdle = std::chrono::steady_clock::now();
 		ticks.ranAtPassStart = true;
-		for (const auto& callback : ticks.callbacks) {
+		for (const auto& callback : ticks.callbacks)
 			if (callback.idle)
 				callback.run();
-		}
 	}
 
 	void WaitForFrameJobsOriginal()

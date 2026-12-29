@@ -30,7 +30,6 @@ void ENBDepthOfField::UpdateEffectVariables()
 		idsCached = true;
 	}
 
-	// Visual-only: the focus eases by the render delta (0 while paused).
 	const float deltaTime = Snapshot::VisualDelta();
 	auto blendFactor = [&](uint32_t settingID) {
 		const float time = settingManager.GetValue<float>(settingID);

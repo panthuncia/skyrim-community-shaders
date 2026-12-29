@@ -17,27 +17,6 @@ namespace PostChain
 			ShaderBindings::Latch camera;
 		};
 
-		/** @brief One build's latch region. */
-		class CameraRun final : public Run
-		{
-		public:
-			explicit CameraRun(LatchRegion<Camera::CameraCB> a_constants) :
-				constants(a_constants) {}
-
-			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
-			{
-				a_commit.Write(constants, static_cast<Camera&>(a_feature).Constants(a_commit.DisplaySize()));
-			}
-
-		private:
-			LatchRegion<Camera::CameraCB> constants;
-		};
-
-		/**
-		* @brief The lens pass into a transient lens image of the chain, then the finish pass into the
-		* output. The chain declares it on the effect's enabled. Film grain reads SharedData's frame count, so the chain uploads the
-		* shared constants.
-		*/
 		class CameraEffect final : public Effect
 		{
 		public:
@@ -45,35 +24,24 @@ namespace PostChain
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs&) override
 			{
-				if (!sampler) {
-					// Linear, clamped, every mip.
-					sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-					if (!sampler) {
-						a_builder.Fail("its sampler could not be made");
-						return nullptr;
-					}
-				}
-				// The output takes kMAIN_COPY's format.
 				const auto format = a_builder.GetShape().mainCopyFormat;
 				auto [lensProgram, finishProgram] = LoadPrograms(a_builder);
 				auto lens = a_builder.CreateImage("PostProcessing::Camera::Lens", format, D3D11_BIND_RENDER_TARGET);
 				auto image = a_builder.CreateImage("PostProcessing::Camera::Output", format, D3D11_BIND_RENDER_TARGET);
 				const auto constants = a_builder.Latch<Camera::CameraCB>();
-				const auto colorSampler = Bind::Handle(sampler.Index());
+				const auto colorSampler = Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 				a_builder.Draw({ .name = "lens",
 					.program = std::move(lensProgram),
 					.bindings = { Bind::Shared(), Bind::Srv(a_builder.Current()), colorSampler, Bind::Latch(constants) },
-					.target = lens,
-					.viewport = a_builder.FullViewport() });
+					.target = lens });
 				a_builder.Draw({ .name = "finish",
 					.program = std::move(finishProgram),
 					.bindings = { Bind::Shared(), Bind::Srv(lens), colorSampler, Bind::Latch(constants) },
-					.target = image,
-					.viewport = a_builder.FullViewport() });
+					.target = image });
 				a_builder.SetCurrent(image);
-				if (a_builder.Failed())
-					return nullptr;
-				return std::make_shared<CameraRun>(constants);
+				return MakeRun([constants](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+					a_commit.Write(constants, static_cast<Camera&>(a_feature).Constants(a_commit.DisplaySize()));
+				});
 			}
 
 		private:
@@ -89,8 +57,6 @@ namespace PostChain
 				return { a_programs.Raster("PostProcessing/Camera/camera.ps.hlsl", words, { format }),
 					a_programs.Raster("PostProcessing/Camera/camera_finish.ps.hlsl", words, { format }) };
 			}
-
-			org::OwnedDescriptorBinding sampler;
 		};
 	}
 

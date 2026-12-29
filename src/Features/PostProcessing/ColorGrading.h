@@ -53,9 +53,7 @@ struct ColorGrading : public PostProcessFeature
 		float strength = 1.0f;
 	};
 
-	/**
-	 * @brief A loaded LUT's mip 0 texels, which the pass makes a graph 3D texture from (Passes/ColorGrading.cpp).
-	 */
+	/** @brief A loaded LUT's mip 0 texels, which the pass makes a graph 3D texture from. */
 	struct LutVolume
 	{
 		DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
@@ -67,10 +65,10 @@ struct ColorGrading : public PostProcessFeature
 		std::vector<uint8_t> bytes;  // depth slices of slicePitch bytes each
 	};
 
-	/** @brief One check of a LUT file and, when the file is new, its decode. A lane runs it (ColorGrading.cpp). */
+	/** @brief One check of a LUT file and, when it is new, its decode, on a lane. */
 	struct LutLoad;
 
-	/** @brief One LUT path's last complete load. Render thread. */
+	/** @brief One LUT path's last complete load. */
 	struct CachedLutTexture
 	{
 		std::shared_ptr<const LutVolume> volume;  // null when the file is missing or unusable
@@ -84,7 +82,7 @@ struct ColorGrading : public PostProcessFeature
 		std::filesystem::file_time_type lastWriteTime{};
 		uint64_t resourceVersion = 0;
 		std::shared_ptr<const LutLoad> pending;  // the load on the lane, if any. The members above stay until it is done
-		// What the last load was asked for. Another value asks again.
+		// What the last load was asked for.
 		uint64_t requestedCheck = 0;
 		std::string requestedPackId;
 		std::vector<std::string> requestedScenePackIds;
@@ -278,15 +276,12 @@ struct ColorGrading : public PostProcessFeature
 
 	void UpdateColorSpaceTransforms(bool hdrEnabled = false);
 
-	/**
-	 * @brief This frame's constants: the settings, the game's ImageSpace values and HDR Display's, with the colour space
-	 * matrices brought up to date. The ORG chain latches them (Passes/ColorGrading.cpp).
-	 */
+	/** @brief This frame's constants, with the colour space matrices brought up to date. */
 	ColorCB BuildConstants();
 
-	/** @brief The selected tonemapper as a number: 0 for OpenDRT, else its place in the list plus one. */
+	/** @brief 0 for OpenDRT, else the tonemapper's place in the list plus one. */
 	std::uint32_t TonemapId() const { return settings.useOpenDrt ? 0u : static_cast<std::uint32_t>(tonemapperType) + 1u; }
-	/** @brief The TONEMAP_FUNC the shaders are built with for a TonemapId. */
+	/** @brief TONEMAP_FUNC for a TonemapId. */
 	static std::string_view TonemapFunctionName(std::uint32_t a_id);
 
 	/**
@@ -301,12 +296,11 @@ struct ColorGrading : public PostProcessFeature
 	std::array<float, CurveSamples> curveR = {};
 	std::array<float, CurveSamples> curveG = {};
 	std::array<float, CurveSamples> curveB = {};
-	bool curveReadbackRequested = false;
-	int64_t curveReadbackRequestFrame = -1;
+	int64_t curvePreviewFrame = -2;  // the last frame the menu drew the open preview
 	std::unordered_map<std::string, CachedLutTexture> lutCache;
 	// Shared by every instance: the graph's copies are kept by version, and PostProcessing::SetupResources makes new instances.
 	static inline uint64_t nextLutResourceVersion = 1;
-	// Raised when the LUT files may have changed: a rescan, a picked file, loaded settings. Every used LUT's file is then checked again.
+	// Raised by a rescan, a picked file and loaded settings. Every used LUT's file is then checked again.
 	std::atomic<uint64_t> lutCheck{ 1 };
 	std::vector<std::string> discoveredLutPaths;
 	Util::FileRead<std::vector<std::string>> lutListRead;
@@ -323,11 +317,10 @@ struct ColorGrading : public PostProcessFeature
 	std::vector<ResolvedFinishingLutSlot> activeFinishingLuts;
 
 	/**
-	 * @brief Render thread. The LUT's last complete load, and a load on the lane when its file may have changed. Never waits: a LUT asked
-	 *        for the first time has no volume until its load is done. Null for an empty path.
+	* @brief Render thread. The LUT's last complete load, starting another when its file may have changed. Never waits: a new LUT has no
+	* volume until its load is done. Null for an empty path.
 	 */
 	const CachedLutTexture* EnsureLutLoaded(const std::string& relativePath);
-	/** @brief Render thread. Takes a finished load's result. */
 	static void AdoptLutLoad(CachedLutTexture& entry);
 	void RefreshDiscoveredLuts();
 	void ResolveActiveExternalLuts();

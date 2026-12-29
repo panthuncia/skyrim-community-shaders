@@ -1,7 +1,6 @@
 #pragma once
 
-// GetRenderPasses' LOD fades: the frame's inputs, the object's fade word, and the fade of a decal. Plain values, with no engine type.
-// The shaders' versions are in DCLFObjects.hlsli and must be kept the same as these.
+// GetRenderPasses' LOD fades. DCLFObjects.hlsli has the shaders' versions, which must stay the same.
 
 #include <algorithm>
 #include <cmath>
@@ -10,8 +9,8 @@
 namespace SceneRenderer
 {
 	/**
-	 * @brief Inputs for the draw's specular and envmap LOD fades, as BSFadeNode::OnVisible (AE 105506) and GetRenderPasses (AE 105554) give them.
-	 * DCLF keeps both features at any distance and fades to 0 past the end, which matches a dropped feature. Uploaded to PS b13, c6-c13.
+	 * @brief The specular and envmap LOD fades' inputs, as BSFadeNode::OnVisible (AE 105506) and GetRenderPasses (AE 105554) have them. DCLF
+	 * keeps both features at any distance and fades them to 0, which matches the engine dropping them. Uploaded to PS b13, c6-c13.
 	 */
 	struct LodFadeFrame
 	{
@@ -25,13 +24,12 @@ namespace SceneRenderer
 		float divisors[16]{};         // per LOD type (+0x153 & 0xF), lodAdjust / divisor (AE 390867)
 		// 1 when BSFadeNode::OnVisible updates the metric (AE 390866). Otherwise nodes keep their fades.
 		float fadesOn = 0.0f;
-		// GetRenderPasses' refraction LOD fade thresholds.
 		float refractionStart = 0.0f, refractionEnd = 0.0f;
 		float pad = 0.0f;
 	};
 	static_assert(sizeof(LodFadeFrame) == 128);
 
-	/** @brief GetRenderPasses' decal LOD fade thresholds (fDecalLODFadeStart and End), at PS b13 c15. */
+	/** @brief fDecalLODFadeStart and End, at PS b13 c15. */
 	struct DecalFadeFrame
 	{
 		float start = 0.05f, end = 0.06f;
@@ -47,14 +45,14 @@ namespace SceneRenderer
 	/** @brief The metric per unit from the eye to a decal's own bound, without a fade node: 1 / 30000 (AE 254670, SE 304439). */
 	inline constexpr float kDecalBoundMetric = 1.0f / 30000.0f;
 
-	/** @brief Whether a property's flags make GetRenderPasses fade it as a decal: kDecal or kDynamicDecal, without kNoFade and kMultiIndexSnow. */
+	/** @brief Whether GetRenderPasses fades a property of these flags as a decal: kDecal or kDynamicDecal, without kNoFade and kMultiIndexSnow. */
 	inline constexpr bool DecalLodFades(std::uint64_t a_flags)
 	{
 		constexpr std::uint64_t kDecals = (1ull << 26) | (1ull << 27), kExempt = (1ull << 35) | (1ull << 41);
 		return (a_flags & kDecals) && !(a_flags & kExempt);
 	}
 
-	/** @brief The metric of a fade node (+0x144) whose bound centre is a_centre. */
+	/** @brief A fade node's metric (+0x144). */
 	inline float LodMetric(const LodFadeFrame& a_frame, const float* a_centre, std::uint32_t a_type)
 	{
 		if (a_frame.overridden != 0.0f)
@@ -65,7 +63,7 @@ namespace SceneRenderer
 		return std::sqrt(dx * dx + dy * dy + dz * dz) * scale * a_frame.metricScale;
 	}
 
-	/** @brief The fade at a metric: 1 up to the start, 0 past the end. */
+	/** @brief 1 up to the start, 0 past the end. */
 	inline float LodFadeAt(float a_metric, float a_start, float a_end)
 	{
 		if (a_end < a_metric)
@@ -75,7 +73,7 @@ namespace SceneRenderer
 		return std::clamp((a_metric - a_end) / (a_start - a_end), 0.0f, 1.0f);
 	}
 
-	/** @brief What GetRenderPasses multiplies a decal's alpha by. At 0 it registers no pass. a_node is the fade node row, a_bound the shape's bound. */
+	/** @brief What GetRenderPasses multiplies a decal's alpha by. At 0 it registers no pass. a_node: the fade node row. */
 	inline float DecalLodFade(const LodFadeFrame& a_frame, const DecalFadeFrame& a_decals, const float* a_node, const float* a_bound)
 	{
 		const std::uint32_t word = a_node[3] > 0.0f ? static_cast<std::uint32_t>(a_node[3]) : 0u;

@@ -14,27 +14,21 @@
 
 #	include <atomic>
 #	include <format>
-#	include <mutex>
-#	include <string>
 #	include <cstring>
-#	include <set>
+#	include <string>
 #	include <vector>
 
 /*
- * NvPerf's backend: OpenRenderGraph's Telemetry/NvPerfCapture on the native device's graphics queue, under
- * QueueControl::Boundaries: the profiler's queue calls are made only at its frame boundaries, under the queue's lock
- * (Native::RunOnGraphicsQueue).
+ * NvPerf's backend: OpenRenderGraph's Telemetry/NvPerfCapture on the native device's graphics queue. Under
+ * QueueControl::Boundaries the profiler calls the queue only at its frame boundaries, under the queue's lock (RunOnGraphicsQueue).
  *
  * - Each frame is one profiler pass, with its boundary just before Present.
- * - The graph's passes get their ranges through the graph host's per-pass hooks, and graph-recorded work (DCLF's colour pass
- *   parts) through PushCommandBufferRange.
- * - Ranges record from the capture's arming; its first pass begins the host's frame slots later, once every command
- *   buffer that can execute in it (the graph's epochs are recorded ahead) was recorded while armed. Arming rebuilds the
- *   graph, so recordings kept across frames (a revision's epochs) are recorded again with their ranges, and so does
- *   disarming, so that none carries a session's ranges into the next.
- * - A sample is one armed capture of the profiler; a capture of several samples arms it again after each one.
- * - The profiler measures one nesting level, names the chip at the first capture, and decodes at the last pass's boundary, so
- *   a sample is never seen Decoding.
+ * - Arming and disarming rebuild the graph: recordings kept across frames are recorded again with their ranges, and none carries a
+ *   session's ranges into the next.
+ * - The first pass begins once every command buffer that can execute in it was recorded while armed.
+ * - A capture of several samples arms the profiler again for each.
+ * - The profiler measures one nesting level, and names the chip at the first capture. It decodes at the last pass's boundary, so a
+ *   sample is never seen Decoding.
  */
 namespace GpuCounters::detail
 {
@@ -46,39 +40,23 @@ namespace GpuCounters::detail
 		constexpr const char* kQueueName = "Graphics";
 
 		class VulkanBackend;
-		// The one backend: the graph host keeps callbacks into it until the process ends, so it is never destroyed.
+		// Never destroyed: the graph host keeps callbacks into it.
 		VulkanBackend* g_backend = nullptr;
-		// Set while a capture is armed: the graph's pass ranges and graph-recorded ranges are pushed. Read on the graph
-		// host's recording threads.
+		// Set while a capture is armed. Read on the graph host's recording threads.
 		std::atomic<bool> g_recording{ false };
 
-		// Per recording thread: whether each open graph pass pushed its range (a bit per nesting level, innermost lowest),
-		// so a pass ends its range only when it began one, even when arming changes in between.
+		// Per recording thread: whether each open graph pass pushed its range (a bit per level, innermost lowest). Arming may change
+		// between a pass's begin and end.
 		thread_local std::uint64_t t_passRangeBits = 0;
 		thread_local std::uint32_t t_passRangeDepth = 0;
 
-		// The graph passes that began on another queue (the compute or copy queue) while armed: the profiler measures the
-		// graphics queue alone, so a capture reports them as selected but unmeasured (CaptureResult::otherQueueRanges).
-		std::mutex g_otherQueueMutex;
-		std::set<std::string> g_otherQueueRanges;
-
-		// Frames a capture waits after arming for the graph to record again with its ranges before it fails.
+		// Frames to wait after arming for recordings with ranges.
 		constexpr std::uint64_t kArmTimeoutFrames = 600;
 		constexpr std::uint64_t kNoPass = ~std::uint64_t(0);
 
-		Step Finished(std::string a_error)
-		{
-			return Step{ .finished = true, .error = std::move(a_error) };
-		}
-
 		MetricRequest FromCapture(const gpu_capture::MetricRequest& a_metric)
 		{
-			MetricRequest metric;
-			metric.name = a_metric.name;
-			metric.metricType = a_metric.metricType;
-			metric.rollupOp = a_metric.rollupOp;
-			metric.submetric = a_metric.submetric;
-			return metric;
+			return { a_metric.name, a_metric.metricType, a_metric.rollupOp, a_metric.submetric };
 		}
 
 		class VulkanBackend final : public Backend
@@ -87,7 +65,7 @@ namespace GpuCounters::detail
 			const char* Profiler() const noexcept override { return "Nsight Perf"; }
 			std::vector<MetricRequest> DefaultMetrics() const override { return NvPerfDefaultMetrics(); }
 
-			// The device's queue and the graph host's hooks. Nothing here loads the library.
+			// Does not load the library.
 			void Register(const NativeVulkanDeviceInfo& a_info, org::GraphHost& a_host)
 			{
 				target.backend = rhi::Backend::Vulkan;
@@ -98,26 +76,18 @@ namespace GpuCounters::detail
 				target.getInstanceProcAddr = reinterpret_cast<void*>(a_info.getInstanceProcAddr);
 				target.getDeviceProcAddr = reinterpret_cast<void*>(a_info.getInstanceProcAddr(a_info.instance, "vkGetDeviceProcAddr"));
 				target.name = kQueueName;
-				if (const auto getProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(a_info.getInstanceProcAddr(a_info.instance, "vkGetPhysicalDeviceProperties"))) {
-					VkPhysicalDeviceProperties properties{};
-					getProperties(a_info.physicalDevice, &properties);
-					deviceName = properties.deviceName;
-				}
+				deviceName = VulkanDeviceName(a_info);
 				lead = a_host.FramesInFlight() + 1;
 				host = &a_host;
 
 				g_backend = this;
 				logger::info("[NvPerf] registered on the native device's graphics queue");
-				// The graph's passes: their ranges recorded in their own command lists (under QueueControl::Boundaries a range
-				// only records; the frame boundaries make every queue call). Set now, while no frame executes; until a capture
-				// arms they only test g_recording.
+				// Set now, while no frame executes. Under QueueControl::Boundaries a range only records into its command list.
 				a_host.SetGpuPassRangeCallbacks(
 					[](rhi::CommandList a_commandList, rhi::Queue, const char* a_queueName, const char* a_passName) {
 						const bool recording = g_recording.load(std::memory_order_acquire);
-						if (recording && a_queueName && a_passName && std::strcmp(a_queueName, kQueueName) != 0) {
-							std::lock_guard lock(g_otherQueueMutex);
-							g_otherQueueRanges.emplace(a_passName);
-						}
+						if (recording && a_queueName && a_passName && std::strcmp(a_queueName, kQueueName) != 0)
+							g_backend->NoteOtherQueue(a_passName);
 						const bool pushed = recording && nvperf::PushRange(g_backend->target, rhi::vulkan::get_cmd_list(a_commandList), a_queueName, a_passName);
 						t_passRangeBits = (t_passRangeBits << 1) | (pushed ? 1u : 0u);
 						++t_passRangeDepth;
@@ -145,7 +115,7 @@ namespace GpuCounters::detail
 				}
 				a_device.available = true;
 				nvperf::SetQueueControl(nvperf::QueueControl::Boundaries);
-				// Logs the chip and whether the profiler supports it; the capture itself fails cleanly when it does not.
+				// Logs whether the profiler supports the chip. A capture fails cleanly when it does not.
 				nvperf::LogStartupProbe(target);
 				a_device.gpuSupported = true;
 				return true;
@@ -166,13 +136,13 @@ namespace GpuCounters::detail
 					request.metricType = metric.metricType;
 					request.rollupOp = metric.rollupOp;
 					request.submetric = metric.submetric;
-					// A metric the chip lacks is reported unsupported rather than failing the capture.
+					// A metric the chip lacks is reported, and the capture goes on.
 					request.required = false;
 					configuration.metrics.push_back(std::move(request));
 				}
 				if (!nvperf::ConfigureCapture(configuration, a_error))
 					return false;
-				// The front end writes the one CSV, from the result.
+				// The front end writes the CSV.
 				nvperf::SetCsvPath({});
 				armed = false;
 				return true;
@@ -181,8 +151,8 @@ namespace GpuCounters::detail
 			void PresentBegin(Capture* a_capture) override
 			{
 				++frame;
-				// A capture that ended before the profiler finished: its passes still need their boundaries until it does
-				// (with nothing recording, it fails within a few frames).
+				// A capture that ended early still needs its boundaries until the profiler finishes. With nothing recording, it fails within
+				// a few frames.
 				if (draining) {
 					if (nvperf::CaptureComplete()) {
 						(void)nvperf::TakeCaptureResult();
@@ -192,7 +162,6 @@ namespace GpuCounters::detail
 					}
 					return;
 				}
-				// While a capture is armed, each Present ends the frame's profiler pass and begins the next, in the queue's order.
 				if (a_capture && armed && frame >= firstPassFrame) {
 					FrameBoundary();
 					if (!a_capture->passesPerSample || a_capture->passesSubmitted < a_capture->passesPerSample)
@@ -212,8 +181,8 @@ namespace GpuCounters::detail
 					Collect(a_capture, *result);
 					if (++a_capture.sample >= a_capture.configuration.samples)
 						return Finished({});
-					// The next sample arms once every command buffer recorded under this one (its ranges in it) has executed:
-					// one executing in the next session's passes crashes the profiler.
+					// The next sample arms once every command buffer with this one's ranges has executed: one that executes in the next
+					// session crashes the profiler.
 					nextArmFrame = frame + lead;
 				}
 				if (!armed && frame < nextArmFrame)
@@ -224,14 +193,11 @@ namespace GpuCounters::detail
 						return Finished(error);
 					armed = true;
 					g_recording.store(true, std::memory_order_release);
-					// A revision's epochs (DCLF's) are recorded once and submitted until the revision changes, so recordings
-					// made before arming would execute in the passes without their ranges: a rebuild records them all again,
-					// and the frame after it waits for the new ones, well within the lead.
+					// Recordings kept across frames have no ranges yet.
 					RenderGraph::Builds::Ask({ .all = true }, "NvPerf profiling");
-					// The first pass waits for facts, not a frame count: the rebuild done and ranges recorded into the new
-					// recordings (the graph's epochs record asynchronously, so a fixed lead can measure a frame whose lists
-					// predate the arming: no ranges, or a capture failing within the profiler's 8 frames), then the host's
-					// frame slots for every list recorded before it to have executed.
+					// The first pass waits for the rebuild and for a recorded range, then for the host's frame slots, so that every list recorded
+					// before has executed. Epochs record asynchronously: a fixed wait could measure a frame without ranges, and the profiler gives
+					// up after 8 frames.
 					armGeneration = host->BuildGeneration();
 					armFrame = frame;
 					firstPassFrame = kNoPass;
@@ -239,7 +205,7 @@ namespace GpuCounters::detail
 				}
 				if (firstPassFrame == kNoPass) {
 					if ((frame - armFrame) % 120 == 60)
-						// The graph builds at its owner's build point (DCLF's frame start, in game): none runs on a loading screen or the main menu.
+						// No graph is built on a loading screen or the main menu.
 						logger::info("[NvPerf] waiting for the graph's recordings with ranges: build generation {} (armed at {}), rebuild {}, {} ranges recorded",
 							host->BuildGeneration(), armGeneration, host->RebuildRequested() ? "requested" : "not requested", nvperf::RangesRecordedSinceArm());
 					if (host->BuildGeneration() > armGeneration && nvperf::RangesRecordedSinceArm() > 0)
@@ -250,7 +216,7 @@ namespace GpuCounters::detail
 				}
 				if (frame < firstPassFrame)
 					return Step{ .state = CaptureState::Waiting };
-				// The profiler sizes the sample at its first pass: for the status only.
+				// For the status only: the profiler sizes the sample at its first pass.
 				if (a_capture.sample == 0)
 					a_capture.passesPerSample = nvperf::ScheduledPassCount();
 				return Step{ .state = CaptureState::Capturing };
@@ -265,14 +231,6 @@ namespace GpuCounters::detail
 					(void)nvperf::TakeCaptureResult();
 				else
 					draining = true;
-			}
-
-			std::vector<std::string> TakeOtherQueueRanges() override
-			{
-				std::lock_guard lock(g_otherQueueMutex);
-				std::vector<std::string> taken(g_otherQueueRanges.begin(), g_otherQueueRanges.end());
-				g_otherQueueRanges.clear();
-				return taken;
 			}
 
 			bool CommandBufferRangesActive() const noexcept override
@@ -292,7 +250,6 @@ namespace GpuCounters::detail
 			}
 
 		private:
-			// The frame's pass ends and the next one begins, with the queue locked.
 			void FrameBoundary()
 			{
 				RenderGraph::Engine::Native::RunOnGraphicsQueue(
@@ -305,17 +262,15 @@ namespace GpuCounters::detail
 					this);
 			}
 
-			// Ranges stop recording.
 			void Disarm()
 			{
 				armed = false;
 				g_recording.store(false, std::memory_order_release);
-				// The recordings kept across frames (a revision's epochs) recorded while armed hold this session's ranges: recorded
-				// again, so that none executes in a later session.
+				// Kept recordings hold this session's ranges, which must not execute in a later one.
 				RenderGraph::Builds::Ask({ .all = true }, "NvPerf profiling");
 			}
 
-			// A sample's ranges, in the front end's form; the first sample also names the metrics and the chip.
+			// The first sample also names the metrics and the chip.
 			void Collect(Capture& a_capture, const gpu_capture::CaptureResult& a_result)
 			{
 				auto& result = a_capture.result;
@@ -333,32 +288,24 @@ namespace GpuCounters::detail
 					a_capture.passesPerSample = a_result.scheduledPasses;
 				result.droppedRanges += a_result.droppedRanges;
 				result.droppedTraceBytes += a_result.droppedTraceBytes;
-				for (const auto& range : a_result.ranges) {
-					RangeResult entry;
-					entry.sample = a_capture.sample;
-					entry.name = range.passName;
-					entry.occurrence = range.occurrence;
-					entry.values = range.values;
-					result.rangeResults.push_back(std::move(entry));
-				}
+				for (const auto& range : a_result.ranges)
+					result.rangeResults.push_back({ a_capture.sample, range.passName, range.occurrence, range.values });
 			}
 
-			// Registration.
 			nvperf::QueueTarget target;
 			std::string deviceName;
-			// Frames between arming and the first pass: every command buffer that executes in a pass must have been
-			// recorded while armed, and the graph host records its epochs up to its frame slots ahead.
+			// Frames until every command buffer recorded before has executed: the host records up to its frame slots ahead.
 			std::uint64_t lead = 4;
-			org::GraphHost* host = nullptr;  // the graph host, rebuilt at arming and disarming
+			org::GraphHost* host = nullptr;
 
 			// Render thread.
 			std::uint64_t frame = 0;
 			std::uint64_t firstPassFrame = 0;
 			std::uint64_t armFrame = 0;
 			std::uint64_t armGeneration = 0;  // the host's BuildGeneration at arming
-			std::uint64_t nextArmFrame = 0;   // a capture's next sample arms from this frame
-			bool armed = false;               // ranges record while set
-			bool draining = false;            // a capture ended while the profiler was still armed
+			std::uint64_t nextArmFrame = 0;
+			bool armed = false;
+			bool draining = false;  // a capture ended while the profiler was still armed
 		};
 	}
 

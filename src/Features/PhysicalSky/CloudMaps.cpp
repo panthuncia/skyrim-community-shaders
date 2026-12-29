@@ -41,7 +41,7 @@ namespace
 	using Program = CloudMaps::Program;
 
 	constexpr const char* kClientId = "cs.physical-sky.cloud-maps";
-	// Below the cloud renderer (cs.physical-sky.clouds, 160). Every step reads or writes only its own maps before it.
+	// Below the cloud renderer's 160.
 	constexpr std::int32_t kClientOrder = 150;
 	constexpr std::int32_t kRendererOrder = 160;
 
@@ -49,10 +49,10 @@ namespace
 	{
 		const char* source;
 		const wchar_t* entry;
-		std::uint32_t words;  // the push block, as the shader's resource list gives it
+		std::uint32_t words;  // of the push block
 	};
 
-	// In Program order. The words are the shaders' push blocks (check-dual-target-shaders.py reports them).
+	// In Program order (check-dual-target-shaders.py reports the push blocks' words).
 	constexpr std::array<ProgramDesc, static_cast<std::size_t>(Program::Count)> kPrograms{ {
 		{ "PhysicalSky/NdfNoise.cs.hlsl", L"main", 3 },
 		{ "PhysicalSky/NdfGenerate.cs.hlsl", L"main", 13 },
@@ -67,15 +67,13 @@ namespace
 		{ "PhysicalSky/CloudCrossSection.cs.hlsl", L"main", 9 },
 	} };
 
-	/** @brief A generated map: its graph texture, and whether a manager still holds it. */
 	struct Twin
 	{
 		std::shared_ptr<GraphResources::Resource> resource;
-		std::weak_ptr<const void> held;  // the managers' pointer; expired when none holds the map
+		std::weak_ptr<const void> held;  // expired when no manager holds the map
 		std::uint32_t width = 0, height = 0, mips = 1;
 	};
 
-	/** @brief A file texture as the graph reads it. */
 	struct Import
 	{
 		winrt::com_ptr<ID3D11ShaderResourceView> srv;  // kept, so its address is never reused while cached
@@ -83,41 +81,33 @@ namespace
 		bool array = false;
 	};
 
-	/** @brief One step as it is registered. Two equal descs are the same pass. */
+	/** @brief One registered step. Two equal descs are the same pass. */
 	struct StepDesc
 	{
 		std::string name;
 		std::int32_t order = 0;
 		bool mips = false;
 		Program program = Program::Count;
-		std::vector<Bind> bindings;  // the latch entry holds offset 0 until the registration places it
+		std::vector<Bind> bindings;  // the latch's offset is 0 until the registration places it
 		std::uint32_t latchBytes = 0;
 		std::shared_ptr<Twin> mipsTexture;
-		std::vector<std::shared_ptr<Twin>> twins;  // what the step declares, for its liveness
+		std::vector<std::shared_ptr<Twin>> twins;
 		std::vector<std::shared_ptr<Import>> imports;
-		std::uint64_t serial = 0;  // grows with each change of a step, so a registration holds this one or a newer one
+		std::uint64_t serial = 0;  // grows with each change of a step
 	};
 	using StepPtr = std::shared_ptr<const StepDesc>;
-
-	bool SameBind(const Bind& a_left, const Bind& a_right)
-	{
-		return a_left.kind == a_right.kind && a_left.resource == a_right.resource && a_left.value == a_right.value && a_left.mip == a_right.mip &&
-		       a_left.id == a_right.id && a_left.variant == a_right.variant && a_left.slot == a_right.slot;
-	}
 
 	bool SameStep(const StepDesc& a_left, const StepDesc& a_right)
 	{
 		return a_left.name == a_right.name && a_left.order == a_right.order && a_left.mips == a_right.mips && a_left.program == a_right.program &&
-		       a_left.latchBytes == a_right.latchBytes && a_left.mipsTexture == a_right.mipsTexture &&
-		       std::ranges::equal(a_left.bindings, a_right.bindings, SameBind);
+		       a_left.latchBytes == a_right.latchBytes && a_left.mipsTexture == a_right.mipsTexture && a_left.bindings == a_right.bindings;
 	}
 
-	/** @brief One registration of the client: its steps' gate entries and latch regions. */
 	struct Registration
 	{
 		struct Placed
 		{
-			StepPtr desc;             // the step as this registration holds it
+			StepPtr desc;
 			std::uint32_t entry = 0;  // dispatches only
 			std::uint32_t offset = 0;
 			std::uint32_t bytes = 0;
@@ -128,10 +118,7 @@ namespace
 		std::shared_ptr<org::LatchBlock> latch;
 	};
 
-	/**
-	 * @brief The client's key: every step the generators hold and the twins the client registers (the map set).
-	 * A change of either is a new set, observed as a variable, so the next revision registers the client again.
-	 */
+	/** @brief The client's key: every step the generators hold, and the maps the client registers. */
 	struct StepSet
 	{
 		std::vector<StepPtr> steps;  // in their order inside the client
@@ -140,7 +127,6 @@ namespace
 	};
 	using StepSetKey = std::shared_ptr<const StepSet>;
 
-	/** @brief One step's work waiting for a commit. */
 	struct PendingStep
 	{
 		StepPtr step;
@@ -156,30 +142,26 @@ struct CloudMaps::Impl
 	std::array<org::OwnedDescriptorBinding, static_cast<std::size_t>(Sampler::Count)> samplers;
 	DCLF::GpuTextures::Binding null;
 
-	// The steps the next step set holds, by name. A changed step gets a new desc with a newer serial.
+	// The next step set, by name.
 	std::map<std::string, StepPtr> steps;
 	std::uint64_t stepSerial = 0;
 	bool dirty = false;
 
-	// The client is declared on the sky's and the clouds' toggles and on the step set.
 	RenderGraph::Frame::Observed<StepSetKey> stepSet{ "PhysicalSky.CloudMaps.Steps" };
-	// The set last observed. A set equal to it is not observed again.
 	StepSetKey observedSet;
 	RenderGraph::Frame::DeclaredClient client;
 
-	/** @brief One update's work waiting for a commit. */
 	struct Queued
 	{
 		std::vector<PendingStep> steps;
 		bool sequential = false;
 	};
-	// The work waiting for a commit, by manager, oldest first. Work whose steps a registration does not hold yet waits for the
-	// one that does. Each commit runs at most one update per manager, so one update's steps never mix with another's in a run.
+	// By manager, oldest first. A commit runs at most one update per manager, so the steps of two updates never mix in a run.
 	std::map<std::string, std::deque<Queued>, std::less<>> queues;
-	// Each manager's updates committed to a run so far.
+	// By manager.
 	std::map<std::string, std::uint64_t, std::less<>> committed;
 
-	// Whether the frame's description has the client on. Render thread.
+	// Whether the frame's description has the client on.
 	bool declared = false;
 
 	bool Pending() const
@@ -187,10 +169,7 @@ struct CloudMaps::Impl
 		return std::ranges::any_of(queues, [](const auto& a_entry) { return !a_entry.second.empty(); });
 	}
 
-	/**
-	 * @brief Queues a_work behind a_owner's earlier updates. A plain update replaces the plain update queued last when it has
-	 * every step of that one, since every step rewrites its whole output.
-	 */
+	/** @brief Queues an update. It replaces the one queued last if neither is sequential and it has every step of that one. */
 	void Push(const std::string& a_owner, Queued a_work)
 	{
 		auto& queue = queues[a_owner];
@@ -204,7 +183,6 @@ struct CloudMaps::Impl
 		queue.push_back(std::move(a_work));
 	}
 
-	/** @brief Opens a pending step in this run. */
 	template <class RunRef>
 	static void Run(const Registration& a_registration, const PendingStep& a_pending, const RunRef& a_run)
 	{
@@ -214,8 +192,7 @@ struct CloudMaps::Impl
 			a_registration.latch->Write(a_run, placed.offset, std::as_bytes(std::span(groups)).first((std::min)(groups.size() * sizeof(org::services::GenerateMipsGroups), std::size_t(placed.bytes))));
 			return;
 		}
-		// A newer desc may bind other textures, which this step's groups and constants were not sized for. The submission that
-		// made the newer desc queued its own work for the step, behind this one, so this dispatch is left out.
+		// A newer desc may bind other textures, which these groups and constants don't fit. Its own work is queued behind this one.
 		if (placed.desc->serial != a_pending.step->serial)
 			return;
 		if (!a_pending.constants.empty())
@@ -223,7 +200,7 @@ struct CloudMaps::Impl
 		a_registration.gate->OpenDispatch(placed.entry, a_pending.groups[0], a_pending.groups[1], a_pending.groups[2]);
 	}
 
-	/** @brief At the commit of a run of a_registration. Each manager's oldest update runs once the registration holds all its steps. */
+	/** @brief Runs each manager's oldest update whose steps the registration holds. */
 	void Commit(const Registration& a_registration)
 	{
 		auto* host = RenderGraphRuntime::Get().Host();
@@ -232,7 +209,7 @@ struct CloudMaps::Impl
 		const auto run = org::host::CurrentRun(*host);
 		const auto holds = [&](const PendingStep& a_pending) {
 			const auto found = a_registration.steps.find(a_pending.step->name);
-			// A newer desc of the step serves too: its own work runs after this one, and Run leaves this one's dispatch out.
+			// A newer desc serves too: Run leaves this work's dispatch out, and the newer work follows.
 			return found != a_registration.steps.end() && found->second.desc->serial >= a_pending.step->serial;
 		};
 		for (auto& [owner, queue] : queues) {
@@ -248,20 +225,17 @@ struct CloudMaps::Impl
 
 namespace
 {
-	/** @brief The generated maps' twins, by their resource. Render thread. */
 	std::unordered_map<const GraphResources::Resource*, std::shared_ptr<Twin>>& Twins()
 	{
 		static std::unordered_map<const GraphResources::Resource*, std::shared_ptr<Twin>> s_twins;
 		return s_twins;
 	}
 
-	// Set when a twin is made, so the next EndFrame registers the client with it.
 	bool s_twinsChanged = false;
-	// The twins the latest registration registers. A graph built from now on has them.
+	// Registered by the latest registration.
 	std::unordered_set<const Twin*> s_registeredTwins;
-	// The twins the cloud renderer read through Gather last, which the client registers though no step of its own uses them.
+	// What Gather read last stays registered, though no step uses it.
 	std::unordered_map<const Twin*, std::shared_ptr<Twin>> s_inputTwins;
-	// The file imports Gather read last. They stay while it reads them, though no step uses them.
 	std::unordered_set<const Import*> s_inputImports;
 
 	std::unordered_map<const ID3D11ShaderResourceView*, std::shared_ptr<Import>>& Imports()
@@ -276,7 +250,7 @@ namespace
 		return found != Twins().end() ? found->second : nullptr;
 	}
 
-	/** @brief A name no live twin has: the graph registers resources by name. */
+	/** @brief A name no live twin has, as the graph registers resources by name. */
 	std::string UniqueName(const char* a_name)
 	{
 		std::string base = a_name ? a_name : "PhysicalSky::CloudMap";
@@ -286,7 +260,6 @@ namespace
 		return name;
 	}
 
-	/** @brief Drops twins no manager holds any more. Their graph resources live on in older graphs until those are gone. */
 	void PruneTwins()
 	{
 		std::erase_if(Twins(), [](const auto& a_entry) {
@@ -294,11 +267,10 @@ namespace
 		});
 	}
 
-	/** @brief Keeps a_map as a twin. @return The managers' pointer to it. */
 	template <class T>
 	std::shared_ptr<const T> Remember(std::shared_ptr<T> a_map)
 	{
-		// A count of its own, so the graph's references do not count as a manager's.
+		// A count of its own, so the graph's references are not counted as a manager's.
 		std::shared_ptr<const T> held(a_map.get(), [a_map](const T*) {});
 		auto twin = std::make_shared<Twin>();
 		twin->held = held;
@@ -311,15 +283,7 @@ namespace
 		return held;
 	}
 
-	UINT FullChain(UINT a_width, UINT a_height, UINT a_depth = 1)
-	{
-		return static_cast<UINT>(std::bit_width((std::max)({ a_width, a_height, a_depth, 1u })));
-	}
-
-	/**
-	* @brief A file texture as a graph handle, imported once. Empty, logged, when it cannot be: a preset can name any file, so one the
-	* graph can't take must not end the game.
-	*/
+	/** @brief A file texture's import. Empty, logged, when the graph can't take it: a preset can name any file. */
 	std::shared_ptr<Import> ImportOf(ID3D11ShaderResourceView* a_srv)
 	{
 		auto& imports = Imports();
@@ -332,12 +296,11 @@ namespace
 		auto entry = std::make_shared<Import>();
 		entry->srv.copy_from(a_srv);
 		const auto name = std::format("PhysicalSky::CloudFile{}", imports.size());
-		const bool plain2D = view.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2D;
-		if (plain2D) {
+		if (view.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2D) {
 			auto texture = resource.try_as<ID3D11Texture2D>();
 			entry->texture = texture ? FrameAnchors::ImportTexture("cs.d3d11." + name, { .texture = texture.get(), .srv = a_srv, .immutable = true }) : FrameAnchors::Texture{};
 		} else {
-			// ImportTexture takes 2D textures only. An array or a volume loaded from a file is immutable, so the graph reads it as it is.
+			// ImportTexture takes 2D textures only. An array or a volume from a file is immutable, so the graph reads it as it is.
 			entry->array = view.ViewDimension == D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
 			if (auto exempt = RenderGraph::Engine::Native::ImmutableTextureOf(resource.get(), view.Format))
 				entry->texture = FrameAnchors::Texture(std::move(exempt));
@@ -350,7 +313,6 @@ namespace
 		return entry;
 	}
 
-	/** @brief Drops the imports no step holds and Gather did not read last. */
 	void PruneImports(const std::map<std::string, StepPtr>& a_steps)
 	{
 		std::unordered_set<const Import*> held = s_inputImports;
@@ -362,13 +324,13 @@ namespace
 		});
 	}
 
-	/** @brief A texture as a graph handle: a twin's, or a file texture's import. Null for an empty one. a_ok is false when it has none. */
+	/** @brief A texture's graph handle, null for an empty one. Clears a_ok when it can't have one. */
 	FrameAnchors::Texture HandleOf(const CloudTexture& a_texture, bool& a_ok)
 	{
 		if (!a_texture)
 			return {};
 		if (const auto twin = TwinOf(a_texture)) {
-			// A twin the latest registration does not register is in no graph yet: the next registers it.
+			// The next registration adds a twin that the latest one lacks.
 			s_inputTwins.emplace(twin.get(), twin);
 			if (!s_registeredTwins.contains(twin.get())) {
 				a_ok = false;
@@ -385,41 +347,37 @@ namespace
 	}
 }
 
+namespace
+{
+	template <class Texture, class Desc>
+	std::shared_ptr<const Texture> MakeMap(Desc a_desc, UINT a_depth, const char* a_name, bool a_array = false)
+	{
+		a_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		a_desc.MiscFlags = a_desc.CPUAccessFlags = 0;
+		a_desc.Usage = D3D11_USAGE_DEFAULT;
+		if (!a_desc.MipLevels)
+			a_desc.MipLevels = static_cast<UINT>(std::bit_width((std::max)({ a_desc.Width, a_desc.Height, a_depth, 1u })));
+		const auto name = UniqueName(a_name);
+		auto twin = std::make_shared<Texture>(a_desc, name,
+			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV, .array = a_array });
+		if (!twin->D3D11())
+			RenderGraph::Fatal(CloudMaps::kName, fmt::format("{} could not be made on the render graph", name));
+		return Remember(std::move(twin));
+	}
+}
+
 CloudMap2D CloudMaps::MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, bool a_array)
 {
-	D3D11_TEXTURE2D_DESC desc = a_desc;
-	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-	desc.MiscFlags = desc.CPUAccessFlags = 0;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	if (!desc.MipLevels)
-		desc.MipLevels = FullChain(desc.Width, desc.Height);
-	const auto name = UniqueName(a_name);
-	auto twin = std::make_shared<GraphResources::Texture2D>(desc, name,
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV, .array = a_array });
-	if (!twin->D3D11())
-		Fatal(fmt::format("{} could not be made on the render graph", name));
-	return Remember(std::move(twin));
+	return MakeMap<GraphResources::Texture2D>(a_desc, 1, a_name, a_array);
 }
 
 CloudMap3D CloudMaps::MakeTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, const char* a_name)
 {
-	D3D11_TEXTURE3D_DESC desc = a_desc;
-	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-	desc.MiscFlags = desc.CPUAccessFlags = 0;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	if (!desc.MipLevels)
-		desc.MipLevels = FullChain(desc.Width, desc.Height, desc.Depth);
-	const auto name = UniqueName(a_name);
-	auto twin = std::make_shared<GraphResources::Texture3D>(desc, name,
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV });
-	if (!twin->D3D11())
-		Fatal(fmt::format("{} could not be made on the render graph", name));
-	return Remember(std::move(twin));
+	return MakeMap<GraphResources::Texture3D>(a_desc, a_desc.Depth, a_name);
 }
 
 void CloudMaps::Setup(const PhysicalSky& a_feature)
 {
-	// Once a session.
 	if (!BeginSetup())
 		return;
 	auto next = std::make_shared<Impl>();
@@ -435,7 +393,6 @@ void CloudMaps::Setup(const PhysicalSky& a_feature)
 	if (!std::ranges::all_of(next->samplers, [](const auto& a_sampler) { return static_cast<bool>(a_sampler); }))
 		Fatal("the samplers could not be made");
 	using namespace RenderGraph::Frame;
-	// The registration of a step set, made when a revision starts.
 	const auto makeClient = [](const std::shared_ptr<Impl>& a_state, const StepSet& a_set, FrameAnchors::ClientDesc& a_client) {
 		auto registration = std::make_shared<Registration>();
 		std::uint32_t entries = 0, bytes = 0;
@@ -454,7 +411,6 @@ void CloudMaps::Setup(const PhysicalSky& a_feature)
 		registration->latch = RenderGraph::MakeLatch(std::format("{}.latch", kClientId), (std::max)(bytes, 16u));
 
 		namespace AnchorPasses = RenderGraph::AnchorPasses;
-		// Every step stays below the cloud renderer's order.
 		const auto base = (std::min)(kClientOrder, kRendererOrder - 1 - static_cast<std::int32_t>(a_set.steps.size()));
 		AnchorPasses::Builder builder(FrameAnchors::Anchor::Prepass, kClientId, base, registration->latch, registration->gate);
 		for (const auto& step : a_set.steps) {
@@ -475,23 +431,19 @@ void CloudMaps::Setup(const PhysicalSky& a_feature)
 					.gate = placed.entry });
 			}
 		}
-		if (builder.Failed())
-			Fatal(builder.Failure());
 		std::vector<std::shared_ptr<GraphResources::Resource>> resources;
 		for (const auto& twin : a_set.twins)
 			resources.push_back(twin->resource);
 
-		a_client = {};
 		a_client.id = kClientId;
-		a_client.passes = builder.Take();
+		a_client.passes = builder.TakeOrFatal(kName);
 		a_client.gates = { registration->gate };
 		a_client.registerResources = [resources = std::move(resources)](org::RenderGraph& a_graph) {
 			for (const auto& resource : resources)
 				resource->Register(a_graph);
 		};
 		const std::weak_ptr<Impl> weak = a_state;
-		// The maps rarely change. In the other frames the passes record only their barriers, and the stage's builds leave them out
-		// after a while. Work submitted after a frame started waits for the next one.
+		// The maps rarely change. In the other frames the passes record only their barriers. Work submitted after a frame started waits.
 		a_client.declared = [weak] {
 			const auto state = weak.lock();
 			return state && (state->declared = state->Pending());
@@ -526,7 +478,6 @@ void CloudMaps::Setup(const PhysicalSky& a_feature)
 			if (!state)
 				return false;
 			makeClient(state, *a_set, a_client);
-			// A graph built from now on registers these.
 			s_registeredTwins = a_set->twinSet;
 			return true;
 		});
@@ -539,7 +490,6 @@ void CloudMaps::Submit(Work a_work)
 	if (!IsActive())
 		return;
 	auto& state = *impl;
-	// The steps the work needs, as they would be registered.
 	std::vector<StepDesc> needed;
 	std::vector<PendingStep> work;
 	std::string missing;
@@ -590,10 +540,7 @@ void CloudMaps::Submit(Work a_work)
 			}
 		}
 		needed.push_back(std::move(step));
-		PendingStep pending;
-		pending.constants = std::move(dispatch.constants);
-		pending.groups = dispatch.groups;
-		work.push_back(std::move(pending));
+		work.push_back({ {}, std::move(dispatch.constants), dispatch.groups });
 	}
 	for (const auto& mips : a_work.mips) {
 		StepDesc step{ .name = mips.step, .order = mips.order, .mips = true };
@@ -607,10 +554,9 @@ void CloudMaps::Submit(Work a_work)
 		needed.push_back(std::move(step));
 		work.push_back({});
 	}
-	// A file texture used as a map, or one that cannot be imported, is a defect.
 	if (!missing.empty())
 		Fatal(missing);
-	// New or changed steps make a new step set at EndFrame. Their work waits for the registration that holds them.
+	// EndFrame makes a new step set of new or changed steps. Their work waits for its registration.
 	for (std::size_t i = 0; i < needed.size(); ++i) {
 		auto& step = needed[i];
 		auto found = state.steps.find(step.name);
@@ -651,12 +597,11 @@ void CloudMaps::EndFrame()
 	state.dirty = false;
 	s_twinsChanged = false;
 	PruneTwins();
-	// Steps whose maps are gone are dropped, then the imports nothing holds.
 	std::erase_if(state.steps, [](const auto& a_entry) {
 		return std::ranges::any_of(a_entry.second->twins, [](const auto& a_twin) { return !Twins().contains(a_twin->resource.get()); });
 	});
 	PruneImports(state.steps);
-	// Work for a dropped step writes maps that are gone, and no registration would hold it.
+	// No registration would hold a dropped step's work.
 	for (auto& [owner, queue] : state.queues)
 		std::erase_if(queue, [&](const Impl::Queued& a_queued) {
 			return std::ranges::any_of(a_queued.steps, [&](const PendingStep& a_pending) { return !state.steps.contains(a_pending.step->name); });
@@ -666,8 +611,7 @@ void CloudMaps::EndFrame()
 	for (const auto& [name, step] : state.steps)
 		next->steps.push_back(step);
 	std::ranges::stable_sort(next->steps, [](const StepPtr& a_left, const StepPtr& a_right) { return a_left->order < a_right->order; });
-	// The twins the steps use, and those only the cloud renderer reads (the voxel lighting, the current noise).
-	// A twin nothing uses stays out: an idle one of a ping-pong pair would enter the graph with no state to start from.
+	// The maps that the steps use or the cloud renderer reads. An idle one of a ping-pong pair would enter the graph with no state.
 	const auto add = [&](const std::shared_ptr<Twin>& a_twin) {
 		if (a_twin && Twins().contains(a_twin->resource.get()) && next->twinSet.insert(a_twin.get()).second)
 			next->twins.push_back(a_twin);
@@ -679,12 +623,10 @@ void CloudMaps::EndFrame()
 	}
 	for (const auto& [_, twin] : s_inputTwins)
 		add(twin);
-	// Gather flags a twin each frame until a registration holds it. A set that holds the same steps and twins as the one already
-	// observed is no change: observing it again would restage the pending revision every frame, and it would never be adopted.
+	// Observing an equal set again would restage the pending revision every frame, and it would never be adopted.
 	if (const auto& last = state.observedSet; last && last->steps == next->steps && last->twinSet == next->twinSet)
 		return;
 	logger::info("[ORG] Physical Sky cloud maps: a step set of {} steps and {} twins for the next revision", next->steps.size(), next->twins.size());
-	// The next revision registers it (the client's key).
 	state.observedSet = next;
 	state.stepSet.Observe(StepSetKey(std::move(next)));
 }
@@ -740,7 +682,7 @@ bool CloudInputs::Gather(const PhysicalSky& a_feature, Inputs& a_out)
 		a_out.voxelNoise = HandleOf(bindings[VoxelCloudManager::kAssetSlots * 2], ok);
 		a_out.voxelLighting = HandleOf(voxel.Lighting(), ok);
 	}
-	// The shaders read one voxel noise volume: with this setting the NDF clouds' replaces the voxel clouds' binding.
+	// The shaders read one voxel noise volume, and this setting gives it to the NDF clouds.
 	if (settings.cloudNoise.useVoxelNoise)
 		a_out.voxelNoise = HandleOf(voxel.LoadedNoise(), ok);
 	if (!ok)

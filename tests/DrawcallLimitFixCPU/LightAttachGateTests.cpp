@@ -1,20 +1,9 @@
 // The light attach gate: an unchanged light is walked again within the refresh interval, however far the frame count moves between two visits.
-
+#include "Check.h"
 #include "Features/LightLimitFix/LightAttachGate.h"
-
-#include <cstdio>
-#include <cstdlib>
 
 namespace
 {
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "LightAttachGateTests: %s\n", a_what);
-		std::abort();
-	}
-
 	constexpr std::uint32_t kRefresh = 60;
 
 	void RefreshesAtEveryStep(std::uint64_t a_step)
@@ -58,6 +47,4 @@ int main()
 	for (const std::uint64_t step : { 1, 2, 3, 7, 60, 61 })
 		RefreshesAtEveryStep(step);
 	WalksOnlyWhenDue();
-	std::puts("LightAttachGateTests: passed");
-	return 0;
 }

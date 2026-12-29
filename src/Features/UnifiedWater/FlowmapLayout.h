@@ -91,10 +91,9 @@ namespace WaterFlowmapLayout
 	}
 
 	/**
-	 * @brief Where a packed flowmap keeps its cells. Most cells of a world have no flow, so only the different tiles are stored.
-	 * The texture's first row starts with the signature. The rows after it are the index: one texel per cell, from the top row of
-	 * cells down, with the tile's column in R, its row in G, and A set when the cell has a tile. The tiles start at the
-	 * next multiple of TexelsPerCell. Water.hlsl reads this layout (FlowmapTexel).
+	 * @brief The layout Water.hlsl reads (FlowmapTexel): only the different tiles, since most cells have no flow. The first row starts with
+	 * the signature. The rows after it are the index, one texel per cell from the top row of cells down: the tile's column in R, its row
+	 * in G, and A set when the cell has one. The tiles start at the next multiple of TexelsPerCell.
 	 */
 	struct Packing
 	{
@@ -106,7 +105,7 @@ namespace WaterFlowmapLayout
 	constexpr std::uint32_t MaxTilesPerAxis = 255;                              // what an index texel can name
 	constexpr std::array<std::uint8_t, 4> Signature{ 0x46, 0x4C, 0x4F, 0x57 };  // B, G, R, A
 
-	/** @brief The packing of a_tiles tiles for a map of a_cellsX by a_cellsY cells, or nullopt when a texture can't hold them. */
+	/** @brief Nullopt when a texture can't hold the tiles. */
 	constexpr std::optional<Packing> Pack(std::uint32_t a_tiles, std::int32_t a_cellsX, std::int32_t a_cellsY) noexcept
 	{
 		if (!a_tiles || !ValidCells(a_cellsX, a_cellsY))
@@ -127,7 +126,6 @@ namespace WaterFlowmapLayout
 		return packing;
 	}
 
-	/** @brief Whether a texture of this size can be the packed flowmap of a map of a_cellsX by a_cellsY cells. */
 	constexpr bool MatchesTexture(std::uint64_t a_width, std::uint64_t a_height, std::int32_t a_cellsX, std::int32_t a_cellsY) noexcept
 	{
 		const auto least = Pack(1, a_cellsX, a_cellsY);

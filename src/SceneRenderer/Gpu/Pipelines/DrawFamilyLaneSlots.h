@@ -1,7 +1,6 @@
 #pragma once
 
-// The pipeline lane's part of each draw family's fixed slot. The rest is in SceneRenderer/Render/DrawFamilies/FamilySlots.h.
-// It lives here, below the render layer, so ShaderPrograms and DrawPipelines can read it.
+// The pipeline lane's part of each draw family's slot, below the render layer, whose FamilySlots.h has the rest.
 
 #include "SceneRenderer/Api/DrawFamilies.h"
 
@@ -13,7 +12,6 @@ namespace SceneRenderer
 {
 	inline constexpr std::size_t kDrawFamilyLanes = static_cast<std::size_t>(Api::DrawFamily::Count);
 
-	/** @brief A draw family's lane slot. */
 	struct DrawFamilyLaneSlot
 	{
 		Api::DrawFamily family;
@@ -32,7 +30,7 @@ namespace SceneRenderer
 
 	constexpr const DrawFamilyLaneSlot& DrawFamilyLaneSlotOf(Api::DrawFamily a_family) { return kDrawFamilyLaneSlots[static_cast<std::size_t>(a_family)]; }
 
-	/** @brief The draw family whose forward flags a_flags carry, or Count for a Lighting key. */
+	/** @brief Count for a Lighting key. */
 	constexpr Api::DrawFamily ForwardFamilyOf(std::uint32_t a_flags)
 	{
 		for (const auto& slot : kDrawFamilyLaneSlots)

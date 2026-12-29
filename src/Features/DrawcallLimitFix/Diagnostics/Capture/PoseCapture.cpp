@@ -55,7 +55,6 @@ namespace PoseCapture
 		constexpr std::uint32_t kPlayer = 0x14;
 		constexpr std::size_t kRecentHashes = 16;
 
-		/** @brief A palette block of a recorded skin. */
 		struct Block
 		{
 			std::uint32_t offset = 0;
@@ -63,7 +62,6 @@ namespace PoseCapture
 			std::uint32_t skin = 0;
 		};
 
-		// A render's block's flags in the file.
 		enum BlockFlags : std::uint8_t
 		{
 			kBlending = 1 << 0,       // a presentation blend entry drew it
@@ -79,6 +77,8 @@ namespace PoseCapture
 		{
 			std::uintptr_t world = 0;  // the world transform's address: a tree entry's or a node's
 			bool named = false;
+			std::array<std::uint32_t, kFloatsPerBone> last{};  // its last written words, which the next sample XORs with
+			std::uint32_t stamp = 0;                           // the sample that took it last
 		};
 		struct Actor
 		{
@@ -87,23 +87,21 @@ namespace PoseCapture
 			const void* ref = nullptr;
 			std::vector<Bone> bones;
 			ankerl::unordered_dense::map<std::uintptr_t, std::uint32_t> boneOf;
-			std::vector<std::array<std::uint32_t, kFloatsPerBone>> last;  // each bone's last written words, which the next sample XORs with
-			std::vector<std::uint32_t> stamp;                             // the sample that took each bone last
 			std::uint32_t stamps = 0;
 			bool pendingNames = false;
 		};
-		struct SkinKey
+		/** @brief A key of N engine objects' addresses, which are only compared. */
+		template <std::size_t N>
+		using PointersKey = std::array<const void*, N>;
+		struct PointersHash
 		{
-			const void* geometry;
-			const void* partition;
-			const void* instance;
-			bool operator==(const SkinKey&) const = default;
-		};
-		struct SkinKeyHash
-		{
-			std::size_t operator()(const SkinKey& a_key) const noexcept
+			template <std::size_t N>
+			std::size_t operator()(const PointersKey<N>& a_key) const noexcept
 			{
-				return static_cast<std::size_t>(Util::Fnv1a{}.Mix(a_key.geometry).Mix(a_key.partition).Mix(a_key.instance).Value());
+				Util::Fnv1a hash;
+				for (const void* pointer : a_key)
+					hash.Mix(pointer);
+				return static_cast<std::size_t>(hash.Value());
 			}
 		};
 		struct Skin
@@ -112,31 +110,18 @@ namespace PoseCapture
 			std::vector<std::uint32_t> bones;  // actor bone ids, in the skin's bone order
 			std::deque<std::uint64_t> recent;  // the last record palettes' hashes
 		};
-		struct MeshKey
-		{
-			const void* partition;
-			const void* data;
-			bool operator==(const MeshKey&) const = default;
-		};
-		struct MeshKeyHash
-		{
-			std::size_t operator()(const MeshKey& a_key) const noexcept { return static_cast<std::size_t>(Util::Fnv1a{}.Mix(a_key.partition).Mix(a_key.data).Value()); }
-		};
 
-		struct State
+		/** @brief What a capture holds, under State::lock. */
+		struct Recorded
 		{
-			std::mutex lock;
 			std::vector<std::byte> out;
 			bool full = false;
 			std::uint32_t update = 0;
 			ankerl::unordered_dense::map<const void*, Actor> actors;
 			std::uint32_t actorCount = 0;
-			ankerl::unordered_dense::map<MeshKey, std::uint32_t, MeshKeyHash> meshes;
-			ankerl::unordered_dense::map<SkinKey, std::uint32_t, SkinKeyHash> skinOf;
-			ankerl::unordered_dense::map<std::pair<const void*, const void*>, std::uint32_t, decltype([](const std::pair<const void*, const void*>& a_key) noexcept {
-				return static_cast<std::size_t>(Util::Fnv1a{}.Mix(a_key.first).Mix(a_key.second).Value());
-			})>
-				skinByGeometry;  // (geometry, partition) -> the newest skin id
+			ankerl::unordered_dense::map<PointersKey<2>, std::uint32_t, PointersHash> meshes;          // by partition and skin data
+			ankerl::unordered_dense::map<PointersKey<3>, std::uint32_t, PointersHash> skinOf;          // by geometry, partition and skin instance
+			ankerl::unordered_dense::map<PointersKey<2>, std::uint32_t, PointersHash> skinByGeometry;  // by geometry and partition, the newest skin id
 			std::vector<Skin> skins;
 			ankerl::unordered_dense::map<std::uint32_t, Block> blocks;  // by offset
 			bool haveFocus = false;
@@ -147,6 +132,10 @@ namespace PoseCapture
 			std::array<std::uint64_t, 5> samples{};
 			std::uint64_t renders = 0, renderBlocksTotal = 0, rowsStored = 0, missingVertices = 0;
 			ankerl::unordered_dense::set<const void*> refused;  // actors out of range or past kMaxActors at some record
+		};
+		struct State : Recorded
+		{
+			std::mutex lock;
 			// The hooks' cost.
 			std::atomic<std::uint64_t> recordNs{ 0 }, captureNs{ 0 }, blockNs{ 0 }, renderNs{ 0 }, recordMaxNs{ 0 }, captureMaxNs{ 0 }, renderMaxNs{ 0 };
 			std::atomic<std::uint64_t> recordCalls{ 0 }, renderCalls{ 0 };
@@ -172,7 +161,7 @@ namespace PoseCapture
 			}
 		};
 
-		// ---- Writing chunks. Under State::lock. ----
+		// Writing chunks: all under State::lock.
 
 		void Put(std::vector<std::byte>& a_out, const void* a_data, std::size_t a_size)
 		{
@@ -203,6 +192,20 @@ namespace PoseCapture
 			const auto length = static_cast<std::uint32_t>(a_out.size() - a_at);
 			std::memcpy(a_out.data() + a_at - sizeof(std::uint32_t), &length, sizeof(length));
 		}
+		/** @brief Each value's bytes, one after the other. Their types are the file's format. */
+		template <class... T>
+		void PutAll(std::vector<std::byte>& a_out, const T&... a_values)
+		{
+			(Put(a_out, a_values), ...);
+		}
+		/** @brief A whole chunk of the values. */
+		template <class... T>
+		void PutChunk(std::vector<std::byte>& a_out, Tag a_tag, const T&... a_values)
+		{
+			const auto at = Open(a_out, a_tag);
+			PutAll(a_out, a_values...);
+			Close(a_out, at);
+		}
 		/** @brief Whether more may be written. Past kMaxBytes the section stops growing and says so. */
 		bool Room(State& a_s)
 		{
@@ -212,8 +215,8 @@ namespace PoseCapture
 		}
 
 		/**
-		 * @brief Writes a_words (whole 32-bit words) as 4 byte planes: every word's lowest byte, then the next. A transform's high bytes change
-		 * least, so after the XOR with the last sample they are mostly zero and the zip's deflate takes them.
+		 * @brief Writes a_words as 4 byte planes: every word's lowest byte, then the next. A transform's high bytes change least, so after the
+		 * XOR with the last sample they are mostly zero and compress well.
 		 */
 		void PutPlanes(std::vector<std::byte>& a_out, std::span<const std::uint32_t> a_words)
 		{
@@ -236,7 +239,7 @@ namespace PoseCapture
 		{
 			const auto* data = a_skin.skinData.get();
 			const auto* partition = a_skin.skinPartition.get();
-			const MeshKey key{ partition, data };
+			const PointersKey<2> key{ partition, data };
 			if (const auto it = a_s.meshes.find(key); it != a_s.meshes.end())
 				return it->second;
 			const auto id = static_cast<std::uint32_t>(a_s.meshes.size());
@@ -248,20 +251,17 @@ namespace PoseCapture
 			Put(out, bones);
 			for (std::uint32_t b = 0; b < bones; ++b)
 				Put(out, &data->GetBoneDataSkinToBone(b), kFloatsPerBone * sizeof(float));
-			// The vertices as CS draws them: the partitions share one vertex buffer, whose CPU copy every partition's renderer data holds.
+			// The partitions share one vertex buffer, whose CPU copy every partition's renderer data holds.
 			const RE::BSGraphics::TriShape* shape = partition && partition->numPartitions ? partition->partitions[0].buffData : nullptr;
 			const std::uint64_t desc = shape ? std::bit_cast<std::uint64_t>(shape->vertexDesc) : 0u;
 			const std::uint32_t stride = static_cast<std::uint32_t>(desc & 0xFu) * 4u;
 			const std::uint32_t vertices = partition && shape && shape->rawVertexData && stride ? partition->vertexCount : 0u;
 			if (!vertices)
 				++a_s.missingVertices;
-			Put(out, desc);
-			Put(out, vertices);
-			Put(out, stride);
+			PutAll(out, desc, vertices, stride);
 			if (vertices)
 				Put(out, shape->rawVertexData, std::size_t(vertices) * stride);
-			// A dynamic shape (a face with its morphs) keeps its positions apart, a float4 each, and its vertices have none: they are taken
-			// as they are now, under the shape's lock as its writers hold it.
+			// A dynamic shape (a face with its morphs) keeps its positions apart from its vertices, a float4 each. Its writers hold its lock.
 			std::uint32_t dynamicCount = 0;
 			auto* dynamic = const_cast<RE::BSGeometry&>(a_geometry).AsDynamicTriShape();
 			std::optional<RE::BSSpinLockGuard> guard;
@@ -279,8 +279,7 @@ namespace PoseCapture
 			Put(out, partitions);
 			for (std::uint32_t p = 0; p < partitions; ++p) {
 				const auto& part = partition->partitions[p];
-				// The index list the partition draws (its renderer data's), into the shared vertices. Its triList counts in the
-				// partition's own vertex map.
+				// The renderer data's indices name the shared vertices. triList would name the partition's own vertex map.
 				const std::uint16_t* indices = part.buffData ? part.buffData->rawIndexData : nullptr;
 				const std::uint32_t triangles = indices ? part.triangles : 0u;
 				Put(out, triangles);
@@ -301,16 +300,10 @@ namespace PoseCapture
 			if (const auto it = a_actor.boneOf.find(a_world); it != a_actor.boneOf.end())
 				return it->second;
 			const auto id = static_cast<std::uint32_t>(a_actor.bones.size());
-			a_actor.bones.push_back({ a_world, false });
+			a_actor.bones.push_back({ .world = a_world });
 			a_actor.boneOf.emplace(a_world, id);
-			a_actor.last.emplace_back();
-			a_actor.stamp.push_back(0);
 			a_actor.pendingNames = true;
-			const auto at = Open(a_s.out, kBone);
-			Put(a_s.out, a_actor.id);
-			Put(a_s.out, id);
-			Put(a_s.out, static_cast<std::uint64_t>(a_world));
-			Close(a_s.out, at);
+			PutChunk(a_s.out, kBone, a_actor.id, id, static_cast<std::uint64_t>(a_world));
 			return id;
 		}
 
@@ -329,7 +322,7 @@ namespace PoseCapture
 			for (std::uint32_t b = 0; b < bones; ++b)
 				if (!skin->boneWorldTransforms[b])  // lifetime-ok: the caller checked that they are readable
 					return ~0u;
-			const SkinKey key{ &a_geometry, skin->skinPartition.get(), skin };
+			const PointersKey<3> key{ &a_geometry, skin->skinPartition.get(), skin };
 			if (const auto it = a_s.skinOf.find(key); it != a_s.skinOf.end())
 				return it->second;
 			const auto mesh = MeshOf(a_s, a_geometry, *skin);
@@ -343,11 +336,7 @@ namespace PoseCapture
 			a_s.skinByGeometry[{ &a_geometry, skin->skinPartition.get() }] = id;
 			auto& out = a_s.out;
 			const auto at = Open(out, kSkin);
-			Put(out, id);
-			Put(out, a_actor.id);
-			Put(out, mesh);
-			Put(out, a_s.update);
-			Put(out, static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&a_geometry)));
+			PutAll(out, id, a_actor.id, mesh, a_s.update, static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&a_geometry)));
 			PutString(out, a_geometry.name.c_str());
 			Put(out, bones);
 			Put(out, entry.bones.data(), entry.bones.size() * sizeof(std::uint32_t));
@@ -376,35 +365,23 @@ namespace PoseCapture
 					continue;
 				const auto& bones = a_s.skins[skin.skin].bones;
 				for (std::size_t b = 0; b < bones.size(); ++b) {
-					const auto id = bones[b];
-					if (a_actor.stamp[id] == stamp)
+					auto& bone = a_actor.bones[bones[b]];
+					if (bone.stamp == stamp)
 						continue;
-					a_actor.stamp[id] = stamp;
-					t_ids.push_back(id);
+					bone.stamp = stamp;
+					t_ids.push_back(bones[b]);
 					std::array<std::uint32_t, kFloatsPerBone> words;
 					std::memcpy(words.data(), skin.instance->boneWorldTransforms[b], sizeof(words));  // lifetime-ok: SkinOf read them under the same lock
-					auto& last = a_actor.last[id];
-					for (std::size_t w = 0; w < kFloatsPerBone; ++w) {
-						t_words.push_back(words[w] ^ last[w]);
-						last[w] = words[w];
-					}
+					for (std::size_t w = 0; w < kFloatsPerBone; ++w)
+						t_words.push_back(words[w] ^ bone.last[w]);
+					bone.last = words;
 				}
 			}
 			auto& out = a_s.out;
 			const auto at = Open(out, kSample);
-			Put(out, a_s.update);
-			Put(out, a_stage);
-			Put(out, a_clock);
-			Put(out, a_seq);
-			Put(out, a_actor.id);
-			Put(out, Util::SteadyNowNs());
-			Put(out, a_position);
-			Put(out, static_cast<std::uint16_t>(a_skins.size()));
-			for (const auto& skin : a_skins) {
-				Put(out, skin.skin);
-				Put(out, skin.flags);
-				Put(out, skin.palette);
-			}
+			PutAll(out, a_s.update, a_stage, a_clock, a_seq, a_actor.id, Util::SteadyNowNs(), a_position, static_cast<std::uint16_t>(a_skins.size()));
+			for (const auto& skin : a_skins)
+				PutAll(out, skin.skin, skin.flags, skin.palette);
 			Put(out, static_cast<std::uint32_t>(t_ids.size()));
 			Put(out, t_ids.data(), t_ids.size() * sizeof(std::uint32_t));
 			PutPlanes(out, t_words);
@@ -430,15 +407,11 @@ namespace PoseCapture
 			actor.ref = &a_ref;
 			auto& out = a_s.out;
 			const auto at = Open(out, kActor);
-			Put(out, actor.id);
-			Put(out, actor.formID);
-			Put(out, static_cast<std::uint8_t>(player));
+			PutAll(out, actor.id, actor.formID, static_cast<std::uint8_t>(player));
 			PutString(out, NameOf(a_ref));
 			Close(out, at);
 			return &actor;
 		}
-
-		// ---- Bone names, at the capture, on the main thread. ----
 
 		struct Found
 		{
@@ -486,16 +459,13 @@ namespace PoseCapture
 				const auto it = a_found.find(a_actor.bones[id].world);
 				const Found none{ "", 0, 0 };
 				const auto& found = it != a_found.end() ? it->second : none;
-				// The parent joins the table: ancestors of a skin's bones are named and kept, whether or not a skin names them.
+				// Ancestors of a skin's bones are named and kept, whether or not a skin names them.
 				std::int32_t parent = -1;
 				if (found.parent && a_found.contains(found.parent))
 					parent = static_cast<std::int32_t>(BoneOf(a_s, a_actor, found.parent));
 				auto& out = a_s.out;
 				const auto at = Open(out, kBoneName);
-				Put(out, a_actor.id);
-				Put(out, id);
-				Put(out, parent);
-				Put(out, found.kind);
+				PutAll(out, a_actor.id, id, parent, found.kind);
 				PutString(out, found.name);
 				Close(out, at);
 			}
@@ -504,20 +474,7 @@ namespace PoseCapture
 
 		void Reset(State& a_s)
 		{
-			a_s.out = {};
-			a_s.full = false;
-			a_s.update = 0;
-			a_s.actors.clear();
-			a_s.actorCount = 0;
-			a_s.meshes.clear();
-			a_s.skinOf.clear();
-			a_s.skinByGeometry.clear();
-			a_s.skins.clear();
-			a_s.blocks.clear();
-			a_s.haveFocus = false;
-			a_s.samples = {};
-			a_s.renders = a_s.renderBlocksTotal = a_s.rowsStored = a_s.missingVertices = 0;
-			a_s.refused.clear();
+			static_cast<Recorded&>(a_s) = Recorded();
 			for (auto* counter : { &a_s.recordNs, &a_s.captureNs, &a_s.blockNs, &a_s.renderNs, &a_s.recordMaxNs, &a_s.captureMaxNs, &a_s.renderMaxNs, &a_s.recordCalls, &a_s.renderCalls })
 				counter->store(0, std::memory_order_relaxed);
 		}
@@ -606,11 +563,7 @@ namespace PoseCapture
 				if (!Room(s))
 					return;
 				++s.update;
-				const auto at = Open(s.out, kUpdate);
-				Put(s.out, s.update);
-				Put(s.out, a_builder.Built().id);
-				Put(s.out, Util::SteadyNowNs());
-				Close(s.out, at);
+				PutChunk(s.out, kUpdate, s.update, a_builder.Built().id, Util::SteadyNowNs());
 				actors.reserve(s.actors.size());
 				for (const auto& [ref, actor] : s.actors)
 					actors.push_back({ ref, actor.formID, actor.pendingNames });
@@ -663,24 +616,14 @@ namespace PoseCapture
 				// Another skin took the block: it leaves the record.
 				if (it != s.blocks.end()) {
 					s.blocks.erase(it);
-					const auto at = Open(s.out, kBlock);
-					Put(s.out, s.update);
-					Put(s.out, offset);
-					Put(s.out, std::uint32_t{ 0 });
-					Put(s.out, ~0u);
-					Close(s.out, at);
+					PutChunk(s.out, kBlock, s.update, offset, std::uint32_t{ 0 }, ~0u);
 				}
 				return;
 			}
 			if (it != s.blocks.end() && it->second.skin == known->second && it->second.rows == rows)
 				return;
 			s.blocks[offset] = { offset, rows, known->second };
-			const auto at = Open(s.out, kBlock);
-			Put(s.out, s.update);
-			Put(s.out, offset);
-			Put(s.out, rows);
-			Put(s.out, known->second);
-			Close(s.out, at);
+			PutChunk(s.out, kBlock, s.update, offset, rows, known->second);
 		}
 
 		/** @brief What a render draws in the recorded skins' blocks. The upload's thread. */
@@ -694,9 +637,7 @@ namespace PoseCapture
 				return;
 			auto& out = s.render;
 			out.clear();
-			Put(out, a_event.render);
-			Put(out, s.update);
-			Put(out, start);
+			PutAll(out, a_event.render, s.update, start);
 			const auto countAt = out.size();
 			std::uint32_t count = 0;
 			Put(out, count);
@@ -705,9 +646,7 @@ namespace PoseCapture
 				if (!a_event.read(offset, block.rows, drawn))
 					continue;
 				const auto uploaded = Hash(drawn.rows.data(), drawn.rows.size_bytes());
-				// The rows are kept when nothing else in the file gives them: neither the blend of its samples nor a record's palette.
-				const bool known = drawn.matchesBlend || drawn.matchesNewest || std::ranges::contains(s.skins[block.skin].recent, uploaded);
-				const bool stored = !known;
+				const bool stored = !drawn.matchesBlend && !drawn.matchesNewest && !std::ranges::contains(s.skins[block.skin].recent, uploaded);
 				const std::uint8_t flags = (drawn.blending ? kBlending : 0) | (drawn.firstPerson ? kFirstPerson : 0) | (drawn.turned ? kTurned : 0) |
 				                           (drawn.matchesBlend ? kMatchesLerp : 0) | (drawn.matchesNewest ? kMatchesNewest : 0) | (stored ? kRowsStored : 0) |
 				                           (drawn.pivots ? kPivots : 0);
@@ -715,15 +654,7 @@ namespace PoseCapture
 				for (std::size_t i = 0; i < samples.size(); ++i)
 					if (!drawn.palette[i].empty())
 						samples[i] = Hash(drawn.palette[i].data(), drawn.palette[i].size_bytes());
-				Put(out, offset);
-				Put(out, block.skin);
-				Put(out, flags);
-				Put(out, drawn.samples);
-				Put(out, drawn.alpha);
-				Put(out, drawn.time);
-				Put(out, samples);
-				Put(out, uploaded);
-				Put(out, static_cast<std::uint32_t>(drawn.rows.size() / 4));
+				PutAll(out, offset, block.skin, flags, drawn.samples, drawn.alpha, drawn.time, samples, uploaded, static_cast<std::uint32_t>(drawn.rows.size() / 4));
 				if (stored) {
 					Put(out, drawn.rows.data(), drawn.rows.size_bytes());
 					++s.rowsStored;
@@ -741,7 +672,6 @@ namespace PoseCapture
 			s.renderBlocksTotal += count;
 		}
 
-		/** @brief Turns the events on or off. */
 		void SetRecording(bool a_on)
 		{
 			g_recording.store(a_on, std::memory_order_release);

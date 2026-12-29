@@ -13,7 +13,7 @@
     "src/SceneRenderer/Scene/Model/SceneMirror.cpp": 2
   },
   "userData": {
-    "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 2,
+    "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 1,
     "src/Features/DrawcallLimitFix/Diagnostics/Scene/SceneMirrorParity.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/TreeWind/TreeWalk.cpp": 1,
     "src/SceneRenderer/EngineAccess/Capture/SceneCapture.cpp": 2,
@@ -32,7 +32,7 @@
     "src/SceneRenderer/Shading/MaterialWrites.cpp": 3
   },
   "parent": {
-    "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 2,
+    "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 1,
     "src/Features/DrawcallLimitFix/Diagnostics/Scene/FrameAudit.cpp": 2,
     "src/Features/DrawcallLimitFix/Diagnostics/Scene/SceneMirrorParity.cpp": 2,
     "src/Features/DrawcallLimitFix/Features/FirstPerson/Diagnostics/RootViewChecks.cpp": 3,
@@ -82,7 +82,7 @@
     "src/Features/DrawcallLimitFix/Features/Sky/SkyNative.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/TreeLod/TreeLodHooks.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/TreeWind/TreeAnimation.cpp": 1,
-    "src/Features/DrawcallLimitFix/Features/Water/WaterNative.cpp": 4,
+    "src/Features/DrawcallLimitFix/Features/Water/WaterNative.cpp": 3,
     "src/Features/DrawcallLimitFix/Integrations/AdvancedSkin/SkinMaterials.cpp": 1,
     "src/SceneRenderer/EngineAccess/Capture/SceneCapture.cpp": 15,
     "src/SceneRenderer/EngineAccess/Capture/SceneEvents.cpp": 15,
@@ -99,7 +99,7 @@
     "src/SceneRenderer/Render/DrawFamilies/FamilyDecisions.cpp": 1,
     "src/SceneRenderer/Render/Readback/Visibility.cpp": 2,
     "src/SceneRenderer/Scene/Coordinator/ApplyEvents.cpp": 5,
-    "src/SceneRenderer/Scene/Coordinator/Classification.cpp": 13,
+    "src/SceneRenderer/Scene/Coordinator/Classification.cpp": 10,
     "src/SceneRenderer/Scene/Coordinator/Components.cpp": 3,
     "src/SceneRenderer/Scene/Coordinator/Placements.cpp": 1,
     "src/SceneRenderer/Scene/Coordinator/Walk.cpp": 2,

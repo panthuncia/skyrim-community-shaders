@@ -2,10 +2,7 @@
 
 namespace Util::VulkanLayers
 {
-	/**
-	 * @brief Find an implicit Vulkan layer in the registry by its manifest's file name, ignoring case.
-	 * @return The manifest's full path, or an empty path when no such layer is registered.
-	 */
+	/** @brief The full path of an implicit Vulkan layer's manifest by its file name, ignoring case. Empty when none is registered. */
 	std::filesystem::path FindImplicitManifest(std::wstring_view a_fileName);
 
 	/**

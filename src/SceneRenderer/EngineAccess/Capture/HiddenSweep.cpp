@@ -1,5 +1,3 @@
-// The main thread's reads, and the batches they go to the scene lane in (HiddenSweep.h).
-
 #include "SceneRenderer/EngineAccess/Capture/HiddenSweep.h"
 
 #include "EnginePorts/MainTick.h"
@@ -22,7 +20,7 @@ namespace SceneRenderer::HiddenSweep
 {
 	namespace
 	{
-		/** @brief The live scene graph, for the cursor. Main thread, where nothing else changes it. */
+		/** @brief For the cursor. Main thread, where nothing else changes it. */
 		struct LiveTree
 		{
 			using Object = RE::NiAVObject;
@@ -51,7 +49,7 @@ namespace SceneRenderer::HiddenSweep
 		// The lane's: taken and not judged yet, oldest first.
 		Batch* g_waiting = nullptr;
 
-		// ---- The main thread's ----
+		// The main thread's.
 
 		/** @brief One round over a list of trees: which one it is at. */
 		struct Round
@@ -72,7 +70,6 @@ namespace SceneRenderer::HiddenSweep
 			return batch;
 		}
 
-		/** @brief One update's reads into a_batch. */
 		class Reader
 		{
 		public:
@@ -96,7 +93,7 @@ namespace SceneRenderer::HiddenSweep
 			Batch& batch;
 		};
 
-		/** @brief The player's third-person and first-person trees. Returns the slots read. */
+		/** @brief The third-person and first-person trees. Returns the slots read. */
 		std::uint32_t ReadPlayer(RE::PlayerCharacter& a_player, Reader& a_reader, std::uint32_t a_most)
 		{
 			std::uint32_t used = 0;
@@ -153,9 +150,9 @@ namespace SceneRenderer::HiddenSweep
 		}
 
 		/**
-		* @brief The attached cells, all under TES::objRoot, then the parentless roots that the portal graph draws. The sky and the LOD hang elsewhere:
-		* the sky's bits are captured each frame, and the LOD's gates write theirs.
-		*/
+		 * @brief The attached cells, all under TES::objRoot, then the parentless roots that the portal graph draws. The sky's bits are captured each
+		 * frame, and the LOD's gates write theirs.
+		 */
 		void ReadWorld(const RE::TES& a_tes, Reader& a_reader, std::uint32_t a_most)
 		{
 			const auto* graph = PortalGraph(a_tes);
@@ -176,10 +173,7 @@ namespace SceneRenderer::HiddenSweep
 			}
 		}
 
-		/**
-		* @brief The main tick's idle point: no engine job runs beside this thread, so nothing of the engine's edits the graph during the reads.
-		* A paused update comes here too. Every root is looked up again each time.
-		*/
+		/** @brief The main tick's idle point, also of a paused update: no engine job runs beside this thread. Every root is looked up again each time. */
 		void Sweep()
 		{
 			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: the sweep, on the main thread
@@ -216,7 +210,6 @@ namespace SceneRenderer::HiddenSweep
 
 	Batch* Take(std::uint64_t a_floor)
 	{
-		// Behind what already waits, which is older.
 		auto** end = &g_waiting;
 		while (*end)
 			end = &(*end)->next;
@@ -232,8 +225,8 @@ namespace SceneRenderer::HiddenSweep
 
 	void NoteMismatch(const Mismatch& a_mismatch)
 	{
-		// An object that a mod writes again and again gets a second line and no more. The addresses are compared only: a new object at an old one's
-		// address goes on with its count, which costs a line.
+		// An object that a mod writes again and again gets a second line and no more. The addresses are compared only, so a new object at an old
+		// one's address goes on with its count.
 		constexpr std::uint32_t kLines = 64, kOften = 16;
 		constexpr std::size_t kObjects = 1024;
 		static ankerl::unordered_dense::map<const void*, std::uint32_t> times;

@@ -1,7 +1,6 @@
-// The hand-overs round a step's scene table, in every order of their steps: main thread to lane (a cut, SceneSteps.h RunLaneNow), lane to
-// readers (Promised) and the two conditions of a sampling job on the frame values' chain (ValuesChain.h). And what a job finds in the values
-// it gets (SceneValues.h): all of what its plans name, and every write once.
-
+// The hand-overs around a step's scene table, in every order of their steps: a cut from the main thread to the lane (RunLaneNow), the lane to
+// its readers (Promised), the sampling jobs on the frame values' chain (ValuesChain.h), and what a job finds in its values (SceneValues.h).
+#include "Check.h"
 #include "SceneRenderer/Gpu/SceneSteps.h"
 #include "SceneRenderer/Gpu/SceneValues.h"
 #include "SceneRenderer/Gpu/ValuesChain.h"
@@ -12,7 +11,6 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <functional>
 #include <map>
 #include <memory>
@@ -27,21 +25,7 @@ namespace
 {
 	using namespace SceneRenderer;
 
-	std::string g_order;  // the order under test, for a failure's message
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "SceneStepsTests: %s (order %s)\n", a_what, g_order.c_str());
-		std::fflush(stderr);
-		std::abort();
-	}
-
-	/**
-	* Runs two threads one step at a time. A step ends at the code's Points::At. Bit n of the order says which side takes the n-th step while
-	* both can, so the orders 0 to 2^steps-1 are every way the two sides' steps can fall.
-	*/
+	/** @brief Runs two threads one step at a time, up to the code's Points::At. Bit n of the order says which side takes the n-th step. */
 	class Turns
 	{
 	public:
@@ -57,7 +41,7 @@ namespace
 			self.go[side].acquire();
 		}
 
-		/** @brief Runs both sides in order a_order. Returns the turns taken while both could. */
+		/** @brief Returns the turns taken while both sides could. */
 		int Run(std::uint32_t a_order, const std::function<void()>& a_first, const std::function<void()>& a_second)
 		{
 			current = this;
@@ -91,17 +75,12 @@ namespace
 		bool done[2]{};
 	};
 
-	struct Stepped
-	{
-		static void At() { Turns::At(); }
-	};
-
-	/** @brief a_test(order) returns the turns it used. Every order of a_turns turns is tried, and more turns than that are a test error. */
+	/** @brief a_test(order) returns the turns it used. More than a_turns are a test error. */
 	void EveryOrder(const char* a_name, int a_turns, const std::function<int(std::uint32_t)>& a_test)
 	{
 		int most = 0;
 		for (std::uint32_t order = 0; order < (1u << a_turns); ++order) {
-			g_order = std::string(a_name) + " " + std::to_string(order);
+			g_case = std::string(a_name) + " " + std::to_string(order);
 			most = (std::max)(most, a_test(order));
 		}
 		Require(most <= a_turns, "the test doesn't reach every order: raise its turns");
@@ -110,7 +89,7 @@ namespace
 
 	// ---- Promised: the lane makes a value, readers are called with it ----
 
-	using Table = ScenePublish::Promised<int, Stepped>;
+	using Table = ScenePublish::Promised<int, Turns>;
 
 	void ReaderAndMaker()
 	{
@@ -132,7 +111,7 @@ namespace
 
 	void TwoReadersAndTheMaker()
 	{
-		// The second reader comes while the first one is being added or called, on either side.
+		// The second reader comes while the first is being added or called.
 		EveryOrder("two readers", 10, [](std::uint32_t a_order) {
 			auto table = std::make_shared<Table>();
 			int first = 0, second = 0;
@@ -156,7 +135,7 @@ namespace
 		table->Make(std::make_shared<const int>(1));
 		Require(called, "a reader that holds the promise is called");
 		Require(table.use_count() == 1, "a made promise lets go of its readers");
-		// Never made: its readers go with it, uncalled.
+		// Never made: its readers go uncalled.
 		auto token = std::make_shared<int>(0);
 		{
 			Table never;
@@ -172,7 +151,7 @@ namespace
 		org::async::SerializedTaskPump pump;
 		org::async::InboxQueue<int> cuts;
 		std::vector<int> taken;
-		std::vector<org::async::SerializedTaskPump::Task> queued;  // the lane's own wakes: no worker comes for them
+		std::vector<org::async::SerializedTaskPump::Task> queued;  // the lane's own wakes, which no worker takes
 
 		Lane()
 		{
@@ -192,7 +171,7 @@ namespace
 		{
 			cuts.Push(a_cut);
 			Turns::At();
-			ScenePublish::RunLaneNow<Stepped>(pump);
+			ScenePublish::RunLaneNow<Turns>(pump);
 		}
 	};
 
@@ -210,9 +189,8 @@ namespace
 
 	void CutWhileAWakeWaits()
 	{
-		// A wake is queued for a worker that doesn't come: the cut doesn't wait for it.
 		Lane lane;
-		g_order = "a waiting wake";
+		g_case = "a waiting wake";
 		Require(lane.pump.Notify() && lane.queued.size() == 1, "the lane's wake is queued");
 		lane.Send(1);
 		lane.Send(2);
@@ -242,7 +220,7 @@ namespace
 		int written = 0;  // the newest write before the cut
 	};
 
-	/** @brief Writes, cuts and the lane's tables: a table holds the writes up to the newest one when it is made. */
+	/** @brief A table holds the writes up to the newest one when it is made. */
 	struct Sharing
 	{
 		org::async::InboxQueue<SharedCut> cuts;
@@ -276,11 +254,11 @@ namespace
 	void CutsShareATable()
 	{
 		for (std::size_t count = 1; count <= 5; ++count) {
-			g_order = std::to_string(count) + " cuts";
+			g_case = std::to_string(count) + " cuts";
 			Sharing s;
 			for (std::size_t i = 0; i < count; ++i)
 				s.Cut();
-			// More cuts come while the table is made: they get the next one.
+			// More cuts come while the table is made.
 			Require(s.Make([&] { s.Cut(); s.Cut(); }), "the waiting cuts are taken");
 			Require(s.tables.size() == 1 && s.tables[0] == count, "one table for all the cuts that waited");
 			Require(s.called.size() == count, "a cut that came meanwhile doesn't get a table older than it");
@@ -288,8 +266,7 @@ namespace
 			Require(s.called.size() == count + 2 && std::ranges::is_sorted(s.called), "the readers are called in the order of the cuts");
 			Require(!s.Make([] {}) && s.tables.size() == 2, "no table without a cut");
 		}
-		// A lane that takes three cuts' time for each table is never more than one table behind.
-		g_order = "a slow lane";
+		g_case = "a slow lane";
 		Sharing s;
 		s.Cut();
 		for (int table = 0; table < 100; ++table) {
@@ -328,7 +305,7 @@ namespace
 	{
 		using Condition = ValuesChain::Condition;
 		for (const bool tableFirst : { false, true }) {
-			g_order = tableFirst ? "table, then group" : "group, then table";
+			g_case = tableFirst ? "table, then group" : "group, then table";
 			Chain c;
 			c.chain.PushSampling(1, c.Job("s1"));
 			Require(c.ran.empty(), "a pushed sampling job waits");
@@ -339,7 +316,7 @@ namespace
 			Require(!c.chain.Meet(1, Condition::Table), "a job that ran is not on the chain");
 		}
 		{
-			g_order = "a later job is ready first";
+			g_case = "a later job is ready first";
 			Chain c;
 			c.chain.PushSampling(1, c.Job("s1"));
 			c.chain.PushSampling(2, c.Job("s2"));
@@ -351,7 +328,7 @@ namespace
 			Require(c.Ran({ "s1", "s2" }), "they run in kick order");
 		}
 		{
-			g_order = "uploads";
+			g_case = "uploads";
 			Chain c;
 			c.chain.PushSampling(1, c.Job("s1"));
 			c.chain.PushUpload(1, c.Job("u1"));
@@ -369,7 +346,7 @@ namespace
 			Require(c.Ran({ "s1", "u1", "u1b", "s2", "u2", "u1c" }), "the rest runs in order");
 		}
 		{
-			g_order = "the table's wait";
+			g_case = "the table's wait";
 			Chain c;
 			c.chain.PushSampling(1, c.Job("s1"));
 			(void)c.chain.Meet(1, Condition::Table);
@@ -385,17 +362,17 @@ namespace
 	// ---- The values a job reads ----
 
 	using Values = ScenePublish::KeyedValues<int, std::string>;
-	using Copies = ScenePublish::ValueCopies<Values, Stepped>;
+	using Copies = ScenePublish::ValueCopies<Values, Turns>;
 	const void* Key(std::size_t a_n)
 	{
 		static const std::array<char, 64> keys{};
 		return &keys[a_n];
 	}
 
-	/** @brief Writers and readers at random: a version never changes under its reader, and each is what was written up to it. */
+	/** @brief A version never changes under its reader, and each is what was written up to it. */
 	void ValuesAtRandom()
 	{
-		g_order = "random";
+		g_case = "random";
 		std::mt19937 random(7);
 		ScenePublish::ValueCopies<Values> copies;
 		std::map<const void*, int> numbers;
@@ -438,7 +415,7 @@ namespace
 				Require(std::set(sealed.changes->keys[kind].begin(), sealed.changes->keys[kind].end()) == written[kind], "a version's changes aren't what was written");
 			held.push_back({ std::move(sealed.values), numbers, texts });
 			Require(copies.Number() == static_cast<std::uint64_t>(cut), "a version's number");
-			// Some are kept long, past what the owner remembers of the changes.
+			// Some are kept past what the owner remembers of the changes.
 			while (held.size() > 1 + random() % 4) {
 				const auto at = random() % 50 ? held.size() / 2 : 0;
 				held.erase(held.begin() + static_cast<std::ptrdiff_t>(at));
@@ -450,10 +427,9 @@ namespace
 		Require(copies.wholes > 0, "no reader was slow enough to test a whole copy");
 	}
 
-	/** @brief Readers that had many versions at once leave no more copies behind than are used. */
 	void UnusedCopiesGo()
 	{
-		g_order = "unused copies";
+		g_case = "unused copies";
 		ScenePublish::ValueCopies<Values> copies;
 		std::vector<ScenePublish::ValueCopies<Values>::Sealed> held;
 		const auto write = [&](int a_value) {
@@ -469,7 +445,6 @@ namespace
 		Require(copies.Copies() == 2, "copies stay that nobody uses");
 	}
 
-	/** @brief A reader reads and lets go while the owner writes the next versions. */
 	void ReaderLetsGoOfValues()
 	{
 		EveryOrder("a reader of values and their owner", 12, [](std::uint32_t a_order) {
@@ -517,10 +492,7 @@ namespace
 		}
 	};
 
-	/**
-	* @brief An object is attached while the main thread adopts and cuts. A job's plans must find each object they name in the job's values. With
-	* the cut before the adoption there is an order in which one isn't there.
-	*/
+	/** @brief An object is attached while the main thread adopts and cuts. With the cut before the adoption a job's plans can miss it. */
 	void PlansFindTheirObjects()
 	{
 		for (const bool cutLast : { true, false }) {
@@ -547,15 +519,15 @@ namespace
 				missing += std::ranges::any_of(plans, [&](int a_object) { return !written.values->Find<0>(Key(static_cast<std::size_t>(a_object))); });
 				return turns;
 			});
-			g_order = cutLast ? "adopt, then cut" : "cut, then adopt";
+			g_case = cutLast ? "adopt, then cut" : "cut, then adopt";
 			Require((missing == 0) == cutLast, cutLast ? "a plan names an object that its values lack" : "the test doesn't show the fault of the other order");
 		}
 	}
 
 	/**
-	* @brief An object moves and stops while jobs run. Its row must end where it stopped. A job that marks its rows by the writers' keys can use
-	* the key up on values from before the write. One that marks by what changed in its values can't.
-	*/
+	 * @brief An object moves and stops while jobs run, and its row must end where it stopped. A job that marks rows by the writers' keys can use a
+	 * key up on values from before the write. One that marks by what changed in its values can't.
+	 */
 	void RowsFollowTheirValues()
 	{
 		for (const bool byValues : { true, false }) {
@@ -599,11 +571,10 @@ namespace
 				lost += row != 12;
 				return turns;
 			});
-			g_order = byValues ? "due by the values' changes" : "due by the writers' keys";
+			g_case = byValues ? "due by the values' changes" : "due by the writers' keys";
 			Require((lost == 0) == byValues, byValues ? "a row stays at an old value" : "the test doesn't show the fault of the keys");
 		}
-		// A job that missed a version samples everything.
-		g_order = "a missed version";
+		g_case = "a missed version";
 		std::uint64_t seen = 3;
 		int all = 0, some = 0;
 		const auto since = [&](std::uint64_t a_number) { ScenePublish::SinceSeen(a_number, seen, 0, [&](int) { ++some; }, [&] { ++all; }); };
@@ -615,10 +586,10 @@ namespace
 		Require(all == 1 && some == 1, "a version that was missed");
 	}
 
-	/** @brief Each row moves once for a write and rests after, whoever else reads the write and however many jobs get one version. */
+	/** @brief Each row moves once for a write, whoever else reads it and however many jobs get one version. */
 	void RowsComeToRest()
 	{
-		g_order = "rest";
+		g_case = "rest";
 		// Two rows of one object, as a mover and as a written item.
 		ScenePublish::SampledWrite one, two;
 		Require(!one.Rests(5) && !two.Rests(5), "a row rests though it never showed the write");
@@ -645,6 +616,4 @@ int main()
 	TwoSenders();
 	CutsShareATable();
 	ChainConditions();
-	std::puts("SceneStepsTests passed");
-	return 0;
 }

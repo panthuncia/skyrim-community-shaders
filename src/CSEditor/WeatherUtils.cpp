@@ -605,7 +605,6 @@ namespace TOD
 
 	float GetCurrentGameTime()
 	{
-		// The menu reads the game view the game thread published.
 		const auto view = EditorWindow::PublishedGameView();
 		return view.hasSky ? std::clamp(view.skyGameHour, 0.0f, 24.0f) : 12.0f;  // Default to noon
 	}

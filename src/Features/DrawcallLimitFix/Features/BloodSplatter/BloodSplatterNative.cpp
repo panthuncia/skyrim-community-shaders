@@ -1,7 +1,5 @@
-// The screen blood from game data. The game-side capture runs Main::RenderWorld's light flare setup, and copies
-// its block and the splatter root's geometries. The render side builds the draws from them as the engine's cull, RenderBatches,
-// BSBloodSplatterShader::SetupTechnique and SetupGeometry would make them (AE 1.6.1170: GetRenderPasses AE 106964, SetupTechnique
-// AE 106975, SetupGeometry AE 106976, the light flare setup AE 106979).
+// The game half runs Main::RenderWorld's light flare setup (AE 106979) and copies its block and the splatter root's geometries. The render
+// half draws them as the engine's GetRenderPasses (AE 106964), SetupTechnique (AE 106975) and SetupGeometry (AE 106976) would.
 
 #include "Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatter.h"
 #include "Snapshot/EngineReads.h"
@@ -37,10 +35,10 @@ namespace DCLF::Features::BloodSplatter
 	{
 		// BSShaderProperty::alpha.
 		constexpr std::size_t kPropertyAlpha = 0x30;
-		// BSGeometry's world transform (NiTransform, 13 floats).
+		// NiTransform, 13 floats.
 		constexpr std::size_t kWorld = 0x7C;
 
-		/** @brief Appends a_object's blood geometry, depth first, as the cull meets it. Hidden subtrees are skipped. */
+		/** @brief Depth first, as the engine's cull meets them. */
 		void Walk(RE::NiAVObject* a_object, std::vector<RE::BSGeometry*>& a_out)
 		{
 			if (!a_object || a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden))
@@ -54,17 +52,15 @@ namespace DCLF::Features::BloodSplatter
 					Walk(child.get(), a_out);
 		}
 
-		/** @brief The draws from ScreenSplatter's root and camera, with a_block's values; their geometries are held in a_block. Game thread. */
+		/** @brief a_block holds the geometries. Game thread. */
 		bool TakeDraws(Block& a_block, std::string& a_why)
 		{
 			auto& out = a_block.draws;
-			const Block* block = &a_block;
 			auto* splatter = RE::ScreenSplatter::GetSingleton();
 			if (!splatter || !splatter->root || !splatter->camera) {
 				a_why = "no ScreenSplatter root or camera";
 				return false;
 			}
-			// SetCameraData(ScreenSplatter's camera): its view-projection and posAdjust.
 			ShadowCameras::Camera camera;
 			ShadowCameras::CameraMatrices(*splatter->camera, camera);
 
@@ -81,20 +77,19 @@ namespace DCLF::Features::BloodSplatter
 				}
 				a_block.geometries.emplace_back(geometry);
 				DrawInputs draw;
-				// GetRenderPasses: the flare pass when the property has a flare texture, else the splatter pass.
 				draw.flare = property->bloodTextures[RE::BSBloodSplatterShaderProperty::kFlareColor] != nullptr;
 				draw.shape = reinterpret_cast<const Family::TriShape*>(geometry->GetGeometryRuntimeData().rendererData);
 				draw.triangles = static_cast<RE::BSTriShape*>(geometry)->GetTrishapeRuntimeData().triangleCount;
 				const auto* world = reinterpret_cast<const float*>(reinterpret_cast<const std::byte*>(geometry) + kWorld);
 				Family::MultiplyTranspose(Family::MatrixOf(world, camera.eye.data()).data(), camera.viewProj.data(), &draw.worldViewProj[0][0]);
-				std::memcpy(draw.lightLoc, block->lightLoc.data(), sizeof(draw.lightLoc));
-				draw.ctrl = block->ctrl;
+				std::memcpy(draw.lightLoc, a_block.lightLoc.data(), sizeof(draw.lightLoc));
+				draw.ctrl = a_block.ctrl;
 				float propertyAlpha = 0.0f;
 				std::memcpy(&propertyAlpha, reinterpret_cast<const std::byte*>(property) + kPropertyAlpha, sizeof(float));
-				draw.alpha = (property->alphaSource ? *property->alphaSource : 0.0f) * propertyAlpha * block->alphaScale;
+				draw.alpha = (property->alphaSource ? *property->alphaSource : 0.0f) * propertyAlpha * a_block.alphaScale;
 				if (draw.flare) {
-					draw.alphaBeforeFlare = draw.alpha * block->flareAlphaScale;
-					draw.alpha = draw.alphaBeforeFlare * block->flareScale;
+					draw.alphaBeforeFlare = draw.alpha * a_block.flareAlphaScale;
+					draw.alpha = draw.alphaBeforeFlare * a_block.flareScale;
 					draw.views[2] = Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kFlareColor].get());
 					out.push_back(draw);
 				} else {
@@ -107,7 +102,7 @@ namespace DCLF::Features::BloodSplatter
 			return true;
 		}
 
-		/** @brief Whether a frame can show blood: the world's, and a menu's over it, whose frozen background keeps the blood. */
+		/** @brief A menu's frozen background keeps the world's blood. */
 		bool ShowsBlood(Snapshot::FrameKind a_kind)
 		{
 			return a_kind == Snapshot::FrameKind::World || a_kind == Snapshot::FrameKind::MenuOverWorld;
@@ -118,7 +113,7 @@ namespace DCLF::Features::BloodSplatter
 	{
 		if (!ShowsBlood(a_builder.Built().kind))
 			return;
-		// Without blood on the screen, which is nearly always, the search for the flare's light is not made.
+		// Nearly always, so the search for the flare's light is not made.
 		if (const auto* splatter = RE::ScreenSplatter::GetSingleton(); splatter && splatter->root && !splatter->root->GetChildren().size()) {
 			a_builder.Set(Block{});
 			return;
@@ -126,14 +121,14 @@ namespace DCLF::Features::BloodSplatter
 		auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::Main::WorldRootCamera());
 		if (!camera)
 			return;
-		// Game thread: the setup only does arithmetic on the camera and the sun and writes globals that only the blood shader reads.
+		// It only does arithmetic on the camera and the sun, and writes globals that only the blood shader reads.
 		using FlareSetup = void (*)(RE::NiCamera*);
 		static const REL::Relocation<FlareSetup> flareSetup{ REL::Offset(Address::kFlareSetup) };
 		flareSetup(camera);
 		Block block;
-		// The point the setup aimed at, from the same eye and forward: the render side projects it with its own camera.
+		// The point the setup aimed at, which the render half projects with its own camera.
 		{
-			// Its first argument is the world's ShadowSceneNode: it reads the sun light (+0x200) and the active lights (+0x130).
+			// It reads the sun light (+0x200) and the active lights (+0x130).
 			using FlarePoint = bool (*)(RE::ShadowSceneNode*, const RE::NiPoint3*, const RE::NiPoint3*, RE::NiPoint3*);
 			static const REL::Relocation<FlarePoint> flarePoint{ REL::Offset(Address::kFlarePoint) };
 			const auto& r = camera->world.rotate.entry;
@@ -172,8 +167,8 @@ namespace DCLF::Features::BloodSplatter
 			return false;
 		}
 		a_out = block->draws;
-		// The flare setup's screen part with the drawn camera (AE 106979 after its point): the scale is how much the
-		// camera faces the point, and LightLoc the point in the port, mapped to -1..1, or the setup's default when it does not project.
+		// AE 106979 after its point, with the drawn camera: the scale is how much the camera faces the point, and LightLoc the point in the port,
+		// -1..1, or the setup's default when it does not project.
 		const auto& drawn = Snapshot::FrameCamera::View();
 		if (!block->hasFlarePoint || !drawn.valid)
 			return true;
@@ -202,11 +197,10 @@ namespace DCLF::Features::BloodSplatter
 	{
 		namespace Pipeline = ::RenderGraph::Engine::Pipeline;
 
-		// SetupTechnique's blend modes: the splatter multiplies the frame (DEST_COLOR, ZERO), the flare adds (ONE, ONE). Depth and
-		// stencil are off. The write mask, fill, cull, bias and scissor are what the frame left set.
+		// SetupTechnique: the splatter multiplies the frame (DEST_COLOR, ZERO), the flare adds (ONE, ONE).
 		constexpr std::uint32_t kSplatterBlend = 4, kFlareBlend = 5;
 		constexpr std::uint32_t kWriteMode = 1, kFill = 0, kCull = 1;
-		// SetupGeometry's and SetupTechnique's samplers: CLAMP, LINEAR.
+		// CLAMP, LINEAR.
 		constexpr std::uint32_t kAddress = 0, kFilter = 1;
 
 		Family::RefusalLog& Refusals()
@@ -215,10 +209,9 @@ namespace DCLF::Features::BloodSplatter
 			return log;
 		}
 
-		/** @brief This frame's run. Null when there is nothing to draw. A draw that cannot be made is left out, logged once. */
+		/** @brief Null when there is nothing to draw. A draw that cannot be made is left out, logged once. */
 		std::shared_ptr<Run> BuildRun()
 		{
-			// Reused: the hook runs on the render thread every frame the flare or blood shows.
 			thread_local std::vector<DrawInputs> inputs;
 			std::string why;
 			if (!CollectDraws(inputs, why)) {
@@ -227,14 +220,13 @@ namespace DCLF::Features::BloodSplatter
 			}
 			if (inputs.empty())
 				return nullptr;
-			auto* shader = *reinterpret_cast<RE::BSShader**>(REL::Offset(Address::kShader).address());
-			auto* state = globals::state;
-			if (!shader || !state) {
-				Refusals().Report("no BSBloodSplatterShader or CS state");
+			auto* shader = Engine::Global<RE::BSShader*>(Address::kShader);  // engine-read: set once at start-up by the shader's constructor
+			if (!shader) {
+				Refusals().Report("no BSBloodSplatterShader");
 				return nullptr;
 			}
-			// The blood multiplies the finished scene. HDR's scene texture keeps the world a menu froze, with the blood the capture
-			// frame drew on it, so drawing again there would darken it frame by frame. Without HDR each frame composes the frozen world anew.
+			// HDR's scene texture keeps the world a menu froze, with its blood, so drawing again would darken it frame by frame. Without HDR each frame
+			// composes the frozen world anew.
 			const auto targets = ::RenderGraph::Engine::UiTargets::Current();
 			const auto& frame = ::RenderGraph::Frame::Driver::Current();
 			if (targets.hdr && frame.kind != ::RenderGraph::Frame::Kind::World && !frame.capture)
@@ -244,8 +236,7 @@ namespace DCLF::Features::BloodSplatter
 				Refusals().Report("no scene target");
 				return nullptr;
 			}
-			// The whole target: SetRenderTarget(kFRAMEBUFFER) with the engine's viewport at full size. The shadow state's viewport
-			// is CS's render resolution here, which the engine's draws only ever had when CS upscales.
+			// SetRenderTarget(kFRAMEBUFFER) takes the whole target. The shadow state's viewport is CS's render resolution here.
 			namespace Vars = ::RenderGraph::Frame::Vars;
 			const auto display = Vars::Adopted(Vars::DisplaySize());
 			if (!display.width || !display.height) {
@@ -256,16 +247,15 @@ namespace DCLF::Features::BloodSplatter
 			viewport.rect = { 0, 0, display.width, display.height };
 			auto run = std::make_shared<Run>();
 			run->draws.reserve(inputs.size());
-			// Every draw holds its own geometry and textures, and the run keeps them, also for a draw left out.
+			// The run also keeps the owners of a draw left out.
 			auto& owners = run->owners;
 			owners.reserve(inputs.size() * 6 + 1);
-			// One sampler serves every slot of every draw.
 			const std::uint32_t sampler = Family::SlotSampler(kAddress, kFilter, owners);
 			if (sampler == GpuTextures::kInvalid) {
 				Refusals().Report("no graph sampler for CLAMP, LINEAR");
 				return run;
 			}
-			// What depends only on the technique (0 splatter, 1 flare) is worked out once per run: the key and its program.
+			// What depends only on the technique (0 splatter, 1 flare) is worked out once per run.
 			struct Technique
 			{
 				bool tried = false;
@@ -273,7 +263,7 @@ namespace DCLF::Features::BloodSplatter
 				std::shared_ptr<const void> program;
 			};
 			std::array<Technique, 2> techniques{};
-			// The flare's t3, the adapted luminance the post chain wrote last, is the same for every flare of the run.
+			// The flare's t3, the adapted luminance the post chain wrote last.
 			const auto luminanceId = ::RenderGraph::Engine::ImageSpace::AdaptedLuminanceId();
 			std::uint32_t luminanceIndex = GpuTextures::kInvalid;
 			const auto luminanceResult = BloodSplatterDraws::ReadPublished(luminanceId, luminanceIndex);
@@ -283,7 +273,7 @@ namespace DCLF::Features::BloodSplatter
 				if (!prepared.tried) {
 					prepared.tried = true;
 					std::uint32_t vertexDescriptor = technique, pixelDescriptor = technique;
-					state->ModifyShaderLookup(*shader, vertexDescriptor, pixelDescriptor);
+					globals::state->ModifyShaderLookup(*shader, vertexDescriptor, pixelDescriptor);
 					prepared.key.descriptor = pixelDescriptor;
 					prepared.key.defineStage = Family::DefineStage::Pixel;
 					if (!Family::DescribeStates(prepared.key, Pipeline::EngineBlendState(input.flare ? kFlareBlend : kSplatterBlend, 0, kWriteMode, 0), nullptr,
@@ -303,12 +293,9 @@ namespace DCLF::Features::BloodSplatter
 				Draw draw{};
 				draw.key = prepared.key;
 				draw.program = prepared.program;
-				Family::Geometry geometry;
 				std::string detail;
-				if (const auto result = Family::LatchGeometry(input.shape, 0, input.triangles, Family::VertexDescOf(*shader, technique), D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
-						geometry, owners, &detail);
-					result != Family::GeometryResult::Ok) {
-					Refusals().Report(std::format("geometry: {}", Family::ReasonOf(result)), detail);
+				if (Family::LatchTriangles(input.shape, input.triangles, Family::VertexDescOf(*shader, technique), draw, draw.constants, owners, detail) != Family::GeometryResult::Ok) {
+					Refusals().Report("a splatter's geometry", detail);
 					continue;
 				}
 				auto& c = draw.constants;
@@ -316,13 +303,6 @@ namespace DCLF::Features::BloodSplatter
 				std::memcpy(c.lightLoc, input.lightLoc, sizeof(c.lightLoc));
 				c.ctrl[0] = input.ctrl;
 				c.alpha[0] = input.alpha;
-				c.vertexRef = geometry.vertexRef;
-				c.indexRef = geometry.indexRef;
-				c.vertexLayout[0] = static_cast<std::uint32_t>(geometry.layout);
-				c.vertexLayout[1] = static_cast<std::uint32_t>(geometry.layout >> 32);
-				c.vertexStride = geometry.stride;
-				c.firstIndex = geometry.firstIndex;
-				draw.indexCount = geometry.indexCount;
 				bool texturesOk = true;
 				for (std::uint32_t t = 0; t < 4 && texturesOk; ++t) {
 					c.samplers[t] = sampler;
@@ -350,10 +330,7 @@ namespace DCLF::Features::BloodSplatter
 			return run;
 		}
 
-		/**
-		* @brief Main::Draw's call of Main::RenderScreenSplatter (SE 35560 +0xA6A, AE 36559 +0xA73), made when ScreenSplatter's root has
-		* children. The screen blood is drawn from game data at the EngineDraws anchor; the engine's function is not entered.
-		*/
+		/** @brief Called when ScreenSplatter's root has children. CS draws the blood at the EngineDraws anchor instead of the engine's function. */
 		struct RenderScreenSplatter
 		{
 			static void thunk()
@@ -374,7 +351,7 @@ namespace DCLF::Features::BloodSplatter
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief Main::Draw's call of RenderScreenSplatter (SE +0xA6A, AE +0xA73, AE 1.7.104 +0xA90). */
+		/** @brief SE 35560 +0xA6A, AE 36559 +0xA73, AE 1.7.104 +0xA90. */
 		std::uintptr_t ScreenSplatterSite()
 		{
 			return REL::RelocationID(35560, 36559).address() + Util::VersionedRelocation::Select(0xA6A, 0xA73, 0xA90);
@@ -391,7 +368,7 @@ namespace DCLF::Features::BloodSplatter
 		Snapshot::RegisterCapture(&CaptureBlock);
 		stl::write_thunk_call<RenderScreenSplatter>(ScreenSplatterSite());
 		NativeHooks::Reached<RenderScreenSplatter>("blood on the screen");
-		// The client is made on the main thread once the graph runs, before any blood is drawn.
+		// On the main thread once the graph runs, before any blood is drawn.
 		Family::AddSetup("blood splatter", &BloodSplatterDraws::Setup);
 		logger::info("[DCLF] blood splatter: drawn from ScreenSplatter's root at Main::Draw's RenderScreenSplatter call");
 	}

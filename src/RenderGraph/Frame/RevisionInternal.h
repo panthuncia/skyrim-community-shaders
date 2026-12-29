@@ -54,17 +54,14 @@
 #include <string>
 #include <vector>
 
-/**
-* @brief Shared by the frame revision's files (Revision.cpp and Revision*.cpp): the requests and the prepared
-* revision, the fragment source's state, the coordinator, and the helpers more than one of them uses. Only those files include it.
-*/
+/** @brief What the Revision*.cpp files share. Only they include it. */
 namespace RenderGraph::Frame::Revision
 {
 	namespace detail
 	{
 		using GraphResources::Extent;
 
-		/** @brief OnVersionsAdopted's listeners. Added before the first frame, read at each adoption. */
+		/** @brief Added before the first frame, read at each adoption. */
 		struct VersionsAdoptedListeners
 		{
 			std::mutex mutex;
@@ -73,20 +70,17 @@ namespace RenderGraph::Frame::Revision
 
 		VersionsAdoptedListeners& VersionsAdopted();
 
-		/** @brief A declared texture's newest extent, held by its twin's Alive() token since the twin may go first. */
+		/** @brief A declared texture's newest extent. The twin may go first. */
 		struct ExtentRequest
 		{
 			std::weak_ptr<const void> alive;
 			GraphResources::Resource* twin = nullptr;
 			Extent extent{};
-			std::uint64_t frame = 0;  // the frame of the first extent since the twin last had the one asked for
-			std::uint64_t renew = 0;  // nonzero: a new version even at the twin's extent (a declaration's renew count changed)
+			std::uint64_t frame = 0;  // when the twin last stopped having the extent asked for
+			std::uint64_t renew = 0;  // nonzero: a new version even at the twin's extent
 		};
 
-		/**
-		* @brief A buffer's newest contents, waiting for the next revision. A declared buffer's (Frame::DeclareBuffer) has no bytes:
-		* its new element count needs no upload, and its twin takes the version at adoption.
-		*/
+		/** @brief A buffer's newest contents. A declared buffer's has no bytes, and its twin takes the version at adoption. */
 		struct BufferRequest
 		{
 			std::weak_ptr<org::VersionedBuffer> buffer;
@@ -97,7 +91,7 @@ namespace RenderGraph::Frame::Revision
 			GraphResources::StructuredBuffer* twin = nullptr;
 		};
 
-		/** @brief A texture the caller made, waiting to become its slot's next version (PublishTexture). */
+		/** @brief PublishTexture's. */
 		struct TextureRequest
 		{
 			std::weak_ptr<org::VersionedTexture> texture;
@@ -105,7 +99,7 @@ namespace RenderGraph::Frame::Revision
 			std::shared_ptr<const void> owner;
 		};
 
-		/** @brief One buffer of a revision: its pending version and what the version was made for. */
+		/** @brief A buffer's pending version. */
 		struct RevisionBuffer
 		{
 			const void* key = nullptr;  // VersionedBuffer::Key
@@ -116,10 +110,10 @@ namespace RenderGraph::Frame::Revision
 			std::shared_ptr<const void> payload;
 			std::shared_ptr<std::vector<std::byte>> bytes;  // kept until the upload completed. Null for a declared buffer
 			std::weak_ptr<const void> twinAlive;
-			GraphResources::StructuredBuffer* twin = nullptr;  // a declared buffer's twin, which takes the version at adoption
+			GraphResources::StructuredBuffer* twin = nullptr;  // a declared buffer's
 		};
 
-		/** @brief A revision's buffers. Names their pending versions to the recordings made for the revision. */
+		/** @brief Names the pending versions to the recordings made for the revision. */
 		class RevisionBuffers final : public org::IResourceVersions
 		{
 		public:
@@ -137,7 +131,6 @@ namespace RenderGraph::Frame::Revision
 			std::vector<RevisionBuffer> buffers;
 		};
 
-		/** @brief One input a revision waits for, from a variable's producer. */
 		struct RevisionInputWait
 		{
 			std::string variable;
@@ -145,41 +138,38 @@ namespace RenderGraph::Frame::Revision
 			bool ready = false;
 		};
 
-		/** @brief One revision: what the render thread planned, what the lane made of it, and its recordings. */
 		struct PreparedRevision
 		{
-			// Written on the render thread before the lane takes it.
+			// Written on the render thread before the lane takes it. twins to renews are as planned, one entry per twin.
 			std::uint64_t serial = 0;
 			std::vector<std::shared_ptr<const GraphResources::PreparePlan>> plans;
 			std::vector<GraphResources::Resource*> twins;
 			std::vector<std::weak_ptr<const void>> alive;
 			std::vector<std::string> names;
-			std::vector<Extent> from;  // each twin's extent when planned
+			std::vector<Extent> from;
 			std::vector<Extent> to;
-			std::vector<std::uint64_t> renews;  // each twin's renew serial when planned
-			// The 2D slots whose slice count it changes, or whose pending new count it takes back, with the count each gets (ORG
-			// array-size versions). Graphs built for those counts switch in with it.
+			std::vector<std::uint64_t> renews;
+			// The 2D slots whose slice count it changes, or whose pending count it takes back, with the new count. Graphs built for those
+			// switch in with it.
 			std::vector<std::pair<std::shared_ptr<org::VersionedTexture>, std::uint32_t>> reshapes;
 			std::vector<BufferRequest> bufferRequests;
 			std::vector<TextureRequest> textureRequests;  // kept until adoption, so a superseded revision can give them back
-			// The newest variables when it started, and the names of those changed since the revision before.
+			// The newest when it started, and the names of those changed since the revision before.
 			std::shared_ptr<const org::services::VariableSnapshot> variables;
 			std::string changedVariables;
-			// What its variable changes need outside the frame.
 			std::vector<RevisionInputWait> inputWaits;
-			// The newest pipeline generation an input wait needs every graph at (InputWait::pipelineGeneration), 0 for none.
+			// The newest InputWait::pipelineGeneration, 0 for none.
 			std::uint64_t pipelineGeneration = 0;
-			// The stage builds its declared clients' registrations need (Frame/Declare.h).
+			// The stage builds its clients' registrations need.
 			std::vector<FrameAnchors::StageBuildNeed> needs;
 			std::uint64_t firstInput = 0;
-			std::uint64_t planned = 0;  // the frame it was handed to the lane
+			std::uint64_t planned = 0;  // when the lane got it
 			std::shared_ptr<org::runtime::IUploadService> uploads;
 			org::GraphHost* host = nullptr;
-			// It changes the display or render size, or adopts the frame placement that follows from that, and the driver needs the new
-			// versions in the old ones' descriptor slots (OpenRenderGraph/DriverWorkarounds.h). Its versions are made so, and its
-			// adoption waits for the GPU and writes the slots.
+			// For a size change where the driver needs the new versions in the old ones' descriptor slots (OpenRenderGraph/DriverWorkarounds.h).
+			// The adoption then waits for the GPU and writes the slots.
 			bool keepsSlots = false;
-			// Written on the lane, then done.
+			// Written on the lane before done.
 			std::vector<GraphResources::PreparedVersion> versions;
 			std::shared_ptr<const org::services::TextureVersionsMade> made;
 			std::vector<std::shared_ptr<org::VersionedTexture>> published;  // the slots of textureRequests still alive
@@ -195,51 +185,50 @@ namespace RenderGraph::Frame::Revision
 			std::shared_ptr<const org::services::ComposedVersions> versionSet;
 			std::shared_ptr<FrameAnchors::RevisionRecordings> recordings;
 			std::vector<std::uint32_t> others;  // closure epochs that are not CS stages
-			// Whether the fragment source has epochs among others. It records a fragment against versionSet, adopted with it.
+			// The fragment source has epochs among others, so its fragment is recorded against versionSet and adopted with it.
 			bool sourceMember = false;
 			std::uint32_t recordingCount = 0;
-			// Render thread: whether the builds for its reshapes were asked for, and the epochs asked.
+			// Whether the builds for its reshapes were asked for, and of which epochs.
 			bool reshapeBuildsAsked = false;
 			std::vector<std::uint32_t> reshapeEpochs;
-			// The frame placement it adopts, or null. Then reshapeEpochs are the epochs it changes, whose graphs are built for it, and
-			// twins are the textures it moves. buildsAttached: every staged build attached, as one set with the layout.
+			// The frame placement it adopts, or null. reshapeEpochs are then the epochs it changes, and twins the textures it moves.
+			// buildsAttached: every staged build attached, as one set with the layout.
 			std::shared_ptr<const org::FramePlacementVersion> layout;
 			bool buildsAttached = false;
-			// Render thread: the step Advance stopped at last, and whether a long wait was logged.
+			// The step Advance stopped at last, and whether a long wait was logged.
 			std::string blocked;
 			bool stuckLogged = false;
 		};
 
-		/** @brief A registered fragment source and where its fragments stand. */
 		struct SourceState
 		{
 			explicit SourceState(FragmentSource a_source) :
 				source(std::move(a_source)), watch(source.name + "'s fragment for a revision") {}
 
 			FragmentSource source;
-			// Its newest fragment, from its builder (PublishFragment). A replaced one is released on the poster's thread.
+			// Its newest fragment (PublishFragment). A replaced one is released on the poster's thread.
 			LatestSlot<Fragment, WholeValue> posted;
-			// Render thread from here. A fragment recorded against the revision in preparation, adopted with it.
+			// Render thread from here. Recorded against the revision in preparation.
 			std::optional<Fragment> held;
-			// The last adopted revision that had its epochs in the closure: the frame versions a fragment adopted alone must name.
+			// The last adopted revision with its epochs, whose versions a fragment adopted alone must name.
 			std::uint64_t adoptedVersions = 0;
-			// Whether its epochs ran in the last frame (FragmentSource::drawing), sampled at each Begin.
+			// FragmentSource::drawing, sampled at each Begin.
 			bool drawing = false;
-			// Fragments that could not serve a revision waiting for this source, since the last new input.
+			// Fragments that could not serve a waiting revision, since the last new input.
 			StarvationWatch watch;
 		};
 
-		/** @brief A version an adoption replaced, watched until nothing holds its resource. */
+		/** @brief Watched until nothing holds the resource. */
 		struct ReplacedVersion
 		{
 			std::weak_ptr<org::Resource> resource;
 			std::string name;
-			std::uint64_t bytes = 0;     // about: mip 0 times the mips' share, 0 when the format has no texel size
-			std::uint64_t replaced = 0;  // the frame its adoption ran
+			std::uint64_t bytes = 0;     // an estimate, 0 when the format has no texel size
+			std::uint64_t replaced = 0;  // the frame of the adoption
 			bool reported = false;       // logged as still held
 		};
 
-		/** @brief The payload of a buffer's adopted version. The weak buffer tells a destroyed one from a new one at its address. */
+		/** @brief The weak buffer tells a destroyed one from a new one at its address. */
 		struct AdoptedPayloadEntry
 		{
 			std::weak_ptr<org::VersionedBuffer> buffer;
@@ -249,41 +238,40 @@ namespace RenderGraph::Frame::Revision
 		struct Coordinator
 		{
 			bool installed = false;
-			// The lane's hand-off: the render thread posts one revision, the lane takes it.
+			// From the render thread to the lane.
 			LatestSlot<std::shared_ptr<PreparedRevision>, WholeValue> laneJob;
-			// Buffer contents, from any thread.
+			// From any thread.
 			std::mutex bufferMutex;
 			std::map<const void*, BufferRequest> bufferRequests;
 			std::uint64_t bufferFirstInput = 0;
-			// Textures the callers made, from any thread.
+			// From any thread.
 			std::mutex textureMutex;
 			std::map<const void*, TextureRequest> textureRequests;
 			std::uint64_t textureFirstInput = 0;
 			// Under bufferMutex. An entry goes when its buffer does (ReleaseRetired).
 			std::map<const void*, AdoptedPayloadEntry> adoptedPayloads;
-			// The fragment source, or null. Registered before the first frame and read without a lock after.
+			// Registered before the first frame and read without a lock after. May be null.
 			std::unique_ptr<SourceState> source;
 			// Render thread from here.
 			std::map<GraphResources::Resource*, ExtentRequest> extents;
 			std::uint64_t extentSerial = 0;
 			std::uint64_t renewSerial = 0;
 			std::uint64_t plannedSerial = 0;
-			// The starvation rule for the revision's member recordings.
 			StarvationWatch revisionWatch{ "the frame revision's member recordings" };
 			std::uint64_t serials = 0;
-			// The variables: the newest snapshot taken at Begin and the one the last started revision carries.
+			// The newest snapshot taken at Begin, and the one the last started revision carries.
 			std::shared_ptr<const org::services::VariableSnapshot> variables;
 			std::shared_ptr<const org::services::VariableSnapshot> startedVariables;
 			std::uint64_t variablesFirstChange = 0;  // the frame of the first change no revision carries yet
 			std::shared_ptr<PreparedRevision> preparing;
 			std::shared_ptr<PreparedRevision> adopted;
-			// The needs of a superseded revision, carried to the next one.
+			// A superseded revision's, for the next one.
 			std::vector<FrameAnchors::StageBuildNeed> carriedNeeds;
 			std::deque<std::pair<std::uint64_t, std::shared_ptr<PreparedRevision>>> retiring;
-			// Render thread. The versions adoptions replaced, watched until their memory goes (ReleaseRetired logs it).
+			// The versions adoptions replaced, watched until their memory goes (ReleaseRetired).
 			std::vector<ReplacedVersion> replaced;
 			std::uint64_t replacedReleased = 0, replacedReleasedBytes = 0;  // for the session
-			// The still-held versions for HeldReplacedVersions, published by ReleaseRetired; any thread reads them.
+			// For HeldReplacedVersions, published by ReleaseRetired and read by any thread.
 			std::mutex heldMutex;
 			std::vector<HeldVersion> held;
 			std::uint64_t heldPublished = 0;  // the frame of the last publication
@@ -292,16 +280,15 @@ namespace RenderGraph::Frame::Revision
 			org::runtime::SizeChangeMoves sizeMoves;
 			// Mark's values, any thread.
 			std::atomic<std::uint64_t> markRevision{ 0 }, markAdoptedVariables{ 0 }, markTakenVariables{ 0 };
-			// The input producers by variable name (RegisterInputProducer).
 			std::mutex producerMutex;
 			std::map<std::string, InputProducer, std::less<>> producers;
 		};
 
-		/** @brief The coordinator. Never destroyed. */
+		/** @brief Never destroyed. */
 		Coordinator& GetCoordinator();
 		std::string ExtentText(const Extent& a_extent);
 
-		// --- The fragment source and its fragments (RevisionFragments.cpp) ---
+		// RevisionFragments.cpp
 
 		std::string EpochText(std::uint32_t a_epoch);
 		void NoteSourceMember(const Coordinator& a_coordinator, PreparedRevision& a_revision);
@@ -316,7 +303,7 @@ namespace RenderGraph::Frame::Revision
 		bool FragmentPinned(const Fragment& a_fragment, std::uint64_t a_generation);
 		void DropHeldFragment(Coordinator& a_coordinator, std::string_view a_why);
 
-		// --- Inputs and the lane's preparation (RevisionPrepare.cpp) ---
+		// RevisionPrepare.cpp
 
 		std::vector<const org::IVersionedResource*> ChangedSlots(const PreparedRevision& a_revision, std::vector<std::shared_ptr<org::VersionedBuffer>>& a_held);
 		void NoteNewInput(Coordinator& a_coordinator);
@@ -325,17 +312,16 @@ namespace RenderGraph::Frame::Revision
 			std::uint64_t a_frame);
 		void StartPreparation(Coordinator& a_coordinator, std::uint64_t a_frame);
 
-		// --- The memory of replaced versions (RevisionMemory.cpp) ---
+		// RevisionMemory.cpp
 
 		void WatchReplaced(Coordinator& a_coordinator, const std::shared_ptr<org::Resource>& a_old, std::string_view a_name, std::uint64_t a_frame);
 		void ReleaseRetired(Coordinator& a_coordinator, std::uint64_t a_frame);
 
-		// --- Advance and adoption (RevisionAdopt.cpp) ---
+		// RevisionAdopt.cpp
 
 		void Advance(Coordinator& a_coordinator, std::uint64_t a_frame);
 		void ReportStuck(Coordinator& a_coordinator, std::uint64_t a_frame);
 	}
 
-	// The files' shared helpers are found from the revision's namespace, as the file-local ones are.
 	using namespace detail;
 }

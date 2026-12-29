@@ -7,33 +7,31 @@ namespace Input::CursorClip
 {
 	enum class Action
 	{
-		Keep,     // leave the clip as it is
-		Forget,   // the clip in place is another caller's: it is no longer ours to release
-		Take,     // confine the cursor to the window
-		Release,  // free the cursor
+		Keep,
+		Forget,  // the clip in place is another caller's, so not ours to release
+		Take,
+		Release,
 	};
 
-	/** @brief What this process set last. */
 	struct Held
 	{
 		bool held = false;
 		RECT asked{};  // the client area it asked for
-		RECT taken{};  // the clip Windows made of it: only the part on the desktop
+		RECT taken{};  // what Windows made of it: only the part on the desktop
 	};
 
 	struct Facts
 	{
-		bool wanted = false;      // the game has the focus and hides the cursor, or CS's menu shows it
-		bool buttonDown = false;  // a mouse button is held
-		RECT client{};            // the window's client area on the screen
-		RECT clip{};              // the clip in place
+		bool wanted = false;  // the game has the focus and hides the cursor, or CS's menu shows it
+		bool buttonDown = false;
+		RECT client{};  // the window's client area on the screen
+		RECT clip{};
 		POINT cursor{};
 	};
 
 	/**
-	 * @brief What to do now. Windows and other programs can drop a clip at any time without a message. The clip is taken again only
-	 * once the cursor has left the window, so a program that keeps setting its own is not fought at every check. A clip that lies
-	 * inside the window keeps the cursor in as well and stays.
+	 * @brief Windows and other programs can drop a clip without a message. It is taken again only once the cursor has left the window, so a program that
+	 * keeps setting its own is not fought at every check. A clip inside the window keeps the cursor in as well and stays.
 	 */
 	inline Action Decide(const Held& a_held, const Facts& a_facts)
 	{
@@ -50,7 +48,7 @@ namespace Input::CursorClip
 		const bool inside = PtInRect(&a_facts.client, a_facts.cursor);
 		if (current && inside)
 			return Action::Keep;
-		// The click that activates the window can be on its title bar or its close button. Pulling the cursor away would undo it.
+		// The click that activates the window can be on its title bar or its close button, and pulling the cursor away would undo it.
 		if (!inside && a_facts.buttonDown)
 			return Action::Keep;
 		return Action::Take;

@@ -85,5 +85,4 @@ int main()
 	// Buffers of their own, and neighbours in one page.
 	Geometry({ { 11, 0 }, 0x10000, 4096 }, { { 12, 0 }, 0x80000, 600 });
 	Geometry({ { 7, 8192 }, 0x900000 + 8192, 4096 }, { { 7, 12288 }, 0x900000 + 12288, 640 });
-	std::puts("LeasedPlaceTests: ok");
 }

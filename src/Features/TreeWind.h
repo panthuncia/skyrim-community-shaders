@@ -18,7 +18,6 @@ private:
 	static constexpr std::string_view MOD_ID = "195280";
 
 public:
-	/** @brief Binds the settings that the main thread reads. */
 	TreeWind();
 
 	struct Settings
@@ -93,10 +92,10 @@ public:
 	/** @brief Stands down when the old Windswept Tree LOD plugin is installed, which sways the same trees. */
 	virtual void PostPostLoad() override;
 
-	/** @brief Advances the wind clock by the presented game time and sets the wind block, once per render frame. */
-	virtual void Reset() override;
+	/** @brief Advances the wind clock and sets the wind block, once per render frame. */
+	virtual void BeginRender() override;
 
-	/** @brief The frame's wind block set in Reset. Drawcall Limit Fix copies it into its tree LOD rows. Render thread. */
+	/** @brief For Drawcall Limit Fix's tree LOD rows. Render thread. */
 	const WindCB& FrameWind() const { return frameWind; }
 
 	void ApplyPreset(Preset a_preset);
@@ -106,7 +105,7 @@ private:
 
 	double phase = 0.0;
 	double prevPhase = 0.0;
-	Snapshot::PresentationClock::GameClock windClock;  // the game time the wind clock last stepped to
+	Snapshot::PresentationClock::GameClock windClock;
 
 	// Shown on the settings page
 	float statusWind = 0.0f;

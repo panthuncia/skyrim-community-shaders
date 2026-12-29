@@ -1,8 +1,7 @@
 #pragma once
 
-// Recording helpers for the draw passes: attachments, frame buffer declarations, a bucket's
-// plain draws and the frame slot addresses a draw pass pushes. Also the common passes a feature's epoch is made of: latched
-// copies, the latched BuildDraws dispatch and the shadow index pool copies. Self-contained so feature passes can include it.
+// Recording helpers for the draw passes, and the common passes of a feature's epoch: latched copies, the latched BuildDraws dispatch
+// and the shadow index pool copies. Self-contained, since feature passes include it.
 
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRef.h"
@@ -35,35 +34,28 @@ namespace SceneRenderer::Draws
 	class FrameBlockViews;
 	struct GraphConditions;
 
-	/**
-	 * @brief A declared buffer's view ref at recording, for a pulled stage's push words. Null without a graph host device.
-	 * It resolves the pass's declaration, so the pass must declare the buffer for the shader read too.
-	 */
+	/** @brief A declared buffer's view ref at recording, null without a graph host device. The pass must declare it for the shader read too. */
 	RenderGraph::BufferRef RecordingBufferRef(const org::RecordingContext& a_recording, const org::ResourceBindingToken& a_binding);
 
 	struct ShadowResources;
 
-	// Records one BuildDrawsCS dispatch whose values and group count come from the latch at a_latchOffset.
+	/** @brief One BuildDrawsCS dispatch whose values and group count come from the latch at a_latchOffset. */
 	void RecordLatchedDispatch(BuildDrawsConstants a_constants, const org::LatchBlock& a_latch,
 		rhi::CommandSignatureHandle a_signature, std::uint32_t a_latchOffset, org::PassRecordContext& a_recording);
 
-	/**
-	 * @brief What a latched copies pass copies: the shape (owner) and its lists. A host epoch also copies each hosted view's
-	 * shape after its own, one group per hosted view in the host's order. copyFixed false leaves out the zeroed count lists.
-	 */
+	/** @brief The shape (owner) and its lists. A host epoch adds one group per hosted view, in its order. copyFixed false leaves out the zeroed count lists. */
 	using LatchedSource = org::LatchedSource;
 	/**
-	 * @brief An epoch's first pass, which copies its latched values to where its passes read them. A copy to a target
-	 * a_targets() did not declare is skipped. A host epoch copies its hosted shapes' lists in the same pass. a_conditions are
-	 * those of the build that makes it.
+	 * @brief An epoch's first pass, which copies its latched values, and its hosted shapes', to where its passes read them. A copy to a
+	 * target a_targets() did not declare is skipped.
 	 */
 	std::shared_ptr<org::RenderPass> MakeLatchedCopiesPass(const GraphConditions& a_conditions, std::function<std::vector<LatchedTarget>()> a_targets,
 		std::function<LatchedSource(const org::PassPrepareContext&)> a_source, std::atomic<std::shared_ptr<const std::vector<const void*>>>* a_declared = nullptr);
 
-	/** @brief The shadow epoch's index pool copies, dispatched from the revision's shadow shape's latch. */
+	/** @brief The shadow epoch's index pool copies, dispatched from the shadow shape's latch. */
 	std::shared_ptr<org::RenderPass> MakeShadowIndexPoolPass(const std::shared_ptr<ShadowResources>& a_resources);
 
-	/** @brief Which main commit wrote the frame record a pass draws with. It decides what the record binds from t16 up. */
+	/** @brief The main commit that wrote the frame record a pass draws with, which decides what it binds from t16 up. */
 	enum class FrameRecordKind : std::uint8_t
 	{
 		Depth,   // the depth commit: the Z-prepass phases
@@ -71,32 +63,23 @@ namespace SceneRenderer::Draws
 	};
 
 	/**
-	 * @brief Declares what a pass's draws read through a frame record of a_kind: the record's own buffers and the payload.
-	 * A colour record adds its frame buffers (t16 and up), Light Limit Fix's lights (t35-t37) and the frame textures' ids.
-	 * @return The published reads, for Extensions::CheckDeclaredReads in the pass's Prepare.
+	 * @brief Declares what draws read through a frame record: its own buffers and the payload, and for a colour record its frame buffers
+	 * (t16 and up), Light Limit Fix's lights (t35-t37) and the frame textures' ids.
 	 */
-	Extensions::DeclaredReads DeclareFrameBuffers(org::PassBuilder& a_builder, const Resources& a_resources, FrameRecordKind a_kind = FrameRecordKind::Colour,
-		bool a_lights = true);
+	void DeclareFrameBuffers(org::PassBuilder& a_builder, const Resources& a_resources, FrameRecordKind a_kind = FrameRecordKind::Colour);
 
-	/** @brief Declares the late-bound buffers of the installed payload's parts that the pass reads. DeclareFrameBuffers does this too. */
+	/** @brief Declares the late-bound buffers of the installed payload's parts. DeclareFrameBuffers does this too. */
 	void DeclarePayloadReads(org::PassBuilder& a_builder);
 
-	/** @brief The frame push words of the main frame constants, for draw passes outside IndirectDraws. */
+	/** @brief The main frame constants' push words, for draw passes outside IndirectDraws. */
 	std::array<std::uint32_t, kFramePushWords> MainFramePushWords(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews* a_blocks);
-	/** @brief The frame push block in the shadow views' layout for the main camera, with the zeroed shared light block as the zero block. */
+	/** @brief The main camera's frame push block in the shadow views' layout, with the zeroed shared light block as the zero block. */
 	void MainShadowLayoutPush(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, std::uint32_t (&a_out)[kShadowPushWords]);
-	/**
-	 * @brief D3D12's form of MainShadowLayoutPush's words 4-13, which its stages read themselves by ref and by view.
-	 * Words 0-3 are left as they are.
-	 */
+	/** @brief D3D12's form of MainShadowLayoutPush's words 4-13, read by ref and by view. Leaves words 0-3. */
 	void MainShadowLayoutViews(RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews& a_blocks, std::uint32_t (&a_out)[kShadowPushWords]);
-	/** @brief The address of the frame's LodFadeFrame in the main frame constants. */
 	std::uint64_t LodFadeFrameAddress(std::uint64_t a_frameConstants);
 
-	/**
-	 * @brief Where a plain draw's arguments start in its sequence. On D3D12 below Shader Model 6.8 it is one word earlier, the
-	 * instance word the Z-prepass's signature writes into kDrawPushInstance first.
-	 */
+	/** @brief D3D12 below Shader Model 6.8 starts one word earlier: the instance word the signature writes into kDrawPushInstance. */
 	inline std::uint64_t PlainDrawArgumentsOffset() { return ::RenderGraph::Backend::D3D12InstanceWord() ? kSequenceDrawOffset - 4 : kSequenceDrawOffset; }
 
 	/** @brief A plain draw's signature and where its arguments start in a sequence. */
@@ -105,9 +88,9 @@ namespace SceneRenderer::Draws
 		rhi::CommandSignatureHandle signature{};
 		std::uint64_t argumentsOffset = 0;
 	};
-	/** @brief The Z-prepass's and the deferred ranges' plain draws, whose stages read their rows by the draw's instance. */
+	/** @brief For the Z-prepass and the deferred ranges, whose stages read their rows by the draw's instance. */
 	inline PlainDraws PlainDepthDraws(const IndirectState& a_state) { return { a_state.zDrawSignature, PlainDrawArgumentsOffset() }; }
-	/** @brief The plain colour and decal depth pipelines' draws, which bind their rows where Backend::BoundDrawRows says so. */
+	/** @brief For the plain colour and decal depth pipelines, which bind their rows where Backend::BoundDrawRows says so. */
 	inline PlainDraws PlainColourDraws(const IndirectState& a_state)
 	{
 		return { a_state.colourDrawSignature, ::RenderGraph::Backend::BoundDrawRows() ? kSequenceBoundRowsOffset : PlainDrawArgumentsOffset() };
@@ -124,14 +107,14 @@ namespace SceneRenderer::Draws
 		a_commands.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, 0, kDrawPushWords, words);
 	}
 
-	/** @brief Where a pass's plain bucket draws read their sequences and count words. a_countWordBase is the first bucket's word. */
+	/** @brief a_countWordBase is the first bucket's word. */
 	inline org::services::BucketedDrawSource PlainBucketSource(const PlainDraws& a_draws, rhi::ResourceHandle a_sequences, rhi::ResourceHandle a_counts,
 		std::uint64_t a_countWordBase = 0)
 	{
 		return { a_draws.signature, a_sequences, sizeof(DrawSequence), a_draws.argumentsOffset, a_counts, a_countWordBase };
 	}
 
-	/** @brief One plain bucket's counted draw: a_capacity sequences from a_first, counted by word a_bucket of a_counts. */
+	/** @brief One counted draw: a_capacity sequences from a_first, counted by word a_bucket of a_counts. */
 	inline void RecordBucketDraw(rhi::CommandList& a_commands, const PlainDraws& a_draws, rhi::ResourceHandle a_sequences, RenderGraph::BufferRef a_sequencesRef,
 		std::uint64_t a_first, rhi::PipelineHandle a_pipeline, rhi::ResourceHandle a_counts, std::uint32_t a_bucket, std::uint32_t a_capacity, bool a_offsetDepth = false)
 	{
@@ -144,28 +127,18 @@ namespace SceneRenderer::Draws
 			});
 	}
 
-	/** @brief A pass's colour attachments, loaded and stored. */
+	/** @brief Colour attachments, loaded and stored. */
 	template <std::size_t N>
 	std::array<rhi::ColorAttachment, N> LoadedColours(org::PassRecordContext& a_recording, const std::array<org::DeclaredViewToken, N>& a_tokens, std::uint32_t a_count)
 	{
 		std::array<rhi::ColorAttachment, N> out{};
-		for (std::uint32_t i = 0; i < a_count; ++i) {
-			out[i].rtv = a_recording.View(a_tokens[i]);
-			out[i].loadOp = rhi::LoadOp::Load;
-			out[i].storeOp = rhi::StoreOp::Store;
-			out[i].resource = a_recording.Resolve(a_tokens[i].Resource()).GetHandle();
-		}
+		for (std::uint32_t i = 0; i < a_count; ++i)
+			out[i] = { .rtv = a_recording.View(a_tokens[i]), .resource = a_recording.Resolve(a_tokens[i].Resource()).GetHandle() };
 		return out;
 	}
-	/** @brief A pass's depth attachment, depth and stencil loaded and stored. */
+	/** @brief The depth attachment, depth and stencil loaded and stored. */
 	inline rhi::DepthAttachment LoadedDepth(org::PassRecordContext& a_recording, const org::DeclaredViewToken& a_view)
 	{
-		rhi::DepthAttachment depth{};
-		depth.dsv = a_recording.View(a_view);
-		depth.depthLoad = rhi::LoadOp::Load;
-		depth.depthStore = rhi::StoreOp::Store;
-		depth.stencilLoad = rhi::LoadOp::Load;
-		depth.stencilStore = rhi::StoreOp::Store;
-		return depth;
+		return { .dsv = a_recording.View(a_view), .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store };
 	}
 }

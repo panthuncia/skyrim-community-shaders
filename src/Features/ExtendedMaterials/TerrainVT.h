@@ -83,7 +83,6 @@ public:
 	 */
 	void SetupGraph(TerrainVTPasses::Writes& a_writes, uint32_t a_tileRows);
 
-	/** @brief True once SetupGraph ran. */
 	bool Enabled() const { return enabled; }
 
 	/**
@@ -102,18 +101,13 @@ public:
 	/** @brief `page`'s place in the page table: its slice is its mip. */
 	static uint32_t EntryX(const Page& page) { return static_cast<uint32_t>(page.x) & (kTableSize - 1); }
 	static uint32_t EntryY(const Page& page) { return static_cast<uint32_t>(page.y) & (kTableSize - 1); }
-	/** @brief The entry that shows `page` from its tile. */
 	static uint32_t Entry(const Page& page);
 
 	/** @brief True when `page` already shows from some tile, complete or not. */
 	bool Published(const Page& page);
 
-	/** @brief Sends the page-table changes to the writes of SetupGraph. */
-	void FlushPageTable()
-	{
-		if (dirtyMips)
-			UploadPageTable();
-	}
+	/** @brief Sends the dirty page-table mips to the writes of SetupGraph. */
+	void UploadPageTable();
 
 	/**
 	 * @brief Marks every resident page whose tile overlaps the world rectangle stale: it keeps showing and rebakes
@@ -169,8 +163,8 @@ private:
 
 	static uint64_t Key(uint32_t mip, int32_t x, int32_t y);
 	/**
-	 * @brief How much a page matters to `view`, lower first: its distance in page sides. So the pages covering the most screen come
-	 * first, and a coarse page before the fine ones over the same ground, which show it until they are baked.
+	 * @brief How much a page matters to `view`, lower first: its distance in page sides. The pages covering the most screen come first,
+	 * and a coarse page before the fine ones over the same ground, which show it until they are baked.
 	 */
 	double Rank(const Page& page) const;
 	uint32_t* TableEntry(const Page& page);
@@ -181,13 +175,9 @@ private:
 	/**
 	 * @brief A tile for `page`: a free one, else the one longest unrequested, if for kEvictAge readbacks and never from this view, else
 	 * the one whose page ranks last, if behind `page`. -1 if none.
-	 * A view can ask for more pages than there are tiles. Within one view a tile only ever goes to a page that ranks better, so the
-	 * exchange ends, and the pages left over show coarser ones.
+	 * A view can ask for more pages than there are tiles. A tile only ever goes to a page that ranks better, so the exchange ends.
 	 */
 	int32_t AllocateTile(const Page& page);
-
-	/** @brief Writes the dirty page-table mips. */
-	void UploadPageTable();
 
 	bool enabled = false;
 	TerrainVTPasses::Writes* writes = nullptr;
@@ -200,7 +190,7 @@ private:
 	std::vector<Page> pending;                        // requested, not baked, from the latest readback
 	uint32_t readbackSerial = 0;
 	View view;                                                                  // the first of the readbacks that share it (SameView)
-	uint32_t viewSerial = 0;                                                    // that readback
+	uint32_t viewSerial = 0;
 	std::unordered_map<uint64_t, std::chrono::steady_clock::time_point> asked;  // pages without a published tile, and when first requested
 	std::vector<float> delays;                                                  // of the window's pages, as delayMedian
 };

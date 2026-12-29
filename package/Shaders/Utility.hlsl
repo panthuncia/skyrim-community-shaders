@@ -1,22 +1,8 @@
-// One pixel stage and its filters, shared by four builds:
-//
-// Defines                          Compiled by                  Draws                                                 Constants from
-// (none)                           the engine's shader cache    the engine's Utility draws                            b0-b2
-// CS_ORG_BINDLESS -> UTILITY_ORG   DCLF's ShadowMask            the shadow masks                                      latch rows
-//   ... and UTILITY_ORG_SCENE      DCLF's MenuViews             menu models, their shadow maps, the local map         latch rows, Bones latch
-// DCLF_BINDLESS, DCLF_PULLED       DCLF's ShaderPrograms        the scene's depth, shadow views and refraction        object records
-//
-// UTILITY_ORG and UTILITY_ORG_SCENE are set below from the technique's own defines. The other DCLF_ names derive from these.
+// The shadow masks (UTILITY_ORG), the menu scenes' draws (UTILITY_ORG_SCENE too: menu models, their shadow maps, the local map) and DCLF's
+// pulled depth, shadow and refraction draws (DCLF_PULLED).
 #if defined(CS_ORG_BINDLESS)
-// The ORG builds of the engine's Utility draws, drawn by Drawcall Limit Fix's engine draw families:
-// - the shadow masks (Features/DrawcallLimitFix/Features/ShadowMask): each shadow-casting light's pass over the screen quad into
-//   kSHADOW_MASK, RENDER_SHADOWMASK* with RENDER_DEPTH;
-// - the menu scenes' draws (Features/DrawcallLimitFix/Features/MenuViews, UTILITY_ORG_SCENE): the local map's base textures
-//   (RENDER_BASE_TEXTURE) and fog of war (LOCALMAP_FOGOFWAR) into kLOCAL_MAP_SWAP, and a menu model's depth (RENDER_DEPTH) and its
-//   menu lights' shadow maps (RENDER_SHADOWMAP*), skinned or not.
-// A draw's engine constants, its textures' and samplers' heap indices and its geometry are one latch region. FrameBuffer and
-// SharedData are the shared constants, written at the anchor's run right after the engine's batch, so they hold the camera the
-// engine's draw would have read (the menu's in a menu scene, the local map's in the local map).
+// The constants, heap indices and geometry of a draw of the shadow mask and menu scene families are one latch region. FrameBuffer and
+// SharedData are written right after the engine's batch, so they hold the camera the engine's draw would have read.
 #	if defined(RENDER_DEPTH) && (defined(RENDER_SHADOWMASK) || defined(RENDER_SHADOWMASKSPOT) || defined(RENDER_SHADOWMASKPB) || defined(RENDER_SHADOWMASKDPB))
 #	elif defined(RENDER_BASE_TEXTURE) || defined(LOCALMAP_FOGOFWAR) || defined(RENDER_DEPTH) || defined(RENDER_SHADOWMAP) || defined(RENDER_SHADOWMAP_PB)
 #		define UTILITY_ORG_SCENE
@@ -29,10 +15,8 @@
 #	include "Common/OrgResources.hlsli"
 
 #	if defined(UTILITY_ORG_SCENE)
-// A menu scene draw's latched values (UtilitySceneConstants in Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h): the
-// rows of the engine's constant buffers as SetupTechnique, SetupMaterial and SetupGeometry wrote them. World is row_major in the
-// engine's shader, so its rows are the registers. A skinned draw's palettes are the Bones latch (Common/Skinned.hlsli,
-// OrgBoneRow).
+// UtilitySceneConstants in Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h: the rows of the engine's constant buffers. World is
+// row_major in the engine's shader, so its rows are the registers.
 struct UtilityOrgSceneDraw
 {
 	float4 VSTechnique[2];  // VS b0: HighDetailRange, ParabolaParam
@@ -56,9 +40,8 @@ struct UtilityOrgSceneDraw
 
 #		define UTILITY_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(LATCH, UtilityOrgSceneDraw, SceneDraw, 2) X(EXTERN_LATCH, OrgSceneBones, Bones, 9) X(EXTERN_LATCH, OrgSceneFrameRows, Frame, 12)
 #	else
-// A shadow mask draw's latched values (DrawConstants in Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h). The engine's
-// rows as its constant buffers hold them: a matrix is its column registers (column_major packing), rebuilt below. A constant buffer,
-// not a latch: every pixel of a full-screen mask reads most of it, and loads from a raw buffer took as long as the mask itself.
+// DrawConstants in Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h. A matrix is its column registers. A constant buffer, not a
+// latch: every pixel of a full-screen mask reads most of it, and loads from a raw buffer took as long as the mask itself.
 struct UtilityOrgShadowMaskDraw
 {
 	float4 PSTechnique[5];  // PS b0: VPOSOffset, ShadowSampleParam, EndSplitDistances, StartSplitDistances, FocusShadowFadeParam
@@ -95,30 +78,25 @@ UTILITY_ORG_RESOURCES(ORG_RESOURCE)
 #if defined(RENDER_SHADOWMASK) || defined(RENDER_SHADOWMASKSPOT) || defined(RENDER_SHADOWMASKPB) || defined(RENDER_SHADOWMASKDPB)
 #	define RENDER_SHADOWMASK_ANY
 #endif
-// A pulled point light's view clips its hemisphere with a clip distance (DCLFShadowVertex), the plane the engine's stage discards at:
-// the value is linear over a triangle either way. So its opaque casters need no pixel stage and keep early depth testing.
+// A pulled point light's view clips its hemisphere with a clip distance, so its opaque casters need no pixel stage and keep early depth
+// testing.
 #if defined(DCLF_PULLED) && defined(RENDER_SHADOWMAP_PB)
 #	define DCLF_PARABOLA_CLIP
 #endif
-// Drawcall Limit Fix's depth-only draws of a technique without an alpha test: the pixel stage is compiled empty (main, below), so
-// the vertex stage passes it nothing either. Both stages are built from one technique (ShaderPrograms::FindShadow), so both see this.
-#if defined(DCLF_BINDLESS) && (defined(RENDER_SHADOWMAP) || defined(RENDER_DEPTH)) && !defined(ALPHA_TEST) && !defined(ADDITIONAL_ALPHA_MASK) &&                 \
-	(!defined(RENDER_SHADOWMAP_PB) || defined(DCLF_PARABOLA_CLIP)) && !defined(RENDER_SHADOWMASK_ANY) && !defined(DEBUG_SHADOWSPLIT) && !defined(DEBUG_COLOR) && \
-	!defined(DEPTH_WRITE_DECALS) && !defined(STENCIL_ABOVE_WATER) && !(defined(DCLF_PULLED) && defined(RENDER_NORMAL)) && !defined(INTERIOR_WINDOW_CASTER)
+// Depth-only draws without an alpha test: the pixel stage is compiled empty, and the vertex stage passes it nothing.
+// Both stages are built from one technique, so they agree on this.
+#if defined(DCLF_PULLED) && (defined(RENDER_SHADOWMAP) || defined(RENDER_DEPTH)) && !defined(ALPHA_TEST) && !defined(ADDITIONAL_ALPHA_MASK) && \
+	!defined(RENDER_SHADOWMASK_ANY) && !defined(DEBUG_SHADOWSPLIT) && !defined(DEBUG_COLOR) && !defined(DEPTH_WRITE_DECALS) &&                 \
+	!defined(STENCIL_ABOVE_WATER) && !defined(RENDER_NORMAL) && !defined(INTERIOR_WINDOW_CASTER)
 #	define DCLF_EMPTY_PIXEL
 #endif
-// A pulled shadow view's alpha test, the plain kind: the pixel stage only discards. So it takes its reference flat from the vertex stage,
-// does not take the upscaler's mip bias, and exports nothing (the view has no colour target). Foliage overdraws these views many
-// times, so each saved read counts.
+// A pulled shadow view's plain alpha test. Foliage overdraws these views many times, so the pixel stage saves reads: it takes its reference
+// flat from the vertex stage, has no mip bias and exports nothing.
 #if defined(DCLF_PULLED) && defined(RENDER_SHADOWMAP) && defined(ALPHA_TEST) && !defined(ADDITIONAL_ALPHA_MASK) && !defined(GRAYSCALE_TO_ALPHA) && \
 	!defined(GRAYSCALE_MASK) && !defined(OPAQUE_EFFECT) && !defined(RENDER_SHADOWMASK_ANY) && !defined(DEBUG_SHADOWSPLIT) && !defined(DEBUG_COLOR)
 #	define DCLF_SHADOW_ALPHA
 #endif
-// Drawcall Limit Fix's refraction draw (DrawPipelines::RequestRefraction, kRefractionTechnique): the pulled RENDER_NORMAL build,
-// whose stages below replace the shadow views' pulled ones. One pipeline draws every refraction object: the technique's other variants
-// (VC, SKINNED, RENDER_NORMAL_FALLOFF, RENDER_NORMAL_CLAMP, model-space normals, two-sidedness) are each draw's, from its object record
-// (LightingConstants.h, kRecordRefraction*), and its inputs come from its own rows (the material row's diffuse, the refraction normal
-// map, and TexcoordOffset; the shading row's refraction power and held fade) and the frame's LodFadeFrame.
+// DCLF's refraction draw. One pipeline draws every refraction object: the technique's other variants are each draw's, from its object record.
 #if defined(DCLF_PULLED) && defined(RENDER_NORMAL)
 #	define DCLF_REFRACTION
 static const uint kDCLFRefractionFalloff = 1u << 3;       // Mirrors kRecordRefractionFalloff
@@ -194,12 +172,12 @@ struct VS_OUTPUT
 #	endif
 #endif
 #if defined(DCLF_PULLED)
-	// The draw's diffuse descriptor and object word, for the pixel stage of a pulled draw (DCLF_PULLED, below).
+	// The draw's diffuse descriptor and object word, for the pixel stage.
 	nointerpolation uint2 DCLFDraw: TEXCOORD7;
 #	if defined(DCLF_SHADOW_ALPHA)
 	nointerpolation float DCLFAlphaRef: TEXCOORD8;
 #	endif
-	// The view's depth clipping, as its viewport's depth range would have it (DCLFDepthRange, below), and a point light's hemisphere.
+	// The view's depth clipping (DCLFDepthRange), and a point light's hemisphere.
 #	if defined(DCLF_PARABOLA_CLIP)
 	float3 DCLFClip: SV_ClipDistance0;
 #	else
@@ -207,11 +185,9 @@ struct VS_OUTPUT
 #	endif
 #endif
 #if defined(DCLF_REFRACTION)
-	// The draw's diffuse's sampler, from its material row (DCLFMaterialSamplerIndex).
 	nointerpolation uint DCLFRefractionSampler: TEXCOORD6;
 #endif
-// DCLF_PULLED holds TEXCOORD7 for DCLFDraw, so its window casters (a sun cascade's, while it has window entries) pass the clip depth on
-// TEXCOORD9, and their view's caster entry map on TEXCOORD10: its heap index and its texels per pixel of the view (DCLFDepthRange.zw, below).
+// DCLFDraw takes TEXCOORD7 in a pulled build. DCLFWindowEntries is DCLFDepthRange.zw.
 #if (defined(RENDER_SHADOWMAP) || defined(INTERIOR_WINDOW_CASTER)) && !defined(RENDER_SHADOWMAP_PB) && !defined(DCLF_PULLED)
 	float2 CasterClipZW: TEXCOORD7;
 #elif defined(DCLF_PULLED) && defined(INTERIOR_WINDOW_CASTER) && !defined(RENDER_SHADOWMAP_PB)
@@ -222,7 +198,6 @@ struct VS_OUTPUT
 
 #if defined(VSHADER) && (!defined(UTILITY_ORG) || defined(UTILITY_ORG_SCENE))
 #	if defined(UTILITY_ORG_SCENE)
-// The ORG build's constants, from the draw's latch (UtilityOrgSceneDraw).
 static float4 HighDetailRange = SceneDraw.VSTechnique[0];
 static float2 ParabolaParam = SceneDraw.VSTechnique[1].xy;
 static float4 TexcoordOffset = SceneDraw.VSMaterial[0];
@@ -236,62 +211,34 @@ cbuffer PerTechnique : register(b0)
 {
 	float4 HighDetailRange : packoffset(c0);  // loaded cells center in xy, size in zw
 	float2 ParabolaParam : packoffset(c1);    // inverse radius in x, y is 1 for forward hemisphere or -1 for backward hemisphere
-#		if defined(DCLF_PULLED)
-	// The view's viewport depth range (min, max - min): the engine's, which changes from frame to frame for some views. The
-	// pulled stage applies it, and the draw's viewport is [0, 1], so the view's recording does not change with it. z and w are the
-	// caster entry map of a sun view (INTERIOR_WINDOW_CASTER).
+	// The view's viewport depth range (min, max - min), which changes from frame to frame for some views. The pulled stage applies it, so the
+	// view's recording does not change with it. z and w are a sun view's caster entry map: its heap index and its texels per pixel.
 	float4 DCLFDepthRange : packoffset(c3);
-#		endif
 };
-
-#		if defined(DCLF_PULLED)
-static float4 TexcoordOffset;  // the draw's material row's (DCLF_PULLED, below)
-#		else
-cbuffer PerMaterial : register(b1)
-{
-	float4 TexcoordOffset : packoffset(c0);
-};
-#		endif
 
 cbuffer PerGeometry : register(b2)
 {
 	float4 ShadowFadeParam : packoffset(c0);
-#		if !defined(DCLF_BINDLESS)
-	row_major float4x4 World : packoffset(c1);
-#		endif
 	float4 EyePos : packoffset(c5);
 	float4 WaterParams : packoffset(c6);
-#		if !defined(DCLF_BINDLESS)
-	float4 TreeParams : packoffset(c7);
-#		endif
 };
-#	endif  // UTILITY_ORG_SCENE
 
-#	if defined(DCLF_PULLED)
-// Set by main from the draw's object (DCLF_PULLED, below). The record's World is absolute; main makes it relative to the drawing
-// view's own eye (VS_PerFrame's CameraPosAdjust), as the engine's Utility World is.
+static float4 TexcoordOffset;
+// Set by main. World is relative to the drawing view's own eye.
 static precise row_major float4x4 World;
 static float4 TreeParams;
-// A shadow view's draw: whether it is skinned, which a SKINNED build decides per draw (CanonicalShadowTechnique compiles every
-// shadow caster's with SKINNED, the draw's technique in its sequence: DCLFShadowVertex). True elsewhere: the build's define decides.
+// Every shadow caster is compiled with SKINNED (CanonicalShadowTechnique), and main sets whether its draw is.
 static bool DCLFDrawSkinned = true;
-#	endif
+#	endif  // UTILITY_ORG_SCENE
 
 float2 SmoothSaturate(float2 value)
 {
 	return value * value * (3 - 2 * value);
 }
 
-// ORG and Drawcall Limit Fix builds bind no terrain virtual texture here. Drawcall Limit Fix's depth pass draws LOD land with
-// Lighting.hlsl, and its shadow views keep the mesh's heights, as RENDER_SHADOWMAP does.
+// No terrain virtual texture here: DCLF's depth pass draws LOD land with Lighting.hlsl, and its shadow views keep the mesh's heights.
 
-#	if defined(DCLF_PULLED)
 VS_OUTPUT DCLFShade(VS_INPUT input)
-#	elif defined(UTILITY_ORG_SCENE)
-VS_OUTPUT UtilityOrgSceneShade(VS_INPUT input)
-#	else
-VS_OUTPUT main(VS_INPUT input)
-#	endif
 {
 	VS_OUTPUT vsout;
 
@@ -340,8 +287,7 @@ VS_OUTPUT main(VS_INPUT input)
 	{
 #			endif
 
-#			if defined(DCLF_BINDLESS)
-		// The rows are absolute: the pivot is this view's eye.
+#			if defined(DCLF_PULLED)
 		float3x4 worldMatrix = Skinned::GetBoneTransformMatrixBindless(DCLFObjects[DCLFObjectIndex].DCLFBoneOffset, DCLFObjects[DCLFObjectIndex].DCLFBoneRows, boneIndices, FrameBuffer::CameraPosAdjust.xyz, input.BoneWeights);
 #			else
 	float3x4 worldMatrix = Skinned::GetBoneTransformMatrix(Bones, boneIndices, FrameBuffer::CameraPosAdjust.xyz, input.BoneWeights);
@@ -379,7 +325,7 @@ VS_OUTPUT main(VS_INPUT input)
 #		if defined(RENDER_NORMAL)
 	float3 normalVS = float3(1, 1, 1);
 #			if defined(SKINNED)
-#				if defined(DCLF_BINDLESS)
+#				if defined(DCLF_PULLED)
 	float3x3 boneRSMatrix = Skinned::GetBoneRSMatrixBindless(DCLFObjects[DCLFObjectIndex].DCLFBoneOffset, DCLFObjects[DCLFObjectIndex].DCLFBoneRows, boneIndices, input.BoneWeights);
 #				else
 	float3x3 boneRSMatrix = Skinned::GetBoneRSMatrix(Bones, boneIndices, input.BoneWeights);
@@ -469,35 +415,19 @@ VS_OUTPUT main(VS_INPUT input)
 }
 
 #	if defined(DCLF_PULLED) && !defined(DCLF_REFRACTION)
-// Drawcall Limit Fix's shadow views draw with plain indirect draws (ShadowViewPass): one per pipeline, which cannot bind a
-// vertex buffer, or push data, per draw. So this stage reads its draw's sequence (BuildDrawsCS: DrawSequence, at
-// DCLFSequencesAddress + its instance's stride), and through it the draw's object word, material row and geometry. The draw
-// is indexed from the index pool (IndexPool), with no vertex offset, so the stage's vertex index is the geometry's own,
-// and the stage loads the attributes at it, decoded as the engine's input layout for the pipeline's vertex layout has them,
-// with Common/DCLFVertexPull.hlsli's DCLFAttribute.
-
 VS_OUTPUT DCLFShadowVertex(uint index, uint a_instance)
 {
 	const DeviceRef sequence = DCLFDrawSequence(a_instance);
-	const uint4 rows = DCLFSequenceShadowRows(sequence);  // the draw's key slot's vertex layout, the material row's ref
+	const uint4 rows = DCLFSequenceShadowRows(sequence);
 	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
-	// The draw's own (BuildDrawsCS: a shadow view's slot layouts), so a bucket draws casters of every layout; the call's pushed one
-	// for a slot the latch's table did not hold yet.
+	// The draw's own, or the call's pushed one while the latch's table does not hold its slot.
 	DCLFDrawVertexLayout = any(rows.xy != 0) ? rows.xy : DCLFVertexLayout;
-	// The draw's caster technique (bit 31: present; BuildDrawsCS's slot table), which decides what the canonical build's SKINNED and
-	// VC take per draw; absent, the build's defines.
+	// The draw's caster technique (bit 31: present) decides SKINNED and VC per draw. Without it, the build's defines do.
 	const uint drawTechnique = DeviceLoad(uint, sequence);
 	const bool known = (drawTechnique & 0x80000000u) != 0;
 	DCLFDrawSkinned = !known || (drawTechnique & 0x4u) != 0;
-	const uint4 vertexBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 24));  // ref, size, stride
-	const uint4 streamBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 40));
 	const DeviceRef materialRow = rows.zw;
-
-	DCLFStream first, second;
-	first.address = vertexBuffer.xy;
-	first.stride = vertexBuffer.w;
-	second.address = streamBuffer.xy;
-	second.stride = streamBuffer.w;
+	DCLFStream first = DCLFSequenceStream(sequence, 0), second = DCLFSequenceStream(sequence, 1);
 	DCLFStreamsAt(index, first, second);
 
 	VS_INPUT input;
@@ -515,7 +445,6 @@ VS_OUTPUT DCLFShadowVertex(uint index, uint a_instance)
 	input.Bitangent = DCLFUnorm4(DeviceLoad(uint, DCLFAttribute(4, first, second)));
 #		endif
 #		if defined(VC)
-	// A draw without vertex colours: alpha 1, which the alpha test's multiply leaves as it is.
 	input.Color = float4(1, 1, 1, 1);
 	[branch] if (!known || (drawTechnique & 0x1u) != 0)
 		input.Color = DCLFUnorm4(DeviceLoad(uint, DCLFAttribute(5, first, second)));
@@ -532,7 +461,6 @@ VS_OUTPUT DCLFShadowVertex(uint index, uint a_instance)
 	}
 #		endif
 
-	// This draw's object and material row.
 	World = float4x4(
 		DCLFPlacements[DCLFObjectIndex].World[0] - float4(0, 0, 0, FrameBuffer::CameraPosAdjust.x),
 		DCLFPlacements[DCLFObjectIndex].World[1] - float4(0, 0, 0, FrameBuffer::CameraPosAdjust.y),
@@ -542,9 +470,8 @@ VS_OUTPUT DCLFShadowVertex(uint index, uint a_instance)
 	TexcoordOffset = asfloat(DeviceLoad(uint4, materialRow));
 
 	VS_OUTPUT vsout = DCLFShade(input);
-	// The viewport's depth transform, here: z' = min * w + z * (max - min) under a [0, 1] viewport is the window depth the view's
-	// own viewport gives (depth bias applies after it either way), and the clip distances keep its clipping, z in [0, w]
-	// before the transform (the views' rasterizer states clip depth, never clamp it: DrawPipelines::ShadowRasterStateId).
+	// The view's own viewport depth range, under a [0, 1] viewport. The clip distances keep its clipping, z in [0, w] before the transform.
+	// That relies on the views' rasterizer states clipping depth, never clamping it (DrawPipelines::ShadowRasterStateId).
 	const float clipZ = vsout.PositionCS.z;
 #		if defined(DCLF_PARABOLA_CLIP)
 	vsout.DCLFClip = float3(clipZ, vsout.PositionCS.w - clipZ, vsout.TexCoord1.z);
@@ -553,11 +480,8 @@ VS_OUTPUT DCLFShadowVertex(uint index, uint a_instance)
 #		endif
 	vsout.PositionCS.z = DCLFDepthRange.x * vsout.PositionCS.w + clipZ * DCLFDepthRange.y;
 #		if defined(INTERIOR_WINDOW_CASTER) && !defined(RENDER_SHADOWMAP_PB)
-	// Interior Sun: the heap index of the view's own window entry map, or ~0 on a frame that drew none.
 	vsout.DCLFWindowEntries = asuint(DCLFDepthRange.zw);
 #		endif
-	// The pixel stage's: the diffuse's descriptor (the shadow material row's, kShadowRowDiffuseOffset) and the object word; nothing for
-	// an empty one (DCLF_EMPTY_PIXEL).
 #		if defined(DCLF_EMPTY_PIXEL)
 	vsout.DCLFDraw = uint2(0, 0);
 #		else
@@ -569,8 +493,7 @@ VS_OUTPUT DCLFShadowVertex(uint index, uint a_instance)
 	return vsout;
 }
 
-// The draw's lookups (its sequence, rows, object, geometry) keyed on a wave-uniform instance: each pass of the loop takes the first
-// active lane's draw and the lanes of that draw, so the loads are the draw's, not each lane's (one pass unless a wave mixes draws).
+// Keyed on a wave-uniform instance, so the loads are the draw's, not each lane's.
 VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_START_INSTANCE_INPUT)
 {
 	DCLF_ADD_START_INSTANCE(a_instance);
@@ -579,34 +502,19 @@ VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_ST
 	return vsout;
 }
 #	elif defined(DCLF_REFRACTION)
-// DCLF's refraction draw (the forward site's refraction view): a plain indexed draw over the refraction range, each draw a pooled sequence its
-// instance names (BuildDrawsCS: StoreShadowSequence's), whose rows are a main draw's: the pipeline row's vertex layout, the material
-// row's TexcoordOffset (Lighting's PerMaterial c2, the same texCoordOffset and texCoordScale BSUtilityShader::SetupMaterial writes) and
-// its diffuse (t0), which is the refraction normal map BSUtilityShader binds as TexNormalSampler for RENDER_NORMAL. The draw's push
-// data names the frame's LodFadeFrame (DCLFMaterialRowsAddress) in place of the shadow views' material rows.
-//
-// The engine's stage (above), per draw: EyePos.w is the property's refraction LOD fade (+0x104, which GetRenderPasses writes from
-// fRefractionLODFadeStart/End and the fade node's metric, and past whose end it registers nothing), here computed from the frame's
-// camera as the Lighting draws compute their envmap fade (Lighting.hlsl, DCLFLodMetric); with RENDER_NORMAL_FALLOFF, EyePos.xyz is the
-// view's camera in the geometry's model space (BSUtilityShader::SetupGeometry: its world transform inverted). RefractionPower, a pixel
-// constant multiplying TexCoord0.w, is folded into TexCoord0.w here.
+// The engine's stage (above) for one refraction draw. Its material row's diffuse is the refraction normal map, and the push data names the
+// frame's LodFadeFrame in place of the shadow views' material rows. RefractionPower is folded into TexCoord0.w.
 float DCLFRefractionFloat(DeviceRef a_frame, uint a_float) { return asfloat(DeviceLoad(uint, DeviceRefAdd(a_frame, 4u * a_float), 4)); }
 
 VS_OUTPUT DCLFRefractionVertex(uint index, uint a_instance)
 {
 	const DeviceRef sequence = DCLFDrawSequence(a_instance);
-	const uint4 rows = DCLFSequenceRows(sequence);  // the pipeline row's ref, the material row's
+	const uint4 rows = DCLFSequenceRows(sequence);
 	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
 	DCLFPipelineRowAddress = rows.xy;
 	DCLFMaterialRowAddress.ref = rows.zw;
-	DCLFDrawVertexLayout = DCLFPipelineVertexLayout();                         // the draw's slot's (one pipeline draws every layout)
-	const uint4 vertexBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 24));  // ref, size, stride
-	const uint4 streamBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 40));
-	DCLFStream first, second;
-	first.address = vertexBuffer.xy;
-	first.stride = vertexBuffer.w;
-	second.address = streamBuffer.xy;
-	second.stride = streamBuffer.w;
+	DCLFDrawVertexLayout = DCLFPipelineVertexLayout();
+	DCLFStream first = DCLFSequenceStream(sequence, 0), second = DCLFSequenceStream(sequence, 1);
 	DCLFStreamsAt(index, first, second);
 
 	const uint object = DCLFObjectIndex;
@@ -614,10 +522,8 @@ VS_OUTPUT DCLFRefractionVertex(uint index, uint a_instance)
 	VS_OUTPUT vsout = (VS_OUTPUT)0;
 	vsout.DCLFClip = float2(1, 1);
 
-	// The refraction LOD fade (EyePos.w), at the fade node's metric, while the node's LOD fades apply (LodFadeNodeOf);
-	// else the property's, as it holds it (the shading row's MaterialData.x). Past the end the engine registers no pass: no draw.
-	// LodFadeFrame (LightingDescriptors.h), in the frame constants: the push word is the layout's device address on Vulkan, and its
-	// ref on D3D12, where no layout reads it.
+	// EyePos.w: the refraction LOD fade at the fade node's metric, from LodFadeFrame (LightingDescriptors.h), or the property's own where the
+	// node has none. The push word is LodFadeFrame's device address on Vulkan, and its ref on D3D12.
 #		if defined(__spirv__)
 	const DeviceRef lodFrame = DCLFRefFromBacking(kDCLFBackingFrameConstants, DCLFMaterialRowsAddress);
 #		else
@@ -636,7 +542,7 @@ VS_OUTPUT DCLFRefractionVertex(uint index, uint a_instance)
 		}
 		const float start = DCLFRefractionFloat(lodFrame, 29), end = DCLFRefractionFloat(lodFrame, 30);
 		if (end < metric) {
-			vsout.PositionCS = float4(0, 0, -1, 1);  // outside the clip volume: no draw, as the engine's no pass
+			vsout.PositionCS = float4(0, 0, -1, 1);  // past the fade's end: no draw
 			return vsout;
 		}
 		fade = metric <= start ? 1 : saturate((metric - end) / (start - end));
@@ -644,7 +550,7 @@ VS_OUTPUT DCLFRefractionVertex(uint index, uint a_instance)
 
 	precise float4 positionMS = float4(asfloat(DeviceLoad(uint3, DCLFAttribute(0, first, second))), 1.0);
 	const float2 texCoord = DCLFHalf2(DeviceLoad(uint, DCLFAttribute(1, first, second)));
-	// Normals unless model-space normals (the technique's Normals | BinormalTangent), whose stage reads (1, 1, 1).
+	// Model-space normals read (1, 1, 1).
 	float3 normalMS = float3(1, 1, 1);
 	if ((flags & kDCLFRefractionNoNormals) == 0)
 		normalMS = DCLFUnorm4(DeviceLoad(uint, DCLFAttribute(3, first, second))).xyz * 2 - 1;
@@ -655,9 +561,8 @@ VS_OUTPUT DCLFRefractionVertex(uint index, uint a_instance)
 		DCLFPlacements[object].World[1] - float4(0, 0, 0, FrameBuffer::CameraPosAdjust.y),
 		DCLFPlacements[object].World[2] - float4(0, 0, 0, FrameBuffer::CameraPosAdjust.z),
 		float4(0, 0, 0, 1));
-	// EyePos.xyz with RENDER_NORMAL_FALLOFF: the camera in model space (the world transform's inverse; NiTransform's scale is uniform).
+	// EyePos.xyz: the camera in model space. The world's scale is uniform.
 	const float3x3 rotateScale = (float3x3)World;
-	// The rows above are relative to the view's own camera, which is not the frame's in first person.
 	const float3 eyeRelative = -float3(World[0].w, World[1].w, World[2].w);
 	const float3 eyeMS = mul(eyeRelative, rotateScale) / max(dot(rotateScale[0], rotateScale[0]), 1e-12);
 
@@ -670,7 +575,6 @@ VS_OUTPUT DCLFRefractionVertex(uint index, uint a_instance)
 		const float4 boneWeights = float4(DCLFHalf2(weightWords.x), DCLFHalf2(weightWords.y));
 		precise int4 boneIndices = 765.01.xxxx * DCLFUnorm4(DeviceLoad(uint, DeviceRefAdd(skinning, 8)));
 		const uint boneOffset = DCLFObjects[object].DCLFBoneOffset;
-		// The rows are absolute: the pivot is the camera's posAdjust.
 		float3x4 worldMatrix = Skinned::GetBoneTransformMatrixBindless(boneOffset, DCLFObjects[object].DCLFBoneRows, boneIndices, FrameBuffer::CameraPosAdjust.xyz, boneWeights);
 		precise float4 positionWS = float4(mul(positionMS, transpose(worldMatrix)), 1);
 		positionCS = mul(FrameBuffer::CameraViewProj, positionWS);
@@ -690,16 +594,14 @@ VS_OUTPUT DCLFRefractionVertex(uint index, uint a_instance)
 		normalVS = max(min(normalVS, 0.1), -0.1);
 	vsout.PositionCS = positionCS;
 	vsout.Normal = float4(normalVS, vertexAlpha);
-	const float4 texcoordOffset = DCLFRowFloat4(DCLFMaterialRowAddress, 32);  // Lighting's PerMaterial TexcoordOffset (c2)
+	const float4 texcoordOffset = DCLFRowFloat4(DCLFMaterialRowAddress, 32);  // Lighting's PerMaterial c2
 	vsout.TexCoord0 = float4(texCoord * texcoordOffset.zw + texcoordOffset.xy, max(1, 0.0013333333 * positionCS.z + 0.8),
 		fade * falloff * DCLFShading[object].MaterialData.w);
-	// The pixel stage's: the diffuse's descriptor and sampler (the material row's t0, s0) and the object word.
 	vsout.DCLFDraw = uint2(DCLFMaterialTextureIndex(0), DCLFObjectWord);
 	vsout.DCLFRefractionSampler = DCLFMaterialSamplerIndex(0);
 	return vsout;
 }
 
-// Keyed on a wave-uniform instance, as the shadow views' main is.
 VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_START_INSTANCE_INPUT)
 {
 	DCLF_ADD_START_INSTANCE(a_instance);
@@ -710,52 +612,42 @@ VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_ST
 #	endif
 #endif
 
-#if defined(VSHADER) && defined(UTILITY_ORG_SCENE)
+#if defined(VSHADER) && defined(UTILITY_ORG)
 #	define DCLF_PULLED_VERTICES
 #	include "Common/DCLFVertexPull.hlsli"
 
-// The scene build's vertex stage: the draw's vertex pulled as the input assembler reads it (its 16-bit index, then its
-// attributes as the engine's input layout for the draw's vertex layout decodes them), then the engine's stage (UtilityOrgSceneShade).
+#	if defined(UTILITY_ORG_SCENE)
 VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	DCLFDrawVertexLayout = SceneDraw.VertexLayout;
-	const uint indexNumber = SceneDraw.FirstIndex + a_vertexID;
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(SceneDraw.IndexAddress, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
+	const uint index = DCLFPullIndex16(SceneDraw.IndexAddress, SceneDraw.FirstIndex + a_vertexID);
 	DCLFStream first = { SceneDraw.VertexAddress, SceneDraw.VertexStride };
 	DCLFStream second = { DeviceRef(0, 0), 0u };
 	DCLFStreamsAt(index, first, second);
 	VS_INPUT input;
 	input.PositionMS = float4(DCLFPullPosition(first, second).xyz, 1);
-#	if defined(TEXTURE)
+#		if defined(TEXTURE)
 	input.TexCoord = DCLFPullHalf2(1, first, second);
-#	endif
-#	if defined(NORMALS)
+#		endif
+#		if defined(NORMALS)
 	input.Normal = DCLFPullUnorm4(3, 0, first, second);
 	input.Bitangent = DCLFPullUnorm4(4, 0, first, second);
-#	endif
-#	if defined(VC)
+#		endif
+#		if defined(VC)
 	input.Color = DCLFPullUnorm4(5, 0, first, second);
-#	endif
-#	if defined(SKINNED)
+#		endif
+#		if defined(SKINNED)
 	input.BoneWeights = DCLFPullHalf4(6, first, second);
 	input.BoneIndices = DCLFPullUnorm4(6, 8, first, second);
-#	endif
-	return UtilityOrgSceneShade(input);
+#		endif
+	return DCLFShade(input);
 }
-#elif defined(VSHADER) && defined(UTILITY_ORG)
-#	define DCLF_PULLED_VERTICES
-#	include "Common/DCLFVertexPull.hlsli"
-
-// The ORG build's vertex stage: the engine's screen quad (ImageSpaceManager's, which every shadow mask pass draws), its vertex pulled as
-// the input assembler reads it (its 16-bit index, then its position), placed as the engine's stage places it. The depth that stage
-// writes is not read: the pass has no depth target.
+#	else
+// The engine's screen quad, which every shadow mask pass draws.
 VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	DCLFDrawVertexLayout = ORG_CB(ShadowMaskDraw).VertexLayout;
-	const uint indexNumber = ORG_CB(ShadowMaskDraw).FirstIndex + a_vertexID;
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(ORG_CB(ShadowMaskDraw).IndexAddress, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
+	const uint index = DCLFPullIndex16(ORG_CB(ShadowMaskDraw).IndexAddress, ORG_CB(ShadowMaskDraw).FirstIndex + a_vertexID);
 	DCLFStream first = { ORG_CB(ShadowMaskDraw).VertexAddress, ORG_CB(ShadowMaskDraw).VertexStride };
 	DCLFStream second = { DeviceRef(0, 0), 0u };
 	DCLFStreamsAt(index, first, second);
@@ -763,6 +655,7 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 	vsout.PositionCS = float4(DCLFPullPosition(first, second).xy, 0, 1);
 	return vsout;
 }
+#	endif
 #endif
 
 typedef VS_OUTPUT PS_INPUT;
@@ -775,7 +668,6 @@ struct PS_OUTPUT
 #ifdef PSHADER
 
 #	if defined(UTILITY_ORG_SCENE)
-// The local map build's resources, from the draw's latch: the slots' heap indices and the engine's constant rows.
 static SamplerState SampBaseSampler = SamplerDescriptorHeap[SceneDraw.Samplers[0].x];
 static SamplerState SampNormalSampler = SamplerDescriptorHeap[SceneDraw.Samplers[0].y];
 static SamplerState SampGrayscaleSampler = SamplerDescriptorHeap[SceneDraw.Samplers[1].w];
@@ -794,7 +686,6 @@ static float4 ShadowLightParam = SceneDraw.PSGeometry[3];
 
 static float AlphaTestRefRS = SceneDraw.AlphaTestRefRS;
 #	elif defined(UTILITY_ORG)
-// The ORG build's resources, from the draw's constants: the slots' heap indices and the engine's constant rows.
 static SamplerState SampBaseSampler = SamplerDescriptorHeap[ORG_CB(ShadowMaskDraw).Samplers[0].x];
 static SamplerState SampDepthSampler = SamplerDescriptorHeap[ORG_CB(ShadowMaskDraw).Samplers[0].z];
 static SamplerState SampShadowMapSampler = SamplerDescriptorHeap[ORG_CB(ShadowMaskDraw).Samplers[0].w];
@@ -803,8 +694,7 @@ static SamplerComparisonState SampFocusShadowMapSamplerComp = SamplerDescriptorH
 
 static Texture2D<float4> TexBaseSampler = ResourceDescriptorHeap[ORG_CB(ShadowMaskDraw).Textures[0].x];
 static Texture2D<float4> TexDepthUtilitySampler = ResourceDescriptorHeap[ORG_CB(ShadowMaskDraw).Textures[0].z];
-// The filter-0 path's plain view (t3) is the same shadow map as the comparison view (t4): read through t4's index. Latched from t3,
-// the sun's masks read a null view (ShadowMask.h, SlotRead).
+// The plain view reads the comparison view's index (t4): latched from t3, the sun's masks read a null view (ShadowMask.h, SlotRead).
 static Texture2DArray<float4> TexShadowMapSampler = ResourceDescriptorHeap[ORG_CB(ShadowMaskDraw).Textures[1].x];
 static Texture2DArray<float4> TexShadowMapSamplerComp = ResourceDescriptorHeap[ORG_CB(ShadowMaskDraw).Textures[1].x];
 static Texture2D<uint4> TexStencilSampler = ResourceDescriptorHeap[ORG_CB(ShadowMaskDraw).Textures[1].y];
@@ -821,13 +711,12 @@ static float4 PropertyColor = ORG_CB(ShadowMaskDraw).PSGeometry[1];
 static float4 AlphaTestRef = ORG_CB(ShadowMaskDraw).PSGeometry[2];
 static float4 ShadowLightParam = ORG_CB(ShadowMaskDraw).PSGeometry[3];
 
-/** @brief A column_major float4x3 of the latched PerGeometry rows: its three column registers from a_row. */
+/** Column registers from a_row, as the engine packs a column_major matrix. */
 float4x3 UtilityOrgMatrix4x3(uint a_row)
 {
 	return transpose(float3x4(ORG_CB(ShadowMaskDraw).PSGeometry[a_row], ORG_CB(ShadowMaskDraw).PSGeometry[a_row + 1], ORG_CB(ShadowMaskDraw).PSGeometry[a_row + 2]));
 }
 
-/** @brief A column_major float4x4 of the latched PerGeometry rows: its four column registers from a_row. */
 float4x4 UtilityOrgMatrix4x4(uint a_row)
 {
 	return transpose(float4x4(ORG_CB(ShadowMaskDraw).PSGeometry[a_row], ORG_CB(ShadowMaskDraw).PSGeometry[a_row + 1], ORG_CB(ShadowMaskDraw).PSGeometry[a_row + 2],
@@ -843,7 +732,10 @@ static float4x4 ShadowMapProj[3] = { UtilityOrgMatrix4x4(16), UtilityOrgMatrix4x
 #		endif
 
 static float AlphaTestRefRS = ORG_CB(ShadowMaskDraw).AlphaTestRefRS;
-#	else
+#	endif
+#endif
+
+#if defined(PSHADER) && !defined(UTILITY_ORG)
 SamplerState SampBaseSampler : register(s0);
 SamplerState SampNormalSampler : register(s1);
 SamplerState SampDepthSampler : register(s2);
@@ -853,17 +745,12 @@ SamplerState SampStencilSampler : register(s5);
 SamplerComparisonState SampFocusShadowMapSamplerComp : register(s6);
 SamplerState SampGrayscaleSampler : register(s7);
 
-#		if defined(DCLF_PULLED)
-// A pulled draw's diffuse, by the descriptor its vertex stage passes (DCLFDraw.x): the draw has no binding record of its own.
 // A pixel wave can hold quads of several draws of one indirect call, so the index is not wave-uniform.
 Texture2D<float4> DCLFDiffuse(uint a_index)
 {
 	return ResourceDescriptorHeap[NonUniformResourceIndex(a_index)];
 }
-#			define TexBaseSampler DCLFDiffuse(input.DCLFDraw.x)
-#		else
-Texture2D<float4> TexBaseSampler : register(t0);
-#		endif
+#	define TexBaseSampler DCLFDiffuse(input.DCLFDraw.x)
 Texture2D<float4> TexNormalSampler : register(t1);
 Texture2D<float4> TexDepthUtilitySampler : register(t2);
 Texture2DArray<float4> TexShadowMapSampler : register(t3);
@@ -894,11 +781,11 @@ cbuffer PerGeometry : register(b2)
 	float4 AlphaTestRef : packoffset(c2);
 	float4 ShadowLightParam : packoffset(c3);  // Falloff in x, ShadowDistance squared in z
 	float4x3 FocusShadowMapProj[4] : packoffset(c4);
-#		if defined(RENDER_SHADOWMASK)
+#	if defined(RENDER_SHADOWMASK)
 	float4x3 ShadowMapProj[3] : packoffset(c16);  // 16, 19, 22
-#		elif defined(RENDER_SHADOWMASKSPOT) || defined(RENDER_SHADOWMASKPB) || defined(RENDER_SHADOWMASKDPB)
+#	elif defined(RENDER_SHADOWMASKSPOT) || defined(RENDER_SHADOWMASKPB) || defined(RENDER_SHADOWMASKDPB)
 	float4x4 ShadowMapProj[3] : packoffset(c16);
-#		endif
+#	endif
 }
 
 float4x3 FocusShadowMapProjOf(uint a_index) { return FocusShadowMapProj[a_index]; }
@@ -907,7 +794,9 @@ cbuffer AlphaTestRefCB : register(b11)
 {
 	float AlphaTestRefRS : packoffset(c0);
 }
-#	endif
+#endif
+
+#ifdef PSHADER
 
 #	if SHADOWFILTER == 8
 static const uint ShadowPCFSampleCount = 16;
@@ -925,18 +814,15 @@ float2 GetShadowPCFOffset(uint index)
 }
 
 #	if defined(DCLF_SHADOW_ALPHA)
-static float DCLFShadowAlphaRef;  // set by main, from its input
+static float DCLFShadowAlphaRef;
 #		define AlphaTestRefRS DCLFShadowAlphaRef
 #	elif defined(DCLF_PULLED)
-// One pipeline draws every threshold, so the reference is the object's own (its word set by main, below).
 #		define AlphaTestRefRS (DCLFObjects[DCLFObjectIndex].AlphaTestRef)
 #	endif
 
-#	if defined(DCLF_BINDLESS) && defined(RENDER_DEPTH) && defined(ALPHA_TEST)
-// The depth pass's own reference (PerGeometry AlphaTestRef.x), which DCLF's PerGeometry block does not hold: what
-// BSUtilityShader::SetupGeometry writes for a Lighting property's alpha property, from the object's threshold (AlphaTestRefRS
-// is threshold / 255): 0x3F7EFEFF while it blends, else threshold * (1 / 255) + 0x3B80802C, and 1 / 255 more for a threshold
-// of 4. The shadow maps (RENDER_SHADOWMAP) do not test it.
+#	if defined(DCLF_PULLED) && defined(RENDER_DEPTH) && defined(ALPHA_TEST)
+// The depth pass's AlphaTestRef.x, as BSUtilityShader::SetupGeometry writes it for a Lighting property from the object's threshold (which is
+// AlphaTestRefRS * 255). The shadow maps do not test it.
 float DCLFDepthAlphaTestRef()
 {
 	if (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & kDCLFRecordAlphaBlended)
@@ -992,9 +878,7 @@ float SampleDualParaboloidShadowPCF(Texture2DArray<float4> tex, SamplerCompariso
 }
 
 #	if defined(DCLF_REFRACTION)
-// DCLF's refraction draw: the engine's RENDER_NORMAL output (below), its variants the draw's (the vertex stage's notes). A one-sided
-// object's back faces are discarded here, as the engine's rasterizer state culls them (the pipeline draws both: DrawPipelines.cpp,
-// BuildRefraction).
+// The engine's RENDER_NORMAL output (below). The pipeline draws both sides, so a one-sided object's back faces are discarded here.
 PS_OUTPUT main(PS_INPUT input, bool a_frontFace : SV_IsFrontFace)
 {
 	PS_OUTPUT psout;
@@ -1008,20 +892,21 @@ PS_OUTPUT main(PS_INPUT input, bool a_frontFace : SV_IsFrontFace)
 	if ((flags & kDCLFRefractionClamp) != 0)
 		normal = clamp(normal, -0.1, 0.1);
 	psout.Color.xy = ((normal * 0.9 + input.Normal.xy) / input.TexCoord0.z) * 0.5 + 0.5;
-	psout.Color.z = input.Normal.w * input.TexCoord0.w;  // RefractionPower is in TexCoord0.w (the vertex stage's)
+	psout.Color.z = input.Normal.w * input.TexCoord0.w;
 	psout.Color.w = 1;
 	return psout;
 }
 #	elif defined(DCLF_EMPTY_PIXEL)
-// Drawcall Limit Fix's depth-only draws of a technique without an alpha test: the stage has no output and no effect, so it is
-// compiled empty, so its pipeline tests depth before it shades and the empty stage is skipped.
-// (The engine's build writes a constant colour to no target.) A TEXTURE technique's test below cannot discard here: its alpha
-// is 1 and the reference at most 1. Left in, it put every textured opaque caster on late depth testing.
+// Empty, so the pipeline tests depth before it shades. A TEXTURE technique's test below cannot discard here: its alpha is 1 and the
+// reference at most 1.
 void main(PS_INPUT input)
 {
 }
-#	else
-#		if defined(INTERIOR_WINDOW_CASTER) && !defined(RENDER_SHADOWMAP_PB)
+#	endif
+#endif  // PSHADER
+
+#if defined(PSHADER) && !defined(DCLF_REFRACTION) && !defined(DCLF_EMPTY_PIXEL)
+#	if defined(INTERIOR_WINDOW_CASTER) && !defined(RENDER_SHADOWMAP_PB)
 void ClipWindowCaster(PS_INPUT input)
 {
 	// Clamping and raster bias flatten sunward meshes onto the cascade's near plane.
@@ -1031,22 +916,22 @@ void ClipWindowCaster(PS_INPUT input)
 		WindowShadow::ClipSunwardCaster(casterEntries, input.PositionCS.xy * asfloat(input.DCLFWindowEntries.y), input.CasterClipZW.x / input.CasterClipZW.y);
 	}
 }
-#		endif
+#	endif
 
 PS_OUTPUT main(PS_INPUT input)
 {
 	PS_OUTPUT psout;
-#		if defined(DCLF_PULLED)
-	DCLFObjectWord = input.DCLFDraw.y;  // what AlphaTestRefRS reads
-#		endif
-#		if defined(DCLF_SHADOW_ALPHA)
+#	if defined(DCLF_PULLED)
+	DCLFObjectWord = input.DCLFDraw.y;
+#	endif
+#	if defined(DCLF_SHADOW_ALPHA)
 	DCLFShadowAlphaRef = input.DCLFAlphaRef;
-#		endif
-#		if defined(INTERIOR_WINDOW_CASTER) && !defined(RENDER_SHADOWMAP_PB)
+#	endif
+#	if defined(INTERIOR_WINDOW_CASTER) && !defined(RENDER_SHADOWMAP_PB)
 	ClipWindowCaster(input);
-#		endif
+#	endif
 
-#		if defined(ADDITIONAL_ALPHA_MASK)
+#	if defined(ADDITIONAL_ALPHA_MASK)
 	uint2 alphaMask = input.PositionCS.xy;
 	alphaMask.x = ((alphaMask.x << 2) & 12);
 	alphaMask.x = (alphaMask.y & 3) | (alphaMask.x & ~3);
@@ -1072,96 +957,95 @@ PS_OUTPUT main(PS_INPUT input)
 	if (AlphaTestRef.w - maskValues[alphaMask.x] < 0) {
 		discard;
 	}
-#		endif
+#	endif
 
 	float2 baseTexCoord = 0;
-#		if !(defined(RENDER_DEPTH) && defined(RENDER_SHADOWMASK_ANY)) && SHADOWFILTER != 2
-#			if (defined(RENDER_DEPTH) || defined(RENDER_SHADOWMAP)) && defined(ALPHA_TEST) && !defined(RENDER_SHADOWMAP_PB)
+#	if !(defined(RENDER_DEPTH) && defined(RENDER_SHADOWMASK_ANY)) && SHADOWFILTER != 2
+#		if (defined(RENDER_DEPTH) || defined(RENDER_SHADOWMAP)) && defined(ALPHA_TEST) && !defined(RENDER_SHADOWMAP_PB)
 	baseTexCoord = input.TexCoord1.zw;
-#			elif (defined(ALPHA_TEST) && ((!defined(RENDER_DEPTH) && !defined(RENDER_SHADOWMAP)) || defined(RENDER_SHADOWMAP_PB))) || defined(RENDER_NORMAL) || defined(DEBUG_SHADOWSPLIT) || defined(RENDER_BASE_TEXTURE)
+#		elif (defined(ALPHA_TEST) && ((!defined(RENDER_DEPTH) && !defined(RENDER_SHADOWMAP)) || defined(RENDER_SHADOWMAP_PB))) || defined(RENDER_NORMAL) || defined(DEBUG_SHADOWSPLIT) || defined(RENDER_BASE_TEXTURE)
 	baseTexCoord = input.TexCoord0.xy;
-#			endif
 #		endif
-#		if defined(DCLF_SHADOW_ALPHA)
+#	endif
+#	if defined(DCLF_SHADOW_ALPHA)
 	float4 baseColor = TexBaseSampler.Sample(SampBaseSampler, baseTexCoord);
-#		else
+#	else
 	float4 baseColor = TexBaseSampler.SampleBias(SampBaseSampler, baseTexCoord, SharedData::MipBias);
-#		endif
+#	endif
 
-#		if defined(RENDER_SHADOWMAP_PB) && !defined(DCLF_PARABOLA_CLIP)
+#	if defined(RENDER_SHADOWMAP_PB) && !defined(DCLF_PARABOLA_CLIP)
 	if (input.TexCoord1.z < 0) {
 		discard;
 	}
-#		endif
+#	endif
 
 	float alpha = 1;
-#		if defined(ALPHA_TEST) && !(defined(RENDER_SHADOWMASK_ANY) && defined(RENDER_DEPTH))
+#	if defined(ALPHA_TEST) && !(defined(RENDER_SHADOWMASK_ANY) && defined(RENDER_DEPTH))
 	alpha = baseColor.w;
-#			if defined(DEPTH_WRITE_DECALS) && !defined(GRAYSCALE_MASK)
+#		if defined(DEPTH_WRITE_DECALS) && !defined(GRAYSCALE_MASK)
 	alpha = saturate(1.05 * alpha);
-#			endif
-#			if defined(OPAQUE_EFFECT)
+#		endif
+#		if defined(OPAQUE_EFFECT)
 	alpha *= BaseColor.w * PropertyColor.w;
-#			endif
-#			if (defined(RENDER_DEPTH) || defined(RENDER_SHADOWMAP) || ((defined(RENDER_NORMAL) || defined(RENDER_NORMAL_CLEAR)) && defined(DEBUG_COLOR))) && defined(VC) && !defined(TREE_ANIM) && !defined(LOD_OBJECT)
+#		endif
+#		if (defined(RENDER_DEPTH) || defined(RENDER_SHADOWMAP) || ((defined(RENDER_NORMAL) || defined(RENDER_NORMAL_CLEAR)) && defined(DEBUG_COLOR))) && defined(VC) && !defined(TREE_ANIM) && !defined(LOD_OBJECT)
 	alpha *= input.Alpha;
-#			elif defined(RENDER_SHADOWMASK_ANY) && defined(VC)
+#		elif defined(RENDER_SHADOWMASK_ANY) && defined(VC)
 	alpha *= input.Alpha.y;
-#			endif
-#			if defined(GRAYSCALE_TO_ALPHA)
+#		endif
+#		if defined(GRAYSCALE_TO_ALPHA)
 	float grayScaleColor = TexGrayscaleSampler.SampleBias(SampGrayscaleSampler, float2(baseColor.w, alpha), SharedData::MipBias).w;
 	if (grayScaleColor - AlphaTestRef.x < 0) {
 		discard;
 	}
-#			endif
-#			if defined(GRAYSCALE_MASK)
+#		endif
+#		if defined(GRAYSCALE_MASK)
 	if (baseColor.y - AlphaTestRef.x < 0) {
 		discard;
 	}
-#			elif !defined(RENDER_SHADOWMAP)
+#		elif !defined(RENDER_SHADOWMAP)
 	if (alpha - DepthAlphaTestRef < 0) {
 		discard;
 	}
-#			endif
 #		endif
+#	endif
 
-#		if defined(RENDER_SHADOWMASK_ANY)
+#	if defined(RENDER_SHADOWMASK_ANY)
 	float4 shadowColor = 1;
 
 	uint stencilValue = 0;
 	float shadowMapDepth = 0;
-#			if defined(RENDER_DEPTH)
+#		if defined(RENDER_DEPTH)
 	float2 depthUv = input.PositionCS.xy * VPOSOffset.xy + VPOSOffset.zw;
 	float depth = TexDepthUtilitySampler.Sample(SampDepthSampler, depthUv).x;
 
 	shadowMapDepth = depth;
 
-	// The stencil holds the focus target's index + 1 where a focus target's marks were drawn after the depth pass. D3D12's
-	// stencil view returns it in green, Vulkan's stencil plane view in red.
-#				if defined(FOCUS_SHADOW)
+	// The stencil holds a focus target's index + 1. D3D12's stencil view returns it in green, Vulkan's stencil plane view in red.
+#			if defined(FOCUS_SHADOW)
 	uint3 stencilDimensions;
 	TexStencilSampler.GetDimensions(0, stencilDimensions.x, stencilDimensions.y, stencilDimensions.z);
 	uint4 stencilTexel = TexStencilSampler.Load(int3(stencilDimensions.xy * depthUv, 0));
-#					if defined(UTILITY_ORG) && defined(__spirv__)
+#				if defined(UTILITY_ORG) && defined(__spirv__)
 	stencilValue = stencilTexel.x;
-#					else
+#				else
 	stencilValue = stencilTexel.y;
-#					endif
+#				endif
 	// There are four focus slots.
 	stencilValue = stencilValue <= 4 ? stencilValue : 0;
-#				endif
+#			endif
 	float4 positionCS = float4(2 * float2(depthUv.x, -depthUv.y + 1) - 1, depth, 1);
 	float4 positionMS = mul(FrameBuffer::CameraViewProjInverse, positionCS);
 	positionMS.xyz = positionMS.xyz / positionMS.w;
 
 	float fadeFactor = 1 - pow(saturate(dot(positionMS.xyz, positionMS.xyz) / ShadowLightParam.z), 8);
-#			else
+#		else
 	float4 positionMS = input.PositionMS.xyzw;
 
 	shadowMapDepth = positionMS.w;
 
 	float fadeFactor = input.Alpha.x;
-#			endif
+#		endif
 
 	float noise = Random::InterleavedGradientNoise(input.PositionCS.xy, SharedData::FrameCount);
 
@@ -1169,7 +1053,7 @@ PS_OUTPUT main(PS_INPUT input)
 	sincos(Math::TAU * noise, rotation.y, rotation.x);
 	float2x2 rotationMatrix = float2x2(rotation.x, rotation.y, -rotation.y, rotation.x);
 
-#			if defined(RENDER_SHADOWMASK)
+#		if defined(RENDER_SHADOWMASK)
 	if (SharedData::InInterior)
 		shadowColor = float4(0, 0, 0, 0);
 
@@ -1192,18 +1076,18 @@ PS_OUTPUT main(PS_INPUT input)
 		float3 positionLS = mul(transpose(lightProjectionMatrix), float4(positionMS.xyz, 1)).xyz;
 		float shadowMapCompareValue = positionLS.z - shadowMapThreshold;
 
-#				if SHADOWFILTER == 0
+#			if SHADOWFILTER == 0
 		float shadowMapValue = TexShadowMapSampler.Sample(SampShadowMapSampler, float3(positionLS.xy, cascadeIndex)).x;
 		if (shadowMapValue >= shadowMapCompareValue) {
 			shadowVisibility = 1;
 		}
-#				elif SHADOWFILTER == 1
+#			elif SHADOWFILTER == 1
 		shadowVisibility = TexShadowMapSamplerComp.SampleCmpLevelZero(SampShadowMapSamplerComp, float3(positionLS.xy, cascadeIndex), shadowMapCompareValue).x;
-#				elif SHADOWFILTER == 2
+#			elif SHADOWFILTER == 2
 		shadowVisibility = SampleShadow3x3(TexShadowMapSamplerComp, SampShadowMapSamplerComp, positionLS.xy, cascadeIndex, shadowMapCompareValue, ShadowSampleParam.zw);
-#				elif SHADOWFILTER == 4 || SHADOWFILTER == 8
+#			elif SHADOWFILTER == 4 || SHADOWFILTER == 8
 		shadowVisibility = SampleShadowPCF(TexShadowMapSamplerComp, SampShadowMapSamplerComp, positionLS.xy, cascadeIndex, shadowMapCompareValue, rotationMatrix, ShadowSampleParam.z);
-#				endif
+#			endif
 
 		if (SharedData::InInterior)
 			shadowVisibility *= WindowShadow::Visibility(uint(cascadeIndex), positionLS);
@@ -1213,18 +1097,18 @@ PS_OUTPUT main(PS_INPUT input)
 			float3 cascade1PositionLS = mul(transpose(ShadowMapProj[1]), float4(positionMS.xyz, 1)).xyz;
 			float cascade1ShadowMapCompareValue = cascade1PositionLS.z - AlphaTestRef.z;
 
-#				if SHADOWFILTER == 0
+#			if SHADOWFILTER == 0
 			float cascade1ShadowMapValue = TexShadowMapSampler.Sample(SampShadowMapSampler, float3(cascade1PositionLS.xy, 1)).x;
 			if (cascade1ShadowMapValue >= cascade1ShadowMapCompareValue) {
 				cascade1ShadowVisibility = 1;
 			}
-#				elif SHADOWFILTER == 1
+#			elif SHADOWFILTER == 1
 			cascade1ShadowVisibility = TexShadowMapSamplerComp.SampleCmpLevelZero(SampShadowMapSamplerComp, float3(cascade1PositionLS.xy, 1), cascade1ShadowMapCompareValue).x;
-#				elif SHADOWFILTER == 2
+#			elif SHADOWFILTER == 2
 			cascade1ShadowVisibility = SampleShadow3x3(TexShadowMapSamplerComp, SampShadowMapSamplerComp, cascade1PositionLS.xy, 1, cascade1ShadowMapCompareValue, ShadowSampleParam.zw);
-#				elif SHADOWFILTER == 4 || SHADOWFILTER == 8
+#			elif SHADOWFILTER == 4 || SHADOWFILTER == 8
 			cascade1ShadowVisibility = SampleShadowPCF(TexShadowMapSamplerComp, SampShadowMapSamplerComp, cascade1PositionLS.xy, 1, cascade1ShadowMapCompareValue, rotationMatrix, ShadowSampleParam.z);
-#				endif
+#			endif
 
 			if (SharedData::InInterior)
 				cascade1ShadowVisibility *= WindowShadow::Visibility(1, cascade1PositionLS);
@@ -1239,36 +1123,36 @@ PS_OUTPUT main(PS_INPUT input)
 			float3 focusShadowMapPosition = mul(transpose(FocusShadowMapProjOf(focusShadowIndex)), float4(positionMS.xyz, 1));
 			float3 focusShadowMapUv = float3(focusShadowMapPosition.xy, StartSplitDistances.w + focusShadowIndex);
 			float focusShadowMapCompareValue = focusShadowMapPosition.z - 3 * shadowMapThreshold;
-#				if SHADOWFILTER == 4 || SHADOWFILTER == 8
+#			if SHADOWFILTER == 4 || SHADOWFILTER == 8
 			float focusShadowVisibility = SampleShadowPCF(TexFocusShadowMapSamplerComp, SampFocusShadowMapSamplerComp, focusShadowMapUv.xy, focusShadowMapUv.z, focusShadowMapCompareValue, rotationMatrix, ShadowSampleParam.z);
-#				elif SHADOWFILTER == 2
+#			elif SHADOWFILTER == 2
 			float focusShadowVisibility = SampleShadow3x3(TexFocusShadowMapSamplerComp, SampFocusShadowMapSamplerComp, focusShadowMapUv.xy, focusShadowMapUv.z, focusShadowMapCompareValue, ShadowSampleParam.zw);
-#				else
+#			else
 			float focusShadowVisibility = TexFocusShadowMapSamplerComp.SampleCmpLevelZero(SampFocusShadowMapSamplerComp, focusShadowMapUv, focusShadowMapCompareValue).x;
-#				endif
+#			endif
 			float focusShadowFade = FocusShadowFadeParam[focusShadowIndex];
 			shadowVisibility = min(shadowVisibility, lerp(1, focusShadowVisibility, focusShadowFade));
 		}
 
 		shadowColor.xyzw = lerp(1.0 * !SharedData::InInterior, shadowVisibility, fadeFactor);
 	}
-#			elif defined(RENDER_SHADOWMASKSPOT)
+#		elif defined(RENDER_SHADOWMASKSPOT)
 	float4 positionLS = mul(transpose(ShadowMapProj[0]), float4(positionMS.xyz, 1));
 	positionLS.xyz /= positionLS.w;
 	float2 shadowMapUv = positionLS.xy * 0.5 + 0.5;
 	float shadowBaseVisibility = 0;
-#				if SHADOWFILTER == 0
+#			if SHADOWFILTER == 0
 	float shadowMapValue = TexShadowMapSampler.Sample(SampShadowMapSampler, float3(shadowMapUv, EndSplitDistances.x)).x;
 	if (shadowMapValue >= positionLS.z - AlphaTestRef.y) {
 		shadowBaseVisibility = 1;
 	}
-#				elif SHADOWFILTER == 1
+#			elif SHADOWFILTER == 1
 	shadowBaseVisibility = TexShadowMapSamplerComp.SampleCmpLevelZero(SampShadowMapSamplerComp, float3(shadowMapUv, EndSplitDistances.x), positionLS.z - AlphaTestRef.y).x;
-#				elif SHADOWFILTER == 2
+#			elif SHADOWFILTER == 2
 	shadowBaseVisibility = SampleShadow3x3(TexShadowMapSamplerComp, SampShadowMapSamplerComp, shadowMapUv, EndSplitDistances.x, positionLS.z - AlphaTestRef.y, ShadowSampleParam.zw);
-#				elif SHADOWFILTER == 4 || SHADOWFILTER == 8
+#			elif SHADOWFILTER == 4 || SHADOWFILTER == 8
 	shadowBaseVisibility = SampleShadowPCF(TexShadowMapSamplerComp, SampShadowMapSamplerComp, shadowMapUv, EndSplitDistances.x, positionLS.z - AlphaTestRef.y, rotationMatrix, ShadowSampleParam.z);
-#				endif
+#			endif
 	float shadowVisibilityFactor = pow(2 * length(0.5 * positionLS.xy), ShadowLightParam.x);
 	float shadowVisibility = shadowBaseVisibility - shadowVisibilityFactor * shadowBaseVisibility;
 
@@ -1278,23 +1162,23 @@ PS_OUTPUT main(PS_INPUT input)
 		float3 focusShadowMapUv = float3(focusShadowMapPosition.xy, StartSplitDistances.w + focusShadowIndex);
 		float focusShadowMapCompareValue = focusShadowMapPosition.z - 3 * AlphaTestRef.y;
 		float focusShadowVisibility = 0;
-#				if SHADOWFILTER == 0
+#			if SHADOWFILTER == 0
 		float shadowMapValue = TexShadowMapSampler.Sample(SampShadowMapSampler, focusShadowMapUv).x;
 		if (shadowMapValue >= focusShadowMapCompareValue) {
 			focusShadowVisibility = 1;
 		}
-#				elif SHADOWFILTER == 1
+#			elif SHADOWFILTER == 1
 		focusShadowVisibility = TexShadowMapSamplerComp.SampleCmpLevelZero(SampShadowMapSamplerComp, focusShadowMapUv, focusShadowMapCompareValue).x;
-#				elif SHADOWFILTER == 2
+#			elif SHADOWFILTER == 2
 		focusShadowVisibility = SampleShadow3x3(TexShadowMapSamplerComp, SampShadowMapSamplerComp, focusShadowMapUv.xy, focusShadowMapUv.z, focusShadowMapCompareValue, ShadowSampleParam.zw);
-#				elif SHADOWFILTER == 4 || SHADOWFILTER == 8
+#			elif SHADOWFILTER == 4 || SHADOWFILTER == 8
 		focusShadowVisibility = SampleShadowPCF(TexShadowMapSamplerComp, SampShadowMapSamplerComp, focusShadowMapUv.xy, focusShadowMapUv.z, focusShadowMapCompareValue, rotationMatrix, ShadowSampleParam.z);
-#				endif
+#			endif
 		shadowVisibility = min(shadowVisibility, lerp(1, focusShadowVisibility, FocusShadowFadeParam[focusShadowIndex]));
 	}
 
 	shadowColor.xyzw = fadeFactor * shadowVisibility;
-#			elif defined(RENDER_SHADOWMASKPB)
+#		elif defined(RENDER_SHADOWMASKPB)
 	float4 unadjustedPositionLS = mul(transpose(ShadowMapProj[0]), float4(positionMS.xyz, 1));
 
 	float shadowVisibility = 0;
@@ -1304,24 +1188,24 @@ PS_OUTPUT main(PS_INPUT input)
 		float3 lightDirection = normalize(normalize(positionLS) + float3(0, 0, 1));
 		float2 shadowMapUv = lightDirection.xy / lightDirection.z * 0.5 + 0.5;
 		float shadowMapCompareValue = saturate(length(positionLS) / ShadowLightParam.x) - AlphaTestRef.y;
-#				if SHADOWFILTER == 0
+#			if SHADOWFILTER == 0
 		float shadowMapValue = TexShadowMapSampler.Sample(SampShadowMapSampler, float3(shadowMapUv, EndSplitDistances.x)).x;
 		if (shadowMapValue >= shadowMapCompareValue) {
 			shadowVisibility = 1;
 		}
-#				elif SHADOWFILTER == 1
+#			elif SHADOWFILTER == 1
 		shadowVisibility = TexShadowMapSamplerComp.SampleCmpLevelZero(SampShadowMapSamplerComp, float3(shadowMapUv, EndSplitDistances.x), shadowMapCompareValue).x;
-#				elif SHADOWFILTER == 2
+#			elif SHADOWFILTER == 2
 		shadowVisibility = SampleShadow3x3(TexShadowMapSamplerComp, SampShadowMapSamplerComp, shadowMapUv, EndSplitDistances.x, shadowMapCompareValue, ShadowSampleParam.zw);
-#				elif SHADOWFILTER == 4 || SHADOWFILTER == 8
+#			elif SHADOWFILTER == 4 || SHADOWFILTER == 8
 		shadowVisibility = SampleDualParaboloidShadowPCF(TexShadowMapSamplerComp, SampShadowMapSamplerComp, shadowMapUv, EndSplitDistances.x, shadowMapCompareValue, rotationMatrix, ShadowSampleParam.z, false);
-#				endif
+#			endif
 	} else {
 		shadowVisibility = 1;
 	}
 
 	shadowColor.xyzw = fadeFactor * shadowVisibility;
-#			elif defined(RENDER_SHADOWMASKDPB)
+#		elif defined(RENDER_SHADOWMASKDPB)
 	float3 positionLS = mul(transpose(ShadowMapProj[0]), float4(positionMS.xyz, 1)).xyz;
 
 	bool lowerHalf = positionLS.z * 0.5 + 0.5 < 0;
@@ -1335,51 +1219,51 @@ PS_OUTPUT main(PS_INPUT input)
 	shadowMapUv.y = lowerHalf ? 1.0 - 0.5 * shadowMapUv.y : 0.5 * shadowMapUv.y;
 
 	float shadowVisibility = 0;
-#				if SHADOWFILTER == 0
+#			if SHADOWFILTER == 0
 	float shadowMapValue = TexShadowMapSampler.Sample(SampShadowMapSampler, float3(shadowMapUv, EndSplitDistances.x)).x;
 	if (shadowMapValue >= shadowMapCompareValue) {
 		shadowVisibility = 1;
 	}
-#				elif SHADOWFILTER == 1
+#			elif SHADOWFILTER == 1
 	shadowVisibility = TexShadowMapSamplerComp.SampleCmpLevelZero(SampShadowMapSamplerComp, float3(shadowMapUv, EndSplitDistances.x), shadowMapCompareValue).x;
-#				elif SHADOWFILTER == 2
+#			elif SHADOWFILTER == 2
 	shadowVisibility = SampleShadow3x3(TexShadowMapSamplerComp, SampShadowMapSamplerComp, shadowMapUv, EndSplitDistances.x, shadowMapCompareValue, ShadowSampleParam.zw);
-#				elif SHADOWFILTER == 4 || SHADOWFILTER == 8
+#			elif SHADOWFILTER == 4 || SHADOWFILTER == 8
 	shadowVisibility = SampleDualParaboloidShadowPCF(TexShadowMapSamplerComp, SampShadowMapSamplerComp, shadowMapUv, EndSplitDistances.x, shadowMapCompareValue, rotationMatrix, ShadowSampleParam.z, lowerHalf);
-#				endif
+#			endif
 
 	shadowColor.xyzw = fadeFactor * shadowVisibility;
-#			endif
 #		endif
+#	endif
 
-#		if defined(TEXTURE)
+#	if defined(TEXTURE)
 	float testAlpha = 1;
-#			if defined(RENDER_SHADOWMASK_ANY)
+#		if defined(RENDER_SHADOWMASK_ANY)
 	testAlpha = shadowColor.w;
-#			elif defined(DEBUG_SHADOWSPLIT) || defined(RENDER_BASE_TEXTURE)
+#		elif defined(DEBUG_SHADOWSPLIT) || defined(RENDER_BASE_TEXTURE)
 	testAlpha = baseColor.w;
-#			elif defined(LOCALMAP_FOGOFWAR)
+#		elif defined(LOCALMAP_FOGOFWAR)
 	testAlpha = input.Alpha;
-#			elif (defined(RENDER_DEPTH) || defined(RENDER_SHADOWMAP)) && defined(ALPHA_TEST)
+#		elif (defined(RENDER_DEPTH) || defined(RENDER_SHADOWMAP)) && defined(ALPHA_TEST)
 	testAlpha = alpha;
-#			elif defined(STENCIL_ABOVE_WATER)
+#		elif defined(STENCIL_ABOVE_WATER)
 	testAlpha = 0.5;
-#			elif defined(RENDER_NORMAL_CLEAR) && !defined(DEBUG_COLOR)
+#		elif defined(RENDER_NORMAL_CLEAR) && !defined(DEBUG_COLOR)
 	testAlpha = 0;
-#			endif
+#		endif
 	if (-AlphaTestRefRS + testAlpha < 0) {
 		discard;
 	}
-#		endif
+#	endif
 
-#		if defined(DCLF_SHADOW_ALPHA)
+#	if defined(DCLF_SHADOW_ALPHA)
 	psout.Color = 0;
 	return psout;
-#		endif
+#	endif
 
-#		if defined(RENDER_SHADOWMASK_ANY)
+#	if defined(RENDER_SHADOWMASK_ANY)
 	psout.Color.xyzw = shadowColor;
-#		elif defined(DEBUG_SHADOWSPLIT)
+#	elif defined(DEBUG_SHADOWSPLIT)
 
 	float3 splitFactor = 0;
 
@@ -1398,46 +1282,45 @@ PS_OUTPUT main(PS_INPUT input)
 		splitFactor.y += 1;
 	}
 
-#			if defined(DEBUG_COLOR)
+#		if defined(DEBUG_COLOR)
 	psout.Color.xyz = (-splitFactor.xyz + DebugColor.xyz) * 0.9 + splitFactor.xyz;
-#			else
+#		else
 	psout.Color.xyz = (-splitFactor.xyz + baseColor.xyz) * 0.9 + splitFactor.xyz;
-#			endif
+#		endif
 
 	psout.Color.w = baseColor.w;
-#		elif defined(DEBUG_COLOR)
+#	elif defined(DEBUG_COLOR)
 	psout.Color = float4(DebugColor.xyz, 1);
-#		elif defined(RENDER_BASE_TEXTURE)
+#	elif defined(RENDER_BASE_TEXTURE)
 	psout.Color.xyzw = baseColor;
-#			if defined(TRUE_PBR)
+#		if defined(TRUE_PBR)
 	psout.Color.xyz = TransferFunctions::LinearToGamma22(baseColor.xyz);
-#			endif
-#		elif defined(LOCALMAP_FOGOFWAR)
+#		endif
+#	elif defined(LOCALMAP_FOGOFWAR)
 	psout.Color = float4(0, 0, 0, input.Alpha);
-#		elif defined(GRAYSCALE_MASK)
+#	elif defined(GRAYSCALE_MASK)
 	psout.Color = float4(input.TexCoord1.x / input.TexCoord1.y, baseColor.yz, alpha);
-#		elif (defined(RENDER_SHADOWMAP) && defined(ALPHA_TEST)) || defined(RENDER_SHADOWMAP_PB)
+#	elif (defined(RENDER_SHADOWMAP) && defined(ALPHA_TEST)) || defined(RENDER_SHADOWMAP_PB)
 	psout.Color = float4(input.TexCoord1.xxx / input.TexCoord1.yyy, alpha);
-#		elif defined(RENDER_DEPTH) && (defined(ALPHA_TEST) || defined(ADDITIONAL_ALPHA_MASK))
+#	elif defined(RENDER_DEPTH) && (defined(ALPHA_TEST) || defined(ADDITIONAL_ALPHA_MASK))
 	psout.Color = float4(input.TexCoord1.x / input.TexCoord1.y, 1, 1, alpha);
-#		elif defined(STENCIL_ABOVE_WATER)
+#	elif defined(STENCIL_ABOVE_WATER)
 	psout.Color = float4(1, 0, 0, 0.5);
-#		elif defined(RENDER_NORMAL_CLEAR)
+#	elif defined(RENDER_NORMAL_CLEAR)
 	psout.Color = float4(0.5, 0.5, 0, 0);
-#		elif defined(RENDER_NORMAL)
+#	elif defined(RENDER_NORMAL)
 	float2 normal = 2 * (-0.5 + TexNormalSampler.Sample(SampNormalSampler, input.TexCoord0.xy).xy);
-#			if defined(RENDER_NORMAL_CLAMP)
+#		if defined(RENDER_NORMAL_CLAMP)
 	normal = clamp(normal, -0.1, 0.1);
-#			endif
+#		endif
 	psout.Color.xy = ((normal * 0.9 + input.Normal.xy) / input.TexCoord0.z) * 0.5 + 0.5;
 	psout.Color.z = input.Normal.w * (RefractionPower * input.TexCoord0.w);
 	psout.Color.w = 1;
-#		else
+#	else
 	psout.Color = float4(1, 1, 1, 1);
-#		endif
+#	endif
 
 	return psout;
 }
-#	endif
 
 #endif

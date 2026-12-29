@@ -23,18 +23,17 @@ namespace org
 }
 namespace DCLF::Features::Portals
 {
-	/** @brief Scene-owned scratch. All query-indexed buffers grow as one unit group with their producer's rows. */
+	/** @brief Owned by the scene. The query-indexed buffers grow as one unit group with their producer's rows. */
 	struct Batch
 	{
 		std::string name;
 		Draws::Versioned queries, results;
 		std::shared_ptr<const ComputeProgram> program;
 	};
-	/** @brief Creates the batch's buffers and its evaluation program. */
 	std::shared_ptr<Batch> CreateBatch(const Api::SceneResourcesSetup& a_setup, std::string a_name);
-	/** @brief Register a batch under the same unique prefix used for its resource names. */
+	/** @brief Registers the buffers under the names they were created with. */
 	void RegisterBatch(org::RenderGraph& a_graph, const Batch& a_batch);
-	/** @brief The pass that evaluates its owner's queries, one thread per query against its own program. */
+	/** @brief The pass that tests each query against its own program. */
 	std::shared_ptr<org::RenderPass> MakeBatchPass(std::shared_ptr<Draws::Resources> a_resources, std::shared_ptr<const Batch> a_batch,
 		RenderGraphRuntime::Segment a_segment);
 }

@@ -6,82 +6,42 @@
 //    7-10 video in YUV and YUVA (not built: no YUV texture is ever made)
 //   11 gouraud (colour, factor alpha)  12 gouraud without factors            13 gouraud and one texture
 //   14 gouraud and two textures        15-18: 11-14, multiply
-// The multiply variants end with lerp(1, colour, alpha): the renderer picks them for the Multiply and Darken blend modes.
-//
-// It reads the constants from the draw record and the textures and samplers from the descriptor heaps
-// (Scaleform/Fill.hlsli); its inputs are every fill vertex stage's outputs, at fixed locations.
+// The renderer picks the multiply variants for the Multiply and Darken blend modes.
 
 #ifndef PS_KIND
 #	define PS_KIND 1
 #endif
 
 #include "Scaleform/Fill.hlsli"
-static float4 color = FillRecord.cxmul;  // the solid fill's constant
 static float4 cxmul = FillRecord.cxmul;
 static float4 cxadd = FillRecord.cxadd;
 static Texture2D tex0 = ResourceDescriptorHeap[Texture0Index];
 static Texture2D tex1 = ResourceDescriptorHeap[Texture1Index];
 static SamplerState samp = SamplerDescriptorHeap[Sampler0Index];
 
-/** @brief The variant's colour, from the vertex stage's outputs. */
-float4 FillColor(float4 color0, float4 factor, float2 tc0, float2 tc1)
+float4 FillColor(float4 color, float4 factor, float2 tc0, float2 tc1)
 {
-	float4 ocolor;
 #if PS_KIND == 1
-	ocolor = color;
-#elif PS_KIND == 2 || PS_KIND == 3
-	float4 color = tex0.Sample(samp, tc0);
-#	if PS_KIND == 2
-	ocolor = color * cxmul + cxadd;
-#	else
-	color = color * cxmul + cxadd;
-	ocolor = lerp(1, color, color.a);
-#	endif
-#elif PS_KIND == 4
-	float4 color = color0;
-	color = color * cxmul + cxadd;
-	color.a = color.a * tex0.Sample(samp, tc0).a;
-	ocolor = color;
-#elif PS_KIND == 5
-	float4 color = cxmul * tex0.Sample(samp, tc0) + cxadd;
-	ocolor = color;
-#elif PS_KIND == 6
-	float4 color = cxmul * tex0.Sample(samp, tc0) + cxadd;
-	ocolor = lerp(1, color, color.a);
-#elif PS_KIND == 11 || PS_KIND == 15
-	float4 color = color0;
-	color = color * cxmul + cxadd;
-	color.a = color.a * factor.a;
-#	if PS_KIND == 11
-	ocolor = color;
-#	else
-	ocolor = lerp(1, color, color.a);
-#	endif
-#elif PS_KIND == 12
-	ocolor = color0 * cxmul + cxadd;
-#elif PS_KIND == 16
-	float4 color = color0;
-	color = color * cxmul + cxadd;
-	ocolor = lerp(1, color, color.a);
-#elif PS_KIND == 13 || PS_KIND == 17
-	float4 color = color0;
+	color = cxmul;  // the solid fill's constant
+#else
+#	if PS_KIND == 2 || PS_KIND == 3 || PS_KIND == 5 || PS_KIND == 6
+	color = tex0.Sample(samp, tc0);
+#	elif PS_KIND == 13 || PS_KIND == 17
 	color = lerp(color, tex0.Sample(samp, tc0), factor.b);
-	color = color * cxmul + cxadd;
-	color.a = color.a * factor.a;
-#	if PS_KIND == 13
-	ocolor = color;
-#	else
-	ocolor = lerp(1, color, color.a);
+#	elif PS_KIND == 14 || PS_KIND == 18
+	color = lerp(tex1.Sample(samp, tc1), tex0.Sample(samp, tc0), factor.b);
 #	endif
-#elif PS_KIND == 14
-	float4 color = lerp(tex1.Sample(samp, tc1), tex0.Sample(samp, tc0), factor.b);
-	ocolor = color * cxmul + cxadd;
-#elif PS_KIND == 18
-	float4 color = lerp(tex1.Sample(samp, tc1), tex0.Sample(samp, tc0), factor.b);
 	color = color * cxmul + cxadd;
-	ocolor = lerp(1, color, color.a);
+#	if PS_KIND == 4
+	color.a = color.a * tex0.Sample(samp, tc0).a;
+#	elif PS_KIND == 11 || PS_KIND == 13 || PS_KIND == 15 || PS_KIND == 17
+	color.a = color.a * factor.a;
+#	endif
 #endif
-	return ocolor;
+#if PS_KIND == 3 || PS_KIND == 6 || PS_KIND >= 15
+	color = lerp(1, color, color.a);
+#endif
+	return color;
 }
 
 float4 main(ScaleformFillVaryings input) : SV_Target

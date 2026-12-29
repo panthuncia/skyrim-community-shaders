@@ -1,5 +1,4 @@
-// The ORG build (Features/VolumetricLighting/VolumetricLightingPasses): the textures from the heap, SharedData from the shared
-// constants, and VLData from the port's latch.
+// Dispatched by Features/VolumetricLighting/VolumetricLightingPasses.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 

@@ -1,9 +1,4 @@
-/**
-* @brief The engine target set's state and the engine's fields it reads and writes, the targets' names, and the queries
-* (EngineTargetSet.h): Identify, Slot, the adopted shapes and descriptions, and whether a target is unbacked.
-* The set's other parts are in EngineTargetShapes.cpp, EngineTargetObjects.cpp, EngineTargetSizes.cpp, EngineTargetDetours.cpp and
-* EngineTargetDeclare.cpp.
-*/
+/** @brief The engine target set's state, the engine's fields, the targets' names, and the queries. */
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
 
 namespace RenderGraph::Engine::Targets
@@ -23,14 +18,14 @@ namespace RenderGraph::Engine::Targets
 
 		RE::BSGraphics::Renderer* Renderer() { return CS_ENGINE_READ(Renderer, RecordTime, RE::BSGraphics::Renderer::GetSingleton()); }
 
-		// Indexed past CommonLib's array sizes, since AE has 116 render targets where CommonLib declares 114.
+		// Indexed past CommonLib's array sizes: AE has 116 render targets where CommonLib declares 114.
 		RE::BSGraphics::RenderTargetData& ColourData(std::uint32_t a_index) { return (&Renderer()->GetRuntimeData().renderTargets[0])[a_index]; }
 		RE::BSGraphics::DepthStencilData& DepthData(std::uint32_t a_index) { return (&Renderer()->GetDepthStencilData().depthStencils[0])[a_index]; }
 
 		/**
-		* @brief The engine's window keeps its own pointers to the swap chain target's RTV and SRV, and copies them back into
-		* kFRAMEBUFFER's field (a movie frame does). They alias the field: after the set's writes they name the field's objects.
-		*/
+		 * @brief The engine's window keeps its own pointers to the swap chain target's RTV and SRV and copies them back into kFRAMEBUFFER's field (a movie
+		 * frame does), so they must name what the field holds.
+		 */
 		void AliasWindowViews()
 		{
 			// The window holds a reference of its own, so the engine's release of it at a resize leaves the field's.
@@ -46,20 +41,17 @@ namespace RenderGraph::Engine::Targets
 				if (reinterpret_cast<void*>(window.resourceView) != aliasedSrv)
 					aliasedSrv = nullptr;
 			}
-			if (REX::W32::AsReal(data.RTV) != aliasedRtv) {
-				if (data.RTV)
-					data.RTV->AddRef();
-				if (aliasedRtv)
-					aliasedRtv->Release();
-				aliasedRtv = REX::W32::AsReal(data.RTV);
-			}
-			if (REX::W32::AsReal(data.SRV) != aliasedSrv) {
-				if (data.SRV)
-					data.SRV->AddRef();
-				if (aliasedSrv)
-					aliasedSrv->Release();
-				aliasedSrv = REX::W32::AsReal(data.SRV);
-			}
+			const auto follow = [](auto*& a_alias, auto* a_view) {
+				if (a_view == a_alias)
+					return;
+				if (a_view)
+					a_view->AddRef();
+				if (a_alias)
+					a_alias->Release();
+				a_alias = a_view;
+			};
+			follow(aliasedRtv, REX::W32::AsReal(data.RTV));
+			follow(aliasedSrv, REX::W32::AsReal(data.SRV));
 			for (auto& window : Renderer()->GetRuntimeData().renderWindows) {
 				if (!window.swapChain || window.swapChainRenderTarget != RE::RENDER_TARGET::kFRAMEBUFFER)
 					continue;
@@ -69,32 +61,20 @@ namespace RenderGraph::Engine::Targets
 		}
 
 		RE::BSGraphics::CubemapRenderTargetData& CubeData(std::uint32_t a_index) { return (&Renderer()->GetRendererData().cubemapRenderTargets[0])[a_index]; }
-	}
+		VolumeFields& VolumeFieldsOf(std::uint32_t a_index) { return *reinterpret_cast<VolumeFields*>(&Renderer()->GetRendererData().texture3DRenderTargets[0] + a_index); }
 
-	namespace
-	{
-		RE::BSGraphics::Texture3DTargetData& VolumeData(std::uint32_t a_index) { return (&Renderer()->GetRendererData().texture3DRenderTargets[0])[a_index]; }
-	}
-
-	namespace detail
-	{
-		VolumeFields& VolumeFieldsOf(std::uint32_t a_index) { return *reinterpret_cast<VolumeFields*>(&VolumeData(a_index)); }
-	}
-
-	namespace
-	{
-		template <class E>
-		std::string EnumName(std::uint32_t a_index, std::uint32_t a_count, const char* a_fallback)
+		namespace
 		{
-			if (a_index < a_count)
-				if (const auto name = magic_enum::enum_name(static_cast<E>(a_index)); !name.empty())
-					return std::string(name);
-			return fmt::format("{}{}", a_fallback, a_index);
+			template <class E>
+			std::string EnumName(std::uint32_t a_index, std::uint32_t a_count, const char* a_fallback)
+			{
+				if (a_index < a_count)
+					if (const auto name = magic_enum::enum_name(static_cast<E>(a_index)); !name.empty())
+						return std::string(name);
+				return fmt::format("{}{}", a_fallback, a_index);
+			}
 		}
-	}
 
-	namespace detail
-	{
 		std::string ColourName(std::uint32_t a_index) { return "Engine::" + EnumName<RE::RENDER_TARGET>(a_index, RE::RENDER_TARGET::kTOTAL, "Target"); }
 		std::string DepthName(std::uint32_t a_index)
 		{
@@ -106,7 +86,7 @@ namespace RenderGraph::Engine::Targets
 		}
 		std::string VolumeName(std::uint32_t a_index)
 		{
-			// The enum's names carry no k prefix after "Engine::3D::".
+			// "Engine::3D::" takes the names without their k.
 			auto name = EnumName<RE::RENDER_TARGET_3D>(a_index, RE::RENDER_TARGETS_3D::kTOTAL, "Volume");
 			if (name.size() > 1 && name[0] == 'k')
 				name.erase(0, 1);
@@ -116,38 +96,25 @@ namespace RenderGraph::Engine::Targets
 		bool UnbackedVolume(std::uint32_t a_index) { return a_index == RE::RENDER_TARGETS_3D::kVOLUMETRIC_LIGHTING_ACCUMULATION || a_index == RE::RENDER_TARGETS_3D::kVOLUMETRIC_LIGHTING_ACCUMULATION_COPY; }
 	}
 
-	bool SetDeclared()
-	{
-		return g_declared.load(std::memory_order_acquire);
-	}
-
-	std::optional<TargetRef> Identify(const ID3D11View* a_view)
-	{
-		if (!a_view || !g_handles.load(std::memory_order_acquire))
-			return std::nullopt;
-		const auto& map = Set().identify;
-		const auto found = map.find(static_cast<const void*>(a_view));
-		return found != map.end() ? std::optional<TargetRef>(found->second) : std::nullopt;
-	}
-
-	std::optional<TargetRef> Identify(const ID3D11Resource* a_resource)
-	{
-		if (!a_resource || !g_handles.load(std::memory_order_acquire))
-			return std::nullopt;
-		const auto& map = Set().identify;
-		const auto found = map.find(static_cast<const void*>(a_resource));
-		return found != map.end() ? std::optional<TargetRef>(found->second) : std::nullopt;
-	}
+	bool SetDeclared() { return g_declared.load(std::memory_order_acquire); }
 
 	namespace
 	{
-		FrameAnchors::Texture SlotOf(const std::shared_ptr<org::VersionedTexture>& a_slot, std::string a_name)
+		std::optional<TargetRef> Find(const void* a_handle)
 		{
-			if (!a_slot)
-				return {};
-			return FrameAnchors::Texture(std::move(a_name), a_slot);
+			if (!a_handle || !g_handles.load(std::memory_order_acquire))
+				return std::nullopt;
+			const auto& map = Set().identify;
+			const auto found = map.find(a_handle);
+			return found != map.end() ? std::optional<TargetRef>(found->second) : std::nullopt;
 		}
+	}
 
+	std::optional<TargetRef> Identify(const ID3D11View* a_view) { return Find(a_view); }
+	std::optional<TargetRef> Identify(const ID3D11Resource* a_resource) { return Find(a_resource); }
+
+	namespace
+	{
 		FrameAnchors::Texture UnbackedUse(TargetRef a_target)
 		{
 			const auto name = Name(a_target);
@@ -176,38 +143,25 @@ namespace RenderGraph::Engine::Targets
 					return UnbackedUse(a_target);
 				if (record.mode != Mode::Backed)
 					return {};
-				const auto& twin = a_target.kind == Kind::Colour ? record.main : record.copy;
-				return twin ? SlotOf(twin->Versioned(), twin->Name()) : FrameAnchors::Texture();
+				return SlotOf(a_target.kind == Kind::Colour ? record.main : record.copy);
 			}
 		case Kind::Depth:
-			if (a_target.index >= kDepthSlots || !state.depths[a_target.index].main)
-				return {};
-			return SlotOf(state.depths[a_target.index].main->Versioned(), DepthName(a_target.index));
+			return a_target.index < kDepthSlots ? SlotOf(state.depths[a_target.index].main) : FrameAnchors::Texture{};
 		case Kind::Cubemap:
-			if (a_target.index >= kCubeSlots || !state.cubes[a_target.index].main)
-				return {};
-			return SlotOf(state.cubes[a_target.index].main->Versioned(), CubeName(a_target.index));
+			return a_target.index < kCubeSlots ? SlotOf(state.cubes[a_target.index].main) : FrameAnchors::Texture{};
 		case Kind::Volume:
 			if (a_target.index >= kVolumeSlots)
 				return {};
 			if (UnbackedVolume(a_target.index))
 				return UnbackedUse(a_target);
-			if (!state.volumes[a_target.index].main)
-				return {};
-			return SlotOf(state.volumes[a_target.index].main->Versioned(), VolumeName(a_target.index));
+			return SlotOf(state.volumes[a_target.index].main);
 		}
 		return {};
 	}
 
-	FrameAnchors::Texture FramebufferSlot()
-	{
-		return Slot(Colour(kFramebuffer));
-	}
+	FrameAnchors::Texture FramebufferSlot() { return Slot(Colour(kFramebuffer)); }
 
-	DXGI_FORMAT FramebufferFormat()
-	{
-		return static_cast<DXGI_FORMAT>(g_framebufferFormat.load(std::memory_order_acquire));
-	}
+	DXGI_FORMAT FramebufferFormat() { return static_cast<DXGI_FORMAT>(g_framebufferFormat.load(std::memory_order_acquire)); }
 
 	Shape AdoptedShape(TargetRef a_target)
 	{
@@ -277,8 +231,7 @@ namespace RenderGraph::Engine::Targets
 			return "";
 		if (a_target.kind == Kind::Volume)
 			return kUnbackedVolume;
-		const auto* entry = Set().colours[a_target.index].unbacked;
-		return entry ? entry->users : "";
+		return Set().colours[a_target.index].unbacked->users;
 	}
 
 	std::string Name(TargetRef a_target)

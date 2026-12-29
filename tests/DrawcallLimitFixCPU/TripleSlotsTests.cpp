@@ -1,9 +1,9 @@
 // The hand-over of three slots: what a take returns, what a refused one leaves, and that no slot is ever read while it is written.
+#include "Check.h"
 #include "RenderGraph/Async/TripleSlots.h"
 
 #include <array>
 #include <cstdint>
-#include <cstdio>
 #include <thread>
 
 using RenderGraph::Frame::TripleSlots;
@@ -11,15 +11,6 @@ using Taken = TripleSlots::Taken;
 
 namespace
 {
-	int failures = 0;
-	void Check(bool a_ok, const char* a_what)
-	{
-		if (!a_ok) {
-			std::printf("FAILED: %s\n", a_what);
-			++failures;
-		}
-	}
-
 	void TakesTheNewest()
 	{
 		TripleSlots handover;
@@ -99,7 +90,5 @@ int main()
 	TakesTheNewest();
 	RefusesByTheNote();
 	TwoThreads();
-	if (!failures)
-		std::printf("TripleSlotsTests: passed\n");
 	return failures ? 1 : 0;
 }

@@ -1,9 +1,6 @@
-// The water family's batches at the driver's water points, in RenderWorld. Render thread.
-// Each batch first reaches DCLF's water for the water the scene path claims (Indirect::ReachBatch): it takes the colour commit's draws
-// for the anchor's pass. The tracked water shapes DCLF
-// does not draw (the wading displacement mesh, and any water the scene path refuses) are computed here (WaterNative.cpp) and drawn by
-// the anchor's pass (WaterDraws.cpp). A shape that cannot be computed is left out, and so is a batch whose own inputs cannot be read:
-// a family defect, its reason logged once.
+// The water batches at the driver's water points in RenderWorld. Render thread. Each batch takes DCLF's claimed draws for the anchor's pass
+// first (Indirect::ReachBatch), then computes the shapes DCLF does not draw. A shape that cannot be computed is left out, as is a batch
+// whose own inputs cannot be read. The reason is logged once.
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
@@ -30,14 +27,12 @@ namespace DCLF::Features::Water
 
 		const char* NameOf(View a_view) { return a_view == View::Mask ? "mask" : "surface"; }
 
-		/** @brief The batches not drawn. */
 		Family::RefusalLog& Refusals()
 		{
 			static Family::RefusalLog log("[DCLF] water: a batch is not drawn");
 			return log;
 		}
 
-		/** @brief Reads the batch's depth format and header inputs. False, logged, when one cannot be read. */
 		bool ReadInputs(View a_view, Run& a_run, std::uint32_t& a_depthFormat)
 		{
 			constexpr auto main = RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN;
@@ -77,7 +72,6 @@ namespace DCLF::Features::Water
 					return false;
 				}
 			}
-			// Physical Sky's resources, which the pixel stages read through the draw's latch. A view that reads no headers reads none of them.
 			if (!HeadersRead(a_view))
 				return true;
 			const auto readPhysSky = [a_view](std::string_view a_id, std::uint32_t& a_index, std::string& a_why) {
@@ -93,10 +87,7 @@ namespace DCLF::Features::Water
 			return true;
 		}
 
-		/**
-		 * @brief Draws a batch's computed draws as one run, which carries the batch's headers' owners and DCLF's claimed water.
-		 * Nothing is submitted when there is nothing to draw.
-		 */
+		/** @brief Submits a batch's computed draws and its claimed water as one run, unless there is nothing to draw. */
 		void SubmitDraws(Run& a_shape, std::vector<Draw>&& a_draws, Family::Owners&& a_owners, ClaimedWater&& a_claimed)
 		{
 			for (auto& owner : a_owners)
@@ -123,10 +114,7 @@ namespace DCLF::Features::Water
 			std::int32_t group = -1;
 		};
 
-		/**
-		 * @brief A water batch. a_claims: the batch first reaches DCLF's water for what it claims (the mask and the surface; geometry
-		 * group 10 just before the surface has none). The rest of the batch's water is computed and drawn here.
-		 */
+		/** @brief a_claims: the batch may hold DCLF's claimed water. Geometry group 10, just before the surface, never does. */
 		void BatchPoint(const Batch& a_batch, bool a_claims)
 		{
 			const auto view = a_batch.view;
@@ -137,7 +125,6 @@ namespace DCLF::Features::Water
 			const ::RenderGraph::Engine::Native::WorldPass::Scope world(
 				view == View::Mask ? ::RenderGraph::Engine::Native::WorldPass::Point::WaterMask : ::RenderGraph::Engine::Native::WorldPass::Point::WaterSurface);
 			Native::BatchInputs inputs{ .view = view, .first = a_batch.first, .last = a_batch.last, .group = a_batch.group };
-			// Claimed water leaves nothing to compute.
 			if (!claimed && !Native::SceneHasPasses(inputs))
 				return;
 			Family::BeginBatch();
@@ -152,7 +139,6 @@ namespace DCLF::Features::Water
 			Family::Owners owners;
 			// Claimed water reads none of these inputs, so a missing one only costs the draws computed here.
 			if (Native::SceneHasPasses(inputs) && ReadInputs(view, run, inputs.depthFormat)) {
-				// The sun's shadow record is the frame's, so it is read once per batch rather than per draw.
 				static Deferred::DirectionalShadowLightData directionalShadow{};
 				if (globals::deferred)
 					globals::deferred->GetDirectionalShadowLightData(directionalShadow);

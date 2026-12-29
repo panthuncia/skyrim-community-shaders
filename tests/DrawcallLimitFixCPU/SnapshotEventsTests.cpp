@@ -1,22 +1,12 @@
 // A snapshot nobody adopted hands its events on to the next one: none is lost, and folding step by step gives what folding at once gives.
+#include "Check.h"
 #include "Snapshot/Events.h"
-
-#include <cstdio>
 
 using Snapshot::Event;
 using Snapshot::Events;
 
 namespace
 {
-	int failures = 0;
-	void Check(bool a_ok, const char* a_what)
-	{
-		if (!a_ok) {
-			std::printf("FAILED: %s\n", a_what);
-			++failures;
-		}
-	}
-
 	Events Make(Event a_flags, std::uint32_t a_updates, float a_delta, std::uint64_t a_serial, std::uint32_t a_width)
 	{
 		Events events;
@@ -80,7 +70,5 @@ int main()
 	FlagsJoinAndCountsAdd();
 	TheNewerSizeWins();
 	ThreeInARow();
-	if (!failures)
-		std::printf("all passed\n");
 	return failures ? 1 : 0;
 }

@@ -2,7 +2,7 @@
 
 #include "Feature.h"
 
-/** @brief The settings of the grass culling, density and LODs, which Drawcall Limit Fix's grass draws read (GrassShared::Settings). */
+/** @brief The grass settings, which Drawcall Limit Fix's draws read (GrassShared::Settings). */
 struct GrassOptimizations : Feature
 {
 public:
@@ -58,6 +58,5 @@ public:
 	virtual void SaveSettings(json& o_json) override;
 	virtual void RestoreDefaultSettings() override;
 
-	/** @brief Publishes the cull settings to GrassShared, where Drawcall Limit Fix's grass reads them. */
 	void PublishSettings();
 };

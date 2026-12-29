@@ -1,6 +1,6 @@
 #pragma once
 
-// Buffer view refs from BasicRHI buffers. Device::GetBufferViewRef makes a buffer's raw view pair on first use and frees it with the buffer.
+// Buffer view refs. BasicRHI makes a buffer's raw view pair on first use and frees it with the buffer.
 
 #include "RenderGraph/BufferRef.h"
 #include "RenderGraph/FrameClock.h"
@@ -30,13 +30,13 @@ namespace RenderGraph
 {
 	inline BufferRef ToBufferRef(rhi::BufferViewRef a_ref) { return { a_ref.viewSlot, a_ref.byteOffset }; }
 
-	/** @brief BufferRefOf's work, without the undeclared-access note. Any thread. */
+	/** @brief BufferRefOf without the undeclared-access note. Any thread. */
 	inline BufferRef MakeBufferRef(rhi::Device a_device, rhi::ResourceHandle a_buffer, std::uint64_t a_offset, std::source_location)
 	{
 		return a_device ? ToBufferRef(a_device.GetBufferViewRef({ a_buffer, a_offset })) : BufferRef{};
 	}
 
-	/** @brief a_buffer's ref at a_offset, or null. A raw ref by handle, which the undeclared-access check raises at a_where. Any thread. */
+	/** @brief A raw ref by handle, which the undeclared-access check raises at a_where. Any thread. */
 	inline BufferRef BufferRefOf(rhi::Device a_device, rhi::ResourceHandle a_buffer, std::uint64_t a_offset = 0,
 		std::source_location a_where = std::source_location::current())
 	{
@@ -45,28 +45,26 @@ namespace RenderGraph
 		return MakeBufferRef(a_device, a_buffer, a_offset, a_where);
 	}
 
-	/** @brief a_buffer's ref at a_offset on the graph host's device; null without a host. Any thread. */
+	/** @brief The same on the graph host's device; null without a host. */
 	BufferRef BufferRefOf(const org::Buffer& a_buffer, std::uint64_t a_offset = 0, std::source_location a_where = std::source_location::current());
 
-	/** @brief A ref for a buffer every reading pass declares, so the undeclared-access check skips it. Name those passes at the call. */
+	/** @brief For a buffer that every reading pass declares, so the undeclared-access check skips it. Name those passes at the call. */
 	BufferRef DeclaredRefOf(const org::Buffer& a_buffer, std::uint64_t a_offset = 0, std::source_location a_where = std::source_location::current());
-	/** @brief DeclaredRefOf on a_device, for a buffer made before the graph host is reachable. The same rule applies. Any thread. */
+	/** @brief For a buffer made before the graph host is reachable. */
 	BufferRef DeclaredRefOf(rhi::Device a_device, const org::Buffer& a_buffer, std::uint64_t a_offset = 0,
 		std::source_location a_where = std::source_location::current());
 
-	/** @brief The frame for latch checks: the frame clock's presentSerial, which moves at each sealed present. Never 0.
-	*  A latch keeps its frame so checks can tell frames apart. */
+	/** @brief The frame for latch checks. Never 0. */
 	inline std::uint64_t RefFrame() { return FrameClock::PresentSerial(); }
 
-	/** @brief The ref a site last latched for a buffer at commit, with its frame and the last few before it. Prepare compares it with the declaration.
-	*  Set it to the buffer's ref at byte 0, since the check compares view slots. Any thread. */
+	/** @brief The ref a site last latched for a buffer at commit, and the few before it. Set it to the ref at byte 0. Any thread. */
 	class RefLatch
 	{
 	public:
-		/** @brief The refs kept, for the frames in flight a preparation may be for. */
+		/** @brief Enough for the frames in flight that a preparation may be for. */
 		static constexpr std::size_t kHistory = 4;
 
-		/** @brief What the latch holds at one moment: the latest ref and its frame, and the refs before it (newest first). */
+		/** @brief The latest ref with its frame, and those before it, newest first. */
 		struct Snapshot
 		{
 			BufferRef ref;
@@ -102,41 +100,39 @@ namespace RenderGraph
 		Snapshot latest;
 	};
 
-	/** @brief Buffers a pass uses through refs latched at commit, each with its declaration's binding and latch. Cheap to copy. */
+	/** @brief A pass's buffers whose refs are latched at commit. Cheap to copy. */
 	struct DeclaredRefs
 	{
 		struct Entry;
 		std::shared_ptr<std::vector<Entry>> entries;
 	};
 
-	/** @brief How a pass uses a buffer through its ref. Read declares a shader resource, Write an unordered access, without views. */
+	/** @brief Read declares a shader resource, Write an unordered access. */
 	enum class RefAccess
 	{
 		Read,
 		Write
 	};
 
-	/** @brief Graph build. Declares a_buffer without views, since a ref is BasicRHI's raw pair, and records it with a_latch.
-	*  Returns the binding. */
+	/** @brief Graph build. Declares a_buffer without views, since a ref is BasicRHI's own view pair. */
 	org::ResourceBindingToken DeclareRef(org::RenderPassBuilder& a_builder, const std::shared_ptr<org::Buffer>& a_buffer, RefAccess a_access, std::string_view a_what,
 		std::shared_ptr<const RefLatch> a_latch, DeclaredRefs& a_out);
-	/** @brief DeclareRef for a versioned buffer: the check uses the version bound to the preparation. Not for a late-bound one. */
+	/** @brief The check uses the version bound to the preparation. Not for a late-bound buffer. */
 	org::ResourceBindingToken DeclareRef(org::RenderPassBuilder& a_builder, org::VersionedBuffer& a_buffer, RefAccess a_access, std::string_view a_what,
 		std::shared_ptr<const RefLatch> a_latch, DeclaredRefs& a_out);
-	/** @brief DeclareRef for a late-bound buffer. Its declaration resolves to a stand-in, so the check uses the published version at Prepare. */
+	/** @brief For a late-bound buffer, whose declaration resolves to a stand-in: the check uses the version published at Prepare. */
 	org::ResourceBindingToken DeclareLateRef(org::RenderPassBuilder& a_builder, const std::shared_ptr<org::VersionedBuffer>& a_buffer, RefAccess a_access,
 		std::string_view a_what, std::shared_ptr<const RefLatch> a_latch, DeclaredRefs& a_out);
 
-	/** @brief A per-frame buffer outside the graph made declarable as a late-bound VersionedBuffer. Publishing costs no graph build. */
+	/** @brief A per-frame buffer outside the graph, declared as a late-bound VersionedBuffer, so publishing needs no graph build. */
 	class LateRefBuffer
 	{
 	public:
-		/** @brief Any thread: the late-bound buffer, its stand-in named a_name. */
+		/** @brief Any thread. */
 		explicit LateRefBuffer(std::string_view a_name);
-		/** @brief Render thread. Makes a_backing the current version and latches a_used, or a_backing's own ref when a_used is null.
-		*  A null backing clears the latch. Returns a_backing's ref at byte 0. */
+		/** @brief Render thread. Makes a_backing current and latches a_used, or a_backing's own ref. Null clears the latch. Returns the ref at byte 0. */
 		BufferRef Publish(const std::shared_ptr<org::Buffer>& a_backing, std::shared_ptr<const void> a_owner, BufferRef a_used = {});
-		/** @brief Graph build. Declares the buffer for a_access without views, with the latch. */
+		/** @brief Graph build. */
 		void Declare(org::RenderPassBuilder& a_builder, RefAccess a_access, DeclaredRefs& a_out) const;
 
 	private:
@@ -145,9 +141,6 @@ namespace RenderGraph
 		std::shared_ptr<RefLatch> latch = std::make_shared<RefLatch>();
 	};
 
-	/**
-	* @brief Prepare, on the host's thread. Checks each latched ref against the declared buffer's backing, keyed to the frame.
-	* Logs the first mismatch per site and a periodic summary. Late-bound checks during another frame's writes are skipped and counted.
-	*/
+	/** @brief Prepare, on the host's thread. Checks each latched ref against the declared buffer's backing, and logs mismatches. */
 	void CheckDeclaredRefs(const DeclaredRefs& a_refs, const org::FramePreparationContext& a_preparation, std::string_view a_site);
 }

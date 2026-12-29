@@ -1,5 +1,4 @@
-// Hooks for effect controller updates and effect material rewrites. Each write is reported to Core so it can recapture the material
-// or resample the shading. Runs on whichever thread runs the engine's update.
+// Reports effect controller updates and material rewrites to Core, on whichever thread runs the engine's update.
 
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/Effects/Effects.h"
@@ -21,14 +20,14 @@ namespace DCLF::Features::Effects
 {
 	namespace
 	{
-		// The controller's type field at +0x50 says which member it writes.
+		// Says which member the controller writes.
 		std::uint32_t ControllerType(const RE::NiTimeController* a_controller)
 		{
 			return *reinterpret_cast<const std::uint32_t*>(reinterpret_cast<const std::byte*>(a_controller) + 0x50);
 		}
 
-		// What an effect controller can write in BSEffectShaderMaterial: the texture transforms, the falloff, the base colour, and past the
-		// textures the base colour's scale at +0x6C (the float controller's type 0, "Emissive Multiple").
+		// What a controller can write in BSEffectShaderMaterial: the texture transforms, the falloff, the base colour, and its scale at +0x6C (the
+		// float controller's type 0, "Emissive Multiple").
 		constexpr std::size_t kEffectWrittenFirst = 0x0c, kEffectWrittenEnd = 0x70;
 		constexpr std::size_t kEffectBaseAlpha = 0x54;  // baseColor.alpha, read by the shading
 		using EffectWritten = std::array<std::byte, kEffectWrittenEnd - kEffectWrittenFirst>;
@@ -39,7 +38,7 @@ namespace DCLF::Features::Effects
 				std::memcpy(out.data(), reinterpret_cast<const std::byte*>(a_material) + kEffectWrittenFirst, out.size());
 			return out;
 		}
-		// The base colour and its scale (+0x6c), which a particle light follows.
+		// With its scale (+0x6c). A particle light follows it.
 		std::array<float, 4> EffectColourOf(const RE::BSShaderMaterial* a_material)
 		{
 			const auto* material = static_cast<const RE::BSEffectShaderMaterial*>(a_material);  // lifetime-ok: the property the controller updates holds it
@@ -47,7 +46,7 @@ namespace DCLF::Features::Effects
 				return {};
 			return { material->baseColor.red, material->baseColor.green, material->baseColor.blue, material->baseColorScale };
 		}
-		// Kept on a per-thread stack because updates can nest and the bytes outgrow the event's scratch.
+		// On a per-thread stack, because updates can nest and the bytes outgrow the event's scratch.
 		struct Update
 		{
 			RE::BSShaderProperty* property;
@@ -59,11 +58,11 @@ namespace DCLF::Features::Effects
 		};
 		thread_local std::vector<Update> updates;
 
-		// A colour controller of any other type writes a property colour (table AE 415358), so the shading is resampled.
+		// A colour controller of another type writes a property colour (table AE 415358).
 		void EffectControllerUpdate(const SWF_EventHeader* a_event, bool a_propertyColour)
 		{
 			if (SceneWriter::IsPre(a_event)) {
-				// No effect record exists while the toggle is off, so nothing is captured.
+				// No effect record exists while the toggle is off.
 				auto* controller = SceneWriter::Arg<RE::NiTimeController*>(a_event, 0);
 				auto* property = static_cast<RE::BSShaderProperty*>(controller->target);
 				auto* material = property ? property->material : nullptr;
@@ -78,8 +77,8 @@ namespace DCLF::Features::Effects
 			auto* material = update.material;
 			if (!update.captured || !property)
 				return;
-			// Bytes a feature patches every frame belong to the frame, not the record, so a write confined to them captures nothing.
-			// A swapped material is always captured, and the old one is not read: the swap may have released it.
+			// Bytes that the frame patches are not the record's, so a write confined to them captures nothing. A swapped material is always captured, and
+			// the old one is not read: the swap may have released it.
 			const auto& before = update.before;
 			const bool swapped = property->material != material;
 			if (swapped)
@@ -88,7 +87,7 @@ namespace DCLF::Features::Effects
 			const bool moved = material && (Extensions::FrameVSVariablePatched() ?
 												   Extensions::DifferOutsideFrameSpans(kMaterialKindEffect, before.data(), after.data(), kEffectWrittenFirst, kEffectWrittenEnd) :
 												   std::memcmp(after.data(), before.data(), after.size()) != 0);
-			// An alpha that crosses 1 makes the object a blended one or an opaque one, which its record says.
+			// An alpha that crosses 1 makes the object a blended one or an opaque one.
 			const auto belowOne = [](const EffectWritten& a_bytes) {
 				float value;
 				std::memcpy(&value, a_bytes.data() + (kEffectBaseAlpha - kEffectWrittenFirst), sizeof(value));
@@ -97,7 +96,7 @@ namespace DCLF::Features::Effects
 			const bool crossed = material && belowOne(before) != belowOne(after);
 			if ((swapped || moved || crossed) && property->material)
 				Api::NoteMaterialWritten(property->material);
-			// The shading reads only the base colour's alpha from these bytes, and the whole colour with its scale for an effect that lights.
+			// From these bytes the shading reads the base colour's alpha, and the whole colour with its scale for an effect that lights.
 			const auto alpha = kEffectBaseAlpha - kEffectWrittenFirst;
 			if (swapped || update.propertyColour || (material && std::memcmp(after.data() + alpha, before.data() + alpha, sizeof(float)) != 0) ||
 				(material && EffectColourOf(material) != update.colour && EffectLights(*property)))
@@ -114,8 +113,8 @@ namespace DCLF::Features::Effects
 			EffectControllerUpdate(a_event, SceneWriter::IsPre(a_event) && ControllerType(SceneWriter::Arg<RE::NiTimeController*>(a_event, 0)) != 0);
 		}
 
-		// BSEffectShaderProperty::SetMaterialAlpha (slot 0x31, AE 106898) stores baseColor.alpha (+0x54) inline. Decal fades and
-		// BSShaderUtil::SetMaterialAlpha (an effect shader's addons, any subtree fade) call it. scratch[0] is the material, [1] the alpha.
+		// SetMaterialAlpha (slot 0x31, AE 106898) stores baseColor.alpha inline. Decal fades and BSShaderUtil::SetMaterialAlpha (an effect shader's
+		// addons, any subtree fade) call it. scratch[0] is the material, [1] the alpha.
 		void OnEffectSetMaterialAlpha(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			auto* property = SceneWriter::Arg<RE::BSShaderProperty*>(a_event, 0);
@@ -139,7 +138,7 @@ namespace DCLF::Features::Effects
 			Api::NotePropertyShading(property);
 		}
 
-		// BSEffectShaderMaterial::CopyMembers (AE 107511) rewrites the material in place.
+		// AE 107511 rewrites the material in place.
 		void OnEffectCopyMembers(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			Api::NoteMaterialWritten(SceneWriter::Arg<RE::BSShaderMaterial*>(a_event, 0));

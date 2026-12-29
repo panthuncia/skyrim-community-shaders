@@ -2,16 +2,14 @@
 """
 check-holders.py: every stored engine reference names the holder-table row that counts it.
 
-CS keeps engine objects alive through NiPointer and BSTSmartPointer. A reference stored in a class member or a
-static outlives the function that took it, so something must let it go at the end of its scope (a frame, a
-load, a world) or it holds the object for the whole process. The holder table (src/Snapshot/Holders.h) counts
-every such holder and checks that its World and Load rows read zero after the scope ends.
+A NiPointer or BSTSmartPointer in a class member or a static outlives the function that took it, so something must let it go at
+the end of its scope (a frame, a load, a world). The holder table (src/Snapshot/Holders.h) counts every such holder and checks
+that its World and Load rows read zero after the scope ends.
 
 This check finds members and statics (not locals or parameters) whose type stores NiPointer< or
 BSTSmartPointer<. Each must end its line with `// holder: <row name>`, and the name must be registered
-somewhere in src/ as `.name = "<row name>"`. Unannotated declarations are counted per file against
-tools/holders-baseline.json; the counts may only fall. When a file's count drops, run with --update to lower
-the baseline.
+somewhere in src/ as `.name = "<row name>"`. The declarations without one are counted per file against
+tools/holders-baseline.json; the counts may only fall.
 
 Usage:
     python tools/check-holders.py            # CI mode: exit 1 on a new unannotated holder or an unknown row
@@ -25,10 +23,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cpp_code import strip_code  # noqa: E402
+from cpp_code import sources, strip_code  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "src"
 BASELINE = ROOT / "tools" / "holders-baseline.json"
 
 HOLDING = re.compile(r"\b(?:NiPointer|BSTSmartPointer)\s*<")
@@ -70,11 +67,7 @@ def stored_lines(code: str):
 def scan():
     """Returns (unannotated {file: [(line, text)]}, marked [(file, line, row)], registered row names)."""
     unmarked, marked, names = {}, [], set()
-    for path in sorted(SRC.rglob("*")):
-        if path.suffix not in (".cpp", ".h", ".inl", ".hpp"):
-            continue
-        rel = path.relative_to(ROOT).as_posix()
-        raw = path.read_text(encoding="utf-8", errors="replace")
+    for rel, raw in sources(ROOT, "src"):
         names.update(ROW_NAME.findall(raw))
         raw_lines = raw.splitlines()
         for number, code in stored_lines(strip_code(raw)):

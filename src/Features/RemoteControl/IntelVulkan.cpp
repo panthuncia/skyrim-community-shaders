@@ -20,31 +20,25 @@
 #	include <limits>
 #	include <map>
 #	include <memory>
-#	include <mutex>
-#	include <set>
 #	include <string>
 #	include <string_view>
 #	include <vector>
 
 /*
- * Intel's backend: the driver's own counters (VK_KHR_performance_query) on the native Vulkan device. It needs no library and no
- * elevated rights, but the extension must be enabled when the device is created (NativeDevice.cpp, when CS_INTEL_GPU_CAPTURE or a
- * headless capture asks for it).
+ * Intel's backend: the driver's own counters (VK_KHR_performance_query) on the native Vulkan device. The extension must be enabled
+ * when the device is created (NativeDevice.cpp, DriverCountersRequested).
  *
- * A query pool counts one fixed set of counters. A set that needs several hardware passes would need every command buffer submitted
- * once per pass, so the capture's counters are split into groups of one pass each, and every group is measured in frames of its own:
- * - Arming: the group's pool is made and the graph is rebuilt, so the recordings it keeps across frames (DCLF's epochs) are
- *   recorded again with a query around each selected pass.
+ * A set of counters that needs several hardware passes would need every command buffer submitted once per pass. So the capture's
+ * counters are split into groups of one pass each, and every group is measured in frames of its own:
+ * - Arming: the graph is rebuilt, so the recordings it keeps across frames are recorded again with a query around each selected pass.
  * - Measuring: the new recordings run for as many frames as the host has frame slots.
  * - Draining: the graph is rebuilt without queries. Once every command buffer that holds one has finished, the results are read.
- * The host replaces the graphs of a frame's epochs at different times, so a rebuild has happened when every epoch's graph is a new
- * one. A graph already being built when the rebuild is asked for counts as one too, and may still hold the old queries: a pool is
- * destroyed only after another whole rebuild, since the GPU faults on a destroyed pool.
- * A recording that runs again writes its queries again, so its results are those of its last run. A pass has a recording per frame
- * slot, so its row is the average of its measured runs.
+ * The host replaces the epochs' graphs at different times, so a rebuild is done when every epoch's graph is a new one. A graph that was
+ * already being built when the rebuild was asked for may still hold the old queries. So a pool is destroyed only after another whole
+ * rebuild: the GPU faults on a destroyed pool.
+ * A recording that runs again overwrites its results. A pass has a recording per frame slot, and its row averages them.
  *
- * The driver allows one performance query at a time, and one pool, in a command buffer. A selected range inside an open one is not
- * measured: select either a pass or the ranges inside it.
+ * The driver allows one open performance query in a command buffer, so a selected range inside another is not measured.
  */
 namespace GpuCounters::detail
 {
@@ -58,16 +52,14 @@ namespace GpuCounters::detail
 		constexpr const char* kRunsMetric = "RunsMeasured";
 		constexpr std::uint32_t kNotMeasured = std::numeric_limits<std::uint32_t>::max();
 
-		/** @brief A counter the capture measures: its name in Intel's Windows driver, and its names in Mesa's Linux driver, which differ by GPU. */
+		/** @brief A counter's name in Intel's Windows driver, and its names in Mesa's Linux driver, which differ by GPU. */
 		struct CounterNames
 		{
 			std::string_view name, mesa, mesaOther = {};
 		};
 
-		// Time and clocks; whether the vector engines work, stall or lack threads; the threads each stage started (with the
-		// pixel counts, the average SIMD width); the instruction mix; what depth tests and blending did; the samplers and
-		// the memory behind them. The set differs between GPU generations: a counter this one lacks is reported, not measured.
-		// Mesa's names are in its src/intel/perf/oa-*.xml.
+		// The set differs between GPU generations: a counter this one lacks is reported, not measured. Mesa's names are in its
+		// src/intel/perf/oa-*.xml.
 		constexpr CounterNames kCounters[]{
 			{ "GpuTime", "GPU Time Elapsed" },
 			{ "GpuCoreClocks", "GPU Core Clocks" },
@@ -120,10 +112,10 @@ namespace GpuCounters::detail
 		};
 
 		class IntelVulkanBackend;
-		// The one backend: the graph host keeps callbacks into it until the process ends.
+		// Never destroyed: the graph host keeps callbacks into it.
 		IntelVulkanBackend* g_backend = nullptr;
-		// The group being recorded. Its recording threads only claim an entry and write that entry; the render thread reads them once
-		// the GPU has finished with every command buffer that holds a query.
+		// A recording thread claims an entry and writes only that one. The render thread reads them once the GPU has finished every command
+		// buffer that holds a query.
 		struct Group
 		{
 			struct Query
@@ -137,7 +129,7 @@ namespace GpuCounters::detail
 		};
 		// Null: nothing records queries.
 		std::atomic<Group*> g_recording{ nullptr };
-		// The capture's range filters; written before g_recording is set, unchanged while it is.
+		// Written before g_recording is set, unchanged while it is.
 		std::vector<std::string> g_filters;
 
 		struct OpenRange
@@ -146,16 +138,8 @@ namespace GpuCounters::detail
 			Group* group = nullptr;
 			std::uint32_t query = kNotMeasured;
 		};
-		// Per recording thread: the graph passes and the PushCommandBufferRange ranges open on it, innermost last.
+		// The passes and pushed ranges open on this recording thread, innermost last.
 		thread_local std::vector<OpenRange> t_passes, t_ranges;
-
-		std::mutex g_otherQueueMutex;
-		std::set<std::string> g_otherQueueRanges;
-
-		Step Finished(std::string a_error)
-		{
-			return Step{ .finished = true, .error = std::move(a_error) };
-		}
 
 		bool Summed(const VkPerformanceCounterKHR& a_counter)
 		{
@@ -165,7 +149,7 @@ namespace GpuCounters::detail
 			case VK_PERFORMANCE_COUNTER_UNIT_CYCLES_KHR:
 				return true;
 			case VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR:
-				// Counts are integers; a generic floating point counter is a ratio (instructions per clock).
+				// A generic floating point counter is a ratio (instructions per clock).
 				return a_counter.storage != VK_PERFORMANCE_COUNTER_STORAGE_FLOAT32_KHR && a_counter.storage != VK_PERFORMANCE_COUNTER_STORAGE_FLOAT64_KHR;
 			default:
 				return false;
@@ -206,15 +190,9 @@ namespace GpuCounters::detail
 			void Register(const NativeVulkanDeviceInfo& a_info, org::GraphHost& a_host)
 			{
 				const auto instanceProc = [&]<class T>(T& a_out, const char* a_name) { a_out = reinterpret_cast<T>(a_info.getInstanceProcAddr(a_info.instance, a_name)); };
-				PFN_vkGetPhysicalDeviceProperties getProperties = nullptr;
 				PFN_vkGetDeviceProcAddr getDeviceProc = nullptr;
-				instanceProc(getProperties, "vkGetPhysicalDeviceProperties");
 				instanceProc(getDeviceProc, "vkGetDeviceProcAddr");
-				if (getProperties) {
-					VkPhysicalDeviceProperties properties{};
-					getProperties(a_info.physicalDevice, &properties);
-					deviceName = properties.deviceName;
-				}
+				deviceName = VulkanDeviceName(a_info);
 				if (!getDeviceProc) {
 					unavailable = "the Vulkan loader has no vkGetDeviceProcAddr";
 					return;
@@ -251,10 +229,9 @@ namespace GpuCounters::detail
 					[](rhi::CommandList a_commandList, rhi::Queue, const char* a_queueName, const char* a_passName) {
 						OpenRange range{};
 						if (auto* group = g_recording.load(std::memory_order_acquire); group && a_passName && RangeSelected(g_filters, a_passName)) {
-							if (a_queueName && std::strcmp(a_queueName, kQueueName) != 0) {
-								std::lock_guard lock(g_otherQueueMutex);
-								g_otherQueueRanges.emplace(a_passName);
-							} else
+							if (a_queueName && std::strcmp(a_queueName, kQueueName) != 0)
+								g_backend->NoteOtherQueue(a_passName);
+							else
 								range = g_backend->Open(*group, rhi::vulkan::get_cmd_list(a_commandList), a_passName);
 						}
 						t_passes.push_back(range);
@@ -308,7 +285,7 @@ namespace GpuCounters::detail
 				}
 				if (!BuildSchedule(a_capture, a_error))
 					return false;
-				// Another program that profiles this GPU holds the lock: the capture fails rather than wait on the render thread.
+				// No wait on the render thread: the capture fails when another profiler holds the lock.
 				VkAcquireProfilingLockInfoKHR lock{ VK_STRUCTURE_TYPE_ACQUIRE_PROFILING_LOCK_INFO_KHR };
 				if (const VkResult result = acquireLock(device, &lock); result != VK_SUCCESS) {
 					a_error = std::format("the driver refused the profiling lock ({}); is another GPU profiler running?", static_cast<int>(result));
@@ -323,7 +300,7 @@ namespace GpuCounters::detail
 			void PresentBegin(Capture* a_capture) override
 			{
 				++frame;
-				// A capture that ended early still has its pool in command buffers: it drains here.
+				// A capture that ended early drains here: command buffers still hold its pool.
 				if (!a_capture && phase == Phase::Draining && Drained())
 					Release();
 			}
@@ -381,14 +358,6 @@ namespace GpuCounters::detail
 					Release();
 			}
 
-			std::vector<std::string> TakeOtherQueueRanges() override
-			{
-				std::lock_guard lock(g_otherQueueMutex);
-				std::vector<std::string> taken(g_otherQueueRanges.begin(), g_otherQueueRanges.end());
-				g_otherQueueRanges.clear();
-				return taken;
-			}
-
 			bool CommandBufferRangesActive() const noexcept override { return g_recording.load(std::memory_order_relaxed) != nullptr; }
 
 			bool PushCommandBufferRange(void* a_commandBuffer, const char* a_name) override
@@ -421,7 +390,7 @@ namespace GpuCounters::detail
 				Draining,
 			};
 
-			// The driver's counter of this name: by the name itself, else by the names Mesa's driver has for it.
+			// By the name itself, else by Mesa's names for it.
 			std::uint32_t Find(std::string_view a_name) const
 			{
 				for (std::uint32_t i = 0; i < descriptions.size(); ++i)
@@ -436,7 +405,7 @@ namespace GpuCounters::detail
 				return kNotMeasured;
 			}
 
-			// Splits the requested counters into groups of one hardware pass. GpuTime is in every group: it weights the averages.
+			// GpuTime is in every group: it weights the averages.
 			bool BuildSchedule(Capture& a_capture, std::string& a_error)
 			{
 				metrics.clear();
@@ -480,9 +449,8 @@ namespace GpuCounters::detail
 					}
 					const std::size_t metric = add(request.name, counter);
 					bool placed = false;
-					// Mesa's driver goes through the counters in order and takes the first counter set that has each, unless a set it
-					// already took has it. A counter that few sets have must therefore come before those that many have, GpuTime above all:
-					// behind them it costs a second pass although one set has them all.
+					// Mesa's driver takes for each counter in order the first counter set that has it, unless one already taken does. So a counter
+					// that few sets have must come before the common ones, GpuTime above all. Behind them it costs a second pass.
 					for (auto& candidate : groups) {
 						candidate.push_back(metric);
 						if (placed = onePass(candidate); placed)
@@ -541,7 +509,6 @@ namespace GpuCounters::detail
 				return true;
 			}
 
-			// No more queries are recorded, and the recordings that hold some are replaced.
 			void Disarm()
 			{
 				g_recording.store(nullptr, std::memory_order_release);
@@ -560,13 +527,13 @@ namespace GpuCounters::detail
 				phaseFrame = frame;
 			}
 
-			// Whether every epoch's graph is a newer one than when AskRebuild asked.
+			// Since AskRebuild.
 			bool Rebuilt() const
 			{
 				return std::ranges::all_of(builds, [&](const auto& a_build) { return host->BuildGeneration(a_build.first) > a_build.second; });
 			}
 
-			// Whether the graph's recordings without queries are in use and the frame slots that ran the old ones have come round.
+			// Whether the graph was rebuilt without queries and the frame slots that ran the old recordings have come round.
 			bool Drained()
 			{
 				if (!dueFrame && Rebuilt())
@@ -574,7 +541,7 @@ namespace GpuCounters::detail
 				return dueFrame && frame >= dueFrame;
 			}
 
-			// After a whole rebuild: the group before this one has now seen two, so nothing can hold its queries.
+			// After a whole rebuild. The group before this one has now seen two, so nothing holds its queries.
 			void RetireGroup()
 			{
 				if (!group)
@@ -616,14 +583,13 @@ namespace GpuCounters::detail
 				a_range.group->queries[a_range.query].closed.store(true, std::memory_order_release);
 			}
 
-			// The group's results join the rows of the groups before it, by name.
 			void Read()
 			{
 				const auto& members = groups[current];
 				const std::uint32_t claimed = group->claimed.load(std::memory_order_relaxed);
 				const std::uint32_t recorded = std::min(claimed, kMaxQueries);
-				// Vulkan has the driver write a query's results at the start of the memory it is given. Intel's writes query q's at q
-				// strides from there. The memory has room for both, and a group's first counter shows which place was written.
+				// Vulkan puts a query's results at the start of the memory it is given, but Intel's driver writes query q's at q strides from
+				// there. The memory has room for both, and the first counter shows which place was written.
 				constexpr std::uint64_t kUnwritten = std::numeric_limits<std::uint64_t>::max();
 				const std::size_t stride = members.size() * sizeof(VkPerformanceCounterResultKHR);
 				const auto timeMember = static_cast<std::size_t>(std::ranges::find(members, std::size_t{ 0 }) - members.begin());
@@ -645,7 +611,7 @@ namespace GpuCounters::detail
 					const double time = ToDouble(values[timeMember], counters[metricCounters[0]].storage);
 					for (std::size_t v = 0; v < members.size(); ++v) {
 						const auto& counter = counters[metricCounters[members[v]]];
-						// A share or a rate counts for as long as its run took.
+						// A share or a rate is weighted by its run's time.
 						const double weight = Summed(counter) ? 1.0 : time;
 						row.sums[members[v]] += ToDouble(values[v], counter.storage) * metricScales[members[v]] * weight;
 						row.weights[members[v]] += weight;
@@ -671,15 +637,14 @@ namespace GpuCounters::detail
 				rows.clear();
 			}
 
-			// A pass's results so far, per metric: the runs' values by weight, and the weights.
+			// A pass's results per metric.
 			struct Row
 			{
 				explicit Row(std::size_t a_metrics) : sums(a_metrics), weights(a_metrics) {}
 				std::vector<double> sums, weights;
-				double runs = 0.0;  // measured in the first group
+				double runs = 0.0;  // in the first group
 			};
 
-			// Registration.
 			std::string deviceName, unavailable;
 			VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
 			VkDevice device = VK_NULL_HANDLE;
@@ -697,34 +662,35 @@ namespace GpuCounters::detail
 			PFN_vkCmdBeginQuery beginQuery = nullptr;
 			PFN_vkCmdEndQuery endQuery = nullptr;
 
-			// The driver's counters, from Probe.
+			// From Probe.
 			std::vector<VkPerformanceCounterKHR> counters;
 			std::vector<VkPerformanceCounterDescriptionKHR> descriptions;
 
-			// Render thread: the capture's schedule and progress.
+			// Render thread.
 			std::vector<MetricRequest> metrics;
 			std::vector<std::uint32_t> metricCounters;     // per metric, its index in counters
-			std::vector<double> metricScales;              // per metric, from the driver's unit to the one its name gives
-			std::vector<std::vector<std::size_t>> groups;  // metrics counted together, in the order the driver is given them; metric 0 is GpuTime
+			std::vector<double> metricScales;              // per metric, to the unit its name gives
+			std::vector<std::vector<std::size_t>> groups;  // metrics counted together, in the driver's order; metric 0 is GpuTime
 			std::size_t current = 0;
 			std::unique_ptr<Group> group, retired;
 			Phase phase = Phase::Idle;
 			bool locked = false;
 			std::uint64_t frame = 0, phaseFrame = 0, dueFrame = 0;
-			std::vector<std::pair<std::uint32_t, std::uint64_t>> builds;  // per epoch with a graph, its build when AskRebuild asked
+			std::vector<std::pair<std::uint32_t, std::uint64_t>> builds;  // per epoch with a graph, its build at AskRebuild
 			std::map<std::string, Row> rows;                              // by pass name
 		};
 	}
 
-	std::uint32_t VulkanVendor(const NativeVulkanDeviceInfo& a_info)
+	static VkPhysicalDeviceProperties VulkanProperties(const NativeVulkanDeviceInfo& a_info)
 	{
-		const auto getProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(a_info.getInstanceProcAddr(a_info.instance, "vkGetPhysicalDeviceProperties"));
-		if (!getProperties)
-			return 0;
 		VkPhysicalDeviceProperties properties{};
-		getProperties(a_info.physicalDevice, &properties);
-		return properties.vendorID;
+		if (const auto get = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(a_info.getInstanceProcAddr(a_info.instance, "vkGetPhysicalDeviceProperties")))
+			get(a_info.physicalDevice, &properties);
+		return properties;
 	}
+
+	std::string VulkanDeviceName(const NativeVulkanDeviceInfo& a_info) { return VulkanProperties(a_info).deviceName; }
+	std::uint32_t VulkanVendor(const NativeVulkanDeviceInfo& a_info) { return VulkanProperties(a_info).vendorID; }
 
 	std::unique_ptr<Backend> MakeIntelVulkanBackend(const NativeVulkanDeviceInfo& a_info, org::GraphHost& a_host)
 	{

@@ -25,38 +25,16 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 {
 	namespace
 	{
-		// Bounds: rows past these are counted, not kept; dumps past these are listed, not written.
+		// Rows past the cap are counted, dumps past theirs are listed.
 		constexpr std::size_t kMaxDraws = 40000;
 		constexpr std::size_t kMaxDumps = 32;
 		constexpr std::uint32_t kMaxDumpEdge = 4096;
 		constexpr std::uint64_t kMaxDumpBytes = 128ull << 20;
 
-		const char* OpName(UiOp a_op)
-		{
-			static constexpr const char* kNames[] = { "BeginDisplay", "EndDisplay", "SetMatrix", "SetUserMatrix", "SetCxform", "PushBlendMode", "PopBlendMode",
-				"SetPerspective3D", "SetView3D", "SetWorld3D", "SetVertexData", "SetIndexData", "DrawIndexedTriList", "DrawLineStrip", "LineStyleDisable",
-				"LineStyleColor", "FillStyleDisable", "FillStyleColor", "FillStyleBitmap", "FillStyleGouraud", "DrawBitmaps", "BeginSubmitMask", "EndSubmitMask",
-				"DisableMask", "DrawBlurRect", "DrawColorMatrixRect", "PushRenderTarget", "PopRenderTarget", "SetDisplayRenderTarget", "Texture",
-				"ForeignLayer" };
-			const auto index = static_cast<std::size_t>(a_op);
-			return index < std::size(kNames) ? kNames[index] : "?";
-		}
-
 		const char* StencilName(Stencil a_stencil)
 		{
-			switch (a_stencil) {
-			case Stencil::Off:
-				return "off";
-			case Stencil::Clear:
-				return "clear";
-			case Stencil::Increment:
-				return "increment";
-			case Stencil::Decrement:
-				return "decrement";
-			case Stencil::Test:
-				return "test";
-			}
-			return "?";
+			static constexpr const char* kNames[] = { "off", "clear", "increment", "decrement", "test" };
+			return kNames[static_cast<std::size_t>(a_stencil)];
 		}
 
 		std::string TextureSlot(std::int32_t a_texture)
@@ -68,7 +46,7 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 			return std::to_string(a_texture);
 		}
 
-		/** @brief One display texture of a segment, filled in by Texture and Resolved, written at Segment. */
+		/** @brief One display texture of a segment. */
 		struct TextureRow
 		{
 			std::int32_t index = 0;
@@ -97,8 +75,8 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 			bool finished = false;
 			// Where the replay is.
 			std::uint64_t stream = 0;
-			std::uint32_t display = 0;  // one more per BeginDisplay in the recording
-			std::uint32_t segment = 0;  // one more per NewSegment
+			std::uint32_t display = 0;
+			std::uint32_t segment = 0;
 			std::size_t command = 0;
 			UiOp op = UiOp::BeginDisplay;
 			// The segment being built.
@@ -107,7 +85,6 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 			std::uint32_t segmentLeftOut = 0;
 			std::string surface;
 			std::vector<std::size_t> noProgram;
-			// The tables.
 			std::string streams, displays, draws, textureRows, segments;
 			std::size_t drawRows = 0, drawsDropped = 0;
 			// Totals for summary.txt.
@@ -124,6 +101,14 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 		void ResetRecording()
 		{
 			g_recording = Recording{};
+		}
+
+		/** @brief Counts a row of draws.csv. False past the cap. */
+		bool TakeDrawRow(Recording& a_rec)
+		{
+			const bool room = a_rec.drawRows < kMaxDraws;
+			++(room ? a_rec.drawRows : a_rec.drawsDropped);
+			return room;
 		}
 
 		std::string Facts(ID3D11ShaderResourceView* a_view, winrt::com_ptr<ID3D11Texture2D>* a_texture = nullptr)
@@ -148,7 +133,8 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 			"resource,tripwire_wraps,native,native_serial,native_bind,native_usage,native_initial_data,native_written,native_ownership,native_promoted,"
 			"native_stored_format,native_view_format,native_swizzle\n";
 
-		void FlushTextures(Recording& a_rec)
+		/** @brief Writes the segment's texture rows and starts the next one empty. */
+		void FinishSegment(Recording& a_rec)
 		{
 			for (const auto& row : a_rec.textures) {
 				UiResources::TextureState state{};
@@ -171,9 +157,11 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 					row.binding == ~0u ? std::string() : std::to_string(row.binding), Util::CsvField(row.failure), facts);
 			}
 			a_rec.textures.clear();
+			a_rec.noProgram.clear();
+			a_rec.surface.clear();
+			a_rec.segmentDraws = a_rec.segmentLeftOut = 0;
 		}
 
-		/** @brief The device's support of the formats GFx textures use, for summary.txt. */
 		std::string FormatSupportLines()
 		{
 			auto* host = RenderGraphRuntime::Get().Host();
@@ -316,7 +304,7 @@ Tracing a missing element or a white box
 		if (--rec.presentsLeft > 0)
 			return false;
 		Detail::on.store(false, std::memory_order_relaxed);
-		FlushTextures(rec);
+		FinishSegment(rec);
 		rec.finished = true;
 		return true;
 	}
@@ -410,13 +398,10 @@ Tracing a missing element or a white box
 		auto& rec = Rec();
 		++rec.drawn;
 		++rec.segmentDraws;
-		if (rec.drawRows >= kMaxDraws) {
-			++rec.drawsDropped;
+		if (!TakeDrawRow(rec))
 			return;
-		}
-		++rec.drawRows;
 		if (a_command.kind == Command::Kind::ClearStencil) {
-			rec.draws += fmt::format("{},{},{},{},{},{},stencil clear,,,,,,,,,,,,,,\n", rec.present, rec.stream, rec.display, rec.segment, rec.command, OpName(rec.op));
+			rec.draws += fmt::format("{},{},{},{},{},{},stencil clear,,,,,,,,,,,,,,\n", rec.present, rec.stream, rec.display, rec.segment, rec.command, magic_enum::enum_name(rec.op));
 			return;
 		}
 		const auto& s = a_command.state;
@@ -427,7 +412,7 @@ Tracing a missing element or a white box
 						if (auto found = rec.viewed.find(row.info.view.get()); found != rec.viewed.end())
 							++found->second.draws;
 		rec.draws += fmt::format("{},{},{},{},{},{},drawn,,{},{},{},{},{},{},{},{},{},{},{},{},{}\n", rec.present, rec.stream, rec.display, rec.segment, rec.command,
-			OpName(rec.op), s.vertexKind, s.pixelKind, s.blend, StencilName(s.stencil), a_command.stencilRef, s.filter, s.lines, a_command.noColour ? 1 : 0,
+			magic_enum::enum_name(rec.op), s.vertexKind, s.pixelKind, s.blend, StencilName(s.stencil), a_command.stencilRef, s.filter, s.lines, a_command.noColour ? 1 : 0,
 			a_command.vertexCount, TextureSlot(a_command.textures[0]), a_command.samplers[0], TextureSlot(a_command.textures[1]), a_command.samplers[1]);
 	}
 
@@ -438,12 +423,9 @@ Tracing a missing element or a white box
 		++rec.leftOut;
 		++rec.segmentLeftOut;
 		++rec.leftOutReasons[a_reason];
-		if (rec.drawRows >= kMaxDraws) {
-			++rec.drawsDropped;
+		if (!TakeDrawRow(rec))
 			return;
-		}
-		++rec.drawRows;
-		rec.draws += fmt::format("{},{},{},{},{},{},left out,{},,,,,,,,,,,,,\n", rec.present, rec.stream, rec.display, rec.segment, rec.command, OpName(rec.op), Util::CsvField(a_reason));
+		rec.draws += fmt::format("{},{},{},{},{},{},left out,{},,,,,,,,,,,,,\n", rec.present, rec.stream, rec.display, rec.segment, rec.command, magic_enum::enum_name(rec.op), Util::CsvField(a_reason));
 	}
 
 	void Surface(const char* a_name, std::int32_t a_scratch, std::uint32_t a_colourFormat, std::uint32_t a_depthFormat, std::uint32_t a_width, std::uint32_t a_height,
@@ -494,21 +476,15 @@ Tracing a missing element or a white box
 			for (const auto& row : rec.textures)
 				if (auto found = rec.viewed.find(row.info.view.get()); found != rec.viewed.end())
 					found->second.unresolved = true;
-		FlushTextures(rec);
-		rec.noProgram.clear();
-		rec.surface.clear();
-		rec.segmentDraws = rec.segmentLeftOut = 0;
+		FinishSegment(rec);
 	}
 
 	void NewSegment()
 	{
 		std::scoped_lock lock(g_mutex);
 		auto& rec = Rec();
-		// Textures named in a segment that never reached Segment (nothing to draw) are written as such.
-		FlushTextures(rec);
-		rec.noProgram.clear();
-		rec.surface.clear();
-		rec.segmentDraws = rec.segmentLeftOut = 0;
+		// For a segment with nothing to draw, which never reached Segment.
+		FinishSegment(rec);
 		++rec.segment;
 	}
 
@@ -519,7 +495,7 @@ Tracing a missing element or a white box
 		{
 			std::scoped_lock lock(g_mutex);
 			Detail::on.store(false, std::memory_order_relaxed);
-			FlushTextures(Rec());
+			FinishSegment(Rec());
 			rec = std::move(Rec());
 			ResetRecording();
 		}
@@ -539,7 +515,7 @@ Tracing a missing element or a white box
 		write("segments.csv", rec.segments);
 		write("resources.csv", UiResources::CensusCsv());
 
-		// The dumps: glyph caches (A8) first, then textures with unresolved reads, then by draws.
+		// Glyph caches (A8) first, then textures with unresolved reads, then by draws.
 		std::vector<Viewed*> order;
 		for (auto& [view, viewed] : rec.viewed)
 			if (viewed.view)

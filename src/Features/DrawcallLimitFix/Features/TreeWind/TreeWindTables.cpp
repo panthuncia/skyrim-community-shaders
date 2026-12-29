@@ -1,5 +1,4 @@
-// Tree wind's table family and coordinator component: tree slots for residents that draw under a tree node, with their owned nodes
-// and seed requests, and the members whose wind TreeWindCS writes.
+// Tree slots for residents that draw under a tree node, with their owned nodes and seed requests, and the members whose wind TreeWindCS writes.
 
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindTables.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
@@ -21,10 +20,10 @@ namespace DCLF::Features::TreeWind
 		Api::TableFamilyId treeFamily;          // install
 		Api::CoordinatorComponentId component;  // install
 
-		// The report's counts, stored by the scene lane at each recount that touched trees.
+		// Stored by the scene lane at each recount that touched trees, for the report.
 		std::atomic<std::uint32_t> countedTrees{ 0 }, countedMembers{ 0 }, countedNodeless{ 0 };
 
-		/** @brief Resident slots, each listed at most once: swap-removed, the first kept. */
+		/** @brief Each listed at most once: swap-removed, the first kept. */
 		struct TreeMembers
 		{
 			std::vector<std::uint32_t> list;
@@ -53,11 +52,10 @@ namespace DCLF::Features::TreeWind
 			}
 		};
 
-		/** @brief The component's state: the resident trees (KeepResidentsAlive's recount), and the listed nodes' references by tree slot. */
 		struct TreeComponent
 		{
 			TreeMembers members;
-			// Owned while listed. A published version that names it keeps it through the retirement chain.
+			// By tree slot, owned while listed. A published version that names one keeps it through the retirement chain.
 			std::vector<RE::NiPointer<RE::NiAVObject>> owners;
 		};
 
@@ -85,7 +83,7 @@ namespace DCLF::Features::TreeWind
 			static_cast<TreeTables*>(a_columns)->treeFree.push_back(a_row);
 		}
 
-		// The rows the tree buffers hold, so a revision's reuse witnesses them rather than every write of the family.
+		// A revision's reuse witnesses these rows rather than every write of the family.
 		std::uint32_t TreeRows(const void* a_columns)
 		{
 			return static_cast<std::uint32_t>(static_cast<const TreeTables*>(a_columns)->trees.size());
@@ -93,7 +91,7 @@ namespace DCLF::Features::TreeWind
 
 		std::shared_ptr<void> MakeComponent() { return std::make_shared<TreeComponent>(); }
 
-		/** @brief A member's tree slot given back (the family's reference): its tree's last member retires the slot. */
+		/** @brief The tree's last member retires the slot. */
 		void UnlistTree(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot)
 		{
 			auto& tables = a_context.tables;
@@ -116,7 +114,7 @@ namespace DCLF::Features::TreeWind
 			current = kNoTree;
 		}
 
-		/** @brief A resident's tree slot: taken for a tree member, given back otherwise (as it leaves: UnlistTree). */
+		/** @brief A tree slot for a tree member. Any other member gives its slot back. */
 		void ListTree(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot)
 		{
 			auto& tables = a_context.tables;
@@ -125,7 +123,7 @@ namespace DCLF::Features::TreeWind
 			auto& owners = a_context.State<TreeComponent>().owners;
 			const bool tree = a_slot < tables.objects.size() && (tables.objects[a_slot].flags & kObjectTreeAnim);
 			const auto* geometry = a_slot < tables.objectGeometry.size() ? tables.objectGeometry[a_slot] : nullptr;
-			// The values come from the seed taken at frame start, since the scene work reads no engine memory and runs no engine code.
+			// From the seed taken at frame start, since the scene work reads no engine memory.
 			TreeStatic row;
 			const void* node = nullptr;
 			if (tree && geometry) {
@@ -133,7 +131,7 @@ namespace DCLF::Features::TreeWind
 				if (const void* fadeNode = a_context.MirroredFadeNode(a_slot, kind); fadeNode && (kind & Api::kMirroredKindLeafAnim))
 					node = fadeNode;
 			}
-			// A node not listed yet is owned from the entry's pins, never from the key. Without one it stays nodeless.
+			// Owned from the entry's pins, never from the key. Without one it stays nodeless.
 			RE::NiPointer<RE::NiAVObject> owner;
 			if (node && !trees.treeIndex.contains(node) && !(owner = a_context.HoldFadeNode(a_slot, node)))
 				node = nullptr;
@@ -173,7 +171,6 @@ namespace DCLF::Features::TreeWind
 				trees.trees[t] = row;
 				family.rowTag[t] = row.generation;
 				trees.treeNode[t] = node;
-				// Owned while listed. A published version that names it keeps it through the retirement chain.
 				if (owners.size() <= t)
 					owners.resize(std::size_t(t) + 1);
 				owners[t] = std::move(owner);
@@ -186,7 +183,7 @@ namespace DCLF::Features::TreeWind
 			a_context.NoteTouched(a_slot);
 		}
 
-		/** @brief The resident trees recounted as the coordinator recounted its residents, and the members TreeWindCS writes the wind of. */
+		/** @brief Also the members TreeWindCS writes the wind of. */
 		void Recount(const Api::CoordinatorComponentContext& a_context, const Api::ResidentRecount& a_recount)
 		{
 			auto& tables = a_context.tables;
@@ -200,7 +197,6 @@ namespace DCLF::Features::TreeWind
 						members.Add(slot);
 				treesTouched = true;
 			} else {
-				// Take all old keys out first, then add the keys now.
 				for (const std::uint32_t slot : a_recount.touched)
 					if (members.Has(slot)) {
 						members.Remove(slot);

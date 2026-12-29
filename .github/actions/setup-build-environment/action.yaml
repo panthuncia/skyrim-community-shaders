@@ -115,8 +115,7 @@ runs:
               if ($proc.ExitCode -ne 0) {
                 throw "Vulkan SDK installation failed with exit code $($proc.ExitCode)"
               }
-              if (-not $vulkanSdk -or
-                  -not (Test-Path (Join-Path $vulkanSdk 'Include\vulkan\vulkan.h')) -or
+              if (-not (Test-Path (Join-Path $vulkanSdk 'Include\vulkan\vulkan.h')) -or
                   -not (Test-Path (Join-Path $vulkanSdk 'Lib\vulkan-1.lib')) -or
                   -not (Test-Path (Join-Path $vulkanSdk 'Bin\dxcompiler.dll'))) {
                 throw "A complete Vulkan SDK installation could not be located"

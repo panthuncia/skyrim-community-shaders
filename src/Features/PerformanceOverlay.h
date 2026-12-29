@@ -158,9 +158,7 @@ struct PerformanceOverlay : OverlayFeature
 	}
 	virtual void DrawSettings() override;
 
-	/** @brief Collects the frame metrics. Call once per present, independent of whether the
-	 *         overlay is drawn -- a metric that only advances while visible reports the hidden
-	 *         interval as one huge frame when it returns. */
+	/** @brief Once per present, drawn or not: a metric that stops while hidden would report that time as one long frame. */
 	void UpdateMetrics();
 	virtual void DataLoaded() override;
 	void DrawOverlay() override;
@@ -188,11 +186,11 @@ struct PerformanceOverlay : OverlayFeature
 	void DrawMinimalStyle();
 	/** @brief The style the settings select, clamped to a valid value. */
 	PerfOverlayStyle GetStyle() const;
-	/** @brief The frame timing rows: present interval, each thread's CPU time, main passes against rendered frames. */
+	/** @brief Present interval, each thread's CPU time, main passes against rendered frames. */
 	void DrawFrameTiming(float a_width);
-	/** @brief The game update graph: each main-loop pass's interval, with the update rate's average and 1% low. */
+	/** @brief Each main-loop pass's interval, with the update rate's average and 1% low. */
 	void DrawUpdateGraph(float a_width);
-	/** @brief The input rate graph: the input thread's mouse events a second at each rendered frame (native only). */
+	/** @brief The input thread's mouse events a second at each rendered frame (native only). */
 	void DrawInputGraph(float a_width);
 
 	// ============================================================================
@@ -212,7 +210,7 @@ struct PerformanceOverlay : OverlayFeature
 	void DrawDrawCallsTable(const std::vector<DrawCallRow>& mainRows, const std::vector<DrawCallRow>& summaryRows);
 	DrawCallLegends BuildDrawCallLegends(const Menu::ThemeSettings& theme) const;
 	std::vector<ColumnConfig> BuildDrawCallTableColumns(const Menu::ThemeSettings& theme, const DrawCallLegends& legends, bool anyTestData);
-	/** @brief A row of draws per view of the scene, then the frame time's summary rows. a_timePasses times every pass on the GPU. */
+	/** @brief A row per view of the scene, then the summary rows. a_timePasses times every pass on the GPU. */
 	std::pair<std::vector<DrawCallRow>, std::vector<DrawCallRow>> BuildDrawCallRows(bool a_timePasses, float a_frameTimeMs) const;
 
 	/** @brief Keeps the frame times of an A/B test's variant B while it runs, for the table's test column. */
@@ -250,21 +248,18 @@ struct PerformanceOverlay : OverlayFeature
 		float smoothFps = 0.0f;
 		float smoothFrameTimeMs = 0.0f;
 		uint64_t lastPresentedFrames = 0;
-		/// Seconds the FSR-FG presented-frame counter has not advanced. A swapchain recreate stops
-		/// it permanently, and holding the last derived rate then reports a stale figure forever.
+		/// Seconds the FSR-FG presented-frame counter has not advanced. A swapchain recreate stops it for good.
 		float presentedStalledSeconds = 0.0f;
 		float postFGSmoothFps = 0.0f;
 		float postFGSmoothFrameTimeMs = 0.0f;
 
-		// Average and 1% low, over the history the graphs draw. The 1% low is the mean of the worst
-		// one percent of frame intervals expressed as a frame rate: a mean alone cannot distinguish
-		// evenly delivered frames from the same average delivered unevenly, which is what is felt.
+		// Over the history the graphs draw. The 1% low shows uneven frames, which an average hides.
 		float avgFps = 0.0f;
 		float low1PctFps = 0.0f;
 		float postFGAvgFps = 0.0f;
 		float postFGLow1PctFps = 0.0f;
-		float windowMinFrameTimeMs = 0.0f;  // Fastest frame in the history
-		float windowMaxFrameTimeMs = 0.0f;  // Slowest frame in the history
+		float windowMinFrameTimeMs = 0.0f;  // over the history
+		float windowMaxFrameTimeMs = 0.0f;
 		float postFGWindowMinFrameTimeMs = 0.0f;
 		float postFGWindowMaxFrameTimeMs = 0.0f;
 
@@ -273,17 +268,16 @@ struct PerformanceOverlay : OverlayFeature
 		LARGE_INTEGER overlayTimingFrequency = { 0 };
 		LARGE_INTEGER lastUpdateTime = { 0 };
 
-		// The frame time graph's top
 		float smoothedMaxFrameTime = 50.0f;
-		// The update and input graphs' tops, as the frame time graph's: up at once, down slowly.
+		// The graphs' tops: up at once, down slowly.
 		float updateGraphMax = 50.0f;
 		float inputGraphMax = 1000.0f;
 
-		// The game update rate's average and 1% low, over the update graph's history.
+		// Over the update graph's history.
 		float avgUpdates = 0.0f;
 		float low1PctUpdates = 0.0f;
 
-		// The input thread's mouse events (Raw Input reports or its DirectInput reads) and gamepad polls at the last rendered frame.
+		// The input thread's counts at the last rendered frame. Mouse events are Raw Input reports or DirectInput reads.
 		std::uint64_t lastMouseEvents = 0;
 		std::uint64_t lastPadPolls = 0;
 		bool inputSeen = false;
@@ -296,7 +290,7 @@ struct PerformanceOverlay : OverlayFeature
 			float maxPresentMs = 0.0f;
 			double postFGMs = 0.0;  // the time with frame generation on, and the frames it presented
 			double postFGPresents = 0.0;
-			std::uint32_t renders = 0;  // render-thread frames (UpdateMetrics calls)
+			std::uint32_t renders = 0;  // UpdateMetrics calls
 			double waitMs = 0.0;        // the presenting thread blocked on the GPU or the display
 			double renderCpuMs = 0.0;
 			double mainCpuMs = 0.0;
@@ -310,25 +304,25 @@ struct PerformanceOverlay : OverlayFeature
 		};
 		Window window;
 
-		/// What the frame timing rows show, from the last whole window. Zero where nothing was measured.
+		/// What the frame timing rows show, from the last whole window. CPU times are per frame or pass, busy is a share of the wall clock.
 		struct Readout
 		{
-			float presentMs = 0.0f;     // mean present-to-present interval
-			float maxPresentMs = 0.0f;  // longest interval in the window
+			float presentMs = 0.0f;     // mean interval
+			float maxPresentMs = 0.0f;  // longest interval
 			float presentsPerS = 0.0f;
 			float rendersPerS = 0.0f;
-			float renderCpuMs = 0.0f;  // the render thread's CPU time a frame
-			float renderBusy = 0.0f;   // its share of the wall clock
-			float waitMs = 0.0f;       // the render thread's wait for the GPU or the display, a frame
-			float submitCpuMs = 0.0f;  // the submission thread's CPU time a frame (native)
+			float renderCpuMs = 0.0f;
+			float renderBusy = 0.0f;
+			float waitMs = 0.0f;       // for the GPU or the display, a frame
+			float submitCpuMs = 0.0f;  // native only
 			float submitBusy = 0.0f;
-			float mainCpuMs = 0.0f;  // the main thread's CPU time a pass
+			float mainCpuMs = 0.0f;
 			float mainBusy = 0.0f;
-			float mainPassesPerS = 0.0f;  // main-loop passes (game updates) a second
-			float laneStepsPerS = 0.0f;   // simulation lane steps a second
-			float mousePerS = 0.0f;       // the input thread's mouse events a second
-			float padPerS = 0.0f;         // its gamepad polls a second, while a pad is connected
-			bool rendersOnMain = false;   // the main thread renders and presents
+			float mainPassesPerS = 0.0f;  // game updates
+			float laneStepsPerS = 0.0f;   // simulation lane
+			float mousePerS = 0.0f;
+			float padPerS = 0.0f;        // while a pad is connected
+			bool rendersOnMain = false;  // the main thread renders and presents
 		};
 		Readout readout;
 	};
@@ -364,7 +358,7 @@ struct PerformanceOverlay : OverlayFeature
 		bool ShowWeatherPicker = false;  // standalone weather picker window, independent of the overlay
 		bool ShowDrawCalls = true;
 		bool ShowCSPasses = true;
-		// The per-pass rows and graph. Off by default: timing every pass costs GPU time while the overlay shows them.
+		// Off by default: timing every pass costs GPU time.
 		bool ShowPassBreakdown = false;
 		bool ShowVRAM = true;
 		bool ShowFPS = true;

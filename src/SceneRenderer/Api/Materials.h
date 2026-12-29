@@ -1,10 +1,8 @@
 #pragma once
 
-// Material contributors: a CS feature's hook on the Lighting shader's SetupMaterial, ported as data plus per-event callbacks.
-// The hook chain has two stages. Replace contributors wrap vanilla SetupMaterial, and the first active one that takes a pass evaluates it.
-// After contributors each write on top once the pass is covered.
-// Core assigns the declared texture registers, in ascending order across all contributors, to the frozen feature texture slots.
-// Callbacks run per material and pass evaluation, never per object per frame.
+// Material contributors: a CS feature's hook on the Lighting shader's SetupMaterial, ported as data plus callbacks per material and pass.
+// The first active Replace contributor that takes a pass evaluates it, then the After contributors write on top.
+// Core assigns the texture registers, in ascending order across all contributors, to the feature texture slots.
 
 #include <cstdint>
 #include <memory>
@@ -18,23 +16,20 @@ namespace RE
 
 namespace SceneRenderer::Api
 {
-	// Defined in SceneRenderer/Extensions/Materials.h.
 	class MaterialContributorFrame;
 	class MaterialContributorEvaluation;
 
-	/** @brief Where a contributor sits in SetupMaterial's hook chain. */
 	enum class MaterialStage : std::uint8_t
 	{
 		Replace,  // wraps vanilla SetupMaterial
 		After,    // runs after vanilla and the replacement
 	};
 
-	/** @brief What a contributor's evaluate made of the pass. */
 	enum class MaterialOutcome : std::uint8_t
 	{
-		Made,       // the record is written
+		Made,
 		Uncovered,  // its objects are not drawn
-		HandBack,   // Replace only. Nothing written, and vanilla evaluates it instead.
+		HandBack,   // Replace only: vanilla evaluates it instead
 	};
 
 	/**
@@ -42,7 +37,7 @@ namespace SceneRenderer::Api
 	 *
 	 * - bytes: at most MaterialPort::kMaxMaterialBytes, or the material is uncovered.
 	 * - textureFields: byte offsets of its NiSourceTexture fields. Sets a_count rather than adding to it.
-	 * - vanillaAsBase: when vanilla evaluates it, treat it as BSLightingShaderMaterialBase. False leaves it uncovered.
+	 * - vanillaAsBase: vanilla evaluates it as BSLightingShaderMaterialBase. False leaves it uncovered then.
 	 */
 	struct MaterialClass
 	{
@@ -53,18 +48,15 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief A material contributor. Core orders contributors by stage, then order, then registration.
+	 * @brief A material contributor. Core orders them by stage, then order, then registration.
 	 *
-	 * - textureRegisters: strictly ascending PS registers in static storage. Local index n is the register at position n.
+	 * - textureRegisters: strictly ascending PS registers in static storage.
 	 * - signatureBits: pass descriptor bits that takesPass, covers or evaluate branch on.
-	 * - textures: optional. Any thread the material is alive on, when a vanilla Lighting material is captured: the textures the feature
-	 *   keeps beside it. Writes an NiSourceTexture or null for each texture register into a_out, zeroed, and returns their owner, or
-	 *   null for a material that has none. The capture holds the owner, and evaluate reads them (OwnTexture, OwnView). The feature calls
-	 *   NoteMaterialWritten when it changes them.
-	 * - sample: game thread, in the game half. Must be cheap and must not write to the engine.
-	 * - takesPass: Replace only. Pure.
-	 * - covers: After only. Pure. False means an input is not ready, so the material is retried with a later frame.
-	 * - evaluate: pure, any thread. An After contributor writes on top of the covered record and should return Made.
+	 * - textures: the textures the feature keeps beside a vanilla Lighting material, one per texture register, and their owner, which the
+	 *   capture holds. Any thread the material is alive on. The feature calls NoteMaterialWritten when it changes them.
+	 * - sample: the game half. Must be cheap and must not write to the engine.
+	 * - takesPass (Replace only), covers (After only), evaluate: pure, any thread. When covers returns false an input is not ready, so the
+	 *   material is retried with a later frame.
 	 */
 	struct MaterialContributor
 	{

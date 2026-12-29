@@ -8,7 +8,6 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Async/LatestSlot.h"
 
-#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -16,20 +15,19 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <unordered_map>
 #include <variant>
 #include <vector>
 
 /**
  * @brief Decides which terrain virtual texture pages to bake, on a lane of the shared executor.
  *
- * The lane owns TerrainVT's residency, TerrainVTBake's record of the loaded land and LodTerrain's window. The render thread tells it what it sees
- * (BeginFrame, SeeLand) and takes one plan at a time: uploads already in staging memory, and the pages to bake. The plan stays until a commit
- * takes it (TakeWork), and once that work is submitted the pages it baked are reported (WorkDone). A page whose loaded land did not draw stays requested. The next plan follows that report.
- * So nothing waits: until a page is there, land shows a coarser page or blends its layers itself (Lighting.hlsl).
+ * The lane owns TerrainVT's residency, TerrainVTBake's record of the loaded land and LodTerrain's window. The render thread tells it what it
+ * sees (BeginFrame, SeeLand) and takes one plan at a time. The plan stays until a commit takes it (TakeWork). Once that work is
+ * submitted the pages it baked are reported (WorkDone), and the next plan follows the report. Nothing waits: until a page is there,
+ * land shows a coarser page or blends its layers itself (Lighting.hlsl).
  *
- * A worldspace change makes every page wrong at once, and so does a new pool after a resize. The render thread then uploads an empty page table made at setup, and takes from a plan
- * of another worldspace only its LOD data and layers, which are keyed.
+ * A worldspace change makes every page wrong at once, and so does a new pool after a resize. The render thread then uploads an empty
+ * page table made at setup, and takes from a plan of another worldspace only its LOD data and layers, which are keyed.
  */
 class TerrainPages
 {
@@ -51,21 +49,21 @@ public:
 	{
 		std::uint64_t world = 0;
 		std::shared_ptr<const TerrainVTPasses::Upload> content;  // LOD data and layers: right in any worldspace
-		std::shared_ptr<const TerrainVTPasses::Upload> window;   // the window's constants
-		std::shared_ptr<const TerrainVTPasses::Upload> table;    // the page table
+		std::shared_ptr<const TerrainVTPasses::Upload> window;
+		std::shared_ptr<const TerrainVTPasses::Upload> table;
 		std::vector<PlannedPage> pages;
 	};
 
 	/** @brief Render thread, at the frame's start, with the frame's land cells and seams. a_land: an exterior behind no loading screen. */
 	void BeginFrame(const std::vector<LandCell>& a_landCells, const std::shared_ptr<const LandscapeSeamsDrawn>& a_seams, std::uint64_t a_contentKey, bool a_land);
 
-	/** @brief Render thread: the pages whose loaded land this frame should draw, or null. The land of all of them, or of none (LandDrawn). */
+	/** @brief Render thread: the pages whose loaded land this frame should draw, or null. Draw all of them or none (LandDrawn). */
 	const Plan* LandToDraw() const;
 	void LandDrawn() { landDrawn = true; }
 
-	/** @brief Adds the loaded land quads of one scene. Holds the scene. The lane calls it at most once, and drops it. */
+	/** @brief Adds the loaded land quads of one scene, which it holds. The lane calls it at most once, and drops it. */
 	using LandQuads = std::function<void(std::vector<TerrainVTBake::GraphQuad>&)>;
-	/** @brief Render thread: the last BeginFrame had a worldspace. Without one no page bakes, so a scene's land is of no use. */
+	/** @brief Render thread: the last BeginFrame had a worldspace. Without one no page bakes. */
 	bool HasWorld() const { return worldSpace != 0; }
 	/** @brief Render thread: the land of the scene the land draws use from now on, before they draw. */
 	void SeeLand(LandQuads a_land);
@@ -76,7 +74,7 @@ public:
 	/** @brief Any thread. The LAND is read again as well, as in a new worldspace: its textures can differ with the season. */
 	void Reread() { reread.store(true, std::memory_order_relaxed); }
 
-	/** @brief Render thread. The lane's counters over its last window. */
+	/** @brief Render thread. Over the last window. */
 	const TerrainVT::Counters& Shown();
 
 private:
@@ -86,18 +84,17 @@ private:
 		std::vector<LandCell> landCells;
 		std::shared_ptr<const LandscapeSeamsDrawn> seams;
 		std::uint64_t contentKey = 0;
-		std::uint32_t tileRows = 0;  // the pool's, which change only with view.world
+		std::uint32_t tileRows = 0;  // changes only with view.world
 	};
 	struct Feedback
 	{
 		std::uint64_t world = 0;
 		std::vector<std::uint32_t> words;
 	};
-	/** @brief The report of a submitted plan. */
 	struct Done
 	{
 		std::uint32_t baked = 0;                           // bit i is set when page i of the plan baked
-		std::shared_ptr<const LandscapeSeamsDrawn> seams;  // the frame's: the land it drew has these seams or newer ones
+		std::shared_ptr<const LandscapeSeamsDrawn> seams;  // the drawn land has these seams or newer ones
 	};
 	using Event = std::variant<std::monostate, Done, LandQuads>;
 
@@ -105,7 +102,6 @@ private:
 	std::vector<std::shared_ptr<const TerrainVTPasses::Upload>> TakeGround();
 	void GroundDone() { groundTaken.clear(); }
 	TerrainVTPasses::Work TakeWork();
-	/** @brief The work is submitted: the lane hears of the pages it baked. */
 	void WorkDone();
 
 	void Run();
@@ -133,7 +129,7 @@ private:
 	std::shared_ptr<const TerrainVTPasses::Upload> emptyTable, emptyWindow;  // no page, and a window without data
 	std::uint64_t world = 0;
 	RE::FormID worldSpace = 0;
-	std::shared_ptr<const LandscapeSeamsDrawn> seams;  // this frame's
+	std::shared_ptr<const LandscapeSeamsDrawn> seams;
 	std::uint32_t tileRows = 0;                        // the pool's this frame
 	bool tableStale = false;                           // the GPU's page table is another worldspace's or another pool's
 	bool windowStale = false;                          // and so are its window's constants
@@ -146,7 +142,7 @@ private:
 	// The lane's.
 	TerrainVTPasses::Writes contentWrites, windowWrites, tableWrites;
 	State state;
-	bool seen = false;         // a state came
+	bool seen = false;
 	bool outstanding = false;  // the last plan's report has not come
 	std::vector<PlannedPage> planned;
 	std::uint64_t laneWorld = 0;

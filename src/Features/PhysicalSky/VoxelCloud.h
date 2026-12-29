@@ -47,7 +47,6 @@ struct VoxelCloudData
 };
 static_assert(sizeof(VoxelCloudData) == 96);
 
-/** @brief The placed voxel clouds. */
 struct VoxelCloudSet
 {
 	std::vector<VoxelCloudData> active;
@@ -61,32 +60,26 @@ struct VoxelCloudSet
 struct VoxelCloudManager
 {
 	static constexpr uint32_t kAssetSlots = 8;
-	/** @brief Reads the instance files on a worker. The last assets and volumes stay until the new ones are there. */
+	/** @brief Reads the instance files on a worker. The last assets stay until then. */
 	void LoadInstances();
 	void Update(const SceneBlend& selection, const std::string& worldspace, bool enabled);
-	/** Asks for the shared noise independently of whether a voxel placement is active. Null until a worker read it. */
+	/** Load the shared noise independently of whether a voxel placement is active. Null until a worker read it. */
 	ID3D11ShaderResourceView* Noise();
-	/**
-	* @brief Picks the slices of the lighting cache to build this frame, for the cloud renderer (VolumetricCloudsPasses), which dispatches it.
-	* @param drawn The clouds the frame draws, which the bound cache belongs to.
-	* @return The first slice and the slice count to update this frame, or nothing.
-	*/
+	/** @brief The first slice and the slice count of the lighting cache to build for the drawn clouds this frame, if any. */
 	std::optional<std::array<uint32_t, 2>> PlanLighting(const VoxelCloudSet& drawn, float3 direction);
 	const VoxelCloudSet& Clouds() const { return clouds; }
-	/** @brief Counts the sets of maps the placements needed (CloudMapSets). */
 	uint64_t MapSet() const { return mapSet; }
-	/** @brief The lighting cache's contents are lost (a new target), so PlanLighting builds it all again. */
+	/** @brief The lighting cache is a new texture, so PlanLighting builds it all again. */
 	void InvalidateLighting() { lightingValid = false; }
 	void DrawSettings(SceneBlend& selection, const std::string& worldspace, float3 cameraMeters);
-	/** @brief The file textures the shader reads from t60 on: modeling 0-7, distance 0-7, the noise volume. */
+	// From t60 on: modeling 0-7, distance 0-7, the noise volume.
 	const std::array<ID3D11ShaderResourceView*, kAssetSlots * 2 + 1>& Bindings() const { return bindings; }
-	/** @brief The noise volume if Noise() loaded it, else null. */
 	ID3D11ShaderResourceView* LoadedNoise() const { return noiseVoxel.get(); }
-	/** @brief The lighting cache (t85), null before the first placement. */
+	// t85, null before the first placement.
 	CloudTexture Lighting() const { return lighting; }
 
 private:
-	/** @brief An asset's volumes (modeling, distance) or the noise volume, as a worker read them. */
+	// An asset's volumes (modeling, distance), or the noise volume.
 	struct Volumes
 	{
 		std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 2> views;
@@ -104,7 +97,6 @@ private:
 		std::string error;
 	};
 	static AssetFiles ReadAssets();
-	/** @brief Applies what the workers read. Only Update calls it, as it replaces the views bindings names. */
 	void TakeLoaded();
 	std::map<std::string, VoxelCloudAsset> assets;
 	std::map<std::string, Resource> resources;
@@ -120,10 +112,8 @@ private:
 	float3 lightingDirection{};
 	uint32_t lightingNextSlice = 0, lightingRemaining = 0;
 	bool lightingValid = false;
-	uint32_t plannedSlices = 0;  // PlanLighting's lighting array size
+	uint32_t plannedSlices = 0;  // of the last PlanLighting
 	std::string key, error;
 	bool scanned = false;
 	Resource& LoadResource(const std::string& id, const VoxelCloudAsset& asset);
-	/** @brief Makes the lighting cache for the current placements (32 slices each) if it is missing or the wrong size. */
-	void EnsureLighting();
 };

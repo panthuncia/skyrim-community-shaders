@@ -1,5 +1,3 @@
-// frame/contents.* as they are written (ContentsFile.h).
-
 #include "ContentsFile.h"
 
 #include "Anchor.h"

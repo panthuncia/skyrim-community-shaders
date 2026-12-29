@@ -1,5 +1,4 @@
-// FrameGen::NativePresenter over the native device: the presentation it adopts, frame generation's requests to replace
-// the swap chain, and present pacing while frame generation holds presents.
+// FrameGen::NativePresenter over the native device.
 
 #include "RenderGraph/Native/NativeDeviceInternal.h"
 
@@ -9,7 +8,7 @@ namespace FrameGen
 	{
 		namespace NativeDevice = RenderGraph::Engine::Native;
 
-		/** @brief What the swap chain is now. Any thread. */
+		/** @brief Any thread. */
 		NativeDevice::PresentationState AdoptedPresentation(NativeDevice::NativeState& a_device)
 		{
 			std::lock_guard guard(a_device.presentationLock);
@@ -39,8 +38,7 @@ namespace FrameGen
 		surface.format = static_cast<rhi::Format>(state.format);
 		surface.hdr10 = state.hdr10;
 		surface.serial = state.serial;
-		// Ready while no replacement is in flight, so the frame's inputs match what it presents into. A revision asks for one at
-		// a frame's Begin and is adopted with its result.
+		// Ready while no replacement is in flight, so the frame's inputs match what it presents into.
 		surface.ready = state.serial == RequestedSerial();
 		surface.resizing = device->resizesDone.load(std::memory_order_acquire) != device->resizesAsked.load(std::memory_order_acquire);
 		return surface;
@@ -61,19 +59,17 @@ namespace FrameGen
 		auto* device = NativeDevice::g_device;
 		if (!device)
 			return;
-		// Frames see a new presentation only with the revision made for it.
 		if (!a_change.atAdoption) {
 			if (::FrameAnchors::IsRenderOwner())
 				device->framePresentation = AdoptedPresentation(*device);
 			return;
 		}
-		// A change without a presentation layer asked for inside the adoption point: the submission thread replaces the swap chain after the presents
-		// queued so far, so earlier frames present into the old swap chain and the frames of the adopted revision into the new one.
+		// The swap chain is replaced after the presents queued so far, so earlier frames still go into the old one.
 		RequestConfig(a_config, "at the frame revision's adoption");
 		if (!::FrameAnchors::IsRenderOwner())
 			return;
 		auto state = AdoptedPresentation(*device);
-		// ReplacePresentation presents SDR when the output does not take HDR10.
+		// SDR when the output does not take HDR10.
 		const bool hdr10 = a_config.hdr && device->hdr10Supported.load(std::memory_order_relaxed);
 		state.serial = RequestedSerial();
 		state.hdr10 = hdr10;
@@ -89,7 +85,7 @@ namespace FrameGen
 		Streamline::GetSingleton()->TurnDLSSGOffBeforeSwapchainChange();
 		const uint64_t serial = requested.fetch_add(1, std::memory_order_acq_rel) + 1;
 		logger::info("[ORG native] presentation request {}: {}; the submission thread replaces the swap chain", serial, std::format("{}", a_config));
-		// After the presents queued so far. The latest request wins, so a superseded one does nothing.
+		// The latest request wins.
 		RenderGraphRuntime::Get().QueueOnSubmitThread([a_config, serial] {
 			auto* device = NativeDevice::g_device;
 			if (!device || Get().RequestedSerial() != serial)
@@ -105,7 +101,7 @@ namespace FrameGen
 		auto* device = NativeDevice::g_device;
 		if (!device || !device->graphics)
 			return;
-		// The CPU cannot run ahead and free per-frame resources, such as the upscaler's views, while the GPU still reads them.
+		// So the CPU cannot free per-frame resources, such as the upscaler's views, while the GPU still reads them.
 		static std::deque<rhi::QueueProgress> frames;
 		const auto progress = device->graphics.Progress();
 		if (!progress.timeline || !progress.submitted)

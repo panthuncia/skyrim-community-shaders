@@ -1,12 +1,10 @@
 #pragma once
 
-// The late poses: scene graph parts a plugin hides after the shadow maps by shrinking nodes. This module finds those nodes and
-// turns them into rows for a second copy of the frame's placements and palettes, which the epochs from the depth commit on read.
-// Nothing here waits, and only the game half reads the engine.
+// The late poses: scene graph parts a plugin hides after the shadow maps by shrinking nodes. They become rows for a second copy of the
+// frame's placements and palettes, which the epochs from the depth commit on read. Only the game half reads the engine.
 //
-// At the game half's end the roots are searched for nodes far smaller than their parent, which confirms this frame's plan and is kept.
-// At the next game half's start that search becomes a plain-data plan, which the frame's producer applies to its sampled rows.
-// So a hide that starts shows one frame late, while one that stops does not, because the frame's check refuses the plan.
+// The game half's end searches the roots for nodes far smaller than their parent. That confirms this frame's plan and becomes the next
+// frame's. So a hide that starts shows one frame late, while one that stops does not, because the check refuses the plan.
 
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
@@ -20,23 +18,23 @@
 
 namespace SceneRenderer::LatePoses
 {
-	/** @brief A frame's late pose as plain data, with no engine reference. */
+	/** @brief Plain data, with no engine reference. */
 	struct FramePlan
 	{
-		/** @brief A hidden node's shrink in world space: x' = center + factor * (x - center), with the center where the ticket's sample has it. */
+		/** @brief A hidden node's shrink in world space: x' = center + factor * (x - center). */
 		struct Scale
 		{
 			float center[3]{};
 			float factor = 1.0f;
 		};
-		/** @brief A skin with bones under a hidden node. Per bone, its scale's index + 1, or 0 when not hidden. */
+		/** @brief A skin with bones under a hidden node. Per bone, its scale's index + 1, or 0. */
 		struct Skin
 		{
 			const void* geometry = nullptr;  // a key, never dereferenced
 			std::uint32_t boneRows = 0;      // three per bone, as in the palette block
 			std::vector<std::uint16_t> scaleOf;
 		};
-		/** @brief A geometry without a skin under a hidden node, whose placement row shrinks whole. */
+		/** @brief A geometry without a skin, whose placement row shrinks whole. */
 		struct Rigid
 		{
 			const void* geometry = nullptr;
@@ -47,18 +45,16 @@ namespace SceneRenderer::LatePoses
 		std::vector<Rigid> rigid;
 	};
 
-	/** @brief Where the producer keeps a geometry's rows. */
 	struct Location
 	{
 		std::uint32_t slot = kNoObjectSlot, layerSlot = kNoObjectSlot, boneOffset = 0, boneRows = 0;
-		// The newest samples the drawn rows are blended from: the two slots' world matrices and the current palette. Null when the
-		// drawn rows are the sample's.
+		// The newest samples the drawn rows are blended from. Null when the drawn rows are the sample's.
 		const float* sampledWorld = nullptr;
 		const float* sampledLayerWorld = nullptr;
 		const float* sampledPalette = nullptr;
 	};
 
-	/** @brief The late copies' rows that differ from the frame's: whole placement rows and whole palette blocks. */
+	/** @brief The late copies' rows that differ from the frame's. */
 	struct Rows
 	{
 		std::vector<BindlessPlacement> placements;
@@ -74,19 +70,16 @@ namespace SceneRenderer::LatePoses
 		}
 	};
 
-	/** @brief Game thread, in the game half. The frame's plan from last frame's search, or null. */
+	/** @brief Game thread. The frame's plan from last frame's search, or null. */
 	std::shared_ptr<const FramePlan> PrepareFrame();
 
-	/** @brief Game thread, at the game half's end. Searches the roots for next frame, and returns whether this frame's plan holds now. */
+	/** @brief Game thread, at the game half's end. Searches the roots for next frame, and returns whether this frame's plan holds. */
 	bool ConfirmFrame();
 
-	/**
-	 * @brief The producer. Applies a_plan to the frame's rows into a_out, cleared first. a_find gives a geometry's rows.
-	 * A skin whose palette block is not the plan's size is left out.
-	 */
+	/** @brief The producer. Applies a_plan into a_out. a_find gives a geometry's rows. A skin whose palette is not the plan's size is left out. */
 	void BuildRows(const FramePlan& a_plan, const std::function<bool(const void*, Location&)>& a_find, const std::vector<BindlessPlacement>& a_rows,
 		const std::vector<FrameValues::PaletteRow>& a_palettes, Rows& a_out);
 
-	/** @brief The report's text since the last call, or empty when no root was named. */
+	/** @brief The report since the last call, empty when no root was named. */
 	std::string TakeReport();
 }

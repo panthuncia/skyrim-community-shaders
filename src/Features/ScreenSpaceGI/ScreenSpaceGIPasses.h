@@ -6,31 +6,24 @@
 #include <string_view>
 
 /**
-* @brief Screen Space GI on the render graph.
+* @brief Screen Space GI as compute passes at the DeferredPasses anchor.
 *
-* The chain runs as compute passes at the DeferredPasses anchor. Each dispatch goes through its run gate entry, which the
-* commit opens with this frame's group counts, so a kept recording follows the render size.
-* Its textures, programs and client follow the frame revisions: the textures the next frame reads
-* are declared on the render size and the settings that make them exist, one texel while they do not; the programs on the
-* define settings; the client on the shape settings, with the transients made at each registration. The composite's inputs
-* are four published slots, which read zero while SSGI is off. A history reset is a new version of the history, born zero: on a
-* loading screen, a shader reload, a new configuration or size, or opening a flat world map (which turns SSGI off).
-* Any failure is fatal. Render thread throughout.
+* Each dispatch goes through its run gate entry, which the commit opens with this frame's group counts, so a kept recording follows the
+* render size. The composite's inputs are four published textures, which read zero while SSGI is off. A history reset is a new version of
+* the history, born zero: on a loading screen, a shader reload, a new configuration or size, or opening a flat world map (which turns
+* SSGI off). Render thread throughout.
 */
 class ScreenSpaceGIPasses : public RenderGraph::Port<ScreenSpaceGIPasses>
 {
 public:
 	static constexpr std::string_view kName = "Screen Space GI";
 
-	/** @brief The composite's inputs (t10-t13), published once at setup. */
+	// The composite's inputs (t10-t13).
 	static constexpr std::string_view kAoId = "SSGI::CompositeAO";
 	static constexpr std::string_view kYId = "SSGI::CompositeIlY";
 	static constexpr std::string_view kCoCgId = "SSGI::CompositeIlCoCg";
 	static constexpr std::string_view kSpecularId = "SSGI::CompositeSpecular";
 
-	/**
-	* @brief Call at SetupResources, once a session. Declares the textures, programs and client. A failure is fatal.
-	*/
 	void Setup();
 
 	/** @brief Before the frame's DeferredPasses anchor. Takes a queued history reset and notes the engine inputs the client is made for. */

@@ -81,11 +81,8 @@ bool Flowmap::RegenerateAndLoadFlowmap()
 namespace
 {
 	/**
-	 * @brief Whether a DDS file has a readable header and all the pixel data that header promises.
-	 * The engine's loader must only get such a file: when a load fails, CreateTextureFromDDS (SE 75509, AE 77301) still sets the
-	 * reference count of the texture it did not get, and the game crashes.
-	 * @param path The DDS file.
-	 * @return True if the file holds a complete 2D texture.
+	 * @brief Whether a DDS file has all the pixel data its header promises. The engine's CreateTextureFromDDS (SE 75509, AE 77301) crashes
+	 * when a load fails.
 	 */
 	bool IsCompleteDDS(const std::filesystem::path& path)
 	{
@@ -100,7 +97,6 @@ namespace
 			return false;
 		}
 
-		// "DDS " and its header, then the extended header of a DX10 file.
 		uintmax_t expected = 4 + 124 + (header.IsDX10() ? 20 : 0);
 		for (size_t mip = 0; mip < meta.mipLevels; ++mip) {
 			size_t rowPitch = 0, slicePitch = 0;
@@ -111,7 +107,7 @@ namespace
 			expected += slicePitch;
 		}
 
-		// From the open file. Under a mod manager's virtual folder a new file may open and read well while a query by its path finds nothing.
+		// Under a mod manager's virtual folder, a query by path may miss a new file that opens and reads well.
 		std::ifstream file(path, std::ios::binary | std::ios::ate);
 		const std::streamoff end = file ? static_cast<std::streamoff>(file.tellg()) : -1;
 		if (end < 0) {
@@ -280,7 +276,7 @@ namespace
 	constexpr uint32_t kTileSize = WaterFlowmapLayout::TexelsPerCell;
 	constexpr size_t kBytesPerPixel = 4;
 
-	/** @brief One decoded flow tile: its cell coordinates and its B8G8R8A8 image. */
+	/** @brief B8G8R8A8. */
 	struct Tile
 	{
 		int32_t x = 0;
@@ -289,19 +285,12 @@ namespace
 	};
 
 	/**
-	 * @brief Packs the tiles in one flowmap image (WaterFlowmapLayout::Packing) and saves it as a DDS file. The engine only reads that
-	 * file, so this needs no GPU: the tiles are copied on the CPU. The shader reads single texels of the top mip, so there are no others.
-	 * @param tiles The decoded tiles.
-	 * @param width The flowmap's width in cells.
-	 * @param height The flowmap's height in cells.
-	 * @param offsetX Added to a tile's cell x to get its column.
-	 * @param offsetY Added to a tile's cell y to get its row, counted from the bottom.
-	 * @param path The DDS file to write.
-	 * @return True if the file was written.
+	 * @brief Packs the tiles in one flowmap (WaterFlowmapLayout::Packing) and saves it as a DDS file. The shader reads single texels of the
+	 * top mip, so there are no others. The offsets turn a tile's cell into its column and its row, counted from the bottom.
 	 */
 	bool Compose(const std::vector<Tile>& tiles, int32_t width, int32_t height, int32_t offsetX, int32_t offsetY, const std::filesystem::path& path)
 	{
-		// The texels of each tile, by what they hold: cells with the same flow share one, and cells without any need none.
+		// Cells with the same flow share a tile, and cells without any need none.
 		std::map<std::string, uint32_t> places;
 		std::vector<std::optional<uint32_t>> placeOf(tiles.size());
 		for (size_t i = 0; i < tiles.size(); ++i) {
@@ -347,7 +336,6 @@ namespace
 			}
 			if (!placeOf[i])
 				continue;
-			// The index's rows run from the top, the cells' from the bottom.
 			auto* index = texel(column, static_cast<size_t>(height) - row);
 			index[2] = static_cast<uint8_t>(*placeOf[i] % packing->columns);
 			index[1] = static_cast<uint8_t>(*placeOf[i] / packing->columns);
@@ -485,7 +473,7 @@ bool Flowmap::GenerateFlowmap(std::filesystem::path& generatedPath)
 		return false;
 	}
 
-	// A new name each time, so regenerating never overwrites the file the loaded map came from (RegenerateAndLoadFlowmap removes it later).
+	// A new name each time, so the file the loaded map came from is never overwritten.
 	const auto generation = static_cast<uint64_t>(t0.time_since_epoch().count());
 	const auto filename = std::format(L"Tamriel-Flowcells.{}.{}.{}.{}.{:016X}.dds", width, height, offsetX, offsetY, generation);
 	const auto path = Util::PathHelpers::GetDataPath() / "textures" / "water" / "flowmaps" / filename;

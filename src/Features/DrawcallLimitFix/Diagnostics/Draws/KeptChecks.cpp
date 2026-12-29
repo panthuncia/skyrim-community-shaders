@@ -60,7 +60,7 @@ namespace DCLF::Diagnostics
 
 	void CheckExtras(const ExtrasSent& a_sent)
 	{
-		// Each version's predecessor rows plus its delta, against the rows it was built to. A delta that missed a change differs here.
+		// A delta that missed a change differs here.
 		auto& kept = DrawsState::Get().kept;
 		const auto it = kept.extrasMirrors.find(a_sent.version);
 		static const std::vector<float> none;
@@ -83,7 +83,7 @@ namespace DCLF::Diagnostics
 			BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), fresh);
 			parity.Check(std::memcmp(&fresh, &records[r], sizeof(fresh)) == 0, [&] {
 				const auto* geometry = r < a_tables.objectGeometry.size() ? a_tables.objectGeometry[r] : nullptr;
-				return fmt::format("record {} '{}'", r, geometry && geometry->name.c_str() ? geometry->name.c_str() : "?");
+				return fmt::format("record {} '{}'", r, GeometryName(geometry));
 			});
 		}
 	}
@@ -119,7 +119,6 @@ namespace DCLF::Diagnostics
 				same = false;
 				differs = p;
 			}
-		// And the casting draws per mode and key.
 		const auto& modeKeys = scan.modeKeys;
 		std::uint32_t modeDiffers = kShadowModeCount;
 		for (std::uint32_t m = 0; same && m < kShadowModeCount; ++m)
@@ -151,7 +150,7 @@ namespace DCLF::Diagnostics
 			s.shadingChecks += resident ? 1 : 0;
 			if (unsampled && before[slot] && s.shadingUnsampled++ == 0) {
 				const auto* geometry = slot < a_tables.objectGeometry.size() ? a_tables.objectGeometry[slot] : nullptr;
-				s.shadingFirst = fmt::format("slot {} '{}' (flags {:08X})", slot, geometry && geometry->name.c_str() ? geometry->name.c_str() : "?",
+				s.shadingFirst = fmt::format("slot {} '{}' (flags {:08X})", slot, GeometryName(geometry),
 					a_tables.objects[slot].flags);
 			}
 			before[slot] = unsampled ? 1 : 0;

@@ -54,7 +54,7 @@ private:
 	bool LoadFlowmap();
 	bool LoadFlowmap(const std::filesystem::path& file);
 	static bool FindFlowmaps(std::vector<std::filesystem::path>& paths);
-	/** @brief The flowmaps with a tile for every cell of the world and the file that names one, which this version doesn't read. */
+	/** @brief Files of older layouts, which this version doesn't read. */
 	static void FindUnpackedFlowmaps(std::vector<std::filesystem::path>& paths);
 	static bool GenerateFlowmap(std::filesystem::path& generatedPath);
 };

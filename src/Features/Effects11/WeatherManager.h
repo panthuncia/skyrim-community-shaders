@@ -46,8 +46,7 @@ public:
 	static constexpr uint32_t LocalFormIDMask = 0x00FFFFFF;
 
 private:
-	// The listed weathers by section, and each weather's section. The editor's reload (render side) replaces the list whole while the
-	// game thread's sky update reads it.
+	// The editor's reload (render side) replaces both of these whole while the game thread reads them.
 	struct WeatherList
 	{
 		std::unordered_map<std::string, WeatherEntry> entries;
@@ -56,8 +55,7 @@ private:
 	std::atomic<std::shared_ptr<const WeatherList>> weatherList{ std::make_shared<const WeatherList>() };
 	WeatherList ReadWeatherList();
 
-	// Worldspace ID -> location ID -> fake weather ID. The editor's reload (render side) replaces it whole while the game thread's
-	// capture reads it.
+	// Worldspace ID -> location ID -> fake weather ID
 	using LocationWeatherMap = std::unordered_map<uint32_t, std::unordered_map<uint32_t, uint32_t>>;
 	std::atomic<std::shared_ptr<const LocationWeatherMap>> locationWeatherMap;
 

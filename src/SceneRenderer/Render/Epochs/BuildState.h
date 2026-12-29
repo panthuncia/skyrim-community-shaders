@@ -1,15 +1,11 @@
 #pragma once
 
-// What DCLF's epoch graphs are built from (BuildState), as one immutable value.
+// What DCLF's epoch graphs are built from, as one immutable value. The render thread posts a new one with the revision inputs when its
+// live state changes. Builds run on the scene worker meanwhile, so they read only this value. Once every build of it is staged, snapshots
+// are made for it, and it becomes the attached one at the Begin that adopts such a snapshot.
 //
-// The render thread makes a new value when its live state changes and posts it with the revision inputs. Builds run on
-// the scene worker while the render thread keeps changing, so a build reads only this value, never the live resources.
-// Finished builds are staged. Once every one is, the value is the built one, and snapshots are made for it. The value is
-// the attached one from the Begin that adopts a snapshot made for it, with the staged builds.
-//
-// Per-frame fields stay on the live resources, since only a pass's preparation or recording reads them. A pass takes the
-// conditions it needs from the state it was made with, never from the attached graphs' ones.
-// Self-contained so features can include it.
+// Per-frame fields stay on the live resources. A pass takes its conditions from the state it was made with, not from the attached
+// graphs. Self-contained, since features include it.
 
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Epochs/ViewEpoch.h"
@@ -26,10 +22,7 @@
 
 namespace SceneRenderer::Draws
 {
-	/**
-	 * @brief The shadow view slots' buffers and shadow maps as the render thread last made them. A shadow build declares
-	 * exactly these, never the live ShadowResources' vectors.
-	 */
+	/** @brief The shadow view slots' buffers and shadow maps as the render thread last made them, which a shadow build declares. */
 	struct ShadowSlotBuffers
 	{
 		std::vector<Versioned> drawArgs, bucketCounts;
@@ -38,69 +31,60 @@ namespace SceneRenderer::Draws
 		std::array<FrameAnchors::Texture, kShadowDepthTargets> depth{};
 		std::array<std::uint32_t, kShadowDepthTargets> depthLayers{};
 
-		/** @brief Whether this slot's arguments are declared under it, since a pass declares each buffer once. */
+		/** @brief Whether this slot declares its arguments, since a pass declares each shared buffer once. */
 		bool OwnsDrawArgs(std::size_t a_slot) const { return a_slot >= drawArgsOwner.size() || drawArgsOwner[a_slot] == a_slot; }
 	};
 
-	/** @brief Render thread: a_shadow's slot buffers and shadow maps as they are now. */
+	// Render thread.
 	ShadowSlotBuffers MakeShadowSlotBuffers(const ShadowResources& a_shadow);
-	/** @brief Render thread: whether a_slots holds exactly what a_shadow has now. */
 	bool SameShadowSlotBuffers(const ShadowSlotBuffers& a_slots, const ShadowResources& a_shadow);
 
-	/** @brief One view's part of a build: its resources and what its import set on them. */
 	struct ViewBuild
 	{
 		std::shared_ptr<ViewResources> resources;
 		std::shared_ptr<Resources> main;
 		FrameAnchors::Texture target;
 		std::shared_ptr<org::PixelBuffer> depth;
-		std::shared_ptr<const std::vector<FrameBuffer>> frameBuffers;  // the view's own copies, null without its own frame constants
+		std::shared_ptr<const std::vector<FrameBuffer>> frameBuffers;  // null without its own frame constants
 		std::uint32_t width = 0, height = 0;
 
 		bool operator==(const ViewBuild&) const = default;
 	};
 
-	/** @brief What every DCLF epoch graph is built from. Immutable once made. */
 	struct BuildState
 	{
-		// Moves with every new value. A snapshot is made only for the built value or an older one.
+		// A snapshot is made only for the built value or an older one.
 		std::uint64_t serial = 0;
 		std::shared_ptr<const GraphConditions> conditions;
 		std::shared_ptr<Resources> main;
-		// The views drawing from the main resources when this was made.
+		// The views drawing from the main resources.
 		std::array<std::shared_ptr<ViewResources>, Api::kMaxViewSets> mainViews{};
 		std::array<ViewBuild, kViews> views{};
 		std::shared_ptr<ShadowResources> shadow;
 		std::shared_ptr<const ShadowSlotBuffers> shadowSlots;
 		std::vector<std::shared_ptr<const void>> passStates;
 
-		/** @brief The view's part, empty for a view not made. */
+		/** @brief Empty for a view not made. */
 		const ViewBuild& View(ViewKind a_kind) const { return views[a_kind.index]; }
-		/** @brief The part whose resources are a_view, null for none. */
+		/** @brief The part whose resources are a_view, or null. */
 		const ViewBuild* ViewOf(const ViewResources* a_view) const;
-		/** @brief The conditions this state builds for. Defaults when it has none. */
+		/** @brief Defaults when the state has none. */
 		const GraphConditions& Conditions() const;
 	};
 
 	/**
-	 * @brief Inside a graph build, the state it builds from: the value the build manager took for it on the render thread when it
-	 * handed the build out (RenderGraph::Builds::Input). The extension holds it for the build, and its passes capture what they read
-	 * from it. Null, with a warning logged with a_who, outside a build.
+	 * @brief Inside a graph build, the state the build manager handed it out with. The extension holds it for the build. Outside a build
+	 * null, with a warning that names a_who.
 	 */
 	std::shared_ptr<const BuildState> BuildingState(const char* a_who);
 
-	/** @brief The build states' serials, the built one and the attached one (OMS BuildInputs). */
+	/** @brief The serials of the built and the attached state. */
 	using BuildStates = org::services::BuildInputs<BuildState>;
-	/** @brief DCLF's one BuildStates. */
 	BuildStates& BuildStateInputs();
 
-	/**
-	 * @brief Render thread: a_state is what the attached graphs are built from. Its conditions become the attached conditions.
-	 * Called when a snapshot made for it is adopted, with the staged builds it was recorded on.
-	 */
+	/** @brief Render thread, when a snapshot made for a_state is adopted. Its conditions become the attached conditions. */
 	void PublishAttachedBuildState(std::shared_ptr<const BuildState> a_state);
-	/** @brief Any thread: the attached build state's serial, 0 before the first. */
+	// Any thread. 0 before the first.
 	std::uint64_t AttachedBuildSerial();
-	/** @brief Any thread: the built build state's serial, 0 before the first. */
 	std::uint64_t BuiltBuildSerial();
 }

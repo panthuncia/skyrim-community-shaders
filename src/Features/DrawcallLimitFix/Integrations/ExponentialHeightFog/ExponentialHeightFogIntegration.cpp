@@ -1,9 +1,6 @@
-// Exponential Height Fog: its light scattering volumes (t19 near, t22 far) as frame textures. Callbacks read the feature live.
-
-#include "Features/DrawcallLimitFix/Integrations/ExponentialHeightFog/ExponentialHeightFog.h"
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/ExponentialHeightFog.h"
 #include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
 
@@ -13,8 +10,8 @@ namespace DCLF::Integrations::ExponentialHeightFog
 {
 	namespace
 	{
-		// The volumes while the fog runs and a run wrote them. Prepass runs after the faces' commit, so the faces read last frame's.
-		// The shared data turns the volumetric fog off when there are none, so no shader samples the null texture then.
+		// Prepass writes the volumes after the faces' commit, so the faces read last frame's. The shared data turns the volumetric fog off
+		// while there are none, so no shader samples the null texture.
 		bool Reads()
 		{
 			return ExponentialHeightFogPasses::Get().Readable();
@@ -26,8 +23,8 @@ namespace DCLF::Integrations::ExponentialHeightFog
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "exponential height fog light scattering", .textureRegister = kLightScatteringRegister, .faces = true, .graphResources = { ExponentialHeightFogPasses::kNearIntegratedId }, .graphId = &LightScatteringId, .declared = org::runtime::NullViewKind::Texture3D });
-			a_context.RegisterFrameTexture({ .name = "exponential height fog far light scattering", .textureRegister = kLightScatteringFarRegister, .faces = true, .graphResources = { ExponentialHeightFogPasses::kFarIntegratedId }, .graphId = &LightScatteringFarId, .declared = org::runtime::NullViewKind::Texture3D });
+			a_context.RegisterFrameTexture({ .name = "exponential height fog light scattering", .textureRegister = 19, .faces = true, .graphResources = { ExponentialHeightFogPasses::kNearIntegratedId }, .graphId = &LightScatteringId, .declared = org::runtime::NullViewKind::Texture3D });
+			a_context.RegisterFrameTexture({ .name = "exponential height fog far light scattering", .textureRegister = 22, .faces = true, .graphResources = { ExponentialHeightFogPasses::kFarIntegratedId }, .graphId = &LightScatteringFarId, .declared = org::runtime::NullViewKind::Texture3D });
 		}
 	}
 

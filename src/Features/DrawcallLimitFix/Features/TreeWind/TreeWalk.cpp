@@ -1,4 +1,3 @@
-// TreeWalk: a move event after each walked tree's update pass. Main thread. TreeWalk.h describes it.
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWalk.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -21,7 +20,7 @@ namespace DCLF::Features::TreeWind::TreeWalk
 
 		Api::MoveWriterId moveWriter;
 
-		// Make the site's virtual call here, then push the event.
+		// Makes the site's virtual call first.
 		void Walked(RE::NiAVObject* a_tree, RE::NiUpdateData* a_data, std::uint32_t a_flags)
 		{
 			using Pass = void (*)(RE::NiAVObject*, RE::NiUpdateData*, std::uint32_t);
@@ -34,7 +33,6 @@ namespace DCLF::Features::TreeWind::TreeWalk
 	{
 		if (!kWalkUpdateCall.Known())
 			return;
-		// Preflight checked the call's bytes before any hook was written.
 		const auto site = REL::Module::get().base() + kWalkUpdateCall;
 		moveWriter = a_context.ReserveMoveWriter("tree animation");
 		SKSE::GetTrampoline().write_call<5>(site, reinterpret_cast<std::uintptr_t>(&Walked));

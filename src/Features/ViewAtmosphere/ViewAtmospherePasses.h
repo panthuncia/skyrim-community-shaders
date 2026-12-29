@@ -7,21 +7,12 @@
 #include <string_view>
 
 /**
-* @brief Atmosphere and Fog on the render graph.
-*
-* Two clients, both declared at Setup and following the frame revisions (RenderGraph/Frame/Declare.h):
-* - "cs.view-atmosphere" at the Prepass anchor owns the medium the shaders read through Common/ViewAtmosphere.hlsli: the
-*   luminance and transmittance atlases and the parameters buffer. They are published once, and read by DCLF's frame
-*   textures at t104, t107 and t108. The atlas is declared on the size settings and the display size. While the shared volume
-*   is on (SharedVolumeAt), the client also runs its inject and integrate passes (ViewAtmosphereVolume) and the atlas has its
-*   full size. Otherwise the atlas is one texel, the parameters say "no medium", and Exponential Height Fog's own graph volumes
-*   are the fog.
-* - "cs.view-atmosphere.composite" at EngineDraws, after the water: the post-water composite of the medium, Physical Sky's
-*   clouds and lightning into kMAIN. On while the fog is on or Physical Sky renders. Its steps are in the
-*   deferred+water and sun stages, beside the water's. It switches in with the revision that holds it, and PostWaterComposite
-*   with it.
-* Setup failures are fatal. Render thread throughout.
-*/
+ * @brief Two clients that follow the frame revisions. The medium's owns the atlases and the parameters that Common/ViewAtmosphere.hlsli and
+ * DCLF read. While the shared volume is off, the atlas is one texel, the parameters say "no medium", and Exponential Height Fog's own
+ * volumes are the fog. The composite's draws the medium, the clouds and lightning into kMAIN after the water, while the fog is on or
+ * Physical Sky renders.
+ * Render thread. Setup failures are fatal.
+ */
 class ViewAtmospherePasses : public RenderGraph::Port<ViewAtmospherePasses>
 {
 public:
@@ -31,45 +22,28 @@ public:
 	static constexpr std::string_view kTransmittanceId = "ViewAtmosphere::Transmittance";
 	static constexpr std::string_view kParametersId = "ViewAtmosphere::Parameters";
 
-	/** @brief At SetupResources: samplers, gate, latch, the medium and both clients' declarations. Programs build on the program thread. */
 	void Setup();
 
-	/**
-	* @brief At Deferred::PrepassPasses, before the features' Prepass: stages the frame's parameters, and notes what the composite
-	* can read (whether Physical Sky would render, its program built, its inputs published, the clouds' targets written). A change is
-	* taken when the next revision starts.
-	*/
+	/** @brief Before the features' Prepass. What it finds for the composite is used when the next revision starts. */
 	void Prepass();
 
-	/**
-	* @brief Whether the adopted revision holds the post-water composite, so it composes this frame's medium.
-	* SharedData::PostWaterComposite follows it. Stable within a frame.
-	*/
+	/** @brief Whether this frame's medium is composed after the water (SharedData::PostWaterComposite). Stable within a frame. */
 	bool CompositeActive() const;
 
-	/** @brief After the water (Native::RenderWorld). Runs the composite once a main-view frame. */
+	/** @brief Runs the composite once a main-view frame. */
 	void CompositeAfterWater();
 
-	/**
-	* @brief Whether the adopted revision runs the shared volume, so it replaces Exponential Height Fog's volumes and Physical Sky's
-	* AP shadow this frame. ViewAtmosphere::IsPrepared answers it. Stable within a frame.
-	*/
+	/** @brief Whether the shared volume replaces Exponential Height Fog's volumes and Physical Sky's AP shadow. Stable within a frame. */
 	bool SharedVolumeActive() const;
 
-	/** @brief What SharedVolumeAt reads, for a declaration that follows the shared volume. Empty before Setup. */
+	/** @brief What SharedVolumeAt reads. Empty before Setup. */
 	RenderGraph::Frame::Dependencies SharedVolumeDependencies() const;
 
-	/**
-	* @brief Whether the shared volume runs for a revision's values: the toggle, Physical Sky rendering, and the post-water
-	* composite on. The fog's volumes are one texel while it does (their existence rule),
-	* and their ids stay published. False before Setup.
-	*/
+	/** @brief Whether the shared volume runs for a revision's values. False before Setup. */
 	bool SharedVolumeAt(const RenderGraph::Frame::Inputs& a_in) const;
 
-	/** @brief Whether the medium is made and published, so DCLF's frame textures read its ids. False before the first Prepass. */
 	bool MediumPublished() const;
 
-	/** @brief The composite's program builds again. Once it is built, the next revision registers the composite with it. */
 	void ClearShaderCache();
 	~ViewAtmospherePasses();
 

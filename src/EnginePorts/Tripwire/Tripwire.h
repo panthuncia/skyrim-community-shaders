@@ -23,16 +23,14 @@ namespace org
 /**
  * @brief Tripwire handles are COM objects that stand in the engine's ID3D11* and IDXGISwapChain fields once ORG owns the resource.
  *
- * IUnknown, GetDesc and debug names work. Every other method is a tripwire that logs its call site once and fails harmlessly.
- * A handle can wrap another handle, and forwards every call to it. The device,
- * the context and the swap chain wrap nothing: the native services answer them (NativeServices), and the context keeps binds and drops
- * draws (see DeviceContextHandle). Never pass a handle to the side device (ForeignDraws), which casts it to its own class and crashes.
- * The last Release frees the handle on any thread, but its ORG resource is queued for ServiceRetired so GPU memory outlives use.
+ * IUnknown, GetDesc and debug names work. A handle can wrap another object and forwards every call to it. The native services
+ * (NativeServices) answer the device, the context and the swap chain, and the context keeps binds and drops draws. Every other method logs
+ * its call site once and fails harmlessly. Never pass a handle to the side device (ForeignDraws), which casts it to its own class and
+ * crashes. The last Release frees the handle on any thread, but its ORG resource goes through ServiceRetired.
  * CS_ORG_TRIPWIRE_LOG=1 logs call site reports.
  */
 namespace RenderGraph::Engine::Tripwire
 {
-	/** @brief The interface a handle implements. */
 	enum class Kind : std::uint8_t
 	{
 		Texture1D,
@@ -60,7 +58,7 @@ namespace RenderGraph::Engine::Tripwire
 
 	const char* InterfaceName(Kind a_kind);
 
-	/** @brief The interface's method names in vtable order, so a name's index is its vtable slot. */
+	/** @brief In vtable order, so a name's index is its slot. */
 	std::span<const char* const> SlotNames(Kind a_kind);
 
 	/** @brief More than the largest vtable, ID3D11DeviceContext's 115 slots. */
@@ -68,18 +66,18 @@ namespace RenderGraph::Engine::Tripwire
 
 	struct Options
 	{
-		/** @brief The debug name shown in the log. SetPrivateData can change it later. */
+		/** @brief The debug name. SetPrivateData can change it later. */
 		std::string name;
-		/** @brief The ORG resource the handle stands for. Released through ServiceRetired after the last Release or a Retarget. */
+		/** @brief The ORG resource the handle stands for. All three go through ServiceRetired after the last Release or a Retarget. */
 		std::shared_ptr<org::Resource> graph;
-		/** @brief Anything else the handle keeps alive, released with the graph resource. */
+		/** @brief Anything else the handle keeps alive. */
 		std::shared_ptr<const void> owner;
-		/** @brief What GeometryOf answers, for a static vertex or index buffer. Released with the graph resource. */
+		/** @brief What GeometryOf answers, for a static vertex or index buffer. */
 		std::shared_ptr<org::RangeItem> geometry;
 	};
 
 	/** @name Factories
-	 * Each makes a handle with one reference. a_wrap, where there is one, is the object it forwards to, or null. They never fail.
+	 * Each makes a handle with one reference. a_wrap is the object it forwards to, or null.
 	 * @{ */
 	winrt::com_ptr<ID3D11Texture1D> CreateTexture1D(const D3D11_TEXTURE1D_DESC& a_desc, Options a_options = {});
 	winrt::com_ptr<ID3D11Texture2D> CreateTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, Options a_options = {}, ID3D11Texture2D* a_wrap = nullptr);
@@ -93,7 +91,7 @@ namespace RenderGraph::Engine::Tripwire
 		Options a_options = {}, ID3D11DepthStencilView* a_wrap = nullptr);
 	winrt::com_ptr<ID3D11UnorderedAccessView> CreateUnorderedAccessView(ID3D11Resource* a_resource, const D3D11_UNORDERED_ACCESS_VIEW_DESC& a_desc,
 		Options a_options = {}, ID3D11UnorderedAccessView* a_wrap = nullptr);
-	/** @brief Shader handles keep no bytecode: nothing reads it, since the native pipelines are built from the HLSL sources. */
+	/** @brief Shader handles keep no bytecode, since the native pipelines are built from the HLSL sources. */
 	winrt::com_ptr<ID3D11VertexShader> CreateVertexShader(Options a_options = {});
 	winrt::com_ptr<ID3D11PixelShader> CreatePixelShader(Options a_options = {});
 	winrt::com_ptr<ID3D11ComputeShader> CreateComputeShader(Options a_options = {});
@@ -104,26 +102,24 @@ namespace RenderGraph::Engine::Tripwire
 	winrt::com_ptr<ID3D11RasterizerState> CreateRasterizerState(const D3D11_RASTERIZER_DESC& a_desc, Options a_options = {});
 	winrt::com_ptr<ID3D11SamplerState> CreateSamplerState(const D3D11_SAMPLER_DESC& a_desc, Options a_options = {});
 	winrt::com_ptr<ID3D11Query> CreateQuery(const D3D11_QUERY_DESC& a_desc, Options a_options = {});
-	/** @brief The immediate context, the device and the swap chain. */
 	winrt::com_ptr<ID3D11DeviceContext> CreateDeviceContext(Options a_options = {});
 	winrt::com_ptr<ID3D11Device> CreateDevice(Options a_options = {});
 	winrt::com_ptr<IDXGISwapChain> CreateSwapChain(const DXGI_SWAP_CHAIN_DESC& a_desc, Options a_options = {});
 	/** @} */
 
-	/** @brief What a handle stands for after Retarget. a_wrap gets one reference. */
+	/** @brief What a handle stands for after Retarget. */
 	template <class Desc>
 	struct Target
 	{
-		IUnknown* wrap = nullptr;              // the native handle; null = unbacked
-		Desc desc{};                           // what GetDesc answers from now on
+		IUnknown* wrap = nullptr;  // the native handle; null = unbacked
+		Desc desc{};
 		std::shared_ptr<org::Resource> graph;  // what GraphResourceOf answers
 		std::shared_ptr<const void> owner;     // kept alive with it
 	};
 
 	/**
-	 * @brief Points a_handle at another object. Calls made after it forward to a_target.wrap. The old object, graph resource and
-	 * owner go to the retire queue (ServiceRetired), so the GPU can finish with them. Fatal for a handle that is not a
-	 * resource or view handle, for a kind mismatch, and off the render owner. Only at the frame's adoption point.
+	 * @brief Points a_handle at another object, which gets one reference. What it stood for goes through ServiceRetired. Fatal for a handle that
+	 * is not a resource or view handle, for a kind mismatch, and outside the frame's adoption point.
 	 * The engine's shadow state still holds the same pointer, so the caller marks its bindings dirty afterwards.
 	 */
 	void Retarget(ID3D11Texture2D* a_handle, Target<D3D11_TEXTURE2D_DESC> a_target);
@@ -134,17 +130,17 @@ namespace RenderGraph::Engine::Tripwire
 	void Retarget(ID3D11UnorderedAccessView* a_handle, Target<D3D11_UNORDERED_ACCESS_VIEW_DESC> a_target);
 
 	/**
-	 * @name Unbacked handles. Nothing is behind them yet: every call trips and fails harmlessly, GetDesc answers a_desc.
-	 * A view made with a null a_wrap over an unbacked resource is unbacked too. Retarget gives one an object.
+	 * @name Unbacked handles. Nothing is behind them until Retarget: every call but GetDesc fails harmlessly. A view made with a null a_wrap over
+	 * one is unbacked too.
 	 * @{ */
 	winrt::com_ptr<ID3D11Texture2D> CreateUnbackedTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, Options a_options);
 	winrt::com_ptr<ID3D11Texture3D> CreateUnbackedTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, Options a_options);
 	/** @} */
 
-	/** @brief Whether the handle has nothing behind it. The context drops work that passes one. Any thread. */
+	/** @brief Whether the handle has nothing behind it. Any thread. */
 	bool IsUnbacked(const void* a_object);
 
-	/** @brief Pairs a device handle with a context handle so each answers the other. Call once, before either is handed out. */
+	/** @brief So each answers the other. Call once, before either is handed out. */
 	bool PairDeviceAndContext(ID3D11Device* a_device, ID3D11DeviceContext* a_context);
 
 	struct Info
@@ -152,25 +148,24 @@ namespace RenderGraph::Engine::Tripwire
 		Kind kind = Kind::Count;
 		std::string name;
 		std::shared_ptr<org::Resource> graph;
-		/** @brief The wrapped object without a reference added, or null. */
+		/** @brief Without a reference added. */
 		IUnknown* wrapped = nullptr;
 	};
 
-	/** @brief Whether a_object is a tripwire handle. Safe on any COM object. */
+	/** @brief Safe on any COM object. */
 	bool IsHandle(const void* a_object);
 
 	/**
-	 * @brief Keeps the engine's device, context or swap chain handle alive until the process ends, and recognises it by its address
-	 * from then on. Overlays hook these objects by pointing them at a changed copy of their vtable, which IsHandle would otherwise
-	 * take for a foreign object. ThroughPatches does not follow the patches in such a copy. Call before the engine or another
-	 * plugin can reach the handle.
+	 * @brief Keeps the engine's device, context or swap chain handle for the process and recognises it by its address from then on. Overlays hook
+	 * these by pointing them at a changed copy of their vtable, which IsHandle would otherwise take for a foreign object. Call before the
+	 * engine or another plugin can reach the handle.
 	 */
 	void KeepEngineObject(IUnknown* a_handle);
 
-	/** @brief a_object's handle data. kind is Count when it is not a handle. */
+	/** @brief kind is Count when a_object is not a handle. */
 	Info Describe(const void* a_object);
 
-	/** @brief A handle's wrapped D3D11 object, cheaper than Describe. Null when there is none. */
+	/** @brief A handle's wrapped D3D11 object or null, cheaper than Describe. */
 	IUnknown* WrappedOf(const void* a_object);
 
 	/** @brief A handle's kind, cheaper than Describe. Count when a_object is not a handle. */
@@ -179,29 +174,23 @@ namespace RenderGraph::Engine::Tripwire
 	/** @brief The ORG resource behind an engine field, whether it holds a handle or a plain object with AttachGraphResource. Any thread. */
 	std::shared_ptr<org::Resource> GraphResourceOf(const void* a_object);
 
-	/** @brief The object in the geometry pool behind a static vertex or index buffer, found as GraphResourceOf finds its resource. Any thread. */
+	/** @brief The geometry pool's object behind a static vertex or index buffer. Any thread. */
 	std::shared_ptr<org::RangeItem> GeometryOf(const void* a_object);
 
 	/**
-	 * @brief Ties an ORG resource or a geometry object to a plain D3D11 object through private data, so GraphResourceOf and GeometryOf
-	 * find it. Released through ServiceRetired when the object dies. Call once at creation, before the object is shared.
+	 * @brief Ties an ORG resource or geometry object to a plain D3D11 object through private data, so GraphResourceOf and GeometryOf find it.
+	 * Call once at creation, before the object is shared.
 	 */
 	bool AttachGraphResource(void* a_object, std::shared_ptr<org::Resource> a_graph, std::shared_ptr<const void> a_owner = {},
 		std::shared_ptr<org::RangeItem> a_geometry = {});
 
-	/** @brief An input layout handle's elements, with semantic names owned by the handle. */
+	/** @brief The semantic names are the handle's. */
 	std::span<const D3D11_INPUT_ELEMENT_DESC> InputElements(const void* a_object);
 
-	/**
-	 * @brief The object a handle wraps without a reference, through any handles it wraps in turn. a_object itself when not a handle; for
-	 * a native handle, the innermost handle.
-	 */
+	/** @brief What a handle wraps, through any handles it wraps in turn, without a reference: for a native handle the innermost handle, else a_object. */
 	IUnknown* UnwrapObject(IUnknown* a_object);
 
-	/**
-	 * @brief The object a handle wraps, without a reference, through any handles it wraps in turn: null for a native handle.
-	 * a_object itself when not a handle.
-	 */
+	/** @brief As UnwrapObject, but null for a native handle. */
 	IUnknown* WrappedObject(IUnknown* a_object);
 
 	template <class T>
@@ -213,7 +202,7 @@ namespace RenderGraph::Engine::Tripwire
 		return static_cast<T*>(UnwrapObject(const_cast<IUnknown*>(static_cast<const IUnknown*>(a_object))));
 	}
 
-	/** @brief The same for an engine field, which CommonLib types as its own REX::W32 twin of the D3D11 interface. */
+	/** @brief For an engine field, which CommonLib types as its own REX::W32 twin of the interface. */
 	template <class T>
 		requires(!std::is_base_of_v<IUnknown, T>)
 	auto* Unwrap(T* a_object)
@@ -223,40 +212,36 @@ namespace RenderGraph::Engine::Tripwire
 		return Unwrap(static_cast<std::conditional_t<std::is_const_v<T>, const Real, Real>*>(real));
 	}
 
-	/** @brief Hands resources of released handles to the runtime, which keeps them until the GPU finished with them. Render thread. */
+	/** @brief Hands what released handles stood for to the runtime, which keeps it until the GPU finished with it. Render thread. */
 	void ServiceRetired();
 
-	/** @brief Takes the released handles' resources instead of ServiceRetired. */
+	/** @brief Takes it instead of ServiceRetired. */
 	std::vector<std::shared_ptr<const void>> TakeRetired();
 
-	/** @brief Starts the periodic report when its switch is on. Installs nothing in the engine. */
+	/** @brief Starts the periodic report when its switch is on. */
 	void Start();
 
-	/** @brief Logs what other plugins' calls did not get (PluginGaps.h), and every call site with its count when CS_ORG_TRIPWIRE_LOG=1. */
+	/** @brief Logs PluginGaps' summary, and every call site with CS_ORG_TRIPWIRE_LOG=1. */
 	void Report(std::string_view a_reason);
 
-	/** @brief Stops the periodic report's thread and logs the exit report. */
+	/** @brief Stops the periodic report and logs the exit report. */
 	void Stop();
 
 	/** @brief Names a code address for logs, with the Address Library ID and offset for game code. */
 	std::string DescribeCaller(const void* a_address);
 
-	/** @brief The module and offset a code address leads to, past jump stubs: a hook library's trampoline names the hook's own DLL. */
+	/** @brief The module and offset a code address leads to, past the jump stubs of hook libraries. */
 	std::string DescribeCode(const void* a_address);
 
-	/**
-	 * @brief Describes a device, context or swap chain for logs: CS's handle and the slots other plugins patched, or whose vtable
-	 * the object has and where its methods lead. Safe on a pointer that is not an object. Slow, for startup and errors.
-	 */
+	/** @brief For logs: whose vtable the object has and which slots other plugins patched. Safe on a pointer that is not an object. Slow. */
 	std::string DescribeObject(const void* a_object, Kind a_expected);
 
-	/** @brief The file name of the DLL that made or patched an object that is not CS's handle, or empty when it cannot be told. */
+	/** @brief The DLL that made or patched an object that is not CS's handle, or empty when it cannot be told. */
 	std::string ReplacingModule(const void* a_object);
 
-	/** @brief The file name of the module a_address lies in, for logs. */
+	/** @brief The file name of the module a_address lies in. */
 	std::string ModuleNameAt(const void* a_address);
 
-	/** @brief Whether a_address lies in CS's own image. */
 	bool IsOwnCode(const void* a_address);
 
 	bool IsGameCode(const void* a_address);
@@ -264,13 +249,9 @@ namespace RenderGraph::Engine::Tripwire
 	/** @brief The Address Library ID of the game function holding a_address and the offset in it. Any thread. */
 	bool GameFunction(const void* a_address, std::uint64_t& a_id, std::uint64_t& a_within);
 
-	/** @brief The owner a handle keeps, or null. Any thread. */
 	std::shared_ptr<const void> OwnerOf(const void* a_object);
 
-	/**
-	 * @brief What native device and swap chain handles answer instead of failing.
-	 * A null entry leaves its method a tripwire.
-	 */
+	/** @brief What native device, context and swap chain handles answer. A null entry leaves its method a tripwire. */
 	struct NativeServices
 	{
 		/** @name Resources. Each returns S_OK with one reference in the last argument, or a failure with it null. */
@@ -301,10 +282,7 @@ namespace RenderGraph::Engine::Tripwire
 		HRESULT (*checkFeatureSupport)(D3D11_FEATURE a_feature, void* a_data, UINT a_size) = nullptr;
 		HRESULT (*checkFormatSupport)(DXGI_FORMAT a_format, UINT* a_support) = nullptr;
 		/** @} */
-		/**
-		 * @name The immediate context's work outside draws. Each runs as its own command work on the graphics queue, in call order,
-		 * between the graph's epochs.
-		 */
+		/** @name The immediate context's work outside draws, run on the graphics queue in call order between the graph's epochs. */
 		/** @{ */
 		HRESULT (*map)(ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out) = nullptr;
 		void (*unmap)(ID3D11Resource* a_resource, UINT a_subresource) = nullptr;
@@ -328,18 +306,15 @@ namespace RenderGraph::Engine::Tripwire
 	/** @brief Installs the native services once, before the native handles reach the engine. */
 	void SetNativeServices(const NativeServices& a_services);
 
-	/**
-	 * @brief Told of every context call that reaches nothing, draws and dispatches among them, before it is recorded.
-	 * Must be cheap and must not call the context. Any thread.
-	 */
+	/** @brief Told of every context call that reaches nothing. It must be cheap and must not call the context. Any thread. */
 	using ContextObserver = void (*)(std::uint16_t a_slot, void* a_caller);
 
-	/** @brief Installs the context's single observer, the engine draw census (DrawCensus.h). Null removes it. */
+	/** @brief The single observer (DrawCensus.h). Null removes it. */
 	void SetContextObserver(ContextObserver a_observer);
 
 	/**
-	 * @brief Lets the engine constants answer a Map or Unmap of the engine's pool constant buffers from CS memory, so it never reaches
-	 * the native context. a_resource is the handle the engine passed. Must not call the context. Any thread that drives the immediate context.
+	 * @brief Lets EngineConstants answer a Map or Unmap of the engine's pool constant buffers from CS memory. a_resource is the handle the engine
+	 * passed. Must not call the context.
 	 */
 	struct MapHooks
 	{

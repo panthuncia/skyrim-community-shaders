@@ -127,16 +127,13 @@ public:
 
 	/** @brief Whether the main menu is open. */
 	bool IsOpen() const { return open; }
-	/** @brief The ImGui frame's thread. Opens the main menu. Code outside the ImGui frame calls RequestOpen. */
+	/** @brief The ImGui frame's thread. Other code calls RequestOpen. */
 	void Open();
-	/** @brief The ImGui frame's thread. Closes the main menu and saves the State::SELF_SAVING_SETTINGS that changed. */
+	/** @brief The ImGui frame's thread. Also saves the State::SELF_SAVING_SETTINGS that changed. */
 	void Close();
-	/** @brief Any thread. Opens (a_open) or closes the main menu at the start of the next ImGui frame. */
+	/** @brief Any thread. Opens or closes the main menu at the start of the next ImGui frame. */
 	void RequestOpen(bool a_open);
-	/**
-	 * @brief Any thread. Runs a_task at the start of the next ImGui frame, on its thread, before the frame takes input.
-	 * For code outside the ImGui frame (test commands, the game's own menus) that changes UI state.
-	 */
+	/** @brief Any thread. Runs a_task on the ImGui frame's thread at the start of the next frame, before it takes input. */
 	void PostUiTask(std::function<void()> a_task);
 	float openFade = 0.0f;  // 0 = closed, 1 = fully open; eased toward IsOpen() each frame
 
@@ -173,7 +170,7 @@ public:
 	void DrawOverlay();
 	/** @brief Draws the detached weather details editor window */
 	void DrawWeatherDetailsWindow();
-	/** @brief Draws the render graph's schedule and memory windows while they are open (RenderGraph/ScheduleWindow.h, MemoryWindow.h) */
+	/** @brief The render graph's schedule and memory windows, while they are open (RenderGraph/ScheduleWindow.h, MemoryWindow.h) */
 	void DrawRenderGraphWindows();
 
 	/** @brief Translates raw Skyrim input events into the internal key event queue */
@@ -184,20 +181,13 @@ public:
 	bool ShouldSwallowInput();
 	/** @brief Returns true if the free camera preview is in flying mode */
 	bool IsPreviewFlying();
-	/**
-	 * @brief The end of each ImGui frame. Publishes what the game thread reads of the UI: whether CS UI takes the game's input,
-	 * whether the editor camera flies, and whether the settings window drew. Any thread that runs the ImGui frame.
-	 */
+	/** @brief The end of each ImGui frame: publishes the UI state the game thread reads. */
 	void PublishInputState();
-	/** @brief Game thread. Whether the last ImGui frame's UI takes the game's input (ShouldSwallowInput, published). */
+	/** @brief Game thread. ShouldSwallowInput as of the last ImGui frame. */
 	bool SwallowsGameInput() const { return publishedSwallow.load(std::memory_order_acquire); }
-	/** @brief Game thread. Whether the last ImGui frame's editor camera flies (IsPreviewFlying, published). */
+	/** @brief Game thread. IsPreviewFlying as of the last ImGui frame. */
 	bool PreviewFliesPublished() const { return publishedFlying.load(std::memory_order_acquire); }
-	/**
-	 * @brief Game thread, at the input poll. The UI's writes into game state: Skyrim's AFK vanity camera stays off while CS UI
-	 * is open, and the game's keyboard state is cleared after a focus change while the settings window is shown. The ImGui
-	 * half of the focus reset reaches the next ImGui frame as an event.
-	 */
+	/** @brief Game thread, at the input poll: the UI's writes into game state, for the AFK vanity camera and after a focus change. */
 	void UpdateGameSide();
 	/**
 	 * @brief Claims the Escape press ImGui reports this frame for a widget, such as a search field
@@ -247,7 +237,7 @@ public:
 	float2 lastDisplaySize{};
 	bool resetLayout = false;
 
-	// Used for resetting input keys to solve alt-tab stuck issue. Set by the window proc, taken by UpdateGameSide.
+	// Resets the input keys against stuck alt-tab. Set by the window proc, taken by UpdateGameSide.
 	std::atomic<bool> focusChanged = false;
 
 	struct Constants
@@ -605,18 +595,18 @@ private:
 
 	// Input event handling
 	std::vector<KeyEvent> _keyEventQueue;
-	std::vector<std::function<void()>> _uiTasks;  // PostUiTask's, under _inputEventMutex
+	std::vector<std::function<void()>> _uiTasks;  // under _inputEventMutex
 	mutable std::shared_mutex _inputEventMutex;
 	std::atomic<int64_t> _directInputWheelDelta = 0;
 
-	// The UI state the game thread reads, published at the end of each ImGui frame (PublishInputState).
+	// Published for the game thread by PublishInputState.
 	std::atomic<bool> publishedSwallow = false;
 	std::atomic<bool> publishedFlying = false;
 	std::atomic<bool> publishedSettingsDrawn = false;
 	bool settingsDrawnThisFrame = false;  // the ImGui frame's thread
-	// Set by the game thread after a focus change; the next settings frame clears ImGui's held keys.
+	// Set by the game thread after a focus change.
 	std::atomic<bool> imguiKeysReset = false;
-	/** @brief Keeps Skyrim's AFK vanity camera off while any CS UI is open (settings, editor, first-time setup). Game thread. */
+	/** @brief Game thread. Keeps Skyrim's AFK vanity camera off while any CS UI is open. */
 	void SyncVanityCamera();
 
 	// Keys whose key-down was consumed (a combo hotkey fired, or the setup's open popup owned it).

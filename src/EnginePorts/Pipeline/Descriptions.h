@@ -14,11 +14,7 @@
 
 #include <rhi.h>
 
-/**
-* @brief Descriptions of the engine's blend, depth-stencil and rasterizer states, made from GetDesc at each lookup.
-*
-* Every Find takes a tripwire handle or a D3D11 object and returns null for null. Any thread.
-*/
+/** @brief Descriptions of the engine's states, made from GetDesc at each lookup, of a tripwire handle or a D3D11 object. Null for null. Any thread. */
 namespace RenderGraph::Engine::Pipeline
 {
 	struct BlendDescription
@@ -41,18 +37,13 @@ namespace RenderGraph::Engine::Pipeline
 		rhi::RasterState rhi{};
 	};
 
-	/** @name Lookups. a_object may be a tripwire handle or a D3D11 object.
-	* @{ */
 	std::shared_ptr<const BlendDescription> FindBlend(ID3D11BlendState* a_object);
 	std::shared_ptr<const DepthStencilDescription> FindDepthStencil(ID3D11DepthStencilState* a_object);
 	std::shared_ptr<const RasterDescription> FindRaster(ID3D11RasterizerState* a_object);
-	/** @} */
 
-	/** @name The engine's state tables. Read live, since Deferred swaps entries at runtime. Null when out of range.
-	* @{ */
+	// The engine's state tables. Read live, since Deferred swaps entries at runtime. Null when out of range.
 	ID3D11DepthStencilState* EngineDepthStencilState(std::uint32_t a_depthMode, std::uint32_t a_stencilMode);
 	ID3D11RasterizerState* EngineRasterState(std::uint32_t a_fill, std::uint32_t a_cull, std::uint32_t a_depthBias, std::uint32_t a_scissor);
 	ID3D11BlendState* EngineBlendState(std::uint32_t a_mode, std::uint32_t a_alphaToCoverage, std::uint32_t a_writeMode, std::uint32_t a_extra);
 	ID3D11SamplerState* EngineSamplerState(std::uint32_t a_addressMode, std::uint32_t a_filterMode);
-	/** @} */
 }

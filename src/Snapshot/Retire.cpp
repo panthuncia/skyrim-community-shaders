@@ -19,7 +19,6 @@
 #include <array>
 #include <atomic>
 #include <deque>
-#include <unordered_map>
 #include <vector>
 
 namespace Snapshot
@@ -33,16 +32,12 @@ namespace Snapshot
 			std::uint64_t doneSince = 0;  // the drain that first found its GPU work done
 		};
 
-		// The engine lane's time per game update. What is left waits for the next update (the main thread: engine destructors
-		// touch Havok and renderer state unlocked, so they cannot move to a worker). A load screen's updates drain everything.
-		// These three limits only spread the work: an entry goes after its GPU work for any value of them.
-		constexpr std::int64_t kEngineBudgetUs = 2000;
-		// A done entry waits at most this many drains for the budget; then it is let go whatever the time.
+		// Per game update. The limits only spread the work: an entry goes after its GPU work for any value of them.
+		constexpr double kEngineBudgetMs = 2.0;
 		constexpr std::uint64_t kMostCarries = 240;
-		// Each drain lets go of at least this share of what waits, so a backlog shrinks geometrically whatever the budget.
+		// Each drain lets go of at least this share of what waits, so a backlog shrinks.
 		constexpr std::size_t kLeastShare = 64;
 
-		/** @brief One lane: any thread pushes; its one drainer keeps what the GPU still uses. */
 		struct LaneState
 		{
 			RenderGraph::Frame::EventQueue<Entry> queue;
@@ -62,39 +57,28 @@ namespace Snapshot
 
 		LaneState& LaneOf(Retire::Lane a_lane) { return Lanes()[static_cast<std::size_t>(a_lane)]; }
 
-		std::atomic<std::int64_t> g_snapshots{ 0 };
-		std::atomic<std::int64_t> g_engineRefs{ 0 };
+		std::atomic<std::uint64_t> g_engineRefs{ 0 };
 
-		/** @brief A lane's census: what waits for the GPU after its last drain, and the render frame its oldest entry waits for. */
 		::Snapshot::Holders::Count LaneCount(Retire::Lane a_lane)
 		{
 			const auto& lane = LaneOf(a_lane);
 			return { .items = lane.waiting.size(), .oldest = lane.waiting.empty() ? 0 : lane.waiting.front().afterFrame };
 		}
 
-		// The engine and frame lanes are counted where the main thread drains them, the render lane where the render side does.
 		[[maybe_unused]] const bool g_laneHolders = [] {
 			namespace H = ::Snapshot::Holders;
 			H::Register({ .name = "Retire.EngineLane", .bound = H::Bound::Frame, .side = H::Side::Game, .count = [] { return LaneCount(Retire::Lane::Engine); }, .watch = true, .holds = "an engine reference or owner waiting for its frame's GPU work and the main thread" });
 			H::Register({ .name = "Retire.FrameLane", .bound = H::Bound::Frame, .side = H::Side::Game, .count = [] { return LaneCount(Retire::Lane::Frame); }, .watch = true, .holds = "a frame's holder (snapshot, ticket, publication) waiting for its frame's GPU work" });
 			H::Register({ .name = "Retire.RenderLane", .bound = H::Bound::Frame, .side = H::Side::Render, .count = [] { return LaneCount(Retire::Lane::Render); }, .watch = true, .holds = "render-side state (UI streams, upload textures) waiting for its frame's GPU work" });
-			H::Register({ .name = "Retire.Snapshots", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] { return H::Count{ .items = static_cast<std::uint64_t>(std::max<std::int64_t>(0, g_snapshots.load(std::memory_order_relaxed))) }; }, .holds = "a live frame snapshot" });
-			H::Register({ .name = "Retire.EngineRefs", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] { return H::Count{ .items = static_cast<std::uint64_t>(std::max<std::int64_t>(0, g_engineRefs.load(std::memory_order_relaxed))) }; }, .holds = "an engine reference a snapshot block holds (EngineRef)" });
+			H::Register({ .name = "Retire.Snapshots", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] { return H::Count{ .items = H::Live<FrameSnapshot>::Alive() }; }, .holds = "a live frame snapshot" });
+			H::Register({ .name = "Retire.EngineRefs", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] { return H::Count{ .items = g_engineRefs.load(std::memory_order_relaxed) }; }, .holds = "an engine reference a snapshot block holds (EngineRef)" });
 			return true;
 		}();
 
-		/** @brief Whether the GPU finished render frame a_frame. */
-		bool GpuDone(std::uint64_t a_frame)
-		{
-			return a_frame == 0 || RenderGraph::FrameClock::GpuCompleted() >= a_frame;
-		}
+		bool GpuDone(std::uint64_t a_frame) { return a_frame == 0 || RenderGraph::FrameClock::GpuCompleted() >= a_frame; }
 
-		/**
-		* @brief Lets go of the entries whose GPU work is done, in push order. With a budget (QPC ticks, 0: none) it stops at the first
-		* done entry past the budget, and what is left waits for the next drain. Every drain lets go of at least a 1/kLeastShare share of
-		* what waits, and of every done entry that already waited kMostCarries drains, so the lane never grows without bound.
-		*/
-		void Drain(LaneState& a_lane, std::int64_t a_budget)
+		/** @brief In push order. Past the budget (0: none) what is left waits for the next drain. */
+		void Drain(LaneState& a_lane, double a_budgetMs)
 		{
 			auto& waiting = a_lane.waiting;
 			a_lane.queue.Drain([&](Entry&& a_entry) { waiting.push_back(std::move(a_entry)); });
@@ -113,7 +97,7 @@ namespace Snapshot
 				if (!entry.doneSince)
 					entry.doneSince = drain;
 				const bool overdue = drain - entry.doneSince >= kMostCarries;
-				if (a_budget && released >= least && !overdue && Util::ClockTicks() - start >= a_budget)
+				if (a_budgetMs && released >= least && !overdue && Util::TicksToMs(Util::ClockTicks() - start) >= a_budgetMs)
 					break;
 				auto object = std::move(entry.object);
 				waiting.pop_front();
@@ -150,7 +134,6 @@ namespace Snapshot
 		{
 			constexpr std::size_t kGatherSlice = 64;
 
-			/** @brief Gathered objects and references, let go together by the engine lane's drain. */
 			struct Gathered
 			{
 				std::vector<std::shared_ptr<const void>> objects;
@@ -158,7 +141,7 @@ namespace Snapshot
 				~Gathered() { ReleaseOnWorker(std::move(references)); }
 			};
 
-			/** @brief References a worker found to be the last, let go by the engine lane's drain. */
+			/** @brief References a worker found to be the last, for the engine lane's drain. */
 			struct LastReferences
 			{
 				std::vector<RE::NiPointer<RE::NiRefObject>> objects;  // holder: Retire.EngineLane
@@ -170,25 +153,23 @@ namespace Snapshot
 			};
 
 			/**
-			* @brief What one drain hands the worker. Held by a bare pointer: a task the executor drops at the process's end must not let go
-			* of engine objects.
-			*/
+			 * @brief What one drain hands the worker. Held by a bare pointer: a task the executor drops at the process's end must not release engine
+			 * objects.
+			 */
 			struct Handover
 			{
 				std::vector<std::vector<RE::NiPointer<RE::NiRefObject>>> references;  // holder: Retire.EngineLane
 				std::vector<std::vector<std::shared_ptr<void>>> plain;
 			};
-			Handover* g_handover = nullptr;  // the drain's, main thread
+			Handover* g_handover = nullptr;  // main thread
 			std::atomic<std::uint64_t> g_handed{ 0 }, g_last{ 0 };
 
-			/** @brief On the worker. */
 			void LetGoOf(Handover* a_handover)
 			{
 				std::shared_ptr<LastReferences> last;
 				const auto push = [&] {
 					if (last)
 						Push(Lane::Engine, std::move(last), 0);
-					last = nullptr;
 				};
 				std::uint64_t handed = 0, lastOnes = 0;
 				for (auto& references : a_handover->references)
@@ -209,7 +190,7 @@ namespace Snapshot
 				g_last.fetch_add(lastOnes, std::memory_order_relaxed);
 			}
 
-			/** @brief The drain is over: the worker gets what it handed over. Main thread. */
+			/** @brief At the drain's end. Main thread. */
 			void SendHandover()
 			{
 				auto* handover = std::exchange(g_handover, nullptr);
@@ -219,7 +200,6 @@ namespace Snapshot
 					LetGoOf(handover);
 			}
 
-			/** @brief One thing that Gather or GatherKept was called with. */
 			struct Loose
 			{
 				std::shared_ptr<const void> object;
@@ -232,7 +212,7 @@ namespace Snapshot
 				return *loose;
 			}
 
-			/** @brief Pushes what was gathered, in entries of at most a slice. Main thread, before the engine lane's drain. */
+			/** @brief Main thread, before the engine lane's drain. */
 			void PushGathered()
 			{
 				std::vector<std::shared_ptr<Gathered>> slices;
@@ -247,14 +227,13 @@ namespace Snapshot
 				});
 				if (slices.empty())
 					return;
-				// Not older than the newest frame when any of them was gathered.
 				const auto afterFrame = NewestFrame();
 				for (auto& slice : slices)
 					Push(Lane::Engine, std::move(slice), afterFrame);
 			}
 		}
 
-		void GatherKept(std::shared_ptr<const void> a_object)
+		void Gather(std::shared_ptr<const void> a_object)
 		{
 			if (a_object)
 				TheLoose().Push({ .object = std::move(a_object) });
@@ -270,7 +249,7 @@ namespace Snapshot
 		{
 			if (!DecrementUnlessLast(*reinterpret_cast<volatile long*>(&a_reference->_refCount)))
 				return false;
-			// Decremented already: the pointer is forgotten without its destructor's second decrement.
+			// Without a second decrement.
 			std::construct_at(&a_reference);
 			return true;
 		}
@@ -294,10 +273,7 @@ namespace Snapshot
 				g_handover->plain.push_back(std::move(a_plain));
 		}
 
-		std::uint64_t NewestFrame()
-		{
-			return RenderGraph::FrameClock::BeginFrame();
-		}
+		std::uint64_t NewestFrame() { return RenderGraph::FrameClock::BeginFrame(); }
 
 		void ReleaseEngine(RE::NiRefObject* a_object)
 		{
@@ -307,20 +283,10 @@ namespace Snapshot
 				a_object->DecRefCount();
 				return;
 			}
-			// The last reference to a node with children would free its whole subtree at once: a detached cell's 3D is tens of ms.
-			// Its children are held here and go back to the lane, so the subtree is let go a level at a time, within the budget.
-			// The node's destructor clears their parent; nothing else holds them.
+			// A detached cell's subtree freed at once takes tens of ms, so the children go back to the lane, a level at a time. The node's destructor
+			// clears their parent.
 			if (auto* node = skyrim_cast<RE::NiNode*>(a_object); node && !node->GetChildren().empty()) {
-				struct Children
-				{
-					std::vector<RE::NiPointer<RE::NiRefObject>> objects;
-					~Children()
-					{
-						for (auto& object : objects)
-							ReleaseEngine(object);
-					}
-				};
-				auto children = std::make_shared<Children>();
+				auto children = std::make_shared<LastReferences>();
 				for (const auto& child : node->GetChildren())
 					if (child)
 						children->objects.emplace_back(child.get());
@@ -332,7 +298,7 @@ namespace Snapshot
 		void ReleaseEngine(RE::NiPointer<RE::NiRefObject>& a_reference)
 		{
 			auto* object = a_reference.get();
-			std::construct_at(&a_reference);  // forgotten: its count is the one dropped here
+			std::construct_at(&a_reference);  // forgotten, since its count is the one dropped here
 			ReleaseEngine(object);
 		}
 
@@ -340,7 +306,7 @@ namespace Snapshot
 		{
 			if (!a_snapshot)
 				return;
-			// The render side never renders a snapshot again once it adopted a newer one, so its stream can go now.
+			// Never rendered again, so its stream can go now.
 			if (a_snapshot->ui)
 				Push(Lane::Render, std::shared_ptr<const void>(a_snapshot->ui->Take()), a_lastFrame);
 			Push(Lane::Frame, std::move(a_snapshot), a_lastFrame);
@@ -358,14 +324,9 @@ namespace Snapshot
 			// The loading screen hides a long update, and a load leaves the most to let go.
 			auto* ui = RE::UI::GetSingleton();
 			const bool loading = ui && ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME);
-			static const std::int64_t budget = [] {
-				LARGE_INTEGER frequency{};
-				::QueryPerformanceFrequency(&frequency);
-				return frequency.QuadPart * kEngineBudgetUs / 1'000'000;
-			}();
 			PushGathered();
 			Drain(LaneOf(Lane::Frame), 0);
-			Drain(LaneOf(Lane::Engine), loading ? 0 : budget);
+			Drain(LaneOf(Lane::Engine), loading ? 0 : kEngineBudgetMs);
 			SendHandover();
 			Holders::Service(Holders::Side::Game);
 		}
@@ -385,22 +346,7 @@ namespace Snapshot
 			};
 			const auto handed = g_handed.exchange(0), last = g_last.exchange(0);
 			return fmt::format("[Snapshot] lifetimes: {} snapshots alive, {} engine references held; a worker let go of {}, {} more were the last; engine lane {}; frame lane {}; render lane {}",
-				g_snapshots.load(), g_engineRefs.load(), handed - last, last, lane(Lane::Engine), lane(Lane::Frame), lane(Lane::Render));
-		}
-
-		LiveCount::LiveCount()
-		{
-			g_snapshots.fetch_add(1, std::memory_order_relaxed);
-		}
-
-		LiveCount::LiveCount(const LiveCount&)
-		{
-			g_snapshots.fetch_add(1, std::memory_order_relaxed);
-		}
-
-		LiveCount::~LiveCount()
-		{
-			g_snapshots.fetch_sub(1, std::memory_order_relaxed);
+				Holders::Live<FrameSnapshot>::Alive(), g_engineRefs.load(), handed - last, last, lane(Lane::Engine), lane(Lane::Frame), lane(Lane::Render));
 		}
 	}
 
@@ -432,16 +378,12 @@ namespace Snapshot
 	{
 		if (this != &a_other) {
 			Let();
-			object = a_other.object;
-			a_other.object = nullptr;
+			object = std::exchange(a_other.object, nullptr);
 		}
 		return *this;
 	}
 
-	EngineRef::~EngineRef()
-	{
-		Let();
-	}
+	EngineRef::~EngineRef() { Let(); }
 
 	void EngineRef::Let()
 	{

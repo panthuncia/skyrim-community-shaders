@@ -20,21 +20,20 @@
 #	include <limits>
 #	include <mutex>
 #	include <optional>
+#	include <ranges>
 #	include <set>
 #	include <sstream>
 #	include <type_traits>
 #	include <utility>
 
-// NvPerf's traces (GpuCountersTrace.h): templates, the runner that drives a template's captures through RequestCapture (or, for a
-// timestamp trace, samples the render graph's pass timestamps) on the render thread, and the report.
 namespace GpuCounters::Trace
 {
 	namespace
 	{
 		using json = nlohmann::json;
 
-		// The metric sets the built-in templates combine. Time rides along in every set, so each capture's rows are weighted
-		// and comparable; a second metric keeps a time-only set from planning a single replay pass.
+		// Time is in every set, so each capture's rows are weighted and comparable. The second metric keeps a time-only set from planning a
+		// single replay pass.
 		const std::vector<std::string> kTimeMetrics{ "gpu__time_duration:counter", "sm__throughput:throughput" };
 		const std::vector<std::string> kUnitMetrics{ "gpu__time_duration:counter", "fe__throughput:throughput", "pda__throughput:throughput",
 			"vaf__throughput:throughput", "vpc__throughput:throughput", "raster__throughput:throughput", "prop__throughput:throughput", "zrop__throughput:throughput",
@@ -49,7 +48,6 @@ namespace GpuCounters::Trace
 			"l1tex__t_sectors_pipe_lsu_mem_local_op_ld:counter", "l1tex__t_sectors_pipe_lsu_mem_local_op_st:counter", "smsp__inst_executed_pipe_lsu:counter",
 			"smsp__inst_executed_pipe_tex:counter", "prop__earlyz_output_samples:counter", "pda__input_prims:counter" };
 
-		// DCLF's and Light Limit Fix's graph passes.
 		const std::vector<std::string> kDclfRanges{ "cs.dclf.*", "cs.llf.*" };
 
 		// DCLF's epochs (Schedule/Frame.cpp).
@@ -103,7 +101,6 @@ namespace GpuCounters::Trace
 				{ { "memory", kMemoryMetrics } }, 1));
 			templates.push_back(dclf("dclf-full", "dclf-units, dclf-shader and dclf-memory in one trace: three captures merged into one table.",
 				{ { "units", kUnitMetrics }, { "shader", kShaderMetrics }, { "memory", kMemoryMetrics } }, 1));
-			// The timestamp traces: every frame a sample of the render graph's pass timestamps, until each mean is within 2%.
 			const auto timing = [](Template a_t, std::string a_name, std::string a_description) {
 				a_t.name = std::move(a_name);
 				a_t.description = std::move(a_description);
@@ -134,7 +131,6 @@ namespace GpuCounters::Trace
 			return a_source == TimingSource::Timestamps ? "timestamps" : "nvperf";
 		}
 
-		// The report group a range belongs to: the first with a filter matching it (empty: none).
 		std::string GroupOf(const Template& a_t, std::string_view a_name)
 		{
 			for (const auto& group : a_t.groups)
@@ -170,7 +166,7 @@ namespace GpuCounters::Trace
 			return a_stats.meanUs != 0.0 ? a_stats.ciUs / std::abs(a_stats.meanUs) : (a_stats.ciUs == 0.0 ? 0.0 : std::numeric_limits<double>::infinity());
 		}
 
-		// Every row and group of a report: how many converged, and the one furthest from it (by relative half-width).
+		// How many rows and groups converged, and the one furthest from it.
 		struct Convergence
 		{
 			std::uint32_t converged = 0, series = 0;
@@ -201,19 +197,19 @@ namespace GpuCounters::Trace
 			return out;
 		}
 
-		// The rows furthest from converging, for a warning.
-		std::string Unconverged(const Report& a_report, std::size_t& a_count)
+		// The warning of a report that did not converge, with the rows furthest from it. a_after: "3 rounds".
+		std::string Unconverged(const Report& a_report, const Template& a_t, std::string_view a_after)
 		{
 			std::vector<std::pair<double, const Row*>> open;
 			for (const auto& row : a_report.rows)
 				if (!row.stats.converged)
 					open.emplace_back(RelativeHalfWidth(row.stats), &row);
 			std::ranges::sort(open, std::greater<>{}, &std::pair<double, const Row*>::first);
-			a_count = open.size();
-			std::string out;
+			std::string rows;
 			for (std::size_t i = 0; i < open.size() && i < 6; ++i)
-				out += std::format("{}{} ({:.1f} +/- {:.1f} us)", out.empty() ? "" : ", ", open[i].second->name, open[i].second->stats.meanUs, open[i].second->stats.ciUs);
-			return out;
+				rows += std::format("{}{} ({:.1f} +/- {:.1f} us)", rows.empty() ? "" : ", ", open[i].second->name, open[i].second->stats.meanUs, open[i].second->stats.ciUs);
+			return std::format("not converged after {} ({} rows open, +/-{:.1f}% at {:.0f}% confidence asked): {}{}", a_after, open.size(),
+				100.0 * a_t.relativeHalfWidth, 100.0 * a_t.confidence, rows.empty() ? "only groups" : rows, open.size() > 6 ? ", ..." : "");
 		}
 
 		std::vector<std::string> Strings(const json& a_value, std::string_view a_key, std::string& a_error)
@@ -273,13 +269,15 @@ namespace GpuCounters::Trace
 				a_out.metricGroups = { { "time", kTimeMetrics } };
 			}
 			a_out.name = name;
-			const auto number = [&](const char* a_key, auto& a_field) {
-				if (a_value.contains(a_key)) {
-					if (!a_value[a_key].is_number_unsigned())
-						a_error = std::format("'{}' must be a whole number", a_key);
-					else
-						a_field = a_value[a_key].get<std::remove_reference_t<decltype(a_field)>>();
-				}
+			const auto number = [&]<class T>(const char* a_key, T& a_field) {
+				constexpr bool real = std::is_floating_point_v<T>;
+				const auto found = a_value.find(a_key);
+				if (found == a_value.end())
+					return;
+				if (real ? found->is_number() : found->is_number_unsigned())
+					a_field = found->template get<T>();
+				else
+					a_error = std::format("'{}' must be a {}", a_key, real ? "number" : "whole number");
 			};
 			if (a_value.contains("description") && a_value["description"].is_string())
 				a_out.description = a_value["description"].get<std::string>();
@@ -311,14 +309,6 @@ namespace GpuCounters::Trace
 				auto added = Groups(a_value["addGroups"], "addGroups", a_error);
 				a_out.groups.insert(a_out.groups.begin(), added.begin(), added.end());
 			}
-			const auto real = [&](const char* a_key, double& a_field) {
-				if (a_value.contains(a_key)) {
-					if (!a_value[a_key].is_number())
-						a_error = std::format("'{}' must be a number", a_key);
-					else
-						a_field = a_value[a_key].get<double>();
-				}
-			};
 			if (a_value.contains("source")) {
 				const auto text = a_value["source"].is_string() ? a_value["source"].get<std::string>() : std::string{};
 				if (text == "nvperf")
@@ -331,9 +321,9 @@ namespace GpuCounters::Trace
 			number("samples", a_out.samples);
 			number("repeats", a_out.repeats);
 			number("startFrame", a_out.startFrame);
-			real("confidence", a_out.confidence);
-			real("relativeHalfWidth", a_out.relativeHalfWidth);
-			real("absoluteHalfWidthUs", a_out.absoluteHalfWidthUs);
+			number("confidence", a_out.confidence);
+			number("relativeHalfWidth", a_out.relativeHalfWidth);
+			number("absoluteHalfWidthUs", a_out.absoluteHalfWidthUs);
 			number("minSamples", a_out.minSamples);
 			number("maxSamples", a_out.maxSamples);
 			number("maxRepeats", a_out.maxRepeats);
@@ -444,7 +434,7 @@ namespace GpuCounters::Trace
 			return a_values.size() % 2 ? a_values[mid] : 0.5 * (a_values[mid - 1] + a_values[mid]);
 		}
 
-		// A metric label as a report column: the unit suffixes the metric kinds add, shortened.
+		// A metric label shortened for a report column.
 		std::string ShortLabel(std::string a_label)
 		{
 			static const std::pair<std::string_view, std::string_view> kSuffixes[] = {
@@ -531,15 +521,14 @@ namespace GpuCounters::Trace
 				{ "baseline", a_report.baseline ? a_report.baseline->label : std::string{} } };
 		}
 
-		// The capture plan of a trace: its template's metric groups, each repeats times, in that order (a repeat of every group
-		// before the next repeat, so a slow drift spreads over every group alike).
+		// The plan repeats every metric group once before the next repeat, so a slow drift spreads over the groups alike.
 		struct Planned
 		{
 			std::size_t group = 0;
 			std::uint32_t repeat = 0;
 		};
 
-		// Set by OnGameLoaded, taken at the next present (the start a headless trace's startFrame counts from).
+		// Taken at the next present.
 		std::atomic<bool> g_gameLoaded{ false };
 
 		struct Request
@@ -563,24 +552,24 @@ namespace GpuCounters::Trace
 			Request request;
 			std::vector<Planned> plan;
 			std::size_t next = 0;                                                               // the plan's capture in flight or next
-			std::uint64_t captureId = 0;                                                        // in flight: the NvPerf capture's id (0: none)
+			std::uint64_t captureId = 0;                                                        // in flight (0: none)
 			std::uint32_t retries = 0;                                                          // of the plan's current capture
-			std::uint64_t holdUntil = 0;                                                        // no capture is queued before this present (the profiler finishing a failed one)
-			std::uint64_t gameLoadedAt = 0;                                                     // the first present after the last game load (0: none yet)
-			std::uint64_t firstDelay = 0;                                                       // the first capture's delay
+			std::uint64_t holdUntil = 0;                                                        // no capture is queued before this present
+			std::uint64_t gameLoadedAt = 0;                                                     // the first present after the last load (0: none)
+			std::uint64_t firstDelay = 0;                                                       // the present of the first capture
 			std::vector<std::pair<std::size_t, std::shared_ptr<const CaptureResult>>> results;  // with their metric group
 			std::uint32_t failed = 0;
 			std::vector<std::string> warnings;
-			std::uint32_t rounds = 0;  // NvPerf: rounds planned (repeats, then one per convergence check that fell short)
+			std::uint32_t rounds = 0;  // NvPerf: rounds planned
 
-			// A timestamp trace's samples: one series per range (and queue), a value per frame sampled.
+			// One per range and queue, with a value per sampled frame.
 			struct Series
 			{
 				std::string name, queue, group;
-				std::string range;  // the range's name without its queue, which the filters match. Empty for a span
+				std::string range;  // the name without its queue, for the filters. Empty for a span
 				bool graphics = true;
-				bool nested = false;    // a part of a pass (inside its range): out of the frame total, which its pass already counts
-				bool replayed = false;  // seen in a kept recording's own queries
+				bool nested = false;    // a part of a pass
+				bool replayed = false;  // from a kept recording
 				std::vector<double> times;
 				std::vector<std::uint16_t> occurrences;
 			};
@@ -588,7 +577,7 @@ namespace GpuCounters::Trace
 			{
 				enum class Phase
 				{
-					Waiting,  // for the game, the graph's rebuild with recording timestamps
+					Waiting,  // for the game and the graph's rebuild
 					Settling,
 					Sampling,
 				};
@@ -598,7 +587,7 @@ namespace GpuCounters::Trace
 				std::uint64_t samplingStart = 0, lastPresent = 0;
 				std::map<std::string, std::size_t> index;
 				std::vector<Series> series;
-				std::vector<double> totals;  // per frame sampled: the graphics queue's selected ranges
+				std::vector<double> totals;  // per sampled frame: the graphics queue's selected ranges
 				std::uint32_t frames = 0, untimed = 0, dropped = 0, sinceCheck = 0;
 			} timestamps;
 		};
@@ -652,7 +641,6 @@ namespace GpuCounters::Trace
 			status.targetRelativeHalfWidth = t.relativeHalfWidth;
 		}
 
-		/// The merged report of the trace's captures.
 		Report BuildReport(const Runner& a_runner)
 		{
 			const auto& t = a_runner.request.t;
@@ -678,7 +666,7 @@ namespace GpuCounters::Trace
 				std::uint32_t measured = 0;
 			};
 			std::map<std::string, Accumulated> byName;
-			// Each group's time per sample (its rows summed; "other" the ungrouped ones), for its own statistics.
+			// Each group's time per sample, for its statistics. "other" has the ungrouped rows.
 			std::map<std::string, std::vector<double>> groupTimes;
 			std::set<std::string> otherQueue, unsupported;
 			std::uint64_t droppedRanges = 0;
@@ -697,7 +685,7 @@ namespace GpuCounters::Trace
 				for (std::size_t m = 0; m < metrics.size(); ++m)
 					if (detail::IsTimeMetric(metrics[m]))
 						timeIndex = m;
-				// Per sample: each range's summed time and occurrences, its counters summed and its rates time-weighted.
+				// Counters are summed and rates weighted by time.
 				struct PerSample
 				{
 					double time = 0.0, occurrences = 0.0;
@@ -723,7 +711,6 @@ namespace GpuCounters::Trace
 						entry.weights[m] += weight;
 					}
 				}
-				// A sample whose frame total is far from the capture's median is a hitch, not the frame being measured.
 				std::vector<double> totals;
 				for (const auto& sample : samples) {
 					double total = 0.0;
@@ -792,29 +779,23 @@ namespace GpuCounters::Trace
 			}
 			std::ranges::sort(report.rows, [](const Row& a, const Row& b) { return a.timeUs > b.timeUs; });
 
-			for (const auto& group : t.groups) {
-				GroupRow entry{ group.name };
+			const auto addGroup = [&](const std::string& a_name, std::string_view a_rowsGroup) {
+				GroupRow entry{ a_name };
 				for (const auto& row : report.rows)
-					if (row.group == group.name) {
+					if (row.group == a_rowsGroup) {
 						entry.timeUs += row.timeUs;
 						++entry.ranges;
 					}
-				entry.stats = Summarize(groupTimes[group.name], t);
-				if (entry.ranges)
-					report.groups.push_back(std::move(entry));
-			}
-			if (!t.groups.empty()) {
-				GroupRow other{ "other" };
-				for (const auto& row : report.rows)
-					if (row.group.empty()) {
-						other.timeUs += row.timeUs;
-						++other.ranges;
-					}
-				other.stats = Summarize(groupTimes["other"], t);
-				if (other.ranges)
-					report.groups.push_back(std::move(other));
-			}
-			// The target is the report's only when the trace captured until it (maxRepeats); the intervals are there either way.
+				if (!entry.ranges)
+					return;
+				entry.stats = Summarize(groupTimes[a_name], t);
+				report.groups.push_back(std::move(entry));
+			};
+			for (const auto& group : t.groups)
+				addGroup(group.name, group.name);
+			if (!t.groups.empty())
+				addGroup("other", {});
+			// The report states a target only when the trace captured until it.
 			report.timingSource = TimingSource::NvPerf;
 			if (t.maxRepeats > t.repeats) {
 				report.confidence = t.confidence;
@@ -822,14 +803,9 @@ namespace GpuCounters::Trace
 			}
 			report.converged = CheckConvergence(report).All();
 
-			// What the captures could not see, or saw unreliably.
-			if (!otherQueue.empty()) {
-				std::string names;
-				for (const auto& name : otherQueue)
-					names += std::format("{}{}", names.empty() ? "" : ", ", name);
-				report.warnings.push_back(std::format("{} selected passes ran on the compute or copy queue and are not measured: {}",
-					otherQueue.size(), names));
-			}
+			if (!otherQueue.empty())
+				report.warnings.push_back(std::format("{} selected passes ran on the compute or copy queue and are not measured: {}", otherQueue.size(),
+					otherQueue | std::views::join_with(std::string_view(", ")) | std::ranges::to<std::string>()));
 			for (const auto& metric : unsupported)
 				report.warnings.push_back(std::format("unavailable on this GPU: {}", metric));
 			for (const auto& filter : t.ranges)
@@ -847,12 +823,8 @@ namespace GpuCounters::Trace
 					unstable += std::format("{}{} ({:.0f}-{:.0f} us)", unstable.empty() ? "" : ", ", row.name, row.timeMinUs, row.timeMaxUs);
 			if (unstableCount)
 				report.warnings.push_back(std::format("{} rows vary by more than half their median across samples: {}{}", unstableCount, unstable, unstableCount > 6 ? ", ..." : ""));
-			if (t.maxRepeats > t.repeats && !report.converged) {
-				std::size_t open = 0;
-				const auto rows = Unconverged(report, open);
-				report.warnings.push_back(std::format("not converged after {} rounds ({} rows open, +/-{:.1f}% at {:.0f}% confidence asked): {}{}", a_runner.rounds, open,
-					100.0 * t.relativeHalfWidth, 100.0 * t.confidence, rows.empty() ? "only groups" : rows, open > 6 ? ", ..." : ""));
-			}
+			if (t.maxRepeats > t.repeats && !report.converged)
+				report.warnings.push_back(Unconverged(report, t, std::format("{} rounds", a_runner.rounds)));
 			report.success = !report.rows.empty();
 			if (!report.success)
 				report.error = a_runner.results.empty() ? "every capture failed" : "no range was measured";
@@ -865,7 +837,7 @@ namespace GpuCounters::Trace
 			                                                                                                     "copy";
 		}
 
-		/// One frame of a timestamp trace into its series: each selected range's time summed over its occurrences (0 without one).
+		/// Adds a frame to the series: each selected range's time over all its occurrences, 0 without one.
 		void AddTimestampFrame(Runner& a_runner, const Timestamps::Frame& a_frame)
 		{
 			const auto& t = a_runner.request.t;
@@ -893,7 +865,6 @@ namespace GpuCounters::Trace
 					continue;
 				const bool graphics = range.queue == Timestamps::Queue::Graphics;
 				const auto key = graphics ? range.name : std::format("{} [{}]", range.name, QueueName(range.queue));
-				// Another queue's ticks overlap the graphics queue's work: its rows stay out of the groups and the total.
 				const auto at = addSeries(key, range.name, range.queue, range.nested, graphics ? GroupOf(t, range.name) : std::string{});
 				auto& [time, occurrences] = current[at];
 				time += range.us;
@@ -912,7 +883,6 @@ namespace GpuCounters::Trace
 			++run.frames;
 		}
 
-		/// A timestamp trace's report: its series with hitch frames left out.
 		Report BuildTimestampReport(const Runner& a_runner)
 		{
 			const auto& t = a_runner.request.t;
@@ -928,7 +898,6 @@ namespace GpuCounters::Trace
 			report.droppedFrames = run.dropped;
 			report.warnings = a_runner.warnings;
 
-			// A frame whose total is far from the median's is a hitch (a pipeline compile, a streaming spike), as in a capture.
 			const double median = Median(run.totals);
 			std::vector<std::uint8_t> kept(run.frames, 1);
 			for (std::uint32_t f = 0; f < run.frames; ++f)
@@ -954,7 +923,7 @@ namespace GpuCounters::Trace
 					sums[i] += a_times[i];
 			};
 			const auto groupOf = [](const auto& a_entry) { return a_entry.group.empty() ? std::string("other") : a_entry.group; };
-			// The groups with a whole pass. They leave out parts of passes, whose time the passes already hold.
+			// Groups with a whole pass leave out parts of passes, whose time the passes already hold.
 			std::set<std::string> passGroups;
 			for (const auto& series : run.series)
 				if (series.graphics && !series.nested)
@@ -993,7 +962,7 @@ namespace GpuCounters::Trace
 			}
 			std::ranges::sort(report.rows, [](const Row& a, const Row& b) { return a.timeUs > b.timeUs; });
 
-			auto groupNames = std::vector<std::string>{};
+			std::vector<std::string> groupNames;
 			for (const auto& group : t.groups)
 				groupNames.push_back(group.name);
 			if (!t.groups.empty())
@@ -1027,12 +996,8 @@ namespace GpuCounters::Trace
 				report.warnings.push_back(std::format("{} frames dropped: their epochs did not all come back", run.dropped));
 			if (run.untimed)
 				report.warnings.push_back(std::format("{} frames carried no timestamps and were skipped", run.untimed));
-			if (!report.converged) {
-				std::size_t open = 0;
-				const auto rows = Unconverged(report, open);
-				report.warnings.push_back(std::format("not converged after {} frames ({} rows open, +/-{:.1f}% at {:.0f}% confidence asked): {}{}", run.frames, open,
-					100.0 * t.relativeHalfWidth, 100.0 * t.confidence, rows.empty() ? "only groups" : rows, open > 6 ? ", ..." : ""));
-			}
+			if (!report.converged)
+				report.warnings.push_back(Unconverged(report, t, std::format("{} frames", run.frames)));
 			report.success = !report.rows.empty();
 			if (!report.success)
 				report.error = run.frames ? "no selected range was timestamped" : "no frame was sampled";
@@ -1059,7 +1024,7 @@ namespace GpuCounters::Trace
 			std::istringstream lines(text);
 			for (std::string line; std::getline(lines, line);)
 				logger::info("[GpuCounters] {}", line);
-			// A trace that failed or was cancelled leaves the last good report of its label.
+			// A failed or cancelled trace leaves the last good report of its label.
 			if (report.success) {
 				std::error_code ec;
 				const auto directory = ReportDirectory();
@@ -1077,7 +1042,7 @@ namespace GpuCounters::Trace
 			auto published = std::make_shared<const Report>(std::move(report));
 			a_runner.active = false;
 			a_runner.captureId = 0;
-			// The report first: a client that polls the status asks for the result as soon as it reads done.
+			// Before the status: a client that polls asks for the result as soon as it reads done.
 			{
 				std::lock_guard lock(a_runner.mutex);
 				a_runner.latest = published;
@@ -1085,7 +1050,6 @@ namespace GpuCounters::Trace
 			SetStatus(a_runner, published->success ? State::Done : State::Failed, published->error);
 		}
 
-		// Queues the plan's next capture through the capture front end; false while it is busy with another.
 		void QueueNext(Runner& a_runner, std::uint64_t a_presents)
 		{
 			const auto& t = a_runner.request.t;
@@ -1108,7 +1072,7 @@ namespace GpuCounters::Trace
 				return;
 			}
 			if (error.find("in progress") != std::string::npos)
-				return;  // another capture (the panel's): the trace waits for it
+				return;  // wait for the panel's capture
 			a_runner.warnings.push_back(std::format("capture {} ({}) could not start: {}", a_runner.next + 1, t.metricGroups[planned.group].name, error));
 			++a_runner.failed;
 			++a_runner.next;
@@ -1132,7 +1096,7 @@ namespace GpuCounters::Trace
 			a_runner.failed = 0;
 			a_runner.warnings.clear();
 			a_runner.timestamps = {};
-			a_runner.firstDelay = a_runner.request.headless ? 0 : a_presents;  // headless: set once a game loaded (OnPresentEnd)
+			a_runner.firstDelay = a_runner.request.headless ? 0 : a_presents;  // headless: set by WaitForGame
 			a_runner.active = true;
 			const auto ranges = t.ranges.empty() ? std::string("every outermost") : std::to_string(t.ranges.size());
 			if (t.timingSource == TimingSource::Timestamps)
@@ -1145,7 +1109,7 @@ namespace GpuCounters::Trace
 					ranges);
 		}
 
-		/// A headless trace starts startFrame presents after a game loaded (firstDelay): false while no game has.
+		/// False while a headless trace has no loaded game yet.
 		bool WaitForGame(Runner& a_runner)
 		{
 			if (!a_runner.request.headless || a_runner.firstDelay)
@@ -1160,8 +1124,7 @@ namespace GpuCounters::Trace
 			return true;
 		}
 
-		/// NvPerf convergence (maxRepeats > repeats): once the planned captures are done, whether another round is planned, for a
-		/// row or group whose time has not converged.
+		/// After the planned captures: plans another round while a row or group has not converged and maxRepeats allows it.
 		bool PlanAnotherRound(Runner& a_runner)
 		{
 			const auto& t = a_runner.request.t;
@@ -1184,13 +1147,12 @@ namespace GpuCounters::Trace
 			return true;
 		}
 
-		/// A timestamp trace's step, each present: start collecting, wait for the game and the rebuild, settle, then sample every
-		/// frame until it converges (checked every kCheckFrames frames), maxSamples frames or timeoutFrames presents.
+		/// A timestamp trace's step, each present.
 		void AdvanceTimestamps(Runner& a_runner, std::uint64_t a_presents)
 		{
-			// A check summarizes every series (sorts included): every kCheckFrames frames, or every tenth of the frames so far.
+			// A check sorts every series, so it runs every kCheckFrames frames or tenth of the frames so far, whichever is more.
 			static constexpr std::uint32_t kCheckFrames = 30;
-			static constexpr std::uint64_t kNoFramesLimit = 600;  // presents sampling may see no timed frame before the trace fails
+			static constexpr std::uint64_t kNoFramesLimit = 600;  // presents without a timed frame before the trace fails
 			const auto& t = a_runner.request.t;
 			auto& run = a_runner.timestamps;
 			run.lastPresent = a_presents;
@@ -1269,14 +1231,13 @@ namespace GpuCounters::Trace
 			return std::nullopt;
 		}
 
-		// CS_NVPERF_TEMPLATE: once the profiler can run (after the render graph registered its device).
 		void HandleEnvironment(Runner& a_runner)
 		{
 			if (a_runner.environmentHandled || !EnvironmentRequested())
 				return;
 			const auto name = Switches::Value("CS_NVPERF_TEMPLATE");
 			auto t = FindTemplate(name);
-			// A timestamp trace needs no profiler: only an NvPerf one waits for Probe (the graph's registration).
+			// Only an NvPerf trace needs the profiler, which waits for the graph's registration.
 			if (t && t->timingSource == TimingSource::NvPerf && !Probe()) {
 				const auto device = GetDeviceInfo();
 				if (device.probed || !device.built) {
@@ -1635,10 +1596,10 @@ namespace GpuCounters::Trace
 				runner.retries = 0;
 				++runner.next;
 			} else if (result->error.find("still finishing") != std::string::npos) {
-				// The profiler is draining the capture before (it failed or was cancelled armed): the same capture again once it has.
+				// The profiler still drains the capture before: the same capture again.
 				runner.holdUntil = a_presents + 30;
 			} else if (result->error != "cancelled" && runner.retries < 2) {
-				// The profiler's failures are mostly transient (a pass the GPU reset, a frame without the ranges): again.
+				// Most failures are transient (a pass the GPU reset, a frame without the ranges).
 				++runner.retries;
 				runner.holdUntil = a_presents + 30;
 				runner.warnings.push_back(std::format("capture {} ({}) failed and was retried: {}", runner.next + 1, groupName, result->error));

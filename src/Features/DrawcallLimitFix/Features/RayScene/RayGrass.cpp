@@ -1,5 +1,3 @@
-// Grass in the ray scene: a structure per grass mesh, and the pass that makes instances of the clusters around the eye.
-
 #include "SceneRenderer/Render/Main/Resources.h"
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayGrass.h"
@@ -27,7 +25,6 @@
 
 namespace DCLF::Features::RayScene
 {
-	// A name of its own, because a unity build puts other files' anonymous namespaces beside this one.
 	namespace GrassSet
 	{
 		constexpr std::uint32_t kGroup = 64;
@@ -44,7 +41,6 @@ namespace DCLF::Features::RayScene
 			return given;
 		}
 
-		/** @brief RayGrassCS.hlsl's constants. */
 		struct Constants
 		{
 			RenderGraph::BufferRef draw;
@@ -103,7 +99,6 @@ namespace DCLF::Features::RayScene
 				a_builder.PreferQueue(org::QueueKind::Graphics);
 				const auto& resources = *state->resources;
 				const auto& tables = *state->tables;
-				// Read through the draw row's refs.
 				(void)a_builder.ShaderResource(tables.draw);
 				(void)a_builder.ShaderResource(*tables.instances);
 				(void)a_builder.ShaderResource(*tables.owners);
@@ -168,11 +163,7 @@ namespace DCLF::Features::RayScene
 			auto tables = Grass::SharedTablesOf(a_setup.scene);
 			if (!resources || !tables || !tables->drawRef)
 				return nullptr;
-			auto state = std::make_shared<State>();
-			state->resources = std::move(resources);
-			state->tables = std::move(tables);
-			state->program = kProgram.Get();
-			return state;
+			return std::make_shared<State>(State{ std::move(resources), std::move(tables), kProgram.Get() });
 		}
 
 		std::shared_ptr<org::RenderPass> Make(const Api::PassContext& a_context)

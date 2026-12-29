@@ -1,10 +1,7 @@
-// Drawcall Limit Fix. The positions of one vertex buffer of a deformed object for the ray scene (RayBodies.cpp): the bones blended as the
-// vertex stages blend them (Lighting.hlsl, Effect.hlsl), or the uploaded positions of a face. They are in the space of the object's
-// placement, so its instance places them like any other mesh.
-//
-// A tree's vertices sway as Lighting.hlsl's GetTreeShiftVector has them, before the bones. LOD land is lowered around the loaded cells
-// as LodLandscape.hlsli does it.
-//
+// The positions of one vertex buffer of a deformed object for the ray scene (RayBodies.cpp), in the space of the object's placement: the bones
+// blended as Lighting.hlsl and Effect.hlsl blend them, or the uploaded positions of a face.
+// A tree's vertices sway before the bones (Lighting.hlsl, GetTreeShiftVector). LOD land is lowered around the loaded cells as LodLandscape.hlsli
+// does it.
 
 #define DCLF_PULLED_VERTICES
 #define SKINNED_OBJECT_PALETTES
@@ -59,7 +56,7 @@ static StructuredBuffer<float4> DCLFPalettes = ResourceDescriptorHeap[PalettesIn
 static const uint kPositionBytes = 12;  // Mirrors BodyBuilds::kPositionBytes
 static const uint kStreamBytes = 16;    // Mirrors kStreamVertexBytes
 
-// How far the wind moves a vertex along its normal (Lighting.hlsl, GetTreeShiftVector).
+// Along its normal, as Lighting.hlsl's GetTreeShiftVector.
 float Sway(float3 a_position, float a_weight)
 {
 	StructuredBuffer<ShadingRow> shading = ResourceDescriptorHeap[ShadingIndex];

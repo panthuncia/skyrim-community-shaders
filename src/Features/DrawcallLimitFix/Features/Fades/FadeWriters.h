@@ -1,8 +1,7 @@
 #pragma once
 
-// Hooks that make DCLF the only writer of fade state on the roots it lists.
-// The engine's fade writers skip those roots, and the GPU's results are written back at Main::Update's entry.
-// The animation job's fade updates are queued so FadeStateCS can repeat them. The game half drains them into its ticket.
+// Hooks that make DCLF the only writer of the fades on the roots it lists. The animation job's fade updates are queued for FadeStateCS
+// to repeat.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeRecords.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -20,17 +19,14 @@ namespace SceneRenderer::SceneCapture
 
 namespace DCLF::Features::Fades
 {
-	/** @brief Main thread, at Main::Update's entry. Publishes the writer tables, then writes the fade stores back. */
+	/** @brief Main thread, at Main::Update's entry. */
 	void WriteFadeWriters();
 	/**
-	 * @brief Whether DCLF is the node's only fade writer this frame, as it is for every listed root. The main thread and the engine's own jobs, which the published
-	 * tables are kept for. The engine's fade update and OnVisible skip their stores on such nodes.
+	 * @brief Whether a_node is a listed root, whose fade only DCLF writes. The main thread and the engine's own jobs, for which the published
+	 * tables are kept.
 	 */
 	bool FadeWrittenByDclf(const void* a_node);
-	/**
-	 * @brief Whether a_node is a listed root that shows nothing at the fade the write-back last left on it. A fade's start and end are
-	 * both events, so the node follows the fade stage by the event's way back. Main thread, where the scene is read.
-	 */
+	/** @brief Main thread. Whether a_node is a listed root that shows nothing at the fade the write-back last left on it. */
 	bool WrittenFadeHides(const RE::NiAVObject& a_node);
 	/** @brief Engine fade writes skipped since the last call. */
 	struct FadeWriterCounts
@@ -39,13 +35,12 @@ namespace DCLF::Features::Fades
 		std::size_t roots = 0;  // roots in the writer set
 	};
 	FadeWriterCounts TakeFadeWriterCounts();
-	/** @brief Like TakeFadeWriterCounts but does not reset. Any thread. */
+	/** @brief Any thread. Does not reset the counts. */
 	FadeWriterCounts PeekFadeWriterCounts();
 
 	/**
-	 * @brief One animation-job fade update, resolved against the writer tables. Readers of other tables accept the slot only
-	 * if the node and generation still match there, which avoids a hash lookup. A folded batch holds each root once, with the
-	 * updates it stands for.
+	 * @brief One fade update of the animation job, with the root's slot in the writer tables. Readers of other tables take the slot only if the
+	 * node and generation still match there. A folded batch holds each root once.
 	 */
 	struct AnimatedFadeRoot
 	{
@@ -54,10 +49,7 @@ namespace DCLF::Features::Fades
 		std::uint32_t generation = 0;
 		std::uint32_t updates = 1;
 	};
-	/**
-	 * @brief The animation job's fade updates of one game update, or of several when a ticket no render took folds into the next.
-	 * The game half drains them into its ticket (TicketPart::AnimatedFades); the render side reads the ticket's copy. Immutable.
-	 */
+	/** @brief The animation job's fade updates of one game update, or of several when a ticket no render took folds into the next. */
 	struct AnimatedBatch
 	{
 		std::vector<AnimatedFadeRoot> roots;
@@ -65,28 +57,25 @@ namespace DCLF::Features::Fades
 		std::uint64_t serial = 0;  // grows with each batch, folds included
 	};
 	/**
-	 * @brief Render side. The rendered ticket's batch, or null when there is none or this render or an earlier one took it (a repeat).
-	 * FadeStateCS's commit and the CPU fade stage's kick both ask, and the first one in a frame gets it.
+	 * @brief Render side. The rendered ticket's batch, or null when this render or an earlier one took it. FadeStateCS's commit and the CPU
+	 * stage's kick both ask, and the first one gets it.
 	 */
 	std::shared_ptr<const AnimatedBatch> TakeAnimatedBatch();
-	/** @brief Render side. Keeps the batch so the CPU stage's observer frame can step it a frame later. */
+	/** @brief Render side. The CPU stage's observer frame steps the batch a frame later. */
 	void KeepAnimatedBatchForObserver(std::shared_ptr<const AnimatedBatch> a_batch);
 	std::shared_ptr<const AnimatedBatch> TakeObserverAnimatedBatch();
-	/** @brief The batch's updates counted per root slot of the frame's tables. Slots are sorted and unique. */
+	/** @brief A batch's updates per root slot of the frame's tables. Slots are sorted and unique. */
 	struct AnimatedStamps
 	{
 		std::vector<std::uint32_t> slots;
 		std::vector<std::uint32_t> counts;  // per entry of slots
 	};
-	/**
-	 * @brief Counts a_roots per slot of the frame's tables, into a_stamps. A slot counts only if the tables still list the same node at
-	 * the same generation, since the slots were resolved against the writer tables. Render side.
-	 */
+	/** @brief Render side. Leaves out slots whose node or generation the frame's tables no longer list. */
 	void CountAnimatedRoots(std::span<const AnimatedFadeRoot> a_roots, AnimatedStamps& a_stamps);
 
 	/**
-	 * @brief Distance at which the engine's fade value drops below OnVisible's fade-out threshold.
-	 * Positive values scale with the camera's LOD factor. Negative values have a constant folded in. 0 means never by distance.
+	 * @brief The distance at which the engine's fade value falls below the fade-out threshold. Positive values scale with the camera's LOD
+	 * factor, negative ones have a constant folded in, and 0 means never.
 	 */
 	float FadeDistanceOf(const SceneCapture::NodeRecord& a_root);
 }

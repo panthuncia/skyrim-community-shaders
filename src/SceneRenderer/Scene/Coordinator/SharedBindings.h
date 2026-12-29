@@ -1,6 +1,5 @@
 #pragma once
 
-// The coordinator's shared texture bindings: projected textures, technique shadow masks and shadow textures.
 // Scene lane only, except the replies queue, which the import lane fills.
 
 #include <array>
@@ -21,10 +20,8 @@
 namespace SceneRenderer
 {
 	/**
-	 * @brief The texture bindings every record or pipeline shares, made by the scene work as MaterialBindings makes the material slots'.
-	 *
-	 * Each is requested where its need arises and answered as an event into `replies`, which the next pass drains. A view answered
-	 * before resolves at once. The entries live in the lookups. This holds only what is not published.
+	 * @brief The texture bindings that records and pipelines share: projected textures, technique shadow masks and shadow textures. Answers
+	 * arrive as events in `replies` for the next pass. The entries live in the lookups. This holds only what is not published.
 	 */
 	struct SharedBindings
 	{
@@ -37,7 +34,7 @@ namespace SceneRenderer
 		};
 		static constexpr std::array<const char*, kKinds> kKindNames{ "projected", "shadow masks", "shadow textures" };
 
-		/** @brief As a native ProjectedUV draw bound them, each referenced. */
+		/** @brief As a native ProjectedUV draw bound them. */
 		struct ProjectedCapture
 		{
 			std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 4> views;
@@ -47,51 +44,46 @@ namespace SceneRenderer
 			std::weak_ptr<const void> owner;
 			std::uint32_t index = Lookups::kNone;
 		};
-		/** @brief What the lookups' mask entry was resolved for. */
 		struct Mask
 		{
-			bool wanted = false;   // the technique binds a mask
-			bool settled = false;  // answered (resolved or rejected: an engine target's view is not retried) or binding none: not looked up again
+			bool wanted = false;   // the technique binds one
+			bool settled = false;  // answered, or binds none. A rejected engine target is not retried
 			bool listed = false;   // on `dirty`
 		};
-		/** @brief Answered entries stand until the view's import is superseded or, for a rejected one, its texture loads after all. */
+		/** @brief An answer stands until the view's import is superseded or a rejected texture loads after all. */
 		struct ShadowTexture
 		{
 			bool pending = true;
 		};
 		struct Stats
 		{
-			std::array<std::uint64_t, kKinds> requested{};  // views asked of the import lane, by the first kind that asked
-			std::array<std::uint64_t, kKinds> answered{};   // their answers drained, by every kind that waited on the view
+			std::array<std::uint64_t, kKinds> requested{};  // by the first kind that asked
+			std::array<std::uint64_t, kKinds> answered{};   // drained, by every kind that waited on the view
 			std::array<std::uint64_t, kKinds> rejected{};
-			std::array<std::uint64_t, kKinds> cached{};  // views served from an answer kept (this one's or the material bindings')
+			std::array<std::uint64_t, kKinds> cached{};  // served from a kept answer
 			std::uint64_t stale = 0;                     // answers to a request made before a reset
 			std::uint64_t shadowAdded = 0, shadowRemoved = 0;
-			std::uint64_t projectedCaptures = 0;  // new captures taken by the scene work
-			std::uint64_t masksHeld = 0;          // a resolved mask kept while its new view is asked for
-			std::uint64_t masksUnheld = 0;        // a row's mask view not the frame's (FrameGlobals::shadowMaskHeld): asked for unheld
-			std::uint64_t fixedPublished = 0;     // new fixed bindings taken
+			std::uint64_t projectedCaptures = 0;  // new ones taken
+			std::uint64_t masksHeld = 0;          // kept while its new view is asked for
+			std::uint64_t masksUnheld = 0;        // not the frame's mask (FrameGlobals::shadowMaskHeld), so asked for unheld
+			std::uint64_t fixedPublished = 0;     // new ones taken
 			std::uint64_t writtenShared = 0, writtenMasks = 0, writtenShadow = 0;
 		};
 
-		std::shared_ptr<const ProjectedCapture> projectedSeen;  // the Channels::projectedPosted capture last seen
-		std::uint32_t projectedPending = 0;                     // bit per texture: its view asked for
+		std::shared_ptr<const ProjectedCapture> projectedSeen;  // the last seen
+		std::uint32_t projectedPending = 0;                     // a bit per texture asked for
 		std::shared_ptr<const DCLF::GpuTextures::FixedBindings> fixed;
-		bool sharedChanged = false;  // a shared entry's owner changed since the binding block was sealed
+		bool sharedChanged = false;  // since the binding block was sealed
 		std::vector<Mask> masks;
-		// The masks to look up this pass, each once. Everything else stands while the witnesses below stand.
+		// The masks to look up this pass, each once.
 		std::vector<std::uint32_t> dirty;
-		std::vector<std::uint64_t> usedSeen;       // the used pipelines as the last pass saw them
+		std::vector<std::uint64_t> usedSeen;       // the used pipelines at the last pass
 		std::vector<std::uint32_t> techniqueSeen;  // each technique row's bindingVersion then
-		std::uint64_t relocationCursor = 0;        // GpuTextures::RelocatedViews' cursor
+		std::uint64_t relocationCursor = 0;        // into GpuTextures::RelocatedViews
 		void MarkMask(std::uint32_t a_slot)
 		{
-			if (masks.size() <= a_slot)
-				masks.resize(std::size_t(a_slot) + 1);
-			if (!masks[a_slot].listed) {
-				masks[a_slot].listed = true;
+			if (!std::exchange(GrownTo(masks, a_slot).listed, true))
 				dirty.push_back(a_slot);
-			}
 		}
 		struct Work
 		{
@@ -99,13 +91,13 @@ namespace SceneRenderer
 		} work;
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, ShadowTexture> shadowTextures;
 		std::uint32_t shadowPending = 0;
-		// With the kinds waiting on each, one bit per Kind.
+		// With a bit per Kind that waits on it.
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, std::uint32_t> inFlight;
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, Cached> cache;
 		std::size_t cacheSweep = 0;
 		// Rejections included.
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, DCLF::GpuTextures::Binding> arrived;
-		std::uint64_t cookie = 1;                                      // the requests' since the last reset: an answer with another is stale
+		std::uint64_t cookie = 1;                                      // of the requests since the last reset
 		DCLF::GpuTextures::Replies replies{ &WakeSceneTextureReply };  // an answer wakes the scene pump
 		Stats stats;
 	};

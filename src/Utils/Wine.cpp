@@ -19,9 +19,7 @@ namespace Util::Wine
 			return length > 0 && length < sizeof(value) ? std::string(value, length) : std::string();
 		}
 
-		/**
-		 * @brief A host variable: Wine passes the host's XDG_* variables on as WINE_HOST_XDG_*, and others under their own name.
-		 */
+		/** @brief Wine passes the host's XDG_* variables on as WINE_HOST_XDG_*, and others under their own name. */
 		std::string HostVariable(const char* a_name)
 		{
 			if (auto value = Variable((std::string("WINE_HOST_") + a_name).c_str()); !value.empty())

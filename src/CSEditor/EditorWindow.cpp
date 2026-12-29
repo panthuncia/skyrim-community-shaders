@@ -560,7 +560,7 @@ void EditorWindow::OpenCellLighting(RE::TESObjectCELL* cell, bool notify)
 	if (!cell)
 		return;
 	if (!currentCellLightingWidget || currentCellLightingWidget->cell != cell) {
-		// The old widget's queued applies still use it, so it goes through their queue, after them.
+		// The old widget's queued applies still use it, so it goes after them.
 		if (currentCellLightingWidget)
 			GameThread::Write(GameWrite::kEditorReleaseWidget, [old = std::shared_ptr<CellLightingWidget>(std::move(currentCellLightingWidget))] {});
 		currentCellLightingWidget = std::make_unique<CellLightingWidget>(cell);
@@ -633,7 +633,7 @@ void EditorWindow::ShowViewportWindow()
 		data->DesiredSize.x = std::max(std::round(imageWidth + constraint.frameSize.x), minWidth);
 		data->DesiredSize.y = std::round((data->DesiredSize.x - constraint.frameSize.x) / aspectRatio + constraint.frameSize.y); }, &constraint);
 
-	// False while collapsed: nothing asks for the picture then, so its passes and memory go.
+	// False while collapsed: nothing asks for the picture then.
 	if (!Util::BeginWithRoundedClose(windowName, nullptr,
 			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
 		ImGui::End();
@@ -664,9 +664,8 @@ void EditorWindow::ShowViewportWindow()
 	ImGui::SetCursorScreenPos(imageRect.Min);
 	const ImVec2 imageSize = imageRect.GetSize();
 
-	// The viewer's passes read the back buffer after the game's interface and before ImGui draws onto it.
+	// Before ImGui draws onto the back buffer.
 	if (const auto picture = RenderGraph::Engine::UiTargets::Current().backBuffer) {
-		// Black until the viewer's passes run.
 		drawList->AddRectFilled(imageRect.Min, imageRect.Max, ImGui::GetColorU32(IM_COL32_BLACK));
 		TextureViewer::Image(picture, { .smooth = true }, imageSize.x);
 	} else {
@@ -1507,7 +1506,7 @@ void EditorWindow::UpdateOpenState()
 		if (std::exchange(returnToMenu, false))
 			globals::menu->Open();
 		overlayWeatherLockPending = false;
-		// Unlocked on the game thread, after a lock attempt that is still queued or running there.
+		// After a lock attempt that is still queued.
 		GameThread::Write(GameWrite::kEditorOverlayWeatherLock, [this] {
 			if (weatherLockedByOverlay.exchange(false))
 				UnlockWeather();
@@ -1527,7 +1526,7 @@ void EditorWindow::UpdateOpenState()
 				weatherWidget->cloudTextureCache.clear();
 	}
 
-	// The overlay's lock reads the sky, so it is tried on the game thread, one attempt queued at a time.
+	// The lock reads the sky, so it is tried on the game thread, one attempt at a time.
 	if (overlayWeatherLockPending && !overlayWeatherLockQueued.exchange(true))
 		GameThread::Write(GameWrite::kEditorOverlayWeatherLock, [this] {
 			// The editor may have closed since.
@@ -1543,7 +1542,7 @@ void EditorWindow::Draw()
 {
 	if (open) {
 		lightEditor.GatherLights();
-		// The viewport setting and HDR can change while the editor is open. Play Mode gives the game its input, so its menus show.
+		// Asked each frame: the viewport setting and HDR can change. Play Mode gives the game its input, so its menus show.
 		if (IsViewportActive() || previewMode == PreviewMode::PlayMode)
 			ShowGameMenus();
 		else
@@ -1870,11 +1869,7 @@ namespace
 		return g_weatherLockActive.load(std::memory_order_acquire) ? g_lockedWeather.load(std::memory_order_acquire) : nullptr;
 	}
 
-	/**
-	 * @brief Whether the player is in an interior cell. Entering one, the engine sets the cell's own weather (a sky-showing
-	 * interior such as Dragonsreach keeps the full sky, so its precipitation draws), and the lock stands aside until the player
-	 * is back outside, as a console-forced weather gives way to it.
-	 */
+	/** @brief Entering an interior, the engine sets the cell's own weather, and the lock stands aside until the player is outside again. */
 	bool PlayerInInterior()
 	{
 		const auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
@@ -1882,7 +1877,7 @@ namespace
 		return cell && cell->IsInteriorCell();
 	}
 
-	/** @brief The weather the lock holds now: null when unlocked or while the player is in an interior. Game thread. */
+	/** @brief Null when unlocked or while the player is in an interior. Game thread. */
 	RE::TESWeather* GetHeldLock()
 	{
 		auto* locked = GetActiveLock();
@@ -2178,7 +2173,7 @@ void EditorWindow::DropForms()
 	Published().Publish(std::make_shared<const GameView>());
 
 	lightEditor.DropForms();
-	// The steps hold forms, and the widgets they lead back to are gone.
+	// The steps hold forms, and their widgets are gone.
 	undoHistory.Forget("");
 	m_formList.rows.clear();
 	m_formList.usage.clear();
@@ -2200,7 +2195,7 @@ EditorWindow::GameView EditorWindow::PublishedGameView()
 
 void EditorWindow::InstallGameTick()
 {
-	// After the game-thread queue's tasks (added earlier), so the view a frame reads includes the writes it asked for.
+	// After the game-thread queue's tasks, so the view includes the writes a frame asked for.
 	if (!RenderGraph::Engine::MainTick::AddIdle("CS Editor's game side", [] {
 			auto* editor = GetSingleton();
 			MaintainWeatherLock();
@@ -2479,7 +2474,7 @@ bool EditorWindow::DrawGameHourSlider(const char* label, const char* format)
 	const auto view = PublishedGameView();
 	if (!view.hasCalendar)
 		return false;
-	// While dragging, the slider shows its own value: the published hour catches up at the next main tick.
+	// The published hour catches up at the next main tick.
 	float hour = gameHourDragging ? gameHourSlider : view.gameHour;
 	const bool changed = ImGui::SliderFloat(label, &hour, 0.0f, kGameHourMax, format);
 	gameHourDragging = ImGui::IsItemActive();
@@ -2534,8 +2529,7 @@ bool EditorWindow::DrawTimePauseToggle(const char* id, const ImVec2& size)
 	const bool clicked = DrawToggleIconButton(id, Icons::TI(ICON_TI_CLOCK_PAUSE), isPaused, pausedColor, buttonSize, glyphColor);
 	if (clicked) {
 		TogglePause();
-		// Only a pause the user just started becomes theirs. The pause lands on the game thread; it fails only without a
-		// calendar, and then the controls are not drawn.
+		// Only a pause the user just started becomes theirs. It fails only without a calendar, and then the controls are not drawn.
 		if (!isPaused)
 			SceneSettingsUI::ClaimTimePause();
 	}

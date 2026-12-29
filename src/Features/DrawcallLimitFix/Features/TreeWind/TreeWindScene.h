@@ -1,7 +1,5 @@
 #pragma once
 
-// Tree wind's scene resources. Included by the feature's sources that use them.
-
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWind.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 
@@ -26,43 +24,37 @@ namespace SceneRenderer::Api
 
 namespace DCLF::Features::TreeWind
 {
-	/**
-	 * @brief The trees' GPU state. Made once at setup, used on the render thread.
-	 * Without the program, the wind rows still exist and stay zero at t124, and the pass stays out of the graph.
-	 */
+	/** @brief The trees' GPU state. Render thread, made whole at setup. */
 	struct TreeWindScene
 	{
-		// Tree rows (the commits' uploads) and GPU-only clocks, by tree slot.
 		Draws::Versioned trees, treeClocks;
 		std::shared_ptr<org::Buffer> treeFrameBuffer;  // TreeWindFrameRow
-		// One wind buffer per render parity (FrameView::RenderSerial). The Z-prepass writes this render's and the draws read the other.
-		// A version TreeWindCS has not written yet (a growth's, zero-filled) is read through the version it last wrote for the parity
-		// (WindReadCarry), so a growth does not drop the trees to their listing's wind for a frame.
+		// One wind buffer per render parity (FrameView::RenderSerial): the Z-prepass writes this render's, and the draws read the other.
 		std::array<Draws::Versioned, 2> treeWindRows;
-		/** @brief The wind buffer render a_render's draws read, which the render before wrote. */
+		/** @brief What render a_render's draws read, which the render before wrote. */
 		const Draws::Versioned& WindReadBuffer(std::uint64_t a_render) const { return treeWindRows[(a_render + 1) & 1]; }
-		// Render thread. Per parity, the wind version TreeWindCS last wrote, held until it writes the parity again.
+		// Per parity, the wind version TreeWindCS last wrote, held until it writes the parity again.
 		std::array<org::services::NamedEntry, 2> windWritten;
 		/**
-		 * @brief Render thread. When a_adopted names a version of a_render's read wind that TreeWindCS has not written (a growth's,
-		 * zero-filled), the SRV of the version it last wrote for that parity: the wind the render before wrote. Otherwise 0.
+		 * @brief The SRV of the wind version last written for the read parity, while a_adopted names one TreeWindCS has not written (a growth's,
+		 * zero-filled). Otherwise 0. Without it a growth would drop the trees to their listing's wind for a frame.
 		 */
 		std::uint32_t WindReadCarry(const Draws::NamedVersions& a_adopted, std::uint64_t a_render) const
 		{
 			const auto& written = windWritten[(a_render + 1) & 1];
 			return written.version && a_adopted.Of(WindReadBuffer(a_render)).serial != written.serial ? written.srvIndex : 0u;
 		}
-		// Render thread. The clocks version TreeWindCS last stepped trees in. While the adopted one is another (a growth's, whose
-		// contents are undefined), it is held as clocksCarry for the render that reads it, and TreeWindCS takes each clock from it.
+		// The clocks version TreeWindCS last stepped trees in. While the adopted one is another (a growth's), it is held as clocksCarry, and
+		// TreeWindCS takes each clock from it.
 		org::services::NamedEntry clocksStepped, clocksCarry;
 		std::uint64_t clocksCarryRender = ~0ull;
 		org::services::FilledContents<> treesFilled;  // the tree rows' content epoch (SceneTables::treesContentEpoch)
-		/** @brief The tree rows' content epoch held by the version a_sealed names, ~0 for none. */
+		/** @brief ~0 when a_sealed's version holds none. */
 		std::uint64_t TreesContentEpoch(const Draws::NamedVersions& a_sealed) const { return treesFilled.Since(a_sealed.Of(trees)).value_or(~0ull); }
 		std::uint32_t treeCount = 0;
 		std::uint32_t treeFrame = 0;  // the scene frame of treeInputs
 		TreeWindFrame treeInputs{};
-		// The wind rows this render's draws read, by what the last render made them from. For Wind.
+		// What the rows this render's draws read were made from. For Wind.
 		struct WindRead
 		{
 			std::uint64_t render = ~0ull;   // the last render whose rows were written
@@ -75,17 +67,16 @@ namespace DCLF::Features::TreeWind
 			std::uint32_t readListings = 0;
 			TreeWindFrame readInputs{};
 		} windRead;
-		// The tree clocks' seconds: the game updates' frame seconds summed (at each ticket's game time), and the
-		// seconds the last frame's pass advanced the clocks to. Each frame steps the clocks to the render's game time (SampleTreeWindFrame).
+		// The game updates' summed frame seconds at each ticket's game time, and those the last frame's pass advanced the clocks to.
 		Snapshot::Presented<double, Snapshot::ClockTraits> clockSeconds;
 		double drawnSeconds = 0.0;
 		bool haveDrawnSeconds = false;
 		std::shared_ptr<const ComputeProgram> treeWind;
 	};
 
-	/** @brief The trees' GPU state in a_scene, or null before it is made. */
+	/** @brief Null before it is made. */
 	TreeWindScene* SceneOf(const Draws::SceneBuffers& a_scene);
-	/** @brief What sways the trees of a commit's draws, for a pass that moves their vertices itself. */
+	/** @brief What sways the trees, for a pass that moves their vertices itself. */
 	struct Wind
 	{
 		std::uint32_t rows = 0;                                // the wind rows' descriptor (t124's), 0 for none
@@ -98,12 +89,11 @@ namespace DCLF::Features::TreeWind
 		std::array<float, 3> eye{};                            // that the rows' fades are measured from
 		float fadeStart = 0.0f;                                // up to there a tree sways in full
 	};
-	/** @brief The listings of the trees whose clocks nothing advances, by seed row (2 * tree + odd), and 0 for the others. A listing is never still first and advanced later. */
+	/** @brief By seed row (2 * tree + odd): the listing of a tree whose clock nothing advances, else 0. A listing never changes from one to the other. */
 	std::shared_ptr<const std::vector<std::uint32_t>> StillListings();
 	/** @brief Render thread, in a commit after the scene's. */
 	Wind WindOf(const Api::CommitContext& a_commit);
 	/** @brief The tree clock inputs as the ticket being read took them (FrameGlobals::Current), zero before install. */
 	TreeWindFrame TicketWindFrame();
-	/** @brief SceneOf, sharing ownership. */
 	std::shared_ptr<TreeWindScene> SharedSceneOf(const Draws::SceneBuffers& a_scene);
 }

@@ -207,13 +207,18 @@ public:
 	/** @brief Which of the per-frame callbacks below a feature overrides. ForEachLoadedFeature passes over the others. */
 	struct FrameCallbacks
 	{
-		bool reflectionsPrepass = false, prepass = false, earlyPrepass = false;
+		bool beginRender = false, reflectionsPrepass = false, prepass = false, earlyPrepass = false;
 	};
 	FrameCallbacks frameCallbacks;  // set from the feature's type when GetFeatureList is made
 
+	/**
+	 * @brief Render thread, at each render's start: after the snapshot, the settings and the camera are taken and before the render's first
+	 * shared constants (State::BeginRender). For the state a feature makes once for the whole render. Also in renders without a world.
+	 */
+	virtual void BeginRender() {}
+
 	// The three below run on the render thread, once per render, just before the anchor of the same name (FrameAnchors.h). A render can
-	// repeat or skip a game update (Snapshot::GameStep). They are for CPU work, such as filling a list the client's commit reads. GPU work
-	// is a render graph pass (docs/new-feature-template): a draw or dispatch made here on the engine's context is dropped.
+	// repeat or skip a game update (Snapshot::GameStep). For CPU work only: a draw or dispatch made here is dropped, GPU work is a graph pass.
 
 	/** @brief Before the frame's reflection cubemap faces. */
 	virtual void ReflectionsPrepass() {}
@@ -296,12 +301,6 @@ public:
 	 */
 	virtual bool ToggleAtBootSetting();
 
-	/**
-	 * @brief Whether the menu's on/off toggle also takes effect in the running session, not only at the next
-	 * boot. A feature that returns true reads IsFeatureDisabled itself each frame and stands down or resumes.
-	 */
-	virtual bool AppliesBootToggleLive() const { return false; }
-
 	/** @brief Why the menu's on/off toggle is locked this session. Both are null when it is not locked. */
 	struct BootToggleLock
 	{
@@ -309,10 +308,7 @@ public:
 		const char* why = nullptr;   // the toggle's tooltip
 	};
 
-	/**
-	 * @brief Whether the menu's on/off toggle is locked this session, and why. A locked toggle is drawn disabled, and the
-	 * feature's ToggleAtBootSetting should refuse the change too.
-	 */
+	/** @brief A locked toggle is drawn disabled, and the feature's ToggleAtBootSetting should refuse the change too. */
 	virtual BootToggleLock GetBootToggleLock() const { return {}; }
 
 	/**

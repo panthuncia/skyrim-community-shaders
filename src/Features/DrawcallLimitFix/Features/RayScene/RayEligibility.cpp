@@ -18,7 +18,7 @@ namespace DCLF::Features::RayScene
 	bool SeeThrough(const SceneTables& a_tables, std::uint32_t a_slot)
 	{
 		const std::uint32_t flags = a_tables.objects[a_slot].flags;
-		// The forward pass draws an opaque object while it fades. A ray has no partial cover, so the object stays, whole.
+		// A ray has no partial cover, so a fading object stays whole.
 		const bool fading = a_slot < a_tables.featureBits.size() && (a_tables.featureBits[a_slot] & kFeatureFading);
 		return !(flags & kObjectNoBindings) && ((flags & kObjectAlphaBlended) || ((flags & kObjectForward) && !fading));
 	}
@@ -34,7 +34,7 @@ namespace DCLF::Features::RayScene
 		if (raster & kRasterWater)
 			return Surface::Water;
 		const bool seeThrough = SeeThrough(a_tables, a_slot);
-		// An effect's shader mixes its alpha from more than the texture, so the holes a ray finds are not quite the raster's.
+		// An effect's shader mixes its alpha from more than the texture, so a ray's holes are not quite the raster's.
 		if ((raster & kRasterEffect) && (seeThrough || (object.flags & kObjectAlphaTest)))
 			return Surface::Effect;
 		return seeThrough ? Surface::Blended : Surface::Solid;
@@ -44,7 +44,7 @@ namespace DCLF::Features::RayScene
 	{
 		const auto& object = a_tables.objects[a_slot];
 		const std::uint32_t flags = object.flags;
-		// An object with no bindings has no valid pipeline index, so every rule that reads one leaves shadow casters out.
+		// Without bindings it has no valid pipeline index.
 		const bool shadowOnly = (flags & kObjectShadowOnly) != 0;
 		if (!shadowOnly && ((flags & kObjectNoBindings) || !(a_tables.setPhases[a_slot] & (kSetMain | FirstPerson::kSetFirstPerson))))
 			return Refusal::NotDrawn;
@@ -75,7 +75,7 @@ namespace DCLF::Features::RayScene
 			if (!held)
 				return Refusal::VertexStream;
 		}
-		// The ranges of a shape name the same two buffers. A structure reads both, so all of them must be pooled, and the same.
+		// A structure reads both buffers of the shape's ranges, so all of them must be pooled, and the same.
 		const auto& first = a_tables.geometryImports[object.geometryIndex];
 		bool pooled = true;
 		ForEachRange(a_tables, a_slot, [&](std::uint32_t a_geometry) {
@@ -115,7 +115,7 @@ namespace DCLF::Features::RayScene
 	{
 		// EffectFlag::Skinned in EffectConstants.h.
 		constexpr std::uint32_t kEffectSkinned = 1u << 3;
-		// Of the Utility technique a shadow caster is drawn with.
+		// Of a shadow caster's Utility technique.
 		constexpr std::uint32_t kShadowSkinned = 1u << 2;
 		const auto& object = a_tables.objects[a_slot];
 		if (object.flags & kObjectNoBindings)

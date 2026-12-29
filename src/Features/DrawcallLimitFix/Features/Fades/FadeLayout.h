@@ -1,14 +1,11 @@
 #pragma once
 
-// FadeStateCS's shader, constants and group size. These must match the HLSL.
-// The rows it reads and writes are in SceneRenderer/Scene/Model/Records.h because the cull reads them too.
-
 #include <cstdint>
 
 namespace SceneRenderer::Draws
 {
 	constexpr const char* kFadeStateShader = "DrawcallLimitFix/Features/Fades/FadeStateCS.hlsl";
-	// Must match the HLSL.
+	// Must match FadeStateCS.hlsl.
 	struct FadeStateConstants
 	{
 		std::uint32_t rootsIndex = 0, statesIndex = 0, frameIndex = 0;

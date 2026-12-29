@@ -11,12 +11,11 @@ namespace SceneRenderer::EffectDataShapes
 	 * the data on its target's properties, and so do plugins that tint an object, with no engine effect behind it.
 	 *
 	 * Whether a property has data is a field of its record (PropertyRecord::kEffectData), so an attach brings it and a writer's event
-	 * changes it. The engine's setter and a plugin's report (SWF_FIELD_MATERIAL) are such writers. A plugin's own store is inlined and
-	 * no hook sees it, but the plugin asks the property first whether it accepts the data (AcceptsEffectData, as CommonLib's
-	 * NiAVObject::TintScenegraph does). The property is noted there, and read again on the main thread, which has made the store by then.
+	 * changes it. A plugin's own store is inlined and no hook sees it, but the plugin asks the property first whether it accepts the data
+	 * (AcceptsEffectData, as CommonLib's NiAVObject::TintScenegraph does). The property is noted there, and read again on the main thread,
+	 * which has made the store by then.
 	 *
-	 * The scene lane publishes the shapes of the records that have data, each with a reference. The main thread reads the data itself
-	 * from the live property, so a tint that was cleared is gone at once, whatever the list says.
+	 * The scene lane publishes the shapes. The main thread reads the data itself from the live property, so a cleared tint is gone at once.
 	 */
 
 	struct List
@@ -37,13 +36,10 @@ namespace SceneRenderer::EffectDataShapes
 	 */
 	void NoteAsked(RE::BSShaderProperty& a_property);
 
-	/** @brief Scene lane: the shapes are these from now on. Null for none. */
+	/** @brief Scene lane. Null for none. */
 	void Publish(std::shared_ptr<List> a_list);
 
-	/**
-	 * @brief Main thread, once a game update: reads the asked properties again, and returns the newest list, null for none. A shape the
-	 * list names may have lost its data or left the scene since.
-	 */
+	/** @brief Main thread, once a game update: reads the asked properties again. A shape of the list may have lost its data or left the scene. */
 	std::shared_ptr<const List> Take();
 
 	/** @brief Main thread: a shape of a_list has no data any more, though no writer said so. Its record is taken again, once a list. */

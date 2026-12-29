@@ -1,7 +1,5 @@
 #pragma once
 
-// Which objects the ray scene holds, decided from the scene's tables alone.
-
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/ObjectContributors.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
@@ -27,10 +25,7 @@ namespace DCLF::Features::RayScene
 		ShadowCutout   // a shadow caster with holes that nothing else draws: the scene has no texture for it
 	};
 
-	/**
-	 * @brief What kind of surface an object is. Every kind but Solid has an instance mask of its own, which a ray asks for
-	 * (Common/RayScene.hlsli, kRaySceneSurface*). Three bits of SlotRow::geometry.
-	 */
+	/** @brief Every kind but Solid has an instance mask of its own (Common/RayScene.hlsli, kRaySceneSurface*). Three bits of SlotRow::geometry. */
 	enum class Surface : std::uint8_t
 	{
 		Solid,    // an opaque mesh of the main view, with or without holes
@@ -42,56 +37,41 @@ namespace DCLF::Features::RayScene
 		Grass,        // no object of the tables: RayGrass.h
 		Count
 	};
-	/** @brief Of an object Classify takes. */
 	Surface SurfaceOf(const SceneTables& a_tables, std::uint32_t a_slot);
-	/** @brief Whether an object Classify takes blends what is behind it. */
 	bool SeeThrough(const SceneTables& a_tables, std::uint32_t a_slot);
 
-	/** @brief a_slot's verdict. A free slot has none, so ask only for live ones (IsLive). */
+	/** @brief Only for live slots (IsLive). */
 	Refusal Classify(const SceneTables& a_tables, std::uint32_t a_slot);
 	bool IsLive(const SceneTables& a_tables, std::uint32_t a_slot);
 
-	/**
-	 * @brief A feature object bit (SceneTables::featureBits): an opaque object that is blended only because it fades in or out. Its
-	 * record looks like a blended surface's, whose other causes stay.
-	 */
+	/** @brief A feature object bit (SceneTables::featureBits): an opaque object that is blended only because it fades in or out. */
 	inline constexpr std::uint32_t kFeatureFading = 1u << 2;
 	bool FadesOnly(const Api::LightingJoinView& a_view);
-	/**
-	 * @brief Likewise: a shape of the object LOD. DCLF draws no other sub-index shape. The technique does not tell: tree LOD shapes and
-	 * others that a LOD generator copies draw with the technique of the full mesh.
-	 */
+	/** @brief Likewise: a shape of the object LOD. The technique does not tell, because LOD generators copy shapes with the full mesh's. */
 	inline constexpr std::uint32_t kFeatureObjectLod = 1u << 3;
 	bool IsObjectLodShape(const Api::LightingJoinView& a_view);
 
-	/** @brief Whether a_slot is one of the main view's objects whose vertex stage sways it in the wind: a tree or a plant. */
+	/** @brief A tree or plant of the main view that its vertex stage sways. */
 	bool Sways(const SceneTables& a_tables, std::uint32_t a_slot);
-	/** @brief Whether a_slot is LOD land, which its vertex stage lowers around the loaded cells. */
+	/** @brief Its vertex stage lowers it around the loaded cells. */
 	bool IsLodLand(const SceneTables& a_tables, std::uint32_t a_slot);
-	/**
-	 * @brief Whether a_slot's vertices move in its own space: a skin, a shape whose positions DCLF uploads (a face), or LOD land. Such an
-	 * object has a structure of its own, over positions a pass writes. A rigid tree is none: it has one only while the wind moves it.
-	 */
+	/** @brief A skin, a face, or LOD land: it has a structure of its own. A rigid tree is none, since it has one only while the wind moves it. */
 	bool IsDeformed(const SceneTables& a_tables, std::uint32_t a_slot);
-	/** @brief Whether a deformed object's vertex stage blends bones. One without keeps its positions as they are uploaded. */
 	bool BlendsBones(const SceneTables& a_tables, std::uint32_t a_slot);
-	/** @brief The vertices of a geometry's buffer: the whole shape's for an object LOD range too, whose indices reach all of them. */
+	/** @brief The whole shape's, also for an object LOD range, whose indices reach all of them. */
 	inline std::uint32_t VerticesOf(const GeometryBuffers& a_geometry)
 	{
 		return a_geometry.vertexStride ? static_cast<std::uint32_t>(a_geometry.vertexBytes / a_geometry.vertexStride) : 0;
 	}
 
-	/** @brief A part of a shape's index list that is drawn. An object LOD shape has one per run of its shown segments, others have one. */
+	/** @brief An object LOD shape has one per run of its shown segments, others have one. */
 	struct IndexRange
 	{
 		std::uint32_t first = 0, count = 0;
 		bool operator==(const IndexRange&) const = default;
 	};
 
-	/**
-	 * @brief What a bottom level structure is built from. Objects with the same key share one. The contents ids name the bytes and
-	 * stay the same when the pool moves them (GpuResources::ContentsOf).
-	 */
+	/** @brief Objects with the same key share a structure. The contents ids stay the same when the pool moves the bytes. */
 	struct GeometryKey
 	{
 		std::uint64_t vertexContents = 0, indexContents = 0;
@@ -108,11 +88,10 @@ namespace DCLF::Features::RayScene
 		using is_avalanching = void;
 		std::uint64_t operator()(const GeometryKey& a_key) const noexcept { return ankerl::unordered_dense::detail::wyhash::hash(&a_key, sizeof(a_key)); }
 	};
-	/** @brief The key of an object Classify takes, and its ranges in draw order. A deformed one's ranges may be in several index buffers. */
+	/** @brief The ranges are in draw order. A deformed object's may be in several index buffers. */
 	GeometryKey KeyOf(const SceneTables& a_tables, std::uint32_t a_slot, std::vector<IndexRange>& a_ranges);
-	/** @brief The key of a structure that is a_slot's alone, whether or not its mesh could be shared. */
 	GeometryKey OwnKeyOf(const SceneTables& a_tables, std::uint32_t a_slot, std::vector<IndexRange>& a_ranges);
-	/** @brief The geometry slots a_slot draws, in draw order: its own, or an object LOD shape's shown ranges. */
+	/** @brief In draw order: its own slot, or an object LOD shape's shown ranges. */
 	template <class F>
 	void ForEachRange(const SceneTables& a_tables, std::uint32_t a_slot, F&& a_visit)
 	{
@@ -124,8 +103,6 @@ namespace DCLF::Features::RayScene
 			geometry = a_tables.geometries[geometry].nextRange;
 		}
 	}
-	/** @brief Whether a_slot draws one of the geometry slots marked in a_written. */
 	bool DrawsAnyOf(const SceneTables& a_tables, std::uint32_t a_slot, const std::vector<std::uint8_t>& a_written);
-	/** @brief Whether a_slot is a shape of the object LOD. */
 	bool IsObjectLod(const SceneTables& a_tables, std::uint32_t a_slot);
 }

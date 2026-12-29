@@ -1,24 +1,15 @@
 // Blocks dropped while background readers may hold them: none is freed under a reader, and none is left once the readers are done.
+#include "Check.h"
 #include "EngineFixes/DeferredFrees.h"
 
 #include <array>
 #include <atomic>
-#include <cstdio>
 #include <memory>
 #include <thread>
 #include <vector>
 
 namespace
 {
-	std::atomic<int> failures = 0;
-	void Check(bool a_ok, const char* a_what)
-	{
-		if (!a_ok) {
-			std::printf("FAILED: %s\n", a_what);
-			++failures;
-		}
-	}
-
 	constexpr std::uint32_t kAlive = 0xA11FE;
 	constexpr std::uint32_t kFreed = 0xDEAD;
 
@@ -134,7 +125,5 @@ int main()
 	WaitsForTheRun();
 	SlotsRunOut();
 	Threads();
-	if (!failures)
-		std::printf("all passed\n");
 	return failures ? 1 : 0;
 }

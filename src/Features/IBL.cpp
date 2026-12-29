@@ -139,7 +139,7 @@ IBL::PerFrame IBL::GetCommonBufferData() const
 	const bool sceneDisabled = IsDisabledForCurrentScene();
 	const bool managedByENB = IsManagedByENB();
 	const Settings source = managedByENB ? Settings{} : settings;
-	// Adopted: the graph projects what a mode reads from the revision that adopts the mode on.
+	// Adopted: the graph projects what a mode reads from the revision that adopts it.
 	PerFrame data = {
 		.EnableIBL = sceneDisabled ? 0u : settings.EnableIBL.Adopted(),
 		.PreserveFogLuminance = source.PreserveFogLuminance,

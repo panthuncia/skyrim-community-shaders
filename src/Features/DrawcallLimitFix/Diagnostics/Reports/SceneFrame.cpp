@@ -1,35 +1,27 @@
 #include "Scene.h"
 
-#include "Engine.h"
-#include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneState.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneView.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/Reports.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Observe/SoleHolds.h"
-#include "SceneRenderer/Observe/Spread.h"
 #include "SceneRenderer/Scene/Coordinator/Internal.h"
 
-#include <sstream>
-
-// The render thread's scene lines, and the game half's lines at the gate releases' point.
-
-namespace DCLF::Reports
+namespace DCLF::Diagnostics
 {
-	using V = Diagnostics::SceneView;
-
-	std::string SceneFrameLines()
+	std::string SceneView::FrameLines()
 	{
-		// Only what the render thread keeps. Nothing of the coordinator's.
+		auto& f = Scene::FrameView::Get();
 		std::string text;
-		if (auto& g = V::geometryStats(); g.frames) {
+		if (auto& g = f.geometryStats; g.frames) {
 			text += fmt::format("[DCLF] pipeline constants: {:.2f} full geometry evaluations and {:.2f} frame samples a frame, {:.1f} pipelines changed, frame lighting changed {:.2f}\n",
 				static_cast<double>(g.full) / g.frames, static_cast<double>(g.samples) / g.frames, static_cast<double>(g.changed) / g.frames,
 				static_cast<double>(g.lightingVersions) / g.frames);
 			g = {};
 		}
-		if (auto& ss = V::shadingStats(Scene::Coordinator::Get()); V::shadingFrames()) {
-			const double frames = static_cast<double>(std::exchange(V::shadingFrames(), 0));
+		if (f.shadingFrames) {
+			auto& ss = Scene::Coordinator::Get().shadingStats;
+			const double frames = static_cast<double>(std::exchange(f.shadingFrames, 0));
 			text += fmt::format(
 				"[DCLF] shading (sampled at the frame's start for the slots its events name): {:.1f} LOD fade events, {:.1f} emittance events, {:.1f} "
 				"named a frame\n",
@@ -40,53 +32,41 @@ namespace DCLF::Reports
 		return text;
 	}
 
-	namespace
+	std::string SceneView::CaptureLines()
 	{
-		/** @brief What the game half keeps of its captures, newline-terminated. */
-		std::string CaptureLines()
-		{
-			std::string text;
-			auto& captureNs = V::captureNs();
-			auto& categoryCaptureNs = V::categoryCaptureNs();
-			auto& categoryCapturesMade = V::categoryCapturesMade();
-			auto& captureFrames = V::captureFrames();
-			auto& categoryMirrorCaptures = V::categoryMirrorCaptures();
-			auto& categoryMirrorRecords = V::categoryMirrorRecords();
-			if (captureFrames) {
-				text += fmt::format(
-					"[DCLF] frame capture: game half {:.1f} us/frame for the globals, {:.1f} us/frame for the categories ({} captures made; {} subtrees the "
-					"mirror lacked captured, {} records)\n",
-					static_cast<double>(captureNs) / 1000.0 / captureFrames, static_cast<double>(categoryCaptureNs) / 1000.0 / captureFrames, categoryCapturesMade, categoryMirrorCaptures,
-					categoryMirrorRecords);
-				captureNs = categoryCaptureNs = categoryCapturesMade = captureFrames = 0;
-				categoryMirrorCaptures = categoryMirrorRecords = 0;
-				// What only the held captures keep alive.
-				Diagnostics::SoleHolds pins, nodes, roots;
-				for (const auto& capture : V::categoryCapturesHeld()) {
-					for (const auto& pin : capture->pins)
-						pins.Add(pin.get());
-					for (const auto& node : capture->held)
-						nodes.Add(node.get());
-					for (const auto& [key, root] : capture->roots)
-						roots.Add(root.root.get());
-				}
-				text += fmt::format("[DCLF] category captures held: {} (generations {}..{}); {}; {}; {}\n", V::categoryCapturesHeld().size(),
-					V::categoryCapturesHeld().empty() ? 0 : V::categoryCapturesHeld().front()->generation,
-					V::categoryCapturesHeld().empty() ? 0 : V::categoryCapturesHeld().back()->generation, pins.Text("pins"), nodes.Text("category nodes"),
-					roots.Text("roots"));
-			}
-			return text;
+		auto& f = Scene::FrameView::Get();
+		if (!f.captureFrames)
+			return {};
+		auto text = fmt::format(
+			"[DCLF] frame capture: game half {:.1f} us/frame for the globals, {:.1f} us/frame for the categories ({} captures made; {} subtrees the "
+			"mirror lacked captured, {} records)\n",
+			static_cast<double>(f.captureNs) / 1000.0 / f.captureFrames, static_cast<double>(f.categoryCaptureNs) / 1000.0 / f.captureFrames, f.categoryCapturesMade,
+			f.categoryMirrorCaptures, f.categoryMirrorRecords);
+		f.captureNs = f.categoryCaptureNs = f.categoryCapturesMade = f.captureFrames = 0;
+		f.categoryMirrorCaptures = f.categoryMirrorRecords = 0;
+		// What only the held captures keep alive.
+		const auto& held = f.categoryCapturesHeld;
+		SoleHolds pins, nodes, roots;
+		for (const auto& capture : held) {
+			for (const auto& pin : capture->pins)
+				pins.Add(pin.get());
+			for (const auto& node : capture->held)
+				nodes.Add(node.get());
+			for (const auto& [key, root] : capture->roots)
+				roots.Add(root.root.get());
 		}
+		return text + fmt::format("[DCLF] category captures held: {} (generations {}..{}); {}; {}; {}\n", held.size(), held.empty() ? 0 : held.front()->generation,
+						  held.empty() ? 0 : held.back()->generation, pins.Text("pins"), nodes.Text("category nodes"), roots.Text("roots"));
 	}
+}
 
+namespace DCLF::Reports
+{
 	void GameHalf(std::uint32_t a_frame)
 	{
-		// Once a report window. The game half sees each frame number once.
 		static Crossing crossing;
 		if (!crossing.Due(a_frame))
 			return;
-		std::istringstream lines(CaptureLines());
-		for (std::string line; std::getline(lines, line);)
-			logger::info("{}", line);
+		LogLines(Diagnostics::SceneView::CaptureLines());
 	}
 }

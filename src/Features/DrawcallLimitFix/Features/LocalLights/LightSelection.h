@@ -22,7 +22,7 @@ namespace RE
 
 namespace DCLF
 {
-	/** @brief What a scene frame's selections kept. Outside LightSelection, so the light set can name it without this header. */
+	/** @brief What a scene frame's selections kept. */
 	struct LightSelectionFrame
 	{
 		struct Selected
@@ -36,10 +36,7 @@ namespace DCLF
 			std::uint32_t order = 0;                 // The light's index in activeShadowLights.
 			bool seen = true;                        // The game camera sees it (a candidate may be kept unseen).
 		};
-		/**
-		 * @brief A light kept by any selection of the scene frame. When a frame selects more than once the atlas holds the contexts of
-		 * every selection.
-		 */
+		/** @brief A light kept by any selection of the frame. A frame can select more than once, and the atlas holds every selection's contexts. */
 		struct FrameLight
 		{
 			const RE::BSShadowLight* light = nullptr;
@@ -65,8 +62,7 @@ namespace DCLF
 		std::vector<const RE::BSShadowLight*> focusHosts;
 		std::uint32_t focusCount = 0;               // At most 4.
 		std::vector<std::uint32_t> portalContexts;  // The camera's context, then frameLights' strict contexts.
-		// CS_DCLF_STATS: the spot lights left out by the candidates' cap, with their cameras. The render side counts
-		// the renders whose drawn view meets one.
+		// CS_DCLF_STATS: the spot lights the candidates' cap left out, with their cameras.
 		struct MissedSpot
 		{
 			const RE::BSShadowLight* light = nullptr;  // a key
@@ -74,27 +70,21 @@ namespace DCLF
 			RE::NiFrustum frustum;
 		};
 		std::vector<MissedSpot> missedSpots;
-		// The lights that failed their own tests or shared no room with the camera. Light Limit Fix's rotation leaves them out.
+		// Failed their own tests or share no room with the camera. Light Limit Fix's rotation leaves them out.
 		std::vector<const RE::BSShadowLight*> refused;
 		bool valid = false;
 	};
 
 	/**
 	 * @brief Which shadow lights draw, in place of CalculateActiveShadowCasterLights (AE 107137). Game half.
-	 * The engine keeps at most four lights, the sun first, each visible and sharing a room with the camera.
 	 *
-	 * DCLF does the room test on its own portal walk of this frame. The engine instead tests each light's rooms as its
-	 * last walk left them, so the two can differ for a light that moved.
-	 * The focus-shadow flag (+0x558) persists across frames, so DCLF keeps its own copy per light.
+	 * The engine keeps at most four lights, the sun first, each visible and sharing a room with the camera by its last portal walk. This
+	 * walks the portals itself, and doesn't test against the game half's camera, because a render draws with its own (late look, the
+	 * presentation blend). It keeps up to LocalShadowCandidates::kMax lights that pass their own tests and the room test: the ones the
+	 * game camera sees first, then the rest by how near they are to its view. Each render then picks from them (LightSet.cpp, PickLights).
 	 *
-	 * The lights are not tested against the game half's camera. The render side draws with its own camera (late look, the
-	 * presentation blend), so the selection keeps candidates instead: every light that passes its own tests and the room test, up to
-	 * LocalShadowCandidates::kMax. The lights the game camera sees come first, then the rest by how near they are to its view.
-	 * Each render then keeps the candidates its drawn camera sees, at most four lights with the sun, in the engine's order (LightSet.cpp, PickLights).
-	 *
-	 * While Light Limit Fix's local shadow cache is on, its caster rotation orders both halves instead, so that over a few frames
-	 * every light's map reaches the cache: the candidates are taken in the rotation's last published order, ahead of the lights it
-	 * left out, and each render keeps the ones the rotation picks.
+	 * While Light Limit Fix's local shadow cache is on, its caster rotation orders both steps, so that every light's map reaches the cache
+	 * over a few frames.
 	 */
 	class LightSelection
 	{
@@ -107,23 +97,17 @@ namespace DCLF
 		static constexpr std::uint32_t kMaxLights = 4;
 
 		static LightSelection& Get();
-		/**
-		 * @brief Selects the frame's candidates. The camera updates, focus cameras, keeps and bookkeeping the engine's selection does are
-		 * Features/Shadows/Native's, and lights not kept are released.
-		 */
+		/** @brief Selects the frame's candidates and releases the other lights. The engine's per-light bookkeeping is in Features/Shadows/Native. */
 		void Select();
 
-		/**
-		 * @brief This frame's selection, or null before Select ran this frame. The render side reads
-		 * the copy its light set carries (the selection its game half made), whatever a_sceneFrame.
-		 */
+		/** @brief This frame's selection, or null before Select ran. The render side gets its light set's copy, whatever a_sceneFrame. */
 		const Frame* Current(std::uint32_t a_sceneFrame) const;
-		/** @brief At the light set: a copy of the selection's frame for the render side, or null. */
+		/** @brief A copy of the selection's frame for the render side, or null. */
 		std::shared_ptr<const Frame> CopyFrame() const { return frame.valid ? std::make_shared<const Frame>(frame) : nullptr; }
 
 		/**
-		 * @brief Game thread, after Select: the rooms the walk of a kept portal-strict light reached. Empty for any other light.
-		 * They can be more than the engine's list (BSLight::rooms), which follows the light's radius of the moment.
+		 * @brief After Select: the rooms the walk of a kept portal-strict light reached, empty for any other light. They can be more than the
+		 * engine's list (BSLight::rooms), which follows the light's radius of the moment.
 		 */
 		std::span<const void* const> StrictRooms(const RE::BSLight* a_light) const;
 
@@ -131,10 +115,7 @@ namespace DCLF
 		LightSelection() = default;
 		bool SharesRoomWithCamera(const RE::BSShadowLight* a_light);
 		static void TellKeptLights(const Frame& a_frame);
-		/**
-		 * @brief A shadow light the selection weighed, for the capture's portal history. The verdict is why it was
-		 * kept as a candidate (seen or not by the game camera), or why not.
-		 */
+		/** @brief A shadow light the selection weighed, for the capture's portal history. The verdict says why it was kept or not. */
 		struct Candidate
 		{
 			const RE::BSShadowLight* light = nullptr;
@@ -144,9 +125,9 @@ namespace DCLF
 			std::uint32_t slot = 0;
 			std::uint32_t order = 0;  // its index in activeShadowLights
 		};
-		/** @brief The capture's portal history: every candidate's row, and the plain strict lights whose rooms changed. */
+		/** @brief Notes every candidate and the plain strict lights whose rooms changed in the portal history. */
 		void NoteHistory(const std::vector<Candidate>& a_candidates);
-		/** @brief The graph timeline: each shadow light's first selection in a graph. A set lookup per candidate. */
+		/** @brief Notes each shadow light's first selection in a graph in the portal history. */
 		void NoteFirstSeen(const RE::BSTArray<RE::NiPointer<RE::BSShadowLight>>& a_lights);
 		struct FirstSeen
 		{

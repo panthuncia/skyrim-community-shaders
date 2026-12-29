@@ -1,5 +1,5 @@
-// The Havok world's queue of constraints and its queue of actions each hold both those waiting to be added and those waiting to be
-// removed. These hooks keep the two apart while the overlapped tail holds the world's add batch open (EntryBatchEnd).
+// The Havok world's constraint and action queues each mix what waits to be added with what waits to be removed. These hooks keep the two apart while the
+// overlapped tail holds the world's add batch open (EntryBatchEnd).
 
 #include "Simulation/Lane/LaneInternal.h"
 
@@ -14,7 +14,7 @@ namespace Simulation::Lane::detail::Tail
 	namespace
 	{
 		constexpr std::ptrdiff_t kWorldLock = 0xC598;
-		constexpr std::ptrdiff_t kActionOwners = 0xC548;  // BSTArray<NiPointer<bhkAction>>: keeps queued and added actions' wrappers alive
+		constexpr std::ptrdiff_t kActionOwners = 0xC548;  // BSTArray<NiPointer<bhkAction>>
 
 		struct Offsets
 		{
@@ -30,10 +30,10 @@ namespace Simulation::Lane::detail::Tail
 			return *reinterpret_cast<T*>(a_base + a_offset);
 		}
 
-		/** @brief Whether a constraint (its owner) or an action (its world) is in a Havok world; both fields are at +0x10. */
+		/** @brief Whether a constraint (its owner) or an action (its world) is in a Havok world. Both fields are at +0x10. */
 		bool Attached(const RE::hkReferencedObject* a_object) { return At<void*>(reinterpret_cast<std::uintptr_t>(a_object), 0x10) != nullptr; }
 
-		/** @brief The world's own lock, which its enqueues and flushes take too (a thread can take it again while it holds it). */
+		/** @brief The world's own lock, which its enqueues and flushes take too. It is recursive. */
 		class WorldLock
 		{
 		public:
@@ -73,18 +73,16 @@ namespace Simulation::Lane::detail::Tail
 		};
 
 		/**
-		* @brief One of the two queues. The engine doesn't mark an entry as an add or a removal: the add flush adds the entries that
-		* aren't attached, the remove flush removes those that are, and each then releases the whole queue. Main::Update ends an add
-		* batch before the remove batch around it, so in the engine no add is left when the remove flush runs. With the add batch still
-		* open, the remove flush would release the waiting adds, and a sign or lantern that just loaded would fall off its hook.
-		*/
+		 * @brief The add flush adds the entries that aren't attached, the remove flush removes those that are, and each then releases the whole queue. With
+		 * the add batch still open, the remove flush would release the waiting adds, and a sign or lantern that just loaded would fall off its hook.
+		 */
 		template <class Queue>
 		struct Split
 		{
 			using Object = RE::hkReferencedObject;
 
 			static inline std::mutex s_lock;
-			static inline std::vector<Object*> s_removals;  // queued as removals since the last remove flush; compared only, never read
+			static inline std::vector<Object*> s_removals;  // since the last remove flush. Compared only, never read
 
 			static bool IsRemoval(Object* a_object)
 			{
@@ -100,7 +98,7 @@ namespace Simulation::Lane::detail::Tail
 
 			static Object** Entries(std::uintptr_t a_world) { return &At<Object*>(a_world, Queue::kEntries); }
 
-			/** @brief Takes the entries a_take accepts out of the queue, with their references. The world's lock is held. */
+			/** @brief Takes the entries a_take accepts out of the queue, with their references. Under the world's lock. */
 			template <class Take>
 			static std::vector<Object*> TakeOut(std::uintptr_t a_world, Take a_take)
 			{
@@ -132,7 +130,7 @@ namespace Simulation::Lane::detail::Tail
 				count += static_cast<std::uint32_t>(a_adds.size());
 			}
 
-			/** @brief The remove flush. It also runs on the tail's thread, at the Havok step's start. */
+			/** @brief It also runs on the tail's thread, at the Havok step's start. */
 			struct RemoveFlush
 			{
 				static void thunk(std::uintptr_t a_world)
@@ -151,10 +149,7 @@ namespace Simulation::Lane::detail::Tail
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
 
-			/**
-			* @brief A removal. One whose add still waits cancels the add: the engine would take it for nothing to do (or, with no remove
-			* batch open, remove something that isn't attached), and the add would go in afterwards.
-			*/
+			/** @brief A removal whose add still waits cancels the add, which would otherwise go in afterwards. */
 			struct Remove
 			{
 				static bool thunk(std::uintptr_t a_world, Object* a_object)
@@ -175,7 +170,6 @@ namespace Simulation::Lane::detail::Tail
 					}
 					if (Queue::Count(a_world) < Queue::kMax) {
 						const bool result = func(a_world, a_object);
-						// Still attached: queued, not removed on the spot.
 						if (Attached(a_object)) {
 							std::scoped_lock removals(s_lock);
 							s_removals.push_back(a_object);

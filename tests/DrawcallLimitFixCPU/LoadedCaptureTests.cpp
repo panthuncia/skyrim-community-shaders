@@ -1,5 +1,5 @@
 // A capture taken at the load and used at the attach, against hooked writes in every order: WriteStamps and LoadedTable.
-
+#include "Check.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedKeys.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedTable.h"
 #include "SceneRenderer/EngineAccess/Capture/WriteStamps.h"
@@ -9,7 +9,6 @@
 #include <atomic>
 #include <barrier>
 #include <cstdio>
-#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -19,14 +18,6 @@
 
 namespace
 {
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "LoadedCaptureTests: %s\n", a_what);
-		std::abort();
-	}
-
 	using Stamps = SceneRenderer::WriteStamps<10>;
 
 	// ---- One object, its hooks, a loader and an attach, as steps that a test can put in any order.
@@ -79,7 +70,7 @@ namespace
 		bool moved = false;
 	};
 
-	// The loader's capture and the attach that uses it or captures again. One after the other, as the engine orders them.
+	// One after the other, as the engine orders them.
 	std::vector<std::function<void()>> LoadThenAttach(World& a_world, Attach& a_attach, Fault a_fault)
 	{
 		const auto stamp = [&] { a_attach.stamp = a_world.stamps.Of(&a_world.field); };
@@ -105,7 +96,6 @@ namespace
 		return value;
 	}
 
-	/** @brief Runs every interleaving of the actors' steps. Returns how many left the mirror wrong. */
 	std::size_t WrongOrders(Fault a_fault, int a_writes, std::size_t& a_orders, std::size_t& a_used)
 	{
 		std::vector<int> schedule(5, 0);
@@ -124,8 +114,7 @@ namespace
 				actors[actor][at[actor]++]();
 			++a_orders;
 			a_used += attach.moved ? 0 : 1;
-			// Two writers of one field that race each other push in either order, with or without this capture. Only orders whose last store
-			// is also the last pushed have one right answer.
+			// Two writers that race on one field push in either order. Only orders whose last store is also pushed last have one right answer.
 			if (!world.updates.empty() && world.updates.back().value != world.field)
 				continue;
 			wrong += Mirror(world, attach) != world.field;
@@ -145,7 +134,7 @@ namespace
 		}
 	}
 
-	// ---- The same on real threads. The hook's store is a plain store as the engine's is, so it may sit in the store buffer.
+	// ---- On real threads. The hook's store is plain, as the engine's is, so it may sit in the store buffer.
 	void Threads()
 	{
 		constexpr int kRounds = 200'000;
@@ -166,7 +155,7 @@ namespace
 		int used = 0, replayed = 0;
 		for (int round = 1; round <= kRounds; ++round) {
 			start.arrive_and_wait();
-			// A delay of every length, so the load lands before, inside and after the write.
+			// So the load lands before, inside and after the write.
 			for (volatile int wait = round % 256; wait; wait = wait - 1) {}
 			const auto stamp = stamps.Of(&value);
 			const int loaded = value.load(std::memory_order_relaxed);
@@ -189,7 +178,7 @@ namespace
 	{
 		Stamps stamps;
 		int shared = 0;
-		// Two loads hold one property: one write refuses both, and a load that starts later is clean.
+		// One write refuses both loads, and a later one is clean.
 		const auto first = stamps.Of(&shared), second = stamps.Of(&shared);
 		stamps.Mark(&shared);
 		const auto later = stamps.Of(&shared);
@@ -252,26 +241,17 @@ namespace
 			if (!a_attach.verdict.properties.empty() && a_fault != RepairFault::KeepsMaterial)
 				a_attach.named = a_world.Named();
 		};
-		const auto readAgain = [&] {
+		const auto valueAgain = [&] {
 			if (!a_attach.verdict.properties.empty())
 				a_attach.value = a_world.Value(a_attach.named);
-			a_world.captures.push_back({ a_attach.number, a_attach.named, a_attach.value });
 		};
-		if (a_fault == RepairFault::ReadBeforeNumber) {
-			// The push still carries the number, as a capture numbered late would.
-			const auto again = [&, judge, nameAgain] {
-				judge();
-				nameAgain();
-				if (!a_attach.verdict.properties.empty())
-					a_attach.value = a_world.Value(a_attach.named);
-			};
-			const auto push = [&] { a_world.captures.push_back({ a_attach.number, a_attach.named, a_attach.value }); };
-			return { stampProperty, take, read, again, number, push };
-		}
-		return { stampProperty, take, read, number, judge, nameAgain, readAgain };
+		const auto push = [&] { a_world.captures.push_back({ a_attach.number, a_attach.named, a_attach.value }); };
+		// The push still carries the number, as a capture numbered late would.
+		if (a_fault == RepairFault::ReadBeforeNumber)
+			return { stampProperty, take, read, [=] { judge(), nameAgain(), valueAgain(); }, number, push };
+		return { stampProperty, take, read, number, judge, nameAgain, [=] { valueAgain(), push(); } };
 	}
 
-	/** @brief Every order of a load and its attach, a swap of the property's material, and a write of one of the two materials. */
 	std::size_t WrongSharedOrders(RepairFault a_fault, int a_written, std::size_t& a_orders, std::size_t& a_whole)
 	{
 		std::size_t wrong = 0;
@@ -326,7 +306,7 @@ namespace
 	void Verdicts()
 	{
 		Stamps stamps;
-		// Never read through. Fixed addresses, so that no two of them ever share a counter by chance.
+		// Never read through. Fixed, so that no two share a counter by chance.
 		const auto object = [](std::uintptr_t a_index) { return reinterpret_cast<const void*>(0x10000 + a_index * 16); };
 		const void *node = object(0), *skin = object(1), *swapped = object(2), *kept = object(3), *other = object(4), *alpha = object(5), *oldMaterial = object(6),
 				   *material = object(7), *unviewed = object(8);
@@ -403,7 +383,7 @@ namespace
 		Require(table.Expire(~0ull, ~0ull, ~0ull).size() == 1 && !table.Size() && !table.Bytes(), "a reset empties the table");
 	}
 
-	// Loaders, attaches and releases by age at once: what comes out is what went in, and the time an attach waits is told.
+	// Loaders, attaches and releases by age at once: what comes out is what went in.
 	void TableLoad()
 	{
 		constexpr int kThreads = 4, kRoots = 20'000;
@@ -431,7 +411,7 @@ namespace
 		Require(out == roots.size() && !table.Size() && !table.Bytes(), "every entry comes out once");
 	}
 
-	// An attach and the release by age at the same moment: exactly one of them gets the entry.
+	// An attach and the release by age at once: exactly one gets the entry.
 	void TableRace()
 	{
 		constexpr int kRounds = 20'000;
@@ -467,6 +447,4 @@ int main()
 	Table();
 	TableLoad();
 	TableRace();
-	std::puts("LoadedCaptureTests: ok");
-	return 0;
 }

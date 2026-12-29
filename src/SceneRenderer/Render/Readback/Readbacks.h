@@ -1,8 +1,7 @@
 #pragma once
 
-// Host sides of the event lists the depth epoch's GPU work appends to, read back without a stall through RunReadback lists.
-// The render thread arms and harvests, a task on DCLF's executor decodes, and the main thread writes to the engine at Main::Update's entry.
-// Features include this header directly, so it must stay self-contained.
+// Host sides of the event lists the depth epoch's GPU work appends to. The render thread arms and harvests, a task on DCLF's executor
+// decodes, and the main thread writes to the engine at Main::Update's entry. Self-contained, since features include it.
 
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/RootStates.h"
@@ -45,11 +44,7 @@ namespace SceneRenderer::Draws
 	/** @brief Enough regions for every published copy of the epochs that record a DCLF readback. */
 	inline constexpr std::uint32_t kReadbackRanges = 16;
 
-	/**
-	 * @brief An event list the depth epoch appends to, read back without a stall: a RunReadback list with a 4-word header (the count,
-	 * then the stamp) and a_itemBytes an event. The depth commit reads its region's last run, whose lease has retired, then stamps
-	 * the list again. DCLF never waits.
-	 */
+	/** @brief A RunReadback list with a 4-word header (the count, then the stamp) and a_itemBytes an event. */
 	inline std::shared_ptr<org::RunReadback> MakeEventList(std::string_view a_name, std::uint32_t a_itemBytes, std::uint32_t a_events)
 	{
 		return org::RunReadback::CreateList(a_name, { .headerBytes = 16, .stampOffset = 4, .itemBytes = a_itemBytes, .regions = kReadbackRanges }, a_events,
@@ -59,17 +54,16 @@ namespace SceneRenderer::Draws
 	/** @brief Copies an event list, header and full capacity, into its readback's region for the run. */
 	std::shared_ptr<org::RenderPass> MakeEventReadbackPass(std::shared_ptr<SceneBuffers> a_scene, Versioned a_events, std::shared_ptr<org::RunReadback> a_list);
 
-	/** @brief The visibility readback. Holds the VisibilityEventsCS list, the decoder's state, and the kAccumulated writes it prepares.
-	 * See dclf-architecture.md, "The visibility events" and "kAccumulated written by DCLF". */
+	/** @brief The VisibilityEventsCS list, the decoder's state and the kAccumulated writes it prepares. See dclf-architecture.md, "The visibility events". */
 	struct VisibilityReadback
 	{
-		// The event list's readback. Its regions are the armed slots.
+		// Its regions are the armed slots.
 		std::shared_ptr<org::RunReadback> list;
 		/** @brief A root slot's verdict, valid only for the listing of its generation. */
 		struct RootVisibility
 		{
 			std::uint32_t generation = 0;
-			bool known = false;  // FadeStateCS updated the listing this frame, so it has a verdict
+			bool known = false;  // FadeStateCS updated the listing this frame
 			bool visible = false;
 			std::uint32_t outFrame = 0;  // the scene frame it went out of view
 		};
@@ -79,20 +73,19 @@ namespace SceneRenderer::Draws
 			bool visible = false;
 			std::uint32_t outFrame = 0;
 		};
-		/** @brief A write's node kind. */
 		enum WriteKind : std::uint8_t
 		{
 			kWriteRoot,
 			kWriteEntry,
 			kWriteGeometry,
 		};
-		/** @brief The kAccumulated writes from one decode's newest batch, for the main thread. Its nodes stay alive while it holds the retirement node. */
+		/** @brief The kAccumulated writes from one decode's newest batch, for the main thread. */
 		struct Writes
 		{
 			struct Write
 			{
 				void* node = nullptr;
-				const void* root = nullptr;  // where the walk that sets the nodes between ends
+				const void* root = nullptr;  // where the walk over the nodes between ends
 				bool set = false;
 				std::uint8_t kind = kWriteGeometry;
 				// A root the cut does not stand in for, a geometry under one, or a plain entry root.
@@ -106,7 +99,7 @@ namespace SceneRenderer::Draws
 			std::vector<Write> writes;
 			Writes* next = nullptr;
 		};
-		/** @brief What the decoder last asked the main thread to write for a slot. */
+		/** @brief What the decoder last asked to be written for a slot. */
 		enum Written : std::uint8_t
 		{
 			kWrittenNone,
@@ -117,18 +110,18 @@ namespace SceneRenderer::Draws
 		struct Batch
 		{
 			std::uint32_t frame = 0;
-			// The reported words' reset epoch its frame ran with, 0 for a CPU diff's batch. The verdicts start again at another one.
+			// The reset epoch its frame ran with, 0 for a CPU diff's batch. The verdicts start again at another one.
 			std::uint32_t resetEpoch = 0;
 			bool reset = false;    // a CPU diff that reported every verdict again
 			bool complete = true;  // every change fit, so no verdict arrives a frame late
 			std::uint64_t publication = 0;
 			HeldRetirement<"visibility batch (retirement)"> retirement;  // keeps the slots the events name theirs until decoded
-			HeldTables<"visibility batch"> tables;                       // released only by the render thread
+			HeldTables<"visibility batch"> tables;
 			std::shared_ptr<const EntrySpace> candidates;
 			std::vector<VisibilityEvent> events;
 			Batch* next = nullptr;
 		};
-		/** @brief What a region's last arm was for. Render thread. */
+		/** @brief What a region's last arm was for. */
 		struct Armed
 		{
 			std::uint32_t frame = 0;
@@ -139,75 +132,71 @@ namespace SceneRenderer::Draws
 			std::shared_ptr<const EntrySpace> candidates;
 		};
 
-		// Render thread state. Each region's arm, and harvested batches not yet handed to a task.
+		// Render thread. Each region's arm.
 		ArmedRegions<Armed> armed;
-		std::vector<Batch*> pending;
-		// Raising it starts both sides again: the pass takes words reported in an earlier epoch as never reported, and the decoder
-		// drops its verdicts at the first batch of a new one. The depth commit writes it into the list's header.
+		// Batches to decode, the GPU's and the CPU culls'. Any thread pushes and wakes the decode lane (PostVisibility), which takes all.
+		org::runtime::IntrusiveStack<Batch, &Batch::next> inbox;
+		// Raising it starts both sides again: the pass takes older reported words as never reported, and the decoder drops its verdicts at
+		// the first batch of a new epoch. The depth commit writes it into the list's header.
 		std::uint32_t resetEpoch = 1;
-		// A CPU frame's batch was taken since the last GPU arm, so the GPU's reported words are not what the decoder knows.
-		bool cpuReported = false;
-		// Lock-free stack of decoded batches. The task pushes and the render thread takes all.
-		org::runtime::IntrusiveStack<Batch, &Batch::next> decoded;
-		std::atomic<bool> running{ false };
-		// Decoder only. One task at a time, ordered by `running`.
+		// A CPU frame's batch was posted since the last GPU arm, so the GPU's reported words are not what the decoder knows. Any thread sets it,
+		// before the push. The GPU arm clears it.
+		std::atomic<bool> cpuReported{ false };
+		// The render step at the last world's end. The lane drops batches up to it, whose slots belong to the old world.
+		std::atomic<std::uint32_t> endedFrame{ 0 };
+		// The decode lane's state from here.
 		std::vector<RootVisibility> roots;
 		std::vector<ObjectVisibility> objects;
 		std::vector<std::uint32_t> rootApplied, objectApplied;  // scene frame of the event last taken
-		// Decoder state. The last two decoded frames form the conservative rule's window.
+		// The last two decoded frames are the conservative rule's window.
 		std::uint32_t decodedFrame = 0, previousDecodedFrame = 0, cutAnswered = 0;
 		std::vector<std::uint32_t> rootWrittenGeneration;
 		std::vector<std::uint8_t> rootWritten, objectWritten;
 		std::vector<const void*> objectWrittenGeometry;
-		// Decoder state. Each slot's last ask class (1 is wide), the plain entry roots' last asks, each object's cached plain entry.
+		// Each slot's last ask class (1 is wide), the plain entry roots' last asks, each object's cached plain entry.
 		std::vector<std::uint8_t> rootWrittenWide, objectWrittenWide, entryWritten;
 		std::vector<std::uint32_t> entryWrittenVersion;
 		const EntrySpace* entryCandidates = nullptr;
 		std::vector<std::uint32_t> objectEntry;
 		std::vector<const void*> objectEntryGeometry;
-		// Decoder only. PrepareWrites' incremental state.
+		// PrepareWrites' incremental state.
 		std::shared_ptr<void> decodeState;
-		// Any thread. A full write is wanted at first and after writes were dropped.
-		// cutFrame is the last camera cut. Owned roots stay visible until a batch of that frame or later is decoded.
+		// Any thread. A full write is wanted at first and after writes were dropped. Until a batch of cutFrame, the last camera cut, or later
+		// is decoded, owned roots stay visible.
 		std::atomic<bool> refreshWanted{ true };
 		std::atomic<std::uint32_t> cutFrame{ 0 };
-		// Lock-free stack of prepared writes. The task pushes and Main::Update's entry takes all.
+		// Prepared writes. The lane pushes and Main::Update's entry takes all.
 		org::runtime::IntrusiveStack<Writes, &Writes::next> writes;
-		// Main thread state. The installed publication's tables at the last write pass, and the cut it wrote.
+		// Main thread. The tables at the last write pass, and the cut it wrote.
 		HeldTables<"the last visibility write pass"> writtenTables;
 		Api::RootListView writtenRoots;  // valid while writtenTables is held
 		std::shared_ptr<const EntrySpace> writtenCandidates;
 		std::uint32_t cutWritten = 0;
 		std::uint32_t verdictPrunes = 0;     // passes since rootVerdicts was last pruned
 		std::vector<RE::NiAVObject*> chain;  // scratch for a geometry's nodes up to its root
-		// Main thread. Each listed root's verdict as last written, forgotten once the newest tables no longer list it.
+		// Main thread. Each listed root's verdict as last written, until the newest tables no longer list it.
 		ankerl::unordered_dense::map<const void*, bool> rootVerdicts;
-		// Report counters since the last report.
+		// Counters since the last report.
 		std::atomic<std::uint64_t> writesSet{ 0 }, writesCleared{ 0 }, writesUnchanged{ 0 }, writesHeldByCut{ 0 };
 		std::atomic<std::uint64_t> writesExpired{ 0 };  // should stay 0, since each list holds its node
-		std::atomic<std::uint32_t> writeAgeMax{ 0 };    // in frames since its arm
+		std::atomic<std::uint32_t> writeAgeMax{ 0 };    // the oldest list written, in frames since the newest frame it judged by
 		std::atomic<std::uint64_t> cutWrites{ 0 }, fullWrites{ 0 }, cuts{ 0 }, writeNs{ 0 }, writeBatches{ 0 };
-		// Main thread report counters for wide writes, chain walks and cell roots.
 		std::atomic<std::uint64_t> wideSet{ 0 }, wideCleared{ 0 }, wideUnchanged{ 0 }, wideNodesSet{ 0 }, wideNoChain{ 0 };
 		std::atomic<std::uint64_t> cellRootsSeen{ 0 }, cellRootsSet{ 0 };
-		// Main thread report counters for owned roots with controllers (water wheels, windmills).
+		// Owned roots with controllers (water wheels, windmills).
 		std::atomic<std::uint64_t> animatedSet{ 0 }, animatedCleared{ 0 };
-		// Decode report counters since the last report.
-		std::atomic<std::uint64_t> batches{ 0 }, events{ 0 }, stale{ 0 }, busy{ 0 }, decodeNs{ 0 };
-
-		~VisibilityReadback()
-		{
-			for (Batch* batch : pending)
-				delete batch;
-		}
+		std::atomic<std::uint64_t> batches{ 0 }, events{ 0 }, stale{ 0 }, decodeNs{ 0 };
 	};
 
-	/** @brief Any thread. Posts a frame's CPU-made events, which go to the decoder with the harvested batches in frame order. */
+	/** @brief The readback CPU culls post to from now on. */
+	void AdoptVisibilityReadback(const std::shared_ptr<VisibilityReadback>& a_readback);
+	/** @brief Any thread. Takes a frame's CPU-made events and wakes the decode lane. */
 	void PostCpuVisibility(VisibilityReadback::Batch* a_batch);
 
-	/** @brief The culling counters, read back without a stall. Each execution copies each source's count words and its latch's stamp
-	 * into its run's region of a RunReadback region readback. The render thread arms one source and reads it once that region's
-	 * copy is done. The stamp says which frame the words are from. */
+	/**
+	 * @brief The culling counters. Each execution copies each source's count words and its latch's stamp, which says whose they are, into
+	 * its run's region. The render thread arms one source and reads it once that copy is done.
+	 */
 	struct CounterReadback
 	{
 		static constexpr std::uint32_t kSourceWords = kCountWords + 1;  // the count words, then the latch's stamp
@@ -219,10 +208,10 @@ namespace SceneRenderer::Draws
 		{}
 		static constexpr std::uint32_t StampOf(std::uint32_t a_frame) { return a_frame & kFrustumStampMask; }  // as the commits write it
 		std::uint32_t sources = 0;
-		std::shared_ptr<org::RunReadback> readback;  // one region per stable run, sources x kSourceWords words
-		/** @brief The run's region, or org::RunReadback::kNoRegion. Any thread. */
+		std::shared_ptr<org::RunReadback> readback;  // one per stable run, sources x kSourceWords words
+		/** @brief Any thread. The run's region, or org::RunReadback::kNoRegion. */
 		std::uint32_t RangeOf(const org::RunRef& a_run) const { return readback->RegionOf(a_run); }
-		/** @brief The armed sample. Render thread. */
+		/** @brief Render thread. The armed sample. */
 		struct Armed
 		{
 			bool armed = false;
@@ -232,8 +221,7 @@ namespace SceneRenderer::Draws
 		} armed;
 		std::uint64_t harvested = 0, missed = 0;  // render thread
 
-		/** @brief Calls a_take with the source's count words if the range holds them as of a_stamp.
-		 * The caller must know the copy is done and no later execution writes it. */
+		/** @brief Calls a_take with the source's count words if the range holds a_stamp's. The copy must be done and no later execution write it. */
 		template <class Take>
 		bool Read(std::uint32_t a_range, std::uint32_t a_source, std::uint32_t a_stamp, Take&& a_take) const
 		{
@@ -250,7 +238,7 @@ namespace SceneRenderer::Draws
 		}
 	};
 
-	/** @brief A drawn source's count buffer and its culling latch's offset in the run's region. */
+	/** @brief Each drawn source's index and its culling latch's offset in the run's region. */
 	struct CounterSource
 	{
 		std::shared_ptr<const org::LatchBlock> latch;
@@ -261,19 +249,18 @@ namespace SceneRenderer::Draws
 		std::vector<Copy> copies;
 	};
 
-	/** @brief The epochs whose culling counters are read back. */
 	enum class CullCounterView : std::uint8_t
 	{
 		kColour,
 		kShadow,
 		kCount,
 	};
-	/** @brief The view's counter readback as its graph's pass last declared it; null before, or once that pass is gone. */
+	/** @brief The readback the view's graph pass last declared, or null. */
 	std::shared_ptr<CounterReadback> CullCounterReadback(CullCounterView a_view);
 	/** @brief Copies a_counts' words and their latches' stamps into a new CounterReadback, published for a_view. */
 	std::shared_ptr<org::RenderPass> MakeCounterReadbackPass(CullCounterView a_view, std::vector<std::shared_ptr<org::Buffer>> a_counts,
 		std::function<CounterSource(const org::PassPrepareContext&)> a_source);
 	struct ShadowResources;
-	/** @brief The shadow epoch's counter readback pass, for every drawn view by view slot. */
+	/** @brief For every drawn view, by view slot. */
 	std::shared_ptr<org::RenderPass> MakeShadowCullCounterPass(std::shared_ptr<ShadowResources> a_resources);
 }

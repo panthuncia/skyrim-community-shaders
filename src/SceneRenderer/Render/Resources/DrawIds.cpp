@@ -58,8 +58,7 @@ namespace SceneRenderer::Draws
 		};
 		auto made = std::make_shared<FoliageBuffers>();
 		made->records = fixed("cs.dclf.foliage-records", kNumbers * kRecordBytes / 4);
-		// A new version needs no copy: the pose pass writes the vertices each frame before the lighting reads them. An object without room is
-		// drawn by the raster draws until a larger one is adopted.
+		// No copy into a new version: the pose pass writes the vertices each frame. The raster draws take an object without room.
 		made->demand = std::make_shared<FoliageDemand>();
 		constexpr std::uint32_t groupBytes = kPoseGroupVertices * kPosedBytes;
 		made->posed = MakeVersioned(CreateWords(TableSizes::kPoseGroupStep * groupBytes / 4, true, "cs.dclf.foliage-posed"),

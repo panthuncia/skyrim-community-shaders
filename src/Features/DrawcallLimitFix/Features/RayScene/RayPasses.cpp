@@ -1,6 +1,4 @@
-// The ray scene's passes in the depth epoch: the deformed objects' positions and refits, the bottom level builds and compactions of the run's batch, the instances from this
-// frame's rows, the top level structure, and the copy of what the batch reports. All are recorded at execution from the run's value,
-// and skip a run that has none.
+// The ray scene's passes in the depth epoch. All are recorded at execution from the run's value, and skip a run that has none.
 
 #include "SceneRenderer/Render/Main/Resources.h"
 
@@ -21,12 +19,10 @@
 
 namespace DCLF::Features::RayScene
 {
-	// A name of its own, because a unity build puts other files' anonymous namespaces beside this one.
 	namespace Passes
 	{
 		constexpr std::uint32_t kInstanceGroup = 64;
 
-		/** @brief RayInstancesCS.hlsl's constants. */
 		struct InstanceConstants
 		{
 			std::uint32_t rows = 0, addresses = 0, placements = 0, instances = 0;
@@ -69,7 +65,6 @@ namespace DCLF::Features::RayScene
 			a_commands.Barriers({ {}, {}, { &barrier, 1 } });
 		}
 
-		/** @brief What the passes share: their state, and that they record only in a run with a value. */
 		template <class Pass, class Bindings, bool kBatchOnly>
 		class RunPass : public org::TypedRenderGraphPass<Pass, Frame, Bindings>
 		{
@@ -90,14 +85,13 @@ namespace DCLF::Features::RayScene
 			std::shared_ptr<const State> state;
 		};
 
-		/** @brief The poses of the run a_recording is of, or null when it has none. */
 		PoseRun* PosesOf(const Frame& a_frame, const org::PassRecordContext& a_recording)
 		{
 			const auto run = a_frame.state->resources->runs.Find(a_recording.Run());
 			return run ? run->poses.get() : nullptr;
 		}
 
-		/** @brief The poses whose choice is made. The passes that record them wait for it (WhenRecordable). */
+		/** @brief Null until the choice is made. The passes that record the poses wait for it (WhenRecordable). */
 		const PoseRun* ChosenPosesOf(const Frame& a_frame, const org::PassRecordContext& a_recording)
 		{
 			const auto* poses = PosesOf(a_frame, a_recording);
@@ -106,7 +100,7 @@ namespace DCLF::Features::RayScene
 			return poses;
 		}
 
-		/** @brief Opens once the run's poses are chosen. The scene's draws in the same epoch wait for the same job's rows. */
+		/** @brief The scene's draws in the same epoch wait for the same job's rows. */
 		void WhenChosen(const Frame& a_frame, const org::PassRecordContext& a_recording, std::function<void()> a_ready)
 		{
 			if (auto* poses = PosesOf(a_frame, a_recording))
@@ -118,10 +112,7 @@ namespace DCLF::Features::RayScene
 		struct DeformBindings
 		{};
 
-		/**
-		 * @brief Writes the positions of the deformed objects whose pose changed. Their pages are not declared, like the structures': the barriers
-		 * order them. The scratch buffer it declares keeps the pass before the builds that read them.
-		 */
+		/** @brief Writes the changed poses. The pages are not declared, but the scratch buffer is, which keeps the pass before the builds that read them. */
 		class DeformPass final : public RunPass<DeformPass, DeformBindings, false>
 		{
 		public:
@@ -144,8 +135,7 @@ namespace DCLF::Features::RayScene
 				const auto* poses = ChosenPosesOf(a_frame, a_recording);
 				if (!poses || (poses->deforms.empty() && poses->builds.empty() && poses->weighings.empty()))
 					return;
-				// Bound once: D3D12 takes about a microsecond for each layout and pipeline that is set, which is longer than most of these jobs. This
-				// function records the whole pass, and neither push constants nor barriers change what is bound.
+				// Bound once: D3D12 takes about a microsecond for each layout and pipeline set, longer than most of these jobs.
 				auto& commands = a_recording.Commands();
 				const auto& program = *a_frame.state->deform;
 				commands.BindLayout(program.Layout(a_recording));
@@ -174,7 +164,7 @@ namespace DCLF::Features::RayScene
 			org::ResourceBindingToken scratch;
 		};
 
-		/** @brief Refits the deformed objects' structures to the positions, and builds those that are new. Their addresses are in the table already. */
+		/** @brief Refits the deformed objects' structures, and builds those that are new. Their addresses are in the table already. */
 		class RefitPass final : public RunPass<RefitPass, RefitBindings, false>
 		{
 		public:
@@ -237,9 +227,9 @@ namespace DCLF::Features::RayScene
 		};
 
 		/**
-		 * @brief Compacts and builds the batch's structures and writes their addresses into the table the instances read, so an address is
-		 * there only once the commands that make its structure ran. The first indices of its ranges go with it. The compacted structures' pages and the meshes' pages are not declared:
-		 * they come and go without a graph build, and neither has a layout, so the full barriers order every use of them on this queue.
+		 * @brief Compacts and builds the batch's structures and writes their addresses into the table, so an address is there only once the
+		 * commands that make its structure ran. The structures' and meshes' pages are not declared: they come and go without a graph build and
+		 * have no layout, so the full barriers order every use of them on this queue.
 		 */
 		class BuildPass final : public RunPass<BuildPass, BuildBindings, true>
 		{
@@ -326,13 +316,11 @@ namespace DCLF::Features::RayScene
 				bindings.meshes = a_builder.ShaderResource(resources.meshes).View();
 				bindings.ranges = a_builder.ShaderResource(resources.ranges).View();
 				bindings.parts = a_builder.ShaderResource(resources.parts).View();
-				// The states are the last frame's, which no pass of this frame writes before.
 				if (state->fadeRoots)
 					(void)a_builder.ShaderResource(*state->fadeRoots);
 				bindings.objects = a_builder.UnorderedAccess(*resources.objects).View();
 				bindings.instances = a_builder.UnorderedAccess(*resources.instances).View();
 				bindings.frame = a_builder.UnorderedAccess(resources.frame).View();
-				// The row sets hold the frame's copy of the animated material rows.
 				FrameValues::Get().DeclareReads(a_builder, FrameValues::kReadPlacements | FrameValues::kReadShading | FrameValues::kReadRowSets);
 				return bindings;
 			}
@@ -357,8 +345,7 @@ namespace DCLF::Features::RayScene
 				std::copy_n(run->fadeEye.data(), 4, constants.fadeEye);
 				constants.mapHides = run->mapHides;
 				std::copy_n(run->anchor.data(), 3, constants.anchor);
-				// Consumers of the last run declare only the frame buffer, so this also orders their traces before the writes below, and the
-				// frame's copy of the animated material rows before its reads.
+				// Consumers of the last run declare only the frame buffer, so this also orders their traces before the writes below.
 				Barrier(a_recording.Commands());
 				Draws::RecordDispatch(a_recording, *a_frame.state->instances, constants, 1);
 				Barrier(a_recording.Commands());
@@ -374,10 +361,7 @@ namespace DCLF::Features::RayScene
 			org::ResourceBindingToken instances, scratch;
 		};
 
-		/**
-		 * @brief Builds the top level structure anew each frame, from every object slot's instance. It declares the frame buffer as written
-		 * too: that is all a consumer declares, so the graph orders it after this pass, and the barrier at the end covers the rest.
-		 */
+		/** @brief Builds the top level structure anew each frame. A consumer declares only the frame buffer, so this declares it as written too. */
 		class TopPass final : public RunPass<TopPass, TopBindings, false>
 		{
 		public:

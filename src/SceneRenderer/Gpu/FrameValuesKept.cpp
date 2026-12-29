@@ -1,4 +1,4 @@
-// The frame values' kept set: the plans' items, movers and roots the producer keeps between jobs, and their owners.
+// The items, movers and roots the producer keeps between jobs, and their owners.
 
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
 
@@ -7,9 +7,9 @@ namespace SceneRenderer
 	namespace
 	{
 		/**
-		 * @brief The move keys an object answers to: itself, every reference on its chain, or every node above it if there is none, and its
-		 * nearest ordered node. A superset of the scene pass's keys, so the producer samples whatever the light path would. From the scene
-		 * family's chain facts: a miss is counted and keys the object by itself. Returns the form ID of the actor that owns the object, or 0.
+		 * @brief The keys an object moves by: itself, every reference on its chain (or every node above it if there is none), and its nearest
+		 * ordered node. A superset of the scene pass's keys. A miss in the scene family's facts is counted and keys the object by itself.
+		 * Returns the owning actor's form ID, or 0.
 		 */
 		RE::FormID KeysOf(const RE::NiAVObject& a_object, std::vector<const void*>& a_out)
 		{
@@ -23,13 +23,6 @@ namespace SceneRenderer
 			return 0;
 		}
 
-		// A producer never drops an engine reference. They go to the engine lane.
-		void ReleaseItem(Plan::Item& a_item)
-		{
-			ReleaseLater(a_item.geometry);
-			ReleaseLater(a_item.listedRoot);
-		}
-
 		template <class Index>
 		void EraseIndex(std::vector<Index>& a_list, Index a_index)
 		{
@@ -37,6 +30,30 @@ namespace SceneRenderer
 				*at = a_list.back();
 				a_list.pop_back();
 			}
+		}
+
+		/** @brief Takes a_index off a_key's list. An empty list goes. */
+		template <class Lists, class Key>
+		void Unlist(Lists& a_lists, Key a_key, std::uint32_t a_index)
+		{
+			if (const auto it = a_lists.find(a_key); it != a_lists.end()) {
+				EraseIndex(it->second, a_index);
+				if (it->second.empty())
+					a_lists.erase(it);
+			}
+		}
+
+		/** @brief A free entry of a_kept, or a new one. */
+		template <class T>
+		std::uint32_t TakeEntry(std::vector<T>& a_kept, std::vector<std::uint32_t>& a_free)
+		{
+			if (a_free.empty()) {
+				a_kept.emplace_back();
+				return static_cast<std::uint32_t>(a_kept.size() - 1);
+			}
+			const std::uint32_t entry = a_free.back();
+			a_free.pop_back();
+			return entry;
 		}
 	}
 
@@ -56,7 +73,7 @@ namespace SceneRenderer
 			++planResets;
 			ClearKept();
 		}
-		// The owners released first: an item that names one is stale from here, and the rows and blocks end their blend entries.
+		// First, so an item that names a released owner is stale from here.
 		for (const auto& released : a_plan.slotsReleased) {
 			ReleaseOwner(rowOwners, released.at, released.generation);
 			sampledRetired.push_back({ released.at, 1, false });
@@ -89,15 +106,14 @@ namespace SceneRenderer
 			auto [it, added] = writtenItems.try_emplace(item.geometry.get());
 			auto& kept = it->second;
 			const bool listedAgain = std::exchange(kept.listedAt, writtenJobs) == writtenJobs;
-			// Written again with another slot, layer, root or palette, the entry takes the newest item: it is what the records are composed
-			// for. The list holds the newest first, and an unchanged item costs a compare.
+			// Written again with another slot, layer, root or palette, the entry takes the newest item, which the list holds first.
 			if (!added && (listedAgain || Plan::Key::Of(kept.item) == Plan::Key::Of(item)))
 				continue;
 			ReleaseItem(kept.item);
 			kept.item = item;
-			// The scene family keeps written and settling items too, so their other half comes from records after the first.
+			// Written and settling items too: their other half comes from later records.
 			keptChanged = true;
-			// The nearest reference above the geometry names its owner (a key: compared, never followed).
+			// The nearest reference above the geometry, as a key.
 			const void* const actorBefore = kept.actor;
 			ScenePublish::ChainFacts facts;
 			if (ScenePublish::ChainFactsOf(item.geometry.get(), facts) != ScenePublish::ChainState::Unknown) {
@@ -107,7 +123,7 @@ namespace SceneRenderer
 			} else
 				Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::ChainFacts, item.geometry.get(),
 					[&] { return Engine::LiveReads::Describe(item.geometry.get(), "written item's owner"); });
-			// The new target before the old one goes, so a geometry that stays with its actor is never without one.
+			// The new target first, so a geometry that stays with its actor is never without one.
 			if (kept.actor)
 				WriterPublish::Index({ &kept.actor, 1 }, { item.geometry.get(), true, kept.actorID, item.skinPartition, item.boneRows });
 			if (actorBefore)
@@ -142,7 +158,7 @@ namespace SceneRenderer
 		claim.continued = claim.own && owner.continues;
 		owner.geometry = a_geometry;
 		owner.generation = a_generation;
-		// An item that could not be sampled clears it again (MarkSampled).
+		// MarkSampled clears it again for an item that could not be sampled.
 		owner.continues = true;
 		return claim;
 	}
@@ -171,8 +187,7 @@ namespace SceneRenderer
 			end(rowOwners, a_item.layerSlot, a_item.layerGeneration);
 		if (a_item.boneRows)
 			end(blockOwners, a_item.boneOffset, a_item.blockGeneration);
-		// Other entries end by themselves once drawn still. A first-person member's never do (the drawn camera places it every render),
-		// so they end with it.
+		// Other entries end once drawn still. A first-person member's never do, as the drawn camera places it every render.
 		if (!a_item.firstPerson)
 			return;
 		sampledRetired.push_back({ a_item.slot, 1, false });
@@ -192,15 +207,11 @@ namespace SceneRenderer
 		const bool sameOwner = !added && written.item.geometry.get() == a_item.geometry.get() && written.item.slotGeneration == a_item.slotGeneration;
 		ReleaseItem(written.item);
 		written.item = a_item;
-		// The same owner keeps its keys: a geometry's chain changes only with a new owner.
+		// A geometry's chain changes only with a new owner.
 		if (sameOwner)
 			return;
 		for (const void* key : written.keys)
-			if (const auto at = writtenKeys.find(key); at != writtenKeys.end()) {
-				EraseIndex(at->second, a_item.slot);
-				if (at->second.empty())
-					writtenKeys.erase(at);
-			}
+			Unlist(writtenKeys, key, a_item.slot);
 		(void)KeysOf(*a_item.geometry, written.keys);
 		for (const void* key : written.keys)
 			writtenKeys[key].push_back(a_item.slot);
@@ -212,11 +223,7 @@ namespace SceneRenderer
 		if (it == writtenSlots.end() || (it->second.item.slotGeneration && it->second.item.slotGeneration > a_released))
 			return;
 		for (const void* key : it->second.keys)
-			if (const auto at = writtenKeys.find(key); at != writtenKeys.end()) {
-				EraseIndex(at->second, a_slot);
-				if (at->second.empty())
-					writtenKeys.erase(at);
-			}
+			Unlist(writtenKeys, key, a_slot);
 		ReleaseItem(it->second.item);
 		writtenSlots.erase(it);
 	}
@@ -264,7 +271,7 @@ namespace SceneRenderer
 		keyIndex.clear();
 		slotRoots.clear();
 		everyFrameMovers.clear();
-		// The scene publisher's copy of the set names the same geometries and roots, so it is replaced too.
+		// The scene publisher's copy names the same geometries and roots.
 		keptChanged = true;
 		newMovers.clear();
 		newRoots.clear();
@@ -273,7 +280,7 @@ namespace SceneRenderer
 	void FrameValues::Impl::KeyMover(std::uint32_t a_mover)
 	{
 		auto& mover = keptMovers[a_mover];
-		// Palette rows class items, such as camera-facing particles, are due every frame with no keys.
+		// Such as camera-facing particles: due every frame, without keys.
 		if (mover.item.itemClass != Api::FrameValueItemClass::None) {
 			mover.everyFrame = true;
 			everyFrameMovers.push_back(a_mover);
@@ -338,13 +345,7 @@ namespace SceneRenderer
 			UnkeyMover(m);
 			ReleaseItem(keptMovers[m].item);
 		} else {
-			if (!freeMovers.empty()) {
-				m = freeMovers.back();
-				freeMovers.pop_back();
-			} else {
-				m = static_cast<std::uint32_t>(keptMovers.size());
-				keptMovers.emplace_back();
-			}
+			m = TakeEntry(keptMovers, freeMovers);
 			moverAt.emplace(a_item.geometry.get(), m);
 			keptMovers[m].live = true;
 			++liveMovers;
@@ -386,11 +387,8 @@ namespace SceneRenderer
 	void FrameValues::Impl::UnlistSlotRoot(const Plan::Item& a_item, std::uint32_t a_root)
 	{
 		for (const std::uint32_t slot : { a_item.slot, a_item.layerSlot })
-			if (const auto it = slot != kNoObjectSlot ? slotRoots.find(slot) : slotRoots.end(); it != slotRoots.end()) {
-				EraseIndex(it->second, a_root);
-				if (it->second.empty())
-					slotRoots.erase(it);
-			}
+			if (slot != kNoObjectSlot)
+				Unlist(slotRoots, slot, a_root);
 	}
 
 	void FrameValues::Impl::UpsertRoot(const Plan::Root& a_root)
@@ -399,16 +397,10 @@ namespace SceneRenderer
 		if (const auto it = rootAt.find(a_root.root.get()); it != rootAt.end()) {
 			r = it->second;
 		} else {
-			// The coordinator counts this defect. Leave the root and its dependents out.
+			// The coordinator counts this defect.
 			if (!a_root.root)
 				return;
-			if (!freeRoots.empty()) {
-				r = freeRoots.back();
-				freeRoots.pop_back();
-			} else {
-				r = static_cast<std::uint32_t>(keptRoots.size());
-				keptRoots.emplace_back();
-			}
+			r = TakeEntry(keptRoots, freeRoots);
 			rootAt.emplace(a_root.root.get(), r);
 			auto& root = keptRoots[r];
 			root.root = a_root.root;
@@ -495,12 +487,10 @@ namespace SceneRenderer
 		for (const auto& mover : keptMovers)
 			if (mover.live)
 				add(mover.item, mover.item.listedRoot);
-		// A root's dependents take their sun entry from the root (Plan::Root).
 		for (const auto& root : keptRoots)
 			if (root.live)
 				for (const auto& dependent : root.dependents)
 					add(dependent, root.root);
-		// Written and settling items that are not movers: listed in the last kWrittenKeepJobs jobs.
 		for (const auto& [geometry, written] : writtenItems)
 			add(written.item, written.item.listedRoot);
 		ScenePublish::Keep(std::move(kept));

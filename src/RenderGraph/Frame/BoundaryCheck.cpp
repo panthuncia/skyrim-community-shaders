@@ -19,25 +19,10 @@ namespace RenderGraph::Frame::Boundary
 		thread_local std::string_view t_boundaryCaller;
 		thread_local std::uint32_t t_boundaryChanges = 0;
 
-		/**
-		* @brief The check is for the render owner, the thread that began the frame (FrameAnchors::IsRenderOwner), once a frame has
-		* begun. Setup registers before the first Begin, which is no frame.
-		*/
+		/** @brief The render owner, once a frame has begun: setup registers before the first Begin. */
 		bool OnRenderThread()
 		{
 			return FrameClock::BeginFrame() > 0 && FrameAnchors::IsRenderOwner();
-		}
-
-		/** @brief "RenderGraph/FrameAnchors.cpp:1985": the path from src/ on, and the line. */
-		std::string SiteOf(const std::source_location& a_where)
-		{
-			std::string_view file = a_where.file_name();
-			for (const std::string_view root : { "src/", "src\\" })
-				if (const auto at = file.rfind(root); at != std::string_view::npos) {
-					file.remove_prefix(at + root.size());
-					break;
-				}
-			return fmt::format("{}:{}", file, a_where.line());
 		}
 
 		std::string_view CallerTag()
@@ -47,7 +32,7 @@ namespace RenderGraph::Frame::Boundary
 
 		void OnAdoption(const org::VersionedResource&, const org::ResourceVersion& a_version) noexcept
 		{
-			// A new resource made inside the frame replaces nothing a recording bound.
+			// A new resource's first version replaces nothing a recording bound.
 			if (t_inBoundaryScope || a_version.number == 1 || !OnRenderThread())
 				return;
 			try {
@@ -55,18 +40,16 @@ namespace RenderGraph::Frame::Boundary
 				Driver::NoteTapError(Driver::TapError::OutsideAdoption, SegmentId::Count,
 					fmt::format("{} took version {} outside the frame's adoption point (caller {})", name.empty() ? "(unnamed)" : name, a_version.number, CallerTag()));
 			} catch (...) {
-				// Without memory for the message there is none.
 			}
 		}
 
-		/** @brief Reports a change made inside the frame. Registrations and structural build requests are made only inside the adoption point. */
 		void NoteLateChange(std::string_view a_what, std::string_view a_caller, const std::source_location& a_where)
 		{
 			if (t_inBoundaryScope || !OnRenderThread())
 				return;
 			Driver::NoteTapError(Driver::TapError::LateChange, SegmentId::Count,
 				fmt::format("{} {} at {} came inside the frame, outside its adoption point; registrations and structural build requests are made only there",
-					a_caller, a_what, SiteOf(a_where)),
+					a_caller, a_what, Driver::SiteOf(a_where)),
 				a_where);
 		}
 	}
@@ -96,7 +79,7 @@ namespace RenderGraph::Frame::Boundary
 
 	Change::Change(std::string_view a_what, std::string_view a_caller, const std::source_location& a_where)
 	{
-		// Counted before the call, so a tap error that does not stop the game leaves the scope balanced.
+		// Before the call, so a tap error that does not stop the game leaves the scope balanced.
 		if (t_boundaryChanges++ == 0)
 			NoteLateChange(a_what, a_caller, a_where);
 	}

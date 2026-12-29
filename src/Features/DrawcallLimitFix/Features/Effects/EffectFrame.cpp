@@ -1,6 +1,5 @@
-// The Effect port's per-frame inputs. Four constant rows (camera planes, sun colour, blood globals, cloud light colour) and the soft
-// effects' depth. Sampled on the render thread by each commit; the game's values among them (the lights, the blood globals) come from
-// the frame's globals, which DCLF's frame start took on the game side.
+// Four constant rows and the soft effects' depth, sampled on the render thread by each commit. The game's values among them come from the
+// frame's globals.
 
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/Effects/Effects.h"
@@ -24,12 +23,11 @@ namespace DCLF::Features::Effects
 {
 	namespace
 	{
-		/** @brief Far, near and far - near, as SetupTechnique (AE 107524) passes them for a Soft pass. */
+		/** @brief Far, near and far - near, as SetupTechnique (AE 107524) passes them. */
 		void SampleEffectCamera(float (&a_out)[4])
 		{
 			namespace WorldPass = ::RenderGraph::Engine::Native::WorldPass;
-			// RenderWorld: the world camera StartAccumulating made current, its far plane nearer inside a depth shift window.
-			// Elsewhere: the world camera.
+			// The far plane is nearer inside a depth shift window.
 			const auto current = WorldPass::CurrentCameraPlanes();
 			const auto planes = current ? *current : WorldPass::CameraPlanes(false);
 			a_out[0] = planes[1];
@@ -38,7 +36,7 @@ namespace DCLF::Features::Effects
 			a_out[3] = 0.0f;
 		}
 
-		/** @brief Weapon blood's AlphaTestRef.yz globals (AE 415167, AE 415168), written only by BSTempEffectWeaponBlood. Game side. */
+		/** @brief AlphaTestRef.yz (AE 415167, AE 415168), written only by BSTempEffectWeaponBlood. Game side. */
 		std::array<float, 4> CaptureEffectBlood()
 		{
 			static const REL::Relocation<const float*> globals{ REL::Offset(Address::kEffectBlood) };
@@ -47,12 +45,12 @@ namespace DCLF::Features::Effects
 		}
 
 		/**
-		 * @brief DLightColor as SetupGeometry (AE 107527) writes it from light 0. Fade (+0x134) times HDR multiplier times NiLight +0x14c.
-		 * A kCloudLOD property uses the cloud light (ShadowSceneNode +0x208) instead of the sun (+0x200).
+		 * @brief DLightColor as SetupGeometry (AE 107527) writes it: fade (+0x134) times HDR multiplier times NiLight +0x14c. A kCloudLOD property
+		 * uses the cloud light (ShadowSceneNode +0x208) instead of the sun (+0x200).
 		 */
 		std::array<float, 4> CaptureLightZero(bool a_cloud)
 		{
-			// Multiply in the engine's mulss order, HDR multiplier first. Light 0 is BSLight +0x48's NiLight.
+			// In the engine's mulss order, HDR multiplier first.
 			static const REL::Relocation<const std::byte* const*> imageSpace{ REL::Offset(Engine::Address::kImageSpaceManager) };
 			auto* sceneNode = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState) ? CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState)->shadowSceneNode[0] : nullptr;
 			const RE::BSLight* lightZero = sceneNode ? (a_cloud ? sceneNode->GetRuntimeData().cloudLight : sceneNode->GetRuntimeData().sunLight) : nullptr;
@@ -71,11 +69,9 @@ namespace DCLF::Features::Effects
 			return { scale * read(light, 0x14c), scale * read(light, 0x150), scale * read(light, 0x154), 0.0f };
 		}
 
-		// The game's rows in the frame's globals: the sun's, the blood's and the cloud light's, four floats each.
 		constexpr std::uint32_t kLightRow = 0, kBloodRow = 4, kCloudLightRow = 8, kGameFloats = 12;
 		Api::FrameGlobalsSlot gameSlot;  // install
 
-		/** @brief DCLF's frame start, game side: the rows read of the game. */
 		void CaptureGameRows(float* a_out)
 		{
 			const auto light = CaptureLightZero(false), blood = CaptureEffectBlood(), cloud = CaptureLightZero(true);
@@ -84,7 +80,6 @@ namespace DCLF::Features::Effects
 			std::memcpy(a_out + kCloudLightRow, cloud.data(), sizeof(cloud));
 		}
 
-		/** @brief A game row as the frame's ticket took it. */
 		std::array<float, 4> GameRow(std::uint32_t a_row)
 		{
 			std::array<float, 4> row{};
@@ -103,10 +98,7 @@ namespace DCLF::Features::Effects
 
 		constexpr std::string_view kDepthCopyId = "Engine::Depth::kPOST_ZPREPASS_COPY";
 
-		/**
-		 * @brief The depth copy SetupTechnique binds for a Soft pass. While Terrain Blending blends, the engine's field holds its blended
-		 * depth, which is read instead. Read by id, so that the read is the one the colour passes declare.
-		 */
+		/** @brief While Terrain Blending blends, the engine's field holds its blended depth, which is read instead. By id, as the colour passes declare it. */
 		std::string_view SoftDepthId()
 		{
 			auto* const renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
@@ -118,7 +110,6 @@ namespace DCLF::Features::Effects
 	void RegisterFrame(Api::InstallContext& a_context)
 	{
 		gameSlot = a_context.RegisterFrameGlobals({ .name = "effect rows", .floats = kGameFloats, .capture = &CaptureGameRows });
-		// Latched in row order regardless of registration order.
 		a_context.RegisterFrameConstantRow({ "effect camera", kEffectCameraFrameRow, &SampleEffectCamera });
 		a_context.RegisterFrameConstantRow({ "effect light", kEffectLightFrameRow, &SampleGameRow<kLightRow> });
 		a_context.RegisterFrameConstantRow({ "effect blood", kEffectBloodFrameRow, &SampleGameRow<kBloodRow> });

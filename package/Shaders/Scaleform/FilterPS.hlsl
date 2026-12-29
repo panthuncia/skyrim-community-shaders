@@ -10,9 +10,6 @@
 //   19 one-pass blur (21)                20 the same, multiply (23)        21 two-dimensional blur (22)  22 multiply (24)
 //   23 colour matrix (25)                24 colour matrix, multiply (26)
 // "Highlight" sums the alpha at +offset into a and at -offset into r: a bevel's two sides.
-//
-// It reads the constants from the staging buffer and the textures and samplers from the descriptor heaps
-// (Scaleform/Filter.hlsli).
 
 #ifndef FILTER
 #	define FILTER 1
@@ -96,45 +93,26 @@
 
 #include "Scaleform/Filter.hlsli"
 
-#if FILTER_CB == CB_A
 struct ScaleformFilterConstants
 {
 	float4 cxadd;
+#if FILTER_CB == CB_D
+	float4 cxmulRows[4];  // the column-major float4x4's memory rows
+#else
 	float4 cxmul;
 	float4 fsize;
+#	if FILTER_CB == CB_A || FILTER_CB == CB_B
 	float2 offset;
 	float2 offsetPadding;  // the cbuffer's gap before scolor
 	float4 scolor;
+#	endif
+#	if FILTER_CB == CB_A
 	float4 scolor2;
 	float2 srctexscale;
+#	endif
 	float2 texscale;
-};
-#elif FILTER_CB == CB_B
-struct ScaleformFilterConstants
-{
-	float4 cxadd;
-	float4 cxmul;
-	float4 fsize;
-	float2 offset;
-	float2 offsetPadding;
-	float4 scolor;
-	float2 texscale;
-};
-#elif FILTER_CB == CB_C
-struct ScaleformFilterConstants
-{
-	float4 cxadd;
-	float4 cxmul;
-	float4 fsize;
-	float2 texscale;
-};
-#else
-struct ScaleformFilterConstants
-{
-	float4 cxadd;
-	float4 cxmulRows[4];  // the column-major float4x4's memory rows
-};
 #endif
+};
 static ScaleformFilterConstants FilterConstants = FilterGeometry.Load<ScaleformFilterConstants>(FilterConstantsOffset);
 static float4 cxadd = FilterConstants.cxadd;
 #if FILTER_CB == CB_D
@@ -161,7 +139,6 @@ static Texture2D tex = ResourceDescriptorHeap[FilterSourceIndex];
 static SamplerState tex_s = SamplerDescriptorHeap[FilterSampler0Index];
 #endif
 
-/** @brief The variant's colour at a texture coordinate. */
 float4 FilterColor(float2 tc)
 {
 	float4 fcolor;

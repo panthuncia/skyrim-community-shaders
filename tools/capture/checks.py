@@ -2,6 +2,8 @@
 
 import re
 import struct
+from collections import Counter
+from itertools import groupby
 
 import memory
 from frame import Extent, shape
@@ -126,6 +128,10 @@ def timelines(frame):
 QUIET = (0x7FC00000, 0xFFC00000)
 
 
+def words_of(data):
+    return struct.unpack(f"<{len(data) // 4}I", data[:len(data) // 4 * 4])
+
+
 def nan_words_of(words):
     return [i for i, word in enumerate(words) if word in QUIET]
 
@@ -136,26 +142,19 @@ def nan_words(frame):
     for run in frame.runs:
         for command in run.commands:
             if command["op"] == "push":
-                pushed += [f"{run.name} in {run.epoch}: word {command['offset'] + i}" for i, word in enumerate(command["words"]) if word in QUIET]
+                pushed += [f"{run.name} in {run.epoch}: word {command['offset'] + i}" for i in nan_words_of(command["words"])]
     for sequence, ticket in frame.tickets.items():
         for name, data in frame.values(sequence).items():
-            words = struct.unpack(f"<{len(data) // 4}I", data[: len(data) // 4 * 4])
-            index = 0
-            while index < len(words):
-                first = index
-                while index < len(words) and words[index] in QUIET:
-                    index += 1
-                if index > first:
-                    blocks.append(f"{name} of {ticket['name']}: words {first} to {index - 1}" if index - first > 1 else f"{name} of {ticket['name']}: word {first}")
-                index += 1
+            # Words that follow each other differ from their place in the list by the same number.
+            for _, group in groupby(enumerate(nan_words_of(words_of(data))), lambda entry: entry[1] - entry[0]):
+                row = [word for _, word in group]
+                blocks.append(f"{name} of {ticket['name']}: " + (f"words {row[0]} to {row[-1]}" if len(row) > 1 else f"word {row[0]}"))
     return pushed, blocks
 
 
 def grouped(rows, most=MOST_NAMED):
     """Lines, each once with its count, and how many more there are."""
-    counts = dict.fromkeys(rows, 0)
-    for row in rows:
-        counts[row] += 1
+    counts = Counter(rows)
     lines = [f"  {row}" + (f"  (x{count})" if count > 1 else "") for row, count in list(counts.items())[:most]]
     if len(counts) > most:
         lines.append(f"  and {len(counts) - most} more")
@@ -221,9 +220,7 @@ def summary(capture):
 
 
 def summary_text(about, findings, notes):
-    lines = list(about)
-    lines.append("")
-    lines.append("FINDINGS" if findings else "FINDINGS: none.")
+    lines = [*about, "", "FINDINGS" if findings else "FINDINGS: none."]
     for title, rows in findings:
         lines += [title, *rows]
     if notes:
@@ -340,12 +337,8 @@ def frame_summary(frame, findings, notes, about):
         problems.append((f"{len(unknown)} submissions", "they went to a queue past the API, so nothing is known of them"))
     if problems:
         findings.append(("The submissions are not complete:", [f"  {name}: {text}" for name, text in problems]))
-    opaque = []
-    for event in frame.events:
-        if event["kind"] == "opaque":
-            opaque.append(f"{event.get('what') or 'unnamed'}, outside every list")
-    for run in frame.runs:
-        opaque += [f"{what}, in {run.name or run.epoch}" for what in shape(frame, run).opaque]
+    opaque = [f"{event.get('what') or 'unnamed'}, outside every list" for event in frame.events if event["kind"] == "opaque"]
+    opaque += [f"{what}, in {run.name or run.epoch}" for run in frame.runs for what in shape(frame, run).opaque]
     if opaque:
         notes.append(("Work the capture cannot see:", grouped(opaque)))
 

@@ -1,8 +1,7 @@
 #pragma once
 
-// Who keeps an old scene version alive. A shared_ptr knows how many holders it has, not which. A member that keeps a version, or an object
-// made for one, is a Held with the name of its site. Each version has a record with a count per site, so a report can name the holders of a
-// version that should be gone. docs/development/lifetimes.md describes when to use one.
+// Who keeps an old scene version alive: a holder is a Held with the name of its site, and each version counts its holders per site
+// (docs/development/lifetimes.md).
 
 #include <algorithm>
 #include <array>
@@ -18,12 +17,11 @@
 namespace Snapshot::VersionHolds
 {
 	inline constexpr std::size_t kSites = 48;
-	// A version takes a record that no site holds. A leak keeps its record. With none free, a version is not followed.
+	// A leak keeps its record. With none free, a version is not followed.
 	inline constexpr std::size_t kRecords = 256;
-	// A version held this many versions after it was replaced counts as left behind: the frames in flight keep far fewer.
+	// The frames in flight keep far fewer versions than this after they were replaced.
 	inline constexpr std::uint64_t kLeftBehind = 64;
 
-	/** @brief A version's holders. Any thread counts; one thread begins versions. */
 	struct Record
 	{
 		std::atomic<std::uint64_t> version{ 0 };  // 0 for an unused record
@@ -40,11 +38,11 @@ namespace Snapshot::VersionHolds
 		}
 	};
 
-	/** @brief The records of one kind of version. One per process for the scene's (Get), its own in a test. */
+	/** @brief The scene's (Get), or a test's own. */
 	class Table
 	{
 	public:
-		/** @brief The versions' owner thread, when a_version is published. Null when no record is free or for version 0. */
+		/** @brief The one thread that publishes versions. Null when no record is free or for version 0. */
 		Record* Begin(std::uint64_t a_version)
 		{
 			const auto ordinal = newest.fetch_add(1, std::memory_order_acq_rel) + 1;
@@ -62,7 +60,7 @@ namespace Snapshot::VersionHolds
 			return nullptr;
 		}
 
-		/** @brief Any thread: how many held versions are left behind, and the oldest one's record (null when there is none). */
+		/** @brief Any thread. */
 		std::pair<std::size_t, const Record*> LeftBehind() const
 		{
 			std::size_t count = 0;
@@ -90,7 +88,7 @@ namespace Snapshot::VersionHolds
 		std::size_t next = 0;  // the owner thread's
 	};
 
-	/** @brief The scene publications' table. Never destroyed, since holders may outlive static destruction. */
+	/** @brief Never destroyed, since holders may outlive static destruction. */
 	inline Table& Get()
 	{
 		static auto& table = *new Table();
@@ -103,7 +101,7 @@ namespace Snapshot::VersionHolds
 		inline constinit std::atomic<std::size_t> used{ 0 };
 	}
 
-	/** @brief Start-up: a site's index. Sites past the table share the last one. */
+	/** @brief Start-up. Sites past the table share the last one. */
 	inline std::size_t AddSite(const char* a_name)
 	{
 		const auto index = Detail::used.fetch_add(1, std::memory_order_relaxed);
@@ -129,7 +127,7 @@ namespace Snapshot::VersionHolds
 		return text.empty() ? "no named holder" : text;
 	}
 
-	/** @brief Any thread: the oldest version left behind, its age and its holders, or empty when there is none. */
+	/** @brief Any thread: the oldest version left behind, its age and its holders, or empty. */
 	inline std::string DescribeOldest(const Table& a_table = Get())
 	{
 		const auto [count, oldest] = a_table.LeftBehind();
@@ -139,7 +137,6 @@ namespace Snapshot::VersionHolds
 		       std::to_string((std::max<std::int64_t>)(Table::NowMs() - oldest->madeMs.load(std::memory_order_relaxed), 0) / 1000) + " s ago, held by: " + Describe(*oldest);
 	}
 
-	/** @brief A site's name as a template argument. */
 	template <std::size_t N>
 	struct SiteName
 	{
@@ -148,8 +145,8 @@ namespace Snapshot::VersionHolds
 	};
 
 	/**
-	 * @brief A shared_ptr<const T> that counts itself in its version's record under the name of its site. HoldsOf(const T&), found beside T,
-	 * gives the record, null for an object of no version. It reads like the shared_ptr, and copies of the inner pointer are not counted.
+	 * @brief A shared_ptr<const T> that counts itself in its version's record. HoldsOf(const T&), found beside T, gives the record, or null. Copies of the
+	 * inner pointer are not counted.
 	 */
 	template <class T, SiteName Site>
 	class Held
@@ -191,7 +188,6 @@ namespace Snapshot::VersionHolds
 		~Held() { Count(-1); }
 
 		void reset() { *this = Held(); }
-		/** @brief The pointer, no longer counted here. */
 		Pointer Take()
 		{
 			Count(-1);

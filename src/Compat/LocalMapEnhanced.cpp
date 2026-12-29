@@ -13,7 +13,6 @@ namespace Compat::LocalMapEnhanced
 		constexpr const char* kSettings = "Data\\SKSE\\Plugins\\LocalMapEnhanced.ini";
 		constexpr const char* kSection = "LocalMap";
 
-		/** @brief The three colour values one of the mod's filters stands for. */
 		struct Filter
 		{
 			float saturation = 1.0f, warmth = 0.0f, paper = 0.0f;
@@ -21,7 +20,7 @@ namespace Compat::LocalMapEnhanced
 		// In the order of the file's Filter value: colour, natural, parchment.
 		constexpr std::array<Filter, 3> kFilters{ { { 1.0f, 0.0f, 0.0f }, { 0.6f, 0.5f, 0.0f }, { 1.0f, 0.0f, 1.0f } } };
 
-		// The mod's own defaults, for a file that doesn't have the values.
+		// The mod's own defaults.
 		LocalMapLook g_look{ .colour = true, .enhanced = true, .brightness = 1.15f, .outline = 0.25f };
 	}
 
@@ -48,8 +47,5 @@ namespace Compat::LocalMapEnhanced
 		g_look.brightness = value("Brightness", 1.15f, 0.5f, 2.0f);
 	}
 
-	const LocalMapLook& Read()
-	{
-		return g_look;
-	}
+	const LocalMapLook& Read() { return g_look; }
 }

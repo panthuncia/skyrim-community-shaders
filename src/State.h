@@ -43,7 +43,7 @@ public:
 
 	spdlog::level::level_enum logLevel = spdlog::level::info;
 	bool enableDeveloperMode = false;  ///< Explicit developer mode toggle; also enabled when log level is debug/trace.
-	/** @brief Shader defines, each a name and its value. A list is replaced, never changed, so that a build off the thread can keep its own. */
+	/** @brief Names and values. A published list is replaced, never changed, so a build on another thread can keep its own. */
 	using Defines = std::vector<std::pair<std::string, std::string>>;
 	using DefinesPtr = std::shared_ptr<const Defines>;
 
@@ -65,28 +65,18 @@ public:
 
 	float smoothPresentTimeMs = 0.0f;  ///< EMA-smoothed CPU time blocked in Present, in milliseconds.
 
-	/**
-	 * @brief The sun's shadow mask draw (a Utility RenderShadowmask pass): the features that take the shadow cascades from it
-	 * (a_shadowMap, its t4) take them now. Drawcall Limit Fix's shadow mask family calls it for each. Render thread.
-	 */
+	/** @brief A draw of the sun's shadow mask: the features that need the shadow cascades (a_shadowMap, its t4) take them now. Render thread. */
 	void OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap);
-	/**
-	 * @brief The render frame's end, after its Present: feature resets, menu state, the render frame counter (frameCount).
-	 * Game time is not here: it is the adopted snapshot's (Timer).
-	 */
+	/** @brief The render frame's end, after its Present: feature resets and the render frame counter. */
 	void Reset();
 
-	/**
-	 * @brief CS's own engine writes, once per game update: Landscape Seams Fix's geometry release,
-	 * reflections on water only and the "improved" snow shader off. Made on the game side, after the capture
-	 * (Snapshot/SideEffects).
-	 */
+	/** @brief Every render's start, after Renderer::Begin's work: the features' state for this render. Render thread. */
+	void BeginRender();
+
+	/** @brief CS's own engine writes, once per game update. Game thread, after the snapshot's capture. */
 	static void WriteCsEngineState();
 
-	/**
-	 * @brief The shaders' Timer: game seconds at the render's presentation time (Snapshot::PresentationClock::GameTime), stopped while
-	 * paused. It moves every render between the adopted snapshots' game times, never past the newest, so a dropped snapshot loses none.
-	 */
+	/** @brief The shaders' Timer: game seconds at the render's presentation time, stopped while paused and never past the newest snapshot. */
 	float Timer() const;
 
 	/** @brief One-time post-D3D setup: creates resources, probes GPU caps, initializes features. */
@@ -120,17 +110,10 @@ public:
 	/** @brief Puts the frame's tonemap owner into the shared data ISHDR and HDR Display read, when that holds another frame's. */
 	void PublishTonemapOwner();
 
-	/**
-	 * @brief The tonemap owner GetTonemapOwner resolves this frame, without resolving it: the cached owner when it was resolved, else
-	 * what it would resolve to now. Nothing is cached and no feature is told, so a reader earlier in the frame (the frame description)
-	 * changes nothing.
-	 */
+	/** @brief What GetTonemapOwner gives this frame, for a reader earlier in the frame: caches nothing and tells no feature. */
 	TonemapOwner PeekTonemapOwner() const;
 
-	/**
-	 * @brief The owner the tonemap would have with the main or loading menu open or not. Caches nothing and tells no feature. The
-	 * snapshot capture asks with the menus it captured: the cached owner is the render frame's, resolved with that frame's menus.
-	 */
+	/** @brief The owner with these menus open. Caches nothing and tells no feature; the snapshot capture asks with the menus it captured. */
 	TonemapOwner TonemapOwnerFor(bool a_mainOrLoadingOpen) const;
 
 	/**
@@ -248,9 +231,7 @@ public:
 	}
 
 	/**
-	 * @brief Whether the user's file or an enabled Baseline pack holds this setting, whatever its value. A value equal to the
-	 * code's default does not show in the layered settings. Edits given back to the layers no longer count.
-	 * @param feature The feature the setting belongs to.
+	 * @brief Whether the user's file or an enabled Baseline pack holds this setting, also when its value is the code's default.
 	 * @param key The setting's name at the top of the feature's settings.
 	 */
 	bool IsSettingChosen(Feature* feature, const std::string& key) const;
@@ -284,32 +265,21 @@ public:
 	 * @param defines Semicolon-separated define string (e.g. "FOO=1;BAR=2").
 	 */
 	void SetDefines(std::string defines);
-	/**
-	 * @brief Adds or removes a feature's own define. Feature defines are compiled after the user's, but are not
-	 * part of the user's Shader Defines setting, so they are never saved or shown in it.
-	 * @param name The define's name, compiled without a value.
-	 * @param enabled Whether the define is added or removed.
-	 */
+	/** @brief Adds or removes a feature's own define, which has no value and is not saved or shown in the user's Shader Defines setting. */
 	void SetFeatureDefine(std::string_view name, bool enabled);
 	/** @brief The defines every shader compiles with: the user's, then the feature defines the user did not set. */
 	DefinesPtr GetDefines();
-	/**
-	 * @brief Any thread. Moves each time GetDefines() changes, and only then. Graph programs built at an earlier revision are
-	 * built again (RenderGraphRuntime::ServicePipelineReload).
-	 */
+	/** @brief Any thread. Moves each time GetDefines() changes, and only then. Graph programs of an earlier revision are built again. */
 	std::uint64_t GetDefinesRevision();
 	/** @brief Any thread. What every graph program compiles with after its own defines: GetDefines(), then the features' common defines. */
 	DefinesPtr GetCommonDefines();
 	/** @brief Any thread. Moves each time GetCommonDefines() or GetImageSpaceDefines() changes, before a build can read the new list. */
 	std::uint64_t GetCommonDefinesRevision() const { return commonDefinesRevision.load(std::memory_order_acquire); }
-	/**
-	 * @brief Any thread. The loaded features' names and options for ImageSpace shaders, as ShaderCache gives them to an engine ImageSpace shader.
-	 * A graph program takes them with RenderGraph::CommonDefines::kImageSpaceFeatures.
-	 */
+	/** @brief Any thread. The loaded features' defines for ImageSpace shaders. A graph program takes them with CommonDefines::kImageSpaceFeatures. */
 	DefinesPtr GetImageSpaceDefines();
 	/**
-	 * @brief Render owner. Takes the loaded features' common defines (Feature::GetCommonShaderDefines) and ImageSpace defines as they are now.
-	 * The builds read these lists off the thread, so whoever changes a value that they follow publishes, then reloads the shaders (ShaderCache::Reload does both).
+	 * @brief Render owner. Collects the loaded features' common and ImageSpace defines, which builds read on other threads. Whoever changes a
+	 * value they follow publishes, then reloads the shaders (ShaderCache::Reload does both).
 	 */
 	void PublishCommonDefines();
 	/** @brief Any thread. GetDefines() as it was at a revision, or null for a revision there never was. */
@@ -370,8 +340,7 @@ public:
 	static constexpr uint32_t kShaderStoreMinMB = 512;
 	static constexpr uint32_t kShaderStoreMaxMB = 32768;
 
-	/// The game thread's update-rate cap, in updates per second; 0 is uncapped. It paces routed
-	/// updates while native's render thread renders them (Snapshot::PaceGameUpdate).
+	/// The game thread's update-rate cap, in updates per second; 0 is uncapped.
 	/// Atomic: written from the UI thread, read on the game thread.
 	std::atomic<uint32_t> updateRateCap{ 60 };
 	static constexpr uint32_t kUpdateRateCapMax = 1000;
@@ -410,10 +379,7 @@ public:
 		THLandHasDisplacement = 1 << 9
 	};
 
-	/**
-	 * @brief This thread draws the main world pass now. Each thread has its own value: another plugin can send a scene
-	 * through the engine on the game thread while the render thread draws the world, and that scene is not the main world pass.
-	 */
+	/** @brief This thread draws the main world pass now. Another plugin can draw a scene of its own on the game thread at the same time. */
 	static inline thread_local bool inWorld = false;
 	bool activeReflections = false;
 
@@ -439,10 +405,8 @@ public:
 	 */
 	bool IsMainOrLoadingMenuOpen() const { return isMainMenuOpen || isLoadingMenuOpen; }
 	/**
-	 * @brief Checks whether the main menu or loading menu is open, from the cached flags and, when ui is given, the menu event flags.
-	 * Any thread: the event flags (Util::MenuState) catch a menu the cached flags have not caught up with, without reading the
-	 * UI's menu map.
-	 * @param ui Pointer to the UI manager; if non-null, also checks the menu event flags.
+	 * @brief Checks whether the main menu or loading menu is open. Any thread.
+	 * @param ui Pointer to the UI manager; if non-null, also checks the menu event flags, which can be ahead of the cached ones.
 	 * @returns true if the main menu or loading menu is open, false otherwise.
 	 */
 	bool IsMainOrLoadingMenuOpen(RE::UI* ui) const
@@ -454,8 +418,9 @@ public:
 	bool IsFullScreenMenuOpen() const { return IsMainOrLoadingMenuOpen() || isMapMenuOpen || isStatsMenuOpen; }
 
 	/**
-	 * @brief Fills the shared constant buffer. A function of the adopted snapshot's core block (Snapshot::CoreFrame), CS settings
-	 * and render state: it reads no engine object.
+	 * @brief Fills the shared constants. The first call of a render makes them whole; the later ones write only what changes within a
+	 * render (UpdateLateSharedData, and UpdateLateBlocks in FeatureBuffer.cpp). A function of the adopted snapshot's core block
+	 * (Snapshot::CoreFrame), CS settings and render state: it reads no engine object.
 	 * @param a_inWorld Whether the main world view renders (fills the water tiles and the post-water composite flag).
 	 */
 	void UpdateSharedData(bool a_inWorld);
@@ -463,9 +428,9 @@ public:
 	/** @brief SharedData::BufferDim as it stands now: the render size for native's world before the upscale, the display size otherwise. */
 	float4 SharedBufferDim();
 
-	/** @brief Writes SharedBufferDim into the uploaded shared data, for the passes after the upscale. Render thread. */
+	/** @brief Puts SharedBufferDim into the shared data, for the passes after the upscale. Render thread. */
 	void RefreshBufferDim();
-	/** @brief Sets the sky bits of the permutation from a sky object's type and its geometry, used only as a key (DCLF's native sky reads captured values). */
+	/** @brief Sets the sky bits of the permutation. The geometry is only a key and is not read. */
 	void UpdateSkyShaderPermutation(std::uint32_t a_skyObjectType, const void* a_geometry);
 	/**
 	 * @brief Checks whether directional shadows are available for the current scene.
@@ -486,24 +451,21 @@ public:
 
 	using SharedDataCB = ::SharedDataCB;
 
-	/** @brief SharedData as UpdateSharedData last filled it. Drawcall Limit Fix and the graph's shared constants copy it into buffers of their own. */
+	/** @brief SharedData as UpdateSharedData last filled it. Its readers copy it into buffers of their own. */
 	SharedDataCB lastSharedData{};
 
 	/** @brief FeatureData as UpdateSharedData last filled it, read as lastSharedData is. */
 	std::vector<std::byte> lastFeatureData;
-	/** @brief FeatureData's size (FeatureBuffer.cpp's packed size, fixed at build time): where Drawcall Limit Fix lays the block out. */
+	/** @brief FeatureData's size, fixed at build time. */
 	std::uint32_t featureDataBytes = 0;
 
 	PermutationCB permutationData{};
 	void RequestHistoryReset() { historyResetFrame = frameCount + 1u; }
-	/**
-	* @brief The render frame resets temporal histories: a requested reset, a snapshot event that breaks them (Snapshot::HistoryBreak),
-	* or the game's TAA reset (ImageSpace::TaaResetDue, native).
-	*/
+	/** @brief The render frame resets temporal histories: a requested reset, a snapshot event that breaks them, or the game's TAA reset. */
 	bool ShouldResetHistory() const;
 	/**
-	* @brief The render frames that reset temporal histories so far, this one included. A history written at another count is from before a
-	* break, also when its producer did not run in the break's frame (RenderGraph::Frame::TemporalHistory). Render owner.
+	* @brief How many render frames have reset temporal histories, this one included. A history written at another count is from before a
+	* break, also when its producer did not run in that frame. Render owner.
 	*/
 	std::uint32_t HistoryBreaks();
 
@@ -543,8 +505,7 @@ private:
 	/// Per feature: the edits SettingsUser.json holds, kept for features that are not loaded so a save
 	/// carries them over untouched.
 	std::unordered_map<std::string, nlohmann::json> userFeatureEdits;
-	/// Per feature: edits the user handed back to the layers since the last save or load (RestoreFeatureLayers,
-	/// DropEditsUnder). The next save drops them.
+	/// Per feature: edits the user handed back to the layers since the last save or load. The next save drops them.
 	std::unordered_map<std::string, Util::Settings::ReleasedEdits> releasedFeatureEdits;
 
 	/** @brief Defaults with the enabled Baseline packs applied, for one feature. */
@@ -553,10 +514,7 @@ private:
 	nlohmann::json DiffFromFeatureBase(const std::string& featureName, const nlohmann::json& current) const;
 	/** @brief Strips a config to user edits; returns them for Save to commit. */
 	std::unordered_map<std::string, nlohmann::json> KeepOnlyUserEdits(nlohmann::json& settings) const;
-	/**
-	 * @brief A loaded feature's edits to save: what differs from its base, what changed since the last save or load, and the
-	 *        settings the user's file already holds, each at its current value, less the edits handed back to the layers.
-	 */
+	/** @brief A loaded feature's edits to save: what differs from its base and what the user's file already holds, less the released edits. */
 	nlohmann::json FeatureEditsToSave(const std::string& featureName, const nlohmann::json& current) const;
 
 	/** @brief Writes the sections that are not feature settings; the caller holds m_mutex. */
@@ -583,16 +541,21 @@ private:
 
 	std::optional<TonemapOwner> tonemapOwner;
 	Snapshot::RenderTick tonemapOwnerFrame;  // the render frame tonemapOwner was resolved in
-	inline static SharedDataCB sharedData{};
+	/** @brief lastSharedData for a new render, but the late fields. */
+	void MakeSharedData();
+	/**
+	 * @brief The fields that differ between a render's points: the target size and what upscaling and TAA read (the upscale comes between
+	 * the world and the UI), and the water cells and the water composite, which only the world has.
+	 */
+	void UpdateLateSharedData(bool a_inWorld);
+	std::uint64_t sharedDataRender = UINT64_MAX;  // the FrameClock frame MakeSharedData last ran in
 	uint historyResetFrame = UINT_MAX;
 	uint historyBreakFrame = UINT_MAX;  // the frame historyBreaks last counted
 	std::uint32_t historyBreaks = 0;
 };
 #pragma warning(pop)
 
-/**
- * @brief A perf event (State::BeginPerfEvent) around one scope, opened only while Frame Annotations is on.
- */
+/** @brief A perf event around one scope, opened only while Frame Annotations is on. */
 class ScopedPerfEvent
 {
 public:

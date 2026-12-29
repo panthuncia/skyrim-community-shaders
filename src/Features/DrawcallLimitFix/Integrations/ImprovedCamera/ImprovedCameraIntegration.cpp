@@ -1,12 +1,11 @@
-// Improved Camera, an SKSE plugin. In first person it hides the player's head, arms and back weapons right after the shadow maps,
-// by shrinking those nodes, so shadows keep the whole body. DCLF samples rows once at the frame's start,
-// so it names the player's third-person root as a late pose, and views drawn after the shadows leave the hidden parts out too.
+// Improved Camera, an SKSE plugin, hides the player's head, arms and back weapons in first person by shrinking those nodes right after
+// the shadow maps. DCLF samples its rows once, at the frame's start, so the third-person root is a late pose: the views drawn after the
+// shadows leave the hidden parts out too.
 
 #include "Compat/Compat.h"
-#include "Features/DrawcallLimitFix/Integrations/ImprovedCamera/ImprovedCamera.h"
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Snapshot/EngineReads.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Integrations::ImprovedCamera
 {
@@ -30,7 +29,6 @@ namespace DCLF::Integrations::ImprovedCamera
 			return player->Get3D(false);
 		}
 
-		// Any thread. Whether the plugin is loaded, so the late pose is looked for.
 		std::string Status()
 		{
 			return PluginLoaded() ? "plugin loaded, late pose on" : "plugin not loaded, late pose off";

@@ -1,7 +1,7 @@
 #pragma once
 
-// Coordinator components: feature state the scene coordinator keeps beside its residents, plus hooks it calls at fixed points.
-// Whatever a feature lists for the scene's members, such as table rows or owned engine nodes, follows the members through these hooks.
+// Coordinator components: feature state the scene coordinator keeps beside its residents, such as table rows or owned engine nodes, and
+// the hooks that keep it in step with them.
 
 #include "SceneRenderer/Api/EngineEvents.h"
 #include "SceneRenderer/Api/ObjectContributors.h"
@@ -13,12 +13,11 @@
 
 namespace SceneRenderer
 {
-	enum class WaitReason : std::uint8_t;  // SceneRenderer/Scene/Model/Publication.h, with its names (kSetWaits)
+	enum class WaitReason : std::uint8_t;  // Scene/Model/Publication.h
 }
 
 namespace SceneRenderer::Api
 {
-	// Defined in SceneRenderer/Extensions/CoordinatorComponents.h.
 	class CoordinatorComponentContext;
 	class ResidentRecount;
 	class AccumulatedPatch;
@@ -26,14 +25,9 @@ namespace SceneRenderer::Api
 	class WalkScheduling;
 	class EntryWrite;
 
-	/** @brief A registered component. FrameView::TakeComponentSeeds takes its seeds by this id. */
-	struct CoordinatorComponentId
-	{
-		std::uint32_t index = ~0u;
-		explicit operator bool() const { return index != ~0u; }
-	};
+	using CoordinatorComponentId = RegistrationId<struct CoordinatorComponentTag>;
 
-	/** @brief A component's mark on a scene root. It applies to the entries under the root and is erased when the root detaches. */
+	/** @brief A component's mark on a scene root, for the entries under it. Erased when the root detaches. */
 	struct Mark
 	{
 		CoordinatorComponentId component;
@@ -42,19 +36,13 @@ namespace SceneRenderer::Api
 		explicit operator bool() const { return static_cast<bool>(component); }
 	};
 
-	/**
-	 * @brief Entry vetoes, which keep the entry's slots out of the set. Hold applies nothing.
-	 * Observe also records what the commit would have applied. The veto is one byte, so the two exclude each other.
-	 */
+	/** @brief Entry vetoes keep the entry's slots out of the set. Observe also records what the commit would have applied. */
 	inline constexpr std::uint8_t kVetoHold = 1, kVetoObserve = 2;
 
-	/**
-	 * @brief Requeue modes. Slots recommits the entry's slots. Reevaluate retakes its verdict if it was classified.
-	 * ReevaluateAlways retakes it regardless.
-	 */
+	/** @brief Slots recommits the entry's slots. Reevaluate retakes its verdict if it was classified, ReevaluateAlways regardless. */
 	inline constexpr std::uint8_t kRequeueSlots = 1, kRequeueReevaluate = 2, kRequeueReevaluateAlways = 4;
 
-	/** @brief A node as the mirror holds it. Valid only until the hook returns. Keys are never dereferenced. */
+	/** @brief A node as the mirror holds it. Valid only until the hook returns. Never dereference the keys. */
 	struct MirroredNode
 	{
 		bool known = false;
@@ -65,7 +53,6 @@ namespace SceneRenderer::Api
 		std::span<const void* const> captured;  // the node capture contribution's list, only for kMirroredKindCaptured
 	};
 
-	/** @brief A tracked entry's state as the coordinator keeps it. */
 	struct TrackedState
 	{
 		bool tracked = false;
@@ -87,41 +74,26 @@ namespace SceneRenderer::Api
 		bool ready = false;  // all phases present and not waiting
 	};
 
-	/**
-	 * @brief What the adoption hook receives on the game thread, in the game half.
-	 * deltas are this component's, oldest first.
-	 */
+	/** @brief deltas are this component's, oldest first. */
 	struct AdoptionContext
 	{
 		std::span<const std::shared_ptr<const void>> deltas;
 	};
 
 	/**
-	 * @brief A coordinator component: its name, its state and its hook sets.
-	 * Hooks run on the scene lane in registration order, except adoption, which runs in the game half.
-	 * Each hook runs once per event, never per object per frame. Every hook is optional.
-	 * make creates the state once, before the first hook.
+	 * @brief A coordinator component. Hooks are optional and run on the scene lane in registration order, once per event.
+	 * make creates the state before the first hook.
 	 */
 	struct CoordinatorComponent
 	{
-		/**
-		 * @brief Follows a slot's record, not its residency.
-		 *
-		 * - written: may be called again for a slot already listed.
-		 * - released: called after Residency::left, right before the slot's object is reset.
-		 */
+		/** @brief Follows a slot's record. written may repeat. released comes after Residency::left, before the slot's object is reset. */
 		struct Slots
 		{
 			void (*written)(const CoordinatorComponentContext& a_context, std::uint32_t a_slot) = nullptr;
 			void (*released)(const CoordinatorComponentContext& a_context, std::uint32_t a_slot) = nullptr;
 		};
 
-		/**
-		 * @brief Follows a slot's residency.
-		 *
-		 * - resident: may be called again for a slot already listed.
-		 * - recount: recount the same slots the coordinator just recounted.
-		 */
+		/** @brief Follows a slot's residency. resident may repeat. recount covers the slots the coordinator just recounted. */
 		struct Residency
 		{
 			void (*resident)(const CoordinatorComponentContext& a_context, std::uint32_t a_slot) = nullptr;
@@ -129,19 +101,13 @@ namespace SceneRenderer::Api
 			void (*recount)(const CoordinatorComponentContext& a_context, const ResidentRecount& a_recount) = nullptr;
 		};
 
-		/**
-		 * @brief The accumulate phase.
-		 *
-		 * - patched: called after a slot's accumulated half is written from its patch.
-		 * - joinsDone: bring derived state up to date and write the live tables.
-		 */
+		/** @brief patched runs after a slot's accumulated half is written. joinsDone brings derived state up to date and writes the live tables. */
 		struct Accumulate
 		{
 			void (*patched)(const CoordinatorComponentContext& a_context, std::uint32_t a_slot, const AccumulatedPatch& a_patch) = nullptr;
 			void (*joinsDone)(const CoordinatorComponentContext& a_context) = nullptr;
 		};
 
-		/** @brief The walk. */
 		struct Walk
 		{
 			void (*begun)(const CoordinatorComponentContext& a_context) = nullptr;
@@ -154,7 +120,7 @@ namespace SceneRenderer::Api
 		 * @brief Core lets go of what the component holds.
 		 *
 		 * - reset: the slot tables are about to be cleared. Hand references back through the retirement chain.
-		 * - recycled: a range this component retired is no longer named by any publication.
+		 * - recycled: no publication names this range, which the component retired, any more.
 		 */
 		struct Retirement
 		{
@@ -163,21 +129,19 @@ namespace SceneRenderer::Api
 			void (*recycled)(const CoordinatorComponentContext& a_context, std::uint32_t a_first, std::uint32_t a_count) = nullptr;
 		};
 
-		/** @brief What resolve made of an entry's second vertex stream. */
 		enum class Resolution : std::uint8_t
 		{
-			Ready,    // filled: the record is written
-			Waiting,  // a publication of the component will come and rewrite it: claimed, not drawn until then
-			Refused,  // none can come for now (no source, no room): not drawn; the component's events still retry it
+			Ready,    // the record is written
+			Waiting,  // a later event of the component will rewrite it: claimed, not drawn until then
+			Refused,  // no source or no room: not drawn. The component's events still retry it.
 		};
 
 		/**
-		 * @brief Writes of the entry class this component follows. Only the following component's hooks are called.
+		 * @brief Writes of the entry class this component follows.
 		 *
 		 * - takes: whether the class's objects are DCLF's. The hooks run either way.
-		 * - resolve: fills the entry's second vertex stream. Waiting promises a later event of the component; anything that cannot
-		 *   promise one is Refused, so no entry waits on a time limit.
-		 * - streamed: point the slot at the stream that resolve supplied.
+		 * - resolve: fills the entry's second vertex stream. Return Waiting only when a later event is certain, or the entry waits for good.
+		 * - streamed: points the slot at that stream.
 		 */
 		struct EntryClassHooks
 		{
@@ -191,8 +155,8 @@ namespace SceneRenderer::Api
 		/**
 		 * @brief Engine channel events.
 		 *
-		 * - keys: called every pass, possibly with no keys. Never dereference a key unless the coordinator tracks it.
-		 * - detached, underMark: only for the component that made the mark. The mark is already erased when detached runs.
+		 * - keys: every pass, possibly with none. Never dereference a key unless the coordinator tracks it.
+		 * - detached, underMark: only for the component that made the mark, which is already erased when detached runs.
 		 * - admitted: every owned fade root, latest wins. Forces a publication.
 		 */
 		struct Events
@@ -208,9 +172,8 @@ namespace SceneRenderer::Api
 		/**
 		 * @brief The commit and the publication.
 		 *
-		 * - settle: veto changes made here apply in the same commit. Only called while the commit runs live.
-		 *   a_live is false on a load screen, where the members are not decided.
-		 * - take: take the component's own queues before the pass collects events.
+		 * - settle: veto changes made here apply in the same commit. a_live is false on a load screen, where members are not decided.
+		 * - take: takes the component's own queues before the pass collects events.
 		 */
 		struct Commit
 		{
@@ -219,7 +182,7 @@ namespace SceneRenderer::Api
 			void (*published)(const CoordinatorComponentContext& a_context) = nullptr;
 		};
 
-		/** @brief Runs every game half on the game thread, with no coordinator context. Keep only game-half state here. */
+		/** @brief Runs every game half on the game thread. Keep only game-half state here. */
 		struct Adoption
 		{
 			void (*adopt)(const AdoptionContext& a_context) = nullptr;

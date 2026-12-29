@@ -5,12 +5,10 @@
 #include <span>
 #include <string_view>
 
-// Other SKSE mods that Community Shaders works around. Each mod CS knows is detected once by its DLL, after every SKSE plugin has
-// loaded. A mod's workaround goes in its own file in this folder (docs/development/mod-compatibility.md).
+// Other SKSE mods that Community Shaders works around, each in its own file in this folder (docs/development/mod-compatibility.md).
 
 namespace Compat
 {
-	/** @brief The mods CS asks about, each detected by its DLL. */
 	enum class Mod : std::uint8_t
 	{
 		Precision,
@@ -31,19 +29,15 @@ namespace Compat
 		Count
 	};
 
-	/**
-	 * @brief Main thread, at SKSE's kPostLoad (every SKSE plugin loaded): records which of these mods are loaded, and logs them and the others CS knows by name.
-	 * Later calls do nothing.
-	 */
+	/** @brief Main thread, at SKSE's kPostLoad, when every plugin is loaded. Logs the loaded ones. Later calls do nothing. */
 	void Detect();
 
-	/** @brief Any thread: whether a_mod's DLL was loaded at Detect. False before Detect. */
+	/** @brief Any thread. False before Detect. */
 	bool IsLoaded(Mod a_mod);
 
-	/** @brief The mod's display name, for logs. */
+	/** @brief For logs. */
 	std::string_view Name(Mod a_mod);
 
-	/** @brief The DLL Detect looks for. */
 	std::wstring_view Dll(Mod a_mod);
 
 	/**

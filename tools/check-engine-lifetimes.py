@@ -2,27 +2,16 @@
 """
 check-engine-lifetimes.py: keep DCLF's reads of unowned engine pointers behind Engine::Lifetime.
 
-DCLF keeps engine objects past the engine's own use of them. Some engine fields are raw pointers the engine
-never clears and does not hold: a shader property's fade node, a skin's bones, a lighting property's emissive
-colour, a node's user data. Following one from a kept object can read freed memory. The accessors in
-src/SceneRenderer/EngineAccess/Lifetime.h check what makes each read safe; Lifetime.h describes
-the rules.
+DCLF keeps engine objects past the engine's own use of them. Some of their fields are raw pointers that the engine neither
+clears nor holds, so following one can read freed memory. The accessors in src/SceneRenderer/EngineAccess/Lifetime.h check
+what makes each read safe.
 
-This check counts, per file, the lines that touch those fields directly, and the casts that turn a stored key
-(const void*) back into an engine pointer. The counts may not grow past tools/engine-lifetimes-baseline.json:
-- Read the field through Engine::Lifetime instead, or
-- end the line with `// lifetime-ok: <why the object is alive>` when the read is safe (for example inside the
-  engine hook that passed the object, or on a mirror record whose field has the same name).
-
-One more rule keeps the mirror-only rule (docs/development/engine-mirror.md) from eroding: a parent chain walk
-(`->parent`), which outside a write hook can reach a freed node. It is legitimate inside hooks.
+This check counts, per file, the lines that touch those fields directly, that walk a parent chain, or that cast a stored key
+back to an engine pointer. The counts may not grow past tools/engine-lifetimes-baseline.json, since the names also match DCLF's
+own records. Read the field through Engine::Lifetime, or end a safe line with `// lifetime-ok: <why the object is alive>`.
 
 A line that only uses the pointer's value is not counted: a null test, a comparison with == or !=, a subscript, or a cast
-passed straight to a find or contains. None of them reads the object.
-
-The names also match DCLF's own records (a mirror PropertyRecord has a fadeNode key too), which is why this
-is a ratchet over today's counts and not an outright ban. When a file's count drops, run with --update to
-lower the baseline, so the old allowance cannot be spent again.
+passed straight to a find or contains.
 
 Usage:
     python tools/check-engine-lifetimes.py            # CI mode: exit 1 when a count grew
@@ -36,10 +25,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cpp_code import strip_code  # noqa: E402
+from cpp_code import sources, strip_code  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-SCOPES = (ROOT / "src" / "SceneRenderer", ROOT / "src" / "Features" / "DrawcallLimitFix")
+SCOPES = ("src/SceneRenderer", "src/Features/DrawcallLimitFix")
 BASELINE = ROOT / "tools" / "engine-lifetimes-baseline.json"
 
 # The accessors themselves.
@@ -117,24 +106,16 @@ def value_only(rule: str, code: str, match: re.Match) -> bool:
         return True
     if after.startswith(("&&", "||", "?")):
         return True
-    negated = before.endswith("!")
-    return after.startswith((")", ";", "&&", "||")) and (negated or bool(NULL_TEST_BEFORE.search(before)))
+    return after.startswith((")", ";")) and (before.endswith("!") or bool(NULL_TEST_BEFORE.search(before)))
 
 
 def scan():
     """Returns {rule: {file: [(line number, text)]}} over the scope."""
     found = {rule: {} for rule in RULES}
-    for path in sorted(p for scope in SCOPES for p in scope.rglob("*")):
-        if path.suffix not in (".cpp", ".h", ".inl", ".hpp"):
-            continue
-        rel = path.relative_to(ROOT).as_posix()
+    for rel, raw in sources(ROOT, *SCOPES):
         if rel in EXEMPT_FILES:
             continue
-        raw = path.read_text(encoding="utf-8", errors="replace")
-        raw_lines = raw.splitlines()
-        code_lines = strip_code(raw).splitlines()
-        for number, code in enumerate(code_lines, 1):
-            original = raw_lines[number - 1] if number <= len(raw_lines) else ""
+        for number, (original, code) in enumerate(zip(raw.splitlines(), strip_code(raw).splitlines()), 1):
             if OK_MARK.search(original):
                 continue
             for rule, (pattern, _) in RULES.items():
@@ -143,13 +124,9 @@ def scan():
     return found
 
 
-def counts(found):
-    return {rule: {f: len(lines) for f, lines in files.items()} for rule, files in found.items()}
-
-
 def main(argv):
     found = scan()
-    now = counts(found)
+    now = {rule: {f: len(lines) for f, lines in files.items()} for rule, files in found.items()}
     if "--list" in argv:
         for rule, files in found.items():
             for f, lines in files.items():
@@ -165,12 +142,8 @@ def main(argv):
     grew, shrank = [], []
     for rule, files in now.items():
         allowed = baseline.get(rule, {})
-        for f, count in files.items():
-            if count > allowed.get(f, 0):
-                grew.append((rule, f, count, allowed.get(f, 0)))
-        for f, count in allowed.items():
-            if files.get(f, 0) < count:
-                shrank.append((rule, f, files.get(f, 0), count))
+        grew += [(rule, f, count, allowed.get(f, 0)) for f, count in files.items() if count > allowed.get(f, 0)]
+        shrank += [(rule, f, files.get(f, 0), count) for f, count in allowed.items() if files.get(f, 0) < count]
     if shrank:
         print("Counts below the baseline. Lower it with --update, or later changes can add as many:")
         for rule, f, count, allowed in shrank:

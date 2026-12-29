@@ -1,19 +1,18 @@
 #pragma once
 
-// What passes outside DCLF need to trace the ray scene (docs/development/ray-scene.md). They ask DrawcallLimitFix::GetRayScene for it.
+// What passes outside DCLF need to trace the ray scene (docs/development/ray-scene.md), from DrawcallLimitFix::GetRayScene.
 
 #include <cstdint>
 #include <string_view>
 
 namespace SceneRenderer::Api
 {
-	/** @brief The ray scene as a consumer sees it. Everything a shader needs is reached through the published buffer kFrameId. */
 	struct RaySceneAccess
 	{
-		/** @brief The published resource a tracing pass declares as read (PublishedResources). It orders the pass after the frame's build. */
+		/** @brief The published buffer (PublishedResources) through which a shader reaches everything. Declaring it as read orders a pass after the build. */
 		static constexpr std::string_view kFrameId = "RayScene::Frame";
 
-		bool available = false;  // this session keeps a ray scene, and kFrameId is published
+		bool available = false;  // this session keeps a ray scene
 		bool built = false;      // this frame's depth epoch built it. A pass may trace only in such a frame, after that epoch.
 	};
 }

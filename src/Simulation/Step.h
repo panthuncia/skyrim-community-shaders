@@ -5,36 +5,29 @@
 #include <cstdint>
 
 /**
-* @brief The simulation step: what moves the NPCs, physics, scripts and the world, and when CS takes their results.
-*
-* One of two variants runs, chosen at the game's start (the "Simulation Lane" setting):
-* - EngineUpdate (UpdateStep.cpp): the engine's own order, one step in every unpaused Main::Update.
-* - Lane (Simulation/Lane): the lane steps at its own rate beside the main thread's updates.
-* Each needs its own hooks in Main::Update and the frame jobs, and only the chosen one's are written, so a change takes a restart.
-* A variant that can't install stops the game with a message that names the setting.
-*
-* Both end a step at SyncPoint. What CS reads of the simulation comes from the records sealed there (Publication.h), so its readers
-* do not know which variant runs. Questions only the lane can answer yes to (does a tail run, is this a main-only pass) are
-* Simulation::Lane's, and its answer is no where it isn't installed.
-*
-* Plugins: once the game's data is loaded, CS sends the SKSE message kSimulationInterface (sender "CommunityShaders") with a
-* SimulationInterface. A callback added through it runs at every sync point, on the main thread, after the step's jobs, task pool
-* and SKSE tasks ran. The steps are no messages of their own: SKSE writes several lines to its log for each one.
-*/
+ * @brief The simulation step: what moves the NPCs, physics, scripts and the world, and when CS takes their results.
+ *
+ * One of two variants runs, chosen at the game's start: the engine's own order with one step in every unpaused Main::Update (UpdateStep.cpp), or the lane,
+ * which steps at its own rate beside the main thread's updates (Simulation/Lane). Only the chosen one's hooks are written. Both end a step at SyncPoint,
+ * and what CS reads of the simulation comes from the records sealed there (Publication.h).
+ *
+ * Plugins: once the game's data is loaded, CS sends the SKSE message kSimulationInterface (sender "CommunityShaders") with a SimulationInterface. A
+ * callback added through it runs at every sync point, on the main thread. The steps are no messages of their own, since SKSE writes several lines to its
+ * log for each one.
+ */
 namespace Simulation
 {
-	/** @brief The SKSE message type that carries a SimulationInterface. */
 	inline constexpr std::uint32_t kSimulationInterface = 0x43534C31;  // 'CSL1'
 
-	/** @brief What a step callback is given. It is valid during the call only. */
+	/** @brief Valid during the callback only. */
 	struct SimulationStep
 	{
-		std::uint64_t step = 0;    // steps so far, this one included
-		float seconds = 0.0f;      // the step's game seconds (the frame delta its jobs saw)
-		float realSeconds = 0.0f;  // the step's real seconds
+		std::uint64_t step = 0;  // steps so far, this one included
+		float seconds = 0.0f;    // game seconds: the frame delta its jobs saw
+		float realSeconds = 0.0f;
 	};
 
-	/** @brief The message's data. Version 1. The function stays valid after the message. */
+	/** @brief The message's data. The function stays valid after the message. */
 	struct SimulationInterface
 	{
 		using StepCallback = void (*)(const SimulationStep*);
@@ -49,63 +42,50 @@ namespace Simulation
 		EngineUpdate
 	};
 
-	/** @brief The setting: the variant of the next start. Any thread. */
+	/** @brief The variant of the next start. Any thread. */
 	Variant Setting() noexcept;
 	void SetSetting(Variant a_variant) noexcept;
 
-	/** @brief The variant this game runs: the setting at Install, or CS_SIM_LANE. Any thread after Install. */
+	/** @brief The setting at Install, or CS_SIM_LANE. Any thread after Install. */
 	Variant Running() noexcept;
 
-	/** @brief At plugin load, after the settings: chooses the variant and installs it. */
+	/** @brief At plugin load, after the settings. A variant that can't install stops the game with a message that names the setting. */
 	void Install();
 
-	/** @brief Once the game's data is loaded: sends the plugins the SimulationInterface. Main thread. */
+	/** @brief Sends the plugins the SimulationInterface. Main thread. */
 	void OnDataLoaded();
 
-	/**
-	* @brief The game seconds of this update's main iteration, for CS's readers of the frame delta. With the lane, the engine's global
-	* can hold the lane step's. Any thread.
-	*/
+	/** @brief This update's game seconds. With the lane, the engine's global can hold the lane step's instead. Any thread. */
 	float FrameSeconds() noexcept;
 
 	/**
-	* @brief The running Main::Update chose an unpaused pass: it ran the player and the camera in game mode. The engine chooses before
-	* it processes the menus' messages, so in the update that closes a pausing menu this is false though the UI no longer pauses. Main
-	* thread, up to the frame-job wait's return.
-	*/
+	 * @brief Whether the running Main::Update chose an unpaused pass, which it does before it processes the menus' messages: in the update that closes a
+	 * pausing menu this is false though the UI no longer pauses. Main thread, up to the frame-job wait's return.
+	 */
 	bool InUnpausedPass() noexcept;
 
 	/**
-	* @brief How many times the engine's TexcoordOffset buffer has flipped to a step's values. The controllers that write a buffer run
-	* between two flips and stamp their texcoord records with this count; a reader that captured the index with a count takes the
-	* newest record stamped at or before it. Between two flips every material's TexcoordOffset reads the same. Any thread.
-	*/
+	 * @brief How many times the engine's TexcoordOffset buffer has flipped to a step's values. The controllers stamp their records with this count, and a
+	 * reader takes the newest record stamped at or before the count it captured. Any thread.
+	 */
 	std::uint64_t TextureFlips() noexcept;
 
-	/**
-	* @brief The NPC generation, for captures that keep what they made from NPCs' records: it steps at every sync point, and those
-	* records change only there. The player and the camera are not covered: they change every update. Main thread.
-	*/
+	/** @brief Steps at every sync point, the only place where NPCs' records change. Not for the player and the camera. Main thread. */
 	Snapshot::LaneStep NpcGeneration() noexcept;
 
-	/** @brief For the variants. */
+	/** @brief For the variants. Main thread. */
 	namespace detail
 	{
-		/** @brief The main iteration's game seconds, where the engine's global can hold another step's. Main thread. */
+		/** @brief The main iteration's game seconds. */
 		void SetFrameSeconds(float a_game) noexcept;
-		/** @brief The TexcoordOffset buffer flipped to a step's values. Main thread. */
 		void NoteTextureFlip() noexcept;
-		/**
-		* @brief The sync point, after a step's jobs, task pool and SKSE tasks: the queued structure jobs walk the scene, the step's records
-		* are sealed and the plugins' step callbacks run. a_game and a_real are the step's game and real seconds. Main thread.
-		*/
+		/** @brief After a step's jobs, task pool and SKSE tasks: seals the step's records and runs the plugins' step callbacks. */
 		void SyncPoint(float a_game, float a_real);
-		/** @brief InUnpausedPass without the lane: this update started its frame jobs. Main thread. */
+		/** @brief InUnpausedPass without the lane. */
 		bool UpdateStepping() noexcept;
-		/** @brief Installs the variant without the lane. */
 		void InstallUpdateStep();
 
-		// The engine's frame deltas: BSTimer.delta (SE 523660 / AE 410199) and BSTimer.realTimeDelta (SE 523661 / AE 410200).
+		// BSTimer.delta and BSTimer.realTimeDelta.
 		extern float* g_delta;
 		extern float* g_realDelta;
 	}

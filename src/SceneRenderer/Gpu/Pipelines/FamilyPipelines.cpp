@@ -1,42 +1,5 @@
-// Draw family pipelines, and the lane's admission of family, refraction and forward builds.
-
-#include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/LatestSlot.h"
-#include "SceneRenderer/Extensions/DrawFamilies.h"
-#include "SceneRenderer/Extensions/MaterialPorts.h"
-#include "SceneRenderer/Extensions/Materials.h"
-#include "SceneRenderer/Extensions/ProgramFamilies.h"
-#include "SceneRenderer/Extensions/Views.h"
-#include "SceneRenderer/Gpu/BuildExecutor.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
-#include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
-#include "SceneRenderer/Scene/SceneWake.h"
-#include "SceneRenderer/Settings/Switches.h"
-
-#include "RenderGraph/RenderGraphRuntime.h"
-#include "SceneRenderer/Gpu/Pipelines/SpirvReflection.h"
-#include "SceneRenderer/Scene/Model/Lookups.h"
-#include "SceneRenderer/Shading/EngineShaders.h"
-#include "SceneRenderer/Shading/LightingConstants.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "SceneRenderer/Shading/VertexInput.h"
-#include "ShaderCache.h"
-
-#include <Tracy/Tracy.hpp>
-
-#include <ORGModuleServices/PipelineRegistry.h>
-#include <rhi_helpers.h>
-
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
-#include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Observe/Policy.h"
 #include "SceneRenderer/Render/Dropped.h"
-#include <algorithm>
-#include <atomic>
-#include <limits>
-#include <stdexcept>
-#include <string_view>
 
 namespace SceneRenderer
 {
@@ -101,13 +64,13 @@ namespace SceneRenderer
 		if (!t.asked || t.requested || t.built || t.failed)
 			return;
 		const auto& family = Extensions::DrawFamilyOf(a_family);
-		// Missing inputs arrive later, and DrainLane retries each pass.
+		// Missing inputs arrive later: DrainLane retries each pass.
 		const auto* input = lane.input.get();
 		auto* const source = lane.drawFamilySource[f];
 		if (!input || !source || input->targets.colorCount == 0 || input->targets.depth == DXGI_FORMAT_UNKNOWN || !input->frontCCW || !input->states ||
 			!zLayout)
 			return;
-		// Made once with the layouts, so a missing signature never comes. Its creation logged why.
+		// Made once with the layouts, so it never comes. Its creation logged why.
 		if (!FamilySignature(a_family)) {
 			t.failed = true;
 			t.counters.failed.fetch_add(1, std::memory_order_relaxed);
@@ -115,7 +78,7 @@ namespace SceneRenderer
 			NoteDropped("pipelines", "a draw family's pipelines cannot be built", family.label);
 			return;
 		}
-		// The program needs no engine state, so it compiles while the state is still to come.
+		// Needs no engine state, so it compiles while that is still to come.
 		ProgramFailure programFailed;
 		const auto drawProgram = ShaderPrograms::Get().FindDrawFamily(a_family, *source, &programFailed);
 		if (programFailed.failed) {
@@ -123,8 +86,7 @@ namespace SceneRenderer
 				return ForgetStartupFamily(f, ProgramFailureReason(programFailed));
 			FailProgram(programFailed);
 		}
-		// Colour blends as the engine's write mode the program names. Another mode is asked of the render thread once. If inexpressible,
-		// the family is not drawn.
+		// The render thread is asked once for another write mode's blend state. If it is inexpressible, the family is not drawn.
 		const auto& program = family.contribution.program;
 		const std::uint32_t stateBits = std::uint32_t(program.writeMode) << kRasterWriteModeShift;
 		const EngineState* state = nullptr;
@@ -132,7 +94,7 @@ namespace SceneRenderer
 			state = &liveState->second;
 			precompile.familyRecordedBits[f] = ~0u;
 		} else if (const auto recorded = precompile.recordedStates.find(stateBits); recorded != precompile.recordedStates.end()) {
-			// The pipeline manifest's state, until the render thread reads the live one to check it against.
+			// The manifest's state, until the render thread reads the live one to check it against.
 			state = &recorded->second;
 			precompile.familyRecordedBits[f] = stateBits;
 		}
@@ -161,18 +123,15 @@ namespace SceneRenderer
 		const auto build = [device = device, zLayout = zLayout->GetHandle(), formats = inputTargets, blend, frontCCW = *input->frontCCW, colours = program.colours,
 							   visibility = program.build == Api::DrawFamilyBuild::VisibilityThenResolve,
 							   label = std::string_view(family.label)](const ShaderPrograms::DrawProgram& a_program) {
-			return BuildDrawFamily(device, zLayout, &a_program, colours, visibility, formats, blend, frontCCW, label);
+			const auto own = ProgramForBuild(a_program);
+			return BuildDrawFamily(device, zLayout, &own, colours, visibility, formats, blend, frontCCW, label);
 		};
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*source), *drawProgram, [a_family, shader = source](ShaderPrograms::Rebuilt<ShaderPrograms::DrawProgram> a_done) { ShaderPrograms::Get().RebuildDrawFamily(a_family, *shader, std::move(a_done)); }, build);
 		t.requested = true;
-		// Built pipelines are listed in the pipeline manifest for the next startup, and failed ones are dropped from it.
 		RequestBuild([build, drawProgram] { return build(*drawProgram); },
 			[completions = completions, f, live = std::move(live), manifestTag = DrawFamilyManifestTag(a_family),
 				manifestIdentity = std::move(manifestIdentity), manifestInputs = std::move(manifestInputs)](Artifact a_artifact) {
-				if (a_artifact)
-					PipelineManifest::Get().Record(manifestTag, manifestIdentity, manifestInputs);
-				else
-					PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
+				NoteBuild(a_artifact, manifestTag, manifestIdentity, manifestInputs);
 				completions->family[f].Push({ a_artifact, live });
 				WakePipelineLane();
 			});
@@ -223,7 +182,7 @@ namespace SceneRenderer
 			logger::info("[DCLF] refraction pipeline{} ready (Utility {:08X}, refraction normals format {})", a_done.lines ? " of line lists" : "", kRefractionTechnique,
 				static_cast<int>(a_done.format));
 			if (!a_done.lines)
-				TryRequestRefraction();  // the line lists' waits for this one
+				TryRequestRefraction();  // it waits for this one
 		});
 		auto& f = lane.forward;
 		completions->forward.Drain([&](ForwardDone&& a_done) {
@@ -231,7 +190,7 @@ namespace SceneRenderer
 			if (found == f.entries.end())
 				return;
 			auto& entry = found->second;
-			lane.dirty = true;
+			(StartupOnly(a_done.key) ? lane.dirtyUnasked : lane.dirty) = true;
 			if (!a_done.artifact) {
 				precompile.forward.listWhenBuilt.erase(a_done.key);
 				if (StartupOnly(a_done.key))
@@ -277,7 +236,6 @@ namespace SceneRenderer
 			{ a_program->vertex, a_program->pixel, built->colours[0], "colour" }, { a_program->vertex2, a_program->pixel2, built->colours[1], "colour 2" } } };
 		for (std::size_t p = 0; p < (second ? 3u : 2u); ++p) {
 			const bool colour = p > 0;
-			// The resolve is a fullscreen draw without depth.
 			const bool resolve = colour && a_visibility;
 			PipelineDesc desc(a_zLayout, made[p].vertex, made[p].pixel, resolve ? DXGI_FORMAT_UNKNOWN : a_targets.depth);
 			desc.raster.rs.cull = rhi::CullMode::None;  // the engine draws tree LOD with culling off in both passes

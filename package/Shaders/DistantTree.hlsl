@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT AND (LicenseRef-GPL-3.0-with-Modding-Exception WITH GPL-3.0-linking-source-exception)
 // Original code Copyright (c) 2022 Ilya Perapechka (MIT), modifications GPL-3.0 with Modding Exception (see EXCEPTIONS.md)
 
-// A pulled draw (DCLF_PULLED, below) has no permutation block to bind: Permutation.hlsli's values are statics. The pixel
-// stage sets InReflection from the draw's view.
+// Permutation.hlsli's values are statics in a pulled draw. The pixel stage sets InReflection from the draw's view.
 #if !defined(DCLF_PULLED_ROWS)
 #	define DCLF_PULLED_ROWS
 #endif
@@ -18,11 +17,8 @@
 #	undef IBL
 #endif
 
-// Drawcall Limit Fix's tree LOD draws (dclf-architecture.md, "Tree LOD: the draws"; TreeLodTables.h): one non-indexed instanced draw
-// per pass, whose instances are the culled list's records. The vertex stage fetches its record, its shape's row, its mesh's
-// index and vertex through the buffer view refs in the draw row; the pixel stages take the texture, the sampler and the
-// alpha reference from it. The draw's push data (DrawPipelines.h, kDrawPushBinding) holds the draw row's ref, and whether
-// the draw is the Z-prepass's second phase, whose instances follow phase 1's in the list (TreeLodCullCS.hlsl).
+// DCLF's tree LOD (TreeLodTables.h): one instanced draw per pass, whose instances are the culled list's records. The push data holds the draw
+// row's ref, and whether this is the Z-prepass's second phase, whose instances follow phase 1's in the list (TreeLodCullCS.hlsl).
 cbuffer DCLFTreePush : register(b190)
 {
 	uint2 DCLFTreeDrawAddress : packoffset(c0.x);
@@ -32,7 +28,6 @@ cbuffer DCLFTreePush : register(b190)
 };
 DeviceRef DCLFTreeDraw() { return DCLFTreeDrawAddress; }
 DeviceRef DCLFTreeDrawAt(uint a_offset) { return DeviceRefAdd(DCLFTreeDraw(), a_offset); }
-// TreeInstances::DrawRow: its tables' refs.
 DeviceRef DCLFTreeTable(uint a_offset) { return DeviceLoad(uint2, DCLFTreeDrawAt(a_offset), 8); }
 static const uint kDCLFTreeInstances = 0;        // Mirrors offsetof(TreeInstances::DrawRow, instances)
 static const uint kDCLFTreeShapes = 8;           // Mirrors offsetof(TreeInstances::DrawRow, shapes)
@@ -43,14 +38,12 @@ static const uint kDCLFTreeSampler = 36;         // Mirrors offsetof(TreeInstanc
 static const uint kDCLFTreeAlphaRef = 40;        // Mirrors offsetof(TreeInstances::DrawRow, alphaRef)
 static const uint kDCLFTreeWind = 64;            // Mirrors offsetof(TreeInstances::DrawRow, wind)
 static const uint kDCLFTreeGroupInstances = 75;  // Mirrors TreeInstances::kMaxGroupInstances
-// One draw holds every tree type, so the lanes of a vertex wave read different meshes' buffers.
-// Their index stays non-uniform even where DEVICE_REF_ASSUME_UNIFORM makes other refs uniform.
+// One draw holds every tree type, so a wave's lanes read different meshes' buffers, even with DEVICE_REF_ASSUME_UNIFORM.
 ByteAddressBuffer DCLFTreeMeshBuffer(DeviceRef a_ref)
 {
 	return ResourceDescriptorHeap[NonUniformResourceIndex(a_ref.x)];
 }
 #define DCLFTreeMeshLoad(T, a_ref) DCLFTreeMeshBuffer(a_ref).Load<T>((a_ref).y)
-// TreeInstances::VisibleHeader, before the visible list: phase 1's instance count, where phase 2's instances start.
 static const uint kDCLFTreeHeaderBytes = 64;       // Mirrors sizeof(TreeInstances::VisibleHeader)
 static const uint kDCLFTreePhaseOneInstances = 4;  // Mirrors offsetof(TreeInstances::VisibleHeader, phaseOne) + 4
 
@@ -87,7 +80,6 @@ struct VS_OUTPUT
 #ifdef VSHADER
 #	if defined(TREE_WIND)
 #		include "TreeWind/TreeWind.hlsli"
-// TreeWindCB as the depth commit copied it into the draw row, the same frame's for the Z-prepass and the colour pass.
 void DCLFTreeLoadWind()
 {
 	TreeWind::Wind = asfloat(DeviceLoad(uint4, DCLFTreeDrawAt(kDCLFTreeWind), 16));
@@ -97,14 +89,12 @@ void DCLFTreeLoadWind()
 	TreeWind::Gusts = asfloat(DeviceLoad(uint4, DCLFTreeDrawAt(kDCLFTreeWind + 64), 16));
 }
 #	endif
-// The record's instance data (TEXCOORD4, TEXCOORD5 of the engine's draw), its mesh's vertex, and its shape's translation: the
-// engine's World is the shape's, a translation. Precise throughout: the Z-prepass and the colour pass each compute the
-// position, and the colour pass tests EQUAL against the Z-prepass's depth.
+// Precise throughout, because the colour pass tests EQUAL against the Z-prepass's depth.
 VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID)
 {
 	VS_OUTPUT vsout = (VS_OUTPUT)0;
 	const DeviceRef visible = DCLFTreeTable(kDCLFTreeVisible);
-	// The list header is before the visible list: a negative offset, in the ref's 32-bit offset.
+	// The header is before the visible list: a negative offset, in the ref's 32-bit offset.
 	const DeviceRef header = DeviceRefAdd(visible, 0u - kDCLFTreeHeaderBytes);
 	const uint first = DCLFTreePhaseTwo != 0 ? DeviceLoad(uint, DeviceRefAdd(header, kDCLFTreePhaseOneInstances), 4) : 0;
 	const uint index = DeviceLoad(uint, DeviceRefAdd(visible, 4 * (first + a_instance)), 4);
@@ -116,7 +106,7 @@ VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID)
 	const DeviceRef mesh = DeviceRefAdd(DCLFTreeTable(kDCLFTreeMeshes), 32 * meshSlot);
 	const uint4 meshWords = DeviceLoad(uint4, mesh, 8);                     // vertex ref, index ref
 	const uint3 meshLayout = DeviceLoad(uint3, DeviceRefAdd(mesh, 16), 4);  // stride, index count, texcoord offset
-	// Past the mesh's indices (the draw draws the largest mesh's count): a degenerate triangle.
+	// The draw uses the largest mesh's count. Past this mesh's indices, a triangle is degenerate.
 	if (a_vertex >= meshLayout.y)
 		return vsout;
 	const uint indexWord = DCLFTreeMeshLoad(uint, DeviceRefAdd(meshWords.zw, 4 * (a_vertex / 2)));
@@ -136,7 +126,7 @@ VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID)
 	adjustedModelPosition.y = dot(input.InstanceData2.yx, scaledModelPosition.xy);
 	adjustedModelPosition.z = scaledModelPosition.z;
 	precise float3 modelPosition = input.InstanceData1.xyz + adjustedModelPosition.xyz;
-	// The translation is made eye-relative first, so the sum never rounds at world magnitude.
+	// Eye-relative first, so the sum never rounds at world magnitude.
 	precise float4 relativePosition = float4((translate - FrameBuffer::CameraPosAdjust.xyz) + modelPosition, 1.0);
 	precise float4 previousRelativePosition = float4((translate - FrameBuffer::CameraPreviousPosAdjust.xyz) + modelPosition, 1.0);
 #	if defined(TREE_WIND)
@@ -145,7 +135,6 @@ VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID)
 #		endif
 	DCLFTreeLoadWind();
 	if (TreeWind::IsEnabled()) {
-		// The engine's World is a translation, so its world position is this eye-relative one.
 		precise float cameraDistance = length(relativePosition.xyz);
 		relativePosition.xy += TreeWind::GetBillboardOffset(input.InstanceData1.xyz, input.Position.z, input.InstanceData1.w, cameraDistance, TreeWind::Wind.x);
 		previousRelativePosition.xy += TreeWind::GetBillboardOffset(input.InstanceData1.xyz, input.Position.z, input.InstanceData1.w, cameraDistance, TreeWind::Wind.y);
@@ -198,13 +187,12 @@ Texture2D<float4> DCLFTreeTexture()
 	return t;
 }
 #	define SampDiffuse DCLFTreeSampler()
-// Physical Sky's sun transmittance reads the engine's s14 here; the pulled draw has the row's linear sampler.
+// Physical Sky's sun transmittance reads the engine's s14.
 #	define SampShadowMaskSampler DCLFTreeSampler()
 #	define TexDiffuse DCLFTreeTexture()
 #	define AlphaTestRefRS asfloat(DeviceLoad(uint, DCLFTreeDrawAt(kDCLFTreeAlphaRef), 4))
 
-// The view's bits in the frame lighting block every DCLF pixel stage is given (Lighting.hlsl's DCLFFrameLighting c14.x; FrameSlots.h,
-// kViewBitsPixelFrameOffset). Bit 7 is the reflection's (Features/Reflection/Reflection.h, kViewReflection).
+// Lighting.hlsl's DCLFFrameLighting. Bit 7 of c14.x is the reflection's (Features/Reflection/Reflection.h, kViewReflection).
 cbuffer DCLFTreeFrameView : register(b13)
 {
 	uint4 DCLFTreeViewBits : packoffset(c14);
@@ -290,7 +278,6 @@ void main(PS_INPUT input)
 EARLY_DEPTH PS_OUTPUT main(PS_INPUT input)
 {
 	PS_OUTPUT psout;
-	// A reflection face's trees are reflection draws.
 	if (DCLFTreeViewBits.x & (1u << 7))
 		Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
 

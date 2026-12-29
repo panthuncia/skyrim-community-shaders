@@ -1,9 +1,6 @@
-// Volumetric Shadows: its shared shadow map (t18), a frame texture. The render thread's callback reads the feature live.
-
-#include "Features/DrawcallLimitFix/Integrations/VolumetricShadows/VolumetricShadows.h"
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/VolumetricShadows.h"
 #include "Features/VolumetricShadows/VolumetricShadowsPasses.h"
 
@@ -11,8 +8,7 @@ namespace DCLF::Integrations::VolumetricShadows
 {
 	namespace
 	{
-		// The shared map while the last shadow mask was drawn with directional shadows. At the faces' commit it still holds the last frame's
-		// shadows, since it precedes this frame's mask.
+		// The map as the last shadow mask left it. The faces' commit comes before this frame's mask, so they read the last frame's shadows.
 		std::string_view SharedShadowMapId()
 		{
 			const auto& shadows = globals::features::volumetricShadows;
@@ -21,7 +17,7 @@ namespace DCLF::Integrations::VolumetricShadows
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "volumetric shadows shadow map", .textureRegister = kSharedShadowMapRegister, .faces = true, .graphResources = { VolumetricShadowsPasses::kShadowCopyId }, .graphId = &SharedShadowMapId });
+			a_context.RegisterFrameTexture({ .name = "volumetric shadows shadow map", .textureRegister = 18, .faces = true, .graphResources = { VolumetricShadowsPasses::kShadowCopyId }, .graphId = &SharedShadowMapId });
 		}
 	}
 

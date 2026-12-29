@@ -1,4 +1,3 @@
-// RoomVisibility: the detour of Main::IsRoomVisible's three calls (job threads), answered from PortalViews' VisibleSet while DCLF runs.
 #include "Features/DrawcallLimitFix/Features/Portals/RoomVisibility.h"
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
@@ -18,14 +17,11 @@ namespace DCLF::RoomVisibility
 		constexpr std::array<Engine::Offset, 3> kCallSites{ { { { 18894, 0xc8 }, { 18463, 0xc8 } }, { { 19677, 0x22 }, { 19251, 0x22 } }, { { 41381, 0x167 }, { 40367, 0xe4 } } } };
 
 		bool installed = false;
-		// Whether DCLF runs this frame (Main::Update's entry, the main thread; read by the job threads' calls during the frame).
+		// Written on the main thread, read by the job threads' calls.
 		std::atomic<bool> live{ false };
 		std::atomic<std::uint64_t> answered{ 0 }, engineAnswered{ 0 };
 
-		/**
-		* @brief The three calls of Main::IsRoomVisible: DCLF's answer while it runs, else what the call held. One type per site, so a
-		* site another plugin hooked calls on through its own hook.
-		*/
+		/** @brief One type per site, so a site another plugin hooked calls on through its own hook. */
 		template <std::size_t>
 		struct IsRoomVisible
 		{
@@ -45,8 +41,6 @@ namespace DCLF::RoomVisibility
 
 	void Install()
 	{
-		if (installed)
-			return;
 		// Preflight checked the calls before any hook was written.
 		const auto base = REL::Module::get().base();
 		PortalViews::Get().PublishVisibleSets();

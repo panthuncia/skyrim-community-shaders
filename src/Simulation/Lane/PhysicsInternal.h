@@ -1,5 +1,4 @@
-// Declarations shared by the Havok world split's files: Physics.cpp (state, input set, the world word, public API)
-// and PhysicsHooks.cpp (the hooks and the install). Internal to src/Simulation.
+// Declarations shared by the Havok world split's files. Internal to src/Simulation.
 
 #pragma once
 
@@ -34,7 +33,6 @@ namespace Simulation::Physics
 		extern std::vector<Entry> g_set;
 		extern std::unordered_map<RE::bhkRigidBody*, std::uint32_t> g_setIndex;
 
-		/** @brief The lane step's time inputs, put back at its step's start. */
 		struct StepTime
 		{
 			std::atomic<bool> valid{ false };

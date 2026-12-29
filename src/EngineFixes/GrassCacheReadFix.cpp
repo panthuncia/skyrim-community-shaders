@@ -8,7 +8,7 @@ namespace
 
 	std::atomic<bool> g_logged{ false };  // the first group larger than the engine's buffer was logged
 
-	/** @brief The bytes of the group this thread is reading; 0 outside the constructor. */
+	/** @brief Of the group this thread is reading, 0 outside the constructor. */
 	thread_local std::uint32_t groupBytes = 0;
 
 	struct ReadGroup

@@ -8,7 +8,6 @@ struct ColorCorrectionConstants
 	uint Pad;
 };
 
-// Handles in the push block (Common/OrgResources.hlsli), the values a latch region.
 #define COLOR_CORRECTION_RESOURCES(X)             \
 	X(UAV, RWTexture2D<float4>, OutputTexture, 0) \
 	X(LATCH, ColorCorrectionConstants, ColorCorrection, 0)

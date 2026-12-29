@@ -1,5 +1,4 @@
-// The fade update of FadeUpdate.h. It includes nothing of the engine: tests/DrawcallLimitFixCPU/FadeUpdateTests.cpp builds it
-// beside FadeUpdate.hlsli and compares the two.
+// Includes nothing of the engine, so FadeUpdateTests.cpp can build it beside FadeUpdate.hlsli.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeUpdate.h"
 
@@ -14,20 +13,20 @@ namespace DCLF::FadeState
 		std::uint32_t TypeOf(const FadeNodeState& a_state) { return (a_state.levels >> 8) & kFadeLodTypeMask; }
 
 		/**
-		 * @brief The engine's test for a root its last cull missed: more than one count since it was last visible, with the 32-bit
-		 * wraparound. The counter counts game updates and a render can stand for several, so one drawn by the last render is not missed.
+		 * @brief The engine's test for a root its last cull missed, with the 32-bit wraparound. The counter counts game updates, of which a render can
+		 * stand for several.
 		 */
 		bool Missed(const FadeNodeState& a_state, const FadeFrame& a_frame)
 		{
 			return static_cast<std::int32_t>(static_cast<std::uint32_t>(a_frame.counter) - static_cast<std::uint32_t>(a_state.lastVisible)) > static_cast<std::int32_t>(a_frame.updates);
 		}
-		/** @brief Last visible more than 20 counts before the updates this render stands for. */
+		/** @brief More than 20 counts before the updates this render stands for. */
 		bool LongUnseen(const FadeNodeState& a_state, const FadeFrame& a_frame)
 		{
 			return a_state.lastVisible < static_cast<std::int32_t>(static_cast<std::uint32_t>(a_frame.counter) - (19u + a_frame.updates));
 		}
 
-		/** @brief The fade value; writes the LOD metric and the unscaled distance. */
+		/** @brief Also writes the LOD metric and the unscaled distance. */
 		float FadeValue(FadeNodeState& a_state, const FadeRootStatic& a_root, const float a_centre[3], const FadeFrame& a_frame, float& a_distance)
 		{
 			const std::uint32_t type = TypeOf(a_state);
@@ -60,7 +59,7 @@ namespace DCLF::FadeState
 			return value;
 		}
 
-		/** @brief The LOD level at a_distance. a_state153: the node's byte +0x153, which has its type. */
+		/** @brief a_state153 is the node's byte +0x153, which has its type. */
 		std::uint8_t LevelAt(const FadeRootStatic& a_root, std::uint8_t a_state153, float a_distance, const FadeFrame& a_frame)
 		{
 			const float scale = a_root.lodScale;
@@ -76,13 +75,11 @@ namespace DCLF::FadeState
 			return a_distance > farDistance ? 1 : (a_distance <= nearDistance ? 3 : 2);
 		}
 
-		/** @brief The node's byte +0x153 with another transition. */
 		std::uint8_t WithTransition(std::uint8_t a_state153, std::uint32_t a_transition)
 		{
 			return static_cast<std::uint8_t>((a_state153 & ~kFadeTransitionMask) | a_transition);
 		}
 
-		/** @brief The LOD level and its cross-fade. */
 		void LodStep(FadeNodeState& a_state, const FadeRootStatic& a_root, float a_distance, const FadeFrame& a_frame)
 		{
 			std::uint8_t l152 = static_cast<std::uint8_t>(a_state.levels);
@@ -126,7 +123,6 @@ namespace DCLF::FadeState
 			a_state.levels = (a_state.levels & 0xFFFF0000u) | l152 | (std::uint32_t(l153) << 8);
 		}
 
-		/** @brief The fade state machine. */
 		void FadeUpdate(FadeNodeState& a_state, const FadeRootStatic& a_root, const float a_centre[3], float a_amount, const FadeFrame& a_frame)
 		{
 			float distance = 0.0f;
@@ -196,7 +192,7 @@ namespace DCLF::FadeState
 			a_state.flags &= ~kFadeFlagFadedIn;
 		}
 
-		/** @brief BSFadeNode::OnVisible for a process with cameraRelatedUpdates: whether it goes on into the children. */
+		/** @brief BSFadeNode::OnVisible for a process with cameraRelatedUpdates. True when it goes on into the children. */
 		bool FadeNodeOnVisible(FadeNodeState& a_state, const FadeRootStatic& a_root, const float a_centre[3], const FadeFrame& a_frame)
 		{
 			const float amount = a_root.fadeAmount;

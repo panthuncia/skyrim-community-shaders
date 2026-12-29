@@ -1,5 +1,3 @@
-// SunViews: the sun's board, and what Core reads of it.
-
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
@@ -8,14 +6,11 @@
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/SunVolume.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
-#include "SceneRenderer/Settings/Switches.h"
-#include "Snapshot/ShadowCameras.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "State.h"
 
 namespace DCLF::Features::Shadows::Sun
@@ -28,7 +23,6 @@ namespace DCLF::Features::Shadows::Sun
 
 	namespace
 	{
-		/** @brief The fit's values: the view camera a_view, what UpdateCamera left on a_light, and the globals it read. */
 		void RecordFit(RE::BSShadowDirectionalLight& a_light, const RE::NiCamera& a_view, SunFrame::Fit& a_fit)
 		{
 			a_fit = {};
@@ -57,7 +51,7 @@ namespace DCLF::Features::Shadows::Sun
 				cascade.maxFarNearRatio = data.maxFarNearRatio;
 				static_assert(sizeof(cascade.port) == sizeof(descriptor.port));
 				std::memcpy(cascade.port.data(), &descriptor.port, sizeof(cascade.port));
-				// ShadowmapDescriptor::unitsPerTexel (+0xCC): CommonLib says uint32, the engine stores a float.
+				// unitsPerTexel (+0xCC): CommonLib says uint32, the engine stores a float.
 				cascade.unitsPerTexel = *reinterpret_cast<const float*>(reinterpret_cast<const std::byte*>(&descriptor) + 0xCC);
 				a_fit.start[d] = runtime.startSplitDistances[d];
 				a_fit.end[d] = runtime.endSplitDistances[d];
@@ -68,9 +62,10 @@ namespace DCLF::Features::Shadows::Sun
 
 	void RecordViews(const void* a_light, const RE::NiCamera& a_view)
 	{
-		auto* node = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState) ? CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState)->shadowSceneNode[0] : nullptr;
+		const auto* state = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
+		auto* node = state ? state->shadowSceneNode[0] : nullptr;
 		const auto* sun = node ? node->GetRuntimeData().sunShadowDirLight : nullptr;
-		// The shadow scene node's caster list holds a second directional light whose descriptors are never drawn. Take the sun alone.
+		// The caster list holds a second directional light whose descriptors are never drawn.
 		if (!sun || a_light != sun)
 			return;
 		auto& light = *const_cast<RE::BSShadowDirectionalLight*>(sun);
@@ -107,10 +102,10 @@ namespace DCLF::Features::Shadows::Sun
 
 	namespace
 	{
-		/** @brief The board a reader reads: the render side the copy its light set carries (with its own step), else the board. */
+		/** @brief The board for the calling thread. The render side's copy has its own step, which replaces a_frame. */
 		const SunFrame& ReadBoard(std::uint32_t& a_frame)
 		{
-			if (const auto* boards = Native::AdoptedBoards(); boards && boards->sun) {
+			if (const auto* boards = Native::AdoptedBoards()) {
 				a_frame = boards->sun->sceneFrame;
 				return *boards->sun;
 			}
@@ -127,7 +122,6 @@ namespace DCLF::Features::Shadows::Sun
 
 	void SampleSunCascades(Api::SunCascadeSink& a_sink)
 	{
-		// Without the cascades every pass with the sun's bits would draw unshadowed.
 		// None when no sun camera was fitted, as in an interior, where no pass has the sun's bits either.
 		std::uint32_t frame = Scene::FrameView::Get().SceneStep();
 		const auto& views = ReadBoard(frame);
@@ -140,7 +134,7 @@ namespace DCLF::Features::Shadows::Sun
 
 	bool SampleSunEntryPlanes(Api::SunEntryPlanesSink& a_sink, std::uint32_t a_frame)
 	{
-		// a_frame's planes at the shadow epoch, or the frame before's for the build ahead, posted before this frame's fit.
+		// The build ahead is posted before this frame's fit, so it takes the frame before's.
 		const auto& views = ReadBoard(a_frame);
 		if (!views.valid || (views.sceneFrame != a_frame && views.sceneFrame + 1 != a_frame) || views.fullFrusta.empty())
 			return false;

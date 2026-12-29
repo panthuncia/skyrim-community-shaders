@@ -1,7 +1,6 @@
 #pragma once
 
-// The core's own state: the registry and the capture that runs. The render thread owns a Session until packaging, then the worker does. The
-// hand-over is the packaging job's post, and back it is Session::packaged.
+// The core's own state. The render thread owns a Session until the packaging job's post, then the worker until it sets packaged.
 
 #include "Capture.h"
 #include "Section.h"
@@ -26,10 +25,10 @@ namespace Diagnostics::Capture
 	{
 		enum class State : std::uint8_t
 		{
-			Waiting,  // its stage has not come
+			Waiting,
 			Begun,
-			Ready,    // its Poll returned true: before the window's end the next stage may start, after it the section can be written
-			Dropped,  // skipped, failed or timed out: noted, nothing of it is on, nothing is written
+			Ready,    // its Poll returned true
+			Dropped,  // skipped, failed or timed out: nothing of it is on, nothing is written
 		};
 		Entry* entry = nullptr;
 		State state = State::Waiting;
@@ -52,12 +51,12 @@ namespace Diagnostics::Capture
 		Keys startKeys, endKeys;
 		bool ended = false;
 		std::vector<Running> sections;  // by stage, then order
-		std::unique_ptr<Entry> own;     // PackageFiles' section, which is not in the registry
-		Notes notes;                    // the manifest's sections; a later note under the same key replaces the earlier one
+		std::unique_ptr<Entry> own;     // PackageFiles' section
+		Notes notes;                    // the manifest's sections: the last note under a key counts
 		std::function<void()> stopLog;
 		std::function<void()> whenWhole;  // PackageFiles'
 
-		// The packaging's result, read by the render thread once packaged is set.
+		// Read by the render thread once packaged is set.
 		std::filesystem::path result;
 		std::string error;
 		std::atomic<bool> packaged{ false };
@@ -65,13 +64,11 @@ namespace Diagnostics::Capture
 		const std::filesystem::path& Dir() const { return folder->path; }
 		bool Cancelled() const { return folder->cancelled.load(std::memory_order_acquire); }
 
-		/** @brief Whether every answer of a_section is done. */
 		static bool Answered(const Running& a_section);
-		/** @brief Notes the answers of a_section that did not come, and forgets them. */
+		/** @brief Notes and forgets the answers that did not come. */
 		void NoteLate(Running& a_section);
 	};
 
-	/** @brief A path that names the user, and what stands in for it. */
 	struct PrivatePath
 	{
 		std::wstring path;
@@ -94,7 +91,7 @@ namespace Diagnostics::Capture
 		std::vector<Spelling> spellings;
 	};
 
-	/** @brief Lower case of the ASCII letters only, so that it works on every encoding and keeps each byte's place. */
+	/** @brief ASCII letters only, so that it works on every encoding and keeps each byte's place. */
 	std::string Lower(std::string a_text);
 	/** @brief A path for text: path::string() gives the code page's bytes, and throws on a name outside it. */
 	inline std::string Utf8(const std::filesystem::path& a_path)
@@ -104,7 +101,7 @@ namespace Diagnostics::Capture
 	}
 
 	const Host& TheHost();
-	/** @brief Posts a_job to a_thread. False when it will not run. */
+	/** @brief False when a_job will not run. */
 	bool PostTo(Thread a_thread, std::string_view a_name, std::function<void()> a_job);
 	/** @brief The registry, by stage, then order. */
 	std::vector<Entry>& Registry();

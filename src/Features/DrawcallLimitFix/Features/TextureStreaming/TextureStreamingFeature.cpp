@@ -6,11 +6,13 @@
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "EnginePorts/Textures/TextureFeedback.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/Pipelines/ProgramFamilySlots.h"
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Direct/Direct.h"
+#include "SceneRenderer/Render/LoadHold.h"
 #include "SceneRenderer/Runtime/SceneGraph.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -35,65 +37,45 @@ namespace DCLF::Features::Streaming
 {
 	namespace
 	{
-		/** @brief The camera an estimate is made for. */
 		struct CameraView
 		{
 			float eye[3]{};
-			float forward[3]{ 1.0f, 0.0f, 0.0f };  // the view's axis
-			float cosine = -1.0f;                  // of its corner's angle from it
+			float forward[3]{ 1.0f, 0.0f, 0.0f };
+			float cosine = -1.0f;  // of its corner's angle from the axis
 			float pixelsPerRadian = 0.0f;
 		};
-		struct SharedCamera
+		struct Cameras
 		{
-			std::array<std::atomic<float>, 3> eye{}, forward{};
-			std::atomic<float> cosine{ -1.0f }, pixelsPerRadian{ 0.0f };
-
-			void Store(const CameraView& a_view)
-			{
-				for (std::size_t i = 0; i < 3; ++i) {
-					eye[i].store(a_view.eye[i], std::memory_order_relaxed);
-					forward[i].store(a_view.forward[i], std::memory_order_relaxed);
-				}
-				cosine.store(a_view.cosine, std::memory_order_relaxed);
-				pixelsPerRadian.store(a_view.pixelsPerRadian, std::memory_order_relaxed);
-			}
-			CameraView Load() const
-			{
-				CameraView view;
-				for (std::size_t i = 0; i < 3; ++i) {
-					view.eye[i] = eye[i].load(std::memory_order_relaxed);
-					view.forward[i] = forward[i].load(std::memory_order_relaxed);
-				}
-				view.cosine = cosine.load(std::memory_order_relaxed);
-				view.pixelsPerRadian = pixelsPerRadian.load(std::memory_order_relaxed);
-				return view;
-			}
+			CameraView shown;
+			// The last camera that showed the world differs while the world map hides it: the objects keep that camera's textures, so the map closes on
+			// a sharp world.
+			CameraView world;
+			bool worldHidden = false;
 		};
-		// The frame's camera, and the last one that showed the world. They differ while the world map hides the world: its objects keep the
-		// textures that camera asked for, so the map closes on a sharp world.
-		SharedCamera frameCamera, worldCamera;
-		std::atomic<bool> worldHidden{ false };
+		::RenderGraph::Frame::LatestSlot<Cameras, ::RenderGraph::Frame::WholeValue> cameraSlot;
 
-		// CS_DCLF_STATS: each window build's wait for the streaming workers and its own time in ms, base windows ([0]) and the others apart.
+		// CS_DCLF_STATS, in ms: base windows ([0]) and the others apart.
 		struct WindowTimes
 		{
 			std::mutex lock;
-			std::array<std::vector<float>, 2> waits, runs;
+			std::array<std::vector<float>, 2> waits, runs, shows;
 		} windowTimes;
 
-		// The render thread's only part in the demand: a camera a frame, read by the worker.
+		// The render thread's only part in the demand: the worker reads a camera a frame.
 		void Commit(const Api::CommitContext& a_commit)
 		{
-			if (a_commit.kind == Api::CommitKind::Colour)
-				TextureFeedback::NoteColourCommit();
-			// The render frame's camera: the adopted snapshot's, turned by late look.
+			if (a_commit.kind != Api::CommitKind::Colour)
+				return;
+			TextureFeedback::NoteColourCommit();
+			// Turned by late look.
 			const auto& view = Snapshot::FrameCamera::View();
 			if (!Snapshot::Current() || !view.valid)
 				return;
 			const auto& position = view.position;
 			const auto& rotation = view.rotation;
 			const auto& frustum = view.frustum;
-			static CameraView camera;  // the render thread's
+			static Cameras latest;  // the render thread's
+			auto& camera = latest.shown;
 			camera.eye[0] = position.x;
 			camera.eye[1] = position.y;
 			camera.eye[2] = position.z;
@@ -105,19 +87,19 @@ namespace DCLF::Features::Streaming
 			}
 			for (std::size_t i = 0; i < 3; ++i)
 				camera.forward[i] = rotation.entry[i][0];
-			frameCamera.Store(camera);
-			const bool hidden = Scene::FrameView::Get().MapHidesWorld();
-			if (!hidden)
-				worldCamera.Store(camera);
-			worldHidden.store(hidden, std::memory_order_relaxed);
+			latest.worldHidden = Scene::FrameView::Get().MapHidesWorld();
+			if (!latest.worldHidden)
+				latest.world = camera;
+			cameraSlot.Post(std::make_unique<Cameras>(latest));
 		}
 
-		// The worker's: the bounds it last took (a producer posts the next one when it runs).
+		// The bounds and the cameras the worker last took.
+		std::unique_ptr<Cameras> cameras;
 		std::unique_ptr<Direct::SnapshotSpheres> spheres;
 		std::vector<float> materialFootprint;  // what estimates from distance ask of each material
 		std::vector<float> visibleFootprint;   // what is on screen asks of it
 		std::vector<std::uint32_t> touched;
-		// What the shaders last reported of each material, kept a while: a surface out of view keeps its resolution until the policy lets it go.
+		// Of each material, kept a while: a surface out of view keeps its resolution until the policy lets it go.
 		constexpr std::uint8_t kFeedbackTicks = 32;
 		std::vector<float> feedbackFootprint;
 		std::vector<std::uint8_t> feedbackAge;
@@ -125,7 +107,7 @@ namespace DCLF::Features::Streaming
 		std::vector<std::uint32_t> feedbackCopy;
 		std::vector<const RE::BSShaderMaterial*> reporter;  // the material each slot's report is of: a slot may pass to another
 
-		// Grass's reports, by draw slot. A slot may pass to another bucket, which its diffuse tells.
+		// By draw slot. A slot may pass to another bucket, which its diffuse tells.
 		struct GrassReport
 		{
 			const ID3D11ShaderResourceView* diffuse = nullptr;
@@ -134,7 +116,7 @@ namespace DCLF::Features::Streaming
 		};
 		std::vector<GrassReport> grassReports;
 
-		/** @brief Whether an object's colour shader reports the resolution it wants. Of the objects', Lighting's alone does (DCLF_TEX_FEEDBACK). */
+		/** @brief Of the objects' shaders, only Lighting reports the resolution it wants (DCLF_TEX_FEEDBACK). */
 		bool Reports(const SceneTables& a_tables, const ObjectRecord& a_object)
 		{
 			return a_object.pipelineIndex < a_tables.pipelines.size() && KeyFamily(a_tables.pipelines[a_object.pipelineIndex].rasterFlags) == Api::ProgramFamily::Count;
@@ -148,12 +130,12 @@ namespace DCLF::Features::Streaming
 					a_sink.Note(view, a_footprint, a_kind);
 		}
 
-		// Every live grass texture keeps what a plant this many radii away shows, whether or not one is in view. A window much coarser
-		// than the surface can fail the alpha test everywhere, and grass that draws nothing would never report that it wants more.
+		// Every live grass texture keeps what a plant this many radii away shows, in view or not. A window much coarser than the surface can fail
+		// the alpha test everywhere, and grass that draws nothing would never report that it wants more.
 		constexpr float kGrassRadii = 4.0f;
 		constexpr float kGrassRadiiUnmeasured = 1.0f;  // with feedback off nothing asks for the nearest plants
 
-		/** @brief Grass's demand. a_reported gives a word's footprint if it is of the newest copy's epochs. a_hidden: no grass is drawn, so no report grows old. */
+		/** @brief a_reported gives a word's footprint if it is of the newest copy's epochs. a_hidden: no grass is drawn, so no report grows old. */
 		template <class Reported>
 		void GrassDemand(TextureStreaming::DemandSink& a_sink, bool a_feedback, float a_pixelsPerRadian, float a_scale, bool a_hidden, const Reported& a_reported)
 		{
@@ -181,29 +163,32 @@ namespace DCLF::Features::Streaming
 			}
 		}
 
-		// The finest footprint of each material's objects: measured by the shaders, else estimated. Off the frame's path, from immutable tables.
-		void Demand(TextureStreaming::DemandSink& a_sink)
+		// The finest footprint of each material's objects, measured by the shaders, else estimated. Off the frame's path, from immutable tables.
+		bool Demand(TextureStreaming::DemandSink& a_sink)
 		{
-			auto& values = FrameValues::Get();
-			if (auto taken = values.TakeSpheres(FrameValues::SphereReader::Streaming))
+			if (auto taken = FrameValues::Get().TakeSpheres(FrameValues::SphereReader::Streaming))
 				spheres = std::move(taken);
-			values.RequestSpheres(FrameValues::SphereReader::Streaming);
+			if (auto taken = cameraSlot.Take())
+				cameras = std::move(taken);
 
 			const auto settings = TextureStreaming::GetSettings();
 			const bool useDistance = settings.distance, useFeedback = settings.feedback;
 			const float distanceScale = settings.distanceScale;
-			// What the shaders reported of the last place is over.
 			static std::uint64_t worldChanges = 0;
 			if (const auto changes = TextureStreaming::WorldChanges(); changes != worldChanges) {
 				worldChanges = changes;
 				std::fill(feedbackAge.begin(), feedbackAge.end(), kFeedbackTicks);
 				grassReports.clear();
+				spheres.reset();
 			}
 			const auto scene = LatestPublishedScene();
-			const bool hidden = worldHidden.load(std::memory_order_relaxed);
-			const CameraView shown = frameCamera.Load(), world = hidden ? worldCamera.Load() : shown;
-			if (!scene.tables || !scene.lookups || shown.pixelsPerRadian <= 0.0f)
-				return;
+			// The next scene's objects have other bounds.
+			if (!scene.tables)
+				spheres.reset();
+			if (!scene.tables || !scene.lookups || !cameras || cameras->shown.pixelsPerRadian <= 0.0f)
+				return false;
+			const bool hidden = cameras->worldHidden;
+			const CameraView &shown = cameras->shown, &world = cameras->world;
 			const auto touch = [](std::vector<float>& a_footprints, std::uint32_t a_material, float a_footprint) {
 				if (materialFootprint[a_material] == std::numeric_limits<float>::infinity() && visibleFootprint[a_material] == std::numeric_limits<float>::infinity())
 					touched.push_back(a_material);
@@ -231,22 +216,20 @@ namespace DCLF::Features::Streaming
 				const auto& sphere = spheres->sphere[slot];
 				if (material >= materials || sphere[3] <= 0.0f)
 					continue;
-				// What only an estimate covers in view counts as on screen. An estimate for what reports is a hint until it does.
+				// An estimate for what reports is only a hint until it does.
 				const bool blind = !useFeedback || !Reports(tables, tables.objects[slot]);
 				const auto& [eye, forward, cosine, k] = tables.objects[slot].flags & kObjectMapHidden ? world : shown;
 				const float dx = sphere[0] - eye[0], dy = sphere[1] - eye[1], dz = sphere[2] - eye[2];
 				const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-				// With feedback off nothing else would ever ask for it.
 				if (useFeedback && TextureStreaming::Policy::InsideSphere(distance, sphere[3]))
 					continue;
 				const float footprint = TextureStreaming::Policy::FootprintForDistance(distance, sphere[3], k, distanceScale);
-				// The view's corner angle, which errs towards in view.
+				// Errs towards in view.
 				const bool inView = blind && dx * forward[0] + dy * forward[1] + dz * forward[2] >= distance * cosine - sphere[3];
 				touch(inView ? visibleFootprint : materialFootprint, material, footprint);
 			}
-			// The measurements: each material's and grass draw slot's report since the last tick.
-			// A report is a word of the copy's epoch or the one before: a surface drawn in the 64 to 128 frames before the copy.
-			// A later copy that tore the read gives words of the next epoch, which count too.
+			// Each material's and grass draw slot's report since the last tick. A report is a word of the copy's epoch or the one before: drawn in the 64
+			// to 128 frames before the copy. A later copy that tore the read gives words of the next epoch, which count too.
 			std::uint32_t epoch = 0, previous = 0, next = 0;
 			bool fresh = false;
 			const auto reportedBy = [&](std::size_t a_slot, float& a_footprint) {
@@ -284,7 +267,7 @@ namespace DCLF::Features::Streaming
 				for (const auto kind : { TextureStreaming::DemandKind::Distance, TextureStreaming::DemandKind::Visible }) {
 					auto& footprints = kind == TextureStreaming::DemandKind::Visible ? visibleFootprint : materialFootprint;
 					if (footprints[material] != std::numeric_limits<float>::infinity()) {
-						// A measurement replaces the estimates, which may ask for more than any surface shows.
+						// It replaces the estimates, which may ask for more than any surface shows.
 						const bool measured = useFeedback && feedbackAge[material] < kFeedbackTicks;
 						if (kind == TextureStreaming::DemandKind::Visible || !measured) {
 							NoteViews(a_sink, entry.views, footprints[material], kind);
@@ -294,9 +277,11 @@ namespace DCLF::Features::Streaming
 					}
 				}
 			}
+			// Under a load hold the scene still fills, so what it does not want yet may be needed at the hold's end. Memory pressure doesn't ask this.
+			return (!useDistance || spheres) && !LoadHold::Active();
 		}
 
-		/** @brief A window build's readiness: null without one, else done once the render thread installed it. */
+		/** @brief Null without a window build, else done once it is installed. */
 		std::shared_ptr<const org::async::GpuSubmissionSet> Readiness(std::shared_ptr<TextureStreaming::PendingWindow> a_pending)
 		{
 			if (!a_pending)
@@ -310,7 +295,7 @@ namespace DCLF::Features::Streaming
 			return set;
 		}
 
-		// The colour epoch's copy of the feedback words to the host, after its draws.
+		// To the host, after the colour epoch's draws.
 		std::shared_ptr<org::RenderPass> MakeFeedbackReadback(const Api::PassContext&)
 		{
 			if (!TextureStreaming::Enabled())
@@ -338,21 +323,28 @@ namespace DCLF::Features::Streaming
 												const auto posted = std::chrono::steady_clock::now();
 												SceneScheduler::Graph().PostTextureWindow(a_id, a_revision, [a_id, a_top, posted] {
 													const auto started = std::chrono::steady_clock::now();
-													auto readiness = Readiness(TextureStreaming::BuildWindowAsync(a_id, a_top));
+													const auto pending = TextureStreaming::BuildWindowAsync(a_id, a_top);
 													if (Diagnostics::Observe().stats) {
 														const auto ms = [](std::chrono::steady_clock::duration a_span) { return std::chrono::duration<float, std::milli>(a_span).count(); };
 														const std::size_t kind = a_top == TextureStreaming::kBaseTop ? 0 : 1;
-														const auto ran = ms(std::chrono::steady_clock::now() - started);
-														std::scoped_lock lock(windowTimes.lock);
-														windowTimes.waits[kind].push_back(ms(started - posted));
-														windowTimes.runs[kind].push_back(ran);
+														const auto built = std::chrono::steady_clock::now();
+														{
+															std::scoped_lock lock(windowTimes.lock);
+															windowTimes.waits[kind].push_back(ms(started - posted));
+															windowTimes.runs[kind].push_back(ms(built - started));
+														}
+														if (pending)
+															pending->Subscribe([ms, kind, built] {
+																std::scoped_lock lock(windowTimes.lock);
+																windowTimes.shows[kind].push_back(ms(std::chrono::steady_clock::now() - built));
+															});
 													}
-													return readiness;
+													return Readiness(pending);
 												});
 											},
 				[](TextureStreaming::TextureId a_id) { SceneScheduler::Graph().RetireTextureWindow(a_id); } });
 			TextureStreaming::SetWindowListener([](const ID3D11ShaderResourceView* a_shell) { GpuTextures::Get().NoteViewChanged(a_shell); });
-			TextureStreaming::SetDemandSource(&Demand);
+			TextureStreaming::SetDemandSource(&Demand, [] { FrameValues::Get().RequestSpheres(FrameValues::SphereReader::Streaming, &TextureStreaming::DemandReady); });
 		}
 	}
 
@@ -363,11 +355,12 @@ namespace DCLF::Features::Streaming
 
 	std::string TakeWindowTimes()
 	{
-		std::array<std::vector<float>, 2> waits, runs;
+		std::array<std::vector<float>, 2> waits, runs, shows;
 		{
 			std::scoped_lock lock(windowTimes.lock);
 			waits = std::exchange(windowTimes.waits, {});
 			runs = std::exchange(windowTimes.runs, {});
+			shows = std::exchange(windowTimes.shows, {});
 		}
 		if (runs[0].empty() && runs[1].empty())
 			return {};
@@ -378,10 +371,10 @@ namespace DCLF::Features::Streaming
 			float total = 0;
 			for (const float ms : a_ms)
 				total += ms;
-			return fmt::format("p50 {:.0f} ms, p95 {:.0f}, max {:.0f} ({:.0f} ms in all)", a_ms[a_ms.size() / 2], a_ms[(std::min)(a_ms.size() - 1, a_ms.size() * 95 / 100)],
+			return fmt::format("p50 {:.1f} ms, p95 {:.1f}, max {:.0f} ({:.0f} ms in all)", a_ms[a_ms.size() / 2], a_ms[(std::min)(a_ms.size() - 1, a_ms.size() * 95 / 100)],
 				a_ms.back(), total);
 		};
-		const auto kind = [&](std::size_t a_kind) { return fmt::format("{} built, queued {}, built in {}", runs[a_kind].size(), spread(waits[a_kind]), spread(runs[a_kind])); };
+		const auto kind = [&](std::size_t a_kind) { return fmt::format("{} built, queued {}, built in {}, shown {} later", runs[a_kind].size(), spread(waits[a_kind]), spread(runs[a_kind]), spread(shows[a_kind])); };
 		return fmt::format("[DCLF] texture windows (the streaming workers): base windows {}; the others {}", kind(0), kind(1));
 	}
 }

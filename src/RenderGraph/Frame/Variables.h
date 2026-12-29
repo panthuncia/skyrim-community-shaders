@@ -4,36 +4,28 @@
 #include "RenderGraph/Frame/PresentationConfig.h"
 #include "Utils/Setting.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <format>
 #include <functional>
+#include <iterator>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 
 /**
-* @brief The frame-wide variables.
+* @brief The frame-wide variables: typed, named inputs of a frame revision, the rows of kTable. A write that changes a value wakes the
+* revision lane and logs a line; writing the same value does nothing, so writers may write every frame. The frame reads the values
+* of the revision it adopted last, never the newest written ones.
 *
-* A variable is a typed, named input of a frame revision. A write that changes its value is an event. It wakes the revision
-* lane, and the next frame revision carries the new value. The frame reads the value of the revision it adopted last, never the
-* newest written one.
-*
-* The variables are the rows of one table (kTable). Set and Raise work from any thread and return whether the value changed.
-* Writing the same value is no event, so writers may write every frame. Each event logs one line
-* "[ORG] variable <name>: <old> -> <new> (<writer>)", rate-limited per variable.
-*
-* Adopted is for the render thread. It returns the value of the last adopted revision, or the initial value before the first
-* adoption. OnAdopted runs listeners at the adoptions that change a value. CS::Setting::Adopted is the same for a setting, from
-* any thread.
-*
-* This header includes nothing of ORG or OMS, since features include it.
+* Features include this header, so it includes nothing of ORG or OMS.
 */
 namespace RenderGraph::Frame::Vars
 {
-	/** @brief A width and a height in pixels. */
 	struct Extent2D
 	{
 		std::uint32_t width = 0;
@@ -41,7 +33,6 @@ namespace RenderGraph::Frame::Vars
 		friend bool operator==(const Extent2D&, const Extent2D&) = default;
 	};
 
-	/** @brief A 3D texture's width, height and depth in texels. */
 	struct Extent3D
 	{
 		std::uint32_t width = 0;
@@ -50,7 +41,7 @@ namespace RenderGraph::Frame::Vars
 		friend bool operator==(const Extent3D&, const Extent3D&) = default;
 	};
 
-	/** @brief The upscaling method in use. Same values as Upscaling::UpscaleMethod. */
+	/** @brief Same values as Upscaling::UpscaleMethod. */
 	enum class Upscaler : std::uint32_t
 	{
 		None,
@@ -60,7 +51,7 @@ namespace RenderGraph::Frame::Vars
 		XeSS,
 	};
 
-	/** @brief An engine shadow map array: kSHADOWMAPS (EngineShadowMap) or kSHADOWMAPS_ESRAM (ShadowCascades). */
+	/** @brief kSHADOWMAPS (EngineShadowMap) or kSHADOWMAPS_ESRAM (ShadowCascades). */
 	struct ShadowMapShape
 	{
 		Extent2D size{};
@@ -69,7 +60,7 @@ namespace RenderGraph::Frame::Vars
 		friend bool operator==(const ShadowMapShape&, const ShadowMapShape&) = default;
 	};
 
-	/** @brief The engine's reflection cubemap (kREFLECTIONS). */
+	/** @brief kREFLECTIONS. */
 	struct CubemapShape
 	{
 		std::uint32_t size = 0;  // the edge of a face
@@ -86,7 +77,7 @@ namespace RenderGraph::Frame::Vars
 		friend bool operator==(const UpscalerOptions&, const UpscalerOptions&) = default;
 	};
 
-	/** @brief Terrain Shadows' heightmap: which one is installed, and its size. A new heightmap is a new id even at the same size. */
+	/** @brief Terrain Shadows' heightmap. A new one has a new id even at the same size. */
 	struct HeightMapIdentity
 	{
 		std::uint64_t id = 0;  // 0 for none
@@ -94,27 +85,23 @@ namespace RenderGraph::Frame::Vars
 		friend bool operator==(const HeightMapIdentity&, const HeightMapIdentity&) = default;
 	};
 
-	/**
-	* @brief The engine's ImageSpace shape: the loops its effects run and the water's textures.
-	* ImageSpace raises it at events: at Setup, at each Begin until the engine has made its ImageSpace, when a hook first sees an
-	* effect object, and when the hook that runs a part of the shape sees it change (ImageSpace.cpp, RaiseShape).
-	*/
+	/** @brief The loops the engine's ImageSpace effects run, and the water's textures. ImageSpace.cpp (RaiseShape) writes it at events. */
 	struct ImageSpaceShape
 	{
-		std::uint32_t luminanceLevels = 0;   // the HDR effect's luminance chain, from kHDR_DOWNSAMPLE0's size and two engine flags
-		std::uint32_t saoLevels = 0;         // RenderSSAO's level count
+		std::uint32_t luminanceLevels = 0;   // the HDR effect's chain, from kHDR_DOWNSAMPLE0's size and two engine flags
+		std::uint32_t saoLevels = 0;         // RenderSSAO's
 		std::uint32_t displacementSize = 0;  // kWATER_DISPLACEMENT's width, 0 before the engine made it
-		std::uint32_t flowCopySize = 0;      // the width of the flow map the flow copies write, 0 for none
-		std::uint64_t flowMap = 0;           // the water's flow map texture, 0 for none
-		std::uint32_t effects = 0;           // the covered effects the engine has made, 0 before its ImageSpace manager exists
-		std::uint32_t states = 0;            // the engine blend states the steps use that it has made
+		std::uint32_t flowCopySize = 0;      // the width of the flow map that the flow copies write, 0 for none
+		std::uint64_t flowMap = 0;           // the water's texture, 0 for none
+		std::uint32_t effects = 0;           // those the engine has made, 0 before its ImageSpace manager exists
+		std::uint32_t states = 0;            // the engine blend states made, of those the steps use
 		std::uint32_t heightmapSteps = 0;    // the most wading heightmap steps one water update runs, from the engine timer
-		bool taaWater = false;               // TAA draws its water form (bTAAWater, or the console's ttaaw)
-		bool sao = false;                    // the vanilla SSAO is on (Screen Space GI's Vanilla SSAO, or the INI's without the feature)
+		bool taaWater = false;               // bTAAWater, or the console's ttaaw
+		bool sao = false;                    // Screen Space GI's Vanilla SSAO, or the INI's setting without the feature
 		friend bool operator==(const ImageSpaceShape&, const ImageSpaceShape&) = default;
 	};
 
-	/** @brief What the presenter's surface takes: the swap chain's format, and whether it presents HDR10. */
+	/** @brief The swap chain's format, and whether it presents HDR10. */
 	struct SurfaceFormat
 	{
 		std::uint32_t format = 0;  // DXGI_FORMAT, 0 before the presenter committed one
@@ -122,45 +109,38 @@ namespace RenderGraph::Frame::Vars
 		friend bool operator==(const SurfaceFormat&, const SurfaceFormat&) = default;
 	};
 
-	/** @brief The index of a variable with no row in kTable, such as one derived from a setting (Frame/Declare.h). */
+	/** @brief For a variable with no row in kTable, such as one derived from a setting. */
 	inline constexpr std::uint32_t kNoTableIndex = UINT32_MAX;
 
-	/**
-	* @brief A frame-wide variable, as declarations name their dependencies (Frame/Declare.h) and readers and writers name it.
-	* A row of kTable has its index there. A derived variable has only its name.
-	*/
+	/** @brief A frame-wide variable, as declarations, readers and writers name it. */
 	template <class T>
 	struct Var
 	{
 		std::string_view name;
 		std::uint32_t index = kNoTableIndex;
-		bool sizes = true;  // false: constants only, no texture or buffer may be sized by it
+		bool sizes = true;  // false: no texture or buffer may be sized by it
 	};
 
 	namespace Detail
 	{
-		/** @brief One row of kTable: a variable's type, name and traits. Every variable starts at T{}. */
+		/** @brief Every variable starts at T{}. */
 		template <class T>
 		struct Row
 		{
 			using Type = T;
 			std::string_view name;
 			bool sizes = true;
-			// Computed from earlier rows when a revision takes the values (Variables.cpp, DeclareDerived). Nothing writes it.
+			// Computed from earlier rows when a revision takes the values (Variables.cpp, DeclareDerived).
 			bool derived = false;
 		};
 	}
 
-	/**
-	* @brief The frame-wide variables, one row each. A variable's index is its row. The variable set declares them in this order
-	* (Variables.cpp). Readers and writers name them with the functions below.
-	*/
+	/** @brief A variable's index is its row. */
 	inline constexpr std::tuple kTable{
 		Detail::Row<Extent2D>{ "DisplaySize" },
 		Detail::Row<UpscalerOptions>{ "UpscalerOptions" },
-		// The method and the render size follow from the two rows above in the same revision, so a revision never
-		// carries a render size of one upscaler setting with the method of another. They change only when the display size,
-		// the method or the quality does: the render size may size textures, and a change rebuilds once.
+		// These two follow from the rows above in the same revision, so a revision never mixes one upscaler setting's render size with
+		// another's method.
 		Detail::Row<Upscaler>{ "UpscaleMethod", true, true },
 		Detail::Row<Extent2D>{ "RenderSize", true, true },
 		Detail::Row<bool>{ "HdrEnabled" },
@@ -175,12 +155,10 @@ namespace RenderGraph::Frame::Vars
 		Detail::Row<bool>{ "InteriorSunWindows" },
 		Detail::Row<bool>{ "InteriorSunOpenings" },
 		Detail::Row<bool>{ "InteriorSunOpeningsWork" },
-		// Sizes nothing: a reload changes pipelines only.
+		// A reload changes pipelines only.
 		Detail::Row<std::uint64_t>{ "ShaderGeneration", false },
-		// Every engine target's recorded shape, at the display size. The engine target set writes it at each set.
+		// Every engine target's shape at the display size, and below it the same with the world's targets at the render size.
 		Detail::Row<::RenderGraph::Engine::Targets::ShapeTable>{ "EngineTargetRecordedShapes" },
-		// The recorded shapes with the world's targets at the render size (Targets::WorldShapes), so a quality
-		// change resizes them in the revision that changes the render size. The targets' declarations depend on it.
 		Detail::Row<::RenderGraph::Engine::Targets::ShapeTable>{ "EngineTargetShapes", true, true },
 		Detail::Row<Extent3D>{ "VolumetricLightingSize" },
 		Detail::Row<std::uint32_t>{ "MemoryDemands" },
@@ -193,7 +171,7 @@ namespace RenderGraph::Frame::Vars
 		template <std::size_t I>
 		using RowType = typename std::remove_cvref_t<decltype(std::get<I>(kTable))>::Type;
 
-		/** @brief The row named a_name as a Var<T>. Not compiled for a name with no row or a row of another type. */
+		/** @brief Does not compile for a name with no row or a row of another type. */
 		template <class T, std::size_t... I>
 		consteval Var<T> TableVar(std::string_view a_name, std::index_sequence<I...>)
 		{
@@ -219,107 +197,70 @@ namespace RenderGraph::Frame::Vars
 		}
 	}
 
-	/** @brief The display size: the swap chain's back buffer and the engine's full-size targets. */
+	/** @brief The swap chain's back buffer and the engine's full-size targets. */
 	constexpr Var<Extent2D> DisplaySize() { return Detail::TableVar<Extent2D>("DisplaySize"); }
-	/**
-	* @brief The size the world renders at before upscaling: RenderSizeFor(DisplaySize, UpscalerOptions). Derived. It changes
-	* only with the display size or the upscaler's method or quality, so textures whose content is render-sized are sized by it.
-	*/
+	/** @brief The size the world renders at before upscaling. Derived. */
 	constexpr Var<Extent2D> RenderSize() { return Detail::TableVar<Extent2D>("RenderSize"); }
 
-	/**
-	* @brief The size of the world's screen targets under a_values: the render size. The world addresses all of them, and only the
-	* targets after the upscale are display-sized.
-	*/
+	/** @brief The size of the world's screen targets; only those after the upscale are display-sized. */
 	template <class Values>
 	Extent2D WorldSize(const Values& a_values)
 	{
 		return a_values.Get(RenderSize());
 	}
 
-	/** @brief The upscaling method in use: UpscalerOptions' method. Derived. */
+	/** @brief Derived. */
 	constexpr Var<Upscaler> UpscaleMethod() { return Detail::TableVar<Upscaler>("UpscaleMethod"); }
 	/** @brief Whether the frame is rendered for an HDR display. */
 	constexpr Var<bool> HdrEnabled() { return Detail::TableVar<bool>("HdrEnabled"); }
-	/** @brief The engine's shadow map array. */
 	constexpr Var<ShadowMapShape> EngineShadowMap() { return Detail::TableVar<ShadowMapShape>("EngineShadowMap"); }
-	/** @brief The engine's cascade shadow maps (kSHADOWMAPS_ESRAM), which Volumetric Shadows reads. */
+	/** @brief kSHADOWMAPS_ESRAM, which Volumetric Shadows reads. */
 	constexpr Var<ShadowMapShape> ShadowCascades() { return Detail::TableVar<ShadowMapShape>("ShadowCascades"); }
-	/** @brief The engine's reflection cubemap. */
 	constexpr Var<CubemapShape> ReflectionCubemap() { return Detail::TableVar<CubemapShape>("ReflectionCubemap"); }
-	/** @brief Terrain Shadows' heightmap. */
 	constexpr Var<HeightMapIdentity> HeightMap() { return Detail::TableVar<HeightMapIdentity>("HeightMap"); }
-	/** @brief The presenter's committed surface format. Frame generation's hudless colour takes it in SDR. */
+	/** @brief The presenter's committed format. Frame generation's hudless colour takes it in SDR. */
 	constexpr Var<SurfaceFormat> PresenterFormat() { return Detail::TableVar<SurfaceFormat>("PresenterFormat"); }
-	/**
-	* @brief What the upscaler SDK context is made for. Named ...Var, since the struct has the plain name. Upscaling writes it
-	* from its settings; the method and the render size are derived from it.
-	*/
+	/** @brief Named ...Var, since the struct has the plain name. Upscaling writes it from its settings. */
 	constexpr Var<UpscalerOptions> UpscalerOptionsVar() { return Detail::TableVar<UpscalerOptions>("UpscalerOptions"); }
-	/** @brief The engine's ImageSpace shape. */
 	constexpr Var<ImageSpaceShape> EngineImageSpace() { return Detail::TableVar<ImageSpaceShape>("EngineImageSpace"); }
-	/**
-	* @brief What the swap chain presents with. A revision that changes it is adopted only once the swap chain has it (the
-	* presenter's input producer, FrameGen::PresentationRevision).
-	*/
+	/** @brief A revision that changes it is adopted only once the swap chain has it (FrameGen::PresentationRevision). */
 	constexpr Var<FrameGen::PresentationConfig> PresentationConfig() { return Detail::TableVar<FrameGen::PresentationConfig>("PresentationConfig"); }
-	/** @brief Whether the player is in an interior cell. The frame driver's engine sampler writes it at each Begin. */
+	/** @brief The frame driver's engine sampler writes it at each Begin. */
 	constexpr Var<bool> Interior() { return Detail::TableVar<bool>("Interior"); }
-	/** @brief Whether the cell is an interior where the sun enters only by mapped window panes and detected openings: Interior Sun's window entry maps exist only then. */
+	/** @brief Whether the sun enters the interior only by mapped window panes and detected openings: the window entry maps exist only then. */
 	constexpr Var<bool> InteriorSunWindows() { return Detail::TableVar<bool>("InteriorSunWindows"); }
-	/** @brief Whether the cell detects openings: the openings Interior Sun found are kept only then. */
+	/** @brief Whether the cell detects openings: Interior Sun keeps those it found only then. */
 	constexpr Var<bool> InteriorSunOpenings() { return Detail::TableVar<bool>("InteriorSunOpenings"); }
 	/** @brief Whether an opening detection is due: its work memory exists only then. */
 	constexpr Var<bool> InteriorSunOpeningsWork() { return Detail::TableVar<bool>("InteriorSunOpeningsWork"); }
-	/**
-	* @brief The pipeline registry generation of a shader reload's new versions. The revision that carries a new value is adopted
-	* once every graph is built with them, and each drawing fragment source's fragment is recorded on its rebuilt graphs
-	* (RenderGraph/PipelineVersions.h). Until then frames bind the old versions. Constants only.
-	*/
+	/** @brief The pipeline generation of a shader reload. Its revision is adopted once every graph is built with it (PipelineVersions.h). */
 	constexpr Var<std::uint64_t> ShaderGeneration() { return Detail::TableVar<std::uint64_t>("ShaderGeneration"); }
-	/**
-	* @brief Every engine target's shape as its create function got it (Engine/Targets/EngineTargetSet.h), at the display size. Written
-	* at each target set. A change makes the changed targets' next versions, and the set points the engine's field handles at them at
-	* adoption.
-	*/
+	/** @brief Written at each target set. A change makes the changed targets' next versions. */
 	constexpr Var<::RenderGraph::Engine::Targets::ShapeTable> EngineTargetRecordedShapes() { return Detail::TableVar<::RenderGraph::Engine::Targets::ShapeTable>("EngineTargetRecordedShapes"); }
-	/** @brief The shapes the engine targets are made at: EngineTargetRecordedShapes with the world's at the render size. Derived. */
+	/** @brief Derived. */
 	constexpr Var<::RenderGraph::Engine::Targets::ShapeTable> EngineTargetShapes() { return Detail::TableVar<::RenderGraph::Engine::Targets::ShapeTable>("EngineTargetShapes"); }
 	/**
-	* @brief The engine's volumetric lighting volume size, from the VL descriptor's +0x30 to +0x38. The frame driver's engine
-	* sampler writes it at each Begin. The engine sets it from the INI's quality when its ImageSpace is made, after CS's setup.
-	* Later only a quality change sets it: the console's volumetric lighting command, or CS's feature while it is on.
+	* @brief The volume size in the engine's VL descriptor (+0x30 to +0x38), sampled at each Begin. It is set after CS's setup, and later
+	* only by a quality change (the console, or CS's feature).
 	*/
 	constexpr Var<Extent3D> VolumetricLightingSize() { return Detail::TableVar<Extent3D>("VolumetricLightingSize"); }
-	/** @brief The uses whose on-demand memory exists, one bit each. Only MemoryDemand writes and reads it (Frame/MemoryDemand.h). */
+	/** @brief A bit for each use whose on-demand memory exists. Only Frame/MemoryDemand.h writes and reads it. */
 	constexpr Var<std::uint32_t> MemoryDemands() { return Detail::TableVar<std::uint32_t>("MemoryDemands"); }
 
-	/** @brief Whether a_method upscales from a smaller render size: FSR, DLSS and XeSS. TAA and none render at the display size. */
+	/** @brief TAA and none render at the display size. */
 	constexpr bool UpscalesFromRenderSize(Upscaler a_method)
 	{
 		return a_method == Upscaler::FSR || a_method == Upscaler::DLSS || a_method == Upscaler::XeSS;
 	}
 
-	/** @brief The display size over the render size for an upscaler quality mode (Upscaling's qualityMode setting). */
+	/** @brief The display size over the render size for Upscaling's qualityMode setting. */
 	constexpr float UpscaleRatio(std::uint32_t a_qualityMode)
 	{
-		switch (a_qualityMode) {
-		case 0:
-			return 1.0f;  // native
-		case 1:
-			return 1.5f;  // quality
-		case 2:
-			return 1.7f;  // balanced
-		case 3:
-			return 2.0f;  // performance
-		case 4:
-			return 3.0f;  // ultra performance
-		default:
-			return 1.5f;
-		}
+		constexpr float kRatios[] = { 1.0f, 1.5f, 1.7f, 2.0f, 3.0f };  // native, quality, balanced, performance, ultra performance
+		return a_qualityMode < std::size(kRatios) ? kRatios[a_qualityMode] : 1.5f;
 	}
 
-	/** @brief The render size for a display of a_display under a_options: each side divided by the quality's ratio, rounded down. */
+	/** @brief Rounded down. */
 	constexpr Extent2D RenderSizeFor(const Extent2D& a_display, const UpscalerOptions& a_options)
 	{
 		if (!UpscalesFromRenderSize(a_options.method))
@@ -328,40 +269,35 @@ namespace RenderGraph::Frame::Vars
 		return { static_cast<std::uint32_t>(static_cast<float>(a_display.width) * scale), static_cast<std::uint32_t>(static_cast<float>(a_display.height) * scale) };
 	}
 
-	/** @brief Any thread. Writes a_value to a row of kTable. Returns whether it changed, which is an event. */
+	/** @brief Any thread. Returns whether the value changed. */
 	template <class T>
 	bool Set(Var<T> a_variable, const T& a_value, std::string_view a_writer);
 
-	/** @brief Any thread. One event on a serial row of kTable: its value goes up by one. A client's own serial is a CS::Setting. */
+	/** @brief Any thread. Adds one to a serial. A client's own serial is a CS::Setting. */
 	void Raise(Var<std::uint64_t> a_variable, std::string_view a_writer);
 
-	/** @brief Any thread. The newest written value, which no revision may carry yet. For writers that change one field. */
+	/** @brief Any thread. The newest written value, for writers that change one field. */
 	template <class T>
 	T Written(Var<T> a_variable);
 
-	/** @brief Render thread. The value of the last adopted revision, or T{} before the first adoption. Copy it to keep it past the frame. */
+	/** @brief Render thread. The last adopted value, or T{}. Copy it to keep it past the frame. */
 	template <class T>
 	const T& Adopted(Var<T> a_variable);
 
 	/**
-	* @brief Any thread. a_listener runs on the render thread inside the adoption point of every revision that changes the adopted
-	* value of a_variable, with the value before and the value now. A variable may have many listeners. They run in the order they
-	* were added, once the revision's variables are the frame's and before its versions are. Work outside the frame that a change
-	* needs goes in an input producer instead (Revision::RegisterInputProducer).
+	* @brief Any thread. a_listener runs inside the adoption point of every revision that changes the variable, in the order added, once the
+	* variables are the frame's and before its versions are. For work outside the frame use Revision::RegisterInputProducer.
 	*/
 	template <class T>
 	void OnAdopted(Var<T> a_variable, std::function<void(const T& a_before, const T& a_now)> a_listener);
 
 	namespace Detail
 	{
-		/** @brief The type-erased OnAdopted of a CS::Setting: a_listener takes the value's bytes before and now. */
+		/** @brief Type-erased: a_listener takes the value's bytes. */
 		void OnSettingAdopted(CS::SettingVariableId a_id, std::size_t a_size, std::function<void(const void* a_before, const void* a_now)> a_listener);
 	}
 
-	/**
-	* @brief Any thread. a_listener runs as OnAdopted's does, at every adoption that changes a_setting's adopted value
-	* (CS::Setting::Adopted). The setting must be bound.
-	*/
+	/** @brief The same for a setting, which must be bound. */
 	template <class T>
 	void OnAdopted(const CS::Setting<T>& a_setting, std::function<void(const T& a_before, const T& a_now)> a_listener)
 	{
@@ -374,133 +310,64 @@ namespace RenderGraph::Frame::Vars
 		});
 	}
 
-	/**
-	* @brief Any thread. One event on the variable of a CS::Setting, "Setting.<name>", declared on first use. It holds the
-	* setting's value bytes (a_bytes, a_size), so a revision carries the value. Settings are told apart by id, so two settings with
-	* one name get two variables. Matches CS::SettingRegistry::RaiseHook.
-	*/
+	/** @brief Any thread. One event on a setting's variable. Settings are told apart by id. Matches CS::SettingRegistry::RaiseHook. */
 	void RaiseSetting(std::uint32_t a_settingId, std::string_view a_name, const void* a_bytes, std::size_t a_size);
-}
 
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::Extent2D> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::Extent2D& a_value, std::format_context& a_context) const
+	/** @brief The values' text in the log. */
+	inline std::string Describe(const Extent2D& a_value) { return std::format("{}x{}", a_value.width, a_value.height); }
+	inline std::string Describe(const Extent3D& a_value) { return std::format("{}x{}x{}", a_value.width, a_value.height, a_value.depth); }
+	inline std::string Describe(const CubemapShape& a_value) { return std::format("{}", a_value.size); }
+	inline std::string Describe(const SurfaceFormat& a_value) { return std::format("format {}{}", a_value.format, a_value.hdr10 ? " HDR10" : ""); }
+
+	inline std::string Describe(const Upscaler& a_value)
 	{
-		return std::format_to(a_context.out(), "{}x{}", a_value.width, a_value.height);
+		constexpr const char* kNames[] = { "None", "TAA", "FSR", "DLSS", "XeSS" };
+		const auto index = static_cast<std::uint32_t>(a_value);
+		return index < std::size(kNames) ? kNames[index] : "unknown";
 	}
-};
 
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::Extent3D> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::Extent3D& a_value, std::format_context& a_context) const
+	inline std::string Describe(const ShadowMapShape& a_value)
 	{
-		return std::format_to(a_context.out(), "{}x{}x{}", a_value.width, a_value.height, a_value.depth);
+		return std::format("{} format {} slices {}", Describe(a_value.size), a_value.format, a_value.slices);
 	}
-};
 
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::Upscaler> : std::formatter<std::string_view>
-{
-	auto format(RenderGraph::Frame::Vars::Upscaler a_value, std::format_context& a_context) const
+	inline std::string Describe(const UpscalerOptions& a_value)
 	{
-		using enum RenderGraph::Frame::Vars::Upscaler;
-		std::string_view name = "unknown";
-		switch (a_value) {
-		case None:
-			name = "None";
-			break;
-		case TAA:
-			name = "TAA";
-			break;
-		case FSR:
-			name = "FSR";
-			break;
-		case DLSS:
-			name = "DLSS";
-			break;
-		case XeSS:
-			name = "XeSS";
-			break;
-		}
-		return std::format_to(a_context.out(), "{}", name);
+		return std::format("{} quality {} output {}{}", Describe(a_value.method), a_value.qualityMode, Describe(a_value.output), a_value.hdr ? " HDR" : "");
 	}
-};
 
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::ShadowMapShape> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::ShadowMapShape& a_value, std::format_context& a_context) const
+	inline std::string Describe(const HeightMapIdentity& a_value)
 	{
-		return std::format_to(a_context.out(), "{} format {} slices {}", a_value.size, a_value.format, a_value.slices);
+		return a_value.id ? std::format("#{} {}", a_value.id, Describe(a_value.size)) : "none";
 	}
-};
 
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::CubemapShape> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::CubemapShape& a_value, std::format_context& a_context) const
+	inline std::string Describe(const ImageSpaceShape& a_value)
 	{
-		return std::format_to(a_context.out(), "{}", a_value.size);
-	}
-};
-
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::ImageSpaceShape> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::ImageSpaceShape& a_value, std::format_context& a_context) const
-	{
-		return std::format_to(a_context.out(), "luminance {} SAO {} displacement {} flow copies {} flow map {:#x} effects {} states {}{}{}", a_value.luminanceLevels,
+		return std::format("luminance {} SAO {} displacement {} flow copies {} flow map {:#x} effects {} states {}{}{}", a_value.luminanceLevels,
 			a_value.saoLevels, a_value.displacementSize, a_value.flowCopySize, a_value.flowMap, a_value.effects, a_value.states,
 			a_value.taaWater ? " TAA water" : "", a_value.sao ? " SAO on" : "");
 	}
-};
 
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::UpscalerOptions> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::UpscalerOptions& a_value, std::format_context& a_context) const
+	inline std::string Describe(const ::RenderGraph::Engine::Targets::ShapeTable& a_value)
 	{
-		return std::format_to(a_context.out(), "{} quality {} output {}{}", a_value.method, a_value.qualityMode, a_value.output, a_value.hdr ? " HDR" : "");
-	}
-};
-
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::SurfaceFormat> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::SurfaceFormat& a_value, std::format_context& a_context) const
-	{
-		return std::format_to(a_context.out(), "format {}{}", a_value.format, a_value.hdr10 ? " HDR10" : "");
-	}
-};
-
-template <>
-struct std::formatter<RenderGraph::Frame::Vars::HeightMapIdentity> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Frame::Vars::HeightMapIdentity& a_value, std::format_context& a_context) const
-	{
-		if (!a_value.id)
-			return std::format_to(a_context.out(), "none");
-		return std::format_to(a_context.out(), "#{} {}", a_value.id, a_value.size);
-	}
-};
-
-template <>
-struct std::formatter<RenderGraph::Engine::Targets::ShapeTable> : std::formatter<std::string_view>
-{
-	auto format(const RenderGraph::Engine::Targets::ShapeTable& a_value, std::format_context& a_context) const
-	{
-		std::uint32_t known = 0;
-		for (const auto& shape : a_value.colours)
-			known += shape.width ? 1u : 0u;
-		for (const auto& shape : a_value.depths)
-			known += shape.width ? 1u : 0u;
-		for (const auto& shape : a_value.cubes)
-			known += shape.width ? 1u : 0u;
-		for (const auto& shape : a_value.volumes)
-			known += shape.width ? 1u : 0u;
+		const auto known = [](const auto& a_shapes) { return std::ranges::count_if(a_shapes, [](const auto& a_shape) { return a_shape.width != 0; }); };
 		const auto& main = a_value.colours[1];  // RE::RENDER_TARGET::kMAIN
-		return std::format_to(a_context.out(), "{} targets, kMAIN {}x{}", known, main.width, main.height);
+		return std::format("{} targets, kMAIN {}x{}", known(a_value.colours) + known(a_value.depths) + known(a_value.cubes) + known(a_value.volumes), main.width,
+			main.height);
+	}
+
+	/** @brief The types that std::format writes with Describe. */
+	template <class T>
+	concept Described = std::is_same_v<T, Extent2D> || std::is_same_v<T, Extent3D> || std::is_same_v<T, CubemapShape> || std::is_same_v<T, SurfaceFormat> ||
+	                    std::is_same_v<T, Upscaler> || std::is_same_v<T, ShadowMapShape> || std::is_same_v<T, UpscalerOptions> ||
+	                    std::is_same_v<T, HeightMapIdentity> || std::is_same_v<T, ImageSpaceShape> || std::is_same_v<T, ::RenderGraph::Engine::Targets::ShapeTable>;
+}
+
+template <RenderGraph::Frame::Vars::Described T>
+struct std::formatter<T, char> : std::formatter<std::string_view, char>
+{
+	auto format(const T& a_value, std::format_context& a_context) const
+	{
+		return std::formatter<std::string_view, char>::format(RenderGraph::Frame::Vars::Describe(a_value), a_context);
 	}
 };

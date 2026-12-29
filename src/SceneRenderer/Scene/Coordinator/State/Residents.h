@@ -3,8 +3,7 @@
 #include "SceneRenderer/Scene/Coordinator/State/Slots.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
-// The residents: the resident slots and their patches, and the pipelines and materials they keep alive.
-// A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
+// The resident slots and their patches, and the pipelines and materials they keep alive.
 
 namespace SceneRenderer::Scene
 {
@@ -19,21 +18,18 @@ namespace SceneRenderer::Scene
 		std::vector<std::uint32_t> residents;
 		std::vector<std::uint32_t> residentPos;
 		std::vector<ResidentPatch> residentPatches;
-		// Only slots NoteResidentTouched names are recounted. Rebuilt whole when every residency ended or the tables reset.
+		// Recount every slot, not only those NoteResidentTouched named.
 		bool residentMaintenanceDirty = true;
-		/** @brief Each slot is in one list at a time. Removal swaps. */
+		/** @brief A slot is in one list at a time. */
 		struct SlotMembers
 		{
 			std::vector<std::vector<std::uint32_t>> lists;
 			std::vector<std::uint32_t> position;
 			void Add(std::uint32_t a_key, std::uint32_t a_slot)
 			{
-				if (lists.size() <= a_key)
-					lists.resize(std::size_t(a_key) + 1);
-				if (position.size() <= a_slot)
-					position.resize(std::size_t(a_slot) + 1, ~0u);
-				position[a_slot] = static_cast<std::uint32_t>(lists[a_key].size());
-				lists[a_key].push_back(a_slot);
+				auto& list = GrownTo(lists, a_key);
+				GrownTo(position, a_slot, ~0u) = static_cast<std::uint32_t>(list.size());
+				list.push_back(a_slot);
 			}
 			void Remove(std::uint32_t a_key, std::uint32_t a_slot)
 			{
@@ -62,15 +58,15 @@ namespace SceneRenderer::Scene
 			static constexpr std::uint32_t kNone = ~0u;
 			std::uint32_t pipeline = kNone, material = kNone;
 			const void* geometry = nullptr;
-			bool fading = false;  // bound from a fading pass (AccumulatedPass::fading)
+			bool fading = false;
 		};
 		std::vector<ResidentCounted> residentCounted;
-		std::vector<std::uint32_t> residentsTouched;  // since the last KeepResidentsAlive
+		std::vector<std::uint32_t> residentsTouched;
 		SlotMembers pipelineMembers;
-		std::vector<std::uint32_t> materialMembers;  // by material slot: resident count
-		// Cleared again where no resident holds them.
+		std::vector<std::uint32_t> materialMembers;  // by slot: resident count
+		// Cleared where no resident holds them.
 		std::vector<std::uint32_t> joinMarkedPipelines, joinMarkedMaterials;
-		// Keeps its pipeline and material used so they get built and resolved before the switch.
+		// Keeps its pipeline and material used, so they are built and resolved before the switch.
 		struct StagedBinding
 		{
 			SlotReference pipeline, material;
@@ -79,17 +75,16 @@ namespace SceneRenderer::Scene
 		std::vector<ResidentCounted> stagedCounted;
 		SlotMembers stagedPipelineMembers;
 		ankerl::unordered_dense::set<std::uint32_t> rebindingMembers;
-		// A fading object (an actor fading in, out or near the camera) is keyed to its blended forward pipeline while it fades and to
-		// its opaque one otherwise, and the engine switches it back and forth while it stays in the scene. Once it has switched, it
-		// holds the other pipeline too until it leaves, so a switch never waits for a pipeline it gave up a moment ago.
-		std::vector<SlotReference> fadeCompanions;  // by object slot
+		// A fading object is keyed to its blended forward pipeline, and otherwise to its opaque one. Once it has switched it holds both until it
+		// leaves, so a switch never waits for a pipeline it just gave up.
+		std::vector<SlotReference> fadeCompanions;
 		SlotMembers fadeCompanionMembers;
-		// A resident the engine hides (app-culled, such as a shield's symbol or a water LOD tile) leaves the set but stays attached,
-		// and the engine shows it again without any scene change. Its pipeline stays used until it is shown again or detached.
+		// A resident the engine hides, such as a shield's symbol or a water LOD tile, leaves the set but may be shown again without a scene
+		// change, so its pipeline stays used until it is shown or detached.
 		ankerl::unordered_dense::map<const RE::BSGeometry*, SlotReference> hiddenHolds;
-		std::vector<std::uint32_t> hiddenHoldCount;    // by pipeline slot
-		std::vector<std::uint32_t> hiddenHoldTouched;  // pipelines to recount, since the last KeepResidentsAlive
-		// CS_DCLF_RESIDENCY_TRACE: who took each pipeline slot's last user away, and who brought it back.
+		std::vector<std::uint32_t> hiddenHoldCount;    // by pipeline
+		std::vector<std::uint32_t> hiddenHoldTouched;  // pipelines to recount
+		// CS_DCLF_RESIDENCY_TRACE: who took each pipeline's last user away, and who brought it back.
 		struct ResidencyTraceLeave
 		{
 			std::string name, why;
@@ -97,16 +92,16 @@ namespace SceneRenderer::Scene
 			std::uint32_t object = ~0u, frame = 0;
 			bool valid = false;
 		};
-		std::vector<ResidencyTraceLeave> traceDrops;    // by object slot: its last departure
-		std::vector<std::uint32_t> traceLastUncounted;  // by pipeline slot
+		std::vector<ResidencyTraceLeave> traceDrops;    // by object: its last departure
+		std::vector<std::uint32_t> traceLastUncounted;  // by pipeline
 		ankerl::unordered_dense::map<PipelineKey, ResidencyTraceLeave, PipelineKeyHash> traceLeft;
 		std::uint32_t traceLogged = 0;
 		// Catches a move split across passes.
 		ankerl::unordered_dense::map<const RE::BSGeometry*, std::uint32_t> erasedByDetach;
 		std::uint64_t splitMoves = 0;
-		std::uint32_t splitWindow = ~0u;                                           // the window splitLines counts
-		ankerl::unordered_dense::map<const void*, std::uint32_t> splitLines;       // lines logged for a reference
-		ankerl::unordered_dense::set<const RE::BSGeometry*> residentJoining;       // this pass's resident passes, until patched
-		ankerl::unordered_dense::set<const RE::BSGeometry*> residentLayerJoining;  // the layers'
+		std::uint32_t splitWindow = ~0u;
+		ankerl::unordered_dense::map<const void*, std::uint32_t> splitLines;  // per reference
+		ankerl::unordered_dense::set<const RE::BSGeometry*> residentJoining;  // this pass's, until patched
+		ankerl::unordered_dense::set<const RE::BSGeometry*> residentLayerJoining;
 	};
 }

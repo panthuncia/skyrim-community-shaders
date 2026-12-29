@@ -13,10 +13,7 @@ namespace Util::CompiledShaders
 	 * shaders from the disk cache. A diagnostic capture takes it along, and tools/collect-shader-variants.py reads it.
 	 */
 
-	/**
-	 * @brief Setup: the shader compiler's inspector, which then calls a_next. It is a_next itself when the package ships no shaders,
-	 * because then every shader would be listed. Opens the shader store.
-	 */
+	/** @brief Setup: the shader compiler's inspector, which then calls a_next. Lists nothing when the package ships no shaders. Opens the shader store. */
 	org::services::ShaderCompiler::Inspector Inspect(org::services::ShaderCompiler::Inspector a_next);
 
 	/** @brief The lists of variants this player's game used: its compiled shaders, pipelines and engine draw programs. Any thread. */

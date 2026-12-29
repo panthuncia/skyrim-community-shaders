@@ -1,22 +1,13 @@
 // The mailbox whose values hold changes: one that nobody took goes in front of the next, and one that was taken is not joined again.
+#include "Check.h"
 #include "RenderGraph/Async/LatestSlot.h"
 
-#include <cstdio>
 #include <memory>
 #include <thread>
 #include <vector>
 
 namespace
 {
-	int failures = 0;
-	void Check(bool a_ok, const char* a_what)
-	{
-		if (!a_ok) {
-			std::printf("FAILED: %s\n", a_what);
-			++failures;
-		}
-	}
-
 	using Steps = std::vector<int>;
 	constexpr auto kInFront = [](const Steps& a_older, Steps& a_newer) { a_newer.insert(a_newer.begin(), a_older.begin(), a_older.end()); };
 	using JoinedSlot = RenderGraph::Frame::LatestSlot<Steps, RenderGraph::Frame::Joined<kInFront>>;
@@ -73,7 +64,5 @@ int main()
 	Joins();
 	Replaces();
 	Threads();
-	if (!failures)
-		std::printf("all passed\n");
 	return failures ? 1 : 0;
 }

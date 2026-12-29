@@ -1,5 +1,3 @@
-// The maps' occluder rules, Skylighting's and the precipitation mask's, from the walked object's records, and the maps' camera.
-
 #include "Features/DrawcallLimitFix/Features/OcclusionMaps/OcclusionMaps.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/Skylighting.h"
@@ -14,14 +12,12 @@ namespace DCLF::Features::OcclusionMaps
 
 	namespace
 	{
-		/** @brief Whether any of a_flags is in the object's property flags. */
 		template <class... Flags>
 		bool Any(const Api::OccluderLeaf& a_leaf, Flags... a_flags)
 		{
 			return (a_leaf.flags & (static_cast<std::uint64_t>(a_flags) | ...)) != 0;
 		}
 
-		/** @brief The depth technique both rules draw an occluder with. */
 		std::uint32_t DepthTechnique(const Api::OccluderLeaf& a_leaf)
 		{
 			using enum RE::BSUtilityShader::Flags;
@@ -38,6 +34,16 @@ namespace DCLF::Features::OcclusionMaps
 			if (Any(a_leaf, kTreeAnim))
 				technique.set(TreeAnim);
 			return technique.underlying();
+		}
+
+		void FromValues(const Snapshot::PrecipitationOcclusion::MapCamera& a_values, Api::OcclusionCamera& a_camera)
+		{
+			if (!a_values.valid)
+				return;
+			a_camera.valid = true;
+			a_camera.world = a_values.world;
+			a_camera.frustum = a_values.frustum;
+			a_camera.port = a_values.port;
 		}
 	}
 
@@ -81,19 +87,6 @@ namespace DCLF::Features::OcclusionMaps
 		return DepthTechnique(a_leaf);
 	}
 
-	namespace
-	{
-		void FromValues(const Snapshot::PrecipitationOcclusion::MapCamera& a_values, Api::OcclusionCamera& a_camera)
-		{
-			if (!a_values.valid)
-				return;
-			a_camera.valid = true;
-			a_camera.world = a_values.world;
-			a_camera.frustum = a_values.frustum;
-			a_camera.port = a_values.port;
-		}
-	}
-
 	void PrecipitationCamera(Api::OcclusionCamera& a_camera)
 	{
 		// Placed for the drawn camera, as the rain and snow are.
@@ -103,7 +96,6 @@ namespace DCLF::Features::OcclusionMaps
 
 	void SkyCamera(Api::OcclusionCamera& a_camera)
 	{
-		// The camera Skylighting computed for this frame's sky map.
 		FromValues(globals::features::skylighting.occlusionCamera, a_camera);
 	}
 }

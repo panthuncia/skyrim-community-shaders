@@ -11,6 +11,7 @@
 #include <DirectXPackedVector.h>
 #include <rhi_helpers.h>
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <format>
@@ -35,18 +36,23 @@ namespace PostChain
 		using ExternalTwins = std::array<std::shared_ptr<GraphResources::Texture3D>, kExternalSlots>;
 		using ExternalVersions = std::array<std::uint64_t, kExternalSlots>;
 
-		/** @brief The active external LUTs' resource versions in shader slot order: display slots, then finishing slots. 0 is an empty slot. */
+		/** @brief Calls a_use(slot, LUT) for each active external LUT in shader slot order: display slots, then finishing slots. */
+		void ForEachActiveLut(const ColorGrading& a_grading, const auto& a_use)
+		{
+			for (std::size_t i = 0; i < a_grading.activeDisplayLuts.size(); ++i)
+				a_use(i, a_grading.activeDisplayLuts[i]);
+			for (std::size_t i = 0; i < a_grading.activeFinishingLuts.size(); ++i)
+				a_use(ColorGrading::kMaxExternalLuts + i, a_grading.activeFinishingLuts[i]);
+		}
+
+		/** @brief The active external LUTs' resource versions by slot. 0 is an empty slot. */
 		ExternalVersions ActiveExternalVersions(const ColorGrading& a_grading)
 		{
 			ExternalVersions versions{};
-			for (std::size_t i = 0; i < a_grading.activeDisplayLuts.size() && i < ColorGrading::kMaxExternalLuts; ++i)
-				versions[i] = a_grading.activeDisplayLuts[i].resourceVersion;
-			for (std::size_t i = 0; i < a_grading.activeFinishingLuts.size() && i < ColorGrading::kMaxExternalLuts; ++i)
-				versions[ColorGrading::kMaxExternalLuts + i] = a_grading.activeFinishingLuts[i].resourceVersion;
+			ForEachActiveLut(a_grading, [&](std::size_t a_slot, const auto& a_lut) { versions[a_slot] = a_lut.resourceVersion; });
 			return versions;
 		}
 
-		/** @brief The graph texture of a loaded LUT. */
 		std::shared_ptr<GraphResources::Texture3D> MakeExternalLut(const ColorGrading::LutVolume& a_volume, std::uint64_t a_version)
 		{
 			CD3D11_TEXTURE3D_DESC desc(a_volume.format, a_volume.width, a_volume.height, a_volume.depth, 1);
@@ -59,10 +65,7 @@ namespace PostChain
 			return twin;
 		}
 
-		/**
-		* @brief The constants with no external LUT: the built-in grading at full weight. For a build that never ran with the LUTs it
-		* binds active, so the shader never samples a slot the build left empty.
-		*/
+		/** @brief The built-in grading at full weight, so a build that never ran with the active LUTs never samples a slot it left empty. */
 		void DropExternalLuts(ColorGrading::ColorCB& a_data)
 		{
 			a_data.builtinGradingWeight = 1.0f;
@@ -80,16 +83,7 @@ namespace PostChain
 		std::shared_ptr<GraphResources::Texture2D> MakeCurveRamp()
 		{
 			using DirectX::PackedVector::XMConvertFloatToHalf;
-			const D3D11_TEXTURE2D_DESC desc{
-				.Width = ColorGrading::CurveSamples,
-				.Height = 1,
-				.MipLevels = 1,
-				.ArraySize = 1,
-				.Format = kFormat,
-				.SampleDesc = { .Count = 1 },
-				.Usage = D3D11_USAGE_DEFAULT,
-				.BindFlags = D3D11_BIND_SHADER_RESOURCE
-			};
+			const CD3D11_TEXTURE2D_DESC desc(kFormat, ColorGrading::CurveSamples, 1, 1, 1);
 			std::array<DirectX::PackedVector::XMHALF4, ColorGrading::CurveSamples> texels;
 			for (int i = 0; i < ColorGrading::CurveSamples; ++i) {
 				const auto grey = XMConvertFloatToHalf(static_cast<float>(i) / static_cast<float>(ColorGrading::CurveSamples - 1) * ColorGrading::CurveMaxInput);
@@ -115,10 +109,7 @@ namespace PostChain
 			}
 		}
 
-		/**
-		* @brief One build's draw and gated LUT bake. A bake repeats until a frame with it reached the GPU with this build, and a new
-		* build bakes again, since it may have a new bake program. A new LUT version bakes too.
-		*/
+		/** @brief A bake repeats until a frame with it reached the GPU with this build. A new build or a new LUT version bakes again. */
 		class ColorGradingRun final : public Run
 		{
 		public:
@@ -142,14 +133,10 @@ namespace PostChain
 				else if (!sameLuts)
 					DropExternalLuts(data);
 				a_commit.Write(constants, data);
-				// The curve preview: every run draws the ramp and copies it back, and the menu takes it while the preview is open.
-				curve->Commit(a_commit, curveStamp);
-				const bool previewOpen = grading.curveReadbackRequested &&
-				                         grading.curveReadbackRequestFrame >= static_cast<std::int64_t>(globals::state->frameCount) - 1;
-				if (previewOpen)
+				if (curve) {
+					curve->Commit(a_commit, curveStamp);
 					TakeCurve(grading, curve->Take(0));
-				else
-					grading.curveReadbackRequested = false;
+				}
 				pending = false;
 				// A new LUT version holds only its birth until a bake of it was submitted.
 				const auto& adopted = RenderGraph::Frame::Revision::Adopted();
@@ -165,9 +152,10 @@ namespace PostChain
 				}
 			}
 
-			void Executed(PostProcessFeature&) override
+			void Executed() override
 			{
-				curve->Executed();
+				if (curve)
+					curve->Executed();
 				if (!pending)
 					return;
 				lutKey = pendingKey;
@@ -180,7 +168,7 @@ namespace PostChain
 			const RenderGraph::Frame::DeclaredTexture3D& lut;  // the effect's, for the session
 			LatchRegion<ColorGrading::ColorCB> constants;
 			GateEntry bakeGate;
-			std::shared_ptr<RunReadback> curve;  // the effect's, kept across builds
+			std::shared_ptr<RunReadback> curve;  // the effect's, null in a build without the curve preview
 			LatchRegion<org::RunReadback::Stamp> curveStamp;
 			ExternalTwins external;                         // held while the build runs
 			ExternalVersions externalVersions;              // what external binds, 0 for an empty slot
@@ -195,36 +183,28 @@ namespace PostChain
 		};
 
 		/**
-		* @brief A gated LUT bake when the constants changed, then the grading draw. With
-		* Fusion::Graded the chain builds it before Composite, which draws the grading from the LUT and constants published here. The LUT is
-		* declared on the effect's on/off, one texel while off. The curve preview draws a ramp with the same program
-		* and reads it back (RunReadback).
-		* The external display-transform and finishing LUTs are graph copies of the loaded files, one per resource version, observed so
-		* a new set builds again; the bake, the draw and the curve bind them in the shader's slots.
-		* The tonemapper is a define, so it is observed. Its programs are listed in Programs and built on the programs lane.
+		* @brief A gated LUT bake when the constants changed, then the grading draw. With Fusion::Graded Composite draws the grading from the LUT
+		* and constants published here. The external LUTs are observed, so a new set builds again, and so is the tonemapper, which is a define.
 		*/
 		class ColorGradingEffect final : public Effect
 		{
 		public:
-			void Declare(PostProcessFeature& a_feature, RenderGraph::Frame::Dependencies& a_dependencies) override
+			void Declare(PostProcessFeature& a_feature, RenderGraph::Frame::Dependencies&) override
 			{
 				using namespace RenderGraph::Frame;
-				(void)a_dependencies;
 				lut = DeclareTexture3D("PostProcessing::ColorGrading::LUT", DependsOn(), [](const Inputs&) {
 						const UINT size = ColorGrading::LUTDim;
-						CD3D11_TEXTURE3D_DESC desc(kFormat, size, size, size, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-						return desc; }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent }, ExistsWhen(a_feature.enabled));
+						return CD3D11_TEXTURE3D_DESC(kFormat, size, size, size, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent }, ExistsWhen(a_feature.enabled));
 			}
 
 			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed) override
 			{
 				auto& grading = static_cast<ColorGrading&>(a_feature);
-				if (!lut)
-					return "its LUT could not be declared";
 				UpdateExternalLuts(grading);
-				for (const std::uint64_t version : boundVersions)
-					a_observed.push_back(version);
-				// The tonemapper is a define, so another one is another program. LoadPrograms reads it as the last word.
+				std::ranges::copy(boundVersions, std::back_inserter(a_observed));
+				// The curve preview's passes exist only while the menu shows it.
+				a_observed.push_back(grading.curvePreviewFrame >= static_cast<std::int64_t>(globals::state->frameCount) - 1 ? 1u : 0u);
+				// Last, as LoadPrograms reads it.
 				a_observed.push_back(grading.TonemapId());
 				return nullptr;
 			}
@@ -240,22 +220,7 @@ namespace PostChain
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
 			{
-				if (!sampler) {
-					// Linear, clamped, every mip.
-					sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-					if (!sampler) {
-						a_builder.Fail("its sampler could not be made");
-						return nullptr;
-					}
-				}
-				if (!curve)
-					curve = RunReadback::Create("PostProcessing::ColorGrading::CurveReadback", { kCurvePartBytes });
-				if (!ramp)
-					ramp = MakeCurveRamp();
-				const auto curveStamp = curve->BuildStamp(a_builder);
 				a_builder.Register(*lut);
-				a_builder.Register(*ramp);
-
 				for (const auto& twin : bound) {
 					if (twin)
 						a_builder.Register(*twin);
@@ -265,8 +230,8 @@ namespace PostChain
 				const bool fused = Grades(a_builder.GetFusion());
 				const auto constants = a_builder.ConstantLatch<ColorGrading::ColorCB>();
 				const auto bakeGate = a_builder.Gate();
-				const auto linear = Bind::Handle(sampler.Index());
-				// In COLOR_GRADING_RESOURCES order: colour, LUT, RW LUT, sampler, the external LUTs, then the constants.
+				const auto linear = Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
+				// COLOR_GRADING_RESOURCES order.
 				const auto bindings = [&](Bind a_color, Bind a_lut, Bind a_rwLut) {
 					std::vector<Bind> list{ a_color, a_lut, a_rwLut, linear };
 					for (const auto& twin : bound)
@@ -289,50 +254,45 @@ namespace PostChain
 						.target = image });
 					a_builder.SetCurrent(image);
 				}
+				const auto makeRun = [&](std::shared_ptr<RunReadback> a_curve, LatchRegion<org::RunReadback::Stamp> a_stamp) {
+					return std::make_shared<ColorGradingRun>(lut, constants, bakeGate, std::move(a_curve), a_stamp, bound, boundVersions,
+						static_cast<std::uint32_t>(a_inputs.observed.back()));
+				};
+				if (!a_inputs.observed[a_inputs.observed.size() - 2])
+					return makeRun(nullptr, {});
 				// The curve preview: the same program and constants over the ramp, into one row, then read back.
+				if (!curve)
+					curve = RunReadback::Create("PostProcessing::ColorGrading::CurveReadback", { kCurvePartBytes });
+				if (!ramp)
+					ramp = MakeCurveRamp();
+				const auto curveStamp = curve->BuildStamp(a_builder);
+				a_builder.Register(*ramp);
 				constexpr auto samples = static_cast<UINT>(ColorGrading::CurveSamples);
 				const auto curveImage = a_builder.CreateImage("PostProcessing::ColorGrading::Curve", kFormat, D3D11_BIND_RENDER_TARGET, samples, 1);
 				a_builder.Draw({ .name = "curve",
 					.program = std::move(grade),
 					.bindings = bindings(Bind::Srv(*ramp), Bind::Srv(*lut), Bind::Unused()),
-					.target = curveImage,
-					.viewport = RasterProgram::Viewport{ .width = samples, .height = 1 } });
+					.target = curveImage });
 				curve->AddTexture(a_builder, "curve-readback", 0, curveImage.graph.Plain(), samples, 1);
-				if (a_builder.Failed())
-					return nullptr;
-				return std::make_shared<ColorGradingRun>(lut, constants, bakeGate, curve, curveStamp, bound, boundVersions,
-					static_cast<std::uint32_t>(a_inputs.observed.back()));
+				return makeRun(curve, curveStamp);
 			}
 
 		private:
-			/**
-			* @brief The active external LUTs as graph textures, in shader slot order. A LUT is copied once per resource version, so
-			* a reloaded file is a new texture. One without a CPU copy (ColorGrading::LutVolume) stays an empty slot, and the run
-			* then draws without external LUTs.
-			*/
+			/** @brief Makes the active external LUTs graph textures, one per resource version. */
 			void UpdateExternalLuts(ColorGrading& a_grading)
 			{
 				a_grading.ResolveActiveExternalLuts();
-				const ExternalVersions versions = ActiveExternalVersions(a_grading);
-				std::array<std::shared_ptr<const ColorGrading::LutVolume>, kExternalSlots> volumes{};
-				for (std::size_t i = 0; i < a_grading.activeDisplayLuts.size() && i < ColorGrading::kMaxExternalLuts; ++i)
-					volumes[i] = a_grading.activeDisplayLuts[i].volume;
-				for (std::size_t i = 0; i < a_grading.activeFinishingLuts.size() && i < ColorGrading::kMaxExternalLuts; ++i)
-					volumes[ColorGrading::kMaxExternalLuts + i] = a_grading.activeFinishingLuts[i].volume;
+				bound = {};
+				boundVersions = ActiveExternalVersions(a_grading);
 				std::unordered_map<std::uint64_t, std::shared_ptr<GraphResources::Texture3D>> kept;
-				for (std::size_t i = 0; i < kExternalSlots; ++i) {
-					bound[i] = nullptr;
-					boundVersions[i] = 0;
-					if (!volumes[i] || !versions[i])
-						continue;
-					auto& twin = kept[versions[i]];
+				ForEachActiveLut(a_grading, [&](std::size_t a_slot, const auto& a_lut) {
+					auto& twin = kept[a_lut.resourceVersion];
 					if (!twin) {
-						const auto found = externalLuts.find(versions[i]);
-						twin = found != externalLuts.end() ? found->second : MakeExternalLut(*volumes[i], versions[i]);
+						const auto found = externalLuts.find(a_lut.resourceVersion);
+						twin = found != externalLuts.end() ? found->second : MakeExternalLut(*a_lut.volume, a_lut.resourceVersion);
 					}
-					bound[i] = twin;
-					boundVersions[i] = versions[i];
-				}
+					bound[a_slot] = twin;
+				});
 				// A build's run holds the textures it binds, so the effect keeps only the active ones.
 				externalLuts = std::move(kept);
 			}
@@ -343,7 +303,7 @@ namespace PostChain
 				std::shared_ptr<const RasterProgram> grade;
 			};
 
-			/** @brief Listed in Programs and built on the programs lane. The tonemapper is the last word Update observed. */
+			/** @brief The tonemapper is the last word Update observed. */
 			static GradingPrograms LoadPrograms(ProgramSource& a_programs, const EffectInputs& a_inputs)
 			{
 				const std::vector<std::pair<std::string, std::string>> defines{ { "TONEMAP_FUNC", std::string(ColorGrading::TonemapFunctionName(static_cast<std::uint32_t>(a_inputs.observed.back()))) } };
@@ -354,7 +314,6 @@ namespace PostChain
 			}
 
 			RenderGraph::Frame::DeclaredTexture3D lut;
-			org::OwnedDescriptorBinding sampler;
 			std::shared_ptr<GraphResources::Texture2D> ramp;                                             // the curve preview's input: the same data for the session
 			std::shared_ptr<RunReadback> curve;                                                          // kept across builds
 			std::unordered_map<std::uint64_t, std::shared_ptr<GraphResources::Texture3D>> externalLuts;  // by resource version, from Update

@@ -1,7 +1,4 @@
-/**
-* @brief The frame revision's inputs and their preparation: declared extents, buffer contents and published textures, the input
-* producers of variable changes, the start of a revision, and the lane that makes its versions off the render thread.
-*/
+// The frame revision's inputs, its start, and the lane that makes its versions off the render thread.
 #include "RenderGraph/Frame/RevisionInternal.h"
 #include "RenderGraph/MemoryWait.h"
 
@@ -12,32 +9,11 @@
 
 namespace RenderGraph::Frame::Revision
 {
-	namespace detail
-	{
-		/** @brief The slots whose versions the revision changes, for the closure. */
-		std::vector<const org::IVersionedResource*> ChangedSlots(const PreparedRevision& a_revision, std::vector<std::shared_ptr<org::VersionedBuffer>>& a_held)
-		{
-			std::vector<const org::IVersionedResource*> slots;
-			for (const auto& version : a_revision.versions)
-				slots.push_back(version.slot.get());
-			for (const auto& texture : a_revision.published)
-				slots.push_back(texture.get());
-			if (a_revision.buffers)
-				for (const auto& entry : a_revision.buffers->buffers)
-					if (auto buffer = entry.buffer.lock()) {
-						slots.push_back(buffer.get());
-						a_held.push_back(std::move(buffer));
-					}
-			return slots;
-		}
-	}
-
 	namespace
 	{
 		/**
-		* @brief The buffers' versions made and their uploads queued on the uploader's worker path. The fragment resolves once every
-		* upload completed, and fails when one is cancelled. A declared buffer's version has nothing to upload: its passes write it
-		* before they read it. With no upload at all the fragment resolves here. Lane.
+		* @brief Makes the buffers' versions and queues their uploads. The fragment resolves once every upload is done, and fails when one is
+		* cancelled. A declared buffer has no upload: its passes write it before they read it.
 		*/
 		void MakeBufferVersions(PreparedRevision& a_job)
 		{
@@ -57,7 +33,7 @@ namespace RenderGraph::Frame::Revision
 				if (!a_job.uploads)
 					throw std::runtime_error(fmt::format("{} has no uploader", entry.name));
 				const org::StreamingUploadSegment segment{ entry.bytes->data(), entry.bytes->size() };
-				// The version is pending: no queue reads it before a revision adopts it, after this copy.
+				// No queue reads the version before a revision adopts it, after this copy.
 				auto ticket = a_job.uploads->QueueTrackedStreamingUploadSegments({ &segment, 1 }, segment.size,
 					org::WorkerOwnedDestination{ entry.version->buffer, org::WorkerOwnedDestination::Ownership::PendingVersion });
 				if (!ticket)
@@ -77,7 +53,7 @@ namespace RenderGraph::Frame::Revision
 				return;
 			}
 			const auto ready = org::services::TokenForTickets(std::move(tickets));
-			// Settled from the uploader's notifications, once. The callback holds only weak references, so it ends no cycle.
+			// Weak references, so it ends no cycle.
 			ready->subscribe([weakReady = std::weak_ptr<const org::async::GpuSubmissionSet>(ready), weakFragment = std::weak_ptr(fragment),
 								 weakBuffers = std::weak_ptr<const RevisionBuffers>(buffers)] {
 				const auto token = weakReady.lock();
@@ -90,11 +66,11 @@ namespace RenderGraph::Frame::Revision
 					if (auto value = weakBuffers.lock())
 						settling->Resolve(std::move(value));
 			});
-			// The token lives as long as the revision, so its notifications reach the fragment.
+			// Lives as long as the revision, so its notifications reach the fragment.
 			a_job.bufferTickets = ready;
 		}
 
-		/** @brief The lane's work: every version made with its memory, the fills and uploads queued, and the closure. Never on the render thread. */
+		/** @brief The lane's work, never on the render thread. */
 		void DrainRevisionLane()
 		{
 			auto& coordinator = GetCoordinator();
@@ -115,7 +91,7 @@ namespace RenderGraph::Frame::Revision
 					request.slot = prepared.slot;
 					request.image = prepared.resource;
 					request.extent = { prepared.extent[0], prepared.extent[1], prepared.extent[2] };
-					// The version's birth (Frame/Birth.h): zeros or contents on the uploader, ready before the revision is.
+					// Its birth (Frame/Birth.h).
 					switch (prepared.contents) {
 					case GraphResources::Contents::Zero:
 						request.contents = org::services::TextureContents::Zero;
@@ -133,12 +109,11 @@ namespace RenderGraph::Frame::Revision
 						request.contents = org::services::TextureContents::Undefined;
 						break;
 					}
-					// An exported version's image lives as long as the version.
 					request.owner = prepared.exported;
 					requests.push_back(std::move(request));
 					job->versions.push_back(std::move(prepared));
 				}
-				// The callers' textures: their passes write them once adopted, so nothing fills them.
+				// Their passes write them once adopted, so nothing fills them.
 				for (const auto& input : job->textureRequests) {
 					auto texture = input.texture.lock();
 					if (!texture)
@@ -165,66 +140,26 @@ namespace RenderGraph::Frame::Revision
 			job->done.store(true, std::memory_order_release);
 		}
 
-		/** @brief The revision lane, on the shared executor's preparation pool. */
 		org::async::SerializedTaskPump& RevisionLane()
 		{
 			static auto& lane = MakeLane({ "CS frame revision", Executor::Preparation, org::async::TaskDispatch::Controlled }, [] { DrainRevisionLane(); });
 			return lane;
 		}
-	}
 
-	namespace detail
-	{
-		/** @brief A new input of the revision: misses before it are not starvation. Render thread. */
-		void NoteNewInput(Coordinator& a_coordinator)
+		void AddPlan(PreparedRevision& a_job, std::shared_ptr<const GraphResources::PreparePlan> a_plan, GraphResources::Resource& a_twin, const Extent& a_to,
+			std::uint64_t a_renew)
 		{
-			a_coordinator.revisionWatch.NoteInput();
-			if (a_coordinator.source)
-				a_coordinator.source->watch.NoteInput();
+			a_job.plans.push_back(std::move(a_plan));
+			a_job.twins.push_back(&a_twin);
+			a_job.alive.push_back(a_twin.Alive());
+			a_job.names.push_back(a_twin.Name());
+			a_job.from.push_back(a_twin.CurrentExtent());
+			a_job.to.push_back(a_to);
+			a_job.renews.push_back(a_renew);
 		}
 
-		/** @brief A declared texture's new extent. a_renew asks for a new version even at its current extent. Render thread. */
-		void OnExtent(GraphResources::Resource& a_twin, const Extent& a_extent, bool a_renew)
-		{
-			auto& coordinator = GetCoordinator();
-			++coordinator.extentSerial;
-			// A new event: drops asked again before it are not starvation.
-			NoteNewInput(coordinator);
-			// A declared texture changes only its extent, so another shape class is a declaration error.
-			if (const auto why = a_twin.WhyNotPreparable(a_extent))
-				RenderGraph::Fatal("frame revision", fmt::format("{} has no version at {}: {}", a_twin.Name(), ExtentText(a_extent), *why));
-			const auto frame = FrameClock::BeginFrame();
-			auto& input = coordinator.extents[&a_twin];
-			const bool standing = input.twin == &a_twin && !input.alive.expired();
-			// A renew no revision served yet stands through a later extent.
-			const std::uint64_t renew = a_renew ? ++coordinator.renewSerial : (standing ? input.renew : 0);
-			input = { a_twin.Alive(), &a_twin, a_extent, standing ? input.frame : frame, renew };
-		}
-
-		/**
-		* @brief A declared buffer's new element count, a version for the next revision. Latest wins. A buffer born Zero (a_zero) is
-		* uploaded as zeros from the lane, so its version is ready only once they are written. Render thread.
-		*/
-		void OnBufferElements(Coordinator& a_coordinator, GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero,
-			std::uint64_t a_frame)
-		{
-			const auto& slot = a_buffer.BufferVersions();
-			if (!slot)
-				RenderGraph::Fatal("frame revision", fmt::format("{} has a new element count but no versions", a_buffer.Name()));
-			auto zeros = a_zero ? std::make_shared<std::vector<std::byte>>(static_cast<std::size_t>(a_elements) * a_buffer.Stride()) : nullptr;
-			const std::lock_guard lock(a_coordinator.bufferMutex);
-			if (a_coordinator.bufferRequests.empty())
-				a_coordinator.bufferFirstInput = a_frame;
-			a_coordinator.bufferRequests[slot->Key()] = { slot, a_elements, std::move(zeros), nullptr, a_buffer.Alive(), &a_buffer };
-		}
-	}
-
-	namespace
-	{
-		/**
-		* @brief Makes a_job the revision that adopts a frame placement: a new version of every texture the layout moves, and builds of
-		* every epoch it changes. Render thread.
-		*/
+		/** @brief Makes a_job the revision that adopts a frame placement: a new version of each texture it moves, and builds of each epoch it
+		*  changes. */
 		void PlanLayout(PreparedRevision& a_job, org::GraphHost& a_host, std::shared_ptr<const org::FramePlacementVersion> a_layout)
 		{
 			std::size_t unknown = 0;
@@ -233,18 +168,12 @@ namespace RenderGraph::Frame::Revision
 				const auto extent = twin ? twin->CurrentExtent() : Extent{};
 				auto plan = twin ? twin->PlanPrepare(extent, a_layout, a_job.keepsSlots) : nullptr;
 				if (!plan) {
-					// Its versions stay in memory of their own, so the place is left empty.
+					// Its versions stay in memory of their own.
 					if (changed.placed && unknown++ == 0)
 						logger::info("[ORG] frame placement {}: {} has no twin that could make its version at its place", a_layout->Id(), changed.name);
 					continue;
 				}
-				a_job.plans.push_back(std::move(plan));
-				a_job.twins.push_back(twin);
-				a_job.alive.push_back(twin->Alive());
-				a_job.names.push_back(twin->Name());
-				a_job.from.push_back(extent);
-				a_job.to.push_back(extent);
-				a_job.renews.push_back(0);
+				AddPlan(a_job, std::move(plan), *twin, extent, 0);
 			}
 			a_job.reshapeEpochs = a_host.BuildForPlacement(a_layout, fmt::format("frame placement {}", a_layout->Id()));
 			logger::info("[ORG] frame placement {}: a frame revision makes {} textures at their new places and builds the graphs of epochs [{}] for it{}",
@@ -253,10 +182,8 @@ namespace RenderGraph::Frame::Revision
 			a_job.layout = std::move(a_layout);
 		}
 
-		/**
-		* @brief Whether the next revision changes the display or render size on a driver that needs the old descriptor slots kept
-		* (OpenRenderGraph/DriverWorkarounds.h). False everywhere else, and before the first adopted frame. Render thread.
-		*/
+		/** @brief Whether the display or render size changes on a driver that needs the old descriptor slots kept
+		*  (OpenRenderGraph/DriverWorkarounds.h). */
 		bool KeepsSlots(const org::GraphHost& a_host, const org::services::VariableSnapshot* a_next)
 		{
 			if (!org::host::GetRuntime(a_host).KeepsSlotsAcrossSizeChange() || !a_next)
@@ -268,7 +195,7 @@ namespace RenderGraph::Frame::Revision
 			       Vars::Lane::ValueIn(*a_next, Vars::RenderSize()) != Vars::Lane::ValueIn(*adopted, Vars::RenderSize());
 		}
 
-		/** @brief Starts the work outside the frame that the revision's variable changes need. Render thread. */
+		/** @brief Starts the work outside the frame that the variable changes need. */
 		void ProduceInputs(Coordinator& a_coordinator, PreparedRevision& a_job, const org::services::VariableSnapshot& a_values,
 			const org::services::VariableSnapshot* a_started)
 		{
@@ -282,7 +209,7 @@ namespace RenderGraph::Frame::Revision
 					producer = it->second;
 				}
 				auto wait = producer(a_values, a_job.serial);
-				// No poll: this change needs no work outside the frame.
+				// This change needs no work outside the frame.
 				if (!wait.poll) {
 					if (wait.adopt)
 						RenderGraph::Fatal("frame revision", fmt::format("revision {}'s producer of {} returned an adoption step with no wait", a_job.serial, a_values.Name(index)));
@@ -296,19 +223,68 @@ namespace RenderGraph::Frame::Revision
 
 	namespace detail
 	{
+		std::vector<const org::IVersionedResource*> ChangedSlots(const PreparedRevision& a_revision, std::vector<std::shared_ptr<org::VersionedBuffer>>& a_held)
+		{
+			std::vector<const org::IVersionedResource*> slots;
+			for (const auto& version : a_revision.versions)
+				slots.push_back(version.slot.get());
+			for (const auto& texture : a_revision.published)
+				slots.push_back(texture.get());
+			if (a_revision.buffers)
+				for (const auto& entry : a_revision.buffers->buffers)
+					if (auto buffer = entry.buffer.lock()) {
+						slots.push_back(buffer.get());
+						a_held.push_back(std::move(buffer));
+					}
+			return slots;
+		}
+
+		/** @brief Misses before a new input are not starvation. */
+		void NoteNewInput(Coordinator& a_coordinator)
+		{
+			a_coordinator.revisionWatch.NoteInput();
+			if (a_coordinator.source)
+				a_coordinator.source->watch.NoteInput();
+		}
+
+		/** @brief a_renew asks for a new version even at the current extent. */
+		void OnExtent(GraphResources::Resource& a_twin, const Extent& a_extent, bool a_renew)
+		{
+			auto& coordinator = GetCoordinator();
+			++coordinator.extentSerial;
+			NoteNewInput(coordinator);
+			// Another shape class is a declaration error.
+			if (const auto why = a_twin.WhyNotPreparable(a_extent))
+				RenderGraph::Fatal("frame revision", fmt::format("{} has no version at {}: {}", a_twin.Name(), ExtentText(a_extent), *why));
+			const auto frame = FrameClock::BeginFrame();
+			auto& input = coordinator.extents[&a_twin];
+			const bool standing = input.twin == &a_twin && !input.alive.expired();
+			// A renew that no revision served yet stands through a later extent.
+			const std::uint64_t renew = a_renew ? ++coordinator.renewSerial : (standing ? input.renew : 0);
+			input = { a_twin.Alive(), &a_twin, a_extent, standing ? input.frame : frame, renew };
+		}
+
+		/** @brief Latest wins. A buffer born Zero is uploaded as zeros, so its version is ready only once they are written. */
+		void OnBufferElements(Coordinator& a_coordinator, GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero,
+			std::uint64_t a_frame)
+		{
+			const auto& slot = a_buffer.BufferVersions();
+			if (!slot)
+				RenderGraph::Fatal("frame revision", fmt::format("{} has a new element count but no versions", a_buffer.Name()));
+			auto zeros = a_zero ? std::make_shared<std::vector<std::byte>>(static_cast<std::size_t>(a_elements) * a_buffer.Stride()) : nullptr;
+			const std::lock_guard lock(a_coordinator.bufferMutex);
+			if (a_coordinator.bufferRequests.empty())
+				a_coordinator.bufferFirstInput = a_frame;
+			a_coordinator.bufferRequests[slot->Key()] = { slot, a_elements, std::move(zeros), nullptr, a_buffer.Alive(), &a_buffer };
+		}
+
 		/**
-		* @brief How long the world draws before its first layout is adopted. The host has no event for "every graph the world runs has
-		* reported what it uses": an epoch the scene never runs reports nothing. So this only bounds how many layouts a start goes
-		* through, and any value draws the same picture. Too short, and a layout of a part of the passes is adopted: what it doesn't
-		* name stays in the graphs' own memory until the next proposal, which costs one more revision. Too long, and the memory a
-		* layout saves comes later.
+		* @brief How long the world draws before its first layout is adopted. Nothing tells that every graph the world runs has reported its use,
+		* since some never run. Any value draws the same picture: too short costs one more revision, too long saves the memory later.
 		*/
 		constexpr std::chrono::seconds kFirstLayoutRest{ 2 };
 
-		/**
-		* @brief The layout to adopt next, or null. The menu and the first loading screen run a few stages only, and a layout made from them
-		* leaves out the world's passes. So the first one has to be computed after the world has drawn. Render thread.
-		*/
+		/** @brief The layout to adopt next, or null. One from the menu's or the loading screen's few stages would leave out the world's passes. */
 		std::shared_ptr<const org::FramePlacementVersion> LayoutToAdopt(org::GraphHost& a_host)
 		{
 			static std::optional<std::chrono::steady_clock::time_point> s_firstWorld;
@@ -326,26 +302,21 @@ namespace RenderGraph::Frame::Revision
 			return proposed && proposed->Id() > s_beforeWorld ? proposed : nullptr;
 		}
 
-		/**
-		* @brief Hands the standing inputs to the lane as the next revision: declared extents and buffer contents. With none of those, a
-		* staged stage build makes a revision of its own. Only one is prepared at a time.
-		*/
+		/** @brief Hands the waiting inputs to the lane as the next revision. Only one is prepared at a time. */
 		void StartPreparation(Coordinator& a_coordinator, std::uint64_t a_frame)
 		{
 			if (a_coordinator.preparing)
 				return;
-			// The programs the newest values need are built first, off the render thread (Frame/Declare.h, DeclareProgram).
-			// Until then no revision starts, and frames keep the adopted one.
+			// The programs the newest values need are built first (Frame/Declare.h, DeclareProgram).
 			if (a_coordinator.variables && !(Declarations::ProgramsReady(*a_coordinator.variables) && Declarations::ClientsReady(*a_coordinator.variables)))
 				return;
-			// Before the graph is up a revision carries only variables.
+			// Null before the graph is up. A revision carries only variables then.
 			auto* host = RenderGraphRuntime::Get().Host();
-			// Most frames start nothing: the job they made is kept, still empty, for the next one.
+			// Most frames start nothing and keep the empty job for the next one.
 			static std::shared_ptr<PreparedRevision> s_spare;
 			auto job = s_spare ? std::move(s_spare) : std::make_shared<PreparedRevision>();
 			job->firstInput = UINT64_MAX;
 			job->keepsSlots = host && KeepsSlots(*host, a_coordinator.variables.get());
-			// The declarations follow the values this revision starts with. Their new extents are collected below.
 			if (host && a_coordinator.variables) {
 				job->needs = std::exchange(a_coordinator.carriedNeeds, {});
 				auto needs = Declarations::Evaluate(
@@ -366,8 +337,7 @@ namespace RenderGraph::Frame::Revision
 						it = a_coordinator.extents.erase(it);
 						continue;
 					}
-					// A 2D texture's slice count is the extent's third value. A new one is a reshape (ORG array-size versions), and so is
-					// a pending one that this extent takes back: graphs may be staged for it, and must be built again.
+					// A new slice count is a reshape (ORG array-size versions). So is taking back a pending one, since graphs may be staged for it.
 					const bool array2D = dynamic_cast<GraphResources::Texture2D*>(twin) != nullptr;
 					const auto& slot = twin->Versioned();
 					const bool reshapePending = array2D && slot && slot->Reshaped();
@@ -381,37 +351,27 @@ namespace RenderGraph::Frame::Revision
 					if (!plan)
 						RenderGraph::Fatal("frame revision", fmt::format("{} has no version at {}: {}", twin->Name(), ExtentText(input.extent),
 																 twin->WhyNotPreparable(input.extent).value_or("the plan could not be made")));
-					job->plans.push_back(std::move(plan));
-					job->twins.push_back(twin);
-					job->alive.push_back(input.alive);
-					job->names.push_back(twin->Name());
-					job->from.push_back(twin->CurrentExtent());
-					job->to.push_back(input.extent);
-					job->renews.push_back(input.renew);
+					AddPlan(*job, std::move(plan), *twin, input.extent, input.renew);
 					job->firstInput = (std::min)(job->firstInput, input.frame);
 					++it;
 				}
 				a_coordinator.plannedSerial = a_coordinator.extentSerial;
 			}
 			if (host) {
-				const std::lock_guard lock(a_coordinator.bufferMutex);
-				for (auto& [key, input] : std::exchange(a_coordinator.bufferRequests, {}))
-					job->bufferRequests.push_back(std::move(input));
-				if (!job->bufferRequests.empty())
-					job->firstInput = (std::min)(job->firstInput, a_coordinator.bufferFirstInput);
+				const auto take = [&job](std::mutex& a_mutex, auto& a_waiting, auto& a_taken, const std::uint64_t& a_firstInput) {
+					const std::lock_guard lock(a_mutex);
+					for (auto& [key, input] : std::exchange(a_waiting, {}))
+						a_taken.push_back(std::move(input));
+					if (!a_taken.empty())
+						job->firstInput = (std::min)(job->firstInput, a_firstInput);
+				};
+				take(a_coordinator.bufferMutex, a_coordinator.bufferRequests, job->bufferRequests, a_coordinator.bufferFirstInput);
+				take(a_coordinator.textureMutex, a_coordinator.textureRequests, job->textureRequests, a_coordinator.textureFirstInput);
 			}
-			if (host) {
-				const std::lock_guard lock(a_coordinator.textureMutex);
-				for (auto& [key, input] : std::exchange(a_coordinator.textureRequests, {}))
-					job->textureRequests.push_back(std::move(input));
-				if (!job->textureRequests.empty())
-					job->firstInput = (std::min)(job->firstInput, a_coordinator.textureFirstInput);
-			}
-			// The variables changed since the last revision started. Every revision carries the newest snapshot.
 			const bool variablesChanged = a_coordinator.variables && a_coordinator.variables != a_coordinator.startedVariables;
 			if (variablesChanged)
 				job->firstInput = (std::min)(job->firstInput, a_coordinator.variablesFirstChange);
-			// A new frame placement, when nothing else waits: it is never urgent.
+			// A new frame placement is never urgent.
 			if (host && !variablesChanged && job->needs.empty() && job->plans.empty() && job->bufferRequests.empty() && job->textureRequests.empty())
 				if (auto layout = LayoutToAdopt(*host)) {
 					// It moves textures that the size change just made. Any other move takes new slots and waits for nothing.
@@ -437,7 +397,7 @@ namespace RenderGraph::Frame::Revision
 			job->host = host;
 			a_coordinator.preparing = job;
 			if (!lane) {
-				// Builds or variables only: nothing for the lane to make.
+				// Only builds or variables.
 				job->done.store(true, std::memory_order_release);
 				return;
 			}

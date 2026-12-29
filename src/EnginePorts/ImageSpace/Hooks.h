@@ -3,9 +3,8 @@
 namespace RenderGraph::Engine::ImageSpace
 {
 	/**
-	* @brief Logs each hook another plugin has on an ImageSpace effect, with its DLL. CS's version runs instead: it doesn't enter the
-	* engine's effects, and where an engine call still leads to CS's hook (a menu's copy) CS's hook is put back over the
-	* other one. Once, at the first world frame's post chain, when every plugin has installed its hooks. Render owner.
+	* @brief Logs the hooks other plugins have on ImageSpace effects, which CS's versions replace, and puts CS's own back where the engine still
+	* calls it. Render owner, at the first world frame's post chain, when every plugin has installed its hooks.
 	*/
 	void CheckOtherPluginsHooksOnce();
 }

@@ -31,8 +31,7 @@ namespace
 		void* data;
 	};
 
-	// The kept blocks. The grid purge drops them, on the main thread or on CS's simulation lane when it runs the game's
-	// update.
+	// Dropped by the grid purge, on the main thread or on CS's simulation lane when it runs the game's update.
 	EngineFixes::DeferredFrees<Pending> g_pending;
 	std::atomic<std::size_t> g_pendingCount{ 0 };
 	std::atomic<bool> g_warnedPending{ false };
@@ -48,16 +47,9 @@ namespace
 		});
 	}
 
-	using DeletingDtor = void (*)(void*, std::uint32_t);
-
-	DeletingDtor GetDeletingDtor(void* a_cell)
-	{
-		return (*reinterpret_cast<DeletingDtor**>(a_cell))[0];
-	}
-
 	/**
-	 * @brief Patch site B, the loader thread's task run (`task->vtbl[5](task)` in BackgroundProcessThread's loop). Publishes
-	 * the epoch the run began in before the run can read cellMap, and clears it after.
+	 * @brief Patch site B, the loader thread's task run (`task->vtbl[5](task)` in BackgroundProcessThread's loop). The epoch is published
+	 * before the run can read cellMap.
 	 */
 	bool RunTask(void* a_task)
 	{
@@ -66,7 +58,7 @@ namespace
 		if (t_slot < 0) {
 			t_slot = g_loaderTasks.Claim();
 			if (t_slot < 0)
-				return run(a_task);  // only one BackgroundProcessThread exists; a run here keeps the vanilla race
+				return run(a_task);  // There is only one BackgroundProcessThread. A run here keeps the vanilla race.
 		}
 		const bool outer = g_loaderTasks.Begin(t_slot);
 		const bool result = run(a_task);
@@ -75,19 +67,14 @@ namespace
 		return result;
 	}
 
-	/**
-	 * @brief Patch site A, the drop's `cell->vtbl[0](cell, 1)`, after the cell left cellMap. Deletes at once when no loader
-	 * task that began before now is running; otherwise runs the destructor without the free and keeps the block.
-	 */
+	/** @brief Patch site A, the drop's `cell->vtbl[0](cell, 1)`, after the cell left cellMap. */
 	void DropCell(void* a_cell)
 	{
-		const auto deletingDtor = GetDeletingDtor(a_cell);
-		// A kTemporary cell's destructor skips the locked reference release (it empties the table later without the cell's
-		// lock), so the kept block alone would not cover a walker inside the lock. No engine code marks a cell temporary;
-		// only a defining record with flag 0x4000 could. Not handled.
+		const auto deletingDtor = **reinterpret_cast<void (***)(void*, std::uint32_t)>(a_cell);
+		// A kTemporary cell's destructor empties the table without the cell's lock, so the kept block would not cover a walker inside the
+		// lock. Only a defining record with flag 0x4000 makes such a cell. Not handled.
 		Drain();
-		// After the unlink (the drop removed the cell from cellMap under the map's lock just before): a run that loads a
-		// later epoch reads cellMap after this and cannot find the cell.
+		// After the unlink: a run that loads a later epoch can't find the cell.
 		const auto stamp = g_loaderTasks.Stamp();
 		if (!g_loaderTasks.Covered(stamp)) {
 			deletingDtor(a_cell, 1);
@@ -106,7 +93,7 @@ namespace
 			logger::warn("[Engine Fixes] Cell Free Defer: {} purged cells wait for a background loader task that began before them", count);
 	}
 
-	/** @brief Patch site C (AE): the destructor's `AE 19300(cellData, 1)`. For the cell being dropped, frees the exterior data's contents now and keeps its block. */
+	/** @brief Patch site C (AE): the destructor's `AE 19300(cellData, 1)`. Without the flag it frees the contents and keeps the block. */
 	struct ReleaseExteriorDataAE
 	{
 		static void* thunk(void* a_data, std::uint32_t a_flags)
@@ -122,7 +109,7 @@ namespace
 
 	/**
 	 * @brief Patch site C (SE): the destructor's `SE 18447(cell)` (ClearData), which frees the exterior data with its contents.
-	 * For the cell being dropped, takes the data out first, then frees its contents (SE 18437) where ClearData would have.
+	 * The dropped cell's data is taken out first, and its contents freed (SE 18437) where ClearData would have.
 	 */
 	struct ClearDataSE
 	{

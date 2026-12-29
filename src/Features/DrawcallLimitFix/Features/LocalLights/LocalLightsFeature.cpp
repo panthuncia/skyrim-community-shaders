@@ -1,14 +1,11 @@
-// LocalLights feature registration: the light selection and the light volumes.
-
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightContextResources.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalLights.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalShadowLights.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/LightVolumes.h"
-#include "SceneRenderer/Extensions/ShadowViews.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace DCLF::Features::LocalLights
@@ -17,7 +14,7 @@ namespace DCLF::Features::LocalLights
 	{
 		Api::ClassifyInputId lightLimitFix;
 
-		// Without Light Limit Fix the Lighting draws use the frame's point light table. This is fixed for the session.
+		// Without Light Limit Fix the Lighting draws use the frame's point light table. Fixed for the session.
 		bool PointLightsActive()
 		{
 			return !Extensions::ClassifyInputOn(lightLimitFix);
@@ -32,9 +29,7 @@ namespace DCLF::Features::LocalLights
 					out.masks[0] = volume.mask;
 					out.maskBit = light.maskBit;
 					out.affectsLand = light.affectsLand;
-					out.sphere[0] = light.center[0];
-					out.sphere[1] = light.center[1];
-					out.sphere[2] = light.center[2];
+					std::ranges::copy(light.center, out.sphere);
 					out.sphere[3] = light.radius;
 					std::memcpy(out.planes, volume.planes.data(), sizeof(volume.planes));
 					out.portalContext = light.portalContext;
@@ -46,7 +41,6 @@ namespace DCLF::Features::LocalLights
 		void Install(Api::InstallContext& a_context)
 		{
 			RegisterLightContexts(a_context);
-			// Landscape properties take only the lights that affect land.
 			lightLimitFix = a_context.NeedClassifyInput("light limit fix");
 			a_context.RegisterLightVolumes({ .name = "local shadow lights",
 				.landscapeFlags = kLandscapeFlags,

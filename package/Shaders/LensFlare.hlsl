@@ -1,8 +1,6 @@
-// The pixel stage (EnginePorts/ImageSpace): t0 and s0 from the heap, the shared constants, and PerGeometry from the
-// engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen triangle over the 16x1
-// target.
+// The lens flare visibility pass: one texel per light, how much of the light the depth leaves visible. ISLensFlare.hlsl draws the sprites
+// that read it.
 #define ORG_SHARED_CONSTANTS
-// FrameBuffer is the PerFrame the engine's draw had bound (captured with PerGeometry), not CS's shared snapshot.
 #define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"
@@ -12,9 +10,6 @@ LENSFLARE_ORG_RESOURCES(ORG_RESOURCE)
 
 #include "Common/FlareOcclusion.hlsli"
 #include "Common/FrameBuffer.hlsli"
-
-// The lens flare visibility pass: one texel per light, how much of the light the depth leaves visible. ISLensFlare.hlsl draws the
-// sprites that read it.
 
 struct VS_OUTPUT
 {

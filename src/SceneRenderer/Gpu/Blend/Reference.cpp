@@ -8,7 +8,7 @@ namespace SceneRenderer::Blend
 {
 	namespace
 	{
-		/** @brief The unit quaternion (x, y, z, w) of a rotation matrix (row-major, rows of unit length). */
+		/** @brief (x, y, z, w), of a row-major matrix with rows of unit length. */
 		void QuaternionOf(const float (&a_m)[9], float (&a_q)[4])
 		{
 			const float trace = a_m[0] + a_m[4] + a_m[8];
@@ -39,7 +39,7 @@ namespace SceneRenderer::Blend
 			}
 		}
 
-		/** @brief The rotation matrix (row-major) of a unit quaternion (x, y, z, w). */
+		/** @brief Row-major. */
 		void RotationOf(const float (&a_q)[4], float (&a_m)[9])
 		{
 			const float x = a_q[0], y = a_q[1], z = a_q[2], w = a_q[3];
@@ -54,7 +54,7 @@ namespace SceneRenderer::Blend
 			a_m[8] = 1.0f - 2.0f * (x * x + y * y);
 		}
 
-		/** @brief Copies a_count floats and returns whether any bit changed. */
+		/** @brief Returns whether any bit changed. */
 		bool Put(const float* a_from, float* a_to, std::size_t a_count)
 		{
 			const bool changed = std::memcmp(a_to, a_from, a_count * sizeof(float)) != 0;
@@ -65,7 +65,7 @@ namespace SceneRenderer::Blend
 
 	void LerpMatrix(const float* a_a, const float* a_b, float a_alpha, float* a_out, const float* a_pivot)
 	{
-		// The pivot's images, lerped; the translation is set from them once the 3x3 part is known.
+		// The pivot's images, lerped. They give the translation once the 3x3 part is known.
 		float at[3];
 		for (int row = 0; row < 3; ++row) {
 			const float* ra = a_a + row * 4;

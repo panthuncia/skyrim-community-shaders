@@ -9,20 +9,15 @@
 #include "GrassShared/GrassWind.h"
 
 /**
- * Grass instance capture for Drawcall Limit Fix.
- *
- * The engine keeps each grass type of a 12x12 cell block in one BSMultiStreamInstanceTriShape, with a group of instances per
- * cell: cells add groups (AddGroup, the GID buffer and file loaders) and remove them on unload (RemoveGroup), and the shape
- * goes when its block does. The hooks that see these, and LoadGrassType's model paths, live here. Every event is handed to the
- * sink under one lock, so it sees one order of a shape's lifecycle. DCLF includes nothing of TruePBR's: the PBR material fields
- * are read here, at capture.
+ * Grass instance capture for Drawcall Limit Fix. The engine keeps each grass type of a 12x12 cell block in one
+ * BSMultiStreamInstanceTriShape, with a group of instances per cell that comes and goes with it. Every event reaches the sink under one
+ * lock, so it sees one order of a shape's lifecycle. TruePBR's fields are read here, so DCLF includes nothing of it.
  */
 namespace GrassShared
 {
-	/** @brief Byte stride of the per-instance records. */
 	inline constexpr uint32_t kGrassStride = 32;
 
-	/** @brief One captured instance group of a grass shape. Valid only during the sink call; the sink copies what it keeps. */
+	/** @brief Valid only during the sink call. */
 	struct AddEvent
 	{
 		RE::BSMultiStreamInstanceTriShape* shape = nullptr;
@@ -38,7 +33,6 @@ namespace GrassShared
 		RE::BSShaderMaterial* material = nullptr;
 		RE::NiSourceTexture* diffuse = nullptr;
 
-		// The source mesh: its renderer data, which identifies the mesh, and the buffers it owns.
 		const void* meshKey = nullptr;
 		ID3D11Buffer* vertexBuffer = nullptr;
 		ID3D11Buffer* indexBuffer = nullptr;
@@ -52,11 +46,10 @@ namespace GrassShared
 		bool pbr = false;           // property flag kMenuScreen: TruePBR grass, colour technique TruePbr
 		bool sphereNormal = false;  // property flag kEffectLighting: GrassSphereNormal descriptor
 		bool uniformScale = false;  // property flag kUniformScale: the vertex stage's ScaleMask is (1, 1, 1), else (0, 0, 1)
-		// The engine's alpha reference for the shape: (int)(NiAlphaProperty::alphaThreshold * property alpha) / 255 (0 without an
-		// alpha property).
+		// (int)(NiAlphaProperty::alphaThreshold * property alpha) / 255, or 0 without an alpha property.
 		float alphaRef = 0.0f;
 
-		/** @brief TruePBR's grass material fields, read only when pbr is set. */
+		/** @brief Read only when pbr is set. */
 		struct Pbr
 		{
 			RE::NiSourceTexture* normal = nullptr;
@@ -84,33 +77,30 @@ namespace GrassShared
 		} source = Source::Runtime;
 	};
 
-	/**
-	 * @brief The capture's consumer. Every callback runs on the hook's thread (cell loaders, the dtor's caller) under the capture's
-	 * lock, dropped also under the engine's group lock, so the sink only stages.
-	 */
+	/** @brief Every callback runs on the hook's thread under the capture's lock, dropped also under the engine's group lock, so the sink only stages. */
 	struct Sink
 	{
-		// A group added to a grass shape: its records and the shape's state now.
+		// The records and the shape's state now.
 		void (*add)(const AddEvent&) = nullptr;
-		// A group the engine removed from a shape (a cell's unload), after the removal; any shape, grass or not.
+		// After the engine removed the group, for any shape, grass or not.
 		void (*removeGroup)(RE::BSMultiStreamInstanceTriShape*, uint32_t group) = nullptr;
-		// Every BSMultiStreamInstanceTriShape destruction, grass or not, captured or not.
+		// Every BSMultiStreamInstanceTriShape, grass or not.
 		void (*remove)(RE::BSMultiStreamInstanceTriShape*) = nullptr;
-		// A group that cannot be read, so it is not added: the shape's name and what is wrong with it.
+		// A group that cannot be read: the shape's name and what is wrong with it.
 		void (*dropped)(const char* name, const std::string& why) = nullptr;
 	};
 
-	/** @brief Installs the capture hooks, which hand their events to a_sink. Every member is set. Once, at start-up. */
+	/** @brief Every member of a_sink is set. Once, at start-up. */
 	void InstallCapture(const Sink& a_sink);
 
-	/** @brief One CALL rel32 the capture's thunks take; every one chains (calls what the site held). */
+	/** @brief One CALL rel32 a capture hook takes. Every one calls what the site held. */
 	struct CallSite
 	{
 		const char* name;
 		std::uintptr_t address;
 	};
-	/** @brief The capture's call sites, for a host's check before any hook is written (each must still be a CALL rel32). */
+	/** @brief For a host's check before any hook is written: each must still be a CALL rel32. */
 	std::array<CallSite, 4> CaptureCallSites();
-	/** @brief Whether the capture's detour (the engine's attach queue drain) went in: false before InstallCapture, or when it failed. */
+	/** @brief Whether the detour of the attach queue's drain went in. */
 	bool CaptureDetourAttached();
 }

@@ -112,8 +112,7 @@ inline DirectX::SimpleMath::Matrix getWhiteAdaptedRGBMatrix(std::string_view in_
 // The index of XYZ in getAvailableColorSpaces.
 inline constexpr int kXYZColorSpace = 4;
 
-// getWhiteAdaptedRGBMatrix between the spaces getAvailableColorSpaces lists, by index. Made once, so a per-frame caller formats
-// and looks up nothing.
+// Between getAvailableColorSpaces' entries, by index. Made once, so a per-frame caller formats and looks up nothing.
 inline const DirectX::SimpleMath::Matrix& getWhiteAdaptedRGBMatrix(int in_index, int out_index)
 {
 	constexpr std::size_t count = 6;

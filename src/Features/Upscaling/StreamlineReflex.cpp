@@ -1,6 +1,4 @@
-// Reflex and PC latency markers: the frame ids the markers share, Reflex's options and its sleep (on the game thread, or on
-// native's render thread), and the PCL markers. These pace frames and feed Reflex's and DLSS-G's latency, apart from the
-// upscalers and frame generation.
+// Reflex and the PC latency markers: the frame ids they share, Reflex's options and its sleep.
 
 #include "StreamlineInternal.h"
 
@@ -14,18 +12,14 @@
 #include "Utils/Switches.h"
 
 #include <chrono>
+#include <utility>
 
 using namespace StreamlineDetail;
 
-// The frame index the next rendered frame will use. slReflexSleep, SimulationStart, the render-thread
-// PCL markers, tags and constants must all agree on one index per frame, or Reflex never sees a frame
-// close and its frame limiter falls back to open-loop sleeping.
-//
-// The simulation frame id of the game update in progress (the snapshot it will publish). Game thread. Each update takes one id,
-// and ids only grow: at least the next render frame's id, and above the last update's. With the render thread, two updates can
-// publish before one render (the first is never rendered); a shared id gave Reflex two SimulationStart markers for one frame.
-// The render frame that first renders the update's snapshot takes this id when no render frame has taken it yet
-// (BeginRenderFrame), so the update's simulation markers and its render's markers share one frame.
+// The simulation frame id of the game update in progress (the snapshot it will publish). Game thread. slReflexSleep, the PCL markers,
+// tags and constants must all agree on one id per frame, or Reflex never sees a frame close and its limiter falls back to
+// open-loop sleeping. So the render frame that first renders the update's snapshot takes this id (BeginRenderFrame).
+// Ids only grow. Two updates can publish before one render, and Reflex must not get two SimulationStart markers for one id.
 static uint32_t SimFrameId()
 {
 	static std::uint64_t s_update = UINT64_MAX;
@@ -44,7 +38,7 @@ static uint32_t SimFrameId()
 
 namespace StreamlineDetail
 {
-	// The simulation frame id a_update took, or 0 when it took none or a newer update reused its slot. Any thread.
+	// Any thread. A newer update may be reusing the slot, so its owner is checked again after the read.
 	uint32_t SimFrameIdOf(std::uint64_t a_update)
 	{
 		const std::size_t slot = a_update % g_sl.kSimFrames;
@@ -55,9 +49,8 @@ namespace StreamlineDetail
 	}
 }  // namespace StreamlineDetail
 
-// CS_REFLEX_REPORT=1: every five seconds, the driver's Reflex frame report for the frames since the last line. It says what Reflex
-// measured: the GPU's busy time per frame, the frame period on the GPU, and how long each frame took from simulation start and
-// from render submit end to the GPU's end. Any thread that sleeps calls it.
+// CS_REFLEX_REPORT=1: every five seconds, the driver's Reflex frame report for the frames since the last line. Any thread that sleeps
+// calls it.
 static void LogReflexReport()
 {
 	static const bool s_report = Switches::On("CS_REFLEX_REPORT");
@@ -102,6 +95,17 @@ static void LogReflexReport()
 		frames, ms(gpuActive), ms(gpuFrame), ms(simToSubmitEnd), ms(submitToPresent), ms(gpuStartLag), ms(submitEndToGpuEnd), ms(simToGpuEnd));
 }
 
+/** @brief Reflex's sleep for a_token's frame, which also applies the frame limit. */
+static void SleepReflex(const sl::FrameToken& a_token)
+{
+	namespace RenderThread = RenderGraph::Engine::Native::RenderThread;
+	LogReflexReport();
+	ZoneScopedN("CS.Streamline.ReflexSleep");
+	const auto start = std::chrono::steady_clock::now();
+	g_sl.slReflexSleep(a_token);
+	RenderThread::CountWait(RenderThread::Wait::ReflexSleep, std::chrono::steady_clock::now() - start);
+}
+
 void Streamline::UpdateReflex(bool a_enable, bool a_boost, bool a_useMarkers, uint32_t a_frameLimitUs)
 {
 	if (globals::features::upscaling.settings.frameGeneration || g_dlssgCurrentlyLoaded.load(std::memory_order_acquire) ||
@@ -117,17 +121,15 @@ void Streamline::UpdateReflex(bool a_enable, bool a_boost, bool a_useMarkers, ui
 
 	// Without the PCL plugin there are no markers to pace from.
 	const bool markers = a_enable && a_useMarkers && g_sl.slPCLSetMarker;
-	if (!g_sl.reflexCacheValid || g_sl.reflexCachedMode != mode || g_sl.reflexCachedFrameLimitUs != a_frameLimitUs || g_sl.reflexCachedMarkers != markers) {
+	const std::tuple wanted{ mode, a_frameLimitUs, markers };
+	if (g_sl.reflexOptions != wanted) {
 		sl::ReflexOptions options{};
 		options.mode = mode;
 		options.frameLimitUs = a_frameLimitUs;
 		options.useMarkersToOptimize = markers;
 		const sl::Result reflexRes = g_sl.slReflexSetOptions(options);
 		if (reflexRes == sl::Result::eOk) {
-			g_sl.reflexCachedMode = mode;
-			g_sl.reflexCachedFrameLimitUs = a_frameLimitUs;
-			g_sl.reflexCachedMarkers = markers;
-			g_sl.reflexCacheValid = true;
+			g_sl.reflexOptions = wanted;
 			logger::info("[Streamline] Reflex mode={} frameLimitUs={} markers={}",
 				mode == sl::ReflexMode::eOff                 ? "off" :
 				mode == sl::ReflexMode::eLowLatencyWithBoost ? "low-latency+boost" :
@@ -141,30 +143,22 @@ void Streamline::UpdateReflex(bool a_enable, bool a_boost, bool a_useMarkers, ui
 	// limit is set, not only when low-latency mode is on.
 	const bool sleeps = mode != sl::ReflexMode::eOff || a_frameLimitUs != 0u;
 	g_sl.reflexSleeps.store(sleeps, std::memory_order_release);
-	// With native's render thread the render thread sleeps (ReflexSleepRender): the frame limit paces renders, and the game thread
-	// never waits for the render side's pacing.
+	// Native's render thread sleeps itself (ReflexSleepRender), and the game thread never waits for the render side's pacing.
 	if (sleeps && !RenderGraph::Engine::Native::RenderThread::Running()) {
 		// PollInputDevices can run more than once per rendered frame.
 		static uint32_t s_lastSleepFrame = UINT32_MAX;
 		const uint32_t simFrame = SimFrameId();
 		if (s_lastSleepFrame != simFrame) {
 			s_lastSleepFrame = simFrame;
-			LogReflexReport();
-			if (sl::FrameToken* token = TokenForFrame(simFrame)) {
-				ZoneScopedN("CS.Streamline.ReflexSleep");
-				const auto start = std::chrono::steady_clock::now();
-				g_sl.slReflexSleep(*token);
-				RenderGraph::Engine::Native::RenderThread::CountWait(RenderGraph::Engine::Native::RenderThread::Wait::ReflexSleep,
-					std::chrono::steady_clock::now() - start);
-			}
+			if (const sl::FrameToken* token = TokenForFrame(simFrame))
+				SleepReflex(*token);
 		}
 	}
 }
 
-// With native's render thread, each render frame is one Reflex frame from the render thread's view: SimulationStart right after
-// Reflex's sleep, SimulationEnd at the render's start (Main_UpdateJitter), then the render and present markers. The game thread
-// runs on its own (decoupled at its lane rate, or repeated snapshots), so its updates mark nothing: a game update's start says
-// nothing about when a render frame starts.
+// With native's render thread, each render frame is one Reflex frame: SimulationStart right after Reflex's sleep, SimulationEnd at the
+// render's start (Main_UpdateJitter), then the render and present markers. The game's updates mark nothing: they run at their own
+// rate, so an update's start says nothing about when a render frame starts.
 bool Streamline::RenderThreadSimulationMarkers()
 {
 	return RenderGraph::Engine::Native::RenderThread::Running();
@@ -179,7 +173,7 @@ void Streamline::ReflexSleepRender()
 {
 	if (!initialized)
 		return;
-	const bool sleeps = featureReflex && g_sl.reflexSleeps.load(std::memory_order_acquire);
+	const bool sleeps = ReflexSleepsRender();
 	const bool markers = g_sl.slPCLSetMarker && g_sl.latencyMarkersNeeded.load(std::memory_order_acquire) && RenderThreadSimulationMarkers();
 	if (!sleeps && !markers)
 		return;
@@ -190,49 +184,26 @@ void Streamline::ReflexSleepRender()
 	if (!token)
 		return;
 	g_sl.sleptRenderFrameId.store(id, std::memory_order_release);
-	if (sleeps) {
-		LogReflexReport();
-		ZoneScopedN("CS.Streamline.ReflexSleep");
-		const auto start = std::chrono::steady_clock::now();
-		g_sl.slReflexSleep(*token);
-		RenderGraph::Engine::Native::RenderThread::CountWait(RenderGraph::Engine::Native::RenderThread::Wait::ReflexSleep,
-			std::chrono::steady_clock::now() - start);
-	}
+	if (sleeps)
+		SleepReflex(*token);
 	if (markers)
 		g_sl.slPCLSetMarker(sl::PCLMarker::eSimulationStart, *token);
 }
 
 void Streamline::SetPCLMarker(PclMarker a_marker)
 {
-	if (!initialized || !g_sl.slPCLSetMarker)
+	if (a_marker != PclMarker::SimulationStart) {
+		SetPCLMarkerForFrame(a_marker, MarkerFrameId());
 		return;
-	if (!g_sl.latencyMarkersNeeded.load(std::memory_order_acquire))
-		return;
-
-	// Emit SimulationStart once per game update (the snapshot it will publish), not once per input poll.
-	uint32_t simFrame = 0;
-	if (a_marker == PclMarker::SimulationStart) {
-		// The render thread marks it (ReflexSleepRender).
-		if (RenderThreadSimulationMarkers())
-			return;
-		static std::uint64_t s_lastUpdate = UINT64_MAX;
-		const std::uint64_t update = Snapshot::LastGameId() + 1;
-		if (s_lastUpdate == update)
-			return;
-		s_lastUpdate = update;
-		simFrame = SimFrameId();
 	}
-
-	const bool renderThreadMarker =
-		a_marker == PclMarker::RenderSubmitStart || a_marker == PclMarker::RenderSubmitEnd ||
-		a_marker == PclMarker::PresentStart || a_marker == PclMarker::PresentEnd ||
-		a_marker == PclMarker::TriggerFlash ||
-		a_marker == PclMarker::SimulationEnd;
-	sl::FrameToken* token = renderThreadMarker ?
-	                            RenderFrameToken() :
-	                            TokenForFrame(simFrame ? simFrame : SimFrameId());
-	if (token)
-		g_sl.slPCLSetMarker(static_cast<sl::PCLMarker>(a_marker), *token);
+	// The render thread marks the simulation's start itself (ReflexSleepRender).
+	if (!initialized || !g_sl.slPCLSetMarker || !g_sl.latencyMarkersNeeded.load(std::memory_order_acquire) || RenderThreadSimulationMarkers())
+		return;
+	// Once per game update (the snapshot it will publish), not once per input poll.
+	static std::uint64_t s_lastUpdate = UINT64_MAX;
+	const std::uint64_t update = Snapshot::LastGameId() + 1;
+	if (std::exchange(s_lastUpdate, update) != update)
+		SetPCLMarkerForFrame(a_marker, SimFrameId());
 }
 
 uint32_t Streamline::MarkerFrameId() const

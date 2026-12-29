@@ -1,9 +1,6 @@
-// ISCopySubRegionCS: copies a rectangle of one texture into another. The snow and water passes use it. The engine
-// uploads the constants whole (SetComputeShaderConstants), so only their layout matters.
-
-// The pass (EnginePorts/ImageSpace): t0 and u0 from the heap, and the constants the engine uploaded for this dispatch (CS b0)
-// from the engine-constants capture through the pass's latch. The water's flow copies read a different loaded texture each
-// dispatch: its heap index is the latch's Source, which replaces t0 then.
+// Copies a rectangle of one texture into another, for the snow and water passes (EnginePorts/ImageSpace).
+// PerGeometry holds the constants the engine uploaded for the dispatch (CS b0). The water's flow copies read another loaded texture each
+// time: the latch's Source is its heap index, which replaces t0.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"

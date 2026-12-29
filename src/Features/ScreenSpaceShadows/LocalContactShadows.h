@@ -6,19 +6,15 @@
 #include <string_view>
 
 /**
-* @brief The contact shadows of Light Limit Fix's lights on the render graph.
-*
-* At the Prepass anchor: a trace at a quarter of the render size, then the blur. Every frame traces its own depth and lights
-* (ScreenSpaceShadows::GatherContactLights), so nothing carries over a camera cut. The published result has half the render size, and
-* one texel while the setting is off or without Light Limit Fix, which the shaders read as unshadowed.
-* Any failure is fatal. Render thread throughout.
+* @brief The contact shadows of Light Limit Fix's lights, at the Prepass anchor: a trace at a quarter of the render size, then the blur.
+* Nothing carries over from frame to frame. The published result has half the render size, and is one unshadowed texel while the
+* setting or Light Limit Fix is off. A failure is fatal. Render thread throughout.
 */
 class LocalContactShadows : public RenderGraph::Port<LocalContactShadows>
 {
 public:
 	static constexpr std::string_view kName = "Local contact shadows";
 
-	/** @brief The result's published id. */
 	static constexpr std::string_view kTextureId = "ScreenSpaceShadows::LocalContact";
 
 	/** @brief At Screen Space Shadows' SetupResources, once a session. */

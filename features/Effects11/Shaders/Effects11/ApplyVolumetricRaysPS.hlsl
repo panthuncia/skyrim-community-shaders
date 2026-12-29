@@ -1,5 +1,3 @@
-// The shared constant buffers and SharedData's depth are heap reads through the push block (ORG_SHARED_CONSTANTS,
-// ORG_HEADER_RESOURCES), and VLData is the frame's latch region.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #include "Common/OrgResources.hlsli"

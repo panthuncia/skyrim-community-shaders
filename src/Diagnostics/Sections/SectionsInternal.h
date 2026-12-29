@@ -1,7 +1,5 @@
 #pragma once
 
-// What the files of this folder share.
-
 #include "Sections.h"
 
 #include "Diagnostics/Capture/Helpers.h"
@@ -20,10 +18,10 @@ namespace Diagnostics::Sections
 		std::int32_t high = 0;
 	};
 
-	/** @brief The graph device's adapter, which the kernel's figures are read for. */
+	/** @brief The graph device's. */
 	Luid GameAdapter();
 
-	/** @brief environment.json's device part: the DXGI adapter, the graph device and the native backend. Render thread. */
+	/** @brief environment.json's device part. Render thread. */
 	nlohmann::json DeviceJson();
 
 	const Scene& TheScene();

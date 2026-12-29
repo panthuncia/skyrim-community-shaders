@@ -25,11 +25,10 @@ public:
 
 	/// Installs the SE/AE weather-sound filter; unrelated weather sounds keep their normal path.
 	static void InstallHooks();
-	/// Drops the current and pending discharges and the channel.
 	void Restart();
 	/// Advances the pause-aware event and fills Physical Sky's shared shader data.
 	void Update(PhysicalSky& sky, const std::string& worldspace, bool available);
-	/// Inside VolumetricCloudsPasses::Stage: adds a pending placement query to the frame's cloud work.
+	/// Submits a density-only placement query with the frame's cloud work.
 	void QuerySource();
 	/// Counts successful cloud updates, rather than display frames, for mask preparation.
 	void CloudFrameComplete(bool historyValid);
@@ -42,7 +41,6 @@ public:
 	/// Clears an existing vanilla flash and stops a thunder sound already playing at takeover.
 	void SuppressVanilla(RE::Sky* sky) const;
 	bool HasSource() const { return phase == Phase::Preparing || phase == Phase::Flashing; }
-	/// The current discharge's channel, for the cloud renderer's latch (VolumetricCloudsPasses).
 	const std::vector<Segment>& Channel() const { return channel; }
 
 private:
@@ -54,7 +52,7 @@ private:
 		Preparing,
 		Flashing
 	};
-	/** @brief A thunder the render side times. Its sound plays on the game thread (PlayThunder in Lightning.cpp). */
+	/** @brief A thunder the render side times. Its sound plays on the game thread. */
 	struct Thunder
 	{
 		RE::FormID descriptor = 0;
@@ -63,7 +61,6 @@ private:
 		float volume = 1.f;
 		bool played = false;
 	};
-	/** @brief A grounded strike's ground candidates, picked on the game thread. */
 	struct GroundPickRequest
 	{
 		uint32_t generation = 0;
@@ -71,7 +68,7 @@ private:
 		float bottomZ = 0;
 		std::array<float2, 8> candidates = {};
 	};
-	/** @brief The pick's result: how many candidates it tried, and the ground height of the last if it hit. Immutable once published. */
+	/** @brief How many candidates were tried, and the ground height of the last if it hit. */
 	struct GroundPick
 	{
 		uint32_t generation = 0;
@@ -112,11 +109,10 @@ private:
 	void SelectSource(PhysicalSky& sky, const float4* positions);
 	void PromoteSource(PhysicalSky& sky);
 	void BuildChannel(float bottomZ);
-	/** @brief Posts the pending source's ground pick to the game thread. Render side. */
 	void RequestGroundPick(float bottomZ);
-	/** @brief The Havok picks BuildChannel's ground needs. Game thread. */
+	/** @brief The Havok picks for BuildChannel's ground. Game thread. */
 	static GroundPick PickGround(const GroundPickRequest& a_request);
-	/** @brief Whether the pending source can be promoted: it needs no ground, or the game thread's pick for it arrived. */
+	/** @brief Whether the pending source needs no ground, or its pick arrived. */
 	bool GroundPickReady() const;
 	void StartFlash(const PhysicalSky& physicalSky);
 };

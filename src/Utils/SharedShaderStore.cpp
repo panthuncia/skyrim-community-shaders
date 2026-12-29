@@ -14,9 +14,8 @@ namespace Util
 		std::atomic<org::services::ShaderStore*> g_openedStore{ nullptr };
 
 		/**
-		 * @brief Deletes the stores this build kept in Data/ShaderCache before it had its own folder. Everything else there belongs to
-		 * builds without the render graph and stays. This can be thousands of files, so it runs on the blocking lane, and a later start
-		 * finishes what an exit interrupted.
+		 * @brief Deletes the stores this build once kept in Data/ShaderCache, where everything else belongs to builds without the render graph.
+		 * This can be thousands of files; a later start finishes what an exit interrupted.
 		 */
 		void RemoveOldCacheFiles()
 		{
@@ -27,7 +26,6 @@ namespace Util
 					const std::filesystem::directory_entry entry(std::filesystem::path(L"Data/ShaderCache") / name, ec);
 					if (!entry.is_directory(ec))
 						continue;
-					// The size first, so the log says what the old layout took.
 					std::error_code sizeError;
 					for (std::filesystem::recursive_directory_iterator it(entry.path(), sizeError), end; !sizeError && it != end; it.increment(sizeError)) {
 						std::error_code fileError;

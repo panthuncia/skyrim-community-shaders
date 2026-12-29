@@ -1,23 +1,20 @@
 #pragma once
 
-// The Intel GPU capture: the driver's hardware counters for every pass of a frame (RemoteControl's GpuCounters), added to a
-// diagnostic capture under intel/. The counters need a driver extension that is enabled when the graphics device is created, so the
-// setting, kept in CommunityShaders/IntelGpuCapture.json, applies at the next launch. While it is on, the log also has each
-// pipeline's SIMD width and scratch memory.
-//
-// Measuring records the graph again, so it starts when the capture's window ends, and the packaging waits for it.
+// The Intel GPU capture: the driver's hardware counters for every pass of a frame (RemoteControl's GpuCounters), under intel/. The
+// counters need a driver extension that is enabled with the graphics device, so the setting (CommunityShaders/IntelGpuCapture.json)
+// applies at the next launch. Measuring records the graph again, so it starts when the capture's window ends.
 
 namespace Diagnostics::Sections::Intel
 {
-	/** @brief SKSEPlugin_Load, after the graphics API is chosen: reads the setting and sets the switches the device is created with. */
+	/** @brief SKSEPlugin_Load, after the graphics API is chosen and before the device is made: reads the setting and sets switches. */
 	void Launch();
 
-	/** @brief Install only: the capture's intel/ folder. */
+	/** @brief Install only. */
 	void Register();
 
-	/** @brief The setting and its status line, in the capture's controls. Render thread. */
+	/** @brief Render thread. */
 	void DrawControls();
-	/** @brief Whether the Intel GPU capture is on this session. */
+	/** @brief On this session. */
 	bool Active();
 	/** @brief Render thread, in a capture: whether this capture's counters are still being measured. */
 	bool Measuring();

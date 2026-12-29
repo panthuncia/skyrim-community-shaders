@@ -21,7 +21,6 @@ struct SceneManager : Feature, SceneSettingsManager
 	void DataLoaded() override;
 	void FormsUnloading() override;
 	void FormsReloaded() override;
-	/** @brief Registers the resolver's game-thread capture (SceneSettingsManager::Capture). */
 	void PostPostLoad() override;
 	/** @brief Scene resolution, forwarded to SceneSettingsManager::Update; repeat calls within a frame are no-ops. */
 	void Update();

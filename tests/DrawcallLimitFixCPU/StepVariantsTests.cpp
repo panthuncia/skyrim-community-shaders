@@ -1,8 +1,8 @@
 // The image space steps' variants: no two draws of a slot share a key, and what an encoder packs comes back.
+#include "Check.h"
 #include "EnginePorts/ImageSpace/StepVariants.h"
 
 #include <cstdint>
-#include <cstdio>
 #include <set>
 
 namespace Slot = RenderGraph::Engine::ImageSpace::Slot;
@@ -10,15 +10,6 @@ namespace Variant = RenderGraph::Engine::ImageSpace::Variant;
 
 namespace
 {
-	int failures = 0;
-	void Check(bool a_ok, const char* a_what)
-	{
-		if (!a_ok) {
-			std::printf("FAILED: %s\n", a_what);
-			++failures;
-		}
-	}
-
 	void InnerDrawsAreDistinct()
 	{
 		std::set<std::uint16_t> seen{ 0 };  // 0 is a slot's own draw

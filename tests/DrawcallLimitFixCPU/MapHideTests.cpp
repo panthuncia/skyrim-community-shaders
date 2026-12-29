@@ -1,21 +1,10 @@
 // The world map's hide: the engine stores the nodes' hidden bits, and the frame's value follows after them. Whatever part of that a pass
 // of the scene work sees, no object of the world leaves the scene, and a node hidden for another reason still takes its objects out.
-
+#include "Check.h"
 #include "SceneRenderer/Scene/Model/MapHide.h"
-
-#include <cstdio>
-#include <cstdlib>
 
 namespace
 {
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "MapHideTests: %s\n", a_what);
-		std::abort();
-	}
-
 	/** @brief One of the map's nodes, as the engine and the captures number its stores. */
 	struct Game
 	{
@@ -82,6 +71,4 @@ int main()
 	OpenAndClose();
 	HiddenBeforeTheMap();
 	OtherNodes();
-	std::puts("map hide tests passed");
-	return 0;
 }

@@ -7,10 +7,7 @@
 #include <string>
 #include <vector>
 
-/**
- * @brief The folders and files under the preset packs' scene folders, read at once. Nothing changes after Read, so a worker can make it
- * for the render side. The entries come out of it later, as they need the game's forms.
- */
+/** @brief The files under the preset packs' scene folders. Nothing changes after Read, so a worker can make it for the render side. */
 class SceneOverwriteFiles
 {
 public:
@@ -18,11 +15,11 @@ public:
 	static std::shared_ptr<const SceneOverwriteFiles> Read(const std::vector<std::filesystem::path>& a_roots);
 
 	bool Contains(const std::filesystem::path& a_directory) const { return Find(a_directory) != nullptr; }
-	/** @brief The folders in a_directory, in path order. */
+	/** @brief In path order. */
 	const std::vector<std::filesystem::path>& Directories(const std::filesystem::path& a_directory) const;
-	/** @brief The .json files in a_directory, in path order. */
+	/** @brief The .json files, in path order. */
 	const std::vector<std::filesystem::path>& Files(const std::filesystem::path& a_directory) const;
-	/** @brief The file's document. Null when it is too large or not a JSON object. */
+	/** @brief Null when the file is too large or not a JSON object. */
 	const nlohmann::json* Document(const std::filesystem::path& a_file) const;
 
 private:

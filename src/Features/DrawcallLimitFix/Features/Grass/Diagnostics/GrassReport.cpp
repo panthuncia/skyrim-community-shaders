@@ -1,4 +1,4 @@
-// Grass report lines for the draws, the two-phase cull and the mirror, plus an always-on log of depth commits that left a hole.
+// Also an always-on log of depth commits that left a hole.
 
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
 #include "Features/DrawcallLimitFix/Features/Grass/Diagnostics/GrassEvents.h"

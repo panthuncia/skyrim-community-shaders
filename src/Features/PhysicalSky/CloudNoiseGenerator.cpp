@@ -12,7 +12,6 @@
 
 namespace
 {
-	// The generator's name in CloudMaps' queues.
 	constexpr const char* kNoiseOwner = "noise";
 
 	float FiniteClamp(float value, float low, float high, float fallback)
@@ -104,39 +103,27 @@ bool CloudNoiseGenerator::Update(const CloudNoiseSettings& settings, ID3D11Shade
 		}
 	}
 
-	if (nextSlice < kShapeSize) {
-		Submit(data, source, width, height, mipCount);
-		return false;
+	if (nextSlice == kShapeSize) {
+		// The clouds keep the old pair until every slice and mip of the new one has run.
+		if (!CloudMaps::Get().Idle(kNoiseOwner))
+			return false;
+		// The clouds read the old pair until their next registration is adopted, so the next tile gets maps of its own.
+		shape = std::move(pendingShape);
+		adjustment = std::move(pendingAdjustment);
+		generated = requested;
+		generatedSource = pendingSource;
+		valid = true;
+		pending = false;
+		return true;
 	}
-	// Submitted work can run frames later. The clouds keep the old pair until every slice and mip of the new one is in a run.
-	if (!CloudMaps::Get().Idle(kNoiseOwner))
-		return false;
-	Publish();
-	return true;
-}
 
-void CloudNoiseGenerator::Publish()
-{
-	// Moved, not swapped: the clouds can read the old pair until their next registration is adopted, so the next tile gets maps of its own.
-	shape = std::move(pendingShape);
-	adjustment = std::move(pendingAdjustment);
-	generated = requested;
-	generatedSource = pendingSource;
-	valid = true;
-	pending = false;
-}
-
-void CloudNoiseGenerator::Submit(Parameters data, ID3D11ShaderResourceView* source, uint32_t width, uint32_t height, uint32_t mipCount)
-{
 	using Input = CloudMaps::Input;
 	using Program = CloudMaps::Program;
-	const auto& shapeTexture = pendingShape;
-	const auto& adjustmentTexture = pendingAdjustment;
-	// Step names follow the map: each tile is generated into maps of its own, so each has its own steps.
-	const auto shapeId = reinterpret_cast<uintptr_t>(shapeTexture.get());
-	const auto adjustmentId = reinterpret_cast<uintptr_t>(adjustmentTexture.get());
+	// Each tile has maps of its own, and so steps of its own.
+	const auto shapeId = reinterpret_cast<uintptr_t>(pendingShape.get());
+	const auto adjustmentId = reinterpret_cast<uintptr_t>(pendingAdjustment.get());
 	CloudMaps::Work work;
-	// The list order: SourceAdjustment, PreviousAdjustment, PreviousShape, ShapeOutput, AdjustmentOutput, Parameters.
+	// Inputs: SourceAdjustment, PreviousAdjustment, PreviousShape, ShapeOutput, AdjustmentOutput, Parameters.
 	const auto dispatch = [&](std::string a_step, std::int32_t a_order, Program a_program, std::vector<Input> a_inputs, std::array<uint32_t, 3> a_groups) {
 		CloudMaps::Dispatch step{ .step = std::move(a_step), .order = a_order, .program = a_program, .inputs = std::move(a_inputs), .groups = a_groups };
 		step.Constants(data);
@@ -144,24 +131,23 @@ void CloudNoiseGenerator::Submit(Parameters data, ID3D11ShaderResourceView* sour
 	};
 	data.firstSlice = nextSlice;
 	dispatch(std::format("noise.shape.{:x}", shapeId), CloudMaps::kNoiseOrder, Program::Shape,
-		{ Input::Srv(nullptr), Input::Srv(nullptr), Input::Srv(nullptr), Input::Uav(shapeTexture, 0), Input::Srv(nullptr), Input::Latch() },
+		{ Input::Srv(nullptr), Input::Srv(nullptr), Input::Srv(nullptr), Input::Uav(pendingShape, 0), Input::Srv(nullptr), Input::Latch() },
 		{ kShapeSize / 4u, kShapeSize / 4u, kSlicesPerFrame / 4u });
-	const bool complete = nextSlice + kSlicesPerFrame == kShapeSize;
-	if (complete) {
-		// The graph has no 3D GenerateMips, so each mip averages the one above (generateShapeMip).
+	if (nextSlice + kSlicesPerFrame == kShapeSize) {
+		// The graph has no 3D GenerateMips.
 		for (uint32_t mip = 1; mip < pendingShape->Desc().MipLevels; ++mip) {
 			const uint32_t size = std::max(kShapeSize >> mip, 1u);
 			dispatch(std::format("noise.shape.{:x}.mip{}", shapeId, mip), CloudMaps::kNoiseOrder + static_cast<std::int32_t>(mip), Program::ShapeMip,
-				{ Input::Srv(nullptr), Input::Srv(nullptr), Input::SrvMip(shapeTexture, mip - 1u), Input::Uav(shapeTexture, mip), Input::Srv(nullptr), Input::Latch() },
+				{ Input::Srv(nullptr), Input::Srv(nullptr), Input::SrvMip(pendingShape, mip - 1u), Input::Uav(pendingShape, mip), Input::Srv(nullptr), Input::Latch() },
 				{ (size + 3u) / 4u, (size + 3u) / 4u, (size + 3u) / 4u });
 		}
 		dispatch(std::format("noise.adjustment.{:x}", adjustmentId), CloudMaps::kNoiseOrder + 20, Program::Adjustment,
-			{ Input::Srv(source), Input::Srv(nullptr), Input::Srv(nullptr), Input::Srv(nullptr), Input::Uav(adjustmentTexture, 0), Input::Latch() },
+			{ Input::Srv(source), Input::Srv(nullptr), Input::Srv(nullptr), Input::Srv(nullptr), Input::Uav(pendingAdjustment, 0), Input::Latch() },
 			{ (width + 7u) / 8u, (height + 7u) / 8u, 1 });
 		for (uint32_t mip = 1; mip < mipCount; ++mip) {
 			data.mip = mip;
 			dispatch(std::format("noise.adjustment.{:x}.mip{}", adjustmentId, mip), CloudMaps::kNoiseOrder + 20 + static_cast<std::int32_t>(mip), Program::AdjustmentMip,
-				{ Input::Srv(source), Input::SrvMip(adjustmentTexture, mip - 1u), Input::Srv(nullptr), Input::Srv(nullptr), Input::Uav(adjustmentTexture, mip), Input::Latch() },
+				{ Input::Srv(source), Input::SrvMip(pendingAdjustment, mip - 1u), Input::Srv(nullptr), Input::Srv(nullptr), Input::Uav(pendingAdjustment, mip), Input::Latch() },
 				{ (std::max(width >> mip, 1u) + 7u) / 8u, (std::max(height >> mip, 1u) + 7u) / 8u, 1 });
 		}
 	}
@@ -170,6 +156,7 @@ void CloudNoiseGenerator::Submit(Parameters data, ID3D11ShaderResourceView* sour
 	work.sequential = true;
 	CloudMaps::Get().Submit(std::move(work));
 	nextSlice += kSlicesPerFrame;
+	return false;
 }
 
 #define I18N_KEY_PREFIX "feature.physical_sky."

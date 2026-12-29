@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 
 namespace Util
 {
@@ -31,7 +32,7 @@ namespace Util
 
 	/**
 	* @brief Water colour and absolute water height (w) of the exterior cell at a_position, or a height of -FLT_MAX without one.
-	* Reads the game: the snapshot's core capture calls it (Snapshot::CoreFrame::water); record code reads the block.
+	* Reads the game, for the snapshot's core capture.
 	*/
 	float4 TryGetWaterData(const RE::NiPoint3& a_position);
 	/**
@@ -52,7 +53,6 @@ namespace Util
 	float GetWorldFOVDegrees();
 	/** @brief The same, read from the game. Game thread. */
 	float GetGameWorldFOVDegrees();
-	/** @brief The vertical FOV from the world FOV and the display's aspect. */
 	float GetVerticalFOVRad();
 	/** @brief The display size the frame renders for: the adopted DisplaySize frame variable. Render owner. */
 	float2 DisplaySize();
@@ -269,9 +269,8 @@ namespace Util
 
 	/**
 	* @brief Whether the main view shows an interior cell, or a worldspace without sky or with fixed dimensions. The world map shows its
-	* worldspace, also when it is opened in an interior. The graph's size follows the loaded cell instead (Frame::Vars::Interior), so
-	* opening the map makes no targets again. Inside a snapshot capture it reads the game; elsewhere the adopted snapshot's core block
-	* (Snapshot::CoreFrame::noSky).
+	* worldspace, also in an interior; the graph's size follows the loaded cell instead (Frame::Vars::Interior). Inside a snapshot
+	* capture it reads the game; elsewhere the adopted snapshot (Snapshot::CoreFrame::noSky).
 	*/
 	bool IsInterior();
 
@@ -289,6 +288,9 @@ namespace Util
 	 * @return The LAND owner, or nullptr for a null input.
 	 */
 	RE::TESWorldSpace* GetLandDataWorldspace(RE::TESWorldSpace* worldSpace);
+
+	/** @brief Calls `visit` with every cell of the loaded exterior grid and its absolute cell coordinates. */
+	void ForEachGridCell(const std::function<void(RE::TESObjectCELL& cell, int32_t x, int32_t y)>& visit);
 
 	/**
 	 * @brief Converts a 2D world position to cell coordinates.

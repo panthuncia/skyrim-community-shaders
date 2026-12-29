@@ -9,15 +9,10 @@
 #include <string_view>
 
 /**
-* @brief Volumetric Lighting's work on the render graph.
-*
-* The engine's volumetric lighting never runs. CS captures its game data, computes the generate's constants (RenderNative) and runs
-* the VolumetricLighting anchor (ApplyNative), which holds all the passes, each gated except the depth copy.
-* The density volume is a declared transient on the feature's size settings and the Interior variable,
-* and the client follows it and the inputs the VL render finds: each registration makes its own volume, aliased in its builds'
-* pool. A change switches in with its revision; until then the old one draws.
-* The engine subsystems install it, not the feature. With the feature off it draws the engine's own volumetric lighting. Its volume follows the engine's size (Vars::VolumetricLightingSize), and
-* a frame uses the adopted revision's. Render thread throughout.
+* @brief The engine's volumetric lighting (VL), which CS runs in its place, also with the feature off: CS captures the game data,
+* computes the generate's constants (RenderNative) and runs the passes at the VolumetricLighting anchor (ApplyNative). The density
+* volume and the client follow the settings and the inputs of the last VL render through the frame revisions. Render thread
+* throughout.
 */
 class VolumetricLightingPasses : public RenderGraph::Port<VolumetricLightingPasses>
 {
@@ -26,24 +21,16 @@ public:
 
 	static void Install();
 
-	/**
-	* @brief After the features' SetupResources. Declares the volume and the client. The client registers in the first revision
-	* after a VL render found its inputs (the sky's noise gradient loads late). A failure is
-	* fatal.
-	*/
+	/** @brief After the features' SetupResources. A failure is fatal. */
 	void Setup();
 
-	/**
-	* @brief The game data of the engine's VL render (SE 100306, AE 107023), captured on the game thread. Nothing calls
-	* the VL render: CS computes its constants from this block and CS's frame (RenderNative).
-	*/
+	/** @brief The game data of the engine's VL render (SE 100306, AE 107023), captured on the game thread. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::VolumetricLightingRender;
 		bool enabled = false;  // gVolumetricLightingEnabled: Main::Draw renders VL and RenderPostProcess applies it
 		bool active = false;   // the VL render's test: the apply and the blur are on this update
-		// The VL descriptor's first twelve floats (intensity, colour blend, colour, the density settings, the range factor): the
-		// weather's render data, copied while the copy switch is on, else the values last copied.
+		// The VL descriptor's first twelve floats, which are the weather's render data as last copied.
 		std::array<float, 12> descriptor{};
 		std::array<float, 3> sunDirection{};  // the sun shadow light's direction, normalised (zero when too short)
 		std::array<float, 3> sunDiffuse{};    // the sun light's colour the VL colour blends from: the engine's, or Physical Sky's in the working space over its full sun
@@ -53,34 +40,28 @@ public:
 		float temporal = 0.0f;                // the weather's temporal factor (SE 100298, AE 107015)
 		bool linearLighting = false;          // Linear Lighting is active: the VL colour goes to its working space
 		bool acescg = false;                  // that working space is ACEScg
-		// The sky's noise gradient, which the apply reads. Null before it loads. The engine keeps it for the session.
+		// Null before it loads. The engine keeps it for the session.
 		ID3D11ShaderResourceView* noiseGradient = nullptr;
 		std::uint32_t noTemporal = 0;  // apply requests with no temporal blend so far (the apply effect's +0x9, taken here)
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Registers the block's capture, at install. */
-	static void InstallCapture();
-
-	/** @brief Whether this frame's snapshot has VL on and active (RenderPostProcess's test). Render thread. */
+	/** @brief Whether this frame has VL (RenderPostProcess's test). */
 	static bool NativeActive();
 
-	/** @brief The VL colour (SE 100300, AE 107017) from the snapshot's block, in Linear Lighting's working space while it is on. Render thread. */
+	/** @brief The VL colour (SE 100300, AE 107017), in Linear Lighting's working space while it is on. */
 	static std::array<float, 3> NativeColour();
 
-	/** @brief After ApplyNative: whether the targets hold a result to composite, this frame's or, when its run was skipped, the last one. Render thread. */
+	/** @brief After ApplyNative: whether the targets hold a result, this frame's or, when its run was skipped, the last one. */
 	static bool NativeDrawn();
 
-	/** @brief After ApplyNative: which VL target the composite reads (0 or 1), from CS's own VL counter. Render thread. */
+	/** @brief After ApplyNative: which VL target the composite reads (0 or 1). */
 	static std::uint32_t NativeParity();
 
-	/**
-	* @brief The VL render's CPU work, from the snapshot and CS's frame: this frame's generate constants and the target its
-	* apply writes. Where Main::Draw rendered VL; before RenderPostProcess's reads. Render thread.
-	*/
+	/** @brief This frame's constants and output target. Where Main::Draw rendered VL, before RenderPostProcess's reads. */
 	void RenderNative();
 
-	/** @brief In RenderPostProcess's order: the apply and the blur, which run this frame's VL on the graph. Render thread. */
+	/** @brief The frame's run, in RenderPostProcess's order. */
 	void ApplyNative();
 
 	~VolumetricLightingPasses();

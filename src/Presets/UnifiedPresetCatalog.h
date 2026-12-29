@@ -82,7 +82,7 @@ public:
 		std::filesystem::path coverPath;
 		std::vector<std::filesystem::path> screenshotPaths;
 
-		/** @brief The pack's pictures. Null or missing when a picture can't be read. */
+		/** @brief Null or missing when a picture can't be read. */
 		struct Artwork
 		{
 			winrt::com_ptr<ID3D11ShaderResourceView> logo;

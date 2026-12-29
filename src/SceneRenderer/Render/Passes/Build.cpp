@@ -1,4 +1,4 @@
-// The main view's culling: BuildDraws (both phases).
+// The main view's culling, both phases.
 
 #include "RenderGraph/LinearDispatch.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -7,11 +7,7 @@
 #include "SceneRenderer/Render/Passes/PassesInternal.h"
 
 #include <Render/PassBuilders.h>
-#include <array>
-#include <cstddef>
-#include <cstring>
-#include <span>
-#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace SceneRenderer::Draws
@@ -21,66 +17,25 @@ namespace SceneRenderer::Draws
 		org::DeclaredViewToken sequences, count, hzb, visibility, frustum;
 		org::DeclaredViewToken memberQueries, memberResults;
 		org::DeclaredViewToken fadeRoots;
-		org::DeclaredViewToken bucketCounts, poolFirsts;        // the depth segment's buckets and the pool's firsts
+		org::DeclaredViewToken bucketCounts, poolFirsts;        // the depth segment's
 		org::DeclaredViewToken rootPrograms;                    // each root's portal program, for the main member queries
 		org::DeclaredViewToken plainCounts;                     // colour segment
-		org::DeclaredViewToken objectGates;                     // colour segment, the objects' strict-light gates
-		org::DeclaredViewToken retests, retestDispatch;         // phase 1 appends to the list, phase 2 reads it
+		org::DeclaredViewToken objectGates;                     // colour segment, strict lights
+		org::DeclaredViewToken retests, retestDispatch;         // phase 1 appends, phase 2 reads
 		org::DeclaredViewToken foliageRecords, foliageNumbers;  // the main view's foliage IDs
 		org::ResourceBindingToken retestArguments;              // phase 2's dispatch as ExecuteIndirect arguments
 	};
-
-	namespace
-	{
-		static_assert(std::is_trivially_copyable_v<BuildDrawsConstants> && sizeof(BuildDrawsConstants) == kBuildDrawsConstantWords * sizeof(std::uint32_t));
-
-		/** @brief The constants' words that the recording fills with declared views' bindless indices for the frame it records. */
-		class ViewIndexWords
-		{
-		public:
-			/** @brief Has the recording fill a_field with a_view's index. A later Set of the same word replaces it. */
-			void Set(const BuildDrawsConstants& a_constants, const std::uint32_t& a_field, const org::DeclaredViewToken& a_view)
-			{
-				const auto word = static_cast<std::uint32_t>(
-					(reinterpret_cast<const std::byte*>(&a_field) - reinterpret_cast<const std::byte*>(&a_constants)) / sizeof(std::uint32_t));
-				for (auto& entry : entries)
-					if (entry.word == word) {
-						entry.view = a_view;
-						return;
-					}
-				entries.push_back({ word, a_view });
-			}
-
-			/** @brief a_constants with every Set word filled from a_recording's views. */
-			BuildDrawsConstants Apply(BuildDrawsConstants a_constants, const org::PassRecordContext& a_recording) const
-			{
-				std::array<std::uint32_t, kBuildDrawsConstantWords> words{};
-				std::memcpy(words.data(), &a_constants, sizeof(a_constants));
-				for (const auto& entry : entries)
-					words[entry.word] = a_recording.Index(entry.view);
-				std::memcpy(&a_constants, words.data(), sizeof(a_constants));
-				return a_constants;
-			}
-
-		private:
-			struct Entry
-			{
-				std::uint32_t word = 0;
-				org::DeclaredViewToken view;
-			};
-			std::vector<Entry> entries;
-		};
-	}
 
 	struct BuildDrawsFrame
 	{
 		std::shared_ptr<const ComputeProgram> program, clearQueries;
 		std::uint32_t queryGroups = 0;
 		BuildDrawsConstants constants{};
-		ViewIndexWords views;
+		// The constants that the recording sets to a declared view's bindless index.
+		std::vector<std::pair<std::uint32_t BuildDrawsConstants::*, org::DeclaredViewToken>> views;
 		std::shared_ptr<const org::LatchBlock> latch;
 		rhi::CommandSignatureHandle signature{};
-		// Phase 2 over the retest list is dispatched from phase 1's groups, not the latch's.
+		// Phase 2's retest list is dispatched from phase 1's groups, not the latch's.
 		bool retestIndirect = false;
 	};
 
@@ -96,7 +51,6 @@ namespace SceneRenderer::Draws
 		commands.ExecuteIndirect(a_signature, region.buffer->GetAPIResource().GetHandle(), offset, {}, 0, 1);
 	}
 
-	// Writes this frame's draw sequences and their count from the draw inputs.
 	class BuildDrawsPass final : public org::TypedRenderGraphPass<BuildDrawsPass, BuildDrawsFrame, BuildDrawsBindings>
 	{
 	public:
@@ -108,6 +62,7 @@ namespace SceneRenderer::Draws
 		{
 			a_builder.PreferQueue(org::QueueKind::Graphics);
 			BuildDrawsBindings bindings{};
+			const bool depth = segment == RenderGraphRuntime::Segment::ZPrepass;
 			if (queries) {
 				const auto bind = [&](Api::CullBindingSlot slot, bool writable) {
 					const auto& buffer = Extensions::CullBindingBuffer(slot, *resources->scene);
@@ -115,37 +70,35 @@ namespace SceneRenderer::Draws
 				};
 				bindings.memberQueries = bind(Api::CullBindingSlot::MemberQueries, true);
 				bindings.rootPrograms = bind(Api::CullBindingSlot::RootPrograms, false);
-				// Declared through their late-bound buffers so the copies that fill them come first, whatever queue this pass runs on.
+				// Late-bound, so the copies that fill them come first on whatever queue this pass runs.
 				Extensions::DeclareCullBindingPublications(a_builder, *resources->scene,
 					{ Api::CullBindingSlot::Programs, Api::CullBindingSlot::LightContexts, Api::CullBindingSlot::StrictGates });
 				FrameValues::Get().DeclareReads(a_builder, FrameValues::kReadPlacements);
 				DeclarePayloadReads(a_builder);
 				return bindings;
 			}
-			// Declared through late-bound buffers, as above.
 			Extensions::DeclareCullBindingPublications(a_builder, *resources->scene, { Api::CullBindingSlot::LightContexts, Api::CullBindingSlot::StrictGates });
 			FrameValues::Get().DeclareReads(a_builder, FrameValues::kReadPlacements | FrameValues::kReadRowSets);
-			if (const auto& results = Extensions::CullBindingBuffer(Api::CullBindingSlot::MemberResults, *resources->scene); results && segment == RenderGraphRuntime::Segment::ZPrepass && fixedPhase != 2)
+			if (const auto& results = Extensions::CullBindingBuffer(Api::CullBindingSlot::MemberResults, *resources->scene); results && depth && fixedPhase != 2)
 				bindings.memberResults = a_builder.ShaderResource(*results).View();
 
-			// No recording binds the installed payload's parts, so they are declared through their late-bound buffers.
 			DeclarePayloadReads(a_builder);
 			bindings.sequences = a_builder.UnorderedAccess(*resources->sequences).View();
 			bindings.count = a_builder.UnorderedAccess(resources->count).View();
 			bindings.visibility = a_builder.UnorderedAccess(*resources->visibility).View();
 			if (resources->frustum)
 				bindings.frustum = a_builder.UnorderedAccess(*resources->frustum).View();
-			// Every phase reads the fade roots' static rows. Last frame's FadeStateCS states are undeclared since nothing this frame writes them.
+			// Last frame's FadeStateCS states are undeclared, since nothing this frame writes them.
 			if (const auto& roots = Extensions::CullBindingBuffer(Api::CullBindingSlot::RootRows, *resources->scene))
 				bindings.fadeRoots = a_builder.ShaderResource(*roots).View();
-			// Phase 1 sees last frame's HZB and phase 2 this frame's. Same resource, ordered by their place around the rebuild.
+			// Phase 1 sees last frame's HZB and phase 2 this frame's.
 			if (resources->hzb)
 				bindings.hzb = a_builder.ShaderResource(resources->hzb).View();
-			if (segment == RenderGraphRuntime::Segment::ZPrepass && resources->pool) {
+			if (depth && resources->pool) {
 				bindings.bucketCounts = a_builder.UnorderedAccess(*resources->zBucketCounts[fixedPhase == 2 ? 1 : 0]).View();
 				bindings.poolFirsts = a_builder.ShaderResource(*resources->pool->firsts).View();
 			}
-			if (segment == RenderGraphRuntime::Segment::ZPrepass && resources->retests && resources->retestDispatch) {
+			if (depth && resources->retests && resources->retestDispatch) {
 				if (fixedPhase == 2) {
 					bindings.retests = a_builder.ShaderResource(*resources->retests).View();
 					bindings.retestArguments = a_builder.IndirectArguments(resources->retestDispatch);
@@ -154,12 +107,11 @@ namespace SceneRenderer::Draws
 					bindings.retestDispatch = a_builder.UnorderedAccess(resources->retestDispatch).View();
 				}
 			}
-			// The colour draws are pooled too, and append through their buckets' counts.
-			if (segment == RenderGraphRuntime::Segment::MainOpaque && resources->pool)
+			if (!depth && resources->pool)
 				bindings.poolFirsts = a_builder.ShaderResource(*resources->pool->firsts).View();
-			if (segment == RenderGraphRuntime::Segment::MainOpaque && resources->plainCounts)
+			if (!depth && resources->plainCounts)
 				bindings.plainCounts = a_builder.UnorderedAccess(*resources->plainCounts).View();
-			if (segment == RenderGraphRuntime::Segment::MainOpaque)
+			if (!depth)
 				if (const auto& gates = Extensions::CullBindingBuffer(Api::CullBindingSlot::ObjectGates, *resources->scene))
 					bindings.objectGates = a_builder.ShaderResource(*gates).View();
 			if (const auto& foliage = resources->scene->foliage; foliage && !conditions.interior) {
@@ -169,7 +121,6 @@ namespace SceneRenderer::Draws
 			return bindings;
 		}
 
-		// The shape and buffer versions come from the revision.
 		void Revision(std::vector<std::uint64_t>& a_out) const
 		{
 			a_out.push_back(static_cast<std::uint64_t>(segment));
@@ -177,22 +128,20 @@ namespace SceneRenderer::Draws
 			a_out.push_back(queries);
 		}
 
-		BuildDrawsFrame Prepare(const BuildDrawsBindings& a_bindings, [[maybe_unused]] const org::PassPrepareContext& a_preparation) const
+		BuildDrawsFrame Prepare(const BuildDrawsBindings& a_bindings, const org::PassPrepareContext& a_preparation) const
 		{
 			BuildDrawsFrame prepared{};
-			const auto now = segment;
-			const auto frame = CurrentFrame(a_preparation, now);
+			const auto frame = CurrentFrame(a_preparation, segment);
 			if (!frame || !resources->buildDraws || !frame->latch || !resources->dispatchSignature)
 				return prepared;
-			const std::uint32_t phase = Phase(now);
-			// Phase 2 belongs to the depth segment only.
-			if (fixedPhase == 2 && now != RenderGraphRuntime::Segment::ZPrepass)
-				return prepared;
+			const bool depth = segment == RenderGraphRuntime::Segment::ZPrepass;
+			const std::uint32_t phase = Phase();
 			prepared.program = resources->buildDraws;
 			prepared.latch = frame->latch;
 			prepared.signature = resources->dispatchSignature->GetHandle();
 			auto& constants = prepared.constants;
-			auto& views = prepared.views;
+			using Constants = BuildDrawsConstants;
+			const auto view = [&](std::uint32_t Constants::* a_field, const org::DeclaredViewToken& a_view) { prepared.views.emplace_back(a_field, a_view); };
 			if (queries) {
 				if (!a_bindings.memberQueries.layout)
 					return {};
@@ -200,62 +149,58 @@ namespace SceneRenderer::Draws
 				prepared.clearQueries = resources->clearPortalQueries;
 				prepared.signature = resources->portalQuerySignature->GetHandle();
 				constants.phaseBits = 1u << 4;
-				views.Set(constants, constants.memberQueriesIndex, a_bindings.memberQueries);
+				view(&Constants::memberQueriesIndex, a_bindings.memberQueries);
 				const auto capacity = NamedUnitsOf(a_preparation, Extensions::CullBindingBuffer(Api::CullBindingSlot::MemberQueries, *resources->scene));
 				prepared.queryGroups = static_cast<std::uint32_t>((capacity + 63) / 64);
 				if (RootRowsCurrent(*resources->scene) && a_bindings.rootPrograms.layout)
-					views.Set(constants, constants.rootProgramsIndex, a_bindings.rootPrograms);
+					view(&Constants::rootProgramsIndex, a_bindings.rootPrograms);
 				return prepared;
 			}
 			if (phase == 1 && a_bindings.memberResults.layout)
-				views.Set(constants, constants.memberResultsIndex, a_bindings.memberResults);
+				view(&Constants::memberResultsIndex, a_bindings.memberResults);
 
-			views.Set(constants, constants.sequencesIndex, a_bindings.sequences);
-			views.Set(constants, constants.countIndex, a_bindings.count);
+			view(&Constants::sequencesIndex, a_bindings.sequences);
+			view(&Constants::countIndex, a_bindings.count);
 			SetRowStrides(constants);
 			constants.phaseBits = (phase & 0xFu) << 4;
-			views.Set(constants, constants.visibilityIndex, a_bindings.visibility);
-			// Only depth phase 1 tests every candidate's frustum, so only it stamps.
+			view(&Constants::visibilityIndex, a_bindings.visibility);
+			// Only depth phase 1 tests every candidate's frustum.
 			if (resources->frustum && phase == 1)
-				views.Set(constants, constants.frustumIndex, a_bindings.frustum);
-			const bool rootRows = RootRowsCurrent(*resources->scene);
-			if (rootRows) {
-				views.Set(constants, constants.fadeRootsIndex, a_bindings.fadeRoots);
-			}
+				view(&Constants::frustumIndex, a_bindings.frustum);
+			if (RootRowsCurrent(*resources->scene))
+				view(&Constants::fadeRootsIndex, a_bindings.fadeRoots);
 			const bool occlusion = Draws::OcclusionTested(conditions, *resources, *frame);
 			if (occlusion) {
-				views.Set(constants, constants.hzbIndex, a_bindings.hzb);
+				view(&Constants::hzbIndex, a_bindings.hzb);
 				constants.hzbSizePacked = (resources->hzbWidth & 0xFFFF) | (resources->hzbHeight << 16);
 				constants.hzbMips = resources->hzbMips;
 			}
-			// Both phases decide this from the same shape, so phase 2 never reads a list phase 1 did not fill.
-			// Without it, phase 2 runs over every input from the latch's dispatch.
-			if (occlusion && now == RenderGraphRuntime::Segment::ZPrepass && a_bindings.retests.layout) {
+			// Both phases decide this from the same shape, so phase 2 never reads a list phase 1 did not fill. Without it phase 2 runs over every
+			// input.
+			if (occlusion && depth && a_bindings.retests.layout) {
 				if (phase == 2) {
-					views.Set(constants, constants.retestsIndex, a_bindings.retests);
+					view(&Constants::retestsIndex, a_bindings.retests);
 					prepared.retestIndirect = true;
 				} else if (a_bindings.retestDispatch.layout) {
-					views.Set(constants, constants.retestsIndex, a_bindings.retests);
-					views.Set(constants, constants.retestDispatchIndex, a_bindings.retestDispatch);
+					view(&Constants::retestsIndex, a_bindings.retests);
+					view(&Constants::retestDispatchIndex, a_bindings.retestDispatch);
 				}
 			}
-			if (now == RenderGraphRuntime::Segment::ZPrepass && resources->pool) {
-				views.Set(constants, constants.bucketCountsIndex, a_bindings.bucketCounts);
-				views.Set(constants, constants.poolFirstsIndex, a_bindings.poolFirsts);
-			}
-			// Without them the foliage is drawn as every other object.
+			if (depth && resources->pool)
+				view(&Constants::bucketCountsIndex, a_bindings.bucketCounts);
+			if (resources->pool)
+				view(&Constants::poolFirstsIndex, a_bindings.poolFirsts);
+			// Without them foliage draws as any other object.
 			if (HasFoliageBuffers(a_preparation, a_bindings.foliageRecords)) {
-				views.Set(constants, constants.memberClaimsIndex, a_bindings.foliageRecords);
-				views.Set(constants, constants.memberQueriesIndex, a_bindings.foliageNumbers);
+				view(&Constants::memberClaimsIndex, a_bindings.foliageRecords);
+				view(&Constants::memberQueriesIndex, a_bindings.foliageNumbers);
 				constants.foliagePoseGroups = static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, resources->scene->foliage->posed));
 			}
 			constants.decalStride = frame->sequenceDecals;
-			if (now == RenderGraphRuntime::Segment::MainOpaque && resources->plainCounts)
-				views.Set(constants, constants.plainCountsIndex, a_bindings.plainCounts);
-			if (now == RenderGraphRuntime::Segment::MainOpaque && a_bindings.objectGates.layout)
-				views.Set(constants, constants.objectGatesIndex, a_bindings.objectGates);
-			if (now == RenderGraphRuntime::Segment::MainOpaque && resources->pool)
-				views.Set(constants, constants.poolFirstsIndex, a_bindings.poolFirsts);
+			if (!depth && resources->plainCounts)
+				view(&Constants::plainCountsIndex, a_bindings.plainCounts);
+			if (a_bindings.objectGates.layout)
+				view(&Constants::objectGatesIndex, a_bindings.objectGates);
 			return prepared;
 		}
 
@@ -264,10 +209,11 @@ namespace SceneRenderer::Draws
 			if (!a_frame.program || !a_frame.latch)
 				return;
 			auto& commands = a_recording.Commands();
-			const auto viewed = a_frame.views.Apply(a_frame.constants, a_recording);
+			auto constants = a_frame.constants;
+			for (const auto& [field, view] : a_frame.views)
+				constants.*field = a_recording.Index(view);
+			SetLatchWords(constants, *a_frame.latch, a_recording.Run());
 			if (a_frame.clearQueries) {
-				auto constants = viewed;
-				SetLatchWords(constants, *a_frame.latch, a_recording.Run());
 				commands.BindLayout(a_frame.clearQueries->Layout(a_recording));
 				commands.BindPipeline(a_frame.clearQueries->Pipeline(a_recording));
 				commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kBuildDrawsConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
@@ -280,20 +226,18 @@ namespace SceneRenderer::Draws
 			commands.BindLayout(a_frame.program->Layout(a_recording));
 			commands.BindPipeline(a_frame.program->Pipeline(a_recording));
 			if (a_frame.retestIndirect) {
-				auto constants = viewed;
-				SetLatchWords(constants, *a_frame.latch, a_recording.Run());
 				commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kBuildDrawsConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
 				commands.ExecuteIndirect(a_frame.signature, a_recording.Resolve(a_bindings.retestArguments).GetHandle(), 0, {}, 0, 1);
 				return;
 			}
-			RecordLatchedDispatch(viewed, *a_frame.latch, a_frame.signature, 0, a_recording);
+			RecordLatchedDispatch(constants, *a_frame.latch, a_frame.signature, 0, a_recording);
 		}
 
-		std::uint32_t Phase(RenderGraphRuntime::Segment a_segment) const
+		std::uint32_t Phase() const
 		{
 			if (fixedPhase)
 				return fixedPhase;
-			return a_segment == RenderGraphRuntime::Segment::ZPrepass ? 1u : 3u;
+			return segment == RenderGraphRuntime::Segment::ZPrepass ? 1u : 3u;
 		}
 
 	private:

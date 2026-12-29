@@ -1,12 +1,7 @@
-// The fullscreen vertex stage of ImageSpace's render-size steps (src/EnginePorts/ImageSpace, Spec::latchViewport).
-// The pass records the whole output as its render area. This stage draws a quad, two triangles, in the part of it the draw's
-// latch names, so a new dynamic-resolution ratio is a new latch value and never a new recording.
-// It covers the same pixels as a viewport of that size, and TEXCOORD0 runs from (0,0) to (1,1) across it, as the
-// fullscreen triangle's does across a viewport (ORGModuleServices/FullscreenVS.hlsl).
-//
-// The latch is the draw's OrgEngineConstantsAt (Common/OrgEngineConstants.hlsli); its Viewport holds the scale and offset
-// as fractions of the render area. ORG_VIEWPORT_LATCH_WORD is the push word of the latch's handle; the byte offset follows it.
-// The C++ side sets it from the pixel stage's resource list (ImageSpace.cpp, DescribeRaster).
+// The fullscreen vertex stage of ImageSpace's render-size steps (Spec::latchViewport). The pass's render area is the whole output, and
+// this quad covers the part of it that the draw's latch names, so a new dynamic-resolution ratio needs no new recording. Its pixels and
+// TEXCOORD0 are those of a viewport of that size. ORG_VIEWPORT_LATCH_WORD is the push word of the latch's handle, and the byte offset
+// follows it (ImageSpace.cpp, DescribeRaster).
 
 #if !defined(ORG_VIEWPORT_LATCH_WORD)
 #	error ORG_VIEWPORT_LATCH_WORD names the push word of the draw's constants latch
@@ -34,7 +29,6 @@ cbuffer OrgBindings : register(b0)
 	uint OrgViewportLatchOffset;
 };
 
-// OrgEngineConstantsAt's Viewport member: eight uints before it.
 static const uint kOrgViewportByteOffset = 32;  // Mirrors offsetof(ConstantsAt, viewport)
 
 struct FullscreenVSOutput

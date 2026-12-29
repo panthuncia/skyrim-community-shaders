@@ -2,30 +2,19 @@
 #	define COMPUTESHADER
 #endif
 #define PS_LINEAR_SHADOW_SAMPLER
-
-// Every handle this program reads, its own and its headers', comes from one table (ViewAtmosphere/MediumTableList.hlsli),
-// written by ViewAtmosphereVolume. The push block holds the shared constants, the table, the engine local shadows' latch, the
-// farthest depth's size, the grid the dispatch works on, the medium's parameters and the sun's shadow light.
-#define ORG_SHARED_CONSTANTS
-#define ORG_HEADER_RESOURCES
-#define VIEW_ATMOSPHERE_ORG_HANDLES
-#define VIEW_ATMOSPHERE_CONSTANT_DATA
 #define PS_CLOUD_TRANSPORT_EXTERN
-#include "Common/OrgResources.hlsli"
-#include "ViewAtmosphere/MediumTableList.hlsli"
+#include "ViewAtmosphere/MediumTable.hlsli"
 
-#define VIEW_ATMOSPHERE_TABLE_FIELD(N) uint OrgHandle_##N;
 struct ViewAtmosphereInjectTable
 {
 	VIEW_ATMOSPHERE_INJECT_TABLE(VIEW_ATMOSPHERE_TABLE_FIELD)
 };
-#undef VIEW_ATMOSPHERE_TABLE_FIELD
-// The engine local shadows are 4 LightLimitFix::LocalShadowData (448 bytes), read by offset.
+// 4 LightLimitFix::LocalShadowData (448 bytes), read by offset.
 struct ViewAtmosphereEngineShadows
 {
 	float4 Rows[28];
 };
-// Written by ViewAtmosphereVolume (FarthestDepthSize).
+// Mirrors FarthestDepthSize.
 struct ViewAtmosphereDepthPyramid
 {
 	uint Mips;
@@ -43,24 +32,8 @@ struct ViewAtmosphereDepthPyramid
 ORG_PUSH_BLOCK(VIEW_ATMOSPHERE_INJECT_PUSH(ORG_HANDLE))
 ORG_RESOURCE(LATCH, ViewAtmosphereInjectTable, MediumTable, 0)
 ORG_RESOURCE(LATCH, ViewAtmosphereDepthPyramid, DepthPyramid, 2)
-#define VIEW_ATMOSPHERE_TABLE_STATIC(N) static uint OrgHandle_##N = MediumTable.OrgHandle_##N;
 VIEW_ATMOSPHERE_INJECT_TABLE(VIEW_ATMOSPHERE_TABLE_STATIC)
-#undef VIEW_ATMOSPHERE_TABLE_STATIC
-// Declared by the headers, never read here.
-ORG_RESOURCE(UNREAD, Texture3D<float4>, ViewAtmosphereLuminance, 125)
-ORG_RESOURCE(UNREAD, Texture3D<float4>, ViewAtmosphereTransmittance, 126)
-ORG_RESOURCE(UNREAD, Texture2D<float4>, DepthTexture, 17)
-ORG_RESOURCE(UNREAD, Texture2D<float4>, TexSvLut, 62)
-ORG_RESOURCE(UNREAD, Texture3D<float4>, TexApLut, 63)
-ORG_RESOURCE(UNREAD, Texture2D<unorm float>, TexApShadow, 64)
-ORG_RESOURCE(UNREAD, Texture2D<float4>, TexSkyTail, 66)
-ORG_RESOURCE(UNREAD, TextureCube<float4>, TexVolCubeDepth, 67)
-ORG_RESOURCE(UNREAD, TextureCube<float4>, TexLightningReflection, 109)
-ORG_RESOURCE(UNREAD, Texture2D<float>, TexVolTr, 110)
-ORG_RESOURCE(UNREAD, Texture2D<float4>, TexVolLum, 111)
-ORG_RESOURCE(UNREAD, Texture2D<float4>, TexLightningChannels, 113)
-ORG_RESOURCE(UNREAD, TextureCube<float>, TexVolCubeTr, 114)
-ORG_RESOURCE(UNREAD, TextureCube<float4>, TexVolCubeLum, 115)
+// Declared by the headers, never read here, as those of MediumTable.hlsli.
 ORG_RESOURCE(UNREAD, TextureCube<float>, CloudSelfShadowTexture, 26)
 ORG_RESOURCE(UNREAD_LATCH, StrictLightDataValues, StrictLightData, 3)
 static uint FarthestDepthMips = DepthPyramid.Mips;
@@ -131,8 +104,7 @@ ORG_HEADER_SRV(TextureCube<float3>, MediumEnvironment, 31)
 #		include "LightLimitFix/LightLimitFix.hlsli"
 ORG_HEADER_SRV(Texture2DArray<float>, EngineLocalShadowMaps, 5)
 static ByteAddressBuffer OrgLatch_EngineLocalShadow = ResourceDescriptorHeap[OrgHandle_EngineLocalShadow];
-// One engine local shadow by index, read from the latch by offset, as the fog's scattering reads it. LocalShadowData is
-// 112 bytes: a float4x4 and three float4.
+// LocalShadowData is 112 bytes: a float4x4 and three float4.
 LightLimitFix::LocalShadowData EngineLocalShadowAt(uint a_index)
 {
 	return OrgLatch_EngineLocalShadow.Load<LightLimitFix::LocalShadowData>(OrgOffset_EngineLocalShadow + 112 * a_index);

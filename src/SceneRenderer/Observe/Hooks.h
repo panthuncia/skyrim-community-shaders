@@ -12,14 +12,12 @@ namespace RE
 namespace DCLF::Diagnostics
 {
 	/**
-	 * @brief Hook points where the main path announces what happened, for parity checks and the compatibility monitor to observe.
+	 * @brief Hook points where the main path announces what happened, for parity checks and the compatibility monitor. The main path reaches
+	 * diagnostics only through Observe(), Policy:: questions and these. It never reads a parity switch.
 	 *
-	 * The main path reaches diagnostics only through Observe(), Policy:: questions and these hook points. It never reads a parity switch.
-	 * Observers subscribe at Install, before DCLF's threads start, and the registry is read-only after that, so Notify takes no lock.
-	 * Notify costs one flag test while nothing observes the event. An observer runs on its Notify's thread and must not change what
-	 * the main path does. Such a change is a Policy question instead.
-	 * Switchable observers run only while SetSwitchableArmed has them on. The render thread flips them at frame start.
-	 * A recorder is an observer that has its events on only while it records (SetRecording).
+	 * Observers subscribe at Install, before DCLF's threads start, and the registry is read-only after that, so Notify takes no lock. An
+	 * observer runs on its Notify's thread and must not change what the main path does. Such a change is a Policy question. Switchable
+	 * observers run only while SetSwitchableArmed has them on, and a recorder only while it records (SetRecording).
 	 */
 	namespace Detail
 	{
@@ -35,10 +33,8 @@ namespace DCLF::Diagnostics
 		inline std::atomic<bool> recording{ false };
 		template <class Event>
 		inline std::vector<void (*)(const Event&)> recorders;
-		// Per event type with switchable observers. Sets its switchable flag and its armed flag.
 		inline std::vector<void (*)(bool)> switchableArms;
 
-		/** @brief Sets armed from the kinds of observers that are on. */
 		template <class Event>
 		void Rearm()
 		{
@@ -47,14 +43,13 @@ namespace DCLF::Diagnostics
 		}
 	}
 
-	/** @brief Whether anything observes Event. Test this first when the payload is costly to build. */
+	/** @brief Test this first when the payload is costly to build. */
 	template <class Event>
 	inline bool Armed()
 	{
 		return Detail::armed<Event>.load(std::memory_order_relaxed);
 	}
 
-	/** @brief Sends a_event to every observer of its type. */
 	template <class Event>
 	inline void Notify(const Event& a_event)
 	{
@@ -76,14 +71,14 @@ namespace DCLF::Diagnostics
 	{
 	};
 
-	/** @brief Announces an On event, for example Notify<ScenePoint::MirrorProbePoint>(). */
+	/** @brief For example Notify<ScenePoint::MirrorProbePoint>(). */
 	template <auto Point>
 	inline void Notify()
 	{
 		Notify(On<Point>{});
 	}
 
-	/** @brief Install only. a_observer runs at every hook point of Event. */
+	/** @brief Install only. */
 	template <class Event>
 	void Subscribe(void (*a_observer)(const Event&))
 	{
@@ -91,7 +86,7 @@ namespace DCLF::Diagnostics
 		Detail::armed<Event>.store(true, std::memory_order_relaxed);
 	}
 
-	/** @brief Install only. a_observer runs at every hook point of Event while the switchable observers are armed. */
+	/** @brief Install only. Runs while the switchable observers are armed. */
 	template <class Event>
 	void SubscribeSwitchable(void (*a_observer)(const Event&))
 	{
@@ -103,14 +98,14 @@ namespace DCLF::Diagnostics
 		Detail::switchableObservers<Event>.push_back(a_observer);
 	}
 
-	/** @brief Install only. a_recorder runs at every hook point of Event while SetRecording has it on. An event has one recorder's owner. */
+	/** @brief Install only. Runs while SetRecording has it on. An event has one recorder's owner. */
 	template <class Event>
 	void SubscribeRecorder(void (*a_recorder)(const Event&))
 	{
 		Detail::recorders<Event>.push_back(a_recorder);
 	}
 
-	/** @brief Turns Event's recorders on or off. A Notify under way on another thread may still reach them. Render thread. */
+	/** @brief Render thread. A Notify under way on another thread may still reach them. */
 	template <class Event>
 	void SetRecording(bool a_on)
 	{
@@ -118,21 +113,21 @@ namespace DCLF::Diagnostics
 		Detail::Rearm<Event>();
 	}
 
-	/** @brief Install only. a_observer runs at every On<Point> hook point while the switchable observers are armed. */
+	/** @brief Install only. Runs while the switchable observers are armed. */
 	template <auto Point>
 	void SubscribeSwitchable(void (*a_observer)(const On<Point>&))
 	{
 		SubscribeSwitchable<On<Point>>(a_observer);
 	}
 
-	/** @brief Arms or disarms every switchable observer. Render thread, frame start. */
+	/** @brief Render thread, frame start. */
 	inline void SetSwitchableArmed(bool a_on)
 	{
 		for (auto* arm : Detail::switchableArms)
 			arm(a_on);
 	}
 
-	/** @brief Install only. a_observer runs at every On<Point> hook point. */
+	/** @brief Install only. */
 	template <auto Point>
 	void Subscribe(void (*a_observer)(const On<Point>&))
 	{

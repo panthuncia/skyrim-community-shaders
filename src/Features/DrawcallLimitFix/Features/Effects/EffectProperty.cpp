@@ -1,4 +1,4 @@
-// The Effect port's property capture and shading row. Pure except for engine reads, made where Core holds the property.
+// Pure except for engine reads, made where Core holds the property.
 
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/Effects/EffectDescriptors.h"
@@ -15,7 +15,7 @@ namespace DCLF::Features::Effects
 {
 	namespace
 	{
-		/** @brief The particle light config of a_material's source texture, or null. The caller holds the material. */
+		/** @brief The source texture's, or null. The caller holds the material. */
 		const ::LightLimitFix::ParticleLightConfig* LightConfigOf(const RE::BSEffectShaderMaterial& a_material)
 		{
 			return globals::features::lightLimitFix.FindParticleLightConfig(a_material.sourceTexturePath.data());
@@ -30,6 +30,7 @@ namespace DCLF::Features::Effects
 			const auto* bytes = reinterpret_cast<const std::byte*>(material);
 			const auto pathAt = [&](std::size_t a_offset) { return *reinterpret_cast<const char* const*>(bytes + a_offset) != nullptr; };
 			a_capture.feature = (pathAt(0x70) ? kEffectHasSourcePath : 0u) | (pathAt(0x78) ? kEffectHasGreyscalePath : 0u);
+			a_capture.sourcePath = static_cast<const RE::BSEffectShaderMaterial*>(material)->sourceTexturePath;  // lifetime-ok: held by the caller
 			// An effect the engine lights itself gives none.
 			if (!a_capture.property.lightData)
 				if (const auto* config = LightConfigOf(*static_cast<const RE::BSEffectShaderMaterial*>(material)))  // lifetime-ok: held by the caller
@@ -39,7 +40,7 @@ namespace DCLF::Features::Effects
 
 	const void* EffectEmissive(const RE::BSShaderProperty& a_property)
 	{
-		// The engine (AE 105659) re-points emittanceColor as it does a Lighting property's emissiveColor.
+		// AE 105659 re-points emittanceColor as it does a Lighting property's emissiveColor.
 		return static_cast<const RE::BSEffectShaderProperty&>(a_property).emittanceColor;
 	}
 
@@ -72,20 +73,19 @@ namespace DCLF::Features::Effects
 
 	void SampleEffectShading(Api::MaterialPortShading& a_shading)
 	{
-		// As SetupGeometry (AE 107527) writes PropertyColor. Alpha is the material's base alpha times the fade node's currentFade.
-		// Free: the inputs are the property's record, taken in its write hooks; otherwise they are read here.
+		// SetupGeometry's (AE 107527) PropertyColor. Alpha is the material's base alpha times the fade node's currentFade.
 		const auto inputs = a_shading.inputs ? *a_shading.inputs : ReadShadingInputs(a_shading.property);
 		auto& row = a_shading.out;
 		auto& shading = row.shading;
 		shading.materialData[0] = shading.materialData[1] = 0.0f;
 		shading.materialData[2] = a_shading.member && inputs.hasMaterial ? inputs.materialAlpha : inputs.alpha;
-		// 1 picks the cloud light, as the engine's light choice (AE 107784) does for a kCloudLOD property. 0 picks the sun.
+		// As the engine's light choice (AE 107784).
 		const bool cloudLight = (inputs.flags & static_cast<std::uint64_t>(RE::BSShaderProperty::EShaderPropertyFlag::kCloudLOD)) != 0;
 		shading.materialData[3] = cloudLight ? 1.0f : 0.0f;
 		shading.emitColor[0] = inputs.hasEmissive ? inputs.emissive[0] : 1.0f;
 		shading.emitColor[1] = inputs.hasEmissive ? inputs.emissive[1] : 1.0f;
 		shading.emitColor[2] = inputs.hasEmissive ? inputs.emissive[2] : 1.0f;
-		// Linear Lighting converts it unless the pass maps greyscale to colour. The port draws no membrane.
+		// Unless the pass maps greyscale to colour.
 		if (const auto* space = a_shading.units.space; space && !(a_shading.pass & EffectFlag::GrayscaleToColor))
 			Integrations::LinearLighting::ToWorking(*space, shading.emitColor);
 		shading.ssrSpecular = 0.0f;

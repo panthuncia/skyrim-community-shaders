@@ -1,5 +1,3 @@
-// Tree LOD's report lines: its draws and two-phase cull, its mirror, and the depth commits' holes log, which is always on.
-
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/Diagnostics/TreeLodEvents.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodMirror.h"
@@ -24,7 +22,6 @@ namespace DCLF::Features::TreeLod
 					a_missed.shapeSlots, a_missed.bufferSlots);
 		}
 
-		/** @brief The cull's line (newline-terminated): in view, drawn by phase 1, occluded by the last frame's HZB, brought back by the rebuilt one. */
 		void CullLine(TreeLodCounts& a_counts, std::string& a_text)
 		{
 			if (const auto frames = a_counts.frames.exchange(0, std::memory_order_relaxed)) {
@@ -39,7 +36,6 @@ namespace DCLF::Features::TreeLod
 			}
 		}
 
-		// The draws' async work: the depth commits' uploads since the last report, and its two-phase cull.
 		void DrawsText(std::string& a_text)
 		{
 			const auto* impl = Diagnostics::DrawsView::Find();
@@ -58,22 +54,17 @@ namespace DCLF::Features::TreeLod
 				CullLine(*counts, a_text);
 		}
 
-		/** @brief The mirror's line (newline-terminated) and its counters' reset. */
-		std::string MirrorLine(Mirror& a_mirror)
-		{
-			const auto s = a_mirror.TakeStats();
-			return fmt::format("[DCLF] tree LOD mirror: {} shapes, {} instances; {} adds, {} removes ({} off the render thread); {} groups drawn by the rule where the engine keeps hidden records\n",
-				a_mirror.Size(), a_mirror.InstanceCount(), s.adds, s.removes, TakeOffThread(), s.intended);
-		}
 		void MirrorText(std::string& a_text)
 		{
-			a_text += MirrorLine(RenderMirror());
+			auto& mirror = RenderMirror();
+			const auto s = mirror.TakeStats();
+			a_text += fmt::format("[DCLF] tree LOD mirror: {} shapes, {} instances; {} adds, {} removes ({} off the render thread); {} groups drawn by the rule where the engine keeps hidden records\n",
+				mirror.Size(), mirror.InstanceCount(), s.adds, s.removes, TakeOffThread(), s.intended);
 		}
 	}
 
 	void RegisterReport(Api::InstallContext& a_context)
 	{
-		// Printed where Core printed them, to keep the report order.
 		a_context.RegisterReportLines({ .name = "tree-lod draws", .point = Api::ReportPoint::AsyncWorkFamilies, .text = &DrawsText });
 		a_context.RegisterReportLines({ .name = "tree-lod mirror", .point = Api::ReportPoint::SceneFrame, .text = &MirrorText });
 		// The depth commits' holes (TreeLodTables.cpp's commit hook), logged whatever the observers.

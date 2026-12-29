@@ -6,11 +6,9 @@
 #include <string_view>
 
 /**
-* @brief The scene path's rule on engine reads, and the gaps in it.
-*
-* Engine memory is read only inside a write hook, on the writer's thread, where the engine keeps the objects alive; everything downstream reads CS's
-* records. Only a miss's message (Describe) reads it elsewhere. A value the records should hold and don't is a miss, counted here by kind.
-*/
+ * @brief The scene path reads engine memory only inside a write hook, on the writer's thread, where the engine keeps the objects alive.
+ * Everything downstream reads CS's records. A value they should hold and don't is a miss, and only its message (Describe) reads the engine.
+ */
 namespace RE
 {
 	class NiAVObject;
@@ -18,7 +16,7 @@ namespace RE
 
 namespace SceneRenderer::Engine::LiveReads
 {
-	/** @brief Marks a write hook's dispatch on this thread: the engine reads inside it are on the writer's thread. */
+	/** @brief Marks a write hook's dispatch on this thread. */
 	class HookScope
 	{
 	public:
@@ -28,7 +26,6 @@ namespace SceneRenderer::Engine::LiveReads
 		HookScope& operator=(const HookScope&) = delete;
 	};
 
-	/** @brief Whether this thread is inside a write hook's dispatch. */
 	bool InHook() noexcept;
 
 	/** @brief For state that no write hook may wait for: with CS_DCLF_MIRROR_STRICT a hook that takes it ends the process. */
@@ -61,28 +58,18 @@ namespace SceneRenderer::Engine::LiveReads
 		kCount
 	};
 
-	/**
-	* @brief A miss at a_site for a_key (an address, never followed): counted, the first few logged. Under CS_DCLF_MIRROR_STRICT=1
-	* the game stops here, so a coverage gap fails the run. Any thread.
-	*/
+	/** @brief Any thread. a_key is never followed. The first few are logged. With CS_DCLF_MIRROR_STRICT the game stops here. */
 	void NoteMiss(Miss a_site, const void* a_key);
 
 	/** @brief Whether the next miss is logged or fatal: a caller then names its object (a diagnostic read) for NoteMissNamed. */
 	bool DescribesMiss(Miss a_site) noexcept;
 
-	/**
-	* @brief A diagnostic name for a held object at a miss: a_where, its name and class, its nearest reference, and its chain up to the
-	* root (whether that is the world root). Reads engine memory outside a hook: only for a logged or fatal miss.
-	*/
+	/** @brief Names a held object at a miss. Reads engine memory outside a hook, so only for a logged or fatal miss. */
 	std::string Describe(const RE::NiAVObject* a_object, std::string_view a_where);
 
-	/** @brief NoteMiss, with a_what naming the object and where the miss was (from the caller, when DescribesMiss). */
 	void NoteMissNamed(Miss a_site, const void* a_key, std::string_view a_what);
 
-	/**
-	* @brief NoteMiss, naming the object with a_describe() only when the miss is logged or fatal. The description reads engine memory, so
-	* it is a diagnostic: only the first few misses, and the strict run's one, pay it.
-	*/
+	/** @brief NoteMiss, naming the object with a_describe() only when the miss is logged or fatal. */
 	template <class F>
 	void NoteMiss(Miss a_site, const void* a_key, F&& a_describe)
 	{

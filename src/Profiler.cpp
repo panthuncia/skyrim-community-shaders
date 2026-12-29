@@ -84,17 +84,12 @@ void Profiler::PushSkipSamples()
 	for (const auto& name : std::span(skipped.names).first(skipped.count)) {
 		auto it = knownTimerIndex.find(name);
 		// A render graph pass's samples arrive late and in bursts, so one still waiting means it ran.
-		if (it == knownTimerIndex.end() || ExternalPending(name))
+		if (it == knownTimerIndex.end() || std::ranges::any_of(pendingExternal, [&](const auto& a_frame) { return a_frame.second.contains(name); }))
 			continue;
 		// lastSampleFrame stays, so a pass that is always skipped still retires.
 		knownTimers[it->second].gpu.PushSample(0.0f);
 	}
 	skipped.count = 0;
-}
-
-bool Profiler::ExternalPending(const std::string& a_name) const
-{
-	return std::ranges::any_of(pendingExternal, [&](const auto& a_frame) { return a_frame.second.contains(a_name); });
 }
 
 void Profiler::AddExternalSample(std::string_view a_name, float a_gpuMs, uint64_t a_frame)
@@ -138,10 +133,8 @@ bool Profiler::CollectExternalFrames(std::unordered_map<std::string, float>& act
 {
 	if (pendingExternal.empty())
 		return false;
-	// A render frame settles once samples of kExternalSettleFrames later frames arrived: the GPU finishes a queue's work in order,
-	// and the margin covers the sources finishing on their own schedules. The last frames before timing stops wait until it
-	// resumes. Should the frame number ever run backwards, frames above it would never settle, so past kMaxExternalFrames
-	// waiting frames the oldest settle regardless.
+	// A frame settles once samples of kExternalSettleFrames later ones arrived, a margin for sources that finish on their own schedules.
+	// Past kMaxExternalFrames the oldest settle regardless, or frames above a number that ran backwards never would.
 	const uint64_t newest = pendingExternal.rbegin()->first;
 	bool collected = false;
 	while (!pendingExternal.empty()) {
@@ -198,8 +191,7 @@ void Profiler::CollectResults()
 
 void Profiler::LogResultsIfRequested()
 {
-	// CS_PROFILER_LOG=<frames>: log the rolling averages every that many collected frames, for runs where
-	// the menu cannot be read (automated validation, comparing two configurations from their logs).
+	// CS_PROFILER_LOG=<frames>: the rolling averages every that many collected frames, for automated runs.
 	static const uint64_t interval = Switches::Number("CS_PROFILER_LOG");
 	if (interval == 0 || collectedFrames - lastLoggedFrame < interval)
 		return;

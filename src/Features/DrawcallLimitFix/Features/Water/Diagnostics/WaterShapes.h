@@ -1,14 +1,11 @@
 #pragma once
 
-// The diagnostic capture's water shapes: every water shape DCLF tracks, and why one was not drawn. It answers "this water is missing":
-// - The water census (Scene/WaterSceneCensus.cpp) samples every tracked shape at each walk's end: where it hangs, its nearest
-//   app-culled ancestor, the LOD gate that marks an ancestor, and Core's verdict, slot, veto, wait and residency.
-// - At the window's end the main view's visibility words for the shapes' slots are copied to the host. The
-//   colour segment writes a water object's word with the test that dropped it (BuildDrawsCS's deferred range block). The CPU repeats
-//   the frustum test with the colour latch and the frame's placement rows.
-// - The LOD gates' record (Features/Lod/LodGateTrace.h) says whether the gate holding a shape's block was still open.
-// The words say what DCLF's water ranges culled, not what the mask or the surface draws then left on the screen.
-// Off, each call costs one relaxed load. In every build.
+// The diagnostic capture's water shapes: every water shape DCLF tracks, and why one was not drawn.
+// - The census samples each shape at every walk's end: where it hangs, what hides it, and Core's verdict.
+// - At the window's end the main view's visibility words are copied to the host. The colour segment writes a water object's word with the
+//   test that dropped it (BuildDrawsCS), and the CPU repeats the frustum test.
+// - Features/Lod/LodGateTrace.h says whether the gate holding a shape's block was still open.
+// The words don't say what the mask or the surface left on the screen. While off, each call costs one relaxed load.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <atomic>
@@ -29,13 +26,12 @@ namespace DCLF::Features::Water::Shapes
 		inline std::atomic<bool> recording{ false };
 	}
 
-	/** @brief True while a capture's window records. Any thread; a relaxed load. */
+	/** @brief Any thread; a relaxed load. */
 	inline bool Active() { return Detail::recording.load(std::memory_order_relaxed); }
 
-	/** @brief Starts a recording, dropping an earlier one, and the LOD gates' record with it. Any thread. */
+	/** @brief Drops an earlier recording and the LOD gates' record. Any thread. */
 	void Begin();
 
-	/** @brief Where a shape hangs (WaterSceneCensus.cpp's placements). */
 	enum class Placement : std::uint8_t
 	{
 		Tile,          // Unified Water's distant tiles
@@ -45,7 +41,7 @@ namespace DCLF::Features::Water::Shapes
 		Count
 	};
 
-	/** @brief One tracked shape at a walk's end. The names point into the mirror's records and are read during NoteWalk only. */
+	/** @brief One tracked shape at a walk's end. The names are read during NoteWalk only. */
 	struct Sample
 	{
 		const void* geometry = nullptr;

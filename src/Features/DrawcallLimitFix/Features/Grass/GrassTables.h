@@ -2,8 +2,6 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// Grass's GPU tables, cull programs and count readbacks, held with the scene's tables.
-
 #include "Features/DrawcallLimitFix/Features/Grass/Grass.h"
 #include "Features/DrawcallLimitFix/Features/Grass/GrassLayout.h"
 #include "GrassShared/GrassFrame.h"
@@ -44,7 +42,7 @@ namespace DCLF::Features::Grass
 	inline constexpr std::uint32_t kGrassCullConstantWords = sizeof(GrassCullConstants) / 4;
 	static_assert(kGrassCullConstantWords == 16);
 
-	// One thread per draw slot (bucket * 3 + tier). The colour mode only counts the slots of each colour program.
+	// One thread per draw slot. The colour mode only counts the slots of each colour program.
 	inline constexpr const char* kGrassArgsShader = "DrawcallLimitFix/Features/Grass/GrassArgsCS.hlsl";
 	inline constexpr std::uint32_t kGrassArgsGroup = 64;
 	inline constexpr std::uint32_t kArgsPhaseOne = 1, kArgsPhaseTwo = 2, kArgsColour = 3;
@@ -56,7 +54,7 @@ namespace DCLF::Features::Grass
 	inline constexpr std::uint32_t kGrassArgsConstantWords = sizeof(GrassArgsConstants) / 4;
 	static_assert(kGrassArgsConstantWords == 8);
 
-	// One thread per place in the light table, over the visible instances of both cull phases.
+	// One thread per place in the light table.
 	inline constexpr const char* kGrassLightingShader = "DrawcallLimitFix/Features/Grass/GrassLightingCS.hlsl";
 	inline constexpr std::uint32_t kGrassLightingGroup = 64;
 	struct GrassLightingConstants
@@ -68,7 +66,6 @@ namespace DCLF::Features::Grass
 	inline constexpr std::uint32_t kGrassLightingConstantWords = sizeof(GrassLightingConstants) / 4;
 	static_assert(kGrassLightingConstantWords == 12);
 
-	// One group per mesh slot copies the mesh's indices into the index arena, every frame before the draws.
 	inline constexpr const char* kGrassIndicesShader = "DrawcallLimitFix/Features/Grass/GrassIndicesCS.hlsl";
 	struct GrassIndicesConstants
 	{
@@ -77,7 +74,7 @@ namespace DCLF::Features::Grass
 	inline constexpr std::uint32_t kGrassIndicesConstantWords = sizeof(GrassIndicesConstants) / 4;
 	static_assert(kGrassIndicesConstantWords == 4);
 
-	/** @brief Cull counts read back per run region, on the graph host's thread. Only under CS_DCLF_STATS, which also gives the shaders GRASS_STATS. */
+	/** @brief Read back on the graph host's thread, only under CS_DCLF_STATS, which also gives the shaders GRASS_STATS. */
 	struct GrassCounts
 	{
 		std::shared_ptr<org::RunReadback> readback;  // one draws header per stable run
@@ -86,46 +83,43 @@ namespace DCLF::Features::Grass
 		std::atomic<std::uint64_t> phaseOneDraws{ 0 }, phaseTwoDraws{ 0 }, colourDraws{ 0 }, pbrDraws{ 0 };
 	};
 
-	/**
-	 * @brief Grass's GPU tables. Render thread, except for the handles.
-	 */
+	/** @brief Render thread, except for the handles. */
 	struct GrassTables
 	{
 		Draws::Versioned instances, owners, frame, visible, shapes, buckets, meshes;
-		// Every mesh's R16 indices at its MeshRow::firstIndex, the index buffer the draws bind, in units of kArenaUnitIndices. A new
-		// version needs no copy of the old one: GrassIndicesCS writes all of it each frame before the draws.
+		// The index buffer the draws bind, in units of kArenaUnitIndices. A new version needs no copy, since GrassIndicesCS writes all of it each
+		// frame.
 		Draws::Versioned indexArena;
 		std::array<org::services::FilledVersion, 5> filled;  // instances, owners, shapes, buckets, meshes
 		std::shared_ptr<org::Buffer> draw, draws, light;
 		RenderGraph::BufferRef drawRef, lightRef;
-		org::OwnedDescriptorBinding wrapSampler;  // DrawRow::wrapSampler, made at the first draw row
+		org::OwnedDescriptorBinding wrapSampler;
 		std::shared_ptr<const ComputeProgram> cull, args, copyIndices, lighting;
 		std::atomic<bool> ready{ false };
 		std::shared_ptr<GrassCounts> counts;
-		// The wind time the last render drew and the one before it, stepped once per render (timeFrame), so a second depth commit in
-		// the same render sends the same pair.
+		// Stepped once per render (timeFrame), so a second depth commit in it sends the same pair.
 		float timeBase = 0.0f, prevTimeBase = 0.0f;
 		std::uint32_t timeFrame = ~0u;
 		GrassShared::WindFrame wind;         // stepped with them
-		bool windy = false;                  // wind is in use
+		bool windy = false;
 		std::uint64_t relocationCursor = 0;  // GpuTextures::RelocatedViews
-		float emissiveScale = 1.0f;          // what the True PBR rows' own emissive scale is multiplied by (SceneRenderer::EmissiveUnits)
+		float emissiveScale = 1.0f;          // times the True PBR rows' own (SceneRenderer::EmissiveUnits)
 		std::vector<std::uint32_t> unbound;
-		// Slot counts as of the last commit that fit. An outgrown commit draws these until growth is adopted.
+		// As of the last commit that fit. An outgrown commit draws these.
 		std::uint32_t sentInstanceSlots = 0, sentShapeSlots = 0, sentBucketSlots = 0;
-		std::uint32_t arenaWaiting = 0;  // the meshes without room in the index arena at the last commit that fit
+		std::uint32_t arenaWaiting = 0;  // the meshes without room at the last commit that fit
 		// Since the last report.
 		std::uint64_t uploads = 0, shapesSent = 0, bucketsSent = 0, unboundBuckets = 0, outgrown = 0;
 	};
 
-	// Words posted with the revision's inputs, so the tables can grow to the mirror's slot counts.
+	// Posted with the revision's inputs, so the tables can grow to the mirror's slot counts.
 	inline constexpr std::uint32_t kInstanceSlotsInput = 0, kShapeSlotsInput = 1, kMeshSlotsInput = 2, kArenaIndicesInput = 3, kInputWords = 4;
 	inline constexpr std::uint32_t kArenaUnitIndices = 2;  // the arena is made of 32-bit words
 
-	/** @brief Null before the scene's tables are made, or without them. */
+	/** @brief Null without the scene's tables. */
 	GrassTables* TablesOf(const Draws::SceneBuffers& a_scene);
 	std::shared_ptr<GrassTables> SharedTablesOf(const Draws::SceneBuffers& a_scene);
 	Api::SceneResourcesId TablesId();
-	/** @brief The spawn fade's clock as the frame's globals took it: the engine's frame times summed over the game updates. */
+	/** @brief The engine's frame times summed over the game updates, from the frame's globals. */
 	float TakenFadeClock();
 }

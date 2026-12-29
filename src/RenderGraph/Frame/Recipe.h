@@ -16,73 +16,67 @@ namespace org
 }
 
 /**
-* @brief The recipe: CS's frame as a fixed, ordered list of stages, one recipe per frame kind. The table is in Frame/RecipeTable.h.
+* @brief CS's frame as a fixed, ordered list of stages, one recipe per frame kind (Frame/RecipeTable.h). Recipe order is pass order. A check
+* proves that every resource a pass reads is written earlier, comes from the previous frame, or from outside the graphs. It
+* reads the schedules of the graphs as built.
 *
-* Recipe order is pass order. A check proves every resource a pass reads is written earlier in the recipe, or comes from the
-* previous frame or from outside the graphs. A CS stage is one revision-driven epoch with one ticket a frame.
-* A pass's order in its stage is its step, then its order key. The check reads each epoch's schedule as its graph was built,
-* so what is printed and checked is what the frames run.
-* The header stays free of ORG includes.
+* Keep this header free of ORG includes.
 */
 namespace RenderGraph::Frame::Recipes
 {
-	/** @brief The world recipe's stages, in frame order. */
+	/** @brief The world recipe's stages, in frame order. Those without "CS:" are the scene renderer's. */
 	enum class StageId : std::uint8_t
 	{
-		Shadows,      // Drawcall Limit Fix's shadow views and Skylighting's occlusion
-		PreDepth,     // CS: the face tint, the reflection faces' sky, the water effects, the shadow clears DCLF does not host, the EarlyPrepass clients, the main depth's clear DCLF's Z-prepass does not host
-		Depth,        // Drawcall Limit Fix's Z-prepass and first-person depth
-		PreMain,      // CS: the depth copy, Terrain Blending, the shadow mask, light culling, the Prepass clients and the main pass's sky
-		Opaque,       // Drawcall Limit Fix's main opaque pass
-		Deferred,     // CS: deferred+water: the deferred passes and the composite, the water mask, the RenderWorld scopes, the water and its blend
-		Forward,      // Drawcall Limit Fix's forward pass
-		Sun,          // CS: the precipitation, under water the water, the sun's occlusion query (the first person's query is post+UI's)
-		FirstPerson,  // Drawcall Limit Fix's first-person colour
-		Ui,           // CS: post+UI, in every frame kind: in world frames the post chain, the upscaler's evaluate and the depth upscale first. HDR output keeps its own ticket
+		Shadows,      // the shadow views and Skylighting's occlusion
+		PreDepth,     // CS: the frame's start, the EarlyPrepass clients and the clears that DCLF does not host
+		Depth,        // the Z-prepass and first-person depth
+		PreMain,      // CS: the depth copy, Terrain Blending, the Prepass clients and the main pass's sky
+		Opaque,       // the main opaque pass
+		Deferred,     // CS: the deferred passes, the composite and the water
+		Forward,      // the blended objects
+		Sun,          // CS: the precipitation, the sun's occlusion query, and the water when under it
+		FirstPerson,  // the first person's colour
+		Ui,           // CS: post and UI, in every frame kind
 		Count
 	};
-	// The table (RecipeTable.h) lists the stages in this order.
 	inline constexpr std::uint32_t kStages = static_cast<std::uint32_t>(StageId::Count);
 
-	/** @brief Who owns a stage's work. */
 	enum class Owner : std::uint8_t
 	{
-		Cs,        // a CS stage: one revision-driven epoch, recorded per description and frame slot, one ticket
-		Fragment,  // a fragment source's own graphs (Drawcall Limit Fix's), recorded off the frame and adopted as its fragment
+		Cs,        // one revision-driven epoch, recorded per description and frame slot
+		Fragment,  // the scene renderer's own graphs, recorded off the frame and adopted as its fragment
 	};
 
 	/** @brief "pre-main". */
 	const char* StageName(StageId a_stage);
 
-	/** @brief One epoch of the world recipe at its stage's place in the frame. */
 	struct PositionedEpoch
 	{
 		std::uint32_t epoch = 0;
 		StageId stage = StageId::Count;
 		Owner owner = Owner::Cs;
 	};
-	/** @brief Every epoch of the world recipe's stages with its stage. HDR output and frame generation are left out. Any thread, after init. */
+	/** @brief Every epoch of the world recipe. Any thread, after init. */
 	std::vector<PositionedEpoch> PositionedEpochs();
 
-	/** @brief Whether kind a_kind's recipe has CS stage a_segment. a_capture means a frozen world's capture frame. */
+	/** @brief a_capture means a frozen world's capture frame. */
 	bool KindHas(Kind a_kind, bool a_capture, SegmentId a_segment);
-	/** @brief What changes between two kinds' recipes (empty when it is the same recipe), for the frame-kind switch's log line. */
+	/** @brief For the log. Empty when both kinds have the same recipe. */
 	std::string DiffKinds(Kind a_from, bool a_fromCapture, Kind a_to, bool a_toCapture);
 
-	/** @brief An epoch graph's schedule as it was built: its split for a_epoch, or its whole executable. Null before one is selected. */
+	/** @brief An epoch graph's schedule as it was built. Null before one is selected. */
 	std::shared_ptr<const org::ScheduleTrace> TraceEpochGraph(org::RenderGraph& a_graph, std::uint32_t a_epoch);
 
-	/** @brief Whether the recipe check reads epoch a_epoch's schedule. Any thread, after init. */
+	/** @brief Whether the check reads this epoch's schedule. Any thread, after init. */
 	bool Traced(std::uint32_t a_epoch);
 
-	/** @brief On the build thread, checks the recipe with a new build in place before it attaches. A bad read order stops development builds early.
-	*  Only once a whole check has seen every epoch's build. */
+	/** @brief On the build thread: checks a new build before it attaches, once every epoch has a build. A bad read order stops development builds. */
 	void Accept(std::uint32_t a_epoch, const std::shared_ptr<const org::ScheduleTrace>& a_trace);
 
-	/** @brief Records an epoch's schedule as a build made it. The build manager calls it at attach. Any thread. */
+	/** @brief The build manager calls it at attach. Any thread. */
 	void NoteTrace(std::uint32_t a_epoch, std::uint64_t a_generation, std::shared_ptr<const org::ScheduleTrace> a_trace);
 
-	/** @brief One epoch of the world recipe with its newest schedule, null before its build. */
+	/** @brief trace is null before the epoch's build. */
 	struct StageTrace
 	{
 		std::uint32_t epoch = 0;
@@ -90,10 +84,9 @@ namespace RenderGraph::Frame::Recipes
 		Owner owner = Owner::Cs;
 		std::shared_ptr<const org::ScheduleTrace> trace;
 	};
-	/** @brief Every epoch of the world recipe in frame order, with the schedule its graph runs. Any thread, after init. */
+	/** @brief The world recipe's epochs in frame order. Any thread, after init. */
 	std::vector<StageTrace> StageTraces();
 
-	/** @brief At Renderer::Begin, has the recipe rechecked and printed on the shared executor when an epoch runs a build not seen yet.
-	*  A read whose only producers come later in the frame is a mismatch. */
+	/** @brief At Renderer::Begin: rechecks and prints the recipe on the shared executor when an epoch runs a new build. */
 	void Check(org::GraphHost& a_host);
 }

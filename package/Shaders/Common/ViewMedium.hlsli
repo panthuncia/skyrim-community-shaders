@@ -8,13 +8,12 @@
 #endif
 
 #ifdef MEDIUM_COMPOSITE
-// The composite's ORG build reads it by its handle (ViewAtmosphere/Composite.cs.hlsl).
 ORG_HEADER_SRV(Texture2D<float4>, TexMediumCloudDepth, 41)
 #elif defined(DCLF_BINDLESS)
 // DCLF's pixel object rows hold t116, so its draws read the cloud depth at t105.
 Texture2D<float4> TexMediumCloudDepth : register(t105);
 #elif defined(ORG_HEADER_RESOURCES)
-// An ORG engine draw family reads it by the handle its includer declares (Common/PhysicalSkyOrgHandles.hlsli).
+// The includer declares the handle (Common/PhysicalSkyOrgHandles.hlsli).
 ORG_HEADER_SRV(Texture2D<float4>, TexMediumCloudDepth, 116)
 #else
 Texture2D<float4> TexMediumCloudDepth : register(t116);
@@ -96,8 +95,7 @@ namespace ViewMedium
 		float3 luminance = medium.luminance;
 #if defined(PHYSICAL_SKY) && defined(MEDIUM_COMPOSITE)
 		if (SharedData::physSkyData.lightningColorIntensity.w > 0.0) {
-			const float2 uv = FrameBuffer::GetDynamicResolutionAdjustedScreenPosition(screenUV);
-			const float4 channel = PhysSky::TexLightningChannels.SampleLevel(samplerState, uv, 0);
+			const float4 channel = PhysSky::TexLightningChannels.SampleLevel(samplerState, FrameBuffer::GetDynamicResolutionAdjustedScreenPosition(screenUV), 0);
 			const float distance = channel.a * 1000.0 / GAME_UNIT_TO_M;
 			if (distance > 0.0 && (fullCloudRay || distance < length(position)))
 				luminance += channel.rgb * SampleHeightMedium(normalize(position) * distance, screenUV, samplerState).transmittance;

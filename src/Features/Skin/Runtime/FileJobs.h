@@ -18,7 +18,7 @@ namespace SkinFiles
 	/** @brief Any thread. Post for a job that writes a player's file: the game's exit waits for it (Util::FileLane::FinishSaves). */
 	void PostSave(std::function<void()> a_job);
 
-	/** @brief Any thread. Counts the caches' finished loads. Who waits for one asks again when this changes. */
+	/** @brief Any thread. Counts the caches' finished loads, so who waits for one knows when to ask again. */
 	std::uint64_t FinishedLoads();
 	void NoteFinishedLoad();
 
@@ -30,7 +30,7 @@ namespace SkinFiles
 		std::atomic<bool> done{ false };
 	};
 
-	/** @brief What a_read makes of each file, read by jobs. One thread side owns a cache; only the loads are shared with the worker. */
+	/** @brief What a_read makes of each file. One thread side owns a cache; only the loads are shared with the worker. */
 	template <class T>
 	class Cache
 	{
@@ -81,8 +81,8 @@ namespace SkinFiles
 	private:
 		struct Entry
 		{
-			std::shared_ptr<Load<T>> next;   // the newest read, maybe still under way
-			std::shared_ptr<Load<T>> shown;  // the newest finished one
+			std::shared_ptr<Load<T>> next;   // the newest read
+			std::shared_ptr<Load<T>> shown;  // the newest finished read
 			std::uint64_t reloads = 0;
 		};
 

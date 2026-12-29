@@ -6,8 +6,6 @@
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/LatePoses/LatePoseOverrides.h"
 
-// Frame values and frame data report lines.
-
 namespace DCLF::Reports
 {
 	std::string FrameValuesLine()
@@ -22,7 +20,7 @@ namespace DCLF::Reports
 			"{:.1f} runs ({:.1f} KB) sent; {:.0f} us sampling, {:.0f} us sending, at most {} us",
 			c.frames, c.sampled / n, c.settled / n, c.seeded / n, c.rowsChanged / n, c.skins / n, c.paletteRowsChanged / n, c.shadingSampled / n, c.shadingChanged / n,
 			c.wetnessChanged / n, c.runs / n, c.bytes / n / 1024.0, c.sampleUs / n, c.uploadUs / n, c.maxTotalUs);
-		// The scatter's staging: what Kick reserved for each upload, and the job's time writing the rows into it.
+		// What Kick reserved for each upload, and the job's time writing the rows into it.
 		line += fmt::format("; staging: {:.1f} MB reserved and {:.0f} us writing a frame", c.stagingReserved / n / (1024.0 * 1024.0),
 			c.stagingWriteUs / n);
 		line += fmt::format(", overflow {:.1f} MB ({} uploads wrote there, {} reserved the bound themselves)", c.overflowBytes / (1024.0 * 1024.0), c.overflowUploads,
@@ -40,7 +38,7 @@ namespace DCLF::Reports
 		if (c.stillRows || c.stillBlocks || c.staleBlocks || c.aheadUploads || c.heldBack)
 			line += fmt::format("; {} rows and {} palette blocks drawn still (repeats), {} still entries of retired blocks dropped, {} uploads sent a later ticket's rows, {} held a later ticket's back",
 				c.stillRows, c.stillBlocks, c.staleBlocks, c.aheadUploads, c.heldBack);
-		// Growth: rows waiting for a bigger version of their buffer, and shading field values waiting for a pool row.
+		// Rows waiting for a bigger version of their buffer, and shading field values waiting for a pool row.
 		if (c.rowsPastVersion || c.fieldsHeld)
 			line += fmt::format("; held back past the versions: {} rows, {} field values (summed over uploads)", c.rowsPastVersion, c.fieldsHeld);
 		if (c.blendRows || c.blendBlocks || c.blendMade)
@@ -53,10 +51,8 @@ namespace DCLF::Reports
 				"; class blocks expanded per render: {:.1f} blocks ({:.0f} rows) a frame, {:.1f} kept unchanged a frame, {} expanded by repeat "
 				"renders, {:.0f} us a frame",
 				c.heldExpanded / n, c.heldExpandedRows / n, c.heldSkipped / n, c.heldRepeats, c.heldUs / n);
-		// Late poses. Hidden nodes found, and the plans and rows they shrank.
 		if (const auto late = LatePoses::TakeReport(); !late.empty())
 			line += "; " + late;
-		// The placement deltas the producers applied onto their kept set.
 		if (c.plansApplied)
 			line += fmt::format("; {} placement plans applied ({} resets, {:.1f} items a plan)", c.plansApplied, c.planResets, static_cast<double>(c.planItems) / static_cast<double>(c.plansApplied));
 		if (auto& s = Diagnostics::DrawsState::Get().frameValues; s.shadingChecks) {
@@ -65,7 +61,7 @@ namespace DCLF::Reports
 			s.shadingChecks = s.shadingUnsampled = 0;
 			s.shadingFirst.clear();
 		}
-		// What the upload gathered for each buffer, built-in row sets then registered row sets.
+		// The built-in row sets, then the registered ones.
 		line += "\n[DCLF] frame values' buffers:";
 		const auto buffers = FrameValues::Get().TakeBufferStats();
 		for (std::size_t b = 0; b < buffers.size(); ++b)

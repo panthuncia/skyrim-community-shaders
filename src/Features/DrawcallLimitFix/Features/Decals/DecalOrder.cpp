@@ -1,5 +1,4 @@
-// Keeps decals in the engine's draw order and gives each one an ordinal. Scene lane.
-// Keys come from the scene mirror's parent chains, so no frame lists are needed.
+// Keeps decals in the engine's draw order. Keys come from the scene mirror's parent chains. Scene lane.
 
 #include "Features/DrawcallLimitFix/Features/Decals/DecalOrder.h"
 #include "Features/DrawcallLimitFix/Features/Decals/Decals.h"
@@ -14,7 +13,7 @@ namespace DCLF::Features::Decals
 {
 	namespace
 	{
-		// Exact RTTI match, because the decal node's OnVisible is what matters, not its base class.
+		// Exact, because the decal node's OnVisible is what matters, not its base class.
 		bool IsDecalNode(const Api::MirroredNode& a_node)
 		{
 			return a_node.rtti == DecalNodeRtti();
@@ -36,7 +35,7 @@ namespace DCLF::Features::Decals
 			return ~0u;
 		}
 
-		// The visit path from the scene root down, or false and no path when the mirror lacks a node on it. Within one reference this matches the engine's registration order exactly.
+		// The visit path from the scene root down, or false when the mirror lacks a node on it. Within one reference it is the engine's registration order.
 		bool SceneKeyOf(const Api::CoordinatorComponentContext& a_context, const void* a_geometry, OrderKey& a_out)
 		{
 			static const REL::Relocation<const RE::NiRTTI*> orderedNode{ RE::BSOrderedNode::Ni_RTTI };
@@ -73,7 +72,7 @@ namespace DCLF::Features::Decals
 			}
 			return nullptr;
 		}
-		// Within a chain, a later registration draws earlier because RegisterPass prepends. The object id breaks ties.
+		// A later registration draws earlier, because RegisterPass prepends. The object id breaks ties.
 		bool DrawnBefore(const OrderedDecal& a_a, const OrderedDecal& a_b)
 		{
 			if (a_a.chain != a_b.chain)
@@ -107,7 +106,7 @@ namespace DCLF::Features::Decals
 			return ordered;
 		}
 
-		// Re-keys the changed decals. Every kept decal under the same decal node is re-keyed too, since their array places shift together.
+		// Also every kept decal under the same decal node, since their places shift together.
 		void RekeyChanged(DecalOrder& a_order, const Api::CoordinatorComponentContext& a_context)
 		{
 			auto& kept = a_order.kept;
@@ -184,8 +183,6 @@ namespace DCLF::Features::Decals
 
 		void OrderDecals(const Api::CoordinatorComponentContext& a_context)
 		{
-			// The engine draws a decal chain in reverse registration order. A decal's key is taken when it joins,
-			// and a change re-keys only the decals it names.
 			auto& order = a_context.State<DecalOrder>();
 			if (!order.decalsRebuild && order.decalsChanged.empty())
 				return;
@@ -236,7 +233,7 @@ namespace DCLF::Features::Decals
 		void Rewritten(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot, const Api::SlotRewrite& a_rewrite)
 		{
 			auto& order = a_context.State<DecalOrder>();
-			// A rewritten decal may have moved in the scene graph, or have other ranges now, which its slot count follows.
+			// It may have moved in the scene graph, or have other ranges now, which its slot count follows.
 			if (a_rewrite.written && order.memberDecals.contains(a_slot))
 				order.decalsChanged.push_back(a_slot);
 		}

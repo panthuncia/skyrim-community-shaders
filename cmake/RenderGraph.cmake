@@ -1,14 +1,8 @@
 # OpenRenderGraph on CS's own Vulkan or D3D12 device (src/RenderGraph).
 #
-# BasicRHI creates the device, and OpenRenderGraph runs its passes on it in
-# persistent execution. The libraries are built from source with the
-# Vulkan backend, and the D3D12 one with CS_ORG_D3D12 (for
-# CS_ORG_NATIVE_BACKEND=d3d12), from the extern/ submodules (BasicRHI, BasicTelemetry,
-# OpenRenderGraph, volk). To build against local changes to those libraries, point
-# CS_ORG_ROOT at another directory with the same side-by-side layout.
-# They are required: every build has the render graph.
+# The libraries are built from the extern/ submodules. To build against local changes to them, point CS_ORG_ROOT at another
+# directory with the same side-by-side layout.
 
-# BasicRHI's D3D12 backend too, for CS_ORG_NATIVE_BACKEND=d3d12 (src/RenderGraph/Native/D3D12Device.cpp).
 # Off builds the Vulkan backend alone; CS_ORG_NATIVE_BACKEND=d3d12 then fails at startup with that reason.
 option(
     CS_ORG_D3D12
@@ -41,10 +35,9 @@ if(_cs_org_missing)
     )
 endif()
 
-# The Vulkan backend always: it is the default. The D3D12 backend with CS_ORG_D3D12, for
-# CS_ORG_NATIVE_BACKEND=d3d12. PIX and Tracy GPU zones belong to the host. Streamline: CS owns slInit and the
-# evaluates; the device comes up through BasicRHI's Streamline support (DeviceCreateInfo::streamlineHost), on the
-# fork's headers. BasicRHI's direct Streamline calls resolve to CS's forwarders (Features/Upscaling/StreamlineImports.cpp).
+# PIX and Tracy GPU zones belong to the host. Streamline: CS owns slInit and the evaluates; the device comes up through
+# BasicRHI's Streamline support (DeviceCreateInfo::streamlineHost), on the fork's headers. BasicRHI's direct Streamline
+# calls resolve to CS's forwarders (Features/Upscaling/StreamlineImports.cpp).
 set(BASICRHI_ENABLE_D3D12 ${CS_ORG_D3D12} CACHE BOOL "" FORCE)
 set(BASICRHI_ENABLE_VULKAN ON CACHE BOOL "" FORCE)
 set(BASICRHI_ENABLE_STREAMLINE ON CACHE BOOL "" FORCE)
@@ -77,14 +70,12 @@ set(BASICTELEMETRY_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(BASICTELEMETRY_BUILD_ARTIFACTS OFF CACHE BOOL "" FORCE)
 set(OPENRENDERGRAPH_ENABLE_SUBMODULE_FALLBACK ON CACHE BOOL "" FORCE)
 set(OPENRENDERGRAPH_FORWARD_BASICRHI_DEP_OPTIONS OFF CACHE BOOL "" FORCE)
-# The persistent schedule inspector (the menu's "Render graph schedule" window): Dear ImGui only, CS's imgui::imgui.
+# The menu's "Render graph schedule" window: Dear ImGui only, CS's imgui::imgui.
 set(OPENRENDERGRAPH_ENABLE_SCHEDULE_UI ON CACHE BOOL "" FORCE)
-# The memory introspection widget (the menu's "Render graph memory" window): Dear ImGui and ImPlot.
+# The menu's "Render graph memory" window: Dear ImGui and ImPlot.
 set(OPENRENDERGRAPH_ENABLE_MEMORY_UI ON CACHE BOOL "" FORCE)
 set(OPENRENDERGRAPH_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 
-# Nsight Perf for OpenRenderGraph's Telemetry/NvPerfCapture (NvPerf's Vulkan backend): ORG_ENABLE_NVPERF and the
-# NVPerf::Host target come from CMakeLists.txt's NVPERF_SUPPORT block, which also delay-loads and installs the DLL.
 add_subdirectory(
     "${CS_ORG_ROOT}/OpenRenderGraph"
     "${CMAKE_BINARY_DIR}/extern/OpenRenderGraph"
@@ -171,11 +162,9 @@ endif()
 set(ORG_MODULE_SERVICES_IMGUI_TARGET "imgui::imgui" CACHE STRING "" FORCE)
 include("${CS_ORG_ROOT}/ORGModuleServices/cmake/ImGuiBackend.cmake")
 target_link_libraries(${PROJECT_NAME} PRIVATE ORGModuleServices::ImGui)
-# OMS's shaders (GenerateMips, ResolveMultisample, PrefixSum, SortScatter, Hzb, ImGui, the raster programs' FullscreenVS and
-# their includes, among them HzbTest.hlsli, OrgResources.hlsli and FidelityFX's ffx_a.h and ffx_spd.h), which CS compiles
-# at runtime with its programs from Data/Shaders/ORGModuleServices (org::services::kGenerateMipsShader). DCLF's cull shaders include HzbTest.hlsli by that
-# path. Copied into package/Shaders at configure time, with FidelityFX-LICENSE.txt, so every path that ships
-# package/Shaders ships them; the copies are generated (.gitignore) and follow the OMS checkout.
+# OMS's shaders and their includes, which CS compiles at runtime from Data/Shaders/ORGModuleServices; DCLF's cull shaders
+# include HzbTest.hlsli by that path. Copied into package/Shaders at configure time, with FidelityFX-LICENSE.txt, so every
+# path that ships package/Shaders ships them. The copies are ignored by git.
 if(ORG_MODULE_SERVICES_SHADER_DIR)
     file(
         GLOB _oms_pass_shaders
@@ -209,8 +198,6 @@ if(EXISTS "${_vulkan_sdk}/Bin/dxil.dll")
     list(APPEND CS_DXC_RUNTIME_DLLS "${_vulkan_sdk}/Bin/dxil.dll")
 endif()
 
-# The render-graph compute passes compile their HLSL at runtime through ORGModuleServices' programs
-# (ORGModuleServices/Programs/ComputeProgram.h), like Drawcall Limit Fix's Lighting builds; the sources ship with the other shaders.
 target_link_libraries(
     ${PROJECT_NAME}
     PRIVATE
@@ -326,12 +313,9 @@ if(CS_ORG_D3D12)
     )
 endif()
 # D3D11On12's header brings the Windows SDK's d3d12.h, which clashes with DirectX-Headers' in a unity batch.
+# In EngineMirrors.cpp, volk must come before any Vulkan header, which a batch cannot promise.
 set_source_files_properties(
     ${CMAKE_CURRENT_SOURCE_DIR}/src/EnginePorts/Tripwire/ForeignDraws/SideDeviceD3D12.cpp
-    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
-)
-# volk must come before any Vulkan header there, which a unity batch cannot promise.
-set_source_files_properties(
     ${CMAKE_CURRENT_SOURCE_DIR}/src/EnginePorts/Tripwire/ForeignDraws/EngineMirrors.cpp
     PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
 )
@@ -342,24 +326,22 @@ endforeach()
 
 message(STATUS "Render graph: OpenRenderGraph from ${CS_ORG_ROOT}")
 
-# Drawcall Limit Fix (src/Features/DrawcallLimitFix/), on ORGModuleServices.
-get_target_property(_cs_dclf_plugin_sources ${PROJECT_NAME} SOURCES)
 include("${CS_ORG_ROOT}/ORGModuleServices/cmake/AsyncPrimitives.cmake")
 target_link_libraries(
     ${PROJECT_NAME}
     PRIVATE ORGModuleServices::AsyncPrimitives
 )
-# DCLF's CPU publication graph shares ORGModuleServices' scheduler/runtime; it is linked explicitly and can be exercised
-# without a live frame switch.
+# DCLF's CPU publication graph.
 include(${CMAKE_CURRENT_LIST_DIR}/DclfSceneGraph.cmake)
 target_link_libraries(${PROJECT_NAME} PRIVATE DclfSceneGraph)
 # The engine's scene writer hooks are SceneWriterFramework's (extern/SceneWriterFramework), shared with every plugin that
 # embeds it or installs its standalone DLL. CS's copy is one candidate in its provider election (DCLF::SceneWriter).
 include(${CMAKE_SOURCE_DIR}/extern/SceneWriterFramework/cmake/SWFEmbed.cmake)
 target_link_libraries(${PROJECT_NAME} PRIVATE swf::embedded)
-# The plugin's source glob also finds these two; they are compiled only in their independently testable libraries, without
-# the game's PCH.
+# The plugin's source glob also finds SceneGraph.cpp, which only DclfSceneGraph compiles, without the game's PCH.
+get_target_property(_cs_dclf_plugin_sources ${PROJECT_NAME} SOURCES)
 list(FILTER _cs_dclf_plugin_sources EXCLUDE REGEX "/SceneGraph\.cpp$")
+set_property(TARGET ${PROJECT_NAME} PROPERTY SOURCES ${_cs_dclf_plugin_sources})
 # The CPU cull's frustum kernels and CPU detection: ORGModuleServices' sphere cull. Its kernels get the plugin's floating-point and
 # optimisation options, so they build as they did inside the plugin.
 include("${CS_ORG_ROOT}/ORGModuleServices/cmake/SphereCull.cmake")
@@ -374,5 +356,3 @@ target_link_libraries(${PROJECT_NAME} PRIVATE ORGModuleServices::SphereCull)
 include(${CMAKE_CURRENT_LIST_DIR}/CullKernels.cmake)
 # The presentation blend's kernels (SceneRenderer/Gpu/Blend/Kernels.h), built the same way.
 include(${CMAKE_CURRENT_LIST_DIR}/BlendKernels.cmake)
-message(STATUS "Drawcall Limit Fix: built")
-set_property(TARGET ${PROJECT_NAME} PROPERTY SOURCES ${_cs_dclf_plugin_sources})

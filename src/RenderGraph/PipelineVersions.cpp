@@ -22,10 +22,9 @@ namespace RenderGraph::PipelineVersions
 		namespace Vars = Frame::Vars;
 		namespace Revision = Frame::Revision;
 
-		// The adopted revision's ShaderGeneration, for any thread.
 		std::atomic<std::uint64_t> adoptedGeneration{ 0 };
 
-		/** @brief Every graph build's pipeline pin. Its builds on the build lane count once staged or attached. */
+		/** @brief Every graph build's pipeline pin. A build counts once staged or attached. */
 		org::services::PipelinePins& Pins()
 		{
 			static org::services::PipelinePins pins({
@@ -39,7 +38,7 @@ namespace RenderGraph::PipelineVersions
 			return pins;
 		}
 
-		/** @brief The revision's input for a change of ShaderGeneration: every graph rebuilt with the new pipeline versions. Render thread. */
+		/** @brief The revision's input for a new ShaderGeneration: every graph rebuilt. Render thread. */
 		Revision::InputWait ProduceShaderGeneration(const org::services::VariableSnapshot& a_values, std::uint64_t a_revision)
 		{
 			const std::uint64_t generation = Vars::Lane::ValueIn(a_values, Vars::ShaderGeneration());
@@ -48,10 +47,9 @@ namespace RenderGraph::PipelineVersions
 			wait.pipelineGeneration = generation;
 			wait.poll = [generation](std::string& a_why) {
 				auto* host = RenderGraphRuntime::Get().Host();
-				// Without a graph nothing binds a pipeline version.
 				if (!host)
 					return Revision::InputState::Ready;
-				if (EveryEpochAt(*host, generation, a_why))
+				if (Pins().EveryEpochAt(*host, generation, a_why))
 					return Revision::InputState::Ready;
 				static Util::ReasonLog s_pending("[ORG] shader reload: the revision waits for an epoch's rebuild");
 				s_pending.Report(a_why);
@@ -95,10 +93,5 @@ namespace RenderGraph::PipelineVersions
 	std::uint64_t BuildPin(org::GraphHost& a_host, std::uint32_t a_epoch, std::uint64_t a_build)
 	{
 		return Pins().BuildPin(a_host, a_epoch, a_build);
-	}
-
-	bool EveryEpochAt(org::GraphHost& a_host, std::uint64_t a_generation, std::string& a_why)
-	{
-		return Pins().EveryEpochAt(a_host, a_generation, a_why);
 	}
 }

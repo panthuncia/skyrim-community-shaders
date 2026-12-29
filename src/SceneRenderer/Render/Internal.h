@@ -1,7 +1,7 @@
 #pragma once
 
-// IndirectDraws' implementation umbrella, included only by this folder's sources. IndirectDraws.h is the interface.
-// Features and integrations never include it, nor Impl.h, Impl/ or Passes/PassesInternal.h (dclf-layout.md, rule 5).
+// Included only by this folder's sources. Features and integrations never include it, Impl.h, Impl/ or Passes/PassesInternal.h
+// (dclf-layout.md, rule 5).
 
 // Later headers use names from earlier ones, so the order is kept by hand.
 // clang-format off

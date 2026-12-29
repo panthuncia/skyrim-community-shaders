@@ -1,8 +1,7 @@
 #pragma once
 
-// The presentation blend's kernels: matrices, object rows and texture transforms, blended between two samples. One template
-// (KernelBody.h) is compiled once per instruction set, each file for its own and without the game's PCH, and Of picks a table. So
-// this header uses plain types only. Every level gives the same bits as the reference (Reference.h): the same operation order, no FMA.
+// The presentation blend's kernels. One template (KernelBody.h) is compiled once per instruction set, without the game's PCH, so this
+// header uses plain types only. Every level gives the same bits as the reference (Reference.h): the same operation order, no FMA.
 
 #include <ORGModuleServices/Cpu/SphereCull.h>
 
@@ -10,45 +9,44 @@
 
 namespace SceneRenderer::Blend
 {
-	/** @brief The matrices of a group: the widest kernel's lanes. */
+	/** @brief A group's matrices: the widest kernel's lanes. */
 	inline constexpr std::uint32_t kGroup = 16;
 
 	// Static: a copy built for AVX must not be linked into the baseline code.
 	static constexpr std::uint32_t GroupsOf(std::uint32_t a_matrices) { return (a_matrices + kGroup - 1) / kGroup; }
 
 	/**
-	 * @brief Up to 16 matrices of one sample, a column per value. Made once per sample (Kernels::prepare), so that the blends that read
-	 * it, one per render, do no square roots or pivot products over the sample. Lanes past the block's end repeat its last matrix.
+	 * @brief Up to 16 matrices of one sample, a column per value. Made once per sample, so the blends, one per render, take no square roots or
+	 * pivot products. Lanes past the block's end repeat its last matrix.
 	 */
 	struct alignas(64) MatrixGroup
 	{
-		float rotation[9][kGroup];  // the 3x3 part, row-major, rows as long as the matrix scales
-		float image[3][kGroup];     // the pivot's image, or without pivots the translation
-		float length[3][kGroup];    // the 3x3 part's row lengths
-		float pivot[3][kGroup];     // the pivot, zero without
+		float rotation[9][kGroup];  // row-major, rows as long as the matrix scales
+		float image[3][kGroup];     // the pivot's image, or the translation without pivots
+		float length[3][kGroup];    // the rotation's row lengths
+		float pivot[3][kGroup];     // zero without
 		float translation[3][kGroup];
 	};
 
-	/** @brief world = rotation x local + eye: the space the first-person members blend in. */
+	/** @brief world = rotation x local + eye. */
 	struct Camera
 	{
 		float r[9]{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };  // row-major
 		float e[3]{};
 	};
 
-	/** @brief A turn about a vertical axis through (px, py), by the angle whose cosine and sine these are. */
+	/** @brief A turn about a vertical axis through (px, py). */
 	struct Heading
 	{
 		float c = 1.0f, s = 0.0f, px = 0.0f, py = 0.0f;
 	};
 
 	/**
-	 * @brief Whether a pair of matrix rows may turn past the element-wise blend's limit (kSlerpTurn), by their dot product against this times their
-	 * lengths. Unit rows with an element 1.2 apart have a cosine under 0.28. The margin is for rounding: the caller decides exactly.
+	 * @brief Rows may turn past kSlerpTurn when their dot product is under this times their lengths. Unit rows with an element 1.2 apart have
+	 * a cosine under 0.28, and the margin is for rounding: the caller decides exactly.
 	 */
 	inline constexpr float kMayTurn = 0.3f;
 
-	/** @brief One palette block's blend. */
 	struct BlockBlend
 	{
 		const MatrixGroup* a = nullptr;  // null draws b as it is
@@ -58,32 +56,31 @@ namespace SceneRenderer::Blend
 		bool pivots = false;
 		const Camera* place = nullptr;  // the samples are in a camera's space: the result is placed by this one
 		const Heading* turn = nullptr;  // then turned
-		float* current = nullptr;       // in: what was drawn; out: the blend. 3x4 rows, 12 floats a matrix
+		float* current = nullptr;       // in: what was drawn; out: the blend. 12 floats a matrix
 		float* previous = nullptr;      // out: what current held
-		std::uint64_t* redo = nullptr;  // out: a bit per matrix that may need the slerp, 64 to a word. Its current is not final
+		std::uint64_t* redo = nullptr;  // out: a bit per matrix that may need the slerp and isn't final, 64 to a word
 	};
 
-	/** @brief A hidden row's bound radius (kHiddenBoundRadius). */
+	/** @brief kHiddenBoundRadius. */
 	inline constexpr float kHiddenRadius = -1.0f;
-	/** @brief The offsets of an object row's blended values, in floats (BindlessPlacement). */
+	/** @brief In floats (BindlessPlacement). */
 	inline constexpr std::uint32_t kRowWorld = 0, kRowPreviousWorld = 12, kRowBound = 24, kRowSunEntry = 28;
 
-	/** @brief Up to 16 object rows' blends, each with its own factor. */
 	struct RowBatch
 	{
 		const float* a[kGroup];
 		const float* b[kGroup];
-		float* out[kGroup];  // in: what was drawn; out: the blend, with the old world as the previous world
+		float* out[kGroup];  // in: what was drawn; out: the blend, the old world as previous world
 		alignas(64) float alpha[kGroup];
 		std::uint32_t count = 0;
 	};
 	struct RowResult
 	{
 		std::uint32_t changed = 0;  // a bit per row that differs from what it held
-		std::uint32_t redo = 0;     // a bit per row that may need the slerp, or whose bound is hidden. It is not final
+		std::uint32_t redo = 0;     // a bit per row that isn't final: it may need the slerp, or its bound is hidden
 	};
 
-	/** @brief Texture transforms' blend: four floats an entry, all with one factor. */
+	/** @brief Four floats an entry, all with one factor. */
 	struct TransformBlend
 	{
 		const float* a = nullptr;
@@ -98,11 +95,11 @@ namespace SceneRenderer::Blend
 
 	struct Kernels
 	{
-		/** @brief 3x4 rows to columns, in a_camera's space if given, with a_pivots (3 floats a matrix) if given. */
+		/** @brief 3x4 rows to columns, in a_camera's space if given. a_pivots: 3 floats a matrix, or null. */
 		void (*prepare)(const float* a_rows, std::uint32_t a_matrices, const float* a_pivots, const Camera* a_camera, MatrixGroup* a_out);
-		/** @brief Whether any matrix's translation steps further than a_limit from a_a to a_b. */
+		/** @brief Whether any translation steps further than a_limit. */
 		bool (*jumps)(const MatrixGroup* a_a, const MatrixGroup* a_b, std::uint32_t a_matrices, float a_limit);
-		/** @brief Blends a block. True when its current or previous rows changed. */
+		/** @brief True when its current or previous rows changed. */
 		bool (*block)(const BlockBlend& a_blend);
 		RowResult (*rows)(const RowBatch& a_batch);
 		/** @brief Returns how many entries jumped. */
@@ -112,7 +109,6 @@ namespace SceneRenderer::Blend
 	using Level = org::cpu::Level;
 	extern const Kernels kSse, kAvx, kAvx512;
 
-	/** @brief The kernels for a_level. */
 	inline const Kernels& Of(Level a_level)
 	{
 		switch (a_level) {
@@ -126,6 +122,6 @@ namespace SceneRenderer::Blend
 		}
 	}
 
-	/** @brief The widest kernels this CPU has, or those the test switch CS_SIMD_LEVEL asks for (FrameValuesBlend.cpp). Any thread. */
+	/** @brief The widest this CPU has, or CS_SIMD_LEVEL's (FrameValuesBlend.cpp). Any thread. */
 	const Kernels& Active();
 }

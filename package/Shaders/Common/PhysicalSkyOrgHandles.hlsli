@@ -1,24 +1,19 @@
 #ifndef __PHYSICAL_SKY_ORG_HANDLES_DEPENDENCY_HLSL__
 #define __PHYSICAL_SKY_ORG_HANDLES_DEPENDENCY_HLSL__
 
-// Physical Sky's pixel-stage resources for an ORG engine draw family (Drawcall Limit Fix's sky and water). Physical Sky's
-// header declares them with ORG_HEADER_SRV and ORG_HEADER_SAMPLER. They are too many for the push block, so the draw's latch
-// holds their heap indices. The order is DCLF::Integrations::PhysicalSky's kLatchedTextureRegisters (PhysicalSky.h).
-// In core, not in the feature, so a build without Physical Sky installed still finds it.
+// Physical Sky's pixel-stage resources for DCLF's sky and water draws. They are too many for the push block, so the draw's latch holds their
+// heap indices, in the order of kLatchedTextureRegisters (DCLF's PhysicalSky.h).
 struct PhysSkyOrgHandles
 {
 	uint4 Textures[4];  // t61, t62, t63, t64, t66, t67, t69, t106, t109, t110, t111, t112, t113, t114, t115, unused
 	uint4 Samplers;     // SampTr, SampSv, unused, unused
-	// Atmosphere and Fog's luminance, transmittance and parameters (Common/ViewAtmosphere.hlsli), then the view medium's cloud depth
-	// (Common/ViewMedium.hlsli), which only the water family fills.
+	// Atmosphere and Fog's luminance, transmittance and parameters, then the view medium's cloud depth, which only the water family fills.
 	uint4 Medium;
 };
 
 #if defined(CS_ORG_BINDLESS)
-// Physical Sky's header asks ViewAtmosphere::Enabled() whether the medium replaces its aerial perspective and AP shadow, so the
-// draws read the medium through these handles.
+// Physical Sky's header asks ViewAtmosphere::Enabled() whether the medium replaces its aerial perspective and AP shadow.
 #	define VIEW_ATMOSPHERE_ORG_HANDLES
-// Declares OrgHandle_<name> for each of Physical Sky's header resources from H, a PhysSkyOrgHandles.
 #	define PHYS_SKY_ORG_HANDLES(H)                                     \
 		static uint OrgHandle_TexTrLut = H.Textures[0].x;               \
 		static uint OrgHandle_TexSvLut = H.Textures[0].y;               \

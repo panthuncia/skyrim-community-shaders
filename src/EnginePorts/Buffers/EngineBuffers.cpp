@@ -1,4 +1,3 @@
-// The engine's static vertex and index buffers on ORG. See EngineBuffers.h.
 
 #include "EnginePorts/Buffers/EngineBuffers.h"
 #include "RenderGraph/Fatal.h"
@@ -31,26 +30,11 @@
 
 namespace RenderGraph::Engine::Buffers
 {
-	namespace detail
-	{
-		namespace
-		{
-			/** @brief Raw views load whole words, so a buffer is a whole number of them. */
-			std::uint64_t WholeWords(std::uint64_t a_bytes) { return Util::AlignUp<std::uint64_t>(a_bytes, 4); }
-		}
-
-		winrt::com_ptr<ID3D11Buffer> GeometryView(const D3D11_BUFFER_DESC& a_desc, std::shared_ptr<org::RangeItem> a_item)
-		{
-			const std::string name = a_item->Current()->Resource()->GetName();
-			return Native::WrapGeometry(std::move(a_item), a_desc, name.c_str());
-		}
-	}
-
 	namespace
 	{
-		// The creator this thread runs, whose CreateBuffer calls are the engine's VB/IB. kCount outside every creator.
+		// The creator this thread runs, whose CreateBuffer calls are the engine's VB/IB.
 		thread_local detail::Creator creating = detail::Creator::kCount;
-		// Who called the outermost creator: a plugin that has the engine build a mesh for it is named, not the engine.
+		// The outermost creator's caller: a plugin that has the engine build a mesh is named, not the engine.
 		thread_local std::uintptr_t creatingFor = 0;
 
 		struct CreatorScope
@@ -69,7 +53,7 @@ namespace RenderGraph::Engine::Buffers
 			detail::Creator previous;
 		};
 
-		/** @brief A creator's detour. Signature is the engine function's; integer arguments pass through whole. */
+		/** @brief A creator's detour. Integer arguments pass through whole. */
 		template <detail::Creator Id, class Signature>
 		struct CreateGeometry;
 
@@ -88,7 +72,7 @@ namespace RenderGraph::Engine::Buffers
 
 		constexpr std::uint32_t kLargeIndexBuffer = 16u << 20;
 
-		/** @brief What the pool's reports and the buffer's name call it: the creator's kind of geometry, and VB or IB. */
+		/** @brief For the pool's reports and the buffer's name. */
 		const char* KindName(detail::Creator a_creator, bool a_vertex)
 		{
 			static constexpr const char* kNames[detail::kCreators][2] = {
@@ -106,7 +90,6 @@ namespace RenderGraph::Engine::Buffers
 			return kNames[static_cast<std::size_t>(a_creator)][a_vertex ? 1 : 0];
 		}
 
-		/** @brief DEFAULT or IMMUTABLE, one bind flag, no CPU access, contents given. */
 		bool IsStaticGeometry(const D3D11_BUFFER_DESC& a_desc, const D3D11_SUBRESOURCE_DATA* a_data)
 		{
 			return a_data && a_data->pSysMem && a_desc.ByteWidth &&
@@ -114,7 +97,7 @@ namespace RenderGraph::Engine::Buffers
 			       !a_desc.MiscFlags && (a_desc.BindFlags == D3D11_BIND_VERTEX_BUFFER || a_desc.BindFlags == D3D11_BIND_INDEX_BUFFER);
 		}
 
-		/** @brief A static buffer's object in the geometry pool. Null while the graph has none. */
+		/** @brief Null while the graph has no geometry pool. */
 		std::shared_ptr<org::RangeItem> MakeItem(detail::Creator a_creator, const D3D11_BUFFER_DESC& a_desc, const void* a_contents, std::uintptr_t a_maker)
 		{
 			auto& runtime = RenderGraphRuntime::Get();
@@ -125,10 +108,9 @@ namespace RenderGraph::Engine::Buffers
 			const bool vertex = (a_desc.BindFlags & D3D11_BIND_VERTEX_BUFFER) != 0;
 			std::shared_ptr<org::RangeItem> item;
 			try {
-				// Also made on loader threads, but the host's world belongs to the render thread.
+				// Loader threads come here too, but the host's world belongs to the render thread.
 				org::Resource::ScopedECSRegistrationSuppression suppressECS;
-				// Staged on this thread. The next graph submission copies it behind a full barrier before its own work, so the
-				// submission that first draws the buffer finds it filled.
+				// The next graph submission copies it behind a full barrier before its own work, so its first draw finds the buffer filled.
 				auto& uploads = org::host::GetRuntime(*host).Uploads();
 				if (!uploads)
 					RenderGraph::Fatal("engine buffers", "the graph has no upload service");
@@ -147,18 +129,19 @@ namespace RenderGraph::Engine::Buffers
 			return item;
 		}
 
+		/** @brief A native handle that holds the pool's object. Null while the graph has no geometry pool. */
 		winrt::com_ptr<ID3D11Buffer> MakeStatic(detail::Creator a_creator, const D3D11_BUFFER_DESC& a_desc, const void* a_contents, std::uintptr_t a_maker)
 		{
 			auto item = MakeItem(a_creator, a_desc, a_contents, a_maker);
 			if (!item)
 				return nullptr;
-			return detail::GeometryView(a_desc, std::move(item));
+			const std::string name = item->Current()->Resource()->GetName();
+			return Native::WrapGeometry(std::move(item), a_desc, name.c_str());
 		}
 
 		/**
-		* @brief Plugins that reshape a mesh (foliage that bends, hair trimmed under a helmet) make a buffer of their own and store it into
-		* the engine's TriShape. The plugin may also draw with the buffer on its own context, so it keeps the one its device made, and the
-		* pool copy hangs on that one for Resolve to find.
+		* @brief Plugins that reshape a mesh store a buffer of their own into the engine's TriShape. The plugin may also draw with it on its own
+		* context, so it keeps the one its device made, and the pool copy hangs on that one for Resolve to find.
 		*/
 		void FollowPluginBuffer(ID3D11Buffer* a_buffer, const D3D11_BUFFER_DESC& a_desc, const D3D11_SUBRESOURCE_DATA* a_data, std::uintptr_t a_maker)
 		{
@@ -172,7 +155,7 @@ namespace RenderGraph::Engine::Buffers
 				PluginGeometry::Created(a_buffer, a_desc, contents);
 		}
 
-		/** @brief The device's CreateBuffer. A geometry creator's VB and IB are made on ORG, and a plugin's get a copy there. */
+		/** @brief A geometry creator's VB and IB are made on ORG, and a plugin's get a copy there. */
 		struct Device_CreateBuffer
 		{
 			static HRESULT STDMETHODCALLTYPE thunk(ID3D11Device* a_this, const D3D11_BUFFER_DESC* a_desc, const D3D11_SUBRESOURCE_DATA* a_data,
@@ -215,8 +198,7 @@ namespace RenderGraph::Engine::Buffers
 		logger::info("[ORG] engine buffers: hooking the geometry creators");
 		using enum detail::Creator;
 		// Every engine function that calls the device's CreateBuffer for a vertex or index buffer. Utility::CreateTriShape and
-		// CreateDynamicTriShape (SE 75659/75660, AE 77465/77466) build their arrays and call the two FromMemory creators, so
-		// those cover them. The argument counts are the engine's: 77293's facade thunk passes six.
+		// CreateDynamicTriShape call the two FromMemory creators. The argument counts are the engine's: 77293's facade thunk passes six.
 		stl::detour_thunk<CreateGeometry<TriShape, void*(Arg, Arg, Arg, Arg, Arg)>>(REL::RelocationID(75473, 77259));
 		stl::detour_thunk<CreateGeometry<TriShapeFromMemory, void*(Arg, Arg, Arg, Arg, Arg, Arg)>>(REL::RelocationID(75474, 77260));
 		stl::detour_thunk<CreateGeometry<LandTriShape, void*(Arg, Arg, Arg, Arg, Arg)>>(REL::RelocationID(75475, 77261));
@@ -235,10 +217,7 @@ namespace RenderGraph::Engine::Buffers
 		stl::detour_vfunc<3, Device_CreateBuffer>(a_device);
 	}
 
-	void EndFrame()
-	{
-		GeometryHistory::EndFrame();
-	}
+	void EndFrame() { GeometryHistory::EndFrame(); }
 
 	bool WriteGeometry(ID3D11Buffer* a_buffer, std::uint64_t a_offset, const void* a_data, std::uint64_t a_size)
 	{
@@ -272,8 +251,8 @@ namespace RenderGraph::Engine::Buffers
 			return std::nullopt;
 		auto range = item->Current();
 		Direct direct;
-		// The object's own bytes. The range's can be more.
-		direct.size = detail::WholeWords(item->Bytes());
+		// Raw views load whole words. The range's size can be more.
+		direct.size = Util::AlignUp<std::uint64_t>(item->Bytes(), 4);
 		direct.address = range->Address();
 		direct.ref = ToBufferRef(range->Ref());
 		direct.contents = item->Contents();

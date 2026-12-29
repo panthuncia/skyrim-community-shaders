@@ -314,9 +314,9 @@ ORG and BasicRHI; never assume a fixed heap layout in a shader.
 
 **Rule.** A shader reads only texels and bytes that some pass wrote this frame, or that the resource promises.
 
+- A pass writes every texel it declares as written, or clears it first.
 - A dispatch rounded up to its group size has lanes past the frame. Clamp reads to the frame and drop stores outside it.
-- A shader that relies on D3D's out-of-bounds rules uses `ORG_LOAD_OR_ZERO` and `ORG_STORE_INSIDE`
-  (`package/Shaders/Common/OrgTexelBounds.hlsli`).
+- Vulkan does not promise D3D's out-of-bounds rules (a load reads 0, a store is dropped). A shader that needs them tests the texel itself.
 - A latch block names what a run reads where nothing was written: `Unwritten::Zero` (the default, cleared before each
   submission) or `Unwritten::Keep` (the last values written) (`extern/OpenRenderGraph/include/Render/LatchBlock.h`).
 - `groupshared` memory starts undefined. Write it before a barrier and read it after.
@@ -440,8 +440,6 @@ presets and older mods use):
   (`package/Shaders/Common/NamespacedCBuffer.hlsli`).
 - **Storage image formats.** ORG builds pass `-fspv-use-unknown-image-format`, so a storage image takes its view's format
   (`extern/ORGModuleServices/src/Programs/ProgramBuild.cpp`). Do not depend on DXC's default `Rgba32f` typing.
-- **Out-of-bounds texel access**, covered above.
-- **Floating-point contraction**, covered above.
 
 **Ray queries.** A shader that traces the ray scene (`RayQuery`, `RaytracingAccelerationStructure`) is a graph shader
 for shader model 6.6 or later. Take the acceleration structure from `ResourceDescriptorHeap` by its index. BasicRHI's lowering turns that into the
@@ -457,34 +455,13 @@ the object in a struct or pass it through a `select`.
 
 Write bindings the D3D12 way: heap indices into `ResourceDescriptorHeap` and `SamplerDescriptorHeap`, and the constant buffers
 and root constants the pass's bindings declare. Do not write per-backend binding code, `[[vk::binding]]` attributes or
-`#ifdef`s for Vulkan. D3D12 runs the DXIL as compiled. For Vulkan, the shader compiler adds the arguments BasicRHI's SPIR-V ABI
-needs (`extern/BasicRHI/rhi_shader_abi.h`, added by `extern/ORGModuleServices/src/ShaderCompiler.cpp`): D3D buffer
-layout, `SV_Position.w` read as on D3D12, and the two heaps at fixed bindings.
+`#ifdef`s for Vulkan: a binding placed for one device's model is wrong on the next. D3D12 runs the DXIL as compiled. For Vulkan,
+BasicRHI rewrites each stage's SPIR-V at pipeline creation to the binding model the device supports: a descriptor heap, a
+descriptor buffer, or descriptor sets on NVIDIA Pascal and Maxwell. The overview is at the top of
+`extern/BasicRHI/rhi_vulkan_spirv_lowering.cpp`. Two things to know as an author:
 
-At pipeline creation BasicRHI then fits each stage's SPIR-V to the binding model the device supports
-(`extern/BasicRHI/rhi_vulkan.h`):
-
-- **Descriptor heap** (`VK_EXT_descriptor_heap`): the shader keeps DXC's bindings; the driver maps them.
-- **Descriptor buffer** (`VK_EXT_descriptor_buffer` with mutable descriptors): one universal pipeline layout, and the shader is
-  rewritten to it.
-- **Descriptor sets** (devices without mutable descriptors, such as NVIDIA Pascal and Maxwell): the same layout shape with one
-  binding per descriptor kind, and the shader is rewritten per kind.
-
-The rewrite is a SPIRV-Tools pass (`extern/BasicRHI/rhi_vulkan_spirv_lowering.cpp`, overview at the top of the file). For
-each resource variable it does the per-backend work you would otherwise do by hand:
-
-- heap indices that come from a root slot or a record become loads of that index, once per function;
-- root constants become push constants; what does not fit the push range spills to scratch memory that the shader reads
-  through a device address;
-- constant buffers reached by address become pointer loads with the right alignment;
-- heap constant buffers become read-only storage buffers on devices whose model has no uniform buffers, and push-block
-  constant buffers become real bound uniform buffers where the device needs them (see "Prefer bound constant buffers");
-- a `NonUniform` mark on an index carries over to the rewritten index. It is not added where you left it out
-  ("NonUniformResourceIndex only where it is needed" still applies).
-
-What this means for authors: declare resources through the pass's bindings and let the lowering place them; keep push blocks
-small, since the spilled part costs a memory read; do not hand-place bindings to match one model, because the next device may
-use another.
+- Root constants that do not fit the push range spill to memory, and each read of them costs a load. Keep push blocks small.
+- A `NonUniform` mark carries over to the rewritten index, but none is added where you left it out.
 
 **Check.** `BASICRHI_VK_VALIDATE_LOWERING=1` runs the SPIR-V validator on every lowered module and logs failures.
 `BASICRHI_VK_DUMP_LOWERED=<folder>` writes each module before and after lowering (`VkCreateBufferModelShaderModule` in `extern/BasicRHI/rhi_vulkan.cpp`).
@@ -504,7 +481,6 @@ chase a defect:
   before the barrier. BasicRHI adds memory reads to such barriers (`extern/BasicRHI/rhi_vulkan.cpp`). If a read is one frame
   old behind a correct-looking barrier, suspect this first, and use the render graph rather than a barrier of your own
   ([org-passes.md](./org-passes.md)).
-- **Bound constant buffers and CBVs as storage buffers** on devices without mutable descriptors, described above.
 
 ## Testing by GPU generation
 
@@ -519,17 +495,8 @@ The log names the adapter. What each generation finds:
 | AMD RDNA3 iGPU (780M class) | Scratch spills and bandwidth costs, which a small GPU magnifies.                                 |
 | AMD GCN (Vega and older)    | The endless helper-lane store loop.                                                              |
 
-What to run ([debugging.md](./debugging.md)):
-
-- Vulkan and D3D12, for a first check of each.
-- `CS_ORG_NATIVE_VALIDATION=1` for the Vulkan validation layer, with `VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1` for GPU-assisted
-  validation.
-- Any run of a development build for undeclared bindless accesses: one stops the game.
-- `CS_DCLF_PARITY=1` for GPU culling against the CPU.
-- An uncapped frame rate, for frame times. Compare a pass's own GPU time, in the same scene, on
-  the same card.
-
-Keep `DXVK_DEBUG=hang` set when you mean to catch a lost device.
+Run on Vulkan and on D3D12, with the [validation layer](./dclf-validation.md#the-vulkan-validation-layer), GPU-assisted validation included, and once in a
+development build, which stops at an undeclared bindless access. `CS_DCLF_PARITY=1` checks the GPU's culling against the CPU.
 
 Tools for reading what the driver made of a shader:
 

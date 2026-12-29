@@ -9,219 +9,203 @@
 struct ID3D11ShaderResourceView;
 
 /**
- * @brief Texture streaming's core: the game's file textures as shells with mip windows (docs/development/texture-streaming.md).
+ * @brief The game's file textures as shells with mip windows (docs/development/texture-streaming.md).
  *
- * The engine holds a shell: a texture and view with the file's description and no storage. A bind of the shell reads its window, an
- * ordinary texture holding mips [top, last]. Windows are built on background threads, through whatever scheduler the renderer installed,
- * which is how its graph gates its objects on them. One low-priority worker decides the windows from the demand the renderer gives it.
- * Nothing here knows about the scene renderer: demand comes in through the functions below, and the textures are made through the
- * native device. Nothing here iterates objects or materials on a game thread.
+ * The engine holds a shell, a texture and view with the file's description and no storage. A bind of it reads its window, a texture holding
+ * mips [top, last]. The renderer's scheduler builds windows on background threads, and a low-priority worker decides them from the demand the
+ * renderer gives it. Nothing here iterates objects or materials on a game thread.
  */
 namespace TextureStreaming
 {
-	/** @brief Whether streaming is on: the menu feature, unless CS_DCLF_TEX_STREAM says otherwise, and not on VR. Read once, after the settings load: shells only exist from the first texture load on. */
+	/** @brief The menu feature, unless CS_DCLF_TEX_STREAM says otherwise. Read once, since shells exist from the first texture load on. */
 	bool Enabled();
 
-	/** @brief Whether new loads become shells: on, with a renderer to schedule their windows. */
+	/** @brief Whether new loads become shells, which needs a renderer to schedule their windows. */
 	bool Active();
 
-	/** @brief What the menu feature sets. A CS_DCLF_TEX_* switch that is set wins over its value here. */
+	/** @brief A CS_DCLF_TEX_* switch that is set wins over its value here. */
 	struct Settings
 	{
 		bool distance = true;          // estimates from distance
-		bool feedback = true;          // shaders report the resolution their surfaces want
-		float distanceScale = 1.0f;    // the distance estimate's sharpness: above 1 finer mips
-		std::uint32_t baseSize = 128;  // the base window's largest side; read at the first texture load
+		bool feedback = true;          // shaders report the resolution they want
+		float distanceScale = 1.0f;    // above 1 finer mips
+		std::uint32_t baseSize = 128;  // the base window's largest side, read at the first texture load
 		std::uint32_t rateMB = 256;    // upgrades started per second
-		std::uint32_t budgetMB = 0;    // a limit on the process's memory use below the shared target (Vram/Target.h); 0 for none
-		float visibleOffset = 1.0f;    // over the budget, what is on screen may step down this many mips; 0 loads what it asks for
+		std::uint32_t budgetMB = 0;    // a limit below the shared target (Vram/Target.h), or 0
+		float visibleOffset = 1.0f;    // over the budget, what is on screen may step down this many mips
 	};
 
-	/** @brief Any thread: applies from the worker's next tick. */
+	/** @brief Applies from the worker's next tick. Any thread. */
 	void SetSettings(const Settings& a_settings);
 
-	/** @brief Any thread: what applies now, switches included. */
+	/** @brief With the switches applied. Any thread. */
 	Settings GetSettings();
 
-	/**
-	* @brief The DDS loader's hook (EngineTextureHooks.cpp) asks for the file a_name as a shell. Null: the engine loads it. a_plain: the
-	* load has none of the loader's extra arguments. Loader threads.
-	*/
+	/** @brief The DDS loader's hook asks for a file as a shell. Null leaves it to the engine. a_plain: none of the loader's extra arguments. Loader threads. */
 	RE::BSGraphics::Texture* LoadShell(ID3D11Device* a_device, RE::NiBinaryStream* a_stream, void* a_header, const std::string& a_name, bool a_plain);
 
-	/** @brief The engine loaded a_name itself, after LoadShell gave null. a_texture is null if it made none. Loader threads. */
+	/** @brief After LoadShell gave null. a_texture is null if the engine made none. Loader threads. */
 	void EngineLoaded(const std::string& a_name, HRESULT a_result, RE::BSGraphics::Texture* a_texture);
 
 	using TextureId = std::uint64_t;
 
-	/** @brief The streamed texture of a view, or 0 if a_view is not a shell. Any thread; only compares a_view's address. */
+	/** @brief 0 if a_view is not a shell. It only compares the address. Any thread. */
 	TextureId IdOf(const ID3D11ShaderResourceView* a_view);
 
-	/** @brief The shell's current window with a reference, or null. The caller releases it. Any thread; a_shell must be alive. */
+	/** @brief With a reference, or null. a_shell must be alive. Any thread. */
 	ID3D11ShaderResourceView* CurrentWindow(ID3D11ShaderResourceView* a_shell);
 
 	/** @brief A window the render graph owns: read by index, kept alive by owner. */
 	struct GraphWindow
 	{
-		std::uint32_t index = 0;            // its descriptor in ORG's resource heap: the whole chain
-		std::shared_ptr<const void> owner;  // keeps the window, its descriptor and its memory
+		std::uint32_t index = 0;  // of the whole chain's descriptor in ORG's resource heap
+		std::shared_ptr<const void> owner;
 	};
 
-	/**
-	 * @brief CurrentWindow, with a_graph filled when the render graph owns that window (no owner in it otherwise). Read as one, so a window
-	 * replaced meanwhile is not taken for a D3D11 one. The caller releases the view. Any thread; a_shell must be alive.
-	 */
+	/** @brief CurrentWindow, with a_graph's owner set when the render graph owns that window. Read as one, so the two always match. */
 	ID3D11ShaderResourceView* CurrentWindow(ID3D11ShaderResourceView* a_shell, GraphWindow& a_graph);
 
-	/**
-	 * @brief Whether a_window (what CurrentWindow returned for a_shell) is a window the render graph owns, and if so its index. Any
-	 * thread; a_shell must be alive. False for a D3D11 window, or one replaced since.
-	 */
+	/** @brief Whether the render graph owns a_window, which CurrentWindow returned for a_shell. False if it was replaced since. Any thread. */
 	bool GraphWindowOf(ID3D11ShaderResourceView* a_shell, const ID3D11ShaderResourceView* a_window, GraphWindow& a_out);
 
-	/** @brief Whether a view needs nothing more to be drawn: not a shell, or it has its base window, or its load failed (TriesAgain). Any thread. */
+	/** @brief False only for a shell that still waits for its base window. A failed load ends the wait too (TriesAgain). Any thread. */
 	bool BaseReady(const ID3D11ShaderResourceView* a_view);
 
 	/**
-	 * @brief Whether a view is a shell whose window, if it has none, is worth waiting for. False once its file counts as broken: that is
-	 * still tried now and then, and the window listener hears of a window that comes after all. Any thread.
+	 * @brief Whether a missing window is worth waiting for. False once the file counts as broken. That is still tried now and then, and the window
+	 * listener hears of a window that comes after all. Any thread.
 	 */
 	bool TriesAgain(const ID3D11ShaderResourceView* a_view);
 
-	/** @brief Asks for a view's base window, once. Any thread, never blocks; nothing for a view that is not a shell. */
+	/** @brief Asks for a shell's base window, once. Never blocks. Any thread. */
 	void RequestBase(const ID3D11ShaderResourceView* a_view);
 
-	/** @brief What FileTexel knows. */
 	enum class TexelState : std::uint8_t
 	{
-		NotStreamed,  // not a shell, or its file could not be read: the view itself has mip 0, or nothing better comes
-		Pending,      // asked for, a later call has it
+		NotStreamed,  // not a shell, or its file could not be read
+		Pending,
 		Ready
 	};
 
 	/**
-	 * @brief The first texel of the last row of the file's mip 0, as a shader reads it, whatever window is there. Grass textures mark
-	 * their layout in it, and a coarser mip holds an average instead. Any thread, never blocks: the worker reads it once per texture.
+	 * @brief The first texel of the last row of the file's mip 0, whatever window is there. Grass textures mark their layout in it, and a coarser
+	 * mip holds an average instead. A job reads it once per texture. Never blocks. Any thread.
 	 */
 	TexelState FileTexel(const ID3D11ShaderResourceView* a_view, std::array<float, 4>& a_out);
 
 	/**
-	 * @brief A holder keeps this view's first import rather than follow swaps (tree LOD, the engine draw families): its texture stays at full resolution,
-	 * from the first call on, and whether or not the full window is there already.
-	 * @param a_holder A literal that names the code asking, for the reports, which show the first.
-	 * @return whether the full window is there, or its load has failed too often to wait for; if not, it was asked for (again every second while it is missing, since the
-	 * controller's later requests replace the ask), and the holder asks again later. A pinned texture's upgrade counts as on screen.
+	 * @brief For a holder that keeps this view's first import rather than follow swaps: the texture stays at full resolution from the first call on.
+	 * @param a_holder A literal that names the code asking, for the reports.
+	 * @return Whether the full window is there, or its load has failed too often to wait for. If not, it was asked for: ask again later.
 	 */
 	bool PinFull(const ID3D11ShaderResourceView* a_view, const char* a_holder);
 
-	/** @brief For a request's gate. The first revision of a texture's window is its base. */
+	/** @brief The first revision of a texture's window is its base. */
 	inline constexpr std::uint64_t kBaseRevision = 1;
 
 	/** @brief The window to build at the base's top. */
 	inline constexpr std::uint32_t kBaseTop = ~0u;
 
-	/** @brief Builds a window: a blocking read and upload, for a background thread. a_top is limited to what the texture allows. */
+	/** @brief A blocking read and upload, for a background thread. a_top is limited to what the texture allows. */
 	void BuildWindow(TextureId a_id, std::uint32_t a_top);
 
-	/**
-	 * @brief A window build that ends after its call: with graph windows (TextureStreaming/GraphWindows.h)
-	 * the window is in place only once the render thread installed it (after the next Present). Whoever waits for the window gates on this
-	 * rather than on the call, so no frame waits for it.
-	 */
+	/** @brief A window that is installed once its mips are uploaded. Whoever waits for the window gates on this, so no frame waits for it. */
 	class PendingWindow
 	{
 	public:
 		virtual ~PendingWindow() = default;
-		/** @brief Whether the window is in place, or the build gave up. Any thread. */
+		/** @brief Also true when the build gave up. Any thread. */
 		virtual bool Done() const = 0;
-		/** @brief a_wake runs once, when Done turns true: on the render thread, or at once on this thread if it already is. Any thread. */
+		/** @brief a_wake runs once, on the installing thread when Done turns true, or at once on this thread if it is. Any thread. */
 		virtual void Subscribe(std::function<void()> a_wake) = 0;
 	};
 
-	/**
-	 * @brief BuildWindow for a scheduled build: the file is read and the window made on this thread, and the render thread installs it later.
-	 * @return What to wait for, or null when the window is in place on return (built on D3D11, or the build failed).
-	 */
+	/** @brief BuildWindow for a scheduled build. Null when the window is in place on return, or its build failed. */
 	std::shared_ptr<PendingWindow> BuildWindowAsync(TextureId a_id, std::uint32_t a_top);
 
 	/** @brief Where window builds run. Without one, new loads stay the engine's. */
 	struct Scheduler
 	{
-		std::function<void(TextureId a_id, std::uint64_t a_revision, std::uint32_t a_top)> post;  // any thread, never blocks; later runs BuildWindowAsync
-		std::function<void(TextureId a_id)> retire;                                               // the worker's: the texture is gone
+		std::function<void(TextureId a_id, std::uint64_t a_revision, std::uint32_t a_top)> post;  // later runs BuildWindowAsync. Any thread, never blocks
+		std::function<void(TextureId a_id)> retire;                                               // on the worker
 	};
 	/** @brief Once, on the main thread at plugin load. */
 	void SetScheduler(Scheduler a_scheduler);
 
-	/** @brief A shell's window changed, or its first one came after a failed load. a_shell is an identity: it may not be dereferenced. On the building thread, outside every lock here. */
+	/** @brief A shell's window changed, or came after a failed load. a_shell is an identity. On the building thread, outside every lock here. */
 	void SetWindowListener(std::function<void(const ID3D11ShaderResourceView* a_shell)> a_listener);
 
-	/** @brief Where a demand comes from: what is on screen is the last to lose detail when VRAM is short. */
+	/** @brief What is on screen is the last to lose detail when VRAM is short. */
 	enum class DemandKind : std::uint8_t
 	{
-		Distance,  // only by distance, whichever way the camera faces
-		Visible    // on screen: shaders reported it, or it is in view and its shaders cannot report
+		Distance,
+		Visible  // shaders reported it, or it is in view and its shaders cannot report
 	};
 
-	/** @brief What a demand source reports to, on the worker's thread. A footprint is log2 of the UV one screen pixel covers (Policy.h). */
+	/** @brief A footprint is log2 of the UV one screen pixel covers (Policy.h). */
 	class DemandSink
 	{
 	public:
 		virtual ~DemandSink() = default;
 		virtual void Note(const ID3D11ShaderResourceView* a_view, float a_footprintLog2, DemandKind a_kind) = 0;
 	};
-	/** @brief Called on each tick on the worker's thread: reports the current demand. It may keep nothing from a_sink. */
-	void SetDemandSource(std::function<void(DemandSink& a_sink)> a_source);
+	/**
+	 * @brief a_source reports the current demand at each tick, on the worker's thread. It may keep nothing from a_sink.
+	 * False without a whole scene to judge by, as in a load: then a texture it did not name may still be needed.
+	 * @param a_ask Asks a frame for what a_source reads, before a tick, on any thread. Its answer is DemandReady, which runs the tick.
+	 */
+	void SetDemandSource(std::function<bool(DemandSink& a_sink)> a_source, std::function<void()> a_ask);
+	/** @brief Any thread. Only wakes a lane. */
+	void DemandReady();
 
-	/** @brief Counts each change of worldspace the worker has seen. A demand source drops what it remembers of the last place when this moves. */
+	/** @brief Follows the player's changes of worldspace. Main thread, once, when the game's data is loaded. */
+	void WatchPlayerWorld();
+
+	/** @brief The changes of worldspace so far. A demand source drops what it remembers of the last place when this moves. */
 	std::uint64_t WorldChanges();
 
-	/** @brief For a report: a streamed view's file, and its resident and wanted tops. False if a_view is not a shell. Any thread. */
+	/** @brief For reports. False if a_view is not a shell. Any thread. */
 	bool Describe(const ID3D11ShaderResourceView* a_view, std::string& a_path, std::uint32_t& a_residentTop, std::uint32_t& a_wantedTop);
 
-	/**
-	 * @brief For a report: what a streamed view has loaded, what its window is, and how its last build and last failed load ended. Empty if
-	 * a_view is not a shell. Any thread that holds a_view.
-	 */
+	/** @brief For reports. Empty if a_view is not a shell. Any thread that holds a_view. */
 	std::string DescribeState(ID3D11ShaderResourceView* a_view);
 
 	/**
-	 * @brief For a report: the worker writes every streamed texture's state to a_path on its next tick, one tab-separated line each, then
-	 * calls a_done with their count on its thread. Any thread. False when nothing streams this session: nothing is written or called.
-	 * @param a_report A literal: the memory report (Report.h) goes to the log too, before a_done, as written for this. Null: it does not.
+	 * @brief The worker writes every streamed texture's state to a_path on its next tick, then calls a_done with their count. False when nothing
+	 * streams this session. Any thread.
+	 * @param a_report A literal: the memory report (Report.h) goes to the log too, as written for this. Or null.
 	 */
 	bool RequestDump(std::filesystem::path a_path, std::function<void(std::size_t a_textures)> a_done = {}, const char* a_report = nullptr);
 
-	/** @brief Totals for the reports. */
 	struct Stats
 	{
-		std::uint64_t textures = 0;                                          // live shells
-		std::uint64_t withWindow = 0;                                        // of which have a window
-		std::uint64_t residentBytes = 0;                                     // the windows' bytes
-		std::uint64_t wantedBytes = 0;                                       // what the worker last wanted of them
-		std::uint64_t fullBytes = 0;                                         // what the shells would take in full
-		std::uint64_t upgrades = 0, downgrades = 0, pressureDowngrades = 0;  // what the worker asked for
+		std::uint64_t textures = 0;  // live shells
+		std::uint64_t withWindow = 0;
+		std::uint64_t residentBytes = 0;
+		std::uint64_t wantedBytes = 0;
+		std::uint64_t fullBytes = 0;  // what the shells would take in full
+		std::uint64_t upgrades = 0, downgrades = 0, pressureDowngrades = 0;
 		std::uint64_t loadFailures = 0;
 		std::uint64_t passedThrough = 0;   // loads left to the engine
-		std::uint64_t engineFailures = 0;  // of which the engine's load failed
+		std::uint64_t engineFailures = 0;  // of those, the failed ones
 		std::uint64_t pinned = 0;
 
-		// The budget's controller, from its last tick. All zero until it has measured.
-		std::uint64_t cardBytes = 0;          // the card's own VRAM
-		std::uint64_t driverBudgetBytes = 0;  // what the driver offers this process of it
-		std::uint64_t budgetBytes = 0;        // the budget the target is a share of: the driver's, or a test's
-		std::uint64_t targetBytes = 0;        // the shared target (Vram/Target.h), or the setting's own limit where that is lower
-		std::uint64_t usedBytes = 0;          // ORG's allocator's memory wherever it lies, and the rest of the process's VRAM, free space in memory blocks included
+		// From the controller's last tick. All zero until it has measured.
+		std::uint64_t cardBytes = 0;
+		std::uint64_t driverBudgetBytes = 0;  // what the driver offers this process
+		std::uint64_t budgetBytes = 0;        // the driver's, or a test's
+		std::uint64_t targetBytes = 0;        // the shared target (Vram/Target.h), or the setting's limit where that is lower
+		std::uint64_t usedBytes = 0;          // ORG's allocator's, wherever it lies, and the rest of the process's VRAM
 		std::uint64_t overflowBytes = 0;      // of which in system memory
 		std::uint64_t otherBytes = 0;         // of which not windows, smoothed
-		std::uint64_t outsideBytes = 0;       // of the rest, what is not ORG's allocator's: the swap chain, the driver
+		std::uint64_t outsideBytes = 0;       // of the rest, what is not ORG's allocator's
 		std::uint64_t allowanceBytes = 0;     // what the windows are fitted to
-		std::uint64_t visibleBytes = 0;       // of the wanted bytes, what is on screen asked for
+		std::uint64_t visibleBytes = 0;       // of the wanted bytes, for what is on screen
 		float distancePullback = 0.0f;        // in mips
 		float visiblePullback = 0.0f;
 	};
 	Stats GetStats();
 
-	/** @brief Any thread, lock-free. The base windows (each texture's first) built since the start. */
+	/** @brief Each texture's first windows built so far. Any thread, lock-free. */
 	std::uint64_t BaseWindowsBuilt();
 }

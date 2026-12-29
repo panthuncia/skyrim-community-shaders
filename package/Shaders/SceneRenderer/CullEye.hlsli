@@ -3,21 +3,20 @@
 
 #include "SceneRenderer/BuildDrawsLatch.hlsli"
 
-// The eye the latch's view-projection is relative to. Project a world position less this eye in one
-// precise expression, since folding it into a matrix or reordering would cancel large terms in float. w is the radius margin.
+// Project a world position less this eye in one precise expression: folded into a matrix or reordered, large terms would cancel in float. w is
+// the radius margin.
 float4 LatchCullEye(ByteAddressBuffer a_latch, uint a_latchOffset)
 {
 	return asfloat(a_latch.Load4(a_latchOffset + kLatchCullEye));
 }
 
-// The depth segment's camera-relative view-projection. A world position projects less the latch's eye.
 float4x4 LatchViewProj(ByteAddressBuffer a_latch, uint a_latchOffset)
 {
 	return float4x4(asfloat(a_latch.Load4(a_latchOffset + kLatchViewProj)), asfloat(a_latch.Load4(a_latchOffset + kLatchViewProj + 16)),
 		asfloat(a_latch.Load4(a_latchOffset + kLatchViewProj + 32)), asfloat(a_latch.Load4(a_latchOffset + kLatchViewProj + 48)));
 }
 
-// The sphere test against the main camera's frustum. NoNearPlane drops the near plane as BuildDraws does.
+// A sphere test. NoNearPlane drops the near plane as BuildDraws does.
 bool LatchInView(ByteAddressBuffer a_latch, uint a_latchOffset, float4x4 a_viewProj, float3 a_centre, float a_radius)
 {
 	const uint cullFlags = a_latch.Load(a_latchOffset + kLatchCullFlags);
@@ -37,7 +36,7 @@ bool LatchInView(ByteAddressBuffer a_latch, uint a_latchOffset, float4x4 a_viewP
 	return true;
 }
 
-// A portal query's radius with the margin. Only a positive one grows, since the test culls a zero radius whatever the planes.
+// Only a positive radius grows, since the test culls a zero radius whatever the planes.
 float PortalRadiusWithMargin(float a_radius, float a_margin)
 {
 	return a_radius > 0.0f ? a_radius + a_margin : a_radius;

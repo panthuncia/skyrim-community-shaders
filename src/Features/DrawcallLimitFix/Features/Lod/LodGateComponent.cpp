@@ -1,5 +1,4 @@
-// The LOD gates' scene side: opening gates, holding back their incoming geometries, flipping, and retiring on outcomes.
-// Runs on the scene lane.
+// The LOD gates' scene side, on the scene lane.
 
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 
@@ -76,8 +75,6 @@ namespace DCLF::Features::Lod::Gates
 			std::uint64_t a_stampNs)
 		{
 			auto& lodGates = a_state.lodGates;
-			if (!a_token)
-				return;
 			const auto [it, inserted] = lodGates.try_emplace(a_token);
 			if (!inserted) {
 				// Tokens are unique, so a second event is a defect. The first one stands.
@@ -87,36 +84,31 @@ namespace DCLF::Features::Lod::Gates
 				return;
 			}
 			++a_state.gateStats.opened;
-			it->second.stampNs = a_stampNs ? a_stampNs : Util::SteadyNowNs();
-			// A root another gate still names moves to this gate. Only incoming roots own their hide.
+			auto& gate = it->second;
+			gate.stampNs = a_stampNs ? a_stampNs : Util::SteadyNowNs();
 			// The commit runs live while any gate stands.
 			a_context.SetCommitLive(true);
-			auto take = [&](const void* a_root, std::uint8_t a_side) {
-				if (const auto displaced = a_context.MarkRoot(a_root, a_token, a_side, a_side == kGateIncoming)) {
-					if (displaced.component.index == component.index)
-						if (const auto other = lodGates.find(displaced.token); other != lodGates.end()) {
-							std::erase(other->second.incoming, a_root);
-							std::erase(other->second.outgoing, a_root);
-						}
+			auto take = [&](std::span<const void* const> a_roots, std::uint8_t a_side) {
+				for (const void* root : a_roots) {
+					if (!root)
+						continue;
+					// A root another gate still names moves to this gate. Only incoming roots own their hide, so the geometry is still
+					// classified and committed while the engine keeps it hidden.
+					if (const auto displaced = a_context.MarkRoot(root, a_token, a_side, a_side == kGateIncoming)) {
+						if (displaced.component.index == component.index)
+							if (const auto other = lodGates.find(displaced.token); other != lodGates.end()) {
+								std::erase(other->second.incoming, root);
+								std::erase(other->second.outgoing, root);
+							}
+					}
+					(a_side == kGateIncoming ? gate.incoming : gate.outgoing).push_back(root);
+					// An incoming root the mirror has no record of yet holds the gate until it does.
+					if (TagGateRoot(a_context, a_state, a_token, root, a_side) && a_side == kGateIncoming)
+						++gate.unmirrored;
 				}
 			};
-			for (const void* root : a_incoming) {
-				if (!root)
-					continue;
-				// The gate owns this hide, so the geometry is still classified and committed while the engine keeps it hidden.
-				take(root, kGateIncoming);
-				lodGates.find(a_token)->second.incoming.push_back(root);
-				// A root the mirror has no record of yet holds the gate until it does.
-				if (TagGateRoot(a_context, a_state, a_token, root, kGateIncoming))
-					++lodGates.find(a_token)->second.unmirrored;
-			}
-			for (const void* root : a_outgoing) {
-				if (!root)
-					continue;
-				take(root, kGateOutgoing);
-				lodGates.find(a_token)->second.outgoing.push_back(root);
-				TagGateRoot(a_context, a_state, a_token, root, kGateOutgoing);
-			}
+			take(a_incoming, kGateIncoming);
+			take(a_outgoing, kGateOutgoing);
 		}
 
 		// a_forced means the gate was released without a flip.
@@ -233,13 +225,9 @@ namespace DCLF::Features::Lod::Gates
 			if (!a_live || gate.pending || gate.unmirrored || gate.incoming.empty())
 				continue;
 			gate.flipNs = Util::SteadyNowNs();
-			for (auto* geometry : gate.incomingGeometries) {
-				const auto entry = a_context.TrackedStateOf(geometry);
-				if (!entry.tracked)
-					continue;
-				// Each slot takes the phases recorded at its last evaluation.
+			// Each slot takes the phases recorded at its last evaluation.
+			for (auto* geometry : gate.incomingGeometries)
 				a_context.SetEntryVeto(geometry, 0);
-			}
 			for (auto* geometry : gate.outgoingGeometries) {
 				const auto entry = a_context.TrackedStateOf(geometry);
 				if (!entry.tracked)
@@ -258,20 +246,15 @@ namespace DCLF::Features::Lod::Gates
 
 	void Take(const Api::CoordinatorComponentContext& a_context)
 	{
-		// Runs before the event stack is drained, so every outcome taken here was posted after its gate's events.
-		auto& state = a_context.State<GateState>();
-		auto& held = state.gateOutcomesHeld;
-		LodGates::DrainOutcomes([&held](const LodGates::Outcome& a_outcome) { held.push_back(GateOutcome{ a_outcome.token, a_outcome.forced, a_outcome.kept }); });
+		// Before the event stack is drained, so every outcome taken here was posted after its gate's events.
+		LodGates::DrainOutcomes(a_context.State<GateState>().gateOutcomesHeld);
 	}
 
 	void ApplyOutcomes(const Api::CoordinatorComponentContext& a_context, Api::EngineChannelId a_channel, std::span<const void* const>)
 	{
 		if (a_channel != channel)
 			return;
-		// Runs after the pass's batch, so gate events are applied before their outcomes.
 		auto& state = a_context.State<GateState>();
-		if (state.gateOutcomesHeld.empty())
-			return;
 		for (const auto& outcome : state.gateOutcomesHeld) {
 			// A kept notice can arrive before or after its gate's flip outcome.
 			if (outcome.kept[0]) {

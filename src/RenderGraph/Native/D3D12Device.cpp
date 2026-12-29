@@ -37,20 +37,14 @@ namespace RenderGraph::Engine
 		/** @brief The runtime the D3D12 device is made on, chosen once per process (ResolveD3D12Runtime). */
 		struct RuntimeChoice
 		{
-			// The Agility SDK's device factory, or null for the system runtime.
-			winrt::com_ptr<::IUnknown> factory;
-			// The factory's runtime is also the one D3D12CreateDevice uses.
-			bool factoryIsGlobal = false;
-			// Set when DirectX 12 cannot run here: why, in plain words.
-			std::string error;
-			// Which runtime and why, for the device's log line (the choice is made before SKSE's log starts).
-			std::string description = "the system runtime";
+			winrt::com_ptr<::IUnknown> factory;              // the Agility SDK's device factory, or null for the system runtime
+			bool factoryIsGlobal = false;                    // the factory's runtime is also the one D3D12CreateDevice uses
+			std::string error;                               // why DirectX 12 cannot run here, or empty
+			std::string description = "the system runtime";  // for the log, which starts after the choice is made
 		};
 
-		/**
-		 * @brief CS_ORG_D3D12_SIMULATE=win10 plays a system runtime without ID3D12Device10, win10-old one without the device factory too, and
-		 * win11-22h2 one that has ID3D12Device10 but no enhanced barriers.
-		 */
+		// CS_ORG_D3D12_SIMULATE plays a system runtime: win10 has no ID3D12Device10, win10-old no device factory either, and win11-22h2 no
+		// enhanced barriers.
 		bool SimulatesOldSystemRuntime() { return Switches::EqualsNoCase("CS_ORG_D3D12_SIMULATE", "win10") || Switches::EqualsNoCase("CS_ORG_D3D12_SIMULATE", "win10-old"); }
 		bool SimulatesNoBarriers() { return Switches::EqualsNoCase("CS_ORG_D3D12_SIMULATE", "win11-22h2"); }
 		bool SimulatesNoDeviceFactory() { return Switches::EqualsNoCase("CS_ORG_D3D12_SIMULATE", "win10-old"); }
@@ -61,11 +55,8 @@ namespace RenderGraph::Engine
 			return runtime.empty() ? std::filesystem::path("Data/SKSE/Plugins/CommunityShaders/D3D12") : runtime.parent_path() / "D3D12";
 		}
 
-		/**
-		 * @brief A device to check a runtime with: a_make's on the default adapter, else on the first adapter it makes one on. The runtime
-		 * is the same on each, and the game may have picked another adapter than the default. a_result is the default adapter's.
-		 * a_accept can turn a device down, and the next adapter is tried.
-		 */
+		/** @brief A device a_accept takes, from the default adapter or else the first other one: the game may not run on the default.
+		*  a_result is the default's. */
 		template <class Make, class Accept>
 		winrt::com_ptr<ID3D12Device> DeviceToCheck(Make&& a_make, HRESULT& a_result, Accept&& a_accept)
 		{
@@ -100,8 +91,8 @@ namespace RenderGraph::Engine
 		}
 
 		/**
-		 * @brief Whether the system runtime's devices have ID3D12Device10 and enhanced barriers. The runtime of Windows 11 22H2 has the
-		 * interface, but reports the barriers as missing with every driver. True when no device can be made to tell, with a_reason saying so.
+		 * @brief Whether the system runtime's devices have ID3D12Device10 and enhanced barriers. Windows 11 22H2's has the interface, but reports the
+		 * barriers as missing with every driver. True with a_reason set when no device can be made to tell.
 		 */
 		bool SystemHasEnhancedBarriers(std::string& a_reason)
 		{
@@ -153,10 +144,7 @@ namespace RenderGraph::Engine
 			return factory;
 		}
 
-		/**
-		 * @brief Makes a device through a_factory and checks it has ID3D12Device10, so a factory that loads
-		 * but cannot make the device DirectX 12 needs is found before the game commits to DirectX 12.
-		 */
+		/** @brief Whether the factory can make the device DirectX 12 needs, found out before the game commits to DirectX 12. */
 		bool FactoryMakesDevice10(::IUnknown* a_factory, std::string& a_reason)
 		{
 			winrt::com_ptr<ID3D12DeviceFactory> factory;
@@ -180,10 +168,8 @@ namespace RenderGraph::Engine
 		}
 
 		/**
-		 * @brief Makes the SDK the process's D3D12 runtime, as Windows 10's runtime does by itself at the factory's first device. Other
-		 * D3D12 users in the process (Streamline's plugins, a capture tool's hook that makes its own device to find the queue's
-		 * functions) then get the same D3D12Core.dll as CS's device. Fails when another runtime's device is alive; CS's device uses the
-		 * SDK either way. Returns a note for the log when it failed.
+		 * @brief Makes the SDK the process's D3D12 runtime, so Streamline's plugins and capture tools get the same D3D12Core.dll as CS's device.
+		 * Fails while another runtime's device is alive, which CS's device does not mind. Returns a note for the log then.
 		 */
 		std::string ApplyToGlobalState(::IUnknown* a_factory)
 		{
@@ -195,15 +181,20 @@ namespace RenderGraph::Engine
 		}
 
 		/**
-		 * @brief The system runtime when it has enhanced barriers, else the shipped Agility SDK. The system runtime goes first: CS needs
-		 * nothing the SDK adds beyond enhanced barriers, and the system's D3D12Core.dll is the one other D3D12 users in the process
-		 * and tools that hook D3D12 expect, also those that hooked before a plugin could load an SDK (OBS's game capture misses an SDK
-		 * made global after it hooked). CS_ORG_D3D12_SDK forces a runtime, for tests: 0 the system's, 1 the shipped SDK, or an
-		 * SDK version from CS_ORG_D3D12_SDK_PATH (else the shipped folder).
+		 * @brief The system runtime when it has enhanced barriers, all that CS needs of a newer one, else the shipped Agility SDK. Tools that hook
+		 * D3D12 expect the system's: OBS's game capture misses an SDK made global after it hooked. For tests CS_ORG_D3D12_SDK forces one: 0 the
+		 * system's, 1 the shipped SDK, or an SDK version from CS_ORG_D3D12_SDK_PATH.
 		 */
 		RuntimeChoice Choose()
 		{
 			RuntimeChoice choice;
+			const auto useSdk = [&choice](UINT a_version, const std::filesystem::path& a_directory, std::string_view a_why) {
+				const auto global = ApplyToGlobalState(choice.factory.get());
+				choice.factoryIsGlobal = global.empty();
+				std::error_code error;
+				choice.description = fmt::format("the Agility SDK {} from {}{}{}", a_version,
+					stl::utf16_to_utf8(std::filesystem::absolute(a_directory, error).wstring()).value_or("?"), a_why, global);
+			};
 			if (Switches::IsSet("CS_ORG_D3D12_SDK")) {
 				const auto value = Switches::Value("CS_ORG_D3D12_SDK");
 				if (Switches::Off("CS_ORG_D3D12_SDK")) {
@@ -222,11 +213,7 @@ namespace RenderGraph::Engine
 					choice.error = fmt::format("CS_ORG_D3D12_SDK={} asks for an Agility SDK, but {}", value, reason);
 					return choice;
 				}
-				const auto global = ApplyToGlobalState(choice.factory.get());
-				choice.factoryIsGlobal = global.empty();
-				std::error_code error;
-				choice.description = fmt::format("the Agility SDK {} from {} (CS_ORG_D3D12_SDK={}){}", version,
-					stl::utf16_to_utf8(std::filesystem::absolute(directory, error).wstring()).value_or("?"), value, global);
+				useSdk(version, directory, fmt::format(" (CS_ORG_D3D12_SDK={})", value));
 				return choice;
 			}
 			std::string systemReason;
@@ -248,25 +235,18 @@ namespace RenderGraph::Engine
 				choice.error = fmt::format("{}, and the Agility SDK that Community Shaders ships cannot be used: {}", systemReason, reason);
 				return choice;
 			}
-			const auto global = ApplyToGlobalState(choice.factory.get());
-			choice.factoryIsGlobal = global.empty();
-			std::error_code error;
-			choice.description = fmt::format("the Agility SDK {} from {}, because {}{}", kShippedSdkVersion,
-				stl::utf16_to_utf8(std::filesystem::absolute(directory, error).wstring()).value_or("?"), systemReason, global);
+			useSdk(kShippedSdkVersion, directory, fmt::format(", because {}", systemReason));
 			return choice;
 		}
 
 		const RuntimeChoice& Runtime()
 		{
-			// Never destroyed: releasing the factory at process exit would call into a D3D12Core.dll that may be gone by then.
+			// Never destroyed: at process exit the factory's D3D12Core.dll may already be gone.
 			static const RuntimeChoice* const choice = new RuntimeChoice(Choose());
 			return *choice;
 		}
 
-		/**
-		 * @brief Logs the device and finds out whether vertex stages may read the draw's first instance. What the device must have is
-		 * RenderGraph::RequireDeviceFeatures' check.
-		 */
+		/** @brief Logs the device and finds out whether vertex stages may read the draw's first instance. */
 		bool DescribeDevice(rhi::Device& a_device)
 		{
 			::AdapterFeatureInfo adapter{};
@@ -282,9 +262,8 @@ namespace RenderGraph::Engine
 				adapter.name, adapter.vendorId, adapter.deviceId, adapter.dedicatedVideoMemory >> 20, static_cast<int>(shader.maxShaderModel) - static_cast<int>(::ShaderModel::SM_6_0),
 				shader.unboundedDescriptorTables ? "yes" : "no", barriers.enhancedBarriers ? "yes" : "no", shader.maxShaderVisibleResourceDescriptors,
 				shader.maxShaderVisibleSamplerDescriptors);
-			// Vertex stages read the draw's first instance (SV_StartInstanceLocation), so DCLF's indirect draws need no root constant for it.
-			// That needs the extended command info cap, not only Shader Model 6.8: a GTX 980 Ti has 6.8 without it, and every
-			// pipeline whose vertex stage reads it fails to create there.
+			// With SV_StartInstanceLocation DCLF's indirect draws need no root constant. Shader Model 6.8 alone does not promise it: a GTX 980 Ti has
+			// 6.8 without the extended command info, and every pipeline that reads it fails there.
 			bool startInstance = false;
 			if (shader.maxShaderModel >= ::ShaderModel::SM_6_8) {
 				rhi::D3D12DeviceInfo native{};
@@ -342,7 +321,6 @@ namespace RenderGraph::Engine
 			ci.requireAdapterLuid = true;
 		}
 
-		// With a Streamline host the device goes through Streamline's manual hooking, on CS's own slInit.
 		InstallGraphSwitches();
 		a_device = std::make_shared<rhi::DevicePtr>();
 		if (rhi::CreateD3D12Device(ci, *a_device, false) != rhi::Result::Ok || !*a_device)

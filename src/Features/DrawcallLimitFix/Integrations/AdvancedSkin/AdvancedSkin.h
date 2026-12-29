@@ -1,8 +1,8 @@
 #pragma once
 
-// Advanced Skin's SkinPerGeometry (PS b7, the owning actor's wetness) as a shading field of the published actor-owned class.
-// Each actor's value is captured once per frame at the frame's start and copied to its meshes. Every other slot is zero.
-// Its per-geometry material (b7's flags and profile, t71, t74, t72, s15) is a table row each skin surface's shading row names.
+// What Advanced Skin gives DCLF's draws in place of its per-draw buffer (PS b7) and textures. The actor's wetness is a shading field,
+// captured once per frame and copied to the actor's meshes. The material (b7's flags and profile, t71, t74, t72 and s15) is a table row
+// that each skin surface's shading row names.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
@@ -17,11 +17,8 @@ struct ID3D11ShaderResourceView;
 
 namespace DCLF::Integrations::AdvancedSkin
 {
-	// SkinPerGeometry (PS b7), a value of each draw: its actor's wetness.
 	inline constexpr std::uint32_t kSkinPerGeometryRegister = 7;
-	// The material table, a frame binding. Skin.hlsli's DCLFSkinMaterials declares the same register.
-	inline constexpr std::uint32_t kMaterialTableRegister = 38;
-	// Skin's per-geometry textures, in the order of a row's descriptors.
+	// In the order of a row's descriptors.
 	inline constexpr std::array<std::uint32_t, 3> kMaterialTextureRegisters{ 71, 74, 72 };
 
 	/** @brief One material table row, Skin.hlsli's DCLFSkinMaterialRow. */
@@ -39,11 +36,9 @@ namespace DCLF::Integrations::AdvancedSkin
 
 	void InstallMaterials(Api::InstallContext& a_context);
 
-	/** @brief Main thread. The material table's sizes, as "<name> <value>" lines. */
+	/** @brief Main thread. The material table's part of GrowthLines. */
 	std::vector<std::string> MaterialGrowthLines();
 
-	Api::Feature Integration();
-
-	/** @brief Main thread. The wetness index's sizes and the last capture's counts, as "<name> <value>" lines. */
+	/** @brief Main thread, for the diagnostic capture: "<name> <value>" lines. */
 	std::vector<std::string> GrowthLines();
 }

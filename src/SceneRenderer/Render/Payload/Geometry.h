@@ -6,15 +6,14 @@
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 
-// Per-object helpers shared by the builds on DCLF's pool and the commits on the render thread.
 
 namespace SceneRenderer::Draws
 {
-	/** @brief Visits the geometry slots an object draws, in BuildDrawsCS's order: its own, or its chain's. */
+	/** @brief Visits the geometry slots an object draws, its own or its chain's, in BuildDrawsCS's order. */
 	template <class F>
 	void ForEachDrawnGeometry(const SceneTables& a_tables, std::uint32_t a_firstSlot, std::uint32_t a_ranges, F&& a_draw);
 
-	/** @brief What the buffer versions a_sealed names can hold. The payload holds all its records, so those parts are unbounded. */
+	/** @brief What the buffer versions a_sealed names can hold. The payload holds all its records, so those are unbounded. */
 	inline SceneFit SceneFitOf(const NamedVersions& a_sealed, const SceneBuffers& a_scene, std::uint64_t a_objectBuffers)
 	{
 		SceneFit fit;
@@ -23,10 +22,7 @@ namespace SceneRenderer::Draws
 		return fit;
 	}
 
-	/**
-	 * @brief Whether a_object's rows fit in the scene's buffers.
-	 * An object past them waits for growth, so no draw or culling test reads past a buffer.
-	 */
+	/** @brief Whether a_object's rows fit in the scene's buffers. An object past them waits for growth. */
 	inline bool ObjectFits(const SceneTables& a_tables, std::uint32_t a_object, const SceneFit& a_fit)
 	{
 		if (a_object >= a_fit.objects)
@@ -59,21 +55,21 @@ namespace SceneRenderer::Draws
 		return a_object < a_tables.drawnRanges.size() ? a_tables.drawnRanges[a_object] : 0u;
 	}
 
-	/** @brief Each object's root slot. Empty without a producer. Fetch once per build or commit, not per object. */
+	/** @brief Each object's root slot. Fetch once per build or commit, not per object. */
 	inline std::span<const std::uint32_t> ObjectRootsOf(const SceneTables& a_tables)
 	{
 		const auto* family = RootFamilyOf(a_tables);
 		return family ? std::span<const std::uint32_t>(family->objectRow) : std::span<const std::uint32_t>();
 	}
 
-	/** @brief An object's fade root slot, ~0u for none. A shadow caster is dropped while its root fades. */
+	/** @brief ~0u for none. A shadow caster is dropped while its root fades. */
 	inline std::uint32_t FadeRootOf(const SceneTables& a_tables, std::uint32_t a_object)
 	{
 		const auto* family = RootFamilyOf(a_tables);
 		return family ? family->RowOf(a_object) : ~0u;
 	}
 
-	/** @brief Sets a main input's fade row. The slot and distance change only with its membership and bindings. */
+	/** @brief The slot and distance change only with the object's membership and bindings. */
 	inline void SetFadeRow(DrawInput& a_input, std::span<const std::uint32_t> a_objectRoots, const SceneTables& a_tables, std::size_t a_object)
 	{
 		if (a_object < a_objectRoots.size())
@@ -81,7 +77,7 @@ namespace SceneRenderer::Draws
 		if (!(a_input.flags & (kObjectFadeTest | kObjectHeightTest)) || a_object >= a_tables.fadeDistance.size() || a_object >= a_tables.hasFadeNode.size())
 			return;
 		if (!a_tables.hasFadeNode[a_object])
-			return;  // no fade node: nothing to measure
+			return;
 		a_input.fadeDistance = a_tables.fadeDistance[a_object];
 	}
 
@@ -93,14 +89,13 @@ namespace SceneRenderer::Draws
 			geometry.nextRange < a_count ? geometry.nextRange : kNoNextRange, geometry.lodEnds };
 	}
 
-	/** @brief Updates the geometry slots' draws from the store's log. */
 	void UpdateGeometryDraws(GeometryStore& a_store, std::uint64_t a_oldestContentEpoch, const SceneTables& a_tables, std::uint32_t a_generation,
 		std::uint32_t a_frame, KeptView<GeometryDraw>& a_out);
 
-	// ---- The vertex stream, used for face positions. Each row gets a GeometryDraw after the geometry slots,
-	// whose vertex buffer view is the row's range of the stream buffer.
+	// The vertex stream, used for face positions. Each row gets a GeometryDraw after the geometry slots, whose vertex buffer view is the
+	// row's range of the stream buffer.
 
-	// Object a_object's stream row GeometryDraw, or ~0u when there is none. Indices follow the geometry slots.
+	// The object's stream row GeometryDraw, or ~0u.
 	inline std::uint32_t StreamGeometry(const SceneTables& a_tables, std::size_t a_object, RenderGraph::BufferRef a_vertices)
 	{
 		if (!a_vertices || a_object >= a_tables.streamRow.size() || a_tables.streamRow[a_object] == kNoStreamRow)
@@ -113,7 +108,7 @@ namespace SceneRenderer::Draws
 		return a_object < a_tables.streamRow.size() && a_tables.streamRow[a_object] != kNoStreamRow;
 	}
 
-	// Call after PackGeometryDraws. Appends the stream rows in streamRows order.
+	// In streamRows order. Call after PackGeometryDraws.
 	inline void AppendStreamRows(const SceneTables& a_tables, RenderGraph::BufferRef a_vertices, GeometryDrawsOut& a_geometries)
 	{
 		if (!a_vertices)

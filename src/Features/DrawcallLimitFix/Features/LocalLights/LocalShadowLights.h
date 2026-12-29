@@ -20,8 +20,8 @@ namespace Snapshot
 namespace DCLF
 {
 	/**
-	 * @brief The scene's plain (shadowless) point lights as a game update left them, for the point light table used without Light Limit
-	 * Fix: ShadowSceneNode's active lights in order, less a frustum-culled (+0x5C 0xFF) or hidden one. Values and keys only.
+	 * @brief The scene's shadowless point lights as a game update left them, for the point light table used without Light Limit Fix:
+	 * ShadowSceneNode's active lights in order, less the frustum-culled (+0x5C 0xFF) and hidden ones.
 	 */
 	struct PlainLights
 	{
@@ -32,11 +32,10 @@ namespace DCLF
 			float radius = 0.0f;
 			float color[3]{};
 			bool affectsLand = false;
-			// The position's presentation clock (Simulation::Publication::Clock): Lane for a scene record of the lane's step, Main for a
-			// light read on the main thread.
+			// The position's presentation clock (Simulation::Publication::Clock).
 			std::uint8_t clock = 0;
 		};
-		// The capture's snapshot id and its sample times by clock (0 unknown): the render half blends the positions with them.
+		// The capture's snapshot id and its sample times by clock (0 unknown), which the render half blends the positions with.
 		std::uint64_t id = 0;
 		std::array<double, 2> times{};
 		std::vector<Light> lights;
@@ -53,7 +52,6 @@ namespace DCLF
 		{
 			std::uint32_t maskBit = 0;  // 1 << maskIndex
 			bool affectsLand = false;   // +0x61
-			// The light's accumulation only walks the scene inside this sphere.
 			float center[3]{};
 			float radius = 0.0f;
 			// Per shadowmap descriptor. Inside is dot(normal, p) - constant >= 0.
@@ -68,23 +66,17 @@ namespace DCLF
 		};
 		std::vector<Light> lights;
 
-		/** @brief Render thread, after the lights have accumulated. */
 		static LocalShadowLights Sample();
 
-		/**
-		 * @brief Game thread, after the queued lights and the shadow casters: the update's plain lights. Null a_snapshot gives them no
-		 * sample times, so nothing blends them.
-		 */
+		/** @brief The update's plain lights. Game thread, after the queued lights and the shadow casters. A null a_snapshot gives no sample times, so nothing blends. */
 		static std::shared_ptr<const PlainLights> CapturePlainLights(const ::Snapshot::FrameSnapshot* a_snapshot);
 
-		/** @brief Render thread, at the world render's start: the plain lights SamplePointLights takes until the next one. */
+		/** @brief Sets the plain lights SamplePointLights takes. Render thread, at the world render's start. */
 		static void AdoptPlainLights(std::shared_ptr<const PlainLights> a_lights);
 
 		/**
-		 * @brief The point light table used without Light Limit Fix, in SetupGeometry's order (AE 107313): shadow lights first, then
-		 * the adopted plain lights, blended to the render's presentation time. Without adopted ones they are read here, except on the render thread.
-		 * When a_capacity is too small, the plain lights nearest to the eye are kept.
-		 * Render thread, after the lights have accumulated.
+		 * @brief The point light table used without Light Limit Fix, in SetupGeometry's order (AE 107313): shadow lights, then the adopted
+		 * plain lights, blended to the render's presentation time. When it is full, the plain lights nearest to the eye are kept. Render thread.
 		 */
 		static std::uint32_t SamplePointLights(Api::PointLight* a_out, std::uint32_t a_capacity);
 	};

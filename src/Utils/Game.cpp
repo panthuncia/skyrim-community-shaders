@@ -138,7 +138,7 @@ namespace Util
 							{
 								data = float4(float(water->data.deepWaterColor.red) + float(water->data.shallowWaterColor.red),
 									float(water->data.deepWaterColor.green) + float(water->data.shallowWaterColor.green),
-									float(water->data.deepWaterColor.blue) + float(water->data.shallowWaterColor.blue), 0.0f);  // w = 0, as MSVC's XMVECTORF32 assignment gave
+									float(water->data.deepWaterColor.blue) + float(water->data.shallowWaterColor.blue), 0.0f);
 
 								data.x /= 255.0f;
 								data.y /= 255.0f;
@@ -157,7 +157,7 @@ namespace Util
 							if (auto water = worldSpace->worldWater) {
 								data = float4(float(water->data.deepWaterColor.red) + float(water->data.shallowWaterColor.red),
 									float(water->data.deepWaterColor.green) + float(water->data.shallowWaterColor.green),
-									float(water->data.deepWaterColor.blue) + float(water->data.shallowWaterColor.blue), 0.0f);  // w = 0, as MSVC's XMVECTORF32 assignment gave
+									float(water->data.deepWaterColor.blue) + float(water->data.shallowWaterColor.blue), 0.0f);
 
 								data.x /= 255.0f;
 								data.y /= 255.0f;
@@ -235,9 +235,8 @@ namespace Util
 		}
 
 		/**
-		* @brief The ImageSpace manager's TAA shader: made with the manager and never replaced, so it is read once. Read from the
-		* engine's singleton, not globals::game (set at kDataLoaded): the loading screen of a data load that outlasts the intro movie
-		* draws its UI before that, and its menu scene must see TAA off too.
+		* @brief The ImageSpace manager's TAA shader, never replaced, so read once. Not from globals::game, which kDataLoaded sets: a
+		* loading screen can draw its UI before that, and its menu scene must see TAA off too.
 		*/
 		RE::ImageSpaceManager::UNK_BSImagespaceShaderISTemporalAA* TemporalShader()
 		{
@@ -571,6 +570,32 @@ namespace Util
 		while (worldSpace && worldSpace->parentWorld && worldSpace->parentUseFlags.any(RE::TESWorldSpace::ParentUseFlag::kUseLandData))
 			worldSpace = worldSpace->parentWorld;
 		return worldSpace;
+	}
+
+	void ForEachGridCell(const std::function<void(RE::TESObjectCELL& cell, int32_t x, int32_t y)>& visit)
+	{
+		const auto tes = globals::game::tes;
+		if (!tes || !tes->gridCells)
+			return;
+		const auto& gridCells = tes->gridCells;
+		const int32_t length = static_cast<int32_t>(gridCells->length);
+		const int32_t offsetX = tes->currentGridX - (length >> 1);
+		const int32_t offsetY = tes->currentGridY - (length >> 1);
+		for (int32_t y = 0; y < length; ++y) {
+			for (int32_t x = 0; x < length; ++x) {
+				RE::TESObjectCELL* cell = nullptr;
+				if (REL::Module::IsAE() && REL::Module::IsAtLeast(SKSE::RUNTIME_SSE_1_7_99)) {
+					// Skyrim 1.7 added a shared lock around the terrain-cell map lookup, as in UnifiedWater.
+					static REL::Relocation<RE::BSReadWriteLock*> terrainCellMapLock{ REL::ID(564236) };
+					const RE::BSReadLockGuard lock(*terrainCellMapLock);
+					cell = gridCells->GetCell(x, y);
+				} else {
+					cell = gridCells->GetCell(x, y);
+				}
+				if (cell)
+					visit(*cell, x + offsetX, y + offsetY);
+			}
+		}
 	}
 
 	void WorldToCell(const RE::NiPoint2& worldPos, int32_t& x, int32_t& y)

@@ -1,8 +1,5 @@
-// The first-person view's per-frame setup and its view callbacks. Render thread.
-//
-// The skeleton's members draw with the camera the engine sets up for first person (AE 107123), in world space.
-// The engine moves the root to the origin around its own draws (AE 107150). DCLF never reads the skeleton then,
-// because FrameValues takes its rows and palettes at the frame's start.
+// The skeleton's members draw in world space with the camera the engine sets up for first person (AE 107123). The engine moves the root to
+// the origin around its own draws (AE 107150), but FrameValues takes the rows and palettes at the frame's start. Render thread.
 
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPersonView.h"
 #include "Snapshot/EngineReads.h"
@@ -36,17 +33,15 @@ namespace DCLF::Features::FirstPerson
 {
 	namespace
 	{
-		// Whether BSFadeNode::OnVisible stops at the root. Camera mods hide the arms by storing 0 into its amount. LOD type 6 is not
-		// culled by its fade.
+		// As BSFadeNode::OnVisible. Camera mods hide the arms by storing 0 into the root's amount. LOD type 6 is not culled by its fade.
 		bool RootFadedOut(RE::NiAVObject& a_root)
 		{
 			auto* node = a_root.AsFadeNode();
 			return node && SceneRenderer::Engine::At<float>(node, 0x100) == 0.0f && (SceneRenderer::Engine::At<std::uint8_t>(node, 0x153) & 0xF) != 6;
 		}
 
-		// Recomputes Main::Draw's first-person flag (AE 36559). The root's bit is the update's snapshot's, taken before
-		// the water update hides the root (which runs in the capture). The camera check reads the current state at
-		// PlayerCamera +0x28, not the free camera at +0xD0. Game half.
+		// Main::Draw's first-person flag (AE 36559). The root's bit is the snapshot's, taken before the water update hides the root. The camera
+		// check reads the current state (PlayerCamera +0x28), not the free camera (+0xD0). Game half.
 		bool FirstPersonLatch()
 		{
 			bool latch = false;
@@ -62,8 +57,8 @@ namespace DCLF::Features::FirstPerson
 			return latch;
 		}
 
-		// The colour targets are kMAIN and the motion vectors, as the engine (AE 107129) binds them. The depth is kPOST_ZPREPASS_COPY's DSV
-		// format from CS's target set, not the renderer's table, which a resize rewrites. Returns true when they changed.
+		// As the engine binds them (AE 107129): kMAIN, the motion vectors and kPOST_ZPREPASS_COPY, whose format is CS's target set's, since a resize
+		// rewrites the renderer's table. True when they changed.
 		bool CaptureFirstPersonTargets(const TargetFormats& a_formats)
 		{
 			namespace Targets = RenderGraph::Engine::Targets;
@@ -77,7 +72,7 @@ namespace DCLF::Features::FirstPerson
 			return IndirectDraws::Get().SetViewTargets(gView, targets);
 		}
 
-		/** @brief The object slots of the skeleton's geometry, kept between updates (game thread only). */
+		/** @brief Kept between updates. Game thread. */
 		struct SkeletonSlots
 		{
 			std::shared_ptr<const std::vector<const RE::NiAVObject*>> geometry;  // the membership the slots were found for
@@ -85,7 +80,7 @@ namespace DCLF::Features::FirstPerson
 			std::vector<std::uint32_t> slots;
 		} skeletonSlots;
 
-		/** @brief What the game half's frame start took, for the render half's (a ticket part). */
+		/** @brief A ticket part. */
 		struct GamePart
 		{
 			bool latch = false;
@@ -93,10 +88,9 @@ namespace DCLF::Features::FirstPerson
 			std::uint32_t forwardMembersNow = 0;
 		};
 
-		// Game thread: BeginGameFrame's part until the ticket takes it.
+		// Game thread, until the ticket takes it.
 		std::shared_ptr<const GamePart> pendingPart;
 
-		/** @brief Brings skeletonSlots up to the skeleton's membership and the objects' slots. */
 		void UpdateSkeletonSlots(const SceneTables& a_tables)
 		{
 			auto& kept = skeletonSlots;
@@ -129,7 +123,7 @@ namespace DCLF::Features::FirstPerson
 			kept.changes.Advance(a_tables.changeLog);
 		}
 
-		/** @brief The pipelines the skeleton's members draw with, and how many of them the view draws in its forward part. */
+		/** @brief The members' pipelines, and how many of them the view draws in its forward part. */
 		void TakeSkeletonPipelines(const SceneTables& a_tables, GamePart& a_part)
 		{
 			a_part.slotsWanted.assign(a_tables.pipelines.size(), 0);
@@ -175,7 +169,6 @@ namespace DCLF::Features::FirstPerson
 		const bool on = Extensions::ViewRegistered(gView);
 		f.latch = false;
 		f.latchFrame = frame;
-		// The ticket's game part: every render of the ticket draws from it.
 		const auto* part = static_cast<const GamePart*>(TicketPartOf(TicketPart::FirstPerson));
 		if (!on || !part)
 			return;
@@ -193,11 +186,10 @@ namespace DCLF::Features::FirstPerson
 		DrawPipelines::Get().SetViewForwardTargets(gView, state.targets);
 		const auto* catalog = a_context.catalog;
 		const auto& tables = *a_context.tables;
-		// The forward part draws with the main set's pipelines.
 		if (formats->depth != state.targets.depth)
 			::RenderGraph::Fatal("first person", std::format("the main depth is drawn in format {} and kPOST_ZPREPASS_COPY in {}", static_cast<int>(formats->depth), static_cast<int>(state.targets.depth)));
 		f.forwardMembers += part->forwardMembersNow;
-		// A slot table that grew since the game half wants none of its new slots yet.
+		// The slot table may have grown since the game half.
 		std::vector<std::uint8_t> wanted = part->slotsWanted;
 		wanted.resize(tables.pipelines.size(), 0);
 		const auto pipelines = draws.ResolveViewPipelines(gView, tables, catalog, wanted);
@@ -217,7 +209,7 @@ namespace DCLF::Features::FirstPerson
 
 	void CaptureRoot(Api::ViewRootCapture& a_capture)
 	{
-		// The first-person skeleton (PlayerCharacter +0x8F8) has no parent. Both roots are inputs so the category signature notices a swap.
+		// The skeleton (PlayerCharacter +0x8F8) has no parent. Both roots are inputs so the category signature notices a swap.
 		if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
 			auto* firstPerson = player->Get3D(true);
 			const auto* thirdPerson = player->Get3D(false);
@@ -230,7 +222,7 @@ namespace DCLF::Features::FirstPerson
 
 	void CullHiddenSkeleton(Api::CullHiddenNodes& a_nodes)
 	{
-		// Main::Draw (AE 36559) keeps the skeleton hidden for every view except its own first-person draw.
+		// Main::Draw (AE 36559) keeps the skeleton hidden but for its own first-person draw.
 		if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
 			const RE::NiAVObject* thirdPerson = player->Get3D(false);
 			const RE::NiAVObject* firstPerson = player->Get3D(true);

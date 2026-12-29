@@ -1,9 +1,7 @@
 #pragma once
 
-// Decals: the engine's decals (accumulation hints 2 and 3) and multi-index shapes' layers
-// (hint 12). DCLF draws them in its decal groups after the opaque draws, each group in the engine's draw order.
-// The order is rebuilt from the scene mirror, which records each decal node's array.
-// See dclf-architecture.md, "Decals and pass layers".
+// The engine's decals (accumulation hints 2 and 3) and multi-index shapes' layers (hint 12), drawn in decal groups after the opaque draws, each
+// in the engine's draw order (dclf-architecture.md, "Decals and pass layers").
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"

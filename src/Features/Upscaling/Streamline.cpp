@@ -34,31 +34,17 @@ static_assert(RenderGraph::FrameClock::kSlots <= sl::kFSRHostFramesInFlight, "ra
 
 namespace
 {
-	// Suppress only diagnostics that are both expected in this integration and repeated often
-	// enough to drown the log. Anything reporting a feature degrading or failing outright stays
-	// visible: those are exactly the lines that explain a silently non-working feature.
-	//
-	// Deliberately NOT suppressed:
-	//   "is NOT supported, plugin will not function properly" — a hook Streamline could not
-	//       install. Three of these fire on the DLSS-G path (CmdBindPipeline,
-	//       CmdBindDescriptorSets, BeginCommandBuffer).
-	//   "Invalid backbuffer resource extent"                  — a resource tagged with a 0x0
-	//       extent, which sl.dlss_g sanitises and carries on from.
+	// Diagnostics that are both expected in this integration and repeated often enough to drown the log. Anything that reports a
+	// feature degrading or failing stays visible.
 	bool IsBenignSLWarning(const char* a_msg)
 	{
-		if (!a_msg)
-			return false;
 		static constexpr const char* kBenign[] = {
 			"setAsyncFrameMarker is not implemented",
 			"RSync will not run because it was not initialized",
 			"some DX/VK APIs were invoked before slInit",
 			"reseting frame timer",
 		};
-		for (const char* needle : kBenign) {
-			if (std::strstr(a_msg, needle))
-				return true;
-		}
-		return false;
+		return a_msg && std::ranges::any_of(kBenign, [&](const char* a_needle) { return std::strstr(a_msg, a_needle) != nullptr; });
 	}
 
 	// Streamline repeats most warnings every frame, and the errors of a feature that keeps failing. Emit each distinct message once so a
@@ -100,11 +86,6 @@ namespace
 		}
 	}
 
-	std::filesystem::path GetStreamlineDir()
-	{
-		return DxvkLoader::GetRuntimeDir();
-	}
-
 	template <typename T>
 	bool Resolve(T*& a_fn, const char* a_name)
 	{
@@ -121,12 +102,20 @@ Streamline* Streamline::GetSingleton()
 	return &singleton;
 }
 
-// RenderDoc's Vulkan layer does not expose VK_NVX_binary_import or VK_NVX_image_view_handle, and the
-// interposer's vkCreateDevice fails with VK_ERROR_EXTENSION_NOT_PRESENT without them, which takes the native
-// device and the game down with it. DLSS cannot run under RenderDoc anyway, so Streamline stands down.
+// RenderDoc's Vulkan layer does not expose VK_NVX_binary_import or VK_NVX_image_view_handle, and without them the
+// interposer's vkCreateDevice fails, which takes the game down. So Streamline stands down.
 static bool RenderDocLoaded()
 {
 	return GetModuleHandleW(L"renderdoc.dll") != nullptr;
+}
+
+static bool HasDeviceExtension(PFN_vkEnumerateDeviceExtensionProperties a_enumerate, VkPhysicalDevice a_device, std::string_view a_name)
+{
+	uint32_t count = 0;
+	a_enumerate(a_device, nullptr, &count, nullptr);
+	std::vector<VkExtensionProperties> extensions(count);
+	a_enumerate(a_device, nullptr, &count, extensions.data());
+	return std::ranges::contains(extensions, a_name, [](const VkExtensionProperties& a_extension) { return std::string_view(a_extension.extensionName); });
 }
 
 // XeSS's Vulkan library builds its descriptor set layouts with VK_DESCRIPTOR_TYPE_MUTABLE_EXT, and Streamline reports it supported
@@ -137,19 +126,8 @@ static bool VulkanMutableDescriptorsSupported(PFN_vkGetInstanceProcAddr a_gipa, 
 		return false;
 	const auto enumExts = reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(a_gipa(a_instance, "vkEnumerateDeviceExtensionProperties"));
 	const auto getFeatures2 = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2>(a_gipa(a_instance, "vkGetPhysicalDeviceFeatures2"));
-	if (!enumExts || !getFeatures2)
-		return false;
-	uint32_t count = 0;
-	if (enumExts(a_physicalDevice, nullptr, &count, nullptr) != VK_SUCCESS)
-		return false;
-	std::vector<VkExtensionProperties> extensions(count);
-	if (enumExts(a_physicalDevice, nullptr, &count, extensions.data()) != VK_SUCCESS)
-		return false;
 	// A structure of an extension the device lacks must not be chained into the query.
-	const bool listed = std::any_of(extensions.begin(), extensions.begin() + count, [](const VkExtensionProperties& a_ext) {
-		return std::strcmp(a_ext.extensionName, VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME) == 0;
-	});
-	if (!listed)
+	if (!enumExts || !getFeatures2 || !HasDeviceExtension(enumExts, a_physicalDevice, VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME))
 		return false;
 	VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT mutableFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT };
 	VkPhysicalDeviceFeatures2 features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
@@ -165,9 +143,8 @@ struct FrameGenHardware
 	uint32_t graphicsQueues = 0;  // the graphics family's queues, on the GPU with the most; 0 when Vulkan did not say
 };
 
-// Probe with the system loader before slInit decides which FG plugins to load. A nonzero a_luid checks only the
-// adapter the device is made on, so a second GPU's optical flow does not load DLSS-G for a device that lacks it.
-// a_opticalFlow false reads only the queue count: another vendor's GPU has no DLSS-G to look for.
+// Probes with the system loader, before slInit decides which plugins to load. A nonzero a_luid checks only the
+// adapter the device is made on. a_opticalFlow false reads only the queue count.
 static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid, bool a_opticalFlow)
 {
 	FrameGenHardware hardware;
@@ -182,8 +159,7 @@ static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid, bool a_opticalFlo
 	}
 
 	bool& found = hardware.opticalFlow;
-	// Why the probe found nothing, when it isn't "the adapter has no optical flow": a Vulkan setup that can't see the adapter
-	// at all also fails CS's device creation, and the log should say so rather than blame the GPU.
+	// A Vulkan setup that can't see the adapter at all also fails CS's device creation. The log should say so rather than blame the GPU.
 	std::string failure;
 	uint32_t listed = 0;
 	bool adapterListed = false;
@@ -191,7 +167,7 @@ static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid, bool a_opticalFlo
 	auto createInstance = reinterpret_cast<PFN_vkCreateInstance>(GetProcAddress(vk, "vkCreateInstance"));
 	if (!gipa || !createInstance)
 		failure = "the system vulkan-1.dll has no vkCreateInstance";
-	if (gipa && createInstance) {
+	else {
 		VkApplicationInfo app{ VK_STRUCTURE_TYPE_APPLICATION_INFO };
 		app.apiVersion = VK_API_VERSION_1_1;
 		VkInstanceCreateInfo ici{ VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
@@ -200,7 +176,7 @@ static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid, bool a_opticalFlo
 		const VkResult created = createInstance(&ici, nullptr, &instance);
 		if (created != VK_SUCCESS || !instance)
 			failure = std::format("vkCreateInstance failed with VkResult {}", static_cast<int>(created));
-		if (created == VK_SUCCESS && instance) {
+		else {
 			auto enumDevices = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(gipa(instance, "vkEnumeratePhysicalDevices"));
 			auto enumExts = reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(gipa(instance, "vkEnumerateDeviceExtensionProperties"));
 			auto destroyInstance = reinterpret_cast<PFN_vkDestroyInstance>(gipa(instance, "vkDestroyInstance"));
@@ -234,18 +210,8 @@ static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid, bool a_opticalFlo
 						if (graphics != families.end())
 							hardware.graphicsQueues = std::max(hardware.graphicsQueues, graphics->queueCount);
 					}
-					if (!a_opticalFlow)
-						continue;
-					uint32_t extCount = 0;
-					enumExts(dev, nullptr, &extCount, nullptr);
-					std::vector<VkExtensionProperties> exts(extCount);
-					enumExts(dev, nullptr, &extCount, exts.data());
-					for (const auto& e : exts) {
-						if (std::strcmp(e.extensionName, "VK_NV_optical_flow") == 0) {
-							found = true;
-							break;
-						}
-					}
+					if (a_opticalFlow && HasDeviceExtension(enumExts, dev, VK_NV_OPTICAL_FLOW_EXTENSION_NAME))
+						found = true;
 				}
 			}
 			if (destroyInstance)
@@ -275,24 +241,17 @@ static FrameGenHardware ProbeFrameGenHardware(uint64_t a_luid, bool a_opticalFlo
 
 bool Streamline::Initialize()
 {
-	if (triedInit)
-		return initialized;
-	triedInit = true;
-
-	// Native D3D12: Streamline on the native D3D12 device (asked before the device exists, so the requested backend). CS's sl.fsr and
-	// sl.xess run there too; sl.fsr_g is Vulkan-only and stands down. DLSS and Reflex run.
+	// The requested backend, since the device does not exist yet. On D3D12 everything runs but sl.fsr_g, which is Vulkan-only.
 	const bool d3d12 = RenderGraph::Backend::Requested() == rhi::Backend::D3D12;
 
 	if (RenderDocLoaded()) {
 		logger::info("[Streamline] renderdoc.dll is loaded: Streamline features disabled for this session");
-		MarkUnavailable();
 		return false;
 	}
 
-	const auto slDir = GetStreamlineDir();
+	const auto slDir = DxvkLoader::GetRuntimeDir();
 	if (slDir.empty()) {
 		logger::warn("[Streamline] could not resolve plugin directory");
-		MarkUnavailable();
 		return false;
 	}
 
@@ -300,7 +259,6 @@ bool Streamline::Initialize()
 	g_sl.interposer = LoadLibraryExW(interposerPath.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
 	if (!g_sl.interposer) {
 		logger::info("[Streamline] sl.interposer.dll not present in '{}' — Streamline features disabled", slDir.string());
-		MarkUnavailable();
 		return false;
 	}
 
@@ -318,39 +276,35 @@ bool Streamline::Initialize()
 	if (!resolved) {
 		FreeLibrary(g_sl.interposer);
 		g_sl.interposer = nullptr;
-		MarkUnavailable();
 		return false;
 	}
 
 	const auto slDirWide = slDir.wstring();
 	const wchar_t* pluginPaths[] = { slDirWide.c_str() };
-	// The controller keeps at most one frame-generation feature loaded at runtime.
-	//
-	// On another vendor's GPU nothing of NVIDIA's is asked for: no DLSS, DLSS-G or Reflex. Their plugins start NVIDIA's
-	// libraries, which on a PC with an NVIDIA card beside the game's one can reach for that card. The probe goes through every installed
-	// Vulkan driver too, so there it is made only for the queue count, on Vulkan, whose device is made through them all anyway.
+	// On another vendor's GPU nothing of NVIDIA's is asked for: their plugins start NVIDIA's libraries, which can reach for an NVIDIA
+	// card beside the game's one. The probe goes through every installed Vulkan driver too, so there it is made only for the queue
+	// count, on Vulkan, whose device is made through them all anyway.
 	const bool otherVendor = IsOtherVendorGPU();
 	const auto hardware = otherVendor && d3d12 ? FrameGenHardware{} : ProbeFrameGenHardware(nativeAdapterLuid, !otherVendor);
 	dlssgHardware = hardware.opticalFlow;
-	// sl.fsr_g presents on graphics queues of its own: 3, beside the device's one (mirrors its slOnPluginLoad). A device that cannot
-	// give a loaded plugin its queues gets no Streamline at all, which would take FSR and XeSS upscaling with it.
+	// sl.fsr_g presents on 3 graphics queues of its own (mirrors its slOnPluginLoad). A device that cannot give a loaded plugin its
+	// queues gets no Streamline at all.
 	constexpr uint32_t kFsrFrameGenQueues = 3;
 	fsrfgLacksQueues = !d3d12 && hardware.graphicsQueues && hardware.graphicsQueues < 1 + kFsrFrameGenQueues;
 
-	// Frame generation needs Reflex and PCL. DLSS-G does not load without Reflex. FSR-FG needs PCL's present marker: without it
-	// sl.common never recycles the input copies it makes each frame, and holds 32 frames of them,
-	// several GB at 4K. They do make the interposer enable VK_NV_low_latency on the device, which Nsight Graphics refuses to capture,
-	// so CS_STREAMLINE_REFLEX=0 leaves them out for a capture.
+	// DLSS-G does not load without Reflex. FSR-FG needs PCL's present marker: without it sl.common never recycles the input copies it
+	// makes each frame, several GB at 4K. They make the interposer enable VK_NV_low_latency, which Nsight Graphics refuses to
+	// capture, so CS_STREAMLINE_REFLEX=0 leaves them out.
 	const bool reflexRequested = ::Switches::Value("CS_STREAMLINE_REFLEX") != "0";
 	// CS_STREAMLINE_DLSS=0 leaves DLSS and DLSS-G out.
 	const bool dlssAllowed = ::Switches::Value("CS_STREAMLINE_DLSS") != "0";
 	const bool dlssRequested = dlssAllowed && !otherVendor;
-	// Both frame generation plugins load here. DLSS-G is unloaded again before the first swap chain
-	// (UnloadDLSSGBeforeFirstSwapchain), but slInit must load it so the device takes its extensions and queues.
+	// DLSS-G is unloaded again before the first swap chain (UnloadDLSSGBeforeFirstSwapchain), but slInit must load it so the device
+	// takes its extensions and queues.
 	std::vector<sl::Feature> featuresToLoad = { sl::kFeatureFSR, sl::kFeatureXeSS };
 	if (!fsrfgLacksQueues)
 		featuresToLoad.push_back(sl::kFeatureFSR_G);
-	if (fsrfgLacksQueues)
+	else
 		logger::info("[Streamline] FSR-FG is not loaded: it needs {} graphics queues, and the graphics driver offers {}", 1 + kFsrFrameGenQueues, hardware.graphicsQueues);
 	if (dlssRequested)
 		featuresToLoad.push_back(sl::kFeatureDLSS);
@@ -371,7 +325,7 @@ bool Streamline::Initialize()
 																									 "CS_STREAMLINE_REFLEX=0");
 	if (reflexRequested)
 		logger::info("[Streamline] {}PCL loaded{} (CS_STREAMLINE_REFLEX=0 leaves them out)", otherVendor ? "" : "Reflex and ",
-			std::ranges::find(featuresToLoad, sl::kFeatureDLSS_G) != featuresToLoad.end() ? ", and DLSS-G" : "");
+			std::ranges::contains(featuresToLoad, sl::kFeatureDLSS_G) ? ", and DLSS-G" : "");
 	else
 		logger::warn("[Streamline] CS_STREAMLINE_REFLEX=0: no Reflex, PCL or DLSS-G; FSR-FG would hold 32 frames of input copies in VRAM");
 
@@ -389,10 +343,7 @@ bool Streamline::Initialize()
 	pref.engine = sl::EngineType::eCustom;
 	pref.engineVersion = "1.0";
 	pref.projectId = "f8776929-c969-43bd-ac2b-294b4de58aac";
-	if (Switches::On("CS_SL_VERBOSE"))
-		pref.logLevel = sl::LogLevel::eVerbose;
-	else
-		pref.logLevel = sl::LogLevel::eDefault;
+	pref.logLevel = Switches::On("CS_SL_VERBOSE") ? sl::LogLevel::eVerbose : sl::LogLevel::eDefault;
 	pref.logMessageCallback = &LogCallback;
 
 	const sl::Result res = g_sl.slInit(pref, sl::kSDKVersion);
@@ -400,11 +351,9 @@ bool Streamline::Initialize()
 		logger::warn("[Streamline] slInit failed (result {}) — Streamline features disabled", static_cast<int>(res));
 		FreeLibrary(g_sl.interposer);
 		g_sl.interposer = nullptr;
-		MarkUnavailable();
 		return false;
 	}
 
-	initialized = true;
 	logger::info("[Streamline] initialized on {} for the native device (manual hooking) (SDK {}.{}.{})", d3d12 ? "D3D12" : "Vulkan",
 		SL_VERSION_MAJOR, SL_VERSION_MINOR, SL_VERSION_PATCH);
 	return true;
@@ -414,9 +363,12 @@ bool Streamline::InitializeForNative(uint64_t a_adapterLuid)
 {
 	if (triedInit)
 		return initialized;
+	triedInit = true;
 	nativeAdapterLuid = a_adapterLuid;
 	ReadAdapterVendor();
-	return Initialize();
+	initialized = Initialize();
+	unavailable = !initialized;
+	return initialized;
 }
 
 void Streamline::ReadAdapterVendor()
@@ -433,7 +385,6 @@ void Streamline::ReadAdapterVendor()
 	gpuVendor = desc.VendorId;
 	gpuName = Util::WStringToString(desc.Description);
 	isNvidiaGPU = gpuVendor == kVendorNvidia;
-	// XeSS runs its XMX path only on Intel Arc. Elsewhere it falls back to DP4a, a softer image at the same quality preset.
 	isIntelGPU = gpuVendor == 0x8086;
 	// Ada (RTX 40) and newer have device IDs from 0x2600 up (AD102 0x2684, GB202 0x2B85); everything older is below, with Ampere
 	// ending in 0x25xx.
@@ -443,7 +394,7 @@ void Streamline::ReadAdapterVendor()
 
 void Streamline::UnloadDLSSGBeforeFirstSwapchain()
 {
-	if (!initialized || std::ranges::find(loadedFeatures, static_cast<uint32_t>(sl::kFeatureDLSS_G)) == loadedFeatures.end())
+	if (!initialized || !std::ranges::contains(loadedFeatures, sl::kFeatureDLSS_G))
 		return;
 	// Not supported on this adapter: Streamline refuses the change, and the plugin never attaches.
 	const sl::Result result = g_sl.slSetFeatureLoaded ? g_sl.slSetFeatureLoaded(sl::kFeatureDLSS_G, false) : sl::Result::eErrorMissingOrInvalidAPI;
@@ -471,15 +422,19 @@ void Streamline::SetNativeDevice(void* a_vkInstance, void* a_vkGetInstanceProcAd
 		adapter.deviceLUIDSizeInBytes = sizeof(a_luid);
 	}
 	const auto supported = [&](sl::Feature f) {
-		if (std::ranges::find(loadedFeatures, static_cast<uint32_t>(f)) == loadedFeatures.end())
+		if (!std::ranges::contains(loadedFeatures, f))
 			return false;
 		const sl::Result r = g_sl.slIsFeatureSupported(f, adapter);
 		if (r != sl::Result::eOk)
 			logger::info("[Streamline] feature {} unsupported on the native device (result {})", f, static_cast<int>(r));
 		return r == sl::Result::eOk;
 	};
-	featureDLSS = supported(sl::kFeatureDLSS);
-	featureReflex = supported(sl::kFeatureReflex);
+	featureDLSS = supported(sl::kFeatureDLSS) && cs_FindFunction(sl::kFeatureDLSS, "slDLSSSetOptions", g_sl.slDLSSSetOptions);
+	featureReflex = supported(sl::kFeatureReflex) && cs_FindFunction(sl::kFeatureReflex, "slReflexSetOptions", g_sl.slReflexSetOptions) &&
+	                cs_FindFunction(sl::kFeatureReflex, "slReflexSleep", g_sl.slReflexSleep);
+	if (featureReflex)
+		cs_FindFunction(sl::kFeatureReflex, "slReflexGetState", g_sl.slReflexGetState);
+	cs_FindFunction(sl::kFeaturePCL, "slPCLSetMarker", g_sl.slPCLSetMarker);
 	featureXeSS = supported(sl::kFeatureXeSS);
 	if (featureXeSS && a_vkPhysicalDevice &&
 		!VulkanMutableDescriptorsSupported(reinterpret_cast<PFN_vkGetInstanceProcAddr>(a_vkGetInstanceProcAddr), static_cast<VkInstance>(a_vkInstance),
@@ -487,48 +442,17 @@ void Streamline::SetNativeDevice(void* a_vkInstance, void* a_vkGetInstanceProcAd
 		logger::info("[Streamline] XeSS off: the native Vulkan device has no mutable descriptors, which XeSS's Vulkan library needs");
 		featureXeSS = false;
 	}
-	featureFSR = supported(sl::kFeatureFSR);
-	featureDLSSG = dlssgHardware && supported(sl::kFeatureDLSS_G);
-	featureFSRFG = supported(sl::kFeatureFSR_G);
-	if (featureDLSS) {
-		g_sl.slGetFeatureFunction(sl::kFeatureDLSS, "slDLSSSetOptions", reinterpret_cast<void*&>(g_sl.slDLSSSetOptions));
-		featureDLSS = g_sl.slDLSSSetOptions != nullptr;
-	}
-	if (featureReflex) {
-		g_sl.slGetFeatureFunction(sl::kFeatureReflex, "slReflexSetOptions", reinterpret_cast<void*&>(g_sl.slReflexSetOptions));
-		g_sl.slGetFeatureFunction(sl::kFeatureReflex, "slReflexSleep", reinterpret_cast<void*&>(g_sl.slReflexSleep));
-		g_sl.slGetFeatureFunction(sl::kFeatureReflex, "slReflexGetState", reinterpret_cast<void*&>(g_sl.slReflexGetState));
-		featureReflex = g_sl.slReflexSetOptions != nullptr && g_sl.slReflexSleep != nullptr;
-	}
-	g_sl.slGetFeatureFunction(sl::kFeaturePCL, "slPCLSetMarker", reinterpret_cast<void*&>(g_sl.slPCLSetMarker));
-	if (featureFSR) {
-		g_sl.slGetFeatureFunction(sl::kFeatureFSR, "slFSRSetOptions", reinterpret_cast<void*&>(g_sl.slFSRSetOptions));
-		featureFSR = g_sl.slFSRSetOptions != nullptr;
-	}
-	if (featureXeSS) {
-		g_sl.slGetFeatureFunction(sl::kFeatureXeSS, "slXeSSSetOptions", reinterpret_cast<void*&>(g_sl.slXeSSSetOptions));
-		featureXeSS = g_sl.slXeSSSetOptions != nullptr;
-	}
-	if (featureFSRFG) {
-		g_sl.slGetFeatureFunction(sl::kFeatureFSR_G, "slFSRFrameGenerationSetOptions", reinterpret_cast<void*&>(g_sl.slFSRFrameGenerationSetOptions));
-		g_sl.slGetFeatureFunction(sl::kFeatureFSR_G, "slFSRGetFrameGenState", reinterpret_cast<void*&>(g_sl.slFSRGetFrameGenState));
-		g_sl.slGetFeatureFunction(sl::kFeatureFSR_G, "slFSRFrameGenerationCompleteSwapchainTeardown", reinterpret_cast<void*&>(g_sl.slFSRFrameGenerationCompleteSwapchainTeardown));
-		featureFSRFG = g_sl.slFSRFrameGenerationSetOptions != nullptr && g_sl.slFSRGetFrameGenState != nullptr &&
-		               g_sl.slFSRFrameGenerationCompleteSwapchainTeardown != nullptr;
-	}
+	featureXeSS = featureXeSS && cs_FindFunction(sl::kFeatureXeSS, "slXeSSSetOptions", g_sl.slXeSSSetOptions);
+	featureFSR = supported(sl::kFeatureFSR) && cs_FindFunction(sl::kFeatureFSR, "slFSRSetOptions", g_sl.slFSRSetOptions);
+	featureFSRFG = supported(sl::kFeatureFSR_G) && cs_FindFSRFrameGenFunctions();
 	// The functions resolve while the plugin is unloaded (UnloadDLSSGBeforeFirstSwapchain). It stays unloaded until the controller
 	// loads it at a presentation replacement.
-	if (featureDLSSG) {
-		g_sl.slGetFeatureFunction(sl::kFeatureDLSS_G, "slDLSSGSetOptions", reinterpret_cast<void*&>(g_sl.slDLSSGSetOptions));
-		g_sl.slGetFeatureFunction(sl::kFeatureDLSS_G, "slDLSSGGetState", reinterpret_cast<void*&>(g_sl.slDLSSGGetState));
-		featureDLSSG = g_sl.slDLSSGSetOptions != nullptr && g_sl.slDLSSGGetState != nullptr;
-	}
+	featureDLSSG = dlssgHardware && supported(sl::kFeatureDLSS_G) && cs_FindDLSSGFunctions();
 	if (!featureDLSSG && !IsOtherVendorGPU())
 		logger::info("[Streamline] DLSS-G unsupported on the native device: {}", !dlssgHardware ? "no optical flow hardware on its adapter" :
-																				 std::ranges::find(loadedFeatures, static_cast<uint32_t>(sl::kFeatureDLSS_G)) == loadedFeatures.end() ?
+																				 !std::ranges::contains(loadedFeatures, sl::kFeatureDLSS_G) ?
 																								  "not loaded (CS_STREAMLINE_DLSS or CS_STREAMLINE_REFLEX)" :
 																								  "Streamline refused it on this adapter, or its functions are missing");
-	// Loaded from slInit. The controller unloads it at a presentation replacement while frame generation is off.
 	if (featureFSRFG) {
 		g_fsrfgDesiredLoaded.store(true, std::memory_order_release);
 		g_fsrfgCurrentlyLoaded.store(true, std::memory_order_release);
@@ -553,14 +477,18 @@ namespace StreamlineDetail
 	}
 }  // namespace StreamlineDetail
 
+Streamline::Sizes Streamline::Sizes::Current()
+{
+	const auto render = Util::RenderSize();
+	const auto display = Util::DisplaySize();
+	return { static_cast<uint32_t>(render.x), static_cast<uint32_t>(render.y), static_cast<uint32_t>(display.x), static_cast<uint32_t>(display.y) };
+}
+
 void Streamline::BeginRenderFrame()
 {
-	// The render frame's identity, the id SimulationStart used for the snapshot it renders first. It must be strictly
-	// increasing, which the tag and constant keying and the once-per-frame guards require: a repeated index reads as "already
-	// evaluated", and FSR-FG's evaluation is silently dropped. A second call in one render frame takes the next id. One id per
-	// frame also keeps sl.dlss_g from querying a frame Streamline has no record of at present time ("Unable to find 'common'
-	// constants for frame"): it then interpolates without depth or motion vectors, and a generated frame now and then collapses
-	// towards a corner.
+	// Ids must be strictly increasing: a repeated one reads as "already evaluated", and FSR-FG's evaluation is silently dropped. So a
+	// second call in one render frame takes the next id. Everything of a frame must use its one id, or sl.dlss_g finds no constants
+	// at the present ("Unable to find 'common' constants for frame") and interpolates without depth or motion vectors.
 	const uint32_t frame = static_cast<uint32_t>(Snapshot::Render().frame);
 	const uint32_t previous = g_sl.renderFrameId.load(std::memory_order_acquire);
 	uint32_t id = frame > previous ? frame : previous + 1u;

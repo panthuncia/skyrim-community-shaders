@@ -10,13 +10,13 @@
 
 namespace DCLF::Features::TextureTransforms
 {
-	/** @brief Where a list's entries are, by what they read. An entry with components reads a frame variable, the others their material's texcoords. */
+	/** @brief An entry with components reads a frame variable, the others their material's texcoords. */
 	template <class Material>
 	struct EntryIndex
 	{
 		static constexpr std::uint32_t kEnd = ~0u;
 		ankerl::unordered_dense::map<const Material*, std::uint32_t> first;  // each material's first texcoord entry
-		std::vector<std::uint32_t> next;                                     // per entry: the material's next one, or kEnd
+		std::vector<std::uint32_t> next;                                     // of the same material, or kEnd
 		std::vector<std::uint32_t> variables;                                // the entries that read a frame variable
 
 		template <class Entry>
@@ -41,8 +41,8 @@ namespace DCLF::Features::TextureTransforms
 	};
 
 	/**
-	 * @brief Keeps the texcoord values of the last read. List has entries and their EntryIndex. Records is SceneRenderer::TexcoordRecords, or
-	 * what stands for it. A material is read again after a write, until both its buffers hold one value that the reader's flip count sees.
+	 * @brief Keeps the texcoord values of the last read. Records is SceneRenderer::TexcoordRecords, or what stands for it. A material is read
+	 * again after a write, until both its buffers hold one value that the reader's flip count sees.
 	 */
 	template <class List, class Material>
 	class TexcoordFollower
@@ -51,7 +51,7 @@ namespace DCLF::Features::TextureTransforms
 		using Value = std::array<float, 4>;
 		using Index = EntryIndex<Material>;
 
-		/** @brief Whether a record was written since the last Read began: the kept values may be old, even at the same flip count. */
+		/** @brief The kept values may then be old, even at the same flip count. */
 		template <class Records>
 		bool Written(const Records& a_records) const
 		{
@@ -104,12 +104,12 @@ namespace DCLF::Features::TextureTransforms
 		const Material* missing = nullptr;
 
 	private:
-		/** @brief The values of the entries both lists have. The materials of the others are read. */
+		/** @brief The other entries' materials are read. */
 		void Carry(const List& a_list, const List* a_last, const std::vector<Value>& a_values, std::vector<Value>& a_out)
 		{
 			const auto& entries = a_list.entries;
 			a_out.resize(entries.size());
-			std::size_t at = 0;  // the entry of a_last that mostly follows: a list differs from the last one by a few entries
+			std::size_t at = 0;  // the lists differ by a few entries, so this one mostly follows
 			for (std::size_t i = 0; i < entries.size(); ++i) {
 				const auto& entry = entries[i];
 				if (entry.components)
@@ -131,7 +131,7 @@ namespace DCLF::Features::TextureTransforms
 			}
 		}
 
-		std::uint64_t writes = 0;  // the records' count when the last Read began
+		std::uint64_t writes = 0;  // when the last Read began
 		// To read at the next call: written since, or not at rest at the last read.
 		ankerl::unordered_dense::set<const Material*> again;
 		std::vector<const Material*> rested;

@@ -5,7 +5,6 @@
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
 
-#include <Render/OwnedDescriptorBinding.h>
 #include <rhi_helpers.h>
 
 #include <format>
@@ -25,28 +24,10 @@ namespace PostChain
 			ShaderBindings::Latch bloom;
 		};
 
-		/** @brief One build's constants: [0] is the threshold's, [i] the upsample into mip i, for the mips it was built with. */
-		class CODBloomRun final : public Run
-		{
-		public:
-			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
-			{
-				const auto& bloom = static_cast<CODBloom&>(a_feature);
-				a_commit.Write(constants[0], bloom.Constants(0, builtMips));
-				for (int i = builtMips - 2; i >= 1; --i)
-					a_commit.Write(constants[static_cast<std::size_t>(i)], bloom.Constants(i, builtMips));
-			}
-
-			std::array<LatchRegion<CODBloom::BloomCB>, kMips> constants{};
-			int builtMips = static_cast<int>(kMips);
-		};
-
 		/**
-		* @brief Threshold into mip 0, downsamples, then upsamples back to mip 1 by blending. Mip 1 is published.
-		* A reused recording would freeze a blend factor, so the shader returns CurrentMipMult in alpha,
-		* the blend scales by source alpha, and alpha is not written.
-		* The pass count follows the used mips, a variable derived from the blend factors, so a blend of the factors (a scene layer)
-		* builds nothing unless the count changes.
+		* @brief Threshold into mip 0, downsamples, then upsamples back to mip 1 by blending. A kept recording would freeze a blend factor, so
+		* the shader returns CurrentMipMult in alpha and the blend scales by it. The pass count follows the used mips, so a scene layer that
+		* blends the factors builds nothing unless the count changes.
 		*/
 		class CODBloomEffect final : public Effect
 		{
@@ -72,14 +53,6 @@ namespace PostChain
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
 			{
-				if (!sampler) {
-					// Linear, transparent black border, every mip.
-					sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearBorder);
-					if (!sampler) {
-						a_builder.Fail("its sampler could not be made");
-						return nullptr;
-					}
-				}
 				// Key's one word. Zero before the variable has a value (no graph) builds every mip.
 				const auto keyMips = a_inputs.key.empty() ? 0u : static_cast<std::uint32_t>(a_inputs.key[0]);
 				// A minimized window shrinks kMAIN_COPY below kMips levels.
@@ -91,16 +64,13 @@ namespace PostChain
 				}
 				const int mips = static_cast<int>(std::min(keyMips >= 2 && keyMips <= kMips ? keyMips : kMips, chainMips));
 
-				// kMAIN_COPY's size and format, the mips that size holds.
 				const auto format = shape.mainCopyFormat;
 				auto [threshold, downsampleFirst, downsample, upsample] = LoadPrograms(a_builder);
 				auto image = a_builder.CreateMipChain("PostProcessing::CODBloom::Bloom", format, D3D11_BIND_RENDER_TARGET, chainMips);
-				if (a_builder.Failed())
-					return nullptr;
 
-				auto run = std::make_shared<CODBloomRun>();
-				auto& constants = run->constants;
-				const auto linear = Bind::Handle(sampler.Index());
+				// [0] is the threshold's, [i] the upsample into mip i.
+				std::array<LatchRegion<CODBloom::BloomCB>, kMips> constants{};
+				const auto linear = Bind::Sampler(ShaderBindings::SamplerPreset::LinearBorder);
 				constants[0] = a_builder.Latch<CODBloom::BloomCB>();
 				a_builder.Draw({ .name = "threshold",
 					.program = threshold,
@@ -126,8 +96,12 @@ namespace PostChain
 				}
 
 				a_builder.Publish(Published::kBloomOutput, image.Mip(1));
-				run->builtMips = mips;
-				return run;
+				return MakeRun([constants, mips](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+					const auto& bloom = static_cast<CODBloom&>(a_feature);
+					a_commit.Write(constants[0], bloom.Constants(0, mips));
+					for (int i = mips - 2; i >= 1; --i)
+						a_commit.Write(constants[static_cast<std::size_t>(i)], bloom.Constants(i, mips));
+				});
 			}
 
 		private:
@@ -136,7 +110,7 @@ namespace PostChain
 				std::shared_ptr<const RasterProgram> threshold, downsampleFirst, downsample, upsample;
 			};
 
-			/** @brief Listed in Programs and built on the programs lane. Every mip count uses all four. */
+			/** @brief Every mip count uses all four. */
 			static BloomPrograms LoadPrograms(ProgramSource& a_programs)
 			{
 				const auto format = a_programs.GetShape().mainCopyFormat;
@@ -156,7 +130,6 @@ namespace PostChain
 					.upsample = a_programs.RasterTargets(kShader, words, { accumulate }, {}, L"PS_Upsample") };
 			}
 
-			org::OwnedDescriptorBinding sampler;
 			RenderGraph::Frame::Vars::Var<std::uint32_t> usedMips;
 		};
 	}

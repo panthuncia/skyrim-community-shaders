@@ -1,8 +1,6 @@
 #pragma once
 
-// The engine's camera, plane and viewport arithmetic, so DCLF can derive its own cameras.
-// It does each operation in the engine's order, so results match the engine's to the bit. Do not "simplify" the math.
-// Self-contained.
+// The engine's camera, plane and viewport arithmetic. Each operation is in the engine's order, so results match to the bit. Do not "simplify" the math.
 
 #include <array>
 #include <cstddef>
@@ -26,93 +24,81 @@ namespace RE
 
 namespace DCLF::ShadowCameras
 {
-	/** @brief Six planes as normal and constant, plus the active mask. A sphere is outside when n.c - d < -r. */
+	/** @brief As normal and constant. A sphere is outside when n.c - d < -r. */
 	struct Planes
 	{
 		std::array<std::array<float, 4>, 6> plane{};
 		std::uint32_t mask = 0;
 	};
 
-	/** @brief A camera with the matrices BSGraphics::State::SetCameraData (AE 77503) builds, plus its eye, port and cull planes. */
+	/** @brief The matrices BSGraphics::State::SetCameraData (AE 77503) builds. */
 	struct Camera
 	{
-		// Row-major like the engine's camera data. VS_PerFrame holds the transposes.
+		// Row-major. VS_PerFrame holds the transposes.
 		std::array<float, 16> view{}, proj{}, viewProj{};
 		std::array<float, 3> eye{};   // posAdjust
 		std::array<float, 4> port{};  // NiRect<float>: left, right, top, bottom, y up
 		Planes frustum;
 		Planes caster;  // UpdateCamera's caster volume. Mask 0 means none.
 		Planes cull;    // the caster volume if there is one, else the frustum
-		// For a portal-strict light, its light context index + 1. Its casters must pass the strict gates. 0 means not gated.
+		// For a portal-strict light, its light context index + 1: its casters must pass the strict gates.
 		std::uint32_t portalContext = 0;
-		// A sun cascade whose map later frames reuse. Its casters are those of the whole box, also the ones whose shadows fall outside
-		// this frame's view.
+		// A sun cascade whose map later frames reuse, so casters whose shadows fall outside this frame's view stay in.
 		bool wholeBox = false;
-		// Point lights cull by sphere and hemisphere plane, not a frustum (BSParabolicCullingProcess, AE 108602).
-		// The back map skips casters wholly in front of the plane, per AE 108609's codes 1 and 3.
+		// Point lights cull by sphere and hemisphere plane (BSParabolicCullingProcess, AE 108602). The back map skips casters wholly in front of the plane
+		// (AE 108609's codes 1 and 3).
 		bool parabolic = false, parabolicBack = false, parabolicBothSides = false;
 		std::array<float, 4> parabolicSphere{}, parabolicPlane{};  // centre and radius; normal and constant
 		bool valid = false;
 	};
 
-	/** @brief NiCullingProcess::SetFrustum's planes, ported from AE 70808. */
+	/** @brief As NiCullingProcess::SetFrustum (AE 70808). */
 	void FrustumPlanes(const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world, Planes& a_out);
 
-	/** @brief A camera's eye, then its far rectangle's corners, in the order AE 108306 (SE 101312) builds them. */
+	/** @brief A view frustum's eye, then its far rectangle's corners, in the order AE 108306 (SE 101312) builds them. */
 	using Corners = std::array<std::array<float, 3>, 5>;
-	/** @brief The eye and far corners of a_camera's view frustum (Corners). */
-	Corners FrustumCorners(const RE::NiCamera& a_camera);
-	/** @brief The same for a view given by its frustum and world transform. */
 	Corners FrustumCorners(const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world);
-	/** @brief Whether a corner is inside all six planes, or an edge between corners crosses into them. Tests all six, whatever the mask. */
+	/** @brief Whether a corner is inside all six planes, whatever the mask, or an edge between corners crosses into them. */
 	bool CornersOrEdgesInside(const Corners& a_points, const Planes& a_planes);
-	/** @brief Whether two cameras' view frusta intersect, as the engine's test (AE 108306, SE 101312) answers it. */
+	/** @brief The engine's test of two cameras' view frusta (AE 108306, SE 101312). */
 	bool FrustaIntersect(const RE::NiCamera& a_view, const RE::NiCamera& a_light);
-	/** @brief The same test with the view given by its frustum and world transform (the drawn camera, for example). */
-	bool FrustaIntersect(const RE::NiFrustum& a_viewFrustum, const RE::NiTransform& a_viewWorld, const RE::NiCamera& a_light);
-	/** @brief The same test with both views given by their frustum and world transform. */
 	bool FrustaIntersect(const RE::NiFrustum& a_viewFrustum, const RE::NiTransform& a_viewWorld, const RE::NiFrustum& a_lightFrustum,
 		const RE::NiTransform& a_lightWorld);
-	/** @brief Whether a sphere is inside the active planes, as BSMultiBoundSphere's test (AE 76396, SE 74665) answers it. NaN counts as outside. */
+	/** @brief As BSMultiBoundSphere's test (AE 76396, SE 74665). NaN counts as outside. */
 	bool SphereInside(const float (&a_centre)[3], float a_radius, const Planes& a_planes);
 	/**
-	 * @brief The lodFade test of the shadow lights' UpdateCamera: whether a light at a_position with a_radius is past the lodFade cutoff
-	 * from a_view. A frustum light sums the squared distance as (y + x) + z, a paraboloid as (x + y) + z: a_frustumOrder picks.
+	 * @brief The shadow lights' UpdateCamera test: past the lodFade cutoff from a_view. A frustum light sums the squared distance as (y + x) + z
+	 * (a_frustumOrder), a paraboloid as (x + y) + z.
 	 */
 	bool LodFaded(const RE::NiCamera& a_view, const RE::NiPoint3& a_position, float a_radius, bool a_frustumOrder);
-	/** @brief What BSCullingProcess::Process2 (AE 76554) tests. The custom planes replace the frustum whole when present. */
+	/** @brief As BSCullingProcess::Process2 (AE 76554): the custom planes when present, else the frustum. */
 	void CullPlanes(const RE::NiCullingProcess* a_process, const RE::NiCamera& a_camera, Planes& a_out);
-	/** @brief SetCameraData's matrices and eye (AE 77510), and the port. */
+	/** @brief As SetCameraData (AE 77510). */
 	void CameraMatrices(const RE::NiCamera& a_camera, Camera& a_out);
-	/** @brief The same for a camera given by its world transform, frustum and port (left, right, top, bottom). */
+	/** @brief a_port is left, right, top, bottom. */
 	void CameraMatrices(const RE::NiTransform& a_world, const RE::NiFrustum& a_frustum, const std::array<float, 4>& a_port, Camera& a_out);
-	/**
-	 * @brief Writes VS_PerFrame (b12) with the camera matrices and CameraPosAdjust. Everything else is zero,
-	 * since Utility.hlsl's shadow modes read only the view-projection and the eye.
-	 */
+	/** @brief VS_PerFrame (b12). Utility.hlsl's shadow modes read only the view-projection and the eye, so everything but the camera is zero. */
 	inline constexpr std::uint32_t kBlockBytes = 45 * 16;
 	void Block(const Camera& a_camera, std::byte* a_out);
-	/** @brief The engine's 4x4 multiply (AE 30067): a times b, row-major, each sum in its order. */
+	/** @brief The engine's 4x4 multiply (AE 30067), row-major. */
 	std::array<float, 16> Multiply(const std::array<float, 16>& a_a, const std::array<float, 16>& a_b);
 	/**
-	 * @brief The frustum RenderShadowmap hands SetCameraData after its draw: grown from the port to the whole target for an orthographic
-	 * camera that is not a paraboloid's, and with top and bottom swapped. a_toTexture says whether it grew.
+	 * @brief The frustum RenderShadowmap hands SetCameraData after its draw, top and bottom swapped. For an orthographic camera that is not a paraboloid's
+	 * it grows from the port to the whole target (a_toTexture).
 	 */
 	RE::NiFrustum ShadowmapFrustum(const RE::NiFrustum& a_frustum, const std::array<std::int32_t, 4>& a_port, bool a_parabolic, std::uint32_t a_width,
 		std::uint32_t a_height, bool& a_toTexture);
 	/**
-	 * @brief The light transform BSShadowLight::RenderShadowmap (AE 107604, SE 100820) writes into a descriptor after its draw:
-	 * the camera's view with its translation, times its projection. An orthographic camera that is not a paraboloid's first grows its
-	 * frustum from the descriptor's port (left, right, top, bottom texels) to the whole target, and maps into texture space.
+	 * @brief The transform RenderShadowmap (AE 107604, SE 100820) writes into a descriptor: the view with its translation, times ShadowmapFrustum's
+	 * projection, into texture space when that grew. a_port is left, right, top, bottom texels.
 	 */
 	std::array<float, 16> LightTransform(const RE::NiCamera& a_camera, const std::array<std::int32_t, 4>& a_port, bool a_parabolic, std::uint32_t a_width,
 		std::uint32_t a_height);
-	/** @brief The same for a camera given by its world transform and frustum. */
 	std::array<float, 16> LightTransform(const RE::NiTransform& a_world, const RE::NiFrustum& a_frustum, const std::array<std::int32_t, 4>& a_port, bool a_parabolic,
 		std::uint32_t a_width, std::uint32_t a_height);
-	/** @brief Renderer::UpdateViewPort's (AE 77240) viewport as x, y, width, height. */
+	/** @brief Renderer::UpdateViewPort's (AE 77240), as x, y, width, height. */
 	std::array<std::uint32_t, 4> Viewport(const std::array<float, 4>& a_port, std::uint32_t a_width, std::uint32_t a_height);
 
-	/** @brief Equal bits, or within 1e-5 relative. Plane normalisation divides, so exact match is too strict. */
+	/** @brief Equal bits, or within 1e-5 relative, since plane normalisation divides. */
 	bool Close(float a_a, float a_b);
 }

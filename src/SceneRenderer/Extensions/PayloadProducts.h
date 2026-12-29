@@ -1,7 +1,5 @@
 #pragma once
 
-// Core's side of Api/Payload.h: what a product's build reads, the products a payload carries, and the calls that build, carry and install them.
-
 #include "SceneRenderer/Api/Payload.h"
 
 #include <cstdint>
@@ -20,16 +18,13 @@ namespace SceneRenderer
 
 namespace SceneRenderer::Api
 {
-	/**
-	 * @brief What a product's build reads on the snapshot builder, read-only, and what moved since its previous build.
-	 * Rewrite only what moved, and return the previous product when nothing did.
-	 */
+	// What a build reads on the snapshot builder. Rewrite only what moved, and return the previous product when nothing did.
 	class PayloadProductBuild
 	{
 	public:
 		const Draws::MainRows& rows;  // as this build left them
 		const SceneTables& tables;    // the publication's tables the build read
-		// Material slots that may have moved since previous was built, unique and in any order. Every slot when there is no previous.
+									  // Material slots that may have moved since previous was built, unique and in any order. Every slot without a previous.
 		std::span<const std::uint32_t> dirtyMaterials;
 		bool everyMaterial = true;
 		const std::shared_ptr<const void>* previous = nullptr;  // null or empty when there is none
@@ -39,11 +34,11 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	/** @brief A payload's products by registration. A slot may be null. */
+	// By registration. A slot may be null.
 	using PayloadProducts = std::vector<std::shared_ptr<const void>>;
 
-	/** @brief Snapshot builder. Builds every product into a_out from its previous product. */
+	// Snapshot builder.
 	void BuildPayloadProducts(const Api::PayloadProductBuild& a_build, const PayloadProducts& a_previous, PayloadProducts& a_out);
-	/** @brief Render thread. Each product's install, with a_installed's, or null for no payload. */
+	// Render thread. Null for no payload.
 	void InstallPayloadProducts(const PayloadProducts* a_installed);
 }

@@ -735,8 +735,8 @@ void Menu::Init()
 	}
 
 	auto& imgui_io = ImGui::GetIO();
-	// The Win32 backend must not call SetCursor: that call acts only on the calling thread's input queue, and the ImGui frame need not
-	// run on the window's thread. HardwareCursor sets the cursor there, or the menu draws it (MouseDrawCursor).
+	// SetCursor acts only on the calling thread's input queue, and this need not be the window's thread. HardwareCursor sets the
+	// cursor there, or the menu draws it (MouseDrawCursor).
 	imgui_io.ConfigFlags = ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_DockingEnable |
 	                       ImGuiConfigFlags_NoMouseCursorChange;
 	// Skyrim delivers input as a frame-sized batch. ImGui's default trickle mode may consume only
@@ -816,8 +816,7 @@ void Menu::Init()
 void Menu::DrawSettings()
 {
 	settingsDrawnThisFrame = true;
-	// The ImGui half of a focus change's reset (the game thread cleared the game's keyboard): allows tab to work again after
-	// alt+tabbing back in.
+	// The ImGui half of a focus change's reset: allows tab to work again after alt+tabbing back in.
 	if (imguiKeysReset.exchange(false, std::memory_order_acq_rel))
 		ImGui::GetIO().ClearInputKeys();
 
@@ -1145,7 +1144,7 @@ static std::vector<InputCombo> DeriveCSEditorKey(const std::vector<InputCombo>& 
  */
 void Menu::ProcessInputEventQueue()
 {
-	// Posted UI tasks first, outside the lock: a task may post again (for the next frame).
+	// Outside the lock, as a task may post another.
 	std::vector<std::function<void()>> tasks;
 	{
 		std::unique_lock<std::shared_mutex> mutex(_inputEventMutex);
@@ -1182,7 +1181,7 @@ void Menu::ProcessInputEventQueue()
 		if (event.device == RE::INPUT_DEVICE::kKeyboard) {
 			uint32_t key = Util::Input::DIKToVK(event.keyCode);
 			logger::trace("Detected key code {} ({})", event.keyCode, key);
-			// The layout is per thread, and the player switches the one of the window's thread.
+			// The layout is per thread, and the player switches the window thread's.
 			if (key == event.keyCode)
 				key = MapVirtualKeyEx(event.keyCode, MAPVK_VSC_TO_VK_EX, GetKeyboardLayout(GetWindowThreadProcessId(Util::GameWindow(), nullptr)));
 
@@ -1244,7 +1243,7 @@ void Menu::ProcessInputEventQueue()
 							 effects11EditorToggled = true;
 						 }
 					 } },
-					// On press: the problem to record may be gone by the time the key is released.
+					// On press: the problem may be gone by the time the key is released.
 					{ settings.DiagnosticCaptureKey, &CaptureControls::RequestNow, true },
 				};
 				// RenderDoc's capture key is a single, unmodified key; only consider it on key-up.
@@ -1437,7 +1436,7 @@ void Menu::PublishInputState()
 void Menu::UpdateGameSide()
 {
 	SyncVanityCamera();
-	// A focus change is handled while the settings window shows; until then it waits.
+	// A focus change waits until the settings window shows.
 	if (!publishedSettingsDrawn.load(std::memory_order_acquire) || !focusChanged.exchange(false, std::memory_order_acq_rel))
 		return;
 	// Solves the alt+tab stuck issue, but disables tab after tabbing back in.
@@ -1575,11 +1574,6 @@ void Menu::DrawWeatherDetailsWindow()
 	csEditor.RenderWeatherDetailsWindow(&csEditor.WeatherDetailsWindow.Enabled, !globals::features::performanceOverlay.settings.ShowWeatherPicker);
 }
 
-/**
- * @brief Renders the render graph's schedule and memory windows while they are open
- *
- * Opened from Drawcall Limit Fix's settings; drawn with the menu. The schedule window owns its tracing switch (RenderGraph/ScheduleWindow.h).
- */
 void Menu::DrawRenderGraphWindows()
 {
 	RenderGraphSchedule::DrawWindow();

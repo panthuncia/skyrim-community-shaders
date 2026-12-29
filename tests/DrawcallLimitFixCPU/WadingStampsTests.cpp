@@ -1,10 +1,8 @@
 // The claimed water a wading mask gets stamps from: every tile that shares a pixel with the wading shape, against rays through both.
-
+#include "Check.h"
 #include "Features/DrawcallLimitFix/Features/Water/Port/WadingStamps.h"
 
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <random>
 
 using namespace DCLF::Features::Water::Port;
@@ -12,14 +10,6 @@ using namespace DCLF::Features::Water::Port;
 namespace
 {
 	using Vector = std::array<double, 3>;
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "WadingStampsTests: %s\n", a_what);
-		std::abort();
-	}
 
 	double Dot(const Vector& a_left, const Vector& a_right)
 	{
@@ -70,5 +60,4 @@ int main()
 	Require(!ShareAPixel({ { 1000, 0, 0 }, 100 }, { { -1000, 0, 0 }, 100 }, eye), "one behind the eye");
 	Require(!ShareAPixel({ { 1000, 0, 0 }, 100 }, { { 1000, 300, 0 }, 100 }, eye), "side by side");
 	Require(ShareAPixel({ { 0, 0, 0 }, 100 }, { { -1000, 0, 0 }, 1 }, eye), "the eye inside a tile");
-	return 0;
 }

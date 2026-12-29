@@ -184,48 +184,6 @@ PhysicalLensImaging::GPUParameters PhysicalLens::OpticalParameters() const
 	return data;
 }
 
-PhysicalLens::Parameters PhysicalLens::FlareParameters(unsigned width, unsigned height, unsigned outputWidth, unsigned outputHeight, bool autoExposure, float manualExposure) const
-{
-	const auto& lens = cachedLens;
-	Parameters data{};
-	data.width = width;
-	data.height = height;
-	data.surfaceCount = lens.count;
-	data.surfaces = lens.interfaces;
-	data.pathCount = cachedPathCount;
-	const auto& prescription = cachedImagingModel;
-	// Central crop of the lens's actual format. Screen UV maps onto this virtual
-	// cinema/still camera; game FOV no longer invents a different sensor each frame.
-	data.sensorWidth = float(std::min(prescription.gateWidth, prescription.gateHeight * data.width / data.height));
-	data.sensorHeight = data.sensorWidth * data.height / data.width;
-	data.sensorZ = lens.sensorZ;
-	data.focalLength = lens.focalLength;
-	// The input is an already formed image. Normalize ghost flux to the direct
-	// pupil at the selected f-number, not to a permanently wide-open lens.
-	data.pupilRadius = lens.pupilRadius;
-	data.intensity = settings.Intensity * cameraApertureExtent * cameraApertureExtent;
-	data.ghostDiffraction = settings.GhostDiffraction;
-	data.fNumber = optical.fNumber;
-	data.reserved = 1;
-	data.cutoffRelease = std::exp(-2.44932f * std::clamp(Snapshot::VisualDelta(), 0.f, .25f));
-	data.alignmentVariation = settings.AlignmentVariation;
-	data.lensSeed = float(settings.LensPreset + 1);
-	data.maxSources = settings.MaxSources;
-	data.threshold = .18f * std::exp2(settings.ThresholdEV);
-	data.coating = settings.Coating;
-	data.blades = optical.blades;
-	// Fixed blade curvature in millimetres: relative rounding falls as the iris
-	// closes. Mechanical blade geometry is an estimate, not patent lens data.
-	data.bladeCurvature = BladeCurvature();
-	data.rotation = DirectX::XMConvertToRadians(optical.rotation);
-	data.outputWidth = (float)outputWidth;
-	data.outputHeight = (float)outputHeight;
-	data.exposureDecode = 1.f / globals::state->preExposure;
-	data.autoExposure = autoExposure ? 1.f : 0.f;
-	data.manualExposure = manualExposure;
-	return data;
-}
-
 PhysicalLens::FocusInputs PhysicalLens::FocusInputsFor(const CinematicCamera::PhysicalCameraState& camera, bool reset)
 {
 	FocusInputs data{ camera.ScreenPointUV, camera.ManualDistanceM * .001f, camera.TransitionSpeed,
@@ -362,4 +320,46 @@ bool PhysicalLens::PrepareOptics(float aspect, const CinematicCamera::PhysicalCa
 		cachedImagingModel.gateHeight = optical.gateWidthMM / aspect;
 	}
 	return true;
+}
+
+PhysicalLens::Parameters PhysicalLens::FlareParameters(unsigned width, unsigned height, unsigned outputWidth, unsigned outputHeight, bool autoExposure, float manualExposure) const
+{
+	const auto& lens = cachedLens;
+	Parameters data{};
+	data.width = width;
+	data.height = height;
+	data.surfaceCount = lens.count;
+	data.surfaces = lens.interfaces;
+	data.pathCount = cachedPathCount;
+	const auto& prescription = cachedImagingModel;
+	// Central crop of the lens's actual format. Screen UV maps onto this virtual
+	// cinema/still camera; game FOV no longer invents a different sensor each frame.
+	data.sensorWidth = float(std::min(prescription.gateWidth, prescription.gateHeight * data.width / data.height));
+	data.sensorHeight = data.sensorWidth * data.height / data.width;
+	data.sensorZ = lens.sensorZ;
+	data.focalLength = lens.focalLength;
+	// The input is an already formed image. Normalize ghost flux to the direct
+	// pupil at the selected f-number, not to a permanently wide-open lens.
+	data.pupilRadius = lens.pupilRadius;
+	data.intensity = settings.Intensity * cameraApertureExtent * cameraApertureExtent;
+	data.ghostDiffraction = settings.GhostDiffraction;
+	data.fNumber = optical.fNumber;
+	data.reserved = 1;
+	data.cutoffRelease = std::exp(-2.44932f * std::clamp(Snapshot::VisualDelta(), 0.f, .25f));
+	data.alignmentVariation = settings.AlignmentVariation;
+	data.lensSeed = float(settings.LensPreset + 1);
+	data.maxSources = settings.MaxSources;
+	data.threshold = .18f * std::exp2(settings.ThresholdEV);
+	data.coating = settings.Coating;
+	data.blades = optical.blades;
+	// Fixed blade curvature in millimetres: relative rounding falls as the iris
+	// closes. Mechanical blade geometry is an estimate, not patent lens data.
+	data.bladeCurvature = BladeCurvature();
+	data.rotation = DirectX::XMConvertToRadians(optical.rotation);
+	data.outputWidth = (float)outputWidth;
+	data.outputHeight = (float)outputHeight;
+	data.exposureDecode = 1.f / globals::state->preExposure;
+	data.autoExposure = autoExposure ? 1.f : 0.f;
+	data.manualExposure = manualExposure;
+	return data;
 }

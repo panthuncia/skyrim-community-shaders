@@ -20,7 +20,7 @@
 #include <unordered_map>
 #include <vector>
 
-// Declared here because rhi_interop_dx12.h brings DirectX-Headers' d3d12.h, which clashes with this unit's Windows SDK headers.
+// rhi_interop_dx12.h would bring DirectX-Headers' d3d12.h, which clashes with the Windows SDK's.
 struct ID3D12Resource;
 namespace rhi::dx12
 {
@@ -63,9 +63,7 @@ namespace RenderGraph
 		{
 			if (!HomeLayoutOf(a_image.layout))
 				return {};
-			// On D3D12 the description carries the ID3D12Resource where the VkImage goes. The import wraps that same
-			// object, which its maker already named, so it is not renamed: debug-layer messages and captures name the texture
-			// itself, not its last importer.
+			// On D3D12 the description carries the ID3D12Resource. Its maker named it, so the import does not.
 			if (Backend::IsD3D12()) {
 				rhi::ResourcePtr resource;
 				if (rhi::dx12::import_resource(a_device, reinterpret_cast<ID3D12Resource*>(a_image.image), resource) != rhi::Result::Ok)
@@ -86,8 +84,7 @@ namespace RenderGraph
 			import.createInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 			import.createInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 			import.currentLayout = a_image.layout;
-			// In GENERAL, both sides share the image with memory barriers alone.
-			// In any other layout, or when exclusive, the graph moves it between layouts and returns it to this one.
+			// Shared in GENERAL with memory barriers alone. Otherwise the graph moves the image between layouts and returns it to this one.
 			import.simultaneousAccess = a_image.layout == VK_IMAGE_LAYOUT_GENERAL && !a_exclusive;
 			import.debugName = a_name;
 			rhi::ResourcePtr resource;
@@ -99,7 +96,6 @@ namespace RenderGraph
 
 	rhi::ResourcePtr ImportRawImage(rhi::Device a_device, const NativeImageInfo& a_image, const char* a_name)
 	{
-		// A raw import, used between graph executions while the image rests in its home layout.
 		return Import(a_device, a_image, a_name, false);
 	}
 
@@ -119,16 +115,14 @@ namespace RenderGraph
 		const auto home = HomeLayoutOf(a_image.layout);
 		if (!home)
 			return nullptr;
-		// Exclusive: each image is one graph resource, so one tracker follows its layout.
+		// Each image is one graph resource, so one tracker follows its layout.
 		auto resource = Import(a_device, a_image, a_name, true);
 		if (!resource)
 			return nullptr;
-		// The graph finds the image in its home state and gives it back in it.
 		a_desc.initialLayout = *home;
 		auto result = org::ExternalTextureResource::CreateShared(std::move(resource), a_desc, false);
 		if (result) {
 			result->SetName(a_name);
-			// The image's one graph resource. A second live one is fatal.
 			ImageRegistry::Register(reinterpret_cast<std::uint64_t>(a_image.image),
 				{ result, nullptr, std::make_shared<const org::TextureDescription>(a_desc), "ImportGraphTexture", a_name ? a_name : "", ImageRegistry::Kind::Import });
 		}
@@ -137,7 +131,7 @@ namespace RenderGraph
 
 	namespace
 	{
-		// One import per native buffer, shared by every range of it. Held weakly, since the leases keep them alive.
+		// One import per native buffer, shared by its ranges and kept alive by their leases.
 		struct ImportedBuffer
 		{
 			rhi::ResourcePtr resource;
@@ -156,7 +150,6 @@ namespace RenderGraph
 			static ImportedBuffers imports;
 			return imports;
 		}
-		// Logs the first 32 import mismatches.
 		bool LogImportMismatch()
 		{
 			static std::atomic<std::uint32_t> logged{ 0 };
@@ -170,7 +163,7 @@ namespace RenderGraph
 		a_keep.reset();
 		if (!a_device || !a_buffer || !a_bytes)
 			return {};
-		// A raw view loads whole words, so it covers the last partial word too. Imported buffers are padded to whole words.
+		// A raw view loads whole words, and imported buffers are padded to them.
 		const std::uint64_t end = a_offset + Util::AlignUp<std::uint64_t>(a_bytes, 4);
 		auto& imports = Imports();
 		std::shared_ptr<ImportedBuffer> imported;
@@ -178,7 +171,7 @@ namespace RenderGraph
 			const std::lock_guard lock(imports.mutex);
 			auto& slot = imports.byBuffer[a_buffer];
 			imported = slot.lock();
-			// A reused handle value of another buffer would read the old buffer's memory, so import again.
+			// A handle value reused by another buffer would read the old one's memory.
 			const std::uint64_t base = a_address >= a_offset ? a_address - a_offset : 0;
 			if (imported && !Backend::IsD3D12() && a_address && imported->described && imported->described != base) {
 				if (LogImportMismatch())
@@ -189,7 +182,7 @@ namespace RenderGraph
 				imported.reset();
 			}
 			if (!imported || (!Backend::IsD3D12() && imported->bytes < end)) {
-				// A range past the import's views is imported again over every range seen so far. Leases keep the older import alive.
+				// Imported again over every range seen so far.
 				auto fresh = std::make_shared<ImportedBuffer>();
 				if (Backend::IsD3D12()) {
 					fresh->resource = ImportD3D12Resource(a_device, reinterpret_cast<void*>(a_buffer), "CS described buffer");
@@ -207,7 +200,6 @@ namespace RenderGraph
 					if (fresh->resource && rhi::vulkan::get_resource_info(fresh->resource.Get(), info))
 						fresh->base = info.deviceAddress;
 					fresh->described = a_address ? base : 0;
-					// The views are written from the import's address, so it must match the description's.
 					if (fresh->resource && a_address && fresh->base != base && LogImportMismatch())
 						logger::error("[ORG] VkBuffer 0x{:x} imported at 0x{:x}, but described at 0x{:x} (offset {}, address 0x{:x})", a_buffer,
 							fresh->base, base, a_offset, a_address);

@@ -1,6 +1,6 @@
 #pragma once
 
-// Calls a feature's engine hooks make when the engine writes a material or a property's shading in place, so Core's records follow.
+// Calls a feature's engine hooks make after the engine writes a material or a property's shading in place, so Core's records follow.
 
 namespace RE
 {
@@ -10,15 +10,14 @@ namespace RE
 
 namespace SceneRenderer::Api
 {
-	/** @brief Any thread, lock-free, after the engine's write. Recaptures the material. Null is ignored. */
+	/** @brief Any thread, lock-free. Null is ignored. */
 	void NoteMaterialWritten(const RE::BSShaderMaterial* a_material);
-	/** @brief Any thread, lock-free, after the engine's write. The next shading sample resamples the property. Never null. */
+	/** @brief Any thread, lock-free. Never null. */
 	void NotePropertyShading(const RE::BSShaderProperty* a_property);
 
 	/**
-	 * @brief Main thread, around a plugin's own update that gives effect properties a material and then goes on storing into it, on later
-	 * runs with no engine call. Every effect property given a material in between is followed: it is compared after this run and each
-	 * later one, and taken again when it moved, until nothing else holds it. For a call of the plugin's that Compat hooks.
+	 * @brief Main thread, around a plugin's update that gives effect properties a material and keeps storing into it on later runs with no
+	 * engine call. Those properties are compared after each run and taken again when they moved, until nothing else holds them.
 	 */
 	void BeginRepeatedWriter();
 	void EndRepeatedWriter();

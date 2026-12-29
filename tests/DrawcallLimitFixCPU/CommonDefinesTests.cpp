@@ -1,21 +1,10 @@
 // A graph program's defines at each of its builds: its own, then the common ones as they are at that build.
-
+#include "Check.h"
 #include "RenderGraph/CommonDefines.h"
-
-#include <cstdio>
-#include <cstdlib>
 
 namespace
 {
 	using namespace RenderGraph::CommonDefines;
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "CommonDefinesTests: %s\n", a_what);
-		std::exit(EXIT_FAILURE);
-	}
 }
 
 int main()
@@ -42,6 +31,4 @@ int main()
 	Require(Join(imageSpace, {}, { { "EFFECTS11", "" } }) == withPreset, "a program that asks for the ImageSpace defines gets them");
 	Require(Join(imageSpace, {}, {}) == without, "a later build drops the ones a mode change turned off");
 	Require(Join(marked, {}, { { "EFFECTS11", "" } }) == without, "a program that does not ask gets none");
-	std::printf("CommonDefinesTests: passed\n");
-	return EXIT_SUCCESS;
 }

@@ -1,6 +1,5 @@
 #define COMPUTESHADER
 
-// The pass reads the parameters from a latch.
 #include "Common/OrgResources.hlsli"
 
 struct NoiseLayer

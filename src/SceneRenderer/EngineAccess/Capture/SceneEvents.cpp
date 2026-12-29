@@ -1,5 +1,5 @@
-// The scene's event handlers. Each SceneWriterFramework hook pushes the mirror's update and the scene pass's event on the writer's thread.
-// AE numbers in comments are Address Library ids.
+// Each SceneWriterFramework hook pushes the mirror's update and the scene pass's event on the writer's thread. AE numbers in comments are
+// Address Library ids.
 
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "RenderGraph/Fatal.h"
@@ -27,7 +27,7 @@
 
 namespace SceneRenderer::Scene
 {
-	// The slots of SceneWriterFramework's own writers, SWF_MOVE_*. The features' come after them (ReserveMoveWriter).
+	// SWF_MOVE_*, SceneWriterFramework's own writers. The features' come after them (ReserveMoveWriter).
 	static constexpr std::size_t kEngineMoveWriters = SWF_MOVE_DIRECT_UPDATE + 1;
 
 	constinit std::array<std::string_view, Extensions::kMoveWriterSlots> moveWriterNames = [] {
@@ -61,8 +61,8 @@ namespace SceneRenderer::Scene
 			return Engine::FlagsOf(a_fade) & (Engine::kFlagFadedIn | Engine::kFlagFadeSettled);
 		}
 
-		// BSFadeNode::OnVisible (slot 0x34) and AE 105486, the fade state machine: currentFade, the door state (+0x154) and the
-		// fade bits. A first update that snaps a new node in leaves its fade at 1 and only sets the faded-in bit.
+		// BSFadeNode::OnVisible (slot 0x34) and AE 105486, the fade state machine: currentFade, the door state (+0x154) and the fade bits. A
+		// first update that snaps a new node in leaves its fade at 1 and only sets the faded-in bit.
 		void OnFadeValues(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			auto* fade = Arg<RE::BSFadeNode*>(a_event, 0);
@@ -109,14 +109,12 @@ namespace SceneRenderer::Scene
 		}
 
 		/**
-		* @brief The cell's emittance update (AE 18895), which also writes the colour of each light form that objects of the cell take
-		* their external emittance from. A form's colour is black until the first such update, which comes after the objects are attached
-		* and point at it. Regions' colours go through Sky::SetColor.
-		*/
+		 * @brief The cell's emittance update (AE 18895), which also writes the light forms' colours that external emittance points at. A form's
+		 * colour is black until the first such update, after the objects are attached. Regions' colours go through Sky::SetColor.
+		 */
 		void OnCellLightColors(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
-			// PRE and POST of one call, on one thread. The update repeats with the same colours every frame, so this stays empty after a
-			// light's first.
+			// PRE and POST of one call, on one thread. The update repeats the same colours every frame, so this stays empty after the first.
 			thread_local std::vector<const RE::NiColor*> changed;
 			if (!IsPre(a_event)) {
 				for (const auto* colour : changed) {
@@ -139,7 +137,7 @@ namespace SceneRenderer::Scene
 							changed.push_back(&light->emittanceColor);
 		}
 
-		// AE 105659 points external emittance at a colour. The colour is a classification input, so this is a property event.
+		// AE 105659 points external emittance at a colour, which is a classification input, so this is a property event.
 		void OnSetExternalEmittance(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			if (IsPre(a_event)) {
@@ -147,7 +145,6 @@ namespace SceneRenderer::Scene
 				auto* geometry = object ? object->AsGeometry() : nullptr;
 				auto* shaderProperty = geometry ? geometry->GetGeometryRuntimeData().shaderProperty.get() : nullptr;
 				auto* property = shaderProperty ? netimmerse_cast<RE::BSLightingShaderProperty*>(shaderProperty) : nullptr;
-				// A port property's emissive re-point is an event too.
 				const std::uint8_t port = shaderProperty && !property ? Extensions::PortOfRtti(shaderProperty->GetRTTI()) : std::uint8_t{ 0 };
 				const auto emissiveOf = port ? Extensions::MaterialPorts()[port].emissiveOf : nullptr;
 				a_scratch[0] = reinterpret_cast<std::uintptr_t>(property);
@@ -170,8 +167,8 @@ namespace SceneRenderer::Scene
 			}
 		}
 
-		// AE 19413 and AE 19450 place a reference's 3D in its cell. They write the LOD type inline at +0x153 and snap only on
-		// one branch, so read the statics after the call.
+		// AE 19413 and AE 19450 place a reference's 3D in its cell. They write the LOD type inline at +0x153 and snap only on one branch, so
+		// read the statics after the call.
 		void OnCellPlaceReference(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			auto* reference = Arg<RE::TESObjectREFR*>(a_event, 1);
@@ -223,7 +220,7 @@ namespace SceneRenderer::Scene
 			WriterPublish::OnHavokNode(collision->sceneObject);
 		}
 
-		// BSDismemberSkinInstance::UpdateDismemberPartion (AE 15753) and the two writers below store visible after a load. The mirror finds the geometry by its skin.
+		// BSDismemberSkinInstance::UpdateDismemberPartion (AE 15753) and the two writers below store visible after a load.
 		void PushSkinShown(const RE::BSDismemberSkinInstance* a_skin)
 		{
 			if (!a_skin)
@@ -247,8 +244,7 @@ namespace SceneRenderer::Scene
 			PushSkinShown(Arg<RE::BSDismemberSkinInstance*>(a_event, 2));
 		}
 
-		// AE 70775 shows every partition under an object inline, on a loader thread for a head attach. It calls itself for each child, so
-		// each geometry has its own event.
+		// AE 70775 shows every partition under an object inline, on a loader thread for a head attach. It calls itself for each child.
 		void OnDismemberShowAll(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			auto* object = Arg<RE::NiAVObject*>(a_event, 0);
@@ -278,8 +274,8 @@ namespace SceneRenderer::Scene
 			ForEachLandQuad(Arg<RE::TESObjectLAND*>(a_event, 0), [](RE::BSGeometry& a_geometry) { PushLeafUpdate(a_geometry); });
 		}
 
-		// AE 18789 gives each quad's material its LOD blend textures (+0xF8, +0x100) and landBlendParams (+0x108) after the cell's
-		// attach. The record otherwise holds null for t13 and t15.
+		// AE 18789 gives each quad's material its LOD blend textures (+0xF8, +0x100) and landBlendParams (+0x108) after the cell's attach. The
+		// record otherwise holds null for t13 and t15.
 		void OnLandBlendParams(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			ForEachLandQuad(Arg<RE::TESObjectLAND*>(a_event, 0), [](RE::BSGeometry& a_geometry) {
@@ -311,36 +307,31 @@ namespace SceneRenderer::Scene
 				PushLeafUpdate(*geometry);
 		}
 
-		// AE 106474 writes the alpha test threshold (+0x32) inline every frame of a fade, and AE 14867 swaps it for harvested flora.
-		// A changed threshold is a structural event, since static flora is never rewritten otherwise. Unchanged values push nothing.
+		/** @brief PRE: takes the threshold. POST: whether the call changed it. */
+		bool ThresholdChanged(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, const RE::NiAlphaProperty* a_alpha)
+		{
+			if (a_alpha && IsPre(a_event))
+				a_scratch[0] = a_alpha->alphaThreshold;
+			return a_alpha && !IsPre(a_event) && a_alpha->alphaThreshold != a_scratch[0];
+		}
+
+		// AE 106474 writes the alpha test threshold (+0x32) inline every frame of a fade, and AE 14867 swaps it for harvested flora. Static flora
+		// is never rewritten otherwise, so a changed value is an event.
 		void OnAlphasSetThreshold(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			auto* geometry = GeometryArg(a_event, 0);
 			const auto* alpha = geometry ? static_cast<const RE::NiAlphaProperty*>(geometry->GetGeometryRuntimeData().alphaProperty.get()) : nullptr;
-			if (!alpha)
-				return;
-			if (IsPre(a_event)) {
-				a_scratch[0] = alpha->alphaThreshold;
-				return;
-			}
-			if (alpha->alphaThreshold == a_scratch[0])
-				return;
-			PushAlphaChange(alpha, SceneCapture::AlphaRecord::kThreshold);
+			if (ThresholdChanged(a_event, a_scratch, alpha))
+				PushAlphaChange(alpha, SceneCapture::AlphaRecord::kThreshold);
 		}
 
-		// BSNiAlphaPropertyTestRefController::Update (slot 0x27) stores its target's threshold (+0x32) inline, on the thread of the update
-		// pass that reaches the geometry. An alpha property with a controller is not per frame, so the change must be an event.
+		// BSNiAlphaPropertyTestRefController::Update (slot 0x27) stores its target's threshold (+0x32) inline, on the thread of the update pass
+		// that reaches the geometry. An alpha property with a controller is not per frame, so the change must be an event.
 		void OnAlphaTestRefController(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			auto* controller = Arg<RE::NiTimeController*>(a_event, 0);
 			auto* alpha = controller ? netimmerse_cast<RE::NiAlphaProperty*>(controller->target) : nullptr;
-			if (!alpha)
-				return;
-			if (IsPre(a_event)) {
-				a_scratch[0] = alpha->alphaThreshold;
-				return;
-			}
-			if (alpha->alphaThreshold == a_scratch[0])
+			if (!ThresholdChanged(a_event, a_scratch, alpha))
 				return;
 			static std::atomic_flag logged;
 			if (!logged.test_and_set(std::memory_order_relaxed))
@@ -348,8 +339,8 @@ namespace SceneRenderer::Scene
 			PushAlphaChange(alpha, SceneCapture::AlphaRecord::kThreshold);
 		}
 
-		// NiAVObject::SetRefraction (AE 106513, recursive, one call per geometry): kTempRefraction goes through SetFlags, which has its
-		// own event, then the power is stored into the Lighting material (+0x84) inline. The shading row holds that power.
+		// NiAVObject::SetRefraction (AE 106513, recursive, one call per geometry): kTempRefraction goes through SetFlags, which has its own
+		// event, then the power is stored into the Lighting material (+0x84) inline.
 		void OnSetRefraction(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			auto* geometry = GeometryArg(a_event, 0);
@@ -416,7 +407,6 @@ namespace SceneRenderer::Scene
 		{
 			PushReferenceFadeType(Arg<RE::TESObjectREFR*>(a_event, 0));
 		}
-		// The script commands Enable and Disable.
 		void OnFadeCommand(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			PushReferenceFadeType(Arg<RE::TESObjectREFR*>(a_event, 2));
@@ -441,7 +431,7 @@ namespace SceneRenderer::Scene
 		// AE 105575 sets the fade node (+0x60) of every shader property under the object.
 		void OnPropertiesSetFadeNode(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
-			// A leaf update, not a property update, because only the leaf carries a reference. Otherwise an entry attached before the fade node was set would leave its root unlisted.
+			// Only a leaf update carries a reference. Without one, an entry attached before the fade node was set would leave its root unlisted.
 			if (auto* geometry = GeometryArg(a_event, 1))
 				PushLeafUpdate(*geometry);
 		}
@@ -469,7 +459,7 @@ namespace SceneRenderer::Scene
 				a_scratch[2] = Bits(property->alpha);
 				return;
 			}
-			// The LOD fades and the alpha left on the property, which non-member records shade with.
+			// Non-member records shade with these.
 			if (Bits(property->specularLODFade) != a_scratch[0] || Bits(property->envmapLODFade) != a_scratch[1] || Bits(property->alpha) != a_scratch[2]) {
 				ScenePublish::PublishShading(property);
 				lodFadeEvents.Push(property);
@@ -516,10 +506,9 @@ namespace SceneRenderer::Scene
 				return;
 			}
 			if (reinterpret_cast<std::uintptr_t>(property->material) != a_scratch[0]) {
-				// The new material's capture first, so it is drained before the update that names it is applied. The hold keeps it until
-				// that update is pushed.
+				// The new material's capture first, so it is drained before the update that names it is applied. The hold keeps it until then.
 				SceneCapture::HoldSequence("a material swap's capture", nullptr, [&] {
-					if (netimmerse_cast<const RE::BSLightingShaderProperty*>(property) || Extensions::PortOn(Extensions::PortOfRtti(property->GetRTTI())))
+					if (SceneCapture::CapturesMaterial(*property))
 						MaterialPort::PushCaptureOf(*property, property->material);
 					ScenePublish::PublishShading(property);
 					PushPropertyChange(property, SceneCapture::PropertyRecord::kMaterial | SceneCapture::PropertyRecord::kMaterialAlpha |
@@ -554,8 +543,8 @@ namespace SceneRenderer::Scene
 				PushPropertyUpdate(property, SceneCapture::PropertyRecord::kEffectData);
 		}
 
-		// BSLightingShaderProperty::AcceptsEffectData (vtable slot 0x39), asked right before a store of effect data. Data that is there
-		// already has an event, or the main thread's read, to say so.
+		// BSLightingShaderProperty::AcceptsEffectData (vtable slot 0x39), asked right before a store of effect data. Data that is there already
+		// has an event, or the main thread's read, to say so.
 		void OnAcceptsEffectData(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			auto* property = Arg<RE::BSShaderProperty*>(a_event, 0);
@@ -563,7 +552,6 @@ namespace SceneRenderer::Scene
 				EffectDataShapes::NoteAsked(*property);
 		}
 
-		// SceneWriterFramework's movers, counted at their own numbers.
 		void OnMoved(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			const auto& event = *reinterpret_cast<const SWF_MovedEvent*>(a_event);
@@ -585,7 +573,6 @@ namespace SceneRenderer::Scene
 			}
 		}
 
-		// A shader property's reported write: its material captured and its record taken again.
 		void PushPropertyWritten(RE::BSShaderProperty* a_property, SWF_Fields a_fields)
 		{
 			if (!a_property)
@@ -601,7 +588,7 @@ namespace SceneRenderer::Scene
 			});
 		}
 
-		// An NiSwitchNode's index changed. Under a hold, the node is pushed once when the hold ends.
+		// Under a hold, the node is pushed once when the hold ends.
 		void PushSwitchIndex(RE::NiAVObject* a_switch)
 		{
 			if (a_switch && switchHoldDepth)
@@ -610,7 +597,7 @@ namespace SceneRenderer::Scene
 				PushSwitch(a_switch);
 		}
 
-		// The report's bits something here or elsewhere follows: HiddenStores the hidden bit, FadeEvents the fade, FaceSnapshots the skin too.
+		// The report's bits something follows, here or in HiddenStores, FadeEvents and FaceSnapshots.
 		constexpr SWF_Fields kFollowedFields = SWF_FIELD_HIDDEN | SWF_FIELD_TRANSFORM | SWF_FIELD_FADE | SWF_FIELD_SWITCH_INDEX | SWF_FIELD_CHILDREN |
 		                                       SWF_FIELD_PROPERTIES | SWF_FIELD_SHADER_FLAGS | SWF_FIELD_MATERIAL | SWF_FIELD_SKIN | SWF_FIELD_MESH;
 
@@ -656,13 +643,12 @@ namespace SceneRenderer::Scene
 				PushNodeStructure(node);
 			if ((fields & SWF_FIELD_SWITCH_INDEX) && netimmerse_cast<RE::NiSwitchNode*>(node))
 				PushSwitchIndex(node);
-			// A fade node's current fade stored straight, as the engine's fade state machine stores it.
 			if (fields & SWF_FIELD_FADE)
 				if (auto* fade = node->AsFadeNode()) {
 					PushNodeUpdate(fade, SceneCapture::NodeRecord::kFadeCurrent | SceneCapture::NodeRecord::kFadeDoor);
 					ScenePublish::NoteFade(fade);
 				}
-			// A node's child slots rewritten in place, such as a reorder of its children: read again as after the engine closes their gaps.
+			// Rewritten in place, such as a reorder: read again as after the engine closes their gaps.
 			if (fields & SWF_FIELD_CHILDREN)
 				if (auto* parent = node->AsNode()) {
 					LoadedCapture::NoteWrite(parent);
@@ -677,9 +663,8 @@ namespace SceneRenderer::Scene
 		}
 
 		/**
-		 * NiSwitchNode::OnVisible's update of a newly selected child, after it: the catch-up through
-		 * SWF_WRITE_SWITCH_CHILD_CURRENT (FrameView::CatchUpSwitch). The child's geometries were placed while it was unselected, before
-		 * any world update reached them, and their rows draw from the published placements. No other event says the child is current.
+		 * NiSwitchNode::OnVisible's update of a newly selected child, after it (FrameView::CatchUpSwitch). The child's geometries were placed
+		 * before any world update reached them, their rows draw from the published placements, and no other event says the child is current.
 		 */
 		void OnSwitchChildUpdate(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
@@ -748,7 +733,6 @@ namespace SceneRenderer::Scene
 
 namespace SceneRenderer::Extensions
 {
-	// A contributed node's list edit, from a feature's own hooks.
 	void PushNodeUpdate(const RE::NiAVObject* a_node, std::uint32_t a_fields)
 	{
 		Scene::PushNodeUpdate(a_node, a_fields);
@@ -764,9 +748,9 @@ namespace SceneRenderer::Extensions
 		if (--Scene::switchHoldDepth)
 			return;
 		auto held = std::exchange(Scene::heldSwitches, {});
-		std::ranges::sort(held, {}, [](const auto& a_node) { return a_node.get(); });
-		const auto [first, last] = std::ranges::unique(held, {}, [](const auto& a_node) { return a_node.get(); });
-		held.erase(first, last);
+		constexpr auto addressOf = [](const auto& a_node) { return a_node.get(); };
+		std::ranges::sort(held, {}, addressOf);
+		held.erase(std::ranges::unique(held, {}, addressOf).begin(), held.end());
 		// Each push captures the index as the hold leaves it, and the wakes fold into one.
 		ScenePassWakeBatch wakes;
 		for (const auto& node : held)
@@ -777,8 +761,8 @@ namespace SceneRenderer::Extensions
 namespace SceneRenderer::Scene
 {
 	/**
-	 * @brief Fade resets, after SWF made the store: currentFade (+0x130) stored inline as 0 or 1, then frame bit 14 set or cleared.
-	 * Covers cell placements, the sky cell, Explosion::Load3D and every other such site.
+	 * @brief After SWF stored currentFade (+0x130) inline as 0 or 1, and before it sets or clears frame bit 14. Covers cell placements, the
+	 * sky cell, Explosion::Load3D and every other such site.
 	 */
 	void OnFadeReset(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 	{
@@ -786,7 +770,7 @@ namespace SceneRenderer::Scene
 		const auto* node = static_cast<const RE::NiAVObject*>(event.node);
 		if (node) {
 			SceneTracker::Get().PushWritten([&] {
-				// The event comes before the store of the faded-in bit, so the record takes the bit the store will leave.
+				// The record takes the faded-in bit the store will leave.
 				auto record = SceneCapture::CaptureNodeFields(*node, SceneCapture::NodeRecord::kFadeCurrent);
 				record.fadeFlags = (record.fadeFlags & ~Engine::kFlagFadedIn) | (event.value >= 1.0f ? Engine::kFlagFadedIn : 0u);
 				return SceneCapture::Update{ SceneCapture::NodeRecord::kFadeCurrent, std::move(record) };
@@ -795,7 +779,6 @@ namespace SceneRenderer::Scene
 		ScenePublish::NoteFade(event.node);
 	}
 
-	/** @brief An engine store changed an NiSwitchNode's index. */
 	void OnSwitchIndex(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 	{
 		PushSwitchIndex(static_cast<RE::NiAVObject*>(const_cast<void*>(reinterpret_cast<const SWF_SwitchIndexEvent*>(a_event)->node)));
@@ -815,29 +798,23 @@ namespace SceneRenderer::Scene
 
 	void InstallSceneEvents()
 	{
-		static bool installed = false;
-		if (installed)
-			return;
-		installed = true;
 		// PostPostLoad required these families before any hook was written.
 		for (const auto& call : kCalls)
 			SceneWriter::FollowCall(call.hook, call.handler, call.phases);
-		// Switch selections are followed by event alone, and currentFade takes the inline resets through SWF's stores.
 		SceneWriter::Follow(SWF_EVENT_SWITCH_INDEX, &OnSwitchIndex);
 		SceneWriter::Follow(SWF_EVENT_FADE_RESET, &OnFadeReset);
 		SceneWriter::Follow(SWF_EVENT_SWITCH_STRUCTURAL, &OnSwitchStructural);
 		SceneWriter::Follow(SWF_EVENT_SCENE_WRITE, &OnSceneWrite);
 		SceneWriter::Follow(SWF_EVENT_WRITTEN, &OnWritten);
-		// The movers: animation, 3D positions, ragdolls, the cells' update passes and projectiles.
+		// Animation, 3D positions, ragdolls, the cells' update passes and projectiles.
 		SceneWriter::Follow(SWF_EVENT_MOVED, &OnMoved);
 		logger::info("[DCLF] scene events subscribed to SceneWriterFramework ({} engine calls: fades, property flags, materials and material alpha, LOD fades, emittance, Havok node transforms, controllers) and its moves",
 			std::size(kCalls));
-		// The simulation publication's object family: the material controllers and Animated cell object update.
+		// The material controllers and Animated cell object update.
 		WriterPublish::SubscribeObjectWriters();
 		ScenePublish::SubscribeWriters();
-		// RaceMenu's skin partition swaps, which no writer reports.
+		// RaceMenu's skin partition swaps and XPMF's mesh swaps, which no writer reports.
 		SkinPartitionWatch::Install();
-		// XPMF's mesh swaps, which no writer reports either.
 		MeshReleaseWatch::Install();
 		MapScene::Install();
 	}
@@ -845,7 +822,6 @@ namespace SceneRenderer::Scene
 
 namespace SceneRenderer::Extensions
 {
-	// Pushes for the features' engine hooks, onto the scene's stack and Core's channels.
 
 	void PushStacked(Api::EngineChannelId a_channel, std::uint64_t a_token, std::span<RE::NiAVObject* const> a_pinned, std::span<RE::NiAVObject* const> a_named)
 	{
@@ -875,7 +851,6 @@ namespace SceneRenderer::Extensions
 
 	void PushPaletteUnitsUpdate(const RE::BSGeometry* a_geometry)
 	{
-		// The units are in the renderer field's particle inputs.
 		Scene::PushGeometryUpdate(a_geometry, SceneCapture::GeometryRecord::kRenderer);
 	}
 
@@ -903,7 +878,7 @@ namespace SceneRenderer::Extensions
 	{
 		if (a_reach != Api::MoveReach::Placements)
 			Scene::PushMove(a_key);
-		// A feature's writer reports its move after the write: the object family publishes the movers it names.
+		// The object family publishes the movers it names.
 		if (a_reach != Api::MoveReach::ScenePass)
 			WriterPublish::OnReservedMove(a_key);
 		Scene::CountMove(a_writer.index);

@@ -27,18 +27,17 @@ public:
 	bool HasShaderDefine(RE::BSShader::Type shaderType) override;
 
 	/**
-	 * @brief Whether the sun's last shadow mask was drawn from shadow maps the render graph's copy was made from. Draws read the copy (t18)
-	 * only then. It holds until the next mask, so a frame's reflection faces read the last frame's shadows. Render thread.
+	 * @brief Whether the sun's last shadow mask was drawn from the maps that the copy (t18) was made from, so draws may read it. It holds
+	 * until the next mask, so a frame's reflection faces read the last frame's shadows. Render thread.
 	 */
 	bool sharedShadowMapWritten = false;
 
 	/** @brief Draws the ImGui settings panel for volumetric shadows. */
 	virtual bool HasDebugSection() const override { return true; }
 	virtual void DrawDebugSection() override;
-	/** @brief Sets up the render graph's passes. */
 	virtual void SetupResources() override;
 
-	/** @brief At the sun's shadow mask draw (State::OnShadowMaskDraw). a_shadowMap is the mask's cascades, or null. */
+	/** @brief At the sun's shadow mask draw. a_shadowMap is the mask's cascades, or null. */
 	void OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap);
 
 	struct Settings
@@ -47,23 +46,19 @@ public:
 	};
 	Settings settings;
 
-	/** @brief Draws the focus shadows toggle. */
 	virtual void DrawSettings() override;
 	/** @brief Reads the settings; a missing or malformed value keeps its default. Applies them once DataLoaded has run. */
 	virtual void LoadSettings(json& o_json) override;
 	virtual void SaveSettings(json& o_json) override;
 	virtual void RestoreDefaultSettings() override;
-	/** @brief Saves the engine's focus target limit, which a CRT initializer copies from iNumFocusShadow:Display, and applies the settings. */
+	/** @brief Saves the engine's focus target limit and applies the settings. */
 	virtual void DataLoaded() override;
 
 	/** @brief Installs the hook that sizes the engine's volumetric lighting shadow maps. */
 	virtual void PostPostLoad() override;
 
 private:
-	/**
-	 * @brief Writes the engine's focus target limit: its saved value with focus shadows on, 0 with them off. Takes effect in the next
-	 * frame. Does nothing before DataLoaded.
-	 */
+	/** @brief Takes effect in the next frame. Does nothing before DataLoaded. */
 	void ApplyFocusShadows() const;
 
 	std::optional<std::uint32_t> engineFocusLimit;  // the limit as the engine set it from the INI, saved at DataLoaded

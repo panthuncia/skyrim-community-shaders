@@ -12,10 +12,19 @@ namespace DCLF::Portals
 {
 	class GraphCopy;
 
-	/** @brief A portal graph's rooms: room -> graph room index. Replaced whole when the graph changes, never edited. */
+	/** @brief Node to index. Replaced whole when the graph changes, never edited. */
 	using RoomIndex = ankerl::unordered_dense::map<const void*, std::uint32_t>;
 
-	/** @brief CPU-owned immutable context. Its identity travels with room membership, queries and verdicts. */
+	/** @brief a_node's index, or -1 when a_index is null or lacks it. */
+	inline std::int32_t GraphIndexOf(const RoomIndex* a_index, const void* a_node)
+	{
+		if (a_index)
+			if (const auto it = a_index->find(a_node); it != a_index->end())
+				return static_cast<std::int32_t>(it->second);
+		return -1;
+	}
+
+	/** @brief One walk's programs, immutable once published. Its identity travels with room membership, queries and verdicts. */
 	struct Context
 	{
 		enum class Kind : std::uint32_t
@@ -26,27 +35,27 @@ namespace DCLF::Portals
 		Kind kind = Kind::Camera;
 		std::uint32_t frame = 0;
 		std::uint64_t generation = 0, roomsGeneration = 0;
-		// Not the accumulation process's sphere and plane. AE 108602 sets those per shadow-map descriptor, so an accumulation consumer supplies its own.
+		// Not the accumulation process's, which AE 108602 sets per shadow map descriptor.
 		std::array<float, 4> walkSphere{}, walkPlane{};
 		bool strict = false, bothSides = true;
 		std::vector<std::uint32_t> programs;
-		// The walk's graph rooms (PortalViews::ProgramsOf), null without a graph.
+		// Room to graph room index, null without a graph.
 		std::shared_ptr<const RoomIndex> rooms;
-		// The main walk's portal shared nodes, each to its program (after the rooms' programs). Null in a light's context.
+		// Each portal shared node to its program, after the rooms' programs. Null in a light's context, as alwaysRender and graph are.
 		std::shared_ptr<const RoomIndex> sharedPrograms;
-		// The main walk's graph's always-render children (BSPortalGraph +0x58), parentless roots ShadowSceneNode::OnVisible culls after
-		// the rooms, and their program (the last). Null in a light's context.
+		// The graph's always-render children (BSPortalGraph +0x58), parentless roots ShadowSceneNode::OnVisible culls after the rooms, and
+		// their program, the last.
 		std::shared_ptr<const ankerl::unordered_dense::set<const void*>> alwaysRender;
 		std::uint32_t alwaysRenderProgram = UINT32_MAX;
-		// The main walk's graph copy, for the render side's walk at the drawn camera (PortalViews::WalkCopy). Null in a light's context
-		// and without a graph.
+		// For the render side's walk at the drawn camera (PortalViews::WalkCopy). Null without a graph.
 		std::shared_ptr<const GraphCopy> graph;
-		// The crossed portals' shared nodes, which its visibility map holds with an empty frustum (Traverse, AE 106378+0x624). Identities only, never dereferenced.
+		// The crossed portals' shared nodes, which the visibility map holds with an empty frustum (Traverse, AE 106378+0x624).
+		// Identities only, never dereferenced.
 		std::vector<const void*> sharedNodes;
 	};
 	using ContextHold = std::shared_ptr<const Context>;
 
-	/** @brief GPU query ABI: one stable destination, independent of its temporary position in a program bucket. */
+	/** @brief As the shaders read it. The destination does not depend on the query's place in a program bucket. */
 	struct Query
 	{
 		std::array<float, 4> bound{};
@@ -54,7 +63,7 @@ namespace DCLF::Portals
 	};
 	static_assert(sizeof(Query) == 32);
 
-	/** @brief GPU result ABI. Consumers must match its generation before using the verdict. */
+	/** @brief As the shaders write it. A verdict counts only when its generation matches. */
 	struct Result
 	{
 		std::uint32_t generation = 0;

@@ -27,20 +27,7 @@ This page says what exists, who owns it and in what order it runs. Other pages:
 
 ## How a frame runs
 
-The words the code uses:
-
-| Word     | Meaning                                                                                                                          |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Epoch    | One graph and its submission. A frame is a fixed row of them.                                                                    |
-| Stage    | A part of the frame in the recipe table: a CS stage or one of DCLF's graphs. The code also says "declared segment" for a CS one. |
-| Segment  | A stage's number (`SegmentId`). Each CS stage has one epoch, so the two numbers name the same thing.                             |
-| Step     | One entry of a CS stage's list: an anchor and the clients it holds.                                                              |
-| Anchor   | A named point of the frame where features' passes run.                                                                           |
-| Client   | A feature's group of passes with its callbacks, registered under an id.                                                          |
-| Tap      | Reaching an anchor: the clients write their values for the frame. The stage submits them later.                                  |
-| Revision | A set of new sizes, settings and graphs that one frame takes as a whole.                                                         |
-| Twin     | CS's object for a texture or buffer of the graph (`GraphResources.h`).                                                           |
-| Latch    | Memory a kept recording reads and a tap writes, so per-frame values need no new recording.                                       |
+The [glossary](./glossary.md) explains the words the code uses.
 
 **Epochs.** A frame is a fixed sequence of epochs. Each epoch has a graph of its own, compiled once and kept. A frame prepares, records and submits it
 again, and a pass whose inputs did not change keeps its command list. How ORG does this is in `extern/OpenRenderGraph/docs/persistent-epochs.md`. One
@@ -147,8 +134,7 @@ reads wrong descriptors on NVIDIA.
 `Frame::DeclareTexture2D` and `Frame::DeclareBuffer` (`src/RenderGraph/Frame/Declare.h`), which give a slot that gets new versions when its size
 changes. Constants have no resource: they are latch data or push constants.
 
-- **Lifetime.** `Transient` memory is shared with other transients, so the first use in a frame must be a write. `History` keeps its contents to the
-  next frame. `Persistent` lives until its owner drops it.
+- **Lifetime.** [org-passes.md](./org-passes.md#7-resources) has the table: `Transient`, `History` or `Persistent`.
 - **Exports.** `Export` adds D3D11 views of the same memory, for code that still takes an `ID3D11ShaderResourceView*`. An exported resource never
   shares memory, because the graph cannot see that code's use.
 - **Release.** The memory goes through `RenderGraphRuntime::ReleaseAfterGpu`, which holds it until the GPU has finished everything submitted so far.
@@ -279,8 +265,7 @@ A call the handle does not answer fails and is logged with the caller.
 Both go through the submission thread, behind the frame's epochs, so the copy follows the frame's last write by queue order. On D3D12 it first waits
 for the swap chain's frame-latency object, because D3D12's Present does not wait for it.
 
-Other plugins may draw overlays through D3D11. They get a side device, DXVK on Vulkan and D3D11On12 on D3D12 (`src/EnginePorts/Tripwire/ForeignDraws.h`). What
-they draw goes into a texture that CS draws over the frame.
+What other plugins draw through D3D11 goes into a texture that CS draws over the frame ([mod-compatibility.md](./mod-compatibility.md#overlays-other-plugins-draw-with-d3d11)).
 
 ### On D3D12
 
@@ -334,18 +319,9 @@ the SDK does not compile.
 
 ## Switches
 
-`src/Utils/SwitchTable.h` lists every switch with its description. Read one only through `src/Utils/Switches.h`; each is read once and kept for the
-session. A value comes from the environment, `CommunityShaders.env` or `CommunityShaders-DCLF.ini`, both beside `CommunityShaders.log`, with one
-`NAME=value` per line.
-
-The ones used most for the graph:
-
-| Switch                                | Effect                                                                                                    |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `CS_ORG_NATIVE_BACKEND=vulkan\|d3d12` | The graphics API, over the menu's choice.                                                                 |
-| `CS_ORG_NATIVE_VALIDATION=1`          | API validation. `SARP_D3D12_GPU_VALIDATION=1` (BasicRHI's own switch) adds GPU-based validation on D3D12. |
-| `BASICRHI_VK_CRASH_MARKERS=1`         | GPU crash markers and fault reports on Vulkan.                                                            |
-| `ORG_FRAME_PLACEMENT=0`               | Each graph packs its own transients, instead of one layout for the whole frame.                           |
+`src/Utils/SwitchTable.h` lists every switch with its description; the graph's start with `CS_ORG_`, `ORG_` and `BASICRHI_`.
+[How switches are read](./dclf-validation.md#how-switches-are-read) says where to set one. Code reads one only through `src/Utils/Switches.h`, which keeps
+its value for the session.
 
 ## Building
 

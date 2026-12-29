@@ -8,13 +8,11 @@
 /** @brief The clocks CS times its own work with. Any thread. */
 namespace Util
 {
-	/** @brief steady_clock in nanoseconds. */
 	inline std::int64_t ClockNs() noexcept
 	{
 		return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 	}
 
-	/** @brief QueryPerformanceCounter. */
 	inline std::int64_t ClockTicks() noexcept
 	{
 		LARGE_INTEGER t{};

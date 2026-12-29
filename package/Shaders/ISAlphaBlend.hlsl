@@ -1,6 +1,4 @@
-// The pixel stage (EnginePorts/ImageSpace). The sixteen tint masks are loaded textures the engine binds anew for each draw: each is
-// read by the heap index the pass's latch holds (SourcesAt), and s0-s15 come from the heap. PerGeometry comes from the
-// engine-constants capture through the latch. The vertex stage is the graph's fullscreen triangle.
+// Drawn by EnginePorts/ImageSpace. The engine binds the sixteen tint masks anew for each draw, so the pass's latch holds their heap indices.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"

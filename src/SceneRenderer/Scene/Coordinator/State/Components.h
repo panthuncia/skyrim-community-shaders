@@ -1,17 +1,15 @@
 #pragma once
 
-// The features' coordinator components: their states and seed requests, the root marks and the commit's vetoes.
-// A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
+// The features' coordinator components, the root marks and the commit's vetoes.
 
 namespace SceneRenderer::Scene
 {
 	struct CoordinatorComponents
 	{
-		// Made before the first hook runs.
 		std::vector<std::shared_ptr<void>> components;
 		std::vector<std::vector<FadeSeedItem>> componentSeedRequests;
 		std::vector<std::vector<std::shared_ptr<const void>>> componentDeltaRequests;
-		// Written only while the mirror's events are applied, never while adds prepare, since the parallel prepares read it as data.
+		// Written only while the mirror's events are applied, never while adds prepare, since the prepares read it.
 		struct RootMark
 		{
 			Api::Mark mark;
@@ -23,7 +21,7 @@ namespace SceneRenderer::Scene
 		std::vector<Api::ObservedState> observedSlots;
 		std::vector<std::uint32_t> requeued;
 		std::vector<std::uint8_t> componentCommitLive;
-		// During the settle, a veto dropped from Observe applies the observed phases and a Hold applies none.
+		// During the settle, a veto dropped from Observe applies the observed phases, one dropped from Hold none.
 		bool settling = false;
 		std::vector<std::pair<std::uint32_t, std::uint8_t>> settleApply;
 	};

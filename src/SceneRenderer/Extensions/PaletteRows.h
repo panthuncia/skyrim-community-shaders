@@ -1,7 +1,6 @@
 #pragma once
 
-// Core's side of palette rows: the classes' entries, resolved once at install, and what their callbacks get.
-// Each callback object is valid for that call only. FrameValues runs the kick, the run and the chunks.
+// What the palette rows classes' callbacks get. Each object is valid for that call only.
 
 #include "SceneRenderer/Api/FrameValues.h"
 
@@ -23,10 +22,8 @@ namespace SceneRenderer
 
 namespace SceneRenderer::Api
 {
-	/**
-	 * @brief The geometry slot a class's draws read. units goes in and the rest comes out.
-	 * Core resolves the slot by key, which must be the feature's own address and never an engine TriShape's.
-	 */
+	// The geometry slot a class's draws read. units goes in and the rest comes out. Core resolves the slot by key, which must be the
+	// feature's own address and never an engine TriShape's.
 	struct PaletteGeometrySource
 	{
 		std::uint32_t units = 0;
@@ -37,7 +34,7 @@ namespace SceneRenderer::Api
 		std::uint32_t vertexCount = 0, indexCount = 0;
 	};
 
-	/** @brief A class's frame input. The kick writes it, and the run and chunks read it as the class's type. */
+	// The kick writes it, and the run and chunks read it as the class's type.
 	struct PaletteRowsInput
 	{
 		alignas(16) std::array<std::byte, kPaletteRowsInputBytes> bytes{};
@@ -56,7 +53,6 @@ namespace SceneRenderer::Api
 		}
 	};
 
-	/** @brief What a class's kick gets. */
 	class PaletteRowsKick
 	{
 	public:
@@ -64,7 +60,7 @@ namespace SceneRenderer::Api
 		PaletteRowsInput& input;
 	};
 
-	/** @brief One item of the class with a block, in run order. */
+	// An item of the class with a block, in run order.
 	struct PaletteRowsItem
 	{
 		const void* geometry = nullptr;  // its BSGeometry as a key. The run holds it.
@@ -72,7 +68,7 @@ namespace SceneRenderer::Api
 		std::uint32_t listed = 0;        // its place in the run's list
 	};
 
-	/** @brief What beginRun and endRun get: the frame's input and the run's items. */
+	// For beginRun and endRun.
 	class PaletteRowsRun
 	{
 	public:
@@ -80,7 +76,7 @@ namespace SceneRenderer::Api
 		std::span<PaletteRowsItem> items;
 	};
 
-	/** @brief An item's write in a chunk. Core's sample goes in, and the block's rows and placement come out. */
+	// An item's write in a chunk. Core's sample goes in, and the block's rows and placement come out.
 	struct PaletteRowsWrite
 	{
 		void* state = nullptr;     // its PaletteRowsItem::state
@@ -91,17 +87,15 @@ namespace SceneRenderer::Api
 		float world[12]{};
 		float bound[4]{};
 		bool placed = false;
-		// Out, first person: the rows are in the space of world, so a render may draw world between two samples, as it does the arms
-		// that carry the item. False: the rows' own positions hold the motion (world space particles), and a render draws the newest world.
-		// Either way a render moves world and bound with the first-person view it draws.
+		// Out, first person: the rows are in the space of world, so a render may draw world between two samples, as it does the arms that
+		// carry the item. False for rows whose own positions hold the motion (world space particles): a render then draws the newest world.
+		// Either way world and bound move with the first-person view it draws.
 		bool blends = false;
-		// Out, only for a class with an expand: an immutable copy of what the block is expanded from. palette is then
-		// left unwritten, and every render's upload hands the copy to the class's expand. Null: the rows written to palette stand.
-		// It holds no engine reference: it is released on DCLF's pool.
+		// Out, only for a class with an expand: an immutable copy of what the block is expanded from, given to every render's expand.
+		// palette is then left unwritten. Released on DCLF's pool, so it holds no engine reference.
 		std::shared_ptr<const void> held;
 	};
 
-	/** @brief What a chunk gets: the frame's input and the chunk's writes, in run order. */
 	class PaletteRowsChunk
 	{
 	public:
@@ -112,7 +106,7 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Api
 {
-	/** @brief The camera a render draws with: its world rotation (row-major, as NiCamera's world.rotate) and its eye. */
+	// The camera a render draws with: its world rotation (row-major, as NiCamera's world.rotate) and its eye.
 	struct PaletteRowsCamera
 	{
 		float rotation[9]{};
@@ -122,24 +116,23 @@ namespace SceneRenderer::Api
 		bool operator==(const PaletteRowsCamera&) const = default;
 	};
 
-	/** @brief A block a render expands: the copy its latest write handed over, and its rows. */
+	// A block a render expands.
 	struct PaletteRowsExpandWrite
 	{
-		const void* held = nullptr;  // the class's copy, valid for the call
-		// The camera its rows face, valid for the call: the render's drawn one. A first-person block's is its sample's first-person anchor:
-		// the render moves the placement row from that anchor to the view it draws, and the quads' facing and order go with it.
+		const void* held = nullptr;  // the copy its latest write handed over, valid for the call
+
+		// The drawn camera, valid for the call. For a first-person block its sample's anchor, from which the render moves the placement row, and
+		// with it the quads' facing and order, to the view it draws.
 		const PaletteRowsCamera* camera = nullptr;
 		std::uint32_t rows = 0;
 		float* palette = nullptr;  // rows float4s, the block's drawn rows
-		// In: the rows past which the block's drawn rows are all zero (rows when not known). Out: the same once written. The class
-		// writes rows [0, max(in, out)) and leaves the others, so a block's unused capacity is not written or sent every render.
+
+		// In and out: the rows past which the drawn rows are all zero (rows when not known). The class writes rows [0, max(in, out)) only, so
+		// a block's unused capacity is not written or sent every render.
 		std::uint32_t liveRows = 0;
 	};
 
-	/**
-	 * @brief What expand gets: the blocks to write. Upload job, render half: it reads no engine memory. A block's camera is invalid
-	 * when the render has none.
-	 */
+	// Upload job, render half: no engine reads. A block's camera is invalid when the render has none.
 	class PaletteRowsExpand
 	{
 	public:
@@ -149,19 +142,10 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	/** @brief A class's entry, with its name owned. */
-	struct PaletteRowsEntry
-	{
-		std::string name;
-		Api::PaletteRowsContribution contribution;
-	};
-
-	/** @brief Main thread, at the end of InstallFeatures. */
-	void ResolvePaletteRows(const std::array<Api::PaletteRowsContribution, Api::kPaletteRowsClasses>& a_registered);
-	/** @brief Any thread, after InstallFeatures. Null for None or no registration. */
-	const PaletteRowsEntry* PaletteRows(Api::FrameValueItemClass a_class);
-	/** @brief Scene lane. A block's rows for a geometry of a_units units, or 0 without a class. */
+	// Null for None or no registration.
+	const Api::PaletteRowsContribution* PaletteRows(Api::FrameValueItemClass a_class);
+	// Scene lane. 0 without a class.
 	std::uint32_t PaletteRowsOf(Api::FrameValueItemClass a_class, std::uint32_t a_units);
-	/** @brief Scene lane, per record write. a_class's geometry slot. False when there is none yet. */
+	// Scene lane, per record write. False when there is no slot yet.
 	bool PaletteGeometryOf(Api::FrameValueItemClass a_class, std::uint32_t a_units, Api::PaletteGeometrySource& a_source);
 }

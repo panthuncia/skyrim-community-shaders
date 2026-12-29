@@ -1,16 +1,12 @@
 #pragma once
 
-// Water drawn by DCLF: the Water program family and its two deferred
-// ranges, the mask (the Stencil technique) and the surface (techniques 0, 9 and 11, and 8 while the camera
-// is under water). Water.hlsl's DCLF_BINDLESS path draws both.
-// - The family's keys come from the water port (Features/Water/Scene). Each key gets one plain pipeline per range, with the engine's
-//   blend, depth and stencil state (DrawPipelines' TryRequestDeferred and BuildDeferred). The surface range has a second one, the
-//   underwater technique's, which the frames with the camera under water draw. Both are built before the key is drawn at all.
-// - DCLF's mask never writes a water type's stencil bit. The engine hands the bits out again in every water update, to the waters with
-//   a wading displacement in view, so they are values of the frame. WaterNative.cpp's stamps write them.
-// - A key DCLF cannot draw in both ranges fails its build, so its objects stay the water batches' (WaterBatches.cpp).
-// - The ranges are culled in the colour segment. The deferred+water stage's water passes draw them (WaterRanges.cpp,
-//   WaterDraws.cpp), under water the sun stage's for the surface. Each range picks its targets by frame: the normals mask or its swap, kMAIN or kRAW_WATER.
+// Water drawn by DCLF: the Water program family and its two deferred ranges, the mask (the Stencil technique) and the surface (techniques
+// 0, 9 and 11, and 8 while the camera is under water).
+// - Each key gets a plain pipeline per range with the engine's states, and a second surface one for the underwater technique. All are
+//   built before the key is drawn. A key that fails in one range draws nothing, so its objects stay the water batches'.
+// - The mask never writes a water type's stencil bit, because the engine hands the bits out again in every update. WaterNative.cpp's
+//   stamps write them.
+// - The colour segment culls the ranges. The deferred+water stage's passes draw them, or the sun stage's for the surface under water.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
@@ -40,32 +36,23 @@ namespace DCLF::Features::Water::Indirect
 	inline constexpr std::uint32_t kGlobalCubeRegister = 101;  // t3 for a material that reads the global cube: kREFLECTIONS
 
 	/**
-	 * @brief The depth modes. The engine's mask tests and writes depth (3) and its surface tests it (1). The SSR ray march between
-	 * them reads that depth as each water pixel's start, so the mask writes it here too. DCLF's mask and surface pipelines land one
-	 * or two depth steps apart on the same water, so Water.hlsl's mask writes its depth a few steps farther
-	 * (DCLFMaskDepthPush) and the surface tests and writes (3): the depth after it holds the nearest water.
-	 * The surface's stencil mode is NOT_EQUAL on bit 0 with reference 1.
+	 * @brief The engine's mask tests and writes depth (3) and its surface tests it (1). The mask and surface pipelines land one or two depth
+	 * steps apart on the same water, so the mask writes its depth a few steps farther (Water.hlsl, DCLFMaskDepthPush), and the surface tests
+	 * and writes (3) to leave the nearest water's depth. The surface's stencil mode is NOT_EQUAL on bit 0 with reference 1.
 	 */
 	inline constexpr std::uint8_t kSurfaceDepthMode = 3, kSurfaceStencilMode = 30;
-	/** @brief The mask's depth mode (see kSurfaceDepthMode), and the write modes: the mask's RT0 blue and RT1, the surface's kMAIN. */
+	/** @brief The write modes: the mask's RT0 blue and RT1, the surface's kMAIN. */
 	inline constexpr std::uint8_t kMaskDepthMode = 3, kMaskWriteMode = 9, kSurfaceWriteMode = 1;
 
-	/**
-	 * @brief Install time, main thread. Registers the program family, the two deferred ranges, their frame textures and the drawn
-	 * input. Only while the water port is registered, since a program family needs its material port.
-	 */
+	/** @brief Install time, main thread. Only while the water port is registered, since a program family needs its material port. */
 	void Register(Api::InstallContext& a_context);
 
-	/** @brief Install time. Registers the ranges' report lines. */
+	/** @brief Install time. */
 	void RegisterReport(Api::InstallContext& a_context);
 
-	/**
-	 * @brief Render thread, at the main pass's mask or water batch. Takes the colour commit's water draws of the view's range for the
-	 * water family's run to carry into its anchor pass (a_claimed). What a GPU-driven frame's draws read
-	 * goes to a_owners.
-	 */
+	/** @brief Render thread, at the main pass's mask or water batch: takes the colour commit's draws of the view's range for the run's anchor pass. */
 	void ReachBatch(View a_view, ClaimedWater& a_claimed, std::vector<std::shared_ptr<const void>>& a_owners);
 
-	/** @brief Render thread. Whether the mask batch must run: the water port registered the mask range. */
+	/** @brief Render thread. True when the water port registered the mask range. */
 	bool MaskBatchWanted();
 }

@@ -6,24 +6,17 @@
 #include <string_view>
 
 /**
-* @brief The catalogue of CS's game-state writes: every write CS makes to engine or game state goes through
-* GameThread::Write with one of these, and its row says when it lands. A new write needs a new row, so its timing is
-* chosen once, here, where it is reviewed. tools/check-game-writes.py finds writes that go around it.
+* @brief The catalogue of CS's writes to engine and game state, which all go through GameThread::Write. A row says when its write lands.
+* tools/check-game-writes.py finds writes that go around it.
 */
 namespace GameThread
 {
 	/** @brief When a write lands. */
 	enum class Lands : std::uint8_t
 	{
-		/**
-		* Always queued: it runs on the main thread at the next main tick (after Main::Update's frame-job wait, before the next
-		* update's game logic and sky update). For writes made from the ImGui frame and the render side.
-		*/
+		/** Queued for the next main tick. For writes made from the ImGui frame and the render side. */
 		kMainTick,
-		/**
-		* At once where GameThread::CanWriteNow holds (a game hook, an engine event on the main thread, plugin load, a posted task),
-		* else as kMainTick. For writes whose callers run on both sides.
-		*/
+		/** At once where GameThread::CanWriteNow holds, else as kMainTick. For writes whose callers run on both sides. */
 		kNowOrMainTick,
 	};
 }
@@ -101,7 +94,6 @@ namespace GameThread
 {
 	using enum Lands;
 
-	/** @brief One catalogued write: its name in the logs and when it lands. */
 	struct WriteSpec
 	{
 		GameWrite write;
@@ -175,7 +167,6 @@ namespace GameThread
 		}(),
 		"every GameWrite needs its row in kWriteSpecs, in the enum's order");
 
-	/** @brief The catalogue row of a_write. */
 	constexpr const WriteSpec& Spec(GameWrite a_write)
 	{
 		return kWriteSpecs[static_cast<std::size_t>(a_write)];

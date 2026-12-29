@@ -5,14 +5,12 @@
 
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/Views.h"
-#include "SceneRenderer/Settings/Toggles.h"
 
 namespace SceneRenderer
 {
 	std::uint32_t IndirectDraws::ViewLodRootsOwned(Api::ViewSetId a_view)
 	{
-		// A root is owned when DCLF's faces draw its family, when that family has nothing to draw, or when its contribution's
-		// rootOwned says so.
+		// Owned when DCLF's faces draw the root's family, the family has nothing to draw, or its contribution's rootOwned says so.
 		if (!ViewDrawable(a_view) || !impl->ViewCovered(a_view))
 			return 0;
 		std::uint32_t owned = 0;

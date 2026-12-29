@@ -26,7 +26,6 @@
 
 namespace
 {
-	// Game side: the capture and the cell and worldspace hooks.
 	bool IsInteriorCellActive()
 	{
 		const auto tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
@@ -385,7 +384,7 @@ void UnifiedWater::FormsReloaded()
 		return;
 	const LoadWatchdog watchdog;
 	uint64_t loadOrderHash = 0;
-	// The files name water by form ID, so they are only good for the load order they were built with.
+	// The files name water by form ID, so they only fit the load order they were built with.
 	const bool loadOrderChanged = LoadOrderChanged(loadOrderHash);
 	const bool started = loadOrderChanged || cachesIncomplete ? waterCache->RegenerateCaches(true) : waterCache->LoadOrGenerateCaches();
 	while (waterCache->IsBuildRunning())
@@ -406,9 +405,8 @@ RE::BSEventNotifyControl UnifiedWater::MenuOpenCloseEventHandler::ProcessEvent(c
 
 	auto& singleton = globals::features::unifiedWater;
 
-	// The sink runs on the UI pump's thread (the UI job in play), beside the game thread's update and its jobs. It only records the
-	// map menu; the snapshot capture sets the LOD root's cull flag from it once per update (Capture).
-	// The world map renders exterior LOD even while the player is in an interior
+	// Runs on the UI pump's thread, so it only records the map menu; the capture sets the LOD root's cull flag. The world map renders
+	// exterior LOD even while the player is in an interior.
 	if (event->menuName == RE::MapMenu::MENU_NAME)
 		singleton.mapMenuOpen.store(event->opening, std::memory_order_release);
 
@@ -573,8 +571,8 @@ void UnifiedWater::SetFlowmapTex() const
 		return;
 	}
 
-	// Draws of earlier frames may still read the one in use. A regenerated flowmap is saved and loads at the next start.
-	// ImageSpace's, made at setup, gives way until the game's data is loaded, before any water is drawn.
+	// Earlier frames may still read the flowmap in use, so a regenerated one loads at the next start. ImageSpace's, made at setup, gives
+	// way until the game's data is loaded.
 	const bool setupMap = !flowmapSettled && RenderGraph::Engine::ImageSpace::IsSetupFlowMap(gFlowMapSourceTex->get());
 	if (*gFlowMapSourceTex && *gFlowMapSourceTex != tex && !setupMap) {
 		logger::warn("[Unified Water] [Flowmap] A flowmap is already in use; the new one loads at the next start");
@@ -604,7 +602,6 @@ void UnifiedWater::PostPostLoad()
 
 	stl::detour_thunk<TESWaterSystem_UpdateDisplacementMeshPosition>(REL::RelocationID(31384, 32175));
 
-	// The frame's exterior state (FrameExteriorActive), which the render side reads.
 	Snapshot::RegisterCapture(&UnifiedWater::Capture);
 
 	gWaterLOD = reinterpret_cast<RE::NiNode**>(REL::RelocationID(516171, 402322).address());
@@ -664,7 +661,6 @@ bool UnifiedWater::IsWaterDataReady() const
 
 UnifiedWater::FlowRewrite UnifiedWater::GetFlowRewrite() const
 {
-	// Water data is ready only once DataLoaded loaded the flowmap and caches.
 	if (!IsWaterDataReady() || !FrameExteriorActive())
 		return {};
 	return { true, flowmap->GetWidth(), flowmap->GetHeight(), flowmap->GetOffsetX(), flowmap->GetOffsetY() };
@@ -690,7 +686,7 @@ void UnifiedWater::Capture(Snapshot::Builder& a_builder)
 	const auto& singleton = globals::features::unifiedWater;
 	if (!singleton.loaded)
 		return;
-	// The LOD root's cull flag is game state, so it is set here, once per update.
+	// The cull flag is game state, so it is set here, once per update.
 	singleton.UpdateWaterLODCull();
 	a_builder.Set(Block{ .exteriorActive = singleton.IsExteriorWorldspaceActive() });
 }
@@ -743,7 +739,6 @@ void UnifiedWater::BGSTerrainNode_UpdateWaterMeshSubVisibility::thunk(const RE::
 	if (node->GetLODLevel() != 4)
 		return;
 
-	// Game side: the terrain LOD's per-update visibility.
 	const auto tes = CS_ENGINE_READ(TES, Other, globals::game::tes);
 	if (!tes || !tes->gridCells)
 		return;
@@ -789,7 +784,6 @@ void UnifiedWater::BGSTerrainNode_UpdateWaterMeshSubVisibility::thunk(const RE::
 
 void UnifiedWater::BGSTerrainChunk_Attach::thunk(RE::BGSTerrainChunk* block)
 {
-	// Game side: a terrain block attaching as its cell loads.
 	const auto waterSystem = CS_ENGINE_READ(Water, Other, RE::TESWaterSystem::GetSingleton());
 	const auto& singleton = globals::features::unifiedWater;
 

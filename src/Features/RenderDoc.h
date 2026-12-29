@@ -46,7 +46,7 @@ public:
 	void TriggerCapture();
 	/** @brief Captures with the configured frame count after checking disk space, as the panel's button does. @return False when it could not start. */
 	bool CaptureNow() { return TriggerConfiguredCapture(); }
-	/** @brief Turns capture on or off for the next start. */
+	/** @brief For the next start. */
 	void SetCaptureEnabled(bool a_enabled) { enableRenderDocCapture = a_enabled; }
 	void TriggerMultiFrameCapture(uint32_t a_frameCount);
 	bool HandleCaptureHotkey(uint32_t a_vkKey);
@@ -85,7 +85,7 @@ private:
 	bool HasSufficientDiskSpaceForConfiguredCapture(uint64_t* a_requiredSpaceBytes = nullptr) const;
 
 	// Cache management for capture files
-	/** @brief Lists the capture files again on a worker. The list on screen stays until GetCachedCaptureFiles takes the new one. */
+	/** @brief Lists the files again on a worker. The list on screen stays until GetCachedCaptureFiles takes the new one. */
 	void RefreshCaptureFileCache();
 	const std::vector<CaptureFileInfo>& GetCachedCaptureFiles();
 	/** @brief Any thread. The next GetCachedCaptureFiles lists the files again. */

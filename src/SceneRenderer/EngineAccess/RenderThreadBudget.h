@@ -81,7 +81,7 @@ namespace SceneRenderer
 		/** @brief Render thread. The last frame EndFrame closed. */
 		const FrameTime& LastFrame() const { return budget.LastFrame(); }
 
-		/** @brief The report line since the last one, or empty when no frame ended. */
+		/** @brief Since the last one. Empty when no frame ended. */
 		std::string Report();
 
 	private:

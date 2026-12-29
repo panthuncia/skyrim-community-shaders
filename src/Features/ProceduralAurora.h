@@ -94,25 +94,22 @@ public:
 	/** @brief Whether the procedural aurora replaces the vanilla one; off while Effects 11 owns the aurora. */
 	bool IsActive() const;
 
-	/**
-	* @brief Procedural Aurora's snapshot block: what OnSkyUpdate read, captured on the game thread. The day count and the pause
-	* come from the snapshot's core fields.
-	*/
+	/** @brief What OnSkyUpdate read on the game thread. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::ProceduralAurora;
 
 		float vanillaVisibility = 0.0f;  // the ribbons' material alpha, 0 to 1
-		bool inOtherRealm = false;       // the player's worldspace is in DisabledWorldspaces, or the weather brings its own aurora
+		bool inOtherRealm = false;       // a realm in DisabledWorldspaces, or a weather with its own aurora
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Fills the block. Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
+	/** @brief Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 	virtual void PostPostLoad() override;
 
-	/** @brief Packs the settings for the shared feature constant buffer (SharedData::proceduralAuroraSettings). Once per frame. */
+	/** @brief Built once per frame. */
 	CommonBufferData GetCommonBufferData();
 	/** @brief Builds the block and advances the animation clock: GetCommonBufferData's first call of a frame. */
 	CommonBufferData PackCommonBufferData();
@@ -142,20 +139,20 @@ private:
 		int colorPreset = -1;  // -1: the colors from the settings
 	};
 
-	/** @brief Rolls the current night's storm level and colors from the snapshot's in-game day count. */
+	/** @brief The storm level and colors of the snapshot's night. */
 	Night GetNight() const;
 
-	/** @brief The snapshot's in-game night number; it rolls over at noon so a night keeps its look past midnight. 0 before the first snapshot. */
+	/** @brief Rolls over at noon, so a night keeps its look past midnight. 0 before the first snapshot. */
 	static uint32_t GetNightIndex();
 
-	/** @brief Index of the color preset a_settings' colors match, or -1 for custom colors. */
+	/** @brief -1 for custom colors. */
 	static int MatchPreset(const Settings& a_settings);
 
 	/** @brief Copies a color preset into the settings. */
 	void ApplyPreset(int index);
-	/** @brief Game thread. Whether a_worldspace is in the game thread's copy of DisabledWorldspaces. */
+	/** @brief Game thread. */
 	bool IsWorldspaceDisabled(const RE::TESWorldSpace* worldspace) const;
-	/** @brief Any thread. Hands a copy of settings.DisabledWorldspaces to the game thread, through the game-thread queue. */
+	/** @brief Any thread. Hands settings.DisabledWorldspaces to the game thread. */
 	void PublishDisabledWorldspaces();
 
 	/** @brief Draws the Tonight summary and the Preview button. */
@@ -173,12 +170,12 @@ private:
 	double lastGameDays = -1.0;                    // day count last frame, to spot time jumps
 	std::atomic<float> vanillaVisibility{ 0.0f };  // vanilla fade read in OnSkyUpdate: the ribbons' material alpha, 0 to 1
 	bool ribbonsCulled = false;                    // whether OnSkyUpdate last culled the vanilla ribbons
-	// Game thread. OnSkyUpdate writes them, Capture reads inOtherRealm.
-	std::vector<std::string> gameDisabledWorldspaces;  // the game thread's copy of settings.DisabledWorldspaces
-	bool worldspaceDisabled = false;                   // the player's worldspace is in gameDisabledWorldspaces
-	bool inOtherRealm = false;                         // disabled worldspace or a weather with its own always-visible aurora
+	// Game thread.
+	std::vector<std::string> gameDisabledWorldspaces;  // its copy of settings.DisabledWorldspaces
+	bool worldspaceDisabled = false;                   // the player's worldspace is in the copy
+	bool inOtherRealm = false;                         // the same, or a weather with its own always-visible aurora
 	bool realmListChanged = true;                      // the copy changed, so OnSkyUpdate checks it again
-	RE::TESWorldSpace* lastWorldspace = nullptr;       // worldspace OnSkyUpdate last checked
+	RE::TESWorldSpace* lastWorldspace = nullptr;       // the one OnSkyUpdate last checked
 	float curtainCount = 0.0f;                         // curtains sent to the shader, eased toward the setting so they fade
 
 	// Menu state: which rows show Custom though their values match a choice, and the preview

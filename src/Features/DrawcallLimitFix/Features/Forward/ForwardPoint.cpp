@@ -1,5 +1,4 @@
-// The main pass's blended draw point, where the forward epoch runs.
-// The blended draw is also where CS's deferred+water stage commits, every world frame, even when the forward epoch does not run.
+// The main pass's blended draw point. CS's deferred+water stage commits here too, every world frame, even without the forward epoch.
 
 #include "Features/DrawcallLimitFix/Features/Forward/Forward.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"

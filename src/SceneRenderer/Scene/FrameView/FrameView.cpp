@@ -1,5 +1,4 @@
-// FrameView's frame start and hand-over: frame inputs posted, the adopted publication installed with the log walked up to it,
-// claims installed, and load screens noted. The game half's, except what StepRender and AdoptInstalledFrame start.
+// The frame start and hand-over, and load screens. The game half's, except what StepRender and AdoptInstalledFrame start.
 
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -27,7 +26,7 @@
 
 namespace SceneRenderer
 {
-	/** @brief Whether DCLF's first claims are installed. Render thread. */
+	/** @brief DCLF's first claims are installed. Render thread. */
 	bool DrawsWorld()
 	{
 		return !Scene::FrameView::Get().NotDrawingYet();
@@ -50,7 +49,6 @@ namespace SceneRenderer::Scene
 	void FrameView::BeginFrame()
 	{
 		gameStep = stepCounter.fetch_add(1, std::memory_order_acq_rel) + 1;
-		// The frame's engine globals, before anything of the frame reads them.
 		const auto captureStart = std::chrono::steady_clock::now();
 		// The Lighting shader first, since the globals' material sources read it.
 		CaptureLightingShader();
@@ -59,15 +57,13 @@ namespace SceneRenderer::Scene
 		SceneCapture::SetMainThread(::GetCurrentThreadId());
 		captureNs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - captureStart).count());
 		++captureFrames;
-		// Posted after the capture. The post wakes the pump.
 		PostFrameInputs();
 	}
 
 	void FrameView::StepRender(std::uint32_t a_ticketStep, bool a_first)
 	{
 		std::uint32_t expected = a_ticketStep;
-		// A first render keeps its ticket's step only while the counter still stands there; a repeat, or a render after another step
-		// was taken, takes the next.
+		// A first render keeps its ticket's step only while the counter still stands there. A repeat, or a render after another step, takes the next.
 		if (!a_first || !stepCounter.compare_exchange_strong(expected, a_ticketStep, std::memory_order_acq_rel))
 			renderStep = stepCounter.fetch_add(1, std::memory_order_acq_rel) + 1;
 		else
@@ -94,7 +90,7 @@ namespace SceneRenderer::Scene
 		auto inputs = std::make_unique<FrameInputs>();
 		inputs->globals = frameGlobals;
 		inputs->frame = gameStep;
-		// The frame's own capture: the game half has bound none yet here, and the render owner's latest moves on its thread.
+		// The game half has bound none yet here, and the render owner's latest moves on its thread.
 		inputs->membershipWitness = frameGlobals->membershipWitness;
 		inputs->toggles = Toggles::Get().Active();
 		inputs->togglesGeneration = Toggles::Get().Generation();
@@ -148,7 +144,6 @@ namespace SceneRenderer::Scene
 	void FrameView::HandOverAtFrameStart(std::shared_ptr<const void> a_adopted)
 	{
 		DCLF_ZONE("CS.DCLF.Scene.HandOverAtFrameStart");
-		// Nothing of the coordinator's is read here.
 		ApplyAskedStops();
 		// A snapshot remade for the installed publication brings no new one.
 		auto adopted = std::static_pointer_cast<const ScenePublication>(std::move(a_adopted));
@@ -167,8 +162,7 @@ namespace SceneRenderer::Scene
 			at = next;
 			auto& deltas = at->value;
 			if (!::Snapshot::Holders::Current(deltas.stamp)) {
-				// An ended world's entry, published after its end: unread, and let go on the engine lane, since its plans hold engine
-				// references.
+				// An ended world's entry, published after its end: unread, and let go on the engine lane, since its plans hold engine references.
 				SceneRenderer::EngineReleases::PushOwner(std::make_shared<PublicationDeltas>(std::move(deltas)));
 				continue;
 			}
@@ -216,13 +210,13 @@ namespace SceneRenderer::Scene
 		} else {
 			++publicationStats.kept;
 		}
-		// The frame's tables, lookups and catalog all come from one publication, so indices match the set versions it binds.
+		// All from one publication, so indices match the set versions it binds.
 		acceptedTables = installed ? installed->tables : nullptr;
 		frameLookups = installed ? installed->lookups : nullptr;
 		frameCatalog = installed ? installed->catalog : nullptr;
 		frameTablesGeneration = installed ? installed->tablesGeneration : 0u;
 		DrawPipelines::Get().HoldCatalog(frameCatalog, t_gameHalf);
-		// A toggle takes effect for the frames with the first publication committed under it, which came with the adopted scene.
+		// A toggle takes effect for the frames with the first publication committed under it.
 		if (installed) {
 			Toggles::Get().InstallFrame(installed->toggles);
 			frameEntryCandidates = installed->entryCandidates;
@@ -255,9 +249,8 @@ namespace SceneRenderer::Scene
 
 	void FrameView::StopDrawing()
 	{
-		// The render side stops now. The game half withdraws the claims at its next frame start. Asked even while this side does not
-		// draw: a ticket the game half made since may install the claims again. Off the render side (a game half, or a frame on one thread) the stop
-		// applies here.
+		// The render side stops now, and the game half withdraws the claims at its next frame start. Asked even while this side does not draw, since
+		// a ticket made meanwhile may install the claims again. Off the render side the stop applies here.
 		const bool renderSide = RenderSide();
 		renderClaims.Publish(nullptr);
 		stopsAsked.fetch_add(1, std::memory_order_acq_rel);
@@ -287,8 +280,8 @@ namespace SceneRenderer::Scene
 		LeaveWorldCategories();
 		frameTablesGeneration = 0;
 		PublishFrameClaims(nullptr);
-		// The coordinator's clear of the class members would reach the extensions only at the next world's first handover, and until
-		// then their members keep the world's geometries. The log's entries for the old world go below, unread.
+		// The coordinator's clear would reach the extensions only at the next world's first handover, and until then their members keep the
+		// world's geometries. The log's entries for the old world go below, unread.
 		static constexpr Api::ClassMemberChange kClear{ .clear = true };
 		for (std::size_t c = 0; c < Extensions::kPublishedEntryClasses; ++c)
 			Extensions::ForwardClassMembers(static_cast<Api::EntryClass>(c), { &kClear, 1 });
@@ -385,10 +378,8 @@ namespace SceneRenderer::Scene
 
 	bool FrameView::NoteLoadingScreen(bool a_loading)
 	{
-		// Nothing may walk the scene graph while a load screen is up. A load tears down and rebuilds TES::objRoot, so a live walk
-		// gives a stale or garbage pointer. No table is written while the load is up.
-		// A load that one of the update's jobs runs begins and ends between two frames, so no frame sees its screen. It tore the world
-		// down all the same: note it as begun, then as ended.
+		// A load tears down and rebuilds TES::objRoot, so a live walk under a load screen gives stale or garbage pointers. A load that one of the
+		// update's jobs runs begins and ends between two frames, so no frame sees its screen: note it as begun, then as ended.
 		const auto epoch = Snapshot::LoadEpoch();
 		if (std::exchange(loadEpochNoted, epoch) != epoch && !a_loading && !loadingPosted)
 			(void)NoteLoadingScreen(true);
@@ -402,14 +393,14 @@ namespace SceneRenderer::Scene
 		}
 		if (!std::exchange(loadingPosted, true)) {
 			channels.loadingSeen.store(true, std::memory_order_release);
-			// The first category capture after a load is forced, and the job from before it is not resumed since it names the torn-down world.
+			// The job from before the load is not resumed, since it names the torn-down world.
 			loadSinceCapture = true;
 			categoryCapturePending = true;
 			channels.worldCatchUpWanted.store(true, std::memory_order_release);
 			switchResyncNext = true;
 		}
-		// The set does not survive a load. It names geometry from the cell being torn down. The first frame after the load installs the
-		// claims again, also when no newer publication came.
+		// The set names geometry from the cell being torn down. The first frame after the load installs the claims again, also when no newer
+		// publication came.
 		PublishFrameClaims(nullptr);
 		installPending = true;
 		// A load pushes thousands of events a frame, so they wake no pass. One pass applies them once a Present and frame start.
@@ -444,42 +435,38 @@ namespace SceneRenderer::Scene
 	bool FrameView::RegisterHolders()
 	{
 		namespace H = ::Snapshot::Holders;
-		void (*const endGame)() = [] { Get().LeaveWorldGameSide(); };
 		void (*const endRender)() = [] { Get().LeaveWorldRenderSide(); };
-		H::Register({ .name = "DCLF.FrameView.Installed", .bound = H::Bound::World, .side = H::Side::Game, .count = [] { return H::Count{ .items = Get().installed ? 1u : 0u }; }, .holds = "the installed scene publication", .end = endGame, .order = H::EndOrder::FrameViewGame });
-		H::Register({ .name = "DCLF.FrameView.Tables", .bound = H::Bound::World, .side = H::Side::Game, .count = [] {
+		auto endedByGame = [](H::Row a_row) {
+			a_row.end = [] { Get().LeaveWorldGameSide(); };
+			a_row.order = H::EndOrder::FrameViewGame;
+			H::Register(a_row);
+		};
+		endedByGame({ .name = "DCLF.FrameView.Installed", .bound = H::Bound::World, .side = H::Side::Game, .count = [] { return H::Count{ .items = Get().installed ? 1u : 0u }; }, .holds = "the installed scene publication" });
+		endedByGame({ .name = "DCLF.FrameView.Tables", .bound = H::Bound::World, .side = H::Side::Game, .count = [] {
 						 const auto& v = Get();
 						 return H::Count{ .items = (v.acceptedTables ? 1u : 0u) + (v.frameLookups ? 1u : 0u) + (v.frameCatalog ? 1u : 0u) + (v.frameEntryCandidates ? 1u : 0u) };
 					 },
-			.holds = "the frame's accepted tables, lookups, catalog and entry candidates",
-			.end = endGame,
-			.order = H::EndOrder::FrameViewGame });
-		H::Register({ .name = "DCLF.FrameView.Deltas", .bound = H::Bound::World, .side = H::Side::Game, .count = [] {
+			.holds = "the frame's accepted tables, lookups, catalog and entry candidates" });
+		endedByGame({ .name = "DCLF.FrameView.Deltas", .bound = H::Bound::World, .side = H::Side::Game, .count = [] {
 						 const auto& v = Get();
 						 std::size_t seeds = 0;
 						 for (const auto& component : v.frameComponentSeeds)
 							 seeds += component.size();
 						 return H::Count{ .items = v.framePlans.size() + v.frameShading.size() + seeds };
 					 },
-			.holds = "a taken delta: a placement plan, a shading item or a component seed",
-			.end = endGame,
-			.order = H::EndOrder::FrameViewGame });
-		H::Register({ .name = "DCLF.FrameView.RetiredImports", .bound = H::Bound::World, .side = H::Side::Any, .count = [] {
+			.holds = "a taken delta: a placement plan, a shading item or a component seed" });
+		endedByGame({ .name = "DCLF.FrameView.RetiredImports", .bound = H::Bound::World, .side = H::Side::Any, .count = [] {
 						 return H::Count{ .items = Get().retiredImportCount.load(std::memory_order_relaxed) };
 					 },
-			.holds = "an import retired by a publication, waiting for a render commit",
-			.end = endGame,
-			.order = H::EndOrder::FrameViewGame });
-		H::Register({ .name = "DCLF.FrameView.PublicationLog", .bound = H::Bound::World, .side = H::Side::Game, .count = [] {
+			.holds = "an import retired by a publication, waiting for a render commit" });
+		endedByGame({ .name = "DCLF.FrameView.PublicationLog", .bound = H::Bound::World, .side = H::Side::Game, .count = [] {
 						 std::size_t entries = 0;
 						 using Log = org::async::PublicationLog<PublicationDeltas>;
 						 for (Log::Node* at = Log::Next(Channels::Get().publicationLog.First()); at; at = Log::Next(at))
 							 ++entries;
 						 return H::Count{ .items = entries };
 					 },
-			.holds = "a publication's deltas in the log: plans, shading items, seeds, retired imports",
-			.end = endGame,
-			.order = H::EndOrder::FrameViewGame });
+			.holds = "a publication's deltas in the log: plans, shading items, seeds, retired imports" });
 		H::Register({ .name = "DCLF.FrameView.RenderSide", .bound = H::Bound::World, .side = H::Side::Render, .count = [] {
 						 const auto& v = Get();
 						 return H::Count{ .items = (v.renderFrame ? 1u : 0u) + (v.renderClaims.Read() ? 1u : 0u) };
@@ -488,8 +475,7 @@ namespace SceneRenderer::Scene
 			.end = endRender,
 			.endSide = H::Side::Render,
 			.order = H::EndOrder::FrameViewRender });
-		H::Register({ .name = "DCLF.FrameView.CategoryCaptures", .bound = H::Bound::World, .side = H::Side::Game, .count = [] {
-						 // Out of the world one empty capture stays as the current one: it holds nothing.
+		endedByGame({ .name = "DCLF.FrameView.CategoryCaptures", .bound = H::Bound::World, .side = H::Side::Game, .count = [] {
 						 const auto& v = Get();
 						 const auto named = [](const CategoryCapture& a_capture) { return a_capture.nodes.size() + a_capture.roots.size() + a_capture.pins.size(); };
 						 std::size_t items = 0;
@@ -499,9 +485,7 @@ namespace SceneRenderer::Scene
 							 items += named(*v.categoryCapture);
 						 return H::Count{ .items = items };
 					 },
-			.holds = "a category node, root or pin a category capture names",
-			.end = endGame,
-			.order = H::EndOrder::FrameViewGame });
+			.holds = "a category node, root or pin a category capture names" });
 		return true;
 	}
 

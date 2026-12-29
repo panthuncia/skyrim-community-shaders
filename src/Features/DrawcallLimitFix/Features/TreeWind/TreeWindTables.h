@@ -1,8 +1,5 @@
 #pragma once
 
-// Tree wind's table family: the tree slots its members draw under, published with the scene's tables. Written by the coordinator
-// component on the scene lane. Read from the tables they are handed.
-
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWind.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"
@@ -19,7 +16,7 @@ namespace SceneRenderer
 
 namespace DCLF::Features::TreeWind
 {
-	/** @brief The trees' columns: a slot per tree node, refcounted by members. Each slot's generation is its row tag. */
+	/** @brief A slot per tree node, refcounted by members. Each slot's generation is its row tag. */
 	struct TreeTables
 	{
 		std::vector<TreeStatic> trees;
@@ -31,16 +28,15 @@ namespace DCLF::Features::TreeWind
 		std::uint32_t treeGenerations = 0;
 	};
 
-	/** @brief The trees' family's registration. */
 	Api::TableFamilyId TreeFamilyId();
-	/** @brief The trees' columns in a_tables (empty ones before the coordinator first wrote them). */
+	/** @brief Empty ones before the coordinator first wrote them. */
 	const TreeTables& TreesOf(const SceneTables& a_tables);
 
-	/** @brief The tree table as the last recount left it, for the report: tree slots listed, the members drawing under one, and the members without one. */
+	/** @brief For the report: tree slots listed, the members drawing under one, and the members without one. */
 	struct TableCounts
 	{
 		std::uint32_t trees = 0, members = 0, nodeless = 0;
 	};
-	/** @brief The counts the scene lane last stored. Any thread. */
+	/** @brief As the last recount left them. Any thread. */
 	TableCounts LastTableCounts();
 }

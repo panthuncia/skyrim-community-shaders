@@ -1,5 +1,4 @@
-// The texture transforms' payload product: each main payload's rows that carry TexcoordOffset or a frame variable. Built from the
-// previous list plus the slots that moved, and installed for the pool at adoption.
+// Each main payload's list, built from the previous one plus the slots that moved, and installed for the pool at adoption.
 
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TextureTransforms.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -20,8 +19,7 @@ namespace DCLF::Features::TextureTransforms
 {
 	namespace
 	{
-		// Appends slot m's entries to a_list. Every kept row is listed, moving or not, so a backing's bytes
-		// are the frame's value whatever its history.
+		// Every kept row is listed, moving or not, so a backing needs no history.
 		void ListSlot(const Draws::MainRows& a_rows, const SceneTables& a_tables, std::uint32_t m, TextureTransformList& a_list)
 		{
 			const auto& state = a_rows.materials[m];
@@ -52,7 +50,7 @@ namespace DCLF::Features::TextureTransforms
 				}
 		}
 
-		/** @brief Whether two builds list the same: the slots that moved had other changes. */
+		/** @brief The slots that moved then had other changes. */
 		bool SameEntries(const TextureTransformList& a_left, const TextureTransformList& a_right)
 		{
 			return a_left.slots == a_right.slots && a_left.entries == a_right.entries && a_left.entrySlots == a_right.entrySlots;
@@ -67,7 +65,7 @@ namespace DCLF::Features::TextureTransforms
 			return list;
 		}
 
-		// a_previous with the moved slots listed again and the rest kept in place. The result matches a whole build entry for entry.
+		// Matches a whole build entry for entry.
 		std::shared_ptr<TextureTransformList> BuildFrom(const TextureTransformList& a_previous, const Draws::MainRows& a_rows, const SceneTables& a_tables, std::size_t a_slots,
 			std::span<const std::uint32_t> a_moved)
 		{
@@ -77,7 +75,7 @@ namespace DCLF::Features::TextureTransforms
 			list->entries.reserve(entries.size() + a_moved.size());
 			list->entrySlots.reserve(entries.size() + a_moved.size());
 			list->slots = a_slots;
-			std::size_t at = 0;  // a_previous's next entry to keep
+			std::size_t at = 0;
 			const auto keep = [&](std::size_t a_end) {
 				list->entries.insert(list->entries.end(), entries.begin() + static_cast<std::ptrdiff_t>(at), entries.begin() + static_cast<std::ptrdiff_t>(a_end));
 				list->entrySlots.insert(list->entrySlots.end(), entrySlots.begin() + static_cast<std::ptrdiff_t>(at), entrySlots.begin() + static_cast<std::ptrdiff_t>(a_end));
@@ -103,7 +101,7 @@ namespace DCLF::Features::TextureTransforms
 			const auto previous =
 				a_build.previous && !a_build.everyMaterial ? std::static_pointer_cast<const TextureTransformList>(*a_build.previous) : std::shared_ptr<const TextureTransformList>{};
 			if (previous && previous->slots <= slots) {
-				// Builds run one at a time on the snapshot builder, so this scratch is kept across them.
+				// Builds run one at a time on the snapshot builder.
 				static std::vector<std::uint32_t> moved;
 				moved.clear();
 				for (const std::uint32_t m : a_build.dirtyMaterials)

@@ -3,14 +3,14 @@
 
 namespace
 {
-	/** @brief BGSTerrainManager's recursive lock, held by the terrain manager update from before its LOD swaps to after their drain. */
+	/** @brief BGSTerrainManager's recursive lock, held from before its LOD swaps to after their drain. */
 	RE::BSSpinLock& TerrainManagerLock()
 	{
 		static REL::Relocation<RE::BSSpinLock*> lock{ REL::RelocationID(516179, 402330) };
 		return *lock.get();
 	}
 
-	/** @brief Whether a_land's cell is in TES's grid of attached cells, the cells TES::InitDistantTextureBlending walks. */
+	/** @brief Whether TES::InitDistantTextureBlending walks a_land's cell. */
 	bool InGrid(const RE::TESObjectLAND* a_land)
 	{
 		const auto* cell = a_land ? a_land->parentCell : nullptr;

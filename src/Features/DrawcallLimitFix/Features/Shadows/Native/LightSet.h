@@ -1,14 +1,9 @@
 #pragma once
 
-// The shadow light set. What the shadow maps,
-// the shadow masks and the lens flares read of the frame's kept shadow lights, as values. The caster selection makes it on the
-// game side, right after it keeps the lights: it does the shadow maps' bookkeeping there (each descriptor's target, slice and light
-// transform, which the light's Render did inside the shadow maps), copies what the render side needs, then gives the lights' maps back
-// (the masks' loop did that after its draws). The render half adopts the set and reads only it: no shadow light, light camera or
-// selection global is read while recording. The engine's shadow light objects stay the selection's working storage on the game side
-// (its camera ports keep the sun's smoothing and the accumulators there). The set holds no references: a reference would change the
-// engine's own lifetime tests (the queued lights' orphan sweep, the sun light's teardown at a cell change), so lights are keys only.
-// A lens flare's texture views are held, which no such test looks at.
+// The frame's kept shadow lights as values, for the shadow maps, the shadow masks and the lens flares. The game side makes the set right
+// after the caster selection. The render half adopts it and reads no shadow light, light camera or selection global. The set holds no
+// references, since one would change the engine's own lifetime tests (the queued lights' orphan sweep, the sun light's teardown at a
+// cell change), so its lights are keys only.
 
 #include <array>
 #include <cstdint>
@@ -60,10 +55,9 @@ namespace DCLF::Features::Shadows::Native
 		Parabolic,
 	};
 
-	/** @brief a_light's class: directional, paraboloid, else frustum. */
 	LightKind LightKindOf(const RE::BSShadowLight& a_light);
 
-	/** @brief A descriptor's values once the shadow maps' bookkeeping ran: its depth target (-1 for none), slice and light transform. */
+	/** @brief A descriptor's values once the shadow maps' bookkeeping ran. A target of -1 is none. */
 	struct MapValues
 	{
 		std::int32_t target = -1;
@@ -72,7 +66,7 @@ namespace DCLF::Features::Shadows::Native
 		bool culls = false;  // a culling process and the descriptor enabled: DCLF culls its casters into the view
 	};
 
-	/** @brief One RenderShadowmap call of the light's Render, in its order: the view DCLF draws, and where it draws it. */
+	/** @brief One RenderShadowmap call of the light's Render, in its order. */
 	struct MapDraw
 	{
 		std::uint32_t view = ~0u;         // DCLF's shadow view (ShadowViews)
@@ -84,7 +78,6 @@ namespace DCLF::Features::Shadows::Native
 		bool reused = false;  // the render side: the slice keeps an earlier frame's draw (ReuseSun), so it is neither cleared nor drawn
 	};
 
-	/** @brief A kept shadow light, as values. */
 	struct ShadowLight
 	{
 		const RE::BSShadowLight* light = nullptr;  // a key: the render side never reads through it
@@ -97,7 +90,6 @@ namespace DCLF::Features::Shadows::Native
 		bool affectsLand = false;
 		float biasScale = 0.0f;
 		float spotFalloff = 0.0f;  // a frustum light's (+0x568)
-		// The NiLight's values.
 		bool hasNiLight = false;
 		bool hidden = false;
 		std::array<float, 3> position{};
@@ -106,47 +98,42 @@ namespace DCLF::Features::Shadows::Native
 		float fade = 0.0f;
 		float lodDimmer = 0.0f;
 		std::vector<MapValues> descriptors;  // shadowmapDescriptors, in order
-		// focusShadowmapDescriptors, one per focus target, while the light draws focus shadows. The masks project with their transforms.
+		// focusShadowmapDescriptors, one per focus target, while the light draws focus shadows.
 		std::vector<MapValues> focus;
-		// The shadow maps: what the light lacks for them (null for nothing), and its draws.
-		const char* missing = nullptr;
+		const char* missing = nullptr;  // what the light lacks for its maps, or null
 		std::vector<MapDraw> draws;
 		std::optional<RenderGraph::Engine::ImageSpace::LensFlareData> lensFlare;  // set when the light has a lens flare and lens flares are on
-		// The game half, for the render side's pick (PickLights): the light's index in activeShadowLights, and a frustum
-		// light's camera, which the drawn camera's frustum is tested against.
+		// For the render side's pick (PickLights): the index in activeShadowLights, and a frustum light's camera.
 		std::uint32_t order = 0;
 		bool hasCamera = false;
 		RE::NiTransform cameraWorld;
 		RE::NiFrustum cameraFrustum;
 	};
 
-	/** @brief The shadow settings the masks read. */
 	struct MaskSettings
 	{
 		std::uint32_t filterMode = 0, filterBits = 0;
 		bool sceneShadows = false;
 		bool focusTargets = false;  // AE 107156: the scene's shadows on and a focus target listed
-		// The focus targets' count and each one's FocusShadowFadeParam (SetupTechnique, AE 107759): 1 near, 0 at the far
-		// distance and negative past it.
+		// Each focus target's FocusShadowFadeParam (SetupTechnique, AE 107759): 1 near, 0 at the far distance and negative past it.
 		std::uint32_t focusCount = 0;
 		std::array<float, 4> focusFade{};
 		float poisson = 0.0f, resolution = 1.0f, farParam = 0.0f, biasScale = 0.0f, sunBiasScale = 0.0f, secondBiasScale = 0.0f;
 	};
 
-	/** @brief The scene node's sun light (sunShadowDirLight): the cascades' count and split distances the cascaded mask reads. */
+	/** @brief The scene node's sun light (sunShadowDirLight): the cascades' count and split distances. */
 	struct SunSplits
 	{
 		const RE::BSShadowLight* light = nullptr;  // a key
 		std::uint32_t maps = 0;
 		std::array<float, 3> start{}, end{};
-		// The sun's descriptors after the maps' bookkeeping, kept or not (CaptureSet only): Deferred's cascade record reads them.
+		// After the maps' bookkeeping, kept or not (CaptureSet only), for Deferred's cascade record.
 		std::vector<MapValues> descriptors;
 	};
 
 	/**
-	 * @brief What the caster selection left for the render side, as copies made at the end of the game half: DCLF's shadow view
-	 * list (no coverage), the selection's frame, and the shadow cameras' boards. The render half reads these instead of the
-	 * selection's working storage, which the next game half rewrites.
+	 * @brief Copies of the caster selection's working storage, which the next game half rewrites: the shadow view list (no coverage), the
+	 * selection and the camera boards.
 	 */
 	struct CasterBoards
 	{
@@ -157,10 +144,7 @@ namespace DCLF::Features::Shadows::Native
 		std::shared_ptr<const Local::FocusFrame> focus;
 	};
 
-	/**
-	 * @brief The frame's shadow lights, each once in slot order, with the masks' settings. The game half's set holds the selection's
-	 * candidates; the set a render adopted holds those its drawn camera sees (AdoptSet).
-	 */
+	/** @brief The frame's shadow lights, each once in slot order. The game half's set holds the selection's candidates, an adopted one those its drawn camera sees. */
 	struct LightSet
 	{
 		std::vector<ShadowLight> lights;
@@ -169,56 +153,46 @@ namespace DCLF::Features::Shadows::Native
 		CasterBoards boards;
 		std::uint32_t freeSlices = 0;  // kSHADOWMAPS's slices free for the local lights, a bit each
 
-		/** @brief The light a_light keys, or null. */
 		const ShadowLight* Find(const RE::BSShadowLight* a_light) const;
 	};
 
-	/** @brief a_light's values (no maps' bookkeeping): for a scene drawn where it is read (a menu scene). */
+	/** @brief a_light's values, read now. */
 	ShadowLight ReadLight(const RE::BSShadowLight& a_light);
 
-	/** @brief a_light's shadowmapDescriptors' values, in order, read now (ReadLight's descriptors). */
 	std::vector<MapValues> ReadDescriptors(const RE::BSShadowLight& a_light);
 
-	/** @brief The lights of a_node's shadowLightsAccum walk, read where they are drawn (ReadLight). */
+	/** @brief The lights of a_node's shadowLightsAccum walk, read now. */
 	std::vector<ShadowLight> ReadLights(const RE::ShadowSceneNode* a_node);
 
-	/** @brief The masks' settings, read now. */
 	MaskSettings ReadMaskSettings();
 
-	/** @brief a_sun's cascade values, read now. Null gives none. */
+	/** @brief Null gives none. */
 	SunSplits ReadSun(const RE::BSShadowLight* a_sun);
 
 	/**
-	 * @brief Game side, once the caster selection kept its lights and DCLF listed their views: each light's shadow maps'
-	 * bookkeeping (ShadowMapsNative), the set, then each light's maps given back (CS's port of ReturnShadowmaps, which the masks' loop
-	 * ran after its draws). The render half reads the set with LastSet.
+	 * @brief Game side, once the caster selection kept its lights and DCLF listed their views: does each light's shadow map bookkeeping
+	 * (ShadowMapsNative), makes the set, then gives each light's maps back.
 	 */
 	void CaptureSet();
 
-	/** @brief Game side: CaptureSet's result, which LastSet hands out until the next. */
+	/** @brief Sets what LastSet returns. Game side. */
 	void MadeSet(std::shared_ptr<const LightSet> a_set);
 
-	/** @brief The set CaptureSet made last, for the render half. Null before any. */
+	/** @brief The set CaptureSet made last, or null. */
 	std::shared_ptr<const LightSet> LastSet();
 
 	/**
-	 * @brief Render side, at the render half's start: the set this frame draws, with the render frame's camera
-	 * (Snapshot::FrameCamera::View): the sun's cascades refitted to it, and the candidates it sees.
+	 * @brief Takes the set this frame draws. Render side, at the render half's start. The sun's cascades are refitted to the render frame's
+	 * camera (Snapshot::FrameCamera::View), and only the candidates it sees stay.
 	 */
 	void AdoptSet(std::shared_ptr<const LightSet> a_set);
 
-	/**
-	 * @brief Render side, after the shadow maps drew, while a capture records: the render pick's candidates (PickLights), each picked
-	 * or not with its reason and whether its maps drew, to the portal history as "render pick". Nothing when this render did not pick.
-	 */
+	/** @brief While a capture records, notes this render's pick and which maps drew in the portal history. Render side, after the shadow maps. */
 	void NotePicks();
 
-	/** @brief Render side: the adopted set, or null (before the first world frame). */
+	/** @brief The adopted set, or null before the first world frame. Render side. */
 	const LightSet* RenderSet();
 
-	/**
-	 * @brief The adopted set's boards when the calling thread owns rendering and is not inside the game half (which writes the
-	 * working storage), and the set has them. Null otherwise: the caller reads the working storage.
-	 */
+	/** @brief The adopted set's boards when the calling thread owns rendering and is not in the game half. When null, read the working storage. */
 	const CasterBoards* AdoptedBoards();
 }

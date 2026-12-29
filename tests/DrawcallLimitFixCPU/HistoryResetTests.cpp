@@ -1,21 +1,10 @@
 // When a pass that blends with its own last output starts that history again (HistoryReset).
-
+#include "Check.h"
 #include "RenderGraph/Frame/HistoryReset.h"
-
-#include <cstdio>
-#include <cstdlib>
 
 namespace
 {
 	using RenderGraph::Frame::HistoryReset;
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "HistoryResetTests: %s\n", a_what);
-		std::abort();
-	}
 
 	constexpr HistoryReset::Key kDlss{ 0, 1, 3840, 2160 }, kFsr{ 1, 1, 3840, 2160 }, kDlssSmall{ 0, 1, 1920, 1080 };
 
@@ -81,5 +70,4 @@ int main()
 		}
 		order.reset();
 	}
-	return 0;
 }

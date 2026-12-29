@@ -1,5 +1,4 @@
 #define COMPUTESHADER
-// The pass reads the parameters from a latch. All entries share one list.
 #include "Common/OrgResources.hlsli"
 #include "Common/Random.hlsli"
 #include "PhysicalSky/AlligatorNoise.hlsli"
@@ -165,8 +164,7 @@ float Response(float value, NoiseBand band)
 	AdjustmentOutput[tid] = float4(SourceAdjustment.Load(int3(tid, mip)).r, displacement * 0.25, 1.0);
 }
 
-	// One mip of the 3D shape noise, a box filter. PreviousShape is the mip above, ShapeOutput this mip. Each
-	// texel averages a 2x2x2 block. Reads clamp to the previous mip's size, so odd sizes work.
+	// One mip of the 3D shape noise. PreviousShape is the mip above. Reads clamp to its size, so odd sizes work.
 	[numthreads(4, 4, 4)] void generateShapeMip(uint3 tid : SV_DispatchThreadID)
 {
 	uint3 size;

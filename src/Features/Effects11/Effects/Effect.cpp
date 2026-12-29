@@ -423,7 +423,12 @@ bool Effect::LoadFXFile()
 		return false;
 	}
 
-	ReadDescription();
+	values = std::make_shared<org::services::fx::Values>(desc);
+	LoadTextureFiles();
+	LoadTechniques();
+	LoadUITechniques();
+
+	LoadUIVariables();
 
 	logger::info("[EFFECTS11] Successfully loaded FX file: {}", filePathStr);
 	return true;
@@ -435,12 +440,9 @@ bool Effect::ParseText(std::string a_text, std::string& a_error)
 		a_text.pop_back();
 	auto rewrite = org::services::fx::RewriteForDxc(a_text);
 	auto parsed = std::make_shared<org::services::fx::EffectDesc>(org::services::fx::Parse(rewrite.text));
-	if (parsed->Count(org::services::fx::Severity::Error)) {
-		for (const auto& d : parsed->diagnostics)
-			if (d.severity == org::services::fx::Severity::Error) {
-				a_error = fmt::format("line {}: {}", d.line, d.message);
-				break;
-			}
+	const auto error = std::ranges::find(parsed->diagnostics, org::services::fx::Severity::Error, &org::services::fx::Diagnostic::severity);
+	if (error != parsed->diagnostics.end()) {
+		a_error = fmt::format("line {}: {}", error->line, error->message);
 		return false;
 	}
 	for (const auto& d : rewrite.diagnostics)
@@ -448,16 +450,6 @@ bool Effect::ParseText(std::string a_text, std::string& a_error)
 	preprocessedSource = std::move(rewrite.text);
 	desc = std::move(parsed);
 	return true;
-}
-
-void Effect::ReadDescription()
-{
-	values = std::make_shared<org::services::fx::Values>(desc);
-	LoadTextureFiles();
-	LoadTechniques();
-	LoadUITechniques();
-
-	LoadUIVariables();
 }
 
 void Effect::LoadTextureFiles()
@@ -754,31 +746,31 @@ void Effect::UpdateExternBindings()
 	auto invWvp = fb.GetCameraViewProjInverse();
 
 	for (auto& eb : externBindings) {
-		const auto& vec = eb.variable;
-		if (!vec)
+		auto* vec = &eb.variable;
+		if (!*vec)
 			continue;
 
 		if (eb.bindingName == "InvCamRotMatColumn0")
-			vec.SetFloatVector(reinterpret_cast<const float*>(&invView.m[0]));
+			vec->SetFloatVector(reinterpret_cast<const float*>(&invView.m[0]));
 		else if (eb.bindingName == "InvCamRotMatColumn1")
-			vec.SetFloatVector(reinterpret_cast<const float*>(&invView.m[1]));
+			vec->SetFloatVector(reinterpret_cast<const float*>(&invView.m[1]));
 		else if (eb.bindingName == "InvCamRotMatColumn2")
-			vec.SetFloatVector(reinterpret_cast<const float*>(&invView.m[2]));
+			vec->SetFloatVector(reinterpret_cast<const float*>(&invView.m[2]));
 		else if (eb.bindingName == "WVPMatColumn0")
-			vec.SetFloatVector(reinterpret_cast<const float*>(&wvp.m[0]));
+			vec->SetFloatVector(reinterpret_cast<const float*>(&wvp.m[0]));
 		else if (eb.bindingName == "WVPMatColumn1")
-			vec.SetFloatVector(reinterpret_cast<const float*>(&wvp.m[1]));
+			vec->SetFloatVector(reinterpret_cast<const float*>(&wvp.m[1]));
 		else if (eb.bindingName == "WVPMatColumn2")
-			vec.SetFloatVector(reinterpret_cast<const float*>(&wvp.m[2]));
+			vec->SetFloatVector(reinterpret_cast<const float*>(&wvp.m[2]));
 		else if (eb.bindingName == "WVPMatColumn3")
-			vec.SetFloatVector(reinterpret_cast<const float*>(&wvp.m[3]));
+			vec->SetFloatVector(reinterpret_cast<const float*>(&wvp.m[3]));
 		else if (eb.bindingName == "InvWVPMatColumn0")
-			vec.SetFloatVector(reinterpret_cast<const float*>(&invWvp.m[0]));
+			vec->SetFloatVector(reinterpret_cast<const float*>(&invWvp.m[0]));
 		else if (eb.bindingName == "InvWVPMatColumn1")
-			vec.SetFloatVector(reinterpret_cast<const float*>(&invWvp.m[1]));
+			vec->SetFloatVector(reinterpret_cast<const float*>(&invWvp.m[1]));
 		else if (eb.bindingName == "InvWVPMatColumn2")
-			vec.SetFloatVector(reinterpret_cast<const float*>(&invWvp.m[2]));
+			vec->SetFloatVector(reinterpret_cast<const float*>(&invWvp.m[2]));
 		else if (eb.bindingName == "InvWVPMatColumn3")
-			vec.SetFloatVector(reinterpret_cast<const float*>(&invWvp.m[3]));
+			vec->SetFloatVector(reinterpret_cast<const float*>(&invWvp.m[3]));
 	}
 }

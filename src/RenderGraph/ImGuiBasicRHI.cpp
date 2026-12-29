@@ -28,7 +28,6 @@ namespace ImGuiBasicRHI
 	{
 		namespace Imgui = org::services::imgui;
 
-		/** @brief What the pipeline is built from: the target format and its description. Equal when the formats are. */
 		struct ProgramKey
 		{
 			std::uint32_t format = 0;  // rhi::Format, as its value
@@ -37,14 +36,14 @@ namespace ImGuiBasicRHI
 			bool operator==(const ProgramKey& a_other) const { return format == a_other.format; }
 		};
 
-		/** @brief Keyed on the interface's target format, built on the programs lane. */
+		/** @brief Built on the programs lane. */
 		RenderGraph::Frame::DeclaredProgram<RasterProgram>& Program()
 		{
 			static RenderGraph::Frame::DeclaredProgram<RasterProgram> s_program;
 			return s_program;
 		}
 
-		/** @brief A persistent graph-only RGBA8 texture, a GraphResources twin. A null image when it is not a texture. */
+		/** @brief A null image when it is not a texture. */
 		Imgui::TextureStorage CreateTexture(std::uint32_t a_width, std::uint32_t a_height, std::uint32_t a_mips, const std::string& a_name)
 		{
 			D3D11_TEXTURE2D_DESC desc{};
@@ -57,29 +56,14 @@ namespace ImGuiBasicRHI
 			desc.Usage = D3D11_USAGE_DEFAULT;
 			desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 			auto twin = std::make_shared<GraphResources::Texture2D>(desc, a_name, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
-			// The backend makes raw views of its textures (createShaderResourceView). They would not follow a move.
+			// The backend's raw views would not follow a move.
 			if (twin->Graph())
 				::RenderGraph::Relocation::Pin(*twin->Graph());
 			auto pixels = std::dynamic_pointer_cast<org::PixelBuffer>(twin->Graph());
 			return { std::move(pixels), std::move(twin) };
 		}
 
-		void Log(Imgui::LogLevel a_level, std::string_view a_message)
-		{
-			switch (a_level) {
-			case Imgui::LogLevel::Info:
-				logger::info("[ORG] {}", a_message);
-				break;
-			case Imgui::LogLevel::Warning:
-				logger::warn("[ORG] {}", a_message);
-				break;
-			case Imgui::LogLevel::Error:
-				logger::error("[ORG] {}", a_message);
-				break;
-			}
-		}
-
-		/** @brief Gives the backend CS's host, once, before its first use. */
+		/** @brief Before the backend's first use. */
 		void EnsureHost()
 		{
 			static std::once_flag s_once;
@@ -100,7 +84,7 @@ namespace ImGuiBasicRHI
 						RenderGraph::UndeclaredAccess::NoteImmutable(a_resource);
 				};
 				host.onError = RenderGraph::FatalHandler("ImGui");
-				host.log = &Log;
+				host.log = [](Imgui::LogLevel a_level, std::string_view a_message) { RenderGraph::LogAt(a_level, fmt::format("[ORG] {}", a_message)); };
 				host.passName = "CS ImGui";
 				Imgui::SetHost(std::move(host));
 			});
@@ -134,7 +118,6 @@ namespace ImGuiBasicRHI
 	void DeclareProgram()
 	{
 		namespace RF = RenderGraph::Frame;
-		// The description is made on the render thread, when a revision starts. The build runs on the programs lane.
 		Program() = RF::DeclareProgram(
 			"ImGui", RF::DependsOn(RF::Vars::HdrEnabled()),
 			[](const RF::Inputs& a_in) {

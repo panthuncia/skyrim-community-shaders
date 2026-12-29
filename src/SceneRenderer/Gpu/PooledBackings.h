@@ -1,7 +1,5 @@
 #pragma once
 
-#include <cstdint>
-
 namespace org
 {
 	class Buffer;
@@ -15,41 +13,34 @@ namespace org::services
 
 namespace SceneRenderer
 {
-	/** @brief DCLF's settings for OMS's graph host backing pools (GraphHostBackings.h). */
 	namespace PooledBackings
 	{
 		/**
-		 * @brief The device address of a_buffer, or 0 without a graph host. Marks it FollowAtIdle: the caller reads the address
-		 * again when buffers moved (the scene's set does, SceneBufferSet).
+		 * @brief 0 without a graph host. Marks the buffer FollowAtIdle: the caller reads the address again when buffers moved (SceneBufferSet).
 		 */
 		std::uint64_t DeviceAddressOf(const org::Buffer& a_buffer);
 
 		/**
-		 * @brief OMS's graph host hooks on CS's graph host, for long-lived backings: allocate off the render thread, retire on the
-		 * cleanup lane. A backing asked with its device address is marked FollowAtIdle and reports no address (Backing::address
-		 * is 0), since a move would leave it stale. Readers use DeviceAddressOf.
+		 * @brief For long-lived backings: allocated off the render thread, retired on the cleanup lane. One asked with its device address is
+		 * marked FollowAtIdle and reports address 0, since a move would leave it stale. Use DeviceAddressOf.
 		 */
 		org::services::BackingPoolHooks Hooks();
 
-		/**
-		 * @brief Hooks for a pool whose backings are made and reused about once a frame or scene revision: each is made in ORG's
-		 * PerFrame memory group (BackingFlags::perFrame), apart from long-lived buffers and textures, and never moves. Backing::address
-		 * stays valid for the backing's life.
-		 */
+		/** @brief For backings made about once a frame or scene revision: in ORG's PerFrame memory group, which never moves, so address holds. */
 		org::services::BackingPoolHooks PerFrameHooks();
 
-		/** @brief spareFree for pools that publish about once a frame (OMS PerFrameSpares over CS's frames in flight). */
+		/** @brief The spareFree of pools that publish about once a frame. */
 		std::uint32_t PerFrameSpares();
 
 		/**
-		 * @brief The shrink policy for every growable scene buffer: one asked at most a quarter of its capacity for 5 s shrinks. The largest
+		 * @brief The shrink policy of every growable scene buffer: one asked at most a quarter of its capacity for 5 s shrinks. The largest
 		 * tables have rules of their own (TableSizes.h).
 		 */
 		const org::services::ShrinkPolicy& Shrink();
 
 		/**
-		 * @brief Any thread. Whether a table's new version of a_bytes fits in video memory beside everything in use now, the version it replaces
-		 * too. A change of size that can wait asks this first. What must grow goes to the memory gate instead.
+		 * @brief Any thread. Whether a table's new version of a_bytes fits in video memory beside everything in use, the old version too. For
+		 * changes of size that can wait. What must grow goes to the memory gate.
 		 */
 		bool RoomFor(std::uint64_t a_bytes);
 	}

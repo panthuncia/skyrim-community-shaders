@@ -1,6 +1,6 @@
 #pragma once
 
-// The frame's schedule. Only the shell includes this, handing it to Extensions::InstallFeatures. Core never includes Schedule/.
+// Core never includes Schedule/. The shell hands the schedule to Extensions::InstallFeatures.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Epochs.h"

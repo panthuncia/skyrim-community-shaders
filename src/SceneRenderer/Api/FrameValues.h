@@ -1,7 +1,7 @@
 #pragma once
 
-// Frame row sets: rows a feature samples every frame on DCLF's pool and sends to a scene-set buffer the GPU reads by descriptor.
-// Palette rows: a class of FrameValues items whose palette block a feature fills every frame, beside the skins' bone palettes.
+// Frame row sets: rows a feature samples every frame and sends to a scene-set buffer the GPU reads by descriptor.
+// Palette rows: FrameValues items whose palette block a feature fills every frame, beside the skins' bone palettes.
 
 #include <algorithm>
 #include <bit>
@@ -10,22 +10,17 @@
 #include <memory>
 #include <string_view>
 
+#include "SceneRenderer/Api/RegistrationId.h"
+
 namespace SceneRenderer::Api
 {
-	// Defined in SceneRenderer/Extensions/FrameRowSets.h.
 	class FrameRowSetFrameStart;
 	class FrameRowSetKick;
 	class FrameRowSetProducer;
 	class FrameRowSetRequirements;
 
-	/** @brief A registered row set. FrameValues::RowSetIndex finds the frame's version by this id. */
-	struct FrameRowSetId
-	{
-		std::uint32_t index = ~0u;
-		explicit operator bool() const { return index != ~0u; }
-	};
+	using FrameRowSetId = RegistrationId<struct FrameRowSetTag>;
 
-	/** @brief What a row set's kick hands to the frame's producer. */
 	struct FrameValueInput
 	{
 		// Released on DCLF's pool, so it must hold no engine reference. Kick runs every frame, so pass a pointer you already hold.
@@ -33,33 +28,29 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief A frame row set. The feature journals its rows, and each frame only the missing runs are sent.
-	 * Its rows live in a buffer of the scene's set, one version at a time, which the frame values' scatter writes in place.
+	 * @brief A frame row set. The feature journals its rows, and each frame only the missing runs are sent, into one buffer that the frame
+	 * values' scatter writes in place.
 	 *
-	 * - require: snapshot builder, per revision. The rows the row set's version must hold for the revision's tables. A set seals only
-	 *   once it holds them. It may read only the tables and the posted rows, because a revision whose inputs did not change is kept
-	 *   without calling it. Rows past the frame's version are not sent until a version holds them.
-	 * - postRows: render thread, each frame. A count the row set's rows follow that the tables do not hold, such as a capture's
-	 *   high-water mark. A change makes a new revision, whose require reads it.
-	 * - frameStart: the game half, once per ticket, before it is known whether the ticket has a sampling job.
-	 *   Read frame-start engine state here and drain the frame's queued requests. A perRender row set's runs after the ticket's sampling
-	 *   job is dispatched, so that job may already run beside it.
-	 * - kick: the game half with the ticket's sampling job (a perRender row set: the render thread with each upload job).
-	 * - sample: on DCLF's pool, in the ticket's sampling job (perRender: in the render's upload job). Jobs run one at a time in kick
-	 *   order, so state only they touch needs no lock. A game-side sampling job is a copy group member (Snapshot/CopyGroup.h), so
-	 *   it may read the engine; a perRender row set runs on the render side and never reads it.
-	 * - send: in each render's upload job, hands the rows to FrameRowSetProducer::Send.
-	 * A throw from sample or send fails the frame's values. The frame then draws what its versions already held.
+	 * - require: snapshot builder, per revision. The rows the buffer must hold for the revision's tables. It may read only the tables and
+	 *   the posted rows, because a revision whose inputs did not change is kept without calling it.
+	 * - postRows: render thread, each frame. A row count that the tables do not hold. A change makes a new revision.
+	 * - frameStart: the game half, once per ticket. Reads frame-start engine state and drains the frame's requests. For a perRender row set
+	 *   the ticket's sampling job may already run beside it.
+	 * - kick: the game half with the ticket's sampling job, or for perRender the render thread with each upload job.
+	 * - sample: in that job, on DCLF's pool. Jobs run one at a time in kick order, so state only they touch needs no lock. The game-side job
+	 *   is a copy group member (Snapshot/CopyGroup.h) and may read the engine. The perRender one never may.
+	 * - send: in each render's upload job. Hands the rows to FrameRowSetProducer::Send.
+	 * A throw from sample or send fails the frame's values, and the frame draws what its versions already held.
 	 */
 	struct FrameRowSet
 	{
 		std::string_view name;     // the buffer is cs.dclf.frame-values.<name>
 		std::uint32_t stride = 0;  // bytes per row
-		// Kicked and sampled with each render's upload, from render-side state (the render's view batches, its placement rows).
+		// Sampled with each render's upload, from render-side state.
 		bool perRender = false;
-		// Its sample publishes the frame's CullFrame, which starts the culls: it runs before the other perRender row sets' samples.
+		// Its sample publishes the frame's CullFrame, which starts the culls, so it runs before the other perRender samples.
 		bool startsCulls = false;
-		// A pass writes every row each frame (FrameValues::DeclareRowSetWrite). The row set has no sample or send, and the scatter skips it.
+		// A pass writes every row each frame (FrameValues::DeclareRowSetWrite), so there is no sample, send or scatter.
 		bool gpuWritten = false;
 		void (*frameStart)(const FrameRowSetFrameStart& a_start) = nullptr;
 		FrameValueInput (*kick)(const FrameRowSetKick& a_kick) = nullptr;
@@ -69,7 +60,6 @@ namespace SceneRenderer::Api
 		std::uint32_t (*postRows)() = nullptr;
 	};
 
-	// Defined in SceneRenderer/Extensions/PaletteRows.h.
 	struct PaletteGeometrySource;
 	class PaletteRowsKick;
 	class PaletteRowsRun;
@@ -77,9 +67,8 @@ namespace SceneRenderer::Api
 	class PaletteRowsExpand;
 
 	/**
-	 * @brief A class of FrameValues items. ParticleSystem is a skinless particle system whose block holds its quads.
-	 * ParticleStrips is one whose particles trail strips (BSStripParticleSystem), and its block holds the strips' points.
-	 * EffectParticles is a shader effect's particle shader geometry, whose block holds its header and vertices.
+	 * @brief A class of FrameValues items, by what the palette block holds: a skinless particle system's quads, the points of the strips
+	 * its particles trail (BSStripParticleSystem), or a shader effect's particle header and vertices.
 	 */
 	enum class FrameValueItemClass : std::uint8_t
 	{
@@ -89,23 +78,21 @@ namespace SceneRenderer::Api
 		EffectParticles,
 		Count,
 	};
-	inline constexpr std::size_t kPaletteRowsClasses = static_cast<std::size_t>(FrameValueItemClass::Count) - 1;  // None has none
+	inline constexpr std::size_t kPaletteRowsClasses = static_cast<std::size_t>(FrameValueItemClass::Count) - 1;
 
-	/** @brief Size of a palette rows class's frame input. It must be trivially copyable. */
+	/** @brief Size of a class's trivially copyable frame input. */
 	inline constexpr std::size_t kPaletteRowsInputBytes = 128;
 
 	/**
-	 * @brief A palette rows class. Its items are sampled every frame whether or not they moved, and the feature writes their blocks.
+	 * @brief A palette rows class, sampled every frame whether or not its items moved.
 	 *
 	 * - geometrySource: scene lane, per record write. Returns false when no geometry slot exists yet, so the record waits.
-	 * - kick: the game half, with each ticket's sampling job. The input stays all zero without a kick.
+	 * - kick: the game half, with each ticket's sampling job. The input stays zero without one.
 	 * - beginRun: lists this run's items of the class and sets each one's state.
-	 * - sampleChunk: runs concurrently with other chunks, and chunks hold distinct items. Writes every row of each block.
-	 *   May also supply the placement row's world and bound. It reads no engine memory. With an
-	 *   expand, a write may hand over an immutable copy of its source instead (PaletteRowsWrite::held).
-	 * - expand: the render half, in every render's upload job: writes the rows of the blocks whose latest write handed a copy, faced
-	 *   to the camera the render draws with. A block keeps its copy until a later write replaces or drops it, or its owner goes.
-	 *   Calls run concurrently on disjoint blocks of one render.
+	 * - sampleChunk: concurrent, on distinct items. Writes every row of each block, or with an expand hands over an immutable copy of its
+	 *   source (PaletteRowsWrite::held). May supply the placement row's world and bound. Reads no engine memory.
+	 * - expand: in every render's upload job, concurrent on disjoint blocks. Writes the rows of the blocks whose latest write handed over a
+	 *   copy, faced to the camera the render draws with.
 	 */
 	struct PaletteRowsContribution
 	{
@@ -113,11 +100,10 @@ namespace SceneRenderer::Api
 		{
 			std::uint32_t rowsPerUnit = 0, minUnits = 0, maxUnits = 0;
 			bool pow2 = false;
-			// With pow2, sizes round up to one of this many equal steps per octave. Must be a power of two.
-			// More steps waste fewer rows but create more sizes, and each size is its own geometry slot.
+			// With pow2, sizes round up to one of this many equal steps per octave (a power of two). More steps waste fewer rows, but each size is
+			// its own geometry slot.
 			std::uint32_t octaveSteps = 1;
 
-			/** @brief The units a geometry with a_count units gets a block for. */
 			constexpr std::uint32_t Units(std::uint32_t a_count) const
 			{
 				const std::uint32_t units = std::clamp(a_count, minUnits, maxUnits);
@@ -127,7 +113,6 @@ namespace SceneRenderer::Api
 				const std::uint32_t step = std::max(octave / std::max(octaveSteps, 1u), 1u);
 				return (units + step - 1) / step * step;
 			}
-			/** @brief The block's rows in the frame's palettes. */
 			constexpr std::uint32_t Rows(std::uint32_t a_count) const { return Units(a_count) * rowsPerUnit; }
 		};
 

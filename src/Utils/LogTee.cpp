@@ -127,8 +127,6 @@ namespace Util::LogTee
 		if (!current || tee)
 			return;
 		auto fanOut = std::make_shared<spdlog::sinks::dist_sink_mt>();
-		// The sinks keep their own formatters (the pattern set on the logger was applied to each), so the lines read as before. They sit
-		// behind the guard; sinks added later (AddSink) see every line.
 		auto guard = std::make_shared<GuardSink>(current->sinks());
 		fanOut->add_sink(guard);
 		auto log = std::make_shared<spdlog::logger>(current->name(), fanOut);

@@ -101,7 +101,7 @@ namespace SIE
 		};
 		ShaderCompilationTask(ShaderClass shaderClass, const RE::BSShader& shader,
 			uint32_t descriptor);
-		/** @brief Builds the stages the graph draws the descriptor with, and records the result in the ShaderCache. */
+		/** @brief Builds the stages the graph draws the descriptor with. */
 		void Perform() const;
 
 		/** @brief Returns a unique hash identifying this shader class, type, and descriptor combo. */
@@ -176,19 +176,16 @@ namespace SIE
 			completionTime.store(0, std::memory_order_relaxed);
 		}
 
-		/** @brief A compile job's work, taken when the job starts: a queued direct job, or else the
-		 *  permutation-matrix task of the highest priority. None when nothing is queued. Under compilationMutex. */
-		std::optional<std::variant<ShaderCompilationTask, std::function<void()>>> TakeNextLocked();
-		/** @brief Under compilationMutex: how much is queued for compile jobs to take. */
+		/** @brief What a starting compile job works on: a direct job first, else the queued task of the highest priority, or nothing. Under compilationMutex. */
+		std::function<void(const org::async::TaskContext&)> TakeNextLocked();
+		/** @brief Under compilationMutex. */
 		size_t QueuedWorkLocked() const { return directTasks.size() + availableTasks.size(); }
-		/** @brief Queues a job the compile jobs take before the matrix (ShaderCache::RunCompileJob). */
 		void EnqueueDirect(std::function<void()> work);
 		/** @brief Enqueues a task for compilation. */
 		void Add(const ShaderCompilationTask& task);
 		/** @brief Marks a task as finished and records its timing metrics. */
 		void Complete(const ShaderCompilationTask& task);
-		/** @brief A compile job ended, or was dropped before it started (a_started false): frees its slot and dispatches what the
-		 *  slot lets run. */
+		/** @brief Frees the slot of a compile job that ended, or was dropped before it started, and dispatches more. */
 		void ReleaseDispatchSlot(bool a_started);
 		/** @brief Resets all task queues and counters for a fresh compilation pass. */
 		void Clear();
@@ -198,8 +195,8 @@ namespace SIE
 		std::string GetStatsString(bool a_timeOnly = false);
 		std::atomic<uint64_t> completedTasks = 0;
 		std::atomic<uint64_t> totalTasks = 0;
-		std::atomic<uint32_t> dispatchedTasksInFlight = 0;  // compile jobs queued or running: at most the background arena's width
-		uint32_t jobsNotStarted = 0;                        // of those, the ones queued; under compilationMutex
+		std::atomic<uint32_t> dispatchedTasksInFlight = 0;  // queued or running, at most the background arena's width
+		uint32_t jobsNotStarted = 0;                        // of those, the queued ones; under compilationMutex
 		std::atomic<uint64_t> diskHitTasks = 0;             // tasks resolved from disk cache rather than compiled
 		std::atomic<uint64_t> slowTasks = 0;                // shaders taking >= 2s
 		std::atomic<uint64_t> verySlowTasks = 0;            // shaders taking >= 8s
@@ -249,7 +246,7 @@ namespace SIE
 		std::set<ShaderCompilationTask, TaskPriorityLess> availableTasks;
 		std::set<ShaderCompilationTask, TaskPriorityLess> tasksInProgress;
 		std::set<ShaderCompilationTask, TaskPriorityLess> processedTasks;  // completed or failed
-		std::deque<std::function<void()>> directTasks;                     // see EnqueueDirect
+		std::deque<std::function<void()>> directTasks;
 	};
 
 	struct ShaderCacheResult
@@ -272,6 +269,8 @@ namespace SIE
 
 	class ShaderCache
 	{
+		friend class CompilationSet;
+
 	public:
 		static ShaderCache& Instance()
 		{
@@ -281,10 +280,7 @@ namespace SIE
 
 		/** @brief Returns true if any shader compilation tasks are in progress. */
 		bool IsCompiling();
-		/**
-		 * @brief Queues a compile job outside the permutation matrix (Drawcall Limit Fix's stage precompiles). Compile jobs take it
-		 * before the matrix's tasks, within the same width. It counts toward IsCompiling until it returns. Any thread.
-		 */
+		/** @brief Queues a compile job outside the permutation matrix, such as DCLF's stage precompiles. IsCompiling counts it too. Any thread. */
 		void RunCompileJob(std::function<void()> a_job);
 		/** Gets whether compiled shaders are dumped to disk as raw blobs. */
 		bool IsDump() const;
@@ -297,9 +293,9 @@ namespace SIE
 		bool IsDiskCache() const;
 		/** Sets whether the persistent disk cache is enabled. */
 		void SetDiskCache(bool value);
-		/** @brief Deletes the shader store, so every shader compiles again. */
+		/** @brief Deletes the shader store. */
 		void DeleteDiskCache();
-		/** @brief Deletes the drivers' pipeline caches, so every pipeline builds again (RenderGraph::PipelineCache::Clear). */
+		/** @brief Deletes the drivers' pipeline caches. */
 		void DeletePipelineCaches();
 		/** @brief True after a user action cleared every shader, until the menu banner is dismissed. */
 		bool IsRecachePending() const { return recachePending; }
@@ -338,17 +334,16 @@ namespace SIE
 		 */
 		bool ShaderModifiedSince(const std::string& a_type, system_clock::time_point a_current);
 
-		/** @brief Drops every shader and tells the features, whose ClearShaderCache changes state of the render side. Render owner. */
+		/** @brief Drops every shader and tells the features. Render owner. */
 		void Clear();
-		/** @brief Clear at the end of the frame, for other threads. Any thread. */
+		/** @brief Clears at the end of the frame. Any thread. */
 		void RequestClear() { clearRequested.store(true, std::memory_order_release); }
 		/**
-		 * @brief Changes what shaders compile with: stops the compile jobs, calls activate, then clears. Render owner. While jobs still
-		 * run, that happens at the end of a later frame, and frames keep the old shaders until then. A call before it is done is
-		 * ignored, so call it each frame until activate ran.
+		 * @brief Stops the compile jobs, calls activate to change what shaders compile with, then clears. Render owner. While jobs still run
+		 * that waits for a later frame's end, and calls until then are ignored, so call it each frame until activate ran.
 		 */
 		void Reload(const std::function<void()>& activate);
-		/** @brief Render owner, after each present: a requested clear, and a reload whose compile jobs have ended. */
+		/** @brief Does a requested clear, and a reload whose compile jobs have ended. Render owner, after each present. */
 		void ServiceFrameEnd();
 		void Clear(RE::BSShader::Type a_type);
 		/**
@@ -373,52 +368,41 @@ namespace SIE
 		*/
 		bool Clear(const std::string& a_path);
 
-		/** @brief Records that the graph's stages for a descriptor were built, or failed to build, by its compile task. */
+		/** @brief Records a compile task's result. */
 		void AddBuiltStages(ShaderClass a_class, const RE::BSShader& a_shader, uint32_t a_descriptor, bool a_built, bool a_fromStore);
 
 		/** @brief Whether the key compiled successfully since its source last changed. */
 		bool IsShaderCompleted(const std::string& a_key);
-		bool IsShaderCompleted(const SIE::ShaderCompilationTask& a_task);
 		bool IsShaderLoadedFromDisk(const std::string& a_key);
 		ShaderCompilationTask::Status GetShaderStatus(const std::string& a_key);
 		std::string GetShaderStatsString(bool a_timeOnly = false);
 
-		/**
-		 * @brief Queues the build of the stages the graph draws a descriptor with, as one counted compile task. Does nothing for a
-		 * shader whose stages are built elsewhere (DrawcallLimitFix::HasShaderStages), and in background mode.
-		 */
+		/** @brief Queues the build of a descriptor's stages. Nothing in background mode, or when they are built elsewhere
+		*  (DrawcallLimitFix::HasShaderStages). */
 		void QueueStages(const RE::BSShader& a_shader, ShaderClass a_class, uint32_t a_descriptor);
 
-		/// @brief Source files may have changed, so the next builds must read them again.
-		///        A feature calls this before it recompiles its own shaders.
+		/** @brief The next builds read the source files again. */
 		void ReloadShaderSources();
 
-		/**
-		 * @brief The preprocessor defines a permutation is compiled with (without the developer-mode
-		 * debug defines): the shader-class define, the global feature defines and the permutation's own.
-		 */
+		/** @brief The defines a permutation is compiled with, without the developer mode's debug defines. */
 		static std::vector<std::pair<std::string, std::string>> GetCompileDefines(const RE::BSShader& shader, ShaderClass shaderClass, uint32_t descriptor);
 
-		/**
-		 * @brief GetCompileDefines from the shader type alone, for a permutation described before the engine made its shader object.
-		 * Not for ImageSpace, whose defines come from the object.
-		 */
+		/** @brief From the shader type alone. Not for ImageSpace, whose defines come from the shader object. */
 		static std::vector<std::pair<std::string, std::string>> GetCompileDefines(RE::BSShader::Type type, ShaderClass shaderClass, uint32_t descriptor);
 
 		uint64_t GetCompletedTasks();
 		uint64_t GetTotalTasks();
 		uint64_t GetDiskHitTasks();
-		/** @brief Where the shader store lives and how much it holds. */
 		struct ShaderStoreUsage
 		{
-			std::string path;  ///< Absolute, UTF-8
+			std::string path;  // absolute, UTF-8
 			uint64_t artifacts = 0;
 			uint64_t bytes = 0;
 			uint64_t maxBytes = 0;
-			uint64_t pipelineFiles = 0;  ///< The drivers' pipeline caches beside the store, of every device configuration
+			uint64_t pipelineFiles = 0;  // the drivers' caches, of every device configuration
 			uint64_t pipelineBytes = 0;
 		};
-		/** @brief Measures the shader store and the pipeline caches on disk. This walks their folder, so call it away from the frame. */
+		/** @brief Walks the folder on disk, so call it away from the frame. */
 		ShaderStoreUsage GetShaderStoreUsage();
 		void ToggleErrorMessages();
 		bool IsHideErrors();
@@ -443,17 +427,12 @@ namespace SIE
 		void InsertModifiedShaderMap(const std::string& a_shader, std::chrono::time_point<std::chrono::system_clock> a_time);
 		std::chrono::time_point<std::chrono::system_clock> GetModifiedShaderMapTime(const std::string& a_shader);
 
-		/**
-		 * @brief Starts compile jobs for what is queued, while fewer run than the scheduler's background arena allows: every worker
-		 * while no world frame renders, a quarter of them in the world. Each job takes the best queued task
-		 * when it starts. Any thread, without compilationMutex.
-		 */
+		/** @brief Starts compile jobs for what is queued, up to GetCompilationJobLimit. Any thread, without compilationMutex. */
 		void DispatchCompilations();
-		/** @brief Compile jobs queued or running. */
+		/** @brief Queued or running. */
 		uint32_t GetCompilationJobs() const { return compilationSet.dispatchedTasksInFlight.load(std::memory_order_relaxed); }
-		/** @brief How many compile jobs may run at once now: the background arena's width, less the normal arena's. */
 		static uint32_t GetCompilationJobLimit();
-		/** @brief Switches compilation mode, dropping unstarted precompiles when entering background mode, and wakes the dispatcher. */
+		/** @brief Background mode drops the precompiles not started yet. */
 		void SetBackgroundCompilation(bool value);
 		std::atomic_bool backgroundCompilation{ false };
 		bool menuLoaded = false;
@@ -664,7 +643,6 @@ namespace SIE
 
 	private:
 		ShaderCache();
-		void RecordShader(const std::string& key, const RE::BSShader& shader, ShaderCacheResult a_result);
 		void ProcessCompilationSet(const org::async::TaskContext& a_context, SIE::ShaderCompilationTask task);
 
 		~ShaderCache();
@@ -676,13 +654,13 @@ namespace SIE
 		bool recachePending = false;
 
 		CompilationSet compilationSet;
-		/** @brief Finishes pendingReload once no compile job is queued or running. */
+		void CancelCompilations();
+		/** @brief Runs pendingReload once no compile job is queued or running. */
 		void FinishReload();
 
-		std::function<void()> pendingReload;  // Reload's activate until it ran. Render owner
+		std::function<void()> pendingReload;  // until it ran; render owner
 		std::atomic<bool> clearRequested{ false };
-		// The compile jobs' scope, made at the first dispatch. StopCompilation and Reload cancel it; after a reload a new one is made.
-		// Under compilationSet.compilationMutex, with compilationStopped.
+		// Made at the first dispatch, and cancelled by StopCompilation and Reload. With compilationStopped, under compilationMutex.
 		org::async::Scope compileScope;
 		bool compilationStopped = false;
 		ankerl::unordered_dense::map<std::string, ShaderCacheResult> shaderMap{};

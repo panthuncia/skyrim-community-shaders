@@ -1,10 +1,7 @@
-// Drawcall Limit Fix. The ray scene's grass: an instance for each cluster of grass within a radius of the eye, after the object slots'
-// (RayGrass.cpp). It reads the tables the grass draws read, through the refs of their draw row.
-//
-// Grass stands as planted: the vertex stage's wind and Grass Collision are left out, and so is the thinning with distance.
-//
-// Where more clusters are within the radius than there is room for, whole rings around the eye are left out, the farthest first, so what is
-// there does not change from frame to frame.
+// The ray scene's grass: an instance for each cluster of grass within a radius of the eye, after the object slots' (RayGrass.cpp), from the
+// tables the grass draws read. It stands as planted, without wind, Grass Collision and the thinning with distance.
+// Where more clusters are in the radius than there is room for, whole rings around the eye are left out, the farthest first, so what is there
+// does not change from frame to frame.
 //
 
 #include "Common/DeviceRef.hlsli"
@@ -58,7 +55,7 @@ DeviceRef Table(uint a_offset) { return DeviceLoad(uint2, DeviceRefAdd(Draw, a_o
 uint Word(DeviceRef a_row, uint a_offset) { return DeviceLoad(uint, DeviceRefAdd(a_row, a_offset), 4); }
 float2 Halfs(uint a_word) { return float2(f16tof32(a_word & 0xFFFF), f16tof32(a_word >> 16)); }
 
-// Whether the diffuse has a normal map in its lower half, as RunGrass.hlsl tells (DCLFGrassPixelValues).
+// A normal map in its lower half, as RunGrass.hlsl tells (DCLFGrassPixelValues).
 bool Complex(uint a_texture, uint a_packed)
 {
 	float3 texel;
@@ -98,7 +95,7 @@ void WriteBucket(uint a_bucket)
 	objects[First + a_bucket] = object;
 }
 
-// A cluster's shape and its place around the eye. False for a free slot, and beyond the radius.
+// False for a free slot, and beyond the radius.
 bool Find(uint a_slot, out DeviceRef a_shape, out float a_distance)
 {
 	a_shape = 0;

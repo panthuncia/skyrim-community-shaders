@@ -1,8 +1,7 @@
 #pragma once
 
-// Community Shaders' part of the diagnostic capture (Diagnostics/Capture/Capture.h): the capture's host, and the sections that need no scene
-// renderer: frames.csv and the GPU timings, memory, settings, the load order, the logs, the screenshot and the traces of code outside it.
-// The scene renderer registers its own sections, and fills in its part of the shared files through the functions below.
+// Community Shaders' part of the diagnostic capture: its host, and the sections that need no scene renderer. The scene renderer registers
+// its own and adds to the shared files through the functions below.
 
 #include <cstdint>
 #include <functional>
@@ -12,10 +11,10 @@
 
 namespace Diagnostics::Sections
 {
-	/** @brief SKSE's PostPostLoad, before the features': sets the capture's host and registers the sections. */
+	/** @brief SKSE's PostPostLoad, before the features'. */
 	void Install();
 
-	/** @brief Counts the Present and advances the capture. Render thread, every Present. */
+	/** @brief Render thread. */
 	void OnPresent();
 
 	/** @brief The scene renderer, as the shared sections need it. Render thread. */

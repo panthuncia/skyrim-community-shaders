@@ -1,15 +1,10 @@
 #ifndef SCENERENDERER_LIGHTINGVERTEXSTAGES_HLSLI
 #define SCENERENDERER_LIGHTINGVERTEXSTAGES_HLSLI
 
-// Lighting.hlsl's vertex entry points, around its DCLFShade.
-
-// Drawcall Limit Fix's draws have no input assembly: every vertex stage loads its vertex's attributes itself, decoded as the
-// engine's input layout for the draw's vertex layout has them (DCLFDrawVertexLayout, set
-// first), then shades them as the input assembler's (DCLFShade). One function for the Z-prepass's build and the colour pass's, so
-// the two compute the same positions (the colour pass tests EQUAL against the prepass's depth). The draw is indexed from the index
-// pool (IndexPool) with no vertex offset, so a_index is the geometry's own vertex index.
-// The attributes read here must match the mask the pipelines check the geometry's layout against (ShaderPrograms.cpp,
-// VertexAttributesOf: Lighting's), or a pipeline is built for a layout that lacks one and draws its defaults.
+// Decodes the attributes as the engine's input layout for DCLFDrawVertexLayout, which is set first. The Z-prepass and the colour pass share
+// it, so both compute the same positions (the colour pass tests EQUAL). The index pool draws without a vertex offset, so a_index is the
+// geometry's own vertex index.
+// The attributes must match ShaderPrograms.cpp's VertexAttributesOf, or a pipeline is built for a layout that lacks one.
 VS_INPUT DCLFPulledInput(uint a_index, DCLFStream a_first, DCLFStream a_second)
 {
 	DCLFStreamsAt(a_index, a_first, a_second);
@@ -38,12 +33,9 @@ VS_INPUT DCLFPulledInput(uint a_index, DCLFStream a_first, DCLFStream a_second)
 }
 
 #if defined(DCLF_PULLED)
-// Drawcall Limit Fix's Z-prepass draws with plain indirect draws (MainOpaquePass): one per pipeline, which cannot bind a vertex
-// buffer, or push data, per draw. So this stage reads its draw's sequence (BuildDrawsCS: DrawSequence, at DCLFSequencesAddress
-// plus its instance's stride), and through it the draw's object word, material row and geometry, whose attributes it pulls
-// (DCLFPulledInput).
-// The draw's rows (refs, from its sequence's: the pipeline row's, then the material row's), and the blocks the pulled source reads
-// from them (ShaderPrograms.cpp, PulledLightingSource), before anything reads them.
+// Plain indirect draws, one per pipeline, cannot bind a vertex buffer or push data per draw. So this stage reads its draw's sequence, and
+// through it the object word, material row and geometry.
+// Set before anything reads the rows' blocks (PulledSource.cpp).
 void DCLFRowStatics(uint4 a_rows)
 {
 	DCLFPipelineRowAddress = a_rows.xy;
@@ -60,22 +52,15 @@ VS_OUTPUT DCLFPulledVertex(uint index, uint a_instance)
 	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
 	DCLFRowStatics(DCLFSequenceRows(sequence));  // the pipeline row's ref, the material row's
 	DCLFDrawVertexLayout = DCLFPipelineVertexLayout();
-	const uint4 vertexBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 24));  // ref, size, stride
-	const uint4 streamBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 40));
-	DCLFStream first, second;
-	first.address = vertexBuffer.xy;
-	first.stride = vertexBuffer.w;
-	second.address = streamBuffer.xy;
-	second.stride = streamBuffer.w;
-	const VS_INPUT input = DCLFPulledInput(index, first, second);
+	const VS_INPUT input = DCLFPulledInput(index, DCLFSequenceStream(sequence, 0), DCLFSequenceStream(sequence, 1));
 
 	DCLFVertexObjectStatics();
 #	if defined(TREE_WIND_VS)
 	DCLFVertexIndex = index;
 #	endif
 	VS_OUTPUT vsout = DCLFShade(input);
-	// Terrain Blending's depth offset (Utility.hlsl, OFFSET_DEPTH) for a near terrain block's draw into the main depth, pushed per
-	// call in the word a shadow view's vertex layout takes (DrawPipelines.h, kZDrawPushOffsetDepth): 0 for every other Z-prepass call.
+	// Terrain Blending's depth offset (Utility.hlsl, OFFSET_DEPTH) for a near terrain block's draw into the main depth, pushed per call
+	// (kZDrawPushOffsetDepth). 0 for every other Z-prepass call.
 	if (DCLFVertexLayout.x != 0)
 		vsout.Position.z += 10.0;
 	vsout.DCLFDrawInstance = a_instance;
@@ -86,9 +71,7 @@ VS_OUTPUT DCLFPulledVertex(uint index, uint a_instance)
 }
 
 #	if defined(DCLF_DEPTH_ONLY)
-// The Z-prepass's build for a depth pipeline without a pixel stage (DCLF_DEPTH_ONLY): the clip position alone. It is
-// DCLFPulledVertex's, the colour pass's expression to the bit (the colour pass tests EQUAL against it); everything else that
-// computes is compiled away, PreviousWorld, the previous palette, the TBN and the fog with it.
+// For a depth pipeline without a pixel stage: the clip position alone, the colour pass's expression to the bit.
 struct DCLF_DEPTH_VS_OUTPUT
 {
 	float4 Position: SV_POSITION0;
@@ -100,9 +83,8 @@ struct DCLF_DEPTH_VS_OUTPUT
 #		define DCLF_PULLED_VS_OUTPUT VS_OUTPUT
 #	endif
 
-// The draw's lookups (its sequence, rows, statics, object and geometry) by each lane's own instance, with no loop keying them on a
-// wave-uniform draw. A wave can hold lanes of several draws, so the material descriptors are indexed with NonUniformResourceIndex
-// (PulledSource.cpp, PulledTexture).
+// The lookups go by each lane's own instance, with no loop over the wave's draws: the material descriptors are non-uniform instead
+// (PulledTexture).
 #	if !defined(DCLF_FOLIAGE)
 DCLF_PULLED_VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_START_INSTANCE_INPUT)
 {
@@ -129,7 +111,7 @@ DCLF_PULLED_VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_Instan
 #	endif  // !DCLF_FOLIAGE
 
 #	if defined(DCLF_FOLIAGE_POSE)
-// A unit vector in 32 bits (octahedral). An axis of no length stays one of no length no vertex has.
+// Octahedral. An axis of no length becomes a value no vertex has.
 uint FoliagePackAxis(float3 a_axis)
 {
 	const float3 n = a_axis / max(abs(a_axis.x) + abs(a_axis.y) + abs(a_axis.z), 1e-12);
@@ -165,36 +147,26 @@ uint FoliagePackAxis(float3 a_axis)
 }
 #	endif  // DCLF_FOLIAGE_POSE
 #elif defined(DCLF_PULLED_VERTICES)
-// The CPU pipeline's pushed draws (the colour pass, and the depth variants). No DCLF pipeline has input assembly.
-// The draw's push data carries its geometry's buffers (DCLFObjects.hlsli, DCLFPushData) and its pipeline row's
-// address, whose row holds the layout; the object statics above keep their initialisers (the object word is pushed too).
+// The CPU pipeline's pushed draws.
 VS_OUTPUT main(uint index : SV_VertexID)
 {
 	DCLFDrawVertexLayout = DCLFPushedVertexLayout();
-	DCLFStream first, second;
-	first.address = DCLFVertexBuffer.xy;
-	first.stride = DCLFVertexStride;
-	second.address = DCLFStreamBuffer.xy;
-	second.stride = DCLFStreamStride;
+	const DCLFStream first = { DCLFVertexBuffer.xy, DCLFVertexStride }, second = { DCLFStreamBuffer.xy, DCLFStreamStride };
 #	if defined(TREE_WIND_VS)
 	DCLFVertexIndex = index;
 #	endif
 	return DCLFShade(DCLFPulledInput(index, first, second));
 }
 #elif defined(LIGHTING_ORG)
-// The ORG build's vertex stage: the draw's vertex pulled as the input assembler reads it (its 16-bit index, then its attributes as
-// the engine's input layout for the draw's vertex layout decodes them), then the engine's stage (DCLFShade).
 VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	DCLFDrawVertexLayout = LightingDraw.VertexLayout;
-	const uint indexNumber = LightingDraw.FirstIndex + a_vertexID;
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(LightingDraw.IndexAddress, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
+	const uint index = DCLFPullIndex16(LightingDraw.IndexAddress, LightingDraw.FirstIndex + a_vertexID);
 	DCLFStream first = { LightingDraw.VertexAddress, LightingDraw.VertexStride };
 	DCLFStream second = { DeviceRef(0, 0), 0u };
 	VS_INPUT input = DCLFPulledInput(index, first, second);
-	// A dynamic shape, such as a face or hair, has no position in its vertex buffer (the layout flags it in the second stream, bit 54).
-	// Its draw latches them.
+	// A dynamic shape, such as a face or hair, has no position in its vertex buffer (the layout flags it in the second stream, bit 54). Its
+	// draw latches them.
 	[branch] if (((DCLFDrawVertexLayout.y >> 12) & 1u) == 0)
 		input.Position = asfloat(OrgLatch_LightingDraw.Load4(OrgOffset_LightingDraw + LightingDraw.PositionsOffset + index * 16));
 	return DCLFShade(input);

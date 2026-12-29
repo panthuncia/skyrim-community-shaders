@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -43,26 +44,24 @@ namespace
 	struct CompositeBlock
 	{
 		SharedConstants::Handles shared;
-		Handle specular, albedo, normalRoughness, masks, masks2;
+		std::array<Handle, 5> gbuffer;  // kGBuffer
 		Handle mainRW, normalsRW, motionVectorsRW;
-		Handle depth, reflectance, env, envReflections;
+		Handle depth, reflectance;
+		std::array<Handle, 2> cubemaps;  // the first of kSlotSources
 		Handle linearSampler;
-		Handle skylightingProbes;
-		Handle ssgiAo, ssgiY, ssgiCoCg, ssgiSpecular;
-		Handle envIBL, skyIBL;
-		Handle skylightingCoverage, skylightingZenith;
+		std::array<Handle, 9> inputs;  // the others
 	};
 	static_assert(sizeof(CompositeBlock) == 104, "matches the shader's push block (check-dual-target-shaders reports 104 bytes)");
 
 	using Null = DCLF::NullTextures::Kind;
 
-	/** @brief Another feature's output: the producer's published id, and the dimension the shader declares. */
+	/** @brief A producer's published id, and the dimension the shader declares. */
 	struct SlotSource
 	{
 		std::string_view id;
 		Null dimension = Null::Texture2D;
 	};
-	// In the order Record gives them to the block. The cubemaps are the uncompressed ones.
+	// In the block's order. The cubemaps are the uncompressed ones.
 	constexpr std::array<SlotSource, 11> kSlotSources{ {
 		{ DynamicCubemapsPasses::kEnvId, Null::TextureCube },
 		{ DynamicCubemapsPasses::kEnvReflectionsId, Null::TextureCube },
@@ -77,7 +76,7 @@ namespace
 		{ SkylightingPasses::kZenithId },
 	} };
 
-	/** @brief The producer's published resource, ordered after its writes. Without one, the null descriptor. */
+	/** @brief Empty when nothing is published, which reads the null descriptor. */
 	struct SlotInput
 	{
 		std::string_view published;
@@ -86,22 +85,24 @@ namespace
 		bool operator==(const SlotInput&) const = default;
 	};
 
+	constexpr std::array<RE::RENDER_TARGET, 5> kGBuffer{ SPECULAR, ALBEDO, NORMALROUGHNESS, MASKS, MASKS2 };
+
 	// The engine swaps the normals target with its twin every frame, so both are imported and each execution picks one.
 	constexpr std::array<std::uint32_t, 2> kNormalsTargets{ RE::RENDER_TARGETS::kNORMAL_TAAMASK_SSRMASK,
 		RE::RENDER_TARGETS::kNORMAL_TAAMASK_SSRMASK_SWAP };
 
-	/** @brief Imported once. A null reflectance is not read. */
+	/** @brief The engine's are the same for the session. Reflectance is read only with Dynamic Cubemaps. */
 	struct Targets
 	{
-		FrameAnchors::Texture specular, albedo, normalRoughness, masks, masks2, reflectance, depth;
-		FrameAnchors::Texture main, motionVectors;
+		std::array<FrameAnchors::Texture, kGBuffer.size()> gbuffer;
+		FrameAnchors::Texture reflectance, depth, main, motionVectors;
 		std::array<FrameAnchors::Texture, 2> normals;
 		std::array<SlotInput, kSlotSources.size()> inputs;
 
 		bool operator==(const Targets&) const = default;
 	};
 
-	/** @brief What SetFrame sees that is no variable yet: which main target the engine composites into, and the inputs' producers. */
+	/** @brief What SetFrame sees that is no variable yet. */
 	struct Seen
 	{
 		std::uint32_t main = 0;
@@ -127,15 +128,14 @@ namespace
 		Targets targets;
 		// By run. The pass may record on the submission thread after the render thread chose the next frame's.
 		::RenderGraph::RunSlots<Execution> executions;
-		// Gated so the pass can run in a frame phase.
 		std::shared_ptr<const RenderGraph::RunGate> gate;
 	};
 
 	struct CompositeBindings
 	{
 		SharedConstants::Bindings shared;
-		org::DeclaredViewToken specular, albedo, normalRoughness, masks, masks2, reflectance, depth;
-		org::DeclaredViewToken main, motionVectors;
+		std::array<org::DeclaredViewToken, kGBuffer.size()> gbuffer;
+		org::DeclaredViewToken reflectance, depth, main, motionVectors;
 		std::array<org::DeclaredViewToken, 2> normals;
 		std::array<org::DeclaredViewToken, kSlotSources.size()> inputs;
 		std::array<bool, kSlotSources.size()> declared{};
@@ -144,7 +144,6 @@ namespace
 	struct CompositeFrame
 	{
 		std::shared_ptr<const Shared> shared;
-		bool reflectance = false;
 	};
 
 	class CompositePass final : public org::TypedRenderGraphPass<CompositePass, CompositeFrame, CompositeBindings>
@@ -159,11 +158,8 @@ namespace
 			const auto& t = shared->targets;
 			CompositeBindings bindings{};
 			bindings.shared = SharedConstants::Declare(a_builder);
-			bindings.specular = a_builder.ShaderResource(t.specular).View();
-			bindings.albedo = a_builder.ShaderResource(t.albedo).View();
-			bindings.normalRoughness = a_builder.ShaderResource(t.normalRoughness).View();
-			bindings.masks = a_builder.ShaderResource(t.masks).View();
-			bindings.masks2 = a_builder.ShaderResource(t.masks2).View();
+			for (std::size_t i = 0; i < t.gbuffer.size(); ++i)
+				bindings.gbuffer[i] = a_builder.ShaderResource(t.gbuffer[i]).View();
 			if (t.reflectance)
 				bindings.reflectance = a_builder.ShaderResource(t.reflectance).View();
 			bindings.depth = a_builder.ShaderResource(t.depth).View();
@@ -185,57 +181,39 @@ namespace
 		// What changes between frames is the run's execution, which Record reads.
 		void Revision(std::vector<std::uint64_t>&) const {}
 
-		// A late recording worker may record it: Record reads its run's gate and execution, and the targets fixed at registration.
+		// Record reads only its run's gate and execution, and the targets fixed at registration.
 		static constexpr bool kRecordOnWorker = true;
 
 		// The prepared frame outlives the frame it was made in, across changes of render size, so it holds no execution.
-		CompositeFrame Prepare(const CompositeBindings&, const org::PassPrepareContext&) const
-		{
-			return { shared, static_cast<bool>(shared->targets.reflectance) };
-		}
+		CompositeFrame Prepare(const CompositeBindings&, const org::PassPrepareContext&) const { return { shared }; }
 
-		// A run that chose no execution records only barriers.
 		static bool SkipsAtExecution(const CompositeBindings&, const CompositeFrame& a_frame, const org::PassRecordContext& a_recording)
 		{
-			return a_frame.shared && a_frame.shared->gate && !a_frame.shared->gate->IsOpen(a_recording.Run(), 0);
+			return !a_frame.shared->gate->IsOpen(a_recording.Run(), 0);
 		}
 
 		static void Record(const CompositeBindings& a_bindings, const CompositeFrame& a_frame, org::PassRecordContext& a_recording)
 		{
-			const auto executionRef = a_frame.shared ? a_frame.shared->executions.Find(a_recording.Run()) : nullptr;
-			const auto* execution = executionRef.get();
+			const auto execution = a_frame.shared->executions.Find(a_recording.Run());
 			if (!execution || !execution->program)
 				return;
 			// The descriptors it names live as long as any submission of this recording.
-			a_recording.Retain(executionRef);
-			const Handle null = execution->null;
+			a_recording.Retain(execution);
 			std::array<Handle, kSlotSources.size()> inputs{};
 			for (std::size_t i = 0; i < inputs.size(); ++i)
 				inputs[i] = a_bindings.declared[i] ? a_recording.Index(a_bindings.inputs[i]) : execution->inputNulls[i];
 			CompositeBlock block{};
 			block.shared = SharedConstants::Index(a_recording, a_bindings.shared);
-			block.specular = a_recording.Index(a_bindings.specular);
-			block.albedo = a_recording.Index(a_bindings.albedo);
-			block.normalRoughness = a_recording.Index(a_bindings.normalRoughness);
-			block.masks = a_recording.Index(a_bindings.masks);
-			block.masks2 = a_recording.Index(a_bindings.masks2);
+			for (std::size_t i = 0; i < block.gbuffer.size(); ++i)
+				block.gbuffer[i] = a_recording.Index(a_bindings.gbuffer[i]);
 			block.mainRW = a_recording.Index(a_bindings.main);
 			block.normalsRW = a_recording.Index(a_bindings.normals[execution->normals]);
 			block.motionVectorsRW = a_recording.Index(a_bindings.motionVectors);
 			block.depth = a_recording.Index(a_bindings.depth);
-			block.reflectance = a_frame.reflectance ? a_recording.Index(a_bindings.reflectance) : null;
-			block.env = inputs[0];
-			block.envReflections = inputs[1];
+			block.reflectance = a_frame.shared->targets.reflectance ? a_recording.Index(a_bindings.reflectance) : execution->null;
+			std::copy_n(inputs.begin(), block.cubemaps.size(), block.cubemaps.begin());
 			block.linearSampler = execution->sampler;
-			block.skylightingProbes = inputs[2];
-			block.ssgiAo = inputs[3];
-			block.ssgiY = inputs[4];
-			block.ssgiCoCg = inputs[5];
-			block.ssgiSpecular = inputs[6];
-			block.envIBL = inputs[7];
-			block.skyIBL = inputs[8];
-			block.skylightingCoverage = inputs[9];
-			block.skylightingZenith = inputs[10];
+			std::copy_n(inputs.begin() + block.cubemaps.size(), block.inputs.size(), block.inputs.begin());
 			execution->program->Dispatch(a_recording, ShaderBindings::Data(block), execution->groupsX, execution->groupsY, 1);
 		}
 
@@ -243,7 +221,7 @@ namespace
 		std::shared_ptr<Shared> shared;
 	};
 
-	/** @brief The composite's own defines. ComputeProgram adds the common ones. */
+	/** @brief ComputeProgram adds the common ones. */
 	std::vector<std::pair<std::wstring, std::wstring>> CompositeDefines(bool a_interior, bool a_ssgiSpecular)
 	{
 		const auto wide = [](const char* a_text) { return a_text ? std::wstring(a_text, a_text + std::strlen(a_text)) : std::wstring(); };
@@ -257,21 +235,19 @@ namespace
 struct DeferredComposite::Impl
 {
 	std::shared_ptr<Shared> shared;
-	// Queued at Setup. Hot reload swaps their pipelines in place (RenderGraphRuntime::RequestShaderReload).
 	// By interior, then by Screen Space GI's specular, which a setting switches without a new revision.
 	std::array<std::array<RenderGraph::Programs::Fixed<ComputeProgram>, 2>, 2> programs;
 	org::OwnedDescriptorBinding sampler;
 	std::shared_ptr<DCLF::NullTextures> nulls = std::make_shared<DCLF::NullTextures>(DeferredComposite::kName);
-	// What SetFrame last saw, which the declared client's key reads. The engine targets are stable slots.
+	// The declared client's key.
 	RenderGraph::Frame::Observed<Seen> seen{ "DeferredComposite.Targets" };
 	RenderGraph::Frame::DeclaredClient client;
 
 	Frame frame{};
 	std::uint32_t normals = 0;
 	bool frameReady = false;
-	// Why SetFrame could not give the graph this frame. Empty when it could.
+	// Empty when SetFrame could give the graph this frame.
 	std::string_view refusal;
-	// The engine alternates normals targets, so each frame reuses one of these.
 	std::array<std::shared_ptr<const Execution>, 2> byNormals;
 	bool composited = false;
 	std::shared_ptr<RenderGraph::RunGate> gate;
@@ -290,7 +266,6 @@ struct DeferredComposite::Impl
 		}
 	}
 
-	/** @brief The main target of a_frame, and the inputs whose producer published. A feature that is not loaded publishes nothing. */
 	static Seen SeenOf(const Frame& a_frame)
 	{
 		Seen seen{ .main = a_frame.main };
@@ -301,33 +276,29 @@ struct DeferredComposite::Impl
 		return seen;
 	}
 
-	/** @brief Nothing when one cannot be imported. The engine targets' slots are the same for the session. */
+	/** @brief Nothing when one cannot be imported. */
 	static std::optional<Targets> TargetsFor(const Seen& a_seen)
 	{
 		Targets t;
-		t.specular = FrameAnchors::EngineTexture(FrameAnchors::Colour(SPECULAR));
-		t.albedo = FrameAnchors::EngineTexture(FrameAnchors::Colour(ALBEDO));
-		t.normalRoughness = FrameAnchors::EngineTexture(FrameAnchors::Colour(NORMALROUGHNESS));
-		t.masks = FrameAnchors::EngineTexture(FrameAnchors::Colour(MASKS));
-		t.masks2 = FrameAnchors::EngineTexture(FrameAnchors::Colour(MASKS2));
+		for (std::size_t i = 0; i < kGBuffer.size(); ++i)
+			t.gbuffer[i] = FrameAnchors::EngineTexture(FrameAnchors::Colour(kGBuffer[i]));
 		t.main = FrameAnchors::EngineTexture(FrameAnchors::Colour(a_seen.main));
 		for (std::size_t i = 0; i < kNormalsTargets.size(); ++i)
 			t.normals[i] = FrameAnchors::EngineTexture(FrameAnchors::Colour(kNormalsTargets[i]));
 		t.motionVectors = FrameAnchors::EngineTexture(FrameAnchors::Colour(RE::RENDER_TARGETS::kMOTION_VECTOR));
 		t.depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY));
-		// The shader reads reflectance only with Dynamic Cubemaps.
 		if (globals::features::dynamicCubemaps.loaded) {
 			t.reflectance = FrameAnchors::EngineTexture(FrameAnchors::Colour(REFLECTANCE));
 			if (!t.reflectance)
 				return std::nullopt;
 		}
-		if (!t.specular || !t.albedo || !t.normalRoughness || !t.masks || !t.masks2 || !t.main || !t.normals[0] || !t.normals[1] || !t.motionVectors || !t.depth)
+		if (std::ranges::any_of(t.gbuffer, std::logical_not<>{}) || !t.main || !t.normals[0] || !t.normals[1] || !t.motionVectors || !t.depth)
 			return std::nullopt;
 		t.inputs = a_seen.inputs;
 		return t;
 	}
 
-	/** @brief The registration for a_targets, made when a revision starts. The commit of the registration the frame holds sets shared. */
+	/** @brief Made when a revision starts. The commit of the one the frame's graph holds sets shared. */
 	bool Make(const Targets& a_targets, FrameAnchors::ClientDesc& a_client)
 	{
 		if (!gate)
@@ -347,7 +318,6 @@ struct DeferredComposite::Impl
 				// The commit chooses the execution, so record then.
 				.atExecution = true } },
 			.commit = [this, next](const FrameAnchors::Point&) {
-				// The registration that commits is the one the frame's graph holds.
 				if (shared != next) {
 					shared = next;
 					// Recordings that read the old executions keep them.
@@ -367,7 +337,6 @@ struct DeferredComposite::Impl
 		return true;
 	}
 
-	/** @brief Setup. The client follows what SetFrame saw. */
 	void Declare()
 	{
 		client = RenderGraph::Frame::DeclareClient<Targets>(
@@ -447,7 +416,7 @@ void DeferredComposite::SetFrame(const Frame& a_frame)
 		impl->refusal = "an engine target could not be imported";
 		return;
 	}
-	// A new main target or producer registers the client again when the next revision starts. Until it switches in, the held one composites.
+	// The client registers again when the next revision starts. Until it switches in, the held one composites.
 	if (impl->seen.Observe(seen))
 		logger::info("[ORG] Deferred composite: new inputs (main target {}); the client is made again at the next revision", a_frame.main);
 	if (!impl->client.Registered())
@@ -457,15 +426,9 @@ void DeferredComposite::SetFrame(const Frame& a_frame)
 	impl->frameReady = true;
 }
 
-bool DeferredComposite::Composited() const
-{
-	return impl && impl->composited;
-}
+bool DeferredComposite::Composited() const { return impl && impl->composited; }
 
-bool DeferredComposite::Lagged() const
-{
-	return impl && !impl->composited && impl->refusal.empty();
-}
+bool DeferredComposite::Lagged() const { return impl && !impl->composited && impl->refusal.empty(); }
 
 std::string_view DeferredComposite::Refusal() const
 {

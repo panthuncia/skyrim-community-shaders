@@ -1,6 +1,3 @@
-// The Fades feature's install. Fades steps the fade roots' OnVisible state and is the only producer of root states.
-// The install order below matters because several pieces must register after other features' equivalents.
-
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 #include "Features/DrawcallLimitFix/Features/Fades/Fades.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
@@ -39,14 +36,14 @@ namespace DCLF::Features::Fades
 {
 	namespace
 	{
-		// The fade-out distance is measured from the node's centre. Trees also get the height test.
+		// Trees also get the height test.
 		void RootTest(const Api::RootTestInput& a_input, Api::RootTestOutput& a_out)
 		{
 			a_out.distance = FadeDistanceOf(*a_input.node);
 			a_out.objectFlags = (a_input.node->kind & SceneCapture::kKindTree) ? kObjectHeightTest : 0u;
 		}
 
-		// Mixes the globals FadeDistanceOf reads. The order is part of MembershipWitness's value.
+		// The globals FadeDistanceOf reads. The order is part of MembershipWitness's value.
 		void RootGlobalsKey(const Api::RootTestInput& a_input, std::uint32_t& a_witness)
 		{
 			const auto& g = a_input.globals;
@@ -59,7 +56,6 @@ namespace DCLF::Features::Fades
 				mix(std::bit_cast<std::uint32_t>(g.fadeTypeDivisors[type]));
 		}
 
-		// The write-back task is kicked at the frame start and never joined.
 		void RegisterRootStates(Api::InstallContext& a_context)
 		{
 			a_context.RegisterRootStates({ .name = "fade roots",
@@ -79,7 +75,6 @@ namespace DCLF::Features::Fades
 			RegisterEngine(a_context, Scene::fadeSnaps, Scene::fadeAmounts);
 			RegisterRender(a_context);
 			RegisterRootStates(a_context);
-			// The fade update's engine inputs, taken in the game half for the render half.
 			RegisterTicketPart(TicketPart::Fades, &FadeState::TakeTicketPart);
 			RegisterDiagnostics(a_context);
 			// Last, so the writer stores run after the other observers at Main::Update's entry.

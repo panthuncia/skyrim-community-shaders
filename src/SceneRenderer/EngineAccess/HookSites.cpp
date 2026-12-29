@@ -173,70 +173,57 @@ namespace SceneRenderer::HookSites
 			return a_engine ? a_address == a_engine || Resolve(a_address) == a_engine : InGame(a_address);
 		}
 
-		// A branch whose thunk always calls on: the engine's a_target, or another module's hook, which the thunk calls through (logged).
-		void ChainedBranch(std::string_view a_name, std::uintptr_t a_site, std::uint8_t a_opcode, std::uintptr_t a_target)
+		// Counts the site. A conflict when it is not a rel32 branch with a_opcode.
+		bool CheckBranch(std::string_view a_name, std::uintptr_t a_site, std::uint8_t a_opcode)
 		{
 			++Get().checked;
-			if (auto why = Branch(a_site, a_opcode); !why.empty())
-				SiteConflict(a_name, a_site, std::move(why));
-			else if (EngineTarget(BranchTarget(a_site), a_target))
-				return;
-			else if (::RenderGraph::Engine::CodeCheck::IsHook(BranchTarget(a_site)))
-				logger::info("[DCLF] {} is hooked by {}; DCLF's thunk chains onto it", a_name, BranchTargetModule(a_site));
-			else
-				SiteConflict(a_name, a_site, fmt::format("goes to {:#x}, not the engine's function and not a plugin's hook", BranchTarget(a_site) - REL::Module::get().base()));
+			auto why = Branch(a_site, a_opcode);
+			if (why.empty())
+				return true;
+			SiteConflict(a_name, a_site, std::move(why));
+			return false;
 		}
 
-		// A branch whose thunk skips it a_when: the engine's a_target, or another module's hook, which is skipped with it (logged once).
-		void SkippingBranch(std::string_view a_name, std::uintptr_t a_site, std::uint8_t a_opcode, std::string_view a_when, std::uintptr_t a_target)
+		void WrongTarget(std::string_view a_name, std::uintptr_t a_site)
 		{
-			++Get().checked;
-			if (auto why = Branch(a_site, a_opcode); !why.empty())
-				SiteConflict(a_name, a_site, std::move(why));
-			else if (!EngineTarget(BranchTarget(a_site), a_target) && !::RenderGraph::Engine::CodeCheck::NoteSkippedHook("DCLF", a_name, a_site, a_when, "does not run then") &&
-					 a_target)
-				SiteConflict(a_name, a_site, fmt::format("goes to {:#x}, not the engine's function and not a plugin's hook", BranchTarget(a_site) - REL::Module::get().base()));
+			SiteConflict(a_name, a_site, fmt::format("goes to {:#x}, not the engine's function and not a plugin's hook", BranchTarget(a_site) - REL::Module::get().base()));
 		}
 	}
 
-	void RequireCall(std::string_view a_name, std::uintptr_t a_site)
+	void RequireCall(std::string_view a_name, std::uintptr_t a_site) { CheckBranch(a_name, a_site, 0xE8); }
+
+	void RequireJump(std::string_view a_name, std::uintptr_t a_site) { CheckBranch(a_name, a_site, 0xE9); }
+
+	void RequireChainedCall(std::string_view a_name, std::uintptr_t a_site, std::uintptr_t a_target)
 	{
-		++Get().checked;
-		if (auto why = Branch(a_site, 0xE8); !why.empty())
-			SiteConflict(a_name, a_site, std::move(why));
+		if (!CheckBranch(a_name, a_site, 0xE8) || EngineTarget(BranchTarget(a_site), a_target))
+			return;
+		if (::RenderGraph::Engine::CodeCheck::IsHook(BranchTarget(a_site)))
+			logger::info("[DCLF] {} is hooked by {}; DCLF's thunk chains onto it", a_name, BranchTargetModule(a_site));
+		else
+			WrongTarget(a_name, a_site);
 	}
 
 	void RequireSkippingCall(std::string_view a_name, std::uintptr_t a_site, std::string_view a_when, std::uintptr_t a_target)
 	{
-		SkippingBranch(a_name, a_site, 0xE8, a_when, a_target);
+		if (!CheckBranch(a_name, a_site, 0xE8) || EngineTarget(BranchTarget(a_site), a_target))
+			return;
+		if (!::RenderGraph::Engine::CodeCheck::NoteSkippedHook("DCLF", a_name, a_site, a_when, "does not run then") && a_target)
+			WrongTarget(a_name, a_site);
 	}
-
-	void RequireJump(std::string_view a_name, std::uintptr_t a_site)
-	{
-		++Get().checked;
-		if (auto why = Branch(a_site, 0xE9); !why.empty())
-			SiteConflict(a_name, a_site, std::move(why));
-	}
-
-	void RequireChainedCall(std::string_view a_name, std::uintptr_t a_site, std::uintptr_t a_target) { ChainedBranch(a_name, a_site, 0xE8, a_target); }
 
 	void RequireSkippingEntry(std::string_view a_name, std::uintptr_t a_function, std::string_view a_when)
 	{
-		++Get().checked;
-		if (!a_function) {
-			Conflict(a_name, "its address is not known on this runtime");
-			return;
-		}
+		RequireKnown(a_name, a_function != 0);
 		// A Detours detour relocates a jump it finds at the entry, so it calls on through another module's hook there.
-		::RenderGraph::Engine::CodeCheck::NoteSkippedEntry("DCLF", a_name, a_function, a_when);
+		if (a_function)
+			::RenderGraph::Engine::CodeCheck::NoteSkippedEntry("DCLF", a_name, a_function, a_when);
 	}
 
 	void RequireBytes(std::string_view a_name, std::uintptr_t a_site, std::span<const std::uint8_t> a_bytes)
 	{
-		++Get().checked;
-		if (!a_site)
-			Conflict(a_name, "its address is not known on this runtime");
-		else if (std::memcmp(reinterpret_cast<const void*>(a_site), a_bytes.data(), a_bytes.size()) != 0) {
+		RequireKnown(a_name, a_site != 0);
+		if (a_site && std::memcmp(reinterpret_cast<const void*>(a_site), a_bytes.data(), a_bytes.size()) != 0) {
 			const auto opcode = *reinterpret_cast<const std::uint8_t*>(a_site);
 			SiteConflict(a_name, a_site, fmt::format("its code is not the engine's (patched{})", opcode == 0xE8 || opcode == 0xE9 ? fmt::format(" by {}", BranchTargetModule(a_site)) : std::string{}));
 		}

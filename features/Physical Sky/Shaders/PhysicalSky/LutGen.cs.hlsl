@@ -5,9 +5,8 @@
 #	define LUTGEN 0
 #endif
 
-// The passes (PhysicalSkyPasses) give every handle; a LUT a variant does not read is handle 0, which DXC drops with the read.
-// SKY_TAIL also reads the cloud shadow volume, its mean and the cloud diffuse transport: the tail of the push block. It
-// reads the headers' resources by handle (ORG_HEADER_RESOURCES).
+// A LUT that a variant does not read is handle 0. SKY_TAIL also reads the cloud shadow volume, its mean and the cloud diffuse
+// transport.
 #define ORG_SHARED_CONSTANTS
 #ifdef SKY_TAIL
 #	define ORG_HEADER_RESOURCES
@@ -21,7 +20,7 @@
 #	define LUTGEN_OUTPUT RWTexture2D<float4>
 #endif
 
-// The sky-view and AP LUTs (t2, t3) are outputs here, so they are not declared.
+// The sky-view and AP LUTs (t2, t3) are outputs here.
 #define LUTGEN_RESOURCES(X)                         \
 	X(SHARED, ConstantBuffer, Shared, 0)            \
 	X(SRV, Texture2D<float4>, TexTrLut, 0)          \

@@ -21,8 +21,7 @@ namespace NativeMenu
 	{
 		if (!globals::state || !globals::menu)
 			return;
-		// A save lifts the scene's values off the features and puts them back. The thread that draws the ImGui frame owns both, and it
-		// is the render thread while a mod keeps the world running under the journal.
+		// A save lifts the scene's values off the features and puts them back, which only the thread that draws the ImGui frame may do.
 		g_unfinishedSaves.fetch_add(1, std::memory_order_acq_rel);
 		globals::menu->PostUiTask([] {
 			globals::state->Save();

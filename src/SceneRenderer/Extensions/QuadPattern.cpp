@@ -1,5 +1,3 @@
-// The quad patterns, one for each size asked for.
-
 #include "SceneRenderer/Extensions/QuadPattern.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/PaletteRows.h"
@@ -45,7 +43,7 @@ namespace SceneRenderer::Extensions
 			desc.ByteWidth = static_cast<UINT>(indices.size() * sizeof(std::uint16_t));
 			desc.BindFlags = D3D11_BIND_INDEX_BUFFER;
 			D3D11_SUBRESOURCE_DATA initial{ indices.data(), desc.ByteWidth, 0 };
-			// The vertex buffer only gives the slot a stream of the right size, 4 bytes a vertex.
+			// The vertex buffer only gives the slot a stream of the right size. The stages pull everything from the block.
 			std::vector<std::uint32_t> zero(std::size_t(a_quads) * 4, 0u);
 			D3D11_BUFFER_DESC vertexDesc{};
 			vertexDesc.Usage = D3D11_USAGE_IMMUTABLE;
@@ -66,7 +64,7 @@ namespace SceneRenderer::Extensions
 		const auto* pattern = PatternFor(a_quads);
 		if (!pattern)
 			return false;
-		// One stream of 4 bytes a vertex: the stages pull everything from the block.
+		// One stream of 4 bytes a vertex.
 		constexpr std::uint64_t kVertexDesc = 0x0000200000000001ull;
 		a_source.key = pattern;
 		a_source.vertexBuffer = pattern->vertices.get();

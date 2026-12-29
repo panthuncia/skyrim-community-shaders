@@ -30,6 +30,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 
 namespace Vram
@@ -38,13 +39,17 @@ namespace Vram
 	{
 		using Clock = std::chrono::steady_clock;
 
+		// ReadHeaps' two entries.
+		constexpr std::uint32_t kVideoHeap = 0;
+		constexpr std::uint32_t kSystemHeap = 1;
+
 		double MiB(std::uint64_t a_bytes) { return double(a_bytes) / (1024.0 * 1024.0); }
 
 		std::int64_t Signed(std::uint64_t a_bytes) { return static_cast<std::int64_t>(a_bytes); }
 
 		std::uint64_t Clamp(std::int64_t a_bytes) { return a_bytes > 0 ? static_cast<std::uint64_t>(a_bytes) : 0; }
 
-		// ORG's part: its tracked resources, and its allocator's totals.
+		/** @brief ORG's tracked resources, and its allocator's totals. */
 		struct GraphPart
 		{
 			std::vector<Row> rows;
@@ -55,13 +60,11 @@ namespace Vram
 			bool hasLedger = false;
 			std::uint64_t ledgerBytes = 0;        // device-local vkAllocateMemory, exact (BasicRHI's live ledger)
 			std::uint64_t ledgerSystemBytes = 0;  // the same ledger's system memory
-			// Device-local memory no vkAllocateMemory shows, by what it is for: the driver's own report. Empty without it.
-			std::vector<std::pair<std::string, std::uint64_t>> driver;
+			std::vector<std::pair<std::string, std::uint64_t>> driver;  // device-local memory no vkAllocateMemory shows, from the driver's report
 			std::uint64_t driverDeviceMemory = 0;  // the report's "device memory": every vkAllocateMemory on the device
 		};
 
-		// BasicRHI's live ledger: every vkAllocateMemory it made and has not freed, by site and memory kind. It is the one count of the
-		// graph's device memory. Listed by site (not counted: the resources' rows count it).
+		// BasicRHI's live ledger: every vkAllocateMemory not freed, by site and kind. Its rows are not counted, as the resources' rows are.
 		void ReadGraphLedger(GraphPart& a_part)
 		{
 			auto* host = RenderGraphRuntime::Get().Host();
@@ -80,40 +83,44 @@ namespace Vram
 					const auto bytes = live.bytes[site][kind];
 					if (!bytes)
 						continue;
-					// Device-local and ReBAR memory are both in the device-local heap.
 					const bool deviceLocal = kind != static_cast<std::size_t>(LiveMemoryKind::System);
 					if (deviceLocal)
 						a_part.ledgerBytes += bytes;
 					else
 						a_part.ledgerSystemBytes += bytes;
-					Row row;
-					row.name = fmt::format("BasicRHI {} ({})", kSites[site], kKinds[kind]);
-					row.owner = "ORG/Device memory";
-					row.type = "Device memory";
-					row.source = "ORG";
-					row.category = "ORG/Device memory";
-					row.detail = fmt::format("{} allocations", live.allocations[site][kind]);
-					row.bytes = bytes;
-					row.deviceLocal = deviceLocal;
-					row.flags = kRowNotCounted | kRowInternal;
-					a_part.rows.push_back(std::move(row));
+					a_part.rows.push_back({ .name = fmt::format("BasicRHI {} ({})", kSites[site], kKinds[kind]),
+						.owner = "ORG/Device memory",
+						.type = "Device memory",
+						.source = "ORG",
+						.category = "ORG/Device memory",
+						.detail = fmt::format("{} allocations", live.allocations[site][kind]),
+						.bytes = bytes,
+						.flags = kRowNotCounted | kRowInternal,
+						.deviceLocal = deviceLocal });
 				}
 		}
 
-		/** @brief The images made with memory of their own: the ledger counts them, and no tracked resource does. */
+		/** @brief The owner that a_name shows, else a_unattributed, unless the row has one. */
+		void OwnByName(Row& a_row, const std::string& a_name, const char* a_unattributed)
+		{
+			if (a_row.owner.empty())
+				a_row.owner = OwnerFromResourceName(a_name);
+			if (a_row.owner.empty())
+				a_row.owner = OwnerFromD3DName(a_name);
+			if (a_row.owner.empty()) {
+				a_row.owner = a_unattributed;
+				a_row.flags |= kRowUnattributed;
+			}
+		}
+
+		/** @brief The images made with memory of their own, which no tracked resource counts. */
 		void AppendOwnImages(GraphPart& a_part)
 		{
 			auto images = OwnImages();
 			std::ranges::move(RenderGraph::Engine::Native::OwnImages(), std::back_inserter(images));
 			for (auto& image : images) {
 				Row row;
-				row.owner = OwnerFromResourceName(image.name);
-				if (row.owner.empty())
-					row.owner = OwnerFromD3DName(image.name);
-				if (row.owner.empty()) {
-					row.owner = "Unattributed/Own images";
-					row.flags |= kRowUnattributed;
-				}
+				OwnByName(row, image.name, "Unattributed/Own images");
 				row.name = image.name.empty() ? "(unnamed image)" : std::move(image.name);
 				row.detail = std::move(image.detail);
 				row.type = "Texture";
@@ -124,7 +131,7 @@ namespace Vram
 			}
 		}
 
-		/** @brief The driver's device memory report. Its "device memory" is the ledger's and that of others on the device, such as DLSS. */
+		/** @brief The driver's device memory report. Its "device memory" includes what others allocate on the device, such as DLSS. */
 		void ReadDriverReport(GraphPart& a_part)
 		{
 			auto* host = RenderGraphRuntime::Get().Host();
@@ -193,19 +200,8 @@ namespace Vram
 						static_cast<int>(record.format));
 
 				const bool aliasPool = record.resourceID == 0 && record.usage == "RenderGraph alias pools";
-				if (!record.owner.empty())
-					row.owner = record.owner;
-				else if (aliasPool)
-					row.owner = "ORG/Alias pools";
-				else
-					row.owner = OwnerFromResourceName(record.resourceName);
-				// CS features name graph resources the D3D11 way too ("SSGI::Radiance").
-				if (row.owner.empty())
-					row.owner = OwnerFromD3DName(record.resourceName);
-				if (row.owner.empty()) {
-					row.owner = "Unattributed/ORG";
-					row.flags |= kRowUnattributed;
-				}
+				row.owner = record.owner.empty() && aliasPool ? "ORG/Alias pools" : record.owner;
+				OwnByName(row, record.resourceName, "Unattributed/ORG");
 				if (aliasPool)
 					row.flags |= kRowInternal;
 				if (!record.CountsTowardTotal())
@@ -222,28 +218,25 @@ namespace Vram
 			return part;
 		}
 
-		/** @brief The heaps are BasicRHI's two segment groups: index 0 video memory, 1 system memory. Empty when BasicRHI cannot report. */
+		/** @brief BasicRHI's two segment groups, video memory first. Empty when BasicRHI cannot report. */
 		std::vector<Heap> ReadHeaps()
 		{
 			const auto graph = GraphMemory::ReadHeaps();
 			if (!graph.local.valid)
 				return {};
-			std::vector<Heap> heaps(2);
-			for (std::uint32_t index = 0; index < 2; ++index) {
-				const auto& segment = index == 0 ? graph.local : graph.system;
-				auto& heap = heaps[index];
-				heap.index = index;
-				heap.deviceLocal = index == 0;
-				heap.hasBudget = segment.valid;
-				heap.size = segment.capacity ? segment.capacity : segment.budget;
-				heap.usage = segment.usage;
-				heap.budget = segment.budget;
-				heap.usageAtBudget = segment.usageAtBudget;
-			}
-			return heaps;
+			const auto heap = [](std::uint32_t a_index, const GraphMemory::Segment& a_segment) {
+				return Heap{ .index = a_index,
+					.deviceLocal = a_index == kVideoHeap,
+					.hasBudget = a_segment.valid,
+					.size = a_segment.capacity ? a_segment.capacity : a_segment.budget,
+					.usage = a_segment.usage,
+					.budget = a_segment.budget,
+					.usageAtBudget = a_segment.usageAtBudget };
+			};
+			return { heap(kVideoHeap, graph.local), heap(kSystemHeap, graph.system) };
 		}
 
-		/** @brief Whether ORG made the label for one of its memory groups ("[Mapped]", "scope [PerFrame]"): a tracked buffer's. */
+		/** @brief Whether ORG made the label for a memory group ("[Mapped]", "scope [PerFrame]"). */
 		bool IsGroupLabel(std::string_view a_label)
 		{
 			for (std::size_t group = 0; group < org::memory::kMemoryGroups; ++group)
@@ -253,10 +246,8 @@ namespace Vram
 		}
 
 		/**
-		 * @brief ORG's allocator by owner label, as rows. Host code that allocates outside ORG's tracked resources
-		 * (org::memory::CreateAllocatedResource: texture streaming's windows) sets a label, and such a row counts: no tracked row has those
-		 * bytes. ORG's memory groups label their buffers too, which are tracked: listed only. The unlabelled row is ORG's own memory,
-		 * which the tracked rows and the "not tracked" residual already account for: listed only.
+		 * @brief ORG's allocator by owner label. A label set by host code (texture streaming's windows) counts, as no tracked row has those bytes.
+		 * ORG's memory group labels and its unlabelled memory are listed only.
 		 */
 		void AppendAllocatorOwners(GraphPart& a_part)
 		{
@@ -266,44 +257,36 @@ namespace Vram
 					const auto bytes = video ? owner.videoBytes : owner.systemBytes;
 					if (!bytes)
 						continue;
-					Row row;
-					row.owner = GraphMemory::OwnerPath(owner.label);
-					row.name = fmt::format("{} ({} allocations{})", row.owner, owner.count, video ? "" : ", system memory");
-					row.type = "Allocation";
-					row.source = "ORG";
-					row.category = "ORG/Allocator";
-					row.bytes = bytes;
-					row.deviceLocal = video;
-					if (!video && owner.spilledBytes)
-						row.detail = fmt::format("{:.1f} MB spilled from video memory", MiB(owner.spilledBytes));
-					row.flags = counted ? 0u : (kRowNotCounted | kRowInternal);
-					a_part.rows.push_back(std::move(row));
+					const auto path = GraphMemory::OwnerPath(owner.label);
+					a_part.rows.push_back({ .name = fmt::format("{} ({} allocations{})", path, owner.count, video ? "" : ", system memory"),
+						.owner = path,
+						.type = "Allocation",
+						.source = "ORG",
+						.category = "ORG/Allocator",
+						.detail = !video && owner.spilledBytes ? fmt::format("{:.1f} MB spilled from video memory", MiB(owner.spilledBytes)) : std::string(),
+						.bytes = bytes,
+						.flags = counted ? 0u : (kRowNotCounted | kRowInternal),
+						.deviceLocal = video });
 				}
 			}
 		}
 
-		// From the driver's usage of the device-local heaps down to resources. Each total's children add up to it, with the part
-		// nothing accounts for as an explicit residual.
+		/** @brief The bytes of the counted rows in video or system memory that have all of a_flags. */
+		std::uint64_t CountedBytes(const Snapshot& a_snapshot, bool a_deviceLocal, std::uint32_t a_flags = 0)
+		{
+			std::uint64_t bytes = 0;
+			for (const auto& row : a_snapshot.rows)
+				if (row.deviceLocal == a_deviceLocal && !(row.flags & kRowNotCounted) && (row.flags & a_flags) == a_flags)
+					bytes += row.bytes;
+			return bytes;
+		}
+
+		// From the driver's usage of the device-local heaps down to resources. Each total's children add up to it, with a residual for the rest.
 		std::vector<Line> Reconcile(const Snapshot& a_snapshot, const GraphPart& a_graph)
 		{
-			std::uint64_t usage = 0;
-			bool anyHeap = false, atBudget = false;
-			for (const auto& heap : a_snapshot.heaps) {
-				if (!heap.deviceLocal)
-					continue;
-				anyHeap = true;
-				atBudget = atBudget || heap.usageAtBudget;
-				usage += heap.usage;
-			}
-
-			std::uint64_t graphCounted = 0, graphAliasPools = 0;
-			for (const auto& row : a_snapshot.rows) {
-				if (!row.deviceLocal || (row.flags & kRowNotCounted))
-					continue;
-				graphCounted += row.bytes;
-				if (row.flags & kRowInternal)
-					graphAliasPools += row.bytes;
-			}
+			const Heap* heap = a_snapshot.heaps.empty() ? nullptr : &a_snapshot.heaps[kVideoHeap];
+			const auto graphCounted = CountedBytes(a_snapshot, true);
+			const auto graphAliasPools = CountedBytes(a_snapshot, true, kRowInternal);
 
 			std::vector<Line> lines;
 			std::uint64_t graphAllocated = graphCounted;
@@ -314,7 +297,7 @@ namespace Vram
 				graphUntracked = Clamp(Signed(a_graph.allocationBytes) - Signed(graphCounted));
 				graphAllocated = a_graph.blockBytes + graphOutside;
 			}
-			// The ledger is exact: what tracked resources and the allocator's slack leave of it is untracked.
+			// The ledger is exact, so what resources and slack leave of it is untracked.
 			std::int64_t graphOver = 0;
 			if (a_graph.hasLedger) {
 				graphAllocated = a_graph.ledgerBytes;
@@ -324,10 +307,10 @@ namespace Vram
 				graphOver = -left;
 			}
 
-			if (anyHeap)
-				lines.push_back({ "Device-local heap usage (driver)", usage, Kind::Total, 0,
-					atBudget ? "at the driver's budget: AMD reports no more than the budget, so the real usage may be higher" :
-							   "the process's usage of the device-local heaps" });
+			if (heap)
+				lines.push_back({ "Device-local heap usage (driver)", heap->usage, Kind::Total, 0,
+					heap->usageAtBudget ? "at the driver's budget: AMD reports no more than the budget, so the real usage may be higher" :
+										  "the process's usage of the device-local heaps" });
 
 			if (a_graph.present) {
 				lines.push_back({ "ORG allocated", graphAllocated, Kind::Total, 1,
@@ -335,7 +318,6 @@ namespace Vram
 					a_graph.allocatorValid ? "its allocator's blocks, plus tracked resources outside them" :
 											 "tracked resources (no allocator statistics)" });
 				lines.push_back({ "ORG resources", graphCounted - graphAliasPools, Kind::Attributed, 2, {} });
-				// Old backings of moved resources stay allocated until the GPU is done with them.
 				const auto relocation = org::relocation::GetStats();
 				if (relocation.awaitingRetirement)
 					lines.push_back({ "Relocations awaiting retirement", relocation.awaitingRetirementBytes, Kind::Residual, 3,
@@ -357,8 +339,8 @@ namespace Vram
 				}
 			}
 
-			if (anyHeap) {
-				const std::int64_t opaque = Signed(usage) - Signed(graphAllocated);
+			if (heap) {
+				const std::int64_t opaque = Signed(heap->usage) - Signed(graphAllocated);
 				lines.push_back({ "Not accounted by ORG", Clamp(opaque), Kind::Opaque, 1,
 					opaque < 0 ? fmt::format("ORG accounts for {:.1f} MB more than the driver reports", MiB(Clamp(-opaque))) :
 								 "swapchain, pipelines, descriptor and query pools, the driver's own, other APIs in the process" });
@@ -378,30 +360,17 @@ namespace Vram
 			return lines;
 		}
 
-		// The same for the heaps that are not device-local: system memory the GPU reads (upload, readback and spilled memory).
+		// The same for system memory the GPU reads.
 		std::vector<Line> ReconcileNonLocal(const Snapshot& a_snapshot, const GraphPart& a_graph)
 		{
-			std::uint64_t usage = 0;
-			bool anyHeap = false, atBudget = false;
-			for (const auto& heap : a_snapshot.heaps) {
-				if (heap.deviceLocal)
-					continue;
-				anyHeap = true;
-				atBudget = atBudget || (heap.hasBudget && heap.usage >= heap.budget);
-				usage += heap.usage;
-			}
-			std::uint64_t graphRows = 0;
-			for (const auto& row : a_snapshot.rows) {
-				if (row.deviceLocal || (row.flags & kRowNotCounted))
-					continue;
-				graphRows += row.bytes;
-			}
+			if (a_snapshot.heaps.empty())
+				return {};
+			const auto& heap = a_snapshot.heaps[kSystemHeap];
+			const auto graphRows = CountedBytes(a_snapshot, false);
 			std::vector<Line> lines;
-			if (!anyHeap)
-				return lines;
-			lines.push_back({ "System-memory heap usage (driver)", usage, Kind::Total, 0,
-				atBudget ? "at or past the driver's budget for system memory the GPU maps" :
-						   "the process's usage of the heaps that are not device-local" });
+			lines.push_back({ "System-memory heap usage (driver)", heap.usage, Kind::Total, 0,
+				heap.hasBudget && heap.usage >= heap.budget ? "at or past the driver's budget for system memory the GPU maps" :
+															  "the process's usage of the heaps that are not device-local" });
 			std::uint64_t accounted = 0;
 			if (a_graph.hasLedger) {
 				accounted += a_graph.ledgerSystemBytes;
@@ -412,7 +381,7 @@ namespace Vram
 				accounted += graphRows;
 				lines.push_back({ "ORG resources", graphRows, Kind::Attributed, 1, "tracked resources (no live ledger)" });
 			}
-			const std::int64_t opaque = Signed(usage) - Signed(accounted);
+			const std::int64_t opaque = Signed(heap.usage) - Signed(accounted);
 			lines.push_back({ "Not accounted by ORG", Clamp(opaque), Kind::Opaque, 1,
 				opaque < 0 ? fmt::format("ORG accounts for {:.1f} MB more than the driver reports", MiB(Clamp(-opaque))) :
 							 "the driver's own, other APIs in the process, memory spilled out of video memory" });
@@ -434,25 +403,13 @@ namespace Vram
 					AppendAllocatorOwners(graph);
 			}
 
-			// ORG's tracked rows carry no heap index: its device-local memory goes to the largest device-local heap, the rest to system memory.
-			std::uint32_t graphHeap = ~0u, systemHeap = ~0u;
-			std::uint64_t largest = 0;
-			for (const auto& heap : snapshot.heaps) {
-				if (!heap.deviceLocal) {
-					systemHeap = heap.index;
-				} else if (heap.size > largest) {
-					largest = heap.size;
-					graphHeap = heap.index;
-				}
+			snapshot.rows = std::move(graph.rows);
+			if (!snapshot.heaps.empty()) {
+				for (auto& row : snapshot.rows)
+					row.heapIndex = row.deviceLocal ? kVideoHeap : kSystemHeap;
+				snapshot.heaps[kVideoHeap].attributed = CountedBytes(snapshot, true);
+				snapshot.heaps[kSystemHeap].attributed = CountedBytes(snapshot, false);
 			}
-			for (auto& row : graph.rows) {
-				row.heapIndex = row.deviceLocal ? graphHeap : systemHeap;
-				snapshot.rows.push_back(row);
-			}
-
-			for (const auto& row : snapshot.rows)
-				if (!(row.flags & kRowNotCounted) && row.heapIndex < snapshot.heaps.size())
-					snapshot.heaps[row.heapIndex].attributed += row.bytes;
 
 			snapshot.reconciliation = Reconcile(snapshot, graph);
 			snapshot.nonLocalReconciliation = ReconcileNonLocal(snapshot, graph);
@@ -461,38 +418,29 @@ namespace Vram
 
 		std::mutex g_mutex;
 		Snapshot g_snapshot;
-		Clock::time_point g_built{};
-		bool g_hasSnapshot = false;
+		std::optional<Clock::time_point> g_built;
 	}
 
 	Snapshot Current(double a_maxAgeSeconds)
 	{
 		std::lock_guard lock(g_mutex);
 		const auto now = Clock::now();
-		if (!g_hasSnapshot || std::chrono::duration<double>(now - g_built).count() >= a_maxAgeSeconds) {
+		if (!g_built || std::chrono::duration<double>(now - *g_built).count() >= a_maxAgeSeconds) {
 			g_snapshot = Build();
 			g_built = now;
-			g_hasSnapshot = true;
 		}
 		return g_snapshot;
 	}
 
 	namespace
 	{
-		// ORG's relocation counters: moves, ignored moves by reason, retirements, owner records by class.
 		nlohmann::json RelocationJson()
 		{
 			using namespace org::relocation;
 			const auto stats = GetStats();
-			nlohmann::json json;
-			json["moved"] = stats.moved;
-			json["movedBytes"] = stats.movedBytes;
-			json["retired"] = stats.retired;
-			json["retiredBytes"] = stats.retiredBytes;
-			json["awaitingRetirement"] = stats.awaitingRetirement;
-			json["awaitingRetirementBytes"] = stats.awaitingRetirementBytes;
-			json["journalHead"] = stats.journalHead;
-			json["stress"] = Service::Get().Stress();
+			nlohmann::json json = { { "moved", stats.moved }, { "movedBytes", stats.movedBytes }, { "retired", stats.retired },
+				{ "retiredBytes", stats.retiredBytes }, { "awaitingRetirement", stats.awaitingRetirement },
+				{ "awaitingRetirementBytes", stats.awaitingRetirementBytes }, { "journalHead", stats.journalHead }, { "stress", Service::Get().Stress() } };
 			json["ignored"] = nlohmann::json::object();
 			for (std::size_t i = 0; i < stats.ignored.size(); ++i)
 				json["ignored"][IgnoreReasonName(static_cast<IgnoreReason>(i))] = stats.ignored[i];
@@ -500,7 +448,7 @@ namespace Vram
 			for (std::size_t i = 0; i < stats.records.size(); ++i)
 				json["records"][ClassName(static_cast<Class>(i))] = { { "count", stats.records[i] }, { "bytes", stats.recordBytes[i] } };
 			json["poison"] = { { "kept", stats.poisonKept }, { "keptBytes", stats.poisonKeptBytes } };
-			// The memory groups with pools of their own. Only StaticTextures' blocks hold relocation sources and targets.
+			// Only StaticTextures' blocks hold relocation sources and targets.
 			json["memoryGroups"] = nlohmann::json::object();
 			for (const auto group : { org::MemoryGroup::PerFrame, org::MemoryGroup::Mapped, org::MemoryGroup::MappedLarge, org::MemoryGroup::StaticTextures,
 					 org::MemoryGroup::EngineTextures, org::MemoryGroup::PinnedBuffers }) {
@@ -513,9 +461,8 @@ namespace Vram
 		}
 
 		/**
-		 * @brief Every engine texture, oldest first, with what holds it. Its ORG rows are joined by uid: more than one is
-		 * a retired backing still waiting for the GPU. The histogram counts textures by their holder counts. Most share the mode's
-		 * usual count, and the rest are held by something more (a feature's binding, a kept list, a retired handle).
+		 * @brief Every engine texture, oldest first, with its holder counts. More than one ORG row for a uid means a retired backing still waits for
+		 * the GPU. Textures outside the usual bucket of the histogram are held by something more, such as a feature's binding.
 		 */
 		nlohmann::json EngineTexturesJson(const Snapshot& a_snapshot)
 		{
@@ -591,17 +538,18 @@ namespace Vram
 			json["heaps"].push_back({ { "index", heap.index }, { "deviceLocal", heap.deviceLocal }, { "size", heap.size }, { "usage", heap.usage },
 				{ "budget", heap.budget },
 				{ "attributed", heap.attributed }, { "usageAtBudget", heap.usageAtBudget } });
-		for (const auto& line : snapshot.reconciliation)
-			json["reconciliation"].push_back({ { "label", line.label }, { "bytes", line.bytes }, { "depth", line.depth },
-				{ "kind", static_cast<int>(line.kind) }, { "note", line.note } });
-		for (const auto& line : snapshot.nonLocalReconciliation)
-			json["nonLocalReconciliation"].push_back({ { "label", line.label }, { "bytes", line.bytes }, { "depth", line.depth },
-				{ "kind", static_cast<int>(line.kind) }, { "note", line.note } });
-		// The kernel's figures for this process, which do not depend on the API: compare them with the heaps' usage.
+		const auto addLines = [&](const char* a_key, const std::vector<Line>& a_lines) {
+			for (const auto& line : a_lines)
+				json[a_key].push_back({ { "label", line.label }, { "bytes", line.bytes }, { "depth", line.depth }, { "kind", static_cast<int>(line.kind) },
+					{ "note", line.note } });
+		};
+		addLines("reconciliation", snapshot.reconciliation);
+		addLines("nonLocalReconciliation", snapshot.nonLocalReconciliation);
+		// The kernel's figures do not depend on the API.
 		if (const auto gpu = basic_telemetry::process_memory::ReadGpu(); gpu.valid)
 			json["kernel"] = { { "localUsage", gpu.localUsage }, { "localBudget", gpu.localBudget }, { "nonLocalUsage", gpu.nonLocalUsage },
 				{ "nonLocalBudget", gpu.nonLocalBudget } };
-		// The process's memory: private bytes count driver commit that is not in RAM; the working set is what is.
+		// Private bytes include driver commit that is not in RAM.
 		if (const auto process = basic_telemetry::process_memory::ReadProcess(); process.valid)
 			json["process"] = { { "privateBytes", process.privateBytes }, { "workingSet", process.workingSet }, { "peakWorkingSet", process.peakWorkingSet } };
 		json["relocation"] = RelocationJson();

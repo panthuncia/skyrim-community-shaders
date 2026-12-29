@@ -1,5 +1,3 @@
-// Portals' report line, self-scheduled: room visibility every 300 published VisibleSets.
-
 #include "Features/DrawcallLimitFix/Features/Portals/Portals.h"
 #include "Features/DrawcallLimitFix/Features/Portals/RoomVisibility.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

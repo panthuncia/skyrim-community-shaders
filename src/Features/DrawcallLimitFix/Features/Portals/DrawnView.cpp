@@ -1,5 +1,3 @@
-// The render side's portal walk at the drawn camera (DrawnView.h).
-
 #include "Features/DrawcallLimitFix/Features/Portals/DrawnView.h"
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
@@ -20,14 +18,11 @@ namespace DCLF::Portals
 	{
 		using namespace PortalShapes;
 
-		/** @brief An NiCamera's bytes the walk reads, from a CameraView: rotation, eye and scale, worldToCam, frustum and port. */
+		/** @brief The bytes the walk reads from an NiCamera. */
 		std::array<std::byte, 0x188> CameraBytes(const ::Snapshot::CameraView& a_view)
 		{
 			std::array<std::byte, 0x188> bytes{};
-			RE::NiTransform world;
-			world.rotate = a_view.rotation;
-			world.translate = a_view.position;
-			world.scale = 1.0f;
+			const auto world = CameraWorld(a_view.rotation, a_view.position);
 			std::memcpy(bytes.data() + kCameraRotation, &world, sizeof(world));
 			std::memcpy(bytes.data() + kCameraWorldToCam, a_view.worldToCam, sizeof(a_view.worldToCam));
 			std::memcpy(bytes.data() + kCameraFrustum, &a_view.frustum, sizeof(a_view.frustum));
@@ -40,7 +35,7 @@ namespace DCLF::Portals
 			std::unique_ptr<PortalViews> walker = PortalViews::Walker();
 			std::shared_ptr<const DrawnWalk> last;
 			std::array<std::byte, 0x188> lastCamera{};
-			// The report: walks, the callers a cached walk answered, and the walks' time.
+			// For the report. hits: callers answered by the last walk.
 			std::uint64_t walks = 0, hits = 0, sumRooms = 0;
 			double sumMs = 0.0, maxMs = 0.0;
 			Reports::Window window;
@@ -76,13 +71,8 @@ namespace DCLF::Portals
 		const auto& walked = s.walker->Current();
 		walk->unbound = walked.visibleUnbound;
 		walk->reached.reserve(walked.roomKeys.size());
-		for (const void* room : walked.roomKeys) {
-			std::int32_t index = -1;
-			if (context->rooms)
-				if (const auto it = context->rooms->find(room); it != context->rooms->end())
-					index = static_cast<std::int32_t>(it->second);
-			walk->reached.push_back(index);
-		}
+		for (const void* room : walked.roomKeys)
+			walk->reached.push_back(GraphIndexOf(context->rooms.get(), room));
 		++s.walks;
 		s.sumMs += walk->ms;
 		s.maxMs = std::max(s.maxMs, walk->ms);

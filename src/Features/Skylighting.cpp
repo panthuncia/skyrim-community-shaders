@@ -15,6 +15,7 @@
 #include "Utils/SphericalHarmonics.h"
 #include "Utils/VersionedRelocation.h"
 
+#include <bit>
 #include <numbers>
 
 #define I18N_KEY_PREFIX "feature.skylighting."
@@ -50,12 +51,12 @@ void Skylighting::RestoreDefaultSettings()
 void Skylighting::ResetSkylighting()
 {
 	zenith.valid = false;
-	// The volumes of before the reset stand until the new ones are adopted.
+	// The old volumes stand until the new ones are adopted.
 	probesStale = true;
 	// Taken first: a load's end (the game thread's menu event) during this reset queues another.
 	queuedResetSkylighting.store(false);
 	SkylightingPasses::Get().QueueReset(*this);
-	// The grid's bottom is stale until the next in-world buffer update, so this frame culls no occluder below it.
+	// Stale until the next in-world buffer update, so this frame culls no occluder below it.
 	probeGridBottomZ = -FLT_MAX;
 }
 
@@ -115,9 +116,8 @@ Skylighting::SkylightingCB Skylighting::GetCommonBufferData(bool a_inWorld)
 	auto cellOrigin = cellID * cellSize;
 	probeGridBottomZ = ProbeGridBottomZ(eyePos.z);
 	gridCell = cellID;
-	// Probes that came into the grid since the last update hold another place's data. The margin marks them as invalid by how far the
-	// grid moved, which works only below the grid's size: after a longer jump no probe is valid, as a margin of the whole grid says.
-	// The same after a stay without a sky, where the probes are not updated: the grid may come back near where it was, in another world.
+	// The margin marks the probes that came into the grid since the last update as invalid. After a jump past the grid's size no probe is
+	// valid, nor after a stay without a sky: the grid may come back near where it was, in another world.
 	const float3 moved = updatedGridCell - cellID;
 	const std::array<int, 3> dims{ static_cast<int>(probeArrayDims[0]), static_cast<int>(probeArrayDims[1]), static_cast<int>(probeArrayDims[2]) };
 	const bool left = probesStale || std::abs(moved.x) >= dims[0] || std::abs(moved.y) >= dims[1] || std::abs(moved.z) >= dims[2];
@@ -153,8 +153,7 @@ void Skylighting::Prepass()
 	if (globals::state->isMapMenuOpen)
 		return;
 
-	// Without a sky every reader takes unit SH and full visibility (SharedData::InInterior), though an interior cell that shows its
-	// sky has a full one. The probes keep the place outside until the next update there.
+	// Without a sky every reader takes unit SH and full visibility (SharedData::InInterior), and the probes keep the place outside.
 	if (Util::IsInterior())
 		probesStale = true;
 
@@ -206,7 +205,6 @@ void Skylighting::BeginOcclusionFrame()
 		ResetSkylighting();
 
 	frameCount++;
-	// Every ZENITH_INTERVAL-th capture looks straight down instead, once the graph can copy it (ZenithReady).
 	zenithDue = frameCount % ZENITH_INTERVAL == 0;
 	zenithFrame = false;
 	skyMapDrawn = false;
@@ -244,49 +242,32 @@ bool Skylighting::UpdatesThisFrame() const
 	return skyMapDrawn && occlusionFrame == RenderGraph::FrameClock::BeginFrame() && Snapshot::Core().fullSky && !Util::IsInterior();
 }
 
-Skylighting::SkyMapSample Skylighting::BeginSkyMap(bool a_zenithReady)
+void Skylighting::PlaceSkyOcclusionMap()
 {
-	zenithFrame = zenithDue && a_zenithReady;
-	// Straight down for the zenith capture, else the frame's sky direction, whichever point sets up the map.
-	return { zenithFrame ? float3{ 0.0f, 0.0f, -1.0f } : occlusionDirection, zenithFrame ? ZENITH_OCCLUSION_EXTENT : occlusionDistance };
-}
-
-void Skylighting::KeepSkyProjection(const REX::W32::XMFLOAT4X4& a_projection)
-{
+	ZoneScopedN("Skylighting - Setup Projection");
+	zenithFrame = zenithDue && SkylightingPasses::Get().ZenithReady();
+	const auto* block = Snapshot::PrecipitationOcclusion::Current();
+	const auto& drawn = Snapshot::FrameCamera::View();
+	if (!block || !block->mask.valid || !drawn.valid)
+		return;
+	// The engine's ComputeProjection reads the camera's previous forward. A capture is placed from its own direction alone.
+	const RE::NiPoint3 forward = zenithFrame ? RE::NiPoint3{ 0.0f, 0.0f, -1.0f } : RE::NiPoint3{ occlusionDirection.x, occlusionDirection.y, occlusionDirection.z };
+	// Placed at the drawn eye, which the probes' positions are relative to (Util::GetEyePosition), ahead along the drawn camera's
+	// forward: late look and the presentation blend move both off the game camera's.
+	auto eye = Snapshot::PrecipitationOcclusion::EyeOf(drawn);
+	eye.position = Snapshot::FrameCamera::DrawnEye();
+	const Snapshot::PrecipitationOcclusion::ProjectionInputs inputs{ forward, zenithFrame ? ZENITH_OCCLUSION_EXTENT : occlusionDistance, forward, eye, block->fixed };
+	occlusionCamera = Snapshot::PrecipitationOcclusion::Compute(inputs, zenithFrame ? nullptr : &QuarterFrustum);
+	globals::features::drawcallLimitFix.OcclusionView(DrawcallLimitFix::kSkyOcclusion);
+	const auto projection = std::bit_cast<REX::W32::XMFLOAT4X4>(Snapshot::PrecipitationOcclusion::Projection(occlusionCamera, eye.position));
 	if (zenithFrame) {
-		const auto eye = Snapshot::FrameCamera::DrawnEye();
-		zenithDrawn = { a_projection, float3{ eye.x, eye.y, eye.z }, true };
+		zenithDrawn = { projection, float3{ eye.position.x, eye.position.y, eye.position.z }, true };
 		return;
 	}
 	// Every probe needs this same basis, so it is evaluated once per capture.
 	const auto basis = SphericalHarmonics::Scale(SphericalHarmonics::Evaluate(-occlusionDirection), 4.0f * std::numbers::pi_v<float>);  // 4 pi from Monte Carlo
 	OcclusionSHBasis4Pi = float4{ basis.c0, basis.c1[0], basis.c1[1], basis.c1[2] };
-	OcclusionTransform = a_projection;
-}
-
-void Skylighting::PlaceSkyOcclusionMap()
-{
-	ZoneScopedN("Skylighting - Setup Projection");
-	// The zenith capture goes into the same map, and the graph copies it.
-	const auto sample = BeginSkyMap(SkylightingPasses::Get().ZenithReady());
-	const auto* block = Snapshot::PrecipitationOcclusion::Current();
-	const auto& drawn = Snapshot::FrameCamera::View();
-	if (!block || !block->mask.valid || !drawn.valid)
-		return;
-	// The engine's ComputeProjection reads the camera's previous forward. A sample is placed from its own direction alone.
-	const RE::NiPoint3 forward{ sample.direction.x, sample.direction.y, sample.direction.z };
-	// Placed at the drawn eye, which the probes' positions are relative to (Util::GetEyePosition), ahead along the drawn camera's
-	// forward: late look and the presentation blend move both off the game camera's.
-	auto eye = Snapshot::PrecipitationOcclusion::EyeOf(drawn);
-	eye.position = Snapshot::FrameCamera::DrawnEye();
-	const Snapshot::PrecipitationOcclusion::ProjectionInputs inputs{ forward, sample.cubeSize, forward, eye, block->fixed };
-	occlusionCamera = Snapshot::PrecipitationOcclusion::Compute(inputs, zenithFrame ? nullptr : &QuarterFrustum);
-	globals::features::drawcallLimitFix.OcclusionView(DrawcallLimitFix::kSkyOcclusion);
-	const auto projection = Snapshot::PrecipitationOcclusion::Projection(occlusionCamera, inputs.eye.position);
-	REX::W32::XMFLOAT4X4 transform;
-	static_assert(sizeof(transform) == sizeof(projection));
-	std::memcpy(&transform, projection.data(), sizeof(transform));
-	KeepSkyProjection(transform);
+	OcclusionTransform = projection;
 }
 
 void Skylighting::RenderOcclusionAtShadowMaps()
@@ -300,7 +281,7 @@ void Skylighting::RenderOcclusionAtShadowMaps()
 	ZoneScoped;
 
 	BeginOcclusionFrame();
-	// The maps DCLF draws in this frame's shadow epoch. The capture placed the mask's camera, so only DCLF's view of it is left.
+	// The capture placed the mask's camera, so only DCLF's view of it is left.
 	const bool precipitationMask = block->object && dclf.OcclusionReady(DrawcallLimitFix::kPrecipitationOcclusion);
 	const bool skyMap = dclf.OcclusionReady(DrawcallLimitFix::kSkyOcclusion);
 	if (precipitationMask)
@@ -314,8 +295,7 @@ void Skylighting::RenderOcclusion()
 	ZoneScopedS(8);
 	auto& dclf = globals::features::drawcallLimitFix;
 
-	// Drawcall Limit Fix drew the maps in its shadow epoch (RenderOcclusionAtShadowMaps). Without the
-	// sky map the probes keep what they hold, and only DCLF's view of the map is placed.
+	// Without the sky map the probes keep what they hold, and only DCLF's view of the map is placed.
 	const auto* block = Snapshot::PrecipitationOcclusion::Current();
 	if (!block || !block->precipitation || Util::IsInterior())
 		return;

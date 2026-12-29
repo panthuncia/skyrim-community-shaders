@@ -1,8 +1,4 @@
-/**
-* @brief The frame revision's coordinator and its entry points (Revision.h): install, the evaluation at setup, the adoption at each
-* frame's Begin (AdoptLatest) and the adoption mark. The fragment source is in RevisionFragments.cpp, the inputs and
-* the lane in RevisionPrepare.cpp, adoption in RevisionAdopt.cpp, and the watch on replaced versions in RevisionMemory.cpp.
-*/
+// The frame revision's install, its evaluation at setup, and its adoption at each frame's Begin.
 #include "RenderGraph/Frame/RevisionInternal.h"
 
 namespace RenderGraph::Frame::Revision
@@ -32,26 +28,10 @@ namespace RenderGraph::Frame::Revision
 	{
 		auto& coordinator = GetCoordinator();
 		coordinator.installed = true;
-		// Bound settings raise their variable from here on.
-		CS::SettingRegistry::SetRaiseHook(&Vars::RaiseSetting);
+		CS::SettingRegistry::SetRaiseHook(&Vars::RaiseSetting);  // bound settings raise their variable from here on
 		logger::info(
 			"[ORG] frame revision: declared extents, buffer contents, staged stage builds and variable changes are prepared off the render "
 			"thread and adopted whole at a frame's Begin");
-	}
-
-	namespace
-	{
-		std::vector<std::function<void()>>& SetupObservers()
-		{
-			static std::vector<std::function<void()>> s_observers;
-			return s_observers;
-		}
-	}
-
-	void OnSetupBuildPoint(std::function<void()> a_observe)
-	{
-		if (a_observe)
-			SetupObservers().push_back(std::move(a_observe));
 	}
 
 	void EvaluateAtSetup(std::string_view a_point)
@@ -62,10 +42,6 @@ namespace RenderGraph::Frame::Revision
 			return;
 		if (!FrameAnchors::IsRenderOwner())
 			RenderGraph::Fatal("frame revision", fmt::format("{} evaluated the declarations on a thread that does not own rendering", a_point));
-		// Copied, since an observer may add another.
-		const auto observers = SetupObservers();
-		for (const auto& observe : observers)
-			observe();
 		const auto values = Vars::Lane::Take();
 		if (!values)
 			return;
@@ -79,11 +55,9 @@ namespace RenderGraph::Frame::Revision
 			[&coordinator, frame](GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero) {
 				OnBufferElements(coordinator, a_buffer, a_elements, a_zero, frame);
 			});
-		// The setup build that follows (FrameAnchors::BuildPending) builds every stage these changed, inline, so no revision waits for them.
-		const std::size_t changes = needs.size();
 		const auto adopted = Declarations::AdoptAtSetup();
 		logger::info("[ORG] frame revision: the declarations are evaluated at {}: {} client changes go into the setup build, {} clients adopted",
-			a_point, changes, adopted);
+			a_point, needs.size(), adopted);
 	}
 
 	void OnVersionsAdopted(std::function<void()> a_listener)
@@ -96,26 +70,21 @@ namespace RenderGraph::Frame::Revision
 	void AdoptLatest()
 	{
 		auto& coordinator = GetCoordinator();
-		// The thread that owns rendering adopts.
 		if (!coordinator.installed || !FrameAnchors::IsRenderOwner())
 			return;
 		ZoneScopedN("CS.Frame.Revision.Adopt");
-		// The frame clock moved before this Begin, so this is the frame it starts.
+		// The frame clock moved before this Begin.
 		const std::uint64_t frame = FrameClock::BeginFrame();
 		ReleaseRetired(coordinator, frame);
-		// The same snapshot, with no allocation, while no variable changed.
-		auto previous = std::exchange(coordinator.variables, Vars::Lane::Take());
+		auto previous = std::exchange(coordinator.variables, Vars::Lane::Take());  // the same snapshot while no variable changed
 		if (coordinator.variables)
 			coordinator.markTakenVariables.store(coordinator.variables->Serial(), std::memory_order_release);
 		if (coordinator.variables != previous) {
-			// The first change no revision carries yet starts the wait.
 			if (previous == coordinator.startedVariables)
-				coordinator.variablesFirstChange = frame;
-			// A new event: drops asked again before it are not starvation.
-			NoteNewInput(coordinator);
+				coordinator.variablesFirstChange = frame;  // no revision carries this change yet
+			NoteNewInput(coordinator);                     // drops asked again before it are not starvation
 		}
-		// The source's newest fragment, or the one it hands. One recorded against the revision in preparation is held for its adoption
-		// below. A source that skips this Begin leaves its fragment and its step to a later one.
+		// A fragment recorded against the revision in preparation is held for its adoption. A source that skips this Begin keeps its fragment.
 		std::optional<Fragment> taken;
 		bool skipped = !coordinator.source;
 		if (coordinator.source) {
@@ -128,20 +97,18 @@ namespace RenderGraph::Frame::Revision
 						taken = std::move(*posted);
 				}
 				taken = TakePosted(coordinator, std::move(taken));
-				// Whether its epochs ran in the last frame, so a revision with its epochs knows whether to wait for its fragment.
-				state.drawing = !state.source.drawing || state.source.drawing();
+				state.drawing = !state.source.drawing || state.source.drawing();  // a revision with its epochs waits for a fragment only while they run
 			}
 		}
 		if (coordinator.preparing && coordinator.preparing->done.load(std::memory_order_acquire))
 			Advance(coordinator, frame);
 		ReportStuck(coordinator, frame);
-		// A revision of builds alone needs no lane, so it is advanced in the Begin that starts it.
+		// A revision of builds alone needs no lane, so it can finish in the Begin that starts it.
 		const bool idle = !coordinator.preparing;
 		StartPreparation(coordinator, frame);
 		if (idle && coordinator.preparing && coordinator.preparing->done.load(std::memory_order_acquire))
 			Advance(coordinator, frame);
-		// A fragment of the adopted frame versions is adopted alone, after any revision this Begin adopted. Then the source's step
-		// after the adoption point.
+		// A fragment of the adopted versions is adopted alone, after any revision.
 		if (!skipped) {
 			AdoptAlone(coordinator, taken);
 			if (coordinator.source->source.afterAdoption)
@@ -161,11 +128,9 @@ namespace RenderGraph::Frame::Revision
 	AdoptionMark Mark()
 	{
 		auto& coordinator = GetCoordinator();
-		AdoptionMark mark;
-		mark.running = coordinator.installed;
-		mark.revision = coordinator.markRevision.load(std::memory_order_acquire);
-		mark.adoptedVariables = coordinator.markAdoptedVariables.load(std::memory_order_acquire);
-		mark.takenVariables = coordinator.markTakenVariables.load(std::memory_order_acquire);
-		return mark;
+		return { .running = coordinator.installed,
+			.revision = coordinator.markRevision.load(std::memory_order_acquire),
+			.adoptedVariables = coordinator.markAdoptedVariables.load(std::memory_order_acquire),
+			.takenVariables = coordinator.markTakenVariables.load(std::memory_order_acquire) };
 	}
 }

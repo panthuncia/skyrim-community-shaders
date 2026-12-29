@@ -1,5 +1,4 @@
-// Advanced Skin's per-geometry material for DCLF draws. A table of material rows is a frame row set read at t38, and each
-// actor-owned slot's shading row names its row. Captured on the game thread, in the game half, through Skin's own resolve.
+// Advanced Skin's material table: a frame row set whose row each actor-owned slot's shading row names. Captured in the game half.
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
@@ -28,7 +27,6 @@
 
 #include <winrt/base.h>
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/Skin.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
@@ -122,32 +120,23 @@ namespace DCLF::Integrations::AdvancedSkin
 		}
 
 		/** @brief KeyOf from a surface record: the same fields and the owner, no engine read. */
-		SurfaceKey KeyOf(RE::BSGeometry* a_geometry, const Skin::SurfaceInputs& a_inputs, bool a_active)
+		SurfaceKey KeyOf(RE::BSGeometry* a_geometry, const Skin::SurfaceInputs& a_inputs)
 		{
-			SurfaceKey key{ .geometry = a_geometry, .active = a_active };
-			if (!a_active || !a_geometry)
-				return key;
-			key.parent = a_inputs.parent;
-			key.property = a_inputs.property;
-			key.alpha = a_inputs.alpha;
-			key.blending = a_inputs.blending;
-			if (!a_inputs.property)
-				return key;
-			key.flags = a_inputs.flags;
-			key.material = a_inputs.material;
-			if (a_inputs.compatible) {
-				key.textureSet = a_inputs.textureSet;
-				key.diffuse = a_inputs.diffuse;
-				key.normal = a_inputs.normal;
-				key.owner = a_inputs.owner;
-			}
-			return key;
+			return { .geometry = a_geometry,
+				.property = a_inputs.property,
+				.material = a_inputs.material,
+				.textureSet = a_inputs.textureSet,
+				.diffuse = a_inputs.diffuse,
+				.normal = a_inputs.normal,
+				.parent = a_inputs.parent,
+				.alpha = a_inputs.alpha,
+				.flags = a_inputs.flags,
+				.owner = a_inputs.owner,
+				.blending = a_inputs.blending,
+				.active = true };
 		}
 
-		/**
-		* @brief The actor family's surface sampler: a geometry's surface record, made where its actor's record is made.
-		* The previous record is kept while its keys and owner hold, so the texture keys are built only when something changed.
-		*/
+		/** @brief A geometry's surface record, made with its actor's. The previous one stays while its keys and owner hold. */
 		std::shared_ptr<const void> SampleSurface(RE::BSGeometry& a_geometry, const std::shared_ptr<const void>& a_previous)
 		{
 			Skin::SurfaceInputs keys;
@@ -170,8 +159,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			std::array<ID3D11ShaderResourceView*, 3> views{};
 			SurfaceKey key;
 			std::uint64_t revision = 0;  // Skin::MaterialRevision at the last resolve
-			// The actor family: the slot's geometry keyed under its actor, so the actor's records hold every actor-owned
-			// surface (head parts and settled items are not FrameValues movers). Held while keyed.
+			// The slot's geometry, keyed under its actor so that the actor's records also hold what is no FrameValues mover, such as head parts.
 			RE::NiPointer<RE::BSGeometry> keyed;  // holder: DCLF.AdvancedSkin.KeyedSlots
 			const void* keyedActor = nullptr;
 			std::uint64_t keyedGeneration = 0;  // WriterPublish::IndexGeneration at the key: a Clear since dropped it
@@ -188,22 +176,19 @@ namespace DCLF::Integrations::AdvancedSkin
 			std::uint64_t rowZeroRevision = ~0ull;
 			std::unordered_map<ID3D11ShaderResourceView*, MaterialViewBinding> views;
 			org::OwnedDescriptorBinding sampler;
-			// Row 0 is the disabled profile, which a slot with no skin surface names. It is never freed.
+			// Row 0 is the disabled profile and is never freed.
 			std::vector<MaterialTableEntry> table = std::vector<MaterialTableEntry>(1);
 			Api::FreeRows freeRows;
 			std::unordered_map<MaterialRow, std::uint32_t, MaterialRowHash, MaterialRowEqual> rowIndex;
 			std::vector<MaterialSlotState> slots;
 			std::vector<std::uint32_t> members;
-			// Rows no kick handed over yet, and the most rows named. The table never shrinks.
-			std::vector<std::pair<std::uint32_t, MaterialRow>> unsent;
-			std::uint32_t rows = 1;
-			// The slots are walked again only when NPCs may have changed (a lane step), a slot joined or waits for a view, Skin's
-			// revision changed, or a texture moved. Between lane steps only the player changes, and its new surfaces join.
+			std::vector<std::pair<std::uint32_t, MaterialRow>> unsent;  // rows no kick handed over yet
+			// What makes the capture walk the slots again. Between lane steps only the player changes, and its new surfaces join.
 			Snapshot::LaneStep npcGeneration;
 			std::uint64_t walkedRevision = ~0ull;
 			std::uint32_t walkedAt = 0;  // the capture of the last walk
-			bool pending = true;
-			bool rebound = false;  // a reply gave a view already bound another binding, or the reply is stale: every slot resolves again
+			bool pending = true;         // a slot joined or waits for a view
+			bool rebound = false;        // a view that was bound got another binding, so every slot resolves again
 		};
 
 		MaterialState& SkinMaterialState()
@@ -225,7 +210,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			auto& entry = a_state.table[a_row];
 			if (--entry.users)
 				return;
-			// The row keeps its bytes until no render can draw a slot that named it. Puts already made keep their owners until the GPU is done.
+			// The row keeps its bytes until no render can draw a slot that named it, and the puts made so far keep their owners.
 			a_state.rowIndex.erase(entry.row);
 			entry.owners.reset();
 			a_state.freeRows.Release(a_row);
@@ -259,8 +244,7 @@ namespace DCLF::Integrations::AdvancedSkin
 				return;
 			a_slot.keyed = RE::NiPointer(a_geometry);
 			RE::FormID actorID = 0;
-			// The nearest reference above the geometry names its owner. A detached node can outlive its reference, so only attached
-			// nodes are asked (ReferenceOf).
+			// The owner is the nearest reference above. A detached node can outlive its reference, so ReferenceOf asks attached ones only.
 			for (const RE::NiAVObject* at = a_geometry; at; at = at->parent)
 				if (const auto* owner = SceneRenderer::Engine::Lifetime::ReferenceOf(*at)) {
 					if (owner->GetFormType() == RE::FormType::ActorCharacter)
@@ -382,7 +366,6 @@ namespace DCLF::Integrations::AdvancedSkin
 			entry.owners = GpuTextures::Get().Seal(std::move(a_owners));
 			a_state.rowIndex.emplace(a_row, index);
 			a_state.unsent.emplace_back(index, a_row);
-			a_state.rows = std::max(a_state.rows, index + 1);
 			return index;
 		}
 
@@ -406,7 +389,6 @@ namespace DCLF::Integrations::AdvancedSkin
 					row.descriptors[i] = binding->index + 1;
 					owners.push_back(binding->owner);
 				} else {
-					// A failed import is settled: the slot keeps drawing without it and is not resolved again for it.
 					if (const auto it = a_state.views.find(material.views[i].get()); it == a_state.views.end() || !it->second.failed)
 						a_slot.complete = false;
 					if (i < 2)
@@ -479,8 +461,7 @@ namespace DCLF::Integrations::AdvancedSkin
 					recorded = published ? static_cast<const Skin::SurfaceInputs*>(published->surface.get()) : nullptr;
 					++(recorded ? fromRecord : noRecord);
 				}
-				// Skin's resolve is the capture's cost. A slot keeps its row while its key and Skin's revision hold.
-				const auto key = recorded ? KeyOf(mesh, *recorded, active) : KeyOf(mesh, active);
+				const auto key = recorded ? KeyOf(mesh, *recorded) : KeyOf(mesh, active);
 				const bool refresh = state.captures - slot.resolvedAt >= kSkinRefreshCaptures;
 				if (slot.kept && slot.complete && !slot.force && !resolveAll && !refresh && slot.revision == revision && slot.key == key)
 					continue;
@@ -520,19 +501,20 @@ namespace DCLF::Integrations::AdvancedSkin
 		// The producers run one at a time in frame order.
 		KeptWholeArray<MaterialRow> producedRows;
 
-		// Game half: the material rows made so far, posted to the revisions on the render thread. The rows only grow.
+		// The rows made so far, from the game half to postRows on the render thread. They only grow.
 		std::atomic<std::uint32_t> materialRows{ 0 };
 
-		// Game half, at the sampling kick, after this frame's capture: every row made since the last kick.
+		// After this frame's capture: every row made since the last kick.
 		Api::FrameValueInput KickMaterials(const Api::FrameRowSetKick&)
 		{
 			DCLF_ZONE("CS.DCLF.FV.Kick.SkinMaterials");
 			auto& state = SkinMaterialState();
-			materialRows.store(static_cast<std::uint32_t>(state.rows), std::memory_order_release);
+			const auto count = static_cast<std::uint32_t>(state.table.size());
+			materialRows.store(count, std::memory_order_release);
 			if (!state.unsent.empty())
-				return { std::make_shared<const MaterialTableInput>(MaterialTableInput{ std::exchange(state.unsent, {}), state.rows }) };
-			if (!idleTable || idleTable->count != state.rows)
-				idleTable = std::make_shared<const MaterialTableInput>(MaterialTableInput{ {}, state.rows });
+				return { std::make_shared<const MaterialTableInput>(MaterialTableInput{ std::exchange(state.unsent, {}), count }) };
+			if (!idleTable || idleTable->count != count)
+				idleTable = std::make_shared<const MaterialTableInput>(MaterialTableInput{ {}, count });
 			return { idleTable };
 		}
 
@@ -541,25 +523,19 @@ namespace DCLF::Integrations::AdvancedSkin
 			a_producer.BeginBuild(producedRows);
 			auto& rows = producedRows.Mutable();
 			const auto* input = a_producer.Input<MaterialTableInput>();
-			const std::uint32_t count = input ? input->count : 0u;
-			if (rows.size() < count) {
-				const std::size_t first = rows.size();
-				rows.resize(count, MaterialRow{});
-				producedRows.MarkRange(first, count - first);
+			if (!input)
+				return;
+			if (const std::size_t first = rows.size(); first < input->count) {
+				rows.resize(input->count, MaterialRow{});
+				producedRows.MarkRange(first, input->count - first);
 			}
-			if (input)
-				for (const auto& [at, row] : input->rows) {
-					if (at >= rows.size())
-						continue;
-					rows[at] = row;
-					producedRows.Mark(at);
-				}
+			for (const auto& [at, row] : input->rows) {
+				rows[at] = row;
+				producedRows.Mark(at);
+			}
 		}
 
-		void SendMaterials(Api::FrameRowSetProducer& a_producer)
-		{
-			a_producer.Send(producedRows);
-		}
+		void SendMaterials(Api::FrameRowSetProducer& a_producer) { a_producer.Send(producedRows); }
 
 		void SelectMaterialTable(Api::FrameBindingSelect& a_select)
 		{
@@ -579,26 +555,22 @@ namespace DCLF::Integrations::AdvancedSkin
 	{
 		materialPool = a_context.RegisterFrameRowSet(
 			{ .name = "skin-materials", .stride = sizeof(MaterialRow), .kick = &KickMaterials, .sample = &SampleMaterials, .send = &SendMaterials, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; }, .postRows = [] { return materialRows.load(std::memory_order_acquire); } });
-		a_context.RegisterFrameBinding({ .name = "skin materials SRV", .textureRegister = kMaterialTableRegister, .select = &SelectMaterialTable });
+		a_context.RegisterFrameBinding({ .name = "skin materials SRV", .textureRegister = 38, .select = &SelectMaterialTable });
 		// Actor-owned surfaces only. A skin surface no actor owns keeps row 0 (skin off).
 		a_context.RegisterShadingField({ .name = "skin material", .field = Api::ShadingRowField::SkinMaterial, .members = Api::EntryClass::ActorOwned, .membership = &MaterialMembership, .capture = &CaptureMaterials, .rowsOf = materialPool, .rowWord = 0 });
-		// SkinPerGeometry (b7), bound per draw. DCLF's draws take it from the shading row and the material table instead.
+		// DCLF's draws take SkinPerGeometry from the shading row and the material table instead.
 		a_context.DeclarePerDrawBuffer({ .name = "SkinPerGeometry", .stage = Api::ShaderStage::Pixel, .constantRegister = kSkinPerGeometryRegister });
 		WriterPublish::SetSurfaceSampler(&SampleSurface);
 	}
 
 	namespace
 	{
-		// The slots are the game half's: the capture joins and drops them.
 		[[maybe_unused]] const bool g_skinMaterialHolders = Snapshot::Holders::Register({ .name = "DCLF.AdvancedSkin.KeyedSlots",
 			.bound = Snapshot::Holders::Bound::Record,
 			.side = Snapshot::Holders::Side::Game,
 			.count = [] {
-				const auto& state = SkinMaterialState();
-				std::size_t keyed = 0;
-				for (const auto& slot : state.slots)
-					keyed += slot.keyed ? 1 : 0;
-				return Snapshot::Holders::Count{ .items = keyed };
+				const auto keyed = std::ranges::count_if(SkinMaterialState().slots, [](const MaterialSlotState& a_slot) { return a_slot.keyed != nullptr; });
+				return Snapshot::Holders::Count{ .items = static_cast<std::size_t>(keyed) };
 			},
 			.holds = "an actor-owned surface's material slot keyed under its actor: it holds the slot's geometry" });
 	}

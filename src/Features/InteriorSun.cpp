@@ -189,10 +189,11 @@ void InteriorSun::Capture(Snapshot::Builder& a_builder)
 	globals::features::interiorSun.UpdateInteriorShadowDistance(block.cellHasSun && Util::IsInterior());
 }
 
-void InteriorSun::EarlyPrepass()
+void InteriorSun::BeginRender()
 {
+	const auto& snapshot = Snapshot::Current();
 	const Block* frame = Snapshot::CurrentBlock<Block>();
-	isInteriorWithSun = frame && frame->cellHasSun;
+	isInteriorWithSun = frame && frame->cellHasSun && !snapshot->menus.main;
 }
 
 bool InteriorSun::CellHasSun(const RE::TESObjectCELL* cell)
@@ -221,20 +222,8 @@ RE::TESWorldSpace* InteriorSun::disableInteriorSun = [] {
 	return noShadows;
 }();
 
-RE::BSEventNotifyControl InteriorSun::MenuOpenCloseEventHandler::ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*)
-{
-	if (a_event->menuName == RE::MainMenu::MENU_NAME) {
-		if (a_event->opening)
-			globals::features::interiorSun.isInteriorWithSun = false;
-	}
-
-	return RE::BSEventNotifyControl::kContinue;
-}
-
 void InteriorSun::UpdateInteriorShadowDistance(bool a_sunlitInterior)
 {
-	if (!gInteriorShadowDistance || !gShadowDistance)
-		return;
 	const float distance = settings.InteriorShadowDistance.Adopted();
 	if (*gInteriorShadowDistance == distance && (!a_sunlitInterior || *gShadowDistance == distance))
 		return;

@@ -1,25 +1,15 @@
 // A geometry slot freed and given to another mesh can get the old index buffer's address back from the device. A view set resolved
 // against the old mesh must not draw from the slot's new pool range then.
-
+#include "Check.h"
 #include "SceneRenderer/Render/Direct/IndexContents.h"
 
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <span>
 #include <vector>
 
 namespace
 {
 	constexpr std::uint32_t kNoRange = ~0u;
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "IndexContentsTests: %s\n", a_what);
-		std::abort();
-	}
 
 	struct Geometry
 	{
@@ -69,5 +59,4 @@ int main()
 	Require(firsts == std::vector<std::uint32_t>{ 0, kNoRange, kNoRange, kNoRange }, "the old set's draw waits, and a slot it never knew draws nothing");
 
 	Require(Firsts(after, after, firsts) == 0 && firsts[1] == 100, "a set resolved against the new mesh draws it");
-	return 0;
 }

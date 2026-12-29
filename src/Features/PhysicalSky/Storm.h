@@ -66,7 +66,6 @@ struct CloudStormData
 };
 static_assert(sizeof(CloudStormParcel) == 112 && sizeof(CloudStormData) == 1840 && offsetof(CloudStormData, msCalibration) == 112 && offsetof(CloudStormData, parcels) == 896);
 
-/// The placed storms and their motion.
 struct CloudStormSet
 {
 	struct WindState
@@ -79,7 +78,7 @@ struct CloudStormSet
 	std::vector<CloudStormData> active;
 	std::vector<WindState> wind;
 	float2 altitude = {};
-	/// Counts the changes that cloud history does not survive.
+	// Counts the changes that cloud history does not survive.
 	uint64_t revision = 0;
 
 	void UpdateMotion(double time, double previousTime, float2 lowWind, float2 highWind, float lowWindAltitude, float highWindAltitude);
@@ -100,33 +99,35 @@ private:
 /// World-placed storm instances and supercell NDF generation.
 struct CloudStormManager
 {
-	/// What the active storms hide of the engine's sky. Built whole on the render side and never changed, so the culls
-	/// (the game thread's shadow cull) can hold one while the next is built. The render side names references by form id; the
-	/// game side looks them up (PhysicalSky::ResolveSkyReplacement), so the render side never reads the form table.
+	// What the active storms hide of the engine's sky and world. It never changes once built, so the sky's capture and the scene lane
+	// may hold it. The render side names references by form id, and the game side looks them up (PhysicalSky::ResolveSkyReplacement).
 	struct Replacement
 	{
 		std::vector<RE::FormID> referenceIds;
-		std::vector<RE::TESObjectREFR*> references;  // referenceIds' references, filled on the game side
+		std::vector<RE::TESObjectREFR*> references;  // filled on the game side
 		std::vector<RE::BSFixedString> nodes;
 		std::vector<std::string> textures;
 		bool Replaces(const RE::BSGeometry* geometry) const;
+		// For a reader that has an object's records instead of the object. Any thread.
+		bool NamesNode(const RE::BSFixedString& name) const { return std::ranges::find(nodes, name) != nodes.end(); }
+		bool NamesReference(RE::FormID formID) const { return formID && std::ranges::find(referenceIds, formID) != referenceIds.end(); }
+		bool NamesTexture(std::string_view path) const;
 	};
 
 	/// Reads the instance files on a worker. The last instances stay until then.
 	void LoadInstances();
 	/// Applies the resolved scene selection and advances interrupted or instantaneous transitions.
-	void Update(NdfTextureManager& textures, const CloudTexture& pattern, uint64_t noiseRevision,
+	void Update(TextureManager& textures, const CloudTexture& pattern, uint64_t noiseRevision,
 		const std::string& worldspace, bool enabled, const SceneBlend& selection, double time, float transitionSeconds);
 	/// Rebuilds instance scattering calibration only when albedo or phase changes.
 	void UpdateLighting(float dropletDiameter);
 	void DrawSettings();
 	/// Edits the Supercell selection for the scene armed in Scene Manager.
 	void DrawSceneSettings();
-	/// The active storms' replacement, none without one. Render side.
+	// Null without an active storm.
 	std::shared_ptr<const Replacement> CurrentReplacement() const { return replacement; }
 	CloudStormSet& Storms() { return storms; }
 	const CloudStormSet& Storms() const { return storms; }
-	/// Counts the sets of maps made (CloudMapSets).
 	uint64_t MapSet() const { return mapSet; }
 	CloudTexture Height() const { return height; }
 	CloudTexture Modeling() const { return modeling; }
@@ -138,7 +139,6 @@ private:
 		std::string error;
 	};
 	static InstanceFiles ReadInstances();
-	/// Applies the instance files a worker read.
 	void TakeInstances();
 	std::map<std::string, CloudStormSettings> instances;
 	std::string selected, error;

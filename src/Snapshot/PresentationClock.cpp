@@ -1,4 +1,3 @@
-// The presentation clocks: one per source of motion, mapping source time to wall time from arrivals. See PresentationClock.h.
 
 #include "Snapshot/PresentationClock.h"
 
@@ -26,7 +25,7 @@ namespace Snapshot::PresentationClock
 			return std::chrono::duration<double>(a_time.time_since_epoch()).count();
 		}
 
-		/** @brief The render side's clocks. Render owner, except the stats. */
+		/** @brief Render owner, except the atomics. */
 		struct State
 		{
 			std::array<Source, kClocks> sources{};
@@ -34,11 +33,10 @@ namespace Snapshot::PresentationClock
 			std::uint64_t mainId = 0, laneId = 0;
 			bool inactive = true;
 			float cameraAlpha = 1.0f;
-			// Game time on the main clock: each adopted snapshot's game seconds and its previous snapshot's, by capture time.
+			// Each adopted snapshot's game seconds and its previous snapshot's, by capture time on the main clock.
 			Presented<double, ClockTraits, 4> gameClock;
 			std::uint64_t gameClockId = 0;  // the newest snapshot id fed to it
 			std::atomic<std::uint64_t> resets{ 0 };
-			// Copies for other threads.
 			std::array<std::atomic<double>, kClocks> periodMs{}, marginMs{}, delayMs{};
 			std::array<std::atomic<std::uint64_t>, kClocks> samples{}, anchors{}, lateRenders{};
 			std::array<std::atomic<float>, kClocks> alpha{};
@@ -52,7 +50,6 @@ namespace Snapshot::PresentationClock
 			return state;
 		}
 
-		/** @brief The setting, and how many entries each blend holds. Any thread. */
 		struct Settings
 		{
 			std::atomic<bool> setting{ true };
@@ -65,7 +62,6 @@ namespace Snapshot::PresentationClock
 			return settings;
 		}
 
-		/** @brief CS_MOTION_INTERP's value when set: 1 on, 0 off. Read once. */
 		std::optional<bool> Override()
 		{
 			static const std::optional<bool> value = []() -> std::optional<bool> {
@@ -76,11 +72,7 @@ namespace Snapshot::PresentationClock
 			return value;
 		}
 
-		/** @brief One delay for both clocks: without the lane, every update steps everything. */
-		bool OneClock()
-		{
-			return Simulation::Running() == Simulation::Variant::EngineUpdate;
-		}
+		bool OneClock() { return Simulation::Running() == Simulation::Variant::EngineUpdate; }
 
 		void Publish(State& a_state)
 		{
@@ -100,34 +92,19 @@ namespace Snapshot::PresentationClock
 
 	bool Available()
 	{
-		// Lockstep renders each update once, right after it: there is nothing to blend between.
+		// Lockstep renders each update right after it, so there is nothing to blend between.
 		return !RenderGraph::Mode::Lockstep();
 	}
 
-	bool Setting()
-	{
-		return GetSettings().setting.load(std::memory_order_relaxed);
-	}
+	bool Setting() { return GetSettings().setting.load(std::memory_order_relaxed); }
 
-	void SetSetting(bool a_on)
-	{
-		GetSettings().setting.store(a_on, std::memory_order_relaxed);
-	}
+	void SetSetting(bool a_on) { GetSettings().setting.store(a_on, std::memory_order_relaxed); }
 
-	bool Overridden()
-	{
-		return Override().has_value();
-	}
+	bool Overridden() { return Override().has_value(); }
 
-	bool Effective()
-	{
-		return Override().value_or(Setting());
-	}
+	bool Effective() { return Override().value_or(Setting()); }
 
-	bool LatchCapture()
-	{
-		return Available() && Effective();
-	}
+	bool LatchCapture() { return Available() && Effective(); }
 
 	void NoteHeld(Held a_kind, std::uint64_t a_count)
 	{
@@ -142,25 +119,14 @@ namespace Snapshot::PresentationClock
 
 	float Frame::Alpha(Clock a_clock, double a_from, double a_to) const
 	{
-		if (!active)
-			return 1.0f;
-		return PairAlpha(present[static_cast<std::size_t>(a_clock)], a_from, a_to);
+		return active ? PairAlpha(present[static_cast<std::size_t>(a_clock)], a_from, a_to) : 1.0f;
 	}
 
-	double MainTime(const FrameSnapshot& a_snapshot)
-	{
-		return MainTime(GameCameraAccess::Sample(a_snapshot));
-	}
+	double MainTime(const FrameSnapshot& a_snapshot) { return MainTime(GameCameraAccess::Sample(a_snapshot)); }
 
-	double MainTime(const CameraSample& a_sample)
-	{
-		return static_cast<double>(a_sample.timeNs) * 1e-9;
-	}
+	double MainTime(const CameraSample& a_sample) { return static_cast<double>(a_sample.timeNs) * 1e-9; }
 
-	double LaneTime(const Simulation::Publication::Step& a_step)
-	{
-		return a_step.time;
-	}
+	double LaneTime(const Simulation::Publication::Step& a_step) { return a_step.time; }
 
 	void BeginRender(const FrameSnapshot& a_snapshot, bool a_historyBreak)
 	{
@@ -169,7 +135,6 @@ namespace Snapshot::PresentationClock
 		auto& main = state.sources[static_cast<std::size_t>(Clock::Main)];
 		auto& lane = state.sources[static_cast<std::size_t>(Clock::Lane)];
 		state.cameraAlpha = 1.0f;
-		// The adopted snapshot's setting: a change takes effect at the first render of the snapshot that carries it.
 		const bool enabled = a_snapshot.motionInterp;
 		frame.enabled = enabled;
 		if (state.lastEnabled.exchange(enabled ? 1 : 0, std::memory_order_relaxed) != (enabled ? 1 : 0))
@@ -179,7 +144,6 @@ namespace Snapshot::PresentationClock
 		// An update that closed a pausing menu holds the paused camera. Fed as the first sample, it would stay on screen for the whole delay.
 		const bool world = a_snapshot.kind == FrameKind::World && a_snapshot.gameRan && GameCameraAccess::Sample(a_snapshot).valid;
 		if (!enabled || !world || a_historyBreak) {
-			// One reset for a run of inactive renders.
 			if (!state.inactive) {
 				state.inactive = true;
 				++frame.epoch;
@@ -192,7 +156,6 @@ namespace Snapshot::PresentationClock
 			state.gameClockId = 0;
 			frame.snapshot = a_snapshot.id;
 			frame.gameTime = a_snapshot.gameTime;
-			// A break's own snapshot is the first sample after it.
 			if (enabled && world) {
 				state.mainId = a_snapshot.id;
 				main.Feed(MainTime(a_snapshot), Seconds(a_snapshot.published), 1);
@@ -228,7 +191,8 @@ namespace Snapshot::PresentationClock
 			if (source.have && frame.present[c] > source.newest)
 				++source.lateRenders;
 		}
-		// Game time: the previous snapshot's game seconds (less this one's step) at its capture, then this one's.
+		// The previous snapshot's game seconds are this one's less its step.
+
 		auto& clock = state.gameClock;
 		if (const auto& previous = GameCameraAccess::PreviousSample(a_snapshot); previous.valid && previous.timeNs && previous.id > state.gameClockId)
 			clock.Push(MainTime(previous), a_snapshot.gameTime - a_snapshot.gameDelta);
@@ -244,10 +208,7 @@ namespace Snapshot::PresentationClock
 		Publish(state);
 	}
 
-	const Frame& Current()
-	{
-		return Get().frame;
-	}
+	const Frame& Current() { return Get().frame; }
 
 	double GameTime(const FrameSnapshot& a_snapshot)
 	{
@@ -264,38 +225,27 @@ namespace Snapshot::PresentationClock
 		return step;
 	}
 
-	void NoteCameraAlpha(float a_alpha)
-	{
-		Get().cameraAlpha = a_alpha;
-	}
+	void NoteCameraAlpha(float a_alpha) { Get().cameraAlpha = a_alpha; }
 
-	float CameraAlpha()
-	{
-		return Get().cameraAlpha;
-	}
+	float CameraAlpha() { return Get().cameraAlpha; }
 
 	Stats GetStats(Clock a_clock)
 	{
 		const auto& state = Get();
 		const auto c = static_cast<std::size_t>(a_clock);
-		Stats stats;
-		stats.periodMs = state.periodMs[c].load(std::memory_order_relaxed);
-		stats.marginMs = state.marginMs[c].load(std::memory_order_relaxed);
-		stats.delayMs = state.delayMs[c].load(std::memory_order_relaxed);
-		stats.samples = state.samples[c].load(std::memory_order_relaxed);
-		stats.anchors = state.anchors[c].load(std::memory_order_relaxed);
-		stats.lateRenders = state.lateRenders[c].load(std::memory_order_relaxed);
-		stats.alpha = state.alpha[c].load(std::memory_order_relaxed);
-		return stats;
+		const auto load = [c](const auto& a_values) { return a_values[c].load(std::memory_order_relaxed); };
+		return {
+			.periodMs = load(state.periodMs),
+			.marginMs = load(state.marginMs),
+			.delayMs = load(state.delayMs),
+			.alpha = load(state.alpha),
+			.samples = load(state.samples),
+			.anchors = load(state.anchors),
+			.lateRenders = load(state.lateRenders),
+		};
 	}
 
-	std::uint64_t Resets()
-	{
-		return Get().resets.load(std::memory_order_relaxed);
-	}
+	std::uint64_t Resets() { return Get().resets.load(std::memory_order_relaxed); }
 
-	bool Active()
-	{
-		return Get().active.load(std::memory_order_relaxed);
-	}
+	bool Active() { return Get().active.load(std::memory_order_relaxed); }
 }

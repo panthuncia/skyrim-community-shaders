@@ -1,5 +1,4 @@
-// The coordinator's event intake on the scene lane. CollectEvents drains every queue into the pass's batch, ApplyEvents applies
-// it with the mirror first, and the retired batch goes back through the retirement chain.
+// The event intake on the scene lane: CollectEvents drains every queue into the pass's batch, and ApplyEvents applies it, the mirror first.
 
 #include "Internal.h"
 #include "SceneRenderer/EngineAccess/Capture/HiddenSweep.h"
@@ -49,26 +48,24 @@ namespace SceneRenderer::Scene
 	struct Coordinator::BatchIndex
 	{
 		std::vector<SceneTracker::Event*> structural;      // head's attach and detach events, not mirror-only, in order
-		std::vector<const SceneCapture::Records*> leaves;  // both heads' captures and leaf updates' records, in order
-		bool sawDetach = false;                            // one of structural is a detach
+		std::vector<const SceneCapture::Records*> leaves;  // the records of both heads' captures and leaf updates, in order
+		bool sawDetach = false;
 	};
 
 	std::shared_ptr<Coordinator::EventBatch> Coordinator::CollectEvents()
 	{
 		DCLF_ZONE("CS.DCLF.Scene.CollectEvents");
-		// Each queue is drained only to where it stands now, so a pass always ends. The frame's posts were taken before, so every
-		// event older than its capture is in this batch or an earlier one.
+		// Each queue is drained only to where it stands now, so a pass always ends. The frame's posts were taken before, so every event older
+		// than its capture is in this batch or an earlier one.
 		auto& tracker = SceneTracker::Get();
-		// During a load the batch applies as usual. Only the pacing differs, one pass a Present and frame start.
+		// During a load only the pacing differs, one pass a Present and frame start.
 		if (channels.loadingSeen.load(std::memory_order_acquire))
 			++pumpStats.loading;
 		DCLF::Diagnostics::Notify(DCLF::Diagnostics::EventsCollecting{ *this });
 		auto batch = std::make_shared<EventBatch>();
-		// A throw hands the batch and its engine references to the engine lane, never destroys it here.
 		BatchUnwindGuard unwindGuard(batch);
 		batch->floor = SceneCapture::SequenceFloor();
 		batch->heldDetachRounds = SceneTracker::HeldDetachRounds();
-		// Only pointer moves here, each queue in push order.
 		auto* drained = ChangeOrder::Drain(
 			[&] {
 				DrainChannels(batch->channelKeys);
@@ -106,7 +103,7 @@ namespace SceneRenderer::Scene
 
 	namespace
 	{
-		/** @brief The values of a material's capture that its properties' records cache. */
+		/** @brief The values its properties' records cache. */
 		SceneMirror::MaterialValues RecordValuesOf(const MaterialPort::HeldSnapshot& a_held)
 		{
 			constexpr std::size_t kMaterialAlpha = offsetof(RE::BSLightingShaderMaterialBase, materialAlpha);
@@ -141,11 +138,11 @@ namespace SceneRenderer::Scene
 				HandBackHeld(std::move(a_held));
 				return;
 			}
-			// RaceMenu stores an overlay's alpha straight into its material with no engine setter, and gives the same material another
-			// texture set. The attach that names the material can still be to come, so the mirror keeps the values for it.
+			// RaceMenu stores an overlay's alpha straight into its material, and gives the same material another texture set. The attach that names
+			// the material can still be to come, so the mirror keeps the values for it.
 			mirror.WriteMaterial(material, RecordValuesOf(*a_held));
-			// A capture equal to the held one changes no record. One whose frame-owned bytes alone moved is only counted while a feature
-			// patches them every frame. Unpatched, those bytes belong to the record, so it is rewritten.
+			// A capture whose frame-owned bytes alone moved is only counted while a feature patches them every frame. Unpatched, those bytes belong
+			// to the record, so it is rewritten.
 			auto change = MaterialPort::SnapshotChange::Fields;
 			if (entry.held)
 				change = MaterialPort::SnapshotChangeOf(entry.held->snapshot, a_held->snapshot);
@@ -160,7 +157,7 @@ namespace SceneRenderer::Scene
 				++s.deduped;
 				if (change == MaterialPort::SnapshotChange::Transforms) {
 					++s.transformsOnly;
-					// The frame values read the material's frame buffer, so there is nothing to follow.
+					// The frame values read the material's frame buffer.
 					if (materialDependents.contains(material))
 						++materialRecordStats.transformsWatched;
 				}
@@ -181,8 +178,8 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::LetGoUnnamedMaterials(std::uint64_t a_floor)
 	{
-		// A capture is held while a mirror property names its material. One no property names yet is kept until every event numbered
-		// before it is applied (a_floor), since such an event can name the material and bring an older capture.
+		// Held while a mirror property names its material. One that none names yet is kept until every event numbered before it is applied
+		// (a_floor), since such an event can name the material and bring an older capture.
 		auto& s = materialSnapshotStats;
 		for (const void* material : mirror.TakeMaterialsLetGo())
 			materialsUnnamed.insert(static_cast<const RE::BSShaderMaterial*>(material));  // lifetime-ok: a key
@@ -222,7 +219,6 @@ namespace SceneRenderer::Scene
 		BatchIndex index;
 		ApplyMirrorEvents(*batch, index);
 
-		// A detach forces the category refresh, since it can take a category node the signature cannot see go.
 		RefreshBatchCategories(index);
 		ApplyAttachDetach(index);
 
@@ -253,8 +249,7 @@ namespace SceneRenderer::Scene
 		}
 		// Its events hold detached subtrees a published table may still name, so it is retired through the chain.
 		if (batch->head) {
-			// Its events' references go to the batch's references, in their order. The events hold no engine reference after that, so
-			// their memory, a cell's teardown at once, goes on a worker.
+			// The events hold no engine reference once theirs move to the batch, so their memory, a cell's teardown at once, goes on a worker.
 			auto& retiring = retirement.Open();
 			auto* const events = std::exchange(batch->head, nullptr);
 			for (auto* event = events; event; event = event->next) {
@@ -289,8 +284,8 @@ namespace SceneRenderer::Scene
 	void Coordinator::ApplyAttachDetach(const BatchIndex& a_index)
 	{
 		DCLF_SCENE_PART(AttachDetach, "CS.DCLF.Scene.AttachDetach");
-		// The engine moves objects between containers by detach plus attach, so a detach leaves only if nothing reattached the geometry by the batch's end.
-		// Prepare the attaches' subtrees first, then merge each at its event. Event order matters only to the merges.
+		// The engine moves objects by detach plus attach, so a detach leaves only if nothing reattached the geometry by the batch's end. The
+		// attaches' subtrees are prepared first, then each is merged at its event, since only the merges need the order.
 		std::vector<std::pair<RE::NiAVObject*, SubtreeSource>> attached;
 		if (!categoryNodes.empty())
 			for (const auto* event : a_index.structural)
@@ -336,7 +331,7 @@ namespace SceneRenderer::Scene
 	void Coordinator::ApplyDetaches(const std::vector<RE::BSGeometry*>& a_detached)
 	{
 		DCLF_ZONE("CS.DCLF.Scene.Detaches");
-		// Tracked again within two frames of its detach means a detach and attach split across passes. A load's moves are not counted.
+		// Tracked again within two frames means a detach and attach split across passes. A load's moves are not counted.
 		for (auto it = erasedByDetach.begin(); it != erasedByDetach.end();)
 			it = sceneFrame - it->second > 2 ? erasedByDetach.erase(it) : std::next(it);
 		const bool noteSplits = !channels.loadingSeen.load(std::memory_order_acquire) && !LoadHold::Active() && !LoadHold::MenuHeld();
@@ -361,7 +356,7 @@ namespace SceneRenderer::Scene
 			for (const auto& geometry : records->geometries)
 				if (const auto it = tracked.find(static_cast<RE::BSGeometry*>(const_cast<void*>(geometry.key))); it != tracked.end()) {
 					HoldProperties(it->second);
-					// Evaluated while the mirror had no record. A record that changed is FollowRecordChanges'.
+					// A record that changed is FollowRecordChanges'.
 					if (std::exchange(it->second.leafWaiting, false)) {
 						it->second.candidateFrame = 0;
 						pendingEvaluation.push_back(it->first);
@@ -372,7 +367,6 @@ namespace SceneRenderer::Scene
 
 	namespace
 	{
-		// What a changed record field makes stale in the entries that read the record.
 		enum RecordDependents : std::uint8_t
 		{
 			kNothing = 0,
@@ -380,7 +374,7 @@ namespace SceneRenderer::Scene
 			kBinding = 1u << 1,         // its descriptors and slots, for a field the kept binding is not compared by (MemberBindingStands)
 			kShadingRow = 1u << 2,      // the property's row and the objects' extras (MaterialWrites::NoteShading)
 		};
-		// By field bit, as the records number them. Every field has a line, and a new one needs its own.
+		// By field bit, as the records number them. Every field needs its line.
 		constexpr std::array<std::uint8_t, SceneCapture::GeometryRecord::kFieldCount> kGeometryFieldDependents{
 			kClassification | kBinding,  // type
 			kClassification,             // renderer
@@ -414,8 +408,8 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::FollowRecordChanges()
 	{
-		// The mirror compares what a capture or an update wrote with what it held, so no writer has to know which of its fields an entry
-		// was classified by. An entry not tracked yet, or not evaluated, reads the new record at its first evaluation.
+		// The mirror compares what a capture or an update wrote with what it held, so no writer has to know which of its fields an entry was
+		// classified by. An entry not evaluated yet reads the new record at its first evaluation.
 		DCLF_ZONE("CS.DCLF.Scene.RecordChanges");
 		auto follow = [&](RE::BSGeometry* a_geometry, std::uint8_t a_dependents) {
 			const auto it = tracked.find(a_geometry);
@@ -539,7 +533,7 @@ namespace SceneRenderer::Scene
 				a_mirror.MeshReleased(a_event.update.releasedMesh, a_event.update.sequence);
 				return;
 			}
-			// A fade node crossing 1 or changing its door byte changes its members' synthetic pass hint, so it goes in as a property event.
+			// A fade node crossing 1 or changing its door byte changes its members' synthetic pass hint.
 			using Node = SceneCapture::NodeRecord;
 			const void* fadeKey = nullptr;
 			bool fadingBefore = false;
@@ -553,8 +547,8 @@ namespace SceneRenderer::Scene
 					}
 			const auto* hidden = a_event.update.hiddenSite != ~0u ? std::get_if<SceneCapture::NodeRecord>(&a_event.update.record) : nullptr;
 			const CoordinatorHidden::BatchHidden hiddenEvent = hidden ? CoordinatorHidden::BatchHidden{ hidden->key, a_event.update.hiddenSite, (hidden->flags & 1u) != 0, a_event.update.sequence } : CoordinatorHidden::BatchHidden{};
-			// A skin update applies to every geometry on the skin. RaceMenu's overlays share their base's skin instance, so armour over a
-			// painted body hides the paint's partitions too. The entries follow the records that changed (FollowRecordChanges).
+			// A skin update applies to every geometry on the skin. RaceMenu's overlays share their base's skin instance, so armour over a painted
+			// body hides the paint's partitions too.
 			if (auto* skinUpdate = std::get_if<SceneCapture::GeometryRecord>(&a_event.update.record); skinUpdate && !skinUpdate->key && skinUpdate->skin) {
 				const auto sharers = a_mirror.GeometriesOfSkin(skinUpdate->skin);
 				a_mirror.UpdateTaking(a_event.update);
@@ -564,9 +558,8 @@ namespace SceneRenderer::Scene
 			}
 			const auto [type, key] = a_mirror.UpdateTaking(a_event.update);
 			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MirrorUpdateApplied{ type, key, a_event.update.fields });
-			// Entries named by a trait or skin input are classified again at the next delta walk, not polled every frame. So is a geometry
-			// whose renderer field changed alone (Extensions::PushPaletteUnitsUpdate): its geometry slot and palette block come from its
-			// palette units, which only a full write reads.
+			// Classified again at the next delta walk, not polled every frame. So is a geometry whose renderer field changed alone
+			// (Extensions::PushPaletteUnitsUpdate): only a full write reads the palette units its geometry slot and palette block come from.
 			if (key && type == RecordType::Node && (a_event.update.fields & (SceneCapture::NodeRecord::kControllers | SceneCapture::NodeRecord::kBody)))
 				a_mirrorMotionNodes.insert(key);
 			else if (key && type == RecordType::Geometry &&
@@ -645,14 +638,13 @@ namespace SceneRenderer::Scene
 	{
 		DCLF_ZONE("CS.DCLF.Scene.Mirror.HiddenSamples");
 		using Node = SceneCapture::NodeRecord;
-		// The nearest reference, for the log.
 		const auto formOf = [this](const Node* a_record) {
 			for (std::uint32_t depth = 0; a_record && depth < Engine::kMaxParentDepth; ++depth, a_record = mirror.Node(a_record->parent))  // lifetime-ok: the mirror's keys
 				if (a_record->formID)
 					return a_record->formID;
 			return std::uint32_t{ 0 };
 		};
-		// Every event numbered below the floor is applied by now, so a store that a hook reported is never taken for one that nobody saw.
+		// Every event numbered below the floor is applied by now, so a store a hook reported is never taken for one nobody saw.
 		while (auto* batch = HiddenSweep::Take(a_floor)) {
 			std::uint32_t differ = 0;
 			for (const auto& sample : batch->Samples()) {
@@ -687,9 +679,8 @@ namespace SceneRenderer::Scene
 				if (const auto sequence = mirror.LeftAfter(a_entry.ancestors, a_entry.sequence)) {
 					DetachFromMirror(root, sequence);
 				} else {
-					// The parent's own capture may be on its way: every one numbered before the floor has been applied, but a thread may
-					// still be between the engine's attach and its hook, which nothing here can see. It gets this many game updates to
-					// push. A wrong guess is counted (Miss::Unmirrored) and only has the attach captured again.
+					// The parent's own capture may be on its way: a thread may still be between the engine's attach and its hook, which nothing here can
+					// see. It gets this many game updates to push. A wrong guess is counted (Miss::Unmirrored) and only captures the attach again.
 					constexpr std::uint64_t kUpdatesForAHookInFlight = 2;
 					if (a_entry.sequence >= a_batch.floor || a_batch.heldDetachRounds < a_entry.round + kUpdatesForAHookInFlight)
 						return false;
@@ -700,7 +691,7 @@ namespace SceneRenderer::Scene
 							break;
 						missing = ancestor;
 					}
-					// With nothing above it recorded, its parentless root joins the world with the next category capture.
+					// Its parentless root joins the world with the next category capture.
 					if (!recorded)
 						return false;
 					Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::Unmirrored, missing);
@@ -715,10 +706,9 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::ListSwitchCatchUps(const EventBatch& a_batch, std::span<const void* const> a_letGo, std::span<const void* const> a_selected)
 	{
-		// NiSwitchNode::OnVisible brings a newly selected child up to date on the cull's thread. DCLF's culls stand in for it, so the game half does
-		// that write for the switches listed here: those whose selected child is not current as an attach brings
-		// them into the world or as their selection changes, and after a load every switch in the world. Their references come from the attaches' pins, held while the mirror
-		// records them.
+		// NiSwitchNode::OnVisible brings a newly selected child up to date on the cull's thread, which DCLF's culls stand in for. So the game half
+		// does that write for the switches listed here: those whose selected child is not current as they attach or their selection changes, and
+		// after a load every one. The attaches' pins hold them while the mirror records them.
 		for (const void* key : a_letGo)
 			if (const auto it = worldSwitches.find(key); it != worldSwitches.end()) {
 				HandBack(std::move(it->second));
@@ -773,7 +763,7 @@ namespace SceneRenderer::Scene
 				HandBack(std::move(it->second));
 				recordPins.erase(it);
 			}
-		// Only keys the mirror records now: one that left within the batch has no record to let go of later.
+		// One that left within the batch has no record to let go of later.
 		auto keep = [&](const std::vector<RE::NiPointer<RE::NiRefObject>>& a_pins) {
 			for (const auto& pin : a_pins)
 				if (pin && mirror.Recorded(pin.get()))
@@ -786,7 +776,6 @@ namespace SceneRenderer::Scene
 					keep(event->captured->pins);
 				}
 			} else if (event->type == SceneTracker::EventType::Updated && !event->pins.empty()) {
-				// A leaf swap's new properties.
 				keep(event->pins);
 			}
 		}
@@ -808,7 +797,7 @@ namespace SceneRenderer::Scene
 	void Coordinator::PinMirrorBatch(const EventBatch& a_batch, std::vector<const SceneCapture::Records*>& a_captures, std::size_t& a_records)
 	{
 		DCLF_ZONE("CS.DCLF.Scene.Mirror.Pins");
-		// The batch's pins by key are the only source of references while it applies.
+		// The only source of references while the batch applies.
 		std::vector<const std::vector<RE::NiPointer<RE::NiRefObject>>*> pinned;
 		std::size_t pins = 0;
 		for (const auto* event = a_batch.head; event; event = event->next) {
@@ -838,7 +827,6 @@ namespace SceneRenderer::Scene
 			switchResync = true;
 		for (const void* key : switchesSelected) {
 			auto* node = static_cast<RE::NiAVObject*>(const_cast<void*>(key));  // lifetime-ok: a key
-			// Only the covered scene.
 			if (!mirror.Node(node) || !FindCategoryNode(node, nullptr))
 				continue;
 			++MirrorReads().reads[static_cast<std::size_t>(MirrorRead::SwitchEvent)];
@@ -874,12 +862,11 @@ namespace SceneRenderer::Scene
 		auto placedEveryFrame = [](const Tracked& a_tracked) {
 			return a_tracked.perFrame && (a_tracked.lightTraits & (kTraitMoves | kTraitRootMoves));
 		};
-		// A root known to move is already handled by QueueRoots.
 		for (const void* key = a_node; key;) {
 			const auto* object = static_cast<const RE::NiAVObject*>(key);
 			const auto* at = mirror.Node(key);
 			key = at ? at->parent : nullptr;
-			if (!rootDependents.contains(object))
+			if (!rootDependents.Find(object))
 				continue;
 			if (const auto motion = rootMotion.find(object); motion != rootMotion.end() && motion->second)
 				continue;
@@ -896,7 +883,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::ApplyMotionUpdate(const void* a_node)
 	{
-		// Keys only. A node the mirror no longer holds was detached with its entries.
+		// A node the mirror no longer holds was detached with its entries.
 		const auto* record = mirror.Node(a_node);
 		Ineligible reason = Ineligible::None;
 		bool unmirrored = false;
@@ -908,7 +895,7 @@ namespace SceneRenderer::Scene
 			const auto* at = mirror.Node(key);
 			const auto* object = static_cast<const RE::NiAVObject*>(key);
 			key = at ? at->parent : nullptr;
-			if (rootDependents.contains(object))
+			if (rootDependents.Find(object))
 				ScheduleRoot(object);
 		}
 		ForEachMirror(mirror, a_node, [&](const void* a_key, const SceneCapture::NodeRecord& a_record) {
@@ -950,20 +937,20 @@ namespace SceneRenderer::Scene
 		ankerl::unordered_dense::set<const void*> categoryEvents;
 		auto announceMembers = [&](const void* a_category) {
 			const auto* node = static_cast<const RE::NiNode*>(a_category);  // lifetime-ok: a key
-			if (const auto members = categoryMembers.find(node); members != categoryMembers.end())
-				for (auto* geometry : members->second)
+			if (const auto* members = categoryMembers.Find(node))
+				for (auto* geometry : *members)
 					if (const auto entry = tracked.find(geometry); entry != tracked.end() && entry->second.categoryNode == node)
 						announced.insert(geometry);
 		};
 		auto announceKey = [&](const void* a_key) {
-			// The first-person root is toggled within every frame, so its events are skipped.
+			// The first-person root is toggled within every frame.
 			if (categoryNodes.contains(static_cast<RE::NiNode*>(const_cast<void*>(a_key))) && !ViewRoot(a_key))
 				categoryEvents.insert(a_key);
 			if (const auto* dependents = hiddenDependents.Find(a_key))
 				announced.insert(dependents->begin(), dependents->end());
 		};
-		// Nodes in the frame's capture are judged by the capture's bit. An event after the capture may be newer, as when first person hides
-		// the third-person skeleton (AE 40476). Such a key is announced again at the first pass with a newer capture.
+		// Nodes in the frame's capture are judged by the capture's bit. An event after it may be newer, as when first person hides the
+		// third-person skeleton (AE 40476), so such a key is announced again at the first pass with a newer capture.
 		const auto& globals = FrameGlobals::Current();
 		if (std::exchange(verdictViewRootBits, globals.viewRootBits) != globals.viewRootBits)
 			for (const auto* root : viewRoots)
@@ -982,8 +969,8 @@ namespace SceneRenderer::Scene
 			} else
 				++it;
 		}
-		// The map's nodes. The value and the engine's bits are judged together: a store ahead of the value waits in mapAhead, and a moved
-		// value judges the nodes that are hidden again.
+		// The map's value and the engine's bits are judged together: a store ahead of the value waits in mapAhead, and a moved value judges the
+		// nodes that are hidden again.
 		const bool mapMoved = std::exchange(verdictMapHides, globals.mapHidesWorld) != globals.mapHidesWorld;
 		if (mapMoved)
 			publishForced = true;  // the frames compare the publication's value with their own (ScenePublication::mapHidesWorld)
@@ -1033,8 +1020,8 @@ namespace SceneRenderer::Scene
 		for (auto* geometry : announced)
 			if (const auto entry = tracked.find(geometry); entry != tracked.end()) {
 				auto& kept = entry->second;
-				// The engine stores an actor's bits again and again, and the map hides every cell's nodes at once. So the entries of both are
-				// written again only for another verdict or another mark.
+				// The engine stores an actor's bits again and again, and the map hides every cell's nodes at once. Both write an entry again only for
+				// another verdict or mark.
 				const bool underMap = UnderMapNode(kept);
 				const bool recorded = kept.objectStamp == objectStamp && kept.objectId < tables.objects.size();
 				const bool marked = recorded ? (tables.objects[kept.objectId].flags & kObjectMapHidden) != 0 : underMap;
@@ -1045,7 +1032,7 @@ namespace SceneRenderer::Scene
 					if (!frameVerdict || ClassifyFrame(kept) == reason)
 						continue;
 				}
-				kept.candidateFrame = 0;  // Reclassify, scheduled with the pending ones (DeltaWalk)
+				kept.candidateFrame = 0;
 				pendingEvaluation.push_back(geometry);
 				++stats.hiddenRetaken;
 			}

@@ -14,7 +14,6 @@ namespace Snapshot
 {
 	namespace
 	{
-		/** @brief The sun light and the DALC, from the shadow scene node and the shader manager. */
 		void CaptureLight(CoreFrame& a_core, bool a_loading)
 		{
 			const auto* shaderManager = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
@@ -27,8 +26,7 @@ namespace Snapshot
 			a_core.dalc[11] = transform.translate.z;
 
 			auto* shadowSceneNode = shaderManager->shadowSceneNode[0];
-			// A load tears the sun light down while the pointer still names it, so it is not read then: the block keeps its defaults,
-			// a zero direction among them.
+			// A load tears the sun light down while the pointer still names it, so the block keeps its defaults then.
 			const auto* sunLight = shadowSceneNode && !a_loading ? shadowSceneNode->GetRuntimeData().sunLight : nullptr;
 			const auto* light = sunLight ? skyrim_cast<RE::NiDirectionalLight*>(sunLight->light.get()) : nullptr;
 			if (!light)
@@ -42,7 +40,6 @@ namespace Snapshot
 			a_core.sunlightScale = linearLighting.GetSunlightScale(light);
 		}
 
-		/** @brief The sky's flags, the sun and the moons. Moon colours use Sky Sync's phase settings. */
 		void CaptureSky(CoreFrame& a_core)
 		{
 			const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
@@ -70,7 +67,7 @@ namespace Snapshot
 				if (masser->root && !masser->root->GetFlags().any(RE::NiAVObject::Flag::kHidden))
 					a_core.masser = moonColor(masser, Util::Moon::MasserBaseColor);
 			}
-			// Cloud layer 28 is drawn without Effects 11's cloud scattering. The sky permutation finds its draws by this geometry.
+			// Drawn without Effects 11's cloud scattering. The sky permutation finds its draws by this geometry.
 			constexpr std::uint16_t kNoScatteringCloudLayer = 28;
 			if (sky->clouds && kNoScatteringCloudLayer < sky->clouds->numLayers)
 				a_core.noScatteringCloud = EngineRef(sky->clouds->clouds[kNoScatteringCloudLayer].get());
@@ -89,7 +86,6 @@ namespace Snapshot
 		CoreFrame core{};
 		const auto& main = a_builder.GameCamera();
 		if (main.valid) {
-			// CS's frame: the world camera's own frustum, as the frame camera's projection reads it.
 			core.cameraNear = main.frustum.fNear;
 			core.cameraFar = main.frustum.fFar;
 		} else {
@@ -97,7 +93,7 @@ namespace Snapshot
 			core.cameraFar = camera.x;
 			core.cameraNear = camera.y;
 		}
-		// The settings live as long as the game; finding one by name scans every INI setting, so it is found once.
+		// Finding a setting by name scans every INI setting, and they live as long as the game.
 		static const RE::Setting* clampSetting = RE::GetINISetting("fDRClampOffset:Display");
 		static const RE::Setting* gammaSetting = RE::GetINISetting("fGamma:Display");
 		if (const auto* clamp = CS_ENGINE_READ(Ini, CapturePoint, clampSetting))
@@ -110,7 +106,7 @@ namespace Snapshot
 			core.worldspace = player->GetWorldspace();
 		CaptureLight(core, a_builder.Built().menus.loading);
 		CaptureSky(core);
-		// Around the main camera's cell. Each cell is read at its centre, so a position on a border never names its neighbour.
+		// Each cell is read at its centre, so a position on a border never names its neighbour.
 		if (main.valid) {
 			core.waterCell = { static_cast<std::int32_t>(std::floor(main.position.x / 4096.0f)), static_cast<std::int32_t>(std::floor(main.position.y / 4096.0f)) };
 			constexpr int reach = kWaterCells / 2;
@@ -128,7 +124,6 @@ namespace Snapshot
 	const CoreFrame& Core(std::source_location a_where)
 	{
 		static const CoreFrame empty{};
-		// The caller's line, so the off-thread check names the reader, not this wrapper.
 		const auto* core = CurrentBlock<CoreFrame>(a_where);
 		return core ? *core : empty;
 	}
