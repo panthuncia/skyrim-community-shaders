@@ -38,6 +38,14 @@ namespace SceneRenderer
 		const void* key = nullptr;
 	};
 
+	/** @brief a_map's entry for a_key, or null. */
+	template <class Map>
+	auto* EntryOf(Map& a_map, const void* a_key)
+	{
+		const auto it = a_map.find(a_key);
+		return it != a_map.end() ? &it->second : nullptr;
+	}
+
 	/**
 	 * @brief The coordinator's copy of the engine's scene, built from the hooks' records in event order. Only ApplyEvents writes it, and pool
 	 * evaluations read it between writes. CS_DCLF_PARITY checks it against live captures.
@@ -167,15 +175,15 @@ namespace SceneRenderer
 		/** @brief Since the last call. Compare their live mesh with the record's. */
 		std::vector<const void*> TakeMeshHolders() { return meshHolders.Take(); }
 
-		const SceneCapture::NodeRecord* Node(const void* a_key) const;
+		const SceneCapture::NodeRecord* Node(const void* a_key) const { return EntryOf(nodes, a_key); }
 		const void* Parent(const void* a_key) const
 		{
 			const auto* record = Node(a_key);
 			return record ? record->parent : nullptr;
 		}
-		const SceneCapture::GeometryRecord* Geometry(const void* a_key) const;
-		const SceneCapture::PropertyRecord* Property(const void* a_key) const;
-		const SceneCapture::AlphaRecord* Alpha(const void* a_key) const;
+		const SceneCapture::GeometryRecord* Geometry(const void* a_key) const { return EntryOf(geometries, a_key); }
+		const SceneCapture::PropertyRecord* Property(const void* a_key) const { return RecordOf(properties, a_key); }
+		const SceneCapture::AlphaRecord* Alpha(const void* a_key) const { return RecordOf(alphas, a_key); }
 		SceneCapture::LeafView Leaf(const void* a_key) const;
 		/** @brief Never reset. Pool evaluations assert that it stands still. */
 		std::uint64_t Writes() const { return writes; }
@@ -214,7 +222,17 @@ namespace SceneRenderer
 			T record;
 			std::uint32_t uses = 0;
 		};
-		void Use(const void* a_property, const void* a_layer, const void* a_alpha, int a_delta);
+		/** @brief Erases a_key's record when no geometry uses it. */
+		template <class Entries>
+		void EraseUnused(Entries& a_entries, const void* a_key);
+		/** @brief The geometry's record goes or is replaced, and with it its uses of its property, layer property and alpha. */
+		void ReleaseUses(const SceneCapture::GeometryRecord& a_geometry);
+		template <class T>
+		static const T* RecordOf(const ankerl::unordered_dense::map<const void*, Counted<T>>& a_entries, const void* a_key)
+		{
+			const auto* entry = EntryOf(a_entries, a_key);
+			return entry ? &entry->record : nullptr;
+		}
 		void ApplyCapture(const SceneCapture::Records& a_records, Prepared* a_prepared);
 
 		ankerl::unordered_dense::map<const void*, SceneCapture::NodeRecord> nodes;
