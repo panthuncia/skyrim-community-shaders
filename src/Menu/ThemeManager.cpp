@@ -19,6 +19,8 @@
 #include <ctime>
 #include <filesystem>
 #include <format>
+#include <limits>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -112,6 +114,27 @@ namespace
 			result += std::format("{} exists={}", candidate, std::filesystem::exists(candidate) ? "yes" : "no");
 		}
 		return result;
+	}
+
+	/**
+	 * @brief A font file mapped for the rest of the process, or empty when it can't be. Windows' Chinese, Japanese and Korean fonts are 10
+	 * to 20 MB each. The atlas needs their bytes for as long as it lives and reads them only when it is built, so a mapping costs no memory.
+	 */
+	std::span<std::byte> MapFontFile(const std::string& a_path)
+	{
+		static std::unordered_map<std::string, std::span<std::byte>> mapped;
+		if (const auto found = mapped.find(a_path); found != mapped.end())
+			return found->second;
+		const winrt::file_handle file{ CreateFileW(std::filesystem::path(a_path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr) };
+		LARGE_INTEGER size{};
+		if (!file || !GetFileSizeEx(file.get(), &size) || size.QuadPart <= 0 || size.QuadPart > std::numeric_limits<int>::max())
+			return {};
+		// The view keeps the file open after its handles close.
+		const winrt::handle section{ CreateFileMappingW(file.get(), nullptr, PAGE_READONLY, 0, 0, nullptr) };
+		auto* bytes = section ? static_cast<std::byte*>(MapViewOfFile(section.get(), FILE_MAP_READ, 0, 0, 0)) : nullptr;
+		if (!bytes)
+			return {};
+		return mapped[a_path] = { bytes, static_cast<std::size_t>(size.QuadPart) };
 	}
 
 	bool ContainsNonAscii(std::string_view text)
@@ -545,8 +568,12 @@ bool ThemeManager::ReloadFont(const Menu& menu, float& cachedFontSize)
 					mergeCfg.OversampleV = Constants::FCONF_OVERSAMPLE_V;
 					mergeCfg.PixelSnapH = Constants::FCONF_PIXELSNAP_H;
 
+					// The atlas only reads the bytes it is given.
+					mergeCfg.FontDataOwnedByAtlas = false;
+
 					for (const auto& cjkFontPath : fontPaths) {
-						if (io.Fonts->AddFontFromFileTTF(cjkFontPath.c_str(), roleSize, &mergeCfg, glyphRanges)) {
+						const auto file = MapFontFile(cjkFontPath);
+						if (!file.empty() && io.Fonts->AddFontFromMemoryTTF(file.data(), static_cast<int>(file.size()), roleSize, &mergeCfg, glyphRanges)) {
 							mergedAnyCJKFont = true;
 							return;
 						}
