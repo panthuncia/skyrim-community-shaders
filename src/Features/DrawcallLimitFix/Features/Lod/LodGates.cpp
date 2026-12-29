@@ -20,6 +20,7 @@
 #include <atomic>
 #include <cstring>
 #include <memory>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -215,17 +216,6 @@ namespace DCLF::Features::Lod::LodGates
 			Block() = default;
 			Block(const Block& a_other) :
 				block(a_other.block), handle(a_other.handle), node(a_other.node), token(a_other.token), kind(a_other.kind), nodes(a_other.nodes), handoff(a_other.handoff.load(std::memory_order_relaxed)) {}
-			Block& operator=(const Block& a_other)
-			{
-				block = a_other.block;
-				handle = a_other.handle;
-				node = a_other.node;
-				token = a_other.token;
-				kind = a_other.kind;
-				nodes = a_other.nodes;
-				handoff.store(a_other.handoff.load(std::memory_order_relaxed), std::memory_order_relaxed);
-				return *this;
-			}
 		};
 
 		// Gates are reused, never freed, so a stale pointer still reads a valid word. Flip reads the
@@ -235,9 +225,8 @@ namespace DCLF::Features::Lod::LodGates
 			std::atomic<std::uint64_t> word{ Word(0, kFree) };
 			std::uint64_t token = 0;
 			std::vector<Block> incoming, outgoing;
-			std::vector<RE::NiAVObject*> incomingNodes, outgoingNodes;
 			std::int64_t openedTicks = 0, flippedTicks = 0;
-			std::uint32_t openedFrame = 0, flippedFrame = 0;
+			std::uint32_t openedFrame = 0;
 		};
 
 		bool Live(const Gate* a_gate, std::uint64_t a_token)
@@ -379,33 +368,28 @@ namespace DCLF::Features::Lod::LodGates
 			a_side.retiredTables.Collect([](std::unique_ptr<VetoTable>&&) {});
 		}
 
-		VetoTable& RebuildVeto(EngineSide& a_side, std::size_t a_extra)
+		// Makes a table with room for one more entry.
+		VetoTable& RebuildVeto(EngineSide& a_side)
 		{
-			std::size_t live = 0;
+			std::vector<const VetoEntry*> live;
 			if (a_side.table)
-				for (std::size_t i = 0; i < a_side.table->capacity; ++i) {
-					const auto& entry = a_side.table->entries[i];
-					const auto key = entry.key.load(std::memory_order_relaxed);
-					live += key > kTomb && Unreleased(entry.gate, entry.token);
-				}
+				for (const auto& entry : std::span(a_side.table->entries.get(), a_side.table->capacity))
+					if (entry.key.load(std::memory_order_relaxed) > kTomb && Unreleased(entry.gate, entry.token))
+						live.push_back(&entry);
 			std::size_t capacity = 64;
-			while (capacity < (live + a_extra) * 4)
+			while (capacity < (live.size() + 1) * 4)
 				capacity <<= 1;
 			auto fresh = std::make_unique<VetoTable>(capacity);
-			if (a_side.table)
-				for (std::size_t i = 0; i < a_side.table->capacity; ++i) {
-					const auto& entry = a_side.table->entries[i];
-					const auto key = entry.key.load(std::memory_order_relaxed);
-					if (key <= kTomb || !Unreleased(entry.gate, entry.token))
-						continue;
-					auto slot = Hash(key, capacity);
-					while (fresh->entries[slot].key.load(std::memory_order_relaxed))
-						slot = (slot + 1) & (capacity - 1);
-					fresh->entries[slot].gate = entry.gate;
-					fresh->entries[slot].token = entry.token;
-					fresh->entries[slot].key.store(key, std::memory_order_relaxed);
-					++fresh->filled;
-				}
+			for (const auto* entry : live) {
+				const auto key = entry->key.load(std::memory_order_relaxed);
+				auto slot = Hash(key, capacity);
+				while (fresh->entries[slot].key.load(std::memory_order_relaxed))
+					slot = (slot + 1) & (capacity - 1);
+				fresh->entries[slot].gate = entry->gate;
+				fresh->entries[slot].token = entry->token;
+				fresh->entries[slot].key.store(key, std::memory_order_relaxed);
+			}
+			fresh->filled = live.size();
 			const auto epoch = vetoTable.Publish(fresh.get());
 			if (a_side.table)
 				a_side.retiredTables.Add(epoch, std::move(a_side.table));
@@ -419,7 +403,7 @@ namespace DCLF::Features::Lod::LodGates
 			const auto key = reinterpret_cast<std::uintptr_t>(a_object);
 			VetoTable* table = a_side.table.get();
 			if (!table || (table->filled + 1) * 2 > table->capacity)
-				table = &RebuildVeto(a_side, 1);
+				table = &RebuildVeto(a_side);
 			const auto mask = table->capacity - 1;
 			auto slot = Hash(key, table->capacity);
 			// One live entry per key, so an earlier one is tombstoned on the way.
@@ -459,8 +443,6 @@ namespace DCLF::Features::Lod::LodGates
 		{
 			a_gate->incoming.clear();
 			a_gate->outgoing.clear();
-			a_gate->incomingNodes.clear();
-			a_gate->outgoingNodes.clear();
 			std::erase(a_side.open, a_gate);
 			a_side.spare.push_back(a_gate);
 		}
@@ -689,8 +671,7 @@ namespace DCLF::Features::Lod::LodGates
 				return;
 			}
 			const auto [gate, token] = it->second;
-			const auto word = gate->word.load(std::memory_order_acquire);
-			if (word != Word(token, kOpen) && word != Word(token, kFlipping) && word != Word(token, kFlipped))
+			if (!Unreleased(gate, token))
 				return;
 			for (auto& block : gate->outgoing) {
 				if (block.block != a_block)
@@ -743,8 +724,7 @@ namespace DCLF::Features::Lod::LodGates
 				}
 				if (hiddenRetired)
 					continue;
-				const bool shown = Attached(block, kind) && (kind == Kind::Object || TerrainLevelDetaches(a_node));
-				if (!shown)
+				if (!Attached(block, kind) || (kind == Kind::Terrain && !TerrainLevelDetaches(a_node)))
 					continue;
 				Block held;
 				held.block = block;
@@ -783,31 +763,31 @@ namespace DCLF::Features::Lod::LodGates
 			gate->token = ++side.nextToken;
 			gate->incoming = std::move(a_build.incoming);
 			gate->outgoing = std::move(a_build.outgoing);
+			std::vector<RE::NiAVObject*> incomingNodes, outgoingNodes;
 			for (const auto& block : gate->incoming)
 				for (auto* node : block.nodes)
 					if (node)
-						gate->incomingNodes.push_back(node);
+						incomingNodes.push_back(node);
 			for (auto& block : gate->outgoing) {
 				block.token = gate->token;
 				for (auto* node : block.nodes)
 					if (node)
-						gate->outgoingNodes.push_back(node);
+						outgoingNodes.push_back(node);
 			}
 			gate->openedTicks = Util::ClockTicks();
 			gate->openedFrame = SceneClock::Step();
 			gate->word.store(Word(gate->token, kOpen), std::memory_order_release);
 			openGates.fetch_add(1, std::memory_order_acq_rel);
-			for (const auto& block : gate->incoming) {
+			for (const auto& block : gate->incoming)
 				side.pending[block.block] = Pending{ { gate, gate->token }, block.kind, block.nodes };
-				for (auto* node : block.nodes)
-					if (node)
-						VetoInsert(side, node, gate, gate->token);
-			}
+			for (const auto* node : incomingNodes)
+				VetoInsert(side, node, gate, gate->token);
 			for (const auto& block : gate->outgoing)
 				side.held[block.block] = { gate, gate->token };
 			side.open.push_back(gate);
 			opened.Push({ gate, gate->token });
-			CaptureGate(gate->token, gate->incomingNodes, gate->outgoingNodes);
+			// Pushed on the swapping thread's stack so it lands after the attaches.
+			Extensions::PushStacked(gatesChannel, gate->token, incomingNodes, outgoingNodes);
 			counters.opened.fetch_add(1, std::memory_order_relaxed);
 			a_build.Reset();
 			Publish(side);
@@ -1025,12 +1005,6 @@ namespace DCLF::Features::Lod::LodGates
 		logger::info("[DCLF] LOD gates: {} call sites (the swaps', the initial loads', the early return's, the full rebuild's), the drain, the retirement and 6 forced paths' functions hooked", kCallSites.size());
 	}
 
-	void CaptureGate(std::uint64_t a_token, std::span<RE::NiAVObject* const> a_incoming, std::span<RE::NiAVObject* const> a_outgoing)
-	{
-		// Pushed on the swapping thread's stack so it lands after the attaches.
-		Extensions::PushStacked(gatesChannel, a_token, a_incoming, a_outgoing);
-	}
-
 	void NoteRegistered(Api::EngineChannelId a_channel, std::uint32_t a_hiddenSite)
 	{
 		gatesChannel = a_channel;
@@ -1097,11 +1071,10 @@ namespace DCLF::Features::Lod::LodGates
 					Extensions::PushReservedHidden(node, gatesHiddenSite);
 		}
 		gate->flippedTicks = Util::ClockTicks();
-		gate->flippedFrame = SceneClock::Step();
 		const auto ticks = gate->flippedTicks - gate->openedTicks;
 		counters.flipTicks.fetch_add(ticks, std::memory_order_relaxed);
 		Util::AtomicMax(counters.flipTicksMax, ticks);
-		counters.flipFrames.fetch_add(gate->flippedFrame - gate->openedFrame, std::memory_order_relaxed);
+		counters.flipFrames.fetch_add(SceneClock::Step() - gate->openedFrame, std::memory_order_relaxed);
 		gate->word.store(Word(a_token, kFlipped), std::memory_order_release);
 		flipActive.store(0, std::memory_order_release);
 		outcomes.Push({ a_token, false });

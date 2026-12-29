@@ -8,7 +8,6 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -25,11 +24,6 @@ namespace DCLF::Features::Lod::LodGates
 	// and hide the outgoing. The next LOD drain then releases the outgoing through the engine's own functions.
 	// Each gate's state is one atomic. Flip and forced releases race by compare-exchange, and DCLF adds no lock.
 
-	/**
-	 * @brief Called by the swap thunks under the terrain manager's lock, after the incoming blocks attach.
-	 * The outgoing roots stay attached and shown until Flip. Tokens start at 1.
-	 */
-	void CaptureGate(std::uint64_t a_token, std::span<RE::NiAVObject* const> a_incoming, std::span<RE::NiAVObject* const> a_outgoing);
 	/** @brief Must run before any gate opens. */
 	void NoteRegistered(Api::EngineChannelId a_channel, std::uint32_t a_hiddenSite);
 
