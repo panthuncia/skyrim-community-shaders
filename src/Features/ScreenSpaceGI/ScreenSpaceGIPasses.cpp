@@ -13,16 +13,13 @@
 #include "RenderGraph/Frame/TemporalHistory.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
+#include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "State.h"
 #include "Utils/Game.h"
-#if defined(ORG_MODULE_SERVICES_HAS_DXC)
-#	include "RenderGraph/ProgramBuild.h"
-#endif
 
-#include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
 #include <Render/OwnedDescriptorBinding.h>
 #include <Resources/ExternalTextureResource.h>
@@ -30,7 +27,6 @@
 #include <algorithm>
 #include <array>
 #include <functional>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -99,9 +95,8 @@ namespace
 		static Config For(const Frame::Inputs& a_in)
 		{
 			const auto& settings = globals::features::screenSpaceGI.settings;
-			Config config{ std::clamp(a_in.Get(settings.ResolutionMode), 0, 2), a_in.Get(settings.Enabled), a_in.Get(settings.EnableGI),
+			return { std::clamp(a_in.Get(settings.ResolutionMode), 0, 2), a_in.Get(settings.Enabled), a_in.Get(settings.EnableGI),
 				a_in.Get(settings.EnableExperimentalSpecularGI), a_in.Get(settings.EnableTemporalDenoiser), a_in.Get(settings.EnableBlur) };
-			return config;
 		}
 	};
 
@@ -136,12 +131,6 @@ namespace
 		return defines;
 	}
 
-	std::uint32_t ProgramKey(const ProgramConfig& a_config, std::uint32_t a_step)
-	{
-		return a_step | (static_cast<std::uint32_t>(a_config.resolutionMode) << 4) | (static_cast<std::uint32_t>(a_config.temporal) << 6) |
-		       (static_cast<std::uint32_t>(a_config.gi) << 7) | (static_cast<std::uint32_t>(a_config.specular) << 8);
-	}
-
 	/** @brief The upsample only below full resolution. The blur is built always, since blur adds no define. */
 	bool BuildsStep(const ProgramConfig& a_config, std::uint32_t a_step)
 	{
@@ -154,57 +143,22 @@ namespace
 		return !(a_step == kBlur && !a_config.blur) && !(a_step == kUpsample && a_config.FullRes()) && !(a_step == kPrefilterRadiance && !a_config.gi);
 	}
 
-	using Defines = std::vector<std::pair<std::wstring, std::wstring>>;
-	using DefineTable = std::map<std::uint32_t, Defines>;
-
-	/**
-	* @brief Render thread, at setup. Every step's defines for every resolution mode and define option, marked to
-	* take the common defines at each build.
-	*/
-	std::shared_ptr<const DefineTable> ResolveDefines()
-	{
-		auto table = std::make_shared<DefineTable>();
-		for (int mode = 0; mode <= 2; ++mode) {
-			for (std::uint32_t bits = 0; bits < 8; ++bits) {
-				const ProgramConfig config{ mode, (bits & 4) != 0, (bits & 1) != 0, (bits & 2) != 0 };
-				for (std::uint32_t step = 0; step < kSteps; ++step) {
-					auto own = AnchorPasses::Defines(StepDefines(static_cast<Step>(step), config));
-#if defined(ORG_MODULE_SERVICES_HAS_DXC)
-					(*table)[ProgramKey(config, step)] = RenderGraph::ProgramBuild::WithCommonDefines(own, L"cs_6_6");
-#else
-					(*table)[ProgramKey(config, step)] = std::move(own);
-#endif
-				}
-			}
-		}
-		return table;
-	}
-
 	/** @brief The chain's programs for one define set. Null where a step is not built. */
 	struct ChainPrograms
 	{
-		ProgramConfig config;
 		std::array<std::shared_ptr<const ComputeProgram>, kSteps> steps;
 	};
 
 	/** @brief On the programs lane. Null, logged, on failure. */
-	std::shared_ptr<const ChainPrograms> LoadPrograms(rhi::Device a_device, const DefineTable& a_defines, const ProgramConfig& a_config)
+	std::shared_ptr<const ChainPrograms> LoadPrograms(const ProgramConfig& a_config)
 	{
 		auto programs = std::make_shared<ChainPrograms>();
-		programs->config = a_config;
 		for (std::uint32_t step = 0; step < kSteps; ++step) {
 			if (!BuildsStep(a_config, step))
 				continue;
-			const auto found = a_defines.find(ProgramKey(a_config, step));
-			if (found == a_defines.end()) {
-				logger::error("[ORG] Screen Space GI: no defines for {} (resolution mode {})", kStepInfo[step].source, a_config.resolutionMode);
-				return nullptr;
-			}
-			const ComputeProgram::Desc desc{ .source = kStepInfo[step].source,
+			programs->steps[step] = RenderGraph::Programs::Load(ComputeProgram::Desc{ .source = kStepInfo[step].source,
 				.constantWords = kFixedWords + kStepInfo[step].views,
-				.defines = found->second,
-				.commonDefines = false };
-			programs->steps[step] = ComputeProgram::Load(a_device, desc);
+				.defines = AnchorPasses::Defines(StepDefines(static_cast<Step>(step), a_config)) });
 			if (!programs->steps[step]) {
 				logger::error("[ORG] Screen Space GI: {} could not be built", kStepInfo[step].source);
 				return nullptr;
@@ -235,13 +189,7 @@ namespace
 		return inputs;
 	}
 
-	/** @brief The world's engine targets' size (Vars::WorldSize). The engine target set writes it before the first declaration. */
-	Vars::Extent2D SizeFor(const Frame::Inputs& a_in)
-	{
-		return Vars::WorldSize(a_in);
-	}
-
-	/** @brief The render size: everything the chain makes except the working depth holds content of it or of a fraction of it. */
+	/** @brief The render size, which is the world's engine targets' size too. */
 	Vars::Extent2D RenderSizeFor(const Frame::Inputs& a_in)
 	{
 		const auto size = a_in.Get(Vars::RenderSize());
@@ -255,6 +203,7 @@ namespace
 		return { (std::max)(a_render.width >> shift, 1u), (std::max)(a_render.height >> shift, 1u) };
 	}
 
+	constexpr Vars::Extent2D kTexel{ 1, 1 };
 	/** @brief The extent of a declared texture of kMips mips while it does not exist: one texel at its last mip. */
 	constexpr Vars::Extent2D kSmallestMipped{ 1u << (kMips - 1), 1u << (kMips - 1) };
 
@@ -343,8 +292,7 @@ namespace
 	struct Shape
 	{
 		Config config;
-		Vars::Extent2D size{};    // Vars::WorldSize: the working depth's
-		Vars::Extent2D render{};  // the render size: the rest of the chain's
+		Vars::Extent2D render{};
 		std::shared_ptr<const ChainPrograms> programs;
 		EngineInputs inputs;
 
@@ -363,7 +311,7 @@ namespace
 		Texture workingDepth, normal, accumScratch;
 		// The radiance chain of a size the declared one does not hold (RadianceDeclared).
 		Texture smallRadiance;
-		// The mips the working depth (Shape::size) and the normal and radiance chains (internal size) hold, and one-texel
+		// The mips the working depth (render size) and the normal and radiance chains (internal size) hold, and one-texel
 		// targets for the prefilter writes past them, made only when that is under kMips.
 		std::uint32_t depthMips = kMips, internalMips = kMips;
 		Texture workingDepthPad, normalPad, radiancePad;
@@ -445,8 +393,6 @@ namespace
 			add({ Srv(s.workingDepth.get()), Srv(s.ao), Srv(s.y), Srv(s.coCg), Srv(s.spec),
 				Uav(s.aoScratch), Uav(s.yScratch), Uav(s.coCgScratch), Uav(s.specScratch) });
 			break;
-		default:
-			break;
 		}
 		return binds;
 	}
@@ -466,7 +412,6 @@ namespace
 					(*texture)->Register(a_graph);
 		};
 	}
-
 }
 
 struct ScreenSpaceGIPasses::Impl
@@ -498,7 +443,6 @@ struct ScreenSpaceGIPasses::Impl
 		if (!inputs)
 			return std::nullopt;
 		shape.config = config;
-		shape.size = SizeFor(a_in);
 		shape.render = RenderSizeFor(a_in);
 		shape.programs = programs.For(a_in);
 		shape.inputs = std::move(inputs);
@@ -530,12 +474,12 @@ struct ScreenSpaceGIPasses::Impl
 		}
 		// The working depth's mip 0 is the full-resolution depth (the depth prefilter runs at full resolution). Everything
 		// else the chain makes is internal size.
-		const auto& size = a_shape.size;
-		const auto internal = InternalSize(a_shape.render, config.resolutionMode);
+		const auto& render = a_shape.render;
+		const auto internal = InternalSize(render, config.resolutionMode);
 		// A minimized window can shrink the display below kMips levels.
-		state->depthMips = Util::MipChainLength(size.width, size.height, kMips);
+		state->depthMips = Util::MipChainLength(render.width, render.height, kMips);
 		state->internalMips = Util::MipChainLength(internal.width, internal.height, kMips);
-		state->workingDepth = MakeTransient(DXGI_FORMAT_R16_FLOAT, state->depthMips, "SSGI::WorkingDepth", size);
+		state->workingDepth = MakeTransient(DXGI_FORMAT_R16_FLOAT, state->depthMips, "SSGI::WorkingDepth", render);
 		state->normal = MakeTransient(DXGI_FORMAT_R8G8_UNORM, state->internalMips, "SSGI::Normal", internal);
 		if (RadianceDeclared(config, internal)) {
 			state->radiance = fixed->radiance.Get();
@@ -543,13 +487,12 @@ struct ScreenSpaceGIPasses::Impl
 			state->smallRadiance = MakeTransient(DXGI_FORMAT_R11G11B10_FLOAT, state->internalMips, "SSGI::SmallRadiance", internal);
 			state->radiance = state->smallRadiance.get();
 		}
-		const Vars::Extent2D texel{ 1, 1 };
 		if (state->depthMips < kMips)
-			state->workingDepthPad = MakeTransient(DXGI_FORMAT_R16_FLOAT, 1, "SSGI::WorkingDepthPad", texel);
+			state->workingDepthPad = MakeTransient(DXGI_FORMAT_R16_FLOAT, 1, "SSGI::WorkingDepthPad", kTexel);
 		if (state->internalMips < kMips) {
-			state->normalPad = MakeTransient(DXGI_FORMAT_R8G8_UNORM, 1, "SSGI::NormalPad", texel);
+			state->normalPad = MakeTransient(DXGI_FORMAT_R8G8_UNORM, 1, "SSGI::NormalPad", kTexel);
 			if (config.gi)
-				state->radiancePad = MakeTransient(DXGI_FORMAT_R11G11B10_FLOAT, 1, "SSGI::RadiancePad", texel);
+				state->radiancePad = MakeTransient(DXGI_FORMAT_R11G11B10_FLOAT, 1, "SSGI::RadiancePad", kTexel);
 		}
 		state->radianceTemp = fixed->radianceTemp.Get();
 		state->accumScratch = MakeTransient(DXGI_FORMAT_R8_UNORM, 1, "SSGI::AccumFramesScratch", internal);
@@ -557,26 +500,15 @@ struct ScreenSpaceGIPasses::Impl
 			state->yBlurInput = fixed->yBlurInput.Get();
 			state->coCgBlurInput = fixed->coCgBlurInput.Get();
 		}
-		for (const auto* texture : state->Transients()) {
-			if (*texture && !**texture) {
-				logger::error("[ORG] Screen Space GI: {} could not be made", (*texture)->Name());
-				return false;
-			}
-		}
 
 		AnchorPasses::Builder builder(FrameAnchors::Anchor::DeferredPasses, kClientId, kOrderFirst, fixed->latch, fixed->gate);
 		for (std::uint32_t step = 0; step < kSteps; ++step) {
 			if (!UsesStep(config, step))
 				continue;
-			const auto& program = a_shape.programs ? a_shape.programs->steps[step] : nullptr;
-			if (!program) {
-				logger::error("[ORG] Screen Space GI: {} has no program for its revision", kStepInfo[step].source);
-				return false;
-			}
 			std::vector<Bind> binds{ Bind::Shared(), Bind::Constants(0), Bind::Handle(fixed->pointSampler.Index()), Bind::Handle(fixed->linearSampler.Index()) };
 			for (auto& bind : StepBinds(*state, static_cast<Step>(step)))
 				binds.push_back(std::move(bind));
-			builder.Add(AnchorPasses::Dispatch{ .name = kStepInfo[step].name, .program = program, .bindings = std::move(binds), .gate = step });
+			builder.Add(AnchorPasses::Dispatch{ .name = kStepInfo[step].name, .program = a_shape.programs->steps[step], .bindings = std::move(binds), .gate = step });
 		}
 		// Without the blur, the next frame reads counts the disocclusion pass cannot write in place.
 		if (!config.blur)
@@ -592,8 +524,8 @@ struct ScreenSpaceGIPasses::Impl
 				this->history.Written(*key);
 		};
 		a_client.active = [this] { return frameReady; };
-		logger::info("[ORG] Screen Space GI: a client for the next revision (display {}x{}, render {}x{}, internal textures {}x{}, resolution mode {}, GI {}, specular {}, temporal {}, blur {})",
-			a_shape.size.width, a_shape.size.height, a_shape.render.width, a_shape.render.height, internal.width, internal.height, config.resolutionMode, config.gi, config.specular, config.temporal, config.blur);
+		logger::info("[ORG] Screen Space GI: a client for the next revision (render {}x{}, internal textures {}x{}, resolution mode {}, GI {}, specular {}, temporal {}, blur {})",
+			render.width, render.height, internal.width, internal.height, config.resolutionMode, config.gi, config.specular, config.temporal, config.blur);
 		return true;
 	}
 
@@ -606,17 +538,17 @@ struct ScreenSpaceGIPasses::Impl
 
 		// The shaders size the internal textures from FrameDim (INTERNAL_TEX_DIM), so it must be exactly the size they were made at.
 		const auto& shape = a_state.shape;
-		const float2 texDim{ static_cast<float>(shape.size.width), static_cast<float>(shape.size.height) };
+		const float2 texDim{ static_cast<float>(shape.render.width), static_cast<float>(shape.render.height) };
 		const auto extent = adopted.Extent(fixed->outputs[kY]);
 		const std::array<uint, 2> full{ extent[0], extent[1] };
 		const Frame::TemporalHistory::Key historyKey{ full[0], full[1] };
 		const auto constants = feature.BuildConstants(texDim, float2{ static_cast<float>(full[0]), static_cast<float>(full[1]) }, history.Valid(historyKey));
 		committedHistory = historyKey;
 		fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, constants);
-		const auto shift = static_cast<uint>(a_state.shape.config.resolutionMode);
+		const auto shift = static_cast<uint>(shape.config.resolutionMode);
 		const std::array<uint, 2> internal{ full[0] >> shift, full[1] >> shift };
 		const auto open = [&](Step a_step, const std::array<uint, 2>& a_size, uint a_tile) {
-			if (UsesStep(a_state.shape.config, a_step))
+			if (UsesStep(shape.config, a_step))
 				fixed->gate->OpenDispatch(a_step, Util::DivideRoundUp(a_size[0], a_tile), Util::DivideRoundUp(a_size[1], a_tile));
 		};
 		open(kPrefilterDepths, full, 16);
@@ -634,116 +566,101 @@ ScreenSpaceGIPasses::~ScreenSpaceGIPasses() = default;
 
 void ScreenSpaceGIPasses::Setup()
 {
-	auto* host = BeginSetup();
-	if (!host)
+	if (!BeginSetup())
 		return;
-	try {
-		using Frame::DependsOn;
-		const auto& s = globals::features::screenSpaceGI.settings;
-		auto fixed = std::make_shared<Fixed>();
-		fixed->pointSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::PointClamp);
-		fixed->linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-		fixed->latch = RenderGraph::MakeLatch("cs.ssgi.latch", static_cast<std::uint32_t>(sizeof(ScreenSpaceGI::SSGICB)));
-		fixed->gate = RenderGraph::RunGate::Create("cs.ssgi.gate", kSteps);
+	using Frame::DependsOn;
+	const auto& feature = globals::features::screenSpaceGI;
+	const auto& s = feature.settings;
+	auto fixed = std::make_shared<Fixed>();
+	fixed->pointSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::PointClamp);
+	fixed->linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
+	fixed->latch = RenderGraph::MakeLatch("cs.ssgi.latch", static_cast<std::uint32_t>(sizeof(ScreenSpaceGI::SSGICB)));
+	fixed->gate = RenderGraph::RunGate::Create("cs.ssgi.gate", kSteps);
 
-		const auto& feature = globals::features::screenSpaceGI;
-		// A partner exists only below full resolution, where it is the history. AO's partner always exists.
-		// a_internal: the texture holds the chain's internal-size content (InternalSize). Otherwise it is render size.
-		const auto declare = [&](const char* a_name, DXGI_FORMAT a_format, bool a_specular, bool a_partner, bool a_internal) {
-			auto dependencies = DependsOn(Vars::RenderSize(), s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.ResolutionMode,
-				s.EnableTemporalDenoiser, s.EnableBlur, feature.historyResets);
-			const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::History, .birth = Frame::Birth::Zero() };
-			return Frame::DeclareTexture2D(
-				a_name, std::move(dependencies),
-				[a_format, a_specular, a_partner, a_internal](const Frame::Inputs& a_in) {
-					const auto config = Config::For(a_in);
-					const bool exists = config.enabled && (!a_specular || config.specular) && (!a_partner || !config.FullRes());
-					if (!exists)
-						return TextureDesc(a_format, 1, Vars::Extent2D{ 1, 1 });
-					return TextureDesc(a_format, 1, a_internal ? InternalSize(RenderSizeFor(a_in), config.resolutionMode) : RenderSizeFor(a_in));
-				},
-				options,
-				// A new configuration or reset count renews the history at the same size.
-				[&feature](const Frame::Inputs& a_in) -> std::uint64_t {
-					const auto config = Config::For(a_in);
-					std::uint64_t key = a_in.Get(feature.historyResets);
-					key = key * 31u + static_cast<std::uint64_t>(config.resolutionMode);
-					key = key * 2u + config.enabled;
-					key = key * 2u + config.gi;
-					key = key * 2u + config.specular;
-					key = key * 2u + config.temporal;
-					key = key * 2u + config.blur;
-					return key;
-				});
-		};
-		// The full-resolution scratch.
-		const auto declareScratch = [&](const char* a_name, DXGI_FORMAT a_format, bool a_specular) {
-			return Frame::DeclareTexture2D(
-				a_name, DependsOn(Vars::RenderSize(), s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.ResolutionMode, s.EnableTemporalDenoiser, s.EnableBlur),
-				[a_format, a_specular](const Frame::Inputs& a_in) {
-					const auto config = Config::For(a_in);
-					const bool exists = config.enabled && config.FullRes() && (!a_specular || config.specular);
-					return TextureDesc(a_format, 1, exists ? RenderSizeFor(a_in) : Vars::Extent2D{ 1, 1 });
-				},
-				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
-		};
-		// The internal-size transients: the radiance GI reads, and what it writes for the blur.
-		const auto declareInternal = [&](const char* a_name, DXGI_FORMAT a_format, bool a_blur) {
-			return Frame::DeclareTexture2D(
-				a_name, DependsOn(Vars::RenderSize(), s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.ResolutionMode, s.EnableTemporalDenoiser, s.EnableBlur),
-				[a_format, a_blur](const Frame::Inputs& a_in) {
-					const auto config = Config::For(a_in);
-					const bool exists = config.enabled && (!a_blur || config.blur);
-					return TextureDesc(a_format, 1, exists ? InternalSize(RenderSizeFor(a_in), config.resolutionMode) : Vars::Extent2D{ 1, 1 });
-				},
-				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
-		};
-		fixed->radianceTemp = declareInternal("SSGI::RadianceTemp", DXGI_FORMAT_R11G11B10_FLOAT, false);
-		fixed->yBlurInput = declareInternal("SSGI::IlYBlurInput", DXGI_FORMAT_R16G16B16A16_FLOAT, true);
-		fixed->coCgBlurInput = declareInternal("SSGI::IlCoCgBlurInput", DXGI_FORMAT_R16G16_FLOAT, true);
-		fixed->radiance = Frame::DeclareTexture2D(
-			"SSGI::Radiance", DependsOn(Vars::RenderSize(), s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.ResolutionMode, s.EnableTemporalDenoiser, s.EnableBlur),
-			[](const Frame::Inputs& a_in) {
+	// What Config::For and RenderSizeFor read.
+	const auto shapeInputs = DependsOn(Vars::RenderSize(), s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.ResolutionMode, s.EnableTemporalDenoiser, s.EnableBlur);
+
+	// A partner exists only below full resolution, where it is the history. AO's partner always exists.
+	// a_internal: the texture holds the chain's internal-size content (InternalSize). Otherwise it is render size.
+	const auto declareHistory = [&](const char* a_name, DXGI_FORMAT a_format, bool a_specular, bool a_partner, bool a_internal) {
+		auto dependencies = shapeInputs;
+		dependencies.push_back(Frame::DependencyOf(feature.historyResets));
+		const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::History, .birth = Frame::Birth::Zero() };
+		return Frame::DeclareTexture2D(
+			a_name, std::move(dependencies),
+			[=](const Frame::Inputs& a_in) {
 				const auto config = Config::For(a_in);
-				const auto internal = InternalSize(RenderSizeFor(a_in), config.resolutionMode);
-				return TextureDesc(DXGI_FORMAT_R11G11B10_FLOAT, kMips, RadianceDeclared(config, internal) ? internal : kSmallestMipped);
+				const auto render = RenderSizeFor(a_in);
+				if (!config.enabled || (a_specular && !config.specular) || (a_partner && config.FullRes()))
+					return TextureDesc(a_format, 1, kTexel);
+				return TextureDesc(a_format, 1, a_internal ? InternalSize(render, config.resolutionMode) : render);
+			},
+			options,
+			// A new configuration or reset count renews the history at the same size.
+			[&feature](const Frame::Inputs& a_in) -> std::uint64_t {
+				const auto config = Config::For(a_in);
+				std::uint64_t key = a_in.Get(feature.historyResets);
+				key = key * 31u + static_cast<std::uint64_t>(config.resolutionMode);
+				for (const bool on : { config.enabled, config.gi, config.specular, config.temporal, config.blur })
+					key = key * 2u + on;
+				return key;
+			});
+	};
+	// a_size: the extent from the configuration, the render size and the internal size.
+	const auto declareTransient = [&](const char* a_name, DXGI_FORMAT a_format, UINT a_mips, auto a_size) {
+		return Frame::DeclareTexture2D(
+			a_name, shapeInputs,
+			[=](const Frame::Inputs& a_in) {
+				const auto config = Config::For(a_in);
+				const auto render = RenderSizeFor(a_in);
+				return TextureDesc(a_format, a_mips, a_size(config, render, InternalSize(render, config.resolutionMode)));
 			},
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
-		fixed->accum = declare("SSGI::AccumFrames", DXGI_FORMAT_R8_UNORM, false, false, true);
-		fixed->prevGeo = declare("SSGI::PrevGeo", DXGI_FORMAT_R11G11B10_FLOAT, false, false, true);
-		for (std::uint32_t i = 0; i < kOutputs; ++i) {
-			const auto& info = kOutputInfo[i];
-			fixed->outputs[i] = declare(info.name, info.format, i == kSpecular, false, false);
-			fixed->partners[i] = declare(info.partnerName, info.format, i == kSpecular, i != kAo, true);
-			fixed->scratch[i] = declareScratch(info.scratchName, info.format, i == kSpecular);
-		}
-		bool made = fixed->pointSampler && fixed->linearSampler && fixed->latch && fixed->gate;
-		for (const auto* texture : fixed->All())
-			made = made && *texture && **texture && (*texture)->Versioned();
-		if (!made)
-			Fatal("its samplers, gate or textures could not be made");
-
-		auto next = std::make_unique<Impl>();
-		next->fixed = fixed;
-		next->noiseTexture = RenderGraph::PublishFileTexture("Data\\Shaders\\ScreenSpaceGI\\fast_2uges.dds", kNoiseId);
-		next->noise = AnchorPasses::TextureOf(*next->noiseTexture);
-		next->programs = Frame::DeclareProgram("ScreenSpaceGI::Chain", DependsOn(s.ResolutionMode, s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.EnableTemporalDenoiser, s.EnableBlur), [](const Frame::Inputs& a_in) { return ProgramConfig::Of(Config::For(a_in)); }, [device = org::host::Device(*host), defines = ResolveDefines()](const ProgramConfig& a_config) { return LoadPrograms(device, *defines, a_config); });
-		if (!next->programs)
-			Fatal("its programs could not be built");
-		auto* self = next.get();
-		next->client = Frame::DeclareClient<Shape>(kClientId, DependsOn(Vars::DisplaySize(), Vars::RenderSize(), s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.ResolutionMode, s.EnableTemporalDenoiser, s.EnableBlur, next->forwardMain.Var(), next->flatWorldMap.Var()), [self](const Frame::Inputs& a_in) { return self->KeyFor(a_in); }, [self](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) { return self->MakeClient(a_shape, a_client); });
-		for (std::uint32_t i = 0; i < kOutputs; ++i)
-			PublishedResources::Publish(kOutputInfo[i].id, *fixed->outputs[i]);
-		impl = std::move(next);
-		const auto config = Config::For(Frame::Inputs(nullptr));
-		const auto world = SizeFor(Frame::Inputs(nullptr));
-		logger::info(
-			"[ORG] Screen Space GI runs on the render graph ({}x{}, {}, resolution mode {}, blur {}); its textures, programs and client "
-			"follow the frame revisions",
-			world.width, world.height, config.enabled ? "on" : "off", config.resolutionMode, config.blur);
-	} catch (const std::exception& e) {
-		Fatal(fmt::format("setup threw: {}", e.what()));
+	};
+	using Extent = Vars::Extent2D;
+	const auto blurInput = [](const Config& a_config, const Extent&, const Extent& a_internal) { return a_config.enabled && a_config.blur ? a_internal : kTexel; };
+	fixed->radianceTemp = declareTransient("SSGI::RadianceTemp", DXGI_FORMAT_R11G11B10_FLOAT, 1,
+		[](const Config& a_config, const Extent&, const Extent& a_internal) { return a_config.enabled ? a_internal : kTexel; });
+	fixed->yBlurInput = declareTransient("SSGI::IlYBlurInput", DXGI_FORMAT_R16G16B16A16_FLOAT, 1, blurInput);
+	fixed->coCgBlurInput = declareTransient("SSGI::IlCoCgBlurInput", DXGI_FORMAT_R16G16_FLOAT, 1, blurInput);
+	fixed->radiance = declareTransient("SSGI::Radiance", DXGI_FORMAT_R11G11B10_FLOAT, kMips,
+		[](const Config& a_config, const Extent&, const Extent& a_internal) { return RadianceDeclared(a_config, a_internal) ? a_internal : kSmallestMipped; });
+	fixed->accum = declareHistory("SSGI::AccumFrames", DXGI_FORMAT_R8_UNORM, false, false, true);
+	fixed->prevGeo = declareHistory("SSGI::PrevGeo", DXGI_FORMAT_R11G11B10_FLOAT, false, false, true);
+	for (std::uint32_t i = 0; i < kOutputs; ++i) {
+		const auto& info = kOutputInfo[i];
+		const bool specular = i == kSpecular;
+		fixed->outputs[i] = declareHistory(info.name, info.format, specular, false, false);
+		fixed->partners[i] = declareHistory(info.partnerName, info.format, specular, i != kAo, true);
+		fixed->scratch[i] = declareTransient(info.scratchName, info.format, 1, [specular](const Config& a_config, const Extent& a_render, const Extent&) {
+			return a_config.enabled && a_config.FullRes() && (!specular || a_config.specular) ? a_render : kTexel;
+		});
 	}
+
+	auto next = std::make_unique<Impl>();
+	next->fixed = fixed;
+	next->noiseTexture = RenderGraph::PublishFileTexture("Data\\Shaders\\ScreenSpaceGI\\fast_2uges.dds", kNoiseId);
+	next->noise = AnchorPasses::TextureOf(*next->noiseTexture);
+	next->programs = Frame::DeclareProgram(
+		"ScreenSpaceGI::Chain", DependsOn(s.ResolutionMode, s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.EnableTemporalDenoiser, s.EnableBlur),
+		[](const Frame::Inputs& a_in) { return ProgramConfig::Of(Config::For(a_in)); }, LoadPrograms);
+	auto* self = next.get();
+	auto clientInputs = shapeInputs;
+	clientInputs.push_back(Frame::DependencyOf(Vars::DisplaySize()));
+	clientInputs.push_back(Frame::DependencyOf(next->forwardMain.Var()));
+	clientInputs.push_back(Frame::DependencyOf(next->flatWorldMap.Var()));
+	next->client = Frame::DeclareClient<Shape>(
+		kClientId, std::move(clientInputs), [self](const Frame::Inputs& a_in) { return self->KeyFor(a_in); },
+		[self](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) { return self->MakeClient(a_shape, a_client); });
+	for (std::uint32_t i = 0; i < kOutputs; ++i)
+		PublishedResources::Publish(kOutputInfo[i].id, *fixed->outputs[i]);
+	impl = std::move(next);
+	const auto config = Config::For(Frame::Inputs(nullptr));
+	const auto render = RenderSizeFor(Frame::Inputs(nullptr));
+	logger::info(
+		"[ORG] Screen Space GI runs on the render graph ({}x{}, {}, resolution mode {}, blur {}); its textures, programs and client "
+		"follow the frame revisions",
+		render.width, render.height, config.enabled ? "on" : "off", config.resolutionMode, config.blur);
 }
 
 void ScreenSpaceGIPasses::Prepass()
