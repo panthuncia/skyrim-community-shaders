@@ -8,13 +8,12 @@
 #include <format>
 #include <string>
 
-// The engine's texture creators. Each builds the 0x28-byte BSGraphics::Texture block the engine's way (texture +0x00,
-// view +0x10, refcount +0x20) around Create's objects, or calls the engine's function when Create declines.
+// The engine's texture creators. Each returns the engine's BSGraphics::Texture block around Create's objects, or calls the engine's
+// function when Create declines.
 namespace RenderGraph::Engine::Textures
 {
 	namespace
 	{
-		// Set by the DDS loader's hook around the load, for the texture's name.
 		thread_local const std::string* t_loading = nullptr;
 
 		std::string StreamName(RE::NiBinaryStream* a_stream)
@@ -28,7 +27,6 @@ namespace RenderGraph::Engine::Textures
 			return name.c_str();
 		}
 
-		/** @brief From the engine's heap, which its release (SE 75527, AE 77322) frees. */
 		RE::BSGraphics::Texture* NewBlock()
 		{
 			auto* block = static_cast<RE::BSGraphics::Texture*>(RE::malloc(0x28));
@@ -37,10 +35,7 @@ namespace RenderGraph::Engine::Textures
 			return block;
 		}
 
-		/**
-		 * @brief The DDS loader (SE 75721, AE 77533), hooked to stream the texture, or else to name what CreateD3DResources makes for it.
-		 * The renderer's load and EngineFixes' replacement of it both end here.
-		 */
+		/** @brief The DDS loader (SE 75721, AE 77533). The renderer's load and EngineFixes' replacement of it both end here. */
 		struct LoadDDS
 		{
 			static HRESULT thunk(ID3D11Device* a_device, RE::NiBinaryStream* a_stream, RE::BSGraphics::Texture** a_out, void* a_header, std::uint32_t a_arg5,
@@ -60,7 +55,7 @@ namespace RenderGraph::Engine::Textures
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief CreateD3DResources (SE 75724, AE 77538). Loader threads, no lock. 1D textures stay the engine's. */
+		/** @brief SE 75724, AE 77538. Loader threads, no lock. 1D textures stay the engine's. */
 		struct CreateD3DResources
 		{
 			static HRESULT thunk(ID3D11Device* a_device, std::uint32_t a_dimension, std::uint32_t a_width, std::uint32_t a_height, std::uint32_t a_depth,
@@ -161,7 +156,7 @@ namespace RenderGraph::Engine::Textures
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief The part of an archive's directory that its registration reads. */
+		/** @brief The part that an archive's registration reads. */
 		struct ArchiveDirectory
 		{
 			struct Folder
@@ -181,13 +176,13 @@ namespace RenderGraph::Engine::Textures
 			std::uint8_t pad14[0x14];
 			const Folder* folder;  // 28
 			std::uint8_t pad30[0x18];
-			const char* folderNames;  // 48 - one after another, each with its zero
-			const char* fileNames;    // 50 - the same, over all folders
+			const char* folderNames;  // 48 - one after another, zero-terminated
+			const char* fileNames;    // 50 - the same
 		};
 		static_assert(offsetof(ArchiveDirectory, folder) == 0x28);
 		static_assert(offsetof(ArchiveDirectory, folderNames) == 0x48);
 
-		/** @brief Whether an archive holds a texture, and every path in it fits the buffer the engine builds the names in. */
+		/** @brief Whether an archive holds a texture, and every path in it fits the buffer the engine builds names in. */
 		bool HasNamedTextures(const ArchiveDirectory& a_directory)
 		{
 			constexpr std::size_t kEnginePath = 0x103;
@@ -211,9 +206,8 @@ namespace RenderGraph::Engine::Textures
 		}
 
 		/**
-		 * @brief Registers an archive's files (SE 68391, AE 69752). The engine keeps their names only for an archive that asks for it, or that
-		 * its own list names. The streams of the others, most mods' archives, have no name, and a texture without one can't stream: its windows
-		 * are read by path.
+		 * @brief SE 68391, AE 69752. The engine keeps the file names of few archives. The streams of the others, most mods' archives, have no
+		 * name, and a texture without one can't stream: its windows are read by path.
 		 */
 		struct RegisterArchive
 		{
