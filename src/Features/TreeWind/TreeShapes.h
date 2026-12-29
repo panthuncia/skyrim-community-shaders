@@ -26,9 +26,8 @@
  * the foot of the 3D trunk below it. The merge cuts such trunks into short pieces (segments); each
  * segment bends with the tree above it.
  *
- * The classification and the build read plain values, not engine objects: Drawcall Limit Fix runs them from
- * its own records and vertex copies.
- */
+  * The classification and the build read plain values, because Drawcall Limit Fix runs them from its own records and vertex copies.
+  */
 namespace TreeShapes
 {
 	enum class Kind
@@ -38,7 +37,6 @@ namespace TreeShapes
 		Trunk
 	};
 
-	/** @brief What the classification reads of a shape and its Lighting property. */
 	struct ShapeFacts
 	{
 		std::uint64_t propertyFlags = 0;  // BSShaderProperty::EShaderPropertyFlag bits
@@ -49,7 +47,6 @@ namespace TreeShapes
 		float worldScale = 1.0f;
 	};
 
-	/** @brief Classifies a shape by its shader flags, geometry type, shape name and layout. */
 	Kind Classify(const ShapeFacts& a_shape, bool a_treeModSupport);
 
 	/** @brief DynDOLOD names the tree LOD shape of an object LOD block 'treepassthru', whatever billboard type made it. */
@@ -65,7 +62,7 @@ namespace TreeShapes
 		float scale = 1.0f;   // sway scale from the tree height
 	};
 
-	/** @brief A 3D crown, grouped from its leaf pieces, that trunk segments of other shapes join. */
+	/** @brief A 3D crown grouped from its leaf pieces. Trunk segments of other shapes join it. */
 	struct CrownTree
 	{
 		float x, y, radius, crownBase, top;
@@ -104,23 +101,22 @@ namespace TreeShapes
 	};
 
 	/**
-	 * @brief A shape's bend data as the vertex shader reads it, in rows of four words (TreeWind.hlsli, GetBendData).
+	 * @brief A shape's bend data in rows of four words (TreeWind.hlsli, GetBendData).
 	 *
-	 * First one row per 64 vertices: for each 32 of them, the row of the tree the vertex before them belongs to, and a bit per
-	 * vertex that starts another tree. Then one row per tree section: the trunk's x and y as halves; the foot's height; one over
-	 * the tree's height and its sway scale as halves; its random as unorm16 and its radial as a half. Without a height the foot's
-	 * word is the bend itself. A negative radial is the factor on the vertex's distance from the trunk.
+	 * First one row per 64 vertices: for each 32 of them, the row of the tree the vertex before them belongs to, and a bit per vertex that
+	 * starts another tree. Then one row per tree section: the trunk's x and y (halves), the foot's height, one over the tree's height and its
+	 * sway scale (halves), its random (unorm16) and its radial (half). Without a height the foot's word is the bend itself. A negative radial
+	 * is the factor on the vertex's distance from the trunk.
 	 */
 	using BendRows = std::vector<std::uint32_t>;
 
 	/**
-	 * @brief What building a shape again needs of it, so the vertices need not be kept. A large scene has millions of units, so they are packed.
-	 * A crown follows its block's trunk cards (Rebuild::Cards), a LOD4 crown grouped into whole trees also its segments (Rebuild::Trees),
-	 * and a trunk shape with segments the trees its segments join (Rebuild::Segments).
+	 * @brief What building a shape again needs of it, so the vertices need not be kept. Packed, since a large scene has millions of units. A
+	 * crown follows its block's trunk cards, a grouped LOD4 crown also its segments, and a trunk with segments the trees they join.
 	 */
 	struct CrownUnits
 	{
-		/** @brief A part of a shape that bends as one: its vertices from first up to the next unit's, and its centre in steps from the shape's corner. */
+		/** @brief A part that bends as one: vertices from first up to the next unit's, and its centre in steps from the shape's corner. */
 		struct Unit
 		{
 			std::uint16_t first = 0, x = 0, y = 0;
@@ -152,7 +148,7 @@ namespace TreeShapes
 
 		float X(const Unit& a_unit) const { return cornerX + a_unit.x * step; }
 		float Y(const Unit& a_unit) const { return cornerY + a_unit.y * step; }
-		/** @brief Whether the shape is built again when its block gains cards, trees or segments, and not only while it waits for its first cards. */
+		/** @brief Whether the shape is built again whenever its block gains cards, trees or segments, not only while it waits for its first cards. */
 		bool FollowsBlock() const { return treeMod || rebuild != Rebuild::Cards; }
 		std::size_t Bytes() const
 		{
@@ -169,9 +165,8 @@ namespace TreeShapes
 	};
 
 	/**
-	 * @brief Builds a shape's bend data. A trunk adds its cards and segments to a_block once per a_shapeKey, and a LOD4 crown its
-	 * trees, so the shapes that follow them are built again (BuildCrown) when the block gains more. a_units is left empty unless
-	 * the shape is one of those.
+	 * @brief Builds a shape's bend data. A trunk adds its cards and segments to a_block once per a_shapeKey, and a LOD4 crown its trees.
+	 * a_units is filled only for shapes that follow their block (BuildCrown).
 	 */
 	Built BuildBendData(Block& a_block, const void* a_shapeKey, const ShapeData& a_shape, Kind a_kind, bool a_treeModSupport, BendRows& a_out, CrownUnits& a_units);
 

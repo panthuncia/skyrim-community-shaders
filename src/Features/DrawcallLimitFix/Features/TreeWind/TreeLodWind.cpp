@@ -1,15 +1,10 @@
-// Tree Wind for the object LOD tree shapes DCLF draws (TreeLodWind.h). Four parts:
-// - The capture: CopyLodShape classifies a sub-index shape under the LOD root with TreeShapes::Classify and copies its positions
-//   and indices into the shape's record, on the capturing thread, which holds the shape. Nothing is copied while the sway is off,
-//   so a change of the settings captures the LOD shapes again (Adopt).
-// - The builds: the scene lane posts each resident shape's bend data build (TreeShapes::BuildBendData) to one background lane, which
-//   keeps the LOD blocks' trunk cards, grouped crowns and trunk segments, and frees the positions. A shape that follows its block (a
-//   crown built before its trunks, a tree-mod or grouped LOD4 crown, a trunk with segments) is built again from its units when the
-//   block gains more.
-// - The family: a shape gets rows in the tree LOD wind buffer once its data is built, as many as the data takes, so the buffer's size
-//   follows the publications. The object records' word 6 names the first row, for every slot that draws a part of the shape.
-// - The buffer (t99): rows 0-4 the frame's TreeWindCB, latched by the depth commit, so the Z-prepass and the colour pass read the same
-//   frame's wind. Then the shapes' bend data. The commit that adopts a publication first sends what it lists and the version lacks.
+// Tree Wind for the object LOD tree shapes DCLF draws.
+// - CopyLodShape classifies a sub-index shape under the LOD root and copies its positions and indices. Nothing is copied while the sway is
+//   off, so a change of the settings captures the LOD shapes again (Adopt).
+// - One background lane builds the bend data (TreeShapes), keeps the LOD blocks' trunk cards, crowns and segments, and frees the positions.
+//   A shape that follows its block is built again from its units when the block gains more.
+// - Once built, a shape gets rows in the tree LOD wind buffer (t99). The object records' word 6 names the first row.
+// - Rows 0-4 of the buffer are the frame's TreeWindCB, latched by the depth commit, so the Z-prepass and the colour pass read the same wind.
 // The shapes never cast, so only the Lighting stages sway them.
 
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeLodWind.h"
@@ -52,7 +47,7 @@
 
 namespace DCLF::Features::TreeWind
 {
-	// Lighting's vertex stages read the buffer, so it sits in the registers their layout maps.
+	// Within the registers the layout of Lighting's vertex stages maps.
 	static_assert(kLodWindRegister >= kVertexTextureFirst && kLodWindRegister < kTextureRegisters);
 
 	namespace
@@ -66,7 +61,7 @@ namespace DCLF::Features::TreeWind
 		constexpr std::uint32_t kModeSways = 1u << 0, kModeTreeMods = 1u << 1;
 		std::atomic<std::uint32_t> captureMode{ 0 };
 
-		/** @brief One LOD block's trunk cards. Its shapes share it, and it goes with the last of them. */
+		/** @brief One LOD block's trunk cards, shared by its shapes. */
 		struct LodBlock
 		{
 			TreeShapes::Block cards;       // the build lane's
@@ -75,17 +70,15 @@ namespace DCLF::Features::TreeWind
 
 		constexpr std::uint32_t kNoRows = ~0u;
 
-		/** @brief A tree shape: what its capture copied of it, then its builds and its rows. */
 		struct LodShape
 		{
-			// Set by the capture.
 			const void* vertexBuffer = nullptr;
 			TreeShapes::ShapeFacts facts;
 			Kind kind = Kind::None;
 			bool treeMods = false;
 			std::uint64_t blockKey = 0;
 
-			// The build lane's after the capture. The first build frees the positions and indices.
+			// The build lane's after the capture.
 			std::vector<RE::NiPoint3> positions;
 			std::vector<std::uint16_t> indices;  // empty without a CPU index copy
 			TreeShapes::CrownUnits units;        // a crown that may be built again
@@ -100,7 +93,6 @@ namespace DCLF::Features::TreeWind
 			std::uint32_t first = kNoRows;     // its rows in the family
 		};
 
-		/** @brief The shape's record's copy. */
 		struct ShapeCopy final : Api::GeometryCopy
 		{
 			std::shared_ptr<LodShape> shape;
@@ -117,7 +109,7 @@ namespace DCLF::Features::TreeWind
 			}
 		};
 
-		// ---- The family: a range of rows per resident tree shape with bend data. Scene lane.
+		// The family. Scene lane.
 
 		Api::TableFamilyId lodFamily;              // install
 		Api::CoordinatorComponentId lodComponent;  // install
@@ -130,10 +122,7 @@ namespace DCLF::Features::TreeWind
 			std::uint64_t generation = 0;  // counts up with every listing, so a commit sends those past the last it sent
 		};
 
-		/**
-		 * @brief The family's columns: the listed shapes by their first row, the free row ranges, the ranges retired until no
-		 * publication names them, and the rows in use. Each object's reference (objectRow) is its shape's first row.
-		 */
+		/** @brief The listed shapes by their first row, the free row ranges, and the ranges retired until no publication names them. */
 		struct LodWindColumns
 		{
 			std::map<std::uint32_t, ListedShape> shapes;
@@ -147,7 +136,6 @@ namespace DCLF::Features::TreeWind
 
 		void AssignColumns(void* a_to, const void* a_from) { *static_cast<LodWindColumns*>(a_to) = *static_cast<const LodWindColumns*>(a_from); }
 
-		// The generations go on, so the commits send what is listed after a clear.
 		void ClearColumns(void* a_columns)
 		{
 			auto& columns = *static_cast<LodWindColumns*>(a_columns);
@@ -167,10 +155,10 @@ namespace DCLF::Features::TreeWind
 			columns.retiring.erase(it);
 		}
 
-		// The rows the buffer must hold, so a revision's reuse witnesses them rather than every write of the family.
+		// So a revision's reuse does not depend on every write of the family.
 		std::uint32_t ColumnRows(const void* a_columns) { return static_cast<const LodWindColumns*>(a_columns)->end; }
 
-		// ---- The builds. Posted and taken by the scene lane; run one at a time on a background lane.
+		// The builds. Posted and taken by the scene lane, run one at a time on a background lane.
 
 		struct BuildResult
 		{
@@ -182,14 +170,13 @@ namespace DCLF::Features::TreeWind
 			std::shared_ptr<const TreeShapes::BendRows> data;
 		};
 
-		// Taken by the next scene pass. The sway may start a frame late, so a result wakes none.
+		// The sway may start a frame late, so a result wakes no scene pass.
 		RenderGraph::Frame::EventQueue<BuildResult> results;
 
 		using BuildLane = RenderGraph::Frame::JobLane<std::function<void()>>;
 
 		BuildLane& Builder()
 		{
-			// Builds are long CPU work, so they run in the scheduler's background arena.
 			static BuildLane lane(RenderGraph::Frame::LaneDesc{ "tree LOD wind bend data", RenderGraph::Frame::Executor::Background },
 				[](std::function<void()>& a_job) { a_job(); });
 			return lane;
@@ -230,8 +217,7 @@ namespace DCLF::Features::TreeWind
 				shape.indices = {};
 				Counters().vertices += shape.facts.vertexCount;
 			}
-			// Only a shape that follows its block (a tree mod's crown, a grouped LOD4 crown, a trunk with segments) is built again
-			// after it found its trunks.
+			// Only a shape that follows its block is built again after it found its trunks.
 			if (result.built != TreeShapes::Built::Waiting && !shape.units.FollowsBlock())
 				shape.units = {};
 			result.followsCards = !shape.units.units.empty();
@@ -244,7 +230,6 @@ namespace DCLF::Features::TreeWind
 			results.Push(std::move(result));
 		}
 
-		/** @brief The component's state: the shapes the residents draw, the LOD blocks, and the shapes to build at the next pass. */
 		struct LodComponent
 		{
 			std::unordered_map<std::uint32_t, std::shared_ptr<LodShape>> bySlot;
@@ -259,7 +244,6 @@ namespace DCLF::Features::TreeWind
 			return *static_cast<LodWindColumns*>(a_context.tables.families.Mutable(lodFamily).columns.get());
 		}
 
-		/** @brief Points a_slot's record at a_row. */
 		void SetRow(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot, std::uint32_t a_row)
 		{
 			auto& family = a_context.tables.families.Mutable(lodFamily);
@@ -272,7 +256,7 @@ namespace DCLF::Features::TreeWind
 			a_context.tables.NoteChange(a_slot, kChangeBindings);
 		}
 
-		/** @brief Gives the shape's rows back. The records that name them are the caller's. */
+		/** @brief The records that name the rows are the caller's. */
 		void FreeRows(const Api::CoordinatorComponentContext& a_context, LodShape& a_shape)
 		{
 			const std::uint32_t first = std::exchange(a_shape.first, kNoRows);
@@ -288,7 +272,6 @@ namespace DCLF::Features::TreeWind
 			a_context.tables.families.Mutable(lodFamily).NoteWrite();
 		}
 
-		/** @brief Gives the shape rows for its data, or none without any, and points its slots there. */
 		void Place(const Api::CoordinatorComponentContext& a_context, LodShape& a_shape)
 		{
 			FreeRows(a_context, a_shape);
@@ -303,13 +286,13 @@ namespace DCLF::Features::TreeWind
 				SetRow(a_context, slot, a_shape.data ? a_shape.first : Extensions::kNoFamilyRow);
 		}
 
-		/** @brief Whether the shape has no build yet, or is a crown whose LOD block gained trunk cards since its last. */
+		/** @brief True without a build, or for a crown whose block gained trunk cards since its last. */
 		bool Stale(const LodShape& a_shape)
 		{
 			return !a_shape.posted && (!a_shape.built || (a_shape.followsCards && a_shape.blockGeneration != a_shape.block->generation));
 		}
 
-		/** @brief A slot that no longer draws its tree shape, if it did. The last one gives the shape's rows back. */
+		/** @brief The last slot that leaves gives the shape's rows back. */
 		void UnlistShape(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot)
 		{
 			auto& state = a_context.State<LodComponent>();
@@ -324,7 +307,6 @@ namespace DCLF::Features::TreeWind
 				FreeRows(a_context, *shape);
 		}
 
-		/** @brief A resident: listed with the tree shape the capture copied, or unlisted for anything else. */
 		void ListShape(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot)
 		{
 			const auto& tables = a_context.tables;
@@ -367,7 +349,6 @@ namespace DCLF::Features::TreeWind
 			state.bySlot.clear();
 		}
 
-		/** @brief Every pass: takes the finished builds and posts what is to be built. */
 		void TakeBuilds(const Api::CoordinatorComponentContext& a_context)
 		{
 			auto& state = a_context.State<LodComponent>();
@@ -397,7 +378,7 @@ namespace DCLF::Features::TreeWind
 					if (slot == shape->slots.front() && Stale(*shape))
 						toBuild.push_back(shape);
 			}
-			// Trunks first: a block's crowns follow the cards its trunks add.
+			// Trunks first, since a block's crowns follow the cards they add.
 			std::ranges::stable_partition(toBuild, [](const auto& a_shape) { return a_shape->kind == Kind::Trunk; });
 			for (auto& shape : toBuild) {
 				if (shape->slots.empty() || !Stale(*shape))
@@ -432,7 +413,7 @@ namespace DCLF::Features::TreeWind
 			stats.unitBytes = unitBytes;
 		}
 
-		// ---- The buffer. Setup and the commits on the render thread, the requirement on the snapshot builder.
+		// The buffer. Setup and the commits run on the render thread, the requirement on the snapshot builder.
 
 		struct LodWindScene
 		{
@@ -442,7 +423,7 @@ namespace DCLF::Features::TreeWind
 		std::shared_ptr<void> LodSetup(const Api::SceneResourcesSetup& a_setup)
 		{
 			auto scene = std::make_shared<LodWindScene>();
-			// Only the wind's rows are needed until a shape has bend data. The whole buffer is sent again when it grows, so it grows little.
+			// The whole buffer is sent again when it grows, so it starts with the wind's rows and grows rarely.
 			scene->rows = Draws::MakeVersioned(a_setup.StructuredBuffer(64u, kRowBytes, "cs.dclf.tree-lod-wind"),
 				{ .extent = { 0, kRowBytes, kRowBytes }, .policy = org::services::GrowthPolicy::Headroom(25, 64) });
 			return scene;
@@ -471,7 +452,6 @@ namespace DCLF::Features::TreeWind
 				a_fit.fit.familyRows[lodFamily.index] = static_cast<std::uint32_t>(std::min<std::uint64_t>(Draws::NamedUnits(a_fit.sealed, scene.rows), UINT32_MAX));
 		}
 
-		// The wind rows, copied into the adopted version by the depth epoch's first pass.
 		void LodLatched(Api::SceneResourcesLatch& a_latch)
 		{
 			if (const auto& scene = a_latch.State<LodWindScene>(); scene.rows)
@@ -488,10 +468,7 @@ namespace DCLF::Features::TreeWind
 			std::uint64_t generation = 0;
 		};
 
-		/**
-		 * @brief Every main commit sends the bend data the adopted publication lists and the adopted version lacks. The depth commit
-		 * also latches the frame's wind, set in TreeWind::Reset.
-		 */
+		/** @brief Sends the bend data the adopted version lacks. The depth commit also latches the frame's wind, set in TreeWind::Reset. */
 		void LodCommit(const Api::CommitContext& a_commit)
 		{
 			if (a_commit.kind == Api::CommitKind::Shadow)
@@ -508,7 +485,6 @@ namespace DCLF::Features::TreeWind
 
 			static Sent sent;
 			const auto& version = a_commit.adopted.Of(scene->rows);
-			// A new version holds nothing yet.
 			if (version.version.get() != sent.version || version.serial != sent.serial)
 				sent = { version.version.get(), version.serial, 0 };
 			const auto* columns = ColumnsOf(a_commit.tables);
@@ -517,7 +493,7 @@ namespace DCLF::Features::TreeWind
 			for (const auto& [first, shape] : columns->shapes) {
 				if (shape.generation <= sent.generation || first >= version.units)
 					continue;
-				// What lies past a version still too small reads as zero, which is still. The larger version gets all of it.
+				// What lies past a version still too small reads as zero, which is still.
 				const std::size_t rows = std::min<std::uint64_t>(shape.rows, version.units - first);
 				a_commit.uploads(scene->rows, shape.data->data(), rows * kRowBytes, std::uint64_t(first) * kRowBytes);
 				Counters().sentBytes += rows * kRowBytes;
@@ -532,7 +508,7 @@ namespace DCLF::Features::TreeWind
 				a_select.buffer = &scene->rows;
 		}
 
-		/** @brief The world transform made from the locals up the parent chain, and whether the chain passes a_root. */
+		/** @brief Also whether the parent chain passes a_root. */
 		bool ChainTransform(const RE::NiAVObject& a_object, const RE::NiNode* a_root, RE::NiTransform& a_out)
 		{
 			a_out = a_object.local;
@@ -544,22 +520,18 @@ namespace DCLF::Features::TreeWind
 			return under;
 		}
 
-		// Main thread. The attached LOD shapes to capture again under changed settings.
-		// Never destroyed, because nothing may release engine objects while the process is torn down.
+		// Main thread. Never destroyed, because nothing may release engine objects while the process is torn down.
 		auto& recapture = *new std::vector<RE::NiPointer<RE::BSGeometry>>();
-		// A world's end dropped shapes still waiting. LOD stays attached across it, so the next frame start asks for them again.
+		// A world's end dropped shapes still waiting, but LOD stays attached across it, so the next frame start asks for them again.
 		bool recaptureAgain = false;
 		[[maybe_unused]] const bool g_recaptureHolders = Snapshot::Holders::Register({ .name = "DCLF.TreeLodWind.Recapture", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = recapture.size() }; }, .holds = "an attached LOD shape waiting to be captured under the changed settings", .end = [] { recaptureAgain = recaptureAgain || !std::exchange(recapture, {}).empty(); } });
 
-		/**
-		 * @brief Main thread, at the frame start: a change of the settings captures every attached LOD shape again, a few a frame,
-		 * because the copies are made for the settings they were captured under.
-		 */
+		/** @brief Main thread, at the frame start: a change of the settings captures every attached LOD shape again, a few a frame. */
 		void Adopt(const Api::AdoptionContext&)
 		{
 			const auto& treeWind = globals::features::treeWind;
 			const std::uint32_t mode = !treeWind.loaded || !treeWind.settings.Enabled.Adopted() ? 0u : kModeSways | (treeWind.settings.TreeModSupport.Adopted() ? kModeTreeMods : 0u);
-			// Stored before the walk: a shape attached during it is captured with the new mode.
+			// Stored before the walk, so a shape attached during it is captured with the new mode.
 			const bool again = std::exchange(recaptureAgain, false);
 			if (captureMode.exchange(mode, std::memory_order_acq_rel) != mode || again) {
 				recapture.clear();
@@ -599,17 +571,14 @@ namespace DCLF::Features::TreeWind
 		facts.treeName = TreeShapes::IsTreeShapeName(geometry.name.c_str());
 		facts.vertexCount = shape.vertexCount;
 		facts.triangleCount = shape.triangleCount;
-		// Before the scale is known, which only rules out more.
 		const bool treeMods = (mode & kModeTreeMods) != 0;
 		if (!facts.vertexCount || TreeShapes::Classify(facts, treeMods) == Kind::None)
 			return nullptr;
-		// Positions must be full-precision floats at offset 0.
 		auto& desc = renderer->vertexDesc;
 		const std::uint32_t stride = desc.GetSize();
 		if (stride < 16 || desc.GetAttributeOffset(RE::BSGraphics::Vertex::Attribute::VA_TEXCOORD0) != 16)
 			return nullptr;
-		// Only object LOD: the shape's chain passes the LOD root. Its world is made from the locals, which the capture's attach has set,
-		// since the world update may not have run yet.
+		// Only object LOD. The world is made from the locals, because the world update may not have run yet.
 		const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
 		RE::NiTransform world;
 		if (!tes || !tes->lodLandRoot || !ChainTransform(geometry, tes->lodLandRoot, world))

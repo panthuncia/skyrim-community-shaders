@@ -1,4 +1,3 @@
-// Grass in the ray scene: a structure per grass mesh, and the pass that makes instances of the clusters around the eye.
 
 #include "SceneRenderer/Render/Main/Resources.h"
 
@@ -27,7 +26,6 @@
 
 namespace DCLF::Features::RayScene
 {
-	// A name of its own, because a unity build puts other files' anonymous namespaces beside this one.
 	namespace GrassSet
 	{
 		constexpr std::uint32_t kGroup = 64;
@@ -44,7 +42,6 @@ namespace DCLF::Features::RayScene
 			return given;
 		}
 
-		/** @brief RayGrassCS.hlsl's constants. */
 		struct Constants
 		{
 			RenderGraph::BufferRef draw;
@@ -103,7 +100,6 @@ namespace DCLF::Features::RayScene
 				a_builder.PreferQueue(org::QueueKind::Graphics);
 				const auto& resources = *state->resources;
 				const auto& tables = *state->tables;
-				// Read through the draw row's refs.
 				(void)a_builder.ShaderResource(tables.draw);
 				(void)a_builder.ShaderResource(*tables.instances);
 				(void)a_builder.ShaderResource(*tables.owners);

@@ -1,4 +1,3 @@
-// Tree LOD in the ray scene: a structure per mesh, and the pass that makes an instance of each tree.
 
 #include "SceneRenderer/Render/Main/Resources.h"
 
@@ -21,12 +20,10 @@
 
 namespace DCLF::Features::RayScene
 {
-	// A name of its own, because a unity build puts other files' anonymous namespaces beside this one.
 	namespace TreeLodSet
 	{
 		constexpr std::uint32_t kGroup = 64;
 
-		/** @brief RayTreeLodCS.hlsl's constants. */
 		struct Constants
 		{
 			RenderGraph::BufferRef draw;
@@ -75,7 +72,6 @@ namespace DCLF::Features::RayScene
 				a_builder.PreferQueue(org::QueueKind::Graphics);
 				const auto& resources = *state->resources;
 				const auto& tables = *state->tables;
-				// Read through the draw row's refs.
 				(void)a_builder.ShaderResource(tables.draw);
 				(void)a_builder.ShaderResource(*tables.instances);
 				(void)a_builder.ShaderResource(*tables.shapes);
