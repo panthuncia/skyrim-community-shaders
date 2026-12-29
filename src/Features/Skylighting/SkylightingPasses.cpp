@@ -30,14 +30,13 @@
 #include <cstring>
 #include <numbers>
 #include <optional>
-#include <type_traits>
 #include <utility>
 
 namespace
 {
 	constexpr const char* kClientId = "cs.skylighting";
 	constexpr const char* kShader = "Skylighting/UpdateProbesCS.hlsl";
-	constexpr auto kVolumes = static_cast<std::size_t>(SkylightingPasses::Volume::Count);
+	constexpr std::size_t kVolumes = 5;
 	// The run gate's entries.
 	constexpr std::uint32_t kUpdateEntry = 0;
 	constexpr std::uint32_t kZenithEntry = 1;
@@ -55,17 +54,10 @@ namespace
 	/** @brief As UpdateProbesShadows in UpdateProbesCS.hlsl: float4 rows, tightly packed. */
 	struct Shadows
 	{
-		float shadowProj[32];     // column_major, as stored
-		float splitDistances[4];  // end xy, start zw
+		float shadowProj[32];   // column_major, as stored
+		float4 splitDistances;  // end xy, start zw
 	};
 	static_assert(sizeof(Shadows) == 9 * 16);
-
-	template <class T>
-	void CopyBytes(T& a_out, const void* a_in)
-	{
-		static_assert(std::is_trivially_copyable_v<T>);
-		std::memcpy(&a_out, a_in, sizeof(T));
-	}
 
 	/** @brief The sun's shadow projections and splits. Zero without shadow maps. */
 	Shadows MakeShadows(const Skylighting& a_feature)
@@ -73,11 +65,8 @@ namespace
 		Shadows shadows{};
 		Deferred::DirectionalShadowLightData light{};
 		if (a_feature.sunMaskDrawn && globals::deferred->GetDirectionalShadowLightData(light)) {
-			CopyBytes(shadows.shadowProj, &light.ShadowProj);
-			shadows.splitDistances[0] = light.EndSplitDistances.x;
-			shadows.splitDistances[1] = light.EndSplitDistances.y;
-			shadows.splitDistances[2] = light.StartSplitDistances.x;
-			shadows.splitDistances[3] = light.StartSplitDistances.y;
+			std::memcpy(shadows.shadowProj, &light.ShadowProj, sizeof(shadows.shadowProj));
+			shadows.splitDistances = float4{ light.EndSplitDistances.x, light.EndSplitDistances.y, light.StartSplitDistances.x, light.StartSplitDistances.y };
 		}
 		return shadows;
 	}
@@ -90,37 +79,6 @@ namespace
 		ShaderBindings::Handle volumes[kVolumes];
 		ShaderBindings::Handle comparisonSampler;
 		ShaderBindings::Handle shadows;
-	};
-
-	constexpr std::uint32_t kGroupX = 8, kGroupY = 8;
-
-	struct Resources
-	{
-		std::uint32_t groups[3]{};
-		RenderGraph::Programs::Fixed<ComputeProgram> program;
-		org::OwnedDescriptorBinding sampler;
-		std::array<RenderGraph::Frame::DeclaredTexture3D, kVolumes> volumes;
-		std::shared_ptr<org::LatchBlock> latch;
-		std::shared_ptr<RenderGraph::RunGate> gate;
-		// The sky occlusion map, and the zenith capture copied from it on zenith frames.
-		std::unique_ptr<GraphResources::Texture2D> occlusion, zenith;
-		rhi::Format clearFormat = rhi::Format::Unknown;  // the occlusion map's depth format
-	};
-
-	struct ClientState
-	{
-		std::optional<Shadows> pending;  // on a frame that updates
-		// A run that clears the map is due.
-		bool clearOcclusion = false;
-		// This frame's map is the zenith capture, so the next run copies it before the update.
-		bool copyZenith = false;
-		// A run with the clear executed, so the map holds no unwritten memory and the update may read it.
-		bool mapCleared = false;
-		/** @brief What the last commit opened, until its stage is submitted. */
-		struct Opened
-		{
-			bool zenith = false, clear = false, update = false;
-		} opened;
 	};
 
 	struct ClearBindings
@@ -140,20 +98,12 @@ namespace
 	class OcclusionClearPass final : public org::TypedRenderGraphPass<OcclusionClearPass, ClearFrame, ClearBindings>
 	{
 	public:
-		explicit OcclusionClearPass(const Resources& a_resources) :
-			map(RenderGraph::AnchorPasses::TextureOf(*a_resources.occlusion))
-		{
-			frame.width = a_resources.occlusion->Desc().Width;
-			frame.height = a_resources.occlusion->Desc().Height;
-			frame.format = a_resources.clearFormat;
-		}
+		OcclusionClearPass(const GraphResources::Texture2D& a_map, rhi::Format a_format) :
+			map(RenderGraph::AnchorPasses::TextureOf(a_map)), frame{ a_map.Desc().Width, a_map.Desc().Height, a_format } {}
 
 		ClearBindings Declare(org::PassBuilder& a_builder) { return { a_builder.DepthReadWrite(map).View() }; }
 
-		void Revision(std::vector<std::uint64_t>& a_out) const
-		{
-			FrameAnchors::RevisionOf(a_out, map.Key());
-		}
+		void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::RevisionOf(a_out, map.Key()); }
 
 		ClearFrame Prepare(const ClearBindings&, const org::PassPrepareContext&) const { return frame; }
 
@@ -183,81 +133,87 @@ namespace
 		FrameAnchors::Texture map;
 		ClearFrame frame;
 	};
-
-	D3D11_TEXTURE3D_DESC VolumeDesc(const std::uint32_t (&a_dims)[3], DXGI_FORMAT a_format)
-	{
-		return { .Width = a_dims[0],
-			.Height = a_dims[1],
-			.Depth = a_dims[2],
-			.MipLevels = 1,
-			.Format = a_format,
-			.Usage = D3D11_USAGE_DEFAULT,
-			.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS,
-			.CPUAccessFlags = 0,
-			.MiscFlags = 0 };
-	}
 }
 
 struct SkylightingPasses::Impl
 {
-	std::shared_ptr<Resources> resources;
-	std::shared_ptr<ClientState> state;
+	std::array<std::uint32_t, 3> groups{};
+	RenderGraph::Programs::Fixed<ComputeProgram> program;
+	org::OwnedDescriptorBinding sampler;
+	std::array<RenderGraph::Frame::DeclaredTexture3D, kVolumes> volumes;
+	std::shared_ptr<org::LatchBlock> latch;
+	std::shared_ptr<RenderGraph::RunGate> gate;
+	// The sky occlusion map, and the zenith capture copied from it on zenith frames.
+	std::unique_ptr<GraphResources::Texture2D> occlusion, zenith;
+	rhi::Format clearFormat = rhi::Format::Unknown;  // the occlusion map's depth format
 	RenderGraph::Frame::DeclaredClient client;
+
+	std::optional<Shadows> pending;  // on a frame that updates
+	// A run that clears the map is due.
+	bool clearOcclusion = false;
+	// This frame's map is the zenith capture, so the next run copies it before the update.
+	bool copyZenith = false;
+	// A run with the clear executed, so the map holds no unwritten memory and the update may read it.
+	bool mapCleared = false;
+	/** @brief What the last commit opened, until its stage is submitted. */
+	struct Opened
+	{
+		bool zenith = false, clear = false, update = false;
+	} opened;
 
 	/** @brief Fields are empty until the engine made its shadow maps. */
 	Imports ImportsNow() const
 	{
-		return Imports{ RenderGraph::AnchorPasses::TextureOf(*resources->occlusion),
+		return Imports{ RenderGraph::AnchorPasses::TextureOf(*occlusion),
 			FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM)),
 			FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM)) };
 	}
 
-	bool MakeClient(const Imports& a_imports, FrameAnchors::ClientDesc& a_client) const
+	bool MakeClient(const Imports& a_imports, FrameAnchors::ClientDesc& a_client)
 	{
 		namespace AnchorPasses = RenderGraph::AnchorPasses;
 		// The zenith copy, then the update at -1, before IBL. The clear at 0 touches nothing IBL uses.
-		AnchorPasses::Builder builder(FrameAnchors::Anchor::Prepass, kClientId, -2, resources->latch, resources->gate);
-		const auto& map = *resources->occlusion;
-		auto zenithCopy = AnchorPasses::CopyOf("copy-zenith", map, *resources->zenith, map.Desc().Width, map.Desc().Height);
+		AnchorPasses::Builder builder(FrameAnchors::Anchor::Prepass, kClientId, -2, latch, gate);
+		auto zenithCopy = AnchorPasses::CopyOf("copy-zenith", *occlusion, *zenith, occlusion->Desc().Width, occlusion->Desc().Height);
 		zenithCopy.gate = kZenithEntry;
 		builder.Add(std::move(zenithCopy));
 		// The shader reads the cascades as one Texture2DArray, so they take the whole-array view.
 		using AnchorPasses::Bind;
 		std::vector<Bind> probeBindings{ Bind::Shared(), Bind::Srv(a_imports.occlusion), Bind::SrvArray(a_imports.shadowCascades),
-			Bind::SrvArray(a_imports.esramShadows), Bind::Srv(*resources->zenith) };
-		for (const auto& volume : resources->volumes)
+			Bind::SrvArray(a_imports.esramShadows), Bind::Srv(*zenith) };
+		for (const auto& volume : volumes)
 			probeBindings.push_back(Bind::Uav(*volume));
-		probeBindings.push_back(Bind::Handle(resources->sampler.Index()));
+		probeBindings.push_back(Bind::Handle(sampler.Index()));
 		probeBindings.push_back(Bind::Constants(0));
-		builder.Add(AnchorPasses::Dispatch{ .name = "update-probes", .program = resources->program.Get(), .bindings = std::move(probeBindings), .gate = kUpdateEntry });
-		builder.Add("clear-occlusion", FrameAnchors::PassKind::Render, [resources = resources]() -> std::shared_ptr<org::RenderPass> {
-			return std::make_shared<OcclusionClearPass>(*resources);
+		builder.Add(AnchorPasses::Dispatch{ .name = "update-probes", .program = program.Get(), .bindings = std::move(probeBindings), .gate = kUpdateEntry });
+		builder.Add("clear-occlusion", FrameAnchors::PassKind::Render, [this]() -> std::shared_ptr<org::RenderPass> {
+			return std::make_shared<OcclusionClearPass>(*occlusion, clearFormat);
 		});
 		a_client.id = kClientId;
 		a_client.passes = builder.TakeOrFatal("Skylighting");
 		a_client.sharedConstants = true;
-		a_client.gates = { resources->gate };
-		a_client.registerResources = [resources = resources](org::RenderGraph& a_graph) {
-			for (const auto& volume : resources->volumes)
+		a_client.gates = { gate };
+		a_client.registerResources = [this](org::RenderGraph& a_graph) {
+			for (const auto& volume : volumes)
 				volume->Register(a_graph);
 		};
-		a_client.active = [state = state] { return state->pending.has_value() || state->clearOcclusion || state->copyZenith; };
-		a_client.commit = [state = state, resources = resources](const FrameAnchors::Point&) {
+		a_client.active = [this] { return pending.has_value() || clearOcclusion || copyZenith; };
+		a_client.commit = [this](const FrameAnchors::Point&) {
 			// The map holds the zenith capture this frame only. A clear stays due until it is submitted.
-			state->opened = { .zenith = std::exchange(state->copyZenith, false), .clear = state->clearOcclusion, .update = state->pending.has_value() };
-			if (state->opened.zenith)
-				resources->gate->OpenDraw(kZenithEntry);
-			if (!state->pending)
+			opened = { .zenith = std::exchange(copyZenith, false), .clear = clearOcclusion, .update = pending.has_value() };
+			if (opened.zenith)
+				gate->OpenDraw(kZenithEntry);
+			if (!pending)
 				return;
-			resources->latch->WriteValue(RenderGraph::RunGate::Current(), 0, *state->pending);
-			resources->gate->OpenDispatch(kUpdateEntry, resources->groups[0], resources->groups[1], resources->groups[2]);
-			state->pending.reset();
+			latch->WriteValue(RenderGraph::RunGate::Current(), 0, *pending);
+			gate->OpenDispatch(kUpdateEntry, groups[0], groups[1], groups[2]);
+			pending.reset();
 		};
-		a_client.executed = [state = state](const FrameAnchors::Point&) {
-			const auto done = std::exchange(state->opened, {});
+		a_client.executed = [this](const FrameAnchors::Point&) {
+			const auto done = std::exchange(opened, {});
 			if (done.clear) {
-				state->clearOcclusion = false;
-				state->mapCleared = true;
+				clearOcclusion = false;
+				mapCleared = true;
 			}
 			if (done.zenith)
 				globals::features::skylighting.NoteZenithCopied();
@@ -280,36 +236,28 @@ void SkylightingPasses::Setup(const Skylighting& a_feature, const D3D11_TEXTURE2
 
 	const auto& dims = a_feature.probeArrayDims;
 	auto next = std::make_unique<Impl>();
-	next->state = std::make_shared<ClientState>();
-	auto resources = std::make_shared<Resources>();
-	resources->groups[0] = Util::DivideRoundUp(dims[0], kGroupX);
-	resources->groups[1] = Util::DivideRoundUp(dims[1], kGroupY);
-	resources->groups[2] = dims[2];
-	resources->program = RenderGraph::Programs::Queue("Skylighting", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<UpdateProbesBlock>() });
-	resources->sampler = ShaderBindings::CreateSampler({ .compareEnable = true, .compareOp = rhi::CompareOp::LessEqual, .reduction = rhi::ReductionMode::Comparison });
-	resources->latch = RenderGraph::MakeLatch("cs.skylighting.latch", static_cast<std::uint32_t>(sizeof(Shadows)));
-	resources->gate = RenderGraph::RunGate::Create("cs.skylighting.gate", kGateEntries);
-	if (!resources->sampler)
-		Fatal("the probe update's sampler could not be made");
+	next->groups = { Util::DivideRoundUp(dims[0], 8u), Util::DivideRoundUp(dims[1], 8u), dims[2] };
+	next->program = RenderGraph::Programs::Queue("Skylighting", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<UpdateProbesBlock>() });
+	next->sampler = ShaderBindings::CreateSampler({ .compareEnable = true, .compareOp = rhi::CompareOp::LessEqual, .reduction = rhi::ReductionMode::Comparison });
+	next->latch = RenderGraph::MakeLatch("cs.skylighting.latch", static_cast<std::uint32_t>(sizeof(Shadows)));
+	next->gate = RenderGraph::RunGate::Create("cs.skylighting.gate", kGateEntries);
 	// Drawn by DCLF's shadow epoch, which names its targets by their D3D11 texture and depth view.
 	D3D11_TEXTURE2D_DESC mapDesc = a_map;
 	mapDesc.MipLevels = 1;
 	mapDesc.ArraySize = 1;
 	mapDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
 	mapDesc.MiscFlags = 0;
-	resources->occlusion = std::make_unique<GraphResources::Texture2D>(mapDesc, std::string(kOcclusionId),
+	next->occlusion = std::make_unique<GraphResources::Texture2D>(mapDesc, std::string(kOcclusionId),
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::DSV });
 	// Holds the last zenith capture. Nothing reads it before the first copy (Skylighting::zenith).
-	resources->zenith = std::make_unique<GraphResources::Texture2D>(mapDesc, std::string(kZenithId),
+	next->zenith = std::make_unique<GraphResources::Texture2D>(mapDesc, std::string(kZenithId),
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
-	if (!resources->occlusion->D3D11() || !resources->occlusion->DSV() || !*resources->zenith)
-		Fatal(fmt::format("the sky occlusion map or the zenith map could not be made (format {})", static_cast<int>(a_map.Format)));
 	// The shadow pipelines are built for the format of the engine's precipitation mask.
 	D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
-	resources->occlusion->DSV()->GetDesc(&dsvDesc);
+	next->occlusion->DSV()->GetDesc(&dsvDesc);
 	if (dsvDesc.Format != a_dsvFormat)
 		Fatal(fmt::format("the sky occlusion map's depth view is in format {}, the target's is {}", static_cast<int>(dsvDesc.Format), static_cast<int>(a_dsvFormat)));
-	resources->clearFormat = rhi::helpers::ToRHI(a_dsvFormat);
+	next->clearFormat = rhi::helpers::ToRHI(a_dsvFormat);
 	// The reset state every version of the volumes is born in: unit SH (fully unoccluded), no accumulated frames, all 32 history bits
 	// lit so a reset does not fade in, full visibility, unknown coverage.
 	namespace RF = RenderGraph::Frame;
@@ -319,45 +267,39 @@ void SkylightingPasses::Setup(const Skylighting& a_feature, const D3D11_TEXTURE2
 		std::memset(a_texels, 0xFF, static_cast<std::size_t>(a_rowPitch) * a_rows * a_depth);
 		return true;
 	});
-	const std::pair<RF::Birth, std::string_view> volumeBirth[kVolumes] = {
-		{ RF::Birth::Value({ unitSH, 0.0f, 0.0f, 0.0f }), "probes" },
-		{ RF::Birth::Zero(), "accumulated frames" },
-		{ allBitsLit, "shadow bitmask" },
-		{ RF::Birth::Value({ 1.0f, 1.0f, 1.0f, 1.0f }), "shadow visibility" },
-		{ RF::Birth::Value({ static_cast<float>(Skylighting::COVERAGE_UNKNOWN), 0.0f, 0.0f, 0.0f }), "coverage" },
+	struct VolumeInfo
+	{
+		std::string_view id;
+		DXGI_FORMAT format;
+		RF::Birth birth;
+		bool published;
 	};
-	constexpr std::pair<DXGI_FORMAT, std::string_view> volumeInfo[kVolumes] = {
-		{ DXGI_FORMAT_R16G16B16A16_FLOAT, kProbeArrayId },
-		{ DXGI_FORMAT_R8_UINT, kAccumFramesId },
-		{ DXGI_FORMAT_R32_UINT, kShadowBitmaskId },
-		{ DXGI_FORMAT_R8_UNORM, kShadowVisibilityId },
-		{ DXGI_FORMAT_R8_UINT, kCoverageId },
-	};
+	// In UpdateProbesCS's UAV order.
+	const std::array<VolumeInfo, kVolumes> volumes{ {
+		{ kProbeArrayId, DXGI_FORMAT_R16G16B16A16_FLOAT, RF::Birth::Value({ unitSH, 0.0f, 0.0f, 0.0f }), true },
+		{ "Skylighting::AccumFramesArray", DXGI_FORMAT_R8_UINT, RF::Birth::Zero(), false },
+		{ "Skylighting::ShadowBitmask", DXGI_FORMAT_R32_UINT, allBitsLit, false },
+		{ kShadowVisibilityId, DXGI_FORMAT_R8_UNORM, RF::Birth::Value({ 1.0f, 1.0f, 1.0f, 1.0f }), true },
+		{ kCoverageId, DXGI_FORMAT_R8_UINT, RF::Birth::Value({ static_cast<float>(Skylighting::COVERAGE_UNKNOWN), 0.0f, 0.0f, 0.0f }), true },
+	} };
 	// No shader reads or writes them in an interior cell, so there each is one texel, and leaving it makes new ones in the reset state.
 	const auto& resets = a_feature.resets;
 	const std::array<std::uint32_t, 3> extent{ dims[0], dims[1], dims[2] };
 	for (std::size_t i = 0; i < kVolumes; ++i) {
-		const DXGI_FORMAT format = volumeInfo[i].first;
-		const GraphResources::Options volumeOptions{ .lifetime = GraphResources::Lifetime::History, .birth = volumeBirth[i].first };
-		resources->volumes[i] = RF::DeclareTexture3D(
-			std::string(volumeInfo[i].second), RF::DependsOn(resets, RF::Vars::Interior()),
-			[extent, format](const RF::Inputs& a_in) {
-				const bool interior = a_in.Get(RF::Vars::Interior());
-				const std::uint32_t size[3]{ interior ? 1u : extent[0], interior ? 1u : extent[1], interior ? 1u : extent[2] };
-				return VolumeDesc(size, format);
+		next->volumes[i] = RF::DeclareTexture3D(
+			std::string(volumes[i].id), RF::DependsOn(resets, RF::Vars::Interior()),
+			[extent, format = volumes[i].format](const RF::Inputs& a_in) {
+				const auto size = a_in.Get(RF::Vars::Interior()) ? std::array<std::uint32_t, 3>{ 1, 1, 1 } : extent;
+				return CD3D11_TEXTURE3D_DESC(format, size[0], size[1], size[2], 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 			},
-			volumeOptions, [&resets](const RF::Inputs& a_in) -> std::uint64_t { return a_in.Get(resets); });
-		const auto& volume = resources->volumes[i];
-		if (!volume || !*volume)
-			Fatal(fmt::format("{} could not be made", volumeInfo[i].second));
+			GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .birth = volumes[i].birth },
+			[&resets](const RF::Inputs& a_in) -> std::uint64_t { return a_in.Get(resets); });
+		if (volumes[i].published)
+			PublishedResources::Publish(*next->volumes[i]);
 	}
-	next->resources = resources;
 
-	PublishedResources::Publish(*resources->occlusion);
-	PublishedResources::Publish(*resources->zenith);
-	PublishedResources::Publish(*resources->volumes[static_cast<std::size_t>(Volume::ProbeArray)]);
-	PublishedResources::Publish(*resources->volumes[static_cast<std::size_t>(Volume::ShadowVisibility)]);
-	PublishedResources::Publish(*resources->volumes[static_cast<std::size_t>(Volume::Coverage)]);
+	PublishedResources::Publish(*next->occlusion);
+	PublishedResources::Publish(*next->zenith);
 	// The engine makes its shadow maps once a session and raises ShadowCascades then.
 	auto* made = next.get();
 	next->client = RF::DeclareClient<Imports>(
@@ -385,32 +327,31 @@ bool SkylightingPasses::ZenithReady() const
 {
 	// The map holds unwritten memory until a run with the clear has executed. From then on the copy is in the frame's graph too: an
 	// adopted client stays in it.
-	return IsActive() && impl->state->mapCleared;
+	return IsActive() && impl->mapCleared;
 }
 
 const GraphResources::Texture2D* SkylightingPasses::OcclusionMap() const
 {
-	return impl ? impl->resources->occlusion.get() : nullptr;
+	return impl ? impl->occlusion.get() : nullptr;
 }
 
 void SkylightingPasses::Update(const Skylighting& a_feature)
 {
 	if (!IsActive())
 		return;
-	auto& state = *impl->state;
 	// Until a run with the clear has executed, the map holds unwritten memory, so the update waits. Outside, the volumes come with a later
 	// revision than the frame that left the interior.
-	if (a_feature.sunMaskDrawn && state.mapCleared && VolumesExist())
-		state.pending = MakeShadows(a_feature);
+	if (a_feature.sunMaskDrawn && impl->mapCleared && VolumesExist())
+		impl->pending = MakeShadows(a_feature);
 	// ZenithReady held when this frame's capture was taken, so the map holds it.
-	state.copyZenith = a_feature.zenithFrame;
-	state.clearOcclusion = true;
+	impl->copyZenith = a_feature.zenithFrame;
+	impl->clearOcclusion = true;
 }
 
 void SkylightingPasses::ClearFirstMap()
 {
-	if (IsActive() && !impl->state->mapCleared)
-		impl->state->clearOcclusion = true;
+	if (IsActive() && !impl->mapCleared)
+		impl->clearOcclusion = true;
 }
 
 void SkylightingPasses::QueueReset(Skylighting& a_feature)

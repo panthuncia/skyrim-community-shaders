@@ -33,20 +33,6 @@ public:
 	static constexpr std::string_view kCoverageId = "Skylighting::ProbeCoverage";
 	static constexpr std::string_view kZenithId = "Skylighting::ZenithOcclusion";
 	static constexpr std::string_view kOcclusionId = "Skylighting::Occlusion";
-	// Not published.
-	static constexpr std::string_view kAccumFramesId = "Skylighting::AccumFramesArray";
-	static constexpr std::string_view kShadowBitmaskId = "Skylighting::ShadowBitmask";
-
-	/** @brief In UpdateProbesCS's UAV order. */
-	enum class Volume : std::uint32_t
-	{
-		ProbeArray,
-		AccumFrames,
-		ShadowBitmask,
-		ShadowVisibility,
-		Coverage,
-		Count
-	};
 
 	/**
 	* @brief a_map is the description the occlusion map and the zenith capture take, and a_dsvFormat the format the map's draws were
