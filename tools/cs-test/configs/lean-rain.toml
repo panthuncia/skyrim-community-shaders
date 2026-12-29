@@ -1,301 +1,59 @@
 # Rain starts and stops with lean draws allowed: Riverwood.
 extends = ["base"]
+steps = """
+world-ready     console set timescale to 20
++1              console set gamehour to 13
++1              weather SkyrimCloudy
++1              console tgm
++1              console tai
++1              console tcai
++30             menu Tutorial Menu=hide
++1              pov first
++1              console tcl
++1              console coc Riverwood
+world-ready+30  console player.setpos x 19300
++1              console player.setpos y -45300
++1              console player.setpos z -500
++1              console player.setangle z 200
++1              console player.setangle x 10
++60             console tfc
++200            shot dry-lean
++1              weather 000C8220
++1              shot start-0
++1              shot start-1
++1              shot start-2
++30             shot start-3
++30             shot start-4
++30             shot start-5
++5              dclf:lean 1
++90             shot rain-lean0
++5              dclf:lean 0
++90             shot rain-full0
++5              dclf:lean 1
++90             shot rain-lean1
++5              dclf:lean 0
++90             shot rain-full1
++1              dclf:lean 1
++1              weather SkyrimCloudy
++1              shot stop-0
++1              shot stop-1
++1              shot stop-2
++30             shot stop-3
++30             shot stop-4
++30             shot stop-5
++5              dclf:lean 1
++90             shot dry-lean0
++5              dclf:lean 0
++90             shot dry-full0
++5              dclf:lean 1
++90             shot dry-lean1
++5              dclf:lean 0
++90             shot dry-full1
++5              exit
+"""
+
 [run]
 timeout_s = 300
 
 [expect]
 reach = "world-ready"
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "console"
-arg = "set timescale to 20"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set gamehour to 13"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "SkyrimCloudy"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcai"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "menu"
-arg = "Tutorial Menu=hide"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "pov"
-arg = "first"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcl"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "coc Riverwood"
-
-[[steps]]
-at = "world-ready"
-frames = 30
-do = "console"
-arg = "player.setpos x 19300"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos y -45300"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setpos z -500"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle z 200"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "player.setangle x 10"
-
-[[steps]]
-at = "previous"
-frames = 60
-do = "console"
-arg = "tfc"
-
-[[steps]]
-at = "previous"
-frames = 200
-do = "shot"
-arg = "dry-lean"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "000C8220"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "shot"
-arg = "start-0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "shot"
-arg = "start-1"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "shot"
-arg = "start-2"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "shot"
-arg = "start-3"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "shot"
-arg = "start-4"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "shot"
-arg = "start-5"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "dclf:lean"
-arg = "1"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "rain-lean0"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "dclf:lean"
-arg = "0"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "rain-full0"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "dclf:lean"
-arg = "1"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "rain-lean1"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "dclf:lean"
-arg = "0"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "rain-full1"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "dclf:lean"
-arg = "1"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "SkyrimCloudy"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "shot"
-arg = "stop-0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "shot"
-arg = "stop-1"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "shot"
-arg = "stop-2"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "shot"
-arg = "stop-3"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "shot"
-arg = "stop-4"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "shot"
-arg = "stop-5"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "dclf:lean"
-arg = "1"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "dry-lean0"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "dclf:lean"
-arg = "0"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "dry-full0"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "dclf:lean"
-arg = "1"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "dry-lean1"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "dclf:lean"
-arg = "0"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "dry-full1"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "exit"
-arg = ""

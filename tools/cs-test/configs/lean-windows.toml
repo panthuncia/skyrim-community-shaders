@@ -1,5 +1,29 @@
 # Dragonsreach with interior window maps, GPU driven, lean draws allowed.
 extends = ["base"]
+steps = """
+world-ready      dclf:pipeline gpu
++0               console set timescale to 0
++1               console set gamehour to 13
++1               weather SkyrimClear
++1               console tgm
++1               console tai
++1               console tcai
++30              menu Tutorial Menu=hide
++1               pov first
++1               console tcl
++1               console coc WhiterunDragonsreach
+world-ready+300  shot settle
++5               dclf:lean 1
++90              shot isw-lean0
++5               dclf:lean 0
++90              shot isw-full0
++5               dclf:lean 1
++90              shot isw-lean1
++5               dclf:lean 0
++90              shot isw-full1
++5               exit
+"""
+
 [run]
 timeout_s = 300
 
@@ -12,129 +36,3 @@ DetectOpenings = false
 
 [expect]
 reach = "world-ready"
-
-[[steps]]
-at = "world-ready"
-frames = 0
-do = "dclf:pipeline"
-arg = "gpu"
-
-[[steps]]
-at = "previous"
-frames = 0
-do = "console"
-arg = "set timescale to 0"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "set gamehour to 13"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "weather"
-arg = "SkyrimClear"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tgm"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tai"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcai"
-
-[[steps]]
-at = "previous"
-frames = 30
-do = "menu"
-arg = "Tutorial Menu=hide"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "pov"
-arg = "first"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "tcl"
-
-[[steps]]
-at = "previous"
-frames = 1
-do = "console"
-arg = "coc WhiterunDragonsreach"
-
-[[steps]]
-at = "world-ready"
-frames = 300
-do = "shot"
-arg = "settle"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "dclf:lean"
-arg = "1"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "isw-lean0"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "dclf:lean"
-arg = "0"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "isw-full0"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "dclf:lean"
-arg = "1"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "isw-lean1"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "dclf:lean"
-arg = "0"
-
-[[steps]]
-at = "previous"
-frames = 90
-do = "shot"
-arg = "isw-full1"
-
-[[steps]]
-at = "previous"
-frames = 5
-do = "exit"
-arg = ""
