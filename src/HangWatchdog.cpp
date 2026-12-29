@@ -11,6 +11,7 @@
 #include "ShaderCache.h"
 #include "Testing/Testing.h"
 #include <OpenRenderGraph/Host/GraphHostClass.h>
+#include <Psapi.h>
 #include <rhi_interop.h>
 #include <rhi_interop_vulkan.h>
 
@@ -296,6 +297,47 @@ namespace HangWatchdog
 			return frames;
 		}
 
+		/**
+		* @brief The watchdog's own thread, once a second: logs when the memory Windows can still promise falls past a step. When it runs out,
+		* allocations fail in every program and Windows can stop for as long as it takes to grow the page file. The lines show whether
+		* this process or another one took it, and when.
+		*/
+		class MemoryWatch
+		{
+		public:
+			void Check()
+			{
+				MEMORYSTATUSEX status{ .dwLength = sizeof(MEMORYSTATUSEX) };
+				if (!GlobalMemoryStatusEx(&status))
+					return;
+				std::size_t passed = 0;
+				while (passed < kSteps.size() && status.ullAvailPageFile < kSteps[passed])
+					++passed;
+				if (passed > lowest) {
+					lowest = passed;
+					logger::warn("[Memory] Windows is running out: {}", Describe());
+				}
+			}
+
+			/** @brief What is left of RAM and of RAM with the page file, and what this process holds. */
+			static std::string Describe()
+			{
+				constexpr auto mib = [](std::uint64_t a_bytes) { return a_bytes >> 20; };
+				std::string text = "the system's memory is unknown";
+				if (MEMORYSTATUSEX status{ .dwLength = sizeof(MEMORYSTATUSEX) }; GlobalMemoryStatusEx(&status))
+					text = fmt::format("{} of {} MiB of RAM free, {} of {} MiB left with the page file", mib(status.ullAvailPhys), mib(status.ullTotalPhys),
+						mib(status.ullAvailPageFile), mib(status.ullTotalPageFile));
+				if (PROCESS_MEMORY_COUNTERS counters{ .cb = sizeof(PROCESS_MEMORY_COUNTERS) }; ::K32GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters)))
+					text += fmt::format("; the game holds {} MiB (at most {}), {} of it in RAM", mib(counters.PagefileUsage), mib(counters.PeakPagefileUsage),
+						mib(counters.WorkingSetSize));
+				return text;
+			}
+
+		private:
+			static constexpr std::array<std::uint64_t, 5> kSteps{ 8ull << 30, 4ull << 30, 2ull << 30, 1ull << 30, 512ull << 20 };
+			std::size_t lowest = 0;  // the steps already logged
+		};
+
 		/** @brief The watchdog's own thread, once a second: logs the main thread's stack once per stop, and the stop's end. */
 		class MainThreadWatch
 		{
@@ -326,6 +368,7 @@ namespace HangWatchdog
 					stack += fmt::format("\n    {}", Util::ModuleOffset(frame));
 				logger::warn("[HANG] the game has not updated for {:.1f} s; the main thread (thread {}) is at:{}", (a_now - update) / 1000.0,
 					mainThread, frames.empty() ? " unknown, " + error : stack);
+				logger::warn("[HANG] {}", MemoryWatch::Describe());
 				spdlog::default_logger()->flush();
 			}
 
@@ -344,8 +387,10 @@ namespace HangWatchdog
 			std::uint64_t lastMinuteLogged = 0;
 			std::uint64_t lastProgress = Progress(), lastProgressTick = 0, lastExcusedTick = 0;
 			MainThreadWatch mainWatch;
+			MemoryWatch memoryWatch;
 			for (;;) {
 				std::this_thread::sleep_for(std::chrono::seconds(1));
+				memoryWatch.Check();
 				// Shader compiles and loading progress count as beats: a cold shader cache or a long load is not a hang. A load that
 				// makes no progress and does not present still is.
 				if (const auto progress = Progress(); progress != lastProgress) {
@@ -395,6 +440,7 @@ namespace HangWatchdog
 					continue;
 				}
 				++reports;
+				logger::critical("[HANG] {}", MemoryWatch::Describe());
 				const auto thread = renderThread.load(std::memory_order_relaxed);
 				WriteFiles(fmt::format("the render thread (thread {}) has not presented for {:.1f} s", thread, stalledMs / 1000.0), thread);
 				// A test run ends here with the outcome hang.
