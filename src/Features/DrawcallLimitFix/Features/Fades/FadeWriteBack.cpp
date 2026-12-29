@@ -41,17 +41,12 @@ namespace DCLF::Features::Fades
 		}
 		// The last kicked write-back. Weak, so it goes with its scene.
 		org::async::PublishedValue<const std::weak_ptr<const FadeWriteBack>> censusWriteBack;
-
-		FadeScene* CurrentScene()
-		{
-			const auto* scene = IndirectDraws::Get().Scene();
-			return scene ? SceneOf(*scene) : nullptr;
-		}
 	}
 
 	void WriteFadeStores()
 	{
-		const auto* fades = CurrentScene();
+		const auto* scene = IndirectDraws::Get().Scene();
+		const auto* fades = scene ? SceneOf(*scene) : nullptr;
 		if (!fades || !fades->fadeWriteBack)
 			return;
 		auto& writeBack = *fades->fadeWriteBack;
@@ -112,33 +107,23 @@ namespace DCLF::Features::Fades
 			std::memory_order_relaxed);
 	}
 
-	void PostCpuFadeEvents(FadeWriteBack& a_writeBack, std::uint32_t a_frame, std::vector<FadeEvent> a_events)
+	void FadeWriteBack::Post(std::uint32_t a_frame, std::vector<FadeEvent> a_events)
 	{
-		a_writeBack.harvested.fetch_add(1, std::memory_order_relaxed);
+		harvested.fetch_add(1, std::memory_order_relaxed);
 		if (a_events.empty())
 			return;
-		auto* batch = new FadeWriteBack::Batch();
-		batch->frame = a_frame;
-		a_writeBack.events.fetch_add(a_events.size(), std::memory_order_relaxed);
-		a_writeBack.harvestedWithEvents.fetch_add(1, std::memory_order_relaxed);
-		batch->events = std::move(a_events);
-		a_writeBack.Push(batch);
+		events.fetch_add(a_events.size(), std::memory_order_relaxed);
+		harvestedWithEvents.fetch_add(1, std::memory_order_relaxed);
+		pendingBatches.fetch_add(1, std::memory_order_relaxed);
+		batches.Push(new Batch{ .events = std::move(a_events), .frame = a_frame });
 	}
 
 	void FadeWriteBack::Harvest(std::uint32_t a_frame, const org::RunReadback::ListRead& a_read)
 	{
 		if (!a_read.words)
 			return;
-		if (const std::uint32_t count = std::min(a_read.count, a_read.capacity)) {
-			auto* batch = new Batch();
-			batch->frame = a_frame;
-			const auto* first = reinterpret_cast<const FadeEvent*>(a_read.words + kFadeEventHeaderWords);
-			batch->events.assign(first, first + count);
-			Push(batch);
-			harvestedWithEvents.fetch_add(1, std::memory_order_relaxed);
-			events.fetch_add(count, std::memory_order_relaxed);
-		}
-		harvested.fetch_add(1, std::memory_order_relaxed);
+		const auto* first = reinterpret_cast<const FadeEvent*>(a_read.words + kFadeEventHeaderWords);
+		Post(a_frame, std::vector<FadeEvent>(first, first + std::min(a_read.count, a_read.capacity)));
 	}
 
 	void KickFadeWriteBack()

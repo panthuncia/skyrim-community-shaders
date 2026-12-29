@@ -610,7 +610,7 @@ namespace DCLF::Features::Fades
 						cpuStates.Mark(slot);
 				}
 				if (input->scene && input->scene->fadeWriteBack)
-					PostCpuFadeEvents(*input->scene->fadeWriteBack, input->sceneFrame, std::move(events));
+					input->scene->fadeWriteBack->Post(input->sceneFrame, std::move(events));
 			}
 			if (tells)
 				ShadowEvents::OnRoots(a_producer.seq, storage->rootWords, openRoots, storage->rootBounds);

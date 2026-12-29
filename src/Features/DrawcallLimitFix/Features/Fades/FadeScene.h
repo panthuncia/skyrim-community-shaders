@@ -88,11 +88,8 @@ namespace DCLF::Features::Fades
 
 		/** @brief Render thread, once a region's run is done. Its events go to the write-back task. */
 		void Harvest(std::uint32_t a_frame, const org::RunReadback::ListRead& a_read);
-		void Push(Batch* a_batch)
-		{
-			pendingBatches.fetch_add(1, std::memory_order_relaxed);
-			batches.Push(a_batch);
-		}
+		/** @brief Any thread. Hands a frame's events, the GPU's or the CPU stage's, to the write-back task. */
+		void Post(std::uint32_t a_frame, std::vector<FadeEvent> a_events);
 		~FadeWriteBack() { delete ready.exchange(nullptr); }
 		static std::uint64_t BytesFor(std::uint32_t a_events) { return (kFadeEventHeaderWords + std::uint64_t(a_events) * kFadeEventWords) * sizeof(std::uint32_t); }
 	};
@@ -205,6 +202,4 @@ namespace DCLF::Features::Fades
 	std::shared_ptr<const std::vector<std::uint32_t>> JudgedRootPrograms(const SceneTables& a_tables);
 	/** @brief Render thread. Descriptor of the CPU stage's states for this frame, or 0 if none. */
 	std::uint32_t CpuStatesIndex();
-	/** @brief Pushes CPU stage events to the write-back the same way the GPU harvest does. Any thread. */
-	void PostCpuFadeEvents(FadeWriteBack& a_writeBack, std::uint32_t a_frame, std::vector<FadeEvent> a_events);
 }
