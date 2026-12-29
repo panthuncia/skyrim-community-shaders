@@ -7,6 +7,7 @@
 
 #include <d3d11.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -88,9 +89,7 @@ namespace RenderGraph::Frame
 		template <class T>
 		T Get(const CS::Setting<T>& a_setting) const
 		{
-			T value{};
-			ReadSetting(a_setting.Id(), &value, sizeof(T));
-			return value;
+			return SettingById<T>(a_setting.Id());
 		}
 
 		/** @brief For a function that must not hold the setting, since its owner may be replaced. */
@@ -131,12 +130,12 @@ namespace RenderGraph::Frame
 		struct ClientDeclaration;
 	}
 
-	/** @brief Keep it for as long as the feature uses the texture. Render thread. */
-	template <class Twin>
-	class DeclaredTexture
+	/** @brief A declared texture or buffer. Keep it for as long as the feature uses it. Render thread. */
+	template <class DeclarationType, class Twin>
+	class DeclaredTwin
 	{
 	public:
-		DeclaredTexture() = default;
+		DeclaredTwin() = default;
 
 		/** @brief The twin that passes declare and register. Its extent changes only at adoption. */
 		Twin& operator*() const { return *twin; }
@@ -144,16 +143,18 @@ namespace RenderGraph::Frame
 		Twin* Get() const { return twin; }
 		explicit operator bool() const { return twin != nullptr; }
 
-		const std::shared_ptr<Detail::TextureDeclaration>& Declaration() const { return declaration; }
+		const std::shared_ptr<DeclarationType>& Declaration() const { return declaration; }
 
-		DeclaredTexture(std::shared_ptr<Detail::TextureDeclaration> a_declaration, Twin* a_twin) :
+		DeclaredTwin(std::shared_ptr<DeclarationType> a_declaration, Twin* a_twin) :
 			declaration(std::move(a_declaration)), twin(a_twin) {}
 
 	private:
-		std::shared_ptr<Detail::TextureDeclaration> declaration;
+		std::shared_ptr<DeclarationType> declaration;
 		Twin* twin = nullptr;
 	};
 
+	template <class Twin>
+	using DeclaredTexture = DeclaredTwin<Detail::TextureDeclaration, Twin>;
 	using DeclaredTexture2D = DeclaredTexture<GraphResources::Texture2D>;
 	using DeclaredTexture3D = DeclaredTexture<GraphResources::Texture3D>;
 
@@ -192,15 +193,9 @@ namespace RenderGraph::Frame
 	template <class... S>
 	Existence ExistsWhen(const CS::Setting<bool>& a_setting, const S&... a_settings)
 	{
-		Existence existence;
-		existence.dependencies = DependsOn(a_setting, a_settings...);
-		existence.on = [ids = std::array{ a_setting.Id(), a_settings.Id()... }](const Inputs& a_inputs) {
-			for (const auto id : ids)
-				if (!a_inputs.SettingById<bool>(id))
-					return false;
-			return true;
-		};
-		return existence;
+		return { DependsOn(a_setting, a_settings...), [ids = std::array{ a_setting.Id(), a_settings.Id()... }](const Inputs& a_inputs) {
+					return std::ranges::all_of(ids, [&](const auto a_id) { return a_inputs.SettingById<bool>(a_id); });
+				} };
 	}
 
 	inline Existence ExistsWhen(Vars::Var<bool> a_variable)
@@ -295,27 +290,8 @@ namespace RenderGraph::Frame
 		void LogBuildTransients(std::string_view a_build);
 	}
 
-	/** @brief Keep it for as long as the feature uses the buffer. Render thread. */
-	class DeclaredBuffer
-	{
-	public:
-		DeclaredBuffer() = default;
-
-		/** @brief The twin. Declare its slot (BufferVersions()), never Graph(), so that a new element count needs no build. */
-		GraphResources::StructuredBuffer& operator*() const { return *twin; }
-		GraphResources::StructuredBuffer* operator->() const { return twin; }
-		GraphResources::StructuredBuffer* Get() const { return twin; }
-		explicit operator bool() const { return twin != nullptr; }
-
-		const std::shared_ptr<Detail::BufferDeclaration>& Declaration() const { return declaration; }
-
-		DeclaredBuffer(std::shared_ptr<Detail::BufferDeclaration> a_declaration, GraphResources::StructuredBuffer* a_twin) :
-			declaration(std::move(a_declaration)), twin(a_twin) {}
-
-	private:
-		std::shared_ptr<Detail::BufferDeclaration> declaration;
-		GraphResources::StructuredBuffer* twin = nullptr;
-	};
+	/** @brief Passes declare its slot (BufferVersions()), never Graph(), so that a new element count needs no build. */
+	using DeclaredBuffer = DeclaredTwin<Detail::BufferDeclaration, GraphResources::StructuredBuffer>;
 
 	/** @brief Only ByteWidth may change between revisions, by whole elements. */
 	using BufferDescFn = std::function<D3D11_BUFFER_DESC(const Inputs&)>;
@@ -624,19 +600,11 @@ namespace RenderGraph::Frame
 			return WrittenOf(a_texture.Declaration().get());
 		}
 
-		template <class Twin>
-		bool Has(const DeclaredTexture<Twin>& a_texture) const
-		{
-			return static_cast<bool>(a_texture);
-		}
-
 		std::uint32_t Elements(const DeclaredBuffer& a_buffer) const;
 
 		const void* Version(const DeclaredBuffer& a_buffer) const;
 
 		bool Written(const DeclaredBuffer& a_buffer) const;
-
-		bool Has(const DeclaredBuffer& a_buffer) const { return static_cast<bool>(a_buffer); }
 
 		/** @brief For a function that also reads a revision being made. The newest written values before the first adoption. */
 		Inputs Values() const;
