@@ -1,0 +1,19 @@
+# The local map outdoors, beside the road at Honningbrew Meadery. The dirt cliffs there are True PBR meshes with A Cathedralist's PBR
+# Landscape, a mod of the lab's list. Wrong: the cliffs are black patches while the land around them is lit. Compose it:
+# native-vulkan+map-local-pbr.
+extends = ["base"]
+steps = """
+world-ready      pin SkyrimClear 13
++200             shot scene
++1               menu MapMenu=show
++60              menu Tutorial Menu=hide
++100             uievent MapMenu=LocalMap
++30              menu Tutorial Menu=hide
++200             shot localmap
++10              exit
+"""
+[run]
+timeout_s = 300
+[expect]
+reach = "world-ready"
+shots = ["scene","localmap"]
