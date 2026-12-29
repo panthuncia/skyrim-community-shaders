@@ -405,6 +405,15 @@ namespace SceneRenderer
 		{
 			a_host.AddExtension(kExtensionId, [] { return MakeMainOpaqueExtension(BuildingState(kExtensionId)); }, ExtensionEpochs(Api::EpochShape::Main));
 		}
+		void AskShadowBuilds(org::GraphHost& a_host)
+		{
+			a_host.AddExtension(kShadowExtensionId, [] { return MakeShadowExtension(BuildingState(kShadowExtensionId)); }, ExtensionEpochs(Api::EpochShape::Shadow));
+		}
+		void AskViewBuild(org::GraphHost& a_host, ViewKind a_kind)
+		{
+			const auto id = ViewSlotOf(a_kind).extensionId;
+			a_host.AddExtension(id, [a_kind, id] { return MakeViewExtension(BuildingState(id), a_kind); }, ExtensionEpochs(Api::EpochShape::View, a_kind));
+		}
 	}
 
 	bool IndirectDraws::Impl::Setup(const Capture& a_capture, bool a_depthOnly)
@@ -940,7 +949,7 @@ namespace SceneRenderer
 		}
 		shadow = state;
 		shadowHost.ShadowResourcesMade(state);
-		host->AddExtension(kShadowExtensionId, [] { return MakeShadowExtension(BuildingState(kShadowExtensionId)); }, ExtensionEpochs(Api::EpochShape::Shadow));
+		AskShadowBuilds(*host);
 		logger::info("[DCLF] shadow view graph resources created");
 		shadowHost.PostRevisionInputs();
 		return true;
@@ -953,7 +962,7 @@ namespace SceneRenderer
 		auto& shadow = shadowEngine->shadow;
 		if (const auto request = shadowSlotsSlot.Take(); request && host && shadow && request->slots > shadow->drawArgs.size()) {
 			AddShadowViewSlots(*shadow, request->slots, request->sequenceDraws, request->bucketCountWords);
-			host->AddExtension(kShadowExtensionId, [] { return MakeShadowExtension(BuildingState(kShadowExtensionId)); }, ExtensionEpochs(Api::EpochShape::Shadow));
+			AskShadowBuilds(*host);
 			PostRevisionInputs();
 		}
 	}
@@ -1078,7 +1087,7 @@ namespace SceneRenderer
 		r.targetTexture = a_texture;
 		r.width = info.image.extent.width;
 		r.height = info.image.extent.height;
-		host->AddExtension(ViewSlotOf(a_kind).extensionId, [kind = a_kind, id = ViewSlotOf(a_kind).extensionId] { return MakeViewExtension(BuildingState(id), kind); }, ExtensionEpochs(Api::EpochShape::View, a_kind));
+		AskViewBuild(*host, a_kind);
 		logger::info("[DCLF] {} {} imported: {}x{}, {} faces, format {}", traits.name, traits.target, r.width, r.height, info.image.arrayLayers, static_cast<int>(view.targets.colour));
 		PostRevisionInputs();
 		return true;
@@ -1126,7 +1135,7 @@ namespace SceneRenderer
 		r.depthFormat = depthDesc.format;
 		r.width = shape.width;
 		r.height = shape.height;
-		host->AddExtension(ViewSlotOf(a_kind).extensionId, [kind = a_kind, id = ViewSlotOf(a_kind).extensionId] { return MakeViewExtension(BuildingState(id), kind); }, ExtensionEpochs(Api::EpochShape::View, a_kind));
+		AskViewBuild(*host, a_kind);
 		logger::info("[DCLF] {} {} made: {}x{}, {} faces, format {}", traits.name, traits.target, r.width, r.height, traits.faces,
 			static_cast<int>(view.targets.colour));
 		PostRevisionInputs();
@@ -1160,7 +1169,7 @@ namespace SceneRenderer
 				static_cast<int>(Targets::ViewFormat(Targets::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY, Targets::View::Dsv))));
 		}
 		r.rebuildPending = false;
-		host->AddExtension(ViewSlotOf(a_kind).extensionId, [kind = a_kind, id = ViewSlotOf(a_kind).extensionId] { return MakeViewExtension(BuildingState(id), kind); }, ExtensionEpochs(Api::EpochShape::View, a_kind));
+		AskViewBuild(*host, a_kind);
 		PostRevisionInputs();
 		return true;
 	}
@@ -1215,7 +1224,7 @@ namespace SceneRenderer
 			shadow->depth[a_index] = std::move(a_resource);
 			shadow->depthTexture[a_index] = a_texture;
 			shadow->depthLayers[a_index] = a_layers;
-			host->AddExtension(kShadowExtensionId, [] { return MakeShadowExtension(BuildingState(kShadowExtensionId)); }, ExtensionEpochs(Api::EpochShape::Shadow));
+			AskShadowBuilds(*host);
 		};
 		// An occlusion map's twin is one 2D slice.
 		if (a_graph) {
