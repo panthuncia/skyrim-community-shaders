@@ -419,53 +419,34 @@ namespace RenderGraph::Engine::Native
 
 		DXGI_FORMAT ResolveTypeless(DXGI_FORMAT a_format, UINT a_bindFlags)
 		{
-			const bool depth = (a_bindFlags & D3D11_BIND_DEPTH_STENCIL) != 0;
-			switch (a_format) {
-			case DXGI_FORMAT_R24G8_TYPELESS:
-				return DXGI_FORMAT_D24_UNORM_S8_UINT;
-			case DXGI_FORMAT_R32G8X24_TYPELESS:
-				return DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
-			case DXGI_FORMAT_R32_TYPELESS:
-				return depth ? DXGI_FORMAT_D32_FLOAT : DXGI_FORMAT_R32_FLOAT;
-			case DXGI_FORMAT_R16_TYPELESS:
-				return depth ? DXGI_FORMAT_D16_UNORM : DXGI_FORMAT_R16_UNORM;
-			case DXGI_FORMAT_R8G8B8A8_TYPELESS:
-				return DXGI_FORMAT_R8G8B8A8_UNORM;
-			case DXGI_FORMAT_B8G8R8A8_TYPELESS:
-				return DXGI_FORMAT_B8G8R8A8_UNORM;
-			case DXGI_FORMAT_R10G10B10A2_TYPELESS:
-				return DXGI_FORMAT_R10G10B10A2_UNORM;
-			case DXGI_FORMAT_R16G16B16A16_TYPELESS:
-				return DXGI_FORMAT_R16G16B16A16_FLOAT;
-			case DXGI_FORMAT_R32G32B32A32_TYPELESS:
-				return DXGI_FORMAT_R32G32B32A32_FLOAT;
-			case DXGI_FORMAT_R16G16_TYPELESS:
-				return DXGI_FORMAT_R16G16_FLOAT;
-			case DXGI_FORMAT_R32G32B32_TYPELESS:
-				return DXGI_FORMAT_R32G32B32_FLOAT;
-			case DXGI_FORMAT_R32G32_TYPELESS:
-				return DXGI_FORMAT_R32G32_FLOAT;
-			case DXGI_FORMAT_R8_TYPELESS:
-				return DXGI_FORMAT_R8_UNORM;
-			case DXGI_FORMAT_R8G8_TYPELESS:
-				return DXGI_FORMAT_R8G8_UNORM;
-			case DXGI_FORMAT_BC1_TYPELESS:
-				return DXGI_FORMAT_BC1_UNORM;
-			case DXGI_FORMAT_BC2_TYPELESS:
-				return DXGI_FORMAT_BC2_UNORM;
-			case DXGI_FORMAT_BC3_TYPELESS:
-				return DXGI_FORMAT_BC3_UNORM;
-			case DXGI_FORMAT_BC4_TYPELESS:
-				return DXGI_FORMAT_BC4_UNORM;
-			case DXGI_FORMAT_BC5_TYPELESS:
-				return DXGI_FORMAT_BC5_UNORM;
-			case DXGI_FORMAT_BC6H_TYPELESS:
-				return DXGI_FORMAT_BC6H_UF16;
-			case DXGI_FORMAT_BC7_TYPELESS:
-				return DXGI_FORMAT_BC7_UNORM;
-			default:
-				return a_format;
-			}
+			const auto depth = ::RenderGraph::DxgiFormats::DepthFormatsOf(a_format);
+			if (depth.dsv != DXGI_FORMAT_UNKNOWN && ((a_bindFlags & D3D11_BIND_DEPTH_STENCIL) || ::RenderGraph::DxgiFormats::HasStencil(depth.dsv)))
+				return depth.dsv;
+			static constexpr std::pair<DXGI_FORMAT, DXGI_FORMAT> kTyped[] = {
+				{ DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_R32_FLOAT },
+				{ DXGI_FORMAT_R16_TYPELESS, DXGI_FORMAT_R16_UNORM },
+				{ DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM },
+				{ DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM },
+				{ DXGI_FORMAT_R10G10B10A2_TYPELESS, DXGI_FORMAT_R10G10B10A2_UNORM },
+				{ DXGI_FORMAT_R16G16B16A16_TYPELESS, DXGI_FORMAT_R16G16B16A16_FLOAT },
+				{ DXGI_FORMAT_R32G32B32A32_TYPELESS, DXGI_FORMAT_R32G32B32A32_FLOAT },
+				{ DXGI_FORMAT_R16G16_TYPELESS, DXGI_FORMAT_R16G16_FLOAT },
+				{ DXGI_FORMAT_R32G32B32_TYPELESS, DXGI_FORMAT_R32G32B32_FLOAT },
+				{ DXGI_FORMAT_R32G32_TYPELESS, DXGI_FORMAT_R32G32_FLOAT },
+				{ DXGI_FORMAT_R8_TYPELESS, DXGI_FORMAT_R8_UNORM },
+				{ DXGI_FORMAT_R8G8_TYPELESS, DXGI_FORMAT_R8G8_UNORM },
+				{ DXGI_FORMAT_BC1_TYPELESS, DXGI_FORMAT_BC1_UNORM },
+				{ DXGI_FORMAT_BC2_TYPELESS, DXGI_FORMAT_BC2_UNORM },
+				{ DXGI_FORMAT_BC3_TYPELESS, DXGI_FORMAT_BC3_UNORM },
+				{ DXGI_FORMAT_BC4_TYPELESS, DXGI_FORMAT_BC4_UNORM },
+				{ DXGI_FORMAT_BC5_TYPELESS, DXGI_FORMAT_BC5_UNORM },
+				{ DXGI_FORMAT_BC6H_TYPELESS, DXGI_FORMAT_BC6H_UF16 },
+				{ DXGI_FORMAT_BC7_TYPELESS, DXGI_FORMAT_BC7_UNORM },
+			};
+			for (const auto& [typeless, typed] : kTyped)
+				if (typeless == a_format)
+					return typed;
+			return a_format;
 		}
 
 		/** @brief 4 for D24S8, 8 for D32S8X24, 0 without stencil. */
@@ -839,18 +820,23 @@ namespace RenderGraph::Engine::Native
 			desc.debugName = a_record.name.c_str();
 			// Whole words, so a raw view reaches the last index of an odd-sized index list.
 			desc.buffer.sizeBytes = Util::AlignUp<uint64_t>(a_size, 4);
-			if (MakePlacedBuffer(a_record, desc)) {
-				a_record.size = a_size;
-				a_record.hostVisible = a_heap != rhi::HeapType::DeviceLocal;
-				return true;
-			}
-			if (org::memory::CreateCommittedResource(Rhi(), desc, a_record.resource) != rhi::Result::Ok || !a_record.resource || !DescribeBuffer(a_record, a_record.resource.Get())) {
+			if (!MakePlacedBuffer(a_record, desc) && (org::memory::CreateCommittedResource(Rhi(), desc, a_record.resource) != rhi::Result::Ok ||
+														 !a_record.resource || !DescribeBuffer(a_record, a_record.resource.Get()))) {
 				LogOnce(loggedCreate, a_record.name, "BasicRHI could not create the buffer");
 				return false;
 			}
 			a_record.size = a_size;
 			a_record.hostVisible = a_heap != rhi::HeapType::DeviceLocal;
 			return true;
+		}
+
+		/** @brief A handle that keeps the placed memory, and gives it back at the end of the frame that drops it. */
+		static rhi::ResourcePtr HandleOfPlaced(rhi::Device a_device, std::shared_ptr<org::memory::AllocatedResource> a_placed)
+		{
+			const rhi::Resource resource = a_placed->Resource();
+			auto* allocated = a_placed.get();
+			std::shared_ptr<void> keep(allocated, [placed = std::move(a_placed)](void*) mutable { RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::move(placed)); });
+			return rhi::ResourcePtr(a_device, resource, nullptr, std::move(keep));
 		}
 
 		bool NativeState::MakePlacedBuffer(NativeResource& a_record, const rhi::ResourceDesc& a_desc)
@@ -872,10 +858,7 @@ namespace RenderGraph::Engine::Native
 			};
 			if (org::memory::CreateAllocatedResource(a_desc, allocation, placed) != rhi::Result::Ok || !placed)
 				return refused("the allocator could not place it");
-			rhi::Resource resource = placed->Resource();
-			auto* allocated = placed.get();
-			std::shared_ptr<void> keep(allocated, [placed = std::move(placed)](void*) mutable { RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::move(placed)); });
-			rhi::ResourcePtr handle(Rhi(), resource, nullptr, std::move(keep));
+			auto handle = HandleOfPlaced(Rhi(), std::move(placed));
 			if (!DescribeBuffer(a_record, handle.Get()))
 				return refused("its placed range has no address");
 			a_record.resource = std::move(handle);
@@ -908,10 +891,7 @@ namespace RenderGraph::Engine::Native
 						a_record.name, info.sizeInBytes);
 				return false;
 			}
-			rhi::Resource resource = placed->Resource();
-			auto* allocated = placed.get();
-			std::shared_ptr<void> keep(allocated, [placed = std::move(placed)](void*) mutable { RenderGraphRuntime::Get().ReleaseAtFrameEnd(std::move(placed)); });
-			a_record.resource = rhi::ResourcePtr(Rhi(), resource, nullptr, std::move(keep));
+			a_record.resource = HandleOfPlaced(Rhi(), std::move(placed));
 			return true;
 		}
 
@@ -1067,8 +1047,6 @@ namespace RenderGraph::Engine::Native
 		bool NativeState::StageInitialData(rhi::ResourceHandle a_texture, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers,
 			uint32_t a_depth, std::shared_ptr<rhi::ResourcePtr>& a_upload, std::vector<InitialCopy>& a_copies, rhi::TextureSubresourceRange& a_all)
 		{
-			const rhi::ResourceHandle texture = a_texture;
-			a_copies.clear();
 			// D3D12 gives stencil a plane with its own layout, and both must start defined.
 			const bool twoPlanes = OnD3D12() && (a_format == rhi::Format::D24_UNorm_S8_UInt || a_format == rhi::Format::R24G8_Typeless ||
 													a_format == rhi::Format::D32_Float_S8X24_UInt || a_format == rhi::Format::R32G8X24_Typeless);
@@ -1078,7 +1056,7 @@ namespace RenderGraph::Engine::Native
 				for (uint32_t slice = 0; slice < a_layers; ++slice) {
 					for (uint32_t mip = 0; mip < a_mips; ++mip) {
 						rhi::FootprintRangeDesc range{};
-						range.texture = texture;
+						range.texture = a_texture;
 						range.firstMip = mip;
 						range.firstArraySlice = slice;
 						range.baseOffset = offset;
@@ -1123,6 +1101,20 @@ namespace RenderGraph::Engine::Native
 			return true;
 		}
 
+		template <class Copies>
+		static void RecordCopies(rhi::CommandList& a_list, rhi::ResourceHandle a_texture, const rhi::ResourcePtr& a_upload, const Copies& a_copies)
+		{
+			for (const auto& copy : a_copies) {
+				rhi::BufferTextureCopyFootprint region{};
+				region.texture = a_texture;
+				region.buffer = a_upload->GetHandle();
+				region.mip = copy.mip;
+				region.arraySlice = copy.slice;
+				region.footprint = copy.footprint;
+				a_list.CopyBufferToTexture(region);
+			}
+		}
+
 		void NativeState::RecordInitialize(rhi::CommandList& a_list, rhi::ResourceHandle a_texture, const rhi::TextureSubresourceRange& a_all,
 			const rhi::ResourcePtr& a_upload, const std::vector<InitialCopy>& a_copies, rhi::ResourceLayout a_layout, rhi::ResourceAccessType a_access)
 		{
@@ -1136,15 +1128,7 @@ namespace RenderGraph::Engine::Native
 				toCopy.afterAccess = rhi::ResourceAccessType::CopyDest;
 				toCopy.afterLayout = rhi::ResourceLayout::CopyDest;
 				a_list.Barriers({ { &toCopy, 1 }, {}, {} });
-				for (const auto& copy : a_copies) {
-					rhi::BufferTextureCopyFootprint region{};
-					region.texture = a_texture;
-					region.buffer = a_upload->GetHandle();
-					region.mip = copy.mip;
-					region.arraySlice = copy.slice;
-					region.footprint = copy.footprint;
-					a_list.CopyBufferToTexture(region);
-				}
+				RecordCopies(a_list, a_texture, a_upload, a_copies);
 				toCopy.beforeSync = rhi::ResourceSyncState::Copy;
 				toCopy.beforeAccess = rhi::ResourceAccessType::CopyDest;
 				toCopy.beforeLayout = rhi::ResourceLayout::CopyDest;
@@ -1353,17 +1337,7 @@ namespace RenderGraph::Engine::Native
 			work.used = used;
 			return immediate.Run(
 					   "initial contents " + a_request.name, work,
-					   [&](rhi::CommandList& a_list, const Immediate::Descriptors&) {
-						   for (const auto& copy : copies) {
-							   rhi::BufferTextureCopyFootprint region{};
-							   region.texture = handle;
-							   region.buffer = (*upload)->GetHandle();
-							   region.mip = copy.mip;
-							   region.arraySlice = copy.slice;
-							   region.footprint = copy.footprint;
-							   a_list.CopyBufferToTexture(region);
-						   }
-					   },
+					   [&](rhi::CommandList& a_list, const Immediate::Descriptors&) { RecordCopies(a_list, handle, *upload, copies); },
 					   { upload }) != 0;
 		}
 

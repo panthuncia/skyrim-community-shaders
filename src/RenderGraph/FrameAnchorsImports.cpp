@@ -89,31 +89,25 @@ namespace FrameAnchors
 			return desc;
 		}
 
-		std::uint32_t WidthOf(const org::Resource* a_resource)
+		/** @brief a_read of a version's backing, whether imported or made by ORG. Zero or Unknown for anything else. */
+		template <class Read>
+		auto ReadBacking(const org::Resource* a_resource, Read a_read)
 		{
 			if (const auto* external = dynamic_cast<const org::ExternalTextureResource*>(a_resource))
-				return external->GetWidth();
+				return a_read(*external);
 			if (const auto* texture = dynamic_cast<const org::PixelBuffer*>(a_resource))
-				return texture->GetWidth();
-			return 0;
+				return a_read(*texture);
+			return decltype(a_read(std::declval<const org::PixelBuffer&>())){};
+		}
+
+		std::uint32_t WidthOf(const org::Resource* a_resource)
+		{
+			return ReadBacking(a_resource, [](const auto& a_texture) { return a_texture.GetWidth(); });
 		}
 
 		std::uint32_t HeightOf(const org::Resource* a_resource)
 		{
-			if (const auto* external = dynamic_cast<const org::ExternalTextureResource*>(a_resource))
-				return external->GetHeight();
-			if (const auto* texture = dynamic_cast<const org::PixelBuffer*>(a_resource))
-				return texture->GetHeight();
-			return 0;
-		}
-
-		rhi::Format FormatOf(const org::Resource* a_resource)
-		{
-			if (const auto* external = dynamic_cast<const org::ExternalTextureResource*>(a_resource))
-				return external->GetFormat();
-			if (const auto* texture = dynamic_cast<const org::PixelBuffer*>(a_resource))
-				return texture->GetFormat();
-			return rhi::Format::Unknown;
+			return ReadBacking(a_resource, [](const auto& a_texture) { return a_texture.GetHeight(); });
 		}
 
 		rhi::Format ViewFormat(rhi::Format a_view, const org::TextureDescription& a_desc)
@@ -568,7 +562,10 @@ namespace FrameAnchors
 
 	std::uint32_t Texture::Width() const { return WidthOf(Current().get()); }
 	std::uint32_t Texture::Height() const { return HeightOf(Current().get()); }
-	rhi::Format Texture::Format() const { return FormatOf(Current().get()); }
+	rhi::Format Texture::Format() const
+	{
+		return ReadBacking(Current().get(), [](const auto& a_texture) { return a_texture.GetFormat(); });
+	}
 	std::uint64_t Texture::Version() const { return slot ? static_cast<const org::IVersionedResource&>(*slot).CurrentNumber() : 0; }
 
 	Texture::Size Texture::PreparedSize(const org::FramePreparationContext& a_context) const
