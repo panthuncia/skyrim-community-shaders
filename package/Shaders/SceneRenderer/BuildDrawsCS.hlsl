@@ -475,21 +475,8 @@ static const uint kVisibilityStampShift = 4;   // Mirrors kVisibilityStampShift
 static const uint kDeferredFrustum = kVisibilityRejectedFinal;    // Mirrors kDeferredFrustum
 static const uint kDeferredOccluded = kVisibilityOccludedRetest;  // Mirrors kDeferredOccluded: the HZB. Final: no phase 2 runs over deferred inputs
 static const uint kDeferredUndrawable = kVisibilityUnpublished;   // Mirrors kDeferredUndrawable: the input has no drawable key
-// A clamped shadow view pancakes casters in front of its near plane onto it, so keep them.
-bool NoNearPlane() { return (CullFlags & kCullNoNearPlane) != 0; }
-// The volumetric lighting copy of a cascade: no object casts into it alone.
-bool NoCasters() { return (CullFlags & kCullNoCasters) != 0; }
-// An input whose entry is outside the full-frustum processes is not a caster.
-bool SunEntry() { return (CullFlags & kCullSunEntry) != 0; }
 // The world map hides the world: 1 where kObjectMapHidden drops an input.
 uint MapHides() { return (CullFlags >> kCullMapHidesShift) & 1; }
-// Skylighting's occlusion map draws nothing with a bound radius of 32 or less.
-bool MinRadius() { return (CullFlags & kCullMinRadius) != 0; }
-bool FadeOnVisible() { return (CullFlags & kCullFadeOnVisible) != 0; }
-bool MinTexels() { return (CullFlags & kCullMinTexels) != 0; }
-// A point light hemisphere is culled by the light's sphere and equatorial plane, as BSParabolicCullingProcess does. Front takes
-// ViewCullParabolicMask's codes 1 and 3, back takes 2 and 3.
-bool Parabolic() { return (CullFlags & kCullParabolic) != 0; }
 // A LOD cross-fade copy: the pixel stage uses the cross-fade factor as alpha.
 static const uint kObjectCrossfadeCopy = 1u << 30;  // Mirrors kCrossfadeCopyBit
 // The key word a view reads: 0 for pipeline and rows, 1 for a caster's shadow key, 2 and 3 for an occlusion map's keys.
@@ -851,9 +838,10 @@ bool Culled(float3 boundCentre, float boundRadius)
 		if ((CullPlaneMask & (1u << p)) && ViewCullPlaneReject(CullPlanes[p], boundCentre, boundRadius, CullMargin))
 			return true;
 	}
-	// Corners project eye-relative, so large terms never cancel in float.
+	// Corners project eye-relative, so large terms never cancel in float. A clamped shadow view pancakes casters in front of its near plane
+	// onto it, so keep them.
 	const precise float3 centre = boundCentre - CullEye;
-	return ViewCullCornersReject(ViewProj, centre, boundRadius, !NoNearPlane());
+	return ViewCullCornersReject(ViewProj, centre, boundRadius, (CullFlags & kCullNoNearPlane) == 0);
 }
 
 // kCullSphere (the sphere in CullPlanes[5]) and kCullMinProjected.
@@ -869,6 +857,8 @@ bool ReachRejected(float3 a_centre, float a_radius)
 	return false;
 }
 
+// A point light hemisphere is culled by the light's sphere and equatorial plane, as BSParabolicCullingProcess does. Front takes
+// ViewCullParabolicMask's codes 1 and 3, back takes 2 and 3.
 bool ParabolicRejected(float3 a_centre, float a_radius)
 {
 	// Absolute, so the margin grows the sphere. The plane moves only for the back hemisphere, whose test a bound near the plane can fail.
@@ -1078,7 +1068,7 @@ DrawInputWords LoadInputWords(ByteAddressBuffer a_inputs, uint a_draw)
 }
 
 // The checks before an input's culling. False drops it. a_objectWord gains the sun miss and local shadow bits.
-bool InputKept(DrawInputWords a_words, uint a_keyWord, uint a_drawKey, uint a_phase, inout uint a_objectWord)
+bool InputKept(DrawInputWords a_words, uint a_drawKey, uint a_phase, inout uint a_objectWord)
 {
 	const uint4 input = a_words.words[0];
 	// A focus view casts only its target's members. One unsigned compare, for the same RDNA2 miscompile.
@@ -1091,50 +1081,48 @@ bool InputKept(DrawInputWords a_words, uint a_keyWord, uint a_drawKey, uint a_ph
 		return false;
 	const uint objectIndex = a_words.words[2].x;
 	// Hidden by its ticket (LightingConstants.h's kHiddenBoundRadius).
-	if (ObjectRow(objectIndex, kObjectBoundRow).w < 0.0)
+	const float4 bound = ObjectRow(objectIndex, kObjectBoundRow);
+	if (bound.w < 0.0)
 		return false;
 	if (a_drawKey == 0xFFFFFFFFu)
 		return false;  // no key in the view's family
-	// Counted for every such input to compare with the CPU.
-	if ((SunState & kSunTestOn) != 0 && (input.w & kObjectSunTest) != 0) {
-		uint sunScratch;
-		RWByteAddressBuffer sunCount = ResourceDescriptorHeap[CountIndex];
-		sunCount.InterlockedAdd(kCountSunTested, 1, sunScratch);
-		const float4 sunBound = ObjectRow(objectIndex, kObjectBoundRow);
-		if (!InSunCascades(sunBound.xyz, sunBound.w + CullMargin)) {
-			a_objectWord |= kObjectSunMiss;
-			sunCount.InterlockedAdd(kCountSunMissed, 1, sunScratch);
-		}
-	}
-	if (LocalShadowOffset != 0) {
-		const float4 bound = ObjectRow(objectIndex, kObjectBoundRow);
-		a_objectWord |= (LocalShadowMask(bound.xyz, bound.w + CullMargin, (input.w & kObjectLandscapeLights) != 0, objectIndex) & 0xFu) << kObjectLocalShadowShift;
-	}
 	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
 	uint scratch;
-	if (NoCasters())
+	// Counted for every such input to compare with the CPU.
+	if ((SunState & kSunTestOn) != 0 && (input.w & kObjectSunTest) != 0) {
+		count.InterlockedAdd(kCountSunTested, 1, scratch);
+		if (!InSunCascades(bound.xyz, bound.w + CullMargin)) {
+			a_objectWord |= kObjectSunMiss;
+			count.InterlockedAdd(kCountSunMissed, 1, scratch);
+		}
+	}
+	if (LocalShadowOffset != 0)
+		a_objectWord |= (LocalShadowMask(bound.xyz, bound.w + CullMargin, (input.w & kObjectLandscapeLights) != 0, objectIndex) & 0xFu) << kObjectLocalShadowShift;
+	// The volumetric lighting copy of a cascade: no object casts into it alone.
+	if ((CullFlags & kCullNoCasters) != 0)
 		return false;
 	// Such as Interior Sun's window panes while their entries are drawn.
 	if ((a_words.words[3].z & ViewExcludedFeatureBits) != 0)  // DrawInput::sunCasterExclusion
 		return false;
 	if (a_phase == kPhaseSingle)
 		count.InterlockedAdd(kCountCasters, 1, scratch);
-	if (SunEntry() && OutsideSunEntry(ObjectRow(objectIndex, kObjectSunEntryRow))) {
+	if ((CullFlags & kCullSunEntry) != 0 && OutsideSunEntry(ObjectRow(objectIndex, kObjectSunEntryRow))) {
 		count.InterlockedAdd(kCountSunEntryOut, 1, scratch);
 		return false;
 	}
-	if (MinRadius() && ObjectRow(objectIndex, kObjectBoundRow).w <= 32.0) {
+	// Skylighting's occlusion map draws nothing with a bound radius of 32 or less.
+	if ((CullFlags & kCullMinRadius) != 0 && bound.w <= 32.0) {
 		count.InterlockedAdd(kCountMinRadius, 1, scratch);
 		return false;
 	}
 	// The CPU folds the projection scale into MinCasterRadius.
-	if (MinTexels() && ObjectRow(objectIndex, kObjectBoundRow).w < MinCasterRadius) {
+	if ((CullFlags & kCullMinTexels) != 0 && bound.w < MinCasterRadius) {
 		count.InterlockedAdd(kCountBelowTexels, 1, scratch);
 		return false;
 	}
 	// The engine casts no caster under a fading or faded-out root.
 	if (a_phase == kPhaseSingle && FadeRootsIndex != 0 &&
-		(FadeOnVisible() ? FadedOutOfOcclusion(a_words.words[3].x) : RootFading(a_words.words[3].x))) {
+		((CullFlags & kCullFadeOnVisible) != 0 ? FadedOutOfOcclusion(a_words.words[3].x) : RootFading(a_words.words[3].x))) {
 		count.InterlockedAdd(kCountRootFading, 1, scratch);
 		return false;
 	}
@@ -1161,7 +1149,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 	uint scratch;
 	const uint phase = CullPhase();
 	uint objectWord = objectIndex;
-	if (!InputKept(a_words, keyWord, drawKey, phase, objectWord))
+	if (!InputKept(a_words, drawKey, phase, objectWord))
 		return;
 	const uint decalGroup = keyWord == 0 && (input.w & kObjectDecal) ? (input.w >> kObjectDecalGroupShift) & 3 : 0;
 
@@ -1281,7 +1269,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 		count.InterlockedAdd(kCountTested, 1, scratch);
 		const float4 bound = ObjectRow(objectIndex, kObjectBoundRow);  // world centre, radius
 		frustumRejected = phase == kPhaseOne ? MainFrustumRejected(objectIndex) :
-		                                       (phase != kPhaseTwo && (Parabolic() ? ParabolicRejected(bound.xyz, bound.w) : (Culled(bound.xyz, bound.w) || ReachRejected(bound.xyz, bound.w))));
+		                                       (phase != kPhaseTwo && ((CullFlags & kCullParabolic) != 0 ? ParabolicRejected(bound.xyz, bound.w) : (Culled(bound.xyz, bound.w) || ReachRejected(bound.xyz, bound.w))));
 		// Gated by the caster's rooms and room frusta.
 		if (!frustumRejected && phase == kPhaseSingle && StrictContext != 0)
 			frustumRejected = StrictGateRejects(StrictGatesIndex, LightContextsIndex, ObjectGatesIndex, StrictContext - 1, objectIndex, bound.xyz, bound.w + CullMargin);
