@@ -1,5 +1,5 @@
 // The frame values' upload job: brings the drawn rows to the render's ticket and presentation time (FrameValuesDrawn.cpp,
-// FrameValuesBlend.cpp), gathers what each version lacks and writes it to the scatter's staging.
+// FrameValuesBlend.cpp) and writes what each version lacks to the scatter's staging.
 
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
 #include "Utils/AtomicStats.h"
@@ -8,17 +8,13 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		/**
-		 * @brief The bytes to ask for a scatter staging area of @p a_bytes: up to a part, the bytes (the arena rounds them to a power
-		 * of two), past it whole parts. Past a part the area is split in parts of one size, which any area's empty chunks fit.
-		 */
+		/** @brief Past one part, whole parts of one size, which any area's empty chunks fit. The arena rounds a smaller area to a power of two. */
 		std::uint64_t StagingBytes(std::uint64_t a_bytes)
 		{
 			using FrameValuesScatter::kStagingPartBytes;
 			return a_bytes <= kStagingPartBytes ? a_bytes : (a_bytes + kStagingPartBytes - 1) / kStagingPartBytes * kStagingPartBytes;
 		}
 
-		/** @brief Owns a split staging area's regions. */
 		struct PartsHolder
 		{
 			std::vector<RenderGraph::Staging> parts;
@@ -27,7 +23,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/** @brief The bytes a kept array copied whole so far, because a view held it when a build first wrote it. */
+		/** @brief Copied whole so far, because a view held an array when a build first wrote it. */
 		template <class... Rows>
 		std::uint64_t CopiedBytes(const Rows&... a_rows)
 		{
@@ -84,8 +80,8 @@ namespace SceneRenderer
 		BeginProbe(a_job);
 		WaitTurn(a_job.chain);
 		EndStep(Step::Turn);
-		// The last render's views of the drawn rows: with one held, this job's first write would copy the whole array. Only that render's
-		// thread read them, and since it kicked this job it reads none until this job is done.
+		// With one of the last render's views held, this job's first write would copy the whole array. That render's thread reads none until this job is
+		// done, since it kicked it.
 		renderRows.reset();
 		renderPalettes.reset();
 		renderShading.reset();
@@ -93,7 +89,6 @@ namespace SceneRenderer
 		drawnChanges.paletteRows = nullptr;
 		const std::uint64_t copiedBefore = probedAt ? CopiedBytes(drawn.rows, drawn.palettes, drawn.shading) : 0;
 		const std::uint64_t runsBefore = runs.load(std::memory_order_relaxed), bytesBefore = bytes.load(std::memory_order_relaxed);
-		// It reads only sampled rows and render-side state, never the engine.
 		// The last upload's sends are in the versions only if an epoch took its scatter. Otherwise they are sent again.
 		for (std::size_t b = 0; b < pending.size(); ++b) {
 			if (a_job.lastScattered && pending[b].valid)
@@ -110,12 +105,12 @@ namespace SceneRenderer
 		const bool lateCounted = a_job.latePlan || lastUploadLate;
 		lastUploadLate = a_job.latePlan != nullptr;
 		drawnFloors = DrawnFloors(a_job, lateCounted);
-		// A row set's journal keeps what its version lacks. The game-side samples until the next upload open at the same floor.
+		// The game-side samples until the next upload open at the same floor.
 		for (std::size_t i = 0; i < a_job.registered.size(); ++i)
 			registered[i].sampleFloor = a_job.registered[i].oldestContentEpoch = HeldEpoch(a_job, kFrameValueBuffers + i);
 		const auto start = std::chrono::steady_clock::now();
 		try {
-			// Each upload opens its own builds of the drawn rows, so what it applies and marks is a new content epoch every version is sent.
+			// Each upload opens its own builds, so what it applies and marks is a new content epoch that every version is sent.
 			OpenDrawnBuilds(drawnFloors);
 			EndStep(Step::Open);
 			// Only forced early applies (kMaxStaged) can have sent a later ticket's rows than this render's.
@@ -149,7 +144,7 @@ namespace SceneRenderer
 				DCLF_ZONE("CS.DCLF.FV.S.OnSampled");
 				Direct::OnFrameValuesSampled(a_job.seq, std::span<const BindlessPlacement>(out));
 			}
-			// The recorders wait for the culls, so the row set that starts them goes before all they do not read.
+			// The recorders wait for the culls, so the row set that starts them goes first.
 			SampleRenderSide(a_job, true);
 			EndStep(Step::Pools);
 			ExpandHeld(a_job, drawn.applied == appliedSeq);
@@ -160,7 +155,7 @@ namespace SceneRenderer
 				BuildLateRows(a_job);
 			EndStep(Step::Late);
 			ReleaseFields(a_job);
-			// Before the rows are sent: what waits for this goes on while they are, and the GPU waits for them anyway.
+			// Before the rows are sent: what waits for this goes on meanwhile, and the GPU waits for them anyway.
 			FollowChanges(a_job);
 			Upload(a_job);
 			if (heldFields.empty())
@@ -170,9 +165,9 @@ namespace SceneRenderer
 		} catch (const std::exception& e) {
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("frame values {} failed: {}", a_job.seq, e.what()));
 		}
-		// The CPU stage may not have published the frame's CullFrame. Recorders of its forward draws wait for the culls it starts.
+		// The CPU stage may not have published the frame's CullFrame, whose culls the forward draws' recorders wait for.
 		Direct::SettleCullFrame(a_job.cullPromise);
-		// Always signal, from the CPU: the frame's scatters wait for it.
+		// Always, from the CPU: the frame's scatters wait for it.
 		if (!a_job.timeline || !*a_job.timeline || (*a_job.timeline)->HostSignal(a_job.seq) != rhi::Result::Ok)
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("frame values {} could not signal the frame's wait; the GPU would wait for it forever", a_job.seq));
 		const auto total = std::exchange(pendingSampleUs, 0) +
@@ -194,7 +189,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/** @brief Replaces the bytes of a_ranges that a_overrides cover. Both sorted; the overrides disjoint. */
+		/** @brief Replaces the bytes of a_ranges that a_overrides cover. Both sorted, the overrides disjoint. */
 		void SpliceOverrides(std::vector<org::StreamingUploadRange>& a_ranges, std::span<const org::StreamingUploadRange> a_overrides,
 			std::vector<org::StreamingUploadRange>& a_spliced)
 		{
@@ -232,7 +227,7 @@ namespace SceneRenderer
 		const auto& target = a_job.targets[b];
 		if (!target.ref || !target.units || !a_job.header)
 			return;
-		// A version the confirmed upload did not fill is written whole. The emit stops at the version's rows; the rest wait for a bigger one.
+		// A version the confirmed upload did not fill is written whole. Rows past the version wait for a bigger one.
 		const std::uint64_t from = sendWhole ? 0 : HeldEpoch(a_job, b).value_or(0);
 		auto& ranges = gatherRanges;
 		ranges.clear();
@@ -266,7 +261,7 @@ namespace SceneRenderer
 		const auto& target = a_job.targets[b];
 		if (!target.ref || !target.units || !a_job.header)
 			return;
-		// A version the confirmed upload did not fill, a new one after a growth or shrink, is written whole.
+		// As above.
 		const std::uint64_t from = sendWhole ? 0 : HeldEpoch(a_job, b).value_or(0);
 		if (a_rows.Size() > target.units)
 			rowsPastVersion += a_rows.Size() - target.units;
@@ -307,9 +302,9 @@ namespace SceneRenderer
 	FrameValues::Impl::ScatterBound FrameValues::Impl::FullBound(const FrameValueTargets& a_targets)
 	{
 		using namespace FrameValuesScatter;
-		// No send passes its version's rows and a version's pieces do not overlap, so the scattered versions' bytes hold any upload's
-		// rows. A piece takes a table entry for each kChunkBytes it spans and pads to 16 bytes. The spare entries, 4096 and one for
-		// every 4 KB of rows, hold a delta's runs with room and a whole send's at least twice over; a delta with more runs goes whole.
+		// No send passes its version's rows and a version's pieces do not overlap, so the scattered versions' bytes hold any upload's rows. A piece
+		// takes a table entry for each kChunkBytes it spans and pads to 16 bytes. The spare entries, 4096 and one for every 4 KB of rows, hold a
+		// whole send's runs at least twice over. A delta with more runs goes whole.
 		ScatterBound bound;
 		std::uint64_t versionBytes = 0;
 		for (std::size_t b = 0; b < a_targets.size(); ++b) {
@@ -346,8 +341,8 @@ namespace SceneRenderer
 			a_parts.push_back(region.get());
 			return region;
 		}
-		// Each region after the first may leave up to a chunk unused at the end of the one before it, since a chunk's rows stay in
-		// one region: those regions count kChunkBytes less. Whole parts of a_bytes hold that much less, and at least the layout's rows.
+		// A chunk's rows stay in one region, so each region after the first counts kChunkBytes less for what the one before may leave unused. Whole
+		// parts of a_bytes hold that much less, and at least the layout's rows.
 		const std::uint64_t whole = a_bytes / kStagingPartBytes;
 		const std::uint64_t wanted = (std::max)(a_layout.dataBytes, a_bytes - a_layout.dataAt - (whole > 0 ? whole - 1 : 0) * kChunkBytes);
 		const std::uint64_t first = (std::max)(kStagingPartBytes, (a_layout.dataAt + kChunkBytes + 255) & ~std::uint64_t(255));
@@ -370,8 +365,8 @@ namespace SceneRenderer
 		using namespace FrameValuesScatter;
 		namespace Retirement = ::RenderGraph::Frame::Retirement;
 		const auto full = FullBound(a_job.targets);
-		// An overflow region comes back from the upload it was lent to once that upload is done. When it wrote there, its frame's scatter,
-		// submitted by now, reads it until the GPU passes this point.
+		// An overflow region comes back once the upload it was lent to is done. When that wrote there, its frame's scatter reads it until the GPU
+		// passes this point.
 		OverflowSlot* free = nullptr;
 		const std::uint64_t completed = Retirement::Clock()->Completed();
 		for (auto& slot : overflowSlots) {
@@ -385,9 +380,8 @@ namespace SceneRenderer
 		}
 		const bool lend = free != nullptr;
 		if (lend) {
-			// Made again with half again the bound when the set outgrew it, or when it is over three times the bound. A free one is not
-			// read any more. It is in host memory: it holds the bound, about the scattered versions' size, and only a load's whole
-			// writes or a burst use it.
+			// Made again with half again the bound when the set outgrew it, or when it is over three times the bound. It is in host memory: only a
+			// load's whole writes or a burst use it.
 			auto& slot = *free;
 			const bool outgrown = slot.layout.tableEntries < full.entries || slot.layout.dataBytes < full.dataBytes;
 			const bool oversized = slot.layout.Bytes() > 3 * LayoutAt(0, full.entries, full.dataBytes).Bytes();
@@ -407,8 +401,8 @@ namespace SceneRenderer
 		} else {
 			fullReservations.fetch_add(1, std::memory_order_relaxed);
 		}
-		// The own region: twice the larger of the last window's and this window's peak, at least 1 MB of rows and 1024 entries, at
-		// most the bound. Without the overflow it holds the bound.
+		// The own region: twice the larger of the last two windows' peaks, at least 1 MB of rows and 1024 entries, at most the bound. Without the
+		// overflow it holds the bound.
 		if (++needWindowKicks >= 128) {
 			needWindowKicks = 0;
 			needDataLast = needData.exchange(0, std::memory_order_relaxed);
@@ -423,9 +417,8 @@ namespace SceneRenderer
 			entries = std::clamp<std::uint64_t>(2 * peakEntries, std::min<std::uint64_t>(1024, full.entries), full.entries);
 		}
 		a_job.layout = LayoutAt(headerBytes, entries, dataBytes);
-		// A step goes up at once and down only after kStepDownKicks kicks in a row fit a lower one. The size swings between
-		// steps as the windows' peaks change; going down at once would leave the larger step's chunks empty, the arena would free
-		// them, and the next swing up would make them again (on D3D12 each is a committed buffer, several ms to make or release).
+		// A step goes up at once and down only after kStepDownKicks kicks in a row fit a lower one. Going down at once would let the arena free the
+		// larger step's chunks, which the next swing up makes again (on D3D12 each is a committed buffer, several ms to make or release).
 		constexpr std::uint32_t kStepDownKicks = 600;
 		std::uint64_t step = StagingBytes(a_job.layout.Bytes());
 		if (step >= stagingStep || ++lowerStepKicks >= kStepDownKicks) {
@@ -434,13 +427,13 @@ namespace SceneRenderer
 		} else {
 			step = stagingStep;
 		}
-		// Only a load's or a burst's uploads need the larger areas, and every frame in flight has one. In video memory they would add a
-		// few hundred MB to a load's peak, for rows the GPU reads once.
+		// Larger areas are for a load or a burst, one per frame in flight. In video memory they would add a few hundred MB to a load's peak, for rows
+		// the GPU reads once.
 		const auto memoryFor = [](std::uint64_t a_bytes) { return a_bytes > kVideoStagingBytes ? org::FrameArena::OversizeMemory::Host : kStagingMemory; };
 		const std::uint64_t asked = a_job.layout.Bytes();  // AcquireParts raises the layout to all the parts hold
 		a_job.header = AcquireParts("frame values scatter", a_job.layout, step, memoryFor(step), a_job.headerParts);
-		// Past three quarters of a split step, half again its parts are made ahead on a background worker, empty. A larger step then
-		// takes parts that exist, and their driver allocations (a few ms each on D3D12) leave this thread.
+		// Past three quarters of a split step, half again its parts are made ahead on a background worker, so a larger step finds parts whose
+		// driver allocations (a few ms each on D3D12) are done.
 		if (step > kStagingPartBytes && asked * 4 > step * 3 && step != prewarmedStep) {
 			prewarmedStep = step;
 			(void)::RenderGraph::PrewarmStaging("frame values scatter", kStagingPartBytes,
@@ -485,8 +478,8 @@ namespace SceneRenderer
 		if (chunks) {
 			const auto& regions = *parts;
 			auto* table = reinterpret_cast<Chunk*>(regions[0]->mapped + layout->tableAt);
-			// The rows follow the table in the first region, then fill each next region from its start. A chunk's rows stay in one
-			// region (AcquireParts counted the space that leaves). srcByte counts from the view's start, which is the region's chunk.
+			// The rows follow the table in the first region, then fill each next region from its start, a chunk's rows in one region. srcByte counts from
+			// the view's start, which is the region's chunk.
 			std::size_t part = 0;
 			std::uint64_t at = layout->dataAt;
 			std::size_t c = 0;
@@ -591,8 +584,8 @@ namespace SceneRenderer
 		EndStep(StallProbe::ValuesStep::Gather);
 		if (WriteScatter(a_job))
 			return;
-		// The runs outgrew the table Kick sized. The kept arrays hold every row current, so each version sent whole is right too,
-		// and it takes few runs. It always fits: no send passes its version, and the own region or the lent overflow holds the bound.
+		// The runs outgrew the table Kick sized. Sending each version whole is right too, since the kept arrays hold every row current, and takes few
+		// runs. It always fits: the own region or the lent overflow holds the bound.
 		if (wholeResends++ == 0)
 			logger::warn("[DCLF] frame values {}: {} runs outgrew the scatter's table ({} entries); this upload sends every version whole", a_job.seq,
 				scatterPieces.size(), a_job.layout.tableEntries);
@@ -659,7 +652,7 @@ namespace SceneRenderer
 			Gather(a_job, FrameValueBuffer::Shading, drawn.shading, overrides);
 			pendingOwners = std::move(owners);
 		}
-		// Tracy zone names are static, so the row set's name goes in the zone text.
+		// Tracy zone names are static.
 		ForEachRegistered(a_job, Pools::All, [](const Extensions::FrameRowSetEntry& a_entry, Api::FrameRowSetProducer& a_producer) {
 			DCLF_ZONE("CS.DCLF.FrameValues.Send.Registered");
 			ZoneText(a_entry.name.data(), a_entry.name.size());

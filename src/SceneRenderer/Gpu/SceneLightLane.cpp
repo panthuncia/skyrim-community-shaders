@@ -1,4 +1,3 @@
-// The scene's lights: the hooks' reads and the main thread's part. See SceneLightLane.h.
 
 #include "SceneRenderer/Gpu/SceneLightLane.h"
 
@@ -46,8 +45,8 @@ namespace SceneRenderer::ScenePublish::LightLane
 			static auto* scene = new Lights();
 			return *scene;
 		}
-		std::atomic<std::uint64_t> g_order{ 0 };    // the reads', of all lights
-		std::atomic<std::uint64_t> g_applied{ 0 };  // a number: lights queued below it are to be read again
+		std::atomic<std::uint64_t> g_order{ 0 };  // of all lights' reads
+		std::atomic<std::uint64_t> g_applied{ 0 };  // lights queued below this number are to be read again
 
 		/** @brief Whether a_object's nearest reference is the player or a projectile, which the main thread writes between seals. */
 		bool MainOwned(const RE::NiAVObject* a_object)
@@ -58,10 +57,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 			return false;
 		}
 
-		/**
-		* @brief The keys a writer publishes a light's moves under: its node, every reference on its chain, or every node above it when there is
-		* none, and its nearest ordered node. Mirrors FrameValues' KeysOf, the move keys WriterPublish's index uses.
-		*/
+		/** @brief The move keys of WriterPublish's index (FrameValues' KeysOf): the node, its references or else the nodes above, and its ordered node. */
 		void KeysOf(const RE::NiAVObject& a_node, std::vector<const void*>& a_out)
 		{
 			static const REL::Relocation<const RE::NiRTTI*> orderedRtti{ RE::BSOrderedNode::Ni_RTTI };
@@ -83,9 +79,9 @@ namespace SceneRenderer::ScenePublish::LightLane
 		}
 
 		/**
-		* @brief a_light's values now, as the next read, and with a_keyed what comes from the objects above it: whose it is, its keys, its cell and those objects. a_take(read, keys then
-		* objects). With a_keyed only where no other thread detaches what is above it: in the attach's own hook, or at the seal.
-		*/
+		 * @brief a_take(read, keys then objects) with a_light's values now. a_keyed adds whose it is, its keys, its cell and the objects above it:
+		 * only where no other thread detaches those, in the attach's own hook or at the seal.
+		 */
 		template <class Take>
 		void ReadLight(const RE::BSLight& a_light, bool a_keyed, Take&& a_take)
 		{
@@ -115,18 +111,16 @@ namespace SceneRenderer::ScenePublish::LightLane
 		}
 		const RE::BSLight& At(const Lights::Light& a_light) { return *a_light.hold; }
 
-		// ---- The main thread's ----
 
-		// Lights queued since the queues were last applied: their makers may write them after the queue call (Light Placer's bulbs).
+		// Queued since the queues were last applied: their makers may write them after the queue call (Light Placer's bulbs).
 		std::vector<LightAdded> g_fresh;
 
 		void ReadAgain(const void* a_light, bool a_keyed)
 		{
-			// Kept by the scene.
 			ReadLight(*static_cast<const RE::BSLight*>(a_light), a_keyed, [](const auto& a_read, std::span<const void* const> a_keys) { Scene().Take(a_read, a_keys); });  // lifetime-ok: as above
 		}
 
-		/** @brief Every log so far, and the index that the hooks look in. a_seal: at the seal, the step's writers are done and the lights new in an index are read again. */
+		/** @brief a_seal: the step's writers are done, so the lights new in an index are read again. */
 		void TakeLogs(bool a_seal = false)
 		{
 			auto& scene = Scene();
@@ -179,7 +173,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 			g_counts.doubted.fetch_add(scene.ReadDoubted([](const void* a_light) { ReadAgain(a_light, false); }), std::memory_order_relaxed);
 		}
 
-		/** @brief Lights that the engine let go of without a removal call (its purge drops a light whose NiLight only the BSLight holds). */
+		/** @brief The engine's purge drops a light whose NiLight only the BSLight holds, without a removal call. */
 		void Sweep()
 		{
 			(void)Scene().Sweep([](const Types::Hold& a_light) { return a_light->GetRefCount() == 1 && (!a_light->light || a_light->light->GetRefCount() == 1); });
@@ -228,7 +222,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 
 	namespace
 	{
-		/** @brief a_body(index) for a hook that reads the lights it finds there. The index's pin ends on every way out. */
+		/** @brief For a hook that reads the lights it finds there. The index's pin ends on every way out. */
 		template <class Body>
 		void WithIndex(Body&& a_body)
 		{

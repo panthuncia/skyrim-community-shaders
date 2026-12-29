@@ -1,4 +1,3 @@
-// The D3D12 builds' frame rewrite.
 #include "SceneRenderer/Gpu/Pipelines/FrameSource.h"
 
 #include "SceneRenderer/Gpu/Pipelines/FramePush.h"
@@ -43,7 +42,7 @@ namespace SceneRenderer::FrameSource
 			return a_at > start;
 		}
 
-		// Splits preprocessor lines, kept as they are, from the declaration's text.
+		// Preprocessor lines are kept as they are.
 		void SplitDirectives(std::string_view a_text, std::string& a_directives, std::string& a_rest)
 		{
 			std::size_t at = 0;
@@ -145,7 +144,6 @@ namespace SceneRenderer::FrameSource
 			return false;
 		}
 
-		// Reinterprets components of the float4 the block gives as a_scalar.
 		std::string Components(const std::string& a_register, std::uint32_t a_first, std::uint32_t a_count, const std::string& a_scalar)
 		{
 			const std::string value = std::format("{}.{}", a_register, std::string_view("xyzw").substr(a_first, a_count));
@@ -163,8 +161,8 @@ namespace SceneRenderer::FrameSource
 			const Options& options;
 			std::string out;
 			Result result;
-			// Bound blocks declared per ordinal: a second block at one register (FrameBuffer's PerFrame beside VS_PerFrame at VS
-			// b12) takes the next space, since DXIL allows one block per register.
+			// Per ordinal: a second block at one register (FrameBuffer's PerFrame beside VS_PerFrame at VS b12) takes the next space, since DXIL
+			// allows one block per register.
 			std::uint8_t boundUses[32]{};
 
 			bool Fail(std::string a_error)
@@ -257,7 +255,7 @@ namespace SceneRenderer::FrameSource
 					return false;
 				const std::string name(a_name);
 				const std::uint32_t mask = options.pixel ? kFramePushPS : kFramePushVS;
-				// A shadow view's SharedData and FeatureData have a view each. Its other blocks have a ref each.
+				// A shadow view's SharedData and FeatureData have a view each, its other blocks a ref each.
 				const bool passWide = options.shadow ? (a_register == 5 || a_register == 6) : (a_register < 32 && ((mask >> a_register) & 1));
 				if (a_register >= 14)
 					return Fail(std::format("constant buffer {} is at b{}, which is no register a DCLF pass gives", name, a_register));
@@ -271,7 +269,7 @@ namespace SceneRenderer::FrameSource
 				const std::uint32_t ordinal = (options.pixel ? static_cast<std::uint32_t>(std::popcount(kFramePushVS)) : 0u) +
 				                              static_cast<std::uint32_t>(std::popcount(mask & ((1u << a_register) - 1)));
 				const std::string stage = options.pixel ? "PS" : "VS";
-				// Bound: a register of its own per block (DXIL allows one block per register), which a PushIndex range binds.
+				// A register of its own per block, which a PushIndex range binds.
 				const bool bound = passWide && !options.shadow;
 				const std::uint32_t space = kBoundBlockSpace + (bound && ordinal < 32 ? boundUses[ordinal]++ : 0u);
 				if (bound && space >= kBoundBlockSpace + kBoundBlockSpaces)
@@ -282,7 +280,7 @@ namespace SceneRenderer::FrameSource
 				                                           std::format("DCLFFrameBlockSpan({}, {})", options.pixel ? "true" : "false", a_register);
 				out += std::format("// {} b{} ({}): the pass's {} (DCLF FrameSource)\n", name, a_register, stage, passWide ? "view of the block" : "block, by address");
 				if (packed == 0) {
-					// Without packoffset, read the same members as a ConstantBuffer struct to keep cbuffer packing.
+					// The same members as a ConstantBuffer struct keep cbuffer packing.
 					if (!passWide)
 						return Fail(std::format("constant buffer {} at {} b{} has no packoffset and no view of its own in the pass", name, stage, a_register));
 					out += std::format("struct DCLFBlock_{}\n{{\n", name);
@@ -293,8 +291,8 @@ namespace SceneRenderer::FrameSource
 					out += bound ? std::format("ConstantBuffer<DCLFBlock_{0}> DCLFBlockView_{0} : register(b{1}, space{2});\n", name, ordinal, space) :
 					               std::format("static ConstantBuffer<DCLFBlock_{0}> DCLFBlockView_{0} = ResourceDescriptorHeap[{1}];\n", name, view);
 					for (const auto& [member, offset] : members) {
-						// An array is a macro for the view's member, not a static copy. DXC keeps a static array copy that is
-						// indexed at run time, and AMD's D3D12 compiler then copies the whole block to scratch in every wave.
+						// A macro, as DXC keeps a static array copy that is indexed at run time, and AMD's D3D12 compiler then copies the whole block to
+						// scratch in every wave.
 						if (member.array)
 							out += std::format("#define {} DCLFBlockView_{}.{}\n", member.name, name, member.name);
 						else
@@ -327,7 +325,6 @@ namespace SceneRenderer::FrameSource
 						for (std::uint32_t l = 0; l < lines; ++l)
 							value += (l ? ", " : "") + Components(reg(a_row + l), 0, width, shape.scalar);
 						value += ")";
-						// Column-major registers are the columns.
 						return rowMajor ? value : std::format("transpose({})", value);
 					};
 					const std::uint32_t span = shape.matrix ? (rowMajor ? shape.rows : shape.columns) : 1u;

@@ -1,6 +1,6 @@
-// The main set: Z-prepass and colour pipelines for Lighting and program family keys, from request to the indirect state epochs bind.
+// The main set: Z-prepass and colour pipelines of Lighting and program family keys, from request to the state epochs bind.
 
-// volk must precede every Vulkan header in this translation unit.
+// volk must precede every Vulkan header.
 #include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/Async/EventQueue.h"
@@ -53,10 +53,9 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		// The focus mark pipelines' constant depth bias toward the camera, in the depth format's smallest steps.
+		// Toward the camera, in the depth format's smallest steps.
 		constexpr float kFocusMarkDepthBias = 8.0f;
 
-		/** @brief A key's variable names: its family's material space, else Lighting's. */
 		std::span<const std::string_view> VariableNames(const PipelineKey& a_key, bool a_pixel)
 		{
 			const auto& space = Extensions::MaterialSpaceOf(Extensions::FamilyRules(a_key.rasterFlags).kind);
@@ -64,10 +63,7 @@ namespace SceneRenderer
 			return names.empty() ? LightingNames(a_pixel) : names;
 		}
 
-		/**
-		 * @brief A stage's constant table from its modules: each variable's offset in its block, in floats.
-		 * Lighting.hlsl places every member with packoffset, so a variable has one offset across builds. Pulled stages declare no blocks.
-		 */
+		/** @brief Each variable's offset in its block, in floats. Lighting.hlsl uses packoffset, so it is one across builds. Pulled stages have no blocks. */
 		std::vector<std::uint8_t> ConstantTableOf(std::initializer_list<const SpirvReflection*> a_modules, bool a_pixel, const PipelineKey& a_key)
 		{
 			static std::atomic<std::uint32_t> logged{ 0 };
@@ -107,7 +103,7 @@ namespace SceneRenderer
 		// Pass-wide blocks come from the pass's block table, b0/b1/b2/b4 from the draw's pushed addresses, the rest from the frame record.
 		std::vector<rhi::LayoutBindingRange> MainLayoutRanges(bool a_pulled)
 		{
-			// A pulled draw reads its rows itself, so it gets no row ranges.
+			// A pulled draw reads its rows itself.
 			auto fromRow = [](rhi::LayoutBindingRange a_range) { return RangeFrom(a_range, 0, kDrawPushPipelineRow); };
 			auto rowBlockWord = [](std::uint32_t a_register, bool a_pixel) {
 				switch (a_register) {
@@ -131,7 +127,7 @@ namespace SceneRenderer
 					const std::uint32_t b = kBindingShiftB + r;
 					const auto address = rhi::LayoutRangeSource::IndirectAddress;
 					if ((mask >> r) & 1) {
-						// A descriptor of the pass's block table, not a pushed address, since address-sourced blocks lower to raw pointer loads.
+						// Not a pushed address: address-sourced blocks lower to raw pointer loads.
 						mainRanges.push_back(FrameBlockRange(0, b, 1, stage, block++));
 					} else if (r <= 2 || r == 4) {
 						if (!a_pulled)
@@ -141,7 +137,7 @@ namespace SceneRenderer
 					}
 				}
 			}
-			// t0-t15 and the features' textures come from the material row, except the shadow mask t14 from the pipeline row. The rest from the frame record.
+			// t0-t15 and the features' textures come from the material row, but the shadow mask t14 from the pipeline row. The rest from the frame record.
 			const auto index = rhi::LayoutRangeSource::IndirectIndex;
 			const auto pixelStage = rhi::ShaderStage::Pixel;
 			for (std::uint32_t t = 0; t < kPixelTextureSlots; ++t) {
@@ -156,7 +152,6 @@ namespace SceneRenderer
 				}
 			}
 			std::uint32_t first = kPixelTextureSlots;
-			// The feature slots' registers ascend, as the ranges between them need.
 			const std::uint32_t featureTextures = Extensions::FeatureTextureCount();
 			for (std::uint32_t f = 0; f < featureTextures; ++f) {
 				const std::uint32_t t = Extensions::FeatureTextureRegister(f);
@@ -208,7 +203,7 @@ namespace SceneRenderer
 		auto& l = lane;
 		if (l.entries.contains(a_key))
 			return;  // requested, or failed for good
-		// A key parked before its last scene user left is not built for nobody. The next scene use asks again.
+		// A key parked before its last scene user left. The next scene use asks again.
 		if (!l.used.contains(a_key) && !precompile.main.keys.contains(a_key) && !l.warming.contains(a_key)) {
 			l.asked.erase(a_key);
 			return;
@@ -228,9 +223,8 @@ namespace SceneRenderer
 		const std::uint32_t slot = asked != l.asked.end() ? asked->second : ~0u;
 		if (member && Extensions::FamilyRules(a_key.rasterFlags).deferredRanges)
 			return TryRequestDeferred(a_key, slot);
-		// A build here is one the precompile missed. Each is logged with its key and slot to find the gap.
-		// The startup pipeline step's keys are not: they build before play. Nor is a key built before and released: it comes back
-		// from warm caches.
+		// A build here is one the precompile missed, so it is logged with its key and slot. Not the startup step's keys, which build before play, nor
+		// one built before and released, which comes back from warm caches.
 		const bool startup = precompile.main.keys.contains(a_key);
 		const bool warmed = l.warmed.contains(a_key);
 		std::uint8_t onDemand = 0;
@@ -266,12 +260,12 @@ namespace SceneRenderer
 			l.blocked.push_back(a_key);
 			return;
 		}
-		// Ask for the engine state once and park the key until the reply. An inexpressible state leaves its objects undrawn.
+		// Ask for the engine state once and park the key until the reply.
 		const auto& states = *input->states;
 		auto stateOf = [&](std::uint32_t a_bits) -> const EngineState* {
 			if (const auto it = states.find(a_bits); it != states.end())
 				return &it->second;
-			// The pipeline manifest's state, until the render thread reads the live one to check it against.
+			// The pipeline manifest's, until the render thread reads the live one to check it against.
 			if (const auto it = precompile.recordedStates.find(a_bits); it != precompile.recordedStates.end()) {
 				precompile.recordedUse[a_key] = a_bits;
 				return &it->second;
@@ -287,7 +281,7 @@ namespace SceneRenderer
 		if (!found)
 			return;
 		if (!found->valid) {
-			// The state is read once, so no later input changes this. The render thread logged why it cannot be built.
+			// Read once, so no later input changes this. The render thread logged why it cannot be built.
 			if (StartupOnly(a_key))
 				return ForgetStartupKey(a_key, fmt::format("the engine's state {:05X} cannot be built", stateBits));
 			l.counters.failed.fetch_add(1, std::memory_order_relaxed);
@@ -303,12 +297,11 @@ namespace SceneRenderer
 		} else {
 			state = *found;
 		}
-		// The engine state as read, for the manifest line.
+		// As read, for the manifest line.
 		auto manifestInputs = EngineStateWords(stateBits, *found);
 		const auto& inputTargets = input->targets;
 		const std::string id = fmt::format("dclf.{}.{:08X}.{:08X}.{:08X}.{:X}.{:016X}", member ? std::string_view(Extensions::ProgramFamilyOf(family).keyName) : std::string_view("lighting"),
 			a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.passDescriptor, a_key.rasterFlags, a_key.vertexLayout);
-		// The same build serves the lane's program and a hot reload's.
 		const auto build = [device = device, layout = layout->GetHandle(), zLayout = zLayout->GetHandle(), key = a_key, formats = inputTargets, state,
 							   frontCCW = *input->frontCCW](const ShaderPrograms::Program& a_program) {
 			return Build(device, layout, zLayout, key, &a_program, formats, state, frontCCW);
@@ -322,9 +315,8 @@ namespace SceneRenderer
 		static const bool s_keepBuilds = ::Switches::On("CS_INTEL_GPU_CAPTURE");
 		if (s_keepBuilds)
 			l.codeBuilds.insert_or_assign(a_key, [build, program] { return build(*program); });
-		// A built key is listed in the pipeline manifest for the next startup, and a failed one is dropped from it. An expanded key
-		// is listed only once it is built and play asked for it (Promote).
-		// The startup step's build queues behind play's until play asks for its key.
+		// A built key is listed in the pipeline manifest for the next startup, and a failed one dropped. An expanded key is listed once play asked for
+		// it (Promote). The startup step's build queues behind play's until play asks for its key.
 		std::shared_ptr<BackgroundBuild> background;
 		if (startup && !precompile.main.playAsked.contains(a_key))
 			background = precompile.main.Background(a_key);
@@ -354,7 +346,6 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::AdmitLane()
 	{
 		auto& l = lane;
-		// Admitted in completion order.
 		completions->main.Drain([&](MainDone&& a_done) {
 			const auto& key = a_done.key;
 			const auto& artifact = a_done.artifact;
@@ -389,8 +380,7 @@ namespace SceneRenderer
 			ListBuilt(precompile.main.listWhenBuilt, key);
 			l.warmed.insert(key);
 			l.warming.erase(key);
-			// No object in the scene uses it: its build warmed the driver's caches, and the pipeline goes. No GPU work ever saw it,
-			// so it is destroyed here. A scene that asks for it later builds it again from those caches.
+			// No object in the scene uses it: the build warmed the driver's caches, and the pipeline, which no GPU work ever saw, goes.
 			if (!l.used.contains(key)) {
 				if (precompile.main.keys.erase(key))
 					precompile.built.fetch_add(1, std::memory_order_relaxed);
@@ -489,8 +479,7 @@ namespace SceneRenderer
 			ReleaseMain(key);
 		}
 		const auto now = std::chrono::steady_clock::now();
-		// Each key once while the scene uses it. A key the startup step asked for is in already; if the expander made it, play asking
-		// for it lists it in the manifest.
+		// Each key once while the scene uses it. A startup step's key is in already, and play asking for an expanded one lists it in the manifest.
 		for (const auto& [key, slot] : l.used) {
 			const auto entry = l.entries.find(key);
 			if (precompile.pending.load(std::memory_order_relaxed) == false && (entry == l.entries.end() || (entry->second.index == kNotReady && !entry->second.failed)))
@@ -508,7 +497,6 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::TakeWarmRequests()
 	{
 		auto& l = lane;
-		// A warming key is built once and dropped unless the scene uses it by then.
 		completions->warmRequests.Drain([&](PipelineKey&& a_key) {
 			if (l.warmed.contains(a_key) || l.asked.contains(a_key))
 				return;
@@ -521,13 +509,12 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::ReleaseMain(const PipelineKey& a_key)
 	{
 		auto& l = lane;
-		// Asking again requests it again.
 		const auto asked = l.asked.find(a_key);
 		const std::uint32_t slot = asked != l.asked.end() ? asked->second : ~0u;
 		if (asked != l.asked.end())
 			l.asked.erase(asked);
 		const auto found = l.entries.find(a_key);
-		// A failed key keeps its verdict. One still building is dropped when its build comes in. A parked one is dropped when retried.
+		// A failed key keeps its verdict. One still building is dropped when its build comes in, a parked one when retried.
 		if (found == l.entries.end() || found->second.failed)
 			return;
 		const std::uint32_t index = found->second.slot;
@@ -565,7 +552,7 @@ namespace SceneRenderer
 				if (built && built->zKey.pixel == 0)
 					l.counters.zDepthOnly.fetch_sub(1, std::memory_order_relaxed);
 			} else if (l.zGroupFirst[group] == a_index) {
-				// Every member holds the group's pipelines, so any other member's serve.
+				// Every member holds the group's pipelines.
 				const auto other = std::ranges::find(l.zGroupOf, group);
 				l.zGroupFirst[group] = static_cast<std::uint32_t>(other - l.zGroupOf.begin());
 			}
@@ -642,7 +629,7 @@ namespace SceneRenderer
 		rhi::PipelineLayoutHandle a_layout, rhi::PipelineLayoutHandle a_zLayout, PipelineKey a_key, const ShaderPrograms::Program* a_program, TargetFormats a_targets,
 		EngineState a_state, bool a_frontCCW)
 	{
-		// A DeferredRanges key is built by BuildDeferred (TryRequestDeferred), never here.
+		// BuildDeferred builds these (TryRequestDeferred).
 		if (Extensions::FamilyRules(a_key.rasterFlags).deferredRanges)
 			throw std::runtime_error(fmt::format("{} key: a deferred range key reached the forward and decal build", a_keyName));
 		auto [vertex, pixel] = Parse<2>({ a_program->vertex, a_program->pixel });
@@ -674,7 +661,7 @@ namespace SceneRenderer
 			depth.depthWrite = !depthOnly && write;
 			depth.depthEnable = depthOnly || test || write;
 			depth.depthFunc = (depthOnly || test) ? rhi::CompareOp::LessEqual : rhi::CompareOp::Always;
-			// Decals use LESS_EQUAL and only the opaque group's depth variant writes depth. Decals draw with the engine's bias.
+			// Only the opaque group's depth variant writes depth. Decals draw with the engine's bias.
 			if (a_key.rasterFlags & kRasterDecalNudge) {
 				desc.raster.rs.depthBias = a_state.depthBias;
 				desc.raster.rs.depthBiasClamp = a_state.depthBiasClamp;
@@ -698,7 +685,7 @@ namespace SceneRenderer
 					desc.blend.bs.attachments[i].writeMask = static_cast<rhi::ColorWriteEnable>(0);
 				}
 			}
-			// D3D12 builds only the pulled pipelines, and only the first person's depth draws are pushed, which leave these keys out.
+			// D3D12 has only the pulled pipelines. Only the first person's depth draws are pushed, which leave these keys out.
 			if (!DrawPipelines::Get().impl->d3d12 && !depthOnly)
 				desc.Create(a_device, built->pipelines[variant], fmt::format("{} color", a_keyName));
 			if (!depthOnly)
@@ -711,7 +698,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/** @brief Whether a colour pipeline stores its outputs as they are, as a compute store does: no blending, and every channel written. */
+		/** @brief As a compute store does: no blending, and every channel written. */
 		bool WritesPlainly(const rhi::RenderTargets& a_targets, const rhi::BlendState& a_blend)
 		{
 			if (a_targets.count != 8 || a_blend.alphaToCoverage)
@@ -739,7 +726,7 @@ namespace SceneRenderer
 			std::mutex lock;
 			ankerl::unordered_dense::map<ZPipelineKey, std::shared_ptr<Place>, ZPipelineKeyHash> byKey;
 		};
-		// Never destroyed, because pipeline builds may still run while the process tears down.
+		// Never destroyed: builds may still run while the process tears down.
 		static auto* places = new Places;
 		const auto place = [&] {
 			const std::lock_guard lock(places->lock);
@@ -756,9 +743,8 @@ namespace SceneRenderer
 		made->stage = a_stage;
 		made->raster = a_depth.raster;
 		made->depthFormat = a_depthFormat;
-		// The focus marks redraw a focus target's members over the main depth and set the stencil to target index + 1, as
-		// Main::RenderDepth does for the shadow mask's focus test. A small bias toward the camera keeps every pixel of the
-		// member's own depth passing when another vertex build of it wrote that depth.
+		// The focus marks redraw a focus target's members over the main depth and set the stencil to target index + 1, as Main::RenderDepth does for
+		// the shadow mask's focus test. The bias keeps a member's pixels passing when another vertex build of it wrote that depth.
 		PipelineDesc mark = a_depth;
 		mark.depth.ds.depthEnable = true;
 		mark.depth.ds.depthWrite = false;
@@ -832,7 +818,6 @@ namespace SceneRenderer
 			CheckPulledBindings(pulledVertex, false);
 			CheckPulledBindings(pulledDepthPixel, true);
 		}
-		// Both vertex stages read the same attributes.
 		CheckVertexAttributes(a_program->vertexAttributes, a_key.vertexLayout);
 		auto built = std::make_shared<Built>();
 		const bool pulledPixel = DefersDepth(a_program->pulledDepthPixel);
@@ -841,15 +826,14 @@ namespace SceneRenderer
 		AddUsage(vertex, false, built->usage[kDepthVariant]);
 		AddUsage(depthPixel, true, built->usage[kDepthVariant]);
 		built->tables = std::make_shared<const ConstantTables>(ConstantTables{ ConstantTableOf({ &vertex }, false, a_key), ConstantTableOf({ &pixel, &depthPixel }, true, a_key) });
-		// Decal groups: an opaque-group decal writes depth in the decal depth pass, a blended decal writes none, and a multi-index
-		// layer writes depth from its colour draw after its host is shaded.
+		// An opaque-group decal writes depth in the decal depth pass, a blended one writes none, and a multi-index layer writes depth from its colour
+		// draw after its host is shaded.
 		const std::uint32_t decalGroup = a_state.valid ? RasterDecalGroup(a_key.rasterFlags) : 0u;
-		// A terrain key has the engine's blend but no decal depth. Its colour variant tests as Terrain Blending's replay does:
-		// group 1 LESS_EQUAL with writes, group 2 EQUAL.
+		// A terrain key has the engine's blend but no decal depth. Its colour variant tests as Terrain Blending's replay does: group 1 LESS_EQUAL with
+		// writes, group 2 EQUAL.
 		const std::uint32_t terrainGroup = RasterTerrainGroup(a_key.rasterFlags);
 		const bool engineDepth = a_state.valid && terrainGroup == 0;
-		// A forward key draws after the deferred composite, on targets of its own (ForwardColours).
-		// Its depth variant is never drawn.
+		// Drawn after the deferred composite, on targets of its own (ForwardColours). Its depth variant is never drawn.
 		const bool forward = a_state.valid && RasterForward(a_key.rasterFlags);
 		bool writesPlainly = false;  // the colour variant's, which is built first
 		for (std::uint32_t variant = 0; variant < kVariantCount; ++variant) {
@@ -866,8 +850,8 @@ namespace SceneRenderer
 			raster.frontCCW = a_frontCCW;
 			auto& depth = desc.depth.ds;
 			depth.depthEnable = true;
-			// Colour tests EQUAL against DCLF's Z-prepass. LESS_EQUAL would light foliage fragments the prepass's alpha test discarded.
-			// Decals keep LESS_EQUAL because their bias never passes EQUAL.
+			// Colour tests EQUAL against DCLF's Z-prepass: LESS_EQUAL would light foliage fragments the prepass's alpha test discarded. Decals keep
+			// LESS_EQUAL because their bias never passes EQUAL.
 			depth.depthWrite = depthOnly ? decalGroup != 2 : (decalGroup == 3 || terrainGroup == 1);
 			depth.depthFunc = depthOnly ? (engineDepth ? rhi::CompareOp::LessEqual : rhi::CompareOp::Less) :
 			                              ((engineDepth || terrainGroup == 1) ? rhi::CompareOp::LessEqual : rhi::CompareOp::Equal);
@@ -878,7 +862,7 @@ namespace SceneRenderer
 				depth.depthFunc = (depthOnly || test) ? rhi::CompareOp::LessEqual : rhi::CompareOp::Always;
 			}
 			if (!depthOnly) {
-				// Keys with engine state blend exactly as the engine says. Others do not blend.
+				// Keys without engine state do not blend.
 				if (a_state.valid || a_state.blendOnly)
 					desc.blend.bs = a_state.blend;
 				if (forward)
@@ -889,8 +873,7 @@ namespace SceneRenderer
 			}
 			const std::string keyName = fmt::format("vs {:08X} ps {:08X} flags {:08X} runtime {:08X} {:08X}", a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.rasterFlags,
 				a_key.runtimeVertex, a_key.runtimePixel);
-			// On D3D12 no layout maps the unpulled stages' registers, so only the pulled pipelines are made. Only the first person's
-			// depth draws are pushed, and they leave forward keys and decals out.
+			// As above: no unpulled pipelines on D3D12, and no pushed depth draws of forward keys and decals.
 			if (!DrawPipelines::Get().impl->d3d12 && !(depthOnly && (forward || decalGroup)))
 				desc.Create(a_device, built->pipelines[variant], fmt::format("{} {}", keyName, depthOnly ? "depth" : "color"));
 			if (!depthOnly) {
@@ -902,8 +885,8 @@ namespace SceneRenderer
 					*built);
 				continue;
 			}
-			// The Z-prepass plain-draw pipeline. Without a pixel stage it uses the depth-only vertex build. An alpha-tested one uses the
-			// full stage's build that passes its pixel stage the texture indices (ShaderStageSpec::depthTex).
+			// The Z-prepass plain-draw pipeline. Without a pixel stage it uses the depth-only vertex build, else the build that passes its pixel stage the
+			// texture indices (ShaderStageSpec::depthTex).
 			const auto& zVertex = pulledPixel ? a_program->pulledDepthTexVertex : (!a_program->pulledDepthVertex.empty() ? a_program->pulledDepthVertex : a_program->pulledVertex);
 			if (&zVertex != &a_program->pulledVertex)
 				CheckPulledBindings(Parse<1>({ zVertex })[0], false);
@@ -955,7 +938,7 @@ namespace SceneRenderer
 		const auto f = static_cast<std::size_t>(family);
 		const auto& familyEntry = Extensions::ProgramFamilyOf(family);
 		const auto* shader = static_cast<const RE::BSShader*>(input->familySource[f]);
-		// The manifest lists the key and the winding; the build reads the session's range states and targets.
+		// The manifest lists the key and the winding, and the build reads the session's range states and targets.
 		const auto manifestTag = DeferredManifestTag(a_key);
 		auto manifestIdentity = DeferredManifestIdentity(a_key, *input->frontCCW);
 		ProgramFailure programFailed;
@@ -964,7 +947,7 @@ namespace SceneRenderer
 				return ForgetStartupKey(a_key, a_why);
 			if (programFailed.failed)
 				FailProgram(programFailed);
-			// Its objects are left out until a shader reload asks again.
+			// Until a shader reload asks again.
 			PipelineManifest::Get().Forget(manifestTag, manifestIdentity);
 			l.FailForGood(a_key);
 			l.dirty = true;
@@ -993,8 +976,8 @@ namespace SceneRenderer
 			const auto& entry = Extensions::DeferredRanges()[r];
 			auto& range = ranges[r];
 			range.drawn = true;
-			// Another technique's program, such as the water mask's Stencil technique for a surface key, or the surface's technique in the
-			// frames with the camera under water. False when the key fails or waits for it.
+			// Another technique's program, such as the water mask's Stencil for a surface key, or the surface's while the camera is under water. False when
+			// the key fails or waits for it.
 			const auto programOf = [&](Api::DeferredKey (*a_programKey)(const Api::DeferredKey&), std::uint32_t& a_out) {
 				if (!a_programKey)
 					return true;
@@ -1024,8 +1007,8 @@ namespace SceneRenderer
 			if (!entry.contribution.state(key, wanted))
 				return fail(fmt::format("range {} has no state for it", entry.name));
 			range.twoSided = wanted.twoSided;
-			// The startup step read its listed keys' states. For another key's, the render thread reads the engine's state objects
-			// once, at its next capture, and the key waits for them.
+			// The startup step read its listed keys' states. For another key the render thread reads the engine's state objects once, at its next
+			// capture, and the key waits.
 			const auto packed = PackDeferredState(wanted);
 			const auto* states = input->deferredStates.get();
 			const DeferredEngineState* state = nullptr;
@@ -1062,7 +1045,7 @@ namespace SceneRenderer
 		const auto joined = JoinDeferredPrograms(std::move(programs));
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *joined, [family, keys = std::move(programKeys), shader](ShaderPrograms::Rebuilt<DeferredPrograms> a_done) { RebuildDeferredPrograms(family, keys, *shader, std::move(a_done)); }, build);
 		l.entries.try_emplace(a_key);
-		// As TryRequest's: the startup step's build queues behind play's until play asks for its key.
+		// As in TryRequest.
 		const bool startup = precompile.main.keys.contains(a_key);
 		std::shared_ptr<BackgroundBuild> background;
 		if (startup && !precompile.main.playAsked.contains(a_key))
@@ -1070,7 +1053,6 @@ namespace SceneRenderer
 		RequestBuild([build, joined] { return build(*joined); },
 			[completions = completions, key = a_key, live = std::move(live), manifestTag, manifestIdentity = std::move(manifestIdentity)](
 				Artifact a_artifact) {
-				// A built key is listed for the next startup's pipeline step, and a failed one is dropped.
 				if (a_artifact)
 					PipelineManifest::Get().Record(manifestTag, manifestIdentity, {});
 				else
@@ -1134,7 +1116,7 @@ namespace SceneRenderer
 	{
 		const auto& own = *a_programs.programs.front();
 		auto built = std::make_shared<Built>();
-		// The key's own program names it: its constant tables, and a Z key that no bucket ever takes.
+		// Its constant tables, and a Z key that no bucket ever takes.
 		{
 			auto [vertex, pixel] = Parse<2>({ own.vertex, own.pixel });
 			built->tables = std::make_shared<const ConstantTables>(ConstantTables{ ConstantTableOf({ &vertex }, false, a_key), ConstantTableOf({ &pixel }, true, a_key) });
@@ -1199,7 +1181,7 @@ namespace SceneRenderer
 		state.zPipelines.reserve(version->zGroupFirst.size());
 		state.zAlphaTested.reserve(version->zGroupFirst.size());
 		for (const auto first : version->zGroupFirst) {
-			// A free group names no pipeline, and no index names it.
+			// A free group, which no index names.
 			const auto* built = first < version->pipelines.size() ? static_cast<const DrawPipelines::Impl::Built*>(version->pipelines[first].get()) : nullptr;
 			if (!built) {
 				state.zPipelines.emplace_back();
@@ -1208,7 +1190,7 @@ namespace SceneRenderer
 				state.zFoliageIds.emplace_back();
 				continue;
 			}
-			// Effect pipelines have no Z-prepass pipeline.
+			// Effect pipelines have none.
 			state.zPipelines.push_back(built->z ? built->z->depth->GetHandle() : rhi::PipelineHandle{});
 			state.zAlphaTested.push_back(built->zKey.pixel != 0 ? 1 : 0);
 			state.zMarkPipelines.push_back(built->z ? built->z->mark->GetHandle() : rhi::PipelineHandle{});
@@ -1216,7 +1198,7 @@ namespace SceneRenderer
 		}
 		state.plainColour.reserve(version->pipelines.size());
 		state.plainDepth.reserve(version->pipelines.size());
-		// Only a deferred family's keys have deferred pipelines, so without one these stay empty and cost nothing.
+		// Without a deferred family's key these stay empty.
 		bool anyDeferred = false;
 		for (const auto& payload : version->pipelines)
 			if (payload)
@@ -1225,7 +1207,7 @@ namespace SceneRenderer
 		state.colour.reserve(version->pipelines.size());
 		state.depth.reserve(version->pipelines.size());
 		for (const auto& payload : version->pipelines) {
-			// A free index draws nothing: null handles keep the arrays by index.
+			// Null handles keep the arrays by index.
 			if (!payload) {
 				state.colour.emplace_back();
 				state.depth.emplace_back();

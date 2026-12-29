@@ -1,6 +1,5 @@
-// The blend kernels' one body, a template on the vector type. Included only by the Kernels*.cpp files, each built for its own
-// instruction set. Everything here has internal linkage and no standard library function is called: an inline function shared with
-// another file could be linked from the copy built for a set the CPU lacks.
+// The blend kernels' one body, included only by the Kernels*.cpp files, each built for its own instruction set. Everything has internal
+// linkage and calls no standard library function: a shared inline function could be linked from a copy built for a set the CPU lacks.
 
 #include "SceneRenderer/Gpu/Blend/Kernels.h"
 
@@ -18,7 +17,7 @@ namespace SceneRenderer::Blend
 
 		constexpr u32 Least(u32 a_a, u32 a_b) { return a_a < a_b ? a_a : a_b; }
 
-		/** @brief Four lanes, with SSE2 alone. Every level uses it for a transform list's last entries. */
+		/** @brief SSE2 alone. Every level uses it for a transform list's last entries. */
 		struct Quad
 		{
 			using F = __m128;
@@ -54,10 +53,8 @@ namespace SceneRenderer::Blend
 			{
 				return _mm_castsi128_ps(_mm_xor_si128(_mm_cmpeq_epi32(_mm_castps_si128(a_a), _mm_castps_si128(a_b)), _mm_set1_epi32(-1)));
 			}
-			/** @brief a_a where a_mask is set, else a_b. */
 			static __forceinline F Select(Mask a_mask, F a_a, F a_b) { return _mm_or_ps(_mm_and_ps(a_mask, a_a), _mm_andnot_ps(a_mask, a_b)); }
 			static __forceinline u32 Bits(Mask a_mask) { return static_cast<u32>(_mm_movemask_ps(a_mask)); }
-			/** @brief The bits of the first a_n lanes. */
 			static __forceinline u32 First(u32 a_n) { return (1u << a_n) - 1; }
 			/** @brief A bit per four lanes with any of a_mask set. */
 			static __forceinline u32 Entries(Mask a_mask) { return Bits(a_mask) != 0; }
@@ -78,7 +75,6 @@ namespace SceneRenderer::Blend
 			}
 		};
 
-		/** @brief a_from + (a_to - a_from) * a_alpha. */
 		template <class V>
 		__forceinline typename V::F Lerp(typename V::F a_from, typename V::F a_to, typename V::F a_alpha)
 		{
@@ -92,14 +88,14 @@ namespace SceneRenderer::Blend
 			return V::Add(V::Add(V::Mul(a_a[0], a_b[0]), V::Mul(a_a[1], a_b[1])), V::Mul(a_a[2], a_b[2]));
 		}
 
-		/** @brief Matrices in registers, a register per value: m[row][0..2] the 3x3 part, m[row][3] the translation. */
+		/** @brief A register per value. */
 		template <class V>
 		struct Matrices
 		{
 			typename V::F m[3][4];
 		};
 
-		/** @brief a_n rows of four floats, a_stride floats apart, as columns. Lanes past a_n repeat the last row. */
+		/** @brief a_n rows, a_stride floats apart, as columns. Lanes past a_n repeat the last row. */
 		template <class V>
 		__forceinline void LoadRows(const float* a_first, u32 a_stride, u32 a_n, typename V::F (&a_out)[4])
 		{
@@ -160,7 +156,7 @@ namespace SceneRenderer::Blend
 			a_m.m[1][3] = V::Add(a_m.m[1][3], py);
 		}
 
-		/** @brief Blends the 3x3 part: each row lerped, then given the lerp of the two rows' lengths. Returns the lanes that may need the slerp. */
+		/** @brief Returns the lanes that may need the slerp. */
 		template <class V>
 		__forceinline u32 BlendRotation(const typename V::F (&a_a)[3][3], const typename V::F (&a_b)[3][3], const typename V::F (&a_la)[3],
 			const typename V::F (&a_lb)[3], typename V::F a_alpha, Matrices<V>& a_out)
@@ -370,7 +366,6 @@ namespace SceneRenderer::Blend
 			return result;
 		}
 
-		/** @brief As many entries at a time as a register holds, then one at a time. */
 		template <class V>
 		std::uint32_t Transforms(const TransformBlend& a_blend)
 		{

@@ -1,4 +1,3 @@
-// Buffer resolution and leases. Each instance runs on its owner's thread.
 
 #include "SceneRenderer/Gpu/GpuResources.h"
 #include "Snapshot/Holders.h"
@@ -22,10 +21,10 @@ namespace SceneRenderer
 		// Shared by the instances, so a generation names one import whichever instance made it.
 		std::atomic<std::uint64_t> nextGeneration{ 1 };
 
-		// Sets the contents of a buffer that is not in the geometry pool apart from the pool's numbers.
+		// Apart from the geometry pool's numbers.
 		constexpr std::uint64_t kOutsidePool = 1ull << 63;
 
-		// Only the owner writes these counters, so a relaxed load and store is enough.
+		// Only the owner writes these counters.
 		template <class T, class U>
 		void Bump(std::atomic<T>& a_counter, U a_amount)
 		{
@@ -69,7 +68,6 @@ namespace SceneRenderer
 			Erase(it);
 		}
 
-		// The engine's buffers on the graph are read directly.
 		if (auto direct = RenderGraph::Engine::Buffers::Resolve(a_buffer)) {
 			if (!direct->address) {
 				Bump(counters.rejected, 1);
@@ -123,7 +121,7 @@ namespace SceneRenderer
 			std::terminate();
 		entry.contents = a_direct ? a_direct->contents : entry.generation | kOutsidePool;
 		entry.graphMade = a_direct != nullptr;
-		// The lease holds the reference the description was taken under, so the address cannot be reused while it lives.
+		// The reference the description was taken under, so the address cannot be reused while the lease lives.
 		auto* held = new Held;
 		held->reference = std::move(a_reference);
 		// Only a buffer the graph did not make has no ref yet.
@@ -249,8 +247,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		// An entry goes once its lease's holders let go and the buffer's release is seen, so it lasts as long as what holds the lease: a
-		// geometry the mirror still records keeps its buffers' leases across a world's end.
+		// A geometry the mirror still records keeps its buffers' leases across a world's end.
 		[[maybe_unused]] const bool g_sceneLeaseHolders = Snapshot::Holders::Register({ .name = "DCLF.GpuResources.SceneLeases", .bound = Snapshot::Holders::Bound::Record, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = GpuResources::Scene().GetStats().cached }; }, .holds = "a cached lease on an engine D3D11 buffer (its com_ptr), the scene pass's" });
 		[[maybe_unused]] const bool g_frameLeaseHolders = Snapshot::Holders::Register({ .name = "DCLF.GpuResources.FrameLeases", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] { return Snapshot::Holders::Count{ .items = GpuResources::Frame().GetStats().cached }; }, .holds = "a cached lease on an engine D3D11 buffer (its com_ptr), the render thread's" });
 	}

@@ -1,5 +1,5 @@
-// The frame values' presentation blend: each upload's moving rows, palette blocks and billboard turns drawn between their samples at
-// the render's presentation time, by the CPU's widest kernels (Blend/Kernels.h).
+// The frame values' presentation blend: each upload's moving rows, palette blocks and billboard turns drawn between their samples at the
+// render's presentation time.
 
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
 #include "SceneRenderer/Observe/PoseEvents.h"
@@ -26,7 +26,7 @@ namespace SceneRenderer
 			return;
 		DCLF_ZONE("CS.DCLF.FrameValues.ExpandHeld");
 		const auto start = std::chrono::steady_clock::now();
-		// First-person blocks of a ticket without an anchor: their placement rows are the sampled ones, and they face the drawn eye.
+		// First-person blocks of a ticket without an anchor face the drawn eye: their placement rows are the sampled ones.
 		const auto unanchored = a_job.havePlace ? PaletteCameraOf(a_job.place) : a_job.drawnCamera;
 		std::vector<PaletteRow>* out = nullptr;
 		std::uint64_t blocks = 0, rowCount = 0, skipped = 0;
@@ -44,8 +44,7 @@ namespace SceneRenderer
 					continue;
 				const auto& camera = !held.firstPerson ? a_job.drawnCamera : held.anchor.valid ? held.anchor :
 				                                                                                 unanchored;
-				// A frozen system seen from where it was last expanded draws the rows it has, and so does a first-person one between two
-				// samples: its anchor stays, and the placement row alone follows the drawn view.
+				// A frozen system seen from where it was last expanded, or a first-person one between two samples, whose anchor stays, draws the rows it has.
 				if (held.expanded == held.copy && held.expandedCamera == camera) {
 					++skipped;
 					continue;
@@ -58,7 +57,7 @@ namespace SceneRenderer
 			}
 			if (heldWrites.empty())
 				continue;
-			// Blocks are independent. Past a few dozen they spread over DCLF's pool, as the sampling job's chunks do.
+			// Blocks are independent. Past a few dozen they spread over DCLF's pool.
 			const auto expand = entry->contribution.expand;
 			if (heldWrites.size() <= kExpandGrain)
 				expand({ heldWrites });
@@ -86,7 +85,7 @@ namespace SceneRenderer
 		heldUs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
 	}
 
-	// After the blend: what a render draws in a palette block, and whether it is its samples' blend.
+	// After the blend.
 	bool FrameValues::Impl::ReadDrawnPalette(const Job& a_job, std::uint32_t a_offset, std::uint32_t a_rows, ::DCLF::Diagnostics::DrawnPalette& a_out, std::vector<float>& a_scratch)
 	{
 		const auto at = PaletteRowsOf(a_offset, a_rows);
@@ -121,7 +120,6 @@ namespace SceneRenderer
 		return true;
 	}
 
-	// After the blend: the event for a recorder.
 	void FrameValues::Impl::NotifyPalettesDrawn(const Job& a_job)
 	{
 		using ::DCLF::Diagnostics::PalettesDrawn;
@@ -142,7 +140,7 @@ namespace SceneRenderer
 		return a_track.At(job.present.present[(a_track.clock & kClockMask) - 1], job.present.active, firstPerson);
 	}
 
-	/** @brief Rows waiting for the kernel, and what their marks and redone values need. */
+	/** @brief Rows waiting for the kernel. */
 	struct FrameValues::Impl::RowBatch
 	{
 		Blend::RowBatch rows;
@@ -177,9 +175,8 @@ namespace SceneRenderer
 		const float* a = a_drawn.pair ? a_track.sample[0].Row() : newest;
 		const float* b = a_drawn.pair ? a_track.sample[1].Row() : newest;
 		if (a_track.clock & kFirstPersonRow) {
-			// place x lerp(eyeA^-1 MA, eyeB^-1 MB), each anchor a first-person eye with its camera's rotation and place the render's:
-			// the members stay locked to the first-person view however the camera moved between the samples, and how far the eye
-			// trailed the camera in each sample does not reach the screen.
+			// place x lerp(eyeA^-1 MA, eyeB^-1 MB), each anchor a first-person eye with its camera's rotation and place the render's: the members stay
+			// locked to the view however the camera moved between the samples, and how far the eye trailed it in each does not show.
 			const auto& ca = a_track.camera[a_drawn.pair ? 0 : a_track.count - 1];
 			const auto& cb = a_track.camera[a_drawn.pair ? 1 : a_track.count - 1];
 			float la[12], lb[12];
@@ -211,7 +208,7 @@ namespace SceneRenderer
 			std::memcpy(a_out, newest, 12 * sizeof(float));
 			std::memcpy(a_out + 12, newest + Blend::kRowBound, 8 * sizeof(float));
 		}
-		// Hidden bounds are never lerped: a hidden row keeps the newest bound.
+		// As above, never lerped.
 		if (a_drawn.pair && (a[Blend::kRowBound + 3] == kHiddenBoundRadius || b[Blend::kRowBound + 3] == kHiddenBoundRadius))
 			std::memcpy(a_out + 12, newest + Blend::kRowBound, 4 * sizeof(float));
 		if (a_blending.Turns(a_track.clock)) {
@@ -257,7 +254,7 @@ namespace SceneRenderer
 			}
 			if (Blend::PutRow(value, out[slot].world))
 				drawn.rows.Mark(slot);
-			// A first-person member stays: the drawn camera places it every render. A turned body is never still: it leaves once the turn ends.
+			// A first-person member stays: the drawn camera places it every render. A turned body leaves only once the turn ends.
 			if (track.NoteDrawn(!at.pair && !turns) && !firstPerson)
 				rowBlends.Remove(track);
 			else
@@ -336,7 +333,7 @@ namespace SceneRenderer
 		}
 	}
 
-	// A turn's matrices: the value stays in the track, where TurnDrawn takes it.
+	// The value stays in the track, where TurnDrawn takes it.
 	void FrameValues::Impl::BlendTurns(const Blending& a_blending)
 	{
 		blendRows += turnBlends.size();
@@ -351,7 +348,7 @@ namespace SceneRenderer
 			for (std::size_t m = 0; m < track.rows / 3; ++m, a += 12, b += 12, out += 12) {
 				float la[12], lb[12], mixed[12];
 				const float *ma = a, *mb = b;
-				// Only the first matrix is in world space: the first-person anchors and the body's turn are its alone.
+				// Only the first matrix is in world space, so the first-person anchors and the body's turn are its alone.
 				const bool placed = firstPerson && m == 0;
 				if (placed) {
 					Blend::ToCamera(track.camera[first], a, la);
@@ -377,8 +374,7 @@ namespace SceneRenderer
 		}
 	}
 
-	// Once per upload, after DrawStill: every track draws its pair around the render's presentation time. The previous value is
-	// what the last upload drew. A render draws its ticket's row set, with values blended to presentation time.
+	// Once per upload, after DrawStill. The previous value is what the last upload drew.
 	void FrameValues::Impl::BlendDrawn(const Job& a_job)
 	{
 		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Rows, rowBlends.Size());
@@ -398,7 +394,6 @@ namespace SceneRenderer
 		const bool bodyTurns = a_job.bodyTurn.valid && a_job.bodyTurn.yaw != 0.0f;
 		const Blending blending{ .job = a_job,
 			.kernels = Blend::Active(),
-			// First-person members are placed at the render's first-person anchor, which its first-person view draws from.
 			.place = a_job.havePlace ? a_job.place : appliedCamera,
 			.reset = reset,
 			.bodyTurns = bodyTurns,

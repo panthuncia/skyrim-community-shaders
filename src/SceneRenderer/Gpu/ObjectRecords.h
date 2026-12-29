@@ -25,47 +25,40 @@ namespace RE
 }
 
 /**
-* The object records on their way from the write hooks to the step's table. No engine types and no engine reads: a geometry is a key.
-*
-* Most writers find what the writer before them found: the same geometry is published several times a step, and one at rest every step. Such a
-* record isn't sent. Every read of a geometry has an order (ReadOrders), and the table keeps the record with the highest. Going back from the
-* newest read, each one left out found what the one before it found, so the last record that was sent has the newest value.
-*
-* That holds only if the record it stands on reaches every reader that the left-out one would have reached:
-* - A step's seal takes everybody's records, the takes between seals only the main thread's. So one of the main thread's never stands on another's.
-* - A geometry that left the index loses its records, so one that came back never stands on a record from before. Its serial is another one.
-* - A read is known to others only once its record is in the list. So whoever finds it there is in time for the same seal.
-*/
+ * The object records on their way from the write hooks to the step's table. No engine types: a geometry is a key.
+ *
+ * Most writers find what the one before found, and such a record isn't sent. Reads have an order (ReadOrders), and the table keeps the
+ * highest, so the last record sent has the newest value. That holds only if it reaches every reader the left-out one would have reached:
+ * - Takes between seals get only the main thread's records, so one of the main thread's never stands on another's.
+ * - A geometry that left the index loses its records. If it comes back, its serial is another one.
+ * - A read is noted only once its record is in the list, so whoever finds it there is in time for the same seal.
+ */
 namespace SceneRenderer::WriterPublish
 {
-	/** @brief One geometry's published values. */
 	struct ObjectRecord
 	{
-		float transform[28]{};      // BindlessPlacement's world, previousWorld and bound
-		std::uint64_t seq = 0;      // the publish it is of, across all objects: whether it is older than a removal
-		std::uint32_t order = 0;    // the read it is of, of this geometry: the highest is the newest
-		PlacementRows::Turn turn;   // under billboards, whose unturned values transform holds then
-		bool moving = false;        // world differs from the previous world the draw uses
-		bool drawnIsWorld = false;  // the draw's previous world is the current one (LOD)
-		// The rate its values step at: Main for a main-thread write in a pass that runs no lane step, Lane otherwise (the lane's jobs,
-		// and the main thread's own lane work: projectiles, the sync point).
+		float transform[28]{};
+		std::uint64_t seq = 0;  // the publish, across all objects: whether it is older than a removal
+		std::uint32_t order = 0;  // the read, of this geometry: the highest is the newest
+		PlacementRows::Turn turn;  // under billboards. transform then holds the unturned values
+		bool moving = false;
+		bool drawnIsWorld = false;  // LOD: the draw's previous world is the current one
+		// Main for a main-thread write in a pass that runs no lane step, else Lane (projectiles and the sync point included).
 		Simulation::Publication::Clock clock = Simulation::Publication::Clock::Lane;
 	};
 
-	/** @brief The object family's table in a Simulation::Publication::Step. */
 	struct ObjectTable
 	{
 		static constexpr auto kFamily = Simulation::Publication::Family::Objects;
 		using Records = ankerl::unordered_dense::map<const RE::BSGeometry*, ObjectRecord>;
 		using Removed = ankerl::unordered_dense::map<const RE::BSGeometry*, std::uint64_t>;
-		std::shared_ptr<const Records> sealed;                              // as of the last seal
-		std::shared_ptr<const Records> main;                                // the main thread's records since the last seal (projectiles)
-		std::shared_ptr<const Removed> removed;                             // geometries FrameValues stopped drawing since the last seal, with the publish order at removal
-		std::uint64_t version = 0;                                          // one more for every table made
-		std::uint64_t after = 0;                                            // the version this table was made from
-		std::shared_ptr<const std::vector<const RE::BSGeometry*>> changed;  // geometries whose record is new since `after`
+		std::shared_ptr<const Records> sealed;  // as of the last seal
+		std::shared_ptr<const Records> main;  // the main thread's since then (projectiles)
+		std::shared_ptr<const Removed> removed;  // no longer drawn since the last seal, with the publish order then
+		std::uint64_t version = 0;
+		std::uint64_t after = 0;  // the version this one was made from
+		std::shared_ptr<const std::vector<const RE::BSGeometry*>> changed;  // since `after`
 
-		/** @brief a_geometry's newest record, or null. */
 		const ObjectRecord* Find(const RE::BSGeometry* a_geometry) const
 		{
 			const ObjectRecord* best = nullptr;
@@ -73,13 +66,12 @@ namespace SceneRenderer::WriterPublish
 				if (map)
 					if (const auto it = map->find(a_geometry); it != map->end() && (!best || best->order < it->second.order))
 						best = &it->second;
-			// A geometry FrameValues stopped drawing since the last seal: its older records may name another object at a reused address.
+			// Its older records may name another object at a reused address.
 			if (best && removed && !removed->empty())
 				if (const auto it = removed->find(a_geometry); it != removed->end() && best->seq <= it->second)
 					return nullptr;
 			return best;
 		}
-		/** @brief Calls a_visit(geometry) for every geometry with a record. */
 		template <class F>
 		void ForEach(F&& a_visit) const
 		{
@@ -93,7 +85,6 @@ namespace SceneRenderer::WriterPublish
 	class ObjectRecords
 	{
 	public:
-		/** @brief What one hook found and has to send. */
 		struct Sent
 		{
 			const RE::BSGeometry* geometry = nullptr;
@@ -108,21 +99,15 @@ namespace SceneRenderer::WriterPublish
 
 		// ---- Any thread ----
 
-		/**
-		* @brief The number of a hook's publish. With the index held, after the look-up and before any read: a geometry that leaves the index later
-		* gets a number that isn't lower, and one that came back before has a lower one.
-		*/
+		/** @brief With the index held, before any read: a geometry that leaves the index later gets a number no lower, one that came back before a lower one. */
 		std::uint64_t NextPublish() { return published.fetch_add(1, std::memory_order_acq_rel) + 1; }
-		/** @brief The newest publish. With the index held for a change: the one a removal is as old as. */
+		/** @brief With the index held for a change: what a removal is as old as. */
 		std::uint64_t LastPublish() const { return published.load(std::memory_order_acquire); }
 
-		/** @brief The order of a read of a_geometry that follows this call. After the engine's write. */
+		/** @brief After the engine's write and before the read. */
 		std::uint32_t NextRead(const RE::BSGeometry* a_geometry) { return orders.Next(a_geometry, 0); }
 
-		/**
-		* @brief a_record is what the read numbered a_record.order found: into a_sent, unless the read before it found the same. a_serial: which stay of the
-		* geometry in the index this is. a_main: on the main thread.
-		*/
+		/** @brief Puts a_record in a_sent unless the read before it found the same. a_serial: which stay in the index this is. */
 		void Found(const RE::BSGeometry* a_geometry, const ObjectRecord& a_record, std::uint64_t a_serial, bool a_main, std::vector<Sent>& a_sent)
 		{
 			const auto hash = HashOf(a_record, a_serial, a_main);
@@ -133,7 +118,6 @@ namespace SceneRenderer::WriterPublish
 				a_sent.push_back({ a_geometry, a_record, hash });
 		}
 
-		/** @brief Hands a hook's records over. */
 		void Send(const std::vector<Sent>& a_sent, bool a_main)
 		{
 			if (a_sent.empty())
@@ -143,20 +127,20 @@ namespace SceneRenderer::WriterPublish
 				auto& to = a_main ? pending.main : pending.lane;
 				std::ranges::copy_if(a_sent, std::back_inserter(to), [&](const Sent& a_record) { return a_record.record.seq > clearedAt; });
 			}
-			// Not before the list has them: whoever finds the same from here on sends nothing.
+			// Only now that the list has them: whoever finds the same from here on sends nothing.
 			for (const auto& sent : a_sent)
 				orders.Note(sent.geometry, 0, sent.record.order, sent.hash);
 			counts.sent.fetch_add(a_sent.size(), std::memory_order_relaxed);
 		}
 
-		/** @brief a_geometry left the index when a_seq was the newest publish: the next seal drops its records up to that one. */
+		/** @brief The next seal drops its records up to a_seq, the newest publish when it left the index. */
 		void Remove(const RE::BSGeometry* a_geometry, std::uint64_t a_seq)
 		{
 			const std::scoped_lock guard(lock);
 			pending.removed.emplace_back(a_geometry, a_seq);
 		}
 
-		/** @brief The index was cleared when a_seq was the newest publish: a hook that looked its geometries up before may still send, and is too late. */
+		/** @brief A hook that looked its geometries up before may still send, up to a_seq, and is too late. */
 		void Clear(std::uint64_t a_seq)
 		{
 			const std::scoped_lock guard(lock);
@@ -169,10 +153,7 @@ namespace SceneRenderer::WriterPublish
 
 		const std::shared_ptr<const ObjectTable>& Table() const { return table; }
 
-		/**
-		* @brief The family's take (Simulation::Publication::Hooks). A take between seals copies only the main-thread map and the
-		* removals; a seal folds the lane's records, the main map and the removals into the sealed map.
-		*/
+		/** @brief The family's take. Between seals it copies only the main thread's records and the removals. A seal folds everything into the sealed map. */
 		std::shared_ptr<const ObjectTable> Take(bool a_seal)
 		{
 			std::vector<Sent> merge;

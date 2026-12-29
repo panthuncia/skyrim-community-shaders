@@ -19,7 +19,7 @@ namespace SceneRenderer::SetupPrograms
 
 	namespace
 	{
-		/** @brief Every registered program, in static initialisation order. Never destroyed: programs live at namespace scope. */
+		/** @brief In static initialisation order. Never destroyed: programs live at namespace scope. */
 		std::vector<std::shared_ptr<Detail::Entry>>& Registry()
 		{
 			static auto* s_registry = new std::vector<std::shared_ptr<Detail::Entry>>();

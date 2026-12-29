@@ -1,5 +1,5 @@
-// The frame values' scatter pass, first in the shadow and depth epochs. It copies the upload job's staged rows into the scene set's
-// frame value buffers. Only the frame's first committed epoch opens it (FrameValues::LatchScatter); the other runs' latches are zeroed.
+// The frame values' scatter pass, first in the shadow and depth epochs. Only the frame's first committed epoch opens it
+// (FrameValues::LatchScatter); the other runs' latches are zeroed.
 
 #include "SceneRenderer/Gpu/FrameValuesScatter.h"
 #include "SceneRenderer/Extensions/PassContext.h"
@@ -44,10 +44,7 @@ namespace SceneRenderer::FrameValuesScatter
 			std::shared_ptr<const org::LatchBlock> latch;
 		};
 
-		/**
-		 * @brief Writes every frame value buffer but the GPU-written row sets'. The graph orders it after the earlier frames' reads of those versions and before
-		 * this frame's, since every reader declares them (FrameValues::DeclareReads).
-		 */
+		/** @brief Not the GPU-written row sets. Every reader declares the buffers, so the graph orders this between the frames' reads. */
 		class ScatterPass final : public org::TypedRenderGraphPass<ScatterPass, Prepared, Bindings>
 		{
 		public:

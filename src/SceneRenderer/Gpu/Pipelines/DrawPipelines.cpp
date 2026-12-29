@@ -1,4 +1,3 @@
-// DrawPipelines' public face, the pipeline lane's pass, and the engine states the builds read.
 
 #include "Utils/Zones.h"
 
@@ -67,7 +66,7 @@ namespace SceneRenderer
 		}
 		// The cull mode comes from the key, and bias is the same across the table's cull modes.
 		auto* raster = EngineRasterStates()[0][1][bias][0];
-		// DCLF's main-pass draws are G-buffer draws, so take the deferred variant.
+		// DCLF's main-pass draws are G-buffer draws.
 		auto* blend = DeferredBlendState(blendMode, alphaToCoverage, writeMode, extra);
 		if (!raster || !blend) {
 			a_error = fmt::format("no engine state object at bias {} / blend [{}][{}][{}][{}] (the deferred blend states are made on the first deferred pass)",
@@ -101,12 +100,11 @@ namespace SceneRenderer
 			return false;
 		attempted = true;
 		device = org::host::Device(*RenderGraphRuntime::Get().Host());
-		// On D3D12 a layout is root constants, with tables of the pass's views in the main ones, and the stages read the rest themselves.
-		// Only plain indirect draws exist there.
+		// D3D12 layouts are root constants, with tables of the pass's views in the main ones, and only plain indirect draws exist there.
 		d3d12 = ::RenderGraph::Backend::IsD3D12();
 		instanceWord = ::RenderGraph::Backend::D3D12InstanceWord();
 
-		// The GPU path draws with a counted plain draw per pipeline bucket. Without counted draws every cell draws CPU-driven.
+		// Without counted draws every cell draws CPU-driven.
 		::IndirectCommandsFeatureInfo indirect{};
 		supported = device.QueryFeatureInfo(&indirect.header) == rhi::Result::Ok && (d3d12 ? indirect.countedDraws : indirect.indirectBindings);
 		if (!supported) {
@@ -121,8 +119,8 @@ namespace SceneRenderer
 		gpuDriven = indirect.countedDraws;
 		if (!gpuDriven)
 			logger::warn("[DCLF] Counted indirect draws unavailable (drawIndirectCount): every cell draws CPU-driven");
-		// On descriptor buffers BasicRHI pushes only the device's push constant size (128 to 256 B) and spills the rest to memory.
-		// The draw's 96 B are declared first so they stay pushed at 128 B.
+		// On descriptor buffers BasicRHI pushes only the device's push constant size (128 to 256 B) and spills the rest to memory. The draw's 96 B are
+		// declared first so they stay pushed at 128 B.
 		constexpr std::uint32_t kPushBytes = 4 * (kDrawPushWords + kFramePushWords);
 
 		rhi::PushConstantRangeDesc drawPush{};
@@ -136,9 +134,8 @@ namespace SceneRenderer
 		pushConstants[1].set = 0;
 		pushConstants[1].binding = kFramePushBinding;
 
-		// On D3D12 nothing draws with the unpulled builds, and the pulled builds read everything but the pass-wide blocks themselves
-		// (FrameSource). Those are one table, register(b<ordinal>, space9), with the frame record after them (Common/DCLFFrameRecord.hlsli).
-		// The frame textures are a table too, register(t<n>, space11).
+		// D3D12's pulled builds read everything but the pass-wide blocks themselves (FrameSource). Those are one table, register(b<ordinal>, space9),
+		// with the frame record after them (Common/DCLFFrameRecord.hlsli), and the frame textures another, register(t<n>, space11).
 		std::vector<rhi::LayoutBindingRange> d3d12Ranges{ FrameBlockRange(FrameSource::kBoundBlockSpace, 0, kFrameTableSlots, rhi::ShaderStage::AllGraphics, 0),
 			FrameBlockRange(FrameSource::kBoundBlockSpace + 1, 0, kFrameBlocks, rhi::ShaderStage::AllGraphics, 0),
 			FrameTextureRange() };
@@ -157,7 +154,6 @@ namespace SceneRenderer
 			logger::error("[DCLF] Indirect pipelines unavailable: could not create the indirect draw pipeline layout ({} push data bytes)", kPushBytes);
 			return false;
 		}
-		// The Z-prepass plain draws use the main ranges minus the rows'.
 		const rhi::PipelineLayoutDesc zDesc{ .ranges = rhi::Span<rhi::LayoutBindingRange>{ zRanges.data(), static_cast<std::uint32_t>(zRanges.size()) },
 			.pushConstants = { pushConstants, 2u },
 			.staticSamplers = {},
@@ -169,7 +165,7 @@ namespace SceneRenderer
 		}
 		if (FoliageVisibility::Supported() && !CreateFoliageLayouts(d3d12Ranges))
 			return false;
-		// The shadow views' draw words name the material row. The view's words give the rest.
+		// The shadow views' draw words name the material row, the view's words the rest.
 		rhi::PushConstantRangeDesc shadowPush[2] = { drawPush, pushConstants[1] };
 		shadowPush[1].num32BitValues = kShadowPushWords;
 		const auto shadowRanges = d3d12 ? std::vector<rhi::LayoutBindingRange>{} : ShadowLayoutRanges();
@@ -198,7 +194,6 @@ namespace SceneRenderer
 			std::vector<rhi::LayoutBindingRange> ranges;
 			if (d3d12) {
 				ranges.assign(a_d3d12.begin(), a_d3d12.end());
-				// The stages read their rows raw.
 				std::erase_if(ranges, [](const rhi::LayoutBindingRange& a_range) { return a_range.set == FrameSource::kBoundRowSpace; });
 				for (auto& range : ranges)
 					range.visibility = rhi::ShaderStage::Compute;
@@ -225,8 +220,8 @@ namespace SceneRenderer
 		rhi::CommandSignatureDesc drawDesc{};
 		drawDesc.args = { &draw, 1 };
 		drawDesc.byteStride = sizeof(DrawSequence);
-		// D3D12's SV_InstanceID does not count the first instance. Below Shader Model 6.8 each plain draw also writes it into a push word
-		// the pulled stages add. With 6.8 the stages add SV_StartInstanceLocation, and the signatures are Vulkan's.
+		// D3D12's SV_InstanceID does not count the first instance. Below Shader Model 6.8 each plain draw also writes it into a push word the pulled
+		// stages add. With 6.8 the stages add SV_StartInstanceLocation.
 		rhi::IndirectArg instanceDraw[2]{};
 		instanceDraw[0].kind = rhi::IndirectArgKind::Constant;
 		instanceDraw[0].u.rootConstants = { 0, kDrawPushInstance, 1 };
@@ -239,7 +234,7 @@ namespace SceneRenderer
 			logger::error("[DCLF] Could not create the refraction's draw signature");
 			return false;
 		}
-		// A shadow view's draw is its first instance, then its arguments. The instance word signature reads both, else only the arguments.
+		// A shadow view's draw is its first instance, then its arguments. Only the instance word signature reads the first.
 		rhi::CommandSignatureDesc shadowViewDrawDesc = drawDesc;
 		shadowViewDrawDesc.byteStride = Draws::kShadowDrawBytes;
 		if (instanceWord)
@@ -267,7 +262,7 @@ namespace SceneRenderer
 				return false;
 			}
 		}
-		// Every draw family slot's signature, because this may run before InstallFeatures resolves them.
+		// Every slot's, because this may run before InstallFeatures resolves them.
 		rhi::IndirectArg familyDraw{};
 		familyDraw.kind = rhi::IndirectArgKind::Draw;
 		rhi::CommandSignatureDesc familyDesc{};
@@ -279,8 +274,7 @@ namespace SceneRenderer
 				logger::warn("[DCLF] Could not create {}'s draw signature; it {}", family.taken ? std::string_view(family.label) : std::string_view("a draw family"),
 					LeftOutPhrase(false));
 			}
-		// The first instance word, then the indexed draw. The instance word signature writes the word into kDrawPushInstance, else the
-		// draw starts past it.
+		// The first instance word, then the indexed draw. Without the instance word signature the draw starts past the word.
 		rhi::CommandSignatureDesc instanceIndexedFamilyDesc = drawDesc;
 		instanceIndexedFamilyDesc.byteStride = 6 * sizeof(std::uint32_t);
 		if (instanceWord)
@@ -325,7 +319,6 @@ namespace SceneRenderer
 		};
 		if (a_formats.colorCount == 0 || a_formats.depth == DXGI_FORMAT_UNKNOWN)
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the main pass's declared target formats are incomplete ({})", describe(a_formats)));
-		// A second call with the same formats does nothing.
 		if (HasTargetFormats()) {
 			if (!(a_formats == targets) || a_taaMask != impl->taaMaskFormat)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the main pass's target formats changed ({} -> {}); they are fixed for the session",
@@ -407,7 +400,7 @@ namespace SceneRenderer
 		auto& l = lane;
 		auto& s = l.shadow;
 		auto& f = l.forward;
-		// The main targets, the shadow format and each view's forward targets are set once. The refraction's inputs may change.
+		// Only the refraction's inputs may change. The rest are set once.
 		bool inputsChanged = false;
 		if (auto input = inputSlot.Take()) {
 			if (l.input && (l.input->refractionFormat != input->refractionFormat || l.input->refractionWriteMask != input->refractionWriteMask))
@@ -441,7 +434,7 @@ namespace SceneRenderer
 			l.refraction.asked = true;
 			precompile.refractionStartupOnly = false;
 		}
-		// A shader reload began, so keys parked on a program and failed keys are requested again.
+		// A shader reload began: keys parked on a program and failed keys are requested again.
 		if (ShaderPrograms::Get().FollowSources()) {
 			RetryAfterSourcesMoved();
 			inputsChanged = true;
@@ -452,7 +445,7 @@ namespace SceneRenderer
 			s.RetryBlocked([&](const auto& a_key) { TryRequestShadow(a_key); });
 			f.RetryBlocked([&](const auto& a_key) { TryRequestForward(a_key); });
 		}
-		// The startup pipeline step's keys, once posted. Before the program loop, so a cached program builds in this pass.
+		// Before the program loop, so a cached program builds in this pass.
 		TakePrecompileJob();
 		RebuildContradicted();
 		// Tried every pass. Cheap once requested, built or failed.
@@ -478,7 +471,7 @@ namespace SceneRenderer
 			if (!finished.shadow.empty())
 				TryRequestRefraction();
 		}
-		// Adopt reload swaps before this pass's admissions publish the sets.
+		// Before this pass's admissions publish the sets.
 		AdoptLivePipelines();
 		AdmitLane();
 		AdmitShadow();
@@ -493,7 +486,6 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::RetryAfterSourcesMoved()
 	{
 		auto& l = lane;
-		// Parked and failed keys are marked blocked so RetryBlocked requests each again from the current files.
 		const auto unpark = [](auto& a_family) {
 			std::size_t retried = 0;
 			for (auto& [id, keys] : std::exchange(a_family.programWaiters, {})) {
@@ -511,7 +503,6 @@ namespace SceneRenderer
 			return retried + failed.size();
 		};
 		const std::size_t main = unpark(l), shadow = unpark(l.shadow), forward = unpark(l.forward);
-		// What failed for good is forgotten.
 		for (auto& t : l.families)
 			if (t.failed && !t.built)
 				t.failed = t.requested = false;
@@ -535,7 +526,7 @@ namespace SceneRenderer
 		const auto swapped = [](const std::shared_ptr<org::services::LivePipelineSlot>& a_slot, const org::services::PipelinePayload& a_payload) {
 			return a_slot && a_slot->Current()->payload != a_payload;
 		};
-		// Reload the main set's payloads, then rebuild its Z groups, since a new pipeline may now defer depth or share a depth pipeline.
+		// A new pipeline may now defer depth or share a depth pipeline, so the Z groups are rebuilt.
 		std::uint32_t main = 0, shadow = 0, others = 0;
 		for (std::size_t i = 0; i < l.setSlots.size(); ++i) {
 			if (!swapped(l.setSlots[i], l.setPipelines[i]))
@@ -548,7 +539,7 @@ namespace SceneRenderer
 		}
 		if (main) {
 			ReindexMainSet();
-			// Every version starts over. A version a recording still holds keeps its pipelines until it lets go.
+			// A version a recording still holds keeps its pipelines until it lets go.
 			l.versions.Retire();
 		}
 		auto& s = l.shadow;
@@ -601,8 +592,8 @@ namespace SceneRenderer
 			catalog->entries.emplace(key, out);
 		}
 		catalog->revision = ++l.revision;
-		// An index is handed out only once a published version holds its pipeline, and a released key leaves the entries, so this
-		// covers every index the entries name.
+		// An index is handed out only once a published version holds its pipeline, and a released key leaves the entries, so this covers every index
+		// they name.
 		catalog->setVersion = l.versions.published.Load();
 		const auto& s = l.shadow;
 		catalog->shadowEntries.reserve(s.entries.size());
@@ -662,7 +653,7 @@ namespace SceneRenderer
 				changed = true;
 			}
 		}
-		// The deferred blend states exist only from the first deferred pass. Reading before would record a state as unreadable for good.
+		// The deferred blend states exist only from the first deferred pass. Read before, a state would count as unreadable for good.
 		if (DeferredBlendState(0, 0, 10, 0)) {
 			auto read = [&](std::uint32_t a_bits, bool a_opaque) {
 				if (impl->engineStates.contains(a_bits))
@@ -691,11 +682,11 @@ namespace SceneRenderer
 				impl->engineStates.emplace(a_bits, state);
 				changed = true;
 			};
-			// The opaque write modes first, unasked, then what the lane asked for.
+			// The opaque write modes unasked, then what the lane asked for.
 			for (const std::uint32_t writeMode : { Impl::kOpaqueWriteMode, Impl::kAlphaTestedWriteMode })
 				read(writeMode << kRasterWriteModeShift, true);
 			for (const std::uint32_t bits : std::exchange(impl->pendingStateBits, {}))
-				read(bits, false);  // the opaque modes are read above
+				read(bits, false);
 		}
 		if (changed)
 			input.states = std::make_shared<const decltype(impl->engineStates)>(impl->engineStates);
@@ -735,7 +726,7 @@ namespace SceneRenderer
 	{
 		bool changed = false;
 		completions->deferredStateRequests.Drain([&](std::uint64_t&& a_packed) { pendingDeferredStates.push_back(a_packed); });
-		// Until the engine has made its blend states, the requests wait.
+		// The requests wait until the engine has made its blend states.
 		if (!pendingDeferredStates.empty() && ForwardBlendState(0, 0, 1, 0)) {
 			for (const std::uint64_t packed : std::exchange(pendingDeferredStates, {})) {
 				if (deferredEngineStates.contains(packed))
@@ -757,7 +748,7 @@ namespace SceneRenderer
 				changed = true;
 			}
 		}
-		// Each range's target formats, read until every target has one. They are the engine's targets, made once. Set 0's stand for all.
+		// Read until every target has one. They are the engine's targets, made once. Set 0's stand for all.
 		for (std::size_t r = 0; r < Extensions::kDeferredRanges; ++r) {
 			const auto& entry = Extensions::DeferredRanges()[r];
 			auto& rangeTargets = renderInput.deferredTargets[r];
@@ -775,7 +766,7 @@ namespace SceneRenderer
 			}
 			if (!formats || !read.count)
 				continue;
-			// The other target sets draw with set 0's pipelines, so they must match it. A set that does not leaves the range's keys undrawn.
+			// The other target sets draw with set 0's pipelines. One that does not match leaves the range's keys undrawn.
 			bool sameSets = true;
 			for (std::uint32_t v = 1; v < entry.contribution.variants && sameSets; ++v)
 				for (std::uint32_t i = 0; i < Api::kDeferredRangeTargets && sameSets; ++i) {

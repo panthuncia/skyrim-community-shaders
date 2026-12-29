@@ -1,16 +1,10 @@
 #pragma once
 
-// Where the startup pipeline step gets its keys: the local manifest of keys sessions built, and a shipped copy.
+// The startup step's pipeline keys: the local manifest of keys that sessions built, and a shipped copy.
 //
-// A manifest line is a tag, a tab, the key's identity words, a "|" token, then the resolved inputs its build needs:
-//   <tag>\t<identity words> | <input words>
-// The first line names the version the file was written for: PipelineKeyLayout() for a manifest, plus the shader sources and the
-// graphics driver for the unbuildable list. A file of another version, or without that line, is ignored and written anew. A manifest
-// survives a shader change: a line that no longer builds is dropped on its own.
-// Words are decimal. A line that does not parse is skipped. The tag is "shadow" for a shadow key, "forward" for a forward key,
-// "refraction" for the refraction pipeline, "draw-family-<key name>" for a draw family's pipelines, "deferred-<key name>" for a
-// deferred range family's key (its key and winding only: the build reads its range states and targets from the session), else the
-// main key's family ("lighting", or a program family's key name). The pipeline lane decodes the words (DrawPipelines::Impl).
+// A line is <tag>\t<identity words> | <input words>, in decimal. The pipeline lane decodes the words (DrawPipelines::Impl), and lines that
+// don't parse are skipped. The first line names the version the file was written for: PipelineKeyLayout() for a manifest, plus the
+// shader sources and the driver for the unbuildable list. A file of another version is ignored and written anew.
 
 #include <atomic>
 #include <cstddef>
@@ -25,71 +19,58 @@
 
 namespace SceneRenderer
 {
-	/** @brief A manifest line's words. */
 	using PipelineWords = std::vector<std::uint32_t>;
 
-	/** @brief Lines by tag, each identity once, with its inputs. */
+	/** @brief Inputs by tag and identity. */
 	using PipelineManifestLines = std::map<std::string, std::map<PipelineWords, PipelineWords>>;
 
-	/** @brief The tag of shadow keys. */
+	// The tags. A main key's is "lighting" or its program family's key name.
 	inline constexpr std::string_view kShadowPipelineTag = "shadow";
-	/** @brief The tag of forward keys. */
 	inline constexpr std::string_view kForwardPipelineTag = "forward";
-	/** @brief The tag of the refraction pipeline. */
 	inline constexpr std::string_view kRefractionPipelineTag = "refraction";
-	/** @brief The start of a draw family's tag. Its key name follows. */
 	inline constexpr std::string_view kDrawFamilyPipelineTagPrefix = "draw-family-";
-	/** @brief The start of a deferred range family's tag (water). Its program family's key name follows. */
 	inline constexpr std::string_view kDeferredPipelineTagPrefix = "deferred-";
 
-	/** @brief Whether a tag names a main key (Lighting or a program family), not a shadow, forward, refraction, draw family or deferred line. */
+	/** @brief Lighting or a program family. */
 	inline bool IsMainPipelineTag(std::string_view a_tag)
 	{
 		return a_tag != kShadowPipelineTag && a_tag != kForwardPipelineTag && a_tag != kRefractionPipelineTag && !a_tag.starts_with(kDrawFamilyPipelineTagPrefix) &&
 		       !a_tag.starts_with(kDeferredPipelineTagPrefix);
 	}
 
-	// A main line's identity: the key (8 words: VS, PS, raster, pass, layout low and high, runtime VS and PS), the main targets
-	// (count, 8 formats, depth) and the winding.
+	// The key (VS, PS, raster, pass, layout low and high, runtime VS and PS), the main targets (count, 8 formats, depth) and the winding.
 	inline constexpr std::size_t kMainManifestKeyWords = 8;
 	inline constexpr std::size_t kMainManifestIdentityWords = kMainManifestKeyWords + 10 + 1;
-	// A main line's inputs: the state bits, depth bias (3), alpha to coverage, independent blend, attachments, then 8 per attachment.
+	// The state bits, depth bias (3), alpha to coverage, independent blend, attachments, then 8 per attachment.
 	inline constexpr std::size_t kManifestAttachmentWords = 8;
 	inline constexpr std::size_t kManifestStateWords = 1 + 6 + 8 * kManifestAttachmentWords;
-	// A shadow line's identity: the key without its view state (technique, raster, layout low and high), the shadow map format and
-	// the view's rasterizer state (6).
+	// The key without its view state (technique, raster, layout low and high), the shadow map format and the rasterizer state (6).
 	inline constexpr std::size_t kShadowManifestIdentityWords = 4 + 1 + 6;
-	// A forward line's identity: the key (VS, PS, flags, runtime VS and PS), its view's targets (colour, depth, colour 2) and the winding.
+	// The key (VS, PS, flags, runtime VS and PS), its view's targets (colour, depth, colour 2) and the winding.
 	inline constexpr std::size_t kForwardManifestIdentityWords = 5 + 3 + 1;
 
-	/** @brief A hash of what the words of every line mean (PipelinePrecompile.cpp), so a file written with other meanings is not read. */
+	/** @brief A hash of what the words of every line mean, so a file written with other meanings is not read. */
 	std::uint64_t PipelineKeyLayout();
 
-	/** @brief Keys per tag a manifest or key set holds, so a broken file cannot make startup build without bound. */
+	/** @brief So a broken file cannot make startup build without bound. */
 	inline constexpr std::size_t kMaxPipelineKeysPerTag = 4096;
 
-	/** @brief The keys every source gave, each once, capped per tag. The first source to give a key supplies its inputs. */
+	/** @brief The keys of every source. The first source to give a key supplies its inputs. */
 	class PipelineKeySet
 	{
 	public:
-		/** @brief Adds a line. False when the identity is already in or its tag is full. */
+		/** @brief False when the identity is already in or its tag is full. */
 		bool Add(const std::string& a_tag, const PipelineWords& a_identity, const PipelineWords& a_inputs);
-		/**
-		 * @brief Adds a line no session built, guessed from the others. Its build may fail, which is expected: it is then listed as
-		 * unbuildable instead of logged. A built one joins the local manifest only when play asks for it.
-		 */
+		/** @brief Adds a guess. If its build fails it is listed as unbuildable instead of logged. If not, it joins the manifest once play asks for it. */
 		bool AddExpanded(const std::string& a_tag, const PipelineWords& a_identity, const PipelineWords& a_inputs);
-		/** @brief Whether AddExpanded added the line. */
 		bool IsExpanded(const std::string& a_tag, const PipelineWords& a_identity) const { return expanded.contains({ a_tag, a_identity }); }
-		/** @brief Whether the identity is in under its tag. */
 		bool Contains(const std::string& a_tag, const PipelineWords& a_identity) const;
 
 		const PipelineManifestLines& Lines() const { return lines; }
 		std::size_t Size() const { return size; }
 
-		/** @brief Each source's name and the lines it added, in collection order. */
+		/** @brief Each source's name and the lines it added. */
 		const std::vector<std::pair<std::string, std::size_t>>& Sources() const { return sources; }
-		/** @brief Counts a_added lines under a source's name. */
 		void NoteSource(std::string_view a_name, std::size_t a_added) { sources.emplace_back(std::string(a_name), a_added); }
 
 	private:
@@ -99,42 +80,29 @@ namespace SceneRenderer
 		std::set<std::pair<std::string, PipelineWords>> expanded;
 	};
 
-	/**
-	 * @brief A source of pipeline keys. Sources run in order, each seeing what the earlier ones added: the manifests, then the
-	 * combination expander (PipelineExpander.h).
-	 */
+	/** @brief Sources run in order, and each sees what the earlier ones added. */
 	class PipelineKeySource
 	{
 	public:
 		virtual ~PipelineKeySource() = default;
-		/** @brief A short name for the summary line. */
 		virtual std::string_view Name() const = 0;
-		/** @brief Adds this source's keys to a_set. */
 		virtual void Collect(PipelineKeySet& a_set) = 0;
 	};
 
-	/** @brief Runs a_source into a_set and counts the lines it added under its name. */
+	/** @brief Also counts the lines it added under its name. */
 	void CollectPipelineKeys(PipelineKeySource& a_source, PipelineKeySet& a_set);
 
-	/**
-	 * @brief The local manifest, Data/ShaderCacheORG/v3/dclf-pipelines-<backend>.txt. Loaded once, on first use. Any thread.
-	 * A key is recorded once its build succeeded, and dropped when a build of it fails.
-	 */
+	/** @brief Data/ShaderCacheORG/v3/dclf-pipelines-<backend>.txt. Any thread. Holds the keys whose last build succeeded. */
 	class PipelineManifest
 	{
 	public:
 		static PipelineManifest& Get();
-		/**
-		 * @brief The keys whose startup build failed, dclf-pipelines-<backend>-unbuildable.txt beside the manifest, so the expander and the
-		 * shipped manifest do not offer them again each start. Same line format, with no inputs. Other shader sources or another driver offer them again.
-		 */
+		/** @brief The keys whose startup build failed, so they are not tried at each start. Other shader sources or another driver try them again. */
 		static PipelineManifest& Unbuildable();
 
-		/** @brief Lists a line, or replaces its inputs. Saved soon after, on the streaming lane, when it changed. */
+		/** @brief Lists a line, or replaces its inputs. Changes are saved soon after, on the streaming lane. */
 		void Record(const std::string& a_tag, const PipelineWords& a_identity, const PipelineWords& a_inputs);
-		/** @brief Drops a line, if listed. Saved soon after when it was. */
 		void Forget(const std::string& a_tag, const PipelineWords& a_identity);
-		/** @brief A copy of every line. */
 		PipelineManifestLines Lines();
 
 	private:
@@ -151,9 +119,9 @@ namespace SceneRenderer
 		bool loaded = false;
 		PipelineManifestLines lines;
 		std::wstring suffix;  // after the backend in the file name
-		std::string label;    // for the log
+		std::string label;  // for the log
 		std::string (*makeVersion)();
-		std::string version;  // the file's first line, made at the load
+		std::string version;  // the file's first line
 	};
 
 	/** @brief The local manifest as a key source. */

@@ -1,4 +1,3 @@
-// The build pump on CS's executor, and the pipeline lane.
 
 #include "SceneRenderer/Gpu/BuildExecutor.h"
 
@@ -18,7 +17,7 @@ namespace SceneRenderer
 	{
 		org::async::BuildPump& Pump()
 		{
-			// Never destroyed, because builds may still complete while the process tears down.
+			// Never destroyed: builds may still complete while the process tears down.
 			static auto* pump = new org::async::BuildPump({
 				.dispatch =
 					[](org::async::BuildPool a_pool, std::function<void()> a_run) {
@@ -31,10 +30,8 @@ namespace SceneRenderer
 					[](org::async::BuildPool a_pool) {
 						if (a_pool == org::async::BuildPool::Foreground)
 							return BuildWidth();
-						// A worker moves to a frame-critical job only when its running job ends, and a build runs for hundreds of
-						// milliseconds. With every worker in a build, a frame would wait that long, so the frame-critical jobs' share of
-						// workers stays free. Play's builds run in the foreground pool too, so its runners
-						// count against the same workers.
+						// A worker moves to a frame-critical job only when its running job ends, and a build runs for hundreds of milliseconds. So the
+						// frame-critical jobs' share of workers stays free. Play's builds run in the foreground pool and count against the same workers.
 						auto& executor = ::RenderGraph::Frame::SharedExecutor();
 						const unsigned kept = executor.FrameJobs() + (GetForegroundBuildProgress().active ? BuildWidth() : 0u);
 						const unsigned spare = executor.Workers() > kept ? executor.Workers() - kept : 1u;
@@ -82,7 +79,7 @@ namespace SceneRenderer
 
 		org::async::SerializedTaskPump& Lane()
 		{
-			// Never destroyed, because completions may still arrive while the process tears down.
+			// Never destroyed, as the pump.
 			static auto& lane = ::RenderGraph::Frame::MakeLane(
 				{ "DCLF pipeline lane", ::RenderGraph::Frame::Executor::Coordinator, org::async::TaskDispatch::Cpu },
 				[] {

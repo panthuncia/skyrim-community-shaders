@@ -1,4 +1,3 @@
-// DCLF's D3D12 pulled builds: the frame rewrite their compile applies, and the DXIL facts of their stages.
 #include "SceneRenderer/Gpu/Pipelines/DxilStages.h"
 
 #include "SceneRenderer/Gpu/Pipelines/FrameSource.h"
@@ -29,13 +28,13 @@ namespace SceneRenderer::DxilStages
 
 	FragmentFacts Fragment(std::span<const std::byte> a_dxil)
 	{
-		// A pipeline build asks for its pixel stages' facts several times, and the same stages serve many pipelines.
+		// A build asks for its pixel stages' facts several times, and the stages serve many pipelines.
 		struct Kept
 		{
 			std::shared_mutex lock;
 			ankerl::unordered_dense::map<ModuleKey, FragmentFacts, ModuleKeyHash> byModule;
 		};
-		// Never destroyed, because pipeline builds may still run while the process tears down.
+		// Never destroyed: pipeline builds may still run while the process tears down.
 		static auto* kept = new Kept;
 		const auto key = KeyOf(a_dxil);
 		{
@@ -64,7 +63,7 @@ namespace SceneRenderer::DxilStages
 		options.shadow = defined(kShadowFrameDefine);
 
 		auto transform = std::make_shared<org::services::ShaderSourceTransform>();
-		// This plugin holds FrameSource::Rewrite, so a new build of it rewrites each source once more.
+		// The identity of the build that holds FrameSource::Rewrite, so a new one rewrites each source once more.
 		static const std::string build = org::services::ModuleBuildIdentity(reinterpret_cast<const void*>(&AddFrameTransform));
 		transform->identity = std::format("dclf-frame-source|{}|{}:{}", build, options.pixel, options.shadow);
 		transform->prologue = "#include \"Common/DCLFFrameRecord.hlsli\"\n";

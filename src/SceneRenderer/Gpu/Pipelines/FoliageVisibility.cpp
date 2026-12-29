@@ -23,7 +23,6 @@ namespace SceneRenderer::FoliageVisibility
 	{
 		std::atomic<bool> supported{ false };
 
-		/** @brief What the device lacks, or empty. */
 		std::string Missing(std::span<const DXGI_FORMAT> a_formats)
 		{
 			const auto* host = RenderGraphRuntime::Get().Host();
@@ -85,8 +84,8 @@ namespace SceneRenderer::FoliageVisibility
 		using Flags = SIE::ShaderCache::LightingShaderFlags;
 		constexpr auto kDoAlphaTest = static_cast<std::uint32_t>(Flags::DoAlphaTest), kProjectedUV = static_cast<std::uint32_t>(Flags::ProjectedUV),
 					   kTruePbr = static_cast<std::uint32_t>(Flags::TruePbr), kDeferred = static_cast<std::uint32_t>(Flags::Deferred), kTechniqueShift = 24u, kTechniqueMask = 0x3Fu, kTreeAnim = 12u;
-		// The lighting stage writes all the G-buffer's targets, which only a deferred program has. A blended tree's is a forward one.
-		// A projected texture's coordinates and a PBR material's tangent terms are not among the posed vertices' values.
+		// Only a deferred program writes all the G-buffer's targets. The posed vertices' values lack a projected texture's coordinates and a PBR
+		// material's tangent terms.
 		return Supported() && ((a_runtimeVertex >> kTechniqueShift) & kTechniqueMask) == kTreeAnim && (a_pixelDescriptor & kDoAlphaTest) && (a_pixelDescriptor & kDeferred) &&
 		       !(a_pixelDescriptor & (kProjectedUV | kTruePbr)) && ShaderPrograms::LightingDepthAlpha(a_pixelDescriptor);
 	}

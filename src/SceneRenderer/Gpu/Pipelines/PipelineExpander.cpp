@@ -1,5 +1,3 @@
-// The combination expander's rules. Each rule is one function over the listed keys, adding neighbours through an emitter that
-// applies the caps and the unbuildable list.
 
 #include "SceneRenderer/Gpu/Pipelines/PipelineExpander.h"
 
@@ -18,8 +16,7 @@ namespace SceneRenderer
 {
 	namespace PipelineExpanderDetail
 	{
-		// Caps, as shares of the listed keys a rule reads. All rules together add at most kExpandTotalShare of the listed keys, so the
-		// set stays under 2.5 times what sessions built.
+		// Caps, as shares of the listed keys a rule reads. With kExpandTotalShare the set stays under 2.5 times what sessions built.
 		constexpr double kExpandRasterSidesShare = 0.5;
 		constexpr double kExpandLayoutShare = 0.5;
 		constexpr double kExpandRasterGroupShare = 0.25;
@@ -33,17 +30,15 @@ namespace SceneRenderer
 		// Main identity words (PipelineKeySource.h).
 		constexpr std::size_t kExpandVS = 0, kExpandPS = 1, kExpandRaster = 2, kExpandPass = 3, kExpandLayoutLow = 4, kExpandLayoutHigh = 5;
 		constexpr std::size_t kExpandRuntimeVS = 6, kExpandRuntimePS = 7;
-		// Forward identity words: the key's lookup pair, its flags and its runtime pair, then the targets and the winding.
+		// Forward identity words: the lookup pair, flags, runtime pair, targets and winding.
 		constexpr std::size_t kExpandForwardRuntimeVS = 3, kExpandForwardRuntimePS = 4;
-		// Shadow identity words: technique, raster, layout low and high, then the format and the rasterizer state.
+		// Shadow identity words: technique, raster, layout low and high, format and rasterizer state.
 		constexpr std::size_t kExpandShadowTechnique = 0, kExpandShadowFormat = 4;
 
-		// Raster bits the engine's state index leaves out (RasterStateBits), so a key's state words do not change with them.
+		// The engine's state index leaves these out (RasterStateBits), so a key's state words do not change with them.
 		constexpr std::uint32_t kExpandMinorRasterBits = kRasterTwoSided | kRasterDecalNudge;
-		// The raster groups: decal group, terrain group and forward.
 		constexpr std::uint32_t kExpandRasterGroupBits = (3u << kRasterDecalGroupShift) | (3u << kRasterTerrainGroupShift) | kRasterForward;
 
-		/** @brief A listed main line, with the fields the rules group by. */
 		struct ExpandMainLine
 		{
 			const std::string* tag = nullptr;
@@ -56,19 +51,19 @@ namespace SceneRenderer
 			std::uint64_t Layout() const { return std::uint64_t{ Word(kExpandLayoutLow) } | (std::uint64_t{ Word(kExpandLayoutHigh) } << 32); }
 		};
 
-		/** @brief What every rule reads: the listed lines, split by kind, and each engine state's words by its bits. */
+		/** @brief The listed lines by kind, and each engine state's words by its bits. */
 		struct ExpandView
 		{
 			std::vector<ExpandMainLine> main;
 			std::size_t lightingLines = 0;
 			std::vector<const PipelineWords*> shadow;
-			// The Lighting forward lines of an LOD technique, and how many LOD lines there are, main ones included.
+			// Lighting forward lines of an LOD technique, and how many LOD lines there are, main ones included.
 			std::vector<const PipelineWords*> lodForward;
 			std::size_t lodLines = 0;
 			std::map<std::uint32_t, const PipelineWords*> stateWords;
 		};
 
-		/** @brief Adds a rule's keys to the set under the rule's cap and the total cap, skipping listed and unbuildable keys. */
+		/** @brief Adds keys under the rule's cap and the total cap, skipping listed and unbuildable ones. */
 		class ExpandEmitter
 		{
 		public:
@@ -76,7 +71,6 @@ namespace SceneRenderer
 				set(a_set), unbuildable(a_unbuildable), totalLeft(a_total), skipped(a_skipped)
 			{}
 
-			/** @brief Starts a rule allowed a_cap keys. */
 			void Begin(std::size_t a_cap)
 			{
 				ruleLeft = std::min(a_cap, totalLeft);
@@ -114,10 +108,7 @@ namespace SceneRenderer
 			return static_cast<std::size_t>(std::ceil(a_share * static_cast<double>(a_lines)));
 		}
 
-		/**
-		 * @brief Two-sided and decal nudge variants. For each Lighting technique and raster group, the minor raster values seen with
-		 * any of its keys, applied to every key of it. The engine state words do not change, so each comes from its source key.
-		 */
+		/** @brief Two-sided and decal nudge: the minor raster values seen with a technique and raster group, for every key of it. */
 		void ExpandRasterSides(const ExpandView& a_view, ExpandEmitter& a_out, const PipelineCombinationExpander::StateBitsOf& a_stateBitsOf)
 		{
 			std::map<std::pair<std::uint32_t, std::uint32_t>, std::set<std::uint32_t>> seen;
@@ -143,9 +134,8 @@ namespace SceneRenderer
 		}
 
 		/**
-		 * @brief Vertex layouts. For each tag, technique and vertex stage, the layouts seen with it, applied to every key with that
-		 * vertex stage. The vertex stage was built with each of those layouts, so its attributes are there. Only the layout changes,
-		 * so the state words come from the source key.
+		 * @brief The vertex layouts seen with a tag, technique and vertex stage, for every key with that stage, whose attributes are then there.
+		 * The state words don't depend on the layout.
 		 */
 		void ExpandLayouts(const ExpandView& a_view, ExpandEmitter& a_out, const PipelineCombinationExpander::StateBitsOf&)
 		{
@@ -167,9 +157,9 @@ namespace SceneRenderer
 		}
 
 		/**
-		 * @brief Raster groups (decal, terrain, forward). For a Lighting key, each other group seen with its technique and vertex
-		 * stage, at that group's most common raster values. The new key's state words are those a listed key with the same state
-		 * bits recorded. Refraction keys are left alone, since their Lighting pipeline is never drawn.
+		 * @brief Raster groups (decal, terrain, forward): each other group seen with a Lighting key's technique and vertex stage, at its most common
+		 * raster values. The state words are those a listed key with the same state bits recorded. Not for refraction keys, whose Lighting
+		 * pipeline is never drawn.
 		 */
 		void ExpandRasterGroups(const ExpandView& a_view, ExpandEmitter& a_out, const PipelineCombinationExpander::StateBitsOf& a_stateBitsOf)
 		{
@@ -180,7 +170,6 @@ namespace SceneRenderer
 				if (line.lighting && !RasterRefraction(raster))
 					++seen[{ line.technique, line.Word(kExpandVS), raster & kExpandRasterGroupBits }][raster];
 			}
-			// Each group's raster values, most common first.
 			std::map<GroupKey, std::vector<std::uint32_t>> common;
 			for (const auto& [group, counts] : seen) {
 				std::vector<std::pair<std::size_t, std::uint32_t>> ranked;
@@ -221,9 +210,8 @@ namespace SceneRenderer
 		}
 
 		/**
-		 * @brief Shadow modes. A shadow key's caster draws in every shadow mode, each with its own view technique (the caster's
-		 * technique plus the mode's bits, canonical: ViewPipelineTechnique). Each listed key is crossed with every mode's view
-		 * technique and every rasterizer state listed for that mode. Only keys of the three shadow modes take part.
+		 * @brief Shadow modes: a caster draws in each of the three, with the mode's bits in its view technique (ViewPipelineTechnique). Each listed
+		 * key is crossed with every mode's technique and every rasterizer state listed for that mode.
 		 */
 		void ExpandShadowModes(const ExpandView& a_view, ExpandEmitter& a_out, const PipelineCombinationExpander::StateBitsOf&)
 		{
@@ -239,7 +227,6 @@ namespace SceneRenderer
 						return m;
 				return kShadowModes;
 			};
-			// Each mode's listed format and rasterizer state words.
 			std::array<std::set<PipelineWords>, kShadowModes> states;
 			for (const auto* identity : a_view.shadow)
 				if (const auto m = modeOf((*identity)[kExpandShadowTechnique]); m < kShadowModes)
@@ -266,7 +253,7 @@ namespace SceneRenderer
 			}
 		}
 
-		/** @brief Whether a Lighting pass or vertex descriptor's technique is one the world map draws: land LOD and object LOD. */
+		/** @brief The techniques the world map draws: land LOD and object LOD. */
 		constexpr bool ExpandLodTechnique(std::uint32_t a_descriptor)
 		{
 			using Technique = SIE::ShaderCache::LightingShaderTechniques;
@@ -275,8 +262,8 @@ namespace SceneRenderer
 		}
 
 		/**
-		 * @brief World map variants. The map draws the world's LOD with the WorldMap flag in every descriptor, and nothing else about
-		 * the key changes. Object LOD draws there both with and without the sun's shadow bits, so a key without the bits gives both.
+		 * @brief The map draws the world's LOD with the WorldMap flag in every descriptor. Object LOD draws there both with and without the sun's
+		 * shadow bits, so a key without the bits gives both.
 		 */
 		void ExpandWorldMap(const ExpandView& a_view, ExpandEmitter& a_out, const PipelineCombinationExpander::StateBitsOf& a_stateBitsOf)
 		{
@@ -350,7 +337,7 @@ namespace SceneRenderer
 		using namespace PipelineExpanderDetail;
 		ruleCounts.clear();
 		skippedUnbuildable = 0;
-		// A copy, since the rules add to the set while reading what was listed.
+		// A copy, since the rules add to the set.
 		const PipelineManifestLines listed = a_set.Lines();
 		const PipelineManifestLines unbuildable = PipelineManifest::Unbuildable().Lines();
 		ExpandView view;

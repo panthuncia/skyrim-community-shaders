@@ -1,5 +1,5 @@
-// The frame values' drawn rows: what each sampling job changed is staged in a ticket, and an upload applies the tickets up to its
-// render's. The samples that blend stay in their tickets, where the blend reads them (FrameValuesBlend.cpp).
+// The frame values' drawn rows: a sampling job's changes are staged in a ticket, and an upload applies the tickets up to its render's. The
+// samples that blend stay in their tickets, where the blend reads them (FrameValuesBlend.cpp).
 
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
 
@@ -7,7 +7,6 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		/** @brief The runs a sampled array's running build changed, and their elements. */
 		template <class T>
 		void StageRuns(const KeptWholeArray<T>& a_rows, std::vector<std::pair<std::uint32_t, std::uint32_t>>& a_runs, Blend::PlainBuffer<T>& a_data)
 		{
@@ -21,7 +20,7 @@ namespace SceneRenderer
 			});
 		}
 
-		/** @brief Grows a drawn array to a_count rows, zeroed and marked. */
+		/** @brief The new rows are zeroed and marked. */
 		template <class T>
 		void GrowTo(KeptWholeArray<T>& a_rows, std::size_t a_count)
 		{
@@ -32,7 +31,6 @@ namespace SceneRenderer
 			a_rows.MarkRange(first, a_count - first);
 		}
 
-		/** @brief Copies a staged array's runs into a drawn one and marks them. */
 		template <class T>
 		void CopyRuns(KeptWholeArray<T>& a_rows, const std::vector<std::pair<std::uint32_t, std::uint32_t>>& a_runs, const Blend::PlainBuffer<T>& a_data)
 		{
@@ -52,7 +50,6 @@ namespace SceneRenderer
 			std::memcpy(a_to, a_from, std::size_t(a_rows) * sizeof(FrameValues::PaletteRow));
 		}
 
-		/** @brief A block's pivots as the kernels take them, or null. */
 		const float* PivotsOf(const std::shared_ptr<const WriterPublish::BonePivots>& a_pivots) { return a_pivots ? a_pivots->front().data() : nullptr; }
 	}
 
@@ -136,7 +133,7 @@ namespace SceneRenderer
 					std::memcpy(static_cast<void*>(&into.columns[a_to.columns]), a_from.Columns(), groups * sizeof(Blend::MatrixGroup));
 				});
 		CloseTicket(into);
-		// The spares hold storage for a burst that no render needs again.
+		// More spares hold storage for a burst that no render needs again.
 		constexpr std::size_t kKeptSpares = 8;
 		while (spareTickets.size() > kKeptSpares) {
 			std::erase_if(tickets, [&](const auto& a_ticket) { return a_ticket.get() == spareTickets.back(); });
@@ -186,7 +183,6 @@ namespace SceneRenderer
 		});
 	}
 
-	// At the end of each sampling job: what it changed in the sampled rows, for the uploads of its ticket and later ones.
 	void FrameValues::Impl::StageSampled(std::uint64_t a_seq, const SampleTimes& a_times)
 	{
 		DCLF_ZONE("CS.DCLF.FrameValues.Stage");
@@ -243,8 +239,8 @@ namespace SceneRenderer
 		}
 	}
 
-	// A ticket's staged rows onto the drawn rows. A continued object's previous transform and palette are what the last upload
-	// drew: the drawn row's previous while no upload sent it since, else its current.
+	// A continued object's previous transform and palette are what the last upload drew: the drawn row's previous while no upload sent it since,
+	// else its current.
 	void FrameValues::Impl::ApplyOne(Staged& a_staged)
 	{
 		DCLF_ZONE("CS.DCLF.FrameValues.Apply");
@@ -275,9 +271,8 @@ namespace SceneRenderer
 		drawn.applied = a_staged.seq;
 	}
 
-	// Owners that left end their tracks before the ticket's own writes, which may start a new owner's.
-	// A retired block's still entries end too: its rows may be placed again at another offset, and DrawStill would copy the old
-	// block's halves over the new layout.
+	// Before the ticket's own writes, which may start a new owner's tracks. A retired block's still entries end too: its rows may be placed again
+	// at another offset, and DrawStill would copy the old block's halves over the new layout.
 	void FrameValues::Impl::ApplyRetired(const Staged& a_staged)
 	{
 		for (const auto& retired : a_staged.retired) {
@@ -292,7 +287,7 @@ namespace SceneRenderer
 		}
 	}
 
-	// The presentation blend's clocks: this ticket's sample times, and the time before each (a still value holds until then).
+	// This ticket's sample times, and the time before each: a still value holds until then.
 	void FrameValues::Impl::NoteApplied(const Applying& a_applying)
 	{
 		if (!a_applying.blend)
@@ -309,8 +304,8 @@ namespace SceneRenderer
 		}
 	}
 
-	// It has a clock and its ticket a time on it. A first-person member needs only its ticket's camera: its track also places it by the
-	// drawn camera, with Motion Interpolation off too (one sample, no blend).
+	// Needs a clock and its ticket's time on it. A first-person member needs only its ticket's camera, with Motion Interpolation off too (one
+	// sample, no blend).
 	bool FrameValues::Impl::Applying::Blends(std::uint8_t a_clock) const
 	{
 		const auto clock = a_clock & kClockMask;
@@ -396,7 +391,6 @@ namespace SceneRenderer
 			track = nullptr;
 		}
 		if (!track) {
-			// The row holds what was drawn from here until the blend.
 			if (a_mode == kSampledPrevious) {
 				// A new first-person member: its sampled previous is what it starts from.
 				std::memcpy(a_held.world, row.previousWorld, sizeof(a_held.world));
@@ -406,8 +400,8 @@ namespace SceneRenderer
 				std::memcpy(a_held.world, a_held.previousWorld, sizeof(a_held.world));
 			track = &rowBlends.Make(a_slot, 1);
 			track->clock = clock;
-			// The drawn value held until the clock's previous sample: the motion starts there. A new first-person member whose sample has no
-			// motion has nothing to start from: seen from the previous sample's eye, its world would be off by the view's turn.
+			// Held until the clock's previous sample, where the motion starts. A new first-person member whose sample has no motion has nothing to start
+			// from: seen from the previous sample's eye, its world would be off by the view's turn.
 			const bool appears = camera && a_mode == kSampledPrevious && std::memcmp(row.previousWorld, row.world, sizeof(row.world)) == 0;
 			if (const double until = appears ? 0.0 : HeldUntil(a_applying, clock); until > 0.0) {
 				auto& made = MadeTicket(a_applying);
@@ -418,7 +412,6 @@ namespace SceneRenderer
 			}
 			++blendMade;
 		}
-		// The blend writes the rest of the row.
 		std::memcpy(a_held.lodFadeNode, row.lodFadeNode, sizeof(a_held.lodFadeNode));
 		std::memcpy(a_held.forwardSort, row.forwardSort, sizeof(a_held.forwardSort));
 		drawn.rowSerial[a_slot] = 0;
@@ -434,7 +427,7 @@ namespace SceneRenderer
 				return true;
 			if (!camera)
 				return Blend::Discontinuous(last.world, next.world);
-			// First-person members compare in their anchor's space, so a fast turn of the view is not a break.
+			// In their anchor's space, as above.
 			float lastLocal[12], nextLocal[12];
 			Blend::ToCamera(track->camera[track->count - 1], last.world, lastLocal);
 			Blend::ToCamera(*camera, next.world, nextLocal);
@@ -453,7 +446,6 @@ namespace SceneRenderer
 		const auto& ticket = a_applying.ticket;
 		if (ticket.rowRuns.empty())
 			return;
-		// The upload after this one sends these rows' spheres.
 		const std::uint64_t sphereUpload = done.load(std::memory_order_acquire) + 1;
 		auto& out = drawn.rows.Mutable();
 		std::size_t at = 0, turnAt = 0;
@@ -464,10 +456,9 @@ namespace SceneRenderer
 				const std::uint8_t clock = ticket.rowClocks[at];
 				const auto mode = slot < a_applying.heldRows ? ticket.rowModes[at] : kSampledPrevious;
 				TrackSphere(sphereUpload, slot, row);
-				// Only a continued row whose previous is what was drawn blends: never a new object, LOD or a world particle.
-				// A row that lost its clock (its record went) or its owner draws its newest value from here.
-				// A first-person member always has a track while its ticket has a camera, which places it by the drawn camera.
-				// Under billboards the turn's matrices blend in the row's place, and the turn writes its transform half.
+				// Only a continued row whose previous is what was drawn blends: never a new object, LOD or a world particle. A row that lost its clock or
+				// its owner draws its newest value from here. A first-person member has a track while its ticket has a camera, which places it. Under
+				// billboards the turn's matrices blend in the row's place, and the turn writes its transform half.
 				const bool turns = turnAt < ticket.turns.size() && ticket.turns[turnAt].first == slot;
 				if (turns)
 					ApplyTurn(a_applying, slot, clock, mode, ticket.turns[turnAt++].second);
@@ -479,8 +470,7 @@ namespace SceneRenderer
 						continue;
 					}
 					if (auto* track = mode == kKeepPrevious ? rowBlends.Find(slot) : nullptr) {
-						// Its transform is the newest sample's still. The sun entry the blend writes comes from the samples, so a row with
-						// a new one takes that sample's place.
+						// Its transform is still the newest sample's. The blend writes the samples' sun entry, so a row with a new one takes that sample's place.
 						const auto& newest = track->Newest();
 						if (std::memcmp(newest.ticket->rows[newest.at].sunEntry, row.sunEntry, sizeof(row.sunEntry)) != 0) {
 							InTicket sample{ &a_applying.ticket, static_cast<std::uint32_t>(at) };
@@ -517,17 +507,15 @@ namespace SceneRenderer
 			auto* current = &out[at.current];
 			auto* previous = &out[at.previous];
 			auto& serial = drawn.blockSerial[block.offset];
-			// A skin's rows here now: no held copy may write over them.
 			EraseHeld(block.offset, block.rows, false);
 			if (block.previous != kNotStaged) {
-				// A new skin in the block, or one whose previous half is sampled: its newest value from here. A recycled block can start
-				// inside an older one's rows, so every track it overlaps ends, and every still entry of another block's shape.
+				// A new skin in the block, or one whose previous half is sampled. A recycled block can start inside an older one's rows, so every track it
+				// overlaps ends, and every still entry of another block's shape.
 				blockBlends.RemoveRange(block.offset, block.rows);
 				EraseMovingBlocks(block.offset, block.rows, true);
 				CopyRows(current, &ticket.palettes[block.current], block.rows);
 				CopyRows(previous, &ticket.palettes[block.previous], block.rows);
 			} else if (a_applying.blend && block.columns != kNotStaged) {
-				// The block holds what was drawn from here until the blend.
 				if (NotDrawnSince(serial))
 					CopyRows(current, previous, block.rows);
 				serial = 0;
@@ -552,7 +540,7 @@ namespace SceneRenderer
 		const auto& kernels = Blend::Active();
 		const std::uint32_t matrices = a_block.rows / 3;
 		const auto* camera = a_applying.CameraOf(a_block.clock);
-		// Copies the block's rows into the made ticket, with the columns of a_block's pivots.
+		// The block's rows in the made ticket, with the columns of a_block's pivots.
 		const auto make = [&](const float* a_rows, const BlendCamera* a_camera) {
 			auto& made = MadeTicket(a_applying);
 			InTicket sample{ &made, static_cast<std::uint32_t>(made.palettes.Grow(a_block.rows)), static_cast<std::uint32_t>(made.columns.Grow(Blend::GroupsOf(matrices))) };
@@ -563,7 +551,7 @@ namespace SceneRenderer
 		};
 		auto* track = blockBlends.Find(a_block.offset);
 		if (!track || track->first != a_block.offset || track->numbers != a_block.rows || track->clock != a_block.clock) {
-			// A new one, or another size or clock in its place: start from what was drawn, which the block's rows hold.
+			// As the row track's: start from what was drawn, which the block's rows hold.
 			blockBlends.RemoveRange(a_block.offset, a_block.rows);
 			track = &blockBlends.Make(a_block.offset, a_block.rows);
 			track->clock = a_block.clock;
@@ -586,13 +574,13 @@ namespace SceneRenderer
 		InTicket sample{ &ticket, a_block.current, a_block.columns };
 		sample.Take();
 		const std::size_t c = (a_block.clock & kClockMask) - 1;
-		// First-person columns are in their anchor's space, so a fast turn of the view is not a break.
+		// In their anchor's space, as the rows.
 		const auto pushed = track->Push(sample, ticket.times.clock[c], appliedBefore[c], camera,
 			[&](const InTicket& a_last, const InTicket& a_next) { return kernels.jumps(a_last.Columns(), a_next.Columns(), matrices, Blend::kJump); });
 		blendBreaks += pushed == BlockTrack::Pushed::Broke;
 	}
 
-	// The class blocks' copies, the newest replacing the older. A recycled block can start inside an older one's rows.
+	// The newest replaces the older. A recycled block can start inside an older one's rows.
 	void FrameValues::Impl::ApplyHeld(const Staged& a_staged)
 	{
 		for (const auto& block : a_staged.held) {
@@ -653,8 +641,8 @@ namespace SceneRenderer
 		drawn.movingBlocks.erase(std::unique(drawn.movingBlocks.begin(), drawn.movingBlocks.end()), drawn.movingBlocks.end());
 	}
 
-	// Once per render: what the last render drew moving and no ticket applied since is drawn still now, so a repeated snapshot
-	// draws without motion. What the tickets applied since wrote moving is what this render draws.
+	// Once per render: what the last render drew moving and no ticket applied since is drawn still now, so a repeated snapshot draws without
+	// motion.
 	void FrameValues::Impl::DrawStill()
 	{
 		std::vector<BindlessPlacement>* out = nullptr;

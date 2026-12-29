@@ -1,5 +1,4 @@
-// The startup pipeline step: every key the pipeline key sources list is built before the main menu, through the lane's normal
-// request paths, so play starts with them in the catalog.
+// The startup pipeline step: builds every key the pipeline key sources list before the main menu, through the lane's normal request paths.
 
 #include "Globals.h"
 #include "RenderGraph/Async/Lanes.h"
@@ -35,11 +34,10 @@ namespace SceneRenderer
 {
 	namespace PipelinePrecompileDetail
 	{
-		// A draw family line's identity: the main targets (count, 8 formats, depth) and the winding.
+		// The main targets (count, 8 formats, depth) and the winding.
 		constexpr std::size_t kDrawFamilyIdentityWords = 10 + 1;
-		// The refraction line's identity: the normals format, the depth format, the write mask and the winding.
+		// The normals format, the depth format, the write mask and the winding.
 		constexpr std::size_t kRefractionIdentityWords = 4;
-		// Enum ranges a line must stay inside.
 		constexpr std::uint32_t kLastBlendFactor = static_cast<std::uint32_t>(rhi::BlendFactor::InvSrc1Alpha);
 		constexpr std::uint32_t kLastBlendOp = static_cast<std::uint32_t>(rhi::BlendOp::Max);
 		constexpr std::uint32_t kLastCullMode = static_cast<std::uint32_t>(rhi::CullMode::Back);
@@ -47,7 +45,7 @@ namespace SceneRenderer
 		std::uint32_t FloatWord(float a_value) { return std::bit_cast<std::uint32_t>(a_value); }
 		float WordFloat(std::uint32_t a_word) { return std::bit_cast<float>(a_word); }
 
-		/** @brief Main targets as manifest words: the count, 8 formats and the depth format. */
+		/** @brief The count, 8 formats and the depth format. */
 		void AppendTargetWords(PipelineWords& a_words, const TargetFormats& a_targets)
 		{
 			a_words.push_back(a_targets.colorCount);
@@ -56,7 +54,7 @@ namespace SceneRenderer
 			a_words.push_back(static_cast<std::uint32_t>(a_targets.depth));
 		}
 
-		/** @brief Reads AppendTargetWords' words at a_words. False when malformed. */
+		/** @brief False when malformed. */
 		bool ReadTargetWords(const std::uint32_t* a_words, TargetFormats& a_targets)
 		{
 			a_targets.colorCount = a_words[0];
@@ -294,7 +292,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/** @brief The keys every source lists: the local manifest, the shipped one, then what the expander adds. */
+		/** @brief The local manifest's, the shipped one's, then what the expander adds. */
 		void CollectStartupKeys(PipelineKeySet& a_keys, PipelineCombinationExpander& a_expander)
 		{
 			LocalPipelineManifestSource local;
@@ -362,8 +360,8 @@ namespace SceneRenderer
 			return;
 		}
 		const auto startedAt = Clock::now();
-		// What a world frame's capture posts. No world frame has run yet, so nothing else writes these now. The engine states
-		// come from the manifest lines instead, and are checked once the render thread reads them.
+		// What a world frame's capture posts, and none has run yet. The engine states come from the manifest lines, checked once the render thread
+		// reads the live ones.
 		auto& input = impl->renderInput;
 		if (!input.lighting) {
 			static const REL::Relocation<RE::BSShader**> lightingShader{ REL::Offset(SceneRenderer::Engine::Address::kLightingShader) };
@@ -377,7 +375,7 @@ namespace SceneRenderer
 			if (!input.familySource[f] && family.taken)
 				input.familySource[f] = family.contribution.programSource();
 		}
-		// The draw families' engine shaders, as their frame decisions post them (SetFamilyInputs).
+		// As their frame decisions post them (SetFamilyInputs).
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f) {
 			const auto& family = Extensions::DrawFamilies()[f];
 			auto& source = impl->drawFamilySource[f];
@@ -392,8 +390,8 @@ namespace SceneRenderer
 		CollectStartupKeys(keys, expander);
 
 		auto job = std::make_unique<Impl::PrecompileJob>();
-		// Every draw family this session draws, whether a manifest lists it or not: its key is known without one. A manifest line
-		// adds the engine state its pipelines build with; without one they wait for the state a world frame reads.
+		// Every draw family this session draws, whether a manifest lists it or not. A line adds the engine state its pipelines build with, for which
+		// they otherwise wait until a world frame reads it.
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
 			job->families[f] = Extensions::DrawFamilyOn(static_cast<Api::DrawFamily>(f)) && impl->drawFamilySource[f].load(std::memory_order_relaxed);
 		std::uint32_t malformed = 0, newRasterStates = 0;
@@ -408,12 +406,12 @@ namespace SceneRenderer
 						++malformed;
 						continue;
 					}
-					// While no feature clips the sun's casters (Extensions::SetSunCasterClipIds), the lines with window-clip states are skipped too.
+					// While no feature clips the sun's casters, the lines with window-clip states are skipped too.
 					if ((raster.depthFormat != input.shadowFormat && raster.depthFormat != input.occlusionFormat) || (raster.windowClip && Extensions::SunCasterClipIds().empty())) {
 						++job->otherTargets;
 						continue;
 					}
-					// The session's id for the view's rasterizer state. A shadow view with this state later gets the same id.
+					// A shadow view with this state later gets the same id.
 					bool added = false;
 					key.viewState = impl->ShadowRasterStateIdOf(raster, added);
 					newRasterStates += added ? 1u : 0u;
@@ -431,14 +429,14 @@ namespace SceneRenderer
 					const auto view = Extensions::ForwardKeyView(key.flags);
 					const auto family = ForwardFamilyOf(key.flags);
 					const bool sourced = family == Api::DrawFamily::Count ? input.lighting != nullptr : impl->drawFamilySource[static_cast<std::size_t>(family)].load(std::memory_order_relaxed) != nullptr;
-					// A view with a second colour target draws into the main pass's first two (the first person), so their formats are known.
-					// A line of another session's, with HDR on or off, must not prime the view.
+					// A view with a second colour target draws into the main pass's first two (the first person). A line of another session's, with HDR on or off,
+					// must not prime the view.
 					const bool mainColours = lineTargets.colour2 == DXGI_FORMAT_UNKNOWN || (lineTargets.colour == Targets().colors[0] && lineTargets.colour2 == Targets().colors[1]);
 					if (view == Api::kNoViewSet || !sourced || !mainColours || !input.frontCCW || frontCCW != *input.frontCCW) {
 						++job->otherTargets;
 						continue;
 					}
-					// The view's targets, as its frame would post them. The first line primes them. A line for others is skipped and kept.
+					// The first line primes the view's targets, as its frame would post them. A line for others is skipped and kept.
 					auto& viewTargets = input.viewTargets[view.index];
 					if (viewTargets.colour == DXGI_FORMAT_UNKNOWN)
 						viewTargets = lineTargets;
@@ -486,7 +484,7 @@ namespace SceneRenderer
 					TargetFormats lineTargets{};
 					bool frontCCW = false;
 					if (f == kDrawFamilyLanes || !impl->drawFamilySource[f].load(std::memory_order_relaxed)) {
-						++job->otherTargets;  // a family this session does not draw
+						++job->otherTargets;  // not drawn this session
 						continue;
 					}
 					Impl::EngineState state{};
@@ -510,7 +508,7 @@ namespace SceneRenderer
 						++malformed;
 						continue;
 					}
-					// A line built for other targets or another winding is skipped and kept, for a session that has them again.
+					// Built for other targets or another winding: skipped and kept, for a session that has them again.
 					if (!(lineTargets == Targets()) || !input.frontCCW || frontCCW != *input.frontCCW) {
 						++job->otherTargets;
 						continue;
@@ -522,7 +520,7 @@ namespace SceneRenderer
 				}
 			}
 		}
-		// The listed deferred range keys' states. The key alone names them, and the engine's state objects exist since its renderer started.
+		// The engine's state objects exist since its renderer started.
 		for (const auto& key : job->deferred) {
 			const auto draws = Extensions::DeferredDrawsOf(key);
 			const Api::DeferredKey rangeKey{ key.vertexDescriptor, key.pixelDescriptor, key.rasterFlags, key.passDescriptor, key.vertexLayout };
@@ -531,7 +529,7 @@ namespace SceneRenderer
 					impl->pendingDeferredStates.push_back(Impl::PackDeferredState(wanted));
 		}
 		(void)impl->CaptureDeferredInputs();
-		// Among the listed keys and among the guesses, the world map's come first: opening the map asks for all of them at once.
+		// The world map's come first, since opening the map asks for all of them at once.
 		std::ranges::stable_partition(job->main.keys, [](const PipelineKey& a_key) {
 			return KeyFamily(a_key.rasterFlags) == Api::ProgramFamily::Count && (a_key.passDescriptor & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::WorldMap));
 		});
@@ -576,8 +574,7 @@ namespace SceneRenderer
 	std::uint64_t PipelineKeyLayout()
 	{
 		using namespace PipelinePrecompileDetail;
-		// Raise it when words keep their count but change meaning in a way none of the constants below shows, such as a vertex layout's
-		// or a descriptor's bits.
+		// Raise it when words change meaning in a way none of the constants below shows, such as a vertex layout's or a descriptor's bits.
 		constexpr std::uint64_t kRevision = 1;
 		constexpr std::uint64_t kMeaning[]{ kRevision, sizeof(PipelineKey), sizeof(ShadowPipelineKey), sizeof(ForwardPipelineKey), kMainManifestKeyWords,
 			kMainManifestIdentityWords, kManifestAttachmentWords, kManifestStateWords, kShadowManifestIdentityWords, kForwardManifestIdentityWords, kDrawFamilyIdentityWords,
@@ -668,10 +665,9 @@ namespace SceneRenderer
 		p.otherTargets = job->otherTargets;
 		p.startedAt = job->started;
 		p.pumpBusyAtStart = BuildPumpBusyNanoseconds();
-		// The draw families' shaders were set before the job was posted.
 		if (TakeDrawFamilySources())
 			l.forward.RetryBlocked([&](const auto& a_key) { TryRequestForward(a_key); });
-		// The render thread reads each recorded state's live one at its first deferred pass, to check the recorded one against.
+		// To check the recorded states against the live ones, read at the render thread's first deferred pass.
 		for (const auto& [bits, state] : job->states)
 			if (p.recordedStates.try_emplace(bits, state).second && l.statesAsked.insert(bits).second)
 				completions->stateRequests.Push(bits);
@@ -680,7 +676,7 @@ namespace SceneRenderer
 			if (a_count)
 				logger::warn("[DCLF] pipeline precompile: the {} pipelines' inputs are not in; their {} keys are left for play", a_what, a_count);
 		};
-		// The draw families are requested by TryRequestFamilies, later in this pass.
+		// Requested by TryRequestFamilies, later in this pass.
 		for (std::size_t d = 0; d < kDrawFamilyLanes; ++d) {
 			if (!job->families[d])
 				continue;
@@ -705,7 +701,7 @@ namespace SceneRenderer
 			AskStartup(
 				p.forward, job->forward, a_expanded, [&](const auto& a_key) { return l.forward.asked.insert(a_key).second; }, [&](const auto& a_key) { TryRequestForward(a_key); });
 		};
-		// The listed keys first. The expander's come last, behind every key a load waits for.
+		// The expander's come last, behind every key a load waits for.
 		if (!mainReady) {
 			leave(job->main.keys.size() + job->deferred.size() + job->forward.keys.size(), "main, deferred range and forward");
 		} else {
@@ -718,10 +714,10 @@ namespace SceneRenderer
 				p.main.keys.insert(key);
 				TryRequest(key);
 			}
-			// Forward keys check their view's targets and program source themselves, and wait or are left for play as main keys are.
+			// Forward keys check their view's targets and program source themselves.
 			askForward(false);
 		}
-		// The refraction pipeline is requested by TryRequestRefraction, later in this pass, once its inputs are in.
+		// Requested by TryRequestRefraction, later in this pass.
 		if (job->refraction) {
 			if (l.refraction.asked) {
 				p.deferred.fetch_add(1, std::memory_order_relaxed);
@@ -765,7 +761,7 @@ namespace SceneRenderer
 						continue;
 					p.deferred.fetch_add(1, std::memory_order_relaxed);
 				} else if (found->second.failed) {
-					// Play needs it too, so it stays failed (ForgetStartupKey counts the others). Its manifest line is dropped already.
+					// Play needs it too, so it stays failed (ForgetStartupKey counts the others).
 					p.failed.fetch_add(1, std::memory_order_relaxed);
 					a_failed(key);
 				} else if (a_built(found->second)) {
@@ -796,7 +792,7 @@ namespace SceneRenderer
 			} else if (t.requested) {
 				continue;
 			} else {
-				// Not requested yet: its program is on its way when every input is in, else it waits for an input only play gives.
+				// Its program is on its way when every input is in, else it waits for an input only play gives.
 				const std::uint32_t bits = std::uint32_t(Extensions::DrawFamilies()[d].contribution.program.writeMode) << kRasterWriteModeShift;
 				const bool stateKnown = input && input->states && (input->states->contains(bits) || p.recordedStates.contains(bits));
 				if (input && l.drawFamilySource[d] && input->frontCCW && stateKnown && zLayout && FamilySignature(static_cast<Api::DrawFamily>(d)))
@@ -837,15 +833,14 @@ namespace SceneRenderer
 		// The driver cache holds every pipeline built, so the next start reads them instead of compiling.
 		::RenderGraph::PipelineCache::RequestSave();
 		const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(PipelinePrecompileDetail::Clock::now() - p.startedAt).count();
-		// The pump's busy time over the step's time: how many builds ran at once on average, play's included.
+		// Builds at once on average, play's included.
 		const double atOnce = ms > 0 ? static_cast<double>(BuildPumpBusyNanoseconds() - p.pumpBusyAtStart) / 1e6 / static_cast<double>(ms) : 0.0;
 		logger::info("[DCLF] pipeline precompile: done in {} ms ({:.1f} builds at once on average): {} keys ({}{}), {} built, {} failed{}, {} left for play, {} shader stages no precompile asked for, {} moved ahead when play asked for them", ms, atOnce,
 			p.total.load(std::memory_order_relaxed), p.sources, p.otherTargets ? fmt::format("; {} for other targets or features skipped", p.otherTargets) : std::string(),
 			p.built.load(std::memory_order_relaxed), p.failed.load(std::memory_order_relaxed),
 			p.expandedFailed ? fmt::format(" ({} of them expanded keys, now listed as unbuildable)", p.expandedFailed) : std::string(),
 			p.deferred.load(std::memory_order_relaxed), p.stageCompiles, p.promoted);
-		// Saves the shader store's index with the stages the step compiled, and logs how many it did. A session that crashes later
-		// then does not compile them again. The save writes a large file, so it does not run on the lane.
+		// So a session that crashes later does not compile these stages again. The save writes a large file, so not on the lane.
 		(void)::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Background, org::async::TaskDispatch::Cpu,
 			"DCLF startup stages", [](const org::async::TaskContext&) { Util::FinishShaderStoreBatch("DCLF pipelines"); });
 		p.ended.store(true, std::memory_order_release);

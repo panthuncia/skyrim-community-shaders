@@ -71,7 +71,7 @@ namespace SceneRenderer::DeclaredTargets
 	{
 		auto& pipelines = DrawPipelines::Get();
 		const auto formats = MainPass();
-		// Every one of the eight is bound, so a gap is a target the set does not know.
+		// All eight are bound, so a gap is a target the set does not know.
 		for (std::uint32_t i = 0; i < kMainPassTargets.size(); ++i)
 			if (formats.colors[i] == DXGI_FORMAT_UNKNOWN)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("main pass target {} (render target {}) has no declared format", i,

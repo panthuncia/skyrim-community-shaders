@@ -1,4 +1,4 @@
-// The blend kernels for AVX-512, sixteen lanes. Built with /arch:AVX512.
+// Built with /arch:AVX512.
 
 #include "SceneRenderer/Gpu/Blend/KernelBody.h"
 

@@ -1,4 +1,3 @@
-// DCLF's binding layout for OMS's stage reflection.
 
 #include "SceneRenderer/Gpu/Pipelines/SpirvReflection.h"
 
@@ -15,8 +14,7 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		// DXIL reflection goes through DXC, which loads the whole module: about a millisecond a stage. The same pulled stages
-		// serve many pipelines, so each module is read once a session.
+		// Each module is read once a session: DXC loads the whole module, about a millisecond a stage, and the stages serve many pipelines.
 		struct DxilReflections
 		{
 			std::shared_mutex lock;
@@ -25,7 +23,7 @@ namespace SceneRenderer
 
 		DxilReflections& Reflections()
 		{
-			// Never destroyed, because pipeline builds may still run while the process tears down.
+			// Never destroyed: pipeline builds may still run while the process tears down.
 			static auto* reflections = new DxilReflections;
 			return *reflections;
 		}
@@ -33,8 +31,8 @@ namespace SceneRenderer
 
 	bool SpirvReflection::Parse(std::span<const std::byte> a_module)
 	{
-		// DXIL keeps its HLSL registers. They are shifted as the SPIR-V builds shift them. The pass's push block is push
-		// data; the draw's (kDrawPushBinding) is kept for the checks.
+		// DXIL keeps its HLSL registers, shifted here as the SPIR-V builds shift them. The pass's push block is push data; the draw's
+		// (kDrawPushBinding) is kept for the checks.
 		org::services::DxilBindingLayout layout;
 		layout.constantBufferShift = kBindingShiftB;
 		layout.textureShift = kBindingShiftT;

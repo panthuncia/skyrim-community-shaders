@@ -1,4 +1,3 @@
-// Forward pipelines and the refraction pipeline, built for their targets and bound by handle.
 
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/LatestSlot.h"
@@ -98,7 +97,7 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::TryRequestRefraction()
 	{
 		TryRequestRefraction(lane.refraction, false);
-		// After the triangles', whose inputs, program and startup verdict it shares. The manifest doesn't list it: its Lighting keys ask.
+		// It shares the triangles' inputs, program and startup verdict. The manifest doesn't list it: its Lighting keys ask.
 		if (lane.refraction.built)
 			TryRequestRefraction(lane.refractionLines, true);
 	}
@@ -108,7 +107,6 @@ namespace SceneRenderer
 		auto& r = a_entry;
 		if (!r.asked || r.requested || r.built || r.failed)
 			return;
-		// Missing inputs arrive later, and DrainLane retries each pass.
 		const auto* input = lane.input.get();
 		if (!input || !input->refractionUtility || input->refractionFormat == DXGI_FORMAT_UNKNOWN || input->targets.depth == DXGI_FORMAT_UNKNOWN || !input->frontCCW ||
 			!shadowLayout)
@@ -133,7 +131,6 @@ namespace SceneRenderer
 		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->refractionUtility), *program, [utility = input->refractionUtility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) { ShaderPrograms::Get().RebuildShadow(kRefractionTechnique, *utility, std::move(a_done)); }, build);
 		r.requested = true;
 		r.format = format;
-		// A built pipeline is listed in the pipeline manifest for the next startup, and a failed one is dropped from it.
 		RequestBuild([build, program] { return build(*program); },
 			[completions = completions, a_lines, generation = r.generation, format, live = std::move(live), manifestIdentity = std::move(manifestIdentity)](Artifact a_artifact) {
 				if (!a_lines) {
@@ -202,8 +199,7 @@ namespace SceneRenderer
 				else
 					ShaderPrograms::Get().RebuildForward(descriptors, *shader, std::move(a_done)); }, build);
 		f.entries.try_emplace(a_key).first->second.requested = true;
-		// A built key is listed in the pipeline manifest for the next startup, and a failed one is dropped from it. An expanded key
-		// is listed only once it is built and play asked for it (Promote), and until then its build queues behind play's.
+		// Listed in the manifest as the shadow set's keys. Until play asks for an expanded key, its build queues behind play's.
 		const bool expanded = precompile.forward.expanded.contains(a_key);
 		std::shared_ptr<BackgroundBuild> background;
 		if (expanded && precompile.forward.keys.contains(a_key) && !precompile.forward.playAsked.contains(a_key))
@@ -259,11 +255,11 @@ namespace SceneRenderer
 		desc.raster.rs.cull = a_cull;
 		desc.raster.rs.frontCCW = a_frontCCW;
 		desc.Lines(a_lines);
-		// The engine's depth mode 3 for the face's LOD: test and write, LESS_EQUAL.
+		// The engine's depth mode 3, for the face's LOD.
 		desc.depth.ds.depthEnable = true;
 		desc.depth.ds.depthWrite = true;
 		desc.depth.ds.depthFunc = rhi::CompareOp::LessEqual;
-		// No blending. The engine's write mask here is stale state, and the cube's alpha is not read.
+		// The engine's write mask here is stale state, and the cube's alpha is not read.
 		desc.Colour(a_targets.colour);
 		if (a_targets.colour2 != DXGI_FORMAT_UNKNOWN)
 			desc.Colour(a_targets.colour2);

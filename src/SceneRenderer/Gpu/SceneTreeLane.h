@@ -10,8 +10,8 @@
 #include <vector>
 
 /**
-* The scene tree in the plugin: the engine hooks send it messages, the composer's lane (ScenePublish.cpp) owns it, and any
-* thread reads its versions. CS_DCLF_TREE_CHECK compares it with a plain copy that gets the same messages (SceneTreeCheck.h).
+* The scene tree in the plugin. Hooks send it messages, the composer's lane (ScenePublish.cpp) owns it, and any thread reads its versions.
+* CS_DCLF_TREE_CHECK compares it with a plain copy that gets the same messages (SceneTreeCheck.h).
 */
 namespace SceneRenderer::ScenePublish
 {
@@ -29,13 +29,13 @@ namespace SceneRenderer::ScenePublish::TreeLane
 	};
 	using Tree = SceneTree<Types>;
 
-	/** @brief Once, before any hook sends. a_wake asks for a pass of the lane. a_checked: Compare will be called. */
+	/** @brief Once, before any hook sends. a_checked: Compare will be called. */
 	void Install(void (*a_wake)(), bool a_checked);
 
-	/** @brief What else is in the world than what hangs under the world root, and has no parent in the engine. */
+	/** @brief What is in the world without a parent in the engine. */
 	enum class Root
 	{
-		World,      // the world root itself
+		World,
 		Listed,     // a portal graph's always-render list holds it
 		Particles,  // the particle system manager's masters
 		Shared,     // the fade node that properties without one name
@@ -45,40 +45,37 @@ namespace SceneRenderer::ScenePublish::TreeLane
 	// ---- Hooks, any thread ----
 
 	/**
-	* @brief a_root hangs under a_parent, in a_slot, with the subtree a_captured took after a_number, and a_values read after it. An open
-	* SequenceHold spans all of them and this call. a_captured keeps what it recorded alive until a version of the tree has it.
-	*/
+	 * @brief a_root hangs under a_parent, with the subtree a_captured took after a_number and a_values read after it. An open SequenceHold spans
+	 * them and this call. a_captured keeps what it recorded alive until a version of the tree has it.
+	 */
 	void Attached(const RE::NiAVObject& a_root, const RE::NiAVObject& a_parent, std::uint32_t a_slot, std::uint64_t a_number, std::shared_ptr<const SceneCapture::Records> a_captured,
 		std::shared_ptr<const AttachValues> a_values);
-	/** @brief As Attached, for what has no parent. */
 	void Attached(const RE::NiAVObject& a_root, Root a_under, std::uint64_t a_number, std::shared_ptr<const SceneCapture::Records> a_captured, std::shared_ptr<const AttachValues> a_values);
-	/** @brief a_root's subtree as it is now, for an attach that has no capture. */
+	/** @brief For an attach that has no capture. */
 	std::shared_ptr<const SceneCapture::Records> Capture(const RE::NiAVObject& a_root);
-	/** @brief Before the engine takes a_child from its parent, or at a listed root's exit from its list. a_listed: it stays in the world by the list. */
+	/** @brief Before the engine takes a_child from its parent, or when a listed root leaves its list. a_listed: the list keeps it in the world. */
 	void Leaving(const RE::NiAVObject& a_child, bool a_listed);
-	/** @brief After the engine took a_child from a_parent, with a_child held by the caller. It isn't destroyed on this thread for that hold. */
+	/** @brief After the engine took a_child from a_parent. The caller holds a_child. */
 	void Left(const RE::NiAVObject& a_child, const RE::NiAVObject& a_parent);
 
-	/** @brief After the engine moved a_node's children to other slots, in the world. */
+	/** @brief After the engine moved a_node's children to other slots. */
 	void Slots(const RE::NiNode& a_node);
 
-	/** @brief a_records for the scene's events and the tree: whoever lets go last gives their references to the engine lane. */
+	/** @brief For the scene's events and the tree: whoever lets go last gives the references to the engine lane. */
 	std::shared_ptr<SceneCapture::Records> Share(std::unique_ptr<SceneCapture::Records> a_records);
 
 	// ---- The lane ----
 
 	/**
-	* @brief The messages sent so far, then a version of what they changed, while a_more(). False with messages left. a_floor is
-	* SceneCapture::SequenceFloor from before the call. a_values takes each attach's values once the tree has its objects. a_tidy: what left the
-	* world is taken apart as well, which no reader waits for.
-	*/
+	 * @brief Applies the messages sent so far while a_more(), then makes a version. False with messages left. a_floor: SceneCapture::SequenceFloor
+	 * from before the call. a_values takes each attach's values once the tree has its objects. a_tidy: also take apart what left the world.
+	 */
 	bool Pass(std::uint64_t a_floor, const std::function<bool()>& a_more, const std::function<void(const AttachValues&)>& a_values, bool a_tidy);
-	/** @brief Between the passes. */
 	Tree& LaneTree();
-	/** @brief The tree against the plain scene, as PlainScene::Compare. */
+	/** @brief As PlainScene::Compare. */
 	bool Compare(const std::function<const SortPlace*(const void*)>& a_place, TreeReport& a_report);
 	/** @brief Any thread. */
 	Tree::Reader Read();
-	/** @brief Every attach numbered below it is in the newest version. Any thread: read it before the version. */
+	/** @brief Any thread. Every attach numbered below it is in the newest version. Read it before the version. */
 	std::uint64_t Applied();
 }

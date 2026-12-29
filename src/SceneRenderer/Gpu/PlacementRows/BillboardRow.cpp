@@ -1,4 +1,3 @@
-// The turn of geometry under billboards: what it starts from, and the world it gives for a camera.
 
 #include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"
 
@@ -42,7 +41,6 @@ namespace SceneRenderer::PlacementRows
 			}
 		}
 
-		/** @brief Grows a_bound to hold a sphere too. */
 		void Enclose(RE::NiBound& a_bound, const RE::NiPoint3& a_center, float a_radius)
 		{
 			const auto toward = a_center - a_bound.center;
@@ -59,7 +57,7 @@ namespace SceneRenderer::PlacementRows
 			a_bound.radius = radius;
 		}
 
-		/** @brief a_object's lag from its rest, in its parent's space, and zero without a controller that makes it lag. */
+		/** @brief From its rest, in its parent's space. Zero without a controller that makes it lag. */
 		RE::NiPoint3 LagOf(const RE::NiAVObject& a_object)
 		{
 			// BSLagBoneController: the rest translation its first update takes, after which the last update's time is no longer the lowest float.
@@ -73,7 +71,7 @@ namespace SceneRenderer::PlacementRows
 
 		struct Bone
 		{
-			RE::NiTransform toSkin;  // from the billboard to the skin's space, every lag at rest
+			RE::NiTransform toSkin;  // from the billboard, every lag at rest
 			RE::NiPoint3 lag;        // in the world
 		};
 
@@ -81,8 +79,8 @@ namespace SceneRenderer::PlacementRows
 		 * @brief The skin's bones, and the sphere around their own spheres in a_billboard's space. Empty unless every bone hangs under
 		 * a_billboard.
 		 *
-		 * A lagging bone trails behind in the world, whichever way the billboard faces. Its controller writes that as a local translation,
-		 * through the world rotation the billboard had then, and only a cull turns that one: the lag goes back to the world through it.
+		 * A lagging bone trails behind in the world. Its controller writes that as a local translation through the billboard's world rotation of
+		 * the time, which only a cull turns, so the lag goes back to the world through it.
 		 */
 		void BonesUnder(const RE::NiNode& a_billboard, const RE::NiSkinInstance& a_skin, std::vector<Bone>& a_out, RE::NiBound& a_bound)
 		{
@@ -91,8 +89,7 @@ namespace SceneRenderer::PlacementRows
 			const std::uint32_t count = data && a_skin.bones ? data->GetBoneCount() : 0;
 			if (!count)
 				return;
-			// From the billboard down and not from each bone up: a skin kept from an earlier skeleton names freed bones, which this only
-			// compares.
+			// From the billboard down: a skin kept from an earlier skeleton names freed bones, which this only compares.
 			struct Below
 			{
 				const RE::NiAVObject* object;
@@ -207,7 +204,7 @@ namespace SceneRenderer::PlacementRows
 			}
 			m = columns(x, y, a);
 		} else if (a_mode == 2 || a_mode == 4) {
-			// RIGID_FACE_CAMERA, RIGID_FACE_CENTER: the camera's axes exactly.
+			// RIGID_FACE_CAMERA, RIGID_FACE_CENTER: the camera's axes.
 			m = columns(r, u, a);
 		} else if (a_mode == 1) {
 			// ROTATE_ABOUT_UP: about the base's y toward the camera.
@@ -216,7 +213,7 @@ namespace SceneRenderer::PlacementRows
 			if (kFlat <= length)
 				m = columns({ d.z / length, 0.0f, -(d.x / length) }, { 0.0f, 1.0f, 0.0f }, { d.x / length, 0.0f, d.z / length });
 		} else if (a_mode == 5) {
-			// BSROTATE_ABOUT_UP: the base rotation dropped, about the world's z toward the camera.
+			// BSROTATE_ABOUT_UP: about the world's z toward the camera, without the base rotation.
 			base = RE::NiMatrix3();
 			const float dx = a_camera.eye.x - a_pivot.x, dy = a_camera.eye.y - a_pivot.y;
 			const float length = std::sqrt(dy * dy + dx * dx);
@@ -228,7 +225,7 @@ namespace SceneRenderer::PlacementRows
 
 	Turn SampleTurn(const RE::BSGeometry& a_geometry, BindlessPlacement& a_out)
 	{
-		// The vtable and not netimmerse_cast: every sampled geometry's chain is walked.
+		// Not netimmerse_cast: every sampled geometry's chain is walked.
 		static const std::uintptr_t billboard = REL::Relocation<std::uintptr_t>{ RE::VTABLE_NiBillboardNode[0] }.address();
 		const auto above = [](const RE::NiAVObject* a_object) {
 			const RE::NiNode* node = a_object->parent;  // lifetime-ok: in a write hook or the main thread's check, on a geometry in the world
@@ -254,7 +251,7 @@ namespace SceneRenderer::PlacementRows
 		if (const auto* skin = a_geometry.GetGeometryRuntimeData().skinInstance.get())
 			BonesUnder(*chain.front().first, *skin, bones, bound);
 		auto rows = std::make_shared<TurnRows>(4 * (chain.size() + 1) + 6 * bones.size());
-		// The outermost node's base as AE 71061 rebuilds it before turning.
+		// As AE 71061 rebuilds it before turning.
 		const auto* outermost = chain.back().first;
 		StoreRows(outermost->parent ? outermost->parent->world * outermost->local : outermost->local, rows->data());  // lifetime-ok: as above
 		auto* next = rows->data() + 3 * (chain.size() + 1);
@@ -271,7 +268,7 @@ namespace SceneRenderer::PlacementRows
 			StoreRows(relative, rows->data() + 3 * (i + 1));
 			model[1 + i] = { static_cast<float>(BillboardFaceMode(at)), static_cast<float>(chain.size()), 0.0f, 0.0f };
 		}
-		// A skin's model bound is empty in the file: its sphere is the bones', put in the geometry's space, which the turn takes it from.
+		// A skin's model bound is empty in the file, so its sphere is the bones', in the geometry's space.
 		if (const auto& last = chain.front().second; !bones.empty() && last.scale > 0.0f) {
 			bound.center = last.rotate.Transpose() * (bound.center - last.translate) / last.scale;
 			bound.radius /= last.scale;

@@ -1,7 +1,6 @@
 #pragma once
 
-// Core's fixed slot per program family, whichever feature takes it: its raster key bit, spare key bits, stage cache key bit,
-// program id bit and Z key salt. Adding a family means the enum value, its slot here, and the feature's registration.
+// Core's fixed slot per program family, whichever feature takes it. A new family needs the enum value, its slot here and a registration.
 
 #include "SceneRenderer/Api/DrawFamilies.h"
 
@@ -11,7 +10,6 @@
 
 namespace SceneRenderer
 {
-	/** @brief A program family's slot. */
 	struct ProgramFamilySlot
 	{
 		Api::ProgramFamily family;

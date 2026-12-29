@@ -1,4 +1,4 @@
-// The pulled builds' source rewrite. Standard library only: tools/pulled-source builds it, so CI compiles what the game does.
+// Standard library only: tools/pulled-source builds it, so CI compiles what the game does.
 #include "SceneRenderer/Gpu/Pipelines/PulledSource.h"
 
 #include <cctype>
@@ -56,7 +56,7 @@ namespace SceneRenderer::PulledSource
 			return a_register < a_options.materialTexture.size() && a_options.materialTexture[a_register];
 		}
 
-		// A block member becomes a static assigned from the row. False when the rows cannot hold it.
+		// A block member becomes a static assigned from the row, or a macro. False when the rows cannot hold it.
 		bool PulledMember(const std::smatch& a_match, PulledRewrite& a_rewrite)
 		{
 			auto& out = a_rewrite.out;
@@ -64,7 +64,7 @@ namespace SceneRenderer::PulledSource
 			const auto& block = a_rewrite.block;
 			const std::string type = a_match[3].str(), name = a_match[4].str();
 			const bool matrix = type.find('x') != std::string::npos;
-			// Arrays of matrices are not supported. A column-major matrix's registers are its columns, so it is the transpose of the rows.
+			// A column-major matrix's registers are its columns, so it is the transpose of the rows. No arrays of matrices.
 			if (matrix && a_match[5].matched)
 				return false;
 			const bool columns = matrix && !a_match[2].matched;
@@ -76,8 +76,7 @@ namespace SceneRenderer::PulledSource
 				const auto load = std::format("{}({}, {} + {})", PulledRowLoad(type), block.row, block.offset, a_offset);
 				return columns ? "transpose(" + load + ")" : load;
 			};
-			// A member nothing writes is loaded where it is read. Statics loaded at entry hold registers for the whole
-			// stage, and a large block like Landscape's spills.
+			// Loaded where it is read: statics loaded at entry hold registers for the whole stage, and a large block like Landscape's spills.
 			if (!a_match[5].matched && !a_rewrite.options->eager->contains(name)) {
 				out << a_match[1].str() << "#define " << name << " (" << source(offset) << ")" << a_match[8].str() << "\n";
 				++a_rewrite.members;
@@ -97,7 +96,7 @@ namespace SceneRenderer::PulledSource
 			return true;
 		}
 
-		// A line inside a row's cbuffer. False when it is not one it knows.
+		// False when it is not a line it knows.
 		bool PulledBlockLine(const std::string& a_line, PulledRewrite& a_rewrite)
 		{
 			static const std::regex member(
@@ -110,7 +109,6 @@ namespace SceneRenderer::PulledSource
 				a_rewrite.opened = true;
 				out << "\n";
 			} else if (trimmed.rfind("};", 0) == 0 || trimmed == "}") {  // Effect.hlsl closes a block without the semicolon
-				// Members whose names other code reuses become statics. The others are macros.
 				a_rewrite.inBlock = false;
 				out << "void DCLF" << a_rewrite.blockName << "Statics()\n{\n"
 				    << a_rewrite.assignments.str() << "}\n";
@@ -126,8 +124,8 @@ namespace SceneRenderer::PulledSource
 			return true;
 		}
 
-		// A material texture becomes a function reading at the row's index, behind a macro of its name. The index is the draw's, and a
-		// wave can hold lanes of several draws of one indirect call, so it goes through DCLF_ROW_INDEX (DCLFObjects.hlsli).
+		// A material texture becomes a function reading at the row's index, behind a macro of its name. A wave can hold lanes of several draws of
+		// one indirect call, so the index goes through DCLF_ROW_INDEX (DCLFObjects.hlsli).
 		void PulledTexture(const std::smatch& a_match, PulledRewrite& a_rewrite)
 		{
 			const std::string type = a_match[2].str(), name = a_match[3].str(), slot = a_match[4].str();
@@ -151,7 +149,7 @@ namespace SceneRenderer::PulledSource
 			++a_rewrite.samplers;
 		}
 
-		// Whether a line that no rewrite took still declares a register the rows hold. A pulled draw binds nothing there.
+		// A pulled draw binds nothing at the registers the rows hold.
 		bool DeclaresRowRegister(const std::string& a_line, const Options& a_options)
 		{
 			static const std::regex declared(R"(\bregister\s*\(\s*([tsb])(\d{1,4})\b)");
@@ -209,10 +207,9 @@ namespace SceneRenderer::PulledSource
 	}
 
 	/**
-	 * @brief Rewrites a shader for a pulled build, so its row inputs are read from the rows the draw's sequence names instead of bound.
-	 * A plain draw call binds once for draws of many pipeline slots, so nothing it binds may come from a row.
-	 * Works line by line so each replacement stays in its #if branch. Returns an error for a block's line, or a
-	 * declaration of a register the rows hold, that is not one it knows.
+	 * @brief Rewrites a shader for a pulled build: its row inputs are read from the rows the draw's sequence names. A plain draw call binds
+	 * once for draws of many pipeline slots, so nothing it binds may come from a row.
+	 * Works line by line, so each replacement stays in its #if branch. A row block's line or register it does not know is an error.
 	 */
 	Result Rewrite(std::string_view a_source, const Options& a_options)
 	{
