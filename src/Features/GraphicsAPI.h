@@ -29,8 +29,6 @@ struct GraphicsAPI : Feature
 		Count
 	};
 
-	static GraphicsAPI* GetSingleton();
-
 	/** @brief In SKSEPlugin_Load, before the renderer reads its switches and before State has loaded, so it reads SettingsUser.json itself. */
 	static void ApplyAtBoot();
 
