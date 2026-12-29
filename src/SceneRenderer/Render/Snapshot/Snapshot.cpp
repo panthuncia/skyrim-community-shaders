@@ -108,10 +108,9 @@ namespace SceneRenderer
 			DCLF_ZONE("CS.DCLF.Ahead.PostFit");
 			PostFit();
 		}
-		auto& post = a_post;
-		post->fit = postedFit;
-		post->fitSerial = postedFitSerial;
-		aheadSlot.Post(std::move(post));
+		a_post->fit = postedFit;
+		a_post->fitSerial = postedFitSerial;
+		aheadSlot.Post(std::move(a_post));
 		WakeScenePass(SceneWake::FrameInput);
 	}
 

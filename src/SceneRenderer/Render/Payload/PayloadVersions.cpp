@@ -60,8 +60,6 @@ namespace SceneRenderer::Draws
 		/** @brief Tails are rows after the journalled ones, written whole into each version. */
 		constexpr bool Tailed(PayloadPart a_part) { return a_part == PayloadPart::Geometries || a_part == PayloadPart::Inputs; }
 
-		struct PartsState;
-		PartsState& Parts();
 		void ReportFailure(std::size_t a_part, std::uint64_t a_version, std::string_view a_error);
 
 		/** @brief Producer thread, at a part's first post. */
@@ -264,12 +262,11 @@ namespace SceneRenderer::Draws
 				}
 			case PayloadPart::Inputs:
 				{
-					const auto put = [&](const void* a_data, std::size_t a_bytes, std::size_t a_offset) { a_write(a_data, a_bytes, a_offset); };
-					a_source.region->Emit(from, put);
+					a_source.region->Emit(from, sink);
 					if (a_source.mainList && !a_source.mainList->empty())
-						put(a_source.mainList->data(), a_source.mainList->size() * sizeof(DrawInput), a_source.mainInputsAt * sizeof(DrawInput));
+						sink(a_source.mainList->data(), a_source.mainList->size() * sizeof(DrawInput), a_source.mainInputsAt * sizeof(DrawInput));
 					if (a_source.shadowList && !a_source.shadowList->empty())
-						put(a_source.shadowList->data(), a_source.shadowList->size() * sizeof(DrawInput), a_source.shadowInputsAt * sizeof(DrawInput));
+						sink(a_source.shadowList->data(), a_source.shadowList->size() * sizeof(DrawInput), a_source.shadowInputsAt * sizeof(DrawInput));
 					break;
 				}
 			case PayloadPart::ShadowRows:

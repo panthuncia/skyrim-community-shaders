@@ -97,13 +97,9 @@ namespace SceneRenderer
 			D3D11_TEXTURE2D_DESC desc{};
 			REX::W32::AsReal(texture)->GetDesc(&desc);
 			for (std::uint32_t slice = 0; slice < desc.ArraySize; ++slice) {
-				if (index == 0) {
-					add(kSunShadowMode, index, slice, 0, desc.Width, desc.Height, cascadeState(slice));
-				} else if (index == 2) {
-					add(kSunShadowMode, index, slice, 0, desc.Width, desc.Height, plainState);
-				} else {
+				add(kSunShadowMode, index, slice, 0, desc.Width, desc.Height, index == 0 ? cascadeState(slice) : plainState);
+				if (index == 1) {
 					// Spot lights draw with the plain mode (0xD), focus shadows with the clamped one (0xE), a point light's pair with the two halves.
-					add(kSunShadowMode, index, slice, 0, desc.Width, desc.Height, plainState);
 					add(kPlainShadowMode, index, slice, 0, desc.Width, desc.Height, unclampedState);
 					add(kParabolicShadowMode, index, slice, 0, desc.Width, desc.Height / 2, plainState);
 					add(kParabolicShadowMode, index, slice, desc.Height / 2, desc.Width, desc.Height / 2, plainState);

@@ -118,10 +118,7 @@ namespace SceneRenderer
 		}
 		next.build = CurrentBuildState();
 		// Of the build the recordings are of, not the attached ones: the frame runs these conditions once it adopts the scene.
-		{
-			const auto& conditions = next.build->Conditions();
-			next.cpuPipeline = conditions.cpuPipeline;
-		}
+		next.cpuPipeline = next.build->Conditions().cpuPipeline;
 		next.shadowCandidates = ShadowViews::Rendered().Candidates();
 		next.mainKnown = mainEpochInputs.known;
 		next.viewport = mainEpochInputs.viewport;
@@ -270,14 +267,14 @@ namespace SceneRenderer
 			snapshot = false;
 		const bool current = host && snapshot && versions && versions.get() == adoptedSet;
 		// Frames between a growth's adoption and the first draws that use its versions.
-		if (current && snapshot && growthAdoptedFrame != ~0u) {
+		if (current && growthAdoptedFrame != ~0u) {
 			const std::uint32_t frameNow = Scene::FrameView::Get().SceneStep();
 			if (DCLF::Reports::FullStatistics())
 				growthToDraws.push_back(frameNow >= growthAdoptedFrame ? frameNow - growthAdoptedFrame : 0u);
 			growthAdoptedFrame = ~0u;
 		}
 		// On the CPU pipeline an epoch needs its shape, the view batches, a live site and, with CPU pipeline passes, a current recording.
-		if (current && snapshot && Draws::AttachedGraphConditions().cpuPipeline) {
+		if (current && Draws::AttachedGraphConditions().cpuPipeline) {
 			const bool batches = Direct::FrameBatches() != nullptr;
 			for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
 				const auto& traits = EpochTraitsOf(e);
@@ -290,7 +287,7 @@ namespace SceneRenderer
 				}
 				rv.covered[e] = batches && live && recorded && active->Fragment(R::kShapeSlot + e) != nullptr && (traits.hostedBy == kNoEpoch || rv.covered[traits.hostedBy]);
 			}
-		} else if (current && snapshot)
+		} else if (current)
 			for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
 				// Its host's recordings must include a hosted epoch's passes.
 				const auto hostedBy = EpochTraitsOf(e).hostedBy;
