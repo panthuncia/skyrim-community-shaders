@@ -52,9 +52,7 @@ public:
 	DefinesPtr shaderDefines = std::make_shared<const Defines>();  // the user's defines, then the feature defines; needed to avoid dangling pointers
 	Defines userShaderDefines;                                     // parsed from shaderDefinesString
 	std::vector<std::string> featureShaderDefines;                 // set by features through SetFeatureDefine()
-	// Guarded by shaderDefinesMutex. Moves when shaderDefines changes; each revision's list is kept (GetDefinesAt).
-	std::uint64_t shaderDefinesRevision = 1;
-	std::vector<DefinesPtr> shaderDefinesHistory{ shaderDefines };  // index: revision - 1
+	std::uint64_t shaderDefinesRevision = 1;                       // moves when shaderDefines changes, under the same mutex
 	// Guarded by shaderDefinesMutex: the loaded features' common defines as last published, and the whole list the graph's programs build with.
 	Defines featureCommonDefines;
 	DefinesPtr commonDefines = std::make_shared<const Defines>();
@@ -282,8 +280,6 @@ public:
 	 * value they follow publishes, then reloads the shaders (ShaderCache::Reload does both).
 	 */
 	void PublishCommonDefines();
-	/** @brief Any thread. GetDefines() as it was at a revision, or null for a revision there never was. */
-	DefinesPtr GetDefinesAt(std::uint64_t revision);
 	/** @brief Returns a copy of the normalized define string; safe to call from any thread. */
 	std::string GetDefinesString();
 
