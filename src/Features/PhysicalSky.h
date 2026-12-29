@@ -61,8 +61,6 @@ struct PhysicalSky final : public Feature
 	bool IsActive() const;
 	/** @brief Whether Physical Sky rendered this frame. */
 	bool IsRendering() const { return loaded && cbData.enabled; }
-	/** @brief Whether Physical Sky rendered this frame and Sky Sync steers the directional light, not the scene's own. */
-	bool OwnsDirectionalLight() const { return IsRendering() && cbData.directionalLightEnabled; }
 	/** @brief Whether the adopted revision has the volumetric clouds on. */
 	bool VolumetricCloudsEnabled() const;
 	/** @brief Whether the sky would render this frame if it were enabled, for Atmosphere and Fog's composite key. Render thread. */

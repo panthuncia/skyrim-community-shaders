@@ -25,8 +25,8 @@ public:
 	* The next main tick applies them to the sun light, as a paused game runs no Sky::Update.
 	*/
 	void PublishWorkingLightColors(const std::optional<std::array<RE::NiColor, 3>>& a_colors);
-	/** @brief Any thread. */
-	std::optional<std::array<RE::NiColor, 3>> WorkingLightColors() const;
+	/** @brief The Physical Sky colours the sun light holds in this update; none while it keeps the weather's sunlight. Game thread. */
+	const std::optional<std::array<RE::NiColor, 3>>& AppliedLightColors() const { return appliedLightColors; }
 
 	friend struct PhysicalSky;
 
@@ -169,6 +169,7 @@ public:
 		std::array<RE::NiPoint3, 3> directions{};     // world space, by Caster; as the light uses them
 		DirectionalLightBlend blend{};
 		bool active = false;                          // the last Update steered the light
+		std::optional<std::array<RE::NiColor, 3>> lightColors;  // AppliedLightColors, by Caster
 
 		struct Debug
 		{
@@ -294,8 +295,9 @@ private:
 	float4 colors[BodyCount] = {};
 	RE::NiPoint3 rawDirections[BodyCount] = {};  // sky-local, before shadow elevation locking; zero when not computed this frame
 	float currentDim = 1.0f;
-	// For the sun and the moons, null for none. Physical Sky's Reset publishes them, and Sky::Update reads them.
+	// For the sun and the moons, null for none. Physical Sky's BeginRender publishes them, and ApplyLightColor reads them.
 	org::async::PublishedValue<const std::array<RE::NiColor, 3>> workingLightColors;
+	std::optional<std::array<RE::NiColor, 3>> appliedLightColors;  // game thread
 	float moonlightFade = 0.0f;
 	float twilightCap = 0.0f;
 	float moonNightWeight = 0.0f;
@@ -314,7 +316,7 @@ private:
 	float GetLightFactor(bool dimmed) const { return shadowFader.intensityFactor * shadowFader.casterFade * (dimmed ? currentDim : 1.0f); }
 
 	/** @brief Writes Physical Sky's caster colour to the sun light, scaled like the weather sunlight in OnSkyUpdateColors. */
-	void ApplyLightColor(const RE::Sky* sky) const;
+	void ApplyLightColor(const RE::Sky* sky);
 
 	/** @brief The fade's { source, target } bodies, with a zenith end replaced by the body at the other end, and the sun when both are the zenith. */
 	std::pair<Caster, Caster> GetLightBodies() const;
