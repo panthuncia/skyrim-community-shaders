@@ -12,17 +12,17 @@
 
 namespace DCLF::Portals
 {
-	/** @brief Immutable atlas directory ABI. Program offsets are absolute bytes; bucket IDs are dense across contexts. */
+	/** @brief The atlas's directory entry, as the shaders read it. programsBase is an absolute byte offset, and buckets are dense across contexts. */
 	struct ContextEntry
 	{
 		std::uint32_t frame = 0, flags = 0, generationLo = 0, generationHi = 0;
 		std::uint32_t roomsGenerationLo = 0, roomsGenerationHi = 0, programsBase = 0, firstBucket = 0;
-		std::array<float, 4> walkSphere{}, walkPlane{};  // Context::walkSphere/walkPlane, never the accumulation process's
+		std::array<float, 4> walkSphere{}, walkPlane{};
 	};
 	static_assert(sizeof(ContextEntry) == 64);
 	inline constexpr std::uint32_t kContextPoint = 1, kContextStrict = 2, kContextBothSides = 4;
 
-	/** @brief Check the publication identity and every context's extent before publishing GPU addresses. Bytecode is validated by Lower. */
+	/** @brief Checks the publication identity and every context's extent. Lower validates the bytecode. */
 	inline std::uint64_t ValidateContexts(std::span<const std::uint32_t> a_words, std::uint32_t a_frame)
 	{
 		if (a_words.size() < 4 || 4ull + 16ull * a_words[0] > a_words.size())
@@ -49,7 +49,7 @@ namespace DCLF::Portals
 		return generation;
 	}
 
-	/** @brief Pack camera/light snapshots into one owned buffer without retaining mutable walk scratch. */
+	/** @brief Packs the contexts into one buffer. */
 	inline std::vector<std::uint32_t> EncodeContexts(std::span<const ContextHold> a_contexts, std::uint64_t a_publication = 0)
 	{
 		constexpr std::uint64_t maxWords = std::numeric_limits<std::uint32_t>::max() / 4;

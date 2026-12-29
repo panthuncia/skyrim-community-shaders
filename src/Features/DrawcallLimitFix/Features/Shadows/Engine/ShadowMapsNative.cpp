@@ -1,11 +1,7 @@
 // The shadow lights' maps. DCLF draws every view, so no light's Render runs, but the masks and features read what it leaves: the
-// descriptors' targets and slices, the light transforms and the released scene accumulate array. PrepareLightMaps does that
-// bookkeeping and lists the light's views, then DrawLightMaps captures them for the shadow epoch and clears the slices. The
-// first runs on the game side right after the caster selection, into the light set
-// (Native/LightSet.h), the second on the render side.
-// Ports of BSShadowDirectionalLight::Render (AE 108489, SE 101495), BSShadowFrustumLight::Render (AE 108616,
-// SE 101613), BSShadowParabolicLight::Render (AE 108627, SE 101624) and BSShadowLight::RenderShadowmap (AE 107604,
-// SE 100820).
+// descriptors' targets and slices, the light transforms and the released scene accumulate array.
+// Ports of BSShadowDirectionalLight::Render (AE 108489, SE 101495), BSShadowFrustumLight::Render (AE 108616, SE 101613),
+// BSShadowParabolicLight::Render (AE 108627, SE 101624) and BSShadowLight::RenderShadowmap (AE 107604, SE 100820).
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/Engine.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/ShadowEngineAddresses.h"
@@ -13,7 +9,6 @@
 #include "Snapshot/EngineReads.h"
 
 #include "EnginePorts/Skeleton/SkeletonSites.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
@@ -26,7 +21,6 @@
 
 #include <array>
 #include <bit>
-#include <cstdint>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -41,12 +35,11 @@ namespace DCLF::Features::Shadows::Engine
 		using Kind = Native::LightKind;
 		constexpr std::array<const char*, 3> kKindNames{ "directional", "frustum", "parabolic" };
 
-		/** @brief One RenderShadowmap call of a light's Render, in its order. */
 		struct Draw
 		{
 			Descriptor* descriptor = nullptr;
 			bool copy = false;    // the sun's volumetric lighting copy (flags 0x100), which does not advance the light index
-			bool counts = false;  // advances the light index RenderShadowMaps walks the light array with
+			bool counts = false;  // advances the light index RenderShadowMaps walks with
 			std::uint32_t view = ~0u;
 			std::uint32_t mode = 0;
 			std::array<float, 2> parabola{};  // a paraboloid's radius and side, as its Render sets the globals
@@ -56,7 +49,7 @@ namespace DCLF::Features::Shadows::Engine
 
 		std::uint32_t FocusCount() { return Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount); }
 
-		/** @brief The light's RenderShadowmap calls, in its Render's order, without its writes. */
+		/** @brief The light's RenderShadowmap calls, in its Render's order. */
 		void ListDraws(RE::BSShadowLight& a_light, Kind a_kind, std::vector<Draw>& a_draws)
 		{
 			auto& data = a_light.GetRuntimeData();
@@ -88,7 +81,7 @@ namespace DCLF::Features::Shadows::Engine
 			}
 		}
 
-		/** @brief Fills each draw's view and mode. Returns what a draw lacks for it, or null. */
+		/** @brief Fills each draw's view and mode. Returns what a draw lacks, or null. */
 		const char* FindViews(std::vector<Draw>& a_draws)
 		{
 			const auto& views = SceneRenderer::ShadowViews::Get();
@@ -103,7 +96,7 @@ namespace DCLF::Features::Shadows::Engine
 			return nullptr;
 		}
 
-		/** @brief Clears a slice as RenderShadowmap's ApplyState does: depth to 1, through the engine skeleton's clear pass. */
+		/** @brief Clears a slice's depth to 1 through the engine skeleton's clear pass. */
 		void ClearSlice(std::uint32_t a_target, std::uint32_t a_slice)
 		{
 			auto* renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
@@ -114,42 +107,26 @@ namespace DCLF::Features::Shadows::Engine
 			}
 		}
 
-		/** @brief The descriptor's target size and port, as RenderShadowmap reads them once its target is set. */
-		void TargetOf(const Descriptor& a_descriptor, std::uint32_t& a_width, std::uint32_t& a_height, std::array<std::int32_t, 4>& a_port)
+		/** @brief The descriptor's light transform, once its target is set. */
+		std::array<float, 16> TransformOf(RE::BSShadowLight& a_light, const Descriptor& a_descriptor)
 		{
-			a_width = a_height = 0;
+			std::uint32_t width = 0, height = 0;
 			const auto target = static_cast<std::uint32_t>(a_descriptor.renderTarget);
 			if (auto* texture = target < DepthTarget::kTOTAL ? REX::W32::AsReal(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[target].texture) : nullptr) {
 				D3D11_TEXTURE2D_DESC desc{};
 				texture->GetDesc(&desc);
-				a_width = desc.Width;
-				a_height = desc.Height;
+				width = desc.Width;
+				height = desc.Height;
 			}
-			static_assert(sizeof(a_descriptor.port) == sizeof(a_port));
-			std::memcpy(a_port.data(), &a_descriptor.port, sizeof(a_port));
-		}
-
-		/** @brief The descriptor's light transform, as RenderShadowmap writes it once its target is set. */
-		std::array<float, 16> TransformOf(RE::BSShadowLight& a_light, const Descriptor& a_descriptor)
-		{
-			std::uint32_t width, height;
 			std::array<std::int32_t, 4> port;
-			TargetOf(a_descriptor, width, height, port);
+			static_assert(sizeof(a_descriptor.port) == sizeof(port));
+			std::memcpy(port.data(), &a_descriptor.port, sizeof(port));
 			return DCLF::ShadowCameras::LightTransform(*a_descriptor.camera, port, a_light.GetIsParabolicLight(), width, height);
 		}
 
-		/**
-		 * @brief RenderShadowmap's bookkeeping for one draw, after its Render's writes to the descriptor. With a_record the slice's clear is
-		 * recorded for the render side instead of made.
-		 */
-		void Shadowmap(RE::BSShadowLight& a_light, const Draw& a_draw, bool& a_released, Native::MapDraw* a_record)
+		/** @brief RenderShadowmap's bookkeeping for one draw. With a_record the slice's clear is recorded for the render side instead of made. */
+		void Shadowmap(RE::BSShadowLight& a_light, Descriptor& descriptor, Native::MapDraw* a_record)
 		{
-			// The scene accumulate array is dropped at the light's first draw. Later draws find it empty.
-			if (!a_released) {
-				a_light.GetRuntimeData().sceneAccumArray.clear();
-				a_released = true;
-			}
-			auto& descriptor = *a_draw.descriptor;
 			if (static_cast<std::int32_t>(descriptor.renderTarget) == -1) {
 				descriptor.renderTarget = static_cast<RE::RENDER_TARGET_DEPTHSTENCIL>(DepthTarget::kSHADOWMAPS);
 				auto& freeMask = Global<std::uint32_t>(Address::kShadowFreeMask);
@@ -171,16 +148,13 @@ namespace DCLF::Features::Shadows::Engine
 			std::memcpy(&descriptor.lightTransform, transform.data(), sizeof(transform));
 		}
 
-		/**
-		 * @brief The light's Render without drawing and without the camera, accumulator and render mode its last draw leaves: every
-		 * later engine draw sets its own. Its writes to the descriptors come
-		 * first, as in each Render. With a_record each draw's view and slice clear go there instead of the clear being made.
-		 */
+		/** @brief The light's Render without drawing and without the camera, accumulator and render mode its last draw leaves, since every later engine draw sets its own. */
 		void Render(RE::BSShadowLight& a_light, Kind a_kind, const std::vector<Draw>& a_draws, std::uint32_t& a_index, std::vector<Native::MapDraw>* a_record)
 		{
 			auto& data = a_light.GetRuntimeData();
 			auto* descriptors = data.shadowmapDescriptors.data();
-			bool released = false;
+			if (!a_draws.empty())
+				data.sceneAccumArray.clear();
 			const std::uint32_t focusBase = Global<std::uint32_t>(Address::kFocusTargetBase);
 			for (const auto& draw : a_draws) {
 				auto& descriptor = *draw.descriptor;
@@ -210,7 +184,7 @@ namespace DCLF::Features::Shadows::Engine
 				}
 				if (draw.counts)
 					++a_index;
-				Shadowmap(a_light, draw, released, record);
+				Shadowmap(a_light, descriptor, record);
 			}
 			// A spot light's focus descriptors without an accumulator still get target 4.
 			if (a_kind == Kind::Frustum && data.drawFocusShadows)
@@ -228,13 +202,13 @@ namespace DCLF::Features::Shadows::Engine
 		const char* missing = FindViews(draws);
 		std::vector<Native::MapDraw> maps;
 		if (missing) {
-			// The light array's walk still moves past the light, as its Render would.
+			// The light array's walk still moves past the light.
 			for (const auto& draw : draws)
 				a_index += draw.counts ? 1u : 0u;
 		} else {
 			Render(a_light, kind, draws, a_index, &maps);
 		}
-		// Read after the bookkeeping, which gives the descriptors their targets, slices and light transforms.
+		// Read after the bookkeeping, which writes the descriptors.
 		auto light = Native::ReadLight(a_light);
 		light.missing = missing;
 		light.draws = std::move(maps);
@@ -254,7 +228,7 @@ namespace DCLF::Features::Shadows::Engine
 			return undrawn(a_light.missing);
 		if (a_light.draws.empty())
 			return false;
-		// Where the frame's views were decided, what keeps DCLF from drawing them was named already.
+		// What keeps DCLF from drawing the views was logged where that was decided.
 		bool drawn = SceneRenderer::ShadowViews::Get().DclfDraws();
 		if (drawn)
 			for (const auto& draw : a_light.draws) {
@@ -277,7 +251,6 @@ namespace DCLF::Features::Shadows::Engine
 		thread_local std::vector<Draw> draws;
 		draws.clear();
 		ListDraws(a_light, kind, draws);
-		if (!draws.empty())
-			Render(a_light, kind, draws, a_index, nullptr);
+		Render(a_light, kind, draws, a_index, nullptr);
 	}
 }

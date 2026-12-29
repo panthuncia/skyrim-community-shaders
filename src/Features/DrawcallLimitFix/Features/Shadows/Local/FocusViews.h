@@ -21,10 +21,7 @@ namespace SceneRenderer::Api
 
 namespace DCLF::Features::Shadows::Local
 {
-	/**
-	 * @brief The focus shadows' views, per focus descriptor below the target count: the camera and target i's node.
-	 * The engine's focus accumulation (AE 107603) culls nothing, so there is no caster volume. Game half.
-	 */
+	/** @brief The focus shadows' views and target nodes, by focus descriptor. No caster volume: the engine's focus accumulation (AE 107603) culls nothing. */
 	struct FocusFrame
 	{
 		static constexpr std::uint32_t kMaxFocus = 4;  // focusShadowmapDescriptors
@@ -39,7 +36,6 @@ namespace DCLF::Features::Shadows::Local
 		std::uint32_t targetCount = 0;
 		std::uint32_t sceneFrame = ~0u;
 
-		/** @brief a_light's focus view a_descriptor this frame, or null. */
 		const ShadowCameras::Camera* CascadeOf(const RE::BSShadowLight* a_light, std::uint32_t a_descriptor, std::uint32_t a_sceneFrame) const
 		{
 			if (a_sceneFrame != sceneFrame)
@@ -49,31 +45,19 @@ namespace DCLF::Features::Shadows::Local
 					return a_descriptor < host.views.size() && host.views[a_descriptor].valid ? &host.views[a_descriptor] : nullptr;
 			return nullptr;
 		}
-		/** @brief Focus target a_descriptor's node this frame, or null. */
 		const RE::NiAVObject* TargetOf(std::uint32_t a_descriptor, std::uint32_t a_sceneFrame) const
 		{
 			return a_sceneFrame == sceneFrame && a_descriptor < targetCount ? targets[a_descriptor] : nullptr;
 		}
 	};
 
-	/** @brief The board. Game half. Its storage is reused in place. */
+	/** @brief Game half. The render side reads its light set's copy. */
 	FocusFrame& FocusBoard();
 
-	/**
-	 * @brief Records a_light's focus views from the cameras Native::UpdateFocusCameras just aimed.
-	 * The targets are at AE 414623 ({distance, node}) with the count at AE 414625. Game half.
-	 */
+	/** @brief Records a_light's focus views from the cameras Native::UpdateFocusCameras just aimed. Game half. */
 	void RecordFocusViews(const RE::BSShadowLight* a_light);
 
-	/** @brief The engine's focus target a_index's node, or null past the count. */
-	const RE::NiAVObject* EngineFocusTarget(std::uint32_t a_index);
-	std::uint32_t EngineFocusTargetCount();
-
-	/** @brief The Focus source's camera, from the board. */
 	void FocusCamera(Api::ShadowSourceCamera& a_camera);
-	/**
-	 * @brief The Focus source's focusTargets: the board's targets when it holds a_targets' frame. The render side takes the copy its light set
-	 * carries. Render thread.
-	 */
+	/** @brief The Focus source's targets, when the board holds a_targets' frame. Render thread. */
 	void FocusTargets(Api::ShadowFocusTargets& a_targets);
 }

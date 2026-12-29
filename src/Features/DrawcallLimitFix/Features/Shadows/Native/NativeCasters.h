@@ -1,10 +1,9 @@
 #pragma once
 
-// The shadow lights of a frame CS drives, without the engine's shadow code: CS selects the shadow casters, sets up their cameras and does the
-// bookkeeping the shadow maps and masks read, in place of Main::CalculateAndDrawShadowCasterLights (AE 107132, SE 100414) and
-// Main::RenderShadowMaps (AE 107133, SE 100415). The main camera's list accumulation and registration jobs are not run: DCLF draws
-// nothing from the engine's scene lists or registered passes. The selection is game-side work; what the shadow maps, masks and lens
-// flares read of it goes to the render side as the light set (LightSet.h).
+// Selects the shadow casters, sets up their cameras and does the bookkeeping the shadow maps and masks read, in place of
+// Main::CalculateAndDrawShadowCasterLights (AE 107132, SE 100414) and Main::RenderShadowMaps (AE 107133, SE 100415). DCLF draws nothing
+// from the engine's scene lists or registered passes, so neither is filled. The selection is game-side work, and the light set (LightSet.h)
+// takes its result to the render side.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <cstdint>
@@ -18,54 +17,38 @@ namespace RE
 namespace DCLF::Features::Shadows::Native
 {
 	/**
-	 * @brief Game half, in place of CalculateAndDrawShadowCasterLights: the sun's cameras and keep,
-	 * then DCLF's light selection with the engine's per-light bookkeeping. DCLF's owned entries are brought up to the frame between the
-	 * two. CaptureSet follows once DCLF listed the views.
+	 * @brief Selects the sun and the local lights, and brings DCLF's owned entries up to the frame between the two. Game half. CaptureSet
+	 * follows once DCLF listed the views.
 	 */
 	void SelectCasters();
 
-	/**
-	 * @brief Render side, in place of Main::RenderShadowMaps: each kept light's shadow maps, from the adopted light set. A light
-	 * whose views DCLF cannot draw casts no shadow; nothing reaches the engine's Render.
-	 */
+	/** @brief Draws each kept light's shadow maps from the adopted light set. A light whose views DCLF cannot draw casts no shadow. Render side. */
 	void RenderShadowMaps();
 
-	/**
-	 * @brief Render side, at the shadow maps' start (before DCLF's BeforeShadowMaps): adopts the light set's shadow view list, sets this
-	 * frame's capacity, decides whether DCLF draws the views and covers them.
-	 */
+	/** @brief Adopts the light set's shadow view list, sets the frame's capacity and decides which views DCLF draws. Render side, before the shadow maps. */
 	void AdoptShadowViews();
 
 	/**
-	 * @brief Render side: whether this frame's RenderShadowMaps drew a_light's maps. A kept light it could not draw casts no shadow, so the
-	 * masks leave its channel lit; its descriptors may hold no target yet (a light first kept on a load's first world frame).
+	 * @brief Whether this frame's RenderShadowMaps drew a_light's maps. If not, the masks must leave its channel lit, and its descriptors may
+	 * hold no target yet (a light first kept on a load's first world frame). Render side.
 	 */
 	bool DrewMaps(const RE::BSShadowLight* a_light);
 
-	/**
-	 * @brief The engine's UpdateCamera for any shadow light class, by CS's ports. Returns whether the light is visible. With a_inView the
-	 * view test culls nothing and its result goes there (LocalCameras.h).
-	 */
+	/** @brief The UpdateCamera of a_light's class. Returns whether the light is visible, a_inView as in LocalCameras.h. */
 	bool UpdateLightCamera(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera, bool* a_inView = nullptr);
 
-	/**
-	 * @brief Install time. a_hold, asked once per fit of the sun's cascades on the game side, says whether the fit holds their extents
-	 * (UpdateSunCamera). Interior Sun's stabilized shadows set it. Null turns it off.
-	 */
+	/** @brief Install time. a_hold, asked once per sun fit on the game side, says whether the cascades keep their extents (UpdateSunCamera). Null turns it off. */
 	void SetSunCascadeHold(bool (*a_hold)());
 
-	/** @brief A light not kept: its portal visibility cleared and its shadow maps returned (LocalCameras.h). */
+	/** @brief See LocalCameras.h. */
 	void ReleaseLight(RE::BSShadowLight& a_light);
 
-	/** @brief The frame's focus host: its focus cameras, DCLF's focus views and its focus accumulators, as the engine's selection does. */
+	/** @brief Makes a_light the frame's focus host: its focus cameras, views and accumulators. */
 	void FocusHost(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera);
 
-	/** @brief A kept local light: its shadowLightsAccum slot, mask index, scissor rectangle, Accumulate bookkeeping and lens flare. */
+	/** @brief Keeps a local light: its shadowLightsAccum slot, mask index, scissor rectangle and Accumulate bookkeeping. */
 	void KeepLocal(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera);
 
-	/**
-	 * @brief After the selection, the engine's UpdateLight on each light KeepLocal kept, as CalculateActiveShadowCasterLights does:
-	 * the light's engine rooms, portals and shared nodes follow its placement every frame.
-	 */
+	/** @brief After the selection, places each kept light's rooms, portals and shared nodes again (the engine's UpdateLight). */
 	void PlaceKeptLights(RE::ShadowSceneNode& a_node);
 }

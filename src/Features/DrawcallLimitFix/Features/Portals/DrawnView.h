@@ -1,7 +1,6 @@
 #pragma once
 
-// The drawn camera's view (Snapshot::FrameCamera::View()) for the render side's tests. The fade CPU stage culls by its planes, and the
-// portal programs come from a walk of the graph's copy at the drawn camera (DrawnPrograms), never from the game camera's.
+// The drawn camera (Snapshot::FrameCamera::View()) for the render side's tests: its planes and its portal programs.
 
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/ShadowCameras.h"
@@ -15,21 +14,22 @@
 
 namespace DCLF::Portals
 {
-	/** @brief a_view's frustum planes, as NiCullingProcess::SetFrustum builds them. False for an invalid view. Any thread. */
-	inline bool ViewPlanes(const ::Snapshot::CameraView& a_view, ShadowCameras::Planes& a_out)
+	inline RE::NiTransform CameraWorld(const RE::NiMatrix3& a_rotation, const RE::NiPoint3& a_eye)
 	{
-		if (!a_view.valid)
-			return false;
-		RE::NiTransform world;
-		world.rotate = a_view.rotation;
-		world.translate = a_view.position;
-		world.scale = 1.0f;
-		ShadowCameras::FrustumPlanes(a_view.frustum, world, a_out);
-		return true;
+		RE::NiTransform world;  // its scale starts at 1
+		world.rotate = a_rotation;
+		world.translate = a_eye;
+		return world;
 	}
 
-	/** @brief The render frame's drawn camera's planes (FrameCamera::View()). Render owner. */
-	inline bool DrawnPlanes(ShadowCameras::Planes& a_out) { return ViewPlanes(::Snapshot::FrameCamera::View(), a_out); }
+	/** @brief The drawn camera's planes, as NiCullingProcess::SetFrustum builds them. False without a valid view. Render owner. */
+	inline bool DrawnPlanes(ShadowCameras::Planes& a_out)
+	{
+		const auto& view = ::Snapshot::FrameCamera::View();
+		if (view.valid)
+			ShadowCameras::FrustumPlanes(view.frustum, CameraWorld(view.rotation, view.position), a_out);
+		return view.valid;
+	}
 
 	/** @brief The main programs walked at one drawn camera. */
 	struct DrawnWalk
@@ -42,12 +42,11 @@ namespace DCLF::Portals
 	};
 
 	/**
-	 * @brief The caller's frame's main programs, walked on the render side from its context's graph copy (PortalViews::FrameContext) at
-	 * the drawn camera (View()): the drawn eye, rotation and frustum. Null without a copy or a
-	 * valid view. One walk per context and camera, shared by every caller. Render owner.
+	 * @brief The frame's main programs, from a walk of its context's graph copy at the drawn camera. Null without a copy or a valid view.
+	 * One walk per context and camera, shared by every caller. Render owner.
 	 */
 	std::shared_ptr<const DrawnWalk> DrawnPrograms();
 
-	/** @brief Replaces a_words, the frame's context's programs, with DrawnPrograms' words. True when replaced. Render owner. */
+	/** @brief Replaces a_words with DrawnPrograms' words. False, unchanged, without them. Render owner. */
 	bool UseDrawnPrograms(std::vector<std::uint32_t>& a_words);
 }

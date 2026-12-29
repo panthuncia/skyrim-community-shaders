@@ -1,14 +1,11 @@
-// Ports of the per-light pieces of CalculateActiveShadowCasterLights (AE 107137, SE 100419): the frustum and paraboloid
-// lights' UpdateCamera, the focus cameras, the scissor rectangle, the release of a light not kept, and the
-// bookkeeping of Accumulate. Each keeps the engine's writes and its float operation order.
 // Still called through the engine: memory allocation, the BSShaderAccumulator and NiCamera constructors (first use only),
-// NiAVObject::Update on the light's own cameras and BSPortalGraphEntry::ClearVisibility (it takes the portal graph's lock and releases its rooms' visibility records).
+// NiAVObject::Update on the light's own cameras and BSPortalGraphEntry::ClearVisibility, which takes the portal graph's lock and releases
+// its rooms' visibility records.
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LocalCameras.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/ShadowEngineAddresses.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/EngineCameras.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/LightLimitFix.h"
 #include "Globals.h"
 #include "RenderGraph/Native/EngineAccess.h"
@@ -20,7 +17,6 @@
 #include <bit>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
 #include <cstring>
 
 namespace DCLF::Features::Shadows::Native
@@ -33,7 +29,6 @@ namespace DCLF::Features::Shadows::Native
 			using SceneRenderer::Engine::At;
 			using Descriptor = RE::BSShadowLight::ShadowmapDescriptor;
 
-			/** @brief An engine function by its Address Library ids, SE then AE. */
 			template <class F, std::uint64_t Se, std::uint64_t Ae>
 			F Function()
 			{
@@ -41,8 +36,7 @@ namespace DCLF::Features::Shadows::Native
 				return reinterpret_cast<F>(address);
 			}
 
-			// Engine globals.
-			std::uint16_t& ShadowMapSize() { return Global<std::uint16_t>(513206, 390938); }  // a spot light's shadow map size
+			std::uint16_t& ShadowMapSize() { return Global<std::uint16_t>(513206, 390938); }  // a spot light's
 			// ShadowSceneNode* per scene graph index, the main one first.
 			RE::ShadowSceneNode** SceneNodes() { return &SceneRenderer::Engine::Global<RE::ShadowSceneNode*>(SceneRenderer::Engine::Address::kShadowSceneNode); }
 			std::uint32_t& FocusCount() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount); }
@@ -54,11 +48,10 @@ namespace DCLF::Features::Shadows::Native
 			std::uint32_t& ScreenWidth() { return Global<std::uint32_t>(524978, 411459); }
 			std::uint32_t& ScreenHeight() { return Global<std::uint32_t>(524979, 411460); }
 
-			// Engine functions still called.
 			using ClearVisibility = void (*)(void*);
 			ClearVisibility ClearEntryVisibility() { return Function<ClearVisibility, 74395, 76119>(); }
 
-			// Layouts the functions read and write without CommonLib members.
+			// Fields CommonLib has no member for.
 			constexpr std::size_t kObjectFlags = 0xF4;       // NiAVObject::flags; bit 0 hidden
 			constexpr std::size_t kWorldBoundCentre = 0xE4;  // NiAVObject::worldBound centre, then radius at +0xF0
 			constexpr std::size_t kWorldBoundRadius = 0xF0;
@@ -83,8 +76,8 @@ namespace DCLF::Features::Shadows::Native
 			constexpr std::size_t kAccumulatorLightBit = 0x164;       // the light's mask bit
 			constexpr std::size_t kProcessPortalEntry = 0x30190;      // BSCullingProcess's BSPortalGraphEntry*
 			constexpr std::size_t kProcessBackAccumulator = 0x30200;  // BSParabolicCullingProcess's second accumulator (NiPointer)
-			constexpr std::uint32_t kNotCulled = 0;                   // BSLight::frustrumCull: visible
-			constexpr std::uint32_t kCulled = 0xFF;                   // BSLight::frustrumCull: culled
+			constexpr std::uint32_t kNotCulled = 0;                   // BSLight::frustrumCull
+			constexpr std::uint32_t kCulled = 0xFF;
 			// ShadowmapDescriptor::unitsPerTexel holds a float's bits; ReturnShadowmaps resets it to 1.
 			constexpr std::uint32_t kUnitsPerTexelOne = std::bit_cast<std::uint32_t>(1.0f);
 
@@ -96,7 +89,7 @@ namespace DCLF::Features::Shadows::Native
 				Parabolic,
 			};
 
-			// By the exact class. The ports stand in for these classes' own methods, and a plugin's subclass keeps its overrides.
+			// By the exact class: the ports stand in for these classes' own methods, and a plugin's subclass keeps its overrides.
 			Kind KindOf(const RE::BSShadowLight& a_light)
 			{
 				static const std::uintptr_t directional = REL::Relocation<std::uintptr_t>{ RE::VTABLE_BSShadowDirectionalLight[0] }.address();
@@ -111,7 +104,6 @@ namespace DCLF::Features::Shadows::Native
 			RE::NiCamera::RUNTIME_DATA2& CameraData(const RE::NiCamera& a_camera) { return const_cast<RE::NiCamera&>(a_camera).GetRuntimeData2(); }
 			float LightRadius(const RE::NiLight& a_light) { return const_cast<RE::NiLight&>(a_light).GetLightRuntimeData().radius.x; }
 
-			/** @brief Makes a_descriptor's accumulator for a light's first use, with a_renderMode and no decals. */
 			void MakeAccumulator(Descriptor& a_descriptor, std::uint32_t a_renderMode)
 			{
 				a_descriptor.shaderAccumulator.reset(EngineCameras::NewAccumulator());
@@ -122,14 +114,13 @@ namespace DCLF::Features::Shadows::Native
 				}
 			}
 
-			/** @brief NiAVObject::Update with zeroed update data, as the shadow lights call it on their cameras. */
 			void UpdateNode(RE::NiAVObject& a_node)
 			{
 				RE::NiUpdateData data{};
 				a_node.Update(data);
 			}
 
-			/** @brief Where the light's shadow is drawn from: a flickering light's rest position while Light Limit Fix caches local shadows (its PinLocalShadowOrigin), else the light. */
+			/** @brief Where the light's shadow is drawn from: while Light Limit Fix caches local shadows, a flickering light's rest position. */
 			RE::NiPoint3 ShadowOrigin(const RE::NiLight& a_light)
 			{
 				RE::NiPoint3 origin = a_light.world.translate;
@@ -138,7 +129,6 @@ namespace DCLF::Features::Shadows::Native
 				return origin;
 			}
 
-			/** @brief Puts a camera at the light: its world rotation and its shadow's origin become the camera's local ones. */
 			void PlaceAtLight(RE::NiCamera& a_camera, const RE::NiLight& a_light, const RE::NiPoint3& a_origin)
 			{
 				a_camera.local.translate = a_origin;
@@ -146,8 +136,8 @@ namespace DCLF::Features::Shadows::Native
 			}
 
 			/**
-			 * @brief The lodDimmer both UpdateCameras leave: unchanged for a culled light, else 1, or 0 with the light culled when its lodFade
-			 * distance is past the cutoff. Each class sums the squared distance in its own order.
+			 * @brief Culls a light whose lodFade distance is past the cutoff, with a lodDimmer of 0, else 1. Unchanged for a culled light. Each
+			 * class sums the squared distance in its own order.
 			 */
 			void ApplyLodFade(RE::BSShadowLight& a_light, const RE::NiCamera& a_view, const RE::NiLight& a_niLight, const RE::NiPoint3& a_origin, bool a_frustumOrder)
 			{
@@ -161,7 +151,7 @@ namespace DCLF::Features::Shadows::Native
 				a_light.lodDimmer = dimmer;
 			}
 
-			/** @brief The clamp each projected axis gets: a minimum below a_low snaps the pair to the range, as the engine branches. */
+			/** @brief Clamps a projected axis to [a_low, 1], branching as the engine does. */
 			void ClampAxis(float& a_min, float& a_max, float a_low)
 			{
 				if (!(a_low > a_min)) {
@@ -179,63 +169,38 @@ namespace DCLF::Features::Shadows::Native
 				}
 			}
 
-			void ProjectSphere(const RE::NiCamera& a_camera, const float (&a_sphere)[4], float (&a_min)[3], float (&a_max)[3], float a_epsilon)
+			void ProjectSphere(const RE::NiCamera& a_camera, const RE::NiPoint3& a_centre, float a_radius, float (&a_min)[3], float (&a_max)[3], float a_epsilon)
 			{
 				const auto& data = CameraData(a_camera);
 				const auto& f = data.viewFrustum;
 				const auto& r = a_camera.world.rotate.entry;
 				const auto& eye = a_camera.world.translate;
 				const auto& m = const_cast<RE::NiCamera&>(a_camera).GetRuntimeData().worldToCam;
-				const float px = a_sphere[0], py = a_sphere[1], pz = a_sphere[2], radius = a_sphere[3];
-				// Depth: the distance along the view direction past the near plane, over the depth range.
+				// The distance past the near plane over the depth range.
 				const float inverseRange = 1.0f / (f.fFar - f.fNear);
-				const float depth = (((py - eye.y) * r[1][0] + (px - eye.x) * r[0][0]) + (pz - eye.z) * r[2][0]) - f.fNear;
+				const RE::NiPoint3 offset = a_centre - eye;
+				const float depth = ((offset.y * r[1][0] + offset.x * r[0][0]) + offset.z * r[2][0]) - f.fNear;
 				if (!f.bOrtho) {
-					a_min[2] = (depth - radius) * inverseRange;
-					a_max[2] = (depth + radius) * inverseRange;
+					a_min[2] = (depth - a_radius) * inverseRange;
+					a_max[2] = (depth + a_radius) * inverseRange;
 				} else {
 					a_min[2] = 0.0f;
 					a_max[2] = 0.0f;
 				}
-				// x from the points a radius along the right axis (column 2), y along the up axis (column 1). A point behind the epsilon gives
-				// the whole range.
-				const auto w = [&](float a_x, float a_y, float a_z) { return ((a_y * m[3][1] + a_x * m[3][0]) + a_z * m[3][2]) + m[3][3]; };
-				const auto row = [&](std::uint32_t a_row, float a_x, float a_y, float a_z) {
-					return ((a_y * m[a_row][1] + a_x * m[a_row][0]) + a_z * m[a_row][2]) + m[a_row][3];
+				// x from the points a radius along the right axis (column 2), y along the up axis (column 1). A point behind the epsilon gives the whole
+				// range.
+				const auto project = [&](std::uint32_t a_row, std::uint32_t a_column, float a_reach, float& a_out) {
+					const float x = a_centre.x + a_reach * r[0][a_column];
+					const float y = a_centre.y + a_reach * r[1][a_column];
+					const float z = a_centre.z + a_reach * r[2][a_column];
+					const auto row = [&](std::uint32_t a_index) { return ((y * m[a_index][1] + x * m[a_index][0]) + z * m[a_index][2]) + m[a_index][3]; };
+					const float w = row(3);
+					if (w <= a_epsilon)
+						return false;
+					a_out = row(a_row) / w;
+					return true;
 				};
-				bool projected = false;
-				do {
-					const float rx = radius * r[0][2], ry = radius * r[1][2], rz = radius * r[2][2];
-					float ax = px - rx, ay = py - ry, az = pz - rz;
-					float wa = w(ax, ay, az);
-					if (wa <= a_epsilon)
-						break;
-					a_min[0] = row(0, ax, ay, az) / wa;
-					ax = px + rx;
-					ay = py + ry;
-					az = pz + rz;
-					wa = w(ax, ay, az);
-					if (wa <= a_epsilon)
-						break;
-					a_max[0] = row(0, ax, ay, az) / wa;
-					const float ux = radius * r[0][1], uy = radius * r[1][1], uz = radius * r[2][1];
-					ax = px - ux;
-					ay = py - uy;
-					az = pz - uz;
-					wa = w(ax, ay, az);
-					if (wa <= a_epsilon)
-						break;
-					a_min[1] = row(1, ax, ay, az) / wa;
-					ax = px + ux;
-					ay = py + uy;
-					az = pz + uz;
-					wa = w(ax, ay, az);
-					if (wa <= a_epsilon)
-						break;
-					a_max[1] = row(1, ax, ay, az) / wa;
-					projected = true;
-				} while (false);
-				if (projected) {
+				if (project(0, 2, -a_radius, a_min[0]) && project(0, 2, a_radius, a_max[0]) && project(1, 1, -a_radius, a_min[1]) && project(1, 1, a_radius, a_max[1])) {
 					ClampAxis(a_min[0], a_max[0], -1.0f);
 					ClampAxis(a_min[1], a_max[1], -1.0f);
 				} else {
@@ -247,7 +212,7 @@ namespace DCLF::Features::Shadows::Native
 				ClampAxis(a_min[2], a_max[2], 0.0f);
 			}
 
-			/** @brief BSShadowDirectionalLight::Accumulate (AE 108488) without its cascade culls: each cascade's index and bit, one count each. */
+			/** @brief BSShadowDirectionalLight::Accumulate (AE 108488) without its cascade culls. */
 			void SunAccumulateBookkeeping(RE::BSShadowLight& a_light, std::uint32_t& a_globalCount)
 			{
 				auto& descriptors = a_light.GetRuntimeData().shadowmapDescriptors;
@@ -272,7 +237,7 @@ namespace DCLF::Features::Shadows::Native
 		a_light.frustrumCull = kCulled;
 		const auto* niLight = a_light.light.get();
 		auto& descriptors = a_light.GetRuntimeData().shadowmapDescriptors;
-		// The engine reads both without a check. A missing one would crash it; here the light stays culled.
+		// The engine would crash on a missing light or descriptor. Here the light stays culled.
 		if (!niLight || descriptors.empty() || (At<std::uint8_t>(niLight, kObjectFlags) & 1))
 			return false;
 		const auto origin = ShadowOrigin(*niLight);
@@ -360,12 +325,13 @@ namespace DCLF::Features::Shadows::Native
 		if (!count || data.shadowmapDescriptors.empty() || !data.shadowmapDescriptors[0].camera)
 			return;
 		// The engine does not bound the count by the four descriptors.
-		const std::uint32_t focusCount = count < std::size(data.focusShadowmapDescriptors) ? count : static_cast<std::uint32_t>(std::size(data.focusShadowmapDescriptors));
+		const std::uint32_t focusCount = std::min(count, static_cast<std::uint32_t>(std::size(data.focusShadowmapDescriptors)));
 		for (std::uint32_t i = 0; i < focusCount; ++i) {
-			// The light's first camera's local axes, read again for each target: view direction (column 0) and up (column 1).
+			// View direction (column 0) and up (column 1), read again for each target.
 			const auto& m = data.shadowmapDescriptors[0].camera->local.rotate.entry;
-			const float m00 = m[0][0], m10 = m[1][0], m20 = m[2][0];
-			const float m01 = m[0][1], m11 = m[1][1], m21 = m[2][1];
+			const RE::NiPoint3 view{ m[0][0], m[1][0], m[2][0] };
+			const RE::NiPoint3 up{ m[0][1], m[1][1], m[2][1] };
+			const RE::NiPoint3 right = view.Cross(up);
 			auto& descriptor = data.focusShadowmapDescriptors[i];
 			if (!descriptor.camera)
 				descriptor.camera.reset(EngineCameras::NewCamera());  // the engine sets no context around this one
@@ -374,25 +340,13 @@ namespace DCLF::Features::Shadows::Native
 			if (!camera || !target)
 				continue;
 			const float radius = At<float>(target, kWorldBoundRadius);
-			const float* boundCentre = &At<float>(target, kWorldBoundCentre);
-			camera->local.translate.x = boundCentre[0] - m00 * radius * 1.1f;
-			camera->local.translate.y = boundCentre[1] - m10 * radius * 1.1f;
-			camera->local.translate.z = boundCentre[2] - m20 * radius * 1.1f;
-			// The third axis is the cross product of the first two.
-			const float c0 = m21 * m10 - m11 * m20;
-			const float c1 = m20 * m01 - m00 * m21;
-			const float c2 = m11 * m00 - m01 * m10;
-			auto& r = camera->local.rotate.entry;
-			r[0][0] = m00;
-			r[0][1] = m01;
-			r[0][2] = c0;
-			r[1][0] = m10;
-			r[1][1] = m11;
-			r[1][2] = c1;
-			r[2][0] = m20;
-			r[2][1] = m21;
-			r[2][2] = c2;
-			// An orthographic box around the target's bound.
+			camera->local.translate = At<RE::NiPoint3>(target, kWorldBoundCentre) - view * radius * 1.1f;
+			for (std::uint32_t row = 0; row < 3; ++row) {
+				auto& r = camera->local.rotate.entry[row];
+				r[0] = view[row];
+				r[1] = up[row];
+				r[2] = right[row];
+			}
 			RE::NiFrustum frustum = CameraData(*camera).viewFrustum;
 			frustum.bOrtho = true;
 			frustum.fNear = radius * 0.1f;
@@ -403,26 +357,19 @@ namespace DCLF::Features::Shadows::Native
 			frustum.fTop = radius;
 			EngineCameras::SetViewFrustum(*camera, frustum);
 			// The port shrinks with the target's distance from the world camera: 50 * 2^t texels, t falling from 4 to 0 over the falloff distance.
-			const auto& targetPosition = target->world.translate;
-			const float dx = targetPosition.x - a_worldCamera.world.translate.x;
-			const float dy = targetPosition.y - a_worldCamera.world.translate.y;
-			const float dz = targetPosition.z - a_worldCamera.world.translate.z;
+			const RE::NiPoint3 offset = target->world.translate - a_worldCamera.world.translate;
 			const float falloff = FocusDistance();
-			float t = (falloff * 4.0f - std::sqrt((dy * dy + dx * dx) + dz * dz)) / falloff;
+			float t = (falloff * 4.0f - std::sqrt((offset.y * offset.y + offset.x * offset.x) + offset.z * offset.z)) / falloff;
 			if (!(t >= 0.0f))
 				t = 0.0f;
 			const float texels = std::pow(2.0f, t) * 50.0f;
 			const std::uint32_t mapSize = FocusMapSize();
-			std::uint32_t size = static_cast<std::uint32_t>(static_cast<std::int64_t>(texels));
-			if (mapSize < size)
-				size = mapSize;
+			const std::uint32_t size = std::min(static_cast<std::uint32_t>(static_cast<std::int64_t>(texels)), mapSize);
 			At<std::uint32_t>(&descriptor, kDescriptorPortLeft) = 0;
 			At<std::uint32_t>(&descriptor, kDescriptorPortRight) = size;
 			At<std::uint32_t>(&descriptor, kDescriptorPortBottom) = 0;
 			At<std::uint32_t>(&descriptor, kDescriptorPortTop) = size;
-			float fraction = texels / static_cast<float>(mapSize);
-			if (fraction > 1.0f)
-				fraction = 1.0f;
+			const float fraction = std::min(texels / static_cast<float>(mapSize), 1.0f);
 			const float port[4] = { 0.0f, fraction, fraction, 0.0f };  // left, right, top, bottom
 			std::memcpy(&At<float>(camera, kCameraPort), port, sizeof(port));
 			UpdateNode(*camera);
@@ -437,19 +384,15 @@ namespace DCLF::Features::Shadows::Native
 			return;
 		const auto& position = niLight->world.translate;
 		const float radius = LightRadius(*niLight);
-		const float dx = position.x - a_worldCamera.world.translate.x;
-		const float dy = position.y - a_worldCamera.world.translate.y;
-		const float dz = position.z - a_worldCamera.world.translate.z;
-		const float distance = std::sqrt((dx * dx + dy * dy) + dz * dz);
-		// z of the bounds is never read here, as in the engine.
+		const RE::NiPoint3 offset = position - a_worldCamera.world.translate;
+		const float distance = std::sqrt((offset.x * offset.x + offset.y * offset.y) + offset.z * offset.z);
 		float boundsMin[3]{}, boundsMax[3]{};
 		if (distance >= radius + CameraData(a_worldCamera).viewFrustum.fNear) {
 			// The sphere moved toward the camera by its radius, so its silhouette projects whole.
 			const float inverse = 1.0f / distance;
-			const float sphere[4] = { position.x - dx * radius * inverse, position.y - dy * radius * inverse, position.z - dz * radius * inverse, radius };
-			ProjectSphere(a_worldCamera, sphere, boundsMin, boundsMax, 1e-5f);
+			ProjectSphere(a_worldCamera, position - offset * radius * inverse, radius, boundsMin, boundsMax, 1e-5f);
 		} else {
-			// The camera is inside the sphere: the whole screen.
+			// Inside the sphere: the whole screen.
 			CameraInsideMask() |= 1u << (a_shadowLightCount & 0x1F);
 			boundsMin[0] = boundsMin[1] = -1.0f;
 			boundsMax[0] = boundsMax[1] = 1.0f;
@@ -475,11 +418,10 @@ namespace DCLF::Features::Shadows::Native
 	{
 		using namespace LocalCamerasImpl;
 		auto& descriptors = a_light.GetRuntimeData().shadowmapDescriptors;
-		const std::uint32_t available = static_cast<std::uint32_t>(descriptors.size());
-		const std::uint32_t count = a_light.shadowMapCount < available ? a_light.shadowMapCount : available;
+		const std::uint32_t count = std::min<std::uint32_t>(a_light.shadowMapCount, descriptors.size());
 		const auto kind = KindOf(a_light);
-		// The paraboloid's back hemisphere shares the front's slice, and the cascades after the first own no slice from the free mask:
-		// both only drop their target before BSShadowLight's.
+		// The paraboloid's back hemisphere shares the front's slice, and the cascades after the first have none from the free mask, so those only
+		// drop their target.
 		if (kind == Kind::Parabolic && a_light.shadowMapCount == 2 && descriptors.size() >= 2)
 			descriptors[1].renderTarget = RE::RENDER_TARGETS_DEPTHSTENCIL::kNONE;
 		if (kind == Kind::Directional)

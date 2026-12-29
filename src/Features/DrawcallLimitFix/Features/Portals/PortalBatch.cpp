@@ -1,6 +1,5 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBatch.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalContext.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/PassContext.h"
@@ -13,11 +12,8 @@ namespace DCLF::Features::Portals
 {
 	void RegisterBatch(org::RenderGraph& a_graph, const Batch& a_batch)
 	{
-		const auto add = [&](const char* suffix, const Draws::Versioned& buffer) {
-			Draws::Register(a_graph, org::ResourceIdentifier(a_batch.name + suffix), buffer);
-		};
-		add("-queries", a_batch.queries);
-		add("-results", a_batch.results);
+		Draws::Register(a_graph, org::ResourceIdentifier(a_batch.name + "-queries"), a_batch.queries);
+		Draws::Register(a_graph, org::ResourceIdentifier(a_batch.name + "-results"), a_batch.results);
 	}
 
 	namespace
@@ -35,12 +31,12 @@ namespace DCLF::Features::Portals
 		auto batch = std::make_shared<Batch>();
 		batch->name = std::move(a_name);
 		batch->program = kBatchProgram.Get();
-		const auto buffer = [&](std::uint32_t stride, const char* suffix, std::uint32_t count) {
-			return Draws::MakeVersioned(a_setup.StructuredBuffer(count, stride, (batch->name + suffix).c_str(), true), { .extent = { 0, stride, stride } });
+		constexpr std::uint32_t kRoots = 4096;
+		const auto buffer = [&](std::uint32_t stride, const char* suffix) {
+			return Draws::MakeVersioned(a_setup.StructuredBuffer(kRoots, stride, (batch->name + suffix).c_str(), true), { .extent = { 0, stride, stride } });
 		};
-		const auto roots = 4096u;
-		batch->queries = buffer(sizeof(DCLF::Portals::Query), "-queries", roots);
-		batch->results = buffer(sizeof(DCLF::Portals::Result), "-results", roots);
+		batch->queries = buffer(sizeof(DCLF::Portals::Query), "-queries");
+		batch->results = buffer(sizeof(DCLF::Portals::Result), "-results");
 		return batch;
 	}
 }

@@ -1,5 +1,3 @@
-// The diagnostic capture's portal history: the rows producers add while the window records, and the portals/ folder's files.
-
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 
 #include "Features/DrawcallLimitFix/Features/Portals/DrawnView.h"
@@ -11,6 +9,7 @@
 #include "Utils/Format.h"
 
 #include <ankerl/unordered_dense.h>
+#include <fmt/ranges.h>
 
 #include <algorithm>
 #include <array>
@@ -31,8 +30,7 @@ namespace DCLF::Features::Portals::History
 		constexpr std::size_t kMaxLightRows = 1 << 16;
 		constexpr std::size_t kMaxLines = 4096;
 		constexpr std::size_t kMaxGraphs = 16;
-		// The program words held, the contexts' and the drawn walks'. Dragonsreach's walk encodes a few thousand; past this a frame's roots
-		// are not evaluated.
+		// The program words held, of contexts and drawn walks. Past it a frame's roots are not evaluated.
 		constexpr std::size_t kMaxContextWords = std::size_t(8) << 20;
 		constexpr std::size_t kTimeline = 256;
 		// roots.txt's lines per section, and the runs listed per root.
@@ -87,7 +85,6 @@ namespace DCLF::Features::Portals::History
 		std::uint64_t timelineTotal = 0;
 		std::chrono::steady_clock::time_point timelineStart;
 
-		/** @brief Runs a_add on the recording under the lock, when a window records. */
 		template <class F>
 		void WithRecording(F&& a_add)
 		{
@@ -96,14 +93,19 @@ namespace DCLF::Features::Portals::History
 				a_add(*current);
 		}
 
+		/** @brief Adds a_row, or counts it in a_dropped past a_max rows. */
+		template <class T>
+		void AddCapped(std::vector<T>& a_rows, std::size_t a_max, std::size_t& a_dropped, std::type_identity_t<T> a_row)
+		{
+			if (a_rows.size() < a_max)
+				a_rows.push_back(std::move(a_row));
+			else
+				++a_dropped;
+		}
+
 		std::string RoomList(const std::vector<std::int32_t>& a_rooms)
 		{
-			if (a_rooms.empty())
-				return "-";
-			std::string out;
-			for (const auto room : a_rooms)
-				out += fmt::format("{}{}", out.empty() ? "" : ";", room);
-			return out;
+			return a_rooms.empty() ? "-" : fmt::format("{}", fmt::join(a_rooms, ";"));
 		}
 
 		std::vector<std::int32_t> Sorted(std::vector<std::int32_t> a_rooms)
@@ -164,7 +166,6 @@ namespace DCLF::Features::Portals::History
 			return out;
 		}
 
-		/** @brief What one root's test gave in one frame where its bound was in the drawn view. */
 		enum class Cull : std::uint8_t
 		{
 			Visible,
@@ -175,12 +176,11 @@ namespace DCLF::Features::Portals::History
 			Count
 		};
 
-		/** @brief Answers while in the drawn view. */
 		struct Tally
 		{
 			std::array<std::uint32_t, static_cast<std::size_t>(Cull::Count)> answers{};
 			std::uint32_t inView = 0;
-			// Where the game camera's walk (the context's words) and the drawn camera's disagree: the game's culls it, or the drawn's.
+			// Culled by the game camera's walk (the context's words) only, or by the drawn camera's only.
 			std::uint32_t gameOnly = 0, drawnOnly = 0;
 
 			void Add(Cull a_cull)
@@ -211,7 +211,6 @@ namespace DCLF::Features::Portals::History
 			Tally tally;
 			std::vector<Run> runs;  // consecutive frames with the same answer, in the drawn view only
 			std::size_t runsLeftOut = 0;
-			bool flipped = false;  // visible in one frame and culled in another while in the drawn view
 		};
 
 		struct ViewCounts
@@ -221,7 +220,7 @@ namespace DCLF::Features::Portals::History
 			Tally tally;
 		};
 
-		/** @brief Tests every root against each frame's programs and drawn view. Fills a_counts per view row and a_tracks per root. */
+		/** @brief Tests every root against each frame's programs and drawn view. */
 		void EvaluateRoots(const Recording& a_r, std::vector<ViewCounts>& a_counts, std::vector<RootTrack>& a_tracks)
 		{
 			a_counts.assign(a_r.views.size(), {});
@@ -246,13 +245,8 @@ namespace DCLF::Features::Portals::History
 				}
 				counts.evaluated = true;
 				ShadowCameras::Planes drawn;
-				RE::NiTransform world;
-				world.rotate = view.rotation;
-				world.translate = { view.eye[0], view.eye[1], view.eye[2] };
-				world.scale = 1.0f;
-				ShadowCameras::FrustumPlanes(view.frustum, world, drawn);
-				// The words the frame's upload carried: the drawn camera's walk, else the context's. The context's are the game
-				// camera's walk, the replay a drawn walk is checked against.
+				ShadowCameras::FrustumPlanes(view.frustum, ::DCLF::Portals::CameraWorld(view.rotation, { view.eye[0], view.eye[1], view.eye[2] }), drawn);
+				// The frame uploaded the drawn camera's walk, or without one the context's (the game camera's walk).
 				const std::span<const std::uint32_t> game(context->second->programs);
 				const std::span<const std::uint32_t> words = view.drawn ? std::span<const std::uint32_t>(view.drawn->words) : game;
 				for (std::size_t i = 0; i < a_r.roots.size(); ++i) {
@@ -310,8 +304,6 @@ namespace DCLF::Features::Portals::History
 						++track.runsLeftOut;
 				}
 			}
-			for (auto& track : a_tracks)
-				track.flipped = track.tally.Of(Cull::Visible) && track.tally.Of(Cull::Visible) < track.tally.inView;
 		}
 
 		std::string ViewsCsv(const Recording& a_r, const std::vector<ViewCounts>& a_counts)
@@ -396,33 +388,20 @@ namespace DCLF::Features::Portals::History
 				out += "No roots: no full judge ran after the window's portal dump (portals.txt says why).\n";
 				return out;
 			}
-			std::vector<std::size_t> viewPlane, flipped, gameOnly, drawnOnly;
-			for (std::size_t i = 0; i < a_tracks.size(); ++i) {
-				if (a_tracks[i].tally.Of(Cull::ViewPlane))
-					viewPlane.push_back(i);
-				if (a_tracks[i].flipped)
-					flipped.push_back(i);
-				if (a_tracks[i].tally.gameOnly)
-					gameOnly.push_back(i);
-				if (a_tracks[i].tally.drawnOnly)
-					drawnOnly.push_back(i);
-			}
-			const auto section = [&](std::string_view a_title, const std::vector<std::size_t>& a_roots) {
-				out += fmt::format("\n[{}: {} roots]\n", a_title, a_roots.size());
-				std::size_t lines = 0;
-				for (const auto i : a_roots) {
-					if (lines++ >= kMaxRootLines) {
-						out += fmt::format("... {} more roots\n", a_roots.size() - kMaxRootLines);
-						break;
-					}
-					out += RootLine(a_r.roots[i], a_tracks[i]) + '\n';
-				}
+			const auto section = [&](std::string_view a_title, auto&& a_listed) {
+				std::string lines;
+				std::size_t roots = 0;
+				for (std::size_t i = 0; i < a_tracks.size(); ++i)
+					if (a_listed(a_tracks[i].tally) && roots++ < kMaxRootLines)
+						lines += RootLine(a_r.roots[i], a_tracks[i]) + '\n';
+				out += fmt::format("\n[{}: {} roots]\n{}", a_title, roots, lines);
+				if (roots > kMaxRootLines)
+					out += fmt::format("... {} more roots\n", roots - kMaxRootLines);
 			};
-			section("culled by the walk's view planes while in the drawn view", viewPlane);
-			section("visible in some frames and culled in others while in the drawn view", flipped);
-			section("replay: culled by the game camera's walk, visible by the drawn camera's, while in the drawn view", gameOnly);
-			section("replay: culled by the drawn camera's walk, visible by the game camera's, while in the drawn view", drawnOnly);
-			// Per room: the roots in the drawn view, and how often its program culled them.
+			section("culled by the walk's view planes while in the drawn view", [](const Tally& t) { return t.Of(Cull::ViewPlane) != 0; });
+			section("visible in some frames and culled in others while in the drawn view", [](const Tally& t) { return t.Of(Cull::Visible) && t.Of(Cull::Visible) < t.inView; });
+			section("replay: culled by the game camera's walk, visible by the drawn camera's, while in the drawn view", [](const Tally& t) { return t.gameOnly != 0; });
+			section("replay: culled by the drawn camera's walk, visible by the game camera's, while in the drawn view", [](const Tally& t) { return t.drawnOnly != 0; });
 			struct RoomTotal
 			{
 				std::uint32_t roots = 0;
@@ -451,8 +430,6 @@ namespace DCLF::Features::Portals::History
 				"holding_rooms,engine_portals,slot,mask,flags\n";
 			auto it = std::back_inserter(out);
 			for (const auto& l : a_r.lights) {
-				// The flags: what a reader looks for. STALE: a kept strict light's engine rooms are not its walk's (Light Limit Fix gates it by
-				// the engine's). PLACE-DIFFERS: CS's placement left rooms that are not the walk's. NOT-HOLDING: no engine room holds it.
 				std::string flags;
 				const bool walked = l.walk == PortalViews::kLightWalked || l.walk == PortalViews::kLightBounds;
 				const auto engine = Sorted(l.engine), walk = Sorted(l.walked);
@@ -461,7 +438,7 @@ namespace DCLF::Features::Portals::History
 					flags += " ENGINE-DIFFERS";
 				if (walked && std::string_view(l.verdict).starts_with("kept") && finalRooms != walk)
 					flags += " STALE";
-				if (l.placedSet && Sorted(l.placed) != walk && walked)
+				if (l.placedSet && walked && finalRooms != walk)
 					flags += " PLACE-DIFFERS";
 				if (!l.holding.empty() && !Shares(l.holding, finalRooms))
 					flags += " NOT-HOLDING";
@@ -494,8 +471,8 @@ namespace DCLF::Features::Portals::History
 				"render_frame,cache_frame,inputs_snapshot,light,type,outcome,claims,target,engine_slice,cache_slice,map_radius,lookup_radius,"
 				"tracked_radius,depth_bias,lookup_error,tracked_error,flags\n";
 			auto it = std::back_inserter(out);
-			// The depth error at the light's radius when a lookup divides by a_radius instead of the map's, in bias units: past 1 the
-			// lookup shadows the surface itself (a smaller radius) or loses the shadow (a larger one) before the radius is reached.
+			// The depth error at the light's radius when a lookup divides by a_radius instead of the map's, in bias units. Past 1 a smaller
+			// radius shadows the surface itself and a larger one loses the shadow.
 			const auto error = [](const LocalShadowRow& a_row, float a_radius) {
 				if (a_row.mapRadius <= 0.0f || a_radius <= 0.0f || a_row.depthBias <= 0.0f)
 					return 0.0f;
@@ -613,7 +590,7 @@ namespace DCLF::Features::Portals::History
 
 	std::shared_ptr<Recording> Take()
 	{
-		Detail::recording.store(false, std::memory_order_release);
+		End();
 		std::shared_ptr<Recording> taken;
 		{
 			std::lock_guard lock(mutex);
@@ -630,7 +607,7 @@ namespace DCLF::Features::Portals::History
 
 	void Cancel()
 	{
-		Detail::recording.store(false, std::memory_order_release);
+		End();
 		std::lock_guard lock(mutex);
 		current.reset();
 	}
@@ -654,7 +631,6 @@ namespace DCLF::Features::Portals::History
 		files.emplace_back("strict-lights.txt", StrictText(a_r));
 		files.emplace_back("shadow-picks.csv", PicksCsv(a_r));
 		files.emplace_back("local-shadows.csv", LocalShadowsCsv(a_r));
-		// The contexts are not needed past this.
 		a_r.contexts.clear();
 		return files;
 	}
@@ -669,7 +645,7 @@ namespace DCLF::Features::Portals::History
 			if (a_context && !a_r.contexts.contains(a_row.generation)) {
 				if (a_r.contextWords + a_context->programs.size() <= kMaxContextWords) {
 					a_r.contextWords += a_context->programs.size();
-					// Without its graph copy, which is far bigger than the words and not read here.
+					// Without its graph copy, which is large and not read here.
 					auto held = std::make_shared<::DCLF::Portals::Context>(*a_context);
 					held->graph = nullptr;
 					a_r.contexts.emplace(a_row.generation, std::move(held));
@@ -682,22 +658,12 @@ namespace DCLF::Features::Portals::History
 
 	void NoteGraph(std::string a_text)
 	{
-		WithRecording([&](Recording& a_r) {
-			if (a_r.graphs.size() < kMaxGraphs)
-				a_r.graphs.push_back(std::move(a_text));
-			else
-				++a_r.graphsDropped;
-		});
+		WithRecording([&](Recording& a_r) { AddCapped(a_r.graphs, kMaxGraphs, a_r.graphsDropped, std::move(a_text)); });
 	}
 
 	void NoteBoundChange(std::string a_line)
 	{
-		WithRecording([&](Recording& a_r) {
-			if (a_r.boundChanges.size() < kMaxLines)
-				a_r.boundChanges.push_back(std::move(a_line));
-			else
-				++a_r.boundChangesDropped;
-		});
+		WithRecording([&](Recording& a_r) { AddCapped(a_r.boundChanges, kMaxLines, a_r.boundChangesDropped, std::move(a_line)); });
 	}
 
 	void NoteTimeline(std::uint32_t a_sceneFrame, std::string a_line)
@@ -738,47 +704,31 @@ namespace DCLF::Features::Portals::History
 				return;
 			}
 			// Its roots are not evaluated, so the words are not needed.
-			auto drawn = std::make_shared<::DCLF::Portals::DrawnWalk>();
-			drawn->generation = view.drawn->generation;
-			drawn->reached = view.drawn->reached;
-			drawn->unbound = view.drawn->unbound;
-			drawn->ms = view.drawn->ms;
-			view.drawn = std::move(drawn);
+			const auto& drawn = *view.drawn;
+			view.drawn = std::make_shared<::DCLF::Portals::DrawnWalk>(
+				::DCLF::Portals::DrawnWalk{ .generation = drawn.generation, .reached = drawn.reached, .unbound = drawn.unbound, .ms = drawn.ms });
 		});
 	}
 
 	void NoteShadowPicks(std::uint64_t a_renderFrame, std::uint32_t a_sceneFrame, std::string_view a_source, std::span<const ShadowPick> a_picks)
 	{
 		WithRecording([&](Recording& a_r) {
-			if (a_r.picks.size() >= kMaxFrames) {
-				++a_r.dropped;
-				return;
-			}
-			a_r.picks.push_back({ a_renderFrame, a_sceneFrame, std::string(a_source), { a_picks.begin(), a_picks.end() } });
+			AddCapped(a_r.picks, kMaxFrames, a_r.dropped, { a_renderFrame, a_sceneFrame, std::string(a_source), { a_picks.begin(), a_picks.end() } });
 		});
 	}
 
 	void NoteLocalShadows(std::uint64_t a_renderFrame, std::uint32_t a_cacheFrame, std::uint64_t a_inputs, std::span<const LocalShadowRow> a_rows)
 	{
 		WithRecording([&](Recording& a_r) {
-			if (a_r.localShadows.size() >= kMaxFrames) {
-				++a_r.dropped;
-				return;
-			}
-			a_r.localShadows.push_back({ a_renderFrame, a_cacheFrame, a_inputs, { a_rows.begin(), a_rows.end() } });
+			AddCapped(a_r.localShadows, kMaxFrames, a_r.dropped, { a_renderFrame, a_cacheFrame, a_inputs, { a_rows.begin(), a_rows.end() } });
 		});
 	}
 
 	void NoteSelection(std::vector<LightRow> a_rows)
 	{
 		WithRecording([&](Recording& a_r) {
-			for (auto& row : a_rows) {
-				if (a_r.lights.size() >= kMaxLightRows) {
-					++a_r.lightsDropped;
-					continue;
-				}
-				a_r.lights.push_back(std::move(row));
-			}
+			for (auto& row : a_rows)
+				AddCapped(a_r.lights, kMaxLightRows, a_r.lightsDropped, std::move(row));
 		});
 	}
 
