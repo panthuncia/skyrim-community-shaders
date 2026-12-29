@@ -43,9 +43,9 @@ void Effects11::NoteSettingsWrite()
 	// Writers come from the render, menu and cs-test threads. Under the lock the last write is of the newest settings.
 	static std::mutex s_mutex;
 	const std::lock_guard lock(s_mutex);
-	const auto isOn = [](const char* a_key, const char* a_category) { return SettingManager::GetSingleton().GetValue<bool>(a_key, a_category); };
+	const auto isOn = [](SettingName a_key, SettingName a_category) { return SettingManager::GetSingleton().GetValue<bool>(a_key, a_category); };
 	// With Effects11 off nothing draws the rays, so their textures are not kept.
-	const auto bit = [&, on = isOn("UseEffect", "GLOBAL")](const char* a_key, std::uint32_t a_bit) { return on && isOn(a_key, "EFFECT") ? a_bit : 0u; };
+	const auto bit = [&, on = isOn("UseEffect", "GLOBAL")](SettingName a_key, std::uint32_t a_bit) { return on && isOn(a_key, "EFFECT") ? a_bit : 0u; };
 	raysToggles = bit("EnableVolumetricRays", kVolumetricRaysBit) | bit("EnableSunRays", kSunRaysBit) | bit("EnableMoonRays", kMoonRaysBit);
 }
 
@@ -146,7 +146,7 @@ namespace
 void Effects11::UpdateSkyScattering(PerFrame& a_data)
 {
 	auto& settingManager = SettingManager::GetSingleton();
-	auto timeOfDay = [&](const char* a_key, const char* a_category = "SKYSCATTERING") {
+	auto timeOfDay = [&](SettingName a_key, SettingName a_category = "SKYSCATTERING") {
 		return settingManager.GetInterpolatedTimeOfDayValue(a_key, a_category);
 	};
 
@@ -605,14 +605,14 @@ RE::NiColor F3ToNi(float3 color)
 }
 
 /** @brief A time-of-day setting moved from its interpolated value towards its Night value by nightWeight. */
-static float GetNightWeightedValue(SettingManager& settingManager, std::string_view key, std::string_view category, float nightWeight)
+static float GetNightWeightedValue(SettingManager& settingManager, SettingName key, SettingName category, float nightWeight)
 {
 	const float value = settingManager.GetInterpolatedTimeOfDayValue(key, category);
 	return nightWeight > 0.0f ? std::lerp(value, settingManager.GetValue<TimeOfDayValue>(key, category)[TimeOfDayValue::Night], nightWeight) : value;
 }
 
 /** @brief Colour counterpart of GetNightWeightedValue. */
-static float3 GetNightWeightedColor(SettingManager& settingManager, std::string_view key, std::string_view category, float nightWeight)
+static float3 GetNightWeightedColor(SettingManager& settingManager, SettingName key, SettingName category, float nightWeight)
 {
 	const float3 value = settingManager.GetInterpolatedColorTimeOfDayValue(key, category);
 	return nightWeight > 0.0f ? float3::Lerp(value, settingManager.GetValue<ColorTimeOfDayValue>(key, category)[ColorTimeOfDayValue::Night], nightWeight) : value;
@@ -715,7 +715,7 @@ float3 Effects11::GradeSkyColors(std::span<RE::NiColor, RE::TESWeather::ColorTyp
 
 		// Sky Sync lights from the night sunlight colour once the sun sets, so grade it as night too
 		const float nightWeight = globals::features::skySync.GetLightNightWeight();
-		auto lightingValue = [&](std::string_view key) { return GetNightWeightedValue(settingManager, key, "ENVIRONMENT", nightWeight); };
+		auto lightingValue = [&](SettingName key) { return GetNightWeightedValue(settingManager, key, "ENVIRONMENT", nightWeight); };
 
 		dirLightColorF3 = Curve(dirLightColorF3, lightingValue("DirectLightingCurve"));
 		dirLightColorF3 = Desaturation(dirLightColorF3, lightingValue("DirectLightingDesaturation"));
@@ -790,7 +790,7 @@ float3 Effects11::GradeSkyColors(std::span<RE::NiColor, RE::TESWeather::ColorTyp
 
 			// Sky Sync tints the moons from night colours once the sun sets, so grade them towards night by the same weight
 			const float nightWeight = globals::features::skySync.GetMoonNightWeight();
-			auto moonValue = [&](std::string_view key) { return GetNightWeightedValue(settingManager, key, "SKY", nightWeight); };
+			auto moonValue = [&](SettingName key) { return GetNightWeightedValue(settingManager, key, "SKY", nightWeight); };
 
 			auto moonColorF3 = NiToF3(moonColor);
 
@@ -1232,7 +1232,7 @@ void Effects11::DrawSunRays()
 	static constexpr float shortBlur[5] = { 0.15f, 0.3f, 0.6f, 0.3f, 0.9f };
 	static constexpr float longBlur[5] = { 0.4f, 0.7f, 0.6f, 1.0f, 0.9f };
 	const int qualityIndex = std::clamp(static_cast<int>(std::lround(settingManager.GetValue<float>("Quality", "RAYS"))) + 2, 0, 4);
-	const int type = std::clamp(static_cast<int>(std::lround(settingManager.GetValue<float>(light.isSun ? "Type" : "MoonType", "RAYS"))), 0, 4);
+	const int type = std::clamp(static_cast<int>(std::lround(settingManager.GetValue<float>(light.isSun ? SettingName("Type") : SettingName("MoonType"), "RAYS"))), 0, 4);
 
 	// Each pass's constants, in order: the mask, three blurs and the composite. SunRaysPasses fills in the areas it draws.
 	std::array<SunRaysData, SunRaysPasses::kSunRaysPasses> passes{};
