@@ -30,10 +30,7 @@
 #include <unordered_map>
 #include <vector>
 
-/**
-* @brief Shared by the engine target set's files (EngineTargetSet.cpp and EngineTarget*.cpp): its records and state, the engine's
-* fields, and the helpers more than one of them uses. Only those files include it.
-*/
+/** @brief Shared by the engine target set's files. Only those include it. */
 namespace RenderGraph::Engine::Targets
 {
 	namespace detail
@@ -49,16 +46,13 @@ namespace RenderGraph::Engine::Targets
 		inline constexpr std::uint32_t kMain = RT::kMAIN;
 		inline constexpr std::uint32_t kNoiseVolume = RE::RENDER_TARGETS_3D::kVOLUMETRIC_LIGHTING_NOISE;
 
-		// --- The targets nothing uses. They have no memory. ---
-
-		/** @brief A render target kept without memory, and why nothing uses it. */
+		/** @brief A render target nothing uses, which has no memory. */
 		struct UnbackedColour
 		{
 			std::uint32_t target;
 			const char* users;  // who would use it, and what they use instead
 		};
 
-		// Every target not listed is backed.
 		inline constexpr std::array kUnbackedColours{
 			UnbackedColour{ RT::kSAO, "none: the image-space port draws SAO into ImageSpace::SAO" },
 			UnbackedColour{ RT::kSAO_RAWAO, "none: the raw AO history is ImageSpace::SAORawAO0/1" },
@@ -83,17 +77,15 @@ namespace RenderGraph::Engine::Targets
 		// The volumetric lighting accumulation volumes (RENDER_TARGETS_3D 0 and 1).
 		inline constexpr const char* kUnbackedVolume = "none: the volumetric lighting port draws VolumetricLighting::Volume";
 
-		/** @brief Whether a_index is a volumetric lighting accumulation volume, which has no memory. */
+		/** @brief The volumetric lighting accumulation volumes. */
 		bool UnbackedVolume(std::uint32_t a_index);
 
-		// --- Fields ---
-
-		/** @brief One engine field: the current version's object behind it, the handle the field holds, and what the handle reports. */
+		/** @brief One engine field. */
 		template <class T, class D>
 		struct FieldObject
 		{
-			winrt::com_ptr<T> object;  // null for an unbacked handle
-			winrt::com_ptr<T> handle;  // made once; the field holds it from InstallHandles on
+			winrt::com_ptr<T> object;  // the current version's, null when unbacked
+			winrt::com_ptr<T> handle;  // made once. The field holds it from InstallHandles on
 			D desc{};
 			bool used = false;  // the target has this field
 		};
@@ -117,7 +109,7 @@ namespace RenderGraph::Engine::Targets
 		{
 			RenderTargetProperties props{};
 			bool known = false;
-			bool made = false;  // the engine made it in a set; a planned target is known without it
+			bool made = false;  // the engine made it in a set. A planned target is known without it
 			Mode mode = Mode::Unknown;
 			const UnbackedColour* unbacked = nullptr;
 			DXGI_FORMAT copyFormat = DXGI_FORMAT_UNKNOWN;
@@ -163,7 +155,7 @@ namespace RenderGraph::Engine::Targets
 			UavField uav;
 		};
 
-		/** @brief What the engine keeps of its size in BSGraphics::State. */
+		/** @brief The engine's size in BSGraphics::State. */
 		struct EngineSize
 		{
 			std::uint32_t width = 0;
@@ -172,10 +164,9 @@ namespace RenderGraph::Engine::Targets
 		};
 
 		/**
-		* @brief How the engine sizes one axis of a target, learned from its own set when another plugin sizes the target unlike the
-		* stock engine (HDLocalMap makes the local map full size): the screen's side shifted right, a fixed size, or, when neither gives
-		* every size it was seen at, the proportion it had to the screen the game started with.
-		*/
+		 * @brief How another plugin's change sizes one axis of a target, learned from the engine's set (HDLocalMap makes the local map full size): the
+		 * screen's side shifted right, a fixed size, or, when neither fits, the proportion it had to the screen the game started with.
+		 */
 		struct AxisRule
 		{
 			enum class Kind : std::uint8_t
@@ -188,7 +179,7 @@ namespace RenderGraph::Engine::Targets
 			std::uint32_t value = 0;  // the shift, the fixed size, or the size at a screen side of `screen`
 			std::uint32_t screen = 1;
 
-			/** @brief The size for a screen side of a_side. A proportion is rounded to the nearest texel, so `screen` itself gives `value`. */
+			/** @brief Rounded to the nearest texel, so a proportion gives `value` at `screen`. */
 			std::uint32_t For(std::uint32_t a_side) const
 			{
 				switch (kind) {
@@ -202,7 +193,7 @@ namespace RenderGraph::Engine::Targets
 			}
 		};
 
-		/** @brief A learned size for one target; unset (the stock rule) when learned is false. */
+		/** @brief The stock rule applies unless learned. */
 		struct SizeRule
 		{
 			bool learned = false;
@@ -224,19 +215,18 @@ namespace RenderGraph::Engine::Targets
 			ShapeTable adopted{};  // what the field handles point at
 			EngineSize wanted{};   // the last resize's
 			std::unordered_map<const void*, TargetRef> identify;
-			// The INI values BSShaderRenderTargets::Create sizes targets with (SizesFor). Read at DeclareSet.
+			// The INI values BSShaderRenderTargets::Create sizes targets with (SizesFor).
 			struct SizeSettings
 			{
 				std::uint32_t shadowMaskQuarter = 0;
 				std::uint32_t reflectionDivider = 0;
 				Extent2D screenshot{}, screenshotWide{};
-				// Targets the engine's set sizes unlike the stock rules, learned at DeclareSet (CheckSizes).
+				// By CheckSizes.
 				std::array<SizeRule, kColourSlots> colourRules{};
 				std::array<SizeRule, kDepthSlots> depthRules{};
 			} sizeSettings;
 		};
 
-		/** @brief The set's state. Never destroyed. */
 		SetState& Set();
 
 		extern std::atomic<bool> g_declared;
@@ -276,7 +266,6 @@ namespace RenderGraph::Engine::Targets
 			}
 		}
 
-		/** @brief The field takes its own reference to a_object. */
 		template <class T>
 		void PutField(T*& a_field, T* a_object)
 		{
@@ -284,8 +273,6 @@ namespace RenderGraph::Engine::Targets
 				a_object->AddRef();
 			a_field = a_object;
 		}
-
-		// --- Formats, descriptions, shapes and the engine's size (EngineTargetShapes.cpp) ---
 
 		DxgiFormats::DepthFormats FormatsOf(const DepthStencilTargetProperties& a_props);
 		DXGI_FORMAT SwapChainFormat();
@@ -300,14 +287,12 @@ namespace RenderGraph::Engine::Targets
 		void RaiseShapeVariables(const ShapeTable& a_table, const Extent2D& a_display);
 		void RaiseFromFields();
 
-		// --- Objects and handles (EngineTargetObjects.cpp) ---
-
 		HRESULT DeviceView(ID3D11Resource* a_resource, const D3D11_RENDER_TARGET_VIEW_DESC& a_desc, winrt::com_ptr<ID3D11RenderTargetView>& a_out);
 		HRESULT DeviceView(ID3D11Resource* a_resource, const D3D11_SHADER_RESOURCE_VIEW_DESC& a_desc, winrt::com_ptr<ID3D11ShaderResourceView>& a_out);
 		HRESULT DeviceView(ID3D11Resource* a_resource, const D3D11_UNORDERED_ACCESS_VIEW_DESC& a_desc, winrt::com_ptr<ID3D11UnorderedAccessView>& a_out);
 		HRESULT DeviceView(ID3D11Resource* a_resource, const D3D11_DEPTH_STENCIL_VIEW_DESC& a_desc, winrt::com_ptr<ID3D11DepthStencilView>& a_out);
 
-		/** @brief A view of a_resource, or none over nothing (an unbacked handle). Fatal when it can't be made. */
+		/** @brief A view of a_resource, or none when that is null (an unbacked target). Fatal when it can't be made. */
 		template <class T, class D>
 		void MakeView(FieldObject<T, D>& a_field, ID3D11Resource* a_resource, const D& a_desc, const std::string& a_name)
 		{
@@ -321,7 +306,7 @@ namespace RenderGraph::Engine::Targets
 			Util::SetResourceName(a_field.object.get(), "%s", a_name.c_str());
 		}
 
-		/** @brief A declared twin's own object for the field. Its description is the object's. */
+		/** @brief A declared twin's own object for the field. */
 		template <class T, class D>
 		void TakeObject(FieldObject<T, D>& a_field, T* a_object, const std::string& a_name)
 		{
@@ -349,7 +334,7 @@ namespace RenderGraph::Engine::Targets
 		void MakeHandle(TextureField& a_field, const std::string& a_name, const std::shared_ptr<org::Resource>& a_graph);
 		void MakeHandle(VolumeField& a_field, const std::string& a_name, const std::shared_ptr<org::Resource>& a_graph);
 
-		/** @brief A view handle answers GetResource with a_texture, the field's texture handle. */
+		/** @brief The handle answers GetResource with a_texture. */
 		template <class T, class D>
 		void MakeHandle(FieldObject<T, D>& a_field, ID3D11Resource* a_texture, const std::string& a_name, const std::shared_ptr<org::Resource>& a_graph)
 		{
@@ -358,10 +343,7 @@ namespace RenderGraph::Engine::Targets
 			a_field.handle = TripwireView(a_texture, a_field.desc, HandleOptions(a_name, a_graph), a_field.object.get());
 		}
 
-		/**
-		* @brief Before the handles exist, the field holds the version's own object (or the unbacked handle, which has none).
-		* DeclareSet installs the handles right after.
-		*/
+		/** @brief Before InstallHandles, the field holds the version's own object, or the unbacked texture's handle. */
 		template <class T, class D>
 		void PutObject(T*& a_field, FieldObject<T, D>& a_object, const std::string& a_name, const std::shared_ptr<org::Resource>& a_graph)
 		{
@@ -387,7 +369,7 @@ namespace RenderGraph::Engine::Targets
 			PutField(a_field, a_object.handle.get());
 		}
 
-		/** @brief The engine's fields are typed as REX::W32 twins of the D3D11 interfaces; these take them as what they hold. */
+		/** @brief The engine's fields are typed as REX::W32 twins of the D3D11 interfaces. */
 		template <class W, class T, class D>
 			requires(!std::is_base_of_v<IUnknown, W>)
 		void PutObject(W*& a_field, FieldObject<T, D>& a_object, const std::string& a_name, const std::shared_ptr<org::Resource>& a_graph)
@@ -405,15 +387,13 @@ namespace RenderGraph::Engine::Targets
 		void FillVolume(std::uint32_t a_index);
 		void OnVersionsAdopted();
 
-		// --- The engine's sizes (EngineTargetSizes.cpp) ---
-
 		inline constexpr std::uint32_t kLuminanceFirst = RT::kHDR_DOWNSAMPLE0;
 		inline constexpr std::uint32_t kLuminanceLast = RT::kHDR_DOWNSAMPLE13;
 		inline constexpr std::uint32_t kSaoCameraZ = RT::kSAO_CAMERAZ;
 		inline constexpr std::uint32_t kSaoMipFirst = RT::kSAO_CAMERAZ_MIP_LEVEL_0;
 		inline constexpr std::uint32_t kSaoMipCount = 12;
 
-		/** @brief The extents one run of the engine's set made, caught by the create detours while CheckSizes probes (Probing). */
+		/** @brief The extents one run of the engine's set made, caught by the create detours while CheckSizes probes. */
 		struct ProbeSet
 		{
 			std::array<Extent2D, kColourSlots> colours{};
@@ -428,9 +408,7 @@ namespace RenderGraph::Engine::Targets
 		SetState::SizeSettings ReadSizeSettings();
 		void CheckSizes(const Extent2D& a_first);
 
-		// --- The create detours (EngineTargetDetours.cpp) and the declaration (EngineTargetDeclare.cpp) ---
-
-		/** @brief Fatal unless a depth target's slice count fits the record's view arrays (1 to kMaxDepthSlices). */
+		/** @brief Fatal unless the slices fit the record's view arrays. */
 		void CheckDepthSlices(std::uint32_t a_index, std::uint32_t a_slices);
 	}
 

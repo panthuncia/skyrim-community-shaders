@@ -1,9 +1,4 @@
-/**
-* @brief The engine target set's state and the engine's fields it reads and writes, the targets' names, and the queries
-* (EngineTargetSet.h): Identify, Slot, the adopted shapes and descriptions, and whether a target is unbacked.
-* The set's other parts are in EngineTargetShapes.cpp, EngineTargetObjects.cpp, EngineTargetSizes.cpp, EngineTargetDetours.cpp and
-* EngineTargetDeclare.cpp.
-*/
+/** @brief The engine target set's state, the engine's fields, the targets' names, and the queries. */
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
 
 namespace RenderGraph::Engine::Targets
@@ -23,14 +18,14 @@ namespace RenderGraph::Engine::Targets
 
 		RE::BSGraphics::Renderer* Renderer() { return CS_ENGINE_READ(Renderer, RecordTime, RE::BSGraphics::Renderer::GetSingleton()); }
 
-		// Indexed past CommonLib's array sizes, since AE has 116 render targets where CommonLib declares 114.
+		// Indexed past CommonLib's array sizes: AE has 116 render targets where CommonLib declares 114.
 		RE::BSGraphics::RenderTargetData& ColourData(std::uint32_t a_index) { return (&Renderer()->GetRuntimeData().renderTargets[0])[a_index]; }
 		RE::BSGraphics::DepthStencilData& DepthData(std::uint32_t a_index) { return (&Renderer()->GetDepthStencilData().depthStencils[0])[a_index]; }
 
 		/**
-		* @brief The engine's window keeps its own pointers to the swap chain target's RTV and SRV, and copies them back into
-		* kFRAMEBUFFER's field (a movie frame does). They alias the field: after the set's writes they name the field's objects.
-		*/
+		 * @brief The engine's window keeps its own pointers to the swap chain target's RTV and SRV and copies them back into kFRAMEBUFFER's field (a movie
+		 * frame does), so they must name what the field holds.
+		 */
 		void AliasWindowViews()
 		{
 			// The window holds a reference of its own, so the engine's release of it at a resize leaves the field's.
@@ -106,7 +101,7 @@ namespace RenderGraph::Engine::Targets
 		}
 		std::string VolumeName(std::uint32_t a_index)
 		{
-			// The enum's names carry no k prefix after "Engine::3D::".
+			// "Engine::3D::" takes the names without their k.
 			auto name = EnumName<RE::RENDER_TARGET_3D>(a_index, RE::RENDER_TARGETS_3D::kTOTAL, "Volume");
 			if (name.size() > 1 && name[0] == 'k')
 				name.erase(0, 1);

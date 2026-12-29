@@ -1,7 +1,4 @@
-/**
-* @brief The engine targets' objects and handles: each version's D3D11 objects behind the fields, the tripwire handles the fields
-* hold, the accumulation volumes without memory, and the retarget of every changed target's handles when a revision is adopted.
-*/
+/** @brief The engine targets' D3D11 objects and tripwire handles, and the handles' retarget when a revision is adopted. */
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
 #include "Snapshot/Holders.h"
 
@@ -9,8 +6,6 @@ namespace RenderGraph::Engine::Targets
 {
 	namespace detail
 	{
-		// --- Objects: the current version's D3D11 objects behind each field ---
-
 		static ID3D11Device* Device()
 		{
 			auto* device = globals::d3d::device;
@@ -67,7 +62,7 @@ namespace RenderGraph::Engine::Targets
 			return desc;
 		}
 
-		/** @brief An unbacked colour texture has no object. Its field gets the tripwire's unbacked handle (MakeHandle). */
+		/** @brief The field gets the tripwire's unbacked handle (MakeHandle). */
 		void MakeUnbackedTexture(TextureField& a_field, const D3D11_TEXTURE2D_DESC& a_desc)
 		{
 			a_field.used = true;
@@ -78,7 +73,6 @@ namespace RenderGraph::Engine::Targets
 
 	namespace detail
 	{
-		/** @brief A colour target's objects for its current version, from its twins or as unbacked. */
 		void BuildColour(std::uint32_t a_index, const Shape& a_shape)
 		{
 			auto& state = Set();
@@ -120,7 +114,7 @@ namespace RenderGraph::Engine::Targets
 				const auto& from = state.colours[source];
 				const auto format = from.texture.desc.Format;
 				const auto mip = static_cast<UINT>(record.props.mipLevel);
-				// A level past the source's mips (the native camera depth's, kNativeCameraZLevels) gets no views.
+				// A level past the source's mips (kNativeCameraZLevels) gets no views.
 				auto* texture = mip < from.texture.desc.MipLevels ? from.texture.object.get() : nullptr;
 				MakeView(record.rtv, texture, RtvDesc(format, mip), fmt::format("{} RTV (mip {} of {})", name, mip, ColourName(source)));
 				MakeView(record.srv, texture, SrvDesc(format, mip), fmt::format("{} SRV (mip {} of {})", name, mip, ColourName(source)));
@@ -138,7 +132,7 @@ namespace RenderGraph::Engine::Targets
 			TakeObject(record.depthSrv, record.main->SRV(), name + " SRV");
 			auto* texture = record.texture.object.get();
 			const UINT slices = record.texture.desc.ArraySize;
-			// The views fill fixed arrays: the version's own slice count is checked too, whichever set or shape made it.
+			// The views fill fixed arrays.
 			CheckDepthSlices(a_index, slices);
 			const bool array = slices > 1;
 			for (UINT slice = 0; slice < slices; ++slice) {
@@ -185,8 +179,6 @@ namespace RenderGraph::Engine::Targets
 				MakeView(record.faces[face], record.texture.object.get(), rtv, fmt::format("{} RTV {}", name, face));
 			}
 		}
-
-		// --- Handles ---
 
 		Tripwire::Options HandleOptions(std::string a_name, std::shared_ptr<org::Resource> a_graph)
 		{
@@ -274,8 +266,6 @@ namespace RenderGraph::Engine::Targets
 
 		std::shared_ptr<org::Resource> GraphOf(const Frame::DeclaredTexture2D& a_twin) { return a_twin ? a_twin->Graph() : nullptr; }
 		std::shared_ptr<org::Resource> GraphOf(const Frame::DeclaredTexture3D& a_twin) { return a_twin ? a_twin->Graph() : nullptr; }
-
-		// --- Per kind: handles, fields, retarget ---
 
 		void ColourHandles(std::uint32_t a_index)
 		{
@@ -418,8 +408,6 @@ namespace RenderGraph::Engine::Targets
 			Retarget(record.srv, graph);
 		}
 
-		// --- Volumes ---
-
 		D3D11_SHADER_RESOURCE_VIEW_DESC VolumeSrvDesc(DXGI_FORMAT a_format)
 		{
 			D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
@@ -441,7 +429,7 @@ namespace RenderGraph::Engine::Targets
 
 	namespace detail
 	{
-		/** @brief An accumulation volume: a handle over nothing, made when the engine first asks for it. CPU only. */
+		/** @brief An accumulation volume, when the engine first asks for it. */
 		void MakeUnbackedVolume(std::uint32_t a_index, const Shape& a_shape)
 		{
 			auto& record = Set().volumes[a_index];
@@ -458,7 +446,6 @@ namespace RenderGraph::Engine::Targets
 			record.known = true;
 		}
 
-		/** @brief The fields of a volume the set made: its handles, and created = 1. */
 		void FillVolume(std::uint32_t a_index)
 		{
 			auto& record = Set().volumes[a_index];
@@ -470,11 +457,9 @@ namespace RenderGraph::Engine::Targets
 			data.created = 1;
 		}
 
-		// --- Adoption ---
-
 		/**
-		 * @brief After each revision's versions are adopted: points the handles of every target with a new version at it. A
-		 * frame placement's layout replaces a texture at the same shape, so the twins' objects are compared, not only the shapes.
+		 * @brief After each revision's versions are adopted: points the handles of every target with a new version at it. A frame placement's layout
+		 * replaces a texture at the same shape, so the twins' objects are compared too.
 		 */
 		void OnVersionsAdopted()
 		{
@@ -495,7 +480,6 @@ namespace RenderGraph::Engine::Targets
 					++retargeted;
 				}
 			}
-			// Mip views after their sources, since they read the source's new object.
 			for (std::uint32_t i = 0; i < kColourSlots; ++i) {
 				auto& record = state.colours[i];
 				const bool changed = colours[i];
@@ -531,8 +515,7 @@ namespace RenderGraph::Engine::Targets
 			EngineSize size = state.wanted;
 			if (size.width != display.width || size.height != display.height)
 				size = { display.width, display.height, { display.width, display.height } };
-			// Game code reads the size (Scaleform's movie layout, the menu cursor's bounds). It is written on the game thread;
-			// the render side takes its sizes from the adopted variables.
+			// Game code reads the size (Scaleform's movie layout, the menu cursor's bounds). The render side has the adopted variables.
 			GameThread::Write(GameWrite::kScreenSizeAfterResize, [size] { WriteGameScreenSize(size); });
 			logger::info("[ORG] engine target set: adopted {}x{} ({} targets pointed at new versions)", display.width, display.height, retargeted);
 		}

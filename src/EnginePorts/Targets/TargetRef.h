@@ -6,13 +6,7 @@
 #include <cstdint>
 #include <optional>
 
-/**
-* @brief Names for the engine's render targets and their views.
-*
-* A TargetRef says which engine target a field handle is, and which of its views. Targets::Identify answers it for a field handle,
-* and Targets::Slot (EngineTargetSet.h) gives the declared texture for it. This header includes nothing of ORG or OMS, so ports
-* include it cheaply.
-*/
+/** @brief Names for the engine's render targets and their views. This header includes nothing of ORG or OMS, so ports include it cheaply. */
 namespace RenderGraph::Engine::Targets
 {
 	// Room above the engine's counts: render targets SE 114 / AE 116, depth-stencils 12, one cubemap, three 3D.
@@ -23,17 +17,16 @@ namespace RenderGraph::Engine::Targets
 	// DepthStencilData has eight DSVs and eight read-only DSVs, one per slice.
 	inline constexpr std::uint32_t kMaxDepthSlices = 8;
 
-	/** @brief Which table of the engine's targets. ColourCopy is a colour target's textureCopy and SRVCopy. */
+	/** @brief Which table of the engine's targets. */
 	enum class Kind : std::uint8_t
 	{
 		Colour,      // RE::RENDER_TARGET
-		ColourCopy,  // the same index, its copy texture
+		ColourCopy,  // the same index, for its textureCopy and SRVCopy
 		Depth,       // RE::RENDER_TARGETS_DEPTHSTENCIL
 		Cubemap,     // RE::RENDER_TARGETS_CUBEMAP
 		Volume,      // RE::RENDER_TARGETS_3D
 	};
 
-	/** @brief Which field of the target. */
 	enum class View : std::uint8_t
 	{
 		Texture,
@@ -46,10 +39,7 @@ namespace RenderGraph::Engine::Targets
 		CubeFace,     // a cubemap's cubeSideRTV[slice]
 	};
 
-	/**
-	* @brief One engine target, or one of its views. A mip view target (one the engine makes as views of another target's mip) is
-	* named by its source's index, with mip set to the mip it views.
-	*/
+	/** @brief One engine target, or one of its views. A target the engine makes as views of another's mip is named by its source's index and the mip. */
 	struct TargetRef
 	{
 		Kind kind = Kind::Colour;
@@ -85,7 +75,7 @@ namespace RenderGraph::Engine::Targets
 		return { Kind::Volume, static_cast<std::uint16_t>(a_index), a_view };
 	}
 
-	/** @brief One target's properties, as its create function got them. A width of 0 means the engine never made it. */
+	/** @brief One target's properties. A width of 0 means the engine never made it. */
 	struct Shape
 	{
 		std::uint32_t width = 0;
@@ -100,7 +90,7 @@ namespace RenderGraph::Engine::Targets
 		bool operator==(const Shape&) const = default;
 	};
 
-	/** @brief Every target's recorded shape, the value of Vars::EngineTargetShapes(). Compared by content. */
+	/** @brief The value of Vars::EngineTargetShapes(). */
 	struct ShapeTable
 	{
 		std::array<Shape, kColourSlots> colours{};
@@ -110,29 +100,19 @@ namespace RenderGraph::Engine::Targets
 		bool operator==(const ShapeTable&) const = default;
 	};
 
-	/**
-	* @brief a_recorded with the world's screen targets at a_render's size, as the engine's own sizes would be at a screen of
-	* that size. The rest keep their recorded display-sized shapes. Any thread.
-	*/
+	/** @brief a_recorded with the world's screen targets at the size the engine gives them at a screen of a_render. Any thread. */
 	ShapeTable WorldShapes(const ShapeTable& a_recorded, std::array<std::uint32_t, 2> a_display, std::array<std::uint32_t, 2> a_render);
 
 	/**
-	* @brief kSAO_CAMERAZ's mip count. A slot keeps one mip count for all its versions while the camera depth follows the render
-	* size, so the count is fixed at 9, which every size of at least 256 on its longer side has. The SAO samples levels 1 to 4, and its contrast level is at most 8 at a render height of 2160.
-	*/
+	 * @brief kSAO_CAMERAZ's mip count. All versions of a slot have one count while the camera depth follows the render size, so it is fixed at what
+	 * every size of at least 256 on its longer side has. The SAO samples levels up to 8.
+	 */
 	inline constexpr std::uint32_t kNativeCameraZLevels = 9;
 
-	/**
-	* @brief kSAO_CAMERAZ's extent for a screen of a_width x a_height: the screen's, scaled up so the longer side is at least
-	* 256 and kNativeCameraZLevels levels fit. Its passes read and write it by texture coordinate, so a scaled one still holds the whole screen.
-	*/
+	/** @brief kSAO_CAMERAZ's extent for a screen: scaled up so that its longer side is at least 256. Its passes read and write it by texture coordinate. */
 	std::array<std::uint32_t, 2> NativeCameraZExtent(std::uint32_t a_width, std::uint32_t a_height);
 
-	/**
-	* @brief Which engine target a field handle is. Any thread: the map is filled once when the handles are installed and never
-	* changes after. Empty for anything that is not a field handle of a target the set made: a loaded texture, an
-	* unwrapped object (pass the handle), or before the handles exist.
-	*/
+	/** @brief Which engine target a field handle is, or nothing for anything else (an unwrapped object too: pass the handle). Any thread. */
 	std::optional<TargetRef> Identify(const ID3D11View* a_view);
 	std::optional<TargetRef> Identify(const ID3D11Resource* a_resource);
 }

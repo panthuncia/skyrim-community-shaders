@@ -1,15 +1,11 @@
-/**
-* @brief The engine's side of the set (EngineTargets.h): the four create detours and their install, and the end of the engine's set.
-*/
+/** @brief The create detours and their install. */
 #include "EnginePorts/Targets/EngineTargetSetInternal.h"
 
 namespace RenderGraph::Engine::Targets
 {
 	namespace
 	{
-		// --- The create detours ---
-
-		/** @brief The engine's fields hold the set's handles for the session, and a window resize goes through Resize, so nothing makes a target again. */
+		/** @brief The engine's fields hold the set's handles for the session, and a window resize goes through Resize. */
 		[[noreturn]] void MadeAgain(const std::string& a_name)
 		{
 			RenderGraph::Fatal("engine targets", fmt::format("{} was made again after the set was declared", a_name));
@@ -30,7 +26,6 @@ namespace RenderGraph::Engine::Targets
 				}
 				auto& record = Set().colours[a_target];
 				if (!g_declared.load(std::memory_order_acquire)) {
-					// The first set, made with D3D11 before the graph exists. DeclareSet takes it over.
 					record.props = *a_properties;
 					record.known = true;
 					record.made = true;
@@ -90,8 +85,8 @@ namespace RenderGraph::Engine::Targets
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		// 3D targets are made when volumetric lighting first renders, inside a frame. The set declared them at setup, so this
-		// only checks the engine's arguments and fills the fields.
+		// The engine makes the 3D targets inside a frame, when volumetric lighting first renders. The set declared them at setup, so this only checks the
+		// engine's arguments and fills the fields.
 		struct Create3DRenderTarget
 		{
 			static void thunk(RE::BSGraphics::Renderer* a_renderer, std::uint32_t a_target, const char* a_name, std::uint32_t a_width, std::uint32_t a_height,
@@ -113,8 +108,7 @@ namespace RenderGraph::Engine::Targets
 					MakeUnbackedVolume(a_target, asked);
 					logger::info("[ORG] engine target set: {} has no memory ({}x{}x{}): {}", name, a_width, a_height, a_depth, kUnbackedVolume);
 				} else if (!(record.shape == asked) && UnbackedVolume(a_target)) {
-					// A new volumetric lighting quality makes the volume again at another size. It has no memory and nothing draws
-					// through it (the port's VolumetricLighting::Volume follows the setting), so its handles stay.
+					// A new volumetric lighting quality makes the volume again at another size. It has no memory, so its handles stay.
 					logger::info("[ORG] engine target set: {} made again at {}x{}x{}; it has no memory, so its handles stay", name, a_width, a_height, a_depth);
 				} else if (!(record.shape == asked)) {
 					RenderGraph::Fatal("engine targets", fmt::format("the engine made the 3D target {} as {}x{}x{} format {}, but it is declared as {}x{}x{} format {}", name, a_width, a_height, a_depth,
@@ -137,7 +131,6 @@ namespace RenderGraph::Engine::Targets
 
 	void OnEngineSet()
 	{
-		// The variables from the engine's own fields. DeclareSet writes the table.
 		RaiseFromFields();
 	}
 }
