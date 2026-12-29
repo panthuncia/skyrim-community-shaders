@@ -7,8 +7,6 @@
 #	include "Globals.h"
 #	include "Testing/ForeignCall.h"
 
-#	include <d3dcompiler.h>
-
 #	include <array>
 #	include <string_view>
 
@@ -50,19 +48,12 @@ void CSMain()
 			auto* device = globals::d3d::device;
 			if (!device)
 				return false;
-			winrt::com_ptr<ID3DBlob> blob, errors;
-			if (FAILED(D3DCompile(kSource.data(), kSource.size(), "ForeignCompute.hlsl", nullptr, nullptr, "CSMain", "cs_5_0", 0, 0, blob.put(), errors.put()))) {
+			std::string error;
+			const auto code = ForeignCall::CompileSource(kSource, "ForeignCompute.hlsl", "CSMain", "cs_5_0", error);
+			if (!code) {
 				logger::error("[TEST] foreigncompute: the shader did not compile");
 				return false;
 			}
-			using CreateCS = HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, const void*, SIZE_T, ID3D11ClassLinkage*, ID3D11ComputeShader**);
-			using CreateBuffer = HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, const D3D11_BUFFER_DESC*, const D3D11_SUBRESOURCE_DATA*, ID3D11Buffer**);
-			using CreateUAV = HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, ID3D11Resource*, const D3D11_UNORDERED_ACCESS_VIEW_DESC*, ID3D11UnorderedAccessView**);
-			const auto createCS = Foreign<CreateCS>(device, Tripwire::Kind::Device, "CreateComputeShader");
-			const auto createBuffer = Foreign<CreateBuffer>(device, Tripwire::Kind::Device, "CreateBuffer");
-			const auto createUAV = Foreign<CreateUAV>(device, Tripwire::Kind::Device, "CreateUnorderedAccessView");
-			if (!createCS || !createBuffer || !createUAV)
-				return false;
 			D3D11_BUFFER_DESC desc{ 16, D3D11_USAGE_DEFAULT, D3D11_BIND_UNORDERED_ACCESS, 0, D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS, 0 };
 			const std::array<std::uint32_t, 4> zero{};
 			const D3D11_SUBRESOURCE_DATA data{ zero.data(), 0, 0 };
@@ -70,12 +61,13 @@ void CSMain()
 			viewDesc.Format = DXGI_FORMAT_R32_TYPELESS;
 			viewDesc.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
 			viewDesc.Buffer = { 0, 4, D3D11_BUFFER_UAV_FLAG_RAW };
-			if (FAILED(createCS(device, blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &g_state.shader)) ||
-				FAILED(createBuffer(device, &desc, &data, &g_state.counter)) || FAILED(createUAV(device, g_state.counter, &viewDesc, &g_state.view)))
+			if (FAILED(ForeignCall::CreateShader(device, "CreateComputeShader", &g_state.shader, code.get())) ||
+				FAILED(ForeignCall::CallCreate(device, "CreateBuffer", &g_state.counter, &desc, &data)) ||
+				FAILED(ForeignCall::CallCreate(device, "CreateUnorderedAccessView", &g_state.view, static_cast<ID3D11Resource*>(g_state.counter), &viewDesc)))
 				return false;
 			const D3D11_BUFFER_DESC stagingDesc{ 16, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ, 0, 0 };
 			for (auto& buffer : g_state.staging)
-				if (FAILED(createBuffer(device, &stagingDesc, nullptr, &buffer)))
+				if (FAILED(ForeignCall::CallCreate(device, "CreateBuffer", &buffer, &stagingDesc, static_cast<const D3D11_SUBRESOURCE_DATA*>(nullptr))))
 					return false;
 			logger::info("[TEST] foreigncompute: made on the engine's device from outside CS (shader handle: {})", Tripwire::IsHandle(g_state.shader));
 			return true;
@@ -118,30 +110,23 @@ void CSMain()
 		void Dispatch()
 		{
 			auto* context = globals::d3d::context;
-			using SetCS = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11ComputeShader*, ID3D11ClassInstance* const*, UINT);
-			using SetUAVs = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, ID3D11UnorderedAccessView* const*, const UINT*);
-			using DispatchFn = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, UINT);
-			using CopyFn = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Resource*, ID3D11Resource*);
-			constexpr auto kContext = Tripwire::Kind::DeviceContext;
-			const auto setCS = Foreign<SetCS>(context, kContext, "CSSetShader");
-			const auto setUAVs = Foreign<SetUAVs>(context, kContext, "CSSetUnorderedAccessViews");
-			const auto dispatch = Foreign<DispatchFn>(context, kContext, "Dispatch");
-			const auto copy = Foreign<CopyFn>(context, kContext, "CopyResource");
-			if (!setCS || !setUAVs || !dispatch || !copy) {
+			const auto call = [&](std::string_view a_name, auto... a_arguments) {
+				if (ForeignCall::CallContext(context, a_name, a_arguments...))
+					return;
 				logger::error("[TEST] foreigncompute: a context method was not found in Tripwire's slot names");
 				g_state.failed = true;
-				return;
-			}
+			};
+			constexpr void* kNone = nullptr;
 			// All slots waiting: the oldest copy is overwritten, as a plugin with a fixed ring does.
 			const auto slot = g_state.next;
 			g_state.next = (slot + 1) % kStaging;
-			setCS(context, g_state.shader, nullptr, 0);
-			setUAVs(context, 0, 1, &g_state.view, nullptr);
-			dispatch(context, 1, 1, 1);
+			call("CSSetShader", g_state.shader, kNone, 0u);
+			call("CSSetUnorderedAccessViews", 0u, 1u, &g_state.view, kNone);
+			call("Dispatch", 1u, 1u, 1u);
 			ID3D11UnorderedAccessView* none = nullptr;
-			setUAVs(context, 0, 1, &none, nullptr);
-			setCS(context, nullptr, nullptr, 0);
-			copy(context, g_state.staging[slot], g_state.counter);
+			call("CSSetUnorderedAccessViews", 0u, 1u, &none, kNone);
+			call("CSSetShader", kNone, kNone, 0u);
+			call("CopyResource", static_cast<ID3D11Resource*>(g_state.staging[slot]), static_cast<ID3D11Resource*>(g_state.counter));
 			g_state.pending[slot] = true;
 			++g_state.dispatches;
 		}

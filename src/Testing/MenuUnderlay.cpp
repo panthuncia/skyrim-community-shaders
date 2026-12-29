@@ -3,11 +3,8 @@
 
 #if !defined(CS_RELEASE_PROFILE)
 
-#	include "EnginePorts/Tripwire/Tripwire.h"
 #	include "Testing/ForeignCall.h"
 #	include "Utils/Switches.h"
-
-#	include <d3dcompiler.h>
 
 #	include <atomic>
 #	include <cstdint>
@@ -17,9 +14,6 @@ namespace Testing::MenuUnderlay
 {
 	namespace
 	{
-		namespace Tripwire = RenderGraph::Engine::Tripwire;
-		using Testing::ForeignCall::Foreign;
-
 		using PostDisplayFn = void (*)(RE::IMenu*);
 
 		struct UnderlayState
@@ -61,20 +55,15 @@ float4 PSMain() : SV_Target
 			auto* device = EngineDevice();
 			if (!device)
 				return false;
-			winrt::com_ptr<ID3DBlob> vsBlob, psBlob, errors;
-			if (FAILED(D3DCompile(kUnderlaySource.data(), kUnderlaySource.size(), "MenuUnderlay.hlsl", nullptr, nullptr, "VSMain", "vs_5_0", 0, 0, vsBlob.put(),
-					errors.put())) ||
-				FAILED(D3DCompile(kUnderlaySource.data(), kUnderlaySource.size(), "MenuUnderlay.hlsl", nullptr, nullptr, "PSMain", "ps_5_0", 0, 0, psBlob.put(),
-					errors.put()))) {
+			std::string error;
+			const auto vs = ForeignCall::CompileSource(kUnderlaySource, "MenuUnderlay.hlsl", "VSMain", "vs_5_0", error);
+			const auto ps = ForeignCall::CompileSource(kUnderlaySource, "MenuUnderlay.hlsl", "PSMain", "ps_5_0", error);
+			if (!vs || !ps) {
 				logger::error("[TEST] menu underlay: the shaders did not compile");
 				return false;
 			}
-			using CreateVS = HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, const void*, SIZE_T, ID3D11ClassLinkage*, ID3D11VertexShader**);
-			using CreatePS = HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, const void*, SIZE_T, ID3D11ClassLinkage*, ID3D11PixelShader**);
-			const auto createVS = Foreign<CreateVS>(device, Tripwire::Kind::Device, "CreateVertexShader");
-			const auto createPS = Foreign<CreatePS>(device, Tripwire::Kind::Device, "CreatePixelShader");
-			if (!createVS || !createPS || FAILED(createVS(device, vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &g_underlay.vs)) ||
-				FAILED(createPS(device, psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, &g_underlay.ps))) {
+			if (FAILED(ForeignCall::CreateShader(device, "CreateVertexShader", &g_underlay.vs, vs.get())) ||
+				FAILED(ForeignCall::CreateShader(device, "CreatePixelShader", &g_underlay.ps, ps.get()))) {
 				logger::error("[TEST] menu underlay: the shaders could not be made on the engine's device");
 				return false;
 			}
@@ -87,36 +76,11 @@ float4 PSMain() : SV_Target
 			auto* context = EngineContext();
 			if (!context)
 				return;
-			using Topology = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, D3D11_PRIMITIVE_TOPOLOGY);
-			using Layout = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11InputLayout*);
-			using SetVS = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11VertexShader*, ID3D11ClassInstance* const*, UINT);
-			using SetPS = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11PixelShader*, ID3D11ClassInstance* const*, UINT);
-			using SetBlend = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11BlendState*, const FLOAT*, UINT);
-			using SetDepthState = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11DepthStencilState*, UINT);
-			using SetRaster = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11RasterizerState*);
-			using DrawFn = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT);
-			constexpr auto kContext = Tripwire::Kind::DeviceContext;
-			const auto topology = Foreign<Topology>(context, kContext, "IASetPrimitiveTopology");
-			const auto layout = Foreign<Layout>(context, kContext, "IASetInputLayout");
-			const auto setVS = Foreign<SetVS>(context, kContext, "VSSetShader");
-			const auto setPS = Foreign<SetPS>(context, kContext, "PSSetShader");
-			const auto setBlend = Foreign<SetBlend>(context, kContext, "OMSetBlendState");
-			const auto setDepthState = Foreign<SetDepthState>(context, kContext, "OMSetDepthStencilState");
-			const auto setRaster = Foreign<SetRaster>(context, kContext, "RSSetState");
-			const auto draw = Foreign<DrawFn>(context, kContext, "Draw");
-			if (!topology || !layout || !setVS || !setPS || !setBlend || !setDepthState || !setRaster || !draw) {
+			if (!ForeignCall::DrawTriangle(context, g_underlay.vs, g_underlay.ps, nullptr)) {
 				logger::error("[TEST] menu underlay: a context method was not found in Tripwire's slot names");
 				g_underlay.failed = true;
 				return;
 			}
-			topology(context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-			layout(context, nullptr);
-			setVS(context, g_underlay.vs, nullptr, 0);
-			setPS(context, g_underlay.ps, nullptr, 0);
-			setBlend(context, nullptr, nullptr, 0xffffffffu);
-			setDepthState(context, nullptr, 0);
-			setRaster(context, nullptr);
-			draw(context, 3, 0);
 			if (g_underlay.draws.fetch_add(1, std::memory_order_relaxed) == 0)
 				logger::info("[TEST] menu underlay: first magenta draw under the main menu's movie");
 		}

@@ -11,7 +11,6 @@
 #	include "Testing/ForeignCall.h"
 
 #	include <d3d11_4.h>
-#	include <d3dcompiler.h>
 
 #	include <algorithm>
 #	include <array>
@@ -67,23 +66,24 @@ namespace Testing::ForeignApi
 		template <class... A>
 		void Context(std::string_view a_name, A... a_arguments)
 		{
-			auto* const context = Tripwire::EngineContext();
-			const auto method = Foreign<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, A...)>(context, Tripwire::Kind::DeviceContext, a_name);
-			if (!method)
-				return Expect(false, a_name, "no such method in Tripwire's slot names");
-			method(context, a_arguments...);
+			if (!ForeignCall::CallContext(Tripwire::EngineContext(), a_name, a_arguments...))
+				Expect(false, a_name, "no such method in Tripwire's slot names");
 		}
 
 		/** @brief A device method called as a plugin's, which must succeed and make an object. */
 		template <class T, class... A>
 		winrt::com_ptr<T> Create(std::string_view a_name, A... a_arguments)
 		{
-			auto* const device = Tripwire::EngineDevice();
 			winrt::com_ptr<T> made;
-			const auto method = Foreign<HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, A..., T**)>(device, Tripwire::Kind::Device, a_name);
-			const HRESULT result = method ? method(device, a_arguments..., made.put()) : E_NOTIMPL;
+			const HRESULT result = ForeignCall::CallCreate(Tripwire::EngineDevice(), a_name, made.put(), a_arguments...);
 			Expect(SUCCEEDED(result) && made, a_name, fmt::format("made nothing ({:#x})", static_cast<std::uint32_t>(result)));
 			return made;
+		}
+
+		template <class T>
+		winrt::com_ptr<T> CreateShader(std::string_view a_name, const winrt::com_ptr<ID3DBlob>& a_code)
+		{
+			return Create<T>(a_name, static_cast<const void*>(a_code->GetBufferPointer()), a_code->GetBufferSize(), static_cast<ID3D11ClassLinkage*>(nullptr));
 		}
 
 		/** @brief QueryInterface as a plugin's call. */
@@ -126,11 +126,11 @@ V HSMain(InputPatch<V, 3> p, uint i : SV_OutputControlPointID) { return p[i]; }
 }
 )";
 
-		winrt::com_ptr<ID3DBlob> Compile(const char* a_entry, const char* a_target)
+		winrt::com_ptr<ID3DBlob> Compile(std::string_view a_source, const char* a_entry, const char* a_target)
 		{
-			winrt::com_ptr<ID3DBlob> blob, errors;
-			const HRESULT result = D3DCompile(kSource.data(), kSource.size(), "ForeignApi.hlsl", nullptr, nullptr, a_entry, a_target, 0, 0, blob.put(), errors.put());
-			Expect(SUCCEEDED(result), a_entry, errors ? static_cast<const char*>(errors->GetBufferPointer()) : "the test shader did not compile");
+			std::string error;
+			auto blob = ForeignCall::CompileSource(a_source, "ForeignApi.hlsl", a_entry, a_target, error);
+			Expect(blob != nullptr, a_entry, error);
 			return blob;
 		}
 
@@ -220,9 +220,9 @@ V HSMain(InputPatch<V, 3> p, uint i : SV_OutputControlPointID) { return p[i]; }
 			a_out.uav2 = Create<ID3D11UnorderedAccessView>("CreateUnorderedAccessView", resource(a_out.stored2), static_cast<const D3D11_UNORDERED_ACCESS_VIEW_DESC*>(nullptr));
 
 			const auto shader = [&]<class T>(winrt::com_ptr<T>& a_shader, std::string_view a_method, const char* a_entry, const char* a_target) {
-				const auto code = Compile(a_entry, a_target);
+				const auto code = Compile(kSource, a_entry, a_target);
 				if (code)
-					a_shader = Create<T>(a_method, static_cast<const void*>(code->GetBufferPointer()), code->GetBufferSize(), static_cast<ID3D11ClassLinkage*>(nullptr));
+					a_shader = CreateShader<T>(a_method, code);
 				return code;
 			};
 			const auto vertexCode = shader(a_out.vs, "CreateVertexShader", "VSMain", "vs_5_0");
@@ -250,27 +250,31 @@ V HSMain(InputPatch<V, 3> p, uint i : SV_OutputControlPointID) { return p[i]; }
 
 		void CheckPluginDevices(const PluginObjects& a_objects)
 		{
-			ExpectDevice(a_objects.texture1.get(), "the plugin's Texture1D");
-			ExpectDevice(a_objects.sampled.get(), "the plugin's Texture2D");
-			ExpectDevice(a_objects.texture3.get(), "the plugin's Texture3D");
-			ExpectDevice(a_objects.constants.get(), "the plugin's Buffer");
-			ExpectDevice(a_objects.srv.get(), "the plugin's ShaderResourceView");
-			ExpectDevice(a_objects.rtv.get(), "the plugin's RenderTargetView");
-			ExpectDevice(a_objects.dsv.get(), "the plugin's DepthStencilView");
-			ExpectDevice(a_objects.uav.get(), "the plugin's UnorderedAccessView");
-			ExpectDevice(a_objects.vs.get(), "the plugin's VertexShader");
-			ExpectDevice(a_objects.ps.get(), "the plugin's PixelShader");
-			ExpectDevice(a_objects.cs.get(), "the plugin's ComputeShader");
-			ExpectDevice(a_objects.gs.get(), "the plugin's GeometryShader");
-			ExpectDevice(a_objects.hs.get(), "the plugin's HullShader");
-			ExpectDevice(a_objects.ds.get(), "the plugin's DomainShader");
-			ExpectDevice(a_objects.layout.get(), "the plugin's InputLayout");
-			ExpectDevice(a_objects.blend.get(), "the plugin's BlendState");
-			ExpectDevice(a_objects.depthState.get(), "the plugin's DepthStencilState");
-			ExpectDevice(a_objects.raster.get(), "the plugin's RasterizerState");
-			ExpectDevice(a_objects.sampler.get(), "the plugin's SamplerState");
-			ExpectDevice(a_objects.query.get(), "the plugin's Query");
-			ExpectDevice(a_objects.predicate.get(), "the plugin's Predicate");
+			const std::initializer_list<std::pair<ID3D11DeviceChild*, std::string_view>> objects{
+				{ a_objects.texture1.get(), "Texture1D" },
+				{ a_objects.sampled.get(), "Texture2D" },
+				{ a_objects.texture3.get(), "Texture3D" },
+				{ a_objects.constants.get(), "Buffer" },
+				{ a_objects.srv.get(), "ShaderResourceView" },
+				{ a_objects.rtv.get(), "RenderTargetView" },
+				{ a_objects.dsv.get(), "DepthStencilView" },
+				{ a_objects.uav.get(), "UnorderedAccessView" },
+				{ a_objects.vs.get(), "VertexShader" },
+				{ a_objects.ps.get(), "PixelShader" },
+				{ a_objects.cs.get(), "ComputeShader" },
+				{ a_objects.gs.get(), "GeometryShader" },
+				{ a_objects.hs.get(), "HullShader" },
+				{ a_objects.ds.get(), "DomainShader" },
+				{ a_objects.layout.get(), "InputLayout" },
+				{ a_objects.blend.get(), "BlendState" },
+				{ a_objects.depthState.get(), "DepthStencilState" },
+				{ a_objects.raster.get(), "RasterizerState" },
+				{ a_objects.sampler.get(), "SamplerState" },
+				{ a_objects.query.get(), "Query" },
+				{ a_objects.predicate.get(), "Predicate" },
+			};
+			for (const auto& [object, kind] : objects)
+				ExpectDevice(object, fmt::format("the plugin's {}", kind));
 			ExpectDevice(Tripwire::EngineContext(), "the engine's context");
 
 			// CS reads side textures by their real device, so its own calls must not get the handle.
@@ -734,19 +738,12 @@ float4 PSMain(float4 position : SV_Position) : SV_Target { return Source.Load(in
 
 		bool MakeFrames(Frames& a_frames)
 		{
-			const auto compile = [](const char* a_entry, const char* a_target) {
-				winrt::com_ptr<ID3DBlob> blob, errors;
-				const HRESULT result = D3DCompile(kFrameSource.data(), kFrameSource.size(), "ForeignApiFrames.hlsl", nullptr, nullptr, a_entry, a_target, 0, 0, blob.put(), errors.put());
-				Expect(SUCCEEDED(result), a_entry, errors ? static_cast<const char*>(errors->GetBufferPointer()) : "the test shader did not compile");
-				return blob;
-			};
-			const auto vsCode = compile("VSMain", "vs_5_0"), psCode = compile("PSMain", "ps_5_0");
+			const auto vsCode = Compile(kFrameSource, "VSMain", "vs_5_0"), psCode = Compile(kFrameSource, "PSMain", "ps_5_0");
 			if (!vsCode || !psCode)
 				return false;
-			constexpr ID3D11ClassLinkage* kNoLinkage = nullptr;
 			constexpr const D3D11_SUBRESOURCE_DATA* kNoData = nullptr;
-			a_frames.vs = Create<ID3D11VertexShader>("CreateVertexShader", static_cast<const void*>(vsCode->GetBufferPointer()), vsCode->GetBufferSize(), kNoLinkage);
-			a_frames.ps = Create<ID3D11PixelShader>("CreatePixelShader", static_cast<const void*>(psCode->GetBufferPointer()), psCode->GetBufferSize(), kNoLinkage);
+			a_frames.vs = CreateShader<ID3D11VertexShader>("CreateVertexShader", vsCode);
+			a_frames.ps = CreateShader<ID3D11PixelShader>("CreatePixelShader", psCode);
 			const D3D11_BUFFER_DESC constants{ sizeof(float) * 4, D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0 };
 			a_frames.constants = Create<ID3D11Buffer>("CreateBuffer", &constants, kNoData);
 			const D3D11_BUFFER_DESC appended{ 256, D3D11_USAGE_DYNAMIC, D3D11_BIND_VERTEX_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
@@ -787,16 +784,10 @@ float4 PSMain(float4 position : SV_Position) : SV_Target { return Source.Load(in
 			view = a_source;
 			Context("PSSetShaderResources", 0u, 1u, &view);
 			Context("RSSetViewports", 1u, &a_viewport);
-			Context("RSSetState", static_cast<ID3D11RasterizerState*>(nullptr));
-			Context("OMSetBlendState", a_blend, static_cast<const float*>(nullptr), 0xffffffffu);
-			Context("OMSetDepthStencilState", static_cast<ID3D11DepthStencilState*>(nullptr), 0u);
-			Context("IASetInputLayout", static_cast<ID3D11InputLayout*>(nullptr));
-			Context("IASetPrimitiveTopology", D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-			Context("VSSetShader", a_frames.vs.get(), static_cast<ID3D11ClassInstance* const*>(nullptr), 0u);
-			Context("PSSetShader", a_frames.ps.get(), static_cast<ID3D11ClassInstance* const*>(nullptr), 0u);
 			ID3D11Buffer* constants = a_frames.constants.get();
 			Context("PSSetConstantBuffers", 0u, 1u, &constants);
-			Context("Draw", 3u, 0u);
+			if (!ForeignCall::DrawTriangle(Tripwire::EngineContext(), a_frames.vs.get(), a_frames.ps.get(), a_blend))
+				Expect(false, "Draw", "a method it needs is not in Tripwire's slot names");
 		}
 
 		/** @brief The plugin's copy of an engine texture, at the size its GetDesc gives the plugin. */
@@ -849,9 +840,10 @@ float4 PSMain(float4 position : SV_Position) : SV_Target { return Source.Load(in
 				} });
 		}
 
+		constexpr D3D11_VIEWPORT kWhole{ 0.0f, 0.0f, 16.0f, 16.0f, 0.0f, 1.0f };
+
 		void FirstUpdate(Frames& a_frames)
 		{
-			constexpr D3D11_VIEWPORT kWhole{ 0.0f, 0.0f, 16.0f, 16.0f, 0.0f, 1.0f };
 			constexpr Texel kNothing{};
 			DrawOver(a_frames, a_frames.once.rtv.get(), kWhole, nullptr, kOnce, a_frames.add.get());
 
@@ -925,7 +917,6 @@ float4 PSMain(float4 position : SV_Position) : SV_Target { return Source.Load(in
 				ReadArrived(a_frames);
 			if (update < kDrawUpdates) {
 				// One more in every update: an update no present showed counts too, and one shown for several frames counts once.
-				constexpr D3D11_VIEWPORT kWhole{ 0.0f, 0.0f, 16.0f, 16.0f, 0.0f, 1.0f };
 				DrawOver(a_frames, a_frames.sum.rtv.get(), kWhole, nullptr, { 1, 2, 3, 0 }, a_frames.add.get());
 				// The texture drawn in the first update, shown in every one.
 				constexpr D3D11_VIEWPORT kCorner{ 32.0f, 32.0f, 128.0f, 128.0f, 0.0f, 1.0f };

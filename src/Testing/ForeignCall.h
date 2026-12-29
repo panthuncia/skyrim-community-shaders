@@ -6,10 +6,14 @@
 
 #	include <Windows.h>
 
+#	include <d3d11.h>
+#	include <d3dcompiler.h>
+
 #	include <algorithm>
 #	include <array>
 #	include <cstdint>
 #	include <cstring>
+#	include <string>
 #	include <string_view>
 #	include <unordered_map>
 
@@ -80,6 +84,57 @@ namespace Testing::ForeignCall
 			return nullptr;
 		auto** vtable = *static_cast<void***>(a_object);
 		return reinterpret_cast<Fn>(Stub(vtable[found - names.begin()]));
+	}
+
+	/**
+	 * @brief A context method called as a plugin's. The arguments go as they are given, so each must have its parameter's size.
+	 * False: Tripwire's slot names have no such method.
+	 */
+	template <class... A>
+	bool CallContext(ID3D11DeviceContext* a_context, std::string_view a_name, A... a_arguments)
+	{
+		const auto method = Foreign<void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, A...)>(a_context, Tripwire::Kind::DeviceContext, a_name);
+		if (method)
+			method(a_context, a_arguments...);
+		return method != nullptr;
+	}
+
+	/** @brief A device method that makes an object, called as a plugin's. The arguments go as they are given. */
+	template <class T, class... A>
+	HRESULT CallCreate(ID3D11Device* a_device, std::string_view a_name, T** a_out, A... a_arguments)
+	{
+		const auto method = Foreign<HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, A..., T**)>(a_device, Tripwire::Kind::Device, a_name);
+		return method ? method(a_device, a_arguments..., a_out) : E_NOTIMPL;
+	}
+
+	template <class T>
+	HRESULT CreateShader(ID3D11Device* a_device, std::string_view a_name, T** a_out, ID3DBlob* a_code)
+	{
+		return CallCreate(a_device, a_name, a_out, static_cast<const void*>(a_code->GetBufferPointer()), a_code->GetBufferSize(), static_cast<ID3D11ClassLinkage*>(nullptr));
+	}
+
+	/** @brief The shader's code, or null with the compiler's message. */
+	inline winrt::com_ptr<ID3DBlob> CompileSource(std::string_view a_source, const char* a_file, const char* a_entry, const char* a_target, std::string& a_error)
+	{
+		winrt::com_ptr<ID3DBlob> code, errors;
+		if (SUCCEEDED(D3DCompile(a_source.data(), a_source.size(), a_file, nullptr, nullptr, a_entry, a_target, 0, 0, code.put(), errors.put())))
+			return code;
+		a_error = errors ? static_cast<const char*>(errors->GetBufferPointer()) : "no message";
+		return nullptr;
+	}
+
+	/** @brief One triangle without buffers over the bound target, the state it needs set first. False as CallContext. */
+	inline bool DrawTriangle(ID3D11DeviceContext* a_context, ID3D11VertexShader* a_vs, ID3D11PixelShader* a_ps, ID3D11BlendState* a_blend)
+	{
+		constexpr void* kNone = nullptr;
+		return CallContext(a_context, "IASetPrimitiveTopology", D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST) &&
+		       CallContext(a_context, "IASetInputLayout", kNone) &&
+		       CallContext(a_context, "VSSetShader", a_vs, kNone, 0u) &&
+		       CallContext(a_context, "PSSetShader", a_ps, kNone, 0u) &&
+		       CallContext(a_context, "OMSetBlendState", a_blend, kNone, 0xffffffffu) &&
+		       CallContext(a_context, "OMSetDepthStencilState", kNone, 0u) &&
+		       CallContext(a_context, "RSSetState", kNone) &&
+		       CallContext(a_context, "Draw", 3u, 0u);
 	}
 }
 
