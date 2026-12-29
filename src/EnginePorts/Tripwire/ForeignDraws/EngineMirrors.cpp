@@ -179,6 +179,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			return resource ? resource.try_as<ID3D11Texture2D>() : nullptr;
 		}
 
+		template <class ViewT, class DescT>
+		using CreateView = HRESULT (STDMETHODCALLTYPE ID3D11Device::*)(ID3D11Resource*, const DescT*, ViewT**);
+
 		/**
 		 * @brief The engine texture whose mirror a view handle gets. While the render thread draws the world, Terrain Blending has its
 		 * blended depth in the engine's main depth view field. A plugin that takes the view on the game thread then means the main depth,
@@ -197,8 +200,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 		}
 
 		/** @brief The view on a mirror for an engine view handle. Null when the view's texture cannot be mirrored. */
-		template <class ViewT, class DescT, class MakeFn>
-		ViewT* ViewFor(SideDevice::Backend& a_side, ViewT* a_handle, MirrorPtr& a_used, MakeFn&& a_make)
+		template <class ViewT, class DescT>
+		ViewT* ViewFor(SideDevice::Backend& a_side, ViewT* a_handle, MirrorPtr& a_used, CreateView<ViewT, DescT> a_create)
 		{
 			auto& cache = GetCache();
 			const SideDevice::ContextLock context(a_side);
@@ -217,7 +220,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 					if (const auto depth = RenderGraph::DxgiFormats::DepthFormatsOf(mirror->shape.Format).srv; depth != DXGI_FORMAT_UNKNOWN && desc.Format == DXGI_FORMAT_R32_FLOAT)
 						desc.Format = depth;  // the blended depth's view, or already the depth's own format
 				winrt::com_ptr<ViewT> made;
-				if (FAILED(a_make(mirror->texture->texture.get(), &desc, made.put())) || !made) {
+				if (FAILED((a_side.device.get()->*a_create)(mirror->texture->texture.get(), &desc, made.put())) || !made) {
 					static std::once_flag s_logged;
 					std::call_once(s_logged, [&] { logger::warn("[ORG] foreign draws: a view of {} could not be made on its mirror", mirror->name); });
 					cache.byHandle.erase(a_handle);
@@ -236,11 +239,12 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			return static_cast<ViewT*>(view.side.get());
 		}
 
-		template <class ViewT, class DescT, class MakeFn>
-		HRESULT CreateOnMirror(SideDevice::Backend& a_side, ID3D11Resource* a_resource, const DescT* a_desc, ViewT** a_out, MakeFn&& a_make)
+		template <class ViewT, class DescT>
+		HRESULT CreateOnMirror(SideDevice::Backend& a_side, ID3D11Resource* a_resource, const DescT* a_desc, ViewT** a_out, CreateView<ViewT, DescT> a_create)
 		{
+			auto* const device = a_side.device.get();
 			if (!a_resource || !IsHandle(a_resource))
-				return a_make(a_resource, a_desc, a_out);
+				return (device->*a_create)(a_resource, a_desc, a_out);
 			winrt::com_ptr<ID3D11Texture2D> texture;
 			if (FAILED(a_resource->QueryInterface(IID_PPV_ARGS(texture.put()))))
 				texture = nullptr;
@@ -249,8 +253,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			std::lock_guard guard(cache.lock);
 			auto mirror = MirrorOfLocked(cache, a_side, texture.get());
 			if (!mirror)
-				return a_make(nullptr, a_desc, a_out);
-			const HRESULT result = a_make(mirror->texture->texture.get(), a_desc, a_out);
+				return (device->*a_create)(nullptr, a_desc, a_out);
+			const HRESULT result = (device->*a_create)(mirror->texture->texture.get(), a_desc, a_out);
 			if (SUCCEEDED(result) && a_out && *a_out) {
 				auto& view = cache.made[*a_out];
 				view.key.copy_from(static_cast<IUnknown*>(*a_out));
@@ -265,36 +269,24 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 
 	ID3D11ShaderResourceView* ShaderResource(SideDevice::Backend& a_side, ID3D11ShaderResourceView* a_handle, MirrorPtr& a_used)
 	{
-		return ViewFor<ID3D11ShaderResourceView, D3D11_SHADER_RESOURCE_VIEW_DESC>(a_side, a_handle, a_used,
-			[&](ID3D11Resource* a_texture, const D3D11_SHADER_RESOURCE_VIEW_DESC* a_desc, ID3D11ShaderResourceView** a_out) {
-				return a_side.device->CreateShaderResourceView(a_texture, a_desc, a_out);
-			});
+		return ViewFor(a_side, a_handle, a_used, &ID3D11Device::CreateShaderResourceView);
 	}
 
 	ID3D11DepthStencilView* DepthStencil(SideDevice::Backend& a_side, ID3D11DepthStencilView* a_handle, MirrorPtr& a_used)
 	{
-		return ViewFor<ID3D11DepthStencilView, D3D11_DEPTH_STENCIL_VIEW_DESC>(a_side, a_handle, a_used,
-			[&](ID3D11Resource* a_texture, const D3D11_DEPTH_STENCIL_VIEW_DESC* a_desc, ID3D11DepthStencilView** a_out) {
-				return a_side.device->CreateDepthStencilView(a_texture, a_desc, a_out);
-			});
+		return ViewFor(a_side, a_handle, a_used, &ID3D11Device::CreateDepthStencilView);
 	}
 
 	HRESULT CreateShaderResourceView(SideDevice::Backend& a_side, ID3D11Resource* a_resource, const D3D11_SHADER_RESOURCE_VIEW_DESC* a_desc,
 		ID3D11ShaderResourceView** a_out)
 	{
-		return CreateOnMirror(a_side, a_resource, a_desc, a_out,
-			[&](ID3D11Resource* a_texture, const D3D11_SHADER_RESOURCE_VIEW_DESC* a_d, ID3D11ShaderResourceView** a_o) {
-				return a_side.device->CreateShaderResourceView(a_texture, a_d, a_o);
-			});
+		return CreateOnMirror(a_side, a_resource, a_desc, a_out, &ID3D11Device::CreateShaderResourceView);
 	}
 
 	HRESULT CreateDepthStencilView(SideDevice::Backend& a_side, ID3D11Resource* a_resource, const D3D11_DEPTH_STENCIL_VIEW_DESC* a_desc,
 		ID3D11DepthStencilView** a_out)
 	{
-		return CreateOnMirror(a_side, a_resource, a_desc, a_out,
-			[&](ID3D11Resource* a_texture, const D3D11_DEPTH_STENCIL_VIEW_DESC* a_d, ID3D11DepthStencilView** a_o) {
-				return a_side.device->CreateDepthStencilView(a_texture, a_d, a_o);
-			});
+		return CreateOnMirror(a_side, a_resource, a_desc, a_out, &ID3D11Device::CreateDepthStencilView);
 	}
 
 	ID3D11Texture2D* Texture(SideDevice::Backend& a_side, ID3D11Resource* a_handle, MirrorPtr& a_used)
@@ -445,10 +437,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors
 			a_side.EndUse(*mirror->texture);
 	}
 
-	std::uint64_t Copies()
-	{
-		return g_copies.load(std::memory_order_relaxed);
-	}
+	std::uint64_t Copies() { return g_copies.load(std::memory_order_relaxed); }
 
 	void AddUnique(std::vector<MirrorPtr>& a_list, const MirrorPtr& a_mirror)
 	{
