@@ -371,12 +371,10 @@ namespace
 		CopyFrame frame;
 	};
 
-	/** @brief The client's key. */
 	struct Imports
 	{
 		FrameAnchors::Texture depth, main, reflections, defaultCubemap;
 
-		bool operator==(const Imports&) const = default;
 		explicit operator bool() const { return depth && main && reflections && defaultCubemap; }
 	};
 
@@ -403,6 +401,7 @@ struct DynamicCubemapsPasses::Impl
 	std::shared_ptr<org::LatchBlock> latch;
 	std::shared_ptr<RenderGraph::RunGate> copyGate;  // opened while their source is new
 	std::shared_ptr<CopyDirty> copyDirty = std::make_shared<CopyDirty>();
+	Imports imports;
 	RenderGraph::Frame::DeclaredClient client;
 
 	// Graph-only and read in later frames. The filtered one is a plain array, read through array views.
@@ -419,7 +418,7 @@ struct DynamicCubemapsPasses::Impl
 	// The last commit's step, until its stage is submitted.
 	std::optional<DynamicCubemaps::UpdateStep> committed;
 
-	void MakeClient(const Imports& a_imports, FrameAnchors::ClientDesc& a_client);
+	void MakeClient(FrameAnchors::ClientDesc& a_client);
 
 	void Register(org::RenderGraph& a_graph) const
 	{
@@ -439,7 +438,7 @@ struct DynamicCubemapsPasses::Impl
 		return std::make_shared<Plan>(Plan{ .programs = programs, .latch = latch, .shared = a_shared });
 	}
 
-	std::shared_ptr<const Plan> CapturePlan(const Imports& a_imports) const
+	std::shared_ptr<const Plan> CapturePlan() const
 	{
 		auto plan = NewPlan(true);
 		for (std::uint32_t i = 0; i < 2; ++i) {
@@ -448,8 +447,8 @@ struct DynamicCubemapsPasses::Impl
 			plan->uses.push_back({ position[i]->Graph(), true, { { kUavArray, 0 } } });
 		}
 		plan->uses.push_back({ lightingState->Graph(), true });
-		plan->uses.push_back({ a_imports.depth, false });
-		plan->uses.push_back({ a_imports.main, false });
+		plan->uses.push_back({ imports.depth, false });
+		plan->uses.push_back({ imports.main, false });
 		const auto block = [&](std::uint32_t a_cubemap) {
 			return std::vector<Word>{ View(a_cubemap * 3), View(a_cubemap * 3 + 1), View(a_cubemap * 3 + 2), View(6), View(7), View(8),
 				LatchAt(offsetof(FrameLatch, capture)) };
@@ -463,14 +462,14 @@ struct DynamicCubemapsPasses::Impl
 		return plan;
 	}
 
-	std::shared_ptr<const Plan> InferPlan(const Imports& a_imports) const
+	std::shared_ptr<const Plan> InferPlan() const
 	{
 		auto plan = NewPlan(true);
 		// Cube views of every mip.
 		plan->uses.push_back({ capture[0]->Graph(), false });
 		plan->uses.push_back({ capture[1]->Graph(), false });
-		plan->uses.push_back({ a_imports.reflections, false });
-		plan->uses.push_back({ a_imports.defaultCubemap, false });
+		plan->uses.push_back({ imports.reflections, false });
+		plan->uses.push_back({ imports.defaultCubemap, false });
 		plan->uses.push_back({ inferred->Graph(), true, { { kUavArray, 0 } } });
 		for (std::uint32_t variant = 0; variant < kVariants; ++variant) {
 			const std::vector<Word> block{ View(variant == kBase ? 0u : 1u), View(2), View(3), View(4), Literal(sampler.Index()) };
@@ -633,36 +632,27 @@ try {
 	state->lightingState = std::make_unique<GraphResources::StructuredBuffer>(stateDesc, 1, "DynamicCubemaps::CaptureLightingState", history);
 	state->latch = RenderGraph::MakeLatch("cs.dyncubemaps.latch", static_cast<std::uint32_t>(sizeof(FrameLatch)));
 	state->defaultCubemap = RenderGraph::PublishFileTexture("Data\\Shaders\\DynamicCubemaps\\defaultcubemap.dds", kDefaultCubemapId);
+	state->imports = Import(RenderGraph::AnchorPasses::TextureOf(*state->defaultCubemap));
+	if (const auto& imports = state->imports; !imports)
+		Fatal(fmt::format("its inputs cannot be imported (depth {}, kMAIN {}, reflections {}, default cubemap {})", static_cast<bool>(imports.depth),
+			static_cast<bool>(imports.main), static_cast<bool>(imports.reflections), static_cast<bool>(imports.defaultCubemap)));
 	state->copyGate = RenderGraph::RunGate::Create("cs.dyncubemaps.copies", kCopyEntries);
 	impl = std::move(state);
-	auto* made = impl.get();
-	impl->client = RenderGraph::Frame::DeclareClient<Imports>(
-		kClientId, RenderGraph::Frame::DependsOn(RenderGraph::Frame::Vars::ReflectionCubemap()),
-		[made](const RenderGraph::Frame::Inputs& a_in) -> std::optional<Imports> {
-			// Zero until EngineTargets raised it. The engine makes its targets once a session, so another size is an error.
-			if (const auto size = a_in.Get(RenderGraph::Frame::Vars::ReflectionCubemap()).size; size && size != kSize)
-				Fatal(fmt::format("the engine's reflection cubemap is now {0}x{0}; the passes are made for {1}x{1}", size, kSize));
-			auto imports = Import(RenderGraph::AnchorPasses::TextureOf(*made->defaultCubemap));
-			if (!imports)
-				Fatal(fmt::format("its inputs cannot be imported (depth {}, kMAIN {}, reflections {}, default cubemap {})", static_cast<bool>(imports.depth),
-					static_cast<bool>(imports.main), static_cast<bool>(imports.reflections), static_cast<bool>(imports.defaultCubemap)));
-			return imports;
-		},
-		[made](const Imports& a_imports, FrameAnchors::ClientDesc& a_client) {
-			made->MakeClient(a_imports, a_client);
-			return true;
-		});
+	impl->client = RenderGraph::Frame::DeclareClient(kClientId, [made = impl.get()](FrameAnchors::ClientDesc& a_client) {
+		made->MakeClient(a_client);
+		return true;
+	});
 	for (std::uint32_t i = 0; i < 2; ++i) {
 		PublishedResources::Publish(*impl->env[i]);
 		PublishedResources::Publish(*impl->bc6h[i]);
 	}
-	logger::info("[ORG] Dynamic Cubemaps: the cubemaps update on the render graph at DeferredPasses ({0}x{0}, {1} mips); the client follows the frame revisions",
+	logger::info("[ORG] Dynamic Cubemaps: the cubemaps update on the render graph at DeferredPasses ({0}x{0}, {1} mips)",
 		kSize, kMips);
 } catch (const std::exception& e) {
 	Fatal(fmt::format("setup threw: {}", e.what()));
 }
 
-void DynamicCubemapsPasses::Impl::MakeClient(const Imports& a_imports, FrameAnchors::ClientDesc& a_client)
+void DynamicCubemapsPasses::Impl::MakeClient(FrameAnchors::ClientDesc& a_client)
 {
 	using Kind = FrameAnchors::PassKind;
 	using Pass = std::shared_ptr<org::RenderPass>;
@@ -678,10 +668,10 @@ void DynamicCubemapsPasses::Impl::MakeClient(const Imports& a_imports, FrameAnch
 	const auto copy = [&builder, this](std::string_view a_name, std::uint32_t a_entry, auto a_plan) {
 		builder.Add(a_name, Kind::Copy, [this, a_entry, a_plan]() -> Pass { return std::make_shared<CopyPass>(CopyFrame{ a_plan(), copyGate, a_entry, copyDirty }); }, true);
 	};
-	gated("capture", [this, a_imports] { return CapturePlan(a_imports); });
+	gated("capture", [this] { return CapturePlan(); });
 	mips("capture-mips", *capture[0], offsetof(FrameLatch, captureMips));
 	mips("capture-mips-reflections", *capture[1], GroupsOffset(offsetof(FrameLatch, captureMips), kMips - 1));
-	gated("infer", [this, a_imports] { return InferPlan(a_imports); });
+	gated("infer", [this] { return InferPlan(); });
 	copy("filtered-mip0", kFilteredMipZeroEntry, [this] { return std::make_shared<const CopyPlan>(CopyPlan{ { inferred->Graph() }, filtered->Graph() }); });
 	mips("inferred-mips", *inferred, offsetof(FrameLatch, inferredMips));
 	gated("irradiance", [this] { return IrradiancePlan(); });
@@ -698,7 +688,6 @@ void DynamicCubemapsPasses::Impl::MakeClient(const Imports& a_imports, FrameAnch
 		if (const auto done = std::exchange(committed, std::nullopt))
 			globals::features::dynamicCubemaps.StepDone(*done);
 	};
-	logger::info("[ORG] Dynamic Cubemaps: a client for the next revision ({0}x{0})", kSize);
 }
 
 void DynamicCubemapsPasses::ClearShaderCache()
