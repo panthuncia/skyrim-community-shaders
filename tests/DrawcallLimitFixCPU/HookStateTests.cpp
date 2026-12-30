@@ -422,17 +422,12 @@ namespace
 				}
 			case 5:
 			case 6:
-				{  // an attach: one of the first six goes under one before it, or the node of a light that isn't queued under another
+				{  // an attach: one of the first six goes under one before it, or a light's node under another
 					const int which = Pick(2) ? 1 + Pick(5) : 8 + Pick(4);
-					auto* const light = which < 6 ? nullptr : &lights[which - 8];
-					if (light && (light->queued || std::exchange(light->busy, true)))
-						break;
 					auto& object = objects[which];
 					object.parent = &objects[Pick(which < 6 ? which : 6)];
 					Step();
 					Refresh(log, Found(true, &object));
-					if (light)
-						light->busy = false;
 					break;
 				}
 			default:

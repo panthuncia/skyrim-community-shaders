@@ -30,7 +30,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 	void Forget(const void* a_light);
 	/** @brief A writer moved what a light names by a_key. */
 	void Refresh(const void* a_key);
-	/** @brief a_node was attached: the lights under it may have other keys and another reference. */
+	/** @brief a_node was attached: the lights under it, or the light that it is, may have other keys and another reference. */
 	void Rekey(const void* a_node);
 	/** @brief a_light may be any object. */
 	void Written(const void* a_light);

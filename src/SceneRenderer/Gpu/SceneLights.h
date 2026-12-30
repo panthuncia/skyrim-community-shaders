@@ -113,7 +113,7 @@ namespace SceneRenderer::ScenePublish
 			std::vector<Light> lights;
 			using Lists = ankerl::unordered_dense::map<const void*, std::vector<std::uint32_t>>;
 			Lists keys;   // the lights whose writers publish this key, a light's own node included
-			Lists above;  // the lights under this object
+			Lists above;  // the lights under this object, or whose own node it is
 
 			template <class Visit>
 			void In(const Lists& a_lists, const void* a_key, Visit&& a_visit) const
@@ -128,7 +128,7 @@ namespace SceneRenderer::ScenePublish
 			{
 				In(keys, a_key, [&](const Light& a_light) { a_read(a_light, false); });
 			}
-			/** @brief For the hook of a_node's attach: a_read(light, keyed) for each light under it, which may have other keys now. */
+			/** @brief For the hook of a_node's attach: a_read(light, keyed) for each light under it or with it as its node, which may have other keys now. */
 			template <class Read>
 			void Attached(const void* a_node, Read&& a_read) const
 			{
@@ -242,6 +242,7 @@ namespace SceneRenderer::ScenePublish
 				next->lights.push_back({ light, state.node, state.cell, state.hold });
 				for (const void* key : state.keys)
 					next->keys[key].push_back(at);
+				next->above[state.node].push_back(at);
 				for (const void* node : state.above)
 					next->above[node].push_back(at);
 				if (std::exchange(state.fresh, false))
