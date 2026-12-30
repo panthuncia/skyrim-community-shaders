@@ -56,7 +56,6 @@
 #include "Utils/LogTee.h"
 #include "Utils/MenuState.h"
 #include "Utils/Runtime.h"
-#include "Utils/SwitchRegistry.h"
 #include "Utils/Switches.h"
 #include "Utils/UProfWindow.h"
 #include "Wind.h"
@@ -257,7 +256,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				// DCLF draws the world, so a DCLF that did not load is a startup error.
 				if (!globals::features::drawcallLimitFix.loaded)
 					RenderGraph::Engine::Native::RequireDclf("its feature did not load (see its line above)");
-				// The test runner, once DCLF's switches and commands are registered.
+				// The test runner, once DCLF's commands are registered.
 				Testing::OnSkseMessage(message->type);
 			}
 
@@ -265,8 +264,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 		}
 	case SKSE::MessagingInterface::kDataLoaded:
 		{
-			// The scene renderer's features registered their switches at kPostPostLoad: the names read before that are checked now.
-			SwitchRegistry::CheckPendingReads();
 			CrashDump::KeepFilter();
 			for (auto it = errors.begin(); it != errors.end(); ++it) {
 				auto& errorMessage = *it;

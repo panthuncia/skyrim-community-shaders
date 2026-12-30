@@ -209,14 +209,13 @@ namespace SceneRenderer
 	};
 
 	/**
-	 * @brief The pass's snapshot of toggles and classify inputs, on whichever thread evaluates. A pool worker also takes the frame globals
+	 * @brief The pass's snapshot of the classify inputs, on whichever thread evaluates. A pool worker also takes the frame globals
 	 * and scene work flags, which are per thread. An engine read there without a lease is counted.
 	 */
 	struct Scene::Coordinator::ShardScope
 	{
 		ShardScope(const Coordinator& a_store, bool a_worker, MirrorReadStats* a_mirror = nullptr) :
-			toggles(&a_store.passSnapshot.toggles),
-			inputs(&a_store.passSnapshot.inputs),
+			inputs(&a_store.passClassifyInputs),
 			worker(a_worker),
 			sink(std::exchange(mirrorReadSink, a_mirror ? a_mirror : mirrorReadSink))
 		{
@@ -238,7 +237,6 @@ namespace SceneRenderer
 		ShardScope& operator=(const ShardScope&) = delete;
 
 	private:
-		ToggleSnapshotScope toggles;
 		Extensions::ClassifyInputsScope inputs;
 		std::optional<FrameGlobals::Scope> globalsScope;
 		bool worker = false;

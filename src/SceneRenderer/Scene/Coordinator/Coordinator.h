@@ -47,7 +47,6 @@
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
-#include "SceneRenderer/Scene/Model/FrameTables.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 #include "SceneRenderer/Scene/Model/Eligibility.h"
@@ -142,7 +141,7 @@ namespace SceneRenderer
 		friend class Api::CoordinatorComponentContext;
 
 	public:
-		using Tables = SceneTables;
+		using Tables = LiveTables;
 
 		struct Stats
 		{
@@ -274,12 +273,6 @@ namespace SceneRenderer
 		AccumulateInputStats TakeAccumulateInputStats();
 
 		using ScenePublication = SceneRenderer::ScenePublication;
-		struct ConstantsPostStats
-		{
-			std::uint64_t pipelinesApplied = 0, stale = 0;
-			std::uint64_t techniquesEvaluated = 0, techniquesWritten = 0, techniqueInputsMoved = 0;
-		};
-		ConstantsPostStats TakeConstantsPostStats() { return std::exchange(constantsPostStats, ConstantsPostStats{}); }
 		struct TablesPublication
 		{
 			std::uint64_t published = 0, reused = 0, made = 0;
@@ -309,7 +302,7 @@ namespace SceneRenderer
 			if (!held.empty())
 				heldText += fmt::format(" (oldest at {})", std::get<2>(held.front()));
 			for (std::size_t i = 0; i < held.size() && i < 3; ++i)
-				if (const auto* holds = static_cast<const Tables*>(std::get<2>(held[i]))->holds)
+				if (const auto* holds = static_cast<const SceneTables*>(std::get<2>(held[i]))->holds)
 					heldText += fmt::format("; {} held by: {}", std::get<0>(held[i]), ::Snapshot::VersionHolds::Describe(*holds));
 			return fmt::format(
 				"{} retired, {} recycled in {} batches, {} dropped by a clear; {} object slots retiring; pipeline slots {} of {} alive "
@@ -395,7 +388,6 @@ namespace SceneRenderer
 		struct BatchIndex;
 		struct ShardScope;
 
-		ConstantsPostStats constantsPostStats;
 		TablesPublication tablesPublication;
 		ResidentStats residentStats;
 		SetStats setStats;
@@ -675,9 +667,9 @@ namespace SceneRenderer
 		void RefreshAncestorValues();
 		/** @brief For an actor that changes rooms: no join writes its resident slots again. */
 		void RefreshAncestorValue(Tracked& a_entry);
-		void MakeNewPipelineConstants();
+		/** @brief Makes the block of each used pipeline without one, and every block again when an input they read moved. */
+		void RefreshPipelineConstants();
 		void TakeFrameInputs();
-		void ApplyConstantsPosts();
 		void RefreshTechniqueRows();
 		void EvaluateTechniqueRow(std::uint32_t a_row);
 		std::uint32_t TechniqueRowFor(std::uint32_t a_passDescriptor);
@@ -1049,7 +1041,7 @@ namespace SceneRenderer
 		Api::ViewSetId ViewRootOfSlot(std::uint32_t a_slot) const;
 
 		void PublishTables();
-		void ReplayTableColumns(Tables& a_snapshot, bool a_replay);
+		void ReplayTableColumns(SceneTables& a_snapshot, bool a_replay);
 		// A kept publication may still name them, so they go through the retirement chain.
 		template <class T>
 		void HandBack(RE::NiPointer<T>&& a_reference)

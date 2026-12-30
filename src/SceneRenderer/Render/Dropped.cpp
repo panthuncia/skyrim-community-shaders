@@ -1,7 +1,7 @@
 #include "SceneRenderer/Render/Dropped.h"
 
 #include "RenderGraph/Frame/TapErrors.h"
-#include "SceneRenderer/Settings/Switches.h"
+#include "Utils/Switches.h"
 
 #include <algorithm>
 #include <array>
@@ -37,7 +37,7 @@ namespace SceneRenderer
 
 	bool CoverageStrict()
 	{
-		static const bool strict = SwitchEnabled(Switch::CoverageStrict);
+		static const bool strict = ::Switches::On("CS_DCLF_COVERAGE_STRICT");
 		return strict;
 	}
 

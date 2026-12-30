@@ -72,7 +72,7 @@ namespace SceneRenderer::Api
 
 	void CoordinatorComponentContext::RetireRange(std::uint32_t a_first, std::uint32_t a_count) const
 	{
-		tables.Retire(SceneTables::kRetiredComponentRange, a_first, a_count, static_cast<std::uint8_t>(component));
+		tables.Retire(LiveTables::kRetiredComponentRange, a_first, a_count, static_cast<std::uint8_t>(component));
 	}
 
 	void CoordinatorComponentContext::RequestSeed(FadeSeedItem&& a_seed) const

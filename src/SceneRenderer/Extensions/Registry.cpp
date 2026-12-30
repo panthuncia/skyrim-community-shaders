@@ -33,7 +33,6 @@
 #include "SceneRenderer/Gpu/Pipelines/PulledSource.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Settings/Toggles.h"
 
 #include <Render/Runtime/NullViews.h>
@@ -316,11 +315,6 @@ namespace SceneRenderer::Extensions
 					Refuse("{}'s frame binding {} is one past kFrameBindingSlots: grow it first", feature, a_binding.name);
 				lists.frameNullKinds[a_binding.textureRegister] = org::runtime::NullViewKind::StructuredBuffer;
 				lists.frameBindings.push_back(a_binding);
-			}
-
-			Api::SwitchId RegisterSwitch(const Api::FeatureSwitch& a_switch) override
-			{
-				return SceneRenderer::RegisterSwitch(a_switch, feature);
 			}
 
 			Api::ClassifyInputId RegisterClassifyInput(const Api::ClassifyInputContribution& a_input) override
@@ -1164,7 +1158,6 @@ namespace SceneRenderer::Extensions
 			if (integration.install)
 				integration.install(context);
 		}
-		NoteFeatureSwitchesRegistered();
 		// Classify inputs needed by name may come from a later feature or an integration.
 		BindClassifyInputNeeds(lists.classifyInputNeeds);
 		BindEngineChannelNeeds(lists.engineChannelNeeds);

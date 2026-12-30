@@ -5,7 +5,7 @@
 #include "Utils/Zones.h"
 
 #include "SceneRenderer/Extensions/ObjectContributors.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "RenderGraph/Async/Lanes.h"
 
 namespace SceneRenderer::Scene
 {

@@ -55,13 +55,10 @@ namespace RenderGraph::Frame
 		return *service;
 	}
 
-	namespace
+	const org::async::Scope& DetachedScope()
 	{
-		const org::async::Scope& DetachedScope()
-		{
-			static const auto* scope = new org::async::Scope(SharedExecutor().CreateScope("CS detached work"));
-			return *scope;
-		}
+		static const auto* scope = new org::async::Scope(SharedExecutor().CreateScope("CS detached work"));
+		return *scope;
 	}
 
 	bool Detach(org::async::TaskClass a_class, std::string_view a_name, std::function<void()> a_job)

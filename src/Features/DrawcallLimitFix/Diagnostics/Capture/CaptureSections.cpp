@@ -521,11 +521,10 @@ namespace DCLF::CaptureSections
 		};
 
 
-		std::string ToggleText(const ToggleSet& a_set)
+		std::string DrawModeText(Pipeline a_pipeline)
 		{
-			return fmt::format("cull {}, pipeline {}, interiors {}, exteriors {}, {} {}", std::to_underlying(a_set.cullMode), PipelineName(a_set.pipeline),
-				Draws::CpuPipelineForCell(a_set, true) ? "cpu" : "gpu", Draws::CpuPipelineForCell(a_set, false) ? "cpu" : "gpu", kPlainSnowSparkleName,
-				a_set.plainSnowSparkle ? 1 : 0);
+			return fmt::format("cull {}, pipeline {}, interiors {}, exteriors {}", std::to_underlying(ConfiguredCull()), PipelineName(a_pipeline),
+				Draws::CpuPipelineForCell(a_pipeline, true) ? "cpu" : "gpu", Draws::CpuPipelineForCell(a_pipeline, false) ? "cpu" : "gpu");
 		}
 
 		const char* DrawPath()
@@ -558,7 +557,7 @@ namespace DCLF::CaptureSections
 			a_json["compatibilityMonitor"] = Diagnostics::PlayerParity::Active();
 			if (!Installed())
 				return;
-			a_json["toggles"] = { { "requested", ToggleText(Toggles::Get().Requested()) }, { "active", ToggleText(ActiveToggles()) } };
+			a_json["toggles"] = { { "requested", DrawModeText(PipelineSetting().Get()) }, { "active", DrawModeText(PipelineSetting().Adopted()) } };
 			const auto conditions = Draws::AttachedGraphConditions();
 			a_json["graph"] = { { "cpuPipeline", conditions.cpuPipeline }, { "interior", conditions.interior },
 				{ "cpuForced", Draws::GpuPipelineSupported() == Draws::GpuPipelineSupport::None } };

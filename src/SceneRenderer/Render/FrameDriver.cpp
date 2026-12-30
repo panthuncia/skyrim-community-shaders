@@ -557,10 +557,6 @@ namespace SceneRenderer
 			draws.NoteCameraCut(view.SceneStep());
 		view.AdoptInstalledFrame(t.installed);
 		FrameGlobals::Adopt(t.globals);
-		{
-			DCLF_ZONE("CS.DCLF.BF.SyncFrameTables");
-			view.SyncFrameTables();
-		}
 		draws.PostLookupInputs();
 		{
 			DCLF_ZONE("CS.DCLF.BF.ServeDrawFamilies");

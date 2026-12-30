@@ -42,8 +42,6 @@ namespace SceneRenderer::Scene
 		std::shared_ptr<const FrameGlobals> globals;
 		std::uint32_t frame = 0;
 		std::uint32_t membershipWitness = 0;
-		ToggleSet toggles{};
-		std::uint32_t togglesGeneration = 0;
 		std::uint32_t verdictsGeneration = 0;
 	};
 
@@ -83,14 +81,6 @@ namespace SceneRenderer::Scene
 		std::vector<RE::NiPointer<RE::NiNode>> geometryRoots;  // holder: DCLF.FrameView.CategoryCaptures
 	};
 
-	/** @brief Applied only while the slot still holds its key. */
-	struct PipelineConstantsPost
-	{
-		std::uint32_t slot = 0, binding = 0, generation = 0;
-		PipelineKey key{};
-		GeometryConstants constants{};
-	};
-
 	/** @brief Brought up to date where the selection is not current (Coordinator::ListSwitchCatchUps). */
 	using SwitchCatchUp = std::vector<RE::NiPointer<RE::NiAVObject>>;
 
@@ -125,7 +115,6 @@ namespace SceneRenderer::Scene
 		org::async::PublishedValue<const SharedBindings::ProjectedCapture> projectedPosted;
 		// Whole, latest wins.
 		org::async::LatestSlot<std::vector<const void*>> ownedRootsPosted;
-		RenderGraph::Frame::EventQueue<std::unique_ptr<PipelineConstantsPost>, 256> pipelineConstantsPosted;
 		// The passes run no live check then.
 		std::atomic<bool> loadingSeen{ false };
 		Retired<ScenePublication> retiredPublications;

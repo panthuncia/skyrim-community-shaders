@@ -55,12 +55,13 @@
 #include "SceneRenderer/Handoff/EntryOwnership.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/FrameTicket.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "SceneRenderer/Runtime/SceneGraph.h"
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 #include "ShaderCache.h"
 #include "ShaderTools/StartupStages.h"
 #include "Utils/FileSystem.h"
+#include "Utils/Switches.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 
@@ -263,7 +264,7 @@ DrawcallLimitFix::DrawCounts DrawcallLimitFix::GetDrawCounts()
 	const auto& drawn = SceneRenderer::Direct::LastDrawn();
 	const auto of = [&](ViewType a_view) { return drawn[static_cast<std::size_t>(a_view)]; };
 	DrawCounts counts{ .main = of(ViewType::Main), .decals = of(ViewType::Decal), .forward = of(ViewType::Forward), .refraction = of(ViewType::Refraction), .water = of(ViewType::Water) };
-	if (SceneRenderer::Draws::CpuPipelineForCell(SceneRenderer::ActiveToggles(), RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::Interior()))) {
+	if (SceneRenderer::Draws::CpuPipelineForCell(SceneRenderer::PipelineSetting().Adopted(), RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::Interior()))) {
 		counts.sunShadows = of(ViewType::Sun);
 		counts.localShadows = of(ViewType::Spot) + of(ViewType::Point);
 		const auto sets = std::span(drawn).subspan(static_cast<std::size_t>(ViewType::ViewSetFirst), SceneRenderer::Api::kMaxViewSets);
@@ -336,11 +337,10 @@ void DrawcallLimitFix::PostPostLoad()
 	SceneRenderer::RegisterSceneSource();
 	RenderGraphRuntime::ConfigureFrame(SceneRenderer::Extensions::ScheduledEpochOrder());
 	// Starts DCLF's threads and state graph.
-	(void)SceneRenderer::SceneScheduler::Graph();
+	(void)SceneRenderer::Runtime::SceneGraph::Shared();
 	Hooks::Install();
 	installed = true;
 	DCLF::RegisterTestCommands();
-	// Every toggle is seeded by now.
 	ApplySavedSettings();
 	// The pump's passes only apply events until the first frame runs DCLF.
 	SceneRenderer::Scene::Coordinator::Get().SetScenePassMode(false);
@@ -599,20 +599,13 @@ void DrawcallLimitFix::DrawSettings()
 	CaptureControls::DrawLink();
 	DCLF::Diagnostics::PlayerParity::DrawPanel();
 	DrawSceneWriterPanel();
-	// An edit takes effect with the revision that carries it.
-	auto toggles = SceneRenderer::Toggles::Get().Requested();
 	if (ImGui::TreeNodeEx(T("feature.dclf.draws.title", "How DCLF draws"), ImGuiTreeNodeFlags_DefaultOpen)) {
-		ImGui::TextWrapped("%s", T("feature.dclf.draws.intro", "Each takes effect at the next frame, and Save Settings keeps it."));
-		int cull = std::to_underlying(toggles.cullMode);
-		const char* const cullModes[] = { T("feature.dclf.draws.culling_off", "Off"), T("feature.dclf.draws.culling_frustum", "Frustum"),
-			T("feature.dclf.draws.culling_occlusion", "Frustum and occlusion") };
-		if (ImGui::Combo(T("feature.dclf.draws.gpu_culling", "GPU culling"), &cull, cullModes, static_cast<int>(std::size(cullModes))))
-			toggles.cullMode = static_cast<SceneRenderer::CullMode>(cull);
-		int pipeline = static_cast<int>(toggles.pipeline);
+		auto& setting = SceneRenderer::PipelineSetting();
+		int pipeline = static_cast<int>(setting.Get());
 		const char* const pipelines[] = { T("feature.dclf.draws.pipeline_auto", "Auto"), T("feature.dclf.draws.pipeline_gpu", "GPU-driven"),
 			T("feature.dclf.draws.pipeline_cpu", "CPU-driven") };
 		if (ImGui::Combo(T("feature.dclf.draws.pipeline", "Pipeline"), &pipeline, pipelines, static_cast<int>(std::size(pipelines))))
-			toggles.pipeline = static_cast<SceneRenderer::Pipeline>(pipeline);
+			setting = static_cast<SceneRenderer::Pipeline>(pipeline);
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T("feature.dclf.draws.pipeline_tooltip",
 				"GPU-driven: the draws culled and recorded on the GPU. CPU-driven: culled on DCLF's worker threads and drawn with direct draws "
@@ -622,17 +615,6 @@ void DrawcallLimitFix::DrawSettings()
 			SceneRenderer::Draws::AttachedGraphConditions().interior ? T("feature.dclf.draws.interior", "interior") : T("feature.dclf.draws.exterior", "exterior"));
 		if (SceneRenderer::Draws::GpuPipelineSupported() == SceneRenderer::Draws::GpuPipelineSupport::None)
 			ImGui::TextWrapped("%s", T("feature.dclf.draws.cpu_forced", "This GPU or driver has no counted indirect draws: every cell draws CPU-driven."));
-		ImGui::Checkbox(T("feature.dclf.draws.plain_snow_sparkle", "Sparkle on plain snow layers"), &toggles.plainSnowSparkle);
-		if (auto _tt = Util::HoverTooltipWrapper()) {
-			ImGui::TextUnformatted(T("feature.dclf.draws.plain_snow_sparkle_tooltip",
-				"Glacier and ice snow layers carry a material without sparkle values, so the engine reads whatever memory follows it (in practice no "
-				"sparkle). On: DCLF gives them the snow material's default sparkle. Off: no sparkle."));
-			const auto name = SceneRenderer::SwitchName(SceneRenderer::Switch::PlainSnowSparkle);
-			const auto& seed = SceneRenderer::SwitchValue(SceneRenderer::Switch::PlainSnowSparkle);
-			ImGui::TextDisabled("%.*s%s", static_cast<int>(name.size()), name.data(), seed.empty() ? "" : fmt::format(" = {} (set: it seeds this toggle, not the saved setting)", seed).c_str());
-		}
-		// Committing the same set does nothing.
-		SceneRenderer::Toggles::Get().Commit(toggles, "menu");
 		ImGui::TreePop();
 	}
 	if (!ImGui::TreeNodeEx(T("feature.dclf.advanced", "Advanced")))
@@ -652,7 +634,7 @@ void DrawcallLimitFix::DrawSettings()
 			"Opens VRAM attribution: every render graph resource (DCLF's tables, pools and targets among them) "
 			"with its owner and the size of its allocation, reconciled against the driver's heap usage."));
 	if (ImGui::TreeNodeEx(T("feature.dclf.this_frame", "This frame"), ImGuiTreeNodeFlags_DefaultOpen)) {
-		// The first line, the active toggles, is long.
+		// The first line, how DCLF draws now, is long.
 		const auto lines = DCLF::Reports::FrameSummary();
 		for (std::size_t i = 0; i < lines.size(); ++i) {
 			if (i == 0)
@@ -668,18 +650,12 @@ void DrawcallLimitFix::DrawSettings()
 namespace
 {
 	/**
-	 * @brief Every setting SaveSettings writes, at the code's default. The seeded toggles won't do: State asks before DCLF installs, and a
-	 * switch may have set them for this run.
+	 * @brief Every setting SaveSettings writes, at the code's default. The setting's own value won't do: a switch may have set it for this run.
 	 */
 	json DefaultSettings()
 	{
-		const SceneRenderer::ToggleSet defaults;
-		json toggles = json::object();
-		toggles[std::string(SceneRenderer::kPlainSnowSparkleName)] = defaults.plainSnowSparkle;
 		json settings = json::object();
-		settings["Toggles"] = std::move(toggles);
-		settings["CullMode"] = std::to_underlying(defaults.cullMode);
-		settings["Pipeline"] = std::string(SceneRenderer::PipelineName(defaults.pipeline));
+		settings["Pipeline"] = std::string(SceneRenderer::PipelineName(SceneRenderer::Pipeline::Auto));
 		if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt)
 			settings["CompatibilityMonitor"] = false;
 		return settings;
@@ -688,33 +664,26 @@ namespace
 
 void DrawcallLimitFix::SaveSettings(json& o_json)
 {
-	// There are no toggles to read yet.
+	// The saved settings are applied at the install.
 	if (!installed) {
 		o_json = savedSettings.is_null() ? DefaultSettings() : savedSettings;
 		return;
 	}
-	const auto requested = SceneRenderer::Toggles::Get().Requested();
-	const auto& seeded = SceneRenderer::Toggles::Get().Seeded();
+	const auto pipeline = SceneRenderer::PipelineSetting().Get();
 	const json saved = savedSettings.is_object() ? savedSettings : json::object();
 	// A value that only a set switch gave isn't the user's choice, so what they saved before stays.
-	const auto write = [](json& o_to, const json& a_saved, const std::string& a_key, SceneRenderer::Switch a_switch, bool a_seeded, json a_value) {
-		if (!a_seeded || SceneRenderer::SwitchValue(a_switch).empty())
+	const auto write = [](json& o_to, const json& a_saved, const std::string& a_key, std::string_view a_switch, bool a_seeded, json a_value) {
+		if (!a_seeded || ::Switches::Value(a_switch).empty())
 			o_to[a_key] = std::move(a_value);
 		else if (const auto kept = a_saved.find(a_key); kept != a_saved.end())
 			o_to[a_key] = *kept;
 		else
 			o_to.erase(a_key);
 	};
-	json toggles = json::object();
-	const json savedToggles = saved.value("Toggles", json::object());
-	write(toggles, savedToggles, std::string(SceneRenderer::kPlainSnowSparkleName), SceneRenderer::Switch::PlainSnowSparkle,
-		requested.plainSnowSparkle == seeded.plainSnowSparkle, requested.plainSnowSparkle);
-	o_json["Toggles"] = std::move(toggles);
-	write(o_json, saved, "CullMode", SceneRenderer::Switch::Cull, requested.cullMode == seeded.cullMode, std::to_underlying(requested.cullMode));
-	write(o_json, saved, "Pipeline", SceneRenderer::Switch::CpuPipeline, requested.pipeline == seeded.pipeline, std::string(SceneRenderer::PipelineName(requested.pipeline)));
+	write(o_json, saved, "Pipeline", "CS_DCLF_PIPELINE", pipeline == SceneRenderer::SeededPipeline(), std::string(SceneRenderer::PipelineName(pipeline)));
 	if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt) {
 		const bool monitor = DCLF::Diagnostics::PlayerParity::Requested();
-		write(o_json, saved, "CompatibilityMonitor", SceneRenderer::Switch::PlayerParity, monitor == SceneRenderer::SwitchEnabled(SceneRenderer::Switch::PlayerParity), monitor);
+		write(o_json, saved, "CompatibilityMonitor", "CS_DCLF_PLAYER_PARITY", monitor == ::Switches::On("CS_DCLF_PLAYER_PARITY"), monitor);
 	}
 	savedSettings = o_json;
 }
@@ -738,29 +707,16 @@ void DrawcallLimitFix::ApplySavedSettings()
 	if (!savedSettings.is_object())
 		return;
 	// A setting the saved ones leave out goes back to its default.
-	auto requested = SceneRenderer::Toggles::Get().Seeded();
+	auto pipeline = SceneRenderer::SeededPipeline();
 	std::string applied;
-	if (const auto toggles = savedSettings.find("Toggles"); toggles != savedSettings.end() && toggles->is_object()) {
-		const auto saved = toggles->find(std::string(SceneRenderer::kPlainSnowSparkleName));
-		if (saved != toggles->end() && saved->is_boolean() && SceneRenderer::SwitchValue(SceneRenderer::Switch::PlainSnowSparkle).empty() &&
-			saved->get<bool>() != requested.plainSnowSparkle) {
-			requested.plainSnowSparkle = saved->get<bool>();
-			applied = fmt::format("{} {}", SceneRenderer::kPlainSnowSparkleName, requested.plainSnowSparkle ? 1 : 0);
-		}
-	}
-	if (const auto cull = savedSettings.find("CullMode"); cull != savedSettings.end() && cull->is_number_unsigned() && SceneRenderer::SwitchValue(SceneRenderer::Switch::Cull).empty() &&
-														  cull->get<std::uint32_t>() <= 2 && cull->get<std::uint8_t>() != std::to_underlying(requested.cullMode)) {
-		requested.cullMode = static_cast<SceneRenderer::CullMode>(cull->get<std::uint8_t>());
-		applied += fmt::format("{}cull {}", applied.empty() ? "" : ", ", std::to_underlying(requested.cullMode));
-	}
-	if (const auto saved = savedSettings.find("Pipeline"); saved != savedSettings.end() && saved->is_string() && SceneRenderer::SwitchValue(SceneRenderer::Switch::CpuPipeline).empty())
-		if (const auto pipeline = SceneRenderer::PipelineOf(saved->get<std::string>()); pipeline && *pipeline != requested.pipeline) {
-			requested.pipeline = *pipeline;
-			applied += fmt::format("{}pipeline {}", applied.empty() ? "" : ", ", SceneRenderer::PipelineName(*pipeline));
+	if (const auto saved = savedSettings.find("Pipeline"); saved != savedSettings.end() && saved->is_string() && ::Switches::Value("CS_DCLF_PIPELINE").empty())
+		if (const auto named = SceneRenderer::PipelineOf(saved->get<std::string>()); named && *named != pipeline) {
+			pipeline = *named;
+			applied = fmt::format("pipeline {}", SceneRenderer::PipelineName(pipeline));
 		}
 	if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt) {
-		bool on = SceneRenderer::SwitchEnabled(SceneRenderer::Switch::PlayerParity);
-		if (const auto saved = savedSettings.find("CompatibilityMonitor"); saved != savedSettings.end() && saved->is_boolean() && SceneRenderer::SwitchValue(SceneRenderer::Switch::PlayerParity).empty())
+		bool on = ::Switches::On("CS_DCLF_PLAYER_PARITY");
+		if (const auto saved = savedSettings.find("CompatibilityMonitor"); saved != savedSettings.end() && saved->is_boolean() && ::Switches::Value("CS_DCLF_PLAYER_PARITY").empty())
 			on = saved->get<bool>();
 		if (on != DCLF::Diagnostics::PlayerParity::Requested())
 			applied += fmt::format("{}compatibility monitor {}", applied.empty() ? "" : ", ", on ? 1 : 0);
@@ -768,7 +724,7 @@ void DrawcallLimitFix::ApplySavedSettings()
 	}
 	if (!applied.empty())
 		logger::info("[DCLF] from the saved settings (where no switch is set): {}", applied);
-	SceneRenderer::Toggles::Get().Commit(requested, "saved settings");
+	SceneRenderer::PipelineSetting() = pipeline;
 }
 
 void DrawcallLimitFix::ClearShaderCache()
@@ -838,7 +794,7 @@ void DrawcallLimitFix::PostSetupResources()
 
 bool DrawcallLimitFix::DrawsExteriorsOnGpu() const
 {
-	return !SceneRenderer::Draws::CpuPipelineForCell(SceneRenderer::ActiveToggles(), false);
+	return !SceneRenderer::Draws::CpuPipelineForCell(SceneRenderer::PipelineSetting().Adopted(), false);
 }
 
 void DrawcallLimitFix::InstallPublishers()

@@ -69,16 +69,6 @@ namespace SceneRenderer
 		}
 	}
 
-	std::size_t SceneMirror::UnusedRecords() const
-	{
-		std::size_t unused = 0;
-		for (const auto& [key, entry] : properties)
-			unused += entry.uses == 0 ? 1 : 0;
-		for (const auto& [key, entry] : alphas)
-			unused += entry.uses == 0 ? 1 : 0;
-		return unused;
-	}
-
 	void SceneMirror::Apply(const Records& a_records, Prepared* a_prepared)
 	{
 		++writes;
@@ -124,15 +114,12 @@ namespace SceneRenderer
 	void SceneMirror::ApplyCapture(const Records& a_records, Prepared* a_prepared)
 	{
 		DCLF_ZONE("CS.DCLF.Scene.Mirror.Capture");
-		++applied;
 		// A record a newer capture took stays. Two loader threads can capture one shared property and push the older capture last.
 		const std::uint64_t sequence = a_records.sequence;
 		auto take = [&](auto& a_record, const auto& a_captured, auto* a_ready) {
 			using Record = std::decay_t<decltype(a_record)>;
-			if (a_record.key && a_record.sequence > sequence) {
-				++superseded;
+			if (a_record.key && a_record.sequence > sequence)
 				return;
-			}
 			if constexpr (!std::is_same_v<Record, NodeRecord>)
 				if (a_record.key)
 					NoteChange(a_captured.key, std::is_same_v<Record, PropertyRecord> ? RecordType::Property : RecordType::Alpha, a_record.Differ(a_captured));
@@ -162,10 +149,8 @@ namespace SceneRenderer
 			take(alphas[a_records.alphas[i].key].record, a_records.alphas[i], a_prepared ? &a_prepared->alphas[i] : nullptr);
 		for (std::size_t i = 0; i < a_records.geometries.size(); ++i) {
 			const auto& g = a_records.geometries[i];
-			if (const auto* held = Geometry(g.key); held && held->sequence > sequence) {
-				++superseded;
+			if (const auto* held = Geometry(g.key); held && held->sequence > sequence)
 				continue;
-			}
 			// Count the new record's uses before dropping the old one's, so a property both name keeps its record.
 			for (const void* key : { g.property, g.layerProperty })
 				if (key)
@@ -296,7 +281,6 @@ namespace SceneRenderer
 	void SceneMirror::Detach(const void* a_root, const Subtree& a_subtree, std::uint64_t a_sequence)
 	{
 		++writes;
-		++detached;
 		if (a_sequence) {
 			auto& newest = left[a_root];
 			newest = std::max(newest, a_sequence);
@@ -374,13 +358,10 @@ namespace SceneRenderer
 		// Lights leave by ShadowSceneNode's queued removal and cameras likewise, through no hooked function. DCLF draws neither.
 		if (rtti && rtti->name && std::string_view(rtti->name).starts_with("Ni") &&
 			(std::string_view(rtti->name).ends_with("Light") || std::string_view(rtti->name) == "NiCamera")) {
-			++lightEvictions;
 			Detach(a_key, subtree, 0);
-			--detached;
 			return;
 		}
 		++evictions;
-		evictedRecords += records;
 		DCLF::Diagnostics::Notify(DCLF::Diagnostics::MirrorEvicted{ a_key, rtti ? rtti->name : nullptr, records, a_what });
 		if (firstEviction.empty()) {
 			std::size_t depth = 0;
@@ -390,7 +371,6 @@ namespace SceneRenderer
 				root->capturedFrame, records, a_what);
 		}
 		Detach(a_key, subtree, 0);
-		--detached;
 	}
 
 	RecordKey SceneMirror::TypeOf(const SceneCapture::Update& a_update)
@@ -459,7 +439,6 @@ namespace SceneRenderer
 	RecordKey SceneMirror::UpdateTaking(SceneCapture::Update& a_update)
 	{
 		++writes;
-		++updates;
 		const auto [type, key] = TypeOf(a_update);
 		const auto* named = std::get_if<GeometryRecord>(&a_update.record);
 		const void* skin = named && !key ? named->skin : nullptr;
@@ -557,7 +536,6 @@ namespace SceneRenderer
 		std::ranges::stable_sort(later, {}, [](const auto* a_update) { return a_update->sequence; });
 		const bool outer = std::exchange(replaying, true);
 		for (const auto* update : later) {
-			++replayed;
 			if (TypeOf(*update).key)
 				UpdateRecord(*update);
 			else
@@ -641,12 +619,8 @@ namespace SceneRenderer
 			++updatesUnheld;
 			return { type, nullptr };
 		}
-		if (a_update.leaf && !(a_update.sequence && type == RecordType::Geometry && geometries.contains(key) && a_update.sequence < geometries.find(key)->second.sequence)) {
+		if (a_update.leaf && !(a_update.sequence && type == RecordType::Geometry && geometries.contains(key) && a_update.sequence < geometries.find(key)->second.sequence))
 			Apply(*a_update.leaf);
-			--applied;
-		}
-		for (std::uint32_t bits = a_update.fields; bits; bits &= bits - 1)
-			++updated[std::to_underlying(type)][std::countr_zero(bits)];
 		return { type, key };
 	}
 

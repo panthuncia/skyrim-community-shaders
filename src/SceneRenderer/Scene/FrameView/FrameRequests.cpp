@@ -25,7 +25,7 @@
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "SceneRenderer/Shading/EngineShaders.h"

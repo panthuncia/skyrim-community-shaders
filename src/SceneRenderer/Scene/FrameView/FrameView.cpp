@@ -92,8 +92,6 @@ namespace SceneRenderer::Scene
 		inputs->frame = gameStep;
 		// The game half has bound none yet here, and the render owner's latest moves on its thread.
 		inputs->membershipWitness = frameGlobals->membershipWitness;
-		inputs->toggles = Toggles::Get().Active();
-		inputs->togglesGeneration = Toggles::Get().Generation();
 		inputs->verdictsGeneration = verdictsRequested;
 		channels.frameInputs.Post(std::move(inputs));
 		postedStep.store(gameStep, std::memory_order_release);
@@ -122,7 +120,6 @@ namespace SceneRenderer::Scene
 		frame->tablesGeneration = frameTablesGeneration;
 		frame->entryCandidates = frameEntryCandidates;
 		frame->claims = frameClaims.Load();
-		frame->toggles = installed ? installed->toggles : Toggles::Get().Active();
 		frame->notDrawing = NotDrawingYet();
 		frame->stops = stopsApplied;
 		return frame;
@@ -134,7 +131,6 @@ namespace SceneRenderer::Scene
 			return;
 		renderClaims.Publish(a_frame->claims);
 		DrawPipelines::Get().HoldCatalog(a_frame->catalog, false);
-		Toggles::Get().InstallFrame(a_frame->toggles);
 		// The replaced frame may hold the last reference to a publication: it goes through the frame lane, like the tickets.
 		if (renderFrame)
 			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, renderFrame.Take());
@@ -216,11 +212,8 @@ namespace SceneRenderer::Scene
 		frameCatalog = installed ? installed->catalog : nullptr;
 		frameTablesGeneration = installed ? installed->tablesGeneration : 0u;
 		DrawPipelines::Get().HoldCatalog(frameCatalog, t_gameHalf);
-		// A toggle takes effect for the frames with the first publication committed under it.
-		if (installed) {
-			Toggles::Get().InstallFrame(installed->toggles);
+		if (installed)
 			frameEntryCandidates = installed->entryCandidates;
-		}
 	}
 
 	void FrameView::InstallClaims()

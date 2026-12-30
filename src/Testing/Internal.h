@@ -71,7 +71,6 @@ namespace Testing
 		// Config echo.
 		std::size_t applied = 0;
 		std::vector<std::string> unknown;    // names no registry knows: config-error
-		std::vector<std::string> unchecked;  // DCLF feature switches that could not be checked (DCLF did not install)
 
 		// Lifecycle.
 		std::vector<Milestone> occurrences;  // every milestone reached, repeats included
@@ -235,7 +234,4 @@ namespace Testing
 
 	/** @brief Validates and applies the environment, features and DCLF ini of a parsed configuration (Config.cpp). */
 	void ApplySwitches(const nlohmann::json& a_config);
-
-	/** @brief Re-checks the names that could not be checked at load, once DCLF's feature switches are registered. */
-	void RecheckSwitches();
 }

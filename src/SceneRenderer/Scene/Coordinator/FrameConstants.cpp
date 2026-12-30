@@ -12,7 +12,7 @@
 #include "SceneRenderer/Shading/MaterialWrites.h"
 
 #include "SceneRenderer/Observe/ReportSchedule.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
 #include <cmath>
@@ -557,7 +557,6 @@ namespace SceneRenderer::Scene
 		w.byte12 = vanilla.techniqueByte12;
 		w.byte7 = vanilla.techniqueByte7;
 		w.valid = true;
-		++constantsPostStats.techniqueInputsMoved;
 		for (std::uint32_t r = 0; r < tables.techniqueConstants.size(); ++r)
 			EvaluateTechniqueRow(r);
 	}
@@ -570,7 +569,6 @@ namespace SceneRenderer::Scene
 		const auto& inputs = FrameGlobals::Current().technique;
 		TechniqueConstants now;
 		EvaluateTechnique(row.passDescriptor, inputs, now);
-		++constantsPostStats.techniquesEvaluated;
 		// The row keeps the fog it was made with, so the time of day versions no row.
 		if (row.valid)
 			KeepTechniqueFog(row.value, now);
@@ -585,33 +583,5 @@ namespace SceneRenderer::Scene
 			row.bindingVersion = tables.NextVersion();
 		row.valid = true;
 		tables.NoteConstantsWrite();
-		++constantsPostStats.techniquesWritten;
-	}
-
-	void Coordinator::ApplyConstantsPosts()
-	{
-		// A post whose slot holds another key now is dropped. The render thread evaluates the new tenant when it sees it.
-		bool wrote = false;
-		channels.pipelineConstantsPosted.Drain([&](std::unique_ptr<PipelineConstantsPost>&& a_post) {
-			if (!a_post)
-				return;
-			const auto& post = *a_post;
-			const std::uint32_t p = post.slot;
-			if (post.generation != tablesGeneration || p >= tables.pipelines.size() || p >= tables.pipelineConstants.size() || !(tables.pipelines[p] == post.key) ||
-				tables.pipelineBindingVersion[p] != post.binding) {
-				++constantsPostStats.stale;
-				return;
-			}
-			auto& row = tables.pipelineConstants[p];
-			row.constants = post.constants;
-			row.key = post.key;
-			row.binding = post.binding;
-			row.version = tables.NextVersion();
-			row.valid = true;
-			wrote = true;
-			++constantsPostStats.pipelinesApplied;
-		});
-		if (wrote)
-			tables.NoteConstantsWrite();
 	}
 }

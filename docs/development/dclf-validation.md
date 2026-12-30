@@ -5,7 +5,7 @@ How to check a change to DCLF, the scene renderer: its switches, the parity chec
 
 ## Switches
 
-`src/Utils/SwitchTable.h` lists every switch with its values. DCLF's features register some themselves (`RegisterSwitch`), described at that call.
+`src/Utils/SwitchTable.h` lists every switch with its values.
 
 ### How switches are read
 
@@ -14,7 +14,7 @@ How to check a change to DCLF, the scene renderer: its switches, the parity chec
 - `CommunityShaders.env`, also beside the log, is written into the environment at load. A variable that is already set wins. The Vulkan loader and
   DXVK read only the environment, so their variables go there.
 - The files exist because Mod Organizer 2 gives the game an environment of its own: variables a launcher sets may never arrive.
-- A switch keeps the value it had when first read. Many only give a menu toggle its first value, and the menu changes that live.
+- A switch keeps the value it had when first read. A few only give a menu setting its first value, and the menu changes that live.
 - Release builds read switches of the kind `Test` as unset.
 - The log's `[DCLF] switches:` line lists what is set. `UNKNOWN (read by nothing)` is a misspelt or removed `CS_DCLF_*` name.
   `[DCLF] featureset: REDUCED by` names switches that turn part of DCLF off. A validation or timing run must say `full`.
@@ -221,7 +221,7 @@ The checks don't flag these. Where the engine's result is undefined, DCLF picks 
 | The engine                                                                                                                                                                                              | DCLF                                                                                   |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | Hair with projected snow reads the constants of the last projected draw: `SetupGeometry` doesn't write them for hair                                                                                    | Draws such hair without the projection (`HairProjection`)                              |
-| Ice and glacier meshes in the vanilla files have a plain material on a sparkling snow layer. The engine reads the sparkle's parameters past the material's end, so it is nearly always off, by accident | Uses the default of the engine's snow material (`CS_DCLF_PLAIN_SNOW_SPARKLE`)          |
+| Ice and glacier meshes in the vanilla files have a plain material on a sparkling snow layer. The engine reads the sparkle's parameters past the material's end, so it is nearly always off, by accident | Uses the default of the engine's snow material                                         |
 | `BSOcclusionPlane::WithinFrustumDistFirst` tests the wrong axes of a plane's rectangle. A plane outside the view can then hide everything behind it                                                     | Judges every plane first, as the engine's actor cull does (`PortalViews::PlaneJudged`) |
 | `RenderShadowmap` binds its target only for a view that clears. A point light's second half draws into the first one's slice                                                                            | Predicts the same targets (`ShadowViews::PredictTargets`)                              |
 | Occlusion maps are culled without `cameraRelatedUpdates`, so roots that faded out are missing from them                                                                                                 | The same rule (`kCullFadeOnVisible`)                                                   |

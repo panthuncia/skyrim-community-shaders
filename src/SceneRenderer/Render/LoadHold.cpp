@@ -435,7 +435,7 @@ namespace SceneRenderer::LoadHold
 		return fmt::format(
 			"publication {} (committed at scene frame {}, settled {}), objects waiting: {}; imports pending {}, answered {}; streamed textures {}, with a "
 			"window {}, {} on screen coarser than asked for, graph windows {}, load failures {}",
-			publication->sequence, publication->commitFrame, publication->settled, WaitingText(publication), imports.requestsPending, imports.requestsAnswered,
+			publication->sequence, publication->commitFrame, publication->Settled(), WaitingText(publication), imports.requestsPending, imports.requestsAnswered,
 			streaming.textures, streaming.withWindow, streaming.behind, streaming.graphWindows, streaming.loadFailures);
 	}
 

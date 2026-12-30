@@ -6,8 +6,8 @@
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"
 #include "Features/DrawcallLimitFix/Features/RayScene/RayStructures.h"
-#include "SceneRenderer/Runtime/OnceGate.h"
 
+#include <ORGModuleServices/Async/OnceGate.h>
 #include <array>
 #include <atomic>
 #include <cfloat>
@@ -102,7 +102,7 @@ namespace DCLF::Features::RayScene
 		// kWeightValues results each, in this order. Weak: a pose names the run that makes it, which can be this one.
 		std::vector<std::weak_ptr<BodyPose>> weighed;
 
-		OnceGate chosen;                     // what follows is there
+		org::async::OnceGate chosen;         // what follows is there
 		std::vector<DeformJob> comparisons;  // of the check
 		std::vector<DeformJob> deforms;
 		std::vector<BodyBuild> builds;  // by wave

@@ -1,14 +1,14 @@
 #pragma once
 
-// Every switch the game knows: one table (SwitchTable.h), plus the switches DCLF's features register. Reads through Switches are checked
-// against it, so a switch no one listed shows up in the log.
+// Every switch the game knows: one table (SwitchTable.h). Reads through Switches are checked against it, so a switch no one listed shows up
+// in the log.
 
 #include <cstdint>
 #include <string_view>
 
 namespace SwitchRegistry
 {
-	/** @brief What a switch is for. DCLF's startup summary groups its switches by this. DCLF's Api::SwitchKind has the same order. */
+	/** @brief What a switch is for. DCLF's startup summary groups its switches by this. */
 	enum class Kind : std::uint8_t
 	{
 		Feature,     ///< changes how the game runs or draws
@@ -22,27 +22,18 @@ namespace SwitchRegistry
 	{
 		std::string_view name;
 		Kind kind = Kind::Other;
+		std::string_view reduced;  ///< the values that leave out a part of DCLF, separated by '|', for its startup log
 		std::string_view description;
 	};
 
-	/** @brief The table's row for a_name, or null. DCLF's features' switches are not in it. */
+	/** @brief The table's row for a_name, or null. */
 	const Row* Find(std::string_view a_name);
 
 	std::string_view KindName(Kind a_kind);
 
-	enum class Known
-	{
-		Yes,
-		No,
-		Unchecked,  ///< a CS_DCLF_ name that may be a DCLF feature's switch, which is not registered (yet, or DCLF did not install)
-	};
-
-	/** @brief Whether a_name is a known switch. Families read by a computed name (DXVK_, VK_, CS_GPU_COUNTERS_, CS_NVPERF_) are known by their prefix. */
-	Known Check(std::string_view a_name);
+	/** @brief Whether a_name is a switch. Families read by a computed name (DXVK_, VK_, CS_GPU_COUNTERS_, CS_NVPERF_) are known by their prefix. */
+	bool Known(std::string_view a_name);
 
 	/** @brief Any thread: a switch was read. A name the registry does not know is logged once. */
 	void NoteRead(std::string_view a_name);
-
-	/** @brief kDataLoaded: checks the names read before DCLF's registry was complete. With DCLF off, its feature names stay unchecked. */
-	void CheckPendingReads();
 }

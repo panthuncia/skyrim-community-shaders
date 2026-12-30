@@ -111,7 +111,7 @@ namespace DCLF::Features::Water::WaterScene
 			auto& family = tables.families.Mutable(rowFamily);
 			auto& current = family.objectRow[a_slot];
 			family.NoteWrite();
-			tables.Retire(SceneTables::kRetiredFamilyRow, current, rowFamily.index);
+			tables.Retire(LiveTables::kRetiredFamilyRow, current, rowFamily.index);
 			current = Extensions::kNoFamilyRow;
 			a_context.NoteTouched(a_slot);
 		}

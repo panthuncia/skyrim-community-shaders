@@ -9,9 +9,6 @@
 #include "SceneRenderer/Settings/Switches.h"
 #include "SceneRenderer/Settings/Toggles.h"
 
-#include <mutex>
-#include <unordered_set>
-
 namespace SceneRenderer::Eligibility
 {
 	namespace
@@ -59,25 +56,6 @@ namespace SceneRenderer::Eligibility
 			}
 			return Ineligible::None;
 		}
-
-		/** @brief Logs a refused skin once per geometry, a few times a session. Nothing draws such a shape. */
-		void NoteSkinShape(const SceneCapture::LeafView& a_leaf)
-		{
-			constexpr std::size_t kMax = 64;
-			static std::mutex mutex;
-			static std::unordered_set<const void*> seen;
-			const auto& g = *a_leaf.geometry;
-			{
-				std::lock_guard lock(mutex);
-				if (seen.size() >= kMax || !seen.insert(g.key).second)
-					return;
-			}
-			logger::info("[DCLF] skin shape not drawn: '{}' under '{}': {} bones (at most {}), {} partitions, {} instance, {} shown flags{}{}",
-				a_leaf.node->name.c_str(), a_leaf.parent ? a_leaf.parent->name.c_str() : "", g.boneCount,
-				SkinPalettes::kMaxRows / SkinPalettes::kRowsPerBone, g.mesh ? g.mesh->Partitions() : 0,
-				IsDismember(g) ? "dismember" : "other", g.shown.size(), g.mesh && g.mesh->Refusal() ? ": " : "",
-				g.mesh && g.mesh->Refusal() ? g.mesh->Refusal() : "");
-		}
 	}
 
 	Ineligible Static(const SceneCapture::LeafView& a_leaf, LightingDescriptors* a_descriptors, const AccumulatedPass* a_accumulated, bool a_rootAdmitted)
@@ -124,11 +102,8 @@ namespace SceneRenderer::Eligibility
 				return Ineligible::NotTriShape;
 		}
 
-		if (const Ineligible buffers = BufferVerdict(g); buffers != Ineligible::None) {
-			if (buffers == Ineligible::SkinShape)
-				NoteSkinShape(a_leaf);
+		if (const Ineligible buffers = BufferVerdict(g); buffers != Ineligible::None)
 			return buffers;
-		}
 
 		const auto* property = SceneCapture::LeafView::Lighting(a_leaf.property);
 		if (!property) {

@@ -11,14 +11,13 @@
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "Snapshot/FrameCamera.h"
+#include "Utils/Switches.h"
 
 #include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 
 #include <algorithm>
-#include <charconv>
 #include <optional>
 #include <string>
 #include <utility>
@@ -29,17 +28,6 @@ namespace DCLF::Features::RayScene
 	{
 		constexpr std::uint32_t kGroup = 64;
 		constexpr std::uint32_t kDefaultMost = 32768;
-
-		Api::SwitchId radiusSwitch, mostSwitch;  // install
-
-		std::uint32_t ValueOf(Api::SwitchId a_switch, std::uint32_t a_default)
-		{
-			const auto& value = SwitchValue(a_switch);
-			std::uint32_t given = a_default;
-			if (!value.empty())
-				std::from_chars(value.data(), value.data() + value.size(), given);
-			return given;
-		}
 
 		struct Constants
 		{
@@ -173,8 +161,17 @@ namespace DCLF::Features::RayScene
 		}
 	}
 
-	float GrassRadius() { return static_cast<float>(GrassSet::ValueOf(GrassSet::radiusSwitch, 0)); }
-	std::uint32_t MostGrass() { return GrassRadius() > 0.0f ? GrassSet::ValueOf(GrassSet::mostSwitch, GrassSet::kDefaultMost) : 0; }
+	float GrassRadius()
+	{
+		static const auto radius = static_cast<float>(::Switches::Number("CS_DCLF_RAY_SCENE_GRASS"));
+		return radius;
+	}
+
+	std::uint32_t MostGrass()
+	{
+		static const auto most = static_cast<std::uint32_t>(::Switches::Number("CS_DCLF_RAY_SCENE_GRASS_MOST", GrassSet::kDefaultMost));
+		return GrassRadius() > 0.0f ? most : 0;
+	}
 
 	void PlanGrass(MeshSet& a_meshes, const MeshSet::Planning& a_planning, std::uint32_t a_room)
 	{
@@ -196,8 +193,6 @@ namespace DCLF::Features::RayScene
 
 	void RegisterGrass(Api::InstallContext& a_context)
 	{
-		GrassSet::radiusSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_GRASS", .kind = Api::SwitchKind::Feature, .description = "how far from the eye the ray scene has grass, in world units (default 0: nowhere)" });
-		GrassSet::mostSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_GRASS_MOST", .kind = Api::SwitchKind::Other, .description = "the most clusters of grass in the ray scene, the nearest first (default 32768)" });
 		const auto present = [] { return Wanted() && GrassRadius() > 0.0f; };
 		a_context.RegisterPass({ .key = "ray-scene.grass", .passName = "cs.dclf.ray-scene.grass", .kind = Api::PassKind::Compute, .make = &GrassSet::Make, .setup = present() ? &GrassSet::Setup : nullptr, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = present });
 	}

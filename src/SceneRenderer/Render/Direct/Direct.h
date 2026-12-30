@@ -2,7 +2,7 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// The CPU-driven pipeline, the default in interiors (Toggles::Pipeline::Auto). Each snapshot makes per-view lists as SoA batches, which
+// The CPU-driven pipeline, the default in interiors (Pipeline::Auto). Each snapshot makes per-view lists as SoA batches, which
 // are culled on the CPU every frame and drawn with direct draws. The GPU-driven graph sends its forward family through it too. This
 // header is the contract between the batches, the cull, the recorder and the sites.
 
@@ -45,7 +45,7 @@ namespace SceneRenderer::Direct
 	struct StrictGates;  // Cull.h
 
 	/** @brief Lanes per batch, a multiple of 8 for the SIMD tests. With larger batches there are too few jobs and the recording waits. */
-	inline constexpr std::uint32_t kDefaultBatchLanes = 4096;
+	inline constexpr std::uint32_t kBatchLanes = 4096;
 
 	/** @brief View types with their own list. Without an HZB colour draws exactly depth's set, so Main serves both. */
 	enum class ViewType : std::uint8_t
@@ -188,7 +188,6 @@ namespace SceneRenderer::Direct
 	{
 		std::uint64_t serial = 0;
 		std::uint64_t casterSerial = 0;  // the local lights' casters' (ShadowEvents.h), 0 without the events
-		std::uint32_t lanes = kDefaultBatchLanes;
 		bool forwardOnly = false;  // fills only the forward lanes and the focus marks' candidates (actors' main lanes)
 		std::array<std::vector<ViewBatch>, kViewTypes> lists;
 		std::array<ViewBuckets, kViewTypes> buckets;

@@ -11,11 +11,11 @@
 std::vector<std::string> DCLF::Reports::FrameSummary()
 {
 	std::vector<std::string> lines;
-	const auto active = SceneRenderer::ActiveToggles();
+	const auto pipeline = SceneRenderer::PipelineSetting().Adopted();
 	const auto& stats = SceneRenderer::Scene::Coordinator::Get().GetStats();
-	const auto pipelineOf = [&](bool a_interior) { return SceneRenderer::Draws::CpuPipelineForCell(active, a_interior) ? "cpu" : "gpu"; };
-	lines.push_back(fmt::format("Active: cull {}, pipeline {} (interiors {}, exteriors {}), {} {}", std::to_underlying(active.cullMode), SceneRenderer::PipelineName(active.pipeline),
-		pipelineOf(true), pipelineOf(false), SceneRenderer::kPlainSnowSparkleName, active.plainSnowSparkle ? 1 : 0));
+	const auto pipelineOf = [&](bool a_interior) { return SceneRenderer::Draws::CpuPipelineForCell(pipeline, a_interior) ? "cpu" : "gpu"; };
+	lines.push_back(fmt::format("Active: cull {}, pipeline {} (interiors {}, exteriors {})", std::to_underlying(SceneRenderer::ConfiguredCull()), SceneRenderer::PipelineName(pipeline),
+		pipelineOf(true), pipelineOf(false)));
 	lines.push_back(fmt::format("Tracked geometry: {} (under {} category nodes)", stats.tracked, stats.categoryNodes));
 	lines.push_back(fmt::format("Objects this frame: {}, geometries: {}, pipelines: {}", stats.objects, stats.geometries, stats.pipelines));
 	for (std::size_t i = 1; i < stats.ineligible.size(); ++i)

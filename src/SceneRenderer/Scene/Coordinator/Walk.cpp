@@ -9,7 +9,7 @@
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/PaletteRows.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Scene/Model/LodEnds.h"
 #include "Utils/Zones.h"
 
@@ -61,7 +61,7 @@ namespace SceneRenderer::Scene
 			return;
 		}
 		// For the whole pass, since the render thread may switch them while it runs.
-		passSnapshot.inputs = Extensions::SampleClassifyInputs();
+		passClassifyInputs = Extensions::SampleClassifyInputs();
 		ShardScope passScope(*this, false);
 		PartTimer timer(stats.partMs);
 		{
@@ -1504,7 +1504,7 @@ namespace SceneRenderer::Scene
 		};
 		const std::size_t helpers = std::min<std::size_t>(chunks - 1, ::RenderGraph::Frame::SharedExecutor().Workers());
 		for (std::size_t h = 0; h < helpers; ++h)
-			if (!::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu, "CS.DCLF.Scene.EvaluateShards",
+			if (!::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu, "CS.DCLF.Scene.EvaluateShards",
 					[shards](const org::async::TaskContext&) { shards->Work(); }))
 				break;  // this thread takes what no helper does
 		const auto start = std::chrono::steady_clock::now();

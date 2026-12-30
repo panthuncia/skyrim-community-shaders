@@ -13,12 +13,6 @@ namespace DCLF::Diagnostics
 	{
 		auto& f = Scene::FrameView::Get();
 		std::string text;
-		if (auto& g = f.geometryStats; g.frames) {
-			text += fmt::format("[DCLF] pipeline constants: {:.2f} full geometry evaluations and {:.2f} frame samples a frame, {:.1f} pipelines changed, frame lighting changed {:.2f}\n",
-				static_cast<double>(g.full) / g.frames, static_cast<double>(g.samples) / g.frames, static_cast<double>(g.changed) / g.frames,
-				static_cast<double>(g.lightingVersions) / g.frames);
-			g = {};
-		}
 		if (f.shadingFrames) {
 			auto& ss = Scene::Coordinator::Get().shadingStats;
 			const double frames = static_cast<double>(std::exchange(f.shadingFrames, 0));

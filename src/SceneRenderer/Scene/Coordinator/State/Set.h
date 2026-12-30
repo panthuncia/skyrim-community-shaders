@@ -27,8 +27,6 @@ namespace SceneRenderer::Scene
 		std::vector<const RE::BSGeometry*> setGeometryNext;
 		std::vector<std::uint32_t> setApplyMark;  // per slot: its index in setApply + 1, or 0
 		std::uint32_t setCommitFrame = 0;
-		std::uint32_t setCommitToggles = 0;  // of the last commit
-		ToggleSet setCommitToggleSet{};
 		std::vector<std::uint8_t> setPhasesApplied;
 		std::vector<const RE::BSGeometry*> setGeometryApplied;
 		LogCursor claimCheckCursor;

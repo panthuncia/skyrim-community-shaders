@@ -374,7 +374,7 @@ namespace SceneRenderer::Scene
 			ComponentsForgot(it->first);
 			if (const std::uint8_t veto = it->second.veto)
 				--(veto == Api::kVetoHold ? vetoHeld : vetoObserved);
-			sceneIdentity.Detach(a_geometry);
+			sceneIdentity.Leave(it->second.ownerReference);
 			entryRanges.erase(a_geometry);
 			HandBack(std::move(it->second.geometry));
 			HandBack(std::move(it->second.property));

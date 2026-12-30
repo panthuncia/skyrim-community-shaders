@@ -2,7 +2,6 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/EngineEvents.h"
-#include "SceneRenderer/Api/Settings.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 
 #include <array>

@@ -576,7 +576,7 @@ namespace SceneRenderer::Api
 
 	bool PassContext::PhaseTwo() const
 	{
-		return Main()->hzb && Conditions().twoPassOcclusion;
+		return Main()->hzb && ConfiguredCull() == CullMode::Occlusion;
 	}
 
 	bool PassContext::Interior() const

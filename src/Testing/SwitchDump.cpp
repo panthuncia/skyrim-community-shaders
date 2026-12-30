@@ -1,8 +1,7 @@
-// The switch dump: the switch table and DCLF's features' switches, with the columns only cs-test reads.
+// The switch dump: the switch table, with the columns only cs-test reads.
 #include "Testing/SwitchDump.h"
 
 #include "Feature.h"
-#include "SceneRenderer/Api/Settings.h"
 #include "Testing/Internal.h"
 #include "Utils/SwitchTable.h"
 #include "Utils/Switches.h"
@@ -53,7 +52,6 @@ namespace Testing
 			{ .name = "CS_DCLF_MIRROR_STRICT", .key = "dclf.mirror_strict", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_DCLF_PARITY", .key = "dclf.parity", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_DCLF_PIPELINE_PRECOMPILE", .key = "dclf.pipeline_precompile", .type = Bool, .defaultValue = "1" },
-			{ .name = "CS_DCLF_PLAIN_SNOW_SPARKLE", .key = "dclf.plain_snow_sparkle", .type = Bool, .defaultValue = "1" },
 			{ .name = "CS_DCLF_PLAYER_PARITY", .key = "dclf.player_parity", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_DCLF_PROFILE", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_DCLF_RELEASE_GUARD", .type = Bool, .defaultValue = "0" },
@@ -238,22 +236,12 @@ namespace Testing
 				{ "default", std::string(columns.defaultValue) }, { "choices", choices(columns.choices) }, { "kind", std::string(SwitchRegistry::KindName(row.kind)) },
 				{ "family", std::string(Family(row.name)) }, { "description", std::string(row.description) } });
 		}
-		// A feature's switch has no key. One on by default is a bool, and so is one whose text starts "1:", which 1 turns on.
-		SceneRenderer::Api::ForEachFeatureSwitch([&](std::string_view a_name, std::string_view a_kind, bool a_defaultOn, std::string_view a_description) {
-			const bool offByDefault = !a_defaultOn && a_description.starts_with("1:");
-			rows.push_back({ { "name", std::string(a_name) }, { "key", "" }, { "type", a_defaultOn || offByDefault ? "bool" : "string" },
-				{ "default", a_defaultOn ? "1" : offByDefault ? "0" :
-																"" },
-				{ "choices", json::array() }, { "kind", std::string(a_kind) }, { "family", "dclf" },
-				{ "description", std::string(a_description) } });
-		});
-		std::ranges::sort(rows, {}, [](const json& a_row) { return a_row["name"].get<std::string>(); });
 		std::vector<std::string> features;
 		for (auto* feature : ::Feature::GetFeatureList())
 			features.push_back(feature->GetShortName());
 		std::ranges::sort(features);
 		std::vector<std::string> prefixes(std::begin(SwitchRegistry::kPrefixes), std::end(SwitchRegistry::kPrefixes));
-		const json document{ { "version", 2 }, { "dclf_complete", SceneRenderer::Api::FeatureSwitchesRegistered() }, { "prefixes", prefixes }, { "features", features }, { "switches", rows } };
+		const json document{ { "version", 2 }, { "prefixes", prefixes }, { "features", features }, { "switches", rows } };
 		const auto temporary = std::filesystem::path(path).concat(".tmp");
 		{
 			std::ofstream file(temporary, std::ios::binary | std::ios::trunc);

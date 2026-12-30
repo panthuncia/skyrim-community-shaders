@@ -9,7 +9,6 @@
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawFamilyLaneSlots.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineExpander.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/SharedShaderStore.h"
 #include "Utils/Switches.h"
@@ -305,7 +304,7 @@ namespace SceneRenderer
 				return;
 		if (std::uint32_t none = Impl::Precompile::kNoStageBase; !p.stageBase.compare_exchange_strong(none, ShaderPrograms::CountStages().finished, std::memory_order_acq_rel))
 			return;
-		(void)::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Background, org::async::TaskDispatch::Cpu,
+		(void)::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Background, org::async::TaskDispatch::Cpu,
 			"DCLF startup stages", [this, lighting](const org::async::TaskContext&) {
 				PipelineKeySet keys;
 				PipelineCombinationExpander expander(&Impl::ManifestStateBits);
@@ -810,7 +809,7 @@ namespace SceneRenderer
 			p.expandedFailed ? fmt::format(" ({} of them expanded keys, now listed as unbuildable)", p.expandedFailed) : std::string(),
 			p.deferred.load(std::memory_order_relaxed), p.stageCompiles, p.promoted);
 		// So a session that crashes later does not compile these stages again. The save writes a large file, so not on the lane.
-		(void)::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Background, org::async::TaskDispatch::Cpu,
+		(void)::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Background, org::async::TaskDispatch::Cpu,
 			"DCLF startup stages", [](const org::async::TaskContext&) { Util::FinishShaderStoreBatch("DCLF pipelines"); });
 		p.ended.store(true, std::memory_order_release);
 		p.pending.store(false, std::memory_order_release);

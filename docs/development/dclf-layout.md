@@ -16,11 +16,11 @@ There are two trees. `src/SceneRenderer/` is the core: the scene, its tables, th
 src/SceneRenderer/
   Api/            the contracts features build on. They include no other part of the renderer
   Extensions/     the core's side of the contracts: the registries, and typed access to the core's types
-  Runtime/        kept state, the scene's graph and scheduler
+  Runtime/        kept state, the scene's graph
   EngineAccess/   everything that touches the engine's memory layout
     Capture/        the hooks on the engine's writers, and what they record
     Family/         support for the engine's own draw families
-  Settings/       switches and toggles
+  Settings/       switches, the pipeline setting and the cull mode
   Scene/          the scene, without the GPU
     Coordinator/    tracked entries, slots, the scene pass, the DCLF set
     FrameView/      the render thread's view of the scene
@@ -97,7 +97,7 @@ contract's header documents its thread and lifetime.
 | `CullInputs.h`, `DepthPyramid.h`, `RootStates.h`                   | the inputs of the main cull: portal programs, the depth pyramid, fade states. One producer each                                |
 | `PrimaryView.h`                                                    | the handlers at the main pass's points                                                                                         |
 | `LatePoses.h`                                                      | a scene graph whose parts a plugin hides between the shadow maps and the later views                                           |
-| `Settings.h`, `Reports.h`                                          | switches, and lines in the periodic report                                                                                     |
+| `Reports.h`                                                        | lines in the periodic report                                                                                                   |
 
 A feature that needs an engine hook in place before DCLF's own hooks names it in `Api::Feature::earlyHooks`.
 

@@ -41,7 +41,7 @@
 #include "SceneRenderer/Observe/Policy.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Shading/VertexInput.h"
 #include "Deferred.h"
 #include "RenderGraph/ComputeProgram.h"

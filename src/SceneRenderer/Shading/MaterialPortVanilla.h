@@ -23,9 +23,6 @@ namespace SceneRenderer::MaterialPort
 		std::uint8_t techniqueByte12 = 0;
 		std::uint8_t techniqueByte7 = 0;
 
-		// For a plain material at MultiIndexSparkle: the Snow class's default SparkleParams, or zeros.
-		bool plainSnowSparkle = true;
-
 		// AE 391006, which Main::Update flips.
 		std::uint32_t textureTransformBuffer = 0;
 		// Simulation::TextureFlips() read with it, which stamps the texcoord records of this buffer.

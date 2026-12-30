@@ -9,7 +9,7 @@
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
-#include "SceneRenderer/Settings/Switches.h"
+#include "Utils/Switches.h"
 
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -89,7 +89,6 @@ namespace DCLF::Features::RayScene
 		};
 
 		Api::SceneResourcesId resources;        // install
-		Api::SwitchId flipSwitch;               // install
 		std::uint32_t asked = 0, answered = 0;  // render thread
 
 		const SetupPrograms::Compute kProgram{ kOwner, [] {
@@ -173,7 +172,7 @@ namespace DCLF::Features::RayScene
 			constexpr std::uint16_t kIndices[6]{ 0, 1, 2, 0, 2, 3 };
 			std::memcpy(inputs.indices, kIndices, sizeof(kIndices));
 			// The test switch puts the empty instance where the check expects the quad, which must fail the check.
-			const std::uint32_t empty = SwitchEnabled(flipSwitch) ? 0u : 1u;
+			static const std::uint32_t empty = ::Switches::On("CS_DCLF_RAY_SCENE_TEST_SMOKE_FLIP") ? 0u : 1u;
 			for (std::uint32_t i = 0; i < kInstances; ++i) {
 				rhi::RayTracingInstanceDesc instance{};
 				// Half a turn about y shows the rays the last quad's back.
@@ -482,7 +481,6 @@ namespace DCLF::Features::RayScene
 
 	void RegisterSmoke(Api::InstallContext& a_context)
 	{
-		flipSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_TEST_SMOKE_FLIP", .kind = Api::SwitchKind::Test, .description = "1: the ray scene's smoke check gets its empty instance in the wrong place, so it must fail" });
 		RegisterPass<InputsPass>(a_context, "ray-scene.smoke-inputs", "cs.dclf.ray-scene.smoke-inputs", Api::PassKind::Copy);
 		RegisterPass<BottomLevelPass>(a_context, "ray-scene.smoke-bottom", "cs.dclf.ray-scene.smoke-bottom", Api::PassKind::Compute);
 		RegisterPass<TopLevelPass>(a_context, "ray-scene.smoke-top", "cs.dclf.ray-scene.smoke-top", Api::PassKind::Compute);

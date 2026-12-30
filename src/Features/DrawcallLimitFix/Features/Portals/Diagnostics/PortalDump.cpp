@@ -18,8 +18,8 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
-#include "SceneRenderer/Settings/Switches.h"
 #include "Snapshot/ShadowCameras.h"
+#include "Utils/Switches.h"
 
 #include <algorithm>
 #include <cmath>
@@ -243,7 +243,7 @@ namespace DCLF
 
 	bool PortalViews::DumpWanted()
 	{
-		static const auto value = RegisteredSwitchValue("CS_DCLF_PORTAL_DUMP");
+		static const auto value = ::Switches::Value("CS_DCLF_PORTAL_DUMP");
 		static const bool enabled = value == "1" || value == "2";
 		dump.log = enabled && dump.builds++ % kDumpPeriod == 0;
 		dump.capture = Features::Portals::CaptureDump::ClaimWalk(dump.captureId);
@@ -523,7 +523,7 @@ namespace DCLF
 
 	void PortalViews::DumpJudgedRoots(const Api::RootProgramsJudge& a_roots)
 	{
-		static const auto value = RegisteredSwitchValue("CS_DCLF_PORTAL_DUMP");
+		static const auto value = ::Switches::Value("CS_DCLF_PORTAL_DUMP");
 		// Only a full judge (every root slot asked about) sees every root. It takes the input only a dump leaves.
 		if (a_roots.roots.size() != a_roots.nodes.size() || a_roots.Count() == 0)
 			return;

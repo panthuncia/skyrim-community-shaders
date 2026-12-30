@@ -246,7 +246,7 @@ Its configs then need no path, and its keys and commands work with this suite's 
 ## Schema
 
 `switches.json` lists every switch the game knows, one per line. It is a copy of the game's own dump of its table
-(`src/Utils/SwitchTable.h`), with the typed config keys of `src/Testing/SwitchDump.cpp`. After a change to either, or to a feature's `RegisterSwitch`:
+(`src/Utils/SwitchTable.h`), with the typed config keys of `src/Testing/SwitchDump.cpp`. After a change to either:
 
 ```
 python tools/cs-test/cs_test.py run list-switches --stage p35

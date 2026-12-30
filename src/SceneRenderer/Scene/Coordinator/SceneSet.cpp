@@ -15,7 +15,7 @@
 #include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/LoadHold.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Settings/Toggles.h"
 
 #include <algorithm>
@@ -633,8 +633,6 @@ namespace SceneRenderer::Scene
 		setWaitCause.resize(objects, 0);
 		setWaitWhy.resize(objects, 0);
 		setCommitFrame = sceneFrame;
-		setCommitToggles = sceneInputs.togglesGeneration;
-		setCommitToggleSet = sceneInputs.toggles;
 		setGeometryNext.resize(objects, nullptr);
 		if (!setBuilding)
 			setBuilding = std::make_shared<SetSnapshot>();
@@ -732,8 +730,6 @@ namespace SceneRenderer::Scene
 			claimCheckCursor.Advance(tables.changeLog);
 		}
 		publicationCommitFrame = setCommitFrame;
-		publicationCommitToggles = setCommitToggles;
-		publicationCommitToggleSet = setCommitToggleSet;
 	}
 
 	std::uint8_t Coordinator::VetoedPhases(std::uint32_t a_slot, std::uint8_t a_phases, bool a_wait, std::uint32_t a_drawn, bool a_live)
@@ -836,8 +832,6 @@ namespace SceneRenderer::Scene
 		publication->commitFrame = publicationCommitFrame;
 		publication->passFrame = sceneFrame;
 		publication->mapHidesWorld = verdictMapHides;
-		publication->togglesGeneration = publicationCommitToggles;
-		publication->toggles = publicationCommitToggleSet;
 		publication->tablesGeneration = tablesGeneration;
 		publication->tables = publishedTables;
 		publication->retirementHold = publishedRetirement;
@@ -848,7 +842,6 @@ namespace SceneRenderer::Scene
 		for (const std::uint32_t slot : setWaiting)
 			if (slot < setWaitingMark.size() && setWaitingMark[slot] && slot < setWaitWhy.size())
 				++publication->waiting[(std::min<std::size_t>)(setWaitWhy[slot], kSetWaitReasons - 1)];
-		publication->settled = sceneBuilt && !publication->TransientWaiting();
 		if (!LoadHold::Active()) {
 			publishedTracked = nullptr;
 		} else if (!publishedTracked || publishedTrackedLayout != trackedLayout) {
@@ -865,19 +858,17 @@ namespace SceneRenderer::Scene
 		LatestScene().Publish(std::make_shared<const PublishedScene>(PublishedScene{ publication->tables, publication->lookups }));
 		publication->catalog = publishedCatalog;
 		publication->entryCandidates = entryCandidates;
-		publication->eventNs = std::exchange(unpublishedNs, 0);
-		publication->eventFrame = std::exchange(unpublishedFrame, 0u);
-		if (publication->eventNs) {
+		deltas.eventNs = std::exchange(unpublishedNs, 0);
+		deltas.eventFrame = std::exchange(unpublishedFrame, 0u);
+		if (deltas.eventNs) {
 			const auto nowNs = Util::SteadyNowNs();
 			const std::uint32_t frameNow = SceneRenderer::SceneClock::Step();
-			pumpStats.publishMs.push_back(nowNs > publication->eventNs ? static_cast<double>(nowNs - publication->eventNs) / 1.0e6 : 0.0);
-			pumpStats.publishFrames.push_back(frameNow >= publication->eventFrame ? frameNow - publication->eventFrame : 0u);
+			pumpStats.publishMs.push_back(nowNs > deltas.eventNs ? static_cast<double>(nowNs - deltas.eventNs) / 1.0e6 : 0.0);
+			pumpStats.publishFrames.push_back(frameNow >= deltas.eventFrame ? frameNow - deltas.eventFrame : 0u);
 		}
 		++pumpStats.published;
 		// Deltas first, so whoever adopts the publication finds its node on the log.
 		deltas.publication = publication->sequence;
-		deltas.eventNs = publication->eventNs;
-		deltas.eventFrame = publication->eventFrame;
 		deltas.stamp = passWorld;
 		channels.publicationLog.Append(std::move(deltas));
 		IndirectDraws::Get().PostSnapshotWork(std::move(publication), passWorld);
@@ -912,12 +903,7 @@ namespace SceneRenderer::Scene
 	void Coordinator::TakeFrameInputs()
 	{
 		DCLF_ZONE("CS.DCLF.Scene.TakeFrameInputs");
-		const bool taken = channels.frameInputs.TakeInto(sceneInputs);
-		// Never the live toggles, which the render thread may apply mid-pass.
-		if (!sceneInputs.frame)
-			sceneInputs.toggles = Toggles::Get().Active();
-		passSnapshot.toggles = sceneInputs.toggles;
-		if (!taken)
+		if (!channels.frameInputs.TakeInto(sceneInputs))
 			return;
 		passTookFrameInputs = true;
 		sceneFrame = sceneInputs.frame;
@@ -1039,10 +1025,6 @@ namespace SceneRenderer::Scene
 			return;
 		}
 		{
-			DCLF_ZONE("CS.DCLF.Scene.ApplyConstantsPosts");
-			ApplyConstantsPosts();
-		}
-		{
 			DCLF_ZONE("CS.DCLF.Scene.RefreshTechniqueRows");
 			RefreshTechniqueRows();
 		}
@@ -1058,8 +1040,8 @@ namespace SceneRenderer::Scene
 				BindObjects();
 			}
 			{
-				DCLF_ZONE("CS.DCLF.Scene.MakeNewPipelineConstants");
-				MakeNewPipelineConstants();
+				DCLF_ZONE("CS.DCLF.Scene.RefreshPipelineConstants");
+				RefreshPipelineConstants();
 			}
 			UpdateMaterialBindings();
 			UpdateSharedBindings();
@@ -1288,7 +1270,6 @@ namespace SceneRenderer::Scene
 			a_column(a_left.extraOffset, a_right.extraOffset, kChangeExtras);
 			a_column(a_left.objectGeometry, a_right.objectGeometry, kChangeAll);
 			a_column(a_left.objectIdentity, a_right.objectIdentity, kChangeAll);
-			a_column(a_left.objectGroup, a_right.objectGroup, kChangeAll);
 			a_column(a_left.shadowDiffuse, a_right.shadowDiffuse, kChangeShadow);
 			a_column(a_left.shadowMaterial, a_right.shadowMaterial, kChangeShadow);
 			a_column(a_left.fadeDistance, a_right.fadeDistance, kChangeAll);
@@ -1301,7 +1282,6 @@ namespace SceneRenderer::Scene
 			a_column(a_left.streamRow, a_right.streamRow, kChangeAll);
 			a_column(a_left.sceneFlags, a_right.sceneFlags, kChangeAll);
 			a_column(a_left.drawnRanges, a_right.drawnRanges, kChangeSkin);
-			a_column(a_left.shadowReject, a_right.shadowReject, kChangeShadow);
 			// Residency is written ahead of the accumulate phase's snapshot, so any cause.
 			a_column(a_left.residentSlot, a_right.residentSlot, kChangeAll);
 		}
@@ -1315,67 +1295,12 @@ namespace SceneRenderer::Scene
 			a_column(a_left.layerOf, a_right.layerOf, kNoObjectSlot);
 		}
 
-		// No reader of a publication reads these, so its copies stay empty.
-		template <class Column>
-		void ForUnpublished(SceneTables& a_left, SceneTables& a_right, Column&& a_column)
-		{
-			a_column(a_left.objectSeen, a_right.objectSeen);
-			a_column(a_left.geometrySlots, a_right.geometrySlots);
-			a_column(a_left.pipelineSlots, a_right.pipelineSlots);
-			a_column(a_left.materialSlots, a_right.materialSlots);
-			a_column(a_left.geometryLastUsed, a_right.geometryLastUsed);
-			a_column(a_left.objectFree, a_right.objectFree);
-			a_column(a_left.boneFree, a_right.boneFree);
-			a_column(a_left.slotGeneration, a_right.slotGeneration);
-			a_column(a_left.boneGeneration, a_right.boneGeneration);
-			a_column(a_left.releasedSlots, a_right.releasedSlots);
-			a_column(a_left.releasedBlocks, a_right.releasedBlocks);
-			a_column(a_left.extraFree, a_right.extraFree);
-			a_column(a_left.streamRowFree, a_right.streamRowFree);
-			a_column(a_left.streamRowsReleased, a_right.streamRowsReleased);
-			for (std::size_t c = 0; c < a_left.classMembers.size(); ++c) {
-				a_column(a_left.classMembers[c].owners, a_right.classMembers[c].owners);
-				a_column(a_left.classMembers[c].changes, a_right.classMembers[c].changes);
-			}
-			a_column(a_left.shadowTextureSeen, a_right.shadowTextureSeen);
-			a_column(a_left.shadowTextureChanges, a_right.shadowTextureChanges);
-			a_column(a_left.retiring, a_right.retiring);
-		}
-
 		template <class Column>
 		void ForGeometryColumns(SceneTables& a_left, SceneTables& a_right, Column&& a_column)
 		{
 			a_column(a_left.geometries, a_right.geometries);
 			a_column(a_left.geometryImports, a_right.geometryImports);
-			a_column(a_left.geometrySlotKey, a_right.geometrySlotKey);
 			a_column(a_left.geometryLayerKey, a_right.geometryLayerKey);
-		}
-
-		template <class Member>
-		void ForConstantsFamily(SceneTables& a_left, SceneTables& a_right, Member&& a_member)
-		{
-			a_member(a_left.pipelineConstants, a_right.pipelineConstants);
-			a_member(a_left.techniqueConstants, a_right.techniqueConstants);
-		}
-
-		void SwapHeldOut(SceneTables& a_left, SceneTables& a_right)
-		{
-			ForLoggedColumns(a_left, a_right, [](auto& a_x, auto& a_y, std::uint32_t) { a_x.swap(a_y); });
-			ForSidedColumns(a_left, a_right, [](auto& a_x, auto& a_y, auto) { a_x.swap(a_y); });
-			ForUnpublished(a_left, a_right, [](auto& a_x, auto& a_y) { std::swap(a_x, a_y); });
-			SceneTables::PipelineFamily(a_left, a_right, [](auto& a_x, auto& a_y) { a_x.swap(a_y); });
-			ForConstantsFamily(a_left, a_right, [](auto& a_x, auto& a_y) { std::swap(a_x, a_y); });
-			std::swap(a_left.families, a_right.families);
-			ForGeometryColumns(a_left, a_right, [](auto& a_x, auto& a_y) { a_x.swap(a_y); });
-			a_left.extraRows.swap(a_right.extraRows);
-			a_left.materials.swap(a_right.materials);
-			a_left.materialVersion.swap(a_right.materialVersion);
-			a_left.materialFrameVersion.swap(a_right.materialFrameVersion);
-			std::swap(a_left.changeLog, a_right.changeLog);
-			std::swap(a_left.geometryLog, a_right.geometryLog);
-			std::swap(a_left.materialLog, a_right.materialLog);
-			std::swap(a_left.extrasBlockLog, a_right.extrasBlockLog);
-			std::swap(a_left.publicationLog, a_right.publicationLog);
 		}
 
 		// The one with the least to replay. a_pool.size() when none is free.
@@ -1433,24 +1358,6 @@ namespace SceneRenderer::Scene
 			plan.keepConstants = a_replayable && snapshot.constantsStamp == tables.constantsStamp;
 			plan.keepPipelines = a_replayable && snapshot.pipelinesStamp == tables.pipelinesStamp;
 			return plan;
-		}
-
-		// The held-out members are swapped aside on both sides.
-		void CopyRestWhole(SceneTables& a_snapshot, SceneTables& a_tables)
-		{
-			auto& snapshot = a_snapshot;
-			auto& tables = a_tables;
-			DCLF_ZONE("CS.DCLF.Scene.PublishTables.Rest");
-			SceneTables snapshotHeld, tablesHeld;
-			SwapHeldOut(snapshot, snapshotHeld);
-			SwapHeldOut(tables, tablesHeld);
-			struct Restore
-			{
-				std::function<void()> undo;
-				~Restore() { undo(); }
-			} restore{ [&] { SwapHeldOut(tables, tablesHeld); } };
-			snapshot = tables;
-			SwapHeldOut(snapshot, snapshotHeld);
 		}
 
 		/** @brief Also grows the object columns to the tables'. Returns the log entries read. */
@@ -1616,7 +1523,7 @@ namespace SceneRenderer::Scene
 		}
 	}
 
-	void Coordinator::ReplayTableColumns(Tables& a_snapshot, bool a_replay)
+	void Coordinator::ReplayTableColumns(SceneTables& a_snapshot, bool a_replay)
 	{
 		// Each job writes only its own column or record range of a snapshot only the pool holds, and reads tables nothing writes meanwhile.
 		auto& snapshot = a_snapshot;
@@ -1822,7 +1729,7 @@ namespace SceneRenderer::Scene
 				state->busy.store(false, std::memory_order_release);
 				state->busy.notify_all();
 			};
-			if (!::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu,
+			if (!::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu,
 					"DCLF tables spare", [job](const auto&) { job(); }))
 				job();
 		}
@@ -1911,18 +1818,18 @@ namespace SceneRenderer::Scene
 		if (index < tablesPool.size()) {
 			++publication.reused;
 		} else {
-			tablesPool.emplace_back(std::make_shared<Tables>());
+			tablesPool.emplace_back(std::make_shared<SceneTables>());
 			tablesPoolReplayable.push_back(0);
 			++publication.made;
 		}
-		const std::shared_ptr<Tables> target = tablesPool[index];
-		Tables& snapshot = *target;
+		const std::shared_ptr<SceneTables> target = tablesPool[index];
+		SceneTables& snapshot = *target;
 
 		// Replays what the logs name since the snapshot's change log end, keeps families whose stamps stood and copies the rest whole.
 		const TablesReplayPlan plan = PlanTablesReplay(snapshot, tables, tablesPoolReplayable[index]);
 		// No material version is trusted after a whole copy of the objects.
 		bool versionsKnown = tablesPoolReplayable[index] != 0;
-		CopyRestWhole(snapshot, tables);
+		static_cast<SceneTablesWhole&>(snapshot) = tables;
 		const auto restEnd = std::chrono::steady_clock::now();
 		const double restMs = std::chrono::duration<double, std::milli>(restEnd - start).count();
 		publication.restMs += restMs;
@@ -1944,7 +1851,6 @@ namespace SceneRenderer::Scene
 				snapshot.extrasBlockLog = tables.extrasBlockLog;
 			}
 		}
-		auto assign = [](auto& a_to, auto& a_from) { a_to = a_from; };
 		{
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.TableFamilies");
 			(void)snapshot.families.Publish(tables.families, tablesPoolReplayable[index] != 0, publication.familiesKept);
@@ -1952,11 +1858,15 @@ namespace SceneRenderer::Scene
 		}
 		if (!plan.keepConstants) {
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.Constants");
-			ForConstantsFamily(snapshot, tables, assign);
+			snapshot.pipelineConstants = tables.pipelineConstants;
+			snapshot.techniqueConstants = tables.techniqueConstants;
 		}
 		if (!plan.keepPipelines) {
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.PipelineFamily");
-			SceneTables::PipelineFamily(snapshot, tables, assign);
+			snapshot.pipelines = tables.pipelines;
+			snapshot.pipelineBindingVersion = tables.pipelineBindingVersion;
+			snapshot.pipelineTechnique = tables.pipelineTechnique;
+			snapshot.permutations = tables.permutations;
 		}
 		{
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.Geometry");

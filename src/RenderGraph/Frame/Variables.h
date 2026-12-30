@@ -154,7 +154,6 @@ namespace RenderGraph::Frame::Vars
 		Detail::Row<::RenderGraph::Engine::Targets::ShapeTable>{ "EngineTargetShapes", true, true },
 		Detail::Row<Extent3D>{ "VolumetricLightingSize" },
 		Detail::Row<std::uint32_t>{ "MemoryDemands" },
-		Detail::Row<std::uint64_t>{ "SceneToggles", false },
 	};
 
 	inline constexpr std::size_t kTableSize = std::tuple_size_v<std::remove_cvref_t<decltype(kTable)>>;
@@ -231,8 +230,6 @@ namespace RenderGraph::Frame::Vars
 	constexpr Var<Extent3D> VolumetricLightingSize() { return Detail::TableVar<Extent3D>("VolumetricLightingSize"); }
 	/** @brief A bit for each use whose on-demand memory exists. Only Frame/MemoryDemand.h writes and reads it. */
 	constexpr Var<std::uint32_t> MemoryDemands() { return Detail::TableVar<std::uint32_t>("MemoryDemands"); }
-	/** @brief The scene renderer's requested toggles, packed. Only SceneRenderer::Toggles writes and reads it. */
-	constexpr Var<std::uint64_t> SceneToggles() { return Detail::TableVar<std::uint64_t>("SceneToggles"); }
 
 	/** @brief TAA and none render at the display size. */
 	constexpr bool UpscalesFromRenderSize(Upscaler a_method)

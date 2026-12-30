@@ -200,7 +200,7 @@ namespace Testing
 
 	/**
 	 * @brief Render thread: runs one command line. "<command>[=<arg>]" runs a registered command by its cs-test step name
-	 * ("shot=a", "dclf:cull=off", "org:rebuild"), and any other line runs as a console command. Returns false with a_error set
+	 * ("shot=a", "dclf:pipeline=cpu", "org:rebuild"), and any other line runs as a console command. Returns false with a_error set
 	 * when the command fails.
 	 */
 	bool RunCommandLine(const std::string& a_line, std::string& a_error);

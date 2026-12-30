@@ -210,7 +210,7 @@ namespace SceneRenderer
 			const auto& prior = *a_posted.snapshot->publication;
 			if (next.tables != prior.tables || next.lookups != prior.lookups || next.catalog != prior.catalog || next.claims != prior.claims)
 				return false;
-			if (next.tablesGeneration != prior.tablesGeneration || next.togglesGeneration != prior.togglesGeneration || next.lackingCount != prior.lackingCount ||
+			if (next.tablesGeneration != prior.tablesGeneration || next.lackingCount != prior.lackingCount ||
 				next.TransientWaiting() != prior.TransientWaiting() || next.built != prior.built || next.mapHidesWorld != prior.mapHidesWorld)
 				return false;
 			const auto& c = a_work.context;

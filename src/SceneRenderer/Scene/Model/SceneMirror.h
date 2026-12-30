@@ -74,8 +74,6 @@ namespace SceneRenderer
 		static void Prepare(const SceneCapture::Records& a_records, RecordType a_type, std::uint32_t a_frame, Prepared& a_out);
 		/** @brief Newest wins. */
 		void Apply(const SceneCapture::Records& a_records, Prepared* a_prepared = nullptr);
-		/** @brief Parity only. Must be 0. */
-		std::size_t UnusedRecords() const;
 		/** @brief The nodes and geometries. */
 		std::size_t RecordCount() const { return nodes.size() + geometries.size(); }
 		struct Subtree
@@ -301,17 +299,15 @@ namespace SceneRenderer
 		std::uint64_t writes = 0;
 		KeySet gated;
 		bool replaying = false;
-		std::uint64_t replayed = 0, stale = 0, superseded = 0;
 		RecordKey UpdateRecord(const SceneCapture::Update& a_update);
 		/** @brief a_geometry takes a skin's update if it still has that skin and draws by it. */
 		void UpdateSharer(const SceneCapture::Update& a_update, const void* a_geometry);
 		/** @brief Applies the updates of a_key, and of a geometry's skin, that are numbered after a_after, in order. */
 		void Replay(RecordType a_type, const void* a_key, std::uint64_t a_after);
-		std::uint64_t applied = 0, detached = 0, updates = 0, updatesUnheld = 0;
-		std::uint64_t evictions = 0, evictedRecords = 0, lightEvictions = 0;  // lights: ShadowSceneNode's queued removal, without a detach
+		// For the report, whether the hooks cover the engine: updates to objects with no record, and those older than their record's capture.
+		std::uint64_t updatesUnheld = 0, stale = 0;
+		std::uint64_t evictions = 0;  // of what no detach a hook saw took out of the world
 		std::string firstEviction;
-		// By record type and field.
-		std::array<std::array<std::uint64_t, kMaxFields>, kTypes> updated{};
 	};
 
 	/** @brief Depth first, a_root included, as ForEachLive. True when a key had no record, which is passed over. */

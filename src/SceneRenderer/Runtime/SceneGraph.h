@@ -1,7 +1,6 @@
 #pragma once
 
 #include <ORGModuleServices/Async/ArtifactResources.h>
-#include <ORGModuleServices/Async/GraphScheduler.h>
 #include <ORGModuleServices/Async/StateGraphTypes.h>
 #include <ORGModuleServices/Async/VersionGrowthArtifact.h>
 #include <ORGModuleServices/Async/VersionedBufferPosts.h>
@@ -31,11 +30,6 @@ namespace SceneRenderer::Runtime
 	/** @brief Made on the preparation pool, with done run on the coordinator lane. */
 	using GrowthWork = org::async::VersionGrowthWork;
 
-	/** @brief built runs on the producer's thread once the version is made, before it is frozen. Must not throw. */
-	struct PayloadPartTag
-	{
-		std::function<void(const org::services::PublishedBufferVersion& a_version)> built;
-	};
 	/** @brief On the coordinator lane: the version once GPU ready, or null and why. */
 	using PayloadPartDone = org::services::VersionedBufferDone;
 
@@ -44,8 +38,8 @@ namespace SceneRenderer::Runtime
 	public:
 		using Graph = org::async::StateGraph<org::async::DefaultStateGraphTypes>;
 
-		/** @brief a_scheduler must be the executor whose Layout the graph is built for. */
-		explicit SceneGraph(std::shared_ptr<org::async::GraphScheduler> a_scheduler);
+		/** @brief The one graph, on RenderGraph::Frame::SharedExecutor. Made on first use and never destroyed, like its executor. */
+		static SceneGraph& Shared();
 		SceneGraph(const SceneGraph&) = delete;
 		SceneGraph& operator=(const SceneGraph&) = delete;
 
@@ -74,6 +68,8 @@ namespace SceneRenderer::Runtime
 		std::string DescribeTextureWindow(std::uint64_t a_texture) const;
 
 	private:
+		SceneGraph();
+
 		std::unique_ptr<Graph> graph;
 		std::unique_ptr<org::async::VersionGrowthPosts<org::async::DefaultStateGraphTypes>> growths;            // the posting thread's
 		std::unique_ptr<org::services::VersionedBufferPosts<org::async::DefaultStateGraphTypes>> payloadParts;  // the snapshot builder's

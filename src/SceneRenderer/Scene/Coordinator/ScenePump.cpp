@@ -10,7 +10,6 @@
 #include "SceneRenderer/Observe/ReportEvents.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "Snapshot/Holders.h"
@@ -206,8 +205,6 @@ namespace SceneRenderer::Scene
 		try {
 			passGlobals = sceneInputs.globals ? sceneInputs.globals : NoFrameGlobals();
 			FrameGlobals::Scope scope(passGlobals);
-			// The whole pass reads the toggles its frame inputs carried, never the frame's or the live ones.
-			ToggleSnapshotScope toggles(&passSnapshot.toggles);
 			RunSceneWork();
 			DCLF::Diagnostics::Notify<DCLF::Diagnostics::ScenePoint::SceneLaneWork>();
 			Snapshot::Holders::Service(Snapshot::Holders::Side::SceneLane);
@@ -371,7 +368,6 @@ namespace SceneRenderer::Scene
 			.pipelines = tables.pipelines.size(),
 			.materials = tables.materials.size(),
 			.entryCandidates = entryCandidatesGeneration,
-			.commitToggles = setCommitToggles,
 			.streamRows = tables.streamStamp,
 			.lookups = lookups.ChangeKey(),
 			.catalog = lookupsCatalog.get(),

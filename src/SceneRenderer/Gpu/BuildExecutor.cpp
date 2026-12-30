@@ -2,7 +2,6 @@
 
 #include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Runtime/SceneScheduler.h"
 
 #include <ORGModuleServices/Async/SerializedTaskPump.h>
 
@@ -17,7 +16,7 @@ namespace SceneRenderer
 				.dispatch =
 					[](org::async::BuildPool a_pool, std::function<void()> a_run) {
 						const bool foreground = a_pool == org::async::BuildPool::Foreground;
-						::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(),
+						::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(),
 							foreground ? ::RenderGraph::Frame::Executor::Preparation : ::RenderGraph::Frame::Executor::Background, org::async::TaskDispatch::Cpu,
 							foreground ? "DCLF builds" : "DCLF background builds", [run = std::move(a_run)](const org::async::TaskContext&) { run(); });
 					},

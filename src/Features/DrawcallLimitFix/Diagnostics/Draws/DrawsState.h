@@ -136,7 +136,6 @@ namespace DCLF::Diagnostics
 		} leases;
 		// Main commit log state, kept by CommitLog.cpp.
 		std::uint32_t fadeInputsVaried = 0;
-		bool cullingSetupLogged = false;
 		std::array<std::uint32_t, 2> epochLines{};  // colour, Z-prepass
 		// The last Z-prepass's frame and depth range, which the same frame's colour epoch must match.
 		std::uint64_t zFrame = ~0ull;

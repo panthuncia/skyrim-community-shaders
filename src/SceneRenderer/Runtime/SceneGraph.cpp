@@ -1,7 +1,7 @@
 // SceneGraph: the state graph's hooks, the growth producer and the payload parts' producer.
 // Producers run on the preparation pool and their outcomes on the coordinator lane.
 #include "SceneRenderer/Runtime/SceneGraph.h"
-#include "RenderGraph/Async/Executor.h"
+#include "RenderGraph/Async/Lanes.h"
 #include "Snapshot/Holders.h"
 
 #include <ORGModuleServices/Async/GraphDiagnostics.h>
@@ -61,8 +61,15 @@ namespace SceneRenderer::Runtime
 			.holds = "the scene graph's signature, generation or generation alias of an artifact revision" });
 	}
 
-	SceneGraph::SceneGraph(std::shared_ptr<org::async::GraphScheduler> a_scheduler) :
-		graph(std::make_unique<Graph>(std::move(a_scheduler), "DCLF scene", Hooks())),
+	SceneGraph& SceneGraph::Shared()
+	{
+		static auto* const graph = new SceneGraph();
+		return *graph;
+	}
+
+	SceneGraph::SceneGraph() :
+		// The graph holds the executor without owning it.
+		graph(std::make_unique<Graph>(std::shared_ptr<org::async::GraphScheduler>(&::RenderGraph::Frame::SharedExecutor(), [](org::async::GraphScheduler*) {}), "DCLF scene", Hooks())),
 		growths(std::make_unique<org::async::VersionGrowthPosts<org::async::DefaultStateGraphTypes>>(kBufferVersion, ::RenderGraph::Frame::Executor::Coordinator.lane,
 			::RenderGraph::Frame::Executor::Coordinator.domain)),
 		payloadParts(std::make_unique<org::services::VersionedBufferPosts<org::async::DefaultStateGraphTypes>>(kPayloadPart, ::RenderGraph::Frame::Executor::Coordinator.lane,
@@ -77,15 +84,9 @@ namespace SceneRenderer::Runtime
 		// Growth runs on the preparation pool and is ready once its uploads complete.
 		org::async::RegisterVersionGrowthProducer(*graph, kBufferVersion, ::RenderGraph::Frame::Executor::Preparation.lane, ::RenderGraph::Frame::Executor::Preparation.domain, "DCLF buffer version");
 		// A payload part version is built from its predecessor on the preparation pool, ready once its copy and upload complete.
-		// Its tag's built runs on the producer's thread before it is frozen.
-		org::services::VersionedBufferProducerHooks<org::async::DefaultStateGraphTypes> hooks;
-		hooks.decorate = [](org::services::PublishedBufferVersion& a_version, const org::services::VersionedBufferBuildInput& a_input) {
-			if (const auto* tag = static_cast<const PayloadPartTag*>(a_input.tag.get()); tag && tag->built)
-				tag->built(a_version);
-		};
 		static constexpr std::array<std::uint16_t, 1> kPayloadKinds{ kPayloadPart };
 		org::services::RegisterVersionedBufferProducer(*graph, std::span<const std::uint16_t>(kPayloadKinds), ::RenderGraph::Frame::Executor::Preparation.lane,
-			::RenderGraph::Frame::Executor::Preparation.domain, "DCLF payload part", std::move(hooks));
+			::RenderGraph::Frame::Executor::Preparation.domain, "DCLF payload part");
 		g_graph.store(this, std::memory_order_release);
 	}
 

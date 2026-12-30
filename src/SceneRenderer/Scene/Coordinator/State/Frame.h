@@ -10,6 +10,7 @@ namespace SceneRenderer::Scene
 	struct CoordinatorFrame
 	{
 		std::shared_ptr<const GeometryPort::PipelineFrame> scenePipelineFrame;
+		std::shared_ptr<const GeometryPort::PipelineFrame> pipelineConstantsFrame;  // the sample the pipelines' blocks are current with
 		FrameInputs sceneInputs;
 		std::uint32_t verdictsApplied = 0;  // InvalidateVerdicts
 		// Lags the render thread's frame.

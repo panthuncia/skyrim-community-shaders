@@ -3,7 +3,7 @@
 #include "SceneRenderer/Scene/Coordinator/EntrySpaceTable.h"
 #include "Utils/Zones.h"
 
-#include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "RenderGraph/Async/Lanes.h"
 
 #include <Tracy/Tracy.hpp>
 #include <algorithm>
@@ -290,7 +290,7 @@ namespace SceneRenderer::Scene
 				a_next.generation = a_entry.spare->generation;
 			},
 			[](std::function<void()> a_job) {
-				return ::RenderGraph::Frame::SharedExecutor().Dispatch(SceneScheduler::Scope(), ::RenderGraph::Frame::Executor::Preparation,
+				return ::RenderGraph::Frame::SharedExecutor().Dispatch(::RenderGraph::Frame::DetachedScope(), ::RenderGraph::Frame::Executor::Preparation,
 					org::async::TaskDispatch::Cpu, "DCLF candidate spare", [job = std::move(a_job)](const auto&) { job(); });
 			});
 		poolGrowths += spare && spare->grew;

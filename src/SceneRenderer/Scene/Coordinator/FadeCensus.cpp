@@ -71,7 +71,6 @@ namespace SceneRenderer::Scene
 		lines.push_back(fmt::format("material index {}", materialIndex.size()));
 		lines.push_back(fmt::format("material dependents {}", materialDependents.size()));
 		lines.push_back(fmt::format("material owners {}", materialOwners.size()));
-		lines.push_back(fmt::format("mirror unused records {}", mirror.UnusedRecords()));
 		for (const auto& reportLines : Extensions::RegisteredReportLines()) {
 			if (reportLines.point != Api::ReportPoint::CaptureGrowth)
 				continue;
