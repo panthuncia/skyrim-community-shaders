@@ -9,6 +9,8 @@
 
 #include <ORGModuleServices/Async/PublishedValue.h>
 
+#include <optional>
+#include <span>
 #include <utility>
 
 #include <Render/Runtime/PushStack.h>
@@ -17,24 +19,14 @@ namespace SceneRenderer::Direct
 {
 	namespace
 	{
-		struct Arm
-		{
-			std::shared_ptr<const ViewBatchSet> set;
-			std::uint32_t frame = 0;
-			std::uint64_t lastRender = 0;  // FrameView::RenderSerial of the last armed render
-			bool armed = false, everArmed = false, observer = false;
-		};
-		Arm arm;  // render thread
+		CpuFrameArm arm;                               // render thread
+		std::optional<std::uint64_t> lastArmedRender;  // render thread. FrameView::RenderSerial of the last armed render that reports visibility
 		// MainStampBefore's last two distinct stamps. Render owner.
 		std::uint32_t lastMainStamp = kNoPreviousStamp, mainStampBefore = kNoPreviousStamp;
 		std::atomic<std::uint32_t> cpuStatesFrame{ ~0u };
-		struct RowStash
-		{
-			std::uint64_t seq = 0;
-			const BindlessPlacement* rows = nullptr;
-			std::size_t count = 0;
-		};
-		RowStash rowStash;  // one producer at a time
+		// One producer at a time: OnFrameValuesSampled's last rows.
+		std::uint64_t sampledSeq = 0;
+		std::span<const BindlessPlacement> sampledRows;
 
 		std::atomic<StrictGatesSource> strictGatesSource{ nullptr };
 
@@ -45,9 +37,8 @@ namespace SceneRenderer::Direct
 		};
 		org::async::PublishedValue<const LiveSpheres> liveSpheres;
 
-		CullPromise offered;              // render thread
-		std::uint32_t promisedFrame = 0;  // render thread, of the last promise taken
-		bool everPromised = false;
+		CullPromise offered;                         // render thread
+		std::optional<std::uint32_t> promisedFrame;  // render thread, of the last promise taken
 
 		org::async::PublishedValue<const CullFrame> latest;
 
@@ -59,7 +50,6 @@ namespace SceneRenderer::Direct
 		};
 		org::runtime::IntrusiveStack<Waiter, &Waiter::next, org::runtime::QueueTeardown::Leak> waiters;
 
-		void PushWaiter(Waiter* a_waiter) { waiters.Push(a_waiter); }
 		bool Reached(std::uint32_t a_published, std::uint32_t a_wanted) { return static_cast<std::int32_t>(a_published - a_wanted) >= 0; }
 
 		/** @brief Runs every waiter the newest frame satisfies, each once, and puts the rest back. */
@@ -85,7 +75,7 @@ namespace SceneRenderer::Direct
 					return;
 				for (Waiter* w = later; w;) {
 					Waiter* following = w->next;
-					PushWaiter(w);
+					waiters.Push(w);
 					w = following;
 				}
 				// A frame may have been published while the waiters were out.
@@ -98,10 +88,7 @@ namespace SceneRenderer::Direct
 
 	void KickCpuFrameState(std::shared_ptr<const ViewBatchSet> a_set, bool a_observer)
 	{
-		arm.set = std::move(a_set);
-		arm.frame = Scene::FrameView::Get().SceneStep();
-		arm.armed = arm.set != nullptr;
-		arm.observer = a_observer;
+		arm = { std::move(a_set), Scene::FrameView::Get().SceneStep(), a_observer };
 	}
 
 	std::uint32_t MainStampBefore(std::uint32_t a_stamp)
@@ -115,29 +102,24 @@ namespace SceneRenderer::Direct
 	CpuFrameArm TakeCpuFrameArm()
 	{
 		const std::uint32_t frame = Scene::FrameView::Get().SceneStep();
-		if (!arm.armed || arm.frame != frame) {
-			arm.armed = false;
-			arm.set.reset();
+		CpuFrameArm taken = std::exchange(arm, {});
+		if (!taken.set || taken.sceneFrame != frame)
 			return {};
-		}
-		arm.armed = false;
 		// The GPU's states stay bound in an observer's frame, and the next CPU frame restarts visibility.
-		if (arm.observer)
-			return { std::move(arm.set), frame, true };
+		if (taken.observer)
+			return taken;
 		// Visibility restarts unless the last armed render was the one before.
 		const std::uint64_t render = Scene::FrameView::Get().RenderSerial();
-		if (!arm.everArmed || arm.lastRender + 1 != render)
+		if (!lastArmedRender || *lastArmedRender + 1 != render)
 			RestartVisibilityReports(frame);
-		CpuFrameArm taken{ std::move(arm.set), frame };
-		arm.everArmed = true;
-		arm.lastRender = render;
+		lastArmedRender = render;
 		cpuStatesFrame.store(frame, std::memory_order_release);
 		return taken;
 	}
 
 	void RestartCpuVisibility()
 	{
-		arm.everArmed = false;
+		lastArmedRender.reset();
 	}
 
 	void SetStrictGatesSource(StrictGatesSource a_source)
@@ -161,7 +143,8 @@ namespace SceneRenderer::Direct
 
 	void OnFrameValuesSampled(std::uint64_t a_seq, std::span<const BindlessPlacement> a_rows)
 	{
-		rowStash = { a_seq, a_rows.data(), a_rows.size() };
+		sampledSeq = a_seq;
+		sampledRows = a_rows;
 	}
 
 	void NoteLiveSpheres(const ViewBatchSet& a_set, std::uint64_t a_seq)
@@ -177,21 +160,16 @@ namespace SceneRenderer::Direct
 
 	std::span<const BindlessPlacement> SampledRows(std::uint64_t a_seq)
 	{
-		if (rowStash.seq != a_seq || !rowStash.rows)
-			return {};
-		return { rowStash.rows, rowStash.count };
+		return sampledSeq == a_seq ? sampledRows : std::span<const BindlessPlacement>{};
 	}
 
 	void PublishCullFrame(std::shared_ptr<CullFrame> a_frame)
 	{
-		// The main camera's lists still to cull, plus one dropped after the waiters run.
+		// The main camera's lists still to cull, plus one dropped after the waiters run. Two sites cull the water list, but only the mask's stamps.
 		std::uint32_t batches = 1;
 		if (a_frame->set)
-			for (const ViewType type : { ViewType::Main, ViewType::Decal, ViewType::Forward, ViewType::Refraction })
+			for (const ViewType type : { ViewType::Main, ViewType::Decal, ViewType::Forward, ViewType::Refraction, ViewType::Water })
 				batches += static_cast<std::uint32_t>(a_frame->set->List(type).size());
-		// Two sites cull the water list, but only the mask's stamps.
-		if (a_frame->set && a_frame->waterSites)
-			batches += static_cast<std::uint32_t>(a_frame->set->List(ViewType::Water).size());
 		a_frame->pendingStamps.store(batches, std::memory_order_relaxed);
 		latest.Publish(a_frame);
 		RunReady();
@@ -206,16 +184,14 @@ namespace SceneRenderer::Direct
 
 	CullPromise TakeCullPromise()
 	{
-		if (offered.set) {
+		if (offered.set)
 			promisedFrame = offered.sceneFrame;
-			everPromised = true;
-		}
 		return std::exchange(offered, {});
 	}
 
 	bool CullFramePromised(std::uint32_t a_sceneFrame)
 	{
-		return everPromised && promisedFrame == a_sceneFrame;
+		return promisedFrame == a_sceneFrame;
 	}
 
 	void SettleCullFrame(const CullPromise& a_promise)
@@ -250,7 +226,7 @@ namespace SceneRenderer::Direct
 
 	void AfterCullFrame(std::uint32_t a_sceneFrame, std::function<void(const std::shared_ptr<const CullFrame>&)> a_then)
 	{
-		PushWaiter(new Waiter{ a_sceneFrame, std::move(a_then) });
+		waiters.Push(new Waiter{ a_sceneFrame, std::move(a_then) });
 		RunReady();
 	}
 
