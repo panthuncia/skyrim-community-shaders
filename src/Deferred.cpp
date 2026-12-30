@@ -5,13 +5,9 @@
 #include "State.h"
 #include "Utils/Logging.h"
 
-#include "Features/CSEditor.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/DynamicCubemaps.h"
 #include "Features/Effects11.h"
-#include "Features/ExponentialHeightFog.h"
-#include "Features/IBL.h"
-#include "Features/ScreenSpaceGI.h"
 #include "Features/Skylighting.h"
 #include "Features/SubsurfaceScattering.h"
 #include "Features/TerrainBlending.h"
@@ -26,10 +22,8 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
 #include "Features/DrawcallLimitFix/Native/RenderWorld.h"
-#include "RenderGraph/Frame/TapErrors.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/EngineAccess.h"
-#include "RenderGraph/Native/WorldPass.h"
 
 struct BlendStates
 {
@@ -184,12 +178,6 @@ void Deferred::DeferredPasses()
 	sceneDepthFinal = true;
 	FrameAnchors::Run(FrameAnchors::Anchor::DeferredPasses);
 
-	bool interior = Util::IsInterior();
-
-	const auto& ssgi = globals::features::screenSpaceGI;
-
-	auto dispatchCount = Util::RenderDispatchCount();
-
 	auto& sss = globals::features::subsurfaceScattering;
 	if (sss.loaded) {
 		ZoneScopedN("CS.Deferred.SSS");
@@ -199,20 +187,9 @@ void Deferred::DeferredPasses()
 	// Deferred Composite
 	{
 		ZoneScopedN("CS.Deferred.CompositeInputs");
-		auto& composite = DeferredComposite::Get();
-		composite.SetFrame({ .interior = interior,
-			.ssgiSpecular = ssgi.loaded && ssgi.FrameSpecularGI(),
-			.normals = static_cast<std::uint32_t>(RenderGraph::Engine::Native::WorldPass::NormalsTarget()),
-			.groupsX = dispatchCount.x,
-			.groupsY = dispatchCount.y });
-		FrameAnchors::Run(FrameAnchors::Anchor::DeferredComposite);
-
-		if (composite.Lagged()) {
-			static Util::ReasonLog s_lag("[ORG] Deferred composite: the composite lags (its stage's schedule does not hold it yet); nothing composites this frame");
-			s_lag.Report("first build");
-		} else if (!composite.Composited()) {
-			RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::Refused, RenderGraph::Frame::SegmentId::Count,
-				fmt::format("the deferred composite could not run on the graph: {}", composite.Refusal()));
+		if (!FrameAnchors::Run(FrameAnchors::Anchor::DeferredComposite).committed) {
+			static Util::ReasonLog s_lag("[ORG] Deferred composite: the stage's schedule does not hold it; nothing composites this frame");
+			s_lag.Report("no place");
 		}
 	}
 
@@ -331,37 +308,6 @@ const Deferred::SunShadow& Deferred::Sun() { return g_sunShadow; }
 void Deferred::NoteSunMask()
 {
 	g_sunShadow.map = g_sunShadow.lit && globals::state->HasDirectionalShadows();
-}
-
-std::vector<std::pair<const char*, const char*>> Deferred::CompositeDefines(bool a_interior, bool a_ssgiSpecular)
-{
-	std::vector<std::pair<const char*, const char*>> defines;
-
-	if (a_interior)
-		defines.push_back({ "INTERIOR", nullptr });
-
-	if (globals::features::dynamicCubemaps.loaded)
-		defines.push_back({ "DYNAMIC_CUBEMAPS", nullptr });
-
-	// Interiors have no sky to occlude.
-	if (!a_interior && globals::features::skylighting.loaded)
-		defines.push_back({ "SKYLIGHTING", nullptr });
-
-	if (globals::features::screenSpaceGI.loaded) {
-		defines.push_back({ "SSGI", nullptr });
-		if (a_ssgiSpecular)
-			defines.push_back({ "SSGI_SPECULAR", nullptr });
-	}
-
-	if (globals::features::ibl.loaded)
-		defines.push_back({ "IBL", nullptr });
-
-	// TERRAIN_BLENDING flips DepthTexture's HLSL type from `Texture2D<unorm float>`
-	// (R24_UNORM_X8_TYPELESS game depth) to `Texture2D<float>` (R32_FLOAT blendedDepth).
-	if (globals::features::terrainBlending.loaded)
-		defines.push_back({ "TERRAIN_BLENDING", nullptr });
-
-	return defines;
 }
 
 void Deferred::Hooks::Main_RenderShadowMaps::thunk()

@@ -4,7 +4,6 @@
 
 #include "Buffer.h"
 #include "Deferred.h"
-#include "DeferredComposite.h"
 #include "EnginePorts/Targets/TargetRef.h"
 #include "EnginePorts/Textures/NullTextures.h"
 #include "Features/CloudShadows.h"
@@ -247,9 +246,8 @@ struct PhysicalSkyPasses::Impl
 	{
 		if (compositeFrame != RenderGraph::FrameClock::BeginFrame())
 			return;
-		const auto frame = DeferredComposite::Get().GraphComposite();
 		// The sky may be forced on in interiors, which get no aerial perspective.
-		if (!frame || frame->interior)
+		if (Util::IsInterior())
 			return;
 		// Not in the composite's schedule yet.
 		if (!FrameAnchors::Place(kDeferredClientId, FrameAnchors::Anchor::DeferredComposite).draws)
@@ -591,9 +589,6 @@ void PhysicalSkyPasses::StageComposite()
 	if (!IsActive())
 		return;
 	auto& state = *impl;
-	// The last frame's, as SetFrame comes later. The commit checks this frame's.
-	if (!DeferredComposite::Get().GraphComposite())
-		return;
 	// ViewAtmosphere's medium replaces the aerial perspective, and this pass has no medium.
 	if (globals::features::viewAtmosphere.IsPrepared())
 		return;

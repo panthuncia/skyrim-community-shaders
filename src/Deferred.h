@@ -84,9 +84,6 @@ public:
 	/** @brief The opaque batches end (the pre-resolve's RenderOpaqueDecals, SE 99938 +0x319, AE 106583 +0x308). */
 	void WorldOpaqueEnd();
 
-	/** @brief The defines of DeferredCompositeCS.hlsl besides the common ones: INTERIOR, and the loaded features it reads. */
-	static std::vector<std::pair<const char*, const char*>> CompositeDefines(bool a_interior, bool a_ssgiSpecular);
-
 	/** @brief The frame's sun shadow, kept once the shadow maps are rendered. */
 	struct SunShadow
 	{
