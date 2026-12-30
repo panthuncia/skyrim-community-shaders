@@ -1038,7 +1038,7 @@ namespace CameraLatency::LateLook
 			chain.jobPolls, chain.playerUpdates));
 
 		if (InputTap::Installed()) {
-			const auto input = Input::Thread::GetStats();
+			const auto input = Input::Thread::Read();
 			const char* source = "not running";
 			if (input.source == Input::Thread::Source::RawInput)
 				source = "Raw Input";

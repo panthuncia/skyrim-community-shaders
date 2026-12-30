@@ -20,7 +20,7 @@ namespace Input::Thread
 		DirectInput,  // the game's DirectInput mouse, read at 1 kHz: the fallback, or the setting
 	};
 
-	/** @brief The published state. Totals only grow, so readers take differences. The mouse counts only while this process has the foreground. */
+	/** @brief All that the thread publishes, each time whole. Totals only grow, so readers take differences. The mouse counts only while this process has the foreground. */
 	struct Sample
 	{
 		std::int64_t x = 0, y = 0;                          // mouse counts, x right and y down
@@ -32,6 +32,15 @@ namespace Input::Thread
 		bool foreground = false;                            // a window of this process is in the foreground
 		bool padConnected = false;
 		Source source = Source::None;
+		bool bySetting = false;  // DirectInput because the setting asks for it, not the fallback
+		bool clipped = false;    // the cursor is confined to the game's window
+
+		// Counted since the start.
+		std::uint64_t reports = 0;           // Raw Input mouse reports
+		std::uint64_t registrationLost = 0;  // checks that found the registration gone or taken
+		std::uint64_t fallbackReads = 0;     // DirectInput reads
+		std::uint64_t padPolls = 0;
+		std::uint64_t clips = 0, clipReleases = 0;
 	};
 
 	void Start();
@@ -70,18 +79,4 @@ namespace Input::Thread
 
 	/** @brief A test's right stick, read in place of any gamepad from the first call on. Any thread. */
 	void SetTestStick(double a_x, double a_y);
-
-	struct Stats
-	{
-		Source source = Source::None;
-		std::uint64_t reports = 0;           // Raw Input mouse reports
-		std::uint64_t registrationLost = 0;  // checks that found the registration gone or taken
-		std::uint64_t fallbackReads = 0;     // DirectInput reads
-		std::uint64_t padPolls = 0;
-		std::uint64_t clips = 0, clipReleases = 0;
-		bool clipped = false;
-		bool padConnected = false;
-		bool bySetting = false;  // DirectInput because the setting asks for it, not the fallback
-	};
-	Stats GetStats();
 }

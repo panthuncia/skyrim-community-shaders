@@ -88,7 +88,7 @@ void CameraLatencyFix::DrawDebugSection()
 		return;
 	const auto chain = CameraLatency::UpdateChain::GetStats();
 	ImGui::Text(T(TKEY("debug_early_poll"), "Early polls: %llu, Poll controls jobs skipped: %llu, polled: %llu"), chain.earlyPolls, chain.jobSkips, chain.jobPolls);
-	const auto input = Input::Thread::GetStats();
+	const auto input = Input::Thread::Read();
 	const char* source = T(TKEY("debug_input_source_none"), "not running");
 	if (input.source == Input::Thread::Source::RawInput)
 		source = T(TKEY("debug_input_source_raw"), "Raw Input");

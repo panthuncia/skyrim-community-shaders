@@ -46,12 +46,11 @@ namespace Input::Thread
 		struct State
 		{
 			Seqlock<Sample> published;
-			std::atomic<bool> running{ false };
-			std::atomic<Source> source{ Source::None };
-			std::atomic<void*> newDevice{ nullptr };  // the game's new mouse with a reference, until the thread takes both
-			std::atomic<void*> oldDevice{ nullptr };  // the thread's last mouse with its reference, for the poll to release
-			void* givenDevice = nullptr;              // the last mouse the game's poll gave. The poll's own
-			bool acquired = false;                    // by the poll. The poll's own
+			std::atomic<Source> source{ Source::None };  // for the game's poll, set before appliedRaw
+			std::atomic<void*> newDevice{ nullptr };     // the game's new mouse with a reference, until the thread takes both
+			std::atomic<void*> oldDevice{ nullptr };     // the thread's last mouse with its reference, for the poll to release
+			void* givenDevice = nullptr;                 // the last mouse the game's poll gave. The poll's own
+			bool acquired = false;                       // by the poll. The poll's own
 			std::atomic<void*> gameWindow{ nullptr };
 			std::atomic<bool> clipAllowed{ false };
 			std::atomic<bool> menuCursor{ false };
@@ -61,11 +60,8 @@ namespace Input::Thread
 			std::atomic<bool> testPad{ false };  // the test stick stands in for a gamepad
 			std::atomic<double> testStickX{ 0.0 }, testStickY{ 0.0 };
 			HANDLE wake = nullptr;
-			std::atomic<std::uint64_t> reports{ 0 }, registrationLost{ 0 }, fallbackReads{ 0 }, padPolls{ 0 }, clips{ 0 }, clipReleases{ 0 };
-			std::atomic<bool> padConnected{ false };
 			std::atomic<bool> wantRaw{ true };
 			std::atomic<bool> appliedRaw{ true };  // as the thread last applied wantRaw
-			std::atomic<bool> bySetting{ false };  // DirectInput because of the setting
 		};
 
 		State& Get()
@@ -177,7 +173,7 @@ namespace Input::Thread
 				if (flags & kButtons[i].second)
 					sample.buttons &= static_cast<std::uint8_t>(~(1u << i));
 			}
-			Get().reports.fetch_add(1, std::memory_order_relaxed);
+			++sample.reports;
 			if (!sample.foreground)
 				return;
 			sample.x += dx;
@@ -240,7 +236,7 @@ namespace Input::Thread
 				return;
 			a_worker.lastPadPoll = a_now;
 			XINPUT_STATE state{};
-			Get().padPolls.fetch_add(1, std::memory_order_relaxed);
+			++sample.padPolls;
 			if (a_worker.getState(a_worker.pad, &state) != ERROR_SUCCESS) {
 				a_worker.pad = -1;
 				sample.padConnected = false;
@@ -266,7 +262,6 @@ namespace Input::Thread
 
 		void ReadFallback(Worker& a_worker)
 		{
-			auto& state = Get();
 			auto* device = a_worker.device;
 			auto& sample = a_worker.sample;
 			sample.buttons = 0;
@@ -279,7 +274,7 @@ namespace Input::Thread
 			// Fails while the device is not acquired: after a focus change, until the game's next poll.
 			if (reinterpret_cast<GetDeviceState>(vtable[kGetDeviceState])(device, sizeof(read), &read) < 0)
 				return;
-			state.fallbackReads.fetch_add(1, std::memory_order_relaxed);
+			++sample.fallbackReads;
 			sample.x += read.x;
 			sample.y += read.y;
 			sample.wheel += read.z;
@@ -302,8 +297,7 @@ namespace Input::Thread
 			}
 			if (found && target == a_worker.window)
 				return;
-			auto& state = Get();
-			state.registrationLost.fetch_add(1, std::memory_order_relaxed);
+			++a_worker.sample.registrationLost;
 			const auto taker = found ? ClassOf(target) : std::string("none");
 			if (std::find(a_worker.loggedTakers.begin(), a_worker.loggedTakers.end(), taker) == a_worker.loggedTakers.end()) {
 				a_worker.loggedTakers.push_back(taker);
@@ -327,7 +321,7 @@ namespace Input::Thread
 			const RAWINPUTDEVICE device{ 0x01, 0x02, RIDEV_REMOVE, nullptr };
 			if (a_worker.sample.source == Source::RawInput)
 				RegisterRawInputDevices(&device, 1, sizeof(device));
-			state.bySetting.store(true, std::memory_order_relaxed);
+			a_worker.sample.bySetting = true;
 			state.source.store(Source::DirectInput, std::memory_order_release);
 			a_worker.sample.source = Source::DirectInput;
 			logger::info("[Input] the mouse is read with DirectInput at 1 kHz (Camera Latency Fix setting)");
@@ -336,8 +330,7 @@ namespace Input::Thread
 		/** @brief Registers again. The game's poll has unacquired the DirectInput mouse, which removed the registration. */
 		void UseRawInput(Worker& a_worker, std::int64_t a_now)
 		{
-			auto& state = Get();
-			state.bySetting.store(false, std::memory_order_relaxed);
+			a_worker.sample.bySetting = false;
 			a_worker.losses.clear();
 			a_worker.loggedFallback = false;
 			a_worker.lastCheck = a_now;
@@ -345,7 +338,7 @@ namespace Input::Thread
 				Fallback(a_worker, fmt::format("RegisterRawInputDevices failed (error {})", GetLastError()).c_str());
 				return;
 			}
-			state.source.store(Source::RawInput, std::memory_order_release);
+			Get().source.store(Source::RawInput, std::memory_order_release);
 			a_worker.sample.source = Source::RawInput;
 			logger::info("[Input] the mouse is read with Raw Input (Camera Latency Fix setting)");
 		}
@@ -386,7 +379,7 @@ namespace Input::Thread
 				// The gate drops the call when the focus has just left.
 				if (RECT inside{}; IntersectRect(&inside, &facts.clip, &facts.client) && EqualRect(&inside, &facts.clip)) {
 					if (!held.held)
-						state.clips.fetch_add(1, std::memory_order_relaxed);
+						++a_worker.sample.clips;
 					held = { true, facts.client, facts.clip };
 				} else {
 					held = {};
@@ -395,9 +388,10 @@ namespace Input::Thread
 			case CursorClip::Action::Release:
 				ClipCursor(nullptr);
 				held = {};
-				state.clipReleases.fetch_add(1, std::memory_order_relaxed);
+				++a_worker.sample.clipReleases;
 				break;
 			}
+			a_worker.sample.clipped = held.held;
 			state.clipped.store(held.held, std::memory_order_release);
 		}
 
@@ -431,7 +425,6 @@ namespace Input::Thread
 			sample.stickIntegralX += sample.stickX * seconds;
 			sample.stickIntegralY += sample.stickY * seconds;
 			PollPad(a_worker, now);
-			state.padConnected.store(sample.padConnected, std::memory_order_relaxed);
 
 			// Test counts skip the foreground check, so a background test can move the mouse.
 			sample.x += state.injectX.exchange(0, std::memory_order_acq_rel);
@@ -513,7 +506,6 @@ namespace Input::Thread
 			if (!worker.timer)
 				worker.timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
 			state.published.Store(worker.sample);
-			state.running.store(true, std::memory_order_release);
 
 			for (;;) {
 				const bool fast = worker.sample.padConnected || worker.sample.source == Source::DirectInput || state.rateX.load(std::memory_order_relaxed) != 0.0 ||
@@ -554,7 +546,7 @@ namespace Input::Thread
 		});
 	}
 
-	bool Running() { return Get().running.load(std::memory_order_acquire); }
+	bool Running() { return Read().source != Source::None; }
 
 	Sample Read() { return Get().published.Load(); }
 
@@ -631,22 +623,5 @@ namespace Input::Thread
 		state.testStickY.store(a_y, std::memory_order_relaxed);
 		state.testPad.store(true, std::memory_order_release);
 		Wake();
-	}
-
-	Stats GetStats()
-	{
-		const auto& state = Get();
-		Stats stats;
-		stats.source = state.source.load(std::memory_order_acquire);
-		stats.reports = state.reports.load(std::memory_order_relaxed);
-		stats.registrationLost = state.registrationLost.load(std::memory_order_relaxed);
-		stats.fallbackReads = state.fallbackReads.load(std::memory_order_relaxed);
-		stats.padPolls = state.padPolls.load(std::memory_order_relaxed);
-		stats.clips = state.clips.load(std::memory_order_relaxed);
-		stats.clipReleases = state.clipReleases.load(std::memory_order_relaxed);
-		stats.clipped = state.clipped.load(std::memory_order_acquire);
-		stats.padConnected = state.padConnected.load(std::memory_order_relaxed);
-		stats.bySetting = state.bySetting.load(std::memory_order_relaxed);
-		return stats;
 	}
 }
