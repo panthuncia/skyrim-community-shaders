@@ -66,7 +66,7 @@ namespace SceneRenderer::Scene
 			bool mapHidden = false;          // kObjectMapHidden
 			std::uint32_t boneRows = 0;      // 0 without a palette that fits
 			std::uint32_t particleRows = 0;  // its block's, for a particle member
-			std::uint8_t shadowReject = 0;
+			bool caster = false;
 			std::uint32_t shadowTechnique = 0;
 			const RE::BSShaderMaterial* shadowMaterial = nullptr;  // for the alpha-tested techniques' diffuse
 			ID3D11ShaderResourceView* shadowDiffuse = nullptr;
@@ -84,7 +84,7 @@ namespace SceneRenderer::Scene
 		std::vector<EvalResult> evalResults;
 		bool fullEvaluation = true;  // after a reset, a load or a live toggle
 		std::uint32_t walkSerial = 0;
-		std::uint64_t trackedLayout = 0;     // moves when an entry joins or leaves the tracked set
+		std::uint64_t trackedLayout = 0;  // moves when an entry joins or leaves the tracked set
 		std::vector<RE::BSGeometry*> pendingEvaluation;
 		std::uint64_t pluginFirstWrites = 0;  // PluginGeometry::FirstWrites at the last walk
 		std::array<std::uint32_t, static_cast<std::size_t>(Ineligible::Count)> buckets{};

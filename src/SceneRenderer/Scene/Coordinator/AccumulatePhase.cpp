@@ -878,21 +878,17 @@ namespace SceneRenderer::Scene
 		if (std::exchange(shadowIndexNeedsRebuild, false))
 			ResetShadowIndex(changed);
 		shadowIndexedInputs.resize(tables.objects.size());
-		shadowIndexedLive.resize(tables.objects.size(), 0);
 		SortUnique(changed);
 		for (const auto slot : changed) {
 			if (slot >= tables.objects.size())
 				continue;
-			const bool live = !(tables.objects[slot].flags & kObjectFree);
 			const auto inputs = ShadowInputsOf(slot);
-			if ((shadowIndexedLive[slot] != 0) == live && shadowIndexedInputs[slot] == inputs)
+			if (shadowIndexedInputs[slot] == inputs)
 				continue;
-			ApplyShadowInputs(shadowIndexedInputs[slot], shadowIndexedLive[slot] != 0, false);
-			ApplyShadowInputs(inputs, live, true);
+			ApplyShadowInputs(shadowIndexedInputs[slot], false);
+			ApplyShadowInputs(inputs, true);
 			shadowIndexedInputs[slot] = inputs;
-			shadowIndexedLive[slot] = live;
 		}
-		shadowSetsDirty = false;
 		shadowTextures.Take([&](auto* a_view, bool a_present) { tables.shadowTextureChanges.emplace_back(a_view, a_present); });
 		const auto list = [](ShadowKeySet& a_set, std::vector<ShadowPipelineKey>& a_used) {
 			if (!a_set.Take([](const ShadowPipelineKey&, bool) {}))
@@ -908,7 +904,6 @@ namespace SceneRenderer::Scene
 	void Coordinator::ResetShadowIndex(std::vector<std::uint32_t>& a_changed)
 	{
 		shadowIndexedInputs.clear();
-		shadowIndexedLive.clear();
 		shadowTextures.ReleaseAll();
 		shadowKeys.ReleaseAll();
 		for (auto& keys : occlusionKeys)
@@ -917,10 +912,8 @@ namespace SceneRenderer::Scene
 		std::iota(a_changed.begin(), a_changed.end(), 0u);
 	}
 
-	void Coordinator::ApplyShadowInputs(const ShadowInputs& a_inputs, bool a_live, bool a_add)
+	void Coordinator::ApplyShadowInputs(const ShadowInputs& a_inputs, bool a_add)
 	{
-		if (!a_live)
-			return;
 		const auto count = [a_add](auto& a_set, const auto& a_key) { a_add ? a_set.Add(a_key) : a_set.Release(a_key); };
 		const bool caster = !(a_inputs.flags & kObjectNoShadow);
 		const bool occluder = std::any_of(a_inputs.occlusionTechnique.begin(), a_inputs.occlusionTechnique.end(), [](std::uint32_t a_t) { return a_t != 0; });

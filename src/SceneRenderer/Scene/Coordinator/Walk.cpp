@@ -266,8 +266,7 @@ namespace SceneRenderer::Scene
 		using PropertyFlag = RE::BSShaderProperty::EShaderPropertyFlag;
 		const auto* shadowProperty = leaf.property;
 		// An object LOD shape without the LOD flags is LOD all the same: no shadow cull reaches its root.
-		const auto shadowReject = a_rootAdmitted ? ShadowReject::Lod : ShadowCasterReject(leaf);
-		a_out.shadowReject = static_cast<std::uint8_t>(shadowReject);
+		a_out.caster = !a_rootAdmitted && ShadowCasterReject(leaf) == ShadowReject::None;
 		auto sampleDiffuse = [&]() {
 			if (a_out.shadowMaterial)
 				return;
@@ -276,7 +275,7 @@ namespace SceneRenderer::Scene
 				a_out.shadowDiffuse = static_cast<ID3D11ShaderResourceView*>(const_cast<void*>(shadowProperty->diffuseView));
 			}
 		};
-		if (shadowReject == ShadowReject::None) {
+		if (a_out.caster) {
 			a_out.shadowTechnique = ShadowUtilityTechnique(leaf);
 			if (shadowProperty && !(shadowProperty->flags & static_cast<std::uint64_t>(PropertyFlag::kTwoSided)) &&
 				(shadowProperty->flags & (static_cast<std::uint64_t>(PropertyFlag::kAssumeShadowmask) | static_cast<std::uint64_t>(PropertyFlag::kSkinned))))
@@ -428,11 +427,9 @@ namespace SceneRenderer::Scene
 	void Coordinator::MergeShadowColumns(std::uint32_t objectId, const EvalResult& r, ObjectRecord& object)
 	{
 		// Every shadow view renders before the accumulate phase.
-		const bool caster = static_cast<ShadowReject>(r.shadowReject) == ShadowReject::None;
-		if (!caster)
+		if (!r.caster)
 			object.flags |= kObjectNoShadow;
-		tables.shadowTechnique[objectId] = caster ? r.shadowTechnique : 0u;
-		tables.shadowReject[objectId] = r.shadowReject;
+		tables.shadowTechnique[objectId] = r.shadowTechnique;
 		// The size test is the view's BuildDraws', so an animated bound crossing it is no classification input.
 		for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
 			tables.occlusionTechnique[v][objectId] = r.occlusion[v];
@@ -489,7 +486,7 @@ namespace SceneRenderer::Scene
 			DropResidentSlot(slot, false);
 		ObjectRecord object{};
 		object.geometryIndex = geometrySlot;
-		// The layer's draws apply no alpha property and cast no shadow.
+		// The layer's draws apply no alpha property and cast no shadow: shadow modes register only the main property's passes (AE 106576).
 		object.flags = kObjectNoBindings | kObjectNoShadow |
 		               ((property->flags & static_cast<std::uint64_t>(RE::BSShaderProperty::EShaderPropertyFlag::kTwoSided)) ? kObjectTwoSided : 0u);
 		tables.objectSeen[slot] = walkSerial;
@@ -497,7 +494,6 @@ namespace SceneRenderer::Scene
 		tables.BorrowBones(slot, a_base);
 		object.flags |= tables.objects[a_base].flags & (kObjectPaletteBlock | kObjectMapHidden);
 		tables.shadowTechnique[slot] = 0;
-		tables.shadowReject[slot] = static_cast<std::uint8_t>(ShadowReject::Layer);
 		for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
 			tables.occlusionTechnique[v][slot] = 0;
 		tables.listedRoot[slot] = tables.listedRoot[a_base];
@@ -526,7 +522,6 @@ namespace SceneRenderer::Scene
 			tables.NoteWrite(slot, columnsBefore);
 		else
 			tables.NoteChange(slot, kChangeAll);
-		shadowSetsDirty = true;
 		shadowDirtySlots.push_back(slot);
 		bindQueue.push_back(slot);
 	}
@@ -805,11 +800,11 @@ namespace SceneRenderer::Scene
 
 	Coordinator::ShadowInputs Coordinator::ShadowInputsOf(std::uint32_t a_slot) const
 	{
-		if (a_slot == kNoObjectSlot || a_slot >= tables.objects.size() || (tables.objects[a_slot].flags & kObjectFree))
-			return {};
 		const auto& object = tables.objects[a_slot];
+		if (object.flags & kObjectFree)
+			return {};
 		return { tables.shadowDiffuse[a_slot], object.geometryIndex < tables.geometries.size() ? tables.geometries[object.geometryIndex].vertexDesc : 0,
-			tables.shadowTechnique[a_slot], object.flags & (kObjectNoShadow | kObjectTwoSided | kObjectFree), tables.shadowReject[a_slot],
+			tables.shadowTechnique[a_slot], object.flags & (kObjectNoShadow | kObjectTwoSided),
 			{ tables.occlusionTechnique[kOcclusionSky][a_slot], tables.occlusionTechnique[kOcclusionPrecipitation][a_slot] } };
 	}
 
@@ -1090,7 +1085,6 @@ namespace SceneRenderer::Scene
 		RE::BSGeometry* geometry = order[a_index].geometry;
 		Tracked& entry = *order[a_index].tracked;
 		auto& r = a_result;
-		const ShadowInputs shadowBefore = ShadowInputsOf(entry.slot);
 		const bool hadSlot = entry.slot != kNoObjectSlot;
 		const std::uint32_t slotBefore = entry.slot;
 		const Tables::Columns columnsBefore = hadSlot ? tables.ColumnsOf(slotBefore) : Tables::Columns{};
@@ -1112,13 +1106,9 @@ namespace SceneRenderer::Scene
 		}
 		if (hadSlot != (entry.slot != kNoObjectSlot) || reasonBefore != entry.candidateReason || written)
 			MarkListedRootDirty(entry.entryRoot);
-		if (!(ShadowInputsOf(written ? entry.slot : kNoObjectSlot) == shadowBefore)) {
-			shadowSetsDirty = true;
-			if (slotBefore != kNoObjectSlot)
-				shadowDirtySlots.push_back(slotBefore);
-			if (written && entry.slot != kNoObjectSlot)
-				shadowDirtySlots.push_back(entry.slot);
-		}
+		for (const std::uint32_t slot : { slotBefore, entry.slot })
+			if (slot != kNoObjectSlot)
+				shadowDirtySlots.push_back(slot);
 		ListDependents(geometry, entry);
 		if (entry.candidateFrame == PassStamp()) {
 			assert(r.classified);
@@ -1243,7 +1233,6 @@ namespace SceneRenderer::Scene
 			shadowIndexNeedsRebuild = true;
 			shadowDirtySlots.clear();
 		}
-		shadowSetsDirty = full || shadowSetsDirty;
 		BeginWalk();
 		if (full) {
 			ScheduleFullEvaluation();
@@ -1365,7 +1354,7 @@ namespace SceneRenderer::Scene
 
 		DCLF_ZONE("CS.DCLF.Scene.ShadowSets");
 		tables.liveObjects = tables.CountLive();
-		if (shadowSetsDirty)
+		if (shadowIndexNeedsRebuild || !shadowDirtySlots.empty())
 			RefreshShadowSets();
 	}
 

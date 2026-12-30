@@ -31,8 +31,6 @@ namespace SceneRenderer
 		// A DecalNoZWrite decal without bit 18. By AE 106576 a paraboloid light would cast it, but DCLF does not draw it, and
 		// Features/Shadows/Local reports one if a scene ever registers it.
 		DecalPointLight,
-		// A multi-index shape's layer. Shadow modes register only the main property's passes (AE 106576).
-		Layer,
 		// Object and terrain LOD. No shadow cull reaches the LOD root.
 		Lod,
 		Lines,  // a line list. The shadow pipelines draw triangles

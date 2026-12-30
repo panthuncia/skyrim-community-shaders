@@ -314,7 +314,6 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::FreeObjectSlot(std::uint32_t a_slot)
 	{
-		shadowSetsDirty = true;
 		shadowDirtySlots.push_back(a_slot);
 		if (IsResidentSlot(a_slot))
 			DropResidentSlot(a_slot, false);
@@ -329,7 +328,6 @@ namespace SceneRenderer::Scene
 	{
 		ReleaseLayerSlot(a_entry);
 		const auto slot = std::exchange(a_entry.slot, kNoObjectSlot);
-		shadowSetsDirty = true;
 		if (slot == kNoObjectSlot)
 			return;
 		if (slot >= tables.objects.size() || tables.objectGeometry[slot] != a_entry.geometry.get()) {

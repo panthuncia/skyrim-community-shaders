@@ -730,7 +730,7 @@ namespace SceneRenderer
 		ShadowInputs ShadowInputsOf(std::uint32_t a_slot) const;
 		void RefreshShadowSets();
 		void ResetShadowIndex(std::vector<std::uint32_t>& a_changed);
-		void ApplyShadowInputs(const ShadowInputs& a_inputs, bool a_live, bool a_add);
+		void ApplyShadowInputs(const ShadowInputs& a_inputs, bool a_add);
 
 		/** @brief Counts claimed phases the publication does not draw. Must be 0. */
 		void CheckClaimsDrawable();

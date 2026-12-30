@@ -31,9 +31,9 @@ namespace SceneRenderer::Scene
 		// Held so no other catalog can take its address.
 		std::shared_ptr<const PipelineCatalog> setReadinessCatalog;
 		std::vector<std::uint8_t> setWaitCause;
-		std::vector<std::uint8_t> setWaitWhy;      // per slot: the first WaitReason of its last wait
-		std::uint64_t setShadowModes = ~0ull;      // the modes and states caster readiness was last taken under
-		std::uint32_t setPhaseMask = ~0u;          // SetCapability at the last commit, or 0 before the scene is built
+		std::vector<std::uint8_t> setWaitWhy;  // per slot: the first WaitReason of its last wait
+		std::uint64_t setShadowModes = ~0ull;  // the modes and states caster readiness was last taken under
+		std::uint32_t setPhaseMask = ~0u;      // SetCapability at the last commit, or 0 before the scene is built
 		// The next publication's claims, kept current by each commit.
 		decltype(SetSnapshot::phases) claimedPhases;
 		EventLog<const RE::BSGeometry*> setPhaseLog;
