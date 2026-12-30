@@ -19,7 +19,6 @@
 
 #include <Tracy/Tracy.hpp>
 #include <algorithm>
-#include <array>
 #include <deque>
 #include <memory>
 #include <source_location>
