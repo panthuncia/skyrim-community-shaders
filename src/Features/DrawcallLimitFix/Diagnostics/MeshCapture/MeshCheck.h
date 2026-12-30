@@ -119,7 +119,6 @@ namespace DCLF::Diagnostics::MeshCapture
 	{
 		std::uint64_t bytes = 0, keptBytes = 0;
 		std::uint32_t failed = 0, leftOut = 0;
-		double copyMs = 0.0, checkMs = 0.0;
 	};
 
 	/** @brief Render thread, at the Present that ends the frame. No tables: DCLF has no scene. */

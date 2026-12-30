@@ -66,7 +66,6 @@ namespace DCLF::Diagnostics::MeshCapture
 
 			DrawnMeshes drawn;
 			std::optional<Batch> batch;
-			Clock::time_point copyStart;
 			Totals totals;
 			std::vector<Suspect> suspects;
 			std::vector<File> files;
@@ -178,15 +177,14 @@ namespace DCLF::Diagnostics::MeshCapture
 				// Below the display's resolution the frame fills the picture's top left part only.
 				j["picture"] = { { "width", picture->width }, { "height", picture->height }, { "drawnWidth", std::lround(picture->width * a_run.resolution[0]) },
 					{ "drawnHeight", std::lround(picture->height * a_run.resolution[1]) }, { "draws", picture->draws.size() }, { "drawsWithoutMesh", a_run.drawn.unmatched },
-					{ "pipelines", picture->pipelines }, { "pipelinesFailed", picture->pipelinesFailed }, { "drawnWithoutPipeline", picture->pipelinesMissing },
-					{ "pipelineMs", picture->pipelineMs }, { "stageBytesHeldForIt", picture->stageBytes } };
+					{ "pipelines", picture->pipelines }, { "pipelinesFailed", picture->pipelinesFailed }, { "drawnWithoutPipeline", picture->pipelinesMissing } };
 			} else
 				j["picture"] = "skipped: " + a_run.noPicture;
 			const auto& totals = a_run.totals;
 			j["check"] = { { "meshes", a_run.drawn.meshes.size() }, { "objectLod", lod }, { "failed", totals.failed }, { "leaveTheirBound", leaves },
 				{ "objectsCompared", a_run.scene.compared }, { "objectsStale", a_run.scene.stale.size() },
 				{ "withoutChecksum", unchecked }, { "bytesRead", totals.bytes }, { "bytesKept", totals.keptBytes }, { "leftOutOfBytes", totals.leftOut },
-				{ "copyMs", totals.copyMs }, { "checkMs", totals.checkMs }, { "ms", MillisecondsSince(a_run.start) } };
+				{ "ms", MillisecondsSince(a_run.start) } };
 			return ::Diagnostics::Capture::JsonText(j);
 		}
 
@@ -211,7 +209,6 @@ namespace DCLF::Diagnostics::MeshCapture
 		void NextBatch(std::size_t a_begin)
 		{
 			if (a_begin < run->drawn.meshes.size()) {
-				run->copyStart = Clock::now();
 				run->batch = ReadMeshes(run->scene, run->drawn.meshes, a_begin);
 				run->stage = Stage::Meshes;
 				return;
@@ -256,11 +253,8 @@ namespace DCLF::Diagnostics::MeshCapture
 				if (!r.job) {
 					if (r.batch->copy && !r.batch->copy->Done())
 						return;
-					r.totals.copyMs += MillisecondsSince(r.copyStart);
 					return OnWorker("capture meshes", [](Run& a_run) {
-						const auto start = Clock::now();
 						CheckMeshes(a_run.scene, a_run.drawn.meshes, *a_run.batch, a_run.totals, a_run.files, a_run.suspects);
-						a_run.totals.checkMs += MillisecondsSince(start);
 					});
 				}
 				if (JobDone())
