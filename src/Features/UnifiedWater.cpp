@@ -209,30 +209,28 @@ void UnifiedWater::DrawDebugSection()
 	if (!section)
 		return;
 
-	if (Util::Button(T(TKEY("regenerate_flowmap"), "Regenerate Flowmap")) && IsWaterDataReady()) {
-		if (flowmap->RegenerateAndLoadFlowmap())
-			SetFlowmapTex();
-	}
+	const auto tooltip = [] {
+		if (auto _tt = Util::HoverTooltipWrapper())
+			ImGui::TextUnformatted(T(TKEY("regenerate_tooltip"), "Takes effect the next time the game starts."));
+	};
+	if (Util::Button(T(TKEY("regenerate_flowmap"), "Regenerate Flowmap")) && IsWaterDataReady())
+		Flowmap::RemoveSelection();
+	tooltip();
 
 	if (Util::Button(T(TKEY("regenerate_caches"), "Regenerate Caches")) && IsWaterDataReady()) {
-		// The loading screen draws this menu too while the game replaces its forms.
+		// The loading screen draws this menu too while the game replaces its forms and the caches are loaded again.
 		if (const Util::FormReload::Reading reading; reading)
-			waterCache->RegenerateCaches(false);
+			WaterCache::RemoveFiles();
 	}
+	tooltip();
 }
 
 void UnifiedWater::DrawOverlay()
 {
-	CacheBuildState build;
-	if (IsWaterDataReady()) {
-		build.running = waterCache->IsBuildRunning();
-		build.failed = waterCache->HasBuildFailed();
-		build.progress = waterCache->GetBuildProgressSnapshot();
-	} else {
-		std::scoped_lock lock(stagedCacheBuildMutex);
-		build = stagedCacheBuild;
-	}
-	if (!build.running && !build.failed)
+	const auto& progress = waterCache.GetProgress();
+	const uint32_t total = progress.total;
+	const uint32_t failed = progress.failed;
+	if (!total && !failed)
 		return;
 
 	const float scale = Util::GetUIScale();
@@ -247,14 +245,13 @@ void UnifiedWater::DrawOverlay()
 		}
 	}
 
-	const auto& snapshot = build.progress;
-
 	auto& themeSettings = Menu::GetSingleton()->GetTheme();
 
-	if (build.running) {
+	if (total) {
+		const uint32_t done = progress.done;
 		auto progressTitle = T(TKEY("generating_water_cache"), "Generating Water Cache:");
-		auto percent = snapshot.total ? static_cast<float>(snapshot.completed) / static_cast<float>(snapshot.total) : 0.0f;
-		auto progressOverlay = fmt::format("{}/{} ({:2.1f}%)", snapshot.completed, snapshot.total, 100 * percent);
+		auto percent = static_cast<float>(done) / static_cast<float>(total);
+		auto progressOverlay = fmt::format("{}/{} ({:2.1f}%)", done, total, 100 * percent);
 
 		ImGui::SetNextWindowPos(ImVec2(pos, pos + vOffset));
 		if (!ImGui::Begin("UWCacheCreationInfo", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
@@ -265,14 +262,14 @@ void UnifiedWater::DrawOverlay()
 		ImGui::ProgressBar(percent, ImVec2(0.0f, 0.0f), progressOverlay.c_str());
 
 		ImGui::End();
-	} else if (build.failed) {
+	} else {
 		ImGui::SetNextWindowPos(ImVec2(pos, pos + vOffset));
 		if (!ImGui::Begin("UWCacheCreationInfo", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
 			ImGui::End();
 			return;
 		}
 
-		ImGui::TextColored(themeSettings.StatusPalette.Error, T("feature.unified_water.error_water_cache_generation_failed_for_worldspaces_check", "ERROR: Water cache generation failed for %d WorldSpaces. Check installation and CommunityShaders.log"), snapshot.failed);
+		ImGui::TextColored(themeSettings.StatusPalette.Error, T("feature.unified_water.error_water_cache_generation_failed_for_worldspaces_check", "ERROR: Water cache generation failed for %d WorldSpaces. Check installation and CommunityShaders.log"), failed);
 
 		ImGui::End();
 	}
@@ -287,10 +284,6 @@ void UnifiedWater::DataLoaded()
 {
 	if (IsWaterDataReady())
 		return;
-	{
-		std::scoped_lock lock(stagedCacheBuildMutex);
-		stagedCacheBuild = {};
-	}
 	const SKSE::stl::scope_exit settleFlowmap([this]() noexcept { flowmapSettled = true; });
 
 	auto args = RE::BSModelDB::DBTraits::ArgsType();
@@ -321,32 +314,20 @@ void UnifiedWater::DataLoaded()
 	}
 	auto loadedWaterMesh = RE::NiPointer(waterShape);
 	logger::debug("[Unified Water] Water mesh loaded");
-	auto loadedWaterCache = std::make_unique<WaterCache>();
 	uint64_t loadOrderHash = 0;
 	const bool loadOrderChanged = LoadOrderChanged(loadOrderHash);
 	auto loadedFlowmap = std::make_unique<Flowmap>(loadOrderHash);
 	if (loadOrderChanged)
 		logger::info("[Unified Water] Load order or plugin version changed, regenerating flowmap and caches");
-	const bool flowmapLoaded = loadOrderChanged ? loadedFlowmap->RegenerateAndLoadFlowmap() : loadedFlowmap->LoadOrGenerateFlowmap();
+	const bool flowmapLoaded = loadedFlowmap->LoadOrGenerateFlowmap();
 	if (!flowmapLoaded || !loadedFlowmap->IsValid() || !gFlowMapSourceTex || !gFlowMapSize ||
 		!gDisplacementCellTexCoordOffset || !gDisplacementMeshPos) {
 		fail("Flowmap initialization failed");
 		return;
 	}
-	const bool cachesStarted = loadOrderChanged ? loadedWaterCache->RegenerateCaches(true) : loadedWaterCache->LoadOrGenerateCaches();
-	const auto updateBuildProgress = [&] {
-		CacheBuildState build;
-		build.running = loadedWaterCache->IsBuildRunning();
-		build.failed = loadedWaterCache->HasBuildFailed();
-		build.progress = loadedWaterCache->GetBuildProgressSnapshot();
-		std::scoped_lock lock(stagedCacheBuildMutex);
-		stagedCacheBuild = build;
-		return build.running;
-	};
-	while (updateBuildProgress())
-		std::this_thread::sleep_for(100ms);
-	loadedWaterCache->ShrinkPluginCopies();
-	if (!cachesStarted || loadedWaterCache->HasBuildFailed()) {
+	const bool cachesLoaded = loadOrderChanged ? waterCache.RegenerateCaches() : waterCache.LoadOrGenerateCaches();
+	waterCache.ShrinkPluginCopies();
+	if (!cachesLoaded) {
 		fail("Water cache initialization failed");
 		return;
 	}
@@ -356,7 +337,6 @@ void UnifiedWater::DataLoaded()
 	}
 	waterMesh = std::move(loadedWaterMesh);
 	flowmap = loadedFlowmap.release();
-	waterCache = loadedWaterCache.release();
 	SetFlowmapTex();
 	failedLoadedMessage.clear();
 	waterDataReady.store(true, std::memory_order_release);
@@ -367,7 +347,7 @@ void UnifiedWater::DataLoaded()
 void UnifiedWater::FormsUnloading()
 {
 	if (IsWaterDataReady())
-		cachesIncomplete = waterCache->DropForms();
+		waterCache.DropForms();
 }
 
 void UnifiedWater::FormsReloaded()
@@ -377,11 +357,7 @@ void UnifiedWater::FormsReloaded()
 	uint64_t loadOrderHash = 0;
 	// The files name water by form ID, so they only fit the load order they were built with.
 	const bool loadOrderChanged = LoadOrderChanged(loadOrderHash);
-	const bool started = loadOrderChanged || cachesIncomplete ? waterCache->RegenerateCaches(true) : waterCache->LoadOrGenerateCaches();
-	while (waterCache->IsBuildRunning())
-		std::this_thread::sleep_for(100ms);
-	cachesIncomplete = false;
-	if (!started || waterCache->HasBuildFailed()) {
+	if (!(loadOrderChanged ? waterCache.RegenerateCaches() : waterCache.LoadOrGenerateCaches())) {
 		logger::error("[Unified Water] Water cache initialization failed after the game loaded its data again; distant water falls back to vanilla LOD");
 		return;
 	}
@@ -727,7 +703,7 @@ void UnifiedWater::BGSTerrainChunk_Attach::thunk(RE::BGSTerrainChunk* block)
 		const auto lodLevel = node->GetLODLevel();
 		const auto worldSpace = block->terrainNode->manager->worldSpace;
 
-		instructions = singleton.waterCache->GetInstructions(worldSpace, lodLevel, node->baseCellX, node->baseCellY);
+		instructions = singleton.waterCache.GetInstructions(worldSpace, lodLevel, node->baseCellX, node->baseCellY);
 		if (!instructions) {
 			// Without tiles the chunk stays vanilla.
 			block->chunk->AttachChild(water.get(), true);

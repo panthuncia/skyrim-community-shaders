@@ -3,6 +3,7 @@
 
 #include <bit>
 #include <cmath>
+#include <latch>
 
 #include "RenderGraph/Async/Lanes.h"
 #include "Utils/GameThread.h"
@@ -71,54 +72,37 @@ bool WaterCache::LoadOrGenerateCaches()
 {
 	if (!LoadCaches()) {
 		logger::info("[Unified Water] [Cache] Could not load caches - regenerating...");
-		return RegenerateCaches(true);
+		return RegenerateCaches();
 	}
 
 	return true;
 }
 
-bool WaterCache::RegenerateCaches(bool a_atStart)
+bool WaterCache::RegenerateCaches()
 {
-	// A second build would delete the files the running one is writing and race it on the shared progress.
-	if (IsBuildRunning())
-		return false;
+	RemoveFiles();
+	return Build(GetValidWorldSpaces()) && LoadCaches();
+}
 
+void WaterCache::RemoveFiles()
+{
 	logger::info("[Unified Water] Step: Clearing old worldspace caches. If the game hangs here: file access to the water cache folder is blocked (mod manager virtual file system or antivirus)");
 
 	namespace fs = std::filesystem;
-	const fs::path dir = Util::PathHelpers::GetUnifiedWaterCachePath();
-
 	std::error_code ec;
-	fs::create_directories(dir, ec);
-
-	for (const auto& entry : fs::directory_iterator(dir, ec)) {
-		if (ec)
-			break;
-		if (!entry.is_regular_file())
-			continue;
-
-		const auto& path = entry.path();
-		if (path.extension() != ".wc")
+	for (const auto& entry : fs::directory_iterator(Util::PathHelpers::GetUnifiedWaterCachePath(), ec)) {
+		if (entry.path().extension() != ".wc")
 			continue;
 		std::error_code rec;
-		fs::remove(path, rec);
-		if (rec) {
-			logger::warn("[Unified Water] [Cache] Failed to remove '{}': {}", path.string(), rec.message());
-		}
+		fs::remove(entry.path(), rec);
+		if (rec)
+			logger::warn("[Unified Water] [Cache] Failed to remove '{}': {}", entry.path().string(), rec.message());
 	}
-
-	return GenerateCaches(a_atStart);
 }
 
-bool WaterCache::DropForms()
+void WaterCache::DropForms()
 {
-	async.cancelled.store(true);
-	while (IsBuildRunning())
-		std::this_thread::sleep_for(std::chrono::milliseconds(1));
-	async.cancelled.store(false);
-
 	worlds.store(std::make_shared<const Worlds>(), std::memory_order_release);
-	return HasBuildFailed();
 }
 
 bool WaterCache::LoadCaches()
@@ -133,12 +117,7 @@ bool WaterCache::LoadCaches()
 	uint32_t unavailableCount = 0;
 
 	for (auto& worldSpace : worldSpaces) {
-		const auto editorID = worldSpace ? worldSpace->GetFormEditorID() : nullptr;
-		if (!worldSpace || !editorID || !*editorID) {
-			logger::warn("[Unified Water] [Cache] WorldSpace has no EditorID - skipping");
-			continue;
-		}
-
+		const auto editorID = worldSpace->GetFormEditorID();
 		DiskCache diskCache;
 		const auto fileName = std::format("{}_cache.wc", editorID);
 		if (!TryReadCacheFromFile(fileName, diskCache.header, diskCache.instructions)) {
@@ -169,99 +148,49 @@ bool WaterCache::LoadCaches()
 	return true;
 }
 
-bool WaterCache::GenerateCaches(bool a_atStart)
+bool WaterCache::Build(const std::vector<RE::TESWorldSpace*>& worldSpaces)
 {
-	if (async.running.load()) {
-		logger::warn("[Unified Water] [Cache] Build already running");
-		return false;
-	}
+	std::error_code ec;
+	std::filesystem::create_directories(Util::PathHelpers::GetUnifiedWaterCachePath(), ec);
+	if (ec)
+		logger::error("[Unified Water] [Cache] Failed to ensure output directory: {}", ec.message());
 
-	const auto worldSpaces = GetValidWorldSpaces();
+	logger::info("[Unified Water] Step: Building {} worldspace caches. If the game hangs here: the worldspace with a 'Building disk cache' line but no 'Cache generated' line is stuck; check the plugins that edit it", worldSpaces.size());
 
-	{
-		namespace fs = std::filesystem;
-		std::error_code ec;
-		fs::create_directories(Util::PathHelpers::GetUnifiedWaterCachePath(), ec);
-		if (ec) {
-			logger::error("[Unified Water] [Cache] Failed to ensure output directory: {}", ec.message());
-			return false;
-		}
-	}
+	const auto t0 = std::chrono::steady_clock::now();
+	progress.done = 0;
+	progress.failed = 0;
+	progress.total = static_cast<uint32_t>(worldSpaces.size());
 
-	async.failed.store(false);
-	buildProgress.Start(static_cast<uint32_t>(worldSpaces.size()));
-	async.running.store(true);
-	async.remaining.store(1, std::memory_order_relaxed);
-	// Before the jobs start, because the last one goes on to load the caches.
-	logger::info("[Unified Water] Step: Building worldspace caches. If the game hangs here: the worldspace with a 'Building disk cache' line but no 'Cache generated' line is stuck; check the plugins that edit it");
-
-	// The game's start waits for these jobs, so they take every worker there. In play they stay on the blocking lane.
-	const auto lane = a_atStart ? RenderGraph::Frame::Executor::Preparation : RenderGraph::Frame::Executor::Streaming;
-	logger::info("[Unified Water] [Cache] Starting async disk cache build for {} WorldSpaces", buildProgress.total.load());
-
-	for (auto& worldSpace : worldSpaces) {
-		const char* editorID = worldSpace && worldSpace->editorID.c_str() ? worldSpace->editorID.c_str() : "";
-		if (!worldSpace || !editorID || !*editorID) {
-			logger::warn("[Unified Water] [Cache] WorldSpace has no EditorID - skipping");
-			buildProgress.Done(true);
-			continue;
-		}
-
-		async.remaining.fetch_add(1, std::memory_order_relaxed);
-		const bool posted = RenderGraph::Frame::Detach(lane, "water cache build", [this, worldSpace, editorID] {
-			DiskCache cache = {};
-			const auto name = std::format("{}_cache.wc", editorID);
-			const auto success = BuildDiskCache(worldSpace, cache) && TryWriteCacheToFile(name, cache.header, cache.instructions);
-			if (!success && async.cancelled.load()) {
-				async.failed.store(true, std::memory_order_relaxed);
-			} else if (success) {
-				logger::debug("[Unified Water] [Cache] {} generation complete", editorID);
-			} else {
-				async.failed.store(true, std::memory_order_relaxed);
-				logger::error("[Unified Water] [Cache] {} generation failed", editorID);
+	std::latch jobs(static_cast<std::ptrdiff_t>(worldSpaces.size()));
+	for (auto* worldSpace : worldSpaces) {
+		const auto finish = [this, worldSpace, &jobs](bool a_built) {
+			if (!a_built) {
+				logger::error("[Unified Water] [Cache] {} generation failed", worldSpace->GetFormEditorID());
+				++progress.failed;
 			}
-
-			buildProgress.Done(success);
-			FinishBuildJob();
+			++progress.done;
+			jobs.count_down();
+		};
+		// The game waits for these jobs, so they take every worker.
+		const bool posted = RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Preparation, "water cache build", [this, worldSpace, finish] {
+			DiskCache cache = {};
+			BuildDiskCache(worldSpace, cache);
+			finish(TryWriteCacheToFile(std::format("{}_cache.wc", worldSpace->GetFormEditorID()), cache.header, cache.instructions));
 		});
-		if (!posted) {
-			logger::error("[Unified Water] [Cache] {} generation was refused by the scheduler", editorID);
-			async.failed.store(true, std::memory_order_relaxed);
-			buildProgress.Done(false);
-			FinishBuildJob();
-		}
+		if (!posted)
+			finish(false);
 	}
-	// The dispatch's own count, so the caches load even when no job ran.
-	FinishBuildJob();
+	jobs.wait();
+	progress.total = 0;
 
-	return true;
+	const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+	logger::info("[Unified Water] [Cache] {} disk caches generated in {} ms ({} failed)", worldSpaces.size(), ms, progress.failed.load());
+	return progress.failed == 0;
 }
 
-void WaterCache::FinishBuildJob()
+void WaterCache::BuildDiskCache(RE::TESWorldSpace* worldSpace, DiskCache& diskCache)
 {
-	if (async.remaining.fetch_sub(1, std::memory_order_acq_rel) != 1)
-		return;
-	// Loading reads the files, so it stays on the blocking lane.
-	const bool posted = RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "water cache load", [this] {
-		buildProgress.Stop();
-		logger::info("[Unified Water] [Cache] Disk caches generated in {} ms  ({} / {} complete - {} failed)", buildProgress.ElapsedMs(), buildProgress.completed.load(), buildProgress.total.load(), buildProgress.failed.load());
-		// A failed build leaves incomplete files; loading them would publish partial caches.
-		if (!HasBuildFailed() && !LoadCaches())
-			async.failed.store(true);
-		async.running.store(false);
-	});
-	if (!posted) {
-		buildProgress.Stop();
-		async.failed.store(true);
-		async.running.store(false);
-	}
-}
-
-bool WaterCache::BuildDiskCache(RE::TESWorldSpace* worldSpace, DiskCache& diskCache)
-{
-	if (async.cancelled.load())
-		return false;
-
 	const auto t0 = std::chrono::steady_clock::now();
 
 	diskCache.header = {};
@@ -307,7 +236,7 @@ bool WaterCache::BuildDiskCache(RE::TESWorldSpace* worldSpace, DiskCache& diskCa
 	if (invalidWS) {
 		logger::warn("[Unified Water] [Cache] {}: Invalid WorldSpace - skipping", editorID.c_str());
 		diskCache = {};
-		return true;
+		return;
 	}
 
 	logger::info("[Unified Water] [Cache] {}: Building disk cache...", editorID.c_str());
@@ -331,8 +260,6 @@ bool WaterCache::BuildDiskCache(RE::TESWorldSpace* worldSpace, DiskCache& diskCa
 	RE::FormID firstUnresolvedFormID = 0;
 
 	for (auto y = minY; y <= maxY; ++y) {
-		if (async.cancelled.load())
-			return false;
 		for (auto x = minX; x <= maxX; ++x) {
 			const int32_t idx = (y - minY) * hdr.width + x - minX;
 
@@ -429,7 +356,6 @@ bool WaterCache::BuildDiskCache(RE::TESWorldSpace* worldSpace, DiskCache& diskCa
 	const auto t1 = std::chrono::steady_clock::now();
 	const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
 	logger::info("[Unified Water] [Cache] {}: Cache generated in {} ms", worldSpace->GetFormEditorID(), ms);
-	return true;
 }
 
 void WaterCache::GenerateInstructions(const int32_t lodLevel, DiskCache& diskCache, const std::vector<CellData>& cellData, int32_t& instructionCount)
@@ -622,11 +548,14 @@ std::vector<RE::TESWorldSpace*> WaterCache::GetValidWorldSpaces()
 
 	for (auto* child : CS_ENGINE_READ(Data, RecordTime, RE::TESDataHandler::GetSingleton())->GetFormArray<RE::TESWorldSpace>()) {
 		auto* worldSpace = WaterParent(child);
-		if (!worldSpace->worldWater)
+		if (!worldSpace->worldWater || std::ranges::find(validWorldSpaces, worldSpace) != validWorldSpaces.end())
 			continue;
 
-		if (std::ranges::find(validWorldSpaces, worldSpace) != validWorldSpaces.end())
+		// The EditorID names the file.
+		if (const auto* editorID = worldSpace->GetFormEditorID(); !editorID || !*editorID) {
+			logger::warn("[Unified Water] [Cache] WorldSpace {:08X} has no EditorID - skipping", worldSpace->GetFormID());
 			continue;
+		}
 
 		validWorldSpaces.push_back(worldSpace);
 	}

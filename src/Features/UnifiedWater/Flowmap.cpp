@@ -14,6 +14,12 @@ namespace
 {
 	// Generated atlases never extend past the cache's worldspace bound, so neither may a parsed offset.
 	constexpr auto kMaxCellRadius = WaterCache::kMaxWorldspaceCells / 2;
+
+	/** @brief Names the flowmap to load, and the load order and version it was made for. */
+	std::filesystem::path SelectionPath()
+	{
+		return Util::PathHelpers::GetCommunityShaderPath() / "UWFlowcells.json";
+	}
 }
 
 bool Flowmap::IsValid() const
@@ -55,7 +61,7 @@ bool Flowmap::RegenerateAndLoadFlowmap()
 	}
 
 	if (!PersistSelection(generatedPath)) {
-		logger::warn("[Unified Water] [Flowmap] Replacement loaded but selection could not be saved; retaining old caches");
+		logger::warn("[Unified Water] [Flowmap] The selection could not be saved, so the next start generates the flowmap again");
 		return true;
 	}
 
@@ -160,42 +166,33 @@ void Flowmap::FindUnpackedFlowmaps(std::vector<std::filesystem::path>& paths)
 
 bool Flowmap::PersistSelection(const std::filesystem::path& file) const
 {
-	return Util::FileHelpers::WriteJsonAtomically(
-		Util::PathHelpers::GetCommunityShaderPath() / "UWFlowcells.json",
-		WaterFlowmapCacheSelection::Create(cacheIdentity, file.filename().string()),
+	return Util::FileHelpers::WriteJsonAtomically(SelectionPath(), WaterFlowmapCacheSelection::Create(cacheIdentity, file.filename().string()),
 		2, "Unified Water flowmap selection");
+}
+
+void Flowmap::RemoveSelection()
+{
+	std::error_code ec;
+	std::filesystem::remove(SelectionPath(), ec);
+	if (ec)
+		logger::warn("[Unified Water] [Flowmap] Cannot remove the cache selection: {}", ec.message());
 }
 
 bool Flowmap::LoadFlowmap()
 {
-	const auto selectionPath = Util::PathHelpers::GetCommunityShaderPath() / "UWFlowcells.json";
 	std::error_code ec;
-	const bool hasSelection = std::filesystem::exists(selectionPath, ec);
-	if (ec) {
-		logger::warn("[Unified Water] [Flowmap] Cannot inspect cache selection: {}", ec.message());
+	if (!std::filesystem::exists(SelectionPath(), ec)) {
+		if (ec)
+			logger::warn("[Unified Water] [Flowmap] Cannot inspect cache selection: {}", ec.message());
 		return false;
 	}
-	if (hasSelection) {
-		const auto document = Util::FileHelpers::ReadJsonFile(selectionPath, "Unified Water flowmap selection", WaterFlowmapCacheSelection::MaxFileBytes);
-		const auto selected = document ? WaterFlowmapCacheSelection::Read(*document, cacheIdentity) : std::nullopt;
-		if (!selected) {
-			logger::warn("[Unified Water] [Flowmap] Cache selection is invalid or stale; regeneration required");
-			return false;
-		}
-		return LoadFlowmap(Util::PathHelpers::GetDataPath() / "textures" / "water" / "flowmaps" / *selected);
-	}
-	std::vector<std::filesystem::path> candidates;
-	if (!FindFlowmaps(candidates))
-		return false;
-	// Timestamps cannot establish which retained cache matches the current data.
-	if (candidates.size() != 1) {
-		logger::warn("[Unified Water] [Flowmap] Expected one cached flowmap, found {}; regeneration required", candidates.size());
+	const auto document = Util::FileHelpers::ReadJsonFile(SelectionPath(), "Unified Water flowmap selection", WaterFlowmapCacheSelection::MaxFileBytes);
+	const auto selected = document ? WaterFlowmapCacheSelection::Read(*document, cacheIdentity) : std::nullopt;
+	if (!selected) {
+		logger::info("[Unified Water] [Flowmap] The cache selection is invalid or of another load order or version");
 		return false;
 	}
-	if (!LoadFlowmap(candidates.front()))
-		return false;
-	PersistSelection(candidates.front());
-	return true;
+	return LoadFlowmap(Util::PathHelpers::GetDataPath() / "textures" / "water" / "flowmaps" / *selected);
 }
 
 bool Flowmap::LoadFlowmap(const std::filesystem::path& file)

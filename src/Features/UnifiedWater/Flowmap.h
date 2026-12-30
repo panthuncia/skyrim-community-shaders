@@ -29,12 +29,8 @@ public:
 	 * @return True if the flowmap was successfully loaded or generated.
 	 */
 	bool LoadOrGenerateFlowmap();
-	/**
-	 * @brief Loads a validated replacement before discarding the previous flowmap.
-	 * @return True if the replacement loaded. A flowmap already in use stays until the next start, which takes the new one
-	 * only when UWFlowcells.json was saved.
-	 */
-	bool RegenerateAndLoadFlowmap();
+	/** @brief Any thread. The next start generates the flowmap again. */
+	static void RemoveSelection();
 
 private:
 	const uint64_t cacheIdentity;
@@ -44,6 +40,7 @@ private:
 	int32_t offsetX = 0;
 	int32_t offsetY = 0;
 
+	bool RegenerateAndLoadFlowmap();
 	bool PersistSelection(const std::filesystem::path& file) const;
 	bool LoadFlowmap();
 	bool LoadFlowmap(const std::filesystem::path& file);

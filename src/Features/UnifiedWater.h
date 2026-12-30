@@ -5,7 +5,6 @@
 #include "UnifiedWater/WaterCache.h"
 
 #include <atomic>
-#include <mutex>
 
 /** @brief Replaces distant water tiles with LOD0 water to eliminate water LOD mismatch. */
 struct UnifiedWater : OverlayFeature
@@ -129,18 +128,9 @@ struct UnifiedWater : OverlayFeature
 
 private:
 	std::atomic_bool waterDataReady{ false };
-	struct CacheBuildState
-	{
-		WaterCache::BuildProgressSnapshot progress{};
-		bool running = false;
-		bool failed = false;
-	};
-	std::mutex stagedCacheBuildMutex;
-	CacheBuildState stagedCacheBuild;
 	RE::NiPointer<RE::BSTriShape> waterMesh;
 	Flowmap* flowmap = nullptr;
-	WaterCache* waterCache = nullptr;
-	bool cachesIncomplete = false;  // FormsUnloading ended a build. Main thread.
+	WaterCache waterCache;
 
 	RE::NiNode** gWaterLOD = nullptr;
 	RE::NiPointer<RE::NiSourceTexture>* gFlowMapSourceTex = nullptr;
