@@ -401,7 +401,7 @@ void ViewAtmosphereVolume::Observe()
 	auto& lights = globals::features::lightLimitFix;
 	if (lights.loaded) {
 		seen.localShadows = lights.IsLocalShadowCacheActive() && lights.LocalShadowsOnGraph();
-		seen.engineShadows = ExponentialHeightFog::HasEngineLocalShadowMaps();
+		seen.engineShadows = RenderGraph::Frame::Revision::Adopted().Get(RenderGraph::Frame::Vars::EngineShadowMap()).size.width != 0;
 	}
 	if (globals::features::terrainShadows.IsShadowMapReady())
 		seen.terrain = TerrainShadowsPasses::kShadowHeightId;
@@ -447,7 +447,7 @@ ViewAtmosphere::Parameters ViewAtmosphereVolume::Stage()
 	const auto& shadow = Deferred::Sun();
 	staged.latch.light = shadow.light;
 	const bool localLights = useFog && fog.settings.volumetricFogEnabled && lights.loaded;
-	const bool engineShadows = localLights && ExponentialHeightFog::HasEngineLocalShadowMaps();
+	const bool engineShadows = localLights && RenderGraph::Frame::Revision::Adopted().Get(RenderGraph::Frame::Vars::EngineShadowMap()).size.width != 0;
 	if (engineShadows)
 		staged.latch.engineShadows = lights.DrawnShadowLights();
 	parameters.flags.z = ViewAtmosphere::InputFlags{ .directionalShadow = shadow.map,

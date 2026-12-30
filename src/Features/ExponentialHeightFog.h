@@ -33,7 +33,6 @@ public:
 	/** @brief Draws the ImGui settings UI for fog parameters and volumetric fog options. */
 	virtual void DrawSettings() override;
 	virtual void SetupResources() override;
-	virtual void Prepass() override;
 
 	virtual void RestoreDefaultSettings() override;
 	virtual void LoadSettings(json& o_json) override;
@@ -131,7 +130,7 @@ public:
 	/** @brief Reports whether height fog contributes in the current scene. */
 	bool IsActive() const { return loaded && settings.enabled && !IsSuppressed() && !IsHiddenInWorldMap(); }
 
-	/** @brief The bits of a grid's flags: the inputs a pass may sample. Must match VolumetricFogHas... in VolumetricFogCSCommon.hlsli. */
+	/** @brief The bits of a grid's flags. Must match VolumetricFogHas... in VolumetricFogLighting.hlsli and VolumetricFogCSCommon.hlsli. */
 	enum VolumetricFogInput : std::uint32_t
 	{
 		kFogDirectionalShadowMap = 1u << 0,
@@ -142,10 +141,6 @@ public:
 		kFogLocalLights = 1u << 5,
 		kFogLocalShadowCache = 1u << 6,
 		kFogEngineLocalShadows = 1u << 7,
-		kFogTerrainShadows = 1u << 8,
-		kFogCloudShadows = 1u << 9,
-		kFogPhysSkyTransmittance = 1u << 10,
-		kFogPhysSkyShadowVolume = 1u << 11,
 	};
 
 	/** @brief Must match the shaders' VolumetricFogConstants. */
@@ -176,17 +171,9 @@ public:
 
 	struct ConstantInputs
 	{
-		GridSizes sizes;
-		bool directionalShadow = false;
-		bool ibl = false;
-		bool skylighting = false;
-		bool localLights = false;
-		bool localShadows = false;
-		bool engineLocalShadows = false;
-		bool terrainShadows = false;
-		bool cloudShadows = false;
-		bool physSkyTransmittance = false;
-		bool physSkyShadowVolume = false;
+		DirectX::XMUINT4 nearSize = {};
+		DirectX::XMUINT4 farSize = {};
+		std::uint32_t lightFlags = 0;  // LightInputs'
 		bool temporal = false;
 		bool historyValid = false;
 		bool historyValidFar = false;
@@ -200,16 +187,32 @@ public:
 	/** @brief The depth target whose slices EngineLocalShadows' lights index. */
 	static constexpr std::uint32_t kEngineLocalShadowMaps = RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS;
 
-	/** @brief Whether the engine has made that target. */
-	static bool HasEngineLocalShadowMaps();
+	/** @brief What VolumetricFogLighting.hlsli reads this frame, for the fog's own volumes and for Atmosphere and Fog's. */
+	struct LightInputs
+	{
+		std::uint32_t flags = 0;  // VolumetricFogInput
+		EngineLocalShadows engineShadows{};
+	};
+
+	/** @brief Render thread, in a commit at the Prepass anchor. a_localLights: whether local lights scatter in the fog. */
+	static LightInputs ReadLightInputs(bool a_localLights);
 
 private:
 	friend class ExponentialHeightFogPasses;
 
 	static GridSizes GridSizesFor(float2 a_size, uint32_t a_nearPixelSize, uint32_t a_nearSlices, uint32_t a_middlePixelSize, uint32_t a_middleSlices);
 
-	/** @brief The frame's volumetric fog constants; a_farGridEnabled says whether the far volume covers any depth. */
-	VolumetricFogCB BuildConstants(const ConstantInputs& a_inputs, bool& a_farGridEnabled) const;
+	/** @brief The volumes' view depths: the near one ends where the far one starts. */
+	struct VolumeDepths
+	{
+		double start = 0.0, nearEnd = 0.0, farEnd = 0.0;
+
+		bool HasFar() const { return nearEnd + 1.0 < farEnd; }
+	};
+	VolumeDepths DepthsNow() const;
+
+	/** @brief The frame's volumetric fog constants. */
+	VolumetricFogCB BuildConstants(const ConstantInputs& a_inputs) const;
 
 	/** @brief Shaders see height fog as disabled: an ENB preset replaces it without handing it back to CS, or the flat world map is open. */
 	bool IsSuppressed() const;
