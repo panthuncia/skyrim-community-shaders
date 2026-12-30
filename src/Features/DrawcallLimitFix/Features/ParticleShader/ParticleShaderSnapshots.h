@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
-#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace RE
@@ -65,7 +65,10 @@ namespace DCLF::Features::ParticleShader
 		Record* Follow(const void* a_geometry);
 		/** @brief The newest snapshot that fits a_blockQuads quads, or null. Tells the writer the block's size. Producer, one thread per record. */
 		const Slot* Take(Record& a_record, std::uint32_t a_blockQuads);
-		/** @brief Core captured a_geometry's record. Without a property in it, the writer has one to push again. Any thread. */
+		/**
+		 * @brief Core is about to capture a_geometry's property. One the engine has not finished yet is remembered, and the writer pushes the
+		 * geometry again once it is. Any thread.
+		 */
 		void NoteCaptured(const RE::BSGeometry& a_geometry);
 		/** @brief Prunes records and frees what no writer can hold. Producer, after its items. */
 		void EndRun();
@@ -80,19 +83,16 @@ namespace DCLF::Features::ParticleShader
 		void Capture(const RE::BSGeometry& a_geometry);
 		/** @brief Pushes a property recapture when its technique or textures changed. The record's writer only. */
 		void NoteProperty(const RE::BSGeometry& a_geometry, Record& a_record);
-		/** @brief Pushes a leaf recapture when a geometry no record follows has a property it has not pushed. Any thread. */
+		/** @brief Pushes a leaf recapture of a geometry that Core captured too early, once its property is finished. Any thread. */
 		void NoteUnfollowed(const RE::BSGeometry& a_geometry);
 
 		bool installed = false;
 		FollowedRecords<Record> records;
 
-		/** @brief The property a geometry's last leaf recapture pushed, and the run the writer last saw it in. */
-		struct Unfollowed
-		{
-			const void* property = nullptr;
-			std::uint32_t run = 0;
-		};
-		std::mutex unfollowedLock;
-		std::unordered_map<const void*, Unfollowed> unfollowed;
+		// The geometries Core captured too early, by address. One that dies first leaves its entry, which at most costs the next geometry at its
+		// address one recapture. The count lets a writer skip the lock.
+		std::mutex awaitedLock;
+		std::unordered_set<const void*> awaited;
+		std::atomic<std::uint32_t> awaitedCount{ 0 };
 	};
 }

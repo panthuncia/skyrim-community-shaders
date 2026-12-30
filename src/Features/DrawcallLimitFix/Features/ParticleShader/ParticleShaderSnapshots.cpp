@@ -153,31 +153,36 @@ namespace DCLF::Features::ParticleShader
 		MaterialPort::PushCaptureOf(*property);
 	}
 
+	namespace
+	{
+		/** @brief Whether the geometry's property has what its port needs. The engine attaches a geometry first and fills it in after, with no event. */
+		bool Finished(const RE::BSGeometry& a_geometry)
+		{
+			const auto* property = a_geometry.GetGeometryRuntimeData().shaderProperty.get();
+			return property && (!TechniqueBitsOf(property) || Engine::At<const void*>(property, kGreyscaleTexture));
+		}
+	}
+
 	void Snapshots::NoteUnfollowed(const RE::BSGeometry& a_geometry)
 	{
-		// The engine attaches the geometry before it sets the shader property, with no event Core captures, so Core's capture holds none and no
-		// record follows it. The geometry is pushed again here, as a property swap is. Rain and snow (with an emitter) stay with precipitation.
-		const auto* property = a_geometry.GetGeometryRuntimeData().shaderProperty.get();
-		if (!property || *reinterpret_cast<const void* const*>(reinterpret_cast<const std::byte*>(property) + kEmitter))
+		if (!awaitedCount.load(std::memory_order_acquire) || !Finished(a_geometry))
 			return;
 		{
-			std::scoped_lock lock(unfollowedLock);
-			auto& entry = unfollowed[&a_geometry];
-			entry.run = records.Runs();
-			if (entry.property == property)
+			std::scoped_lock lock(awaitedLock);
+			if (!awaited.erase(&a_geometry))
 				return;
-			entry.property = property;
+			awaitedCount.store(static_cast<std::uint32_t>(awaited.size()), std::memory_order_release);
 		}
 		Scene::PushLeafUpdate(a_geometry);
 	}
 
 	void Snapshots::NoteCaptured(const RE::BSGeometry& a_geometry)
 	{
-		// The pushed recapture holds the property, so it never ends its own entry.
-		if (a_geometry.GetGeometryRuntimeData().shaderProperty)
+		if (Finished(a_geometry))
 			return;
-		std::scoped_lock lock(unfollowedLock);
-		unfollowed.erase(&a_geometry);
+		std::scoped_lock lock(awaitedLock);
+		awaited.insert(&a_geometry);
+		awaitedCount.store(static_cast<std::uint32_t>(awaited.size()), std::memory_order_release);
 	}
 
 	void Snapshots::Capture(const RE::BSGeometry& a_geometry)
@@ -223,10 +228,6 @@ namespace DCLF::Features::ParticleShader
 	void Snapshots::EndRun()
 	{
 		records.EndRun();
-		// Not seen for as long as a record lasts unlisted: it was detached or is followed now.
-		const std::uint32_t run = records.Runs();
-		std::scoped_lock lock(unfollowedLock);
-		std::erase_if(unfollowed, [&](const auto& a_entry) { return run - a_entry.second.run > records.kPruneRuns; });
 	}
 
 	bool Snapshots::RegisterHolders()
