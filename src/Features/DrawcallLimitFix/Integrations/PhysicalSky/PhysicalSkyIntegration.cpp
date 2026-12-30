@@ -8,6 +8,7 @@
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/PhysicalSkyPasses.h"
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
+#include "Features/ViewAtmosphere.h"
 #include "Features/ViewAtmosphere/ViewAtmospherePasses.h"
 #include "Features/ViewAtmosphere/ViewAtmosphereReflection.h"
 #include "RenderGraph/PublishedResources.h"
@@ -112,7 +113,7 @@ namespace DCLF::Integrations::PhysicalSky
 		/** @brief As DCLF's frame textures at t104, t107 and t108 (ViewAtmosphereIntegration.cpp). Null views read as no medium. */
 		bool ResolveMedium(LatchedHandles& a_out, const ReadPublished& a_read, std::string& a_why, bool a_faces)
 		{
-			const bool published = a_faces ? PublishedResources::IsPublished(ViewAtmosphereReflection::kParametersId) : ViewAtmospherePasses::Get().MediumPublished();
+			const bool published = a_faces ? PublishedResources::IsPublished(ViewAtmosphereReflection::kParametersId) : globals::features::viewAtmosphere.loaded;
 			if (published) {
 				const auto& ids = a_faces ? kFacesMediumIds : kMainMediumIds;
 				for (std::size_t i = 0; i < ids.size(); ++i) {

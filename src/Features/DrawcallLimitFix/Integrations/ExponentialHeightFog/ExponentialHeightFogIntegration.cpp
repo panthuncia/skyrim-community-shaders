@@ -10,21 +10,12 @@ namespace DCLF::Integrations::ExponentialHeightFog
 {
 	namespace
 	{
-		// Prepass writes the volumes after the faces' commit, so the faces read last frame's. The shared data turns the volumetric fog off
-		// while there are none, so no shader samples the null texture.
-		bool Reads()
-		{
-			return ExponentialHeightFogPasses::Get().Readable();
-		}
-
-		std::string_view LightScatteringId() { return Reads() ? ExponentialHeightFogPasses::kNearIntegratedId : std::string_view{}; }
-
-		std::string_view LightScatteringFarId() { return Reads() ? ExponentialHeightFogPasses::kFarIntegratedId : std::string_view{}; }
-
+		// Prepass writes the volumes after the faces' commit, so the faces read last frame's. Before the first run they hold no fog.
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "exponential height fog light scattering", .textureRegister = 19, .faces = true, .graphResources = { ExponentialHeightFogPasses::kNearIntegratedId }, .graphId = &LightScatteringId, .declared = org::runtime::NullViewKind::Texture3D });
-			a_context.RegisterFrameTexture({ .name = "exponential height fog far light scattering", .textureRegister = 22, .faces = true, .graphResources = { ExponentialHeightFogPasses::kFarIntegratedId }, .graphId = &LightScatteringFarId, .declared = org::runtime::NullViewKind::Texture3D });
+			const bool loaded = globals::features::exponentialHeightFog.loaded;
+			a_context.RegisterFrameTexture({ .name = "exponential height fog light scattering", .textureRegister = 19, .faces = true, .graphResources = { loaded ? ExponentialHeightFogPasses::kNearIntegratedId : std::string_view{} }, .declared = org::runtime::NullViewKind::Texture3D });
+			a_context.RegisterFrameTexture({ .name = "exponential height fog far light scattering", .textureRegister = 22, .faces = true, .graphResources = { loaded ? ExponentialHeightFogPasses::kFarIntegratedId : std::string_view{} }, .declared = org::runtime::NullViewKind::Texture3D });
 		}
 	}
 

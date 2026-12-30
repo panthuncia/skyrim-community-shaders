@@ -332,7 +332,7 @@ struct ExponentialHeightFogPasses::Impl
 	std::array<RenderGraph::Frame::TemporalHistory, 2> histories;
 	bool ranLastFrame = false;
 	const Shape* reportedUnbound = nullptr;  // the last shape Commit turned flags off for, logged once each
-	// By volume. DCLF's draws get a volume only once a run wrote its bound version.
+	// By volume. The shared constants turn the volumetric fog on only once a run wrote the bound versions.
 	std::optional<std::array<FogWrites, 2>> committedWrites;
 
 	/** @brief Whether a submitted run wrote the bound versions of both integrated volumes. Render thread. */
@@ -422,8 +422,9 @@ struct ExponentialHeightFogPasses::Impl
 			const std::string prefix = isFar ? "ExponentialHeightFog::Far" : "ExponentialHeightFog::";
 			const GraphResources::Options own{ .lifetime = GraphResources::Lifetime::Persistent };
 			const GraphResources::Options history{ .lifetime = GraphResources::Lifetime::History };
-			// Published once and read by other features' passes, so never aliased. Born zero, for a reader before the first run.
-			const GraphResources::Options published{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Zero() };
+			// Published once and read by other features' passes, so never aliased. Born as no fog, for a reader before the first run
+			// and while Atmosphere and Fog's shared volume replaces them.
+			const GraphResources::Options published{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Value({ 0.0f, 0.0f, 0.0f, 1.0f }) };
 			v.vBuffer = volume(prefix + "VBufferA", DXGI_FORMAT_R16G16B16A16_FLOAT, own);
 			v.scattering = volume(prefix + "LightScattering", DXGI_FORMAT_R32G32B32A32_FLOAT, own);
 			v.scatteringHistory = volume(prefix + "LightScatteringHistory", DXGI_FORMAT_R32G32B32A32_FLOAT, history);

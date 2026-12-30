@@ -9,12 +9,10 @@ namespace DCLF::Integrations::WetnessEffects
 	{
 		constexpr std::string_view kOcclusionId = "Engine::Depth::kPRECIPITATION_OCCLUSION_MAP";
 
-		std::string_view OcclusionId() { return globals::features::wetnessEffects.loaded ? kOcclusionId : std::string_view{}; }
-
 		void Install(Api::InstallContext& a_context)
 		{
 			// The game's map. The reflection's faces read null.
-			a_context.RegisterFrameTexture({ .name = "precipitation occlusion", .textureRegister = 70, .graphResources = { kOcclusionId }, .graphId = &OcclusionId });
+			a_context.RegisterFrameTexture({ .name = "precipitation occlusion", .textureRegister = 70, .graphResources = { globals::features::wetnessEffects.loaded ? kOcclusionId : std::string_view{} } });
 		}
 	}
 
