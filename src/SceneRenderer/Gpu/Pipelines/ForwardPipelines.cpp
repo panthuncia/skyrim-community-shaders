@@ -76,7 +76,7 @@ namespace SceneRenderer
 			!shadowLayout)
 			return;
 		ProgramFailure programFailed;
-		const auto program = ShaderPrograms::Get().FindShadow(ProgramId::Shadow(kRefractionTechnique), *input->refractionUtility, &programFailed);
+		const auto program = ShaderPrograms::Get().FindProgram(ProgramId::Shadow(kRefractionTechnique), *input->refractionUtility, &programFailed);
 		if (programFailed.failed) {
 			if (!a_lines && precompile.refractionStartupOnly)
 				return ForgetStartupRefraction(ProgramFailureReason(programFailed));
@@ -89,11 +89,11 @@ namespace SceneRenderer
 		const bool frontCCW = *input->frontCCW;
 		auto manifestIdentity = RefractionManifestIdentity(format, depthFormat, writeMask, frontCCW);
 		const std::string id = a_lines ? "dclf.refraction.lines" : "dclf.refraction";
-		const auto build = [device = device, layout = ShadowLayout(), format, depthFormat, writeMask, frontCCW, a_lines](const ShaderPrograms::ShadowProgram& a_program) {
-			const auto own = ProgramForBuild(a_program);
-			return BuildRefraction(device, layout, &own, format, depthFormat, writeMask, frontCCW, a_lines);
+		const auto build = [device = device, layout = ShadowLayout(), format, depthFormat, writeMask, frontCCW, a_lines](const ShaderProgram& a_program) {
+			const auto own = a_program.ForBuild();
+			return BuildRefraction(device, layout, own, format, depthFormat, writeMask, frontCCW, a_lines);
 		};
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->refractionUtility), *program, [utility = input->refractionUtility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) { ShaderPrograms::Get().RebuildShadow(ProgramId::Shadow(kRefractionTechnique), *utility, std::move(a_done)); }, build);
+		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->refractionUtility), *program, [utility = input->refractionUtility](ShaderPrograms::Rebuilt<ShaderProgram> a_done) { ShaderPrograms::Get().RebuildProgram(ProgramId::Shadow(kRefractionTechnique), *utility, std::move(a_done)); }, build);
 		r.requested = true;
 		r.format = format;
 		RequestBuild([build, program] { return build(*program); },
@@ -132,7 +132,7 @@ namespace SceneRenderer
 		const std::uint32_t pixelView = Extensions::ViewEntryOf(view).keys.pixelDefine.empty() ? 0u : view.index + 1u;
 		const auto programId = familyKey ? ProgramId::DrawFamilyForward(family) :
 		                                   ProgramId::Forward({ a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.runtimeVertex, a_key.runtimePixel, 0, pixelView });
-		const auto program = ShaderPrograms::Get().FindForward(programId, *source, &programFailed);
+		const auto program = ShaderPrograms::Get().FindProgram(programId, *source, &programFailed);
 		auto manifestIdentity = ForwardManifestIdentity(a_key, *keyTargets, *input->frontCCW);
 		if (programFailed.failed) {
 			if (StartupOnly(a_key))
@@ -150,12 +150,12 @@ namespace SceneRenderer
 		                                   fmt::format("dclf.forward.{:08X}.{:08X}.{:X}.{:08X}.{:08X}", a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.flags, a_key.runtimeVertex,
 											   a_key.runtimePixel);
 		const auto build = [device = device, zLayout = zLayout->GetHandle(), forwardTargets, cull, frontCCW = *input->frontCCW,
-							   lines = (a_key.flags & ForwardPipelineKey::kForwardLines) != 0](const ShaderPrograms::ForwardProgram& a_program) {
-			const auto own = ProgramForBuild(a_program);
-			return BuildForward(device, zLayout, &own, forwardTargets, cull, frontCCW, lines);
+							   lines = (a_key.flags & ForwardPipelineKey::kForwardLines) != 0](const ShaderProgram& a_program) {
+			const auto own = a_program.ForBuild();
+			return BuildForward(device, zLayout, own, forwardTargets, cull, frontCCW, lines);
 		};
 		const RE::BSShader* shader = source;
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *program, [programId, shader](ShaderPrograms::Rebuilt<ShaderPrograms::ForwardProgram> a_done) { ShaderPrograms::Get().RebuildForward(programId, *shader, std::move(a_done)); }, build);
+		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*shader), *program, [programId, shader](ShaderPrograms::Rebuilt<ShaderProgram> a_done) { ShaderPrograms::Get().RebuildProgram(programId, *shader, std::move(a_done)); }, build);
 		f.entries.try_emplace(a_key).first->second.requested = true;
 		// Listed in the manifest as the shadow set's keys. Until play asks for an expanded key, its build queues behind play's.
 		const bool expanded = precompile.forward.expanded.contains(a_key);
@@ -177,13 +177,13 @@ namespace SceneRenderer
 				a_key.runtimePixel, static_cast<int>(forwardTargets.colour), static_cast<int>(forwardTargets.colour2), static_cast<int>(forwardTargets.depth));
 	}
 
-	org::services::PipelinePayload DrawPipelines::Impl::BuildRefraction(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, const ShaderPrograms::ShadowProgram* a_program,
+	org::services::PipelinePayload DrawPipelines::Impl::BuildRefraction(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, const ShaderProgram& a_program,
 		DXGI_FORMAT a_format, DXGI_FORMAT a_depthFormat, std::uint8_t a_writeMask, bool a_frontCCW, bool a_lines)
 	{
-		CheckBindings(a_program->vertex.Reflection(), false);
-		CheckBindings(a_program->pixel.Reflection(), true);
+		CheckBindings(a_program[StageRole::Vertex].Reflection(), false);
+		CheckBindings(a_program[StageRole::Pixel].Reflection(), true);
 		auto built = std::make_shared<rhi::PipelinePtr>();
-		PipelineDesc desc(a_layout, a_program->vertex, a_program->pixel, a_depthFormat);
+		PipelineDesc desc(a_layout, a_program[StageRole::Vertex], a_program[StageRole::Pixel], a_depthFormat);
 		desc.raster.rs.cull = rhi::CullMode::None;
 		desc.raster.rs.frontCCW = a_frontCCW;
 		desc.Lines(a_lines);
@@ -197,13 +197,13 @@ namespace SceneRenderer
 		return built;
 	}
 
-	org::services::PipelinePayload DrawPipelines::Impl::BuildForward(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderPrograms::ForwardProgram* a_program,
+	org::services::PipelinePayload DrawPipelines::Impl::BuildForward(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderProgram& a_program,
 		ForwardTargets a_targets, rhi::CullMode a_cull, bool a_frontCCW, bool a_lines)
 	{
-		CheckPulledBindings(a_program->vertex.Reflection(), false);
-		CheckPulledBindings(a_program->pixel.Reflection(), true, true);
+		CheckPulledBindings(a_program[StageRole::Vertex].Reflection(), false);
+		CheckPulledBindings(a_program[StageRole::Pixel].Reflection(), true, true);
 		auto built = std::make_shared<rhi::PipelinePtr>();
-		PipelineDesc desc(a_zLayout, a_program->vertex, a_program->pixel, a_targets.depth);
+		PipelineDesc desc(a_zLayout, a_program[StageRole::Vertex], a_program[StageRole::Pixel], a_targets.depth);
 		desc.raster.rs.cull = a_cull;
 		desc.raster.rs.frontCCW = a_frontCCW;
 		desc.Lines(a_lines);

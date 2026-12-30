@@ -103,7 +103,7 @@ namespace SceneRenderer
 		const ShadowRasterState rasterState = (*input->shadowStates)[a_key.viewState - 1];
 		// A window-clip state's casters are clipped at the window entries by their program.
 		const auto programId = ProgramId::Shadow(a_key.technique | (rasterState.windowClip ? kShadowWindowCasterTechnique : 0u));
-		const auto program = ShaderPrograms::Get().FindShadow(programId, *input->utility, &programFailed);
+		const auto program = ShaderPrograms::Get().FindProgram(programId, *input->utility, &programFailed);
 		auto manifestIdentity = ShadowManifestIdentity(a_key, rasterState);
 		if (programFailed.failed) {
 			if (StartupOnly(a_key))
@@ -119,11 +119,11 @@ namespace SceneRenderer
 			return;
 		}
 		const std::string id = fmt::format("dclf.shadow.{:08X}.{:X}.{:016X}.{}", a_key.technique, a_key.rasterFlags, a_key.vertexLayout, a_key.viewState);
-		const auto build = [device = device, layout = ShadowLayout(), key = a_key, rasterState](const ShaderPrograms::ShadowProgram& a_program) {
-			const auto own = ProgramForBuild(a_program);
-			return BuildShadow(device, layout, key, &own, rasterState);
+		const auto build = [device = device, layout = ShadowLayout(), key = a_key, rasterState](const ShaderProgram& a_program) {
+			const auto own = a_program.ForBuild();
+			return BuildShadow(device, layout, key, own, rasterState);
 		};
-		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->utility), *program, [programId, utility = input->utility](ShaderPrograms::Rebuilt<ShaderPrograms::ShadowProgram> a_done) { ShaderPrograms::Get().RebuildShadow(programId, *utility, std::move(a_done)); }, build);
+		auto live = MakeLive(id, ShaderPrograms::SourcePathOf(*input->utility), *program, [programId, utility = input->utility](ShaderPrograms::Rebuilt<ShaderProgram> a_done) { ShaderPrograms::Get().RebuildProgram(programId, *utility, std::move(a_done)); }, build);
 		s.entries.try_emplace(a_key);
 		// The manifest lists a built key for the next startup and drops a failed one. An expanded key is listed only once play asked for it too
 		// (Promote). The startup step's build queues behind play's until play asks for its key.
@@ -187,13 +187,13 @@ namespace SceneRenderer
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildShadow(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, ShadowPipelineKey a_key,
-		const ShaderPrograms::ShadowProgram* a_program, ShadowRasterState a_state)
+		const ShaderProgram& a_program, ShadowRasterState a_state)
 	{
-		CheckBindings(a_program->vertex.Reflection(), false);
-		CheckBindings(a_program->pixel.Reflection(), true);
+		CheckBindings(a_program[StageRole::Vertex].Reflection(), false);
+		CheckBindings(a_program[StageRole::Pixel].Reflection(), true);
 		auto built = std::make_shared<Built>();
 		// The vertex stage pulls its attributes.
-		PipelineDesc desc(a_layout, a_program->vertex, a_program->pixel, a_state.depthFormat);
+		PipelineDesc desc(a_layout, a_program[StageRole::Vertex], a_program[StageRole::Pixel], a_state.depthFormat);
 		desc.raster.rs.cull = (a_key.rasterFlags & kRasterTwoSided) ? rhi::CullMode::None : a_state.cull;
 		desc.raster.rs.frontCCW = a_state.frontCCW;
 		// Vulkan's default representation matches the engine's D3D11 bias for D16_UNORM and D32_FLOAT, the shadow maps' formats.
@@ -205,7 +205,7 @@ namespace SceneRenderer
 		desc.depth.ds.depthWrite = true;
 		desc.depth.ds.depthFunc = rhi::CompareOp::Less;
 		desc.Create(a_device, built->pipelines[kColorVariant], "shadow");
-		built->discards = a_program->pixel.DefersDepth();
+		built->discards = a_program[StageRole::Pixel].DefersDepth();
 		return built;
 	}
 

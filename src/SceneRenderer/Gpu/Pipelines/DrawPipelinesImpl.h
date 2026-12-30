@@ -1207,11 +1207,11 @@ namespace SceneRenderer
 			std::uint8_t a_colours, bool a_visibility, TargetFormats a_targets, rhi::BlendState a_blend, bool a_frontCCW, std::string_view a_label);
 
 		/** @brief Draws to kREFRACTION_NORMALS alone with depth LESS_EQUAL and no writes (AE 106599). No culling: the pixel stage drops one-sided back faces. */
-		static org::services::PipelinePayload BuildRefraction(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, const ShaderPrograms::ShadowProgram* a_program,
+		static org::services::PipelinePayload BuildRefraction(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, const ShaderProgram& a_program,
 			DXGI_FORMAT a_format, DXGI_FORMAT a_depthFormat, std::uint8_t a_writeMask, bool a_frontCCW, bool a_lines);
 
 		/** @brief A second target, for first-person motion vectors, is written unblended, since those members are opaque. */
-		static org::services::PipelinePayload BuildForward(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderPrograms::ForwardProgram* a_program,
+		static org::services::PipelinePayload BuildForward(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, const ShaderProgram& a_program,
 			ForwardTargets a_targets, rhi::CullMode a_cull, bool a_frontCCW, bool a_lines);
 
 		/** @brief Whether a forward key's draws write the TAA mask, as the engine's do. Effect's second output holds motion vectors, not the mask. */
@@ -1263,6 +1263,6 @@ namespace SceneRenderer
 
 		/** @brief Depth only, LESS with writes. Two-sided casters are not culled, as in the engine's Utility pass. */
 		static org::services::PipelinePayload BuildShadow(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, ShadowPipelineKey a_key,
-			const ShaderPrograms::ShadowProgram* a_program, ShadowRasterState a_state);
+			const ShaderProgram& a_program, ShadowRasterState a_state);
 	};
 }

@@ -151,6 +151,27 @@ namespace SceneRenderer
 		mutable std::shared_ptr<const std::vector<std::byte>> bytes;
 	};
 
+	/** @brief What a stage does in a program. The stages are pulled (ShaderStageSpec::pulled) unless their name says pushed. */
+	enum class StageRole : std::uint8_t
+	{
+		Vertex,
+		Pixel,
+		Count
+	};
+
+	/** @brief The compiled stages of a ProgramId. */
+	struct ShaderProgram
+	{
+		std::array<StageBinary, static_cast<std::size_t>(StageRole::Count)> stages;  // by role, empty for one the program does not have
+		std::uint64_t fingerprint = 0;                                               // of its stages
+		std::uint64_t sourcesGeneration = 0;                                         // the oldest stage's
+
+		StageBinary& operator[](StageRole a_role) { return stages[static_cast<std::size_t>(a_role)]; }
+		const StageBinary& operator[](StageRole a_role) const { return stages[static_cast<std::size_t>(a_role)]; }
+		/** @brief A build's own copy, whose stages give their bytes (StageBinary::ForBuild). */
+		ShaderProgram ForBuild() const;
+	};
+
 	/** @brief A build's own copy of a program, whose stages give their bytes (StageBinary::ForBuild). */
 	template <class P>
 	P ProgramForBuild(const P& a_program)
@@ -247,20 +268,6 @@ namespace SceneRenderer
 		/** @brief In Program's member order. Without foliage stages the last four repeat the first. */
 		static constexpr std::size_t kLightingStages = 12;
 
-		/** @brief One Utility technique for the shadow views. Per-object values come from the record table, since a pipeline draws every object. */
-		struct ShadowProgram
-		{
-			StageBinary vertex;
-			StageBinary pixel;
-			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
-
-			void ForEachStage(auto&& a_visit)
-			{
-				a_visit(vertex);
-				a_visit(pixel);
-			}
-		};
-
 		struct DrawProgram
 		{
 			StageBinary vertex, pixel;            // colour
@@ -275,24 +282,10 @@ namespace SceneRenderer
 			}
 		};
 
-		/** @brief Forward passes draw colour and depth together, with pulled stages. */
-		struct ForwardProgram
-		{
-			StageBinary vertex, pixel;
-			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
-
-			void ForEachStage(auto&& a_visit)
-			{
-				a_visit(vertex);
-				a_visit(pixel);
-			}
-		};
-
 		/** @brief The pipeline lane. Each requests the program on the first call. Null until it is made. */
 		std::shared_ptr<const Program> Find(const ProgramId& a_key, const RE::BSShader& a_lighting, ProgramFailure* a_failed = nullptr);
 		std::shared_ptr<const Program> FindFamily(const ProgramId& a_key, const RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
-		std::shared_ptr<const ShadowProgram> FindShadow(const ProgramId& a_key, const RE::BSShader& a_utility, ProgramFailure* a_failed = nullptr);
-		std::shared_ptr<const ForwardProgram> FindForward(const ProgramId& a_key, const RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
+		std::shared_ptr<const ShaderProgram> FindProgram(const ProgramId& a_id, const RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
 		std::shared_ptr<const DrawProgram> FindDrawFamily(const ProgramId& a_key, const RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
 
 		/** @brief The pipeline lane. Makes the programs whose stages are done, and adds them and the failed ones to a_finished. */
@@ -318,9 +311,8 @@ namespace SceneRenderer
 			void operator()(std::shared_ptr<const P> a_program, std::string a_error) const { done(std::move(a_program), std::move(a_error)); }
 		};
 		void Rebuild(const ProgramId& a_key, const RE::BSShader& a_shader, Rebuilt<Program> a_done);
-		void RebuildShadow(const ProgramId& a_key, const RE::BSShader& a_utility, Rebuilt<ShadowProgram> a_done);
+		void RebuildProgram(const ProgramId& a_id, const RE::BSShader& a_shader, Rebuilt<ShaderProgram> a_done);
 		void RebuildDrawFamily(const ProgramId& a_key, const RE::BSShader& a_shader, Rebuilt<DrawProgram> a_done);
-		void RebuildForward(const ProgramId& a_key, const RE::BSShader& a_shader, Rebuilt<ForwardProgram> a_done);
 
 		/**
 		 * @brief Any thread. Asks for the stages of a descriptor before the first world (StartupStages): Lighting, Utility and the families of the
@@ -365,12 +357,11 @@ namespace SceneRenderer
 		template <class P, std::size_t N>
 		struct ProgramEntry;
 		using Entry = ProgramEntry<Program, kLightingStages>;
-		using ShadowEntry = ProgramEntry<ShadowProgram, 2>;
 		// The depth pair comes before the second colour pair, which repeats the first when there is one colour program.
 		using DrawFamilyEntry = ProgramEntry<DrawProgram, 6>;
-		using ForwardEntry = ProgramEntry<ForwardProgram, 2>;
 		// Vertex and pixel, then the pulled pair. The depth slots repeat the pixel stages and are unread.
 		using FamilyEntry = ProgramEntry<Program, 6>;
+		struct LaneProgram;
 		struct StageCache;
 		std::unique_ptr<StageCache> stages;
 		/** @brief The shader files of one sources generation. Immutable. */
@@ -388,13 +379,14 @@ namespace SceneRenderer
 		/** @brief The pipeline lane. Makes the program of an entry whose stages are all done, or fails it at the first failed one. */
 		template <class E>
 		void FinishEntry(E& a_entry, const ProgramId& a_key);
+		/** @brief The same for one of programs. */
+		void FinishProgram(LaneProgram& a_program);
 		/** @brief Any thread. */
 		template <class P, std::size_t N>
 		void CompileProgram(const ProgramId& a_key, const RE::BSShader& a_shader, const std::array<ShaderStageSpec, N>& a_stages, Rebuilt<P> a_done);
 
 		EntryMap<Entry> entries;
-		EntryMap<ShadowEntry> shadowEntries;
-		EntryMap<ForwardEntry> forwardEntries;  // the draw families' too
+		EntryMap<LaneProgram> programs;
 		EntryMap<DrawFamilyEntry> drawFamilyEntries;
 		EntryMap<FamilyEntry> familyEntries;
 		std::uint64_t entriesGeneration = 0;
