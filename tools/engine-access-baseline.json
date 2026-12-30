@@ -1,7 +1,6 @@
 {
     "reads": {
         "src/Compat/ImprovedCamera.cpp": 1,
-        "src/Deferred.cpp": 1,
         "src/EnginePorts/ImageSpace/ChainSteps.cpp": 3,
         "src/EnginePorts/ImageSpace/MenuSteps.cpp": 2,
         "src/EnginePorts/ImageSpace/NativePost.cpp": 6,
@@ -10,8 +9,6 @@
         "src/EnginePorts/ImageSpace/Screenshots.cpp": 3,
         "src/EnginePorts/ImageSpace/WorldSteps.cpp": 1,
         "src/EnginePorts/Scaleform/Renderer.cpp": 1,
-        "src/EnginePorts/Scaleform/Translation.cpp": 2,
-        "src/EnginePorts/Scaleform/UiStream.cpp": 5,
         "src/Features/CameraLatencyFix/LateLook.cpp": 1,
         "src/Features/CameraLatencyFix/UpdateChain.cpp": 2,
         "src/Features/DrawcallLimitFix/Features/Actors/ActorRate.cpp": 1,
@@ -25,7 +22,7 @@
         "src/Features/DrawcallLimitFix/Features/LocalLights/LightSelectionNotes.cpp": 1,
         "src/Features/DrawcallLimitFix/Features/Lod/LodCovers.cpp": 2,
         "src/Features/DrawcallLimitFix/Features/MenuViews/MenuScenesLocalMap.cpp": 7,
-        "src/Features/DrawcallLimitFix/Features/MenuViews/MenuScenesNative.cpp": 5,
+        "src/Features/DrawcallLimitFix/Features/MenuViews/MenuScenesNative.cpp": 3,
         "src/Features/DrawcallLimitFix/Features/Particles/MasterParticles.cpp": 1,
         "src/Features/DrawcallLimitFix/Features/Portals/PortalsFeature.cpp": 1,
         "src/Features/DrawcallLimitFix/Features/Portals/PortalViews.cpp": 2,
@@ -52,19 +49,18 @@
         "src/RenderGraph/Native/RenderThread.cpp": 13,
         "src/RenderGraph/Native/WaterEffects.cpp": 43,
         "src/RenderGraph/Native/WorldPass.cpp": 7,
-        "src/SceneRenderer/EngineAccess/EngineAccess.h": 2,
+        "src/SceneRenderer/EngineAccess/EngineAccess.h": 1,
         "src/SceneRenderer/Gpu/ScenePublish.cpp": 1,
         "src/SceneRenderer/Gpu/SceneTreeQueries.cpp": 1,
         "src/SceneRenderer/Gpu/WriterPublish.cpp": 1,
-        "src/Simulation/Lane/Lane.cpp": 8,
-        "src/Simulation/Lane/LaneInternal.h": 1,
+        "src/Simulation/Lane/Lane.cpp": 7,
         "src/Simulation/Lane/LaneSites.cpp": 1,
         "src/Simulation/Lane/LaneTail.cpp": 5,
         "src/Snapshot/FaceTint.cpp": 2,
         "src/Snapshot/Publication.cpp": 1,
         "src/Snapshot/Retire.cpp": 1,
-        "src/Snapshot/SideEffects.cpp": 13,
-        "src/Snapshot/StealthLights.cpp": 2,
+        "src/Snapshot/SideEffects.cpp": 12,
+        "src/Snapshot/StealthLights.cpp": 1,
         "src/StallProbe.cpp": 5,
         "src/Testing/ForeignDepth.cpp": 2,
         "src/Testing/ForeignScene.cpp": 5,
@@ -118,7 +114,6 @@
         "src/SceneRenderer/Scene/Model/Publication.h": 6,
         "src/SceneRenderer/Shading/MaterialWrites.cpp": 1,
         "src/Snapshot/Retire.h": 1,
-        "src/Snapshot/StealthLights.cpp": 1,
         "src/StallProbe.cpp": 1,
         "src/TruePBR/BSLightingShaderMaterialPBR.h": 5,
         "src/TruePBR/BSLightingShaderMaterialPBRLandscape.h": 6
@@ -136,7 +131,6 @@
         "src/SceneRenderer/Scene/Model/SceneMirror.cpp": 2
     },
     "userData": {
-        "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 1,
         "src/Features/DrawcallLimitFix/Diagnostics/Scene/SceneMirrorParity.cpp": 1,
         "src/Features/DrawcallLimitFix/Features/TreeWind/TreeWalk.cpp": 1,
         "src/SceneRenderer/EngineAccess/Capture/SceneCapture.cpp": 2,
@@ -156,8 +150,6 @@
         "src/SceneRenderer/Shading/MaterialWrites.cpp": 3
     },
     "parent": {
-        "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 1,
-        "src/Features/DrawcallLimitFix/Diagnostics/Scene/FrameAudit.cpp": 2,
         "src/Features/DrawcallLimitFix/Diagnostics/Scene/SceneMirrorParity.cpp": 2,
         "src/Features/DrawcallLimitFix/Diagnostics/TestHarness.cpp": 1,
         "src/Features/DrawcallLimitFix/Features/Particles/ParticleSnapshots.cpp": 1,
@@ -177,7 +169,6 @@
         "src/SceneRenderer/Scene/Model/SceneMirror.h": 1
     },
     "keyCast": {
-        "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 1,
         "src/Features/DrawcallLimitFix/Diagnostics/TestHarness.cpp": 2,
         "src/Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatterNative.cpp": 1,
         "src/Features/DrawcallLimitFix/Features/Decals/DecalOrder.cpp": 1,
@@ -190,7 +181,7 @@
         "src/Features/DrawcallLimitFix/Features/Grass/GrassTables.cpp": 1,
         "src/Features/DrawcallLimitFix/Features/Lod/LodGateComponent.cpp": 4,
         "src/Features/DrawcallLimitFix/Features/MenuViews/MenuScenesLocalMap.cpp": 1,
-        "src/Features/DrawcallLimitFix/Features/MenuViews/MenuScenesNative.cpp": 6,
+        "src/Features/DrawcallLimitFix/Features/MenuViews/MenuScenesNative.cpp": 5,
         "src/Features/DrawcallLimitFix/Features/Particles/MasterParticles.cpp": 2,
         "src/Features/DrawcallLimitFix/Features/Particles/ParticleSnapshots.cpp": 2,
         "src/Features/DrawcallLimitFix/Features/Portals/PortalShapes.h": 1,
