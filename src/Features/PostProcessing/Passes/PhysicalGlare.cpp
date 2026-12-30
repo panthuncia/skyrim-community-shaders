@@ -74,16 +74,15 @@ namespace PostChain
 
 		using GlareBake = RenderGraph::Frame::KeyedBake<std::array<std::byte, sizeof(PhysicalGlare::GlareCB)>>;
 
-		/** @brief One build's latch regions, gate entries, sizes and bakes. */
+		/** @brief One build's latch regions, sizes and bakes. */
 		class PhysicalGlareRun final : public Run
 		{
 		public:
 			struct Regions
 			{
 				LatchRegion<PhysicalGlare::GlareCB> constants, apertureConstants;
-				GateEntry apertureGate, psfGate, psfFftGate;
+				Condition aperture, psf;
 				uint fftSize = PhysicalGlare::FFT_MIN;
-				uint groups = 0;
 				float width = 0.f, height = 0.f;
 			};
 
@@ -104,8 +103,7 @@ namespace PostChain
 				// The tear film's clock runs while it animates.
 				if (TearFilmAnimated(effective))
 					glare.tearFilmTimeAccum += deltaTime;
-				const uint fftSize = regions.fftSize;
-				const auto data = glare.BuildConstants(effective, deltaTime, fftSize, regions.width, regions.height);
+				const auto data = glare.BuildConstants(effective, deltaTime, regions.fftSize, regions.width, regions.height);
 				a_commit.Write(regions.constants, data);
 				// The static aperture leaves out the tear film, which has its own pass.
 				auto apertureData = data;
@@ -119,12 +117,11 @@ namespace PostChain
 				apertureKey.TearFilmStrength = apertureKey.TearFilmTime = 0.f;
 				const bool aperture = apertureBake.Due(BytesOf(apertureKey));
 				if (aperture) {
-					a_commit.Open(regions.apertureGate, regions.groups, regions.groups);
+					a_commit.Open(regions.aperture);
 					apertureBake.Take();
 				}
 				if (psfBake.Due(BytesOf(psfKey)) || aperture) {
-					a_commit.Open(regions.psfGate, regions.groups, regions.groups);
-					a_commit.Open(regions.psfFftGate, fftSize);
+					a_commit.Open(regions.psf);
 					psfBake.Take();
 				}
 			}
@@ -206,14 +203,12 @@ namespace PostChain
 				PhysicalGlareRun::Regions regions;
 				regions.constants = a_builder.Latch<PhysicalGlare::GlareCB>();
 				regions.apertureConstants = a_builder.Latch<PhysicalGlare::GlareCB>();
-				regions.apertureGate = a_builder.Gate();
-				regions.psfGate = a_builder.Gate();
-				regions.psfFftGate = a_builder.Gate();
-				regions.groups = (size + 7) >> 3;
+				regions.aperture = a_builder.When();
+				regions.psf = a_builder.When();
 				regions.fftSize = size;
 				regions.width = static_cast<float>(shape.width);
 				regions.height = static_cast<float>(shape.height);
-				const auto groups = regions.groups;
+				const uint groups = (size + 7) >> 3;
 
 				const auto glareLatch = Bind::Latch(regions.constants);
 				const auto dispatchFft = [&](std::string a_name, const std::shared_ptr<const ComputeProgram>& a_program, const auto& a_input, const auto& a_output,
@@ -222,19 +217,21 @@ namespace PostChain
 						.program = a_program,
 						.bindings = { Bind::Srv(a_input), Bind::Uav(a_output) },
 						.groups = { size, 1, 1 },
-						.gate = a_psf ? std::optional(regions.psfFftGate) : std::nullopt });
+						.when = a_psf ? regions.psf : Condition{} });
 				};
 
 				// The PSF: static aperture, tear film, FFT, chromatic blur, then each channel's FFT into the spectrum.
 				a_builder.Dispatch({ .name = "aperture",
 					.program = programs.aperture,
 					.bindings = { Bind::Uav(*apertureBase), Bind::Latch(regions.apertureConstants) },
-					.gate = regions.apertureGate });
+					.groups = { groups, groups, 1 },
+					.when = regions.aperture });
 				if (tearFilm) {
 					a_builder.Dispatch({ .name = "tear-film",
 						.program = programs.tearFilm,
 						.bindings = { Bind::Srv(*apertureBase), Bind::Uav(work[0][0]), glareLatch },
-						.gate = regions.psfGate });
+						.groups = { groups, groups, 1 },
+						.when = regions.psf });
 					dispatchFft("psf-aperture-row", programs.rowForward, work[0][0], work[0][1], true);
 				} else {
 					dispatchFft("psf-aperture-row", programs.rowForward, *apertureBase, work[0][1], true);
@@ -243,7 +240,8 @@ namespace PostChain
 				a_builder.Dispatch({ .name = "psf",
 					.program = programs.psf,
 					.bindings = { Bind::Srv(work[0][0]), Bind::Uav(work[0][1]), Bind::Uav(work[1][1]), Bind::Uav(work[2][1]), Bind::Sampler(ShaderBindings::SamplerPreset::LinearWrap), glareLatch },
-					.gate = regions.psfGate });
+					.groups = { groups, groups, 1 },
+					.when = regions.psf });
 				for (int channel = 0; channel < 3; ++channel) {
 					dispatchFft(std::format("psf-row-{}", kChannels[channel]), programs.rowForward, work[channel][1], work[channel][0], true);
 					dispatchFft(std::format("psf-col-{}", kChannels[channel]), programs.colForward, work[channel][0], *psfSpectrum[channel], true);

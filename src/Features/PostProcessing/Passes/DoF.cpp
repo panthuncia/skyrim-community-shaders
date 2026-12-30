@@ -70,27 +70,6 @@ namespace PostChain
 			std::size_t gatherQuality = 0;
 		};
 
-		/** @brief One gate for each group count the dispatches have. A frame opens either the blur's or untouched, which copies the image. */
-		struct DoFGates
-		{
-			struct Blur
-			{
-				GateEntry entry;
-				std::uint32_t x = 1, y = 1;
-			};
-			std::vector<Blur> blur;
-			GateEntry focus, untouched;
-			std::uint32_t untouchedX = 1, untouchedY = 1;
-
-			GateEntry For(Builder& a_builder, std::uint32_t a_x, std::uint32_t a_y)
-			{
-				for (const auto& gate : blur)
-					if (gate.x == a_x && gate.y == a_y)
-						return gate.entry;
-				return blur.emplace_back(Blur{ a_builder.Gate(), a_x, a_y }).entry;
-			}
-		};
-
 		/**
 		* @brief The key holds only what changes the pass list. The rest, the sample table included, is latched, so a blade or shape change needs
 		* no build. The focus history stays on the GPU in a 1x1 texture owned here.
@@ -188,12 +167,10 @@ namespace PostChain
 				const auto constants = a_builder.Latch<DoFLatch>();
 				const auto samples = a_builder.Latch<SampleTable>();
 				const auto programs = LoadPrograms(a_builder, built);
-				DoFGates gates;
-				gates.focus = a_builder.Gate();
-				gates.untouched = a_builder.Gate();
-				gates.untouchedX = Groups(width);
-				gates.untouchedY = Groups(height);
-				const auto gatedDispatch = [&](const char* a_name, std::shared_ptr<const ComputeProgram> a_program, const Slots& a_slots, GateEntry a_gate) {
+				// A frame opens either the blur's dispatches or untouched, which copies the image.
+				const auto blurs = a_builder.When(), measures = a_builder.When(), untouched = a_builder.When();
+				const auto dispatch = [&](const char* a_name, std::shared_ptr<const ComputeProgram> a_program, const Slots& a_slots,
+										  std::uint32_t a_groupsX, std::uint32_t a_groupsY, std::optional<Condition> a_when = {}) {
 					std::vector<Bind> bindings{ Bind::Shared(), a_slots.out, a_slots.focus, a_slots.coc, a_slots.tile, Bind::Sampler(ShaderBindings::SamplerPreset::LinearMirror),
 						a_slots.color, a_slots.previousFocus, a_slots.depth, a_slots.cocInput, a_slots.farBlur, a_slots.nearBlur,
 						a_slots.postSmoothInput, a_slots.bokehShape, a_slots.cocHalf, a_slots.cocTile, a_slots.cocTileDilated };
@@ -202,11 +179,7 @@ namespace PostChain
 					bindings.push_back(a_slots.reduceCoCInput);
 					bindings.push_back(Bind::Latch(constants));
 					bindings.push_back(Bind::Latch(samples));
-					a_builder.Dispatch({ .name = a_name, .program = std::move(a_program), .bindings = std::move(bindings), .gate = a_gate });
-				};
-				const auto dispatch = [&](const char* a_name, std::shared_ptr<const ComputeProgram> a_program, const Slots& a_slots,
-										  std::uint32_t a_groupsX, std::uint32_t a_groupsY) {
-					gatedDispatch(a_name, std::move(a_program), a_slots, gates.For(a_builder, a_groupsX, a_groupsY));
+					a_builder.Dispatch({ .name = a_name, .program = std::move(a_program), .bindings = std::move(bindings), .groups = { a_groupsX, a_groupsY, 1 }, .when = a_when.value_or(blurs) });
 				};
 				const auto boundShape = built.customShape ? shape : nullptr;
 				if (boundShape)
@@ -221,9 +194,8 @@ namespace PostChain
 					}
 				};
 
-				gatedDispatch("untouched", programs.untouched, { .out = Bind::Uav(output), .color = Bind::Srv(input) }, gates.untouched);
-				gatedDispatch("focus", programs.focus, { .focus = Bind::Uav(focus->Graph()), .color = Bind::Srv(input), .depth = Bind::Srv(a_inputs.depth) },
-					gates.focus);
+				dispatch("untouched", programs.untouched, { .out = Bind::Uav(output), .color = Bind::Srv(input) }, Groups(width), Groups(height), untouched);
+				dispatch("focus", programs.focus, { .focus = Bind::Uav(focus->Graph()), .color = Bind::Srv(input), .depth = Bind::Srv(a_inputs.depth) }, 1, 1, measures);
 				dispatch("coc", programs.coc,
 					{ .coc = Bind::Uav(coc), .color = Bind::Srv(input), .previousFocus = Bind::Srv(focus->Graph()), .depth = Bind::Srv(a_inputs.depth) },
 					Groups(width), Groups(height));
@@ -283,7 +255,7 @@ namespace PostChain
 				}
 				a_builder.SetCurrent(output);
 				// boundShape keeps the custom aperture while the build runs.
-				return MakeRun([this, built, constants, samples, gates, boundShape](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+				return MakeRun([this, built, constants, samples, blurs, measures, untouched, boundShape](const CommitContext& a_commit, PostProcessFeature& a_feature) {
 					// The chain commits only frames it runs, after Update. Until the revision with a new build is adopted, the frame's
 					// constants may name a shape this build does not bind, so they keep to the build's.
 					DoF::Frame committed = frame;
@@ -297,12 +269,8 @@ namespace PostChain
 					// Without a target the focus stays where it was, so a new target eases in from there. Physical Lens may read it before the first
 					// target, so a reset always writes it.
 					if (committed.run || resetFocus)
-						a_commit.Open(gates.focus, 1);
-					if (committed.run)
-						for (const auto& gate : gates.blur)
-							a_commit.Open(gate.entry, gate.x, gate.y);
-					else
-						a_commit.Open(gates.untouched, gates.untouchedX, gates.untouchedY);
+						a_commit.Open(measures);
+					a_commit.Open(committed.run ? blurs : untouched);
 					a_commit.Write(constants, DoFLatch{ .cb = committed.constants, .resetFocus = resetFocus ? 1u : 0u });
 					a_commit.Write(samples, static_cast<DoF&>(a_feature).BokehSamples(committed));
 				});

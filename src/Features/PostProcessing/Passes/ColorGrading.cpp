@@ -109,10 +109,10 @@ namespace PostChain
 		class ColorGradingRun final : public Run
 		{
 		public:
-			ColorGradingRun(LatchRegion<ColorGrading::ColorCB> a_constants, GateEntry a_bakeGate,
+			ColorGradingRun(LatchRegion<ColorGrading::ColorCB> a_constants, Condition a_bakes,
 				std::shared_ptr<RunReadback> a_curve, LatchRegion<org::RunReadback::Stamp> a_curveStamp, ExternalTwins a_external,
 				ExternalVersions a_externalVersions, std::uint32_t a_tonemapId) :
-				constants(a_constants), bakeGate(a_bakeGate), curve(std::move(a_curve)), curveStamp(a_curveStamp),
+				constants(a_constants), bakes(a_bakes), curve(std::move(a_curve)), curveStamp(a_curveStamp),
 				external(std::move(a_external)), externalVersions(a_externalVersions), tonemapId(a_tonemapId) {}
 
 			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
@@ -135,7 +135,7 @@ namespace PostChain
 				}
 				// The LUT depends only on the constants, the program and the external LUTs, and a build binds one set of those.
 				if (!data.skipLUT && bake.Due(BytesOf(data))) {
-					a_commit.Open(bakeGate, kLutGroups, kLutGroups, kLutGroups);
+					a_commit.Open(bakes);
 					bake.Take();
 				}
 			}
@@ -148,7 +148,7 @@ namespace PostChain
 
 		private:
 			LatchRegion<ColorGrading::ColorCB> constants;
-			GateEntry bakeGate;
+			Condition bakes;
 			std::shared_ptr<RunReadback> curve;  // the effect's, null in a build without the curve preview
 			LatchRegion<org::RunReadback::Stamp> curveStamp;
 			ExternalTwins external;                         // held while the build runs
@@ -201,7 +201,7 @@ namespace PostChain
 				// Fused, Composite draws the grading after this effect's bake, so this effect draws no image of its own.
 				const bool fused = Grades(a_builder.GetFusion());
 				const auto constants = a_builder.ConstantLatch<ColorGrading::ColorCB>();
-				const auto bakeGate = a_builder.Gate();
+				const auto bakes = a_builder.When();
 				const auto linear = Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 				// COLOR_GRADING_RESOURCES order.
 				const auto bindings = [&](Bind a_color, Bind a_lut, Bind a_rwLut) {
@@ -214,7 +214,8 @@ namespace PostChain
 				a_builder.Dispatch({ .name = "lut",
 					.program = std::move(bake),
 					.bindings = bindings(Bind::Unused(), Bind::Unused(), Bind::Uav(*lut)),
-					.gate = bakeGate });
+					.groups = { kLutGroups, kLutGroups, kLutGroups },
+					.when = bakes });
 				if (fused) {
 					a_builder.Publish(Published::kColorGradingLUT, ImageOf(*lut, kFormat));
 					a_builder.PublishLatch(Published::kColorGradingConstants, constants);
@@ -227,7 +228,7 @@ namespace PostChain
 					a_builder.SetCurrent(image);
 				}
 				const auto makeRun = [&](std::shared_ptr<RunReadback> a_curve, LatchRegion<org::RunReadback::Stamp> a_stamp) {
-					return std::make_shared<ColorGradingRun>(constants, bakeGate, std::move(a_curve), a_stamp, bound, boundVersions,
+					return std::make_shared<ColorGradingRun>(constants, bakes, std::move(a_curve), a_stamp, bound, boundVersions,
 						static_cast<std::uint32_t>(a_inputs.observed.back()));
 				};
 				if (!a_inputs.observed[a_inputs.observed.size() - 2])

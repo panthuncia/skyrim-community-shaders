@@ -53,8 +53,6 @@ namespace PostChain
 		// After any earlier Tonemap client. The chain's images order its passes among themselves.
 		constexpr std::int32_t kOrderBase = 1000;
 		constexpr DXGI_FORMAT kInputFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
-		// Every chain draw uses it, and the commit opens it on frames the chain runs.
-		constexpr std::uint32_t kDrawEntry = 0;
 	}
 
 	/** @brief The programs one chain plan lists, by key. Built on the programs lane, read by the build. */
@@ -72,8 +70,17 @@ namespace PostChain
 		std::unique_ptr<RenderGraph::AnchorPasses::Builder> passes;  // until Take
 		std::vector<FrameAnchors::PassDesc> descs;
 		std::uint32_t latchUsed = 0;
-		std::uint32_t gateUsed = kDrawEntry + 1;
-		std::vector<std::pair<std::array<std::uint32_t, 3>, std::uint32_t>> fixed;  // a fixed dispatch size and its gate entry
+		std::uint32_t conditions = 1;  // the first is the default one
+		std::uint32_t gateUsed = 0;
+
+		/** @brief The gate entry of a condition's draws, or of its dispatches of one size. */
+		struct Entry
+		{
+			std::uint32_t condition;
+			std::optional<std::array<std::uint32_t, 3>> groups;  // none for the draws
+			std::uint32_t index;
+		};
+		std::vector<Entry> entries;
 		std::vector<std::unique_ptr<GraphResources::Texture2D>> images;
 		std::vector<std::shared_ptr<org::Resource>> registered;
 		std::vector<const GraphResources::Resource*> twins;  // declared, so alive for the session
@@ -188,6 +195,8 @@ namespace PostChain
 		return offset;
 	}
 
+	Condition Builder::When() { return { state.conditions++ }; }
+
 	GateEntry Builder::Gate()
 	{
 		if (state.gateUsed >= kGateEntries) {
@@ -197,23 +206,21 @@ namespace PostChain
 		return { state.gateUsed++ };
 	}
 
-	std::optional<std::uint32_t> Builder::FixedEntry(const std::array<std::uint32_t, 3>& a_groups)
+	std::uint32_t Builder::EntryFor(Condition a_when, const std::optional<std::array<std::uint32_t, 3>>& a_groups)
 	{
-		// Dispatches of one size share an entry, opened once.
-		for (const auto& [groups, entry] : state.fixed) {
-			if (groups == a_groups)
-				return entry;
+		for (const auto& entry : state.entries) {
+			if (entry.condition == a_when.index && entry.groups == a_groups)
+				return entry.index;
 		}
-		const auto entry = Gate();
-		if (Failed())
-			return std::nullopt;
-		state.fixed.emplace_back(a_groups, entry.index);
-		return entry.index;
+		return state.entries.emplace_back(a_when.index, a_groups, Gate().index).index;
 	}
 
 	std::shared_ptr<const org::LatchBlock> Builder::LatchBlock() const { return state.latch; }
 
-	std::shared_ptr<const RenderGraph::RunGate> Builder::RunGate() const { return state.gate; }
+	std::pair<std::shared_ptr<const RenderGraph::RunGate>, std::uint32_t> Builder::RunGate(Condition a_when)
+	{
+		return { state.gate, EntryFor(a_when, std::array{ 1u, 1u, 1u }) };
+	}
 
 	std::shared_ptr<const RasterProgram> ProgramSource::Raster(std::string_view a_source, std::uint32_t a_words, std::vector<DXGI_FORMAT> a_targets,
 		std::vector<std::pair<std::string, std::string>> a_defines, std::wstring a_entry)
@@ -285,28 +292,20 @@ namespace PostChain
 			.mip = a_draw.target.mip,
 			.slice = a_draw.slice,
 			.load = a_draw.load,
-			.gate = a_draw.gate ? a_draw.gate->index : kDrawEntry,
+			.gate = EntryFor(a_draw.when, std::nullopt),
 			.arguments = std::move(a_draw.arguments),
 			.argumentsOffset = a_draw.argumentsOffset });
 	}
 
 	void Builder::Dispatch(ComputeDispatch a_dispatch)
 	{
-		RenderGraph::AnchorPasses::Dispatch dispatch{ .name = Step(a_dispatch.name),
+		state.passes->Add(RenderGraph::AnchorPasses::Dispatch{ .name = Step(a_dispatch.name),
 			.program = std::move(a_dispatch.program),
 			.bindings = Bases(a_dispatch.bindings),
 			.groups = a_dispatch.groups,
+			.gate = a_dispatch.gate ? a_dispatch.gate->index : EntryFor(a_dispatch.when, a_dispatch.groups),
 			.arguments = std::move(a_dispatch.arguments),
-			.argumentsOffset = a_dispatch.argumentsOffset };
-		if (a_dispatch.gate) {
-			dispatch.gate = a_dispatch.gate->index;
-		} else {
-			const auto entry = FixedEntry(a_dispatch.groups);
-			if (!entry)
-				return;
-			dispatch.gate = *entry;
-		}
-		state.passes->Add(std::move(dispatch));
+			.argumentsOffset = a_dispatch.argumentsOffset });
 	}
 
 	void Builder::Add(std::string_view a_name, FrameAnchors::PassKind a_kind, std::function<std::shared_ptr<org::RenderPass>()> a_make)
@@ -326,10 +325,22 @@ namespace PostChain
 
 	void CommitContext::WriteBytes(std::uint32_t a_offset, const void* a_data, std::size_t a_size) const
 	{
-		latch.Write(run, a_offset, std::span<const std::byte>(static_cast<const std::byte*>(a_data), a_size));
+		state.latch->Write(run, a_offset, std::span<const std::byte>(static_cast<const std::byte*>(a_data), a_size));
 	}
 
-	void CommitContext::Open(GateEntry a_entry, std::uint32_t a_x, std::uint32_t a_y, std::uint32_t a_z) const { gate.OpenDispatch(a_entry.index, a_x, a_y, a_z); }
+	void CommitContext::Open(Condition a_when) const
+	{
+		for (const auto& [condition, groups, index] : state.entries) {
+			if (condition != a_when.index)
+				continue;
+			if (groups)
+				state.gate->OpenDispatch(index, (*groups)[0], (*groups)[1], (*groups)[2]);
+			else
+				state.gate->OpenDraw(index);
+		}
+	}
+
+	void CommitContext::Open(GateEntry a_entry, std::uint32_t a_x, std::uint32_t a_y, std::uint32_t a_z) const { state.gate->OpenDispatch(a_entry.index, a_x, a_y, a_z); }
 
 	Image ImageOf(const GraphResources::Resource& a_twin, DXGI_FORMAT a_format) { return Image{ RenderGraph::AnchorPasses::TextureOf(a_twin), a_format }; }
 
@@ -563,7 +574,7 @@ namespace
 		std::optional<PostChain::LatchRegion<PostProcessing::CopyCB>> input, output;
 		bool single = false;  // ChainSeen::single
 		// A chain whose result is in ImageSpace::PostedScene: its copy into kMAIN, for a frame whose tonemap reads kMAIN.
-		std::optional<PostChain::GateEntry> postedToMain;
+		std::optional<PostChain::Condition> postedToMain;
 		PostChain::LatchRegion<PostProcessing::CopyCB> postedCopy;
 	};
 }
@@ -793,13 +804,13 @@ struct PostProcessingPasses::Impl
 		const auto builderFor = [&](std::string_view a_step) { return PostChain::Builder(*next, programSet, shape, linearKey, fusion, a_step); };
 		// A copy.ps draw, and its constants. A real copy has no run gate, so it would run on frames the chain does not.
 		const auto copy = [](PostChain::Builder& a_builder, const char* a_name, const PostChain::Image& a_source, const PostChain::Image& a_target,
-							  std::optional<PostChain::GateEntry> a_gate = {}) {
+							  PostChain::Condition a_when = {}) {
 			const auto constants = a_builder.Latch<PostProcessing::CopyCB>();
 			a_builder.Draw({ .name = a_name,
 				.program = a_builder.Raster(PostChain::kCopyShader, ShaderBindings::Words<CopyBlock>(), { a_target.format }),
 				.bindings = { Bind::Srv(a_source), Bind::Latch(constants) },
 				.target = a_target,
-				.gate = a_gate });
+				.when = a_when });
 			return constants;
 		};
 
@@ -840,8 +851,8 @@ struct PostProcessingPasses::Impl
 		if (auto builder = builderFor("output"); !builder.ReadsMain()) {
 			if (next->posted) {
 				// The world's tonemap reads the result where it is. A menu's reads kMAIN.
-				build->postedToMain = builder.Gate();
-				build->postedCopy = copy(builder, "main", next->posted, main, build->postedToMain);
+				build->postedToMain = builder.When();
+				build->postedCopy = copy(builder, "main", next->posted, main, *build->postedToMain);
 			} else {
 				build->output = copy(builder, "main", builder.Current(), main);
 			}
@@ -886,11 +897,8 @@ struct PostProcessingPasses::Impl
 	void Commit(const ChainBuild& a_build)
 	{
 		auto& pp = globals::features::postProcessing;
-		const auto& gate = *a_build.state->gate;
-		const PostChain::CommitContext commit(*a_build.state->latch, RenderGraph::RunGate::Current(), gate, displaySize);
-		gate.OpenDraw(PostChain::kDrawEntry);
-		for (const auto& [groups, entry] : a_build.state->fixed)
-			gate.OpenDispatch(entry, groups[0], groups[1], groups[2]);
+		const PostChain::CommitContext commit(*a_build.state, RenderGraph::RunGate::Current(), displaySize);
+		commit.Open(PostChain::Condition{});
 		if (a_build.input)
 			commit.Write(*a_build.input, PostProcessing::CopyCB{ .gamma = linear ? 1.0f : Util::ColorSpace::GAME_GAMMA });
 		for (std::size_t i = 0; i < a_build.order.size(); ++i) {
@@ -904,7 +912,7 @@ struct PostProcessingPasses::Impl
 		posted = a_build.postedToMain && readsPosted;
 		if (a_build.postedToMain && !posted) {
 			commit.Write(a_build.postedCopy, PostProcessing::CopyCB{});
-			gate.OpenDraw(a_build.postedToMain->index);
+			commit.Open(*a_build.postedToMain);
 		}
 		ran = true;
 	}

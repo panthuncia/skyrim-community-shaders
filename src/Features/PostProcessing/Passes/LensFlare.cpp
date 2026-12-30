@@ -62,7 +62,7 @@ namespace PostChain
 		struct Kernel
 		{
 			LatchRegion<CB> constants;
-			GateEntry prepareGate, fftGate;
+			Condition bakes;
 			std::unique_ptr<RenderGraph::Frame::KeyedBake<float, float, float, int>> bake;  // by scale, aperture size, rotation and blades
 		};
 
@@ -116,8 +116,7 @@ namespace PostChain
 					a_commit.Write(kernel.constants, group);
 
 					if (kernel.bake->Due(group.KernelScale, group.ApertureSize, group.ApertureRotation, group.ApertureBlades)) {
-						a_commit.Open(kernel.prepareGate, Tiles(n), Tiles(n));
-						a_commit.Open(kernel.fftGate, n);
+						a_commit.Open(kernel.bakes);
 						kernel.bake->Take();
 					}
 				}
@@ -347,8 +346,7 @@ namespace PostChain
 					kernel.bake = std::make_unique<RenderGraph::Frame::KeyedBake<float, float, float, int>>(std::format("lens flare kernel {}", i));
 					kernel.bake->Output(spectra[i]);
 					kernel.constants = a_builder.Latch<CB>();
-					kernel.prepareGate = a_builder.Gate();
-					kernel.fftGate = a_builder.Gate();
+					kernel.bakes = a_builder.When();
 				}
 
 				const auto none = Bind::Unused();
@@ -363,10 +361,9 @@ namespace PostChain
 					const auto& kernel = kernels[i];
 					const auto& spectrum = *spectra[i];
 					const auto step = [i](const char* a_name) { return std::format("group{}-{}", i, a_name); };
-					// Group counts are zero except on the frames the kernel is baked.
-					a_builder.Dispatch({ .name = step("bokeh"), .program = a_programs.prepare, .bindings = FFTBindings(kernel.constants, none, none, none, Bind::Uav(fftA), none), .gate = kernel.prepareGate });
-					a_builder.Dispatch({ .name = step("bokeh-rows"), .program = a_programs.rowForward, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftA), none, Bind::Uav(fftB), none), .gate = kernel.fftGate });
-					a_builder.Dispatch({ .name = step("bokeh-columns"), .program = a_programs.colForward, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftB), none, Bind::Uav(spectrum), none), .gate = kernel.fftGate });
+					a_builder.Dispatch({ .name = step("bokeh"), .program = a_programs.prepare, .bindings = FFTBindings(kernel.constants, none, none, none, Bind::Uav(fftA), none), .groups = tiles, .when = kernel.bakes });
+					a_builder.Dispatch({ .name = step("bokeh-rows"), .program = a_programs.rowForward, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftA), none, Bind::Uav(fftB), none), .groups = lines, .when = kernel.bakes });
+					a_builder.Dispatch({ .name = step("bokeh-columns"), .program = a_programs.colForward, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftB), none, Bind::Uav(spectrum), none), .groups = lines, .when = kernel.bakes });
 					a_builder.Dispatch({ .name = step("multiply"), .program = a_programs.multiply, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(scene), Bind::Srv(spectrum), Bind::Uav(fftB), none), .groups = tiles });
 					a_builder.Dispatch({ .name = step("inverse-rows"), .program = a_programs.rowInverse, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftB), none, Bind::Uav(fftA), none), .groups = lines });
 					a_builder.Dispatch({ .name = step("inverse-columns"), .program = a_programs.colInverse, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftA), none, Bind::Uav(fftB), none), .groups = lines });

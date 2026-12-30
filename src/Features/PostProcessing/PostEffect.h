@@ -62,7 +62,7 @@ namespace PostChain
 	/** @brief Covers every mip of its texture. */
 	inline constexpr std::uint32_t kAllMips = RenderGraph::AnchorPasses::kAllMips;
 
-	/** @brief The draws' entry, one per distinct fixed dispatch size, and the effects' own. */
+	/** @brief One per condition and size, and one per Builder::Gate. */
 	inline constexpr std::uint32_t kGateEntries = 128;
 
 	struct Image
@@ -147,7 +147,13 @@ namespace PostChain
 
 	constexpr bool Grades(Fusion a_fusion) { return a_fusion == Fusion::Graded || a_fusion == Fusion::GradedLast; }
 
-	/** @brief Dispatches through it run only on frames Commit opens it, with the group counts given there. */
+	/** @brief Draws and dispatches under it run only on frames Commit opens it, each with its own size. The default one is always open. */
+	struct Condition
+	{
+		std::uint32_t index = 0;
+	};
+
+	/** @brief For a dispatch whose size only the frame knows: it runs on frames Commit opens it, with the group counts given there. */
 	struct GateEntry
 	{
 		std::uint32_t index = 0;
@@ -194,20 +200,20 @@ namespace PostChain
 		Image target;                        // or one mip of it
 		std::optional<std::uint32_t> slice;  // the one slice of an array target
 		rhi::LoadOp load = rhi::LoadOp::Load;
-		std::optional<GateEntry> gate;  // drawn only on frames Commit opens it, else on every frame the chain runs
+		Condition when;
 		// The draw's counts, from a buffer a GPU pass wrote. A kept recording draws them on closed frames too, so they are zero then.
 		std::shared_ptr<org::Resource> arguments;
 		std::uint32_t argumentsOffset = 0;
 	};
 
-	/** @brief Fixed group counts run every frame the chain runs. With gate it runs only on frames Commit opens. */
 	struct ComputeDispatch
 	{
 		std::string name;
 		std::shared_ptr<const ComputeProgram> program;
 		std::vector<Bind> bindings;
 		std::array<std::uint32_t, 3> groups{ 1, 1, 1 };
-		std::optional<GateEntry> gate;
+		Condition when;
+		std::optional<GateEntry> gate;             // in place of groups and when
 		std::shared_ptr<org::Resource> arguments;  // the counts, as FullscreenDraw::arguments
 		std::uint32_t argumentsOffset = 0;
 	};
@@ -323,10 +329,11 @@ namespace PostChain
 			return offset ? std::optional<LatchRegion<T>>(LatchRegion<T>{ *offset }) : std::nullopt;
 		}
 
+		Condition When();
 		GateEntry Gate();
 
-		/** @brief The chain's gate, for an effect's own passes (Add) that skip closed runs. */
-		std::shared_ptr<const RenderGraph::RunGate> RunGate() const;
+		/** @brief The chain's gate and a_when's entry in it, for an effect's own passes (Add) that skip closed runs. */
+		std::pair<std::shared_ptr<const RenderGraph::RunGate>, std::uint32_t> RunGate(Condition a_when);
 
 		/** @brief 16-byte aligned, at most kLatchBytes for the whole build. */
 		template <class T>
@@ -366,7 +373,7 @@ namespace PostChain
 	private:
 		std::uint32_t Reserve(std::uint32_t a_bytes, std::uint32_t a_alignment = 16);
 		std::string Step(std::string_view a_step) const;
-		std::optional<std::uint32_t> FixedEntry(const std::array<std::uint32_t, 3>& a_groups);
+		std::uint32_t EntryFor(Condition a_when, const std::optional<std::array<std::uint32_t, 3>>& a_groups);
 		void PublishLatchBytes(std::string_view a_name, std::uint32_t a_offset, std::uint32_t a_size);
 		std::optional<std::uint32_t> FindLatchBytes(std::string_view a_name, std::uint32_t a_size);
 
@@ -381,8 +388,8 @@ namespace PostChain
 	class CommitContext
 	{
 	public:
-		CommitContext(const org::LatchBlock& a_latch, const org::RunRef& a_run, const RenderGraph::RunGate& a_gate, float2 a_displaySize) :
-			latch(a_latch), run(a_run), gate(a_gate), displaySize(a_displaySize) {}
+		CommitContext(const BuildState& a_state, const org::RunRef& a_run, float2 a_displaySize) :
+			state(a_state), run(a_run), displaySize(a_displaySize) {}
 
 		template <class T>
 		void Write(const LatchRegion<T>& a_region, const T& a_value) const
@@ -391,6 +398,7 @@ namespace PostChain
 		}
 
 		/** @brief They stay closed on every other frame. */
+		void Open(Condition a_when) const;
 		void Open(GateEntry a_entry, std::uint32_t a_x, std::uint32_t a_y = 1, std::uint32_t a_z = 1) const;
 
 		/** @brief The run being committed, for an effect's own latch block. */
@@ -402,9 +410,8 @@ namespace PostChain
 	private:
 		void WriteBytes(std::uint32_t a_offset, const void* a_data, std::size_t a_size) const;
 
-		const org::LatchBlock& latch;
+		const BuildState& state;
 		org::RunRef run;
-		const RenderGraph::RunGate& gate;
 		float2 displaySize;
 	};
 

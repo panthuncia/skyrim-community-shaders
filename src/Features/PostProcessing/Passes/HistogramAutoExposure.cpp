@@ -84,11 +84,11 @@ namespace PostChain
 				const auto groups = HistogramAutoExposure::HistogramGroups(shape.width, shape.height);
 
 				// Open on the buffers' first frame only.
-				const auto resetGate = a_builder.Gate();
+				const auto resets = a_builder.When();
 				a_builder.Dispatch({ .name = "reset",
 					.program = std::move(programs.reset),
 					.bindings = { Bind::Shared(), Bind::Unused(), Bind::Uav(histogram->Graph()), Bind::Uav(adaptation->Graph()), Bind::Latch(constants) },
-					.gate = resetGate });
+					.when = resets });
 				a_builder.Dispatch({ .name = "histogram",
 					.program = std::move(programs.histogram),
 					.bindings = { Bind::Shared(), Bind::Srv(input), Bind::Uav(histogram->Graph()), Bind::Uav(adaptation->Graph()), Bind::Latch(constants) },
@@ -102,11 +102,11 @@ namespace PostChain
 				a_builder.Publish(Published::kAdaptation, Image{ adaptation->Graph(), DXGI_FORMAT_UNKNOWN });
 				a_builder.PublishLatch(Published::kAutoExposureConstants, constants);
 				return MakeRun(
-					[this, constants, stamp, resetGate](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+					[this, constants, stamp, resets](const CommitContext& a_commit, PostProcessFeature& a_feature) {
 						auto& exposure = static_cast<HistogramAutoExposure&>(a_feature);
 						const bool filling = fill.Due(), restarting = restart.Due();
 						if (filling) {
-							a_commit.Open(resetGate, 1);
+							a_commit.Open(resets);
 							fill.Take();
 						}
 						if (restarting)
