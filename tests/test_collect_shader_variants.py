@@ -10,9 +10,10 @@ _spec = importlib.util.spec_from_file_location("collect_shader_variants", Path(_
 collect = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(collect)
 
-LAYOUT = "# key layout C2918622AD1A9FFF"
-OLD = "deferred-water\t26 26 1 |"
-NEW = "shadow\t67190927 1 0 2 1 |"
+LAYOUT = "# key layout 9C58C0CCE802F4F0"
+OLD = "deferred-water\t26 26 1"
+NEW = "shadow\t67190927 1 0 2 1"
+MAP = "lighting\t262144 262144 256 262144 0 0 0 0"
 PROGRAM = "menu-scenes-(Effect)\t67 1 0"
 SHADER = "spirv\tLighting.hlsl\tmain\tps_6_6\tPSHADER VC FLAGS=0x10"
 
@@ -78,6 +79,26 @@ class CollectTests(unittest.TestCase):
         text = self.run_tool(bad, self.capture("a.zip", lines))
         self.assertIn("capture 1: left out, it cannot be read (error)", text)
         self.assertIn("dclf-pipelines-vulkan.txt: 1 new", text)
+
+    def test_shared_pipelines_go_to_both_lists_and_the_world_map_needs_one_capture(self):
+        names = ("dclf-pipelines-vulkan.txt", "dclf-pipelines-d3d12.txt")
+        captures = [
+            self.capture("a.zip", {f"shader-variants/{names[0]}": [LAYOUT, NEW, "shadow\t1"], f"shader-variants/{names[1]}": [LAYOUT, "shadow\t2"]}),
+            self.capture("b.zip", {f"shader-variants/{names[1]}": [LAYOUT, NEW, "shadow\t2"]}),
+            self.capture("c.zip", {f"shader-variants/{names[0]}": [LAYOUT, "shadow\t3"], f"shader-variants/{names[1]}": [LAYOUT, MAP]}),
+            self.capture("d.zip", {f"shader-variants/{names[0]}": ["# key layout 0", "shadow\t1"]}),
+        ]
+        self.assertIn("2 pipelines that 2 captures share or that draw the world map, 1 lists of another", self.run_tool(*captures, "--shared", 2, "--write"))
+        self.assertEqual((self.pack / names[0]).read_text(encoding="utf-8"), f"{LAYOUT}\n{OLD}\n{MAP}\n{NEW}\n")
+        self.assertEqual((self.pack / names[1]).read_text(encoding="utf-8"), f"{LAYOUT}\n{MAP}\n{NEW}\n")
+
+    def test_reads_lists_of_a_layout_with_the_same_keys(self):
+        name = "dclf-pipelines-vulkan.txt"
+        older = "# key layout C2918622AD1A9FFF"
+        (self.pack / name).write_text(f"{older}\n{OLD} | 9 FF\n", encoding="utf-8")
+        capture = self.capture("a.zip", {f"shader-variants/{name}": [older, f"{OLD} |", f"{NEW} |"]})
+        self.assertIn(f"{name}: 1 new\n", self.run_tool(capture, "--same-keys", "C2918622AD1A9FFF", "9C58C0CCE802F4F0", "--write"))
+        self.assertEqual((self.pack / name).read_text(encoding="utf-8"), f"{LAYOUT}\n{OLD}\n{NEW}\n")
 
     def test_makes_a_list_that_the_package_lacks(self):
         name = "dclf-pipelines-d3d12.txt"
