@@ -22,6 +22,7 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
 #include "Features/DrawcallLimitFix/Native/RenderWorld.h"
+#include "RenderGraph/Frame/SegmentId.h"
 #include "RenderGraph/FrameAnchors.h"
 
 namespace

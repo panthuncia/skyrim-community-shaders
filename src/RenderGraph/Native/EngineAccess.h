@@ -65,4 +65,3 @@ namespace RenderGraph::Engine::Native::Access
 		return *reinterpret_cast<T*>(static_cast<std::byte*>(a_object) + a_offset);
 	}
 }
-}

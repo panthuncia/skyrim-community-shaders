@@ -1207,7 +1207,6 @@ namespace DCLF
 	GpuTextures::GpuTextures() :
 		impl(std::make_unique<Impl>())
 	{
-		impl->samplers.fill(kInvalid);
 		// Started up front so Request never races a lazy start.
 		impl->importer = std::make_shared<Impl::Importer>();
 		impl->importer->lane = &RenderGraph::Frame::MakeLane({ "DCLF texture import", RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu },
