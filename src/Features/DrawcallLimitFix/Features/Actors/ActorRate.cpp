@@ -13,7 +13,7 @@
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/ShadowCameras.h"
 
-#include <ORGModuleServices/Async/JoiningSlot.h>
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -38,21 +38,10 @@ namespace DCLF::Features::Actors
 			std::vector<ShadowCameras::Planes> cascades;
 			std::vector<ShadowCameras::Planes> wholeBoxes;  // of cascades kept for later frames, whose casters the full-frustum cull doesn't limit
 		};
-		/** @brief Between two updates. Past it the oldest is dropped. */
-		constexpr std::size_t kMaxDrawnSuns = 16;
-
-		using DrawnSuns = std::vector<DrawnSun>;
-
-		void JoinSuns(const DrawnSuns& a_older, DrawnSuns& a_newer)
-		{
-			const std::size_t kept = std::min(a_older.size(), kMaxDrawnSuns - std::min(a_newer.size(), kMaxDrawnSuns));
-			a_newer.insert(a_newer.begin(), a_older.end() - static_cast<std::ptrdiff_t>(kept), a_older.end());
-		}
-
-		/** @brief The render thread posts, the main thread takes. */
+		/** @brief The newest render's. The render thread posts, the main thread takes. */
 		auto& Drawn()
 		{
-			static org::async::JoiningSlot<DrawnSuns, &JoinSuns> drawn;
+			static org::async::LatestSlot<DrawnSun> drawn;
 			return drawn;
 		}
 
@@ -79,9 +68,9 @@ namespace DCLF::Features::Actors
 			const std::uint32_t counter = Engine::Global<std::uint32_t>(Engine::Address::kFrameCounter);
 			const std::uint32_t sceneFrame = Scene::FrameView::Get().SceneStep();
 			const auto& sun = Shadows::Sun::SunBoard();
-			DrawnSuns suns;
-			if (const auto drawn = Drawn().Take())
-				suns = std::move(*drawn);
+			std::vector<DrawnSun> suns;
+			if (auto drawn = Drawn().Take())
+				suns.push_back(std::move(*drawn));
 			if (sun.valid && sun.sceneFrame == sceneFrame)
 				suns.push_back(PlanesOf(sun));
 			// The cascade culls only see what the full-frustum cull kept, when there is one.
@@ -125,9 +114,7 @@ namespace DCLF::Features::Actors
 
 	void PostDrawnSun(const Shadows::Sun::SunFrame& a_board)
 	{
-		auto boards = std::make_unique<DrawnSuns>();
-		boards->push_back(PlanesOf(a_board));
-		Drawn().Post(std::move(boards));
+		Drawn().Post(std::make_unique<DrawnSun>(PlanesOf(a_board)));
 	}
 
 	void RegisterActorRate(Api::InstallContext& a_context)
