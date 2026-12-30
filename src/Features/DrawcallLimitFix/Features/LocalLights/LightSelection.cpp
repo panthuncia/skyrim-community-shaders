@@ -1,8 +1,9 @@
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Diagnostics/Capture/Rows.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
-#include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
+#include "Features/LightLimitFix.h"
 #include "Features/LightLimitFix/LocalShadowCandidates.h"
+#include "Globals.h"
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
@@ -160,7 +161,7 @@ namespace DCLF
 			candidates.push_back({ light, index, seen, offView });
 		}
 		// Light Limit Fix's rotation, as the render thread last published it, leads.
-		if (const auto rotation = Integrations::LightLimitFix::ShadowLightRotation()) {
+		if (const auto rotation = globals::features::lightLimitFix.LocalShadowRotation()) {
 			for (auto& candidate : candidates)
 				if (const auto it = std::ranges::find(*rotation, candidate.light); it != rotation->end())
 					candidate.rotation = static_cast<std::uint32_t>(it - rotation->begin());

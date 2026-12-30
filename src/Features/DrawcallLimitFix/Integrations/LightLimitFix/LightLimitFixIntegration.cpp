@@ -1,6 +1,5 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
-#include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LightLimitFix.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/ParticleLightSprites.h"
 #include "SceneRenderer/Extensions/AncestorValues.h"
@@ -72,26 +71,6 @@ namespace DCLF::Integrations::LightLimitFix
 			if (draws.DrewShadowSlice(view.target, view.slice))
 				a_out.push_back({ light.light, static_cast<std::uint32_t>(view.target), view.slice });
 		}
-	}
-
-	bool PickRotatedShadowLights(std::span<const RE::BSShadowLight* const> a_candidates, std::span<const RE::BSShadowLight* const> a_required,
-		std::span<const RE::BSShadowLight* const> a_refused, std::uint32_t a_room, std::vector<const RE::BSShadowLight*>& a_out)
-	{
-		a_out.clear();
-		auto& lightFix = globals::features::lightLimitFix;
-		return lightFix.loaded && lightFix.PickDCLFLocalShadowLights(a_candidates, a_required, a_refused, a_room, a_out);
-	}
-
-	std::shared_ptr<const std::vector<const RE::BSShadowLight*>> ShadowLightRotation()
-	{
-		const auto& lightFix = globals::features::lightLimitFix;
-		return lightFix.loaded ? lightFix.LocalShadowRotation() : nullptr;
-	}
-
-	bool LitFromCache(const RE::BSShadowLight* a_light)
-	{
-		auto& lightFix = globals::features::lightLimitFix;
-		return lightFix.loaded && lightFix.LitFromLocalShadowCache(a_light);
 	}
 
 	Api::Feature Integration()

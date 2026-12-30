@@ -8,7 +8,8 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunReuse.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
-#include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
+#include "Features/LightLimitFix.h"
+#include "Globals.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/FrameSnapshot.h"
@@ -316,7 +317,7 @@ namespace DCLF::Features::Shadows::Native
 						hosts.push_back(pick.light->light);
 				}
 				// The lights Light Limit Fix's rotation picks lead, best first, and only they draw.
-				if (Integrations::LightLimitFix::PickRotatedShadowLights(keys, hosts, a_set.selection->refused, room, rotated)) {
+				if (globals::features::lightLimitFix.PickDCLFLocalShadowLights(keys, hosts, a_set.selection->refused, room, rotated)) {
 					std::ranges::stable_sort(seen, {}, [&](const Pick& a_pick) { return std::ranges::find(rotated, a_pick.light->light) - rotated.begin(); });
 					keep = (std::min)(rotated.size(), seen.size());
 					past = "left out by the rotation";

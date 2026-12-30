@@ -459,8 +459,9 @@ struct LightLimitFix : OverlayFeature
 	 */
 	bool LitFromLocalShadowCache(const RE::BSShadowLight* a_light);
 	/**
-	 * @brief Render thread: starts the cache's frame and picks at most a_room lights to draw: a_required, then the best of
-	 * a_candidates. a_refused are the lights the game half refused. False when the cache has no slots.
+	 * @brief Render thread: starts the cache's frame and picks at most a_room lights to draw: a_required (the focus host, which always
+	 * draws), then the best of a_candidates, the ones the drawn camera sees. a_refused are the lights the game half refused. False
+	 * without a cache (local shadows off, or no slots).
 	 */
 	bool PickDCLFLocalShadowLights(std::span<const RE::BSShadowLight* const> a_candidates, std::span<const RE::BSShadowLight* const> a_required,
 		std::span<const RE::BSShadowLight* const> a_refused, uint32_t a_room, std::vector<const RE::BSShadowLight*>& a_out);
