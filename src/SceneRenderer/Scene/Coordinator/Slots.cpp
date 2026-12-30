@@ -131,7 +131,7 @@ namespace SceneRenderer::Scene
 			}
 			// Nothing downstream may draw from slots no member holds. The next delta walk writes it again.
 			pendingEvaluation.push_back(tables.objectGeometry[o]);
-			DropResidentSlot(static_cast<std::uint32_t>(o), false, "slot check");
+			DropResidentSlot(static_cast<std::uint32_t>(o), false);
 			object.flags = (object.flags & ~(kObjectMember | kObjectSunTest)) | kObjectNoBindings;
 			object.geometryIndex = object.pipelineIndex = object.materialIndex = 0;
 			tables.NoteChange(static_cast<std::uint32_t>(o), kChangeBindings | kChangeGeometry);
@@ -331,15 +331,15 @@ namespace SceneRenderer::Scene
 		const auto slot = std::exchange(a_entry.layerSlot, kNoObjectSlot);
 		if (slot == kNoObjectSlot || slot >= tables.objects.size() || tables.objectGeometry[slot] != a_entry.geometry.get() || !tables.IsLayer(slot))
 			return;
-		FreeObjectSlot(slot, "layer slot released");
+		FreeObjectSlot(slot);
 	}
 
-	void Coordinator::FreeObjectSlot(std::uint32_t a_slot, const char* a_why)
+	void Coordinator::FreeObjectSlot(std::uint32_t a_slot)
 	{
 		shadowSetsDirty = true;
 		shadowDirtySlots.push_back(a_slot);
 		if (IsResidentSlot(a_slot)) {
-			DropResidentSlot(a_slot, false, a_why);
+			DropResidentSlot(a_slot, false);
 			++residentStats.released;
 		}
 		ComponentsSlotReleased(a_slot);
@@ -347,7 +347,7 @@ namespace SceneRenderer::Scene
 		tables.RetireObject(a_slot);
 	}
 
-	void Coordinator::ReleaseObjectSlot(Tracked& a_entry, const char* a_why)
+	void Coordinator::ReleaseObjectSlot(Tracked& a_entry)
 	{
 		ReleaseLayerSlot(a_entry);
 		const auto slot = std::exchange(a_entry.slot, kNoObjectSlot);
@@ -359,14 +359,14 @@ namespace SceneRenderer::Scene
 			shadowDirtySlots.push_back(slot);
 			return;
 		}
-		FreeObjectSlot(slot, a_why);
+		FreeObjectSlot(slot);
 	}
 
-	void Coordinator::EraseTracked(RE::BSGeometry* a_geometry, const char* a_why)
+	void Coordinator::EraseTracked(RE::BSGeometry* a_geometry)
 	{
 		ReleaseHiddenHold(a_geometry);
 		if (const auto it = tracked.find(a_geometry); it != tracked.end()) {
-			ReleaseObjectSlot(it->second, a_why);
+			ReleaseObjectSlot(it->second);
 			MoveBucket(it->second, Ineligible::Count);
 			UnlistDependents(it->first, it->second, true);
 			ListEffectData(it->first, false);
@@ -399,7 +399,7 @@ namespace SceneRenderer::Scene
 				if (it->second.layerSlot == slot)
 					it->second.layerSlot = kNoObjectSlot;
 			}
-			FreeObjectSlot(slot, "not written by a full walk");
+			FreeObjectSlot(slot);
 		}
 		tables.liveObjects = tables.CountLive();
 	}

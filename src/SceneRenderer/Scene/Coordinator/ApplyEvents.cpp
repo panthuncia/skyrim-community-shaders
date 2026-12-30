@@ -367,10 +367,6 @@ namespace SceneRenderer::Scene
 		auto& a = attachStats;
 		const auto detachStart = std::chrono::steady_clock::now();
 		a.detachedGeometries += a_detached.size();
-		// Tracked again within two frames means a detach and attach split across passes. A load's moves are not counted.
-		for (auto it = erasedByDetach.begin(); it != erasedByDetach.end();)
-			it = sceneFrame - it->second > 2 ? erasedByDetach.erase(it) : std::next(it);
-		const bool noteSplits = !channels.loadingSeen.load(std::memory_order_acquire) && !LoadHold::Active() && !LoadHold::MenuHeld();
 		for (auto* geometry : a_detached) {
 			// Only a tracked geometry is known alive, so it is safe to walk up from.
 			if (!tracked.contains(geometry))
@@ -380,9 +376,7 @@ namespace SceneRenderer::Scene
 				continue;
 			}
 			++a.detachedErased;
-			EraseTracked(geometry, "detached");
-			if (noteSplits)
-				erasedByDetach.insert_or_assign(geometry, sceneFrame);
+			EraseTracked(geometry);
 		}
 		a.detachMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - detachStart).count();
 	}
@@ -1057,7 +1051,7 @@ namespace SceneRenderer::Scene
 		for (auto* geometry : stale) {
 			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::SceneMismatch, ::RenderGraph::Frame::SegmentId::Count,
 				fmt::format("tracked-set check: geometry {} is tracked under a category node it no longer has (a missed detach)", describe(geometry)));
-			EraseTracked(geometry, "missed detach");
+			EraseTracked(geometry);
 			++stats.validationDrops;
 		}
 	}

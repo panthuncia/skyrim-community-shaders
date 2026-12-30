@@ -580,7 +580,7 @@ namespace SceneRenderer
 		void HoldProperties(Tracked& a_entry) { HoldProperties(a_entry, HeldKeysOf(a_entry.geometry.get())); }
 		void HoldProperties(Tracked& a_entry, const HeldKeys& a_keys);
 		void ValidateSlice(const EventBatch& a_batch);
-		void EraseTracked(RE::BSGeometry* a_geometry, const char* a_why = "erased");
+		void EraseTracked(RE::BSGeometry* a_geometry);
 
 		/**
 		 * @brief The object array entry the cascade cull (AE 76773) reaches a geometry by, of those the full-frustum cull (AE 108492) passed:
@@ -685,9 +685,9 @@ namespace SceneRenderer
 		void InvalidateObjectIndices() { ++objectStamp; }
 		std::uint32_t AcquireObjectSlot(Tracked& a_tracked, RE::BSGeometry* a_geometry);
 		void SweepObjectSlots();
-		void ReleaseObjectSlot(Tracked& a_entry, const char* a_why = "?");
+		void ReleaseObjectSlot(Tracked& a_entry);
 		/** @brief The caller has checked that nothing else owns the slot. */
-		void FreeObjectSlot(std::uint32_t a_slot, const char* a_why);
+		void FreeObjectSlot(std::uint32_t a_slot);
 		std::uint32_t AcquireLayerSlot(Tracked& a_tracked, RE::BSGeometry* a_geometry, std::uint32_t a_base);
 		std::uint32_t TakeObjectSlot(const Tracked& a_tracked, RE::BSGeometry* a_geometry);
 		void ReleaseLayerSlot(Tracked& a_entry);
@@ -915,9 +915,7 @@ namespace SceneRenderer
 		void HoldHiddenPipeline(const RE::BSGeometry* a_geometry, std::uint32_t a_slot);
 		void ReleaseHiddenHold(const RE::BSGeometry* a_geometry);
 		/** @brief a_restore resets the accumulated half now. */
-		void DropResidentSlot(std::uint32_t a_slot, bool a_restore, const char* a_why = "?");
-		void TraceResidentDrop(std::uint32_t a_slot, const char* a_why);
-		void TracePipelineUse(std::uint32_t a_pipeline, bool a_used);
+		void DropResidentSlot(std::uint32_t a_slot, bool a_restore);
 		void ResetAccumulatedHalf(std::uint32_t a_slot);
 		void KeepResidentsAlive();
 		void NoteResidentTouched(std::uint32_t a_slot) { residentsTouched.push_back(a_slot); }

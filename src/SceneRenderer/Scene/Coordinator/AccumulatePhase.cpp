@@ -662,14 +662,14 @@ namespace SceneRenderer::Scene
 			                                                                                        2u;
 			++residentStats.failedBy[cause];
 			if (entry != tracked.end() && entry->second.slot != kNoObjectSlot && IsResidentSlot(entry->second.slot))
-				DropResidentSlot(entry->second.slot, true, "join failed");
+				DropResidentSlot(entry->second.slot, true);
 		}
 		residentJoining.clear();
 		for (const auto* geometry : residentLayerJoining) {
 			++residentStats.failed;
 			const auto entry = tracked.find(const_cast<RE::BSGeometry*>(geometry));
 			if (entry != tracked.end() && entry->second.layerSlot != kNoObjectSlot && IsResidentSlot(entry->second.layerSlot))
-				DropResidentSlot(entry->second.layerSlot, true, "layer join failed");
+				DropResidentSlot(entry->second.layerSlot, true);
 		}
 		residentLayerJoining.clear();
 		// The set is by geometry, so a base without its layer leaves.
@@ -678,7 +678,7 @@ namespace SceneRenderer::Scene
 			if (t.layerSlot == kNoObjectSlot || t.slot == kNoObjectSlot || IsResidentSlot(t.slot) == IsResidentSlot(t.layerSlot))
 				continue;
 			++residentStats.layerUnpaired;
-			DropResidentSlot(IsResidentSlot(t.slot) ? t.slot : t.layerSlot, true, "layer unpaired");
+			DropResidentSlot(IsResidentSlot(t.slot) ? t.slot : t.layerSlot, true);
 		}
 		KeepResidentsAlive();
 		++residentStats.frames;
@@ -830,7 +830,7 @@ namespace SceneRenderer::Scene
 			if (a_pre.kind == JoinPre::Kind::Failed) {
 				// Or the commit would keep it with a binding it no longer has.
 				if (IsResidentSlot(slot))
-					DropResidentSlot(slot, true, "join pre failed");
+					DropResidentSlot(slot, true);
 				(void)LeaveOut(geometry, layer ? "the pass of its extra layer is not modelled" : "its main pass is not modelled");
 				return;
 			}

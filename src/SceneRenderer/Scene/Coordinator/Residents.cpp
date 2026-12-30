@@ -1,43 +1,12 @@
 // The coordinator's residents on the scene lane: resident slots marked, dropped and kept alive, and fade nodes held for the slots' listings.
 
 #include "Internal.h"
-#include "Utils/Switches.h"
 #include "Utils/Zones.h"
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 
 namespace SceneRenderer::Scene
 {
-	namespace
-	{
-		bool ResidencyTrace()
-		{
-			static const bool on = ::Switches::On("CS_DCLF_RESIDENCY_TRACE");
-			return on;
-		}
-
-		/** @brief a_object's name and its parents', from the mirror. Empty for one without a record. */
-		std::string TraceName(const SceneMirror& a_mirror, const void* a_object)
-		{
-			std::string name;
-			const auto* record = a_mirror.Node(a_object);
-			for (std::uint32_t depth = 0; record && depth < 4; ++depth, record = a_mirror.Node(record->parent)) {  // lifetime-ok: the mirror's records, keys
-				if (depth)
-					name += " < ";
-				name += record->name.empty() ? "?" : record->name.c_str();
-			}
-			return name;
-		}
-	}
-
-	void Coordinator::TraceResidentDrop(std::uint32_t a_slot, const char* a_why)
-	{
-		if (!ResidencyTrace())
-			return;
-		const auto* geometry = a_slot < tables.objectGeometry.size() ? tables.objectGeometry[a_slot] : nullptr;
-		GrownTo(traceDrops, a_slot) = { TraceName(mirror, geometry), a_why, geometry, a_slot, sceneFrame, true };
-	}
-
 	void Coordinator::HoldHiddenPipeline(const RE::BSGeometry* a_geometry, std::uint32_t a_slot)
 	{
 		if (!IsResidentSlot(a_slot) || a_slot >= tables.objects.size() || tables.IsLayer(a_slot))
@@ -84,11 +53,10 @@ namespace SceneRenderer::Scene
 			tables.residentSlot[a_slot] = 1;
 	}
 
-	void Coordinator::DropResidentSlot(std::uint32_t a_slot, bool a_restore, const char* a_why)
+	void Coordinator::DropResidentSlot(std::uint32_t a_slot, bool a_restore)
 	{
 		if (!IsResidentSlot(a_slot))
 			return;
-		TraceResidentDrop(a_slot, a_why);
 		NoteResidentTouched(a_slot);
 		const std::uint32_t at = residentPos[a_slot];
 		const std::uint32_t last = residents.back();
@@ -110,7 +78,7 @@ namespace SceneRenderer::Scene
 		const std::uint32_t partner = tables.IsLayer(a_slot) ? tables.layerBase[a_slot] : a_slot < tables.layerOf.size() ? tables.layerOf[a_slot] :
 		                                                                                                                   kNoObjectSlot;
 		if (partner != kNoObjectSlot)
-			DropResidentSlot(partner, a_restore, a_why);
+			DropResidentSlot(partner, a_restore);
 	}
 
 	void Coordinator::StageBinding(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_material)
@@ -165,8 +133,6 @@ namespace SceneRenderer::Scene
 		};
 		auto uncountIn = [&](SlotMembers& a_pipelines, ResidentCounted& a_was, std::uint32_t a_slot) {
 			if (a_was.pipeline != ResidentCounted::kNone) {
-				if (ResidencyTrace())
-					GrownTo(traceLastUncounted, a_was.pipeline, ~0u) = a_slot;
 				a_pipelines.Remove(a_was.pipeline, a_slot);
 				pipelinesTouched.push_back(a_was.pipeline);
 			}
@@ -272,48 +238,10 @@ namespace SceneRenderer::Scene
 		joinMarkedMaterials.clear();
 		for (const std::uint32_t p : pipelinesTouched) {
 			const bool used = pipelineMembers.Count(p) != 0 || stagedPipelineMembers.Count(p) != 0 || fadeCompanionMembers.Count(p) != 0 || heldHidden(p);
-			if (ResidencyTrace() && p < tables.pipelines.size() && (used ? traceLeft.contains(tables.pipelines[p]) : tables.PipelineUsed(p)))
-				TracePipelineUse(p, used);
 			tables.SetPipelineUsed(p, used);
 		}
 		for (const std::uint32_t m : materialsTouched)
 			tables.SetMaterialUsed(m, m < materialMembers.size() && materialMembers[m] != 0);
-	}
-
-	void Coordinator::TracePipelineUse(std::uint32_t a_pipeline, bool a_used)
-	{
-		auto keyText = [](const PipelineKey& a_key) {
-			return fmt::format("VS {:08X} PS {:08X} pass {:08X} raster {:08X}", a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.passDescriptor, a_key.rasterFlags);
-		};
-		const PipelineKey& key = tables.pipelines[a_pipeline];
-		if (!a_used) {
-			const std::uint32_t object = a_pipeline < traceLastUncounted.size() ? traceLastUncounted[a_pipeline] : ~0u;
-			const auto* geometry = object < tables.objectGeometry.size() ? tables.objectGeometry[object] : nullptr;
-			ResidencyTraceLeave left;
-			if (object != ~0u && IsResidentSlot(object)) {
-				const auto now = tables.objects[object].pipelineIndex;
-				left = { TraceName(mirror, geometry), now < tables.pipelines.size() ? "rekeyed to " + keyText(tables.pipelines[now]) : std::string("rekeyed"), geometry, object, sceneFrame, true };
-			} else if (object < traceDrops.size() && traceDrops[object].valid && traceDrops[object].frame == sceneFrame)
-				left = traceDrops[object];
-			else
-				left = { TraceName(mirror, geometry), "unstaged or unknown", geometry, object, sceneFrame, true };
-			traceLeft.insert_or_assign(key, std::move(left));
-			return;
-		}
-		const auto found = traceLeft.find(key);
-		if (found == traceLeft.end())
-			return;
-		const auto left = std::move(found->second);
-		traceLeft.erase(found);
-		if (traceLogged >= 600)
-			return;
-		++traceLogged;
-		const bool staged = pipelineMembers.Count(a_pipeline) == 0;
-		const std::uint32_t object = staged ? stagedPipelineMembers.First(a_pipeline) : pipelineMembers.First(a_pipeline);
-		const auto* geometry = object < tables.objectGeometry.size() ? tables.objectGeometry[object] : nullptr;
-		logger::info("[DCLF] residency trace: {} back after {} scene frames; left with object {} '{}' ({}), back with object {} '{}' ({}{})", keyText(key),
-			sceneFrame - left.frame, left.object, left.name, left.why, object, TraceName(mirror, geometry), staged ? "staged" : "resident",
-			geometry == left.geometry ? ", same geometry" : "");
 	}
 
 	RE::NiPointer<RE::NiAVObject> Coordinator::HeldFadeNode(std::uint32_t a_slot, const void* a_node)

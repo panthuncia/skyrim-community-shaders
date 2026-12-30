@@ -213,7 +213,7 @@ namespace SceneRenderer::Scene
 		for (auto* geometry : stale) {
 			// A member the mirror still records stays attached. The world's end drops every category, and a load keeps what stays loaded, such as
 			// the worldspace's LOD, so a walk of its category appearing again takes it through its record pins.
-			EraseTracked(geometry, "category root left");
+			EraseTracked(geometry);
 		}
 	}
 
@@ -472,25 +472,9 @@ namespace SceneRenderer::Scene
 		const auto* ownerReference = a_prep.ownerReference;
 		const auto identity = sceneIdentity.Attach(a_geometry, ownerReference);
 		if (identity.replaced) {
-			ReleaseObjectSlot(entry, "identity replaced");
+			ReleaseObjectSlot(entry);
 			entry.ownerResolved = false;
 			entry.entryClassResolved = false;
-		}
-		if (inserted) {
-			if (const auto erased = erasedByDetach.find(a_geometry); erased != erasedByDetach.end()) {
-				// A load moves many at once.
-				constexpr std::uint32_t kSplitMoveLines = 2, kSplitMoveWindow = 600;
-				if (sceneFrame / kSplitMoveWindow != splitWindow) {
-					splitWindow = sceneFrame / kSplitMoveWindow;
-					splitLines.clear();
-				}
-				++splitMoves;
-				if (splitLines[a_prep.ownerReference]++ < kSplitMoveLines)
-					logger::warn("[DCLF] split move: '{}' {} (reference {}) erased by a detach at frame {} and tracked again at frame {} ({} so far)",
-						a_geometry->name.c_str() ? a_geometry->name.c_str() : "", static_cast<const void*>(a_geometry), static_cast<const void*>(a_prep.ownerReference),
-						erased->second, sceneFrame, splitMoves);
-				erasedByDetach.erase(erased);
-			}
 		}
 		entry.identity = identity.member;
 		entry.groupIdentity = identity.group;

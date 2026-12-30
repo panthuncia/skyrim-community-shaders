@@ -394,8 +394,7 @@ namespace SceneRenderer::Scene
 		if (wasMember && !keepMember && a_bucket == Ineligible::Hidden)
 			HoldHiddenPipeline(geometry, slotBefore);
 		if (wasMember && !keepMember)
-			DropResidentSlot(slotBefore, false, a_bucket != Ineligible::None && a_bucket < Ineligible::Count ? kIneligibleNames[static_cast<std::size_t>(a_bucket)].data() : shadowOnly ? "write shadow only" :
-																																														  "write rebind");
+			DropResidentSlot(slotBefore, false);
 		tables.objectSeen[objectId] = walkSerial;
 		if (objectBoneRows)
 			tables.PlaceBones(objectId, objectBoneRows);
@@ -595,7 +594,7 @@ namespace SceneRenderer::Scene
 		const Tables::Columns columnsBefore = same ? tables.ColumnsOf(slot) : Tables::Columns{};
 		const bool keepMember = same && a_keepMember && IsResidentSlot(slot) && !(tables.objects[slot].flags & kObjectFree);
 		if (!keepMember && IsResidentSlot(slot))
-			DropResidentSlot(slot, false, "layer write");
+			DropResidentSlot(slot, false);
 		ObjectRecord object{};
 		object.geometryIndex = geometrySlot;
 		// The layer's draws apply no alpha property and cast no shadow.
@@ -1312,7 +1311,7 @@ namespace SceneRenderer::Scene
 		if (!written && entry.slot != kNoObjectSlot && bucket == Ineligible::Hidden)
 			HoldHiddenPipeline(geometry, entry.slot);
 		if (!written && entry.slot != kNoObjectSlot)
-			ReleaseObjectSlot(entry, bucket < Ineligible::Count ? kIneligibleNames[static_cast<std::size_t>(bucket)].data() : "not written");
+			ReleaseObjectSlot(entry);
 		if (written && entry.slot != kNoObjectSlot) {
 			WalkPlan().written.push_back(PlanItemOf(geometry, entry));
 			if (entry.slot == slotBefore) {
@@ -1829,7 +1828,7 @@ namespace SceneRenderer::Scene
 				if (const auto it = tracked.find(tables.objectGeometry[s]); it != tracked.end()) {
 					Schedule(it->first, it->second);
 				} else {
-					FreeObjectSlot(s, "its geometry is stale and nothing tracks it");
+					FreeObjectSlot(s);
 				}
 			}
 		}
