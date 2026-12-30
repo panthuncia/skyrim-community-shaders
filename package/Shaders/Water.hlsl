@@ -192,19 +192,11 @@ void WaterOrgPermutation()
 	Permutation::ExtraFeatureDescriptor = WaterDraw.Descriptors.w;
 }
 #	else
-// DCLF's water draws (Features/DrawcallLimitFix/Features/Water/Draw), the mask in deferred range 0 and the surface in range 1. The material
-// values move every frame, so they come from the water material pool's row. ObjectUV and CellTexCoordOffset are computed here, as
-// Port::EvaluateObject does. The water frame row's camera values may be a frame old, so the camera comes from FrameBuffer.
+// DCLF's water draws (Features/DrawcallLimitFix/Features/Water/Draw), the mask in deferred range 0 and the surface in range 1. The material's
+// own values are in PerMaterial, and the frame's part of them (fog, water lighting, SSR) in the water frame row. ObjectUV and
+// CellTexCoordOffset are computed here, as Port::EvaluateObject does. The camera comes from FrameBuffer.
 // The constants below must match Features/Water/Scene/WaterScene.h and Features/Water/Draw/WaterDraw.h.
 #		include "Common/DCLFObjects.hlsli"
-
-// WaterScene::WaterMaterialRow: VS b1 c0-c5, PS b1 c0-c13, then the change of NormalsScroll0 and 1 a game second. Row 0 is none.
-struct DCLFWaterMaterial
-{
-	float4 VS[6];
-	float4 PS[14];
-	float4 ScrollRate[2];
-};
 
 // WaterScene::WaterObjectRow.
 struct DCLFWaterObject
@@ -212,25 +204,23 @@ struct DCLFWaterObject
 	int4 Offsets;  // cellX, cellY, flowX, flowY
 	float4 Plane;  // world space, normal and constant
 	uint WaterFlags;
-	uint SurfaceDescriptor;
-	uint Generation;
-	uint Padding;
+	uint3 Padding;
 };
 
-static const uint kDCLFWaterMaterialsRegister = 58;  // Mirrors WaterScene::kMaterialPoolRegister
-static const uint kDCLFWaterFrameRegister = 59;      // Mirrors WaterScene::kFrameRowRegister
-static const uint kDCLFWaterObjectsRegister = 42;    // Mirrors kObjectRowsRegister
-static const uint kDCLFWaterFrameQPosAdjust = 0;        // Mirrors FrameRowEntry::QPosAdjust
-static const uint kDCLFWaterFrameVposOffset = 1;        // Mirrors FrameRowEntry::VposOffset
-static const uint kDCLFWaterFramePosAdjust = 2;         // Mirrors FrameRowEntry::PosAdjust
-static const uint kDCLFWaterFrameCameraData = 3;        // Mirrors FrameRowEntry::CameraData
-static const uint kDCLFWaterFrameSunDir = 4;            // Mirrors FrameRowEntry::SunDir
-static const uint kDCLFWaterFrameSunColor = 5;          // Mirrors FrameRowEntry::SunColor
-static const uint kDCLFWaterFrameEye = 6;               // Mirrors FrameRowEntry::Eye. w is the reflection timer at the render's game time
-static const uint kDCLFWaterFrameFlowmap = 7;           // Mirrors FrameRowEntry::Flowmap
-static const uint kDCLFWaterFrameUnifiedWaterFlow = 8;  // Mirrors FrameRowEntry::UnifiedWaterFlow
-static const uint kDCLFWaterFrameFlags = 9;             // Mirrors FrameRowEntry::Flags. y is 1 in an interior, else 0
-static const uint kDCLFWaterFramePresentation = 10;     // Mirrors FrameRowEntry::Presentation. x is the game seconds from the material rows' capture to the render's game time
+static const uint kDCLFWaterFrameRegister = 59;          // Mirrors WaterScene::kFrameRowRegister
+static const uint kDCLFWaterObjectsRegister = 42;        // Mirrors kObjectRowsRegister
+static const uint kDCLFWaterFrameRow = 0;                // Mirrors FrameRowEntry::Frame. x is the framebuffer range, y the reflection timer at the render's game time, z 1 in an interior, else 0
+static const uint kDCLFWaterFrameVposOffset = 1;         // Mirrors FrameRowEntry::VposOffset
+static const uint kDCLFWaterFrameCameraData = 2;         // Mirrors FrameRowEntry::CameraData
+static const uint kDCLFWaterFrameSunDir = 3;             // Mirrors FrameRowEntry::SunDir
+static const uint kDCLFWaterFrameSunColor = 4;           // Mirrors FrameRowEntry::SunColor
+static const uint kDCLFWaterFrameLighting = 5;           // Mirrors FrameRowEntry::Lighting
+static const uint kDCLFWaterFrameFog = 6;                // Mirrors FrameRowEntry::Fog. FogParam.xy, power, clamp
+static const uint kDCLFWaterFrameFogNearColor = 7;       // Mirrors FrameRowEntry::FogNearColor
+static const uint kDCLFWaterFrameFogFarColor = 8;        // Mirrors FrameRowEntry::FogFarColor
+static const uint kDCLFWaterFrameSsr = 9;                // Mirrors FrameRowEntry::Ssr
+static const uint kDCLFWaterFrameFlowmap = 10;           // Mirrors FrameRowEntry::Flowmap
+static const uint kDCLFWaterFrameUnifiedWaterFlow = 11;  // Mirrors FrameRowEntry::UnifiedWaterFlow
 static const uint kDCLFWaterFlagVertexColors = 0x100;  // Mirrors Port::kWaterFlagVertexColors
 static const uint kDCLFWaterFlagFlowmap = 0x8000;      // Mirrors Port::kWaterFlagFlowmap
 // The material reads the global reflection cube, the frame's kREFLECTIONS at GlobalCubeMapTex.
@@ -238,12 +228,6 @@ static const uint kDCLFWaterFlagGlobalCube = 0x80000000;  // Mirrors WaterScene:
 static const uint kDCLFWaterDescriptorFlowmap = 1u << 9;  // Mirrors Flag::kFlowmap
 
 uint DCLFWaterFrameIndex(uint a_register) { return DCLFFrameRecordWord(kDCLFRecordTextures + 4 * a_register); }
-
-DCLFWaterMaterial DCLFWaterMaterialOf(uint a_object)
-{
-	StructuredBuffer<DCLFWaterMaterial> materials = ResourceDescriptorHeap[DCLFWaterFrameIndex(kDCLFWaterMaterialsRegister)];
-	return materials[DCLFShading[a_object].WaterMaterial];
-}
 
 // The object record's word 4 is the water row (WaterScene::kWaterRecordWord) and word 5 its tag.
 DCLFWaterObject DCLFWaterObjectOf(uint a_object)
@@ -266,8 +250,7 @@ float4x4 DCLFWaterWorld(uint a_object, float3 a_eye)
 		float4(0, 0, 0, 1));
 }
 
-// The frame row's w is the framebuffer range.
-float4 DCLFWaterPosAdjust(uint a_row) { return float4(FrameBuffer::CameraPosAdjust.xyz, DCLFWaterFrameRow(a_row).w); }
+float4 DCLFWaterPosAdjust() { return float4(FrameBuffer::CameraPosAdjust.xyz, DCLFWaterFrameRow(kDCLFWaterFrameRow).x); }
 
 /**
  * As Port::EvaluateObject after Unified Water's rewrite. Unified Water's local scale is the placement's world scale here, because its tiles
@@ -308,13 +291,15 @@ void DCLFWaterPermutation()
 	Permutation::VertexShaderDescriptor = DCLFPermutationVertexDescriptor();
 	Permutation::PixelShaderDescriptor = DCLFPermutationPixelDescriptor();
 #			if defined(SPECULAR)
-	if (DCLFWaterFrameRow(kDCLFWaterFrameFlags).y != 0)
+	if (DCLFWaterFrameRow(kDCLFWaterFrameRow).z != 0)
 		Permutation::PixelShaderDescriptor |= Permutation::WaterFlags::Interior;
 #			endif
 	const uint atlas = DCLFWaterFrameRow(kDCLFWaterFrameFlowmap).w != 0 ? Permutation::ExtraFlags::WaterFlowmapAtlas : 0;
 	Permutation::ExtraShaderDescriptor = (DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 8) & ~Permutation::ExtraFlags::WaterFlowmapAtlas) | atlas;
 	Permutation::ExtraFeatureDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 12);
 }
+
+void DCLFPerMaterialStatics();
 
 DeviceRef DCLFWaterSequence(uint a_instance)
 {
@@ -323,6 +308,7 @@ DeviceRef DCLFWaterSequence(uint a_instance)
 	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
 	DCLFPipelineRowAddress = rows.xy;
 	DCLFMaterialRowAddress = rows.zw;
+	DCLFPerMaterialStatics();
 	DCLFWaterPermutation();
 	return sequence;
 }
@@ -437,6 +423,12 @@ static float4x4 WorldViewProj = float4x4(WaterDraw.VSGeometry[8], WaterDraw.VSGe
 static float3 ObjectUV = WaterDraw.VSGeometry[12].xyz;
 static float4 CellTexCoordOffset = WaterDraw.VSGeometry[13];
 #		else
+// Must match WaterScenePort.cpp's kVSPlaces.
+cbuffer PerMaterial : register(b1)
+{
+	float4 MaterialNormalsScale : packoffset(c0);
+};
+
 static float4 QPosAdjust;
 static float4 VSFogParam;
 static float4 VSFogNearColor;
@@ -452,16 +444,15 @@ static float4 CellTexCoordOffset;
 
 void DCLFWaterVertexStatics()
 {
-	const DCLFWaterMaterial material = DCLFWaterMaterialOf(DCLFObjectIndex);
-	QPosAdjust = DCLFWaterPosAdjust(kDCLFWaterFrameQPosAdjust);
-	VSFogParam = material.VS[0];
-	VSFogNearColor = material.VS[1];
-	VSFogFarColor = material.VS[2];
-	// Moves the captured scroll to the render's game time.
-	const float toPresent = DCLFWaterFrameRow(kDCLFWaterFramePresentation).x;
-	NormalsScroll0 = material.VS[3] + material.ScrollRate[0] * toPresent;
-	NormalsScroll1 = material.VS[4] + material.ScrollRate[1] * toPresent;
-	NormalsScale = material.VS[5];
+	QPosAdjust = DCLFWaterPosAdjust();
+	const float4 fog = DCLFWaterFrameRow(kDCLFWaterFrameFog);
+	VSFogParam = float4(fog.xy, 0, 0);
+	VSFogNearColor = DCLFWaterFrameRow(kDCLFWaterFrameFogNearColor);
+	VSFogFarColor = float4(DCLFWaterFrameRow(kDCLFWaterFrameFogFarColor).xyz, fog.w);
+	const DCLFMaterialFrameRow materialFrame = DCLFMaterialFrame();
+	NormalsScroll0 = materialFrame.Variables[0];
+	NormalsScroll1 = materialFrame.Variables[1];
+	NormalsScale = float4(MaterialNormalsScale.xyz, fog.z);
 	World = DCLFWaterWorld(DCLFObjectIndex, FrameBuffer::CameraPosAdjust.xyz);
 	PreviousWorld = DCLFWaterWorld(DCLFObjectIndex, FrameBuffer::CameraPreviousPosAdjust.xyz);
 	// The engine's WorldViewProj uses the jittered view-projection while TAA jitters (SE 513713).
@@ -821,6 +812,22 @@ Texture2D<float4> RawSSRReflectionTex : register(t75);
 // kREFLECTIONS (WaterDraw.h's kGlobalCubeRegister).
 TextureCube<float4> GlobalCubeMapTex : register(t101);
 
+// Must match WaterScenePort.cpp's kPSPlaces.
+cbuffer PerMaterial : register(b1)
+{
+	float4 MaterialShallowColor : packoffset(c0);
+	float4 MaterialDeepColor : packoffset(c1);
+	float4 MaterialReflectionColor : packoffset(c2);
+	float4 MaterialFresnelRI : packoffset(c3);
+	float4 BlendRadius : packoffset(c4);
+	float4 VarAmounts : packoffset(c5);
+	float4 NormalsAmplitude : packoffset(c6);
+	float3 WaterParams : packoffset(c7);
+	float MaterialFogAmount : packoffset(c7.w);
+	float2 MaterialFogDistances : packoffset(c8);
+	float4 DepthControl : packoffset(c9);
+};
+
 static float4 VPOSOffset;
 static float4 PosAdjust;
 static float4 CameraDataWater;
@@ -831,14 +838,9 @@ static float4 ShallowColor;
 static float4 DeepColor;
 static float4 ReflectionColor;
 static float4 FresnelRI;
-static float4 BlendRadius;
-static float4 VarAmounts;
-static float4 NormalsAmplitude;
-static float4 WaterParams;
 static float4 FogNearColor;
 static float4 FogFarColor;
 static float4 FogParam;
-static float4 DepthControl;
 static float4 SSRParams;
 static float4 SSRParams2;
 
@@ -855,28 +857,24 @@ void DCLFWaterPixelStatics()
 {
 	const uint object = DCLFObjectIndex;
 	VPOSOffset = DCLFWaterFrameRow(kDCLFWaterFrameVposOffset);
-	PosAdjust = DCLFWaterPosAdjust(kDCLFWaterFramePosAdjust);
+	PosAdjust = DCLFWaterPosAdjust();
 	CameraDataWater = DCLFWaterFrameRow(kDCLFWaterFrameCameraData);
 	SunDir = DCLFWaterFrameRow(kDCLFWaterFrameSunDir);
 	SunColor = DCLFWaterFrameRow(kDCLFWaterFrameSunColor);
 
-	const DCLFWaterMaterial material = DCLFWaterMaterialOf(object);
-	ShallowColor = material.PS[0];
-	DeepColor = material.PS[1];
-	// w is the reflection timer at the render's game time.
-	ReflectionColor = float4(material.PS[2].xyz, DCLFWaterFrameRow(kDCLFWaterFrameEye).w);
-	FresnelRI = material.PS[3];
-	BlendRadius = material.PS[4];
-	VarAmounts = material.PS[5];
-	NormalsAmplitude = material.PS[6];
-	WaterParams = material.PS[7];
-	FogNearColor = material.PS[8];
-	FogFarColor = material.PS[9];
-	FogParam = material.PS[10];
-	DepthControl = material.PS[11];
-	// zw is the inverse target size, which the game half does not know.
-	SSRParams = float4(material.PS[12].xy, VPOSOffset.xy);
-	SSRParams2 = material.PS[13];
+	const float4 lighting = DCLFWaterFrameRow(kDCLFWaterFrameLighting);
+	const float4 fog = DCLFWaterFrameRow(kDCLFWaterFrameFog);
+	const float4 ssr = DCLFWaterFrameRow(kDCLFWaterFrameSsr);
+	ShallowColor = MaterialShallowColor * lighting;
+	DeepColor = MaterialDeepColor * lighting;
+	// w is the reflection timer.
+	ReflectionColor = float4(MaterialReflectionColor.xyz * lighting.xyz, DCLFWaterFrameRow(kDCLFWaterFrameRow).y);
+	FresnelRI = float4(MaterialFresnelRI.x, fog.z, MaterialFresnelRI.zw);
+	FogNearColor = float4(DCLFWaterFrameRow(kDCLFWaterFrameFogNearColor).xyz, MaterialFogAmount);
+	FogFarColor = float4(DCLFWaterFrameRow(kDCLFWaterFrameFogFarColor).xyz, fog.w);
+	FogParam = float4(fog.xy, MaterialFogDistances);
+	SSRParams = float4(ssr.xy, VPOSOffset.xy);
+	SSRParams2 = float4(ssr.z, 0, 0, 0);
 
 	// The engine's TextureProj is the transpose of texture space times world-view-projection, with the world relative to the eye.
 	const float4x4 textureSpace = float4x4(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);

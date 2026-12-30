@@ -23,8 +23,8 @@ material or skin can be freed by the engine at any time outside its own writers.
   frame's start or at the frame values' input point (`FrameValues::TakeRootViews`), where none of its writers runs.
   Today: fade and tree seeds, the fade amounts of the player's two roots (camera mods store them),
   the materials and properties a setter's hook named (`MaterialWrites::ReadAfterSetters`: a plugin may store into them after the
-  call), first-person root views, the shading derives' fade-node copies, the
-  water materials' kick, and the pointers plugins swap without a writer (`MeshReleaseWatch::CheckHolders`: RaceMenu stores skin
+  call), first-person root views, the shading derives' fade-node copies,
+  and the pointers plugins swap without a writer (`MeshReleaseWatch::CheckHolders`: RaceMenu stores skin
   partitions only on the main thread, so the sampling job names the items holding a watched copy's source; XPMF swaps a shape's
   mesh and releases the old one, so the scene lane names the shapes whose records have it).
 - **After a plugin's own call.** A plugin that goes on storing into a material with no engine call can be read when its update returns, if

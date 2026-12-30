@@ -212,12 +212,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The water shader (GetRenderPasses' pass shader).
 		constexpr Engine::Offset kWaterShader{ { 415108 }, { 528163 } };
 
-		/** @brief Writes a port row group into latch rows: the floats the port wrote, zero elsewhere. */
+		/** @brief Writes a port row group into latch rows. */
 		template <std::size_t N>
 		void PutRows(const std::array<Water::Port::Row, N>& a_rows, float (*a_out)[4])
 		{
 			for (std::size_t r = 0; r < N; ++r)
-				std::ranges::copy(a_rows[r].OrZero(), a_out[r]);
+				std::ranges::copy(a_rows[r], a_out[r]);
 		}
 	}
 

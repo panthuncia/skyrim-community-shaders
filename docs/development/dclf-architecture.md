@@ -398,9 +398,10 @@ another thread can still capture the child in between.
 
 ### Texture transforms and frame variables
 
-Some material values move every frame: the texture offset of scrolling water, or the colours that effect controllers animate. They change no record and no material row. FrameValues sends them in a
+Some material values move every frame: the texture offset of a waterfall, the scroll of water's normal maps, or the colours that effect controllers animate. They change no record and no material row. FrameValues sends them in a
 row set of their own (t100), one row a material slot: the texture transform, then the port's frame variables. A draw's material row holds its slot, and the shader reads both rows
-(`DCLFMaterialFrame`). The payload lists what each slot reads, so an upload never gives a slot's draws the values of another material.
+(`DCLFMaterialFrame`). The payload lists what each slot reads, so an upload never gives a slot's draws the values of another material. A port marks
+a variable that scrolls (`wraps`), so its loop back to zero blends like any other step.
 
 The game half keeps the texture transforms between updates and reads again only the materials that were written, and those that still move
 (`TexcoordFollow.h`, over `SceneRenderer/Gpu/TexcoordRecords.h`). The kept shadow rows follow the same records. The frame variables are read in every update, because other plugins store an effect's colour

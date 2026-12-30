@@ -63,7 +63,7 @@ SCENE_SHADERS = {"Lighting.hlsl", "Effect.hlsl", "Water.hlsl", "RunGrass.hlsl", 
 PULLED = [*SCENE, "DCLF_PULLED=1"]
 PULLED_SHADERS = {"RunGrass.hlsl", "DistantTree.hlsl"}
 BOTH_FORMS_SHADERS = {"Lighting.hlsl", "Effect.hlsl", "Water.hlsl", "Particle.hlsl"}
-REWRITE_ONLY_SHADERS = {"Lighting.hlsl", "Effect.hlsl"}
+REWRITE_ONLY_SHADERS = {"Lighting.hlsl", "Effect.hlsl", "Water.hlsl"}
 
 SUFFIX_STAGES = [(".cs.hlsl", "cs"), ("CS.hlsl", "cs"), (".ps.hlsl", "ps"), ("PS.hlsl", "ps"), (".vs.hlsl", "vs"), ("VS.hlsl", "vs")]
 
@@ -330,7 +330,7 @@ def main():
     if not tools["shader_check"]:
         print("driver hazards: NOT CHECKED, build/shader-check/shader-check.exe is not built (tools/shader-check/CMakeLists.txt)")
     if "game" in sets and not rewrites:
-        print("pulled Lighting and Effect: NOT CHECKED, build/pulled-source/pulled-source.exe is not built (tools/pulled-source/CMakeLists.txt)")
+        print("pulled Lighting, Effect and Water: NOT CHECKED, build/pulled-source/pulled-source.exe is not built (tools/pulled-source/CMakeLists.txt)")
     return 1 if failed or unlisted else 0
 
 

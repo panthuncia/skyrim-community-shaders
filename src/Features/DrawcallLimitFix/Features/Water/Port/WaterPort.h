@@ -14,7 +14,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <string_view>
 
 namespace DCLF::Features::Water::Port
 {
@@ -41,84 +40,13 @@ namespace DCLF::Features::Water::Port
 		inline constexpr Engine::Offset kReflectionTimer{ { 390953 }, { 513213 } };     // float: SetupMaterial's ReflectionColor.w
 	}
 
-	// The engine's variable indices in the bound shader's constant table (VS at +0x50 + i, PS at +0x40 + i).
-	enum class VsVariable : std::uint8_t
-	{
-		WorldViewProj,
-		World,
-		PreviousWorld,
-		QPosAdjust,
-		ObjectUV,
-		NormalsScroll0,
-		NormalsScroll1,
-		NormalsScale,
-		VSFogParam,
-		VSFogNearColor,
-		VSFogFarColor,
-		CellTexCoordOffset,
-		Count
-	};
-
-	enum class PsVariable : std::uint8_t
-	{
-		TextureProj,
-		ShallowColor,
-		DeepColor,
-		ReflectionColor,
-		FresnelRI,
-		BlendRadius,
-		PosAdjust,
-		ReflectPlane,
-		CameraDataWater,
-		ProjData,
-		VarAmounts,
-		FogParam,
-		FogNearColor,
-		FogFarColor,
-		SunDir,
-		SunColor,
-		NumLights,  // not in Water.hlsl: its placement is row 0, so the engine's write lands on PS b2's first float
-		LightPos,
-		LightColor,
-		WaterParams,
-		DepthControl,
-		SSRParams,
-		SSRParams2,
-		NormalsAmplitude,
-		VPOSOffset,
-		Count
-	};
-
-	/** @brief Where a variable sits in Water.hlsl's packoffsets. */
-	struct Placement
-	{
-		std::string_view name;
-		std::uint8_t group = 0;
-		std::uint8_t row = 0;
-		std::uint8_t rows = 0;
-		bool present = true;  // false: the shader has no such variable
-	};
-	const Placement& PlacementOf(VsVariable a_variable);
-	const Placement& PlacementOf(PsVariable a_variable);
-
-	/** @brief One float4 row as the engine writes it, with a bit per written component. A draw reads an unwritten one as zero. */
-	struct Row
-	{
-		std::array<float, 4> v{};
-		std::uint8_t written = 0;
-
-		std::array<float, 4> OrZero() const
-		{
-			std::array<float, 4> out{};
-			for (std::size_t c = 0; c < out.size(); ++c)
-				out[c] = ((written >> c) & 1u) ? v[c] : 0.0f;
-			return out;
-		}
-	};
+	/** @brief One float4 row as the engine writes it. A component it leaves out is zero. */
+	using Row = std::array<float, 4>;
 
 	/** @brief SetupTechnique's switch: the raw descriptor of a pass id. */
 	std::uint32_t RawDescriptor(std::uint32_t a_passEnum);
-	/** @brief The per-frame state the setup functions read (CaptureFrame, CaptureGameFrame). */
+
+	/** @brief The per-frame state the setup functions read (CaptureFrame). */
 	struct FrameInputs
 	{
 		std::uint32_t frame = 0;
@@ -185,26 +113,33 @@ namespace DCLF::Features::Water::Port
 	/** @brief Render thread. Without a snapshot the water system is off in it, so no water is drawn. */
 	FrameInputs CaptureFrame();
 
-	/** @brief Game thread: for the material rows. The camera and target size stay zero, since the render side owns them. */
-	FrameInputs CaptureGameFrame();
-
 	struct TechniqueRows
 	{
-		Row qPosAdjust;                                           // VS b0 c0
-		Row vposOffset, posAdjust, cameraData, sunDir, sunColor;  // PS b0 c0-c4. VPOSOffset only with the Depth bit
+		Row qPosAdjust{};                                                   // VS b0 c0
+		Row vposOffset{}, posAdjust{}, cameraData{}, sunDir{}, sunColor{};  // PS b0 c0-c4. VPOSOffset only with the Depth bit
 	};
 	TechniqueRows EvaluateTechnique(std::uint32_t a_descriptor, const FrameInputs& a_frame);
 
 	/** @brief What SetupMaterial reads of BSWaterShaderMaterial. */
 	inline constexpr std::size_t kMaterialBytes = 0x180;
+	inline constexpr std::uint16_t kMaterialNormalScroll = 0x100;  // NormalsScroll0, then NormalsScroll1
 	using MaterialBytes = std::span<const std::byte, kMaterialBytes>;
 	MaterialBytes BytesOf(const RE::BSWaterShaderMaterial& a_material);
+
+	/** @brief The frame's part of SetupMaterial's rows. */
+	struct MaterialFrameRows
+	{
+		Row fog{};       // FogParam.xy, the fog's power and its clamp
+		Row lighting{};  // multiplies the three water colours. Linear Lighting converts both to its working space
+		Row ssr{};       // SSRParams.xy and SSRParams2.x
+	};
+	MaterialFrameRows EvaluateMaterialFrame(const FrameInputs& a_frame);
 
 	/** @brief SetupMaterial's rows with Linear Lighting's colour rewrite. Fog, water lighting, the timer and SSR come from the frame. */
 	struct MaterialRow
 	{
-		std::array<Row, 6> vs;   // VSFogParam, VSFogNearColor, VSFogFarColor, NormalsScroll0, NormalsScroll1, NormalsScale
-		std::array<Row, 14> ps;  // Water.hlsl's PS b1 rows c0-c13
+		std::array<Row, 6> vs{};   // VSFogParam, VSFogNearColor, VSFogFarColor, NormalsScroll0, NormalsScroll1, NormalsScale
+		std::array<Row, 14> ps{};  // Water.hlsl's PS b1 rows c0-c13
 	};
 	MaterialRow EvaluateMaterial(MaterialBytes a_material, const FrameInputs& a_frame);
 
@@ -224,8 +159,8 @@ namespace DCLF::Features::Water::Port
 	/** @brief ObjectUV and CellTexCoordOffset (VS b2 c12, c13), after Unified Water's rewrite. */
 	struct ObjectRow
 	{
-		Row objectUV;
-		Row cellTexCoordOffset;             // written only with the Flowmap bit; the displacement mesh's (Wading) is the frame's
+		Row objectUV{};
+		Row cellTexCoordOffset{};           // written only with the Flowmap bit; the displacement mesh's (Wading) is the frame's
 		std::int32_t flowX = 0, flowY = 0;  // what the property holds after Unified Water's hook
 		std::int32_t cellX = 0, cellY = 0;
 	};
@@ -240,22 +175,22 @@ namespace DCLF::Features::Water::Port
 	/** @brief SetupGeometry's object-by-frame rows. */
 	struct GeometryRows
 	{
-		std::array<Row, 4> world, previousWorld, worldViewProj;
-		std::array<Row, 4> textureProj;  // includes the object's world
-		Row reflectPlane;                // xyz the property's plane, w its distance to the eye
-		Row projData;                    // a frame value: the projection's [0][0] and [1][1]
+		std::array<Row, 4> world{}, previousWorld{}, worldViewProj{};
+		std::array<Row, 4> textureProj{};  // includes the object's world
+		Row reflectPlane{};                // xyz the property's plane, w its distance to the eye
+		Row projData{};                    // a frame value: the projection's [0][0] and [1][1]
 	};
 	GeometryRows EvaluateGeometry(const ObjectInputs& a_object, const FrameInputs& a_frame);
 
-	/** @brief The six groups (Water.h, kGroupRows), each row at its PlacementOf. */
+	/** @brief The six groups (Water.h, kGroupRows), each row at Water.hlsl's packoffset. */
 	struct Constants
 	{
-		std::array<Row, kGroupRows[0]> vsTechnique;
-		std::array<Row, kGroupRows[1]> vsMaterial;
-		std::array<Row, kGroupRows[2]> vsGeometry;
-		std::array<Row, kGroupRows[3]> psTechnique;
-		std::array<Row, kGroupRows[4]> psMaterial;
-		std::array<Row, kGroupRows[5]> psGeometry;
+		std::array<Row, kGroupRows[0]> vsTechnique{};
+		std::array<Row, kGroupRows[1]> vsMaterial{};
+		std::array<Row, kGroupRows[2]> vsGeometry{};
+		std::array<Row, kGroupRows[3]> psTechnique{};
+		std::array<Row, kGroupRows[4]> psMaterial{};
+		std::array<Row, kGroupRows[5]> psGeometry{};
 	};
 	Constants Assemble(const TechniqueRows& a_technique, const MaterialRow& a_material, const ObjectRow& a_object, const GeometryRows& a_geometry);
 

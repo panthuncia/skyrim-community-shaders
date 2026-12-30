@@ -3,6 +3,7 @@
 // BSWaterShader::SetupTechnique 107362 and SetupGeometry 107365, which also binds the textures.
 
 #include "Features/DrawcallLimitFix/Features/Water/WaterNative.h"
+#include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
 #include "Features/DrawcallLimitFix/Features/Water/Port/WadingStamps.h"
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
 #include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
@@ -60,7 +61,7 @@ namespace DCLF::Features::Water::Native
 		void PutRows(const std::array<Port::Row, N>& a_rows, float (*a_out)[4])
 		{
 			for (std::size_t r = 0; r < N; ++r)
-				std::ranges::copy(a_rows[r].OrZero(), a_out[r]);
+				std::ranges::copy(a_rows[r], a_out[r]);
 		}
 
 		/** @brief What decides a draw's program and key. */
@@ -526,6 +527,7 @@ namespace DCLF::Features::Water::Native
 			static TrackedByClaim byClaim;
 			byClaim.Update(std::move(claims));
 			CS_ENGINE_READ_MARK(Scene);
+			Trace::OnKick(byClaim.drawn);
 			const auto* worldRoot = static_cast<const RE::NiAVObject*>(CS_ENGINE_READ(Data, RE::Main::WorldRootNode()));
 			static ReachedMemo reached;
 			reached.Clear(worldRoot, byClaim.claims);

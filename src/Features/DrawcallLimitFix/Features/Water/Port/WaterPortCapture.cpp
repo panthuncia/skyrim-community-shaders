@@ -138,15 +138,6 @@ namespace DCLF::Features::Water::Port
 		f.unifiedWater = { uw.active, uw.width, uw.height, uw.offsetX, uw.offsetY };
 	}
 
-	namespace
-	{
-		void ReadHooks(FrameInputs& f)
-		{
-			f.linearLighting = globals::features::linearLighting.IsLinearLightingActive();
-			f.mapMenuOpen = globals::state && globals::state->isMapMenuOpen;
-		}
-	}
-
 	void CaptureGame(Snapshot::Builder& a_builder)
 	{
 		GameBlock block;
@@ -187,20 +178,8 @@ namespace DCLF::Features::Water::Port
 		f.renderHeight = shapes.colours[RE::RENDER_TARGET::kMAIN].height;
 		f.eyePosition = f.posAdjust;
 		f.rawWater = ::RenderGraph::Engine::Native::WorldPass::RawWater();
-		ReadHooks(f);
-		return f;
-	}
-
-	FrameInputs CaptureGameFrame()
-	{
-		// Nothing here may read the render side, which renders snapshots of its own meanwhile.
-		const auto& building = Snapshot::Building();
-		const auto* block = building ? building->Block<GameBlock>() : nullptr;
-		FrameInputs f = block ? block->inputs : FrameInputs{};
-		if (!block)
-			ReadGame(f);
-		f.frame = globals::state ? globals::state->frameCount : 0;
-		ReadHooks(f);
+		f.linearLighting = globals::features::linearLighting.IsLinearLightingActive();
+		f.mapMenuOpen = globals::state && globals::state->isMapMenuOpen;
 		return f;
 	}
 

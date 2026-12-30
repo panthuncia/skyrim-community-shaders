@@ -24,8 +24,6 @@ namespace DCLF::Features::Water::WaterScene
 	/** @brief The water port's material kind. */
 	inline constexpr std::uint8_t kMaterialKindWater = 2;
 
-	/** @brief t58: a WaterMaterialRow per water material, named by the shading row's WaterMaterial. */
-	inline constexpr std::uint32_t kMaterialPoolRegister = 58;
 	/** @brief t59: one WaterFrameRow. */
 	inline constexpr std::uint32_t kFrameRowRegister = 59;
 	/**
@@ -63,38 +61,25 @@ namespace DCLF::Features::Water::WaterScene
 		std::int32_t cellX = 0, cellY = 0, flowX = 0, flowY = 0;  // as the property holds them
 		std::array<float, 4> plane{};
 		std::uint32_t waterFlags = 0;  // +0x88 without kUnderwater
-		std::uint32_t unused = 0;      // Water.hlsl's row still names it
-		std::uint32_t generation = 0;  // the row's listing, also its tag in the record
-		std::uint32_t padding = 0;
+		std::uint32_t padding[3]{};
 	};
 	static_assert(sizeof(WaterObjectRow) == 48);
-
-	/**
-	 * @brief Port::MaterialRow's values, unwritten components zero, and the normal scroll's rate. The draw adds the rate times the frame row's
-	 * Presentation.x, so the scroll is taken at the render's game time.
-	 */
-	struct WaterMaterialRow
-	{
-		std::array<std::array<float, 4>, 6> vs{};          // VS b1 c0-c5
-		std::array<std::array<float, 4>, 14> ps{};         // PS b1 c0-c13
-		std::array<std::array<float, 4>, 2> scrollRate{};  // NormalsScroll0 and 1's change a game second over the last capture
-	};
-	static_assert(sizeof(WaterMaterialRow) == 352);
 
 	/** @brief Water.hlsl's kDCLFWaterFrame* places. */
 	enum class FrameRowEntry : std::uint32_t
 	{
-		QPosAdjust,        // VS b0 c0 (Port::TechniqueRows)
+		Frame,             // x the framebuffer range, y the reflection timer at the render's game time, z 1 in an interior
 		VposOffset,        // PS b0 c0, as with the Depth bit
-		PosAdjust,         // PS b0 c1
 		CameraData,        // PS b0 c2
 		SunDir,            // PS b0 c3
 		SunColor,          // PS b0 c4
-		Eye,               // the main accumulator's eye position, w the reflection timer at the render's game time
+		Lighting,          // Port::MaterialFrameRows, as Fog and Ssr
+		Fog,               // FogParam.xy, power, clamp
+		FogNearColor,      // rgb
+		FogFarColor,       // rgb
+		Ssr,               // SSRParams.xy, SSRParams2.x
 		Flowmap,           // the flowmap size and the mesh flow cell offset as the engine holds them, w Unified Water's rewrite on
 		UnifiedWaterFlow,  // Unified Water's flowmap width, height and offsets
-		Flags,             // 1 or 0: camera under water, interior, kRAW_WATER target, Linear Lighting
-		Presentation,      // x the game seconds from the ticket to the render's presentation time (0 or less); yzw 0
 		Count
 	};
 	inline constexpr std::uint32_t kFrameRows = static_cast<std::uint32_t>(FrameRowEntry::Count);

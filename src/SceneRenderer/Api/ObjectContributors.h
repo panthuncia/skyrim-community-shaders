@@ -253,6 +253,7 @@ namespace SceneRenderer::Api
 	 * @brief A record variable read from the live material each frame, like TexcoordOffset. Writes that touch only bytes [first, end)
 	 * need no record rewrite. `alternate` applies under a pass descriptor with any of alternateBits. A workingColour variable's rgb is
 	 * converted by Linear Lighting to its working space, except under a pass descriptor with any of workingColourExceptBits.
+	 * The components of one that `wraps` repeat every whole unit, so a scroll's loop back is no jump.
 	 */
 	struct MaterialFrameVariable
 	{
@@ -264,6 +265,7 @@ namespace SceneRenderer::Api
 		std::array<MaterialFrameComponent, 4> alternate{};
 		bool workingColour = false;
 		std::uint32_t workingColourExceptBits = 0;
+		bool wraps = false;
 
 		/**
 		 * @brief The value under a pass descriptor. a_read returns the material's float at an offset, and a_toWorking converts an rgb in

@@ -60,7 +60,7 @@ namespace DCLF::Features::Water::Trace
 			std::int64_t at = 0;
 			double gameTime = 0.0, clock = 0.0;
 			float timer = 0.0f;
-			std::uint32_t materials = 0, moved = 0;  // the pool's materials, and those whose scroll changed since the last kick
+			std::uint32_t materials = 0, moved = 0;  // the drawn materials, and those whose scroll changed since the last kick
 		};
 
 		struct RenderRow
@@ -68,7 +68,7 @@ namespace DCLF::Features::Water::Trace
 			std::int64_t at = 0;
 			std::uint64_t snapshot = 0;
 			double gameTime = 0.0;
-			float timer = 0.0f, toPresent = 0.0f;
+			float timer = 0.0f;
 			bool active = false;
 		};
 
@@ -89,7 +89,9 @@ namespace DCLF::Features::Water::Trace
 
 		struct MaterialRecord
 		{
-			std::uint32_t row = 0, members = 0, flowMembers = 0, tileMembers = 0;
+			std::uint32_t row = 0;                       // in the order the window saw them
+			std::uint32_t members = 0, flowMembers = 0;  // the drawn objects that use it, and those of them with a flow map
+			std::uint32_t tileMembers = 0;               // and those under the LOD water root: Unified Water's distant tiles
 			Changes engine, produced;
 			Scroll first{};
 			std::uint32_t entryKicks = 0;  // kicks at which a normals entry pointed at this material
@@ -110,7 +112,6 @@ namespace DCLF::Features::Water::Trace
 			std::vector<KickRow> kicks;
 			std::vector<RenderRow> renders;
 			std::unordered_map<const void*, MaterialRecord> materials;
-			std::unordered_map<std::uint32_t, const void*> byRow;
 			std::uint64_t dropped = 0;
 			std::string flow;
 		};
@@ -143,6 +144,38 @@ namespace DCLF::Features::Water::Trace
 				out.enabled = a_system->enabled;
 				out.skipNext = a_system->skipNextUpdate;
 				out.lastUpdateFrame = a_system->lastUpdateFrame;
+			}
+			return out;
+		}
+
+		/** @brief A material the drawn water uses, read inside OnKick only. */
+		struct KickMaterial
+		{
+			std::uint32_t members = 0, flowMembers = 0, tileMembers = 0;
+			Scroll scroll{};
+		};
+
+		/** @brief Game thread. */
+		std::unordered_map<const RE::BSWaterShaderMaterial*, KickMaterial> MaterialsOf(std::span<const void* const> a_drawn, const RE::NiAVObject* a_lodRoot)
+		{
+			std::unordered_map<const RE::BSWaterShaderMaterial*, KickMaterial> out;
+			for (const void* entry : a_drawn) {
+				const auto* geometry = static_cast<const RE::BSGeometry*>(entry);  // lifetime-ok: tracked shapes are alive
+				const auto* base = geometry->GetGeometryRuntimeData().shaderProperty.get();
+				if (!base || base->GetRTTI() != globals::rtti::BSWaterShaderPropertyRTTI.get() || !base->material)
+					continue;
+				const auto* property = static_cast<const RE::BSWaterShaderProperty*>(base);                // lifetime-ok: the live geometry's own
+				const auto* material = static_cast<const RE::BSWaterShaderMaterial*>(property->material);  // lifetime-ok: the property holds it
+				auto& kick = out[material];
+				if (!kick.members++)
+					std::memcpy(&kick.scroll, Port::BytesOf(*material).data() + Port::kMaterialNormalScroll, sizeof(kick.scroll));
+				if (property->waterFlags.any(RE::BSWaterShaderProperty::WaterFlag::kEnableFlowmap))
+					++kick.flowMembers;
+				for (const RE::NiAVObject* at = geometry; at && a_lodRoot; at = at->parent)  // lifetime-ok: the main thread, on a live geometry
+					if (at == a_lodRoot) {
+						++kick.tileMembers;
+						break;
+					}
 			}
 			return out;
 		}
@@ -237,7 +270,6 @@ namespace DCLF::Features::Water::Trace
 		state.kicks.reserve(1024);
 		state.renders.reserve(4096);
 		state.materials.clear();
-		state.byRow.clear();
 		state.dropped = 0;
 		state.flow.clear();
 		state.start = Util::ClockNs();
@@ -279,10 +311,15 @@ namespace DCLF::Features::Water::Trace
 			Add(state, state.updates, row);
 	}
 
-	void OnKick(double a_gameTime, float a_timer, std::span<const KickMaterial> a_materials)
+	void OnKick(std::span<const void* const> a_drawn)
 	{
 		if (!Active())
 			return;
+		const auto& building = Snapshot::Building();
+		const auto* game = building ? building->Block<Port::GameBlock>() : nullptr;
+		if (!game)
+			return;
+		const auto materials = MaterialsOf(a_drawn, game->inputs.waterLodRoot);
 		struct Entry
 		{
 			std::uint32_t form = 0;
@@ -314,32 +351,32 @@ namespace DCLF::Features::Water::Trace
 			state.flow = FlowText();
 		KickRow row;
 		row.at = Util::ClockNs();
-		row.gameTime = a_gameTime;
+		row.gameTime = building->gameTime;
 		row.clock = WaterClock();
-		row.timer = a_timer;
-		row.materials = static_cast<std::uint32_t>(a_materials.size());
-		state.byRow.clear();
-		for (const auto& kick : a_materials) {
-			if (!state.materials.contains(kick.material) && state.materials.size() >= kMaxMaterials) {
+		row.timer = game->inputs.timer;
+		row.materials = static_cast<std::uint32_t>(materials.size());
+		for (const auto& [pointer, kick] : materials) {
+			const bool added = !state.materials.contains(pointer);
+			if (added && state.materials.size() >= kMaxMaterials) {
 				++state.dropped;
 				continue;
 			}
-			auto& record = state.materials[kick.material];
-			state.byRow[kick.row] = kick.material;
-			record.row = kick.row;
+			auto& record = state.materials[pointer];
+			if (added)
+				record.row = static_cast<std::uint32_t>(state.materials.size());
 			record.members = std::max(record.members, kick.members);
 			record.flowMembers = std::max(record.flowMembers, kick.flowMembers);
 			record.tileMembers = std::max(record.tileMembers, kick.tileMembers);
 			if (!record.engine.seen)
 				record.first = kick.scroll;
 			row.moved += record.engine.Add(kick.scroll) ? 1u : 0u;
-			if (const auto found = entries.find(kick.material); found != entries.end()) {
+			if (const auto found = entries.find(pointer); found != entries.end()) {
 				++record.entryKicks;
 				record.form = found->second.form;
 				record.speeds = found->second.speeds;
 				record.texturesPending = found->second.pending;
 			}
-			const auto& material = *kick.material;
+			const auto& material = *pointer;
 			std::ranges::copy(material.amplitudeA, record.amplitudes.begin());
 			const RE::NiSourceTexture* textures[] = { material.normalTexture1.get(), material.normalTexture2.get(), material.normalTexture3.get(),
 				material.normalTexture4.get() };
@@ -350,20 +387,17 @@ namespace DCLF::Features::Water::Trace
 		Add(state, state.kicks, row);
 	}
 
-	void OnProduced(std::uint32_t a_row, const Scroll& a_scroll)
+	void OnProduced(const void* a_material, const Scroll& a_scroll)
 	{
 		if (!Active())
 			return;
 		auto& state = Get();
 		std::scoped_lock lock(state.mutex);
-		const auto found = state.byRow.find(a_row);
-		if (found == state.byRow.end())
-			return;
-		if (const auto record = state.materials.find(found->second); record != state.materials.end())
+		if (const auto record = state.materials.find(a_material); record != state.materials.end())
 			record->second.produced.Add(a_scroll);
 	}
 
-	void OnRender(float a_timer, float a_toPresent)
+	void OnRender(float a_timer)
 	{
 		if (!Active())
 			return;
@@ -373,7 +407,6 @@ namespace DCLF::Features::Water::Trace
 		row.snapshot = Snapshot::CurrentId();
 		row.gameTime = clock.gameTime;
 		row.timer = a_timer;
-		row.toPresent = a_toPresent;
 		row.active = clock.active;
 		auto& state = Get();
 		std::scoped_lock lock(state.mutex);
@@ -419,9 +452,9 @@ namespace DCLF::Features::Water::Trace
 		for (const auto& k : state.kicks)
 			kicks += fmt::format("{:.3f},{:.6f},{:.6f},{:.6f},{},{}\n", ms(k.at), k.gameTime, k.clock, k.timer, k.materials, k.moved);
 
-		std::string renders = "ms,snapshot,presentation_active,game_time_s,to_present_s,reflection_timer\n";
+		std::string renders = "ms,snapshot,presentation_active,game_time_s,reflection_timer\n";
 		for (const auto& r : state.renders)
-			renders += fmt::format("{:.3f},{},{:d},{:.6f},{:.6f},{:.6f}\n", ms(r.at), r.snapshot, r.active, r.gameTime, r.toPresent, r.timer);
+			renders += fmt::format("{:.3f},{},{:d},{:.6f},{:.6f}\n", ms(r.at), r.snapshot, r.active, r.gameTime, r.timer);
 
 		const auto gameTime = RunOf(state.kicks, [](const KickRow& a_row) { return a_row.gameTime; });
 		const auto clock = RunOf(state.kicks, [](const KickRow& a_row) { return a_row.clock; });
