@@ -517,8 +517,6 @@ namespace SceneRenderer
 
 	void FrameDriver::BeginFrame()
 	{
-		// The live-read detector counts any engine read here.
-		const Snapshot::EngineReads::FrameStartScope frameStartReads;
 		const auto& t = *ticket;
 		const bool first = !t.rendered.exchange(true, std::memory_order_acq_rel);
 		// A ticket's fragment can be held for a revision still in preparation, or dropped. The render then draws the scene adopted before.

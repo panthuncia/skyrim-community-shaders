@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-check-engine-reads.py: keep reads of engine memory where the live-read detector sees them.
+check-engine-reads.py: keep reads of engine memory where the thread check sees them.
 
 Native runs the game update and the render half on two threads, so a render-side read of memory the game writes is a race.
-CS_ENGINE_READ (src/Snapshot/EngineReads.h) counts a read at its call site and development builds check it against the thread
-that makes it. A raw read is invisible to both. This check counts, per file, the raw ways into engine memory:
+CS_ENGINE_READ (src/Snapshot/EngineReads.h) marks a read at its call site, and development builds check the thread that makes
+it. A raw read is invisible to that. This check counts, per file, the raw ways into engine memory:
 
   - Global<T>(...) of an address, an engine singleton's GetSingleton(), RE::Main::WorldRootCamera(), and globals::game::<pointer>
   - Field<T>(...), a read at an offset
@@ -13,7 +13,7 @@ unless the read is:
 
   1. inside the arguments of CS_ENGINE_READ(...), or
   2. in a block, or below one, that has a CS_ENGINE_READ_MARK, a CaptureScope or a ThreadSide::ExpectGame (for Field<T> also a
-     CS_ENGINE_READ, which counted the read of its base), or
+     CS_ENGINE_READ, which checked the read of its base), or
   3. on a line marked `// engine-read: <reason>`.
 
 What the tree still has is in tools/engine-reads-baseline.json. A file's count may only fall.

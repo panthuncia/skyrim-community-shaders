@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 /**
 * @brief The engine-render detector: counts each engine render function the frame still calls, per call site and frame kind. A counted
 * site is a CALL inside an engine function, retargeted to a stub that counts and jumps on to the call's old target, so it chains onto a
@@ -10,6 +12,9 @@
 */
 namespace EngineZones
 {
+	/** @brief Renderer::Begin, before the frame's work, on the thread that renders. a_kind is RenderGraph::Frame::Kind. */
+	void BeginFrame(std::uint8_t a_kind) noexcept;
+
 	/** @brief Installs the sites when asked for, and registers the exit report. Call after every other hook is installed. */
 	void Install();
 

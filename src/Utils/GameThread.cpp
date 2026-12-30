@@ -6,7 +6,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/RenderThread.h"
-#include "Snapshot/EngineReads.h"
 #include "Testing/Testing.h"
 
 #include <array>
@@ -45,6 +44,7 @@ namespace GameThread
 		std::atomic<std::uint64_t> g_besideJobsQueued{ 0 };  // writes a BesideJobsScope queued, for the test report
 		thread_local std::uint32_t t_taskDepth = 0;
 		thread_local std::uint32_t t_besideJobsDepth = 0;
+		thread_local std::uint32_t t_uiFrameDepth = 0;
 
 		/** @brief Whether this thread is running a queued task now. */
 		bool InTask() noexcept
@@ -119,17 +119,17 @@ namespace GameThread
 
 	UiFrameScope::UiFrameScope() noexcept
 	{
-		Snapshot::EngineReads::EnterUiFrame();
+		++t_uiFrameDepth;
 	}
 
 	UiFrameScope::~UiFrameScope()
 	{
-		Snapshot::EngineReads::LeaveUiFrame();
+		--t_uiFrameDepth;
 	}
 
 	bool InUiFrame() noexcept
 	{
-		return Snapshot::EngineReads::InUiFrame();
+		return t_uiFrameDepth != 0;
 	}
 
 	void ExpectWritable(std::string_view a_what)

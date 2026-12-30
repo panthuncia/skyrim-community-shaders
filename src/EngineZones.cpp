@@ -5,6 +5,8 @@
 // Release builds compile the detector out.
 namespace EngineZones
 {
+	void BeginFrame(std::uint8_t) noexcept {}
+
 	void Install() {}
 
 	void Report(const char*) {}
@@ -44,7 +46,16 @@ namespace EngineZones
 {
 	namespace
 	{
-		namespace Reads = Snapshot::EngineReads;
+		/** @brief RenderGraph::Frame::Kind's values, and their names in the report. */
+		constexpr std::uint32_t kKinds = static_cast<std::uint32_t>(RenderGraph::Frame::Kind::Count);
+		constexpr std::array<const char*, kKinds> kKindKeys{ "world", "frozen_world", "main_menu", "loading", "bink" };
+
+		/** @brief Whether the tables are logged. */
+		bool Logging()
+		{
+			static const bool on = Switches::On("CS_SNAPSHOT_DETECT");
+			return on;
+		}
 
 		enum class Role : std::uint8_t
 		{
@@ -496,20 +507,21 @@ namespace EngineZones
 			std::uint64_t frames = 0, calls = 0, max = 0, withCalls = 0;
 		};
 
-		std::array<std::array<std::atomic<std::uint64_t>, Reads::kKinds>, kCount> g_entries{};
+		std::array<std::array<std::atomic<std::uint64_t>, kKinds>, kCount> g_entries{};
 		std::array<bool, kCount> g_hooked{};             // the call already went to a hook outside the engine's code
 		std::array<std::uintptr_t, kCount> g_sources{};  // each counted CALL's address
 		std::array<std::uintptr_t, kCount> g_targets{};  // each counted CALL's original target
 		std::atomic<std::uint32_t> g_wrappedCount{ 0 };
 		std::atomic<bool> g_installed{ false };
 		const char* g_unsupported = "";
+		// The current frame's, which the stubs read. Before the first Begin the driver describes a main-menu frame.
+		std::atomic<std::uint8_t> g_kind{ static_cast<std::uint8_t>(RenderGraph::Frame::Kind::MainMenu) };
 		// Render-function entries since the last Begin, and per frame kind the frames' totals. Begin's thread only.
 		std::atomic<std::uint64_t> g_frameCalls{ 0 };
-		// Read by the producer sites' stubs: 1 while producers count as render calls. OnFrame sets it.
+		// Read by the producer sites' stubs: 1 while producers count as render calls. BeginFrame sets it.
 		std::atomic<std::uint8_t> g_producersRender{ 1 };
-		std::array<FrameStats, Reads::kKinds> g_frameStats{};
+		std::array<FrameStats, kKinds> g_frameStats{};
 		bool g_frameBegun = false;
-		using Reads::kKindKeys;
 
 		static_assert(sizeof(std::atomic<std::uint64_t>) == 8 && sizeof(std::atomic<std::uint8_t>) == 1, "the stubs address the counters directly");
 
@@ -583,7 +595,7 @@ namespace EngineZones
 		{
 			a_code.Put({ 0x50, 0x51 });  // push rax; push rcx
 			// The current frame kind.
-			a_code.MovRaxImm(reinterpret_cast<std::uintptr_t>(Reads::CurrentKindAddress()));
+			a_code.MovRaxImm(reinterpret_cast<std::uintptr_t>(&g_kind));
 			a_code.Put({ 0x0F, 0xB6, 0x00 });  // movzx eax, byte ptr [rax]
 			a_code.MovRcxImm(reinterpret_cast<std::uintptr_t>(g_entries[a_site].data()));
 			a_code.Put({ 0xF0, 0x48, 0xFF, 0x04, 0xC1 });  // lock inc qword ptr [rcx+rax*8]
@@ -849,7 +861,7 @@ namespace EngineZones
 
 		void ReportBoth(const char* a_when)
 		{
-			Reads::Report(a_when);
+			Snapshot::EngineReads::Report();
 			Report(a_when);
 		}
 
@@ -861,27 +873,25 @@ namespace EngineZones
 					return g_targets[i];
 			return 0;
 		}
+	}
 
-		/** @brief At each frame's begin (Begin's thread): closes the last frame's count. The first world frame after a load reports both tables. */
-		void OnFrame(std::uint8_t a_previous, std::uint8_t a_kind) noexcept
-		{
-			const auto calls = g_frameCalls.exchange(0, std::memory_order_relaxed);
-			if (g_frameBegun) {
-				auto& stats = g_frameStats[a_previous];
-				++stats.frames;
-				stats.calls += calls;
-				stats.max = std::max(stats.max, calls);
-				stats.withCalls += calls != 0;
-			}
-			const bool afterLoad = g_frameBegun && a_previous == kLoading && a_kind == kWorld;
-			g_frameBegun = true;
-			g_producersRender.store(CountsAsRender(Role::Producer) ? 1 : 0, std::memory_order_relaxed);
-			if (afterLoad)
-				ReportBoth("after a load");
+	/** @brief Closes the last frame's count. The first world frame after a load reports both tables. */
+	void BeginFrame(std::uint8_t a_kind) noexcept
+	{
+		const auto previous = g_kind.exchange(a_kind, std::memory_order_relaxed);
+		const auto calls = g_frameCalls.exchange(0, std::memory_order_relaxed);
+		if (g_frameBegun) {
+			auto& stats = g_frameStats[previous];
+			++stats.frames;
+			stats.calls += calls;
+			stats.max = std::max(stats.max, calls);
+			stats.withCalls += calls != 0;
 		}
-
-		// Set at static initialization, so the frames before Install count too.
-		[[maybe_unused]] const bool g_observesFrames = (Reads::g_frameObserver.store(&OnFrame, std::memory_order_release), true);
+		const bool afterLoad = g_frameBegun && previous == kLoading && a_kind == kWorld;
+		g_frameBegun = true;
+		g_producersRender.store(CountsAsRender(Role::Producer) ? 1 : 0, std::memory_order_relaxed);
+		if (afterLoad)
+			ReportBoth("after a load");
 	}
 
 	void Install()
@@ -894,7 +904,7 @@ namespace EngineZones
 		const bool zones = Switches::On("CS_ENGINE_ZONES");
 		const bool probe = StallProbe::On();
 		// The render detectors want every site; the stall probe alone only its timed ones.
-		const bool allSites = zones || Reads::Logging();
+		const bool allSites = zones || Logging();
 		if (!allSites && !probe)
 			return;
 		if (!Util::Runtime::In(Util::Runtime::kAll)) {
@@ -987,7 +997,7 @@ namespace EngineZones
 		const bool installed = g_installed.load(std::memory_order_acquire);
 		nlohmann::json perFrame = nlohmann::json::object();
 		std::string kinds;
-		for (std::uint32_t k = 0; k < Reads::kKinds; ++k) {
+		for (std::uint32_t k = 0; k < kKinds; ++k) {
 			const auto& s = g_frameStats[k];
 			if (!s.frames)
 				continue;
@@ -1006,7 +1016,7 @@ namespace EngineZones
 		::Testing::SetReport("engine_render", { { "mode", RenderGraph::Frame::Driver::ModeName() }, { "installed", installed }, { "unsupported", g_unsupported },
 												  { "sites_wrapped", g_wrappedCount.load(std::memory_order_relaxed) }, { "sites", kCount }, { "per_frame", perFrame },
 												  { "calls", std::move(sites) } });
-		if (!Reads::Logging())
+		if (!Logging())
 			return;
 		if (!installed) {
 			logger::info("[EngineZones] engine render calls {}: not counted ({})", a_when, *g_unsupported ? g_unsupported : "the call sites are not installed");
@@ -1021,7 +1031,7 @@ namespace EngineZones
 		for (std::size_t i = 0; i < kCount; ++i) {
 			std::string split;
 			std::uint64_t total = 0;
-			for (std::uint32_t k = 0; k < Reads::kKinds; ++k)
+			for (std::uint32_t k = 0; k < kKinds; ++k)
 				if (const auto n = g_entries[i][k].load(std::memory_order_relaxed)) {
 					split += fmt::format(" {}={}", kKindKeys[k], n);
 					total += n;

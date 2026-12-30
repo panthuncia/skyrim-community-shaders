@@ -349,7 +349,6 @@ struct IDXGISwapChain_Present
 		RenderGraph::Engine::Targets::CheckFields("at the present");
 
 		ZoneScopedN("CS.Present");
-		const Snapshot::EngineReads::RenderHalfScope half(Snapshot::EngineReads::Half::FrameEnd);
 #ifdef TRACY_ENABLE
 		{
 			// The render thread's CPU time since the last Present, for Tracy. Less than the period means the thread slept or waited.

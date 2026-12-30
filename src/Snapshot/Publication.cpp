@@ -38,6 +38,7 @@
 #include "Utils/GameThread.h"
 #include "Utils/MenuState.h"
 #include "Utils/Switches.h"
+#include "Utils/ThreadSide.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <ORGModuleServices/Async/LatestSlot.h>
@@ -46,7 +47,6 @@
 #include <charconv>
 #include <chrono>
 #include <cstring>
-#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -750,29 +750,9 @@ namespace Snapshot
 			counters.repeats.fetch_add(1, std::memory_order_relaxed);
 	}
 
-	namespace
-	{
-		void NoteOffThreadCurrent(const std::source_location& a_where)
-		{
-			static std::mutex lock;
-			static std::vector<std::pair<const char*, std::uint32_t>> seen;
-			{
-				std::scoped_lock guard(lock);
-				const std::pair<const char*, std::uint32_t> site{ a_where.file_name(), a_where.line() };
-				// By text, since a build without string pooling may have the name at two addresses.
-				if (std::ranges::any_of(seen, [&](const auto& a_seen) { return std::string_view(a_seen.first) == site.first && a_seen.second == site.second; }))
-					return;
-				seen.push_back(site);
-			}
-			logger::error("[Snapshot] Current() read off the render thread while it renders, a race with its adoption: {}:{} ({})", a_where.file_name(),
-				a_where.line(), a_where.function_name());
-		}
-	}
-
 	const std::shared_ptr<const FrameSnapshot>& Current(std::source_location a_where)
 	{
-		if (RenderGraph::Engine::Native::RenderThread::Running() && !RenderGraph::Engine::Native::RenderThread::OnRenderThread()) [[unlikely]]
-			NoteOffThreadCurrent(a_where);
+		ThreadSide::ExpectRender("the current snapshot", a_where);
 		return RenderSide().current;
 	}
 

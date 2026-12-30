@@ -315,7 +315,6 @@ namespace RenderGraph::Engine::Native::Scene
 			WaterEffects::Render();
 			ZoneScopedN("CS.Native.RenderScene.Render");
 			NativeHooks::NoteWorldFrame();
-			const Snapshot::EngineReads::RenderHalfScope half(Snapshot::EngineReads::Half::Record);
 			g_rendering = &a_frame;
 			const SKSE::stl::scope_exit doneRendering([]() noexcept { g_rendering = nullptr; });
 			DCLF::Features::Shadows::Native::AdoptSet(a_frame.shadowLights);
