@@ -267,7 +267,7 @@ namespace RenderGraph::Engine::ImageSpace
 		auto& state = IS();
 		const auto before = state.taken;
 		EnterScope();
-		StageMenuKey({ WorldScope::MenuCopy, Effects::ISAlphaBlend, 0 }, { .rows = a_rows, .sources = &a_masks });
+		StageMenuKey({ WorldScope::MenuCopy, Effects::ISAlphaBlend }, { .rows = a_rows, .sources = &a_masks });
 		LeaveScope();
 		return state.taken != before;
 	}

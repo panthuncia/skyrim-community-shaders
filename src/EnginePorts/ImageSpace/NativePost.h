@@ -192,7 +192,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 		std::size_t EffectIndex(Effects::ImageSpaceEffectEnum a_effect);
 
-		NativeStep Step(WorldScope a_scope, Effects::ImageSpaceEffectEnum a_effect, std::uint16_t a_variant, std::uint8_t a_group);
+		NativeStep Step(WorldScope a_scope, Effects::ImageSpaceEffectEnum a_effect, const StepVariant& a_variant, std::uint8_t a_group);
 
 		/**
 		* @brief The size of input a_slot, or the output, in the build the frame runs. Take the sizes in a step's constants only from here: the world

@@ -28,6 +28,19 @@
 
 namespace RenderGraph::Engine::ImageSpace
 {
+	std::string VariantText(const StepVariant& a_variant)
+	{
+		const auto& v = a_variant;
+		const std::pair<std::string_view, std::int64_t> fields[]{ { "parity", v.parity }, { "normals", v.normals }, { "index", v.index }, { "form", v.form },
+			{ "slot", v.slot }, { "in", v.in }, { "out", v.out }, { "last", v.last }, { "masked", v.masked }, { "blurred", v.blurred }, { "blended", v.blended },
+			{ "routed", v.routed }, { "posted", v.posted }, { "direct", v.direct } };
+		std::string text;
+		for (const auto& [name, value] : fields)
+			if (value != 0)
+				text += fmt::format("{}{} {}", text.empty() ? " (" : ", ", name, value);
+		return text.empty() ? text : text + ")";
+	}
+
 	std::int32_t EffectIndexOf(Effects::ImageSpaceEffectEnum a_effect)
 	{
 		for (std::size_t i = 0; i < kEffects.size(); ++i)

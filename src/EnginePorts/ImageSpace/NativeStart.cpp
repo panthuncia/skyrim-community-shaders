@@ -100,7 +100,7 @@ namespace RenderGraph::Engine::ImageSpace
 				EnterScope();
 				if (waiting.clear) {
 					constexpr auto effect = Effects::ISWaterDisplacementClearSimulation;
-					if (TakeStartStep({ WorldScope::WaterDisplacement, effect, 0 }, { .rows = NativePost::RowsOf(NativePost::EffectIndex(effect)) }) != StartOutcome::Waits) {
+					if (TakeStartStep({ WorldScope::WaterDisplacement, effect }, { .rows = NativePost::RowsOf(NativePost::EffectIndex(effect)) }) != StartOutcome::Waits) {
 						waiting.clear = false;
 						a_simulation.newest = RE::RENDER_TARGET::kWATER_DISPLACEMENT;
 					}
@@ -129,7 +129,7 @@ namespace RenderGraph::Engine::ImageSpace
 						}
 					} else
 						input.rows = RowsOf(step, NativePost::EffectIndex(effect));
-					const auto outcome = TakeStartStep({ WorldScope::WaterDisplacement, effect, Variant::Displacement(cursor.slot) }, input, static_cast<std::uint32_t>(count));
+					const auto outcome = TakeStartStep({ WorldScope::WaterDisplacement, effect, { .index = cursor.slot } }, input, static_cast<std::uint32_t>(count));
 					if (outcome == StartOutcome::Waits)
 						break;
 					if (outcome == StartOutcome::Staged && !ripple)
@@ -158,7 +158,7 @@ namespace RenderGraph::Engine::ImageSpace
 						NativePost::SetBits(rows, i / 4, i % 4, copy.region[i]);
 					const StepInput input{ .rows = rows, .groups = { (copy.region[2] + 7) >> 3, (copy.region[3] + 7) >> 3, 1 }, .flowSource = copy.source.get() };
 					// The instance of a copy that waits goes to the next copy, whose texture may be there.
-					if (TakeStartStep({ WorldScope::FlowCopy, Effects::ISCopySubRegionCS, start.flows }, input) == StartOutcome::Waits)
+					if (TakeStartStep({ WorldScope::FlowCopy, Effects::ISCopySubRegionCS, { .index = start.flows } }, input) == StartOutcome::Waits)
 						return false;
 					++start.flows;
 					return true;
@@ -175,7 +175,7 @@ namespace RenderGraph::Engine::ImageSpace
 				if (const char* why = NativeSteps::BuildShape(a_mask.quad.get(), input.sprite))
 					Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::PreDepth, fmt::format("the native underwater mask has no quad: {}", why));
 				else
-					Start().maskDrawn |= TakeStartStep({ WorldScope::UnderwaterMask, effect, 0 }, input) == StartOutcome::Staged;
+					Start().maskDrawn |= TakeStartStep({ WorldScope::UnderwaterMask, effect }, input) == StartOutcome::Staged;
 				LeaveScope();
 			}
 		}

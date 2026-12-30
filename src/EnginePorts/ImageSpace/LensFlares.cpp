@@ -349,7 +349,7 @@ namespace RenderGraph::Engine::ImageSpace
 			if (Usable() && Chain().group.Registered() && block && block->lensFlares.on && camera && camera->valid) {
 				const auto& in = block->lensFlares;
 				if (Gather(s, in, *camera, Snapshot::Render().frame, lights) != 0) {
-					const auto [width, height] = OutputExtent({ WorldScope::LensFlare, Effects::ISLensFlare, 0 });
+					const auto [width, height] = OutputExtent({ WorldScope::LensFlare, Effects::ISLensFlare });
 					const auto* visibility = ManagerShader(Effects::ISLensFlareVisibility);
 					const auto* sprites = ManagerShader(Effects::ISLensFlare);
 					// The sprites' quad.
@@ -387,7 +387,7 @@ namespace RenderGraph::Engine::ImageSpace
 					for (const auto& light : lights)
 						if (light.lensFlare)
 							flare(&light);
-					StageLensFlares(static_cast<std::uint16_t>(s.rotation), visible, drawn);
+					StageLensFlares(s.rotation, visible, drawn);
 					s.rotation = (s.rotation + 1) & 3;
 				}
 			}

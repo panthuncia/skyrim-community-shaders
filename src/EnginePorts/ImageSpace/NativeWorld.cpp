@@ -64,7 +64,7 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/** @brief Zero rows, by register. */
-			NativeStep WorldStep(WorldScope a_scope, Effects::ImageSpaceEffectEnum a_effect, std::uint16_t a_variant, std::uint32_t a_rows)
+			NativeStep WorldStep(WorldScope a_scope, Effects::ImageSpaceEffectEnum a_effect, const StepVariant& a_variant, std::uint32_t a_rows)
 			{
 				NativeStep step{ .key = { a_scope, a_effect, a_variant }, .effect = EffectIndex(a_effect) };
 				step.rows = ExplicitRows(a_rows);
@@ -131,7 +131,7 @@ namespace RenderGraph::Engine::ImageSpace
 				std::vector<NativeStep> steps;
 				const bool raster = a_in.divider > 1 && a_in.divider != 4;
 				if (raster) {
-					auto step = WorldStep(WorldScope::Reflections, E::ISDownsampleIgnoreBrightest, Variant::Parity(a_in.normals), 17);
+					auto step = WorldStep(WorldScope::Reflections, E::ISDownsampleIgnoreBrightest, { .normals = a_in.normals }, 17);
 					const auto normals = InputExtent(step.key, 0);
 					SetId(step.rows, 0, 1.0f / normals.first, 1.0f / normals.second);
 					SetBits(step.rows, 0, 2, 4);
@@ -140,15 +140,15 @@ namespace RenderGraph::Engine::ImageSpace
 						SetId(step.rows, 1 + t, kSsrMaskTaps[t][0], kSsrMaskTaps[t][1], kSsrMaskTaps[t][2], kSsrMaskTaps[t][3]);
 					steps.push_back(std::move(step));
 				}
-				auto ray = WorldStep(WorldScope::Reflections, E::ISReflectionsRayTracing, raster ? Variant::kRayMarchMask : Variant::Parity(a_in.normals), 2);
+				auto ray = WorldStep(WorldScope::Reflections, E::ISReflectionsRayTracing, { .normals = raster ? 0u : a_in.normals, .masked = raster }, 2);
 				SetId(ray.rows, 0, a_in.ray[0], a_in.ray[1], a_in.ray[2], a_in.ray[3]);
 				SetId(ray.rows, 1, a_in.point[0], a_in.point[1], a_in.point[2], 0.0f);
 				steps.push_back(std::move(ray));
 				if (a_in.blur) {
-					auto h = WorldStep(WorldScope::Reflections, E::ISReflectionBlurHCS, 0, 2);
+					auto h = WorldStep(WorldScope::Reflections, E::ISReflectionBlurHCS, {}, 2);
 					SetBlurCs(h, false, a_in.gridX);
 					steps.push_back(std::move(h));
-					auto v = WorldStep(WorldScope::Reflections, E::ISReflectionBlurVCS, 0, 2);
+					auto v = WorldStep(WorldScope::Reflections, E::ISReflectionBlurVCS, {}, 2);
 					SetBlurCs(v, true, a_in.gridY);
 					steps.push_back(std::move(v));
 				}
@@ -190,7 +190,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto& main = shapes.colours[RE::RENDER_TARGET::kMAIN];
 				in.width = main.width;
 				in.height = main.height;
-				const auto [cameraWidth, cameraHeight] = OutputExtent({ WorldScope::Ssao, Effects::ISSAOCameraZ, 0 });
+				const auto [cameraWidth, cameraHeight] = OutputExtent({ WorldScope::Ssao, Effects::ISSAOCameraZ });
 				in.cameraWidth = static_cast<std::uint32_t>(cameraWidth);
 				in.cameraHeight = static_cast<std::uint32_t>(cameraHeight);
 				in.levels = WorldSaoLevels(s.saoLevels);
@@ -207,7 +207,7 @@ namespace RenderGraph::Engine::ImageSpace
 			NativeStep FocusStep(const SsaoInputs& a_in)
 			{
 				const auto& s = a_in.settings;
-				auto step = WorldStep(WorldScope::Ssao, kFocusDepthEffect, 0, 3);
+				auto step = WorldStep(WorldScope::Ssao, kFocusDepthEffect, {}, 3);
 				SetId(step.rows, 0, a_in.farZ * a_in.nearZ, a_in.nearZ - a_in.farZ, a_in.farZ, s.saoCameraZw);
 				SetBits(step.rows, 1, 0, a_in.width);
 				SetBits(step.rows, 1, 1, a_in.height);
@@ -235,7 +235,7 @@ namespace RenderGraph::Engine::ImageSpace
 					return steps;
 				}
 				const float w = static_cast<float>(a_in.cameraWidth), h = static_cast<float>(a_in.cameraHeight);
-				auto cameraZ = WorldStep(WorldScope::Ssao, E::ISSAOCameraZ, 0, 2);
+				auto cameraZ = WorldStep(WorldScope::Ssao, E::ISSAOCameraZ, {}, 2);
 				SetId(cameraZ.rows, 0, a_in.farZ * a_in.nearZ, a_in.nearZ - a_in.farZ, a_in.farZ, s.saoCameraZw);
 				SetId(cameraZ.rows, 1, w, h);
 				steps.push_back(std::move(cameraZ));
@@ -245,7 +245,7 @@ namespace RenderGraph::Engine::ImageSpace
 					const auto lhBits = a_in.cameraHeight >> (level - 1);
 					const auto lh = static_cast<float>(lhBits);
 					const bool form = contrast && lhBits <= 16;
-					auto step = WorldStep(WorldScope::Ssao, form ? E::ISMinifyContrast : E::ISMinify, static_cast<std::uint16_t>(level), 3);
+					auto step = WorldStep(WorldScope::Ssao, form ? E::ISMinifyContrast : E::ISMinify, { .index = level }, 3);
 					SetId(step.rows, 0, lw, lh, level < 5 ? kSaoMinifyHalf / lw : 0.0f, level < 5 ? kSaoMinifyHalf / lh : 0.0f);
 					if (form) {
 						SetId(step.rows, 1, 1.0f / (s.saoContrast + kDofEpsilon));
@@ -257,17 +257,17 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto width = s.saoHalf ? a_in.width >> 1 : a_in.width;
 				const auto height = s.saoHalf ? a_in.height >> 1 : a_in.height;
 				const float sw = static_cast<float>(width), sh = static_cast<float>(height);
-				auto raw = WorldStep(WorldScope::Ssao, s.saoTemporal ? E::ISSAORawAO : E::ISSAORawAONoTemporal, Variant::SaoRawAo(a_in.normals, a_in.history), 4);
+				auto raw = WorldStep(WorldScope::Ssao, s.saoTemporal ? E::ISSAORawAO : E::ISSAORawAONoTemporal, { .parity = a_in.history, .normals = a_in.normals }, 4);
 				SetId(raw.rows, 0, kSaoProjection / (sw * a_in.frustumX), kSaoProjection / (sh * a_in.frustumY), 1.0f / a_in.frustumX, 1.0f / a_in.frustumY);
 				SetId(raw.rows, 1, a_in.angle, s.saoRadius * kSaoRadiusScale, s.saoBias, s.saoPower / std::pow(s.saoRadius, kSaoPowerExponent));
 				SetId(raw.rows, 2, sw, sh, 1.0f / sw, 1.0f / sh);
 				SetId(raw.rows, 3, s.saoRow3x, s.saoRadius * s.saoRadius, s.saoRow3z,
 					(a_in.farZ * a_in.nearZ) / ((a_in.nearZ - a_in.farZ) * kSaoDepthScale + a_in.farZ));
 				steps.push_back(std::move(raw));
-				auto blurH = WorldStep(WorldScope::Ssao, E::ISSAOBlurH, Variant::SaoBlurH(a_in.history), 1);
+				auto blurH = WorldStep(WorldScope::Ssao, E::ISSAOBlurH, { .parity = a_in.history }, 1);
 				SetId(blurH.rows, 0, sw, sh, 1.0f / sw, 1.0f / sh);
 				steps.push_back(std::move(blurH));
-				auto blurV = WorldStep(WorldScope::Ssao, E::ISSAOBlurV, 0, 1);
+				auto blurV = WorldStep(WorldScope::Ssao, E::ISSAOBlurV, {}, 1);
 				SetId(blurV.rows, 0, sw, sh, 1.0f / sw, 1.0f / sh);
 				steps.push_back(std::move(blurV));
 				if (a_in.focus && s.saoLevels > kFocusLevel)
@@ -319,7 +319,7 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				using E = Effects;
 				constexpr std::array<E::ImageSpaceEffectEnum, 3> kForms{ E::ISSAOCompositeSAO, E::ISSAOCompositeSAOFog, E::ISSAOCompositeFog };
-				const auto variant = Variant::SaoComposite(a_in.form, a_in.blur, a_in.normals);
+				const StepVariant variant{ .normals = a_in.normals, .form = a_in.form, .blurred = a_in.blur };
 				NativeStep step{ .key = { WorldScope::SsaoComposite, kForms[a_in.form], variant }, .effect = EffectIndex(kForms[a_in.form]) };
 				step.rows = a_in.rows;
 				return step;
@@ -343,8 +343,8 @@ namespace RenderGraph::Engine::ImageSpace
 				const bool menu = block && block->inputs.menu;
 				// The history alternates every render, as the motion vectors go back one render. The snapshot's frame counter stands still while a
 				// snapshot repeats.
-				const auto history = Frame::Driver::Current().parity;
-				auto step = WorldStep(WorldScope::WaterBlend, Effects::ISWaterBlend, Variant::WaterBlend(history, EngineNormalsParity()), 1);
+				const auto history = Frame::Driver::Current().parity & 1u;
+				auto step = WorldStep(WorldScope::WaterBlend, Effects::ISWaterBlend, { .parity = history, .normals = EngineNormalsParity() }, 1);
 				SetId(step.rows, 0, nearPlane, farPlane, menu ? 1.0f : 0.0f, moved);
 				return step;
 			}
@@ -477,7 +477,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 		NativeStep SnowCopyStep()
 		{
-			auto step = WorldStep(WorldScope::Snow, Effects::ISCopySubRegionCS, 0, 2);
+			auto step = WorldStep(WorldScope::Snow, Effects::ISCopySubRegionCS, {}, 2);
 			const auto main = InputExtent(step.key, 0);
 			const auto width = static_cast<std::uint32_t>(main.first), height = static_cast<std::uint32_t>(main.second);
 			SetBits(step.rows, 0, 2, width);

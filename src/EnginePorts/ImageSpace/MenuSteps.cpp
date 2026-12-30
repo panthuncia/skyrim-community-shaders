@@ -55,13 +55,13 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief First in the UI stage. */
 		constexpr StepKey FrozenKey()
 		{
-			return { WorldScope::MenuCopy, Effects::ISCopy, Variant::InOut(RE::RENDER_TARGET::kMENUBG, RE::RENDER_TARGET::kFRAMEBUFFER) };
+			return { WorldScope::MenuCopy, Effects::ISCopy, { .in = RE::RENDER_TARGET::kMENUBG, .out = RE::RENDER_TARGET::kFRAMEBUFFER } };
 		}
 
 		/** @brief A step of both the pre-depth stage and the UI stage. */
 		constexpr StepKey TintKey()
 		{
-			return { WorldScope::MenuCopy, Effects::ISAlphaBlend, 0 };
+			return { WorldScope::MenuCopy, Effects::ISAlphaBlend };
 		}
 
 		/** @brief BookMenu::PreDisplay (AE 51052) draws up to four pages, into kBOOK_TEXT_0 + page. */
@@ -69,7 +69,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 		constexpr StepKey BookKey(std::uint32_t a_page)
 		{
-			return { WorldScope::MenuCopy, Effects::ISCopy, Variant::InOut(kLoadedSource, RE::RENDER_TARGET::kBOOK_TEXT_0 + static_cast<std::int32_t>(a_page)) };
+			return { WorldScope::MenuCopy, Effects::ISCopy, { .in = kLoadedSource, .out = RE::RENDER_TARGET::kBOOK_TEXT_0 + static_cast<std::int32_t>(a_page) } };
 		}
 
 		/** @brief In the engine's order. Empty before the engine made kMAIN. a_hdr as MenuKey::hdr. */
@@ -113,7 +113,7 @@ namespace RenderGraph::Engine::ImageSpace
 			// The copy hides the whole scene. kMAIN's alpha does not say that: a loading screen's model is drawn over a clear to alpha 0.
 			StepDesc copy{ .name = "copy.main", .output = interfaceTarget, .permutation = permutation };
 			copy.inputs[0] = display;
-			add({ WorldScope::MenuCopy, E::ISCopy, Variant::InOut(T::kMAIN, kFinal) }, std::move(copy));
+			add({ WorldScope::MenuCopy, E::ISCopy, { .in = kSource, .out = kFinal } }, std::move(copy));
 			if (!a_hdr) {
 				// Alpha write mode 1 (SE 100412).
 				StepDesc d{ .name = "copy.frozen", .output = interfaceTarget, .blend = PackBlend(0, 0, 1, 0) };
@@ -125,7 +125,7 @@ namespace RenderGraph::Engine::ImageSpace
 			if (targets[T::kLOCAL_MAP].texture && targets[T::kLOCAL_MAP_SWAP].texture) {
 				StepDesc d{ .name = "localmap", .output = engine(T::kLOCAL_MAP) };
 				d.inputs[0] = engine(T::kLOCAL_MAP_SWAP);
-				add({ WorldScope::MenuCopy, E::ISLocalMap, Variant::InOut(T::kLOCAL_MAP_SWAP, T::kLOCAL_MAP) }, std::move(d));
+				add({ WorldScope::MenuCopy, E::ISLocalMap, { .in = T::kLOCAL_MAP_SWAP, .out = T::kLOCAL_MAP } }, std::move(d));
 			}
 
 			// BookMenu::PreDisplay's RenderEffect texture form (effect 0x22). Point sampling and clamp are the call's ImageSpaceTexture defaults.
@@ -158,7 +158,7 @@ namespace RenderGraph::Engine::ImageSpace
 			std::array<std::vector<FrameAnchors::PassDesc>, kMenuParts.size()> partPasses;
 			for (const auto& step : MenuStepList(a_build.key.levels, a_build.key.hdr)) {
 				// The menu client's steps take its next entry. The others have the entry their part says.
-				const bool book = step.key.scope == WorldScope::MenuCopy && step.key.effect == Effects::ISCopy && Variant::InOf(step.key.variant) == kLoadedSource;
+				const bool book = step.key.scope == WorldScope::MenuCopy && step.key.effect == Effects::ISCopy && step.key.variant.in == kLoadedSource;
 				const auto p = static_cast<std::uint8_t>(step.key == FrozenKey() ? kFrozenPart : step.key == TintKey()              ? kTintPart :
 																							 book                                   ? kBookPart :
 																							 step.key.effect == Effects::ISLocalMap ? kLocalMapPart :
@@ -257,7 +257,7 @@ namespace RenderGraph::Engine::ImageSpace
 	void StageMenuCopy(std::int32_t a_source, std::int32_t a_destination, ID3D11ShaderResourceView* a_view)
 	{
 		const std::array<ID3D11ShaderResourceView*, kMaxSlots> sources{ a_view };
-		StageMenuKey({ WorldScope::MenuCopy, Effects::ISCopy, Variant::InOut(a_source, a_destination) }, { .sources = &sources });
+		StageMenuKey({ WorldScope::MenuCopy, Effects::ISCopy, { .in = a_source, .out = a_destination } }, { .sources = &sources });
 	}
 
 	void StageMenuKey(const StepKey& a_key, const StepInput& a_input)
@@ -283,14 +283,14 @@ namespace RenderGraph::Engine::ImageSpace
 			return;
 		if (find.found == StepFound::NoPass) {
 			Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::Count,
-				fmt::format("{} (variant {:#x}) of a menu has no CS pass; it draws nothing", name, a_key.variant));
+				fmt::format("{}{} of a menu has no CS pass; it draws nothing", name, VariantText(a_key.variant)));
 			return;
 		}
 		const bool isTint = find.at.part == kTintPart;
 		auto& client = menu.group.ClientOf(find);
 		if (!find.place.InStage()) {
 			Frame::Driver::NoteTapError(Frame::Driver::TapError::NotDeclared, isTint ? Frame::SegmentId::Count : Frame::SegmentId::Ui,
-				fmt::format("{} (variant {:#x}) of {} came while no open stage holds the client; it draws nothing", name, a_key.variant, client.id));
+				fmt::format("{}{} of {} came while no open stage holds the client; it draws nothing", name, VariantText(a_key.variant), client.id));
 			return;
 		}
 		const auto entry = find.at.entry;

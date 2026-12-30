@@ -203,7 +203,7 @@ namespace RenderGraph::Engine::ImageSpace
 	* @brief Stages the visibility pass, which writes kLENSFLAREVIS's channel a_channel, and one pass that draws a_sprites from a record for each.
 	* A sprite that cannot be drawn is left out.
 	*/
-	void StageLensFlares(std::uint16_t a_channel, const StepInput& a_visibility, std::span<const StepInput> a_sprites);
+	void StageLensFlares(std::uint32_t a_channel, const StepInput& a_visibility, std::span<const StepInput> a_sprites);
 
 	/** @brief For radius index a_radiusIndex (0 to 6). Render owner. */
 	Effects::ImageSpaceEffectEnum SlotBlurOf(std::uint32_t a_radiusIndex);

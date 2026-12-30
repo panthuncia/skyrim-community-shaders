@@ -60,30 +60,30 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto engine = [](std::int32_t a_target) { return StepTexture::Engine(a_target); };
 			constexpr StepSampler kPoint{ 0, 0 }, kLinear{ 0, 1 };
 			std::vector<KeyedStep> steps;
-			const auto add = [&](WorldScope a_scope, E::ImageSpaceEffectEnum a_effect, std::uint16_t a_variant, StepDesc a_desc) {
+			const auto add = [&](WorldScope a_scope, E::ImageSpaceEffectEnum a_effect, const StepVariant& a_variant, StepDesc a_desc) {
 				a_desc.effect = a_effect;
 				steps.push_back({ { a_scope, a_effect, a_variant }, std::move(a_desc) });
 			};
 			// The restart (Native/WaterEffects.h): the engine clears kWATER_DISPLACEMENT to 0.5. Before every slot, since the passes run in the order
 			// they are added.
-			add(WorldScope::WaterDisplacement, E::ISWaterDisplacementClearSimulation, 0,
+			add(WorldScope::WaterDisplacement, E::ISWaterDisplacementClearSimulation, {},
 				StepDesc{ .name = "water.clear", .output = engine(static_cast<std::int32_t>(T::kWATER_DISPLACEMENT)) });
 			for (std::uint32_t s = 0; s < kDisplacementSlots; ++s) {
 				const auto out = DisplacementSlotTarget(s), in = DisplacementSlotTarget(s + 1);
 				StepDesc offset{ .name = fmt::format("water.texoffset.{}", s), .output = engine(out) };
 				offset.Read(0, engine(in), kPoint);
-				add(WorldScope::WaterDisplacement, E::ISWaterDisplacementTexOffset, Variant::Displacement(s), std::move(offset));
-				add(WorldScope::WaterDisplacement, E::ISWaterDisplacementWadingRipple, Variant::Displacement(s),
+				add(WorldScope::WaterDisplacement, E::ISWaterDisplacementTexOffset, { .index = s }, std::move(offset));
+				add(WorldScope::WaterDisplacement, E::ISWaterDisplacementWadingRipple, { .index = s },
 					StepDesc{ .name = fmt::format("water.ripple.{}", s), .output = engine(out) });
 				StepDesc heightmap{ .name = fmt::format("water.heightmap.{}", s), .output = engine(out) };
 				heightmap.Read(0, engine(in), kLinear);
-				add(WorldScope::WaterDisplacement, E::ISWaterWadingHeightmap, Variant::Displacement(s), std::move(heightmap));
+				add(WorldScope::WaterDisplacement, E::ISWaterWadingHeightmap, { .index = s }, std::move(heightmap));
 			}
 			if (a_key.flowCopySize)
 				for (std::uint16_t k = 0; k < kFlowInstances; ++k)
-					add(WorldScope::FlowCopy, E::ISCopySubRegionCS, k, StepDesc{ .name = fmt::format("flow.copy.{}", k), .output = engine(kFlowMapOutput) });
+					add(WorldScope::FlowCopy, E::ISCopySubRegionCS, { .index = k }, StepDesc{ .name = fmt::format("flow.copy.{}", k), .output = engine(kFlowMapOutput) });
 			// One draw of the game half's quad (StageGeometry), reading nothing.
-			add(WorldScope::UnderwaterMask, E::ISUnderwaterMask, 0,
+			add(WorldScope::UnderwaterMask, E::ISUnderwaterMask, {},
 				StepDesc{ .name = "water.underwater-mask", .output = engine(static_cast<std::int32_t>(T::kUNDERWATER_MASK)) });
 
 			auto& client = state.post[static_cast<std::size_t>(PostPart::Start)];
@@ -144,7 +144,7 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto id = a_key.effect;
 		const auto effect = NativePost::EffectIndex(id);
 		constexpr auto segment = Frame::SegmentId::PreDepth;
-		const auto what = [&] { return fmt::format("water step {} (variant {:#x})", kEffects[effect].effectName, a_key.variant); };
+		const auto what = [&] { return fmt::format("water step {}{}", kEffects[effect].effectName, VariantText(a_key.variant)); };
 		// Every row is on.
 		const auto find = group.Take(a_key, segment, what, "in the water effects", [] { return true; });
 		if (!find)

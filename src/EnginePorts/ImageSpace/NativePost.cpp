@@ -356,10 +356,10 @@ namespace RenderGraph::Engine::ImageSpace
 				using E = Effects;
 				std::vector<NativeStep> steps;
 				if (!route.direct && a_f.taa) {
-					const auto history = static_cast<std::uint16_t>(Frame::Driver::Current().parity & 1u);
+					const auto history = Frame::Driver::Current().parity & 1u;
 					const auto normals = EngineNormalsParity();
 					const auto effect = a_f.taaWater ? E::ISTemporalAA_Water : E::ISTemporalAA;
-					NativeStep taa{ .key = { WorldScope::Taa, effect, Variant::Taa(history, normals) }, .group = ChainGroup::kTaa, .effect = EffectIndex(effect) };
+					NativeStep taa{ .key = { WorldScope::Taa, effect, { .parity = history, .normals = normals } }, .group = ChainGroup::kTaa, .effect = EffectIndex(effect) };
 					const auto output = OutputExtent(taa.key);
 					taa.reset = R().taaHistory.Next({ static_cast<std::uint32_t>(output.first), static_cast<std::uint32_t>(output.second) }, globals::state->HistoryBreaks());
 					taa.rows = TaaRows(a_f, output, taa.reset != nullptr);
@@ -368,7 +368,7 @@ namespace RenderGraph::Engine::ImageSpace
 					R().taaHistory.Stale();
 				// The copy reads the final target, before the post-tonemap slots draw into it.
 				if (a_f.screenshot)
-					steps.push_back(Step(WorldScope::Screenshot, E::ISCopy, 0, ChainGroup::kScreenshot));
+					steps.push_back(Step(WorldScope::Screenshot, E::ISCopy, {}, ChainGroup::kScreenshot));
 				return steps;
 			}
 
@@ -388,10 +388,10 @@ namespace RenderGraph::Engine::ImageSpace
 				std::memcpy(a_step.rows.bytes.data() + (a_step.rows.offsets[id] + translation->floatIndex % 4) * 4u, &value, 4);
 			}
 
-			/** @brief Variant 0, with every param row zero. */
+			/** @brief The effect's only step or its plain one, with every param row zero. */
 			NativeStep SlotStep(std::uint32_t a_slot, bool a_ldr, Effects::ImageSpaceEffectEnum a_effect)
 			{
-				return Step(a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot, a_effect, 0, SlotGroup(a_slot, a_ldr));
+				return Step(a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot, a_effect, {}, SlotGroup(a_slot, a_ldr));
 			}
 
 			/** @brief ImageSpaceEffectRefraction::UpdateParams, AE 107745: the manager's refraction tint. */
@@ -402,7 +402,7 @@ namespace RenderGraph::Engine::ImageSpace
 				SetId(step.rows, 0, tint[0], tint[1], tint[2], tint[3]);
 				// Without the world map's slot before it, the scene is still in kMAIN.
 				if (!(a_f.slots >> Slot::kWorldMap & 1u))
-					step.key.variant = Variant::kRefractionDirect;
+					step.key.variant.direct = true;
 				return step;
 			}
 
@@ -430,7 +430,7 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				using E = Effects;
 				const auto effect = a_vertical ? E::ISDepthOfFieldBlurVCS : E::ISDepthOfFieldBlurHCS;
-				NativeStep step{ .key = { a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot, effect, 0 }, .group = SlotGroup(Slot::kDepthOfField, a_ldr), .effect = EffectIndex(effect) };
+				NativeStep step{ .key = { a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot, effect }, .group = SlotGroup(Slot::kDepthOfField, a_ldr), .effect = EffectIndex(effect) };
 				SetBlurCs(step, a_vertical, a_vertical ? kDofGridY : kDofGridX);
 				return step;
 			}
@@ -520,7 +520,7 @@ namespace RenderGraph::Engine::ImageSpace
 				bool a_vertical, std::uint32_t a_occurrence)
 			{
 				const auto effect = SlotBlurOf(a_r);
-				auto step = Step(a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot, effect, Variant::Inner(a_slot, a_occurrence, false),
+				auto step = Step(a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot, effect, { .index = a_occurrence, .slot = a_slot },
 					SlotGroup(a_slot, a_ldr));
 				const auto [w, h] = InputExtent(step.key, 0);
 				SetBlur(step.rows, 1, { .radius = a_f.slotBlurRadius[a_r], .wanted = a_wanted, .flag = a_dynamic ? 0.0f : 1.0f, .range = a_f.range }, a_vertical,
@@ -552,7 +552,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto scope = a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot;
 				const auto group = SlotGroup(Slot::kFullScreenBlur, a_ldr);
 				const float amount = a_f.Mod(RE::ImageSpaceModData::kBlurRadius);
-				steps.push_back(Downsample(Step(scope, E::ISHDRDownSample4, Variant::Inner(Slot::kFullScreenBlur, 0, false), group), 0.0f));
+				steps.push_back(Downsample(Step(scope, E::ISHDRDownSample4, { .slot = Slot::kFullScreenBlur }, group), 0.0f));
 				if (const auto radius = FullBlurDrawnRadius(a_f); radius >= 1 && radius <= 7) {
 					const auto r = static_cast<std::uint32_t>(radius - 1);
 					steps.push_back(SlotBlurStep(a_f, Slot::kFullScreenBlur, a_ldr, r, amount, a_f.fullBlurDynamic, true, 0));
@@ -560,7 +560,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 				{
 					const bool blended = amount < 1.0f;
-					auto up = Step(scope, E::ISHDRDownSample4, Variant::Inner(Slot::kFullScreenBlur, 1, blended), group);
+					auto up = Step(scope, E::ISHDRDownSample4, { .index = 1, .slot = Slot::kFullScreenBlur, .blended = blended }, group);
 					const auto [w, h] = OutputExtent(up.key);
 					SetId(up.rows, 0, 1.0f);
 					SetId(up.rows, 1, 1.0f / w, 1.0f / h, (std::min)(amount, 1.0f), 0.0f);
@@ -580,10 +580,10 @@ namespace RenderGraph::Engine::ImageSpace
 				std::vector<NativeStep> steps;
 				const auto scope = a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot;
 				const auto group = SlotGroup(Slot::kGetHit, a_ldr);
-				steps.push_back(Step(scope, E::ISCopy, Variant::Inner(Slot::kGetHit, 0, false), group));
+				steps.push_back(Step(scope, E::ISCopy, { .slot = Slot::kGetHit }, group));
 				for (std::uint32_t k = 0; k < 4; ++k)
 					steps.push_back(SlotBlurStep(a_f, Slot::kGetHit, a_ldr, 1, kGetHitRadius, a_f.getHitDynamic, k % 2 == 0, k));
-				auto vision = Step(scope, E::ISDoubleVision, Variant::Inner(Slot::kGetHit, 0, false), group);
+				auto vision = Step(scope, E::ISDoubleVision, { .slot = Slot::kGetHit }, group);
 				const float strength = a_f.Mod(RE::ImageSpaceModData::kDoubleVisionStrength);
 				const float angle = a_f.timer * kGetHitTurn;
 				SetId(vision.rows, 0, 0.0f, 0.0f, a_f.getHitScale * a_f.getHitAmount, a_f.getHitAmount);
@@ -975,7 +975,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return static_cast<std::size_t>(index);
 		}
 
-		NativeStep Step(WorldScope a_scope, Effects::ImageSpaceEffectEnum a_effect, std::uint16_t a_variant, std::uint8_t a_group)
+		NativeStep Step(WorldScope a_scope, Effects::ImageSpaceEffectEnum a_effect, const StepVariant& a_variant, std::uint8_t a_group)
 		{
 			NativeStep step{ .key = { a_scope, a_effect, a_variant }, .group = a_group, .effect = EffectIndex(a_effect) };
 			step.rows = RowsOf(step.effect);
@@ -1022,7 +1022,7 @@ namespace RenderGraph::Engine::ImageSpace
 			std::vector<NativeStep> steps;
 			if (!a_f.volumetric)
 				return steps;
-			auto vl = Step(WorldScope::Composite, Effects::ISCompositeVolumetricLighting, static_cast<std::uint16_t>(a_f.vlParity), ChainGroup::kComposite);
+			auto vl = Step(WorldScope::Composite, Effects::ISCompositeVolumetricLighting, { .parity = a_f.vlParity }, ChainGroup::kComposite);
 			// An explicit setter (AE 108775 and its forms) copies one row.
 			vl.rows = ExplicitRows(1);
 			SetId(vl.rows, 0, a_f.vlColour[0], a_f.vlColour[1], a_f.vlColour[2], 1.0f);
@@ -1172,7 +1172,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return false;
 		ZoneScopedN("CS.PostNative.LocalMap");
 		using T = RE::RENDER_TARGET;
-		auto step = Step(WorldScope::MenuCopy, Effects::ISLocalMap, Variant::InOut(T::kLOCAL_MAP_SWAP, T::kLOCAL_MAP), 0);
+		auto step = Step(WorldScope::MenuCopy, Effects::ISLocalMap, { .in = T::kLOCAL_MAP_SWAP, .out = T::kLOCAL_MAP }, 0);
 		// CS's shader has three more rows than the engine's: the map's form, then Local Map Enhanced's look in two.
 		step.rows = ExplicitRows(4);
 		SetId(step.rows, 0, a_form.texel[0], a_form.texel[1]);
@@ -1215,7 +1215,7 @@ namespace RenderGraph::Engine::ImageSpace
 				RunHdr(route.hdrOut);
 		} else {
 			EnterScope();
-			Stage(Step(WorldScope::HdrCopy, Effects::ISCopy, 0, ChainGroup::kHdrCopy));
+			Stage(Step(WorldScope::HdrCopy, Effects::ISCopy, {}, ChainGroup::kHdrCopy));
 			LeaveScope();
 		}
 		EnterScope();

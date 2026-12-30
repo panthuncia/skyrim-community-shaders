@@ -51,6 +51,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/** @brief The source in a book page copy's key: a loaded texture. No engine target has this index. */
 	inline constexpr std::int32_t kLoadedSource = 0x7e;
+	static_assert(RE::RENDER_TARGET::kTOTAL <= kLoadedSource);
 
 	/**
 	* @brief Render thread, at each Begin. Wants the composites' programs once the engine has made their effects and blend states, which is after
