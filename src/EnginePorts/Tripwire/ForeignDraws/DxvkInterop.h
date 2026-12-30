@@ -12,6 +12,17 @@
 
 #define DXVK_ORG_INTEROP_VERSION 8u
 
+// The start of DXVK's interop interface, which its D3D11 device answers for (extern/dxvk/src/dxgi/dxgi_interfaces.h).
+struct __declspec(uuid("e2ef5fa5-dc21-4af7-90c4-f67ef6a09323")) IDXGIVkInteropDevice : IUnknown
+{
+	virtual void STDMETHODCALLTYPE GetVulkanHandles(VkInstance* pInstance, VkPhysicalDevice* pPhysDev, VkDevice* pDevice) = 0;
+	virtual void STDMETHODCALLTYPE GetSubmissionQueue(VkQueue* pQueue, uint32_t* pQueueFamilyIndex) = 0;
+	virtual void STDMETHODCALLTYPE TransitionSurfaceLayout(IUnknown* pSurface, const VkImageSubresourceRange* pSubresources, VkImageLayout OldLayout,
+		VkImageLayout NewLayout) = 0;
+	// Flushes the immediate context and waits until DXVK's own thread has taken all its commands. Not for the GPU.
+	virtual void STDMETHODCALLTYPE FlushRenderingCommands() = 0;
+};
+
 extern "C"
 {
 	struct DxvkOrgInteropBufferInfo

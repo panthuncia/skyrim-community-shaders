@@ -62,6 +62,14 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 				return made;
 			}
 
+			// DXVK looks up a map's pending writes by the piece of the stream that holds them. For a copy in a command list's first piece it notes
+			// the wrong one, so a map right after the list can say ready before DXVK's thread has reached the copy.
+			void NoteListWrites() override
+			{
+				if (winrt::com_ptr<IDXGIVkInteropDevice> dxvk; SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(dxvk.put()))))
+					dxvk->FlushRenderingCommands();
+			}
+
 			std::shared_ptr<RingTexture> MakeRingTexture(const char* a_name, UINT a_width, UINT a_height) override
 			{
 				const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, a_width, a_height, 1, 1, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
