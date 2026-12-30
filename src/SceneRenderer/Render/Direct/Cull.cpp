@@ -312,16 +312,6 @@ namespace SceneRenderer::Direct
 			return a_radius > 0.0f ? a_radius + a_margin : a_radius;
 		}
 
-		bool PortalRejected(const CullFrame& a_frame, std::uint32_t a_root, const float a_bound[4], float a_margin)
-		{
-			if (a_root == kNoRoot || a_root >= a_frame.rootPrograms.size() || a_frame.programs.empty() || !a_frame.portalTest)
-				return false;
-			const std::uint32_t program = a_frame.rootPrograms[a_root];
-			if (program == kNoProgram)
-				return false;
-			return a_frame.portalTest(a_frame.programs, program, a_bound, PortalRadius(a_bound[3], a_margin), 0u) != 1;
-		}
-
 		/** @brief Stamps a main-camera lane and returns the fade drop: the root's OnVisible verdict if it ran, else the fade-out distance test. */
 		bool StampFrustum(const CullFrame& a_frame, std::uint32_t a_object, std::uint32_t a_root, std::uint32_t a_flags, float a_fadeDistance)
 		{
@@ -405,9 +395,9 @@ namespace SceneRenderer::Direct
 		 * @brief A main-camera lane, stamped for kAccumulated. Main uses the stamp and the height test, water the frustum alone, and the other
 		 * lists also drop a root whose OnVisible stopped.
 		 */
-		bool MainCameraKept(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane, bool a_inFrustum, const std::uint8_t* a_portalRejected)
+		bool MainCameraKept(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane, bool a_inFrustum, bool a_portalRejected)
 		{
-			const bool portalPassed = a_inFrustum && !(a_portalRejected ? *a_portalRejected != 0 : PortalRejected(a_frame, a_lane.root, a_lane.bound, a_view.planeMargin));
+			const bool portalPassed = a_inFrustum && !a_portalRejected;
 			bool fadeHidden = false;
 			if (portalPassed && a_frame.reportsVisibility && !a_view.noStamp)
 				fadeHidden = StampFrustum(a_frame, a_lane.object, a_lane.root, a_lane.flags, a_lane.fadeDistance);
@@ -824,7 +814,7 @@ namespace SceneRenderer::Direct
 			// A row its ticket hides (kHiddenBoundRadius).
 			if (lane.bound[3] < 0.0f && !(a_view.focusMark && a_frame.spheresUnknown))
 				return;
-			const bool keep = mainCamera ? MainCameraKept(a_view, a_frame, lane, pass[i] != 0, portalBatch ? &portalRejected[i] : nullptr) :
+			const bool keep = mainCamera ? MainCameraKept(a_view, a_frame, lane, pass[i] != 0, portalBatch && portalRejected[i]) :
 			                               ViewKept(a_view, a_frame, lane, pass[i] != 0, parabolicDecided);
 			if (!keep)
 				return;

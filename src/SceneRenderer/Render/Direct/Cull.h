@@ -51,10 +51,10 @@ namespace SceneRenderer::Direct
 	/** @brief Render thread. The caller holds them for its culls. */
 	std::shared_ptr<const StrictGates> FrameStrictGates(const Draws::SceneBuffers& a_scene, std::uint32_t a_frame);
 
-	/** @brief PortalPrograms.hlsli's PortalTest on the CPU. Returns 1 in view, 0 culled, -1 no program. */
-	using PortalTestFn = int (*)(std::span<const std::uint32_t> a_programs, std::uint32_t a_program, const float a_centre[3], float a_radius, std::uint32_t a_nodeFlags);
-
-	/** @brief PortalTestFn over many bounds of one program. a_rejected[a_lanes[k]] is set to 1 where the verdict is not 1, else 0. */
+	/**
+	 * @brief PortalPrograms.hlsli's PortalTest on the CPU, over many bounds of one program. a_rejected[a_lanes[k]] is set to 0 where the bound
+	 * is in view, else 1.
+	 */
 	using PortalTestBatchFn = void (*)(std::span<const std::uint32_t> a_programs, std::uint32_t a_program, const float* a_x, const float* a_y, const float* a_z,
 		const float* a_r, const std::uint16_t* a_lanes, std::uint32_t a_count, std::uint8_t* a_rejected);
 
@@ -103,8 +103,7 @@ namespace SceneRenderer::Direct
 		std::span<const FadeRootBound> rootBounds;
 		// The main camera's portal programs. Empty leaves the frustum alone.
 		std::span<const std::uint32_t> programs;
-		PortalTestFn portalTest = nullptr;
-		PortalTestBatchFn portalTestBatch = nullptr;  // null means portalTest per lane
+		PortalTestBatchFn portalTestBatch = nullptr;  // null: no portal test
 		// The main camera's, whichever view culls.
 		std::array<float, 4> fadeEye{};
 		std::array<float, 2> treeHeight{};
