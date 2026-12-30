@@ -11,19 +11,16 @@ namespace SceneRenderer
 	{
 		DCLF_ZONE("CS.DCLF.FrameValues.ShadowEvents");
 		const auto start = std::chrono::steady_clock::now();
-		// The palette blocks whose drawn half changed, by its first row, with their clock.
+		// The palette blocks that changed, with their clock. A class's rows, which have none, follow every sample or every render.
 		auto& posed = shadowPosed;
 		posed.clear();
 		for (const auto& chunk : sampleChanged) {
 			for (const auto& block : chunk.blocks)
 				if (block.posed)
-					posed[PaletteRowsOf(block.offset, block.rows).current] = block.clock;
-			// A class's rows follow every sample, or every render.
-			for (const auto& [first, count] : chunk.paletteRuns)
-				posed[first] = kNoClock;
+					posed[block.offset] = block.clock;
 			for (const auto& held : chunk.held)
 				if (held.copy)
-					posed[PaletteRowsOf(held.offset, held.rows).current] = kNoClock;
+					posed[held.offset] = kNoClock;
 		}
 		auto& sampled = shadowSampled;
 		sampled.clear();
@@ -35,7 +32,7 @@ namespace SceneRenderer
 				if (a_slot >= slotSamples.size())
 					return;
 				std::uint8_t clock = slotSamples[a_slot].clock;
-				const auto block = item.boneRows ? posed.find(PaletteRowsOf(item.boneOffset, item.boneRows).current) : posed.end();
+				const auto block = item.boneRows ? posed.find(item.boneOffset) : posed.end();
 				if (block != posed.end())
 					clock |= block->second;
 				sampled.push_back({ a_slot, static_cast<std::uint8_t>(clock & kClockMask), block != posed.end(), (clock & kPlayerBody) != 0 });

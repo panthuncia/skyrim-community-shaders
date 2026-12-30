@@ -48,7 +48,6 @@ namespace SceneRenderer
 		times = {};
 		rowCount = paletteCount = shadingCount = 0;
 		rowRuns.clear();
-		paletteRuns.clear();
 		shadingRuns.clear();
 		rows.Clear();
 		rowModes.clear();
@@ -135,16 +134,12 @@ namespace SceneRenderer
 		a_ticket.blocks.swap(sampledBlocks);
 		if (a_ticket.blocks.empty())
 			return;
-		std::size_t rowsAt = a_ticket.palettes.Size(), groupsAt = 0;
+		std::size_t rowsAt = 0, groupsAt = 0;
 		for (auto& block : a_ticket.blocks) {
-			block.current = static_cast<std::uint32_t>(rowsAt);
+			block.at = static_cast<std::uint32_t>(rowsAt);
 			rowsAt += block.rows;
-			// Past the last ticket's rows nothing was drawn.
-			if (!block.drawnPrevious || 2 * (std::size_t(block.offset) + block.rows) > stagedPaletteRows) {
-				block.previous = static_cast<std::uint32_t>(rowsAt);
-				rowsAt += block.rows;
+			if (block.kind != kContinuedBlock)
 				continue;
-			}
 			// A first-person member needs only its ticket's camera: its track also places it by the drawn camera.
 			const auto clock = block.clock & kClockMask;
 			const bool timed = clock != kNoClock && ((block.clock & kFirstPersonRow) ? a_ticket.times.haveCamera : a_ticket.times.clock[clock - 1] > 0.0);
@@ -153,20 +148,16 @@ namespace SceneRenderer
 				groupsAt += Blend::GroupsOf(block.rows / 3);
 			}
 		}
-		a_ticket.palettes.Grow(rowsAt - a_ticket.palettes.Size());
+		a_ticket.palettes.Grow(rowsAt);
 		a_ticket.columns.Grow(groupsAt);
-		const auto& sampledRows = palettes.Get();
 		const auto& kernels = Blend::Active();
 		constexpr std::size_t kGrain = 64;
 		::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.FrameValues.StageBlocks", a_ticket.blocks.size(), kGrain, [&](std::size_t a_begin, std::size_t a_end) {
 			for (std::size_t b = a_begin; b < a_end; ++b) {
 				const auto& block = a_ticket.blocks[b];
-				const auto at = PaletteRowsOf(block.offset, block.rows);
-				CopyRows(&a_ticket.palettes[block.current], &sampledRows[at.current], block.rows);
-				if (block.previous != kNotStaged)
-					CopyRows(&a_ticket.palettes[block.previous], &sampledRows[at.previous], block.rows);
+				CopyRows(&a_ticket.palettes[block.at], &palettes[block.offset], block.rows);
 				if (block.columns != kNotStaged)
-					kernels.prepare(sampledRows[at.current].v, block.rows / 3, PivotsOf(block.pivots), (block.clock & kFirstPersonRow) ? &a_ticket.times.camera : nullptr,
+					kernels.prepare(palettes[block.offset].v, block.rows / 3, PivotsOf(block.pivots), (block.clock & kFirstPersonRow) ? &a_ticket.times.camera : nullptr,
 						&a_ticket.columns[block.columns]);
 			}
 		});
@@ -180,10 +171,9 @@ namespace SceneRenderer
 		next.seq = a_seq;
 		next.times = a_times;
 		next.rowCount = rows.Size();
-		next.paletteCount = palettes.Size();
+		next.paletteCount = 2 * palettes.size();  // current and previous
 		next.shadingCount = shading.Size();
 		StageRuns(rows, next.rowRuns, next.rows);
-		StageRuns(palettes, next.paletteRuns, next.palettes);
 		StageRuns(shading, next.shadingRuns, next.shading);
 		next.rowModes.reserve(next.rows.Size());
 		next.rowClocks.reserve(next.rows.Size());
@@ -196,7 +186,6 @@ namespace SceneRenderer
 					next.turns.emplace_back(slot, sample.turn);
 			}
 		StageBlocks(next);
-		stagedPaletteRows = next.paletteCount;
 		next.held.swap(sampledHeld);
 		next.retired.swap(sampledRetired);
 		next.fieldOwners.swap(sampledFieldOwners);
@@ -242,7 +231,6 @@ namespace SceneRenderer
 		ApplyRetired(a_staged);
 		NoteApplied(applying);
 		ApplyRows(applying);
-		CopyRuns(drawn.palettes, a_staged.paletteRuns, a_staged.palettes);
 		ApplyBlocks(applying);
 		ApplyHeld(a_staged);
 		CopyRuns(drawn.shading, a_staged.shadingRuns, a_staged.shading);
@@ -487,15 +475,20 @@ namespace SceneRenderer
 			const auto at = PaletteRowsOf(block.offset, block.rows);
 			auto* current = &out[at.current];
 			auto* previous = &out[at.previous];
+			if (block.kind == kClassBlock) {
+				CopyRows(current, &ticket.palettes[block.at], block.rows);
+				drawn.palettes.MarkRange(at.current, block.rows);
+				continue;
+			}
 			auto& serial = drawn.blockSerial[block.offset];
 			EraseHeld(block.offset, block.rows, false);
-			if (block.previous != kNotStaged) {
-				// A new skin in the block, or one whose previous half is sampled. A recycled block can start inside an older one's rows, so every track it
+			if (block.kind == kNewBlock) {
+				// A recycled block can start inside an older one's rows, so every track it
 				// overlaps ends, and every still entry of another block's shape.
 				blockBlends.RemoveRange(block.offset, block.rows);
 				EraseMovingBlocks(block.offset, block.rows, true);
-				CopyRows(current, &ticket.palettes[block.current], block.rows);
-				CopyRows(previous, &ticket.palettes[block.previous], block.rows);
+				CopyRows(current, &ticket.palettes[block.at], block.rows);
+				CopyRows(previous, current, block.rows);
 			} else if (a_applying.blend && block.columns != kNotStaged) {
 				if (NotDrawnSince(serial))
 					CopyRows(current, previous, block.rows);
@@ -506,7 +499,7 @@ namespace SceneRenderer
 				blockBlends.RemoveRange(block.offset, block.rows);
 				if (!NotDrawnSince(serial))
 					CopyRows(previous, current, block.rows);
-				CopyRows(current, &ticket.palettes[block.current], block.rows);
+				CopyRows(current, &ticket.palettes[block.at], block.rows);
 				if (std::memcmp(current, previous, std::size_t(block.rows) * sizeof(PaletteRow)) != 0)
 					drawn.movingBlocks.emplace_back(block.offset, block.rows);
 			}
@@ -551,7 +544,7 @@ namespace SceneRenderer
 			}
 		}
 		track->pivots = a_block.pivots;
-		InTicket sample{ &ticket, a_block.current, a_block.columns };
+		InTicket sample{ &ticket, a_block.at, a_block.columns };
 		sample.Take();
 		const std::size_t c = (a_block.clock & kClockMask) - 1;
 		// In their anchor's space, as the rows.

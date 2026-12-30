@@ -260,7 +260,7 @@ namespace SceneRenderer
 
 		// Sampling jobs only. What each job changes is staged, so a render never sends a later ticket's rows than its own.
 		KeptWholeArray<BindlessPlacement> rows;
-		KeptWholeArray<PaletteRow> palettes;
+		std::vector<PaletteRow> palettes;  // by block offset, one half each: a drawn block's previous half is what was drawn
 		KeptWholeArray<BindlessShading> shading;
 		// The render thread may read these once done reaches seq, until EndFrame. The next upload job replaces them only after the next Kick.
 		org::async::KeptElements<BindlessPlacement> renderRows;
@@ -351,16 +351,21 @@ namespace SceneRenderer
 		};
 		std::vector<SlotSample> slotSamples;
 		static constexpr std::uint32_t kNotStaged = ~0u;
+		enum BlockKind : std::uint8_t
+		{
+			kNewBlock,        // at rest: both halves are its sample
+			kContinuedBlock,  // its previous half is what was drawn
+			kClassBlock,      // a class's rows, with no previous half
+		};
 		struct StagedBlock
 		{
 			std::uint32_t offset = 0, rows = 0;
-			bool drawnPrevious = false;
+			BlockKind kind = kNewBlock;
 			std::uint8_t clock = kNoClock;
 			std::shared_ptr<const WriterPublish::BonePivots> pivots;  // what the blend turns its bones about
-			// Set by StageBlocks: where its halves are in the ticket's palettes and its first group in columns. kNotStaged for a previous half
-			// that was drawn and a block that does not blend.
-			std::uint32_t current = 0, previous = kNotStaged, columns = kNotStaged;
-			bool posed = false;  // the current half changed
+			// Set by StageBlocks: its first row in the ticket's palettes and its first group in columns, or kNotStaged for a block that does not blend.
+			std::uint32_t at = 0, columns = kNotStaged;
+			bool posed = false;  // its rows changed
 		};
 		/** @brief A class block that every render expands from a copy (PaletteRowsWrite::held). A null copy returns to the sampled rows. */
 		struct HeldBlock
@@ -445,14 +450,13 @@ namespace SceneRenderer
 		{
 			std::uint64_t seq = 0;  // the sampling job's
 			SampleTimes times;
-			std::size_t rowCount = 0, paletteCount = 0, shadingCount = 0;  // the sampled arrays' sizes
-			// (first, count). The palettes' cover growth and the class blocks. The others are in blocks.
-			std::vector<std::pair<std::uint32_t, std::uint32_t>> rowRuns, paletteRuns, shadingRuns;
+			std::size_t rowCount = 0, paletteCount = 0, shadingCount = 0;           // the sampled arrays' sizes
+			std::vector<std::pair<std::uint32_t, std::uint32_t>> rowRuns, shadingRuns;  // (first, count)
 			Blend::PlainBuffer<BindlessPlacement> rows;
 			std::vector<RowPrevious> rowModes;  // by element of rows, like rowClocks
 			std::vector<std::uint8_t> rowClocks;
 			std::vector<std::pair<std::uint32_t, RowTurn>> turns;  // by slot
-			Blend::PlainBuffer<PaletteRow> palettes;               // paletteRuns' rows, then the blocks'
+			Blend::PlainBuffer<PaletteRow> palettes;               // the blocks' rows
 			Blend::PlainBuffer<Blend::MatrixGroup> columns;        // the blending blocks' current halves, for the kernels
 			Blend::PlainBuffer<BindlessShading> shading;
 			std::vector<StagedBlock> blocks;
@@ -476,7 +480,6 @@ namespace SceneRenderer
 		void FoldTickets();
 		/** @brief Copies sampledBlocks' rows, and the columns of those that may blend. */
 		void StageBlocks(Staged& a_ticket);
-		std::size_t stagedPaletteRows = 0;  // the last ticket's paletteCount
 		// Without renders, tickets past this many go to the drawn rows early.
 		static constexpr std::size_t kMaxStaged = 8;
 		void StageSampled(std::uint64_t a_seq, const SampleTimes& a_times);
@@ -756,7 +759,7 @@ namespace SceneRenderer
 			PlacementRows::Turn turn;
 			BindlessPlacement row{}, layer{};
 			// Empty when the live sample failed.
-			std::vector<PaletteRow> current, previous;
+			std::vector<PaletteRow> palette;
 			std::shared_ptr<const WriterPublish::BonePivots> pivots;
 		};
 
@@ -845,7 +848,6 @@ namespace SceneRenderer
 		struct Changed
 		{
 			std::vector<std::uint32_t> slots;
-			std::vector<std::pair<std::uint32_t, std::uint32_t>> paletteRuns;  // the class blocks'
 			std::vector<StagedBlock> blocks;
 			std::vector<HeldBlock> held;
 			// Had no good sample this time.
@@ -854,7 +856,6 @@ namespace SceneRenderer
 			void Clear()
 			{
 				slots.clear();
-				paletteRuns.clear();
 				blocks.clear();
 				held.clear();
 				unsampledSlots.clear();
@@ -897,8 +898,8 @@ namespace SceneRenderer
 		 * @brief Writes a skin's palette block if it changed and lists it in a_blocks. A new owner's block is listed even when its rows match,
 		 * since the drawn rows can hold a class block's last expansion.
 		 */
-		static void WritePalette(const SampleOut& a_out, std::uint32_t a_offset, std::uint32_t a_rows, bool a_own, bool a_continued, std::uint8_t a_clock, const void* a_current,
-			const void* a_previous, std::vector<StagedBlock>& a_blocks,
+		static void WritePalette(const SampleOut& a_out, std::uint32_t a_offset, std::uint32_t a_rows, bool a_own, bool a_continued, std::uint8_t a_clock, const void* a_palette,
+			std::vector<StagedBlock>& a_blocks,
 			const std::shared_ptr<const WriterPublish::BonePivots>& a_pivots = {});
 		struct PaletteRun
 		{
@@ -909,7 +910,7 @@ namespace SceneRenderer
 		struct Deferred
 		{
 			const Listed* listed = nullptr;
-			std::size_t slotsAt = 0, paletteRunsAt = 0;
+			std::size_t slotsAt = 0;
 			std::uint32_t paletteClass = 0, write = 0, paletteAt = 0;
 			void* state = nullptr;
 			bool renderExpands = false;  // its write could hand a copy (PaletteRowsWrite::held)

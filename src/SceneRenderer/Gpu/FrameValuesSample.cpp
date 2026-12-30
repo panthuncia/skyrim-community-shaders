@@ -224,11 +224,9 @@ namespace SceneRenderer
 		std::optional<StallProbe::GroupPartScope> part(std::in_place, StallProbe::GroupPart::SampleBegin, t_partSnapshot);
 		TracyCZoneN(sBegin, "CS.DCLF.FV.S.BeginBuild", true);
 		BeginSampledBuild(rows);
-		BeginSampledBuild(palettes);
 		GrowTo(rows, work.slots);
-		GrowTo(palettes, 2ull * work.boneCapacity);  // current and previous
+		Grow(palettes, work.boneCapacity);
 		auto& out = rows.Mutable();
-		auto& paletteOut = palettes.Mutable();
 		Grow(slotSamples, out.size());
 		TracyCZoneEnd(sBegin);
 		MarkDue(a_job);
@@ -238,7 +236,7 @@ namespace SceneRenderer
 		auto& items = sampleItems;
 		items.clear();
 		items.reserve(dueMovers.size() + (a_job.written.empty() ? 0 : a_job.written.back()->written.size()));
-		const std::size_t blocks = paletteOut.size() / 2;
+		const std::size_t blocks = palettes.size();
 		Grow(listed, out.size());
 		Grow(blockListed, blocks);
 		const std::size_t slots = out.size();
@@ -270,7 +268,7 @@ namespace SceneRenderer
 		TracyCZoneN(sRoots0, "CS.DCLF.FV.S.MarkRootsAndRootView", true);
 		MarkSampledRoots();
 		const auto* simStep = a_job.sim.get();
-		const SampleOut sampleOut{ out, paletteOut, slotSamples, hiddenRoot, WriterPublish::ReadActors(simStep),
+		const SampleOut sampleOut{ out, palettes, slotSamples, hiddenRoot, WriterPublish::ReadActors(simStep),
 			WriterPublish::ReadObjects(simStep), *a_job.scene, &watchedPartitions };
 		ApplyRootViewSamples(a_job, sampleOut);
 		auto& changed = sampleChanged;
@@ -507,7 +505,6 @@ namespace SceneRenderer
 	void FrameValues::Impl::ApplyRootViewSamples(const Job& a_job, const SampleOut& a_out)
 	{
 		auto& out = a_out.out;
-		auto& paletteOut = a_out.paletteOut;
 		Changed unsampledChange;
 		// A member's place is taken relative to its sample's anchor, so all are staged when that moved, whatever their own values did.
 		const bool anchorMoved = std::memcmp(&sampledAnchor, &a_job.times.camera, sizeof(sampledAnchor)) != 0;
@@ -539,11 +536,10 @@ namespace SceneRenderer
 				write(sample.layerSlot, sample.layer, RowTurn(sample.turn, 0, 0));
 			if (!sample.boneRows)
 				continue;
-			const auto at = PaletteRowsOf(sample.boneOffset, sample.boneRows);
-			if (std::size_t(at.previous) + sample.boneRows > paletteOut.size() || std::size_t(at.current) + sample.boneRows > paletteOut.size())
+			if (std::size_t(sample.boneOffset) + sample.boneRows > a_out.paletteOut.size())
 				continue;
 			const auto block = ClaimOwner(blockOwners, sample.boneOffset, sample.geometry, sample.blockGeneration);
-			if (sample.current.size() != sample.boneRows || sample.previous.size() != sample.boneRows) {
+			if (sample.palette.size() != sample.boneRows) {
 				// The live sample failed: as SamplePalette's.
 				Plan::Item item;
 				item.boneOffset = sample.boneOffset;
@@ -552,34 +548,24 @@ namespace SceneRenderer
 				UnsampledPalette(item, block.own, a_out, unsampledChange);
 				blockOwners[sample.boneOffset].continues = false;
 				sampledBlocks.insert(sampledBlocks.end(), unsampledChange.blocks.begin(), unsampledChange.blocks.end());
-			} else {
-				// Nor has a new owner's first palette.
-				const auto* previous = block.continued ? sample.previous.data() : sample.current.data();
-				WritePalette(a_out, sample.boneOffset, sample.boneRows, block.own && !anchorMoved, block.continued, clock, sample.current.data(), previous, sampledBlocks, sample.pivots);
-			}
+			} else
+				WritePalette(a_out, sample.boneOffset, sample.boneRows, block.own && !anchorMoved, block.continued, clock, sample.palette.data(), sampledBlocks, sample.pivots);
 		}
 	}
 
 	void FrameValues::Impl::WritePalette(const SampleOut& a_out, std::uint32_t a_offset, std::uint32_t a_rows, bool a_own, bool a_continued, std::uint8_t a_clock,
-		const void* a_current, const void* a_previous, std::vector<StagedBlock>& a_blocks, const std::shared_ptr<const WriterPublish::BonePivots>& a_pivots)
+		const void* a_palette, std::vector<StagedBlock>& a_blocks, const std::shared_ptr<const WriterPublish::BonePivots>& a_pivots)
 	{
-		auto& paletteOut = a_out.paletteOut;
-		const auto at = PaletteRowsOf(a_offset, a_rows);
+		auto* rows = &a_out.paletteOut[a_offset];
 		const std::size_t bytes = std::size_t(a_rows) * sizeof(PaletteRow);
-		const bool previousChanges = std::memcmp(&paletteOut[at.previous], a_previous, bytes) != 0;
-		const bool currentChanges = std::memcmp(&paletteOut[at.current], a_current, bytes) != 0;
-		if (a_own && !previousChanges && !currentChanges)
+		const bool changes = std::memcmp(rows, a_palette, bytes) != 0;
+		if (a_own && !changes)
 			return;
-		// The previous rows first: they may be read from the current ones.
-		if (previousChanges)
-			std::memcpy(&paletteOut[at.previous], a_previous, bytes);
-		if (currentChanges)
-			std::memcpy(&paletteOut[at.current], a_current, bytes);
-		// A continued block's drawn rows take their previous half from the last render's. Pivots that don't give a bone each stay out: the blend then
-		// turns the block about the skin's origin.
+		if (changes)
+			std::memcpy(rows, a_palette, bytes);
+		// Pivots that don't give a bone each stay out: the blend then turns the block about the skin's origin.
 		const bool pivots = a_pivots && a_pivots->size() * 3 == a_rows;
-		// Staged as a whole (StageBlocks), so the array's journal does not hold it.
-		a_blocks.push_back({ .offset = a_offset, .rows = a_rows, .drawnPrevious = a_continued, .clock = a_clock, .pivots = pivots ? a_pivots : nullptr, .posed = currentChanges });
+		a_blocks.push_back({ .offset = a_offset, .rows = a_rows, .kind = a_continued ? kContinuedBlock : kNewBlock, .clock = a_clock, .pivots = pivots ? a_pivots : nullptr, .posed = changes });
 	}
 
 	void FrameValues::Impl::SampleItems(const Job& a_job, const std::vector<Listed>& a_items, const SampleOut& a_out, std::vector<Changed>& a_changed)
@@ -779,9 +765,7 @@ namespace SceneRenderer
 			write(item.slot, row, RowTurn(source.turn, item.boneOffset, item.boneRows));
 		if (hasLayer)
 			write(item.layerSlot, layer, RowTurn(source.turn, 0, 0));
-		if (waiting)
-			waiting->paletteRunsAt = a_mine.paletteRuns.size();
-		else if (a_listed.palette)
+		if (!waiting && a_listed.palette)
 			SamplePalette(item, a_listed.paletteContinued, a_listed.paletteOwn, a_out, a_mine, source.actor, source.record);
 	}
 
@@ -832,7 +816,6 @@ namespace SceneRenderer
 	// In reverse, so inserting at a later place leaves earlier ones unchanged.
 	void FrameValues::Impl::FinishDeferred(const SampleOut& a_out, Changed& a_mine, DeferredChunk& a_deferred)
 	{
-		auto& paletteOut = a_out.paletteOut;
 		for (std::uint32_t k = a_deferred.count; k-- > 0;) {
 			auto& deferred = a_deferred.items[k];
 			auto& write = a_deferred.writes[deferred.write];
@@ -856,12 +839,12 @@ namespace SceneRenderer
 			const bool held = deferred.renderExpands && write.held;
 			if (deferred.renderExpands)
 				a_mine.held.push_back({ item.boneOffset, item.boneRows, static_cast<std::uint8_t>(deferred.paletteClass), item.firstPerson, std::move(write.held) });
-			// A new owner's block is staged even when equal, as above. A class's block has no previous rows.
-			const auto at = PaletteRowsOf(item.boneOffset, item.boneRows);
+			// A new owner's block is staged even when equal, as above.
+			auto* rows = &a_out.paletteOut[item.boneOffset];
 			const std::size_t bytes = std::size_t(item.boneRows) * sizeof(PaletteRow);
-			if (!held && (deferred.renderExpands || !deferred.listed->paletteOwn || std::memcmp(&paletteOut[at.current], write.palette, bytes) != 0)) {
-				std::memcpy(&paletteOut[at.current], write.palette, bytes);
-				a_mine.paletteRuns.emplace(a_mine.paletteRuns.begin() + static_cast<std::ptrdiff_t>(deferred.paletteRunsAt), at.current, item.boneRows);
+			if (!held && (deferred.renderExpands || !deferred.listed->paletteOwn || std::memcmp(rows, write.palette, bytes) != 0)) {
+				std::memcpy(rows, write.palette, bytes);
+				a_mine.blocks.push_back({ .offset = item.boneOffset, .rows = item.boneRows, .kind = kClassBlock, .posed = true });
 			}
 		}
 	}
@@ -874,7 +857,7 @@ namespace SceneRenderer
 		thread_local std::vector<PaletteRow> t_zeros;
 		if (t_zeros.size() < a_item.boneRows)
 			t_zeros.resize(a_item.boneRows, PaletteRow{});
-		WritePalette(a_out, a_item.boneOffset, a_item.boneRows, a_own, false, kNoClock, t_zeros.data(), t_zeros.data(), a_mine.blocks);
+		WritePalette(a_out, a_item.boneOffset, a_item.boneRows, a_own, false, kNoClock, t_zeros.data(), a_mine.blocks);
 	}
 
 	void FrameValues::Impl::SamplePalette(const Plan::Item& a_item, bool a_continued, bool a_own, const SampleOut& a_out, Changed& a_mine,
@@ -924,13 +907,9 @@ namespace SceneRenderer
 			});
 			return UnsampledPalette(item, a_own, a_out, a_mine);
 		}
-		// A continued block's last current. A new owner's first palette has no motion.
-		const auto at = PaletteRowsOf(item.boneOffset, item.boneRows);
-		const bool lastKnown = a_continued && std::size_t(at.current) + item.boneRows <= a_out.paletteOut.size();
-		const float* previous = lastKnown ? a_out.paletteOut[at.current].v : current;
 		::DCLF::Diagnostics::Notify(::DCLF::Diagnostics::PaletteBlockSampled{ clock != kNoClock && a_record ? a_record->actor : nullptr, &geometry,
 			a_published ? a_published->skinPartition : item.skinPartition, item.boneOffset, item.boneRows });
-		WritePalette(a_out, item.boneOffset, item.boneRows, a_own, a_continued, clock, current, previous, a_mine.blocks,
+		WritePalette(a_out, item.boneOffset, item.boneRows, a_own, a_continued, clock, current, a_mine.blocks,
 			pivots ? *pivots : std::shared_ptr<const WriterPublish::BonePivots>{});
 	}
 
@@ -972,8 +951,6 @@ namespace SceneRenderer
 		for (const auto& chunk : a_changed) {
 			for (const auto slot : chunk.slots)
 				rows.Mark(slot);
-			for (const auto& [first, count] : chunk.paletteRuns)
-				palettes.MarkRange(first, count);
 			unplannedSkins += chunk.unplannedSkins;
 			waitingSkins += chunk.waitingSkins;
 			sampledBlocks.insert(sampledBlocks.end(), chunk.blocks.begin(), chunk.blocks.end());

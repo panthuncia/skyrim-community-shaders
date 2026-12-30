@@ -295,14 +295,11 @@ namespace SceneRenderer
 			sample.blockGeneration = a_item.blockGeneration;
 			if (a_item.skinPartition && std::ranges::find(watched, a_item.skinPartition) != watched.end())
 				MeshReleaseWatch::NoteHolder(a_item.geometry, nullptr, a_item.skinPartition);
-			const float* current = nullptr;
-			const float* previous = nullptr;
-			if (!SceneRenderer::SkinPalettes::Sample(geometry, a_item.boneRows, current, previous))
+			const float* palette = nullptr;
+			if (!SceneRenderer::SkinPalettes::Sample(geometry, a_item.boneRows, palette))
 				return;
-			const auto* currentRows = reinterpret_cast<const PaletteRow*>(current);
-			const auto* previousRows = reinterpret_cast<const PaletteRow*>(previous);
-			sample.current.assign(currentRows, currentRows + a_item.boneRows);
-			sample.previous.assign(previousRows, previousRows + a_item.boneRows);
+			const auto* paletteRows = reinterpret_cast<const PaletteRow*>(palette);
+			sample.palette.assign(paletteRows, paletteRows + a_item.boneRows);
 			// Shared from the last sample's while the skin's bind is the same.
 			const auto* skin = geometry.GetGeometryRuntimeData().skinInstance.get();
 			if (const auto* data = skin ? skin->skinData.get() : nullptr; data && data->GetBoneCount() * 3 == a_item.boneRows) {  // lifetime-ok: as the palette update above
