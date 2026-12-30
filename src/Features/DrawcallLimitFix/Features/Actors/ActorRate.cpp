@@ -66,16 +66,9 @@ namespace DCLF::Features::Actors
 			return drawn;
 		}
 
-		bool SphereInside(const ShadowCameras::Planes& a_planes, const RE::NiPoint3& a_centre, float a_radius)
+		bool Inside(const ShadowCameras::Planes& a_planes, const RE::NiBound& a_bound)
 		{
-			for (std::uint32_t p = 0; p < 6; ++p) {
-				if (!((a_planes.mask >> p) & 1))
-					continue;
-				const auto& plane = a_planes.plane[p];
-				if (!(plane[0] * a_centre.x + plane[1] * a_centre.y + plane[2] * a_centre.z - plane[3] > -a_radius))
-					return false;
-			}
-			return true;
+			return ShadowCameras::SphereInside({ a_bound.center.x, a_bound.center.y, a_bound.center.z }, a_bound.radius, a_planes);
 		}
 
 		void UpdateActorRate()
@@ -94,7 +87,7 @@ namespace DCLF::Features::Actors
 			// The cascade culls only see what the full-frustum cull kept, when there is one.
 			const auto inBoard = [](const DrawnSun& a_drawn, const RE::NiBound& a_bound) {
 				const auto inAny = [&](const std::vector<ShadowCameras::Planes>& a_list) {
-					return std::ranges::any_of(a_list, [&](const auto& a_planes) { return SphereInside(a_planes, a_bound.center, a_bound.radius); });
+					return std::ranges::any_of(a_list, [&](const auto& a_planes) { return Inside(a_planes, a_bound); });
 				};
 				return inAny(a_drawn.wholeBoxes) || ((a_drawn.fullFrusta.empty() || inAny(a_drawn.fullFrusta)) && inAny(a_drawn.cascades));
 			};
@@ -117,7 +110,7 @@ namespace DCLF::Features::Actors
 						if (inLocal)
 							return;
 						if (a_view.cull.mask) {
-							inLocal = SphereInside(a_view.cull, bound.center, bound.radius);
+							inLocal = Inside(a_view.cull, bound);
 						} else if (a_sphere[3] > 0.0f) {
 							const float dx = bound.center.x - a_sphere[0], dy = bound.center.y - a_sphere[1], dz = bound.center.z - a_sphere[2];
 							const float reach = a_sphere[3] + bound.radius;

@@ -165,13 +165,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					ShadowCameras::FrustumPlanes(camera->GetRuntimeData2().viewFrustum, camera->world, planes);
 					Casters(
 						a_root, [&](const RE::NiBound& a_bound) {
-							for (std::uint32_t p = 0; p < 6; ++p) {
-								const auto& plane = planes.plane[p];
-								if ((planes.mask & (1u << p)) &&
-									plane[0] * a_bound.center.x + plane[1] * a_bound.center.y + plane[2] * a_bound.center.z - plane[3] < -a_bound.radius)
-									return false;
-							}
-							return true;
+							return ShadowCameras::SphereInside({ a_bound.center.x, a_bound.center.y, a_bound.center.z }, a_bound.radius, planes);
 						},
 						casters);
 				}
