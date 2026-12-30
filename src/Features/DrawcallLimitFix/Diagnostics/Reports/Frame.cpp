@@ -44,13 +44,6 @@ namespace DCLF::Reports
 		if (!Due(a_frame))
 			return;
 		LogLines(RenderThreadBudget::Get().Report());
-		// One ticket per game update. Renders of a repeated snapshot reuse it, and an update no frame rendered retires it unused.
-		const auto tickets = FrameDriver::Get().TakeTicketCounts();
-		logger::info(
-			"[DCLF] frame-start tickets: {} made, {} retired unused, {} renders whose ticket's "
-			"scene was not adopted yet (they drew the scene adopted before), {} scenes handed on from a ticket no render took; of the scenes a retired ticket never handed "
-			"on, {} went back to the post and {} were let go for a newer one",
-			tickets.made, tickets.unrendered, tickets.unpaired, tickets.carried, tickets.returned, tickets.released);
 		LogLines(CpuPipelineLine());
 		const auto& draws = IndirectDraws::Get().GetStats();
 		if (draws.cullDrawn || draws.cullRejected || draws.cullOccluded) {
@@ -94,6 +87,13 @@ namespace DCLF::Reports
 			timing = {};
 			return;
 		}
+		// One ticket per game update. Renders of a repeated snapshot reuse it, and an update no frame rendered retires it unused.
+		const auto tickets = FrameDriver::Get().TakeTicketCounts();
+		logger::info(
+			"[DCLF] frame-start tickets: {} made, {} retired unused, {} renders whose ticket's "
+			"scene was not adopted yet (they drew the scene adopted before), {} scenes handed on from a ticket no render took; of the scenes a retired ticket never handed "
+			"on, {} went back to the post and {} were let go for a newer one",
+			tickets.made, tickets.unrendered, tickets.unpaired, tickets.carried, tickets.returned, tickets.released);
 		// Only the frame's own state. The coordinator logs the scene's from its pass.
 		const double frames = std::max(1u, timing.frames);
 		const auto& shaders = ShaderPrograms::Get().GetStats();

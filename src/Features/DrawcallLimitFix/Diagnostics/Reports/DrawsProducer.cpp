@@ -164,21 +164,13 @@ namespace SceneRenderer
 			text += fmt::format("[DCLF] epochs submitted by the revision: {}; {} values staged that a revision's latched copies lacked\n", covered,
 				std::exchange(rv.latchedMisses, 0));
 		{
-			std::string uncovered;
-			for (std::uint32_t e = 0, count = EpochCount(); e < count; ++e)
-				uncovered += fmt::format("{}{} {}", e ? ", " : "", EpochTraitsOf(e).name, std::exchange(rv.uncovered[e], 0));
 			const std::uint64_t unbuiltTotal = unbuilt[kAsyncZPrepass] + unbuilt[kAsyncColour] + shadowUnbuilt;
 			text += fmt::format(
-				"[DCLF] strict epochs: {} frames without the adopted snapshot's main recordings (DCLF not drawing yet, or a load screen up); "
-				"{} graph builds at the "
-				"build point, {} tickets of epochs not submitted given back for recordings; frames whose revision lacked an epoch's current recordings: {}; "
-				"shadow views not drawn: {} frames without the revision's shadow recording or the installed shadow payload; "
+				"[DCLF] strict epochs: shadow views not drawn: {} frames without the revision's shadow recording or the installed shadow payload; "
 				"covered epochs without the installed publication's payload: Z-prepass {}, "
 				"colour {}, shadow {}{}\n",
-				std::exchange(rv.uncoveredFrames, 0), std::exchange(rv.builds, 0), std::exchange(rv.ticketsReleased, 0), uncovered, std::exchange(shadowUnrecorded, 0),
+				std::exchange(shadowUnrecorded, 0),
 				unbuilt[kAsyncZPrepass], unbuilt[kAsyncColour], shadowUnbuilt, unbuiltTotal ? " <- UNBUILT" : "");
-			if (!rv.firstUncovered.empty())
-				text += fmt::format("[DCLF] the first frame without the main recordings since the last report, {}\n", std::exchange(rv.firstUncovered, {}));
 			unbuilt = {};
 			shadowUnbuilt = 0;
 		}

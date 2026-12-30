@@ -30,9 +30,7 @@ namespace SceneRenderer
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host)
 			return;
-		auto& rv = impl->revisions;
 		// DCLF's builds are only staged here. A Begin attaches one with the snapshot recorded on it, so a frame keeps its graph.
-		rv.explicitBuilds = true;
 		impl->RegisterGraphBuilds();
 		// Only the first build point makes the graph conditions here. Later they change at a Begin, with the revision that carried their
 		// variables.
@@ -49,8 +47,7 @@ namespace SceneRenderer
 	{
 		ServeRevisionRequests();
 		// Through the runtime, so a lost device stops the graph instead of throwing into the frame.
-		if (revisions.explicitBuilds && RenderGraphRuntime::Get().BuildIfRequested("Drawcall Limit Fix's build point"))
-			++revisions.builds;
+		(void)RenderGraphRuntime::Get().BuildIfRequested("Drawcall Limit Fix's build point");
 		PostRevisionInputs();
 	}
 
@@ -58,12 +55,12 @@ namespace SceneRenderer
 	{
 		// A recording waits for the slot of its epoch's unsubmitted ticket, so epochs the last frame skipped give theirs back. Hosted epochs
 		// have none of their own.
-		if (!revisions.explicitBuilds || !recordingsOutstanding.load(std::memory_order_acquire))
+		if (!recordingsOutstanding.load(std::memory_order_acquire))
 			return;
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e)
 			if (const auto segment = EpochTraitsOf(e).segment;
 				EpochTraitsOf(e).hostedBy == kNoEpoch && !(a_submitted & (std::uint64_t{ 1 } << static_cast<std::uint32_t>(segment))))
-				revisions.ticketsReleased += a_host.ReleaseEpochTicket(RenderGraphRuntime::EpochOf(segment)) ? 1 : 0;
+				(void)a_host.ReleaseEpochTicket(RenderGraphRuntime::EpochOf(segment));
 	}
 
 	void IndirectDraws::NoteRevisionInputs()
@@ -176,10 +173,7 @@ namespace SceneRenderer
 			main = !EpochTraitsOf(e).claims || EpochTraitsOf(e).dormant || rv.covered[e];
 		// A deferred range that a CS stage's pass draws has no epoch, so that pass must be in the frame's graphs.
 		main = main && Draws::GpuRangeHostsReady();
-		rv.uncoveredFrames += main ? 0 : 1;
 		const std::uint32_t frame = Scene::FrameView::Get().SceneStep();
-		if (!main && rv.firstUncovered.empty())
-			rv.firstUncovered = fmt::format("frame {}: {}", frame, CoverageState());
 		// While DCLF draws, an epoch must be covered or named the engine's. The frame driver checks the claims epochs, and tells a lost device
 		// or a stopped graph apart.
 		if (main && !Scene::FrameView::Get().NotDrawingYet())
@@ -236,13 +230,13 @@ namespace SceneRenderer
 		                                                                                "ANOTHER";
 		return fmt::format(
 			"adopted snapshot serial {} (revision {}, draws complete {}, current {}, versions stale {}, addresses current {}, frame versions {}, builds "
-			"{} (recorded on/attached), main generation {} against {}), newest taken dropped {}, payload {}, adopted set {}, revision's set {}, "
+			"{} (recorded on/attached), main generation {} against {}), payload {}, adopted set {}, revision's set {}, "
 			"pools {}, CPU pipeline {} (view batches {}, forward batches {}); epochs: {}",
 			adopted ? adopted->serial : 0, adopted && adopted->revision, adopted && adopted->drawsComplete, s.AdoptedCurrent(), s.sceneVersionsStale,
 			!s.adoptedSet || SceneBufferSet::Get().AddressesCurrent(*s.adoptedSet),
 			adopted ? adopted->frameVersions : 0,
 			builds,
-			adopted ? adopted->mainGeneration : 0, s.postedInputs.mainGeneration, s.snapshotStale, !payload ? "none" : FrameValues::Get().Available() ? "installed" :
+			adopted ? adopted->mainGeneration : 0, s.postedInputs.mainGeneration, !payload ? "none" : FrameValues::Get().Available() ? "installed" :
 																																						"installed, NO FRAME VALUES",
 			s.adoptedSet ? "named" : "none", revisionSet, PayloadPools::Available(),
 			Draws::AttachedGraphConditions().cpuPipeline, Direct::FrameBatches() != nullptr, Direct::ForwardBatches() != nullptr, epochs);
@@ -321,10 +315,8 @@ namespace SceneRenderer
 			                                  NotDrawnReason::None;
 		}
 		bool ran = false;
-		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
-			rv.uncovered[e] += rv.covered[e] || EpochTraitsOf(e).dormant ? 0 : 1;
+		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e)
 			ran = ran || rv.covered[e];
-		}
 		// A frame revision with DCLF epochs waits for DCLF's scene only while they run.
 		if (ran)
 			sceneRecordedFrames.fetch_add(1, std::memory_order_release);

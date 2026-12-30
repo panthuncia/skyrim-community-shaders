@@ -99,11 +99,6 @@ namespace SceneRenderer
 			// Whether the selected revision has recordings for the graph as built now, and why not.
 			std::array<bool, kMaxEpochs> covered{};
 			std::array<NotDrawnReason, kMaxEpochs> notDrawn{};
-			bool explicitBuilds = false;
-			std::uint64_t builds = 0, uncoveredFrames = 0, ticketsReleased = 0;
-			// The first uncovered frame since the last report, with its CoverageState.
-			std::string firstUncovered;
-			std::array<std::uint64_t, kMaxEpochs> uncovered{};
 			/** @brief What an epoch's recordings are for: the versions, the shape, then each hosted shape. */
 			struct RecordingInputs
 			{

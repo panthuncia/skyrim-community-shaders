@@ -891,7 +891,6 @@ namespace SceneRenderer
 			PayloadPools::Install(s.installedPayload);
 			Extensions::InstallPayloadProducts(s.installedPayload ? &s.installedPayload->products : nullptr);
 		}
-		s.snapshotStale = false;
 		++s.snapshotsAdopted;
 		if (const auto& publication = snapshot->publication; publication && DCLF::Reports::FullStatistics())
 			s.adoptionLatency.push_back(frame >= publication->commitFrame ? frame - publication->commitFrame : 0u);
@@ -917,7 +916,6 @@ namespace SceneRenderer
 		s.installedDraws.reset();
 		s.revisions.active = {};
 		s.adoptedSet = nullptr;
-		s.snapshotStale = true;
 		if (auto replaced = std::exchange(s.adoptedSnapshot, nullptr))
 			s.retiredSnapshots.Push(replaced.Take());
 		s.builderLeavesAsked.fetch_add(1, std::memory_order_acq_rel);
@@ -941,7 +939,6 @@ namespace SceneRenderer
 		}
 		const auto kind = static_cast<std::size_t>(a_why);
 		++s.scenesDropped[kind];
-		s.snapshotStale = true;
 		static constexpr std::array<const char*, 4> kWhy{ "recorded against other frame versions", "recorded on a replaced build", "its staged builds were refused",
 			"superseded" };
 		if (++s.scenesDroppedLogged <= 16 || s.scenesDroppedLogged % 100 == 0)

@@ -147,8 +147,6 @@ namespace SceneRenderer
 			static const std::shared_ptr<const Direct::ViewBatchSet> kNone;
 			return adoptedSnapshot ? adoptedSnapshot->viewBatches : kNone;
 		}
-		// The newest snapshot found was stale, so there are no claims until a current one arrives.
-		bool snapshotStale = false;
 		// Render thread. Whether this Begin took a scene (snapshotFramesKept counts the others).
 		bool sceneTakenThisBegin = false;
 		// Scenes not adopted since the last report, by FragmentDrop, and in the session for the log's rate limit.
