@@ -106,11 +106,9 @@ namespace SceneRenderer
 			if (drawn.applied > a_job.ticketSample)
 				++aheadUploads;
 			ApplyStaged(a_job.ticketSample);
-			EndStep(Step::Apply);
 			// The late copies' rows of the last upload go back to the plain rows in the versions that held them.
 			MarkLateDirty();
-			DrawStill();
-			EndStep(Step::Still);
+			EndStep(Step::Apply);
 			BlendDrawn(a_job);
 			EndStep(Step::Blend);
 			TurnDrawn(a_job);

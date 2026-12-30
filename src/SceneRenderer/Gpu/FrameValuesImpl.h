@@ -363,7 +363,7 @@ namespace SceneRenderer
 			BlockKind kind = kNewBlock;
 			std::uint8_t clock = kNoClock;
 			std::shared_ptr<const WriterPublish::BonePivots> pivots;  // what the blend turns its bones about
-			// Set by StageBlocks: its first row in the ticket's palettes and its first group in columns, or kNotStaged for a block that does not blend.
+			// Set by StageBlocks: its first row in the ticket's palettes, and a continued block's first group in columns.
 			std::uint32_t at = 0, columns = kNotStaged;
 			bool posed = false;  // its rows changed
 		};
@@ -405,6 +405,18 @@ namespace SceneRenderer
 			std::array<double, Snapshot::PresentationClock::kClocks> clock{};
 			BlendCamera camera;
 			bool haveCamera = false;
+
+			/** @brief The time on a row's clock, 0 without one. */
+			double Of(std::uint8_t a_clock) const { return a_clock & kClockMask ? clock[(a_clock & kClockMask) - 1u] : 0.0; }
+			/**
+			 * @brief a_clock, or kNoClock if this sample can't blend on it: its row then draws the newest value. A first-person member needs only the
+			 * anchor, with Motion Interpolation off too (one sample, no blend).
+			 */
+			std::uint8_t Usable(std::uint8_t a_clock) const
+			{
+				const bool usable = Snapshot::PresentationClock::Available() && (a_clock & kFirstPersonRow ? haveCamera : Of(a_clock) > 0.0);
+				return usable ? a_clock : static_cast<std::uint8_t>(kNoClock);
+			}
 		};
 		/**
 		 * @brief Whom a slot's row or a palette block belongs to. A new owner starts anew: no blend, its previous value its current one, and a
@@ -457,7 +469,7 @@ namespace SceneRenderer
 			std::vector<std::uint8_t> rowClocks;
 			std::vector<std::pair<std::uint32_t, RowTurn>> turns;  // by slot
 			Blend::PlainBuffer<PaletteRow> palettes;               // the blocks' rows
-			Blend::PlainBuffer<Blend::MatrixGroup> columns;        // the blending blocks' current halves, for the kernels
+			Blend::PlainBuffer<Blend::MatrixGroup> columns;        // the continued blocks' rows, for the kernels
 			Blend::PlainBuffer<BindlessShading> shading;
 			std::vector<StagedBlock> blocks;
 			std::vector<HeldBlock> held;
@@ -478,16 +490,12 @@ namespace SceneRenderer
 		/** @brief a_ticket is spare once no track points at it. */
 		void CloseTicket(Staged& a_ticket);
 		void FoldTickets();
-		/** @brief Copies sampledBlocks' rows, and the columns of those that may blend. */
+		/** @brief Copies sampledBlocks' rows, and the columns of the continued ones. */
 		void StageBlocks(Staged& a_ticket);
 		// Without renders, tickets past this many go to the drawn rows early.
 		static constexpr std::size_t kMaxStaged = 8;
 		void StageSampled(std::uint64_t a_seq, const SampleTimes& a_times);
 		void ApplyStaged(std::uint64_t a_through);
-		/** @brief Drops the moving entries that overlap the block. a_keepSame keeps one naming exactly it. */
-		void EraseMovingBlocks(std::uint32_t a_offset, std::uint32_t a_rows, bool a_keepSame);
-		/** @brief Forced applies without uploads would grow the lists for the whole pause. */
-		void DedupeMoving();
 		void ApplyOne(Staged& a_staged);
 		void OpenDrawnBuilds(const std::array<std::optional<std::uint64_t>, kBuiltInPools>& a_floors);
 		// Chain. The rows uploads send: the tickets applied in order, up to the render's. Every previous value is what the last upload drew.
@@ -496,13 +504,7 @@ namespace SceneRenderer
 			KeptWholeArray<BindlessPlacement> rows;
 			KeptWholeArray<PaletteRow> palettes;
 			KeptWholeArray<BindlessShading> shading;
-			// The sampling job that last wrote each slot and palette block. One newer than uploaded is not drawn yet.
-			std::vector<std::uint64_t> rowSerial, blockSerial;
-			std::uint64_t applied = 0;   // the newest sampling job
-			std::uint64_t uploaded = 0;  // the newest when the last upload sent
-			// Slots and blocks (offset, rows) applied moving. The upload after the next draws them as still unless they were written again.
-			std::vector<std::uint32_t> moving, drawnMoving;
-			std::vector<std::pair<std::uint32_t, std::uint32_t>> movingBlocks, drawnMovingBlocks;
+			std::uint64_t applied = 0;  // the newest sampling job
 		} drawn;
 		// Chain. The class blocks that renders expand, by offset.
 		struct HeldEntry
@@ -524,11 +526,11 @@ namespace SceneRenderer
 		std::vector<std::uint32_t> heldOffsets;
 		/** @brief Drops the held blocks that overlap the block. a_keepSame keeps exactly it. */
 		void EraseHeld(std::uint32_t a_offset, std::uint32_t a_rows, bool a_keepSame);
-		void DrawStill();
 
-		// Chain. The presentation blend, with Motion Interpolation on. A row or block with a clock gets a track of up to three timed samples,
-		// and each upload draws the pair around its presentation time. A ticket writes no blended values, since the blend replaces them. A
-		// track leaves once its newest sample was drawn twice.
+		// Chain. The presentation blend. A continued row or block gets a track of up to three timed samples, and each upload draws the pair around
+		// its presentation time. Without a clock, or with Motion Interpolation off, the track holds the newest sample alone. A ticket writes no
+		// values of such a row, since the blend replaces them. A track leaves once its newest sample was drawn twice, so that its previous value is
+		// the same and a repeated snapshot draws without motion.
 		/** @brief A track's sample. */
 		struct InTicket
 		{
@@ -587,13 +589,12 @@ namespace SceneRenderer
 		struct Applying
 		{
 			Staged& ticket;
-			bool blend = false;
-			std::size_t heldRows = 0;
 			Staged* made = nullptr;  // holds what was drawn, as samples made while applying
-			bool Blends(std::uint8_t a_clock) const;
 			const BlendCamera* CameraOf(std::uint8_t a_clock) const { return a_clock & kFirstPersonRow ? &ticket.times.camera : nullptr; }
 		};
 		Staged& MadeTicket(Applying& a_applying);
+		/** @brief The time on a clock of the ticket before the newest applied one. */
+		double AppliedBefore(std::uint8_t a_clock) const { return a_clock & kClockMask ? appliedBefore[(a_clock & kClockMask) - 1u] : 0.0; }
 		/** @brief The sample time before this ticket's, if the drawn value can hold until it, else 0. */
 		double HeldUntil(const Applying& a_applying, std::uint8_t a_clock) const;
 		void NoteApplied(const Applying& a_applying);
@@ -606,7 +607,6 @@ namespace SceneRenderer
 		/** @brief a_current: the drawn rows. */
 		void PushBlock(Applying& a_applying, const StagedBlock& a_block, const float* a_current);
 		void ApplyHeld(const Staged& a_staged);
-		bool NotDrawnSince(std::uint64_t a_serial) const { return a_serial > drawn.uploaded; }
 		struct Job;
 		/** @brief What the blend's steps share. */
 		struct Blending
@@ -986,7 +986,7 @@ namespace SceneRenderer
 		void BeginProbe(const Job& a_job);
 		void EndProbe();
 		void SampleRenderSide(const Job& a_job, bool a_startsCulls);
-		/** @brief Draws each blend entry at the render's presentation time. After DrawStill. */
+		/** @brief Draws each blend entry at the render's presentation time. */
 		void BlendDrawn(const Job& a_job);
 		/** @brief Turns the rows under billboards, and their palettes, to the render's camera. After BlendDrawn. */
 		void TurnDrawn(const Job& a_job);

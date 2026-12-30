@@ -79,7 +79,7 @@ namespace SceneRenderer
 		const auto same = [&](const float* a_expected) { return std::memcmp(a_out.rows.data(), a_expected, floats * sizeof(float)) == 0; };
 		a_out = { .rows = { drawn.palettes.Get()[at.current].v, floats } };
 		const auto* entry = BlockTrackOf(a_offset, a_rows);
-		if (!entry)
+		if (!entry || entry->clock == kNoClock)
 			return true;
 		a_out.blending = true;
 		a_out.firstPerson = (entry->clock & kFirstPersonRow) != 0;
@@ -121,7 +121,8 @@ namespace SceneRenderer
 		const bool firstPerson = a_track.clock & kFirstPersonRow;
 		if ((reset || (a_track.clock & kNewestOnly)) && a_track.count > 1)
 			a_track.DropOldest(a_track.count - 1u, firstPerson);
-		return a_track.At(job.present.present[(a_track.clock & kClockMask) - 1], job.present.active, firstPerson);
+		const auto clock = a_track.clock & kClockMask;
+		return a_track.At(clock ? job.present.present[clock - 1] : 0.0, job.present.active, firstPerson);
 	}
 
 	/** @brief Rows waiting for the kernel. */
@@ -355,7 +356,7 @@ namespace SceneRenderer
 		}
 	}
 
-	// Once per upload, after DrawStill. The previous value is what the last upload drew.
+	// Once per upload. The previous value is what the last upload drew.
 	void FrameValues::Impl::BlendDrawn(const Job& a_job)
 	{
 		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Rows, rowBlends.Size());

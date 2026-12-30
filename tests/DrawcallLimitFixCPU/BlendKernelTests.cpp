@@ -412,6 +412,14 @@ namespace
 		CHECK(track.Push({ 100.0f }, 2.0, 1.0, nullptr, jumps) == Track::Pushed::Broke);
 		CHECK(track.count == 1 && track.Newest().at == 100.0f && !track.At(1.5, true, false).pair);
 
+		// Without a clock every sample has time 0: the newest alone stays, however far it is, and it is still once drawn twice.
+		Track untimed;
+		CHECK(untimed.Push({ 0.0f }, 0.0, 0.0, nullptr, jumps) == Track::Pushed::Added);
+		CHECK(!untimed.NoteDrawn(true));
+		CHECK(untimed.Push({ 100.0f }, 0.0, 0.0, nullptr, jumps) == Track::Pushed::Replaced);
+		CHECK(untimed.count == 1 && untimed.Newest().at == 100.0f && !untimed.At(0.0, true, false).pair);
+		CHECK(!untimed.NoteDrawn(true) && untimed.NoteDrawn(true));
+
 		struct Traits : Snapshot::LerpTraits<float>
 		{
 			static bool Discontinuous(float a_a, float a_b) { return std::abs(a_b - a_a) > 10.0f; }

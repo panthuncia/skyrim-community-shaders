@@ -257,8 +257,7 @@ namespace StallProbe
 	enum class ValuesStep : std::uint8_t
 	{
 		Open,        // the versions confirmed and the drawn builds opened
-		Apply,       // the staged tickets applied
-		Still,       // the late rows marked and the still rows drawn
+		Apply,       // the staged tickets applied and the late rows marked
 		BlendRows,   // the presentation blend: the placement rows
 		Blend,       // the palette blocks and the billboards' turns
 		Billboards,  // the rows under billboards turned

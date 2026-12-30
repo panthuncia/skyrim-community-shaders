@@ -103,7 +103,6 @@ namespace SceneRenderer
 		if (staged.size() > kMaxStaged) {
 			OpenDrawnBuilds(drawnFloors);
 			ApplyStaged(staged[staged.size() - kMaxStaged - 1]->seq);
-			DedupeMoving();
 		}
 		chain.End();
 	}
