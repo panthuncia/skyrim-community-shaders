@@ -40,7 +40,6 @@ namespace DCLF
 
 		struct Frame
 		{
-			std::uint32_t sceneFrame = ~0u;
 			const void* graph = nullptr;  // the ShadowSceneNode's portal graph (+0x228); null: nothing built
 			bool valid = false;
 			bool visibleUnbound = false;           // a walk reached unbound space
@@ -49,7 +48,7 @@ namespace DCLF
 			std::vector<Program> rooms;            // by roomKeys
 			std::vector<const void*> accumulated;  // rooms the walk popped (multiBoundRoomAccumList), in order
 			const void* cameraRoom = nullptr;      // first room holding the camera's near-plane centre
-			// By sharedNodes' order: each frustum, and whether a popped room has the node's portal. Empty in a light's walk.
+			// By sharedNodes' order: each frustum, and whether a popped room has the node's portal. WalkCopy's alone.
 			std::vector<Program> shared;
 			std::vector<std::uint8_t> sharedReached;
 		};
@@ -59,7 +58,7 @@ namespace DCLF
 		/** @brief Any thread, after it: a portal graph was destroyed, so a graph at the same address from now on is another one. */
 		void NoteGraphEnded() { graphsEnded.fetch_add(1, std::memory_order_release); }
 
-		/** @brief Builds this frame's programs. Game thread, after Main::Update's walk. */
+		/** @brief The game camera's walk, and the context the render side's walks. Game thread, after Main::Update's walk. */
 		void Build();
 		/**
 		 * @brief The room of the last Build's camera, as the engine's walk picks it: a_previous while it still holds the near-plane centre, else
@@ -78,16 +77,11 @@ namespace DCLF
 		 * frame drew with, to compare. Any thread.
 		 */
 		static std::string WalkText(const Portals::Context& a_context, const std::byte* a_camera, std::span<const std::uint32_t> a_drawn, std::span<const std::string> a_roomNames);
-		/**
-		 * @brief The game half's scene step for the main walk and its context. Build runs before the step exists, and the light walks compare
-		 * against it.
-		 */
-		void StampMainStep(std::uint32_t a_step);
 		const Frame& Current() const { return frame; }
 		/** @brief Null when the walk did not reach a_room. */
 		const Program* RoomProgram(const void* a_room) const;
 		/**
-		 * @brief This frame's programs as PortalPrograms.h lays them out. a_main adds the shared nodes' and the always-render program after the
+		 * @brief The walk's programs as PortalPrograms.h lays them out. a_main adds the shared nodes' and the always-render program after the
 		 * rooms'. a_header is the view planes the words carry.
 		 */
 		void Encode(std::vector<std::uint32_t>& a_words, bool a_main, const PlaneSet& a_header) const;
@@ -105,7 +99,6 @@ namespace DCLF
 		 * meanwhile, else the last walk's, for the game half on the walk's own thread. Null before the first.
 		 */
 		const Portals::Context* FrameContext() const;
-		std::span<const std::uint32_t> FramePrograms() const;
 		/**
 		 * @brief The program each of a_nodes is culled through, from its nearest room or portal shared node: 1 + a room's index, a shared node's own,
 		 * the always-render program for a parentless always-render child, else 0 for unbound space. kPortalNoProgram for a node with no record.
@@ -272,7 +265,7 @@ namespace DCLF
 		bool BoxSilhouette(const void* a_box, BoxScratch& a_scratch);
 		bool BoxRefine(const void* a_box, BoxScratch& a_scratch) const;
 
-		/** @brief Encodes the words, and publishes the VisibleSet once enabled. */
+		/** @brief Makes the walk's context, and publishes the VisibleSet once enabled. */
 		void AfterBuild();
 		void PublishVisible();
 

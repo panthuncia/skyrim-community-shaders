@@ -49,7 +49,7 @@ namespace DCLF::Features::Portals::History
 	/** @brief The graph's room names, once per a_version (Context::roomsGeneration). Game thread, in Build, while Active. */
 	void NoteRooms(std::uint64_t a_version, std::span<const void* const> a_rooms);
 
-	/** @brief The frame's drawn camera, and the walk whose words it uploads. Null: it uploads its context's. Render thread, while Active. */
+	/** @brief The frame's drawn camera, and the walk whose words it uploads. Null: it culls by the frustum alone. Render thread, while Active. */
 	void NoteView(std::shared_ptr<const ::DCLF::Portals::DrawnWalk> a_drawn);
 
 	/** @brief Every fade root and its program in FrameContext's numbering. Render thread, while RootsWanted. */

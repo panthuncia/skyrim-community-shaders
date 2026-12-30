@@ -121,7 +121,6 @@ namespace SceneRenderer::Extensions
 	{
 		bool registered = false;
 		void (*camera)(Api::ShadowSourceCamera&) = nullptr;
-		void (*frameStart)(std::uint32_t) = nullptr;
 		void (*focusTargets)(Api::ShadowFocusTargets&) = nullptr;  // Focus only
 	};
 	struct ShadowViewSet
@@ -168,6 +167,4 @@ namespace SceneRenderer::Extensions
 	}
 	void ResolveShadowViews(std::span<const Api::OcclusionMapContribution, kOcclusionMaps> a_maps,
 		std::span<const Api::ShadowSourceContribution, kShadowSources> a_sources);
-	// Game half, once per frame, in source order.
-	void ShadowSourcesFrameStart(std::uint32_t a_frame);
 }

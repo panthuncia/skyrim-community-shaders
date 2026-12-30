@@ -467,9 +467,9 @@ namespace DCLF::Diagnostics
 		// The engine's frustum verdict per member, using the same corner test as BuildDrawsCS's Culled.
 		if (diagnostics.depthCulled) {
 			snapshot.inView.assign(objects, 0);
-			const auto words = PortalViews::Get().FramePrograms();
-			snapshot.programWords.assign(words.begin(), words.end());
-			::DCLF::Portals::UseDrawnPrograms(snapshot.programWords);
+			// Without a walk, a header with no programs: every bound is the frustum's.
+			const auto drawn = ::DCLF::Portals::DrawnPrograms();
+			snapshot.programWords = drawn ? drawn->words : std::vector<std::uint32_t>(kPortalHeaderBytes / 4, 0u);
 			snapshot.bound.assign(objects, {});
 			for (std::size_t o = 0; o < objects; ++o) {
 				const auto* geometry = snapshot.geometry[o];

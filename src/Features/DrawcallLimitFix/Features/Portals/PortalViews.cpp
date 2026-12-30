@@ -970,13 +970,12 @@ namespace DCLF
 
 	void PortalViews::Build()
 	{
-		// AE 13408 at the game camera, as the engine walks: its rooms answer the engine's questions (Main::IsRoomVisible,
-		// SharesRoom, the shared nodes). The render side walks the graph's copy again
-		// at the drawn camera (PortalViews::WalkCopy).
+		// AE 13408 at the game camera, as the engine walks: its rooms answer the engine's questions (Main::IsRoomVisible, the camera's room)
+		// and SharesRoom. The programs the frame culls with come from the render side's walk of the graph's copy at the drawn camera
+		// (WalkCopy).
 		DCLF_ZONE("CS.DCLF.PortalViews");
 		walkThread.store(std::this_thread::get_id(), std::memory_order_relaxed);
 		frame.valid = false;
-		frame.sceneFrame = Scene::FrameView::Get().SceneStep();
 		graphCopy.reset();
 		const auto* sceneGraph = Global<const std::byte*>(Engine::Address::kWorldSceneGraph);
 		const auto* cam = sceneGraph ? At<const std::byte*>(sceneGraph, 0x128) : nullptr;
@@ -988,7 +987,6 @@ namespace DCLF
 		// The same address is a new graph's when any graph ended since.
 		const bool newGraph = graph && (graph != edgeGraph || ended != edgeGraphEnded);
 		if (!cam || !graph) {
-			// Encode even with no programs, so FadeStateCS, BuildDraws and the checks read this frame's words.
 			AfterBuild();
 			return;
 		}
@@ -999,7 +997,7 @@ namespace DCLF
 		}
 		bool roomsChanged = false;
 		{
-			// Encode numbers the programs by the graph's room order now, and ProgramsOf answers from roomIndex, so the two must come from
+			// The drawn walk numbers its programs by the copy's room order, and ProgramsOf answers from roomIndex, so the two must come from
 			// the same list. A cell attach or detach adds and removes rooms without a new graph: rebuild whenever the list changes.
 			const auto* graphRooms = At<const void* const*>(graph, kGraphRooms);
 			const std::uint32_t count = graphRooms ? At<std::uint32_t>(graph, kGraphRoomCount) : 0;
@@ -1103,7 +1101,6 @@ namespace DCLF
 		edgeFlags = graphCopyIn->edgeFlags;
 		edgeGraph = graphCopyIn->graph;
 		frame.graph = graphCopyIn->graph;
-		frame.sceneFrame = a_context.frame;
 		frame.valid = false;
 		ClearWalk();
 		states.clear();
@@ -1111,6 +1108,7 @@ namespace DCLF
 		std::memcpy(walkCamera.data(), a_camera, walkCamera.size());
 		const auto nearPoint = SetCamera(walkCamera.data());
 		WalkFrom(graphCopyIn->graph, nearPoint);
+		BuildShared();
 		frame.valid = true;
 		Encode(a_words, true, camera.view);
 		copy = nullptr;
@@ -1185,7 +1183,6 @@ namespace DCLF
 		frame.cameraRoom = first;
 		// CalculateAndDrawShadowCasterLights finalizes unbound space's before the lists take their copies.
 		Finalize(frame.unbound);
-		BuildShared();
 	}
 
 	bool PortalViews::ParabolicVisible(const Parabolic& a_parabolic, const void* a_portal)
@@ -1302,7 +1299,6 @@ namespace DCLF
 		const LightState state(*this, light, sphere);
 		frame.graph = graph;
 		frame.valid = true;
-		frame.sceneFrame = Scene::FrameView::Get().SceneStep();
 		ClearWalk();
 		frame.visibleUnbound = false;
 		const float nearDistance = At<float>(lightCamera.data(), kCameraFrustum + kFrustumNear);
@@ -1320,7 +1316,6 @@ namespace DCLF
 		a_rooms.walk = kLightWalked;
 		// Snapshot while the light's scratch is active. lightFrame's vectors are reused and must never reach a consumer.
 		auto context = std::make_shared<Portals::Context>();
-		context->frame = frame.sceneFrame;
 		context->generation = ++contextGeneration;
 		context->roomsGeneration = graphVersion;
 		Encode(context->programs, false, camera.view);
@@ -1330,17 +1325,6 @@ namespace DCLF
 			context->programs[kPortalHeaderBytes / 4 + 6] = 4;
 		a_rooms.context = std::move(context);
 		lightFlagsPending = true;
-	}
-
-	void PortalViews::StampMainStep(std::uint32_t a_step)
-	{
-		frame.sceneFrame = a_step;
-		// Contexts are immutable once made, so the stamped one is a copy.
-		if (mainContext && mainContext->frame != a_step) {
-			auto stamped = std::make_shared<Portals::Context>(*mainContext);
-			stamped->frame = a_step;
-			mainContext = std::move(stamped);
-		}
 	}
 
 	void PortalViews::CommitLightWalk()
@@ -1387,7 +1371,7 @@ namespace DCLF
 			auto& last = entries[count - 1];
 			last.program = frame.accumulated.empty() ? &frame.unbound : &kViewOnly;
 		}
-		// Encode runs from Build's exit guard, so a program it cannot lower is logged and not thrown.
+		// A program it cannot lower is logged and not thrown.
 		PortalModel::Encode(a_header, entries, a_words, [](const PortalModel::EncodeError& a_error) {
 			static std::atomic<std::uint64_t> rejected{ 0 };  // the game half and the render side both encode
 			if (const auto count = rejected.fetch_add(1, std::memory_order_relaxed) + 1; std::has_single_bit(count))
@@ -1446,12 +1430,6 @@ namespace DCLF
 			return static_cast<const Portals::Context*>(TicketPartOf(TicketPart::Portals));
 		NoteWalkRead();
 		return mainContext.get();
-	}
-
-	std::span<const std::uint32_t> PortalViews::FramePrograms() const
-	{
-		const auto* context = FrameContext();
-		return context ? std::span<const std::uint32_t>(context->programs) : std::span<const std::uint32_t>();
 	}
 
 	std::uint64_t PortalViews::ProgramsVersion() const
@@ -1530,9 +1508,7 @@ namespace DCLF
 	void PortalViews::AfterBuild()
 	{
 		auto context = std::make_shared<Portals::Context>();
-		Encode(context->programs, true, camera.view);
 		context->graph = frame.valid ? graphCopy : nullptr;
-		context->frame = frame.sceneFrame;
 		context->generation = ++contextGeneration;
 		context->roomsGeneration = graphVersion;
 		context->rooms = roomIndex;

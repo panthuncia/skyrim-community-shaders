@@ -46,11 +46,9 @@ namespace DCLF::Portals
 	};
 
 	/**
-	 * @brief The frame's main programs, from a walk of its context's graph copy at the drawn camera. Null without a copy or a valid view.
+	 * @brief The frame's main programs, from a walk of its context's graph copy at the drawn camera. Null without a copy or a valid view: the
+	 * culls then use the frustum alone.
 	 * One walk per context and camera, shared by every caller. Render owner.
 	 */
 	std::shared_ptr<const DrawnWalk> DrawnPrograms();
-
-	/** @brief Replaces a_words with DrawnPrograms' words. False, unchanged, without them. Render owner. */
-	bool UseDrawnPrograms(std::vector<std::uint32_t>& a_words);
 }

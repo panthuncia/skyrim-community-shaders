@@ -54,16 +54,9 @@ namespace SceneRenderer::Extensions
 		}
 		for (std::size_t s = 0; s < a_sources.size(); ++s) {
 			if (a_sources[s].source < Api::ShadowSource::Count)
-				set.sources[s] = { true, a_sources[s].camera, a_sources[s].frameStart, a_sources[s].focusTargets };
+				set.sources[s] = { true, a_sources[s].camera, a_sources[s].focusTargets };
 		}
 		DeriveShadowOrders(set);
 		Detail::resolvedShadowViews = std::move(set);
-	}
-
-	void ShadowSourcesFrameStart(std::uint32_t a_frame)
-	{
-		for (const auto& source : ShadowViewsSet().sources)
-			if (source.frameStart)
-				source.frameStart(a_frame);
 	}
 }

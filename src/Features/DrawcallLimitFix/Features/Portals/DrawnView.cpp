@@ -66,13 +66,4 @@ namespace DCLF::Portals
 		s.lastCamera = camera;
 		return walk;
 	}
-
-	bool UseDrawnPrograms(std::vector<std::uint32_t>& a_words)
-	{
-		const auto walk = DrawnPrograms();
-		if (!walk)
-			return false;
-		a_words = walk->words;
-		return true;
-	}
 }

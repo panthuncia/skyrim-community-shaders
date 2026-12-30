@@ -63,7 +63,6 @@ namespace SceneRenderer::Api
 	{
 		ShadowSource source = ShadowSource::Count;
 		void (*camera)(ShadowSourceCamera& a_camera) = nullptr;
-		void (*frameStart)(std::uint32_t a_frame) = nullptr;
 		void (*focusTargets)(ShadowFocusTargets& a_targets) = nullptr;
 	};
 }

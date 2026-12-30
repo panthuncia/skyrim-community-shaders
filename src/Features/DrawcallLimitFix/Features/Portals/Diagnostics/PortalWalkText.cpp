@@ -115,8 +115,8 @@ namespace DCLF
 			return Features::Portals::History::ProgramName(a_context, a_roomNames, static_cast<std::uint32_t>(a_program));
 		};
 
-		std::string out = fmt::format("Context {} of scene frame {}, rooms version {}, eye ({:.1f} {:.1f} {:.1f}), view mask {:#x}. Its words are {} the frame's.\n",
-			a_context.generation, a_context.frame, a_context.roomsGeneration, eye.x, eye.y, eye.z, walker->camera.view.mask,
+		std::string out = fmt::format("Context {}, rooms version {}, eye ({:.1f} {:.1f} {:.1f}), view mask {:#x}. Its words are {} the frame's.\n",
+			a_context.generation, a_context.roomsGeneration, eye.x, eye.y, eye.z, walker->camera.view.mask,
 			std::ranges::equal(words, a_drawn) ? "the SAME as" : "DIFFERENT from");
 		auto it = std::back_inserter(out);
 

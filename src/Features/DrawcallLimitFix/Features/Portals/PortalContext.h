@@ -24,11 +24,11 @@ namespace DCLF::Portals
 		return -1;
 	}
 
-	/** @brief One walk's programs, immutable once published. Its identity travels with room membership, queries and verdicts. */
+	/** @brief One walk's results, immutable once published. Its identity travels with room membership, queries and verdicts. */
 	struct Context
 	{
-		std::uint32_t frame = 0;
 		std::uint64_t generation = 0, roomsGeneration = 0;
+		// A light's. The main walk's come from the render side's own walk (DrawnPrograms).
 		std::vector<std::uint32_t> programs;
 		// Room to graph room index, null without a graph.
 		std::shared_ptr<const RoomIndex> rooms;
