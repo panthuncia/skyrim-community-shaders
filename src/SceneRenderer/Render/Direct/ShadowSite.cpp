@@ -159,8 +159,7 @@ namespace SceneRenderer::Direct
 				push[kShadowPushFeatureData + 1] = 0;
 			}
 			bindings.shadowMapRow = mapRow;
-			CullView cull = occlusion ? CullViewOfLatch(latched.type, latched.slot, latched.latch) :
-			                            ShadowCullView(latched.type, latched.slot, latched.latch, state->sunEntry);
+			CullView cull = ShadowCullView(latched.type, latched.slot, latched.latch, state->sunEntry);
 			cull.strict = state->strict.get();
 			auto& site = NewView(*slot, run, latched.type, cull, false);
 			site.bindings = &bindings;

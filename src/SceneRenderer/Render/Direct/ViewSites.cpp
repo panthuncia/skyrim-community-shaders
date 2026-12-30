@@ -21,7 +21,6 @@
 #include <algorithm>
 #include <array>
 #include <deque>
-#include <initializer_list>
 #include <memory>
 #include <source_location>
 #include <span>
@@ -32,32 +31,13 @@ namespace SceneRenderer::Direct::detail
 {
 	namespace
 	{
-		using RA = rhi::ResourceAccessType;
-		using RS = rhi::ResourceSyncState;
-
-		constexpr auto Access(std::initializer_list<rhi::ResourceAccessType> a_types)
+		/** @brief Between two renderings of the same attachments. */
+		void AttachmentBarrier(rhi::CommandList& a_list)
 		{
-			std::uint64_t bits = 0;
-			for (const auto type : a_types)
-				bits |= static_cast<std::uint64_t>(type);
-			return static_cast<rhi::ResourceAccessType>(bits);
-		}
-		constexpr auto Sync(std::initializer_list<rhi::ResourceSyncState> a_states)
-		{
-			std::uint32_t bits = 0;
-			for (const auto state : a_states)
-				bits |= static_cast<std::uint32_t>(state);
-			return static_cast<rhi::ResourceSyncState>(bits);
-		}
-
-		// Between two renderings of the same attachments.
-		constexpr rhi::GlobalBarrier kAttachments{ Sync({ RS::RenderTarget, RS::DepthStencil }), Sync({ RS::RenderTarget, RS::DepthStencil }),
-			Access({ RA::RenderTarget, RA::DepthReadWrite }), Access({ RA::RenderTarget, RA::DepthReadWrite }) };
-
-		void Barrier(rhi::CommandList& a_list, const rhi::GlobalBarrier& a_barrier)
-		{
-			const rhi::BarrierBatch batch{ {}, {}, { &a_barrier, 1 } };
-			a_list.Barriers(batch);
+			const auto stages = rhi::ResourceSyncState::RenderTarget | rhi::ResourceSyncState::DepthStencil;
+			const auto access = rhi::ResourceAccessType::RenderTarget | rhi::ResourceAccessType::DepthReadWrite;
+			const rhi::GlobalBarrier barrier{ stages, stages, access, access };
+			a_list.Barriers({ {}, {}, { &barrier, 1 } });
 		}
 
 		// kMAIN and the motion vectors.
@@ -71,8 +51,7 @@ namespace SceneRenderer::Direct::detail
 
 		struct HostedFace
 		{
-			std::uint32_t face = 0;
-			CullView view;
+			CullView view;                        // its viewIndex is the face
 			RecordBindings bindings, refraction;  // refraction: first person's
 			SiteView* site = nullptr;
 		};
@@ -99,10 +78,7 @@ namespace SceneRenderer::Direct::detail
 			std::shared_ptr<HostedView> firstPerson;
 		};
 
-		struct HostedRun
-		{
-			std::vector<std::shared_ptr<HostedView>> views;
-		};
+		using HostedRun = std::vector<std::shared_ptr<HostedView>>;
 
 		struct FirstPersonRun
 		{
@@ -161,8 +137,8 @@ namespace SceneRenderer::Direct::detail
 				b.families = {};
 				b.sortRows = {};
 				b.offsetDepth = false;
-				if (face.face < shape.push.size()) {
-					b.framePush = shape.push[face.face];
+				if (face.view.viewIndex < shape.push.size()) {
+					b.framePush = shape.push[face.view.viewIndex];
 					if (std::shared_ptr<const void> table; Draws::HeldFrameWords(b.framePush, a_view.resources->frameBlocks.get(), table), table)
 						a_slot.holds.push_back(std::move(table));
 				}
@@ -189,11 +165,11 @@ namespace SceneRenderer::Direct::detail
 		void RecordFaceFamilies(rhi::CommandList& a_list, SiteRun& a_run, const HostedView& a_view, const HostedFace& a_face, rhi::PassBeginInfo a_begin)
 		{
 			static const std::shared_ptr<const void> kNothing;  // the face's pipeline is the shape's
-			const auto drawn = [&](const HostedFaceDraw& a_draw) { return a_draw.face == a_face.face && a_draw.list.valid() && a_draw.pipeline.valid(); };
+			const auto drawn = [&](const HostedFaceDraw& a_draw) { return a_draw.face == a_face.view.viewIndex && a_draw.list.valid() && a_draw.pipeline.valid(); };
 			if (std::none_of(a_view.families.begin(), a_view.families.end(), drawn))
 				return;
 			auto& slot = *a_run.slot;
-			Barrier(a_list, kAttachments);
+			AttachmentBarrier(a_list);
 			a_list.BeginPass(a_begin);
 			RecordContext context{ a_list, *slot.set, a_view.type, a_run.site, false, a_face.bindings, slot.counters };
 			if (BeginList(context))
@@ -210,11 +186,11 @@ namespace SceneRenderer::Direct::detail
 			if (targets == a_targets.faces.end())
 				::RenderGraph::Fatal("Drawcall Limit Fix", "the depth site has a hosted view whose faces its pass does not declare");
 			for (auto& face : a_view.faces) {
-				if (face.face >= targets->colours.size() || !face.site)
+				if (face.view.viewIndex >= targets->colours.size() || !face.site)
 					continue;
 				// Every face clears the shared depth, so the previous face's writes must finish first.
-				Barrier(a_list, kAttachments);
-				SiteRendering pass("DCLF direct view face", { &targets->colours[face.face], 1 }, targets->depth, ViewArea(*a_view.shape));
+				AttachmentBarrier(a_list);
+				SiteRendering pass("DCLF direct view face", { &targets->colours[face.view.viewIndex], 1 }, targets->depth, ViewArea(*a_view.shape));
 				pass.ClearDepth();
 				// The faces have no use for stencil.
 				pass.depth.stencilLoad = rhi::LoadOp::DontCare;
@@ -231,7 +207,7 @@ namespace SceneRenderer::Direct::detail
 			if (a_view.faces.empty() || !a_view.faces.front().site)
 				return;
 			auto& face = a_view.faces.front();
-			Barrier(a_list, kAttachments);
+			AttachmentBarrier(a_list);
 			const SiteRendering pass("DCLF direct first-person depth", {}, a_targets.depth, ViewArea(*a_view.shape));
 			RecordViewPass(a_list, a_run, *face.site, pass.begin, face.bindings);
 		}
@@ -246,13 +222,10 @@ namespace SceneRenderer::Direct::detail
 			return;
 		auto run = std::make_shared<HostedRun>();
 		for (auto& view : std::exchange(frame.pending, {})) {
-			const auto kind = SetOfViewType(view->type);
-			if (!Extensions::ViewInCpuPipeline(kind))
-				continue;
 			PrepareHostedView(a_slot, a_depth, *view);
 			if (view->depthPass)
 				frame.firstPerson = view;
-			run->views.push_back(std::move(view));
+			run->push_back(std::move(view));
 		}
 		a_depth.state = std::move(run);
 	}
@@ -262,7 +235,7 @@ namespace SceneRenderer::Direct::detail
 		const auto* run = static_cast<const HostedRun*>(a_run.state.get());
 		if (!run)
 			return;
-		for (const auto& view : run->views) {
+		for (const auto& view : *run) {
 			if (!view->valid)
 				continue;
 			if (!view->depthPass)
@@ -309,7 +282,7 @@ namespace SceneRenderer::Direct::detail
 			return RecordFirstPersonRefraction(a_list, slot, *run, a_targets, batches);
 		// The forward part's colours end with the refraction normals.
 		const auto colours = std::span<const Attachment>(a_targets.colours).first(forwardPart ? Draws::kForwardTargets : kFirstPersonTargets);
-		Barrier(a_list, kAttachments);
+		AttachmentBarrier(a_list);
 		a_list.BeginPass(SiteRendering(forwardPart ? "DCLF direct first-person forward" : "DCLF direct first person", colours, a_targets.depth, ViewArea(shape)).begin);
 		if (forwardPart) {
 			// Farthest first.
@@ -350,7 +323,6 @@ namespace SceneRenderer::Direct
 		view->keep = a_commit.keep;
 		for (const auto& cull : a_commit.faces) {
 			auto& face = view->faces.emplace_back();
-			face.face = cull.viewIndex;
 			face.view = cull;
 		}
 		FrameStateOf(*slot).pending.push_back(std::move(view));
