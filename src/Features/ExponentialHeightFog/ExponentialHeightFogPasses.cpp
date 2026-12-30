@@ -725,7 +725,7 @@ bool ExponentialHeightFogPasses::Prepass()
 	auto& lightLimitFix = globals::features::lightLimitFix;
 	if (lightLimitFix.loaded) {
 		inputs.localLights = true;
-		if (lightLimitFix.IsLocalShadowCacheActive() && lightLimitFix.LocalShadowsOnGraph()) {
+		if (lightLimitFix.IsLocalShadowCacheActive()) {
 			seen.inputs[kLocalShadows] = NamedSource(LocalShadowsPasses::kDataId);
 			seen.inputs[kLocalShadowMaps] = NamedSource(LocalShadowsPasses::kCacheId, true);
 			inputs.localShadows = true;

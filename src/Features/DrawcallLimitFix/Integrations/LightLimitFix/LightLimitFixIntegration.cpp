@@ -38,7 +38,7 @@ namespace DCLF::Integrations::LightLimitFix
 		std::string_view LocalShadowsId()
 		{
 			const auto& lightFix = globals::features::lightLimitFix;
-			return lightFix.loaded && lightFix.LocalShadowsOnGraph() ? Id : std::string_view{};
+			return lightFix.loaded && lightFix.IsLocalShadowCacheActive() ? Id : std::string_view{};
 		}
 
 		void Install(Api::InstallContext& a_context)

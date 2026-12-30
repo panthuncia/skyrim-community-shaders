@@ -18,7 +18,6 @@
 #include "LightLimitFix/LightAttach.h"
 #include "LightLimitFix/LightCulling.h"
 #include "LightLimitFix/LocalShadowCandidates.h"
-#include "LightLimitFix/LocalShadowsPasses.h"
 #include "LightLimitFix/SpriteLights.h"
 #include "LinearLighting.h"
 #include "PhysicalSky.h"
@@ -107,8 +106,8 @@ void LightLimitFix::DrawLocalShadowSettings()
 		ImGui::TextColored(globals::menu->GetTheme().StatusPalette.RestartNeeded, "%s", T(TKEY("local_shadows_restart_to_enable"), "Requires restart to enable Local Light Shadows."));
 
 	if (settings.EnableLocalShadows) {
-		const uint64_t slotsMegabytes = (settings.LocalShadowSlots.Get() * GetLocalShadowSlotBytes(localShadowCacheResolution, localShadowCacheFormat)) >> 20;
-		const std::string slotsFormat = localShadowCacheResolution ? std::vformat(T(TKEY("local_shadow_slots_format"), "%d ({} MB)"), std::make_format_args(slotsMegabytes)) : "%d";
+		const uint64_t slotsMegabytes = (settings.LocalShadowSlots.Get() * GetLocalShadowSlotBytes(localShadowShape)) >> 20;
+		const std::string slotsFormat = localShadowShape ? std::vformat(T(TKEY("local_shadow_slots_format"), "%d ({} MB)"), std::make_format_args(slotsMegabytes)) : "%d";
 		Util::SliderInt(T(TKEY("local_shadow_slots"), "Shadow Cache Slots"), settings.LocalShadowSlots, static_cast<int>(MIN_LOCAL_SHADOW_SLOTS), static_cast<int>(MAX_LOCAL_SHADOW_SLOTS), slotsFormat.c_str(), ImGuiSliderFlags_AlwaysClamp);
 		if (auto _tt = Util::HoverTooltipWrapper()) {
 			ImGui::Text("%s", T(TKEY("local_shadow_slots_tooltip"), "Maximum number of lights that can hold a cached shadow map at the same time. Each slot costs video memory at the cache resolution."));
@@ -178,9 +177,9 @@ void LightLimitFix::DrawDebugSection()
 							  .c_str());
 	}
 	if (localShadowsAtStartup) {
-		const uint64_t cacheMegabytes = (localShadowCacheSlots * GetLocalShadowSlotBytes(localShadowCacheResolution, localShadowCacheFormat)) >> 20;
+		const uint64_t cacheMegabytes = (localShadowShape.slots * GetLocalShadowSlotBytes(localShadowShape)) >> 20;
 		ImGui::Text("%s", std::vformat(T(TKEY("shadow_cache_stats"), "Shadow Cache : {} x {}x{}, {} MB"),
-							  std::make_format_args(localShadowCacheSlots, localShadowCacheResolution, localShadowCacheResolution, cacheMegabytes))
+							  std::make_format_args(localShadowShape.slots, localShadowShape.resolution, localShadowShape.resolution, cacheMegabytes))
 							  .c_str());
 	}
 
@@ -240,10 +239,10 @@ LightLimitFix::PerFrame LightLimitFix::GetCommonBufferData()
 		return std::isfinite(a_value) ? std::clamp(a_value, a_min, a_max) : a_min;
 	};
 
-	const float texelSize = 1.0f / static_cast<float>(std::max(localShadowCacheResolution, 1u));
+	const float texelSize = 1.0f / static_cast<float>(localShadowShape.resolution);
 	const auto& prepared = RenderGraph::Engine::Native::Scene::Current();
 	const float poissonRadiusScale = prepared.valid && prepared.pointLights ? sanitize(prepared.pointLights->poissonRadiusScale, 0.0f, LOCAL_SHADOW_MAX_POISSON_RADIUS) : LOCAL_SHADOW_DEFAULT_POISSON_RADIUS;
-	const float filterRadius = localShadowEngineResolution ? poissonRadiusScale / static_cast<float>(localShadowEngineResolution) : poissonRadiusScale * texelSize;
+	const float filterRadius = poissonRadiusScale / static_cast<float>(localShadowShape.engineResolution);
 
 	perFrame.LocalShadowSamples = LOCAL_SHADOW_SAMPLE_OPTIONS[FindOptionIndex(LOCAL_SHADOW_SAMPLE_OPTIONS, settings.LocalShadowSamples)];
 	perFrame.LocalShadowFilterRadius = filterRadius * sanitize(settings.LocalShadowFilterScale, LOCAL_SHADOW_FILTER_SCALE_MIN, LOCAL_SHADOW_FILTER_SCALE_MAX);
@@ -1534,14 +1533,9 @@ bool LightLimitFix::GetShadowRestPosition(RE::NiLight& a_niLight, RE::NiPoint3& 
 void LightLimitFix::FollowLocalShadowGraph()
 {
 	const auto shape = LocalShadowsPasses::Get().Adopted();
-	if (shape.slots == localShadowCacheSlots && shape.resolution == localShadowCacheResolution && shape.engineResolution == localShadowEngineResolution &&
-		shape.engineSlices == localShadowEngineSlices)
+	if (shape == localShadowShape)
 		return;
-	localShadowCacheSlots = shape.slots;
-	localShadowCacheResolution = shape.resolution;
-	localShadowEngineResolution = shape.engineResolution;
-	localShadowEngineSlices = shape.engineSlices;
-	localShadowCacheFormat = shape.format;
+	localShadowShape = shape;
 	localShadowSliceOwner.assign(shape.slots, nullptr);
 	for (auto& caster : localShadowCasters) {
 		caster.slice = -1;
@@ -1641,19 +1635,19 @@ void LightLimitFix::CopyLocalShadowMaps()
 		return;
 
 	FollowLocalShadowGraph();
-	if (!localShadowCacheSlots)
+	if (!localShadowShape)
 		return;
 	// At most one per engine slice: a slice two casters claim is not copied.
 	std::array<LocalShadowsPasses::Copy, LocalShadowsPasses::kMaxCopies> copies{};
 	size_t copyCount = 0;
 
 	const uint32_t frame = localShadowFrame;
-	const uint32_t scale = std::max(localShadowEngineResolution / localShadowCacheResolution, 1u);
+	const uint32_t scale = localShadowShape.engineResolution / localShadowShape.resolution;
 	assert(std::has_single_bit(scale));
 
 	static Util::OnceFlag loggedMapping;
 
-	const uint32_t engineSliceCount = std::min(ENGINE_SHADOW_MAP_SLICES, localShadowEngineSlices);
+	const uint32_t engineSliceCount = std::min(ENGINE_SHADOW_MAP_SLICES, localShadowShape.engineSlices);
 
 	const float biasTexelScale = static_cast<float>(scale);
 
@@ -1791,9 +1785,9 @@ void LightLimitFix::CopyLocalShadowMaps()
 
 	const auto& eye = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
 	// Unwritten slots are zero; no light flagged LocalShadow points at them.
-	localShadowFrameData.assign(localShadowCacheSlots, LocalShadowData{});
+	localShadowFrameData.assign(localShadowShape.slots, LocalShadowData{});
 	for (auto& caster : localShadowCasters) {
-		if (caster.slice < 0 || caster.lastRenderedFrame == 0 || static_cast<uint32_t>(caster.slice) >= localShadowCacheSlots)
+		if (caster.slice < 0 || caster.lastRenderedFrame == 0 || static_cast<uint32_t>(caster.slice) >= localShadowShape.slots)
 			continue;
 		LocalShadowData data{};
 		data.ShadowProj = RelativeTo(eye, caster.shadowProj);
@@ -1839,11 +1833,6 @@ std::array<LightLimitFix::LocalShadowData, LightLimitFix::SHADOW_MASK_CHANNEL_CO
 		data.Origin = float4{ eye.x, eye.y, eye.z, 0.0f };
 	}
 	return shadows;
-}
-
-bool LightLimitFix::LocalShadowsOnGraph() const
-{
-	return localShadowsAtStartup && LocalShadowsPasses::Get().Adopted();
 }
 
 void LightLimitFix::EarlyPrepass()

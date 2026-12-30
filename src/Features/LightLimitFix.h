@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Buffer.h"
+#include "LightLimitFix/LocalShadowsPasses.h"
 #include "OverlayFeature.h"
 #include "Snapshot/Ticks.h"
 #include "Utils/Setting.h"
@@ -410,12 +411,7 @@ struct LightLimitFix : OverlayFeature
 	uint32_t localShadowDrawBudget = SHADOW_MASK_CHANNEL_COUNT - 1;  // the lights the render pick may draw this frame
 	RE::NiPoint3 localShadowCameraPosition{};
 
-	// The adopted cache's shape (FollowLocalShadowGraph).
-	uint32_t localShadowCacheSlots = 0;
-	uint32_t localShadowCacheResolution = 0;
-	uint32_t localShadowEngineResolution = 0;
-	DXGI_FORMAT localShadowCacheFormat = DXGI_FORMAT_UNKNOWN;
-	uint32_t localShadowEngineSlices = 0;
+	LocalShadowsPasses::Shape localShadowShape;  // the adopted cache's (FollowLocalShadowGraph)
 	eastl::vector<LocalShadowData> localShadowFrameData;
 
 	uint32_t localShadowStatTracked = 0;
@@ -423,15 +419,13 @@ struct LightLimitFix : OverlayFeature
 	uint32_t localShadowStatRendered = 0;
 
 	bool IsLocalShadowsEnabled() const { return settings.EnableLocalShadows && localShadowsAtStartup; }
-	/** @brief True when the adopted frame revision has a cache. */
-	bool IsLocalShadowCacheActive() const { return localShadowsAtStartup && localShadowCacheSlots != 0; }
+	/** @brief True when the adopted frame revision has a cache. From EarlyPrepass on, the frame then publishes it and its slot data. */
+	bool IsLocalShadowCacheActive() const { return static_cast<bool>(localShadowShape); }
 	/**
 	 * @brief The cache's resolution for the setting (0 matches the engine). The engine's resolution over it is a power of two,
 	 * since LocalShadowCopyCS tree-reduces.
 	 */
 	static uint32_t LocalShadowResolutionFor(uint32_t a_setting, uint32_t a_engineResolution);
-	/** @brief Whether the frame publishes the cache and its slot data. Render thread. */
-	bool LocalShadowsOnGraph() const;
 	/**
 	 * @brief Render thread: how to look up the maps this frame drew for the local lights, by shadow mask channel. A channel with
 	 * no drawn light is zero. Params2.z is the light's slice of kSHADOWMAPS, and Params2.w that array's texel size.
@@ -445,7 +439,7 @@ struct LightLimitFix : OverlayFeature
 	/** @brief True when the caster's light sphere touched the view frustum within the screen hold window. */
 	static bool IsLocalShadowCasterOnScreen(const LocalShadowCaster& a_caster, uint32_t a_frame) { return a_frame - a_caster.lastOnScreenFrame <= LOCAL_SHADOW_SCREEN_HOLD_FRAMES; }
 	/** @brief Video memory of one cache slice; the cache format is always R16_UNORM or R32_FLOAT. */
-	static uint64_t GetLocalShadowSlotBytes(uint32_t a_resolution, DXGI_FORMAT a_format) { return static_cast<uint64_t>(a_resolution) * a_resolution * (a_format == DXGI_FORMAT_R16_UNORM ? 2 : 4); }
+	static uint64_t GetLocalShadowSlotBytes(const LocalShadowsPasses::Shape& a_shape) { return static_cast<uint64_t>(a_shape.resolution) * a_shape.resolution * (a_shape.format == DXGI_FORMAT_R16_UNORM ? 2 : 4); }
 	/** @brief Ramps from near 0 to 1 over LOCAL_SHADOW_FADE_IN_FRAMES after the caster's slot was first filled. */
 	static float GetLocalShadowFadeIn(const LocalShadowCaster& a_caster, uint32_t a_frame) { return std::min(static_cast<float>(a_frame - a_caster.shadowReadyFrame + 1) / LOCAL_SHADOW_FADE_IN_FRAMES, 1.0f); }
 
