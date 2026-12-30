@@ -110,7 +110,6 @@ public:
 
 	static void NotifyWindowFocus(bool a_focused);        // WM_ACTIVATEAPP / WM_ACTIVATE
 	static void NotifyWindowModifying(bool a_modifying);  // WM_ENTERSIZEMOVE / WM_EXITSIZEMOVE
-	static void NotifyDisplayState(bool a_on);            // GUID_CONSOLE_DISPLAY_STATE
 
 	/**
 	* @brief Whether frame generation, the PCL markers and HDR's composite are suspended: the window is minimized, unfocused (unless
@@ -138,7 +137,6 @@ public:
 	static inline std::atomic<bool> s_windowUnusableLatched{ false };
 	static inline std::atomic<bool> s_upscalerSuspendedLatched{ false };
 	static inline std::atomic<bool> s_windowLatched{ false };  // LatchWindowState has run
-	static inline std::atomic<bool> s_displayOff{ false };
 
 	// Timing and scaling
 	double refreshRate = 0.0;

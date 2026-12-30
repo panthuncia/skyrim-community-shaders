@@ -1,4 +1,4 @@
-// Window state for the Upscaling feature: minimized, focus, size/move and display power.
+// Window state for the Upscaling feature: minimized, focus and size/move.
 
 #include "Features/Upscaling.h"
 
@@ -25,14 +25,6 @@ void Upscaling::NotifyWindowFocus(bool a_focused)
 void Upscaling::NotifyWindowModifying(bool a_modifying)
 {
 	s_windowModifying.store(a_modifying, std::memory_order_relaxed);
-}
-
-void Upscaling::NotifyDisplayState(bool a_on)
-{
-	// Windows reports the current state on registering, which is not a change.
-	if (s_displayOff.exchange(!a_on, std::memory_order_relaxed) == !a_on)
-		return;
-	logger::info("[Upscaling] the display turned {}", a_on ? "on" : "off");
 }
 
 namespace

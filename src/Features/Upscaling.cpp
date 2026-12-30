@@ -457,8 +457,7 @@ std::string Upscaling::DescribeState() const
 	j["supported"] = { { "resolved", streamline->IsFeatureSupportResolved() }, { "dlss", streamline->IsDLSSSupported() }, { "fsr", streamline->IsFSRSupported() },
 		{ "xess", streamline->IsXeSSSupported() } };
 	j["suspended"] = IsUpscalerSuspended();
-	j["window"] = { { "unusable", IsWindowUnusable() }, { "unfocused", s_windowUnfocused.load() }, { "modifying", s_windowModifying.load() },
-		{ "displayOff", s_displayOff.load() } };
+	j["window"] = { { "unusable", IsWindowUnusable() }, { "unfocused", s_windowUnfocused.load() }, { "modifying", s_windowModifying.load() } };
 	j["frameRendersWorld"] = FrameRendersWorld();
 	j["displaySize"] = { display.x, display.y };
 	j["renderSize"] = { render.x, render.y };

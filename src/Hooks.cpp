@@ -845,20 +845,8 @@ namespace Hooks
 				return TRUE;
 			auto menu = globals::menu;
 			// Windows does not count a controller as input, so keep the screen on while the game has focus.
-			if (a_msg == WM_ACTIVATEAPP) {
+			if (a_msg == WM_ACTIVATEAPP)
 				(void)SetThreadExecutionState(a_wParam ? ES_CONTINUOUS | ES_DISPLAY_REQUIRED : ES_CONTINUOUS);
-				static const auto displayNotification = [&] {
-					static constexpr GUID kConsoleDisplayState{ 0x6fe69556, 0x704a, 0x47a0, { 0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47 } };
-					return RegisterPowerSettingNotification(a_hwnd, &kConsoleDisplayState, DEVICE_NOTIFY_WINDOW_HANDLE);
-				}();
-				(void)displayNotification;
-			}
-			if (a_msg == WM_POWERBROADCAST && a_wParam == PBT_POWERSETTINGCHANGE) {
-				const auto* setting = reinterpret_cast<const POWERBROADCAST_SETTING*>(a_lParam);
-				// 0: off, 1: on, 2: dimmed.
-				if (setting->DataLength >= sizeof(DWORD))
-					Upscaling::NotifyDisplayState(*reinterpret_cast<const DWORD*>(setting->Data) != 0);
-			}
 			if ((a_msg == WM_KILLFOCUS || a_msg == WM_SETFOCUS) && menu->initialized) {
 				menu->focusChanged = true;
 			}
