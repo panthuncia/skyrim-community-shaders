@@ -17,6 +17,7 @@
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
+#include "SceneRenderer/Render/LoadHold.h"
 #include "SceneRenderer/Render/Payload/Uploads.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Readback/Readbacks.h"
@@ -524,7 +525,7 @@ namespace DCLF::Features::Grass
 		{
 			constexpr auto& rule = Draws::TableSizes::kGrassInstances;
 			auto& set = Draws::SceneBufferSet::Get();
-			const bool held = Scene::FrameView::LoadingMenuOpen() && !Scene::FrameView::IsLoadingScreenUp();
+			const bool held = Scene::FrameView::LoadingMenuOpen() && LoadHold::MenuHeld();
 			const auto units = set.Units(a_build, a_tables.instances);
 			const bool shrink = (held || a_need <= units / 4) && rule.Low(units, a_need) && SceneRenderer::PooledBackings::RoomFor(rule.Fresh(a_need) * kInstanceSlotBytes);
 			for (const auto* table : { &a_tables.instances, &a_tables.owners, &a_tables.frame, &a_tables.visible })

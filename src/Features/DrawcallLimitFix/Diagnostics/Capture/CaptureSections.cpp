@@ -578,7 +578,7 @@ namespace DCLF::CaptureSections
 			Capture::RegisterFrameColumns({ 30, { "loading", "running", "cpu_pipeline", "interior" }, [](Row& a_row) {
 											   const bool on = Installed();
 											   const auto conditions = on ? Draws::AttachedGraphConditions() : Draws::GraphConditions{};
-											   a_row.Flag(on && Scene::FrameView::IsLoadingScreenUp());
+											   a_row.Flag(on && Scene::FrameView::LoadPhaseNow() == Scene::LoadPhase::Loading);
 											   a_row.Flag(on);
 											   a_row.Flag(on && conditions.cpuPipeline);
 											   a_row.Flag(on && conditions.interior);

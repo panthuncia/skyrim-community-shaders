@@ -197,7 +197,7 @@ namespace SceneRenderer::LatePoses
 		{
 			Search search;
 			// A load rebuilds the actors' 3D, so a walk can read a freed child and crash, and the player sees none of those frames.
-			if (Scene::FrameView::LoadShownNow())
+			if (Scene::FrameView::LoadPhaseNow() != Scene::LoadPhase::None)
 				return search;
 			for (const auto& pose : Extensions::LatePoses())
 				if (const void* root = pose.root ? pose.root() : nullptr) {

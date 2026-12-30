@@ -431,7 +431,6 @@ namespace SceneRenderer
 		const FrameGlobals::Scope globals(t->globals);
 		if (std::exchange(cutSeen, false))
 			draws.NoteCameraCut(t->sceneStep);
-		t->loading = Scene::FrameView::IsLoadingScreenUp();
 		t->utilityShader = CS_ENGINE_READ(Shaders, CapturePoint, globals::game::utilityShader) != nullptr;
 		{
 			// A routed update runs before its render's Begin, so it takes the newest posted fragment for it. Without one the publication the
@@ -467,7 +466,7 @@ namespace SceneRenderer
 		// Switch catch-ups write engine memory, so they go before the culls.
 		{
 			const StallProbe::SlowScope slow("dclf: frame requests", nullptr, kPartUs);
-			if (!view.NoteLoadingScreen(t->loading))
+			if (!view.NoteLoadingScreen(t->globals->loading))
 				view.ServeFrameRequests();
 		}
 		TracyCZoneN(bfFamilies, "CS.DCLF.BF.SourcesAndFamilies", true);
@@ -565,7 +564,7 @@ namespace SceneRenderer
 			// its builds.
 			const bool covered = draws.DecideCoverage();
 			coveredLast.store(covered ? view.StopsAsked() + 1 : 0, std::memory_order_release);
-			if (!(covered && view.HasInstalled()) && !view.NotDrawingYet() && !t.loading && paired) {
+			if (!(covered && view.HasInstalled()) && !view.NotDrawingYet() && !t.globals->loading && paired) {
 				// A timeline that reads UINT64_MAX ("GPU completion timeline failed") also means a removed device.
 				if (::RenderGraph::Engine::Native::DeviceLoss::Seen()) {
 					Testing::ReportDeviceLost("the device was lost at DCLF's frame start", 0, "", "");
@@ -798,7 +797,7 @@ namespace SceneRenderer
 			DCLF::Diagnostics::Notify(DCLF::Diagnostics::RenderThreadReport{ frame });
 		// On the render thread each ticket's game half notes it, since it owns the scene pass's load state.
 		if (!RenderGraph::Engine::Native::RenderThread::OnRenderThread())
-			Scene::FrameView::Get().NoteLoadingScreen(Scene::FrameView::LoadingScreenInFrame());
+			Scene::FrameView::Get().NoteLoadingScreen(Scene::FrameView::LoadPhaseIn(Snapshot::Current().get()) == Scene::LoadPhase::Loading);
 		TracyCZoneEnd(efReports);
 		counters.timing.eventsMs += MillisecondsSince(start);
 	}

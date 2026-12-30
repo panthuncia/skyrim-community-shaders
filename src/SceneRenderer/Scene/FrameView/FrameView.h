@@ -43,6 +43,16 @@ namespace DCLF
 
 namespace SceneRenderer::Scene
 {
+	/** @brief What a load does to the frames. */
+	enum class LoadPhase : std::uint8_t
+	{
+		None,
+		// The engine loads. Nothing may walk the scene graph.
+		Loading,
+		// The load is done, and its hold keeps the world off the screen while the world's frames build the tables.
+		Held
+	};
+
 	class FrameView
 	{
 		friend struct DCLF::Diagnostics::SceneView;
@@ -132,7 +142,7 @@ namespace SceneRenderer::Scene
 		};
 		/**
 		 * @brief On the first sighting of a load screen, withdraws the set and raises Channels::loadingSeen. a_loading is the game half's
-		 * capture, or LoadingScreenInFrame at Present, and is returned.
+		 * capture, or the drawn snapshot's at Present, and is returned.
 		 */
 		bool NoteLoadingScreen(bool a_loading);
 		/** @brief Game thread, in the game half, not during a load. */
@@ -144,27 +154,14 @@ namespace SceneRenderer::Scene
 		/** @brief The switches are only keys. True when the caller must reread every switch. */
 		bool TakeSwitchChanges(std::vector<const RE::NiAVObject*>& a_out);
 		/**
-		 * @brief Nothing may walk the scene graph while this is true. A loading menu that a load's hold keeps open does not count: the load is
-		 * done, and the world's frames under it build the tables.
-		 */
-		static bool IsLoadingScreenUp();
-		/**
 		 * @brief Whether the loading menu is open, held or not. Any thread: it reads the flag that the menu's open and close events write,
 		 * never the UI's menu map, whose entries the UI replaces.
 		 */
 		static bool LoadingMenuOpen();
-		static bool LoadingMenuIn(const Snapshot::FrameSnapshot* a_frame);
-		/** @brief IsLoadingScreenUp as the adopted snapshot has it. Render side. */
-		static bool LoadingScreenInFrame();
-		/** @brief a_frame is the snapshot of the half that asks. */
-		static bool LoadingScreenIn(const Snapshot::FrameSnapshot* a_frame);
-		/**
-		 * @brief LoadingScreenIn, or a load's hold keeps the world off the screen. Run-comparable frame counters must not advance then. The
-		 * render side passes Snapshot::Current(), the game half Snapshot::Building().
-		 */
-		static bool LoadShownIn(const Snapshot::FrameSnapshot* a_frame);
-		/** @brief From the live UI, so only for a capture on the game side. */
-		static bool LoadShownNow();
+		/** @brief From the live menu flag. Any thread, but what a frame draws follows LoadPhaseIn. */
+		static LoadPhase LoadPhaseNow();
+		/** @brief a_frame is the snapshot of the half that asks: Snapshot::Current() on the render side, Snapshot::Building() in the game half. */
+		static LoadPhase LoadPhaseIn(const Snapshot::FrameSnapshot* a_frame);
 		/** @brief Render thread. Evaluates the ticket's frame globals. */
 		void RefreshFrameConstants();
 		/** @brief Empty before the first publication. */

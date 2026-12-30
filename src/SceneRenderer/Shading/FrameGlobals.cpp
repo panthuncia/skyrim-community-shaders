@@ -265,7 +265,7 @@ namespace SceneRenderer
 		DCLF_ZONE("CS.DCLF.FrameGlobals.Capture");
 		const Snapshot::EngineReads::CaptureScope captureScope;
 		auto g = std::make_shared<FrameGlobals>();
-		g->loading = Scene::FrameView::IsLoadingScreenUp();
+		g->loading = Scene::FrameView::LoadPhaseNow() == Scene::LoadPhase::Loading;
 		if (const auto& building = Snapshot::Building())
 			g->gameTime = building->gameTime;
 		g->interior = Util::IsInterior();

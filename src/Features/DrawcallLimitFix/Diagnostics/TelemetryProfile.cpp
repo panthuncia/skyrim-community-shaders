@@ -147,6 +147,6 @@ namespace DCLF::Diagnostics
 			return;
 		frame.reset();
 		frame.emplace("CSPresent");
-		frame->SetDimension("loading", Scene::FrameView::IsLoadingScreenUp() ? 1 : 0);
+		frame->SetDimension("loading", Scene::FrameView::LoadPhaseNow() == Scene::LoadPhase::Loading ? 1 : 0);
 	}
 }

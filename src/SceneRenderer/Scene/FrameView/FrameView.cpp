@@ -344,34 +344,25 @@ namespace SceneRenderer::Scene
 		return Util::MenuState::Open(Util::MenuState::Menu::Loading);
 	}
 
-	bool FrameView::LoadingMenuIn(const Snapshot::FrameSnapshot* a_frame)
+	namespace
 	{
-		return a_frame && a_frame->menus.loading;
+		LoadPhase PhaseOf(bool a_menuOpen)
+		{
+			const bool menuHeld = LoadHold::MenuHeld();
+			return a_menuOpen && !menuHeld          ? LoadPhase::Loading :
+			       menuHeld || LoadHold::Active() ? LoadPhase::Held :
+			                                        LoadPhase::None;
+		}
 	}
 
-	bool FrameView::IsLoadingScreenUp()
+	LoadPhase FrameView::LoadPhaseNow()
 	{
-		return LoadingMenuOpen() && !LoadHold::MenuHeld();
+		return PhaseOf(LoadingMenuOpen());
 	}
 
-	bool FrameView::LoadingScreenInFrame()
+	LoadPhase FrameView::LoadPhaseIn(const Snapshot::FrameSnapshot* a_frame)
 	{
-		return LoadingScreenIn(Snapshot::Current().get());
-	}
-
-	bool FrameView::LoadingScreenIn(const Snapshot::FrameSnapshot* a_frame)
-	{
-		return LoadingMenuIn(a_frame) && !LoadHold::MenuHeld();
-	}
-
-	bool FrameView::LoadShownIn(const Snapshot::FrameSnapshot* a_frame)
-	{
-		return LoadingScreenIn(a_frame) || LoadHold::Active() || LoadHold::MenuHeld();
-	}
-
-	bool FrameView::LoadShownNow()
-	{
-		return IsLoadingScreenUp() || LoadHold::Active() || LoadHold::MenuHeld();
+		return PhaseOf(a_frame && a_frame->menus.loading);
 	}
 
 	bool FrameView::NoteLoadingScreen(bool a_loading)
