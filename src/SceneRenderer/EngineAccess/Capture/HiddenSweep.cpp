@@ -219,26 +219,13 @@ namespace SceneRenderer::HiddenSweep
 
 	void NoteMismatch(const Mismatch& a_mismatch)
 	{
-		// An object that a mod writes again and again gets a second line and no more. The addresses are compared only, so a new object at an old
-		// one's address goes on with its count.
-		constexpr std::uint32_t kLines = 64, kOften = 16;
-		constexpr std::size_t kObjects = 1024;
-		static ankerl::unordered_dense::map<const void*, std::uint32_t> times;
-		static std::uint32_t lines = 0;
-		if (lines >= kLines)
+		// One line for each object, so one that a mod writes again and again gets no more. The addresses are compared only.
+		constexpr std::size_t kLines = 64;
+		static ankerl::unordered_dense::set<const void*> named;
+		if (named.size() >= kLines || !named.insert(a_mismatch.key).second)
 			return;
-		auto it = times.find(a_mismatch.key);
-		if (it == times.end()) {
-			if (times.size() >= kObjects)
-				return;
-			it = times.emplace(a_mismatch.key, 0u).first;
-		}
-		const auto count = ++it->second;
-		if (count != 1 && count != kOften)
-			return;
-		++lines;
-		logger::info("[DCLF] hidden sweep: '{}' of reference {:08X} was {} by a store that no hook saw{}{}", a_mismatch.name, a_mismatch.form, a_mismatch.hidden ? "hidden" : "shown",
-			count == kOften ? fmt::format(", {} times by now: something writes it all the time", kOften) : "", lines == kLines ? "; no more of these lines" : "");
+		logger::info("[DCLF] hidden sweep: '{}' of reference {:08X} was {} by a store that no hook saw{}", a_mismatch.name, a_mismatch.form, a_mismatch.hidden ? "hidden" : "shown",
+			named.size() == kLines ? "; no more of these lines" : "");
 	}
 
 	void NoteShare(std::uint32_t a_differ, std::uint32_t a_count) { g_many.store(ManyDiffer(a_differ, a_count), std::memory_order_relaxed); }

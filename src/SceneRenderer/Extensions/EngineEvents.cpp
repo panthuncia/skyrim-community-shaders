@@ -7,7 +7,7 @@ namespace SceneRenderer::Extensions
 {
 	namespace
 	{
-		// Both written on the main thread by the early hooks, before InstallFeatures reads them.
+		// Written on the main thread by the early hooks, before InstallFeatures reads them.
 		bool entryOwnershipInstalled = false;
 		// Per need slot, its channel's index, or ~0u when unbound. Written at the end of InstallFeatures.
 		std::array<std::uint32_t, kEngineChannelNeedSlots> boundChannelNeeds = [] {
