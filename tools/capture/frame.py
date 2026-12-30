@@ -133,7 +133,7 @@ class Capture:
         """frame/contents.jsonl's rows, or a failure with the manifest's reason."""
         rows = self.lines("frame/contents.jsonl")
         if not rows:
-            why = self.section("frame/contents", "the capture is from a version without them, or CS_CAPTURE_CONTENTS turned them off")
+            why = self.section("frame/contents", "the capture is from a version without them, or CS_CAPTURE_BUDGET_MB=0 turned them off")
             raise CaptureError(f"{self.path} has no frame/contents ({why})")
         return rows
 

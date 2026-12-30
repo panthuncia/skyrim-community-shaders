@@ -134,8 +134,8 @@ frame has a gap nobody can see.
 
 **The contents.** The capture records each epoch once more, with a copy after each pass, before the barriers that follow it. An aliased transient
 still owns its memory there. The schedule and the memory are those of the normal frame, and a recording that differs in backings or batches is not
-used. `CS_CAPTURE_BUDGET_MB` limits the host memory, and `contents.overBudget` in the manifest lists what had no room. A pass may declare a write it
-doesn't make: its copy then shows what the memory held before, often another texture's bytes.
+used. `CS_CAPTURE_BUDGET_MB` limits the host memory (0: no anchor frame), and `contents.overBudget` in the manifest lists what had no room. A pass may
+declare a write it doesn't make: its copy then shows what the memory held before, often another texture's bytes.
 
 ## The capture's mesh folder
 

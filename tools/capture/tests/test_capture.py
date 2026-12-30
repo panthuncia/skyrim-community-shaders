@@ -307,7 +307,7 @@ def test_contents_pictures_take_an_infinite_cell(tmp_path):
 
 
 def test_no_contents_says_why(made):
-    with pytest.raises(CaptureError, match="CS_CAPTURE_CONTENTS"):
+    with pytest.raises(CaptureError, match="CS_CAPTURE_BUDGET_MB"):
         report.contents(Capture.open(made()))
 
 

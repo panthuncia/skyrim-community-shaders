@@ -46,7 +46,6 @@ namespace Diagnostics::Sections
 {
 	namespace
 	{
-		using Segment = RenderGraphRuntime::Segment;
 		using Clock = std::chrono::steady_clock;
 		namespace Contents = org::capture;
 
@@ -64,46 +63,7 @@ namespace Diagnostics::Sections
 		// The frame's depth, motion and final image after their last writes. The composite's inputs have the rest that is wanted whole.
 		constexpr std::array<std::string_view, 4> kNamedTextures{ "Engine::Depth::kMAIN", "Engine::kMOTION_VECTOR", "HDR::OutputTexture", "Engine::kFRAMEBUFFER" };
 
-		struct Chosen
-		{
-			std::vector<std::uint32_t> epochs;  // empty: every one
-			std::vector<std::string> full;
-			bool fullAliased = false;
-			std::string unknown;
-		};
-
-		/** @brief CS_CAPTURE_CONTENTS, split at ";": epoch names, and full:<part of a texture's name> or full:* for textures copied whole. */
-		Chosen Choose(std::string_view a_text)
-		{
-			Chosen chosen;
-			while (!a_text.empty()) {
-				const auto end = (std::min)(a_text.find(';'), a_text.size());
-				const std::string entry(a_text.substr(0, end));
-				a_text.remove_prefix((std::min)(end + 1, a_text.size()));
-				if (entry.empty())
-					continue;
-				if (entry == "full:*")
-					chosen.fullAliased = true;
-				else if (entry.starts_with("full:"))
-					chosen.full.push_back(entry.substr(5));
-				else {
-					bool found = false;
-					for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(Segment::Count) && !found; ++i)
-						if (found = RenderGraphRuntime::SegmentName(static_cast<Segment>(i)) == entry; found)
-							chosen.epochs.push_back(RenderGraphRuntime::EpochOf(static_cast<Segment>(i)));
-					if (!found)
-						chosen.unknown += (chosen.unknown.empty() ? "" : ", ") + entry;
-				}
-			}
-			return chosen;
-		}
-
-		const std::string& Setting()
-		{
-			static const std::string text = Switches::Value("CS_CAPTURE_CONTENTS");
-			return text;
-		}
-
+		/** @brief In bytes. 0: no anchor frame is taken. */
 		std::uint64_t Budget()
 		{
 			const auto text = Switches::Value("CS_CAPTURE_BUDGET_MB");
@@ -159,7 +119,6 @@ namespace Diagnostics::Sections
 		/** @brief What to take of each write. The render graph's host thread. */
 		struct Policy
 		{
-			Chosen chosen;
 			std::set<std::string, std::less<>> feeds;
 			std::uint32_t displayWidth = 0, displayHeight = 0;
 			// With more room than the default: whole textures around the composite, not only their middle.
@@ -195,10 +154,7 @@ namespace Diagnostics::Sections
 					choice.full = !a_info.input && a_info.bytes <= kWholeBuffer ? kBuffers : 0;
 					return choice;
 				}
-				if ((chosen.fullAliased && a_info.aliased && !a_info.input) ||
-					std::ranges::any_of(chosen.full, [&](const std::string& a_part) { return !a_info.input && a_info.name.find(a_part) != std::string_view::npos; })) {
-					choice.full = kFirst;
-				} else if (a_info.pass == Anchor::kComposite) {
+				if (a_info.pass == Anchor::kComposite) {
 					if (a_info.input && std::ranges::find(Anchor::kSurface, a_info.name) != Anchor::kSurface.end())
 						choice.full = kFirst;
 					else
@@ -282,7 +238,6 @@ namespace Diagnostics::Sections
 				copying = framing = false;
 				step = Step::Clients;
 				patience = began + kClientPatience;
-				unknown.clear();
 				const auto program = [](std::vector<std::pair<std::wstring, std::wstring>> a_defines) {
 					return RenderGraph::Programs::Queue("Capture",
 						ComputeProgram::Desc{ .source = "Capture/ContentsReduce.cs.hlsl", .constantWords = 4, .defines = std::move(a_defines) });
@@ -407,7 +362,7 @@ namespace Diagnostics::Sections
 				const auto packed = PackContents(contents);
 				WriteFiles(a_writer, packed.files, "frame/", "frame/contents files");
 				a_writer.Manifest("contents", { { "budgetBytes", budget }, { "hostBytes", contents.hostBytes }, { "deviceBytes", contents.deviceBytes }, { "repeats", packed.repeats }, { "elsewhere", packed.elsewhere }, { "overBudget", contents.overBudget } });
-				std::string left = unknown.empty() ? "" : fmt::format("; no epoch {}", unknown);
+				std::string left;
 				if (!contents.overBudget.empty())
 					left += fmt::format("; {} copies over the budget of {} MB", contents.overBudget.size(), budget / kMegabyte);
 				for (const auto& each : contents.failed)
@@ -433,8 +388,6 @@ namespace Diagnostics::Sections
 			void AskForContents(org::GraphHost& a_host)
 			{
 				auto policy = std::make_shared<Policy>();
-				policy->chosen = Choose(Setting());
-				unknown = policy->chosen.unknown;
 				policy->feeds = CompositeFeeds();
 				const auto display = RenderGraph::Frame::SizeHistory::Display();
 				policy->displayWidth = display.width;
@@ -445,7 +398,6 @@ namespace Diagnostics::Sections
 					.worker = &OnWorker,
 					.epochName = &EpochName,
 					.deviceOwner = RenderGraphRuntime::Get().DeviceOwner(),
-					.epochs = policy->chosen.epochs,
 					.reduce = Reduce(programs[0].Get()),
 					.reduceInteger = Reduce(programs[1].Get()),
 					.reduceVolume = Reduce(programs[2].Get()),
@@ -474,7 +426,6 @@ namespace Diagnostics::Sections
 			std::array<RenderGraph::Programs::Fixed<ComputeProgram>, 3> programs;
 			Step step = Step::Done;
 			bool copying = false, framing = false;
-			std::string unknown;
 			std::uint64_t budget = 0;
 			std::uint32_t frames = 0;
 			Clock::time_point began, patience, lastPoll;
@@ -484,7 +435,7 @@ namespace Diagnostics::Sections
 
 	void RegisterFrameContents()
 	{
-		if (Switches::Off("CS_CAPTURE_CONTENTS"))
+		if (!Budget())
 			return;
 		Capture::Register({ .name = "frame/contents", .stage = Capture::Stage::Contents, .perturbs = Capture::Perturbs::Yes, .maxBytes = 2ull << 30, .deadline = std::chrono::milliseconds(45000), .order = Capture::kOrderFrameContents },
 			std::make_unique<AnchorFrame>());
