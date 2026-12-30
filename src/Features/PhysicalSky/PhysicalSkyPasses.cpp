@@ -20,6 +20,7 @@
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/Frame/KeyedBake.h"
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -189,9 +190,8 @@ struct PhysicalSkyPasses::Impl
 
 	// Set at the feature's EarlyPrepass, taken by the next commit.
 	bool luts = false;
-	std::array<float, 12> diskPhase{};
 	RenderGraph::Frame::OneShot atmosphereShot{ "the sky's transmittance and multiscatter" };
-	RenderGraph::Frame::OneShot diskPhaseShot{ "the sun disk's phase" };
+	RenderGraph::Frame::KeyedBake<std::array<float, 12>> diskPhase{ "the sun disk's phase" };
 
 	RenderGraph::Programs::Fixed<ComputeProgram> shadowFull, shadowHalf, applyAp, skyTail;
 	std::shared_ptr<RenderGraph::RunGate> prepassGate, compositeGate;
@@ -212,20 +212,21 @@ struct PhysicalSkyPasses::Impl
 
 	void Commit()
 	{
-		if (std::exchange(luts, false)) {
-			const bool atmosphere = atmosphereShot.Due();
-			if (atmosphere)
-				atmosphereShot.Take();
-			const auto first = atmosphere ? 0u : static_cast<std::uint32_t>(Lut::SkyView);
-			for (std::uint32_t i = first; i < kLutGenEntries; ++i) {
-				const auto groups = LutGroups(static_cast<Lut>(i));
-				gate->OpenDispatch(i, groups[0], groups[1], groups[2]);
-			}
+		if (!std::exchange(luts, false))
+			return;
+		const bool atmosphere = atmosphereShot.Due();
+		if (atmosphere)
+			atmosphereShot.Take();
+		const auto first = atmosphere ? 0u : static_cast<std::uint32_t>(Lut::SkyView);
+		for (std::uint32_t i = first; i < kLutGenEntries; ++i) {
+			const auto groups = LutGroups(static_cast<Lut>(i));
+			gate->OpenDispatch(i, groups[0], groups[1], groups[2]);
 		}
-		if (diskPhaseShot.Due()) {
-			latch->Write(RenderGraph::RunGate::Current(), 0, std::as_bytes(std::span(diskPhase)));
+		const auto parameters = globals::features::physicalSky.DiskPhaseParameters();
+		if (diskPhase.Due(parameters)) {
+			latch->Write(RenderGraph::RunGate::Current(), 0, std::as_bytes(std::span(parameters)));
 			gate->OpenDispatch(kDiskPhaseEntry, (PhysicalSky::kDiskPhaseLutSize + 63u) / 64u, 3, 1);
-			diskPhaseShot.Take();
+			diskPhase.Take();
 		}
 	}
 
@@ -286,7 +287,7 @@ struct PhysicalSkyPasses::Impl
 				TwinOf(static_cast<Lut>(i))->Register(a_graph);
 		};
 		// Every run closes the gate first.
-		a_client.active = [state = a_self] { return state->luts || state->diskPhaseShot.Due(); };
+		a_client.active = [state = a_self] { return state->luts; };
 		a_client.commit = [state = a_self](const FrameAnchors::Point&) { state->Commit(); };
 		logger::info("[ORG] Physical Sky: the LUTs run on the render graph at the EarlyPrepass anchor ({})", kLutsClientId);
 		return true;
@@ -519,13 +520,6 @@ void PhysicalSkyPasses::GenerateLuts(PhysicalSky& a_feature)
 	impl->luts = true;
 	if (a_feature.atmosphereLutCache.Update(PhysicalSkyLut::MakeAtmosphereLutKey(a_feature.cbData)))
 		impl->atmosphereShot.Request();
-	const auto parameters = a_feature.DiskPhaseParameters();
-	if (!a_feature.diskPhaseValid || parameters != a_feature.diskPhaseParameters) {
-		impl->diskPhase = parameters;
-		impl->diskPhaseShot.Request();
-		a_feature.diskPhaseParameters = parameters;
-		a_feature.diskPhaseValid = true;
-	}
 }
 
 void PhysicalSkyPasses::AccumShadow(const PhysicalSky& a_feature)
