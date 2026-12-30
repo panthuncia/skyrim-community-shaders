@@ -28,8 +28,8 @@ namespace DCLF::Features::TreeLod
 		{
 			auto& mirror = RenderMirror();
 			const auto s = mirror.TakeStats();
-			a_text += fmt::format("[DCLF] tree LOD mirror: {} shapes, {} instances; {} adds, {} removes; {} groups drawn by the rule where the engine keeps hidden records\n",
-				mirror.Size(), mirror.InstanceCount(), s.adds, s.removes, s.intended);
+			a_text += fmt::format("[DCLF] tree LOD mirror: {} shapes, {} instances; {} adds, {} changes, {} removes\n",
+				mirror.Size(), mirror.InstanceCount(), s.adds, s.changes, s.removes);
 		}
 	}
 

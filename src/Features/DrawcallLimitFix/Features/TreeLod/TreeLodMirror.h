@@ -23,12 +23,12 @@ namespace DCLF::Features::TreeLod
 {
 	/*
 	 * Tree LOD (AE 1.6.1170; dclf-architecture.md, "Tree LOD: what the engine does").
-	 * Each distant tree group is one BSMultiStreamInstanceTriShape under the LOD trees root (AE 402321). Its records exist only
-	 * at AddGroup (vfunc 0x1E0) and RemoveGroup (vfunc 0x1E8), called from the refill AE 31665 and the detach AE 31651.
-	 * So the mirror takes them there as events and never reads the blocks per frame.
+	 * Each distant tree group is one BSMultiStreamInstanceTriShape under the LOD trees root (AE 402321). The refill
+	 * (AE 31665) packs a group's records for AddGroup (vfunc 0x1E0), and the refill's callers and the detach (AE 31651) take them away with
+	 * RemoveGroup (vfunc 0x1E8). So the mirror takes them there as events and never reads the blocks per frame.
 	 */
 
-	/** @brief A shape's mesh, as AddGroup's shape holds it. */
+	/** @brief A shape's mesh, as the shape holds it. */
 	struct MeshSource
 	{
 		const void* key = nullptr;                               // the BSGraphics::TriShape
@@ -37,7 +37,7 @@ namespace DCLF::Features::TreeLod
 		std::uint32_t indexCount = 0;
 	};
 
-	/** @brief A group's records as AddGroup took them or as the rule packs them after a block update, or a removal. */
+	/** @brief A group's records as the refill's rule packs them (PackGroup), or a removal. */
 	struct Event
 	{
 		enum class Kind : std::uint8_t
@@ -48,7 +48,6 @@ namespace DCLF::Features::TreeLod
 		const void* shape = nullptr;  // a key: never dereferenced by the drain
 		std::vector<TreeInstances::Instance> instances;
 		Kind kind = Kind::Add;
-		bool intended = false;  // packed by the rule after a block update, not given to AddGroup (TreeLodMirror.cpp, BlockUpdate)
 		std::array<float, 3> translate{};
 		float extent = 0.0f;
 		MeshSource mesh;
@@ -61,8 +60,8 @@ namespace DCLF::Features::TreeLod
 	void PackGroup(bool a_allVisible, const RE::BGSDistantTreeBlock::TreeGroup& a_group, std::vector<TreeInstances::Instance>& a_out);
 
 	/**
-	 * @brief A mirrored group. Its records are the engine's, except after a block update, where the engine keeps hidden
-	 * records that the rule shows (BlockUpdate).
+	 * @brief A mirrored group. After a block update its records can differ from the engine's, which keeps hidden records that the
+	 * rule shows (BlockUpdate).
 	 */
 	struct Group
 	{
@@ -76,7 +75,7 @@ namespace DCLF::Features::TreeLod
 
 	struct Stats
 	{
-		std::uint64_t adds = 0, removes = 0, intended = 0;
+		std::uint64_t adds = 0, changes = 0, removes = 0;
 	};
 
 	/**

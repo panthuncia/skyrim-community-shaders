@@ -64,23 +64,19 @@ namespace DCLF::Features::TreeLod
 				}
 				return;
 			}
-			if (a_event.intended) {
-				const auto it = groups.find(a_event.shape);
-				if (it == groups.end() || it->second.instances == a_event.instances)
-					return;
-				++stats.intended;
-				it->second.instances = std::move(a_event.instances);
-				it->second.row.count = static_cast<std::uint32_t>(it->second.instances.size());
-				slots.Mark(it->second.slot);
-				return;
-			}
-			++stats.adds;
 			auto [it, inserted] = groups.try_emplace(a_event.shape);
 			auto& group = it->second;
 			if (inserted) {
 				group.slot = slots.Acquire();
 				slotGroups.resize(slots.Size());
 				slotGroups[group.slot] = a_event.shape;
+				++stats.adds;
+			} else if (group.instances == a_event.instances && group.mesh == a_event.mesh.key && group.row.extent == a_event.extent &&
+					   std::ranges::equal(group.row.translate, a_event.translate)) {
+				// A block update sends each group with a hidden instance every time.
+				return;
+			} else {
+				++stats.changes;
 			}
 			group.instances = std::move(a_event.instances);
 			if (a_event.mesh.key != group.mesh) {

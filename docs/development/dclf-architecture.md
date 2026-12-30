@@ -906,7 +906,8 @@ An instance is hidden while the full tree is shown. The engine's block update ta
 
 #### Tree LOD: the draws
 
-A mirror (`TreeLodMirror`, `TreeLodHooks.cpp`) copies the instance records as the engine writes them, and the engine's own instance buffers are not made.
+A mirror (`TreeLodMirror`, `TreeLodHooks.cpp`) packs the instance records by the engine's rule whenever the engine packs its own. The engine's instance buffers
+are not made.
 `TreeLodCullCS.hlsl` culls instances in two phases, like the objects. `DistantTree.hlsl` draws one instanced draw per pass: the Z-prepass, then colour with EQUAL.
 
 #### Grass: a visibility buffer

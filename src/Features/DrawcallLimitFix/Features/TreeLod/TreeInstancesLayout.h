@@ -16,7 +16,7 @@ namespace DCLF::TreeInstances
 {
 	// Each distant tree group is one instanced shape whose records the refill (AE 31665) packs, at most 75, into 32-byte records.
 	inline constexpr std::uint32_t kMaxGroupInstances = 75;  // the refill's cap (0x4B), and the property's (+0x88)
-	inline constexpr std::uint32_t kInstanceShorts = 16;     // shorts per instance record (AddGroup's p2)
+	inline constexpr std::uint32_t kInstanceShorts = 16;     // shorts per instance record
 
 	/**
 	 * @brief One instance record as the refill packs it, halfs: position (block-relative), scale (0 when hidden), cos and sin of
