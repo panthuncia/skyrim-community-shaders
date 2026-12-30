@@ -128,11 +128,24 @@ namespace RenderGraph::Engine::SideTextures
 			return texture ? std::shared_ptr<const Textures::Texture>(std::move(kept), texture) : nullptr;
 		}
 
+#if !defined(CS_RELEASE_PROFILE)
+		std::atomic<std::uint32_t> g_refusedCopies{ 0 };
+
+		bool RefuseCopy()
+		{
+			auto left = g_refusedCopies.load(std::memory_order_relaxed);
+			while (left && !g_refusedCopies.compare_exchange_weak(left, left - 1, std::memory_order_relaxed)) {}
+			return left != 0;
+		}
+#else
+		constexpr bool RefuseCopy() { return false; }
+#endif
+
 		/** @brief The lane. Null contents can never be read. Then answers who waited for the first copy. False to be called again with the same contents. */
 		bool Update(SideCopy& a_copy, const ForeignDraws::SideTextureMapping* a_contents)
 		{
-			bool noMemory = false;
-			auto made = a_contents ? Make(*a_contents, a_copy.desc, noMemory) : nullptr;
+			bool noMemory = a_contents && RefuseCopy();
+			auto made = a_contents && !noMemory ? Make(*a_contents, a_copy.desc, noMemory) : nullptr;
 			if (noMemory) {
 				if (!std::exchange(a_copy.loggedNoMemory, true))
 					logger::warn("[ORG] side textures: another plugin's texture ({}x{}, {} mips, {}) could not be copied for lack of memory; it is tried again until there is some",
@@ -213,6 +226,10 @@ namespace RenderGraph::Engine::SideTextures
 			return copy;
 		}
 	}
+
+#if !defined(CS_RELEASE_PROFILE)
+	void RefuseCopies(std::uint32_t a_count) { g_refusedCopies.store(a_count, std::memory_order_relaxed); }
+#endif
 
 	bool Follow(ID3D11ShaderResourceView* a_view) { return CopyOf(a_view) != nullptr; }
 

@@ -156,10 +156,15 @@ These make the stores [mod-compatibility.md](./mod-compatibility.md) describes, 
 | `plain-hidden <player\|player-first>,<object\|body>,<hide\|show>`, `plain-hidden static,<hide\|show>` | A hidden bit written with no hook told                                                                                                                     |
 | `direct-update near\|<hex form id>\|restore`                                                          | Moves a still skin's bones and calls `UpdateDownwardPass` as a plugin does: PASS when it is seen                                                           |
 | `ck-markers show,<radius>[,plain]`                                                                    | Shows Creation Kit markers, plainly or through SWF                                                                                                         |
-| `plugin-texture <rrggbb>`, `again=<rrggbb>`, `every=<n>`, `check`                                     | A texture made with `CreateTexture2D` on the player's hair, and drawn again                                                                                |
+| `plugin-texture <rrggbb>[,<kind>]`, `again=<rrggbb>`, `every=<n>`, `check`                            | A texture made with `CreateTexture2D` on the player's hair, and drawn again. More below                                                                    |
 | `tint <static\|npc\|weapon>,<asked\|setter\|reported>[,clear]`                                        | Changes an effect property's data in each way (`effect-data` config)                                                                                       |
 | `presentshot <name>`                                                                                  | Saves the next present as `shots/<name>.png`                                                                                                               |
 | `dikey <scan code>[,up]`                                                                              | Presses a key through the device poll's input dispatch, which plugin overlays read; `key` does not reach them                                              |
+
+`plugin-texture` also makes other kinds: `bgrx`, `bgra4`, `rgbg`, `grgb`, `array`, `cube` and `cubearray`. `file=<path>` puts a file the
+game loads on the hair, and `view=<path>[,<first mip>]` a plugin's view of its texture. `check` fails the run when materials can't read
+the texture as the kind it is, `check=streamed` and `check=whole` also when it is not, or is, streamed. `no-memory=<n>` lets the next
+copies of plugins' textures find no memory. The `texture-takeover` config uses all of them.
 
 `wait = "signal:direct-update"` holds the next step until the result is known. The bones stay moved until `direct-update restore`.
 

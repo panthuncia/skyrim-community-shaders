@@ -2,6 +2,7 @@
 
 #include <d3d11.h>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 
@@ -40,4 +41,9 @@ namespace RenderGraph::Engine::SideTextures
 
 	/** @brief The newest complete copy, or null. Any thread. */
 	std::shared_ptr<const Textures::Texture> Current(ID3D11ShaderResourceView* a_view);
+
+#if !defined(CS_RELEASE_PROFILE)
+	/** @brief For the test runner: the next a_count copies find no memory. Any thread. */
+	void RefuseCopies(std::uint32_t a_count);
+#endif
 }
