@@ -29,6 +29,7 @@ namespace RenderGraph::Engine::Native::FrameLimiter
 		std::atomic<double> g_limit{ 0.0 };
 		// When the last frame was let go. Render thread.
 		Clock::time_point g_last{};
+		bool g_holdsRate = false;  // HoldsRate
 
 		/** @brief Display Tweaks' replacement of Renderer::End's Present call, which waits for its limiter and then presents. */
 		namespace DisplayTweaks
@@ -255,7 +256,8 @@ namespace RenderGraph::Engine::Native::FrameLimiter
 		const auto now = Clock::now();
 		const auto next = g_last + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(fps > 0.0 ? 1.0 / fps : 0.0));
 		// A late frame starts the interval again: a shorter one after it, to catch up, would be a second uneven frame.
-		if (now >= next) {
+		g_holdsRate = now < next;
+		if (!g_holdsRate) {
 			g_last = now;
 			return;
 		}
@@ -266,7 +268,17 @@ namespace RenderGraph::Engine::Native::FrameLimiter
 
 	void NoteStart()
 	{
-		g_last = Clock::now();
+		const auto now = Clock::now();
+		const double fps = g_limit.load(std::memory_order_acquire);
+		// Reflex's sleep ends within a few percent of the interval it was asked for.
+		constexpr double kReflexSlack = 1.05;
+		g_holdsRate = fps > 0.0 && std::chrono::duration<double>(now - g_last).count() <= kReflexSlack / fps;
+		g_last = now;
+	}
+
+	bool HoldsRate()
+	{
+		return g_holdsRate;
 	}
 
 	bool FollowsGpu()

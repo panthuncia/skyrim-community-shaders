@@ -1,0 +1,42 @@
+# How fast FSR frame generation returns to full speed after a slow stretch: a still scene, then 6 s of a heavy GPU load
+# (CS_GPU_LOAD_MS), then the first load again. FSR's swap chain spaces its presents by the average of the last frames, so a slow stretch
+# can hold the frame rate down after its cause has gone. The GPU has to be the limit before and after, or the lock does not show.
+# On D3D12 FSR sleeps on Windows' timer, which is coarse for a covered window: run it in front, without CS_TEST_BACKGROUND.
+# present-trace.csv in the run's folder has every present. Compose it with a mode: native-d3d12+pacing-fg-recover. With a cap:
+# --set game.uncapped=false --set game.frame_limit=50.
+extends = ["base"]
+steps = """
+world-ready  console tgm
++1           console tai
++1           console set timescale to 0
++30          menu Tutorial Menu=hide
++30          fg fsr
++1           call gpuload.ms=9
++300         mark before
++1           [wait=elapsed wait_s=5] call gpuload.ms=28
++1           mark slow
++1           [wait=elapsed wait_s=6] call gpuload.ms=9
++1           mark after
++1           [wait=elapsed wait_s=20] mark end
++1           exit
+"""
+
+[run]
+timing = true
+exclusive = true
+timeout_s = 200
+
+[env]
+CS_PRESENT_TRACE = "1"
+CS_GPU_LOAD_MS = "0"
+
+[game]
+uncapped = true
+
+[saved_settings.Upscaling]
+reflexEnabled = false
+frameRateLimitDivisor = 0
+vsync = false
+
+[expect]
+reach = "world-ready"

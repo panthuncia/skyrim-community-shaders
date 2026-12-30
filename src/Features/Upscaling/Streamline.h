@@ -98,6 +98,9 @@ public:
 
 	[[nodiscard]] bool SetFSRFrameGen(bool a_enable, bool a_hdr);
 
+	/** @brief Gives FSR frame generation the pacing for a frame rate that the limiter holds, or for one it does not. Render thread, each frame. */
+	void UpdateFSRFrameGenPacing(bool a_limiterHoldsRate);
+
 	void CaptureFSRFrameGenState();
 
 	/** @brief Updates Reflex and its optional frame-limit interval in microseconds. a_useMarkers: it paces from the PCL markers. */
